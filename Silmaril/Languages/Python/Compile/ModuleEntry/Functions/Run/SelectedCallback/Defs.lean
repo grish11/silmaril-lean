@@ -25,6 +25,7 @@ structure Selected where
   expected : ExceptionClass
   closure : Function
   actuals : List Value
+  callback : String
 
 def readActual (lookup : String → Except Stop Value) : Operand → Except Stop Value
   | .readGlobal name => lookup name
@@ -44,7 +45,7 @@ def select (lookup : String → Except Stop Value) (table : CodeTable)
   let definition ← (Core.Closure.Dispatch.resolve table closure.code).mapError Stop.publicationFault
   unless returnProfile definition && decide (actuals.length ≤ 4) &&
       actuals.all (fun | .int _ => true | _ => false) do throw .unsupported
-  return ⟨diagnostic, kind, closure, actuals⟩
+  return ⟨diagnostic, kind, closure, actuals, site.callback⟩
 
 /-- Call the selected descriptor with the original operand values. In
 particular no arity check runs ahead of the executor's saved-default binder. -/
@@ -60,5 +61,18 @@ def Selected.settle (selected : Selected) (heap : Heap) (result : Except Core.Cl
     EStateM.Result Core.Closure.Failure Heap Value :=
   Core.Closure.Executor.settleNativeExpectation [selected.expected] selected.diagnostic
     (Core.Closure.Executor.withHeap heap (result.mapError .defined))
+
+/-- A normally completed exception helper has caught a delivered Python
+exception. Only that terminal state can hand off its existing witness.
+Inspect the raw write log and live descriptor before module settlement
+replays and clears the log. -/
+def Selected.retainsPublication (selected : Selected) (globals : Core.Closure.Executor.GlobalLookup) :
+    Core.Closure.Executor.State → Bool
+  | .finished heap (.error error) =>
+    (Core.Closure.matchingExceptionClass [selected.expected] error.classify).isSome && heap.globalWrites.isEmpty &&
+      (match heap.lookupGlobal globals selected.callback with
+        | some (.function live) => decide (live = selected.closure)
+        | _ => false)
+  | _ => false
 
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedCallback

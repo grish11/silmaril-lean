@@ -570,14 +570,14 @@ def selectAdjacentTuple? (space : Namespace) (context : CallContext) (publicatio
         context.table [publication.closure] site).toOption
     else none
 
-structure AdjacentTupleResult where
+structure AdjacentCallResult where
   outcome : Effect × Heap
   retained : Option AdjacentPublication
 
 /-- Shape, adjacency and descriptor checks are pure. Retention reads the
 original reached write overlay, before Seeded settlement clears it. -/
 def observeAdjacentTupleResult? {scope : Scope} (space : Namespace) (context : CallContext)
-    (publication : AdjacentPublication) (instruction : Instruction scope) : Option AdjacentTupleResult := do
+    (publication : AdjacentPublication) (instruction : Instruction scope) : Option AdjacentCallResult := do
   let candidate ← AdjacentTupleSite.check? publication.name instruction
   let selected ← selectAdjacentTuple? space context publication candidate.site
   let observed := SelectedTupleEquality.runSelected (callbackSession space context.heap) context.table context.fuel selected
@@ -592,7 +592,7 @@ def observeAdjacentTuple? {scope : Scope} (space : Namespace) (context : CallCon
 
 /-- As in Ordinary, only a following direct candidate can inherit the
 witness. Its live selection is still performed by the next transition. -/
-def carriedAdjacent? {scope : Scope} (pending : Option AdjacentTupleResult) (rest : List (Instruction scope)) :
+def carriedAdjacent? {scope : Scope} (pending : Option AdjacentCallResult) (rest : List (Instruction scope)) :
     Option AdjacentPublication := do
   let observed ← pending
   let witness ← observed.retained
@@ -2595,10 +2595,22 @@ def effectWithLists {scope : Scope} (space : Namespace) (context : CallContext)
     (finishGlobalWrites space outcome, reached)
   | instruction => (effect space context instruction lists, lists)
 
-/-- Settle reached effects before choosing whether to continue.
-A compound instruction can carry several completed writes through a failure. -/
-def observeAdjacentCallback? {scope : Scope} (space : Namespace) (context : CallContext)
-    (adjacent : Option AdjacentPublication) (instruction : Instruction scope) : Option (Effect × Heap) := do
+/-- Only a settled call may retain the original witness; check the raw
+executor state before publishing and clearing its writes. -/
+def settleAdjacentCallback (space : Namespace) (globals : Core.Closure.Executor.GlobalLookup)
+    (witness : AdjacentPublication) (outer : String) (selected : SelectedCallback.Selected)
+    (state : Core.Closure.Executor.State) : AdjacentCallResult :=
+  let expectation : Expectation := ⟨selected.expected, selected.diagnostic.elim .empty .text⟩
+  let (observed, heap) := observeCallback space expectation state
+  let (effect, retained) := match observed with
+    | .ok result =>
+      (acceptObservation .discard outer result heap,
+        if result.result.isOk && selected.retainsPublication globals state then some witness else none)
+    | .error error => (⟨.error error, [], none⟩, none)
+  ⟨finishGlobalWrites space (effect, heap), retained⟩
+
+def observeAdjacentCallbackResult? {scope : Scope} (space : Namespace) (context : CallContext)
+    (adjacent : Option AdjacentPublication) (instruction : Instruction scope) : Option AdjacentCallResult := do
   let witness ← adjacent
   let site ← SelectedCallback.Site.check? witness.name instruction
   unless context.frameBuiltins.isNone && decide (witness.closure ∈ context.savedPublished ∧
@@ -2608,20 +2620,22 @@ def observeAdjacentCallback? {scope : Scope} (space : Namespace) (context : Call
   let .ok (.assertRaisesHelper diagnostic) := lookup site.outer | none
   match SelectedCallback.select lookup context.table witness.closure site diagnostic with
   | .error stop =>
-    return finishGlobalWrites space (⟨.error (stop.seededFailure current context.heap), [], none⟩, context.heap)
+    return ⟨finishGlobalWrites space (⟨.error (stop.seededFailure current context.heap), [], none⟩, context.heap), none⟩
   | .ok selected =>
-    let expectation : Expectation := ⟨selected.expected, selected.diagnostic.elim .empty .text⟩
     let session := callbackSession space context.heap
     let state := (Core.Closure.Executor.runPrefixWith context.table session.globals session.classBuilder context.fuel
       (.running context.heap SelectedTupleEquality.callerFrame selected.body [])).2
-    let (observed, heap) := observeCallback space expectation state
-    return finishGlobalWrites space (match observed with
-      | .ok result => (acceptObservation .discard site.outer result heap, heap)
-      | .error error => (⟨.error error, [], none⟩, heap))
+    return settleAdjacentCallback space session.globals witness site.outer selected state
+
+def observeAdjacentCallback? {scope : Scope} (space : Namespace) (context : CallContext)
+    (adjacent : Option AdjacentPublication) (instruction : Instruction scope) : Option (Effect × Heap) :=
+  (observeAdjacentCallbackResult? space context adjacent instruction).map (·.outcome)
 
 @[simp] theorem observeAdjacentCallback_none {scope : Scope} (space : Namespace) (context : CallContext)
     (instruction : Instruction scope) : observeAdjacentCallback? space context none instruction = none := rfl
 
+/-- Settle reached effects before choosing whether to continue.
+A compound instruction can carry several completed writes through a failure. -/
 def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext)
     (instructions : List (Instruction scope)) (lists : ListHeap := .empty)
     (adjacent : Option AdjacentPublication := none) : Observation :=
@@ -2639,11 +2653,11 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
   | instruction :: rest =>
     let pending := match adjacent with
       | none => none
-      | some publication => observeAdjacentTupleResult? space context publication instruction
+      | some publication =>
+        (observeAdjacentTupleResult? space context publication instruction).orElse fun _ =>
+          observeAdjacentCallbackResult? space context adjacent instruction
     let ((item, heap), updatedLists) := match pending with
-      | none => match observeAdjacentCallback? space context adjacent instruction with
-        | none => effectWithLists space context instruction lists
-        | some observed => (observed, lists)
+      | none => effectWithLists space context instruction lists
       | some observed => (observed.outcome, lists)
     let reached := item.reachedNamespace space
     match item.binding with

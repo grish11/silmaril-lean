@@ -622,7 +622,7 @@ theorem failing_instruction {scope : Source.Scope} {space : Namespace} {instruct
     runInstructionsIn space context (instruction :: rest) lists =
       let ((item, heap), reachedLists) := effectWithLists space context instruction lists
       ⟨item.reachedNamespace space, .error error, item.calls, heap, reachedLists⟩ := by
-  cases instruction <;> simp only [runInstructionsIn, observeAdjacentCallback_none, failed]
+  cases instruction <;> simp only [runInstructionsIn, failed]
   case tryCalls plan =>
     simp only [runTryCallsAdjacent]
     cases completion : (runTryCalls space context plan).completion with

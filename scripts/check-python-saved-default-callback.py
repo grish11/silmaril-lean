@@ -46,6 +46,34 @@ private def outcome {scope : Source.Scope} (result : List Core.Closure.Executor.
     | _ => Json.null
   Json.mkObj [("detail", detail), ("events", toJson (events.map viewEvent))]
 
+/-- Start from a real selected invocation and perturb only its reached write
+log or the namespace handed off to the next step. -/
+private def carryBoundary {scope : Source.Scope} (table : Core.Closure.Executor.CodeTable)
+    (space : Namespace) (initial : State scope) : Bool := Id.run do
+  let .selectedCallback session selected active rest := (runPrefix table 2 initial).2 | return false
+  let terminal := (Core.Closure.Executor.runPrefixWith table session.globals session.classBuilder 64 active.project).2
+  let .finished heap result := terminal | return false
+  let .afterCallbackPublication reached closure site tail := settleCallback session selected (.ordinary terminal) rest |
+    return false
+  let witness : Seeded.AdjacentPublication := ⟨selected.callback, selected.closure⟩
+  let space := space.bindGlobal selected.callback (.function selected.closure)
+  let kept := Seeded.settleAdjacentCallback space session.globals witness site.outer selected terminal
+  let dropped := [heap.writeGlobal "marker" (.int 1), heap.writeGlobal selected.callback (.function selected.closure)]
+  let noWrites := dropped.all fun changed => Id.run do
+    let .ready ordinary _ := settleCallback session selected (.ordinary (.finished changed result)) rest | return false
+    let seeded := Seeded.settleAdjacentCallback space session.globals witness site.outer selected (.finished changed result)
+    return seeded.retained.isNone && seeded.outcome.1.binding.isOk && seeded.outcome.1.calls.length == 1 &&
+      (ordinary.globals "marker").map viewValue == ((seeded.outcome.1.reachedNamespace space).lookupGlobal "marker").bind
+        (fun value => (Seeded.ordinaryValue? value).map viewValue) &&
+      viewHeap ordinary.heap == viewHeap seeded.outcome.2
+  let changed := reached.bindGlobal selected.callback (.int 99)
+  let .finished _ .scalarProfile := (advance table (.afterCallbackPublication changed closure site tail)).2 | return false
+  let paused := Seeded.settleAdjacentCallback space session.globals witness site.outer selected active.project
+  let faulted := Seeded.settleAdjacentCallback space session.globals witness site.outer selected
+    (.faulted heap [] .unsupportedPreparedCall)
+  return noWrites && kept.retained.isSome && paused.retained.isNone && paused.outcome.1.calls.isEmpty &&
+    faulted.retained.isNone && faulted.outcome.1.calls.isEmpty
+
 private def summarize (tag profile : String) (source : Source.Module) : IO Unit := do
   let data := match compile source with
     | .error error => Json.mkObj [("compiler", toJson (reprStr error))]
@@ -81,6 +109,7 @@ private def summarize (tag profile : String) (source : Source.Module) : IO Unit 
           return live == other.closure && effect.calls.isEmpty && viewHeap reached == viewHeap heap
         | _ => false
       Json.mkObj [("ordinary", outcome ordinary), ("finite", outcome finite), ("stale_rejected", toJson stale),
+        ("carry_boundary", toJson (tag == "repeat" && carryBoundary compiled.table space initial)),
         ("prefix_parity", toJson (trace == (List.range 128).map fun fuel => outcome (runPrefixFinite rows fuel initial))),
         ("live_prefixes", toJson ((List.range 128).filterMap fun fuel => match runPrefix compiled.table fuel initial with
           | (events, state@(.selectedCallback ..)) => some (outcome (events, state)) | _ => none)),
@@ -136,11 +165,26 @@ def main():
     assert hashlib.sha256(raw).hexdigest() == 'c2aa209100a8ae099b184ec029e945af540ba89cd30def7acdae1502f2e40849'
     exact = b''.join(raw.splitlines(keepends=True)[:13])
     assert hashlib.sha256(exact).hexdigest() == 'f46b7c909018997bda082c6f2d41d8a758e71c5a3e7ea870bc895740c926d9be'
+    audited = {
+        14: '1bc6cbe158f215c9395cc5137b95e234b23d0943806d61e869565cfa5f1879c2',
+        15: '0e8c94e72f95a76ba8a9e2ccfef6415c508770df935951e02dcdb365f7240f30',
+        16: '2548e9a8737c28e58bf7a7890ac7b0aaf97fcd858ab444dc2a9a03a6e499af8b',
+        17: '05742ea2047206b1877c473c846961298fdcabb9eb5ac9073fec453721641218',
+    }
+    prefixes = {n: b''.join(raw.splitlines(keepends=True)[:n]) for n in audited}
+    assert all(hashlib.sha256(source).hexdigest() == audited[n] for n, source in prefixes.items())
     helpers = runpy.run_path(str(ROOT / 'scripts/check-python-dictionary-callback.py'))['helpers'](args.upstream)
     publish = 'f2 = lambda a,b=2,c=3: (a,b,c)\n'
     call = '___assertRaises(TypeError, f2)\n'
     cases = {p: (p, exact.decode()) for p in ('builtin', 'preamble', 'empty', 'helpers_only')}
+    cases.update({f'{p}_{n}': (p, source.decode()) for n, source in prefixes.items() for p in ('builtin', 'preamble')})
     cases.update({
+        'repeat': ('builtin', publish + call + call + call + 'tail=1\n'),
+        'callback_then_tuple': ('builtin', publish + call + '___assertEqual(f2(11),(11,2,3))\n' + call),
+        'recheck_type': ('builtin', publish + call + call.replace('TypeError', 'ValueError') + call),
+        'recheck_actual': ('builtin', publish + call + call.replace('f2)', 'f2, missing)') + call),
+        'after_write': ('builtin', publish + call + 'marker=0\n' + call),
+        'after_rebind': ('builtin', 'other=lambda a,b=9,c=3:(a,b,c)\n' + publish + call + 'f2=other\n' + call),
         'superclass': ('builtin', publish + call.replace('TypeError', 'Exception') + 'tail=1\n'),
         'helper_alias': ('builtin', 'check=___assertRaises\n' + publish + call.replace('___assertRaises', 'check')),
         'wrong': ('builtin', publish + call.replace('TypeError', 'ValueError') + 'tail=1\n'),
@@ -166,7 +210,33 @@ def main():
     model = REPLAY['run_batch'](ROOT, REPLAY['PREAMBLE'] + LEAN, fixtures)
     args.output.write_text(json.dumps(dict(cpython=stock, lean=model), indent=2) + '\n')
     for tag, row in model.items():
-        assert 'compiler' not in row and row['ordinary'] == row['finite'] and row['prefix_parity'], (tag, row)
+        if tag.endswith('_17'):
+            assert 'parameterProfile' in row['compiler'] and stock[tag]['error'] is None, (tag, row)
+        else:
+            assert 'compiler' not in row and row['ordinary'] == row['finite'] and row['prefix_parity'], (tag, row)
+    for p in ('builtin', 'preamble'):
+        once = model[p]
+        for n in (14, 15, 16):
+            tag = f'{p}_{n}'
+            row = model[tag]
+            assert stock[tag]['error'] is None and stock[tag]['callbacks'] == [[True, []], [True, [11, 22, 33, 44]]]
+            assert stock[tag]['raised'] == stock[p]['raised'] + [
+                ['TypeError', '<lambda>() takes from 1 to 3 positional arguments but 4 were given']]
+            assert row['ordinary']['detail']['completion'].endswith('.Completion.normal') and row['seeded'] == 'Except.ok ()'
+            assert row['seeded_heap'] == once['seeded_heap'] and row['receipts'][:-1] == once['receipts']
+            assert row['receipts'][-1][0] == '___assertRaises' and row['receipts'][-1][1].endswith('.Value.none)')
+            assert row['receipts'][-1][2].endswith('.RuntimeError.positionalArity 3 4)')
+    assert model['repeat']['carry_boundary'] and model['repeat']['tail'] and stock['repeat']['tail']
+    for tag, count in [('repeat', 3), ('callback_then_tuple', 2)]:
+        assert model[tag]['seeded'] == 'Except.ok ()' and model[tag]['ordinary']['detail']['completion'].endswith('.Completion.normal')
+        assert len([r for r in model[tag]['receipts'] if r[2]]) == len(stock[tag]['raised']) == count
+    for tag in ('after_write', 'after_rebind'):
+        assert stock[tag]['error'] is None and model[tag]['seeded'].endswith('.unsupported)')
+        assert len([r for r in model[tag]['receipts'] if r[2]]) == 1
+        assert 'unsupportedPreparedCall' in model[tag]['ordinary']['detail']['completion']
+    for tag, error in [('recheck_type', 'positionalArity 1 0'), ('recheck_actual', 'nameError "missing"')]:
+        assert error in model[tag]['ordinary']['detail']['completion'] and error in model[tag]['seeded']
+        assert len([r for r in model[tag]['receipts'] if r[2]]) == 1
     for tag in ('builtin', 'preamble', 'superclass', 'helper_alias', 'excess', 'stale_control'):
         row = model[tag]
         assert row['ordinary']['detail']['completion'].endswith('.Completion.normal') and row['seeded'] == 'Except.ok ()'

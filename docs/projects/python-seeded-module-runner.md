@@ -337,17 +337,26 @@ matched exception in that receipt. A wrong exception propagates unchanged;
 a normal return keeps its allocations and fails with the supplied helper's
 assertion. A fault, refusal, or cutoff does not count as a caught exception.
 
+A normally completed exception helper can pass the same publication to the
+next checked direct call, including another exception expectation or tuple
+comparison. This requires terminal delivery of a matching Python exception,
+an empty **unreplayed** write log, and the same live callback descriptor.
+The next site repeats lookup and selection; unrelated statements, protected
+suites, mismatches, writes (even of the same value), and unsettled calls
+cannot pass the witness along.
+
 With the original `___assertEqual` and `___assertRaises` explicitly supplied
-and the stock `TypeError` present, the exact `lambda_defaults.py` prefix
-through line 13 completes in all three presentations. The binder's payload
-is the existing structured `positionalArity` (expected and supplied counts),
-not CPython's formatted `TypeError.args` string. The
-[CPython 3.13.5 differential](../../scripts/check-python-saved-default-callback.py)
-loads the original helpers by hash and checks their reached behavior.
-This does not extend beyond the adjacency witness, admit arbitrary callbacks
-or exception filters, change frame-builtins dispatch, or extend the compiler
-for three saved defaults or nested starred calls. Neither whole lambda fixture
-is newly admitted.
+and stock `TypeError` present, the exact `lambda_defaults.py` prefix through
+line 16 completes in all three presentations. Line 14 uses the same binder
+as line 13, with four actuals instead of zero; lines 15 and 16 add no
+statements. The binder's payload is the existing structured `positionalArity`
+(expected and supplied counts), not CPython's formatted `TypeError.args`
+string. The [CPython 3.13.5 differential](../../scripts/check-python-saved-default-callback.py)
+loads the original helpers by hash and checks their reached behavior. The
+first later blocker is compilation at line 17 (three saved defaults).
+This does not admit arbitrary callbacks or exception filters, change
+frame-builtins dispatch, or extend the compiler for three saved defaults or
+nested starred calls. Neither whole lambda fixture is newly admitted.
 
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the

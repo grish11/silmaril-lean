@@ -1465,12 +1465,15 @@ def afterPublication {scope : Scope} (updated : Session) (name : String) (functi
 
 /-- A successful direct site can hand the same descriptor to the next
 bounded direct site. No new protected body or unrelated statement inherits it. -/
+def afterDirectPublication {scope : Scope} (reached : Session) (name : String)
+    (closure : Core.Closure.Function) (rest : List (Instruction scope)) : State scope :=
+  match AdjacentTupleSite.nextDirect? name rest with
+  | some (site, tail) => .afterPublication reached closure site tail
+  | none => afterCallbackPublication reached name closure rest
+
 def afterSettledTuple {scope : Scope} (reached : Session) (selected : SelectedTupleEquality.Selected)
     (observed : SelectedTupleEquality.Observation) (rest : List (Instruction scope)) : State scope :=
-  if observed.retainsPublication then
-    match AdjacentTupleSite.nextDirect? selected.site.inner rest with
-    | some (site, tail) => .afterPublication reached selected.closure site tail
-    | none => afterCallbackPublication reached selected.site.inner selected.closure rest
+  if observed.retainsPublication then afterDirectPublication reached selected.site.inner selected.closure rest
   else .ready reached rest
 
 def SelectedTupleEquality.projectCompletion (session : Session) (observed : SelectedTupleEquality.Observation) :
@@ -1540,7 +1543,10 @@ def settleCallback {scope : Scope} (session : Session) (selected : SelectedCallb
   match active.project with
   | .finished heap result =>
     match selected.settle heap result with
-    | .ok _ heap => .ready (reached heap) rest
+    | .ok _ heap =>
+      if selected.retainsPublication session.globals active.project then
+        afterDirectPublication (reached heap) selected.callback selected.closure rest
+      else .ready (reached heap) rest
     | .error failure heap => .finished (reached heap) (operandFailure failure)
   | .faulted heap _ fault => .finished (reached heap) (.executorFault fault)
   | _ => .selectedCallback session selected active rest

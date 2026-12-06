@@ -59,7 +59,7 @@ theorem runAdjacentTuple_fallback {scope : Source.Scope} (space : Namespace) (co
       runInstructionsIn space context (.nestedCall destination name arguments :: tail) lists := by
   have absent : observeAdjacentTupleResult? (scope := scope) space context publication (.nestedCall destination name arguments) = none := by
     simpa [observeAdjacentTuple?] using refused
-  simp [runInstructionsIn, absent, observeAdjacentCallback?, SelectedCallback.Site.check?, bind, Option.bind]
+  simp [runInstructionsIn, absent, observeAdjacentCallbackResult?, SelectedCallback.Site.check?, bind, Option.bind]
 
 /-- An intervening scalar step cannot carry adjacency into its tail. -/
 theorem runScalar_dropsAdjacency {scope : Source.Scope} (space : Namespace) (context : CallContext)

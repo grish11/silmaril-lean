@@ -79,7 +79,7 @@ theorem settleSelected_carries {scope : Source.Scope} (call : Progress) (observe
     settleSelected call .direct tail = .afterPublication
       (reachedSession call.session.globals observed.heap call.session.lists call.session.classBuilder)
       call.selected.closure next rest := by
-  simp [settleSelected, terminal, projectCompletion, completion, afterSettledTuple, retained, adjacent]
+  simp [settleSelected, terminal, projectCompletion, completion, afterSettledTuple, retained, afterDirectPublication, adjacent]
 
 theorem afterSettledTuple_dropsWrites {scope : Source.Scope} (reached : Session) (selected : Selected)
     (observed : Observation) (rest : List (Instruction scope)) (writes : observed.heap.globalWrites.isEmpty = false) :
