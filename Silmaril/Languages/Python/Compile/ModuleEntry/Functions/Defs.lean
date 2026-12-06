@@ -1311,17 +1311,33 @@ def literalKeywordDefault? : (declaration : List Source.Parameter) → (body : L
     else none
   | _, _ => none
 
-/-- Literal-default lambdas at module assignment may return one of their
-own local formals. The existing definition checker supplies the ordered saved
-suffix; this rule introduces neither default-expression evaluation nor a new
-call or nested-closure profile. -/
-def savedLambdaDefaults? (scope : Scope) (declaration : List Source.Parameter) : Source.Expr →
-    Option (Σ formals : Core.Closure.Parameters (frameLayout scope), Core.Closure.Call.PositionalDefaults formals)
-  | .name formal => do
-    unless declaration.any (fun parameter => parameter.name == formal) do none
-    let .ok ⟨.local _, _⟩ := Compile.Closure.Body.lowerSlot scope formal | none
-    Compile.Closure.Body.savedIntDefaults? scope declaration
-  | _ => none
+/-- The returned operand is a read of an own fast-local formal, not a
+capture or a read from the defining namespace. -/
+def savedLambdaLocal (scope : Scope) (declaration : List Source.Parameter) : Source.Expr → Bool
+  | .name formal => declaration.any (fun parameter => parameter.name == formal) &&
+    match Compile.Closure.Body.lowerSlot scope formal with
+    | .ok ⟨.local _, _⟩ => true
+    | _ => false
+  | _ => false
+
+/-- Literal-default module lambdas may return an own local formal or a
+nonempty display of at most three such reads, in expression order. -/
+def savedLambdaReturn (scope : Scope) (declaration : List Source.Parameter) : Source.Expr → Bool
+  | .tuple items => !items.isEmpty && decide (items.length ≤ 3) && items.all (savedLambdaLocal scope declaration)
+  | item => savedLambdaLocal scope declaration item
+
+/-- The existing definition checker supplies the ordered saved suffix, and
+ordinary body lowering checks the return. No default-expression evaluator
+or additional call or nested-closure route is introduced here. -/
+def savedLambdaDefaults? (scope : Scope) (declaration : List Source.Parameter) (body : Source.Expr) :
+    Option (Σ formals : Core.Closure.Parameters (frameLayout scope), Core.Closure.Call.PositionalDefaults formals) :=
+  if savedLambdaReturn scope declaration body then Compile.Closure.Body.savedIntDefaults? scope declaration else none
+
+/-- Retain the identity of the fresh return display in this checked lambda
+profile. Its items come from the ordinary tuple return translation. -/
+def retainSavedLambdaResult {layout : Core.Closure.Layout} : Code layout → Code layout
+  | .ret (.tuple items) => .ret (.freshTuple items)
+  | body => body
 
 /-- The ordinary definition checks used with or without an adjacent call. -/
 structure DefinitionTranslation (tree : ScopeTree) (index : Nat) (declaration : List Source.Parameter)
@@ -2223,7 +2239,7 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : Compile.Closure.Body.Translation child 0 [.return_ (some body)] code)
       (remaining : Translation tree (index + 1) rest tail) :
       Translation tree index (statement :: rest)
-        (.define name reference child parameters code none false (some saved) :: tail)
+        (.define name reference child parameters (retainSavedLambdaResult code) none false (some saved) :: tail)
   | defineLambda {index statement name declaration body rest child reference parameters code tail}
       (binding : Compile.Closure.Body.Assignment statement name (.lambda declaration body))
       (definition : DefinitionTranslation tree index declaration [.return_ (some body)] child parameters code)
@@ -2467,7 +2483,7 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
             let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
             let code ← (Compile.Closure.Body.lowerBodyWith child true 0 [.return_ (some body)]).mapError .functionBody
             let tail ← lowerPlan tree (index + 1) rest receivers
-            return ⟨.define name reference child parameters code.val none false (some saved) :: tail.val,
+            return ⟨.define name reference child parameters (retainSavedLambdaResult code.val) none false (some saved) :: tail.val,
               .defineSavedLambda binding located scopeMatches.1 scopeMatches.2 signature code.property tail.property⟩
           | none =>
             unless fixed do throw (.functionBody .parameterProfile)

@@ -12,6 +12,14 @@ import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Prefix
 public section
 namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run
 
+/-- The saved lambda wrapper preserves the exact operand order through
+linking and selects the existing fresh tuple executor operand. -/
+theorem lower_retainedLambdaTuple {layout : Core.Closure.Layout} (tree : Source.ScopeTree) (next : Nat)
+    (items : List (Core.Closure.TupleItem layout)) :
+    (Compile.Closure.Run.lowerCode
+      (Compile.Closure.Link.linkBody next tree (retainSavedLambdaResult (.ret (.tuple items)))).code).map Subtype.val =
+        some (.ret (.trackedTuple items false)) := rfl
+
 /-- A checked saved-default action publishes the usual lexical code reference
 and keeps the exact saved suffix in that row, with no collector/nullary mark. -/
 theorem lower_savedPositionals_head {scope : Source.Scope} (tree child : Source.ScopeTree)
@@ -31,6 +39,19 @@ theorem lower_savedPositionals_head {scope : Source.Scope} (tree child : Source.
       .ok (.publish name ⟨⟨next, Compile.Closure.frameLayout child.scope⟩, captures⟩ :: instructions,
         ((root.withFreeVars tree).withCellVars tree).withCodeNames tree :: (nested.children ++ blocks)) := by
   simp [lowerInstructions, captures, initializeKeywordDefault, tail, pure]
+  rfl
+
+/-- Saved positional values do not bypass the module capture guard. -/
+theorem lower_savedPositionals_captureRefusal {scope : Source.Scope} (tree child : Source.ScopeTree)
+    (name : String) (reference : GlobalReference scope name) (next : Nat)
+    (parameters : Core.Closure.Parameters (Compile.Closure.frameLayout child.scope))
+    (saved : Core.Closure.Call.PositionalDefaults parameters)
+    (code : Compile.Closure.Body.Code (Compile.Closure.frameLayout child.scope))
+    (rest : List (Action scope)) (manifest : Option LocalModules.Manifest)
+    (captures : (Compile.Closure.frameLayout child.scope).captures ≠ 0) :
+    lowerInstructions tree next (.define name reference child parameters code none false (some saved) :: rest) manifest =
+      .error (.incomingCaptures child.scope.context.path) := by
+  simp [lowerInstructions, captures]
   rfl
 
 /-- The existing publication step installs the descriptor without entering it,
