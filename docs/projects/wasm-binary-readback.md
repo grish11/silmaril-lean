@@ -97,6 +97,41 @@ otherwise), `toWasm_canonical?` and `toWasm_conforms_iff`. They use only `toWasm
 shape `toWasm = encodeLowered ∘ …`, so they hold with or without a validation gate before
 encoding.
 
+## Round trips (Wasm → Wax → Wasm)
+
+[`RoundTrip/Thms`](../../Silmaril/Wasm/Binary/Core/RoundTrip/Thms.lean) lifts any module-level
+round trip `P : Wasm.Module → Except ε Wasm.Module` (for example
+`Wax.Full.Decompile.RoundTrip.pipeline`) to binaries:
+`liftBytes P b = decode? b >>= P >>= encodeModule?`. The module-level facts are the pipeline's
+obligations; the byte-level consequences are proved once here.
+
+| Module-level fact (owned by the pipeline) | Byte-level law |
+| --- | --- |
+| exact: `P w = .ok w` for `decode? b = some w` | `liftBytes_exact`: `liftBytes P b = canonical? b`; `liftBytes_eq_input_iff`: the input comes back byte for byte exactly when it was canonical |
+| normalizing: `P w = .ok w'`, with `w'` an explicit function of `w` | `liftBytes_decode?`: the output decodes to `w'` (within the locals limit) |
+| exact on its own output: `P w' = .ok w'` | `liftBytes_fixed`: a second byte round trip is the identity |
+
+**Byte variants.** Inputs need not be canonical. Every binary that encodes `w` (custom sections
+anywhere, non-minimal LEB128, explicit sub types or recursion groups, explicit default table
+initializers, any element or data kind, data count present or absent) decodes to `w`
+(`decode?_eq_some_iff'`), so the byte round trip of all of them is the same canonical binary.
+Compare round-trip outputs with inputs through `decode?` or `canonical?`, never byte for byte.
+
+**Names and custom sections.** `Wasm.Module` has no custom sections; the `name` section is a
+custom section, so the decoder erases it and these laws neither need nor give anything about
+names. A names-preserving round trip reads names from the bytes separately (the decompiler's
+name-section reader) and writes them into a `name` section of its output. Such an output is not
+canonical, but it still decodes to the same module, so `decode?`-based laws hold for it
+unchanged; name preservation is a separate law about the custom section.
+
+**Validity.** `decode?` does not validate. Validity of the decoded `w` comes from the input
+stage (the decompiler's `ofBytes`), and validity of `w'` from `P` or a validation gate. The
+encoder needs no validity, and the laws above hold for invalid modules too.
+
+**Limit.** Every law concluding that a decoder run succeeds on the output needs
+`WithinLocalsLimit w'` (at most 50 000 locals per function). Inputs satisfy it automatically
+(`decode?_withinLocalsLimit`); a normalizing `P` must not exceed it.
+
 ## Contract for subset embeddings
 
 This section records the obligations that an embedding of a source fragment into a larger
