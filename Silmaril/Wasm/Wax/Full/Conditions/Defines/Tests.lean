@@ -179,6 +179,28 @@ def src10 : String := "#[export = \"f\", if(any(a, t = \"x\"))]\nfn f() {}\n"
       (msg.splitOn "parse error").length == 1
   | _, _ => false
 
+/-! ## Idempotence (`specialize_idem_fields`) -/
+
+/-- Specializing twice under `e` gives the module once does, both successful. -/
+def idem (src : String) (e : List (String × CondValue)) : Bool :=
+  okSame (parse src >>= specialize e >>= specialize e) (parse src >>= specialize e)
+
+-- In the proved domain: field-level guards, residual after the first pass.
+#guard idem src6 [("b", B true)]
+#guard openShapes (parse src6 >>= specialize [("b", B true)] >>= specialize [("b", B true)]) ==
+  some ["a", "v ? (…)"]
+-- The residual `all(b, c)` is re-evaluated to itself.
+#guard idem src4 [("a", B true)]
+#guard idem src2 [("t", .string "w".toUTF8.toList)]
+-- Outside the premises, observed (not proved): a binding of the wrong kind that a
+-- short-circuit skips, with a residual elsewhere; and a residual that is not well-formed.
+#guard idem "#[if(any(a, t = \"x\"))] { fn f() {} }\n#[if(c)] { fn h() {} }\n" [("a", B true), ("t", B true)]
+#guard idem "#[if(t < \"x\")] { fn f() {} }\n" [("zz", B true)]
+-- A binding of the wrong kind under a residual: the first pass itself fails.
+#guard match parse src5 >>= specialize [("t", B true)] with
+  | .error msg => (msg.splitOn "is not set to a string").length == 2
+  | .ok _ => false
+
 /-! ## The evaluator itself: one witness per dropped hypothesis of `evalCond_compose` -/
 
 def L (s : String) : Located String := ⟨s, ⟨0, 0⟩⟩

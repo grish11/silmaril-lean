@@ -1497,7 +1497,9 @@ lists but rejects an `#[if]` operand); `specialize_compose_attrs_ok` states it o
 allowing guarded attributes (`AttrGuards`: `FieldWalkOk` for every field `specField` walks; data and
 element segments, memory data, table initializers and attribute values are outside the
 walk and returned as they are by both passes). The profiles nest, `FieldGuards ⊆ StmtGuards ⊆ AttrGuards`, strictly at the last step
-(`stmtGuards_attrGuards`, `exAttrModule_not_stmtGuards`). Idempotence of `specialize` is checked on
+(`stmtGuards_attrGuards`, `exAttrModule_not_stmtGuards`). Idempotence of `specialize e` under the same
+well-kinded bindings is proved on `FieldGuards` (`specialize_idem_fields`, from the
+residual fixed point `evalCond_idem`); with statement or attribute guards it is checked on
 fixtures only (`Conditions.Defines.Tests`). Guards on a module annotation's attributes are not visited, so
 `apply` leaves them unchanged. No source can write one: upstream's inner-attribute
 grammar (`parser.mly` 877–883) has no guard, `Parse` matches it, and both reject
