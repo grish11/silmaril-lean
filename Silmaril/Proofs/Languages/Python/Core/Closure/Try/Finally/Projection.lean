@@ -33,6 +33,39 @@ private theorem failure_project (cursor : Cursor layout operand) (env : first) (
     mapReached project (onFailure cursor env failure) = onFailure cursor (project env) failure := by
   cases failure <;> first | rfl | exact route_project cursor env (.error _)
 
+private theorem evalParallel_project
+    (eval : ∀ env input, mapReached project (left.eval env input) = right.eval (project env) input)
+    (inputs : List operand) (env : first) :
+    mapReached project (evalParallel left inputs env) = evalParallel right inputs (project env) := by
+  induction inputs generalizing env with
+  | nil => rfl
+  | cons head tail ih =>
+    simp only [evalParallel, ← eval]
+    cases left.eval env head with
+    | error => rfl
+    | ok value reached =>
+      simp only [mapReached]
+      rw [← ih]
+      cases evalParallel left tail reached <;> rfl
+
+private theorem writeParallel_project
+    (write : ∀ env slot value, (left.write env slot value).map project = right.write (project env) slot value)
+    (globals : ∀ env name value, project (leftGlobal env name value) = rightGlobal (project env) name value)
+    (writes : List (Destination layout × Value)) (env : first) :
+    mapReached project (writeParallel left leftGlobal writes env) =
+      writeParallel right rightGlobal writes (project env) := by
+  induction writes generalizing env with
+  | nil => rfl
+  | cons entry rest ih =>
+    obtain ⟨destination, value⟩ := entry
+    cases destination with
+    | slot slot =>
+      simp only [writeParallel, ← write]
+      cases left.write env slot value with
+      | ok reached => exact ih reached
+      | error => rfl
+    | global name => simpa only [writeParallel, ← globals] using ih (leftGlobal env name value)
+
 private theorem advanceSuite_project
     (eval : ∀ env input, mapReached project (left.eval env input) = right.eval (project env) input)
     (heaps : ∀ env, left.heap env = right.heap (project env))
@@ -60,6 +93,20 @@ private theorem advanceSuite_project
       cases left.eval env source with
       | ok value reached => exact route_project cursor reached (.ok (some value))
       | error failure reached => exact failure_project cursor reached failure
+    | parallel destinations inputs =>
+      simp only [advanceSuite, actions, ← evalParallel_project eval]
+      cases evalParallel left inputs env with
+      | error failure reached => exact failure_project cursor reached failure
+      | ok values reached =>
+        simp only [mapReached]
+        cases checkUnpackArity destinations.length values.length with
+        | error failure => exact failure_project cursor reached failure
+        | ok result =>
+          cases result
+          simp only [← writeParallel_project write globals]
+          cases writeParallel left leftGlobal (destinations.zip values) reached with
+          | ok value => cases value; rfl
+          | error failure whereReached => exact failure_project cursor whereReached failure
     | branch test yes no =>
       simp only [advanceSuite, actions, ← eval]
       cases left.eval env test with

@@ -1728,12 +1728,7 @@ def prepareSequenceUnpack (heap : Heap) (expected : Nat) (source : Value) :
     | match nonIterableSetOperandName? source with
       | some name => throw (.defined (Class.typeError s!"cannot unpack non-iterable {name} object"))
       | none => throw .unsupportedPreparedCall
-  let arityError (message : String) := Failure.defined (.raisedInstance
-    (.message .valueError (Core.Text.ofString message)))
-  if members.length < expected then
-    throw (arityError s!"not enough values to unpack (expected {expected}, got {members.length})")
-  if expected < members.length then
-    throw (arityError s!"too many values to unpack (expected {expected})")
+  checkUnpackArity expected members.length
   return members
 
 def checkUnpackIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)

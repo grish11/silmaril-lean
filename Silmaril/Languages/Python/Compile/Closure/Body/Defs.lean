@@ -60,6 +60,7 @@ inductive Expr (layout : Core.Closure.Layout) where
   /-- A checked return display whose result retains its fresh heap identity. -/
   | freshTuple (items : List (TupleItem layout))
   | loopList (items : List Int)
+  | parallelItem (item : TupleItem layout)
   | call (callee : Expr layout) (arguments : List (Expr layout))
   deriving Repr
 
@@ -1019,6 +1020,44 @@ def branchTest (scope : Scope) (allowGlobals : Bool) :
       ⟨item.val, .equal item.property⟩
   | _ => .error .bodyShape
 
+inductive ParallelTargets (scope : Scope) :
+    List Source.Target → List (Core.Closure.Try.Finally.Destination (frameLayout scope)) → Prop where
+  | nil : ParallelTargets scope [] []
+  | slot {name destination targets rest} (checked : SlotTranslation scope name destination)
+      (tail : ParallelTargets scope targets rest) : ParallelTargets scope (.name name :: targets) (.slot destination :: rest)
+  | global {name targets rest} (declared : scope.access name = some .declaredGlobal)
+      (tail : ParallelTargets scope targets rest) : ParallelTargets scope (.name name :: targets) (.global name :: rest)
+
+def parallelTargets (scope : Scope) (allowGlobals : Bool) : (targets : List Source.Target) →
+    Except Error {destinations // ParallelTargets scope targets destinations}
+  | [] => .ok ⟨[], .nil⟩
+  | .name name :: rest => do
+    let tail ← parallelTargets scope allowGlobals rest
+    if declared : allowGlobals = true ∧ scope.access name = some .declaredGlobal then
+      return ⟨.global name :: tail.val, .global declared.2 tail.property⟩
+    else
+      let target ← lowerSlot scope name
+      return ⟨.slot target.val :: tail.val, .slot target.property tail.property⟩
+  | _ => .error .bodyShape
+
+inductive ParallelAssignment (scope : Scope) : Source.Stmt → FinallyStep (frameLayout scope) → Prop where
+  | display {targets values destinations inputs}
+      (bounded : targets.length ≤ 8 ∧ values.length ≤ 8)
+      (places : ParallelTargets scope targets destinations)
+      (sources : TupleItemsTranslation scope values inputs) :
+      ParallelAssignment scope (.assignTargets [.tuple targets] (.tuple values))
+        (.parallel destinations (inputs.map Expr.parallelItem))
+
+def parallelAssignment (scope : Scope) (allowGlobals : Bool) : (source : Source.Stmt) →
+    Except Error {step // ParallelAssignment scope source step}
+  | .assignTargets [.tuple targets] (.tuple values) => do
+    if bounded : targets.length ≤ 8 ∧ values.length ≤ 8 then
+      let places ← parallelTargets scope allowGlobals targets
+      let inputs ← lowerTupleItems scope allowGlobals values
+      return ⟨.parallel places.val (inputs.val.map Expr.parallelItem), .display bounded places.property inputs.property⟩
+    else throw .bodyShape
+  | _ => .error .bodyShape
+
 inductive FinallySuiteAt (scope : Scope) : Nat → List Source.Stmt → List (FinallyStep (frameLayout scope)) → Prop where
   | done {depth} : FinallySuiteAt scope depth [] []
   | step {depth statement rest actions next} (checked : TrySuite scope [statement] actions)
@@ -1028,6 +1067,8 @@ inductive FinallySuiteAt (scope : Scope) : Nat → List Source.Stmt → List (Fi
       (declared : scope.access name = some .declaredGlobal) (translated : ExprTranslation scope source value)
       (tail : FinallySuiteAt scope depth rest next) :
       FinallySuiteAt scope depth (statement :: rest) (.storeGlobal name value :: next)
+  | parallel {depth statement step rest next} (checked : ParallelAssignment scope statement step)
+      (tail : FinallySuiteAt scope depth rest next) : FinallySuiteAt scope depth (statement :: rest) (step :: next)
   | storeNone {depth name slot rest next} (target : SlotTranslation scope name slot)
       (tail : FinallySuiteAt scope depth rest next) :
       FinallySuiteAt scope depth (.assignTargets [.name name] .none_ :: rest) (.action (.store slot .none) :: next)
@@ -1106,6 +1147,10 @@ def finallySuiteAt (scope : Scope) (allowGlobals : Bool) (depth : Nat) :
       return ⟨.protect first.val final.val :: tail.val,
         .protect checked.1 checked.2 first.property final.property tail.property⟩
     else throw .bodyShape
+  | .assignTargets [.tuple targets] (.tuple values) :: rest => do
+    let checked ← parallelAssignment scope allowGlobals (.assignTargets [.tuple targets] (.tuple values))
+    let tail ← finallySuiteAt scope allowGlobals depth rest
+    return ⟨checked.val :: tail.val, .parallel checked.property tail.property⟩
   | .assignTargets [.name name] .none_ :: rest => do
     let target ← lowerSlot scope name
     let tail ← finallySuiteAt scope allowGlobals depth rest
@@ -1229,6 +1274,9 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       (protectedSuite : TrySuite tree.scope body first) (checkedHandlers : TryHandlers tree.scope handlers arms)
       (normalSuite : TrySuite tree.scope otherwise normal) (tail : Translation tree index rest next) :
       Translation tree index (.try_ body handlers otherwise [] :: rest) (.tryExcept ⟨first, arms, normal⟩ next)
+  | parallel {tree index statement step rest next} (checked : ParallelAssignment tree.scope statement step)
+      (tail : Translation tree index rest next) :
+      Translation tree index (statement :: rest) (.tryFinally [step] [] next)
   | forLoop {tree index target source body otherwise first rest next}
       (checked : FinallySuite tree.scope [.for_ target source body otherwise] first)
       (tail : Translation tree index rest next) :
@@ -1325,6 +1373,10 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
     (ordinary : tree.scope.context.containsYield = false) (childIndex : Nat) :
     (body : List Source.Stmt) →
     Except Error {target // Translation tree childIndex body target}
+  | .assignTargets [.tuple targets] (.tuple values) :: rest => do
+    let checked ← parallelAssignment tree.scope allowGlobals (.assignTargets [.tuple targets] (.tuple values))
+    let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+    return ⟨.tryFinally [checked.val] [] tail.val, .parallel checked.property tail.property⟩
   | .for_ target source body otherwise :: rest => do
     let first ← finallySuite tree.scope allowGlobals [.for_ target source body otherwise]
     let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest

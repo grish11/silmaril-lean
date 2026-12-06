@@ -44,6 +44,7 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
   | tuple (items : List (Core.Closure.TupleItem layout)) : OperandTranslation (.tuple items) (.tuple items)
   | freshTuple (items : List (Core.Closure.TupleItem layout)) :
       OperandTranslation (.freshTuple items) (.trackedTuple items false)
+  | parallelItem (item : TupleItem layout) : OperandTranslation (.parallelItem item) (tupleIndexOperand item)
   | loopList (items : List Int) : OperandTranslation (.loopList items)
       (.flatListDisplay (items.map fun item => .literal (.int item)))
   | globalName (name : Source.Name) : OperandTranslation (.globalName name) (.readGlobal name)
@@ -105,6 +106,7 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
     Option {target // OperandTranslation source target}
   | .tuple items => some ⟨.tuple items, .tuple items⟩
   | .freshTuple items => some ⟨.trackedTuple items false, .freshTuple items⟩
+  | .parallelItem item => some ⟨tupleIndexOperand item, .parallelItem item⟩
   | .loopList items => some ⟨.flatListDisplay (items.map fun item => .literal (.int item)), .loopList items⟩
   | .none => some ⟨.literal .none, .none⟩
   | .integer value => some ⟨.literal (.int value), .integer value⟩
@@ -295,6 +297,8 @@ inductive FinallyStepTranslation {layout : Layout} :
   | ret {source target} (read : OperandTranslation source target) :
       FinallyStepTranslation (.ret source) (.ret target)
 
+  | parallel {destinations source target} (read : ListTranslation OperandTranslation source target) :
+      FinallyStepTranslation (.parallel destinations source) (.parallel destinations target)
   | branch {source target yes no first second} (read : OperandTranslation source target)
       (taken : ListTranslation FinallyStepTranslation yes first) (skipped : ListTranslation FinallyStepTranslation no second) :
       FinallyStepTranslation (.branch source yes no) (.branch target first second)
@@ -313,6 +317,8 @@ mutual
     | .action source => (tryAction? source).map fun step => ⟨.action step.val, .action step.property⟩
     | .storeGlobal name source => (operand? source).map fun read => ⟨.storeGlobal name read.val, .storeGlobal read.property⟩
     | .ret source => (operand? source).map fun read => ⟨.ret read.val, .ret read.property⟩
+    | .parallel destinations inputs =>
+      (translateList? operand? inputs).map fun read => ⟨.parallel destinations read.val, .parallel read.property⟩
     | .branch source yes no => do
       let test ← operand? source
       let first ← finallySteps? yes
