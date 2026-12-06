@@ -18,13 +18,11 @@ structure Site where
   actuals : List Int
   expected : List Int
 
-/-- Shared bound for both module entry paths using saved positionals. -/
+/-- Definition-side projection of the shared integer-suffix profile. -/
 def savedDiscardProfile {layout : Layout} (definition : Core.Closure.Dispatch.Definition Body layout) : Bool :=
   match definition.savedPositionals with
   | none => false
-  | some saved => !definition.collectPositionals && decide (definition.parameters.slots.length ≤ 8) &&
-      !saved.values.isEmpty && decide (saved.values.length ≤ 2) &&
-      saved.values.all (fun | .int _ => true | _ => false)
+  | some saved => !definition.collectPositionals && saved.integerSuffixProfile
 
 /-- The scoped continuation supports the checked fresh return, not an
 arbitrary saved-default body, collector, or closure. -/

@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Defs
+import Silmaril.Languages.Python.Compile.Closure.Body.Thms
 
 public section
 
@@ -24,16 +25,7 @@ theorem savedLambdaDefaults_readback {scope : Source.Scope} {declaration : List 
   by_cases returned : savedLambdaReturn scope declaration body = true
   · have signature : Compile.Closure.Body.savedIntDefaults? scope declaration = some ⟨parameters, saved⟩ :=
       by simpa [savedLambdaDefaults?, returned] using checked
-    refine ⟨returned, signature, ?_⟩
-    unfold Compile.Closure.Body.savedIntDefaults? at signature
-    split at signature <;> try contradiction
-    dsimp at signature
-    split at signature <;> try contradiction
-    obtain ⟨literals, valuesEq, signature⟩ := Option.bind_eq_some_iff.mp signature
-    obtain ⟨_, _, signature⟩ := Option.bind_eq_some_iff.mp signature
-    split at signature <;> try contradiction
-    exact valuesEq.trans (congrArg (fun result => result.map (fun (p : Σ formals : Core.Closure.Parameters (frameLayout scope),
-      Core.Closure.Call.PositionalDefaults formals) => p.2.values)) signature)
+    exact ⟨returned, signature, (Compile.Closure.Body.savedIntDefaults_spec signature).2⟩
   · simp [savedLambdaDefaults?, returned] at checked
 
 theorem savedLambdaTuple_items {scope : Source.Scope} {declaration : List Source.Parameter}

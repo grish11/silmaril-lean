@@ -41,7 +41,8 @@ private def outcome {scope : Source.Scope} (result : List Core.Closure.Executor.
         | some (.message .assertionError text) => some (text.points.map UInt32.toNat)
         | _ => none
       Json.mkObj [("completion", toJson (reprStr completion)), ("heap", viewHeap reached.heap),
-        ("tail", toJson (reached.globals "tail").isSome), ("assertion", toJson assertionText)]
+        ("tail", toJson (reached.globals "tail").isSome), ("assertion", toJson assertionText),
+        ("marker", toJson ((reached.globals "marker").map viewValue))]
     | .selectedCallback _ _ active _ => Json.mkObj [("callback_live", toJson true), ("heap", viewHeap (heapOf active.project))]
     | _ => Json.null
   Json.mkObj [("detail", detail), ("events", toJson (events.map viewEvent))]
@@ -73,6 +74,16 @@ private def carryBoundary {scope : Source.Scope} (table : Core.Closure.Executor.
     (.faulted heap [] .unsupportedPreparedCall)
   return noWrites && kept.retained.isSome && paused.retained.isNone && paused.outcome.1.calls.isEmpty &&
     faulted.retained.isNone && faulted.outcome.1.calls.isEmpty
+
+private def defaultsAt (table : Core.Closure.Executor.CodeTable) (value : Option Core.Closure.Value) : Json :=
+  match value with
+  | some (.function fn) =>
+    match Core.Closure.Dispatch.resolve table fn.code with
+    | .ok definition => Json.mkObj [("descriptor", toJson (reprStr fn)),
+        ("arity", toJson definition.parameters.slots.length),
+        ("values", toJson (definition.savedPositionals.map fun saved => saved.values.map viewValue))]
+    | .error _ => Json.null
+  | _ => Json.null
 
 private def summarize (tag profile : String) (source : Source.Module) : IO Unit := do
   let data := match compile source with
@@ -108,13 +119,19 @@ private def summarize (tag profile : String) (source : Source.Module) : IO Unit 
           let .some (.function live) := (effect.reachedNamespace published.residual).lookupGlobal name | return false
           return live == other.closure && effect.calls.isEmpty && viewHeap reached == viewHeap heap
         | _ => false
+      let published := fun state : State compiled.checked.tree.scope => match state with
+        | .finished reached _ => defaultsAt compiled.table (reached.globals "f3")
+        | _ => Json.null
+      let seededF3 := (seeded.residual.lookupGlobal "f3").bind Seeded.ordinaryValue?
       Json.mkObj [("ordinary", outcome ordinary), ("finite", outcome finite), ("stale_rejected", toJson stale),
+        ("f3", toJson [published ordinary.2, published finite.2, defaultsAt compiled.table seededF3]),
         ("carry_boundary", toJson (tag == "repeat" && carryBoundary compiled.table space initial)),
         ("prefix_parity", toJson (trace == (List.range 128).map fun fuel => outcome (runPrefixFinite rows fuel initial))),
         ("live_prefixes", toJson ((List.range 128).filterMap fun fuel => match runPrefix compiled.table fuel initial with
           | (events, state@(.selectedCallback ..)) => some (outcome (events, state)) | _ => none)),
         ("seeded", toJson (reprStr seeded.completion)), ("seeded_heap", viewHeap seeded.heap),
         ("tail", toJson (seeded.residual.lookupGlobal "tail").isSome),
+        ("marker", toJson ((seeded.residual.lookupGlobal "marker").bind Seeded.ordinaryValue? |>.map viewValue)),
         ("receipts", toJson (seeded.calls.map fun call => Json.arr #[toJson call.callee,
           toJson (reprStr call.observation.result), toJson (call.observation.caught.map reprStr)]))]
   IO.println ("PY_REPLAY " ++ (Json.mkObj [("path", toJson tag), ("data", data)]).compress)
@@ -127,16 +144,17 @@ def cpython(tag, profile, source, helpers):
     if profile != 'empty':
         (env if profile == 'preamble' else env['__builtins__']).update(helpers)
     helper_code = helpers['___assertRaises'].__code__
-    callbacks, raised, entered = [], [], []
+    callbacks, f3_callbacks, raised, entered = [], [], [], []
 
     def trace(frame, event, arg):
         if frame.f_code is helper_code:
             if event == 'call':
                 local = frame.f_locals
                 callbacks.append([local['func'] is env.get('f2'), list(local['args'])])
+                f3_callbacks.append(local['func'] is env.get('f3'))
             elif event == 'exception':
                 raised.append(arg[1])
-        elif event == 'call' and frame.f_code.co_filename == tag and frame.f_code.co_name == '<lambda>':
+        elif event == 'call' and frame.f_code.co_filename == tag and frame.f_code.co_name in ('<lambda>', 'f3'):
             entered.append(list(frame.f_locals.values()))
         return trace
 
@@ -150,8 +168,9 @@ def cpython(tag, profile, source, helpers):
     finally:
         sys.settrace(old)
     return dict(error=None if error is None else [type(error).__name__, *error.args],
-                same_error=any(error is inner for inner in raised), tail='tail' in env,
-                callbacks=callbacks, entered=entered, raised=[[type(exc).__name__, *exc.args] for exc in raised])
+                same_error=any(error is inner for inner in raised), tail='tail' in env, marker=env.get('marker'),
+                callbacks=callbacks, f3_callbacks=f3_callbacks, f3=getattr(env.get('f3'), '__defaults__', None),
+                entered=entered, raised=[[type(exc).__name__, *exc.args] for exc in raised])
 
 
 def main():
@@ -170,6 +189,15 @@ def main():
         15: '0e8c94e72f95a76ba8a9e2ccfef6415c508770df935951e02dcdb365f7240f30',
         16: '2548e9a8737c28e58bf7a7890ac7b0aaf97fcd858ab444dc2a9a03a6e499af8b',
         17: '05742ea2047206b1877c473c846961298fdcabb9eb5ac9073fec453721641218',
+        18: 'cf180f9a13f0be649e7b556028ac17584bb42db58f2500a2621ba40b431bf8fb',
+        19: '9a77f00ba0489d4657419a64627464c66bd9ce9ee3b7b76ba77232ebfead86c3',
+        20: 'b2b9b24736d1aa3dcf18adb37e592af7d7dfaf7ae4574ee7d2cf93364c52e381',
+        21: '98753405153765949d6453c9ca38052384c2a1235d20a87875bd192d729645d7',
+        22: 'ef0266d7e9d993f5b505d7d40a49afc95de5c7367e3e8c32f60ed45d89cbef67',
+        23: 'f96cfbd8671eecaf8d07b225c92431c94bcc5578f8731caefa5f9dd5d2e39204',
+        24: '394d5468599d618e1f82ec8e31fcb254f1445964028da190a1d53b195f016608',
+        25: 'eecc457f2af63cd60fd21fb946efcc32618e11c7997776d6044bab32a1322fe7',
+        26: '21183a1761ea31f248df8dd98f9d5ef160a3be55f5d4dad5b606bda0643dd38a',
     }
     prefixes = {n: b''.join(raw.splitlines(keepends=True)[:n]) for n in audited}
     assert all(hashlib.sha256(source).hexdigest() == audited[n] for n, source in prefixes.items())
@@ -178,7 +206,24 @@ def main():
     call = '___assertRaises(TypeError, f2)\n'
     cases = {p: (p, exact.decode()) for p in ('builtin', 'preamble', 'empty', 'helpers_only')}
     cases.update({f'{p}_{n}': (p, source.decode()) for n, source in prefixes.items() for p in ('builtin', 'preamble')})
+    cases.update({f'{p}_whole': (p, raw.decode()) for p in ('builtin', 'preamble')})
+    parameters = ','.join(f'{chr(97+i)}={i+1}' for i in range(8))
+    all_saved = 'f3=lambda a=1,b=2,c=3:(a,b,c)\n'
     cases.update({
+        'f3_default_environment': ('empty', prefixes[23].decode()),
+        'f3_cutoff': ('cutoff', all_saved + '___assertEqual(f3(),(1,2,3))\n'),
+        'f3_wrong_class': ('builtin', all_saved + '___assertRaises(ValueError,f3,1,2,3,4)\n'),
+        'f3_actual_before_arity': ('builtin', all_saved + '___assertRaises(TypeError,f3,1,2,3,absent)\n'),
+        'f3_integer_actual_only': ('builtin', all_saved + '___assertRaises(TypeError,f3,True,2,3,4)\n'),
+        'f3_gap': ('builtin', all_saved + 'marker=0\n___assertEqual(f3(),(1,2,3))\n'),
+        'f3_eight': ('builtin', f'f3=lambda {parameters}:(a,e,h)\n___assertEqual(f3(),(1,5,8))\n'),
+        'f3_nine_refused': ('builtin', f'f3=lambda {parameters},i=9:(a,e,i)\n'),
+        'f3_computed_refused': ('builtin', 'f3=lambda a=1+1,b=2,c=3:(a,b,c)\n'),
+        'f3_boolean_refused': ('builtin', 'f3=lambda a=True,b=2,c=3:(a,b,c)\n'),
+        'f3_variadic_refused': ('builtin', 'f3=lambda a=1,b=2,c=3,*d:(a,b,c)\n'),
+        'f3_annotated_refused': ('builtin', 'def f3(a:TypeError=1,b=2,c=3):\n return a\n'),
+        'f3_def_alias': ('builtin', 'marker=0\ndef f3(a=1,b=2,c=3):\n global marker\n marker=a+b+c\n'
+                         'prior=f3\ndef f3(a=11,b=22,c=33):\n global marker\n marker=a+b+c\nprior()\ntail=1\n'),
         'repeat': ('builtin', publish + call + call + call + 'tail=1\n'),
         'callback_then_tuple': ('builtin', publish + call + '___assertEqual(f2(11),(11,2,3))\n' + call),
         'recheck_type': ('builtin', publish + call + call.replace('TypeError', 'ValueError') + call),
@@ -210,10 +255,61 @@ def main():
     model = REPLAY['run_batch'](ROOT, REPLAY['PREAMBLE'] + LEAN, fixtures)
     args.output.write_text(json.dumps(dict(cpython=stock, lean=model), indent=2) + '\n')
     for tag, row in model.items():
-        if tag.endswith('_17'):
-            assert 'parameterProfile' in row['compiler'] and stock[tag]['error'] is None, (tag, row)
+        if tag.endswith(('_26', '_whole')) or (tag.startswith('f3_') and tag.endswith('_refused')):
+            assert 'parameterProfile' in row['compiler'], (tag, row)
         else:
             assert 'compiler' not in row and row['ordinary'] == row['finite'] and row['prefix_parity'], (tag, row)
+    for p in ('builtin', 'preamble'):
+        base, stock_base = model[f'{p}_16'], stock[f'{p}_16']
+        expected = [[1, 2, 3], [11, 2, 3], [11, 22, 3], [11, 22, 33]]
+        for n in range(17, 26):
+            tag = f'{p}_{n}'
+            row, observed = model[tag], stock[tag]
+            completed, excess = min(4, max(0, n - 18)), n >= 23
+            assert observed['error'] is None and tuple(observed['f3']) == (1, 2, 3)
+            assert observed['entered'] == stock_base['entered'] + expected[:completed]
+            assert observed['f3_callbacks'] == [False, False] + [True] * excess
+            assert row['seeded'] == 'Except.ok ()' and row['ordinary']['detail']['completion'].endswith('.Completion.normal'), (tag, row)
+            descriptor, finite, seeded = row['f3']
+            assert descriptor == finite == seeded == model[f'{p}_17']['f3'][0]
+            assert descriptor['arity'] == 3 and descriptor['values'] == [1, 2, 3]
+            entries = [event[1]['descriptor'] for event in row['ordinary']['events'] if event[0] == 'enter']
+            assert entries.count(descriptor['descriptor']) == completed
+            assert row['seeded_heap'] == row['ordinary']['detail']['heap']
+            cells = base['seeded_heap']['cells']
+            assert row['seeded_heap']['cells'] == cells + expected[:completed]
+            assert row['receipts'][:len(base['receipts'])] == base['receipts']
+            receipts = row['receipts'][len(base['receipts']):]
+            assert [r[0] for r in receipts] == ['f3', '___assertEqual'] * completed + ['___assertRaises'] * excess
+            for i in range(completed):
+                assert f'address := some {len(cells)+i},' in receipts[2*i][1]
+            if excess:
+                assert receipts[-1][2].endswith('.RuntimeError.positionalArity 3 4)')
+                assert observed['raised'] == stock_base['raised'] + [['TypeError', '<lambda>() takes from 0 to 3 positional arguments but 4 were given']]
+        assert stock[f'{p}_26']['error'] is None and stock[f'{p}_whole']['error'] is None
+    wide = model['f3_eight']
+    assert wide['seeded'] == 'Except.ok ()' and stock['f3_eight']['error'] is None
+    assert wide['f3'][0] == wide['f3'][1] == wide['f3'][2] and wide['f3'][0]['values'] == list(range(1, 9))
+    assert stock['f3_eight']['entered'] == [list(range(1, 9))] and wide['seeded_heap']['cells'] == [37, [1, 5, 8]]
+    alias = model['f3_def_alias']
+    assert alias['seeded'] == 'Except.ok ()' and alias['tail'] and stock['f3_def_alias']['error'] is None
+    assert alias['marker'] == alias['ordinary']['detail']['marker'] == stock['f3_def_alias']['marker'] == 6
+    assert alias['f3'][0]['values'] == [11, 22, 33] and [r[0] for r in alias['receipts']] == ['prior']
+    assert stock['f3_def_alias']['entered'] == [[1, 2, 3]]
+    for tag, expected_error, cpython_error in [('f3_wrong_class', 'positionalArity 3 4', 'TypeError'),
+                                               ('f3_actual_before_arity', 'nameError "absent"', 'NameError'),
+                                               ('f3_default_environment', 'nameError "___assertEqual"', 'NameError')]:
+        row = model[tag]
+        assert stock[tag]['error'][0] == cpython_error and expected_error in row['seeded']
+        assert expected_error in row['ordinary']['detail']['completion']
+        assert not any(receipt[2] for receipt in row['receipts'])
+    for tag in ('f3_gap', 'f3_integer_actual_only'):
+        assert stock[tag]['error'] is None and model[tag]['seeded'].endswith('.unsupported)')
+    cut = model['f3_cutoff']
+    assert cut['seeded'].endswith('.directCallFuelExhausted)') and not cut['receipts']
+    assert cut['seeded_heap'] == cut['ordinary']['detail']['heap'] and cut['seeded_heap']['cells'] == [37, [1, 2, 3]]
+    assert cut['f3'][2] == cut['f3'][0]
+    assert cut['ordinary']['detail']['completion'].endswith('.Completion.normal') and stock['f3_cutoff']['error'] is None
     for p in ('builtin', 'preamble'):
         once = model[p]
         for n in (14, 15, 16):
