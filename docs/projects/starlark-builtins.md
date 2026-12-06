@@ -292,7 +292,7 @@ also freezes its receiver. The opt-in flag still only gates resolution of
 the stock `set` name. `.add` on a non-set receiver is a missing attribute;
 the checked set method surface is `add`, `discard`, `remove`, `clear`, `pop`,
 `union`, `intersection`, `difference`, `symmetric_difference`, `issuperset`,
-and `issubset`.
+`issubset`, and `update`.
 
 The ordinary call path evaluates the callee and then the admitted arguments
 and spreads. Their faults win over builtin checks. `add` rejects keywords,
@@ -648,6 +648,42 @@ in Go. No allocation, mutation, or checked iterator acquisition occurs;
 success and refusal preserve the full reached state and do not roll back
 any operand effects. No wider iterables or set operators are admitted.
 [Rules and proofs](../../Silmaril/Languages/Starlark/Lists/GoSet/Subset/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setissubset)
+
+### Bound `set.update`
+
+Unlike `union`, [Go `update`](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2367-L2373)
+mutates its bound receiver and returns `None` on success. After ordinary
+callee and operand/spread effects, [`setUpdate`](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2474-L2493)
+rejects keywords, then tests each argument for `Iterable` when reached.
+There is no Go arity cap: a later operand type, hash, or guard fault can
+leave earlier insertions visible. Each operand iterator is retired even
+on failure. Zero operands, or an operand yielding no key, make no
+insertion attempt and therefore do not check the receiver's write guard.
+
+On each yielded key, [`Insert`](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L78-L151)
+checks frozen before active iteration, both before hashing or detecting a
+duplicate. A nonempty mutable self-update therefore fails on its first
+key: acquiring the operand iterator has already guarded the receiver. A
+frozen nonempty self-update reports frozen instead; empty self-update
+succeeds. A distinct active or frozen operand can be read. Duplicates
+retain the original stored key and position; new keys append in operand
+order as their actual yielded values.
+
+The checked method admits zero or one exact reached set. A zero call is
+a no-op. With one argument it checks shape and reads the operand cell;
+an empty operand returns `None` without a receiver guard. For a nonempty
+operand it models the temporary self guard without editing the caller's
+iterator stack. The distinct case uses the ordinary guarded receiver
+edit. After the guard, checked policy validates the receiver then operand
+snapshots (at most 1,024 each), selects and collects missing operand keys
+in order, and caps the final receiver at 1,024. Only a complete nonempty
+suffix changes the original receiver cell; a duplicate-only plan does
+not write. There is no allocation, operand mutation or frame change.
+All checked refusals leave the reached state as is, preserving earlier
+call-operand effects. Atomic checked snapshot/cap refusal is not a claim
+about Go's partial writes on wider calls. No new iterable consumers,
+operators, key families or default provisioning are admitted.
+[Rules and proofs](../../Silmaril/Languages/Starlark/Lists/GoSet/Update/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setupdate)
 
 ### Ordered set text
 

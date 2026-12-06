@@ -28,6 +28,7 @@ public import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.SymmetricDifference.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Superset.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Subset.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Update.Defs
 
 @[expose] public section
 
@@ -56,7 +57,7 @@ def minArity : Builtin → Nat
   | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ => 1
-  | .bool | .list | .tuple | .set | .setUnion _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
+  | .bool | .list | .tuple | .set | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
   | .listInsert _ | .stringReplace _ => 2
@@ -244,6 +245,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .setSymmetricDifference address, value => GoSet.symmetricDifferenceAt address value
   | .setSuperset address, value => GoSet.supersetAt address value
   | .setSubset address, value => GoSet.subsetAt address value
+  | .setUpdate address, value => GoSet.updateAt address (some value)
   | .listAppend address, value => appendAt address value
   | .listExtend address, value => extendAt address value
   | .listPop address, value => popListAt address (some value)
@@ -289,6 +291,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .setClear address => GoSet.clearAt address
     | .setPop address => GoSet.popAt address
     | .setUnion address => GoSet.unionAt address none
+    | .setUpdate address => GoSet.updateAt address none
     | .dictPopItem address => popItemAt address
     | .dictUpdate address => updateAt address none []
     | .stringFormat template => formatAt template ⟨[], []⟩

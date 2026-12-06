@@ -395,6 +395,12 @@ snapshots and return a Boolean without allocating. Their checked inclusion
 tests are dual, not their Go iterable scans.
 `isdisjoint` is absent at the Go pin and remains absent here. These methods
 read snapshots after call operands have run, without acquiring an iterator.
+[`set.update`](starlark-builtins.md#bound-setupdate) admits zero or one
+exact reached set and edits the same receiver cell only after a complete
+bounded plan. Zero and empty operands do not check mutation guards;
+nonempty self-update fails because Go's operand iterator guards the
+receiver even for a duplicate. The checked call preserves the caller's
+iterator stack and any earlier operand effects.
 Set acquisition is also shared by comprehension clauses, but not by
 unpacking the set itself, spreads, or iterable builtins. For each item,
 each sequence node checks its arity before writing

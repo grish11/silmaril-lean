@@ -679,6 +679,28 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Bound `set.update`
+
+Pinned Go compares unchanged sources for zero, empty, aliased and saved
+receivers, duplicate guards, append order, exact stored representatives,
+and active/frozen inputs. Wider inputs show Go retaining an earlier
+insertion on a later hash, type, or self-guard fault. Checked-only probes
+exercise both snapshot caps and atomic refusal at the final receiver cap;
+Go-only probes exercise uncapped sets and iterator retirement.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetUpdateChecks \
+  +Silmaril.Languages.Starlark.Lists.GoSet.Update.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_update_dir="$starlark_unicode_check/set-update"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetUpdateFixtures.lean "$set_update_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-update-oracle.go" "$set_update_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor

@@ -271,6 +271,15 @@ private theorem setEditAction (address : Address) (plan : List Value → Except 
     unfold GoSet.Runtime.editMembers
     split <;> exact ⟨rfl, rfl⟩
 
+private theorem setUpdateAction (address : Address) (operand : Option Value) : FrameAction (GoSet.updateAt address operand) := by
+  constructor
+  · intro state bindings
+    simp only [GoSet.updateAt, rebind]
+    repeat' first | rfl | exact (setEditAction address _).1 state bindings | split
+  · intro state
+    unfold GoSet.updateAt
+    repeat' first | exact ⟨rfl, rfl⟩ | exact (setEditAction address _).2 state | split
+
 private theorem setClearAction (address : Address) : FrameAction (GoSet.clearAt address) := by
   constructor
   · intro state bindings
@@ -380,6 +389,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | setClear => exact setClearAction _
       | setPop => exact setPopAction _
       | setUnion => exact setUnionAction _ none
+      | setUpdate => exact setUpdateAction _ none
       | listClear => exact actionBind (editListAction _ _) fun () => actionPure _
       | listPop => exact popListAtAction _ none
       | dictClear => exact actionBind (editAction _ _) fun () => actionPure _
@@ -444,6 +454,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | any | all => exact quantifyAction _ _ _
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | setUnion => exact setUnionAction _ (some _)
+        | setUpdate => exact setUpdateAction _ (some _)
         | setIntersection => exact setIntersectionAction _ _
         | setDifference => exact setDifferenceAction _ _
         | setSymmetricDifference => exact setSymmetricDifferenceAction _ _
