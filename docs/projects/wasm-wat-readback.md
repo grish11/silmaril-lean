@@ -9,7 +9,7 @@ one factor and states the shape the next layer consumes.
 | Layer | Status | Interface it provides |
 | --- | --- | --- |
 | L0 lexical | merged (#7785) | `WatDocument` trees render to text that lexes back exactly |
-| L1 syntax | merged (#7832) | `WatProfile` modules build to `WatDocument` trees that denote the module |
+| L1 syntax | merged (#7832; float constants added after) | `WatProfile` modules build to `WatDocument` trees that denote the module |
 | L2 parser | open (first pieces on main) | the executable text parser reads the canonical text back |
 | L3 printer | open | the `wasm-tools print` port is certified without its runtime check |
 
@@ -48,7 +48,12 @@ theorem renderWatDocument?_complete (h : WatDocument tree) :
 
 - byte escapes: completeness of the byte-lexer fallback `renderWatByteDocumentWith?` for strings
   with other bytes (printed as `\hh`);
-- quoted identifiers `$"…"` for names outside `IsIdChar`.
+- quoted identifiers `$"…"` for names outside `IsIdChar`;
+- annotated documents: a separate `Printable`-style predicate admitting `@`-led lists in the
+  accepted forms pinned in `Formats/SExp/WatAnnotation/Tests`, composed with the annotation
+  readings of the full checked lexer (`sexpWatFullExec?`, #7772). `WatDocument` stays
+  annotation-free, so existing statements do not change. The annotation lexer
+  (`EncodingWatAnnotationExec`) stays with its owner in the Formats region.
 
 Any other S-expression WAT printer (for example the full Wax WAT renderer) can reuse
 `sexpWatExec?_printDoc` by proving `AtomOK` for its atom printer with the token lemmas.
@@ -75,10 +80,24 @@ Per-builder contract (`Out o`: `o = some x` with `WatPrintable x`; `OutL` its li
 `instructionTreeAt?_total` (`InstrOK m`), `importSyntax?_total`, `functionSyntax?_total`
 (against the module context).
 
+**Float constants (covered).** `Leaf` includes `floatConst t b` for every `t` and every bit
+pattern `b`. The canonical spelling (`Wat.Print.f32Bits`/`f64Bits`: hexadecimal floats, `inf`,
+`nan:0x…`, with a sign) satisfies the float literal grammar with exactly that bit pattern, signed
+zeros, infinities, NaN sign and payload, subnormals and normals included:
+
+```lean
+theorem f32Bits_FN (bits : BitVec 32) : FN .f32 (Wat.Print.f32Bits bits).toList bits
+theorem f64Bits_FN (bits : BitVec 64) : FN .f64 (Wat.Print.f64Bits bits).toList bits
+theorem f32Bits_FN_iff (bits b : BitVec 32) : FN .f32 (Wat.Print.f32Bits bits).toList b ↔ b = bits
+theorem f64Bits_FN_iff (bits b : BitVec 64) : FN .f64 (Wat.Print.f64Bits bits).toList b ↔ b = bits
+theorem floatBitsSyntax?_total (t : FloatType) (bits : BitVec t.width) : Out (floatBitsSyntax? t bits)
+```
+
+The bits are computed by the grammar's own `magBits` (Lean core IEEE model, `round` and `pack`),
+not by comparing printed strings.
+
 **Open L1 tracks** (each widens `WatProfile` by one family and its spelling lemmas):
 
-- float constants (completeness of the float-literal spelling for every bit pattern; needed for
-  the Wax Core Fragment's float-carrying outputs);
 - memory and table instructions; vector and lane instructions; data- and element-segment
   instructions;
 - names and data with non-literal bytes (needs the L0 byte-escape track).
