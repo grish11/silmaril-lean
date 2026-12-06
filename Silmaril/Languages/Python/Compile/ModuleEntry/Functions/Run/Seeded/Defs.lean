@@ -483,8 +483,8 @@ structure CallContext where
   escaped : List Function := []
   /-- The frame-owned builtins object used by explicit-globals exec. -/
   frameBuiltins : Option Core.Module.Dictionary.Object := none
-  /-- Saved-default publication does not authorize the ordinary Seeded
-  factory, callback, nested argument, or result-binding entry adapters. -/
+  /-- Saved-default publication is separate from fixed/escaped publication.
+  Only the flat discard and the checked module equality actual consult it. -/
   savedPublished : List Function := []
 
 /-- Check the saved suffix on the resolved definition, not on a name or
@@ -760,6 +760,14 @@ def invokePublishedFloat (space : Namespace) (context : CallContext) (closure : 
 def factoryOperand : Value → Option Core.Module.Functions.Operand
   | .int value => some (.literal (.int value))
   | _ => none
+
+/-- Use the live, resolved saved descriptor from this run, and pass only
+checked integer actuals unchanged to the ordinary binder. -/
+def prepareSavedPositionals? (context : CallContext) (closure : Function) (values : List Value) :
+    Option (List Core.Module.Functions.Operand) := do
+  unless closure ∈ context.savedPublished ∧ closure ∉ context.published do none
+  let .ok definition := Core.Closure.Dispatch.resolve context.table closure.code | none
+  if savedDiscardProfile definition && decide (values.length ≤ 9) then values.mapM factoryOperand else none
 
 /-- The fixed factory slice supplies at most three exact integers. The
 ordinary binder checks the slot count and initializes destinations in order. -/
@@ -1394,6 +1402,53 @@ def observeNestedCallIn (space : Namespace) (context : CallContext)
   | none => (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap)
   | some callee => observeRemainingCallIn space context destination name callee [] arguments
 
+/-- Only the reached nullary/default and single exact-integer override
+shapes of the first actual are part of this module helper adapter. -/
+def savedHelperInputs : List Core.Module.Functions.Operand → Bool
+  | [] | [.literal (.int _)] => true
+  | _ => false
+
+def observeSavedHelperArgument (space : Namespace) (context : CallContext) (name : String)
+    (arguments : List Core.Module.Functions.Operand) : Except ModuleFailure Value × List CallEvent × Heap :=
+  argumentObservation name <|
+    match Core.Module.SeededCall.resolveCall space #v[] (.global name) (arguments.map lowerCallOperand) with
+    | .error error => (.ok ⟨.error error, none⟩, context.heap)
+    | .ok (callee, values) =>
+      match callee with
+      | .function closure =>
+        match prepareSavedPositionals? context closure values with
+        | some actuals => observeDirectCall space (ordinaryCall space context closure actuals)
+        | none => invokeArgumentIn space context true callee values
+      | _ => invokeArgumentIn space context true callee values
+
+/-- Keep the already selected descriptor across the inner execution. Use
+its actual result as the first actual, preserving effects and prior receipts
+on failure without evaluating or dispatching the outer tail. -/
+def settleSavedHelperArgument (space : Namespace) (context : CallContext) (name : String) (callee : Value)
+    (expected : Core.Module.Functions.Operand) : Except ModuleFailure Value × List CallEvent × Heap → Effect × Heap
+  | (.error error, calls, heap) => (⟨.error error, calls, none⟩, heap)
+  | (.ok value, calls, heap) =>
+    let (effect, reached) := observeRemainingCallIn (applyGlobalWrites space heap) { context with heap }
+      .discard name callee [value] [.scalar expected]
+    ({ effect with calls := calls ++ effect.calls }, reached)
+
+/-- Only the top-level discarded two-actual equality helper can use this
+saved-default argument bridge. Other selected descriptors and call shapes
+stay on the original nested path. Missing outer lookup precedes either path. -/
+def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument) : Effect × Heap :=
+  match space.lookupGlobal name with
+  | none => (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap)
+  | some callee =>
+    let fallback := fun _ : Unit => observeRemainingCallIn space context destination name callee [] arguments
+    match destination, arguments with
+    | .discard, [.call inner inputs, .scalar (.literal (.int expected))] =>
+      if callee = .helper .assertEqual ∧ context.frameBuiltins = none ∧ savedHelperInputs inputs = true then
+        settleSavedHelperArgument space context name callee (.literal (.int expected))
+          (observeSavedHelperArgument space context inner inputs)
+      else fallback ()
+    | _, _ => fallback ()
+
 /-- Settle the factory once, then use the returned value as the saved outer callee. -/
 def observeChainedCallIn (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (factory : String)
@@ -1856,24 +1911,17 @@ def runExceptionalTry {scope : Scope} (space : Namespace) (plan : ExceptionalTry
     ExceptionalTry.Outcome Namespace ModuleFailure :=
   ExceptionalTry.run (ExceptionalTry.runSuite (exceptionalStep heap)) ModuleFailure.isPythonError handlerOperations space plan
 
-/-- Only the flat discarded-call entry may use this ledger. Pass actuals
-unchanged; even arity errors belong to the shared binder. One extra actual
-beyond the largest admitted signature is within the observation bound. -/
+/-- The flat discarded-call entry keeps its refusal for a selected but
+unprepared saved descriptor. Arity errors belong to the shared binder. -/
 def invokeSavedDiscard? (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (callee : Value) (values : List Value) :
     Option (Except ModuleFailure CallObservation × Heap) := do
   let .discard := destination | none
   let .function closure := callee | none
   if closure ∈ context.savedPublished ∧ closure ∉ context.published then
-    let refused := (.ok ⟨.error .unsupported, none⟩, context.heap)
-    match Core.Closure.Dispatch.resolve context.table closure.code with
-    | .ok definition =>
-      if savedDiscardProfile definition && decide (values.length ≤ 9) then
-        match values.mapM factoryOperand with
-        | some actuals => some (observeDirectCall space (ordinaryCall space context closure actuals))
-        | none => some refused
-      else some refused
-    | .error _ => some refused
+    match prepareSavedPositionals? context closure values with
+    | some actuals => some (observeDirectCall space (ordinaryCall space context closure actuals))
+    | none => some (.ok ⟨.error .unsupported, none⟩, context.heap)
   else none
 
 def observeFlatCallIn (space : Namespace) (context : CallContext)
@@ -2388,7 +2436,8 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     finishGlobalWrites space <| match invokeAdjacentKeywordDiscard space context name value with
     | (.ok observed, heap) => (acceptObservation .discard name observed, heap)
     | (.error error, heap) => (⟨.error error, [], none⟩, heap)
-  | .nestedCall destination name arguments => finishGlobalWrites space (observeNestedCallIn space context destination name arguments)
+  | .nestedCall destination name arguments =>
+    finishGlobalWrites space (observeModuleNestedCallIn space context destination name arguments)
   | .chainedCall destination factory inputs arguments =>
     finishGlobalWrites space (observeChainedCallIn space context destination factory inputs arguments)
   | .bindSetAlgebra name op left right =>

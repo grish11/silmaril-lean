@@ -907,6 +907,125 @@ theorem run_directDiscard_unsupported {scope : Source.Scope} {space : Namespace}
       ⟨applyGlobalWrites space context.heap, .error .unsupported, [⟨name, ⟨.error .unsupported, none⟩⟩], context.heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩ :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.run_directDiscard_unsupported found rejected notSaved
 
+/-- For the sole saved formal, the binder supplies the literal only in the
+absence of an actual; an override occupies the original slot. -/
+theorem savedHelperSingleDefault {layout : Core.Closure.Layout} {parameters : Core.Closure.Parameters layout}
+    (defaults : Core.Closure.Call.PositionalDefaults parameters) (arity : parameters.slots.length = 1)
+    (saved : Int) (values : defaults.values = [.int saved]) (override : Option Int) :
+    defaults.complete (override.toList.map Core.Closure.Value.int) = .ok [.int (override.getD saved)] :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.savedHelperSingleDefault
+    defaults arity saved values override
+
+/-- Neither discard nor the helper bridge inserts omitted arguments. -/
+theorem prepareSavedPositionals_ints {context : CallContext} {closure : Function}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
+    (integers : List Int) (bounded : integers.length ≤ 9)
+    (recorded : closure ∈ context.savedPublished) (notFixed : closure ∉ context.published)
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (checked : savedDiscardProfile definition = true) :
+    prepareSavedPositionals? context closure (integers.map .int) = some (positionalIntOperands integers) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.prepareSavedPositionals_ints
+    integers bounded recorded notFixed resolved checked
+
+theorem observeSavedHelperArgument_project {space : Namespace} {context : CallContext} {name : String}
+    {arguments actuals : List Core.Module.Functions.Operand} {closure : Function} {values : List Value}
+    (selected : Core.Module.SeededCall.resolveCall space #v[] (.global name) (arguments.map lowerCallOperand) =
+      .ok (.function closure, values)) (prepared : prepareSavedPositionals? context closure values = some actuals) :
+    observeSavedHelperArgument space context name arguments =
+      argumentObservation name (observeDirectCall space (ordinaryCall space context closure actuals)) := by
+  simp [observeSavedHelperArgument, selected, prepared]
+
+/-- For the checked call-free body there is one inner entry and no second
+entry in its continuation. Default completion is the original binder. -/
+theorem observeSavedHelperArgument_once {space : Namespace} {context : CallContext} {name : String}
+    {arguments : List Core.Module.Functions.Operand} (closure : Function) (integers : List Int) (fuel : Nat)
+    (definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout)
+    (environment : Core.Closure.Call.Environment closure.code.layout)
+    (selected : Core.Module.SeededCall.resolveCall space #v[] (.global name) (arguments.map lowerCallOperand) =
+      .ok (.function closure, integers.map .int))
+    (prepared : prepareSavedPositionals? context closure (integers.map .int) = some (positionalIntOperands integers))
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (bound : Core.Closure.Dispatch.bindDefinition closure definition (integers.map Core.Closure.Value.int)
+      context.heap = .ok environment) (allowed : collectorBody definition.body = true) :
+    (observeSavedHelperArgument space context name arguments = argumentObservation name
+      (observeDirectCall space (ordinaryCall space context closure (positionalIntOperands integers)))) ∧
+    let invocation := (callbackSession space context.heap).prepareCall .discard (.literal (.function closure))
+      (positionalIntOperands integers)
+    ∃ tail, (invocation.runPrefix context.table (fuel + 1)).1 = .enter (.function closure) :: tail ∧
+      tail.all (fun | .enter _ => false | _ => true) = true :=
+  ⟨observeSavedHelperArgument_project selected prepared,
+    directCollectorTrace_once space context closure integers definition environment fuel resolved bound allowed⟩
+
+theorem observeSavedHelperArgument_unresolved {space : Namespace} {context : CallContext} {name : String}
+    {arguments : List Core.Module.Functions.Operand} {failure : Failure}
+    (failed : Core.Module.SeededCall.resolveCall space #v[] (.global name) (arguments.map lowerCallOperand) =
+      .error failure) :
+    observeSavedHelperArgument space context name arguments =
+      argumentObservation name (.ok ⟨.error failure, none⟩, context.heap) := by
+  simp [observeSavedHelperArgument, failed]
+
+/-- An unsettled inner call cannot dispatch the saved helper or give it a receipt. -/
+theorem settleSavedHelperArgument_fault (space : Namespace) (context : CallContext) (outer inner : String)
+    (callee : Value) (expected : Core.Module.Functions.Operand) (heap : Heap) (stack : Core.Closure.Executor.Stack)
+    (fault : Core.Closure.Executor.Fault) :
+    settleSavedHelperArgument space context outer callee expected
+      (argumentObservation inner (observeDirectCall space (.faulted heap stack fault))) =
+        (⟨.error (.directCallFault fault), [], none⟩, heap) := rfl
+
+/-- A Python failure keeps the inner observation but has no outer observation. -/
+theorem settleSavedHelperArgument_failure (space : Namespace) (context : CallContext) (outer : String)
+    (callee : Value) (expected : Core.Module.Functions.Operand) (heap : Heap)
+    (failure : ModuleFailure) (calls : List CallEvent) :
+    settleSavedHelperArgument space context outer callee expected (.error failure, calls, heap) =
+      (⟨.error failure, calls, none⟩, heap) := rfl
+
+/-- The actual returned integer replaces no source actual and is used on the
+same descriptor even if the inner call changed its global binding. -/
+theorem settleSavedHelperArgument_int (space : Namespace) (context : CallContext) (outer : String)
+    (actual expected : Int) (heap : Heap) (calls : List CallEvent) :
+    settleSavedHelperArgument space context outer (.helper .assertEqual) (.literal (.int expected))
+      (.ok (.int actual), calls, heap) =
+    let (result, reached) := invokeDescriptor heap (.helper .assertEqual) [.int actual, .int expected] context.frameBuiltins
+    let effect := acceptObservation .discard outer result reached
+    ({ effect with calls := calls ++ effect.calls }, reached) := by
+  simp [settleSavedHelperArgument, observeRemainingCallIn, observeArgumentsIn, observeArgumentIn,
+    lowerCallOperand, Core.Module.SeededCall.Operand.eval, invokeNestedTarget, Except.mapError, Except.map]
+
+theorem observeModuleNestedCallIn_missing {space : Namespace} {context : CallContext}
+    {destination : Core.Module.Functions.Destination} {name : String} {arguments : List Argument}
+    (missing : space.lookupGlobal name = none) : observeModuleNestedCallIn space context destination name arguments =
+      (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap) := by
+  simp [observeModuleNestedCallIn, missing]
+
+theorem observeModuleNestedCallIn_other {space : Namespace} {context : CallContext}
+    {outer inner : String} {callee : Value} {arguments : List Core.Module.Functions.Operand} {expected : Int}
+    (found : space.lookupGlobal outer = some callee)
+    (outside : ¬ (callee = .helper .assertEqual ∧ context.frameBuiltins = none ∧ savedHelperInputs arguments = true)) :
+    observeModuleNestedCallIn space context .discard outer [.call inner arguments, .scalar (.literal (.int expected))] =
+      observeNestedCallIn space context .discard outer [.call inner arguments, .scalar (.literal (.int expected))] := by
+  simp [observeModuleNestedCallIn, observeNestedCallIn, found, outside]
+
+theorem observeModuleNestedCallIn_savedHelper {space : Namespace} {context : CallContext}
+    {outer inner : String} {arguments : List Core.Module.Functions.Operand} {expected : Int}
+    (found : space.lookupGlobal outer = some (.helper .assertEqual)) (ambient : context.frameBuiltins = none)
+    (within : savedHelperInputs arguments = true) :
+    observeModuleNestedCallIn space context .discard outer [.call inner arguments, .scalar (.literal (.int expected))] =
+      settleSavedHelperArgument space context outer (.helper .assertEqual) (.literal (.int expected))
+        (observeSavedHelperArgument space context inner arguments) := by
+  simp [observeModuleNestedCallIn, found, ambient, within]
+
+/-- The module commits the writes from the actual settled or faulted inner
+heap through its existing observation boundary. -/
+theorem effect_savedHelperActual {scope : Source.Scope} {space : Namespace} {context : CallContext}
+    {outer inner : String} {arguments : List Core.Module.Functions.Operand} {expected : Int}
+    (found : space.lookupGlobal outer = some (.helper .assertEqual)) (ambient : context.frameBuiltins = none)
+    (within : savedHelperInputs arguments = true) :
+    effect (scope := scope) space context
+      (.nestedCall .discard outer [.call inner arguments, .scalar (.literal (.int expected))]) =
+      finishGlobalWrites space (settleSavedHelperArgument space context outer (.helper .assertEqual)
+        (.literal (.int expected)) (observeSavedHelperArgument space context inner arguments)) := by
+  rw [effect, observeModuleNestedCallIn_savedHelper found ambient within]
+
 /-- A checked saved discard observes the very same Ordinary invocation on
 actuals, with the existing reached-write and terminal-receipt projection. -/
 theorem effect_savedDiscard {scope : Source.Scope} {space : Namespace} {context : CallContext}

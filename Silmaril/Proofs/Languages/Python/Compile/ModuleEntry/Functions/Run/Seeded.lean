@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Defs
 public import Silmaril.Languages.Python.Core.Module.SeededCall.Thms
 public import Silmaril.Languages.Python.Core.Closure.Finite.Executor.Thms
+import Silmaril.Languages.Python.Core.Closure.Call.PositionalDefaults.Thms
 
 public section
 
@@ -1147,6 +1148,32 @@ theorem run_directDiscard_unsupported {scope : Source.Scope} {space : Namespace}
     Except.bind, Except.map, Except.mapError, invokeSavedDiscard?, notSaved, invokeFlatCall, rejected,
     acceptObservation, ModuleFailure.ofCall]
 
+theorem savedHelperSingleDefault {layout : Core.Closure.Layout} {parameters : Core.Closure.Parameters layout}
+    (defaults : Core.Closure.Call.PositionalDefaults parameters) (arity : parameters.slots.length = 1)
+    (saved : Int) (values : defaults.values = [.int saved]) (override : Option Int) :
+    defaults.complete (override.toList.map Core.Closure.Value.int) = .ok [.int (override.getD saved)] := by
+  cases override with
+  | none =>
+    apply Core.Closure.Call.PositionalDefaults.complete_iff.mpr
+    simp [Core.Closure.Call.PositionalDefaults.required, arity, values]
+  | some actual =>
+    exact Core.Closure.Call.PositionalDefaults.complete_full (by simp [arity])
+
+theorem prepareSavedPositionals_ints {context : CallContext} {closure : Function}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
+    (integers : List Int) (bounded : integers.length ≤ 9)
+    (recorded : closure ∈ context.savedPublished) (notFixed : closure ∉ context.published)
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (checked : savedDiscardProfile definition = true) :
+    prepareSavedPositionals? context closure (integers.map .int) = some (positionalIntOperands integers) := by
+  have mapped (xs : List Int) : (xs.map Value.int).mapM factoryOperand = some (positionalIntOperands xs) := by
+    induction xs with
+    | nil => rfl
+    | cons n rest ih =>
+      simp only [List.map_cons, List.mapM_cons, factoryOperand, ih, positionalIntOperands]
+      rfl
+  simp [prepareSavedPositionals?, recorded, notFixed, resolved, checked, bounded, mapped]
+
 theorem effect_savedDiscard {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {closure : Function} {arguments : List Core.Module.Functions.Operand}
     {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
@@ -1162,15 +1189,9 @@ theorem effect_savedDiscard {scope : Source.Scope} {space : Namespace} {context 
         match observeDirectCall space (ordinaryCall space context closure actuals) with
         | (.ok result, heap) => (acceptObservation .discard name result heap, heap)
         | (.error error, heap) => (⟨.error error, [], none⟩, heap)) := by
-  have mapped (xs : List Int) : (xs.map Value.int).mapM factoryOperand =
-      some (xs.map fun value => Core.Module.Functions.Operand.literal (.int value)) := by
-    induction xs with
-    | nil => rfl
-    | cons n rest ih =>
-      simp only [List.map_cons, List.mapM_cons, factoryOperand, ih]
-      rfl
-  simp [effect, observeFlatCallIn, selected, invokeSavedDiscard?, recorded, notFixed, resolved,
-    checked, bounded, mapped]
+  have prepared := prepareSavedPositionals_ints integers bounded recorded notFixed resolved checked
+  simp [effect, observeFlatCallIn, selected, invokeSavedDiscard?, recorded, notFixed, prepared,
+    positionalIntOperands]
   obtain ⟨result, heap⟩ := observeDirectCall space
     (ordinaryCall space context closure (integers.map fun value => .literal (.int value)))
   cases result <;> rfl
