@@ -99,8 +99,8 @@ private theorem readSequenceAction (values : List Value) (index : Value) :
 
 theorem indexAction (receiver index : Value) : FrameAction (readIndex receiver index) := by
   cases receiver with
-  | scalar | builtin | function | set | bytes | stringCodepoints => exact actionThrow _
-  | string | rawString | stringElems | stringElemOrds | range => exact actionExcept _
+  | scalar | builtin | function | set | stringCodepoints => exact actionThrow _
+  | string | rawString | bytes | stringElems | stringElemOrds | range => exact actionExcept _
   | list => exact actionBind (actionList _) (readSequenceAction · index)
   | tuple => exact actionBind (actionTuple _) (readSequenceAction · index)
   | dict address =>
@@ -129,7 +129,7 @@ theorem sliceAction (operands : List Value) : FrameAction (readSliceOperands ope
       exact actionBind (actionList address) fun _ => actionBind (actionExcept _) actionAllocate
     | tuple address =>
       exact actionBind (actionTuple address) fun _ => actionBind (actionExcept _) actionAllocateTuple
-    | string | rawString | range => exact actionExcept _
+    | string | rawString | bytes | range => exact actionExcept _
     | _ => exact actionThrow _
   next => exact actionThrow _
 

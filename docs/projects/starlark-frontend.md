@@ -1924,8 +1924,9 @@ closing delimiter's end. `load` still requires plain string tokens.
 relates a normalized body to the exact payload or first reached fault.
 [`lowersDecodedBytes`, `rejectsDecodedBytes`, and `resolvedBytes_exact`](../../Silmaril/Languages/Starlark/Frontend/Module/Bytes/Thms.lean)
 connect those results to the token span, module operand, and state-preserving
-binary atom. The carrier supports [direct equality, `type`, and byte-count `len`](starlark-builtins.md#distinct-bytes-observations)
-and the identity path of [bounded-profile construction](starlark-builtins.md#bytes-construction). The differential at the pinned Go revision
+binary atom. The carrier supports [direct equality, `type`, and byte-count `len`](starlark-builtins.md#distinct-bytes-observations),
+[read-only subscripts and slices](starlark-functions.md#binary-subscript-reads),
+and the identity path of [bounded-profile construction](starlark-builtins.md#bytes-construction). The literal differential at the pinned Go revision
 uses unchanged binary operands from `bytes.star:27–29` in equality wrappers
 and unchanged `len` expressions at `bytes.star:38–41`. The full corpus file
 still needs the `assert` loader/provisioning and further binary operations.

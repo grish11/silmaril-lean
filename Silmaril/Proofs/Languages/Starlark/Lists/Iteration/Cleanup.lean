@@ -88,8 +88,8 @@ private theorem keeps_readSequence (elements : List Value) (index : Value) :
 
 private theorem keeps_readIndex (receiver index : Value) : Preserves (readIndex receiver index) := by
   cases receiver with
-  | scalar | function | builtin | set | bytes | stringCodepoints => exact keeps_throw _
-  | string | rawString | stringElems | stringElemOrds | range => exact keeps_except _
+  | scalar | function | builtin | set | stringCodepoints => exact keeps_throw _
+  | string | rawString | bytes | stringElems | stringElemOrds | range => exact keeps_except _
   | list =>
     rw [readIndex]
     exact keeps_bind (keeps_project _ _) (keeps_readSequence · index)
@@ -114,7 +114,7 @@ private theorem keeps_slice (operands : List Value) : Preserves (readSliceOperan
       rw [readSlice]
       exact keeps_bind (keeps_project _ _) fun _ =>
         keeps_bind (keeps_except _) fun _ _ => rfl
-    | string | rawString | range => exact keeps_except _
+    | string | rawString | bytes | range => exact keeps_except _
     | _ => exact keeps_throw _
   next => exact keeps_throw _
 

@@ -640,6 +640,34 @@ The `StringByteIndexFixtures.lean` replay uses the unchanged pinned expression
 `repr("Hello, 世界!"[7])` (`string.star:93`) inside an `out` assignment.
 [String-index theorems](../../Silmaril/Languages/Starlark/Lists/StringIndex/Thms.lean) · [Pinned strings][strings] · [Pinned subscripts][subscript] · [Go operand compilation][go-index-compile] · [Go validation][go-index] · [Go byte indexing][go-string-slice] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/Expressions/CollectionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/nested-expressions/check.go)
 
+### Binary subscript reads
+
+A distinct `bytes` value supports read-only indexing and slicing. In the
+[pinned Go implementation](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1771-L1788),
+`b"é"[1]` is a one-byte **bytes** value with payload `a9`, not an integer
+or an ordinary string. Slices keep that carrier even at lengths zero and one.
+Neither operation decodes UTF-8, substitutes malformed bytes, or treats NUL
+as a terminator.
+
+Index validation requires an actual signed-32-bit integer before testing
+bounds; a negative index counts from the end. Slice operands evaluate once
+in receiver, start, stop, stride order. Once they succeed, validation checks
+stride type and width, zero stride, start, then stop. Omitted or `None`
+bounds default by direction, explicit negatives offset from the byte length,
+and bounds clip for the stride. In particular `b"abc"[::-1]` gives `b"cba"`,
+but `b"abc"[:-1:-1]` is empty. The scan uses the ordinary byte-backed slice
+selection: it introduces no new limit or iteration protocol, and its output
+length is at most the original byte length.
+
+[`BinarySubscript.Indexes` and `Slices`](../../Silmaril/Languages/Starlark/Lists/BinarySubscript/Thms.lean)
+characterize the exact payload or reached fault, with the entire reached
+state unchanged. The existing expression and lowering theorems account for
+operand effects before that boundary. `BinarySubscriptFixtures.lean` reuses
+the original `goodbye` assignment and the operands of `bytes.star:87–89,92–96`
+without running their `assert` calls. Index writes, binary iteration, `ord`,
+rendering, hashing, membership, ordering, and byte concatenation remain
+outside this change.
+
 ### Lazy range subscript reads
 
 `range` accepts one to three positional integers and rejects a zero step.
