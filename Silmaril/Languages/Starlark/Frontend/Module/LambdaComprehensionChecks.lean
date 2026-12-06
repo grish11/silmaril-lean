@@ -87,8 +87,7 @@ out = f()[0]()
   ⟨"reused_generator", r#"f = lambda: [[(lambda: y) for y in [i]] for i in [1, 2]]
 rows = f()
 out = (rows[0][0](), rows[1][0]())
-"#, "wider", (some "(2, 2)"), none,
-    "", (some (.unsupported .lambda))⟩,
+"#, "shared", (some "(2, 2)"), none, "", none⟩,
   ⟨"staged_default", r#"f = lambda saved=[x for x in [2]]: [x for x in saved]
 out = f()
 "#, "wider", (some "[2]"), none,
