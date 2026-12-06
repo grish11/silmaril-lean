@@ -1676,9 +1676,24 @@ def capturedSavedOverride? (space : Namespace) (context : CallContext) :
     | _ => false
   | _, _, _ => false
 
+/-- A comparison after a checked write can observe a stock module list at
+its original address. A saved constructor result or an ambient binding
+is not evidence for this path; this check evaluates neither operand. -/
+def capturedMutatedListEquality? (space : Namespace) (context : CallContext) :
+    Core.Module.Functions.Destination → String → List Argument → Bool
+  | .discard, "___assertEqual", [.scalar (.readGlobal receiver), .flatListDisplay items] => Id.run do
+    let some (.flatList object) := Core.Module.SeededCall.lookupBinding
+      (applyGlobalWrites space context.heap).moduleGlobals receiver | return false
+    let some (.flatListData _ _) := context.heap.contents object.address | return false
+    return decide (items.length ≤ 8) && items.all fun
+      | .literal (.scalar (.int _)) => true
+      | _ => false
+  | _, _, _ => false
+
 def capturedNestedRoute? (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument) : Bool :=
-  capturedNestedEquality? destination name arguments || capturedSavedOverride? space context destination name arguments
+  capturedNestedEquality? destination name arguments || capturedSavedOverride? space context destination name arguments ||
+    capturedMutatedListEquality? space context destination name arguments
 
 /-- This callback bridge permits only direct linked calls, simple operand
 reads, closure construction and ordered stores. No admitted step changes
@@ -1788,6 +1803,12 @@ def observeCapturedNestedEquality (space : Namespace) (context : CallContext)
     | [.listIntIndex receiver index, second] =>
       let checked := observeListIntIndex (applyGlobalWrites space context.heap) context receiver index
       settleCapturedNested context name callee second (checked, [], context.heap)
+    | [.scalar (.readGlobal receiver), second@(.flatListDisplay _)] =>
+      let first : Except ModuleFailure Value := do
+        let .flatList list ← read receiver | throw .unsupported
+        let some _ := context.heap.flatListContents? list | throw .unsupported
+        return .flatList list
+      settleCapturedNested context name callee second (first, [], context.heap)
     | [.attributeCall (read := attr@⟨.global receiver, _⟩) [], second] =>
       match read receiver with
       | .error error => (⟨.error error, [], none⟩, context.heap)

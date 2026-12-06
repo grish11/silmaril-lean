@@ -32,6 +32,26 @@ Literal Boolean assertions in an arm lower to the equivalent integer truth
 tests. Both runners use their existing transitions, preserving writes before
 a failing assertion or lookup and skipping later statements on failure.
 
+The bounded module loop cursor also accepts exact-integer `<` guards and
+single-name `+=`/`-=` with a signed literal of magnitude at most 64 in a
+loop body. Branches can test equality with the residue of a checked scalar
+operand modulo a positive literal divisor at most 64. A loop can append
+an exact integer to a live stock flat list: the runner saves the receiver
+before reading the argument, uses the existing append operation at the
+same heap address, and does not record a linked call receipt. Non-stock
+receivers are outside the profile. The cursor retains its existing fuel,
+loop-depth, break, continue, exhaustion and cleanup rules, and Seeded
+carries the reached heap as well as the module names across iterations.
+This does not add linked iteration over an arbitrary iterable argument.
+
+After a checked stock list write, for discarded `___assertEqual(live_name,
+[closed integers])` with up to eight display items, the captured runner resolves the helper in the
+actual frame before either operand. If it is absent, the list display
+is not allocated; a reached stock flat-list value uses the existing
+checked list comparison. On unchanged `iter/continue.py` this preserves
+`n = 10` and the odd values already appended in the original cell before
+the missing-helper fault, or before the helper call in the preamble.
+
 Scalar conditional expressions accept the same literal guards. The checker
 validates both operands in the analyzed module scope and emits only the
 selected operand. A selected Boolean literal uses the existing Boolean
