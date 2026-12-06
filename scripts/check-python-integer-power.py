@@ -26,6 +26,19 @@ def bits(value):
     return int.from_bytes(struct.pack('>d', value), 'big')
 
 
+POWER_PRELUDE = r'''
+open Silmaril.Languages.Python
+open Core.Module.SeededCall
+
+private def initial (profile : String) : Namespace :=
+  Compile.ModuleEntry.Functions.Run.Seeded.legacySeed (if profile == "legacy_preamble" then .preamble else .builtin)
+
+private def raised : Raised → String
+  | .runtime (.nameError name) => "NameError:" ++ name
+  | _ => "unexpected exception"
+'''
+
+
 POWER_LEAN = r'''
 private def floatPairs (source : Source.Module) : Option (List (UInt64 × UInt64)) := do
   let compiled ← (Compile.ModuleEntry.Functions.Run.compile source).toOption
@@ -79,7 +92,8 @@ private def capturedPower (source : Source.Module) (placement : Seeded.SeedPlace
 def check_power(source, paths, *guards):
     source_path, lean_path = paths
     NUMERIC['INTAKE']['emit'](source_path, lean_path, source)
-    NUMERIC['INTAKE']['check_lean'](lean_path, NUMERIC['LEAN'] + POWER_LEAN + CAPTURE_LEAN + '\n'.join(guards),
+    NUMERIC['INTAKE']['check_lean'](lean_path, POWER_PRELUDE + NUMERIC['ARGUMENT_LEAN'] + POWER_LEAN
+                                   + CAPTURE_LEAN + '\n'.join(guards),
                                    extra_imports=NUMERIC['SUITE']['IMPORTS'])
 
 
@@ -134,7 +148,7 @@ def replay(checkout, paths):
 
 
 def controls(paths):
-    check, cpython = NUMERIC["check"], NUMERIC["cpython"]
+    check, cpython = check_power, NUMERIC["cpython"]
     literal_guard, seeded, receipts = (NUMERIC[name] for name in ("literal_guard", "seeded", "receipts"))
     stock = {HELPER: assert_equal}
     expressions = ("(-3)**5", "(-3)**6", "-2**2", "2**3**2", "2**~(-3)",

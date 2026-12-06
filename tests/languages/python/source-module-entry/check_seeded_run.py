@@ -91,7 +91,6 @@ private def inspect (source : Source.Module) (profile : String) : Option (List S
     | .error .callbackFuelExhausted => "callback fuel exhausted"
     | .error (.directCallFault _) => "direct call fault"
     | .error .directCallFuelExhausted => "direct call fuel exhausted"
-    | .error _ => "unexpected completion"
   let catches := outcome.calls.filterMap (fun call => call.observation.caught.map raised)
   return completion :: (["result", "after"].map (resultBinding ∘ lookupBinding outcome.residual.moduleGlobals)) ++ catches
 

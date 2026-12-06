@@ -22,7 +22,7 @@ PINS = (
      "___assertEqual", "legacy"),
 )
 
-LEAN = SUITE["LEAN"] + """
+ARGUMENT_LEAN = """
 private def argumentHeap : Core.Closure.Heap :=
   ⟨1, fun address => if address = 0 then some (.int 23) else none, []⟩
 
@@ -69,6 +69,8 @@ private def ordinaryArguments (source : Source.Module) (status : String)
     bindings.all (fun (name, value) => (residual.globals name).map
       Compile.ModuleEntry.Functions.Run.Seeded.seededValue == value)
 """
+
+LEAN = SUITE["LEAN"] + ARGUMENT_LEAN
 
 REJECTED = """#guard (
   match Compile.ModuleEntry.Functions.Run.compile pythonSource with
