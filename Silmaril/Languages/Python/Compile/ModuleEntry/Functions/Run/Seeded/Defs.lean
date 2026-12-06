@@ -2552,6 +2552,9 @@ def seededTupleForOps (scope : Scope) (context : CallContext) :
     | .assign binding operand =>
       (tupleForScalar space context (fun session => tupleForAssignment session operand)).map fun value =>
         space.bindGlobal binding.val (.int value)
+    | .subtract binding left right =>
+      (tupleForScalar space context (fun session => tupleForDifference session left right)).map fun value =>
+        space.bindGlobal binding.val (.int value)
     | .assertion test => do
       if ← tupleForScalar space context (fun session => tupleForTest session test) then return space
       else throw (.raised (.assertionError .empty))

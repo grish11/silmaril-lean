@@ -149,7 +149,7 @@ closed execution and the catch payload.
 [Runner theorems](../../Silmaril/Languages/Python/Compile/ModuleEntry/Functions/Run/Seeded/Thms.lean)
 
 
-## Bounded module `for` over integer tuples
+## Module tuple `for` and integer-guard `while`
 
 A module `for name in (<signed integer literals>)` can use up to eight
 items and two nested loop levels. The checker witnesses each name binding
@@ -169,10 +169,23 @@ fuel for this stepper and reports `tupleForFuelExhausted` separately from a
 Python exception or unsupported operands. An explicit captured builtin
 object stays the fallback for loop reads when one was supplied.
 
-The [bounded-loop differential](../../scripts/check-python-bounded-tuple-for.py)
-compares the unchanged `testfor1.py`–`testfor4.py` and their exact physical
-prefixes with CPython 3.13.5, plus ordered name reads/writes, nested exits,
-exhaustion, short-circuiting, and cutoff controls.
+The same cursor accepts a checked `while left > right` with live exact
+integer operands, integer subtraction in its assignment suites, and
+integer `>`/`>=` tests in the loop suite. A normal body or `continue`
+returns to a fresh guard evaluation on the reached state. False enters
+`else` without an iteration frame; a guard error does not enter `else`.
+Mixed `for`/`while` nesting uses the same two-active-loop limit and nearest
+iteration frame. While termination is bounded by runner fuel, not an
+assumed number of iterations; Seeded uses the same `tupleForFuelExhausted`
+observation for this shared cursor. Linked and protected suites remain
+outside this plan.
+
+The [tuple-loop differential](../../scripts/check-python-bounded-tuple-for.py)
+and [integer-guard differential](../../scripts/check-python-integer-while.py)
+compare the unchanged `testfor1.py`–`testfor4.py` and `testwhile1.py`–
+`testwhile4.py`, including exact physical prefixes, with CPython 3.13.5.
+Controls exercise ordered name reads and writes, nested exits, exhaustion,
+short-circuiting, and reached cutoff state.
 
 ## Remaining call and closure inventory
 

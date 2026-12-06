@@ -1074,12 +1074,23 @@ def tupleForAssignment {scope : Scope} (session : Session) (operand : Operand sc
   | some result => return result
   | none => throw .scalarProfile
 
+/-- Use the exact integer subtraction already checked for name updates.
+The result is only stored by the caller, after both reads and tag checks. -/
+def tupleForDifference {scope : Scope} (session : Session) (left right : Operand scope) : Except Completion Int := do
+  let lhs ← evaluate session left
+  let rhs ← evaluate session right
+  match Core.Closure.IntegerAugment.eval .sub lhs rhs with
+  | .ok (.int result) => return result
+  | _ => throw .scalarProfile
+
 def tupleForOps (scope : Scope) :
     Core.Control.BoundedFor.Operations (TupleFor.Target scope) (TupleFor.Atom scope) (TupleFor.Test scope) Session Completion where
   bind := fun session binding value => session.bindGlobal binding.val (.int value)
   perform := fun session action => match action with
     | .assign binding operand =>
       (tupleForAssignment session operand).map fun value => session.bindGlobal binding.val (.int value)
+    | .subtract binding left right =>
+      (tupleForDifference session left right).map fun value => session.bindGlobal binding.val (.int value)
     | .assertion test => do
       if ← tupleForTest session test then return session else throw .assertionError
   decide := tupleForTest
