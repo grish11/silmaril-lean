@@ -1,0 +1,159 @@
+module
+
+/-! # Checked generator-function frames
+
+The program and frame do not contain host continuations or executor values.
+The frame retains source slots and, in a range loop, the reached cursor
+address, the loop body, and the suffix after the last executed instruction.
+Only the runner's transient requests use a continuation.
+-/
+
+@[expose] public section
+
+namespace Silmaril.Languages.Python.Core.Closure.Generator
+
+inductive Local where
+  | none
+  | int (value : Int)
+  | list (address : Nat)
+  deriving DecidableEq, Repr
+
+inductive Read where
+  | local (slot : Nat)
+  | literal (value : Local)
+  deriving DecidableEq, Repr
+
+inductive Step where
+  | assign (slot : Nat) (rhs : Read)
+  | emptyList (slot : Nat)
+  | append (receiver : Nat) (argument : Read)
+  | add (slot : Nat) (rhs : Read)
+  | yieldValue (value : Read)
+  deriving DecidableEq, Repr
+
+inductive Clause where
+  | step (instruction : Step)
+  | eachRange (target : Nat) (arguments : List Read) (body : List Step)
+  deriving DecidableEq, Repr
+
+structure Loop where
+  target : Nat
+  iterator : Nat
+  body : List Step
+  /-- `none` means the next operation is a pull. Otherwise execute the
+  retained suffix before pulling again, even when the suffix is empty. -/
+  pending : Option (List Step) := none
+  deriving DecidableEq, Repr
+
+structure Frame where
+  locals : List (Option Local)
+  pending : List Clause
+  loop : Option Loop := none
+  deriving DecidableEq, Repr
+
+inductive Fault where
+  | unbound (slot : Nat)
+  | badSlot
+  | operand
+  | reply
+  | fuel
+  deriving DecidableEq, Repr
+
+def Frame.readSlot (frame : Frame) (slot : Nat) : Except Fault Local :=
+  match frame.locals[slot]? with
+  | none => .error .badSlot
+  | some none => .error (.unbound slot)
+  | some (some value) => .ok value
+
+def Frame.read (frame : Frame) : Read → Except Fault Local
+  | .local slot => frame.readSlot slot
+  | .literal value => .ok value
+
+def Frame.write (frame : Frame) (slot : Nat) (value : Local) : Except Fault Frame :=
+  if slot < frame.locals.length then .ok { frame with locals := frame.locals.set slot (some value) }
+  else .error .badSlot
+
+inductive Request where
+  | emptyList
+  | append (address : Nat) (argument : Local)
+  | acquireRange (arguments : List Read) (frame : Frame)
+  | pull (iterator : Nat)
+  deriving DecidableEq, Repr
+
+inductive Reply where
+  | value (value : Local)
+  | cursor (address : Nat)
+  | unit
+  | exhausted
+  deriving DecidableEq, Repr
+
+inductive Decision where
+  | complete
+  | proceed (frame : Frame)
+  | yielded (value : Local) (frame : Frame)
+  | request (request : Request) (next : Reply → Except Fault Frame)
+
+/-- `continuation` already points past the reached instruction. It is
+committed on yield, so resumption never issues that instruction again. -/
+def decideStep (frame continuation : Frame) : Step → Except Fault Decision
+  | .assign slot rhs => do return .proceed (← continuation.write slot (← frame.read rhs))
+  | .emptyList slot => return .request .emptyList fun
+      | .value value => continuation.write slot value
+      | _ => .error .reply
+  | .append receiver arg => do
+    let .list address ← frame.readSlot receiver | throw .operand
+    let value ← frame.read arg
+    return .request (.append address value) fun
+      | .unit => .ok continuation
+      | _ => .error .reply
+  | .add slot rhs => do
+    let .int old ← frame.readSlot slot | throw .operand
+    let .int delta ← frame.read rhs | throw .operand
+    return .proceed (← continuation.write slot (.int (old + delta)))
+  | .yieldValue value => do return .yielded (← frame.read value) continuation
+
+def decide (frame : Frame) : Except Fault Decision :=
+  match frame.loop with
+  | some active =>
+    match active.pending with
+    | some (first :: rest) => decideStep frame { frame with loop := some { active with pending := some rest } } first
+    | some [] => .ok (.proceed { frame with loop := some { active with pending := none } })
+    | none => .ok (.request (.pull active.iterator) fun
+      | .value value => ({ frame with loop := some { active with pending := some active.body } }).write active.target value
+      | .exhausted => .ok { frame with loop := none }
+      | _ => .error .reply)
+  | none =>
+    match frame.pending with
+    | [] => .ok .complete
+    | .step first :: rest => decideStep frame { frame with pending := rest } first
+    | .eachRange target arguments body :: rest => .ok (.request (.acquireRange arguments frame) fun
+      | .cursor iterator => .ok { frame with pending := rest, loop := some ⟨target, iterator, body, none⟩ }
+      | _ => .error .reply)
+
+inductive Outcome (Error : Type) where
+  | yielded (value : Local) (frame : Frame)
+  | complete
+  | failed (error : Error)
+  | refused (fault : Fault)
+  deriving Repr
+
+/-- Issue only the reached request; commit its effects before deciding the
+next instruction. There is no speculative traversal past a yield or fault. -/
+def run {H Error : Type} (perform : H → Request → EStateM.Result Error H Reply) :
+    Nat → Frame → H → Outcome Error × H
+  | 0, _, heap => (.refused .fuel, heap)
+  | fuel + 1, frame, heap =>
+    match decide frame with
+    | .error fault => (.refused fault, heap)
+    | .ok .complete => (.complete, heap)
+    | .ok (.yielded value next) => (.yielded value next, heap)
+    | .ok (.proceed next) => run perform fuel next heap
+    | .ok (.request request next) =>
+      match perform heap request with
+      | .error error reached => (.failed error, reached)
+      | .ok response reached =>
+        match next response with
+        | .error fault => (.refused fault, reached)
+        | .ok continuation => run perform fuel continuation reached
+
+end Silmaril.Languages.Python.Core.Closure.Generator
