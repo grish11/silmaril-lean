@@ -2,7 +2,8 @@ module
 
 public import Silmaril.Languages.Python.Core.Closure.Try.Defs
 
-/-! A same-frame, finally-only cursor. It uses the checked protected-suite
+/-! A same-frame protected cursor for `finally` and single bare recovery.
+It uses the checked protected-suite
 operations for local/cell writes and assertions, and the caller's global
 store. A pending return contains the evaluated value, not its operand. -/
 
@@ -19,22 +20,28 @@ abbrev Completion := Except RuntimeError (Option Value)
 inductive Cursor (layout : Layout) (operand : Type) where
   | inBody (actions cleanup : List (Step layout operand))
   | inCleanup (pending : Completion) (actions : List (Step layout operand))
+  | inRecover (actions handler otherwise : List (Step layout operand))
+  | inHandler (active : RuntimeError) (actions : List (Step layout operand))
+  | inElse (actions : List (Step layout operand))
 
 variable {layout : Layout} {operand read environment : Type}
 
 abbrev Progress (layout : Layout) (operand : Type) := Sum (Option Value) (Cursor layout operand)
 
 def Cursor.actions : Cursor layout operand → List (Step layout operand)
-  | .inBody body _ | .inCleanup _ body => body
+  | .inBody body _ | .inCleanup _ body | .inRecover body _ _ | .inHandler _ body | .inElse body => body
 
 def Cursor.active? : Cursor layout operand → Option RuntimeError
-  | .inCleanup (.error error) _ => some error
+  | .inCleanup (.error error) _ | .inHandler error _ => some error
   | _ => none
 
 def Cursor.resume (cursor : Cursor layout operand) (rest : List (Step layout operand)) : Cursor layout operand :=
   match cursor with
   | .inBody _ cleanup => .inBody rest cleanup
   | .inCleanup pending _ => .inCleanup pending rest
+  | .inRecover _ handler otherwise => .inRecover rest handler otherwise
+  | .inHandler error _ => .inHandler error rest
+  | .inElse _ => .inElse rest
 
 /-- Normal cleanup restores the original completion. A return or a Python
 error from cleanup replaces it. No store is rolled back in either case. -/
@@ -48,6 +55,15 @@ def route (cursor : Cursor layout operand) (reached : environment) (current : Co
   | .inBody _ cleanup => .ok (.inr (.inCleanup current cleanup)) reached
   | .inCleanup pending _ =>
     match adjudicate pending current with
+    | .ok result => .ok (.inl result) reached
+    | .error error => .error (.defined error) reached
+  | .inRecover _ handler otherwise =>
+    match current with
+    | .ok none => .ok (.inr (.inElse otherwise)) reached
+    | .ok (some value) => .ok (.inl (some value)) reached
+    | .error error => .ok (.inr (.inHandler error handler)) reached
+  | .inHandler _ _ | .inElse _ =>
+    match current with
     | .ok result => .ok (.inl result) reached
     | .error error => .error (.defined error) reached
 

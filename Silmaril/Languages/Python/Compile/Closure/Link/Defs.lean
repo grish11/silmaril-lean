@@ -140,6 +140,9 @@ def linkBody {layout : Layout} (first : Nat) (tree : ScopeTree) : Body.Code layo
   | .tryFinally body cleanup rest =>
     let tail := linkBody first tree rest
     ⟨.tryFinally body cleanup tail.code, tail.children⟩
+  | .tryBareElse body handler otherwise rest =>
+    let tail := linkBody first tree rest
+    ⟨.tryBareElse body handler otherwise tail.code, tail.children⟩
   | .tryClass destination classPlan plan rest =>
     let tail := linkBody first tree rest
     ⟨.tryClass destination classPlan plan tail.code, tail.children⟩

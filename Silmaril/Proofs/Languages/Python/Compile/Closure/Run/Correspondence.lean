@@ -144,6 +144,10 @@ theorem lower_complete {layout : Layout} {source : Link.Code layout}
   | tryFinally first final _ remaining =>
     simp [lowerCode, translate_list_complete (translate := finallyStep?) (fun h => finally_step_complete h) first,
       translate_list_complete (translate := finallyStep?) (fun h => finally_step_complete h) final, remaining]
+  | tryBareElse first arm normal _ remaining =>
+    simp [lowerCode, translate_list_complete (translate := finallyStep?) (fun h => finally_step_complete h) first,
+      translate_list_complete (translate := finallyStep?) (fun h => finally_step_complete h) arm,
+      translate_list_complete (translate := finallyStep?) (fun h => finally_step_complete h) normal, remaining]
   | tryClass checked plan _ remaining =>
     simp only [lowerCode, try_plan_complete plan, remaining]
     split <;> simp_all

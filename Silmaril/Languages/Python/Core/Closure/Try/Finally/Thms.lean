@@ -59,4 +59,32 @@ theorem fault_not_cleanup (cursor : Cursor layout operand) (reached : first) (fa
     (outside : ∀ error, fault ≠ .defined error) : onFailure cursor reached fault = .error fault reached := by
   cases fault <;> simp_all [onFailure]
 
+theorem recover_normal_enters_else (ops : Operations layout first operand read)
+    (put : first → String → Value → first) (reached : first) (handler otherwise : List (Step layout operand)) :
+    advance ops put reached (.inRecover [] handler otherwise) = .ok (.inr (.inElse otherwise)) reached := rfl
+
+theorem recover_error_enters_handler (reached : first) (error : RuntimeError)
+    (body handler otherwise : List (Step layout operand)) :
+    onFailure (.inRecover body handler otherwise) reached (.defined error) =
+      .ok (.inr (.inHandler error handler)) reached := rfl
+
+theorem recover_return_skips_else (ops : Operations layout first operand read)
+    (put : first → String → Value → first) (before reached : first) (source : operand) (value : Value)
+    (tail handler otherwise : List (Step layout operand)) (loaded : ops.eval before source = .ok value reached) :
+    advance ops put before (.inRecover (.ret source :: tail) handler otherwise) =
+      .ok (.inl (some value)) reached := by simp [advance, Cursor.actions, loaded, route]
+
+theorem handler_completion_clears_active (ops : Operations layout first operand read)
+    (put : first → String → Value → first) (reached : first) (active : RuntimeError) :
+    advance ops put reached (.inHandler active []) = .ok (.inl none) reached := rfl
+
+theorem handler_reraise (ops : Operations layout first operand read)
+    (put : first → String → Value → first) (reached : first) (active : RuntimeError)
+    (tail : List (Step layout operand)) :
+    advance ops put reached (.inHandler active (.action .reraise :: tail)) =
+      .error (.defined active) reached := rfl
+
+theorem else_failure_escapes (reached : first) (error : RuntimeError) (tail : List (Step layout operand)) :
+    onFailure (.inElse tail) reached (.defined error) = .error (.defined error) reached := rfl
+
 end Silmaril.Languages.Python.Core.Closure.Try.Finally

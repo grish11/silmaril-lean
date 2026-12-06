@@ -415,6 +415,11 @@ inductive Translation {layout : Layout} :
       (bodySteps : ListTranslation FinallyStepTranslation body first)
       (cleanupSteps : ListTranslation FinallyStepTranslation cleanup final) (tail : Translation rest next) :
       Translation (.tryFinally body cleanup rest) (.tryFinally (.inBody first final) next)
+  | tryBareElse {body handler otherwise first arm normal rest next}
+      (bodySteps : ListTranslation FinallyStepTranslation body first)
+      (handlerSteps : ListTranslation FinallyStepTranslation handler arm)
+      (elseSteps : ListTranslation FinallyStepTranslation otherwise normal) (tail : Translation rest next) :
+      Translation (.tryBareElse body handler otherwise rest) (.tryFinally (.inRecover first arm normal) next)
   | tryClass {destination sourceClass targetClass source target rest next}
       (checked : fixedClassPlan? sourceClass = some targetClass)
       (plan : TryPlanTranslation source target) (tail : Translation rest next) :
@@ -505,6 +510,13 @@ def lowerCode {layout : Layout} : (code : Link.Code layout) →
     let final ← translateList? finallyStep? cleanup
     let tail ← lowerCode rest
     return ⟨.tryFinally (.inBody first.val final.val) tail.val, .tryFinally first.property final.property tail.property⟩
+  | .tryBareElse body handler otherwise rest => do
+    let first ← translateList? finallyStep? body
+    let arm ← translateList? finallyStep? handler
+    let normal ← translateList? finallyStep? otherwise
+    let tail ← lowerCode rest
+    return ⟨.tryFinally (.inRecover first.val arm.val normal.val) tail.val,
+      .tryBareElse first.property arm.property normal.property tail.property⟩
   | .tryClass destination sourceClass source rest => do
     match checked : fixedClassPlan? sourceClass with
     | none => none
