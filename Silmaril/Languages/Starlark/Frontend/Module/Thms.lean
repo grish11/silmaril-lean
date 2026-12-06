@@ -8,6 +8,7 @@ import Silmaril.Languages.Starlark.Functions.Comprehensions.Expression.Thms
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Branch
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.CallArguments
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.DictionaryDisplay
+import Silmaril.Proofs.Languages.Starlark.Frontend.Module.InlineSequence
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Methods
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.NestedDefinition
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Placement
@@ -34,6 +35,25 @@ theorem initializes_iff_runUtf8 {bytes : ByteArray} {parsed : ParsedModule}
   rw [initializes_iff_run parsed out profile, runUtf8, parsedBytes]
   change _ ↔ (parsed.run profile).mapError IntakeError.validation = out.mapError IntakeError.validation
   cases parsed.run profile <;> cases out <;> simp [Except.mapError]
+
+/-- A suite with at least two statements sequences its first statement before
+lowering the rest in the same order, regardless of its layout. -/
+theorem loweredBody_sequence_cons (first second : LoweredBody) (rest : List LoweredBody) :
+    LoweredBody.sequence (first :: second :: rest) =
+      .seq first.statement (LoweredBody.sequence (second :: rest)) :=
+  Silmaril.Proofs.Languages.Starlark.Frontend.Module.loweredBody_sequence_cons first second rest
+
+open Functions Lists Iteration in
+/-- Only `next` reaches the following statement. A return or fault preserves
+the entire state reached by the prefix and never evaluates the suffix. -/
+theorem denoteSeq_iff (program : Program) (available : List DeclarationId) (first rest : Body)
+    (state : State) (out : Outcome Flow) :
+    denoteBody program available (.seq first rest) state = out ↔
+      (∃ reached, Exec program available state first (.ok .next reached) ∧ Exec program available reached rest out) ∨
+      (∃ signal reached, signal ≠ .next ∧ Exec program available state first (.ok signal reached) ∧
+        out = .ok signal reached) ∨
+      (∃ error reached, Exec program available state first (.error error reached) ∧ out = .error error reached) :=
+  Silmaril.Proofs.Languages.Starlark.Frontend.Module.denoteSeq_iff program available first rest state out
 
 /-- A nested source definition emits exactly the normalized lexical statement,
 or reports the first header or suite failure. -/

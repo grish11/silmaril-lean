@@ -1902,40 +1902,45 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 
 ## Inline definition suites
 
-In UTF-8 modules, both module-level and lexical `def` can use one already
-supported function small statement after the colon, optionally followed by
-one trailing semicolon. Examples include `def double(x): return x+x` and
-`def noop(): pass`. The boundary operates on lexer tokens: an apparent
-separator inside a string is literal data, a comment does not extend the
-suite, and continued expressions follow the existing delimiter rules. The
-body and definition spans stop at the last statement token, before a trailing
+In UTF-8 modules, both module-level and lexical `def` can use a nonempty
+sequence of already supported function small statements after the colon,
+separated by semicolons, with at most one trailing semicolon. For example:
+`def f(): events.append(1); return 4`. The parser uses token-derived fuel
+and inspects the suffix only after parsing a complete small statement. A
+semicolon inside a string is literal data, and continued expressions retain
+their existing delimiter rules. Each statement's span excludes separators;
+the definition ends at the last statement token, before any trailing
 semicolon, comment or logical newline. Indentation and the next statement
-belong to the enclosing parser. Compound and multi-statement inline suites,
-inline `if`/`for` bodies, and standalone scalar inline functions stay outside
-this profile.
+belong to the enclosing parser. Empty segments, compound statements in the
+sequence, inline `if`/`for` bodies, and standalone scalar inline functions
+stay outside this profile.
 
-[`InlineSuite.normalizes_iff`](../../Silmaril/Languages/Starlark/Frontend/InlineSuite/Thms.lean)
-relates the singleton body and its exact token remainder (or diagnostic)
-to independent logical-line rules. There is no inline execution case: the
-parser constructs the same located function and hands it to `lowerCommand`
-or `lowerBodyStmt`. `normalizesNestedDefinition_iff`,
+[`InlineSuite.parses_iff`](../../Silmaril/Languages/Starlark/Frontend/InlineSuite/Thms.lean)
+relates the entire located statement list and reached token cursor (or first
+diagnostic) to independent logical-line rules. The same `lowerCommand` and
+`lowerBodyStmt` rules consume this list as for an indented body.
+`loweredBody_sequence_cons` and `denoteSeq_iff` expose its order and the
+three exact outcomes: only `next` enters the suffix; a return or a fault
+keeps the prefix's reached state. `normalizesNestedDefinition_iff`,
 `denoteNestedDefinition_iff` and `initializes_iff_runUtf8_of_commands`
-apply unchanged, including ordered default evaluation before installation,
-live capture, and the complete publication or reached error state.
+apply unchanged, including ordered defaults before installation, live
+capture, and publication or the exact reached error state.
 
 The same-source oracle uses the pin above, `syntax.FileOptions{}`, and no
-predeclared names. The emitter includes three unchanged definition lines from
-`function.star:73–77`, and unchanged wider/invalid controls separate from the
-shared cases. Checked guards inspect spans and heap/capture behavior without
+predeclared names. The singleton fixtures still include three unchanged
+definition lines from `function.star:73–77`. The sequence fixtures include
+an unchanged previously wider Go example, with separate wider and invalid
+controls. Checked guards inspect spans and heap/capture behavior without
 assuming Go heap layout.
 
 ```sh
 lake build --wfail +Silmaril.Languages.Starlark.Frontend.InlineSuite.Thms \
-  +Silmaril.Languages.Starlark.Frontend.Module.InlineDefinitionChecks
+  +Silmaril.Languages.Starlark.Frontend.Module.InlineSequenceChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
 lake env lean -DautoImplicit=false -DwarningAsError=true --run \
-  scripts/starlark/frontend/InlineDefinitionFixtures.lean /tmp/starlark-inline-def
+  scripts/starlark/frontend/InlineSequenceFixtures.lean /tmp/starlark-inline-multi
 (cd "$pinned_go_checkout" && GOTOOLCHAIN=local go run \
-  "$silmaril_repo/scripts/starlark/frontend/inline-def-oracle.go" /tmp/starlark-inline-def)
+  "$silmaril_repo/scripts/starlark/frontend/inline-def-oracle.go" /tmp/starlark-inline-multi)
 ```
 
 ## Pinned parser comparison
@@ -2004,7 +2009,7 @@ reports those errors at its source boundary.
 
 ## Next parser boundary
 
-- Wider inline suites and expression-level lambda closure creation remain separate.
+- Inline control-statement suites and expression-level lambda closure creation remain separate.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.

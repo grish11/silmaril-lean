@@ -15,47 +15,83 @@ def lineTail : List Token → Option (List Token)
     | .eof => some (token :: rest)
     | _ => none
 
-def orDiagnostic (tail : Option (List Token)) (diagnostic : Diagnostic) : Except Diagnostic (List Token) :=
-  match tail with | some rest => .ok rest | none => .error diagnostic
+def startsSeparator : List Token → Bool
+  | [] => false
+  | token :: _ => token.kind == .symbol ";"
 
-/-- The token suffix after one parsed small statement. A single optional
-trailing semicolon is allowed but may not introduce another statement. -/
-def finish : List Token → Except Diagnostic (List Token)
-  | [] => .ok []
+inductive Boundary where
+  | done (rest : List Token)
+  | next (rest : List Token)
+
+/-- Inspect only the suffix returned by the small-statement parser. In
+particular, no source splitting is performed within an expression or literal. -/
+def boundary : List Token → Except Diagnostic Boundary
+  | [] => .ok (.done [])
   | token :: rest =>
     if token.kind = .symbol ";" then
-      orDiagnostic (lineTail rest) ⟨.unsupported .inlineSuite, token.span⟩
+      match lineTail rest with
+      | some tail => .ok (.done tail)
+      | none => if startsSeparator rest then .error ⟨.unsupported .inlineSuite, token.span⟩
+                else .ok (.next rest)
     else
-      orDiagnostic (lineTail (token :: rest)) ⟨.expected "end of line after an inline definition body", token.span⟩
+      match lineTail (token :: rest) with
+      | some tail => .ok (.done tail)
+      | none => .error ⟨.expected "end of line after an inline definition body", token.span⟩
 
 inductive EndsLine : List Token → List Token → Prop where
   | empty : EndsLine [] []
   | newline {token : Token} {rest : List Token} : token.kind = .newline → EndsLine (token :: rest) rest
   | eof {token : Token} {rest : List Token} : token.kind = .eof → EndsLine (token :: rest) (token :: rest)
 
-/-- Independent boundary rules over the suffix left by the small-statement
-parser. No rule consumes indentation or admits a second body statement. -/
-inductive Finishes : List Token → Except Diagnostic (List Token) → Prop where
-  | line {input rest} : EndsLine input rest → Finishes input (.ok rest)
+/-- Independent delimiter rules. A separator can either continue the suite or
+terminate it at line end, but cannot introduce an empty segment. -/
+inductive Advances : List Token → Except Diagnostic Boundary → Prop where
+  | line {input rest} : EndsLine input rest → Advances input (.ok (.done rest))
   | trailing {token rest tail} : token.kind = .symbol ";" → EndsLine rest tail →
-      Finishes (token :: rest) (.ok tail)
-  | extra {token rest} : token.kind = .symbol ";" → (¬ ∃ tail, EndsLine rest tail) →
-      Finishes (token :: rest) (.error ⟨.unsupported .inlineSuite, token.span⟩)
+      Advances (token :: rest) (.ok (.done tail))
+  | more {token next rest} : token.kind = .symbol ";" → next.kind ≠ .symbol ";" →
+      (¬ ∃ tail, EndsLine (next :: rest) tail) → Advances (token :: next :: rest) (.ok (.next (next :: rest)))
+  | emptySegment {token next rest} : token.kind = .symbol ";" → next.kind = .symbol ";" →
+      Advances (token :: next :: rest) (.error ⟨.unsupported .inlineSuite, token.span⟩)
   | expected {token rest} : token.kind ≠ .symbol ";" → (¬ ∃ tail, EndsLine (token :: rest) tail) →
-      Finishes (token :: rest) (.error ⟨.expected "end of line after an inline definition body", token.span⟩)
+      Advances (token :: rest) (.error ⟨.expected "end of line after an inline definition body", token.span⟩)
 
-/-- Package the one existing small statement without extending its syntax. -/
-def normalize {α : Type} (parsed : Except Diagnostic (α × List Token)) :
-    Except Diagnostic (List α × List Token) := do
-  let (statement, suffix) ← parsed
-  return ([statement], ← finish suffix)
+/-- Reuse the caller's small-statement parser and cursor. Resuming changes the
+remaining tokens only, so layout and separators cannot advance the end span. -/
+structure Grammar (Cursor Stmt : Type) where
+  small : Cursor → Except Diagnostic (Stmt × Cursor)
+  tokens : Cursor → List Token
+  resume : Cursor → List Token → Cursor
+  point : Cursor → Span
 
-inductive Normalizes {α : Type} : Except Diagnostic (α × List Token) →
-    Except Diagnostic (List α × List Token) → Prop where
-  | smallError {error} : Normalizes (.error error) (.error error)
-  | endError {statement suffix error} : Finishes suffix (.error error) →
-      Normalizes (.ok (statement, suffix)) (.error error)
-  | single {statement suffix tail} : Finishes suffix (.ok tail) →
-      Normalizes (.ok (statement, suffix)) (.ok ([statement], tail))
+/-- Bounded nonempty logical-line parsing. Fuel counts small statements, not
+characters or physical lines. The production caller supplies token-derived fuel. -/
+def parse {Cursor Stmt : Type} (g : Grammar Cursor Stmt) :
+    Nat → Cursor → Except Diagnostic (List Stmt × Cursor)
+  | 0, s => .error ⟨.exhausted, g.point s⟩
+  | n + 1, s => do
+    let (stmt, reached) ← g.small s
+    match ← boundary (g.tokens reached) with
+    | .done tail => return ([stmt], g.resume reached tail)
+    | .next tail =>
+      let (body, rest) ← parse g n (g.resume reached tail)
+      return (stmt :: body, rest)
+
+/-- Independent composition of the existing small-statement result with the
+delimiter judgment. Each successful step emits the exact statement it received. -/
+inductive Parses {Cursor Stmt : Type} (g : Grammar Cursor Stmt) :
+    Nat → Cursor → Except Diagnostic (List Stmt × Cursor) → Prop where
+  | exhausted {s} : Parses g 0 s (.error ⟨.exhausted, g.point s⟩)
+  | smallError {n s error} : g.small s = .error error → Parses g (n + 1) s (.error error)
+  | boundaryError {n s stmt reached error} : g.small s = .ok (stmt, reached) →
+      Advances (g.tokens reached) (.error error) → Parses g (n + 1) s (.error error)
+  | last {n s stmt reached tail} : g.small s = .ok (stmt, reached) →
+      Advances (g.tokens reached) (.ok (.done tail)) → Parses g (n + 1) s (.ok ([stmt], g.resume reached tail))
+  | cons {n s stmt reached tail body rest} : g.small s = .ok (stmt, reached) →
+      Advances (g.tokens reached) (.ok (.next tail)) → Parses g n (g.resume reached tail) (.ok (body, rest)) →
+      Parses g (n + 1) s (.ok (stmt :: body, rest))
+  | nextError {n s stmt reached tail error} : g.small s = .ok (stmt, reached) →
+      Advances (g.tokens reached) (.ok (.next tail)) → Parses g n (g.resume reached tail) (.error error) →
+      Parses g (n + 1) s (.error error)
 
 end Silmaril.Languages.Starlark.Frontend.InlineSuite
