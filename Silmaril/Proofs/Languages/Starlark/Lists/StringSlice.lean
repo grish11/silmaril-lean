@@ -35,6 +35,10 @@ private theorem bounds_total (size start stop stride) :
     · have z := Classical.not_not.mp nz
       exact bounds_eq (.zero step z) ▸ Bounds.zero step z
 
+theorem bounds_iff (size : Nat) (start stop stride : Value) (out : Except Error RangeValue) :
+    Bounds size start stop stride out ↔ normalizeStringSlice size start stop stride = out :=
+  ⟨bounds_eq, fun eq => eq ▸ bounds_total size start stop stride⟩
+
 private def emit (span : RangeValue) (field : UInt8 × Nat) : Option UInt8 :=
   if OnStride span field.2 then some field.1 else none
 
@@ -66,6 +70,12 @@ private theorem sliceFields_eq (bytes : List UInt8) (span : RangeValue) :
     congr 2
     funext field
     simp [emit, OnStride, h]
+
+theorem selects_iff (source : List UInt8) (span : RangeValue) (fields : List UInt8) :
+    Selects span (if span.step > 0 then source.zipIdx else source.zipIdx.reverse) fields ↔
+      sliceFields source span = fields := by
+  rw [sliceFields_eq]
+  exact ⟨selects_eq, fun eq => eq ▸ selects_total span _⟩
 
 private theorem slices_eq {state source start stop stride out} (ran : Slices state source start stop stride out) :
     (fromExcept (readStringSlice source start stop stride) : Meaning Value) state = out := by

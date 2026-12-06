@@ -49,7 +49,7 @@ out = (mark(1, result) == mark(2, b"\377"), type(mark(3, result)), len(mark(4, r
 "#, "wider", some "\"b\\\"\\\\xff\\\"\"", none, "", none⟩,
   ⟨"constructor_wider", "out = bytes([65, 66, 67])\n", "shared", some "b\"ABC\"", none, "", none⟩,
   ⟨"key_wider", "out = {b'abc': 7}\n", "wider", some "{b\"abc\": 7}", none, "", none⟩,
-  ⟨"index_wider", "out = b'abc'[0]\n", "wider", some "b\"a\"", none, "", none⟩,
+  ⟨"index_wider", "out = b'abc'[0]\n", "shared", some "b\"a\"", none, "", none⟩,
   ⟨"nested_compare_wider", "out = [b'abc'] == [b'abc']\n", "wider", some "True", none, "", none⟩]
 
 private def render (state : State) (name : String) : Option String := do
@@ -67,9 +67,10 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
   match initializeModule resolved.program (fun _ => none) resolved.source caller with
   | .ok _ state =>
     let reached := { state with slots := (enter resolved.source caller).slots }
-    let outOK := if fixture.name == "constructor_wider" then
-      (reached.bindingValue (globalSlot "out")).toOption == some (.bytes #[65, 66, 67])
-      else render reached "out" == fixture.result
+    let outOK := match fixture.name with
+      | "constructor_wider" => (reached.bindingValue (globalSlot "out")).toOption == some (.bytes #[65, 66, 67])
+      | "index_wider" => (reached.bindingValue (globalSlot "out")).toOption == some (.bytes #[97])
+      | _ => render reached "out" == fixture.result
     return fixture.category == "shared" && outOK && render reached "events" == fixture.events &&
       state.iterators == caller.iterators
   | .error (.runtime error) state =>
@@ -78,7 +79,6 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
       | "ordered_wider", .comparisonType (.bytes a) (.bytes b) => a == #[127] && b == #[128]
       | "repr_wider", .builtinType (.stringRender .repr) (.bytes a) => a == #[255]
       | "key_wider", .unhashableKey (.bytes a) => a == #[97, 98, 99]
-      | "index_wider", .indexTarget => true
       | "nested_compare_wider", .comparisonType (.bytes a) (.bytes b) => a == b
       | _, _ => false
     return refused && (render reached "out").isNone && state.iterators == caller.iterators

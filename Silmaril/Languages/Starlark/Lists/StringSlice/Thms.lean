@@ -7,6 +7,15 @@ public section
 
 namespace Silmaril.Languages.Starlark.Lists.StringSlice
 
+theorem bounds_iff (size : Nat) (start stop stride : Value) (out : Except Error RangeValue) :
+    Bounds size start stop stride out ↔ normalizeStringSlice size start stop stride = out :=
+  Proofs.Languages.Starlark.Lists.StringSlice.bounds_iff size start stop stride out
+
+theorem selects_iff (source : List UInt8) (span : RangeValue) (fields : List UInt8) :
+    Selects span (if span.step > 0 then source.zipIdx else source.zipIdx.reverse) fields ↔
+      sliceFields source span = fields :=
+  Proofs.Languages.Starlark.Lists.StringSlice.selects_iff source span fields
+
 theorem slices_iff (state : State) (source : Array UInt8) (start stop stride : Value) (out : Outcome Value) :
     Slices state source start stop stride out ↔
       (fromExcept (readStringSlice source start stop stride) : Meaning Value) state = out :=

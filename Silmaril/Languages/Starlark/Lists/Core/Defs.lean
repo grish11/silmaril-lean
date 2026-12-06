@@ -441,6 +441,7 @@ inductive Error where
   | indexType
   | indexRange (index : Int) (length : Nat)
   | stringIndexOverflow (index : Int)
+  | bytesIndexOverflow (index : Int)
   | listPopIndexOverflow (index : Int)
   | listInsertIndexOverflow (index : Int)
   | listIndexBoundType (start : Bool) (value : Value)
@@ -1012,8 +1013,7 @@ def readDict (address : Address) (key : Value) : Meaning Value := do
 /-- A byte ordinal is unsigned, including bytes in a raw string fragment. -/
 def byteOrdinal (byte : UInt8) : Value := .scalar (.int byte.toNat)
 
-/-- Ordinary string indexing converts through a signed 32-bit index before
-checking byte bounds. The selected byte is a string even if it is not UTF-8. -/
+/-- Signed 32-bit conversion precedes byte bounds for byte-backed sequences. -/
 def normalizeStringIndex (length : Nat) (index : Value) : Except Error (Fin length) :=
   match index with
   | .scalar (.int i) =>
@@ -1025,9 +1025,19 @@ def readStringIndex (bytes : Array UInt8) (index : Value) : Except Error Value :
   let offset ← normalizeStringIndex bytes.size index
   pure (Value.ofStringBytes #[bytes[offset.val]'(offset.isLt)])
 
+/-- Index conversion uses a receiver-specific overflow diagnostic. -/
+def binaryIndexError : Error → Error
+  | .stringIndexOverflow index => .bytesIndexOverflow index
+  | error => error
+
+def readBytesIndex (bytes : Array UInt8) (index : Value) : Except Error Value := do
+  let offset ← (normalizeStringIndex bytes.size index).mapError binaryIndexError
+  pure (.bytes #[bytes[offset.val]'(offset.isLt)])
+
 def readIndex (receiver index : Value) : Meaning Value :=
   match receiver with
-  | .scalar _ | .function _ | .builtin _ | .set _ | .bytes _ | .stringCodepoints _ _ => throw .indexTarget
+  | .scalar _ | .function _ | .builtin _ | .set _ | .stringCodepoints _ _ => throw .indexTarget
+  | .bytes bytes => fromExcept (readBytesIndex bytes index)
   | .string text => fromExcept (readStringIndex text.toUTF8.data index)
   | .rawString text => fromExcept (readStringIndex text.bytes index)
   | .stringElems bytes => fromExcept do
@@ -1093,8 +1103,9 @@ def stringSliceInteger (typeError : Value → Error) (overflow : Int → Error)
   | some i => if i < -2147483648 || i > 2147483647 then .error (overflow i) else .ok bound
   | none => .ok none
 
-/-- String slices follow Go's signed 32-bit conversion without changing the
-existing list, tuple and range index profiles. -/
+/-- Byte-backed slices (ordinary strings and distinct bytes) use signed 32-bit
+bounds. The legacy slice diagnostics apply to either receiver; Go does not
+include the receiver's type in these errors. Other slice profiles are unchanged. -/
 def normalizeStringSlice (length : Nat) (start stop stride : Value) : Except Error RangeValue := do
   let step := (← stringSliceInteger .sliceStrideType .stringSliceStrideOverflow stride).getD 1
   if zero : step = 0 then throw .zeroSliceStride
@@ -1107,8 +1118,13 @@ def readStringSlice (source : Array UInt8) (start stop stride : Value) : Except 
   let offsets ← normalizeStringSlice source.size start stop stride
   return Value.ofStringBytes (sliceFields source.toList offsets).toArray
 
+def readBytesSlice (source : Array UInt8) (start stop stride : Value) : Except Error Value := do
+  let offsets ← normalizeStringSlice source.size start stop stride
+  return .bytes (sliceFields source.toList offsets).toArray
+
 /-- Read a slice after all operands have run. Lists and tuples get a fresh
-shallow copy. Strings preserve the selected bytes. Ranges compose descriptors. -/
+shallow copy. Byte-backed sequences preserve their selected bytes and type.
+Ranges compose descriptors. -/
 def readSlice (receiver start stop stride : Value) : Meaning Value :=
   match receiver with
   | .list address => do
@@ -1119,6 +1135,7 @@ def readSlice (receiver start stop stride : Value) : Meaning Value :=
     allocateTuple (← fromExcept (sliceElements elements start stop stride))
   | .string text => fromExcept (readStringSlice text.toUTF8.data start stop stride)
   | .rawString text => fromExcept (readStringSlice text.bytes start stop stride)
+  | .bytes bytes => fromExcept (readBytesSlice bytes start stop stride)
   | .range span => fromExcept do
     let offsets ← normalizeSlice span.length start stop stride
     pure (.range (span.slice offsets))
