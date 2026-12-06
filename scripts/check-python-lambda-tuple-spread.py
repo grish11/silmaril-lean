@@ -33,12 +33,14 @@ def replay(upstream):
             hashes[f'{pin}:{n}'] = hashlib.sha256(source).hexdigest()
             for placement in PLACEMENTS:
                 cases[f'{pin}:{n}:{placement}'] = (placement, source.decode())
+        cases[f'{pin}:helpers_only'] = ('helpers_only', raw.decode())
 
     scalar = 'f=lambda a=7:a\n'
     pair = 'f=lambda a,b=2:(a,b)\n'
     mixed = 'f=lambda a,b=2,*c:(a,b,c)\n'
     cases.update({
         'signed_alias': ('preamble', 'check=___assertEqual\n' + scalar + 'check(f(*(-8,)), -8)\n'),
+        'live_rebind': ('builtin', 'other=lambda a=8:a\n' + scalar + 'f=other\n___assertEqual(f(*()), 8)\n'),
         'scalar_inequality': ('builtin', scalar + '___assertEqual(f(*()), 8)\ntail=1\n'),
         'outer_first': ('builtin', scalar + 'missing(absent(*()), 7)\ntail=1\n'),
         'inner_first': ('builtin', scalar + '___assertEqual(absent(*()), 7)\ntail=1\n'),
@@ -95,6 +97,13 @@ def check(report):
         left, right = (f'{pin}:32:{placement}' for pin in PINS)
         assert stock[left] == stock[right]
         assert model[left] == model[right]
+    for pin in PINS:
+        tag = f'{pin}:helpers_only'
+        row = model[tag]
+        assert stock[tag]['error'] == ['NameError', "name 'TypeError' is not defined"]
+        assert 'nameError "TypeError"' in row['seeded'] and 'nameError "TypeError"' in row['ordinary']['detail']['completion']
+        assert row['receipts'] == model[f'{pin}:12:builtin']['receipts']
+        assert row['seeded_heap'] == model[f'{pin}:12:builtin']['seeded_heap']
     full = model['lambda_stararg:32:builtin']
     cells = full['seeded_heap']['cells']
     assert cells[-6:] == [[11, 2, dict(address=None, items=[])], [11, 22, dict(address=None, items=[])],
@@ -103,6 +112,9 @@ def check(report):
     assert full['receipts'][-1][2].endswith('.RuntimeError.positionalArity 1 0)')
     assert model['signed_alias']['seeded'] == 'Except.ok ()'
     assert [r[0] for r in model['signed_alias']['receipts']] == ['f', 'check']
+    rebound = model['live_rebind']
+    assert stock['live_rebind']['entered'] == [[8]] and rebound['seeded'] == 'Except.ok ()'
+    assert rebound['receipts'][0][0] == 'f' and rebound['receipts'][0][1].endswith('.Value.int 8)')
     for tag, reason in [('outer_first', 'nameError "missing"'), ('inner_first', 'nameError "absent"'),
                         ('shortage', 'positionalArity 1 0'), ('excess', 'positionalArity 2 3')]:
         row = model[tag]
