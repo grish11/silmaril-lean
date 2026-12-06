@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Elab.Conversion.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.GC.Types.Defs
 
 @[expose] public section
 
@@ -378,10 +379,10 @@ Counting and binding do not use it: `countHoles` and `seqWith`'s hole locations 
 `holeEvents`, whose hole events are the same multiset in a different order.
 
 It fixes verdicts, not every diagnostic position: when the hole is outside a literal and the
-first value emitted before it lies inside the literal, written out of declared order, this
-check reports the first such value in source order, where upstream reports the first in
-declared order (`tests/wax-full/gc/holes/crossboundary.txt`, `position`). Matching that needs
-the check at elaboration time, in emission order, as upstream's `hole_child` does (#8400). -/
+first value emitted before it lies inside the literal, written out of declared order, the
+witness's first emission is the first such value in source order, where upstream reports the
+first in declared order. `seqWith` reports the declared-order one where the literal's type is
+known by syntax (`beforeHolePos`). -/
 def witnessEvents (i : Instr Loc) : List (Bool × Loc) :=
   match _h : i.desc with
   | .hole => [(true, i.info)]
@@ -399,14 +400,115 @@ decreasing_by
   have := holeEvents.children_sizeOf_lt c.2
   simp only [Instr.mk.sizeOf_spec]; omega
 
+/-- The first emitted value followed by a hole, in an event list: the rule of `before_hole`,
+shared by the verdict (`beforeHole`, on the witness) and the reported location
+(`beforeHolePos`, on the declared-order event model). -/
+def firstBeforeHole (ev : List (Bool × Loc)) : Option Loc :=
+  match ev.findIdx? (!·.1) with
+  | some k => if (ev.drop k).any (·.1) then some ev[k]!.2 else none
+  | none => none
+
 /-- The emitted instruction that precedes a hole of the statement (`before_hole`), in the order
 witness (`witnessEvents`): inside a struct literal, the declared order is checked when the
 literal is elaborated (`Elab.GC.structHoles`). -/
 def beforeHole (i : Instr Loc) : Option Loc :=
-  let ev := witnessEvents i
-  match ev.findIdx? (!·.1) with
-  | some k => if (ev.drop k).any (·.1) then some ev[k]!.2 else none
-  | none => none
+  firstBeforeHole (witnessEvents i)
+
+/-! ### The position `before_hole` reports
+
+`beforeHole` decides whether a statement is rejected; it does not always find the value
+upstream reports. Upstream reports the first value **emitted** before a hole, and a struct
+literal emits its fields in declared order, which the witness does not know. When every
+struct literal of the statement resolves to a type by syntax alone, `declaredOrderEvents`
+gives a **syntax-derived model** of the statement's emission order, and the position is read
+from it (`beforeHolePos`); otherwise the witness's position is kept. The model is not proved
+to match elaboration's emission order: that agreement is checked on fixtures
+(`tests/wax-full/gc/holes/positions.txt`, `Lower.GC.Tests`). Either way only the location of
+the `before_hole` diagnostic depends on it, never whether it is reported, nor its message. -/
+
+/-- The declared type tables, as the gc lane reads them (`GC.GCEnv.ofModuleEnv`): from the
+recorded recursion groups, else reconstructed from the flat list. -/
+def ModuleEnv.typeTable (env : ModuleEnv) : GC.TypeTable :=
+  if env.recGroups.isEmpty then GC.TypeTable.ofFlat env.types
+  else GC.TypeTable.ofRecTypes (env.recGroups.map fun g => g.filterMap fun n =>
+    (env.types.lookup n).map fun st => ⟨(⟨n, ⟨0, 0⟩⟩, st), ⟨0, 0⟩⟩)
+
+/-- The type name a field of declared type `ft` gives a literal that fills it
+(`expectedName` of the field's type, as `GC.structFields` checks the field). -/
+def fieldRefName? (ft : FieldType) : Option Ident :=
+  match ft.typ with
+  | .value (.ref ⟨_, .type_ x⟩) | .value (.ref ⟨_, .exact x⟩) => some x
+  | _ => none
+
+/-- A syntax-derived model of a statement's emission events **in declared order** (`holeEvents`
+with each struct literal's fields in its type's order, a punned field counting as an emitted
+value), or `none` when that order is not known by syntax alone. It does not type anything,
+and is not proved to match elaboration:
+* a `.struct` literal is resolved as `construct?` resolves it (`GC.TypeTable.structName?`):
+  its written name, else its unique field set, else the type of the enclosing literal's field
+  it fills. Other expected types (an annotation, a call parameter, an array element) are not
+  followed, so a literal they alone resolve gives `none`;
+* it gives `none` for the failures it can see by syntax and type lookup: a malformed field
+  *shape* (fields not exactly the type's, each once), a name that is not a declared struct,
+  and a type with a descriptor clause (allocated without one). These are failures
+  `construct?` would report, and the position stays the witness's. It does **not** detect
+  every literal elaboration rejects: a field value of the wrong type, for one, is not seen,
+  so such a statement (still rejected with `before_hole` first, as on main) reports the
+  declared-order position;
+* a descriptor allocation (`.structDesc`) gives `none`: its type comes from typing the
+  descriptor.
+
+Total (well-founded on `sizeOf`) and pure. -/
+def declaredOrderEvents (T : GC.TypeTable) (expected : Option Ident) (i : Instr Loc) :
+    Option (List (Bool × Loc)) :=
+  match _h : i.desc with
+  | .hole => some [(true, i.info)]
+  | .cast ⟨.hole, l, _⟩ (.ascribed _) => some [(true, l)]
+  | .structDesc .. => none
+  | .struct ty fs => do
+    let name ← T.structName? ty (fs.map (·.1.desc)) i.info expected
+    let decl ← T.structFields? name.desc
+    -- Where `construct?` rejects the literal (`lookupStruct`, `requireNoDescriptor`,
+    -- `structFields`), the position stays the witness's.
+    if (T.lookup name.desc).any (·.sub.descriptor.isSome) ||
+        decl.any (·.1.desc == spliceFieldName) then none
+    if !(decl.length == fs.length &&
+        decl.all fun (n, _) => (fs.filter (·.1.desc == n.desc)).length == 1) then none
+    let field (p : {f // f ∈ fs}) : Option (String × List (Bool × Loc)) :=
+      match _hv : p.1.2 with
+      | some v =>
+        let fexp := (decl.find? (·.1.desc == p.1.1.desc)).bind (fieldRefName? ·.2)
+        (declaredOrderEvents T fexp v).map (p.1.1.desc, ·)
+      | none => some (p.1.1.desc, [(false, p.1.1.loc)])
+    let evs ← fs.attach.mapM field
+    return decl.flatMap (fun (n, _) => ((evs.find? (·.1 == n.desc)).map (·.2)).getD []) ++
+      [(false, i.info)]
+  | d => do
+    let evs ← (holeEvents.children d).attach.mapM (fun c => declaredOrderEvents T none c.1)
+    return holeEvents.prefix d ++ evs.flatten ++ [(false, i.info)]
+termination_by sizeOf i
+decreasing_by
+  all_goals
+    cases i
+    first
+    | (have hd : (Instr.mk _ _ _ : Instr Loc).desc = _ := _h
+       dsimp only [Instr.desc] at hd
+       subst hd
+       have hc : v ∈ holeEvents.children (.struct ty fs) :=
+         List.mem_filterMap.2 ⟨p.1, p.2, _hv⟩
+       have := holeEvents.children_sizeOf_lt hc
+       simp only [Instr.mk.sizeOf_spec]; omega)
+    | (have hd : (Instr.mk _ _ _ : Instr Loc).desc = _ := _h
+       dsimp only [Instr.desc] at hd
+       subst hd
+       have := holeEvents.children_sizeOf_lt c.2
+       simp only [Instr.mk.sizeOf_spec]; omega)
+
+/-- The location `before_hole` reports, once `beforeHole i = some l` has rejected the
+statement: the first value emitted before a hole in declared order, when that order is known
+(`declaredOrderEvents`) and shows one; otherwise `l`. Pure: it reads only the module's types. -/
+def beforeHolePos (env : ModuleEnv) (i : Instr Loc) (l : Loc) : Loc :=
+  ((declaredOrderEvents env.typeTable none i).bind firstBeforeHole).getD l
 
 /-- The stack value a hole at `loc` stands for (`pop_parameter`): the one assigned to
 its location, else the next one (holes written without distinct locations). -/
@@ -514,7 +616,8 @@ def seqWith (recur : Instr Loc → ElabM TypedInstr) (body : List (Instr Loc))
     let h := countHoles j
     let mut taken : Array Cell := #[]
     if h > 0 then
-      if let some l := beforeHole j then fail l "This expression occurs before a hole `_`."
+      if let some l := beforeHole j then
+        fail (beforeHolePos (← read) j l) "This expression occurs before a hole `_`."
       if stack.size ≥ h then
         taken := stack.extract (stack.size - h) stack.size
         stack := stack.extract 0 (stack.size - h)
