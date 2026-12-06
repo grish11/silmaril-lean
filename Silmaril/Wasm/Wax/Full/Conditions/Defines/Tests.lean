@@ -211,6 +211,19 @@ def src12 : String :=
 #guard openShapes (parse src12 >>= specialize [("a", B true)] >>= specialize [("a", B true)]) ==
   some ["b", "b"]
 #guard idem src7 [("b", B true)]
+-- With guarded attributes (`specialize_idem_attrs`): `p := true` decides the field guard,
+-- exposing two guarded attributes; under `b := true` (the same `e`), `all(b, c)` is kept as
+-- the residual `c`, and the attribute guarded by `not(b)` is dropped. The second pass leaves
+-- the result as it is.
+def src13 : String :=
+  "#[if(p)] {\n#[export = \"f\", if(all(b, c))]\n#[start, if(not(b))]\nfn f() {}\n}\n" ++
+  "#[else] { fn f() {} }\n"
+#guard idem src13 [("p", B true), ("b", B true)]
+#guard guardShapes (parse src13 >>= specialize [("p", B true), ("b", B true)]) ==
+  some [("export", some "c")]
+#guard guardShapes (parse src13 >>= specialize [("p", B true), ("b", B true)] >>=
+    specialize [("p", B true), ("b", B true)]) == some [("export", some "c")]
+#guard idem src8 [("b", B true)]
 -- Outside the premises, observed (not proved): a binding of the wrong kind that a
 -- short-circuit skips, with a residual elsewhere; and a residual that is not well-formed.
 #guard idem "#[if(any(a, t = \"x\"))] { fn f() {} }\n#[if(c)] { fn h() {} }\n" [("a", B true), ("t", B true)]

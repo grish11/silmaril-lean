@@ -1525,9 +1525,13 @@ walk and returned as they are by both passes). The profiles nest, `FieldGuards â
 (`stmtGuards_attrGuards`, `exAttrModule_not_stmtGuards`). Idempotence of `specialize e` under the same
 well-kinded bindings is proved on `FieldGuards` (`specialize_idem_fields`, from the
 residual fixed point `evalCond_idem`) and on `StmtGuards` (`specialize_idem_stmts`, the
-same traversal as composition instantiated with one binding list); with attribute guards it
-is checked on fixtures only (`Conditions.Defines.Tests`). Guards on a module annotation's attributes are not visited, so
-`apply` leaves them unchanged. No source can write one: upstream's inner-attribute
+same traversal as composition instantiated with one binding list) and on `AttrGuards`
+(`specialize_idem_attrs`, likewise); positions outside the walk (data and element segments,
+memory data, table initializers, attribute values) are returned as they are by both passes.
+
+**`apply`** (`Conditions.mapModuleM`): a separate traversal from `specialize`, whose
+`specField` walks a module annotation's attributes with `specAttrs`. Guards on a module annotation's
+attributes are not visited by `apply`, which leaves them unchanged. No source can write one: upstream's inner-attribute
 grammar (`parser.mly` 877â€“883) has no guard, `Parse` matches it, and both reject
 `#![module = "m", if(a)]` (`Conditions.Traversal.Tests`). Instruction-hint guards are
 dropped by both parsers (upstream `hint_of_attr`). The visit order is pinned against the

@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Wasm.Wax.Full.Conditions.Defs
 public import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Compose
-public import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeStmts
+public import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeAttrs
 
 @[expose] public section
 
@@ -382,6 +382,31 @@ theorem specialize_idem_stmts {m : Module Loc} (h : StmtGuards vs m) :
   by_cases he : e = []
   · subst he; exact ⟨m, rfl, rfl⟩
   obtain ⟨fs₁, h1, h2⟩ := fields_idem_stmt hk h
+  exact ⟨fs₁, ComposeFields.specialize_of_pure he h1, ComposeFields.specialize_of_pure he h2⟩
+
+end
+
+
+/-! ## Guarded attributes, through the shared traversal -/
+
+section
+variable {vs : Vars} {e : List (String × CondValue)} (hk : Compose.Kinded vs e)
+include hk
+
+theorem fields_idem_attrs {fs : List (Located (ModuleField Loc))} (h : AttrGuards vs fs) :
+    ∃ fs₁, specFields e fs = pure fs₁ ∧ specFields e fs₁ = pure fs₁ := by
+  obtain ⟨fs₁, fs', h1, h2, h3⟩ := ComposeAttrs.fields_compose_attrs_gen (qgen_idem hk) h
+  have : fs₁ = fs' := ComposeStmts.spec_pure_inj (h1.symm.trans h3)
+  subst this
+  exact ⟨fs₁, h1, h2⟩
+
+/-- **Idempotence** of `specialize e` with guarded attributes: it succeeds, and
+specializing its result again under the same `e` gives it back. -/
+theorem specialize_idem_attrs {m : Module Loc} (h : AttrGuards vs m) :
+    ∃ m₁, specialize e m = .ok m₁ ∧ specialize e m₁ = .ok m₁ := by
+  by_cases he : e = []
+  · subst he; exact ⟨m, rfl, rfl⟩
+  obtain ⟨fs₁, h1, h2⟩ := fields_idem_attrs hk h
   exact ⟨fs₁, ComposeFields.specialize_of_pure he h1, ComposeFields.specialize_of_pure he h2⟩
 
 end
