@@ -32,11 +32,25 @@ private def assignment? (scope : Scope) (target : String) (source : Expr) :
       | _ => (Dictionary.atom? source).map .literal
     return (target, value)
 
+/-- A private, closed tuple display needs no materialized tuple or dynamic
+reads. Validate the entire display and all class-local targets before
+emitting the ordinary namespace stores, in source order. -/
+private def literalUnpack? (scope : Scope) (targets : List Source.Target) (values : List Expr) :
+    Option (Class.Assignments layout) := do
+  if targets.length != values.length || targets.length > 8 then none else
+    let names ← targets.mapM fun
+      | .name name => if !Class.reserved name && scope.access name == some .className then some name else none
+      | _ => none
+    let items ← values.mapM Dictionary.atom?
+    return names.zip (items.map Class.Read.literal)
+
 private def assignments? (scope : Scope) : List Stmt → Option (Class.Assignments layout)
   | [] => some []
   | .pass :: rest => assignments? scope rest
   | .assign target source :: rest | .assignTargets [.name target] source :: rest => do
     return (← assignment? scope target source) :: (← assignments? scope rest)
+  | .assignTargets [.tuple targets] (.tuple values) :: rest => do
+    return (← literalUnpack? scope targets values) ++ (← assignments? scope rest)
   | _ => none
 
 private abbrev BaseOperand := Core.Closure.Executor.Operand layout
@@ -244,6 +258,18 @@ private def bindType? (scope : Scope) (target : String) (value : Expr) : Option 
   let call ← stockTypeCall? scope value
   return ⟨.storeGlobal target (.stockTypeCall call) done, some target⟩
 
+/-- Use the class frame's private result slot, never a source binding. The
+ordinary call must return before reading the field of that actual object;
+reading the class namespace directly would skip construction and faults. -/
+private def constructedFieldCheck? (scope : Scope) (classes : List String) (receiver field : String)
+    (expected : Expr) : Option Use := do
+  if !classes.contains receiver || Class.reserved field || field == "mro" then none else
+    let _ ← globalReference? scope receiver
+    let value ← Dictionary.atom? expected
+    let fieldRead : BaseOperand := .readAttribute (.slot (.local 0)) field
+    return ⟨.call (.local 0) (.readGlobal receiver) []
+      (.assert (.stockEquality false fieldRead (.literal (Value.ofTupleElement value))) done), none⟩
+
 /-- The syntactic candidate list is for admission only. Every observation
 checks the live receiver and resolves right-hand names in order. -/
 def use? (scope : Scope) (classes : List String) : Stmt → Option Use
@@ -275,6 +301,9 @@ def use? (scope : Scope) (classes : List String) : Stmt → Option Use
     if !classes.contains receiver || !observableField field then none else
       let _ ← globalReference? scope receiver
       return check (.noneField receiver field)
+  | .assert_ (.comparison (.attribute (.call (.name receiver) []) field) [(.eq, expected)]) none
+  | .assert_ (.comparison (.attribute (.callWith (.name receiver) []) field) [(.eq, expected)]) none =>
+    constructedFieldCheck? scope classes receiver field expected
   | .assert_ (.comparison (.attribute (.name receiver) field) [(.eq, expected)]) none => do
     if !classes.contains receiver then none else
       let _ ← globalReference? scope receiver
