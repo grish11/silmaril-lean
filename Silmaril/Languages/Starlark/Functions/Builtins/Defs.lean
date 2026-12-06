@@ -6,6 +6,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.IntConversion.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Defs
@@ -62,7 +63,7 @@ def minArity : Builtin → Nat
   | .len | .type | .range | .abs | .any | .all | .enumerate | .sorted | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ | .extremum _ | .intConvert => 1
-  | .bool | .list | .tuple | .dict | .zip | .set | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
+  | .bool | .list | .tuple | .dict | .zip | .set | .floatConvert | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
   | .listInsert _ | .stringReplace _ => 2
@@ -248,6 +249,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .sorted, value => sortedCall ⟨[value], []⟩
   | .extremum kind, value => extremumCall kind ⟨[value], []⟩
   | .intConvert, value => intCall ⟨[value], []⟩
+  | .floatConvert, value => floatCall ⟨[value], []⟩
   | .dict, value => constructDict ⟨[value], []⟩
   | .stringRender kind, value => stringRenderInAt kind value
   | .setAdd address, key => GoSet.addAt address key
@@ -285,7 +287,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | id@(.stringElems _), _ => throw (arityError id 1)
 
 /-- Apply a built-in callable to expanded arguments. Dictionary construction
-and update, string format, sorted, extrema and int handle their complete argument lists. The other builtins reject
+and update, string format, sorted, extrema, int and float handle their complete argument lists. The other builtins reject
 keywords before checking positional arity. -/
 def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   match id, actual.keywords, actual.positional with
@@ -295,6 +297,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   | .sorted, _, _ => sortedCall actual
   | .extremum kind, _, _ => extremumCall kind actual
   | .intConvert, _, _ => intCall actual
+  | .floatConvert, _, _ => floatCall actual
   | _, (name, _) :: _, _ => throw (.builtinKeyword id name)
   | _, [], [value] => unary id value
   | _, [], [] =>
@@ -306,6 +309,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .zip => zipAt []
     | .extremum kind => extremumCall kind ⟨[], []⟩
     | .intConvert => intCall ⟨[], []⟩
+    | .floatConvert => floatCall ⟨[], []⟩
     | .set => GoSet.Runtime.allocate none
     | .listClear address => clearAt address
     | .listPop address => popListAt address none
@@ -338,6 +342,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .zip => zipAt (first :: second :: rest)
     | .extremum kind => extremumCall kind actual
     | .intConvert => intCall actual
+    | .floatConvert => floatCall actual
     | .enumerate =>
       match rest with
       | [] => enumerateAt first (some second)

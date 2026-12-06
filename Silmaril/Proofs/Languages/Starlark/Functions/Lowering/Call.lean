@@ -444,6 +444,12 @@ private theorem intCallAction (actual : Actual) : FrameAction (Builtins.intCall 
   | ok => exact actionPure _
   | error => exact actionThrow _
 
+private theorem floatCallAction (actual : Actual) : FrameAction (Builtins.floatCall actual) := by
+  unfold Builtins.floatCall
+  cases Builtins.floatCallResult actual with
+  | ok => exact actionPure _
+  | error => exact actionThrow _
+
 private theorem extremumCallAction (kind : ExtremumKind) (actual : Actual) :
     FrameAction (Builtins.extremumCall kind actual) := by
   unfold Builtins.extremumCall
@@ -577,7 +583,8 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
   | cons entry rest =>
     cases entry
     cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact formatAtAction _ _ |
-      exact sortedCallAction _ | exact constructDictAction _ | exact extremumCallAction _ _ | exact intCallAction _
+      exact sortedCallAction _ | exact constructDictAction _ | exact extremumCallAction _ _ | exact intCallAction _ |
+      exact floatCallAction _
   | nil =>
     cases positional with
     | nil =>
@@ -590,6 +597,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | sorted => exact sortedCallAction ⟨[], []⟩
       | extremum => exact extremumCallAction _ ⟨[], []⟩
       | intConvert => exact intCallAction ⟨[], []⟩
+      | floatConvert => exact floatCallAction ⟨[], []⟩
       | set => exact setAllocateAction none
       | setClear => exact setClearAction _
       | setPop => exact setPopAction _
@@ -617,6 +625,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | sorted => exact sortedCallAction ⟨value :: second :: tail, []⟩
         | extremum => exact extremumCallAction _ ⟨value :: second :: tail, []⟩
         | intConvert => exact intCallAction ⟨value :: second :: tail, []⟩
+        | floatConvert => exact floatCallAction ⟨value :: second :: tail, []⟩
         | enumerate =>
           cases tail with
           | nil => exact enumerateAction value (some second)
@@ -672,6 +681,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | sorted => exact sortedCallAction ⟨[value], []⟩
         | extremum => exact extremumCallAction _ ⟨[value], []⟩
         | intConvert => exact intCallAction ⟨[value], []⟩
+        | floatConvert => exact floatCallAction ⟨[value], []⟩
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | setUnion => exact setUnionAction _ (some _)
         | setUpdate => exact setUpdateAction _ (some _)

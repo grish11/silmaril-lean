@@ -133,6 +133,7 @@ inductive Builtin where
   | bool | len | type | list | tuple | dict | range | abs | any | all | set | enumerate | zip | sorted
   | extremum (kind : ExtremumKind)
   | intConvert
+  | floatConvert
   | stringRender (kind : StringRender)
   | setAdd (receiver : Address)
   | setDiscard (receiver : Address)
@@ -194,6 +195,7 @@ def Builtin.name : Builtin → String
   | .sorted => "sorted"
   | .extremum kind => kind.name
   | .intConvert => "int"
+  | .floatConvert => "float"
   | .stringRender kind => kind.name
   | .setAdd _ => "add"
   | .setDiscard _ => "discard"
@@ -237,7 +239,8 @@ def Builtin.name : Builtin → String
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
   ([.bool, .len, .type, .list, .tuple, .dict, .range, .abs, .any, .all, .enumerate, .zip, .sorted,
-    .extremum .minimum, .extremum .maximum, .intConvert, .stringRender .repr, .stringRender .str] : List Builtin).find?
+    .extremum .minimum, .extremum .maximum, .intConvert, .floatConvert,
+    .stringRender .repr, .stringRender .str] : List Builtin).find?
     (fun id => id.name == name)
 
 /-- A checked immutable range, represented without an element list or heap cell. -/
@@ -561,6 +564,13 @@ inductive Error where
   | intBaseRange (base : Int)
   | intLiteral (base : Nat) (text : Value)
   | intTextLimit (bytes : Nat)
+  | floatKeyword
+  | floatEmptyText
+  | floatLiteral (text : Value)
+  | floatIntegerRange
+  | floatTextRange
+  | floatTextLimit (bytes : Nat)
+  | floatExponentLimit (adjusted : Int)
   | intInfinity
   | intNaN
   deriving DecidableEq, Repr

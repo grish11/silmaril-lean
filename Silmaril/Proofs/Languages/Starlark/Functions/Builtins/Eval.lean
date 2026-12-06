@@ -5,6 +5,7 @@ import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.IntConversion.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Thms
 
 import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Add.Thms
@@ -232,9 +233,10 @@ theorem set_error_preserves {state final : State} {args : Actual} {error : Error
 theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out : Outcome Value}
     (h : Invokes state id args out) : invoke id args state = out := by
   cases h with
-  | keyword allowed noFormat noSorted noDict noExtremum noInt =>
+  | keyword allowed noFormat noSorted noDict noExtremum noInt noFloat =>
     cases id <;> first | rfl | exact (allowed _ rfl).elim | exact (noFormat _ rfl).elim |
-      exact (noSorted rfl).elim | exact (noDict rfl).elim | exact (noExtremum _ rfl).elim | exact (noInt rfl).elim
+      exact (noSorted rfl).elim | exact (noDict rfl).elim | exact (noExtremum _ rfl).elim |
+      exact (noInt rfl).elim | exact (noFloat rfl).elim
   | missing h => cases id <;> simp_all [minArity] <;> rfl
   | unaryMissing h => cases id <;> simp_all [minArity] <;> rfl
   | @extra id first second rest excluded arity noFormat noExtremum =>
@@ -277,6 +279,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | sorted ran => exact (sorts_iff ..).mp ran
   | extremum ran => exact (extremumCalls_iff ..).mp ran
   | intConvert ran => exact (intCalls_iff ..).mp ran
+  | floatConvert ran => exact (floatCalls_iff ..).mp ran
   | dict ran => exact (constructsDict_iff ..).mp ran
   | @zip values out ran =>
     have agreed := (zips_iff state values out).mp ran
@@ -353,14 +356,18 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
   by_cases noInt : id = .intConvert
   · subst id
     exact .intConvert ((intCalls_iff ..).mpr rfl)
+  by_cases noFloat : id = .floatConvert
+  · subst id
+    exact .floatConvert ((floatCalls_iff ..).mpr rfl)
   obtain ⟨positional, keywords⟩ := args
   cases keywords with
   | cons entry rest =>
     cases entry
     cases id <;> first
       | exact (noSorted rfl).elim
-      | exact .keyword regular noFormat noSorted noDict noExtremum noInt
+      | exact .keyword regular noFormat noSorted noDict noExtremum noInt noFloat
       | exact (noInt rfl).elim
+      | exact (noFloat rfl).elim
       | exact (noExtremum _ rfl).elim
       | exact (noDict rfl).elim
       | exact (regular _ rfl).elim
@@ -376,6 +383,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | sorted => exact (noSorted rfl).elim
       | extremum => exact (noExtremum _ rfl).elim
       | intConvert => exact (noInt rfl).elim
+      | floatConvert => exact (noFloat rfl).elim
       | dict => exact (noDict rfl).elim
       | set => exact .setEmpty ((GoSet.Runtime.allocates_iff ..).mpr rfl)
       | setClear => exact .setClear ((GoSet.clears_iff ..).mpr rfl)
@@ -416,6 +424,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | sorted => exact (noSorted rfl).elim
         | extremum => exact (noExtremum _ rfl).elim
         | intConvert => exact (noInt rfl).elim
+        | floatConvert => exact (noFloat rfl).elim
         | dict => exact (noDict rfl).elim
         | enumerate =>
           cases rest with
@@ -518,6 +527,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | sorted => exact (noSorted rfl).elim
         | extremum => exact (noExtremum _ rfl).elim
         | intConvert => exact (noInt rfl).elim
+        | floatConvert => exact (noFloat rfl).elim
         | dict => exact (noDict rfl).elim
         | any => exact .any (quantifies_quantify .any true state value)
         | all => exact .all (quantifies_quantify .all false state value)
