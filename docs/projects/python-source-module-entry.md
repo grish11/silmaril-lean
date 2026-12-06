@@ -180,6 +180,18 @@ Other call shapes and Ordinary/Finite execution retain their existing paths.
 Run `python3.13 -I scripts/check-python-captured-nested-equality.py` for
 lookup, shadowing, effects, and receipt controls.
 
+For a live saved positional binding, the captured scalar path also accepts
+one integer override. The ordinary binder fills defaults and uses the
+original slots; literal spreads use the already checked lowering. A direct
+adjacent flat tuple comparison uses the selected local tuple return and
+retains the publication witness only on settled success. An adjacent
+exception expectation reads the reached helper and each actual through the
+captured lookup, so an absent class stops before callback entry and creates
+no receipt. This does not supply an exception class or extend the protected
+or collector paths. Run `python3.13 -I
+scripts/check-python-captured-saved-positionals.py` for binder and lookup
+controls.
+
 Both runners receive the same literal argument and use their existing
 call preparation and delivery. Lookup stays live and module-first. A missing
 callee stops before reading arguments, while a noncallable binding is tested

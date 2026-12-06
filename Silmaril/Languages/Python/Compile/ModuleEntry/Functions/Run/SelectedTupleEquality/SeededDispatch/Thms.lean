@@ -91,6 +91,14 @@ is replayed before reporting the stop, just as on a selected invocation. -/
 theorem capturedKeywordRefusal_noReceipt (space : Namespace) (context : CallContext)
     (stop : SelectedTupleEquality.Stop) : (capturedKeywordRefusal space context stop).1.calls = [] := rfl
 
+/-- No tuple operand is prepared if the captured outer read fails. -/
+theorem observeCapturedTupleResult_lookupError {space : Namespace} {context : CallContext}
+    {publication : AdjacentPublication} {site : Site} {entries : List Core.Module.Dictionary.NamespaceEntry} {stop : Stop}
+    (h : capturedKeywordLookup space context.heap entries site.outer = .error stop) :
+    observeCapturedTupleResult space context publication site entries =
+      ⟨capturedKeywordRefusal space context stop, none⟩ := by
+  simp [observeCapturedTupleResult, select, h, bind, Except.bind]
+
 /-- An intervening scalar step cannot carry adjacency into its tail. -/
 theorem runScalar_dropsAdjacency {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (publication : AdjacentPublication) (action : ModuleEntry.Action scope) (tail : List (Instruction scope))

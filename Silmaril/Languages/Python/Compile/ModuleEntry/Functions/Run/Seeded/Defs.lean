@@ -1632,12 +1632,27 @@ def observeCapturedNativeCall (space : Namespace) (context : CallContext)
 /-- Select only a discarded equality with a nullary named actual and an
 integer literal, or a `keys()` actual and a closed, bounded text set. -/
 def capturedNestedEquality? : Core.Module.Functions.Destination → String → List Argument → Bool
-  | .discard, "___assertEqual", [.call _ inputs, .scalar (.literal (.int _))] => savedHelperInputs inputs
+  | .discard, "___assertEqual", [.call _ [], .scalar (.literal (.int _))] => true
   | .discard, "___assertEqual", [.attributeCall ⟨.global _, "keys"⟩ [], .setDisplay items] =>
     decide (items.length ≤ 8) && items.all fun
       | .element (.literal (.text value)) => decide (value.points.length ≤ 128)
       | _ => false
   | _, _, _ => false
+
+/-- A single integer override is admitted only for the live same-run saved
+binding. This classification reads the write overlay and publication ledger,
+without evaluating an operand, delivering a lookup miss, or entering a call. -/
+def capturedSavedOverride? (space : Namespace) (context : CallContext) :
+    Core.Module.Functions.Destination → String → List Argument → Bool
+  | .discard, "___assertEqual", [.call inner [.literal (.int input)], .scalar (.literal (.int _))] =>
+    match Core.Module.SeededCall.lookupBinding (applyGlobalWrites space context.heap).moduleGlobals inner with
+    | some (.function closure) => (prepareSavedPositionals? context closure [.int input]).isSome
+    | _ => false
+  | _, _, _ => false
+
+def capturedNestedRoute? (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument) : Bool :=
+  capturedNestedEquality? destination name arguments || capturedSavedOverride? space context destination name arguments
 
 /-- This callback bridge permits only direct linked calls, simple operand
 reads, closure construction and ordered stores. No admitted step changes
@@ -1739,7 +1754,7 @@ def observeCapturedNestedEquality (space : Namespace) (context : CallContext)
   match read name with
   | .error error => (⟨.error error, [], none⟩, context.heap)
   | .ok callee =>
-    if !capturedNestedEquality? .discard name arguments then (⟨.error .unsupported, [], none⟩, context.heap)
+    if !capturedNestedRoute? space context .discard name arguments then (⟨.error .unsupported, [], none⟩, context.heap)
     else match arguments with
     | [.call inner inputs, second] =>
       settleCapturedNested context name callee second
@@ -1759,7 +1774,7 @@ def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
     match arguments.mapM CapturedNativeOperand.fromReciprocalArgument? with
     | some operands => observeCapturedNativeCall space context object destination name operands
     | none => (⟨.error .unsupported, [], none⟩, context.heap)
-  else if let some object := context.frameBuiltins.filter (fun _ => capturedNestedEquality? destination name arguments) then
+  else if let some object := context.frameBuiltins.filter (fun _ => capturedNestedRoute? space context destination name arguments) then
     observeCapturedNestedEquality space context object name arguments
   else match space.lookupGlobal name with
   | none => (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap)
@@ -3047,7 +3062,8 @@ def observeAdjacentCallbackResult? {scope : Scope} (space : Namespace) (context 
   let (lookup, session, captured) ← match context.frameBuiltins with
     | none => some (SelectedTupleEquality.seededLookup current, session, false)
     | some object => do
-      unless site.outer == "___assertRaises" do none
+      let .ok definition := Core.Closure.Dispatch.resolve context.table witness.closure.code | none
+      unless site.outer == "___assertRaises" && SelectedTupleEquality.returnProfile definition do none
       let lookup := match context.heap.namespaceDictionaryEntries? object with
         | some entries => capturedKeywordLookup space context.heap entries
         | none => fun _ => .error .unsupported
