@@ -106,14 +106,31 @@ retain effects reached before the short circuit or error.
 
 Unchanged `testassign2.py`, `testassign3.py` and `testassign4.py` now
 complete in ordinary execution and all three fixed seeded profiles.
+A distinct checked module path handles `and` of two to eight stock equality
+terms with a two-list tuple message. Message members are module name reads or
+flat literal list displays (at most 12 atoms each). The ordinary try/assert
+rule evaluates the condition once, short-circuits in source order, and reads
+the message only after a false result. The two members are evaluated left to
+right in the reached frame. Two live flat lists produce a fresh tuple whose
+identity and original list references form the sole assertion argument.
+Lookup errors supersede the assertion and retain earlier allocations. A
+reached non-list or unprojectable operand remains an executor/profile fault;
+unsupported source shapes, such as call-valued message members, are refused.
+This path adds no exception class lookup, generic tuple operations, or
+protected-suite admission. A module prefix can stop with the assertion
+prepared but not yet evaluated; Seeded uses the same atomic assertion step
+with no call receipt and uses the actual captured frame when supplied.
+
 The first two lines of `testdicts1.py` exercise the indexed-read
 conjunction. Run the CPython 3.13.5 comparison and the ordinary/Finite controls with
 `python3.13 -I scripts/check-python-unpack-conjunction.py --upstream /path/to/pinned/rigorous`.
 The unchanged `testassign9.py` completes even with no helpers or
 builtins, including its final empty-list comparison. The first line of
-`testassign8.py` binds its nonempty residual; the whole file's assertion
-message is outside this profile. The starred-assignment differential is
-`python3.13 -I scripts/check-python-starred-residuals.py --upstream /path/to/pinned/rigorous --output /tmp/residuals.json`.
+`testassign8.py` binds its nonempty residual, and its second line completes
+using the checked lazy tuple message path. Run the retained starred-assignment
+observations and the new CPython 3.13.5 message differential with
+`python3.13 -I scripts/check-python-starred-residuals.py --upstream /path/to/pinned/rigorous --output /tmp/residuals.json`
+and `python3.13 -I scripts/check-python-list-tuple-assertion.py --upstream /path/to/pinned/rigorous --output /tmp/messages.json`.
 
 The same integer-result assertion path accepts `ord` with one positional
 text literal containing exactly one Unicode code point. The checker

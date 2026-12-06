@@ -56,6 +56,7 @@ def assertionFailure (eval : environment → operand → EStateM.Result Failure 
   | some message =>
     match eval before message with
     | .ok (.text text) reached => .error (.defined (.raisedInstance (.message .assertionError text))) reached
+    | .ok (.listPairTuple tuple) reached => .error (.defined (.raisedInstance (.assertionListTuple tuple))) reached
     | .ok _ reached => .error .unsupportedAssertionMessage reached
     | .error failure reached => .error failure reached
 

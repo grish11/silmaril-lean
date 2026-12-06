@@ -125,11 +125,11 @@ def observe(upstream):
 
 def check(report):
     assert all('unsupported Starred' in report['intake'][tag] for tag in ('attribute_target', 'nested_target'))
-    assert 'assertionMessage' in report['lean']['k-python/programs/testassign8.py:2']['compiler']
     for tag in ('short', 'dynamic'):
         assert 'statementProfile' in report['lean'][tag]['compiler'], tag
     normal = {'split': 3, 'fresh': 5, 'repeated': 2, 'live_list': 4,
-              'k-python/programs/testassign8.py:1': 2, 'k-python/programs/testassign9.py:1': 2,
+              'k-python/programs/testassign8.py:1': 2, 'k-python/programs/testassign8.py:2': 3,
+              'k-python/programs/testassign9.py:1': 2,
               'k-python/programs/testassign9.py:2': 3}
     errors = {'list_last': ('AssertionError', 3, 'assertionError'), 'skip_list': ('AssertionError', 2, 'assertionError'),
               'missing_list': ('NameError', 2, 'nameError "absent"')}

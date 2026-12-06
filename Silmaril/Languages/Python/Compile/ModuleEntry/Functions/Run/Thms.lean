@@ -81,6 +81,23 @@ theorem prepareResidual_exact {H : Type} (ops : Core.Closure.Executor.Preparatio
       plan.residual.map Core.Module.TupleDispatch.Element.int⟩
     prepareResidualWith ops heap plan = .ok (residualWrites plan value) (ops.allocate heap value) := rfl
 
+/-- Enter a lazy message assertion without executing either the term chain or
+message. A prefix ending at this transition retains the original session state. -/
+theorem advance_listTupleAssertion {scope : Source.Scope} (table : Core.Closure.Executor.CodeTable)
+    (session : Core.Module.Functions.Session) (test left right : TextAssertion.Input)
+    (tail : List (Instruction scope)) :
+    let plan := TextAssertion.Plan.assertion test (some (.listPairTuple left right))
+    advance table (.ready session (.textAssertion plan :: tail)) =
+      ([], .calling (prepareTextAssertion session plan) tail) := rfl
+
+/-- The finite module cursor enters exactly the same reached assertion state. -/
+theorem advanceFinite_listTupleAssertion {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
+    (session : Core.Module.Functions.Session) (test left right : TextAssertion.Input)
+    (tail : List (Instruction scope)) :
+    let plan := TextAssertion.Plan.assertion test (some (.listPairTuple left right))
+    advanceFinite rows (.ready session (.textAssertion plan :: tail)) =
+      advance rows.project (.ready session (.textAssertion plan :: tail)) := rfl
+
 /-- The reached binding step is shared by Ordinary and Finite. -/
 theorem advanceFinite_residual {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     (session : Core.Module.Functions.Session) (plan : StarredResidual.Plan) (tail : List (Instruction scope)) :

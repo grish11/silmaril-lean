@@ -154,6 +154,49 @@ def lower (scope : Scope) : (source : Expr) → Option {operand // Expression sc
         | some operand => some ⟨operand, .classTest checked⟩
         | none => none
 
+/-- Restrict the new chain to equality terms in the existing stock operand
+profile. List equality returns a Boolean here; it does not itself assert. -/
+inductive EqualityTerm (scope : Scope) : Expr → Input → Prop where
+  | eq {left right lhs rhs} (first : Expression scope left lhs) (second : Expression scope right rhs) :
+      EqualityTerm scope (.comparison left [(.eq, right)]) (.stockEquality false lhs rhs)
+
+def equalityTerm? (scope : Scope) : (source : Expr) → Option {test // EqualityTerm scope source test}
+  | .comparison left [(.eq, right)] => do
+    let lhs ← lower scope left
+    let rhs ← lower scope right
+    return ⟨.stockEquality false lhs.val rhs.val, .eq lhs.property rhs.property⟩
+  | _ => none
+
+inductive AndTests (scope : Scope) : List Expr → Input → Prop where
+  | last {source test} (checked : EqualityTerm scope source test) : AndTests scope [source] test
+  | next {source rest test tail} (checked : EqualityTerm scope source test) (remaining : AndTests scope rest tail) :
+      AndTests scope (source :: rest) (.shortCircuit false test tail)
+
+def andTests? (scope : Scope) : (terms : List Expr) → Option {test // AndTests scope terms test}
+  | [] => none
+  | [source] => (equalityTerm? scope source).map fun test => ⟨test.val, .last test.property⟩
+  | first :: second :: rest => do
+    let test ← equalityTerm? scope first
+    let tail ← andTests? scope (second :: rest)
+    return ⟨.shortCircuit false test.val tail.val, .next test.property tail.property⟩
+
+/-- Both members are evaluated on the failure path. A name may refer to a
+list made by another instruction; a display constructs a fresh list. -/
+inductive ListMember (scope : Scope) : Expr → Input → Prop where
+  | name {name} (reference : GlobalReference scope name) : ListMember scope (.name name) (.readGlobal name)
+  | display {items values} (checked : items.mapM Dictionary.atom? = some values) (bounded : items.length ≤ 12) :
+      ListMember scope (.list_ items) (.flatListDisplay (values.map .literal))
+
+def listMember? (scope : Scope) : (source : Expr) → Option {operand // ListMember scope source operand}
+  | .name name => (globalReference? scope name).map fun reference => ⟨.readGlobal name, .name reference⟩
+  | .list_ items =>
+    if bounded : items.length ≤ 12 then
+      match checked : items.mapM Dictionary.atom? with
+      | some values => some ⟨.flatListDisplay (values.map .literal), .display checked bounded⟩
+      | none => none
+    else none
+  | _ => none
+
 inductive Plan where
   | assertion (test : Input) (message : Option Input)
   | discard (call : Input)
@@ -168,8 +211,23 @@ inductive Translation (scope : Scope) : Stmt → Plan → Prop where
   | message {source text test value} (condition : Expression scope source test)
       (message : Expression scope text value) :
       Translation scope (.assert_ source (some text)) (.assertion test (some value))
+  | listTupleMessage {terms left right test lhs rhs} (bounds : 2 ≤ terms.length ∧ terms.length ≤ 8)
+      (condition : AndTests scope terms test) (first : ListMember scope left lhs) (second : ListMember scope right rhs) :
+      Translation scope (.assert_ (.booleanOp .and_ terms) (some (.tuple [left, right])))
+        (.assertion test (some (.listPairTuple lhs rhs)))
   | partitionDiscard {source call} (checked : Expression scope source call)
       (method : isPartition call = true) : Translation scope (.expression source) (.discard call)
+
+def listTupleMessage? (scope : Scope) : (statement : Stmt) → Option {plan // Translation scope statement plan}
+  | .assert_ (.booleanOp .and_ terms) (some (.tuple [left, right])) => do
+    if bounds : 2 ≤ terms.length ∧ terms.length ≤ 8 then
+      let test ← andTests? scope terms
+      let lhs ← listMember? scope left
+      let rhs ← listMember? scope right
+      return ⟨.assertion test.val (some (.listPairTuple lhs.val rhs.val)),
+        .listTupleMessage bounds test.property lhs.property rhs.property⟩
+    else none
+  | _ => none
 
 def check (scope : Scope) : (statement : Stmt) → Option {plan // Translation scope statement plan}
   | .assert_ source none => do
