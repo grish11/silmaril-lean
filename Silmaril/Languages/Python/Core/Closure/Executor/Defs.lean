@@ -99,6 +99,7 @@ inductive Operand (layout : Layout) where
   | intDivMod (op : IntDivModOp) (numerator divisor : Int)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | sequenceIndex (receiver index : Operand layout)
+  | listIntIndex (receiver : String) (index : Int)
   | tupleIndex (receiver index : Operand layout)
   | closureIndex (receiver index : Operand layout)
   | checkUnpack (source : NameRead layout) (expected : Nat)
@@ -1841,6 +1842,27 @@ def prepareItemStore (heap : Heap) (receiver key source : Value) : Except Failur
     return ⟨⟨object.address⟩, listData object (contents.set offset (.atom item)), none⟩
   | _ => (Class.storeItem heap receiver key source).map Class.DictionaryUpdate.heapUpdate
 
+/-- The live list witness and signed index are checked before the old member
+is used. This profile does not perform overloaded or in-place element arithmetic. -/
+def readListIntIndex (heap : Heap) (receiver : Value) (index : Int) : Except Failure Value := do
+  let .flatList _ := receiver | throw .unsupportedAugmentedAssignment
+  let value ← readSequenceIndex heap receiver (.int index)
+  match value with
+  | .int _ => return value
+  | _ => throw .unsupportedAugmentedAssignment
+
+/-- The RHS is a closed integer delta. Only a successful old read and sum
+prepare a write back into that very same list; no allocation is needed. -/
+def prepareListIntAugment (heap : Heap) (receiver : Value) (index delta : Int) : Except Failure Class.HeapUpdate := do
+  let old ← readListIntIndex heap receiver index
+  let value ← IntegerAugment.add.eval old (.int delta)
+  prepareItemStore heap receiver (.int index) value
+
+def readGlobalListIntIndex (globals : GlobalLookup) (heap : Heap) (receiver : String) (index : Int) :
+    Except Failure Value := do
+  let some value := heap.lookupGlobal globals receiver | throw (.defined (.nameError receiver))
+  readListIntIndex heap value index
+
 /-- A failed comparison of two exact dictionary contents is a Boolean.
 A stale handle remains a profile fault. Scalar values can still use the
 checked scalar equality when a syntactic dictionary candidate was rebound. -/
@@ -2000,6 +2022,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     withHeap heap ((op.eval numerator divisor).map Value.int |>.mapError .defined)
   | .augment op left right => fun heap => evalAugmentWith ops heap frame op left right
   | .dictionaryGet test => readHeap ops (fun heap => evalDictionaryGet heap (heap.lookupGlobal globals) test)
+  | .listIntIndex receiver index => readHeap ops (fun heap => readGlobalListIntIndex globals heap receiver index)
   | .instanceDictionary receiver => readDictionaryWith ops globals frame receiver
   | .localModuleRead operation => fun heap => operation.prepareWith ops globals frame heap
   | .classObservation operation => readHeap ops (operation.eval globals)
@@ -2181,6 +2204,9 @@ def evalMutationWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let target ← receiver.evalWith ops globals frame
     let index ← key.evalWith ops globals frame
     commitMutationWith ops fun heap => (Class.deleteItem heap target index).map Class.DictionaryUpdate.heapUpdate
+  | .augmentListInt receiver index delta => do
+    let target ← receiver.evalWith ops globals frame
+    commitMutationWith ops fun heap => prepareListIntAugment heap target index delta
 
 def fault (heap : Heap) (stack : Stack) (error : Fault) : Transition :=
   (some (.fault error), .faulted heap stack error)
@@ -2484,6 +2510,8 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
         (evalTrackedTupleWith Preparation.ordinary heap globals frame items origin)
   | dictionaryGet (heap : Heap) (test : Core.Module.Dictionary.Get) :
       EvaluatesIn globals frame heap (.dictionaryGet test) (withHeap heap (evalDictionaryGet heap (heap.lookupGlobal globals) test))
+  | listIntIndex (heap : Heap) (receiver : String) (index : Int) :
+      EvaluatesIn globals frame heap (.listIntIndex receiver index) (withHeap heap (readGlobalListIntIndex globals heap receiver index))
   | checkUnpack (heap : Heap) (source : NameRead layout) (expected : Nat) :
       EvaluatesIn globals frame heap (.checkUnpack source expected)
         (withHeap heap (checkUnpackIn globals heap frame source expected))

@@ -1104,6 +1104,7 @@ inductive Mutation (operand : Type) where
   | deleteDictionary (receiver : operand)
   | storeItem (receiver key source : operand)
   | deleteItem (receiver key : operand)
+  | augmentListInt (receiver : operand) (index delta : Int)
 
 abbrev DictionaryUpdate := Core.Module.Dictionary.Object × List Core.Module.Dictionary.Entry
 

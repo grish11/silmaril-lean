@@ -250,6 +250,8 @@ mutual
     | .assignTargets targets value => do collectTargets .assign (← collectExpr block value) targets
     | .augAssign target _ value => do
       return (← collectExpr (block.readName target) value).bindName target .assign
+    | .augAssignItem receiver key _ value => do
+      collectExpr (← collectExpr (block.readName receiver) key) value
     | .delete target => .ok (block.bindName target .delete)
     | .deleteTargets targets => collectTargets .delete block targets
     | .expression value | .return_ (some value) => collectExpr block value

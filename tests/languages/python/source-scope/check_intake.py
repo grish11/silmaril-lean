@@ -171,8 +171,15 @@ private def augUses (scope : Scope) :=
   | some scope => augUses scope == [("x", .read), ("y", .read), ("x", .assign), ("x", .read), ("x", .assign)]
   | none => false
 """)
+        emit(source, destination, "x[-1] -= -2\n")
+        check_lean(destination, """
+#guard match analyze pythonSource with
+  | .ok tree => tree.scope.occurrences.map (fun item => (item.occurrence.name, item.occurrence.use)) == [("x", .read)]
+  | .error _ => false
+""")
         destination.unlink()
-        for outside in ("x[0] += 1\n", "x.value += 1\n", "x @= y\n", "def f():\n    x *= 2\n",
+        for outside in ("x[0] += y\n", "x[i] -= 1\n", "x[65] += 1\n", "x[True] += 1\n",
+                        "def f():\n    x[0] += 1\n", "x.value += 1\n", "x @= y\n", "def f():\n    x *= 2\n",
                         "def f():\n    if x:\n        x += 1\n"):
             rejected = emit(source, destination, outside, check=False)
             assert rejected.returncode == 1 and "unsupported AugAssign" in rejected.stderr, rejected

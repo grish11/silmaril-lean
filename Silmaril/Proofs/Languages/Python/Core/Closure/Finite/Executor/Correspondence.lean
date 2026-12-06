@@ -962,6 +962,7 @@ private theorem evalMutationWith_project {layout : Layout} (globals : GlobalLook
   cases mutation <;> simp only [evalMutationWith]
   all_goals refine bind_project _ _ _ _ (eval _) (fun _ _ => ?_) _
   case deleteDictionary => apply commitMutationWith_project
+  case augmentListInt => apply commitMutationWith_project
   all_goals refine bind_project _ _ _ _ (eval _) (fun _ _ => ?_) _
   case storeItem =>
     refine bind_project _ _ _ _ (eval _) (fun _ _ => ?_) _
