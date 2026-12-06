@@ -103,6 +103,18 @@ theorem assert_message_payloadError
     step ops active before (.assert test (some message)) = .error failure after := by
   simp [step, evaluated, truth, assertionFailure, payload]
 
+/-- A reached flat list is the sole assertion argument, at its original
+address. The witness is checked after message evaluation. -/
+theorem assert_message_list
+    (ops : Operations layout first operand read) (active : Option RuntimeError)
+    (before reached after : first) (test message : operand) (value : Value) (list : FlatList)
+    (evaluated : ops.eval before test = .ok value reached) (truth : value.truth (ops.heap reached) = false)
+    (payload : ops.eval reached message = .ok (.flatList list) after)
+    (live : ((ops.heap after).flatListContents? list).isSome = true) :
+    step ops active before (.assert test (some message)) =
+      .error (.defined (.raisedInstance (.assertionList ⟨list.address⟩))) after := by
+  simp [step, evaluated, truth, assertionFailure, payload, live]
+
 /-- The sole argument is the reached tuple object, not the condition's operands. -/
 theorem assert_message_listTuple
     (ops : Operations layout first operand read) (active : Option RuntimeError)

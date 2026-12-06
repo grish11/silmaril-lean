@@ -51,12 +51,16 @@ def mapReached {first second α : Type} (project : first → second) :
   | .error failure reached => .error failure (project reached)
 
 def assertionFailure (eval : environment → operand → EStateM.Result Failure environment Value)
-    (before : environment) : Option operand → EStateM.Result Failure environment Unit
+    (heap : environment → Heap) (before : environment) : Option operand → EStateM.Result Failure environment Unit
   | none => .error (.defined .assertionError) before
   | some message =>
     match eval before message with
     | .ok (.text text) reached => .error (.defined (.raisedInstance (.message .assertionError text))) reached
     | .ok (.listPairTuple tuple) reached => .error (.defined (.raisedInstance (.assertionListTuple tuple))) reached
+    | .ok (.flatList list) reached =>
+      if ((heap reached).flatListContents? list).isSome then
+        .error (.defined (.raisedInstance (.assertionList ⟨list.address⟩))) reached
+      else .error .unsupportedAssertionMessage reached
     | .ok _ reached => .error .unsupportedAssertionMessage reached
     | .error failure reached => .error failure reached
 
@@ -97,7 +101,7 @@ def step (ops : Operations layout environment operand read) (active : Option Run
     match ops.eval before test with
     | .ok value reached =>
       if value.truth (ops.heap reached) then .ok () reached
-      else assertionFailure ops.eval reached message
+      else assertionFailure ops.eval ops.heap reached message
     | .error failure reached => .error failure reached
   | .assertIntegerMessage tests message => integerMessageStep ops.eval ops.heap message before tests
   | .reraise => .error (.defined (active.getD .noActiveException)) before

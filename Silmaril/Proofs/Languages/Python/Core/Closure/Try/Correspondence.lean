@@ -53,9 +53,9 @@ theorem step_project
     | error error reached => rfl
     | ok value reached =>
       change mapReached project (if value.truth (left.heap reached) then .ok () reached
-        else assertionFailure left.eval reached message) =
+        else assertionFailure left.eval left.heap reached message) =
         if value.truth (right.heap (project reached)) then .ok () (project reached)
-        else assertionFailure right.eval (project reached) message
+        else assertionFailure right.eval right.heap (project reached) message
       rw [← heaps]
       split
       · rfl
@@ -65,7 +65,18 @@ theorem step_project
           simp only [assertionFailure, ← eval]
           cases left.eval reached payload with
           | error => rfl
-          | ok value _ => cases value <;> rfl
+          | ok value after =>
+            cases value <;> try rfl
+            rename_i list
+            change mapReached project
+              (if ((left.heap after).flatListContents? list).isSome then
+                .error (.defined (.raisedInstance (.assertionList ⟨list.address⟩))) after
+              else .error .unsupportedAssertionMessage after) =
+              (if ((right.heap (project after)).flatListContents? list).isSome then
+                .error (.defined (.raisedInstance (.assertionList ⟨list.address⟩))) (project after)
+              else .error .unsupportedAssertionMessage (project after))
+            rw [← heaps]
+            split <;> rfl
   | assertIntegerMessage tests message =>
     simp only [step]
     induction tests generalizing env with

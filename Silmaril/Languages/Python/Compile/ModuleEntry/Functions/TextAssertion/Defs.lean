@@ -59,6 +59,24 @@ def stockClassTest? (scope : Scope) : Expr → Option Input
       return .classTest (.global name) first leaves
   | _ => none
 
+def rsplitLiteral? (points : List UInt32) (arguments : List Expr) : Option Core.Text.Rsplit.Plan := do
+  let (separator, limit) ← match arguments with
+    | [.text separator] => some (separator, -1)
+    | [.text separator, count] => (integerLiteral? count).map fun limit => (separator, limit)
+    | _ => none
+  Core.Text.Rsplit.check? (← Core.Text.ofPoints? points) (← Core.Text.ofPoints? separator) limit
+
+/-- Positional literal calls on an exact string. Omitted or `None` separators
+have different whitespace semantics and are not admitted here. -/
+def rsplitPlan? : Expr → Option Core.Text.Rsplit.Plan
+  | .call (.attribute (.text points) "rsplit") arguments => rsplitLiteral? points arguments
+  | .callWith (.attribute (.text points) "rsplit") arguments => do
+    let positional ← arguments.mapM fun
+      | (.positional, source) => some source
+      | _ => none
+    rsplitLiteral? points positional
+  | _ => none
+
 inductive Expression (scope : Scope) : Expr → Input → Prop where
   | literal {source value} (checked : Dictionary.atom? source = some value) :
       Expression scope source (.literal (Core.Closure.Value.ofTupleElement value))
@@ -83,6 +101,8 @@ inductive Expression (scope : Scope) : Expr → Input → Prop where
       (method : partitionDirection? field = some reverse)
       (prepared : Expression scope argument operand) :
       Expression scope source (.textPartition reverse text operand)
+  | rsplit {source plan} (checked : rsplitPlan? source = some plan) :
+      Expression scope source (.textRsplit plan)
   | classTest {source operand} (checked : stockClassTest? scope source = some operand) :
       Expression scope source operand
   | equality {left right op negated lhs rhs} (operator : equalityNegated? op = some negated)
@@ -215,8 +235,36 @@ inductive Translation (scope : Scope) : Stmt → Plan → Prop where
       (condition : AndTests scope terms test) (first : ListMember scope left lhs) (second : ListMember scope right rhs) :
       Translation scope (.assert_ (.booleanOp .and_ terms) (some (.tuple [left, right])))
         (.assertion test (some (.listPairTuple lhs rhs)))
+  | rsplitDiscard {source plan} (checked : rsplitPlan? source = some plan) :
+      Translation scope (.expression source) (.discard (.textRsplit plan))
   | partitionDiscard {source call} (checked : Expression scope source call)
       (method : isPartition call = true) : Translation scope (.expression source) (.discard call)
+
+/-- A fresh split result compared with a bounded list display, optionally
+with its own separate split as the assertion message. Both calls remain
+operands, so the existing assertion step controls when they execute. -/
+def rsplitAssertion? (scope : Scope) : (statement : Stmt) → Option {plan // Translation scope statement plan}
+  | .assert_ (.comparison left [(.eq, .list_ items)]) message => do
+    match lhs : rsplitPlan? left with
+    | none => none
+    | some plan => do
+      unless items.length ≤ 129 do none
+      let rhs ← lower scope (.list_ items)
+      let test : Input := .stockEquality false (.textRsplit plan) rhs.val
+      have comparison : Expression scope (.comparison left [(.eq, .list_ items)]) test :=
+        .equality rfl (.rsplit lhs) rhs.property
+      match messageEq : message with
+      | none => return ⟨.assertion test none, messageEq.symm ▸ .assertion comparison⟩
+      | some source =>
+        match payload : rsplitPlan? source with
+        | none => none
+        | some msg => some ⟨.assertion test (some (.textRsplit msg)),
+          messageEq.symm ▸ .message comparison (.rsplit payload)⟩
+  | .expression source =>
+    match checked : rsplitPlan? source with
+    | none => none
+    | some plan => some ⟨.discard (.textRsplit plan), .rsplitDiscard checked⟩
+  | _ => none
 
 def listTupleMessage? (scope : Scope) : (statement : Stmt) → Option {plan // Translation scope statement plan}
   | .assert_ (.booleanOp .and_ terms) (some (.tuple [left, right])) => do

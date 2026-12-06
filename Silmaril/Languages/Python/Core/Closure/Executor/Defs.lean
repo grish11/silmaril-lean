@@ -7,7 +7,7 @@ public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
 public import Silmaril.Languages.Python.Core.Closure.Try.Finally.Defs
 public import Silmaril.Languages.Python.Core.Closure.TupleEquality.Defs
 public import Silmaril.Languages.Python.Core.ExecText.Defs
-public import Silmaril.Languages.Python.Core.Text.Partition.Defs
+public import Silmaril.Languages.Python.Core.Text.Rsplit.Defs
 public import Silmaril.Languages.Python.Core.Text.Slice.Defs
 
 /-! # Stepping fixed positional Python closure bodies -/
@@ -103,6 +103,7 @@ inductive Operand (layout : Layout) where
   | checkUnpack (source : NameRead layout) (expected : Nat)
   | textIndex (receiver : Core.Text) (index : Int)
   | textPartition (reverse : Bool) (receiver : Core.Text) (separator : Operand layout)
+  | textRsplit (plan : Core.Text.Rsplit.Plan)
   | stockEquality (negated : Bool) (left right : Operand layout)
   | shortCircuit (isOr : Bool) (left right : Operand layout)
   | listPairTuple (left right : Operand layout)
@@ -1754,6 +1755,13 @@ def callTextPartition (heap : Heap) (receiver : Core.Text) (reverse : Bool)
     | throw (.defined (.raisedInstance (.message .valueError (Core.Text.ofString "empty separator"))))
   return .tuple [.text left, .text middle, .text right]
 
+/-- Complete pure string preparation before reserving the returned list.
+There is no allocation on the empty-separator error. -/
+def prepareTextRsplit (plan : Core.Text.Rsplit.Plan) : Except Failure (List Core.Module.TupleDispatch.Element) :=
+  match plan.pieces with
+  | some pieces => .ok (pieces.map .text)
+  | none => .error (.defined (.raisedInstance (.message .valueError (Core.Text.ofString "empty separator"))))
+
 def compareStockFlatEquality (heap : Heap) (left right : Value) : Except Failure Bool :=
   match left, right with
   | .linkedClass first, .linkedClass second =>
@@ -1941,6 +1949,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .textPartition reverse receiver separator => do
     let argument ← separator.evalWith ops globals frame
     readHeap ops (fun heap => callTextPartition heap receiver reverse argument)
+  | .textRsplit plan => fun heap => applyFlatList ops heap (prepareTextRsplit plan)
   | .stockEquality negated left right => do
     let lhs ← left.evalWith ops globals frame
     let rhs ← right.evalWith ops globals frame
@@ -2466,6 +2475,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
           let argument ← separator.evalWith Preparation.ordinary globals frame
           readHeap Preparation.ordinary (fun reached => callTextPartition reached receiver reverse argument) :
             EStateM Failure Heap Value) heap)
+  | textRsplit (heap : Heap) (plan : Core.Text.Rsplit.Plan) :
+      EvaluatesIn globals frame heap (.textRsplit plan)
+        (applyFlatList Preparation.ordinary heap (prepareTextRsplit plan))
   | stockEquality (heap : Heap) (negated : Bool) (left right : Operand layout) :
       EvaluatesIn globals frame heap (.stockEquality negated left right)
         ((do
