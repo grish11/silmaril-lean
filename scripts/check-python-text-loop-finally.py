@@ -161,8 +161,9 @@ def check(report):
             result = row[mode]['result']
             state = row[mode]['state']
             assert state['writes'] == 0 and state['next'] == (mode == 'capture'), tag
-            expected_receipts = ['___assertEqual'] if tag in {'while-break-finally.py:11',
-                                                            'while-continue-finally.py:14'} else []
+            # A captured miss is resolved before argument preparation or invocation.
+            reached_helper = tag in {'while-break-finally.py:11', 'while-continue-finally.py:14'}
+            expected_receipts = ['___assertEqual'] if reached_helper and mode != 'capture' else []
             if mode != 'ordinary':
                 assert row[mode]['receipts'] == expected_receipts, (tag, mode)
             if tag.endswith('_fault'):
