@@ -1318,6 +1318,17 @@ def exAttrModule : Module Loc :=
    ⟨.global ⟨"g", ⟨93, 94⟩⟩ false none (.mk (.int "1") ⟨97, 98⟩ {})
       [attr (lit "g" ⟨70, 73⟩) (.not (.var ⟨"b", ⟨83, 84⟩⟩)) ⟨75, 86⟩ ⟨59, 87⟩],
     ⟨59, 99⟩⟩]
+/-- `exAttrModule` specialized under `b := true`: `f`'s `#[if(b)]` statement is decided and
+its branch spliced, `f`'s `export` keeps the residual guard `a`, and `g`'s `export`
+(guard `not(b)`) is dropped (`Conditions.Thms.exAttrModule_specialized`). -/
+def exAttrSpecialized : Module Loc :=
+  let lit (s : String) (l : Loc) : Instr Loc := .mk (.string none s.toUTF8.toList) l {}
+  [⟨.func ⟨"f", ⟨34, 35⟩⟩ none none (none, [.mk .nop ⟨50, 53⟩ {}])
+      [{ name := "export", value := some (lit "f" ⟨11, 14⟩),
+         guard := some ⟨.var ⟨"a", ⟨23, 24⟩⟩, ⟨16, 28⟩⟩, span := ⟨0, 29⟩ }],
+    ⟨0, 58⟩⟩,
+   ⟨.global ⟨"g", ⟨93, 94⟩⟩ false none (.mk (.int "1") ⟨97, 98⟩ {}) [], ⟨59, 99⟩⟩]
+
 /-- Example data for `seedKey`: the four region combinations of `exVars`, listed by hand
 (not necessarily in `decode`'s enumeration order). -/
 def exConfigs : List Config :=
