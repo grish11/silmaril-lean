@@ -1040,6 +1040,15 @@ theorem observeCapturedNestedEquality_lookupError {space : Namespace} {context :
       (⟨.error error, [], none⟩, context.heap) := by
   simp [observeCapturedNestedEquality, lookup]
 
+theorem observeModuleNestedCallIn_capturedLookupError {space : Namespace} {context : CallContext}
+    {object : Core.Module.Dictionary.Object} {name : String} {arguments : List Argument} {error : ModuleFailure}
+    (captured : context.frameBuiltins = some object) (numeric : arguments.any Argument.isReciprocal = false)
+    (checked : capturedNestedEquality? .discard name arguments = true)
+    (lookup : capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name = .error error) :
+    observeModuleNestedCallIn space context .discard name arguments =
+      (⟨.error error, [], none⟩, context.heap) := by
+  simp [observeModuleNestedCallIn, captured, numeric, checked, observeCapturedNestedEquality_lookupError lookup]
+
 theorem observeModuleNestedCallIn_missing {space : Namespace} {context : CallContext}
     {destination : Core.Module.Functions.Destination} {name : String} {arguments : List Argument}
     (ambient : context.frameBuiltins.filter (fun _ => arguments.any Argument.isReciprocal) = none)

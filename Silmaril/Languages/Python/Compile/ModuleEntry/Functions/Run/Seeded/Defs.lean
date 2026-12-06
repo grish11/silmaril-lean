@@ -1643,11 +1643,12 @@ def capturedNestedEquality? : Core.Module.Functions.Destination → String → L
 reads, closure construction and ordered stores. No admitted step changes
 namespace dictionary contents. The existing executor still owns frames,
 returns, faults and fuel. -/
-def capturedCallbackOperand {layout : Core.Closure.Layout} : Core.Closure.Executor.Operand layout → Bool
-  | .literal _ | .read _ | .readGlobal _ | .closure .. => true
+private def capturedCallbackOperand {layout : Core.Closure.Layout} : Core.Closure.Executor.Operand layout → Bool
+  | .literal _ | .read _ | .readGlobal _ | .closure .. | .augment .. | .augmentName .. => true
+  | .binaryInt _ left right => capturedCallbackOperand left && capturedCallbackOperand right
   | _ => false
 
-def capturedCallbackStep (globals : Core.Closure.Executor.GlobalLookup) : Core.Closure.Executor.State → Bool
+private def capturedCallbackStep (globals : Core.Closure.Executor.GlobalLookup) : Core.Closure.Executor.State → Bool
   | .running heap frame body _ =>
     match body with
     | .ret operand | .store _ operand _ | .storeGlobal _ operand _ => capturedCallbackOperand operand
@@ -1663,7 +1664,7 @@ def capturedCallbackStep (globals : Core.Closure.Executor.GlobalLookup) : Core.C
     | _ => false
   | _ => true
 
-def capturedCallbackError (space : Namespace) (object : Core.Module.Dictionary.Object)
+private def capturedCallbackError (space : Namespace) (object : Core.Module.Dictionary.Object)
     (heap : Heap) (error : Core.Closure.RuntimeError) : Failure :=
   match error with
   | .nameError name =>
@@ -1676,7 +1677,7 @@ def capturedCallbackError (space : Namespace) (object : Core.Module.Dictionary.O
 /-- The live heap at each step supplies the captured reads. An unsupported
 step is stopped before execution, keeping the reached heap and withholding a
 settled receipt. The overlay is applied by the ordinary global reader. -/
-def runCapturedCallback (space : Namespace) (object : Core.Module.Dictionary.Object)
+private def runCapturedCallback (space : Namespace) (object : Core.Module.Dictionary.Object)
     (table : Core.Closure.Executor.CodeTable) : Nat → Core.Closure.Executor.State → Except ModuleFailure CallObservation × Heap
   | 0, state => observeDirectCallWith (capturedCallbackError space object) state
   | fuel + 1, state =>
@@ -1689,7 +1690,7 @@ def runCapturedCallback (space : Namespace) (object : Core.Module.Dictionary.Obj
       | some (_, next) => runCapturedCallback space object table fuel next
       | none => observeDirectCallWith (capturedCallbackError space object) state
 
-def observeCapturedNullary (space : Namespace) (context : CallContext)
+private def observeCapturedNullary (space : Namespace) (context : CallContext)
     (object : Core.Module.Dictionary.Object) (name : String) (allowEscaped : Bool) :
     Except ModuleFailure Value × List CallEvent × Heap :=
   match capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name with
@@ -1706,7 +1707,7 @@ def observeCapturedNullary (space : Namespace) (context : CallContext)
 
 /-- Use the value selected before either operand. A first-operand error
 keeps its effects but never prepares the second operand or calls the outer target. -/
-def settleCapturedNested (context : CallContext) (name : String) (callee : Value) (second : Argument)
+private def settleCapturedNested (context : CallContext) (name : String) (callee : Value) (second : Argument)
     (first : Except ModuleFailure Value × List CallEvent × Heap) : Effect × Heap :=
   match first with
   | (.error error, calls, heap) => (⟨.error error, calls, none⟩, heap)
