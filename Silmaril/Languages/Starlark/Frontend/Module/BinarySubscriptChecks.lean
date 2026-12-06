@@ -199,7 +199,7 @@ item[0] = b"a"
   ⟨⟨"str_51", r#"hello = bytes("hello, 世界")
 out = str(hello[:-1])
 "#,
-    "wider", some "\"hello, 世��\"", none, "", none⟩, some (.builtinType (.stringRender .str) (.bytes ("hello, 世".toUTF8.data ++ #[231, 149]))), none⟩,
+    "shared", some "\"hello, 世��\"", none, "", none⟩, none, none⟩,
   ⟨⟨"text_vs_bytes", r#"out = (type(b"é"[1]), type("é"[1]), b"é"[1] == "é"[1], len(b"é"[1]))
 "#,
     "shared", some "(\"bytes\", \"string\", False, 1)", none, "", none⟩, none, none⟩,

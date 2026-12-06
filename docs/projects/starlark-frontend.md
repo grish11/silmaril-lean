@@ -1758,6 +1758,22 @@ syntax retains half-open spans for each load, its label, and the exported and
 local names. The normalized command retains the whole load span. The existing
 validator rejects private exports and conflicting bindings.
 
+The existing public lexer (`lex`, `lexUtf8`) reserves `assert`; the same
+scanner serves the module, function, and file parsers. The public
+`isAsciiIdentifier` predicate also excludes reserved words, and quoted
+export names are checked by that predicate (`invalidImportName`), not
+by treating their contents as bare tokens. A renamed import therefore
+cannot bypass the restriction on exported `"assert"` or on a bare local
+`assert`. The default differential records `assert = 2` as Go-only.
+At Go pin `4f4267fb140d1e8b91c9bce55cee2f809e8840dd`, the keyword table
+deliberately omits `assert`; the parser and resolver accept it as a name,
+parameter, or load binding. This is not an assertion builtin. Go without a
+loader still stops at the line 3 `load` of unchanged `bytes.star`. Lean
+first rejects bare `assert` at the file's `10:1`, or rejects the quoted
+export at `3:21` on the unchanged prefix through line 9. Go's stock test
+suite supplies its own assertion library and host operations, which the
+frontend does not provide.
+
 `Frontend.Module.Loader.prepare` accepts an array of UTF-8 texts and a caller-
 supplied label-to-module-ID table for each text. Array positions are module
 IDs. The adapter parses and resolves every supplied text in array order,
