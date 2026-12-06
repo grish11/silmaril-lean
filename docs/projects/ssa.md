@@ -5141,9 +5141,33 @@ The continuation cannot jump back to its own label.
        ([`Ordered.InstitutionExample`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/InstitutionExample/Thms.lean)):
        two equal-payload exits and the nonidentity reindexing `raise`.
 
+       Model-level LetCase bridge
+       ([`Native.Ordered.LetCaseModels`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/LetCaseModels/Thms.lean)).
+       A comorphism into the unrestricted LetCase ordered-algebra
+       institution with the packed sentence map is obstructed
+       (`no_packed_corridor_into_letCase`, at `J` with shared tensor
+       comparisons): the discrete syntax algebra separates the two distinct
+       packed terms of a join sentence that holds in every ordered model.
+       The correctly oriented bridge:
+       - each posetal ordered region model goes to its LetCase ordered
+         algebra of typed arrows (`PosetalModel.arrowAlgebra`; operations are
+         monotone by `Ordered.Laws`);
+       - satisfaction is exact model-wise for written finite-exit sentences
+         and for reified LetCase sentences (`exit_holds_iff`,
+         `reified_holds_iff`);
+       - naturality is an equality under every signature map, including label
+         reindexings (`arrowAlgebra_reduct`);
+       - the realized institution has a forgetful comparison comorphism from
+         the existing LetCase refinement institution (`forgetComorphism`),
+         and a corridor from written exits (`exitRealizedCorridor`);
+       - `ExitLe` holds in every admissible arrow algebra
+         (`exitLe_holds_arrow`).
+
        Open:
-       - a model-level comorphism into the LetCase ordered-algebra models;
-         the LetCase link is at the level of entailment;
+       - the bundled exit-to-realized comorphism. It needs a syntactic
+         naturality square between `caseRelabel` and the LetCase syntax
+         translation;
+       - non-posetal models, which would need a posetal quotient;
        - reflection at a single fixed `J`. Completeness quantifies over the
          admissible models of every `J`.
        Operational reflection of flat RTL tables is separate work.
