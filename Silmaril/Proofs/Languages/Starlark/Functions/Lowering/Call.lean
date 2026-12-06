@@ -379,6 +379,65 @@ private theorem scopedCursorAction {α : Type} {act : Meaning α} (action : Fram
     change SameScope (finishState (Iteration.restoreIterators state.iterators (act (Iteration.enterIterator state guard)))) state
     cases h : act (Iteration.enterIterator state guard) <;> rw [h] at kept <;> cases guard <;> exact kept
 
+private theorem extremumAction (kind : ExtremumKind) (key : Value → Meaning Value)
+    (action : ∀ item, FrameAction (key item)) (input : Builtins.ExtremumInput) :
+    FrameAction (Builtins.extremumAt kind key input) := by
+  have acquire : FrameAction (Builtins.acquireExtremum kind input) := by
+    cases input with
+    | positionals => exact actionPure _
+    | iterable source =>
+      constructor
+      · intro s bindings
+        simp only [Builtins.acquireExtremum, (acquireAction source).1 s bindings]
+        cases h : acquireIterator source s with
+        | ok => rfl
+        | error e => cases e <;> rfl
+      · intro s
+        have kept := (acquireAction source).2 s
+        simp only [Builtins.acquireExtremum]
+        cases h : acquireIterator source s with
+        | ok => simpa only [h, finishState] using kept
+        | error e => cases e <;> simpa only [h, finishState] using kept
+  have finish (best : Option Builtins.Candidate) : FrameAction (Builtins.finishExtremum kind best) := by
+    rcases best with _ | ⟨item, orderKey⟩
+    · exact actionThrow _
+    · exact actionPure _
+  have scan (fuel : Nat) (cursor : Cursor) (best : Option Builtins.Candidate) :
+      FrameAction (Builtins.scanExtremum kind key fuel cursor best) := by
+    induction fuel generalizing cursor best with
+    | zero =>
+      simp only [Builtins.scanExtremum]
+      split
+      · exact finish best
+      · exact actionThrow _
+    | succ fuel ih =>
+      simp only [Builtins.scanExtremum]
+      split
+      next => exact finish best
+      next item rest _ =>
+        apply actionBind (action item)
+        intro orderKey
+        constructor
+        · intro s bindings
+          cases h : Builtins.chooseExtremum kind s.heap (item, orderKey) best with
+          | error => simp only [rebind, h]; rfl
+          | ok chosen => simpa only [rebind, h] using (ih rest (some chosen)).1 s bindings
+        · intro s
+          cases h : Builtins.chooseExtremum kind s.heap (item, orderKey) best with
+          | error => simp only [h]; exact ⟨rfl, rfl⟩
+          | ok chosen => simpa only [h] using (ih rest (some chosen)).2 s
+  exact actionBind (next := fun (guard, cursor) s =>
+    Iteration.restoreIterators s.iterators (Builtins.scanExtremum kind key Builtins.extremumBudget cursor none
+      (Iteration.enterIterator s guard))) acquire (fun (guard, cursor) => scopedCursorAction (scan _ cursor none) guard)
+
+private theorem extremumCallAction (kind : ExtremumKind) (actual : Actual) :
+    FrameAction (Builtins.extremumCall kind actual) := by
+  unfold Builtins.extremumCall
+  rcases Builtins.unpackExtremum kind actual with error | ⟨input, _ | key⟩
+  · exact actionThrow _
+  · exact extremumAction kind pure actionPure input
+  · exact actionThrow _
+
 private theorem enumerateAction (source : Value) (start : Option Value) : FrameAction (Builtins.enumerateAt source start) := by
   unfold Builtins.enumerateAt
   split
@@ -504,7 +563,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
   | cons entry rest =>
     cases entry
     cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact formatAtAction _ _ |
-      exact sortedCallAction _ | exact constructDictAction _
+      exact sortedCallAction _ | exact constructDictAction _ | exact extremumCallAction _ _
   | nil =>
     cases positional with
     | nil =>
@@ -515,6 +574,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | dict => exact constructDictAction _
       | zip => exact zipAction []
       | sorted => exact sortedCallAction ⟨[], []⟩
+      | extremum => exact extremumCallAction _ ⟨[], []⟩
       | set => exact setAllocateAction none
       | setClear => exact setClearAction _
       | setPop => exact setPopAction _
@@ -540,6 +600,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | zip => exact zipAction (value :: second :: tail)
         | dict => exact constructDictAction _
         | sorted => exact sortedCallAction ⟨value :: second :: tail, []⟩
+        | extremum => exact extremumCallAction _ ⟨value :: second :: tail, []⟩
         | enumerate =>
           cases tail with
           | nil => exact enumerateAction value (some second)
@@ -593,6 +654,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | zip => exact zipAction [value]
         | dict => exact constructDictAction _
         | sorted => exact sortedCallAction ⟨[value], []⟩
+        | extremum => exact extremumCallAction _ ⟨[value], []⟩
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | setUnion => exact setUnionAction _ (some _)
         | setUpdate => exact setUpdateAction _ (some _)
@@ -845,7 +907,12 @@ private theorem builtinWithAction (program : Program) (available : List Declarat
     FrameAction (denoteBuiltinWith program available body id args) := by
   unfold denoteBuiltinWith
   cases Builtins.keyedSortArgs id args with
-  | none => exact builtinAction id args
+  | none =>
+    cases Builtins.keyedExtremumArgs id args with
+    | none => exact builtinAction id args
+    | some params =>
+      obtain ⟨kind, input, key⟩ := params
+      exact extremumAction kind _ (unaryAction program available body key) input
   | some params =>
     obtain ⟨source, key, reverse⟩ := params
     exact keyedAction _ (unaryAction program available body key) source reverse

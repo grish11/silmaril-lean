@@ -37,7 +37,10 @@ def denoteUnary (program : Program) (available : List DeclarationId)
 def denoteBuiltinWith (program : Program) (available : List DeclarationId)
     (bodyMeaning : ClosureMeaning available) (id : Lists.Builtin) (actual : Actual) : Meaning Lists.Value :=
   match Builtins.keyedSortArgs id actual with
-  | none => Builtins.invoke id actual
+  | none =>
+    match Builtins.keyedExtremumArgs id actual with
+    | none => Builtins.invoke id actual
+    | some (kind, input, key) => Builtins.extremumAt kind (denoteUnary program available bodyMeaning key) input
   | some (source, key, reverse) => Builtins.sortedKeyAt (denoteUnary program available bodyMeaning key) source reverse
 
 def denoteDispatchWith (program : Program) (available : List DeclarationId)

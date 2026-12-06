@@ -75,7 +75,13 @@ abbrev CallsUnary (program : Program) (available : List DeclarationId) (calls : 
 inductive InvokesWith (program : Program) (available : List DeclarationId) (calls : ClosureRuns available)
     (state : State) (id : Lists.Builtin) (actual : Actual) : Outcome Lists.Value → Prop where
   | primitive {out : Outcome Lists.Value} : Builtins.keyedSortArgs id actual = none →
+      Builtins.keyedExtremumArgs id actual = none →
       Builtins.Invokes state id actual out → InvokesWith program available calls state id actual out
+  | extremum {kind : Lists.ExtremumKind} {input : Builtins.ExtremumInput} {key : Lists.Value} {out : Outcome Lists.Value} :
+      Builtins.keyedExtremumArgs id actual = some (kind, input, key) →
+      Builtins.keyedSortArgs id actual = none →
+      Builtins.Extremizes kind (CallsUnary program available calls key) input state out →
+      InvokesWith program available calls state id actual out
   | keyed {source key : Lists.Value} {reverse : Bool} {out : Outcome Lists.Value} :
       Builtins.keyedSortArgs id actual = some (source, key, reverse) →
       Builtins.SortsKeyAt (CallsUnary program available calls key) source reverse state out →

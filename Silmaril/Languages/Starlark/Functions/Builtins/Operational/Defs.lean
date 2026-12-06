@@ -6,6 +6,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryConstruct
 public import Silmaril.Languages.Starlark.Functions.Builtins.IterableRows.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Operational.Defs
@@ -312,6 +313,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
   | keyword {id : Builtin} {values : List Lists.Value} {name : String}
       {value : Lists.Value} {rest : List (String × Lists.Value)} :
       (∀ address, id ≠ .dictUpdate address) → (∀ template, id ≠ .stringFormat template) → id ≠ .sorted → id ≠ .dict →
+      (∀ kind, id ≠ .extremum kind) →
       Invokes state id ⟨values, (name, value) :: rest⟩ (.error (.builtinKeyword id name) state)
   | missing {id : Builtin} : (0 < minArity id ∧ id ≠ .sorted) →
       Invokes state id ⟨[], []⟩ (.error (arityError id 0) state)
@@ -319,7 +321,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Invokes state id ⟨[value], []⟩ (.error (arityError id 1) state)
   | extra {id : Builtin} {first second : Lists.Value} {rest : List Lists.Value} :
       id ≠ .range → (maxArity id < (first :: second :: rest).length ∧ id ≠ .zip ∧ id ≠ .sorted) →
-      (∀ template, id ≠ .stringFormat template) →
+      (∀ template, id ≠ .stringFormat template) → (∀ kind, id ≠ .extremum kind) →
       Invokes state id ⟨first :: second :: rest, []⟩
         (.error (arityError id (first :: second :: rest).length) state)
   | rangeExtra {a b c d : Lists.Value} {rest : List Lists.Value} :
@@ -331,6 +333,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Enumerates state source (some start) out → Invokes state .enumerate ⟨[source, start], []⟩ out
   | sorted {actual : Actual} {out : Outcome Lists.Value} :
       Sorts state actual out → Invokes state .sorted actual out
+  | extremum {kind : ExtremumKind} {actual : Actual} {out : Outcome Lists.Value} :
+      ExtremumCalls kind actual state out → Invokes state (.extremum kind) actual out
   | dict {actual : Actual} {out : Outcome Lists.Value} :
       ConstructsDict state actual out → Invokes state .dict actual out
   | zip {values : List Lists.Value} {out : Outcome Lists.Value} :
