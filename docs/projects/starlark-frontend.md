@@ -1881,8 +1881,9 @@ refer to the same live cell.
 errors from successful emission. `initializes_iff_runUtf8_of_commands`
 then connects the normalized source to the independent module judgment
 for the full result, including publication or the exact restored error
-state. The standalone scalar parser is unchanged. Inline suites and
-lambdas remain outside this slice; no Go option or new stock builtin is enabled.
+state. The standalone scalar parser is unchanged. The module parser also
+accepts the [bounded inline definition suite](#inline-definition-suites) below;
+lambdas remain unsupported. No Go option or new stock builtin is enabled.
 [Frontend theorems](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) ·
 [Lexical definition and capture rules](starlark-modules.md#nested-function-captures) ·
 [Same-source fixtures](../../Silmaril/Languages/Starlark/Frontend/Module/NestedDefinitionChecks.lean)
@@ -1897,6 +1898,44 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
   scripts/starlark/frontend/NestedDefinitionFixtures.lean /tmp/starlark-nested-def
 (cd "$pinned_go_checkout" && GOTOOLCHAIN=local go run \
   "$silmaril_repo/scripts/starlark/frontend/nested-def-oracle.go" /tmp/starlark-nested-def)
+```
+
+## Inline definition suites
+
+In UTF-8 modules, both module-level and lexical `def` can use one already
+supported function small statement after the colon, optionally followed by
+one trailing semicolon. Examples include `def double(x): return x+x` and
+`def noop(): pass`. The boundary operates on lexer tokens: an apparent
+separator inside a string is literal data, a comment does not extend the
+suite, and continued expressions follow the existing delimiter rules. The
+body and definition spans stop at the last statement token, before a trailing
+semicolon, comment or logical newline. Indentation and the next statement
+belong to the enclosing parser. Compound and multi-statement inline suites,
+inline `if`/`for` bodies, and standalone scalar inline functions stay outside
+this profile.
+
+[`InlineSuite.normalizes_iff`](../../Silmaril/Languages/Starlark/Frontend/InlineSuite/Thms.lean)
+relates the singleton body and its exact token remainder (or diagnostic)
+to independent logical-line rules. There is no inline execution case: the
+parser constructs the same located function and hands it to `lowerCommand`
+or `lowerBodyStmt`. `normalizesNestedDefinition_iff`,
+`denoteNestedDefinition_iff` and `initializes_iff_runUtf8_of_commands`
+apply unchanged, including ordered default evaluation before installation,
+live capture, and the complete publication or reached error state.
+
+The same-source oracle uses the pin above, `syntax.FileOptions{}`, and no
+predeclared names. The emitter includes three unchanged definition lines from
+`function.star:73–77`, and unchanged wider/invalid controls separate from the
+shared cases. Checked guards inspect spans and heap/capture behavior without
+assuming Go heap layout.
+
+```sh
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.InlineSuite.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.InlineDefinitionChecks
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/frontend/InlineDefinitionFixtures.lean /tmp/starlark-inline-def
+(cd "$pinned_go_checkout" && GOTOOLCHAIN=local go run \
+  "$silmaril_repo/scripts/starlark/frontend/inline-def-oracle.go" /tmp/starlark-inline-def)
 ```
 
 ## Pinned parser comparison
@@ -1965,7 +2004,7 @@ reports those errors at its source boundary.
 
 ## Next parser boundary
 
-- Add inline suites and lambdas on separate boundaries.
+- Wider inline suites and expression-level lambda closure creation remain separate.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.

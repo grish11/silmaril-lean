@@ -91,7 +91,7 @@ out = outer()
     def inner(): return 4
     return inner()
 out = outer()
-"#, (some "4"), none, none, some .inlineSuite⟩,
+"#, (some "4"), none, none, none⟩,
   ⟨"lambda", r#"def outer():
     return lambda x: x
 out = outer()(4)

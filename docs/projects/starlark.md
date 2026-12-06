@@ -19,10 +19,11 @@ for the slice are [Integers][integers], [Name binding and variables][names],
 
 1. **Function syntax and scope.** The pinned `function.star` corpus uses
    indented nested definitions for live and forward captures. Those now
-   reach the normalized closure semantics from source. Inline suites are a
-   separate grammar gap; lambdas need expression-level closure creation
-   and the same lexical/default ordering, not desugaring to eagerly executed
-   body expressions.
+   reach the normalized closure semantics from source. [Single-statement
+   inline `def` suites](starlark-frontend.md#inline-definition-suites) reuse
+   those semantics; wider inline suites remain separate. Lambdas need
+   expression-level closure creation and the same lexical/default ordering,
+   not desugaring to eagerly executed body expressions.
 2. **Comparison coverage.** Direct [lazy range equality](starlark-lists.md#lazy-range-equality)
    now compares sequences despite different bounds, as in pinned
    `builtins.star`. Range pairs reached inside aggregates and mixed range
