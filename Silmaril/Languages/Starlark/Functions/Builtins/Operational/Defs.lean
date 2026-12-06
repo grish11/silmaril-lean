@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Defs
-public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryConstructor.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.IterableRows.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Operational.Defs
@@ -311,7 +311,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       GoSet.Runtime.Allocates state (some operand) out → Invokes state .set ⟨[operand], []⟩ out
   | keyword {id : Builtin} {values : List Lists.Value} {name : String}
       {value : Lists.Value} {rest : List (String × Lists.Value)} :
-      (∀ address, id ≠ .dictUpdate address) → (∀ template, id ≠ .stringFormat template) → id ≠ .sorted →
+      (∀ address, id ≠ .dictUpdate address) → (∀ template, id ≠ .stringFormat template) → id ≠ .sorted → id ≠ .dict →
       Invokes state id ⟨values, (name, value) :: rest⟩ (.error (.builtinKeyword id name) state)
   | missing {id : Builtin} : (0 < minArity id ∧ id ≠ .sorted) →
       Invokes state id ⟨[], []⟩ (.error (arityError id 0) state)
@@ -331,6 +331,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Enumerates state source (some start) out → Invokes state .enumerate ⟨[source, start], []⟩ out
   | sorted {actual : Actual} {out : Outcome Lists.Value} :
       Sorts state actual out → Invokes state .sorted actual out
+  | dict {actual : Actual} {out : Outcome Lists.Value} :
+      ConstructsDict state actual out → Invokes state .dict actual out
   | zip {values : List Lists.Value} {out : Outcome Lists.Value} :
       Zips state values out → Invokes state .zip ⟨values, []⟩ out
   | rangeOne {stop : Lists.Value} :
