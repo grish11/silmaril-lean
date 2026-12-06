@@ -44,7 +44,7 @@ private def inspect (id : Builtin) (args : Arguments) : Except Error Lists.Value
   | .ok _ state => state.bindingValue (slot "out")
 
 #guard
-  Builtin.resolve "len" = some .len ∧ Builtin.resolve "sorted" = none ∧
+  Builtin.resolve "len" = some .len ∧ Builtin.resolve "sorted" = some .sorted ∧
   inspect .bool {} = .ok (.scalar (.bool false)) ∧
   inspect .bool { positional := [.builtin .len] } = .ok (.scalar (.bool true)) ∧
   inspect .bool { positional := [list []] } = .ok (.scalar (.bool false)) ∧

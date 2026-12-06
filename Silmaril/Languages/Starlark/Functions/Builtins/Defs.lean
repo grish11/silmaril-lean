@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.IterableRows.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Defs
@@ -56,7 +57,7 @@ def typeName : Lists.Value → String
 
 def minArity : Builtin → Nat
   | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .setDifference _ | .setSymmetricDifference _ | .setSuperset _ | .setSubset _
-  | .len | .type | .range | .abs | .any | .all | .enumerate | .listAppend _ | .listExtend _
+  | .len | .type | .range | .abs | .any | .all | .enumerate | .sorted | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ => 1
   | .bool | .list | .tuple | .zip | .set | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
@@ -66,7 +67,7 @@ def minArity : Builtin → Nat
 
 /-- Bounds for fixed-arity checks; variadic `zip` never uses a maximum. -/
 def maxArity : Builtin → Nat
-  | .range | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
+  | .range | .sorted | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
   | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
   | .enumerate | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _ => 2
@@ -240,6 +241,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .all, value => quantify .all false value
   | .enumerate, value => enumerateAt value none
   | .zip, value => zipAt [value]
+  | .sorted, value => sortedCall ⟨[value], []⟩
   | .stringRender kind, value => stringRenderInAt kind value
   | .setAdd address, key => GoSet.addAt address key
   | .setDiscard address, key => GoSet.discardAt address key
@@ -275,13 +277,14 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | id@(.stringCase _ _), _ | id@(.stringCaseConversion _ _), _
   | id@(.stringElems _), _ => throw (arityError id 1)
 
-/-- Apply a built-in callable to expanded arguments. Dictionary update and
-string format handle their complete argument lists. The other builtins reject
+/-- Apply a built-in callable to expanded arguments. Dictionary update,
+string format and sorted handle their complete argument lists. The other builtins reject
 keywords before checking positional arity. -/
 def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   match id, actual.keywords, actual.positional with
   | .dictUpdate address, _, _ => updateCall address actual
   | .stringFormat template, _, _ => formatAt template actual
+  | .sorted, _, _ => sortedCall actual
   | _, (name, _) :: _, _ => throw (.builtinKeyword id name)
   | _, [], [value] => unary id value
   | _, [], [] =>
@@ -311,7 +314,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .stringCase kind receiver => pure (boolValue (stringCasePredicate kind receiver))
     | .stringCaseConversion kind receiver => stringCaseConversionAt kind receiver
     | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .setDifference _ | .setSymmetricDifference _ | .setSuperset _ | .setSubset _
-    | .len | .type | .range | .abs | .any | .all | .enumerate | .listAppend _ | .listExtend _
+    | .len | .type | .range | .abs | .any | .all | .enumerate | .sorted | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
     | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _
     | .stringJoin _ | .stringRender _ =>

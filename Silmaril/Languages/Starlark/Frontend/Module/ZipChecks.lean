@@ -130,7 +130,7 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
 
 #guard fixtures.all check
 
-#guard Builtin.resolve "zip" == some .zip && (Builtin.resolve "sorted").isNone && (Builtin.resolve "set").isNone
+#guard Builtin.resolve "zip" == some .zip && (Builtin.resolve "set").isNone
 
 -- Inspect the builtin before a module/loop boundary could hide a leaked guard.
 #guard (Id.run do

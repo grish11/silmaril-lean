@@ -2,6 +2,7 @@ module
 
 import Silmaril.Languages.Starlark.Functions.Builtins.IterableRows.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Thms
 
 import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Add.Thms
@@ -228,13 +229,15 @@ theorem set_error_preserves {state final : State} {args : Actual} {error : Error
 theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out : Outcome Value}
     (h : Invokes state id args out) : invoke id args state = out := by
   cases h with
-  | keyword allowed noFormat => cases id <;> first | rfl | exact (allowed _ rfl).elim | exact (noFormat _ rfl).elim
+  | keyword allowed noFormat noSorted =>
+    cases id <;> first | rfl | exact (allowed _ rfl).elim | exact (noFormat _ rfl).elim | exact (noSorted rfl).elim
   | missing h => cases id <;> simp_all [minArity] <;> rfl
   | unaryMissing h => cases id <;> simp_all [minArity] <;> rfl
   | @extra id first second rest excluded arity noFormat =>
     cases id with
     | stringFormat => exact (noFormat _ rfl).elim
-    | zip => exact (arity.2 rfl).elim
+    | zip => exact (arity.2.1 rfl).elim
+    | sorted => exact (arity.2.2 rfl).elim
     | listIndex | stringAffix | stringSearch | stringReplace =>
       rcases rest with _ | ⟨_, _ | ⟨_, _⟩⟩ <;> simp_all [invoke, maxArity]
       rfl
@@ -264,6 +267,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
     | _ => rfl
   | any ran | all ran => exact quantify_eq_of_quantifies ran
   | enumerateOne ran | enumerateTwo ran => exact (enumerates_iff ..).mp ran
+  | sorted ran => exact (sorts_iff ..).mp ran
   | @zip values out ran =>
     have agreed := (zips_iff state values out).mp ran
     rcases values with _ | ⟨_, _ | _⟩ <;> exact agreed
@@ -325,11 +329,19 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
   · obtain ⟨address, rfl⟩ := update
     exact .dictUpdate ((dictUpdates_iff_updateCall ..).mpr rfl)
   have regular (address : Address) : id ≠ .dictUpdate address := fun equality => update ⟨address, equality⟩
+  by_cases isSorted : id = .sorted
+  · subst id
+    exact .sorted ((sorts_iff state args _).mpr rfl)
+  have noSorted := isSorted
   obtain ⟨positional, keywords⟩ := args
   cases keywords with
   | cons entry rest =>
     cases entry
-    cases id <;> first | exact .keyword regular noFormat | exact (regular _ rfl).elim | exact (noFormat _ rfl).elim
+    cases id <;> first
+      | exact (noSorted rfl).elim
+      | exact .keyword regular noFormat noSorted
+      | exact (regular _ rfl).elim
+      | exact (noFormat _ rfl).elim
   | nil =>
     cases positional with
     | nil =>
@@ -338,6 +350,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | list => exact .emptyList
       | tuple => exact .emptyTuple
       | zip => exact .zip ((zips_iff state [] _).mpr rfl)
+      | sorted => exact (noSorted rfl).elim
       | set => exact .setEmpty ((GoSet.Runtime.allocates_iff ..).mpr rfl)
       | setClear => exact .setClear ((GoSet.clears_iff ..).mpr rfl)
       | setPop => exact .setPop ((GoSet.pops_iff ..).mpr rfl)
@@ -374,6 +387,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           · exact .rangeThree
           · exact .rangeExtra
         | zip => exact .zip ((zips_iff state (value :: second :: rest) _).mpr rfl)
+        | sorted => exact (noSorted rfl).elim
         | enumerate =>
           cases rest with
           | nil => exact .enumerateTwo ((enumerates_iff ..).mpr rfl)
@@ -472,6 +486,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | range => exact .rangeOne
         | enumerate => exact .enumerateOne ((enumerates_iff ..).mpr rfl)
         | zip => exact .zip ((zips_iff state [value] _).mpr rfl)
+        | sorted => exact (noSorted rfl).elim
         | any => exact .any (quantifies_quantify .any true state value)
         | all => exact .all (quantifies_quantify .all false state value)
         | setAdd => exact .setAdd ((GoSet.adds_iff ..).mpr rfl)
