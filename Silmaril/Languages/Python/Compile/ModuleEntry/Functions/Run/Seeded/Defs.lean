@@ -1629,15 +1629,59 @@ def observeCapturedNativeCall (space : Namespace) (context : CallContext)
     let result := Core.Module.SeededCall.invokeObserved callee values
     (acceptObservation destination name result context.heap, context.heap)
 
-/-- Only the top-level discarded two-actual equality helper can use this
-saved-default argument bridge. Other selected descriptors and call shapes
-stay on the original nested path. Missing outer lookup precedes either path. -/
+/-- Select only a discarded equality with a nullary named actual and an
+integer literal, or a `keys()` actual and a closed, bounded text set. -/
+def capturedNestedEquality? : Core.Module.Functions.Destination → String → List Argument → Bool
+  | .discard, "___assertEqual", [.call _ [], .scalar (.literal (.int _))] => true
+  | .discard, "___assertEqual", [.attributeCall ⟨.global _, "keys"⟩ [], .setDisplay items] =>
+    decide (items.length ≤ 8) && items.all fun
+      | .element (.literal (.text value)) => decide (value.points.length ≤ 128)
+      | _ => false
+  | _, _, _ => false
+
+/-- Project the actual dictionary to the existing nested executor's namespace.
+Only exact source-name keys are visible to that executor. An unrepresentable
+binding at a visible key refuses the projection; it does not become a miss. -/
+def capturedNestedSpace (space : Namespace) (heap : Heap)
+    (object : Core.Module.Dictionary.Object) : Option Namespace := do
+  let entries ← heap.namespaceDictionaryEntries? object
+  let bindings ← entries.filterMapM fun (key, entry) => do
+    let .text text := key | return none
+    let some name := text.utf8Bytes?.bind (fun bytes => String.fromUTF8? ⟨bytes.toArray⟩) | return none
+    let value ← match entry with
+      | .buildClass => some (.builtin .buildClass)
+      | _ => (heap.readNamespaceValue entry).toOption.map seededValue
+    return some (name, value)
+  return { (applyGlobalWrites space heap) with builtins := bindings }
+
+/-- The outer lookup precedes even preparation of the nested arguments. Once
+resolved, keep the reached descriptor across the invocation of its operand. -/
+def observeCapturedNestedEquality (space : Namespace) (context : CallContext)
+    (object : Core.Module.Dictionary.Object) (name : String) (arguments : List Argument) : Effect × Heap :=
+  match capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name with
+  | .error error => (⟨.error error, [], none⟩, context.heap)
+  | .ok callee =>
+    match capturedNestedSpace space context.heap object with
+    | none => (⟨.error .unsupported, [], none⟩, context.heap)
+    | some reached =>
+      match arguments with
+      | .call inner [] :: _ =>
+        -- A lookup miss is not a settled inner invocation.
+        match reached.lookupGlobal inner with
+        | none => (⟨.error (.raised (.runtime (.nameError inner))), [], none⟩, context.heap)
+        | some _ => observeRemainingCallIn reached context .discard name callee [] arguments
+      | _ => observeRemainingCallIn reached context .discard name callee [] arguments
+
+/-- The captured adapters run only at checked sites. The noncaptured saved
+helper bridge and other nested shapes retain their original routes. -/
 def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument) : Effect × Heap :=
   if let some object := context.frameBuiltins.filter (fun _ => arguments.any Argument.isReciprocal) then
     match arguments.mapM CapturedNativeOperand.fromReciprocalArgument? with
     | some operands => observeCapturedNativeCall space context object destination name operands
     | none => (⟨.error .unsupported, [], none⟩, context.heap)
+  else if let some object := context.frameBuiltins.filter (fun _ => capturedNestedEquality? destination name arguments) then
+    observeCapturedNestedEquality space context object name arguments
   else match space.lookupGlobal name with
   | none => (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap)
   | some callee =>
