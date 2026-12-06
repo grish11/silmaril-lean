@@ -804,6 +804,31 @@ theorem protectedNullaryArityFailure_project (space : Namespace) (context : Call
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.protectedNullaryArityFailure_project
     space context checked prepared recorded resolved fixed noDefaults nullary live
 
+/-- With the recorded descriptor and actual integer, both runners use the
+same rejection rule, including structural faults. This is not a claim
+about seed-only values that cannot project into Ordinary. -/
+theorem protectedKeywordFailure_project (space : Namespace) (context : CallContext)
+    {callee : String} (keyword : String) {input : Sum String Int} {closure : Function} {value : Int}
+    (target : context.heap.lookupGlobal (callbackSession space context.heap).globals callee = some (.function closure))
+    (actual : input.elim (context.heap.lookupGlobal (callbackSession space context.heap).globals)
+      (some ∘ Core.Closure.Value.int) = some (.int value))
+    (recorded : closure ∈ context.published) :
+    protectedKeywordFailure space context callee keyword input =
+      keywordPreparationFailure (Run.prepareProtectedKeywordDiscard context.table
+        (callbackSession space context.heap) callee keyword input) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.protectedKeywordFailure_project
+    space context keyword target actual recorded
+
+theorem matchHandler_keywordStock_project (space : Namespace) (heap : Heap) (closure : Function)
+    (keyword filter : String) (kind : Option Core.Closure.ExceptionClass)
+    (visible : space.lookupGlobal filter = kind.map Value.exceptionClass) :
+    let error := Core.Closure.RuntimeError.unexpectedKeyword closure keyword
+    ((Run.matchHandler (callbackSession space heap) (.raised error) filter).mapError
+      (fun | .raised raised => ModuleFailure.raised (.runtime raised) | _ => .unsupported)) =
+        matchHandler space (.raised (.runtime error)) filter :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.matchHandler_runtimeStock_project
+    space heap (.unexpectedKeyword closure keyword) filter kind visible
+
 theorem matchHandler_arityStock_project (space : Namespace) (heap : Heap)
     (expected actual : Nat) (filter : String) (kind : Option Core.Closure.ExceptionClass)
     (visible : space.lookupGlobal filter = kind.map Value.exceptionClass) :
@@ -843,6 +868,21 @@ theorem tryCallStep_protectedArity_preparation {scope : Source.Scope} (space : N
       heap := heap.clearGlobalWrites }
     tryCallStep space context enter true none before (.flat .discard name arguments) =
       ⟨reached, .error failure⟩ := by simp [tryCallStep, failed, settleTryCall, finishGlobalWrites]
+
+/-- A failed keyword preparation settles the reached overlay but keeps all
+prior receipts and leaves the escape ledger untouched. -/
+theorem tryCallStep_keywordDiscard_preparation {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (enter : TryReached → Option ModuleFailure → ExceptionalTry.Plan (TryStep scope) →
+      ExceptionalTry.Outcome TryReached ModuleFailure)
+    (before : TryReached) (callee keyword : String) (input : Sum String Int) :
+    let current := before.namespaceIn space
+    let reached := { before with
+      globals := (applyGlobalWrites current before.heap).moduleGlobals
+      heap := before.heap.clearGlobalWrites }
+    let failed := protectedKeywordFailure current { context with heap := before.heap, escaped := before.escaped }
+      callee keyword input
+    tryCallStep space context enter true none before (.keywordDiscard callee keyword input) =
+      ⟨reached, .error failed⟩ := by simp [tryCallStep, settleTryCall, finishGlobalWrites]
 
 /-- A failed preparation does not enter the executor or issue a receipt. -/
 theorem effect_starredListAssertion_failed {scope : Source.Scope} (space : Namespace) (context : CallContext)

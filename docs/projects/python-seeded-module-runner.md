@@ -300,8 +300,11 @@ body. Ordinary resolves the live callee before reading the argument;
 only a linked exact nullary declaration can report a structured
 unexpected-keyword error here. The reached namespace feeds existing
 handler selection, with no body entry or invented exception payload.
-Seeded does not dispatch this instruction: if reached, it refuses without
-adding a receipt. No default filter or broad keyword binding is supplied.
+Seeded shares this failure-only rule for a recorded same-run function and
+an exact integer actual. Its live reads distinguish a missing name from a
+present seed-only value; structural code and capture faults remain faults.
+The settled overlay feeds the existing filter, preserving earlier receipts
+and adding none. No default filter or broad keyword binding is supplied.
 
 The rank-4 body rule accepts a message-free `assert f() == literal` with
 one named nullary call (not through a formal parameter) and a Boolean or

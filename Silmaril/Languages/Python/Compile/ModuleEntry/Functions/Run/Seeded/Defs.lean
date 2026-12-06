@@ -2080,6 +2080,33 @@ def prepareProtectedArityFailure? (space : Namespace) (context : CallContext) (n
     | _ => none
   else none
 
+def keywordPreparationFailure : Completion → ModuleFailure
+  | .raised (.unexpectedKeyword closure keyword) => .raised (.runtime (.unexpectedKeyword closure keyword))
+  | .codeFault (.missingCode key) => .directCallFault (.missingCode key)
+  | .codeFault (.layoutMismatch expected actual) => .directCallFault (.layoutMismatch expected actual)
+  | .executorFault (.danglingCell identity) => .directCallFault (.danglingCell identity)
+  | _ => .unsupported
+
+/-- Read both pure operands in order before checking the same-run ledger.
+Only an exact integer actual and the existing Ordinary exact-nullary
+rejection are admitted. No invocation or call observation is constructed. -/
+def protectedKeywordFailure (space : Namespace) (context : CallContext) (callee keyword : String)
+    (input : Sum String Int) : ModuleFailure :=
+  let read := readStarredName space context.heap
+  match read callee with
+  | .error failure => failure
+  | .ok selected =>
+    match input.elim read (fun value => .ok (some (.int value))) with
+    | .error failure => failure
+    | .ok (some (.int _)) =>
+      match selected with
+      | some (.function closure) =>
+        if closure ∈ context.published then
+          keywordPreparationFailure (rejectNullaryKeyword context.table context.heap keyword (.function closure))
+        else .unsupported
+      | _ => .unsupported
+    | .ok _ => .unsupported
+
 def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
     (enter : TryReached → Option ModuleFailure → ExceptionalTry.Plan (TryStep scope) →
       ExceptionalTry.Outcome TryReached ModuleFailure)
@@ -2131,7 +2158,11 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
   | .starredDiscard callee spread =>
     let failure := protectedStarredFailure current context callee spread
     settleTryCall before current false ⟨.error failure, [], none⟩ before.heap
-  | .keywordDiscard .. => ⟨before, .error .unsupported⟩
+  | .keywordDiscard callee keyword input =>
+    if inactiveBody && active.isNone then
+      let failure := protectedKeywordFailure current context callee keyword input
+      settleTryCall before current false ⟨.error failure, [], none⟩ before.heap
+    else ⟨before, .error .unsupported⟩
   | .flat destination name arguments =>
     let rejected := match destination with
       | .discard => if inactiveBody && active.isNone then prepareProtectedArityFailure? current context name arguments else none
