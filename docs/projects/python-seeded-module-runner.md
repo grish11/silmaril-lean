@@ -471,6 +471,39 @@ first missing `___assertEqual`. The [named-definition differential](../../script
 checks executable physical prefixes, reached effects and tuple identities,
 arity errors, ordered mismatch, and cutoff without a helper receipt.
 
+### Linked exact-integer name updates
+
+Direct statements in a function body can now use `name += rhs` and
+`name -= rhs`, where the RHS is a checked signed integer literal or live
+name. The source translation proves that the target read and subsequent
+store address the same slot (fast local, owned cell, or captured cell) or
+the same declared global. The executor reads the old target first, then
+reads the RHS, then checks both value tags with the existing exact integer
+augmentation operation. The existing store commits only on success. A
+failed read, out-of-profile tag, and fuel exhaustion remain distinct;
+any earlier successful store remains reached. Attribute and subscript
+targets, overloaded operators and updates inside control-flow suites are
+outside this rule.
+
+With the original explicit helpers, unchanged `nonlocal-function-vardef.py`,
+`nonlocal-function-vardef-shadow.py`, and `nested-nonlocal.py` complete in
+Ordinary, Finite and Seeded. Their prior intake stops were at the first
+nonlocal update (lines 5, 5, and 4). The uncaught unbound sibling really
+raises `UnboundLocalError` in CPython; the model's linked local read
+preserves that error and the prior nonlocal cell updates. The two
+`unboundlocal-augassign.py` pins catch this same error in Seeded with the
+original exception helper and class supplied; the Ordinary/Finite helper
+call still refuses. The parameterized `nonlocal-function.py` finishes in
+Ordinary/Finite but needs a separate Seeded factory-call bridge. The
+nested arithmetic actual `f() + 0` in `test-add-with-funcs.py` is also a
+separate compiler boundary. None of these changes installs helpers
+implicitly.
+
+The [linked-name differential](../../scripts/check-python-linked-name-augment.py)
+checks original bytes, physical prefixes and both helper placements, plus
+aliasing of shared cells, shadowing, reached updates, error priority,
+refusal, and cutoff against CPython 3.13.5.
+
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the
 existing name-versus-integer read or the checked named nullary call versus
