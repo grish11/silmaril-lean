@@ -2379,6 +2379,48 @@ The controls include exact corpus calls in `out` assignment wrappers,
 an unchanged shallow-copy inventory program, a wider Go bytes-key case,
 and invalid argument order.
 
+## Streaming min and max
+
+Default `min(x, key=...)` and `max(x, key=...)` use the ordinary call
+binder. One positional operand is an iterable; two or more positional
+operands are themselves the sequence, without allocating a tuple.
+No positionals faults before keyword checks. Only `key` is accepted, and
+explicit `None` is not a callable. Keywords are checked in received order,
+before acquiring the source; an empty source never calls the key.
+
+The [pinned Go implementation](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L699-L766)
+advances once, calls the key once if supplied, and immediately compares the
+new key on the left against the saved incumbent key (`<` for `min`, `>`
+for `max`). The initial item skips comparison. Later callbacks can mutate
+saved key objects: comparison reads the heap after the current callback,
+not a snapshot of either key. Only strict improvement replaces the pair.
+Success returns the actual first winning item, not its key or a copied
+container. Callback and comparison faults stop immediately, with no later
+advance or call. The live iterator guard spans the scan; the exact enclosing
+stack is restored on success, fault, or cutoff. Reached callback effects
+survive and ordinary caller-frame restoration applies.
+
+The budget is **1,024 reached items**, not a length preflight. With an
+unvisited tail, the checked scan faults before advancing item 1,025; earlier
+key or comparison faults still take precedence. It does not sort, collect
+cursor yields, measure the unchecked tail, or allocate a result container.
+The cursor uses list/tuple spines, dictionary entry spines with keys
+projected on advance, lazy ranges and string element views. Comparisons
+use the existing checked order at depth 10. Plain strings are not
+iterable. Sets, bytes and host iterators are not added by this
+contract. The primitive builtin interface without a closure interpreter
+explicitly refuses callable-key invocations; ordinary source dispatch admits
+them through `denoteUnary`.
+
+`ChoosesExtremum`, `ScansExtremum` and `Extremizes` give independent step
+rules for strict selection, immediate faults, and a cutoff with no next
+step. `scansExtremum_iff` and `extremizes_iff` identify the exact outcome,
+including state. `scan_reference` certifies input membership and
+`scan_exit_state` accounts for state changes by the last reached callback.
+`identityExtremum_state` proves the unkeyed scan leaves the entire state
+unchanged. `extremum_iterators` certifies exact stack restoration. The ordinary builtin
+agreement and lowering theorems apply to reached keys.
+
 ## Bound dictionary get and clear
 
 `get` accepts one or two positional arguments. Call preparation evaluates
@@ -2581,8 +2623,8 @@ Additional value types include bytes, sets, other iterable views and host values
 The other pinned universal
 functions are `bytes`, `dir`,
 `fail`, `float`, `getattr`, `hasattr`, `hash`, `int`,
-`max`, `min`, `print`, `reversed`, and `set`. Larger inputs to `sorted` are
-also open. The coverage guide lists the remaining methods.
+`print`, `reversed`, and `set`. Larger inputs to `sorted` and more than
+1,024 visits by `min` or `max` are also open. The coverage guide lists the remaining methods.
 [Lazy range subscript reads](starlark-functions.md#lazy-range-subscript-reads) · [Coverage obligations](starlark.md#coverage-obligations)
 
 ## Checks

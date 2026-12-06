@@ -5,6 +5,7 @@ public import Silmaril.Languages.Starlark.Functions.Expressions.Denotation.Defs
 public import Silmaril.Languages.Starlark.Functions.Expressions.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.Iteration.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Key.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Thms
 
 public section
 
@@ -118,7 +119,12 @@ theorem builtin_eq {program : Program} {available : List DeclarationId}
     {s : State} {id : Builtin} {args : Actual} {out : Outcome Value}
     (ran : InvokesWith program available calls s id args out) : denoteBuiltinWith program available bodyMeaning id args s = out := by
   cases ran with
-  | primitive notKeyed h => simp only [denoteBuiltinWith, notKeyed, (Builtins.invokes_iff_invoke ..).mp h]
+  | primitive sort extremum h => simp only [denoteBuiltinWith, sort, extremum, (Builtins.invokes_iff_invoke ..).mp h]
+  | @extremum kind input key out parsed noSort h =>
+    simp only [denoteBuiltinWith, noSort, parsed]
+    let unary := denoteUnary program available bodyMeaning key
+    exact (Builtins.extremizes_iff (key := unary) (fun _ _ _ => Iff.rfl) input s out).mp
+      (Builtins.extremizes_mono (fun _ _ _ ran => unary_sound closureEq ran) h)
   | @keyed source key reverse out keyed h =>
     simp only [denoteBuiltinWith, keyed]
     let unary := denoteUnary program available bodyMeaning key
@@ -132,7 +138,15 @@ theorem builtin_denote {program : Program} {available : List DeclarationId}
     InvokesWith program available calls s id args (denoteBuiltinWith program available bodyMeaning id args s) := by
   unfold denoteBuiltinWith
   cases h : Builtins.keyedSortArgs id args with
-  | none => exact .primitive h ((Builtins.invokes_iff_invoke ..).mpr rfl)
+  | none =>
+    cases e : Builtins.keyedExtremumArgs id args with
+    | none => exact .primitive h e ((Builtins.invokes_iff_invoke ..).mpr rfl)
+    | some parsed =>
+      obtain ⟨kind, input, key⟩ := parsed
+      refine .extremum e h ?_
+      let unary := denoteUnary program available bodyMeaning key
+      exact Builtins.extremizes_mono (fun _ _ _ eq => eq ▸ unary_complete closureComplete)
+        ((Builtins.extremizes_iff (kind := kind) (key := unary) (fun _ _ _ => Iff.rfl) input s _).mpr rfl)
   | some parsed =>
     obtain ⟨source, key, reverse⟩ := parsed
     refine .keyed h ?_

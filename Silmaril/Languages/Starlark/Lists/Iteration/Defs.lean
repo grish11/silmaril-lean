@@ -69,6 +69,7 @@ def iterationSource : Value → Meaning (Address × List Value)
 /-- An acquired collection snapshot, arithmetic range, or immutable string element view. -/
 inductive Cursor where
   | items (remaining : List Value)
+  | dictKeys (remaining : List Entry)
   | range (current step : Int) (remaining : Nat)
   | stringElems (bytes : Array UInt8) (offset : Nat)
 
@@ -77,12 +78,21 @@ def Cursor.ofRange (span : RangeValue) : Cursor :=
 
 def Cursor.remaining : Cursor → Nat
   | .items values => values.length
+  | .dictKeys rows => rows.length
   | .range _ _ count => count
   | .stringElems bytes offset => bytes.size - offset
 
+/-- Test exhaustion without a cursor step or walking a list suffix. -/
+def Cursor.exhausted : Cursor → Bool
+  | .items values => values.isEmpty
+  | .dictKeys rows => rows.isEmpty
+  | .range _ _ count => count == 0
+  | .stringElems bytes offset => bytes.size ≤ offset
+
 def Cursor.advance : Cursor → Option (Value × Cursor)
-  | .items [] | .range _ _ 0 => none
+  | .items [] | .dictKeys [] | .range _ _ 0 => none
   | .items (value :: rest) => some (value, .items rest)
+  | .dictKeys (row :: rest) => some (row.key, .dictKeys rest)
   | .range current step (count + 1) =>
     some (.scalar (.int current), .range (current + step) step count)
   | .stringElems bytes offset =>
@@ -94,6 +104,7 @@ theorem Cursor.advance_remaining {cursor next : Cursor} {value : Value}
     (step : cursor.advance = some (value, next)) : next.remaining + 1 = cursor.remaining := by
   cases cursor with
   | items values => cases values <;> simp [Cursor.advance] at step <;> simp [← step.2, Cursor.remaining]
+  | dictKeys rows => cases rows <;> simp [Cursor.advance] at step <;> simp [← step.2, Cursor.remaining]
   | range current stride count => cases count <;> simp [Cursor.advance] at step <;> simp [← step.2, Cursor.remaining]
   | stringElems bytes offset =>
     by_cases inBounds : offset < bytes.size
