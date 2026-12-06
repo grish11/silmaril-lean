@@ -192,6 +192,19 @@ where
       | .conditional _ th el => inBranch th.desc <|> (el.bind (inBranch ·.desc))
       | _ => none
 
+/-- The value-type aliases a module defines under a conditional annotation, at any depth
+(upstream's `conditional_alias`). -/
+partial def conditionalAliasNames (m : Module Loc) : List String :=
+  m.flatMap fun f => match f.desc with
+    | .conditional _ th el => inside th.desc ++ ((el.map (inside ·.desc)).getD [])
+    | _ => []
+where
+  inside (fs : Module Loc) : List String :=
+    fs.flatMap fun f => match f.desc with
+      | .typeAlias n _ => [n.desc]
+      | .conditional _ th el => inside th.desc ++ ((el.map (inside ·.desc)).getD [])
+      | _ => []
+
 /-- Upstream's configuration-form check for struct field accesses
 (`report_configuration_forms`, `Field_form`). The forms are every configuration's
 (`Lower.FieldForm`), keyed by the access's source span. An access is rejected when two
@@ -201,21 +214,42 @@ every configuration, then reads or writes another field. The same position in di
 types is accepted (the access is valid on the others, or validating the lowered module
 reports it), and so is the same type name at different positions (a type redefined per
 configuration is named, and its field resolves in each). The first rejected access in
-source order is reported.
+source order is reported, among these and upstream's other configuration forms: a
+literal (integer, float or `null`, a negated one reported whole) or a cast typed by a value
+alias defined under a conditional annotation (`Literal_form`, `Cast_form`), rejected when
+its key collects two different types.
 
 The forms are sorted by span once (stably, so each group keeps its forms' order) and
 grouped. Within a group, with `(t₀, k₀)` its first form, two forms differ in both type
 and position exactly when some form differs from the first in both, or the group has
 both a `(t₀, k)` with `k ≠ k₀` and a `(t, k₀)` with `t ≠ t₀` (`formsConflict`: linear,
 at most three scans of the group). -/
-def configurationFormError (forms : List Lower.FieldForm) : Option String :=
+def configurationFormError (forms : List Lower.FieldForm) (aliasForms : List Lower.AliasForm := []) :
+    Option String :=
   let sorted := forms.mergeSort fun a b => a.span.1 < b.span.1 || (a.span.1 == b.span.1 && a.span.2 ≤ b.span.2)
-  (sorted.splitBy (·.span == ·.span)).findSome? fun
+  let field : Option ((Nat × Nat) × String) := (sorted.splitBy (·.span == ·.span)).findSome? fun
     | f :: rest =>
       if formsConflict f rest then
-        some s!"{f.span.1}-{f.span.2}: The field `{f.field}` is at a different position in the struct types this value has under different conditional annotations, so this access has no single WebAssembly form."
+        some (f.span, s!"{f.span.1}-{f.span.2}: The field `{f.field}` is at a different position in the struct types this value has under different conditional annotations, so this access has no single WebAssembly form.")
       else none
     | [] => none
+  let earlier (a b : Nat × Nat) : Bool := a.1 < b.1 || (a.1 == b.1 && a.2 ≤ b.2)
+  -- Literals and casts typed by a conditional alias: rejected when their key collects two
+  -- types, reported at the earliest span recorded for it (a negated literal whole).
+  let asorted := aliasForms.mergeSort fun a b => earlier a.span b.span
+  let aliasErrs : List ((Nat × Nat) × String) := (asorted.splitBy (·.span == ·.span)).filterMap fun
+    | f :: rest =>
+      if rest.any (·.typ != f.typ) then
+        let at_ := rest.foldl (fun a g => if earlier g.at_ a then g.at_ else a) f.at_
+        some (at_, if f.cast
+          then s!"{at_.1}-{at_.2}: This cast to the type alias `{f.aliasName}` has no single WebAssembly form: the alias stands for different types under a conditional annotation."
+          else s!"{at_.1}-{at_.2}: This literal takes the type of the type alias `{f.aliasName}` and has no single WebAssembly form: the alias stands for different types under a conditional annotation.")
+      else none
+    | [] => none
+  let all := field.toList ++ aliasErrs
+  (all.foldl (fun (acc : Option ((Nat × Nat) × String)) e => match acc with
+    | some a => if earlier a.1 e.1 then some a else some e
+    | none => some e) none).map (·.2)
 where
   /-- Whether a group (first form `f`, then `rest`) has two forms differing in both type
   and position: linear, at most three scans of `rest`. -/
@@ -249,18 +283,23 @@ def checkConfigurations (o : Options) (m : Module Loc) :
   -- Each distinct specialization's forms, once (a repeated one adds no new pair), one
   -- batch per specialization, latest first; flattened once, in order.
   let mut batches : List (List Lower.FieldForm) := []
+  let mut aliasBatches : List (List Lower.AliasForm) := []
+  let conditionalAliases := conditionalAliasNames m
   for ρ in configs do
     -- A non-empty environment makes `specialize` evaluate the now constant conditions.
     let mc ← (specialize [("<configuration>", .bool true)] (Conditions.apply vars ρ m)).mapError .specialize
     let t ← match seen.lookup mc with
       | some t => pure t
       | none => do
-        let (t, _, _, fs) ← (Lower.lowerModuleAll mc { moduleOptions o with collectForms := true }).mapError classify
+        let (t, _, _, fs, as) ← (Lower.lowerModuleAll mc
+          { moduleOptions o with collectForms := true, conditionalAliases }).mapError classify
         seen := (mc, t) :: seen
         batches := fs :: batches
+        aliasBatches := as :: aliasBatches
         pure t
     out := out ++ [(ρ, t)]
-  if let some msg := configurationFormError batches.reverse.flatten then throw (.typing msg)
+  if let some msg := configurationFormError batches.reverse.flatten aliasBatches.reverse.flatten then
+    throw (.typing msg)
   return (vars, out)
 
 /-! ## The stitched output, validated per configuration

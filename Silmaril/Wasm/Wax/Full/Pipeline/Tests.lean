@@ -343,9 +343,13 @@ def undecided {α : Type} (detail : String) (r : Except Error α) (planned : Boo
 #guard undecided "function 1: type mismatch" (compileWat {} .wax
     ("#[if(t = \"x\")]\n{ fn h() -> i64 { 1; } }\n#[else]\n{ fn h() -> i32 { 1; } }\n" ++
      "#[export = \"f\"]\nfn f() -> i32 { let x = h(); 0; }\n").toUTF8) (planned := false)
--- An alias standing for different types under a literal of that alias: the same gap.
-#guard undecided "function 0: type mismatch" (compileWat {} .wax
-    "#[if(p)]\n{ type word = i64; }\n#[else]\n{ type word = i32; }\nfn f(n: word) -> word { n + 1; }\n".toUTF8)
+-- An alias standing for different types under a literal of that alias: no longer a gap.
+-- The literal `1` takes `word`, which is `i64` or `i32`, so it has no single form; upstream
+-- rejects it at 5:29 (byte 87), and so does the configuration-form check.
+#guard match compileWat {} .wax
+    "#[if(p)]\n{ type word = i64; }\n#[else]\n{ type word = i32; }\nfn f(n: word) -> word { n + 1; }\n".toUTF8 with
+  | .error (.typing m) => m == "87-88: This literal takes the type of the type alias `word` and has no single WebAssembly form: the alias stands for different types under a conditional annotation."
+  | _ => false
 -- A configuration that fails on its own is rejected, decisively: `m.size()` is `i64`
 -- under `p`, returned as `i32`.
 #guard [compileWat {} .wax, compileWat {} .plain].all fun c =>
@@ -1120,5 +1124,46 @@ def formTypes : String := "type s1 = open { f: i32 };\ntype s2: s1 = { a: i32, f
 -- a configuration's own type error comes first, as upstream reports it.
 #guard formVerdict (formTypes ++ "fn get() -> i32 { return make().f; }\n#[if(not(p))] { fn bad() -> i32 { return 1.5; } }\n") ==
   some "243-253: type mismatch"
+
+-- Conditional-alias literals and casts (upstream's `Literal_form`, `Cast_form`), in the
+-- same check: forms keyed by span, rejected when one key collects two types, reported at
+-- the earliest span recorded (a negated literal whole), in source order with the field
+-- forms.
+def af (sp at_ : Nat × Nat) (cast : Bool) (t : ValType) : Lower.AliasForm :=
+  { span := sp, at_ := at_, cast, aliasName := "n", typ := t }
+def litMsg (sp : String) : String := sp ++ ": This literal takes the type of the type alias `n` and has no single WebAssembly form: the alias stands for different types under a conditional annotation."
+def castMsg (sp : String) : String := sp ++ ": This cast to the type alias `n` has no single WebAssembly form: the alias stands for different types under a conditional annotation."
+#guard configurationFormError [] [af (5, 6) (4, 6) false .i64, af (5, 6) (4, 6) false .i32] == some (litMsg "4-6")
+#guard configurationFormError [] [af (5, 6) (5, 6) false .i64, af (5, 6) (4, 6) false .i32] == some (litMsg "4-6")
+#guard configurationFormError [] [af (5, 9) (5, 9) true .i64, af (5, 9) (5, 9) true .i32] == some (castMsg "5-9")
+-- One type in every configuration, or two types under different keys: accepted.
+#guard configurationFormError [] [af (5, 6) (5, 6) false .i32, af (5, 6) (5, 6) false .i32] == none
+#guard configurationFormError [] [af (5, 6) (5, 6) false .i64, af (7, 8) (7, 8) false .i32] == none
+-- Across kinds, the earliest in source order (as upstream sorts its report).
+#guard configurationFormError [ff (9, 12) "s1" 0, ff (9, 12) "s2" 1] [af (3, 4) (3, 4) false .i64, af (3, 4) (3, 4) false .i32] ==
+  some (litMsg "3-4")
+#guard configurationFormError [ff (3, 5) "s1" 0, ff (3, 5) "s2" 1] [af (9, 10) (9, 10) false .i64, af (9, 10) (9, 10) false .i32] ==
+  some (formMsg "3-5")
+
+-- The aliases defined under a conditional annotation, at any depth; a top-level alias is
+-- not one.
+#guard (match frontEndString {} ("type t = i32;\n#[if(p)] { type n = i64; #[if(q)] { type m = f32; } }\n" ++
+    "#[else] { type n = i32; }\n") with
+  | .ok m => conditionalAliasNames m == ["n", "m", "n"]
+  | .error _ => false)
+
+-- Sources, with `wax` v0.3.0's verdicts (`stitch.py` pins upstream's `type-alias.t`
+-- fixtures): a literal and a field access in one module, reported in source order;
+def aliasTypes : String := "#[if(p)] { type n = i64; }\n#[else] { type n = i32; }\n"
+#guard formVerdict (aliasTypes ++ "fn early() { _: n = 1; }\n" ++ formTypes ++ "fn get() -> i32 { return make().f; }\n") ==
+  some (litMsg "73-74")
+-- a cast to the alias of a value already of the alias's type is the identity, not a form
+-- (upstream accepts it; here the combined lowering is still unsupported, as before);
+#guard match compileWat {} .wax ("#[if(p)] { type r = &?extern; }\n#[else] { type r = &?any; }\n" ++
+    "fn f(x: r) { let v = x as r; }\n").toUTF8 with
+  | .error (.unsupported "module" _) => true
+  | _ => false
+-- an alias defined under a conditional but used by no literal or cast: accepted.
+#guard formVerdict (aliasTypes ++ "fn f() -> i32 { return 1; }\n") == some "accept"
 
 end Silmaril.Wasm.Wax.Full.Pipeline.Tests
