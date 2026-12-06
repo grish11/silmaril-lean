@@ -90,4 +90,30 @@ abbrev aliasA {t : Tm Empty Sig 1} (d : Derivation Sig Γ₀ Δa t N) :
 /-- The opaque leaf making `reqQ`'s requests behind the alias. -/
 abbrev leafQ (l m : Lv) : KT Δa := .leaf (aliasA (reqQ l m).termDer)
 
+/-! ## Two exits of the same payload type, packed
+
+The packed encodings of two-exit code with both exits of type `()` (in the
+nested sum `() + (() + empty)`, exit order): `exitT l` returns the request
+`s_l(a)` at exit `0` when `test(a)` holds and `a` at exit `1` otherwise;
+`exitS l` swaps the two exits. -/
+
+/-- The packed exit type of two `()` exits. -/
+abbrev exitTy : Ty Unit := .coprod N (.coprod N .empty)
+
+/-- `case test(a) of inl _ => inl s_l(a) | inr _ => inr (inl a)`. -/
+abbrev exitT (l : Lv) : Tm Empty Sig 1 :=
+  .case (.op TSig.test (.bv 0)) (.inl (.op (TSig.eprim false l : Sig) (.bv 1))) (.inr (.inl (.bv 1)))
+
+/-- `case test(a) of inl _ => inr (inl s_l(a)) | inr _ => inl a`. -/
+abbrev exitS (l : Lv) : Tm Empty Sig 1 :=
+  .case (.op TSig.test (.bv 0)) (.inr (.inl (.op (TSig.eprim false l : Sig) (.bv 1)))) (.inl (.bv 1))
+
+abbrev dExitT (l : Lv) : Derivation Sig Γ₀ Δa (exitT l) exitTy :=
+  .case (A := .unit) (B := .unit) (.op (f := TSig.test) (.bv (ι := 0)))
+    (.inl (.op (f := (TSig.eprim false l : Sig)) (.bv (ι := 1)))) (.inr (.inl (.bv (ι := 1))))
+
+abbrev dExitS (l : Lv) : Derivation Sig Γ₀ Δa (exitS l) exitTy :=
+  .case (A := .unit) (B := .unit) (.op (f := TSig.test) (.bv (ι := 0)))
+    (.inr (.inl (.op (f := (TSig.eprim false l : Sig)) (.bv (ι := 1))))) (.inl (.bv (ι := 1)))
+
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTestKTreeReqExample
