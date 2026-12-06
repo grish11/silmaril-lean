@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Defs
 import Silmaril.Languages.Python.Core.Closure.Finite.Executor.Thms
+import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.CallbackPublication
 
 public section
 namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedCallback
@@ -53,6 +54,21 @@ theorem cutoffSuspends {scope : Source.Scope} (session : Session) (selected : Se
     (rest : List (Instruction scope)) :
     settleCallback session selected (.ordinary (.delivering heap stack result)) rest =
       .selectedCallback session selected (.ordinary (.delivering heap stack result)) rest := rfl
+
+theorem selection_keeps_publication (lookup : String → Except Stop Value) (table : CodeTable)
+    (publication : Function) (site : Site) (diagnostic : Option String) (selected : Selected)
+    (checked : select lookup table publication site diagnostic = .ok selected) :
+    selected.closure = publication ∧ selected.callback = site.callback :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.CallbackPublication.selection_keeps_publication
+    lookup table publication site diagnostic selected checked
+
+theorem seeded_keeps_publication (space : Core.Module.SeededCall.Namespace)
+    (globals : Core.Closure.Executor.GlobalLookup) (witness next : Seeded.AdjacentPublication)
+    (outer : String) (selected : Selected) (state : Core.Closure.Executor.State)
+    (kept : (Seeded.settleAdjacentCallback space globals witness outer selected state).retained = some next) :
+    next = witness ∧ selected.retainsPublication globals state = true :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.CallbackPublication.seeded_keeps_publication
+    space globals witness next outer selected state kept
 
 /-- The write log is the unreplayed log at terminal delivery, not the
 always-cleared log of the next module session. -/
