@@ -18,7 +18,7 @@ open Silmaril.Languages.Python.Core.Closure.Finite
 open Silmaril.Languages.Python.Core.Closure.Finite.Executor
 open Silmaril.Languages.Python.Core.Closure.Executor
   (Continuation Event GlobalLookup MetadataFailure MetadataField Stack Operand NameRead PreparedArgument Preparation LocalModuleRead loadedLocalModule? coldLoad
-    evalCallIn evalCallWith evalPreparedCall evalPreparedWith prepareArguments prepareCall invokePrepared withHeap readHeap
+    evalCallIn evalCallWith evalPreparedCall evalPreparedWith evalTupleLen prepareArguments prepareCall invokePrepared withHeap readHeap
     callLinkedClass prepareLinkedClass initializerCaller prepareIntNew intNewCaller finishIntNew
     evalClassPartWith expandClassStar evalClassWith afterClass evalFixedClassWith afterFixedClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
@@ -679,6 +679,12 @@ private theorem evalPreparedWith_project {layout : Layout} (globals : GlobalLook
   | error => rfl
   | ok inputs reached => exact agrees reached inputs.1 inputs.2
 
+theorem evalTupleLen_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (callee actual : NameRead layout) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (evalTupleLen preparation globals frame callee actual heap) =
+      evalTupleLen Preparation.ordinary globals frame callee actual heap.project :=
+  evalPreparedWith_project globals frame callee [.name actual] heap (fun reached _ _ => withHeap_project reached _)
+
 private theorem allocateTrackedTuple_project (heap : HeapTable)
     (items : List Core.Module.TupleDispatch.Element) (origin : Bool) :
     Try.mapReached HeapTable.project (allocateTrackedTuple preparation heap origin items) =
@@ -710,6 +716,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
       · rfl
   | preparedCall callee arguments =>
     exact evalPreparedWith_project globals frame callee arguments heap invokePrepared_project
+  | tupleLen callee actual => exact evalTupleLen_project globals frame callee actual heap
   | classTest callee subject expected =>
     exact evalPreparedWith_project globals frame callee (subject :: expected) heap
       (fun reached _ _ => withHeap_project reached _)

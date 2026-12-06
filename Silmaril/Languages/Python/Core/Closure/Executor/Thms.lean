@@ -43,6 +43,28 @@ theorem defined_call_argument_error {table : CodeTable} {globals : GlobalLookup}
       none (.delivering reached stack (.error error)) :=
   .callError (.argumentError resolved failed)
 
+theorem evalTupleLen_calleeError {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    {layout : Layout} (frame : Frame layout) (callee actual : NameRead layout) (heap : H)
+    (failure : Failure) (read : callee.evalIn globals (ops.project heap) frame = .error failure) :
+    evalTupleLen ops globals frame callee actual heap = .error failure heap := by
+  simp [evalTupleLen, evalPreparedWith, prepareCall, readHeap, withHeap, read]
+
+theorem evalTupleLen_actualError {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    {layout : Layout} (frame : Frame layout) (callee actual : NameRead layout) (heap : H)
+    (saved : Value) (failure : Failure) (read : callee.evalIn globals (ops.project heap) frame = .ok saved)
+    (input : actual.evalIn globals (ops.project heap) frame = .error failure) :
+    evalTupleLen ops globals frame callee actual heap = .error failure heap := by
+  simp [evalTupleLen, evalPreparedWith, prepareCall, prepareArguments, PreparedArgument.evalWith,
+    readHeap, withHeap, read, input]
+
+theorem evalTupleLen_values {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    {layout : Layout} (frame : Frame layout) (callee actual : NameRead layout) (heap : H)
+    (saved value : Value) (read : callee.evalIn globals (ops.project heap) frame = .ok saved)
+    (input : actual.evalIn globals (ops.project heap) frame = .ok value) :
+    evalTupleLen ops globals frame callee actual heap = withHeap heap (invokeTupleLen (ops.project heap) saved [value]) := by
+  simp [evalTupleLen, evalPreparedWith, prepareCall, prepareArguments, PreparedArgument.evalWith,
+    readHeap, withHeap, read, input]
+
 theorem tupleIndex_receiverError {H : Type} (ops : Preparation H) (globals : GlobalLookup)
     {layout : Layout} (frame : Frame layout) (receiver index : Operand layout)
     (before reached : H) (error : Failure) (left : receiver.evalWith ops globals frame before = .error error reached) :

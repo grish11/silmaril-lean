@@ -27,6 +27,12 @@ theorem tupleIndex_project {layout : Layout} (globals : GlobalLookup) (frame : F
         globals heap.project frame :=
   Proofs.Languages.Python.Core.Closure.Finite.Executor.tupleIndex_project globals frame receiver index heap
 
+theorem evalTupleLen_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (callee actual : Closure.Executor.NameRead layout) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (Closure.Executor.evalTupleLen preparation globals frame callee actual heap) =
+      Closure.Executor.evalTupleLen .ordinary globals frame callee actual heap.project :=
+  Proofs.Languages.Python.Core.Closure.Finite.Executor.evalTupleLen_project globals frame callee actual heap
+
 theorem advanceWith_project (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Builder)
     (source : State) :
     (advanceWith rows globals builder source).map Transition.project =
