@@ -910,6 +910,222 @@ def allForms : List (InstrDesc Loc) := [
   (elabChecked? G (dispatch G) ⟨.i32, none⟩ (e d)).isSome ==
     (construct? G (dispatch G) (some ⟨.i32, none⟩) (e d)).isSome
 
+/-! ## Stack holes in struct literals (`Elab.GC.structHoles`; fixtures `tests/wax-full/gc/holes`)
+
+A struct literal's holes take their values in the **declared** field order, as upstream
+types and emits the fields, and an emitted field (or pun) declared before a hole is
+rejected. These bodies run through the shared `elabFuncWith` (its `seqWith` binds the
+statement's holes) and the lowering. `holes.sh` checks each case against wax v0.3.0: the
+accepted ones give byte-identical binaries, the rejected ones are rejected by both.
+
+The remaining false rejection is pinned last: `seqWith`'s shared `before_hole` check runs in
+source order before the type is known. -/
+
+def holeT (s : String) : Ident := id s
+/-- A hole at its own source location (`seqWith` binds holes by location). -/
+def hh (n : Nat) : Instr Loc := .mk .hole ⟨1000 + n, 1001 + n⟩ {}
+def fv (n : String) (v : Instr Loc) : Ident × Option (Instr Loc) := (id n, some v)
+def pn (n : String) : Ident × Option (Instr Loc) := (id n, none)
+def lit (t : Option String) (fs : List (Ident × Option (Instr Loc))) : Instr Loc :=
+  e (.struct (t.map id) fs)
+def flt (s : String) : Instr Loc := e (.float s)
+def as64 (v : Instr Loc) : Instr Loc := e (.cast v (.valtype .i64))
+
+def holeRecs : List RecType := [
+  def1 "S" (.struct [fld "x" false (.value .i32), fld "y" false (.value .f64)]),
+  def1 "P" (.struct [fld "a" false (.value .i32), fld "b" false (.value .i32)]),
+  def1 "Q" (.struct [fld "c" false (.value .i32), fld "d" false (.value .i64)]),
+  def1 "A" (.struct [fld "m" false (.value .i32), fld "n" false (.value .i64)]),
+  def1 "B" (.struct [fld "n" false (.value .i64), fld "m" false (.value .i32)]),
+  def1 "In" (.struct [fld "p" false (.value .i32), fld "q" false (.value .f32)]),
+  def1 "Out" (.struct [fld "j" false (.value .i64), fld "i" false (.value (tref "In"))]),
+  def1 "Out2" (.struct [fld "i" false (.value (tref "In")), fld "j" false (.value .i64)]),
+  def1 "Y" (.struct [fld "y" false (.value .i32), fld "x" false (.value .i32)]),
+  def1 "Out3" (.struct [fld "j" false (.value .i64), fld "k" false (.value .i32),
+    fld "i" false (.value (tref "In"))])]
+def GH : GCEnv := { types := TypeTable.ofRecTypes holeRecs }
+
+def showH : TInstr → String
+  | .const (.f64 s) => "f64.const " ++ s | .const (.f32 s) => "f32.const " ++ s
+  | .binOp (.i32 .add) => "i32.add" | .binOp (.i32 .sub) => "i32.sub"
+  | i => showI i
+
+/-- A function body through the shared `elabFuncWith` (holes bound by `seqWith`). -/
+def seqRun (params : List (String × ValType)) (results : List ValType) (body : List (Instr Loc))
+    (G : GCEnv := GH) : Except Diag (List TypedInstr × Store) :=
+  Elab.run {} (elabFuncWith (cfgFor G) (params.map fun (n, t) => (some (id n), t)) results body l)
+
+def compileSeq (params : List (String × ValType)) (results : List ValType) (body : List (Instr Loc))
+    (G : GCEnv := GH) : String :=
+  match seqRun params results body G with
+  | .error d => "elab error: " ++ d.message
+  | .ok (typed, store) =>
+    let st0 : LState := params.foldl (fun s (n, _) =>
+      let (w, ns) := s.ns.add n; { s with ns, locals := (n, w) :: s.locals }) {}
+    match ((typed.mapM (lowerD L)).run ⟨store, infoOf G.types⟩).run st0 with
+    | .ok (code, _) => "; ".intercalate (code.flatten.map showH)
+    | .error m => "lower error: " ++ m
+
+def rejectsSeq (params : List (String × ValType)) (results : List ValType) (body : List (Instr Loc))
+    (msg : String) (G : GCEnv := GH) : Bool :=
+  compileSeq params results body G == "elab error: " ++ msg
+
+def beforeHoleMsg : String := "This expression occurs before a hole `_`."
+
+-- `reorder`: two holes of distinct types written in reverse order (`x : i32` takes `1`).
+#guard compileSeq [] [tref "S"] [int "1", flt "2.0", let1 "s" none (lit (some "S") [fv "y" (hh 4), fv "x" (hh 5)]),
+    get "s"] == "i32.const 1; f64.const 2.0; struct.new $S; local.set $s; local.get $s"
+-- `mismatch`: the same literal with the values swapped is a type error (it was accepted, and
+-- lowered to an ill-typed `struct.new`).
+#guard rejectsSeq [] [tref "S"] [flt "2.0", int "1", let1 "s" none (lit (some "S") [fv "y" (hh 6), fv "x" (hh 7)]),
+    get "s"] "type mismatch"
+-- `inferred`: the type from the field set.
+#guard compileSeq [] [tref "Q"] [int "1", as64 (int "2"), let1 "q" none (lit none [fv "d" (hh 8), fv "c" (hh 9)]),
+    get "q"] == "i32.const 1; i64.const 2; struct.new $Q; local.set $q; local.get $q"
+#guard rejectsSeq [] [tref "Q"] [as64 (int "2"), int "1", let1 "q" none (lit none [fv "d" (hh 10), fv "c" (hh 11)]),
+    get "q"] "type mismatch"
+-- `expected_a`/`expected_b`: an ambiguous field set takes the annotation's declared order.
+#guard compileSeq [] [tref "A"] [int "1", as64 (int "2"),
+    let1 "s" (some (tref "A")) (lit none [fv "n" (hh 12), fv "m" (hh 13)]), get "s"] ==
+  "i32.const 1; i64.const 2; struct.new $A; local.set $s; local.get $s"
+#guard rejectsSeq [] [tref "A"] [as64 (int "2"), int "1",
+    let1 "s" (some (tref "A")) (lit none [fv "n" (hh 14), fv "m" (hh 15)]), get "s"] "type mismatch"
+#guard compileSeq [] [tref "B"] [as64 (int "2"), int "1",
+    let1 "s" (some (tref "B")) (lit none [fv "n" (hh 16), fv "m" (hh 17)]), get "s"] ==
+  "i64.const 2; i32.const 1; struct.new $B; local.set $s; local.get $s"
+-- `nested`: an inner literal reordered inside an outer one (`j` 3, `p` 1, `q` 2.5).
+#guard compileSeq [] [tref "Out"] [as64 (int "3"), int "1", cast (flt "2.5") .f32,
+    let1 "o" none (lit (some "Out") [fv "j" (hh 18), fv "i" (lit (some "In") [fv "q" (hh 19), fv "p" (hh 20)])]), get "o"] ==
+  "i64.const 3; i32.const 1; f32.const 2.5; struct.new $In; struct.new $Out; local.set $o; local.get $o"
+-- `in_order`, `pun_after`: source order equal to the declared one, a pun after the hole.
+#guard compileSeq [] [tref "P"] [int "1", int "2", lit (some "P") [fv "a" (hh 22), fv "b" (hh 23)]] ==
+  "i32.const 1; i32.const 2; struct.new $P"
+#guard compileSeq [("b", .i32)] [tref "P"] [int "1", lit (some "P") [pn "b", fv "a" (hh 24)]] ==
+  "i32.const 1; local.get $b; struct.new $P"
+-- `sibling`: a hole of the statement outside the struct keeps the deepest value.
+#guard compileSeq [] [.i32] [int "5", int "1", int "2",
+    e (.binOp ⟨.add, l⟩ (hh 26) (e (.structGet (lit (some "P") [fv "b" (hh 27), fv "a" (hh 28)]) (id "a"))))] ==
+  "i32.const 5; i32.const 1; i32.const 2; struct.new $P; struct.get $P $a; i32.add"
+
+/-- The stack-value cell a field's hole of the trailing literal was bound to, and the cells of
+the body's leading statements: `values` checks that `a` takes `10` and `b` takes `20`. -/
+def holeCells (body : List (Instr Loc)) (fields : List String) : Option (List Bool) :=
+  match seqRun [] [tref "P"] body with
+  | .error _ => none
+  | .ok (typed, store) =>
+    let leading := (typed.take 2).filterMap fun t => t.info.cells[0]?
+    match typed.getLast? with
+    | some (.mk (.struct _ fs) _ _) => some <| fields.zipIdx.map fun (f, k) =>
+        match fs.find? (·.1.desc == f), leading[k]? with
+        | some (_, some (.mk .hole a _)), some c =>
+          match a.cells[0]? with
+          | some h => store.find h == store.find c
+          | none => false
+        | _, _ => false
+    | _ => none
+
+-- `values`: two holes of one type with distinct values, written in reverse.
+#guard holeCells [int "10", int "20", lit (some "P") [fv "b" (hh 30), fv "a" (hh 31)]] ["a", "b"] == some [true, true]
+#guard holeCells [int "10", int "20", lit (some "P") [fv "a" (hh 32), fv "b" (hh 33)]] ["a", "b"] == some [true, true]
+
+/-! `both_reversed`: the enclosing fields (`k`, `j`) and the nested ones (`q`, `p`) are both
+written in reverse, after a statement hole. In declared order the values are `_` 5, `j` 3,
+`k` 4, `p` 1, `q` 2.5. `k` and `p` share a type, so a wrong grouping (permuting the outer
+fields' cells across the nested run, or the nested ones across the outer) still type-checks:
+`bothCells` checks the cell each hole is bound to. -/
+
+def bothBody (vals : List (Instr Loc)) : List (Instr Loc) :=
+  vals ++ [e (.binOp ⟨.add, l⟩ (hh 100) (e (.structGet (lit (some "Out3")
+    [fv "k" (hh 101), fv "j" (hh 102), fv "i" (lit (some "In") [fv "q" (hh 103), fv "p" (hh 104)])]) (id "k"))))]
+def bothVals : List (Instr Loc) := [int "5", as64 (int "3"), int "4", int "1", cast (flt "2.5") .f32]
+
+#guard compileSeq [] [.i32] (bothBody bothVals) ==
+  "i32.const 5; i64.const 3; i32.const 4; i32.const 1; f32.const 2.5; struct.new $In; struct.new $Out3; " ++
+  "struct.get $Out3 $k; i32.add"
+-- `both_reversed_mismatch` (`rejects.txt`): `j` (i64) and `k` (i32) swapped on the stack.
+#guard rejectsSeq [] [.i32] (bothBody [int "5", int "4", as64 (int "3"), int "1", cast (flt "2.5") .f32])
+  "type mismatch"
+
+/-- The holes of a typed tree with the cells they were bound to. -/
+partial def typedHoles : TypedInstr → List (Loc × Cell)
+  | .mk .hole a _ => (a.cells[0]?.map fun c => [(a.loc, c)]).getD []
+  | .mk (.binOp _ x y) _ _ => typedHoles x ++ typedHoles y
+  | .mk (.structGet x _) _ _ => typedHoles x
+  | .mk (.struct _ fs) _ _ => fs.flatMap fun (_, v) => match v with
+    | some v => typedHoles v
+    | none => []
+  | _ => []
+
+/-- For `both_reversed`: whether each hole (by its location, in the order `_`, `j`, `k`, `p`,
+`q`) is bound to the cell of the corresponding leading statement. -/
+def bothCells : Option (List Bool) :=
+  match seqRun [] [.i32] (bothBody bothVals) with
+  | .error _ => none
+  | .ok (typed, store) =>
+    let leading := (typed.take 5).filterMap fun t => t.info.cells[0]?
+    let hs := match typed.getLast? with
+      | some t => typedHoles t
+      | none => []
+    some <| [100, 102, 101, 104, 103].zipIdx.map fun (n, k) =>
+      match hs.lookup ⟨1000 + n, 1001 + n⟩, leading[k]? with
+      | some h, some c => store.find h == store.find c
+      | _, _ => false
+
+#guard bothCells == some [true, true, true, true, true]
+
+-- Rejected, as the reference rejects them (`rejects.txt`).
+-- `value_before`, the pinned upstream `holes.t/bad3`: `x: 1` is emitted before `y`'s hole.
+#guard rejectsSeq [] [tref "P"] [int "1", lit (some "P") [fv "b" (hh 35), fv "a" (int "1")]] beforeHoleMsg
+-- `field_expr_before`: the hole inside a field expression.
+#guard rejectsSeq [] [tref "P"] [int "1", lit (some "P") [fv "b" (e (.binOp ⟨.add, l⟩ (hh 37) (int "1"))), fv "a" (int "3")]]
+  beforeHoleMsg
+-- `pun_before`, `pun_before_written_first`: a pun declared before the hole.
+#guard rejectsSeq [("a", .i32)] [tref "P"] [int "1", lit (some "P") [fv "b" (hh 39), pn "a"]] beforeHoleMsg
+#guard rejectsSeq [("a", .i32)] [tref "P"] [int "1", lit (some "P") [pn "a", fv "b" (hh 40)]] beforeHoleMsg
+-- `nested_before`: an inner literal (emitted) declared before the outer hole.
+#guard rejectsSeq [] [tref "Out2"] [int "1", as64 (int "3"),
+    lit (some "Out2") [fv "j" (hh 42), fv "i" (lit (some "In") [fv "p" (hh 43), fv "q" (cast (flt "1.0") .f32)])]]
+  beforeHoleMsg
+
+-- Malformed literals keep their own errors: nothing is reordered or checked first.
+#guard rejectsSeq [] [tref "P"] [int "1", int "2", lit (some "P") [fv "b" (hh 44), fv "b" (hh 45)]] "missing field `a`"
+#guard rejectsSeq [] [tref "P"] [int "1", lit (some "P") [fv "b" (hh 46)]] "missing field `a`"
+#guard rejectsSeq [] [tref "P"] [int "1", int "2", int "3", lit (some "P") [fv "b" (hh 47), fv "a" (hh 48), fv "z" (hh 49)]]
+  "the struct provides 3 fields, its type has 2"
+
+-- The remaining false rejection (`known.txt`): the reference accepts this, since `y` (the hole)
+-- is declared first, but the shared source-order check in `seqWith` rejects it before the
+-- struct type is resolved. Pinned so that a fix of the shared check shows up here.
+#guard rejectsSeq [] [tref "Y"] [int "1", lit (some "Y") [fv "x" (int "2"), fv "y" (hh 51)]] beforeHoleMsg
+
+/-! ### Descriptor allocations (`holes_desc.wax`)
+
+The descriptor is elaborated first and takes its own holes; only the fields' holes are
+reordered, and the descriptor's hole keeps the last value (it is emitted last). -/
+
+def holeDescRecs : List RecType := [
+  grp [("o", sub (.struct [fld "x" false (.value .i32), fld "y" false (.value .f64)]) (desc := some "od")),
+       ("od", sub (.struct []) (descr := some "o"))],
+  grp [("o2", sub (.struct [fld "x" false (.value .i32), fld "y" false (.value .i32)]) (desc := some "od2")),
+       ("od2", sub (.struct []) (descr := some "o2"))]]
+def GHD : GCEnv := { types := TypeTable.ofRecTypes holeDescRecs, customDescriptors := true }
+def sd (d : Instr Loc) (fs : List (Ident × Option (Instr Loc))) : Instr Loc := e (.structDesc d fs)
+
+-- `fields`: the fields reordered, the descriptor a value.
+#guard compileSeq [("d", xref "od")] [tref "o"] [int "1", flt "2.5", sd (get "d") [fv "y" (hh 53), fv "x" (hh 54)]]
+    (G := GHD) == "i32.const 1; f64.const 2.5; local.get $d; struct.new_desc $o"
+-- `desc_hole`: the descriptor's hole takes the last value, the fields the two before it.
+#guard compileSeq [("d", xref "od")] [tref "o"] [int "1", flt "2.5", get "d", sd (hh 56) [fv "y" (hh 57), fv "x" (hh 58)]]
+    (G := GHD) == "i32.const 1; f64.const 2.5; local.get $d; struct.new_desc $o"
+-- `desc_mismatch`, `desc_value_before`, `desc_pun_before_hole`.
+#guard rejectsSeq [("d", xref "od")] [tref "o"] [flt "2.5", int "1", sd (get "d") [fv "y" (hh 59), fv "x" (hh 60)]]
+  "type mismatch" (G := GHD)
+#guard rejectsSeq [("d", xref "od2")] [tref "o2"] [int "1", sd (get "d") [fv "y" (hh 61), fv "x" (int "3")]]
+  beforeHoleMsg (G := GHD)
+#guard rejectsSeq [("d", xref "od2"), ("x", .i32), ("y", .i32)] [tref "o2"] [get "d", sd (hh 62) [pn "x", pn "y"]]
+  beforeHoleMsg (G := GHD)
+
+
 end
 
 end Silmaril.Wasm.Wax.Full.Lower.GC.Tests
