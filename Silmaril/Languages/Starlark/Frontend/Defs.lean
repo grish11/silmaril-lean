@@ -732,12 +732,16 @@ private def parseModuleTokens (tokens : List Token) : Except Diagnostic ParsedMo
   return ⟨statements⟩
 
 /-- Parse decoded scalar module text, retaining top-level statement spans. -/
-def parseModule (source : String) : Except Diagnostic ParsedModule := do
-  parseModuleTokens (← lex source)
+def parseModuleWith (profile : IdentifierProfile) (source : String) : Except Diagnostic ParsedModule := do
+  parseModuleTokens (← lexWith profile source)
+
+def parseModule (source : String) : Except Diagnostic ParsedModule := parseModuleWith .legacy source
 
 /-- Parse original UTF-8 file bytes with the same spans and grammar. -/
-def parseModuleUtf8 (source : ByteArray) : Except Diagnostic ParsedModule := do
-  parseModuleTokens (← lexUtf8 source)
+def parseModuleUtf8With (profile : IdentifierProfile) (source : ByteArray) : Except Diagnostic ParsedModule := do
+  parseModuleTokens (← lexUtf8With profile source)
+
+def parseModuleUtf8 (source : ByteArray) : Except Diagnostic ParsedModule := parseModuleUtf8With .legacy source
 
 private def parseLocatedExpr (exprFuel : Nat) (s : Stream) :
     Except Diagnostic (LocatedArgument × Stream) := do
@@ -751,12 +755,16 @@ private def parseFunctionTokens (tokens : List Token) : Except Diagnostic Parsed
   return ⟨fn.name, fn.parameters.map LocatedParameterOf.name, fn.span, fn.body⟩
 
 /-- Parse a file containing one scalar function with an indented body. -/
-def parseFunction (source : String) : Except Diagnostic ParsedFunction := do
-  parseFunctionTokens (← lex source)
+def parseFunctionWith (profile : IdentifierProfile) (source : String) : Except Diagnostic ParsedFunction := do
+  parseFunctionTokens (← lexWith profile source)
+
+def parseFunction (source : String) : Except Diagnostic ParsedFunction := parseFunctionWith .legacy source
 
 /-- Parse a standalone function from original UTF-8 file bytes. -/
-def parseFunctionUtf8 (source : ByteArray) : Except Diagnostic ParsedFunction := do
-  parseFunctionTokens (← lexUtf8 source)
+def parseFunctionUtf8With (profile : IdentifierProfile) (source : ByteArray) : Except Diagnostic ParsedFunction := do
+  parseFunctionTokens (← lexUtf8With profile source)
+
+def parseFunctionUtf8 (source : ByteArray) : Except Diagnostic ParsedFunction := parseFunctionUtf8With .legacy source
 
 private def hasExprSuffix (s : Stream) : Bool :=
   (infixOperator s).isSome || match s.peek.kind with
@@ -1173,66 +1181,77 @@ private def parseLoadString (description : String) (s : Stream) :
   | .decodedString _ | .decodedBytes _ | .outside .quotedLiteral => failAt (.unsupported .quotedLiteral) s
   | _ => expect description s
 
-private def parseLoadExport (s : Stream) : Except Diagnostic (LocatedString × Stream) := do
+private def parseLoadExport (profile : IdentifierProfile) (s : Stream) :
+    Except Diagnostic (LocatedString × Stream) := do
   let (name, rest) ← parseLoadString "a quoted export name" s
   if name.text.toList.any (fun c => c.toNat ≥ 128) then
     return ← failAt (.unsupported .nonAsciiName) s
-  unless isAsciiIdentifier name.text do return ← failAt (.invalidImportName name.text) s
+  unless isAsciiIdentifierWith profile name.text do return ← failAt (.invalidImportName name.text) s
   return (name, rest)
 
-private def parseLoadImport (s : Stream) : Except Diagnostic (LocatedImport × Stream) := do
+private def parseLoadImport (profile : IdentifierProfile) (s : Stream) :
+    Except Diagnostic (LocatedImport × Stream) := do
   match s.peek.kind with
   | .name alias =>
-    let (name, rest) ← parseLoadExport (← consumeSymbol "=" s.pop)
+    let (name, rest) ← parseLoadExport profile (← consumeSymbol "=" s.pop)
     return (⟨name, ⟨s.peek.span, alias⟩⟩, rest)
   | .outside .nonAsciiName => failAt (.unsupported .nonAsciiName) s
   | _ =>
-    let (name, rest) ← parseLoadExport s
+    let (name, rest) ← parseLoadExport profile s
     return (⟨name, name⟩, rest)
 
-private def parseLoad (fuel : Nat) (s : Stream) : Except Diagnostic (FileCommand × Stream) := do
+private def parseLoad (profile : IdentifierProfile) (fuel : Nat) (s : Stream) :
+    Except Diagnostic (FileCommand × Stream) := do
   let (label, rest) ← parseLoadString "a quoted module label" (← consumeSymbol "(" s.pop)
   if rest.peek.kind = .symbol ")" then return ← expect "an imported name" rest
   let next ← consumeSymbol "," rest
   if next.peek.kind = .symbol ")" then return ← expect "an imported name" next
-  let (imports, rest) ← parseDisplayItems parseLoadImport ")" fuel next []
+  let (imports, rest) ← parseDisplayItems (parseLoadImport profile) ")" fuel next []
   return (.load label imports, rest)
 
-private def parseFileCommands (exprFuel : Nat) :
+private def parseFileCommands (profile : IdentifierProfile) (exprFuel : Nat) :
     Nat → Bool → Bool → Stream → List LocatedFileCommand → Except Diagnostic (List LocatedFileCommand)
   | 0, _, _, s, _ => failAt .exhausted s
   | fuel + 1, lineStart, leading, s, commands => do
     match s.peek.kind with
     | .eof => return commands.reverse
-    | .newline => parseFileCommands exprFuel fuel true leading s.pop commands
+    | .newline => parseFileCommands profile exprFuel fuel true leading s.pop commands
     | .keyword "def" =>
       unless lineStart do return ← expect "a simple statement" s
       let (fn, rest) ← parseFunctionAt moduleSuite exprFuel (exprFuel + 1) s
-      parseFileCommands exprFuel fuel true false rest (⟨fn.span, .define fn⟩ :: commands)
+      parseFileCommands profile exprFuel fuel true false rest (⟨fn.span, .define fn⟩ :: commands)
     | .keyword "if" | .keyword "for" =>
       unless lineStart do return ← expect "a simple statement" s
       if s.peek.kind = .keyword "if" then failAt .topLevelIf s
       else failAt (.unsupported .compoundStatement) s
     | _ =>
       let isLoad := s.peek.kind == .keyword "load"
-      let (command, rest) ← if isLoad then do
+      let small := if isLoad then do
           unless leading do return ← failAt (.unsupported .lateLoad) s
-          parseLoad exprFuel s
+          parseLoad profile exprFuel s
         else parseFileSmall exprFuel s
+      let (command, rest) ← small
       let located := ⟨⟨s.peek.span.start, rest.lastEnd⟩, command⟩
       let (lineStart, next) ← finishSmallStmt rest
-      parseFileCommands exprFuel fuel lineStart isLoad next (located :: commands)
+      parseFileCommands profile exprFuel fuel lineStart isLoad next (located :: commands)
 
-private def parseFileTokens (tokens : List Token) : Except Diagnostic (List LocatedFileCommand) :=
+private def parseFileTokens (profile : IdentifierProfile) (tokens : List Token) :
+    Except Diagnostic (List LocatedFileCommand) :=
   let fuel := parserFuel tokens
-  parseFileCommands fuel fuel true true ⟨tokens, {}⟩ []
+  parseFileCommands profile fuel fuel true true ⟨tokens, {}⟩ []
 
 /-- Parse a file with leading loads, function definitions, and postfix call statements. -/
-def parseFile (source : String) : Except Diagnostic (List LocatedFileCommand) := do
-  parseFileTokens (← lex source)
+def parseFileWith (profile : IdentifierProfile) (source : String) : Except Diagnostic (List LocatedFileCommand) := do
+  parseFileTokens profile (← lexWith profile source)
 
-/-- Parse a file with leading loads, function definitions, and postfix call statements from UTF-8 bytes. -/
-def parseFileUtf8 (source : ByteArray) : Except Diagnostic (List LocatedFileCommand) := do
-  parseFileTokens (← lexUtf8 source)
+def parseFile (source : String) : Except Diagnostic (List LocatedFileCommand) := parseFileWith .legacy source
+
+/-- Parse a file directly from UTF-8 bytes, preserving original source spans. -/
+def parseFileUtf8With (profile : IdentifierProfile) (source : ByteArray) :
+    Except Diagnostic (List LocatedFileCommand) := do
+  parseFileTokens profile (← lexUtf8With profile source)
+
+@[expose] def parseFileUtf8 (source : ByteArray) : Except Diagnostic (List LocatedFileCommand) :=
+  parseFileUtf8With .legacy source
 
 end Silmaril.Languages.Starlark.Frontend

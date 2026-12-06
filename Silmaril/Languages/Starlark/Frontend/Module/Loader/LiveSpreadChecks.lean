@@ -279,8 +279,11 @@ private theorem checkedIntake (overlap : Bool) :
   let prepared : Prepared := ⟨consumer.program, manifest producer middle consumer, #[producerText, middleText, consumerText]⟩
   refine ⟨prepared, producer.program, checkedGraph overlap base mid top, ?_, rfl, rfl⟩
   simp only [String.toUTF8] at parsedP parsedM parsedT
-  simp [prepare, prepared, textGraph, manifest, parsedP, parsedM, parsedT, commandsP, commandsM, commandsT,
-    base, mid, top, Except.mapError, bind, Except.bind, pure, Except.pure]
+  change parseUtf8With .legacy spreadProducer.toByteArray = _ at parsedP
+  change parseUtf8With .legacy (forwardingText overlap).toByteArray = _ at parsedM
+  change parseUtf8With .legacy (forwardingConsumer overlap).toByteArray = _ at parsedT
+  simp [prepare, prepareWith, prepared, textGraph, manifest, parsedP, parsedM, parsedT, commandsP,
+    commandsM, commandsT, base, mid, top, Except.mapError, bind, Except.bind, pure, Except.pure]
 
 example (overlap : Bool) (caller : Lists.State) (history : List Nat) (bounded : ∀ id ∈ history, id < 3) :
     ∃ (prepared : Prepared) (origin : Functions.Program) (graph : Chain.Graph origin prepared.manifest),

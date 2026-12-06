@@ -127,9 +127,23 @@ private def containsPrefix (s : Cursor) (p : String) : Bool := p.toList.isPrefix
 private def failAt {α : Type} (kind : DiagnosticKind) (start stop : Position) :
     Except Diagnostic α := .error ⟨kind, ⟨start, stop⟩⟩
 
-private def reservedWords : List String :=
-  ["as", "assert", "async", "await", "class", "del", "except", "finally", "from", "global",
+/-- Identifier policy only. `pinnedGo` admits the pinned Go scanner's
+ordinary ASCII names without enabling additional syntax or host facilities. -/
+inductive IdentifierProfile where
+  | legacy
+  | pinnedGo
+  deriving DecidableEq, Repr
+
+private def commonReservedWords : List String :=
+  ["as", "async", "await", "class", "del", "except", "finally", "from", "global",
    "import", "is", "nonlocal", "raise", "try", "while", "with", "yield"]
+
+private def IdentifierProfile.extraReservedWords : IdentifierProfile → List String
+  | .legacy => ["assert"]
+  | .pinnedGo => []
+
+private def IdentifierProfile.reserves (profile : IdentifierProfile) (name : String) : Bool :=
+  commonReservedWords.contains name || profile.extraReservedWords.contains name
 
 private def keywords : List String :=
   ["and", "break", "continue", "def", "elif", "else", "for", "if", "in", "lambda",
@@ -137,19 +151,22 @@ private def keywords : List String :=
 
 private def asciiNameStart (c : Char) : Bool := c.isAlpha || c == '_'
 
-/-- Check the ASCII identifier spellings admitted by the text frontend. -/
-def isAsciiIdentifier (name : String) : Bool :=
+/-- Check ASCII identifier spellings, including a load's quoted export name. -/
+def isAsciiIdentifierWith (profile : IdentifierProfile) (name : String) : Bool :=
   match name.toList with
   | [] => false
   | first :: rest =>
     asciiNameStart first && rest.all (fun c => asciiNameStart c || c.isDigit) &&
-      !reservedWords.contains name && !keywords.contains name
+      !profile.reserves name && !keywords.contains name
+
+/-- The legacy ASCII identifier policy. -/
+def isAsciiIdentifier (name : String) : Bool := isAsciiIdentifierWith .legacy name
 
 private def nameStart (c : Char) : Bool := asciiNameStart c || c.toNat ≥ 128
 
-private def word (s : Cursor) : Except Diagnostic (TokenKind × Cursor) := do
+private def word (profile : IdentifierProfile) (s : Cursor) : Except Diagnostic (TokenKind × Cursor) := do
   let (name, next) := s.take (fun c => nameStart c || c.isDigit)
-  if reservedWords.contains name then
+  if profile.reserves name then
     failAt (.reservedWord name) s.pos next.pos
   else if keywords.contains name then
     return (.keyword name, next)
@@ -304,12 +321,12 @@ private def punctuation : List String :=
    "/=", "%=", "&=", "|=", "^=", "+", "-", "*", "/", "%", "~", "&", "|", "^", ".", ",", "=",
    ";", ":", "(", ")", "[", "]", "{", "}", "<", ">"]
 
-private def scanToken (fuel : Nat) (s : Cursor) (c : Char) :
+private def scanToken (profile : IdentifierProfile) (fuel : Nat) (s : Cursor) (c : Char) :
     Except Diagnostic (TokenKind × Cursor) := do
   let prefixLength := quotePrefix s
   if c == '\'' || c == '"' then quoted fuel s 0 c
   else if prefixLength != 0 then quoted fuel s prefixLength ((s.popN prefixLength).rest.headD c)
-  else if nameStart c then word s
+  else if nameStart c then word profile s
   else if c.isDigit then number s
   else if c == '.' && s.rest[1]?.any Char.isDigit then
     let (fraction, next) := s.pop.take Char.isDigit
@@ -382,37 +399,40 @@ private def finish (layout : Layout) (eof : Position) : Except Diagnostic (List 
   let (_, tokens) := popIndents 0 point layout.indents layout.tokens
   return (⟨.eof, point⟩ :: tokens).reverse
 
-private def scan : Nat → Cursor → Layout → Except Diagnostic (List Token)
+private def scan (profile : IdentifierProfile) : Nat → Cursor → Layout → Except Diagnostic (List Token)
   | 0, s, _ => failAt .exhausted s.pos s.pos
   | fuel + 1, s, layout => do
-    let (s, layout) ← if layout.lineStart then startLine s layout else pure (s, layout)
+    let start := if layout.lineStart then startLine s layout else .ok (s, layout)
+    let (s, layout) ← start
     match s.rest with
     | [] => finish layout s.pos
     | c :: cs =>
       if isNewline c then
         let next := s.pop
-        if !layout.delimiters.isEmpty then scan fuel next layout
+        if !layout.delimiters.isEmpty then scan profile fuel next layout
         else
           let layout :=
             if layout.hasCode then layout.emit .newline ⟨s.pos, next.pos⟩ else layout
-          scan fuel next { layout with lineStart := true, hasCode := false }
+          scan profile fuel next { layout with lineStart := true, hasCode := false }
       else if c == '#' then
-        scan fuel (skipLine (s.pos.advance c) cs) layout
+        scan profile fuel (skipLine (s.pos.advance c) cs) layout
       else if isSpace c then
-        scan fuel (s.take isSpace).2 layout
+        scan profile fuel (s.take isSpace).2 layout
       else if c == '\\' && cs.head?.any isNewline then
-        scan fuel s.pop.pop layout
+        scan profile fuel s.pop.pop layout
       else
-        let (kind, next) ← scanToken (fuel + 1) s c
+        let (kind, next) ← scanToken profile (fuel + 1) s c
         let span := ⟨s.pos, next.pos⟩
         let layout ← updateDelimiters layout kind span
-        scan fuel next ({ layout with hasCode := true }.emit kind span)
+        scan profile fuel next ({ layout with hasCode := true }.emit kind span)
 
 /-- Lex logical lines, with space-only layout and LF, CRLF, or CR physical breaks.
 Blank and comment-only lines contribute no layout tokens. -/
-def lex (source : String) : Except Diagnostic (List Token) :=
+def lexWith (profile : IdentifierProfile) (source : String) : Except Diagnostic (List Token) :=
   let chars := source.toList
-  scan (chars.length + 1) ⟨chars, {}⟩ {}
+  scan profile (chars.length + 1) ⟨chars, {}⟩ {}
+
+def lex (source : String) : Except Diagnostic (List Token) := lexWith .legacy source
 
 -- Locate the first bad sequence on the invalid-input path only.
 private def badUtf8 (bytes : ByteArray) : Nat → Position → Diagnostic
@@ -425,9 +445,11 @@ private def badUtf8 (bytes : ByteArray) : Nat → Position → Diagnostic
       badUtf8 bytes fuel (pos.advance c width)
 
 /-- Lex original file bytes, rejecting malformed UTF-8 before scanning. -/
-def lexUtf8 (bytes : ByteArray) : Except Diagnostic (List Token) :=
+def lexUtf8With (profile : IdentifierProfile) (bytes : ByteArray) : Except Diagnostic (List Token) :=
   match String.fromUTF8? bytes with
-  | some text => lex text
+  | some text => lexWith profile text
   | none => .error (badUtf8 bytes bytes.size {})
+
+def lexUtf8 (bytes : ByteArray) : Except Diagnostic (List Token) := lexUtf8With .legacy bytes
 
 end Silmaril.Languages.Starlark.Frontend
