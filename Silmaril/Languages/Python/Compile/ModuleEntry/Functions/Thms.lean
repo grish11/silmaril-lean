@@ -59,13 +59,14 @@ theorem savedLambdaDefaults_readback {scope : Source.Scope} {declaration : List 
       | _ => none) = some saved.values :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.LiteralDefaultLambda.savedLambdaDefaults_readback checked
 
-/-- The named definition admits exactly a checked return expression and
-uses the existing ordered mixed signature checker. -/
+/-- The named definition admits exactly a checked tuple return and uses
+the existing ordered mixed signature checker. -/
 theorem savedDefinitionCollector_readback {scope : Source.Scope} {declaration : List Source.Parameter}
     {source : List Source.Stmt} {parameters : Core.Closure.Parameters (Compile.Closure.frameLayout scope)}
     {saved : Core.Closure.Call.PositionalDefaults parameters}
     (checked : savedDefinitionCollector? scope declaration source = some ⟨parameters, saved⟩) :
-    ∃ result, source = [.return_ (some result)] ∧ savedLambdaReturn scope declaration result = true ∧
+    ∃ items, source = [.return_ (some (.tuple items))] ∧
+      savedLambdaReturn scope declaration (.tuple items) = true ∧
       Compile.Closure.Body.savedIntCollector? scope declaration = some ⟨parameters, saved⟩ :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.savedDefinitionCollector_readback checked
 

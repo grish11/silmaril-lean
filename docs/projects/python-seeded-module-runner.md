@@ -455,8 +455,8 @@ rejection. The SHA-256 pins are
 and `f5f637bc62bda73e32de1024d34d4cff4202855cb86c8470f1bc3b1c9636184a`,
 respectively.
 
-A named saved-default definition with a single checked own-local return
-now uses the same fresh tuple lowering as its lambda counterpart. The
+A named saved-default definition that only returns a checked tuple of
+own-local reads now uses the same fresh lowering as its lambda counterpart. The
 named mixed default/collector signature is admitted only for that same
 return profile. The compiler checks the original statement and parameter
 layout; it does not replace the definition with a lambda. Both forms

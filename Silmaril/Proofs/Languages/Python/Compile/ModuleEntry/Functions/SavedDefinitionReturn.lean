@@ -13,14 +13,15 @@ theorem savedDefinitionCollector_readback {scope : Source.Scope} {declaration : 
     {source : List Source.Stmt} {parameters : Core.Closure.Parameters (Compile.Closure.frameLayout scope)}
     {saved : Core.Closure.Call.PositionalDefaults parameters}
     (checked : savedDefinitionCollector? scope declaration source = some ⟨parameters, saved⟩) :
-    ∃ result, source = [.return_ (some result)] ∧ savedLambdaReturn scope declaration result = true ∧
+    ∃ items, source = [.return_ (some (.tuple items))] ∧
+      savedLambdaReturn scope declaration (.tuple items) = true ∧
       Compile.Closure.Body.savedIntCollector? scope declaration = some ⟨parameters, saved⟩ := by
   unfold savedDefinitionCollector? savedDefinitionReturn? at checked
   split at checked
-  next result =>
+  next items =>
     simp only [Option.bind_some, savedLambdaCollector?] at checked
     split at checked
-    · exact ⟨result, rfl, ‹_›, checked⟩
+    · exact ⟨items, rfl, ‹_›, checked⟩
     · contradiction
   next => contradiction
 

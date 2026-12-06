@@ -1361,11 +1361,11 @@ def retainSavedLambdaResult {layout : Core.Closure.Layout} : Code layout → Cod
   | body => body
 
 def savedDefinitionReturn? : List Source.Stmt → Option Source.Expr
-  | [.return_ (some result)] => some result
+  | [.return_ (some (.tuple items))] => some (.tuple items)
   | _ => none
 
-/-- The source body of a named mixed signature must pass the same own-local
-return check as a lambda. No statements surrounding the return are added. -/
+/-- The source body of a named mixed signature must be a single tuple
+return that passes the same own-local check as a lambda display. -/
 def savedDefinitionCollector? (scope : Scope) (declaration : List Source.Parameter) (body : List Source.Stmt) :
     Option (Σ formals : Core.Closure.Parameters (frameLayout scope), Core.Closure.Call.PositionalDefaults formals) :=
   (savedDefinitionReturn? body).bind (savedLambdaCollector? scope declaration)
