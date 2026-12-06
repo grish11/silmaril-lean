@@ -169,6 +169,16 @@ def afterTry {layout : Layout} (outcome : Try.Outcome (Snapshot layout))
   | .ok () => (none, .running outcome.reached next stack)
   | .error failure => fail outcome.reached.heap stack failure
 
+def finallyStep {layout : Layout} (globals : GlobalLookup) (source : Snapshot layout)
+    (cursor : Try.Finally.Cursor layout (Operand layout)) (next : Closure.Executor.Body layout)
+    (stack : Stack) : Transition :=
+  let write := fun (environment : Snapshot layout) name value => { environment with heap := environment.heap.writeGlobal name value }
+  match Try.Finally.advance (tryOperations globals) write source cursor with
+  | .ok (.inr progress) reached => (none, .running reached (.tryFinally progress next) stack)
+  | .ok (.inl none) reached => (none, .running reached next stack)
+  | .ok (.inl (some value)) reached => (none, .delivering reached.heap stack (.ok value))
+  | .error failure reached => fail reached.heap stack failure
+
 /-- The operand selectors run on the projected lookup. Store updates and
 call entry use the finite heap operations and code table. -/
 def invoke {layout : Layout} (rows : CodeRows) (globals : GlobalLookup) (source : Snapshot layout)
@@ -256,6 +266,8 @@ def advanceWith (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Buil
     | .error failure reached => fail reached stack failure
   | .running source (.tryExcept plan next) stack =>
     some (afterTry (Try.run (tryOperations globals) source plan) next stack)
+  | .running source (.tryFinally cursor next) stack =>
+    some (finallyStep globals source cursor next stack)
   | .running source (.tryClass destination classPlan plan next) stack =>
     let result := Try.mapReached (fun reached => { source with heap := reached })
       (Closure.Executor.evalFixedClassWith preparation globals builder source.frame classPlan source.heap)

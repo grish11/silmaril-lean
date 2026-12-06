@@ -4,7 +4,7 @@ public import Silmaril.Languages.Python.Core.Closure.Class.Prepared.Defs
 public import Silmaril.Languages.Python.Core.Closure.ColdPackage.Defs
 public import Silmaril.Languages.Python.Core.Closure.Dispatch.Defs
 public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
-public import Silmaril.Languages.Python.Core.Closure.Try.Defs
+public import Silmaril.Languages.Python.Core.Closure.Try.Finally.Defs
 public import Silmaril.Languages.Python.Core.Closure.TupleEquality.Defs
 public import Silmaril.Languages.Python.Core.ExecText.Defs
 public import Silmaril.Languages.Python.Core.Text.Partition.Defs
@@ -172,6 +172,7 @@ inductive Body (layout : Layout) where
   | defineClass (destination : Slot layout) (plan : Class.Plan layout (Operand layout)) (next : Body layout)
   | mutate (mutation : Class.Mutation (Operand layout)) (next : Body layout)
   | tryExcept (plan : Try.Plan layout (Operand layout) (NameRead layout)) (next : Body layout)
+  | tryFinally (cursor : Try.Finally.Cursor layout (Operand layout)) (next : Body layout)
   | tryClass (destination : Fin layout.locals) (classPlan : Class.FixedPlan layout (Operand layout))
       (plan : Try.Plan layout (Operand layout) (NameRead layout)) (next : Body layout)
   | tryCall (callee : Operand layout) (plan : Try.Plan layout (Operand layout) (NameRead layout))
@@ -2268,6 +2269,16 @@ def afterTry (outcome : Try.Outcome (Call.Environment layout)) (next : Body layo
   | .ok () => (none, .running outcome.reached.1 outcome.reached.2 next stack)
   | .error failure => fail outcome.reached.1 stack failure
 
+def finallyStep (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (cursor : Try.Finally.Cursor layout (Operand layout)) (next : Body layout) (stack : Stack) : Transition :=
+  let write := fun (environment : Call.Environment layout) name value =>
+    (environment.1.writeGlobal name value, environment.2)
+  match Try.Finally.advance (tryOperations globals) write (heap, frame) cursor with
+  | .ok (.inr progress) reached => (none, .running reached.1 reached.2 (.tryFinally progress next) stack)
+  | .ok (.inl none) reached => (none, .running reached.1 reached.2 next stack)
+  | .ok (.inl (some value)) reached => (none, .delivering reached.1 stack (.ok value))
+  | .error failure reached => fail reached.1 stack failure
+
 def afterFixedClass (builder : Class.Builder) (globals : GlobalLookup) (heap : Heap)
     (frame : Frame layout) (destination : Fin layout.locals) (classPlan : Class.FixedPlan layout (Operand layout))
     (plan : Try.Plan layout (Operand layout) (NameRead layout)) (next : Body layout) (stack : Stack) : Transition :=
@@ -2365,6 +2376,8 @@ def advanceWith (table : CodeTable) (globals : GlobalLookup) (builder : Class.Bu
     some (afterMutation globals heap frame mutation next stack)
   | .running heap frame (.tryExcept plan next) stack =>
     some (afterTry (Try.run (tryOperations globals) (heap, frame) plan) next stack)
+  | .running heap frame (.tryFinally cursor next) stack =>
+    some (finallyStep globals heap frame cursor next stack)
   | .running heap frame (.tryClass destination classPlan plan next) stack =>
     some (afterFixedClass builder globals heap frame destination classPlan plan next stack)
   | .running heap frame (.tryCall callee plan next) stack =>
@@ -2828,6 +2841,10 @@ inductive StepWith (table : CodeTable) (globals : GlobalLookup) (builder : Class
       StepWith table globals builder (.running heap frame (.tryExcept plan next) stack)
         (afterTry (Try.run (tryOperations globals) (heap, frame) plan) next stack).1
         (afterTry (Try.run (tryOperations globals) (heap, frame) plan) next stack).2
+  | tryFinally {heap frame cursor next stack} :
+      StepWith table globals builder (.running heap frame (.tryFinally cursor next) stack)
+        (finallyStep globals heap frame cursor next stack).1
+        (finallyStep globals heap frame cursor next stack).2
   | tryClass {heap stack layout} {frame : Frame layout} {destination classPlan plan next} :
       StepWith table globals builder (.running heap frame (.tryClass destination classPlan plan next) stack)
         (afterFixedClass builder globals heap frame destination classPlan plan next stack).1

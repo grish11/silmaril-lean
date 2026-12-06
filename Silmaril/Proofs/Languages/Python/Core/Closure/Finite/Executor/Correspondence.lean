@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Python.Core.Closure.Finite.Executor.Defs
 import Silmaril.Languages.Python.Core.Closure.Executor.Thms
 import Silmaril.Languages.Python.Core.Closure.Try.Thms
+import Silmaril.Languages.Python.Core.Closure.Try.Finally.Thms
 import Silmaril.Languages.Python.Core.Closure.Thms
 import Silmaril.Languages.Python.Core.Closure.Finite.Dispatch.Thms
 import Silmaril.Languages.Python.Core.Closure.Finite.Thms
@@ -35,7 +36,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → co
   enter → coreEnter, runPrefixIn → coreRunPrefix, runPrefixWith → coreRunPrefixWith, stepIn_iff → coreStepIff,
   callStockObject → coreCallStockObject, invokeNative → coreInvokeNative, receiveInitializer → coreReceiveInitializer,
   receiveIntNew → coreReceiveIntNew, invoke → coreInvoke, receive → coreReceive,
-  afterTry → coreAfterTry, tryOperations → coreTryOperations,
+  afterTry → coreAfterTry, tryOperations → coreTryOperations, finallyStep → coreFinallyStep,
   State → CoreState, Body → CoreBody
 open Semantics.Operational
 
@@ -980,6 +981,32 @@ private theorem try_eval_project {layout : Layout} (globals : GlobalLookup)
   rw [← evalWith_project]
   cases operand.evalWith preparation globals environment.frame environment.heap <;> rfl
 
+private theorem finallyStep_project {layout : Layout} (globals : GlobalLookup) (environment : Snapshot layout)
+    (cursor : Try.Finally.Cursor layout (Operand layout)) (next : CoreBody layout) (stack : Stack) :
+    (finallyStep globals environment cursor next stack).project =
+      coreFinallyStep globals environment.heap.project environment.frame cursor next stack := by
+  let put := fun (env : Snapshot layout) name value => { env with heap := env.heap.writeGlobal name value }
+  let putCore := fun (env : Call.Environment layout) name value => (env.1.writeGlobal name value, env.2)
+  have aligned := Try.Finally.advance_project (leftGlobal := put) (rightGlobal := putCore)
+    (try_eval_project globals) (fun _ => rfl) Snapshot.write_project (fun _ _ _ => rfl) environment cursor
+  change Transition.project (match Try.Finally.advance (tryOperations globals) put environment cursor with
+    | .ok (.inr progress) reached => (none, State.running reached (.tryFinally progress next) stack)
+    | .ok (.inl none) reached => (none, State.running reached next stack)
+    | .ok (.inl (some value)) reached => (none, State.delivering reached.heap stack (.ok value))
+    | .error failure reached => fail reached.heap stack failure) =
+    match Try.Finally.advance (coreTryOperations globals) putCore environment.project cursor with
+    | .ok (.inr progress) reached => (none, CoreState.running reached.1 reached.2 (.tryFinally progress next) stack)
+    | .ok (.inl none) reached => (none, CoreState.running reached.1 reached.2 next stack)
+    | .ok (.inl (some value)) reached => (none, CoreState.delivering reached.1 stack (.ok value))
+    | .error failure reached => coreFail reached.1 stack failure
+  rw [← aligned]
+  cases Try.Finally.advance (tryOperations globals) put environment cursor with
+  | error failure reached => exact fail_project reached.heap stack failure
+  | ok progress reached =>
+    cases progress with
+    | inl returned => cases returned <;> rfl
+    | inr => rfl
+
 private theorem immediateCall_project (heap : HeapTable) (caller : Call.Saved Continuation)
     (stack : Stack) (arguments : List Value) (native : NativeCallable) :
     Transition.project (match invokeImmediate preparation heap arguments native with
@@ -1174,6 +1201,8 @@ theorem advanceWith_project (rows : CodeRows) (globals : GlobalLookup) (builder 
         (right := coreTryOperations globals)
         (try_eval_project globals) (fun _ => rfl) (fun _ => rfl) Snapshot.write_project]
       rfl
+    | tryFinally cursor next =>
+      exact congrArg some (finallyStep_project globals environment cursor next stack)
     | tryClass destination classPlan plan next =>
       simp only [advanceWith, coreAdvanceWith, afterFixedClass, State.project, Option.map_some]
       rw [afterTry_project, Try.afterStore_project (left := tryOperations globals)

@@ -87,6 +87,13 @@ private theorem try_action_complete {layout : Layout} {source : Body.TryAction l
       operand_complete payload]
   | reraise => rfl
 
+private theorem finally_step_complete {layout : Layout} {source : Body.FinallyStep layout}
+    {target : Core.Closure.Try.Finally.Step layout (Operand layout)} (checked : FinallyStepTranslation source target) :
+    finallyStep? source = some ⟨target, checked⟩ := by
+  cases checked with
+  | action action => simp [finallyStep?, try_action_complete action]
+  | storeGlobal read | ret read => simp [finallyStep?, operand_complete read]
+
 private theorem try_filter_complete {layout : Layout} {source : Core.Closure.Try.Filter (Body.Expr layout)}
     {target : Core.Closure.Try.Filter (NameRead layout)} (checked : TryFilterTranslation source target) :
     tryFilter? source = some ⟨target, checked⟩ := by
@@ -134,6 +141,9 @@ theorem lower_complete {layout : Layout} {source : Link.Code layout}
     rename_i plan selected
     exact Option.some.inj (selected.symm.trans checked)
   | tryExcept plan _ remaining => simp [lowerCode, try_plan_complete plan, remaining]
+  | tryFinally first final _ remaining =>
+    simp [lowerCode, translate_list_complete (translate := finallyStep?) (fun h => finally_step_complete h) first,
+      translate_list_complete (translate := finallyStep?) (fun h => finally_step_complete h) final, remaining]
   | tryClass checked plan _ remaining =>
     simp only [lowerCode, try_plan_complete plan, remaining]
     split <;> simp_all
