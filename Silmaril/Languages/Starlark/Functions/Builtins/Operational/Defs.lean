@@ -8,6 +8,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Operational.Def
 public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.IntConversion.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.BytesConstruction.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringHash.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Fail.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Operational.Defs
@@ -356,6 +357,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       IntCalls actual state out → Invokes state .intConvert actual out
   | floatConvert {actual : Actual} {out : Outcome Lists.Value} :
       FloatCalls actual state out → Invokes state .floatConvert actual out
+  | bytesConvert {actual : Actual} {out : Outcome Lists.Value} :
+      BytesCalls state actual out → Invokes state .bytesConvert actual out
   | fail {actual : Actual} {out : Outcome Lists.Value} :
       FailCalls actual state out → Invokes state .fail actual out
   | dict {actual : Actual} {out : Outcome Lists.Value} :

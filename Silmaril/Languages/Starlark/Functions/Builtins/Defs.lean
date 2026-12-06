@@ -6,6 +6,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.IntConversion.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.BytesConstruction.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringHash.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Fail.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Defs
@@ -68,7 +69,7 @@ def minArity : Builtin → Nat
   | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .setDifference _ | .setSymmetricDifference _ | .setSuperset _ | .setSubset _
   | .len | .type | .range | .abs | .any | .all | .enumerate | .sorted | .reversed | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
-  | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ | .extremum _ | .intConvert | .hash => 1
+  | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ | .extremum _ | .intConvert | .bytesConvert | .hash => 1
   | .bool | .list | .tuple | .dict | .zip | .set | .fail | .floatConvert | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ => 0
@@ -267,6 +268,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .sorted, value => sortedCall ⟨[value], []⟩
   | .extremum kind, value => extremumCall kind ⟨[value], []⟩
   | .intConvert, value => intCall ⟨[value], []⟩
+  | .bytesConvert, value => bytesCall ⟨[value], []⟩
   | .floatConvert, value => floatCall ⟨[value], []⟩
   | .fail, value => failCall ⟨[value], []⟩
   | .hash, value => hashAt value
@@ -318,6 +320,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   | .sorted, _, _ => sortedCall actual
   | .extremum kind, _, _ => extremumCall kind actual
   | .intConvert, _, _ => intCall actual
+  | .bytesConvert, _, _ => bytesCall actual
   | .floatConvert, _, _ => floatCall actual
   | .fail, _, _ => failCall actual
   | _, (name, _) :: _, _ => throw (.builtinKeyword id name)
@@ -331,6 +334,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .zip => zipAt []
     | .extremum kind => extremumCall kind ⟨[], []⟩
     | .intConvert => intCall ⟨[], []⟩
+    | .bytesConvert => bytesCall ⟨[], []⟩
     | .floatConvert => floatCall ⟨[], []⟩
     | .fail => failCall ⟨[], []⟩
     | .set => GoSet.Runtime.allocate none
@@ -367,6 +371,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .zip => zipAt (first :: second :: rest)
     | .extremum kind => extremumCall kind actual
     | .intConvert => intCall actual
+    | .bytesConvert => bytesCall actual
     | .floatConvert => floatCall actual
     | .fail => failCall actual
     | .enumerate =>
