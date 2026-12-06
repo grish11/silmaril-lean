@@ -792,6 +792,7 @@ def lowerSetOperand (scope : Scope) (receivers : List Name) : (source : Source.E
       return ⟨.value operand.val, .value operand.property⟩
 
 inductive CallArgument (scope : Scope) where
+  | explicitRangeList (inputs : List Int)
   | value (operand : CallValue scope)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
@@ -813,6 +814,12 @@ inductive CallArgument (scope : Scope) where
       (read : AttributeRead scope) (arguments : List (CallValue scope))
 
 inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument scope → Prop where
+  | listRange {source inner arguments inputs}
+      (outer : CallExpression source "list" [(.positional, inner)])
+      (range : CallExpression inner "range" arguments)
+      (listRead : GlobalReference scope "list") (rangeRead : GlobalReference scope "range")
+      (checked : arguments.mapM exactIntActual? = some inputs) (bounded : inputs.length ≤ 3) :
+      ArgumentTranslation scope source (.explicitRangeList inputs)
   | dictionaryGet {source test} (checked : Dictionary.checkedGet? scope source = some test) :
       ArgumentTranslation scope source (.dictionaryGet test)
   | dictionaryDisplay {source entries} (checked : source.mapM Dictionary.entry? = some entries) :
@@ -998,6 +1005,16 @@ def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : 
         | some display => return ⟨.callDictionary name reference display, .callDictionary (shapeArguments ▸ shape) checked⟩
         | none => throw (.scalar .expressionProfile)
       | [(.positional, inner)] =>
+        have unary : CallExpression source name [(.positional, inner)] := shapeArguments ▸ shape
+        if isList : name = "list" then
+          if let some ⟨("range", inputs), range⟩ := callExpression? inner then
+            if let some rangeRead := globalReference? scope "range" then
+              match checked : inputs.mapM exactIntActual? with
+              | some values =>
+                if bounded : values.length ≤ 3 then
+                  return ⟨.explicitRangeList values,
+                    .listRange (isList ▸ unary) range (isList ▸ reference) rangeRead checked bounded⟩
+              | none => pure ()
         if let some ⟨(callee, fields), innerShape⟩ := callTargetExpression? inner then
           let some ⟨read, same⟩ := attributeRead? scope receivers.instances callee |
             throw (.scalar .expressionProfile)

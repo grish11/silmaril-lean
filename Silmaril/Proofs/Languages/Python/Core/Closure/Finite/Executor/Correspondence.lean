@@ -879,6 +879,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | error => rfl
     | ok values reached => exact applyListDisplay_project reached values
   | flatListDisplay items => exact applyFlatList_project heap _
+  | explicitRangeList _ => exact applyFlatList_project heap _
   | textRsplit _ => exact applyFlatList_project heap _
   | flatListSliceChain plan => exact listSliceChain_project globals frame plan heap
   | augment op left right =>

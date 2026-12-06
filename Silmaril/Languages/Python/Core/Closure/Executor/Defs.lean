@@ -4,6 +4,7 @@ public import Silmaril.Languages.Python.Core.Closure.Class.Prepared.Defs
 public import Silmaril.Languages.Python.Core.Closure.ColdPackage.Defs
 public import Silmaril.Languages.Python.Core.Closure.Dispatch.Defs
 public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
+public import Silmaril.Languages.Python.Core.Closure.Iterator.RangeCursor.Defs
 public import Silmaril.Languages.Python.Core.Closure.Try.Finally.Defs
 public import Silmaril.Languages.Python.Core.Closure.TupleEquality.Defs
 public import Silmaril.Languages.Python.Core.ExecText.Defs
@@ -88,6 +89,7 @@ structure ExplicitTypeNew (layout : Layout) where
   namespaceArg : NameRead layout
 
 inductive Operand (layout : Layout) where
+  | explicitRangeList (inputs : List Int)
   | preparedClassBody (receiver : NameRead layout) (plan : Class.Prepared.Plan)
   | explicitTypeNew (call : ExplicitTypeNew layout)
   | stockTypeCall (call : StockTypeCall layout)
@@ -1178,6 +1180,24 @@ def invokeStockRange {Input : Type} (heap : Heap) (project : Input → Option Va
     (arguments : List Input) : Except Failure Value :=
   (prepareStockRange heap project arguments).bind fun _ => .error .unsupportedPreparedCall
 
+/-- Save the live list callee first. Validate the inner stock constructor
+before attempting list invocation. Only the checked stock list consumer
+may collect elements; this operation never returns a range value. -/
+def prepareExplicitRangeList (heap : Heap) (read : String → Except Failure Value)
+    (inputs : List Int) : Except Failure (List Core.Module.TupleDispatch.Element) := do
+  let outer ← read "list"
+  let .stockBuiltin .range ← read "range" | throw .unsupportedPreparedCall
+  let input ← prepareStockRange heap some (inputs.map Value.int)
+  let .stockListClass := outer | throw .unsupportedPreparedCall
+  -- Refuse an oversized result rather than returning a truncated prefix.
+  let rec collect (cursor : Iterator.RangeCursor) : Nat → Option (List Int)
+    | 0 => if cursor.advance.isNone then some [] else none
+    | fuel + 1 => match cursor.advance with
+      | none => some []
+      | some (item, rest) => (collect rest fuel).map (item :: ·)
+  let some items := collect ⟨input.start, input.stop, input.step⟩ 64 | throw .unsupportedPreparedCall
+  return items.map Core.Module.TupleDispatch.Element.int
+
 /-- A normal callback result raises the configured assertion. A matching
 exception returns None. Other failures leave with their reached heap. -/
 def settleNativeExpectation {H Result : Type} (expected : List ExceptionClass) (onReturn : Option String) :
@@ -1987,6 +2007,9 @@ def evalListSliceChain {H : Type} (ops : Preparation H) (globals : GlobalLookup)
 def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout) :
     Operand layout → EStateM Failure H Value
   | .preparedCall callee arguments => evalPreparedCall ops globals frame callee arguments
+  | .explicitRangeList inputs => fun heap => applyFlatList ops heap
+      (prepareExplicitRangeList (ops.project heap)
+        (fun name => (NameRead.global name).evalIn globals (ops.project heap) frame) inputs)
   | .tupleLen callee actual => evalTupleLen ops globals frame callee actual
   | .classTest callee subject expected => evalClassTest ops globals frame callee subject expected
   | .binaryInt op left right => do
@@ -2647,6 +2670,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
       (expected : List (PreparedArgument layout)) :
       EvaluatesIn globals frame heap (.classTest callee subject expected)
         (evalClassTest Preparation.ordinary globals frame callee subject expected heap)
+  | explicitRangeList (heap : Heap) (inputs : List Int) :
+      EvaluatesIn globals frame heap (.explicitRangeList inputs) (applyFlatList .ordinary heap
+        (prepareExplicitRangeList heap (fun name => (NameRead.global name).evalIn globals heap frame) inputs))
   | preparedCall (heap : Heap) (callee : NameRead layout) (arguments : List (PreparedArgument layout)) :
       EvaluatesIn globals frame heap (.preparedCall callee arguments)
         (evalPreparedCall Preparation.ordinary globals frame callee arguments heap)

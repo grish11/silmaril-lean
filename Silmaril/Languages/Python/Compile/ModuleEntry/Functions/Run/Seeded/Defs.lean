@@ -1116,6 +1116,7 @@ def observeUpdateSequence (space : Namespace)
   (value.prepare (Core.Module.SeededCall.readTupleItem space) Value.tupleElement? .unsupported).map .updateSequence
 
 def observeArgument (space : Namespace) : Argument → Result × List CallEvent
+  | .explicitRangeList _ => (.error .unsupported, [])
   | .setAlgebra .. | .setDisplay _ | .flatListDisplay _ | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. | .callIndex .. =>
     (.error .unsupported, [])
   | .argumentTuple items => (observeArgumentTuple space items, [])
@@ -1327,6 +1328,16 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
   | .scalar operand =>
     (((lowerCallOperand operand).eval space #v[]).mapError .ofCall, [], context.heap)
   | .reciprocalDyadic value => (.ok (.float64 value), [], context.heap)
+  | .explicitRangeList inputs =>
+    let read name := match readIndexedReceiver (applyGlobalWrites space context.heap) context name with
+      | .ok value => (ordinaryValue? value).elim (.error .unsupportedPreparedCall) .ok
+      | .error (.raised (.runtime error)) => .error (.defined error)
+      | .error _ => .error .unsupportedPreparedCall
+    let checked := Core.Closure.Executor.prepareExplicitRangeList context.heap read inputs
+    match Core.Closure.Executor.applyFlatList .ordinary context.heap checked with
+    | .ok value heap => (.ok (seededValue value), [], heap)
+    | .error (.defined error) heap => (.error (.ofCall (callbackError space error)), [], heap)
+    | .error _ heap => (.error .unsupported, [], heap)
   | .dictionaryDisplay entries =>
     let (object, heap) := context.heap.materializeDictionary entries
     (.ok (.dictionary object), [], heap)
@@ -1907,7 +1918,17 @@ def observeLinkedTextActual (space : Namespace) (context : CallContext) (name : 
 helper bridge and other nested shapes retain their original routes. -/
 def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument) : Effect × Heap :=
-  if let some object := context.frameBuiltins.filter (fun _ => arguments.any Argument.isReciprocal) then
+  if let some object := context.frameBuiltins.filter (fun _ => arguments.any Argument.isExplicitRangeList) then
+    match capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name with
+    | .error failure => (⟨.error failure, [], none⟩, context.heap)
+    | .ok callee =>
+      if arguments.all (fun
+          | .explicitRangeList _ => true
+          | .flatListDisplay items => items.all (fun | .literal _ => true | _ => false)
+          | _ => false) then
+        observeRemainingCallIn space context destination name callee [] arguments
+      else (⟨.error .unsupported, [], none⟩, context.heap)
+  else if let some object := context.frameBuiltins.filter (fun _ => arguments.any Argument.isReciprocal) then
     match arguments.mapM CapturedNativeOperand.fromReciprocalArgument? with
     | some operands => observeCapturedNativeCall space context object destination name operands
     | none => (⟨.error .unsupported, [], none⟩, context.heap)
