@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Starlark.Lists.Defs
+public import Silmaril.Languages.Starlark.Lists.Core.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Defs
 public import Init.Data.String.Search
 

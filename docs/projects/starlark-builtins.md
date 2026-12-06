@@ -646,7 +646,7 @@ inclusion test with the receiver codes as the keys to test, not the
 policy even when the receiver is empty or a prefix would suffice for true
 in Go. No allocation, mutation, or checked iterator acquisition occurs;
 success and refusal preserve the full reached state and do not roll back
-any operand effects. No wider iterables or set operators are admitted.
+any operand effects. Wider iterable operands are not admitted.
 [Rules and proofs](../../Silmaril/Languages/Starlark/Lists/GoSet/Subset/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setissubset)
 
 ### Bound `set.update`
@@ -684,6 +684,37 @@ call-operand effects. Atomic checked snapshot/cap refusal is not a claim
 about Go's partial writes on wider calls. No new iterable consumers,
 operators, key families or default provisioning are admitted.
 [Rules and proofs](../../Silmaril/Languages/Starlark/Lists/GoSet/Update/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setupdate)
+
+### Ordinary set subtraction (`left - right`)
+
+The pinned `Set: true` [bound table](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L143-L157)
+is covered by the 12 checked method slices above. `difference_update`,
+`intersection_update`, `symmetric_difference_update`, and `isdisjoint`
+are not in the table and remain absent. Scalar `in` and `not in` already
+use checked snapshots.
+
+The pinned [binary `-` branch](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L819-L850)
+accepts two exact sets, not the iterable accepted by the bound method.
+The left expression runs before the right; both must return before
+binary dispatch, so a right-hand fault precedes the type check and a
+right-hand effect can change the reached left snapshot. Go iterates the
+right operand with deferred cleanup, clones the left, then deletes equal
+keys in the clone. It never guards either operand for a write. The result
+is fresh and mutable even with frozen or actively iterated inputs, and
+self-subtraction returns a fresh empty set. Surviving left keys retain
+their original representatives and order.
+
+The checked exact-set branch reuses the bound difference plan and its
+independent operational judgment *after* operand evaluation and type
+dispatch. It reads the right typed cell before the left, validates the
+left then the right scalar snapshot (1,024 members each), and allocates
+exactly one fresh unfrozen cell on success. Refusal allocates nothing and
+preserves the reached state, including operand effects. The checked
+operation does not acquire a language iterator. Caps and malformed host
+cells are checked-only; they do not describe Go table errors. Mixed
+operands keep the ordinary binary type rejection. Numeric subtraction,
+`-=`, the other set operators, and default provisioning are unchanged.
+[Operator correspondence](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#ordinary-set-subtraction)
 
 ### Ordered set text
 

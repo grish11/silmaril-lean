@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.Core.Defs
 public import Silmaril.Languages.Starlark.Lists.PercentFormat.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Defs
 
 @[expose] public section
 
@@ -14,6 +15,11 @@ def percentOperands : BinaryOp → List Value → Option (Array UInt8 × Value)
   | .mod, [.rawString text, rhs] => some (text.bytes, rhs)
   | _, _ => none
 
+/-- The ordinary subtraction route is exact-set only; no iterable coercion. -/
+def setMinusOperands : BinaryOp → List Value → Option (Address × Address)
+  | .sub, [.set left, .set right] => some (left, right)
+  | _, _ => none
+
 /-- The heap expression route also admits sequence operations. Immutable
 sequence augmentation calls these same checked primitives after operand evaluation. -/
 def ScalarOp.apply : ScalarOp → List Value → Meaning Value
@@ -23,6 +29,7 @@ def ScalarOp.apply : ScalarOp → List Value → Meaning Value
   | .binary .mod, [.rawString text, right] =>
     percentAt text.bytes right
   | .binary .bitOr, [.dict left, .dict right] => unionDict left right
+  | .binary .sub, [.set left, .set right] => GoSet.differenceAt left (.set right)
   | .binary .add, [.string left, .string right] => do
     fromExcept (checkSequenceSize (left.utf8ByteSize + right.utf8ByteSize))
     pure (.string (left ++ right))

@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.PercentFormat.Thms
+import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Thms
 
 public section
 
@@ -38,9 +39,20 @@ private theorem apply_eq_of_percentOperands {op : Silmaril.Languages.Starlark.Bi
   rcases args with _ | ⟨left, _ | ⟨right, _ | ⟨_, _⟩⟩⟩ <;> try (cases selected)
   all_goals cases left <;> cases selected <;> rfl
 
+private theorem setMinusOperands_shape {op : Silmaril.Languages.Starlark.BinaryOp}
+    {args : List Value} {left right : Address} (selected : setMinusOperands op args = some (left, right)) :
+    op = .sub ∧ args = [.set left, .set right] := by
+  cases op <;> try (simp [setMinusOperands] at selected)
+  rcases args with _ | ⟨lhs, _ | ⟨rhs, _ | ⟨third, more⟩⟩⟩
+  · cases selected
+  · cases lhs <;> cases selected
+  · cases lhs <;> cases rhs <;> cases selected <;> exact ⟨rfl, rfl⟩
+  · cases lhs <;> cases rhs <;> cases selected
+
 theorem apply_eq_of_runs {op : ScalarOp} {args : Outcome (List Value)} {out : Outcome Value}
     (ran : op.Runs args out) : Outcome.resume args op.apply = out := by
   cases ran with
+  | setMinus ran => exact (GoSet.differences_iff ..).mp ran
   | percent selected formatted =>
     exact (congrFun (apply_eq_of_percentOperands selected) _).trans (percentAt_eq_of_formats _ formatted)
   | select selected =>
@@ -56,7 +68,13 @@ theorem runs_apply (op : ScalarOp) (args : Outcome (List Value)) :
     | unary => exact .unary _ _ _
     | binary op =>
       cases selected : percentOperands op values with
-      | none => exact .binary _ _ _ selected
+      | none =>
+        cases minus : setMinusOperands op values with
+        | none => exact .binary _ _ _ selected minus
+        | some addresses =>
+          obtain ⟨left, right⟩ := addresses
+          obtain ⟨rfl, rfl⟩ := setMinusOperands_shape minus
+          exact .setMinus ((GoSet.differences_iff ..).mpr rfl)
       | some operands =>
         obtain ⟨template, rhs⟩ := operands
         simp only [Outcome.resume, apply_eq_of_percentOperands selected]
