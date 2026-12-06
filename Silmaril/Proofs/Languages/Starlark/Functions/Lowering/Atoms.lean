@@ -46,7 +46,7 @@ theorem acquireAction (value : Value) : FrameAction (Iteration.acquireIterator v
   | list => exact actionMap _ (actionMap _ (actionList _))
   | tuple => exact actionMap _ (actionMap _ (actionTuple _))
   | dict => exact actionMap _ (actionMap _ (actionDict _))
-  | range | stringElems => exact actionPure _
+  | range | stringElems | stringElemOrds => exact actionPure _
   | _ => exact actionMap _ (actionThrow _)
 
 theorem acquireForAction (value : Value) : FrameAction (Iteration.acquireForIn value) := by
@@ -94,7 +94,7 @@ private theorem readSequenceAction (values : List Value) (index : Value) :
 theorem indexAction (receiver index : Value) : FrameAction (readIndex receiver index) := by
   cases receiver with
   | scalar | builtin | function | set => exact actionThrow _
-  | string | rawString | stringElems | range => exact actionExcept _
+  | string | rawString | stringElems | stringElemOrds | range => exact actionExcept _
   | list => exact actionBind (actionList _) (readSequenceAction · index)
   | tuple => exact actionBind (actionTuple _) (readSequenceAction · index)
   | dict address =>

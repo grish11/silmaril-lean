@@ -240,7 +240,7 @@ def applyIndexedAdd : Lists.Value → Lists.Value → Meaning Lists.Value
     Lists.ScalarOp.apply (.binary .add) [left, right]
   | .list address, right@(.list _) | .list address, right@(.tuple _)
   | .list address, right@(.dict _) | .list address, right@(.range _)
-  | .list address, right@(.stringElems _) => fun state =>
+  | .list address, right@(.stringElems _) | .list address, right@(.stringElemOrds _) => fun state =>
     Outcome.resume (Iteration.extendList address right state) fun () => pure (.list address)
   | left, right => applyScalarAugmented .add left right
 

@@ -88,10 +88,13 @@ inductive RenderSteps (heap : Heap) (kind : StringRender) : RenderTask → List 
       RenderSteps heap kind (.visit (depth + 1) active (.set address)) rest
         (.ok (.fields depth active members true :: .emit (.bytes #[93, 41]) :: rest,
           some (.bytes #[115, 101, 116, 40, 91])))
-  | leaf {depth active value rest piece} : isRenderAggregate value = false →
+  | byteOrdinals {depth active bytes rest} :
+      RenderSteps heap kind (.visit depth active (.stringElemOrds bytes)) rest
+        (.ok (.emit (.bytes ".elem_ords()".toUTF8.data) :: rest, some (.quoted bytes)))
+  | leaf {depth active value rest piece} : usesRenderPlan value = false →
       RendersFormat true value (.ok piece) →
       RenderSteps heap kind (.visit depth active value) rest (.ok (rest, some piece))
-  | excluded {depth active value rest error} : isRenderAggregate value = false →
+  | excluded {depth active value rest error} : usesRenderPlan value = false →
       RendersFormat true value (.error error) →
       RenderSteps heap kind (.visit depth active value) rest (.error (.builtinType (.stringRender kind) value))
 
@@ -117,12 +120,12 @@ inductive AggregatePacks (pieces : List FormatPiece) : Except Error Lists.Value 
       AggregatePacks pieces (.error (.sequenceSizeLimit (pieces.flatMap FormatPiece.contents).length))
 
 inductive HeapStringRenders (heap : Heap) (kind : StringRender) : Lists.Value → Except Error Lists.Value → Prop where
-  | base {value out} : isRenderAggregate value = false → StringRenders kind value out →
+  | base {value out} : usesRenderPlan value = false → StringRenders kind value out →
       HeapStringRenders heap kind value out
-  | fault {value error} : isRenderAggregate value = true →
+  | fault {value error} : usesRenderPlan value = true →
       AggregateRuns heap kind aggregateRenderWork [.visit aggregateRenderDepth [] value] [] (.error error) →
       HeapStringRenders heap kind value (.error error)
-  | packed {value pieces out} : isRenderAggregate value = true →
+  | packed {value pieces out} : usesRenderPlan value = true →
       AggregateRuns heap kind aggregateRenderWork [.visit aggregateRenderDepth [] value] [] (.ok pieces) →
       AggregatePacks pieces out → HeapStringRenders heap kind value out
 
