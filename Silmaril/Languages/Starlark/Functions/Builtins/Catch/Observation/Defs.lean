@@ -37,6 +37,10 @@ def errorBytes? : Error → Option (Array UInt8)
     some s!"catch: got {supplied} arguments, want at most 1".toUTF8.data
   | .builtinArity (.host .report) 1 1 supplied =>
     some s!"error: got {supplied} arguments, want 1".toUTF8.data
+  | .builtinArity (.host .makeModule) 1 1 supplied =>
+    some s!"module: got {supplied} arguments, want 1".toUTF8.data
+  | .builtinType (.host .makeModule) value =>
+    some s!"module: for parameter 1: got {typeName value}, want string".toUTF8.data
   | .freezeKeywords => some "freeze does not accept keyword arguments".toUTF8.data
   | .builtinArity (.host .freeze) 1 1 supplied =>
     some s!"freeze got {supplied} arguments, wants 1".toUTF8.data

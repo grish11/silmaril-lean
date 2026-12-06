@@ -47,13 +47,16 @@ theorem initializes_iff {identifiers : IdentifierProfile} {bytes : ByteArray} {p
   change _ ↔ (parsed.run resolve).mapError Module.IntakeError.validation = out.mapError Module.IntakeError.validation
   cases parsed.run resolve <;> cases out <;> simp [Except.mapError]
 
-theorem unbound_exact (name : String) (receiver : Lists.Value) (state : State) :
+theorem unbound_exact (name : String) (receiver : Lists.Value) (state : State)
+    (ordinary : receiver.moduleAddress? = none) :
     (Attribute.unbound name).select [receiver] state = .error (.missingAttribute receiver name) state :=
-  (Attribute.selects_iff_select _ _ _ _).mp (.missing (by cases receiver <;> rfl))
+  (Attribute.selects_iff_select _ _ _ _).mp (.missing ordinary (by cases receiver <;> rfl))
 
 theorem field_call_frontier (program : Program) (available : List DeclarationId) (state : State)
     (name : String) (receiver : Expr) (positional : List Expr) (keywords : List (String × Expr))
-    (star starStar : Option Expr) (out : Outcome Lists.Value) :
+    (star starStar : Option Expr) (out : Outcome Lists.Value)
+    (missing : ∀ value next, denoteExpr program available receiver state = .ok value next →
+      (Attribute.unbound name).select [value] next = .error (.missingAttribute value name) next) :
     ExecExpr program available state (.call (.scalarOp (.select (.unbound name)) [receiver]) positional keywords star starStar) out ↔
       Outcome.resume (denoteExpr program available receiver state)
         (fun value next => .error (.missingAttribute value name) next) = out := by
@@ -63,8 +66,11 @@ theorem field_call_frontier (program : Program) (available : List DeclarationId)
         (fun value next => .error (.missingAttribute value name) next) := by
     apply (execExpr_iff_denoteExpr ..).mp
     apply (execExpr_scalarOp_iff_denoteExpr ..).mpr
-    cases h : denoteExpr program available receiver state <;>
-      simp [List.mapM, List.mapM.loop, h, bind, EStateM.bind, pure, EStateM.pure, Outcome.resume, ScalarOp.apply, unbound_exact]
+    cases h : denoteExpr program available receiver state with
+    | error => simp [List.mapM, List.mapM.loop, h, bind, EStateM.bind, Outcome.resume]
+    | ok value next =>
+      simp [List.mapM, List.mapM.loop, h, bind, EStateM.bind, pure, EStateM.pure,
+        Outcome.resume, ScalarOp.apply, missing value next h]
   rw [execExpr_iff_denoteExpr]
   change denoteExpr program available (.call field positional keywords star starStar) state = out ↔ _
   rw [← evalField]

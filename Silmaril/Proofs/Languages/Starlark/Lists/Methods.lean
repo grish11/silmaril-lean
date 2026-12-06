@@ -17,7 +17,17 @@ theorem select_eq_of_selects {state : State} {selector : Attribute} {values : Li
     {out : Outcome Value} (ran : selector.Selects state values out) :
     selector.select values state = out := by
   cases ran with
-  | bound selected | missing selected => rw [Attribute.select, selected]; rfl
+  | @bound value method ordinary selected =>
+    change fromExcept (selector.selectOne state.heap value) state = _
+    rw [Attribute.selectOne, ordinary, selected]
+    rfl
+  | @missing value ordinary selected =>
+    change fromExcept (selector.selectOne state.heap value) state = _
+    rw [Attribute.selectOne, ordinary, selected]
+    rfl
+  | @moduleField address result selected =>
+    change fromExcept (state.heap.moduleAttr address selector.name) state = _
+    rw [selected]
   | malformed noSingle =>
     rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
     · rfl
@@ -28,10 +38,17 @@ theorem selects_select (selector : Attribute) (state : State) (values : List Val
     selector.Selects state values (selector.select values state) := by
   rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
   · exact .malformed (by intro _ h; cases h)
-  · rw [Attribute.select]
-    cases selected : selector.bind value with
-    | none => exact .missing selected
-    | some method => exact .bound selected
+  · change selector.Selects state [value] (fromExcept (selector.selectOne state.heap value) state)
+    cases ha : value.moduleAddress? with
+    | none =>
+      rw [Attribute.selectOne, ha]
+      cases selected : selector.bind value with
+      | none => exact .missing ha selected
+      | some method => exact .bound ha selected
+    | some address =>
+      have eq : value = .moduleObj address := by cases value <;> simp_all [Value.moduleAddress?]
+      subst value
+      exact .moduleField rfl
   · exact .malformed (by intro _ h; cases h)
 
 private theorem apply_eq_of_percentOperands {op : Silmaril.Languages.Starlark.BinaryOp}

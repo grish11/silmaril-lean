@@ -88,6 +88,11 @@ inductive RenderSteps (heap : Heap) (kind : StringRender) : RenderTask → List 
       RenderSteps heap kind (.visit (depth + 1) active (.set address)) rest
         (.ok (.fields depth active members true :: .emit (.bytes #[93, 41]) :: rest,
           some (.bytes #[115, 101, 116, 40, 91])))
+  | moduleMissing {depth active address rest error} : heap.moduleData address = .error error →
+      RenderSteps heap kind (.visit depth active (.moduleObj address)) rest (.error error)
+  | moduleName {depth active address rest name members} : heap.moduleData address = .ok (name, members) →
+      RenderSteps heap kind (.visit depth active (.moduleObj address)) rest
+        (.ok (.emit (.quoted name) :: .emit (.byte 62) :: rest, some (.bytes "<module ".toUTF8.data)))
   | byteOrdinals {depth active bytes rest} :
       RenderSteps heap kind (.visit depth active (.stringElemOrds bytes)) rest
         (.ok (.emit (.bytes ".elem_ords()".toUTF8.data) :: rest, some (.quoted bytes)))

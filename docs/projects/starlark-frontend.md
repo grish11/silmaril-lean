@@ -90,11 +90,12 @@ postfix rule. Accepted stock syntax is not reparsed.
 Both variants produce the same selection and call ASTs and use the ordinary
 resolver. A stock selector still binds its existing method on a supported
 receiver. An unbound name records its spelling and evaluates its receiver
-once. If the receiver succeeds, lookup reports `missingAttribute` without
-changing its reached state; if it fails, its failure wins. Call arguments and
-spread expansion are not reached in either case. The opt-in does not add a
-receiver carrier, spelling suggestions, non-ASCII field names, field stores,
-or host provisioning. [Refinement and reached-state proofs](../../Silmaril/Languages/Starlark/Frontend/Module/PostfixFields/Thms.lean)
+once. A module object reads the named member (even when the spelling is also
+a stock selector). Other receivers report `missingAttribute` for an unbound
+selector. A receiver fault or lookup fault retains the reached state and
+precedes all call arguments and spread expansion. The syntax opt-in does not
+itself provision hosts or add spelling suggestions, non-ASCII selectors or
+field stores. [Refinement and reached-state proofs](../../Silmaril/Languages/Starlark/Frontend/Module/PostfixFields/Thms.lean)
 check the exact shared results and the unbound-call frontier.
 
 With the identifier and postfix opt-ins, the original `bytes.star` parses
@@ -340,6 +341,30 @@ operation's ordering; e.g. frozen dict insertion precedes key hashing and
 list/dict/set mutation guards prefer frozen over active iteration, while
 list item assignment still checks its index before trying the edit.
 
+### Explicit `module` objects
+
+An entry with `.makeModule` in its resolve profile can access `module`. It is
+not a default binding. After the existing argument evaluation and expansion
+(`**` validation before `*`), it requires exactly one positional ordinary
+string, accepting raw bytes of an ordinary string but not a `bytes` value.
+Keywords are fields, including `name`. At most 128 expanded keyword entries
+are admitted; a repeated name introduced by `**` keeps the last value.
+Existing restrictions on valid UTF-8 keyword names and source selector
+syntax still apply.
+
+Each successful call adds one fresh heap identity with immutable field
+storage. Lookup returns the stored value unchanged, including its closure's
+linked declaration and captures. Member names are sorted; the runtime API
+`Heap.moduleAttrNames` does not imply a new `dir` builtin. Objects are truthy,
+not iterable, indexable, orderable, callable or hashable, and equality uses
+identity. `str` and `repr` render only `<module "…">` using the pinned Go
+quote rules and the existing render bounds. Member objects remain mutable
+until the ordinary publication or explicit freeze rules reach them; module
+objects add their members as graph edges and are not explicit-freeze
+barriers. Neither the finite load graph nor its export table changes.
+[Construction, ordered fields and lookup](../../Silmaril/Languages/Starlark/Functions/Builtins/ModuleObject/Thms.lean)
+are checked independently of the frontend.
+
 ### Pinned assertion host audit
 
 The original Go `starlarktest.LoadAssertModule` supplies six builtin values:
@@ -370,14 +395,19 @@ line 3. With an explicit unprovisioned producer, preparation stops at
 (Go `42:11`); adding `.catchError` advances to `matches` (Go `45:14`), and
 adding `.matches` advances to `_freeze` (Go `48:10`). Adding `.freeze`
 advances to `module` (Go `50:10`). These failures are before producer
-initialization or consumer execution. All twelve exact
-Go pattern/message pairs are admitted by the checked regexp grammar, but
-replaying the measured strings is not equivalent to running the original
-callbacks: eight diagnostics are reproduced in separate exact-operand
-wrappers, and four still need index, mixed-operand, or assignment diagnostic
-provenance. `module` still needs a carrier with coherent field observations.
-The genuine pinned Go run of `bytes.star` does not invoke `_freeze`; it only
-needs the binding during resolution. Lean does not execute the stock harness.
+initialization or consumer execution. With all six capabilities on the
+unchanged producer only, Lean prepares both original files, publishes
+`freeze` and `assert`, and reaches actual `bytes.star` execution through the
+finite loader. Fresh and cached-producer runs both stop in `repr(hello)` at
+`bytes.star:58:11` (bytes `[1844,1855)`), with no reports. Pinned Go's genuine
+stock run succeeds; this is not a claim of Lean stock-harness completion.
+
+All twelve exact Go pattern/message pairs are admitted by the checked regexp
+grammar, but replaying the measured strings is not equivalent to running the
+original callbacks: eight diagnostics are reproduced in separate
+exact-operand wrappers, and four still need index, mixed-operand, or
+assignment diagnostic provenance. The bracketed-default refusal is also
+separate.
 
 ## Module initialization
 

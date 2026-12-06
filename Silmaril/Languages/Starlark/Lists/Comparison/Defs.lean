@@ -71,10 +71,13 @@ inductive Pair where
   | byteStrings (left right : Array UInt8)
   | sequences (kind : SequenceKind) (left right : Address)
   | dictionaries (left right : Address)
+  | moduleIdentities (left right : Address)
   | different
   | unsupported
 
 def Pair.ofValues : Value → Value → Pair
+  | .moduleObj a, .moduleObj b => .moduleIdentities a b
+  | .moduleObj _, _ | _, .moduleObj _ => .different
   | .bytes _, _ | _, .bytes _ => .unsupported
   | .scalar a, .scalar b => .scalars a b
   | .string a, .string b => .strings a b
@@ -167,6 +170,7 @@ def equalAt (heap : Heap) : Nat → Value → Value → Except Error Bool
     | .scalars a b => .ok (scalarEqual a b)
     | .strings a b => .ok (decide (a = b))
     | .byteStrings a b => .ok (decide (a = b))
+    | .moduleIdentities a b => .ok (decide (a = b))
     | .different => .ok false
     | .unsupported => .error (.comparisonType left right)
     | .sequences kind a b => do

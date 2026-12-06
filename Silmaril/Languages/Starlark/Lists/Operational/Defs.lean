@@ -25,14 +25,17 @@ inductive WindowBounds (typeError : Value → Error) (overflow : Int → Error) 
       WindowBounds typeError overflow length default (some (.scalar (.int index)))
         (.ok (min length (offsetIndex length index).toNat))
 
-/-- Selection binds the receiver address without inspecting or modifying its cell. -/
+/-- Selection reads a module's field or binds an ordinary receiver method. -/
 inductive Attribute.Selects (state : State) : Attribute → List Value → Outcome Value → Prop where
   | bound {selector : Attribute} {receiver : Value} {method : Builtin} :
-      selector.bind receiver = some method →
+      receiver.moduleAddress? = none → selector.bind receiver = some method →
       Selects state selector [receiver] (.ok (.builtin method) state)
   | missing {selector : Attribute} {receiver : Value} :
-      selector.bind receiver = none →
+      receiver.moduleAddress? = none → selector.bind receiver = none →
       Selects state selector [receiver] (.error (.missingAttribute receiver selector.name) state)
+  | moduleField {selector : Attribute} {address : Address} {result : Except Error Value} :
+      state.heap.moduleAttr address selector.name = result →
+      Selects state selector [.moduleObj address] (fromExcept result state)
   | malformed {selector : Attribute} {values : List Value} :
       (∀ value, values ≠ [value]) →
       Selects state selector values (.error .attributeOperands state)

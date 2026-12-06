@@ -198,7 +198,7 @@ theorem equalAt_iff (heap : Heap) (depth : Nat) (left right : Value)
         have computed := ((Starlark.compares_iff_applyBinary ..).mp compares).2
         rw [scalar_result] at computed
         simpa [route] using computed
-      | string route | byteString route => simp [route]
+      | string route | byteString route | moduleIdentity route => simp [route]
       | different route | unsupported route => simp [route]
       | leftError route read => simp [route, read, Except.bind, bind]
       | rightError route first second => simp [route, first, second, Except.bind, bind]
@@ -221,6 +221,7 @@ theorem equalAt_iff (heap : Heap) (depth : Nat) (left right : Value)
         exact .scalar route ((Starlark.compares_iff_applyBinary ..).mpr ⟨rfl, scalar_result a b⟩)
       | strings a b => exact .string route
       | byteStrings a b => exact .byteString route
+      | moduleIdentities a b => exact .moduleIdentity route
       | different => exact .different route
       | unsupported => exact .unsupported route
       | sequences kind a b =>

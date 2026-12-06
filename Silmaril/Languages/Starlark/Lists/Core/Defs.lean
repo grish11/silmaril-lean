@@ -382,6 +382,10 @@ def Value.address? : Value → Option Address
   | .scalar _ | .builtin _ | .string _ | .rawString _ | .bytes _ | .stringElems _ | .stringElemOrds _
   | .stringCodepoints _ _ | .range _ => none
 
+def Value.moduleAddress? : Value → Option Address
+  | .moduleObj a => some a
+  | _ => none
+
 /-- Canonical scalar dictionary codes. Integers and floats share the numeric tag. -/
 inductive ScalarKey where
   | none
@@ -489,6 +493,7 @@ inductive RegexInvalid where
   deriving Repr, DecidableEq
 
 inductive Error where
+  | moduleMemberLimit (count : Nat)
   | freezeKeywords
   | freezeHeapLimit (size : Nat)
   | freezeFieldLimit (size : Nat)
@@ -1012,13 +1017,36 @@ def Attribute.resolve (name : String) : Option Attribute :=
      .stringCaseConversion .capitalize, .stringCaseConversion .title]
   selectors.find? (fun selector => selector.name == name)
 
-/-- Bind a receiver by address. The cell's contents and mutation guards are
-read only when the callable is applied. -/
-def Attribute.select (selector : Attribute) : List Value → Meaning Value
-  | [receiver] =>
+/-- Read one named object's data without consulting ambient module exports. -/
+def Heap.moduleData (heap : Heap) (address : Address) : Except Error (Array UInt8 × List (String × Value)) :=
+  match heap[address]? with
+  | none => .error (.danglingAddress address)
+  | some ⟨.moduleObj name members, _⟩ => .ok (name, members)
+  | some _ => .error (.wrongCellKind address)
+
+/-- Constructed module members are stored in ascending name order. No field
+lookup binds a new receiver or copies a stored value. -/
+def Heap.moduleAttrNames (heap : Heap) (address : Address) : Except Error (List String) :=
+  (heap.moduleData address).map fun data => data.2.map Prod.fst
+
+def Heap.moduleAttr (heap : Heap) (address : Address) (name : String) : Except Error Value := do
+  let (_, members) ← heap.moduleData address
+  let some field := members.find? (fun field => field.1 == name) |
+    throw (.missingAttribute (.moduleObj address) name)
+  return field.2
+
+/-- A module reads its actual named member. On other carriers, selection
+binds the known method without reading its receiver's heap cell. -/
+def Attribute.selectOne (selector : Attribute) (heap : Heap) (receiver : Value) : Except Error Value :=
+  match receiver.moduleAddress? with
+  | some address => heap.moduleAttr address selector.name
+  | none =>
     match selector.bind receiver with
-    | some method => pure (.builtin method)
-    | none => throw (.missingAttribute receiver selector.name)
+    | some method => .ok (.builtin method)
+    | none => .error (.missingAttribute receiver selector.name)
+
+def Attribute.select (selector : Attribute) : List Value → Meaning Value
+  | [receiver] => fun state => fromExcept (selector.selectOne state.heap receiver) state
   | _ => throw .attributeOperands
 
 /-- Shared ordinary operators, including the heap operations on values. -/

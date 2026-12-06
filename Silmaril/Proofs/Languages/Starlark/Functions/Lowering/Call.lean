@@ -472,6 +472,17 @@ private theorem catchBareAction (actual : Actual) : FrameAction (Builtins.Catch.
 private theorem matchesCallAction (actual : Actual) : FrameAction (Builtins.Matches.call actual) :=
   actionExcept _
 
+private theorem moduleCallAction (actual : Actual) : FrameAction (Builtins.ModuleObject.call actual) := by
+  constructor
+  · intro s f
+    cases h : Builtins.ModuleObject.unpack actual with
+    | error => simp [Builtins.ModuleObject.call, h, mapFrame]
+    | ok pair => cases pair; simp [Builtins.ModuleObject.call, Builtins.ModuleObject.allocate, h, rebind, mapFrame]
+  · intro s
+    cases h : Builtins.ModuleObject.unpack actual with
+    | error => simp [Builtins.ModuleObject.call, h, finishState, SameScope]
+    | ok pair => cases pair; simp [Builtins.ModuleObject.call, Builtins.ModuleObject.allocate, h, finishState, SameScope]
+
 private theorem freezeCallAction (actual : Actual) : FrameAction (Builtins.Freeze.call actual) := by
   constructor
   · intro s f
@@ -755,7 +766,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       exact floatCallAction _ | exact bytesCallAction _ | exact failCallAction _ |
       (rename_i host; cases host <;> first
         | exact actionThrow _ | exact reportCallAction _ | exact catchBareAction _ | exact matchesCallAction _
-        | exact freezeCallAction _)
+        | exact freezeCallAction _ | exact moduleCallAction _)
   | nil =>
     cases positional with
     | nil =>
@@ -771,7 +782,8 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | floatConvert => exact floatCallAction ⟨[], []⟩
       | bytesConvert => exact bytesCallAction ⟨[], []⟩
       | fail => exact failCallAction ⟨[], []⟩
-      | host host => cases host <;> first | exact actionThrow _ | exact matchesCallAction _ | exact freezeCallAction _
+      | host host => cases host <;> first
+          | exact actionThrow _ | exact matchesCallAction _ | exact freezeCallAction _ | exact moduleCallAction _
       | set => exact setAllocateAction none
       | setClear => exact setClearAction _
       | setPop => exact setPopAction _
@@ -803,7 +815,8 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | bytesConvert => exact bytesCallAction ⟨value :: second :: tail, []⟩
         | fail => exact failCallAction ⟨value :: second :: tail, []⟩
         | host host =>
-          cases host <;> cases tail <;> first | exact actionExcept _ | exact actionThrow _ | exact freezeCallAction _
+          cases host <;> cases tail <;> first
+            | exact actionExcept _ | exact actionThrow _ | exact freezeCallAction _ | exact moduleCallAction _
         | enumerate =>
           cases tail with
           | nil => exact enumerateAction value (some second)
@@ -866,7 +879,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | fail => exact failCallAction ⟨[value], []⟩
         | host host => cases host <;> first
             | exact actionThrow _ | exact reportCallAction _ | exact catchBareAction _ | exact matchesCallAction _
-            | exact freezeCallAction _
+            | exact freezeCallAction _ | exact moduleCallAction _
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | setUnion => exact setUnionAction _ (some _)
         | setUpdate => exact setUpdateAction _ (some _)

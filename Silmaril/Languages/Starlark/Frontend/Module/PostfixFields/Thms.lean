@@ -35,21 +35,24 @@ theorem initializes_iff_runUtf8WithFields {identifiers : IdentifierProfile} {byt
       runUtf8WithFields identifiers bytes resolve = out.mapError IntakeError.validation :=
   Proofs.Languages.Starlark.Frontend.PostfixFields.initializes_iff h out resolve
 
-/-- A field with no binding has no read or mutation after the receiver has been evaluated. -/
-theorem unboundField_exact (name : String) (receiver : Lists.Value) (state : State) :
+/-- An unbound selector on a non-module value fails without a heap read. -/
+theorem unboundField_exact (name : String) (receiver : Lists.Value) (state : State)
+    (ordinary : receiver.moduleAddress? = none) :
     (Attribute.unbound name).select [receiver] state = .error (.missingAttribute receiver name) state :=
-  Proofs.Languages.Starlark.Frontend.PostfixFields.unbound_exact name receiver state
+  Proofs.Languages.Starlark.Frontend.PostfixFields.unbound_exact name receiver state ordinary
 
 /-- Evaluate the receiver once. The reached failure and state come from either
 that receiver or lookup; no call operand or expansion is reached. -/
 theorem unboundFieldCall_iff (program : Program) (available : List DeclarationId) (state : State)
     (name : String) (receiver : Lowering.Expr) (positional : List Lowering.Expr)
-    (keywords : List (String × Lowering.Expr)) (star starStar : Option Lowering.Expr) (out : Outcome Lists.Value) :
+    (keywords : List (String × Lowering.Expr)) (star starStar : Option Lowering.Expr) (out : Outcome Lists.Value)
+    (missing : ∀ value next, denoteExpr program available receiver state = .ok value next →
+      (Attribute.unbound name).select [value] next = .error (.missingAttribute value name) next) :
     ExecExpr program available state
       (.call (.scalarOp (.select (.unbound name)) [receiver]) positional keywords star starStar) out ↔
       Outcome.resume (denoteExpr program available receiver state)
         (fun value next => .error (.missingAttribute value name) next) = out :=
   Proofs.Languages.Starlark.Frontend.PostfixFields.field_call_frontier
-    program available state name receiver positional keywords star starStar out
+    program available state name receiver positional keywords star starStar out missing
 
 end Silmaril.Languages.Starlark.Frontend.Module

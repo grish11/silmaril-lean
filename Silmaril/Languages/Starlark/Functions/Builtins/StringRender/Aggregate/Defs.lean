@@ -91,6 +91,9 @@ def renderTask (heap : Heap) (kind : StringRender) (task : RenderTask) (rest : L
         .ok (.fields depth active members true :: .emit (.bytes #[93, 41]) :: rest,
           some (.bytes #[115, 101, 116, 40, 91]))
       | some _ => .error (.wrongCellKind address)
+  | .visit _ _ (.moduleObj address) => do
+    let (name, _) ← heap.moduleData address
+    .ok (.emit (.quoted name) :: .emit (.byte 62) :: rest, some (.bytes "<module ".toUTF8.data))
   | .visit _ _ (.stringElemOrds bytes) =>
     .ok (.emit (.bytes ".elem_ords()".toUTF8.data) :: rest, some (.quoted bytes))
   | .visit _ _ (.stringCodepoints ordinal bytes) =>
@@ -127,7 +130,7 @@ def isRenderAggregate : Lists.Value → Bool
   | _ => false
 
 def usesRenderPlan : Lists.Value → Bool
-  | .stringElemOrds _ | .stringCodepoints _ _ => true
+  | .moduleObj _ | .stringElemOrds _ | .stringCodepoints _ _ => true
   | value => isRenderAggregate value
 
 /-- The stock call reads the heap reached by operand preparation. Both stock
