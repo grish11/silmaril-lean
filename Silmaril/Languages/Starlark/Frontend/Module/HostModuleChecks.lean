@@ -55,9 +55,19 @@ private def duplicateProbe : Bool :=
   | .ok (.ok published _) => published.exports.lookup "out" == some (.scalar (.int 2))
   | _ => false
 
+private def limitProbe : Bool :=
+  let actual : Actual := ⟨[.string "m"], List.replicate 129 ("a", .scalar .none)⟩
+  let seed := "untouched".toUTF8.data
+  let caller : State := { heap := #[⟨.list [], false⟩], iterators := [0, 0], reports := some #[seed] }
+  match Builtins.ModuleObject.call actual caller with
+  | .error (.moduleMemberLimit 129) reached =>
+    reached.heap == caller.heap && reached.iterators == caller.iterators && reached.reports == caller.reports
+  | _ => false
+
 #guard loadProbe
 #guard explicitFreezeProbe
 #guard noHostProbe
 #guard duplicateProbe
+#guard limitProbe
 
 end Silmaril.Languages.Starlark.Frontend.Module.HostModuleChecks

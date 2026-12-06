@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Lowering.Resolve.Defs
+import Silmaril.Proofs.Languages.Starlark.Functions.Lowering.Resolve.Host.ModuleObject
 
 public section
 
@@ -83,17 +84,7 @@ theorem resolveRead_noFreeze (context : Context)
 theorem resolveRead_noModuleObject (context : Context)
     (unbound : Starlark.resolveName context.locals context.globals "module" = .error (.undefinedName "module"))
     (absent : .makeModule ∉ context.profile.host) :
-    resolveReadValue context "module" = .error (.lexical (.undefinedName "module")) := by
-  have noHost : Lists.HostBuiltin.resolve context.profile.host "module" = none := by
-    cases found : Lists.HostBuiltin.resolve context.profile.host "module" with
-    | none => rfl
-    | some id =>
-      have name := Lists.HostBuiltin.resolve_name found
-      cases id with
-      | makeModule => exact (absent (hostLookup_mem found)).elim
-      | _ => simp [Lists.HostBuiltin.sourceName] at name
-  have regular : Lists.Builtin.resolve "module" = none := rfl
-  have notSet : ("module" == "set") = false := rfl
-  simp [resolveReadValue, unbound, noHost, notSet, regular]
+    resolveReadValue context "module" = .error (.lexical (.undefinedName "module")) :=
+  Proofs.Languages.Starlark.Functions.Lowering.Resolve.resolveRead_noModuleObject context unbound absent
 
 end Silmaril.Languages.Starlark.Functions.Lowering.Resolve
