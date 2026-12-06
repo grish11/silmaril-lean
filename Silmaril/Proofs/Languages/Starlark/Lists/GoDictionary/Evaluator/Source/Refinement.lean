@@ -165,7 +165,9 @@ theorem runUtf8_refines (seed : Seed) (source : ByteArray)
           some out := by
         simpa [runUtf8, parsed, checked, Except.map, Except.mapError, bind, Except.bind, pure, Except.pure]
           using observed
-      simp [Frontend.Module.runUtf8, Frontend.Module.ParsedModule.run, Modules.Resolve.runModule, parsed,
-        checked, Except.mapError, bind, Except.bind, initialize_refines _ _ _ _ _ _ projected]
+      change Frontend.Module.parseUtf8With .legacy source = .ok file at parsed
+      simp [Frontend.Module.runUtf8, Frontend.Module.runUtf8With, Frontend.Module.ParsedModule.run,
+        Modules.Resolve.runModule, parsed, checked, Except.mapError, bind, Except.bind,
+        initialize_refines _ _ _ _ _ _ projected]
 
 end Silmaril.Proofs.Languages.Starlark.Lists.GoDictionary.Evaluator.Source
