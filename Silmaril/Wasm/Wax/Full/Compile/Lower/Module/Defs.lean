@@ -87,12 +87,17 @@ structure ModuleOptions where
   /-- When set, each branch is typed in its owner run's environment and the code outside
   branches in the primary run's, instead of the union with `branchScope`. -/
   owners : Option OwnerScopes := none
-  /-- Record each function body's struct field accesses (`FieldForm`), for the
-  configuration-form check of a module with open conditionals
+  /-- Record the configuration forms, for the check of a module with open conditionals
   (`Pipeline.checkConfigurations`, on specializations, which hold no field-level
-  conditional: a conditional field's branches' accesses are not kept). Off by default; it
-  changes no output. -/
+  conditional: a conditional field's branches' forms are not kept): each function body's
+  struct field accesses (`FieldForm`), and the conditional-alias literals and casts of
+  each function body and global initializer (`AliasForm`). Off by default; it changes no
+  output. -/
   collectForms : Bool := false
+  /-- With `collectForms`: the value-type aliases the original module defines under a
+  conditional annotation (upstream's `conditional_alias`), whose literals and casts
+  `AliasForm` records. -/
+  conditionalAliases : List String := []
 
 /-- The form a struct field access takes in one lowering (upstream's `Field_form`, from
 `record_configuration_forms`): the access's source span (its `struct.get`/`struct.set`
@@ -105,6 +110,60 @@ structure FieldForm where
   typeName : String
   index : Nat
   deriving Repr, BEq, Inhabited
+
+/-- The form a literal or a cast typed by a conditional alias takes in one lowering
+(upstream's `Literal_form` and `Cast_form`): the key span (the literal's, or the cast's),
+the span reported (a negated literal is reported whole), whether it is a cast, the alias,
+and the value type it lowers to here (identifier locations erased). -/
+structure AliasForm where
+  span : Nat × Nat
+  at_ : Nat × Nat
+  cast : Bool
+  aliasName : String
+  typ : ValType
+  deriving Repr, BEq, Inhabited
+
+/-- The literals and casts of a typed body typed by one of `aliases`, in tree order
+(`Conditions.instrChildren`): an integer, float or `null` literal whose type carries such
+an alias (a negated integer or float literal keyed by the literal and reported whole),
+and a cast to such an alias, with the type it lowers to, unless its operand's type already
+carries that alias (the identity, as upstream's ascription). -/
+partial def aliasForms (t : Typing) (aliases : List String) (is : List TypedInstr) : List AliasForm :=
+  is.flatMap go
+where
+  sp (l : Loc) : Nat × Nat := (l.start, l.stop)
+  literal (i : TypedInstr) (at_ : Loc) : List AliasForm :=
+    match t.inferred? i with
+    | some (.valtype ⟨typ, some a⟩) =>
+      if aliases.contains a then [{ span := sp i.info.loc, at_ := sp at_, cast := false, aliasName := a, typ := typ.noLoc }]
+      else []
+    | _ => []
+  /-- A negated integer or float literal: its literal operand. -/
+  negLiteral? (i : TypedInstr) : Option TypedInstr :=
+    match i.desc with
+    | .unOp op l => match op.desc, l.desc with
+      | .neg, .int _ | .neg, .float _ => some l
+      | _, _ => none
+    | _ => none
+  go (i : TypedInstr) : List AliasForm :=
+    -- A negated literal is one form, keyed by the literal and reported whole; the literal
+    -- (which has no operands) is not visited again.
+    if let some l := negLiteral? i then literal l i.info.loc else
+    let own := match i.desc with
+      | .int _ | .float _ | .null => literal i i.info.loc
+      -- A cast to the alias of a value already of the alias's type is the identity in
+      -- every configuration (upstream makes it an ascription), so it is not a form.
+      | .cast v (.valtype (.alias a)) =>
+        let identity := match t.inferred? v with
+          | some (.valtype ⟨_, some a'⟩) => a' == a.desc
+          | _ => false
+        if aliases.contains a.desc && !identity then
+          match t.valType? i with
+          | some typ => [{ span := sp i.info.loc, at_ := sp i.info.loc, cast := true, aliasName := a.desc, typ := typ.noLoc }]
+          | none => []
+        else []
+      | _ => []
+    own ++ (Conditions.instrChildren i.desc).flatMap go
 
 /-- The field accesses of a typed body, in tree order (`Conditions.instrChildren`, every
 operand and body): each `structGet`/`structSet` whose receiver has a declared type
@@ -669,6 +728,9 @@ structure FieldState where
   /-- With `collectForms`, the field accesses of the function bodies lowered so far, one
   batch per body, latest first (flattened once, in order, by `lowerModuleAll`). -/
   formBatches : List (List FieldForm) := []
+  /-- Likewise, the literals and casts typed by a conditional alias (`AliasForm`) of the
+  function bodies and global initializers (second pass only). -/
+  aliasBatches : List (List AliasForm) := []
 
 /-- The fields of `module_`, in order; a conditional lowers each branch in turn. -/
 partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc))) (st0 : FieldState) :
@@ -750,7 +812,10 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
         let guarded ← guardedExportFields .func n.desc attrs
         st := { st with out := st.out ++ [field] ++ startFields n.desc attrs ++ guarded
                         formBatches := if C.opts.collectForms then fieldForms ⟨store, C.info⟩ typed :: st.formBatches
-                          else st.formBatches }
+                          else st.formBatches
+                        aliasBatches := if C.opts.collectForms && !C.opts.conditionalAliases.isEmpty then
+                            aliasForms ⟨store, C.info⟩ C.opts.conditionalAliases typed :: st.aliasBatches
+                          else st.aliasBatches }
     | .global n mutable typ init attrs =>
       -- Owner replay covers function bodies only. A statement-level conditional cannot
       -- reach a global initializer from Wax source: a bare `#[if]` there does not parse,
@@ -759,7 +824,7 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       if C.opts.owners.isSome && !(Conditions.instrItems init).isEmpty then
         throw s!"{f.loc.start}-{f.loc.stop}: not lowered yet: a conditional in a global initializer under owner scopes (module lane)"
       let env := st.env
-      let ((ty, code), _) ← liftDiag <| Elab.run env do
+      let ((ty, code, aforms), _) ← liftDiag <| Elab.run env do
         -- An annotated global's initializer is typed in check position against the
         -- annotation, as a `let` binding's is.
         let (i', ity) ← match typ with
@@ -772,14 +837,19 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
         let store := (← get).store
         if let .error e := Check.constant ⟨store, {}⟩ (env.globals.map fun (g, m, _) => (g, m)) i' then
           fail f.loc e
+        -- With `collectForms`, its conditional-alias literals (a cast to an alias is not a
+        -- constant expression), in the second pass only (the first types it too).
+        let aforms := if C.opts.collectForms && !C.globalsOnly && !C.opts.conditionalAliases.isEmpty
+          then aliasForms ⟨store, C.info⟩ C.opts.conditionalAliases [i'] else []
         match ((lowerWith C.lanes i').run ⟨store, C.info⟩).run {} with
-        | .ok (code, _) => pure ((typ.getD ity.toValType), code)
+        | .ok (code, _) => pure ((typ.getD ity.toValType), code, aforms)
         | .error e => fail f.loc e
       let guarded ← guardedExportFields .global n.desc attrs
       st := { st with
         env := { env with globals := env.globals ++ [(n.desc, mutable, ty)] }
         defined := st.defined ++ [((n.desc, mutable, ty), C.path)]
-        out := st.out ++ [.global (some n.desc) (globalType remap mutable ty) code (← exports n.desc attrs)] ++ guarded }
+        out := st.out ++ [.global (some n.desc) (globalType remap mutable ty) code (← exports n.desc attrs)] ++ guarded
+        aliasBatches := if aforms.isEmpty then st.aliasBatches else aforms :: st.aliasBatches }
     | .tag n typ sign attrs =>
       let guarded ← guardedExportFields .tag n.desc attrs
       st := { st with out := st.out ++ [.tag (some n.desc) (typ.map (index remap), sign.map (funcType remap))
@@ -922,9 +992,9 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
 /-- `lowerModule` with its provenance (`Pipeline.Provenance`, one piece per field),
 whether that provenance is complete (false when `reorderGuarded` changed the field order:
 its moved imports are not accounted for), and, with `collectForms`, the function bodies'
-field accesses (`FieldForm`). -/
+field accesses (`FieldForm`) and conditional-alias literals and casts (`AliasForm`). -/
 def lowerModuleAll (m : Module Loc) (opts : ModuleOptions := {}) :
-    Except String (Text.Module × List Pipeline.Provenance.Piece × Bool × List FieldForm) := do
+    Except String (Text.Module × List Pipeline.Provenance.Piece × Bool × List FieldForm × List AliasForm) := do
   let m ← expandSplices m
   Check.checkModule m
   -- Declarations inside conditional branches belong to the module-wide environment.
@@ -985,12 +1055,13 @@ def lowerModuleAll (m : Module Loc) (opts : ModuleOptions := {}) :
   let prov := feats.map (fun _ => Pipeline.Provenance.Piece.leaf top) ++ st.prov ++
     synth.map (fun _ => Pipeline.Provenance.Piece.leaf top)
   return ({ name := st.name, fields := feats ++ reordered }, prov,
-    sameOrder && st.provComplete && prov.length == feats.length + out.length, st.formBatches.reverse.flatten)
+    sameOrder && st.provComplete && prov.length == feats.length + out.length, st.formBatches.reverse.flatten,
+    st.aliasBatches.reverse.flatten)
 
-/-- `lowerModuleAll` without the field accesses. -/
+/-- `lowerModuleAll` without the configuration forms (`FieldForm`, `AliasForm`). -/
 def lowerModuleProv (m : Module Loc) (opts : ModuleOptions := {}) :
     Except String (Text.Module × List Pipeline.Provenance.Piece × Bool) :=
-  (lowerModuleAll m opts).map fun (t, p, c, _) => (t, p, c)
+  (lowerModuleAll m opts).map fun (t, p, c, _, _) => (t, p, c)
 
 /-- `module_`: elaborate and lower a whole module. -/
 def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module :=

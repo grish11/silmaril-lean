@@ -641,14 +641,39 @@ The full compiler does the same for module-level and statement-level conditional
     annotations, so this access has no single WebAssembly form."). It is a typing error,
     so in `--desugar` and binary it comes before the refusal to emit open conditionals,
     as upstream's does. A configuration's own type error comes first.
-  - **Not implemented.** Upstream's other configuration forms, a literal or a cast typed
-    by a conditional type alias (`Literal_form`, `Cast_form`), are not checked.
+  - **Conditional-alias literals and casts** (`Literal_form`, `Cast_form`). A value
+    alias defined under a conditional annotation, at any depth
+    (`conditionalAliasNames`, from the module before specialization), may stand for
+    different types per configuration. Each configuration's lowering records
+    (`Lower.aliasForms`), in every function body and global initializer:
+    - an integer, float or `null` literal whose inferred type carries such an alias,
+      keyed by its span (a negated integer or float literal keyed by the literal and
+      reported whole, `-1`);
+    - a cast to such an alias, keyed by its span, unless its operand's type already
+      carries that alias (the identity in every configuration, which upstream makes an
+      ascription).
+
+    Each records the value type it lowers to there. **Collection boundary:** function
+    bodies and global initializers (`const`/`let` globals, in the second lowering pass
+    only, since the first types them too). Table, element and data initializers are not
+    walked, for these forms or for field accesses. Upstream's walk
+    (`iter_module_instr`) covers every instruction, so a conditional-alias literal there
+    is a remaining gap; no fixture is known to reach one. A key that collects two different
+    types is rejected, with upstream's text at the earliest span recorded: "This literal
+    takes the type of the type alias `n` and has no single WebAssembly form: the alias
+    stands for different types under a conditional annotation.", or "This cast to the
+    type alias `n` has no single WebAssembly form: …". Errors of the three kinds are
+    reported in source order, the earliest first, as upstream sorts its report.
 
   `stitch.py` pins upstream's `cond-field-position.t` fixtures, verbatim:
   - `field_position_moved` (`FORM_REJECTED`): rejected without `-D` in all three modes,
     with the candidate's exact line at `make().f` (bytes 243-251, upstream's 17:12);
     `-D p` and `-D p=false` both accept, with the reference's output.
   - `field_position_same` (in `FIXTURES`): both accept, with the reference's tokens.
+  - From upstream's `type-alias.t`, verbatim: `alias_cast`, `alias_negative`,
+    `alias_null`, `alias_literal` and `alias_literal_nested` (`FORM_REJECTED`: all three
+    modes, exact spans equal to upstream's line and column, every `-D` assignment
+    accepted); `alias_literal_same` and `alias_cast_branches` (in `FIXTURES`).
 
   `Pipeline.Tests` pins the rule on forms, and these sources with `wax` v0.3.0's
   verdicts: an access in a statement-level branch and one under another variable

@@ -45,8 +45,9 @@ Checks, each failing the run:
    unless pinned in `UNRESOLVED_TOKEN_EXCEPTIONS`. A dead branch appears in no resolved
    configuration, so only this check sees it.
 6. **Configuration forms** (`FORM_REJECTED`): without `-D`, both reject in `-f wat`,
-   `--desugar` and `-f wasm` with the field-position diagnostic (the candidate's exact
-   line); under every assignment both accept with the same `-D` output.
+   `--desugar` and `-f wasm` with the configuration-form diagnostic (a field position,
+   or a conditional alias's literal or cast; the candidate's exact line); under every
+   assignment both accept with the same `-D` output.
 7. **Resource limits** (`LIMITS`): the reference accepts, with its truncation warning
    exactly where expected; the candidate gives exactly its resource-exit line, or, for
    the 13-input conjunction, accepts with the reference's stitched output.
@@ -103,6 +104,12 @@ FIXTURES = {
     # verbatim: the field `f` at the same position in both branches' struct types, so
     # the access outside the conditional converts.
     "field_position_same.wax": ["p"],
+    # Upstream's `test/cram-tests/type-alias.t/literal-same.wax` and `cast-branches.wax`
+    # (ocsigen/wax a7cd5b17), verbatim: a literal of an alias that is `i32` in both
+    # branches, and casts to a conditional alias inside the branches only, so neither has
+    # two forms.
+    "alias_literal_same.wax": ["p"],
+    "alias_cast_branches.wax": ["p"],
 }
 
 # fixture -> why the candidate's unresolved Wax WAT may differ from the reference's
@@ -162,9 +169,10 @@ REJECTED = {
 # fixture -> (its variables, a substring of the reference's error, the candidate's exact
 # line): sources both compilers reject without `-D`, in `-f wat`, `--desugar` and
 # `-f wasm` alike, with the same diagnostic, before the refusal to emit open
-# conditionals; and both accept under every assignment, with the same `-D` output. The
-# struct field access outside the conditional has a different form in different
-# configurations (upstream's configuration-form check, `report_configuration_forms`).
+# conditionals; and both accept under every assignment, with the same `-D` output. A
+# construct has a different form in different configurations (upstream's
+# configuration-form check, `report_configuration_forms`): a struct field access, or a
+# literal or cast typed by a conditional alias.
 FORM_REJECTED = {
     # Upstream's `test/cram-tests/cond-field-position.t/moved.wax` (ocsigen/wax a7cd5b17),
     # verbatim: `make()` returns an `s1` under `p` and an `s2` otherwise, where `f` is at
@@ -175,6 +183,43 @@ FORM_REJECTED = {
         "error: 243-251: The field `f` is at a different position in the struct types this "
         "value has under different conditional annotations, so this access has no single "
         "WebAssembly form."),
+    # Upstream's `test/cram-tests/type-alias.t` (ocsigen/wax a7cd5b17), verbatim: a literal
+    # or a cast typed by a value alias defined differently under a conditional annotation
+    # (`Literal_form`, `Cast_form`).
+    # `x as n` (11:12): `n` is `&?eq` under `p`, `&?any` otherwise.
+    "alias_cast.wax": (
+        ['p'],
+        "This cast to the type alias 'n' has no single WebAssembly form",
+        "error: 107-113: This cast to the type alias `n` has no single WebAssembly form: "
+        "the alias stands for different types under a conditional annotation."),
+    # `-1` (11:12), reported whole: `n` is `i64` or `i32`.
+    "alias_negative.wax": (
+        ['p'],
+        "This literal takes the type of the type alias 'n' and has no single WebAssembly form",
+        "error: 91-93: This literal takes the type of the type alias `n` and has no single "
+        "WebAssembly form: the alias stands for different types under a conditional "
+        "annotation."),
+    # `null` (11:12): `n` is `&?eq` or `&?extern`.
+    "alias_null.wax": (
+        ['p'],
+        "This literal takes the type of the type alias 'n' and has no single WebAssembly form",
+        "error: 97-101: This literal takes the type of the type alias `n` and has no single "
+        "WebAssembly form: the alias stands for different types under a conditional "
+        "annotation."),
+    # `0` (11:16) in `let x: n = 0`.
+    "alias_literal.wax": (
+        ['p'],
+        "This literal takes the type of the type alias 'n' and has no single WebAssembly form",
+        "error: 103-104: This literal takes the type of the type alias `n` and has no single "
+        "WebAssembly form: the alias stands for different types under a conditional "
+        "annotation."),
+    # `2.5` (16:16) inside `#[if(q)]`'s else: `n` is `f64` or `f32`.
+    "alias_literal_nested.wax": (
+        ['p', 'q'],
+        "This literal takes the type of the type alias 'n' and has no single WebAssembly form",
+        "error: 138-141: This literal takes the type of the type alias `n` and has no single "
+        "WebAssembly form: the alias stands for different types under a conditional "
+        "annotation."),
 }
 
 
@@ -195,7 +240,7 @@ def check_form_rejected(wax, wasm_tools, cand, fail):
                 elif c.kind != "reject" or c.line != cand_line:
                     fail(f"{fx} [{key}]: expected exactly {cand_line!r}, got {c.kind}: {c.line!r}")
                 else:
-                    print(f"{fx} [{key}]: both reject with the field-position error (pinned)")
+                    print(f"{fx} [{key}]: both reject with the configuration-form error (pinned)")
             for bits in itertools.product([False, True], repeat=len(vars_)):
                 defs = [x for v, b in zip(vars_, bits) for x in ("-D", f"{v}={'true' if b else 'false'}")]
                 key = ",".join(f"{v}={int(b)}" for v, b in zip(vars_, bits))
