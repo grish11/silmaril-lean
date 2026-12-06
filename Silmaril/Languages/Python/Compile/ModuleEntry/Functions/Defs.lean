@@ -252,6 +252,7 @@ inductive CallValue (scope : Scope) where
   | floatSub (operands : Core.Binary64.FloatOperands)
   | floatMul (operands : Core.Binary64.FloatOperands)
   | float64 (value : F64.Finite)
+  | reciprocalDyadic (value : F64.Finite)
   | tuple (items : List Core.Closure.GlobalTupleItem)
   | text (value : Core.Text)
   | textSlice (receiver : Core.Text) (bounds : Core.SliceBounds)
@@ -316,6 +317,10 @@ inductive CallValueTranslation (scope : Scope) : Source.Expr → CallValue scope
       CallValueTranslation scope (.binary .mul left right) (.floatMul operands)
   | float64 {source value} (literal : DecimalCallLiteral source value) :
       CallValueTranslation scope source (.float64 value)
+  | reciprocalDyadic {left right base exponent value}
+      (lhs : NumericArgument.integer? left = some base) (rhs : NumericArgument.integer? right = some exponent)
+      (checked : Core.Binary64.reciprocalDyadic? base exponent = some value) :
+      CallValueTranslation scope (.binary .pow left right) (.reciprocalDyadic value)
   | tuple {elements items} (checked : FlatTupleItems scope elements items) :
       CallValueTranslation scope (.tuple elements) (.tuple items)
   | text {points value} (checked : Core.Text.ofPoints? points = some value) :
@@ -345,6 +350,13 @@ def lowerCallValue (scope : Scope) : (source : Source.Expr) →
     (lowerFlatTupleItems scope elements).map fun items => ⟨.tuple items.val, .tuple items.property⟩
   | .binary .floorDiv left right => lowerDivMod scope .floorDiv left right
   | .binary .modulo left right => lowerDivMod scope .modulo left right
+  | .binary .pow left right =>
+    match lhs : NumericArgument.integer? left, rhs : NumericArgument.integer? right with
+    | some base, some exponent =>
+      match checked : Core.Binary64.reciprocalDyadic? base exponent with
+      | some value => .ok ⟨.reciprocalDyadic value, .reciprocalDyadic lhs rhs checked⟩
+      | none => lowerScalarCallValue scope (.binary .pow left right)
+    | _, _ => lowerScalarCallValue scope (.binary .pow left right)
   | .binary .trueDiv left right =>
     match lhs : NumericArgument.integer? left, rhs : NumericArgument.integer? right with
     | some numerator, some divisor => .ok ⟨.intTrueDiv numerator divisor, .intTrueDiv lhs rhs⟩

@@ -1125,6 +1125,7 @@ def observeArgument (space : Namespace) : Argument → Result × List CallEvent
     let event := observeDictionaryGet space .empty test
     (event.observation.result, [event])
   | .scalar operand => ((lowerCallOperand operand).eval space #v[], [])
+  | .reciprocalDyadic value => (.ok (.float64 value), [])
   | .chainedNullary _ | .attribute _ | .attributeCall .. | .callAttribute .. => (.error .unsupported, [])
   | .call name arguments =>
     let event := observeNamedCall space name arguments
@@ -1295,6 +1296,7 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
   match argument with
   | .scalar operand =>
     (((lowerCallOperand operand).eval space #v[]).mapError .ofCall, [], context.heap)
+  | .reciprocalDyadic value => (.ok (.float64 value), [], context.heap)
   | .dictionaryDisplay entries =>
     let (object, heap) := context.heap.materializeDictionary entries
     (.ok (.dictionary object), [], heap)
@@ -1576,12 +1578,48 @@ def settleSavedHelperArgument (space : Namespace) (context : CallContext) (name 
       .discard name callee [value] [.scalar expected]
     ({ effect with calls := calls ++ effect.calls }, reached)
 
+/-- No ambient fallback: resolve a module binding first, then read the
+live captured dictionary. Missing keys and unprojectable values differ. -/
+def capturedReciprocalRead (space : Namespace) (heap : Heap) (object : Core.Module.Dictionary.Object)
+    (name : String) : Except ModuleFailure Value := do
+  if let some value := Core.Module.SeededCall.lookupBinding space.moduleGlobals name then return value
+  let some entries := heap.namespaceDictionaryEntries? object | throw .unsupported
+  let some entry := Core.Module.Dictionary.namespaceLookup entries (Core.Closure.Class.attributeKey name)
+    | throw (.raised (.runtime (.nameError name)))
+  match entry with
+  | .atom _ | .dictionary _ | .emptyTuple =>
+    let .ok value := heap.readNamespaceValue entry | throw .unsupported
+    return seededValue value
+  | .buildClass | .linkedClass _ => throw .unsupported
+
+def observeCapturedReciprocalCall (space : Namespace) (context : CallContext)
+    (object : Core.Module.Dictionary.Object) (destination : Core.Module.Functions.Destination)
+    (name : String) (arguments : List Argument) : Effect × Heap :=
+  let read := capturedReciprocalRead (applyGlobalWrites space context.heap) context.heap object
+  let prepared : Except ModuleFailure (Value × List Value) := do
+    let callee ← read name
+    let values ← arguments.mapM fun
+      | .reciprocalDyadic value => pure (.float64 value)
+      | .scalar (.literal value) => pure (seededValue value)
+      | .scalar (.readGlobal name) => read name
+      | _ => throw .unsupported
+    return (callee, values)
+  match prepared with
+  | .error error => (⟨.error error, [], none⟩, context.heap)
+  | .ok (callee, values) =>
+    -- The native descriptor path does not enter an ordinary frame using
+    -- the ambient resolver. Linked targets remain outside this adapter.
+    let result := Core.Module.SeededCall.invokeObserved callee values
+    (acceptObservation destination name result context.heap, context.heap)
+
 /-- Only the top-level discarded two-actual equality helper can use this
 saved-default argument bridge. Other selected descriptors and call shapes
 stay on the original nested path. Missing outer lookup precedes either path. -/
 def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument) : Effect × Heap :=
-  match space.lookupGlobal name with
+  if let some object := context.frameBuiltins.filter (fun _ => arguments.any Argument.isReciprocal) then
+    observeCapturedReciprocalCall space context object destination name arguments
+  else match space.lookupGlobal name with
   | none => (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap)
   | some callee =>
     let fallback := fun _ : Unit => observeRemainingCallIn space context destination name callee [] arguments
