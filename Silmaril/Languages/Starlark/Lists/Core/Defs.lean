@@ -812,7 +812,7 @@ def fromExcept {α : Type} : Except Error α → Meaning α
   | .ok value => pure value
   | .error error => throw error
 
-/-- Stock attributes admitted by the checked heap language. -/
+/-- Stock method selectors and field names with no binding in the checked heap language. -/
 inductive Attribute where
   | append | extend | clear | get | pop | insert | remove | index | popitem | setdefault | update | add | discard | union | intersection | difference | symmetricDifference | superset | subset
   | snapshot (kind : DictSnapshot)
@@ -826,6 +826,7 @@ inductive Attribute where
   | stringCaseConversion (kind : StringCaseConversion)
   | find | rfind | rindex | count | replace | splitlines | join | format | isspace | elems | elemOrds
   | codepoints (ordinal : Bool)
+  | unbound (name : String)
   deriving DecidableEq, Repr
 
 def Attribute.bind : Attribute → Value → Option Builtin
@@ -924,6 +925,7 @@ def Attribute.name : Attribute → String
   | .stringCase kind => kind.name
   | .stringCaseConversion kind => kind.name
   | .strip kind => kind.name
+  | .unbound name => name
 
 def Attribute.resolve (name : String) : Option Attribute :=
   let selectors : List Attribute :=

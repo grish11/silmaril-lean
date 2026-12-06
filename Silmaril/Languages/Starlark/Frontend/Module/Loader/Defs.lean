@@ -25,16 +25,24 @@ inductive Error where
   | intake (id : Modules.Loader.ModuleId) (error : IntakeError)
   deriving DecidableEq, Repr
 
-/-- Parse and resolve in input order, appending declarations to one linked table.
-The manifest and the spanned source commands have the same array indices. -/
-def prepareWith (identifiers : IdentifierProfile) (sources : Array TextEntry) : Except Error Prepared :=
+def prepareUsing (parseEntry : ByteArray → Except Diagnostic ParsedModule) (sources : Array TextEntry) :
+    Except Error Prepared :=
   sources.foldlM (fun prepared entry => do
     let id := prepared.manifest.size
-    let parsed ← (parseUtf8With identifiers entry.source).mapError (fun error => .intake id (.frontend error))
+    let parsed ← (parseEntry entry.source).mapError (fun error => .intake id (.frontend error))
     let resolved ← (Modules.Resolve.resolve parsed.toCommands prepared.program).mapError
       (fun error => .intake id (.validation error))
     return ⟨resolved.program, prepared.manifest.push ⟨resolved.source, entry.labels⟩,
       prepared.sources.push parsed⟩) {}
+
+/-- Parse and resolve in input order, appending declarations to one linked table.
+The manifest and the spanned source commands have the same array indices. -/
+@[expose] def prepareWith (identifiers : IdentifierProfile) (sources : Array TextEntry) : Except Error Prepared :=
+  prepareUsing (parseUtf8With identifiers) sources
+
+/-- Prepare a caller-supplied graph with the opt-in postfix grammar on every entry. -/
+def prepareWithFields (identifiers : IdentifierProfile) (sources : Array TextEntry) : Except Error Prepared :=
+  prepareUsing (parseUtf8WithFields identifiers) sources
 
 @[expose] def prepare (sources : Array TextEntry) : Except Error Prepared := prepareWith .legacy sources
 

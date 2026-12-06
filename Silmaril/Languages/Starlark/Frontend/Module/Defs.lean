@@ -1152,6 +1152,10 @@ def parseUtf8With (identifiers : IdentifierProfile) (source : ByteArray) : Excep
 
 @[expose] def parseUtf8 (source : ByteArray) : Except Diagnostic ParsedModule := parseUtf8With .legacy source
 
+/-- Normalize the opt-in postfix grammar using the same module lowering. -/
+def parseUtf8WithFields (identifiers : IdentifierProfile) (source : ByteArray) : Except Diagnostic ParsedModule := do
+  lowerCommands (← parseFileUtf8WithFields identifiers source)
+
 theorem parseUtf8_of_commands {bytes : ByteArray} {source : List LocatedFileCommand}
     {lowered : List (Option LocatedCommand)} (parsed : parseFileUtf8 bytes = .ok source)
     (normalized : source.mapM lowerCommand = .ok lowered) :
@@ -1180,5 +1184,12 @@ carries the existing residual state and no publication. -/
 
 @[expose] def runUtf8 (source : ByteArray) (profile : Functions.Lowering.Resolve.Profile := {}) :
     Except IntakeError (Modules.Result Published) := runUtf8With .legacy source profile
+
+/-- Evaluate the opt-in postfix grammar with the ordinary resolver and empty catalog. -/
+@[expose] def runUtf8WithFields (identifiers : IdentifierProfile) (source : ByteArray)
+    (profile : Functions.Lowering.Resolve.Profile := {}) :
+    Except IntakeError (Modules.Result Published) := do
+  let parsed ← (parseUtf8WithFields identifiers source).mapError .frontend
+  (parsed.run profile).mapError .validation
 
 end Silmaril.Languages.Starlark.Frontend.Module

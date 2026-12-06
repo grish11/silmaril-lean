@@ -182,7 +182,7 @@ private theorem fileCommands_retains (exprFuel fuel : Nat) (lineStart leading : 
 theorem parseFileUtf8_refines {bytes : ByteArray} {commands : List LocatedFileCommand}
     (accepted : parseFileUtf8 bytes = .ok commands) : parseFileUtf8With .pinnedGo bytes = .ok commands :=
   retained_bind (fun _ => lexUtf8_refines) (fun tokens =>
-    fileCommands_retains (parserFuel tokens) (parserFuel tokens) true true ⟨tokens, {}⟩ []) _ accepted
+    fileCommands_retains (parserFuel tokens) (parserFuel tokens) true true { remaining := tokens } []) _ accepted
 
 theorem parseUtf8_refines {bytes : ByteArray} {parsed : Module.ParsedModule}
     (accepted : Module.parseUtf8 bytes = .ok parsed) : Module.parseUtf8With .pinnedGo bytes = .ok parsed :=
