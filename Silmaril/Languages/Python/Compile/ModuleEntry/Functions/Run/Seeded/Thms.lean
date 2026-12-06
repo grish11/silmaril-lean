@@ -31,6 +31,13 @@ theorem observeDirectCall_integerMessage (space : Namespace) (heap : Heap) (argu
     observeDirectCall space (.finished heap (.error error)) =
       (.ok ⟨.error (.raised (.runtime error)), none⟩, heap) := rfl
 
+/-- A tuple bounds error from an already authorized direct call keeps its
+stock class, message and reached heap. This adds no call admission. -/
+theorem observeDirectCall_indexError (space : Namespace) (heap : Heap) (message : Core.Text) :
+    let error := Core.Closure.RuntimeError.raisedInstance (.message .indexError message)
+    observeDirectCall space (.finished heap (.error error)) =
+      (.ok ⟨.error (.raised (.runtime error)), none⟩, heap) := rfl
+
 theorem legacyNumericIsinstanceSeed_float (placement : SeedPlacement) :
     (legacyNumericIsinstanceSeed placement).lookupGlobal "float" = some (.builtin .float) := by
   cases placement <;> rfl

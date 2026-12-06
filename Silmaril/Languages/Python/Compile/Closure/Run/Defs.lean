@@ -29,6 +29,11 @@ def nameRead? {layout : Layout} : (source : Body.Expr layout) →
   | .globalName name => some ⟨.global name, .global name⟩
   | _ => none
 
+def tupleIndexOperand {layout : Layout} : Core.Closure.TupleItem layout → Operand layout
+  | .literal item => .literal (Core.Closure.Value.ofTupleElement item)
+  | .read slot => .read slot
+  | .global name => .readGlobal name
+
 inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand layout → Prop where
   | none : OperandTranslation .none (.literal .none)
   | integer (value : Int) : OperandTranslation (.integer value) (.literal (.int value))
@@ -65,6 +70,11 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
   | eqItemInt {source receiver key right} (read : NameReadTranslation source receiver) :
       OperandTranslation (.eqItemInt source key right)
         (.stockEquality false (.sequenceIndex receiver.operand (.literal (.text key))) (.literal (.int right)))
+  | tupleIndex (receiver index : Core.Closure.TupleItem layout) :
+      OperandTranslation (.tupleIndex receiver index) (.tupleIndex (tupleIndexOperand receiver) (tupleIndexOperand index))
+  | eqTupleIndexInt (receiver index : Core.Closure.TupleItem layout) (right : Int) :
+      OperandTranslation (.eqTupleIndexInt receiver index right) (.stockEquality false
+        (.tupleIndex (tupleIndexOperand receiver) (tupleIndexOperand index)) (.literal (.int right)))
   | dictLacks {source receiver key} (read : NameReadTranslation source receiver) :
       OperandTranslation (.dictLacks key source) (.dictionaryMembership true (.literal (.text key)) receiver.operand)
   | eqTextSlot (slot : Core.Closure.Slot layout) (right : Core.Text) :
@@ -123,6 +133,11 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
   | .eqItemInt source key right => (nameRead? source).map fun read =>
       ⟨.stockEquality false (.sequenceIndex read.val.operand (.literal (.text key))) (.literal (.int right)),
         .eqItemInt read.property⟩
+  | .tupleIndex receiver index =>
+    some ⟨.tupleIndex (tupleIndexOperand receiver) (tupleIndexOperand index), .tupleIndex receiver index⟩
+  | .eqTupleIndexInt receiver index right =>
+    some ⟨.stockEquality false (.tupleIndex (tupleIndexOperand receiver) (tupleIndexOperand index))
+      (.literal (.int right)), .eqTupleIndexInt receiver index right⟩
   | .dictLacks key source => (nameRead? source).map fun read =>
       ⟨.dictionaryMembership true (.literal (.text key)) read.val.operand, .dictLacks read.property⟩
   | .eqText (.read slot) right => some ⟨.eqText (.slot slot) right, .eqTextSlot slot right⟩
