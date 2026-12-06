@@ -18,6 +18,14 @@ theorem decorates_items {items : List Value} {s reached : State} {pairs : List (
     (ran : Decorates calls items s (.ok pairs reached)) : pairs.map Prod.fst = items :=
   Proofs.Languages.Starlark.Lists.Iteration.decorates_items ran
 
+/-- A failure consists of precisely the successful prefix and the next
+failing invocation. The suffix is not reached. -/
+theorem decorates_failure_prefix {items : List Value} {s reached : State} {error : Error}
+    (ran : Decorates calls items s (.error error reached)) :
+    ∃ prefixItems item suffix pairs before, items = prefixItems ++ item :: suffix ∧
+      Decorates calls prefixItems s (.ok pairs before) ∧ calls item before (.error error reached) :=
+  Proofs.Languages.Starlark.Lists.Iteration.decorates_failure_prefix ran
+
 theorem withCollected_iff {α : Type} {uses : List Value → State → Outcome α → Prop}
     {use : List Value → Meaning α} (agree : ∀ v s o, uses v s o ↔ use v s = o)
     (limit : Nat) (cutoff : Nat → Error) (source : Value) (s : State) (out : Outcome α) :

@@ -26,9 +26,24 @@ theorem sortedKey_iterators (callback : Lists.Value → Meaning Lists.Value) (so
     (finishState (sortedKeyAt callback source reverse s)).iterators = s.iterators :=
   Proofs.Languages.Starlark.Functions.Builtins.sortedKey_iterators callback source reverse s
 
+/-- An oversized source returns the acquisition state before executing any callback. -/
+theorem sortedKey_cutoff (callback : Lists.Value → Meaning Lists.Value) (source : Lists.Value) (reverse : Bool)
+    (s : State) (guard : Option Address) (cursor : Cursor)
+    (acquired : acquireIterator source s = .ok (guard, cursor) s) (long : sortedLimit < cursor.remaining) :
+    sortedKeyAt callback source reverse s = .error (.sortedWorkLimit cursor.remaining) s :=
+  Proofs.Languages.Starlark.Functions.Builtins.sortedKey_cutoff callback source reverse s guard cursor acquired long
+
+/-- A tie class under the ascending key comparator retains its original
+subsequence of item references in either direction. -/
+theorem decorated_ties {heap : Heap} {reverse : Bool} {pairs ordered : List (Lists.Value × Lists.Value)}
+    (keep : Lists.Value → Bool)
+    (noLess : ∀ a b, keep a = true → keep b = true → ¬ SortedBefore heap false a b (.ok true))
+    (run : StableSort.Runs (KeyBefore heap reverse) pairs [] none (ordered, none)) :
+    ((ordered.filter (keep ∘ Prod.snd)).map Prod.fst) = ((pairs.filter (keep ∘ Prod.snd)).map Prod.fst) :=
+  Proofs.Languages.Starlark.Functions.Builtins.decorated_ties keep noLess run
+
 /-- After the callbacks, the only heap change is a fresh result list. Its
-fields permute the exact input references; apply `StableSort.runs_ties` to
-its decorated run (with the tie predicate on `Prod.snd`). -/
+fields permute the exact input references. -/
 theorem sortsKeyItems_layout {calls : Lists.Value → State → Outcome Lists.Value → Prop} {reverse : Bool}
     {items : List Lists.Value} {s final : State} {value : Lists.Value}
     (run : SortsKeyItems calls reverse items s (.ok value final)) :

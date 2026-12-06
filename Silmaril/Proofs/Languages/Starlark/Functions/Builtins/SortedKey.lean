@@ -94,6 +94,24 @@ theorem sortedKey_iterators (callback : Value → Meaning Value) (source : Value
         (enterIterator s guard) = out
     cases out <;> rfl
 
+theorem sortedKey_cutoff (callback : Value → Meaning Value) (source : Value) (reverse : Bool)
+    (s : State) (guard : Option Address) (cursor : Cursor)
+    (acquired : acquireIterator source s = .ok (guard, cursor) s) (long : sortedLimit < cursor.remaining) :
+    sortedKeyAt callback source reverse s = .error (.sortedWorkLimit cursor.remaining) s := by
+  simp only [sortedKeyAt, withCollected, bind, EStateM.bind, acquired, ite_eq_right (Nat.not_le.mpr long)]
+  cases guard <;> rfl
+
+theorem decorated_ties {heap : Heap} {reverse : Bool} {pairs ordered : List (Value × Value)}
+    (keep : Value → Bool)
+    (noLess : ∀ a b, keep a = true → keep b = true → ¬ SortedBefore heap false a b (.ok true))
+    (run : StableSort.Runs (KeyBefore heap reverse) pairs [] none (ordered, none)) :
+    ((ordered.filter (keep ∘ Prod.snd)).map Prod.fst) = ((pairs.filter (keep ∘ Prod.snd)).map Prod.fst) := by
+  have ties := StableSort.runs_ties (keep ∘ Prod.snd) (test := KeyBefore heap reverse) (fun a b ha hb => by
+    cases reverse
+    · exact noLess _ _ ha hb
+    · exact noLess _ _ hb ha) run
+  simpa only [List.reverse_nil, List.nil_append] using congrArg (List.map Prod.fst) ties
+
 theorem sortsKeyItems_layout {calls : Value → State → Outcome Value → Prop} {reverse : Bool}
     {items : List Value} {s final : State} {value : Value}
     (run : SortsKeyItems calls reverse items s (.ok value final)) :

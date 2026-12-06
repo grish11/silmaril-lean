@@ -49,6 +49,22 @@ theorem decorates_items {items : List Value} {s reached : State} {pairs : List (
   | keyError | tailError => cases eq
   | both _ _ ih => cases eq; simp only [List.map_cons, ih rfl]
 
+theorem decorates_failure_prefix {items : List Value} {s reached : State} {error : Error}
+    (ran : Decorates calls items s (.error error reached)) :
+    ∃ prefixItems item suffix pairs before, items = prefixItems ++ item :: suffix ∧
+      Decorates calls prefixItems s (.ok pairs before) ∧ calls item before (.error error reached) := by
+  generalize eq : (EStateM.Result.error error reached : Outcome (List (Value × Value))) = out at ran
+  induction ran generalizing error reached with
+  | empty | both => cases eq
+  | keyError failed =>
+    cases eq
+    exact ⟨[], _, _, [], _, rfl, .empty, failed⟩
+  | @tailError item key rest s next final fault called _ ih =>
+    cases eq
+    obtain ⟨done, failedItem, suffix, pairs, before, split, completed, failed⟩ := ih rfl
+    exact ⟨item :: done, failedItem, suffix, (item, key) :: pairs, before,
+      congrArg (item :: ·) split, .both called completed, failed⟩
+
 variable {α : Type} {uses : List Value → State → Outcome α → Prop} {use : List Value → Meaning α}
 
 private theorem withCollected_eq (sound : ∀ v s o, uses v s o → use v s = o)

@@ -190,12 +190,12 @@ theorem native_walk_denotes {program : Program} {state : State} {address : Addre
   | rejected prepare =>
     rw [denoteWalk]
     dsimp only
-    simp [Lowering.denoteDispatchWith, prepare, Outcome.resume]
+    simp [Lowering.denoteDispatchWith, Lowering.denoteDispatchUsing, prepare, Outcome.resume]
   | returned prepare ran _ ih =>
     have denoted := (exec_iff_denoteBody _ _ _ _ _).mp ran
     rw [denoteWalk]
     dsimp only
-    simpa [Lowering.denoteDispatchWith, prepare, denoted, Outcome.resume, Lowering.callValue] using ih
+    simpa [Lowering.denoteDispatchWith, Lowering.denoteDispatchUsing, prepare, denoted, Outcome.resume, Lowering.callValue] using ih
 
 theorem checked_root_object (after : List Command) (chain : Chain) (globals : List String)
     (linked : Program) (resolved : ResolvedModule)
