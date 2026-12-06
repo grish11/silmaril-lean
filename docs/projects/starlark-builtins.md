@@ -2338,6 +2338,47 @@ calls without the test host. The standalone live-guard witness records its
 first item then fails on an append to the source list; a post-error observer
 can append to that same list after guard retirement.
 
+## Dictionary construction
+
+Default `dict([source], **keywords)` accepts zero or one positional
+argument. The ordinary call machinery evaluates and expands all operands
+first. The constructor rejects excess positional arguments before reading
+the source. It takes a shallow, ordered copy of a dictionary, or consumes
+an admitted iterable of two-item iterables. In the latter case it checks
+one row's length and key before advancing to the next. An oversized range
+used as a pair fails its length check without materialization; an outer
+range fails on its first integer row. This adds no new iterable or key type.
+
+`dict` shares the [ordered update rules](#bound-dictionary-update): a
+repeated key keeps its first representative and insertion position while
+replacing its value. Keyword rows are applied in received order after the
+source. A keyword may overwrite a source key; a repeated name among the
+keywords (for example, from an explicit keyword and `**mapping`) faults
+after the keyword writes. A positional source or row fault takes priority.
+
+The update receiver is private to construction. There are no callbacks
+and no language-visible intermediate dictionary. On success the reached
+ordered rows are published as a single fresh mutable cell, with the
+original key and value references. The source is not changed, even if it
+is frozen or being iterated. On failure the constructor publishes no cell
+and returns the exact post-operand state. The ordered write prefix is
+still represented in the private update derivation. In both cases the
+caller's iterator stack, including enclosing guards, is preserved. This
+is a checked heap observation, not a claim about Go's temporary allocation
+strategy.
+
+[Operational and exact-state theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/DictionaryConstructor/Thms.lean) ·
+[Unchanged-source controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryConstructorChecks.lean) ·
+[Pinned Go constructor](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L300-L310) ·
+[Pinned Go update kernel](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2409-L2467)
+
+Replay with `lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.DictionaryConstructorChecks`,
+`lake env lean --run scripts/starlark/frontend/DictionaryConstructorFixtures.lean <output-dir>`,
+and the [pinned Go oracle](../../scripts/starlark/frontend/inline-def-oracle.go).
+The controls include exact corpus calls in `out` assignment wrappers,
+an unchanged shallow-copy inventory program, a wider Go bytes-key case,
+and invalid argument order.
+
 ## Bound dictionary get and clear
 
 `get` accepts one or two positional arguments. Call preparation evaluates
@@ -2538,7 +2579,7 @@ Calls can [spread ranges as positional arguments](starlark-functions.md#argument
 Loops can [unpack items into nested name patterns](starlark-functions.md#loop-target-patterns).
 Additional value types include bytes, sets, other iterable views and host values.
 The other pinned universal
-functions are `bytes`, `dict`, `dir`,
+functions are `bytes`, `dir`,
 `fail`, `float`, `getattr`, `hasattr`, `hash`, `int`,
 `max`, `min`, `print`, `reversed`, and `set`. Larger inputs to `sorted` are
 also open. The coverage guide lists the remaining methods.

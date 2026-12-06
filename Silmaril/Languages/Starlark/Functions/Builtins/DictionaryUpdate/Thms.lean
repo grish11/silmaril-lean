@@ -20,4 +20,11 @@ theorem dictUpdates_iff_updateCall (address : Address) (state : State) (actual :
     (out : Outcome Lists.Value) : DictUpdates address state actual out ↔ updateCall address actual state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.dictUpdates_iff_updateCall address state actual out
 
+/-- The update engine keeps a mutable dictionary receiver present, even
+when a later write or cursor read fails. -/
+theorem dictUpdates_keeps_receiver {address : Address} {state : State} {actual : Actual} {out : Outcome Lists.Value}
+    (run : DictUpdates address state actual out) (receiver : ∃ rows, state.heap[address]? = some ⟨.dict rows, false⟩) :
+    ∃ rows, (Iteration.finishState out).heap[address]? = some ⟨.dict rows, false⟩ :=
+  Proofs.Languages.Starlark.Functions.Builtins.dictUpdates_keeps_receiver run receiver
+
 end Silmaril.Languages.Starlark.Functions.Builtins

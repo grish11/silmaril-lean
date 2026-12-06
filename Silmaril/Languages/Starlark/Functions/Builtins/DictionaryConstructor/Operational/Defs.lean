@@ -17,9 +17,6 @@ inductive ConstructsDict (state : State) (actual : Actual) : Outcome Lists.Value
   | writeFault {error : Error} {built : State} : actual.positional.length ≤ 1 →
       DictUpdates state.heap.size (dictBuilder state) actual (.error error built) →
       ConstructsDict state actual (.error (dictConstructorError error) state)
-  | readFault {answer : Lists.Value} {built read : State} {error : Error} : actual.positional.length ≤ 1 →
-      DictUpdates state.heap.size (dictBuilder state) actual (.ok answer built) →
-      dictEntries state.heap.size built = .error error read → ConstructsDict state actual (.error error state)
   | success {answer : Lists.Value} {built read : State} {rows : List Entry} : actual.positional.length ≤ 1 →
       DictUpdates state.heap.size (dictBuilder state) actual (.ok answer built) →
       dictEntries state.heap.size built = .ok rows read → ConstructsDict state actual (allocateDict rows state)

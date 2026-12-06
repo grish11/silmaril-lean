@@ -22,10 +22,15 @@ private theorem constructs_result (state : State) (actual : Actual) :
     cases h : updateCall state.heap.size actual (dictBuilder state) with
     | error => exact .writeFault fit (updates _ h)
     | ok answer built =>
-      simp only [commitDictBuilder]
-      cases hread : dictEntries state.heap.size built with
-      | error => exact .readFault fit (updates _ h) hread
-      | ok => exact .success fit (updates _ h) hread
+      have ran := updates _ h
+      have receiver : ∃ entries, (dictBuilder state).heap[state.heap.size]? = some ⟨.dict entries, false⟩ :=
+        ⟨[], Array.getElem?_push_size⟩
+      obtain ⟨rows, final⟩ := dictUpdates_keeps_receiver ran receiver
+      change built.heap[state.heap.size]? = some ⟨.dict rows, false⟩ at final
+      have read : dictEntries state.heap.size built = .ok rows built := by
+        simp [dictEntries, projectCell, getCell, final, bind, EStateM.bind, pure, EStateM.pure]
+      simp only [commitDictBuilder, read]
+      exact .success fit ran read
 
 theorem constructsDict_iff (state : State) (actual : Actual) (out : Outcome Value) :
     ConstructsDict state actual out ↔ constructDict actual state = out := by
@@ -35,7 +40,7 @@ theorem constructsDict_iff (state : State) (actual : Actual) (out : Outcome Valu
     | arity extra => simp only [constructDict, ite_eq_left extra]
     | writeFault fit ran =>
       simp only [constructDict, ite_eq_right (Nat.not_lt.mpr fit), (dictUpdates_iff_updateCall ..).mp ran, commitDictBuilder]
-    | success fit ran read | readFault fit ran read =>
+    | success fit ran read =>
       simp only [constructDict, ite_eq_right (Nat.not_lt.mpr fit), (dictUpdates_iff_updateCall ..).mp ran, commitDictBuilder, read]
   · intro h
     exact h ▸ constructs_result state actual
