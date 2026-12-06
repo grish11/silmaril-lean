@@ -1,0 +1,73 @@
+module
+
+public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTest.KTree.Defs
+public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTest.ShapeReply.Example.Defs
+
+/-! # Generator keys before and after a generic request
+
+One pure generator `g : () → ()`, requests `r : () → (() × ()) + unit` (key `true`)
+and `s : () → ()` (key `false`), one input `a`. After `r`'s pair reply
+`inl (y, z)` the slots are `y, z, a` (`Γp`).
+
+- `tDup l m = case test(g(a)) of`
+  `  inl _ => let x = r_l(a) in case x of inl (y, z) => case test(g(a)) of`
+  `      inl _ => (case test(g(y)) of inl _ => S | inr _ => y) | inr _ => y`
+  `    | inr _ => a`
+  `| inr _ => a`, with `S = let w = s_m(z) in w`:
+  the key `g(a)` is tested before the request and **again after the nested
+  reply**, around a test of the **distinct** key `g(y)` on a reply atom;
+- `tOne l m` drops the repeated test;
+- `tSwap l m` tests `g(a)` instead of `g(y)` after the reply.
+-/
+
+@[expose] public section
+
+namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTestKTreeReqExample
+
+open LocallyNameless (Derivation Tm)
+open Reply (Γ₀)
+open PreTest (KTree TSig)
+open PreProd (PrSig)
+open PreGenExample (Lv N)
+open PreTestShapeReplyExample (R rtrg Δa Γp)
+
+/-- `g : () → ()` pure; `r`, `s` as in `PreTestShapeReplyExample`. -/
+abbrev Sig := TSig Unit (fun _ => N) (fun _ => .atom ()) Bool (fun _ => Lv) (fun _ => N) rtrg ()
+
+abbrev KT {n : Nat} (Γ : BoundCtx (Ty Unit) n) : Type :=
+  KTree Unit (fun _ => N) (fun _ => .atom ()) Bool (fun _ => Lv) (fun _ => N) rtrg () Γ N
+
+/-- `g(v)`. -/
+abbrev gOf {n : Nat} {Γ : BoundCtx (Ty Unit) n} (v : Free Sig false Γ N) : Free Sig false Γ N :=
+  .app (PrSig.gen () : Sig) rfl (prodTy_base ()) () (.here ()) v
+
+abbrev va : Free Sig false Δa N := .var 0 () rfl
+/-- `g(a)`, before the request. -/
+abbrev ga : Free Sig false Δa N := gOf va
+/-- `g(a)` after the pair reply (`a` is slot `2`). -/
+abbrev ga' : Free Sig false Γp N := gOf (.var 2 () rfl)
+/-- `g(y)` for the reply atom `y`. -/
+abbrev gy : Free Sig false Γp N := gOf (.var 0 () rfl)
+
+/-- `let w = s_m(z) in w`, after the pair reply. -/
+abbrev sZ (m : Lv) : KT Γp :=
+  .leaf (.let₁ (.op (f := (TSig.eprim false m : Sig)) (Free.var (Φ := Sig) (pe := false) (Δ := Γp)
+    1 () rfl).derivation) (varDerivation 0 rfl))
+/-- `y`. -/
+abbrev retY : KT Γp := .leaf (varDerivation 0 rfl)
+/-- `a`. -/
+abbrev retA : KT Δa := .leaf (varDerivation 0 rfl)
+
+/-- The continuations of `r`: `pc` on the pair reply, `a` on unit. -/
+def contK (pc : KT Γp) : (σ : Shape R) → KT (σ.extend Δa).2
+  | .inl (.pair (.atom _) (.atom _)) => pc
+  | .inr .unit => retA
+
+abbrev reqR (l : Lv) (pc : KT Γp) : KT Δa := .req true l va (contK pc)
+
+abbrev tDup (l m : Lv) : KT Δa :=
+  .test ga (reqR l (.test ga' (.test gy (sZ m) retY) retY)) retA
+abbrev tOne (l m : Lv) : KT Δa := .test ga (reqR l (.test gy (sZ m) retY)) retA
+abbrev tSwap (l m : Lv) : KT Δa := .test ga (reqR l (.test ga' (sZ m) retY)) retA
+
+end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTestKTreeReqExample
