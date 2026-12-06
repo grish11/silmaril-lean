@@ -405,7 +405,10 @@ Ordinary [`left - right`](starlark-builtins.md#ordinary-set-subtraction-left---r
 uses the same checked difference plan on two reached sets after evaluating
 left then right. Ordinary [`left | right`](starlark-builtins.md#ordinary-set-union-left--right)
 reuses the checked one-set union plan on two reached sets, leaving integer
-and dictionary `|` unchanged. Neither route changes augmented assignment.
+and dictionary `|` unchanged. Ordinary [`left & right`](starlark-builtins.md#ordinary-set-intersection-left--right)
+uses the checked intersection plan and keeps right-hand representatives in
+right-hand order, leaving integer `&` unchanged. These routes do not change
+augmented assignment.
 Set acquisition is also shared by comprehension clauses, but not by
 unpacking the set itself, spreads, or iterable builtins. For each item,
 each sequence node checks its arity before writing

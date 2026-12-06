@@ -11,6 +11,7 @@ import Silmaril.Proofs.Languages.Starlark.Lists.Freeze
 import Silmaril.Proofs.Languages.Starlark.Lists.Methods
 import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Union.Thms
+import Silmaril.Languages.Starlark.Lists.GoSet.Intersection.Thms
 import Silmaril.Proofs.Languages.Starlark.Lists.Range
 import Silmaril.Proofs.Languages.Starlark.Lists.Sequence
 import Silmaril.Proofs.Languages.Starlark.Lists.Union
@@ -51,6 +52,13 @@ theorem ScalarOp.setPipe_iff (state : State) (left right : Address) (out : Outco
     (ScalarOp.binary .bitOr).Runs (.ok [.set left, .set right] state) out ↔
       GoSet.Unions state left (some (.set right)) out :=
   (ScalarOp.runs_iff_apply _ _ _).trans (GoSet.unions_iff ..).symm
+
+/-- Ordinary `&` on two reached sets agrees on the entire outcome with the
+independent intersection judgment. -/
+theorem ScalarOp.setAmp_iff (state : State) (left right : Address) (out : Outcome Value) :
+    (ScalarOp.binary .bitAnd).Runs (.ok [.set left, .set right] state) out ↔
+      GoSet.Intersections state left (.set right) out :=
+  (ScalarOp.runs_iff_apply _ _ _).trans (GoSet.intersections_iff ..).symm
 
 /-- The append primitive agrees with the live-cell, mutation-guard and update rules. -/
 theorem appends_iff_appendAt (state : State) (address : Address) (value : Value) (out : Outcome Value) :
