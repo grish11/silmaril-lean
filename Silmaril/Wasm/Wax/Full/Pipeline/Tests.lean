@@ -718,7 +718,8 @@ def scopesOf (src : String) : Option (Module Loc × Lower.OwnerScopes) := do
   let configs ← (Conditions.configurations vars conds).toOption
   let os ← (ownerScopes? m vars configs).toOption.join
   pure (m, os)
-#guard (scopesOf heightSrc).map (fun (_, os) => (os.runs, os.forced 0, os.forced 1)) == some (2, false, true)
+#guard (scopesOf heightSrc).map (fun (_, os) => (os.runs, os.forced 0, os.forced 1, os.forced os.runs)) ==
+  some (2, false, true, false)
 #guard match scopesOf heightSrc with
   | some (m, os) => (Lower.lowerModule m { owners := some os }).toOption.isSome &&
       match Lower.lowerModule m { owners := some { os with forced := fun _ => false } } with
@@ -731,7 +732,7 @@ def scopesOf (src : String) : Option (Module Loc × Lower.OwnerScopes) := do
 -- with run 1's error, and the pipeline's rejection is unchanged.
 def phaseAEndSrc : String := "fn f(x: i32) -> i32 {\n    x;\n    #[if(a)] { _ + 1; } #[else] { _; 7; }\n}\n"
 #guard match scopesOf phaseAEndSrc with
-  | some (m, os) => !(os.forced 1) &&
+  | some (m, os) => os.runs == 2 && !(os.forced 0) && !(os.forced 1) && !(os.forced os.runs) &&
       (Lower.lowerModule m { owners := some { os with forced := fun _ => true } }).toOption.isSome &&
       match Lower.lowerModule m { owners := some os } with
       | .error msg => msg == "0-72: the body leaves 2 values, the function returns 1"

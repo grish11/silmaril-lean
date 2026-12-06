@@ -1083,8 +1083,9 @@ def plan (vs : Vars) (configs : List Config) (is : List Item) (maxRuns : Nat := 
 /-- A run's selection: its decision at each conditional it reached. -/
 def Plan.selection (p : Plan) (r : Nat) (k : Loc) : Option Bool := p.decisions.lookup (r, k)
 
-/-- Whether run `r` is one of Phase B's forced runs. -/
-def Plan.forced (p : Plan) (r : Nat) : Bool := r ≥ p.seeded
+/-- Whether run `r` is one of Phase B's forced runs: from `seeded` up to, not including,
+`runs`. A number past the plan's runs is no run, so it is not forced. -/
+def Plan.forced (p : Plan) (r : Nat) : Bool := decide (p.seeded ≤ r ∧ r < p.runs)
 
 /-- The run owning a branch. -/
 def Plan.owner (p : Plan) (k : Loc) (side : Bool) : Option Nat := p.owners.lookup (k, side)
