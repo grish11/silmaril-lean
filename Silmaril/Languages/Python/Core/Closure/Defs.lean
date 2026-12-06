@@ -203,6 +203,8 @@ inductive ExceptionInstance where
   literal expectation. The actual descriptor retains its heap identity. -/
   | assertionTuplePair (actual : Core.Module.TupleDispatch.Object) (expected : List Core.Module.TupleDispatch.Element)
   | assertionListPair (left right : CellId)
+  /-- A single live list argument, with the value's original heap identity. -/
+  | assertionList (receiver : CellId)
   /-- An explicitly constructed tuple, passed as the sole argument to `assert`. -/
   | assertionListTuple (argument : ListPairTuple)
   | assertionStockClassPair (left right : StockClass)
@@ -220,7 +222,8 @@ def ExceptionInstance.classify : ExceptionInstance → ExceptionClass
   | .message kind _ => kind
   | .invalidEvalSyntax .. => .syntaxError
   | .assertionScalar _ | .assertionTextPair .. | .assertionDictionary .. | .assertionBooleanPair .. | .assertionNumericPair ..
-  | .assertionTuplePair .. | .assertionListPair .. | .assertionListTuple _ | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. =>
+  | .assertionTuplePair .. | .assertionListPair .. | .assertionList _ | .assertionListTuple _
+  | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. =>
     .assertionError
   | .unchainedStopIteration _ => .stopIteration
 
@@ -232,7 +235,8 @@ def ExceptionInstance.stockStr? : ExceptionInstance → Option Core.Text
   | .invalidEvalSyntax .. => some (Core.Text.ofString "invalid syntax (<string>, line 1)")
   | .assertionScalar argument => stockScalarStr? argument
   | .message .keyError _ | .assertionTextPair .. | .assertionDictionary ..
-  | .assertionBooleanPair .. | .assertionNumericPair .. | .assertionTuplePair .. | .assertionListPair .. | .assertionListTuple _
+  | .assertionBooleanPair .. | .assertionNumericPair .. | .assertionTuplePair .. | .assertionListPair ..
+  | .assertionList _ | .assertionListTuple _
   | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. => none
   | .message _ payload => some payload
 

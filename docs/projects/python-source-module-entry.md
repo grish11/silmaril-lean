@@ -956,6 +956,28 @@ that missing handler after the stock partition error. Run the full pins
 and CPython 3.13.5 reached-effect controls with
 `python3.13 -I scripts/check-python-text-assertions.py --upstream /path/to/pinned/rigorous`.
 
+A separate module-only `rsplit` path accepts a literal string receiver (at
+most 128 code points), a literal explicit separator (at most 32 code points)
+and an optional positional literal count in `[-128, 128]`. With an explicit
+separator, omitted counts and negative counts mean unlimited; zero keeps the
+whole receiver, and positive counts consume non-overlapping matches from the
+right. Empty fields are retained. Explicit Unicode separators match exact
+code points, not classes of whitespace. Omitted or `None` separators (including
+Python's Unicode whitespace rules), keywords, dynamic arguments, and wider
+operands remain outside this source profile.
+
+The checked module forms are a discarded call or `rsplit(...) == [...]`
+with a bounded flat literal display and an optional independently checked
+`rsplit` message. A nonempty separator produces one fresh list. An empty
+separator raises `ValueError("empty separator")` without allocating, even for
+count zero. The comparison allocates left then right. Only a false comparison
+reaches the message call: its failure wins or its fresh list becomes the sole
+`AssertionError` argument. No call receipt or provisioning is added. The
+unchanged `teststrings5.py` completes in the empty namespace. Run the physical
+prefixes, reached-state and CPython controls with `python3.13 -I
+scripts/check-python-text-rsplit.py --upstream /path/to/pinned/rigorous
+--output /tmp/rsplit.json`.
+
 A positional call operand can use the same slice core with a validated
 literal text receiver and the same literal bounds and step. Both runners
 evaluate the operand after the live callee lookup, within the usual

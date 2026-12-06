@@ -840,6 +840,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | error => rfl
     | ok values reached => exact applyListDisplay_project reached values
   | flatListDisplay items => exact applyFlatList_project heap _
+  | textRsplit _ => exact applyFlatList_project heap _
   | augment op left right =>
     have finiteHeap : preparation.project heap = heap.project := rfl
     have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
@@ -869,6 +870,12 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     simpa only [Operand.prepareIn, Operand.evalWith, finiteHeap, ordinaryHeap] using
       applyDictionaryDisplay_project heap (Core.Closure.Executor.evalComputedDictionaryIn globals heap.project frame items)
   | _ => first | rfl | exact withHeap_project heap _
+
+theorem textRsplit_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (plan : Core.Text.Rsplit.Plan) (heap : HeapTable) :
+    Try.mapReached HeapTable.project ((.textRsplit plan : Operand layout).evalWith
+      preparation globals frame heap) = (.textRsplit plan : Operand layout).prepareIn globals heap.project frame :=
+  evalWith_project globals frame (.textRsplit plan) heap
 
 theorem listPairTuple_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
     (left right : Operand layout) (heap : HeapTable) :

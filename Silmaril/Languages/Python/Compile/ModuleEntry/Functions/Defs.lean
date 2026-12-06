@@ -2539,7 +2539,10 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let tail ← lowerPlan tree index rest receivers
         return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
   | statement :: rest => do
-    if checked : (KeywordTuple.check? statement).isSome then
+    if let some checked := TextAssertion.rsplitAssertion? tree.scope statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
+    else if checked : (KeywordTuple.check? statement).isSome then
       let code := (KeywordTuple.check? statement).get checked
       let some outer := globalReference? tree.scope "___assertEqual" | throw (.unresolvedGlobal "___assertEqual")
       let some inner := globalReference? tree.scope code.inner | throw (.unresolvedGlobal code.inner)

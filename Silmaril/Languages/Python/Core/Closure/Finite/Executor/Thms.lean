@@ -19,6 +19,15 @@ theorem invokeStockExecWith_project (heap : HeapTable) (callerBuiltins : Option 
       Closure.Executor.invokeStockExecWith .ordinary heap.project callerBuiltins some arguments :=
   Proofs.Languages.Python.Core.Closure.Finite.Executor.invokeStockExecWith_project heap callerBuiltins arguments
 
+/-- The finite split operand projects both its fresh list and the reached
+heap on an empty-separator error. -/
+theorem textRsplit_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (plan : Core.Text.Rsplit.Plan) (heap : HeapTable) :
+    Try.mapReached HeapTable.project ((.textRsplit plan : Closure.Executor.Operand layout).evalWith
+      preparation globals frame heap) = (.textRsplit plan : Closure.Executor.Operand layout).prepareIn
+        globals heap.project frame :=
+  Proofs.Languages.Python.Core.Closure.Finite.Executor.textRsplit_project globals frame plan heap
+
 /-- Ordered list reads, allocation and all reached failures project for a
 list-pair tuple operand. The existing try-rule projection lifts this result. -/
 theorem listPairTuple_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
