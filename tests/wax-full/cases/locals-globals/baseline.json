@@ -1,4 +1,21 @@
 {
+ "assign_holes.wax": {
+  "core_bytes": 75,
+  "core_sha256": "12f963064d15c0c33d749e4455327dac33dd4e22293957fc2aaca33ef7e837a9",
+  "custom": [
+   [
+    "name",
+    "fb21532ff4391c691e5e9c8edee399402bd369bab96311371a9bfe2d73c4533c"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
  "assign_tee.wax": {
   "core_bytes": 56,
   "core_sha256": "5a874ac57026e695f53ad6a7ca401b4dc4963cc32cedfa8c16b4c27793279d36",
@@ -23,6 +40,23 @@
    [
     "name",
     "d07acb75e9d62b08cefe284a1cb723e9d5f6fcc6f44d9b0f53a51aecc7b79590"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
+ "compound_hole_block.wax": {
+  "core_bytes": 61,
+  "core_sha256": "144adeef9d5b0ea0bd75a32b61240bae919c901a1c1b74ad7d6ff8fcc44d3125",
+  "custom": [
+   [
+    "name",
+    "7cb0412319f6c7c3d90397dece97ddc3f44433caaa02a5b914ee72db5d745dd4"
    ]
   ],
   "exit": 0,
@@ -170,6 +204,22 @@
  },
  "reject_compound_float_s.wax": {
   "diagnostic": "This operator cannot be applied to operands of types 'f64' and 'float'.",
+  "exit": 128
+ },
+ "reject_compound_hole.wax": {
+  "diagnostic": "This expression occurs before a hole '_'.",
+  "exit": 128
+ },
+ "reject_compound_hole_ascribed.wax": {
+  "diagnostic": "This expression occurs before a hole '_'.",
+  "exit": 128
+ },
+ "reject_compound_hole_global.wax": {
+  "diagnostic": "This expression occurs before a hole '_'.",
+  "exit": 128
+ },
+ "reject_compound_hole_nested.wax": {
+  "diagnostic": "This expression occurs before a hole '_'.",
   "exit": 128
  },
  "reject_destructure_arity.wax": {

@@ -43,8 +43,8 @@ theorem holeEvents_scalar (l : Loc) {Γ : ScalarLocals} : ∀ (e : Wax.Instr) {c
   | get x =>
     intro c k _ ev hev
     rw [holeEvents_eq] at hev
-    simp only [embedInstr, node, Instr.desc, Instr.info, holeEvents.children, List.flatMap_nil,
-      List.nil_append, List.mem_singleton] at hev
+    simp only [embedInstr, node, Instr.desc, Instr.info, holeEvents.prefix, holeEvents.children, List.flatMap_nil,
+      List.nil_append, List.append_nil, List.mem_singleton] at hev
     simp [hev]
   | binop o a b iha ihb =>
     intro c k he ev hev
@@ -54,8 +54,8 @@ theorem holeEvents_scalar (l : Loc) {Γ : ScalarLocals} : ∀ (e : Wax.Instr) {c
     rcases hb : scalarCode Γ b with _ | ⟨cb, kb⟩ <;> simp only [hb, Option.bind] at he
     · simp at he
     rw [holeEvents_eq] at hev
-    simp only [embedInstr, node, Instr.desc, Instr.info, holeEvents.children, List.flatMap_cons,
-      List.flatMap_nil,
+    simp only [embedInstr, node, Instr.desc, Instr.info, holeEvents.prefix, holeEvents.children, List.flatMap_cons,
+      List.flatMap_nil, List.nil_append,
       List.append_nil, List.mem_append, List.mem_singleton] at hev
     rcases hev with (hev | hev) | hev
     · exact iha ha ev hev
@@ -66,8 +66,8 @@ theorem holeEvents_scalar (l : Loc) {Γ : ScalarLocals} : ∀ (e : Wax.Instr) {c
     rcases ha : scalarCode Γ a with _ | ⟨ca, ka⟩
     · cases op <;> simp [scalarCode, ha] at he
     rw [holeEvents_eq] at hev
-    simp only [embedInstr, node, Instr.desc, Instr.info, holeEvents.children, List.flatMap_cons,
-      List.flatMap_nil,
+    simp only [embedInstr, node, Instr.desc, Instr.info, holeEvents.prefix, holeEvents.children, List.flatMap_cons,
+      List.flatMap_nil, List.nil_append,
       List.append_nil, List.mem_append, List.mem_singleton] at hev
     rcases hev with hev | hev
     · exact iha ha ev hev

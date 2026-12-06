@@ -267,6 +267,14 @@ def holeEvents.children : InstrDesc Loc → List (Instr Loc)
   | .select c a b => [a, b, c]
   | _ => []
 
+/-- What an instruction emits before its operands. A compound assignment `x op= e` reads
+its target (`local.get`/`global.get x`, at the identifier's location) before `e`: upstream
+types it as `BinOp (op, Get x, e)`, so a hole in `e` would sit below that read and is
+rejected (`before_hole`). Not recursive: it contributes no operand to walk. -/
+def holeEvents.prefix : InstrDesc Loc → List (Bool × Loc)
+  | .set x (some _) _ => [(false, x.loc)]
+  | _ => []
+
 /-- Every operand is strictly smaller than the instruction it belongs to (`sizeOf`): the
 termination measure of `holeEvents`. -/
 theorem holeEvents.children_sizeOf_lt {d : InstrDesc Loc} {c : Instr Loc}
@@ -294,7 +302,8 @@ theorem holeEvents.children_sizeOf_lt {d : InstrDesc Loc} {c : Instr Loc}
 
 /-- The emission events of an operand tree, in order: `(true, loc)` for a hole (an
 ascribed hole `_ as t` emits nothing either), `(false, loc)` for an emitted
-instruction. Only the operand positions `count_holes` descends into are walked.
+instruction, including what an instruction emits before its operands
+(`holeEvents.prefix`). Only the operand positions `count_holes` descends into are walked.
 
 The walk is unbounded: it recurses on every operand (`holeEvents.children`), by
 well-founded recursion on `sizeOf`, so it is total on every tree without a depth bound. -/
@@ -302,7 +311,8 @@ def holeEvents (i : Instr Loc) : List (Bool × Loc) :=
   match _h : i.desc with
   | .hole => [(true, i.info)]
   | .cast ⟨.hole, l, _⟩ (.ascribed _) => [(true, l)]
-  | d => (holeEvents.children d).attach.flatMap (fun c => holeEvents c.1) ++ [(false, i.info)]
+  | d => holeEvents.prefix d ++ (holeEvents.children d).attach.flatMap (fun c => holeEvents c.1) ++
+      [(false, i.info)]
 termination_by sizeOf i
 decreasing_by
   cases i
@@ -313,13 +323,15 @@ decreasing_by
   simp only [Instr.mk.sizeOf_spec]; omega
 
 /-- **The unfolding of `holeEvents`**, its stable interface for proofs: a hole is one hole event;
-otherwise the events of every operand (`holeEvents.children`), in order, then the instruction.
+otherwise what the instruction emits first (`holeEvents.prefix`), the events of every operand
+(`holeEvents.children`), in order, then the instruction.
 There is no depth bound: this holds for every tree. -/
 theorem holeEvents_eq (i : Instr Loc) :
     holeEvents i = match i.desc with
       | .hole => [(true, i.info)]
       | .cast ⟨.hole, l, _⟩ (.ascribed _) => [(true, l)]
-      | d => (holeEvents.children d).flatMap holeEvents ++ [(false, i.info)] := by
+      | d => holeEvents.prefix d ++ (holeEvents.children d).flatMap holeEvents ++
+          [(false, i.info)] := by
   rw [holeEvents]
   split <;> simp_all [List.flatMap_subtype]
 
