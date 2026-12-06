@@ -978,6 +978,26 @@ prefixes, reached-state and CPython controls with `python3.13 -I
 scripts/check-python-text-rsplit.py --upstream /path/to/pinned/rigorous
 --output /tmp/rsplit.json`.
 
+A message-free module assertion can compare live flat lists in one to five
+`==` links with at least one named list slice. Other operands are module
+names or bounded flat literal displays. Bounds follow the checked text-slice
+syntax (omitted, `None`, or exact signed literals), and projection uses the
+same in-bounds, ordered indices. A reached flat list may have at most 128
+members. The slice reads the current heap witness, including writes through
+aliases, and allocates a fresh outer list even for a full or empty slice.
+Missing receiver lookup precedes a zero-stride `ValueError`; neither case
+allocates. Nested, oversized, or non-list receiver values are model refusals
+on this path. Dynamic bounds, identity comparisons, assertion messages,
+slice targets and calls on a slice do not gain admission.
+
+Each link compares the reached operands, with the right operand carried
+into the next comparison without re-evaluation. False and faults skip the
+tail but retain allocations already made. Ordinary, Finite and Seeded use
+the same chain; Seeded uses live module and captured-frame resolution and
+emits no call receipt. All seven physical prefixes of the unchanged
+`testslice.py` complete with empty builtins. The pinned CPython and reached
+heap controls are in `scripts/check-python-live-list-slice.py`.
+
 A positional call operand can use the same slice core with a validated
 literal text receiver and the same literal bounds and step. Both runners
 evaluate the operand after the live callee lookup, within the usual

@@ -2539,7 +2539,10 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let tail ← lowerPlan tree index rest receivers
         return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
   | statement :: rest => do
-    if let some checked := TextAssertion.rsplitAssertion? tree.scope statement then
+    if let some checked := TextAssertion.listSliceAssertion? tree.scope statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
+    else if let some checked := TextAssertion.rsplitAssertion? tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
     else if checked : (KeywordTuple.check? statement).isSome then
