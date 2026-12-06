@@ -323,9 +323,31 @@ receipt, and refusal controls. With the explicit helper, all three
 presentations now complete the unchanged `lambda_defaults.py` prefix
 through line 12. Each `f2` return is a distinct allocated tuple; Seeded
 records each inner return and helper success separately. The default
-configuration still fails at the first missing helper. This does not extend
-the closure arity helper path, three-default signatures, or starred calls;
-neither whole lambda fixture is newly admitted.
+configuration still fails at the first missing helper.
+
+An adjacent discarded exception-helper call can also consume that publication
+witness, either directly after publication or after a successful write-free
+direct comparison. The runner reads the live helper, exception class,
+callback and flat actuals in that order. The callback must be the witnessed
+saved-default tuple closure; at most four exact integer actuals are passed
+unchanged to its real binder. Ordinary and Finite step this invocation with
+module fuel. Seeded uses its existing bounded callback observation and issues
+a helper receipt only for the completed selected invocation, retaining a
+matched exception in that receipt. A wrong exception propagates unchanged;
+a normal return keeps its allocations and fails with the supplied helper's
+assertion. A fault, refusal, or cutoff does not count as a caught exception.
+
+With the original `___assertEqual` and `___assertRaises` explicitly supplied
+and the stock `TypeError` present, the exact `lambda_defaults.py` prefix
+through line 13 completes in all three presentations. The binder's payload
+is the existing structured `positionalArity` (expected and supplied counts),
+not CPython's formatted `TypeError.args` string. The
+[CPython 3.13.5 differential](../../scripts/check-python-saved-default-callback.py)
+loads the original helpers by hash and checks their reached behavior.
+This does not extend beyond the adjacency witness, admit arbitrary callbacks
+or exception filters, change frame-builtins dispatch, or extend the compiler
+for three saved defaults or nested starred calls. Neither whole lambda fixture
+is newly admitted.
 
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the

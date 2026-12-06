@@ -41,9 +41,10 @@ theorem afterPublication_tryEntry {scope : Source.Scope} (session : Session) (ta
 /-- An intervening instruction outside the checked adjacency clears eligibility. -/
 theorem afterPublication_ineligible {scope : Source.Scope} (session : Session) (name : String) (fn : TopFunction)
     (instruction : Instruction scope) (rest : List (Instruction scope))
-    (ineligible : AdjacentTupleSite.check? name instruction = none) :
+    (ineligible : AdjacentTupleSite.check? name instruction = none)
+    (notCallback : SelectedCallback.Site.check? name instruction = none) :
     afterPublication session name fn (instruction :: rest) = .ready session (instruction :: rest) := by
-  simp [afterPublication, ineligible]
+  simp [afterPublication, ineligible, afterCallbackPublication, notCallback]
 
 /-- Substitution is checked against the recorded descriptor, not the name
 or a structurally eligible return body. Refusal takes the original path. -/

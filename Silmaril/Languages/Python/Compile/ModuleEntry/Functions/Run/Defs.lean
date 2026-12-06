@@ -7,7 +7,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Run.Defs
 public import Silmaril.Languages.Python.Compile.Closure.Run.Defs
 public import Silmaril.Languages.Python.Compile.Closure.VarNames.Defs
 public import Silmaril.Languages.Python.Core.Module.Functions.Defs
-public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedTupleEquality.Execution.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedCallback.Defs
 
 /-! # Run lowered module bindings and calls -/
 
@@ -997,6 +997,17 @@ def AdjacentTupleSite.nextDirect? {scope : Scope} (name : String) :
   | (next@(.nestedCall ..)) :: tail => (AdjacentTupleSite.check? name next).map (·, tail)
   | _ => none
 
+/-- Only a discarded flat call with names for the exception type and the
+same just-published callback can consume the publication witness. -/
+def SelectedCallback.Site.check? {scope : Scope} (publishedName : String) :
+    Instruction scope → Option SelectedCallback.Site
+  | .call .discard outer (.readGlobal expected :: .readGlobal callback :: actuals) =>
+    if callback == publishedName && decide (actuals.length ≤ 4) &&
+        actuals.all (fun | .readGlobal _ | .literal (.int _) => true | _ => false) then
+      some ⟨outer, expected, callback, actuals⟩
+    else none
+  | _ => none
+
 inductive State (scope : Scope) where
   | ready (session : Session) (instructions : List (Instruction scope))
   /-- A live publication witness, first supplied by publication and retained
@@ -1004,6 +1015,10 @@ inductive State (scope : Scope) where
   | afterPublication (session : Session) (closure : Core.Closure.Function) (site : AdjacentTupleSite scope)
       (remaining : List (Instruction scope))
   | selectedTupleCall (progress : SelectedTupleEquality.Progress) (target : SelectedTarget scope)
+      (remaining : List (Instruction scope))
+  | afterCallbackPublication (session : Session) (closure : Core.Closure.Function) (site : SelectedCallback.Site)
+      (remaining : List (Instruction scope))
+  | selectedCallback (session : Session) (selected : SelectedCallback.Selected) (active : SelectedTupleEquality.Active)
       (remaining : List (Instruction scope))
   | calling (invocation : Invocation) (remaining : List (Instruction scope))
   | callingAssertion (invocation : Invocation) (stage : AssertionStage) (remaining : List (Instruction scope))
@@ -1430,6 +1445,14 @@ def settleClassStatement {scope : Scope} (session : Session) (destination : Stri
     let reached := Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder
     .finished reached (classStatementFailure failure)
 
+def afterCallbackPublication {scope : Scope} (session : Session) (name : String)
+    (closure : Core.Closure.Function) (rest : List (Instruction scope)) : State scope :=
+  match rest with
+  | next :: tail => match SelectedCallback.Site.check? name next with
+    | some site => .afterCallbackPublication session closure site tail
+    | none => .ready session rest
+  | [] => .ready session []
+
 /-- Publication alone supplies the initial witness. Only an adjacent
 bounded site can consume it. -/
 def afterPublication {scope : Scope} (updated : Session) (name : String) (function : TopFunction)
@@ -1437,7 +1460,7 @@ def afterPublication {scope : Scope} (updated : Session) (name : String) (functi
   match rest with
   | next :: tail => match AdjacentTupleSite.check? name next with
     | some site => .afterPublication updated function.closure site tail
-    | none => .ready updated rest
+    | none => afterCallbackPublication updated name function.closure rest
   | [] => .ready updated []
 
 /-- A successful direct site can hand the same descriptor to the next
@@ -1447,7 +1470,7 @@ def afterSettledTuple {scope : Scope} (reached : Session) (selected : SelectedTu
   if observed.retainsPublication then
     match AdjacentTupleSite.nextDirect? selected.site.inner rest with
     | some (site, tail) => .afterPublication reached selected.closure site tail
-    | none => .ready reached rest
+    | none => afterCallbackPublication reached selected.site.inner selected.closure rest
   else .ready reached rest
 
 def SelectedTupleEquality.projectCompletion (session : Session) (observed : SelectedTupleEquality.Observation) :
@@ -1496,6 +1519,32 @@ def activatePublication {scope : Scope} (table : CodeTable) (finite : Option Cor
       | .direct => .calling call rest
       | .protectedBody steps phase => .trying (.calling call steps phase false) rest
 
+def activateCallback {scope : Scope} (table : CodeTable)
+    (rows : Option Core.Closure.Finite.Executor.CodeRows) (session : Session) (closure : Core.Closure.Function) (site : SelectedCallback.Site)
+    (rest : List (Instruction scope)) : State scope :=
+  let lookup := SelectedTupleEquality.ordinaryLookup session
+  match lookup site.outer with
+  | .ok (.assertRaisesHelper diagnostic) =>
+    match SelectedCallback.select lookup table closure site diagnostic with
+    | .ok selected => .selectedCallback session selected (selected.start session.heap rows) rest
+    | .error stop =>
+      let observed := SelectedTupleEquality.SelectionFailure session.heap stop
+      let (reached, completion) := SelectedTupleEquality.projectCompletion session observed
+      .finished reached (completion.getD .scalarProfile)
+  | _ => .calling (session.prepareCall .discard (.readGlobal site.outer)
+      (.readGlobal site.expected :: .readGlobal site.callback :: site.actuals)) rest
+
+def settleCallback {scope : Scope} (session : Session) (selected : SelectedCallback.Selected)
+    (active : SelectedTupleEquality.Active) (rest : List (Instruction scope)) : State scope :=
+  let reached := fun heap => Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder
+  match active.project with
+  | .finished heap result =>
+    match selected.settle heap result with
+    | .ok _ heap => .ready (reached heap) rest
+    | .error failure heap => .finished (reached heap) (operandFailure failure)
+  | .faulted heap _ fault => .finished (reached heap) (.executorFault fault)
+  | _ => .selectedCallback session selected active rest
+
 def advance {scope : Scope} (table : CodeTable) : State scope → List Event × State scope
   | .finished session completion => ([], .finished session completion)
   | .ready session [] => ([], .finished session .normal)
@@ -1504,6 +1553,11 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
   | .selectedTupleCall call target rest =>
     let (events, reached) := call.advance table
     (events, settleSelected reached target rest)
+  | .afterCallbackPublication session closure site rest =>
+    ([], activateCallback table none session closure site rest)
+  | .selectedCallback session selected active rest =>
+    let (events, reached) := active.advance table session
+    (events, settleCallback session selected reached rest)
   | .ready session (instruction :: rest) =>
     match instruction with
     | .localImport body | .classBody body => ([], .calling (prepareNativeModuleBody session body) rest)
@@ -1631,6 +1685,8 @@ def advanceFinite {scope : Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     State scope → List Event × State scope
   | .afterPublication session closure candidate rest =>
     ([], activatePublication rows.project (some rows) session closure candidate rest)
+  | .afterCallbackPublication session closure site rest =>
+    ([], activateCallback rows.project (some rows) session closure site rest)
   | current => advance rows.project current
 
 def runPrefix {scope : Scope} (table : CodeTable) : Nat → State scope → List Event × State scope
