@@ -2998,7 +2998,7 @@ def tupleForScalar {value : Type} (space : Namespace) (context : CallContext)
       | .unsupported => .scalarProfile
     | completion => completion
 
-def seededTupleForOps (scope : Scope) (context : CallContext) :
+def seededTupleForLiveOps (scope : Scope) (context : CallContext) :
     Core.Control.BoundedFor.Operations (TupleFor.Target scope) (TupleFor.Atom scope) (TupleFor.Test scope)
       (Namespace × Heap) Completion where
   bind := fun (space, heap) binding value => (space.bindGlobal binding.val (.int value), heap)
@@ -3029,6 +3029,22 @@ def seededTupleForOps (scope : Scope) (context : CallContext) :
   inactiveRaise := .raised .noActiveException
   invalidExit := .scalarProfile
 
+/-- Scalar-only client retained for callers that carry only the module names.
+A heap-writing atom needs the live client and is never projected away here. -/
+def seededTupleForOps (scope : Scope) (context : CallContext) :
+    Core.Control.BoundedFor.Operations (TupleFor.Target scope) (TupleFor.Atom scope) (TupleFor.Test scope)
+      Namespace Completion :=
+  let live := seededTupleForLiveOps scope context
+  { bind := fun space binding value => (live.bind (space, context.heap) binding value).1
+    perform := fun space action => match action with
+      | .appendInt .. => .error .scalarProfile
+      | _ => (live.perform (space, context.heap) action).map Prod.fst
+    decide := fun space test => live.decide (space, context.heap) test
+    matchError := fun space error filter => live.matchError (space, context.heap) error filter
+    deliverable := live.deliverable
+    inactiveRaise := live.inactiveRaise
+    invalidExit := live.invalidExit }
+
 def tupleForFailure : Completion → ModuleFailure
   | .raised error => .raised (.runtime error)
   | .assertionError => .raised (.assertionError .empty)
@@ -3036,7 +3052,7 @@ def tupleForFailure : Completion → ModuleFailure
 
 def observeTupleFor {scope : Scope} (space : Namespace) (context : CallContext)
     (progress : TupleFor.Progress scope Completion) : Effect × Heap :=
-  let (reached, outcome) := Core.Control.BoundedFor.runPrefix (seededTupleForOps scope context)
+  let (reached, outcome) := Core.Control.BoundedFor.runPrefix (seededTupleForLiveOps scope context)
     context.fuel (applyGlobalWrites space context.heap, context.heap.clearGlobalWrites) progress
   let completion := (outcome.mapError tupleForFailure).bind fun
     | none => .ok none
