@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryConstructor.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.IterableRows.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Defs
@@ -60,7 +60,7 @@ def minArity : Builtin → Nat
   | .len | .type | .range | .abs | .any | .all | .enumerate | .sorted | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ => 1
-  | .bool | .list | .tuple | .zip | .set | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
+  | .bool | .list | .tuple | .dict | .zip | .set | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
   | .listInsert _ | .stringReplace _ => 2
@@ -242,6 +242,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .enumerate, value => enumerateAt value none
   | .zip, value => zipAt [value]
   | .sorted, value => sortedCall ⟨[value], []⟩
+  | .dict, value => constructDict ⟨[value], []⟩
   | .stringRender kind, value => stringRenderInAt kind value
   | .setAdd address, key => GoSet.addAt address key
   | .setDiscard address, key => GoSet.discardAt address key
@@ -277,11 +278,12 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | id@(.stringCase _ _), _ | id@(.stringCaseConversion _ _), _
   | id@(.stringElems _), _ => throw (arityError id 1)
 
-/-- Apply a built-in callable to expanded arguments. Dictionary update,
-string format and sorted handle their complete argument lists. The other builtins reject
+/-- Apply a built-in callable to expanded arguments. Dictionary construction
+and update, string format and sorted handle their complete argument lists. The other builtins reject
 keywords before checking positional arity. -/
 def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   match id, actual.keywords, actual.positional with
+  | .dict, _, _ => constructDict actual
   | .dictUpdate address, _, _ => updateCall address actual
   | .stringFormat template, _, _ => formatAt template actual
   | .sorted, _, _ => sortedCall actual
@@ -292,6 +294,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .bool => pure (boolValue false)
     | .list => allocate []
     | .tuple => allocateTuple []
+    | .dict => constructDict ⟨[], []⟩
     | .zip => zipAt []
     | .set => GoSet.Runtime.allocate none
     | .listClear address => clearAt address

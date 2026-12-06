@@ -451,6 +451,37 @@ private theorem sortedCallAction (actual : Actual) : FrameAction (Builtins.sorte
     rintro ⟨guard, cursor⟩
     exact scopedCursorAction (sortedCursorAction reverse cursor) guard
 
+private theorem constructDictAction (actual : Actual) : FrameAction (Builtins.constructDict actual) := by
+  constructor
+  · intro s f
+    unfold Builtins.constructDict
+    split
+    · rfl
+    · have staged : Builtins.dictBuilder (rebind s f) = rebind (Builtins.dictBuilder s) f := rfl
+      change Builtins.commitDictBuilder (rebind s f)
+        (Builtins.updateCall s.heap.size actual (Builtins.dictBuilder (rebind s f))) = _
+      rw [staged, (updateCallAction s.heap.size actual).1]
+      cases Builtins.updateCall s.heap.size actual (Builtins.dictBuilder s) with
+      | error => rfl
+      | ok value built =>
+        simp only [mapFrame, Builtins.commitDictBuilder]
+        have entries := (actionDict s.heap.size).1 built f
+        change dictEntries s.heap.size (rebind built f) = mapFrame (rebind · f) (dictEntries s.heap.size built) at entries
+        change (match dictEntries s.heap.size (rebind built f) with
+          | .error error _ => (EStateM.Result.error error (rebind s f) : Outcome Value)
+          | .ok rows _ => allocateDict rows (rebind s f)) = _
+        rw [entries]
+        cases dictEntries s.heap.size built <;> rfl
+  · intro s
+    unfold Builtins.constructDict
+    split
+    · exact ⟨rfl, rfl⟩
+    · cases Builtins.updateCall s.heap.size actual (Builtins.dictBuilder s) with
+      | error => exact ⟨rfl, rfl⟩
+      | ok value built =>
+        simp only [Builtins.commitDictBuilder]
+        cases dictEntries s.heap.size built <;> exact ⟨rfl, rfl⟩
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -472,7 +503,8 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
   cases keywords with
   | cons entry rest =>
     cases entry
-    cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact formatAtAction _ _ | exact sortedCallAction _
+    cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact formatAtAction _ _ |
+      exact sortedCallAction _ | exact constructDictAction _
   | nil =>
     cases positional with
     | nil =>
@@ -480,6 +512,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | bool => exact actionPure _
       | list => exact actionAllocate _
       | tuple => exact actionAllocateTuple _
+      | dict => exact constructDictAction _
       | zip => exact zipAction []
       | sorted => exact sortedCallAction ⟨[], []⟩
       | set => exact setAllocateAction none
@@ -505,6 +538,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | cons second tail =>
         cases id with
         | zip => exact zipAction (value :: second :: tail)
+        | dict => exact constructDictAction _
         | sorted => exact sortedCallAction ⟨value :: second :: tail, []⟩
         | enumerate =>
           cases tail with
@@ -557,6 +591,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | any | all => exact quantifyAction _ _ _
         | enumerate => exact enumerateAction value none
         | zip => exact zipAction [value]
+        | dict => exact constructDictAction _
         | sorted => exact sortedCallAction ⟨[value], []⟩
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | setUnion => exact setUnionAction _ (some _)
