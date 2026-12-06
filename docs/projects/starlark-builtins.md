@@ -2123,7 +2123,7 @@ Their agreement theorems connect the relations to the executable.
 | `enumerate`, `reversed` | Not admitted. Both need a yield-counted cap (1,024) for an unknown-length input; neither may use a byte-length sizing hint as a yield count. |
 | `sorted` | Not admitted. It must collect before decoration and keep the existing 20-item sort profile and callback/comparison schedule. |
 | `zip` | Not admitted. Go switches to row-wise, left-to-right `Next` as soon as there is an unknown length, and may consume a prefix of the incomplete row. The checked counted path is unchanged. |
-| `min`, `max` | Not admitted. The streaming path must keep its one-visit/key/comparison interleaving and cutoff; staging a list would consume an unused tail. |
+| `min`, `max` | [Streaming extrema](#streaming-min-and-max) use the same 1,024-item budget and visit/key/comparison order as counted inputs, with byte-offset exhaustion. No unused tail is collected. |
 | Loops, comprehensions, unpacking, `*` spread, `join`, collection edits and constructors | The counted cursor paths are unchanged. Convert explicitly with `list` or `tuple` when appropriate. |
 
 The byte-based termination measure is separate from the counted cursor API.
@@ -2587,8 +2587,15 @@ unvisited tail, the checked scan faults before advancing item 1,025; earlier
 key or comparison faults still take precedence. It does not sort, collect
 cursor yields, measure the unchecked tail, or allocate a result container.
 The cursor uses list/tuple spines, dictionary entry spines with keys
-projected on advance, lazy ranges and string element views. Comparisons
-use the existing checked order at depth 10. Plain strings are not
+projected on advance, lazy ranges, and string element or codepoint views.
+`SequentialCursor` lifts the existing counted step and exhaustion tests
+unchanged, or uses the canonical rune step and tests the byte offset against
+the source size without decoding. At visit 1,024 a multibyte input may have
+consumed more than 1,024 bytes; only a remaining yield triggers cutoff.
+Each rune step advances one to four bytes, and the separate visit budget
+counts reached keys (including a faulting key), not bytes. No bound is added
+to Go, which can reach a key beyond the checked cap. Comparisons use the
+existing checked order at depth 10. Plain strings are not
 iterable. Sets, bytes and host iterators are not added by this
 contract. The primitive builtin interface without a closure interpreter
 explicitly refuses callable-key invocations; ordinary source dispatch admits
@@ -2597,11 +2604,15 @@ them through `denoteUnary`.
 `ChoosesExtremum`, `ScansExtremum` and `Extremizes` give independent step
 rules for strict selection, immediate faults, and a cutoff with no next
 step. `scansExtremum_iff` and `extremizes_iff` identify the exact outcome,
-including state. `scan_reference` certifies input membership and
+including state. `scan_visits_prefix` bounds the ordered trace by the visit
+budget, `scan_reference` certifies a reached representative, and
 `scan_exit_state` accounts for state changes by the last reached callback.
 `identityExtremum_state` proves the unkeyed scan leaves the entire state
 unchanged. `extremum_iterators` certifies exact stack restoration. The ordinary builtin
-agreement and lowering theorems apply to reached keys.
+agreement and lowering theorems apply to reached keys. The codepoint source
+controls test raw slices, first ties, reentrant cursors, a live outer guard,
+key and comparison faults, exact exhaustion and the first unvisited item.
+[Sequential contracts](../../Silmaril/Languages/Starlark/Lists/Iteration/Sequential/Thms.lean) · [Extremum contracts](../../Silmaril/Languages/Starlark/Functions/Builtins/Extremum/Thms.lean) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/CodepointExtremumChecks.lean)
 
 ## Bound dictionary get and clear
 

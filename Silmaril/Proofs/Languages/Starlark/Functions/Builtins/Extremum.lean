@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.Comparison.Thms
 import Silmaril.Languages.Starlark.Lists.Iteration.Thms
+import Silmaril.Languages.Starlark.Lists.Iteration.Sequential.Thms
 
 public section
 
@@ -38,49 +39,51 @@ private theorem chooses_iff (kind : ExtremumKind) (heap : Heap) (new : Candidate
         · exact .better ((Comparison.orderedAt_iff ..).mpr compared)
 
 theorem scansExtremum_iff (agree : ∀ v s o, calls v s o ↔ key v s = o)
-    (fuel : Nat) (cursor : Cursor) (best : Option Candidate) (s : State) (out : Outcome Value) :
-    ScansExtremum kind calls fuel cursor best s out ↔ scanExtremum kind key fuel cursor best s = out := by
+    (fuel : Nat) (cursor : SequentialCursor) (best : Option Candidate) (s : State) (out : Outcome Value) :
+    (∃ visits, ScansExtremum kind calls fuel cursor best s visits out) ↔ scanExtremum kind key fuel cursor best s = out := by
   constructor
-  · intro ran
+  · rintro ⟨_, ran⟩
     induction ran with
     | @spent cursor _ _ remaining =>
       have notEnd : cursor.exhausted = false := by
         cases h : cursor.exhausted
         · rfl
-        · exact (remaining ((cursor_exhausted_iff cursor).mp h)).elim
+        · exact (remaining ((sequentialExhausted_iff cursor).mp h)).elim
       simp only [scanExtremum, notEnd]; rfl
-    | exactEnd exhausted => simp only [scanExtremum, (cursor_exhausted_iff _).mpr exhausted, ite_true]
-    | exhausted exhausted => simp only [scanExtremum, exhausted]
-    | keyFault advance failed => simp only [scanExtremum, advance, (agree ..).mp failed, bind, EStateM.bind]
-    | compareFault advance returned compared =>
-      simp only [scanExtremum, advance, (agree ..).mp returned, bind, EStateM.bind,
+    | exactEnd ended => simp only [scanExtremum, (sequentialExhausted_iff _).mpr ended, ite_true]
+    | exhausted ended => simp only [scanExtremum, (sequentialSteps_iff ..).mp ended]
+    | keyFault advanced failed =>
+      simp only [scanExtremum, (sequentialSteps_iff ..).mp advanced, (agree ..).mp failed, bind, EStateM.bind]
+    | compareFault advanced returned compared =>
+      simp only [scanExtremum, (sequentialSteps_iff ..).mp advanced, (agree ..).mp returned, bind, EStateM.bind,
         (chooses_iff ..).mp compared]
-    | step advance returned compared _ ih =>
-      simp only [scanExtremum, advance, (agree ..).mp returned, bind, EStateM.bind,
+    | step advanced returned compared _ ih =>
+      simp only [scanExtremum, (sequentialSteps_iff ..).mp advanced, (agree ..).mp returned, bind, EStateM.bind,
         (chooses_iff ..).mp compared, ih]
-  · intro ran
-    subst out
+  · rintro rfl
     induction fuel generalizing cursor best s with
     | zero =>
       simp only [scanExtremum]
       cases h : cursor.exhausted
-      · exact .spent (fun next => Bool.noConfusion (h.symm.trans ((cursor_exhausted_iff _).mpr next)))
-      · exact .exactEnd ((cursor_exhausted_iff _).mp h)
+      · exact ⟨[], .spent (fun next => Bool.noConfusion (h.symm.trans ((sequentialExhausted_iff _).mpr next)))⟩
+      · exact ⟨[], .exactEnd ((sequentialExhausted_iff _).mp h)⟩
     | succ fuel ih =>
       simp only [scanExtremum]
       cases advance : cursor.advance with
-      | none => exact .exhausted advance
+      | none => exact ⟨[], .exhausted ((sequentialSteps_iff ..).mpr advance)⟩
       | some yielded =>
         obtain ⟨item, rest⟩ := yielded
+        have step := (sequentialSteps_iff ..).mpr advance
         simp only [bind, EStateM.bind]
         cases returned : key item s with
-        | error => exact .keyFault advance ((agree ..).mpr returned)
+        | error => exact ⟨_, .keyFault step ((agree ..).mpr returned)⟩
         | ok value reached =>
           dsimp only
           cases compared : chooseExtremum kind reached.heap (item, value) best with
-          | error => exact .compareFault advance ((agree ..).mpr returned) ((chooses_iff ..).mpr compared)
+          | error => exact ⟨_, .compareFault step ((agree ..).mpr returned) ((chooses_iff ..).mpr compared)⟩
           | ok chosen =>
-            exact .step advance ((agree ..).mpr returned) ((chooses_iff ..).mpr compared) (ih rest (some chosen) reached)
+            obtain ⟨_, more⟩ := ih rest (some chosen) reached
+            exact ⟨_, .step step ((agree ..).mpr returned) ((chooses_iff ..).mpr compared) more⟩
 
 theorem extremizes_iff (agree : ∀ v s o, calls v s o ↔ key v s = o)
     (input : ExtremumInput) (s : State) (out : Outcome Value) :
@@ -90,7 +93,7 @@ theorem extremizes_iff (agree : ∀ v s o, calls v s o ↔ key v s = o)
     cases ran with
     | acquireFault bad => simp only [extremumAt, bind, EStateM.bind, bad]
     | scan acquired scanned =>
-      simp only [extremumAt, bind, EStateM.bind, acquired, (scansExtremum_iff agree ..).mp scanned]
+      simp only [extremumAt, bind, EStateM.bind, acquired, (scansExtremum_iff agree ..).mp ⟨_, scanned⟩]
   · intro eq
     subst out
     simp only [extremumAt, bind, EStateM.bind]
@@ -98,13 +101,15 @@ theorem extremizes_iff (agree : ∀ v s o, calls v s o ↔ key v s = o)
     | error => exact .acquireFault acquired
     | ok pair reached =>
       obtain ⟨guard, cursor⟩ := pair
-      exact .scan acquired ((scansExtremum_iff agree ..).mpr rfl)
+      obtain ⟨_, ran⟩ := (scansExtremum_iff agree ..).mpr rfl
+      exact .scan acquired ran
 
 theorem extremizes_mono {runs : Value → State → Outcome Value → Prop}
     (lift : ∀ v s o, calls v s o → runs v s o) {input : ExtremumInput} {s : State} {out : Outcome Value}
     (ran : Extremizes kind calls input s out) : Extremizes kind runs input s out := by
-  have scan {fuel : Nat} {cursor : Cursor} {best : Option Candidate} {start : State} {out : Outcome Value}
-      (h : ScansExtremum kind calls fuel cursor best start out) : ScansExtremum kind runs fuel cursor best start out := by
+  have scan {fuel : Nat} {cursor : SequentialCursor} {best : Option Candidate} {start : State}
+      {visits : List Value} {out : Outcome Value}
+      (h : ScansExtremum kind calls fuel cursor best start visits out) : ScansExtremum kind runs fuel cursor best start visits out := by
     induction h with
     | spent h => exact .spent h
     | exactEnd h => exact .exactEnd h
@@ -141,7 +146,7 @@ private theorem acquire_preserves (kind : ExtremumKind) (input : ExtremumInput) 
     have same := acquireIterator_finishState value s
     unfold acquireExtremumOther
     cases h : acquireIterator value s with
-    | ok => simpa only [h, finishState] using same
+    | ok pair next => cases pair; simpa only [h, finishState] using same
     | error error final => cases error <;> simpa only [h, finishState] using same
   cases input with
   | positionals => rfl
@@ -150,7 +155,8 @@ private theorem acquire_preserves (kind : ExtremumKind) (input : ExtremumInput) 
     | dict address =>
       rw [acquireExtremum, map_finishState]
       exact projectCell_finishState address (fun | .dict rows => some rows | _ => none) s
-    | _ => rw [acquireExtremum] <;> first | apply other | intro _ h; cases h
+    | stringCodepoints => rfl
+    | _ => rw [acquireExtremum] <;> first | apply other | intro _ _ eq; cases eq | intro _ eq; cases eq
 
 theorem extremum_iterators (kind : ExtremumKind) (key : Value → Meaning Value) (input : ExtremumInput) (s : State) :
     (finishState (extremumAt kind key input s)).iterators = s.iterators := by
@@ -166,8 +172,8 @@ theorem extremum_iterators (kind : ExtremumKind) (key : Value → Meaning Value)
     dsimp only
     cases scanExtremum kind key extremumBudget cursor none (enterIterator s guard) <;> rfl
 
-theorem scan_exit_state {fuel : Nat} {cursor : Cursor} {best : Option Candidate} {s : State} {out : Outcome Value}
-    (run : ScansExtremum kind calls fuel cursor best s out) :
+theorem scan_exit_state {fuel : Nat} {cursor : SequentialCursor} {best : Option Candidate} {s : State}
+    {visits : List Value} {out : Outcome Value} (run : ScansExtremum kind calls fuel cursor best s visits out) :
     finishState out = s ∨ ∃ v before last, calls v before last ∧ finishState out = finishState last := by
   induction run with
   | spent => exact .inl rfl
@@ -181,8 +187,8 @@ theorem scan_exit_state {fuel : Nat} {cursor : Cursor} {best : Option Candidate}
     · exact .inr ⟨_, _, _, called, same⟩
     · exact .inr last
 
-private theorem identityScan_state {fuel : Nat} {cursor : Cursor} {best : Option Candidate}
-    {s : State} {out : Outcome Value} (run : ScansExtremum kind IdentityKey fuel cursor best s out) :
+private theorem identityScan_state {fuel : Nat} {cursor : SequentialCursor} {best : Option Candidate}
+    {s : State} {visits : List Value} {out : Outcome Value} (run : ScansExtremum kind IdentityKey fuel cursor best s visits out) :
     finishState out = s := by
   induction run with
   | spent => rfl
@@ -199,7 +205,7 @@ theorem identityExtremum_state (kind : ExtremumKind) (input : ExtremumInput) (s 
   have same := acquire_preserves kind input s
   cases ran with
   | acquireFault h => simpa only [h, finishState] using same
-  | @scan guard cursor reached out h scanned =>
+  | @scan guard cursor reached visits out h scanned =>
     simp only [h, finishState] at same
     subst reached
     have kept := identityScan_state scanned
@@ -214,21 +220,32 @@ private theorem finish_reference {kind : ExtremumKind} {best : Option Candidate}
     cases ok
     exact ⟨_, rfl, rfl⟩
 
-theorem scan_reference {fuel : Nat} {cursor : Cursor} {best : Option Candidate} {s final : State} {item : Value}
-    (run : ScansExtremum kind calls fuel cursor best s (.ok item final)) :
-    item ∈ cursor.collect ∨ ∃ chosen, best = some chosen ∧ item = chosen.1 := by
+theorem scan_reference {fuel : Nat} {cursor : SequentialCursor} {best : Option Candidate}
+    {s final : State} {visits : List Value} {item : Value}
+    (run : ScansExtremum kind calls fuel cursor best s visits (.ok item final)) :
+    item ∈ visits ∨ ∃ chosen, best = some chosen ∧ item = chosen.1 := by
   generalize eq : (EStateM.Result.ok item final : Outcome Value) = result at run
   induction run generalizing item final with
   | spent | keyFault | compareFault => cases eq
   | exactEnd | exhausted => exact .inr (finish_reference eq.symm)
-  | @step fuel cursor rest best value key state reached chosen result advanced _ picked _ ih =>
-    have collected : cursor.collect = value :: rest.collect :=
-      (cursorCollects_iff_collect ..).mp (.next advanced ((cursorCollects_iff_collect ..).mpr rfl))
+  | step _ _ picked _ ih =>
     rcases ih eq with fromRest | ⟨selected, same, selectedItem⟩
-    · exact .inl (collected ▸ List.mem_cons_of_mem _ fromRest)
+    · exact .inl (List.mem_cons_of_mem _ fromRest)
     · cases same
       cases picked with
-      | first | better => exact .inl (collected ▸ selectedItem ▸ List.mem_cons_self)
+      | first | better => exact .inl (selectedItem ▸ List.mem_cons_self)
       | keep => exact .inr ⟨_, rfl, selectedItem⟩
+
+theorem scan_visits_prefix {fuel : Nat} {cursor : SequentialCursor} {best : Option Candidate}
+    {s : State} {visits : List Value} {out : Outcome Value}
+    (run : ScansExtremum kind calls fuel cursor best s visits out) :
+    visits.length ≤ fuel ∧ ∃ tail, cursor.collect = visits ++ tail := by
+  induction run with
+  | spent | exactEnd | exhausted => exact ⟨Nat.zero_le _, _, rfl⟩
+  | keyFault advanced _ | compareFault advanced _ _ =>
+    exact ⟨Nat.succ_le_succ (Nat.zero_le _), _, sequential_collect_next advanced⟩
+  | step advanced _ _ _ ih =>
+    obtain ⟨bounded, tail, listed⟩ := ih
+    exact ⟨Nat.succ_le_succ bounded, tail, (sequential_collect_next advanced).trans (congrArg (List.cons _) listed)⟩
 
 end Silmaril.Proofs.Languages.Starlark.Functions.Builtins

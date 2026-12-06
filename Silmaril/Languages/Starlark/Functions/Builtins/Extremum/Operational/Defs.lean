@@ -8,7 +8,7 @@ public section
 namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
-open Lists.Iteration (Cursor enterIterator restoreIterators)
+open Lists.Iteration (SequentialCursor SequentialSteps enterIterator restoreIterators)
 
 /-- A tied or worse key retains the incumbent pair, not merely its key value. -/
 inductive ChoosesExtremum (kind : ExtremumKind) (heap : Heap) (new : Candidate) :
@@ -25,35 +25,36 @@ inductive ChoosesExtremum (kind : ExtremumKind) (heap : Heap) (new : Candidate) 
 /-- Reached calls are sequenced by the cursor. A key error skips comparison;
 comparison faults skip the tail. Cutoff does not advance the next item. -/
 inductive ScansExtremum (kind : ExtremumKind) (calls : Lists.Value → State → Outcome Lists.Value → Prop) :
-    Nat → Cursor → Option Candidate → State → Outcome Lists.Value → Prop where
-  | spent {cursor : Cursor} {best : Option Candidate} {state : State} : cursor.advance ≠ none →
-      ScansExtremum kind calls 0 cursor best state (.error (.extremumWorkLimit kind extremumBudget) state)
-  | exactEnd {cursor : Cursor} {best : Option Candidate} {state : State} : cursor.advance = none →
-      ScansExtremum kind calls 0 cursor best state (finishExtremum kind best state)
-  | exhausted {fuel : Nat} {cursor : Cursor} {best : Option Candidate} {state : State} : cursor.advance = none →
-      ScansExtremum kind calls (fuel + 1) cursor best state (finishExtremum kind best state)
-  | keyFault {fuel : Nat} {cursor rest : Cursor} {best : Option Candidate} {item : Lists.Value}
+    Nat → SequentialCursor → Option Candidate → State → List Lists.Value → Outcome Lists.Value → Prop where
+  | spent {cursor : SequentialCursor} {best : Option Candidate} {state : State} : ¬ SequentialSteps cursor none →
+      ScansExtremum kind calls 0 cursor best state [] (.error (.extremumWorkLimit kind extremumBudget) state)
+  | exactEnd {cursor : SequentialCursor} {best : Option Candidate} {state : State} : SequentialSteps cursor none →
+      ScansExtremum kind calls 0 cursor best state [] (finishExtremum kind best state)
+  | exhausted {fuel : Nat} {cursor : SequentialCursor} {best : Option Candidate} {state : State} : SequentialSteps cursor none →
+      ScansExtremum kind calls (fuel + 1) cursor best state [] (finishExtremum kind best state)
+  | keyFault {fuel : Nat} {cursor rest : SequentialCursor} {best : Option Candidate} {item : Lists.Value}
       {state reached : State} {error : Error} :
-      cursor.advance = some (item, rest) → calls item state (.error error reached) →
-      ScansExtremum kind calls (fuel + 1) cursor best state (.error error reached)
-  | compareFault {fuel : Nat} {cursor rest : Cursor} {best : Option Candidate} {item key : Lists.Value}
+      SequentialSteps cursor (some (item, rest)) → calls item state (.error error reached) →
+      ScansExtremum kind calls (fuel + 1) cursor best state [item] (.error error reached)
+  | compareFault {fuel : Nat} {cursor rest : SequentialCursor} {best : Option Candidate} {item key : Lists.Value}
       {state reached : State} {error : Error} :
-      cursor.advance = some (item, rest) → calls item state (.ok key reached) →
+      SequentialSteps cursor (some (item, rest)) → calls item state (.ok key reached) →
       ChoosesExtremum kind reached.heap (item, key) best (.error error) →
-      ScansExtremum kind calls (fuel + 1) cursor best state (.error error reached)
-  | step {fuel : Nat} {cursor rest : Cursor} {best : Option Candidate} {item key : Lists.Value}
-      {state reached : State} {chosen : Candidate} {out : Outcome Lists.Value} :
-      cursor.advance = some (item, rest) → calls item state (.ok key reached) →
-      ChoosesExtremum kind reached.heap (item, key) best (.ok chosen) → ScansExtremum kind calls fuel rest (some chosen) reached out →
-      ScansExtremum kind calls (fuel + 1) cursor best state out
+      ScansExtremum kind calls (fuel + 1) cursor best state [item] (.error error reached)
+  | step {fuel : Nat} {cursor rest : SequentialCursor} {best : Option Candidate} {item key : Lists.Value}
+      {state reached : State} {chosen : Candidate} {visits : List Lists.Value} {out : Outcome Lists.Value} :
+      SequentialSteps cursor (some (item, rest)) → calls item state (.ok key reached) →
+      ChoosesExtremum kind reached.heap (item, key) best (.ok chosen) → ScansExtremum kind calls fuel rest (some chosen) reached visits out →
+      ScansExtremum kind calls (fuel + 1) cursor best state (item :: visits) out
 
 inductive Extremizes (kind : ExtremumKind) (calls : Lists.Value → State → Outcome Lists.Value → Prop)
     (input : ExtremumInput) (state : State) : Outcome Lists.Value → Prop where
   | acquireFault {error : Error} {reached : State} : acquireExtremum kind input state = .error error reached →
       Extremizes kind calls input state (.error error reached)
-  | scan {guard : Option Address} {cursor : Cursor} {reached : State} {out : Outcome Lists.Value} :
+  | scan {guard : Option Address} {cursor : SequentialCursor} {reached : State}
+      {visits : List Lists.Value} {out : Outcome Lists.Value} :
       acquireExtremum kind input state = .ok (guard, cursor) reached →
-      ScansExtremum kind calls extremumBudget cursor none (enterIterator reached guard) out →
+      ScansExtremum kind calls extremumBudget cursor none (enterIterator reached guard) visits out →
       Extremizes kind calls input state (restoreIterators reached.iterators out)
 
 abbrev IdentityKey (item : Lists.Value) (state : State) (out : Outcome Lists.Value) : Prop :=
