@@ -31,7 +31,7 @@ private def floatPairs (source : Source.Module) : Option (List (UInt64 × UInt64
   let compiled ← (Compile.ModuleEntry.Functions.Run.compile source).toOption
   return compiled.instructions.filterMap fun
     | .call .discard "___assertEqual" [.literal (.float64 left), .literal (.float64 right)]
-    | .nestedCall .discard "___assertEqual" [.scalar (.literal (.float64 left)), .scalar (.literal (.float64 right))] =>
+    | .nestedCall .discard "___assertEqual" [.reciprocalDyadic left, .scalar (.literal (.float64 right))] =>
         some (left.val.bits, right.val.bits)
     | _ => none
 
@@ -56,10 +56,30 @@ private def powerPrefixParity (source : Source.Module) : Bool := Id.run do
 '''
 
 
+CAPTURE_LEAN = r'''
+open Compile.ModuleEntry.Functions
+open Compile.ModuleEntry.Functions.Run
+
+private def capturedPower (source : Source.Module) (placement : Seeded.SeedPlacement)
+    (entries : List Core.Module.Dictionary.NamespaceEntry) (completion : Except Seeded.ModuleFailure Unit)
+    (receiptCount : Nat) : Bool := Id.run do
+  let .ok compiled := Run.compile source | return false
+  let (object, heap) := Core.Closure.Heap.empty.allocate (Core.Closure.namespaceDictionaryData entries)
+  let space := Seeded.legacySeed placement
+  let result := Seeded.runWithFrameBuiltins space compiled heap ⟨object.address⟩
+  return (match completion, result.completion with
+    | .ok (), .ok () => true
+    | .error (.raised (.runtime .notCallable)), .error (.raised (.runtime .notCallable)) => true
+    | .error (.raised (.runtime (.nameError expected))), .error (.raised (.runtime (.nameError got))) => expected == got
+    | _, _ => false) && result.calls.length == receiptCount && result.heap.next == heap.next &&
+    result.residual.moduleGlobals == space.moduleGlobals && result.residual.builtins == space.builtins
+'''
+
+
 def check_power(source, paths, *guards):
     source_path, lean_path = paths
     NUMERIC['INTAKE']['emit'](source_path, lean_path, source)
-    NUMERIC['INTAKE']['check_lean'](lean_path, NUMERIC['LEAN'] + POWER_LEAN + '\n'.join(guards),
+    NUMERIC['INTAKE']['check_lean'](lean_path, NUMERIC['LEAN'] + POWER_LEAN + CAPTURE_LEAN + '\n'.join(guards),
                                    extra_imports=NUMERIC['SUITE']['IMPORTS'])
 
 
@@ -161,6 +181,14 @@ def controls(paths):
                    'def f(): return 2\n___assertEqual(f()**-2, 0.25)\n'):
         assert cpython(source, stock)[0] == 'normal'
         check(source, paths, NUMERIC['REJECTED'])
+    check_power(b'___assertEqual(2**-2, 0.25)\n', paths,
+                '#guard capturedPower pythonSource .builtin [] (.error (.raised (.runtime (.nameError "___assertEqual")))) 0',
+                '#guard capturedPower pythonSource .builtin [(Core.Closure.Class.attributeKey "___assertEqual", .atom (.int 7))] (.error (.raised (.runtime .notCallable))) 1',
+                '#guard capturedPower pythonSource .preamble [(Core.Closure.Class.attributeKey "___assertEqual", .atom (.int 7))] (.ok ()) 1')
+    check_power(b'___assertEqual((-1)**-2, captured_right)\n', paths,
+                '#guard capturedPower pythonSource .preamble [] (.error (.raised (.runtime (.nameError "captured_right")))) 0',
+                '#guard capturedPower pythonSource .preamble [(Core.Closure.Class.attributeKey "captured_right", .atom (.int 1))] (.ok ()) 1')
+
     for expr in ("2**2049", "0**4097", "2**-65", "128**-1", "3**-1", "2.0**-1", "2.0**2"):
         source = f"{HELPER}({expr}, {expr})\n"
         assert cpython(source, stock) == ("normal", {})

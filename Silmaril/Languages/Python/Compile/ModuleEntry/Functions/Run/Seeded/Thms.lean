@@ -1035,9 +1035,10 @@ theorem settleSavedHelperArgument_int (space : Namespace) (context : CallContext
 
 theorem observeModuleNestedCallIn_missing {space : Namespace} {context : CallContext}
     {destination : Core.Module.Functions.Destination} {name : String} {arguments : List Argument}
+    (ambient : context.frameBuiltins.filter (fun _ => arguments.any Argument.isReciprocal) = none)
     (missing : space.lookupGlobal name = none) : observeModuleNestedCallIn space context destination name arguments =
       (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap) := by
-  simp [observeModuleNestedCallIn, missing]
+  simp [observeModuleNestedCallIn, ambient, missing]
 
 theorem observeModuleNestedCallIn_other {space : Namespace} {context : CallContext}
     {outer inner : String} {callee : Value} {arguments : List Core.Module.Functions.Operand} {expected : Int}
@@ -1045,7 +1046,12 @@ theorem observeModuleNestedCallIn_other {space : Namespace} {context : CallConte
     (outside : ¬ (callee = .helper .assertEqual ∧ context.frameBuiltins = none ∧ savedHelperInputs arguments = true)) :
     observeModuleNestedCallIn space context .discard outer [.call inner arguments, .scalar (.literal (.int expected))] =
       observeNestedCallIn space context .discard outer [.call inner arguments, .scalar (.literal (.int expected))] := by
-  simp [observeModuleNestedCallIn, observeNestedCallIn, found, outside]
+  have noReciprocal : context.frameBuiltins.filter (fun _ =>
+      ([.call inner arguments, .scalar (.literal (.int expected))] : List Argument).any Argument.isReciprocal) = none := by
+    cases context.frameBuiltins <;> rfl
+  unfold observeModuleNestedCallIn
+  rw [noReciprocal]
+  simp [observeNestedCallIn, found, outside]
 
 theorem observeModuleNestedCallIn_savedHelper {space : Namespace} {context : CallContext}
     {outer inner : String} {arguments : List Core.Module.Functions.Operand} {expected : Int}

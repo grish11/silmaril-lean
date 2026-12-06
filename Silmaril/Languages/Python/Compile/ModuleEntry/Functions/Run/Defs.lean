@@ -57,6 +57,7 @@ inductive SetSide where
 
 inductive Argument where
   | scalar (operand : Core.Module.Functions.Operand)
+  | reciprocalDyadic (value : Silmaril.Numeric.Ieee754.F64.Finite)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | flatListDisplay (items : List Core.Closure.GlobalTupleItem)
@@ -247,7 +248,8 @@ def callValue? {scope : Scope} : CallValue scope → Option Core.Module.Function
   | .floatAdd left right => some (.floatAdd left right)
   | .floatSub operands => some (.floatSub operands)
   | .floatMul operands => some (.floatMul operands)
-  | .float64 value | .reciprocalDyadic value => some (.literal (.float64 value))
+  | .float64 value => some (.literal (.float64 value))
+  | .reciprocalDyadic _ => none
   | .tuple items => some (.tuple items)
   | .text value => some (.literal (.text value))
   | .textSlice receiver bounds => some (.textSlice receiver bounds)
@@ -284,6 +286,25 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .attributeCall read operands => (operands.mapM callValue?).map (.attributeCall (lowerAttribute read))
   | .callAttribute name _ read operands =>
     (operands.mapM callValue?).map (.callAttribute name (lowerAttribute read))
+
+def Argument.isReciprocal : Argument → Bool
+  | .reciprocalDyadic _ => true
+  | _ => false
+
+def Argument.reciprocalCompanion : Argument → Bool
+  | .reciprocalDyadic _ | .scalar (.literal (.int _)) | .scalar (.literal (.float64 _))
+  | .scalar (.readGlobal _) => true
+  | _ => false
+
+/-- Preserve the reciprocal marker only on a direct named call with scalar
+numeric operands. The captured runner uses it to select the namespace before
+visiting those operands. Other call forms do not gain this literal profile. -/
+def lowerNestedArguments {scope : Scope} (operands : List (CallArgument scope)) : Option (List Argument) := do
+  let arguments ← operands.mapM fun
+    | .value (.reciprocalDyadic value) => some (.reciprocalDyadic value)
+    | arg => callArgument? arg
+  if arguments.any Argument.isReciprocal && !arguments.all Argument.reciprocalCompanion then none
+  else some arguments
 
 def destination {scope : Scope} : Functions.Destination scope → Core.Module.Functions.Destination
   | .discard => .discard
@@ -581,7 +602,7 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.adjacentKeywordDiscard name value :: instructions, blocks)
   | .nestedCall target name _ operands :: rest => do
-    let some arguments := operands.mapM callArgument? | throw .callOperand
+    let some arguments := lowerNestedArguments operands | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.nestedCall (destination target) name arguments :: instructions, blocks)
   | .chainedCall target factory _ inputs operands :: rest => do
@@ -763,6 +784,7 @@ def emitSetAlgebra {layout : Layout} (left right : Slot layout) (op : SetOperato
 def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (next : Body layout) :
     Argument → Body layout
   | .scalar operand => .store (.local destination) operand.lower next
+  | .reciprocalDyadic value => .store (.local destination) (.literal (.float64 value)) next
   | .dictionaryGet test => .store (.local destination) (.dictionaryGet test) next
   | .dictionaryDisplay entries => .storeDictionary destination entries next
   | .flatListDisplay items =>

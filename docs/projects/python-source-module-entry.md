@@ -168,8 +168,12 @@ negative exponent of magnitude at most 64 when the nonzero base's
 magnitude is a power of two at most 64. The checker uses the exponent's
 parity for a negative base and checks that the binary64 encoding decodes
 to the exact signed reciprocal. It lowers that value through the existing
-finite float literal path. It does not admit general float power, a live
-operand, an inexact reciprocal, or the zero-base exception. The
+finite float literal path for a named call with only numeric literals or
+name reads as companions. Captured entry resolves the callee and name
+reads in the live globals and the captured builtin dictionary, without
+falling back to the independent Seeded builtin table. It does not admit
+general float power, a live power operand, an inexact reciprocal, or the
+zero-base exception. The
 integer-power replay exercises all six unchanged `test_pow.py` prefixes:
 `2**-2` reaches a binary64 `0.25` in both legacy namespaces, while empty
 builtins still stops at the first missing `___assertEqual`. Run
