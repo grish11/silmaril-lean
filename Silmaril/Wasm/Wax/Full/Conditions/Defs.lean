@@ -813,7 +813,8 @@ def occUnwalkedModule (m : Module Loc) : List Cond := occUnwalkedLocatedFields m
 
 `Preprocess.specialize` walks statement lists with `specInstrs`, which splices the
 statements of a selected `#[if]` branch into the enclosing list, and operand positions
-with `specOne`, where an `#[if]` is an internal error (the parser never puts one there).
+with `specOne`, where an `#[if]` is an internal error (in the examples checked the parser
+rejects one there; that is not proved for all parsed input).
 `OkStmt`/`OkOperand` say every `#[if]` of an instruction sits in a statement position, by
 the positions `specDesc` itself walks. -/
 
@@ -1211,7 +1212,7 @@ def Plan.owner (p : Plan) (k : Loc) (side : Bool) : Option Nat := p.owners.looku
 /-- Modules whose conditions are guards of conditional fields and statement-level `#[if]`
 guards in function bodies and global initializers, each `WellFormed`, with every `#[if]`
 in a statement position (`OkStmt`): no attribute is guarded, and other fields hold no
-condition. The domain of `Conditions.Thms.specialize_compose_stmts`. -/
+condition. The domain of `Conditions.Thms.specialize_compose_stmts_ok`. -/
 inductive StmtGuards (vs : Vars) : List (Located (ModuleField Loc)) → Prop where
   | nil : StmtGuards vs []
   | plain {f : ModuleField Loc} {loc : Loc} {rest : List (Located (ModuleField Loc))} :

@@ -429,6 +429,14 @@ theorem specialize_compose_stmts_ok {vs : Vars} {e₁ e₂ : List (String × Con
   exact ⟨fs₁, fs', ComposeFields.specialize_of_pure h1 hp1, ComposeFields.specialize_of_pure h2 hp2,
     ComposeFields.specialize_of_pure (by simp [h1]) hp3⟩
 
+/-- `FieldGuards` is included in `StmtGuards`: the same constructors. -/
+theorem fieldGuards_stmtGuards {vs : Vars} {m : Module Loc} (h : FieldGuards vs m) :
+    StmtGuards vs m := by
+  induction h with
+  | nil => exact .nil
+  | plain hnc h0 hu _ ih => exact .plain hnc h0 hu ih
+  | cond hc _ _ _ iht ihe ihr => exact .cond hc iht ihe ihr
+
 /-! ## A concrete instance with nested statement guards -/
 
 theorem exVars_a : List.lookup "a" exVars = some { kind := .bool } := by simp [exVars]
