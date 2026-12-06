@@ -196,6 +196,10 @@ def lowerOperand : CallOperand → Except Diagnostic LoweredOperand
 termination_by operand => sizeOf operand
 decreasing_by all_goals (simp_all <;> omega)
 
+theorem lowerOperand_string (span : Span) (text : String) :
+    lowerOperand (.string span text) = .ok { expression := .string text } := by
+  simp only [lowerOperand]; rfl
+
 structure LoweredCall where
   expression : Functions.Lowering.Resolve.SourceExpr
   spans : CallSpans

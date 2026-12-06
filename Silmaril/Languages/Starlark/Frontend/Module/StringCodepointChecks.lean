@@ -86,7 +86,7 @@ out = [(tuple(s.codepoints()), tuple(s.codepoint_ords())) for s in labels]
   ⟨⟨"slice_fault", "out = \"é\".codepoints()[:1]\n",
     "shared", none, none, "invalid slice operand string.codepoints", none⟩, some .sliceTarget⟩,
   ⟨⟨"truth", "out = (bool(\"\".codepoints()), any(\"\\x00\".codepoint_ords()), all(\"a\\x00z\".codepoint_ords()), all(\"\\x00\".codepoints()), any(\"\".codepoint_ords()))\n",
-    "wider", some "(True, False, False, True, False)", none, "", some (.unsupported .quotedLiteral)⟩, none⟩,
+    "shared", some "(True, False, False, True, False)", none, "", none⟩, none⟩,
   ⟨⟨"truth_scan", "out = (bool(\"\".codepoints()), any((\"%c\" % 0).codepoint_ords()), all((\"a%c\" % 0 + \"😿\"[:2]).codepoint_ords()), all((\"%c\" % 0).codepoints()), any(\"\".codepoint_ords()))\n",
     "shared", some "(True, False, False, True, False)", none, "", none⟩, none⟩,
   ⟨⟨"tuple", "out = tuple(\"é!😿\".codepoint_ords())\n",

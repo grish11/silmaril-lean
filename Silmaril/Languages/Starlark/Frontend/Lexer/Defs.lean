@@ -1,6 +1,6 @@
 module
 
-public import Init
+public import Silmaril.Languages.Starlark.Frontend.Lexer.Quoted.Defs
 import Silmaril.Languages.Starlark.Binary64.Arithmetic.Defs
 import Silmaril.Languages.Starlark.IntegerText.Defs
 import Silmaril.Numeric.DecimalText
@@ -43,6 +43,7 @@ inductive DiagnosticKind where
   | invalidUtf8
   | invalidCharacter (c : Char)
   | invalidInteger | invalidFloat | unterminatedQuote
+  | invalidQuotedEscape (error : Quoted.EscapeError)
   | unexpectedIndent | expectedIndentedSuite | tabIndent
   | mismatchedDedent (width : Nat)
   | unexpectedCloser (found : String)
@@ -69,6 +70,8 @@ inductive TokenKind where
   | float (bits : UInt64)
   /-- Unescaped text for load operands and mapping spread keys. -/
   | plainString (value : String)
+  /-- An ordinary string expression from the checked quoted decoder. -/
+  | decodedString (value : String)
   | keyword (text : String)
   | symbol (text : String)
   | newline | indent | outdent | eof
@@ -214,6 +217,33 @@ private def closeQuote (start : Position) (delimiter : String) (triple : Bool) :
       if !triple && isNewline c then failAt .unterminatedQuote start s.pos
       else closeQuote start delimiter triple fuel s.pop
 
+/-- Delimit first. Even a bad escape cannot mask the absence of a closing
+quote. Normalize physical newlines only where they may occur: after a slash. -/
+private def singleQuoteBody (start : Position) (quote : Char) :
+    Nat → Cursor → List Char → Except Diagnostic (List Char × Cursor)
+  | 0, s, _ => failAt .exhausted s.pos s.pos
+  | fuel + 1, s, reversed =>
+    match s.rest with
+    | [] => failAt .unterminatedQuote start s.pos
+    | c :: _ =>
+      if c == quote then .ok (reversed.reverse, s.pop)
+      else if isNewline c then failAt .unterminatedQuote start s.pos
+      else if c == '\\' then
+        let after := s.pop
+        match after.rest with
+        | [] => failAt .unterminatedQuote start after.pos
+        | escaped :: _ =>
+          let normalized := if isNewline escaped then '\n' else escaped
+          singleQuoteBody start quote fuel after.pop (normalized :: '\\' :: reversed)
+      else singleQuoteBody start quote fuel s.pop (c :: reversed)
+
+/-- Map the body result to a token, retaining the source span rather than
+measuring the decoded string. -/
+@[expose] def decodedToken (raw : Bool) (body : List Char) (span : Span) : Except Diagnostic Token :=
+  match Quoted.decode raw body with
+  | .ok value => .ok ⟨.decodedString value, span⟩
+  | .error error => .error ⟨.invalidQuotedEscape error, span⟩
+
 private def quoted (fuel : Nat) (start : Cursor) (prefixLength : Nat) (c : Char) :
     Except Diagnostic (TokenKind × Cursor) := do
   let opener := start.popN prefixLength
@@ -224,6 +254,11 @@ private def quoted (fuel : Nat) (start : Cursor) (prefixLength : Nat) (c : Char)
     let (text, close) := opener.pop.take (fun ch =>
       ch != c && ch != '\\' && ch != '\x00' && !isNewline ch)
     if close.rest.head? == some c then return (.plainString text, close.pop)
+  let raw := prefixLength == 1 && start.rest.head? == some 'r'
+  if !triple && (prefixLength == 0 || raw) then
+    let (body, next) ← singleQuoteBody start.pos c fuel opener.pop []
+    let token ← decodedToken raw body ⟨start.pos, next.pos⟩
+    return (token.kind, next)
   let next ← closeQuote start.pos delimiter triple fuel (opener.popN delimiter.length)
   return (.outside .quotedLiteral, next)
 
