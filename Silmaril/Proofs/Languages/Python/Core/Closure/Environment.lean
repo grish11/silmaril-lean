@@ -52,9 +52,9 @@ theorem clear_dictionary_spec {heap updated : Heap} {call : Silmaril.Languages.P
   split at cleared
   · contradiction
   cases written : heap.write ⟨object.address⟩ (.dictionaryData []) with
-  | none => simp [written, bind, Except.bind] at cleared
+  | none => simp [written] at cleared
   | some reached =>
-    simp [written, bind, Except.bind, pure, Except.pure] at cleared
+    simp [written, pure, Except.pure] at cleared
     subst updated
     obtain ⟨frontier, found, unchanged⟩ := heap_write_spec written
     refine ⟨frontier, by simp [Heap.dictionaryEntries?, found], fun other distinct => unchanged other ?_⟩
