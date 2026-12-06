@@ -574,7 +574,33 @@ def ownerParity (o : Options) (m : Module Loc) (os : Lower.OwnerScopes) (t : Tex
     if r == 0 then name0 := tr.name
     refs := refs ++ [(r, (tr.fields, pr))]
   unless t.name == name0 do return .error "the module name differs from run 0's reference"
-  return Provenance.checkOwnerParity (fun r => List.lookup r refs) t.fields prov
+  -- Generated type declarations (`<func:f>`, `<string>`) belong to the module, not to a
+  -- run: checked as a set against the union of the references'
+  -- (`Provenance.checkGenerated`), the other fields piece by piece, as before.
+  let (fs, ps, g) ← Provenance.splitGenerated t.fields prov
+  let mut refs' : List (Nat × Provenance.Reference) := []
+  let mut gs := []
+  for (r, (rf, rp)) in refs do
+    let (rf', rp', rg) ← Provenance.splitGenerated rf rp
+    refs' := refs' ++ [(r, (rf', rp'))]
+    gs := gs ++ [(r, rg)]
+  let pieces := Provenance.checkOwnerParity (fun r => List.lookup r refs') fs ps
+  -- Without generated declarations, nothing more is computed beyond the split above (a
+  -- linear scan of the combined output and each reference for trailing generated fields).
+  if g.isEmpty && gs.all (·.2.isEmpty) then return pieces
+  -- With them, a numeric type index anywhere in a type definition or field value type
+  -- fails closed: it could denote a generated slot, whose index differs between a
+  -- reference and the union (production lowering names every type index).
+  if Provenance.numericTypeUse t.fields || refs.any (Provenance.numericTypeUse ·.2.1) then
+    throw "a numeric type index appears where generated type declarations are present"
+  -- The names a definition may refer to: stable in the combined output, and declared
+  -- identically at the top level of every run's reference.
+  let stable := Provenance.stableNames t.fields
+  unless Provenance.stableAcrossRuns stable t.fields (refs.map (·.2.1)) do
+    throw "a top-level type is declared differently in a run's reference"
+  match ← Provenance.checkGenerated stable g gs with
+  | .error msg => return .error msg
+  | .ok () => return pieces
 
 /-- How an undecided invalid combined output is reported. Upstream may reject such a
 module with a type error (its own stitched output invalid) before any refusal to emit
