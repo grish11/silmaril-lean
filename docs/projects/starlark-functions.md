@@ -665,8 +665,9 @@ state unchanged. The existing expression and lowering theorems account for
 operand effects before that boundary. `BinarySubscriptFixtures.lean` reuses
 the original `goodbye` assignment and the operands of `bytes.star:87–89,92–96`
 without running their `assert` calls. Index writes, binary iteration, `ord`,
-rendering, hashing, membership, ordering, and byte concatenation remain
-outside this change.
+rendering, hashing, ordering, and byte concatenation are not admitted by
+these read rules. [Binary membership](starlark-lists.md#binary-bytes-membership)
+is a separate operation.
 
 ### Lazy range subscript reads
 

@@ -545,6 +545,8 @@ inductive Error where
   | comparisonType (left right : Value)
   | membershipTarget (value : Value)
   | stringMembershipNeedle (value : Value)
+  | bytesMembershipNeedle (value : Value)
+  | bytesMembershipRange (ordinal : Int)
   | rangeMembershipNeedle (value : Value)
   | comparisonDepth
   | missingKey (key : Value)
