@@ -329,11 +329,10 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
   · obtain ⟨address, rfl⟩ := update
     exact .dictUpdate ((dictUpdates_iff_updateCall ..).mpr rfl)
   have regular (address : Address) : id ≠ .dictUpdate address := fun equality => update ⟨address, equality⟩
-  by_cases noSorted : id ≠ .sorted
-  swap
-  · have : id = .sorted := Classical.byContradiction noSorted
-    subst id
+  by_cases isSorted : id = .sorted
+  · subst id
     exact .sorted ((sorts_iff state args _).mpr rfl)
+  have noSorted := isSorted
   obtain ⟨positional, keywords⟩ := args
   cases keywords with
   | cons entry rest =>

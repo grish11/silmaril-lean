@@ -428,15 +428,15 @@ private theorem sortedCursorAction (reverse : Bool) (cursor : Cursor) :
     FrameAction (Builtins.sortedCursor reverse cursor) := by
   constructor
   · intro state bindings
-    unfold Builtins.sortedCursor
+    simp only [Builtins.sortedCursor, rebind]
     split
-    · cases Lists.StableSort.sort (Builtins.sortedBefore state.heap reverse) cursor.collect with
+    · cases StableSort.sort (Builtins.sortedBefore state.heap reverse) cursor.collect with
       | mk values fault => cases fault <;> rfl
     · rfl
   · intro state
     unfold Builtins.sortedCursor
     split
-    · cases Lists.StableSort.sort (Builtins.sortedBefore state.heap reverse) cursor.collect with
+    · cases StableSort.sort (Builtins.sortedBefore state.heap reverse) cursor.collect with
       | mk values fault => cases fault <;> exact ⟨rfl, rfl⟩
     · exact ⟨rfl, rfl⟩
 
