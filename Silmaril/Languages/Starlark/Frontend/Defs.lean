@@ -120,6 +120,12 @@ inductive CallOperand where
       (keywordOnly : Option (LocatedKeywordOnlyOf CallOperand)) (kwargs : Option LocatedKeywordCollector)
       (body : CallOperand)
 
+/-- Plain and decoded literals enter the same ordinary string expression. -/
+@[expose] def Token.stringOperand? (token : Token) : Option CallOperand :=
+  match token.kind with
+  | .plainString value | .decodedString value => some (.string token.span value)
+  | _ => none
+
 abbrev LocatedCallArguments := CallArguments CallOperand
 
 def CallOperand.span : CallOperand → Span
@@ -367,7 +373,7 @@ private def parseExprWith {Expr : Type} (grammar : ExprGrammar Expr) :
         | .keyword "lambda" =>
           if minimum == 0 then failAt (.unsupported .lambda) s else expect "an expression" s
         | .symbol "[" | .symbol "{" => failAt (.unsupported .collection) s
-        | .plainString _ => failAt (.unsupported .quotedLiteral) s
+        | .plainString _ | .decodedString _ => failAt (.unsupported .quotedLiteral) s
         | .outside feature => failAt (.unsupported feature) s
         | _ => expect "an expression" s
     let (left, rest) ← grammar.suffix s left rest
@@ -906,6 +912,7 @@ private def parseModuleOperand (exprFuel : Nat) :
     parseExprWith
       { moduleExpressionGrammar with
         atom := fun minimum head => do
+          if let some literal := head.peek.stringOperand? then return some (literal, head.pop)
           match head.peek.kind with
           | .keyword "lambda" =>
             if minimum != 0 then return none
@@ -913,7 +920,6 @@ private def parseModuleOperand (exprFuel : Nat) :
               (some fun _ => parseModuleOperand exprFuel fuel 0) ":" exprFuel head.pop [] none
             let (body, rest) ← parseModuleOperand exprFuel fuel 0 start
             return some (.lambda ⟨head.peek.span.start, rest.lastEnd⟩ parameters keywordOnly kwargs body, rest)
-          | .plainString value => return some (.string head.peek.span value, head.pop)
           | .symbol "{" =>
             let entry (next : Stream) := do
               let (key, colon) ← parseModuleOperand exprFuel fuel 0 next
@@ -1030,7 +1036,7 @@ private def parseModuleDefault : DefaultParser := fun fuel s => do
   ordinary
 
 private def startsModuleExpr : TokenKind → Bool
-  | .name _ | .integer _ | .float _ | .plainString _ => true
+  | .name _ | .integer _ | .float _ | .plainString _ | .decodedString _ => true
   | .symbol token => ["(", "[", "{", "+", "-", "~"].contains token
   | .keyword token => token == "not" || token == "lambda"
   | _ => false
@@ -1157,7 +1163,7 @@ private def parseLoadString (description : String) (s : Stream) :
     Except Diagnostic (LocatedString × Stream) :=
   match s.peek.kind with
   | .plainString value => .ok (⟨s.peek.span, value⟩, s.pop)
-  | .outside .quotedLiteral => failAt (.unsupported .quotedLiteral) s
+  | .decodedString _ | .outside .quotedLiteral => failAt (.unsupported .quotedLiteral) s
   | _ => expect description s
 
 private def parseLoadExport (s : Stream) : Except Diagnostic (LocatedString × Stream) := do

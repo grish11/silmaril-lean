@@ -2491,10 +2491,10 @@ There is no new input cap or change to pre-existing string limits.
 
 [`StringHash.Polynomial` and `hashes_iff`](../../Silmaril/Languages/Starlark/Functions/Builtins/StringHash/Thms.lean)
 relate the independent unbounded polynomial over rune steps to its unique
-signed 32-bit representative and the exact outcome/state. The unchanged
-`string.star:169` comprehension runs on the four supported corpus keys.
-The full pinned block remains an explicit wider-Go control due to its
-`\0` literal; a separate `%c` witness exercises NUL at runtime.
+signed 32-bit representative and the exact outcome/state. The full pinned
+`string.star:162–169` block runs unchanged, including its key of 100 NUL
+bytes from the [checked `\0` literal](starlark-frontend.md#ordinary-quoted-string-literals).
+A separate `%c` witness keeps testing NUL produced at runtime.
 
 ## Reversed
 

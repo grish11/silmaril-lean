@@ -11,7 +11,7 @@ namespace Silmaril.Languages.Starlark.Frontend.Module.StringHashChecks
 open Lists Functions Modules
 
 -- The pinned `string.star:169` comprehension is unchanged in both corpus
--- rows. The full row retains the pinned NUL literal and remains checked-out.
+-- rows. The full row retains the pinned NUL literal.
 private def controls : List (InlineDefinitionChecks.Fixture × Option Lists.Error) := [
   ⟨⟨"arity_before_type", r#"events = []
 def mark(n, value):
@@ -50,7 +50,7 @@ out = gothash
 gothash = {s: hash(s) for s in wanthash}
 out = gothash
 "#,
-    "wider", some "{\"\": 0, \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\": 0, \"hello\": 99162322, \"world\": 113318802, \"Hello, 世界!\": 417292677}", none, "", none⟩, none⟩,
+    "shared", some "{\"\": 0, \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\": 0, \"hello\": 99162322, \"world\": 113318802, \"Hello, 世界!\": 417292677}", none, "", none⟩, none⟩,
   ⟨⟨"hash_non_bmp", r#"out = (hash("😀"),hash("x😀z"),hash("Hello, 世界!"))
 "#,
     "shared", some "(128512, 4099314, 417292677)", none, "", none⟩, none⟩,
@@ -118,9 +118,6 @@ private def check (entry : InlineDefinitionChecks.Fixture × Option Lists.Error)
   if let some kind := fixture.rejected then
     let .error (.frontend diagnostic) := runUtf8 fixture.source.toUTF8 | return false
     return diagnostic.kind == kind
-  if fixture.name == "hash_corpus_full" then
-    let .error (.frontend diagnostic) := runUtf8 fixture.source.toUTF8 | return false
-    return diagnostic.kind == .unsupported .quotedLiteral
   if fixture.name == "byte_type" then
     let .error (.frontend _) := runUtf8 fixture.source.toUTF8 | return false
     return true
