@@ -143,6 +143,11 @@ FIXTURES = {
     "reuse_named_nested.wax": ["p", "q"],
     "reuse_named_replay.wax": ["p"],
     "reuse_named_replay_global.wax": ["p"],
+    # Structurally identical, distinct nominal function types (`ti`, `tj`, both
+    # `fn() -> i32`) selected in disjoint arms: each arm keeps its own name, not just the
+    # signature (on main the else arm took `ti`, valid but not upstream's).
+    "reuse_named_nominal.wax": ["p"],
+    "reuse_named_nominal_swapped.wax": ["p"],
     "reuse_same_name_outside.wax": ["p"],
     "reuse_same_name_extra.wax": ["p"],
 }
