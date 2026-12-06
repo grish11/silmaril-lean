@@ -46,8 +46,8 @@ Restrictions:
 - **`Local`**: below a generic request, tests are only on that request's reply
   atoms or later slots, and the request's `body` tests only variables it binds
   itself; re-testing a slot from before a request inside its continuation is
-  not covered (it would need pruning inside the continuations, i.e. through
-  `body`);
+  not covered here. `PreTest/BTree/Thms` covers re-tests through requests, for
+  trees whose request bodies are built from their per-shape continuations;
 - **`Coherent`**: each reply shape's continuation tree is derivably the shape's
   opening of the request's `body`; trees are given syntax, and there is no
   normalization of arbitrary mixed syntax into them, and no completeness claim
