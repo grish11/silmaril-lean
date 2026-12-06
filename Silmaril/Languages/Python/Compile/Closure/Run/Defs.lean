@@ -47,6 +47,8 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
   | parallelItem (item : TupleItem layout) : OperandTranslation (.parallelItem item) (tupleIndexOperand item)
   | loopList (items : List Int) : OperandTranslation (.loopList items)
       (.flatListDisplay (items.map fun item => .literal (.int item)))
+  | listDisplay (items : List Core.Module.TupleDispatch.Element) :
+      OperandTranslation (.listDisplay items) (.flatListDisplay (items.map .literal))
   | globalName (name : Source.Name) : OperandTranslation (.globalName name) (.readGlobal name)
   | readStockClass {source receiver} (read : NameReadTranslation source receiver) :
       OperandTranslation (.readStockClass source) (.readStockClass receiver)
@@ -108,6 +110,7 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
   | .freshTuple items => some ⟨.trackedTuple items false, .freshTuple items⟩
   | .parallelItem item => some ⟨tupleIndexOperand item, .parallelItem item⟩
   | .loopList items => some ⟨.flatListDisplay (items.map fun item => .literal (.int item)), .loopList items⟩
+  | .listDisplay items => some ⟨.flatListDisplay (items.map .literal), .listDisplay items⟩
   | .none => some ⟨.literal .none, .none⟩
   | .integer value => some ⟨.literal (.int value), .integer value⟩
   | .float64 value => some ⟨.literal (.float64 value), .float64 value⟩

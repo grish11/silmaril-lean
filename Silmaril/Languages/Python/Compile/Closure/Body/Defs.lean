@@ -60,6 +60,7 @@ inductive Expr (layout : Core.Closure.Layout) where
   /-- A checked return display whose result retains its fresh heap identity. -/
   | freshTuple (items : List (TupleItem layout))
   | loopList (items : List Int)
+  | listDisplay (items : List Core.Module.TupleDispatch.Element)
   | parallelItem (item : TupleItem layout)
   | call (callee : Expr layout) (arguments : List (Expr layout))
   deriving Repr
@@ -114,6 +115,9 @@ mutual
     | integer (value : Int) : ExprTranslation scope (.integer value) (.integer value)
     | float64 {source value} (literal : Compile.ModuleEntry.Functions.DecimalCallLiteral source value) :
         ExprTranslation scope source (.float64 value)
+    | listDisplay {items values} (bounded : items.length ≤ 8)
+        (checked : items.mapM Compile.ModuleEntry.Functions.Dictionary.atom? = some values) :
+        ExprTranslation scope (.list_ items) (.listDisplay values)
     | dictionaryDisplay {entries values}
         (checked : entries.mapM Compile.ModuleEntry.Functions.Dictionary.entry? = some values) :
         ExprTranslation scope (.dictionary entries) (.dictionaryDisplay values)
@@ -264,6 +268,12 @@ mutual
   def lowerExprWith (scope : Scope) (allowGlobals : Bool) : (source : Source.Expr) →
       Except Error {target // ExprTranslation scope source target}
     | .integer value => .ok ⟨.integer value, .integer value⟩
+    | .list_ items =>
+      if bounded : items.length ≤ 8 then
+        match checked : items.mapM Compile.ModuleEntry.Functions.Dictionary.atom? with
+        | some values => .ok ⟨.listDisplay values, .listDisplay bounded checked⟩
+        | none => .error .expressionShape
+      else .error .expressionShape
     | .text points =>
       match checked : Core.Text.ofPoints? points with
       | some value => .ok ⟨.text value, .text checked⟩
