@@ -5181,9 +5181,28 @@ The continuation cannot jump back to its own label.
          refinement and a restriction to posetal models that recovers the
          posetal corridor (`exitReflected_realized`).
 
-       Open:
-       - reflection at a single fixed `J`. Completeness quantifies over the
-         admissible models of every `J`.
+       - reflection at one fixed `J`
+         ([`FixedJ`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/FixedJ/Thms.lean)).
+         An arbitrary fixed `J` does not reflect: the Kleisli functor of the
+         terminal monad (`JCollapse`) has singleton hom-sets, so every
+         inequality is valid there (`fixedRegionValidity_collapse`). It still
+         admits models of the class on the canonical code objects
+         (`collapse_admits`). A sufficient criterion is test reflection
+         (`TestReflectingAt`): with the type model and hom preorder fixed, each
+         test assignment has an instruction model of the class whose compiled
+         LetCase order includes its runs; then fixed validity gives `ExitLe`
+         (`TestReflectingAt.exitLe`). The canonical test models share `JT`,
+         the code objects `MT`, the tensor comparisons and `traceHomPreorder`,
+         and only the test assignment varies (`testReflectingAt_trace`). So
+         `ExitLe` is exactly validity at that one fixed `J`, `M` and order
+         (`FiniteExit.exitLe_iff_traceValid`). In reflected-model form,
+         `ExitLe` holds exactly when every admissible model over `JT`
+         satisfies the packed sentence (`exitLe_iff_reflected_trace`).
+         Regression
+         ([`FixedJExample`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/FixedJExample/Thms.lean)):
+         both the swap of two equal-payload exits and a strict request key
+         are valid at `JCollapse`, but neither is `ExitLe`, and `JT`
+         refutes both. The criterion is sufficient, not necessary.
        Operational reflection of flat RTL tables is separate work.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
