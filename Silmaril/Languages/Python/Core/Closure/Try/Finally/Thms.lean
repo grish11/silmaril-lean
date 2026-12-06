@@ -25,7 +25,7 @@ theorem save_return (ops : Operations layout first operand read)
     (tail cleanup : List (Step layout operand)) (read : ops.eval before source = .ok value reached) :
     advance ops put before (.inBody (.ret source :: tail) cleanup) =
       .ok (.inr (.inCleanup (.ok (some value)) cleanup)) reached := by
-  simp [advance, Cursor.actions, read, route]
+  simp [advance, advanceSuite, Cursor.actions, read, route, routeExit, routeExit.routeRoot]
 
 theorem restore_return (ops : Operations layout first operand read)
     (put : first → String → Value → first) (reached : first) (value : Value) :
@@ -36,7 +36,7 @@ theorem replace_completion (ops : Operations layout first operand read)
     (value : Value) (pending : Completion) (tail : List (Step layout operand))
     (read : ops.eval before source = .ok value reached) :
     advance ops put before (.inCleanup pending (.ret source :: tail)) = .ok (.inl (some value)) reached := by
-  simp [advance, Cursor.actions, read, route, adjudicate]
+  simp [advance, advanceSuite, Cursor.actions, read, route, routeExit, routeExit.routeRoot, adjudicate]
 
 theorem keep_pending_after_store (ops : Operations layout first operand read)
     (put : first → String → Value → first) (before reached : first) (source : operand) (value : Value)
@@ -44,7 +44,7 @@ theorem keep_pending_after_store (ops : Operations layout first operand read)
     (read : ops.eval before source = .ok value reached) :
     advance ops put before (.inCleanup pending (.storeGlobal name source :: tail)) =
       .ok (.inr (.inCleanup pending tail)) (put reached name value) := by
-  simp [advance, Cursor.actions, Cursor.resume, read]
+  simp [advance, advanceSuite, Cursor.actions, Cursor.resume, read]
 
 theorem body_error_enters_cleanup (reached : first) (error : RuntimeError)
     (body cleanup : List (Step layout operand)) :
@@ -72,7 +72,7 @@ theorem recover_return_skips_else (ops : Operations layout first operand read)
     (put : first → String → Value → first) (before reached : first) (source : operand) (value : Value)
     (tail handler otherwise : List (Step layout operand)) (loaded : ops.eval before source = .ok value reached) :
     advance ops put before (.inRecover (.ret source :: tail) handler otherwise) =
-      .ok (.inl (some value)) reached := by simp [advance, Cursor.actions, loaded, route]
+      .ok (.inl (some value)) reached := by simp [advance, advanceSuite, Cursor.actions, loaded, route, routeExit, routeExit.routeRoot]
 
 theorem handler_completion_clears_active (ops : Operations layout first operand read)
     (put : first → String → Value → first) (reached : first) (active : RuntimeError) :
