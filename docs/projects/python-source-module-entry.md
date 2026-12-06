@@ -162,9 +162,23 @@ resolves the live callee before the actuals, then reads the actuals in
 order and invokes the selected native descriptor. A missing callee or
 operand produces no invocation receipt. The helper spelling does not
 supply a binding: the module overlay wins, and otherwise only the actual
-captured dictionary is read. Other calls and the non-captured runners
-retain their existing paths. Run the captured lookup controls with
+captured dictionary is read. Run the flat lookup controls with
 `python3.13 -I scripts/check-python-captured-native-equality.py`.
+
+The same outer lookup applies to discarded equality calls with a nullary
+named call and an integer literal, or a named receiver's `keys()` and a
+closed text set (up to eight items of at most 128 code points each). A
+missing outer callee runs neither operand. A resolved callee is retained
+if the first operand rebinds its name; the second operand is prepared only
+after the first returns. The nullary bridge checks the reached published
+or escaped linked function and permits simple reads, integer operations,
+closure construction, stores and direct linked calls. It uses the existing
+executor and its fuel, with captured reads from the reached heap at each
+step. Other reached bodies refuse before taking the unsupported step. A
+keys call uses existing attribute and descriptor handling; a set is fresh.
+Other call shapes and Ordinary/Finite execution retain their existing paths.
+Run `python3.13 -I scripts/check-python-captured-nested-equality.py` for
+lookup, shadowing, effects, and receipt controls.
 
 Both runners receive the same literal argument and use their existing
 call preparation and delivery. Lookup stays live and module-first. A missing
