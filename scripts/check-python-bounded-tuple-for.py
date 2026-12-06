@@ -103,9 +103,12 @@ def observe(upstream, pins=PINS, controls=CONTROLS, lean_observer=LEAN):
 
 
 def check(report):
+    # Keep these historical row names for comparisons with the prior pin:
+    # finally-only bodies now run, but their sources and stock results are unchanged.
+    now_admitted = {'refuse_protected', 'refuse_protected_exit'}
     for tag, row in report['lean'].items():
         stock = report['cpython'][tag]
-        if tag.startswith('refuse_') and tag != 'refuse_runtime_tag':
+        if tag.startswith('refuse_') and tag != 'refuse_runtime_tag' and tag not in now_admitted:
             assert 'statementProfile' in row.get('compiler', ''), tag
             continue
         reached = row['ordinary']

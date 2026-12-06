@@ -149,12 +149,27 @@ inductive TryStep (scope : Scope) where
   | flat (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Core.Module.Functions.Operand)
   | nested (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument)
 
+inductive Completion where
+  | normal
+  | raised (error : RuntimeError)
+  | assertionError
+  | codeFault (error : Core.Closure.Dispatch.Failure)
+  | executorFault (error : Core.Closure.Executor.Fault)
+  | scalarProfile
+  | unprofiledVarNames (ref : CodeRef)
+  | unsupportedVarNamesReceiver
+  deriving DecidableEq, Repr
+
+def Completion.isPythonError : Completion → Bool
+  | .raised _ | .assertionError => true
+  | _ => false
+
 inductive Instruction (scope : Scope) where
   | classBody (body : ModuleClass.Code)
   | preparedClass (plan : Core.Closure.Executor.ClassStatement.Plan)
   | localImport (body : LocalImportBody)
   | scalar (action : ModuleEntry.Action scope)
-  | tupleFor (progress : TupleFor.Progress scope)
+  | tupleFor (progress : TupleFor.Progress scope Completion)
   | augAssign (name : String) (operator : Core.Closure.IntegerAugment) (right : Argument) (trackTuple : Bool := false)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | tryCalls (plan : ExceptionalTry.Plan (TryStep scope))
@@ -641,17 +656,6 @@ def embed : Core.Module.Value → Value
 def seed (globals : Core.Module.Globals) (heap : Heap := .empty) : Session :=
   ⟨fun name => (globals.lookup name).map embed, heap, .empty, .missing⟩
 
-inductive Completion where
-  | normal
-  | raised (error : RuntimeError)
-  | assertionError
-  | codeFault (error : Core.Closure.Dispatch.Failure)
-  | executorFault (error : Core.Closure.Executor.Fault)
-  | scalarProfile
-  | unprofiledVarNames (ref : CodeRef)
-  | unsupportedVarNamesReceiver
-  deriving DecidableEq, Repr
-
 def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBinding :=
   (session.globals "tuple").map fun
     | .none => .noneValue
@@ -1094,11 +1098,9 @@ def tupleForOps (scope : Scope) :
     | .assertion test => do
       if ← tupleForTest session test then return session else throw .assertionError
   decide := tupleForTest
+  deliverable := Completion.isPythonError
+  inactiveRaise := .raised .noActiveException
   invalidExit := .scalarProfile
-
-def Completion.isPythonError : Completion → Bool
-  | .raised _ | .assertionError => true
-  | _ => false
 
 def TryPhase.active? {scope : Scope} : TryPhase scope → Option Completion
   | .arm _ _ active => active

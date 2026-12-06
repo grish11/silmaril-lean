@@ -2537,16 +2537,19 @@ def runTryCallsAdjacent {scope : Scope} (space : Namespace) (context : CallConte
 lookup. In particular, a captured builtin object does not fall back to
 an unrelated explicit builtin table. -/
 def tupleForScalar {value : Type} (space : Namespace) (context : CallContext)
-    (read : Core.Module.Functions.Session → Except Completion value) : Except ModuleFailure value := do
-  let some session := collectorSession? space context | throw .unsupported
+    (read : Core.Module.Functions.Session → Except Completion value) : Except Completion value := do
+  let some session := collectorSession? space context | throw .scalarProfile
   (read session).mapError fun
-    | .raised error => .ofCall (collectorError space context context.heap error)
-    | .assertionError => .raised (.assertionError .empty)
-    | _ => .unsupported
+    -- Classify a projection miss at the failing read, before cleanup can
+    -- change the binding. The saved completion is not classified again.
+    | .raised error => match collectorError space context context.heap error with
+      | .raised _ => .raised error
+      | .unsupported => .scalarProfile
+    | completion => completion
 
 def seededTupleForOps (scope : Scope) (context : CallContext) :
     Core.Control.BoundedFor.Operations (TupleFor.Target scope) (TupleFor.Atom scope) (TupleFor.Test scope)
-      Namespace ModuleFailure where
+      Namespace Completion where
   bind := fun space binding value => space.bindGlobal binding.val (.int value)
   perform := fun space action => match action with
     | .assign binding operand =>
@@ -2557,15 +2560,22 @@ def seededTupleForOps (scope : Scope) (context : CallContext) :
         space.bindGlobal binding.val (.int value)
     | .assertion test => do
       if ← tupleForScalar space context (fun session => tupleForTest session test) then return space
-      else throw (.raised (.assertionError .empty))
+      else throw .assertionError
   decide := fun space test => tupleForScalar space context (fun session => tupleForTest session test)
-  invalidExit := .unsupported
+  deliverable := Completion.isPythonError
+  inactiveRaise := .raised .noActiveException
+  invalidExit := .scalarProfile
+
+def tupleForFailure : Completion → ModuleFailure
+  | .raised error => .raised (.runtime error)
+  | .assertionError => .raised (.assertionError .empty)
+  | _ => .unsupported
 
 def observeTupleFor {scope : Scope} (space : Namespace) (context : CallContext)
-    (progress : TupleFor.Progress scope) : Effect × Heap :=
+    (progress : TupleFor.Progress scope Completion) : Effect × Heap :=
   let (reached, outcome) := Core.Control.BoundedFor.runPrefix (seededTupleForOps scope context)
     context.fuel (applyGlobalWrites space context.heap) progress
-  let completion := outcome.bind fun
+  let completion := (outcome.mapError tupleForFailure).bind fun
     | none => .ok none
     | some _ => .error .tupleForFuelExhausted
   (⟨completion, [], some reached.moduleGlobals⟩, context.heap.clearGlobalWrites)

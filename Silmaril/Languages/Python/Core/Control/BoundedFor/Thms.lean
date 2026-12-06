@@ -7,49 +7,93 @@ public section
 namespace Silmaril.Languages.Python.Core.Control.BoundedFor
 
 theorem runPrefix_resume {target atom test state error : Type} (ops : Operations target atom test state error)
-    (first extra : Nat) (s reached : state) (initial next : Cursor target atom test)
+    (first extra : Nat) (s reached : state) (initial next : Cursor target atom test error)
     (live : runPrefix ops first s initial = (reached, .ok (some next))) :
     runPrefix ops (first + extra) s initial = runPrefix ops extra reached next :=
   Proofs.Core.Control.BoundedFor.resume ops first extra s reached initial next live
 
-theorem unwind_after {target atom test : Type} (keep : Bool) (pending : List (Suite target atom test))
-    (again next : Suite target atom test) (outer : List (Frame target atom test)) :
-    unwind keep (pending.map Frame.after ++ .iteration again next :: outer) =
-      some ⟨if keep then again else next, outer⟩ :=
-  Proofs.Core.Control.BoundedFor.unwindAfter keep pending again next outer
+theorem settle_loop {target atom test state error : Type} (ops : Operations target atom test state error)
+    (s : state) (keep : Bool) (pending : List (Suite target atom test))
+    (again next : Suite target atom test) (outer : List (Frame target atom test error)) :
+    settle ops s (if keep then .continue_ else .break_) (pending.map Frame.after ++ .iteration again next :: outer) =
+      stepTo s (if keep then again else next) outer :=
+  Proofs.Core.Control.BoundedFor.settleLoop ops s keep pending again next outer
+
+theorem afterFinally_normal {error : Type} (pending : Completion error) :
+    pending.afterFinally .normal = pending := rfl
+
+theorem afterFinally_abrupt {error : Type} (pending current : Completion error) (abrupt : current ≠ .normal) :
+    pending.afterFinally current = current := by
+  cases current <;> simp_all [Completion.afterFinally]
+
+theorem settle_protected {target atom test state error : Type} (ops : Operations target atom test state error)
+    (reached : state) (current : Completion error) (cleanup next : Suite target atom test)
+    (stack : List (Frame target atom test error)) (eligible : current.refusal? ops.deliverable = none) :
+    settle ops reached current (.protecting cleanup next :: stack) =
+      stepTo reached cleanup (.cleaning current next :: stack) := by
+  simp [settle, eligible]
+
+theorem settle_cleaning {target atom test state error : Type} (ops : Operations target atom test state error)
+    (reached : state) (pending current : Completion error) (next : Suite target atom test)
+    (stack : List (Frame target atom test error)) (eligible : current.refusal? ops.deliverable = none) :
+    settle ops reached current (.cleaning pending next :: stack) =
+      match pending.afterFinally current with
+      | .normal => stepTo reached next stack
+      | abrupt => settle ops reached abrupt stack := by
+  cases selected : pending.afterFinally current <;> simp [settle, eligible, selected]
+
+theorem settle_refusal {target atom test state error : Type} (ops : Operations target atom test state error)
+    (reached : state) (reason : error) (stack : List (Frame target atom test error))
+    (refused : ops.deliverable reason = false) :
+    settle ops reached (.failure reason) stack = (reached, .error reason) := by
+  cases stack <;> simp [settle, Completion.refusal?, refused]
+
+theorem cutoff_in_cleanup {target atom test state error : Type} (ops : Operations target atom test state error)
+    (reached : state) (cleanup next : Suite target atom test) (pending : Completion error)
+    (stack : List (Frame target atom test error)) :
+    runPrefix ops 0 reached ⟨cleanup, .cleaning pending next :: stack⟩ =
+      stepTo reached cleanup (.cleaning pending next :: stack) := rfl
+
+theorem cutoff_after_cleanup_step {target atom test state error : Type}
+    (ops : Operations target atom test state error) (s reached : state) (action : atom)
+    (cleanup next : Suite target atom test) (pending : Completion error)
+    (stack : List (Frame target atom test error)) (executed : ops.perform s action = .ok reached) :
+    runPrefix ops 1 s ⟨.step action cleanup, .cleaning pending next :: stack⟩ =
+      stepTo reached cleanup (.cleaning pending next :: stack) := by
+  simp [runPrefix, advance, executed, stepTo]
 
 theorem advance_exhausted {target atom test state error : Type} (ops : Operations target atom test state error)
-    (s : state) (binding : target) (body exhausted next : Suite target atom test) (stack : List (Frame target atom test)) :
-    advance ops s ⟨.each binding [] body exhausted next, stack⟩ = (s, .ok (some ⟨exhausted, .after next :: stack⟩)) := rfl
+    (s : state) (binding : target) (body exhausted next : Suite target atom test)
+    (stack : List (Frame target atom test error)) :
+    advance ops s ⟨.each binding [] body exhausted next, stack⟩ = stepTo s exhausted (.after next :: stack) := rfl
 
 theorem advance_item {target atom test state error : Type} (ops : Operations target atom test state error)
     (s : state) (binding : target) (item : Int) (items : List Int) (body exhausted next : Suite target atom test)
-    (stack : List (Frame target atom test)) :
+    (stack : List (Frame target atom test error)) :
     advance ops s ⟨.each binding (item :: items) body exhausted next, stack⟩ =
-      (ops.bind s binding item, .ok (some ⟨body, .iteration (.each binding items body exhausted next) next :: stack⟩)) := rfl
+      stepTo (ops.bind s binding item) body (.iteration (.each binding items body exhausted next) next :: stack) := rfl
 
 /-- The iteration frame saves a new guard evaluation, not the old decision. -/
 theorem advance_while_true {target atom test state error : Type}
     (ops : Operations target atom test state error) (s : state) (condition : test)
-    (body exhausted next : Suite target atom test) (stack : List (Frame target atom test))
+    (body exhausted next : Suite target atom test) (stack : List (Frame target atom test error))
     (guard : ops.decide s condition = .ok true) :
     advance ops s ⟨.while_ condition body exhausted next, stack⟩ =
-      (s, .ok (some ⟨body, .iteration (.while_ condition body exhausted next) next :: stack⟩)) := by
+      stepTo s body (.iteration (.while_ condition body exhausted next) next :: stack) := by
   simp [advance, guard]
 
 theorem advance_while_false {target atom test state error : Type}
     (ops : Operations target atom test state error) (s : state) (condition : test)
-    (body exhausted next : Suite target atom test) (stack : List (Frame target atom test))
+    (body exhausted next : Suite target atom test) (stack : List (Frame target atom test error))
     (guard : ops.decide s condition = .ok false) :
-    advance ops s ⟨.while_ condition body exhausted next, stack⟩ =
-      (s, .ok (some ⟨exhausted, .after next :: stack⟩)) := by
+    advance ops s ⟨.while_ condition body exhausted next, stack⟩ = stepTo s exhausted (.after next :: stack) := by
   simp [advance, guard]
 
 theorem advance_while_error {target atom test state error : Type}
     (ops : Operations target atom test state error) (s : state) (condition : test)
-    (body exhausted next : Suite target atom test) (stack : List (Frame target atom test)) (failure : error)
+    (body exhausted next : Suite target atom test) (stack : List (Frame target atom test error)) (failure : error)
     (guard : ops.decide s condition = .error failure) :
-    advance ops s ⟨.while_ condition body exhausted next, stack⟩ = (s, .error failure) := by
+    advance ops s ⟨.while_ condition body exhausted next, stack⟩ = settle ops s (.failure failure) stack := by
   simp [advance, guard]
 
 end Silmaril.Languages.Python.Core.Control.BoundedFor
