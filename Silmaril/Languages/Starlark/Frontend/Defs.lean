@@ -231,6 +231,7 @@ def ParsedFunction.toSourceStmt (parsed : ParsedFunction) : SourceStmt := sequen
 private structure Stream where
   remaining : List Token
   lastEnd : Position := {}
+  allowUnboundFields : Bool := false
 
 private def Stream.peek (s : Stream) : Token :=
   s.remaining.headD ⟨.eof, ⟨s.lastEnd, s.lastEnd⟩⟩
@@ -239,7 +240,7 @@ private def Stream.pop (s : Stream) : Stream :=
   let stop := match s.peek.kind with
     | .newline | .indent | .outdent | .eof => s.lastEnd
     | _ => s.peek.span.stop
-  ⟨s.remaining.drop 1, stop⟩
+  { s with remaining := s.remaining.drop 1, lastEnd := stop }
 
 private def failAt {α : Type} (kind : DiagnosticKind) (s : Stream) : Except Diagnostic α :=
   .error ⟨kind, s.peek.span⟩
@@ -727,7 +728,7 @@ private def parserFuel (tokens : List Token) : Nat := 2 * tokens.length + 2
 
 private def parseModuleTokens (tokens : List Token) : Except Diagnostic ParsedModule := do
   let fuel := parserFuel tokens
-  let (statements, rest) ← parseBlock scalarSuite fuel false fuel true ⟨tokens, {}⟩ []
+  let (statements, rest) ← parseBlock scalarSuite fuel false fuel true { remaining := tokens } []
   unless rest.peek.kind = .eof do return ← expect "end of file" rest
   return ⟨statements⟩
 
@@ -750,7 +751,7 @@ private def parseLocatedExpr (exprFuel : Nat) (s : Stream) :
 
 private def parseFunctionTokens (tokens : List Token) : Except Diagnostic ParsedFunction := do
   let fuel := parserFuel tokens
-  let (fn, rest) ← parseFunctionAt scalarSuite fuel (fuel + 1) ⟨tokens, {}⟩
+  let (fn, rest) ← parseFunctionAt scalarSuite fuel (fuel + 1) { remaining := tokens }
   unless rest.peek.kind = .eof do return ← failAt (.unsupported .functionFile) rest
   return ⟨fn.name, fn.parameters.map LocatedParameterOf.name, fn.span, fn.body⟩
 
@@ -902,7 +903,11 @@ private def parsePostfix (exprFuel : Nat) :
     | .symbol "." => do
       let field := s.pop
       let .name name := field.peek.kind | return ← expect "an attribute name" field
-      let some selector := Lists.Attribute.resolve name | return ← failAt (.unsupported .attribute) s
+      let selector ← match Lists.Attribute.resolve name with
+        | some selector => pure selector
+        | none =>
+          if s.allowUnboundFields then pure (.unbound name)
+          else failAt (.unsupported .attribute) s
       let rest := field.pop
       parsePostfix exprFuel fuel true (.scalarOp ⟨head.span.start, rest.lastEnd⟩ (.select selector) [head]) rest
     | .symbol "[" => do
@@ -1238,7 +1243,7 @@ private def parseFileCommands (profile : IdentifierProfile) (exprFuel : Nat) :
 private def parseFileTokens (profile : IdentifierProfile) (tokens : List Token) :
     Except Diagnostic (List LocatedFileCommand) :=
   let fuel := parserFuel tokens
-  parseFileCommands profile fuel fuel true true ⟨tokens, {}⟩ []
+  parseFileCommands profile fuel fuel true true { remaining := tokens } []
 
 /-- Parse a file with leading loads, function definitions, and postfix call statements. -/
 def parseFileWith (profile : IdentifierProfile) (source : String) : Except Diagnostic (List LocatedFileCommand) := do
@@ -1253,5 +1258,20 @@ def parseFileUtf8With (profile : IdentifierProfile) (source : ByteArray) :
 
 @[expose] def parseFileUtf8 (source : ByteArray) : Except Diagnostic (List LocatedFileCommand) :=
   parseFileUtf8With .legacy source
+
+private def parseFileFieldTokens (profile : IdentifierProfile) (tokens : List Token) :
+    Except Diagnostic (List LocatedFileCommand) :=
+  match parseFileTokens profile tokens with
+  | .error ⟨.unsupported .attribute, _⟩ =>
+    let fuel := parserFuel tokens
+    parseFileCommands profile fuel fuel true true { remaining := tokens, allowUnboundFields := true } []
+  | acceptedOrOtherError => acceptedOrOtherError
+
+/-- Admit unbound field names in the existing module postfix grammar. On a
+stock attribute refusal only, retry on the same spanned tokens. Neither pass
+resolves names or executes source. -/
+def parseFileUtf8WithFields (profile : IdentifierProfile) (source : ByteArray) :
+    Except Diagnostic (List LocatedFileCommand) := do
+  parseFileFieldTokens profile (← lexUtf8With profile source)
 
 end Silmaril.Languages.Starlark.Frontend

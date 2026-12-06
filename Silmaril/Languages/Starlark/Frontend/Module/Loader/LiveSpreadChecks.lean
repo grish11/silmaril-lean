@@ -282,7 +282,7 @@ private theorem checkedIntake (overlap : Bool) :
   change parseUtf8With .legacy spreadProducer.toByteArray = _ at parsedP
   change parseUtf8With .legacy (forwardingText overlap).toByteArray = _ at parsedM
   change parseUtf8With .legacy (forwardingConsumer overlap).toByteArray = _ at parsedT
-  simp [prepare, prepareWith, prepared, textGraph, manifest, parsedP, parsedM, parsedT, commandsP,
+  simp [prepare, prepareWith, prepareUsing, prepared, textGraph, manifest, parsedP, parsedM, parsedT, commandsP,
     commandsM, commandsT, base, mid, top, Except.mapError, bind, Except.bind, pure, Except.pure]
 
 example (overlap : Bool) (caller : Lists.State) (history : List Nat) (bounded : ∀ id ∈ history, id < 3) :

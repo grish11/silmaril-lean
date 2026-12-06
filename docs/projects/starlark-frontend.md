@@ -71,15 +71,42 @@ This policy does not provision loaders, add attributes, or enable non-ASCII
 identifiers or tab indentation.
 
 On the pinned Go `starlark/testdata/bytes.star`, this policy lexes the entire
-file in Lean. Whole-file parsing then stops at the dot in the first
-`assert.fails` (`10:7`, bytes `[307,308)`). The unchanged prefix through line 9
-normalizes and reaches an unavailable `assert.star` at initialization with no
-catalog. Supplying the pinned `starlarktest/assert.star` bytes explicitly is not
-sufficient: the producer itself hits tab indentation (`17:1`, bytes
-`[668,669)`), and Go's stock harness also supplies host builtins and a reporter.
-Go without a loader stops at the load for both inputs; with the actual stock
-`starlarktest` loader and reporter both execute successfully. Thus this profile
-extends frontend coverage, not stock-harness execution in Lean.
+file in Lean. With the stock postfix grammar, whole-file parsing stops at the
+dot in `assert.eq` (`10:7`, bytes `[307,308)`); the first `assert.fails` is on
+line 16. The unchanged prefix through line 9 normalizes and reaches an
+unavailable `assert.star` at initialization with no catalog.
+
+## Opt-in postfix field syntax
+
+The module postfix parser already accepts stock selectors both as bare values
+and as callees, including in expression statements. By default it rejects a
+name absent from the selector table at the dot. `parseFileUtf8WithFields`,
+`Frontend.Module.parseUtf8WithFields`, `runUtf8WithFields`, and the finite
+loader's `prepareWithFields` opt into ASCII field names outside that table.
+They take an explicit identifier policy independently. The parser only retries
+an attribute refusal, reusing the same spanned tokens with the extended
+postfix rule. Accepted stock syntax is not reparsed.
+
+Both variants produce the same selection and call ASTs and use the ordinary
+resolver. A stock selector still binds its existing method on a supported
+receiver. An unbound name records its spelling and evaluates its receiver
+once. If the receiver succeeds, lookup reports `missingAttribute` without
+changing its reached state; if it fails, its failure wins. Call arguments and
+spread expansion are not reached in either case. The opt-in does not add a
+receiver carrier, spelling suggestions, non-ASCII field names, field stores,
+or host provisioning. [Refinement and reached-state proofs](../../Silmaril/Languages/Starlark/Frontend/Module/PostfixFields/Thms.lean)
+check the exact shared results and the unbound-call frontier.
+
+With both opt-ins, the original `bytes.star` parses (97 commands), resolves,
+and reaches the line-3 load without running a field call. The prefix through
+line 9 still reaches the same load. Supplying the exact pinned stock producer
+`starlarktest/assert.star` explicitly to the finite loader fails at producer
+intake: tab indentation at `17:1`, bytes `[668,669)`. This is independent of
+postfix parsing. Go parses the producer but cannot resolve it without the host
+predeclared names (first missing `_floateq` at `19:13`). Go without a loader
+stops at the load in both consumer inputs; with its actual stock `starlarktest`
+loader and reporter both execute successfully. No stock-harness execution in
+Lean is claimed.
 
 ## Module initialization
 
