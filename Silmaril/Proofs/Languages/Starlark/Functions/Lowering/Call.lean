@@ -57,12 +57,16 @@ private theorem quantifyAction (id : Builtin) (stop : Bool) (value : Value) :
     FrameAction (Builtins.quantify id stop value) := by
   constructor
   · intro state bindings
-    simp only [Builtins.quantify, (acquireAction value).1 state bindings]
-    cases acquireIterator value state with
-    | error => rfl
-    | ok iterator next =>
-      obtain ⟨_, cursor⟩ := iterator
-      exact truthCursorFrame stop cursor next bindings
+    rw [Builtins.quantify, Builtins.quantify]
+    cases Builtins.runeView? value with
+    | some pair => cases pair; rfl
+    | none =>
+      rw [(acquireAction value).1 state bindings]
+      cases acquireIterator value state with
+      | error => rfl
+      | ok iterator next =>
+        obtain ⟨_, cursor⟩ := iterator
+        exact truthCursorFrame stop cursor next bindings
   · intro state
     rw [Builtins.quantify_finishState]
     exact ⟨rfl, rfl⟩
@@ -593,6 +597,10 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
     | tuple => exact actionMap Prod.snd (actionMap _ (actionTuple _))
     | dict => exact actionMap Prod.snd (actionMap _ (actionDict _))
     | range | stringElems | stringElemOrds => exact actionPure _
+    | stringCodepoints =>
+      by_cases h : id = .len
+      · simpa only [Builtins.items, ite_eq_left h] using actionThrow _
+      · simpa only [Builtins.items, ite_eq_right h] using actionPure _
     | _ => exact actionThrow _
   obtain ⟨positional, keywords⟩ := actual
   unfold Builtins.invoke
@@ -630,7 +638,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | stringSplit => exact stringSplitAtAction _ _ none none
       | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
       | stringStrip => exact actionExcept _
-      | stringIsSpace | stringCharacter | stringCase | stringElems | stringElemOrds => exact actionPure _
+      | stringIsSpace | stringCharacter | stringCase | stringElems | stringElemOrds | stringCodepoints => exact actionPure _
       | stringCaseConversion => exact actionExcept _
       | _ => exact actionThrow _
     | cons value rest =>
@@ -732,7 +740,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | dictUpdate => exact updateCallAction _ _
         | stringFormat => exact formatAtAction _ _
         | setClear | setPop | listClear | dictClear | dictPopItem | dictSnapshot | listInsert | stringReplace
-        | stringIsSpace | stringCharacter | stringCase | stringCaseConversion | stringElems | stringElemOrds =>
+        | stringIsSpace | stringCharacter | stringCase | stringCaseConversion | stringElems | stringElemOrds | stringCodepoints =>
           exact actionThrow _
 
 private def transportPlan (bindings : Binding → Option Value) {available : List DeclarationId} :

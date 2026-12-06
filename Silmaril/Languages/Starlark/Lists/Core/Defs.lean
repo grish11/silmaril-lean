@@ -178,6 +178,7 @@ inductive Builtin where
   | stringStrip (kind : StringStrip) (receiver : String)
   | stringElems (bytes : Array UInt8)
   | stringElemOrds (bytes : Array UInt8)
+  | stringCodepoints (ordinal : Bool) (bytes : Array UInt8)
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def Builtin.name : Builtin → String
@@ -239,6 +240,7 @@ def Builtin.name : Builtin → String
   | .stringStrip kind _ => kind.name
   | .stringElems _ => "elems"
   | .stringElemOrds _ => "elem_ords"
+  | .stringCodepoints ordinal _ => if ordinal then "codepoint_ords" else "codepoints"
 
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
@@ -294,6 +296,7 @@ inductive Value where
   | rawString (text : RawString)
   | stringElems (bytes : Array UInt8)
   | stringElemOrds (bytes : Array UInt8)
+  | stringCodepoints (ordinal : Bool) (bytes : Array UInt8)
   | range (span : RangeValue)
   deriving DecidableEq, Repr
 
@@ -325,7 +328,8 @@ def Value.address? : Value → Option Address
   | .builtin (.dictClear receiver) | .builtin (.dictSnapshot _ receiver)
   | .builtin (.dictPop receiver) | .builtin (.dictPopItem receiver)
   | .builtin (.dictSetDefault receiver) | .builtin (.dictUpdate receiver) => some receiver
-  | .scalar _ | .builtin _ | .string _ | .rawString _ | .stringElems _ | .stringElemOrds _ | .range _ => none
+  | .scalar _ | .builtin _ | .string _ | .rawString _ | .stringElems _ | .stringElemOrds _
+  | .stringCodepoints _ _ | .range _ => none
 
 /-- Canonical scalar dictionary codes. Integers and floats share the numeric tag. -/
 inductive ScalarKey where
@@ -681,7 +685,8 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
     | some ⟨.tuple _ (some key), _⟩ => .ok key
     | some ⟨.tuple _ none, _⟩ => .error (.unhashableKey value)
     | some _ => .error (.wrongCellKind address)
-  | .list _ | .dict _ | .set _ | .range _ | .stringElems _ | .stringElemOrds _ => .error (.unhashableKey value)
+  | .list _ | .dict _ | .set _ | .range _ | .stringElems _ | .stringElemOrds _
+  | .stringCodepoints _ _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
   | .builtin (.setAdd _) | .builtin (.setDiscard _) | .builtin (.setRemove _) | .builtin (.setClear _) | .builtin (.setPop _)
   | .builtin (.setUnion _) | .builtin (.setIntersection _) | .builtin (.setDifference _) | .builtin (.setSymmetricDifference _) | .builtin (.setSuperset _) | .builtin (.setSubset _) | .builtin (.setUpdate _)
@@ -695,7 +700,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .builtin (.stringSplit _ _) | .builtin (.stringSplitLines _) | .builtin (.stringStrip _ _)
   | .builtin (.stringJoin _) | .builtin (.stringFormat _) | .builtin (.stringIsSpace _) | .builtin (.stringCharacter _ _)
   | .builtin (.stringCase _ _) | .builtin (.stringCaseConversion _ _) | .builtin (.stringElems _)
-  | .builtin (.stringElemOrds _) =>
+  | .builtin (.stringElemOrds _) | .builtin (.stringCodepoints _ _) =>
     .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
   | .string text => .ok [.string text]
@@ -793,6 +798,7 @@ inductive Attribute where
   | stringCase (kind : StringCasePredicate)
   | stringCaseConversion (kind : StringCaseConversion)
   | find | rfind | rindex | count | replace | splitlines | join | format | isspace | elems | elemOrds
+  | codepoints (ordinal : Bool)
   deriving DecidableEq, Repr
 
 def Attribute.bind : Attribute → Value → Option Builtin
@@ -846,6 +852,8 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .elems, .rawString text => some (.stringElems text.bytes)
   | .elemOrds, .string text => some (.stringElemOrds text.toUTF8.data)
   | .elemOrds, .rawString text => some (.stringElemOrds text.bytes)
+  | .codepoints ordinal, .string text => some (.stringCodepoints ordinal text.toUTF8.data)
+  | .codepoints ordinal, .rawString text => some (.stringCodepoints ordinal text.bytes)
   | _, _ => none
 
 def Attribute.name : Attribute → String
@@ -884,6 +892,7 @@ def Attribute.name : Attribute → String
   | .isspace => "isspace"
   | .elems => "elems"
   | .elemOrds => "elem_ords"
+  | .codepoints ordinal => if ordinal then "codepoint_ords" else "codepoints"
   | .character kind => kind.name
   | .stringCase kind => kind.name
   | .stringCaseConversion kind => kind.name
@@ -895,7 +904,7 @@ def Attribute.resolve (name : String) : Option Attribute :=
      .union, .intersection, .difference, .symmetricDifference, .superset, .subset, .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix,
      .find, .rfind, .rindex, .count, .partition .first, .partition .last,
      .removeAffix .prefix, .removeAffix .suffix, .replace, .split .left, .split .right,
-     .strip .both, .strip .left, .strip .right, .splitlines, .join, .format, .isspace, .elems, .elemOrds,
+     .strip .both, .strip .left, .strip .right, .splitlines, .join, .format, .isspace, .elems, .elemOrds, .codepoints false, .codepoints true,
      .character .alpha, .character .digit, .character .alnum,
      .stringCase .lower, .stringCase .upper, .stringCase .title,
      .stringCaseConversion .lower, .stringCaseConversion .upper,
@@ -984,7 +993,7 @@ def byteOrdinal (byte : UInt8) : Value := .scalar (.int byte.toNat)
 
 def readIndex (receiver index : Value) : Meaning Value :=
   match receiver with
-  | .scalar _ | .function _ | .builtin _ | .set _ => throw .indexTarget
+  | .scalar _ | .function _ | .builtin _ | .set _ | .stringCodepoints _ _ => throw .indexTarget
   | .string text => fromExcept do
     let bytes := text.toUTF8
     let offset ← normalizeIndex bytes.size index
@@ -1159,7 +1168,7 @@ def insertDisplayEntry (receiver key value : Value) : Meaning Unit :=
 def writeIndex (receiver index value : Value) : Meaning Unit :=
   match receiver with
   | .scalar _ | .tuple _ | .function _ | .builtin _ | .string _ | .rawString _
-  | .stringElems _ | .stringElemOrds _ | .range _ | .set _ => throw .assignmentTarget
+  | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .range _ | .set _ => throw .assignmentTarget
   | .list address =>
     updateCell address fun elements => do
       let i ← normalizeIndex elements.length index

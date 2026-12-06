@@ -22,7 +22,7 @@ private theorem leaf_eq {heap kind depth active value rest} (leaf : usesRenderPl
 private theorem step_eq {heap kind task rest out} (ran : RenderSteps heap kind task rest out) :
     renderTask heap kind task rest = out := by
   cases ran with
-  | emit | endFields | first | next | endEntries | firstEntry | nextEntry | tupleDepth | setDepth | byteOrdinals => rfl
+  | emit | endFields | first | next | endEntries | firstEntry | nextEntry | tupleDepth | setDepth | byteOrdinals | codepoints => rfl
   | cycle hit | dictCycle hit => simp [renderTask, hit]
   | listDepth miss | dictDepth miss => simp [renderTask, miss]
   | listMissing miss found | list miss found | dictMissing miss found | dict miss found =>
@@ -150,6 +150,7 @@ private theorem step_run (heap : Heap) (kind : StringRender) (task : RenderTask)
           | set => exact ⟨_, .setMembers found⟩
           | _ => exact ⟨_, .setKind found (by simp)⟩
     | stringElemOrds => exact ⟨_, .byteOrdinals⟩
+    | stringCodepoints => exact ⟨_, .codepoints⟩
     | _ => exact leaf rfl
 
 theorem aggregateRuns_iff (heap : Heap) (kind : StringRender) (fuel : Nat) (tasks : List RenderTask)

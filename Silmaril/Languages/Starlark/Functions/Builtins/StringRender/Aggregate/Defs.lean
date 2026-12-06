@@ -34,6 +34,9 @@ def tupleEnd : List Lists.Value → FormatPiece
   | [_] => .bytes #[44, 41]
   | _ => .byte 41
 
+def codepointSuffix (ordinal : Bool) : Array UInt8 :=
+  (if ordinal then ".codepoint_ords()" else ".codepoints()").toUTF8.data
+
 def renderTask (heap : Heap) (kind : StringRender) (task : RenderTask) (rest : List RenderTask) :
     Except Error (List RenderTask × Option FormatPiece) :=
   match task with
@@ -90,6 +93,8 @@ def renderTask (heap : Heap) (kind : StringRender) (task : RenderTask) (rest : L
       | some _ => .error (.wrongCellKind address)
   | .visit _ _ (.stringElemOrds bytes) =>
     .ok (.emit (.bytes ".elem_ords()".toUTF8.data) :: rest, some (.quoted bytes))
+  | .visit _ _ (.stringCodepoints ordinal bytes) =>
+    .ok (.emit (.bytes (codepointSuffix ordinal)) :: rest, some (.quoted bytes))
   | .visit _ _ value =>
     match renderFormat true value with
     | .ok piece => .ok (rest, some piece)
@@ -122,7 +127,7 @@ def isRenderAggregate : Lists.Value → Bool
   | _ => false
 
 def usesRenderPlan : Lists.Value → Bool
-  | .stringElemOrds _ => true
+  | .stringElemOrds _ | .stringCodepoints _ _ => true
   | value => isRenderAggregate value
 
 /-- The stock call reads the heap reached by operand preparation. Both stock

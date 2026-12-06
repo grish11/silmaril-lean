@@ -88,7 +88,7 @@ private theorem keeps_readSequence (elements : List Value) (index : Value) :
 
 private theorem keeps_readIndex (receiver index : Value) : Preserves (readIndex receiver index) := by
   cases receiver with
-  | scalar | function | builtin | set => exact keeps_throw _
+  | scalar | function | builtin | set | stringCodepoints => exact keeps_throw _
   | string | rawString | stringElems | stringElemOrds | range => exact keeps_except _
   | list =>
     rw [readIndex]
@@ -121,7 +121,7 @@ private theorem keeps_slice (operands : List Value) : Preserves (readSliceOperan
 private theorem keeps_writeIndex (receiver index value : Value) :
     Preserves (writeIndex receiver index value) := by
   cases receiver with
-  | scalar | tuple | function | builtin | string | rawString | stringElems | stringElemOrds | range | set => exact keeps_throw _
+  | scalar | tuple | function | builtin | string | rawString | stringElems | stringElemOrds | stringCodepoints | range | set => exact keeps_throw _
   | list =>
     rw [writeIndex]
     exact keeps_update _ _
@@ -232,7 +232,7 @@ private theorem keeps_code {α : Type} (code : Code α) : Preserves (denote code
     apply keeps_bind ihReceiver
     intro value
     cases value with
-    | scalar | tuple | dict | function | builtin | string | rawString | stringElems | stringElemOrds | range | set => exact keeps_throw _
+    | scalar | tuple | dict | function | builtin | string | rawString | stringElems | stringElemOrds | stringCodepoints | range | set => exact keeps_throw _
     | list address => exact keeps_bind ihArgument (keeps_append address)
   | pass => exact keeps_pure _
   | eval expr ih =>
@@ -257,7 +257,7 @@ private theorem keeps_code {α : Type} (code : Code α) : Preserves (denote code
 
 private theorem keeps_truth (value : Value) : Preserves (truth value) := by
   cases value with
-  | scalar | function | builtin | string | rawString | stringElems | stringElemOrds | range => exact keeps_pure _
+  | scalar | function | builtin | string | rawString | stringElems | stringElemOrds | stringCodepoints | range => exact keeps_pure _
   | set => exact keeps_throw _
   | list | tuple | dict =>
     rw [truth]
@@ -265,7 +265,7 @@ private theorem keeps_truth (value : Value) : Preserves (truth value) := by
 
 private theorem keeps_source (value : Value) : Preserves (iterationSource value) := by
   cases value with
-  | scalar | function | builtin | string | rawString | stringElems | stringElemOrds | range | set => exact keeps_throw _
+  | scalar | function | builtin | string | rawString | stringElems | stringElemOrds | stringCodepoints | range | set => exact keeps_throw _
   | list | tuple | dict =>
     rw [iterationSource]
     exact keeps_map _ (keeps_project _ _)

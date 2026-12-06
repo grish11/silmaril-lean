@@ -77,6 +77,9 @@ def Pair.ofValues : Value → Value → Pair
   | .string a, .string b => .strings a b
   | .rawString a, .rawString b => .byteStrings a.bytes b.bytes
   | .stringElems a, .stringElems b | .stringElemOrds a, .stringElemOrds b => .byteStrings a b
+  | .stringCodepoints left a, .stringCodepoints right b =>
+    if left = right then .byteStrings a b else .different
+  | .stringCodepoints _ _, _ | _, .stringCodepoints _ _
   | .stringElemOrds _, _ | _, .stringElemOrds _ => .different
   | .tuple a, .tuple b => .sequences .tuple a b
   | .list a, .list b => .sequences .list a b
