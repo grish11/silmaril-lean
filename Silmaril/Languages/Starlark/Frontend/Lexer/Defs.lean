@@ -1,6 +1,7 @@
 module
 
 public meta import Silmaril.Languages.Starlark.Frontend.Lexer.Quoted.Bytes.Defs
+public meta import Silmaril.Languages.Starlark.Frontend.Lexer.Indentation.Defs
 public import Silmaril.Languages.Starlark.Frontend.Lexer.Quoted.Bytes.Defs
 public import Silmaril.Languages.Starlark.Frontend.Lexer.Indentation.Defs
 import Silmaril.Languages.Starlark.Binary64.Arithmetic.Defs

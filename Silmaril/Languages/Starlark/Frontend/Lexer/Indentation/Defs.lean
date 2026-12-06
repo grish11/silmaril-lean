@@ -16,11 +16,11 @@ namespace Indentation
 /-- Count a leading space/tab prefix. `raw` counts consumed source columns
 from zero; `width` is the separate indentation accumulator. Go's pinned
 scanner uses the raw column for each tab contribution, not `width`. -/
-def goWidthFrom (raw width : Nat) : List Char → Nat
+@[expose] def goWidthFrom (raw width : Nat) : List Char → Nat
   | [] => width
   | c :: rest => goWidthFrom (raw + 1) (width + if c == '\t' then 8 - raw % 8 else 1) rest
 
-def width (profile : IndentationProfile) (chars : List Char) : Option Nat :=
+@[expose] def width (profile : IndentationProfile) (chars : List Char) : Option Nat :=
   match profile with
   | .spaceOnly => if chars.contains '\t' then none else some chars.length
   | .pinnedGo => some (goWidthFrom 0 0 chars)
