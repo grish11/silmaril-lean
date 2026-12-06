@@ -769,6 +769,13 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "locals-globals/assign_holes.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "locals-globals/assign_tee.wax": {
   "custom": "ok",
   "faithful": "bytes",
