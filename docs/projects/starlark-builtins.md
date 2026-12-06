@@ -2091,9 +2091,48 @@ Pinned Go also renders excluded values and returns over-cap strings. The
 same UTF-8 controls show CPython allowing nonempty format specifications,
 `!a` and element access, choosing different repr quotes, and evaluating a
 starred argument before an earlier explicit keyword in the tested call.
-Raw-fragment controls compare Lean and Go byte observations. Pinned Go's
-`codepoints` and `codepoint_ords` remain unchecked.
+Raw-fragment controls compare Lean and Go byte observations.
 [Format controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringFormatChecks.lean) · [Unicode and raw quote controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringQuoteChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#string-format)
+
+## Bound string codepoint views
+
+`string.codepoints()` yields single-scalar strings; `string.codepoint_ords()`
+yields their integer ordinals. Both are saved zero-argument bound methods on
+text and raw strings. Actual expressions run before keyword validation,
+which precedes the positional arity check. The view retains the exact input
+bytes and mode, reports type `string.codepoints`, and is truthy even when
+empty. Equality compares mode and original bytes, not decoded output;
+ordering, hashing, `len`, indexing, slicing and membership in the view fail.
+Stock and nested rendering quote those same bytes and append the method suffix.
+
+`RuneCursor` starts at byte offset zero. A canonical UTF-8 scalar prefix
+consumes its width; if no scalar starts there, it emits U+FFFD and consumes
+exactly one byte, including for a truncated prefix. A literal U+FFFD consumes
+three bytes. End-of-input is the only exhaustion condition on a reached cursor.
+`RuneSteps` specifies the transitions in terms of canonical scalar encodings,
+independently of the decoder call. `runeSteps_iff` checks both directions.
+`RuneCollects` specifies ordered, complete traversal and `RuneTests` specifies
+short-circuiting traversal without any premise about the unread suffix.
+Their agreement theorems connect the relations to the executable.
+[Cursor contracts](../../Silmaril/Languages/Starlark/Lists/Iteration/Codepoints/Thms.lean)
+
+| Consumer | Checked contract or current boundary |
+|---|---|
+| `list`, `tuple` | Traverse forward once, then allocate the fresh result; no length query or pre-count. These materializers retain their existing uncapped collection profile. |
+| `any`, `all` | Visit only until decisive or exhausted. An ordinal NUL is false; a one-scalar text value, even NUL, is true. The reached state is unchanged. |
+| `enumerate`, `reversed` | Not admitted. Both need a yield-counted cap (1,024) for an unknown-length input; neither may use a byte-length sizing hint as a yield count. |
+| `sorted` | Not admitted. It must collect before decoration and keep the existing 20-item sort profile and callback/comparison schedule. |
+| `zip` | Not admitted. Go switches to row-wise, left-to-right `Next` as soon as there is an unknown length, and may consume a prefix of the incomplete row. The checked counted path is unchanged. |
+| `min`, `max` | Not admitted. The streaming path must keep its one-visit/key/comparison interleaving and cutoff; staging a list would consume an unused tail. |
+| Loops, comprehensions, unpacking, `*` spread, `join`, collection edits and constructors | The counted cursor paths are unchanged. Convert explicitly with `list` or `tuple` when appropriate. |
+
+The byte-based termination measure is separate from the counted cursor API.
+No mutable iterator guard is acquired by a codepoint view. Host and optional
+iterables are not enabled. Source controls wrap the expressions extracted
+from pinned Go `starlark/testdata/string.star:50–54,59–63`, including raw
+slices. The wider controls distinguish consumer refusals from an unchanged
+literal-escape refusal.
+[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringCodepointChecks.lean) · [Oracle fixture exporter](../../scripts/starlark/frontend/StringCodepointFixtures.lean)
 
 ## Bound string elem_ords
 

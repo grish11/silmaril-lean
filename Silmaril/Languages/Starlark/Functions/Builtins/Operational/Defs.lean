@@ -45,7 +45,7 @@ public section
 namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
-open Lists.Iteration (Cursor CursorCollects ExtendsFields acquireIterator isIterable truth)
+open Lists.Iteration (Cursor CursorCollects RuneCursor RuneCollects RuneTests ExtendsFields acquireIterator isIterable truth)
 
 @[expose] def IsCollection : Lists.Value → Prop
   | .list _ | .tuple _ | .dict _ | .range _ | .stringElems _ | .stringElemOrds _ => True
@@ -66,7 +66,11 @@ inductive Items (id : Builtin) (state : State) :
   | stringElemOrds (bytes : Array UInt8) :
       Items id state (.stringElemOrds bytes)
         (.ok (bytes.toList.map fun byte => .scalar (.int byte.toNat)) state)
-  | invalid {value : Lists.Value} : ¬ IsCollection value →
+  | codepoints {ordinal bytes values} : id ≠ .len → RuneCollects ordinal ⟨⟨bytes⟩, 0⟩ values →
+      Items id state (.stringCodepoints ordinal bytes) (.ok values state)
+  | noLength {ordinal bytes} : id = .len →
+      Items id state (.stringCodepoints ordinal bytes) (.error (.builtinType id (.stringCodepoints ordinal bytes)) state)
+  | invalid {value : Lists.Value} : ¬ IsCollection value → runeView? value = none →
       Items id state value (.error (.builtinType id value) state)
 
 /-- The reached truth tests of one cursor, ending at exhaustion, a decisive item, or an error. -/
@@ -86,14 +90,17 @@ inductive TruthScans (stop : Bool) : Cursor → State → Outcome Lists.Value �
 /-- Acquire the iterable before testing any items. Heap read failures retain their own category. -/
 inductive Quantifies (id : Builtin) (stop : Bool) (state : State) (value : Lists.Value) :
     Outcome Lists.Value → Prop where
+  | runes {ordinal : Bool} {cursor : RuneCursor} {flag : Bool} :
+      runeView? value = some (ordinal, cursor) → RuneTests ordinal stop cursor flag →
+      Quantifies id stop state value (.ok (boolValue flag) state)
   | scan {guard : Option Address} {cursor : Cursor} {next : State} {out : Outcome Lists.Value} :
-      acquireIterator value state = .ok (guard, cursor) next → TruthScans stop cursor next out →
-      Quantifies id stop state value out
+      runeView? value = none → acquireIterator value state = .ok (guard, cursor) next →
+      TruthScans stop cursor next out → Quantifies id stop state value out
   | nonIterable {next : State} :
-      acquireIterator value state = .error .notIterable next →
+      runeView? value = none → acquireIterator value state = .error .notIterable next →
       Quantifies id stop state value (.error (.builtinType id value) next)
   | readError {error : Error} {next : State} :
-      acquireIterator value state = .error error next → error ≠ .notIterable →
+      runeView? value = none → acquireIterator value state = .error error next → error ≠ .notIterable →
       Quantifies id stop state value (.error error next)
 
 /-- Validate the iterable carrier before any receiver cell check. The guarded
@@ -467,6 +474,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Invokes state (.stringElems bytes) ⟨[], []⟩ (.ok (.stringElems bytes) state)
   | stringElemOrds {bytes : Array UInt8} :
       Invokes state (.stringElemOrds bytes) ⟨[], []⟩ (.ok (.stringElemOrds bytes) state)
+  | stringCodepoints {ordinal bytes} :
+      Invokes state (.stringCodepoints ordinal bytes) ⟨[], []⟩ (.ok (.stringCodepoints ordinal bytes) state)
   | stringIsSpace {receiver : String} {out : Outcome Lists.Value} :
       StringSpaceTests state receiver out → Invokes state (.stringIsSpace receiver) ⟨[], []⟩ out
   | stringCharacter {kind : StringCharacterClass} {receiver : String} {out : Outcome Lists.Value} :

@@ -91,6 +91,9 @@ inductive RenderSteps (heap : Heap) (kind : StringRender) : RenderTask → List 
   | byteOrdinals {depth active bytes rest} :
       RenderSteps heap kind (.visit depth active (.stringElemOrds bytes)) rest
         (.ok (.emit (.bytes ".elem_ords()".toUTF8.data) :: rest, some (.quoted bytes)))
+  | codepoints {depth active ordinal bytes rest} :
+      RenderSteps heap kind (.visit depth active (.stringCodepoints ordinal bytes)) rest
+        (.ok (.emit (.bytes (codepointSuffix ordinal)) :: rest, some (.quoted bytes)))
   | leaf {depth active value rest piece} : usesRenderPlan value = false →
       RendersFormat true value (.ok piece) →
       RenderSteps heap kind (.visit depth active value) rest (.ok (rest, some piece))

@@ -11,6 +11,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Reversed.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Defs
+public import Silmaril.Languages.Starlark.Lists.Iteration.Codepoints.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringCase.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringCaseConversion.Defs
@@ -42,7 +43,7 @@ public import Silmaril.Languages.Starlark.Lists.GoSet.Update.Defs
 namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
-open Lists.Iteration (Cursor acquireIterator extendList isIterable iterationSource truth)
+open Lists.Iteration (Cursor RuneCursor acquireIterator extendList isIterable iterationSource truth)
 
 def typeName : Lists.Value → String
   | .scalar .none => "NoneType"
@@ -51,6 +52,7 @@ def typeName : Lists.Value → String
   | .scalar (.float _) => "float"
   | .string _ | .rawString _ => "string"
   | .stringElems _ | .stringElemOrds _ => "string.elems"
+  | .stringCodepoints _ _ => "string.codepoints"
   | .range _ => "range"
   | .list _ => "list"
   | .tuple _ => "tuple"
@@ -66,14 +68,14 @@ def minArity : Builtin → Nat
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ | .extremum _ | .intConvert => 1
   | .bool | .list | .tuple | .dict | .zip | .set | .floatConvert | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
-  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ => 0
+  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ => 0
   | .listInsert _ | .stringReplace _ => 2
 
 /-- Bounds for fixed-arity checks; variadic `zip`, `min` and `max` do not use a maximum. -/
 def maxArity : Builtin → Nat
   | .range | .sorted | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
   | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
-  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ => 0
+  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ => 0
   | .enumerate | .intConvert | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _ => 2
   | _ => 1
 
@@ -108,6 +110,8 @@ def items (id : Builtin) : Lists.Value → Meaning (List Lists.Value)
   | .range span => pure (Cursor.ofRange span).collect
   | .stringElems bytes => pure (stringElemsValues bytes)
   | .stringElemOrds bytes => pure (Cursor.stringElemOrds bytes 0).collect
+  | value@(.stringCodepoints ordinal bytes) =>
+    if id = .len then throw (.builtinType id value) else pure ((⟨⟨bytes⟩, 0⟩ : RuneCursor).collect ordinal)
   | value => throw (.builtinType id value)
 
 def countValue (count : Nat) : Lists.Value := .scalar (.int (Int.ofNat count))
@@ -128,11 +132,18 @@ def truthCursor (stop : Bool) (cursor : Cursor) (state : State) : Outcome Lists.
 termination_by cursor.remaining
 decreasing_by exact Cursor.advance_decreases _step
 
+def runeView? : Lists.Value → Option (Bool × RuneCursor)
+  | .stringCodepoints ordinal bytes => some (ordinal, ⟨⟨bytes⟩, 0⟩)
+  | _ => none
+
 /-- The snapshot and truth reads run no user code, so no iterator guard needs to be installed. -/
 def quantify (id : Builtin) (stop : Bool) (value : Lists.Value) (state : State) : Outcome Lists.Value :=
-  match acquireIterator value state with
-  | .error error next => .error (if error = .notIterable then .builtinType id value else error) next
-  | .ok (_, cursor) next => truthCursor stop cursor next
+  match runeView? value with
+  | some (ordinal, cursor) => .ok (boolValue (cursor.test ordinal stop)) state
+  | none =>
+    match acquireIterator value state with
+    | .error error next => .error (if error = .notIterable then .builtinType id value else error) next
+    | .ok (_, cursor) next => truthCursor stop cursor next
 
 /-- Check the iterable carrier before the mutation guard. Its fields are
 read by the extension only once the receiver can be edited. -/
@@ -287,7 +298,8 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | id@(.dictPopItem _), _ | id@(.dictSnapshot _ _), _ | id@(.stringReplace _), _
   | id@(.stringIsSpace _), _ | id@(.stringCharacter _ _), _
   | id@(.stringCase _ _), _ | id@(.stringCaseConversion _ _), _
-  | id@(.stringElems _), _ | id@(.stringElemOrds _), _ => throw (arityError id 1)
+  | id@(.stringElems _), _ | id@(.stringElemOrds _), _
+  | id@(.stringCodepoints _ _), _ => throw (arityError id 1)
 
 /-- Apply a built-in callable to expanded arguments. Dictionary construction
 and update, string format, sorted, extrema, int and float handle their complete argument lists. The other builtins reject
@@ -330,6 +342,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .stringStrip kind receiver => stringStripAt kind receiver none
     | .stringElems bytes => pure (.stringElems bytes)
     | .stringElemOrds bytes => pure (.stringElemOrds bytes)
+    | .stringCodepoints ordinal bytes => pure (.stringCodepoints ordinal bytes)
     | .stringIsSpace receiver => pure (boolValue (stringIsSpace receiver))
     | .stringCharacter kind receiver => pure (boolValue (stringHasCharacterClass kind receiver))
     | .stringCase kind receiver => pure (boolValue (stringCasePredicate kind receiver))

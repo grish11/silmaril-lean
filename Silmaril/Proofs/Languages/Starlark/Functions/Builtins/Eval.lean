@@ -32,6 +32,7 @@ import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryConstructor.Thms
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListIndexMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListSearch
 import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Thms
+import Silmaril.Languages.Starlark.Lists.Iteration.Codepoints.Thms
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringAffix
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSearch
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringCase
@@ -53,6 +54,7 @@ public section
 namespace Silmaril.Proofs.Languages.Starlark.Functions.Builtins
 
 open Silmaril.Languages.Starlark.Binary64 (absolute_iff_abs)
+open Silmaril.Languages.Starlark.Lists.Iteration (runeCollects_iff runeTests_iff)
 open Silmaril.Languages.Starlark.Functions
 open Silmaril.Languages.Starlark.Functions.Builtins
 open Silmaril.Languages.Starlark.Lists
@@ -89,8 +91,12 @@ private theorem items_eq_of_reads {id : Builtin} {state : State}
   | stringElemOrds bytes =>
     exact congrArg (fun values => EStateM.Result.ok values state)
       (by simpa only [List.drop_zero] using byteOrdinalsSuffix_exact bytes 0)
-  | invalid h =>
-    cases value <;> simp_all [IsCollection] <;> rfl
+  | codepoints notLen collected =>
+    rw [items, ite_eq_right notLen, (runeCollects_iff ..).mp collected]
+    rfl
+  | noLength isLen => simp only [items, ite_eq_left isLen]; rfl
+  | invalid _ view =>
+    cases value <;> simp_all [IsCollection, runeView?] <;> rfl
 
 private theorem reads_items (id : Builtin) (state : State) (value : Value) :
     Items id state value (items id value state) := by
@@ -101,7 +107,13 @@ private theorem reads_items (id : Builtin) (state : State) (value : Value) :
   | range => exact .range ((cursorCollects_iff_collect _ _).mpr rfl)
   | stringElems => exact .stringElems ((stringElemsCursor_iff ..).mpr rfl)
   | stringElemOrds bytes => exact items_eq_of_reads (.stringElemOrds bytes) ▸ Items.stringElemOrds bytes
-  | scalar | string | rawString | builtin | function | set => exact .invalid (by simp [IsCollection])
+  | stringCodepoints ordinal bytes =>
+    by_cases isLen : id = .len
+    · exact items_eq_of_reads (.noLength isLen) ▸ Items.noLength isLen
+    · have ran : Items id state (.stringCodepoints ordinal bytes) _ :=
+        .codepoints isLen ((runeCollects_iff ..).mpr rfl)
+      exact items_eq_of_reads ran ▸ ran
+  | scalar | string | rawString | builtin | function | set => exact .invalid (by simp [IsCollection]) rfl
 
 theorem truthCursor_eq_of_scans {stop : Bool} {cursor : Cursor} {state : State} {out : Outcome Value}
     (scan : TruthScans stop cursor state out) : truthCursor stop cursor state = out := by
@@ -143,24 +155,30 @@ private theorem quantify_eq_of_quantifies {id : Builtin} {stop : Bool} {state : 
     {value : Value} {out : Outcome Value} (ran : Quantifies id stop state value out) :
     quantify id stop value state = out := by
   cases ran with
-  | scan acquired scan => simpa only [quantify, acquired] using truthCursor_eq_of_scans scan
-  | nonIterable rejected => simp only [quantify, rejected, ite_true]
-  | readError rejected other => simp only [quantify, rejected, ite_eq_right other]
+  | runes read tested => simp only [quantify, read, (runeTests_iff ..).mp tested]
+  | scan known acquired scan => simpa only [quantify, known, acquired] using truthCursor_eq_of_scans scan
+  | nonIterable known rejected => simp only [quantify, known, rejected, ite_true]
+  | readError known rejected other => simp only [quantify, known, rejected, ite_eq_right other]
 
 private theorem quantifies_quantify (id : Builtin) (stop : Bool) (state : State) (value : Value) :
     Quantifies id stop state value (quantify id stop value state) := by
   rw [quantify]
-  cases acquired : acquireIterator value state with
-  | ok iterator next =>
-    obtain ⟨guard, cursor⟩ := iterator
-    exact .scan acquired (scans_truthCursor stop cursor next)
-  | error error next =>
-    dsimp only
-    by_cases unsupported : error = .notIterable
-    · rw [ite_eq_left unsupported]
-      exact .nonIterable (unsupported ▸ acquired)
-    · rw [ite_eq_right unsupported]
-      exact .readError acquired unsupported
+  cases view : runeView? value with
+  | some pair =>
+    obtain ⟨ordinal, cursor⟩ := pair
+    exact .runes view ((runeTests_iff ..).mpr rfl)
+  | none =>
+    cases acquired : acquireIterator value state with
+    | ok iterator next =>
+      obtain ⟨guard, cursor⟩ := iterator
+      exact .scan view acquired (scans_truthCursor stop cursor next)
+    | error error next =>
+      dsimp only
+      by_cases unsupported : error = .notIterable
+      · rw [ite_eq_left unsupported]
+        exact .nonIterable view (unsupported ▸ acquired)
+      · rw [ite_eq_right unsupported]
+        exact .readError view acquired unsupported
 
 private theorem scans_finishState {stop : Bool} {cursor : Cursor} {state : State} {out : Outcome Value}
     (scan : TruthScans stop cursor state out) : finishState out = state := by
@@ -177,12 +195,15 @@ theorem quantify_finishState (id : Builtin) (stop : Bool) (state : State) (value
     cases value <;> simp [acquireIterator, iterationSource, map_finishState, listElements,
       tupleElements, dictEntries, projectCell_finishState] <;> rfl
   rw [quantify]
-  cases acquired : acquireIterator value state with
-  | error => simpa only [acquired, finishState] using unchanged
-  | ok iterator next =>
-    obtain ⟨_, cursor⟩ := iterator
-    exact (scans_finishState (scans_truthCursor stop cursor next)).trans
-      (by simpa only [acquired, finishState] using unchanged)
+  cases runeView? value with
+  | some pair => cases pair; rfl
+  | none =>
+    cases acquired : acquireIterator value state with
+    | error => simpa only [acquired, finishState] using unchanged
+    | ok iterator next =>
+      obtain ⟨_, cursor⟩ := iterator
+      exact (scans_finishState (scans_truthCursor stop cursor next)).trans
+        (by simpa only [acquired, finishState] using unchanged)
 
 theorem extends_iff_extendAt (state : State) (address : Address) (source : Value)
     (out : Outcome Value) : Extends state address source out ↔ extendAt address source state = out := by
@@ -413,6 +434,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | stringStrip => exact .stringStripDefault ((stringStrips_iff_stringStripAt ..).mpr rfl)
       | stringElems => exact .stringElems
       | stringElemOrds => exact .stringElemOrds
+      | stringCodepoints => exact .stringCodepoints
       | stringIsSpace => exact .stringIsSpace ((stringSpaceTests_iff_stringIsSpace ..).mpr rfl)
       | stringCharacter => exact .stringCharacter ((stringCharacterTests_iff_stringHasCharacterClass ..).mpr rfl)
       | stringCase => exact .stringCase ((stringCaseTests_iff_stringCasePredicate ..).mpr rfl)
@@ -560,7 +582,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | stringRemoveAffix =>
           exact .stringRemoveAffix ((stringAffixRemovals_iff_stringRemoveAffixAt ..).mpr rfl)
         | setClear | setPop | listClear | dictClear | dictPopItem | dictSnapshot | stringIsSpace | stringCharacter
-        | stringCase | stringCaseConversion | stringElems | stringElemOrds =>
+        | stringCase | stringCaseConversion | stringElems | stringElemOrds | stringCodepoints =>
           exact .unaryExtra rfl
         | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
         | dictPop => exact .dictPop ((dictPops_iff_popAt ..).mpr rfl)
@@ -582,7 +604,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           | rawString => exact .lenRawString
           | stringElems => exact .lenStringElems
           | stringElemOrds => exact .lenStringElemOrds
-          | scalar | list | tuple | dict | function | builtin | set =>
+          | scalar | list | tuple | dict | function | builtin | set | stringCodepoints =>
             change Invokes state .len ⟨[_], []⟩ (((countValue ∘ List.length) <$> items .len _) state)
             rw [runMap]
             exact .lenCollection (by intro _ equality; cases equality)
