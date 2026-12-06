@@ -35,6 +35,9 @@ structure Definition (Body : Layout → Type) (layout : Layout) where
   /-- Immutable saved defaults for this linked definition. The source checker
   admits only literals, so no repeated evaluation or default mutation is modeled. -/
   savedPositionals : Option (Call.PositionalDefaults parameters) := none
+  /-- The source checker linked a declaration with no parameters at all.
+  Empty positional slots alone are not this witness (e.g. keyword-only defaults). -/
+  exactNullary : Bool := false
 
 structure Entry (Body : Layout → Type) where
   layout : Layout

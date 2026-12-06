@@ -294,6 +294,15 @@ finishes the whole pin with `x = 4`; default Seeded still fails at the
 first filter lookup. Run `scripts/check-python-protected-positional-arity.py`
 with the same flags.
 
+The protected module checker also admits one discarded explicit keyword
+with a literal integer or a live global read, and only in the protected
+body. Ordinary resolves the live callee before reading the argument;
+only a linked exact nullary declaration can report a structured
+unexpected-keyword error here. The reached namespace feeds existing
+handler selection, with no body entry or invented exception payload.
+Seeded does not dispatch this instruction: if reached, it refuses without
+adding a receipt. No default filter or broad keyword binding is supplied.
+
 The rank-4 body rule accepts a message-free `assert f() == literal` with
 one named nullary call (not through a formal parameter) and a Boolean or
 integer literal. The live callee

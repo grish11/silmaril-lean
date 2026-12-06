@@ -45,7 +45,8 @@ theorem Compiled.resolve_reference {source : Source.Module} (compiled : Compiled
           codeNames := definition.codeNames
           varnames := definition.varnames
           collectPositionals := definition.collectPositionals
-          savedPositionals := definition.savedPositionals } :=
+          savedPositionals := definition.savedPositionals,
+          exactNullary := definition.exactNullary } :=
   Proofs.Languages.Python.Compile.Closure.Run.resolve_reference compiled emitted
 
 theorem run_path {source : Source.Module} {compiled : Compiled source} {arguments : List Value}

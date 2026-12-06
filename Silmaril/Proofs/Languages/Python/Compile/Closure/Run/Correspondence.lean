@@ -198,7 +198,8 @@ theorem resolve_reference {source : Source.Module} (compiled : Compiled source)
           codeNames := definition.codeNames
           varnames := definition.varnames
           collectPositionals := definition.collectPositionals
-          savedPositionals := definition.savedPositionals } := by
+          savedPositionals := definition.savedPositionals,
+          exactNullary := definition.exactNullary } := by
   obtain ⟨definition, original, resolved⟩ := Link.resolve_reference compiled.sourceBody emitted
   obtain ⟨target, translated, lookup⟩ := table_entry compiled.lowered original
   exact ⟨definition, target, resolved, translated, resolve_iff.mpr lookup⟩

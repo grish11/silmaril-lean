@@ -146,9 +146,14 @@ def main():
         peers[label] = dict(error=error, events=events, bindings=seen)
         row = model[label]
         if label.startswith(('pin_nullary_14_', 'pin_nullary_15_')):
-            assert row['rejected'].endswith('.Error.statementProfile))'), (label, row)
+            assert row['bindings'] == seen and not row['entries'], (label, row)
+            assert row['error'] == error and row['seeded_calls'] == [], (label, row)
+            assert row['heap'] == row['seeded_heap'] == [], (label, row)
             if mode == 'stock':
-                assert error is None and seen['x'] == 6
+                assert error is None and seen['x'] == 6 and row['seeded_bindings']['x'] == 5
+                assert row['seeded_error'].endswith('.ModuleFailure.unsupported'), (label, row)
+            else:
+                assert row['seeded_error'] == error and row['seeded_bindings'] == seen, (label, row)
             assert not any(event[0] == 'entry' for event in events)
             continue
         assert 'entries' in row, (label, row)

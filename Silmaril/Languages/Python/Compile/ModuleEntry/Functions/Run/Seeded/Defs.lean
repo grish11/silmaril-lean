@@ -2131,6 +2131,7 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
   | .starredDiscard callee spread =>
     let failure := protectedStarredFailure current context callee spread
     settleTryCall before current false ⟨.error failure, [], none⟩ before.heap
+  | .keywordDiscard .. => ⟨before, .error .unsupported⟩
   | .flat destination name arguments =>
     let rejected := match destination with
       | .discard => if inactiveBody && active.isNone then prepareProtectedArityFailure? current context name arguments else none

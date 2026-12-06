@@ -108,6 +108,56 @@ theorem advanceTry_starredPreparationError {scope : Source.Scope} (session : Cor
     advanceTry table (.suite session (.starredDiscard callee spread :: rest) phase) =
       ([], finishTrySuite session error phase) := by simp [advanceTry, failed]
 
+/-- Preparation cannot report binding failure before the callee is read. -/
+theorem prepareKeywordInputs_missingCallee (session : Core.Module.Functions.Session)
+    {callee : String} (input : Sum String Int)
+    (missing : session.heap.lookupGlobal session.globals callee = none) :
+    prepareKeywordInputs session callee input = .error (.nameError callee) := by
+  simp [prepareKeywordInputs, missing]
+  rfl
+
+theorem prepareKeywordInputs_missingActual (session : Core.Module.Functions.Session)
+    {callee name : String} {selected : Core.Closure.Value}
+    (target : session.heap.lookupGlobal session.globals callee = some selected)
+    (missing : session.heap.lookupGlobal session.globals name = none) :
+    prepareKeywordInputs session callee (.inl name) = .error (.nameError name) := by
+  simp [prepareKeywordInputs, target, missing]
+  rfl
+
+/-- The resolved row witnesses a genuinely empty parameter list. An
+already prepared actual cannot be bound, but the original descriptor survives. -/
+theorem prepareProtectedKeywordDiscard_unexpected (session : Core.Module.Functions.Session)
+    (table : Core.Closure.Executor.CodeTable) {callee : String} (keyword : String) {input : Sum String Int}
+    {closure : Core.Closure.Function} {actual : Core.Closure.Value}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
+    (prepared : prepareKeywordInputs session callee input = .ok (.function closure, actual))
+    (resolved : Core.Closure.Dispatch.resolve table closure.code = .ok definition)
+    (signature : definition.exactNullary = true) (slots : definition.parameters.slots = [])
+    (fixed : definition.collectPositionals = false) (noDefaults : definition.savedPositionals = none)
+    (live : Core.Closure.Call.firstDangling closure session.heap = none) :
+    prepareProtectedKeywordDiscard table session callee keyword input = .raised (.unexpectedKeyword closure keyword) := by
+  simp [prepareProtectedKeywordDiscard, prepared, rejectNullaryKeyword, resolved, signature, slots, fixed, noDefaults, live]
+
+/-- Keyword rejection does not enter the executor. Handler selection reads
+back the actual reached overlay before matching or reraising the completion. -/
+theorem advanceTry_keywordDiscard {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (table : Core.Closure.Executor.CodeTable) (rest : List (TryStep scope)) (phase : TryPhase scope)
+    (callee keyword : String) (input : Sum String Int) :
+    let reached := Core.Module.Functions.reachedSession session.globals session.heap session.lists session.classBuilder
+    let completion := prepareProtectedKeywordDiscard table session callee keyword input
+    advanceTry table (.suite session (.keywordDiscard callee keyword input :: rest) phase) =
+      ([], finishTrySuite reached completion phase) := rfl
+
+theorem matchHandler_unexpectedKeyword (session : Core.Module.Functions.Session)
+    (closure : Core.Closure.Function) (keyword filter : String) :
+    matchHandler session (.raised (.unexpectedKeyword closure keyword)) filter =
+      (ExceptionalTry.matchClass session.globals handlerClass .typeError filter).mapError
+        (fun failure => failure.elim .scalarProfile .raised) := rfl
+
+theorem bindCaught_unexpectedKeyword_refused (session : Core.Module.Functions.Session)
+    (closure : Core.Closure.Function) (keyword target : String) :
+    bindCaught session target (.raised (.unexpectedKeyword closure keyword)) = .error .scalarProfile := rfl
+
 theorem finishTrySuite_starredRefusal {scope : Source.Scope} (session : Core.Module.Functions.Session)
     (handlers : List (ExceptionalTry.Arm (TryStep scope))) (otherwise cleanup : List (TryStep scope)) :
     finishTrySuite session .scalarProfile (.body handlers otherwise cleanup) = .done session .scalarProfile := rfl
