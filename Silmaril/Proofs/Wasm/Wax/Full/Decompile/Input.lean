@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Decompile.Input.Defs
+public import Silmaril.Wasm.Binary.Core.Readback.Thms
 
 @[expose] public section
 
@@ -99,5 +100,34 @@ theorem ofBytes_complete {b : ByteArray} {m : Module}
       rw [hd] at hd'
       cases hd'
       exact absurd hm hv
+
+theorem decode?_of_decodeModule {b : ByteArray} :
+    Binary.Core.decode? b = (Binary.Core.Decode.decodeModule b).toOption := by
+  unfold Binary.Core.decode?
+  cases Binary.Core.Decode.decodeModule b <;> rfl
+
+theorem ofBytes_undecodable_malformed {b : ByteArray} {d : String}
+    (h : ofBytes b = .error (.undecodable d)) {m : Module}
+    (he : Binary.Core.Encodes b.data.toList m) : ¬ Binary.Core.WithinLocalsLimit m := by
+  have hd := ofBytes_undecodable_iff.mp h
+  have hn : Binary.Core.decode? b = none := by rw [decode?_of_decodeModule, hd]; rfl
+  exact Binary.Core.decode?_eq_none_iff.mp hn m he
+
+theorem ofBytes_ok_iff {b : ByteArray} :
+    (∃ v, ofBytes b = .ok v) ↔ ∃ m, Binary.Core.Encodes b.data.toList m ∧
+      Binary.Core.WithinLocalsLimit m ∧ Validation.ModuleValid m := by
+  constructor
+  · rintro ⟨v, h⟩
+    have hd := ofBytes_ok h
+    have hs : Binary.Core.decode? b = some v.module := by rw [decode?_of_decodeModule, hd]; rfl
+    obtain ⟨he, hl⟩ := Binary.Core.decode?_eq_some_iff'.mp hs
+    exact ⟨v.module, he, hl, v.type, v.ok⟩
+  · rintro ⟨m, he, hl, hm⟩
+    have hs := Binary.Core.decode?_eq_some_iff'.mpr ⟨he, hl⟩
+    rw [decode?_of_decodeModule] at hs
+    have hd : Binary.Core.Decode.decodeModule b = .ok m := by
+      cases hdm : Binary.Core.Decode.decodeModule b <;> simp_all [Except.toOption]
+    obtain ⟨v, hv, -⟩ := ofBytes_complete hd hm
+    exact ⟨v, hv⟩
 
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.Input

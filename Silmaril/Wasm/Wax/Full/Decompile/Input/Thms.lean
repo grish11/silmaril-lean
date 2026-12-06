@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Decompile.Input.Defs
+public import Silmaril.Wasm.Binary.Core.Readback.Thms
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Input
 
 @[expose] public section
@@ -12,6 +13,11 @@ import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Input
   binary grammar), validated. Its two errors are exact: `undecodable d` exactly when the
   decoder fails with `d`, and `invalid` exactly when the decoder succeeds on a module that
   is not valid. A decodable valid module is always accepted.
+* With the decoder's completeness (`Binary.Core.decode?_eq_none_iff`), both are also stated
+  against the binary grammar alone: `undecodable` means the bytes encode no module within
+  the decoder's locals limit (`Binary.Core.WithinLocalsLimit`, at most 50000 locals per
+  function), and `ofBytes` accepts exactly the bytes that encode a valid module within that
+  limit (`ofBytes_ok_iff`).
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Decompile.Input
@@ -57,5 +63,19 @@ theorem ofBytes_complete {b : ByteArray} {m : Module}
     (hd : Binary.Core.Decode.decodeModule b = .ok m) (hm : Validation.ModuleValid m) :
     ∃ v, ofBytes b = .ok v ∧ v.module = m :=
   Proofs.Wasm.Wax.Full.Decompile.Input.ofBytes_complete hd hm
+
+/-- After `undecodable`, the bytes encode no module within the decoder's locals limit: they
+are malformed, or encode a function with more than `Decode.maxLocals` locals. -/
+theorem ofBytes_undecodable_malformed {b : ByteArray} {d : String}
+    (h : ofBytes b = .error (.undecodable d)) {m : Module}
+    (he : Binary.Core.Encodes b.data.toList m) : ¬ Binary.Core.WithinLocalsLimit m :=
+  Proofs.Wasm.Wax.Full.Decompile.Input.ofBytes_undecodable_malformed h he
+
+/-- **Exact acceptance, against the grammar.** `ofBytes` accepts exactly the bytes that
+encode a valid module within the locals limit. -/
+theorem ofBytes_ok_iff {b : ByteArray} :
+    (∃ v, ofBytes b = .ok v) ↔ ∃ m, Binary.Core.Encodes b.data.toList m ∧
+      Binary.Core.WithinLocalsLimit m ∧ Validation.ModuleValid m :=
+  Proofs.Wasm.Wax.Full.Decompile.Input.ofBytes_ok_iff
 
 end Silmaril.Wasm.Wax.Full.Decompile.Input

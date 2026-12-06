@@ -530,9 +530,11 @@ lowering, or a general round trip.
 `Input.ofModule` and `Input.ofBytes` define what the decompiler accepts. Their errors are separate:
 
 - **`undecodable d`.** The repository's Core 3.0 decoder (`Binary.Core.Decode.decodeModule`) rejected
-  the bytes. That decoder is proved sound but not complete. So this error covers malformed
-  bytes, and also valid binaries that use something the decoder does not read. It does not
-  claim the bytes are malformed.
+  the bytes. That decoder is sound and complete for the Core 3.0 binary grammar, apart from
+  one limit: at most `Decode.maxLocals` (50000) locals per function (`Binary.Core.decode?_eq_none_iff`).
+  So the bytes encode no Core 3.0 module within that limit: they are malformed, use a
+  proposal outside Core 3.0, or exceed the locals limit (`ofBytes_undecodable_malformed`).
+  `ofBytes` accepts exactly the bytes that encode a valid module within the limit (`ofBytes_ok_iff`).
 - **`invalid`.** The bytes encode a module, and that module is not valid. This is exact,
   because `validate?` is sound and complete.
 
