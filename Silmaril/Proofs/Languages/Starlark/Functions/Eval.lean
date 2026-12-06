@@ -64,10 +64,11 @@ theorem denote_eq_of_exec {program : Program} {available : List DeclarationId} {
   case augmentSavedIndexReadError read => simp only [denoteBody, finishSavedIndexAugment, read]
   case augmentNameExpr read _ finished evaluated =>
     simpa only [denoteBody, read, Outcome.resume, evaluated] using (finishesNameAugment_iff ..).mp finished
+  case callBuiltin evaluated prepared _ invoked ih =>
+    simp only [denoteBody, (eval_iff_denote _ _ _).mp evaluated, prepared, Lowering.builtin_eq ih invoked]
   all_goals
     (try have evaluated := (eval_iff_denote _ _ _).mp (by assumption)) <;>
     (try have total := (runs_iff_denoteSuite _ _ _).mp (by assumption)) <;>
-    (try have invoked := (Builtins.invokes_iff_invoke _ _ _ _).mp (by assumption)) <;>
     simp_all [denoteBody, denoteForIn, Outcome.resume]
   case seqStop signal _ _ _ =>
     cases signal <;> simp_all <;> rfl
@@ -277,7 +278,7 @@ theorem exec_denote (program : Program) (available : List DeclarationId) (body :
       | closure plan =>
         exact .call evaluated h (exec_denote program (withoutDeclaration available plan.id) plan.body next)
       | builtin id actual =>
-        exact .callBuiltin evaluated h ((Builtins.invokes_iff_invoke _ _ _ _).mpr rfl)
+        exact .callBuiltin evaluated h callRun (Lowering.builtin_denote (calls := calls) (fun _ _ => rfl) next id actual)
 termination_by (available.length, sizeOf body)
 decreasing_by
   all_goals first

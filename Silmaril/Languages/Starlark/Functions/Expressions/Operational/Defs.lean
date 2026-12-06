@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Key.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
 @[expose] public section
@@ -48,24 +49,40 @@ inductive Expands (args : EvaluatedArguments) (state : State) : Outcome Actual �
 
 /-- Dispatch shares value-level call preparation, including argument binding,
 and delegates callee bodies to the supplied closure judgment. -/
-inductive DispatchesWith (program : Program) (available : List DeclarationId)
-    (calls : ClosureRuns available)
+inductive DispatchesUsing (program : Program) (available : List DeclarationId)
+    (calls : ClosureRuns available) (builtin : Lists.State → Lists.Builtin → Actual → Outcome Lists.Value → Prop)
     (state : State) (callee : Lists.Value) (actual : Actual) : Outcome Lists.Value → Prop where
   | reject {error : Lists.Error} {next : State} :
       prepareExpanded program available actual callee state = .error error next →
-      DispatchesWith program available calls state callee actual (.error error next)
+      DispatchesUsing program available calls builtin state callee actual (.error error next)
   | builtin {id : Lists.Builtin} {bound : Actual} {next : State} {out : Outcome Lists.Value} :
       prepareExpanded program available actual callee state = .ok (.builtin id bound) next →
-      Builtins.Invokes next id bound out →
-      DispatchesWith program available calls state callee actual out
+      builtin next id bound out →
+      DispatchesUsing program available calls builtin state callee actual out
   | returned {plan : Prepared available} {next final : State} {flow : Flow} :
       prepareExpanded program available actual callee state = .ok (.closure plan) next →
       calls plan next (.ok flow final) →
-      DispatchesWith program available calls state callee actual (.ok (callValue flow) (restoreCaller state final))
+      DispatchesUsing program available calls builtin state callee actual (.ok (callValue flow) (restoreCaller state final))
   | failed {plan : Prepared available} {next final : State} {error : Lists.Error} :
       prepareExpanded program available actual callee state = .ok (.closure plan) next →
       calls plan next (.error error final) →
-      DispatchesWith program available calls state callee actual (.error error (restoreCaller state final))
+      DispatchesUsing program available calls builtin state callee actual (.error error (restoreCaller state final))
+
+abbrev CallsUnary (program : Program) (available : List DeclarationId) (calls : ClosureRuns available)
+    (key item : Lists.Value) (state : State) (out : Outcome Lists.Value) :=
+  DispatchesUsing program available calls Builtins.Invokes state key ⟨[item], []⟩ out
+
+inductive InvokesWith (program : Program) (available : List DeclarationId) (calls : ClosureRuns available)
+    (state : State) (id : Lists.Builtin) (actual : Actual) : Outcome Lists.Value → Prop where
+  | primitive {out : Outcome Lists.Value} : Builtins.keyedSortArgs id actual = none →
+      Builtins.Invokes state id actual out → InvokesWith program available calls state id actual out
+  | keyed {source key : Lists.Value} {reverse : Bool} {out : Outcome Lists.Value} :
+      Builtins.keyedSortArgs id actual = some (source, key, reverse) →
+      Builtins.SortsKeyAt (CallsUnary program available calls key) source reverse state out →
+      InvokesWith program available calls state id actual out
+
+abbrev DispatchesWith (program : Program) (available : List DeclarationId) (calls : ClosureRuns available) :=
+  DispatchesUsing program available calls (InvokesWith program available calls)
 
 inductive AppliesWith (program : Program) (available : List DeclarationId)
     (calls : ClosureRuns available) (shape : ArgumentShape)

@@ -239,10 +239,12 @@ inductive Exec (program : Program) : List DeclarationId → State → Body → O
       Exec program available s (.call target callee arguments) (completeCall s target out)
   | callBuiltin {available : List DeclarationId} {s t : State} {target : Option Binding}
       {callee : Lists.Expr} {arguments : Arguments} {operands : Outcome (List Lists.Value)}
-      {id : Builtin} {actual : Actual} {out : Outcome Lists.Value} :
+      {id : Builtin} {actual : Actual} {out : Outcome Lists.Value} {calls : Lowering.ClosureRuns available} :
       Eval s (Arguments.operands callee arguments) operands →
       Outcome.resume operands (prepare program available arguments) = .ok (.builtin id actual) t →
-      Builtins.Invokes t id actual out →
+      (∀ plan next result, calls plan next result →
+        Exec program (withoutDeclaration available plan.id) next plan.body result) →
+      Lowering.InvokesWith program available calls t id actual out →
       Exec program available s (.call target callee arguments)
         (Outcome.resume out (writeCallResult target))
   | callError {available : List DeclarationId} {s t : State} {target : Option Binding}

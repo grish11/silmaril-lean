@@ -745,6 +745,76 @@ private theorem prepare_scope (program : Program) (available : List DeclarationI
           exact kept
   | _ => exact ⟨rfl, rfl⟩
 
+private theorem unaryAction (program : Program) (available : List DeclarationId) (body : ClosureMeaning available)
+    (key item : Value) : FrameAction (denoteUnary program available body key item) := by
+  constructor
+  · intro s f
+    unfold denoteUnary denoteDispatchUsing
+    rw [prepare_frame]
+    cases prepareExpanded program available ⟨[item], []⟩ key s with
+    | error => rfl
+    | ok plan next =>
+      cases plan with
+      | builtin id args => exact (builtinAction id args).1 next f
+      | closure plan =>
+        simp only [transportPlan]
+        cases body plan next <;> rfl
+  · intro s
+    unfold denoteUnary denoteDispatchUsing
+    have keep := prepare_scope program available ⟨[item], []⟩ key s
+    cases h : prepareExpanded program available ⟨[item], []⟩ key s with
+    | error => simpa only [h, finishState] using keep
+    | ok plan next =>
+      cases plan with
+      | builtin id args =>
+        rw [h] at keep
+        exact ⟨((builtinAction id args).2 next).1.trans keep.1, ((builtinAction id args).2 next).2.trans keep.2⟩
+      | closure plan =>
+        dsimp only
+        cases body plan next <;> exact ⟨rfl, rfl⟩
+
+private theorem decorateAction (callback : Value → Meaning Value) (action : ∀ value, FrameAction (callback value))
+    (items : List Value) : FrameAction (Iteration.decorate callback items) := by
+  induction items with
+  | nil => exact actionPure _
+  | cons item rest ih =>
+    rw [Iteration.decorate]
+    exact actionBind (next := fun key => Iteration.decorate callback rest >>= fun pairs => pure ((item, key) :: pairs))
+      (action item) fun key => actionBind ih fun pairs => actionPure ((item, key) :: pairs)
+
+private theorem sortDecoratedAction (reverse : Bool) (pairs : List (Value × Value)) :
+    FrameAction (Builtins.sortDecorated reverse pairs) := by
+  constructor
+  · intro s f
+    simp only [Builtins.sortDecorated, rebind]
+    split <;> rfl
+  · intro s
+    unfold Builtins.sortDecorated
+    split <;> exact ⟨rfl, rfl⟩
+
+private theorem keyedAction (callback : Value → Meaning Value) (action : ∀ value, FrameAction (callback value))
+    (source : Value) (reverse : Bool) : FrameAction (Builtins.sortedKeyAt callback source reverse) := by
+  let use (cursor : Cursor) := if cursor.remaining ≤ Builtins.sortedLimit then
+    Builtins.sortedKeyItems callback reverse cursor.collect else throw (.sortedWorkLimit cursor.remaining)
+  have uses (cursor : Cursor) : FrameAction (use cursor) := by
+    unfold use
+    split
+    · exact actionBind (decorateAction callback action _) (sortDecoratedAction reverse)
+    · exact actionThrow _
+  exact actionBind (next := fun (guard, cursor) state =>
+    Iteration.restoreIterators state.iterators (use cursor (Iteration.enterIterator state guard)))
+    (acquireAction source) (fun (guard, cursor) => scopedCursorAction (uses cursor) guard)
+
+private theorem builtinWithAction (program : Program) (available : List DeclarationId)
+    (body : ClosureMeaning available) (id : Builtin) (args : Actual) :
+    FrameAction (denoteBuiltinWith program available body id args) := by
+  unfold denoteBuiltinWith
+  cases Builtins.keyedSortArgs id args with
+  | none => exact builtinAction id args
+  | some params =>
+    obtain ⟨source, key, reverse⟩ := params
+    exact keyedAction _ (unaryAction program available body key) source reverse
+
 private theorem dispatch_scope {program : Program} {available : List DeclarationId}
     {s : State} {actual : Actual} {callee : Value} {out : Outcome Value}
     (h : Dispatches program available s callee actual out) : SameScope (finishState out) s := by
@@ -753,8 +823,10 @@ private theorem dispatch_scope {program : Program} {available : List Declaration
   | reject rejected => simpa only [rejected, finishState] using kept
   | @builtin id bound next out prepared invoked =>
     rw [prepared] at kept
-    have evaluated := (Builtins.invokes_iff_invoke _ _ _ _).mp invoked
-    have run := (builtinAction id bound).2 next
+    have evaluated := builtin_eq (fun _ _ _ ran => (exec_iff_denoteBody ..).mp ran) invoked
+    let body : ClosureMeaning available := fun plan => denoteBody program (withoutDeclaration available plan.id) plan.body
+    have run := (builtinWithAction program available body id bound).2 next
+    change denoteBuiltinWith program available body id bound next = out at evaluated
     rw [evaluated] at run
     exact ⟨run.1.trans kept.1, run.2.trans kept.2⟩
   | returned | failed => exact ⟨rfl, rfl⟩
@@ -786,18 +858,23 @@ private theorem dispatch_lower {program : Program} {available : List Declaration
     | .ok (.closure plan) next =>
       completeCall t (some target) (denoteBody program (withoutDeclaration available plan.id) plan.body next)
     | .ok (.builtin id actual) next =>
-      Outcome.resume (Builtins.invoke id actual next) (writeCallResult (some target))) =
+      Outcome.resume (denoteBuiltinWith program available (fun plan =>
+        denoteBody program (withoutDeclaration available plan.id) plan.body) id actual next) (writeCallResult (some target))) =
       commit target (mapFrame (rebind · t.bindings) out) := by
   have prep := prepare_frame program available actual callee s t.bindings
   rw [same_rebound same] at prep
   rw [prep]
   cases h with
   | reject rejected => simp only [rejected, transportPlan, mapFrame, commit]
-  | builtin prepared invoked =>
+  | @builtin id bound next _ prepared invoked =>
     rw [prepared]
     simp only [transportPlan]
-    have executed := (Builtins.invokes_iff_invoke _ _ _ _).mp invoked
-    rw [(builtinAction _ _).1, executed]
+    have executed := builtin_eq (fun _ _ _ ran => (exec_iff_denoteBody ..).mp ran) invoked
+    let body : ClosureMeaning available := fun plan => denoteBody program (withoutDeclaration available plan.id) plan.body
+    have frame := (builtinWithAction program available body id bound).1 next t.bindings
+    change denoteBuiltinWith program available body id bound next = out at executed
+    change Outcome.resume (denoteBuiltinWith program available body id bound (rebind next t.bindings)) _ = _
+    rw [frame, executed]
     cases out <;> rfl
   | @returned plan next final flow prepared ran =>
     rw [prepared]

@@ -81,7 +81,7 @@ def denoteBody (program : Program) (available : List DeclarationId) (body : Body
     | .ok (.closure plan) next =>
       completeCall state target (execute plan next)
     | .ok (.builtin id actual) next =>
-      Outcome.resume (Builtins.invoke id actual next) (writeCallResult target)
+      Outcome.resume (Lowering.denoteBuiltinWith program available execute id actual next) (writeCallResult target)
 termination_by (available.length, sizeOf body)
 decreasing_by
   all_goals first

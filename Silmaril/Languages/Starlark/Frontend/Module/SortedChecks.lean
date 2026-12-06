@@ -62,19 +62,19 @@ out = (a, b, sorted([None]), sorted("cba".elems()))
 def key(x): events.append(x); return x % 2
 out = sorted([3, 1, 2, 4], key, True)
 "#,
-    "wider", some "[3, 1, 2, 4]", some "[3, 1, 2, 4]", "", none⟩,
+    "shared", some "[3, 1, 2, 4]", some "[3, 1, 2, 4]", "", none⟩,
   ⟨"key_compare_failure", r#"events = []
 def key(x): events.append(x); return x
 out = sorted([2, None, 3], key=key)
 "#,
-    "wider", none, some "[2, None, 3]", "int < NoneType not implemented", none⟩,
+    "shared", none, some "[2, None, 3]", "int < NoneType not implemented", none⟩,
   ⟨"key_failure", r#"events = []
 def key(x):
     events.append(x)
     return 1 // x
 out = sorted([2, 0, 3], key=key)
 "#,
-    "wider", none, some "[2, 0]", "floored division by zero", none⟩,
+    "shared", none, some "[2, 0]", "floored division by zero", none⟩,
   ⟨"key_guard", r#"a = [3, 1, 2]
 events = []
 def key(x):
@@ -83,18 +83,18 @@ def key(x):
     return x
 out = sorted(a, key=key)
 "#,
-    "wider", none, some "[3]", "append: cannot append to list during iteration", none⟩,
+    "shared", none, some "[3]", "append: cannot append to list during iteration", none⟩,
   ⟨"key_operand_effect", r#"events = []
 def remember(k): events.append(9); return k
 out = sorted([], key=remember(len))
 "#,
-    "wider", some "[]", some "[9]", "", none⟩,
+    "shared", some "[]", some "[9]", "", none⟩,
   ⟨"key_priority", "out = sorted([1], key=None, reverse=1)\n",
     "shared", none, none, "sorted: for parameter \"key\": got NoneType, want callable", none⟩,
   ⟨"key_reverse_priority", "out = sorted([1], key=len, reverse=1)\n",
     "shared", none, none, "sorted: for parameter \"reverse\": got int, want bool", none⟩,
   ⟨"key_ties", "out = (sorted([\"two\", \"three\", \"four\"], key=len), sorted([\"two\", \"three\", \"four\"], key=len, reverse=True))\n",
-    "wider", some "([\"two\", \"four\", \"three\"], [\"three\", \"four\", \"two\"])", none, "", none⟩,
+    "shared", some "([\"two\", \"four\", \"three\"], [\"three\", \"four\", \"two\"])", none, "", none⟩,
   ⟨"limit", r#"rows = sorted(range(40, 0, -2))
 out = (len(rows), rows[0], rows[-1])
 "#,
@@ -158,7 +158,6 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
     | .ok _ state => (state, none)
     | .error error state => (state, some error)
   let reached := { state with slots := (enter resolved.source caller).slots }
-  let keyUnsupported := fixture.category == "wider" && fixture.name != "over_limit"
   let matched := match fixture.name, err with
     | "corpus_comparison", some (.runtime (.comparisonType (.scalar (.int 3)) (.scalar .none))) => true
     | "corpus_mixed", some (.runtime (.comparisonType (.string "one") (.scalar (.int 1)))) => true
@@ -174,21 +173,19 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
     | "duplicate", some (.runtime (.multipleArgumentValues "iterable")) => true
     | "unknown", some (.runtime (.unexpectedKeyword "bogus")) => true
     | "missing", some (.runtime (.missingArguments ["iterable"])) => true
-    | "active", some (.runtime (.activeIteration address)) =>
+    | "key_compare_failure", some (.runtime (.comparisonType (.scalar (.int 3)) (.scalar .none))) => true
+    | "key_failure", some (.runtime (.scalarOperation (.zeroDivisor .floorDiv))) => true
+    | "active", some (.runtime (.activeIteration address))
+    | "key_guard", some (.runtime (.activeIteration address)) =>
       (reached.bindingValue (globalSlot "a")).toOption == some (.list address)
     | "over_limit", some (.runtime (.sortedWorkLimit 21)) =>
       (reached.bindingValue (globalSlot "rows")).toOption.isNone
-    | _, some (.runtime .sortedKeyUnsupported) => keyUnsupported
     | _, none => fixture.goError.isEmpty && fixture.category == "shared"
     | _, _ => false
   let result := if fixture.category == "wider" then none else fixture.result
-  let effects := if keyUnsupported then
-    if fixture.name == "key_operand_effect" then some "[9]"
-    else if fixture.events.isSome then some "[]" else none
-    else fixture.events
   return matched && state.iterators == caller.iterators &&
     (state.bindingValue scratch).toOption == some sentinel &&
-    render reached "events" == effects && render reached "out" == result
+    render reached "events" == fixture.events && render reached "out" == result
 
 #guard fixtures.all check
 
