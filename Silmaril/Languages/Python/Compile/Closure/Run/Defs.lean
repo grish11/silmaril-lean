@@ -42,6 +42,8 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
   | boolean (value : Bool) : OperandTranslation (.boolean value) (.literal (.bool value))
   | read (slot : Core.Closure.Slot layout) : OperandTranslation (.read slot) (.read slot)
   | tuple (items : List (Core.Closure.TupleItem layout)) : OperandTranslation (.tuple items) (.tuple items)
+  | freshTuple (items : List (Core.Closure.TupleItem layout)) :
+      OperandTranslation (.freshTuple items) (.trackedTuple items false)
   | globalName (name : Source.Name) : OperandTranslation (.globalName name) (.readGlobal name)
   | readStockClass {source receiver} (read : NameReadTranslation source receiver) :
       OperandTranslation (.readStockClass source) (.readStockClass receiver)
@@ -98,6 +100,7 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
 def operand? {layout : Layout} : (source : Body.Expr layout) →
     Option {target // OperandTranslation source target}
   | .tuple items => some ⟨.tuple items, .tuple items⟩
+  | .freshTuple items => some ⟨.trackedTuple items false, .freshTuple items⟩
   | .none => some ⟨.literal .none, .none⟩
   | .integer value => some ⟨.literal (.int value), .integer value⟩
   | .float64 value => some ⟨.literal (.float64 value), .float64 value⟩

@@ -56,6 +56,8 @@ inductive Expr (layout : Core.Closure.Layout) where
   | add (left right : Expr layout)
   | mul (left right : Expr layout)
   | tuple (items : List (TupleItem layout))
+  /-- A checked return display whose result retains its fresh heap identity. -/
+  | freshTuple (items : List (TupleItem layout))
   | call (callee : Expr layout) (arguments : List (Expr layout))
   deriving Repr
 

@@ -216,8 +216,12 @@ paired controls. `scripts/check-python-seeded-saved-defaults.py --output <json>`
 checks the discarded call, structured errors, effects and refusal boundary.
 
 A module assignment can also publish a lambda with that same literal-default
-signature when its body returns one of its own positional formals directly.
-The checked suffix is stored in declaration order in the lexical code row.
+signature when its body returns one of its own positional formals directly, or
+returns a nonempty tuple of at most three such reads. The checked suffix is
+stored in declaration order in the lexical code row. The tuple case reuses
+ordinary tuple-body checking and lowers to the existing tracked-tuple operand:
+reads stay in expression order, and each successful scalar tuple return has a
+fresh heap identity, including when the call discards the result.
 These exact integer literals require no runtime reads or writes at definition
 time; publication does not enter the body, allocate a frame, or emit a call
 receipt. The lambda uses the same existing call routes as a checked `def`:
@@ -226,10 +230,14 @@ on the flat integer discard route. There is no new Seeded authorization for
 binding a result, asserting on a call, or passing through a helper. Signed
 unary expressions, general default expressions, collectors, other body
 shapes and default-object introspection remain outside this slice. The
-unchanged `lambda_defaults.py:2` and `lambda_stararg.py:2` now publish `f1`;
-whole-file admission and completion are distinct. Run
-`scripts/check-python-literal-default-lambda.py --upstream <corpus> --output <json>`
-with CPython 3.13.5 for the exact prefixes and paired controls.
+unchanged `lambda_defaults.py:2` and `lambda_stararg.py:2` publish `f1`.
+`lambda_defaults.py:8` also checks and links `f2`; the unchanged prefix in an
+empty seed stops at the earlier missing `___assertEqual`, before publishing
+`f2`. Supplying the explicit legacy helper does not authorize its nested saved-
+default call. Neither whole file is admitted. Run the
+`scripts/check-python-literal-default-lambda.py` and
+`scripts/check-python-literal-default-tuple-lambda.py` controls with CPython
+3.13.5, `--upstream <corpus>` and `--output <json>`.
 
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the

@@ -184,4 +184,14 @@ theorem allocateTrackedTuple_fresh (heap : Heap) (items : List Core.Module.Tuple
       .ok (heap.materializeFreshTuple items).1 (heap.materializeFreshTuple items).2 := by
   cases items <;> rfl
 
+/-- Only successful ordered reads and scalar projection reach allocation. -/
+theorem evalTrackedTuple_fresh {layout : Layout} (heap : Heap) (globals : GlobalLookup)
+    (frame : Frame layout) (items : List (TupleItem layout)) {contents : List Core.Module.TupleDispatch.Element}
+    (evaluated : evalTupleContentsIn globals heap frame items = .ok contents) :
+    evalTrackedTupleWith .ordinary heap globals frame items false =
+      .ok (heap.materializeFreshTuple contents).1 (heap.materializeFreshTuple contents).2 := by
+  have projected : Preparation.ordinary.project heap = heap := rfl
+  rw [evalTrackedTupleWith, projected, evaluated]
+  exact allocateTrackedTuple_fresh heap contents
+
 end Silmaril.Languages.Python.Core.Closure.Executor
