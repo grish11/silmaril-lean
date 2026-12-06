@@ -16,7 +16,7 @@ private theorem tupleRows_sound {state final : State} {rows : List (List Lists.V
   | empty => rfl
   | step allocated _ ih => simp [allocateTupleRows, bind, EStateM.bind, allocated, ih, pure, EStateM.pure]
 
-private theorem tupleRows_complete (rows : List (List Lists.Value)) (state : State) :
+theorem tupleRows_complete (rows : List (List Lists.Value)) (state : State) :
     ∃ refs final, AllocatesTupleRows state rows refs final := by
   induction rows generalizing state with
   | nil => exact ⟨[], state, .empty state⟩
@@ -112,6 +112,24 @@ private theorem tupleRowFields_push (heap : Heap) (base : Address) (rows : List 
     refine ⟨?_, ih (base + 1) (by simpa only [Nat.add_right_comm base 1 rows.length] using inside') there⟩
     simpa only [Heap.tupleFields, Array.getElem?_push_lt h, Array.getElem?_eq_getElem h] using here
 
+theorem materialize_layout {state next : State} {rows : List (List Lists.Value)} {refs : List Lists.Value}
+    (ran : AllocatesTupleRows state rows refs next) :
+    let address := state.heap.size + rows.length
+    let final := finishState (allocate refs next)
+    allocate refs next = .ok (.list address) final ∧
+      final.heap.size = address + 1 ∧
+      (∀ i, i < state.heap.size → final.heap[i]? = state.heap[i]?) ∧
+      final.heap[address]? = some ⟨.list (tupleRowRefs state.heap.size rows), false⟩ ∧
+      tupleRowFields final.heap state.heap.size rows := by
+  obtain ⟨rfl, size, keep, fields⟩ := tupleRows_layout ran
+  dsimp only [allocate, finishState]
+  refine ⟨by rw [← size], by simp [size], ?_, ?_, ?_⟩
+  · intro i old
+    have h : i < next.heap.size := by omega
+    rw [Array.getElem?_push_lt h, ← Array.getElem?_eq_getElem h, keep i old]
+  · rw [← size, Array.getElem?_push_size]
+  · exact tupleRowFields_push _ _ _ _ (Nat.le_of_eq size.symm) fields
+
 theorem cursor_layout {index : Int64} {cursor : Cursor} {state final : State} {value : Lists.Value}
     (ran : EnumeratesCursor index cursor state (.ok value final)) :
     let rows := indexedRows index cursor.collect
@@ -123,23 +141,12 @@ theorem cursor_layout {index : Int64} {cursor : Cursor} {state final : State} {v
       tupleRowFields final.heap state.heap.size rows := by
   cases ran with
   | @rows values refs next bound collected allocated =>
-    obtain ⟨rfl, size, keep, fields⟩ := tupleRows_layout allocated
     have count : (indexedRows index values).length = cursor.remaining :=
       (indexedRows_length _ _).trans (cursorCollects_length collected)
-    have size' : next.heap.size = state.heap.size + cursor.remaining := size.trans (congrArg _ count)
-    dsimp only [allocate]
-    rw [(cursorCollects_iff_collect ..).mp collected]
-    refine ⟨congrArg _ size', by simp [size'], ?_, ?_, ?_⟩
-    · intro i old
-      have h : i < next.heap.size := by omega
-      rw [Array.getElem?_push_lt h, ← Array.getElem?_eq_getElem h, keep i old]
-    · rw [← size', Array.getElem?_push_size]
-    · exact tupleRowFields_push _ _ _ _ (Nat.le_of_eq size.symm) fields
-
-private theorem acquire_keeps (source : Lists.Value) (state : State) :
-    finishState (acquireIterator source state) = state := by
-  cases source <;> simp [acquireIterator, iterationSource, map_finishState, listElements,
-    tupleElements, dictEntries, projectCell_finishState] <;> rfl
+    obtain ⟨identity, layout⟩ := materialize_layout allocated
+    refine ⟨?_, ?_⟩
+    · simpa only [allocate, count] using (EStateM.Result.ok.inj identity).1
+    · simpa only [allocate, finishState, count, (cursorCollects_iff_collect ..).mp collected] using layout
 
 theorem enumerate_iterators (state : State) (source : Lists.Value) (start : Option Lists.Value) :
     (finishState (enumerateAt source start state)).iterators = state.iterators := by
@@ -148,9 +155,9 @@ theorem enumerate_iterators (state : State) (source : Lists.Value) (start : Opti
   intro out ran
   cases ran with
   | carrier | startError => rfl
-  | acquireError _ _ acquired => simpa only [acquired, finishState] using congrArg State.iterators (acquire_keeps source state)
+  | acquireError _ _ acquired => simpa only [acquired, finishState] using congrArg State.iterators (acquireIterator_finishState source state)
   | run _ _ acquired scanned =>
-    have kept := congrArg State.iterators (acquire_keeps source state)
+    have kept := congrArg State.iterators (acquireIterator_finishState source state)
     simp only [acquired, finishState] at kept
     cases scanned <;> exact kept
 

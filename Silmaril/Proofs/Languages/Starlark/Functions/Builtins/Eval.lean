@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Languages.Starlark.Functions.Builtins.IterableRows.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Thms
 
 import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Add.Thms
@@ -233,6 +234,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | @extra id first second rest excluded arity noFormat =>
     cases id with
     | stringFormat => exact (noFormat _ rfl).elim
+    | zip => exact (arity.2 rfl).elim
     | listIndex | stringAffix | stringSearch | stringReplace =>
       rcases rest with _ | ⟨_, _ | ⟨_, _⟩⟩ <;> simp_all [invoke, maxArity]
       rfl
@@ -262,6 +264,9 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
     | _ => rfl
   | any ran | all ran => exact quantify_eq_of_quantifies ran
   | enumerateOne ran | enumerateTwo ran => exact (enumerates_iff ..).mp ran
+  | @zip values out ran =>
+    have agreed := (zips_iff state values out).mp ran
+    rcases values with _ | ⟨_, _ | _⟩ <;> exact agreed
   | setAdd ran => exact (GoSet.adds_iff ..).mp ran
   | setDiscard ran => exact (GoSet.discards_iff ..).mp ran
   | setRemove ran => exact (GoSet.removes_iff ..).mp ran
@@ -332,6 +337,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | bool => exact .emptyBool
       | list => exact .emptyList
       | tuple => exact .emptyTuple
+      | zip => exact .zip ((zips_iff state [] _).mpr rfl)
       | set => exact .setEmpty ((GoSet.Runtime.allocates_iff ..).mpr rfl)
       | setClear => exact .setClear ((GoSet.clears_iff ..).mpr rfl)
       | setPop => exact .setPop ((GoSet.pops_iff ..).mpr rfl)
@@ -367,6 +373,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           · exact .rangeTwo
           · exact .rangeThree
           · exact .rangeExtra
+        | zip => exact .zip ((zips_iff state (value :: second :: rest) _).mpr rfl)
         | enumerate =>
           cases rest with
           | nil => exact .enumerateTwo ((enumerates_iff ..).mpr rfl)
@@ -464,6 +471,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | setUpdate => exact .setUpdateOne ((GoSet.updates_iff ..).mpr rfl)
         | range => exact .rangeOne
         | enumerate => exact .enumerateOne ((enumerates_iff ..).mpr rfl)
+        | zip => exact .zip ((zips_iff state [value] _).mpr rfl)
         | any => exact .any (quantifies_quantify .any true state value)
         | all => exact .all (quantifies_quantify .all false state value)
         | setAdd => exact .setAdd ((GoSet.adds_iff ..).mpr rfl)

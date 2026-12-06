@@ -2185,7 +2185,7 @@ Both evaluators run all reached operand expressions, validate the mapping
 spread first, and bind arity after successful expansion.
 [Pinned Go unpack](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L508-L532) · [Pinned Go spreads](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L325-L375)
 
-The same cursor serves `list`, `tuple`, `enumerate`, `any`, `all`, `join`, `list.extend`,
+The same cursor serves `list`, `tuple`, `enumerate`, `zip`, `any`, `all`, `join`, `list.extend`,
 in-place list `+=` and dictionary update. Update accepts a view of length
 two as a pair. Used as the outer iterator, a nonempty view yields a
 plain string first, which fails the pair iterator check. Plain strings
@@ -2195,7 +2195,7 @@ in either storage representation remain noniterable.
 Further byte-aware string operations remain open, including ordinary
 concatenation, slicing, membership, text methods and raw
 keyword names. The standalone Go dictionary bridge retains its UTF-8 key
-family. Other iterable consumers such as `zip`, `sorted` and `reversed`
+family. Other iterable consumers such as `sorted` and `reversed`
 still need their checked builtin implementations. Starlark `bytes` and Go's
 other string views remain separate families.
 
@@ -2210,8 +2210,8 @@ start must be an integer in the signed 64-bit range (not `bool`); the default
 is zero and successive indices wrap as in the pinned Go build on 64-bit hosts.
 
 The existing list, tuple, dictionary-key, range, and string-element-view
-cursors determine row order. An available set value uses the existing set
-cursor; this adds no source provisioning for sets or host values. A snapshot
+cursors determine row order. Optional set and host iterators are outside this
+materialization cursor contract. A snapshot
 of at most 1,024 items supplies an ordered, fresh two-field tuple per item,
 followed by a fresh outer list, even for empty input. The fields retain the
 original item references. The checked cutoff rejects a longer cursor before
@@ -2236,8 +2236,51 @@ In the pinned starlark-go checkout, run `go run` on this repository's
 [`inline-def-oracle.go`](../../scripts/starlark/frontend/inline-def-oracle.go)
 with that output directory. The first two fixtures preserve the exact corpus
 call expressions but replace the test-host assertions with `out` assignments.
-The oracle reports the 1,025-item case and unprovisioned `zip`/`sorted` as wider
-Go controls, not shared successes.
+The oracle reports the 1,025-item case and unprovisioned `sorted` as wider Go
+controls, not shared successes. The existing `zip` source now runs unchanged.
+
+## Zip
+
+`zip(*iterables)` takes zero or more positional arguments. Standard call
+preparation evaluates operands (including keyword values) before dispatch;
+`zip` rejects keywords before inspecting any iterable. It acquires every
+column left to right, reporting a one-based position for the first
+noniterable. An earlier empty iterable does not mask a later invalid column.
+
+Each admitted cursor—list, tuple, dictionary keys, range, or string element
+view—has an exact length. Pinned Go sets up iterators left to right, advances
+one cell per column left to right for each of the shortest input's rows, and
+calls `Done` on every acquired iterator in argument order on exit. With no
+arguments it produces no rows. The checked implementation follows that
+known-length path, using `commonRemaining` and `synchronizedRows`. Setup
+uses the existing dictionary key snapshot and length checks may traverse
+snapshot list spines. Neither step advances a cursor. The row scan never
+collects an unused tail. The shortest length is checked against the
+1,024-row cap **after setup and before any advance or row allocation**. Long inputs paired with empty or short
+ones therefore succeed; 1,025 complete rows is a checked cutoff, not a Go
+error.
+
+Every row is a fresh tuple containing the yielded references in argument
+order, followed by one fresh mutable list. Tuple/list allocation preserves
+the prior heap prefix, not Go's packed tuple representation. Because no user
+callback runs during retirement, the checked machine restores the exact
+incoming guard stack at once, including duplicate enclosing guards. This
+holds after success, late setup failure, and the checked row cutoff. A
+builtin error returns exactly the state reached by argument evaluation.
+The contract excludes unknown-length and host iterators, optional set
+materialization, bytes, and other unprovisioned iterable families.
+
+[Row steps and shortest-length proof](../../Silmaril/Languages/Starlark/Lists/Iteration/Synchronized/Thms.lean) ·
+[Exact results and cleanup](../../Silmaril/Languages/Starlark/Functions/Builtins/Zip/Thms.lean) ·
+[Checked UTF-8 fixtures](../../Silmaril/Languages/Starlark/Frontend/Module/ZipChecks.lean) ·
+[Pinned Go zip](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1157-L1210)
+
+To replay, build `+Silmaril.Languages.Starlark.Frontend.Module.ZipChecks` with
+`lake build --wfail`, run `lake env lean --run scripts/starlark/frontend/ZipFixtures.lean <output-dir>`,
+then run the same pinned [`inline-def-oracle.go`](../../scripts/starlark/frontend/inline-def-oracle.go)
+on that directory. Corpus controls use exact call expressions without the
+test host, plus a standalone path pairing program using the `paths.star`
+loop header.
 
 ## Bound dictionary get and clear
 
@@ -2442,7 +2485,7 @@ The other pinned universal
 functions are `bytes`, `dict`, `dir`,
 `fail`, `float`, `getattr`, `hasattr`, `hash`, `int`,
 `max`, `min`, `print`, `reversed`, `set`,
-`sorted` and `zip`. The coverage guide lists the remaining methods.
+and `sorted`. The coverage guide lists the remaining methods.
 [Lazy range subscript reads](starlark-functions.md#lazy-range-subscript-reads) · [Coverage obligations](starlark.md#coverage-obligations)
 
 ## Checks

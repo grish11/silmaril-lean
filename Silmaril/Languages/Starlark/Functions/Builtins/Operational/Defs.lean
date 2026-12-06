@@ -4,6 +4,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Operati
 public import Silmaril.Languages.Starlark.Functions.Builtins.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.IterableRows.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Operational.Defs
@@ -316,7 +317,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
   | unaryMissing {id : Builtin} {value : Lists.Value} : 1 < minArity id →
       Invokes state id ⟨[value], []⟩ (.error (arityError id 1) state)
   | extra {id : Builtin} {first second : Lists.Value} {rest : List Lists.Value} :
-      id ≠ .range → maxArity id < (first :: second :: rest).length →
+      id ≠ .range → (maxArity id < (first :: second :: rest).length ∧ id ≠ .zip) →
       (∀ template, id ≠ .stringFormat template) →
       Invokes state id ⟨first :: second :: rest, []⟩
         (.error (arityError id (first :: second :: rest).length) state)
@@ -327,6 +328,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Enumerates state source none out → Invokes state .enumerate ⟨[source], []⟩ out
   | enumerateTwo {source start : Lists.Value} {out : Outcome Lists.Value} :
       Enumerates state source (some start) out → Invokes state .enumerate ⟨[source, start], []⟩ out
+  | zip {values : List Lists.Value} {out : Outcome Lists.Value} :
+      Zips state values out → Invokes state .zip ⟨values, []⟩ out
   | rangeOne {stop : Lists.Value} :
       Invokes state .range ⟨[stop], []⟩
         (fromExcept (checkedRange (.scalar (.int 0)) stop (.scalar (.int 1))) state)

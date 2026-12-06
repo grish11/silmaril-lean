@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.IterableRows.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Defs
@@ -58,11 +59,12 @@ def minArity : Builtin → Nat
   | .len | .type | .range | .abs | .any | .all | .enumerate | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ => 1
-  | .bool | .list | .tuple | .set | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
+  | .bool | .list | .tuple | .zip | .set | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
   | .listInsert _ | .stringReplace _ => 2
 
+/-- Bounds for fixed-arity checks; variadic `zip` never uses a maximum. -/
 def maxArity : Builtin → Nat
   | .range | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
   | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
@@ -237,6 +239,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .any, value => quantify .any true value
   | .all, value => quantify .all false value
   | .enumerate, value => enumerateAt value none
+  | .zip, value => zipAt [value]
   | .stringRender kind, value => stringRenderInAt kind value
   | .setAdd address, key => GoSet.addAt address key
   | .setDiscard address, key => GoSet.discardAt address key
@@ -286,6 +289,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .bool => pure (boolValue false)
     | .list => allocate []
     | .tuple => allocateTuple []
+    | .zip => zipAt []
     | .set => GoSet.Runtime.allocate none
     | .listClear address => clearAt address
     | .listPop address => popListAt address none
@@ -315,6 +319,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   | _, [], first :: second :: rest =>
     match id with
     | .range => fromExcept (rangeArgs (first :: second :: rest))
+    | .zip => zipAt (first :: second :: rest)
     | .enumerate =>
       match rest with
       | [] => enumerateAt first (some second)

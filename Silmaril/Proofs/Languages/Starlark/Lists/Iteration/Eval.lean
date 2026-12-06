@@ -13,6 +13,11 @@ open Silmaril.Languages.Starlark (Binding)
 open Silmaril.Languages.Starlark.Lists
 open Silmaril.Languages.Starlark.Lists.Iteration
 
+theorem acquireIterator_finishState (source : Value) (state : State) :
+    finishState (acquireIterator source state) = state := by
+  cases source <;> simp [acquireIterator, iterationSource, map_finishState, listElements,
+    tupleElements, dictEntries, projectCell_finishState] <;> rfl
+
 private theorem collect_go_eq {cursor : Cursor} {values : List Value}
     (yields : CursorCollects cursor values) (reversed : List Value) :
     Cursor.collect.go cursor reversed = reversed.reverse ++ values := by
