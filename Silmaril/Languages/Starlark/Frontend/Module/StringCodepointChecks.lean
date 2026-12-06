@@ -38,7 +38,7 @@ out = "é".codepoint_ords(note(1), key=note(2))
   ⟨⟨"cutoff_sort", "out = sorted(\"éa\".codepoints())\n",
     "wider", some "[\"a\", \"é\"]", none, "", none⟩, some (.builtinType .sorted (.stringCodepoints false #[195, 169, 97]))⟩,
   ⟨⟨"cutoff_zip", "out = zip(\"é\".codepoints(), [1])\n",
-    "wider", some "[(\"é\", 1)]", none, "", none⟩, some (.zipIterable 1 (.stringCodepoints false #[195, 169]))⟩,
+    "shared", some "[(\"é\", 1)]", none, "", none⟩, none⟩,
   ⟨⟨"decoder_edges", "out = (list(\"😿\"[:3].codepoint_ords()), list((\"😿\"[:2]+\"X\"+\"é\"[1:]+\"�\").codepoints()), list(\"��\".codepoint_ords()))\n",
     "shared", some "([65533, 65533, 65533], [\"�\", \"�\", \"X\", \"�\", \"�\"], [65533, 65533])", none, "", none⟩, none⟩,
   ⟨⟨"equality", "out = (\"é\".codepoints() == \"é\".codepoints(), \"é\".codepoints() == \"é\".codepoint_ords(), \"é\".codepoints() == \"é\".elems(), \"é\".codepoints() != \"É\".codepoints(), \"é\"[1:].codepoints() == \"�\".codepoints())\n",

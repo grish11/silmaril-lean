@@ -498,7 +498,10 @@ private theorem zipAcquireAction (position : Nat) (values : List Value) :
   | cons value rest ih =>
     rw [Builtins.zipAcquire]
     split
-    · apply actionBind (acquireAction value)
+    · have setup : FrameAction (Builtins.acquireZipColumn value) := by
+        cases value <;> simp only [Builtins.acquireZipColumn.eq_def]
+        all_goals first | exact actionPure _ | exact actionMap _ (acquireAction _)
+      apply actionBind setup
       rintro ⟨guard, cursor⟩
       refine actionBind (act := fun state => Builtins.zipAcquire (position + 1) rest
         (Iteration.enterIterator state guard)) ?_ (fun cursors => actionPure (cursor :: cursors))
@@ -513,12 +516,17 @@ private theorem zipAction (values : List Value) : FrameAction (Builtins.zipAt va
   unfold Builtins.zipAt
   apply scopedCursorAction (guard := none)
   apply actionBind (zipAcquireAction 1 values)
-  intro cursors
-  unfold Builtins.zipRows
-  dsimp only
-  split
-  · exact actionBind (tupleRowsAction _) actionAllocate
-  · exact actionThrow _
+  intro columns
+  cases schedule : Builtins.zipCountedColumns columns with
+  | some cursors =>
+    simp only [Builtins.zipSequentialRows, schedule, Builtins.zipRows]
+    split
+    · exact actionBind (tupleRowsAction _) actionAllocate
+    · exact actionThrow _
+  | none =>
+    rcases scan : Iteration.scanSequentialRows Builtins.zipLimit columns with ⟨rows, stop⟩
+    cases stop <;> simp only [Builtins.zipSequentialRows, schedule, scan]
+    all_goals first | exact actionBind (tupleRowsAction _) actionAllocate | exact actionThrow _
 
 private theorem reversedAction (source : Value) : FrameAction (Builtins.reversedAt source) := by
   have acquire : FrameAction (Builtins.acquireReversed source) := by
