@@ -73,12 +73,12 @@ theorem forwards_address (state : State) (decl : Declaration)
   cases entry
   simp [captureName, slot]
 
-theorem default_and_capture_at_site (program : Program) (available : List DeclarationId) (id : DeclarationId)
+theorem default_and_capture (program : Program) (available : List DeclarationId) (id : DeclarationId)
     (decl : Declaration) (state : State) (binding param : Binding) (address : Address)
     (localCell : Bool) (saved : Lists.Value)
     (found : program[id]? = some decl) (free : decl.free = [⟨binding, binding⟩])
     (formal : decl.signature.defaulted = [(param, .atom (.read (.bound binding)))])
-    (slot : state.slots binding = some (.captured address localCell))
+    (capture : captureName state ⟨binding, binding⟩ = .ok ⟨binding, address, localCell⟩)
     (read : state.bindingValue binding = .ok saved) :
     ExecExprs program available state (defaultOperands program id) (.ok [saved] state) ∧
       CreatesClosure program id [saved] state (.ok (.function state.heap.size) { state with
@@ -91,8 +91,32 @@ theorem default_and_capture_at_site (program : Program) (available : List Declar
       simpa [State.read, read] using (Lists.Eval.read (s := state) (ref := .bound binding))
     exact .cons (.atom trivial evaluated) .empty
   · have installs : decl.free.mapM (captureName state) = .ok [⟨binding, address, localCell⟩] := by
-      simp [free, captureName, slot, bind, Except.bind, pure, Except.pure]
+      simp [free, capture, bind, Except.bind, pure, Except.pure]
     simpa [formal] using (CreatesClosure.fresh (defaults := [saved]) found installs)
+
+theorem default_and_capture_at_site (program : Program) (available : List DeclarationId) (id : DeclarationId)
+    (decl : Declaration) (state : State) (binding param : Binding) (address : Address)
+    (localCell : Bool) (saved : Lists.Value)
+    (found : program[id]? = some decl) (free : decl.free = [⟨binding, binding⟩])
+    (formal : decl.signature.defaulted = [(param, .atom (.read (.bound binding)))])
+    (slot : state.slots binding = some (.captured address localCell))
+    (read : state.bindingValue binding = .ok saved) :
+    ExecExprs program available state (defaultOperands program id) (.ok [saved] state) ∧
+      CreatesClosure program id [saved] state (.ok (.function state.heap.size) { state with
+        heap := state.heap.push ⟨.function ⟨id, [⟨binding, address, localCell⟩], [(param, saved)]⟩, false⟩ }) :=
+  default_and_capture program available id decl state binding param address localCell saved found free formal
+    (by simp [captureName, slot]) read
+
+theorem default_and_owned_capture (program : Program) (available : List DeclarationId) (id : DeclarationId)
+    (decl : Declaration) (state : State) (binding param : Binding) (address : Address) (saved : Lists.Value)
+    (found : program[id]? = some decl) (free : decl.free = [⟨binding, binding⟩])
+    (formal : decl.signature.defaulted = [(param, .atom (.read (.bound binding)))])
+    (slot : state.slots binding = some (.owned address)) (read : state.bindingValue binding = .ok saved) :
+    ExecExprs program available state (defaultOperands program id) (.ok [saved] state) ∧
+      CreatesClosure program id [saved] state (.ok (.function state.heap.size) { state with
+        heap := state.heap.push ⟨.function ⟨id, [⟨binding, address, binding.scope == .local⟩], [(param, saved)]⟩, false⟩ }) :=
+  default_and_capture program available id decl state binding param address _ saved found free formal
+    (by simp [captureName, slot]) read
 
 theorem returned_child_iff (program : Program) (available : List DeclarationId)
     (id : DeclarationId) (state : State) (out : Outcome Flow) :

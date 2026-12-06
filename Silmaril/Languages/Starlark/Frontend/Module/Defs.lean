@@ -411,10 +411,64 @@ def lowerLambdaWith (positional : List LocatedParameter) (keywordOnly : Option L
   let value ← body ()
   return (.inr (.lambda header (placedExpr value)), calls ++ value.2)
 
-/-- Lambda bodies can stage comprehensions. Inside a comprehension's bound
-region in such a body, closure literals remain outside the profile: an
-escaping closure can observe whether generator cells are fresh on each
-visit or reused across visits. -/
+structure ReusedGeneratorSite where
+  outer : String
+  inner : String
+  first : CallOperand
+  second : CallOperand
+  filters : List CallOperand
+  parameters : List LocatedParameter
+  keywordOnly : Option LocatedKeywordOnly
+  kwargs : Option LocatedKeywordCollector
+  body : CallOperand
+
+private def withoutGroups : CallOperand → CallOperand
+  | .group _ operand => withoutGroups operand
+  | operand => operand
+
+private def ordinaryFilters : List (ComprehensionClause CallOperand) → Option (List CallOperand)
+  | [] => some []
+  | .filter test :: rest => (ordinaryFilters rest).map (test :: ·)
+  | .forIn .. :: _ => none
+
+/-- Recognize only a nested list site, with name binders and a directly
+yielded lambda. Unrelated comprehensions never select slot reuse. -/
+def reusedGeneratorSite? (head : ComprehensionHead CallOperand) (target : TargetPattern ⊕ CallOperand)
+    (iterable : CallOperand) (clauses : List (ComprehensionClause CallOperand)) : Option ReusedGeneratorSite := do
+  let .list nested := head | none
+  let .inl (.name _ outer) := target | none
+  let [] := clauses | none
+  let .comprehension _ (.list yield) (.inl (.name _ inner)) second innerClauses := withoutGroups nested | none
+  let .lambda _ parameters keywordOnly kwargs body := withoutGroups yield | none
+  let filters ← ordinaryFilters innerClauses
+  return ⟨outer, inner, iterable, second, filters, parameters, keywordOnly, kwargs, body⟩
+
+/-- Normalize the head and clauses in source order, leaving execution order
+to the ordinary staged loops. No staged defaults or bodies in the yielded lambda. -/
+def lowerReusedGenerator (site : ReusedGeneratorSite) : Except Diagnostic LoweredPlacement := do
+  let (header, headerCalls) ← lowerLambdaHeader site.parameters site.keywordOnly site.kwargs
+  let body ← lowerOperand site.body
+  let second ← lowerOperand site.second
+  let filters ← site.filters.mapM lowerOperand
+  let first ← lowerOperand site.first
+  return (.inr (.reusedGenerator ⟨site.outer, site.inner, first.expression, second.expression,
+    filters.map LoweredOperand.expression, header, body.expression⟩),
+    headerCalls ++ body.applications ++ second.applications ++ filters.flatMap LoweredOperand.applications ++ first.applications)
+
+/-- The shape gate supplies the two name binders, and this rule records the
+ordered successful lowering of its independent operand positions. -/
+inductive NormalizesReusedGenerator (site : ReusedGeneratorSite) : LoweredPlacement → Prop where
+  | emit {header headerCalls body second filters first} :
+      lowerLambdaHeader site.parameters site.keywordOnly site.kwargs = .ok (header, headerCalls) →
+      lowerOperand site.body = .ok body → lowerOperand site.second = .ok second →
+      site.filters.mapM lowerOperand = .ok filters → lowerOperand site.first = .ok first →
+      NormalizesReusedGenerator site (.inr (.reusedGenerator ⟨site.outer, site.inner, first.expression,
+        second.expression, filters.map LoweredOperand.expression, header, body.expression⟩),
+        headerCalls ++ body.applications ++ second.applications ++ filters.flatMap LoweredOperand.applications ++ first.applications)
+
+/-- Lambda bodies can stage comprehensions. Other closure literals in their
+bound regions stay outside the profile unless the nested reused site above
+recognizes them. -/
 inductive PlacementMode where
   | moduleExpr
   | lambdaBody
@@ -442,6 +496,9 @@ def lowerPlacementWith (mode : PlacementMode) : CallOperand → Except Diagnosti
       let error ← match lowerComprehension head target iterable clauses with
         | .ok (expr, applications) => return (.inr expr, applications)
         | .error error => pure error
+      if mode = .lambdaBody then
+        if let some site := reusedGeneratorSite? head target iterable clauses then
+          return ← lowerReusedGenerator site
       unless error.kind == .unsupported .comprehensionPosition || error.kind == .unsupported .lambda do throw error
       let head : ComprehensionHead LoweredPlacement ← match head with
         | .list element => pure (.list (← lowerPlacementWith mode.inGenerator element))

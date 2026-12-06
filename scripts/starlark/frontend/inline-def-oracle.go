@@ -57,7 +57,7 @@ func main() {
 				requireInline(err != nil && globals["f"] == nil, "%s: failed definition became visible", path)
 			case "arm_fault.star", "guard_fault.star", "loop_fault.star", "loop_iter_fault.star", "call_body_fault.star",
 				"inner_default_fault.star", "reenter.star", "corpus_float.star", "head_fault.star", "iterable_fault.star",
-				"mutation_guard.star":
+				"mutation_guard.star", "yield_default_fault.star":
 				requireInline(err != nil && globals["f"] != nil, "%s: reached fault lost the earlier definition", path)
 			case "inner_body_fault.star":
 				requireInline(err != nil && globals["f"] != nil && globals["child"] != nil,

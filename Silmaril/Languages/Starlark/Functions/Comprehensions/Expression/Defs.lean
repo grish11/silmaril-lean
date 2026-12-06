@@ -40,6 +40,18 @@ inductive Expression where
   /-- Allocate a linked declaration in the defining frame at this expression site. -/
   | closure (id : DeclarationId)
 
+/-- A visit owns its accumulator and cursor, but writes an existing slot. -/
+def reusedGeneratorVisit (inner : Binding) (iterable : Lowering.Expr)
+    (tail : Tail Expression Expression) : Expression :=
+  .listComprehension [] (.name inner) (.plain iterable) tail
+
+/-- Allocate both lexical slots once in the outer scope. Every visit to the
+inner site writes the same owned slot. -/
+def reusedGenerator (outer inner : Binding) (first second : Lowering.Expr)
+    (tail : Tail Expression Expression) : Expression :=
+  .listComprehension [outer, inner] (.name outer) (.plain first)
+    (.yield (reusedGeneratorVisit inner second tail))
+
 theorem sliceOperandSize {receiver start stop stride operand : Expression}
     (member : operand ∈ [receiver, start, stop, stride]) :
     sizeOf operand < sizeOf (Expression.slice receiver start stop stride) := by

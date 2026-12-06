@@ -67,6 +67,17 @@ structure LambdaSignature where
   varargs : Option String
   kwargs : Option String
 
+/-- One outer name generator and one nested name generator with optional
+filters and a directly yielded lambda. Each iterable and filter is ordinary. -/
+structure ReusedGenerator where
+  outer : String
+  inner : String
+  first : Lowering.Resolve.SourceExpr
+  second : Lowering.Resolve.SourceExpr
+  filters : List Lowering.Resolve.SourceExpr
+  header : LambdaSignature
+  body : Lowering.Resolve.SourceExpr
+
 /-- Normalized expression positions that admit comprehension plans. Quotation
 of the ordinary expression leaves continues to use the existing grammar. -/
 inductive CompExpr where
@@ -96,6 +107,7 @@ inductive CompExpr where
   | compare (op : Lists.ComparisonOp) (left right : CompExpr)
   | negate (operand : CompExpr)
   | lambda (signature : LambdaSignature) (body : CompExpr)
+  | reusedGenerator (site : ReusedGenerator)
 
 instance : Coe Lowering.Resolve.SourceExpr CompExpr := ⟨.plain⟩
 
@@ -170,6 +182,7 @@ inductive Error where
   | unsupportedLoopTarget
   | unsupportedAssignmentTarget
   | unsupportedComprehensionTarget
+  | reusedGeneratorScope
   deriving DecidableEq, Repr
 
 structure ResolvedModule where
@@ -319,6 +332,29 @@ def compileLambdaWith (parent : Context) (header : LambdaSignature)
   let ((value, reads), linked) ← compile (lambdaContext parent header) program
   let (declaration, reads) := finishLambda header signature defaultReads value reads
   return ((.closure linked.size, reads), linked.push declaration)
+
+/-- Resolve the first iterable before either generator shadows its name,
+and the second before the inner generator shadows its name. To reuse a
+single owned slot without renaming the ordinary resolver, reject a second
+iterable that would read a same-spelled *local* hidden by that slot. -/
+def compileReusedGenerator (context : Context) (site : ReusedGenerator) :
+    StateT Program (Except Error) (Comprehensions.Expression × List Binding) := do
+  if site.outer == site.inner then throw .reusedGeneratorScope
+  let (first, firstReads) ← readExpr context site.first
+  let outer := fileSlot site.outer
+  let inner := fileSlot site.inner
+  let outside := { context with locals := site.outer :: context.locals }
+  let inside := { outside with locals := site.inner :: outside.locals }
+  let (second, secondReads) ← readExpr outside site.second
+  if secondReads.contains inner then throw .reusedGeneratorScope
+  let filters ← site.filters.mapM (readExpr inside)
+  let (child, childReads) ← compileLambdaWith inside site.header fun frame => do
+    let (body, calls) ← readExpr frame site.body
+    return (.plain body, calls)
+  let tail := filters.foldr (fun test rest => .filter (.plain test.1) rest) (.yield child)
+  let body := Comprehensions.reusedGenerator outer inner first second tail
+  let reads := secondReads ++ (filters.flatMap Prod.snd ++ childReads).filter (· != inner)
+  return (body, firstReads ++ reads.filter (· != outer))
 
 private def compTarget :=
   resolveTarget fileSlot .unsupportedComprehensionTarget
@@ -543,6 +579,7 @@ private def compileCompExpr (context : Context) :
     return (.negate operand, reads)
   | .lambda header body =>
     compileLambdaWith context header (fun inner => compileCompExpr inner body)
+  | .reusedGenerator site => compileReusedGenerator context site
 termination_by expr => sizeOf expr
 decreasing_by all_goals first | assumption | (simp_wf <;> omega)
 
@@ -563,6 +600,11 @@ structure ResolvedPatternAssignment where
 def elaborateAssignmentRhs (context : Context) (rhs : CompExpr) :
     StateT Program (Except Error) (Comprehensions.Expression × List Binding) :=
   compileCompExpr context rhs
+
+theorem elaborateAssignmentRhs_reusedGenerator (context : Context) (site : ReusedGenerator) :
+    elaborateAssignmentRhs context (.reusedGenerator site) = compileReusedGenerator context site := by
+  unfold elaborateAssignmentRhs
+  rw [compileCompExpr.eq_def] <;> rfl
 
 theorem elaborateAssignmentRhs_lambda (context : Context) (header : LambdaSignature)
     (body : CompExpr) : elaborateAssignmentRhs context (.lambda header body) =

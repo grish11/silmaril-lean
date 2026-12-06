@@ -14,7 +14,7 @@ open Functions.Lowering.Resolve (Context)
 
 open Silmaril.Proofs.Languages.Starlark.Modules.Resolve.Lambda (links_iff parameter_resolves_local
   through_two_headers forwards_address default_and_capture_at_site returned_child_iff returned_child_defaultError
-  staged_lambda_return closure_ignores_body)
+  staged_lambda_return closure_ignores_body default_and_owned_capture)
 local notation "Expr" => Comprehensions.Expression
 
 /-- Linking a lambda adds one anonymous declaration after its body declarations
@@ -79,6 +79,19 @@ theorem lambdaDefaultAndCaptureAtSite (program : Program) (available : List Decl
         heap := state.heap.push ⟨.function ⟨id, [⟨binding, address, localCell⟩], [(param, saved)]⟩, false⟩ }) :=
   default_and_capture_at_site program available id decl state binding param address localCell saved
     found free formal slot read
+
+/-- For a yielded lambda with a one-read default, creation saves the item
+now while keeping the generator's address for later body reads. Subsequent
+`reusedGenerator_write` transitions update the address, not this default. -/
+theorem lambdaDefaultAndOwnedCaptureAtSite (program : Program) (available : List DeclarationId) (id : DeclarationId)
+    (decl : Declaration) (state : State) (binding param : Binding) (address : Address) (saved : Lists.Value)
+    (found : program[id]? = some decl) (free : decl.free = [⟨binding, binding⟩])
+    (formal : decl.signature.defaulted = [(param, .atom (.read (.bound binding)))])
+    (slot : state.slots binding = some (.owned address)) (read : state.bindingValue binding = .ok saved) :
+    ExecExprs program available state (defaultOperands program id) (.ok [saved] state) ∧
+      CreatesClosure program id [saved] state (.ok (.function state.heap.size) { state with
+        heap := state.heap.push ⟨.function ⟨id, [⟨binding, address, binding.scope == .local⟩], [(param, saved)]⟩, false⟩ }) :=
+  default_and_owned_capture program available id decl state binding param address saved found free formal slot read
 
 /-- A nested return follows the exact closure-expression outcome, and a
 failed creation never reaches the return operand. -/
