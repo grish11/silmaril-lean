@@ -219,8 +219,8 @@ private def minus (left right : Lists.Value) : Meaning Lists.Value := (ScalarOp.
   let .ok (.set fresh) final := minus (.set 0) (.set 1) prior | return false
   return fresh == 2 && final.heap[fresh]? == some ⟨.set [a, zero], false⟩ && final.iterators == prior.iterators)
 
--- Intersection and symmetric difference operators remain outside this profile.
-#guard ([.bitAnd, .bitXor] : List Silmaril.Languages.Starlark.BinaryOp).all (fun op =>
+-- Symmetric difference remains outside this profile.
+#guard ([.bitXor] : List Silmaril.Languages.Starlark.BinaryOp).all (fun op =>
   match (ScalarOp.binary op).apply [.set 0, .set 1] {} with
   | .error (.scalarOperation (.binaryType got)) reached => got == op && reached.heap.isEmpty
   | _ => false)

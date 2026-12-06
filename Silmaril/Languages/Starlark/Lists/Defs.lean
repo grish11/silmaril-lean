@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Lists.Core.Defs
 public import Silmaril.Languages.Starlark.Lists.PercentFormat.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Intersection.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Union.Defs
 
 @[expose] public section
@@ -26,6 +27,11 @@ def setPipeOperands : BinaryOp → List Value → Option (Address × Address)
   | .bitOr, [.set left, .set right] => some (left, right)
   | _, _ => none
 
+/-- Ordinary `&` reaches set intersection only on two exact set operands. -/
+def setAmpOperands : BinaryOp → List Value → Option (Address × Address)
+  | .bitAnd, [.set left, .set right] => some (left, right)
+  | _, _ => none
+
 /-- The heap expression route also admits sequence operations. Immutable
 sequence augmentation calls these same checked primitives after operand evaluation. -/
 def ScalarOp.apply : ScalarOp → List Value → Meaning Value
@@ -36,6 +42,7 @@ def ScalarOp.apply : ScalarOp → List Value → Meaning Value
     percentAt text.bytes right
   | .binary .bitOr, [.dict left, .dict right] => unionDict left right
   | .binary .bitOr, [.set left, .set right] => GoSet.unionAt left (some (.set right))
+  | .binary .bitAnd, [.set left, .set right] => GoSet.intersectionAt left (.set right)
   | .binary .sub, [.set left, .set right] => GoSet.differenceAt left (.set right)
   | .binary .add, [.string left, .string right] => do
     fromExcept (checkSequenceSize (left.utf8ByteSize + right.utf8ByteSize))

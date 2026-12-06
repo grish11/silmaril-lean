@@ -741,6 +741,27 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Ordinary set intersection
+
+Compare unchanged `left & right` sources for effect order, mixed type
+faults, reversed operands, right-hand representatives, and fresh results
+from frozen, active, and aliased operands. Integer `&` is a positive
+control. Host probes check stored float words in both orientations and
+label uncapped Go snapshots separately from checked-only refusal. Go's set
+`&=` is a wider control only.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetAmpChecks \
+  +Silmaril.Languages.Starlark.Lists.Thms +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_amp_dir="$starlark_unicode_check/set-amp"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetAmpFixtures.lean "$set_amp_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-amp-oracle.go" "$set_amp_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor

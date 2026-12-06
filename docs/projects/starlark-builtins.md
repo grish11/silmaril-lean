@@ -743,6 +743,28 @@ are checked-only; integer and dictionary dispatch, mixed-type refusal,
 set `|=`, other operators, keys and default provisioning are unchanged.
 [Operator correspondence](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#ordinary-set-union)
 
+### Ordinary set intersection (`left & right`)
+
+Pinned [binary `&`](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1069-L1081)
+dispatches to integer AND or to `Set.Intersection` on two exact sets. The
+operator and the bound method both acquire the right iterator and defer
+its retirement. [`Set.Intersection`](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1366-L1381)
+tests each yielded key against the left set and inserts the **right-hand**
+value on a hit, in right-hand order. For example, `set([1.0, -0.0]) &
+set([0, 1])` retains `[0, 1]`; reversing the operands retains
+`[1.0, -0.0]`. Neither input is edited, even if frozen, actively iterated,
+or aliased. Mixed types still fault after both operands run, left to right.
+
+The checked branch reuses the independent intersection rules and planner
+only after ordinary exact-set dispatch. It reads the right cell before the
+left, validates the left snapshot, then checks every right key, including
+misses. Each snapshot is capped at 1,024 members, which also bounds the
+result. There is no checked iterator acquisition: success appends one
+unfrozen set cell and preserves the frame; a fault adds no cell and keeps
+all reached operand effects. Integer `&`, set `&=`, other operators, keys,
+iterables and default provisioning are unchanged.
+[Operator correspondence](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#ordinary-set-intersection)
+
 ### Ordered set text
 
 Stock `str` and `repr`, percent `%s`/`%r`, and brace default/`!s`/`!r`
