@@ -29,6 +29,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     allocateReference createClosureWith applyDictionaryDisplay prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
     allocateFlatList applyFlatList invokeStockList invokeStockDict clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleNativeExpectation
     expectNativeException StockTypeCall ExplicitTypeNew checkFlatListReceiver prepareFlatListCall commitFlatListCall
+    readListSliceOperand evalListSliceChain
     allocateTrackedTuple evalAugmentWith evalTrackedTupleWith prepareAugment AugmentResult
     allocateListMembers applyListDisplay evalNestedListDisplayWith evalListDisplayItemWith prepareListMember)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
@@ -415,6 +416,44 @@ private theorem applyFlatList_project (heap : HeapTable)
   | ok contents =>
     exact congrArg (EStateM.Result.ok (ε := Failure) (Value.flatList ⟨heap.next, contents⟩))
       (allocate_project heap (.flatList ⟨heap.next, contents⟩))
+
+private theorem readListSliceOperand_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (operand : ListSlice.Input) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (readListSliceOperand preparation globals frame operand heap) =
+      readListSliceOperand Preparation.ordinary globals frame operand heap.project := by
+  cases operand with
+  | global name => exact withHeap_project heap _
+  | display items => exact applyFlatList_project heap (.ok items)
+  | slice name bounds => exact applyFlatList_project heap _
+
+private theorem listSliceCompare_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (left : Value) (rest : List ListSlice.Input) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (ListSlice.compareFrom
+      (readListSliceOperand preparation globals frame) (ListSlice.equal ∘ HeapTable.project) left rest heap) =
+      ListSlice.compareFrom (readListSliceOperand Preparation.ordinary globals frame) ListSlice.equal
+        left rest heap.project := by
+  induction rest generalizing heap left with
+  | nil => rfl
+  | cons next rest ih =>
+    simp only [ListSlice.compareFrom, ← readListSliceOperand_project]
+    cases readListSliceOperand preparation globals frame next heap with
+    | error => rfl
+    | ok right reached =>
+      simp only [Try.mapReached, Function.comp_apply]
+      cases ListSlice.equal reached.project left right with
+      | error => rfl
+      | ok same => cases same with
+        | false => rfl
+        | true => exact ih right reached
+
+theorem listSliceChain_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (plan : ListSlice.Chain) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (evalListSliceChain preparation globals frame plan heap) =
+      evalListSliceChain Preparation.ordinary globals frame plan heap.project := by
+  simp only [evalListSliceChain, ← readListSliceOperand_project]
+  cases readListSliceOperand preparation globals frame plan.first heap with
+  | error => rfl
+  | ok value reached => exact listSliceCompare_project globals frame value (plan.second :: plan.rest) reached
 
 private theorem invokeStockDict_project (heap : HeapTable) (arguments : List Value) :
     Try.mapReached HeapTable.project (invokeStockDict preparation heap some arguments) =
@@ -841,6 +880,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | ok values reached => exact applyListDisplay_project reached values
   | flatListDisplay items => exact applyFlatList_project heap _
   | textRsplit _ => exact applyFlatList_project heap _
+  | flatListSliceChain plan => exact listSliceChain_project globals frame plan heap
   | augment op left right =>
     have finiteHeap : preparation.project heap = heap.project := rfl
     have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl

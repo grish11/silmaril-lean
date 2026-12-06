@@ -2369,6 +2369,20 @@ def observeListTupleAssertion (space : Namespace) (context : CallContext)
       (⟨.error (.ofCall (collectorError space context reached.1 error)), [], none⟩, reached.1)
     | .error _ reached => (⟨.error .unsupported, [], none⟩, reached.1)
 
+def observeListSliceAssertion (space : Namespace) (context : CallContext)
+    (plan : Core.Closure.ListSlice.Chain) : Effect × Heap :=
+  match collectorSession? space context with
+  | none => (⟨.error .unsupported, [], none⟩, context.heap)
+  | some session =>
+    let frame : Core.Closure.Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+    let ops := Core.Closure.Executor.tryOperations session.globals
+    let action := Core.Closure.Try.Action.assert (TextAssertion.checkedTruth (.flatListSliceChain plan)) none
+    match Core.Closure.Try.step ops none (session.heap, frame) action with
+    | .ok () reached => (⟨.ok none, [], none⟩, reached.1)
+    | .error (.defined error) reached =>
+      (⟨.error (.ofCall (collectorError space context reached.1 error)), [], none⟩, reached.1)
+    | .error _ reached => (⟨.error .unsupported, [], none⟩, reached.1)
+
 def settleTryCall (before : TryReached) (space : Namespace) (recordEscape : Bool)
     (item : Effect) (heap : Heap) (recordTuple := false) : ExceptionalTry.Outcome TryReached ModuleFailure :=
   let (item, heap) := finishGlobalWrites space (item, heap)
@@ -2683,6 +2697,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .augAssign name op right trackTuple => observeAugmentedAssignment space context name op right trackTuple
   | .textAssertion (.assertion test (some (.listPairTuple left right))) =>
     observeListTupleAssertion space context test left right
+  | .textAssertion (.assertion (.flatListSliceChain plan) none) => observeListSliceAssertion space context plan
   | .textAssertion plan => observeTextAssertion space context.heap plan
   | .sequenceUnpack plan => finishGlobalWrites space (observeTopLevelUnpack space context plan)
   | .itemMutation operation => finishGlobalWrites space (observeItemMutation space context operation)

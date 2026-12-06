@@ -8,6 +8,7 @@ public import Silmaril.Languages.Python.Core.Closure.Try.Finally.Defs
 public import Silmaril.Languages.Python.Core.Closure.TupleEquality.Defs
 public import Silmaril.Languages.Python.Core.ExecText.Defs
 public import Silmaril.Languages.Python.Core.Text.Rsplit.Defs
+public import Silmaril.Languages.Python.Core.Closure.ListSlice.Defs
 public import Silmaril.Languages.Python.Core.Text.Slice.Defs
 
 /-! # Stepping fixed positional Python closure bodies -/
@@ -104,6 +105,7 @@ inductive Operand (layout : Layout) where
   | textIndex (receiver : Core.Text) (index : Int)
   | textPartition (reverse : Bool) (receiver : Core.Text) (separator : Operand layout)
   | textRsplit (plan : Core.Text.Rsplit.Plan)
+  | flatListSliceChain (plan : ListSlice.Chain)
   | stockEquality (negated : Bool) (left right : Operand layout)
   | shortCircuit (isOr : Bool) (left right : Operand layout)
   | listPairTuple (left right : Operand layout)
@@ -1922,6 +1924,24 @@ def commitFlatListCall {H : Type} (ops : Preparation H) (heap : H) (method : Fla
     | .ok _ reached => .ok .none reached
     | .error failure reached => .error failure reached
 
+def readListSliceOperand {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    (frame : Frame layout) (operand : ListSlice.Input) (heap : H) : EStateM.Result Failure H Value :=
+  match operand with
+  | .global name => readHeap ops ((NameRead.global name).evalIn globals · frame) heap
+  | .display items => allocateFlatList ops heap items
+  | .slice name bounds =>
+    let view := ops.project heap
+    let contents := ((NameRead.global name).evalIn globals view frame).bind (ListSlice.prepare view · bounds)
+    applyFlatList ops heap contents
+
+def evalListSliceChain {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
+    (plan : ListSlice.Chain) (heap : H) : EStateM.Result Failure H Value :=
+  match readListSliceOperand ops globals frame plan.first heap with
+  | .error failure reached => .error failure reached
+  | .ok left reached =>
+    ListSlice.compareFrom (readListSliceOperand ops globals frame) (ListSlice.equal ∘ ops.project)
+      left (plan.second :: plan.rest) reached
+
 def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout) :
     Operand layout → EStateM Failure H Value
   | .preparedCall callee arguments => evalPreparedCall ops globals frame callee arguments
@@ -1950,6 +1970,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let argument ← separator.evalWith ops globals frame
     readHeap ops (fun heap => callTextPartition heap receiver reverse argument)
   | .textRsplit plan => fun heap => applyFlatList ops heap (prepareTextRsplit plan)
+  | .flatListSliceChain plan => evalListSliceChain ops globals frame plan
   | .stockEquality negated left right => do
     let lhs ← left.evalWith ops globals frame
     let rhs ← right.evalWith ops globals frame
@@ -2478,6 +2499,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | textRsplit (heap : Heap) (plan : Core.Text.Rsplit.Plan) :
       EvaluatesIn globals frame heap (.textRsplit plan)
         (applyFlatList Preparation.ordinary heap (prepareTextRsplit plan))
+  | flatListSliceChain (heap : Heap) (plan : ListSlice.Chain) :
+      EvaluatesIn globals frame heap (.flatListSliceChain plan)
+        (evalListSliceChain Preparation.ordinary globals frame plan heap)
   | stockEquality (heap : Heap) (negated : Bool) (left right : Operand layout) :
       EvaluatesIn globals frame heap (.stockEquality negated left right)
         ((do

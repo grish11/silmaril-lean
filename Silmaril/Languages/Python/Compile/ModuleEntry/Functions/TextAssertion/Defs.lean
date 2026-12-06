@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.DecimalLiteral.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Dictionary.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TextSlice.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ListSlice.Defs
 public import Silmaril.Languages.Python.Core.Closure.Executor.Defs
 
 /-! # Checked stock text assertions and direct partition calls -/
@@ -235,6 +236,8 @@ inductive Translation (scope : Scope) : Stmt → Plan → Prop where
       (condition : AndTests scope terms test) (first : ListMember scope left lhs) (second : ListMember scope right rhs) :
       Translation scope (.assert_ (.booleanOp .and_ terms) (some (.tuple [left, right])))
         (.assertion test (some (.listPairTuple lhs rhs)))
+  | listSliceChain {source plan} (checked : ListSlice.Translation scope source plan) :
+      Translation scope (.assert_ source none) (.assertion (.flatListSliceChain plan) none)
   | rsplitDiscard {source plan} (checked : rsplitPlan? source = some plan) :
       Translation scope (.expression source) (.discard (.textRsplit plan))
   | partitionDiscard {source call} (checked : Expression scope source call)
@@ -264,6 +267,12 @@ def rsplitAssertion? (scope : Scope) : (statement : Stmt) → Option {plan // Tr
     match checked : rsplitPlan? source with
     | none => none
     | some plan => some ⟨.discard (.textRsplit plan), .rsplitDiscard checked⟩
+  | _ => none
+
+def listSliceAssertion? (scope : Scope) : (statement : Stmt) → Option {plan // Translation scope statement plan}
+  | .assert_ source none => do
+    let checked ← ListSlice.check? scope source
+    return ⟨.assertion (.flatListSliceChain checked.val) none, .listSliceChain checked.property⟩
   | _ => none
 
 def listTupleMessage? (scope : Scope) : (statement : Stmt) → Option {plan // Translation scope statement plan}

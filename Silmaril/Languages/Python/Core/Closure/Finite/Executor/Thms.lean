@@ -7,7 +7,7 @@ public section
 
 namespace Silmaril.Languages.Python.Core.Closure.Finite.Executor
 
-open Closure.Executor (Event GlobalLookup)
+open Closure.Executor (Event GlobalLookup Preparation evalListSliceChain)
 open Semantics.Operational
 
 /-- The explicit frame witness, result and reached writes agree in the two
@@ -18,6 +18,14 @@ theorem invokeStockExecWith_project (heap : HeapTable) (callerBuiltins : Option 
         (Closure.Executor.invokeStockExecWith preparation heap callerBuiltins some arguments) =
       Closure.Executor.invokeStockExecWith .ordinary heap.project callerBuiltins some arguments :=
   Proofs.Languages.Python.Core.Closure.Finite.Executor.invokeStockExecWith_project heap callerBuiltins arguments
+
+/-- The finite executor projects the complete chain, including any lists
+allocated before a false comparison or error. -/
+theorem listSliceChain_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (plan : Closure.ListSlice.Chain) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (evalListSliceChain preparation globals frame plan heap) =
+      evalListSliceChain Preparation.ordinary globals frame plan heap.project :=
+  Proofs.Languages.Python.Core.Closure.Finite.Executor.listSliceChain_project globals frame plan heap
 
 /-- The finite split operand projects both its fresh list and the reached
 heap on an empty-separator error. -/

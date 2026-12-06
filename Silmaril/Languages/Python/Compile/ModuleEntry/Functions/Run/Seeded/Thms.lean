@@ -25,6 +25,12 @@ open Core.Closure (Function Heap)
 open Core.Module (ListHeap ListObject)
 open Core.Closure.Executor (Fault labelledIn)
 
+/-- No other assertion is redirected to the checked list-slice runner. -/
+theorem effect_listSliceAssertion {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (plan : Core.Closure.ListSlice.Chain) :
+    effect (scope := scope) space context (.textAssertion (.assertion (.flatListSliceChain plan) none)) =
+      observeListSliceAssertion space context plan := rfl
+
 /-- Dispatch the checked assertion with captured-frame lookup and no call. -/
 theorem effect_listTupleAssertion {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (test left right : TextAssertion.Input) :
