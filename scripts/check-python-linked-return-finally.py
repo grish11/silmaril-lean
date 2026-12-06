@@ -31,7 +31,8 @@ CONTROLS = {
     'undefined_fast_local_not_repaired_by_cleanup': 'x=3\ndef f():\n    global marker\n    try:\n        return x\n    finally:\n        x=8\n        marker=x\nf()\n',
     'cleanup_reraise_reads_active_error': 'def f():\n    global marker\n    try:\n        return absent_body\n    finally:\n        marker=8\n        raise\nf()\n',
     'cleanup_reraise_without_active_error': 'def f():\n    global marker\n    try:\n        return 5\n    finally:\n        marker=8\n        raise\nf()\n',
-    'refuse_model_fault': 'x=(1,2)\nmarker=0\ndef f():\n    global marker\n    try:\n        assert x == 0\n    finally:\n        marker=8\n        return 7\nf()\n',
+    'rhs_before_attribute_fault': 'def f():\n    global marker\n    try:\n        x=1\n        x.newattr=absent_rhs\n    finally:\n        marker=8\nf()\n',
+    'refuse_model_fault': 'marker=0\ndef f():\n    global marker\n    try:\n        marker=4\n        x=1\n        x.newattr=0\n    finally:\n        marker=8\n        return 7\nf()\n',
     'refuse_unchecked_dead_tail': 'def f():\n    try:\n        return 5\n        arbitrary_call()\n    finally:\n        pass\n',
     'refuse_unchecked_nested_finally': 'def f():\n    try:\n        try:\n            return 5\n        finally:\n            pass\n    finally:\n        pass\n',
     'cutoff_in_cleanup': 'marker=0\ndef f():\n    global marker\n    try:\n        marker=4\n        return marker\n    finally:\n        marker=8\n        marker=9\nassert f() == 4\ntail=1\n',
@@ -122,8 +123,8 @@ def check(report):
         assert not row['heap']['writes'], tag
         if tag == 'refuse_model_fault':
             assert cp['error'] is None and cp['globals']['marker'] == 8, tag
-            assert 'unsupportedEqualityOperands' in reached['completion'] and 'directCallFault' in row['seeded'], tag
-            assert row['globals']['marker'] == reached['globals']['marker'] == 0 and not row['receipts'], tag
+            assert 'unsupportedStockAttributeStore' in reached['completion'] and 'directCallFault' in row['seeded'], tag
+            assert row['globals']['marker'] == reached['globals']['marker'] == 4 and not row['receipts'], tag
             continue
         assert reached['globals'] == cp['globals'], tag
         if tag == 'cutoff_in_cleanup':

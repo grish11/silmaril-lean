@@ -46,6 +46,15 @@ theorem keep_pending_after_store (ops : Operations layout first operand read)
       .ok (.inr (.inCleanup pending tail)) (put reached name value) := by
   simp [advance, Cursor.actions, Cursor.resume, read]
 
+theorem body_error_enters_cleanup (reached : first) (error : RuntimeError)
+    (body cleanup : List (Step layout operand)) :
+    onFailure (.inBody body cleanup) reached (.defined error) =
+      .ok (.inr (.inCleanup (.error error) cleanup)) reached := rfl
+
+theorem cleanup_error_replaces (reached : first) (error : RuntimeError) (pending : Completion)
+    (cleanup : List (Step layout operand)) :
+    onFailure (.inCleanup pending cleanup) reached (.defined error) = .error (.defined error) reached := rfl
+
 theorem fault_not_cleanup (cursor : Cursor layout operand) (reached : first) (fault : Failure)
     (outside : ∀ error, fault ≠ .defined error) : onFailure cursor reached fault = .error fault reached := by
   cases fault <;> simp_all [onFailure]
