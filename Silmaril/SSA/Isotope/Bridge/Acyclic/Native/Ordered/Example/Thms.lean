@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.Isotope.Bridge.Acyclic.Native.Ordered.Example.Defs
 public import Silmaril.SSA.Isotope.Bridge.Acyclic.Native.Ordered.Thms
+public import Silmaril.SSA.Isotope.Bridge.Acyclic.Native.Ordered.Replay.Defs
 import Silmaril.Proofs.SSA.Isotope.Bridge.Acyclic.Native.Ordered.Example
 
 /-! # Regression: native ordered validity at a written acyclic λSSA endpoint
@@ -24,9 +25,15 @@ endpoints (`Code.endpoint`).
 - **`endpoint_swap_not`**: testing `g(a)` instead of `g(y)` after the reply is
   not natively valid, for any labels.
 
-The comparison is semantic at the native endpoints; the derivations behind it
-are LetCase refinements of the compiled code (no native λSSA refinement
-derivation is claimed).
+**Native syntactic replay** (`CodeLe`, `Native.Ordered.Replay`) on the same
+written code:
+- **`codeT_codeLe_iff`**: `CodeLe (codeT l m) (codeT l' m')` holds exactly when
+  the labels are ordered. The derivation (`←`) is native: two operand steps at
+  the written request positions inside the joins and cases, reflexivity
+  elsewhere; underivability (`→`) is by soundness (`CodeLe.sound`) and
+  `endpoint_iff`;
+- **`codeT_codeLe_strict`**: `lo < hi` is natively derivable one way only;
+- **`codeT_codeLe_swap_not`**: the swapped key is not natively derivable.
 -/
 
 public section
@@ -60,6 +67,17 @@ theorem endpoint_strict (m : Lv) :
     Valid (codeT .lo m).endpoint.typed (codeT .hi m).endpoint.typed ∧
       ¬ Valid (codeT .hi m).endpoint.typed (codeT .lo m).endpoint.typed :=
   endpoint_strict_proof m
+
+theorem codeT_codeLe_iff (l l' m m' : Lv) :
+    CodeLe (codeT l m) (codeT l' m') ↔ l ≤ l' ∧ m ≤ m' :=
+  codeT_codeLe_iff_proof l l' m m'
+
+theorem codeT_codeLe_strict (m : Lv) :
+    CodeLe (codeT .lo m) (codeT .hi m) ∧ ¬ CodeLe (codeT .hi m) (codeT .lo m) :=
+  codeT_codeLe_strict_proof m
+
+theorem codeT_codeLe_swap_not (l m l' m' : Lv) : ¬ CodeLe (codeT l m) (codeTA l' m') :=
+  codeT_codeLe_swap_not_proof l m l' m'
 
 theorem endpoint_swap_not (l m l' m' : Lv) :
     ¬ Valid (codeT l m).endpoint.typed (codeTA l' m').endpoint.typed :=
