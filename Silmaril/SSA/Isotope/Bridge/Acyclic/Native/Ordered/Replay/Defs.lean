@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.SSA.Isotope.Bridge.Acyclic.Syntactic.Defs
-public import Silmaril.SSA.Isotope.Bridge.Acyclic.Positional.Capture.Native.Defs
+public import Silmaril.SSA.Isotope.Bridge.Acyclic.Native.PureReplay.Defs
 public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTest.Defs
 
 /-! # Native ordered replay on written structured λSSA
@@ -17,9 +17,10 @@ requests with labels in preorders `P k`, `abort`) at the purity test
   context, reflexively and transitively;
 - `CodeLe c d` on written code: the typed native contextual and transitive
   closure of
-  - **native equational replay** (`replay`): the existing captured replay
-    closure `ReplayEqv TEff.pure` between the literal guarded embeddings
-    `c.guardedSSA 0` and `d.guardedSSA 0` at the single exit `[A]`;
+  - **native equational replay** (`replay`): native replay with pure β
+    (`PureReplayEqv TEff.pure`: the captured replay seed and β for certified
+    pure operands) between the literal guarded embeddings `c.guardedSSA 0`
+    and `d.guardedSSA 0` at the single exit `[A]`;
   - operand steps (`OpLe`) at returned operands, `let` and `let₂` operands and
     case scrutinees;
   - monotonicity in every structured position (`let₁`, `let₂`, `case`
@@ -66,7 +67,7 @@ inductive CodeLe : {n : Nat} → {β : BoundCtx (Ty α) n} → {A : Ty α} →
     Code Σ' β A → Code Σ' β A → Prop
   | refl {n : Nat} {β : BoundCtx (Ty α) n} {A : Ty α} (c : Code Σ' β A) : CodeLe c c
   | replay {n : Nat} {β : BoundCtx (Ty α) n} {A : Ty α} {c d : Code Σ' β A}
-      (h : Positional.Capture.ReplayEqv TEff.pure β.toList (c.guardedSSA 0) (d.guardedSSA 0) [A]) :
+      (h : PureReplayEqv TEff.pure β.toList (c.guardedSSA 0) (d.guardedSSA 0) [A]) :
       CodeLe c d
   | br {n : Nat} {β : BoundCtx (Ty α) n} {A : Ty α} {a a' : Operand Σ' β A} (h : OpLe a.1 a'.1) :
       CodeLe (.br a) (.br a')

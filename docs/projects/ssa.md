@@ -5041,17 +5041,30 @@ The continuation cannot jump back to its own label.
        transitive closure of native `ReplayEqv` on the guarded embeddings,
        the oriented request-label step on operands (`OpLe`), and congruence
        at every structured position. `CodeLe.sound` gives native ordered
-       validity. The label law, `let`, `case` branches and `let₂` bodies
-       replay unconditionally; equations and the `op`, `inl`, `inr`, `case`
-       scrutinee and `let₂` scrutinee congruences replay under
-       `PureLetBetaReplay TEff.pure` (A-normal equations through the
-       existing reifier replay). On the regression's written CFG, `CodeLe`
-       holds exactly for ordered labels. Still open for completeness:
-       `PureLetBetaReplay TEff.pure` for `TSig` (native pure let-β, which
-       carries test insertion and pruning); the second-component `pair`
-       congruence (closure under renaming); `abort` congruence and empty
-       sequencing in `ReplayEqv`; the native round trip of written code to
-       its compiled rendering in `ReplayEqv`. Also open: multi-exit
+       validity. Native pure β
+       ([`Native.PureReplay`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/PureReplay/Thms.lean)):
+       `ReplaySeed`'s let β is value β, and its existing pure discharge needs
+       constructor values at every input (atom-free) and no pure
+       instructions, so it does not apply to `TSig`. `PureReplayEqv` adds the
+       narrowly typed native seed `PureBeta.Step` (`let x = a in r ⟶ r[a/x]`
+       for a typed pure operand, any region body), sound at every coherent
+       model whose pure instructions are value maps (by `Tm.Pure.denotes_map`
+       and `RegionDenotes.substValue`, no compiled premise). It discharges
+       the reified pure let-β frame for every signature (`pure_let_beta`), so
+       every LetCase equation replays natively (`reify_equiv_pure`). With
+       `CodeLe` over `PureReplayEqv`, the label law, equations, and the `op`,
+       `inl`, `inr`, `let`, `case` (scrutinee and branches) and `let₂`
+       (scrutinee and body) congruences replay unconditionally. On the
+       regression's written CFG, `CodeLe` holds exactly for ordered labels.
+       Independent native derivations
+       ([`PureReplay.Example`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/PureReplay/Example/Thms.lean)):
+       sharing `g(a)` across a request continuation is one pure β step;
+       pruning a repeated `test(g(a))` across a request is pure β, case
+       extensionality (`caseValue`), `caseInl`/`caseInr`, `letValue` and pure
+       β, giving native ordered validity both ways. Still open for
+       completeness: the second-component `pair` congruence (closure under
+       renaming); `abort` congruence and empty sequencing; the native round
+       trip of written code to its compiled rendering. Also open: multi-exit
        endpoints; other signatures and purity tests.
        Operational reflection of flat RTL tables is separate work.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))

@@ -76,6 +76,25 @@ theorem reify_equiv_of_pureLetBeta (beta : PureLetBetaReplay (Ψ := Φ) (α := �
     ReplayEqv pe β.toList ((Code.ofLetCase da).guardedSSA 0) ((Code.ofLetCase db).guardedSSA 0) [A] :=
   reify_equiv_proof beta da db eq
 
+/-- **The same in any contextual extension of the replay seed**: the only
+additional root obligation is pure let β in that extension. -/
+theorem reify_equiv_in {RS : VCtx (Ty α) → Region Φ → Region Φ → LCtx (Ty α) → Prop}
+    [ContainsReplay RS pe] (beta : PureLetBetaReplayIn pe RS)
+    {a b : LetCase.LocallyNameless.Tm Empty Φ d} {A : Ty α}
+    (da : Derivation Φ Γ₀ β a A) (db : Derivation Φ Γ₀ β b A) (eq : Equiv pe Γ₀ β a b A) :
+    Region.Paper.Extension.Eqv RS β.toList ((Code.ofLetCase da).guardedSSA 0)
+      ((Code.ofLetCase db).guardedSSA 0) [A] :=
+  reify_equiv_proof beta da db eq
+
+/-- A returned `let` binds its producer once at region level (unary return
+fusion), in any contextual extension of the replay seed. -/
+theorem returnOnce_let_split {RS : VCtx (Ty α) → Region Φ → Region Φ → LCtx (Ty α) → Prop}
+    [ContainsReplay RS pe] {Γ : VCtx (Ty α)} {a : LambdaSSA.Tm Φ} {b : LambdaSSA.Tm Φ} {A B : Ty α}
+    (ha : LambdaSSA.Tm.HasType Γ a A) (hb : LambdaSSA.Tm.HasType (A :: Γ) b B) :
+    Region.Paper.Extension.Eqv RS Γ (Region.Paper.RetainedLet.returnOnce (.let₁ a b))
+      (.let₁ a (Region.Paper.RetainedLet.returnOnce b)) [B] :=
+  split_let (pe := pe) ha hb
+
 variable (p : Table Φ β L n) (q : Table Φ β L m) (hp : p.check = true) (hq : q.check = true)
   (i : Fin (n + 1)) (j : Fin (m + 1)) (a : Operand Φ β (p.types i)) (b : Operand Φ β (q.types j))
 

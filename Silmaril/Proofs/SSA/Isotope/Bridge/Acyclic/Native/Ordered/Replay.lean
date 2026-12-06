@@ -4,6 +4,7 @@ public import Silmaril.SSA.Isotope.Bridge.Acyclic.Native.Ordered.Replay.Defs
 public import Silmaril.SSA.Isotope.Bridge.Acyclic.Native.Ordered.Thms
 public import Silmaril.SSA.Isotope.Bridge.Acyclic.Positional.Capture.Native.Thms
 public import Silmaril.SSA.Isotope.Bridge.Acyclic.Positional.Capture.Native.Comparison.Thms
+public import Silmaril.SSA.Isotope.Bridge.Acyclic.Native.PureReplay.Thms
 public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.BranchNormalization.Thms
 public import Silmaril.SSA.Isotope.LambdaSSA.Categorical.Coherence.FreeCodes.Thms
 
@@ -79,7 +80,7 @@ theorem opLe_refine {n : Nat} {a a' : LTm Σ' n} (h : OpLe a a') :
 validity of the endpoints: both sides have the same native arrow in every
 model (`ReplayEqv.sound`, after `denoteRegion_bindBranchArguments`). -/
 theorem replay_orderedRegionValidity {n : Nat} {β : BoundCtx (Ty α) n} {A : Ty α} {c d : Code Σ' β A}
-    (h : Positional.Capture.ReplayEqv TEff.pure β.toList (c.guardedSSA 0) (d.guardedSSA 0) [A]) :
+    (h : PureReplayEqv TEff.pure β.toList (c.guardedSSA 0) (d.guardedSSA 0) [A]) :
     Morphism.SSAIter.OrderedRegionValidity TEff.pure R (L := fun _ : Fin 1 => A) c.endpoint.typed
       d.endpoint.typed := by
   intro V C _ _ _ _ _ _ _ _ _ _ _ _ J _ _ M _ ord laws coh shared pure sound
@@ -90,7 +91,7 @@ theorem replay_orderedRegionValidity {n : Nat} {β : BoundCtx (Ty α) n} {A : Ty
   have hd := d.toSSA_hasType (L := [A]) (exit := 0) rfl
   have e1 := Region.denoteRegion_bindBranchArguments J M hu hc
   have e2 := Region.denoteRegion_bindBranchArguments J M hu hd
-  have e3 := Positional.Capture.ReplayEqv.sound J M shared h hc.bindBranchArguments.hasType
+  have e3 := PureReplayEqv.sound J M shared pure h hc.bindBranchArguments.hasType
     hd.bindBranchArguments.hasType
   exact le_of_eq (e1.trans (e3.trans e2.symm))
 
@@ -121,15 +122,14 @@ theorem codeLe_of_label {k : K} {p q : P k} (hpq : p ≤ q) {t : LTm Σ' n} {A :
   cases d₂
   exact CodeLe.br (OpLe.label t hpq)
 
-/-- **Equations replay natively** under the native pure let-β obligation. -/
-theorem codeLe_of_equiv (beta : Positional.Capture.PureLetBetaReplay (Ψ := Σ') (α := α) TEff.pure)
+/-- **Equations replay natively**, through native replay with pure β. -/
+theorem codeLe_of_equiv
     {a b : LTm Σ' n} {A : Ty α} (da : Derivation Σ' Γ₀ β a A) (db : Derivation Σ' Γ₀ β b A)
     (h : Equiv TEff.pure Γ₀ β a b A) : CodeLe (Code.ofLetCase da) (Code.ofLetCase db) :=
-  CodeLe.replay (Positional.Capture.reify_equiv_of_pureLetBeta beta da db h)
+  CodeLe.replay (reify_equiv_pure da db h)
 
-/-- A bound computation's refinement replays through equations to `let`, under
-the native pure let-β obligation. -/
-theorem codeLe_of_bind (beta : Positional.Capture.PureLetBetaReplay (Ψ := Σ') (α := α) TEff.pure)
+/-- A bound computation's refinement replays through equations to `let`. -/
+theorem codeLe_of_bind
     {t t' a a' : LTm Σ' n} {Kt : LTm Σ' (n + 1)} {X A : Ty α}
     (dt : Derivation Σ' Γ₀ β t A) (dt' : Derivation Σ' Γ₀ β t' A)
     (da : Derivation Σ' Γ₀ β a X) (da' : Derivation Σ' Γ₀ β a' X)
@@ -137,8 +137,8 @@ theorem codeLe_of_bind (beta : Positional.Capture.PureLetBetaReplay (Ψ := Σ') 
     (ht : Equiv TEff.pure Γ₀ β t (.let₁ a Kt) A) (ht' : Equiv TEff.pure Γ₀ β t' (.let₁ a' Kt) A)
     (h : CodeLe (Code.ofLetCase da) (Code.ofLetCase da')) :
     CodeLe (Code.ofLetCase dt) (Code.ofLetCase dt') :=
-  (codeLe_of_equiv beta dt (.let₁ da dK) ht).trans
-    ((CodeLe.join h (.refl _)).trans (codeLe_of_equiv beta (.let₁ da' dK) dt' ht'.symm))
+  (codeLe_of_equiv dt (.let₁ da dK) ht).trans
+    ((CodeLe.join h (.refl _)).trans (codeLe_of_equiv (.let₁ da' dK) dt' ht'.symm))
 
 omit [∀ k, Preorder (P k)] in
 /-- An operation's operand: `f(a) = let x = a in f(x)`. -/
@@ -198,56 +198,51 @@ theorem codeLe_of_let₂_body {e : LTm Σ' n} {c c' : LTm Σ' (n + 2)} {X Y A : 
     CodeLe (Code.ofLetCase (.let₂ de dc)) (Code.ofLetCase (.let₂ de dc')) :=
   CodeLe.let₂ (OpLe.refl e) hc
 
-/-- An operation's operand replays, under the native pure let-β obligation. -/
-theorem codeLe_of_op (beta : Positional.Capture.PureLetBetaReplay (Ψ := Σ') (α := α) TEff.pure)
-    (f : Σ') {a a' : LTm Σ' n}
+/-- An operation's operand replays. -/
+theorem codeLe_of_op (f : Σ') {a a' : LTm Σ' n}
     (da : Derivation Σ' Γ₀ β a (instrSrc (τ := Ty α) f)) (da' : Derivation Σ' Γ₀ β a' (instrSrc (τ := Ty α) f))
     (h : CodeLe (Code.ofLetCase da) (Code.ofLetCase da')) :
     CodeLe (Code.ofLetCase (.op (f := f) da)) (Code.ofLetCase (.op (f := f) da')) :=
-  codeLe_of_bind beta (.op da) (.op da') da da' (.op (f := f) .bv) (op_bind_equiv f da.toHasType)
+  codeLe_of_bind (.op da) (.op da') da da' (.op (f := f) .bv) (op_bind_equiv f da.toHasType)
     (op_bind_equiv f da'.toHasType) h
 
-/-- A left injection's payload replays, under the native pure let-β obligation. -/
-theorem codeLe_of_inl (beta : Positional.Capture.PureLetBetaReplay (Ψ := Σ') (α := α) TEff.pure)
-    {a a' : LTm Σ' n} {X Y : Ty α}
+/-- A left injection's payload replays. -/
+theorem codeLe_of_inl {a a' : LTm Σ' n} {X Y : Ty α}
     (da : Derivation Σ' Γ₀ β a X) (da' : Derivation Σ' Γ₀ β a' X)
     (h : CodeLe (Code.ofLetCase da) (Code.ofLetCase da')) :
     CodeLe (Code.ofLetCase (.inl (B := Y) da)) (Code.ofLetCase (.inl (B := Y) da')) :=
-  codeLe_of_bind beta (.inl da) (.inl da') da da' (.inl .bv) (inl_bind_equiv da.toHasType)
+  codeLe_of_bind (.inl da) (.inl da') da da' (.inl .bv) (inl_bind_equiv da.toHasType)
     (inl_bind_equiv da'.toHasType) h
 
-/-- A right injection's payload replays, under the native pure let-β obligation. -/
-theorem codeLe_of_inr (beta : Positional.Capture.PureLetBetaReplay (Ψ := Σ') (α := α) TEff.pure)
-    {b b' : LTm Σ' n} {X Y : Ty α}
+/-- A right injection's payload replays. -/
+theorem codeLe_of_inr {b b' : LTm Σ' n} {X Y : Ty α}
     (db : Derivation Σ' Γ₀ β b Y) (db' : Derivation Σ' Γ₀ β b' Y)
     (h : CodeLe (Code.ofLetCase db) (Code.ofLetCase db')) :
     CodeLe (Code.ofLetCase (.inr (A := X) db)) (Code.ofLetCase (.inr (A := X) db')) :=
-  codeLe_of_bind beta (.inr db) (.inr db') db db' (.inr .bv) (inr_bind_equiv db.toHasType)
+  codeLe_of_bind (.inr db) (.inr db') db db' (.inr .bv) (inr_bind_equiv db.toHasType)
     (inr_bind_equiv db'.toHasType) h
 
-/-- A `case` scrutinee replays, under the native pure let-β obligation. -/
-theorem codeLe_of_case_scrutinee (beta : Positional.Capture.PureLetBetaReplay (Ψ := Σ') (α := α) TEff.pure)
-    {e e' : LTm Σ' n} {l r : LTm Σ' (n + 1)} {X Y A : Ty α}
+/-- A `case` scrutinee replays. -/
+theorem codeLe_of_case_scrutinee {e e' : LTm Σ' n} {l r : LTm Σ' (n + 1)} {X Y A : Ty α}
     (de : Derivation Σ' Γ₀ β e (.coprod X Y)) (de' : Derivation Σ' Γ₀ β e' (.coprod X Y))
     (dl : Derivation Σ' Γ₀ (β.snoc X) l A) (dr : Derivation Σ' Γ₀ (β.snoc Y) r A)
     (h : CodeLe (Code.ofLetCase de) (Code.ofLetCase de')) :
     CodeLe (Code.ofLetCase (.case de dl dr)) (Code.ofLetCase (.case de' dl dr)) := by
   have hv : HasType Σ' Γ₀ (β.snoc (.coprod X Y)) (.bv 0) (.coprod X Y) := .bv
   obtain ⟨dK⟩ := Derivation.ofHasType (HasType.case hv dl.toHasType.underBinder dr.toHasType.underBinder)
-  exact codeLe_of_bind beta (.case de dl dr) (.case de' dl dr) de de' dK
+  exact codeLe_of_bind (.case de dl dr) (.case de' dl dr) de de' dK
     (Equiv.bindCase de.toHasType dl.toHasType dr.toHasType)
     (Equiv.bindCase de'.toHasType dl.toHasType dr.toHasType) h
 
-/-- A `let₂` scrutinee replays, under the native pure let-β obligation. -/
-theorem codeLe_of_let₂_scrutinee (beta : Positional.Capture.PureLetBetaReplay (Ψ := Σ') (α := α) TEff.pure)
-    {e e' : LTm Σ' n} {c : LTm Σ' (n + 2)} {X Y A : Ty α}
+/-- A `let₂` scrutinee replays. -/
+theorem codeLe_of_let₂_scrutinee {e e' : LTm Σ' n} {c : LTm Σ' (n + 2)} {X Y A : Ty α}
     (de : Derivation Σ' Γ₀ β e (.product X Y)) (de' : Derivation Σ' Γ₀ β e' (.product X Y))
     (dc : Derivation Σ' Γ₀ ((β.snoc X).snoc Y) c A)
     (h : CodeLe (Code.ofLetCase de) (Code.ofLetCase de')) :
     CodeLe (Code.ofLetCase (.let₂ de dc)) (Code.ofLetCase (.let₂ de' dc)) := by
   have hv : HasType Σ' Γ₀ (β.snoc (.product X Y)) (.bv 0) (.product X Y) := .bv
   obtain ⟨dK⟩ := Derivation.ofHasType (HasType.let₂ hv dc.toHasType.underTwoBinders)
-  exact codeLe_of_bind beta (.let₂ de dc) (.let₂ de' dc) de de' dK
+  exact codeLe_of_bind (.let₂ de dc) (.let₂ de' dc) de de' dK
     (Equiv.bindPair de.toHasType dc.toHasType) (Equiv.bindPair de'.toHasType dc.toHasType) h
 
 end Silmaril.Isotope.LambdaSSA.Acyclic.Native
