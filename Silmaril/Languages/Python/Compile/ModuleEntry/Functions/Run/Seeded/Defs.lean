@@ -1654,6 +1654,16 @@ def observeCapturedNativeCall (space : Namespace) (context : CallContext)
     let result := Core.Module.SeededCall.invokeObserved callee values
     (acceptObservation destination name result context.heap, context.heap)
 
+def boundedLinkedTextActuals? : List Core.Module.Functions.Operand → Bool
+  | [.literal (.text first), .literal (.text second)] =>
+    decide (first.points.length ≤ 128 ∧ second.points.length ≤ 128)
+  | _ => false
+
+def linkedTextEquality? : String → List Argument → Bool
+  | "___assertEqual", [.call _ inputs, .scalar (.literal (.int _))]
+  | "___assertEqual", [.call _ inputs, .scalar (.literal .none)] => boundedLinkedTextActuals? inputs
+  | _, _ => false
+
 /-- Select discarded equality with a nullary named or checked list item
 actual and an integer literal, or a `keys()` actual and a bounded text set. -/
 def capturedNestedEquality? : Core.Module.Functions.Destination → String → List Argument → Bool
@@ -1693,7 +1703,8 @@ def capturedMutatedListEquality? (space : Namespace) (context : CallContext) :
 def capturedNestedRoute? (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument) : Bool :=
   capturedNestedEquality? destination name arguments || capturedSavedOverride? space context destination name arguments ||
-    capturedMutatedListEquality? space context destination name arguments
+    capturedMutatedListEquality? space context destination name arguments ||
+    (destination matches .discard) && linkedTextEquality? name arguments
 
 /-- This callback bridge permits only direct linked calls, simple operand
 reads, closure construction and ordered stores. No admitted step changes
@@ -1704,10 +1715,61 @@ def capturedCallbackOperand {layout : Core.Closure.Layout} : Core.Closure.Execut
   | .binaryInt _ left right => capturedCallbackOperand left && capturedCallbackOperand right
   | _ => false
 
-def capturedCallbackStep (globals : Core.Closure.Executor.GlobalLookup) : Core.Closure.Executor.State → Bool
+def linkedCursorOperand {layout : Core.Closure.Layout} : Core.Closure.Executor.Operand layout → Bool
+  | .literal _ | .read _ | .readGlobal _ | .augmentName .. => true
+  | .stockEquality _ (.read _) (.read _) => true
+  | _ => false
+
+mutual
+  def linkedCursorSteps {layout : Core.Closure.Layout} :
+      List (Core.Closure.Try.Finally.Step layout (Core.Closure.Executor.Operand layout)) → Bool
+    | [] => true
+    | step :: rest => linkedCursorAtom step && linkedCursorSteps rest
+  termination_by source => sizeOf source
+
+  def linkedCursorAtom {layout : Core.Closure.Layout} :
+      Core.Closure.Try.Finally.Step layout (Core.Closure.Executor.Operand layout) → Bool
+    | .action (.store _ value) | .ret value => linkedCursorOperand value
+    | .branch value yes no => linkedCursorOperand value && linkedCursorSteps yes && linkedCursorSteps no
+    | .each _ value false body otherwise => linkedCursorOperand value && linkedCursorSteps body && linkedCursorSteps otherwise
+    | .protect body cleanup => linkedCursorSteps body && linkedCursorSteps cleanup
+    | .break_ | .continue_ => true
+    | _ => false
+  termination_by source => sizeOf source
+end
+
+def linkedTextCursor {layout : Core.Closure.Layout} :
+    Core.Closure.Try.Finally.Cursor layout (Core.Closure.Executor.Operand layout) → Bool
+  | .inBody body cleanup => linkedCursorSteps body && linkedCursorSteps cleanup
+  | .inCleanup _ body => linkedCursorSteps body
+  | .forBody _ _ body otherwise actions outer =>
+    linkedCursorSteps body && linkedCursorSteps otherwise && linkedCursorSteps actions && linkedTextCursor outer
+  | .forNext _ _ body otherwise outer => linkedCursorSteps body && linkedCursorSteps otherwise && linkedTextCursor outer
+  | .protectedBody body cleanup outer => linkedCursorSteps body && linkedCursorSteps cleanup && linkedTextCursor outer
+  | .protectedCleanup _ body outer => linkedCursorSteps body && linkedTextCursor outer
+  | .unwind _ outer => linkedTextCursor outer
+  | _ => false
+
+def linkedTextCode {layout : Core.Closure.Layout} : Core.Closure.Executor.Body layout → Bool
+  | .store _ value rest => linkedCursorOperand value && linkedTextCode rest
+  | .tryFinally cursor (.ret result) =>
+    linkedCursorOperand result && linkedTextCursor cursor &&
+      (cursor.actions.any fun | .each .. => true | _ => false)
+  | _ => false
+
+def CallContext.acceptsLinkedText (context : CallContext) (closure : Function)
+    (inputs : List Core.Module.Functions.Operand) : Bool :=
+  boundedLinkedTextActuals? inputs && context.acceptsPublishedCall closure 2 &&
+    (match Core.Closure.Dispatch.resolve context.table closure.code with
+    | .ok definition => linkedTextCode definition.body
+    | .error _ => false)
+
+def capturedCallbackStep (globals : Core.Closure.Executor.GlobalLookup) (linkedText : Bool) :
+    Core.Closure.Executor.State → Bool
   | .running heap frame body _ =>
     match body with
     | .ret operand | .store _ operand _ | .storeGlobal _ operand _ => capturedCallbackOperand operand
+    | .tryFinally cursor (.ret value) => linkedText && linkedCursorOperand value && linkedTextCursor cursor
     | .invoke callee arguments continuation =>
       let linked := match callee with
         | .literal (.function _) => true
@@ -1734,16 +1796,17 @@ def capturedCallbackError (space : Namespace) (object : Core.Module.Dictionary.O
 step is stopped before execution, keeping the reached heap and withholding a
 settled receipt. The overlay is applied by the ordinary global reader. -/
 def runCapturedCallback (space : Namespace) (object : Core.Module.Dictionary.Object)
-    (table : Core.Closure.Executor.CodeTable) : Nat → Core.Closure.Executor.State → Except ModuleFailure CallObservation × Heap
+    (table : Core.Closure.Executor.CodeTable) (linkedText : Bool) :
+    Nat → Core.Closure.Executor.State → Except ModuleFailure CallObservation × Heap
   | 0, state => observeDirectCallWith (capturedCallbackError space object) state
   | fuel + 1, state =>
     let heap := match state with
       | .running heap .. | .delivering heap .. | .receiving heap .. | .finished heap .. | .faulted heap .. => heap
     let read := capturedNativeRead space heap object
     let globals name := (read name).toOption.bind ordinaryValue?
-    if !capturedCallbackStep globals state then (.error .unsupported, heap)
+    if !capturedCallbackStep globals linkedText state then (.error .unsupported, heap)
     else match Core.Closure.Executor.advanceIn table globals state with
-      | some (_, next) => runCapturedCallback space object table fuel next
+      | some (_, next) => runCapturedCallback space object table linkedText fuel next
       | none => observeDirectCallWith (capturedCallbackError space object) state
 
 def observeCapturedNamedActual (space : Namespace) (context : CallContext)
@@ -1755,6 +1818,7 @@ def observeCapturedNamedActual (space : Namespace) (context : CallContext)
   | .ok callee =>
     let values := inputs.mapM fun
       | .literal (.int value) => some (.int value : Value)
+      | .literal (.text value) => if boundedLinkedTextActuals? inputs then some (.text value) else none
       | _ => none
     match values with
     | none => (.error .unsupported, [], context.heap)
@@ -1762,13 +1826,14 @@ def observeCapturedNamedActual (space : Namespace) (context : CallContext)
       | .function closure =>
         let ordinary :=
           (inputs.isEmpty && context.acceptsPublishedCall closure) ||
-            (allowEscaped && context.acceptsEscapedArgument closure inputs.length)
+            (allowEscaped && context.acceptsLinkedText closure inputs) ||
+            (allowEscaped && !boundedLinkedTextActuals? inputs && context.acceptsEscapedArgument closure inputs.length)
         let operands := if ordinary then some inputs else prepareSavedPositionals? context closure values
         match operands with
         | none => (.error .unsupported, context.heap)
         | some operands =>
           let invocation := (callbackSession space context.heap).prepareCall .discard (.literal (.function closure)) operands
-          runCapturedCallback space object context.table context.fuel invocation.state
+          runCapturedCallback space object context.table (boundedLinkedTextActuals? inputs) context.fuel invocation.state
       | .int _ | .bool _ | .text _ | .none =>
         (.ok (Core.Module.SeededCall.invokeObserved callee values), context.heap)
       | _ => (.error .unsupported, context.heap)
@@ -1788,6 +1853,17 @@ def settleCapturedNested (context : CallContext) (name : String) (callee : Value
       let effect := acceptObservation .discard name result residual
       ({ effect with calls := calls ++ later ++ effect.calls }, residual)
 
+/-- Exhaustion can produce the exact `None` singleton. Only this selected
+linked-call bridge compares that returned singleton with a literal `None`;
+other value pairs and live non-helper descriptors retain normal dispatch. -/
+def settleLinkedText (context : CallContext) (name : String) (callee : Value) (second : Argument)
+    (first : Except ModuleFailure Value × List CallEvent × Heap) : Effect × Heap :=
+  match callee, second, first with
+  | .helper .assertEqual, .scalar (.literal .none), (.ok .none, calls, heap) =>
+    let effect := acceptObservation .discard name ⟨.ok .none, none⟩ heap
+    ({ effect with calls := calls ++ effect.calls }, heap)
+  | _, _, _ => settleCapturedNested context name callee second first
+
 /-- The outer lookup precedes even preparation of the nested arguments. -/
 def observeCapturedNestedEquality (space : Namespace) (context : CallContext)
     (object : Core.Module.Dictionary.Object) (name : String) (arguments : List Argument) : Effect × Heap :=
@@ -1798,8 +1874,9 @@ def observeCapturedNestedEquality (space : Namespace) (context : CallContext)
     if !capturedNestedRoute? space context .discard name arguments then (⟨.error .unsupported, [], none⟩, context.heap)
     else match arguments with
     | [.call inner inputs, second] =>
-      settleCapturedNested context name callee second
-        (observeCapturedNamedActual space context object inner inputs (allowsEscapedArgument .discard callee))
+      let first := observeCapturedNamedActual space context object inner inputs (allowsEscapedArgument .discard callee)
+      if boundedLinkedTextActuals? inputs then settleLinkedText context name callee second first
+      else settleCapturedNested context name callee second first
     | [.listIntIndex receiver index, second] =>
       let checked := observeListIntIndex (applyGlobalWrites space context.heap) context receiver index
       settleCapturedNested context name callee second (checked, [], context.heap)
@@ -1816,6 +1893,16 @@ def observeCapturedNestedEquality (space : Namespace) (context : CallContext)
         (observeAttributeArgument ⟨[(receiver, value)], []⟩ context false attr [])
     | _ => (⟨.error .unsupported, [], none⟩, context.heap)
 
+def observeLinkedTextActual (space : Namespace) (context : CallContext) (name : String)
+    (inputs : List Core.Module.Functions.Operand) : Except ModuleFailure Value × List CallEvent × Heap :=
+  match (applyGlobalWrites space context.heap).lookupGlobal name with
+  | none => (.error (.raised (.runtime (.nameError name))), [], context.heap)
+  | some (.function closure) =>
+    if context.acceptsLinkedText closure inputs then
+      argumentObservation name (observeDirectCall space (ordinaryCall space context closure inputs))
+    else (.error .unsupported, [], context.heap)
+  | _ => (.error .unsupported, [], context.heap)
+
 /-- The captured adapters run only at checked sites. The noncaptured saved
 helper bridge and other nested shapes retain their original routes. -/
 def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
@@ -1830,7 +1917,13 @@ def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
   | none => (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap)
   | some callee =>
     let fallback := fun _ : Unit => observeRemainingCallIn space context destination name callee [] arguments
-    match destination, arguments with
+    if context.frameBuiltins = none ∧ (destination matches .discard) = true ∧
+        callee = .helper .assertEqual ∧ linkedTextEquality? name arguments = true then
+      match arguments with
+      | [.call inner inputs, second] =>
+        settleLinkedText context name callee second (observeLinkedTextActual space context inner inputs)
+      | _ => fallback ()
+    else match destination, arguments with
     | .discard, [.call inner inputs, .scalar (.literal (.int expected))] =>
       if callee = .helper .assertEqual ∧ context.frameBuiltins = none ∧ savedHelperInputs inputs = true then
         settleSavedHelperArgument space context name callee (.literal (.int expected))

@@ -1102,6 +1102,7 @@ theorem observeModuleNestedCallIn_other {space : Namespace} {context : CallConte
     (found : space.lookupGlobal outer = some callee)
     (notCaptured : context.frameBuiltins.filter (fun _ => capturedNestedRoute? space context .discard outer
       [.call inner arguments, .scalar (.literal (.int expected))]) = none)
+    (notLinked : boundedLinkedTextActuals? arguments = false)
     (outside : ¬ (callee = .helper .assertEqual ∧ context.frameBuiltins = none ∧ savedHelperInputs arguments = true)) :
     observeModuleNestedCallIn space context .discard outer [.call inner arguments, .scalar (.literal (.int expected))] =
       observeNestedCallIn space context .discard outer [.call inner arguments, .scalar (.literal (.int expected))] := by
@@ -1110,7 +1111,9 @@ theorem observeModuleNestedCallIn_other {space : Namespace} {context : CallConte
     cases context.frameBuiltins <;> rfl
   unfold observeModuleNestedCallIn
   rw [noReciprocal, notCaptured]
-  simp [observeNestedCallIn, found, outside]
+  have notLinkedSite : linkedTextEquality? outer [.call inner arguments, .scalar (.literal (.int expected))] = false := by
+    by_cases name : outer = "___assertEqual" <;> simp [name, linkedTextEquality?, notLinked]
+  simp [observeNestedCallIn, found, outside, notLinkedSite]
 
 theorem observeModuleNestedCallIn_savedHelper {space : Namespace} {context : CallContext}
     {outer inner : String} {arguments : List Core.Module.Functions.Operand} {expected : Int}
@@ -1119,7 +1122,16 @@ theorem observeModuleNestedCallIn_savedHelper {space : Namespace} {context : Cal
     observeModuleNestedCallIn space context .discard outer [.call inner arguments, .scalar (.literal (.int expected))] =
       settleSavedHelperArgument space context outer (.helper .assertEqual) (.literal (.int expected))
         (observeSavedHelperArgument space context inner arguments) := by
-  simp [observeModuleNestedCallIn, found, ambient, within]
+  have notLinked : boundedLinkedTextActuals? arguments = false := by
+    cases arguments with
+    | nil => rfl
+    | cons first rest =>
+      cases rest with
+      | nil => simp [boundedLinkedTextActuals?]
+      | cons second tail => simp [savedHelperInputs] at within
+  have notLinkedSite : linkedTextEquality? outer [.call inner arguments, .scalar (.literal (.int expected))] = false := by
+    by_cases name : outer = "___assertEqual" <;> simp [name, linkedTextEquality?, notLinked]
+  simp [observeModuleNestedCallIn, found, ambient, within, notLinkedSite]
 
 /-- The module commits the writes from the actual settled or faulted inner
 heap through its existing observation boundary. -/

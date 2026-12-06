@@ -59,6 +59,7 @@ inductive Expr (layout : Core.Closure.Layout) where
   | tuple (items : List (TupleItem layout))
   /-- A checked return display whose result retains its fresh heap identity. -/
   | freshTuple (items : List (TupleItem layout))
+  | loopList (items : List Int)
   | call (callee : Expr layout) (arguments : List (Expr layout))
   deriving Repr
 
@@ -981,22 +982,87 @@ def linkedAugment? : Source.BinaryOperator → Option IntegerAugment
   | .sub => some .sub
   | _ => none
 
-inductive FinallySuite (scope : Scope) : List Source.Stmt → List (FinallyStep (frameLayout scope)) → Prop where
-  | done : FinallySuite scope [] []
-  | step {statement rest actions next} (checked : TrySuite scope [statement] actions)
-      (tail : FinallySuite scope rest next) :
-      FinallySuite scope (statement :: rest) (actions.map Core.Closure.Try.Finally.Step.action ++ next)
-  | globalStore {statement name source rest value next} (assignment : Assignment statement name source)
-      (declared : scope.access name = some .declaredGlobal) (translated : ExprTranslation scope source value)
-      (tail : FinallySuite scope rest next) :
-      FinallySuite scope (statement :: rest) (.storeGlobal name value :: next)
-  | ret {source rest value} (read : ExprTranslation scope source value) (dead : rest.all deadAssertion = true) :
-      FinallySuite scope (.return_ (some source) :: rest) [.ret value]
-  | retNone {rest} (dead : rest.all deadAssertion = true) :
-      FinallySuite scope (.return_ none :: rest) [.ret .none]
+def loopList? (elements : List Source.Expr) : Option (List Int) :=
+  if elements.length ≤ 8 then elements.mapM Compile.ModuleEntry.integerLiteral? else none
 
-def finallySuite (scope : Scope) (allowGlobals : Bool) :
-    (source : List Source.Stmt) → Except Error {actions // FinallySuite scope source actions}
+inductive ForSource (scope : Scope) : Source.Expr → Expr (frameLayout scope) → Bool → Prop where
+  | name {name value} (read : ExprTranslation scope (.name name) value) : ForSource scope (.name name) value false
+  | text {points value} (read : ExprTranslation scope (.text points) value) : ForSource scope (.text points) value false
+  | tuple {items values} (bounded : items.length ≤ 8) (checked : TupleItemsTranslation scope items values) :
+      ForSource scope (.tuple items) (.freshTuple values) false
+  | list {elements items} (checked : loopList? elements = some items) :
+      ForSource scope (.list_ elements) (.loopList items) true
+
+def forSource (scope : Scope) (allowGlobals : Bool) :
+    (source : Source.Expr) → Except Error {input : Expr (frameLayout scope) × Bool // ForSource scope source input.1 input.2}
+  | .name name => (lowerExprWith scope allowGlobals (.name name)).map fun item => ⟨(item.val, false), .name item.property⟩
+  | .text points => (lowerExprWith scope allowGlobals (.text points)).map fun item => ⟨(item.val, false), .text item.property⟩
+  | .tuple items =>
+    if bounded : items.length ≤ 8 then (lowerTupleItems scope allowGlobals items).map fun checked =>
+      ⟨(.freshTuple checked.val, false), .tuple bounded checked.property⟩
+    else .error .bodyShape
+  | .list_ elements => match checked : loopList? elements with
+    | some items => .ok ⟨(.loopList items, true), .list checked⟩
+    | none => .error .bodyShape
+  | _ => .error .bodyShape
+
+inductive BranchTest (scope : Scope) : Source.Expr → Expr (frameLayout scope) → Prop where
+  | boolean (value : Bool) : BranchTest scope (.boolean value) (.boolean value)
+  | equal {left right value} (read : ExprTranslation scope (.comparison (.name left) [(.eq, .name right)]) value) :
+      BranchTest scope (.comparison (.name left) [(.eq, .name right)]) value
+
+def branchTest (scope : Scope) (allowGlobals : Bool) :
+    (source : Source.Expr) → Except Error {input // BranchTest scope source input}
+  | .boolean value => .ok ⟨.boolean value, .boolean value⟩
+  | .comparison (.name left) [(.eq, .name right)] =>
+    (lowerExprWith scope allowGlobals (.comparison (.name left) [(.eq, .name right)])).map fun item =>
+      ⟨item.val, .equal item.property⟩
+  | _ => .error .bodyShape
+
+inductive FinallySuiteAt (scope : Scope) : Nat → List Source.Stmt → List (FinallyStep (frameLayout scope)) → Prop where
+  | done {depth} : FinallySuiteAt scope depth [] []
+  | step {depth statement rest actions next} (checked : TrySuite scope [statement] actions)
+      (tail : FinallySuiteAt scope depth rest next) :
+      FinallySuiteAt scope depth (statement :: rest) (actions.map Core.Closure.Try.Finally.Step.action ++ next)
+  | globalStore {depth statement name source rest value next} (assignment : Assignment statement name source)
+      (declared : scope.access name = some .declaredGlobal) (translated : ExprTranslation scope source value)
+      (tail : FinallySuiteAt scope depth rest next) :
+      FinallySuiteAt scope depth (statement :: rest) (.storeGlobal name value :: next)
+  | storeNone {depth name slot rest next} (target : SlotTranslation scope name slot)
+      (tail : FinallySuiteAt scope depth rest next) :
+      FinallySuiteAt scope depth (.assignTargets [.name name] .none_ :: rest) (.action (.store slot .none) :: next)
+  | augment {depth name op source slot operation value rest next} (target : SlotTranslation scope name slot)
+      (checked : linkedAugment? op = some operation) (argument : TupleIndexKey scope source value)
+      (tail : FinallySuiteAt scope depth rest next) :
+      FinallySuiteAt scope depth (.augAssign name op source :: rest)
+        (.action (.store slot (.augmentName operation (.read slot) value)) :: next)
+  | ret {depth source rest value} (read : ExprTranslation scope source value) (dead : rest.all deadAssertion = true) :
+      FinallySuiteAt scope depth (.return_ (some source) :: rest) [.ret value]
+  | retNone {depth rest} (dead : rest.all deadAssertion = true) :
+      FinallySuiteAt scope depth (.return_ none :: rest) [.ret .none]
+  | branch {depth source body otherwise rest test yes no next}
+      (checked : BranchTest scope source test) (first : FinallySuiteAt scope depth body yes)
+      (second : FinallySuiteAt scope depth otherwise no) (tail : FinallySuiteAt scope depth rest next) :
+      FinallySuiteAt scope depth (.if_ source body otherwise :: rest) (.branch test yes no :: next)
+  | each {depth name source body otherwise rest slot value fresh items exhausted next}
+      (bounded : depth < 2) (target : SlotTranslation scope name slot) (read : ForSource scope source value fresh)
+      (iteration : FinallySuiteAt scope (depth + 1) body items)
+      (normal : FinallySuiteAt scope depth otherwise exhausted) (tail : FinallySuiteAt scope depth rest next) :
+      FinallySuiteAt scope depth (.for_ (.name name) source body otherwise :: rest)
+        (.each slot value fresh items exhausted :: next)
+  | protect {depth body cleanup rest first final next} (live : 0 < depth) (nonempty : cleanup.isEmpty = false)
+      (checked : FinallySuiteAt scope depth body first) (always : FinallySuiteAt scope depth cleanup final)
+      (tail : FinallySuiteAt scope depth rest next) :
+      FinallySuiteAt scope depth (.try_ body [] [] cleanup :: rest) (.protect first final :: next)
+  | break_ {depth rest next} (live : 0 < depth) (tail : FinallySuiteAt scope depth rest next) :
+      FinallySuiteAt scope depth (.break_ :: rest) (.break_ :: next)
+  | continue_ {depth rest next} (live : 0 < depth) (tail : FinallySuiteAt scope depth rest next) :
+      FinallySuiteAt scope depth (.continue_ :: rest) (.continue_ :: next)
+
+abbrev FinallySuite (scope : Scope) := FinallySuiteAt scope 0
+
+def finallySuiteAt (scope : Scope) (allowGlobals : Bool) (depth : Nat) :
+    (source : List Source.Stmt) → Except Error {actions // FinallySuiteAt scope depth source actions}
   | [] => .ok ⟨[], .done⟩
   | .return_ (some source) :: rest => do
     let value ← lowerExprWith scope allowGlobals source
@@ -1005,15 +1071,66 @@ def finallySuite (scope : Scope) (allowGlobals : Bool) :
     else throw .bodyShape
   | .return_ none :: rest =>
     if dead : rest.all deadAssertion = true then .ok ⟨[.ret .none], .retNone dead⟩ else .error .bodyShape
+  | .break_ :: rest => do
+    if live : 0 < depth then
+      let tail ← finallySuiteAt scope allowGlobals depth rest
+      return ⟨.break_ :: tail.val, .break_ live tail.property⟩
+    else throw .bodyShape
+  | .continue_ :: rest => do
+    if live : 0 < depth then
+      let tail ← finallySuiteAt scope allowGlobals depth rest
+      return ⟨.continue_ :: tail.val, .continue_ live tail.property⟩
+    else throw .bodyShape
+  | .if_ source body otherwise :: rest => do
+    let test ← branchTest scope allowGlobals source
+    let yes ← finallySuiteAt scope allowGlobals depth body
+    let no ← finallySuiteAt scope allowGlobals depth otherwise
+    let tail ← finallySuiteAt scope allowGlobals depth rest
+    return ⟨.branch test.val yes.val no.val :: tail.val,
+      .branch test.property yes.property no.property tail.property⟩
+  | .for_ (.name name) source body otherwise :: rest => do
+    if bounded : depth < 2 then
+      let target ← lowerSlot scope name
+      let input ← forSource scope allowGlobals source
+      let code ← finallySuiteAt scope allowGlobals (depth+1) body
+      let exhausted ← finallySuiteAt scope allowGlobals depth otherwise
+      let tail ← finallySuiteAt scope allowGlobals depth rest
+      return ⟨.each target.val input.val.1 input.val.2 code.val exhausted.val :: tail.val,
+        .each bounded target.property input.property code.property exhausted.property tail.property⟩
+    else throw .bodyShape
+  | .try_ body [] [] cleanup :: rest => do
+    if checked : 0 < depth ∧ cleanup.isEmpty = false then
+      let first ← finallySuiteAt scope allowGlobals depth body
+      let final ← finallySuiteAt scope allowGlobals depth cleanup
+      let tail ← finallySuiteAt scope allowGlobals depth rest
+      return ⟨.protect first.val final.val :: tail.val,
+        .protect checked.1 checked.2 first.property final.property tail.property⟩
+    else throw .bodyShape
+  | .assignTargets [.name name] .none_ :: rest => do
+    let target ← lowerSlot scope name
+    let tail ← finallySuiteAt scope allowGlobals depth rest
+    return ⟨.action (.store target.val .none) :: tail.val, .storeNone target.property tail.property⟩
+  | .augAssign name op source :: rest => do
+    let target ← lowerSlot scope name
+    match checked : linkedAugment? op with
+    | none => throw .bodyShape
+    | some operation =>
+      let value ← lowerTupleIndexKey scope allowGlobals source
+      let tail ← finallySuiteAt scope allowGlobals depth rest
+      return ⟨.action (.store target.val (.augmentName operation (.read target.val) value.val)) :: tail.val,
+        .augment target.property checked value.property tail.property⟩
   | statement :: rest => do
     if let some ⟨(name, source), assignment⟩ := assignment? statement then
       if declared : allowGlobals = true ∧ scope.access name = some .declaredGlobal then
         let value ← lowerExprWith scope allowGlobals source
-        let tail ← finallySuite scope allowGlobals rest
+        let tail ← finallySuiteAt scope allowGlobals depth rest
         return ⟨.storeGlobal name value.val :: tail.val, .globalStore assignment declared.2 value.property tail.property⟩
     let checked ← trySuite scope allowGlobals [statement]
-    let tail ← finallySuite scope allowGlobals rest
+    let tail ← finallySuiteAt scope allowGlobals depth rest
     return ⟨checked.val.map Core.Closure.Try.Finally.Step.action ++ tail.val, .step checked.property tail.property⟩
+termination_by source => sizeOf source
+
+def finallySuite (scope : Scope) (allowGlobals : Bool) := finallySuiteAt scope allowGlobals 0
 
 /-- The cursor fallback is needed only for the witnessed `else` with a
 return. Ordinary straight-line handlers keep their existing lowering. -/
@@ -1112,6 +1229,10 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       (protectedSuite : TrySuite tree.scope body first) (checkedHandlers : TryHandlers tree.scope handlers arms)
       (normalSuite : TrySuite tree.scope otherwise normal) (tail : Translation tree index rest next) :
       Translation tree index (.try_ body handlers otherwise [] :: rest) (.tryExcept ⟨first, arms, normal⟩ next)
+  | forLoop {tree index target source body otherwise first rest next}
+      (checked : FinallySuite tree.scope [.for_ target source body otherwise] first)
+      (tail : Translation tree index rest next) :
+      Translation tree index (.for_ target source body otherwise :: rest) (.tryFinally first [] next)
   | tryFinally {tree index body cleanup first final rest next}
       (hasCleanup : cleanup.isEmpty = false) (protectedSuite : FinallySuite tree.scope body first)
       (cleanupSuite : FinallySuite tree.scope cleanup final) (tail : Translation tree index rest next) :
@@ -1204,6 +1325,10 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
     (ordinary : tree.scope.context.containsYield = false) (childIndex : Nat) :
     (body : List Source.Stmt) →
     Except Error {target // Translation tree childIndex body target}
+  | .for_ target source body otherwise :: rest => do
+    let first ← finallySuite tree.scope allowGlobals [.for_ target source body otherwise]
+    let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+    return ⟨.tryFinally first.val [] tail.val, .forLoop first.property tail.property⟩
   | [.return_ (some value)] => do
     if let some terminal := terminalLambda? tree.scope allowGlobals value then
       let ⟨(declaration, body, arguments), shape⟩ ← terminal
