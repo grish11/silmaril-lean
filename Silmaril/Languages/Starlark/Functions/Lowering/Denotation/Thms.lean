@@ -149,9 +149,7 @@ theorem exec_augmentNameExpr_iff_denoteExpr (program : Program) (available : Lis
     (op : AugmentedOp) (target : Binding) (rhs : Expr) (state : State) (out : Outcome Flow) :
     Exec program available state (.augmentNameExpr op target rhs) out ↔
       (Outcome.resume (state.read (.bound target)) fun previous next =>
-        Outcome.resume (denoteExpr program available rhs next) fun value next =>
-          Outcome.resume (applyAugmented op previous value next) fun result next =>
-            .ok .next (next.write target result)) = out := by
+        finishNameAugment true op target previous (denoteExpr program available rhs next)) = out := by
   rw [exec_iff_denoteBody, denoteBody]
 
 /-- A successful test selects one body in its resulting state. Errors propagate with their state. -/

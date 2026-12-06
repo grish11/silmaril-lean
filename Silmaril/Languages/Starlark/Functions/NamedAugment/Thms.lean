@@ -1,0 +1,36 @@
+module
+
+public import Silmaril.Languages.Starlark.Functions.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Union.Operational.Defs
+import Silmaril.Proofs.Languages.Starlark.Functions.NamedAugment
+
+public section
+
+namespace Silmaril.Languages.Starlark.Functions
+
+open Lists
+open Lists.Iteration (Flow)
+
+/-- The independent continuation rules agree on the entire reached outcome. -/
+theorem finishesNameAugment_iff (named : Bool) (op : AugmentedOp) (target : Binding)
+    (previous : Lists.Value) (rhs : Outcome Lists.Value) (out : Outcome Flow) :
+    FinishesNameAugment named op target previous rhs out ↔ finishNameAugment named op target previous rhs = out :=
+  Proofs.Languages.Starlark.Functions.finishesNameAugment_iff named op target previous rhs out
+
+/-- A successful set `|=` appends one fresh mutable set, then does just the
+lexical write. In particular, an owned slot can change its binding cell,
+but neither operand's set cell is edited. -/
+theorem nameUnion_success_iff (target : Binding) (left right : Address) (reached final : State) :
+    finishNameAugment true .bitOr target (.set left) (.ok (.set right) reached) = .ok .next final ↔
+      ∃ members, GoSet.PlansUnion reached.heap left (some (.set right)) (.ok members) ∧
+        final = ({ reached with heap := reached.heap.push ⟨.set members, false⟩ } : State).write
+          target (.set reached.heap.size) :=
+  Proofs.Languages.Starlark.Functions.nameUnion_success_iff target left right reached final
+
+/-- A refused set union never writes the target or rolls back RHS effects. -/
+theorem nameUnion_error_keeps_reached {target : Binding} {left right : Address} {reached final : State}
+    {error : Error} (failed : finishNameAugment true .bitOr target (.set left) (.ok (.set right) reached) =
+      .error error final) : final = reached :=
+  Proofs.Languages.Starlark.Functions.nameUnion_error_keeps_reached failed
+
+end Silmaril.Languages.Starlark.Functions

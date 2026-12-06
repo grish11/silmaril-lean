@@ -596,9 +596,7 @@ theorem augmentName_agrees (span : Span) (op : AugmentedOp) (name : String) (val
       Modules.Resolve.compileBody block statement program = .ok (⟨code, slot :: reads⟩, program) ∧
       (Functions.Exec program available state code out ↔
         (Lists.Outcome.resume (state.read (.bound slot)) fun previous next =>
-          Lists.Outcome.resume (denoteExpr program available resolved next) fun value next =>
-            Lists.Outcome.resume (Functions.applyAugmented op previous value next) fun result next =>
-              .ok .next (next.write slot result)) = out) := by
+          Functions.finishNameAugment true op slot previous (denoteExpr program available resolved next)) = out) := by
   refine ⟨?_, rfl, Modules.Resolve.compileBody_augmentName _ _ _ _ _ _ _ rhsRead,
     exec_augmentNameExpr_iff_denoteExpr _ _ _ _ _ _ _⟩
   simp [lowerBodyStmt_augmentName, lowerPlacement_of_lowerOperand _ _ lowered, bind, Except.bind, pure, Except.pure]

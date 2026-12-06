@@ -29,7 +29,8 @@ inductive Body where
   | assignTargetScoped (target : LoopTarget) (rhs : Body)
   | setIndexExpr (receiver subscript rhs : Lowering.Expr)
   | augmentIndexExpr (op : AugmentedOp) (receiver subscript rhs : Lowering.Expr)
-  | augmentNameExpr (op : AugmentedOp) (target : Binding) (rhs : Lowering.Expr)
+  /-- `named` distinguishes lexical targets from temporary names used to stage an indexed store. -/
+  | augmentNameExpr (op : AugmentedOp) (target : Binding) (rhs : Lowering.Expr) (named : Bool := true)
   /-- Add two saved values using the integer augmented-assignment profile. -/
   | assignIntegerAdd (target left right : Binding)
   | evalExpr (value : Lowering.Expr)
@@ -161,7 +162,7 @@ def Body.validateIn (inLoop : Bool) : Body → Except CallStaticError Unit
   | .continueLoop => if inLoop then pure () else throw .continueOutsideLoop
   | .call _ _ arguments => arguments.validate
   | .returnExpr value | .assignExpr _ value | .assignTargetExpr _ value | .evalExpr value
-  | .augmentNameExpr _ _ value => value.validateCalls
+  | .augmentNameExpr _ _ value _ => value.validateCalls
   | .setIndexExpr receiver subscript rhs => do
     rhs.validateCalls
     receiver.validateCalls
@@ -242,6 +243,22 @@ def applyAugmented : AugmentedOp → Lists.Value → Lists.Value → Meaning Lis
   | op, left, right => applyScalarAugmented op left right
 
 abbrev applyIndexedAugment := applyAugmented
+
+/-- Only a source-level name admits set `|=`; an indexed store may also
+stage its old value in a temporary name, but must not select this case. -/
+def namedUnionOperands : Bool → AugmentedOp → Lists.Value → Lists.Value → Option (Address × Address)
+  | true, .bitOr, .set left, .set right => some (left, right)
+  | _, _, _, _ => none
+
+/-- Apply the operation to the saved old value in the RHS's reached state,
+and store only a successful result using the ordinary lexical write. -/
+def finishNameAugment (named : Bool) (op : AugmentedOp) (target : Binding)
+    (previous : Lists.Value) (rhs : Outcome Lists.Value) : Outcome Flow :=
+  rhs.resume fun value state =>
+    let applied := match namedUnionOperands named op previous value with
+      | some (left, right) => GoSet.unionAt left (some (.set right)) state
+      | none => applyAugmented op previous value state
+    Outcome.resume applied fun result next => .ok .next (next.write target result)
 
 def assignIntegerAdd (target left right : Binding) : Meaning Flow := do
   let left ← fun state : State => state.read (.bound left)

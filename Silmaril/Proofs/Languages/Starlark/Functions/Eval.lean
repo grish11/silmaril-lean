@@ -6,6 +6,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Thms
 public import Silmaril.Languages.Starlark.Functions.Expressions.Thms
 public import Silmaril.Languages.Starlark.Lists.Thms
 public import Silmaril.Languages.Starlark.Lists.Iteration.Thms
+import Silmaril.Languages.Starlark.Functions.NamedAugment.Thms
 
 public section
 
@@ -54,6 +55,8 @@ theorem denote_eq_of_exec {program : Program} {available : List DeclarationId} {
     cases signal with
     | returned value => exact False.elim (other value rfl)
     | next | breakLoop | continueLoop => simp only [denoteBody, evaluated, completeTargetAssignment]
+  case augmentNameExpr read _ finished evaluated =>
+    simpa only [denoteBody, read, Outcome.resume, evaluated] using (finishesNameAugment_iff ..).mp finished
   all_goals
     (try have evaluated := (eval_iff_denote _ _ _).mp (by assumption)) <;>
     (try have total := (runs_iff_denoteSuite _ _ _).mp (by assumption)) <;>
@@ -168,15 +171,14 @@ theorem exec_denote (program : Program) (available : List DeclarationId) (body :
         cases read : readIndex target index last with
         | error error stopped => exact .augmentIndexExprReadError (selected ▸ receiverRun) (indexed ▸ subscriptRun) read
         | ok previous ready => exact .augmentIndexExpr (selected ▸ receiverRun) (indexed ▸ subscriptRun) read (exprRun rhs ready)
-  | augmentNameExpr op target rhs =>
+  | augmentNameExpr op target rhs named =>
     rw [denoteBody]
-    change Exec program available state (.augmentNameExpr op target rhs)
+    change Exec program available state (.augmentNameExpr op target rhs named)
       (Outcome.resume (state.read (.bound target)) fun previous next =>
-        Outcome.resume (evalExpr rhs next) fun value next =>
-          Outcome.resume (applyAugmented op previous value next) fun result next => .ok .next (next.write target result))
+        finishNameAugment named op target previous (evalExpr rhs next))
     cases read : state.read (.bound target) with
     | error error stopped => exact .augmentNameExprReadError read
-    | ok previous ready => exact .augmentNameExpr read (exprRun rhs ready)
+    | ok previous ready => exact .augmentNameExpr read (exprRun rhs ready) ((finishesNameAugment_iff ..).mpr rfl)
   | assignIntegerAdd target left right =>
     rw [denoteBody]
     exact .assignIntegerAdd

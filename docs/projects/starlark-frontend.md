@@ -409,8 +409,11 @@ and dictionary `|` unchanged. Ordinary [`left & right`](starlark-builtins.md#ord
 uses the checked intersection plan and keeps right-hand representatives in
 right-hand order, leaving integer `&` unchanged. Ordinary [`left ^ right`](starlark-builtins.md#ordinary-set-symmetric-difference-left--right)
 uses the checked symmetric-difference plan, preserving left-only members
-before right-only members and leaving integer XOR unchanged. These routes
-do not change augmented assignment.
+before right-only members and leaving integer XOR unchanged. A separate
+[named set `|=`](starlark-builtins.md#named-set-union-assignment-name--right)
+route loads the old local before its RHS and rebinds it only after a
+successful exact-set union. Direct and staged indexed set `|=` remain
+outside this profile, as do the other augmented set operators.
 Set acquisition is also shared by comprehension clauses, but not by
 unpacking the set itself, spreads, or iterable builtins. For each item,
 each sequence node checks its arity before writing

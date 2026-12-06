@@ -49,10 +49,9 @@ def denoteBody (program : Program) (available : List DeclarationId) (body : Body
           Outcome.resume (evalExpr rhs next) fun value next =>
             Outcome.resume (applyIndexedAugment op previous value next) fun result next =>
               Outcome.resume (writeIndex target index result next) fun _ => pure .next
-  | .augmentNameExpr op target rhs =>
+  | .augmentNameExpr op target rhs named =>
     Outcome.resume (state.read (.bound target)) fun previous next =>
-      Outcome.resume (evalExpr rhs next) fun value next =>
-        Outcome.resume (applyAugmented op previous value next) fun result next => .ok .next (next.write target result)
+      finishNameAugment named op target previous (evalExpr rhs next)
   | .assignIntegerAdd target left right => assignIntegerAdd target left right state
   | .evalExpr value => Outcome.resume (evalExpr value state) (fun _ => pure .next)
   | .evalScoped code => completeCall state none (denoteBody program available code state)

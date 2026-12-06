@@ -12,6 +12,18 @@ open Lists
 open Lists.Iteration
   (Flow Suite Runs Cursor CursorRuns LoopTarget BindsTarget truth acquireForIn restoreIterators enterIterator)
 
+/-- A named-target operation either propagates the RHS fault, takes the
+existing augmentation path, or plans a detached set union before the store. -/
+inductive FinishesNameAugment (named : Bool) (op : AugmentedOp) (target : Binding)
+    (previous : Lists.Value) : Outcome Lists.Value → Outcome Flow → Prop where
+  | rhsFault {error state} : FinishesNameAugment named op target previous (.error error state) (.error error state)
+  | ordinary {value state} : namedUnionOperands named op previous value = none →
+      FinishesNameAugment named op target previous (.ok value state)
+        (Outcome.resume (applyAugmented op previous value state) fun result next => .ok .next (next.write target result))
+  | union {value state left right out} : namedUnionOperands named op previous value = some (left, right) →
+      GoSet.Unions state left (some (.set right)) out → FinishesNameAugment named op target previous (.ok value state)
+        (out.resume fun result next => .ok .next (next.write target result))
+
 mutual
 /-- Big-step rules over the available declarations. The same declaration may
 be invoked again after a call completes, but not while it is active. -/
@@ -96,16 +108,16 @@ inductive Exec (program : Program) : List DeclarationId → State → Body → O
       ExecExpr program available s receiver (.error error t) →
       Exec program available s (.augmentIndexExpr op receiver subscript rhs) (.error error t)
   | augmentNameExpr {available : List DeclarationId} {s t : State} {op : AugmentedOp}
-      {target : Binding} {rhs : Lowering.Expr} {previous : Lists.Value} {out : Outcome Lists.Value} :
+      {target : Binding} {rhs : Lowering.Expr} {previous : Lists.Value} {named : Bool}
+      {rhsOut : Outcome Lists.Value} {out : Outcome Flow} :
       s.read (.bound target) = .ok previous t →
-      ExecExpr program available t rhs out →
-      Exec program available s (.augmentNameExpr op target rhs)
-        (Outcome.resume out fun value next =>
-          Outcome.resume (applyAugmented op previous value next) fun result next => .ok .next (next.write target result))
+      ExecExpr program available t rhs rhsOut →
+      FinishesNameAugment named op target previous rhsOut out →
+      Exec program available s (.augmentNameExpr op target rhs named) out
   | augmentNameExprReadError {available : List DeclarationId} {s t : State} {op : AugmentedOp}
-      {target : Binding} {rhs : Lowering.Expr} {error : Error} :
+      {target : Binding} {rhs : Lowering.Expr} {error : Error} {named : Bool} :
       s.read (.bound target) = .error error t →
-      Exec program available s (.augmentNameExpr op target rhs) (.error error t)
+      Exec program available s (.augmentNameExpr op target rhs named) (.error error t)
   | assignIntegerAdd {available : List DeclarationId} {s : State} {target left right : Binding} :
       Exec program available s (.assignIntegerAdd target left right) (assignIntegerAdd target left right s)
   | evalExpr {available : List DeclarationId} {s : State} {value : Lowering.Expr}

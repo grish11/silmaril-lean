@@ -92,13 +92,12 @@ def expected : List (String × String) :=
 def successEffects : List Int := [1,2]
 
 inductive Failure where
-  | type | index | augmented | capacity
+  | type | index | capacity
 
 def Failure.matches (failure : Failure) (error : Lists.Error) : Bool :=
   match failure with
   | .type => error == .scalarOperation (.binaryType .bitOr)
   | .index => error == .indexRange 0 0
-  | .augmented => match error with | .augmentedType .bitOr (.set _) (.set _) => true | _ => false
   | .capacity => error == .setWorkLimit
 
 inductive GoExpected where
@@ -135,8 +134,6 @@ def faults : List Fault :=
      .sharedFault "index 0 out of range: empty list"⟩,
    ⟨"right_fault_beats_type", "out = note(1, []) | fail(2 if left.pop() == 1 else 3)", [1,2], .index, trimmed,
      .sharedFault "index 0 out of range: empty list"⟩,
-   ⟨"augmented_not_admitted", "def f():\n    current = left\n    current |= note(1, right)\n    return repr((current, left))\nout = f()", [1],
-     .augmented, initialText, .widerSuccess "(set([1.0, -0.0, None, True, 7, False, 9, 8]), set([1.0, -0.0, None, True, 7]))"⟩,
    ⟨"result_cap", "def upper():\n    left.add(77)\n    return note(2, interval(600, 1025))\nout = repr(len(note(1, interval(0, 600)) | upper()))",
      [1,2], .capacity, "set([1.0, -0.0, None, True, 7, 77])", .widerSuccess "1025"⟩]
 
