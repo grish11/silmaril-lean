@@ -1688,6 +1688,23 @@ Ordinary. The Seeded runner permits the one-argument discarded call only
 for a live same-run function whose checked code starts with this boundary;
 it still refuses the fixture's native calls.
 
+### Bounded linked `for` / `else`
+
+Linked functions can iterate exact text (up to 128 code points), flat tuples
+(up to eight elements), or a fresh display of up to eight integer literals.
+The source is evaluated once, before the first assignment to the loop target.
+The target is a resolved closure slot; iteration does not publish it as a
+module binding. A live list loaded by name does not qualify for the fresh-list
+path: snapshotting that list could miss mutations through aliases.
+
+The same-frame cursor runs `else` only on exhaustion. `continue` advances the
+current loop; `break` bypasses its `else`. A return or delivered exception
+unwinds through enclosed `finally` suites before reaching the surrounding frame.
+A cleanup exit can replace a pending exit. Ordinary and Finite use the same
+cursor transition, including its reached heap and its fuel cutoff. Generator
+suspension, general iterator dispatch, and `range` iteration are not part of
+this checked profile.
+
 ### Sole positional collector
 
 A module-level function may declare one unannotated `*rest` formal in an

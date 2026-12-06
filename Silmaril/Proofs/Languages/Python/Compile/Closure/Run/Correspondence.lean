@@ -93,7 +93,7 @@ mutual
       finallyStep? source = some ⟨target, checked⟩ := by
     cases checked with
     | action action => simp [finallyStep?, try_action_complete action]
-    | storeGlobal read | ret read | effect read => simp [finallyStep?, operand_complete read]
+    | storeGlobal read | ret read => simp [finallyStep?, operand_complete read]
     | branch read first second | each read first second =>
       simp [finallyStep?, operand_complete read, finally_steps_complete first, finally_steps_complete second]
     | protect first second => simp [finallyStep?, finally_steps_complete first, finally_steps_complete second]
