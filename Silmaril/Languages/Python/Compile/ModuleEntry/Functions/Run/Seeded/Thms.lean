@@ -4,6 +4,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded
 import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms
 import Silmaril.Languages.Python.Compile.ModuleEntry.Thms
 public import Silmaril.Languages.Python.Core.Module.Functions.Thms
+public import Silmaril.Languages.Python.Core.Closure.Finite.Executor.Thms
 public import Silmaril.Languages.Python.Core.Text.Thms
 import Silmaril.Languages.Python.Core.Text.Slice.Thms
 public import Silmaril.Languages.Python.Core.Module.SeededCall.Thms
@@ -38,15 +39,134 @@ theorem observeDirectCall_indexError (space : Namespace) (heap : Heap) (message 
     observeDirectCall space (.finished heap (.error error)) =
       (.ok ⟨.error (.raised (.runtime error)), none⟩, heap) := rfl
 
-theorem observePositionalNoneIn_collector (space : Namespace) (context : CallContext) (name : String)
-    (actuals : List Int) (callee : Value) (values : List Value)
-    (resolved : Core.Module.SeededCall.resolveCall space #v[] (.global name)
-      ((positionalIntOperands actuals).map lowerCallOperand) = .ok (callee, values))
-    (collector : positionalNoneCollector context.table callee = true) :
+theorem observePositionalNoneIn_collectorRefusal (space : Namespace) (context : CallContext) (name : String)
+    (actuals : List Int) (closure : Function) (values : List Value)
+    (resolved : Core.Module.SeededCall.resolveCall (applyGlobalWrites space context.heap) #v[] (.global name)
+      ((positionalIntOperands actuals).map lowerCallOperand) = .ok (.function closure, values))
+    (collector : positionalNoneCollector context.table (.function closure) = true)
+    (refused : prepareDirectCollector? space context closure values = none) :
     observePositionalNoneIn space context name actuals =
       (⟨.error .unsupported, [⟨name, ⟨.error .unsupported, none⟩⟩], none⟩, context.heap) := by
-  simp only [observePositionalNoneIn, resolved, collector, ite_true, argumentObservation]
+  simp only [observePositionalNoneIn, resolved, collector, ite_true, refused]
   rfl
+
+/-- The accepted branch observes one ordinary invocation. Every outcome is
+read from its actual residual state; even prefixes retain their reached heap. -/
+theorem observePositionalNoneIn_collector (space : Namespace) (context : CallContext) (name : String)
+    (actuals : List Int) (closure : Function) (values : List Value) (invocation : Core.Module.Functions.Invocation)
+    (resolved : Core.Module.SeededCall.resolveCall (applyGlobalWrites space context.heap) #v[] (.global name)
+      ((positionalIntOperands actuals).map lowerCallOperand) = .ok (.function closure, values))
+    (collector : positionalNoneCollector context.table (.function closure) = true)
+    (prepared : prepareDirectCollector? space context closure values = some invocation) :
+    observePositionalNoneIn space context name actuals =
+      settleStarredListIn (reachedArgument name space (invocation.runPrefix context.table context.fuel).2.state) := by
+  simp only [observePositionalNoneIn, resolved, collector, ite_true, prepared]
+
+theorem resolvePositionalNoneInputs (space : Namespace) (name : String) (actuals : List Int) :
+    Core.Module.SeededCall.resolveCall space #v[] (.global name)
+      ((positionalIntOperands actuals).map lowerCallOperand) =
+      match space.lookupGlobal name with
+      | none => .error (.raised (.runtime (.nameError name)))
+      | some callee => .ok (callee, actuals.map Value.int) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.resolvePositionalNoneInputs space name actuals
+
+theorem directCollector_resolve_project {layout : Core.Closure.Layout} (space : Namespace) (heap : Heap)
+    (name : String) (closure : Function) (actuals : List Int) (frame : Core.Closure.Frame layout)
+    (seeded : (applyGlobalWrites space heap).lookupGlobal name = some (.function closure)) :
+    (Core.Module.SeededCall.resolveCall (applyGlobalWrites space heap) #v[] (.global name)
+      ((positionalIntOperands actuals).map lowerCallOperand) = .ok (.function closure, actuals.map Value.int)) ∧
+    (Core.Closure.Executor.evalCallIn (callbackSession space heap).globals heap frame (.readGlobal name)
+      ((positionalIntOperands actuals).map Core.Module.Functions.Operand.lower) =
+      .ok (.function closure, actuals.map Core.Closure.Value.int) heap) := by
+  constructor
+  · simp [resolvePositionalNoneInputs, seeded]
+  · have ordinary := Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.collectorLookup_project
+      space heap name closure seeded
+    have reached := Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.preparePositionalNoneInputs
+      (callbackSession space heap) frame name actuals
+    simp only [callbackSession] at reached ordinary ⊢
+    simpa [ordinary] using reached
+
+theorem prepareDirectCollector_ints (space : Namespace) (context : CallContext) (closure : Function)
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
+    (actuals : List Int) (bound : actuals.length ≤ 3) (published : closure ∈ context.published)
+    (notSaved : closure ∉ context.savedPublished) (frameBuiltins : context.frameBuiltins.isNone = true)
+    (owned : closure.code.layout.owned = 0) (captures : closure.code.layout.captures = 0)
+    (tuple : closure.closureTuple.isNone = true)
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (profile : linkedCollectorProfile definition = true) :
+    prepareDirectCollector? space context closure (actuals.map Value.int) =
+      some ((callbackSession space context.heap).prepareCall .discard (.literal (.function closure))
+        (positionalIntOperands actuals)) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.prepareDirectCollector_ints
+    space context closure actuals bound published notSaved frameBuiltins owned captures tuple resolved profile
+
+/-- The post-preflight invocation and its observation use the actual
+finite projection, including any materialization and reached global writes. -/
+theorem directCollectorInvocation_project (space : Namespace) (heap : Core.Closure.Finite.HeapTable)
+    (rows : Core.Closure.Finite.Executor.CodeRows) (fuel : Nat) (name : String)
+    (closure : Function) (actuals : List Int) :
+    let session := callbackSession space heap.project
+    let frame : Core.Closure.Frame ⟨1, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+    let result : Core.Closure.Slot ⟨1, 0, 0⟩ := .local 0
+    let body : Core.Closure.Executor.Body ⟨1, 0, 0⟩ := .call result (.literal (.function closure))
+      ((positionalIntOperands actuals).map Core.Module.Functions.Operand.lower) (.ret (.read result))
+    let finite := Core.Closure.Finite.Executor.runPrefixWith rows session.globals session.classBuilder fuel
+      (.running ⟨heap, frame⟩ body [])
+    let ordinary := (session.prepareCall .discard (.literal (.function closure))
+      (positionalIntOperands actuals)).runPrefix rows.project fuel
+    let settle := fun state => finishGlobalWrites space (settleStarredListIn (reachedArgument name space state))
+    (finite.1, finite.2.project, settle finite.2.project) = (ordinary.1, ordinary.2.state, settle ordinary.2.state) :=
+  congrArg (fun p => (p.1, p.2, finishGlobalWrites space (settleStarredListIn (reachedArgument name space p.2))))
+    (Core.Closure.Finite.Executor.runPrefixWith_project rows (callbackSession space heap.project).globals
+      (classBuilder space) fuel _)
+
+theorem directCollector_bindInts (closure : Function)
+    (definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout)
+    (heap : Heap) (actuals : List Int) (bound : actuals.length ≤ 3)
+    (slot : Fin closure.code.layout.locals) (slots : definition.parameters.slots = [.local slot])
+    (collector : definition.collectPositionals = true) (captures : closure.code.layout.captures = 0) :
+    let packed := Core.Closure.Dispatch.packPositionals heap (.flat (actuals.map Core.Module.TupleDispatch.Element.int))
+    (Core.Closure.Dispatch.bindDefinition closure definition (actuals.map Core.Closure.Value.int) heap).map
+      (fun entered => (entered.1, entered.2.locals slot)) =
+      .ok ((closure.freshFrame packed.2).1, some packed.1) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.directCollector_bindInts
+    closure definition heap actuals bound slot slots collector captures
+
+theorem directCollectorTrace_once (space : Namespace) (context : CallContext) (closure : Function)
+    (actuals : List Int) (definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout)
+    (environment : Core.Closure.Call.Environment closure.code.layout) (fuel : Nat)
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (bound : Core.Closure.Dispatch.bindDefinition closure definition (actuals.map Core.Closure.Value.int)
+      context.heap = .ok environment) (allowed : collectorBody definition.body = true) :
+    let invocation := (callbackSession space context.heap).prepareCall .discard (.literal (.function closure))
+      (positionalIntOperands actuals)
+    ∃ tail, (invocation.runPrefix context.table (fuel + 1)).1 = .enter (.function closure) :: tail ∧
+      tail.all (fun | .enter _ => false | _ => true) = true :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.directCollectorTrace_once
+    space context closure actuals definition environment fuel resolved bound allowed
+
+theorem settleCollector_return (space : Namespace) (name : String) (heap : Heap) (value : Core.Closure.Value) :
+    finishGlobalWrites space (settleStarredListIn (reachedArgument name space (.finished heap (.ok value)))) =
+      (⟨if isStarredListNone value then .ok none else .error (.raised (.assertionError .empty)),
+        [⟨name, ⟨.ok (seededValue value), none⟩⟩], some (applyGlobalWrites space heap).moduleGlobals⟩,
+        heap.clearGlobalWrites) := rfl
+
+theorem settleCollector_missingName (space : Namespace) (name missing : String) (heap : Heap)
+    (absent : (applyGlobalWrites space heap).lookupGlobal missing = none) :
+    finishGlobalWrites space (settleStarredListIn (reachedArgument name space
+      (.finished heap (.error (.nameError missing))))) =
+      (⟨.error (.raised (.runtime (.nameError missing))),
+        [⟨name, ⟨.error (.raised (.runtime (.nameError missing))), none⟩⟩],
+        some (applyGlobalWrites space heap).moduleGlobals⟩, heap.clearGlobalWrites) := by
+  simp [finishGlobalWrites, settleStarredListIn, reachedArgument, observeDirectCall, argumentObservation,
+    callbackError, absent, Except.map, Except.mapError, Except.bind, ModuleFailure.ofCall, Effect.reachedNamespace]
+
+theorem settleCollector_fault (space : Namespace) (name : String) (heap : Heap)
+    (stack : Core.Closure.Executor.Stack) (fault : Core.Closure.Executor.Fault) :
+    finishGlobalWrites space (settleStarredListIn (reachedArgument name space (.faulted heap stack fault))) =
+      (⟨.error (.directCallFault fault), [], some (applyGlobalWrites space heap).moduleGlobals⟩,
+        heap.clearGlobalWrites) := rfl
 
 theorem callbackSession_stockLen (space : Namespace) (heap : Heap) (name : String)
     (binding : space.lookupGlobal name = some (.builtin .len)) :
