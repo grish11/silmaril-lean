@@ -5203,6 +5203,35 @@ The continuation cannot jump back to its own label.
          both the swap of two equal-payload exits and a strict request key
          are valid at `JCollapse`, but neither is `ExitLe`, and `JT`
          refutes both. The criterion is sufficient, not necessary.
+       - transport to checked acyclic flat tables at their original exits
+         ([`Flat`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/Flat/Thms.lean)).
+         The tables are the captured positional CFGs `Positional.Capture.Table`
+         under the global rank check. Their rows read the ambient context and
+         their packet, and jump or case to rows or to outward exits.
+         - Model-wise: in every coherent ordered model, the original flat
+           arrows are ordered exactly when the structured `FiniteExit` arrows
+           are (they are equal). Equally, exactly when the packed LetCase
+           arrows are, through the explicit context comparison and the exit
+           map `labelInject 0 ≫ unpackLabelExit` (`Table.denote_le_iff_letCase`).
+         - Natively: `ExitLe` between the original flat regions is `ExitLe`
+           between their realizations, by the existing native flat replay
+           `Table.toFiniteExit_replay` (once-bound CFG η and local branch β).
+         - `Table.exitLe_iff_valid` is completeness at the original flat
+           interface. `Table.exitLe_iff_refine` gives translated LetCase
+           refinement, not a native flat rewrite, and
+           `Table.exitLe_iff_traceValid` gives validity at the fixed `JT`.
+         Regression
+         ([`FlatExample`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/FlatExample/Thms.lean)):
+         a four-row table with a reachable join and two `()` exits. The label
+         step is a native flat derivation (`flat_native`), `lo < hi` holds one
+         way only (`flat_strict`), and swapping the join row's exits is
+         rejected (`flat_swap_not`), via equal test-model runs with the
+         structured two-exit code.
+         Not covered: the reachable-only `FlatLetCase.entryCheck` on
+         `FiniteCFG` rows with `let` bodies. Only erased-tree agreement of
+         `compileReachable` with the original `g.erase` is established. The
+         missing obligation is categorical or native-replay agreement of
+         `g.erase` with `unpackLink (List.ofFn D) ((compileReachable w r).guardedSSA 0)`.
        Operational reflection of flat RTL tables is separate work.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
