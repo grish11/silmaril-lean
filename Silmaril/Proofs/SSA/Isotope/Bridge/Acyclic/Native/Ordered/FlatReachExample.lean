@@ -28,17 +28,6 @@ theorem checked_proof (l : Lv) (sw : Bool) : entryCheck (graph l sw) = true := b
 theorem global_rejects_proof (l : Lv) (sw : Bool) : Positional.Rank.check (localTargets (graph l sw)) = false := by
   cases l <;> cases sw <;> decide
 
-theorem entry_noPair (l : Lv) (sw : Bool) : NoPair (graph l sw).entry := ⟨trivial, trivial⟩
-
-theorem rows_noPair (l : Lv) (sw : Bool) : RanksNoPair (graph l sw) := by
-  intro j _
-  match j with
-  | ⟨0, _⟩ => cases sw <;> exact ⟨trivial, trivial⟩
-  | ⟨1, _⟩ => exact trivial
-  | ⟨2, _⟩ => exact trivial
-  | ⟨3, _⟩ => exact trivial
-  | ⟨4, _⟩ => exact trivial
-
 theorem ranked (l : Lv) (sw : Bool) (j : Fin 3) :
     ((ranks (graph l sw)).get (j.castLE (by omega))).isSome = true := by
   cases l <;> cases sw <;> revert j <;> decide
@@ -99,8 +88,7 @@ runs. -/
 theorem exitLe_iff_written_proof (l l' : Lv) (sw sw' : Bool) :
     ExitLe Δa exits (graph l sw).erase (graph l' sw').erase ↔
       ExitLe Δa exits (written l sw).toSSA (written l' sw').toSSA := by
-  have h1 := FlatLetCase.exitLe_iff_refine (witness l sw) (checked_proof l sw) (entry_noPair l sw)
-    (rows_noPair l sw) (witness l' sw') (checked_proof l' sw') (entry_noPair l' sw') (rows_noPair l' sw')
+  have h1 := FlatLetCase.exitLe_iff_refine (witness l sw) (checked_proof l sw)  (witness l' sw') (checked_proof l' sw')
   rw [term_proof, term_proof] at h1
   have h2 := FiniteExit.exitLe_iff_refine (written l sw) (written l' sw')
   rw [written_term, written_term] at h2

@@ -206,7 +206,7 @@ theorem jump_replay {m : Nat} {δ : BoundCtx τ m} (f : Nat → Nat)
 structured expansion** under a renaming of its context and of the ambient
 context. -/
 theorem body_replay (w : Witness g β R D) {m : Nat} {δ : BoundCtx τ m} {t : Flat Φ (blocks + exits) m}
-    (b : Body Φ (append R D) δ t) (np : NoPair t)
+    (b : Body Φ (append R D) δ t)
     (next : ∀ j ∈ targets t, ∀ {k : Nat} {γ : BoundCtx τ k}, BoundCtx.Renaming β γ →
       FiniteExit Φ (List.ofFn D) (γ.snoc (R j)))
     (hih : ∀ j (h : j ∈ targets t) {k : Nat} {γ : BoundCtx τ k} (amb : BoundCtx.Renaming β γ) (f : Nat → Nat),
@@ -216,7 +216,7 @@ theorem body_replay (w : Witness g β R D) {m : Nat} {δ : BoundCtx τ m} {t : F
     (amb : BoundCtx.Renaming β δ') (f : Nat → Nat) (hf : Related amb f) :
     WithBoundEntryEta.Eqv δ'.toList
       ((t.erase.renameVars ρn).bindBranchArguments.lsubst (cfgEntryContinuations (rowsAt g f)))
-      (exitBody b np ρ amb next).toSSA (List.ofFn D) := by
+      (exitBody b ρ amb next).toSSA (List.ofFn D) := by
   induction b generalizing m' δ' ρn amb f with
   | br i a =>
     have e := erase_rename ρ.toFun ρn hρ a.1
@@ -227,20 +227,34 @@ theorem body_replay (w : Witness g β R D) {m : Nat} {δ : BoundCtx τ m} {t : F
   | let₁ a tail ihT =>
     have e := erase_rename ρ.toFun ρn hρ a.1
     have ha := erase_hasType (a.rename ρ).2.toHasType
-    have rest := ihT np next hih (ρ.up _) (lift ρn) (related_up hρ _) (amb.comp (.succ _ _))
+    have rest := ihT next hih (ρ.up _) (lift ρn) (related_up hρ _) (amb.comp (.succ _ _))
       (Nat.succ ∘ f) (related_succ hf _)
     rw [← conts_lift] at rest
     have step := (Extension.Eqv.let₁ ha rest).trans (join_operand (a.rename ρ) _).symm
     rw [show erase (a.rename ρ).1 = Tm.rename ρn (erase a.1) from e] at step
     simpa only [Flat.erase, Region.renameVars, Region.bindBranchArguments, Region.lsubst, exitBody] using step
-  | let₂ _ _ _ => exact np.elim
+  | let₂ a tail ihT =>
+    have e := erase_rename ρ.toFun ρn hρ a.1
+    have ha := erase_hasType (a.rename ρ).2.toHasType
+    have rest := ihT next hih ((ρ.up _).up _) (lift (lift ρn)) (related_up (related_up hρ _) _)
+      ((amb.comp (.succ _ _)).comp (.succ _ _)) (Nat.succ ∘ (Nat.succ ∘ f))
+      (related_succ (related_succ hf _) _)
+    rw [← conts_lift, ← conts_lift] at rest
+    have step := Extension.Eqv.let₂ ha rest
+    have hl : Silmaril.DeBruijn.liftN 2 ρn = lift (lift ρn) := by
+      funext i
+      rcases i with _ | _ | i <;> rfl
+    simp only [Flat.erase, Region.renameVars, Region.bindBranchArguments, Region.lsubst, exitBody,
+      FiniteExit.toSSA, hl]
+    rw [show Tm.rename ρn (erase a.1) = erase (a.rename ρ).1 from e.symm]
+    exact step
   | case e left right ihl ihr =>
     have ee := erase_rename ρ.toFun ρn hρ e.1
     have he := erase_hasType (e.rename ρ).2.toHasType
-    have l := ihl np.1 (fun j edge => next j (List.mem_append_left _ edge))
+    have l := ihl (fun j edge => next j (List.mem_append_left _ edge))
       (fun j h => hih j (List.mem_append_left _ h)) (ρ.up _) (lift ρn) (related_up hρ _)
       (amb.comp (.succ _ _)) (Nat.succ ∘ f) (related_succ hf _)
-    have r := ihr np.2 (fun j edge => next j (List.mem_append_right _ edge))
+    have r := ihr (fun j edge => next j (List.mem_append_right _ edge))
       (fun j h => hih j (List.mem_append_right _ h)) (ρ.up _) (lift ρn) (related_up hρ _)
       (amb.comp (.succ _ _)) (Nat.succ ∘ f) (related_succ hf _)
     rw [← conts_lift] at l r
@@ -251,27 +265,26 @@ theorem body_replay (w : Witness g β R D) {m : Nat} {δ : BoundCtx τ m} {t : F
     exact step
 
 /-- **Entering a ranked row replays to its expansion** at any ambient renaming. -/
-theorem row_replay (w : Witness g β R D) (np : RanksNoPair g) (j : Fin blocks)
+theorem row_replay (w : Witness g β R D) (j : Fin blocks)
     (ranked : ((ranks g).get j).isSome = true) {k : Nat} {γ : BoundCtx τ k}
     (amb : BoundCtx.Renaming β γ) (f : Nat → Nat) (hf : Related amb f) :
     WithBoundEntryEta.Eqv (γ.snoc (R j)).toList (cfgEntryContinuations (rowsAt g f) j)
-      (exitRow w np j ranked amb).toSSA (List.ofFn D) := by
+      (exitRow w j ranked amb).toSSA (List.ofFn D) := by
   rw [exitRow]
   have enter := head_local R (row_typed w hf) j
   rw [rowsAt_shift] at enter
   have re := WithBoundEntryEta.reentry R (row_typed w hf j) (row_typed w (related_succ hf (R j)))
-  have body := body_replay w (w.block j) (np j ranked)
-    (fun j' edge _ _ κ => exitRow w np j' (Positional.Rank.ranked_successor (localTargets g) ranked edge).1 κ)
+  have body := body_replay w (w.block j)
+    (fun j' edge _ _ κ => exitRow w j' (Positional.Rank.ranked_successor (localTargets g) ranked edge).1 κ)
     (fun j' edge _ _ κ f' hf' =>
-      row_replay w np j' (Positional.Rank.ranked_successor (localTargets g) ranked edge).1 κ f' hf')
+      row_replay w j' (Positional.Rank.ranked_successor (localTargets g) ranked edge).1 κ f' hf')
     (amb.up (R j)) (lift f) (related_up hf _) (amb.comp (.succ γ (R j))) (Nat.succ ∘ f) (related_succ hf _)
   exact (Extension.Eqv.paper enter).trans (re.trans body)
 termination_by ((ranks g).get j).getD 0
 decreasing_by exact (Positional.Rank.ranked_successor (localTargets g) ranked edge).2
 
-theorem exitReachable_replay_proof (w : Witness g β R D) (ranked : entryCheck g = true) (npE : NoPair g.entry)
-    (np : RanksNoPair g) :
-    WithBoundEntryEta.Eqv β.toList g.erase (exitReachable w ranked npE np).toSSA (List.ofFn D) := by
+theorem exitReachable_replay_proof (w : Witness g β R D) (ranked : entryCheck g = true) :
+    WithBoundEntryEta.Eqv β.toList g.erase (exitReachable w ranked).toSSA (List.ofFn D) := by
   have rows_id : rowsAt g id = fun j => (g.block j).erase := by
     funext j
     simp [rowsAt]
@@ -280,10 +293,10 @@ theorem exitReachable_replay_proof (w : Witness g β R D) (ranked : entryCheck g
   have hb := row_typed w (related_id β)
   rw [rows_id] at hb
   have re := WithBoundEntryEta.reentry R hE hb
-  have body := body_replay w w.entry npE
-    (fun j edge _ _ κ => exitRow w np j (Positional.Rank.ranked_of_checkFrom (localTargets g) ranked edge) κ)
+  have body := body_replay w w.entry
+    (fun j edge _ _ κ => exitRow w j (Positional.Rank.ranked_of_checkFrom (localTargets g) ranked edge) κ)
     (fun j edge _ _ κ f' hf' =>
-      row_replay w np j (Positional.Rank.ranked_of_checkFrom (localTargets g) ranked edge) κ f' hf')
+      row_replay w j (Positional.Rank.ranked_of_checkFrom (localTargets g) ranked edge) κ f' hf')
     (.id β) id (related_id β) (.id β) id (related_id β)
   rw [Region.renameVars_id, rows_id] at body
   exact re.trans body
@@ -321,7 +334,7 @@ local notation "Result" => Region.packedExitType (List.ofFn D)
 
 /-- The expansion's packed term is the compiled term, renamed. -/
 theorem body_term {m : Nat} {δ : BoundCtx τ m} {t : Flat Φ (blocks + exits) m}
-    (b : Body Φ (append R D) δ t) (np : NoPair t) (s : Positional.Capture.Scope β δ)
+    (b : Body Φ (append R D) δ t) (s : Positional.Capture.Scope β δ)
     (next' : ∀ j ∈ targets t, Operand Φ (β.snoc (R j)) Result)
     (next : ∀ j ∈ targets t, ∀ {k : Nat} {γ : BoundCtx τ k}, BoundCtx.Renaming β γ →
       FiniteExit Φ (List.ofFn D) (γ.snoc (R j)))
@@ -329,36 +342,43 @@ theorem body_term {m : Nat} {δ : BoundCtx τ m} {t : Flat Φ (blocks + exits) m
       (next j h κ).encode.toLetCase.1 = (next' j h).1.rename (κ.up (R j)).toFun)
     {m' : Nat} {δ' : BoundCtx τ m'} (ρ : BoundCtx.Renaming δ δ') (amb : BoundCtx.Renaming β δ')
     (hamb : ∀ i, amb.toFun i = ρ.toFun (s.renaming.toFun i)) :
-    (exitBody b np ρ amb next).encode.toLetCase.1 = (compileBody b s next').toLetCase.1.rename ρ.toFun := by
+    (exitBody b ρ amb next).encode.toLetCase.1 = (compileBody b s next').toLetCase.1.rename ρ.toFun := by
   induction b generalizing m' δ' amb with
   | br i a =>
-    revert a next' next hnext np
+    revert a next' next hnext
     refine Fin.addCases (fun j => ?_) (fun e => ?_) i
-    · intro a np next' next hnext
+    · intro a next' next hnext
       simp only [exitBody, compileBody, exitJump, compileJump, Fin.addCases_left, FiniteExit.encode,
         Code.toLetCase, weakenPacket]
       rw [hnext, cast_fst, cast_fst, LetCase.LocallyNameless.Tm.rename_let₁,
         LetCase.LocallyNameless.Tm.rename_comp, up_related s ρ amb hamb]
       rfl
-    · intro a np next' next hnext
+    · intro a next' next hnext
       simp only [exitBody, compileBody, exitJump, compileJump, Fin.addCases_right, FiniteExit.encode,
         Code.toLetCase]
       rw [cast_rename, tag_rename]
   | let₁ a tail ihT =>
     simp only [exitBody, compileBody, FiniteExit.encode, Code.toLetCase]
-    rw [ihT np (.skip s _) next' next hnext (ρ.up _) (amb.comp (.succ _ _)) (fun i => by
+    rw [ihT (.skip s _) next' next hnext (ρ.up _) (amb.comp (.succ _ _)) (fun i => by
       simp only [BoundCtx.Renaming.comp, BoundCtx.Renaming.up, Positional.Capture.Scope.renaming,
         BoundCtx.Renaming.succ, Function.comp, hamb]; rfl)]
     rw [LetCase.LocallyNameless.Tm.rename_let₁]
     rfl
-  | let₂ _ _ _ => exact np.elim
+  | let₂ a tail ihT =>
+    simp only [exitBody, compileBody, FiniteExit.encode, Code.toLetCase]
+    rw [ihT (.skip (.skip s _) _) next' next hnext ((ρ.up _).up _) ((amb.comp (.succ _ _)).comp (.succ _ _))
+      (fun i => by
+        simp only [BoundCtx.Renaming.comp, BoundCtx.Renaming.up, Positional.Capture.Scope.renaming,
+          BoundCtx.Renaming.succ, Function.comp, hamb]; rfl)]
+    rw [LetCase.LocallyNameless.Tm.rename_let₂]
+    rfl
   | case e left right ihl ihr =>
     simp only [exitBody, compileBody, FiniteExit.encode, Code.toLetCase]
-    rw [ihl np.1 (.skip s _) _ _ (fun j h => hnext j (List.mem_append_left _ h)) (ρ.up _) (amb.comp (.succ _ _))
+    rw [ihl (.skip s _) _ _ (fun j h => hnext j (List.mem_append_left _ h)) (ρ.up _) (amb.comp (.succ _ _))
         (fun i => by
           simp only [BoundCtx.Renaming.comp, BoundCtx.Renaming.up, Positional.Capture.Scope.renaming,
             BoundCtx.Renaming.succ, Function.comp, hamb]; rfl),
-      ihr np.2 (.skip s _) _ _ (fun j h => hnext j (List.mem_append_right _ h)) (ρ.up _) (amb.comp (.succ _ _))
+      ihr (.skip s _) _ _ (fun j h => hnext j (List.mem_append_right _ h)) (ρ.up _) (amb.comp (.succ _ _))
         (fun i => by
           simp only [BoundCtx.Renaming.comp, BoundCtx.Renaming.up, Positional.Capture.Scope.renaming,
             BoundCtx.Renaming.succ, Function.comp, hamb]; rfl)]
@@ -366,23 +386,22 @@ theorem body_term {m : Nat} {δ : BoundCtx τ m} {t : Flat Φ (blocks + exits) m
     rfl
 
 
-theorem row_term (w : Witness g β R D) (np : RanksNoPair g) (j : Fin blocks)
+theorem row_term (w : Witness g β R D) (j : Fin blocks)
     (ranked : ((ranks g).get j).isSome = true) {k : Nat} {γ : BoundCtx τ k} (κ : BoundCtx.Renaming β γ) :
-    (exitRow w np j ranked κ).encode.toLetCase.1 =
+    (exitRow w j ranked κ).encode.toLetCase.1 =
       (compileRankedAt w j ranked).toLetCase.1.rename (κ.up (R j)).toFun := by
   rw [exitRow, compileRankedAt]
-  exact body_term (w.block j) (np j ranked) (.skip .base (R j)) _ _
-    (fun j' edge _ _ κ' => row_term w np j' (Positional.Rank.ranked_successor (localTargets g) ranked edge).1 κ')
+  exact body_term (w.block j) (.skip .base (R j)) _ _
+    (fun j' edge _ _ κ' => row_term w j' (Positional.Rank.ranked_successor (localTargets g) ranked edge).1 κ')
     (κ.up (R j)) (κ.comp (.succ γ (R j))) (fun _ => rfl)
 termination_by ((ranks g).get j).getD 0
 decreasing_by exact (Positional.Rank.ranked_successor (localTargets g) ranked edge).2
 
-theorem exitReachable_term_proof (w : Witness g β R D) (ranked : entryCheck g = true) (npE : NoPair g.entry)
-    (np : RanksNoPair g) :
-    (exitReachable w ranked npE np).encode.toLetCase.1 = (compileReachable w ranked).toLetCase.1 := by
+theorem exitReachable_term_proof (w : Witness g β R D) (ranked : entryCheck g = true) :
+    (exitReachable w ranked).encode.toLetCase.1 = (compileReachable w ranked).toLetCase.1 := by
   rw [exitReachable, compileReachable]
-  rw [body_term w.entry npE .base _ _
-    (fun j edge _ _ κ => row_term w np j (Positional.Rank.ranked_of_checkFrom (localTargets g) ranked edge) κ)
+  rw [body_term w.entry .base _ _
+    (fun j edge _ _ κ => row_term w j (Positional.Rank.ranked_of_checkFrom (localTargets g) ranked edge) κ)
     (.id β) (.id β) (fun _ => rfl)]
   exact LetCase.LocallyNameless.Tm.rename_id _
 

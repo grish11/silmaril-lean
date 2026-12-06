@@ -9,9 +9,9 @@ import Silmaril.Proofs.SSA.Isotope.Bridge.Acyclic.Native.Ordered.FlatReach
 
 Typed flat tables `g : FiniteCFG Σ' blocks exits n` over `TSig`, checked by the
 **reachable-only** rank check `FlatLetCase.entryCheck`. Rows not reachable
-from the entry are not inspected and may be cyclic. Their entries and
-reachable rows have no `let₂` (`NoPair`, `RanksNoPair`), and the exits are
-`List.ofFn D` (payload types may repeat).
+from the entry are not inspected, may be cyclic, and carry no further
+condition. Rows may use `let₂`. The exits are `List.ofFn D` (payload types
+may repeat).
 
 - **`FlatLetCase.compileReachable_unpack`**: the original native CFG `g.erase`
   is natively equal (`PureReplayEqv`) to the existing compiled code decoded at
@@ -34,8 +34,8 @@ reachable rows have no `let₂` (`NoPair`, `RanksNoPair`), and the exits are
 
 Every native step is a closure rule of `PureReplayEqv` (once-bound CFG η,
 local branch β, outward CFG elimination, pack/unpack, return fusion). No
-erased-tree agreement is used. Not covered: reachable rows with `let₂`, and
-tables whose reachable rows are cyclic.
+erased-tree agreement is used. Not covered: tables whose reachable rows are
+cyclic.
 -/
 
 public section
@@ -50,7 +50,7 @@ open LetCase.Structural.Reply (Γ₀)
 open LetCase.Structural.Finite.Stop.PureAtom (CVal CObs)
 open LetCase.Structural.Finite.Stop.PureAtom.PreTest (TSig TEff tTheory)
 open LetCase.Structural.Finite.Stop.PureAtom.PreProd (PTy)
-open FlatLetCase (Witness entryCheck compileReachable NoPair RanksNoPair)
+open FlatLetCase (Witness entryCheck compileReachable)
 
 variable {α : Type} {G : Type} {gsrc : G → Ty α} {gtrg : G → PTy α} {K : Type} {P : K → Type}
   {src trg : K → Ty α} {a₀ : α} [∀ k, Preorder (P k)]
@@ -68,39 +68,39 @@ omit [∀ k, Preorder (P k)] in
 /-- **The original flat CFG is natively the decoded compiled code** at the
 original exits. -/
 theorem _root_.Silmaril.Isotope.LambdaSSA.Acyclic.FlatLetCase.compileReachable_unpack
-    (w : Witness g β Rr D) (ranked : entryCheck g = true) (npE : NoPair g.entry) (np : RanksNoPair g) :
+    (w : Witness g β Rr D) (ranked : entryCheck g = true) :
     PureReplayEqv TEff.pure β.toList g.erase
       (unpackLink (List.ofFn D) ((compileReachable w ranked).guardedSSA 0)) (List.ofFn D) :=
-  compileReachable_unpack_proof w ranked npE np
+  compileReachable_unpack_proof w ranked
 
 /-- **Completeness at the original flat interface.** -/
 theorem _root_.Silmaril.Isotope.LambdaSSA.Acyclic.FlatLetCase.exitLe_iff_valid
-    (w : Witness g β Rr D) (r : entryCheck g = true) (npE : NoPair g.entry) (np : RanksNoPair g)
-    (w' : Witness g' β Rr' D) (r' : entryCheck g' = true) (npE' : NoPair g'.entry) (np' : RanksNoPair g') :
+    (w : Witness g β Rr D) (r : entryCheck g = true)
+    (w' : Witness g' β Rr' D) (r' : entryCheck g' = true) :
     ExitLe β (List.ofFn D) g.erase g'.erase ↔
       Morphism.SSAIter.OrderedRegionValidity TEff.pure R w.flatTyped.erase w'.flatTyped.erase :=
-  flat_exitLe_iff_valid_proof w r npE np w' r' npE' np'
+  flat_exitLe_iff_valid_proof w r w' r'
 
 /-- `ExitLe` between flat tables is compiled refinement of their emitted terms. -/
 theorem _root_.Silmaril.Isotope.LambdaSSA.Acyclic.FlatLetCase.exitLe_iff_refine
-    (w : Witness g β Rr D) (r : entryCheck g = true) (npE : NoPair g.entry) (np : RanksNoPair g)
-    (w' : Witness g' β Rr' D) (r' : entryCheck g' = true) (npE' : NoPair g'.entry) (np' : RanksNoPair g') :
+    (w : Witness g β Rr D) (r : entryCheck g = true)
+    (w' : Witness g' β Rr' D) (r' : entryCheck g' = true) :
     ExitLe β (List.ofFn D) g.erase g'.erase ↔
       Refinement TEff.pure Γ₀ Q β (compileReachable w r).toLetCase.1 (compileReachable w' r').toLetCase.1
         (packedExitType (List.ofFn D)) :=
-  flat_exitLe_iff_refine_proof w r npE np w' r' npE' np'
+  flat_exitLe_iff_refine_proof w r w' r'
 
 /-- `ExitLe` between flat tables is validity at the fixed `JT`, `MT`,
 `traceHomPreorder`. -/
 theorem _root_.Silmaril.Isotope.LambdaSSA.Acyclic.FlatLetCase.exitLe_iff_traceValid
-    (w : Witness g β Rr D) (r : entryCheck g = true) (npE : NoPair g.entry) (np : RanksNoPair g)
-    (w' : Witness g' β Rr' D) (r' : entryCheck g' = true) (npE' : NoPair g'.entry) (np' : RanksNoPair g') :
+    (w : Witness g β Rr D) (r : entryCheck g = true)
+    (w' : Witness g' β Rr' D) (r' : entryCheck g' = true) :
     ExitLe β (List.ofFn D) g.erase g'.erase ↔
       FixedInterpretationValidity TEff.pure R
         (CategoryTheory.Kleisli.Adjunction.toKleisli
           (CategoryTheory.ofTypeMonad (CObs α (TSig G gsrc gtrg K P src trg a₀))))
         (ofTypeModel (CVal α (TSig G gsrc gtrg K P src trg a₀))) (fun X Y => traceHomPreorder X Y)
         w.flatTyped.erase w'.flatTyped.erase :=
-  flat_exitLe_iff_traceValid_proof w r npE np w' r' npE' np'
+  flat_exitLe_iff_traceValid_proof w r w' r'
 
 end Silmaril.Isotope.LambdaSSA.Acyclic.Native

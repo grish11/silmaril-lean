@@ -98,6 +98,7 @@ def relabelExit (g : P ⟶ Q) {L : LambdaSSA.LCtx τ} : {n : Nat} → {β : Boun
   | _, _, .br hi a => .br hi (relabelOperand g a)
   | _, _, .case e l r => .case (relabelOperand g e) (relabelExit g l) (relabelExit g r)
   | _, _, .join a b => .join (relabelCode g a) (relabelExit g b)
+  | _, _, .let₂ a b => .let₂ (relabelOperand g a) (relabelExit g b)
 
 /-! ## Sentences and the room -/
 

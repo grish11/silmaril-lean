@@ -11,7 +11,7 @@ reachable-only check `entryCheck`, at any signature over `τ`:
 
 - **`exitReachable_replay`**: the original native CFG `g.erase` is natively
   equal (`WithBoundEntryEta.Eqv`: once-bound CFG η and local branch β) to
-  its structured expansion `(exitReachable w r npE np).toSSA` at the
+  its structured expansion `(exitReachable w r).toSSA` at the
   original exits `List.ofFn D`. The proof unfolds only reachable ranked rows
   (`reentry` at each entered row, local branch β at each local jump) and
   discards the whole CFG at each exit (`cfgBrExit`, `cfgZero`, and
@@ -21,10 +21,9 @@ reachable-only check `entryCheck`, at any signature over `τ`:
 - **`exitReachable_term`**: the packed LetCase term of the expansion is
   exactly the term emitted by the existing compiler `compileReachable`.
 
-The expansion requires the entry and the reachable rows to be free of
-`let₂` (`NoPair`, `RanksNoPair`), since `FiniteExit` has no two-binder
-destructuring. Rows with `let₂` need a multi-exit structured form with pair
-destructuring; that obligation is not discharged here.
+Rows may use `let₂`: it becomes `FiniteExit.let₂`, which evaluates its pair
+operand once and binds the first then the second component, exactly as the
+flat syntax does. No condition is imposed on rows the entry does not reach.
 -/
 
 public section
@@ -45,16 +44,14 @@ theorem Witness.flatTyped (w : Witness g β R D) : g.HasType β R D :=
 
 /-- **Native replay of the original flat CFG to its reachable structured
 expansion**, at the original exits. -/
-theorem exitReachable_replay (w : Witness g β R D) (ranked : entryCheck g = true) (npE : NoPair g.entry)
-    (np : RanksNoPair g) :
-    WithBoundEntryEta.Eqv β.toList g.erase (exitReachable w ranked npE np).toSSA (List.ofFn D) :=
-  exitReachable_replay_proof w ranked npE np
+theorem exitReachable_replay (w : Witness g β R D) (ranked : entryCheck g = true) :
+    WithBoundEntryEta.Eqv β.toList g.erase (exitReachable w ranked).toSSA (List.ofFn D) :=
+  exitReachable_replay_proof w ranked
 
 /-- **The expansion's packed term is the compiled term.** -/
-theorem exitReachable_term (w : Witness g β R D) (ranked : entryCheck g = true) (npE : NoPair g.entry)
-    (np : RanksNoPair g) :
-    (exitReachable w ranked npE np).encode.toLetCase.1 = (compileReachable w ranked).toLetCase.1 :=
-  exitReachable_term_proof w ranked npE np
+theorem exitReachable_term (w : Witness g β R D) (ranked : entryCheck g = true) :
+    (exitReachable w ranked).encode.toLetCase.1 = (compileReachable w ranked).toLetCase.1 :=
+  exitReachable_term_proof w ranked
 
 /-- Reified regions depend only on the reified term. -/
 theorem _root_.Silmaril.Isotope.LambdaSSA.Acyclic.Code.ofLetCase_toSSA_eq {m : Nat} {β β' : BoundCtx τ m}

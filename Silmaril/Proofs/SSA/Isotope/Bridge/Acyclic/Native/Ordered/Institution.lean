@@ -69,6 +69,9 @@ theorem relabelExit_encode_toSSA_proof (g : P ⟶ Q) {L : LambdaSSA.LCtx τ} {n 
   | join a b ih =>
     simp only [relabelExit, FiniteExit.encode, Code.toSSA, LambdaSSA.Region.mapInstr, ih,
       relabelCode_toSSA_proof]
+  | let₂ a b ih =>
+    simp only [relabelExit, FiniteExit.encode, Code.toSSA, LambdaSSA.Region.mapInstr, ih,
+      relabelOperand, Morphism.CaseSSA.erase_mapInstr]
 
 theorem relabelExit_encode_toLetCase_proof (g : P ⟶ Q) {L : LambdaSSA.LCtx τ} {n : Nat} {β : BoundCtx τ n}
     (c : FiniteExit P.Instr L β) :
@@ -80,6 +83,9 @@ theorem relabelExit_encode_toLetCase_proof (g : P ⟶ Q) {L : LambdaSSA.LCtx τ}
     rfl
   | join a b ih =>
     simp only [relabelExit, FiniteExit.encode, Code.toLetCase, ih, relabelCode_toLetCase_proof]
+    rfl
+  | let₂ a b ih =>
+    simp only [relabelExit, FiniteExit.encode, Code.toLetCase, ih, relabelOperand]
     rfl
 
 theorem caseCast_heq {Φ : Type} [HasTy Φ τ] {n : Nat} {β : BoundCtx τ n}

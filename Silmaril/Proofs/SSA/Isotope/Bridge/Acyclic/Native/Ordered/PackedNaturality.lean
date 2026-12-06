@@ -110,6 +110,8 @@ theorem encode_relabelExit (g : P ⟶ Q) {L : LambdaSSA.LCtx τ} {n : Nat} {β :
     simp only [relabelExit, FiniteExit.encode, relabelCode, ihl, ihr]
   | join a b ih =>
     simp only [relabelExit, FiniteExit.encode, relabelCode, ih]
+  | let₂ a b ih =>
+    simp only [relabelExit, FiniteExit.encode, relabelCode, ih]
 
 /-- Compilation commutes with relabelling on terms and derivations, exactly. -/
 theorem toLetCase_relabelCode (g : P ⟶ Q) {n : Nat} {β : BoundCtx τ n} {A : τ} (c : Code P.Instr β A) :

@@ -61,7 +61,7 @@ theorem term (l : Lv) (sw : Bool) : (compileReachable (witness l sw) (checked l 
 theorem agree (l : Lv) (sw : Bool) :
     PureReplayEqv TEff.pure Δa.toList (graph l sw).erase
       (unpackLink exits ((compileReachable (witness l sw) (checked l sw)).guardedSSA 0)) exits :=
-  FlatLetCase.compileReachable_unpack (witness l sw) (checked l sw) (entry_noPair l sw) (rows_noPair l sw)
+  FlatLetCase.compileReachable_unpack (witness l sw) (checked l sw)
 
 theorem exitLe_iff_written (l l' : Lv) (sw sw' : Bool) :
     ExitLe Δa exits (graph l sw).erase (graph l' sw').erase ↔
@@ -70,8 +70,8 @@ theorem exitLe_iff_written (l l' : Lv) (sw sw' : Bool) :
 
 theorem valid_iff (l l' : Lv) (sw sw' : Bool) :
     ExitLe Δa exits (graph l sw).erase (graph l' sw').erase ↔ Valid (typed l sw) (typed l' sw') :=
-  FlatLetCase.exitLe_iff_valid (witness l sw) (checked l sw) (entry_noPair l sw) (rows_noPair l sw)
-    (witness l' sw') (checked l' sw') (entry_noPair l' sw') (rows_noPair l' sw')
+  FlatLetCase.exitLe_iff_valid (witness l sw) (checked l sw)
+    (witness l' sw') (checked l' sw')
 
 /-- **Strict request refinement in the live exit of the flat join**, natively
 derivable and valid one way only, at the original flat interface. -/
@@ -97,7 +97,6 @@ theorem flat_swap_trace_not (l l' : Lv) :
       (CategoryTheory.Kleisli.Adjunction.toKleisli (CategoryTheory.ofTypeMonad (CObs Unit Sig)))
       (ofTypeModel (CVal Unit Sig)) (fun X Y => traceHomPreorder X Y) (typed l false) (typed l' true) :=
   fun hv => flat_swap_not l l' ((FlatLetCase.exitLe_iff_traceValid (witness l false) (checked l false)
-    (entry_noPair l false) (rows_noPair l false) (witness l' true) (checked l' true) (entry_noPair l' true)
-    (rows_noPair l' true)).mpr hv)
+    (witness l' true) (checked l' true)).mpr hv)
 
 end Silmaril.Isotope.LambdaSSA.Acyclic.Native.FlatReachExample
