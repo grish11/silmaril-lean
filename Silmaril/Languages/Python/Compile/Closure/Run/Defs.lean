@@ -44,6 +44,10 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
   | tuple (items : List (Core.Closure.TupleItem layout)) : OperandTranslation (.tuple items) (.tuple items)
   | freshTuple (items : List (Core.Closure.TupleItem layout)) :
       OperandTranslation (.freshTuple items) (.trackedTuple items false)
+  | loopList (items : List Int) : OperandTranslation (.loopList items)
+      (.flatListDisplay (items.map fun item => .literal (.int item)))
+  | loopAppend (receiver argument : TupleItem layout) : OperandTranslation (.loopAppend receiver argument)
+      (.flatListCall .append (tupleIndexOperand receiver) (tupleIndexOperand argument))
   | globalName (name : Source.Name) : OperandTranslation (.globalName name) (.readGlobal name)
   | readStockClass {source receiver} (read : NameReadTranslation source receiver) :
       OperandTranslation (.readStockClass source) (.readStockClass receiver)
@@ -103,6 +107,9 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
     Option {target // OperandTranslation source target}
   | .tuple items => some ⟨.tuple items, .tuple items⟩
   | .freshTuple items => some ⟨.trackedTuple items false, .freshTuple items⟩
+  | .loopList items => some ⟨.flatListDisplay (items.map fun item => .literal (.int item)), .loopList items⟩
+  | .loopAppend receiver argument =>
+    some ⟨.flatListCall .append (tupleIndexOperand receiver) (tupleIndexOperand argument), .loopAppend receiver argument⟩
   | .none => some ⟨.literal .none, .none⟩
   | .integer value => some ⟨.literal (.int value), .integer value⟩
   | .float64 value => some ⟨.literal (.float64 value), .float64 value⟩
@@ -292,11 +299,54 @@ inductive FinallyStepTranslation {layout : Layout} :
   | ret {source target} (read : OperandTranslation source target) :
       FinallyStepTranslation (.ret source) (.ret target)
 
-def finallyStep? {layout : Layout} : (source : Body.FinallyStep layout) →
-    Option {target // FinallyStepTranslation source target}
-  | .action source => (tryAction? source).map fun step => ⟨.action step.val, .action step.property⟩
-  | .storeGlobal name source => (operand? source).map fun read => ⟨.storeGlobal name read.val, .storeGlobal read.property⟩
-  | .ret source => (operand? source).map fun read => ⟨.ret read.val, .ret read.property⟩
+  | effect {source target} (read : OperandTranslation source target) :
+      FinallyStepTranslation (.effect source) (.effect target)
+  | branch {source target positive yes no first second} (read : OperandTranslation source target)
+      (taken : ListTranslation FinallyStepTranslation yes first) (skipped : ListTranslation FinallyStepTranslation no second) :
+      FinallyStepTranslation (.branch source positive yes no) (.branch target positive first second)
+  | each {slot source target fresh body otherwise first second} (read : OperandTranslation source target)
+      (iteration : ListTranslation FinallyStepTranslation body first) (normal : ListTranslation FinallyStepTranslation otherwise second) :
+      FinallyStepTranslation (.each slot source fresh body otherwise) (.each slot target fresh first second)
+  | protect {body cleanup first second} (checked : ListTranslation FinallyStepTranslation body first)
+      (always : ListTranslation FinallyStepTranslation cleanup second) :
+      FinallyStepTranslation (.protect body cleanup) (.protect first second)
+  | break_ : FinallyStepTranslation .break_ .break_
+  | continue_ : FinallyStepTranslation .continue_ .continue_
+
+mutual
+  def finallyStep? {layout : Layout} : (source : Body.FinallyStep layout) →
+      Option {target // FinallyStepTranslation source target}
+    | .action source => (tryAction? source).map fun step => ⟨.action step.val, .action step.property⟩
+    | .storeGlobal name source => (operand? source).map fun read => ⟨.storeGlobal name read.val, .storeGlobal read.property⟩
+    | .ret source => (operand? source).map fun read => ⟨.ret read.val, .ret read.property⟩
+    | .effect source => (operand? source).map fun read => ⟨.effect read.val, .effect read.property⟩
+    | .branch source positive yes no => do
+      let test ← operand? source
+      let first ← finallySteps? yes
+      let second ← finallySteps? no
+      return ⟨.branch test.val positive first.val second.val, .branch test.property first.property second.property⟩
+    | .each slot source fresh body otherwise => do
+      let input ← operand? source
+      let first ← finallySteps? body
+      let second ← finallySteps? otherwise
+      return ⟨.each slot input.val fresh first.val second.val, .each input.property first.property second.property⟩
+    | .protect body cleanup => do
+      let first ← finallySteps? body
+      let second ← finallySteps? cleanup
+      return ⟨.protect first.val second.val, .protect first.property second.property⟩
+    | .break_ => some ⟨.break_, .break_⟩
+    | .continue_ => some ⟨.continue_, .continue_⟩
+  termination_by source => sizeOf source
+
+  def finallySteps? {layout : Layout} : (source : List (Body.FinallyStep layout)) →
+      Option {target // ListTranslation FinallyStepTranslation source target}
+    | [] => some ⟨[], .nil⟩
+    | head :: tail => do
+      let item ← finallyStep? head
+      let rest ← finallySteps? tail
+      return ⟨item.val :: rest.val, .cons item.property rest.property⟩
+  termination_by source => sizeOf source
+end
 
 inductive TryFilterTranslation {layout : Layout} :
     Filter (Body.Expr layout) → Filter (NameRead layout) → Prop where

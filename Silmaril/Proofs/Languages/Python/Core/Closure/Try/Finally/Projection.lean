@@ -60,10 +60,17 @@ private theorem advanceSuite_project
       cases left.eval env source with
       | ok value reached => exact route_project cursor reached (.ok (some value))
       | error failure reached => exact failure_project cursor reached failure
-    | branch test yes no =>
+    | effect source =>
+      simp only [advanceSuite, actions, ← eval]
+      cases left.eval env source with
+      | ok => rfl
+      | error failure reached => exact failure_project cursor reached failure
+    | branch test positive yes no =>
       simp only [advanceSuite, actions, ← eval]
       cases left.eval env test with
-      | ok value reached => simp [mapReached, heaps]
+      | ok value reached =>
+        simp only [mapReached, ← heaps]
+        cases branchCondition (left.heap reached) positive value <;> rfl
       | error failure reached => exact failure_project cursor reached failure
     | each destination source freshList body otherwise =>
       simp only [advanceSuite, actions, ← eval]

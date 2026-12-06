@@ -14,7 +14,8 @@ inductive Step (layout : Layout) (operand : Type) where
   | action (action : Try.Action layout operand)
   | storeGlobal (name : String) (value : operand)
   | ret (value : operand)
-  | branch (test : operand) (yes no : List (Step layout operand))
+  | effect (value : operand)
+  | branch (test : operand) (positiveInt : Bool) (yes no : List (Step layout operand))
   | each (destination : Slot layout) (source : operand) (freshList : Bool)
       (body otherwise : List (Step layout operand))
   | protect (body cleanup : List (Step layout operand))
@@ -134,6 +135,11 @@ def iterationItems? (heap : Heap) (freshList : Bool) (value : Value) : Option (L
       let items ← heap.flatTupleContents? value
       if items.length ≤ 8 then some (items.map Value.ofTupleElement) else none
 
+def branchCondition (heap : Heap) (positiveInt : Bool) (value : Value) : Option Bool :=
+  if positiveInt then
+    match value with | .int n => some (decide (0 < n)) | _ => none
+  else some (value.truth heap)
+
 def advanceSuite (ops : Operations layout environment operand read)
     (writeGlobal : environment → String → Value → environment) (before : environment)
     (cursor : Cursor layout operand) : EStateM.Result Failure environment (Progress layout operand) :=
@@ -151,10 +157,16 @@ def advanceSuite (ops : Operations layout environment operand read)
     match ops.eval before source with
     | .ok value reached => route cursor reached (.ok (some value))
     | .error failure reached => onFailure cursor reached failure
-  | .branch test yes no :: rest =>
+  | .effect source :: rest =>
+    match ops.eval before source with
+    | .ok _ reached => .ok (.inr (cursor.resume rest)) reached
+    | .error failure reached => onFailure cursor reached failure
+  | .branch test positiveInt yes no :: rest =>
     match ops.eval before test with
     | .ok value reached =>
-      .ok (.inr (cursor.resume ((if value.truth (ops.heap reached) then yes else no) ++ rest))) reached
+      match branchCondition (ops.heap reached) positiveInt value with
+      | some selected => .ok (.inr (cursor.resume ((if selected then yes else no) ++ rest))) reached
+      | none => .error .unsupportedPreparedCall reached
     | .error failure reached => onFailure cursor reached failure
   | .each destination source freshList body otherwise :: rest =>
     match ops.eval before source with

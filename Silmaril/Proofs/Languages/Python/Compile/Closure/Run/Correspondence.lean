@@ -87,12 +87,28 @@ private theorem try_action_complete {layout : Layout} {source : Body.TryAction l
       operand_complete payload]
   | reraise => rfl
 
-private theorem finally_step_complete {layout : Layout} {source : Body.FinallyStep layout}
-    {target : Core.Closure.Try.Finally.Step layout (Operand layout)} (checked : FinallyStepTranslation source target) :
-    finallyStep? source = some ⟨target, checked⟩ := by
-  cases checked with
-  | action action => simp [finallyStep?, try_action_complete action]
-  | storeGlobal read | ret read => simp [finallyStep?, operand_complete read]
+mutual
+  private theorem finally_step_complete {layout : Layout} {source : Body.FinallyStep layout}
+      {target : Core.Closure.Try.Finally.Step layout (Operand layout)} (checked : FinallyStepTranslation source target) :
+      finallyStep? source = some ⟨target, checked⟩ := by
+    cases checked with
+    | action action => simp [finallyStep?, try_action_complete action]
+    | storeGlobal read | ret read | effect read => simp [finallyStep?, operand_complete read]
+    | branch read first second | each read first second =>
+      simp [finallyStep?, operand_complete read, finally_steps_complete first, finally_steps_complete second]
+    | protect first second => simp [finallyStep?, finally_steps_complete first, finally_steps_complete second]
+    | break_ | continue_ => simp [finallyStep?]
+  termination_by sizeOf source
+
+  private theorem finally_steps_complete {layout : Layout} {source : List (Body.FinallyStep layout)}
+      {target : List (Core.Closure.Try.Finally.Step layout (Operand layout))}
+      (checked : ListTranslation FinallyStepTranslation source target) :
+      finallySteps? source = some ⟨target, checked⟩ := by
+    cases checked with
+    | nil => simp [finallySteps?]
+    | cons first tail => simp [finallySteps?, finally_step_complete first, finally_steps_complete tail]
+  termination_by sizeOf source
+end
 
 private theorem try_filter_complete {layout : Layout} {source : Core.Closure.Try.Filter (Body.Expr layout)}
     {target : Core.Closure.Try.Filter (NameRead layout)} (checked : TryFilterTranslation source target) :
