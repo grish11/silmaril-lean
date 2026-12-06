@@ -190,6 +190,53 @@ theorem starredListInvocation_project (session : Core.Module.Functions.Session)
     (finite.1, finite.2.project) = (ordinary.1, ordinary.2.state) :=
   Core.Closure.Finite.Executor.runPrefixWith_project rows session.globals session.classBuilder fuel _
 
+-- This includes argument preparation, the existing binder (including any
+-- collector allocation), body execution, and actual return or fault.
+theorem positionalNoneInvocation_project (session : Core.Module.Functions.Session)
+    (heap : Core.Closure.Finite.HeapTable) (rows : Core.Closure.Finite.Executor.CodeRows)
+    (fuel : Nat) (callee : String) (actuals : List Int) :
+    let frame : Core.Closure.Frame ⟨1, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+    let result : Core.Closure.Slot ⟨1, 0, 0⟩ := .local 0
+    let body : Core.Closure.Executor.Body ⟨1, 0, 0⟩ := .call result (.readGlobal callee)
+      ((positionalIntOperands actuals).map Core.Module.Functions.Operand.lower) (.ret (.read result))
+    let finite := Core.Closure.Finite.Executor.runPrefixWith rows session.globals session.classBuilder fuel
+      (.running ⟨heap, frame⟩ body [])
+    let ordinary := (({ session with heap := heap.project }).prepareCall .discard (.readGlobal callee)
+      (positionalIntOperands actuals)).runPrefix rows.project fuel
+    (finite.1, finite.2.project) = (ordinary.1, ordinary.2.state) :=
+  Core.Closure.Finite.Executor.runPrefixWith_project rows session.globals session.classBuilder fuel _
+
+/-- Apply the same return/raise/fault settlement to the projected reached
+state. This compares the whole residual session, not a reconstructed value. -/
+theorem positionalNoneSettlement_project {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (heap : Core.Closure.Finite.HeapTable) (rows : Core.Closure.Finite.Executor.CodeRows)
+    (fuel : Nat) (callee : String) (actuals : List Int) (rest : List (Instruction scope)) :
+    let frame : Core.Closure.Frame ⟨1, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+    let result : Core.Closure.Slot ⟨1, 0, 0⟩ := .local 0
+    let body : Core.Closure.Executor.Body ⟨1, 0, 0⟩ := .call result (.readGlobal callee)
+      ((positionalIntOperands actuals).map Core.Module.Functions.Operand.lower) (.ret (.read result))
+    let finite := Core.Closure.Finite.Executor.runPrefixWith rows session.globals session.classBuilder fuel
+      (.running ⟨heap, frame⟩ body [])
+    let invocation := preparePositionalNoneAssertion { session with heap := heap.project } callee actuals
+    let settle := fun call : Core.Module.Functions.Invocation =>
+      call.finish?.map (settleChainedAssertion .returnedNone rest)
+    settle { invocation with state := finite.2.project } =
+      settle (invocation.runPrefix rows.project fuel).2 := by
+  have reached := congrArg Prod.snd (positionalNoneInvocation_project session heap rows fuel callee actuals)
+  dsimp only at reached ⊢
+  rw [reached]; rfl
+
+/-- The live read precedes the ordered literal vector; neither can change
+heap state before the existing dispatcher sees the prepared inputs. -/
+theorem preparePositionalNoneInputs {layout : Core.Closure.Layout} (session : Core.Module.Functions.Session)
+    (frame : Core.Closure.Frame layout) (callee : String) (actuals : List Int) :
+    Core.Closure.Executor.evalCallIn session.globals session.heap frame (.readGlobal callee)
+      ((positionalIntOperands actuals).map Core.Module.Functions.Operand.lower) =
+      match session.heap.lookupGlobal session.globals callee with
+      | none => .error (.defined (.nameError callee)) session.heap
+      | some saved => .ok (saved, actuals.map Core.Closure.Value.int) session.heap :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.preparePositionalNoneInputs session frame callee actuals
+
 theorem settleStarredListAssertion_none {scope : Source.Scope} (session : Core.Module.Functions.Session)
     (rest : List (Instruction scope)) :
     settleChainedAssertion .returnedNone rest ⟨.returned .none, session⟩ = .ready session rest := rfl

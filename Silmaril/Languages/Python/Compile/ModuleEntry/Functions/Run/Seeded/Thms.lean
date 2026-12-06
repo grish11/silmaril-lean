@@ -38,6 +38,16 @@ theorem observeDirectCall_indexError (space : Namespace) (heap : Heap) (message 
     observeDirectCall space (.finished heap (.error error)) =
       (.ok ⟨.error (.raised (.runtime error)), none⟩, heap) := rfl
 
+theorem observePositionalNoneIn_collector (space : Namespace) (context : CallContext) (name : String)
+    (actuals : List Int) (callee : Value) (values : List Value)
+    (resolved : Core.Module.SeededCall.resolveCall space #v[] (.global name)
+      ((positionalIntOperands actuals).map lowerCallOperand) = .ok (callee, values))
+    (collector : positionalNoneCollector context.table callee = true) :
+    observePositionalNoneIn space context name actuals =
+      (⟨.error .unsupported, [⟨name, ⟨.error .unsupported, none⟩⟩], none⟩, context.heap) := by
+  simp only [observePositionalNoneIn, resolved, collector, ite_true, argumentObservation]
+  rfl
+
 theorem callbackSession_stockLen (space : Namespace) (heap : Heap) (name : String)
     (binding : space.lookupGlobal name = some (.builtin .len)) :
     (callbackSession space heap).globals name = some (.stockBuiltin .len) := by

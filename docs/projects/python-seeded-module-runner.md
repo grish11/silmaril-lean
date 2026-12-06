@@ -422,10 +422,26 @@ the existing callback namespace. A present Seed-only shadow that has no
 Ordinary representation is still a projection refusal, not an absent
 binding or permission to use the shadowed builtin. The unchanged
 `testfunctions2.py` definition prefixes now publish `b` without calling it
-or allocating a tuple. Its whole pin
-still refuses the outer call-result `is None` assertion. See
-`scripts/check-python-linked-tuple-len.py` for stock-only, lookup priority,
-projection and lazy-assertion controls.
+or allocating a tuple. See `scripts/check-python-linked-tuple-len.py`
+for stock-only, lookup priority, projection and lazy-assertion controls.
+
+### Positional call results tested against `None`
+
+A message-free module assertion may test `name(...) is None` with zero
+through three exact integer literal positionals. The call uses the existing
+call path: resolve the live name, prepare actuals in order, and invoke once.
+Only a successful return reaches the singleton test. A non-`None` return
+produces an empty `AssertionError`; call errors, faults and reached writes
+are preserved. No other identity operands or call shapes are added.
+
+The whole unchanged `testfunctions2.py` now compiles. Ordinary execution
+with only stock `len` finishes normally, and with an empty namespace it
+raises `NameError` for `len` after packing `(5, 6)`. Seeded execution uses
+its existing flat-call authorization, not Ordinary collector entry: it
+publishes `b` but still reports the unsupported `b` observation, without
+entering or allocating a tuple, even with stock `len`. See
+`scripts/check-python-positional-none-assertion.py` for differential,
+refusal and reached-state controls.
 
 ### Flat tuple module values
 
