@@ -12,7 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTROL = runpy.run_path(str(ROOT / 'scripts/check-python-saved-default-helper-actual.py'))
-LEAF = 'Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedTupleEquality.Defs'
+LEAF = 'Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedTupleEquality.Transport.Defs'
 PREAMBLE = CONTROL['REPLAY']['PREAMBLE'].replace('module\n', f'module\nimport {LEAF}\nmeta import {LEAF}\n', 1)
 LEAN = CONTROL['LEAN'].split('open Core.Module.SeededCall (Namespace)', 1)[0] + r'''
 open Core.Closure (Heap Value)
@@ -21,7 +21,8 @@ open Core.Module.SeededCall (Namespace)
 open SelectedTupleEquality (Site)
 
 private def bindingSpace (profile : String) : Namespace :=
-  ⟨[], match profile with
+  ⟨[("AssertionError", .exceptionClass .assertionError), ("Exception", .exceptionClass .exception),
+    ("TypeError", .exceptionClass .typeError)], match profile with
     | "empty" => []
     | "other" => [("___assertEqual", .helper .assertIs)]
     | "shadow" => [("___assertEqual", .int 42)]
@@ -34,6 +35,36 @@ private def boundary {scope : Source.Scope} : List (Instruction scope) → Optio
     else (boundary (.nestedCall destination outer args :: tail)).map (fun (i,n,f,s) => (i+1,n,f,s))
   | _ :: rest => (boundary rest).map (fun (i,n,f,s) => (i+1,n,f,s))
   | [] => none
+
+private def viewInstance : Option Core.Closure.ExceptionInstance → Json
+  | some (.assertionTuplePair actual expected) =>
+    Json.arr #[Json.arr #[viewValue (.tupleObject actual), viewValue (.tuple expected)]]
+  | _ => Json.null
+
+private def coupledHandler {scope : Source.Scope} (table : Core.Closure.Executor.CodeTable)
+    (session : Core.Module.Functions.Session) (observed : SelectedTupleEquality.Observation)
+    (kind : String) (reraise : Bool) : Json :=
+  let check : TryStep scope := .plain (.scalar (.assertion (.boolean true)))
+  let body : List (TryStep scope) := if reraise then [.reraise] else []
+  let handlers : List (ExceptionalTry.Arm (TryStep scope)) :=
+    if kind == "negative_first" then [.named "TypeError" [] (some "wrong"), .named "AssertionError" body (some "caught")]
+    else [.named kind body (some "caught")]
+  let finish := SelectedTupleEquality.Transport.finishTry? session observed (.body handlers [] [check])
+  let bound := finish.bind fun phase => match phase with
+    | .suite reached _ (.arm ..) => match reached.globals "caught" with
+      | some (.exceptionInstance value) => some value
+      | _ => none
+    | _ => none
+  let cleanupOnly := match finish with | some (.suite _ _ (.cleanup _)) => true | _ => false
+  let finished := finish.map fun phase =>
+    (List.range 6).foldl (fun state _ => (advanceTry table state).2) phase
+  match finished with
+  | none => Json.mkObj [("cutoff", toJson true)]
+  | some (.done reached completion) => Json.mkObj [("bound", viewInstance bound),
+    ("propagated", viewInstance completion.handlerInstance?), ("normal", toJson (completion == .normal)),
+    ("completion", toJson (reprStr completion)), ("target_cleared", toJson (reached.globals "caught").isNone),
+    ("cleanup_only", toJson cleanupOnly), ("heap", viewHeap reached.heap)]
+  | _ => Json.null
 
 private def summarize (tag profile : String) (fuel : Nat) (source : Source.Module) : IO Unit := do
   let .ok compiled := compile source | throw (IO.userError "compile")
@@ -73,7 +104,26 @@ private def summarize (tag profile : String) (fuel : Nat) (source : Source.Modul
       let second := SelectedTupleEquality.runPublished { before with heap := ordinary.heap } compiled.table fuel name fn site
       let secondAddress := second.inner.bind fun r => match r with
         | .ok (.tupleObject object) => object.address | _ => none
+      let .ok published := before.publish compiled.table name fn | throw (IO.userError "Ordinary publication")
+      let handlers := fun (result : SelectedTupleEquality.Observation) => Json.mkObj [
+        ("matched", coupledHandler (scope := compiled.checked.tree.scope) compiled.table published result "AssertionError" false),
+        ("base", coupledHandler (scope := compiled.checked.tree.scope) compiled.table published result "Exception" false),
+        ("unmatched", coupledHandler (scope := compiled.checked.tree.scope) compiled.table published result "TypeError" false),
+        ("negative_first", coupledHandler (scope := compiled.checked.tree.scope) compiled.table published result "negative_first" false),
+        ("reraise", coupledHandler (scope := compiled.checked.tree.scope) compiled.table published result "AssertionError" true)]
+      let seededBound := match seeded.binding with
+        | .error pending =>
+          let space := seeded.reachedNamespace seededSpace
+          if Seeded.matchHandler space pending "AssertionError" matches .ok true then
+            match Seeded.bindCaught space "caught" pending with
+            | .ok bound => match bound.lookupGlobal "caught" with
+              | some (.exceptionInstance value) => viewInstance (some value)
+              | _ => Json.null
+            | _ => Json.null
+          else Json.null
+        | .ok _ => Json.null
       pure (Json.mkObj [("standalone", view ordinary), ("finite", view projected),
+        ("handlers", handlers ordinary), ("finite_handlers", handlers projected), ("seeded_bound", seededBound),
         ("finite_started", toJson finiteState.isSome), ("seeded", toJson (reprStr seeded.binding)),
         ("seeded_heap", viewHeap seededHeap), ("receipts", toJson receipts),
         ("prior_receipts", toJson (reached.calls.map (·.callee))), ("second_address", toJson secondAddress),
@@ -93,7 +143,10 @@ private def rawGuards : IO Unit := do
     ("raised", reached (.finished heap (.error (.nameError "missing"))))]
   let data := Json.mkObj (cases.map fun (label, result) =>
     let (settled, after) := SelectedTupleEquality.settleSeeded .empty site result
+    let session := Seeded.callbackSession (bindingSpace "equal") heap
+    let project := SelectedTupleEquality.Transport.project session result
     (label, Json.mkObj [("completion", toJson (reprStr result.completion)), ("heap", viewHeap after),
+      ("module", toJson (reprStr project.2)), ("python_error", toJson (project.2.any Completion.isPythonError)),
       ("helper", toJson result.helper.isSome), ("receipts", toJson (settled.calls.map (·.callee)))]))
   IO.println ("PY_REPLAY " ++ (Json.mkObj [("path",toJson ("raw" : String)),("data",data)]).compress)
 '''
@@ -138,7 +191,58 @@ def main():
     helpers = runpy.run_path(str(ROOT / 'scripts/check-python-dictionary-callback.py'))['helpers'](
         args.upstream, names=('___assertEqual','___assertIs'))
     model_src, stock = [], {}
+    stock_handlers = {}
+
+    def check_stock_handlers(source):
+        prefix, stmt = source.rsplit('\n', 2)[:2]
+        rows = {}
+        for tag, kind, reraise in (
+            ('matched', 'AssertionError', False), ('base', 'Exception', False),
+            ('unmatched', 'TypeError', False), ('reraise', 'AssertionError', True),
+            ('negative_first', 'AssertionError', False),
+        ):
+            handler = f'except {kind} as caught:\n    saved = caught\n'
+            if reraise:
+                handler += '    raise\n'
+            if tag == 'negative_first':
+                handler = 'except TypeError:\n    wrong = True\n' + handler
+            actuals = []
+            equal = helpers['___assertEqual']
+
+            def trace(frame, event, _):
+                if event == 'call' and frame.f_code is equal.__code__:
+                    actuals.append(tuple(frame.f_locals.values()))
+                return trace
+
+            namespace = {'__builtins__': {'___assertEqual': equal, 'AssertionError': AssertionError,
+                                         'TypeError': TypeError, 'Exception': Exception}}
+            sys.settrace(trace)
+            try:
+                exec(compile(prefix + '\ntry:\n    ' + stmt + '\n' + handler +
+                             'finally:\n    cleanup = True\n', '<handler>', 'exec'), namespace)
+            except AssertionError as error:
+                propagated = error
+            else:
+                propagated = None
+            finally:
+                sys.settrace(None)
+            bound = namespace.get('saved')
+            assert 'caught' not in namespace and 'wrong' not in namespace and namespace['cleanup'] is True
+            assert (propagated is None) == (tag not in ('unmatched', 'reraise'))
+            assert (bound is None) == (tag == 'unmatched')
+            if reraise:
+                assert propagated is bound
+            assert len(actuals) == 1 and len(actuals[0]) == 2 and actuals[0][0] is not actuals[0][1]
+            for value in (bound, propagated):
+                if value is not None:
+                    assert type(value) is AssertionError and len(value.args) == 1 and len(value.args[0]) == 2
+                    assert all(a is b for a, b in zip(value.args[0], actuals[0]))
+            rows[tag] = {'bound': bound.args if bound else None, 'propagated': propagated.args if propagated else None,
+                         'normal': propagated is None, 'target_cleared': True}
+        return json.loads(json.dumps(rows))
     for i, (tag, (profile, fuel, source)) in enumerate(cases.items()):
+        if tag in ('unequal', 'length', 'order'):
+            stock_handlers[tag] = check_stock_handlers(source)
         _, mark, sent = CONTROL['EMIT'](ast.parse(source),source).partition('public def pythonSource')
         assert mark
         model_src.append(f'section\nopen Source\nprivate def src{i}' + sent.replace(' : Module ',' : Source.Module ',1)
@@ -175,13 +279,15 @@ def main():
         assert row['receipts'] == (['inner'] if label in ('raised','dangling') else []), (label,row)
     assert '.Fault.unsupportedEqualityOperands' in raw['dangling']['completion']
     assert '.Fault.unsupportedPreparedCall' in raw['host_fault']['completion']
-    assert '.Stop.cutoff' in raw['cutoff']['completion'] and '.RuntimeError.nameError' in raw['raised']['completion']
+    assert '.Completion.executorFault' in raw['host_fault']['module'] and not raw['host_fault']['python_error']
+    assert raw['cutoff']['module'] == 'none' and not raw['cutoff']['python_error']
+    assert '.Stop.cutoff' in raw['cutoff']['completion'] and raw['raised']['python_error']
     for tag, row in checked.items():
         if tag in ('outside_actual','outside_expected','outside_tail'):
             assert row == {'shape':'refused'}, (tag,row)
             continue
         ordinary = row['standalone']
-        assert ordinary == row['finite'] and not ordinary['heap']['writes'], (tag,row)
+        assert ordinary == row['finite'] and row['handlers'] == row['finite_handlers'] and not ordinary['heap']['writes'], (tag,row)
         if tag != 'unrecorded':
             assert ordinary['heap'] == row['seeded_heap'], (tag,row)
         else:
@@ -199,7 +305,20 @@ def main():
                     assert row['seeded'] == 'Except.ok none' and ordinary['completion'] == 'Except.ok ()'
                 else:
                     assert stock[tag]['outcome'] == ['AssertionError',(actual,expected)]
-                    assert '.Stop.unequal' in ordinary['completion'] and '.AssertionArgument.tuplePair' in row['receipts'][1][1]
+                    pair = [[{'address':1,'items':list(actual)},list(expected)]]
+                    assert '.ExceptionInstance.assertionTuplePair' in ordinary['completion']
+                    assert '.ExceptionInstance.assertionTuplePair' in row['seeded'] and '.AssertionArgument.tuplePair' in row['receipts'][1][1]
+                    assert row['seeded_bound'] == pair
+                    for path, observed in row['handlers'].items():
+                        assert observed['target_cleared'] and observed['heap'] == ordinary['heap']
+                        assert observed['bound'] == (None if path == 'unmatched' else pair)
+                        assert observed['propagated'] == (pair if path in ('unmatched','reraise') else None)
+                        assert observed['cleanup_only'] == (path == 'unmatched')
+                        peer = stock_handlers[tag][path]
+                        assert observed['normal'] == peer['normal'] and observed['target_cleared'] == peer['target_cleared']
+                        for field in ('bound', 'propagated'):
+                            assert (None if observed[field] is None else
+                                    [[observed[field][0][0]['items'], observed[field][0][1]]]) == peer[field]
             else:
                 assert row['receipts'] == [] and '.ModuleFailure.unsupported' in row['seeded']
         elif tag == 'arity':
@@ -210,6 +329,7 @@ def main():
             assert ordinary['entries'] == ([0] if tag.endswith('alloc') else []) and ordinary['inner'] is None
             assert ordinary['heap']['cells'] == ([37,[11,2,3]] if tag.endswith('alloc') else [37])
             assert ordinary['completion'].endswith('.Stop.cutoff)') and row['receipts'] == []
+            assert all(h == {'cutoff':True} for h in row['handlers'].values())
         else:
             assert ordinary['entries'] == [] and ordinary['heap']['cells'] == [37] and row['receipts'] == []
             if tag in ('missing','missing_inner'):
@@ -218,8 +338,10 @@ def main():
             else:
                 assert ordinary['completion'].endswith('.Stop.unsupported)')
     assert checked['exact']['prior_receipts'] == ['f1','___assertEqual','f1','___assertEqual']
-    args.output.write_text(json.dumps(dict(fixture=fixture_digest,prefix=prefix_digest,cpython=stock,model=checked,raw=raw),indent=2)+'\n')
+    args.output.write_text(json.dumps(dict(fixture=fixture_digest, prefix=prefix_digest, cpython=stock,
+        cpython_handlers=stock_handlers, model=checked, raw=raw), indent=2)+'\n')
     print(f'{len(cases)} selected tuple continuation differential, priority, receipt and projection controls passed; {len(raw)} raw settlement guards passed')
+    print(f'{sum(map(len, stock_handlers.values()))} CPython tuple-pair handler controls passed (Ordinary and Finite; Seeded binding checked separately)')
 
 
 if __name__ == '__main__':

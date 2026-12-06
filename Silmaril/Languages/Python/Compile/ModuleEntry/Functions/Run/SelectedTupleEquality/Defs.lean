@@ -48,9 +48,6 @@ inductive Stop where
   | publicationFault (error : Core.Closure.Dispatch.Failure)
   | executorFault (error : Fault)
   | cutoff
-  /-- The actual returned object and the literal operand of the helper.
-  The scoped exception denotes `AssertionError((actual, expected))`. -/
-  | unequal (actual expected : Value)
   deriving Repr
 
 inductive Helper where
@@ -88,7 +85,10 @@ structure HelperObservation where
 def HelperObservation.result (observation : HelperObservation) : Except Stop Unit :=
   match observation.comparison with
   | .equal => .ok ()
-  | .unequal .. => .error (.unequal observation.actual observation.expected)
+  | .unequal .. =>
+    match observation.actual, observation.expected with
+    | .tupleObject actual, .tuple expected => .error (.raised (.raisedInstance (.assertionTuplePair actual expected)))
+    | _, _ => .error (.executorFault .unsupportedEqualityOperands)
 
 structure Observation where
   completion : Except Stop Unit
@@ -182,18 +182,19 @@ def Stop.seededFailure (space : Namespace) (heap : Heap) : Stop → Seeded.Modul
   | .publicationFault error => .publicationFault error
   | .executorFault fault => .directCallFault fault
   | .cutoff => .directCallFuelExhausted
-  -- Unequal is accompanied by the reached helper observation below.
-  | .unequal .. => .unsupported
 
 def settleSeeded (space : Namespace) (site : Site) (observed : Observation) : Seeded.Effect × Heap :=
   let inner := observed.inner.toList.map fun result =>
     (⟨site.inner, ⟨(result.map Seeded.seededValue).mapError
       (Seeded.callbackError (Seeded.applyGlobalWrites space observed.heap)), none⟩⟩ : Seeded.CallEvent)
+  -- Preserve the terminal Python instance for handler delivery, while the
+  -- helper receipt still records the observed legacy tuple-pair result.
+  let binding := (observed.completion.map fun _ => none).mapError (Stop.seededFailure space observed.heap)
   let effect : Seeded.Effect := match observed.helper with
     | some helper =>
       let settled := Seeded.acceptObservation .discard site.outer ⟨helper.seededResult, none⟩ observed.heap
-      { settled with calls := inner ++ settled.calls }
-    | none => ⟨(observed.completion.map fun _ => none).mapError (Stop.seededFailure space observed.heap), inner, none⟩
+      { settled with binding, calls := inner ++ settled.calls }
+    | none => ⟨binding, inner, none⟩
   Seeded.finishGlobalWrites space (effect, observed.heap)
 
 /-- Use the existing positive same-run saved ledger. No frame builtins,
