@@ -2123,6 +2123,29 @@ actual namespaces the file is admitted, but stops at `classmethod`
 before any call. No builtins recipe, class suite, or general
 computed-callee profile is expanded.
 
+### Store an ordinary attribute on a returned receiver
+
+The bounded module target `callee(actual).field = source` uses a named
+call with one literal or live-name positional operand, an ordinary field
+name, and a literal, live-name, or named nullary RHS. It first saves the
+actual RHS, then selects the live receiver callee and reads its operand.
+The store uses the exact returned object in the reached heap. In
+particular the argument and returned receiver need not have the same
+identity. The operation uses the existing checked attribute mutation and
+retains earlier linked effects even when preparation, binding, the body,
+or the store fails. It does not introduce a global result slot. Finite
+execution enters the finite frame runner for the prepared mutation.
+Seeded resolves module and captured names before using the same-run
+linked publication, and issues receipts only after actual entered calls
+settle.
+
+`check-python-returned-receiver-store.py` checks all physical prefixes
+of `test-assign-field.py`. In the four captured recipes the write is
+visible even when the next statement fails to find `___assertEqual`.
+The checked field-equality readback resolves its helper before reading
+the attribute and does not consult ambient helpers for absent captured
+names. The profile does not add general computed targets or descriptors.
+
 ### Own namespace of the stock class dictionary view type
 
 A message-free assertion of literal text membership or nonmembership in

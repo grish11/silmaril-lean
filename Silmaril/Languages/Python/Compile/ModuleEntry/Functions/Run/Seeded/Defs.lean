@@ -1822,13 +1822,72 @@ def observeTopLevelUnpack (space : Namespace) (context : CallContext) (plan : Se
   | some observed => settleUnpack space plan observed
   | none => observeUnpack space context plan
 
+def decorationError (space : Namespace) (context : CallContext) (heap : Heap)
+    (error : Core.Closure.RuntimeError) : Failure :=
+  match context.frameBuiltins with
+  | some object => capturedCallbackError space object heap error
+  | none => callbackError (applyGlobalWrites space heap) error
+
+def decorationReadback (space : Namespace) (context : CallContext) :
+    EStateM.Result DecoratedDefinition.Stop DecoratedDefinition.Reached Core.Closure.Value →
+    Except ModuleFailure Value × List CallEvent × Heap := fun outcome =>
+  let failed heap : DecoratedDefinition.Stop → ModuleFailure
+    | .preparation (.defined error) | .raised error => .ofCall (decorationError space context heap error)
+    | .preparation _ => .unsupported
+    | .construction fault => .publicationFault fault
+    | .fault fault => .directCallFault fault
+    | .fuel => .directCallFuelExhausted
+  let readback : Except ModuleFailure Value × DecoratedDefinition.Reached := match outcome with
+    | .ok value reached => (.ok (seededValue value), reached)
+    | .error error reached => (.error (failed reached.heap error), reached)
+  let (result, reached) := readback
+  let calls : List CallEvent := reached.calls.map fun (name, result) =>
+    ⟨name, ⟨(result.map seededValue).mapError (decorationError space context reached.heap), none⟩⟩
+  (result, calls, reached.heap)
+
+/-- Only the new computed store consumes arbitrary *live* flat values on a
+same-run linked call. No ambient stock fallback, re-read of the selected
+callee, or receipt before actual linked entry. -/
+def observeReturnedStoreArgument (space : Namespace) (context : CallContext) (argument : Argument) :
+    Except ModuleFailure Value × List CallEvent × Heap :=
+  let live := applyGlobalWrites space context.heap
+  let read := readIndexedReceiver live context
+  let operand : Core.Module.Functions.Operand → Except ModuleFailure Value
+    | .readGlobal name => read name
+    | .literal value => .ok (seededValue value)
+    | _ => .error .unsupported
+  match argument with
+  | .scalar value => (operand value, [], context.heap)
+  | .call name inputs =>
+    let prepared : Except ModuleFailure (Core.Closure.Value × List Core.Closure.Value) := do
+      let callee ← read name
+      let values ← inputs.mapM operand
+      let some selected := ordinaryValue? callee | throw .unsupported
+      let some actuals := values.mapM ordinaryValue? | throw .unsupported
+      match selected with
+      | .function closure =>
+        unless closure ∈ context.published do throw .unsupported
+        return (selected, actuals)
+      | .int _ | .bool _ | .text _ => throw (.raised (.runtime .notCallable))
+      | _ => throw .unsupported
+    match prepared with
+    | .error error => (.error error, [], context.heap)
+    | .ok (callee, actuals) =>
+      let session := { callbackSession live context.heap with globals := generatorGlobals live context }
+      let outcome := DecoratedDefinition.invokeLinked (DecoratedDefinition.ordinaryRunner context.table)
+        session context.fuel name callee actuals ⟨context.heap, [], []⟩
+      decorationReadback live context outcome
+  | _ => (.error .unsupported, [], context.heap)
+
 /-- Use the existing reached argument observations and retain their receipts
 before applying the same native mutation as ordinary execution. -/
 def observeItemMutation (space : Namespace) (context : CallContext) (operation : ItemMutation Argument) :
     Effect × Heap :=
   let prepare (argument : Argument) : EStateM ModuleFailure (Heap × List CallEvent) Value :=
     fun (heap, calls) =>
-      let (result, events, reached) := observeArgumentIn (applyGlobalWrites space heap) { context with heap } argument
+      let (result, events, reached) := match operation with
+        | .storeAttribute .. => observeReturnedStoreArgument space { context with heap } argument
+        | _ => observeArgumentIn (applyGlobalWrites space heap) { context with heap } argument
       match result with
       | .ok value => .ok value (reached, calls ++ events)
       | .error error => .error error (reached, calls ++ events)
@@ -2339,6 +2398,32 @@ def observeIntegerCollectorEquality? (space : Namespace) (context : CallContext)
     return settleCapturedNested context name callee second prepared
   | _, _, _ => none
 
+/-- A live field readback for the integer equality helper. Both name reads
+use the captured frame, and the helper is selected before reading the field. -/
+def observeCapturedFieldEquality? (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument) :
+    Option (Effect × Heap) := do
+  let .discard := destination | none
+  let [.attribute readback@⟨.global receiver, field⟩, .scalar (.literal (.int expected))] := arguments | none
+  if name != "___assertEqual" || Core.Closure.Class.reserved field then none else
+  let object ← context.frameBuiltins
+  let live := applyGlobalWrites space context.heap
+  let read := capturedNativeRead live context.heap object
+  let prepared : Except ModuleFailure (Value × Core.Closure.Value) := do
+    let callee ← read name
+    let owner ← read receiver
+    let some value := ordinaryValue? owner | throw .unsupported
+    return (callee, value)
+  return match prepared with
+  | .error failure => (⟨.error failure, [], none⟩, context.heap)
+  | .ok (callee, owner) =>
+    match readback.prepareIn context.heap (fun key => if key == receiver then some owner else none) with
+    | .ok value reached =>
+      observeRemainingCallIn live { context with heap := reached } .discard name callee
+        [seededValue value, .int expected] []
+    | .error (.defined error) reached => (⟨.error (.ofCall (decorationError live context reached error)), [], none⟩, reached)
+    | .error _ reached => (⟨.error .unsupported, [], none⟩, reached)
+
 /-- The captured adapters run only at checked sites. The noncaptured saved
 helper bridge and other nested shapes retain their original routes. -/
 def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
@@ -2378,6 +2463,7 @@ def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
     | none => (⟨.error .unsupported, [], none⟩, context.heap)
   else if let some object := context.frameBuiltins.filter (fun _ => capturedNestedRoute? space context destination name arguments) then
     observeCapturedNestedEquality space context object name arguments
+  else if let some observed := observeCapturedFieldEquality? space context destination name arguments then observed
   else match space.lookupGlobal name with
   | none => (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap)
   | some callee =>
@@ -2907,29 +2993,6 @@ def invokeSavedDiscard? (space : Namespace) (context : CallContext)
     | some actuals => some (observeDirectCall space (ordinaryCall space context closure actuals))
     | none => some (.ok ⟨.error .unsupported, none⟩, context.heap)
   else none
-
-def decorationError (space : Namespace) (context : CallContext) (heap : Heap)
-    (error : Core.Closure.RuntimeError) : Failure :=
-  match context.frameBuiltins with
-  | some object => capturedCallbackError space object heap error
-  | none => callbackError (applyGlobalWrites space heap) error
-
-def decorationReadback (space : Namespace) (context : CallContext) :
-    EStateM.Result DecoratedDefinition.Stop DecoratedDefinition.Reached Core.Closure.Value →
-    Except ModuleFailure Value × List CallEvent × Heap := fun outcome =>
-  let failed heap : DecoratedDefinition.Stop → ModuleFailure
-    | .preparation (.defined error) | .raised error => .ofCall (decorationError space context heap error)
-    | .preparation _ => .unsupported
-    | .construction fault => .publicationFault fault
-    | .fault fault => .directCallFault fault
-    | .fuel => .directCallFuelExhausted
-  let readback : Except ModuleFailure Value × DecoratedDefinition.Reached := match outcome with
-    | .ok value reached => (.ok (seededValue value), reached)
-    | .error error reached => (.error (failed reached.heap error), reached)
-  let (result, reached) := readback
-  let calls : List CallEvent := reached.calls.map fun (name, result) =>
-    ⟨name, ⟨(result.map seededValue).mapError (decorationError space context reached.heap), none⟩⟩
-  (result, calls, reached.heap)
 
 /-- A named bound method uses the saved owner as a real positional actual.
 Reuse the entry-gated invocation observer, not an immediate native receipt. -/

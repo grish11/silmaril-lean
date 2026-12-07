@@ -1860,6 +1860,7 @@ def textSliceGuard? (scope : Scope) : (statement : Source.Stmt) →
 prepared in Python evaluation order. -/
 inductive ItemMutation (operand : Type) where
   | store (source receiver key : operand)
+  | storeAttribute (source receiver : operand) (field : Name)
   | delete (receiver key : operand)
   | augmentListInt (name : Name) (receiver : operand) (index delta : Int)
 
@@ -1870,6 +1871,10 @@ def ItemMutation.mapM {α β : Type} {m : Type → Type} [Monad m] (prepare : α
     let target ← prepare receiver
     let index ← prepare key
     return .store value target index
+  | .storeAttribute source receiver field => do
+    let value ← prepare source
+    let target ← prepare receiver
+    return .storeAttribute value target field
   | .delete receiver key => do
     let target ← prepare receiver
     let index ← prepare key
@@ -1879,6 +1884,7 @@ def ItemMutation.mapM {α β : Type} {m : Type → Type} [Monad m] (prepare : α
 
 def ItemMutation.native {α : Type} : ItemMutation α → Core.Closure.Class.Mutation α
   | .store source receiver key => .storeItem receiver key source
+  | .storeAttribute source receiver field => .storeAttribute receiver field source
   | .delete receiver key => .deleteItem receiver key
   | .augmentListInt _ receiver index delta => .augmentListInt receiver index delta
 
@@ -1889,8 +1895,25 @@ def listAugmentDelta? (operator : Source.BinaryOperator) (value : Source.Expr) :
   | .sub => some (-delta)
   | _ => none
 
+/-- Only literal values or live module reads cross this narrow call site. -/
+def returnedStoreValue {scope : Scope} : CallValue scope → Bool
+  | .scalar (.read ..) | .scalar (.integer _) | .scalar (.boolean _) | .text _ => true
+  | _ => false
+
+def returnedStoreRhs {scope : Scope} : CallArgument scope → Bool
+  | .value operand => returnedStoreValue operand
+  | .call _ _ [] => true
+  | _ => false
+
 inductive ItemMutationTranslation (scope : Scope) :
     Source.Stmt → ItemMutation (CallArgument scope) → Prop where
+  | storeAttribute {source receiver field value name reference operand actual}
+      (site : CallExpression receiver name [(.positional, actual)])
+      (target : CallValueTranslation scope actual operand) (flat : returnedStoreValue operand = true)
+      (ordinary : Core.Closure.Class.reserved field = false)
+      (rhs : ArgumentTranslation scope source value) (bounded : returnedStoreRhs value = true) :
+      ItemMutationTranslation scope (.assignTargets [.attribute receiver field] source)
+        (.storeAttribute value (.call name reference [operand]) field)
   | store {source receiver key value target index}
       (rhs : ArgumentTranslation scope source value) (object : ArgumentTranslation scope receiver target)
       (subscript : ArgumentTranslation scope key index) :
@@ -1923,6 +1946,26 @@ def lowerItemMutation (scope : Scope) (receivers : ModuleReceivers) : (statement
         return ⟨.augmentListInt name target.val index delta, .augmentListInt target.property subscript rhs bound⟩
       else throw (.scalar .statementProfile)
     | _, _ => throw (.scalar .statementProfile)
+  | _ => none
+
+/-- A separate top-level store profile: reuse the normal mutation transport,
+without changing protected-suite acceptance or arbitrary computed receivers. -/
+def lowerReturnedAttributeStore (scope : Scope) (receivers : ModuleReceivers) : (statement : Source.Stmt) →
+    Option (Except Error {operation // ItemMutationTranslation scope statement operation})
+  | .assignTargets [.attribute receiver field] source => do
+    let ⟨(name, [(.positional, actual)]), site⟩ ← callExpression? receiver | none
+    let reference ← globalReference? scope name
+    if ordinary : Core.Closure.Class.reserved field = false then
+      some do
+        let operand ← lowerCallValue scope actual
+        let value ← lowerCallArgument scope receivers source
+        if flat : returnedStoreValue operand.val = true then
+          if bounded : returnedStoreRhs value.val = true then
+            return ⟨.storeAttribute value.val (.call name reference [operand.val]) field,
+              .storeAttribute site operand.property flat ordinary value.property bounded⟩
+          else throw (.scalar .expressionProfile)
+        else throw (.scalar .expressionProfile)
+    else none
   | _ => none
 
 namespace ExceptionalTry
@@ -3238,6 +3281,16 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     else if let some checked := sequenceReadStatement? tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.sequenceRead checked.val.1 checked.val.2 :: tail.val, .sequenceRead checked.property tail.property⟩
+    else if let some checked := lowerReturnedAttributeStore tree.scope receivers statement then
+      let operation ← checked
+      -- Enable checked readback through the named actual. This is only a
+      -- lowering hint; neither the store nor a read assumes it was returned.
+      let after := match operation.val with
+        | .storeAttribute _ (.call _ _ [.scalar (.read name _)]) _ =>
+          { receivers with instances := name :: receivers.instances }
+        | _ => receivers
+      let tail ← lowerPlan tree index rest after
+      return ⟨.itemMutation operation.val :: tail.val, .itemMutation operation.property tail.property⟩
     else if let some checked := lowerItemMutation tree.scope receivers statement then
       let operation ← checked
       let after := match operation.val with
