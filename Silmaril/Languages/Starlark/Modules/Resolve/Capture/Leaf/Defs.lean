@@ -184,12 +184,12 @@ inductive Finishes (names : List String) (caller : State) :
     Modules.Result Unit → Modules.Result Modules.Published → Prop where
   | failed {state : State} {error : Modules.Error} :
       Finishes names caller (.error error state)
-        (.error error { caller with heap := state.heap, reports := state.reports })
+        (.error error { caller with heap := state.heap, reports := state.reports, printTrace := state.printTrace })
   | published {state : State} {values : List (String × Value)} {heap : Lists.Heap} :
       Globals state names values →
       Lists.Freezes state.heap (values.filterMap fun (_, value) => value.address?) heap →
       Finishes names caller (.ok () state)
         (.ok ⟨values.filter (fun (name, _) => Modules.isPublic name)⟩
-          { caller with heap, reports := state.reports })
+          { caller with heap, reports := state.reports, printTrace := state.printTrace })
 
 end Silmaril.Languages.Starlark.Modules.Resolve.Capture.Leaf

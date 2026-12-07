@@ -487,6 +487,9 @@ structure State where
   /-- Explicit report sink, in emission order. `none` installs no sink.
   Entries are body bytes, not stack traces or formatted diagnostics. -/
   reports : Option (Array (Array UInt8)) := none
+  /-- Explicit print sink, separate from assertion reports. Each entry is
+  one complete payload; an empty entry is still an event. -/
+  printTrace : Option (Array (Array UInt8)) := none
 
 inductive MatchesParameter where
   | pattern | str
