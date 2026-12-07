@@ -147,7 +147,7 @@ theorem exec_denote (program : Program) (available : List DeclarationId) (body :
       (Outcome.resume (evalExpr rhs state) fun value next =>
         Outcome.resume (evalExpr receiver next) fun target next =>
           Outcome.resume (evalExpr subscript next) fun index next =>
-            Outcome.resume (writeIndex target index value next) fun _ => pure .next)
+            Outcome.resume (writePlainIndex target index value next) fun _ => pure .next)
     have rhsRun := exprRun rhs state
     cases evaluated : evalExpr rhs state with
     | error error next => exact .setIndexExprRhsError (evaluated ▸ rhsRun)

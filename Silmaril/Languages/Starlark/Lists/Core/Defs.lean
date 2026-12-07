@@ -616,6 +616,7 @@ inductive Error where
   | zeroRangeStep
   | invalidSliceUTF8
   | assignmentTarget
+  | bytesAssignmentTarget
   | integerAddType (left right : Value)
   | augmentedType (op : AugmentedOp) (left right : Value)
   | augmentedArithmetic (error : Starlark.RuntimeError)
@@ -1353,6 +1354,13 @@ def writeIndex (receiver index value : Value) : Meaning Unit :=
       let i ← normalizeIndex elements.length index
       pure (elements.set i.val value)
   | .dict address => writeDict address index value
+
+/-- Plain source stores discriminate the reached receiver before interpreting
+its key. Immutable bytes never enter a mutable or indexed-store branch. -/
+def writePlainIndex (receiver index value : Value) : Meaning Unit :=
+  match receiver with
+  | .bytes _ => throw .bytesAssignmentTarget
+  | _ => writeIndex receiver index value
 
 def appendAt (address : Address) (value : Value) : Meaning Value := do
   updateCell address fun elements => .ok (elements ++ [value])
