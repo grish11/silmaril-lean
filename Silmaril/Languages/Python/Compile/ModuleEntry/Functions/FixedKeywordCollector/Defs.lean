@@ -37,19 +37,23 @@ def mappingSignature? (name : String) (declaration : List Parameter) : Option Si
   let defaults ← saved.mapM fun | .int value => some value | _ => none
   return ⟨name, fixed.map (·.name), defaults, rest.isSome, [], true⟩
 
-/-- The independent bounded keyword-only profile has a leading named `*`,
-one or two keyword-only locals, and no fixed or mapping collector slots. -/
+/-- The bounded keyword-only profile has a leading named `*`, one or two
+keyword-only locals, and an optional trailing `**`. It has no fixed prefix. -/
 def keywordOnlySignature? (name : String) (declaration : List Parameter) : Option Signature := do
-  let rest :: keywords := declaration | none
+  let rest :: suffix := declaration | none
   let .varPositional := rest.kind | none
-  unless rest.defaultValue.isNone && rest.annotation.isNone && !keywords.isEmpty &&
-      keywords.length ≤ 2 do none
+  let collector := suffix.getLast?.filter fun parameter => match parameter.kind with
+    | .varKeyword => true
+    | _ => false
+  let keywords := if collector.isSome then suffix.dropLast else suffix
+  unless rest.defaultValue.isNone && rest.annotation.isNone && !keywords.isEmpty && keywords.length ≤ 2 &&
+      collector.all (fun parameter => parameter.defaultValue.isNone && parameter.annotation.isNone) do none
   let slots ← keywords.mapM fun parameter => do
     let .keywordOnly := parameter.kind | none
     unless parameter.annotation.isNone do none
     let saved ← parameter.defaultValue.mapM Compile.ModuleEntry.integerLiteral?
     return (parameter.name, saved)
-  return ⟨name, [], [], true, slots, false⟩
+  return ⟨name, [], [], true, slots, collector.isSome⟩
 
 /-- Both profiles return the declared local slots in order through the
 same lexical layout and ordinary frame binder. -/

@@ -2018,25 +2018,31 @@ with CPython 3.13.5.
 ### Keyword-only formals after a named positional collector
 
 A separate bounded signature admits a leading `*args` and one or two
-keyword-only locals, with no fixed prefix or `**` formal. Each slot has
+keyword-only locals, optionally followed by `**kwargs`, with no fixed prefix. Each slot has
 its own absent or saved exact-integer literal default; a required slot can
 follow a defaulted one. The shared binder consumes already prepared actuals:
 all positionals stay in the ordered tail, named actuals fill only matching
-slots, and unexpected keywords and omissions fault before packing or entry.
-The shared `**` actual preparation still owns merge collisions, operand
-faults and string-key checks; accepting exact-dict actuals does not imply
-accepting a `**` formal.
+slots, and omissions fault before packing or entry. Unmatched keywords
+fault without `**kwargs`; otherwise only those unmatched keywords enter a
+fresh ordered dictionary, even when empty. The shared `**` actual preparation
+still owns merge collisions, operand faults and string-key checks. A failed
+bind leaves any already reached source dictionary displays intact and does
+not allocate either collector.
 
 The profile returns the declared locals in order as a fresh tuple retaining
-the witnessed scalar integer tail (or the canonical empty tuple). The
-checked nested assertion resolves the live helper first, then prepares
-and runs the inner call, then compares against the closed nested tuple
-literal. A missing helper cannot enter the inner function or issue a
-receipt. This does not add the distinct bare-star, fixed-prefix, mapping
-collector, or nonliteral-default keyword-only signatures.
+the witnessed scalar tail (or the canonical empty tuple). With trailing
+`**`, it also retains the original dictionary reference. The checked
+indexed consumer resolves the live helper, validates the reached index,
+then prepares the expected literal. Without trailing `**`, the bounded
+integer nested assertion resolves the live helper before preparing the
+inner call; a missing helper cannot cause inner entry or a receipt. This
+does not add bare-star, fixed-prefix, or nonliteral-default keyword-only
+signatures.
 
-`python3.13 -IB scripts/check-python-keyword-only-formals.py --corpus <corpus>`
-audits the exact `kwonlyargs.py` prefixes and independent controls.
+`python3.13 -IB scripts/check-python-keyword-only-remainder.py --corpus <corpus>`
+audits the exact `kwonlyargs.py` file and independent controls. The separate
+`check-python-keyword-only-formals.py` regression covers the mapping-free
+prefixes.
 
 ### Bounded local class in a function `try`
 
