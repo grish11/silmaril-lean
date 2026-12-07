@@ -2015,6 +2015,29 @@ route.
 compares the unchanged `kwarg.py` physical prefixes and separate controls
 with CPython 3.13.5.
 
+### Keyword-only formals after a named positional collector
+
+A separate bounded signature admits a leading `*args` and one or two
+keyword-only locals, with no fixed prefix or `**` formal. Each slot has
+its own absent or saved exact-integer literal default; a required slot can
+follow a defaulted one. The shared binder consumes already prepared actuals:
+all positionals stay in the ordered tail, named actuals fill only matching
+slots, and unexpected keywords and omissions fault before packing or entry.
+The shared `**` actual preparation still owns merge collisions, operand
+faults and string-key checks; accepting exact-dict actuals does not imply
+accepting a `**` formal.
+
+The profile returns the declared locals in order as a fresh tuple retaining
+the witnessed scalar integer tail (or the canonical empty tuple). The
+checked nested assertion resolves the live helper first, then prepares
+and runs the inner call, then compares against the closed nested tuple
+literal. A missing helper cannot enter the inner function or issue a
+receipt. This does not add the distinct bare-star, fixed-prefix, mapping
+collector, or nonliteral-default keyword-only signatures.
+
+`python3.13 -IB scripts/check-python-keyword-only-formals.py --corpus <corpus>`
+audits the exact `kwonlyargs.py` prefixes and independent controls.
+
 ### Bounded local class in a function `try`
 
 A class may lead a checked function `try` suite with at least one handler

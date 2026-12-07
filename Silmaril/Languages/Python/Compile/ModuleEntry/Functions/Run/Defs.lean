@@ -565,7 +565,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
     let layout := frameLayout plan.child.scope
     if captures : layout.captures = 0 then
       let definition : Core.Closure.Dispatch.Definition Compile.Closure.Link.Code layout := {
-        parameters := plan.parameters, body := .ret (.dictionaryTuple plan.members),
+        parameters := plan.parameters
+        body := .ret (if plan.signature.collectKeywords then .dictionaryTuple plan.members
+          else .freshTuple (plan.members.map .read))
         keywordCollector := some plan.signature }
       let root : Compile.Closure.Link.Block := ⟨plan.child.scope.context.path, ⟨layout, definition⟩⟩
       let (instructions, blocks) ← lowerInstructions tree (next + 1) rest manifest
@@ -1950,7 +1952,8 @@ def bindFixedKeywordCollector (table : CodeTable) (session : Session) (selected 
   -- The separate collector route for positional actuals never owns these slots.
   unless fn.code.layout.owned == 0 && fn.code.layout.captures == 0 && !row.collectPositionals &&
       row.savedPositionals.isNone && row.parameters.slots.all (fun | .local _ => true | _ => false) &&
-      row.parameters.slots.length == signature.fixed.length + (if signature.collectPositionals then 2 else 1) do
+      row.parameters.slots.length == signature.fixed.length + signature.keywordOnly.length +
+        (if signature.collectPositionals then 1 else 0) + (if signature.collectKeywords then 1 else 0) do
     throw .unsupportedPreparedCall
   let (arguments, reached) ← match Core.Closure.Executor.KeywordCollector.prepareFixedWith .ordinary
         session.heap signature actuals with
@@ -2005,18 +2008,43 @@ def readModuleValue (session : Session) (name : String) : Except Core.Closure.Fa
   (session.heap.lookupGlobal session.globals name).elim (.error (.defined (.nameError name))) .ok
 
 open Core.Closure.Executor in
+def invokeCollectorEquality (heap : Heap) (helper actual : Value)
+    (expected : List Core.Module.TupleDispatch.Element) : Except Core.Closure.Failure Value := do
+  let literal := Value.tuple expected
+  if let .assertEqualHelper := helper then
+    match ← Core.Closure.TupleEquality.compareNested heap actual literal with
+    | .equal => return .none
+    | .unequal .. | .nestedUnequal .. =>
+      let .tupleObject object := actual | throw .unsupportedEqualityOperands
+      throw (.defined (.raisedInstance (.assertionTuplePair object expected)))
+  else IdentityList.EqualityCall.invoke heap helper actual literal
+
+open Core.Closure.Executor in
 def runFixedKeywordCollector {scope : Scope} (table : CodeTable) (session : Session)
     (site : FixedKeywordCollector.CallSite) (rest : List (Instruction scope)) : List Event × State scope :=
-  match readModuleValue session site.callee with
+  let prepared := do
+    let outer ← match site.target with
+      | .store _ => pure none
+      | .check helper expected => (readModuleValue session helper).map (fun value => some (value, expected))
+    let target ← readModuleValue session site.callee
+    return (outer, target)
+  match prepared with
   | .error failure => ([], .finished session (operandFailure failure))
-  | .ok target => match prepareFixedKeywordCollector table session (some target) site.inputs (readModuleValue session) with
+  | .ok (outer, target) => match prepareFixedKeywordCollector table session (some target) site.inputs (readModuleValue session) with
     | .error failure heap => ([], .finished { session with heap } (operandFailure failure))
     | .ok invocation _ =>
       let (events, reached) := invocation.runPrefix table 8
       let events := .enter target :: events
       match reached.state with
       | .finished heap (.ok result) =>
-        (events, .ready (({ session with heap }).bindGlobal site.destination result) rest)
+        let session := { session with heap }
+        match site.target, outer with
+        | .store destination, _ => (events, .ready (session.bindGlobal destination result) rest)
+        | .check .., some (helper, expected) =>
+          match invokeCollectorEquality heap helper result expected with
+          | .ok _ => (events, .ready session rest)
+          | .error failure => (events, .finished session (operandFailure failure))
+        | .check .., none => (events, .finished session (operandFailure .unsupportedPreparedCall))
       | .finished heap (.error error) => (events, .finished { session with heap } (.raised error))
       | .faulted heap _ fault => (events, .finished { session with heap } (.executorFault fault))
       | .running heap .. | .delivering heap .. | .receiving heap .. =>

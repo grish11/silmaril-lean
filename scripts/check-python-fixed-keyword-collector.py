@@ -15,12 +15,20 @@ GEN = DIRECT['GEN']
 PIN = DIRECT['PIN']
 
 LEAN = GEN['R']['SUPPLEMENTAL'].split('private def result')[0] + r'''
+private def tupleView (items : List Core.Module.TupleDispatch.Element) (extra : List (String × Json)) : Json :=
+  let fields := ("flat", toJson (items.map reprStr)) :: extra
+  if items.any (fun | .intTuple .. => true | _ => false) then
+    Json.mkObj (fields ++ [("nested", toJson (items.map fun
+      | .intTuple addr tail => Json.mkObj [("address", toJson addr), ("tail", toJson tail)]
+      | .int value => toJson value
+      | other => toJson (reprStr other)))])
+  else Json.mkObj fields
+
 private def describe (heap : Core.Closure.Heap) : Core.Closure.Value → Json
   | .int n => toJson n
   | .dictionary object => Json.mkObj [("dict", toJson object.address)]
-  | .tuple items => Json.mkObj [("flat", toJson (items.map reprStr))]
-  | .tupleObject object => Json.mkObj [("flat", toJson (object.contents.map reprStr)),
-      ("address", toJson object.address)]
+  | .tuple items => tupleView items []
+  | .tupleObject object => tupleView object.contents [("address", toJson object.address)]
   | .collectedTuple object => Json.mkObj [("tuple", toJson object.identity.address),
       ("values", toJson ((Core.Closure.Dispatch.readCollectedTuple heap object).map (·.map fun
         | .int n => toJson n

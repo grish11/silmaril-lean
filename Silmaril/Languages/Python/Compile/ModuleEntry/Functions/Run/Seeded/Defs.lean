@@ -3355,6 +3355,11 @@ def mappingPreparationFailure (space : Namespace) : Core.Closure.Failure → Mod
 def observeFixedKeywordCollector (space : Namespace) (context : CallContext)
     (site : FixedKeywordCollector.CallSite) : Effect × Heap := Id.run do
   let live := applyGlobalWrites space context.heap
+  let outer ← match site.target with
+    | .store _ => pure none
+    | .check helper expected => match readIndexedReceiver live context helper with
+      | .error error => return (⟨.error error, [], none⟩, context.heap)
+      | .ok value => pure (some (helper, value, expected))
   let selected ← match readIndexedReceiver live context site.callee with
     | .error error => return (⟨.error error, [], none⟩, context.heap)
     | .ok selected => pure selected
@@ -3369,7 +3374,22 @@ def observeFixedKeywordCollector (space : Namespace) (context : CallContext)
       | some object => observeDirectCallWith (capturedCallbackError live object) reached
     match observed with
     | (.error error, heap) => return (⟨.error error, [], none⟩, heap)
-    | (.ok result, heap) => return (acceptObservation (.bindGlobal site.destination) site.callee result heap, heap)
+    | (.ok result, heap) =>
+      match site.target, outer with
+      | .store destination, _ => return (acceptObservation (.bindGlobal destination) site.callee result heap, heap)
+      | .check .., some (name, saved, expected) =>
+        let inner := acceptObservation .discard site.callee result heap
+        let .ok value := result.result | return (inner, heap)
+        let some helper := ordinaryValue? saved | return ({ inner with binding := .error .unsupported }, heap)
+        let some actual := ordinaryValue? value | return ({ inner with binding := .error .unsupported }, heap)
+        let checked := invokeCollectorEquality heap helper actual expected
+        match helper, checked with
+        | .assertEqualHelper, .ok _ | .assertEqualHelper, .error (.defined _) =>
+          let final := acceptObservation .discard name ⟨observeNativeValue checked, none⟩ heap
+          return ({ final with calls := inner.calls ++ final.calls }, heap)
+        | _, _ =>
+          return ({ inner with binding := checked.mapError (mappingPreparationFailure live) |>.map (fun _ => none) }, heap)
+      | .check .., none => return (⟨.error .unsupported, [], none⟩, heap)
 
 def observeMappingTupleIndex (space : Namespace) (context : CallContext)
     (site : FixedKeywordCollector.Indexed) : Effect × Heap := Id.run do

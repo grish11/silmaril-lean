@@ -88,6 +88,7 @@ env:
     scripts/check-python-fixed-keyword-collector.py
     scripts/check-python-keyword-spreads.py
     scripts/check-python-dual-collectors.py
+    scripts/check-python-keyword-only-formals.py
     scripts/check-python-linked-parallel-assignment.py
     scripts/check-python-class-literal-unpack.py
     scripts/check-python-protected-name-augment.py

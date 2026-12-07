@@ -61,7 +61,8 @@ def prepareFixedWith {H : Type} (ops : Preparation H) (heap : H) (signature : Si
   match Call.FixedKeywordCollector.bind signature actuals with
   | .error error => .error error heap
   | .ok bound =>
-    if bound.fixed.all (·.scalar?.isSome) then
+    if bound.fixed.all (·.scalar?.isSome) &&
+        (signature.collectKeywords || (bound.positionalTail ++ bound.keywordOnly).all (fun | .int _ => true | _ => false)) then
       match bound.positionalTail.mapM Value.scalar? with
       | none => .error .unsupportedTupleElement heap
       | some tail =>
@@ -69,8 +70,11 @@ def prepareFixedWith {H : Type} (ops : Preparation H) (heap : H) (signature : Si
         | none => .error .unsupportedDictionaryOperand heap
         | some entries =>
           let (rest, packed) := packTailWith ops heap signature.collectPositionals tail
-          let (object, after) := allocateWith ops packed entries
-          .ok (bound.fixed ++ rest ++ [.dictionary object]) after
+          let locals := bound.fixed ++ rest ++ bound.keywordOnly
+          if signature.collectKeywords then
+            let (object, after) := allocateWith ops packed entries
+            .ok (locals ++ [.dictionary object]) after
+          else .ok locals packed
     else .error .unsupportedTupleElement heap
 
 end Silmaril.Languages.Python.Core.Closure.Executor.KeywordCollector
