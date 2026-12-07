@@ -3053,9 +3053,18 @@ checked positional parameters and a capture-free linked body. The existing
 class-suite and builder checks still precede publication; publication does
 not invoke the method. Straight-line linked assertions can compare a reached
 integer name against a literal threshold (`assert name > n`). Neither this
-check nor retaining the method admits descriptor lookup, setter dispatch,
-or constructor calls in class suites. In particular a subsequent
-`class B: y = A()` remains outside the checked class-body profile.
+check nor retaining the method admits descriptor lookup or setter dispatch.
+
+A separate checked stock class suite admits direct nullary calls such as
+`class B: y = A()` with no explicit bases, class keywords or decorators.
+The live suite namespace precedes the module and its builtin fallback. The
+ordinary call binder allocates the instance and, when present, runs the
+actual initializer with module globals. Suite stores retain that identity;
+replacing a key keeps its original position. The class is published only
+after the stores complete, and initializer effects survive a later fault
+without publishing the class. This namespace is not an instance-attribute
+store. Object-valued keys are visible to own-key membership, but ordinary
+scalar attribute paths refuse them until descriptor dispatch is modeled.
 
 The seeded runner can publish a live instance returned by a checked
 straight-line factory. The factory must be a recorded publication with
