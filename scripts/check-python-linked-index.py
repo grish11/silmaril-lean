@@ -81,7 +81,6 @@ def oracle(source, initial):
 
     error = None
     with warnings.catch_warnings(record=True) as notices:
-        warnings.simplefilter('always', DeprecationWarning)
         sys.settrace(trace)
         try:
             exec(code, env)
@@ -135,7 +134,13 @@ def verify(case, row, observation, error, stock):
     assert len({r['receiver'] for r in trace}) == len(trace) == len({r['dict'] for r in trace}), row
     if case in ('warning-bool', 'initializer-refusal'):
         assert 'unsupported' in row['ordinary']['completion'] and 'unsupported' in row['seeded'], row
-        assert observation['warning'] == (['DeprecationWarning'] if case == 'warning-bool' else []), observation
+        assert observation['warning'] == [], observation
+        if case == 'warning-bool':
+            # CPython attempts to report its deprecation, but the actual
+            # recipes have no __import__ for the warning machinery.
+            assert type(error) is KeyError and error.args == ('__import__',), observation
+        else:
+            assert type(error) is TypeError and not entered, observation
     elif case == 'arity':
         assert type(error) is TypeError and not entered and not trace and not row['receipts'], row
         assert all('positionalArity 2 1' in value for value in BASE['completions'](row)), row
