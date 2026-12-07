@@ -2143,6 +2143,32 @@ other frozen mutations, active iteration, invalid call shapes and missing
 methods do not gain a projection. See the
 [reached-state and staging contracts](../../Silmaril/Languages/Starlark/Functions/FrozenListAppend/Thms.lean).
 
+### Bare tuple values in assignments and returns
+
+`parseFileUtf8WithBareTupleValues`, `Module.parseUtf8WithBareTupleValues`,
+and `Module.Loader.prepareConfiguredWithBareTupleValues` opt into bare comma
+lists at two value sites: the right side of simple name assignments and
+function returns. They retry only a tuple refusal, on the same spanned
+tokens, and retain every previously accepted list-default-profile parse.
+For example, `tf = lambda: True, lambda: False` assigns a tuple of two
+functions, and `return args, kwargs` returns a tuple of the two values.
+
+This uses the existing tuple operand, not inserted parentheses. Item and
+application spans stay in order, operands run once from left to right, and
+the tuple is allocated only after all items succeed. A failed item leaves
+earlier effects and skips the assignment or return. An item requiring
+placement (such as a comprehension or lambda) uses the existing checked
+direct and scratch-lowered routes. Call arguments, lambda bodies, parameter
+defaults, dict keys, and bare expression statements keep their previous
+grammar. A final comma is still rejected in these bare value forms.
+[Denotational and staging contracts](../../Silmaril/Languages/Starlark/Frontend/Module/BareTupleValues/Thms.lean)
+
+The pinned `function.star` evaluator chunk 3 now completes unchanged in both
+loader routes (ten commands, zero reports). Chunk 5 gets past the bare return
+and its first `assert.eq`, then propagates the duplicate-argument fault at
+line 201. Go's harness catches it. Lean has not reached the second duplicate
+assertion or completed chunk 5; the whole file is not complete.
+
 ### Subscript stores in comprehension generators
 
 A list or dictionary comprehension may place a simple subscript or a

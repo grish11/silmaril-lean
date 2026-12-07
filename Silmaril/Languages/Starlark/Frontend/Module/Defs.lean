@@ -739,6 +739,15 @@ theorem lowerPlacement_group (span : Span) (operand : CallOperand) :
     lowerPlacement (.group span operand) = lowerPlacement operand :=
   lowerPlacementWith.eq_1 .moduleExpr span operand
 
+/-- Ordinary tuple values retain item order and application locations. -/
+theorem lowerPlacement_bareTuple {span : Span} {items : List CallOperand} {lowered : List LoweredOperand}
+    (ran : items.mapM lowerOperand = .ok lowered) :
+    lowerPlacement (.tuple span items) = .ok
+      (.inl (.tuple (lowered.map LoweredOperand.expression)), lowered.flatMap LoweredOperand.applications) := by
+  unfold lowerPlacement
+  rw [lowerPlacementWith.eq_def]
+  simp only [lowerOperand_tuple, ran, bind, Except.bind, pure, Except.pure]
+
 open Modules.Resolve in
 private def finishIndexedAssignment {Assignment : Type}
     (plain : Functions.Lowering.Resolve.SourceExpr → Functions.Lowering.Resolve.SourceExpr →
