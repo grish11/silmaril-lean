@@ -15,6 +15,24 @@ open Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.LayoutBoxSubtypeExampl
 
 variable {GF : BundledGFunctors} [TypeG GF]
 
+noncomputable def concreteShort : Lifetime.Lft := ({Pos.xH} : Lifetime.Lft)
+
+noncomputable def concreteLong : Lifetime.Lft := ({Pos.xO Pos.xH} : Lifetime.Lft)
+
+def concreteValue : Value := .lit (.loc ⟨0, 0⟩)
+
+/-- A closed witness for the frozen open scope. The ambient type is the
+integer signature, while the two lifetime slots retain distinct values. -/
+noncomputable def concreteEnv : Env GF Scope :=
+  let e0 : Env GF [] := Env.empty
+  let e1 := e0.extend (s := .lft) concreteLong
+  let e2 := e1.extend (s := .lft) concreteShort
+  let e3 := e2.extend (s := .val) concreteValue
+  let e4 := e3.extend (s := .val) concreteValue
+  let e5 := e4.extend (s := .val) concreteValue
+  let e6 := e5.extend (s := .val) concreteValue
+  e6.extend (s := .type) (TypeMeaning.withoutRequirements (GF := GF) intPacked)
+
 /-- An explicit relation between an open payload environment and the concrete
 owned interpretation used for extraction. The ambient type is retained as a
 CoreType witness, and both source and target lifetime terms are retained as

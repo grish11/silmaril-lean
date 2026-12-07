@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.CombinedCallDelete.Payload
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.CombinedCallDelete.Transport
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSortCall
 
@@ -37,6 +38,41 @@ theorem target_interp (env : Env GF Scope) (ambient : SignatureType Lifetime.Lft
        Packed.sharedRef (env.resolveLft short) intPacked] = _
   rw [rel.ambient, rel.short]
   rfl
+
+noncomputable def concreteShort : Lifetime.Lft := ({Pos.xH} : Lifetime.Lft)
+
+noncomputable def concreteLong : Lifetime.Lft := ({Pos.xO Pos.xH} : Lifetime.Lft)
+
+def concreteValue : Value := .lit (.loc ⟨0, 0⟩)
+
+noncomputable def concreteEnv : Env GF Scope :=
+  let e0 : Env GF [] := Env.empty
+  let e1 := e0.extend (s := .lft) concreteLong
+  let e2 := e1.extend (s := .lft) concreteShort
+  let e3 := e2.extend (s := .val) concreteValue
+  let e4 := e3.extend (s := .val) concreteValue
+  let e5 := e4.extend (s := .val) concreteValue
+  let e6 := e5.extend (s := .val) concreteValue
+  e6.extend (s := .type) (TypeMeaning.withoutRequirements (GF := GF) intPacked)
+
+theorem concrete_env_relation :
+    EnvRelation (GF := GF) concreteEnv (.layout .integer) concreteShort concreteLong := by
+  refine ⟨?_, ?_, ?_⟩ <;> rfl
+
+theorem concrete_source_interp :
+    (sourceType.interp (GF := GF) concreteEnv).ty =
+      (sourceCore (.layout .integer) concreteLong).interp := by
+  exact source_interp concreteEnv (.layout .integer) concreteShort concreteLong concrete_env_relation
+
+theorem concrete_target_interp :
+    (targetType.interp (GF := GF) concreteEnv).ty =
+      (targetCore (.layout .integer) concreteShort).interp := by
+  exact target_interp concreteEnv (.layout .integer) concreteShort concreteLong concrete_env_relation
+
+theorem concrete_payload_transport_obstruction :
+    ¬ OpenOwnedLayout Scope sourceType (.sum [.unit]) :=
+  subtype_payload_outside_owned_bridge
+
 
 theorem source_target_width (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft) :
     (sourceCore ambient long').width = (targetCore ambient short').width := by
