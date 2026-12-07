@@ -165,15 +165,29 @@ inductive Origin where
   must read it with a sound rule and certify the step's own proof. No branch says that the
   cases are exhaustive; a leaf that uses the branches proves that itself. -/
   | branch (level : Nat) (label : Ident)
+  /-- The antecedent `H` of the current goal `H => G` of an unnamed `HAVE F` step, in the
+  scope of the step's implicit proof of `F` only (TLA+2 §7.5.4). That proof is generated,
+  not written: it is `BY ONLY` this fact, and no source citation names it
+  (`Citation.antecedent` is produced by the client from the front end's resolution). It is
+  not a fact of the rest of the block or of any other leaf. -/
+  | antecedent
+  /-- The formula `F` of an enclosing unnamed `HAVE F` step, in the scope of a later leaf of
+  its block or of a block nested in it, whose goal is `G` (TLA+2 §7.5.4; tlapm
+  `Proof.Simplify`, `Have`, read as an unnamed `SUFFICES ASSUME F PROVE G`). No citation
+  names it, and like every fact the context makes usable it is dropped by `ONLY`. A client
+  that admits it must certify the step's implicit proof of `F`. -/
+  | had
   deriving DecidableEq, Repr
 
-/-- Hypotheses, assumptions, earlier steps and the condition and judgment of a named `CASE`
-step must be cited. Domains are kept. A `SUFFICES` assertion, and the assumption of a
-`SUFFICES ASSUME … PROVE` step, are usable unless `ONLY`. -/
+/-- Hypotheses, assumptions, earlier steps, the condition and judgment of a named `CASE`
+step and the antecedent of a `HAVE` step must be cited. Domains are kept. A `SUFFICES`
+assertion, the assumption of a `SUFFICES ASSUME … PROVE` step and the formula of an unnamed
+`HAVE` step are usable unless `ONLY`. -/
 def Origin.retention : Origin → Retention
   | .domain => .declaration
-  | .hypothesis _ | .assumption _ | .step .. | .condition .. | .branch .. => .citation
-  | .sufficient | .assumed => .context
+  | .hypothesis _ | .assumption _ | .step .. | .condition .. | .branch .. | .antecedent =>
+    .citation
+  | .sufficient | .assumed | .had => .context
 
 /-- A citation of a fact of the theorem's own context. -/
 inductive Citation where
@@ -187,6 +201,10 @@ inductive Citation where
   | condition (level : Nat) (label : Ident)
   /-- `<level>label` after the named `CASE` step `<level>label`: its judgment. -/
   | branch (level : Nat) (label : Ident)
+  /-- The generated citation of the implicit `BY ONLY` proof of a `HAVE F` step: the
+  antecedent `H` of its goal `H => G`. `Citation.ofName` never returns it, so source cannot
+  write it. -/
+  | antecedent
   deriving DecidableEq, Repr
 
 /-- The citation names a fact with this origin in the context of the theorem `theoremName`. -/
@@ -198,6 +216,7 @@ def Citation.names (theoremName : Ident) : Citation → Origin → Bool
   | .condition level label, .condition stepLevel stepLabel =>
     level == stepLevel && label == stepLabel
   | .branch level label, .branch stepLevel stepLabel => level == stepLevel && label == stepLabel
+  | .antecedent, .antecedent => true
   | _, _ => false
 
 /-- Why a citation name is not a `Citation`. -/
@@ -252,6 +271,10 @@ proof, where the conditional judgment is usable (`Origin.sufficient`), and in th
 block, where `H` is (`Origin.assumed`). -/
 def LeafPolicy.sequent : LeafPolicy :=
   ⟨fun origin => origin == .sufficient || origin == .assumed⟩
+
+/-- Also plain `BY` in the rest of the block of an unnamed `HAVE F` step, where `F` is usable
+(`Origin.had`). -/
+def LeafPolicy.had : LeafPolicy := ⟨fun origin => origin == .had⟩
 
 /-- A leaf with this `ONLY` flag, in a scope with these origins, is read. -/
 def LeafPolicy.reads (policy : LeafPolicy) (only : Bool) (scope : List Origin) : Bool :=

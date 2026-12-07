@@ -78,6 +78,16 @@ the branches, typically `QED BY ONLY <n>1, <n>2`, proves `G` from them with its 
 which is where exhaustiveness is established. Both kinds of fact must be cited, so every
 policy reads these leaves as it reads any other.
 
+**Unnamed `HAVE F`.** An unnamed `HAVE F` on the current goal `H => G`, as the front end
+resolves it (`ProfiledProof.have`), gives `Steps.Tree.have`. `H` and `G` are read from the
+current goal (`Steps.implication`); a goal that is not a lowered `H => G` with `H` decided over
+the typing context before the step is refused (`Error.premise`). The implicit proof, which the
+front end generates as `BY ONLY` the antecedent (`FactRef.antecedent`), is checked like any
+leaf in the scope before the step with `H` as an `Origin.antecedent` fact, and proves `F`. The
+rest of the block is checked in that scope with `F` as an `Origin.had` fact (`FactRef.had`),
+which `ONLY` drops and no citation names, and proves `G`. Plain `BY` there is read under
+`LeafPolicy.had`; the default reads only `BY ONLY`, which drops `F`.
+
 TLAPS reads more facts under plain `BY` (the theorem's hypotheses, module assumptions and
 `USE`d facts; TLA+2 §7.3, tlapm `Proof.Gen`). The client's obligation has a subset of those
 facts, so proving it proves the reference reading; it never has a fact the reference lacks.
@@ -130,7 +140,8 @@ inductive Error where
   the typed fragment over the typing context before the step (`Steps.decides`), so the
   conditional `H => F` is not the reading of the judgment `ASSUME H PROVE F` there. Likewise
   the condition `P` of a named `CASE P` step, whose branch `P => G` would not be the reading
-  of `ASSUME P PROVE G`. -/
+  of `ASSUME P PROVE G`, and the current goal of an unnamed `HAVE F` step that is not a
+  lowered `H => G` with `H` decided (`Steps.implication`). -/
   | premise
   deriving DecidableEq, Repr
 
@@ -152,6 +163,10 @@ def citationIn (name : Surface.Ident) (context : List (ProfiledFact Term)) :
   | fact@(.branch _) =>
     match context.find? (·.ref == some fact) with
     | some ⟨_, .branch level label, _⟩ => .ok (.branch level label)
+    | _ => .error (.citation fact)
+  | fact@(.antecedent _) =>
+    match context.find? (·.ref == some fact) with
+    | some ⟨_, .antecedent, _⟩ => .ok .antecedent
     | _ => .error (.citation fact)
   | fact => .error (.citation fact)
 
@@ -244,6 +259,16 @@ def toTreeWith (policy : LeafScope.LeafPolicy) (name : Surface.Ident)
     return .caseOf stepName.level stepName.label condition
       (← toTreeWith policy name supposed goal proof)
       (← toTreeWith policy name branched goal rest)
+  | .have unit _ fact _ justification rest => do
+    -- `H` and `G` are the two sides of the current goal itself, as in `Steps.implication`,
+    -- and the step is read only where `H` is decided. The implicit proof is checked like any
+    -- leaf: `BY ONLY` the antecedent, proving `F`. The rest of the block proves `G` with `F`.
+    let some (antecedent, conclusion) := Steps.implication ⟨name, facts context, goal⟩
+      | throw .premise
+    let justifying := context ++ [⟨some (.antecedent unit), .antecedent, antecedent⟩]
+    let having := context ++ [⟨some (.had unit), .had, fact⟩]
+    return .have fact (← toTreeWith policy name justifying fact justification)
+      (← toTreeWith policy name having conclusion rest)
 
 /-- The proof tree of a resolved proof, each leaf checked by `checkLeaf` against its own
 scope `context`: the theorem's context followed by the steps visible at the leaf, each
