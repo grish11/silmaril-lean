@@ -1986,8 +1986,26 @@ its contents. Indexing uses the reached tuple and live dictionary.
 
 A checked indexed equality consumer resolves its live helper before the
 index and builds an independent right-hand display only after the index
-succeeds. This route does not add any `**` actual expansion, positional
-collector combination, keyword-only slots, or nonliteral defaults.
+succeeds.
+
+The same call profile accepts `**` sources from the live exact atom
+`dict` representation or bounded dictionary displays. The callee is saved
+before the actuals. Displays read key then value and use ordinary display
+replacement before their heap dictionary is merged. Each spread, and each
+following contiguous group of explicit keywords, merges in insertion
+order. An overlap stops that merge before any later group; all expressions
+in an explicit group are evaluated before checking its overlap. Exact
+nonmapping operands fail at their spread. Non-string keys in merged input
+are rejected only after all groups have merged, before formal binding.
+Positional/keyword collisions and default completion still belong to the
+fixed binder. Merge diagnostics use the reached descriptor's declared name
+and its recorded publication-time module qualifier (no heap cell is used
+for that metadata). Aliases preserve both. The private accumulator doesn't
+occupy a Python heap cell; source dictionaries survive failed preparation,
+but the collector dictionary and return tuple are allocated only on their
+respective success paths. No arbitrary mapping protocol, positional
+collector combination, keyword-only slots, or nonliteral defaults are
+admitted by this route.
 
 `python3.13 -IB scripts/check-python-rest-positional.py <corpus> <output>`
 compares the binder, tuple and class alias identity, evaluation order,

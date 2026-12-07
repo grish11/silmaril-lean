@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.KeywordCollector.Defs
+public import Silmaril.Languages.Python.Core.Closure.Call.KeywordSpread.Defs
 
 /-! # Checked module definitions and explicit calls for fixed keyword collectors -/
 
@@ -11,6 +12,7 @@ open Source (ArgumentKind Parameter Scope ScopeTree Stmt)
 open Compile.Closure (frameLayout)
 open Core.Closure (ParameterSlot Parameters Slot)
 open Core.Closure.Call.FixedKeywordCollector (Signature)
+open Core.Closure.Call.KeywordSpread (Inputs Group Mapping)
 open Core.Module.Dictionary (Argument Entry)
 
 structure Definition where
@@ -44,22 +46,42 @@ def definition? (child : ScopeTree) (name : String) (declaration : List Paramete
 structure CallSite where
   destination : String
   callee : String
-  inputs : List (Option String × Argument)
+  inputs : Inputs
 
-/-- Explicit operands only. In particular a dictionary display in a `**`
-operand is not treated as a list of explicit keyword arguments. -/
+def mapping? (scope : Scope) : Source.Expr → Option Mapping
+  | .dictionary items => do
+    unless items.length ≤ 8 do none
+    let fields ← items.mapM fun (key, value) => do
+      let key ← key
+      return (← Dictionary.argument? scope key, ← Dictionary.argument? scope value)
+    return .display fields
+  | source => (Dictionary.argument? scope source).map .operand
+
+def groups? (scope : Scope) : List (ArgumentKind × Source.Expr) → Option (List Group)
+  | [] => some []
+  | (.keyword name, source) :: rest => do
+    let value ← Dictionary.argument? scope source
+    match ← groups? scope rest with
+    | .explicit items :: tail => return .explicit ((name, value) :: items) :: tail
+    | tail => return .explicit [(name, value)] :: tail
+  | (.unpackMapping, source) :: rest => do
+    return .spread (← mapping? scope source) :: (← groups? scope rest)
+  | _ => none
+
+/-- Named positionals precede keyword groups. A spread display is evaluated
+and constructed before the merge; its source pairs are not call keywords. -/
 def call? (scope : Scope) (collectors : List String) (statement : Stmt) : Option CallSite := do
   let some ⟨(destination, expr), _⟩ := Compile.Closure.Body.assignment? statement | none
   let some (.name callee, arguments) := KeywordCollector.call? expr | none
   unless collectors.contains callee && arguments.length ≤ 8 do none
   let _ ← globalReference? scope callee
   let _ ← globalReference? scope destination
-  let inputs ← arguments.mapM fun
-    | (.positional, value) => (Dictionary.argument? scope value).map (none, ·)
-    | (.keyword name, value) => (Dictionary.argument? scope value).map (some name, ·)
-    | _ => none
-  unless decide ((inputs.filterMap Prod.fst).Nodup) do none
-  return ⟨destination, callee, inputs⟩
+  let named := arguments.filterMap fun | (.keyword name, _) => some name | _ => none
+  unless decide named.Nodup do none
+  let positional := arguments.takeWhile fun | (.positional, _) => true | _ => false
+  let inputs ← positional.mapM fun (_, value) => Dictionary.argument? scope value
+  let groups ← groups? scope (arguments.drop positional.length)
+  return ⟨destination, callee, ⟨inputs, groups⟩⟩
 
 inductive Expected where
   | atom (value : Core.Module.Dictionary.Atom)

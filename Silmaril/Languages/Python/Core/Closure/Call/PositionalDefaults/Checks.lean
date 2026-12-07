@@ -14,7 +14,7 @@ private def defaults : PositionalDefaults parameters := ⟨[.int 2, .int 3], by 
 private def allOptional : PositionalDefaults parameters := ⟨[.int 1, .int 2, .int 3], by decide⟩
 
 private def before : Environment layout :=
-  let parent : Heap := ⟨1, fun _ => some (.int 37), []⟩
+  let parent : Heap := ⟨1, fun _ => some (.int 37), [], []⟩
   let fn : Function := ⟨⟨0, layout⟩, #v[], none⟩
   fn.freshFrame parent
 

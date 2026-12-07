@@ -127,6 +127,21 @@ theorem advanceFinite_callFixedKeywordCollector {scope : Source.Scope} (rows : C
     advanceFinite rows (.ready session (.callFixedKeywordCollector site :: tail)) =
       advance rows.project (.ready session (.callFixedKeywordCollector site :: tail)) := rfl
 
+theorem advanceFinite_publishKeywordCollector {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
+    (session : Core.Module.Functions.Session) (name : String) (fn : Core.Module.Functions.TopFunction)
+    (tail : List (Instruction scope)) :
+    advanceFinite rows (.ready session (.publishKeywordCollector name fn :: tail)) =
+      advance rows.project (.ready session (.publishKeywordCollector name fn :: tail)) := rfl
+
+theorem prepareFixedKeywordCollector_preparation_failure (table : Core.Closure.Executor.CodeTable)
+    (session : Core.Module.Functions.Session)
+    (selected : Option Core.Closure.Value) (inputs : Core.Closure.Call.KeywordSpread.Inputs)
+    (read : String → Except Core.Closure.Failure Core.Closure.Value) (failure : Core.Closure.Failure) (heap : Core.Closure.Heap)
+    (failed : Core.Closure.Executor.KeywordSpread.prepare read (fixedKeywordQualifiedName table session.heap selected)
+      inputs session.heap = .error failure heap) :
+    prepareFixedKeywordCollector table session selected inputs read = .error failure heap := by
+  simp [prepareFixedKeywordCollector, failed]
+
 theorem advanceFinite_checkMappingTupleIndex {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     (session : Core.Module.Functions.Session) (site : FixedKeywordCollector.Indexed) (tail : List (Instruction scope)) :
     advanceFinite rows (.ready session (.checkMappingTupleIndex site :: tail)) =

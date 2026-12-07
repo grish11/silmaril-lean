@@ -3358,11 +3358,11 @@ def observeFixedKeywordCollector (space : Namespace) (context : CallContext)
   let selected ← match readIndexedReceiver live context site.callee with
     | .error error => return (⟨.error error, [], none⟩, context.heap)
     | .ok selected => pure selected
-  let some target := ordinaryValue? selected | return (⟨.error .unsupported, [], none⟩, context.heap)
   let session := { callbackSession live context.heap with globals := generatorGlobals live context }
-  match prepareFixedKeywordCollector context.table session target site.inputs (readRangeArgument space context) with
-  | .error error => return (⟨.error (mappingPreparationFailure live error), [], none⟩, context.heap)
-  | .ok invocation =>
+  match prepareFixedKeywordCollector context.table session (ordinaryValue? selected) site.inputs
+      (readRangeArgument space context) with
+  | .error error heap => return (⟨.error (mappingPreparationFailure live error), [], none⟩, heap)
+  | .ok invocation _ =>
     let reached := (invocation.runPrefix context.table context.fuel).2.state
     let observed := match context.frameBuiltins with
       | none => observeDirectCall live reached
@@ -3908,6 +3908,17 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .assertCodeMetadata field receiver needle =>
     (⟨(checkCodeMetadata space context.table field receiver needle).map fun _ => none, [], none⟩, context.heap)
   | .publishGenerator name definition => (⟨.ok (some (name, .generatorFunction definition)), [], none⟩, context.heap)
+  | .publishKeywordCollector name function =>
+    match Core.Closure.Dispatch.resolve context.table function.ref with
+    | .error fault => (⟨.error (.publicationFault fault), [], none⟩, context.heap)
+    | .ok _ =>
+      let live := applyGlobalWrites space context.heap
+      let qualifier := match Core.Module.SeededCall.lookupBinding live.moduleGlobals "__name__" with
+        | none => some ""
+        | some value => (ordinaryValue? value).bind
+            (fun value => Core.Closure.Executor.KeywordSpread.definitionPrefix (some value))
+      let heap := Core.Closure.Executor.KeywordSpread.recordOwner context.heap function.ref qualifier
+      (⟨.ok (some (name, .function function.closure)), [], none⟩, heap)
   | .publish name function =>
     let binding := match Core.Closure.Dispatch.resolve context.table function.ref with
       | .error error => .error (.publicationFault error)

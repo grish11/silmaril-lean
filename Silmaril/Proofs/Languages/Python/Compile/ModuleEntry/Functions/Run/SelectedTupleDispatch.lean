@@ -42,7 +42,7 @@ theorem finiteHeap_project (heap : Heap) (bounded : ∀ address, heap.next ≤ a
     · rfl
     · exact (bounded address (by omega)).symm
   cases heap
-  exact congrArg₂ (fun next contents => Heap.mk next contents _) next contents
+  exact congrArg₂ (fun next contents => Heap.mk next contents _ _) next contents
 
 theorem afterPublication_consumed {scope : Source.Scope} (session reached : Session) (table : CodeTable)
     (name : String) (fn : TopFunction) (instruction : Instruction scope) (tail : List (Instruction scope))

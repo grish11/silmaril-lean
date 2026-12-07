@@ -26,11 +26,13 @@ private def describe (heap : Core.Closure.Heap) : Core.Closure.Value → Json
   | .function fn => Json.mkObj [("code", toJson fn.code.key)]
   | value => toJson (reprStr value)
 private def bindings (heap : Core.Closure.Heap) (get : String → Option Core.Closure.Value) : Json :=
-  Json.mkObj (["f", "t1", "result", "alias", "dictref", "old", "current"].map fun name =>
+  Json.mkObj (["f", "t1", "t2", "result", "alias", "dictref", "old", "current", "d", "e"].map fun name =>
     (name, (get name).elim Json.null (describe heap)))
 private def atom : Core.Module.Dictionary.Atom → Json
   | .text value => toJson (String.ofList (value.points.map (Char.ofNat ∘ UInt32.toNat)))
   | .scalar (.int n) => toJson n
+  | .scalar (.bool b) => toJson b
+  | .scalar .none => Json.null
   | other => toJson (reprStr other)
 private def cells (heap : Core.Closure.Heap) : Json :=
   toJson ((List.range heap.next).map fun n =>
@@ -121,7 +123,8 @@ def controls():
          default + 'result = f(1,y=2)\n___assertEqual(result[999], {})\n'),
         ('shadowed_helper', 'stock_preamble', {'__builtins__': frame, '__name__': '__main__', '___assertEqual': helper},
          default + 'result = f(1,y=2)\n___assertEqual = 7\n___assertEqual(result[2], {})\n'),
-        ('expansion_refuses', 'supplied', supplied, default + 'result = f(1,**{"x":3})\n'),
+        ('callback_spread_refuses', 'supplied', supplied, default + 'def mapping():\n    return {"x":3}\n'
+         'result = f(1,**mapping())\n'),
         ('two_collectors_refuse', 'supplied', supplied, default.replace('b=2,**kw','*b,**kw')),
     ]
     rows = rows_for((tag, mask, text) for tag, mask, _, text in cases)
@@ -167,10 +170,7 @@ def controls():
     print(f'{len(rows)} separate fixed keyword collector controls passed')
 
 
-def pinned(corpus):
-    path, digest = PIN
-    raw = (corpus / path).read_bytes()
-    assert hashlib.sha256(raw).hexdigest() == digest
+def namespaces(corpus):
     helpers = runpy.run_path(str(ROOT / 'scripts/check-python-dictionary-callback.py'))['helpers']
     legacy = helpers(corpus)
     extra = helpers(corpus, names=('___assertTrue', '___assertFalse', '___assertIs', '___assertIsNot',
@@ -185,12 +185,20 @@ def pinned(corpus):
         'stock_helpers_builtin': {'__builtins__': frame, '__name__': '__main__'},
         'stock_helpers_preamble': {'__builtins__': frame, '__name__': '__main__', **legacy, **extra},
     }
+    return profiles, legacy['___assertEqual']
+
+
+def pinned(corpus):
+    path, digest = PIN
+    raw = (corpus / path).read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == digest
+    profiles, helper = namespaces(corpus)
     cases = [(f'{n}:{mask}', mask, b''.join(raw.splitlines(keepends=True)[:n]).decode())
              for n in (*range(1, 5), *range(6, 13)) for mask in profiles]
     rows = rows_for(cases)
     parity = DIRECT['COLLECTOR']['parity']
     for tag, mask, text in cases:
-        env, fault, _, actual_entries, actual_calls = DIRECT['oracle'](text, profiles[mask], legacy['___assertEqual'])
+        env, fault, _, actual_entries, actual_calls = DIRECT['oracle'](text, profiles[mask], helper)
         n = int(tag.split(':')[0])
         row = rows[tag]
         missing = n >= 2 and mask in ('true_empty','stock_builtin','stock_helpers_builtin')
@@ -214,19 +222,7 @@ def pinned(corpus):
             assert row['globals']['f'] == ({'code':1} if n >= 6 else None), row
     print(f'{len(rows)} actual-mask observations on unchanged legal prefixes before expansion passed '
           '(per runner: 47 normals, 30 delivered NameErrors; 28 and 21 newly reached, respectively)')
-    spread = b''.join(raw.splitlines(keepends=True)[:13]).decode()
-    refused = rows_for([('actual_spread', 'legacy_builtin', spread),
-                        ('actual_whole', 'legacy_builtin', raw.decode())])
-    for tag, text in [('actual_spread', spread), ('actual_whole', raw.decode())]:
-        assert 'compiler' in refused[tag], refused[tag]
-        for mask, space in profiles.items():
-            env, fault, _, entries, calls = DIRECT['oracle'](text, space, legacy['___assertEqual'])
-            if mask in ('true_empty', 'stock_builtin', 'stock_helpers_builtin'):
-                assert type(fault) is NameError and fault.name == '___assertEqual' and not (entries or calls)
-            else:
-                assert fault is None and env['t2'] == (11, 2, {'c':33,'d':44})
-                assert env['t2'][2] is entries[2]['kwargs'] and list(env['t2'][2]) == ['c', 'd']
-    print('Unchanged line-13 prefix and whole file still compiler-refused; zero whole-file gains')
+
 
 
 if __name__ == '__main__':

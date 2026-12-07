@@ -24,7 +24,7 @@ open Compile.ModuleEntry.Functions.Run
 open Core.Module.SeededCall
 
 private def inputHeap : Core.Closure.Heap :=
-  ⟨1, fun address => if address == 0 then some (.int 37) else none, []⟩
+  ⟨1, fun address => if address == 0 then some (.int 37) else none, [], []⟩
 
 private def checkHeap (heap : Core.Closure.Heap) (last : Int) : Bool :=
   heap.next == 3 &&
