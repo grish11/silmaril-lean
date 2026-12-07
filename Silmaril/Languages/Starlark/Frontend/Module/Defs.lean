@@ -1186,6 +1186,23 @@ loading, operand evaluation, or any runtime store. -/
 def parseUtf8WithFieldStores (profile : FileProfile) (source : ByteArray) : Except Diagnostic ParsedModule := do
   lowerCommands (← parseFileUtf8WithFieldStores profile source)
 
+/-- Placement of previously accepted syntax remains identical on the new intake path. -/
+theorem parseUtf8WithFieldStores_retains {profile : FileProfile} {source : ByteArray}
+    {commands : List LocatedFileCommand} (accepted : parseFileUtf8WithProfile profile source = .ok commands) :
+    parseUtf8WithFieldStores profile source = parseUtf8WithProfile profile source := by
+  simp [parseUtf8WithFieldStores, parseUtf8WithProfile, parseFileUtf8WithFieldStores_retains accepted, accepted]
+
+/-- Neither operand is lowered or evaluated at a field-store site. -/
+theorem lowerCommand_setField (span : Span) (target : FieldStoreTarget) (value : CallOperand) :
+    lowerCommand ⟨span, .setField target value⟩ = .error ⟨.unsupported .fieldStore, target.dot⟩ := by
+  simp only [lowerCommand]
+  rfl
+
+theorem lowerBodyStmt_setField (span : Span) (target : FieldStoreTarget) (value : CallOperand) :
+    lowerBodyStmt span (.setField target value) = .error ⟨.unsupported .fieldStore, target.dot⟩ := by
+  rw [lowerBodyStmt.eq_16]
+  rfl
+
 /-- Normalize with the directly quoted named-definition default opt-in. -/
 def parseUtf8WithQuotedDefaults (profile : FileProfile) (source : ByteArray) : Except Diagnostic ParsedModule := do
   lowerCommands (← parseFileUtf8WithQuotedDefaults profile source)

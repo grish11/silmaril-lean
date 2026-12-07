@@ -1357,6 +1357,13 @@ def parseFileUtf8WithFieldStores (profile : FileProfile) (source : ByteArray) :
     parseFileCommands profile.identifiers fuel fuel true true
       { remaining := tokens, allowUnboundFields := profile.unboundFields, allowFieldStores := true } []
 
+/-- The opt-in leaves every previously accepted located command unchanged. -/
+theorem parseFileUtf8WithFieldStores_retains {profile : FileProfile} {source : ByteArray}
+    {commands : List LocatedFileCommand} (accepted : parseFileUtf8WithProfile profile source = .ok commands) :
+    parseFileUtf8WithFieldStores profile source = .ok commands := by
+  cases scan : lexUtf8WithIndentation profile.identifiers profile.indentation source <;>
+    simp_all [parseFileUtf8WithProfile, parseFileUtf8WithFieldStores, bind, Except.bind, pure, Except.pure]
+
 private def parseQuotedDefaultTokens (profile : FileProfile) (tokens : List Token) :
     Except Diagnostic (List LocatedFileCommand) :=
   match parseProfileTokens profile tokens with
