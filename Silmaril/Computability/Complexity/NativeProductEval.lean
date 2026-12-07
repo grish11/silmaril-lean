@@ -48,7 +48,8 @@ def productStep {p : Program} {c : ProductCodecs p} :
   | .goto table, config => productSetLabel config (some (table config.2.1))
   | .push stack table next, config =>
       productStep next (config.1, (config.2.1,
-        stackUpdate config.2.2 stack [table config.2.1]))
+        stackUpdate config.2.2 stack
+          (table config.2.1 :: stackLookup config.2.2 stack)))
 
 theorem productStep_computable {p : Program} {c : ProductCodecs p} :
     ∀ stmt : EncodedStmt c, Computable (productStep stmt)
@@ -80,15 +81,24 @@ theorem productStep_computable {p : Program} {c : ProductCodecs p} :
           (Computable.fst.comp Computable.snd)
       have hu : Computable (fun config : ProductConfig c =>
           (config.1, (config.2.1,
-            stackUpdate config.2.2 stack [table config.2.1]))) := by
+            stackUpdate config.2.2 stack
+              (table config.2.1 :: stackLookup config.2.2 stack)))) := by
+        have hlookup : Computable (fun config : ProductConfig c =>
+            stackLookup config.2.2 stack) :=
+          stackLookup_computable.comp
+            (Computable.pair (Computable.snd.comp Computable.snd)
+              (Computable.const stack))
+        have hcontents : Computable (fun config : ProductConfig c =>
+            table config.2.1 :: stackLookup config.2.2 stack) := by
+          exact Computable.list_cons.comp ht hlookup
         have hst : Computable (fun config : ProductConfig c =>
-            stackUpdate config.2.2 stack [table config.2.1]) := by
+            stackUpdate config.2.2 stack
+              (table config.2.1 :: stackLookup config.2.2 stack)) := by
           have hinput : Computable (fun config : ProductConfig c =>
-              (config.2.2, (stack, [table config.2.1]))) := by
-            have hlist : Computable (fun config : ProductConfig c => [table config.2.1]) :=
-              Computable.list_cons.comp ht (Computable.const [])
+              (config.2.2, (stack,
+                table config.2.1 :: stackLookup config.2.2 stack))) := by
             exact Computable.pair (Computable.snd.comp Computable.snd)
-              (Computable.pair (Computable.const stack) hlist)
+              (Computable.pair (Computable.const stack) hcontents)
           exact stackUpdate_computable.comp hinput
         exact Computable.pair (Computable.fst.comp Computable.id)
           (Computable.pair (Computable.fst.comp Computable.snd) hst)
@@ -103,6 +113,23 @@ theorem productStep_push_agrees {p : Program} (c : ProductCodecs p)
     (next : EncodedStmt c) (config : ProductConfig c) :
     productStep (.push stack table next) config =
       productStep next (config.1, (config.2.1,
-        stackUpdate config.2.2 stack [table config.2.1])) := rfl
+        stackUpdate config.2.2 stack
+          (table config.2.1 :: stackLookup config.2.2 stack))) := rfl
+
+theorem productStep_push_halt_stack {p : Program} (c : ProductCodecs p)
+    (stack : Fin c.stackCount) (table : Fin c.stateCount → Nat)
+    (config : ProductConfig c) :
+    stackLookup
+        (productStep (.push stack table (.halt : EncodedStmt c)) config).2.2 stack =
+      table config.2.1 :: stackLookup config.2.2 stack := by
+  simp [productStep, productSetLabel, stackLookup, stackUpdate]
+
+theorem productStep_push_halt_other {p : Program} (c : ProductCodecs p)
+    (stack other : Fin c.stackCount) (table : Fin c.stateCount → Nat)
+    (different : other ≠ stack) (config : ProductConfig c) :
+    stackLookup
+        (productStep (.push stack table (.halt : EncodedStmt c)) config).2.2 other =
+      stackLookup config.2.2 other := by
+  simp [productStep, productSetLabel, stackLookup, stackUpdate, different]
 
 end Silmaril.Computability.Complexity
