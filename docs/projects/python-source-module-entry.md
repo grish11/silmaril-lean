@@ -2089,9 +2089,29 @@ argument is a model refusal (CPython can wrap it). Neither allocates a
 wrapper or publishes the decorated name. Earlier explicit writes survive.
 
 `check-python-classmethod-wrapper.py` compares supplied source prefixes
-and effect controls with CPython 3.13.5. Explicit `__get__` lookup,
-owner selection and bound invocation are still outside the checked
-profile, including the last three lines of `testclassmethod.py`.
+and effect controls with CPython 3.13.5.
+
+### Explicit classmethod binding
+
+The module attribute-call path can select `__get__` on a live classmethod
+wrapper before evaluating any actual. It saves the wrapper even if an
+actual rebinds the receiver name. With one positional actual or an
+explicit `None` owner, binding uses the receiver's checked type; a
+non-`None` owner wins without inspecting the receiver. The current owner
+profile is exact `int`, `float` and `object`. Unsupported owners are
+model refusals, whereas `(None, None)` and wrong positional counts
+are delivered `TypeError`s. Binding allocates a fresh method retaining
+the original linked function and exact selected owner, without entering
+that function or issuing a linked receipt.
+
+A separate named nullary call on the saved method forwards the owner as
+one positional value to the ordinary linked binder. It uses the same
+caller continuation and return/unwind path as a linked function. The
+physical `testclassmethod.py` lines 4–6 still require a computed-callee
+chain (`wrapper.__get__(...)()`), which is outside this slice. No stock
+binding is added to any namespace and no additional class suites are
+admitted. `check-python-classmethod-get.py` distinguishes the unchanged
+physical prefixes from separately provisioned controls.
 
 ### Integer arithmetic on a nullary call actual
 

@@ -37,7 +37,7 @@ def observe(text, initial, *, supplied=None):
     sys.settrace(trace)
     try:
         exec(code, env)
-    except (NameError, AssertionError, TypeError) as err:
+    except (NameError, AssertionError, AttributeError, TypeError) as err:
         fault = err
     finally:
         sys.settrace(None)

@@ -457,7 +457,7 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     subst failure
     exact .linkedInstanceData instanceValue dictionary
   | generatorFunction _ | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertIsHelper | assertIsNotHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockBuiltin _ | stockStrClass | stockBoolClass | stockListClass | stockDictClass | stockSetClass | assertInHelper | assertNotInHelper | stockIterator _ | boundIteratorNext _ | boundDictionary _ _ | assertRaisesHelper _ => simp [Value.nativeCallable?] at native
-  | linkedInstance _ | boundMethod _ => simp [Value.nativeCallable?] at native
+  | linkedInstance _ | boundMethod _ | classMethodAccess _ => simp [Value.nativeCallable?] at native
   | stockObject identity =>
     simp [Dispatch.dispatch] at rejected
     subst failure
