@@ -26,6 +26,18 @@ does retain shared lifetime indices, so the limitation is the open-to-owned
 environment and signature conversion. The combined #7645/#7653 call proof is
 not changed until that conversion is available.
 
+The public `concreteEnv` witness closes the six slots of the frozen scope with
+an ambient `.layout .integer`, distinct singleton lifetimes for `short` and
+`long`, and inert literal values for the value slots. `concrete_env_relation`,
+`concrete_source_interp`, and `concrete_target_interp` check that this witness
+really identifies both open payload interpretations with `sourceCore` and
+`targetCore`. The rule-specific obstruction is
+`concrete_payload_transport_obstruction`. It proves that the source product
+cannot satisfy `OpenOwnedLayout` at the unit-sum shape required by the current
+`BoxFrameShape`/`ExtractInputs` bridge. The product/shared payload remains
+represented faithfully by `CoreType`, so this obstruction does not reject the
+owned representation itself.
+
 The implementation is in
 [`Payload.lean`](../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Derivation/Owned/CombinedCallDelete/Payload.lean),
 its proof is in
