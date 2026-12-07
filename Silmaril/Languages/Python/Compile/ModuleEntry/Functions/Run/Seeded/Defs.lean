@@ -867,8 +867,8 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value)
 
 /-- No ambient fallback: resolve a module binding first, then read the
 live captured dictionary. Missing keys and unprojectable values differ. -/
-def capturedNativeRead (space : Namespace) (heap : Heap) (object : Core.Module.Dictionary.Object)
-    (name : String) : Except ModuleFailure Value := do
+def capturedNativeReadWith (space : Namespace) (heap : Heap) (object : Core.Module.Dictionary.Object)
+    (name : String) (opaqueValue : Except ModuleFailure Value) : Except ModuleFailure Value := do
   if let some value := Core.Module.SeededCall.lookupBinding space.moduleGlobals name then return value
   let some entries := heap.namespaceDictionaryEntries? object | throw .unsupported
   let some entry := Core.Module.Dictionary.namespaceLookup entries (Core.Closure.Class.attributeKey name)
@@ -877,7 +877,11 @@ def capturedNativeRead (space : Namespace) (heap : Heap) (object : Core.Module.D
   | .atom _ | .dictionary _ | .emptyTuple =>
     let .ok value := heap.readNamespaceValue entry | throw .unsupported
     return seededValue value
-  | .buildClass | .linkedClass _ => throw .unsupported
+  | .buildClass | .linkedClass _ => opaqueValue
+
+def capturedNativeRead (space : Namespace) (heap : Heap) (object : Core.Module.Dictionary.Object)
+    (name : String) : Except ModuleFailure Value :=
+  capturedNativeReadWith space heap object name (.error .unsupported)
 
 /-- A non-projectable but present binding must refuse a stock-only body
 request; only absence delivers a `NameError`. -/
@@ -1400,6 +1404,21 @@ def readRangeArgument (space : Namespace) (context : CallContext) (name : String
     Except Core.Closure.Failure Core.Closure.Value :=
   match readIndexedReceiver (applyGlobalWrites space context.heap) context name with
   | .ok value => (ordinaryValue? value).elim (.error .unsupportedPreparedCall) .ok
+  | .error (.raised (.runtime error)) => .error (.defined error)
+  | .error _ => .error .unsupportedPreparedCall
+
+/-- The truth/raise profile refuses opaque values at the truth test or at
+constructor settlement, not at lookup. In particular, a present opaque
+callee must not mask a later argument lookup failure. The ordinary lookup
+bridge uses the same placeholder, which the profile never tests for truth. -/
+def readTruthRaiseName (space : Namespace) (context : CallContext) (name : String) :
+    Except Core.Closure.Failure Core.Closure.Value :=
+  let live := applyGlobalWrites space context.heap
+  let selected := match context.frameBuiltins with
+    | some object => capturedNativeReadWith live context.heap object name (.ok .none)
+    | none => readIndexedReceiver live context name
+  match selected with
+  | .ok value => .ok ((ordinaryValue? value).getD .none)
   | .error (.raised (.runtime error)) => .error (.defined error)
   | .error _ => .error .unsupportedPreparedCall
 
@@ -4070,6 +4089,12 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .scalar action => (⟨scalarBinding space context.heap action, [], none⟩, context.heap)
   | .tupleFor progress => observeTupleFor space context progress
   | .liveModuleLoop body => observeLiveModuleLoop space context body
+  | .truthRaise plan =>
+    let checked := TruthRaise.run context.heap (readTruthRaiseName space context) plan
+    let settled := checked.mapError fun
+      | .defined error => ModuleFailure.raised (.runtime error)
+      | _ => .unsupported
+    (⟨settled.map (fun _ => none), [], none⟩, context.heap)
   | .exceptionalTry plan =>
     let outcome := runExceptionalTry space plan context.heap
     (⟨outcome.completion.map (fun _ => none), [], some outcome.reached.moduleGlobals⟩, context.heap)
