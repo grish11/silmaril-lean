@@ -184,6 +184,7 @@ inductive Instruction (scope : Scope) where
   | classCellBody (body : ClassCell.Build)
   | callClassCell (site : ClassCell.Site scope)
   | methodFreevars (test : MethodFreevars.Test scope)
+  | functionAttributeStore (plan : FunctionAttributeStore.Plan scope)
   | preparedClass (plan : Core.Closure.Executor.ClassStatement.Plan)
   | localImport (body : LocalImportBody)
   | scalar (action : ModuleEntry.Action scope)
@@ -241,6 +242,7 @@ inductive Instruction (scope : Scope) where
   | assertCodeMetadata (field : CodeMetadata) (receiver : String) (needle : List UInt32)
   | decorate (name : String) (target : TopFunction) (decorators : List DecoratedDefinition.Operand)
   | publish (name : String) (function : TopFunction)
+  | publishOwnAttributes (name : String) (function : TopFunction)
   | publishGenerator (name : String) (definition : Generator.Program)
   | publishKeywordCollector (name : String) (function : TopFunction)
   | call (destination : Core.Module.Functions.Destination) (name : String) (operands : List Core.Module.Functions.Operand)
@@ -565,6 +567,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .methodFreevars test :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.methodFreevars test :: instructions, blocks)
+  | .functionAttributeStore plan :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.functionAttributeStore plan :: instructions, blocks)
   | .preparedClass plan :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.preparedClass plan :: instructions, blocks)
@@ -881,6 +886,15 @@ def retainFunctionModules {scope : Scope} (instructions : List (Instruction scop
       | instruction => instruction
   else instructions
 
+/-- In checked attribute-writing modules, ordinary definitions acquire
+owned storage at publication. Aliases and invocations never allocate it. -/
+def retainFunctionAttributes {scope : Scope} (instructions : List (Instruction scope)) : List (Instruction scope) :=
+  if instructions.any (fun | .functionAttributeStore _ => true | _ => false) then
+    instructions.map fun
+      | .publish name target => .publishOwnAttributes name target
+      | instruction => instruction
+  else instructions
+
 /-- Direct copies of a name this module can delete must use the live
 module-plus-builtin resolver, not the flat seeded compatibility projection. -/
 def retainDeletedNameReads {scope : Scope} (instructions : List (Instruction scope)) : List (Instruction scope) :=
@@ -914,8 +928,8 @@ def compileWithLocalModules (source : Source.Module) (manifest : Option LocalMod
   let (instructions, blocks) ← lowerInstructions checked.tree 0 checked.actions manifest
   let linked := Compile.Closure.VarNames.attach checked.tree blocks
   let table ← (Compile.Closure.Run.lowerTable linked).mapError .functionBody
-  return ⟨checked, retainDeletedNameReads (retainFunctionModules (retainTupleOrigins instructions)),
-    linked, table.val, table.property⟩
+  return ⟨checked, retainDeletedNameReads (retainFunctionAttributes
+    (retainFunctionModules (retainTupleOrigins instructions))), linked, table.val, table.property⟩
 
 def compile (source : Source.Module) : Except CompileError (Compiled source) :=
   compileWithLocalModules source none
@@ -2373,6 +2387,10 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
         | .error .assertion => .finished session .assertionError
         | .error (.receiver failure) => .finished session (operandFailure failure)
         | .error (.metadata failure) => .finished session (.codeMetadataFault failure))
+    | .functionAttributeStore plan =>
+      ([], match FunctionAttributeStore.run session.heap session.readLiveName plan with
+        | .ok heap => .ready (session.reached heap) rest
+        | .error failure => .finished session (operandFailure failure))
     | .localImport body | .classBody body | .liveModuleLoop body =>
       ([], .calling (prepareNativeModuleBody session body) rest)
     | .preparedClass plan =>
@@ -2511,6 +2529,11 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
         | .ok saved =>
           let (closure, heap) := Core.Closure.FunctionModule.capture session.heap function.closure saved
           afterPublishedClosure ({ session with heap }.bindGlobal name (.function closure)) name closure rest)
+    | .publishOwnAttributes name function => ([], match Core.Closure.Dispatch.resolve table function.ref with
+        | .error error => .finished session (.codeFault error)
+        | .ok _ =>
+          let (fn, heap) := Core.Closure.FunctionAttributes.create session.heap function.closure
+          .ready ((session.reached heap).bindGlobal name (.function fn)) rest)
     | .publish name function => ([], match session.publish table name function with
       | .ok updated => afterPublication updated name function rest
       | .error fault => .finished session (.codeFault fault))

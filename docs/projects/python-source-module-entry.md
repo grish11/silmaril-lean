@@ -3013,6 +3013,19 @@ represented scalar member with no `__code__`, stops before metadata.
 Inherited receiver lookup, arbitrary descriptors, code-object escape and
 metadata mutation are outside the profile.
 
+A checked module can write integer-valued user attributes on plain published
+functions and their aliases. These functions get an owned empty heap slot
+at publication, separate from code, captures, and definition-time metadata.
+Re-evaluating creation at the same code key does not share storage. Reads
+and writes follow the live object; the integer RHS is evaluated before the
+store receiver. The reached ordinary function read reports a missing user
+attribute without looking in globals for that attribute. A checked nullary
+function returning a live named object's user attribute can supply the first
+actual of the existing equality helper under captured builtins: resolve the
+helper first, enter and return from the function, and only then invoke the
+saved helper. General descriptors, reserved attributes, non-integer writes,
+and inline lambda-as-argument transport are outside this module profile.
+
 The seeded runner can publish a live instance returned by a checked
 straight-line factory. The factory must be a recorded publication with
 the existing integer factory operands. Its linked body tracks local class
