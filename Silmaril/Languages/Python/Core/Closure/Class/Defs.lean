@@ -1036,6 +1036,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .none => some "NoneType"
   | .function _ | .generatorFunction _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .assertInHelper | .assertNotInHelper => some "function"
   | .boundMethod _ => some "method"
+  | .classMethod _ => some "classmethod"
   | .boundIteratorNext _ => some "method-wrapper"
   | .boundDictionary .. => some "builtin_function_or_method"
   | .assertRaisesHelper _ => some "function"
@@ -1066,7 +1067,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .stockBuiltin .int | .stockBuiltin .float | .stockBuiltin .tuple | .stockBuiltin .super | .stockBuiltin .range
   | .stockBuiltin .bytes | .stockBuiltin .generatorType | .stockBuiltin .builtinFunctionType
   | .stockBuiltin .tracebackType | .stockBuiltin .codeType | .stockBuiltin .frameType
-  | .stockBuiltin .functionType | .stockBuiltin .methodType | .stockBuiltin .slice
+  | .stockBuiltin .functionType | .stockBuiltin .methodType | .stockBuiltin .slice | .stockBuiltin .classMethod
   | .stockBuiltin .cellType => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name

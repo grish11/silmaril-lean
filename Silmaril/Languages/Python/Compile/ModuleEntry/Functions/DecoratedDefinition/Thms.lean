@@ -52,4 +52,12 @@ public theorem invoke_integer_failure (runner : Runner) (session : Session) (fue
     (n : Int) (arguments : List Value) (before : Reached) :
     invoke runner session fuel name (.int n) arguments before = .error (.preparation (.defined .notCallable)) before := rfl
 
+/-- Native wrapping changes only the heap, not the entry/resumption trace
+or the settled linked-call receipts. -/
+public theorem invoke_classMethod_function (runner : Runner) (session : Session) (fuel : Nat) (name : String)
+    (fn : Core.Closure.Function) (before : Reached) :
+    let wrapped : Value := .classMethod ⟨⟨before.heap.next⟩, fn⟩
+    invoke runner session fuel name (.stockBuiltin .classMethod) [.function fn] before =
+      .ok wrapped { before with heap := (before.heap.allocate wrapped).2 } := rfl
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.DecoratedDefinition

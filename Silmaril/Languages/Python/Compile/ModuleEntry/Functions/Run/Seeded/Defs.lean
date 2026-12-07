@@ -190,7 +190,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .stockSet identity => (Core.Closure.Value.stockSet identity).truth heap
   | .localModule _ | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ => true
   | .function closure => (Core.Closure.Value.function closure).truth heap
-  | .generatorFunction _ => true
+  | .generatorFunction _ | .classMethod _ => true
   | .boundMethod _ | .tupleIterator _ | .listIterator _ | .boundIteratorNext _ | .boundDictionary ..
   | .rangeRef .. | .liveIterator _ => true
   | .returnedTuple items => !items.isEmpty
@@ -290,6 +290,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .linkedClass value => some (.linkedClass value)
   | .linkedInstance value => some (.linkedInstance value)
   | .boundMethod value => some (.boundMethod value)
+  | .classMethod value => some (.classMethod value)
   | .exceptionClass kind => some (.exceptionClass kind)
   | .exceptionTypeTuple classes => some (.exceptionTypeTuple classes)
   | .flatList object => some (.flatList object)
@@ -329,6 +330,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .methodType => some (.stockBuiltin .methodType)
   | .builtin .slice => some (.stockBuiltin .slice)
   | .builtin .cellType => some (.stockBuiltin .cellType)
+  | .builtin .classMethod => some (.stockBuiltin .classMethod)
   | .builtin .int => some (.stockBuiltin .int)
   | .builtin .float => some (.stockBuiltin .float)
   | .builtin .tuple => some (.stockBuiltin .tuple)
@@ -361,6 +363,7 @@ def seededStockBuiltin : Core.Closure.StockBuiltin → Core.Module.SeededCall.Bu
   | .methodType => .methodType
   | .slice => .slice
   | .cellType => .cellType
+  | .classMethod => .classMethod
 
 def seededValue : Core.Closure.Value → Value
   | .localModule value => .localModule value
@@ -404,6 +407,7 @@ def seededValue : Core.Closure.Value → Value
   | .linkedClass value => .linkedClass value
   | .linkedInstance value => .linkedInstance value
   | .boundMethod value => .boundMethod value
+  | .classMethod value => .classMethod value
   | .assertEqualHelper => .helper .assertEqual
   | .assertIsHelper => .helper .assertIs
   | .assertIsNotHelper => .helper .assertIsNot
@@ -995,7 +999,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.boundDictionary ..)) | .finished heap (.ok (.assertRaisesHelper _))
   | .finished heap (.ok .stockStrClass) | .finished heap (.ok .stockBoolClass) | .finished heap (.ok .assertInHelper)
   | .finished heap (.ok .assertNotInHelper)
-  | .finished heap (.ok (.boundMethod _)) =>
+  | .finished heap (.ok (.boundMethod _)) | .finished heap (.ok (.classMethod _)) =>
     (.ok ⟨.error .unsupported, none⟩, heap)
   | _ => observeDirectCall space state
 
@@ -2197,7 +2201,7 @@ def tupleBindingOf : Value → Core.Module.TupleDispatch.TypeBinding
   | .builtin .tuple => .stockTuple
   | .none => .noneValue
   | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .returnedTuple _ | .functionTuple .. | .listObject _ | .flatList _ | .nestedListData ..
-  | .closureTuple _ | .closureCell _ | .closureTupleData _
+  | .closureTuple _ | .closureCell _ | .closureTupleData _ | .classMethod _
   | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
   | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .nonCallable

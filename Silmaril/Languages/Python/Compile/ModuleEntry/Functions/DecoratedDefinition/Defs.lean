@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Python.Compile.Closure.Body.Defs
+public import Silmaril.Languages.Python.Core.Closure.ClassMethod.Defs
 public import Silmaril.Languages.Python.Core.Module.Functions.Defs
 
 /-! # Bounded module definition with ordered decorator phases -/
@@ -105,6 +106,10 @@ def invoke (runner : Runner) (session : Session) (fuel : Nat) (name : String)
       | .error error => .error (.raised error) { reached with heap, calls }
     | .faulted heap _ fault => .error (.fault fault) { reached with heap }
     | .running heap .. | .delivering heap .. | .receiving heap .. => .error .fuel { reached with heap }
+  | .stockBuiltin .classMethod =>
+    match Core.Closure.ClassMethod.construct arguments before.heap with
+    | .ok wrapped heap => .ok wrapped { before with heap }
+    | .error failure heap => .error (.preparation failure) { before with heap }
   | _ => .error (.preparation (if callee.scalar?.isSome then .defined .notCallable
       else .unsupportedPreparedCall)) before
 
