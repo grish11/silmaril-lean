@@ -588,6 +588,245 @@ example :
         subsCarryPolarity.memory⟩ :=
   subsCarryPolarity_not_x86
 
+-- The ten litmus tests below follow one pattern. For each: the test passes, in the form
+-- `Passes` and written out; the words; the values before and after, read back; the same
+-- outcome for the relation `Step`; and a wrong expectation that does not pass.
+--
+-- The `Step` examples are corollaries of the `_passes` theorems through `Step.iff_step`, not
+-- independent evidence. The negatives cannot fail by themselves either: each uses the proved
+-- `_passes` theorem and then compares two values, so it would hold for any other wrong
+-- expectation as well. They show a reader what the wrong reading would give.
+
+-- `add-imm-sp-vs-zr`: register 31 in the first source operand of ADD (immediate) is SP.
+example : addImmSpVsZr.Passes := addImmSpVsZr_passes
+example :
+    addImmSpVsZr.initial.step = .retired ⟨addImmSpVsZrAfter, addImmSpVsZr.memory⟩ :=
+  addImmSpVsZr_passes
+example : addImmSpVsZr.words = [0x910043e0#32] := by decide
+example : addImmSpVsZr.core.sp = 0x0000FFFFFFFFFFF0#64 := by decide
+example : addImmSpVsZrAfter.readX .w64 0#5 = 0x0001000000000000#64 := by decide
+example : addImmSpVsZrAfter.sp = 0x0000FFFFFFFFFFF0#64 := by decide
+example : addImmSpVsZrAfter.nzcv = ⟨true, false, true, false⟩ := by decide
+example : addImmSpVsZrAfter.pc = 0x1004#64 := by decide
+example : Step addImmSpVsZr.initial (addImmSpVsZr.expected addImmSpVsZr.memory) :=
+  Step.iff_step.mpr addImmSpVsZr_passes
+
+-- Negative: with 31 read as the zero register, X0 would be `0x10`.
+example :
+    ¬ ({ addImmSpVsZr with
+          expected := fun memory =>
+            .retired ⟨(addImmSpVsZrBefore.writeX .w64 0#5 0x10#64).setPC 0x1004#64, memory⟩ } :
+        Litmus).Passes := by
+  intro wrong
+  have same := wrong.symm.trans addImmSpVsZr_passes
+  exact absurd (congrArg (fun m : MState => m.core.readX .w64 0#5) (Outcome.retired.inj same))
+    (by decide)
+
+-- `add-imm-sp-vs-zr-dest`: register 31 as the destination of ADD (immediate) is SP.
+example : addImmSpVsZrDest.Passes := addImmSpVsZrDest_passes
+example :
+    addImmSpVsZrDest.initial.step =
+      .retired ⟨addImmSpVsZrDestAfter, addImmSpVsZrDest.memory⟩ :=
+  addImmSpVsZrDest_passes
+example : addImmSpVsZrDest.words = [0x9100401f#32] := by decide
+example : addImmSpVsZrDest.core.sp = 0x7FF0#64 := by decide
+example : addImmSpVsZrDestAfter.sp = 0x0001000000000000#64 := by decide
+example : addImmSpVsZrDestAfter.readX .w64 0#5 = 0x0000FFFFFFFFFFF0#64 := by decide
+example : addImmSpVsZrDestAfter.nzcv = ⟨true, false, true, false⟩ := by decide
+example : addImmSpVsZrDestAfter.pc = 0x1004#64 := by decide
+example : Step addImmSpVsZrDest.initial (addImmSpVsZrDest.expected addImmSpVsZrDest.memory) :=
+  Step.iff_step.mpr addImmSpVsZrDest_passes
+
+-- Negative: with the write to 31 discarded, SP would stay `0x7FF0`.
+example :
+    ¬ ({ addImmSpVsZrDest with
+          expected := fun memory => .retired ⟨addImmSpVsZrDestBefore.setPC 0x1004#64, memory⟩ } :
+        Litmus).Passes := by
+  intro wrong
+  have same := wrong.symm.trans addImmSpVsZrDest_passes
+  exact absurd (congrArg (fun m : MState => m.core.sp) (Outcome.retired.inj same)) (by decide)
+
+-- `add-imm-sp-vs-zr-shifted`: register 31 in the first source operand of ADD (shifted
+-- register) is the zero register.
+example : addImmSpVsZrShifted.Passes := addImmSpVsZrShifted_passes
+example :
+    addImmSpVsZrShifted.initial.step =
+      .retired ⟨addImmSpVsZrShiftedAfter, addImmSpVsZrShifted.memory⟩ :=
+  addImmSpVsZrShifted_passes
+example : addImmSpVsZrShifted.words = [0x8b0103e0#32] := by decide
+example : addImmSpVsZrShifted.core.readX .w64 1#5 = 5#64 := by decide
+example : addImmSpVsZrShiftedAfter.readX .w64 0#5 = 0x0000000000000005#64 := by decide
+example : addImmSpVsZrShiftedAfter.sp = 0x0000FFFFFFFFFFF0#64 := by decide
+example : addImmSpVsZrShiftedAfter.nzcv = ⟨true, false, true, false⟩ := by decide
+example : addImmSpVsZrShiftedAfter.pc = 0x1004#64 := by decide
+example :
+    Step addImmSpVsZrShifted.initial (addImmSpVsZrShifted.expected addImmSpVsZrShifted.memory) :=
+  Step.iff_step.mpr addImmSpVsZrShifted_passes
+
+-- Negative: with 31 read as SP, X0 would be `0x0000FFFFFFFFFFF5`.
+example :
+    ¬ ({ addImmSpVsZrShifted with
+          expected := fun memory =>
+            .retired ⟨(addImmSpVsZrShiftedBefore.writeX .w64 0#5
+              0x0000FFFFFFFFFFF5#64).setPC 0x1004#64, memory⟩ } : Litmus).Passes := by
+  intro wrong
+  have same := wrong.symm.trans addImmSpVsZrShifted_passes
+  exact absurd (congrArg (fun m : MState => m.core.readX .w64 0#5) (Outcome.retired.inj same))
+    (by decide)
+
+-- `add-imm-sp-vs-zr-shifted-dest`: register 31 as the destination of ADD (shifted register)
+-- is the zero register, and the write is discarded.
+example : addImmSpVsZrShiftedDest.Passes := addImmSpVsZrShiftedDest_passes
+example :
+    addImmSpVsZrShiftedDest.initial.step =
+      .retired ⟨addImmSpVsZrShiftedDestAfter, addImmSpVsZrShiftedDest.memory⟩ :=
+  addImmSpVsZrShiftedDest_passes
+example : addImmSpVsZrShiftedDest.words = [0x8b01001f#32] := by decide
+example : addImmSpVsZrShiftedDestAfter.sp = 0x0000FFFFFFFFFFF0#64 := by decide
+example : addImmSpVsZrShiftedDestAfter.readX .w64 0#5 = 0x0000000000007FF0#64 := by decide
+example : addImmSpVsZrShiftedDestAfter.pc = 0x1004#64 := by decide
+example :
+    Step addImmSpVsZrShiftedDest.initial
+      (addImmSpVsZrShiftedDest.expected addImmSpVsZrShiftedDest.memory) :=
+  Step.iff_step.mpr addImmSpVsZrShiftedDest_passes
+
+-- Negative: with 31 written as SP, SP would be `0x8000`.
+example :
+    ¬ ({ addImmSpVsZrShiftedDest with
+          expected := fun memory =>
+            .retired ⟨{ addImmSpVsZrShiftedDestBefore.setPC 0x1004#64 with sp := 0x8000#64 },
+              memory⟩ } : Litmus).Passes := by
+  intro wrong
+  have same := wrong.symm.trans addImmSpVsZrShiftedDest_passes
+  exact absurd (congrArg (fun m : MState => m.core.sp) (Outcome.retired.inj same)) (by decide)
+
+-- `ldr-xzr-fault`: a load into the zero register reads, and faults on bytes with no
+-- permission.
+example : ldrXzrFault.Passes := ldrXzrFault_passes
+example : ldrXzrFault.initial.step = .dataFault := ldrXzrFault_passes
+example : ldrXzrFault.words = [0xf940001f#32] := by decide
+example : ldrXzrFault.core.readX .w64 0#5 = 0x2000#64 := by decide
+example : load ldrXzrFault.memory 0x2000#64 8 = none := ldrXzrFault_load_none
+example : Step ldrXzrFault.initial (ldrXzrFault.expected ldrXzrFault.memory) :=
+  Step.iff_step.mpr ldrXzrFault_passes
+
+-- Negative: a load that skipped the access, because the value is discarded, would retire.
+example :
+    ¬ ({ ldrXzrFault with
+          expected := fun memory => .retired ⟨ldrXzrFaultBefore.setPC 0x1004#64, memory⟩ } :
+        Litmus).Passes := by
+  intro wrong
+  exact nomatch wrong.symm.trans ldrXzrFault_passes
+
+-- `ldr-xzr-readable`: the control. With read permission the same load retires, and only the
+-- PC changes.
+example : ldrXzrReadable.Passes := ldrXzrReadable_passes
+example :
+    ldrXzrReadable.initial.step = .retired ⟨ldrXzrReadableAfter, ldrXzrReadable.memory⟩ :=
+  ldrXzrReadable_passes
+example : ldrXzrReadable.words = [0xf940001f#32] := by decide
+example : load ldrXzrReadable.memory 0x2000#64 8 = some 0x8877665544332211#64 :=
+  ldrXzrReadable_load
+example : ldrXzrReadableAfter.sp = 0x0000FFFFFFFFFFF0#64 := by decide
+example : ldrXzrReadableAfter.readX .w64 0#5 = 0x0000000000002000#64 := by decide
+example : ldrXzrReadableAfter.pc = 0x1004#64 := by decide
+example : Step ldrXzrReadable.initial (ldrXzrReadable.expected ldrXzrReadable.memory) :=
+  Step.iff_step.mpr ldrXzrReadable_passes
+
+-- Negative: a model that faults on every `LDR XZR` would give `dataFault`.
+example : ¬ ({ ldrXzrReadable with expected := fun _ => .dataFault } : Litmus).Passes := by
+  intro wrong
+  exact nomatch wrong.symm.trans ldrXzrReadable_passes
+
+-- `outcome-sep-fetch-fault`: a misaligned PC gives `fetchFault`, although the four bytes at
+-- the PC are mapped and executable.
+example : outcomeSepFetchFault.Passes := outcomeSepFetchFault_passes
+example : outcomeSepFetchFault.initial.step = .fetchFault := outcomeSepFetchFault_passes
+example : outcomeSepFetchFault.words = [0xd503201f#32, 0xd503201f#32] := by decide
+example : outcomeSepFetchFault.core.pc = 0x1002#64 := by decide
+example : fetchWord outcomeSepFetchFault.memory 0x1002#64 = some 0x201fd503#32 :=
+  outcomeSepFetchFault_fetchWord
+example : decode 0x201fd503#32 = none := outcomeSepFetchFault_decode_none
+example :
+    Step outcomeSepFetchFault.initial (outcomeSepFetchFault.expected outcomeSepFetchFault.memory) :=
+  Step.iff_step.mpr outcomeSepFetchFault_passes
+
+-- Negative: without the alignment check the step would fetch `0x201fd503` and give
+-- `unsupported`.
+example :
+    ¬ ({ outcomeSepFetchFault with expected := fun _ => .unsupported 0x201fd503#32 } :
+        Litmus).Passes := by
+  intro wrong
+  exact nomatch wrong.symm.trans outcomeSepFetchFault_passes
+
+-- `outcome-sep-data-fault`: a store to bytes that may be read and not written gives
+-- `dataFault`.
+example : outcomeSepDataFault.Passes := outcomeSepDataFault_passes
+example : outcomeSepDataFault.initial.step = .dataFault := outcomeSepDataFault_passes
+example : outcomeSepDataFault.words = [0xf9000001#32] := by decide
+example : outcomeSepDataFault.core.readX .w64 1#5 = 0x1122334455667788#64 := by decide
+example : load outcomeSepDataFault.memory 0x2000#64 8 = some 0xAAAAAAAAAAAAAAAA#64 :=
+  outcomeSepDataFault_load
+example : store outcomeSepDataFault.memory 0x2000#64 8 0x1122334455667788#64 = none :=
+  outcomeSepDataFault_store_none
+example :
+    Step outcomeSepDataFault.initial (outcomeSepDataFault.expected outcomeSepDataFault.memory) :=
+  Step.iff_step.mpr outcomeSepDataFault_passes
+
+-- Negative: a model that ignored the write permission would retire.
+example :
+    ¬ ({ outcomeSepDataFault with
+          expected := fun memory =>
+            .retired ⟨outcomeSepDataFaultBefore.setPC 0x1004#64, memory⟩ } :
+        Litmus).Passes := by
+  intro wrong
+  exact nomatch wrong.symm.trans outcomeSepDataFault_passes
+
+-- `outcome-sep-trapped`: BRK gives `trapped` with its immediate.
+example : outcomeSepTrapped.Passes := outcomeSepTrapped_passes
+example : outcomeSepTrapped.initial.step = .trapped 1000#16 := outcomeSepTrapped_passes
+example : outcomeSepTrapped.words = [0xd4207d00#32] := by decide
+example : Step outcomeSepTrapped.initial (outcomeSepTrapped.expected outcomeSepTrapped.memory) :=
+  Step.iff_step.mpr outcomeSepTrapped_passes
+
+-- Negative: a trap that dropped the immediate would give `trapped 0`.
+example : ¬ ({ outcomeSepTrapped with expected := fun _ => .trapped 0#16 } : Litmus).Passes := by
+  intro wrong
+  exact absurd (Outcome.trapped.inj (wrong.symm.trans outcomeSepTrapped_passes)) (by decide)
+
+-- `outcome-sep-unsupported`: the model makes no claim about an Advanced SIMD word. This is
+-- not a claim that the instruction is undefined.
+example : outcomeSepUnsupported.Passes := outcomeSepUnsupported_passes
+example : outcomeSepUnsupported.initial.step = .unsupported 0x4ea28420#32 :=
+  outcomeSepUnsupported_passes
+example : outcomeSepUnsupported.words = [0x4ea28420#32] := by decide
+example : decode 0x4ea28420#32 = none := by decide
+example :
+    Step outcomeSepUnsupported.initial
+      (outcomeSepUnsupported.expected outcomeSepUnsupported.memory) :=
+  Step.iff_step.mpr outcomeSepUnsupported_passes
+
+-- Negative: a fetch that read the four bytes most significant first would give the word
+-- `0x2084a24e`.
+example :
+    ¬ ({ outcomeSepUnsupported with expected := fun _ => .unsupported 0x2084a24e#32 } :
+        Litmus).Passes := by
+  intro wrong
+  exact absurd (Outcome.unsupported.inj (wrong.symm.trans outcomeSepUnsupported_passes))
+    (by decide)
+
+-- `outcome-sep`: the four tests pass, and their expected outcomes are pairwise different.
+example :
+    outcomeSepFetchFault.Passes ∧ outcomeSepDataFault.Passes ∧ outcomeSepTrapped.Passes ∧
+      outcomeSepUnsupported.Passes :=
+  outcomeSep_passes
+example :
+    [outcomeSepFetchFault.expected outcomeSepFetchFault.memory,
+      outcomeSepDataFault.expected outcomeSepDataFault.memory,
+      outcomeSepTrapped.expected outcomeSepTrapped.memory,
+      outcomeSepUnsupported.expected outcomeSepUnsupported.memory].Pairwise (· ≠ ·) :=
+  outcomeSep_distinct
+
 -- The two forms of the branch offset of B.cond agree, and `B.LT` of `clamp_i32` jumps 16
 -- bytes forward.
 example (imm19 : BitVec 19) : branchOffset imm19 = Spec.branchOffset imm19 :=
@@ -826,6 +1065,86 @@ Quot.sound]
 -/
 #guard_msgs in
 #print axioms wZeroExt_passes
+
+/--
+info: 'Silmaril.Machine.AArch64.addImmSpVsZr_passes' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms addImmSpVsZr_passes
+
+/--
+info: 'Silmaril.Machine.AArch64.addImmSpVsZrDest_passes' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms addImmSpVsZrDest_passes
+
+/--
+info: 'Silmaril.Machine.AArch64.addImmSpVsZrShifted_passes' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms addImmSpVsZrShifted_passes
+
+/--
+info: 'Silmaril.Machine.AArch64.addImmSpVsZrShiftedDest_passes' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms addImmSpVsZrShiftedDest_passes
+
+/--
+info: 'Silmaril.Machine.AArch64.ldrXzrFault_passes' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms ldrXzrFault_passes
+
+/--
+info: 'Silmaril.Machine.AArch64.ldrXzrReadable_passes' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms ldrXzrReadable_passes
+
+/--
+info: 'Silmaril.Machine.AArch64.outcomeSepFetchFault_passes' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms outcomeSepFetchFault_passes
+
+/--
+info: 'Silmaril.Machine.AArch64.outcomeSepDataFault_passes' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms outcomeSepDataFault_passes
+
+/--
+info: 'Silmaril.Machine.AArch64.outcomeSepTrapped_passes' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms outcomeSepTrapped_passes
+
+/--
+info: 'Silmaril.Machine.AArch64.outcomeSepUnsupported_passes' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms outcomeSepUnsupported_passes
 
 /--
 info: 'Silmaril.Machine.AArch64.Image.wellFormed_iff' depends on axioms: [propext,
