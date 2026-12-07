@@ -1106,17 +1106,25 @@ theorem observeCapturedNestedEquality_lookupError {space : Namespace} {context :
       (⟨.error error, [], none⟩, context.heap) := by
   simp [observeCapturedNestedEquality, lookup]
 
+theorem observeModuleNestedCallIn_integerCollector (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument)
+    (observed : Effect × Heap)
+    (selected : observeIntegerCollectorEquality? space context destination name arguments = some observed) :
+    observeModuleNestedCallIn space context destination name arguments = observed := by
+  simp [observeModuleNestedCallIn, selected]
+
 theorem observeModuleNestedCallIn_capturedLookupError {space : Namespace} {context : CallContext}
     {object : Core.Module.Dictionary.Object} {name : String} {arguments : List Argument} {error : ModuleFailure}
     (captured : context.frameBuiltins = some object) (numeric : arguments.any Argument.isReciprocal = false)
     (stock : arguments.any Argument.isRangeArgument = false)
     (checked : capturedNestedEquality? .discard name arguments = true)
+    (notCollector : observeIntegerCollectorEquality? space context .discard name arguments = none)
     (lookup : capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name = .error error) :
     observeModuleNestedCallIn space context .discard name arguments =
       (⟨.error error, [], none⟩, context.heap) := by
   cases constructor : capturedTupleInputs? arguments <;>
     by_cases generator : arguments.any (generatorArgument space context) = true <;>
-    simp [observeModuleNestedCallIn, captured, constructor, Option.filter, stock, numeric, capturedNestedRoute?,
+    simp [observeModuleNestedCallIn, notCollector, captured, constructor, Option.filter, stock, numeric, capturedNestedRoute?,
       checked, observeCapturedNestedEquality, observeCapturedTupleNested, readTupleCallName, lookup, generator]
 
 theorem observeModuleNestedCallIn_missing {space : Namespace} {context : CallContext}
@@ -1126,9 +1134,10 @@ theorem observeModuleNestedCallIn_missing {space : Namespace} {context : CallCon
     (stock : context.frameBuiltins.filter (fun _ => arguments.any Argument.isRangeArgument) = none)
     (ambient : context.frameBuiltins.filter (fun _ => arguments.any Argument.isReciprocal) = none)
     (outside : context.frameBuiltins.filter (fun _ => capturedNestedRoute? space context destination name arguments) = none)
+    (notCollector : observeIntegerCollectorEquality? space context destination name arguments = none)
     (missing : space.lookupGlobal name = none) : observeModuleNestedCallIn space context destination name arguments =
       (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap) := by
-  simp [observeModuleNestedCallIn, nonTuple, generator, stock, ambient, outside, missing]
+  simp [observeModuleNestedCallIn, notCollector, nonTuple, generator, stock, ambient, outside, missing]
 
 theorem observeModuleNestedCallIn_other {space : Namespace} {context : CallContext}
     {outer inner : String} {callee : Value} {arguments : List Core.Module.Functions.Operand} {expected : Int}
@@ -1140,6 +1149,8 @@ theorem observeModuleNestedCallIn_other {space : Namespace} {context : CallConte
     (notCaptured : context.frameBuiltins.filter (fun _ => capturedNestedRoute? space context .discard outer
       [.call inner arguments, .scalar (.literal (.int expected))]) = none)
     (notLinked : boundedLinkedTextActuals? arguments = false)
+    (notCollector : observeIntegerCollectorEquality? space context .discard outer
+      [.call inner arguments, .scalar (.literal (.int expected))] = none)
     (outside : ¬ (callee = .helper .assertEqual ∧ context.frameBuiltins = none ∧ savedHelperInputs arguments = true)) :
     observeModuleNestedCallIn space context .discard outer [.call inner arguments, .scalar (.literal (.int expected))] =
       observeNestedCallIn space context .discard outer [.call inner arguments, .scalar (.literal (.int expected))] := by
@@ -1150,7 +1161,7 @@ theorem observeModuleNestedCallIn_other {space : Namespace} {context : CallConte
   have noStock : context.frameBuiltins.filter (fun _ =>
       ([.call inner arguments, .scalar (.literal (.int expected))] : List Argument).any Argument.isRangeArgument) = none := by
     cases context.frameBuiltins <;> rfl
-  rw [notGenerator, noStock, noReciprocal, notCaptured]
+  rw [notCollector, notGenerator, noStock, noReciprocal, notCaptured]
   have noTuple : context.frameBuiltins.bind (fun _ => capturedTupleInputs?
       [.call inner arguments, .scalar (.literal (.int expected))]) = none := by
     cases context.frameBuiltins <;> simp [capturedTupleInputs?, nonTuple]
@@ -1162,7 +1173,9 @@ theorem observeModuleNestedCallIn_other {space : Namespace} {context : CallConte
 theorem observeModuleNestedCallIn_savedHelper {space : Namespace} {context : CallContext}
     {outer inner : String} {arguments : List Core.Module.Functions.Operand} {expected : Int}
     (found : space.lookupGlobal outer = some (.helper .assertEqual)) (ambient : context.frameBuiltins = none)
-    (within : savedHelperInputs arguments = true) :
+    (within : savedHelperInputs arguments = true)
+    (notCollector : observeIntegerCollectorEquality? space context .discard outer
+      [.call inner arguments, .scalar (.literal (.int expected))] = none) :
     observeModuleNestedCallIn space context .discard outer [.call inner arguments, .scalar (.literal (.int expected))] =
       settleSavedHelperArgument space context outer (.helper .assertEqual) (.literal (.int expected))
         (observeSavedHelperArgument space context inner arguments) := by
@@ -1175,19 +1188,21 @@ theorem observeModuleNestedCallIn_savedHelper {space : Namespace} {context : Cal
       | cons second tail => simp [savedHelperInputs] at within
   have notLinkedSite : linkedTextEquality? outer [.call inner arguments, .scalar (.literal (.int expected))] = false := by
     by_cases name : outer = "___assertEqual" <;> simp [name, linkedTextEquality?, notLinked]
-  simp [observeModuleNestedCallIn, found, ambient, within, notLinkedSite]
+  simp [observeModuleNestedCallIn, notCollector, found, ambient, within, notLinkedSite]
 
 /-- The module commits the writes from the actual settled or faulted inner
 heap through its existing observation boundary. -/
 theorem effect_savedHelperActual {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {outer inner : String} {arguments : List Core.Module.Functions.Operand} {expected : Int}
     (found : space.lookupGlobal outer = some (.helper .assertEqual)) (ambient : context.frameBuiltins = none)
-    (within : savedHelperInputs arguments = true) :
+    (within : savedHelperInputs arguments = true)
+    (notCollector : observeIntegerCollectorEquality? space context .discard outer
+      [.call inner arguments, .scalar (.literal (.int expected))] = none) :
     effect (scope := scope) space context
       (.nestedCall .discard outer [.call inner arguments, .scalar (.literal (.int expected))]) =
       finishGlobalWrites space (settleSavedHelperArgument space context outer (.helper .assertEqual)
         (.literal (.int expected)) (observeSavedHelperArgument space context inner arguments)) := by
-  rw [effect, observeModuleNestedCallIn_savedHelper found ambient within]
+  rw [effect, observeModuleNestedCallIn_savedHelper found ambient within notCollector]
 
 /-- A checked saved discard observes the very same Ordinary invocation on
 actuals, with the existing reached-write and terminal-receipt projection. -/

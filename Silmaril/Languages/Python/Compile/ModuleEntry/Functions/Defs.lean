@@ -2609,6 +2609,16 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (remaining : Translation tree (index + 1) rest tail) :
       Translation tree index (statement :: rest)
         (.define name reference child parameters (retainSavedLambdaResult code) none true (some saved) :: tail)
+  | defineLambdaCollector {index statement name declaration body rest child reference parameters code tail}
+      (binding : Compile.Closure.Body.Assignment statement name (.lambda declaration body))
+      (found : tree.children[index]? = some child)
+      (located : child.scope.context.path = tree.scope.context.path ++ [index])
+      (functionScope : child.scope.context.kind = .function)
+      (signature : Compile.Closure.Body.positionalCollector? child.scope declaration = some parameters)
+      (checked : Compile.Closure.Body.Translation child 0 [.return_ (some body)] code)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (statement :: rest)
+        (.define name reference child parameters code none true :: tail)
   | defineLambda {index statement name declaration body rest child reference parameters code tail}
       (binding : Compile.Closure.Body.Assignment statement name (.lambda declaration body))
       (definition : DefinitionTranslation tree index declaration [.return_ (some body)] child parameters code)
@@ -2970,6 +2980,14 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
               return ⟨.define name reference child parameters (retainSavedLambdaResult code) none true (some saved) :: tail.val,
                 .defineSavedLambdaCollector binding located scopeMatches.1 scopeMatches.2 signature code.property tail.property⟩
             | none =>
+              if sig : (Compile.Closure.Body.positionalCollector? child.scope declaration).isSome then
+                let parameters := (Compile.Closure.Body.positionalCollector? child.scope declaration).get sig
+                let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+                let code ← (Compile.Closure.Body.lowerBodyWith child true 0 [.return_ (some body)]).mapError .functionBody
+                let tail ← lowerPlan tree (index + 1) rest receivers
+                return ⟨.define name reference child parameters code.val none true :: tail.val,
+                  .defineLambdaCollector binding located scopeMatches.1 scopeMatches.2
+                    (Option.some_get sig).symm code.property tail.property⟩
               unless fixed do throw (.functionBody .parameterProfile)
               let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
               let parameters ← (Compile.Closure.Body.checkParameters child.scope declaration).mapError .functionBody

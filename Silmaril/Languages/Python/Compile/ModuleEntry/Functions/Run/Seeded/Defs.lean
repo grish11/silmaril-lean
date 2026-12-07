@@ -2236,11 +2236,51 @@ def capturedTupleInputs? : List Argument → Option (List Core.Module.Functions.
   | .call "tuple" inputs :: remaining => some (inputs, remaining)
   | _ => none
 
+/-- A value-required call can enter a same-run, capture-free single
+collector whose checked linked body returns an exact integer literal. -/
+def integerCollector (context : CallContext) (closure : Function) : Bool :=
+  decide (closure ∈ context.published) && closure.closureTuple.isNone &&
+    closure.code.layout.owned == 0 && closure.code.layout.captures == 0 &&
+    match Core.Closure.Dispatch.resolve context.table closure.code with
+    | .ok definition =>
+      definition.collectPositionals && definition.savedPositionals.isNone &&
+        (match definition.parameters.slots with | [.local _] => true | _ => false) &&
+        (match definition.body with | .ret (.literal (.int _)) => true | _ => false)
+    | .error _ => false
+
+/-- The guard is a side-effect-free classification of a live module
+publication, not an operand evaluation. In the selected route the actual
+outer and inner lookups are ordered and owned by the captured frame. -/
+def observeIntegerCollectorEquality? (space : Namespace) (context : CallContext) :
+    Core.Module.Functions.Destination → String → List Argument → Option (Effect × Heap)
+  | .discard, "___assertEqual", [.call inner inputs, second@(.scalar (.literal (.int _)))] => do
+    let live := applyGlobalWrites space context.heap
+    let some (.function selected) := Core.Module.SeededCall.lookupBinding live.moduleGlobals inner | none
+    unless integerCollector context selected && decide (inputs.length ≤ 3) &&
+        inputs.all (fun | .literal (.int _) => true | _ => false) do none
+    let name := "___assertEqual"
+    let read := readIndexedReceiver live context
+    let target := read name
+    let .ok callee := target | return (⟨target.map (fun _ => none), [], none⟩, context.heap)
+    let prepared := match read inner with
+      | .error error => (.error error, [], context.heap)
+      | .ok (.function closure) =>
+        let session := { callbackSession live context.heap with globals := generatorGlobals live context }
+        let invocation := session.prepareCall .discard (.literal (.function closure)) inputs
+        let state := (invocation.runPrefix context.table context.fuel).2.state
+        argumentObservation inner (match context.frameBuiltins with
+          | none => observeDirectCall live state
+          | some object => observeDirectCallWith (capturedCallbackError live object) state)
+      | .ok _ => (.error .unsupported, [], context.heap)
+    return settleCapturedNested context name callee second prepared
+  | _, _, _ => none
+
 /-- The captured adapters run only at checked sites. The noncaptured saved
 helper bridge and other nested shapes retain their original routes. -/
 def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument) : Effect × Heap :=
-  if let some (inputs, remaining) := context.frameBuiltins.bind (fun _ => capturedTupleInputs? arguments) then
+  if let some observed := observeIntegerCollectorEquality? space context destination name arguments then observed
+  else if let some (inputs, remaining) := context.frameBuiltins.bind (fun _ => capturedTupleInputs? arguments) then
     observeCapturedTupleNested space context destination name inputs remaining
   else if let some object := context.frameBuiltins.filter (fun _ => arguments.any (generatorArgument space context)) then
     match capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name with
