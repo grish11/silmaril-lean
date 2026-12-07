@@ -192,4 +192,101 @@ theorem partialCount_unique (choice : Data.ChoicePolicy Value.{u}) (g : Graph.{u
       · rw [elements_remove, Set.ncard_sdiff_singleton_of_mem (s := t.elements) hc, card]
         rfl
 
+/-! ### Extensionality, `(-)`, `\sqsubseteq` and `IsABag` -/
+
+theorem ofFn_congr {s : SetData.{u}} {f f' : Value.{u} → Value.{u}} (he : ∀ x, s.mem x → f x = f' x) :
+    ofFn s f = ofFn s f' :=
+  ext_of_domain_lookup (by simp) fun x hx => by
+    rw [domain_ofFn] at hx
+    rw [lookup_ofFn hx, lookup_ofFn hx, he x hx]
+
+theorem count_pos_iff (hg : g.IsBag) : 0 < g.count x ↔ g.domain.mem x :=
+  ⟨fun pos => by_contra fun hx => by simp [count_of_not_mem hx] at pos, count_pos hg⟩
+
+theorem bag_ext (hg : g.IsBag) (hh : h.IsBag) (hc : ∀ x, g.count x = h.count x) : g = h := by
+  have hd : g.domain = h.domain :=
+    SetData.ext fun x => by rw [← count_pos_iff hg, ← count_pos_iff hh, hc]
+  refine ext_of_domain_lookup hd fun x hx => ?_
+  have hx' : h.domain.mem x := hd ▸ hx
+  obtain ⟨y, hy⟩ := mem_domain.mp hx
+  obtain ⟨z, hz⟩ := mem_domain.mp hx'
+  rw [lookup_eq_some.mpr hy, lookup_eq_some.mpr hz, ← copies_of_relates hy, ← copies_of_relates hz,
+    copies_of_bag hg, copies_of_bag hh, hc]
+
+theorem count_eq_zero_iff (hg : g.IsBag) : g.count x = 0 ↔ ¬ g.domain.mem x := by
+  rw [← count_pos_iff hg]
+  omega
+
+private theorem diffCopies_of_bag (numeric : Unspecified.{u}) (hg : g.IsBag) (hh : h.IsBag)
+    (x : Value.{u}) : diffCopies numeric g h x = .integer ((g.count x : Int) - h.count x) := by
+  unfold diffCopies
+  split_ifs with hx
+  · rw [copies_of_bag hg, copies_of_bag hh, Value.sub_integer]
+  · rw [copies_of_bag hg, count_of_not_mem hx]
+    simp
+
+theorem mem_domain_bagDiff (numeric : Unspecified.{u}) (hg : g.IsBag) (hh : h.IsBag) :
+    (bagDiff numeric g h).domain.mem x ↔ h.count x < g.count x := by
+  simp only [bagDiff, domain_ofFn, SetData.mem_sep, diffCopies_of_bag numeric hg hh, Value.lt_integer]
+  rw [← count_pos_iff hg]
+  omega
+
+theorem count_bagDiff (numeric : Unspecified.{u}) (hg : g.IsBag) (hh : h.IsBag) (x : Value.{u}) :
+    (bagDiff numeric g h).count x = g.count x - h.count x := by
+  by_cases hx : (bagDiff numeric g h).domain.mem x
+  · have hm := hx
+    rw [bagDiff, domain_ofFn] at hm
+    have lt := (mem_domain_bagDiff numeric hg hh).mp hx
+    have hl : (bagDiff numeric g h).lookup x = some (diffCopies numeric g h x) := lookup_ofFn hm
+    rw [count, copies, hl, Option.getD_some, diffCopies_of_bag numeric hg hh, Value.asInt_integer,
+      Option.getD_some]
+    omega
+  · rw [count_of_not_mem hx]
+    have := (mem_domain_bagDiff numeric hg hh).not.mp hx
+    omega
+
+theorem isBag_bagDiff (numeric : Unspecified.{u}) (hg : g.IsBag) (hh : h.IsBag) :
+    (bagDiff numeric g h).IsBag := by
+  intro x y hr
+  have hx : (bagDiff numeric g h).domain.mem x := mem_domain.mpr ⟨y, hr⟩
+  obtain ⟨hm, rfl⟩ := relates_ofFn.mp hr
+  have lt := (mem_domain_bagDiff numeric hg hh).mp hx
+  refine ⟨g.count x - h.count x, by omega, ?_⟩
+  rw [diffCopies_of_bag numeric hg hh]
+  congr 1
+  omega
+
+theorem mem_positiveCounts (numeric : Unspecified.{u}) {v : Value.{u}} :
+    (SetData.positiveCounts numeric).mem v ↔ ∃ n : Nat, 0 < n ∧ v = .integer n := by
+  simp only [SetData.positiveCounts, SetData.mem_sep, SetData.mem_naturals]
+  constructor
+  · rintro ⟨⟨n, rfl⟩, pos⟩
+    exact ⟨n, by simpa [Value.lt_integer] using pos, rfl⟩
+  · rintro ⟨n, pos, rfl⟩
+    exact ⟨⟨n, rfl⟩, (Value.lt_integer _ _ _).mpr (by omega)⟩
+
+theorem isBag_iff_mem_functionSet (numeric : Unspecified.{u}) :
+    g.IsBag ↔ (g.domain.functionSet (SetData.positiveCounts numeric)).mem (.function g) := by
+  rw [SetData.mem_functionSet]
+  constructor
+  · intro hg
+    exact ⟨g, rfl, rfl, fun x y hr => (mem_positiveCounts numeric).mpr (hg x y hr)⟩
+  · rintro ⟨g', he, -, hr⟩
+    cases Value.function_injective he
+    exact fun x y r => (mem_positiveCounts numeric).mp (hr x y r)
+
+theorem subbag_iff (numeric : Unspecified.{u}) (hg : g.IsBag) (hh : h.IsBag) :
+    Subbag numeric g h ↔ ∀ x, g.count x ≤ h.count x := by
+  constructor
+  · rintro ⟨-, hle⟩ x
+    by_cases hx : g.domain.mem x
+    · have := hle x hx
+      rwa [copies_of_bag hg, copies_of_bag hh, Value.le_integer, Value.isTrue_ofProp, Int.ofNat_le] at this
+    · simp [count_of_not_mem hx]
+  · intro hc
+    refine ⟨fun x hx => (count_pos_iff hh).mp (Nat.lt_of_lt_of_le ((count_pos_iff hg).mpr hx) (hc x)),
+      fun x _ => ?_⟩
+    rw [copies_of_bag hg, copies_of_bag hh, Value.le_integer, Value.isTrue_ofProp]
+    exact Int.ofNat_le.mpr (hc x)
+
 end Silmaril.Logic.Temporal.TLA.Data.Tagged.BagProofs
