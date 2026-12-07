@@ -73,7 +73,7 @@ def stop(): events.append(2); fail("operand")
 out = str(mark(1, b"\0"), q=stop(), z=mark(3, b"x"))
 "# none (some "[1, 2]") (some (.explicitFail "fail: operand".toUTF8.data))
 
-#guard check "out = repr(b\"\\0\")\n" none none (some (.builtinType (.stringRender .repr) (.bytes #[0])))
+#guard check "out = repr(b\"\\0\")\n" (some (.string "b\"\\x00\""))
 #guard check "out = str([b\"\\0\"])\n" none none (some (.builtinType (.stringRender .str) (.bytes #[0])))
 #guard check "out = fail(b\"\\0\")\n" none none (some (.builtinType (.stringRender .str) (.bytes #[0])))
 
@@ -85,6 +85,33 @@ private def atLimit := (Array.replicate 21845 (255 : UInt8)).push 0
 
 #guard match Builtins.BinaryStr.convert ((atLimit.push 255) ++ "😿".toUTF8.data) with
   | .error (.sequenceSizeLimit 65543) => true
+  | _ => false
+
+-- The literal renderer preserves valid printables, escapes valid
+-- non-printables as scalars, and escapes each malformed byte separately.
+#guard check r#"out = repr(b"\xe7\x95\x8c\xe7\x95\u200d\xef\xbf\xbd\xed\xb0\x80")
+"# (some (.string "b\"界\\xe7\\x95\\u200d�\\xed\\xb0\\x80\""))
+#guard check "out = repr(\"é\"[0])\n" (some (.string "\"\\xc3\""))
+#guard check "out = repr([b\"\\0\"])\n" none none (some (.builtinType (.stringRender .repr) (.bytes #[0])))
+
+#guard check r#"events = []
+xs = [1]
+def mark(tag, value): events.append(tag); return value
+def f():
+  for a in xs:
+    for b in xs:
+      return repr(mark(a + b, b"\0"), mark(3, b"x"), q=mark(4, None))
+out = f()
+"# none (some "[2, 3, 4]") (some (.builtinKeyword (.stringRender .repr) "q")) (some "[1]")
+
+private def reprAtLimit := (Array.replicate 16383 (255 : UInt8)).push 65
+
+#guard match Builtins.BinaryRepr.render reprAtLimit with
+  | .ok (.string text) => text.utf8ByteSize == 65536 && text.toUTF8.data.back? == some 34
+  | _ => false
+
+#guard match Builtins.BinaryRepr.render (reprAtLimit.push 0) with
+  | .error (.sequenceSizeLimit 65540) => true
   | _ => false
 
 end Silmaril.Languages.Starlark.Frontend.Module.BinaryStrChecks

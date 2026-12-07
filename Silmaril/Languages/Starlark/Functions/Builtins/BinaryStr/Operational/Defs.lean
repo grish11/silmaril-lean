@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.BinaryStr.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.BinaryRepr.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Aggregate.Operational.Defs
 
 public section
@@ -30,7 +31,8 @@ end BinaryStr
 
 inductive CallStringRenders (heap : Heap) : StringRender → Lists.Value → Except Error Lists.Value → Prop where
   | binary {payload out} : BinaryStr.Converts payload out → CallStringRenders heap .str (.bytes payload) out
-  | other {kind value out} : (∀ payload, kind = .str → value ≠ .bytes payload) →
+  | binaryRepr {payload out} : BinaryRepr.Renders payload out → CallStringRenders heap .repr (.bytes payload) out
+  | other {kind value out} : (∀ payload, value ≠ .bytes payload) →
       HeapStringRenders heap kind value out → CallStringRenders heap kind value out
 
 end Silmaril.Languages.Starlark.Functions.Builtins

@@ -46,7 +46,7 @@ out = (mark(1, result) == mark(2, b"\377"), type(mark(3, result)), len(mark(4, r
   ⟨"ordered_wider", r#"out = b"\x7f" < b"\x80"
 "#, "wider", some "True", none, "", none⟩,
   ⟨"repr_wider", r#"out = repr(b"\xff")
-"#, "wider", some "\"b\\\"\\\\xff\\\"\"", none, "", none⟩,
+"#, "shared", some "\"b\\\"\\\\xff\\\"\"", none, "", none⟩,
   ⟨"constructor_wider", "out = bytes([65, 66, 67])\n", "shared", some "b\"ABC\"", none, "", none⟩,
   ⟨"key_wider", "out = {b'abc': 7}\n", "wider", some "{b\"abc\": 7}", none, "", none⟩,
   ⟨"index_wider", "out = b'abc'[0]\n", "shared", some "b\"a\"", none, "", none⟩,
@@ -77,7 +77,6 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
     let reached := { state with slots := (enter resolved.source caller).slots }
     let refused := match fixture.name, error with
       | "ordered_wider", .comparisonType (.bytes a) (.bytes b) => a == #[127] && b == #[128]
-      | "repr_wider", .builtinType (.stringRender .repr) (.bytes a) => a == #[255]
       | "key_wider", .unhashableKey (.bytes a) => a == #[97, 98, 99]
       | "nested_compare_wider", .comparisonType (.bytes a) (.bytes b) => a == b
       | _, _ => false

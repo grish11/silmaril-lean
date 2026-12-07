@@ -77,7 +77,7 @@ empty = bytes("")
 nonprinting = bytes("\t\n\x7F\u200D")  # TAB, NEWLINE, DEL, ZERO_WIDTH_JOINER
 out = repr(hello[:-1])
 "#,
-    "wider", some "\"b\\\"hello, 世\\\\xe7\\\\x95\\\"\"", none, "", none⟩, some (.builtinType (.stringRender .repr) (.bytes ("hello, 世".toUTF8.data ++ #[231, 149])))⟩,
+    "shared", some "\"b\\\"hello, 世\\\\xe7\\\\x95\\\"\"", none, "", none⟩, none⟩,
   ⟨⟨"spread_keyword", r#"events = []
 def mark(tag, v): events.append(tag); return v
 out = ord(*mark(1, []), **mark(2, {"x": b"a"}))

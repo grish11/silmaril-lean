@@ -99,8 +99,7 @@ out = (saved(*[give(xs)], **{}) == b"AB", xs)
   wider "wide_codepoints" "out = bytes(\"\".codepoints())\n" (some "b\"\"") ""
     (.builtinType .bytesConvert (.stringCodepoints false #[])),
   wider "wide_hash" "out = hash(bytes(\"abc\"))\n" (some "440920331") "" (.builtinType .hash (.bytes #[97, 98, 99])),
-  wider "wide_repr" "out = repr(bytes(\"abc\"))\n" (some "\"b\\\"abc\\\"\"") ""
-    (.builtinType (.stringRender .repr) (.bytes #[97, 98, 99]))]
+  succeeds "wide_repr" "out = repr(bytes(\"abc\"))\n" "\"b\\\"abc\\\"\""]
 
 private def render (state : State) (name : String) : Option String := do
   let value ← (state.bindingValue (globalSlot name)).toOption

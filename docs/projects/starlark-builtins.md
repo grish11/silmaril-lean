@@ -2533,9 +2533,9 @@ without building an oversized result. Go has no corresponding cap.
 checks the complete transcode against independent canonical-prefix and
 malformed-byte steps. [`invokesBinaryStr_iff`](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean)
 relates the exact result or fault to the full state after ordinary argument
-preparation. Only direct calls to `str` take this path. Binary `repr`,
-format fields, aggregate leaves, and `fail` use different rendering
-contracts and are not enabled here.
+preparation. Only direct calls to `str` take this transcoding path. The
+binary literal renderer below is separate from it, as are format fields,
+aggregate leaves, and `fail`.
 
 At Go pin `4f4267fb140d1e8b91c9bce55cee2f809e8840dd`, the six calls in
 `bytes.star:50–55` run independently of the assertion host. Line 51 preserves
@@ -2543,6 +2543,28 @@ At Go pin `4f4267fb140d1e8b91c9bce55cee2f809e8840dd`, the six calls in
 line 55 emits three for `ed b0 80`. These are exact call operands in result
 assignments, not execution of the original assertion statements. The
 [frontend boundary](starlark-frontend.md#leading-loads-and-utf-8-graphs) is unchanged.
+
+### Binary repr
+
+`repr(bytes)` returns an ordinary string containing the pinned Go
+`syntax.Quote` spelling with a lowercase `b` before the opening double
+quote. ASCII named controls, double quote and backslash use their named
+escapes; other non-printing ASCII and each malformed byte use lowercase
+`\xhh`. Valid UTF-8 prefixes are recognized only to choose the quote
+fragment: printable scalars keep their encoding, and other scalars use
+`\u` or `\U` plus lowercase hex. An encoded U+FFFD and a malformed input
+byte are not interchangeable. There is no conversion of the input payload
+to a text value or replacement transcode; the generated quote is text.
+The shared measuring pass counts the prefix and both delimiters against
+65,536 bytes before assembly and reports the exact excess size. String
+`repr` has no `b` prefix; `str(bytes)` stays unquoted. Aggregate leaves,
+format fields and `fail` do not gain binary rendering in this slice.
+
+[`BinaryRepr.renders_iff`](../../Silmaril/Languages/Starlark/Functions/Builtins/BinaryRepr/Thms.lean)
+relates the renderer to the existing scalar and malformed-byte quote rules.
+[`invokesBinaryRepr_iff`](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean)
+connects that result to successful argument preparation without altering
+the reached state.
 
 ## Bytes construction
 

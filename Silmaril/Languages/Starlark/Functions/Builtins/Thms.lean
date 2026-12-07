@@ -43,6 +43,13 @@ theorem invokesBinaryStr_iff (state : State) (payload : Array UInt8) (out : Outc
       ∃ converted, BinaryStr.Converts payload converted ∧ out = fromExcept converted state :=
   Proofs.Languages.Starlark.Functions.Builtins.invokesBinaryStr_iff state payload out
 
+/-- Direct `repr` uses a prefixed quote of the original binary payload and
+returns or refuses it without changing the reached state. -/
+theorem invokesBinaryRepr_iff (state : State) (payload : Array UInt8) (out : Outcome Lists.Value) :
+    Invokes state (.stringRender .repr) ⟨[.bytes payload], []⟩ out ↔
+      ∃ rendered, BinaryRepr.Renders payload rendered ∧ out = fromExcept rendered state :=
+  Proofs.Languages.Starlark.Functions.Builtins.invokesBinaryRepr_iff state payload out
+
 /-- Dispatch the saved byte view after all operands have been evaluated and expanded. -/
 theorem invokeElemOrds_exact (bytes : Array UInt8) (actual : Actual) (state : State) :
     invoke (.stringElemOrds bytes) actual state =
