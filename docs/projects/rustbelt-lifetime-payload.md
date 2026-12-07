@@ -1,0 +1,41 @@
+# RustBelt lifetime-indexed owned payload
+
+This increment adds an owned-side interpretation for the payload used by
+[#7416](https://github.com/hiloopai/silmaril-lean/pull/7416), while keeping the
+open-layout bridge from [#7700](https://github.com/hiloopai/silmaril-lean/pull/7700)
+unchanged.
+
+`EnvRelation` records an ambient `SignatureType` representation, the resolved
+short lifetime and the resolved long lifetime. `sourceCore` and `targetCore`
+are products whose second field is respectively
+`.shared long (.layout .integer)` and `.shared short (.layout .integer)`.
+The interpretation theorems identify both open payloads with these owned
+CoreType interpretations. The width theorem and `source_target_contents_width`
+preserve the evaluated resource width. `source_target_core_subtype` uses the
+owned `CoreSubtype.shared` and product rules with an explicit lifetime
+inclusion. `payload_owned_extract` constructs the corresponding owned
+`ExtractInputs` witness with the callable and retained frame. The actual-result
+cleanup shape is checked by `payload_result_delete` against
+`Contents.ofCore targetCore`.
+
+The relation deliberately requires the ambient open type to be represented by
+`SignatureType`. This is the owned model's exact seam. A general `Ty.var`
+environment does not itself provide a `SignatureType` witness, and the current
+`ExtractInputs` bridge cannot manufacture one. The existing `CoreType` model
+does retain shared lifetime indices, so the limitation is the open-to-owned
+environment and signature conversion. The combined #7645/#7653 call proof is
+not changed until that conversion is available.
+
+The implementation is in
+[`Payload.lean`](../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Derivation/Owned/CombinedCallDelete/Payload.lean),
+its proof is in
+[`OwnedDerivationPayload.lean`](../../Silmaril/Proofs/Semantics/Rust/RustBelt/CPS/Typing/OwnedDerivationPayload.lean),
+and the public declarations are re-exported by
+[`CombinedCallDelete/Thms.lean`](../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Derivation/Owned/CombinedCallDelete/Thms.lean).
+
+The owned `CoreType` representation and its semantic conversion lemmas are in
+[`Owned/Defs.lean`](../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Derivation/Owned/Defs.lean)
+and [`OwnedDerivation.lean`](../../Silmaril/Proofs/Semantics/Rust/RustBelt/CPS/Typing/OwnedDerivation.lean).
+The open payload and layout extraction are in
+[`OwnerConversion/Example/Defs.lean`](../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Derivation/OpenSort/Judgment/Layout/OwnerConversion/Example/Defs.lean)
+and [#7700](https://github.com/hiloopai/silmaril-lean/pull/7700).
