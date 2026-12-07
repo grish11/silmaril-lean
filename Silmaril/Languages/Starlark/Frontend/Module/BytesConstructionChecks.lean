@@ -98,7 +98,7 @@ out = (saved(*[give(xs)], **{}) == b"AB", xs)
     (.builtinType .bytesConvert (.stringElemOrds "é".toUTF8.data)),
   wider "wide_codepoints" "out = bytes(\"\".codepoints())\n" (some "b\"\"") ""
     (.builtinType .bytesConvert (.stringCodepoints false #[])),
-  wider "wide_hash" "out = hash(bytes(\"abc\"))\n" (some "440920331") "" (.builtinType .hash (.bytes #[97, 98, 99])),
+  succeeds "wide_hash" "out = hash(bytes(\"abc\"))\n" "440920331",
   succeeds "wide_repr" "out = repr(bytes(\"abc\"))\n" "\"b\\\"abc\\\"\""]
 
 private def render (state : State) (name : String) : Option String := do

@@ -66,7 +66,7 @@ out = ord(mark(1, b""), q=stop(), z=mark(3, []))
   ⟨⟨"pin_72", "out = b\"\\x7f\" < b\"\\x80\"\n",
     "shared", some "True", none, "", none⟩, none⟩,
   ⟨⟨"pin_84", "out = hash(b\"abc\")\n",
-    "wider", some "440920331", none, "", none⟩, some (.builtinType .hash (.bytes #[97, 98, 99]))⟩,
+    "shared", some "440920331", none, "", none⟩, none⟩,
   ⟨⟨"replacement_binary", "out = ord(b\"\\xef\\xbf\\xbd\")\n",
     "shared", none, none, "ord: bytes has length 3, want 1", none⟩, some (.ordBytesLength 3)⟩,
   ⟨⟨"replacement_widths", "out = (ord(\"\\ufffd\"), ord(\"\\ufffd\"[0]), ord(b\"\\xef\"), ord(b\"\\xff\"), ord(b\"\\0\"), ord(\"\\0\"), ord(b\"\\x80\"))\n",

@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.StringHash.Thms
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Eval
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.DictionaryMutation
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ListIndexMutation
@@ -311,6 +312,15 @@ theorem invokes_iff_invoke (state : State) (id : Builtin) (args : Actual) (out :
     Invokes state id args out ↔ invoke id args state = out :=
   ⟨Proofs.Languages.Starlark.Functions.Builtins.invoke_eq_of_invokes,
     fun h => h ▸ Proofs.Languages.Starlark.Functions.Builtins.invokes_invoke state id args⟩
+
+/-- The admitted binary call returns the unsigned residue and the entire
+state reached after argument evaluation and expansion. -/
+theorem invokesBinaryHash_iff (state : State) (payload : Array UInt8) (out : Outcome Lists.Value) :
+    Invokes state .hash ⟨[.bytes payload], []⟩ out ↔
+      out = .ok (.scalar (.int (Int.ofNat (Fnv32.residue payload.toList)))) state := by
+  rw [invokes_iff_invoke]
+  change (.ok (.scalar (.int (binaryHash payload))) state : Outcome Lists.Value) = out ↔ _
+  rw [binaryHash_unsigned, eq_comm]
 
 /-- No constructor error changes the state reached after argument evaluation and
 expansion. In particular neither a rejected call nor a failed member prefix

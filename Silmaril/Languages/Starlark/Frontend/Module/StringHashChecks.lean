@@ -28,7 +28,7 @@ out = hash(mark(1, 7), mark(2, "a"))
     "shared", some "[\"\", \"Aa\", \"😀\", \"hello\"]", none, "", none⟩, none⟩,
   ⟨⟨"byte_type", r#"out = hash(b"abc")
 "#,
-    "wider", some "440920331", none, "", none⟩, none⟩,
+    "shared", some "440920331", none, "", none⟩, none⟩,
   ⟨⟨"collision", r#"out = (hash("Aa") == hash("BB"), {"Aa": 1, "BB": 2}, hash("é"[0]) == hash("é"[1]))
 "#,
     "shared", some "(True, {\"Aa\": 1, \"BB\": 2}, True)", none, "", none⟩, none⟩,
@@ -128,7 +128,6 @@ private def check (entry : InlineDefinitionChecks.Fixture × Option Lists.Error)
     | .error error state => (state, some error)
   let reached := { state with slots := (enter resolved.source caller).slots }
   let matched := match fixture.name, error with
-    | "byte_type", some (.runtime (.builtinType .hash (.bytes payload))) => payload == #[97, 98, 99]
     | "outer", some (.runtime (.activeIteration address)) =>
       (reached.bindingValue (globalSlot "src")).toOption == some (.list address) &&
         render reached "src" == some "[\"é\"]"
@@ -136,10 +135,25 @@ private def check (entry : InlineDefinitionChecks.Fixture × Option Lists.Error)
   return matched && state.iterators == caller.iterators &&
     (state.bindingValue scratch).toOption == some sentinel &&
     render reached "events" == fixture.events &&
-    render reached "out" == (if fixture.name == "byte_type" then none else fixture.result)
+    render reached "out" == fixture.result
+
+private def binaryControls : List (InlineDefinitionChecks.Fixture × Option Lists.Error) := [
+  ⟨⟨"binary_words", r#"out = (hash(b""), hash(b"a"), hash(b"ab"), hash(b"abc"), hash("abc"))
+"#, "shared", some "(2166136261, 3826002220, 1294271946, 440920331, 96354)", none, "", none⟩, none⟩,
+  ⟨⟨"unsigned_edges", r#"out = (hash(b"\x02\xb5\x1d\x8e\xbb"), hash(b"\x02\x57\x96\xdf\x4d"), hash(b"\x02\x29\xf7\xdf\x07"))
+"#, "shared", some "(0, 2147483648, 4294967295)", none, "", none⟩, none⟩,
+  ⟨⟨"binary_operand", r#"events = []
+def mark(): events.append(1); return b"\xc3"
+out = hash(*[mark()])
+"#, "shared", some "1175138418", some "[1]", "", none⟩, none⟩,
+  ⟨⟨"binary_keyword_refusal", r#"events = []
+def mark(n): events.append(n); return b"a"
+out = hash(mark(1), mark(2), k=mark(3))
+"#, "shared", none, some "[1, 2, 3]", "hash: unexpected keyword arguments", none⟩,
+    some (.builtinKeyword .hash "k")⟩]
 
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 8192 in
-#guard controls.all check
+#guard (controls ++ binaryControls).all check
 
 end Silmaril.Languages.Starlark.Frontend.Module.StringHashChecks

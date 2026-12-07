@@ -24,10 +24,12 @@ inductive Polynomial : RuneCursor → Int → Int → Prop where
 end StringHash
 
 inductive Hashes (state : State) : Lists.Value → Outcome Lists.Value → Prop where
+  | binary (payload : Array UInt8) :
+      Hashes state (.bytes payload) (.ok (.scalar (.int (Int.ofNat (Fnv32.residue payload.toList)))) state)
   | text {value bytes polynomial result} : value.stringBytes? = some bytes →
       StringHash.Polynomial ⟨⟨bytes⟩, 0⟩ 0 polynomial → StringHash.Represents polynomial result →
       Hashes state value (.ok (.scalar (.int result)) state)
-  | type {value} : value.stringBytes? = none →
+  | type {value} : value.bytes? = none → value.stringBytes? = none →
       Hashes state value (.error (.builtinType .hash value) state)
 
 end Silmaril.Languages.Starlark.Functions.Builtins
