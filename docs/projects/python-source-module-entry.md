@@ -2971,6 +2971,18 @@ or receipt on operand or binding failure. Mixed classes, subtype priority,
 `NotImplemented`, arbitrary method results, and assertion messages are
 outside this profile.
 
+For checked integer list and tuple displays `assert display[C()] == n`,
+construction of the display precedes the live constructor lookup. The
+runner retains that sequence and invokes the own `__index__` method of the
+actual default-constructed instance via the ordinary linked binder. Only
+successful return reaches index normalization, bounds and equality. A
+returning method's writes survive a subsequent index or assertion fault.
+An absent slot on an otherwise supported stock class raises `TypeError`
+without entering a method. Bounds use signed 64-bit `Py_ssize_t` as on the
+pinned CPython host. Inherited or nonordinary slots, custom construction,
+`bool` returns (deprecated in CPython), arbitrary displays, and assertion
+messages are outside this profile.
+
 A separate module class profile links one undecorated ordinary method
 with one fixed receiver formal and a single explicit `__class__` capture
 whose origin is the immediately enclosing class. The checked class suite

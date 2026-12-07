@@ -994,15 +994,10 @@ def observeConstructMembership {scope : Source.Scope} (space : Namespace) (conte
         (ProxyMembership.runInstance heap exact plan.key plan.negated plan.message).mapError membershipFailure
       finishGlobalWrites live (⟨result.map (fun _ => none), calls, none⟩, heap)
 
-/-- Receipt the real selected method, not the two frame-free allocations
-or the module assertion. Retain the reached heap even on refusal. -/
-def observeLinkedOrder {scope : Source.Scope} (space : Namespace) (context : CallContext)
-    (plan : LinkedOrder.Plan scope) : Effect × Heap :=
-  let live := applyGlobalWrites space context.heap
-  let session := moduleSession live context
-  match prepareLinkedOrder session plan with
-  | .error failure heap => finishGlobalWrites live (⟨.error (membershipFailure failure), [], none⟩, heap)
-  | .ok (method, invocation) _ =>
+/-- Receipt only an entered method and settle against its reached heap.
+Module assertions and frame-free operand allocations have no receipt. -/
+def observeLinkedAssertion (live : Namespace) (context : CallContext) (method : String)
+    (invocation : Core.Module.Functions.Invocation) (settle : Heap → Value → Except ModuleFailure Unit) : Effect × Heap :=
     let (events, residual) := invocation.runPrefix context.table context.fuel
     let classify := match context.frameBuiltins with
       | some owner => capturedCallbackError live owner
@@ -1012,11 +1007,29 @@ def observeLinkedOrder {scope : Source.Scope} (space : Namespace) (context : Cal
     | .error failure => finishGlobalWrites live (⟨.error failure, [], none⟩, heap)
     | .ok receipt =>
       let calls := if events.any (fun | .enter _ => true | _ => false) then [⟨method, receipt⟩] else []
-      let result := receipt.result.mapError ModuleFailure.ofCall >>= fun
-        | .bool true => .ok none
-        | .bool false => .error (.raised (.assertionError .empty))
-        | _ => .error .unsupported
+      let result := receipt.result.mapError ModuleFailure.ofCall >>= fun value => (settle heap value).map fun _ => none
       finishGlobalWrites live (⟨result, calls, none⟩, heap)
+
+def observeLinkedOrder {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (plan : LinkedOrder.Plan scope) : Effect × Heap :=
+  let live := applyGlobalWrites space context.heap
+  let session := moduleSession live context
+  match prepareLinkedOrder session plan with
+  | .error failure heap => finishGlobalWrites live (⟨.error (membershipFailure failure), [], none⟩, heap)
+  | .ok (method, invocation) _ => observeLinkedAssertion live context method invocation fun _ => fun
+    | .bool true => .ok ()
+    | .bool false => .error (.raised (.assertionError .empty))
+    | _ => .error .unsupported
+
+def observeLinkedIndex {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (plan : LinkedIndex.Plan scope) : Effect × Heap :=
+  let live := applyGlobalWrites space context.heap
+  let session := moduleSession live context
+  match prepareLinkedIndex session plan with
+  | .error failure heap => finishGlobalWrites live (⟨.error (membershipFailure failure), [], none⟩, heap)
+  | .ok (saved, invocation) _ => observeLinkedAssertion live context "__index__" invocation fun heap value => do
+    let index ← (exactModuleValue value).mapError membershipFailure
+    (LinkedIndex.settle heap saved index).mapError membershipFailure
 
 def observeClassCellCall {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (site : ClassCell.Site scope) : Effect × Heap :=
@@ -4308,6 +4321,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     (⟨result.map (fun _ => none), [], none⟩, context.heap)
   | .constructMembership plan => observeConstructMembership space context plan
   | .linkedOrder plan => observeLinkedOrder space context plan
+  | .linkedIndex plan => observeLinkedIndex space context plan
   | .classCellBody plan => observeClassCellBody space context plan
   | .callClassCell site => observeClassCellCall space context site
   | .methodFreevars test =>
