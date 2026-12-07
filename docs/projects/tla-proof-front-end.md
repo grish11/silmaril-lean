@@ -1262,8 +1262,115 @@ the import.
 - Whether the leaf follows from the imported goal is not checked
   syntactically. It needs Lean evidence from that goal, valid at every rigid
   environment.
-- Integrating the replay into `prepare` and a kernel-visible `Import` remain
-  open.
+- Integrating the replay into `prepare` remains open. For a fragment of
+  library proofs, the import is kernel-visible as a first-order certificate:
+  see [Kernel-checked citation certificates](#kernel-checked-citation-certificates).
+
+## Kernel-checked citation certificates
+
+`Silmaril.Logic.Temporal.TLA.ProofFrontEnd.CitationCertificates` restates a
+replayed citation as plain first-order data, which the kernel rechecks by
+evaluation. A fixture theorem can then use the certificate itself. Before,
+`TemporalCitations` stated its fixture theorem for every private `Citation`
+with a quoted view.
+[Definitions](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/CitationCertificates/Defs.lean) ·
+[Theorems](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/CitationCertificates/Thms.lean) ·
+[Fixture and controls](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/CitationCertificates/Examples.lean)
+
+- **Data.**
+  - `Derivation` proves a goal from a list of expanded formulas. Its rules are
+    `premise i`, `HAVE F` on `H => G` (with `H` an equality, a membership or a
+    Boolean literal), and the `SUFFICES F` cut. Formulas are compared with
+    `renames some`, which limits them to its fragment.
+  - `ImportCertificate` holds an `Origin` (library module, theorem name and
+    unit, the units of its assumptions, host module, INSTANCE path, and the
+    host unit of the head INSTANCE). It also holds the library premises and
+    goal, their `Derivation`, the substitution, and the substituted host
+    premises and goal.
+  - `LeafCertificate` holds an import certificate, the cited host facts as
+    formulas, and the leaf's `Source`.
+- **Checks (`Bool`, evaluated by the kernel).**
+  - `ImportCertificate.check`:
+    - the derivation proves the library goal from the library premises;
+    - there is one premise per recorded assumption unit;
+    - the host premises and goal are the library ones under the substitution
+      (`renames`);
+    - every substitution pair maps a distinct declaration of the library
+      module to a host declaration before the head INSTANCE.
+  - `LeafCertificate.check` adds three conditions:
+    - every substituted premise is a cited fact;
+    - the recorded leaf is a `BY` leaf with the source's `ONLY` flag, citing
+      `citationText path name` and every named fact;
+    - the leaf's theorem, path and INSTANCE unit are the origin's.
+- **Kernel theorems (`Thms`).**
+  - `Derivation.sound` and `ImportCertificate.valid`: a passing check gives
+    the substituted judgment in every interpretation. The library goal comes
+    from the derivation, not from the certificate's word, and
+    `InstanceTheorems.eval_of_renames` transports it along the substitution.
+  - `LeafCertificate.goal_holds` gives the substituted goal wherever the cited
+    facts hold.
+  - `sound_initial` and `sound_preserve` plug it into
+    `TemporalInvariant.Certificate.sound`. As for `Citation`, the leaf evidence
+    must hold at every rigid environment where the goal holds.
+    `LeafCertificate.Binds` ties the certificate to a recorded leaf and its
+    position.
+- **Compiled construction.**
+  - `LeafCertificate.certify` runs `TemporalCitations.certifyLeaf`.
+  - `derivationOf` then translates the library's `ExactCertificate`. Fact
+    reuse becomes `premise`, `HAVE` and `SUFFICES F` map to the matching
+    rules, and steps and weakening pass through. Any other rule is
+    `untranslated`.
+  - It rejects any certificate that fails `check`.
+- **Fixture** (the unchanged source fixture above).
+  - `by_elab` quotes the certificate that `certify` builds, together with the
+    temporal terms lowered in the replay environment.
+  - `quoted_eq` shows by `rfl` that the quoted certificate is the literal
+    written in the file: library premise `c # 0`, goal `k = 1 => c # 0`,
+    derivation `have (k = 1) (premise 1) (premise 0)`, substitution
+    `c ↦ d, k ↦ j`, host premise `d # 0`, goal `j = 1 => d # 0`, and the cited
+    fact `d # 0`.
+  - `expected_check` evaluates `check` on it (`decide +kernel`).
+  - `certifiedSafety` applies `LeafCertificate.sound_initial` with that check.
+    It takes only the host assumption `d # 0` as a hypothesis, not a
+    `Citation`.
+  - A walk over the file confirms that the proof reaches neither `Citation`
+    nor `Certificate.sound` directly. The transitive axiom audit allows only
+    `propext`, `Classical.choice` and `Quot.sound`.
+- **Kernel controls** (`decide +kernel` on mutated certificates; each `check`
+  is `false`):
+  - **Identity:** another library module or theorem name, another INSTANCE
+    path, and an INSTANCE unit before the replacements.
+  - **Replacement:** swapped, both to `j`, and a library constant left in the
+    host. With the host statement swapped as well, the import checks, but its
+    premise `j # 0` is no cited fact.
+  - **Premise:** a library premise omitted (the derivation needs it), a host
+    premise omitted, no cited fact, the wrong fact `Other`, and a fact that
+    the source leaf does not cite.
+  - **Goal as authority:** the goal as its own library premise with derivation
+    `premise 0`. The import checks, but its premise `j = 1 => d # 0` is no
+    cited fact.
+  - **Conclusion:** a changed host goal, a changed library and host goal, and
+    a derivation without the `HAVE`.
+  - **Leaf:** the certificate does not bind the preservation step.
+- **Compiled controls** (`#guard`): an uncited premise and swapped
+  replacements propagate from the reading. The nested `H!K!Imp` path is
+  accepted with the composed substitution. A library proof whose QED reuses an
+  earlier theorem is `untranslated`.
+- **Boundary.**
+  - Parsing, resolution, INSTANCE replay, lowering, the library's exact check
+    and `derivationOf` are compiled. The kernel checks their output, the
+    certificate, and nothing upstream of it. It does not verify source text.
+  - The fixture's `import all` of `Resolution.Names` lets the kernel unfold
+    the derived `DecidableEq` on binding identities.
+  - Whether the leaf follows from the substituted goal is still Lean evidence.
+    A changed `Inv` is caught there, as in `TemporalCitations`.
+- **Limits.**
+  - The derivation fragment covers fact reuse, `HAVE`, `SUFFICES F`, steps and
+    weakening, over the `renames` fragment. Earlier theorems, rule
+    applications, `WITNESS`, `SUFFICES ASSUME NEW`, `PICK` and `CASE` are not
+    translated.
+  - It covers one leaf, one citation, constant replacements and cited module
+    assumptions, as in `TemporalCitations`.
 
 ## Verification
 
@@ -1271,6 +1378,7 @@ the import.
 lake build --wfail +Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Examples
 lake build --wfail +Silmaril.Logic.Temporal.TLA.ProofFrontEnd.TemporalInvariant.Examples
 lake build --wfail +Silmaril.Logic.Temporal.TLA.ProofFrontEnd.TemporalCitations.Examples
+lake build --wfail +Silmaril.Logic.Temporal.TLA.ProofFrontEnd.CitationCertificates.Examples
 python3 -I tests/semantics/tla-sequence-source/check.py
 ```
 
