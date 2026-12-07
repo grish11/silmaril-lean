@@ -1401,6 +1401,292 @@ theorem weak_clauses_ofFair : weakClausesInput.safe = weakInput.safe ∧ weakCla
 
 end ServiceCycleFairClauses
 
+/-! ## An authored bulleted conjunction, certified against its resolved input
+
+**Provenance.** This is an authored regression, not Quint output; Quint did not
+generate the bullets. The pinned `ServiceCycle.tla` bytes get one appended
+definition (unit 10), the idiomatic TLA+ layout of the infix `both` above:
+
+```
+both ==
+  /\ safe
+  /\ WF_phase(step)
+  /\ SF_phase(service)
+```
+
+The parser reads it as one conjunction list `[safe, WF_phase(step),
+SF_phase(service)]` (`bullets_body`), and `lowerFormula` compiles it to a
+`Form.junction .conjunction` of three items, whose meaning is
+`safe ∧ (WF ∧ (SF ∧ TRUE))`. The bulleted certificate
+(`PassReference.Quint.lowerFairBulletsCertified`) reuses the safety certificate
+of `safe` and the per-clause check of the infix certificate.
+
+* **Compiled**: the parser, `resolveWith .levelSyntax`, `lowerFormula` and the
+  check run on the edited bytes; `by_elab` quotes the input and the form.
+* **Kernel**: `decide` on the quoted terms; the general
+  `FairClausesInput.certifiesBullets_toFormula` gives the exact bulleted
+  meaning with its trailing `TRUE`, which is not the infix chain's term
+  (`bullets_formula_ne`) but holds on exactly the same behaviors as the
+  certified infix `both` (`bullets_sat_iff_both`). Each clause rejects a
+  behavior the other accepts (`bullets_each_clause`). -/
+
+namespace ServiceCycleFairBullets
+
+open PassReference PassReference.Quote Resolution
+open DataElab hiding Diagnostic DiagnosticKind Unsupported
+open ServiceCycleBehaviors (Phase Next Serve)
+open ServiceCycleCertified ServiceCycleFair ServiceCycleFairClauses
+
+meta section
+
+open Lean Elab Term
+
+/-- The authored bulleted bodies, each on its own lines after `both ==`. -/
+private def bulleted (items : List String) : String :=
+  String.join (items.map fun item => "\n  /\\ " ++ item)
+
+/-- The exact export bytes with `both == body` appended after the pinned `strong`. -/
+private def withBoth (body : String) : String :=
+  ServiceCycleCertified.text.replace strongLine (strongLine ++ appended body)
+
+/-- Parse, resolve and run the certified compiled bulleted lowering of unit 10. -/
+private def certifiedBullets (body : String) :
+    TermElabM ((checked : CheckedRegistry) ×
+      CertifiedFairBullets checked signature (.declared ⟨"ServiceCycle", [.unit 10]⟩)) := do
+  let .ok module := Surface.Parser.parseModule (withBoth body) | throwError "parse failed"
+  match Quint.lowerFairBulletsCertified signature "ServiceCycle" module 10 with
+  | .error _ => throwError "resolution or lowering failed"
+  | .ok ⟨_, _, none⟩ => throwError "no certificate"
+  | .ok ⟨checked, _, some certificate⟩ => return ⟨checked, certificate⟩
+
+private def emitBulletsInput (items : List String) : TermElabM Lean.Expr := do
+  quoteFairClausesInput (← certifiedBullets (bulleted items)).2.input
+
+private def emitBulletsForm (items : List String) : TermElabM Lean.Expr := do
+  quoteFairBulletsForm (items.length - 1) (← certifiedBullets (bulleted items)).2.formula.form
+
+/-- Lower unit `unit` of the export, with `both == body` appended when `body`
+is given, through the bulleted certificate (`bullets := true`) or the infix
+fairness-clause certificate: `some true` with a certificate, `some false`
+without, `none` if parsing, resolution or lowering fails. -/
+private def bulletsStatus (body : Option String) (unit : Nat := 10) (bullets : Bool := true) : Option Bool := do
+  let text := match body with
+    | some body => withBoth body
+    | none => ServiceCycleCertified.text
+  let .ok module := Surface.Parser.parseModule text | none
+  if bullets then
+    let .ok ⟨_, _, certificate⟩ := Quint.lowerFairBulletsCertified signature "ServiceCycle" module unit | none
+    return certificate.isSome
+  else
+    let .ok ⟨_, _, certificate⟩ := Quint.lowerFairClausesCertified signature "ServiceCycle" module unit | none
+    return certificate.isSome
+
+end
+
+/-! ### Compiled controls -/
+
+-- The edit applies, and the parser reads the appended body as one conjunction list.
+#guard withBoth (bulleted ["safe"]) != ServiceCycleCertified.text
+#guard match Surface.Parser.parseModule (withBoth (bulleted ["safe", "WF_phase(step)", "SF_phase(service)"])) with
+  | .ok parsed => SurfaceSExp.encodeModuleText parsed == SurfaceSExp.encodeModuleText
+      { tree with units := tree.units ++ [defn "both" (.junction .conjunction [ref "safe",
+        .fairness .weak (ref "phase") (ref "step"), .fairness .strong (ref "phase") (ref "service")])] }
+  | .error _ => false
+
+-- One, two and three clauses, in either order, are certified.
+#guard bulletsStatus (some (bulleted ["safe", "WF_phase(step)"])) == some true
+#guard bulletsStatus (some (bulleted ["safe", "WF_phase(step)", "SF_phase(service)"])) == some true
+#guard bulletsStatus (some (bulleted ["safe", "SF_phase(service)", "WF_phase(step)"])) == some true
+#guard bulletsStatus (some (bulleted ["safe", "WF_phase(step)", "SF_phase(service)", "WF_phase(service)"])) ==
+  some true
+-- The two APIs do not cross: the infix API rejects the bullets, the bulleted API the infix chain.
+#guard bulletsStatus (some (bulleted ["safe", "WF_phase(step)", "SF_phase(service)"])) (bullets := false) ==
+  some false
+#guard bulletsStatus (some "safe /\\ WF_phase(step) /\\ SF_phase(service)") == some false
+#guard bulletsStatus (some "safe /\\ WF_phase(step) /\\ SF_phase(service)") (bullets := false) == some true
+-- No clause: `/\ safe` alone, and the pinned `safe`, `weak` and `strong`, get no bulleted certificate.
+#guard bulletsStatus (some (bulleted ["safe"])) == some false
+#guard bulletsStatus none 6 == some false
+#guard bulletsStatus none 8 == some false
+#guard bulletsStatus none 9 == some false
+-- `Safe` must be the first item, and a certified safety definition.
+#guard bulletsStatus (some (bulleted ["WF_phase(step)", "safe", "SF_phase(service)"])) == some false
+#guard bulletsStatus (some (bulleted ["WF_phase(step)", "SF_phase(service)", "safe"])) == some false
+#guard bulletsStatus (some (bulleted ["atStart", "WF_phase(step)", "SF_phase(service)"])) == some false
+-- A nested list, or an infix conjunction as an item, is outside the shape.
+#guard bulletsStatus (some (bulleted ["safe", "/\\ WF_phase(step)\n     /\\ SF_phase(service)"])) == some false
+#guard bulletsStatus (some (bulleted ["safe /\\ WF_phase(step)", "SF_phase(service)"])) == some false
+#guard bulletsStatus (some (bulleted ["safe", "WF_phase(step) /\\ SF_phase(service)"])) == some false
+-- A bad item rejects the whole list: an inline action, a state item, a repeated `safe`, a disjunction.
+#guard bulletsStatus (some (bulleted ["safe", "WF_phase(phase = 0 /\\ phase' := 1)", "SF_phase(service)"])) ==
+  some false
+#guard bulletsStatus (some (bulleted ["safe", "atStart", "SF_phase(service)"])) == some false
+#guard bulletsStatus (some (bulleted ["safe", "WF_phase(step)", "safe"])) == some false
+#guard bulletsStatus (some (bulleted ["safe", "WF_phase(step) \\/ SF_phase(service)"])) == some false
+
+/-! ### Quoted compiled outputs -/
+
+private noncomputable def bulletsInput : FairClausesInput :=
+  by_elab emitBulletsInput ["safe", "WF_phase(step)", "SF_phase(service)"]
+private noncomputable def bulletsForm : DataElab.Temporal.Form noPrimitives :=
+  by_elab emitBulletsForm ["safe", "WF_phase(step)", "SF_phase(service)"]
+private noncomputable def reorderedInput : FairClausesInput :=
+  by_elab emitBulletsInput ["safe", "SF_phase(service)", "WF_phase(step)"]
+private noncomputable def reorderedForm : DataElab.Temporal.Form noPrimitives :=
+  by_elab emitBulletsForm ["safe", "SF_phase(service)", "WF_phase(step)"]
+
+private def root : ModuleId := "ServiceCycle"
+private def unit (index : Nat) : BindingId := .declared ⟨root, [.unit index]⟩
+private def bodySite : Site := ⟨root, [.unit 10, .body]⟩
+
+theorem bullets_certified : bulletsInput.certifiesBullets bulletsForm = true := by decide
+
+/-- The kernel reads the parts from the quoted body: `Safe` is `safe` (unit 6),
+the clauses in source order are `WF` of `step` (unit 4) and `SF` of `service`
+(unit 2), each with the single subscript component `phase` at its own item
+(`.operand 1` and `.operand 2` of the list). The safety part is the one the
+infix `both` reads. -/
+theorem bullets_parts :
+    bulletsInput.safe = unit 6 ∧ bulletsInput.clauses.map (·.action) = [unit 4, unit 2] ∧
+    (bulletsInput.clauses.zipWith (fun clause kind => sameFairness clause.kind kind) [.weak, .strong]) =
+      [true, true] ∧
+    (bulletsInput.clauses.map fun clause => clause.subscript.map (·.1)) =
+      [[(bodySite.child (.operand 1)).child (.operand 0)], [(bodySite.child (.operand 2)).child (.operand 0)]] ∧
+    bulletsInput.safety.init = unit 3 ∧ bulletsInput.safety.next = unit 4 ∧
+    bulletsInput.safe = bothInput.safe ∧
+    bulletsInput.clauses.map (·.action) = bothInput.clauses.map (·.action) ∧
+    ((FairClausesInput.bulletParts bulletsInput.spec).map fun (safe, clauses) =>
+      (safe, clauses.map fun clause => (clause.action, clause.subscript))) =
+      some (bulletsInput.safe, bulletsInput.clauses.map fun clause => (clause.action, clause.subscript)) ∧
+    FairClausesInput.parts bulletsInput.spec = none ∧ FairClausesInput.bulletParts bothInput.spec = none := by
+  decide
+
+/-- The selected body is the appended unit, one conjunction list. -/
+theorem bullets_body : bulletsInput.spec.home = ⟨root, [.unit 10]⟩ ∧
+    bulletsInput.spec.body = .junction .conjunction [ref "safe",
+      .fairness .weak (ref "phase") (ref "step"), .fairness .strong (ref "phase") (ref "service")] ∧
+    bulletsInput.safety.init = bothInput.safety.init ∧ bulletsInput.safety.next = bothInput.safety.next ∧
+    bulletsInput.safety.subscript = bothInput.safety.subscript ∧
+    bulletsInput.safety.definitions.dropLast = bothInput.safety.definitions.dropLast :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-! ### Meaning, derived from the general theorems -/
+
+section Meaning
+
+variable {V : Type} (I : DataElab.Temporal.Interpretation V noPrimitives) (rigid : BindingId → V)
+
+/-- The bulleted reference meaning: the same parts as the infix `both`,
+right-nested and closed by `TRUE`. -/
+theorem bullets_formula : bulletsForm.toFormula I rigid =
+    fairBulletsSpec I.booleans (initMeaning I.data I.booleans) (nextMeaning I.data I.booleans) [read]
+      (bothClauses I.data I.booleans) := by
+  obtain ⟨_, _, _, _, parts, equal⟩ := FairClausesInput.certifiesBullets_toFormula I rigid bullets_certified
+  have : bulletsInput.denoteParts I.data I.booleans rigid =
+      some (initMeaning I.data I.booleans, nextMeaning I.data I.booleans, [read], bothClauses I.data I.booleans) :=
+    rfl
+  rw [this] at parts
+  cases parts
+  exact equal
+
+/-- The two compiled formulas are different terms: the grouping differs. -/
+theorem bullets_formula_ne : bulletsForm.toFormula I rigid ≠ bothForm.toFormula I rigid := by
+  rw [bullets_formula, both_formula]
+  intro h
+  simp only [fairBulletsSpec, fairBulletsConj, fairClausesSpec, fairClausesConj, safety, bothClauses,
+    List.foldl_cons, List.foldl_nil, List.foldr_cons, List.foldr_nil, Formula.conj.injEq] at h
+  exact nomatch h.1.1
+
+/-- The bulleted list and the infix `both` hold on the same behaviors, by the
+general agreement theorem. -/
+theorem bullets_sat_iff_both (σ : Behavior (BindingId → V)) :
+    (bulletsForm.toFormula I rigid).Sat σ ↔ (bothForm.toFormula I rigid).Sat σ := by
+  rw [bullets_formula, both_formula, fairBulletsSpec_sat_iff_fairClausesSpec]
+
+/-- The certified bulleted `both` holds on an encoded behavior exactly when
+the safety part, `WF_id(Next)` and `SF_id(Serve)` all hold, by the bulleted
+all-clauses theorem (not through the infix chain). -/
+theorem bullets_map_iff (distinct : Function.Injective I.data.numeral) (τ : Behavior Phase) :
+    (bulletsForm.toFormula I rigid).Sat (τ.map (encode I)) ↔
+      (Formula.conj (.state (· = .start)) (.alwaysBracket Next id)).Sat τ ∧ StepFair τ ∧ ServeFair τ := by
+  have safe := safe_map_iff I rigid distinct τ
+  rw [safe_formula] at safe
+  rw [bullets_formula, fairBulletsSpec, fairBulletsConj_sat_iff, safe]
+  simp only [bothClauses, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq,
+    step_clause_iff I distinct, serve_clause_iff I distinct]
+
+/-- Each clause rejects a behavior the other accepts, and the list rejects
+both: staying at `start` fails `WF_phase(step)` only, the bypass cycle fails
+`SF_phase(service)` only. The service cycle satisfies the list. -/
+theorem bullets_each_clause (distinct : Function.Injective I.data.numeral) :
+    (¬ StepFair startRun ∧ ServeFair startRun ∧
+      ¬ (bulletsForm.toFormula I rigid).Sat (startRun.map (encode I))) ∧
+    (StepFair bypassRun ∧ ¬ ServeFair bypassRun ∧
+      ¬ (bulletsForm.toFormula I rigid).Sat (bypassRun.map (encode I))) ∧
+    (bulletsForm.toFormula I rigid).Sat (serviceRun.map (encode I)) := by
+  obtain ⟨⟨stepStart, serveStart, -⟩, ⟨stepBypass, serveBypass, -⟩, -⟩ := both_each_clause I rigid distinct
+  refine ⟨⟨stepStart, serveStart, fun h => stepStart ((bullets_map_iff I rigid distinct _).mp h).2.1⟩,
+    ⟨stepBypass, serveBypass, fun h => serveBypass ((bullets_map_iff I rigid distinct _).mp h).2.2⟩, ?_⟩
+  exact (bullets_sat_iff_both I rigid _).mpr (both_each_clause I rigid distinct).2.2
+
+end Meaning
+
+/-! ### Kernel controls: the certificate is bound to the list, its order and its items -/
+
+/-- The input with its clause list replaced. -/
+private def withClauses (input : FairClausesInput) (clauses : List FairClause) : FairClausesInput :=
+  { input with clauses := clauses }
+
+/-- Rebuild a compiled conjunction list from its items. -/
+private def relist (edit : List (DataElab.Temporal.Form noPrimitives) → DataElab.Temporal.Form noPrimitives) :
+    DataElab.Temporal.Form noPrimitives → DataElab.Temporal.Form noPrimitives
+  | .junction _ items => edit items
+  | form => form
+
+/-- Missing, extra, duplicated and reordered clauses are rejected. -/
+example : (withClauses bulletsInput (bulletsInput.clauses.take 1)).certifiesBullets bulletsForm = false ∧
+    (withClauses bulletsInput (bulletsInput.clauses.drop 1)).certifiesBullets bulletsForm = false ∧
+    (withClauses bulletsInput (bulletsInput.clauses ++ bulletsInput.clauses.drop 1)).certifiesBullets
+      bulletsForm = false ∧
+    (withClauses bulletsInput bulletsInput.clauses.reverse).certifiesBullets bulletsForm = false ∧
+    (withClauses bulletsInput []).certifiesBullets bulletsForm = false := by decide
+
+/-- Order is part of the certificate: the reordered list certifies with its
+own clauses only, and the two lists do not cross. -/
+example : reorderedInput.certifiesBullets reorderedForm = true ∧
+    reorderedInput.clauses.map (·.action) = [unit 2, unit 4] ∧
+    reorderedInput.certifiesBullets bulletsForm = false ∧ bulletsInput.certifiesBullets reorderedForm = false := by
+  decide
+
+/-- Swapped kinds, a retargeted action, a changed `Safe`, and the infix
+chain's subscript sites (which are not the list's items) are rejected. -/
+example : (withClauses bulletsInput (bulletsInput.clauses.zipWith (fun clause kind => { clause with kind := kind })
+      [.strong, .weak])).certifiesBullets bulletsForm = false ∧
+    (withClauses bulletsInput
+      (bulletsInput.clauses.modifyHead fun clause => { clause with action := unit 2 })).certifiesBullets
+      bulletsForm = false ∧
+    { bulletsInput with safe := unit 3 }.certifiesBullets bulletsForm = false ∧
+    (withClauses bulletsInput bothInput.clauses).certifiesBullets bulletsForm = false := by decide
+
+/-- The compiled list itself: `Safe` moved last, a clause missing, a clause
+repeated, the clauses nested in an inner list, a disjunction list, the infix
+grouping, and a list read by the infix check are all rejected. The infix
+input's clauses check the list's items (the check reads the form against the
+input), but that input is never selected for a list: `ofRegistryBullets`
+reads it with `bulletParts`, which rejects the infix body (`bullets_parts`). -/
+example : bulletsInput.certifiesBullets (relist (fun items => .junction .conjunction (items.rotateLeft 1))
+      bulletsForm) = false ∧
+    bulletsInput.certifiesBullets (relist (fun items => .junction .conjunction (items.take 2)) bulletsForm) = false ∧
+    bulletsInput.certifiesBullets (relist (fun items => .junction .conjunction (items ++ items.drop 2))
+      bulletsForm) = false ∧
+    bulletsInput.certifiesBullets (relist (fun items => .junction .conjunction
+      (items.take 1 ++ [.junction .conjunction (items.drop 1)])) bulletsForm) = false ∧
+    bulletsInput.certifiesBullets (relist (fun items => .junction .disjunction items) bulletsForm) = false ∧
+    bulletsInput.certifiesBullets bothForm = false ∧ bothInput.certifiesBullets bulletsForm = true ∧
+    bulletsInput.certifies bulletsForm = false ∧ bothInput.certifies bulletsForm = false := by decide
+
+end ServiceCycleFairBullets
+
 -- Transitive axiom audit of the behavior results.
 open Lean Elab Command in
 run_cmd do
@@ -1434,7 +1720,16 @@ run_cmd do
       ``PassReference.CertifiedFairClauses.sat_iff, ``PassReference.CertifiedFairClauses.sat_stutterInvariant,
       ``PassReference.fairClausesSpec_singleton, ``PassReference.FairClausesInput.certifies_ofFair,
       ``PassReference.FairClausesInput.parts_ofFair, ``PassReference.FairClausesInput.ofRegistry_ofFair,
-      ``PassReference.CertifiedFair.toFairClauses, ``PassReference.lowerFairClausesCertified_fst] do
+      ``PassReference.CertifiedFair.toFairClauses, ``PassReference.lowerFairClausesCertified_fst,
+      ``ServiceCycleFairBullets.bullets_certified, ``ServiceCycleFairBullets.bullets_parts,
+      ``ServiceCycleFairBullets.bullets_body, ``ServiceCycleFairBullets.bullets_formula,
+      ``ServiceCycleFairBullets.bullets_formula_ne, ``ServiceCycleFairBullets.bullets_sat_iff_both,
+      ``ServiceCycleFairBullets.bullets_map_iff, ``ServiceCycleFairBullets.bullets_each_clause,
+      ``PassReference.FairClausesInput.certifiesBullets_toFormula, ``PassReference.CertifiedFairBullets.toFormula_eq,
+      ``PassReference.fairBulletsConj_sat_iff, ``PassReference.fairBulletsConj_sat_iff_fairClausesConj,
+      ``PassReference.fairBulletsSpec_sat_iff_fairClausesSpec, ``PassReference.CertifiedFairBullets.sat_iff,
+      ``PassReference.CertifiedFairBullets.sat_iff_clauses, ``PassReference.CertifiedFairBullets.sat_stutterInvariant,
+      ``PassReference.lowerFairBulletsCertified_fst] do
     for ax in ← collectAxioms decl do
       unless allowed.contains ax do
         throwError "{decl} uses unexpected axiom {ax}"

@@ -588,8 +588,9 @@ The parser has two ways of reading `/\`:
   and lowers to `Form.junction`. Its meaning (`Form.junctionFormulaIn`) is a
   right-nested `conj` that ends in a trailing `TRUE`.
 
-Only the infix chain is admitted. It extends the grouping of the one-clause
-`Fairness` shape clause by clause:
+Both are admitted, each with its own reader and check (the bulleted list is
+described in [Bulleted lists](#bulleted-lists) below). The infix chain extends
+the grouping of the one-clause `Fairness` shape clause by clause:
 
 ```
 Fair == Safe /\ F₁ /\ … /\ Fₙ        (n ≥ 1; each Fᵢ is WF_eᵢ(Aᵢ) or SF_eᵢ(Aᵢ))
@@ -601,9 +602,9 @@ Fair == Safe /\ F₁ /\ … /\ Fₙ        (n ≥ 1; each Fᵢ is WF_eᵢ(Aᵢ) 
 - each `Aᵢ` is a name for a module definition, and each `eᵢ` is a subscript
   of the fragment, as in the one-clause shape.
 
-These lower as before and get no certificate:
+These lower as before and get no infix certificate:
 
-- a bulleted `/\` list;
+- a bulleted `/\` list (it has its own certificate below);
 - right nesting, `Safe /\ (F₁ /\ F₂)`;
 - `Safe` anywhere but leftmost;
 - a state conjunct or a disjunction between or among the clauses;
@@ -715,5 +716,115 @@ As for the one-clause certificate:
 - the Quint exporter is unverified, and the two-clause source above is not
   claimed to be its output.
 
-No general lowering of temporal formulas is certified. The admitted shape is
-the left-nested chain above.
+No general lowering of temporal formulas is certified. The admitted shapes
+are the left-nested chain above and the bulleted list below.
+
+### Bulleted lists
+
+The idiomatic TLA+ layout of the same conjunction is a bulleted list:
+
+```
+Fair ==
+  /\ Safe
+  /\ F₁
+  …
+  /\ Fₙ                              (n ≥ 1; each Fᵢ is WF_eᵢ(Aᵢ) or SF_eᵢ(Aᵢ))
+```
+
+The parser reads it as one `Expr.junction .conjunction [Safe, F₁, …, Fₙ]`,
+item `i` at `.operand i` of the body. `lowerFormula` lowers it to
+`Form.junction .conjunction` with one compiled item per source item, in order.
+Its meaning (`Form.junctionFormulaIn`) is the right-nested
+`Safe ∧ (F₁ ∧ (… ∧ (Fₙ ∧ TRUE)))`. That is not the infix chain's term, so the
+certificate proves agreement in semantics, not syntactic equality.
+
+- The list's kind is conjunction. Its first item is the name `Safe`, read
+  as the infix chain reads it, and the safety check is unchanged. Each later
+  item is a clause of a named action, read by `FairClausesInput.clauseAt` at
+  its own item site. There is at least one clause.
+- `FairClausesInput.bulletParts` and `ofRegistryBullets` read it into the same
+  `FairClausesInput` as the infix chain: `Safe`, its safety input, and the
+  clauses in source order with their subscript sites in the list.
+- `FairClausesInput.certifiesBullets` admits only
+  `.junction .conjunction (safe :: items)`. `safe` must pass the unchanged
+  `SpecInput.certifies`, and `certifiesItems` pairs the items with the clauses
+  one to one, in order, using the infix `certifiesClause`. A missing or extra
+  item fails, as does a non-clause item. `CertifiedFairBullets`,
+  `certifyFairBullets`, `lowerFairBulletsCertified` and
+  `Quint.lowerFairBulletsCertified` follow the infix API.
+- The reference meaning is `fairBulletsSpec`: `safety` conjoined with the
+  clauses to the right, ending in `TRUE`, as the list compiles.
+
+These get no bulleted certificate: an infix chain, `Safe` not first, a
+non-safety first item, a nested list or infix conjunction as an item, a state
+item, a repeated `Safe`, a disjunction list or item, an inline action, `/\ Safe`
+alone, and fairness under INSTANCE replay. The infix API keeps rejecting every
+bulleted list.
+
+| Theorem | Statement |
+|---|---|
+| `FairClausesInput.certifiesBullets_toFormula`, `CertifiedFairBullets.toFormula_eq` | An accepted list is exactly `fairBulletsSpec` of the input's reference meanings, trailing `TRUE` included, and `denoteFairBullets` of its registry and definition. |
+| `fairBulletsConj_sat_iff` | A bulleted conjunction holds exactly when its base and every clause hold. |
+| `fairBulletsConj_sat_iff_fairClausesConj`, `fairBulletsSpec_sat_iff_fairClausesSpec` | The bulleted conjunction and the infix chain of the same parts hold on the same behaviors. |
+| `CertifiedFairBullets.sat_iff` | The same safety-and-every-clause statement as `CertifiedFairClauses.sat_iff`. |
+| `CertifiedFairBullets.sat_iff_clauses` | A certified list and a certified infix chain whose inputs have the same reference parts hold on the same behaviors. |
+| `CertifiedFairBullets.sat_stutterInvariant`, `lowerFairBulletsCertified_fst` | Stuttering invariance. The compiled result is unchanged. |
+
+**Regression.** `ServiceCycleFairBullets` in
+`tests/semantics/tla-quint/ServiceCycle.lean` appends to the pinned bytes an
+**authored** unit 10, which is not Quint output (Quint did not produce these bullets):
+
+```
+both ==
+  /\ safe
+  /\ WF_phase(step)
+  /\ SF_phase(service)
+```
+
+- **Compiled.** A `#guard` compares the whole parsed module with `tree` plus the
+  one-list unit. Certificates are issued for one, two and three clauses and for
+  the reversed clause order. None is issued for:
+  - the infix chain (the infix API still certifies it, and still rejects the
+    list);
+  - `/\ safe` alone, or the pinned `safe`, `weak` and `strong`;
+  - `safe` second or last, or `atStart` first;
+  - a nested list, or `safe /\ WF…` or `WF… /\ SF…` as one item;
+  - an inline action, a state item, a repeated `safe`, or a disjunction item.
+- **Kernel, binding.** `bullets_certified` decides `certifiesBullets`.
+  `bullets_parts` reads `Safe` = unit 6, then `step` (unit 4) with `WF` and
+  `service` (unit 2) with `SF`, in source order. The subscript sites are
+  `.operand 1` and `.operand 2` of the list, so their provenance is the bullet
+  items. It also shows that the infix reader rejects the list body and the
+  bulleted reader rejects the infix body. `bullets_body` shows that the
+  selected body is one conjunction list, with the safety parts of the infix
+  `both`.
+- **Kernel, meaning.**
+  - `bullets_formula`: the list is `fairBulletsSpec` of the infix `both`'s
+    meanings.
+  - `bullets_formula_ne`: as Core formulas, it is not the infix `both`.
+  - `bullets_sat_iff_both`: the two hold on exactly the same behaviors.
+  - `bullets_map_iff`: on encoded behaviors, the safety part, `StepFair` and
+    `ServeFair`, derived through `fairBulletsConj_sat_iff`.
+  - `bullets_each_clause`: staying at `start` fails only `WF_phase(step)`, and
+    the bypass cycle fails only `SF_phase(service)`. The list rejects both
+    and accepts the service cycle.
+- **Controls (kernel `decide`).**
+  - Clause lists: a missing, extra, duplicated or reversed clause and an empty
+    list are rejected. So are swapped kinds, a retargeted action, a changed
+    `Safe`, and the infix clauses' subscript sites.
+  - Order: the reordered list certifies against its own clauses, and the two
+    lists do not cross.
+  - Compiled lists: `Safe` moved last, a missing item, an extra item, the
+    clauses nested in an inner list, a disjunction list and the infix form are
+    rejected. The infix check rejects the list.
+  - The infix input's clauses would check the list's items, because the check
+    reads the form against the input. That input is never selected for a list,
+    since `bulletParts` rejects the infix body.
+  - Mutations. Each of these made the build of the general proofs fail:
+    accepting unmatched items, dropping the per-clause check, dropping the
+    safety check, and accepting a disjunction list.
+- **Audit.** The transitive axiom audit covers these theorems and the new
+  library theorems.
+
+The parser, the resolver, `ofRegistryBullets` (compiled code), the compiled
+lowering and the Quint exporter stay outside the theorem, as above.
