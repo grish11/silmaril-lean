@@ -51,6 +51,12 @@ inputs change, a matching push reaches `main`, or the workflow is dispatched
 manually. The job summary records the source-pin result and either the scoped
 decision or the cold build and audit results.
 
+GitHub can cancel pending and running duplicates when they share the pull
+request, test merge SHA, event head SHA and event base SHA. Admission order
+can differ from event order. Each surviving run applies the checks above.
+Different revisions, incomplete pull request payloads, main pushes and
+manual dispatches run independently.
+
 ## Sources
 
 - Siddhartha Gadgil and LeanTheory contributors, Apache-2.0. The reduction

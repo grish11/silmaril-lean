@@ -18,6 +18,16 @@ on:
 permissions:
   contents: read
 
+# The checkout uses the test merge SHA; the scope check uses the event's base SHA.
+# Incomplete PR payloads, pushes and manual dispatches get per-run groups.
+concurrency:
+  group: >-
+    life-source-${{ github.event_name == 'pull_request' && github.sha &&
+    github.event.pull_request.base.sha && github.event.pull_request.head.sha &&
+    format('{0}-{1}-{2}-{3}', github.ref, github.sha, github.event.pull_request.base.sha, github.event.pull_request.head.sha)
+    || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   source:
     runs-on: ubuntu-24.04
