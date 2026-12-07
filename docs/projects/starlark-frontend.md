@@ -2106,6 +2106,35 @@ augmented stores keep their previous rules.
 
 [Exact direct and staged outcomes](../../Silmaril/Languages/Starlark/Functions/BytesAssignment/Thms.lean)
 
+### List-display named defaults
+
+`parseFileUtf8WithListDefaults` and `Module.Loader.prepareConfiguredWithListDefaults`
+opt into a whole list display in a named definition's default position, such
+as `def f(x=[0]): return x`. Intake first keeps the result of the existing
+quoted-default profile. Only a collection refusal can trigger the additional
+parse on the same tokens, and the new case requires an opening `[` and a
+list display ending at `,` or `)`. This does not opt into unrelated default
+expressions such as a bare dict or a display followed by indexing. Previously
+accepted commands and their exact locations are preserved. It provisions
+neither host names nor dialect options.
+
+The parameter lowers through the ordinary list operand or the existing staged
+display path if an element needs it. At definition time, the enclosing scope
+supplies the free names, elements run once in order, and the closure saves
+the list reference. Omitted arguments reuse that reference; an explicit
+argument does not replace it. A reached element error skips the rest of the
+display, later defaults, and closure installation while retaining earlier
+effects. [Direct and staged contracts](../../Silmaril/Languages/Starlark/Frontend/Module/ListDefaults/Thms.lean)
+
+The pinned Go evaluator harness runs `function.star` as separate chunks.
+In unchanged chunk 2, both Lean loader routes now retire the first six of
+seven commands, including `f().append(1)` and `freeze(f)`. The saved default
+is the frozen list `[0, 1]`. The last callback (line 131) reaches the frozen
+append, which Lean propagates as a typed fault. Go's explicit harness catches
+`append: cannot append to frozen list` and finishes the chunk. Lean does not
+finish this chunk or all of `function.star`. The frozen append diagnostic,
+other default syntax, and other chunks are separate.
+
 ### Subscript stores in comprehension generators
 
 A list or dictionary comprehension may place a simple subscript or a
