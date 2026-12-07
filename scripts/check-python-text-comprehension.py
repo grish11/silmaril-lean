@@ -180,6 +180,9 @@ ___assertEqual(xs, [item for item in alias])
                              NameError, 'nameError "missing"', [], 1, []),
         'receiver_rebound_by_target': ('true_empty', empty, "str = 'ab'\nitem = []\nfor item in str:\n    item.append(item)\n",
                                        AttributeError, 'attributeError', [[]], 1, []),
+        'exact_budget': ('supplied', supplied, f"str = '{'a' * 128}'\nxs = []\nfor iter in str:\n    xs.append(iter)\n"
+                         '___assertEqual(xs, [item for item in str])\n',
+                         None, None, [[97] * 128] * 2, 2, ['___assertEqual']),
         'cutoff': ('supplied', supplied, f"str = '{'a' * 130}'\nxs = []\n___assertEqual(xs, [item for item in str])\n",
                    AssertionError, 'unsupportedPreparedCall', [[], [97] * 129], 1, []),
     }
@@ -263,6 +266,7 @@ def pinned(corpus):
         reached = n == '5' and not missing
         if reached:
             assert len(args) == 1 and args[0][0] is env['list'] and args[0][0] is not args[0][1]
+            assert events.count((5, 'GET_ITER')) == 2  # CPython re-acquires the same iterator.
             assert events.count((5, 'FOR_ITER')) == 68 and events.count((5, 'LIST_APPEND')) == 67
             expected.append([ord(c) for c in args[0][1]])
         else:

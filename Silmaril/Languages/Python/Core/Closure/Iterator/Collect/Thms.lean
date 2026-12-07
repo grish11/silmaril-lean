@@ -43,4 +43,14 @@ theorem EqualityCall.prepare_left_error {H ε V : Type} (ops : Preparation H)
     plan.prepare ops globals table read asValue fault before = .error error reached := by
   simp [EqualityCall.prepare, Bind.bind, EStateM.bind, resolved, missing]
 
+theorem EqualityCall.prepare_source_error {H ε V : Type} (ops : Preparation H)
+    (globals : GlobalLookup) (table : CodeTable) (read : String → EStateM ε H V)
+    (asValue : V → Option Value) (fault : Failure → ε) (plan : EqualityCall)
+    (before saved supplied reached : H) (callee left : V) (error : ε)
+    (resolved : read EqualityCall.callee before = .ok callee saved)
+    (first : read plan.left saved = .ok left supplied)
+    (missing : read plan.iterable supplied = .error error reached) :
+    plan.prepare ops globals table read asValue fault before = .error error reached := by
+  simp [EqualityCall.prepare, Bind.bind, EStateM.bind, resolved, first, missing]
+
 end Silmaril.Languages.Python.Core.Closure.Executor.IdentityList
