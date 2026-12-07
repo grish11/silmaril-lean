@@ -21,6 +21,9 @@ open Silmaril.Formats.Parquet.Int32ByteArrayGroup
 private def v1 : Bytes :=
   ⟨include_bytes "../../../../data/parquet-plain-byte-array-file/plain-byte-array-v1.parquet"⟩
 
+private def positiveTwoLeaf : Bytes :=
+  ⟨include_bytes "../../../../data/parquet-mixed-row-window/mixed-v1.parquet"⟩
+
 private def badV1 : Bytes :=
   ⟨include_bytes "../../../../data/parquet-plain-byte-array-file/plain-byte-array-v1-bad-length.parquet"⟩
 
@@ -29,6 +32,17 @@ private def reversedV1 : Bytes :=
 
 private def ordinal : Field := ⟨"ordinal", .required⟩
 private def payload : Field := ⟨"payload", .optional⟩
+
+private def number : Field := ⟨"number", .optional⟩
+private def text : Field := ⟨"text", .optional⟩
+
+#guard match openFileOrdered {} positiveTwoLeaf number text with
+  | .ok _ => True
+  | .error _ => False
+
+#guard match readFileOrdered {} positiveTwoLeaf number text with
+  | .ok table => table.schema.width == 2 && table.rows.length == 12
+  | .error _ => False
 
 private def payloadSlots (group : Nat) : List (Option Bytes) :=
   if group = 0 then
