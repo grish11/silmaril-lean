@@ -3218,6 +3218,33 @@ def observeFlatListAction (space : Namespace) (context : CallContext) (action : 
     (⟨result.bind (fun value => (acceptCall action.destination value reached).mapError .ofCall), calls, none⟩, reached)
   | _ => observeModuleEvaluation space context.heap action
 
+/-- In this single-call body, the first resume carries the actual lambda
+result, independently of whether the following comparison succeeds. An
+argument or binding failure has no entry/resume pair and no receipt. -/
+def immediateLambdaReceipt (classify : Core.Closure.RuntimeError → Failure) :
+    List Core.Closure.Executor.Event → List CallEvent
+  | .enter (.function _) :: .resume returned :: _ =>
+    [⟨"<lambda>", ⟨(returned.map seededValue).mapError classify, none⟩⟩]
+  | _ => []
+
+def observeImmediateLambdaAssertion (space : Namespace) (context : CallContext)
+    (fn : Core.Module.Functions.TopFunction) (arguments : List Core.Module.Functions.Operand)
+    (expected : Core.Module.Functions.Operand) : Effect × Heap :=
+  let live := applyGlobalWrites space context.heap
+  match collectorSession? live context with
+  | none => (⟨.error .unsupported, [], none⟩, context.heap)
+  | some session =>
+    let invocation := prepareImmediateLambdaAssertion session fn arguments expected
+    let (events, ended) := invocation.runPrefix context.table context.fuel
+    let classify := collectorError live context
+    let (outcome, heap) := observeDirectCallWith classify ended.state
+    let completion := do
+      let observed ← outcome
+      let test ← observed.result.mapError ModuleFailure.ofCall
+      (assertTruthAs true test heap).mapError ModuleFailure.ofCall
+      return none
+    (⟨completion, immediateLambdaReceipt (classify heap) events, none⟩, heap)
+
 def observeTextAssertion (space : Namespace) (heap : Heap) :
     TextAssertion.Plan → Effect × Heap
   | .discard call => observeModuleEvaluation space heap ⟨.discard, call⟩
@@ -3871,6 +3898,8 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .callIdentityList plan => finishGlobalWrites space (observeIdentityListCall space context plan)
   | .callKeywordCollector consumer fn inputs =>
     finishGlobalWrites space (observeKeywordCollector space context consumer fn inputs)
+  | .assertImmediateLambda fn arguments expected =>
+    finishGlobalWrites space (observeImmediateLambdaAssertion space context fn arguments expected)
   | .callFixedKeywordCollector site => finishGlobalWrites space (observeFixedKeywordCollector space context site)
   | .checkMappingTupleIndex site => finishGlobalWrites space (observeMappingTupleIndex space context site)
   | .bindText name value => (⟨.ok (some (name, .text value)), [], none⟩, context.heap)

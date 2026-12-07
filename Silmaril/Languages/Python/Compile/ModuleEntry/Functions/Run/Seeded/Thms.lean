@@ -25,6 +25,14 @@ open Core.Closure (Function Heap)
 open Core.Module (ListHeap ListObject)
 open Core.Closure.Executor (Fault labelledIn)
 
+theorem immediateLambdaReceipt_terminal (classify : Core.Closure.RuntimeError → Failure)
+    (terminal : Core.Closure.Result) : immediateLambdaReceipt classify [.complete terminal] = [] := rfl
+
+theorem immediateLambdaReceipt_returned (classify : Core.Closure.RuntimeError → Failure)
+    (fn : Function) (returned : Core.Closure.Value) (rest : List Core.Closure.Executor.Event) :
+    immediateLambdaReceipt classify (.enter (.function fn) :: .resume (.ok returned) :: rest) =
+      [⟨"<lambda>", ⟨.ok (seededValue returned), none⟩⟩] := rfl
+
 /-- A failed live outer lookup prevents lambda preparation, entry,
 keyword dictionary allocation and both receipts. -/
 theorem observeKeywordCollector_outer_failure (space : Namespace) (context : CallContext)

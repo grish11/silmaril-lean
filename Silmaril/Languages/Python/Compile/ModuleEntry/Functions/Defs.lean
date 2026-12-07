@@ -10,6 +10,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Exceptiona
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ListDisplay.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.KeywordTuple.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.KeywordCollector.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ImmediateLambda.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.FixedKeywordCollector.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Generator.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LocalModules.Defs
@@ -414,6 +415,19 @@ def lowerCallValues (scope : Scope) : (source : List (Source.ArgumentKind × Sou
     let tail ← lowerCallValues scope rest
     return ⟨value.val :: tail.val, .cons value.property tail.property⟩
   | _ => .error .argumentProfile
+
+structure ImmediateLambdaPlan (scope : Scope) where
+  definition : ImmediateLambda.Definition
+  arguments : List (CallValue scope)
+  expected : CallValue scope
+
+def immediateLambda? (tree : ScopeTree) (index : Nat) (statement : Source.Stmt) :
+    Option (ImmediateLambdaPlan tree.scope) := do
+  let site ← ImmediateLambda.site? statement
+  let definition ← ImmediateLambda.definition? tree index site
+  let arguments ← (lowerCallValues tree.scope site.inputs).toOption
+  let expected ← (lowerCallValue tree.scope site.expected).toOption
+  return ⟨definition, arguments.val, expected.val⟩
 
 def exactIntActual? : Source.ArgumentKind × Source.Expr → Option Int
   | (.positional, expression) => integerLiteral? expression
@@ -2241,6 +2255,7 @@ inductive Action (scope : Scope) where
   | assertIdentityList (plan : Core.Closure.Executor.IdentityList.Assertion)
   | callIdentityList (plan : Core.Closure.Executor.IdentityList.EqualityCall)
   | callKeywordCollector (plan : KeywordCollector.Plan)
+  | assertImmediateLambda (plan : ImmediateLambdaPlan scope)
   | defineFixedKeywordCollector (plan : FixedKeywordCollector.Definition)
   | callFixedKeywordCollector (site : FixedKeywordCollector.CallSite)
   | checkMappingTupleIndex (site : FixedKeywordCollector.Indexed)
@@ -2414,6 +2429,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : KeywordCollector.check? tree index statement = some plan)
       (remaining : Translation tree (index + 1) rest tail) :
       Translation tree index (statement :: rest) (.callKeywordCollector plan :: tail)
+  | assertImmediateLambda {index statement rest plan tail}
+      (checked : immediateLambda? tree index statement = some plan)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (statement :: rest) (.assertImmediateLambda plan :: tail)
   | defineFixedKeywordCollector {index name declaration body rest child plan tail}
       (located : tree.children[index]? = some child)
       (checked : FixedKeywordCollector.definition? child name declaration body = some plan)
@@ -2855,6 +2874,20 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     let tail ← lowerPlan tree index rest receivers
     return ⟨.scalar (ModuleEntry.Action.assertion (.boolean value)).inLiteralArm :: tail.val,
       .literalBooleanAssertion tail.property⟩
+  | .assert_ (.comparison (.call (.lambda params body) args) [(.eq, expected)]) none :: rest => do
+    let statement := Source.Stmt.assert_ (.comparison (.call (.lambda params body) args) [(.eq, expected)]) none
+    match checked : immediateLambda? tree index statement with
+    | none => throw (.scalar .expressionProfile)
+    | some plan =>
+      let tail ← lowerPlan tree (index + 1) rest receivers
+      return ⟨.assertImmediateLambda plan :: tail.val, .assertImmediateLambda checked tail.property⟩
+  | .assert_ (.comparison (.callWith (.lambda params body) args) [(.eq, expected)]) none :: rest => do
+    let statement := Source.Stmt.assert_ (.comparison (.callWith (.lambda params body) args) [(.eq, expected)]) none
+    match checked : immediateLambda? tree index statement with
+    | none => throw (.scalar .expressionProfile)
+    | some plan =>
+      let tail ← lowerPlan tree (index + 1) rest receivers
+      return ⟨.assertImmediateLambda plan :: tail.val, .assertImmediateLambda checked tail.property⟩
   | .assert_ (.unary .not_ condition) none :: rest => do
     let statement := Source.Stmt.assert_ (.unary .not_ condition) none
     if checked : (ModuleClass.use? tree.scope receivers.classes statement).isSome then

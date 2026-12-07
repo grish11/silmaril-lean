@@ -1968,6 +1968,31 @@ or rebinding the module name does not conflate distinct descriptors.
 Keyword-only formals, definition-time defaults on other signatures and
 mapping collection are not widened by this adapter.
 
+### Immediate lambda equality assertion
+
+A message-free module assertion can compare an immediate lambda call on
+its left with a checked scalar operand on its right. The lambda is linked
+at its analyzed child index, not published under a synthetic global name.
+It has fixed positional formals without defaults or annotations and a
+scalar return without nested calls. The checked return can read locals or
+live globals and use integer addition and multiplication. Argument and
+expected-value operands use the existing scalar, name-read and literal
+integer division/modulo preparation.
+
+The executor selects the anonymous descriptor, evaluates actuals in order,
+binds in the checked child frame, then restores the caller on the real
+return. Only then does it read the expected value and test scalar equality.
+An argument or arity failure cannot issue a Seeded receipt; a reached
+resumption records the actual return rather than the later comparison.
+Captured calls do not fall back to ambient builtins. This does not add
+lambda defaults, keyword actuals, messages, captures or callback dispatch.
+
+`scripts/check-python-immediate-lambda.py --corpus /path/to/rigorous`
+replays unchanged `original/k-python/programs/testlambda.py` (SHA-256
+`1f261da51291d2f44281706d3457d6b85d07b8d685e47c52f617e6c551262693`)
+under seven namespaces and compares reached entries and returns separately
+from the supplied order and failure controls.
+
 ### Direct sole keyword collector
 
 An immediately called module-level `lambda **rest: rest` can bind its

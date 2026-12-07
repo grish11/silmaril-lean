@@ -122,6 +122,13 @@ theorem advanceFinite_callKeywordCollector {scope : Source.Scope} (rows : Core.C
     advanceFinite rows (.ready session (.callKeywordCollector consumer fn inputs :: tail)) =
       advance rows.project (.ready session (.callKeywordCollector consumer fn inputs :: tail)) := rfl
 
+theorem advanceFinite_assertImmediateLambda {scope : Source.Scope}
+    (rows : Core.Closure.Finite.Executor.CodeRows) (session : Core.Module.Functions.Session)
+    (fn : Core.Module.Functions.TopFunction) (arguments : List Core.Module.Functions.Operand)
+    (expected : Core.Module.Functions.Operand) (tail : List (Instruction scope)) :
+    advanceFinite rows (.ready session (.assertImmediateLambda fn arguments expected :: tail)) =
+      ([], .calling (prepareImmediateLambdaAssertion session fn arguments expected) tail) := rfl
+
 theorem advanceFinite_callFixedKeywordCollector {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     (session : Core.Module.Functions.Session) (site : FixedKeywordCollector.CallSite) (tail : List (Instruction scope)) :
     advanceFinite rows (.ready session (.callFixedKeywordCollector site :: tail)) =
