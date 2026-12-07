@@ -23,6 +23,7 @@ lists the outermost assertions before QED. Each assertion has its own
   definitions and single label selections are admitted in the subset
   described below, as are unnamed `WITNESS` steps with one bounded witness
   and `SUFFICES ASSUME NEW x \in S PROVE P` steps, unnamed or named, unnamed
+  `SUFFICES ASSUME NEW x₁ \in S₁, …, NEW xₖ \in Sₖ PROVE P` steps, unnamed
   `SUFFICES F` steps for a formula `F`, unnamed
   `SUFFICES ASSUME H PROVE F` steps for formulas `H` and `F`, unnamed
   `TAKE x \in S` steps on a goal written `\A y \in S : P`, unnamed
@@ -509,8 +510,9 @@ any admitted form.
   proves the goal. The axioms are still `propext`, `Classical.choice` and
   `Quot.sound`.
 - **Limits.** A named step with anything but one bounded `NEW` (below), an
-  unbounded `NEW x`, several `NEW` declarations, other hypotheses and
-  `NEW VARIABLE` fail with `unsupportedSuffices`. A goal that the assertion
+  unbounded `NEW x`, `NEW` beside other hypotheses and `NEW VARIABLE` fail
+  with `unsupportedSuffices`. Several bounded `NEW`s in an unnamed step are
+  read below. A goal that the assertion
   does not match exactly stays unresolved, as do leaves with several usable
   facts and no rule.
 
@@ -588,6 +590,74 @@ THEOREM Binder == \A x \in D : \E y \in D : y \in D
 <1>s. SUFFICES ASSUME NEW z \in D PROVE \E x \in D : x \in D
   BY ONLY <1>s
 <1> WITNESS z \in D
+<1> QED OBVIOUS
+====
+```
+
+### SUFFICES ASSUME NEW steps with several NEWs
+
+`prepare` also admits an unnamed
+`SUFFICES ASSUME NEW x₁ \in S₁, …, NEW xₖ \in Sₖ PROVE P` with `k ≥ 2` bounded
+`NEW` constants and no other assumption. A later domain may mention an
+earlier `xᵢ`. Its scope was audited against pinned tlapm `290e5f01`
+(accepted archive `9483aa49…`) without reading it from the one-`NEW` step:
+`tests/semantics/tla-suffices-new-telescope/check.py` compares 22 sources.
+
+| Where | `x₁, …, xₖ` | the step's sequent | under `ONLY` |
+|---|---|---|---|
+| step's proof, and blocks nested in it | not declared (`not found`) | usable uncited | dropped |
+| rest of the block, and blocks nested in it | declared in source order, `NEW CONSTANT y \in F(x)` at the earlier `x` | — | every domain kept |
+| after the enclosing block | `not found` | — | — |
+
+A domain that mentions a later `NEW` is rejected by tlapm (`not found`) and
+by the front end (`unknownName`).
+
+- **Desugaring.** The assertion is `\A x₁ \in S₁ : … \A xₖ \in Sₖ : P`,
+  nested in source order (`FactRef.sufficient`, usable in the step's proof
+  except under `ONLY`). The projection (`telescopeUnits`) reads the step as
+  `SUFFICES ASSUME NEW x₁ \in S₁ PROVE \A x₂ \in S₂ : … P` followed, for each
+  later `xᵢ`, by its declaration on the goal `\A xᵢ \in Sᵢ : …`
+  (`ProofPlan.declare`, `FormulaProof.declare`). Each `xᵢ` gets its own
+  generated constant, which source cannot name, and is bound by a `LET` only
+  in the later domain formulas, the later reduced goals and the rest of the
+  block. Declarations are never merged or reordered.
+- **Rule.** The certificate nests `ExactCertificate.suffices`, one per `NEW`:
+  the first on the step's own justification, each later one on the previous
+  reduced goal as its assertion, as for `TAKE`. Each has its own `freshIn`
+  check (the constant is absent from the assertion, the module assumptions
+  and the hypotheses, which include the earlier domain formulas) and its own
+  `instantiatesAt` check. There is no new rule, certificate or axiom.
+- **Keys.** `x₁`'s domain formula keeps the one-`NEW` key,
+  `FactRef.domain` at the assertion's unit; each later one is
+  `FactRef.domain` at its own domain formula's unit. They are declaration
+  domains, usable in source order in the rest of the block and kept by
+  `ONLY`.
+- **Refusals.** tlapm accepts two `NEW`s of one name, a `NEW` of a name in
+  scope and a `P` that rebinds an `xᵢ`, renaming the shadowing binder (`x_1`,
+  `C_1`, `y_1`). The front end refuses each with `conflictingName`, as for one
+  `NEW`. The backends also prove a justification whose sequent lists the
+  declarations in the other order; the exact checker leaves it unresolved,
+  since the assertion is not the goal.
+- **Limits.** A named step with several `NEW`s, an unbounded `NEW`, a
+  `NEW VARIABLE` or `NEW` beside a formula assumption fails with
+  `unsupportedSuffices`. The lowering profiles refuse the step as they refuse
+  the one-`NEW` step (`unsupportedStep` under `prepareProofWith`): their steps
+  declare no constants.
+
+`telescopeSteps` in `ProofFrontEnd/Examples.lean` certifies independent and
+dependent domains, three `NEW`s, renamed binders, a `WITNESS` of the later
+constant, a nested justification, both domains under `ONLY` in the rest of the
+block and in a block nested in it, and the step inside a subproof. It leaves
+the swapped declarations, one `NEW` for a two-binder goal, `ONLY` in the
+justification, a missing proof on either side, another domain and another
+reduced goal unresolved, and rejects each leakage and capture case above.
+
+```tla
+---- MODULE SufficesTelescope ----
+CONSTANT D
+THEOREM Dependent == \A x \in D : \A y \in x : y \in x
+<1> SUFFICES ASSUME NEW x \in D, NEW y \in x PROVE y \in x
+  OBVIOUS
 <1> QED OBVIOUS
 ====
 ```
