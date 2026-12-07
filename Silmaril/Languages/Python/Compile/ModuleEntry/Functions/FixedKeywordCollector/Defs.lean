@@ -45,7 +45,7 @@ def definition? (child : ScopeTree) (name : String) (declaration : List Paramete
     let some ⟨.local slot, _⟩ := (Compile.Closure.Body.lowerSlot child.scope parameter).toOption | none
     return (ParameterSlot.local slot : ParameterSlot (frameLayout child.scope))
   if unique : slots.Nodup then
-    return ⟨child, ⟨name, fixed.map (·.name), defaults, rest.isSome⟩, ⟨slots, unique⟩, slots.map ParameterSlot.slot⟩
+    return ⟨child, ⟨name, fixed.map (·.name), defaults, rest.isSome, [], true⟩, ⟨slots, unique⟩, slots.map ParameterSlot.slot⟩
   else none
 
 structure CallSite where
