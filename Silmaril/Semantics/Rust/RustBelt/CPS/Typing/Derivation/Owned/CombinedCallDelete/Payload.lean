@@ -53,6 +53,12 @@ def payloadSignature (ambient : SignatureType Lifetime.Lft) (short' long' : Life
   ⟨#v[.core (.product [ambient, .shared long' (.layout .integer)])],
     .core (.product [ambient, .shared short' (.layout .integer)]), []⟩
 
+def selectedPayloadScheme (ambient : SignatureType Lifetime.Lft) : FunctionScheme 1 :=
+  .forLifetimes ⟨#v[.core (.product [ambient.mapLifetime LifetimeRef.fixed,
+      .shared (.bound (0 : Fin 1)) (.layout .integer)])],
+    .core (.product [ambient.mapLifetime LifetimeRef.fixed,
+      .shared (.bound (0 : Fin 1)) (.layout .integer)]), []⟩
+
 /-- Values occupying the four role-specific value positions of the frozen
 layout scope. No distinctness or alias-freedom property is built into this
 record. -/
