@@ -21,10 +21,8 @@ structure Definition where
   parameters : Parameters (frameLayout child.scope)
   members : List (Slot (frameLayout child.scope))
 
-/-- Require trailing `**`, an optional preceding `*args`, an immutable integer
-fixed default suffix, and a return display of the declared locals in order. -/
-def definition? (child : ScopeTree) (name : String) (declaration : List Parameter)
-    (body : List Stmt) : Option Definition := do
+/-- Fixed positional-or-keyword formals and trailing `**`, with optional `*args`. -/
+def mappingSignature? (name : String) (declaration : List Parameter) : Option Signature := do
   let collector ← declaration.getLast?
   let .varKeyword := collector.kind | none
   let leading := declaration.dropLast
@@ -32,24 +30,49 @@ def definition? (child : ScopeTree) (name : String) (declaration : List Paramete
     | .varPositional => true
     | _ => false
   let fixed := if rest.isSome then leading.dropLast else leading
+  unless !fixed.isEmpty && fixed.length ≤ 4 && fixed.all Compile.Closure.Body.savedIntFormal &&
+      rest.all (fun parameter => parameter.defaultValue.isNone && parameter.annotation.isNone) &&
+      collector.defaultValue.isNone && collector.annotation.isNone do none
+  let saved ← Compile.Closure.Body.savedIntValues? fixed
+  let defaults ← saved.mapM fun | .int value => some value | _ => none
+  return ⟨name, fixed.map (·.name), defaults, rest.isSome, [], true⟩
+
+/-- The independent bounded keyword-only profile has a leading named `*`,
+one or two keyword-only locals, and no fixed or mapping collector slots. -/
+def keywordOnlySignature? (name : String) (declaration : List Parameter) : Option Signature := do
+  let rest :: keywords := declaration | none
+  let .varPositional := rest.kind | none
+  unless rest.defaultValue.isNone && rest.annotation.isNone && !keywords.isEmpty &&
+      keywords.length ≤ 2 do none
+  let slots ← keywords.mapM fun parameter => do
+    let .keywordOnly := parameter.kind | none
+    unless parameter.annotation.isNone do none
+    let saved ← parameter.defaultValue.mapM Compile.ModuleEntry.integerLiteral?
+    return (parameter.name, saved)
+  return ⟨name, [], [], true, slots, false⟩
+
+/-- Both profiles return the declared local slots in order through the
+same lexical layout and ordinary frame binder. -/
+def definition? (child : ScopeTree) (name : String) (declaration : List Parameter)
+    (body : List Stmt) : Option Definition := do
+  let signature ← (mappingSignature? name declaration).orElse (fun _ => keywordOnlySignature? name declaration)
   let names := declaration.map (·.name)
   let [.return_ (some (.tuple items))] := body | none
   let returned ← items.mapM fun | .name member => some member | _ => none
-  unless !fixed.isEmpty && fixed.length ≤ 4 && fixed.all Compile.Closure.Body.savedIntFormal &&
-      rest.all (fun parameter => parameter.defaultValue.isNone && parameter.annotation.isNone) &&
-      collector.defaultValue.isNone && collector.annotation.isNone &&
-      returned == names && child.scope.context.parameters == names do none
-  let saved ← Compile.Closure.Body.savedIntValues? fixed
-  let defaults ← saved.mapM fun | .int value => some value | _ => none
+  unless returned == names && child.scope.context.parameters == names do none
   let slots ← names.mapM fun parameter => do
     let some ⟨.local slot, _⟩ := (Compile.Closure.Body.lowerSlot child.scope parameter).toOption | none
     return (ParameterSlot.local slot : ParameterSlot (frameLayout child.scope))
   if unique : slots.Nodup then
-    return ⟨child, ⟨name, fixed.map (·.name), defaults, rest.isSome, [], true⟩, ⟨slots, unique⟩, slots.map ParameterSlot.slot⟩
+    return ⟨child, signature, ⟨slots, unique⟩, slots.map ParameterSlot.slot⟩
   else none
 
+inductive Target where
+  | store (destination : String)
+  | check (helper : String) (expected : List Core.Module.TupleDispatch.Element)
+
 structure CallSite where
-  destination : String
+  target : Target
   callee : String
   inputs : Inputs
 
@@ -75,18 +98,39 @@ def groups? (scope : Scope) : List (ArgumentKind × Source.Expr) → Option (Lis
 
 /-- Named positionals precede keyword groups. A spread display is evaluated
 and constructed before the merge; its source pairs are not call keywords. -/
-def call? (scope : Scope) (collectors : List String) (statement : Stmt) : Option CallSite := do
-  let some ⟨(destination, expr), _⟩ := Compile.Closure.Body.assignment? statement | none
-  let some (.name callee, arguments) := KeywordCollector.call? expr | none
-  unless collectors.contains callee && arguments.length ≤ 8 do none
-  let _ ← globalReference? scope callee
-  let _ ← globalReference? scope destination
+def inputs? (scope : Scope) (arguments : List (ArgumentKind × Source.Expr)) : Option Inputs := do
+  unless arguments.length ≤ 8 do none
   let named := arguments.filterMap fun | (.keyword name, _) => some name | _ => none
   unless decide named.Nodup do none
   let positional := arguments.takeWhile fun | (.positional, _) => true | _ => false
   let inputs ← positional.mapM fun (_, value) => Dictionary.argument? scope value
   let groups ← groups? scope (arguments.drop positional.length)
-  return ⟨destination, callee, ⟨inputs, groups⟩⟩
+  return ⟨inputs, groups⟩
+
+open Core.Module.TupleDispatch (Element) in
+def expectedChild? : Source.Expr → Option Element
+  | .tuple items => do
+    unless items.length ≤ 8 do none
+    return .intTuple none (← items.mapM Compile.ModuleEntry.integerLiteral?)
+  | source => (Compile.ModuleEntry.integerLiteral? source).map Element.int
+
+def call? (scope : Scope) (collectors keywordOnly : List String) (statement : Stmt) : Option CallSite := do
+  if let some ⟨(destination, expr), _⟩ := Compile.Closure.Body.assignment? statement then
+    let some (.name callee, arguments) := KeywordCollector.call? expr | none
+    unless collectors.contains callee || keywordOnly.contains callee do none
+    let _ ← globalReference? scope callee
+    let _ ← globalReference? scope destination
+    return ⟨.store destination, callee, ← inputs? scope arguments⟩
+  else
+    let .expression expr := statement | none
+    let some (.name helper, [(.positional, inner), (.positional, .tuple items)]) := KeywordCollector.call? expr | none
+    let some (.name callee, arguments) := KeywordCollector.call? inner | none
+    unless keywordOnly.contains callee && items.length ≤ 3 do none
+    let _ ← globalReference? scope helper
+    let _ ← globalReference? scope callee
+    let expected ← items.mapM expectedChild?
+    unless Core.Closure.TupleEquality.nestedLiteralProfile expected do none
+    return ⟨.check helper expected, callee, ← inputs? scope arguments⟩
 
 inductive Expected where
   | atom (value : Core.Module.Dictionary.Atom)

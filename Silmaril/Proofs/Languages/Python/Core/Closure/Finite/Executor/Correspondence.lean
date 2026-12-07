@@ -864,8 +864,10 @@ theorem prepareFixedKeywordCollector_project (heap : HeapTable)
           cases packedEq : packTailWith preparation heap signature.collectPositionals tail with
           | mk rest packed =>
             simp only [packedEq] at projected
-            simp [packedEq, ← projected, allocateWith, Try.mapReached, allocate_project]
-            rfl
+            cases signature.collectKeywords
+            · simp [packedEq, ← projected, Try.mapReached]
+            · simp [packedEq, ← projected, allocateWith, Try.mapReached, allocate_project]
+              rfl
     · rfl
 
 open Silmaril.Languages.Python.Core.Closure.Executor.ClassPrepare

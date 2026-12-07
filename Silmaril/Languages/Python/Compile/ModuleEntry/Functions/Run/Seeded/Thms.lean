@@ -43,6 +43,15 @@ theorem observeMappingTupleIndex_outer_failure (space : Namespace) (context : Ca
     observeMappingTupleIndex space context site = (⟨.error failure, [], none⟩, context.heap) := by
   simp [observeMappingTupleIndex, lookup]
 
+/-- A missing enclosing helper stops before the inner callee, actuals, or binder. -/
+theorem observeFixedKeywordCollector_outer_failure (space : Namespace) (context : CallContext)
+    (helper callee : String) (expected : List Core.Module.TupleDispatch.Element)
+    (inputs : Core.Closure.Call.KeywordSpread.Inputs) (failure : ModuleFailure)
+    (lookup : readIndexedReceiver (applyGlobalWrites space context.heap) context helper = .error failure) :
+    observeFixedKeywordCollector space context ⟨.check helper expected, callee, inputs⟩ =
+      (⟨.error failure, [], none⟩, context.heap) := by
+  simp [observeFixedKeywordCollector, lookup]
+
 /-- Both loop clients store the same stock text in the same name slot;
 Seeded does not perform a call or modify the heap for this atom. -/
 theorem seededTupleForOps_assignText {scope : Source.Scope} (context : CallContext)
