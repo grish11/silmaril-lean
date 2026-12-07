@@ -463,7 +463,7 @@ private theorem bytesCallAction (actual : Actual) : FrameAction (Builtins.bytesC
         fun s => Iteration.restoreIterators s.iterators
           (Builtins.bytesFromCursor cursor (Iteration.enterIterator s guard))) :=
       actionBind (acquireAction source) fun (guard, cursor) => scopedCursorAction (actionExcept _) guard
-    cases source <;> first | exact sequence | exact actionPure _ | exact actionThrow _
+    cases source <;> first | exact sequence | exact actionPure _ | exact actionThrow _ | exact actionExcept _
   exact actionBind (actionExcept _) read
 
 private theorem catchBareAction (actual : Actual) : FrameAction (Builtins.Catch.withoutDispatch actual) :=
@@ -755,6 +755,10 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       by_cases h : id = .len
       · simpa only [Builtins.items, ite_eq_left h] using actionThrow _
       · simpa only [Builtins.items, ite_eq_right h] using actionPure _
+    | bytesElems =>
+      by_cases h : id = .list
+      · simpa only [Builtins.items, ite_eq_left h] using actionExcept _
+      · simpa only [Builtins.items, ite_eq_right h] using actionThrow _
     | _ => exact actionThrow _
   obtain ⟨positional, keywords⟩ := actual
   unfold Builtins.invoke
@@ -799,7 +803,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | stringSplit => exact stringSplitAtAction _ _ none none
       | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
       | stringStrip => exact actionExcept _
-      | stringIsSpace | stringCharacter | stringCase | stringElems | stringElemOrds | stringCodepoints => exact actionPure _
+      | stringIsSpace | stringCharacter | stringCase | stringElems | stringElemOrds | stringCodepoints | bytesElems => exact actionPure _
       | stringCaseConversion => exact actionExcept _
       | _ => exact actionThrow _
     | cons value rest =>
@@ -912,7 +916,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | dictUpdate => exact updateCallAction _ _
         | stringFormat => exact formatAtAction _ _
         | setClear | setPop | listClear | dictClear | dictPopItem | dictSnapshot | listInsert | stringReplace
-        | stringIsSpace | stringCharacter | stringCase | stringCaseConversion | stringElems | stringElemOrds | stringCodepoints =>
+        | stringIsSpace | stringCharacter | stringCase | stringCaseConversion | stringElems | stringElemOrds | stringCodepoints | bytesElems =>
           exact actionThrow _
 
 private def transportPlan (bindings : Binding → Option Value) {available : List DeclarationId} :

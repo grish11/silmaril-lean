@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.BinaryStr.Operational.Defs
 import Silmaril.Languages.Starlark.Functions.Builtins.BinaryRepr.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.BytesElems.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Aggregate.Thms
 import Silmaril.Languages.Starlark.Lists.Iteration.Codepoints.Thms
 
@@ -76,15 +77,16 @@ theorem converts_iff (payload : Array UInt8) (out : Except Error Value) :
 
 theorem callStringRenders_iff (heap : Heap) (kind : StringRender) (value : Value) (out : Except Error Value) :
     CallStringRenders heap kind value out ↔ stringRenderCallIn heap kind value = out := by
-  have other (apart : ∀ payload, value ≠ .bytes payload) :
+  have other (apart : ∀ payload, value ≠ .bytes payload) (notView : ∀ payload, value ≠ .bytesElems payload) :
       stringRenderCallIn heap kind value = stringRenderIn heap kind value := by
-    cases kind <;> cases value <;> first | rfl | exact (apart _ rfl).elim
+    cases kind <;> cases value <;> first | rfl | exact (apart _ rfl).elim | exact (notView _ rfl).elim
   constructor
   · intro ran
     cases ran with
     | binary ran => exact (converts_iff ..).mp ran
     | binaryRepr ran => exact (BinaryRepr.renders_iff ..).mp ran
-    | other apart ran => exact (other apart).trans ((heapStringRenders_iff ..).mp ran)
+    | bytesElems ran => cases kind <;> exact (BytesElems.displays_iff ..).mp ran
+    | other apart notView ran => exact (other apart notView).trans ((heapStringRenders_iff ..).mp ran)
   · intro computed
     by_cases pair : ∃ payload, value = .bytes payload
     · obtain ⟨payload, rfl⟩ := pair
@@ -92,6 +94,10 @@ theorem callStringRenders_iff (heap : Heap) (kind : StringRender) (value : Value
       | str => exact .binary ((converts_iff ..).mpr computed)
       | repr => exact .binaryRepr ((BinaryRepr.renders_iff ..).mpr computed)
     · have apart : ∀ payload, value ≠ .bytes payload := fun p v => pair ⟨p, v⟩
-      exact .other apart ((heapStringRenders_iff ..).mpr ((other apart).symm.trans computed))
+      by_cases view : ∃ payload, value = .bytesElems payload
+      · obtain ⟨payload, rfl⟩ := view
+        cases kind <;> exact .bytesElems ((BytesElems.displays_iff ..).mpr computed)
+      · have notView : ∀ payload, value ≠ .bytesElems payload := fun p v => view ⟨p, v⟩
+        exact .other apart notView ((heapStringRenders_iff ..).mpr ((other apart notView).symm.trans computed))
 
 end Silmaril.Proofs.Languages.Starlark.Functions.Builtins

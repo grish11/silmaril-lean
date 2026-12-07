@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Arguments.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.BytesElems.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Defs
 
 @[expose] public section
@@ -58,6 +59,7 @@ def bytesFromCursor (cursor : Cursor) : Meaning Lists.Value :=
 ordinary cursor and retire its guard on success, element faults, and cutoff. -/
 def bytesAt : Lists.Value → Meaning Lists.Value
   | .bytes payload => pure (.bytes payload)
+  | .bytesElems payload => bytesFromCursor (BytesElems.cursor payload)
   | .string text => pure (.bytes text.toUTF8.data)
   | .rawString raw => pure (.bytes (transcodeBytes ⟨⟨raw.bytes⟩, 0⟩))
   | source =>

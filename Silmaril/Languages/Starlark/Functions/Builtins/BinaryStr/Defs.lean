@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Aggregate.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.BinaryRepr.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.BytesElems.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Codepoints.Defs
 
 @[expose] public section
@@ -43,6 +44,7 @@ aggregate leaves, is a separate contract. -/
 def stringRenderCallIn (heap : Heap) : StringRender → Lists.Value → Except Error Lists.Value
   | .str, .bytes payload => BinaryStr.convert payload
   | .repr, .bytes payload => BinaryRepr.render payload
+  | _, .bytesElems payload => BytesElems.render payload
   | kind, value => stringRenderIn heap kind value
 
 def stringRenderCallAt (kind : StringRender) (value : Lists.Value) : Meaning Lists.Value := fun state =>

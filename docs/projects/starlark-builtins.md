@@ -2567,6 +2567,34 @@ relates the renderer to the existing scalar and malformed-byte quote rules.
 connects that result to successful argument preparation without altering
 the reached state.
 
+## Bound bytes elems view
+
+For a `bytes` receiver, `.elems` binds the original octets. A nullary
+call returns an immutable `bytes.elems` value, not a list. Direct `str`
+and `repr` quote the bytes and append `.elems()`; neither decodes the
+payload to construct the elements. The view is truthy even when empty,
+unhashable, non-callable, and has no length, indexing, slicing, or item
+assignment. Same-type view equality compares the raw payload. Saved
+methods keep their original receiver, but builtin identity comparison
+(including a saved method compared to itself) is still outside this
+profile; Go compares bound builtin pointers.
+
+The admitted consumers are `list(view)` and `bytes(view)`. Each starts
+at offset zero on the same pure octet cursor and reads unsigned integers
+in order, including NUL and malformed UTF-8. `list` checks the 65,536-row
+limit before collecting and allocates one list. `bytes` goes through the
+existing scanner and its 1,024-live-element cutoff, allocating no heap
+cell. Direct rendering checks the 65,536-byte limit including the suffix.
+These are Lean profile limits, not Go limits. Bare `bytes` is still not
+iterable, and this slice does not admit the view in loops, comprehensions
+as an iterator source, `*` expansion, or other iterable consumers.
+
+The element, reconstruction, invocation, and staging contracts are in
+`Functions/Builtins/BytesElems/Thms.lean`,
+`Functions/Builtins/BytesElems/Invocation/Thms.lean`, and
+`Functions/BytesElems/Thms.lean`. Call operands and spreads use the normal
+ordered call rules; neither the view nor its consumers introduce callbacks.
+
 ## Bytes construction
 
 `bytes(x)` uses ordinary operand evaluation and spread delivery. On the

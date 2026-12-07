@@ -164,7 +164,7 @@ private theorem fixed_project {α : Type} (address : Address) (projection : Cont
 open Silmaril.Languages.Starlark.Lists in
 private theorem fixed_read_index (receiver index : Value) : Fixed (readIndex receiver index) := by
   cases receiver with
-  | scalar | function | moduleObj | builtin | set | stringCodepoints => intro state; rfl
+  | scalar | function | moduleObj | builtin | set | stringCodepoints | bytesElems => intro state; rfl
   | string | rawString | bytes | stringElems | stringElemOrds | range => exact fixed_from_except _
   | list | tuple =>
     apply fixed_bind (fixed_project _ _)

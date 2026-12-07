@@ -40,8 +40,10 @@ inductive BuildsBytes (state : State) : Lists.Value → Outcome Lists.Value → 
   | text {text} : BuildsBytes state (.string text) (.ok (.bytes text.toUTF8.data) state)
   | raw {raw bytes} : TranscodesBytes ⟨⟨raw.bytes⟩, 0⟩ bytes →
       BuildsBytes state (.rawString raw) (.ok (.bytes bytes.toArray) state)
+  | elems {payload out} : ScansBytes bytesSequenceLimit (BytesElems.cursor payload) 0 out →
+      BuildsBytes state (.bytesElems payload) (fromExcept (out.map fun bytes => .bytes bytes.toArray) state)
   | unsupported {source} : source.bytes? = none → source.stringBytes? = none → bytesSequence source = false →
-      BuildsBytes state source (.error (.builtinType .bytesConvert source) state)
+      (∀ payload, source ≠ .bytesElems payload) → BuildsBytes state source (.error (.builtinType .bytesConvert source) state)
   | acquisitionFault {source error} : bytesSequence source = true →
       acquireIterator source state = .error error state → BuildsBytes state source (.error error state)
   | sequence {source guard cursor out} : bytesSequence source = true →

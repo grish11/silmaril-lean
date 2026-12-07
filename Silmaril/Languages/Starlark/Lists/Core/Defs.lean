@@ -210,6 +210,7 @@ inductive Builtin where
   | stringElems (bytes : Array UInt8)
   | stringElemOrds (bytes : Array UInt8)
   | stringCodepoints (ordinal : Bool) (bytes : Array UInt8)
+  | bytesElems (payload : Array UInt8)
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def Builtin.name : Builtin → String
@@ -279,7 +280,7 @@ def Builtin.name : Builtin → String
   | .stringSplit kind _ => kind.name
   | .stringSplitLines _ => "splitlines"
   | .stringStrip kind _ => kind.name
-  | .stringElems _ => "elems"
+  | .stringElems _ | .bytesElems _ => "elems"
   | .stringElemOrds _ => "elem_ords"
   | .stringCodepoints ordinal _ => if ordinal then "codepoint_ords" else "codepoints"
 
@@ -339,6 +340,8 @@ inductive Value where
   | rawString (text : RawString)
   /-- Distinct immutable binary value, even when its payload is valid UTF-8. -/
   | bytes (payload : Array UInt8)
+  /-- Immutable view of raw octets as integers, not an indexable string view. -/
+  | bytesElems (payload : Array UInt8)
   | stringElems (bytes : Array UInt8)
   | stringElemOrds (bytes : Array UInt8)
   | stringCodepoints (ordinal : Bool) (bytes : Array UInt8)
@@ -380,7 +383,7 @@ def Value.address? : Value → Option Address
   | .builtin (.dictPop receiver) | .builtin (.dictPopItem receiver)
   | .builtin (.dictSetDefault receiver) | .builtin (.dictUpdate receiver) => some receiver
   | .scalar _ | .builtin _ | .string _ | .rawString _ | .bytes _ | .stringElems _ | .stringElemOrds _
-  | .stringCodepoints _ _ | .range _ => none
+  | .stringCodepoints _ _ | .bytesElems _ | .range _ => none
 
 def Value.moduleAddress? : Value → Option Address
   | .moduleObj a => some a
@@ -800,7 +803,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
     | some _ => .error (.wrongCellKind address)
   | .bytes payload => .ok [.binary payload]
   | .list _ | .dict _ | .set _ | .range _ | .stringElems _ | .stringElemOrds _
-  | .stringCodepoints _ _ | .moduleObj _ => .error (.unhashableKey value)
+  | .stringCodepoints _ _ | .bytesElems _ | .moduleObj _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
   | .builtin (.setAdd _) | .builtin (.setDiscard _) | .builtin (.setRemove _) | .builtin (.setClear _) | .builtin (.setPop _)
   | .builtin (.setUnion _) | .builtin (.setIntersection _) | .builtin (.setDifference _) | .builtin (.setSymmetricDifference _) | .builtin (.setSuperset _) | .builtin (.setSubset _) | .builtin (.setUpdate _)
@@ -814,7 +817,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .builtin (.stringSplit _ _) | .builtin (.stringSplitLines _) | .builtin (.stringStrip _ _)
   | .builtin (.stringJoin _) | .builtin (.stringFormat _) | .builtin (.stringIsSpace _) | .builtin (.stringCharacter _ _)
   | .builtin (.stringCase _ _) | .builtin (.stringCaseConversion _ _) | .builtin (.stringElems _)
-  | .builtin (.stringElemOrds _) | .builtin (.stringCodepoints _ _) =>
+  | .builtin (.stringElemOrds _) | .builtin (.stringCodepoints _ _) | .builtin (.bytesElems _) =>
     .error (.unhashableKey value)
   | .builtin id => .ok [.builtin id]
   | .string text => .ok [.string text]
@@ -972,6 +975,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .strip kind, .string text => some (.stringStrip kind text)
   | .elems, .string text => some (.stringElems text.toUTF8.data)
   | .elems, .rawString text => some (.stringElems text.bytes)
+  | .elems, .bytes payload => some (.bytesElems payload)
   | .elemOrds, .string text => some (.stringElemOrds text.toUTF8.data)
   | .elemOrds, .rawString text => some (.stringElemOrds text.bytes)
   | .codepoints ordinal, .string text => some (.stringCodepoints ordinal text.toUTF8.data)
@@ -1162,7 +1166,7 @@ def readBytesIndex (bytes : Array UInt8) (index : Value) : Except Error Value :=
 
 def readIndex (receiver index : Value) : Meaning Value :=
   match receiver with
-  | .scalar _ | .function _ | .moduleObj _ | .builtin _ | .set _ | .stringCodepoints _ _ => throw .indexTarget
+  | .scalar _ | .function _ | .moduleObj _ | .builtin _ | .set _ | .stringCodepoints _ _ | .bytesElems _ => throw .indexTarget
   | .bytes bytes => fromExcept (readBytesIndex bytes index)
   | .string text => fromExcept (readStringIndex text.toUTF8.data index)
   | .rawString text => fromExcept (readStringIndex text.bytes index)
@@ -1343,7 +1347,7 @@ def insertDisplayEntry (receiver key value : Value) : Meaning Unit :=
 def writeIndex (receiver index value : Value) : Meaning Unit :=
   match receiver with
   | .scalar _ | .tuple _ | .function _ | .moduleObj _ | .builtin _ | .string _ | .rawString _ | .bytes _
-  | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .range _ | .set _ => throw .assignmentTarget
+  | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .bytesElems _ | .range _ | .set _ => throw .assignmentTarget
   | .list address =>
     updateCell address fun elements => do
       let i ← normalizeIndex elements.length index

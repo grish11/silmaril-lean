@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.BytesElems.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryConstructor.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.IterableRows.Operational.Defs
@@ -76,10 +77,14 @@ inductive Items (id : Builtin) (state : State) :
         (.ok (bytes.toList.map fun byte => .scalar (.int byte.toNat)) state)
   | codepoints {ordinal bytes values} : id ≠ .len → RuneCollects ordinal ⟨⟨bytes⟩, 0⟩ values →
       Items id state (.stringCodepoints ordinal bytes) (.ok values state)
+  | bytesElems {payload result} : id = .list → BytesElems.Collects payload result →
+      Items id state (.bytesElems payload) (fromExcept result state)
+  | bytesElemsUnsupported {payload} : id ≠ .list →
+      Items id state (.bytesElems payload) (.error (.builtinType id (.bytesElems payload)) state)
   | noLength {ordinal bytes} : id = .len →
       Items id state (.stringCodepoints ordinal bytes) (.error (.builtinType id (.stringCodepoints ordinal bytes)) state)
   | invalid {value : Lists.Value} : ¬ IsCollection value → runeView? value = none →
-      Items id state value (.error (.builtinType id value) state)
+      (∀ payload, value ≠ .bytesElems payload) → Items id state value (.error (.builtinType id value) state)
 
 /-- The reached truth tests of one cursor, ending at exhaustion, a decisive item, or an error. -/
 inductive TruthScans (stop : Bool) : Cursor → State → Outcome Lists.Value → Prop where
@@ -503,6 +508,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Invokes state (.stringRender kind) ⟨[value], []⟩ (fromExcept out state)
   | stringJoin {receiver : Array UInt8} {source : Lists.Value} {out : Outcome Lists.Value} :
       StringJoins state receiver source out → Invokes state (.stringJoin receiver) ⟨[source], []⟩ out
+  | bytesElems {payload : Array UInt8} :
+      Invokes state (.bytesElems payload) ⟨[], []⟩ (.ok (.bytesElems payload) state)
   | stringElems {bytes : Array UInt8} :
       Invokes state (.stringElems bytes) ⟨[], []⟩ (.ok (.stringElems bytes) state)
   | stringElemOrds {bytes : Array UInt8} :

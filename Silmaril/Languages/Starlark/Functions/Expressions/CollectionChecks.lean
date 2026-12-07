@@ -809,4 +809,41 @@ private def rangeExpr (args : List Expr) : Expr := .callPos (.atom (.builtin .ra
     check (length (note 1 (integer 9))) (note 2 empty) (.error bad) [1] &&
     check (note 1 huge) (length (note 2 (integer 9))) (.error bad) [1, 2]
 
+-- View creation and bytes rebuilding allocate no collection. Positional and
+-- keyword effects precede arity checks, but a failed lookup skips operands.
+#guard
+  let dest : Binding := ⟨.global, "out"⟩
+  let scratch := Comprehensions.expressionSlot
+  let octets := #[0, 255, 237, 176, 128]
+  let held := Lists.Value.bytes #[99]
+  let seed : Lists.State := {root with iterators := [91, 91], reports := some #[#[0, 255]]}
+  let start := ((seed.allocateSlot dest).write dest held).write scratch held
+  let receiver := note 1 (.atom (.bytes octets))
+  let member := fun operand => Expr.scalarOp (.select .elems) [operand]
+  let view := Expr.callPos (member receiver) []
+  let use := fun id => Expr.callPos (.atom (.builtin id)) [view]
+  let check := fun expression (want : Except Lists.Error Lists.Value) trace extraCells =>
+    let runOne := fun code => run program (.seq setup code) start
+    let finish := fun (s : Lists.State) => observed s trace && decide (
+      s.iterators = start.iterators ∧ s.reports = start.reports ∧ s.slots dest = start.slots dest ∧
+      (s.bindingValue scratch).toOption = some held)
+    let matchValue := fun (s : Lists.State) (v : Lists.Value) => (s.bindingValue dest).toOption == some v
+    match runOne (.assignExpr dest expression), runOne (lower expression dest 5).code, want with
+    | .ok .next direct, .ok .next staged, .ok v =>
+      direct.heap == staged.heap && finish direct && finish staged &&
+        direct.heap.size == start.heap.size + 4 + extraCells && matchValue direct v && matchValue staged v
+    | .error e direct, .error f staged, .error expected =>
+      e == expected && f == expected && direct.heap == staged.heap && finish direct && finish staged &&
+        matchValue direct held && matchValue staged held
+    | _, _, _ => false
+  let bad := Lists.Error.builtinType .len (.scalar (.int 9))
+  check view (.ok (.bytesElems octets)) [1] 0 &&
+    check (use .bytesConvert) (.ok (.bytes octets)) [1] 0 &&
+    check (use .list) (.ok (.list (start.heap.size + 4))) [1] 1 &&
+    check (.call (member receiver) [note 2 (integer 0)] [("tag", note 3 (integer 1))] none none)
+      (.error (.builtinKeyword (.bytesElems octets) "tag")) [1,2,3] 0 &&
+    check (.callPos (member (note 1 (integer 7))) [note 2 (integer 0)])
+      (.error (.missingAttribute (.scalar (.int 7)) "elems")) [1] 0 &&
+    check (.callPos (member receiver) [length (note 2 (integer 9)), note 3 (integer 0)]) (.error bad) [1,2] 0
+
 end Silmaril.Languages.Starlark.Functions.Lowering

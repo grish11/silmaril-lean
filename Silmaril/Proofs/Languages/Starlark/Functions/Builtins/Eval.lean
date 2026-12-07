@@ -6,6 +6,7 @@ import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.IntConversion.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.BytesConstruction.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.BytesElems.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.StringHash.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Ordinal.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Fail.Thms
@@ -105,8 +106,10 @@ private theorem items_eq_of_reads {id : Builtin} {state : State}
     rw [items, ite_eq_right notLen, (runeCollects_iff ..).mp collected]
     rfl
   | noLength isLen => simp only [items, ite_eq_left isLen]; rfl
-  | invalid _ view =>
-    cases value <;> simp_all [IsCollection, runeView?] <;> rfl
+  | bytesElems isList rows => subst id; rw [items, ite_eq_left rfl, (BytesElems.collects_iff ..).mp rows]
+  | bytesElemsUnsupported notList => simp only [items, ite_eq_right notList]; rfl
+  | invalid _ view notElems =>
+    cases value <;> first | exact (notElems _ rfl).elim | (simp_all [IsCollection, runeView?] <;> rfl)
 
 private theorem reads_items (id : Builtin) (state : State) (value : Value) :
     Items id state value (items id value state) := by
@@ -123,7 +126,14 @@ private theorem reads_items (id : Builtin) (state : State) (value : Value) :
     · have ran : Items id state (.stringCodepoints ordinal bytes) _ :=
         .codepoints isLen ((runeCollects_iff ..).mpr rfl)
       exact items_eq_of_reads ran ▸ ran
-  | scalar | string | rawString | bytes | builtin | function | moduleObj | set => exact .invalid (by simp [IsCollection]) rfl
+  | bytesElems payload =>
+    by_cases isList : id = .list
+    · have ran := Items.bytesElems (state := state) isList ((BytesElems.collects_iff payload _).mpr rfl)
+      exact items_eq_of_reads ran ▸ ran
+    · have ran : Items id state (.bytesElems payload) _ := .bytesElemsUnsupported isList
+      exact items_eq_of_reads ran ▸ ran
+  | scalar | string | rawString | bytes | builtin | function | moduleObj | set =>
+    exact .invalid (by simp [IsCollection]) rfl (by intro _ eq; cases eq)
 
 theorem truthCursor_eq_of_scans {stop : Bool} {cursor : Cursor} {state : State} {out : Outcome Value}
     (scan : TruthScans stop cursor state out) : truthCursor stop cursor state = out := by
@@ -514,6 +524,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | stringSplit => exact .stringSplitDefault ((stringSplits_iff_stringSplitAt ..).mpr rfl)
       | stringSplitLines => exact .stringSplitLinesDefault ((stringSplitLines_iff_stringSplitLinesAt ..).mpr rfl)
       | stringStrip => exact .stringStripDefault ((stringStrips_iff_stringStripAt ..).mpr rfl)
+      | bytesElems => exact .bytesElems
       | stringElems => exact .stringElems
       | stringElemOrds => exact .stringElemOrds
       | stringCodepoints => exact .stringCodepoints
@@ -684,7 +695,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | stringRemoveAffix =>
           exact .stringRemoveAffix ((stringAffixRemovals_iff_stringRemoveAffixAt ..).mpr rfl)
         | setClear | setPop | listClear | dictClear | dictPopItem | dictSnapshot | stringIsSpace | stringCharacter
-        | stringCase | stringCaseConversion | stringElems | stringElemOrds | stringCodepoints =>
+        | stringCase | stringCaseConversion | stringElems | stringElemOrds | stringCodepoints | bytesElems =>
           exact .unaryExtra rfl
         | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
         | dictPop => exact .dictPop ((dictPops_iff_popAt ..).mpr rfl)
@@ -707,7 +718,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           | bytes => exact .lenBytes
           | stringElems => exact .lenStringElems
           | stringElemOrds => exact .lenStringElemOrds
-          | scalar | list | tuple | dict | function | moduleObj | builtin | set | stringCodepoints =>
+          | scalar | list | tuple | dict | function | moduleObj | builtin | set | stringCodepoints | bytesElems =>
             change Invokes state .len ⟨[_], []⟩ (((countValue ∘ List.length) <$> items .len _) state)
             rw [runMap]
             exact .lenCollection (by intro _ equality; cases equality)

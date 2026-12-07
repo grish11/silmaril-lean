@@ -79,6 +79,8 @@ inductive Pair where
 def Pair.ofValues : Value → Value → Pair
   | .moduleObj a, .moduleObj b => .moduleIdentities a b
   | .moduleObj _, _ | _, .moduleObj _ => .different
+  | .bytesElems a, .bytesElems b => .byteStrings a b
+  | .bytesElems _, _ | _, .bytesElems _ => .different
   | .bytes _, _ | _, .bytes _ => .unsupported
   | .scalar a, .scalar b => .scalars a b
   | .string a, .string b => .strings a b

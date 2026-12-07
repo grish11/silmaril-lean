@@ -63,6 +63,7 @@ def typeName : Lists.Value → String
   | .string _ | .rawString _ => "string"
   | .bytes _ => "bytes"
   | .stringElems _ | .stringElemOrds _ => "string.elems"
+  | .bytesElems _ => "bytes.elems"
   | .stringCodepoints _ _ => "string.codepoints"
   | .range _ => "range"
   | .list _ => "list"
@@ -80,14 +81,14 @@ def minArity : Builtin → Nat
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ | .extremum _ | .intConvert | .bytesConvert | .hash | .ord | .host .report | .host .freeze | .host .makeModule => 1
   | .bool | .list | .tuple | .dict | .zip | .set | .fail | .floatConvert | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
-  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .host .catchError | .host .matches => 0
+  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .bytesElems _ | .host .catchError | .host .matches => 0
   | .listInsert _ | .stringReplace _ | .host .floatEq => 2
 
 /-- Bounds for fixed-arity checks; variadic `zip`, `min`, `max` and `fail` do not use a maximum. -/
 def maxArity : Builtin → Nat
   | .range | .sorted | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
   | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
-  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ => 0
+  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .bytesElems _ => 0
   | .enumerate | .intConvert | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _
   | .host .floatEq | .host .matches => 2
   | _ => 1
@@ -125,6 +126,8 @@ def items (id : Builtin) : Lists.Value → Meaning (List Lists.Value)
   | .range span => pure (Cursor.ofRange span).collect
   | .stringElems bytes => pure (stringElemsValues bytes)
   | .stringElemOrds bytes => pure (Cursor.stringElemOrds bytes 0).collect
+  | value@(.bytesElems payload) =>
+    if id = .list then fromExcept (BytesElems.listItems payload) else throw (.builtinType id value)
   | value@(.stringCodepoints ordinal bytes) =>
     if id = .len then throw (.builtinType id value) else pure ((⟨⟨bytes⟩, 0⟩ : RuneCursor).collect ordinal)
   | value => throw (.builtinType id value)
@@ -323,7 +326,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | id@(.dictPopItem _), _ | id@(.dictSnapshot _ _), _ | id@(.stringReplace _), _
   | id@(.stringIsSpace _), _ | id@(.stringCharacter _ _), _
   | id@(.stringCase _ _), _ | id@(.stringCaseConversion _ _), _
-  | id@(.stringElems _), _ | id@(.stringElemOrds _), _
+  | id@(.stringElems _), _ | id@(.stringElemOrds _), _ | id@(.bytesElems _), _
   | id@(.stringCodepoints _ _), _ | id@(.host .floatEq), _ => throw (arityError id 1)
 
 /-- Apply a built-in callable to expanded arguments. Dictionary construction
@@ -378,6 +381,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .stringSplit kind receiver => stringSplitAt kind receiver none none
     | .stringSplitLines receiver => stringSplitLinesAt receiver none
     | .stringStrip kind receiver => stringStripAt kind receiver none
+    | .bytesElems payload => pure (.bytesElems payload)
     | .stringElems bytes => pure (.stringElems bytes)
     | .stringElemOrds bytes => pure (.stringElemOrds bytes)
     | .stringCodepoints ordinal bytes => pure (.stringCodepoints ordinal bytes)

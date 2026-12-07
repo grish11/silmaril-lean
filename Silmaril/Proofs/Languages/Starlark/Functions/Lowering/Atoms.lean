@@ -99,7 +99,7 @@ private theorem readSequenceAction (values : List Value) (index : Value) :
 
 theorem indexAction (receiver index : Value) : FrameAction (readIndex receiver index) := by
   cases receiver with
-  | scalar | builtin | function | moduleObj | set | stringCodepoints => exact actionThrow _
+  | scalar | builtin | function | moduleObj | set | stringCodepoints | bytesElems => exact actionThrow _
   | string | rawString | bytes | stringElems | stringElemOrds | range => exact actionExcept _
   | list => exact actionBind (actionList _) (readSequenceAction · index)
   | tuple => exact actionBind (actionTuple _) (readSequenceAction · index)
