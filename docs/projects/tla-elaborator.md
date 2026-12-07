@@ -120,20 +120,94 @@ The elaborator uses the solver for admission:
    parameter lists, the definition is still refused with
    `definition with more than 8 parameters`.
 
-The inference pass is not proved complete for the elaborator. It only proposes a
-sorting, and admission always elaborates the body. So the inference can only
-refuse a body with more than 8 parameters that some other sorting would accept.
-It cannot admit a body that elaboration rejects. This is not a general TLA+
-typing: there are only two scalar sorts, and the inference does not follow calls.
+The pass only proposes a sorting, and admission always elaborates the body. So
+the inference can only refuse a body with more than 8 parameters that some other
+sorting would accept. It cannot admit a body that elaboration rejects. This is not
+a general TLA+ typing: there are only two scalar sorts, and the inference does not
+follow calls.
+
+#### Verified scalar inference
+
+Scalar positions go through a verified core,
+[`SortInference`](../../Silmaril/Logic/Temporal/TLA/SortInference/Defs.lean),
+which does not depend on the elaborator either. Its expressions are generic in
+the sort type: `param i`, `known s` (a literal, rigid typed identifier, variable
+or nullary scalar definition), `stop` (a position that cannot be sorted),
+operators with fixed operand and result sorts (`unary`, `binary`), `eq`, `ite`,
+and `after first rest` (`rest`, where `first` must also be sorted).
+
+- **Reference:** the inductive judgment `HasSort assignment e s`: under the
+  assignment of sorts to parameters, `e` has sort `s`. `stop` has no rule.
+- **Generator:** `generate e` walks `e` once, left to right, and emits `fixed`
+  and `same` constraints, with a term for `e`'s sort. It stops on a clash of
+  known sorts or at a `stop`.
+- **Proofs** ([Thms](../../Silmaril/Logic/Temporal/TLA/SortInference/Thms.lean)),
+  for every assignment whose length covers `e`'s parameters (`e.Scoped`):
+  - `constraints_preserve`: if `e` has sort `s`, every constraint holds and the
+    returned term denotes `s`;
+  - `constraints_reflect`: if every constraint holds, `e` has the sort the term
+    denotes;
+  - `constraints_error`: if generation stops, `e` has no sort under any assignment;
+  - `generate_run_ok`/`generate_run_error`: the same, after earlier constraints,
+    which is how the elaborator accumulates several positions;
+  - `mem_admissible_constraints`: the constraints' `admissible` assignments are
+    exactly the enumerated assignments under which `e` has a sort; so
+    `solveExpr_sound` and `solveExpr_complete` follow from the solver's laws;
+  - `hasSort_unique`: a sort is unique.
+- **Audit:** [Examples](../../Silmaril/Logic/Temporal/TLA/SortInference/Examples.lean)
+  checks, by kernel reduction and by the laws above, parameters shared through
+  nested `IF`/`=`/`/\` (exactly one of 32 assignments sorts the expression), a
+  conflicting candidate refuted by preservation for every assignment, both stop
+  reasons, and runs a transitive axiom audit.
+
+The elaborator's inference for a scalar position is, by definition,
+`SortInference.generate` on a projection `projectExpr` of the surface expression.
+The projection resolves names (rigid `\E` binders, then parameters by position,
+then the definition scope), maps each operator spelling to its operand and result
+sorts, drops primes, turns `\E x \in {literals}: body` into a Boolean `unary`
+over `body`, and junction lists into `after` chains. An unknown infix operator
+becomes `after left (after right stop)`, and every other form a `stop` at its
+own position, so generation visits positions in the same order as the #9348 pass.
+
+**Conservativity.** The refactor keeps the old constraint lists, their order and
+the reported stop. All existing elaborator examples pass unchanged. A
+differential harness (kept outside this repository) compared the old and new
+passes on all 1,248,432 surface expressions of a two-level closure over
+parameters, `TRUE`, numerals, unknown names and binders under `-`, `~`, prime,
+both `\E` forms, empty and singleton junctions, `=`, `+`, `<`, `/\`, an unknown
+operator, junction lists and `IF`: equal results everywhere (51,445
+successes, 313,531 conflicts, the rest outside). Replacing the unknown-operator
+projection by a bare `stop` makes 28,680 of them differ.
+
+**Gaps.** What is proved is the bridge from the projection to its constraints.
+Not proved, and documented here instead:
+
+- *Projection against native elaboration.* There is no theorem that a body that
+  `elabExpr` accepts at sorting `σ` with sort `s` has `HasSort σ (projectExpr …) s`.
+  The elaborator's checked types, scopes and `elabExpr` are module-private,
+  and its names are resolved through weakened scopes. Admission does not need
+  it: it always elaborates the body.
+- *Scoping.* `projectExpr` yields `param i` only for `i` returned by
+  `parameters.idxOf?`, so its result is scoped by `parameters.length`; this is
+  by construction, not a stated theorem.
+- *Definition level.* `[][A]_e`, `WF`/`SF`, top-level and temporal
+  conjunctions and observation tuples are handled by an unverified pass above
+  the core. It calls the core for each scalar position (`A`, the observation
+  components, scalar conjuncts). A body that is only a scalar expression other
+  than a conjunction or a name goes entirely through the core.
+- Calls to parameterized definitions, `LET`, `CHOOSE` and other forms stay
+  outside the fragment; there are still only two scalar sorts.
 
 Calls are unchanged: each call elaborates the body at its actuals' meanings,
 whatever the number of parameters. The examples under "More than `maxParameters`
 parameters" check a
-10-parameter definition (8 `Int`, 2 `Bool` linked by `=`) at its calls, and a
-12-parameter one with free parameters. Their mismatch controls cover:
+10-parameter definition (8 `Int`, 2 `Bool` linked by `=`) at its calls, a
+10-parameter one whose sorts are shared through nested `IF` and `=` (the surface
+form of the core's `nested` regression), and a 12-parameter one with free
+parameters. Their mismatch controls cover:
 - at a call: a wrong-sort actual and a wrong arity;
 - at a declaration: a parameter used at both sorts, directly and through `=`, and
-  a body with no sorting;
+  a body with no sorting, and a conflicting candidate through `IF` and `=`;
 - refusals that keep the old diagnostic: malformed parameter lists and a body
   outside the fragment.
 

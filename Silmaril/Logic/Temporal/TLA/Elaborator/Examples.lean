@@ -273,6 +273,24 @@ example : observe (check [wide, defn "init" (ref "TRUE"),
 example : (check [param "loose" ["b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "b10", "b11", "b12"]
       (bin "=" (ref "b1") (ref "b12")), defn "P" (call "loose" (zeros 12))]).toOption.isSome := by decide
 
+-- Sorts shared through nested expressions (the projection of `SortInference.Examples.nested`
+-- onto parameters `g`, `h`, `a1`, `a2`, `a3`): `h` is Boolean as a conjunct, `g` meets it
+-- inside the test and in the `ELSE` branch, and `a2` meets `a3` only through `a2 = a3`.
+private def nested : ModuleUnit :=
+  param "nested" wideParameters (.ifThenElse (bin "=" (ref "g") (bin "/\\" (ref "h") (bin "<" (ref "a1") (nat 0))))
+    (bin "/\\" (bin "=" (ref "a2") (ref "a3")) (bin "<" (bin "+" (ref "a3") (nat 1)) (nat 0)))
+    (bin "=" (ref "h") (ref "g")))
+example : (check [nested, defn "P" (call "nested" (zeros 8 ++ [ref "TRUE", ref "FALSE"]))]).toOption.isSome := by
+  decide
+example : diagnostic (check [nested, defn "P" (call "nested" (zeros 8 ++ [nat 0, ref "FALSE"]))]) =
+    some (.inDefinition "P" (.inDefinition "nested" (.typeMismatch .int .bool))) := by decide
+-- A conflicting candidate (`SortInference.Examples.conflicting`): `a1` meets the integer
+-- `h` in the test and is Boolean as the `ELSE` branch. No sorting exists; the all-`Int`
+-- error is reported.
+example : diagnostic (check [param "bad" wideParameters
+      (.ifThenElse (bin "=" (ref "a1") (ref "h")) (bin "<" (ref "h") (nat 0)) (ref "a1"))]) =
+    some (.inDefinition "bad" (.typeMismatch .bool .int)) := by decide
+
 -- Mismatch controls. At the call: a wrong-sort actual, and a wrong arity.
 example : diagnostic (check [wide, defn "P" (wideCall (zeros 8) (ref "TRUE") (nat 0))]) =
     some (.inDefinition "P" (.inDefinition "wide" (.typeMismatch .bool .int))) := by decide
