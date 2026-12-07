@@ -270,6 +270,33 @@ example : ∃ final,
     destination (global_visible "out")
   exact ⟨final, ran, related, StateMatch.bindingValue_eq related (global_visible "out")⟩
 
+private def extremumInput : State := { input with iterators := [99, 99] }
+private def extremumFirst : State := marked extremumInput [1]
+private def extremumReached : State := marked extremumInput [1, 2]
+private def badExtremum : Expr :=
+  .call (.atom (.builtin (.extremum .minimum))) [.atom (mark 1)] [("keg", .atom (mark 2))] none none
+
+-- `None` here is not iterable, but the reached keyword fault wins. Both
+-- operand writes have already happened; no iterator or callback was entered.
+private theorem badExtremum_runs :
+    Evaluates #[] [] extremumInput badExtremum
+      (.error (.extremumUnexpectedKeyword .minimum "keg") extremumReached) := by
+  have first := mark_eval extremumInput 1 rfl
+  have second := mark_eval extremumFirst 2 rfl
+  refine .call (t := extremumReached) (values := [.builtin (.extremum .minimum), .scalar .none, .scalar .none]) ?_ ?_
+  · exact .cons (.atom (.builtin _) .builtin) (.cons (.atom (mark_safe 1) first)
+      (.cons (.atom (mark_safe 2) second) .empty))
+  · exact .expanded (.success (keys := []) (values := []) rfl .empty)
+      (.builtin rfl (.primitive (by decide) rfl rfl (.extremum (.invalid rfl))))
+
+example : ∃ final,
+    denoteBody #[] [] (lower badExtremum destination).code extremumInput =
+      .error (.extremumUnexpectedKeyword .minimum "keg") final ∧
+    StateMatch 0 extremumReached final ∧ final.bindingValue destination = .ok (.scalar (.int 7)) := by
+  obtain ⟨final, ran, related⟩ := lower_preserves badExtremum_runs (by intro _; rfl)
+    destination (global_visible "out")
+  exact ⟨final, ran, related, StateMatch.bindingValue_eq related (global_visible "out")⟩
+
 private def spanName : Binding := ⟨.global, "span"⟩
 private def span : Lists.RangeValue := ⟨9, 8, -1, by decide⟩
 private def spanInput : State := input.write spanName (.range span)

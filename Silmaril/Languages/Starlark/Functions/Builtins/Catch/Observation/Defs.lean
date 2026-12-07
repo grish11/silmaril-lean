@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Keyword.Defs
 
 @[expose] public section
 
@@ -57,6 +58,7 @@ def errorBytes? : Error → Option (Array UInt8)
   | .bytesMembershipRange value =>
     some s!"int in bytes: {value} out of range (want value in unsigned 8-bit range)".toUTF8.data
   | .ordBytesLength bytes => some s!"ord: bytes has length {bytes}, want 1".toUTF8.data
+  | .extremumUnexpectedKeyword kind name => ExtremumKeyword.display kind name
   | .namedMissingArguments name [parameter] =>
     some s!"function {name} missing 1 argument ({parameter})".toUTF8.data
   | .namedMissingArguments name (first :: second :: rest) =>
