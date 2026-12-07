@@ -18,6 +18,28 @@ encoded by an imported-reachable state. The converse, `reachable_iff`, and
 `Agreement.bracket` adds whole-state stuttering on both sides when the
 observation determines the kernel state and the encoding is injective;
 `reachable_stutter` says stuttering adds no reachable states.
+
+## Behaviors
+
+For infinite behaviors of `Init /\ [][Next]_e` (`TLA.Formula.Sat` at time
+`0`, over the whole kernel state space):
+
+* `Agreement.sat_map_iff`: with `ObservationAgreement`, the encoding of a
+  reference behavior satisfies the imported formula iff the reference
+  behavior satisfies `Init /\ [][Next]_view`. No closure is needed.
+* `Agreement.sat_iff`: adding `BracketClosed`, the kernel behaviors satisfying
+  the imported formula are exactly the encodings of reference behaviors;
+  `sat_iff_existsUnique` adds that an injective encoding lifts them uniquely,
+  and `refines_enc`/`refines_decode` state both directions as
+  `General.Refines`.
+* `Agreement.sat_iff_full`: for an observation that determines the kernel
+  state, `ObservationAgreement` (with `view := id`) and `BracketClosed` follow
+  from injectivity and `Closed`. For a partial observation they must be
+  proved: closure of the raw step does not cover stuttering moves.
+* `AngleAgreement.weakFair_map_iff`/`strongFair_map_iff` transport `WF`/`SF`
+  of an auxiliary action along encoded behaviors. `AngleAgreement.of_closed`
+  derives agreement of enabledness from agreement of angle steps between
+  encoded states together with closure of those angle steps.
 -/
 
 public section
@@ -97,6 +119,136 @@ theorem Closed.bracket {X : Type} [DecidableEq X] (closed : Closed ρ initial st
     (observe : StateExpr Γ X) (full : ∀ ⦃σ τ⦄, observe ρ σ = observe ρ τ → σ = τ) :
     Closed ρ initial (step.bracket observe) enc :=
   Encoding.closed_bracket closed observe full
+
+/-! ## Behaviors of `Init /\ [][Next]_e` -/
+
+section Behaviors
+
+variable {X V : Type} {observe : StateExpr Γ X} {view : S → V}
+
+/-- The encoding of a reference behavior satisfies the imported
+`Init /\ [][Next]_observe` iff the reference behavior satisfies
+`Init /\ [][Next]_view`. -/
+theorem Agreement.sat_map_iff (h : Agreement ρ initial step enc init next)
+    (hobs : ObservationAgreement ρ observe enc view) (τ : Behavior S) :
+    (Formula.conj (.state (initial.toStatePred.eval ρ))
+        (.alwaysBracket (step.toAction ρ) (observe ρ))).Sat (τ.map enc) ↔
+      (Formula.conj (.state init) (.alwaysBracket next view)).Sat τ :=
+  Encoding.sat_map_iff h hobs τ
+
+/-- Every kernel behavior of the imported formula stays on encoded states. -/
+theorem BracketClosed.encoded (closed : BracketClosed ρ initial step observe enc)
+    {σ : Behavior (State Γ)}
+    (hσ : (Formula.conj (.state (initial.toStatePred.eval ρ))
+        (.alwaysBracket (step.toAction ρ) (observe ρ))).Sat σ) (j : Nat) :
+    ∃ s, enc s = σ j :=
+  Encoding.encoded_of_sat closed hσ j
+
+/-- The kernel behaviors of the imported `Init /\ [][Next]_observe` are
+exactly the encodings of reference behaviors of `Init /\ [][Next]_view`. -/
+theorem Agreement.sat_iff (h : Agreement ρ initial step enc init next)
+    (hobs : ObservationAgreement ρ observe enc view)
+    (closed : BracketClosed ρ initial step observe enc) (σ : Behavior (State Γ)) :
+    (Formula.conj (.state (initial.toStatePred.eval ρ))
+        (.alwaysBracket (step.toAction ρ) (observe ρ))).Sat σ ↔
+      ∃ τ : Behavior S, τ.map enc = σ ∧
+        (Formula.conj (.state init) (.alwaysBracket next view)).Sat τ :=
+  Encoding.sat_iff h hobs closed σ
+
+/-- Through an injective encoding the reference behavior is unique: it is
+the only behavior whose encoding is `σ`. -/
+theorem Agreement.sat_iff_existsUnique (h : Agreement ρ initial step enc init next)
+    (hobs : ObservationAgreement ρ observe enc view)
+    (closed : BracketClosed ρ initial step observe enc) (injective : Function.Injective enc)
+    (σ : Behavior (State Γ)) :
+    (Formula.conj (.state (initial.toStatePred.eval ρ))
+        (.alwaysBracket (step.toAction ρ) (observe ρ))).Sat σ ↔
+      ∃ τ : Behavior S, (τ.map enc = σ ∧
+        (Formula.conj (.state init) (.alwaysBracket next view)).Sat τ) ∧
+        ∀ τ' : Behavior S, τ'.map enc = σ → τ' = τ :=
+  Encoding.sat_iff_existsUnique h hobs closed injective σ
+
+/-- Encoding refines reference behaviors into imported behaviors. -/
+theorem Agreement.refines_enc (h : Agreement ρ initial step enc init next)
+    (hobs : ObservationAgreement ρ observe enc view) :
+    General.Refines (Formula.conj (.state init) (.alwaysBracket next view)).Sat enc
+      (Formula.conj (.state (initial.toStatePred.eval ρ))
+        (.alwaysBracket (step.toAction ρ) (observe ρ))).Sat :=
+  fun τ hτ => (h.sat_map_iff hobs τ).2 hτ
+
+/-- A left inverse of the encoding refines imported behaviors into reference
+behaviors. This direction needs `BracketClosed`. -/
+theorem Agreement.refines_decode (h : Agreement ρ initial step enc init next)
+    (hobs : ObservationAgreement ρ observe enc view)
+    (closed : BracketClosed ρ initial step observe enc) {decode : State Γ → S}
+    (left : ∀ s, decode (enc s) = s) :
+    General.Refines (Formula.conj (.state (initial.toStatePred.eval ρ))
+        (.alwaysBracket (step.toAction ρ) (observe ρ))).Sat decode
+      (Formula.conj (.state init) (.alwaysBracket next view)).Sat :=
+  Encoding.refines_decode h hobs closed left
+
+/-- An observation that determines the kernel state, through an injective
+encoding, changes exactly when the reference state changes. -/
+theorem ObservationAgreement.of_full (injective : Function.Injective enc)
+    (full : ∀ ⦃σ τ⦄, observe ρ σ = observe ρ τ → σ = τ) :
+    ObservationAgreement ρ observe enc (id : S → S) :=
+  Encoding.observationAgreement_full injective full
+
+/-- For an observation that determines the kernel state, closure of the raw
+step gives closure of the bracket. A partial observation needs
+`BracketClosed` directly. -/
+theorem Closed.bracketClosed (closed : Closed ρ initial step enc)
+    (full : ∀ ⦃σ τ⦄, observe ρ σ = observe ρ τ → σ = τ) :
+    BracketClosed ρ initial step observe enc :=
+  Encoding.bracketClosed_full closed full
+
+/-- The full-observation specialization: from `Agreement`, `Closed` and an
+injective encoding, the imported `Init /\ [][Next]_observe` has exactly the
+encodings of reference behaviors of `Init /\ [][Next]_id`, whose bracket is
+the reference step or whole-state stuttering. -/
+theorem Agreement.sat_iff_full (h : Agreement ρ initial step enc init next)
+    (closed : Closed ρ initial step enc) (injective : Function.Injective enc)
+    (full : ∀ ⦃σ τ⦄, observe ρ σ = observe ρ τ → σ = τ) (σ : Behavior (State Γ)) :
+    (Formula.conj (.state (initial.toStatePred.eval ρ))
+        (.alwaysBracket (step.toAction ρ) (observe ρ))).Sat σ ↔
+      ∃ τ : Behavior S, τ.map enc = σ ∧
+        (Formula.conj (.state init) (.alwaysBracket next (id : S → S))).Sat τ :=
+  h.sat_iff (.of_full injective full) (closed.bracketClosed full) σ
+
+end Behaviors
+
+/-! ## Fairness of an auxiliary action -/
+
+section Fairness
+
+variable {X V : Type} {A : StepPredicate Γ} {observe : StateExpr Γ X} {a : TLA.Action S}
+  {view : S → V}
+
+/-- Enabledness agrees once every `⟨A⟩_observe` successor of an encoded state
+is encoded. Without that closure, a kernel witness may be unencoded. -/
+theorem AngleAgreement.of_closed
+    (angle_iff : ∀ s t, (A.toAction ρ).angle (observe ρ) (enc s) (enc t) ↔ a.angle view s t)
+    (closed : ∀ s τ, (A.toAction ρ).angle (observe ρ) (enc s) τ → ∃ t, enc t = τ) :
+    AngleAgreement ρ A observe enc a view :=
+  Encoding.angleAgreement_of_closed angle_iff closed
+
+/-- `WF` of the imported action along an encoded behavior is `WF` of the
+reference action along the reference behavior. -/
+theorem AngleAgreement.weakFair_map_iff (h : AngleAgreement ρ A observe enc a view)
+    (τ : Behavior S) :
+    (Formula.weakFair (A.toAction ρ) (observe ρ)).Sat (τ.map enc) ↔
+      (Formula.weakFair a view).Sat τ :=
+  Encoding.weakFair_map_iff h τ
+
+/-- `SF` of the imported action along an encoded behavior is `SF` of the
+reference action along the reference behavior. -/
+theorem AngleAgreement.strongFair_map_iff (h : AngleAgreement ρ A observe enc a view)
+    (τ : Behavior S) :
+    (Formula.strongFair (A.toAction ρ) (observe ρ)).Sat (τ.map enc) ↔
+      (Formula.strongFair a view).Sat τ :=
+  Encoding.strongFair_map_iff h τ
+
+end Fairness
 
 end Kernel
 
