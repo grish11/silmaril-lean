@@ -55,7 +55,7 @@ def truth : Value → Meaning Bool
   | .string text => pure (!text.isEmpty)
   | .bytes payload => pure (!payload.isEmpty)
   | .rawString text => pure (!text.bytes.isEmpty)
-  | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ => pure true
+  | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .bytesElems _ => pure true
   | .range span => pure (span.length != 0)
   | .list address => (fun elements => !elements.isEmpty) <$> listElements address
   | .tuple address => (fun elements => !elements.isEmpty) <$> tupleElements address
@@ -64,7 +64,7 @@ def truth : Value → Meaning Bool
 
 def iterationSource : Value → Meaning (Address × List Value)
   | .scalar _ | .function _ | .moduleObj _ | .builtin _ | .string _ | .rawString _ | .bytes _
-  | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .range _ | .set _ => throw .notIterable
+  | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .bytesElems _ | .range _ | .set _ => throw .notIterable
   | .list address => (fun elements => (address, elements)) <$> listElements address
   | .tuple address => (fun elements => (address, elements)) <$> tupleElements address
   | .dict address => (fun entries => (address, entries.map Entry.key)) <$> dictEntries address
