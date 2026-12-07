@@ -114,7 +114,7 @@ theorem eq_freeze_of_freezes {heap after : Heap} {roots : List Address}
 theorem keyOf_freeze (state : State) (roots : List Value) (value : Value) :
     (state.freeze roots mode).keyOf value = state.keyOf value := by
   cases value with
-  | scalar | list | dict | set | function | moduleObj | string | rawString | bytes | stringElems | stringElemOrds | stringCodepoints | range => rfl
+  | scalar | list | dict | set | function | moduleObj | string | rawString | bytes | stringElems | stringElemOrds | stringCodepoints | bytesElems | range => rfl
   | builtin id => cases id <;> rfl
   | tuple address =>
     let rootAddresses := roots.filterMap Value.address?

@@ -126,6 +126,8 @@ def items (id : Builtin) : Lists.Value → Meaning (List Lists.Value)
   | .range span => pure (Cursor.ofRange span).collect
   | .stringElems bytes => pure (stringElemsValues bytes)
   | .stringElemOrds bytes => pure (Cursor.stringElemOrds bytes 0).collect
+  | value@(.bytesElems payload) =>
+    if id = .list then fromExcept (BytesElems.listItems payload) else throw (.builtinType id value)
   | value@(.stringCodepoints ordinal bytes) =>
     if id = .len then throw (.builtinType id value) else pure ((⟨⟨bytes⟩, 0⟩ : RuneCursor).collect ordinal)
   | value => throw (.builtinType id value)

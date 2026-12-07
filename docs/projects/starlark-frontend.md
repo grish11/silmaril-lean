@@ -425,15 +425,20 @@ concatenation and lexical bytes augmentation. The original `assert.fails`
 callbacks at `139:22` (`[4416,4429)`) and `140:22` (`[4491,4504)`) now also
 complete, using the typed mixed-addition diagnostic for each orientation.
 Both original [bytes repetition assertions](starlark-lists.md#direct-bytes-repetition)
-then pass at `143:11` (`[4579,4590)`) and `144:11` (`[4628,4639)`). The first
-fault is the missing member `hello.elems` at `147:16` (`[4743,4754)`), before
-calling it. Only the producer has published and no reports have been emitted.
-Pinned Go's genuine stock run succeeds; Lean has not completed it.
+then pass at `143:11` (`[4579,4590)`) and `144:11` (`[4628,4639)`). Both
+routes continue through the original [bytes view assertions](starlark-builtins.md#bound-bytes-elems-view)
+at lines 147–153, including the lookup at `147:16` (`[4743,4754)`) and the
+`bytes(hello.elems())` round trip. The next failure is `.assignmentTarget`
+from the indexed store in the final callback (line 157), propagated out of
+`assert.fails` at `159:1` (`[5250,5304)`). Each route retains 246 heap cells,
+only the producer in its cache, and an empty report sink.
 
 All twelve Go pattern/message pairs are admitted by the checked regexp
-grammar. Both stock Lean routes execute the first eleven original callback
-assertions. The item-assignment callback is not reached and still lacks a
-projection in its separate wrapper. Bracketed defaults remain separate.
+grammar. The final Lean callback is now reached, but `catch` has no
+projection for this assignment fault, so its match is not reached. Pinned
+Go reports `bytes value does not support item assignment` to the harness
+and completes the stock file. Lean has not completed it. Bracketed defaults
+remain separate.
 
 ## Module initialization
 

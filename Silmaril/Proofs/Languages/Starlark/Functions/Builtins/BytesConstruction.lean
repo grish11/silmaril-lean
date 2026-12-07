@@ -135,7 +135,10 @@ private theorem buildsSound {state source out} (ran : BuildsBytes state source o
   cases ran with
   | binary | text => rfl
   | raw read => rw [bytesAt, (transcodesBytes_iff ..).mp read]; rfl
-  | unsupported notBinary notText notSequence =>
+  | elems walk =>
+    simp only [bytesAt, bytesFromCursor, (scansBytes_iff ..).mp walk]
+    cases ‹Except Error (List UInt8)› <;> rfl
+  | unsupported notBinary notText notSequence notElems =>
     cases source <;> simp_all [bytesAt, bytesSequence, Value.bytes?, Value.stringBytes?] <;> rfl
   | acquisitionFault admits acquire => simp [sequenceProcedure _ admits, bind, EStateM.bind, acquire]
   | sequence admits acquire walk =>
@@ -162,17 +165,22 @@ private theorem buildsRun (state : State) (source : Value) : BuildsBytes state s
       exact (buildsSound ran).symm ▸ ran
   · have notSequence : bytesSequence source = false := by
       cases h : bytesSequence source <;> simp_all
-    have reject (noBinary : source.bytes? = none) (noText : source.stringBytes? = none) :=
-      BuildsBytes.unsupported (state := state) noBinary noText notSequence
+    have reject (noBinary : source.bytes? = none) (noText : source.stringBytes? = none)
+        (notElems : ∀ payload, source ≠ .bytesElems payload) :=
+      BuildsBytes.unsupported (state := state) noBinary noText notSequence notElems
     cases source with
     | string => exact .text
     | bytes => exact .binary
+    | bytesElems payload =>
+      obtain ⟨_, walk⟩ := scanRuns bytesSequenceLimit (BytesElems.cursor payload) 0
+      have ran := BuildsBytes.elems (state := state) walk
+      exact (buildsSound ran).symm ▸ ran
     | rawString raw =>
       obtain ⟨_, walked⟩ := transcodeRuns ⟨⟨raw.bytes⟩, 0⟩
       have ran := BuildsBytes.raw (state := state) walked
       exact (buildsSound ran).symm ▸ ran
     | list | tuple => simp [bytesSequence] at admitted
-    | _ => have ran := reject rfl rfl; exact (buildsSound ran).symm ▸ ran
+    | _ => have ran := reject rfl rfl (by intro _ eq; cases eq); exact (buildsSound ran).symm ▸ ran
 
 theorem buildsBytes_iff (state : State) (source : Value) (out : Outcome Value) :
     BuildsBytes state source out ↔ bytesAt source state = out :=
@@ -208,7 +216,7 @@ theorem bytesCall_state (state : State) (actual : Actual) : finishState (bytesCa
     | build ran =>
       cases ran with
       | binary | text | raw | unsupported | acquisitionFault => rfl
-      | sequence => cases ‹Except Error (List UInt8)› <;> rfl
+      | sequence | elems => cases ‹Except Error (List UInt8)› <;> rfl
   exact specified ((bytesCalls_iff state actual _).mpr rfl)
 
 end Silmaril.Proofs.Languages.Starlark.Functions.Builtins.BytesConstruction
