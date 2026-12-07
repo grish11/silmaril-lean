@@ -1345,4 +1345,13 @@ def parseFileUtf8WithListDefaults (profile : FileProfile) (source : ByteArray) :
         allowQuotedDefaults := true, allowListDefaults := true } []
   | other => other
 
+/-- The additional intake path preserves every previously accepted token tree
+and its spans, including those requiring the quoted-default opt-in. -/
+theorem parseFileUtf8WithListDefaults_retains {profile : FileProfile} {source : ByteArray}
+    {commands : List LocatedFileCommand}
+    (accepted : parseFileUtf8WithQuotedDefaults profile source = .ok commands) :
+    parseFileUtf8WithListDefaults profile source = .ok commands := by
+  cases scanned : lexUtf8WithIndentation profile.identifiers profile.indentation source <;>
+    simp_all [parseFileUtf8WithListDefaults, parseFileUtf8WithQuotedDefaults, bind, Except.bind]
+
 end Silmaril.Languages.Starlark.Frontend

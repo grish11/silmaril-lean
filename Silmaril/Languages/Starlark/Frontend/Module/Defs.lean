@@ -796,6 +796,15 @@ def lowerParameter (parameter : LocatedParameter) :
   let defaultValue ← parameter.defaultValue.mapM lowerPlacement
   return (⟨parameter.name, defaultValue.map placedExpr⟩, defaultValue.toList.flatMap Prod.snd)
 
+/-- An ordinary header operand retains the same lowered expression and applications. -/
+theorem lowerParameter_plain (parameter : LocatedParameter) (operand : CallOperand)
+    (rhs : Functions.Lowering.Resolve.SourceExpr) (applications : List ApplicationSpans)
+    (present : parameter.defaultValue = some operand)
+    (lowered : lowerPlacement operand = .ok (.inl rhs, applications)) :
+    lowerParameter parameter = .ok (⟨parameter.name, some (.plain rhs)⟩, applications) := by
+  simp [lowerParameter, present, lowered, Option.mapM, Functor.map, Except.map,
+    bind, Except.bind, pure, Except.pure, placedExpr]
+
 /-- A placed header operand retains its recursively lowered plan and applications. -/
 theorem lowerParameter_placed (parameter : LocatedParameter) (operand : CallOperand)
     (rhs : Modules.Resolve.CompExpr) (applications : List ApplicationSpans)
@@ -1168,6 +1177,15 @@ def parseUtf8WithQuotedDefaults (profile : FileProfile) (source : ByteArray) : E
 argument lowering. Does not change default evaluation. -/
 def parseUtf8WithListDefaults (profile : FileProfile) (source : ByteArray) : Except Diagnostic ParsedModule := do
   lowerCommands (← parseFileUtf8WithListDefaults profile source)
+
+/-- Previously accepted normalized commands and their locations are unchanged. -/
+theorem parseUtf8WithListDefaults_retains {profile : FileProfile} {source : ByteArray} {parsed : ParsedModule}
+    (accepted : parseUtf8WithQuotedDefaults profile source = .ok parsed) :
+    parseUtf8WithListDefaults profile source = .ok parsed := by
+  cases ran : parseFileUtf8WithQuotedDefaults profile source with
+  | error err => simp [parseUtf8WithQuotedDefaults, bind, Except.bind, ran] at accepted
+  | ok cmds => simpa [parseUtf8WithListDefaults, parseFileUtf8WithListDefaults_retains ran,
+      parseUtf8WithQuotedDefaults, ran, bind, Except.bind] using accepted
 
 theorem parseUtf8_of_commands {bytes : ByteArray} {source : List LocatedFileCommand}
     {lowered : List (Option LocatedCommand)} (parsed : parseFileUtf8 bytes = .ok source)
