@@ -2985,8 +2985,21 @@ the lexical or actual type. Rebinding or deleting the module name does
 not change the capture. A checked nullary constructor-and-method expression uses the
 actual allocated instance, normal attribute binding, and the real linked
 binder; a failed lookup does not enter a method frame. This path does not
-admit implicit `super()`, nonlocal cell writes, custom layout, subclasses,
-or new metadata observations.
+admit implicit `super()`, nonlocal cell writes, custom layout, or subclasses.
+
+A separate assertion checks literal text membership (or non-membership)
+against `C.member.__code__.co_freevars`. It reads the live module binding
+and the own attribute of a checked stock class. An ordinary method read
+on the class returns the unbound function without constructing an instance
+or entering the function. The existing code resolver reads the tuple from
+that function's checked definition, not from an earlier invocation, the
+class namespace, or the contents of any captured cell. The directly linked
+method block checks its analyzed path and layout and publishes the ordered
+lexical freevar names: empty for a noncapturing method, or `('__class__',)`
+for the single checked class capture. A missing root or member, or a
+represented scalar member with no `__code__`, stops before metadata.
+Inherited receiver lookup, arbitrary descriptors, code-object escape and
+metadata mutation are outside the profile.
 
 The seeded runner can publish a live instance returned by a checked
 straight-line factory. The factory must be a recorded publication with

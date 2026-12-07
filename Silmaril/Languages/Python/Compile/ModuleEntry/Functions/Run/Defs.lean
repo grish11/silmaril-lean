@@ -183,6 +183,7 @@ inductive Instruction (scope : Scope) where
   | classBody (body : ModuleClass.Code)
   | classCellBody (body : ClassCell.Build)
   | callClassCell (site : ClassCell.Site scope)
+  | methodFreevars (test : MethodFreevars.Test scope)
   | preparedClass (plan : Core.Closure.Executor.ClassStatement.Plan)
   | localImport (body : LocalImportBody)
   | scalar (action : ModuleEntry.Action scope)
@@ -540,20 +541,29 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
     let method : Core.Closure.Class.Method ClassCell.layout :=
       ⟨source.method, ⟨next, source.methodLayout⟩, fun _ => .owned 0⟩
     let (instructions, blocks) ← lowerInstructions tree (next + 1 + linked.children.length) rest manifest
+    let methodBlock := MethodFreevars.attach tree ((block.withCellVars tree).withCodeNames tree)
     return (.classCellBody ⟨source.name, source.fields, method, source.captures⟩ :: instructions,
-      ((block.withFreeVars tree).withCellVars tree).withCodeNames tree :: (linked.children ++ blocks))
+      methodBlock :: (linked.children ++ blocks))
   | .methodClassBody (.ordinary body) :: rest => do
     let linked := Compile.Closure.Link.linkBody next tree body
     let some lowered := Compile.Closure.Run.lowerCode linked.code
       | throw (.functionBody (.bodyProfile tree.scope.context.path))
     let (instructions, blocks) ← lowerInstructions tree (next + linked.children.length) rest manifest
-    return (.classBody lowered.val :: instructions, linked.children ++ blocks)
+    let children := match body with
+      | .defineClassMethod _ _ _ name .. =>
+        if Core.Closure.Class.ownedScalarName name then linked.children.map (MethodFreevars.attach tree)
+        else linked.children
+      | _ => linked.children
+    return (.classBody lowered.val :: instructions, children ++ blocks)
   | .classBody body :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.classBody body :: instructions, blocks)
   | .callClassCell site :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.callClassCell site :: instructions, blocks)
+  | .methodFreevars test :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.methodFreevars test :: instructions, blocks)
   | .preparedClass plan :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.preparedClass plan :: instructions, blocks)
@@ -2337,6 +2347,12 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
         | .error failure heap => .finished (session.reached heap) (operandFailure failure)
         | .ok cls heap => .ready ((session.reached heap).bindGlobal body.name cls) rest)
     | .callClassCell site => ([], beginClassCellCall session site fun invocation => .calling invocation rest)
+    | .methodFreevars test =>
+      ([], match MethodFreevars.run table session.heap session.readLiveName test with
+        | .ok () => .ready session rest
+        | .error .assertion => .finished session .assertionError
+        | .error (.receiver failure) => .finished session (operandFailure failure)
+        | .error (.metadata failure) => .finished session (.codeMetadataFault failure))
     | .localImport body | .classBody body | .liveModuleLoop body =>
       ([], .calling (prepareNativeModuleBody session body) rest)
     | .preparedClass plan =>
