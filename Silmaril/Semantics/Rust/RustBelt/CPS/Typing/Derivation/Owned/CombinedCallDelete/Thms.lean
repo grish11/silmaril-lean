@@ -208,6 +208,21 @@ theorem path_owned_layout_extract_bridge
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.path_owned_layout_extract_bridge
     layout env roles ambient short' long' rel
 
+theorem path_owned_layout_extract_named
+    (layout : LayoutExtract external locals (site.inputs signature) input frame)
+    (env : Env GF LayoutBoxSubtypeExample.Scope) (roles : RoleValues)
+    (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft)
+    (rel : PathOwnedRelation env roles ambient short' long') :
+    TypeCtxExtractCtx (Edges.interp env external) (LocalLifetimes.interp env locals)
+      (Context.interp (GF := GF) (roleEnvironment roles)
+        [(.var "arg", ownedTargetSlot ambient short')])
+      (Context.interp (GF := GF) (roleEnvironment roles)
+        (ownedPayloadContext ambient short' long'))
+      (Context.interp (GF := GF) (roleEnvironment roles)
+        (ownedResidualContext ambient short' long')) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.path_owned_layout_extract_named
+    layout env roles ambient short' long' rel
+
 theorem source_interp (env : Env GF LayoutBoxSubtypeExample.Scope)
     (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft)
     (rel : EnvRelation env ambient short' long') :
