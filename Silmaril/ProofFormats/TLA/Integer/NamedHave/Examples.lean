@@ -62,10 +62,11 @@ Controls:
   (`stepNotInScope`), and a label reused in the block is refused (`duplicateStepLabel`).
 * **Wrong citations and `ONLY`.** Without `<2>h`, `ONLY` drops `F`; citing `Gap!Lower`
   instead also changes the obligation. Neither certificate is bound.
-* **`H` and plain `BY`.** `H` is a fact of no leaf. A plain `<2> QED` that does not cite `<2>h`
-  is read by no policy: the step adds no fact that plain `BY` uses.
+* **`H` and plain `BY`.** `H` is a fact of no leaf. A plain `<2> QED`, citing `<2>h` or not, is
+  read by none of the policies `byOnly`, `sufficient`, `sequent` and `had`: the step adds no fact
+  that plain `BY` uses. The opt-in `LeafPolicy.namedHad` reads it (`NamedHave.Plain.Examples`).
 * **`USE` and `HIDE`.** `USE <2>h` with `ONLY` is dropped; `HIDE <2>h` gives back the same
-  proof; plain `BY` after `USE <2>h` is refused, not weakened.
+  proof; under those policies plain `BY` after `USE <2>h` is refused, not weakened.
 * **Nested leakage.** `F` is not a fact of `<1> QED`, and `<1> QED` cannot cite `<2>h`. A
   later step and its nested proof cite `<2>h`; a `QED` that cites only that step does not see
   `F`.
@@ -587,15 +588,17 @@ public theorem wrong_unbound :
       some (.ok continuationCertificate.input.admitted.obligation) :=
   unbound (by decide +kernel) (by decide +kernel)
 
-/-- A plain `<2> QED` without `<2>h` is read by no policy: the step adds no fact that plain `BY`
-uses, so neither `F` nor `H` can reach it that way. -/
+/-- A plain `<2> QED` without `<2>h` is read by none of the earlier policies: the step adds no
+fact that plain `BY` uses, so neither `F` nor `H` can reach it that way. (`LeafPolicy.namedHad`
+reads it without `F`: `NamedHave.Plain.Examples.absent`.) -/
 example : [LeafPolicy.byOnly, .sufficient, .sequent, .had].all (fun policy =>
     refusalWith policy (by_elab (quoteResolved Integer.Leaf.Examples.source
       (withNamed [("BY ONLY <2>h, ", "BY ")]))) ==
     some (.status (.byFacts false [.hypothesis "Upper", .assumption 1, .assumption 2]))) := by
   decide +kernel
 
-/-- A plain `<2> QED` that cites `<2>h` is not read either: only `BY ONLY` is. -/
+/-- A plain `<2> QED` that cites `<2>h` is not read either under `LeafPolicy.had`
+(`LeafPolicy.namedHad` reads it: `NamedHave.Plain.Examples.cited`). -/
 example : refusalWith .had (by_elab (quoteResolved Integer.Leaf.Examples.source
     (withNamed [("<2> QED BY ONLY", "<2> QED BY")]))) =
     some (.status (.byFacts false [.step ⟨2, "h"⟩, .hypothesis "Upper", .assumption 1,
@@ -617,8 +620,9 @@ example : (Profile.toProof (by_elab (quoteResolved Integer.Leaf.Examples.source
       (·.scoped.map (·.obligation)) = some (proof.scoped.map (·.obligation)) := by
   rfl
 
-/-- Plain `BY` after `USE <2>h` would use `F` in the reference; this client reads no plain leaf
-here, so it is refused, not weakened. -/
+/-- Plain `BY` after `USE <2>h` would use `F` in the reference; `LeafPolicy.had` reads no plain
+leaf here, so it is refused, not weakened (`LeafPolicy.namedHad` reads it with `F`:
+`NamedHave.Plain.Examples.used`). -/
 example : refusalWith .had (by_elab (quoteResolved Integer.Leaf.Examples.source
     (withNamed [("  <2> QED BY ONLY <2>h, ", "  <2> USE <2>h\n  <2> QED BY ")]))) =
     some (.status (.byFacts false [.hypothesis "Upper", .assumption 1, .assumption 2])) := by

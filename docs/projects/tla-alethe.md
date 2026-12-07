@@ -1059,10 +1059,11 @@ Controls:
 - **Wrong citation and `ONLY`.** Without `<2>h`, `ONLY` drops `F` (`only_unbound`); citing
   `Gap!Lower` instead changes the obligation (`wrong_unbound`).
 - **`H` and plain `BY`.** `H` is a fact of no leaf. A plain `<2> QED`, with or without `<2>h`,
-  is read by no policy.
+  is read by none of the policies `byOnly`, `sufficient`, `sequent` and `had`; the opt-in
+  `LeafPolicy.namedHad` reads it ([below](#named-have-plain)).
 - **`USE` and `HIDE`.** `USE <2>h` under `ONLY` is dropped; `USE` then `HIDE <2>h` gives back
-  the same obligations; plain `BY` after `USE <2>h` is refused (the reference would use `F`;
-  the client refuses rather than weakens).
+  the same obligations; under those policies plain `BY` after `USE <2>h` is refused (the
+  reference would use `F`; the client refuses rather than weakens).
 - **Nested leakage.** `<1> QED` cannot cite `<2>h`. A later step's nested proof cites it, and
   the `QED` that cites only that step has `F` in scope but not usable.
 - **Changed goals.** `HAVE` on the goal `flag` gives `unsupportedHave`; `<1>1. x <= y => flag`
@@ -1158,12 +1159,74 @@ Controls:
 lake build --wfail +Silmaril.ProofFormats.TLA.Integer.ExactHave.Audits
 ```
 
-**Plain `BY` in a named `HAVE` continuation: not admitted.** The reference reads it with `F`
-hidden unless `<n>l` is cited or `USE`d (and `HIDE` hides it again). The client cannot admit
-that slice without widening: `F`'s fact has `Origin.step`, shared with every labelled assertion
-step, so a policy that reads plain `BY` there would read it after every step, and a `USE`d step
-fact has no typed retention yet (`USE <n>l` then plain `BY` is refused, not weakened). Admitting
-it needs its own origin or a typed `USE` retention, which this change does not add.
+<a id="named-have-plain"></a>
+**Plain `BY` in a named `HAVE` continuation (opt-in).** `LeafScope.LeafPolicy.namedHad` reads
+plain `BY` in the rest of the block of a named `<n>l. HAVE F`, and in the blocks nested in it,
+where the reference uses `F` exactly when `<n>l` is cited or actively `USE`d.
+
+- **Reference audit** (same pins). `prove_assertion ~suffices:true` adds `F` as a `Hidden`
+  fact after a named step. [`Proof.Simplify`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_simplify.ml#L67-L94)
+  turns `BY f₁, …, fₙ` into `USE f₁ … USE fₙ`, followed by `Forget n` under `ONLY`, and a
+  `USE` step, with `ONLY` or not, into the same steps
+  ([`Use`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_simplify.ml#L171-L181)). In [`Proof.Gen.gen_step`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_gen.ml#L287-L333)
+  `USE f` adds `f` as a `Visible` fact, `HIDE f` hides matching facts and `Forget n` hides every
+  visible fact but the last `n`. So: an explicit citation uses `F`; an active `USE <n>l` makes
+  plain `BY` use it; `HIDE <n>l` revokes that `USE`, though a later citation still uses `F`;
+  `ONLY` (in `BY ONLY` or `USE ONLY`) ignores every uncited `USE`d fact. A `USE` inside a step's
+  proof does not reach the rest of the block, and nothing reaches the enclosing block.
+- **Front end.** Unchanged. `Scope.apply` already applies `USE`, `HIDE` and `USE ONLY`, so a
+  `USE`d `<n>l` is among a leaf's usable facts without being cited.
+- **Origin and policy.** `Origin.namedHad level label` is the formula of a named `HAVE` step in
+  its continuation. It has citation retention and is named only by
+  `Citation.namedHad level label` (`names_namedHad`). Unlike `Origin.step` it is not shared with
+  every labelled assertion, so `LeafPolicy.namedHad` reads plain `BY` only in a scope that has
+  such a fact (`reads_namedHad`) and not after every step. The adapter tags `F` this way only
+  under a policy that names the origin (`Steps.Tree.namedHad`, `Steps.namedHaving`); every
+  other policy keeps `Origin.step` and `Steps.Tree.namedHave`. The obligations are the same
+  (`namedHaving_obligation`), and so is the cut (`Statement.valid_of_namedHad`, an instance of
+  `valid_of_haveCut`).
+- **Typed `USE` retention.** `LeafPolicy.retained` stands a citation for a `USE`d fact only if
+  it is a `.namedHad` fact the policy reads plain `BY` at (`retained_eq_some`), and
+  `LeafPolicy.useCitations` gives none under `ONLY` (`useCitations_only`) or under the four
+  earlier policies (`useCitations_eq_nil`, `useCitations_earlier`). `checkLeafWith` appends these
+  citations to the leaf's own at a plain leaf, then compares the front end's selection with
+  `usableFacts` as for every leaf. `mem_usableFacts_using` proves what such a selection can
+  contain: a domain, a `SUFFICES` assertion or assumption, an unnamed `HAVE` formula, a fact a
+  source citation names, or a named `HAVE` formula that a reported `USE`d fact has as origin
+  and that the policy names. Any other `USE`d fact (an assumption, a hypothesis, another step)
+  is still refused (`Error.selection`), not admitted.
+
+[The examples](../../Silmaril/ProofFormats/TLA/Integer/NamedHave/Plain/Examples.lean) read the
+discriminating proof (`F = x + 1 <= y /\ ~flag`) with a plain continuation:
+
+```
+<1>1. x < y => flag
+  <2>h. HAVE x + 1 <= y /\ ~flag
+  <2> QED BY <2>h, Gap!Upper, Width, Small
+<1> QED BY ONLY <1>1, Gap!Lower
+```
+
+- **Cited and used.** `BY <2>h, …` (`cited_gap`) and `<2> USE <2>h` then `BY …` (`used_gap`)
+  have exactly the obligations of `NamedHave.Examples.exact`, whose evidence is transferred, so
+  both dependent proofs are certified. `USE Spare` then `USE ONLY <2>h` gives them too.
+- **Absent.** Plain `BY Gap!Upper, Width, Small` is read without `F`, and the assignment
+  `d = 1, x = y = 0, flag = FALSE` refutes it in Lean (`absent_invalid`, with a non-vacuous
+  control); the cited certificate is not bound to it (`absent_unbound`).
+- **Hidden and `ONLY`.** `USE <2>h`, `HIDE <2>h`, then plain `BY`, has the absent obligations;
+  citing `<2>h` after the `HIDE` gives the cited ones. `USE <2>h` then `BY ONLY …` drops `F`.
+- **Other active facts.** A `USE`d module assumption or ordinary step under plain `BY` gives
+  `Error.selection`.
+- **Nested leakage.** A `USE <2>h` inside a later step's proof reaches that proof's plain leaf
+  (with the cited continuation's obligation) but not the plain `QED` after the step, which has
+  `F` in scope but not usable. A plain `<1> QED` has no `.namedHad` fact in scope and is refused.
+- **Unchanged.** The four earlier policies refuse the plain continuations as before and read
+  `NamedHave.Examples`' proof as `Steps.Tree.namedHave` with the same obligations; every
+  existing example builds unchanged. `LeafPolicy.namedHad` does not read the unnamed `HAVE`
+  proof's plain continuation.
+
+```sh
+lake build --wfail +Silmaril.ProofFormats.TLA.Integer.NamedHave.Audits
+```
 
 **What is still open.** The profile supplies an import map, a lowering signature and
 theorem-level `NEW` domains for one theorem. The integer client certifies leaves, labelled
@@ -1175,8 +1238,9 @@ exact obligation) and named `HAVE F` steps on such a goal with a decided `F`. Th
 - **Proof forms.** Plain `BY` outside a `SUFFICES` justification or continuation or the rest
   of a `HAVE` block, `OBVIOUS`, named `SUFFICES`, `SUFFICES ASSUME … PROVE` with `NEW`,
   labels, boxes or several assumptions, an undecided assumption, `CASE` condition or `HAVE`
-  antecedent, an undecided named `HAVE` formula, plain `BY` after `USE <n>l` of a named `HAVE`,
-  unnamed `CASE`, `TAKE`, `WITNESS` and `PICK` under a profile.
+  antecedent, an undecided named `HAVE` formula, plain `BY` in a named `HAVE` continuation
+  outside `LeafPolicy.namedHad`, plain `BY` after a `USE` of any other fact, unnamed `CASE`,
+  `TAKE`, `WITNESS` and `PICK` under a profile.
   `resolveProof` takes a `noPrimitives` goal
   lowering, and each of these steps needs a backend rule with its own soundness proof (cut,
   case split, fresh constant). Six cuts are implemented: a labelled assertion, an

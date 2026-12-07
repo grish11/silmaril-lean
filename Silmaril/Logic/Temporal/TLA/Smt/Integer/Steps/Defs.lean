@@ -98,7 +98,12 @@ chooses instead of `Tree.have`, has the same two parts with other origins:
 * `F` in the rest of the block has origin `.had`, which no citation names and `ONLY` drops,
   as for `Tree.have` (`exactHaving`). `H` is a fact nowhere.
 
-Both readings are instances of one origin-parametrised cut (`haveSequent`,
+A named `HAVE F` read under a policy that reads plain `BY` in its continuation
+(`Tree.namedHad`) has the parts of `Tree.namedHave`, except that `F` in the rest of the block
+has origin `.namedHad level label`, which again only the step's name cites
+(`namedHaving`). The obligations are the same; the origin only lets a policy name the fact.
+
+All three readings are instances of one origin-parametrised cut (`haveSequent`,
 `haveContinuation`; `Statement.valid_of_haveCut`).
 
 What a tree cannot express: named `SUFFICES`, `SUFFICES ASSUME … PROVE` with `NEW`, labels,
@@ -148,6 +153,10 @@ inductive Tree where
   `fact => G`, which only the generated citation names, then the rest of the block, which
   proves `G` with `fact` as a further fact that `ONLY` drops. -/
   | exactHave (fact : Term) (justification rest : Tree)
+  /-- The named `HAVE fact` step `<level>label` as in `namedHave`, with `fact` in the rest of
+  the block tagged `Origin.namedHad level label`, which only the step's name cites, so that a
+  policy can read plain `BY` there. -/
+  | namedHad (level : Nat) (label : String) (fact : Term) (justification rest : Tree)
   deriving Repr
 
 /-- The statement a step's proof proves: the same context, with the step's formula as goal. -/
@@ -307,6 +316,12 @@ def sequencing (s : Statement) (level : Nat) (label : String) (fact : Term) : St
 def naming (s : Statement) (level : Nat) (label : String) (fact : Term) : Statement :=
   haveContinuation (.step level label) s fact
 
+/-- The statement the rest of the block after the named `HAVE F` step `<level>label` proves,
+when `F` is tagged for a plain-`BY` policy: `G`, with `F` as a further `.namedHad` fact, which
+only the step's name cites. -/
+def namedHaving (s : Statement) (level : Nat) (label : String) (fact : Term) : Statement :=
+  haveContinuation (.namedHad level label) s fact
+
 /-! ### Unnamed `HAVE F`, exact reading
 
 The same tlapm step for an unnamed `HAVE F`: an unnamed `SUFFICES ASSUME F PROVE G` whose
@@ -348,6 +363,9 @@ def Tree.leaves : Statement → Tree → List ByOnly
       rest.leaves (naming s level label fact)
   | s, .exactHave fact justification rest =>
     justification.leaves (exactJustifying s fact) ++ rest.leaves (exactHaving s fact)
+  | s, .namedHad level label fact justification rest =>
+    justification.leaves (sequencing s level label fact) ++
+      rest.leaves (namedHaving s level label fact)
 
 /-- The leaves of a proof of `s`, in source order, each over the facts in its scope and with
 its own selection: `BY ONLY` or plain `BY`. -/
@@ -371,6 +389,9 @@ def Tree.scoped : Statement → Tree → List Scoped
       rest.scoped (naming s level label fact)
   | s, .exactHave fact justification rest =>
     justification.scoped (exactJustifying s fact) ++ rest.scoped (exactHaving s fact)
+  | s, .namedHad level label fact justification rest =>
+    justification.scoped (sequencing s level label fact) ++
+      rest.scoped (namedHaving s level label fact)
 
 /-- A theorem with a structured proof. -/
 structure Proof where

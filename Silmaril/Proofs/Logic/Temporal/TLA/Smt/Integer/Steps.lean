@@ -212,6 +212,22 @@ theorem valid_of_namedHave {policy : Policy.{u}} {s : Statement} {level : Nat}
     s.obligation.Valid policy :=
   valid_of_haveCut justification continuation
 
+/-- The rest of the block after a named `HAVE F` tagged for a plain-`BY` policy has the
+obligation of the rest of the block of the default reading. -/
+theorem namedHaving_obligation {s : Statement} {level : Nat} {label : String} {fact : Term} :
+    (namedHaving s level label fact).obligation = (naming s level label fact).obligation := by
+  unfold namedHaving naming haveContinuation
+  split <;> simp [Statement.obligation]
+
+/-- The named `HAVE F` cut with `F` tagged for a plain-`BY` policy, by the
+`SUFFICES ASSUME F PROVE G` cut. -/
+theorem valid_of_namedHad {policy : Policy.{u}} {s : Statement} {level : Nat}
+    {label : String} {fact : Term}
+    (justification : (sequencing s level label fact).obligation.Valid policy)
+    (continuation : (namedHaving s level label fact).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  valid_of_haveCut justification continuation
+
 /-- The exact unnamed `HAVE F` cut, by the `SUFFICES ASSUME F PROVE G` cut. -/
 theorem valid_of_exactHave {policy : Policy.{u}} {s : Statement} {fact : Term}
     (justification : (exactJustifying s fact).obligation.Valid policy)
@@ -318,6 +334,12 @@ theorem valid_of_leaves {policy : Policy.{u}} :
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_leaves rest (exactHaving s fact)
         fun leaf member => valid leaf (List.mem_append_right _ member))
+  | .namedHad level label fact justification rest, s, valid =>
+    valid_of_namedHad
+      (valid_of_leaves justification (sequencing s level label fact)
+        fun leaf member => valid leaf (List.mem_append_left _ member))
+      (valid_of_leaves rest (namedHaving s level label fact)
+        fun leaf member => valid leaf (List.mem_append_right _ member))
 
 theorem valid_of_scoped {policy : Policy.{u}} :
     ∀ (tree : Tree) (s : Statement), (∀ leaf ∈ tree.scoped s, leaf.Valid policy) →
@@ -365,6 +387,12 @@ theorem valid_of_scoped {policy : Policy.{u}} :
       (valid_of_scoped justification (exactJustifying s fact)
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_scoped rest (exactHaving s fact)
+        fun leaf member => valid leaf (List.mem_append_right _ member))
+  | .namedHad level label fact justification rest, s, valid =>
+    valid_of_namedHad
+      (valid_of_scoped justification (sequencing s level label fact)
+        fun leaf member => valid leaf (List.mem_append_left _ member))
+      (valid_of_scoped rest (namedHaving s level label fact)
         fun leaf member => valid leaf (List.mem_append_right _ member))
 
 end Silmaril.Proofs.Logic.Temporal.TLA.Smt.Integer.Steps
