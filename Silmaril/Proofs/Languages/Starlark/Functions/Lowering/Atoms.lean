@@ -99,7 +99,7 @@ private theorem readSequenceAction (values : List Value) (index : Value) :
 
 theorem indexAction (receiver index : Value) : FrameAction (readIndex receiver index) := by
   cases receiver with
-  | scalar | builtin | function | set | stringCodepoints => exact actionThrow _
+  | scalar | builtin | function | moduleObj | set | stringCodepoints => exact actionThrow _
   | string | rawString | bytes | stringElems | stringElemOrds | range => exact actionExcept _
   | list => exact actionBind (actionList _) (readSequenceAction · index)
   | tuple => exact actionBind (actionTuple _) (readSequenceAction · index)
@@ -164,10 +164,11 @@ private theorem selectAction (selector : Attribute) (values : List Value) :
     FrameAction (selector.select values) := by
   rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
   · exact actionThrow _
-  · rw [Attribute.select]
-    cases selector.bind value
-    · exact actionThrow _
-    · exact actionPure _
+  · constructor
+    · intro state bindings
+      exact (actionExcept (selector.selectOne state.heap value)).1 state bindings
+    · intro state
+      exact (actionExcept (selector.selectOne state.heap value)).2 state
   · exact actionThrow _
 
 private theorem percentAction (template : Array UInt8) (rhs : Value) :

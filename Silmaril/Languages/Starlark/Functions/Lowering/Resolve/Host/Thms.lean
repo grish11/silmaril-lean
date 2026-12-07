@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Lowering.Resolve.Defs
+import Silmaril.Proofs.Languages.Starlark.Functions.Lowering.Resolve.Host.ModuleObject
 
 public section
 
@@ -39,7 +40,7 @@ theorem resolveRead_noReporter (context : Context)
     | some id =>
       have name := Lists.HostBuiltin.resolve_name found
       cases id with
-      | floatEq | catchError | «matches» | freeze => simp [Lists.HostBuiltin.sourceName] at name
+      | floatEq | catchError | «matches» | freeze | makeModule => simp [Lists.HostBuiltin.sourceName] at name
       | report => exact (absent (hostLookup_mem found)).elim
   have regular : Lists.Builtin.resolve "error" = none := rfl
   have notSet : ("error" == "set") = false := rfl
@@ -56,7 +57,7 @@ theorem resolveRead_noMatches (context : Context)
     | some id =>
       have name := Lists.HostBuiltin.resolve_name found
       cases id with
-      | floatEq | report | catchError | freeze => simp [Lists.HostBuiltin.sourceName] at name
+      | floatEq | report | catchError | freeze | makeModule => simp [Lists.HostBuiltin.sourceName] at name
       | «matches» => exact (absent (hostLookup_mem found)).elim
   have regular : Lists.Builtin.resolve "matches" = none := rfl
   have notSet : ("matches" == "set") = false := rfl
@@ -78,5 +79,12 @@ theorem resolveRead_noFreeze (context : Context)
   have regular : Lists.Builtin.resolve "_freeze" = none := rfl
   have notSet : ("_freeze" == "set") = false := rfl
   simp [resolveReadValue, unbound, noHost, notSet, regular]
+
+/-- The module constructor does not come from the builtin table or a loaded value. -/
+theorem resolveRead_noModuleObject (context : Context)
+    (unbound : Starlark.resolveName context.locals context.globals "module" = .error (.undefinedName "module"))
+    (absent : .makeModule ∉ context.profile.host) :
+    resolveReadValue context "module" = .error (.lexical (.undefinedName "module")) :=
+  Proofs.Languages.Starlark.Functions.Lowering.Resolve.resolveRead_noModuleObject context unbound absent
 
 end Silmaril.Languages.Starlark.Functions.Lowering.Resolve

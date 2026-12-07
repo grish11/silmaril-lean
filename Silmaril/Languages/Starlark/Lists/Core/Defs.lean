@@ -135,6 +135,7 @@ inductive HostBuiltin where
   | catchError
   | matches
   | freeze
+  | makeModule
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def HostBuiltin.sourceName : HostBuiltin → String
@@ -143,6 +144,7 @@ def HostBuiltin.sourceName : HostBuiltin → String
   | .catchError => "catch"
   | .matches => "matches"
   | .freeze => "_freeze"
+  | .makeModule => "module"
 
 /-- Find an explicitly supplied capability by its canonical source name. -/
 def HostBuiltin.resolve (supplied : List HostBuiltin) (name : String) : Option HostBuiltin :=
@@ -235,6 +237,7 @@ def Builtin.name : Builtin → String
   | .host .catchError => "catch"
   | .host .matches => "matches"
   | .host .freeze => "freeze"
+  | .host .makeModule => "module"
   | .bytesConvert => "bytes"
   | .fail => "fail"
   | .reversed => "reversed"
@@ -329,6 +332,8 @@ inductive Value where
   | dict (address : Address)
   | set (address : Address)
   | function (address : Address)
+  /-- A named, identity-bearing field object, not an export table or a mapping. -/
+  | moduleObj (address : Address)
   | builtin (id : Builtin)
   | string (text : String)
   | rawString (text : RawString)
@@ -360,7 +365,8 @@ def Value.bytes? : Value → Option (Array UInt8)
 
 /-- The heap edge followed when a value is published or frozen. -/
 def Value.address? : Value → Option Address
-  | .list address | .tuple address | .dict address | .set address | .function address => some address
+  | .list address | .tuple address | .dict address | .set address | .function address
+  | .moduleObj address => some address
   | .builtin (.setAdd receiver) | .builtin (.setDiscard receiver)
   | .builtin (.setRemove receiver) | .builtin (.setClear receiver) | .builtin (.setPop receiver)
   | .builtin (.setUnion receiver) | .builtin (.setIntersection receiver) | .builtin (.setDifference receiver)
@@ -375,6 +381,10 @@ def Value.address? : Value → Option Address
   | .builtin (.dictSetDefault receiver) | .builtin (.dictUpdate receiver) => some receiver
   | .scalar _ | .builtin _ | .string _ | .rawString _ | .bytes _ | .stringElems _ | .stringElemOrds _
   | .stringCodepoints _ _ | .range _ => none
+
+def Value.moduleAddress? : Value → Option Address
+  | .moduleObj a => some a
+  | _ => none
 
 /-- Canonical scalar dictionary codes. Integers and floats share the numeric tag. -/
 inductive ScalarKey where
@@ -431,12 +441,14 @@ inductive Contents where
   | set (members : List Value)
   | binding (value : Option Value)
   | function (closure : Closure)
+  | moduleObj (name : Array UInt8) (members : List (String × Value))
   deriving DecidableEq, Repr
 
 def Contents.children : Contents → List Address
   | .list elements | .tuple elements _ | .set elements => elements.filterMap Value.address?
   | .dict entries => (entries.flatMap fun entry => [entry.key, entry.value]).filterMap Value.address?
   | .binding value => value.toList.filterMap Value.address?
+  | .moduleObj _ members => members.filterMap (fun field => field.2.address?)
   | .function closure =>
     (closure.captures.filterMap fun capture =>
       if capture.localCell then some capture.address else none) ++
@@ -481,6 +493,7 @@ inductive RegexInvalid where
   deriving Repr, DecidableEq
 
 inductive Error where
+  | moduleMemberLimit (count : Nat)
   | freezeKeywords
   | freezeHeapLimit (size : Nat)
   | freezeFieldLimit (size : Nat)
@@ -777,7 +790,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
     | some ⟨.tuple _ none, _⟩ => .error (.unhashableKey value)
     | some _ => .error (.wrongCellKind address)
   | .list _ | .dict _ | .set _ | .range _ | .bytes _ | .stringElems _ | .stringElemOrds _
-  | .stringCodepoints _ _ => .error (.unhashableKey value)
+  | .stringCodepoints _ _ | .moduleObj _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
   | .builtin (.setAdd _) | .builtin (.setDiscard _) | .builtin (.setRemove _) | .builtin (.setClear _) | .builtin (.setPop _)
   | .builtin (.setUnion _) | .builtin (.setIntersection _) | .builtin (.setDifference _) | .builtin (.setSymmetricDifference _) | .builtin (.setSuperset _) | .builtin (.setSubset _) | .builtin (.setUpdate _)
@@ -1004,13 +1017,36 @@ def Attribute.resolve (name : String) : Option Attribute :=
      .stringCaseConversion .capitalize, .stringCaseConversion .title]
   selectors.find? (fun selector => selector.name == name)
 
-/-- Bind a receiver by address. The cell's contents and mutation guards are
-read only when the callable is applied. -/
-def Attribute.select (selector : Attribute) : List Value → Meaning Value
-  | [receiver] =>
+/-- Read one named object's data without consulting ambient module exports. -/
+def Heap.moduleData (heap : Heap) (address : Address) : Except Error (Array UInt8 × List (String × Value)) :=
+  match heap[address]? with
+  | none => .error (.danglingAddress address)
+  | some ⟨.moduleObj name members, _⟩ => .ok (name, members)
+  | some _ => .error (.wrongCellKind address)
+
+/-- Constructed module members are stored in ascending name order. No field
+lookup binds a new receiver or copies a stored value. -/
+def Heap.moduleAttrNames (heap : Heap) (address : Address) : Except Error (List String) :=
+  (heap.moduleData address).map fun data => data.2.map Prod.fst
+
+def Heap.moduleAttr (heap : Heap) (address : Address) (name : String) : Except Error Value := do
+  let (_, members) ← heap.moduleData address
+  let some field := members.find? (fun field => field.1 == name) |
+    throw (.missingAttribute (.moduleObj address) name)
+  return field.2
+
+/-- A module reads its actual named member. On other carriers, selection
+binds the known method without reading its receiver's heap cell. -/
+def Attribute.selectOne (selector : Attribute) (heap : Heap) (receiver : Value) : Except Error Value :=
+  match receiver.moduleAddress? with
+  | some address => heap.moduleAttr address selector.name
+  | none =>
     match selector.bind receiver with
-    | some method => pure (.builtin method)
-    | none => throw (.missingAttribute receiver selector.name)
+    | some method => .ok (.builtin method)
+    | none => .error (.missingAttribute receiver selector.name)
+
+def Attribute.select (selector : Attribute) : List Value → Meaning Value
+  | [receiver] => fun state => fromExcept (selector.selectOne state.heap receiver) state
   | _ => throw .attributeOperands
 
 /-- Shared ordinary operators, including the heap operations on values. -/
@@ -1107,7 +1143,7 @@ def readBytesIndex (bytes : Array UInt8) (index : Value) : Except Error Value :=
 
 def readIndex (receiver index : Value) : Meaning Value :=
   match receiver with
-  | .scalar _ | .function _ | .builtin _ | .set _ | .stringCodepoints _ _ => throw .indexTarget
+  | .scalar _ | .function _ | .moduleObj _ | .builtin _ | .set _ | .stringCodepoints _ _ => throw .indexTarget
   | .bytes bytes => fromExcept (readBytesIndex bytes index)
   | .string text => fromExcept (readStringIndex text.toUTF8.data index)
   | .rawString text => fromExcept (readStringIndex text.bytes index)
@@ -1287,7 +1323,7 @@ def insertDisplayEntry (receiver key value : Value) : Meaning Unit :=
 
 def writeIndex (receiver index value : Value) : Meaning Unit :=
   match receiver with
-  | .scalar _ | .tuple _ | .function _ | .builtin _ | .string _ | .rawString _ | .bytes _
+  | .scalar _ | .tuple _ | .function _ | .moduleObj _ | .builtin _ | .string _ | .rawString _ | .bytes _
   | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .range _ | .set _ => throw .assignmentTarget
   | .list address =>
     updateCell address fun elements => do
