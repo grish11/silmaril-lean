@@ -383,7 +383,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       match field.select definition with
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
-  | .generatorFunction _ | .closureTuple _ | .closureCell _ | .closureTupleData _
+  | .generatorFunction _ | .classMethod _ | .closureTuple _ | .closureCell _ | .closureTupleData _
   | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _
   | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .error .nonFunction
@@ -3229,6 +3229,8 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.float64 value) (.call (.defined .notCallable))
   | nonCallableBytes (value : List UInt8) :
       Rejects table arguments heap (.bytes value) (.call (.defined .notCallable))
+  | nonCallableClassMethod (value : ClassMethod) :
+      Rejects table arguments heap (.classMethod value) (.call (.defined .notCallable))
   | nonCallableLocalModule (value : LocalModule) :
       Rejects table arguments heap (.localModule value) (.call (.defined .notCallable))
   | nonCallableText (value : Core.Text) :

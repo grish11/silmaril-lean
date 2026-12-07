@@ -2072,8 +2072,26 @@ This admits the definition-only prefixes of `testclassmethod.py`. They
 still fail at the missing decorator in the actual namespace recipes.
 `check-python-class-value-identity.py` separately exercises a supplied
 linked decorator that calls the exact unpublished target. Its separate
-stock `classmethod` observations are CPython-only. Neither stock decorator
-construction, explicit `__get__`, nor class-suite evaluation is added.
+stock `classmethod` observations are CPython-only. That identity rule does not implement explicit `__get__` or class-suite
+lookup.
+
+### Explicitly supplied classmethod wrapping
+
+The module decorator phases can apply a supplied stock classmethod value
+(`StockBuiltin.classMethod` / `SeededCall.Builtin.classMethod`) to an
+already evaluated linked function. No builtins recipe installs this
+value, and a name spelling does not select it. A successful application
+allocates one fresh wrapper retaining the original function, including
+its capture and closure tuple references. This native operation does not
+enter the function, create a caller resumption or report a linked call
+receipt. A wrong positional count is a `TypeError`; one non-function
+argument is a model refusal (CPython can wrap it). Neither allocates a
+wrapper or publishes the decorated name. Earlier explicit writes survive.
+
+`check-python-classmethod-wrapper.py` compares supplied source prefixes
+and effect controls with CPython 3.13.5. Explicit `__get__` lookup,
+owner selection and bound invocation are still outside the checked
+profile, including the last three lines of `testclassmethod.py`.
 
 ### Integer arithmetic on a nullary call actual
 
