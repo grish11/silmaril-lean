@@ -501,6 +501,8 @@ structure CallContext where
   /-- Saved-default publication is separate from fixed/escaped publication.
   Only the flat discard and the checked module equality actual consult it. -/
   savedPublished : List Function := []
+  /-- Only a reached final decoration result enters this ledger. -/
+  decorated : List Function := []
 
 /-- Check the saved suffix on the resolved definition, not on a name or
 on the count of values at a particular call site. -/
@@ -3379,6 +3381,57 @@ def mappingPreparationFailure (space : Namespace) : Core.Closure.Failure → Mod
   | .defined error => .ofCall (callbackError space error)
   | _ => .unsupported
 
+def decorationError (space : Namespace) (context : CallContext) (heap : Heap)
+    (error : Core.Closure.RuntimeError) : Failure :=
+  match context.frameBuiltins with
+  | some object => capturedCallbackError space object heap error
+  | none => callbackError (applyGlobalWrites space heap) error
+
+def decorationReadback (space : Namespace) (context : CallContext) :
+    EStateM.Result DecoratedDefinition.Stop DecoratedDefinition.Reached Core.Closure.Value →
+    Except ModuleFailure Value × List CallEvent × Heap := fun outcome =>
+  let failed heap : DecoratedDefinition.Stop → ModuleFailure
+    | .preparation (.defined error) | .raised error => .ofCall (decorationError space context heap error)
+    | .preparation _ => .unsupported
+    | .construction fault => .publicationFault fault
+    | .fault fault => .directCallFault fault
+    | .fuel => .directCallFuelExhausted
+  let readback : Except ModuleFailure Value × DecoratedDefinition.Reached := match outcome with
+    | .ok value reached => (.ok (seededValue value), reached)
+    | .error error reached => (.error (failed reached.heap error), reached)
+  let (result, reached) := readback
+  let calls : List CallEvent := reached.calls.map fun (name, result) =>
+    ⟨name, ⟨(result.map seededValue).mapError (decorationError space context reached.heap), none⟩⟩
+  (result, calls, reached.heap)
+
+def observeDecoration (space : Namespace) (context : CallContext) (name : String)
+    (target : Core.Module.Functions.TopFunction) (decorators : List DecoratedDefinition.Operand) : Effect × Heap :=
+  let session := { callbackSession space context.heap with globals := generatorGlobals space context }
+  let read heap key : Except Core.Closure.Failure (Option Core.Closure.Value) :=
+    match readIndexedReceiver (applyGlobalWrites space heap) { context with heap } key with
+    | .ok value => .ok (ordinaryValue? value)
+    | .error (.raised (.runtime error)) => .error (.defined error)
+    | .error _ => .error .unsupportedPreparedCall
+  let outcome := DecoratedDefinition.run context.table (DecoratedDefinition.ordinaryRunner context.table)
+    session (min 128 context.fuel) target decorators read
+  let (result, calls, reached) := decorationReadback space context outcome
+  finishGlobalWrites space (⟨result.map (fun value => some (name, value)), calls, none⟩, reached)
+
+/-- A numeric assertion may enter the live final decoration result through
+ordinary dispatch, not the lexical target discarded during application.
+Keep frame-owned builtins for the body and for exception delivery. -/
+def observeDecoratedAssertion? (space : Namespace) (context : CallContext)
+    (plan : CallAssertionPlan) : Option (Effect × Heap) := do
+  unless !context.decorated.isEmpty && escapedNumericAssertion plan do none
+  let .call name [] := plan.call | none
+  let .ok (.function fn) := readIndexedReceiver (applyGlobalWrites space context.heap) context name | none
+  unless fn ∈ context.decorated do none
+  let session := { callbackSession space context.heap with globals := generatorGlobals space context }
+  let outcome := DecoratedDefinition.invoke (DecoratedDefinition.ordinaryRunner context.table)
+    session (min 128 context.fuel) name (.function fn) []
+    ⟨context.heap, [], []⟩
+  return settleCallAssertion space context plan (decorationReadback space context outcome)
+
 def observeFixedKeywordCollector (space : Namespace) (context : CallContext)
     (site : FixedKeywordCollector.CallSite) : Effect × Heap := Id.run do
   let live := applyGlobalWrites space context.heap
@@ -3940,7 +3993,9 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
       let (value, reached) := context.heap.materializeModuleTuple items contents trackClosed
       (⟨.ok (some (name, seededValue value)), [], none⟩, reached)
   | .assertNot operand => (assertOperand space operand false context.heap, context.heap)
-  | .assertCall plan => finishGlobalWrites space (observeCallAssertionIn space context plan true)
+  | .assertCall plan => finishGlobalWrites space <| match observeDecoratedAssertion? space context plan with
+    | some outcome => outcome
+    | none => observeCallAssertionIn space context plan true
   | .assertStarredListNone callee spread => finishGlobalWrites space (observeStarredListIn space context callee spread)
   | .assertPositionalNone callee actuals => finishGlobalWrites space (observePositionalNoneIn space context callee actuals)
   | .assertChainedMessage test message => finishGlobalWrites space (observeChainedMessageIn space context test message)
@@ -3969,6 +4024,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
             (fun value => Core.Closure.Executor.KeywordSpread.definitionPrefix (some value))
       let heap := Core.Closure.Executor.KeywordSpread.recordOwner context.heap function.ref qualifier
       (⟨.ok (some (name, .function function.closure)), [], none⟩, heap)
+  | .decorate name target decorators => observeDecoration space context name target decorators
   | .publish name function =>
     let binding := match Core.Closure.Dispatch.resolve context.table function.ref with
       | .error error => .error (.publicationFault error)
@@ -4111,6 +4167,9 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
       let updated := applyBinding reached binding
       let recorded := match instruction with
         | .publish _ function => context.recordPublication function
+        | .decorate .. => match binding with
+          | some (_, .function fn) => { context with decorated := fn :: context.decorated }
+          | _ => context
         | _ => context
       let escaped := match instruction, binding with
         | .call (.bindGlobal _) _ _, some (_, .function closure) => closure :: context.escaped

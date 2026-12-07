@@ -1834,15 +1834,22 @@ theorem effect_escapedNumericAssertion {scope : Source.Scope} {space : Namespace
     {name : String} {closure : Function} {expected : Core.Closure.Value}
     (found : space.lookupGlobal name = some (.function closure))
     (admitted : context.acceptsEscapedArgument closure 0 = true)
-    (numeric : expected.asInt?.isSome = true) :
+    (numeric : expected.asInt?.isSome = true)
+    (noDecorations : context.decorated = []) :
     effect space context (.assertCall (scope := scope) ⟨.call name [], .equal (.literal expected)⟩) =
       finishGlobalWrites space (settleCallAssertion space context ⟨.call name [], .equal (.literal expected)⟩
         (argumentObservation name (observeDirectCall space (ordinaryCall space context closure [])))) := by
   unfold effect observeCallAssertionIn
-  simp only [escapedNumericAssertion, numeric, Bool.true_and]
+  simp only [observeDecoratedAssertion?, noDecorations, List.isEmpty_nil, Bool.not_true,
+    Bool.false_and, Bool.false_eq_true, ↓reduceIte, escapedNumericAssertion, numeric, Bool.true_and]
   rw [observeArgumentIn_escapedZero found admitted]
   cases observeDirectCall space (ordinaryCall space context closure []) with
   | mk observed heap => cases observed <;> rfl
+
+theorem decorationReadback_failure (space : Namespace) (context : CallContext)
+    (error : Core.Closure.RuntimeError) (reached : DecoratedDefinition.Reached) :
+    (decorationReadback space context (.error (.raised error) reached)).1 =
+      .error (.ofCall (decorationError space context reached.heap error)) := rfl
 
 /-- The comparison is not evaluated after an earlier call error, fault or cutoff. -/
 theorem settleCallAssertion_error (space : Namespace) (context : CallContext) (plan : CallAssertionPlan)
