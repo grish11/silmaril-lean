@@ -1,0 +1,97 @@
+release = "8.12.0"
+commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "docs/projects/redis-c1/reference.json"
+scope = "mixed-standalone-replay"
+extends = "docs/projects/redis-c1/experimental/stream-clocked-exec-wire.toml"
+observation = [
+  "mixed standalone serial replay: clocked bare-* XADD + clock-free WireHistory (lists, hashes, sets) on a shared Data.Store",
+  "schedule-driven per-frame dispatch: .xadd(now) → ClockedGenerated.decode, .legacy → WireHistory.decode",
+  "shared store produces WRONGTYPE: XADD creates stream, RPUSH on same key → WRONGTYPE; HSET creates hash, XADD on same key → WRONGTYPE",
+  "functional deterministic legacy step: legacyStep extracts exact ReplySpec from WireHistory.stepWith with empty choice",
+  "legacyStep_sound: executable legacy step implies Data.AdmissibleHistory.atomic relation",
+  "wireReplay_forward: executable wireReplay success implies relational MixedTraceSpec",
+  "name disjointness: XADD dispatch? = none in WireHistory; RPUSH/HSET/LLEN decode = none in ClockedGenerated",
+  "new vs old syntax: bare-* XADD is newly claimed; explicit-ID XADD is not claimed by either WireHistory or ClockedGenerated; RPUSH/HSET are old WireHistory forms",
+  "both-encoding same-trace: inline and RESP2 produce identical results for the same mixed trace",
+  "clock sensitivity: same XADD at different timestamps produces different stream IDs (1000-0 vs 2000-0)",
+  "cross-family store coherence: final store has stream at s, hash at h, list at q — each value is exactly the respective command's output",
+  "legacy-only suffix: LLEN on stream key returns WRONGTYPE; LLEN on list key returns correct count",
+]
+
+[sources."src/t_stream.c"]
+sha256 = "d3d669c39a13a8914ab97ad60e850fb4f279314e4acb09573f13712ce2d3f453"
+lines = ["349-358"]
+notes = [
+  "streamNextID (lines 349–358): implements bare-* ID derivation using commandTimeSnapshot()",
+  "In standalone mode, each command gets its own snapshot via call() → enterExecutionUnit at nesting 0",
+]
+
+[sources."src/networking.c"]
+sha256 = "f1f85a68dcb9c5d14bcdb84d6a30fcc3e1c0d99d81fc67c76d0ae234e0f46012"
+lines = ["1690-1760", "1850-1950"]
+notes = [
+  "processInlineBuffer (line 1690): parses inline commands terminated by \\r\\n",
+  "processMultibulkBuffer (line 1850): parses RESP2 multibulk commands (*N\\r\\n$len\\r\\n...)",
+  "Both paths produce the same argv representation; mixed encoding is frame-agnostic",
+]
+
+[sources."src/t_list.c"]
+sha256 = "stub"
+lines = []
+notes = ["List commands (RPUSH, LLEN) operate on Data.Value.list; type check rejects non-list values with WRONGTYPE"]
+
+[sources."src/t_hash.c"]
+sha256 = "stub"
+lines = []
+notes = ["Hash commands (HSET, HGET) operate on Data.Value.hash; type check rejects non-hash values with WRONGTYPE"]
+
+[standalone_schedule]
+mechanism = "per-command call() → enterExecutionUnit at nesting 0"
+effect = "Each standalone command gets its own commandTimeSnapshot()"
+mixed = "Clock-free commands (lists, hashes, sets) do not read commandTimeSnapshot() for ID derivation"
+implemented = true
+reason = "This tranche adds a mixed profile combining clocked bare-* XADD with clock-free WireHistory commands"
+
+[lean]
+definitions = "Silmaril/Servers/Redis/Data/Stream/Generated/ClockedReplay/Mixed/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/Stream/Generated/ClockedReplay/Mixed/Thms.lean"
+proofs = "Silmaril/Proofs/Servers/Redis/Data/Stream/Generated/ClockedReplay/Mixed/Basic.lean"
+checks = "lake build --wfail +Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed.Checks"
+axiom_audit = "lake env lean tests/servers/redis-data/WireClockedReplayMixedAxioms.lean"
+checked = [
+  "legacyStep_sound (legacyStep success implies Data.AdmissibleHistory.atomic)",
+  "wireReplay_forward (wireReplay success implies MixedTraceSpec)",
+]
+witnesses = [
+  "mixed trace with WRONGTYPE: XADD→stream, RPUSH→WRONGTYPE, HSET→1, RPUSH(q)→1",
+  "legacy-only suffix: LLEN on stream key → WRONGTYPE",
+  "legacy list read: LLEN on list key → correct count",
+  "RESP2 mixed trace: same result as inline encoding",
+  "both-encoding same-trace: inline = RESP2",
+  "disjoint dispatch: XADD not in WireHistory, RPUSH/HSET/LLEN not in ClockedGenerated",
+  "new vs old syntax: bare-* claimed, explicit-ID not claimed, RPUSH/HSET old forms",
+  "clock sensitivity: 1000-0 ≠ 2000-0 at different timestamps",
+  "reverse WRONGTYPE: HSET then XADD on same key",
+  "end-to-end: wireReplay_forward applied at concrete trace (MixedTraceSpec)",
+  "cross-family store coherence: stream, hash, list at distinct keys + absent key",
+]
+
+[lean.axiom_audit]
+legacyStep_sound = "propext, Classical.choice, Quot.sound"
+wireReplay_forward = "propext, Classical.choice, Quot.sound"
+note = "All theorems use only the standard Lean axioms. No sorry, no native_decide, no custom axioms."
+
+[excluded]
+forms = [
+  "MULTI/EXEC transaction wrapping of mixed commands",
+  "sorted sets, bitmaps, keyspace, foundation, strings (SortedSets extension families)",
+  "nondeterministic replay (HGETALL permutation, SPOP choice)",
+  "explicit-ID XADD inside the mixed profile",
+  "generated trim (MAXLEN/MINID)",
+  "concurrent client interleaving",
+  "full connection machine (multi-client, pipeline)",
+  "general transaction refactor",
+  "backward direction of wireReplay iff for nondeterministic legacy commands",
+  "WATCH/DISCARD/dirty queue",
+  "expiry integration",
+]
