@@ -122,6 +122,87 @@ counter has no raw successor at `2`. A separate check calls
 `2 → 2`. [Kernel adequacy](tla-semantic-kernel.md) ·
 [Regression harness](../../tests/semantics/tla-quint/Import.lean)
 
+## SQLite per-file rollback commit
+
+[SqliteFileCommit.qnt](../../tests/semantics/tla-quint/SqliteFileCommit.qnt)
+restates the existing `FileStep` model in
+[Commit/Defs.lean](../../Silmaril/Formats/Sqlite/Commit/Defs.lean) for one
+file: `ι := Unit`, with every file participating. The pinned exporter produced
+[SqliteFileCommit.tla](../../tests/semantics/tla-quint/SqliteFileCommit.tla).
+[The regression](../../tests/semantics/tla-quint/SqliteFileCommit.lean)
+compares the imported `q_init` and `q_step` with `FState.init` and `FileStep`
+themselves. It imports both the SQLite and TLA+ headers. It is a test, so
+neither region imports the other and `regions.toml` is unchanged.
+
+`FState Unit` has 18 values: `done` is a `Bool`, `db` an `Image` and
+`journal` a `Journal`. The `linked` journal belongs to the super-journal
+protocol, and `FileStep` never produces it, but it is still a value of the
+type. The encoding uses `done : Bool`, `db ∈ 0..2` for `old`, `torn`, `new`
+and `journal ∈ 0..2` for `absent`, `hot`, `linked`. It is injective, and its
+image is exactly the states with both integers in `0..2`.
+
+| Check | Result |
+| --- | --- |
+| Represented states, ordered pairs | 18, 324 |
+| Imported initial states | 1, `FState.init` |
+| Imported raw steps | 10: 3 `openJournal`, 6 `writeDb`, 1 `commit` |
+| Raw self-loops | 2: `writeDb` rewriting `torn` or `new` under a hot journal |
+| `[q_step]_<<done, db, journal>>` | 26: the 10 raw steps and 16 more diagonal pairs |
+| Reachable from `q_init` | 5 states, 8 steps (TLC) |
+| Early-write control | 22 raw steps, reaches a torn database with no journal |
+
+The kernel evaluates the imported predicates on all 18 states and 324 pairs
+with `Kernel.Bounded`. `fileStepB_iff` relates the decision to each
+`FileStep` constructor. These checks give the following theorems:
+
+- `init_iff`: `s = FState.init ↔` the imported `q_init` holds at `enc s`.
+- `step_iff`: `FileStep (fun _ => true) s t ↔` the imported `q_step` holds
+  from `enc s` to `enc t`. `stutter_iff` and `bracket_iff` show the raw
+  self-loops and the stuttering that a bracket adds.
+- `init_represented` and `step_represented`: from a represented state,
+  `q_init` and `q_step` reach only represented states, for every integer
+  value. `step_holds` shows each side condition of the definitionally
+  unfolded step.
+- `reachable_iff` and `reachable_atomic`: the states reachable under the
+  imported formulas are exactly the encodings of `FileReachable` states. Each
+  one recovers `old` or `new`, by the existing `file_atomic`.
+- `early_differs` and `early_torn`: [SqliteEarlyWrite](../../tests/semantics/tla-quint/SqliteEarlyWrite.qnt)
+  drops the hot-journal guard of `writeDb`. The same pipeline imports it.
+  It accepts a step that `FileStep` rejects and reaches a state that recovers
+  `torn`.
+
+The surface parser is `partial`, so the kernel cannot run it on the bytes.
+A compiled `#guard` checks that the parser output of each export equals the
+tree that the kernel elaborates, as for ServiceCycle. A second `#guard` runs
+`Import.importModule` on the exact bytes and compares the `Bounded` lists with
+the kernel-checked lists. A transitive axiom audit allows only `propext`,
+`Classical.choice` and `Quot.sound`.
+
+The opt-in [tool check](../../tests/semantics/tla-quint/README.md#provenance-and-opt-in-checks)
+re-exports both modules. TLC starts from every represented state through
+[SqliteRepresented.tla](../../tests/semantics/tla-quint/SqliteRepresented.tla)
+and dumps the complete relation. It also explores the graphs reachable from
+`q_init`. [SqliteFileCommit.json](../../tests/semantics/tla-quint/SqliteFileCommit.json)
+holds the expected lists, and the Lean regression checks that they are the
+encoding of the `FileStep` lists. TLC is an independent oracle. The proof
+does not use it.
+
+### What this gives SQLite work, and what it does not
+
+A Quint or TLA+ author can work on an exported spec of the commit step and
+check it with TLC or Apalache. The Lean theorems state when that spec is
+the repository's `FileStep` model and that the model's atomicity proof
+applies to it. Changes to guard or update order are caught. The early-write
+control shows that a missing write-ahead guard produces a different relation,
+and the import accepts it, so a successful import does not prove a spec
+correct.
+
+These results concern only the abstract single-file crash model. They do not
+prove Track A or VFS crash refinement. They make no claim about SQLite's C
+source, compiled binaries or actual file systems. They do not cover the
+super-journal `SuperStep` model, several files or WAL. They do not prove the
+Quint exporter correct in general: they cover these two pinned exports.
+
 The exact bounded comparisons cover the raw relations of the two pinned
 exports. User libraries, general composite values and proof checking remain
 outside this import path. The checks leave general exporter correctness,
