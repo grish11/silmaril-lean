@@ -344,7 +344,8 @@ The controls are all kernel-checked:
   or `USE` before the theorem.
 
 Limits: the seam handles one `BY ONLY` leaf of a named `ASSUME … PROVE` theorem.
-It covers no `USE`/`HIDE` and no proof steps, `SUFFICES`, `CASE`, `DEF` or
+It covers no `USE`/`HIDE` and no proof steps (labelled assertion steps are certified through
+the shared front end, [below](#lowering-profiles-of-the-shared-front-end)), `SUFFICES`, `CASE`, `DEF` or
 definitions in scope. The scoping rules are shared (next section), and the same leaf can
 also be resolved by `ProofFrontEnd` itself under the integer lowering profile
 ([below](#lowering-profiles-of-the-shared-front-end)). Certificates are supplied. The
@@ -430,8 +431,8 @@ its level. `ProofFrontEnd.prepareLeafWith profile source T` resolves the proof l
   (`hypothesisNotInScope`, `factNotInScope`, `definitionNotInScope`, …).
 - **Refusals.** The profile has no folded view of definitions, so it refuses an operator
   definition before `T` (`definitionInScope`) rather than unfolding it. It also refuses a
-  structured proof of `T` (`structuredProof`), and `INSTANCE` and `RECURSIVE` as `prepare`
-  does.
+  structured proof of `T` (`structuredProof`; `prepareProofWith` below resolves some), and
+  `INSTANCE` and `RECURSIVE` as `prepare` does.
 - **Earlier theorems.** These are names only, cited as `FactRef.theoremDecl`. Their proofs
   are not resolved and their statements are not lowered.
 - **Result.** `ProfiledLeaf α` holds `T`'s context in source order, with each fact's
@@ -481,12 +482,83 @@ The controls are:
 - **Typing and binding.** Without `Width`, `d` has no sort. Without `Gap!Lower`, the leaf has
   six usable facts and the certificate is not bound to it (`weaker_unbound`).
 
-**What is still open.** For one leaf, the profile supplies an import map, a lowering
-signature and theorem-level `NEW` domains. These remain:
+**Structured proofs under a profile.** `ProofFrontEnd.prepareProofWith profile source T`
+extends `prepareLeafWith` to a proof of labelled assertion steps, nested to any depth, with
+`USE`/`HIDE` steps and a `QED` leaf. Projection, `T`'s context, the `NEW` domains, citations
+and the `ONLY` rule are unchanged. Each step's formula is lowered by the profile. Step names
+are scoped by `prepare`'s own `Names.visible`, `Scope.apply` and `resolveLeaf`:
 
-- **Leaf forms.** Plain `BY`, proof steps, `SUFFICES`, `CASE`, `HAVE`, `TAKE` and `PICK` under
-  a profile. `resolveProof` takes a `noPrimitives` goal lowering, and those steps would also
-  need backend certificates for their rules.
+- a leaf of a step's proof can cite the earlier steps of enclosing blocks, but not the step;
+- the rest of the block can cite the step, but not the steps inside its proof;
+- a `USE` inside a step's proof does not reach the rest of the block.
+
+The result, `ProfiledTheorem α`, holds `T`'s context, the goal and a `ProfiledProof α` tree:
+leaves with their status and usable facts, and steps with their name, lowered formula, proof
+and rest. Any other step is `unsupportedStep`. A leaf proof gives one leaf with the status
+and usable facts of `prepareLeafWith`. `prepareLeafWith` still refuses structured proofs, and
+both share one private core (`prepareTheoremWith`).
+
+`LeafScope` gains a step origin and citation: `Origin.step level label` must be cited
+(`Retention.citation`), and `Citation.step level label` names only that step (`names_step`).
+The integer bridge's own projection still refuses step citations (`Citation.ofName`).
+
+[`Smt.Integer.Steps`](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Steps/Defs.lean) is the
+backend representation: a `Tree` over a `Leaf.Statement`, made of `BY ONLY` leaves and
+labelled steps. `Tree.leaves` lists each leaf as a `Leaf.ByOnly` over its own scope. In a
+step's proof, that scope is the statement's context, with the step's formula as the goal.
+After the step, the formula is a further fact with `Origin.step`. The cut rule
+`Tree.valid_of_leaves` (`Thms`) proves the statement from the validity of every leaf,
+including the leaves of each step's proof. Certifying a later leaf that cites a step never
+establishes the step. `Proof.valid_of_evidence` takes a bound `Leaf.Certificate`, accepted
+lemmas and an LRAT refutation for each leaf. `Profile.toProof` is the kernel-evaluated
+adapter. It checks every leaf with the same `checkLeaf` as `toLeaf` (`BY ONLY` without `DEF`;
+citations resolved in that leaf's scope; selection equal to `LeafScope.usableFacts`) and
+returns the `Steps.Proof`.
+
+[The structured example](../../Silmaril/ProofFormats/TLA/Integer/Steps/Examples.lean) proves
+`ScopedGap.Gap` with `<1>1. x + 1 <= y \/ flag BY ONLY Gap!Lower` and
+`<1> QED BY ONLY <1>1, Gap!Upper, Width, Small`:
+
+- **Resolution.** The step leaf keeps `Gap!Lower` and the three domains. The `QED` leaf keeps
+  `<1>1`, `Gap!Upper`, `Width`, `Small` and the domains. The kernel converts the result. The
+  `QED` leaf's last fact is the step leaf's goal.
+- **Certificates.** The step leaf types only `x`, `y` and `flag`, and its lemma
+  `x < y ⇒ x + 1 ≤ y` needs integrality. The `QED` leaf's lemma is the integral gap over
+  `x + 1 ≤ y`. Both certificates are bound to their leaves (`step_valid`, `qed_valid`).
+- **Theorem.** `gap` proves the theorem by the cut rule. Its statement is that of
+  `Integer.Leaf.Examples` (`same_statement`).
+
+The controls are:
+
+- **The step is used only when cited.** Without `<1>1` at `QED`, the step is not a usable
+  fact, and the certificate is not bound (`uncited_unbound`).
+- **The step is used only when established.** A missing step `<1>2` is refused
+  (`stepNotInScope`). An `OMITTED`, `OBVIOUS` or missing step proof is refused by the adapter
+  (`Error.status`), not assumed.
+- **Changed intermediate.** With `x + 2 <= y`, both leaves change, and neither certificate is
+  bound (`changed_step_unbound`, `changed_qed_unbound`).
+- **Scope.** The step is out of scope in its own proof, and a nested `<2>1` is out of scope
+  at `QED`. In a nested proof, each leaf's scope has exactly the steps it can see. A `USE
+  Spare` inside the step's proof does not reach `QED`, while one in the block does.
+- **Defaults.** `prepareLeafWith` still refuses the structured proof. The leaf proof resolves
+  to the leaf and the typed leaf of `Integer.Profile.Examples`. `SUFFICES` is
+  `unsupportedStep`.
+
+```sh
+lake build --wfail +Silmaril.ProofFormats.TLA.Integer.Steps.Audits
+```
+
+**What is still open.** The profile supplies an import map, a lowering signature and
+theorem-level `NEW` domains for one theorem. The integer client certifies leaves and labelled
+assertion steps. These remain:
+
+- **Proof forms.** Plain `BY`, and `SUFFICES`, `CASE`, `HAVE`, `TAKE`, `WITNESS` and `PICK` under
+  a profile. `resolveProof` takes a `noPrimitives` goal lowering, and each of these steps
+  needs a backend rule with its own soundness proof (cut, case split, fresh constant). Only
+  the cut of a labelled assertion is implemented (`Steps.Tree.valid_of_leaves`). `TAKE`,
+  `PICK` and `SUFFICES ASSUME NEW` also declare constants inside the proof, which
+  `prepareTheoremWith` does not yet project.
+- **Unnamed assertion steps** (`<1> F` without a label) are not projected, as in `prepare`.
 - **Theorem citations.** The integer client proves no other statement.
 - **Definitions.** A profile has no folded view, so they are refused rather than unfolded.
 - **Exact checker.** It is not generic in the lowering, so a profile leaf has only backend

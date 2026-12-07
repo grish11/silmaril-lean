@@ -74,10 +74,12 @@ def quoteOrigin : Origin → Expr
   | .domain => mkConst ``LeafScope.Origin.domain
   | .hypothesis label => mkApp (mkConst ``LeafScope.Origin.hypothesis) (toExpr label)
   | .assumption name => mkApp (mkConst ``LeafScope.Origin.assumption) (toExpr name)
+  | .step level label => mkApp2 (mkConst ``LeafScope.Origin.step) (toExpr level) (toExpr label)
 
 def quoteCitation : Citation → Expr
   | .hypothesis owner label => mkApp2 (mkConst ``LeafScope.Citation.hypothesis) (toExpr owner) (toExpr label)
   | .assumption name => mkApp (mkConst ``LeafScope.Citation.assumption) (toExpr name)
+  | .step level label => mkApp2 (mkConst ``LeafScope.Citation.step) (toExpr level) (toExpr label)
 
 /-- Run the compiled leaf front end and quote the leaf it returns. -/
 public def quoteLeaf (text : String) (name : String := "Gap") : Elab.Term.TermElabM Expr := do

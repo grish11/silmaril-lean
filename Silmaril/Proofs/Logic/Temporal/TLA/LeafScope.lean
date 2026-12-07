@@ -21,12 +21,21 @@ theorem names_hypothesis {theoremName owner label : String} {origin : Origin} :
       Option.some.injEq, Origin.hypothesis.injEq]
     exact ⟨fun ⟨owned, labelled⟩ => ⟨owned.symm, labelled⟩,
       fun ⟨owned, labelled⟩ => ⟨owned.symm, labelled⟩⟩
-  | domain | assumption _ => simp [Citation.names]
+  | domain | assumption _ | step _ _ => simp [Citation.names]
 
 theorem names_assumption {theoremName name : String} {origin : Origin} :
     (Citation.assumption name).names theoremName origin = true ↔
       origin = .assumption (some name) := by
   cases origin <;> simp [Citation.names]
+
+theorem names_step {theoremName : String} {level : Nat} {label : String} {origin : Origin} :
+    (Citation.step level label).names theoremName origin = true ↔
+      origin = .step level label := by
+  cases origin with
+  | step stepLevel stepLabel =>
+    simp only [Citation.names, Bool.and_eq_true, beq_iff_eq, Origin.step.injEq]
+    exact ⟨fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩, fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩⟩
+  | domain | hypothesis _ | assumption _ => simp [Citation.names]
 
 theorem mem_usableFacts_only {α : Type} {origin : α → Origin} {theoremName : String}
     {citations : List Citation} {facts : List α} {fact : α}

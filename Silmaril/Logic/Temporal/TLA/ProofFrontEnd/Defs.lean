@@ -1707,8 +1707,9 @@ end's projection, name resolution and leaf scoping (`Names`, `Scope`, `resolveLe
 the shared `LeafScope` rules), not a copy of them. `prepareLeafWith` runs exactly those
 for one theorem's proof leaf, under a `LoweringProfile` that supplies the pinned modules
 `EXTENDS` may name and the lowering of each projected formula into the backend's terms.
-It returns what the leaf may use, as data; it checks no evidence, and it certifies
-nothing. `prepare` and its diagnostics are unchanged. -/
+`prepareProofWith` does the same for a proof of labelled assertion steps, scoping step
+names as `prepare` does. Both return what each leaf may use, as data; they check no
+evidence, and they certify nothing. `prepare` and its diagnostics are unchanged. -/
 
 /-- The modules `EXTENDS` may name, bound to their pinned module identities (`imports`),
 the signature inputs they resolve against (`inputs`), and the lowering of a nullary
@@ -1738,6 +1739,28 @@ public structure ProfiledLeaf (α : Type) where
   status : Unresolved
   usable : List FactRef
 
+/-- A proof of the theorem's goal resolved under a profile: a leaf, or a labelled assertion
+step `name. formula` with its own proof, followed by the rest of its block. `USE` and `HIDE`
+steps are applied while resolving and leave no node. Each leaf is as in `ProfiledLeaf`:
+`status` is the leaf as `resolveLeaf` reads it, and `usable` the facts `Scope.usable` keeps
+for it, citations first.
+
+The scope is lexical, as in `prepare`. The leaves of a step's proof can cite the steps of
+enclosing blocks that precede it, but not the step itself; the rest of the block can also
+cite the step, but not the steps inside its proof. `USE` and `HIDE` inside a step's proof do
+not reach the rest of the block. A step is only a name here: a client that uses its formula
+as a fact must also certify the step's proof (`FactRef.step`). -/
+public inductive ProfiledProof (α : Type) where
+  | leaf (status : Unresolved) (usable : List FactRef)
+  | step (name : StepName) (formula : α) (proof rest : ProfiledProof α)
+
+/-- The theorem `name` with its context (as in `ProfiledLeaf`), its goal and its proof. -/
+public structure ProfiledTheorem (α : Type) where
+  name : Surface.Ident
+  context : List (ProfiledFact α)
+  goal : α
+  proof : ProfiledProof α
+
 public inductive ProfileDiagnostic where
   | frontEnd (error : Diagnostic)
   | missingTheorem (name : Surface.Ident)
@@ -1748,32 +1771,28 @@ public inductive ProfileDiagnostic where
   a profile has no folded view, so it refuses the module instead. -/
   | definitionInScope (unit : Nat)
   | lowering (unit : Nat) (message : String)
+  /-- A proof step that `prepareProofWith` does not resolve: anything but a labelled
+  assertion, `USE`, `HIDE` and `QED` (`SUFFICES`, `CASE`, `HAVE`, `TAKE`, `WITNESS`,
+  `PICK`), in the theorem at this source unit. -/
+  | unsupportedStep (unit : Nat)
   deriving Repr
 
-/-- Resolve the proof leaf of the theorem `name` under `profile`.
-
-* Only the units up to and including the theorem are projected, so its `NEW`
-  constants are visible to nothing else. Only this theorem may declare `NEW c \in S`;
-  `NEW` elsewhere, operator definitions, `INSTANCE` and `RECURSIVE` are refused.
-* The proof must be one leaf (`BY`, `OBVIOUS`, `OMITTED` or missing). Its citations,
-  module `USE`/`HIDE` and the `ONLY` rule are those of `prepare`. The `NEW` domain
-  formulas are declaration domains: usable under `ONLY` and never cited.
-* Earlier theorems are names a leaf can cite (as `FactRef.theoremDecl`); their proofs are
-  not resolved and their statements are not lowered. Assumptions before the theorem are
-  lowered as facts of its context.
-
-The result is the input of a backend adapter, which decides which leaves it accepts and
-binds its own evidence to them. -/
-public def prepareLeafWith {α : Type} (profile : LoweringProfile α) (source : String)
-    (name : Surface.Ident) (maxDepth : Nat := 64) :
-    Except ProfileDiagnostic (ProfiledLeaf α) := do
+/-- The shared part of `prepareLeafWith` and `prepareProofWith`: project the module up to
+the theorem `name`, lower its context and goal, and resolve its proof plan with `resolve`,
+given the lowering, the theorem's names and its scope at the start of the proof. -/
+private def prepareTheoremWith {α β : Type} (profile : LoweringProfile α) (source : String)
+    (name : Surface.Ident) (maxDepth : Nat) (leafOnly : Bool)
+    (resolve : (Nat → Except ProfileDiagnostic α) → Names → Scope → ProofPlan →
+      Except ProfileDiagnostic β) :
+    Except ProfileDiagnostic (List (ProfiledFact α) × α × β) := do
   let parsed ← (Surface.Parser.parseModule source).mapError (.frontEnd ∘ .parse)
   let some target := parsed.units.findIdx? (fun
       | .theoremDecl ⟨some named, _, _⟩ => named == name
       | _ => false)
     | throw (.missingTheorem name)
-  if let some (.theoremDecl ⟨_, _, some (.steps ..)⟩) := parsed.units[target]? then
-    throw (.structuredProof target)
+  if leafOnly then
+    if let some (.theoremDecl ⟨_, _, some (.steps ..)⟩) := parsed.units[target]? then
+      throw (.structuredProof target)
   let prefixModule := { parsed with units := parsed.units.take (target + 1) }
   let (projected, plans, definitions, directives, _) ←
     (project prefixModule false (profile.imports.map (·.1)) (some name)).mapError .frontEnd
@@ -1809,14 +1828,12 @@ public def prepareLeafWith {α : Type} (profile : LoweringProfile α) (source : 
       if (!plan.hypotheses.isEmpty || !plan.domains.isEmpty) &&
           ((registry.moduleAt parsed.name).bind (·.bindingAt (.ident name))).isSome then
         throw (.frontEnd (.nameConflict plan.unit name))
-      let .leaf leaf := proof | throw (.structuredProof plan.unit)
       let names : Names :=
         { unit := plan.unit, owner := plan.name, hypotheses := plan.hypotheses,
           known := known, definitions := [], visible := [], goal := plan.goal }
       let scope := { moduleScope with
         domains := moduleScope.domains ++ plan.domains.map fun unit => (.domain unit, unit, []) }
-      let (status, usable, _) ←
-        (resolveLeaf names scope (fun _ _ => .empty) leaf).mapError .frontEnd
+      let resolved ← resolve lower names scope proof
       -- The theorem's own context in source order: domains and hypotheses by unit.
       let own :=
         (plan.domains.map fun unit => (unit, some (FactRef.domain unit), LeafScope.Origin.domain)) ++
@@ -1824,8 +1841,70 @@ public def prepareLeafWith {α : Type} (profile : LoweringProfile α) (source : 
           (unit, label.map FactRef.hypothesis, LeafScope.Origin.hypothesis label)
       let own ← (own.mergeSort (·.1 ≤ ·.1)).mapM fun (unit, ref, origin) => do
         return (⟨ref, origin, ← lower unit⟩ : ProfiledFact α)
-      return ⟨name, context ++ own, ← lower plan.goal, status, usable.facts⟩
+      return (context ++ own, ← lower plan.goal, resolved)
   throw (.missingTheorem name)
+
+/-- Resolve the proof leaf of the theorem `name` under `profile`.
+
+* Only the units up to and including the theorem are projected, so its `NEW`
+  constants are visible to nothing else. Only this theorem may declare `NEW c \in S`;
+  `NEW` elsewhere, operator definitions, `INSTANCE` and `RECURSIVE` are refused.
+* The proof must be one leaf (`BY`, `OBVIOUS`, `OMITTED` or missing). Its citations,
+  module `USE`/`HIDE` and the `ONLY` rule are those of `prepare`. The `NEW` domain
+  formulas are declaration domains: usable under `ONLY` and never cited.
+* Earlier theorems are names a leaf can cite (as `FactRef.theoremDecl`); their proofs are
+  not resolved and their statements are not lowered. Assumptions before the theorem are
+  lowered as facts of its context.
+
+The result is the input of a backend adapter, which decides which leaves it accepts and
+binds its own evidence to them. -/
+public def prepareLeafWith {α : Type} (profile : LoweringProfile α) (source : String)
+    (name : Surface.Ident) (maxDepth : Nat := 64) :
+    Except ProfileDiagnostic (ProfiledLeaf α) := do
+  let (context, goal, status, usable) ← prepareTheoremWith profile source name maxDepth true
+    fun _ names scope plan => do
+      let .leaf leaf := plan | throw (.structuredProof names.unit)
+      let (status, usable, _) ←
+        (resolveLeaf names scope (fun _ _ => .empty) leaf).mapError .frontEnd
+      return (status, usable.facts)
+  return ⟨name, context, goal, status, usable⟩
+
+/-- Scope a proof plan under a profile, as `resolveProof` does for `prepare`: a step's proof
+starts from the steps visible at the step and the usable scope there, and its own steps and
+directives do not reach the rest of the block. -/
+private def resolveProfiled {α : Type} (lower : Nat → Except ProfileDiagnostic α)
+    (names : Names) (visible : List (StepName × Nat)) (scope : Scope) :
+    ProofPlan → Except ProfileDiagnostic (ProfiledProof α)
+  | .leaf source => do
+    let (status, usable, _) ←
+      (resolveLeaf { names with visible } scope (fun _ _ => .empty) source).mapError .frontEnd
+    return .leaf status usable.facts
+  | .step name index proof rest => do
+    let formula ← lower index
+    let child ← resolveProfiled lower names visible scope proof
+    let tail ← resolveProfiled lower names ((name, index) :: visible) scope rest
+    return .step name formula child tail
+  | .directive directive rest => do
+    let scope ← (scope.apply { names with visible } directive).mapError .frontEnd
+    resolveProfiled lower names visible scope rest
+  | _ => throw (.unsupportedStep names.unit)
+
+/-- Resolve the proof of the theorem `name` under `profile`: `prepareLeafWith`, extended to
+a structured proof of labelled assertion steps, `USE` and `HIDE` steps and a `QED` leaf,
+nested to any depth. Projection, the theorem's context, `NEW` domains, citations and the
+`ONLY` rule are those of `prepareLeafWith`; each step's formula is lowered by the profile,
+and step names are scoped as in `prepare` (`ProfiledProof`). Any other step is refused
+(`unsupportedStep`). A leaf proof gives a single `ProfiledProof.leaf` with the status and
+usable facts `prepareLeafWith` gives.
+
+As for `prepareLeafWith`, the result is data: it certifies nothing, and a step it names is
+not thereby established. -/
+public def prepareProofWith {α : Type} (profile : LoweringProfile α) (source : String)
+    (name : Surface.Ident) (maxDepth : Nat := 64) :
+    Except ProfileDiagnostic (ProfiledTheorem α) := do
+  let (context, goal, proof) ← prepareTheoremWith profile source name maxDepth false
+    fun lower names scope plan => resolveProfiled lower names [] scope plan
+  return ⟨name, context, goal, proof⟩
 
 private def matchQuantifier : (left right : Surface.Quantifier) → Option (PLift (left = right))
   | .exists, .exists | .forall, .forall => some ⟨rfl⟩

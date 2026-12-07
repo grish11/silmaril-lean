@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Defs
 public import Silmaril.Logic.Temporal.TLA.Smt.Integer.Leaf.Defs
+public import Silmaril.Logic.Temporal.TLA.Smt.Integer.Steps.Defs
 public import Silmaril.Logic.Temporal.TLA.Smt.Integer.Source.Defs
 
 /-! # The integer lowering profile of the shared proof front end
@@ -30,6 +31,14 @@ refuses, never weakens:
 
 Typing, encoding and the certificate binding are those of `Leaf`: `ByOnly.obligation`
 contains only the usable facts, and a `Leaf.Certificate` is bound to exactly it.
+
+`toProof` does the same for a structured proof that `ProofFrontEnd.prepareProofWith`
+resolves (`prepareProof`): labelled assertion steps, nested to any depth, and `QED`. Every
+leaf, of a step or of `QED`, is checked by `checkLeaf` against its own scope: the theorem's
+context and the steps the front end makes visible at that leaf, with `Origin.step`. A cited
+step must be in that scope (`Error.citation`). The result is a `Steps.Proof`, whose cut rule
+(`Steps.Tree.valid_of_leaves`) requires the leaves of every step's proof as well, so an
+`OMITTED` or missing step proof is refused (`Error.status`), not assumed.
 -/
 
 @[expose] public section
@@ -37,7 +46,7 @@ contains only the usable facts, and a `Leaf.Certificate` is bound to exactly it.
 namespace Silmaril.Logic.Temporal.TLA.Smt.Integer.Profile
 
 open Resolution DataElab
-open ProofFrontEnd (FactRef ProfiledLeaf)
+open ProofFrontEnd (FactRef ProfiledFact ProfiledLeaf)
 open LeafScope (Citation)
 open Smt.Integer.Leaf (ByOnly)
 
@@ -70,32 +79,80 @@ def prepare (text : String) (name : Surface.Ident) (maxDepth : Nat := 64) :
 inductive Error where
   /-- Not a `BY ONLY` leaf without `DEF`. -/
   | status (status : ProofFrontEnd.Unresolved)
-  /-- A cited fact that is not a hypothesis or a named assumption of the theorem's context. -/
+  /-- A cited fact that is not a hypothesis or a named assumption of the theorem's context, or a
+  step in the leaf's scope. -/
   | citation (fact : FactRef)
   /-- The front end's usable facts are not those of `LeafScope.usableFacts`. -/
   | selection
   deriving DecidableEq, Repr
 
-/-- The typed seam's name for a fact the front end resolved. -/
-def citation (resolved : Resolved) : FactRef → Except Error Citation
-  | .hypothesis label => .ok (.hypothesis resolved.name label)
+/-- The typed seam's name for a fact the front end resolved, in a leaf of the theorem `name`
+whose scope is `context`. -/
+def citationIn (name : Surface.Ident) (context : List (ProfiledFact Term)) :
+    FactRef → Except Error Citation
+  | .hypothesis label => .ok (.hypothesis name label)
   | fact@(.assumption _) =>
-    match resolved.context.find? (·.ref == some fact) with
-    | some ⟨_, .assumption (some name), _⟩ => .ok (.assumption name)
+    match context.find? (·.ref == some fact) with
+    | some ⟨_, .assumption (some assumed), _⟩ => .ok (.assumption assumed)
     | _ => .error (.citation fact)
+  | fact@(.step ⟨level, label⟩) =>
+    if context.any (·.ref == some fact) then .ok (.step level label) else .error (.citation fact)
   | fact => .error (.citation fact)
 
-/-- The `BY ONLY` leaf the front end resolved, checked against the shared selection. -/
-def toLeaf (resolved : Resolved) : Except Error ByOnly := do
-  let .byFacts true cited [] := resolved.status | throw (.status resolved.status)
-  let citations ← cited.mapM (citation resolved)
-  let kept := LeafScope.usableFacts (·.origin) true resolved.name citations resolved.context
-  let usable := resolved.usable.eraseDups
+/-- The typed seam's name for a fact the front end resolved. -/
+def citation (resolved : Resolved) : FactRef → Except Error Citation :=
+  citationIn resolved.name resolved.context
+
+/-- The citations of a leaf of the theorem `name` with scope `context`, as the front end
+resolved it (`status`, `usable`), checked against the shared selection: a `BY ONLY` leaf
+without `DEF`, whose usable facts are exactly those `LeafScope.usableFacts` keeps. -/
+def checkLeaf (name : Surface.Ident) (context : List (ProfiledFact Term))
+    (status : ProofFrontEnd.Unresolved) (usable : List FactRef) : Except Error (List Citation) := do
+  let .byFacts true cited [] := status | throw (.status status)
+  let citations ← cited.mapM (citationIn name context)
+  let kept := LeafScope.usableFacts (·.origin) true name citations context
+  let usable := usable.eraseDups
   unless kept.length == usable.length &&
       kept.all (fun fact => fact.ref.any usable.contains) &&
       usable.all (fun ref => kept.any (·.ref == some ref)) do
     throw .selection
-  return ⟨⟨resolved.name, resolved.context.map fun fact => ⟨fact.origin, fact.formula⟩,
-    resolved.goal⟩, citations⟩
+  return citations
+
+/-- The typed facts of a scope. -/
+def facts (context : List (ProfiledFact Term)) : List Leaf.Fact :=
+  context.map fun fact => ⟨fact.origin, fact.formula⟩
+
+/-- The `BY ONLY` leaf the front end resolved, checked against the shared selection. -/
+def toLeaf (resolved : Resolved) : Except Error ByOnly := do
+  let citations ← checkLeaf resolved.name resolved.context resolved.status resolved.usable
+  return ⟨⟨resolved.name, facts resolved.context, resolved.goal⟩, citations⟩
+
+/-! ### Structured proofs -/
+
+/-- A structured proof as the shared front end resolves it under the integer profile. -/
+abbrev ResolvedProof := ProofFrontEnd.ProfiledTheorem Term
+
+/-- Resolve the proof of the theorem `name` with the shared front end. -/
+def prepareProof (text : String) (name : Surface.Ident) (maxDepth : Nat := 64) :
+    Except ProofFrontEnd.ProfileDiagnostic ResolvedProof :=
+  ProofFrontEnd.prepareProofWith profile text name maxDepth
+
+/-- The proof tree of a resolved proof, each leaf checked by `checkLeaf` against its own
+scope `context`: the theorem's context followed by the steps visible at the leaf, each
+as a fact with its `FactRef.step` and `Origin.step`. A step's proof is checked in the scope
+before the step, and the rest of the block in that scope and the step. -/
+def toTree (name : Surface.Ident) (context : List (ProfiledFact Term)) :
+    ProofFrontEnd.ProfiledProof Term → Except Error Steps.Tree
+  | .leaf status usable => .leaf <$> checkLeaf name context status usable
+  | .step stepName formula proof rest => do
+    let established ← toTree name context proof
+    let after := context ++ [⟨some (.step stepName), .step stepName.level stepName.label, formula⟩]
+    return .step stepName.level stepName.label formula established (← toTree name after rest)
+
+/-- The structured proof the front end resolved, as a `Steps.Proof` whose leaves are the
+front end's leaves. A single leaf gives the `toLeaf` leaf. -/
+def toProof (resolved : ResolvedProof) : Except Error Steps.Proof := do
+  return ⟨⟨resolved.name, facts resolved.context, resolved.goal⟩,
+    ← toTree resolved.name resolved.context resolved.proof⟩
 
 end Silmaril.Logic.Temporal.TLA.Smt.Integer.Profile
