@@ -72,6 +72,7 @@ def quoteOrigin : Origin → Expr
   | .hypothesis label => mkApp (mkConst ``LeafScope.Origin.hypothesis) (toExpr label)
   | .assumption name => mkApp (mkConst ``LeafScope.Origin.assumption) (toExpr name)
   | .step level label => mkApp2 (mkConst ``LeafScope.Origin.step) (toExpr level) (toExpr label)
+  | .sufficient => mkConst ``LeafScope.Origin.sufficient
 
 def termType : Expr := mkConst ``Smt.Integer.Term
 
@@ -84,6 +85,7 @@ def quoteFactRef : FactRef → Expr
   | .theoremDecl unit => mkApp (mkConst ``FactRef.theoremDecl) (toExpr unit)
   | .step name => mkApp (mkConst ``FactRef.step) (quoteStepName name)
   | .domain unit => mkApp (mkConst ``FactRef.domain) (toExpr unit)
+  | .sufficient unit => mkApp (mkConst ``FactRef.sufficient) (toExpr unit)
   | fact => panic! s!"unexpected fact {reprStr fact}"
 
 def quoteRef : Option FactRef → Expr
@@ -108,6 +110,9 @@ partial def quoteProof : ProfiledProof Smt.Integer.Term → Elab.Term.TermElabM 
   | .step name formula proof rest => do
     return mkApp5 (mkConst ``ProfiledProof.step) termType (quoteStepName name)
       (← Integer.Examples.quoteTerm formula) (← quoteProof proof) (← quoteProof rest)
+  | .sufficesFormula unit formula justification rest => do
+    return mkApp5 (mkConst ``ProfiledProof.sufficesFormula) termType (toExpr unit)
+      (← Integer.Examples.quoteTerm formula) (← quoteProof justification) (← quoteProof rest)
 
 /-- A short name for a refusal of the shared front end. -/
 def describe : ProfileDiagnostic → String
@@ -116,6 +121,7 @@ def describe : ProfileDiagnostic → String
   | .frontEnd .imports => "imports"
   | .structuredProof unit => s!"structuredProof {unit}"
   | .unsupportedStep unit => s!"unsupportedStep {unit}"
+  | .frontEnd (.unsupportedSuffices unit) => s!"unsupportedSuffices {unit}"
   | other => reprStr other
 
 def editAll (text : String) (edits : List (String × String)) : Elab.Term.TermElabM String :=
@@ -221,7 +227,7 @@ example : qedLeaf.statement.facts.getLast?.map (·.term) = some stepLeaf.stateme
 
 /-! ## Typing and certificates, bound to each leaf's obligation -/
 
-theorem ok_get {ε α : Type} {e : Except ε α} (h : e.toOption.isSome) :
+public theorem ok_get {ε α : Type} {e : Except ε α} (h : e.toOption.isSome) :
     e = .ok (e.toOption.get h) := by
   cases e with
   | ok => rfl
@@ -320,21 +326,22 @@ example : (by_elab (leafRefusal Integer.Leaf.Examples.source
 
 example : (match leafProof.proof with
     | .leaf status usable => some (status, usable)
-    | .step .. => none) =
+    | _ => none) =
     some (Integer.Profile.Examples.resolved.status, Integer.Profile.Examples.resolved.usable) := by
   decide +kernel
 example : (Profile.toProof leafProof).toOption.map (·.leaves) =
     some [Integer.Profile.Examples.leaf] := by rfl
 
-/-- Other steps are refused. -/
+/-- Other steps are refused (`Integer.Suffices.Examples` admits an unnamed `SUFFICES F`). -/
 example : (by_elab (refusedEdits Integer.Leaf.Examples.source
     [("BY ONLY Gap!Lower, Gap!Upper, Width, Small",
-      "<1> SUFFICES x + 1 <= y \\/ flag\n  BY ONLY Gap!Upper, Width, Small\n<1> QED BY ONLY Gap!Lower")])
+      "<1> SUFFICES ASSUME x < y PROVE x + 1 <= y \\/ flag\n  BY ONLY Gap!Upper, Width, Small\n" ++
+      "<1> QED BY ONLY Gap!Lower")])
     : String) = "unsupportedStep 4" := rfl
 
 /-! ## Controls: a step is used only when cited and established -/
 
-def refusal (r : Profile.ResolvedProof) : Option Profile.Error :=
+@[expose] public def refusal (r : Profile.ResolvedProof) : Option Profile.Error :=
   match Profile.toProof r with
   | .ok _ => none
   | .error e => some e
@@ -357,7 +364,7 @@ example : refusal (by_elab (quoteResolved Integer.Leaf.Examples.source
 
 /-- A Boolean test that tells two leaf obligations apart: whether they have as many
 hypotheses and their encodings have the same atom table. -/
-def sameTable (r : Except Leaf.Error Obligation) (o : Obligation) : Bool :=
+@[expose] public def sameTable (r : Except Leaf.Error Obligation) (o : Obligation) : Bool :=
   match r with
   | .ok o' =>
     match encode o', encode o with
@@ -371,7 +378,7 @@ def sameTable (r : Except Leaf.Error Obligation) (o : Obligation) : Bool :=
     | _, _ => false
   | .error _ => false
 
-theorem unbound {r : Option (Except Leaf.Error Obligation)} {o : Obligation}
+public theorem unbound {r : Option (Except Leaf.Error Obligation)} {o : Obligation}
     (differs : r.map (sameTable · o) = some false) (same : sameTable (.ok o) o = true) :
     r ≠ some (.ok o) := by
   rintro rfl

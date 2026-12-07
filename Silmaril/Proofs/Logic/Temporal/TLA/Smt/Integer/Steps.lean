@@ -12,6 +12,19 @@ open DataElab.Tagged
 
 universe u
 
+theorem valid_of_suffices {policy : Policy.{u}} {s : Statement} {formula : Term}
+    (justification : (assuming s formula).obligation.Valid policy)
+    (continuation : (asserting s formula).obligation.Valid policy) :
+    s.obligation.Valid policy := by
+  intro v context
+  apply justification v
+  intro h member
+  simp only [assuming, Statement.obligation, List.map_append, List.map_cons,
+    List.map_nil, List.mem_append, List.mem_singleton] at member
+  rcases member with member | rfl
+  · exact context h member
+  · exact continuation v context
+
 theorem valid_of_leaves {policy : Policy.{u}} :
     ∀ (tree : Tree) (s : Statement), (∀ leaf ∈ tree.leaves s, leaf.Valid policy) →
       s.obligation.Valid policy
@@ -29,5 +42,11 @@ theorem valid_of_leaves {policy : Policy.{u}} :
     rcases member with member | rfl
     · exact context h member
     · exact established v context
+  | .suffices formula justification rest, s, valid =>
+    valid_of_suffices
+      (valid_of_leaves justification (assuming s formula)
+        fun leaf member => valid leaf (List.mem_append_left _ member))
+      (valid_of_leaves rest (asserting s formula)
+        fun leaf member => valid leaf (List.mem_append_right _ member))
 
 end Silmaril.Proofs.Logic.Temporal.TLA.Smt.Integer.Steps

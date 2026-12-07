@@ -38,7 +38,11 @@ leaf, of a step or of `QED`, is checked by `checkLeaf` against its own scope: th
 context and the steps the front end makes visible at that leaf, with `Origin.step`. A cited
 step must be in that scope (`Error.citation`). The result is a `Steps.Proof`, whose cut rule
 (`Steps.Tree.valid_of_leaves`) requires the leaves of every step's proof as well, so an
-`OMITTED` or missing step proof is refused (`Error.status`), not assumed.
+`OMITTED` or missing step proof is refused (`Error.status`), not assumed. An unnamed
+`SUFFICES F` gives `Steps.Tree.suffices`: its justification's leaves are checked in the scope
+before the step with `F` as an `Origin.sufficient` fact, which `BY ONLY` drops and no citation
+names (`Error.citation`), and the leaves of the rest of the block, which prove `F`, in the
+scope before the step.
 -/
 
 @[expose] public section
@@ -140,7 +144,10 @@ def prepareProof (text : String) (name : Surface.Ident) (maxDepth : Nat := 64) :
 /-- The proof tree of a resolved proof, each leaf checked by `checkLeaf` against its own
 scope `context`: the theorem's context followed by the steps visible at the leaf, each
 as a fact with its `FactRef.step` and `Origin.step`. A step's proof is checked in the scope
-before the step, and the rest of the block in that scope and the step. -/
+before the step, and the rest of the block in that scope and the step. A `SUFFICES F`
+justification is checked in the scope before the step and `F`, with its `FactRef.sufficient`
+and `Origin.sufficient`, which `BY ONLY` drops; the rest of the block in the scope before the
+step. -/
 def toTree (name : Surface.Ident) (context : List (ProfiledFact Term)) :
     ProofFrontEnd.ProfiledProof Term → Except Error Steps.Tree
   | .leaf status usable => .leaf <$> checkLeaf name context status usable
@@ -148,6 +155,9 @@ def toTree (name : Surface.Ident) (context : List (ProfiledFact Term)) :
     let established ← toTree name context proof
     let after := context ++ [⟨some (.step stepName), .step stepName.level stepName.label, formula⟩]
     return .step stepName.level stepName.label formula established (← toTree name after rest)
+  | .sufficesFormula unit formula justification rest => do
+    let assumed := context ++ [⟨some (.sufficient unit), .sufficient, formula⟩]
+    return .suffices formula (← toTree name assumed justification) (← toTree name context rest)
 
 /-- The structured proof the front end resolved, as a `Steps.Proof` whose leaves are the
 front end's leaves. A single leaf gives the `toLeaf` leaf. -/

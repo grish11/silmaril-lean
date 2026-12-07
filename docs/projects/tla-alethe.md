@@ -345,7 +345,8 @@ The controls are all kernel-checked:
 
 Limits: the seam handles one `BY ONLY` leaf of a named `ASSUME … PROVE` theorem.
 It covers no `USE`/`HIDE` and no proof steps (labelled assertion steps are certified through
-the shared front end, [below](#lowering-profiles-of-the-shared-front-end)), `SUFFICES`, `CASE`, `DEF` or
+the shared front end, [below](#lowering-profiles-of-the-shared-front-end), as is an unnamed
+`SUFFICES F`), other `SUFFICES` forms, `CASE`, `DEF` or
 definitions in scope. The scoping rules are shared (next section), and the same leaf can
 also be resolved by `ProofFrontEnd` itself under the integer lowering profile
 ([below](#lowering-profiles-of-the-shared-front-end)). Certificates are supplied. The
@@ -541,23 +542,98 @@ The controls are:
   at `QED`. In a nested proof, each leaf's scope has exactly the steps it can see. A `USE
   Spare` inside the step's proof does not reach `QED`, while one in the block does.
 - **Defaults.** `prepareLeafWith` still refuses the structured proof. The leaf proof resolves
-  to the leaf and the typed leaf of `Integer.Profile.Examples`. `SUFFICES` is
+  to the leaf and the typed leaf of `Integer.Profile.Examples`. `SUFFICES ASSUME H PROVE F` is
   `unsupportedStep`.
 
 ```sh
 lake build --wfail +Silmaril.ProofFormats.TLA.Integer.Steps.Audits
 ```
 
-**What is still open.** The profile supplies an import map, a lowering signature and
-theorem-level `NEW` domains for one theorem. The integer client certifies leaves and labelled
-assertion steps. These remain:
+**Unnamed `SUFFICES F` under a profile.** `prepareProofWith` also resolves an unnamed
+`<n> SUFFICES F` for a formula `F`, with the scoping `prepare` gives it
+([SUFFICES formula steps](tla-proof-front-end.md#suffices-formula-steps); TLA+2 §7.4.4, tlapm
+`Suffices` in `Proof.Gen`). The step's proof, its justification, proves the current goal with
+`F` as a further usable fact (`FactRef.sufficient`). No citation names that fact and `ONLY`
+drops it. The rest of the block proves `F` from the scope before the step, where `F` is not a
+fact. `ProfiledProof.sufficesFormula` holds the lowered `F`, the justification and the rest.
 
-- **Proof forms.** Plain `BY`, and `SUFFICES`, `CASE`, `HAVE`, `TAKE`, `WITNESS` and `PICK` under
-  a profile. `resolveProof` takes a `noPrimitives` goal lowering, and each of these steps
-  needs a backend rule with its own soundness proof (cut, case split, fresh constant). Only
-  the cut of a labelled assertion is implemented (`Steps.Tree.valid_of_leaves`). `TAKE`,
-  `PICK` and `SUFFICES ASSUME NEW` also declare constants inside the proof, which
-  `prepareTheoremWith` does not yet project.
+Only this form is added. A named `SUFFICES` is still refused by the projection
+(`unsupportedSuffices`), because the profile does not model what its name denotes later (§7.6.2).
+`SUFFICES ASSUME NEW` declares a constant, and `SUFFICES ASSUME H PROVE F` makes `H` a fact of
+the rest of the block, so both stay `unsupportedStep`.
+
+- **`LeafScope`.** `Origin.sufficient` has `Retention.context`: it is usable unless `ONLY`. No
+  citation names it (`not_names_sufficient`).
+- **Backend.** `Steps.Tree.suffices F justification rest`. Its justification's leaves have the
+  scope `assuming s F` (the context, then `F` with `Origin.sufficient`) and the current goal.
+  The leaves of the rest have the scope `asserting s F` (the context, with `F` as the goal).
+  The cut `Steps.Statement.valid_of_suffices` takes both, so `F` is never assumed. It is used
+  by `Tree.valid_of_leaves`, which now covers both kinds of step.
+- **Adapter.** `Profile.toTree` checks the justification's leaves with `checkLeaf` against the
+  context followed by `F` (`FactRef.sufficient`, `Origin.sufficient`), and the rest against
+  the context.
+
+Under `BY ONLY`, which is all the integer client accepts, a justification therefore proves
+the goal from its cited facts alone. The step still changes the goal of the rest of the block
+to `F`, and the cut requires both proofs. A plain-`BY` client would see `F` through the same
+scope.
+
+[The `SUFFICES` example](../../Silmaril/ProofFormats/TLA/Integer/Suffices/Examples.lean)
+proves `ScopedGap.Gap` (goal `flag`) with:
+
+```
+<1> SUFFICES x + 1 <= y \/ flag
+  BY ONLY Gap!Lower, Gap!Upper, Width, Small
+<1> QED BY ONLY Gap!Lower
+```
+
+- **Resolution.** The justification's leaf has `F` as its last fact, with `Origin.sufficient`.
+  Its usable facts, and so its obligation, are those of the leaf proof
+  (`justification_obligation`). The `QED` leaf proves `F` from the theorem's context. It is
+  exactly the step leaf of `Integer.Steps.Examples` (`continuation_eq`).
+- **Certificates.** The justification has its own certificate: the integral gap, re-derived
+  over its atoms (`justification_valid`). `QED` reuses the step certificate of
+  `Integer.Steps.Examples` (`continuation_valid`).
+- **Theorem.** `gap` proves the theorem by the cut. It is the theorem of
+  `Integer.Leaf.Examples` (`same_statement`).
+
+The controls are:
+
+- **Changed goal.** `QED`'s goal is `F`, so the certificate of `flag` is not bound to it
+  (`goal_unbound`).
+- **Changed intermediate.** With `x + 2 <= y \/ flag`, `QED` changes and the step certificate
+  is not bound to it (`changed_continuation_unbound`). The justification's obligation is
+  unchanged, because `F` is not usable there.
+- **Uncited fact.** A justification without `Gap!Lower` would need `F`, which `BY ONLY` drops.
+  The certificate that uses `F` as a fact is not bound to it (`uncited_unbound`). With plain
+  `BY`, `F` is usable (`FactRef.sufficient`), and the adapter refuses the leaf.
+- **Bad justification or continuation.** An `OMITTED`, `OBVIOUS` or missing justification,
+  and an `OMITTED` or `OBVIOUS` `QED`, are refused (`Error.status`).
+- **Scope and leakage.**
+  - Citing `<1>1` in the justification gives `stepNotInScope`, and a named `SUFFICES` gives
+    `unsupportedSuffices`.
+  - A step of the justification's proof is out of scope at `QED`.
+  - A `USE` inside the justification does not reach `QED`, while one in the block does.
+  - A nested `SUFFICES` assertion is a fact of its own justification only.
+  - An earlier step is in scope in both parts.
+- **Defaults.** `prepareLeafWith` still refuses the structured proof.
+  `SUFFICES ASSUME H PROVE F` and `CASE` are still `unsupportedStep`.
+
+```sh
+lake build --wfail +Silmaril.ProofFormats.TLA.Integer.Suffices.Audits
+```
+
+**What is still open.** The profile supplies an import map, a lowering signature and
+theorem-level `NEW` domains for one theorem. The integer client certifies leaves, labelled
+assertion steps and unnamed `SUFFICES F` steps. These remain:
+
+- **Proof forms.** Plain `BY`, named `SUFFICES`, `SUFFICES ASSUME … PROVE`, `CASE`, `HAVE`,
+  `TAKE`, `WITNESS` and `PICK` under a profile. `resolveProof` takes a `noPrimitives` goal
+  lowering, and each of these steps needs a backend rule with its own soundness proof (cut,
+  case split, fresh constant). Only two cuts are implemented: a labelled assertion and an
+  unnamed `SUFFICES F` (`Steps.Tree.valid_of_leaves`). `TAKE`, `PICK` and
+  `SUFFICES ASSUME NEW` also declare constants inside the proof, which `prepareTheoremWith`
+  does not yet project. This is not general proof-language support.
 - **Unnamed assertion steps** (`<1> F` without a label) are not projected, as in `prepare`.
 - **Theorem citations.** The integer client proves no other statement.
 - **Definitions.** A profile has no folded view, so they are refused rather than unfolded.

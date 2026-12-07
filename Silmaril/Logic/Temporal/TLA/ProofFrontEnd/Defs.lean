@@ -1707,8 +1707,8 @@ end's projection, name resolution and leaf scoping (`Names`, `Scope`, `resolveLe
 the shared `LeafScope` rules), not a copy of them. `prepareLeafWith` runs exactly those
 for one theorem's proof leaf, under a `LoweringProfile` that supplies the pinned modules
 `EXTENDS` may name and the lowering of each projected formula into the backend's terms.
-`prepareProofWith` does the same for a proof of labelled assertion steps, scoping step
-names as `prepare` does. Both return what each leaf may use, as data; they check no
+`prepareProofWith` does the same for a proof of labelled assertion steps and unnamed
+`SUFFICES F` steps, scoping step names and assertions as `prepare` does. Both return what each leaf may use, as data; they check no
 evidence, and they certify nothing. `prepare` and its diagnostics are unchanged. -/
 
 /-- The modules `EXTENDS` may name, bound to their pinned module identities (`imports`),
@@ -1749,10 +1749,18 @@ The scope is lexical, as in `prepare`. The leaves of a step's proof can cite the
 enclosing blocks that precede it, but not the step itself; the rest of the block can also
 cite the step, but not the steps inside its proof. `USE` and `HIDE` inside a step's proof do
 not reach the rest of the block. A step is only a name here: a client that uses its formula
-as a fact must also certify the step's proof (`FactRef.step`). -/
+as a fact must also certify the step's proof (`FactRef.step`).
+
+An unnamed `SUFFICES F` (`sufficesFormula`) is scoped as `prepare` scopes it (TLA+2 §7.4.4):
+its justification proves the current goal with `F` as a further usable fact
+(`FactRef.sufficient unit`), which `ONLY` drops and no citation names; the rest of the block
+proves `F` from the scope before the step, where `F` is not a fact. Neither is a result: a
+client that admits the step must certify both. -/
 public inductive ProfiledProof (α : Type) where
   | leaf (status : Unresolved) (usable : List FactRef)
   | step (name : StepName) (formula : α) (proof rest : ProfiledProof α)
+  /-- `SUFFICES F`, `F` projected at `unit` and lowered to `formula`. -/
+  | sufficesFormula (unit : Nat) (formula : α) (justification rest : ProfiledProof α)
 
 /-- The theorem `name` with its context (as in `ProfiledLeaf`), its goal and its proof. -/
 public structure ProfiledTheorem (α : Type) where
@@ -1772,7 +1780,8 @@ public inductive ProfileDiagnostic where
   | definitionInScope (unit : Nat)
   | lowering (unit : Nat) (message : String)
   /-- A proof step that `prepareProofWith` does not resolve: anything but a labelled
-  assertion, `USE`, `HIDE` and `QED` (`SUFFICES`, `CASE`, `HAVE`, `TAKE`, `WITNESS`,
+  assertion, an unnamed `SUFFICES F` for a formula `F`, `USE`, `HIDE` and `QED`
+  (`SUFFICES ASSUME NEW`, `SUFFICES ASSUME H PROVE F`, `CASE`, `HAVE`, `TAKE`, `WITNESS`,
   `PICK`), in the theorem at this source unit. -/
   | unsupportedStep (unit : Nat)
   deriving Repr
@@ -1887,14 +1896,23 @@ private def resolveProfiled {α : Type} (lower : Nat → Except ProfileDiagnosti
   | .directive directive rest => do
     let scope ← (scope.apply { names with visible } directive).mapError .frontEnd
     resolveProfiled lower names visible scope rest
+  | .sufficesFormula unit proof rest => do
+    -- As in `resolveProof`: `F` is usable in the justification, except under `ONLY`, and
+    -- the rest of the block continues from the scope before the step.
+    let formula ← lower unit
+    let justification ← resolveProfiled lower names visible
+      { scope with facts := scope.facts ++ [(.sufficient unit, unit, [])] } proof
+    let tail ← resolveProfiled lower names visible scope rest
+    return .sufficesFormula unit formula justification tail
   | _ => throw (.unsupportedStep names.unit)
 
 /-- Resolve the proof of the theorem `name` under `profile`: `prepareLeafWith`, extended to
-a structured proof of labelled assertion steps, `USE` and `HIDE` steps and a `QED` leaf,
-nested to any depth. Projection, the theorem's context, `NEW` domains, citations and the
-`ONLY` rule are those of `prepareLeafWith`; each step's formula is lowered by the profile,
-and step names are scoped as in `prepare` (`ProfiledProof`). Any other step is refused
-(`unsupportedStep`). A leaf proof gives a single `ProfiledProof.leaf` with the status and
+a structured proof of labelled assertion steps, unnamed `SUFFICES F` steps for a formula
+`F`, `USE` and `HIDE` steps and a `QED` leaf, nested to any depth. Projection, the theorem's
+context, `NEW` domains, citations and the `ONLY` rule are those of `prepareLeafWith`; each
+step's formula is lowered by the profile, and step names and `SUFFICES` assertions are scoped
+as in `prepare` (`ProfiledProof`). A named `SUFFICES` is refused by the projection
+(`unsupportedSuffices`). Any other step is refused (`unsupportedStep`). A leaf proof gives a single `ProfiledProof.leaf` with the status and
 usable facts `prepareLeafWith` gives.
 
 As for `prepareLeafWith`, the result is data: it certifies nothing, and a step it names is

@@ -125,7 +125,8 @@ def select {α κ : Type} [BEq κ] (key : α → κ) (only : Bool) (cited : List
 
 A leaf of a named theorem `T` that reads only `T`'s context: the domain formulas of its `NEW`
 declarations, its hypotheses and the module assumptions before it, and, inside a structured
-proof, the labelled assertion steps in the leaf's scope. A backend tags each fact
+proof, the labelled assertion steps and the assertions of enclosing `SUFFICES` steps in the
+leaf's scope. A backend tags each fact
 of its own representation with an `Origin` and reuses `usableFacts` and `checkCitations`. -/
 
 /-- Where a fact of a theorem's context comes from. -/
@@ -140,12 +141,19 @@ inductive Origin where
   the scope of a later leaf of the same block or of a block nested in it. A step is not a
   hypothesis: a client that admits it must certify the step's own proof (TLA+2 §7.4.1). -/
   | step (level : Nat) (label : Ident)
+  /-- The formula `F` of an enclosing unnamed `SUFFICES F` step, in the scope of a leaf of
+  that step's proof (TLA+2 §7.4.4). No citation names it, and like every fact the context
+  makes usable it is dropped by `ONLY`. It is local to the step's proof: a client that admits
+  the step must certify `F` in the rest of the block. -/
+  | sufficient
   deriving DecidableEq, Repr
 
-/-- Hypotheses, assumptions and earlier steps must be cited. Domains are kept. -/
+/-- Hypotheses, assumptions and earlier steps must be cited. Domains are kept. A `SUFFICES`
+assertion is usable unless `ONLY`. -/
 def Origin.retention : Origin → Retention
   | .domain => .declaration
   | .hypothesis _ | .assumption _ | .step .. => .citation
+  | .sufficient => .context
 
 /-- A citation of a fact of the theorem's own context. -/
 inductive Citation where
