@@ -1846,9 +1846,14 @@ NUL-containing payloads follow the same rule. The existing inclusive
 65,536-byte result limit is checked after both operands succeed and before
 append. The result or size fault leaves that reached state unchanged. Pinned
 Go's same-type `Bytes` addition has no corresponding size guard; larger
-results are outside this common fragment. Mixed binary/text arithmetic,
-bytes augmentation, and bytes repetition remain outside this slice.
-[Octet judgment](../../Silmaril/Languages/Starlark/Lists/BinaryConcat/Thms.lean) · [Execution and staging](../../Silmaril/Languages/Starlark/Functions/BinaryConcat/Thms.lean)
+results are outside this common fragment. Lexical `x += y` on two bytes
+values uses this same join: it reads the old binding before the RHS and
+writes only after a successful join. Existing aliases keep their original
+bytes. On a read, RHS, or size fault there is no new store; reached RHS
+effects are retained. Staged RHS lowering preserves the reached heap and
+restores the caller's frame. Indexed and field bytes augmentation, mixed
+binary/text arithmetic, and bytes repetition remain outside this slice.
+[Lexical augmentation](../../Silmaril/Languages/Starlark/Functions/NamedBinaryAugment/Thms.lean) · [Octet judgment](../../Silmaril/Languages/Starlark/Lists/BinaryConcat/Thms.lean) · [Execution and staging](../../Silmaril/Languages/Starlark/Functions/BinaryConcat/Thms.lean)
 [Exact expression agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Sequence lemmas](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go dispatch](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L770-L901) · [Pinned Go size and count policy](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1143-L1194)
 
 ### Calls in list displays
