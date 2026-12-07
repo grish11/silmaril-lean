@@ -111,7 +111,7 @@ out = mark(1, b"abc")[mark(2, True):stop(3):mark(4, 0)]
     "shared", some "True", none, "", none⟩, none, none⟩,
   ⟨⟨"pin_84", r#"out = hash(b"abc")
 "#,
-    "wider", some "440920331", none, "", none⟩, some (.builtinType .hash (.bytes #[97,98,99])), none⟩,
+    "shared", some "440920331", none, "", none⟩, none, none⟩,
   ⟨⟨"pin_87", r#"goodbye = bytes("goodbye")
 out = goodbye[0] == b"g"
 "#,

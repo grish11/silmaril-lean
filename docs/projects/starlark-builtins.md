@@ -2623,13 +2623,12 @@ assert/loader or unrelated binary operations.
 
 ## Deterministic string hash
 
-`hash(x)` accepts one positional string, including raw byte fragments.
-Ordinary call delivery evaluates operands first, rejects keywords before
-arity, then checks the carrier. It returns a signed 32-bit integer and
-changes none of the state reached by the call. It does not expose the
+`hash(x)` accepts one positional string (including raw byte fragments) or
+`bytes`. Ordinary call delivery evaluates operands first, rejects keywords
+before arity, then checks the carrier. Dispatch does not change the reached
+state. For text it returns a signed 32-bit integer. It does not expose the
 heap key hash: for example, `hash("Aa") == hash("BB")` while a dictionary
-retains both distinct keys. Binary `bytes` hashing (Go uses 32-bit FNV-1a)
-is not admitted by string `hash`.
+retains both distinct keys.
 
 The [pinned Go implementation](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L507-L545)
 starts from zero and folds `31*h + rune` with signed 32-bit wrapping. Its
@@ -2647,6 +2646,22 @@ signed 32-bit representative and the exact outcome/state. The full pinned
 `string.star:162–169` block runs unchanged, including its key of 100 NUL
 bytes from the [checked `\0` literal](starlark-frontend.md#ordinary-quoted-string-literals).
 A separate `%c` witness keeps testing NUL produced at runtime.
+
+### Binary hash
+
+For `bytes`, the pinned builtin always calls the deterministic software
+FNV-1a. Starting at 2166136261, it XORs each original octet into the word,
+multiplies by 16777619, and wraps modulo 2³². It widens the resulting
+unsigned word to a Starlark integer, so `hash(b"a")` returns 3826002220,
+not a negative signed-32 result. No decoding, normalization, length cutoff
+or new input cap is involved. A resulting zero stays zero. The physical
+Go table instead uses a seeded hash at 12 or more bytes and reserves a
+nonzero slot hash. The canonical dictionary's key codes are also unchanged.
+
+[`Fnv32.word_toNat`](../../Silmaril/Languages/Starlark/Lists/Fnv32/Thms.lean)
+checks the word fold against the natural-number recurrence;
+[`invokesBinaryHash_iff`](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean)
+fixes the integer and exact reached state of the one-argument call.
 
 ## Explicit failure
 
@@ -3094,8 +3109,7 @@ Calls can [spread ranges as positional arguments](starlark-functions.md#argument
 Loops can [unpack items into nested name patterns](starlark-functions.md#loop-target-patterns).
 Additional value types include bytes, sets, other iterable views and host values.
 Other pending pinned universal functions are `bytes`, `dir`, `getattr`,
-`hasattr`, and `print`. Sets remain optional, and `hash` for `bytes` is
-separate from string `hash`. Larger inputs to `sorted` or `reversed`, and more than
+`hasattr`, and `print`. Sets remain optional. Larger inputs to `sorted` or `reversed`, and more than
 1,024 visits by `min` or `max`, are also open. The coverage guide lists the remaining methods.
 [Lazy range subscript reads](starlark-functions.md#lazy-range-subscript-reads) · [Coverage obligations](starlark.md#coverage-obligations)
 

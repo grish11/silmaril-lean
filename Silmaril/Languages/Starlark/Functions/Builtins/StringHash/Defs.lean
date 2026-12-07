@@ -36,12 +36,12 @@ def binaryHash (payload : Array UInt8) : Int :=
 
 /-- Public deterministic hash; not a dictionary key code or table hash. -/
 def hashResult (value : Lists.Value) : Except Error Lists.Value :=
-  match value with
-  | .bytes payload => .ok (.scalar (.int (binaryHash payload)))
-  | other =>
-    match other.stringBytes? with
+  match value.bytes? with
+  | some payload => .ok (.scalar (.int (binaryHash payload)))
+  | none =>
+    match value.stringBytes? with
     | some bytes => .ok (.scalar (.int (StringHash.bytes bytes)))
-    | none => .error (.builtinType .hash other)
+    | none => .error (.builtinType .hash value)
 
 def hashAt (value : Lists.Value) : Meaning Lists.Value := fromExcept (hashResult value)
 

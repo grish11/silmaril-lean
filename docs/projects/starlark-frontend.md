@@ -402,11 +402,15 @@ finite loader. Fresh and cached-producer runs both pass the five original
 `repr` assertions (`bytes.star:58–62`) and all three original
 [byte-order assertions](starlark-lists.md#direct-byte-ordering) (`70–72`)
 through `_lt`. Both runs complete the [binary-key dictionary commands](starlark-lists.md#direct-binary-keys)
-at lines 75–78, retaining `hello: 1` and `goodbye: 3` in that order. The
-first runtime refusal is now the public builtin `hash(b"")` at `81:11`
-(bytes `[2491,2500)`), not the dictionary's key comparison. Only the producer
-has published and no reports have been emitted. Pinned Go's genuine stock
-run succeeds; Lean has not completed it.
+at lines 75–78, retaining `hello: 1` and `goodbye: 3` in that order. Both
+complete the four [public binary hash](starlark-builtins.md#binary-hash)
+assertions at lines 81–84 and the index assertions at 87–88. The first
+runtime refusal is now the typed index fault `.indexRange 100 7` from the
+callback body `goodbye[100]` (`bytes.star:89:22`, bytes `[2709,2721)`).
+The enclosing `assert.fails` command spans `[2688,2738)`. `catch` does not
+project that generic fault to Go's bytes-specific diagnostic. Only the
+producer has published and no reports have been emitted. Pinned Go's
+genuine stock run succeeds; Lean has not completed it.
 
 All twelve exact Go pattern/message pairs are admitted by the checked regexp
 grammar, but replaying the measured strings is not equivalent to running the

@@ -88,7 +88,7 @@ out = mark(1, b"bc") not in mark(2, b"abcd")
   ⟨⟨"pin_72", "out = b\"\\x7f\" < b\"\\x80\"\n",
     "shared", some "True", none, "", none⟩, none⟩,
   ⟨⟨"pin_84", "out = hash(b\"abc\")\n",
-    "wider", some "440920331", none, "", none⟩, some (.builtinType .hash (.bytes #[97, 98, 99]))⟩,
+    "shared", some "440920331", none, "", none⟩, none⟩,
   ⟨⟨"pin_99", "out = b\"bc\" in b\"abcd\"\n",
     "shared", some "True", none, "", none⟩, none⟩,
   ⟨⟨"raw_to_binary_error", "out = \"é\"[1] in b\"\\xa9\"\n",

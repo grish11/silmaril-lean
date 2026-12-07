@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringHash.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.Iteration.Codepoints.Thms
+import Silmaril.Languages.Starlark.Lists.Fnv32.Thms
 
 public section
 
@@ -39,24 +40,36 @@ theorem represents_iff (polynomial result : Int) : Represents polynomial result 
   unfold Represents signed modulus
   split <;> omega
 
+private theorem noBinaryOfText {value : Value} {bytes : Array UInt8}
+    (text : value.stringBytes? = some bytes) : value.bytes? = none := by
+  cases value <;> simp_all [Value.stringBytes?, Value.bytes?]
+
 theorem hashes_iff (state : State) (value : Value) (out : Outcome Value) :
     Hashes state value out ↔ hashAt value state = out := by
   constructor
   · intro ran
     cases ran with
-    | type classified => simp only [hashAt, hashResult, classified]; rfl
+    | type notBytes notText => simp only [hashAt, hashResult, notBytes, notText]; rfl
+    | binary payload => simp only [hashAt, hashResult, Value.bytes?, binaryHash, Fnv32.word_toNat]; rfl
     | text classified read signedWord =>
-      simp only [hashAt, hashResult, classified, StringHash.bytes, scan_remainder read 0 rfl,
-        (represents_iff ..).mp signedWord]
+      simp only [hashAt, hashResult, noBinaryOfText classified, classified, StringHash.bytes,
+        scan_remainder read 0 rfl, (represents_iff ..).mp signedWord]
       rfl
   · rintro rfl
-    cases classified : value.stringBytes? with
+    cases binary : value.bytes? with
+    | some payload =>
+      have exactValue : value = .bytes payload := by cases value <;> simp_all [Value.bytes?]
+      subst value
+      simp only [hashAt, hashResult, Value.bytes?, binaryHash, Fnv32.word_toNat]
+      exact .binary payload
     | none =>
-      simp only [hashAt, hashResult, classified]
-      exact .type classified
-    | some bytes =>
-      obtain ⟨polynomial, read⟩ := polynomial_exists ⟨⟨bytes⟩, 0⟩ 0
-      simp only [hashAt, hashResult, classified, StringHash.bytes, scan_remainder read 0 rfl]
-      exact Hashes.text classified read ((represents_iff ..).mpr rfl)
+      cases classified : value.stringBytes? with
+      | none =>
+        simp only [hashAt, hashResult, binary, classified]
+        exact .type binary classified
+      | some bytes =>
+        obtain ⟨polynomial, read⟩ := polynomial_exists ⟨⟨bytes⟩, 0⟩ 0
+        simp only [hashAt, hashResult, binary, classified, StringHash.bytes, scan_remainder read 0 rfl]
+        exact Hashes.text classified read ((represents_iff ..).mpr rfl)
 
 end Silmaril.Proofs.Languages.Starlark.Functions.Builtins
