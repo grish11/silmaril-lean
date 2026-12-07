@@ -1715,6 +1715,15 @@ source steps are ports of the `OpTree` ones:
 The `OpTree` lexing helpers are reused read-only. Statement, function and module composition
 (a declared-local profile whose operands read declared locals) are next.
 
+### Declared locals read as operands (`LFn`)
+
+`Silmaril.Wasm.Wax.Full.Decompile.Param.LFn` is a `DFn`-like profile whose writes and result
+are `LTree (2 + nl)`: trees that read any parameter or declared local. `decompile_l` gives
+production decompile of `lMod f` with no hypothesis beyond the profile, and `ast_l` identifies
+the AST as the two-parameter `run` module over `lStmts f` (declarations, writes, value).
+`ast_l_dlBody` matches it to the driver seam's parametric body `dlBody` (#9386). Render
+and parse of the body are next. `DFn`, `OpTree` and `BoundBodyParse` are unchanged.
+
 ### Constant-tree modules with direct calls
 
 `Silmaril.Wasm.Wax.Full.Decompile.Param.KTrees` assembles whole modules from reified bodies.
