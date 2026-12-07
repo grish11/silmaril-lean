@@ -17,6 +17,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.FixedKeywo
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Generator.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LocalModules.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ModuleClass.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.MethodFreevars.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NormalTry.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NumericArgument.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.PreparedClass.Defs
@@ -2337,6 +2338,7 @@ inductive Action (scope : Scope) where
   | constructMembership (test : ProxyMembership.OwnTest scope)
   | linkedOrder (plan : LinkedOrder.Plan scope)
   | callClassCell (site : ClassCell.Site scope)
+  | methodFreevars (test : MethodFreevars.Test scope)
   | functionModule (plan : FunctionModule.Plan scope)
   | deleteGlobal (name : Name) (reference : GlobalReference scope name)
   | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.ProtectedStep scope))
@@ -2540,6 +2542,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : ClassCell.Translation tree.scope statement site)
       (next : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.callClassCell site :: tail)
+  | methodFreevars {index statement rest test tail}
+      (checked : MethodFreevars.Translation tree.scope statement test)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.methodFreevars test :: tail)
   | tryCalls {index statement rest plan tail}
       (checked : ExceptionalTry.CallTranslation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
@@ -3453,6 +3459,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       if let some checked := LinkedOrder.check? tree.scope statement then
         let tail ← lowerPlan tree index rest receivers
         return ⟨.linkedOrder checked.val :: tail.val, .linkedOrder checked.property tail.property⟩
+      if let some checked := MethodFreevars.check? tree.scope statement then
+        let tail ← lowerPlan tree index rest receivers
+        return ⟨.methodFreevars checked.val :: tail.val, .methodFreevars checked.property tail.property⟩
       let some checked := TruthRaise.check? tree.scope statement | throw (.scalar error)
       let tail ← lowerPlan tree index rest receivers
       return ⟨.truthRaise checked.val :: tail.val, .truthRaise checked.property tail.property⟩

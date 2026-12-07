@@ -4310,6 +4310,15 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .linkedOrder plan => observeLinkedOrder space context plan
   | .classCellBody plan => observeClassCellBody space context plan
   | .callClassCell site => observeClassCellCall space context site
+  | .methodFreevars test =>
+    let live := applyGlobalWrites space context.heap
+    let session := moduleSession live context
+    let answer := MethodFreevars.run context.table context.heap session.readLiveName test
+    let settled := answer.mapError fun
+      | .assertion => ModuleFailure.raised (.assertionError .empty)
+      | .receiver failure => membershipFailure failure
+      | .metadata failure => .codeMetadataFault failure
+    (⟨settled.map (fun _ => none), [], none⟩, context.heap)
   | .exceptionalTry plan =>
     let outcome := runExceptionalTry space plan context.heap
     (⟨outcome.completion.map (fun _ => none), [], some outcome.reached.moduleGlobals⟩, context.heap)
