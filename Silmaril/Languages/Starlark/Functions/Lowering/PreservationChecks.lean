@@ -3,6 +3,7 @@ module
 import Silmaril.Languages.Starlark.Functions.Lowering.Thms
 import Silmaril.Languages.Starlark.Functions.Lowering.Denotation.Thms
 import Silmaril.Languages.Starlark.Functions.FloorDivisionZero.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.StringSplitLines.Thms
 
 namespace Silmaril.Languages.Starlark.Functions.Lowering
 
@@ -313,6 +314,24 @@ example : ∃ final,
     .logical (.atom (mark_safe 1) (mark_eval extremumInput 1 rfl)) rfl rfl (.atom (.scalar _) .scalar)
   obtain ⟨final, ran, related⟩ := FloorDivisionZero.lower_error (.integers 7)
     (.cons left (.cons right .empty)) (by intro _; rfl) destination (global_visible "out")
+  exact ⟨final, ran, related.heap.symm, related.iterators.symm,
+    StateMatch.bindingValue_eq related (global_visible "out")⟩
+
+-- The operand writes once and returns None, which is not an omitted argument.
+-- The primitive does not allocate or write the staged destination on refusal.
+example : ∃ final,
+    denoteBody #[] [] (lower (.call (.atom (.builtin (.stringSplitLines "")))
+      [.atom (mark 1)] [] none none) destination).code extremumInput =
+      .error (.stringSplitLinesKeepEndsType (.scalar .none)) final ∧
+    final.heap = extremumFirst.heap ∧ final.iterators = [99, 99] ∧
+    final.bindingValue destination = .ok (.scalar (.int 7)) := by
+  have operands : EvaluatesMany #[] [] extremumInput
+      (sourceOperands (.atom (.builtin (.stringSplitLines ""))) [.atom (mark 1)] [] none none)
+      (.ok [.builtin (.stringSplitLines ""), .scalar .none] extremumFirst) :=
+    .cons (.atom (.builtin _) .builtin) (.cons (.atom (mark_safe 1) (mark_eval extremumInput 1 rfl)) .empty)
+  obtain ⟨final, ran, related⟩ := (Builtins.splitLines_call_rejects operands
+    (.success (keys := []) (values := []) rfl .empty) (by intro _ h; cases h)
+    (by intro _; rfl) destination (global_visible "out")).2.2
   exact ⟨final, ran, related.heap.symm, related.iterators.symm,
     StateMatch.bindingValue_eq related (global_visible "out")⟩
 
