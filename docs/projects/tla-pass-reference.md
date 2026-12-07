@@ -1619,6 +1619,14 @@ bullets == /\ Start(0, 0) /\ [][Step(0, 1)]_<<x, y>> /\ WF_<<x, y>>(Step(0, 1)) 
   - accepting any base form (the proof);
   - flipping the expected verdict of the kind control (the regression).
 
+**Genuine export.** The same entry point certifies `fair` and `strong` in
+the byte-for-byte Quint export
+[CallFair.tla](../../tests/semantics/tla-quint/CallFair.tla). Its
+parenthesized layout parses to the admitted infix tree.
+[CallFair.lean](../../tests/semantics/tla-quint/CallFair.lean) relates the certified
+formulas to a typed reference system.
+[Details](tla-quint-import.md#a-genuine-export-with-parameterized-actions-and-fairness)
+
 ### Outside the theorem
 
 - These are not proved; they are validated output by output: the parser, the
@@ -1626,4 +1634,5 @@ bullets == /\ Start(0, 0) /\ [][Step(0, 1)]_<<x, y>> /\ WF_<<x, y>>(Step(0, 1)) 
   the compiled lowering. The kernel starts from the quoted resolved input. The
   step from bytes to trees is a compiled `#guard`, and the reference table is
   trusted.
-- The Quint exporter is unverified. The fixture is authored.
+- The Quint exporter is unverified. `CallSpecFair.tla` is authored.
+  `CallFair.tla` is genuine exporter output, checked for that one export.
