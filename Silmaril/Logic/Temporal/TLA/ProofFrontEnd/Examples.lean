@@ -1406,9 +1406,13 @@ private def unsupportedSuffices : Diagnostic → Bool
   | .expectedConstant .. => true
   | _ => false
 
--- Only an unnamed step with one bounded `NEW` constant and no other hypothesis.
-#guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
-  "<1>a. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  OBVIOUS\n<1> QED OBVIOUS") unsupportedSuffices
+-- Only a step with one bounded `NEW` constant and no other hypothesis, unnamed or named
+-- (`namedNewSteps` below).
+#guard sufficesRejected ("THEOREM T == \\A x \\in D : x = C => x = C\n" ++
+  "<1>a. SUFFICES ASSUME NEW x \\in D, x = C PROVE x = C\n  OBVIOUS\n<1> QED OBVIOUS")
+  unsupportedSuffices
+#guard sufficesRejected ("THEOREM T == \\A x : x = x\n" ++
+  "<1>a. SUFFICES ASSUME NEW x PROVE x = x\n  OBVIOUS\n<1> QED OBVIOUS") unsupportedSuffices
 #guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
   "<1>a. SUFFICES \\A x \\in D : x \\in D\n  OBVIOUS\n<1> QED OBVIOUS") unsupportedSuffices
 #guard sufficesRejected ("THEOREM T == \\A x : x = x\n" ++
@@ -1422,6 +1426,189 @@ private def unsupportedSuffices : Diagnostic → Bool
 #guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
   "<1> SUFFICES ASSUME NEW VARIABLE x PROVE x \\in D\n  OBVIOUS\n<1> QED OBVIOUS")
   unsupportedSuffices
+
+/-! ### A named `<n>l. SUFFICES ASSUME NEW x \in S PROVE P`
+
+Audited against pinned tlapm `290e5f01` (accepted archive `9483aa49…`) by
+`tests/semantics/tla-named-suffices-new/check.py`. The label means something different on
+each side of the step:
+
+* in the step's proof, and the blocks nested in it, `<1>s` cites the assertion: tlapm's sequent
+  `ASSUME NEW x \in S PROVE P`, here `\A x \in S : P` (`FactRef.sufficient`). It is also usable
+  uncited, as for the unnamed step, and `ONLY` drops it unless `<1>s` is cited. `x` is not
+  declared there, and `HIDE <1>s` is refused (tlapm rejects it unless a `USE` came first);
+* in the rest of the block, and the blocks nested in it, `x` is declared, its domain formula is
+  a declaration domain that `ONLY` keeps, and `<1>s` denotes `TRUE`, the conjunction of no
+  ordinary assumptions. The front end refuses every use of the name there
+  (`vacuousStepCitation`) rather than reading it as the domain formula;
+* after the enclosing block neither `x` nor `<1>s` is in scope.
+
+The step resolves to the unnamed step's `FormulaProof.suffices`, so `ExactCertificate.suffices`
+and its `freshIn`/`instantiatesAt` checks certify it unchanged. -/
+
+private def namedNewSteps := r#"
+---- MODULE NamedNewSteps ----
+CONSTANT C, D, E
+Dom == D
+ASSUME A == C = 1
+THEOREM Cited == \A x \in D : x \in D
+<1>s. SUFFICES ASSUME NEW x \in D PROVE x \in D
+  BY ONLY <1>s
+<1> QED OBVIOUS
+THEOREM Uncited == \A x \in D : x \in D
+<1>s. SUFFICES ASSUME NEW x \in D PROVE x \in D
+  OBVIOUS
+<1> QED OBVIOUS
+THEOREM NestedJustification == \A x \in D : x \in D
+<1>s. SUFFICES ASSUME NEW x \in D PROVE x \in D
+  <2>1. \A y \in D : y \in D
+    BY ONLY <1>s
+  <2> QED BY ONLY <2>1
+<1> QED OBVIOUS
+THEOREM Binder == \A x \in D : \E y \in D : y \in D
+<1>s. SUFFICES ASSUME NEW z \in D PROVE \E x \in D : x \in D
+  BY ONLY <1>s
+<1> WITNESS z \in D
+<1> QED OBVIOUS
+THEOREM OnlyDomain == \A x \in D : x \in D
+<1>s. SUFFICES ASSUME NEW x \in D PROVE x \in D
+  BY <1>s
+<1> USE A
+<1> QED BY ONLY DEF Dom
+THEOREM NestedContinuation == \A x \in D : x \in D
+<1>s. SUFFICES ASSUME NEW x \in D PROVE x \in D
+  BY <1>s
+<1>a. x \in D
+  <2>a. x \in D OBVIOUS
+  <2> QED BY ONLY <2>a
+<1> QED BY <1>a
+THEOREM InStep == \A x \in D : x \in D
+<1>a. \A x \in D : x \in D
+  <2>s. SUFFICES ASSUME NEW x \in D PROVE x \in D
+    BY ONLY <2>s
+  <2> QED OBVIOUS
+<1> QED BY ONLY <1>a
+THEOREM OnlyUncited == \A x \in D : x \in D
+<1>s. SUFFICES ASSUME NEW x \in D PROVE x \in D
+  BY ONLY A
+<1> QED OBVIOUS
+THEOREM OtherDomain == \A x \in D : x \in E
+<1>s. SUFFICES ASSUME NEW x \in E PROVE x \in E
+  BY ONLY <1>s
+<1> QED OBVIOUS
+THEOREM WrongReduced == \A x \in D : x \in D
+<1>s. SUFFICES ASSUME NEW x \in D PROVE x \in E
+  BY ONLY <1>s
+<1> QED OBVIOUS
+THEOREM Missing == \A x \in D : x \in D
+<1>s. SUFFICES ASSUME NEW x \in D PROVE x \in D
+<1> QED OBVIOUS
+====
+"#
+
+/-- The proof of a statement with one top-level `SUFFICES` step: its justification and the
+rest of its block. -/
+private def sufficesParts : FormulaProof → Option (FormulaProof × FormulaProof)
+  | .suffices _ justification _ _ _ rest => some (justification, rest)
+  | _ => none
+
+-- Cited, uncited, nested and renamed-binder proofs are certified; the domain survives `ONLY`
+-- in the rest of the block and in a block nested in it, and a nested `<2>s` works as `<1>s`.
+-- `ONLY` without `<1>s` drops the assertion, and a wrong domain or reduced goal, or a missing
+-- justification, is not certified.
+#guard match prepare namedNewSteps with
+  | .ok context =>
+    decide (context.checkExact.map (fun ⟨o, cert⟩ => (o.unit, cert.isSome)) =
+      [(3, true), (4, true), (5, true), (6, true), (7, true), (8, true), (9, true),
+       (10, false), (11, false), (12, false), (13, false)])
+  | .error _ => false
+
+-- What each side of `Cited`, `Uncited` and `OnlyUncited` may use: `<1>s` cites the assertion,
+-- which is also usable uncited and which `ONLY` drops; after the step only the domain is
+-- usable, and `<1>s` is not a fact there.
+#guard match prepare namedNewSteps with
+  | .ok context =>
+    let parts := fun (index : Nat) =>
+      (context.theorems[index]?.bind (sufficesParts ·.proof)).map fun (justification, rest) =>
+        (justification.conclusion, justification.usable, rest.usable)
+    decide (parts 0 = some (.byFacts true [.sufficient 4], ⟨[.sufficient 4], []⟩,
+      ⟨[.domain 4], []⟩)) &&
+    decide (parts 1 = some (.obvious, ⟨[.sufficient 9], []⟩, ⟨[.domain 9], []⟩)) &&
+    decide (parts 7 = some (.byFacts true [.assumption 2], ⟨[.assumption 2], []⟩,
+      ⟨[.domain 45], []⟩))
+  | .error _ => false
+
+private def namedNewRejected (body : String) (test : Diagnostic → Bool) : Bool :=
+  rejected ("CONSTANT C, D\n" ++ body) test
+
+private def vacuous : Diagnostic → Bool
+  | .vacuousStepCitation 1 1 "s" => true
+  | _ => false
+
+-- Leakage: `x` is not declared in the step's proof or after the enclosing block, `<2>s` is not
+-- in scope after its block, and `x` is not declared in a later theorem.
+#guard namedNewRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1>s. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  <2>a. x \\in D OBVIOUS\n" ++
+  "  <2> QED BY <2>a\n<1> QED OBVIOUS") unknownX
+#guard namedNewRejected ("THEOREM T == \\A x \\in D : x \\in D\n<1>a. \\A x \\in D : x \\in D\n" ++
+  "  <2>s. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n    BY <2>s\n  <2> QED OBVIOUS\n" ++
+  "<1>b. x \\in D OBVIOUS\n<1> QED BY <1>a") unknownX
+#guard namedNewRejected ("THEOREM T == \\A x \\in D : x \\in D\n<1>a. \\A x \\in D : x \\in D\n" ++
+  "  <2>s. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n    BY <2>s\n  <2> QED OBVIOUS\n" ++
+  "<1> QED BY <1>a, <2>s") fun
+  | .stepNotInScope 1 2 "s" => true
+  | _ => false
+#guard namedNewRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1>s. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  BY <1>s\n<1> QED OBVIOUS\n" ++
+  "THEOREM U == x \\in D") unknownX
+
+-- After the step the name denotes `TRUE` in tlapm: a citation, `USE` or `HIDE` of it, in the
+-- rest of the block or a block nested in it, is refused, not read as the domain formula.
+#guard namedNewRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1>s. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  BY <1>s\n<1> QED BY ONLY <1>s") vacuous
+#guard namedNewRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1>s. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  BY <1>s\n" ++
+  "<1>a. x \\in D\n  <2>a. x \\in D BY <1>s\n  <2> QED BY <2>a\n<1> QED BY <1>a") vacuous
+#guard namedNewRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1>s. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  BY <1>s\n<1> USE <1>s\n<1> QED OBVIOUS")
+  vacuous
+#guard namedNewRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1>s. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  BY <1>s\n<1> HIDE <1>s\n<1> QED OBVIOUS")
+  vacuous
+
+-- In the step's proof `HIDE <1>s` is refused, with or without an earlier `USE`; `USE <1>s`
+-- changes nothing, since the assertion is already usable.
+#guard namedNewRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1>s. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  <2> HIDE <1>s\n  <2> QED OBVIOUS\n" ++
+  "<1> QED OBVIOUS") fun
+  | .unsupportedCitation 1 => true
+  | _ => false
+#guard namedNewRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1>s. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  <2> USE <1>s\n  <2> HIDE <1>s\n" ++
+  "  <2> QED OBVIOUS\n<1> QED OBVIOUS") fun
+  | .unsupportedCitation 1 => true
+  | _ => false
+#guard match prepare (source ("CONSTANT D\nTHEOREM T == \\A x \\in D : x \\in D\n" ++
+    "<1>s. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  <2> USE <1>s\n  <2> QED OBVIOUS\n" ++
+    "<1> QED OBVIOUS")) with
+  | .ok context => context.theorems.all (·.checkExact.isSome)
+  | .error _ => false
+
+-- Capture: the constant cannot reuse a name in scope, `P` cannot rebind it, and a later step
+-- cannot redeclare it. A label cannot be reused in its block.
+#guard namedNewRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1>s. SUFFICES ASSUME NEW C \\in D PROVE C \\in D\n  BY <1>s\n<1> QED OBVIOUS") conflicting
+#guard namedNewRejected ("THEOREM T == \\A y \\in D : \\E x \\in D : x \\in D\n" ++
+  "<1>s. SUFFICES ASSUME NEW x \\in D PROVE \\E x \\in D : x \\in D\n  BY <1>s\n<1> QED OBVIOUS")
+  conflicting
+#guard namedNewRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1>s. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  BY <1>s\n" ++
+  "<1>t. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  OBVIOUS\n<1> QED OBVIOUS") conflicting
+#guard namedNewRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1>s. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  BY <1>s\n<1>s. x \\in D OBVIOUS\n" ++
+  "<1> QED BY <1>s") fun
+  | .duplicateStepLabel 1 1 "s" => true
+  | _ => false
 
 -- `TAKE x \in S` (TLA+2 §7.5.5) on the current goal `\A y \in T : P` is
 -- `SUFFICES ASSUME NEW CONSTANT x \in S PROVE P` with a `BY ONLY` proof. Only
@@ -2452,7 +2639,7 @@ example {V : Type u} (obligation : Obligation) (model : Interpretation V)
   rfl
 
 -- Certificate soundness, including DEF-checked leaves, leaves using USE context,
--- label selections, WITNESS steps, SUFFICES ASSUME NEW steps, TAKE steps,
+-- label selections, WITNESS steps, SUFFICES ASSUME NEW steps (unnamed or named), TAKE steps,
 -- PICK steps, HAVE steps, CASE splits, SUFFICES cuts and SUFFICES sequents,
 -- uses only the standard axioms.
 /--
@@ -2481,5 +2668,12 @@ info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Context.checkExact' depends on 
 -/
 #guard_msgs in
 #print axioms Context.checkExact
+
+-- So does the front end that scopes a named `SUFFICES ASSUME NEW` step's label.
+/--
+info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.prepare' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms prepare
 
 end Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Examples
