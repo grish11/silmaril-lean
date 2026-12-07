@@ -35,4 +35,15 @@ theorem suffix_pool_steps_iff {pool last : Example18.Pool} {schedule : List Nat}
       Concurrent.PoolSteps (Activation.Step OldProgram) pool schedule last :=
   pool_steps_transfer_iff noMain
 
+/-- The scheduled/activation seam is checked at a concrete reached singleton
+only after local reducibility has been established. -/
+theorem scheduled_suffix_step_iff {program : OpenCall.Program}
+    {code : Source.Expr} {state : Sparse.State} {next : Example18.Pool}
+    (ready : Concurrent.Reducible (Activation.Step program) state code) :
+    Concurrent.PoolStep (Entry.Scheduled.Step program)
+        (Simulation.Composite.WriteCopy.Example.singleton code state) 0 next ↔
+      Concurrent.PoolStep (Activation.Step program)
+        (Simulation.Composite.WriteCopy.Example.singleton code state) 0 next :=
+  scheduled_singleton_step_iff ready
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.Combined

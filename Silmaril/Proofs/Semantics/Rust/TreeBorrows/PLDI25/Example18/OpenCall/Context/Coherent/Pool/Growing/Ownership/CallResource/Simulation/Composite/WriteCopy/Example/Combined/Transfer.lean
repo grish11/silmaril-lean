@@ -157,5 +157,18 @@ theorem pool_step_transfer_iff {pool next : Example18.Pool} {i : Nat}
     | run lookup effect =>
       exact .run lookup (activation_step_transfer_rev (noMain lookup) effect)
 
+theorem pool_steps_transfer_iff {pool last : Example18.Pool} {schedule : List Nat}
+    (noMain : ∀ {p : Example18.Pool} {i : Nat} {e : Source.Expr},
+      p.threads[i]? = some (.inl e) → NoMain e) :
+    Concurrent.PoolSteps (Activation.Step Combined.program) pool schedule last ↔
+      Concurrent.PoolSteps (Activation.Step OldProgram) pool schedule last := by
+  constructor <;> intro run
+  · induction run with
+    | refl => exact .refl
+    | cons step tail ih => exact .cons ((pool_step_transfer_iff noMain).mp step) ih
+  · induction run with
+    | refl => exact .refl
+    | cons step tail ih => exact .cons ((pool_step_transfer_iff noMain).mpr step) ih
+
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.Combined
