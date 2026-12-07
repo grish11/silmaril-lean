@@ -992,7 +992,7 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
   (session.globals "tuple").map fun
     | .none => .noneValue
     | .closureTuple _ | .closureCell _ | .closureTupleData _ | .classMethod _ => .nonCallable
-    | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _
+    | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .assertionTuple _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
     | .linkedInstance _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
     | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .nonCallable

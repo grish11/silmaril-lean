@@ -66,6 +66,7 @@ inductive Expr (layout : Core.Closure.Layout) where
   /-- A checked return display whose result retains its fresh heap identity. -/
   | freshTuple (items : List (TupleItem layout))
   | dictionaryTuple (members : List (Slot layout))
+  | assertionTuple (items : List (TupleItem layout))
   | loopList (items : List Int)
   | listDisplay (items : List Core.Module.TupleDispatch.Element)
   | flatAppend (receiver argument : TupleItem layout)
@@ -772,6 +773,18 @@ def integerAssertionMessage : Source.Expr → Bool
   | .integer _ | .name _ | .binary .add _ _ => true
   | _ => false
 
+/-- Tuple-message conjunctions admit exact named identity and integer comparisons only. -/
+def identityTupleTest : Source.Expr → Bool
+  | .comparison (.attribute (.name _) "__class__") [(.is_, .name _)]
+  | .comparison (.name _) [(.is_, .name _)]
+  | .comparison (.name _) [(.eq, .integer _)] => true
+  | _ => false
+
+def identityTupleTests : Source.Expr → Bool
+  | .booleanOp .and_ (first :: second :: rest) =>
+    rest.length ≤ 1 && (first :: second :: rest).all identityTupleTest
+  | _ => false
+
 /-- Bounded suites commit same-frame writes and assertions. A bare raise
 uses the active exception supplied by the selected handler. -/
 inductive TrySuite (scope : Scope) : List Source.Stmt → List (TryAction (frameLayout scope)) → Prop where
@@ -1418,6 +1431,14 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       (tail : Translation tree index rest next) :
       Translation tree index (.assert_ source (some message) :: rest)
         (.tryExcept ⟨[.assertIntegerMessage tests operand], [], []⟩ next)
+  | assertTupleMessage {tree index source tests items members rest next}
+      (profile : identityTupleTests source = true)
+      (messageBound : 0 < items.length ∧ items.length ≤ 3)
+      (checked : AssertionTests tree.scope (integerAssertionTests source) tests)
+      (payload : TupleItemsTranslation tree.scope items members)
+      (tail : Translation tree index rest next) :
+      Translation tree index (.assert_ source (some (.tuple items)) :: rest)
+        (.tryExcept ⟨[.assertConjunction tests (.assertionTuple members)], [], []⟩ next)
   | assertBoolean {tree index value rest next} (tail : Translation tree index rest next) :
       Translation tree index (.assert_ (.boolean value) none :: rest) (.assert (.boolean value) next)
   | assertEqInt {tree index name left right rest next}
@@ -1614,6 +1635,16 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
         return ⟨.ret target.val, .ret ordinary complete unreachable target.property⟩
       else throw .bodyShape
     else throw (.scopeTree tree.scope.context.path)
+  | .assert_ source (some (.tuple items)) :: rest => do
+    if profile : identityTupleTests source = true then
+      if messageBound : 0 < items.length ∧ items.length ≤ 3 then
+        let tests ← assertionTests tree.scope allowGlobals (integerAssertionTests source)
+        let payload ← lowerTupleItems tree.scope allowGlobals items
+        let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+        return ⟨.tryExcept ⟨[.assertConjunction tests.val (.assertionTuple payload.val)], [], []⟩ tail.val,
+          .assertTupleMessage profile messageBound tests.property payload.property tail.property⟩
+      else throw .bodyShape
+    else throw .expressionShape
   | .assert_ source (some message) :: rest => do
     if bounded : (integerAssertionTests source).length ≤ 3 then
       if profile : integerAssertionMessage message = true then

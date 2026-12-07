@@ -126,6 +126,7 @@ inductive Operand (layout : Layout) where
   | stockNot (operand : Operand layout)
   | readStockClass (receiver : NameRead layout)
   | classIs (receiver expected : NameRead layout)
+  /-- Exact named object identity, originally limited to class values. -/
   | classValueIs (left right : NameRead layout)
   | instanceDictionary (receiver : NameRead layout)
   | readAttribute (receiver : NameRead layout) (field : String)
@@ -156,6 +157,7 @@ inductive Operand (layout : Layout) where
   | tuple (items : List (TupleItem layout))
   | trackedTuple (items : List (TupleItem layout)) (origin : Bool)
   | argumentTuple (items : List (TupleItem layout))
+  | assertionTuple (items : List (TupleItem layout))
   | nestedListDisplay (items : List (ListDisplayItem (TupleItem layout)))
   | flatListEqual (left right : Operand layout)
   | flatListCall (method : FlatListMethod) (receiver argument : Operand layout)
@@ -385,7 +387,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
   | .generatorFunction _ | .classMethod _ | .classMethodAccess _ | .closureTuple _ | .closureCell _ | .closureTupleData _
-  | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _
+  | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .assertionTuple _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _
   | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
@@ -918,6 +920,30 @@ def finishListPairTuple {H : Type} (ops : Preparation H) (heap : H) (left right 
   match listPairTuple? (ops.project heap) left right with
   | some tuple => .ok (.listPairTuple tuple) (ops.allocate heap (.listPairTuple tuple))
   | none => .error .unsupportedAssertionMessage heap
+
+/-- Evaluate all elements in display order before allocation. Retain live
+instance handles even if their fields change after assertion delivery. -/
+def prepareAssertionMembers (globals : GlobalLookup) (heap : Heap)
+    (frame : Frame layout) (items : List (TupleItem layout)) : Except Failure (List AssertionTupleElement) := do
+  let values ← items.mapM (TupleItem.evalIn globals heap frame)
+  values.mapM fun
+    | .linkedInstance value =>
+      if (Class.instanceParts heap value).isOk then .ok (.instanceRef value)
+      else .error .unsupportedAssertionMessage
+    | .int value => .ok (.integer value)
+    | .bool value => .ok (.boolean value)
+    | _ => .error .unsupportedAssertionMessage
+
+def evalAssertionTupleWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    (frame : Frame layout) (items : List (TupleItem layout)) (before : H) :
+    EStateM.Result Failure H Value :=
+  let heap := ops.project before
+  match prepareAssertionMembers globals heap frame items with
+  | .ok (first :: rest) =>
+    let actual := Value.assertionTuple ⟨⟨heap.next⟩, first :: rest⟩
+    .ok actual (ops.allocate before actual)
+  | .ok [] => .ok (.tuple []) before
+  | .error failure => .error failure before
 
 /-- Build a fresh return tuple from the reached locals. Retain the live
 mapping reference instead of snapshotting its entries. -/
@@ -2445,7 +2471,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .classValueIs left right => readHeap ops fun heap => do
     let first ← left.evalIn globals heap frame
     let second ← right.evalIn globals heap frame
-    Class.exactClassValueIs heap first second
+    Class.exactIdentityIs heap first second
   | .stockObjectNe left right => readHeap ops fun heap =>
     (left.evalIn globals heap frame).bind fun lhs =>
       (right.evalIn globals heap frame).bind (Value.stockObjectNe heap lhs)
@@ -2473,6 +2499,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .tuple items => readHeap ops (evalTupleIn globals · frame items)
   | .trackedTuple items origin => fun heap => evalTrackedTupleWith ops heap globals frame items origin
   | .argumentTuple items => readHeap ops (evalArgumentTupleIn globals · frame items)
+  | .assertionTuple items => evalAssertionTupleWith ops globals frame items
   | .nestedListDisplay items => evalNestedListDisplayWith ops globals frame items
   | .flatListEqual left right => do
     let lhs ← left.evalWith ops globals frame
@@ -3028,7 +3055,7 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
         (withHeap heap (do
           let first ← left.evalIn globals heap frame
           let second ← right.evalIn globals heap frame
-          Class.exactClassValueIs heap first second))
+          Class.exactIdentityIs heap first second))
   | classIs (heap : Heap) (receiver expected : NameRead layout) :
       EvaluatesIn globals frame heap (.classIs receiver expected)
         (withHeap heap ((receiver.evalIn globals heap frame).bind fun value =>
@@ -3201,6 +3228,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | flatListDisplay (heap : Heap) (items : List (TupleItem layout)) :
       EvaluatesIn globals frame heap (.flatListDisplay items)
         (applyFlatList Preparation.ordinary heap (evalTupleContentsIn globals heap frame items))
+  | assertionTuple (heap : Heap) (items : List (TupleItem layout)) :
+      EvaluatesIn globals frame heap (.assertionTuple items)
+        (evalAssertionTupleWith .ordinary globals frame items heap)
   | argumentTuple (heap : Heap) (items : List (TupleItem layout)) :
       EvaluatesIn globals frame heap (.argumentTuple items)
         (withHeap heap (evalArgumentTupleIn globals heap frame items))
@@ -3284,6 +3314,8 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.collectedTuple object) (.call (.defined .notCallable))
   | listPairTuple {object} :
       Rejects table arguments heap (.listPairTuple object) (.call (.defined .notCallable))
+  | assertionTuple {object} :
+      Rejects table arguments heap (.assertionTuple object) (.call (.defined .notCallable))
   | closureTuple (identity : CellId) :
       Rejects table arguments heap (.closureTuple identity) (.call (.defined .notCallable))
   | closureCell (identity : CellId) :

@@ -83,7 +83,7 @@ private theorem try_action_complete {layout : Layout} {source : Body.TryAction l
   | storeAttribute value receiver => simp [tryAction?, argument_complete value, operand_complete receiver]
   | assert test => simp [tryAction?, operand_complete test]
   | assertMessage test payload => simp [tryAction?, operand_complete test, argument_complete payload]
-  | assertIntegerMessage tests payload =>
+  | assertIntegerMessage tests payload | assertConjunction tests payload =>
     simp [tryAction?, translate_list_complete (translate := operand?) (fun h => operand_complete h) tests,
       operand_complete payload]
   | reraise => rfl

@@ -111,6 +111,7 @@ inductive Value where
   | tupleObject (object : Core.Module.TupleDispatch.Object)
   | collectedTuple (object : Core.Closure.CollectedTuple)
   | listPairTuple (object : Core.Closure.ListPairTuple)
+  | assertionTuple (object : Core.Closure.AssertionTuple)
   | closureTuple (identity : Core.Closure.CellId)
   | closureCell (identity : Core.Closure.CellId)
   | closureTupleData (cells : List Core.Closure.CellId)
@@ -153,7 +154,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .generatorFunction _ | .classMethod _ | .classMethodAccess _
   | .localModule _ | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .exceptionInstance _ | .helper _ | .builtin _ | .function _ | .listObject _ | .flatList _ | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
   | .closureTuple _ | .closureCell _ | .closureTupleData _
-  | .returnedTuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData ..
+  | .returnedTuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .assertionTuple _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData ..
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .boundIteratorNext _ | .boundDictionary ..
   | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _
   | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => Option.none
@@ -415,7 +416,7 @@ def Request.decode (callee : Value) (arguments : List Value) : Request arguments
   | .builtin .tuple, [.tupleObject object] => .copyTupleObject object
   | .none, _ | .int _, _ | .bool _, _ | .float64 _, _ | .text _, _ | .bytes _, _ | .listObject _, _ | .flatList _, _ | .nestedListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .returnedTuple _, _ | .functionTuple .., _
   | .closureTuple _, _ | .closureCell _, _ | .closureTupleData _, _
-  | .tupleObject _, _ | .collectedTuple _, _ | .listPairTuple _, _ | .exceptionInstance _, _ | .dictionary _, _ | .dictionaryData _, _ | .namespaceDictionaryData _, _ | .linkedInstanceData .., _
+  | .tupleObject _, _ | .collectedTuple _, _ | .listPairTuple _, _ | .assertionTuple _, _ | .exceptionInstance _, _ | .dictionary _, _ | .dictionaryData _, _ | .namespaceDictionaryData _, _ | .linkedInstanceData .., _
   | .stockObject _, _ | .tupleIterator _, _ | .listIterator _, _ | .tupleIteratorData _, _ | .listIteratorData _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .rangeRef .., _ | .rangeState .., _ | .liveIterator _, _ | .liveIteratorData _, _ => .nonCallable
   | _, _ => .unsupported
 

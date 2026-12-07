@@ -12,6 +12,28 @@ variable {layout : Layout} {first second operand read : Type}
   {left : Operations layout first operand read} {right : Operations layout second operand read}
   {project : first → second}
 
+private theorem assertionFailure_project
+    (eval : ∀ env input, mapReached project (left.eval env input) = right.eval (project env) input)
+    (heaps : ∀ env, left.heap env = right.heap (project env)) (env : first) (message : Option operand) :
+    mapReached project (assertionFailure left.eval left.heap env message) =
+      assertionFailure right.eval right.heap (project env) message := by
+  cases message with
+  | none => rfl
+  | some payload =>
+    simp only [assertionFailure, ← eval]
+    cases left.eval env payload with
+    | error => rfl
+    | ok value after =>
+      cases value <;> try rfl
+      case assertionTuple actual =>
+        dsimp only [mapReached]
+        rw [heaps after]
+        by_cases h : (right.heap (project after)).hasAssertionTuple actual = true <;> simp [h]
+      case flatList list =>
+        dsimp only [mapReached]
+        rw [heaps after]
+        by_cases h : ((right.heap (project after)).flatListContents? list).isSome = true <;> simp [h]
+
 theorem step_project
     (eval : ∀ env input, mapReached project (left.eval env input) = right.eval (project env) input)
     (heaps : ∀ env, left.heap env = right.heap (project env))
@@ -62,24 +84,7 @@ theorem step_project
       rw [← heaps]
       split
       · rfl
-      · cases message with
-        | none => rfl
-        | some payload =>
-          simp only [assertionFailure, ← eval]
-          cases left.eval reached payload with
-          | error => rfl
-          | ok value after =>
-            cases value <;> try rfl
-            rename_i list
-            change mapReached project
-              (if ((left.heap after).flatListContents? list).isSome then
-                .error (.defined (.raisedInstance (.assertionList ⟨list.address⟩))) after
-              else .error .unsupportedAssertionMessage after) =
-              (if ((right.heap (project after)).flatListContents? list).isSome then
-                .error (.defined (.raisedInstance (.assertionList ⟨list.address⟩))) (project after)
-              else .error .unsupportedAssertionMessage (project after))
-            rw [← heaps]
-            split <;> rfl
+      · exact assertionFailure_project eval heaps reached message
   | assertIntegerMessage tests message =>
     simp only [step]
     induction tests generalizing env with
@@ -98,6 +103,21 @@ theorem step_project
           cases left.eval reached message with
           | error => rfl
           | ok value _ => cases value <;> rfl
+  | assertConjunction tests message =>
+    simp only [step]
+    induction tests generalizing env with
+    | nil => rfl
+    | cons input rest ih =>
+      simp only [conjunctionStep, ← eval]
+      cases left.eval env input with
+      | error => rfl
+      | ok value reached =>
+        simp only [mapReached, ← heaps]
+        by_cases truth : value.truth (left.heap reached) = true
+        · simp only [truth, ite_true]
+          exact ih reached
+        · simp only [truth]
+          exact assertionFailure_project eval heaps reached (some message)
   | reraise => rfl
 
 private theorem suite_project

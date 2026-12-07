@@ -1056,6 +1056,17 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
       cases right.evalWith preparation globals frame reached with
       | error => rfl
       | ok rhs after => exact withHeap_project after _
+  | assertionTuple items =>
+    simp only [Operand.prepareIn, Operand.evalWith, Core.Closure.Executor.evalAssertionTupleWith,
+      show preparation.project heap = heap.project from rfl,
+      show Preparation.ordinary.project heap.project = heap.project from rfl]
+    cases Core.Closure.Executor.prepareAssertionMembers globals heap.project frame items with
+    | error => rfl
+    | ok elements =>
+      cases elements with
+      | nil => rfl
+      | cons first rest =>
+        exact congrArg (EStateM.Result.ok (ε := Failure) _) (allocate_project heap _)
   | dictionaryTuple members =>
     simp only [Operand.prepareIn, Operand.evalWith, Core.Closure.Executor.evalDictionaryTupleWith,
       show preparation.project heap = heap.project from rfl,

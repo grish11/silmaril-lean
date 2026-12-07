@@ -3082,6 +3082,16 @@ invocation's actual return before the existing integer comparison and
 bare assertion; it never reuses a return from a previous store. This is
 not a general chained-attribute expression profile.
 
+The linked body checker separately admits a two- or three-test `and`
+assertion over exact named identities, checked `name.__class__ is name`,
+and equality to an integer literal. A nonempty tuple message of up to three
+checked items is read left to right only after the first false test. The
+message retains live instance references (not field snapshots), integers and
+Booleans. Only a completed display allocates a tuple; the assertion carries
+that tuple as its sole argument. A test fault does not run the message, and a
+message fault takes precedence over the assertion. This body profile does not
+publish a setter or admit assignment through a descriptor.
+
 The seeded runner can publish a live instance returned by a checked
 straight-line factory. The factory must be a recorded publication with
 the existing integer factory operands. Its linked body tracks local class

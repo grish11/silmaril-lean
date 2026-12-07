@@ -229,6 +229,24 @@ structure ListPairTuple where
   right : CellId
   deriving DecidableEq, Repr
 
+/-- A copied instance reference carries only its stable identity and class. -/
+structure LinkedInstance where
+  identity : CellId
+  classId : CellId
+  deriving DecidableEq, Repr
+
+/-- Elements of a checked object-tuple assertion message. -/
+inductive AssertionTupleElement where
+  | instanceRef (value : LinkedInstance)
+  | integer (value : Int)
+  | boolean (value : Bool)
+  deriving DecidableEq, Repr
+
+structure AssertionTuple where
+  identity : CellId
+  members : List AssertionTupleElement
+  deriving DecidableEq, Repr
+
 /-- Exact stock exception payloads for the checked raise forms. -/
 inductive ExceptionInstance where
   | empty (kind : ExceptionClass)
@@ -254,6 +272,7 @@ inductive ExceptionInstance where
   | assertionList (receiver : CellId)
   /-- An explicitly constructed tuple, passed as the sole argument to `assert`. -/
   | assertionListTuple (argument : ListPairTuple)
+  | assertionObjectTuple (argument : AssertionTuple)
   | assertionStockClassPair (left right : StockClass)
   | assertionSetPair (left right : CellId)
   /-- The pinned membership assertion retains the key and live receiver. -/
@@ -269,7 +288,7 @@ def ExceptionInstance.classify : ExceptionInstance → ExceptionClass
   | .message kind _ => kind
   | .invalidEvalSyntax .. => .syntaxError
   | .assertionScalar _ | .assertionBytes _ | .assertionTextPair .. | .assertionDictionary .. | .assertionBooleanPair .. | .assertionNumericPair ..
-  | .assertionTuplePair .. | .assertionListPair .. | .assertionList _ | .assertionListTuple _
+  | .assertionTuplePair .. | .assertionListPair .. | .assertionList _ | .assertionListTuple _ | .assertionObjectTuple _
   | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. =>
     .assertionError
   | .unchainedStopIteration _ => .stopIteration
@@ -283,7 +302,7 @@ def ExceptionInstance.stockStr? : ExceptionInstance → Option Core.Text
   | .assertionScalar argument => stockScalarStr? argument
   | .message .keyError _ | .assertionBytes _ | .assertionTextPair .. | .assertionDictionary ..
   | .assertionBooleanPair .. | .assertionNumericPair .. | .assertionTuplePair .. | .assertionListPair ..
-  | .assertionList _ | .assertionListTuple _
+  | .assertionList _ | .assertionListTuple _ | .assertionObjectTuple _
   | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. => none
   | .message _ payload => some payload
 
@@ -307,12 +326,6 @@ structure CopiedClassNamespace where
   /-- Live scalar updates to the class's own copy, not the original namespace.
   Only the reached heap witness is authoritative for these writes. -/
   ownedWrites : List (String × Core.Module.TupleDispatch.Element) := []
-  deriving DecidableEq, Repr
-
-/-- A copied instance reference carries only its stable identity and class. -/
-structure LinkedInstance where
-  identity : CellId
-  classId : CellId
   deriving DecidableEq, Repr
 
 /-- A checked suite can store real object handles as well as scalar fields.
@@ -488,6 +501,7 @@ inductive Value where
   | tupleObject (object : Core.Module.TupleDispatch.Object)
   /-- Internal tuple witness for a reached list-pair assertion argument. -/
   | listPairTuple (object : ListPairTuple)
+  | assertionTuple (object : AssertionTuple)
   | collectedTuple (object : CollectedTuple)
   | closureTuple (identity : CellId)
   /-- Exact cell reference from checked indexing or construction, independent of the payload. -/
@@ -642,7 +656,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .int value => some (.int value)
   | .bool value => some (.bool value)
   | .none => some .none
-  | .closureTuple _ | .closureCell _ | .closureTupleData _ | .listPairTuple _ => Option.none
+  | .closureTuple _ | .closureCell _ | .closureTupleData _ | .listPairTuple _ | .assertionTuple _ => Option.none
   | .localModule _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _
   | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => Option.none
   | .generatorFunction _ | .classMethod _ | .classMethodAccess _
@@ -827,7 +841,7 @@ def Value.asInt? : Value → Option Int
   | .int value => some value
   | .bool false => some 0
   | .bool true => some 1
-  | .closureTuple _ | .closureCell _ | .closureTupleData _ | .listPairTuple _ => Option.none
+  | .closureTuple _ | .closureCell _ | .closureTupleData _ | .listPairTuple _ | .assertionTuple _ => Option.none
   | .localModule _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _
   | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => Option.none
   | .generatorFunction _ | .classMethod _ | .classMethodAccess _
@@ -847,7 +861,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .classMethod _, _
   | .linkedInstanceData .., _ | .classMethodAccess _, _
   | .assertEqualHelper, _ | .assertIsHelper, _ | .assertIsNotHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ | .stockBuiltin _, _ | .stockStrClass, _ | .stockBoolClass, _ | .stockListClass, _ | .stockDictClass, _ | .stockSetClass, _ | .assertInHelper, _ | .assertNotInHelper, _
-  | .stockIterator _, _ | .boundIteratorNext _, _ | .boundDictionary .., _ | .assertRaisesHelper _, _ | .tupleIterator _, _ | .listIterator _, _ | .tupleIteratorData _, _ | .listIteratorData _, _ | .listPairTuple _, _
+  | .stockIterator _, _ | .boundIteratorNext _, _ | .boundDictionary .., _ | .assertRaisesHelper _, _ | .tupleIterator _, _ | .listIterator _, _ | .tupleIteratorData _, _ | .listIteratorData _, _ | .listPairTuple _, _ | .assertionTuple _, _
   | .rangeRef .., _ | .rangeState .., _ | .liveIterator _, _ | .liveIteratorData _, _ => .ok (.bool false)
 
 /-- Equality reuses the exact flat scalar and text comparison. Evaluate the
@@ -1034,6 +1048,11 @@ An allocated but unbound cell is still an exact member. -/
 def Heap.closureCells? (heap : Heap) (identity : CellId) : Option (List CellId) := do
   let some (some (.closureTupleData cells)) := heap.lookup identity | none
   if !cells.isEmpty && cells.all (fun cell => decide (cell.address < heap.next)) then some cells else none
+
+def Heap.hasAssertionTuple (heap : Heap) (actual : AssertionTuple) : Bool :=
+  match heap.lookup actual.identity with
+  | some (some (.assertionTuple stored)) => stored == actual
+  | _ => false
 
 def Heap.hasCollectedTuple (heap : Heap) (tuple : CollectedTuple) : Bool :=
   match heap.lookup tuple.identity with
@@ -1524,6 +1543,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .functionTuple .. => true
   | .tupleObject object => !object.contents.isEmpty
   | .collectedTuple _ | .listPairTuple _ => true
+  | .assertionTuple actual => !actual.members.isEmpty
   | .closureTuple identity => (heap.closureCells? identity).isSome
   | .closureCell identity => decide (identity.address < heap.next)
   | .closureTupleData _ => false
