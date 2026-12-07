@@ -173,6 +173,61 @@ separate compiled check, as in the SQLite fixture below. Agreement does not
 hold for every import: the SQLite negative controls prove `¬Agreement` for a
 wrong encoding and for an export with an early durable write.
 
+## Behaviors of `Init /\ [][Next]_e`
+
+Reachability is a statement about finite prefixes. For infinite behaviors,
+`Encoding/Thms.lean` compares the kernel formula
+`Formula.conj (.state initial) (.alwaysBracket step observe)` (the shape the
+elaborator lowers `Init /\ [][Next]_e` to) with a reference
+`Formula.conj (.state init) (.alwaysBracket next view)` over `Behavior S`.
+Satisfaction is `TLA.Formula.Sat` over the whole kernel state space. Two
+more hypotheses enter, each separate:
+
+- `Kernel.ObservationAgreement ρ observe enc view`: on encoded states,
+  `observe` is unchanged exactly when `view` is unchanged.
+- `Kernel.BracketClosed ρ initial step observe enc`: the imported initial
+  states, and every `[step]_observe` successor of an encoded state, are
+  encoded. This includes successors that only preserve `observe`.
+
+| Theorem | Needs | Gives |
+| --- | --- | --- |
+| `Agreement.sat_map_iff` | `Agreement`, `ObservationAgreement` | `τ.map enc` satisfies the import iff `τ` satisfies the reference formula |
+| `Agreement.sat_iff` | the above, `BracketClosed` | the kernel behaviors of the import are exactly `τ.map enc` for reference behaviors `τ` |
+| `Agreement.sat_iff_existsUnique` | the above, injective `enc` | that `τ` is unique |
+| `Agreement.refines_enc`, `refines_decode` | as `sat_map_iff`; as `sat_iff` with a left inverse of `enc` | both directions as `General.Refines` |
+| `ObservationAgreement.of_full`, `Closed.bracketClosed` | injective `enc`, an observation that determines the kernel state; `Closed` | the two hypotheses with `view := id` |
+| `Agreement.sat_iff_full` | `Agreement`, `Closed`, injective `enc`, a full observation | `sat_iff` against `Init /\ [][next]_id` |
+
+For a partial observation neither hypothesis follows from `Closed`. Two
+states with equal observations may still differ in an unobserved variable, so
+`[step]_e` admits a move to a kernel state that encodes nothing even when the
+raw `step` never leaves the encoded range. The SQLite regression below proves
+this for its export.
+
+Fairness of an auxiliary action `A` (such as a Quint `weakFair(service, e)`)
+uses `Kernel.AngleAgreement ρ A observe enc a view`: the `⟨A⟩_observe` steps
+between encoded states are the `⟨a⟩_view` steps, and `ENABLED ⟨A⟩_observe` at
+`enc s` agrees with `ENABLED ⟨a⟩_view` at `s`. The second field is separate:
+kernel enabledness is witnessed by any kernel state, which may encode nothing.
+`AngleAgreement.of_closed` derives it when every `⟨A⟩_observe` successor of an
+encoded state is encoded. `AngleAgreement.weakFair_map_iff` and
+`strongFair_map_iff` then transport `WF`/`SF` along `τ.map enc`.
+
+[ServiceCycle.lean](../../tests/semantics/tla-quint/ServiceCycle.lean) applies
+this to the imported `safe`, `weak` and `strong` of the pinned ServiceCycle
+export. The reference type `Phase` has four values and one `Next`
+constructor per Quint branch; `enc` sends them to phases `0..3`. `phase` is
+the only variable, so `safe_behaviors` follows from `sat_iff_full`.
+`serve_agreement` is `AngleAgreement.of_closed` for `service` against
+`Serve := ready → served`, and `weak_behaviors` and `strong_behaviors` say
+the kernel behaviors of `weak` and `strong` are exactly the encodings of
+reference behaviors of `Init /\ [][Next]_id /\ WF_id(Serve)` and
+`... /\ SF_id(Serve)`. `safe_unique` gives the unique decoded behavior.
+
+These theorems are about the elaborated trees. The export bytes parse to those
+trees by the compiled `#guard`s; the parser, the elaborator and the Quint
+exporter are not verified.
+
 ## SQLite per-file rollback commit
 
 [SqliteFileCommit.qnt](../../tests/semantics/tla-quint/SqliteFileCommit.qnt)
@@ -223,6 +278,15 @@ The regression uses the [checked agreement API](#agree-with-a-typed-reference-sy
 - `bracket_iff` and `bracket_reachable_iff`: the observation
   `<<done, db, journal>>` determines the state, so by `Agreement.bracket` the
   bracket is `FileStep ∨ s = t` and reaches the same states.
+- `behaviors_iff`: by `Agreement.sat_iff_full`, the kernel behaviors of
+  `q_init /\ [][q_step]_<<done, db, journal>>` are exactly the encodings of
+  `FileStep` behaviors with whole-state stuttering.
+- `done_agreement`, `leak_sat`, `leak_not_encoded`, `done_not_bracketClosed`
+  and `done_not_behaviors`: with only `done` observed, the observation-change
+  relation agrees with `s.done ()` and `closed` still holds, but one bracket
+  step keeps `done = FALSE` and sets `db` to `7`. The resulting behavior
+  satisfies `q_init /\ [][q_step]_done` and is the encoding of no reference
+  behavior, so `BracketClosed` and the behavior correspondence fail.
 - `swap_not_agreement`: an encoding that swaps the codes of `old` and `new`
   does not agree with `FileStep`.
 - `early_differs`, `early_not_agreement`, `early_torn` and `early_not_atomic`:

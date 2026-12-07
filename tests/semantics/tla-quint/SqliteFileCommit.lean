@@ -380,6 +380,71 @@ theorem bracket_reachable_iff (σ : TState) :
 private theorem bracket_count : (domain.transitions ρ (step.bracket observe)).length = 26 := by
   decide +kernel
 
+/-! ## Behaviors under the full observation and a partial one
+
+Under `<<done, db, journal>>` the imported `Init /\ [][q_step]_vars` has
+exactly the encodings of `FileStep` behaviors with whole-state stuttering
+(`Agreement.sat_iff_full`, from `agreement`, `closed` and injectivity).
+
+Under the partial observation `done`, the observation-change relation still
+agrees with the reference view `s.done ()`, and `closed` still holds for the
+raw step. Bracket closure fails: a step that keeps `done` may set `db` to an
+integer that encodes no image, and the resulting kernel behavior satisfies the
+imported formula without being the encoding of any reference behavior. -/
+
+/-- `Init /\ [][q_step]_<<done, db, journal>>` over kernel behaviors. -/
+theorem behaviors_iff (σ : Behavior TState) :
+    (Formula.conj (.state (init.toStatePred.eval ρ))
+        (.alwaysBracket (step.toAction ρ) (observe ρ))).Sat σ ↔
+      ∃ τ : Behavior (FState Unit), τ.map enc = σ ∧
+        (Formula.conj (.state (· = FState.init)) (.alwaysBracket (FileStep all) id)).Sat τ :=
+  agreement.sat_iff_full closed (fun _ _ => enc_injective) observe_full σ
+
+/-- Only `done` is observed. -/
+private def observeDone : Kernel.StateExpr profile.signature.scope Bool := fun _ σ => doneOf σ
+
+theorem done_agreement :
+    Kernel.ObservationAgreement ρ observeDone enc fun s : FState Unit => s.done () :=
+  ⟨fun _ _ => Iff.rfl⟩
+
+/-- `done = FALSE`, `db = 7`, `journal = 0`: no `FState Unit` encodes it. -/
+private def stray : TState
+  | .bool, _ => false
+  | .int, name => if name.val = "db" then (7 : Int) else (0 : Int)
+
+private theorem stray_unencoded : ¬∃ s, enc s = stray := fun h => by
+  obtain ⟨-, h₂, -, -⟩ := (represented_iff stray).2 h
+  exact absurd h₂ (by simp [dbOf, stray])
+
+/-- Start at the encoded initial state, then keep `done` and move to `stray`. -/
+private def leak : Behavior TState
+  | 0 => enc FState.init
+  | _ + 1 => stray
+
+theorem leak_sat : (Formula.conj (.state (init.toStatePred.eval ρ))
+    (.alwaysBracket (step.toAction ρ) (observeDone ρ))).Sat leak := by
+  refine ⟨(init_iff _).1 rfl, fun j _ => Or.inr ?_⟩
+  cases j <;> rfl
+
+theorem leak_not_encoded : ¬∃ τ : Behavior (FState Unit), τ.map enc = leak :=
+  fun ⟨τ, h⟩ => stray_unencoded ⟨τ 1, congrFun h 1⟩
+
+/-- Closure of the raw step (`closed`) does not give bracket closure for the
+partial observation. -/
+theorem done_not_bracketClosed : ¬Kernel.BracketClosed ρ init step observeDone enc :=
+  fun h => stray_unencoded ((h.encoded leak_sat 1))
+
+/-- With every other hypothesis of `Agreement.sat_iff` available, the
+behavior correspondence fails for the partial observation. -/
+theorem done_not_behaviors : ¬∀ σ : Behavior TState,
+    (Formula.conj (.state (init.toStatePred.eval ρ))
+        (.alwaysBracket (step.toAction ρ) (observeDone ρ))).Sat σ ↔
+      ∃ τ : Behavior (FState Unit), τ.map enc = σ ∧
+        (Formula.conj (.state (· = FState.init))
+          (.alwaysBracket (FileStep all) fun s => s.done ())).Sat τ := fun h => by
+  obtain ⟨τ, hτ, -⟩ := (h leak).1 leak_sat
+  exact leak_not_encoded ⟨τ, hτ⟩
+
 /-! ## Negative controls: a wrong encoding and a durable write before the journal -/
 
 /-- Swap the codes of `old` and `new`. -/
@@ -450,7 +515,10 @@ run_cmd do
   for decl in [``SqliteFileCommitImport.init_iff, ``SqliteFileCommitImport.step_iff,
       ``SqliteFileCommitImport.agreement, ``SqliteFileCommitImport.closed,
       ``SqliteFileCommitImport.stutter_iff, ``SqliteFileCommitImport.bracket_iff,
-      ``SqliteFileCommitImport.bracket_reachable_iff,
+      ``SqliteFileCommitImport.bracket_reachable_iff, ``SqliteFileCommitImport.behaviors_iff,
+      ``SqliteFileCommitImport.done_agreement, ``SqliteFileCommitImport.leak_sat,
+      ``SqliteFileCommitImport.leak_not_encoded, ``SqliteFileCommitImport.done_not_bracketClosed,
+      ``SqliteFileCommitImport.done_not_behaviors,
       ``SqliteFileCommitImport.init_represented, ``SqliteFileCommitImport.step_represented,
       ``SqliteFileCommitImport.reachable_iff, ``SqliteFileCommitImport.reachable_atomic,
       ``SqliteFileCommitImport.swap_not_agreement, ``SqliteFileCommitImport.early_differs,
