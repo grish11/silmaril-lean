@@ -1245,7 +1245,7 @@ the import.
 **Pinned SANY and TLAPS.** `tests/semantics/tla-instance-theorems/check.py
 --sany --tlapm` stages eight of these hosts.
 - SANY `bc1b506b` accepts them as written.
-- tlapm `1.6.0-pre` (archive SHA-256 `48bf9616…1314`) reads them with
+- tlapm `1.6.0-pre` ([accepted archives](tla-instance-theorems.md#pinned-tools)) reads them with
   `EXTENDS TLAPS` and `PTL` in QED, which this profile does not parse. It
   proves the cited `<1>1` with and without `ONLY`, `<1>2` and QED. It fails
   `<1>1` with the premise uncited or a wrong fact cited, and with the changed

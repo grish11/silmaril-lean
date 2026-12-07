@@ -263,11 +263,13 @@ def check_enabled_tlc(classes, work):
     print("Pinned TLC agrees with the ENABLED replay reference values", flush=True)
 
 
-def check_enabled_tlapm(staging, work, tlapm):
+def check_enabled_tlapm(staging, work, tlapm, archive=None):
     """Run the pinned TLAPS on the ENABLED replay theorems."""
     theorems = runpy.run_path(str(HERE.parent / "tla-instance-theorems" / "check.py"))
     if tlapm is None:
-        tlapm = theorems["install_tlapm"](staging, work)
+        tlapm = theorems["install_tlapm"](staging, work, archive)
+    else:
+        theorems["tlapm_version"](tlapm)
     probe = work / "enabled-tlaps"
     probe.mkdir()
     for source in (ENABLED / "EnabledHome.tla", ENABLED / "tlaps" / "TlapsEnabled.tla"):
@@ -288,11 +290,13 @@ def check_enabled_tlapm(staging, work, tlapm):
     return tlapm
 
 
-def check_fairness_tlapm(staging, work, tlapm):
+def check_fairness_tlapm(staging, work, tlapm, archive=None):
     """Run the pinned TLAPS on the WF and SF replay theorems."""
     theorems = runpy.run_path(str(HERE.parent / "tla-instance-theorems" / "check.py"))
     if tlapm is None:
-        tlapm = theorems["install_tlapm"](staging, work)
+        tlapm = theorems["install_tlapm"](staging, work, archive)
+    else:
+        theorems["tlapm_version"](tlapm)
     for name, home, verdicts in (("TlapsFair", "FairHome", TLAPS_FAIRNESS),
                                  ("TlapsStrong", "StrongHome", TLAPS_STRONG)):
         probe = work / f"{name}-probe"
@@ -350,7 +354,9 @@ def main():
                         help="also run the pinned TLC composition, guarantee, ENABLED, WF, SF and \\AA replay probes")
     parser.add_argument("--tlapm", action="store_true", help="also run the pinned TLAPS ENABLED, WF and SF replay theorems")
     parser.add_argument("--tlapm-binary", type=Path,
-                        help="an installed tlapm from the pinned archive, instead of downloading it")
+                        help="an installed tlapm built from an accepted commit, instead of downloading it")
+    parser.add_argument("--tlapm-archive", type=Path,
+                        help="a local copy of an accepted TLAPS archive, instead of downloading it")
     args = parser.parse_args()
     lake = os.environ.get("LAKE", "lake")
     staging = runpy.run_path(str(HERE.parent / "tla-parser" / "check.py"))
@@ -441,8 +447,8 @@ def main():
                 check_enabled_tlc(classes, Path(temporary))
                 check_fairness_tlc(classes, Path(temporary))
                 check_hiding_tlc(classes, Path(temporary))
-        if args.tlapm or args.tlapm_binary:
-            tlapm = check_enabled_tlapm(staging, Path(temporary), args.tlapm_binary)
+        if args.tlapm or args.tlapm_binary or args.tlapm_archive:
+            tlapm = check_enabled_tlapm(staging, Path(temporary), args.tlapm_binary, args.tlapm_archive)
             check_fairness_tlapm(staging, Path(temporary), tlapm)
 
 

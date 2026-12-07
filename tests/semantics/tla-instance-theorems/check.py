@@ -12,6 +12,7 @@ which this script also builds.
 """
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -20,14 +21,26 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+from urllib.request import urlopen
 
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 REVISION = "bc1b506bdcad80bb518bf3776a9161c34ff0fc4c"
+# `1.6.0-pre` is a rolling pre-release: upstream deletes and re-uploads its assets on
+# every push to tlapm main, so this URL is not immutable. Only the archives below are
+# accepted, by SHA-256; each maps to the tlapm commit `tlapm --version` must print.
+# Both reproduce every TLAPS verdict this script and tla-temporal-source compare.
+# Provenance: docs/projects/tla-instance-theorems.md#pinned-tools.
 TLAPM_URL = ("https://github.com/tlaplus/tlapm/releases/download/1.6.0-pre/"
              "tlapm-1.6.0-pre-x86_64-linux-gnu.tar.gz")
-TLAPM_SHA256 = "48bf961665547bb6789b73a494a5b1d692003c59cce3a8a8ee0e5171c59e1314"
+TLAPM_ARCHIVES = {
+    # Built from f0757214c0dc34f8a5ad952481c294853738c09d; replaced upstream on 2026-12-05.
+    "48bf961665547bb6789b73a494a5b1d692003c59cce3a8a8ee0e5171c59e1314": "f075721",
+    # Built from 290e5f01c849f285b2ef9d6e119545dec750b76f (release asset 837383240,
+    # uploaded 2026-12-05T16:30:36Z); GitHub records the same digest for the asset.
+    "9483aa49a31973412c742c7a5db6797c6aede77fef1ddf30bdb8e7f6aba1b16a": "290e5f0",
+}
 
 LIBRARIES = {
     "ImportLib": "CONSTANT c\nASSUME NonZero == c # 0\nTHEOREM T == c # 0 BY NonZero",
@@ -209,12 +222,46 @@ def check_sany(staging, work):
           "with the expected levels", flush=True)
 
 
-def install_tlapm(staging, work):
-    archive = work / "tlapm.tar.gz"
-    staging["download"](TLAPM_URL, archive, TLAPM_SHA256)
+def tlapm_unavailable(reason):
+    known = "\n".join(f"  {digest} (tlapm {commit})" for digest, commit in TLAPM_ARCHIVES.items())
+    return RuntimeError(
+        f"{reason}\nThe pinned TLAPS archive is unavailable, so the TLAPS comparison cannot run. "
+        f"{TLAPM_URL} is a rolling pre-release that upstream replaces on every push. "
+        f"Pass --tlapm-archive with a local copy of one of these x86-64 Linux archives:\n{known}\n"
+        "or --tlapm-binary with a tlapm built from one of those commits. To admit a new archive, "
+        "compare every TLAPS verdict and record its provenance as in "
+        "docs/projects/tla-instance-theorems.md#pinned-tools.")
+
+
+def tlapm_version(tlapm):
+    """Fail unless `tlapm --version` names a commit of an accepted archive."""
+    version = subprocess.run([str(tlapm), "--version"], text=True, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, timeout=60).stdout.strip()
+    if version not in TLAPM_ARCHIVES.values():
+        raise tlapm_unavailable(f"{tlapm} reports version {version!r}, not an accepted tlapm commit.")
+    return tlapm
+
+
+def install_tlapm(staging, work, archive=None):
+    """Install an accepted TLAPS archive: `archive`, or else a download of the rolling asset.
+
+    The archive is checked against `TLAPM_ARCHIVES` before it is extracted or run."""
+    if archive is None:
+        archive = work / "tlapm.tar.gz"
+        try:
+            with urlopen(TLAPM_URL, timeout=60) as response, archive.open("wb") as destination:
+                shutil.copyfileobj(response, destination)
+        except OSError as error:
+            raise tlapm_unavailable(f"Downloading {TLAPM_URL} failed: {error}") from error
+    with Path(archive).open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if digest not in TLAPM_ARCHIVES:
+        if archive == work / "tlapm.tar.gz":
+            archive.unlink()
+        raise tlapm_unavailable(f"{archive} has SHA-256 {digest}, which is not an accepted archive.")
     with tarfile.open(archive) as source:
         source.extractall(work / "tlapm-install", filter="data")
-    return next((work / "tlapm-install").glob("**/bin/tlapm"))
+    return tlapm_version(next((work / "tlapm-install").glob("**/bin/tlapm")))
 
 
 def obligation_verdicts(output):
@@ -231,9 +278,8 @@ def obligation_verdicts(output):
     return lines, closed
 
 
-def check_tlapm(staging, work, tlapm):
-    if tlapm is None:
-        tlapm = install_tlapm(staging, work)
+def check_tlapm(staging, work, tlapm, archive=None):
+    tlapm = install_tlapm(staging, work, archive) if tlapm is None else tlapm_version(tlapm)
     for name, body, _, expected in HOSTS:
         result = subprocess.run(
             [str(tlapm), "--cleanfp", "--nofp", "--toolbox", "0", "0", "-I", str(work),
@@ -285,7 +331,9 @@ def main():
     parser.add_argument("--sany", action="store_true", help="also run the pinned SANY frontend")
     parser.add_argument("--tlapm", action="store_true", help="also run the pinned TLAPS")
     parser.add_argument("--tlapm-binary", type=Path,
-                        help="an installed tlapm from the pinned archive, instead of downloading it")
+                        help="an installed tlapm built from an accepted commit, instead of downloading it")
+    parser.add_argument("--tlapm-archive", type=Path,
+                        help="a local copy of an accepted TLAPS archive, instead of downloading it")
     args = parser.parse_args()
     lake = os.environ.get("LAKE", "lake")
     staging = runpy.run_path(str(HERE.parent / "tla-parser" / "check.py"))
@@ -303,8 +351,8 @@ def main():
         stage(work)
         if args.sany:
             check_sany(staging, work)
-        if args.tlapm or args.tlapm_binary:
-            check_tlapm(staging, work, args.tlapm_binary)
+        if args.tlapm or args.tlapm_binary or args.tlapm_archive:
+            check_tlapm(staging, work, args.tlapm_binary, args.tlapm_archive)
             shutil.rmtree(work / "tlapm-install", ignore_errors=True)
 
 
