@@ -13,8 +13,9 @@ the compiled form as closed terms with `by_elab`. The kernel decides
 `SpecInput.certifies` on the quoted terms and applies the general theorems.
 
 The quoters cover exactly the forms the safety certificate admits:
-names, calls with one argument, natural-number literals, prime, prefix and infix operators, `[]`,
-`[A]_e`, `WF_e(A)`, `SF_e(A)` and tuples in parsed bodies; flexible and rigid reads, literals, prime,
+names, calls with expression arguments, nullary `LET` with one definition,
+natural-number literals, prime, prefix and infix operators, `[]`, `[A]_e`,
+`WF_e(A)`, `SF_e(A)` and tuples in parsed bodies; flexible and rigid reads, literals, prime,
 `\lnot`, `=`, `/=` and the Boolean connectives in compiled terms; data leaves,
 `\lnot` and binary connectives in compiled predicates; and the form
 `Init /\ [][Next]_e`. Anything else is an elaboration error, not a quotation. -/
@@ -66,10 +67,19 @@ partial def quoteSurface : Surface.Expr → TermElabM Lean.Expr
   | .ref (.operator (.ident spelling)) [] [] =>
     return surface `Expr.ref #[surface `RefHead.operator #[surface `OperatorName.ident #[toExpr spelling]],
       emptyList `OpArg, emptyList `Selector]
-  | .ref (.operator (.ident spelling)) [.expr actual] [] => do
+  | .ref (.operator (.ident spelling)) args@(_ :: _) [] => do
     let head := surface `RefHead.operator #[surface `OperatorName.ident #[toExpr spelling]]
-    let args ← Meta.mkListLit (mkConst ``Surface.OpArg) [surface `OpArg.expr #[← quoteSurface actual]]
+    let args ← args.mapM fun
+      | .expr actual => return surface `OpArg.expr #[← quoteSurface actual]
+      | _ => throwError "call argument outside the certified shapes"
+    let args ← Meta.mkListLit (mkConst ``Surface.OpArg) args
     return surface `Expr.ref #[head, args, emptyList `Selector]
+  | .letIn [.definition (.operator .ordinary (.ident binder []) definition)] body => do
+    let head := surface `OperatorHead.ident #[toExpr binder, emptyList `OperatorDecl]
+    let declaration := surface `LetDecl.definition #[surface `Definition.operator
+      #[surface `Visibility.ordinary #[], head, ← quoteSurface definition]]
+    return surface `Expr.letIn #[← Meta.mkListLit (mkConst ``Surface.LetDecl) [declaration],
+      ← quoteSurface body]
   | .literal (.natural value) =>
     return surface `Expr.literal #[surface `Literal.natural #[toExpr value]]
   | .postfix .prime operand =>
