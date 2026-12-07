@@ -153,6 +153,42 @@ theorem valid_of_have {policy : Policy.{u}} {s : Statement} {fact : Term}
       · exact context h' member'
       · exact antecedent
 
+/-- The implicit proof of a named `HAVE F` has the obligation of the proof of
+`SUFFICES ASSUME F PROVE G`: the facts differ only in their origins. -/
+theorem sequencing_obligation {s : Statement} {level : Nat} {label : String}
+    {fact conclusion : Term}
+    (h : consequent s = some conclusion) :
+    (sequencing s level label fact).obligation =
+      (assumingSequent s fact conclusion).obligation := by
+  unfold sequencing assumingSequent
+  rw [h]
+  by_cases decided : decides s fact = true <;>
+    simp [decided, Statement.obligation]
+
+/-- The rest of the block after a named `HAVE F` has the obligation of the rest of the block
+after `SUFFICES ASSUME F PROVE G`. -/
+theorem naming_obligation {s : Statement} {level : Nat} {label : String}
+    {fact conclusion : Term}
+    (h : consequent s = some conclusion) :
+    (naming s level label fact).obligation = (opening s fact conclusion).obligation := by
+  unfold naming opening
+  rw [h]
+  simp [Statement.obligation]
+
+/-- The named `HAVE F` cut, by the `SUFFICES ASSUME F PROVE G` cut. -/
+theorem valid_of_namedHave {policy : Policy.{u}} {s : Statement} {level : Nat}
+    {label : String} {fact : Term}
+    (justification : (sequencing s level label fact).obligation.Valid policy)
+    (continuation : (naming s level label fact).obligation.Valid policy) :
+    s.obligation.Valid policy := by
+  cases h : consequent s with
+  | none =>
+    simp only [sequencing, h] at justification
+    exact justification
+  | some conclusion =>
+    exact valid_of_sufficesSequent (premise := fact) (conclusion := conclusion)
+      (sequencing_obligation h ▸ justification) (naming_obligation h ▸ continuation)
+
 /-- Where `P` and `Q` are decided, `P \/ Q` holds only where one of them does. -/
 theorem holds_or {policy : Policy.{u}} {v : DataElab.Valuation Data.Tagged.Value.{u}}
     {s : Statement} {first second : Term} (decidedFirst : decides s first = true)
@@ -240,6 +276,12 @@ theorem valid_of_leaves {policy : Policy.{u}} :
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_leaves rest (having s fact)
         fun leaf member => valid leaf (List.mem_append_right _ member))
+  | .namedHave level label fact justification rest, s, valid =>
+    valid_of_namedHave
+      (valid_of_leaves justification (sequencing s level label fact)
+        fun leaf member => valid leaf (List.mem_append_left _ member))
+      (valid_of_leaves rest (naming s level label fact)
+        fun leaf member => valid leaf (List.mem_append_right _ member))
 
 theorem valid_of_scoped {policy : Policy.{u}} :
     ∀ (tree : Tree) (s : Statement), (∀ leaf ∈ tree.scoped s, leaf.Valid policy) →
@@ -275,6 +317,12 @@ theorem valid_of_scoped {policy : Policy.{u}} :
       (valid_of_scoped justification (justifying s fact)
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_scoped rest (having s fact)
+        fun leaf member => valid leaf (List.mem_append_right _ member))
+  | .namedHave level label fact justification rest, s, valid =>
+    valid_of_namedHave
+      (valid_of_scoped justification (sequencing s level label fact)
+        fun leaf member => valid leaf (List.mem_append_left _ member))
+      (valid_of_scoped rest (naming s level label fact)
         fun leaf member => valid leaf (List.mem_append_right _ member))
 
 end Silmaril.Proofs.Logic.Temporal.TLA.Smt.Integer.Steps

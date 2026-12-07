@@ -135,6 +135,10 @@ partial def quoteProof : ProfiledProof Smt.Integer.Term → Elab.Term.TermElabM 
     return mkAppN (mkConst ``ProfiledProof.have) #[termType, toExpr unit,
       ← Integer.Examples.quoteTerm antecedent, ← Integer.Examples.quoteTerm fact,
       ← Integer.Examples.quoteTerm conclusion, ← quoteProof justification, ← quoteProof rest]
+  | .namedHave name unit antecedent fact conclusion justification rest => do
+    return mkAppN (mkConst ``ProfiledProof.namedHave) #[termType, quoteStepName name, toExpr unit,
+      ← Integer.Examples.quoteTerm antecedent, ← Integer.Examples.quoteTerm fact,
+      ← Integer.Examples.quoteTerm conclusion, ← quoteProof justification, ← quoteProof rest]
 
 /-- A short name for a refusal of the shared front end. -/
 def describe : ProfileDiagnostic → String
@@ -146,6 +150,7 @@ def describe : ProfileDiagnostic → String
   | .frontEnd (.unsupportedSuffices unit) => s!"unsupportedSuffices {unit}"
   | .frontEnd (.unsupportedCase unit) => s!"unsupportedCase {unit}"
   | .frontEnd (.unsupportedHave unit) => s!"unsupportedHave {unit}"
+  | .frontEnd (.duplicateStepLabel _ level label) => s!"duplicateStepLabel <{level}>{label}"
   | other => reprStr other
 
 def editAll (text : String) (edits : List (String × String)) : Elab.Term.TermElabM String :=

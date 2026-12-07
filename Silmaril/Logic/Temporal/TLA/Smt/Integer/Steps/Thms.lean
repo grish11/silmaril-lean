@@ -20,7 +20,11 @@ goal `G` with `P` as a fact, and the later leaves use the branch `P => G`
 from the step's proof. Exhaustiveness is never assumed: a leaf that proves `G` from the
 branches proves it. An unnamed `HAVE F` on the goal `H => G` has an implicit proof of `F` from
 `H`, and the rest of the block proves `G` with `F` as a fact (`Statement.valid_of_have`): the
-cut proves `H => G` from both, because `H` is a Boolean there.
+cut proves `H => G` from both, because `H` is a Boolean there. A named `HAVE F` has the
+reference's exact obligations: its implicit proof proves `H => G` with the sequent `F => G` as
+a fact, and the rest of the block proves `G` with `F` as a fact. Up to the facts' origins these
+are the two parts of the `SUFFICES ASSUME F PROVE G` cut (`sequencing_obligation`,
+`naming_obligation`), whose rule proves the step (`Statement.valid_of_namedHave`).
 `Proof.valid_of_evidence` reads the same rule with a `Leaf.Certificate`, accepted
 integer lemmas and an accepted LRAT refutation for each leaf.
 
@@ -77,6 +81,33 @@ theorem Statement.valid_of_have {s : Statement} {fact : Term}
     (continuation : (having s fact).obligation.Valid policy) :
     s.obligation.Valid policy :=
   Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_have justification continuation
+
+/-- The implicit proof of a named `HAVE F` on the goal `H => G` has the obligation of the proof
+of `SUFFICES ASSUME F PROVE G`; only the sequent's origin differs. -/
+theorem sequencing_obligation {s : Statement} {level : Nat} {label : String}
+    {fact conclusion : Term} (h : consequent s = some conclusion) :
+    (sequencing s level label fact).obligation =
+      (assumingSequent s fact conclusion).obligation :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.sequencing_obligation h
+
+/-- The rest of the block after a named `HAVE F` on the goal `H => G` has the obligation of the
+rest of the block after `SUFFICES ASSUME F PROVE G`; only the origin of `F` differs. -/
+theorem naming_obligation {s : Statement} {level : Nat} {label : String}
+    {fact conclusion : Term} (h : consequent s = some conclusion) :
+    (naming s level label fact).obligation = (opening s fact conclusion).obligation :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.naming_obligation h
+
+/-- The named `HAVE F` cut on the goal `H => G`: `H => G` under the context and the sequent
+`F => G` (where `F` is decided; `sequencing`), and `G` under the context and `F` (`naming`),
+give `H => G` under the context. This is `Statement.valid_of_sufficesSequent` for
+`SUFFICES ASSUME F PROVE G`: the sequent is discharged from the continuation's judgment, not
+taken from source, and `H` need not be decided. -/
+theorem Statement.valid_of_namedHave {s : Statement} {level : Nat} {label : String}
+    {fact : Term}
+    (justification : (sequencing s level label fact).obligation.Valid policy)
+    (continuation : (naming s level label fact).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_namedHave justification continuation
 
 /-- Where the step is read, the current goal is `H => G` and `H` is decided. -/
 theorem implication_some {s : Statement} {premise conclusion : Term}
