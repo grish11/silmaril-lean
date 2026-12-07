@@ -424,9 +424,11 @@ completes. Both routes continue through slicing, membership, ordinal,
 concatenation and lexical bytes augmentation. The original `assert.fails`
 callbacks at `139:22` (`[4416,4429)`) and `140:22` (`[4491,4504)`) now also
 complete, using the typed mixed-addition diagnostic for each orientation.
-The first fault is the still unsupported `goodbye * 3` at `143:11`
-(`[4579,4590)`). Only the producer has published and no reports have been
-emitted. Pinned Go's genuine stock run succeeds; Lean has not completed it.
+Both original [bytes repetition assertions](starlark-lists.md#direct-bytes-repetition)
+then pass at `143:11` (`[4579,4590)`) and `144:11` (`[4628,4639)`). The first
+fault is the missing member `hello.elems` at `147:16` (`[4743,4754)`), before
+calling it. Only the producer has published and no reports have been emitted.
+Pinned Go's genuine stock run succeeds; Lean has not completed it.
 
 All twelve Go pattern/message pairs are admitted by the checked regexp
 grammar. Both stock Lean routes execute the first eleven original callback
@@ -1856,8 +1858,9 @@ values uses this same join: it reads the old binding before the RHS and
 writes only after a successful join. Existing aliases keep their original
 bytes. On a read, RHS, or size fault there is no new store; reached RHS
 effects are retained. Staged RHS lowering preserves the reached heap and
-restores the caller's frame. Indexed and field bytes augmentation, mixed
-binary/text arithmetic, and bytes repetition remain outside this slice.
+restores the caller's frame. Indexed and field bytes augmentation and mixed
+arithmetic remain unsupported. Ordinary [bytes repetition](starlark-lists.md#direct-bytes-repetition)
+uses its own checked rule for bytes and an exact integer in either order.
 [Lexical augmentation](../../Silmaril/Languages/Starlark/Functions/NamedBinaryAugment/Thms.lean) · [Octet judgment](../../Silmaril/Languages/Starlark/Lists/BinaryConcat/Thms.lean) · [Execution and staging](../../Silmaril/Languages/Starlark/Functions/BinaryConcat/Thms.lean)
 [Exact expression agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Sequence lemmas](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go dispatch](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L770-L901) · [Pinned Go size and count policy](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1143-L1194)
 
