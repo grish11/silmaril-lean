@@ -2653,13 +2653,15 @@ def receiveInitializer (heap : Heap) (caller : Call.Saved Continuation) (stack :
   | .ok result => (none, .receiving heap (afterInitializerCaller caller destination body) stack (.ok result))
   | .error failure => fail heap stack failure
 
-/-- Use the stock iterator protocol for range and shared list sources and
-already-live handles. In particular, never snapshot a shared list or range. -/
+/-- Use stock cursors for ranges, text, shared lists and dictionaries,
+and preserve the identity of already-live handles. -/
 def prepareLinkedIteration (heap : Heap) (value : Value) : Except Failure Iterator.Action :=
   match value with
   | .flatList _ | .listIterator _ | .tupleIterator _ | .rangeRef .. | .liveIterator _
-  | .dictionary _ | .dictionaryView _ => Iterator.acquire heap value
-  | _ => .error .unsupportedPreparedCall
+  | .dictionary _ | .dictionaryView _ | .text _ => Iterator.acquire heap value
+  | _ =>
+    if (Iterator.nonIterableType? heap value).isSome then Iterator.acquire heap value
+    else .error .unsupportedPreparedCall
 
 def finishIterationStep {H : Type} : EStateM.Result Failure H Value → EStateM.Result Failure H (Option Value)
   | .ok value heap => .ok (some value) heap

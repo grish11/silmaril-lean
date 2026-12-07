@@ -183,7 +183,7 @@ inductive Instruction (scope : Scope) where
   | localImport (body : LocalImportBody)
   | scalar (action : ModuleEntry.Action scope)
   | tupleFor (progress : TupleFor.Progress scope Completion)
-  | rangeDictionaryStore (body : Body ⟨1, 0, 0⟩)
+  | liveModuleLoop (body : Body ⟨1, 0, 0⟩)
   | augAssign (name : String) (operator : Core.Closure.IntegerAugment) (right : Argument) (trackTuple : Bool := false)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | tryCalls (plan : ExceptionalTry.Plan (TryStep scope))
@@ -514,6 +514,14 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .scalar action :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.scalar action :: instructions, blocks)
+  | .appendEach target source receiver :: rest => do
+    let slot : Slot ⟨1, 0, 0⟩ := .local 0
+    let actions : List (Core.Closure.Try.Finally.Step ⟨1, 0, 0⟩ (Core.Closure.Executor.Operand ⟨1, 0, 0⟩)) :=
+      [.each slot (.readGlobal source) false
+        [.storeGlobal target (.read slot), .action (.discard (.flatListCall .append (.readGlobal receiver) (.read slot)))] []]
+    let body := Body.tryFinally (.inBody actions []) (.ret (.literal .none))
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.liveModuleLoop body :: instructions, blocks)
   | .rangeDictionaryStore target receiver inputs value :: rest => do
     let slot : Slot ⟨1, 0, 0⟩ := .local 0
     let actions : List (Core.Closure.Try.Finally.Step ⟨1, 0, 0⟩ (Core.Closure.Executor.Operand ⟨1, 0, 0⟩)) :=
@@ -522,7 +530,7 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
     let body := Body.call slot (.readGlobal "range") (inputs.map fun n => .literal (.int n))
       (.tryFinally (.inBody actions []) (.ret (.literal .none)))
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
-    return (.rangeDictionaryStore body :: instructions, blocks)
+    return (.liveModuleLoop body :: instructions, blocks)
   | .tupleFor code :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.tupleFor ⟨code, []⟩ :: instructions, blocks)
@@ -1844,7 +1852,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     (events, settleCallback session selected reached rest)
   | .ready session (instruction :: rest) =>
     match instruction with
-    | .localImport body | .classBody body | .rangeDictionaryStore body =>
+    | .localImport body | .classBody body | .liveModuleLoop body =>
       ([], .calling (prepareNativeModuleBody session body) rest)
     | .preparedClass plan =>
       let (events, result) := Core.Closure.Executor.ClassStatement.run table session.globals session.classBuilder

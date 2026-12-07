@@ -3073,10 +3073,10 @@ def observeNativeModuleBody (space : Namespace) (context : CallContext)
 
 abbrev observeLocalImport := observeNativeModuleBody
 
-/-- The checked module loop can only mutate a witnessed ordinary dictionary,
-so its captured builtins dictionary does not change during the invocation.
-Module writes still shadow the base lookup on every linked step. -/
-def observeRangeDictionaryStore (space : Namespace) (context : CallContext)
+/-- A checked module loop mutates an ordinary dictionary or list, never
+its captured builtins dictionary. Module writes still shadow the base
+lookup on every linked step. -/
+def observeLiveModuleLoop (space : Namespace) (context : CallContext)
     (body : Core.Closure.Executor.Body ⟨1, 0, 0⟩) : Effect × Heap :=
   let session := callbackSession space context.heap
   let (live, observe) := match context.frameBuiltins with
@@ -3690,7 +3690,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .preparedClass plan => finishGlobalWrites space (observeClassStatement space context plan)
   | .scalar action => (⟨scalarBinding space context.heap action, [], none⟩, context.heap)
   | .tupleFor progress => observeTupleFor space context progress
-  | .rangeDictionaryStore body => observeRangeDictionaryStore space context body
+  | .liveModuleLoop body => observeLiveModuleLoop space context body
   | .exceptionalTry plan =>
     let outcome := runExceptionalTry space plan context.heap
     (⟨outcome.completion.map (fun _ => none), [], some outcome.reached.moduleGlobals⟩, context.heap)

@@ -2220,6 +2220,7 @@ inductive Action (scope : Scope) where
   | localImport (statement : LocalModules.Statement)
   | scalar (action : ModuleEntry.Action scope)
   | tupleFor (code : TupleFor.Code scope)
+  | appendEach (target source receiver : Name)
   | rangeDictionaryStore (target receiver : Name) (inputs : List Int) (value : Core.Closure.GlobalTupleItem)
   | augAssign (name : Name) (reference : GlobalReference scope name)
       (operator : Core.Closure.IntegerAugment) (right : CallArgument scope)
@@ -2326,6 +2327,14 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
   | scalar {index statement rest actions tail}
       (first : ModuleEntry.Translation tree.scope [statement] actions) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (actions.map .scalar ++ tail)
+  | appendEach {index target source receiver item rest tail}
+      (targetRef : GlobalReference tree.scope target) (sourceRef : GlobalReference tree.scope source)
+      (receiverRef : GlobalReference tree.scope receiver) (same : item = target)
+      (next : Translation tree index rest tail) :
+      Translation tree index
+        (.for_ (.name target) (.name source)
+          [.expression (.callWith (.attribute (.name receiver) "append") [(.positional, .name item)])] [] :: rest)
+        (.appendEach target source receiver :: tail)
   | rangeDictionaryStore {index target receiver key iterator value arguments inputs rhs rest tail}
       (range : CallExpression iterator "range" arguments) (rangeRead : GlobalReference tree.scope "range")
       (globalTarget : GlobalReference tree.scope target) (globalReceiver : GlobalReference tree.scope receiver)
@@ -2643,6 +2652,18 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
             .rangeDictionaryStore range rangeRead targetRef receiverRef same checked bounded rhs.property tail.property⟩
         else throw .argumentProfile
       | none => throw .argumentProfile
+    else throw (.scalar .statementProfile)
+  | .for_ (.name target) (.name source)
+      [.expression (.callWith (.attribute (.name receiver) "append") [(.positional, .name item)])] [] :: rest => do
+    if same : item = target then
+      let some targetRef := globalReference? tree.scope target | throw (.unresolvedGlobal target)
+      let some sourceRef := globalReference? tree.scope source | throw (.unresolvedGlobal source)
+      let some receiverRef := globalReference? tree.scope receiver | throw (.unresolvedGlobal receiver)
+      let tail ← lowerPlan tree index rest { receivers with
+        instances := receivers.instances.filter (· != target)
+        dictionaries := receivers.dictionaries.filter (· != target) }
+      return ⟨.appendEach target source receiver :: tail.val,
+        .appendEach targetRef sourceRef receiverRef same tail.property⟩
     else throw (.scalar .statementProfile)
   | .for_ target iterator body otherwise :: rest => do
     let some code := TupleFor.check tree.scope 0 [.for_ target iterator body otherwise] |
