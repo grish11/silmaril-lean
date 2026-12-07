@@ -20,13 +20,16 @@ valuation of the context from the continuation's judgment, because `H` is a Bool
 whose continuation may open any facts that hold wherever all the assumptions do: each assumption its
 own fact (`components_opens`, `Statement.valid_of_componentsCut`; the unnamed step at `[H]`,
 `assumingSequent_eq_assumingSequents`, `opening_eq_openingWith`) or their conjunction
-(`combined_opens`, `Statement.valid_of_combinedCut`). A named `SUFFICES ASSUME H₁, …, Hₖ PROVE F` is
-the combined instance, with the conjunction behind the step's name
-(`Statement.valid_of_namedSufficesSequent`); with one assumption its obligations are the unnamed
-step's (`namedAssumingSequent_obligation`, `namedOpening_obligation`). A named `CASE P` step's proof
-proves the goal `G` with `P` as a fact, and the later leaves use the branch `P => G`
-(`Statement.valid_of_caseOf`): the cut proves the branch in every valuation of the context from the
-step's proof. Exhaustiveness is never assumed: a leaf that proves `G` from the branches proves it.
+(`combined_opens`, `Statement.valid_of_combinedCut`). An unnamed `SUFFICES ASSUME H₁, …, Hₖ PROVE
+F` is the components instance (`Statement.valid_of_sufficesComponents`), and with one assumption
+its leaves are the one-assumption step's (`Tree.sufficesComponents_singleton`). A named
+`SUFFICES ASSUME H₁, …, Hₖ PROVE F` is the combined instance, with the conjunction behind the
+step's name (`Statement.valid_of_namedSufficesSequent`); with one assumption its obligations are
+the unnamed step's (`namedAssumingSequent_obligation`, `namedOpening_obligation`). A named
+`CASE P` step's proof proves the goal `G` with `P` as a fact, and the later leaves use the branch
+`P => G` (`Statement.valid_of_caseOf`): the cut proves the branch in every valuation of the context
+from the step's proof. Exhaustiveness is never assumed: a leaf that proves `G` from the branches
+proves it.
 An unnamed `HAVE F` on the goal `H => G` has an implicit proof of `F` from `H`, and the rest of the
 block proves `G` with `F` as a fact (`Statement.valid_of_have`): the cut proves `H => G` from both,
 because `H` is a Boolean there. A named `HAVE F` has the reference's exact obligations: its implicit
@@ -157,6 +160,30 @@ theorem Statement.valid_of_sufficesSequent {s : Statement} {premise conclusion :
     (continuation : (opening s premise conclusion).obligation.Valid policy) :
     s.obligation.Valid policy :=
   Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_sufficesSequent justification continuation
+
+/-- The unnamed `SUFFICES ASSUME H₁, …, Hₖ PROVE F` cut: the goal under the context and the
+conditional `H₁ => … => Hₖ => F` (where every `Hᵢ` is decided; `assumingComponents`), and `F`
+under the context and each `Hᵢ` as its own `.assumed` fact (`openingComponents`), give the goal
+under the context. It is the components instance of the list cut
+(`Statement.valid_of_componentsCut`); no `Hᵢ` is a fact of the justification. -/
+theorem Statement.valid_of_sufficesComponents {s : Statement} {premises : List Term}
+    {conclusion : Term}
+    (justification : (assumingComponents s premises conclusion).obligation.Valid policy)
+    (continuation : (openingComponents s premises conclusion).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  Statement.valid_of_componentsCut justification continuation
+
+/-- With one assumption the unnamed components step has exactly the leaves of the one-assumption
+step (`Tree.sufficesSequent`), whose front-end key (`FactRef.assumed`) and exact checker are
+unchanged: the list reading is conservative over it. -/
+theorem Tree.sufficesComponents_singleton {s : Statement} {premise conclusion : Term}
+    {justification rest : Tree} :
+    (Tree.sufficesComponents [premise] conclusion justification rest).leaves s =
+        (Tree.sufficesSequent premise conclusion justification rest).leaves s ∧
+      (Tree.sufficesComponents [premise] conclusion justification rest).scoped s =
+        (Tree.sufficesSequent premise conclusion justification rest).scoped s :=
+  ⟨Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.sufficesComponents_singleton_leaves,
+    Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.sufficesComponents_singleton_scoped⟩
 
 /-- The justification of the named `SUFFICES ASSUME H PROVE F` step `<level>label` with one
 assumption has the obligation of the unnamed step's justification: only the origin of the

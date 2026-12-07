@@ -157,7 +157,10 @@ inductive Origin where
   /-- The assumption `H` of an enclosing unnamed `SUFFICES ASSUME H PROVE F` step, in the
   scope of a leaf of the rest of that step's block, whose goal is `F` (TLA+2 §7.4.4). No
   citation names it, and `ONLY` drops it. It is local to the rest of the block: it is not a
-  fact of the step's own proof, of an enclosing block or of a later block. -/
+  fact of the step's own proof, of an enclosing block or of a later block. An unnamed
+  `SUFFICES ASSUME H₁, …, Hₖ PROVE F` gives each `Hᵢ` this origin, one fact each (tlapm
+  `Proof.Gen.prove_assertion`); since no citation names them, a client tells them apart by its
+  own keys. -/
   | assumed
   /-- The condition `P` of the enclosing named `CASE P` step `<level>label`, in the scope of a
   leaf of that step's proof, whose goal is the current goal `G` of the step's block (TLA+2
