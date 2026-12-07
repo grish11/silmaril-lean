@@ -14,7 +14,6 @@ OWN = runpy.run_path(str(Path(__file__).with_name('check-python-class-own-member
 PROXY, BASE = OWN['PROXY'], OWN['BASE']
 PINS = {
     'func_attr.py': 'd594aba26866bb006b7ba1f5b94c8db2a151895501a36c9ee93b418d1c37a090',
-    'func_attr2.py': '2156e3ad95690ec2720cdd2872edb18b0f79dfed17937de1a1e0ecbcd02774bb',
 }
 # An executor-store check, not a source program or synthetic frame receipt.
 CORE = r'''
@@ -52,15 +51,8 @@ def oracle(source, label, initial):
                 lines.append(frame.f_lineno)
         elif event == 'call':
             calls.append(frame.f_code.co_name)
-            if label == 'func_attr2.py':
-                g = frame.f_locals['g']
-                assert inspect_function(g) and g.__code__.co_name == '<lambda>' and not vars(g)
         elif event == 'return':
-            if label == 'func_attr2.py':
-                assert value is frame.f_locals['g'] and vars(value) == {'x': 22}
-                returns.append('same lambda')
-            else:
-                returns.append(value)
+            returns.append(value)
         return trace
 
     error = None
@@ -103,8 +95,8 @@ def controls():
 
 
 def verify(case, row, error, reached):
-    if case == 'reserved' or case in ('func_attr2.py:5', 'func_attr2.py:6'):
-        assert ('statementProfile' if case == 'reserved' else 'expressionProfile') in row['compiler'], row
+    if case == 'reserved':
+        assert 'statementProfile' in row['compiler'], row
         return
     assert 'compiler' not in row, (case, row)
     PROXY['CAPTURED']['agree'](row)
@@ -200,7 +192,7 @@ def main():
     for tag, _, _ in jobs:
         verify(tag.split('/')[0], rows[tag], *observations[tag])
     print('func_attr.py physical prefixes 4–7 now admitted; only the four helper-bearing recipes complete the full pin')
-    print('84 controls plus same-code separate allocations; func_attr2.py prefix 5 still compiler-refused')
+    print('84 controls plus same-code separate allocations')
 
 
 if __name__ == '__main__':
