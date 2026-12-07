@@ -31,7 +31,8 @@ theorem Session.deleteGlobal_missing (session : Session) (name : GlobalName)
 
 theorem Session.deleteGlobal_fallback (session reached : Session) (name : GlobalName)
     (deleted : session.deleteGlobal name = .ok reached) :
-    reached.globals name = session.moduleGlobals.bind (fun space => space.fallback name) :=
+    reached.globals name = session.moduleGlobals.bind
+      (fun space => (space.fallback session.heap.clearGlobalWrites name).toOption.getD none) :=
   Proofs.Languages.Python.Core.Module.Functions.deleteGlobal_fallback session reached name deleted
 
 theorem Session.publish_iff {session updated : Session} {table : Executor.CodeTable} {name : GlobalName}

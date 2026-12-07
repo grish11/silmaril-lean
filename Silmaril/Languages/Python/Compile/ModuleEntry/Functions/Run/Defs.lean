@@ -2271,7 +2271,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .deleteGlobal name => ([], match session.deleteGlobal name with
       | .ok reached => .ready reached rest
       | .error error => .finished session (.raised error))
-    | .bindLiveName destination source => ([], match readModuleValue session source with
+    | .bindLiveName destination source => ([], match session.readLiveName source with
       | .ok value => .ready (session.bindGlobal destination value) rest
       | .error failure => .finished session (operandFailure failure))
     | .functionModule plan => ([], match FunctionModule.run session.heap (readModuleValue session) plan with

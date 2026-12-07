@@ -2146,8 +2146,10 @@ The separate `__code__` membership audit is unchanged.
 
 The checked module statement `del name` removes only the reached module
 binding. A builtin of that name cannot make deletion succeed, but remains
-visible to a subsequent ordinary name lookup. The captured resolver uses
-its actual frame dictionary, not an ambient Seeded fallback. A function
+visible to a subsequent ordinary name lookup. Checked direct copies of
+that name resolve against the reached heap's captured frame dictionary,
+not an ambient Seeded fallback. A present value outside the checked
+projection refuses at the copy, rather than becoming `None`. A function
 constructed after deleting `__name__` saves `None`, whereas previously
 saved references are unchanged. The deletion itself allocates nothing
 and enters no frame. The statement profile does not include multiple

@@ -12,7 +12,8 @@ open Silmaril.Languages.Python.Core.Module.Functions
 
 theorem deleteGlobal_fallback (session reached : Session) (name : GlobalName)
     (deleted : session.deleteGlobal name = .ok reached) :
-    reached.globals name = session.moduleGlobals.bind (fun space => space.fallback name) := by
+    reached.globals name = session.moduleGlobals.bind
+      (fun space => (space.fallback session.heap.clearGlobalWrites name).toOption.getD none) := by
   unfold Session.deleteGlobal at deleted
   split at deleted
   · cases deleted

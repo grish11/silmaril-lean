@@ -35,7 +35,14 @@ LEAN = META['LEAN'].replace('"retained", "__name__"', '"retained", "__name__", "
     let items : List Core.Module.Dictionary.NamespaceEntry :=
       [(key "__name__", .atom (.text (Core.Text.ofString "builtins"))), (key "__build_class__", .buildClass)]
     let items := items.filter (fun (name, _) => !missing || name != key "__name__")
-    let (object, heap) := if captured then Core.Closure.Heap.empty.allocate (.namespaceDictionaryData items)''')
+    let (object, heap) := if captured then Core.Closure.Heap.empty.allocate (.namespaceDictionaryData items)''').replace(
+    '    let start := State.ready session compiled.instructions',
+    '''    let heap := if tag.startsWith "explicit:changed:" then
+      let entries : List Core.Module.Dictionary.NamespaceEntry :=
+        [(key "__name__", .atom (.text (Core.Text.ofString "changed"))), (key "__build_class__", .buildClass)]
+      (heap.write object (.namespaceDictionaryData entries)).getD heap
+      else heap
+    let start := State.ready { session with heap } compiled.instructions''')
 
 MUTABLE = '''d = {"mark": 1}
 __name__ = d
@@ -54,6 +61,7 @@ marker = 9
 '''
 MISSING = 'marker = 1\ndel __name__\nmarker = 99\n'
 FALLBACK = 'marker = 1\ndel __name__\ncurrent = __name__\nmarker = 2\n'
+OPAQUE_READ = 'marker = 1\ncurrent = __name__\ndel __name__\nmarker = 2\n'
 REPEAT = '__name__ = 1\ndel __name__\nmarker = 4\ndel __name__\nmarker = 99\n'
 REACHED = '''def change():
  global __name__
@@ -86,7 +94,8 @@ def controls(spaces):
              ('other', UNRELATED), ('rebind', REBIND)]
             for mask in spaces]
     jobs += [(f'explicit:{label}:{mask}', mask, text)
-             for label, text in [('absent', MISSING), ('opaque', FALLBACK), ('captured-miss', FALLBACK)]
+             for label, text in [('absent', MISSING), ('opaque', FALLBACK), ('captured-miss', FALLBACK),
+                                 ('changed', FALLBACK), ('opaque:read', OPAQUE_READ)]
              for mask in spaces if mask.startswith('stock')]
     rows = model(jobs)
     for tag, mask, text in jobs:
@@ -99,7 +108,15 @@ def controls(spaces):
             initial['__name__'] = []
         elif tag.startswith('explicit:captured-miss:'):
             del initial['__builtins__']['__name__']
+        elif tag.startswith('explicit:changed:'):
+            initial['__builtins__']['__name__'] = 'changed'
         env, fault, calls, resumes = PREV['cpython'](text, initial)
+        if text == OPAQUE_READ:
+            assert fault is None and env['current'] is initial['__name__'] and env['marker'] == 2
+            assert 'unsupportedPreparedCall' in row['ordinary']['completion'] and 'unsupported' in row['seeded'], row
+            assert row['moduleKey'] and row['ordinary']['moduleKey'] and row['globals']['marker'] == 1, row
+            assert row['globals']['current'] is None and not row['receipts'] and not row['ordinary']['entries'], row
+            continue
         assert ('__name__' in env) == (text == REBIND or (text == UNRELATED and mask.startswith('stock')))
         assert row['moduleKey'] == row['ordinary']['moduleKey'] == ('__name__' in env), row
         assert env['__builtins__'] == initial['__builtins__']
@@ -132,7 +149,7 @@ def controls(spaces):
                 assert actual['x'] is None and fault.name == 'marker', row
             if text == FALLBACK:
                 assert actual['current'] == env.get('current'), row
-    print('54 deletion controls: missing and opaque keys, captured fallback/miss, repeat, rebind, and retained references')
+    print('62 deletion controls: missing and opaque keys, changed and missing captured values, repeat, rebind, and retained references')
     return rows
 
 

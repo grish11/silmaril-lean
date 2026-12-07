@@ -28,7 +28,7 @@ projected into the linked executor can have a present module key. -/
 structure ModuleNamespace where
   contains : GlobalName → Bool
   read : ModuleLookup
-  fallback : GlobalLookup
+  fallback : Heap → ModuleLookup
 
 def ModuleNamespace.bind (space : ModuleNamespace) (name : GlobalName) (value : Closure.Value) : ModuleNamespace :=
   { space with
@@ -74,6 +74,15 @@ def Session.unbindGlobal (session : Session) (name : GlobalName) : Session :=
 def Session.readModuleName (session : Session) : Except Failure (Option Closure.Value) :=
   let read := session.moduleGlobals.elim (fun name => .ok (session.globals name)) (·.read)
   lookupReachedModule session.heap read "__name__"
+
+/-- An exact ordinary read at a checked copy site. Only actual absence in
+module globals permits consulting the builtin owner. -/
+def Session.readLiveName (session : Session) (name : GlobalName) : Except Failure Closure.Value := do
+  let read := session.moduleGlobals.elim (fun key => .ok (session.globals key)) (·.read)
+  if let some value ← lookupReachedModule session.heap read name then return value
+  if let some space := session.moduleGlobals then
+    if let some value ← space.fallback session.heap name then return value
+  throw (.defined (.nameError name))
 
 /-- A module-level function uses global names for module bindings. Only
 function-nested definitions create closure cells in this profile. -/
@@ -187,7 +196,7 @@ def Session.deleteGlobal (session : Session) (name : GlobalName) : Except Runtim
   if session.hasGlobal name then
     let live := session.reached session.heap
     let deleted := live.unbindGlobal name
-    let fallback := live.moduleGlobals.bind fun space => space.fallback name
+    let fallback := live.moduleGlobals.bind fun space => (space.fallback live.heap name).toOption.getD none
     .ok { deleted with globals := fun query => if query = name then fallback else live.globals query }
   else .error (.nameError name)
 
