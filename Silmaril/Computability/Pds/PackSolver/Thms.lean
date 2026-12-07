@@ -107,6 +107,19 @@ theorem preparedValid_of {q : Query} (hv : Checker.valid q = true) (hnd : q.stat
     PreparedValid q.states q.letters q.system q.automaton q.queryState :=
   Proofs.Computability.Pds.PackSolver.preparedValid_of hv hnd
 
+/-- **From any front's handoff, through any halting `wProgram` run on the shared frame, to the
+answer read**: the run's own transitions plus the join's two. -/
+theorem from_hand_run [DecidableEq Λf] (F : Λf → TM2.Stmt palph Λf St) (hand : Λf)
+    {Fr X : List WSym} {j : Nat} {b : Bool} {w' : WSt}
+    (hrun : RunsTo wProgram j (wcfg .fg0 wStart (wska [] [] [] [] Fr [] [] [] [] []))
+      (whlt w' (wska [bitSym b] [] X [] [] [] [] [] [] []))) :
+    RunsTo (solveProgram F hand) (1 + j + 1)
+      (frontCfg ⟨some hand, .start, (pcfg .start .hand [] [] noCtr (handE Fr)).stk⟩ wStart
+        (fun _ => []))
+      ⟨none, (if b then .accept else .reject, w'),
+        backStk emptyP (Function.update (wska [bitSym b] [] X [] [] [] [] [] [] []) .key [])⟩ :=
+  Proofs.Computability.Pds.PackSolver.from_hand_run F hand hrun
+
 /-- **From any front's handoff to the exact answer**, for a valid query with duplicate-free
 declarations: at most `2 ^ (129 * (|frame| + 1)) + 2` transitions. -/
 theorem from_hand [DecidableEq Λf] (F : Λf → TM2.Stmt palph Λf St) (hand : Λf) {q : Query}

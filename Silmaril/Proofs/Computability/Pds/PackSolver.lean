@@ -310,6 +310,27 @@ theorem hand_stacks (Fr : List WSym) :
   · cases d <;> rfl
   · cases x <;> rfl
 
+/-- **From any front's handoff, through any halting `wProgram` run on the shared frame, to the
+answer read**: the run's transitions plus the two of the join. -/
+theorem from_hand_run {Λf : Type} [DecidableEq Λf] (F : Λf → TM2.Stmt palph Λf St)
+    (hand : Λf)
+    {Fr X : List WSym} {j : Nat} {b : Bool} {w' : WSt}
+    (hrun : RunsTo wProgram j (wcfg .fg0 wStart (wska [] [] [] [] Fr [] [] [] [] []))
+      (whlt w' (wska [bitSym b] [] X [] [] [] [] [] [] []))) :
+    RunsTo (solveProgram F hand) (1 + j + 1)
+      (frontCfg ⟨some hand, .start, (pcfg .start .hand [] [] noCtr (handE Fr)).stk⟩ wStart
+        (fun _ => []))
+      ⟨none, (if b then .accept else .reject, w'),
+        backStk emptyP
+          (Function.update (wska [bitSym b] [] X [] [] [] [] [] [] []) .key [])⟩ := by
+  have r2 := RunsTo.one (step_hand F hand St.start
+    (pcfg .start .hand [] [] noCtr (handE Fr)).stk wStart (fun _ => []))
+  rw [hand_stacks] at r2
+  have r3 := back_run F hand St.start emptyP _ _ _ hrun
+  have r4 := RunsTo.one (step_read F hand St.start w' emptyP b
+    (wska [bitSym b] [] X [] [] [] [] [] [] []) rfl)
+  exact RunsTo.trans (RunsTo.trans r2 r3) r4
+
 open Silmaril.Computability.Pds.Encode in
 /-- **From any front's handoff to the answer**: the handoff, the prepared query machine on the
 shared frame, and the answer read, for a valid query with duplicate-free declarations. -/

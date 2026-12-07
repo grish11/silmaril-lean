@@ -43,6 +43,7 @@ the packer, then the prepared query machine. `rawSolver` packages it as a
 | `rawSolver_valid` | on a valid decoded query with duplicate-free declarations, it returns the exact reachability answer within `rawClock` |
 | `total_le` | the clock covers the validator's polynomial (`clBound L ≤ 2 ^ (6L + 32)`), the packer's `5 · |bs| + 26`, and `2 ^ (129 · (|frame| + 1))` with `2 · |frame| ≤ |bs| + 12` |
 | `rawSolver_decides_of_nodup` | on every raw list whose decoded query, if valid, has duplicate-free declarations: halts within `rawClock` with exactly `rawReach bs` |
+| `rawSolver_of_frameRuns`, `exptime_rawReach_of_frameRuns` | `Task.rawSolver`, and `Complexity.EXPTIME .binary (natLanguage rawReach)`, from `Task.frameRuns` alone |
 
 Kernel regressions on actual raw bits:
 
@@ -55,6 +56,13 @@ Kernel regressions on actual raw bits:
 | a valid query declaring `inl 0` twice | `true` at 6218: correct, but outside the proved fragment |
 
 ## What is open
+
+The whole gap is one named proposition about the prepared query machine. `FrameRun q` says that
+`wProgram`, started on the frame of `q`, halts within `2 ^ (129 · (|frame| + 1))` transitions
+with an answer token that is the queried configuration's reachability. `Task.frameRuns` asks for
+it on **every** valid query. `run_of_nodup` proves it from #7944 when the declarations are
+duplicate-free. Everything between the raw bits and that run, and everything after it, is
+proved.
 
 `Checker.valid` allows repeated declarations. #7944's discharge of the prepared query's charges
 needs `Store.PreparedValid.nodup`, and so does `Store.wordAccepts_of_caps`. On a valid query with

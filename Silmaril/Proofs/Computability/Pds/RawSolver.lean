@@ -120,12 +120,30 @@ theorem rawSolver_reject {bs : List Bool} (hc : Clause.clLang bs = false) :
     simp [answerOf, vcfg, extCfg, ListStage.Cfg.mapLabel]
     simpa [accepts] using hacc
 
-/-! ## A valid query with duplicate-free declarations -/
+/-! ## A valid query whose frame run is known -/
 
-/-- **The whole solver on a valid query with duplicate-free declarations**: the validator, the
-packer, the handoff, the prepared query machine and the answer read, within the clock. -/
-theorem rawSolver_valid {bs : List Bool} {q : Query} (h : Raw.rawQuery bs = some q)
-    (hv : Checker.valid q = true) (hnd : q.states.Nodup) :
+/-- #7944 gives the frame run on a valid query with duplicate-free declarations. -/
+theorem run_of_nodup {q : Query} (hv : Checker.valid q = true) (hnd : q.states.Nodup) :
+    FrameRun q := by
+  set Fr := queryFrame q.states q.system q.automaton q.letters q.queryState q.stack [] with hFr
+  have hq0 := Checker.valid_queryState hv
+  obtain ⟨j', w', b, hj', hrun, hb⟩ := query_reaches_uniform q.states q.letters q.system
+    q.automaton (Saturation.configSet q.automaton) (Checker.queryConfig q) Fr.length [] wStart
+    (by
+      have := preparedCaps_of_frame q.states q.letters q.system q.automaton q.queryState q.stack []
+      rw [hq0] at this
+      simpa [hFr, hq0, Checker.queryConfig] using this)
+    (by have := preparedValid_of hv hnd; rw [hq0] at this; exact this)
+    (Checker.valid_noRootTargets hv) (fun _ h => h) (fun _ h => h)
+  have hFr' : queryFrame q.states q.system q.automaton q.letters
+      (Sum.inl (Checker.queryConfig q).location) (Checker.queryConfig q).stack [] = Fr := by
+    rw [hFr, hq0]; rfl
+  rw [hFr'] at hrun
+  exact ⟨j', w', b, hj'.trans (queryCostU_le _), hrun, hb⟩
+
+/-- **The whole solver on a valid query whose frame run is known.** -/
+theorem rawSolver_valid_of_run {bs : List Bool} {q : Query} (h : Raw.rawQuery bs = some q)
+    (hv : Checker.valid q = true) (ht : FrameRun q) :
     ∃ result steps, RawReturns rawSolver bs result steps ∧
       steps ≤ rawClock.exponentialBudget bs.length ∧
       (result = true ↔ q.system.Reaches (Saturation.configSet q.automaton)
@@ -146,21 +164,31 @@ theorem rawSolver_valid {bs : List Bool} {q : Query} (h : Raw.rawQuery bs = some
     RunsTo.trans hpre hpk
   have r2 := front_running preF (.inr .hand) (fun _ _ => rfl) wStart
     (fun _ => []) r1 (by intro h; cases h)
-  obtain ⟨j', b, w', S', hj', r3, hb⟩ := from_hand preF (.inr .hand) hv hnd
+  obtain ⟨j', w', b, hj', hrun, hb⟩ := ht
+  have r3 := from_hand_run preF (.inr .hand) hrun
   have r := RunsTo.trans r2 r3
   obtain ⟨hc1, hc2⟩ := pack_assemble_le h
-  refine ⟨b, _, ⟨⟨none, (if b then .accept else .reject, w'), S'⟩, ?_, rfl, ?_⟩,
-    total_le _ _ _ _ _ hj hc1 hc2 hj', hb⟩
+  refine ⟨b, _, ⟨⟨none, (if b then .accept else .reject, w'), backStk emptyP
+    (Function.update (wska [bitSym b] [] (stateStore q.automaton.final) [] [] [] [] [] [] [])
+      .key [])⟩, ?_, rfl, ?_⟩,
+    total_le _ _ _ _ (1 + j' + 1) hj hc1 hc2 (by omega), hb⟩
   · rw [initList_rawSolver]
     exact path_of_runSteps r
   · cases b <;> rfl
 
-/-! ## Every raw list whose decoded declarations, if valid, are duplicate-free -/
+/-- **The whole solver on a valid query with duplicate-free declarations.** -/
+theorem rawSolver_valid {bs : List Bool} {q : Query} (h : Raw.rawQuery bs = some q)
+    (hv : Checker.valid q = true) (hnd : q.states.Nodup) :
+    ∃ result steps, RawReturns rawSolver bs result steps ∧
+      steps ≤ rawClock.exponentialBudget bs.length ∧
+      (result = true ↔ q.system.Reaches (Saturation.configSet q.automaton)
+        (Checker.queryConfig q)) :=
+  rawSolver_valid_of_run h hv (run_of_nodup hv hnd)
 
-/-- **The decision**, on every raw list except a valid query with repeated declarations: within
-the clock, with the exact answer of `rawReach`. -/
-theorem rawSolver_decides_of_nodup (bs : List Bool)
-    (hnd : ∀ q, Raw.rawQuery bs = some q → Checker.valid q = true → q.states.Nodup) :
+/-- The decision on one raw list, given the frame run of its decoded query when that query is
+valid. -/
+theorem rawSolver_decides_of (bs : List Bool)
+    (ht : ∀ q, Raw.rawQuery bs = some q → Checker.valid q = true → FrameRun q) :
     ∃ result steps, RawReturns rawSolver bs result steps ∧
       steps ≤ rawClock.exponentialBudget bs.length ∧ (result = true ↔ rawReach bs) := by
   cases hc : Clause.clLang bs with
@@ -178,7 +206,7 @@ theorem rawSolver_decides_of_nodup (bs : List Bool)
       cases this
   | true =>
     obtain ⟨q, hq, hv⟩ := (clLang_iff_rawQuery bs).mp hc
-    obtain ⟨result, steps, hr, hs, hres⟩ := rawSolver_valid hq hv (hnd q hq hv)
+    obtain ⟨result, steps, hr, hs, hres⟩ := rawSolver_valid_of_run hq hv (ht q hq hv)
     refine ⟨result, steps, hr, hs, hres.trans ?_⟩
     constructor
     · intro hreach; exact ⟨q, hq, hv, hreach⟩
@@ -186,6 +214,20 @@ theorem rawSolver_decides_of_nodup (bs : List Bool)
       rw [hq] at hq'
       cases hq'
       exact hreach
+
+/-- **`Task.rawSolver`, from the one remaining obligation.** -/
+theorem rawSolver_of_frameRuns (ht : Task.frameRuns) : Task.rawSolver :=
+  ⟨rawSolver, rawClock, fun bs => rawSolver_decides_of bs (fun q _ hv => ht q hv)⟩
+
+/-! ## Every raw list whose decoded declarations, if valid, are duplicate-free -/
+
+/-- **The decision**, on every raw list except a valid query with repeated declarations: within
+the clock, with the exact answer of `rawReach`. -/
+theorem rawSolver_decides_of_nodup (bs : List Bool)
+    (hnd : ∀ q, Raw.rawQuery bs = some q → Checker.valid q = true → q.states.Nodup) :
+    ∃ result steps, RawReturns rawSolver bs result steps ∧
+      steps ≤ rawClock.exponentialBudget bs.length ∧ (result = true ↔ rawReach bs) :=
+  rawSolver_decides_of bs (fun q hq hv => run_of_nodup hv (hnd q hq hv))
 
 end Silmaril.Proofs.Computability.Pds.RawSolver
 
