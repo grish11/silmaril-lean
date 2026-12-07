@@ -157,7 +157,7 @@ empty = bytes("")
 nonprinting = bytes("\t\n\x7F\u200D")  # TAB, NEWLINE, DEL, ZERO_WIDTH_JOINER
 out = repr(hello[:-1])
 "#,
-    "wider", some "\"b\\\"hello, 世\\\\xe7\\\\x95\\\"\"", none, "", none⟩, some (.builtinType (.stringRender .repr) (.bytes ("hello, 世".toUTF8.data ++ #[231, 149]))), none⟩,
+    "shared", some "\"b\\\"hello, 世\\\\xe7\\\\x95\\\"\"", none, "", none⟩, none, none⟩,
   ⟨⟨"slice_max_stride", r#"out = b"abc"[::2147483647]
 "#,
     "shared", some "b\"a\"", none, "", none⟩, none, some #[97]⟩,

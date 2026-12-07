@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Aggregate.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.BinaryRepr.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Codepoints.Defs
 
 @[expose] public section
@@ -36,10 +37,12 @@ def convert (payload : Array UInt8) : Except Error Lists.Value := scan ⟨⟨pay
 
 end BinaryStr
 
-/-- The special transcode belongs only to direct `str` dispatch. Generic value
-rendering (including `fail` and aggregate leaves) is a different contract. -/
+/-- Only the direct conversions admit binary operands here. `str` transcodes
+while `repr` quotes original bytes. Generic rendering, including `fail` and
+aggregate leaves, is a separate contract. -/
 def stringRenderCallIn (heap : Heap) : StringRender → Lists.Value → Except Error Lists.Value
   | .str, .bytes payload => BinaryStr.convert payload
+  | .repr, .bytes payload => BinaryRepr.render payload
   | kind, value => stringRenderIn heap kind value
 
 def stringRenderCallAt (kind : StringRender) (value : Lists.Value) : Meaning Lists.Value := fun state =>

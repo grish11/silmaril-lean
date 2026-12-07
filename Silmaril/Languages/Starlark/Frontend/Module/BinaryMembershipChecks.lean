@@ -99,7 +99,7 @@ empty = bytes("")
 nonprinting = bytes("\t\n\x7F\u200D")  # TAB, NEWLINE, DEL, ZERO_WIDTH_JOINER
 out = repr(hello[:-1])
 "#,
-    "wider", some "\"b\\\"hello, 世\\\\xe7\\\\x95\\\"\"", none, "", none⟩, some (.builtinType (.stringRender .repr) (.bytes ("hello, 世".toUTF8.data ++ #[231, 149])))⟩,
+    "shared", some "\"b\\\"hello, 世\\\\xe7\\\\x95\\\"\"", none, "", none⟩, none⟩,
   ⟨⟨"right_fault", r#"events = []
 def mark(tag, v): events.append(tag); return v
 def stop(): events.append(2); fail("right")

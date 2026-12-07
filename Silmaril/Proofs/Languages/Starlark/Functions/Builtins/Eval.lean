@@ -52,6 +52,7 @@ import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringJoin
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringRemoveAffix
 import Silmaril.Languages.Starlark.Functions.Builtins.BinaryStr.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.BinaryRepr.Thms
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringReplace
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSplit
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSplitLines
@@ -735,6 +736,16 @@ theorem invokesBinaryStr_iff (state : State) (payload : Array UInt8) (out : Outc
     exact ⟨_, (BinaryStr.converts_iff ..).mpr rfl, (invoke_eq_of_invokes h).symm⟩
   · rintro ⟨_, h, rfl⟩
     rw [← (BinaryStr.converts_iff ..).mp h]
+    exact invokes_invoke ..
+
+theorem invokesBinaryRepr_iff (state : State) (payload : Array UInt8) (out : Outcome Value) :
+    Invokes state (.stringRender .repr) ⟨[.bytes payload], []⟩ out ↔
+      ∃ rendered, BinaryRepr.Renders payload rendered ∧ out = fromExcept rendered state := by
+  constructor
+  · intro h
+    exact ⟨_, (BinaryRepr.renders_iff ..).mpr rfl, (invoke_eq_of_invokes h).symm⟩
+  · rintro ⟨_, h, rfl⟩
+    rw [← (BinaryRepr.renders_iff ..).mp h]
     exact invokes_invoke ..
 
 end Silmaril.Proofs.Languages.Starlark.Functions.Builtins

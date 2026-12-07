@@ -398,9 +398,12 @@ advances to `module` (Go `50:10`). These failures are before producer
 initialization or consumer execution. With all six capabilities on the
 unchanged producer only, Lean prepares both original files, publishes
 `freeze` and `assert`, and reaches actual `bytes.star` execution through the
-finite loader. Fresh and cached-producer runs both stop in `repr(hello)` at
-`bytes.star:58:11` (bytes `[1844,1855)`), with no reports. Pinned Go's genuine
-stock run succeeds; this is not a claim of Lean stock-harness completion.
+finite loader. Fresh and cached-producer runs both pass the five original
+`repr` assertions (`bytes.star:58–62`). The first runtime refusal is now
+ordered binary comparison of `b"abc"` and `b"abd"` in `_lt`'s `x < y`
+(`assert.star:33`), called by `assert.lt` at `bytes.star:70:1` (command
+bytes `[2202,2227)`). Only the producer has published and no reports have
+been emitted. Pinned Go's genuine stock run succeeds; Lean has not completed it.
 
 All twelve exact Go pattern/message pairs are admitted by the checked regexp
 grammar, but replaying the measured strings is not equivalent to running the
@@ -1083,8 +1086,10 @@ UTF-8 text or as a raw string according to the complete output bytes.
 
 Ordinary UTF-8 source resolves `repr` and `str` as first-class universal
 values when their names are unshadowed. Both accept one positional
-argument after ordinary call expansion. `repr` applies the same byte
-quoting as `!r`, and `str` preserves existing text and raw-string values.
+argument after ordinary call expansion. `repr` uses the same byte quoting
+as `!r` for ordinary and raw-string operands, and `str` preserves those
+values. For a direct `bytes` operand, [`repr` quotes the payload with `b` syntax](starlark-builtins.md#binary-repr),
+whereas [`str` transcodes it](starlark-builtins.md#binary-str).
 Both also admit integers, Booleans, `None`, and binary64 floats. Float
 text is the same lowercase shortest spelling as `%g`. Bounded, acyclic
 list, tuple, dictionary, and set operands render recursively from the reached
