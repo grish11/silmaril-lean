@@ -3073,10 +3073,10 @@ def observeNativeModuleBody (space : Namespace) (context : CallContext)
 
 abbrev observeLocalImport := observeNativeModuleBody
 
-/-- The checked module loop can only mutate a witnessed ordinary dictionary,
-so its captured builtins dictionary does not change during the invocation.
-Module writes still shadow the base lookup on every linked step. -/
-def observeRangeDictionaryStore (space : Namespace) (context : CallContext)
+/-- A checked module loop mutates an ordinary dictionary or list, never
+its captured builtins dictionary. Module writes still shadow the base
+lookup on every linked step. -/
+def observeLiveModuleLoop (space : Namespace) (context : CallContext)
     (body : Core.Closure.Executor.Body ⟨1, 0, 0⟩) : Effect × Heap :=
   let session := callbackSession space context.heap
   let (live, observe) := match context.frameBuiltins with
@@ -3242,6 +3242,28 @@ def observeIdentityListAssertion (space : Namespace) (context : CallContext)
   | .ok source heap =>
     return settle calls (Core.Closure.Executor.IdentityList.check .ordinary
       (generatorGlobals live context) context.table plan.expected source heap)
+
+def observeIdentityListCall (space : Namespace) (context : CallContext)
+    (plan : Core.Closure.Executor.IdentityList.EqualityCall) : Effect × Heap := Id.run do
+  let read name : EStateM ModuleFailure Heap Value := fun heap =>
+    match readIndexedReceiver (applyGlobalWrites space heap) { context with heap } name with
+    | .ok value => .ok value heap
+    | .error error => .error error heap
+  let globals := generatorGlobals (applyGlobalWrites space context.heap) context
+  let fault : Core.Closure.Failure → ModuleFailure
+    | .defined error => .ofCall (callbackError space error)
+    | _ => .unsupported
+  match plan.prepare .ordinary globals context.table read ordinaryValue? fault context.heap with
+  | .error error reached => return (⟨.error error, [], none⟩, reached)
+  | .ok (callee, left, right) reached =>
+    let some target := ordinaryValue? callee | return (⟨.error .unsupported, [], none⟩, reached)
+    let some first := ordinaryValue? left | return (⟨.error .unsupported, [], none⟩, reached)
+    let result := Core.Closure.Executor.IdentityList.EqualityCall.invoke reached target first right
+    match target, result with
+    | .assertEqualHelper, .ok _ | .assertEqualHelper, .error (.defined _) =>
+      let name := Core.Closure.Executor.IdentityList.EqualityCall.callee
+      return (acceptObservation .discard name ⟨observeNativeValue result, none⟩ reached, reached)
+    | _, _ => return (⟨result.mapError fault |>.map (fun _ => none), [], none⟩, reached)
 
 def observeListIdentityGuard {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (guard : ListIdentity.Guard scope) : Effect × Heap :=
@@ -3690,7 +3712,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .preparedClass plan => finishGlobalWrites space (observeClassStatement space context plan)
   | .scalar action => (⟨scalarBinding space context.heap action, [], none⟩, context.heap)
   | .tupleFor progress => observeTupleFor space context progress
-  | .rangeDictionaryStore body => observeRangeDictionaryStore space context body
+  | .liveModuleLoop body => observeLiveModuleLoop space context body
   | .exceptionalTry plan =>
     let outcome := runExceptionalTry space plan context.heap
     (⟨outcome.completion.map (fun _ => none), [], some outcome.reached.moduleGlobals⟩, context.heap)
@@ -3700,6 +3722,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
       outcome.reached.heap)
   | .bindIdentityGenerator name stop => observeIdentityGeneratorBinding space context name stop
   | .assertIdentityList plan => finishGlobalWrites space (observeIdentityListAssertion space context plan)
+  | .callIdentityList plan => finishGlobalWrites space (observeIdentityListCall space context plan)
   | .bindText name value => (⟨.ok (some (name, .text value)), [], none⟩, context.heap)
   | .bindDictionary name display =>
     let (object, heap) := context.heap.materializeDictionary display

@@ -152,11 +152,9 @@ def iterationItems? (heap : Heap) (freshList : Bool) (value : Value) : Option (L
     let .flatList object := value | none
     let items ← heap.flatListContents? object
     if items.length ≤ 8 then some (items.map Value.ofTupleElement) else none
-  else match value with
-    | .text text => if text.points.length ≤ 128 then some (text.singletons.map .text) else none
-    | _ => do
-      let items ← heap.flatTupleContents? value
-      if items.length ≤ 8 then some (items.map Value.ofTupleElement) else none
+  else
+    let items ← heap.flatTupleContents? value
+    if items.length ≤ 8 then some (items.map Value.ofTupleElement) else none
 
 /-- Evaluate each element once, left to right. The saved values retain their
 object identities; no tuple descriptor escapes a private RHS display. -/

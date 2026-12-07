@@ -183,7 +183,7 @@ inductive Instruction (scope : Scope) where
   | localImport (body : LocalImportBody)
   | scalar (action : ModuleEntry.Action scope)
   | tupleFor (progress : TupleFor.Progress scope Completion)
-  | rangeDictionaryStore (body : Body ⟨1, 0, 0⟩)
+  | liveModuleLoop (body : Body ⟨1, 0, 0⟩)
   | augAssign (name : String) (operator : Core.Closure.IntegerAugment) (right : Argument) (trackTuple : Bool := false)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | tryCalls (plan : ExceptionalTry.Plan (TryStep scope))
@@ -194,6 +194,7 @@ inductive Instruction (scope : Scope) where
   | bindText (name : String) (value : Core.Text)
   | bindIdentityGenerator (name stop : String)
   | assertIdentityList (plan : Core.Closure.Executor.IdentityList.Assertion)
+  | callIdentityList (plan : Core.Closure.Executor.IdentityList.EqualityCall)
   | bindDictionary (name : String) (display : List Core.Module.Dictionary.Entry)
   | bindComputedDictionary (name : String) (items : List Argument)
   | readDictionary (name : String) (test : Core.Module.Dictionary.Get)
@@ -514,6 +515,14 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .scalar action :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.scalar action :: instructions, blocks)
+  | .appendEach target source receiver :: rest => do
+    let slot : Slot ⟨1, 0, 0⟩ := .local 0
+    let actions : List (Core.Closure.Try.Finally.Step ⟨1, 0, 0⟩ (Core.Closure.Executor.Operand ⟨1, 0, 0⟩)) :=
+      [.each slot (.readGlobal source) false
+        [.storeGlobal target (.read slot), .action (.discard (.flatListCall .append (.readGlobal receiver) (.read slot)))] []]
+    let body := Body.tryFinally (.inBody actions []) (.ret (.literal .none))
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.liveModuleLoop body :: instructions, blocks)
   | .rangeDictionaryStore target receiver inputs value :: rest => do
     let slot : Slot ⟨1, 0, 0⟩ := .local 0
     let actions : List (Core.Closure.Try.Finally.Step ⟨1, 0, 0⟩ (Core.Closure.Executor.Operand ⟨1, 0, 0⟩)) :=
@@ -522,7 +531,7 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
     let body := Body.call slot (.readGlobal "range") (inputs.map fun n => .literal (.int n))
       (.tryFinally (.inBody actions []) (.ret (.literal .none)))
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
-    return (.rangeDictionaryStore body :: instructions, blocks)
+    return (.liveModuleLoop body :: instructions, blocks)
   | .tupleFor code :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.tupleFor ⟨code, []⟩ :: instructions, blocks)
@@ -543,6 +552,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .assertIdentityList plan :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.assertIdentityList plan :: instructions, blocks)
+  | .callIdentityList plan :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.callIdentityList plan :: instructions, blocks)
   | .bindText name _ value :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.bindText name value :: instructions, blocks)
@@ -1829,6 +1841,15 @@ def runIdentityListAssertion (table : CodeTable) (session : Session)
     let source ← IdentityList.prepareSource .ordinary session.globals plan.source
     IdentityList.check .ordinary session.globals table plan.expected source) session.heap
 
+open Core.Closure.Executor in
+def runIdentityListCall (table : CodeTable) (session : Session) (plan : IdentityList.EqualityCall) :
+    EStateM.Result Core.Closure.Failure Heap Value :=
+  let read name := IdentityList.prepareSource .ordinary session.globals (.named name)
+  let run : EStateM Core.Closure.Failure Heap Value := do
+    let (callee, left, right) ← plan.prepare .ordinary session.globals table read some id
+    readHeap .ordinary fun heap => IdentityList.EqualityCall.invoke heap callee left right
+  run session.heap
+
 def advance {scope : Scope} (table : CodeTable) : State scope → List Event × State scope
   | .finished session completion => ([], .finished session completion)
   | .ready session [] => ([], .finished session .normal)
@@ -1844,7 +1865,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     (events, settleCallback session selected reached rest)
   | .ready session (instruction :: rest) =>
     match instruction with
-    | .localImport body | .classBody body | .rangeDictionaryStore body =>
+    | .localImport body | .classBody body | .liveModuleLoop body =>
       ([], .calling (prepareNativeModuleBody session body) rest)
     | .preparedClass plan =>
       let (events, result) := Core.Closure.Executor.ClassStatement.run table session.globals session.classBuilder
@@ -1870,6 +1891,10 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .bindIdentityGenerator name stop => ([], .calling (prepareIdentityGeneratorBinding session name stop) rest)
     | .assertIdentityList plan => ([], match runIdentityListAssertion table session plan with
       | .ok () heap => .ready (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) rest
+      | .error failure heap => .finished
+        (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) (operandFailure failure))
+    | .callIdentityList plan => ([], match runIdentityListCall table session plan with
+      | .ok _ heap => .ready (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) rest
       | .error failure heap => .finished
         (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) (operandFailure failure))
     | .bindText name value => ([], .ready (session.bindGlobal name (.text value)) rest)

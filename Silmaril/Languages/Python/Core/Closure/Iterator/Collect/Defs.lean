@@ -76,4 +76,41 @@ def check {H : Type} (ops : Preparation H) (globals : GlobalLookup) (table : Cod
   let equal ← readHeap ops (fun heap => compareStockFlatEquality heap left right)
   unless equal do throw (.defined .assertionError)
 
+/-- The named equality call has two positional arguments: a saved value and
+one identity list display. Unlike `Assertion`, it must look up the helper
+and the first argument before reaching the iterable. -/
+structure EqualityCall where
+  left : String
+  iterable : String
+  deriving DecidableEq, Repr
+
+def EqualityCall.callee : String := "___assertEqual"
+
+/-- The text collection profile permits up to 128 items and a final
+exhaustion test. This does not change the budget of `Assertion`. -/
+def EqualityCall.pullFuel : Nat := 129
+
+def EqualityCall.prepare {H ε V : Type} (ops : Preparation H) (globals : GlobalLookup)
+    (table : CodeTable) (read : String → EStateM ε H V) (asValue : V → Option Value)
+    (fault : Failure → ε) (plan : EqualityCall) : EStateM ε H (V × V × Value) := do
+  let callee ← read EqualityCall.callee
+  let left ← read plan.left
+  let saved ← read plan.iterable
+  let some source := asValue saved | throw (fault .unsupportedPreparedCall)
+  let right ← fun heap => match collect ops globals table source EqualityCall.pullFuel heap with
+    | .ok value reached => .ok value reached
+    | .error failure reached => .error (fault failure) reached
+  return (callee, left, right)
+
+/-- Invoke only the evidenced equality helper. Known noncallable stock
+values fail *after* operand preparation; unknown overrides are not entered. -/
+def EqualityCall.invoke (heap : Heap) (callee left right : Value) : Except Failure Value :=
+  match callee with
+  | .assertEqualHelper => NativeCallable.invokePure heap [left, right] .assertEqual
+  | .none | .int _ | .bool _ | .float64 _ | .flatList _ | .text _ =>
+    match Class.valueTypeName heap callee with
+    | some name => .error (.defined (Class.typeError s!"'{name}' object is not callable"))
+    | none => .error .unsupportedPreparedCall
+  | _ => .error .unsupportedPreparedCall
+
 end Silmaril.Languages.Python.Core.Closure.Executor.IdentityList

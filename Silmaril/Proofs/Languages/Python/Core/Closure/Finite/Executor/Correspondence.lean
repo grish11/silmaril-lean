@@ -33,7 +33,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     allocateFlatList applyFlatList invokeStockList invokeStockDict clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleNativeExpectation
     performGenerator prepareGeneratorAppend prepareGeneratorRange storeGeneratorOutcome finishFunctionGenerator
     generatorFault resumeFunctionGenerator createFunctionGenerator advanceIteratorWith withHeap
-    expectNativeException invokeStockRangeWith allocatePreparedRange prepareStockRange prepareRangeStop NameRead StockTypeCall ExplicitTypeNew checkFlatListReceiver prepareFlatListCall commitFlatListCall
+    expectNativeException invokeStockRangeWith allocatePreparedRange prepareStockRange prepareRangeStop NameRead StockTypeCall ExplicitTypeNew checkFlatListMethodReceiver prepareFlatListCall commitFlatListCall
     readListSliceOperand evalListSliceChain
     allocateTrackedTuple evalAugmentWith evalTrackedTupleWith prepareAugment AugmentResult
     allocateListMembers applyListDisplay evalNestedListDisplayWith evalListDisplayItemWith prepareListMember)
@@ -1012,13 +1012,13 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | error => rfl
     | ok value reached =>
       change Try.mapReached HeapTable.project
-        ((readHeap preparation (fun h => checkFlatListReceiver h value) >>= _) reached) =
-        ((readHeap Preparation.ordinary (fun h => checkFlatListReceiver h value) >>= _) reached.project)
+        ((readHeap preparation (fun h => checkFlatListMethodReceiver h method value) >>= _) reached) =
+        ((readHeap Preparation.ordinary (fun h => checkFlatListMethodReceiver h method value) >>= _) reached.project)
       simp only [readHeap, withHeap, bind, EStateM.bind]
       have finiteHeap : preparation.project reached = reached.project := rfl
       have ordinaryHeap : Preparation.ordinary.project reached.project = reached.project := rfl
       simp only [finiteHeap, ordinaryHeap]
-      cases checkFlatListReceiver reached.project value with
+      cases checkFlatListMethodReceiver reached.project method value with
       | error => rfl
       | ok saved =>
         simp only [Try.mapReached]

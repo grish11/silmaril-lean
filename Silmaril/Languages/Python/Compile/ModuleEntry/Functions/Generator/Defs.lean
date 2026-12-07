@@ -124,4 +124,24 @@ def listAssertion? (scope : Scope) : (statement : Stmt) → Option {plan // List
     else none
   | _ => none
 
+/-- Only the ordered pair of named operands at the module equality helper:
+no filters, arbitrary element expressions, or calls as the iterable. -/
+inductive ListEqualityCall (scope : Scope) : Stmt → IdentityList.EqualityCall → Prop where
+  | named {left target iterable}
+      (helper : GlobalReference scope IdentityList.EqualityCall.callee)
+      (first : GlobalReference scope left) (outer : GlobalReference scope iterable) :
+      ListEqualityCall scope
+        (.expression (.callWith (.name IdentityList.EqualityCall.callee)
+          [(.positional, .name left), (.positional, .identityList target (.name iterable))]))
+        ⟨left, iterable⟩
+
+def listEqualityCall? (scope : Scope) : (statement : Stmt) → Option {plan // ListEqualityCall scope statement plan}
+  | .expression (.callWith (.name "___assertEqual")
+      [(.positional, .name left), (.positional, .identityList _ (.name iterable))]) => do
+    let helper ← globalReference? scope IdentityList.EqualityCall.callee
+    let first ← globalReference? scope left
+    let outer ← globalReference? scope iterable
+    return ⟨⟨left, iterable⟩, .named helper first outer⟩
+  | _ => none
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Generator

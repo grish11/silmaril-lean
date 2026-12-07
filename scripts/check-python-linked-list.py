@@ -102,7 +102,7 @@ CONTROLS = {
             x = a
         f()
     '''),
-    'receiver_profile_masks_argument': ('unsupportedPreparedCall', 0, 0, '''
+    'receiver_attribute_precedes_argument': ('attributeError', 0, 1, '''
         def f():
             x = 4
             x.append(absent)
@@ -207,7 +207,7 @@ def main():
             exec(compile(source, name, 'exec', dont_inherit=True), env)
             assert failure in (None, 'compiler'), name
         except AttributeError as exc:
-            assert failure == 'unsupportedPreparedCall' and str(exc) == "'int' object has no attribute 'append'"
+            assert failure == 'attributeError' and str(exc) == "'int' object has no attribute 'append'"
         except UnboundLocalError as exc:
             assert failure == 'unboundLocal' and "'a'" in str(exc)
         except NameError as exc:
@@ -258,6 +258,13 @@ def main():
             assert ordinary['completion'].endswith('.Completion.normal') and row['seeded'] == 'Except.ok ()', (name, row)
         else:
             assert failure in ordinary['completion'] and failure in row['seeded'], (name, row)
+        if name == 'receiver_attribute_precedes_argument':
+            # The explicit call entered f, but append attribute lookup failed
+            # before the missing argument and before any list allocation.
+            assert ordinary['enters'] == [0] and 'attributeError' in row['receipts'][0][1], row
+            for result in (ordinary['completion'], row['seeded']):
+                payload = result.split('points := [', 1)[1].split(']', 1)[0]
+                assert ''.join(chr(int(point)) for point in payload.split(',')) == "'int' object has no attribute 'append'"
         visible = {n: v for n, v in row['lists'].items() if v is not None}
         for key, value in visible.items():
             assert value['items'] == stock[name][key], (name, key, value, stock[name])

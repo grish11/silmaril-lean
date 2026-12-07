@@ -2167,6 +2167,15 @@ def checkFlatListReceiver (heap : Heap) : Value → Except Failure FlatList
     if (heap.listMembers? object).isSome then .ok object else .error .unsupportedPreparedCall
   | _ => .error .unsupportedPreparedCall
 
+def checkFlatListMethodReceiver (heap : Heap) (method : FlatListMethod) (value : Value) :
+    Except Failure FlatList :=
+  match value with
+  | .none | .int _ | .bool _ | .float64 _ | .text _ =>
+    match Class.valueTypeName heap value with
+    | some name => .error (Class.missingAttribute name (match method with | .append => "append" | .extend => "extend"))
+    | none => .error .unsupportedPreparedCall
+  | _ => checkFlatListReceiver heap value
+
 def prepareListMember (heap : Heap) : Value → Except Failure ListMember
   | .flatList child =>
     if (heap.flatListContents? child).isSome then .ok (.list child) else .error .unsupportedPreparedCall
@@ -2391,7 +2400,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     readHeap ops (fun heap => compareListValues heap lhs rhs)
   | .flatListCall method receiver argument => do
     let value ← receiver.evalWith ops globals frame
-    let saved ← readHeap ops (fun heap => checkFlatListReceiver heap value)
+    let saved ← readHeap ops (fun heap => checkFlatListMethodReceiver heap method value)
     let argument ← argument.evalWith ops globals frame
     fun heap => commitFlatListCall ops heap method saved argument
   | .flatListDisplay items => fun heap =>
@@ -2653,13 +2662,15 @@ def receiveInitializer (heap : Heap) (caller : Call.Saved Continuation) (stack :
   | .ok result => (none, .receiving heap (afterInitializerCaller caller destination body) stack (.ok result))
   | .error failure => fail heap stack failure
 
-/-- Use the stock iterator protocol for range and shared list sources and
-already-live handles. In particular, never snapshot a shared list or range. -/
+/-- Use stock cursors for ranges, text, shared lists and dictionaries,
+and preserve the identity of already-live handles. -/
 def prepareLinkedIteration (heap : Heap) (value : Value) : Except Failure Iterator.Action :=
   match value with
   | .flatList _ | .listIterator _ | .tupleIterator _ | .rangeRef .. | .liveIterator _
-  | .dictionary _ | .dictionaryView _ => Iterator.acquire heap value
-  | _ => .error .unsupportedPreparedCall
+  | .dictionary _ | .dictionaryView _ | .text _ => Iterator.acquire heap value
+  | _ =>
+    if (Iterator.nonIterableType? heap value).isSome then Iterator.acquire heap value
+    else .error .unsupportedPreparedCall
 
 def finishIterationStep {H : Type} : EStateM.Result Failure H Value → EStateM.Result Failure H (Option Value)
   | .ok value heap => .ok (some value) heap
@@ -3076,7 +3087,7 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
       EvaluatesIn globals frame heap (.flatListCall method receiver argument)
         ((do
           let value ← receiver.evalWith Preparation.ordinary globals frame
-          let saved ← readHeap Preparation.ordinary (fun reached => checkFlatListReceiver reached value)
+          let saved ← readHeap Preparation.ordinary (fun reached => checkFlatListMethodReceiver reached method value)
           let argument ← argument.evalWith Preparation.ordinary globals frame
           fun reached => commitFlatListCall Preparation.ordinary reached method saved argument :
             EStateM Failure Heap Value) heap)

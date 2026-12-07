@@ -106,6 +106,13 @@ theorem advanceFinite_identityList {scope : Source.Scope} (rows : Core.Closure.F
     advanceFinite rows (.ready session (.assertIdentityList plan :: tail)) =
       advance rows.project (.ready session (.assertIdentityList plan :: tail)) := rfl
 
+/-- The ordered helper arguments also use the projected iterator state. -/
+theorem advanceFinite_callIdentityList {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
+    (session : Core.Module.Functions.Session) (plan : Core.Closure.Executor.IdentityList.EqualityCall)
+    (tail : List (Instruction scope)) :
+    advanceFinite rows (.ready session (.callIdentityList plan :: tail)) =
+      advance rows.project (.ready session (.callIdentityList plan :: tail)) := rfl
+
 /-- The reached binding step is shared by Ordinary and Finite. -/
 theorem advanceFinite_residual {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     (session : Core.Module.Functions.Session) (plan : StarredResidual.Plan) (tail : List (Instruction scope)) :
