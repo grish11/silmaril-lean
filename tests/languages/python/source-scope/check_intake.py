@@ -152,7 +152,7 @@ private def hasYield (path : BlockPath) : Option Bool :=
         emit(source, destination, "[item for item in entries]\n")
         check_lean(destination, """
 #guard (match analyze pythonSource with
-  | .ok tree => tree.scope.access "item" == none && tree.scope.access "entries" == some .implicitGlobal
+  | .ok tree => tree.scope.access "item" == none && tree.scope.access "entries" == some .moduleName
   | .error _ => false)
 """)
         for unsupported in ("[other for item in entries]", "[item for item in entries if item]",
