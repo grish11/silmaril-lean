@@ -1566,14 +1566,17 @@ captured linked generator consumers are outside this profile.
 A separate source guard accepts uncaptured fixed positional parameters and
 private local slots, plain `yield` statements and single-local yield-result
 assignments, integer updates, checked
-empty-list creation and append, and single flat loops over a live stock
-`range` binding. A call checks and binds the arguments before allocating the
+empty-list creation and append, flat loops over a live stock `range` binding,
+and flat `while` loops of the form `left < right` on checked integer operands.
+A call checks and binds the arguments before allocating the
 generator identity; it does not execute any part of the body. On `next`, the
 heap supplies the suspended frame, including locals, a pending instruction
 suffix and, once reached, the live loop cursor. A yield commits the remainder
 of the current iteration before returning to the caller. Advancing to the
 next item happens only after that remainder finishes. The stock range name
-is read when the loop is first reached, not at generator creation.
+is read when the loop is first reached, not at generator creation. A `while`
+frame resumes the exact body suffix, then re-reads the guard operands left to
+right. A false guard continues after the loop without entering its body.
 
 Normal completion closes the generator and delivers `StopIteration`. A
 reached Python exception also closes it but delivers the original exception;
@@ -1590,6 +1593,16 @@ and rejects nonempty arguments to an exact linked nullary declaration without
 entering its body. Without that witness the route refuses; ordinary callback
 execution is not available here. Captured lexical cells, `send`, `throw`, and
 `close` remain outside the profile.
+
+A module assertion can compare `[item for item in source]` against a closed
+integer list. The guard admits one synchronous clause with no filter and an
+identity element. The source is a reached named iterable or a checked nullary
+call to a generator function. Acquisition happens once, before the fresh list
+is allocated. The consumer alternates actual iterator advances with in-place
+appends; the private target is never written in the enclosing namespace and
+neither `iter` nor `next` is looked up. Only exhaustion reaches the right-hand
+list display and equality test. A delivered error retains earlier effects;
+the 65-advance model budget refuses instead of returning a truncated list.
 
 ## Explicit stock super argument errors
 

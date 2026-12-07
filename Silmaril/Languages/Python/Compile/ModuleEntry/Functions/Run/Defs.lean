@@ -193,6 +193,7 @@ inductive Instruction (scope : Scope) where
   | assertPositionalNone (callee : String) (actuals : List Int)
   | bindText (name : String) (value : Core.Text)
   | bindIdentityGenerator (name stop : String)
+  | assertIdentityList (plan : Core.Closure.Executor.IdentityList.Assertion)
   | bindDictionary (name : String) (display : List Core.Module.Dictionary.Entry)
   | bindComputedDictionary (name : String) (items : List Argument)
   | readDictionary (name : String) (test : Core.Module.Dictionary.Get)
@@ -539,6 +540,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .bindIdentityGenerator name stop :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.bindIdentityGenerator name stop :: instructions, blocks)
+  | .assertIdentityList plan :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.assertIdentityList plan :: instructions, blocks)
   | .bindText name _ value :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.bindText name value :: instructions, blocks)
@@ -1818,6 +1822,13 @@ def settleCallback {scope : Scope} (session : Session) (selected : SelectedCallb
   | .faulted heap _ fault => .finished (reached heap) (.executorFault fault)
   | _ => .selectedCallback session selected active rest
 
+open Core.Closure.Executor in
+def runIdentityListAssertion (table : CodeTable) (session : Session)
+    (plan : IdentityList.Assertion) : EStateM.Result Core.Closure.Failure Heap Unit :=
+  (do
+    let source ← IdentityList.prepareSource .ordinary session.globals plan.source
+    IdentityList.check .ordinary session.globals table plan.expected source) session.heap
+
 def advance {scope : Scope} (table : CodeTable) : State scope → List Event × State scope
   | .finished session completion => ([], .finished session completion)
   | .ready session [] => ([], .finished session .normal)
@@ -1857,6 +1868,10 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .tryCalls plan =>
       ([], .trying (.suite session plan.body (.body plan.handlers plan.otherwise plan.cleanup)) rest)
     | .bindIdentityGenerator name stop => ([], .calling (prepareIdentityGeneratorBinding session name stop) rest)
+    | .assertIdentityList plan => ([], match runIdentityListAssertion table session plan with
+      | .ok () heap => .ready (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) rest
+      | .error failure heap => .finished
+        (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) (operandFailure failure))
     | .bindText name value => ([], .ready (session.bindGlobal name (.text value)) rest)
     | .bindDictionary name display => ([], .ready (bindDictionary session name display) rest)
     | .textAssertion plan => ([], .calling (prepareTextAssertion session plan) rest)

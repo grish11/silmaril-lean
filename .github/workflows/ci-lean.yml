@@ -57,6 +57,7 @@ env:
     scripts/check-python-function-generator.py
     scripts/check-python-yield-assignment.py
     scripts/check-python-captured-tuple-calls.py
+    scripts/check-python-generator-comprehension.py
     scripts/check-python-linked-parallel-assignment.py
     scripts/check-python-class-literal-unpack.py
     scripts/check-python-protected-name-augment.py

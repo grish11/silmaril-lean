@@ -98,6 +98,14 @@ theorem advanceFinite_listTupleAssertion {scope : Source.Scope} (rows : Core.Clo
     advanceFinite rows (.ready session (.textAssertion plan :: tail)) =
       advance rows.project (.ready session (.textAssertion plan :: tail)) := rfl
 
+/-- The checked consumer uses the same iterator and reached heap with
+projected finite code rows, including the exhaustion or refusal boundary. -/
+theorem advanceFinite_identityList {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
+    (session : Core.Module.Functions.Session) (plan : Core.Closure.Executor.IdentityList.Assertion)
+    (tail : List (Instruction scope)) :
+    advanceFinite rows (.ready session (.assertIdentityList plan :: tail)) =
+      advance rows.project (.ready session (.assertIdentityList plan :: tail)) := rfl
+
 /-- The reached binding step is shared by Ordinary and Finite. -/
 theorem advanceFinite_residual {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     (session : Core.Module.Functions.Session) (plan : StarredResidual.Plan) (tail : List (Instruction scope)) :

@@ -34,6 +34,29 @@ theorem decide_loop_suffix_finished (frame : Frame) (loop : Loop) :
     decide { frame with loop := some { loop with pending := some [] } } =
       .ok (.proceed { frame with loop := some { loop with pending := none } }) := rfl
 
+/-- Yield suspends inside the loop, after the reached operand and before
+any suffix effects or the next guard read. -/
+theorem decide_while_yield (frame : Frame) (left right operand : Read) (body suffix : List Step)
+    (rest : List Clause) (value : Local)
+    (noRange : frame.loop = none) (read : frame.read operand = .ok value) :
+    decide { frame with pending := .whileSuffix left right body (.yieldValue operand :: suffix) :: rest } =
+      .ok (.yielded value { frame with pending := .whileSuffix left right body suffix :: rest }) := by
+  cases frame with
+  | mk locals pending loop resumeSlot =>
+    cases noRange
+    simp only [decide, decideStep]
+    have reached : (Frame.mk locals (.whileSuffix left right body (.yieldValue operand :: suffix) :: rest)
+        none resumeSlot).read operand = .ok value := by cases operand <;> exact read
+    simp only [reached]
+    rfl
+
+/-- Completing the body restores the test, not a saved test result. -/
+theorem decide_while_retest (frame : Frame) (left right : Read) (body : List Step) (rest : List Clause)
+    (noRange : frame.loop = none) :
+    decide { frame with pending := .whileSuffix left right body [] :: rest } =
+      .ok (.proceed { frame with pending := .whileLess left right body :: rest }) := by
+  simp [decide, noRange]
+
 /-- A successful yield expression saves the target without writing it. -/
 theorem decide_yieldAssign (frame continuation : Frame) (target : Nat) (operand : Read)
     (value : Local) (read : frame.read operand = .ok value) :
