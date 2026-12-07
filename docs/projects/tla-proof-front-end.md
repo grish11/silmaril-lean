@@ -24,6 +24,7 @@ lists the outermost assertions before QED. Each assertion has its own
   described below, as are unnamed `WITNESS` steps with one bounded witness
   and `SUFFICES ASSUME NEW x \in S PROVE P` steps, unnamed or named, unnamed
   `SUFFICES ASSUME NEW x₁ \in S₁, …, NEW xₖ \in Sₖ PROVE P` steps, unnamed
+  `SUFFICES ASSUME NEW x \in S, H₁, …, Hₖ PROVE F` steps, unnamed
   `SUFFICES F` steps for a formula `F`, unnamed
   `SUFFICES ASSUME H PROVE F` steps for formulas `H` and `F`, unnamed
   `TAKE x \in S` steps on a goal written `\A y \in S : P`, unnamed
@@ -511,8 +512,8 @@ any admitted form.
   `Quot.sound`.
 - **Limits.** A named step with anything but one bounded `NEW` (below), an
   unbounded `NEW x`, `NEW` beside other hypotheses and `NEW VARIABLE` fail
-  with `unsupportedSuffices`. Several bounded `NEW`s in an unnamed step are
-  read below. A goal that the assertion
+  with `unsupportedSuffices`. Several bounded `NEW`s in an unnamed step, and
+  one bounded `NEW` followed by formula assumptions, are read below. A goal that the assertion
   does not match exactly stays unresolved, as do leaves with several usable
   facts and no rule.
 
@@ -639,8 +640,8 @@ by the front end (`unknownName`).
   declarations in the other order; the exact checker leaves it unresolved,
   since the assertion is not the goal.
 - **Limits.** A named step with several `NEW`s, an unbounded `NEW`, a
-  `NEW VARIABLE` or `NEW` beside a formula assumption fails with
-  `unsupportedSuffices`. The lowering profiles refuse the step as they refuse
+  `NEW VARIABLE` or several `NEW`s beside a formula assumption fails with
+  `unsupportedSuffices` (one `NEW` followed by formulas is read below). The lowering profiles refuse the step as they refuse
   the one-`NEW` step (`unsupportedStep` under `prepareProofWith`): their steps
   declare no constants.
 
@@ -659,6 +660,84 @@ THEOREM Dependent == \A x \in D : \A y \in x : y \in x
 <1> SUFFICES ASSUME NEW x \in D, NEW y \in x PROVE y \in x
   OBVIOUS
 <1> QED OBVIOUS
+====
+```
+
+### SUFFICES ASSUME NEW steps with formula assumptions
+
+`prepare` also admits an unnamed `SUFFICES ASSUME NEW x \in S, H₁, …, Hₖ PROVE F`
+with one bounded `NEW` constant followed by `k ≥ 1` ordinary formula
+assumptions, which may mention `x`. Its scope was audited against pinned tlapm
+`290e5f01` (accepted archive `9483aa49…`) on its own terms, not read from the
+one-`NEW` step or the step without `NEW`:
+`tests/semantics/tla-suffices-new-assumptions/check.py` compares 26 sources.
+
+| Where | `x` | the step's sequent | each `Hᵢ` | under `ONLY` |
+|---|---|---|---|---|
+| step's proof, and blocks nested in it | not declared (`not found`) | usable uncited | not a fact | sequent dropped |
+| rest of the block, and blocks nested in it | `NEW CONSTANT x \in S` | — | its own fact, in source order | domain kept, every `Hᵢ` dropped |
+| after the enclosing block, later sibling or theorem | `not found` | — | not a fact | — |
+
+- **Desugaring.** The assertion is `\A x \in S : H₁ => (H₂ => … (Hₖ => F))`
+  (`FactRef.sufficient`, usable in the step's proof except under `ONLY`).
+  The projection (`assumingUnits`) reads the step as
+  `SUFFICES ASSUME NEW x \in S PROVE H₁ => (… => F)` followed by one
+  introduction per assumption, in source order, on the goal
+  `Hᵢ => (… => F)` (`ProofPlan.assume`, `FormulaProof.assume`). `x` gets a
+  generated constant, which source cannot name, bound by a `LET` only in the
+  domain formula, the assumptions, the reduced goals and the rest of the
+  block.
+- **Rule.** The certificate is `ExactCertificate.suffices` for `x`, with its
+  `freshIn` and `instantiatesAt` checks, around one `ExactCertificate.have`
+  per `Hᵢ`, whose implicit proof of `Hᵢ` is the hypothesis `Hᵢ` itself. As
+  for `HAVE`, each `Hᵢ` must be Boolean-valued, and the separately lowered
+  `Hᵢ` and reduced goal must be the parts of the goal up to binder slots.
+  There is no new rule, certificate or axiom. Unlike the step without `NEW`,
+  whose sequent is a rule, here the sequent is read as that formula: the
+  backends prove it from the sequent, and the certificate proves it from the
+  rest of the block, so a leaf of the justification can only match it.
+- **Keys.** The domain formula keeps the one-`NEW` key, `FactRef.domain` at
+  the assertion's unit, kept by `ONLY`. Each `Hᵢ` is `FactRef.component` at
+  its own projected unit: distinct within and across steps, dropped by `ONLY`,
+  named by no citation. The exact checker reads it as the local hypothesis
+  `componentLabel unit`. A leaf can use one such fact; a leaf with two usable
+  assumptions has several usable facts and no rule, as elsewhere.
+- **Refusals.** tlapm accepts a `NEW` of a name in scope and an `Hᵢ` or `F`
+  that rebinds `x`, renaming the shadowing binder (`C_1`, `x_1`); the front
+  end refuses each with `conflictingName`. It also accepts an assumption
+  before the `NEW` (`ASSUME G(C), NEW x \in D PROVE F(x)`); the front end
+  refuses it with `unsupportedSuffices`, since only the order `NEW`, then
+  formulas, is modelled. An assumption that mentions a later `NEW` is
+  rejected by tlapm (`not found`) and refused by the front end
+  (`unsupportedSuffices`). The backends also prove a conjoined assertion
+  `\A x \in S : H₁ /\ H₂ => F`; the exact checker leaves it unresolved, since
+  the assertion is not the goal.
+- **Limits.** A named step, an unbounded `NEW`, a `NEW VARIABLE`, several
+  `NEW`s beside formulas and a `NEW` after a formula fail with
+  `unsupportedSuffices`. The lowering profiles refuse the step with
+  `unsupportedSuffices`, as before: their steps declare no constants.
+
+`assumingSteps` in `ProofFrontEnd/Examples.lean` certifies a continuation
+that needs its assumption (`Needed` proves `Same(x)` from `x = C` with `Same`
+unfolded; `Witnessed` proves its `WITNESS` domain and instance from
+`x \in E`), two assumptions, the domain under `ONLY`, a nested justification
+and continuation, and the step inside a subproof. It leaves unresolved:
+`ONLY` dropping the needed assumption, `ONLY` in the justification, the goal
+with `Same` folded, the step without its assumption, a conjoined or reordered
+assertion, a leaf with both assumptions usable, a non-Boolean assumption, a
+missing proof on either side and another conclusion. It pins the usable facts
+on each side and rejects each leakage and capture case above. Making the
+checker's `assume` case fail, or its `component` fact lookup return nothing,
+breaks the certification guard.
+
+```tla
+---- MODULE SufficesAssuming ----
+CONSTANT C, D
+Same(a) == a = C
+THEOREM Needed == \A x \in D : x = C => Same(x)
+<1> SUFFICES ASSUME NEW x \in D, x = C PROVE Same(x)
+  OBVIOUS
+<1> QED BY DEF Same
 ====
 ```
 
@@ -793,7 +872,10 @@ unlabelled formula assumption `H`, on any admitted current goal.
   `H => F`. The axioms of `checkExact_sound` and of `Context.checkExact` are
   still `propext`, `Classical.choice` and `Quot.sound`.
 - **Limits.** A named step, a labelled assumption, several assumptions,
-  `NEW` together with a formula, and nested or boxed sequents fail with
+  `NEW` together with a formula (except one unnamed bounded `NEW` followed
+  by formulas, read in
+  [its own section](#suffices-assume-new-steps-with-formula-assumptions)),
+  and nested or boxed sequents fail with
   `unsupportedSuffices` or, for a label, `unsupportedLabel`. In TLAPS a named
   step's assumptions are hidden after the step, and its name then cites them
   (§7.6.2), which this profile does not model. A leaf can apply the

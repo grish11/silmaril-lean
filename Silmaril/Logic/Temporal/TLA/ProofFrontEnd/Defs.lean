@@ -59,6 +59,7 @@ inductive FactRef where
   /-- The assertion of the unnamed `SUFFICES` step whose formula is projected
   unit `unit`: `\A x \in S : P` for `SUFFICES ASSUME NEW x \in S PROVE P`,
   `\A x₁ \in S₁ : … \A xₖ \in Sₖ : P` for `SUFFICES ASSUME NEW x₁ \in S₁, …, NEW xₖ \in Sₖ PROVE P`,
+  `\A x \in S : H₁ => (… => (Hₖ => F))` for `SUFFICES ASSUME NEW x \in S, H₁, …, Hₖ PROVE F`,
   `F` for `SUFFICES F`, or the sequent `ASSUME H PROVE F` for
   `SUFFICES ASSUME H PROVE F`, where `unit` is that of `F`. It is usable only in
   that step's proof, and `ONLY` drops it. The sequent is a rule, not a formula:
@@ -105,12 +106,15 @@ inductive FactRef where
   block, except under `ONLY`. -/
   | assumed (unit : Nat)
   /-- The assumption `Hᵢ`, projected unit `unit`, of an unnamed
-  `SUFFICES ASSUME H₁, …, Hₖ PROVE F` step with `k ≥ 2` ordinary assumptions. Each
+  `SUFFICES ASSUME H₁, …, Hₖ PROVE F` step with `k ≥ 2` ordinary assumptions, or of an unnamed
+  `SUFFICES ASSUME NEW x \in S, H₁, …, Hₖ PROVE F` step with `k ≥ 1`. Each
   assumption has its own key, its own projected unit, so the keys of one step are
   distinct, and so are those of two steps, even with the same formulas. It is usable in
   the rest of the block and in the blocks nested in it, except under `ONLY`. No citation
-  names it. Only `prepareProofWith` produces it; the one-assumption step keeps
-  `assumed`, keyed by the unit of `F`, and the exact checker certifies nothing from it. -/
+  names it. `prepareProofWith` produces it for the step without `NEW`, and the one-assumption
+  step without `NEW` keeps `assumed`, keyed by the unit of `F`; only `prepare` produces it for
+  the step with `NEW`, and there the exact checker uses it as the local hypothesis
+  `componentLabel unit`, introduced by `FormulaProof.assume`. -/
   | component (unit : Nat)
   /-- The theorem `name` imported through the named nullary INSTANCE namespaces
   `path`, outermost first, as in `I!T` or `H!K!T` (TLA+2 §7.7). Only
@@ -147,6 +151,10 @@ def caseLabel (unit : Nat) : Surface.Ident := s!"case:{unit}"
 /-- The label of the local hypothesis that holds the assumption `H` of a
 `SUFFICES ASSUME H PROVE F` step in the rest of the block. -/
 def assumeLabel (unit : Nat) : Surface.Ident := s!"assume:{unit}"
+
+/-- The label of the local hypothesis that holds an assumption `Hᵢ`, projected unit `unit`, of
+a `SUFFICES ASSUME NEW x \in S, H₁, …, Hₖ PROVE F` step in the rest of the block. -/
+def componentLabel (unit : Nat) : Surface.Ident := s!"component:{unit}"
 
 /-- The status of a source proof leaf after scope checking. `defs` lists the
 source units of the operator definitions named by `DEF`, in citation order. -/
@@ -218,6 +226,13 @@ inductive FormulaProof where
   proves `reduced`, which is its body with that constant for `xᵢ`, with `membership` as a further
   hypothesis. Only the projection of such a step produces it, directly after its `suffices`. -/
   | declare (membership reduced : Proposition) (unit : Nat) (rest : FormulaProof)
+  /-- An assumption `Hᵢ` of an unnamed `SUFFICES ASSUME NEW x \in S, H₁, …, Hₖ PROVE F`, with
+  projected unit `unit` for `premise`, which is `Hᵢ` at the fresh constant for `x`. The current
+  goal is `Hᵢ => (Hᵢ₊₁ => … => F)` at that constant. The rest of the block proves `reduced`,
+  which is `Hᵢ₊₁ => … => F` (`F` for the last assumption), with `premise` as a further
+  hypothesis (`FactRef.component unit`). Only the projection of such a step produces it, after
+  its `suffices` and the earlier assumptions. -/
+  | assume (premise reduced : Proposition) (unit : Nat) (rest : FormulaProof)
   /-- `TAKE x \in S` on the current goal `\A y \in T : P`, with projected unit
   `unit` for `membership`, the domain formula of a fresh constant for `x`.
   `shape` holds the folded current goal and membership, which must have the
@@ -266,22 +281,24 @@ structure FormulaStep where
 def FormulaProof.conclusion : FormulaProof → Unresolved
   | .leaf status _ _ => status
   | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
-  | .declare _ _ _ rest | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest
-  | .sufficesFormula _ _ _ rest | .sufficesSequent _ _ _ _ rest => rest.conclusion
+  | .declare _ _ _ rest | .assume _ _ _ rest | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest
+  | .caseOf _ _ _ rest | .sufficesFormula _ _ _ rest | .sufficesSequent _ _ _ _ rest =>
+    rest.conclusion
 
 /-- What the flat proof leaf or the QED leaf may use. -/
 def FormulaProof.usable : FormulaProof → Usable
   | .leaf _ usable _ => usable
   | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
-  | .declare _ _ _ rest | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest
-  | .sufficesFormula _ _ _ rest | .sufficesSequent _ _ _ _ rest => rest.usable
+  | .declare _ _ _ rest | .assume _ _ _ rest | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest
+  | .caseOf _ _ _ rest | .sufficesFormula _ _ _ rest | .sufficesSequent _ _ _ _ rest =>
+    rest.usable
 
 def FormulaProof.steps : FormulaProof → List FormulaStep
   | .leaf .. => []
   | .step name goal proof rest => ⟨name.label, goal, proof⟩ :: rest.steps
   | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
-  | .declare _ _ _ rest | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest
-  | .sufficesFormula _ _ _ rest | .sufficesSequent _ _ _ _ rest => rest.steps
+  | .declare _ _ _ rest | .assume _ _ _ rest | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest
+  | .caseOf _ _ _ rest | .sufficesFormula _ _ _ rest | .sufficesSequent _ _ _ _ rest => rest.steps
 
 /-- The flat proof leaf or the QED leaf of this assertion. -/
 def FormulaStep.sourceProof (step : FormulaStep) : Unresolved :=
@@ -723,8 +740,9 @@ inductive Diagnostic where
   /-- `SUFFICES ASSUME NEW x \in S PROVE P`, unnamed or named, with one bounded
   `NEW` constant and no other hypothesis, and the unnamed
   `SUFFICES ASSUME NEW x₁ \in S₁, …, NEW xₖ \in Sₖ PROVE P` with only bounded `NEW` constants,
-  are the only admitted `SUFFICES ASSUME` steps with a `NEW` (`prepareProofWith` admits more
-  steps without one, but no `NEW` step). -/
+  and the unnamed `SUFFICES ASSUME NEW x \in S, H₁, …, Hₖ PROVE F` with one bounded `NEW`
+  followed by ordinary formula assumptions, are the only admitted `SUFFICES ASSUME` steps with
+  a `NEW` (`prepareProofWith` admits more steps without one, but no `NEW` step). -/
   | unsupportedSuffices (unit : Nat)
   /-- An unnamed `TAKE x \in S`, with one bounded identifier, on a current goal
   written `\A y \in T : P`, with one bound identifier, is the only admitted
@@ -774,6 +792,12 @@ private inductive ProofPlan where
   domain formula and of the reduced goal, and the rest of the block. The projection reads the
   step as its `suffices` for `x₁` followed by one `declare` for each later `NEW`, in order. -/
   | declare (membership reduced : Nat) (rest : ProofPlan)
+  /-- An assumption `Hᵢ` of an unnamed `SUFFICES ASSUME NEW x \in S, H₁, …, Hₖ PROVE F`, with the
+  projected units of `Hᵢ` at the step's constant (the key of its fact, `FactRef.component`) and
+  of the reduced goal `Hᵢ₊₁ => … => F`, and the rest of the block. The projection reads the step
+  as its `suffices` for `x`, on the assertion `\A x \in S : H₁ => (… => (Hₖ => F))`, followed by
+  one `assume` for each assumption, in order. Only the projection for `prepare` produces it. -/
+  | assume (premise reduced : Nat) (rest : ProofPlan)
   /-- An unnamed `TAKE x \in S` step with the projected units of the domain
   formula and of the reduced goal, and the rest of the block. -/
   | take (membership reduced : Nat) (rest : ProofPlan)
@@ -1070,6 +1094,47 @@ private def telescopeUnits (index : Nat) (rewrite : Expr → Except Diagnostic E
     pairs := pairs.push (membership, membership + 1)
   return (units.toList, pairs.toList, body, enclosing)
 
+/-- The units of `SUFFICES ASSUME NEW x \in S, H₁, …, Hₖ PROVE F`, `k ≥ 1`, projected at `index`,
+read as `SUFFICES ASSUME NEW x \in S PROVE H₁ => (… => (Hₖ => F))` followed, for each `Hᵢ` in
+order, by its introduction on the goal `Hᵢ => (… => F)`:
+
+* `index` declares a generated constant `c`, named `new:index`;
+* `index + 1` is the assertion `\A x \in S : H₁ => (H₂ => … (Hₖ => F))`;
+* `index + 2` is the domain formula `c \in S` and `index + 3` the reduced goal
+  `H₁ => (… => F)` inside `LET x == c`;
+* `index + 2i + 2` is `Hᵢ` and `index + 2i + 3` the reduced goal `Hᵢ₊₁ => (… => F)`, both
+  inside `LET x == c`. The last reduced goal is `F`.
+
+As for one `NEW`, source cannot name `c`, so `x` names it only in the rest of the block; the
+step's proof sees neither `x` nor any `Hᵢ`. Each `Hᵢ` and `F` are resolved where `x` is bound,
+so a `NEW` name already in scope, or an `Hᵢ` or `F` that rebinds `x`, fails as a binder of the
+assertion (`conflictingName`). Returns the units, the pairs of assumption and reduced-goal units
+in order, `F` before wrapping, and the wrapper for the rest of the block. -/
+private def assumingUnits (index : Nat) (rewrite : Expr → Except Diagnostic Expr)
+    (wrap : Expr → Expr) (name : Ident) (domain : Expr) (premises : List Expr) (body : Expr) :
+    Except Diagnostic (List ModuleUnit × List (Nat × Nat) × Expr × (Expr → Expr)) := do
+  let domain ← rewrite domain
+  let premises ← premises.mapM rewrite
+  let body ← rewrite body
+  let constant : Ident := s!"new:{index}"
+  let eigen : Expr := .ref (.operator (.ident constant)) [] []
+  let inner := fun (expr : Expr) =>
+    wrap (Expr.letIn [.definition (.operator .ordinary (.ident name []) eigen)] expr)
+  let implications := fun (assumed : List Expr) =>
+    assumed.foldr (fun premise goal => Expr.infix (.symbol "=>") premise goal) body
+  let mut units : Array ModuleUnit := #[.constants [.ident constant 0],
+    expressionUnit (index + 1) none
+      (wrap (.rigidQuant .forall (.bounded [⟨.names [name], domain⟩]) (implications premises))),
+    expressionUnit (index + 2) none (wrap (.infix (.symbol "\\in") eigen domain)),
+    expressionUnit (index + 3) none (inner (implications premises))]
+  let mut pairs : Array (Nat × Nat) := #[]
+  for (premise, offset) in premises.zipIdx do
+    let assumed := index + 2 * offset + 4
+    units := (units.push (expressionUnit assumed none (inner premise))).push
+      (expressionUnit (assumed + 1) none (inner (implications (premises.drop (offset + 1)))))
+    pairs := pairs.push (assumed, assumed + 1)
+  return (units.toList, pairs.toList, body, inner)
+
 /-- The units of `TAKE x \in S` on the current goal `\A y \in T : P`, projected
 at `index`: a generated constant `new:index` for `x`, the domain formula
 `new:index \in S` and the reduced goal `LET y == new:index IN P`. The reduced
@@ -1235,6 +1300,25 @@ private def projectSteps (rewrite : Expr → Except Diagnostic Expr) (wrap : Exp
           conclusion labels withProof rest
         return (withRest, .sufficesComponents ((List.range count).map (index + ·))
           (index + count) plan tail)
+      if let .newBoundConstant name domain :: formulas := hypotheses then
+        if let some premises@(_ :: _) := ordinaryPremises formulas then
+          -- Only `prepare` projects an unnamed `SUFFICES ASSUME NEW x \in S, H₁, …, Hₖ PROVE F`;
+          -- `prepareProofWith` refuses it, as before: a profile's steps declare no constants.
+          if profiled then throw (.unsupportedSuffices unit)
+          -- TLA+2 §7.4.4 and pinned tlapm (`tests/semantics/tla-suffices-new-assumptions`): the
+          -- step's proof proves the current goal, outside the scope of `x`, with the assertion
+          -- usable. The rest of the block proves `F` with `x` declared, its domain formula usable
+          -- under `ONLY` as well, and each `Hᵢ` its own fact, in order, dropped by `ONLY`. The
+          -- step is read as `suffices` for `x` followed by one `assume` per `Hᵢ`.
+          let (units, pairs, reduced, inner) ←
+            assumingUnits index rewrite wrap name domain premises conclusion
+          let (withProof, plan) ←
+            projectProof rewrite wrap unit profiled goal (projected ++ units.toArray) proof
+          let (withRest, tail) ← projectSteps rewrite inner unit profiled level qedLabel qed
+            reduced labels withProof rest
+          let assumed := pairs.foldr (fun (premise, reduced) rest =>
+            ProofPlan.assume premise reduced rest) tail
+          return (withRest, .suffices (index + 1) (index + 2) (index + 3) plan assumed)
       if let some declarations@(_ :: _ :: _) := boundConstants hypotheses then
         -- TLA+2 §7.4.4 and pinned tlapm (`tests/semantics/tla-suffices-new-telescope`): the
         -- step's proof proves the current goal, outside the scope of every `xᵢ`, with the
@@ -1824,6 +1908,16 @@ private def resolveProof (lowerGoal : Nat → Except Diagnostic Proposition)
     let tail ← resolveProof lowerGoal names views reduced visible
       { scope with domains := scope.domains ++ [(.domain membership, membership, [])] } rest
     return .declare domainFormula reducedGoal membership tail
+  | .assume premise reduced rest => do
+    -- An assumption `Hᵢ` of an unnamed `SUFFICES ASSUME NEW x \in S, H₁, …, Hₖ PROVE F` (pinned
+    -- tlapm, `tests/semantics/tla-suffices-new-assumptions`): in the rest of the block, and the
+    -- blocks nested in it, `Hᵢ` is its own fact after the earlier ones, usable except under
+    -- `ONLY` and named by no citation. It does not reach the enclosing block.
+    let premiseFormula ← lowerGoal premise
+    let reducedGoal ← lowerGoal reduced
+    let tail ← resolveProof lowerGoal names views reduced visible
+      { scope with facts := scope.facts ++ [(.component premise, premise, [])] } rest
+    return .assume premiseFormula reducedGoal premise tail
   | .take membership reduced rest => do
     -- TLA+2 §7.5.5 and tlapm (`Proof.Simplify`, `Take`): the domain formula is
     -- known and usable in the rest of the block, under `ONLY` as well, and the
@@ -2587,7 +2681,8 @@ private def Obligation.checkFact (obligation : Obligation)
   | .had unit => obligation.checkHypothesis (haveLabel unit)
   | .caseCondition unit => obligation.checkHypothesis (caseLabel unit)
   | .assumed unit => obligation.checkHypothesis (assumeLabel unit)
-  | .branch _ | .theoremDecl _ | .instanceTheorem .. | .component _ => none
+  | .component unit => obligation.checkHypothesis (componentLabel unit)
+  | .branch _ | .theoremDecl _ | .instanceTheorem .. => none
   | .step name => do
     let some (_, ⟨goal, certificate⟩) := steps.find? (·.1 == name) | none
     let ⟨termEq⟩ ← matchTerm goal.term obligation.goal.term
@@ -2703,11 +2798,11 @@ private def slotBound {signature : DataElab.ExternalSignature} : Term signature 
 lowered antecedent and reduced goal must be `H` and `G` up to binder slots, and
 `H` must be Boolean-valued. -/
 private def Obligation.haveCertificate (obligation : Obligation)
-    (antecedent fact reduced : Proposition) (unit : Nat)
+    (antecedent fact reduced : Proposition) (antecedentLabel factLabel : Option Surface.Ident)
     (justification : ExactCertificate (obligation.withContext
-      (obligation.hypotheses ++ [⟨some (antecedentLabel unit), antecedent⟩]) fact))
+      (obligation.hypotheses ++ [⟨antecedentLabel, antecedent⟩]) fact))
     (restCertificate : ExactCertificate (obligation.withContext
-      (obligation.hypotheses ++ [⟨some (haveLabel unit), fact⟩]) reduced)) :
+      (obligation.hypotheses ++ [⟨factLabel, fact⟩]) reduced)) :
     Option (ExactCertificate obligation) :=
   match goalEq : obligation.goal.term with
   | .logic .implies left right =>
@@ -2905,6 +3000,17 @@ private def Obligation.checkProof (obligation : Obligation)
     let current := obligation.withContext hypotheses goal
     current.sufficesCertificate goal membership reduced unit (current.takeJustification unit)
       proved
+  | .assume premise reduced unit rest => do
+    -- An assumption `Hᵢ` of a `SUFFICES ASSUME NEW x \in S, H₁, …, Hₖ PROVE F`: the goal is
+    -- `Hᵢ => G`, and the rest of the block proves `G` with `Hᵢ` as a further hypothesis. This is
+    -- the `HAVE` rule with `Hᵢ` for both the antecedent and the fact, whose implicit proof is the
+    -- hypothesis itself; `Hᵢ` must be Boolean-valued, as there.
+    let assumed : LocalHypothesis := ⟨some (componentLabel unit), premise⟩
+    let proved ← obligation.checkProof checkLeaf (hypotheses ++ [assumed]) reduced
+      (liftSteps [assumed] checked) [] (liftSequents [assumed] sequents) rest
+    (obligation.withContext hypotheses goal).haveCertificate premise premise reduced
+      assumed.label assumed.label
+      (.hypothesis assumed (List.mem_append_right _ (List.mem_singleton_self _)) rfl) proved
   | .pick existential justification membership instantiated unit rest => do
     -- The step's proof proves the existential in the current context. The rest
     -- of the block proves the unchanged goal with the domain formula and the
@@ -2927,8 +3033,8 @@ private def Obligation.checkProof (obligation : Obligation)
       (liftSteps [assumed] checked) [] [] justification
     let proved ← obligation.checkProof checkLeaf (hypotheses ++ [had]) reduced
       (liftSteps [had] checked) [] (liftSequents [had] sequents) rest
-    (obligation.withContext hypotheses goal).haveCertificate antecedent fact reduced unit
-      justified proved
+    (obligation.withContext hypotheses goal).haveCertificate antecedent fact reduced
+      (some (antecedentLabel unit)) (some (haveLabel unit)) justified proved
   | .sufficesFormula formula justification unit rest => do
     -- The step's proof proves the goal with `F` as a further hypothesis. The
     -- rest of the block proves `F` in the unchanged context, and `cut` discharges
@@ -2984,7 +3090,11 @@ with complementary conditions, combines the certificates of their proofs. A
 `SUFFICES F` step cuts the certificate of its proof, which may use `F`, with
 that of the rest of its block for `F`. In the proof of a
 `SUFFICES ASSUME H PROVE F` step, a leaf for `F` with a further fact for `H`
-cuts `H` with the certificate of the rest of the block for `F` from `H`. -/
+cuts `H` with the certificate of the rest of the block for `F` from `H`. A
+`SUFFICES ASSUME NEW x \in S, H₁, …, Hₖ PROVE F` step combines the `SUFFICES`
+rule for `x` with one `HAVE` rule per `Hᵢ`, whose implicit proof is the
+assumption itself, so a leaf of the rest of the block can use each `Hᵢ` as a
+single usable fact. -/
 public def Obligation.checkExact (obligation : Obligation) : Option (ExactCertificate obligation) :=
   obligation.checkProof (fun hypotheses goal steps facts views => match otherFacts facts with
     | [] => (obligation.withContext hypotheses goal).checkDomains steps facts views
