@@ -59,7 +59,7 @@ out = f()
 "#,
     "shared", none, some "[1, 2]", "int in bytes: 256 out of range (want value in unsigned 8-bit range)", none⟩, some (.bytesMembershipRange 256)⟩,
   ⟨⟨"no_dictionary_keys", "out = b\"a\" in {b\"a\": 1}\n",
-    "wider", some "True", none, "", none⟩, some (.unhashableKey (.bytes #[97]))⟩,
+    "shared", some "True", none, "", none⟩, none⟩,
   ⟨⟨"no_list_membership_widening", "out = b\"a\" in [b\"a\"]\n",
     "wider", some "True", none, "", none⟩, some (.comparisonType (.bytes #[97]) (.bytes #[97]))⟩,
   ⟨⟨"none_needle", "out = None in b\"\"\n",

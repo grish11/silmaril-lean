@@ -2838,7 +2838,7 @@ Replay with `lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.Dic
 `lake env lean --run scripts/starlark/frontend/DictionaryConstructorFixtures.lean <output-dir>`,
 and the [pinned Go oracle](../../scripts/starlark/frontend/inline-def-oracle.go).
 The controls include exact corpus calls in `out` assignment wrappers,
-an unchanged shallow-copy inventory program, a wider Go bytes-key case,
+an unchanged shallow-copy inventory program, a direct binary-key case,
 and invalid argument order.
 
 ## Streaming min and max

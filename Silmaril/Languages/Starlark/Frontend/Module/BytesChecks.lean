@@ -48,7 +48,7 @@ out = (mark(1, result) == mark(2, b"\377"), type(mark(3, result)), len(mark(4, r
   ⟨"repr_wider", r#"out = repr(b"\xff")
 "#, "shared", some "\"b\\\"\\\\xff\\\"\"", none, "", none⟩,
   ⟨"constructor_wider", "out = bytes([65, 66, 67])\n", "shared", some "b\"ABC\"", none, "", none⟩,
-  ⟨"key_wider", "out = {b'abc': 7}\n", "wider", some "{b\"abc\": 7}", none, "", none⟩,
+  ⟨"key_wider", "out = {b'abc': 7}\n", "shared", some "{b\"abc\": 7}", none, "", none⟩,
   ⟨"index_wider", "out = b'abc'[0]\n", "shared", some "b\"a\"", none, "", none⟩,
   ⟨"nested_compare_wider", "out = [b'abc'] == [b'abc']\n", "wider", some "True", none, "", none⟩]
 
@@ -70,13 +70,17 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
     let outOK := match fixture.name with
       | "constructor_wider" => (reached.bindingValue (globalSlot "out")).toOption == some (.bytes #[65, 66, 67])
       | "index_wider" => (reached.bindingValue (globalSlot "out")).toOption == some (.bytes #[97])
+      | "key_wider" =>
+        match reached.bindingValue (globalSlot "out") with
+        | .ok (.dict address) => decide ((Comparison.dictionaryEntries reached.heap address).toOption = some
+            [⟨.bytes #[97, 98, 99], [.binary #[97, 98, 99]], .scalar (.int 7)⟩])
+        | _ => false
       | _ => render reached "out" == fixture.result
     return fixture.category == "shared" && outOK && render reached "events" == fixture.events &&
       state.iterators == caller.iterators
   | .error (.runtime error) state =>
     let reached := { state with slots := (enter resolved.source caller).slots }
     let refused := match fixture.name, error with
-      | "key_wider", .unhashableKey (.bytes a) => a == #[97, 98, 99]
       | "nested_compare_wider", .comparisonType (.bytes a) (.bytes b) => a == b
       | _, _ => false
     return refused && (render reached "out").isNone && state.iterators == caller.iterators
