@@ -2123,6 +2123,24 @@ actual namespaces the file is admitted, but stops at `classmethod`
 before any call. No builtins recipe, class suite, or general
 computed-callee profile is expanded.
 
+### Named truth guard with a single raise
+
+`if not name: raise constructor(...)` can check a named module read and
+one raise arm with no `else`. Truth is exact for scalars, functions and
+live linked classes with the default metaclass. Instances, custom
+metaclasses and other unchecked truth tests still refuse. The true path
+never looks up the constructor or its argument. Otherwise the run saves
+the live constructor, evaluates the optional literal or named argument,
+and settles the checked stock raise payload in that order. This action
+itself changes no bindings, allocates nothing and emits no linked entry,
+resumption or receipt. It uses the reached frame's globals and builtins.
+
+`check-python-truth-raise.py` checks `types_truthy2.py` at all six physical
+prefixes. Four actual captured recipes finish the whole file, retaining
+`x` as an instance of the same `C`. The other three still stop at the
+missing builder before either truth test. Separately supplied controls
+exercise an executed raise and verify that earlier linked writes survive.
+
 ### Integer arithmetic on a nullary call actual
 
 A checked argument may add one or two exact integer literals to the

@@ -4070,6 +4070,12 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .scalar action => (⟨scalarBinding space context.heap action, [], none⟩, context.heap)
   | .tupleFor progress => observeTupleFor space context progress
   | .liveModuleLoop body => observeLiveModuleLoop space context body
+  | .truthRaise plan =>
+    let checked := TruthRaise.run context.heap (readRangeArgument space context) plan
+    let settled := checked.mapError fun
+      | .defined error => ModuleFailure.raised (.runtime error)
+      | _ => .unsupported
+    (⟨settled.map (fun _ => none), [], none⟩, context.heap)
   | .exceptionalTry plan =>
     let outcome := runExceptionalTry space plan context.heap
     (⟨outcome.completion.map (fun _ => none), [], some outcome.reached.moduleGlobals⟩, context.heap)

@@ -29,6 +29,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleIdent
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Unpack.Defs
 public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
 public import Silmaril.Languages.Python.Core.Closure.ClassMethod.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TruthRaise.Defs
 
 /-! # Lower module function bindings and positional call sites
 
@@ -2285,6 +2286,7 @@ inductive Action (scope : Scope) where
   | augAssign (name : Name) (reference : GlobalReference scope name)
       (operator : Core.Closure.IntegerAugment) (right : CallArgument scope)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
+  | truthRaise (plan : TruthRaise.Plan scope)
   | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.ProtectedStep scope))
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
   | assertChainedMessage (test : CallAssertion.Plan (CallArgument scope) (CallValue scope)) (message : Name)
@@ -2455,6 +2457,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : ExceptionalTry.Translation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.exceptionalTry plan :: tail)
+  | truthRaise {index statement rest plan tail}
+      (checked : TruthRaise.Translation tree.scope statement plan)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.truthRaise plan :: tail)
   | tryCalls {index statement rest plan tail}
       (checked : ExceptionalTry.CallTranslation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
@@ -3330,8 +3336,12 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         (fun _ => !(lowerStatements tree.scope [statement]).isOk) then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
-    else
-      let first ← (lowerStatements tree.scope [statement]).mapError .scalar
+    else match lowerStatements tree.scope [statement] with
+    | .error error =>
+      let some checked := TruthRaise.check? tree.scope statement | throw (.scalar error)
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.truthRaise checked.val :: tail.val, .truthRaise checked.property tail.property⟩
+    | .ok first =>
       let reached := match (binding? statement).map Subtype.val with
         | some (name, .name original) =>
           { instances := if receivers.instances.contains original then name :: receivers.instances else receivers.instances

@@ -188,6 +188,7 @@ inductive Instruction (scope : Scope) where
   | liveModuleLoop (body : Body ⟨1, 0, 0⟩)
   | augAssign (name : String) (operator : Core.Closure.IntegerAugment) (right : Argument) (trackTuple : Bool := false)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
+  | truthRaise (plan : TruthRaise.Plan scope)
   | tryCalls (plan : ExceptionalTry.Plan (TryStep scope))
   | assertCall (plan : CallAssertionPlan)
   | assertChainedMessage (test : CallAssertionPlan) (message : String)
@@ -565,6 +566,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .exceptionalTry plan :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.exceptionalTry plan :: instructions, blocks)
+  | .truthRaise plan :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.truthRaise plan :: instructions, blocks)
   | .tryCalls plan :: rest => do
     let lowered ← plan.mapM (lowerProtectedStep manifest)
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
@@ -2219,6 +2223,9 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
         | .ok (some next) => .ready reached (.tupleFor next :: rest)
         | .error error => .finished reached error)
     | .augAssign name op right trackTuple => ([], .calling (prepareAugmentedAssignment session name op right trackTuple) rest)
+    | .truthRaise plan => ([], match TruthRaise.run session.heap (readModuleValue session) plan with
+      | .ok () => .ready session rest
+      | .error failure => .finished session (operandFailure failure))
     | .exceptionalTry plan =>
       let outcome := runExceptionalTry session plan
       ([], match outcome.completion with
