@@ -2123,6 +2123,30 @@ actual namespaces the file is admitted, but stops at `classmethod`
 before any call. No builtins recipe, class suite, or general
 computed-callee profile is expanded.
 
+### Read the saved module value of a linked function
+
+A module with a checked `name.__module__` observation retains the module
+value at its top-level linked function definitions. The observer supports
+binding the exact value, an identity test against `None`, and equality
+with a text literal when the saved value is text or `None`. Other rich
+comparisons are outside this profile. The observation neither performs
+an ordinary `__name__` lookup nor consults the code row.
+
+At construction the globals-only lookup distinguishes an absent key
+(`None`) from a present value the value model cannot represent (refusal).
+The saved slot identifies the reached function. A mutable value keeps its
+original reference and reflects later mutations; rebinding the module
+name does not change it. The slot travels with function aliases and real
+returns. Decorated definitions take the slot after decorator operands
+and the checked literal-default declaration, before the decorator
+bodies execute. Effectful default expressions and source-level global
+deletion remain outside this profile.
+
+The separate `__code__` membership audit is unchanged. The focused
+`check-python-function-module.py` replay distinguishes the admitted
+prefix of `testfunctions13.py` from the whole pin, which still requires
+`del __name__`.
+
 ### Store an ordinary attribute on a returned receiver
 
 The bounded module target `callee(actual).field = source` uses a named

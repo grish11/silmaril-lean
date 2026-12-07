@@ -31,6 +31,7 @@ public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
 public import Silmaril.Languages.Python.Core.Closure.ClassMethod.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TruthRaise.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ProxyMembership.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.FunctionModule.Defs
 
 /-! # Lower module function bindings and positional call sites
 
@@ -2332,6 +2333,7 @@ inductive Action (scope : Scope) where
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | truthRaise (plan : TruthRaise.Plan scope)
   | proxyMembership (test : ProxyMembership.Test scope)
+  | functionModule (plan : FunctionModule.Plan scope)
   | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.ProtectedStep scope))
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
   | assertChainedMessage (test : CallAssertion.Plan (CallArgument scope) (CallValue scope)) (message : Name)
@@ -2506,6 +2508,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : TruthRaise.Translation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.truthRaise plan :: tail)
+  | functionModule {index statement rest plan tail}
+      (checked : FunctionModule.Translation tree.scope statement plan)
+      (next : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.functionModule plan :: tail)
   | proxyMembership {index statement rest test tail}
       (checked : ProxyMembership.Translation tree.scope statement test)
       (remaining : Translation tree index rest tail) :
@@ -3047,6 +3053,12 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let tail ← lowerPlan tree index rest receivers
         return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
   | statement :: rest => do
+    if let some checked := FunctionModule.check? tree.scope statement then
+      let after := match checked.val.use with
+        | .bind .. => {}
+        | _ => receivers
+      let tail ← lowerPlan tree index rest after
+      return ⟨.functionModule checked.val :: tail.val, .functionModule checked.property tail.property⟩
     let collectorCall := FixedKeywordCollector.call? tree.scope receivers.mappingCollectors
       receivers.keywordOnlyCollectors receivers.assertionCollectors statement
     if checked : collectorCall.isSome then

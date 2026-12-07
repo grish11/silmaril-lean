@@ -136,8 +136,7 @@ theorem finishDecoration_failed {scope : Source.Scope} (session : Core.Module.Fu
     (rest : List (Instruction scope)) (stop : DecoratedDefinition.Stop) (reached : DecoratedDefinition.Reached) :
     finishDecoration session name rest (.error stop reached) =
       (reached.events, .finished
-        (Core.Module.Functions.reachedSession session.globals reached.heap session.lists session.classBuilder)
-        (decorationFailure stop)) := rfl
+        (session.reached reached.heap) (decorationFailure stop)) := rfl
 
 theorem advanceFinite_decoration {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     (session : Core.Module.Functions.Session) (name : String) (target : Core.Module.Functions.TopFunction)
@@ -641,7 +640,7 @@ theorem prepareNestedCall_missing {session : Core.Module.Functions.Session}
     let invocation := prepareNestedCall session destination name arguments
     Core.Closure.Executor.advanceIn table invocation.globals invocation.state =
       some (none, .delivering session.heap [] (.error (.nameError name))) := by
-  simp [prepareNestedCall, prepareNestedCallWith, prepareNestedCallThen,
+  simp [prepareNestedCall, prepareNestedCallWith, prepareNestedCallThen, Core.Module.Functions.Session.invocation,
     Core.Closure.Executor.advanceIn, Core.Closure.Executor.advanceWith,
     Core.Closure.Executor.Operand.prepareIn,
     Core.Closure.Executor.Operand.evalWith, Core.Closure.Executor.readHeap,
