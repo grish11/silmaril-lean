@@ -2086,6 +2086,10 @@ def compareStockFlatEquality (heap : Heap) (left right : Value) : Except Failure
     | some integer => .ok (Core.Binary64.equalInt floating integer)
     | none => .error .unsupportedEqualityOperands
   | .flatList first, .flatList second => heap.listEqual first second
+  | .dictionary first, .dictionary second => do
+    let some lhs := heap.dictionaryEntries? first | throw .unsupportedEqualityOperands
+    let some rhs := heap.dictionaryEntries? second | throw .unsupportedEqualityOperands
+    return Core.Module.Dictionary.equalContents lhs rhs
   | _, _ =>
     match heap.flatTupleContents? left, heap.flatTupleContents? right with
     | some first, some second => .ok (Core.Module.TupleDispatch.equalContents first second)

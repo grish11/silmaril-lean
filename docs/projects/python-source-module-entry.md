@@ -1993,6 +1993,30 @@ replays unchanged `original/k-python/programs/testlambda.py` (SHA-256
 under seven namespaces and compares reached entries and returns separately
 from the supplied order and failure controls.
 
+### Checked dual-collector assertion bodies
+
+A module definition with only `*args` and `**kwargs` can run a bounded
+linked body of at most four statements: message-free equality assertions
+on those slots against flat tuple and dictionary displays, optionally
+ending with a literal integer or `None` return. The ordinary body compiler
+lowers implicit fallthrough to a `None` return. The collector slots hold
+the actual bound values: canonical empty tuple or a packed tail, and a
+fresh kwargs dictionary. Dictionary comparison reads live exact objects and
+ignores insertion order; the reached RHS display is still constructed.
+
+The module form `assert f(...) is None` resolves the live callee first and
+uses ordered actual preparation and the shared collector binder. Failed
+preparation or binding does not enter the body or issue a receipt. A body
+fault keeps reached allocations and stops later assertions. A successful
+resumption records the actual return even if the module assertion fails.
+No callbacks, annotated/defaulted collectors, or general body statements
+are added to this profile.
+
+`scripts/check-python-dual-collector-body.py --corpus /path/to/rigorous`
+checks the unchanged `original/k-python/programs/testfunctions12.py`
+(SHA-256 `bd38f2719a6f544c4fb516d912f0b4fab9766444a22ae602d9034f3be37159e8`)
+across the seven actual masks, separately from supplied controls.
+
 ### Direct sole keyword collector
 
 An immediately called module-level `lambda **rest: rest` can bind its

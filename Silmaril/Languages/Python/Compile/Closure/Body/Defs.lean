@@ -49,6 +49,7 @@ inductive Expr (layout : Core.Closure.Layout) where
   | preparedNext (callee input : TupleItem layout)
   | eqText (left : Expr layout) (right : Core.Text)
   | eqTuple (left : Expr layout) (right : List (TupleItem layout))
+  | eqDictionary (left : Expr layout) (right : List Core.Module.Dictionary.Entry)
   | eqNames (left right : Expr layout)
   | eqItemInt (receiver : Expr layout) (key : Core.Text) (right : Int)
   | tupleIndex (receiver index : TupleItem layout)
@@ -161,6 +162,9 @@ mutual
     | eqTuple {name left items right} (read : ExprTranslation scope (.name name) left)
         (checked : TupleItemsTranslation scope items right) :
         ExprTranslation scope (.comparison (.name name) [(.eq, .tuple items)]) (.eqTuple left right)
+    | eqDictionary {name left entries right} (read : ExprTranslation scope (.name name) left)
+        (checked : entries.mapM Compile.ModuleEntry.Functions.Dictionary.entry? = some right) :
+        ExprTranslation scope (.comparison (.name name) [(.eq, .dictionary entries)]) (.eqDictionary left right)
     | eqNames {left right lhs rhs} (first : ExprTranslation scope (.name left) lhs)
         (second : ExprTranslation scope (.name right) rhs) :
         ExprTranslation scope (.comparison (.name left) [(.eq, .name right)]) (.eqNames lhs rhs)
@@ -351,6 +355,11 @@ mutual
       let left ← lowerExprWith scope allowGlobals (.name name)
       let right ← lowerTupleItems scope allowGlobals items
       return ⟨.eqTuple left.val right.val, .eqTuple left.property right.property⟩
+    | .comparison (.name name) [(.eq, .dictionary entries)] => do
+      let left ← lowerExprWith scope allowGlobals (.name name)
+      match checked : entries.mapM Compile.ModuleEntry.Functions.Dictionary.entry? with
+      | some right => return ⟨.eqDictionary left.val right, .eqDictionary left.property checked⟩
+      | none => throw .expressionShape
     | .comparison (.subscript (.name name) (.text points)) [(.eq, .integer right)] => do
       let receiver ← lowerExprWith scope allowGlobals (.name name)
       match decoded : Core.Text.ofPoints? points with

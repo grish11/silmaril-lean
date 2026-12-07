@@ -15,11 +15,15 @@ open Core.Closure.Call.FixedKeywordCollector (Signature)
 open Core.Closure.Call.KeywordSpread (Inputs Group Mapping)
 open Core.Module.Dictionary (Argument Entry)
 
+inductive BodyPlan (layout : Core.Closure.Layout) where
+  | returnMembers (members : List (Slot layout))
+  | checkedBody (code : Compile.Closure.Body.Code layout)
+
 structure Definition where
   child : ScopeTree
   signature : Signature
   parameters : Parameters (frameLayout child.scope)
-  members : List (Slot (frameLayout child.scope))
+  body : BodyPlan (frameLayout child.scope)
 
 /-- Fixed positional-or-keyword formals and trailing `**`, with optional `*args`. -/
 def mappingSignature? (name : String) (declaration : List Parameter) : Option Signature := do
@@ -30,7 +34,7 @@ def mappingSignature? (name : String) (declaration : List Parameter) : Option Si
     | .varPositional => true
     | _ => false
   let fixed := if rest.isSome then leading.dropLast else leading
-  unless !fixed.isEmpty && fixed.length ≤ 4 && fixed.all Compile.Closure.Body.savedIntFormal &&
+  unless (!fixed.isEmpty || rest.isSome) && fixed.length ≤ 4 && fixed.all Compile.Closure.Body.savedIntFormal &&
       rest.all (fun parameter => parameter.defaultValue.isNone && parameter.annotation.isNone) &&
       collector.defaultValue.isNone && collector.annotation.isNone do none
   let saved ← Compile.Closure.Body.savedIntValues? fixed
@@ -55,25 +59,50 @@ def keywordOnlySignature? (name : String) (declaration : List Parameter) : Optio
     return (parameter.name, saved)
   return ⟨name, [], [], true, slots, collector.isSome⟩
 
-/-- Both profiles return the declared local slots in order through the
-same lexical layout and ordinary frame binder. -/
+def checksCollectors (positional keyword : String) : List Stmt → Bool
+  | [] => true
+  | [.return_ (some (.integer _))] | [.return_ (some .none_)] => true
+  | .assert_ (.comparison (.name name) [(.eq, .tuple items)]) none :: rest =>
+    name == positional && items.length ≤ 8 && items.all (fun item => (Dictionary.atom? item).isSome) &&
+      checksCollectors positional keyword rest
+  | .assert_ (.comparison (.name name) [(.eq, .dictionary items)]) none :: rest =>
+    name == keyword && items.length ≤ 8 && checksCollectors positional keyword rest
+  | _ => false
+
+/-- Reuse the lexical body compiler for bounded, message-free assertions on the
+actual collector slots. In particular, fallthrough is a real linked return. -/
+def assertionBody? (child : ScopeTree) (names : List String) (body : List Stmt) :
+    Option (Compile.Closure.Body.Code (frameLayout child.scope)) := do
+  let [positional, keyword] := names | none
+  unless !body.isEmpty && body.length ≤ 4 && checksCollectors positional keyword body do none
+  return (← (Compile.Closure.Body.lowerBody child 0 body).toOption).val
+
+/-- Return-profile and assertion-profile definitions share the same lexical
+parameter layout and ordinary frame binder. -/
 def definition? (child : ScopeTree) (name : String) (declaration : List Parameter)
     (body : List Stmt) : Option Definition := do
   let signature ← (mappingSignature? name declaration).orElse (fun _ => keywordOnlySignature? name declaration)
   let names := declaration.map (·.name)
-  let [.return_ (some (.tuple items))] := body | none
-  let returned ← items.mapM fun | .name member => some member | _ => none
-  unless returned == names && child.scope.context.parameters == names do none
+  unless child.scope.context.parameters == names do none
   let slots ← names.mapM fun parameter => do
     let some ⟨.local slot, _⟩ := (Compile.Closure.Body.lowerSlot child.scope parameter).toOption | none
     return (ParameterSlot.local slot : ParameterSlot (frameLayout child.scope))
+  let body ← if signature.fixed.isEmpty && signature.keywordOnly.isEmpty &&
+      signature.collectPositionals && signature.collectKeywords then
+    (assertionBody? child names body).map BodyPlan.checkedBody
+  else do
+    let [.return_ (some (.tuple items))] := body | none
+    let returned ← items.mapM fun | .name member => some member | _ => none
+    unless returned == names do none
+    pure (BodyPlan.returnMembers (slots.map ParameterSlot.slot))
   if unique : slots.Nodup then
-    return ⟨child, signature, ⟨slots, unique⟩, slots.map ParameterSlot.slot⟩
+    return ⟨child, signature, ⟨slots, unique⟩, body⟩
   else none
 
 inductive Target where
   | store (destination : String)
   | check (helper : String) (expected : List Core.Module.TupleDispatch.Element)
+  | assertNone
 
 structure CallSite where
   target : Target
@@ -118,13 +147,19 @@ def expectedChild? : Source.Expr → Option Element
     return .intTuple none (← items.mapM Compile.ModuleEntry.integerLiteral?)
   | source => (Compile.ModuleEntry.integerLiteral? source).map Element.int
 
-def call? (scope : Scope) (collectors keywordOnly : List String) (statement : Stmt) : Option CallSite := do
+def call? (scope : Scope) (collectors keywordOnly assertionCollectors : List String)
+    (statement : Stmt) : Option CallSite := do
   if let some ⟨(destination, expr), _⟩ := Compile.Closure.Body.assignment? statement then
     let some (.name callee, arguments) := KeywordCollector.call? expr | none
     unless collectors.contains callee || keywordOnly.contains callee do none
     let _ ← globalReference? scope callee
     let _ ← globalReference? scope destination
     return ⟨.store destination, callee, ← inputs? scope arguments⟩
+  else if let .assert_ (.comparison inner [(.is_, .none_)]) none := statement then
+    let some (.name callee, arguments) := KeywordCollector.call? inner | none
+    unless assertionCollectors.contains callee do none
+    let _ ← globalReference? scope callee
+    return ⟨.assertNone, callee, ← inputs? scope arguments⟩
   else
     let .expression expr := statement | none
     let some (.name helper, [(.positional, inner), (.positional, .tuple items)]) := KeywordCollector.call? expr | none

@@ -90,6 +90,8 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
       OperandTranslation (.eqNames left right) (.stockEquality false lhs.operand rhs.operand)
   | eqTuple {source receiver items} (read : NameReadTranslation source receiver) :
       OperandTranslation (.eqTuple source items) (.stockEquality false receiver.operand (.tuple items))
+  | eqDictionary {source receiver entries} (read : NameReadTranslation source receiver) :
+      OperandTranslation (.eqDictionary source entries) (.stockEquality false receiver.operand (.dictionaryDisplay entries))
   | eqItemInt {source receiver key right} (read : NameReadTranslation source receiver) :
       OperandTranslation (.eqItemInt source key right)
         (.stockEquality false (.sequenceIndex receiver.operand (.literal (.text key))) (.literal (.int right)))
@@ -169,6 +171,8 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
     return ⟨.stockEquality false lhs.val.operand rhs.val.operand, .eqNames lhs.property rhs.property⟩
   | .eqTuple source items => (nameRead? source).map fun read =>
       ⟨.stockEquality false read.val.operand (.tuple items), .eqTuple read.property⟩
+  | .eqDictionary source entries => (nameRead? source).map fun read =>
+      ⟨.stockEquality false read.val.operand (.dictionaryDisplay entries), .eqDictionary read.property⟩
   | .eqItemInt source key right => (nameRead? source).map fun read =>
       ⟨.stockEquality false (.sequenceIndex read.val.operand (.literal (.text key))) (.literal (.int right)),
         .eqItemInt read.property⟩
