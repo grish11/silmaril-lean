@@ -3064,7 +3064,18 @@ replacing a key keeps its original position. The class is published only
 after the stores complete, and initializer effects survive a later fault
 without publishing the class. This namespace is not an instance-attribute
 store. Object-valued keys are visible to own-key membership, but ordinary
-scalar attribute paths refuse them until descriptor dispatch is modeled.
+scalar attribute paths refuse them rather than bypass descriptor selection.
+
+A separate linked store handles the bounded `receiver.member.field = rhs()`
+form. It runs the nullary RHS before looking up the receiver, then selects
+from the receiver's live stock class suite. It excludes inherited and data
+slots before preferring any own instance field. The checked non-data getter
+receives the retained descriptor object, the live instance and its actual
+class. A successful ordinary store uses the actual returned object and the
+saved RHS; either call's earlier effects survive a later fault. A checked
+class write can replace an existing instance-valued slot with a scalar while
+retaining class identity and key order. This path does not add setters,
+class access to descriptors, or general chained attribute reads.
 
 The seeded runner can publish a live instance returned by a checked
 straight-line factory. The factory must be a recorded publication with

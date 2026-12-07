@@ -321,10 +321,12 @@ inductive SuiteField where
   | scalar (value : Core.Module.TupleDispatch.Element)
   | classRef (identity : CellId)
   | instanceRef (value : LinkedInstance)
+  /-- A checked live class write retains its original slot as the alias witness. -/
+  | replacedInstance (original : LinkedInstance) (value : Core.Module.TupleDispatch.Element)
   deriving DecidableEq, Repr
 
-/-- Class references carry stable creation metadata. Only the checked
-class-owned scalar overlay can change at the heap witness. -/
+/-- Class references carry stable creation metadata. Checked namespace
+writes may change the overlays at the heap witness. -/
 structure LinkedClass where
   identity : CellId
   name : String
@@ -350,12 +352,16 @@ structure LinkedClass where
 field as missing, or bypass a possible descriptor via an instance entry. -/
 def LinkedClass.blocksSuiteField (cls : LinkedClass) (key : Core.Text) : Bool :=
   match cls.suiteNamespace.bind (·.find? fun (name, _) => Core.Text.ofString name == key) with
-  | some (_, .classRef _) | some (_, .instanceRef _) => true
+  | some (_, .classRef _) | some (_, .instanceRef _) | some (_, .replacedInstance ..) => true
   | _ => false
 
 /-- The stable part of the class witness, compared with every saved alias. -/
 def LinkedClass.withoutOwnedWrites (cls : LinkedClass) : LinkedClass :=
-  { cls with copiedNamespace := cls.copiedNamespace.map fun copy => { copy with ownedWrites := [] } }
+  { cls with
+    copiedNamespace := cls.copiedNamespace.map fun copy => { copy with ownedWrites := [] }
+    suiteNamespace := cls.suiteNamespace.map (List.map fun
+      | (name, .replacedInstance original _) => (name, .instanceRef original)
+      | entry => entry) }
 
 /-- Observe the ordered surviving keys of the class-owned copy. This is not
 an exposed mapping or a full stock type dictionary. -/
