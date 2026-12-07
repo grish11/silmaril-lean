@@ -8,7 +8,7 @@ public section
 namespace Silmaril.Languages.Starlark.Modules.Resolve
 
 open Functions
-open Functions.Lowering.Resolve (Context resolveTracked)
+open Functions.Lowering.Resolve (Context Profile resolveTracked)
 open Lists.Iteration (LoopTarget)
 
 /-- Additional clauses with an element expression or a key/value pair. -/
@@ -60,6 +60,24 @@ structure DictComp where
   iterable : Lowering.Resolve.SourceExpr
   rest : CompTail (Lowering.Resolve.SourceExpr × Lowering.Resolve.SourceExpr)
 
+/-- Lambda defaults use the ordinary (unstaged) grammar. -/
+structure LambdaSignature where
+  positional : List (String × Option Lowering.Resolve.SourceExpr)
+  keywordOnly : List (String × Option Lowering.Resolve.SourceExpr)
+  varargs : Option String
+  kwargs : Option String
+
+/-- One outer name generator and one nested name generator with optional
+filters and a directly yielded lambda. Each iterable and filter is ordinary. -/
+structure ReusedGenerator where
+  outer : String
+  inner : String
+  first : Lowering.Resolve.SourceExpr
+  second : Lowering.Resolve.SourceExpr
+  filters : List Lowering.Resolve.SourceExpr
+  header : LambdaSignature
+  body : Lowering.Resolve.SourceExpr
+
 /-- Normalized expression positions that admit comprehension plans. Quotation
 of the ordinary expression leaves continues to use the existing grammar. -/
 inductive CompExpr where
@@ -88,6 +106,10 @@ inductive CompExpr where
   | scalarOp (op : Lists.ScalarOp) (operands : List CompExpr)
   | compare (op : Lists.ComparisonOp) (left right : CompExpr)
   | negate (operand : CompExpr)
+  | lambda (signature : LambdaSignature) (body : CompExpr)
+  | lambdaWithDefaults (positional keywordOnly : List (String × Option CompExpr))
+      (varargs kwargs : Option String) (body : CompExpr)
+  | reusedGenerator (site : ReusedGenerator)
 
 instance : Coe Lowering.Resolve.SourceExpr CompExpr := ⟨.plain⟩
 
@@ -162,6 +184,7 @@ inductive Error where
   | unsupportedLoopTarget
   | unsupportedAssignmentTarget
   | unsupportedComprehensionTarget
+  | reusedGeneratorScope
   deriving DecidableEq, Repr
 
 structure ResolvedModule where
@@ -238,8 +261,8 @@ structure BlockContext where
   reads : Context
   writes : Scope
 
-@[expose] def moduleBlock (commands : List Command) : BlockContext :=
-  ⟨⟨fileNames commands, globalNames commands⟩, .global⟩
+@[expose] def moduleBlock (commands : List Command) (profile : Profile := {}) : BlockContext :=
+  ⟨⟨fileNames commands, globalNames commands, profile⟩, .global⟩
 
 @[expose] def SourceSignature.parameterNames (signature : SourceSignature) : List String :=
   signature.positional.map SourceParameter.name ++ signature.keywordOnly.map SourceParameter.name ++
@@ -266,6 +289,125 @@ private abbrev Build := StateT Program (Except Error)
 private def readExpr (context : Context) (expression : Lowering.Resolve.SourceExpr) :
     Build (Lowering.Expr × List Binding) :=
   monadLift ((resolveTracked context expression).mapError Error.expression)
+
+@[expose] def captureNames (owned : List String) (reads : List Binding) : List FreeName :=
+  (reads.eraseDups.filter fun binding => binding.scope == .global || !owned.contains binding.name).map
+    fun binding => ⟨binding, binding⟩
+
+def LambdaSignature.source (header : LambdaSignature) : SourceSignature :=
+  let parameter := fun (name, value) => (⟨name, value.map CompExpr.plain⟩ : SourceParameter)
+  ⟨header.positional.map parameter, header.keywordOnly.map parameter, header.varargs, header.kwargs⟩
+
+/-- Resolve the default operands in the defining frame, not the parameter frame. -/
+def resolveLambdaHeader (parent : Context) (header : LambdaSignature) :
+    Except Error (Signature × List Binding) := do
+  let readParameter (parameter : String × Option Lowering.Resolve.SourceExpr) :
+      Except Error (Functions.Parameter × List Binding) := do
+    let resolved ← parameter.2.mapM fun expression => (resolveTracked parent expression).mapError Error.expression
+    return (⟨fileSlot parameter.1, resolved.map Prod.fst⟩, resolved.toList.flatMap Prod.snd)
+  let positional ← header.positional.mapM readParameter
+  let keywords ← header.keywordOnly.mapM readParameter
+  let signature : Functions.Signature := ⟨positional.map Prod.fst, keywords.map Prod.fst,
+    header.varargs.map fileSlot, header.kwargs.map fileSlot⟩
+  return (signature, (positional ++ keywords).flatMap Prod.snd)
+
+def lambdaContext (parent : Context) (header : LambdaSignature) : Context :=
+  (functionLayout parent header.source []).block.reads
+
+/-- Only the free body reads become captures. Header reads are passed directly
+outward because defaults execute before entry. Free body reads are also
+passed outward, including those needed solely to make a descendant closure. -/
+def finishLambda (header : LambdaSignature) (signature : Signature) (defaultReads : List Binding)
+    (body : Comprehensions.Expression) (reads : List Binding) : Declaration × List Binding :=
+  let captures := captureNames header.source.parameterNames reads
+  let code := match body with
+    | .plain expr => .returnExpr expr
+    | _ => body.returnCode Comprehensions.directStages
+  (⟨signature, [], captures, code, none⟩, defaultReads ++ captures.map FreeName.source)
+
+/-- Resolve the body under its parameter frame and append the anonymous
+parent after any declarations produced while linking that body. -/
+def compileLambdaWith (parent : Context) (header : LambdaSignature)
+    (compile : Context → StateT Program (Except Error) (Comprehensions.Expression × List Binding)) :
+    StateT Program (Except Error) (Comprehensions.Expression × List Binding) := fun program => do
+  let (signature, defaultReads) ← resolveLambdaHeader parent header
+  let ((value, reads), linked) ← compile (lambdaContext parent header) program
+  let (declaration, reads) := finishLambda header signature defaultReads value reads
+  return ((.closure linked.size, reads), linked.push declaration)
+
+/-- Resolve the first iterable before either generator shadows its name,
+and the second before the inner generator shadows its name. To reuse a
+single owned slot without renaming the ordinary resolver, reject a second
+iterable that would read a same-spelled *local* hidden by that slot. -/
+def compileReusedGenerator (context : Context) (site : ReusedGenerator) :
+    StateT Program (Except Error) (Comprehensions.Expression × List Binding) := do
+  if site.outer == site.inner then throw .reusedGeneratorScope
+  let (first, firstReads) ← readExpr context site.first
+  let outer := fileSlot site.outer
+  let inner := fileSlot site.inner
+  let outside := { context with locals := site.outer :: context.locals }
+  let inside := { outside with locals := site.inner :: outside.locals }
+  let (second, secondReads) ← readExpr outside site.second
+  if secondReads.contains inner then throw .reusedGeneratorScope
+  let filters ← site.filters.mapM (readExpr inside)
+  let (child, childReads) ← compileLambdaWith inside site.header fun frame => do
+    let (body, calls) ← readExpr frame site.body
+    return (.plain body, calls)
+  let tail := filters.foldr (fun test rest => .filter (.plain test.1) rest) (.yield child)
+  let body := Comprehensions.reusedGenerator outer inner first second tail
+  let reads := secondReads ++ (filters.flatMap Prod.snd ++ childReads).filter (· != inner)
+  return (body, firstReads ++ reads.filter (· != outer))
+
+private structure ResolvedParameter where
+  slot : Binding
+  value : Option Comprehensions.Expression
+  reads : List Binding
+
+private def ResolvedParameter.plain (parameter : ResolvedParameter) : Option Functions.Parameter :=
+  match parameter.value with
+  | none => some ⟨parameter.slot, none⟩
+  | some (.plain expression) => some ⟨parameter.slot, some expression⟩
+  | some _ => none
+
+private def ResolvedParameter.staged (parameter : ResolvedParameter) : Functions.Parameter :=
+  ⟨parameter.slot, parameter.value.map fun _ =>
+    .atom (Comprehensions.readSaved (Comprehensions.defaultSlot parameter.slot))⟩
+
+/-- A resolved header carries the call signature and any definition-time stages. -/
+structure ResolvedDefinitionSignature where
+  signature : Functions.Signature
+  stagedDefaults : Option (List (Binding × Comprehensions.Expression))
+  reads : List Binding
+
+private def finishDefinitionSignature (positional keywords : List ResolvedParameter)
+    (varargs kwargs : Option String) : ResolvedDefinitionSignature :=
+  let named := positional ++ keywords
+  let (positionalSlots, keywordSlots, stagedDefaults) :=
+    match positional.mapM ResolvedParameter.plain, keywords.mapM ResolvedParameter.plain with
+    | some ps, some ks => (ps, ks, none)
+    | _, _ =>
+      (positional.map ResolvedParameter.staged, keywords.map ResolvedParameter.staged,
+        some (named.filterMap fun parameter => parameter.value.map (parameter.slot, ·)))
+  let signature : Functions.Signature :=
+    ⟨positionalSlots, keywordSlots, varargs.map fileSlot, kwargs.map fileSlot⟩
+  ⟨signature, stagedDefaults, named.flatMap ResolvedParameter.reads⟩
+
+private theorem placedParameterSize (parameter : String × Option CompExpr) (value : CompExpr)
+    (present : some value = parameter.2) : sizeOf value < sizeOf parameter := by
+  obtain ⟨name, stored⟩ := parameter
+  change some value = stored at present
+  subst stored
+  simp
+  omega
+
+private def resolvePlacedParameter (parameter : String × Option CompExpr)
+    (resolve : (value : CompExpr) → some value = parameter.2 →
+      Build (Comprehensions.Expression × List Binding)) : Build ResolvedParameter := do
+  match h : parameter.2 with
+  | none => return ⟨fileSlot parameter.1, none, []⟩
+  | some expr =>
+    let (value, reads) ← resolve expr h.symm
+    return ⟨fileSlot parameter.1, some value, reads⟩
 
 private def compTarget :=
   resolveTarget fileSlot .unsupportedComprehensionTarget
@@ -488,6 +630,28 @@ private def compileCompExpr (context : Context) :
   | .negate operand => do
     let (operand, reads) ← compileCompExpr context operand
     return (.negate operand, reads)
+  | .lambda header body =>
+    compileLambdaWith context header (fun inner => compileCompExpr inner body)
+  | .lambdaWithDefaults positional keywords varargs kwargs body => do
+    let ps ← positional.attach.mapM fun ⟨parameter, member⟩ =>
+      resolvePlacedParameter parameter fun expr present => do
+        have := List.sizeOf_lt_of_mem member
+        have := placedParameterSize parameter expr present
+        compileCompExpr context expr
+    let ks ← keywords.attach.mapM fun ⟨parameter, member⟩ =>
+      resolvePlacedParameter parameter fun expr present => do
+        have := List.sizeOf_lt_of_mem member
+        have := placedParameterSize parameter expr present
+        compileCompExpr context expr
+    let header := finishDefinitionSignature ps ks varargs kwargs
+    let layout : LambdaSignature := ⟨positional.map (fun p => (p.1, none)),
+      keywords.map (fun p => (p.1, none)), varargs, kwargs⟩
+    let (value, reads) ← compileCompExpr (lambdaContext context layout) body
+    let (decl, reads) := finishLambda layout header.signature header.reads value reads
+    let linked ← get
+    set (linked.push decl)
+    return (header.stagedDefaults.elim (.closure linked.size) (.closureWithDefaults linked.size), reads)
+  | .reusedGenerator site => compileReusedGenerator context site
 termination_by expr => sizeOf expr
 decreasing_by all_goals first | assumption | (simp_wf <;> omega)
 
@@ -508,6 +672,17 @@ structure ResolvedPatternAssignment where
 def elaborateAssignmentRhs (context : Context) (rhs : CompExpr) :
     StateT Program (Except Error) (Comprehensions.Expression × List Binding) :=
   compileCompExpr context rhs
+
+theorem elaborateAssignmentRhs_reusedGenerator (context : Context) (site : ReusedGenerator) :
+    elaborateAssignmentRhs context (.reusedGenerator site) = compileReusedGenerator context site := by
+  unfold elaborateAssignmentRhs
+  rw [compileCompExpr.eq_def] <;> rfl
+
+theorem elaborateAssignmentRhs_lambda (context : Context) (header : LambdaSignature)
+    (body : CompExpr) : elaborateAssignmentRhs context (.lambda header body) =
+      compileLambdaWith context header (fun inner => elaborateAssignmentRhs inner body) := by
+  unfold elaborateAssignmentRhs
+  rw [compileCompExpr.eq_def] <;> rfl
 
 theorem elaborateAssignmentRhs_plain (context : Context) (operand : Lowering.Resolve.SourceExpr)
     (program : Program) :
@@ -617,11 +792,6 @@ private def resolveAugmentIndexCompExpr {α : Type} (context : Context)
   let (rhs, rhsReads) ← compileCompExpr context rhs
   return (emit receiver subscript rhs, receiverReads ++ subscriptReads ++ rhsReads)
 
-private structure ResolvedParameter where
-  slot : Binding
-  value : Option Comprehensions.Expression
-  reads : List Binding
-
 private def readParameter (context : Context) (parameter : SourceParameter) : Build ResolvedParameter := do
   let slot := fileSlot parameter.name
   match parameter.defaultExpr with
@@ -630,28 +800,8 @@ private def readParameter (context : Context) (parameter : SourceParameter) : Bu
     let (value, reads) ← compileCompExpr context expression
     return ⟨slot, some value, reads⟩
 
-private def ResolvedParameter.plain (parameter : ResolvedParameter) : Option Functions.Parameter :=
-  match parameter.value with
-  | none => some ⟨parameter.slot, none⟩
-  | some (.plain expression) => some ⟨parameter.slot, some expression⟩
-  | some _ => none
-
-private def ResolvedParameter.staged (parameter : ResolvedParameter) : Functions.Parameter :=
-  ⟨parameter.slot, parameter.value.map fun _ =>
-    .atom (Comprehensions.readSaved (Comprehensions.defaultSlot parameter.slot))⟩
-
 structure ResolvedBody where
   code : Body
-  reads : List Binding
-
-@[expose] def captureNames (owned : List String) (reads : List Binding) : List FreeName :=
-  (reads.eraseDups.filter fun binding => binding.scope == .global || !owned.contains binding.name).map
-    fun binding => ⟨binding, binding⟩
-
-/-- A resolved header carries the call signature and any definition-time stages. -/
-structure ResolvedDefinitionSignature where
-  signature : Functions.Signature
-  stagedDefaults : Option (List (Binding × Comprehensions.Expression))
   reads : List Binding
 
 /-- Resolve positional then keyword-only defaults in the defining context. -/
@@ -659,26 +809,16 @@ def elaborateDefinitionSignature (parent : Context) (parameters : SourceSignatur
     StateT Program (Except Error) ResolvedDefinitionSignature := do
   let positional ← parameters.positional.mapM (readParameter parent)
   let keywords ← parameters.keywordOnly.mapM (readParameter parent)
-  let named := positional ++ keywords
-  let (positionalSlots, keywordSlots, stagedDefaults) :=
-    match positional.mapM ResolvedParameter.plain, keywords.mapM ResolvedParameter.plain with
-    | some ps, some ks => (ps, ks, none)
-    | _, _ =>
-      (positional.map ResolvedParameter.staged, keywords.map ResolvedParameter.staged,
-        some (named.filterMap fun parameter => parameter.value.map (parameter.slot, ·)))
-  let signature : Functions.Signature :=
-    ⟨positionalSlots, keywordSlots,
-    parameters.varargs.map fileSlot, parameters.kwargs.map fileSlot⟩
-  return ⟨signature, stagedDefaults, named.flatMap ResolvedParameter.reads⟩
+  return finishDefinitionSignature positional keywords parameters.varargs parameters.kwargs
 
-private def compileDefinition (parent : Context) (parameters : SourceSignature) (layout : FunctionLayout)
+private def compileDefinition (name : String) (parent : Context) (parameters : SourceSignature) (layout : FunctionLayout)
     (compile : BlockContext → Build ResolvedBody) :
     Build (DeclarationId × Option (List (Binding × Comprehensions.Expression)) × List Binding) := do
   let header ← elaborateDefinitionSignature parent parameters
   let body ← compile layout.block
   let captures := captureNames (parameters.parameterNames ++ layout.locals) body.reads
   let program ← get
-  set (program.push ⟨header.signature, layout.locals.map fileSlot, captures, body.code⟩)
+  set (program.push ⟨header.signature, layout.locals.map fileSlot, captures, body.code, some name⟩)
   -- A child needs its captures when it is defined. Its defaults also read the parent.
   return (program.size, header.stagedDefaults, header.reads ++ captures.map FreeName.source)
 
@@ -761,7 +901,7 @@ def compileBody (block : BlockContext) (statement : Statement) : StateT Program 
   | .define name signature body => do
     let layout ← monadLift (collectFunctionLayout context signature body)
     let (id, defaults, reads) ←
-      compileDefinition context signature layout (fun inner => compileBody inner body)
+      compileDefinition name context signature layout (fun inner => compileBody inner body)
     let target := fileSlot name
     let code := defaults.elim (.define target id)
       (Comprehensions.definitionWithDefaults Comprehensions.directStages target id)
@@ -872,9 +1012,9 @@ theorem compileBody_requiredDefinition (parent : BlockContext) (name : String) (
     let captures := captureNames (parameters ++ layout.locals) resolved.reads
     compileBody parent (.define name (.required parameters) body) program =
       .ok (⟨.define (fileSlot name) next.size, captures.map FreeName.source⟩,
-        next.push ⟨requiredSignature parameters, layout.locals.map fileSlot, captures, resolved.code⟩) := by
+        next.push ⟨requiredSignature parameters, layout.locals.map fileSlot, captures, resolved.code, some name⟩) := by
   simp only [SourceSignature.required] at collected
-  simp [compileBody, collected, compileDefinition, elaborateDefinitionSignature, SourceSignature.required, required_names,
+  simp [compileBody, collected, compileDefinition, elaborateDefinitionSignature, finishDefinitionSignature, SourceSignature.required, required_names,
     bind, StateT.bind, lift_ok, get_build, set_build, read_required, plain_required, required_reads,
     Except.bind, pure, StateT.pure, Except.pure, compiled, requiredSignature]
 
@@ -921,7 +1061,7 @@ def elaborateCommand (block : BlockContext) (command : Command) :
   | .define name signature body => do
     let layout ← monadLift (collectFunctionLayout context signature body)
     let (id, defaults, _) ←
-      compileDefinition context signature layout (fun inner => compileBody inner body)
+      compileDefinition name context signature layout (fun inner => compileBody inner body)
     return .exec (defaults.elim (.define name id) (.defineWithDefaults name id))
   | .load label imports =>
     if imports.isEmpty then throw (.emptyLoad label) else pure (.load label imports)
@@ -944,7 +1084,7 @@ theorem elaborateCommand_stagedDefinition (block : BlockContext) (name : String)
     let captures := captureNames (source.parameterNames ++ layout.locals) compiled.reads
     elaborateCommand block (.define name source body) initial =
       .ok (.exec (.defineWithDefaults name finalBody.size defaults),
-        finalBody.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code⟩) := by
+        finalBody.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code, some name⟩) := by
   simp [elaborateCommand, compileDefinition, collected, header, bodyCode, lift_ok, get_build, set_build,
     bind, StateT.bind, Except.bind, pure, StateT.pure, Except.pure]
 
@@ -981,14 +1121,14 @@ theorem elaborateCommand_nativeDefinition (block : BlockContext) (writes : Scope
   | error error =>
     simp [compileBody, layoutEq, bind, StateT.bind, Except.bind, monadLift, MonadLift.monadLift, StateT.lift] at compiled
   | ok layout =>
-    cases built : compileDefinition block.reads signature layout (fun inner => compileBody inner body) seed with
+    cases built : compileDefinition name block.reads signature layout (fun inner => compileBody inner body) seed with
     | error error =>
       simp [compileBody, layoutEq, built, bind, StateT.bind, Except.bind, lift_ok] at compiled
     | ok output =>
       obtain ⟨⟨emitted, defaults, foundReads⟩, table⟩ := output
       cases defaults <;>
         simp_all [compileBody, elaborateCommand, bind, StateT.bind, Except.bind, lift_ok,
-          pure, StateT.pure, Except.pure, Comprehensions.definitionWithDefaults]
+          pure, StateT.pure, Except.pure, Comprehensions.definitionWithDefaults, Comprehensions.closureWithStages]
 
 theorem elaborateCommand_requiredDefinition (block : BlockContext) (writes : Scope) (name : String) (parameters : List String)
     (body : Statement) (program next : Program) (id : DeclarationId) (reads : List Binding)
@@ -1072,13 +1212,13 @@ theorem elaborateCommand_plainPositionalDefinition (block : BlockContext) (name 
       { positional := (requiredSignature required).positional ++ defaults.map PlainPositionalDefault.resolved }
     let captures := captureNames (source.parameterNames ++ layout.locals) compiled.reads
     elaborateCommand block (.define name source body) program =
-      .ok (.exec (.define name next.size), next.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code⟩) := by
+      .ok (.exec (.define name next.size), next.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code, some name⟩) := by
   have optionalRead := read_plain_positionals block.reads defaults closed program
   rw [List.mapM_map] at optionalRead
   have optionalPlain := plain_optional defaults
   rw [List.mapM_map] at optionalPlain
   have requiredPlain := plain_required required
-  simp [elaborateCommand, collected, compileDefinition, elaborateDefinitionSignature, List.mapM_append, List.mapM_map,
+  simp [elaborateCommand, collected, compileDefinition, elaborateDefinitionSignature, finishDefinitionSignature, List.mapM_append, List.mapM_map,
     read_required, optionalRead, requiredPlain, optionalPlain, requiredSignature,
     bind, StateT.bind, Except.bind, lift_ok, get_build, set_build, pure, StateT.pure, Except.pure, bodyCode]
 
@@ -1156,7 +1296,7 @@ theorem compileBody_plainParameterDefinition (block : BlockContext) (name : Stri
       .ok (⟨.define (fileSlot name) next.size,
           (defaults ++ keywords.filterMap PlainKeywordParameter.default).flatMap PlainPositionalDefault.reads ++
             captures.map FreeName.source⟩,
-        next.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code⟩) := by
+        next.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code, some name⟩) := by
   have optionalRead := read_plain_positionals block.reads defaults
     (fun item member => closed item (List.mem_append_left _ member)) program
   rw [List.mapM_map] at optionalRead
@@ -1168,7 +1308,7 @@ theorem compileBody_plainParameterDefinition (block : BlockContext) (name : Stri
   rw [List.mapM_map] at keywordPlain
   have reads := keyword_reads keywords
   rw [List.flatMap_map] at reads
-  simp [compileBody, collected, compileDefinition, elaborateDefinitionSignature, List.mapM_append, List.mapM_map,
+  simp [compileBody, collected, compileDefinition, elaborateDefinitionSignature, finishDefinitionSignature, List.mapM_append, List.mapM_map,
     read_required, optionalRead, keywordRead, plain_required, keywordPlain, requiredSignature,
     required_reads, optionalPlain, bind, StateT.bind, Except.bind, lift_ok, get_build, set_build,
     pure, StateT.pure, Except.pure, bodyCode]
@@ -1191,7 +1331,7 @@ theorem compileBody_plainPositionalDefinition (block : BlockContext) (name : Str
     let captures := captureNames (source.parameterNames ++ layout.locals) compiled.reads
     compileBody block (.define name source body) program =
       .ok (⟨.define (fileSlot name) next.size, defaults.flatMap PlainPositionalDefault.reads ++ captures.map FreeName.source⟩,
-        next.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code⟩) := by
+        next.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code, some name⟩) := by
   simpa using compileBody_plainParameterDefinition block name required defaults [] none none body program next layout
     compiled (by simpa using closed) collected bodyCode
 
@@ -1217,9 +1357,9 @@ theorem compileBody_plainReturn (block : BlockContext) (source : Lowering.Resolv
 
 /-- Elaborate in source order, appending declarations to the supplied linked
 table. Call `resolve` for checked intake. -/
-@[expose] def elaborateCommands (commands : List Command) (linked : Program := #[]) :
-    Except Error (List Modules.Command × Program) :=
-  (commands.mapM (elaborateCommand (moduleBlock commands))) linked
+@[expose] def elaborateCommands (commands : List Command) (linked : Program := #[])
+    (profile : Profile := {}) : Except Error (List Modules.Command × Program) :=
+  (commands.mapM (elaborateCommand (moduleBlock commands profile))) linked
 
 /-- A leading expression statement keeps its position in checked command order. -/
 theorem elaborateCommands_eval_cons (value : Lowering.Resolve.SourceExpr) (rest : List Command)
@@ -1234,8 +1374,9 @@ theorem elaborateCommands_eval_cons (value : Lowering.Resolve.SourceExpr) (rest 
 
 /-- Elaborate and validate the emitted declaration table and commands.
 Input names are normalized identifiers. -/
-@[expose] def resolve (commands : List Command) (linked : Program := #[]) : Except Error ResolvedModule :=
-  match elaborateCommands commands linked with
+@[expose] def resolve (commands : List Command) (linked : Program := #[])
+    (profile : Profile := {}) : Except Error ResolvedModule :=
+  match elaborateCommands commands linked profile with
   | .error error => .error error
   | .ok (code, program) =>
     let source : Modules.Source := ⟨globalNames commands, [], code⟩
@@ -1249,8 +1390,8 @@ abbrev Result := Except Error (Modules.Result Published)
 the resolved module evaluator. When catalog values can contain closures,
 supply their original heap and linked declarations. -/
 @[expose] def runModule (commands : List Command) (host : Catalog) (caller : Lists.State)
-    (linked : Program := #[]) : Result :=
-  match resolve commands linked with
+    (linked : Program := #[]) (profile : Profile := {}) : Result :=
+  match resolve commands linked profile with
   | .error error => .error error
   | .ok resolved => .ok (initializeModule resolved.program host resolved.source caller)
 

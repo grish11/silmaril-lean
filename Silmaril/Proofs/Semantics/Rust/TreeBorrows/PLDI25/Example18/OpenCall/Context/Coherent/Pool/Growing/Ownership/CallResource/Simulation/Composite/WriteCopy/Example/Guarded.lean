@@ -6,6 +6,7 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coh
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Selected.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.Physical
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.Adequacy.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Thms
@@ -15,6 +16,7 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coh
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.PublicScalar.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Aliases.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Frame.Thms
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example
@@ -34,7 +36,7 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coher
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.Adequacy
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain (address writerTag rootTag protector written protectedState protectedTags payload)
-open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Frame (Let fillPool)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Frame
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example
 open CallResource.Simulation.Cleanup.EmptyMain (written_wf)
 
@@ -354,6 +356,70 @@ theorem guarded_sequence (names : Composite.Names) :
   inext
   iapply store_sim
 
+theorem pointer_guarded_sequence (names : Composite.Names) :
+    ⊢ simulation (GF := GF) names (position .ready pointerStart) := by
+  iapply (paired_code (names := names) .ready pointer_dispatch_iff rfl rfl)
+  inext
+  iapply store_sim
+
+private theorem pointer_frame_resource (names : Composite.Names) :
+    ResourceFrame [callerFrame] [callerFrame] (world (GF := GF) names)
+      (localResources names) :=
+  ⟨fun _ => .rfl, fun _ => .rfl⟩
+
+omit [CallResource.Resource GF] [HeapView.Resource GF] [Program.Resource GF] [Taint.Resource GF] in
+private theorem pointer_frame_projection (names : Composite.Names) (p : Position Phase) :
+    post (GF := GF) names p ⊢
+      framedPost names (fillPosition [callerFrame] [callerFrame] p) := by
+  iunfold post
+  iintro input
+  icases input with ⟨%facts, results, #caller⟩
+  iunfold framedPost
+  rcases facts with ⟨slotEq, targetEq, sourceEq, wfT, wfS, dead⟩
+  iframe results caller
+  ipureintro
+  have targetFilled :
+      (fillPosition [callerFrame] [callerFrame] p).target =
+        fillPool [callerFrame] 0 done := by
+    dsimp only [fillPosition, Position.after]
+    rw [targetEq]
+    rw [slotEq]
+  have sourceFilled :
+      (fillPosition [callerFrame] [callerFrame] p).source =
+        fillPool [callerFrame] 0 done := by
+    dsimp only [fillPosition, Position.after]
+    rw [sourceEq]
+    rw [slotEq]
+  exact ⟨slotEq, targetFilled, sourceFilled, wfT, wfS, dead⟩
+
+private theorem pointer_canonical : Canonical pointerStart 0 := by
+  intro code found
+  simp [pointerStart, Example.singleton] at found
+  cases found
+  rfl
+
+theorem framed_pointer_sequence (names : Composite.Names) :
+    ⊢ Sim (Activation.Step (Program.denote table)) (Activation.Step (Program.denote table))
+      (world (GF := GF) names) (localResources names) (framedPost names)
+      (framedPosition .ready pointerStart) := by
+  have transported := Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Frame.transport (target := Program.denote table)
+    (source := Program.denote table) (innerPost := post (GF := GF) names)
+    (outerPost := framedPost names) (pointer_frame_resource (GF := GF) names)
+    (fun p => pointer_frame_projection names p)
+  dsimp only [framedPosition]
+  iapply transported
+  · ipureintro
+    exact pointer_canonical
+  · exact pointer_guarded_sequence names
+
+theorem scheduled_prologue :
+    Concurrent.PoolSteps (Entry.Scheduled.Step (Guarded.EmptyMain.program 0))
+        Guarded.EmptyMain.start (List.replicate 9 0) Guarded.EmptyMain.ready ∧
+      Concurrent.PoolSteps (Entry.Scheduled.Step (Guarded.EmptyMain.program 10))
+        Guarded.EmptyMain.start (List.replicate 9 0) Guarded.EmptyMain.ready :=
+  ⟨Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.reach_ready 0,
+    Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain.reach_ready 10⟩
+
 /-- The actual initialized protected writer and the installed tables own one
 input to the guarded sequence, with the spare public-root fragment. -/
 theorem initialized_sequence :
@@ -430,14 +496,16 @@ private theorem finite_projection (names : Composite.Names) (p : Position Phase)
   exact ⟨slot, target ▸ rfl, source ▸ rfl, wfT, wfS, dead⟩
 
 /-- Finite adequacy eliminates the same installed store/copy/EndCall
-simulation. The source suffix and return observation come from its post,
-with the physical close as the endpoint. -/
+simulation. The observed target value is quantified and the guarded postcondition
+derives the literal zero. The source suffix comes from that same post, with
+both endpoint WFs and dead-protector evidence. -/
 theorem finite_return_refinement (GF : BundledGFunctors.{0, 0, 0})
     [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF]
     [Program.Resource GF] [CallResource.Public.Resource GF] [Taint.Resource GF]
     {schedule : List Nat} {last : Example18.Pool}
     (run : Concurrent.PoolSteps (Activation.Step (Program.denote table)) start schedule last)
-    (returned : last.threads[0]? = some (.inr (.val [.integer 0]))) :
+    {value : Source.Result}
+    (returned : last.threads[0]? = some (.inr value)) :
     ∃ sourceEnd,
       Replay (Activation.Step (Program.denote table)) 0 start sourceEnd ∧
       sourceEnd.threads[0]? = some (.inr (.val [.integer 0])) ∧
@@ -457,6 +525,9 @@ theorem finite_return_refinement (GF : BundledGFunctors.{0, 0, 0})
   · obtain ⟨_, edge⟩ := progress
     exact (returned_stuck returned edge).elim
   · obtain ⟨_, targetReturned, sourceReturned, wfT, wfS, dead⟩ := observed
+    have valueEq : value = .val [.integer 0] :=
+      Sum.inr.inj (Option.some.inj (returned.symm.trans targetReturned))
+    subst value
     exact ⟨sourceEnd, replay, sourceReturned, wfT, wfS, dead⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example

@@ -29,7 +29,10 @@ inductive Body where
   | assignTargetScoped (target : LoopTarget) (rhs : Body)
   | setIndexExpr (receiver subscript rhs : Lowering.Expr)
   | augmentIndexExpr (op : AugmentedOp) (receiver subscript rhs : Lowering.Expr)
-  | augmentNameExpr (op : AugmentedOp) (target : Binding) (rhs : Lowering.Expr)
+  /-- Finish a staged indexed operation without reading the destination slot again. -/
+  | augmentSavedIndex (op : AugmentedOp) (receiver subscript previous rhs : Binding)
+  /-- A false `named` flag uses only the ordinary non-set augmentation paths. -/
+  | augmentNameExpr (op : AugmentedOp) (target : Binding) (rhs : Lowering.Expr) (named : Bool := true)
   /-- Add two saved values using the integer augmented-assignment profile. -/
   | assignIntegerAdd (target left right : Binding)
   | evalExpr (value : Lowering.Expr)
@@ -60,6 +63,21 @@ structure Declaration where
   locals : List Binding
   free : List FreeName
   body : Body
+  /-- The defining `def` name, independent of the spelling of the callee expression. -/
+  sourceName : Option String := none
+
+/-- Give reached duplicate and missing-parameter faults the declaration's name.
+Generic binders, unnamed declarations and other errors keep their tags. -/
+def Declaration.bindingError (declaration : Declaration) : Error → Error
+  | .multipleArgumentValues parameter => declaration.sourceName.elim
+      (.multipleArgumentValues parameter) fun name => .namedDuplicateArgument name parameter
+  | .missingArguments parameters => declaration.sourceName.elim
+      (.missingArguments parameters) fun name => .namedMissingArguments name parameters
+  | other => other
+
+def Declaration.bind (declaration : Declaration) (defaults : List (Binding × Lists.Value))
+    (actual : Actual) : Except Error BoundArguments :=
+  (bindArguments declaration.signature defaults actual).mapError declaration.bindingError
 
 /-- Declaration indices are stable across different activations of the same `def`. -/
 abbrev Program := Array Declaration
@@ -73,8 +91,11 @@ def captureName (state : State) (name : FreeName) : Except Error Capture :=
 def defaultOperands (program : Program) (id : DeclarationId) : List Lowering.Expr :=
   program[id]?.toList.flatMap fun declaration => declaration.signature.defaulted.map Prod.snd
 
-def define (program : Program) (target : Binding) (id : DeclarationId)
-    (defaults : List Lists.Value) : Meaning Flow :=
+/-- Allocate an anonymous closure in the defining frame. No language binding
+is introduced by allocation; a consuming statement or expression chooses
+where the returned value goes. -/
+def createClosure (program : Program) (id : DeclarationId)
+    (defaults : List Lists.Value) : Meaning Lists.Value :=
   fun state =>
     match program[id]? with
     | none => .error (.unknownDeclaration id) state
@@ -86,7 +107,17 @@ def define (program : Program) (target : Binding) (id : DeclarationId)
         let boundDefaults := (declaration.signature.defaulted.map Prod.fst).zip defaults
         let next := { state with
           heap := state.heap.push ⟨.function ⟨id, captures, boundDefaults⟩, false⟩ }
-        .ok .next (next.write target (.function address))
+        .ok (.function address) next
+
+/-- The existing destination-based creation instruction also stores named
+`def` results. Expression placement supplies its own (possibly private) target. -/
+def define (program : Program) (target : Binding) (id : DeclarationId)
+    (defaults : List Lists.Value) : Meaning Flow :=
+  fun state => match createClosure program id defaults state with
+    | .error error reached => .error error reached
+    | .ok value reached => .ok .next (reached.write target value)
+
+abbrev Body.createClosureInto (target : Binding) (id : DeclarationId) : Body := .define target id
 
 def getClosure (address : Address) : Meaning Closure :=
   projectCell address fun
@@ -122,7 +153,7 @@ def prepareExpanded (program : Program) (available : List DeclarationId) (actual
     | none => throw (.unknownDeclaration closure.declaration)
     | some declaration =>
       if h : closure.declaration ∈ available then do
-        let bound ← fromExcept (bindArguments declaration.signature closure.defaults actual)
+        let bound ← fromExcept (declaration.bind closure.defaults actual)
         let assigned ← packArgs declaration.signature bound
         fun state =>
           .ok (.closure ⟨closure.declaration, h, declaration.body⟩)
@@ -161,7 +192,7 @@ def Body.validateIn (inLoop : Bool) : Body → Except CallStaticError Unit
   | .continueLoop => if inLoop then pure () else throw .continueOutsideLoop
   | .call _ _ arguments => arguments.validate
   | .returnExpr value | .assignExpr _ value | .assignTargetExpr _ value | .evalExpr value
-  | .augmentNameExpr _ _ value => value.validateCalls
+  | .augmentNameExpr _ _ value _ => value.validateCalls
   | .setIndexExpr receiver subscript rhs => do
     rhs.validateCalls
     receiver.validateCalls
@@ -170,7 +201,7 @@ def Body.validateIn (inLoop : Bool) : Body → Except CallStaticError Unit
     receiver.validateCalls
     subscript.validateCalls
     rhs.validateCalls
-  | .define .. | .assignIntegerAdd .. | .insertDictEntry .. | .total _ => pure ()
+  | .define .. | .assignIntegerAdd .. | .insertDictEntry .. | .augmentSavedIndex .. | .total _ => pure ()
 
 def Body.validateCalls (body : Body) : Except CallStaticError Unit := body.validateIn false
 
@@ -224,7 +255,7 @@ def applyIndexedAdd : Lists.Value → Lists.Value → Meaning Lists.Value
     Lists.ScalarOp.apply (.binary .add) [left, right]
   | .list address, right@(.list _) | .list address, right@(.tuple _)
   | .list address, right@(.dict _) | .list address, right@(.range _)
-  | .list address, right@(.stringElems _) => fun state =>
+  | .list address, right@(.stringElems _) | .list address, right@(.stringElemOrds _) => fun state =>
     Outcome.resume (Iteration.extendList address right state) fun () => pure (.list address)
   | left, right => applyScalarAugmented .add left right
 
@@ -241,7 +272,98 @@ def applyAugmented : AugmentedOp → Lists.Value → Lists.Value → Meaning Lis
   | .bitOr, .dict left, .dict right => unionDictInPlace left right
   | op, left, right => applyScalarAugmented op left right
 
-abbrev applyIndexedAugment := applyAugmented
+inductive IndexedSetOperation where
+  | union (left right : Address)
+  | difference (left right : Address)
+  | intersection (left right : Address)
+  | symmetricDifference (left right : Address)
+
+/-- Only list or dictionary destinations select these operations on exact
+set pairs. The earlier slot read already checked the index or key. -/
+def indexedSetOperation (target : Lists.Value) (op : AugmentedOp) (previous value : Lists.Value) : Option IndexedSetOperation :=
+  match target with
+  | .list _ | .dict _ =>
+    match op, previous, value with
+    | .bitOr, .set left, .set right => some (.union left right)
+    | .sub, .set left, .set right => some (.difference left right)
+    | .bitAnd, .set left, .set right => some (.intersection left right)
+    | .bitXor, .set left, .set right => some (.symmetricDifference left right)
+    | _, _, _ => none
+  | _ => none
+
+def IndexedSetOperation.plan (heap : Heap) : IndexedSetOperation → Except Error (List Lists.Value)
+  | .union left right => GoSet.planUnion heap left (some (.set right))
+  | .difference left right => GoSet.planDifference heap left (.set right)
+  | .intersection left right => GoSet.planIntersection heap left (.set right)
+  | .symmetricDifference left right => GoSet.planSymmetricDifference heap left (.set right)
+
+def IndexedSetOperation.apply : IndexedSetOperation → Meaning Lists.Value
+  | .union left right => GoSet.unionAt left (some (.set right))
+  | .difference left right => GoSet.differenceAt left (.set right)
+  | .intersection left right => GoSet.intersectionAt left (.set right)
+  | .symmetricDifference left right => GoSet.symmetricDifferenceAt left (.set right)
+
+/-- Do not inspect the store guard here: the set operation allocates before
+attempting the saved indexed write. -/
+def applyIndexedAugment (target : Lists.Value) (op : AugmentedOp) (previous value : Lists.Value) : Meaning Lists.Value :=
+  match indexedSetOperation target op previous value with
+  | some operation => operation.apply
+  | none => applyAugmented op previous value
+
+/-- The ordinary write uses the saved raw index or key in the reached heap;
+neither the target expression nor the old slot is reread. -/
+def finishIndexAugment (target index : Lists.Value) (op : AugmentedOp)
+    (previous : Lists.Value) (rhs : Outcome Lists.Value) : Outcome Flow :=
+  rhs.resume fun value next =>
+    Outcome.resume (applyIndexedAugment target op previous value next) fun result next =>
+      Outcome.resume (writeIndex target index result next) fun _ => pure .next
+
+/-- Read only the staged bindings, never the current target slot. -/
+def savedIndexOperands (state : State) (receiver subscript previous rhs : Binding) :
+    Except Error (Lists.Value × Lists.Value × Lists.Value × Lists.Value) := do
+  let target ← state.bindingValue receiver
+  let index ← state.bindingValue subscript
+  let old ← state.bindingValue previous
+  let value ← state.bindingValue rhs
+  pure (target, index, old, value)
+
+def finishSavedIndexAugment (op : AugmentedOp) (receiver subscript previous rhs : Binding) : Meaning Flow :=
+  fun state => match savedIndexOperands state receiver subscript previous rhs with
+    | .error error => .error error state
+    | .ok (target, index, old, value) => finishIndexAugment target index op old (.ok value state)
+
+inductive NamedSetOperation where
+  | union (left right : Address)
+  | difference (left right : Address)
+  | intersection (left right : Address)
+  | symmetricDifference (left right : Address)
+
+/-- Select the exact-set operation for a source-level lexical target. -/
+def namedSetOperation : Bool → AugmentedOp → Lists.Value → Lists.Value → Option NamedSetOperation
+  | true, .bitOr, .set left, .set right => some (.union left right)
+  | true, .sub, .set left, .set right => some (.difference left right)
+  | true, .bitAnd, .set left, .set right => some (.intersection left right)
+  | true, .bitXor, .set left, .set right => some (.symmetricDifference left right)
+  | _, _, _, _ => none
+
+/-- A lexical bytes `+=` reuses direct checked concatenation. Internal
+arithmetic and indexed augmentation keep their existing dispatch. -/
+def applyNamedAugmented : Bool → AugmentedOp → Lists.Value → Lists.Value → Meaning Lists.Value
+  | true, .add, .bytes left, .bytes right => Lists.BinaryConcat.join left right
+  | _, op, left, right => applyAugmented op left right
+
+/-- Apply the operation to the saved old value in the RHS's reached state,
+and store only a successful result using the ordinary lexical write. -/
+def finishNameAugment (named : Bool) (op : AugmentedOp) (target : Binding)
+    (previous : Lists.Value) (rhs : Outcome Lists.Value) : Outcome Flow :=
+  rhs.resume fun value state =>
+    let applied := match namedSetOperation named op previous value with
+      | some (.union left right) => GoSet.unionAt left (some (.set right)) state
+      | some (.difference left right) => GoSet.differenceAt left (.set right) state
+      | some (.intersection left right) => GoSet.intersectionAt left (.set right) state
+      | some (.symmetricDifference left right) => GoSet.symmetricDifferenceAt left (.set right) state
+      | none => applyNamedAugmented named op previous value state
+    Outcome.resume applied fun result next => .ok .next (next.write target result)
 
 def assignIntegerAdd (target left right : Binding) : Meaning Flow := do
   let left ← fun state : State => state.read (.bound left)

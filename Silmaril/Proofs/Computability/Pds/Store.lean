@@ -3133,7 +3133,7 @@ theorem step_over_nil (w : WSt) (s : WStk → List WSym) (h : s .cand = []) :
 
 theorem step_over_cons (w : WSt) (s : WStk → List WSym) (x : WSym) (xs : List WSym)
     (h : s .cand = x :: xs) (hx : x ≠ WSym.esep) (hk : x ≠ WSym.kmark) (hq : x ≠ WSym.qmark)
-    (hbm : x ≠ WSym.bmark) (hom : x ≠ WSym.omark) :
+    (hbm : x ≠ WSym.bmark) (hom : x ≠ WSym.omark) (him : x ≠ WSym.imark) :
     TM2.step wProgram (wcfg .over w s) = some (wcfg .f1 { w with sym := some x } s) := by
   show some (TM2.stepAux (wProgram .over) w s) = _
   have hb : ((some x == some WSym.esep) = false) := by
@@ -3151,9 +3151,12 @@ theorem step_over_cons (w : WSt) (s : WStk → List WSym) (x : WSym) (xs : List 
   have hb5 : ((some x == some WSym.omark) = false) := by
     simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
     exact hom
+  have hb6 : ((some x == some WSym.imark) = false) := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact him
   simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
     Bool.cond_false, Option.getD_some, Function.update_self, Function.update_idem, hb, hb2, hb3,
-    hb4, hb5]
+    hb4, hb5, hb6]
   rw [← h, upd_id]
   rfl
 
@@ -3193,6 +3196,23 @@ theorem step_over_omark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
   have hb4 : ((some WSym.omark == some WSym.bmark) = false) := by decide
   simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
     Bool.cond_false, hb, hb2, hb3, hb4, beq_self_eq_true, Bool.cond_true]
+  rfl
+
+/-- **The iteration's mark**: the union loop's exit carries the round's table back to the round
+entry, instead of the exit halting. The mark is consumed. -/
+theorem step_over_imark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
+    (h : s .cand = WSym.imark :: xs) :
+    TM2.step wProgram (wcfg .over w s)
+      = some (wcfg .it0 { w with sym := some WSym.imark }
+          (Function.update s .cand xs)) := by
+  show some (TM2.stepAux (wProgram .over) w s) = _
+  have hb : ((some WSym.imark == some WSym.esep) = false) := by decide
+  have hb2 : ((some WSym.imark == some WSym.kmark) = false) := by decide
+  have hb3 : ((some WSym.imark == some WSym.qmark) = false) := by decide
+  have hb4 : ((some WSym.imark == some WSym.bmark) = false) := by decide
+  have hb5 : ((some WSym.imark == some WSym.omark) = false) := by decide
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, Option.isNone_some,
+    Bool.cond_false, hb, hb2, hb3, hb4, hb5, beq_self_eq_true, Bool.cond_true]
   rfl
 
 /-- And the sequence's **end marker**: the fold halts, leaving everything below it. -/
@@ -3303,7 +3323,7 @@ theorem scanStore_run {src dst : WStk} {self cont : WLbl}
 theorem storeSyms_no_mark :
     ∀ (rs : List (List Tok)), ∀ x ∈ storeSyms rs,
       x ≠ WSym.esep ∧ x ≠ WSym.kmark ∧ x ≠ WSym.qmark ∧ x ≠ WSym.bmark
-        ∧ x ≠ WSym.omark := by
+        ∧ x ≠ WSym.omark ∧ x ≠ WSym.imark := by
   intro rs
   induction rs with
   | nil => intro x hx; simp [storeSyms] at hx
@@ -3316,11 +3336,11 @@ theorem storeSyms_no_mark :
       · obtain ⟨t, _, ht⟩ := List.mem_map.1 h'
         rw [← ht]
         exact ⟨fun hc => by simp at hc, fun hc => by simp at hc, fun hc => by simp at hc,
-          fun hc => by simp at hc, fun hc => by simp at hc⟩
+          fun hc => by simp at hc, fun hc => by simp at hc, fun hc => by simp at hc⟩
       · rw [List.mem_singleton] at h'
         rw [h']
         exact ⟨fun hc => by simp at hc, fun hc => by simp at hc, fun hc => by simp at hc,
-          fun hc => by simp at hc, fun hc => by simp at hc⟩
+          fun hc => by simp at hc, fun hc => by simp at hc, fun hc => by simp at hc⟩
     · exact ih x h
 
 theorem storeSyms_no_esep :
@@ -3391,19 +3411,21 @@ theorem foldStep_run (W : Nat) (accM optM : List (List Bool)) (rest : List WSym)
     have h := storeSyms_length_le W (optM.map maskToks) hwidthB
     rw [List.length_map] at h
     exact h
-  obtain ⟨x, xs, hcons, hxe, hxk, hxq, hxb, hxo⟩ : ∃ x xs,
+  obtain ⟨x, xs, hcons, hxe, hxk, hxq, hxb, hxo, hxi⟩ : ∃ x xs,
       storeSyms (optM.map maskToks) ++ WSym.ssep :: rest = x :: xs ∧ x ≠ WSym.esep
-        ∧ x ≠ WSym.kmark ∧ x ≠ WSym.qmark ∧ x ≠ WSym.bmark ∧ x ≠ WSym.omark := by
+        ∧ x ≠ WSym.kmark ∧ x ≠ WSym.qmark ∧ x ≠ WSym.bmark ∧ x ≠ WSym.omark
+        ∧ x ≠ WSym.imark := by
     cases hst : storeSyms (optM.map maskToks) with
     | nil =>
-      exact ⟨WSym.ssep, rest, by simp, by decide, by decide, by decide, by decide, by decide⟩
+      exact ⟨WSym.ssep, rest, by simp, by decide, by decide, by decide, by decide, by decide,
+        by decide⟩
     | cons y ys =>
-      obtain ⟨h1, h2, h3, h4, h5⟩ := storeSyms_no_mark (optM.map maskToks) y
+      obtain ⟨h1, h2, h3, h4, h5, h6⟩ := storeSyms_no_mark (optM.map maskToks) y
         (by rw [hst]; exact List.mem_cons_self ..)
-      exact ⟨y, ys ++ WSym.ssep :: rest, by simp, h1, h2, h3, h4, h5⟩
+      exact ⟨y, ys ++ WSym.ssep :: rest, by simp, h1, h2, h3, h4, h5, h6⟩
   have h1 := step_over_cons w (wska [] [] (storeSyms (accM.map maskToks)) []
     (storeSyms (optM.map maskToks) ++ WSym.ssep :: rest) [] [] [] [] []) x xs
-    (by rw [wska_at_cand, hcons]) hxe hxk hxq hxb hxo
+    (by rw [wska_at_cand, hcons]) hxe hxk hxq hxb hxo hxi
   have h2 := xfer_run (src := WStk.str) (dst := WStk.cbk) (self := WLbl.f1) (cont := WLbl.f2)
     (upd := fun w => { w with sym := none }) rfl (by decide)
     (storeSyms (accM.map maskToks)) { w with sym := some x }

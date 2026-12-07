@@ -1360,7 +1360,7 @@ The route (`rt0`–`rt17`) is what the finish's dispatch hands over to, and the 
 targetRouteBound SM SL HD LOC SA = 2*HD + 2*LOC + 2*SA + 3*SM + SL + 17
 ruleSliceAccBound SM SL HD N LS SA = ruleSliceBound SM SL HD N LS + (2*SA + 3)
 targetLoopStepBound SM SL HD2 = 4*SM + 2*SL + 2*HD2 + 12      -- one turn's frame work
-targetLoopHaltBound SM SL HD2 = 2*SM + 2*SL + 2*HD2 + 9       -- the count spent
+targetLoopHaltBound SM SL HD2 = 2*SM + 2*SL + 2*HD2 + 10      -- the count spent
 targetLoopBound … NTG = NTG * targetIterBound … + targetLoopHaltBound …
 targetJoinAccBound W SM KQ NB SPT LOC SA = targetJoinBound W SM KQ NB SPT LOC + (2*SA + 3)
 wordPreBound SM SL SP = SP + SM + SL + 4        -- the word spent, up to the dispatch
@@ -1441,38 +1441,22 @@ location off the declared domain leaves the accumulator unchanged where `ruleSet
 
 | run | transitions | result |
 | --- | --- | --- |
-| **two targets**, `⟨1,[0]⟩` then `⟨1,[1]⟩`, from the identity | 11724 | `{inr 0, inr 1}`, `{inr 1}` |
-| the same, with two symbols of the **next rule** below the record | 11724 | the *same* count; the trailer comes back |
-| a **declared target with an empty entry** (`⟨1,[1,1]⟩`) and a second target | 12913 | nothing: annihilated |
-| **zero targets** | 151 | `{∅}` — the identity, which is `Obligation.joinStart` |
+| **two targets**, `⟨1,[0]⟩` then `⟨1,[1]⟩`, from the identity | 11725 | `{inr 0, inr 1}`, `{inr 1}` |
+| the same, with two symbols of the **next rule** below the record | 11725 | the *same* count; the trailer comes back |
+| a **declared target with an empty entry** (`⟨1,[1,1]⟩`) and a second target | 12914 | nothing: annihilated |
+| **zero targets** | 152 | `{∅}` — the identity, which is `Obligation.joinStart` |
 
 Each answer is `Obligation.ruleSets`' own, by `decide`, and the per-target entries are computed
 too: `leadSetsDp … [0] = {{inr 0}, {inr 0, inr 1}, ∅}` and `leadSetsDp … [1] = {{inr 1}}`, so both
 targets of the first run genuinely contribute — the first alone would leave three sets, the second
 alone one. The record comes back with its count exhausted (`encNat 0`) and the trailer untouched.
 
-### What the per-rule producer does not do
-
-1. **Candidate-edge serialization.** The masks are the obligation lists of the edges
-   `⟨inl r.source, r.pop, T⟩`; `satStep_run` already consumes a serialized candidate store. What
-   is missing is the pass that writes those masks out as `encEdge` records, with the decoded
-   tagged targets in canonical order.
-2. **The rule list.** One rule per run; a round is this run per rule of the system, with the
-   candidates accumulated — the same shape as this loop, one level up.
-3. **The round, the capped iteration and the acceptance check**, as before.
-
-None of 1–3 is built, and nothing claims them. No general saturation, no fixed point, no
-reachability and no complexity-class claim.
-
 ### The shortest path on from here — not claimed
 
-1. **Candidate-edge serialization**: the obligation masks one rule's loop leaves, written out as
-   `encEdge` records — the edges `satCandidates` proposes for that rule, which
-   `ruleSets_mem_satCandidates` already names.
-2. **The rule list**: this loop per rule of the system, with the candidates accumulated — the same
-   shape as the target loop, one level up.
-3. **One full round**: those candidates are what the existing union loop consumes
-   (`satStep_run`).
+1. **The rule list**: this run per rule of the system, with the candidate stores concatenated —
+   the same counted-loop shape as the target loop, one level up, over the encoded rule store.
+2. **One full round**: those candidates are what the existing union loop consumes
+   (`satStep_run`), one transfer from where the serializer leaves them.
 4. **Finite capped iteration**: the round count that can change anything is bounded by
    `candidateEdges`' length; what is missing is the stability test — comparing the table's record
    count before and after a round is one pass over separated records — and a bounded repeat driven
@@ -1484,6 +1468,821 @@ reachability and no complexity-class claim.
 None of 1–5 is built, and nothing here claims them. No saturation loop, no fixed point, no
 reachability checker and no complexity-class claim.
 
+
+## Candidate-edge serialization
+
+The loop leaves a rule's obligation sets as **masks**. What a saturation round consumes is a store
+of encoded edge records — `satStep_run`'s candidate list. The serializer writes the one into the
+other, on the same machine and from the same frame: the rule's source and the symbol it pops are
+still in the record, the declaration records are still in the frame, and each mask says which
+declarations its edge's obligation list holds.
+
+| change | where | flag absent | flag present |
+| --- | --- | --- | --- |
+| the loop's halt | `lp4` → new `lhd` reads the head of what follows the record | the count's terminator goes back and the loop halts exactly as before | the masks are written out as candidate records, the mark consumed |
+
+| phase | labels | what it does |
+| --- | --- | --- |
+| setup | `cq0`–`cq7` | the rule's head put back on the frame **and** kept, the frozen table and the records put back, the kept head turned around twice so it reads in order, and the control tag written above it — the prefix every record starts with |
+| mask | `cs0`, `cs1` | the next mask taken off the store and laid out in declaration order |
+| walk | `ce1`, `ce2` | one transition a bit and one a declaration symbol: every record copied back, the selected ones copied out and **counted** — one unit of the target list's count per selected position |
+| record | `ce3`–`ce9` | the prefix (once out, once kept), the count, its terminator, the selected declarations in declaration order, the record separator — then the prefix and the declarations put back |
+| finish | `csf`–`csf3` | the kept prefix dropped and the records laid on the store stack, in the order the masks stood in |
+
+```
+candSetupBound SM SL PF = SM + SL + 3*PF + 5
+candStepBound SM W PF   = 4*SM + 4*W + 2*PF + 11
+candFinishBound PF SC   = PF + SC + 4
+candBound SM SL W PF SC NB = candSetupBound + NB * candStepBound + candFinishBound
+```
+
+### What one record is
+
+```lean
+candRec_syms source pop T :
+  recSyms (encEdge ⟨inl source, pop, T⟩)
+    = candPrefix source pop                       -- the source tagged, the symbol popped
+      ++ (replicate T.length (tok u) ++ tok s     -- the target list's own unary count
+        :: ((T.flatMap encState).map tok ++ [sep]))   -- the targets, then the separator
+```
+
+Nothing is precomputed: the count is taken by **counting the positions the mask selects** as it is
+walked against the declaration records, and those records are the frame's own — the walk copies
+each back as it goes, so the frame is restored exactly and the next mask reads the same
+declarations.
+
+### The exact theorem
+
+```lean
+ruleCandidates_machine states A … (r : Rule Nat Nat) trailer w … :
+  ∃ j w' cands, j ≤ (the loop) + 1 + candBound … ∧
+    RunsTo wProgram j
+      (.lp0, declarations ‖ frozen edges ‖ (encRule r).map tok ‖ cmark ‖ trailer,
+             serialized joinStart on `str`)
+      (halted, edgeStore cands on `str`,
+               declarations ‖ frozen edges ‖ source ‖ pop ‖ count 0 ‖ trailer) ∧
+    (∀ e, e ∈ cands ↔ ∃ T ∈ Obligation.ruleSets states A r,
+            e = ⟨inl r.source, r.pop, T⟩) ∧
+    cands.length ≤ 2 ^ states.length ∧
+    (∀ e ∈ cands, e.source = inl r.source ∧ e.letter = r.pop
+      ∧ ∃ T, e.targets = Saturation.canon states T)
+
+candEdges_satCandidates … :
+  e ∈ cands ↔ e ∈ Saturation.satCandidates states ⟨[r]⟩ A
+```
+
+So the records really are the rule's slice of the round's candidates — against
+`Saturation.satCandidates` itself, not the DP form, for the system whose only rule is this one.
+The targets are canonical because the masks are (`maskOf_maskFor`), which is what the
+duplicate-free declaration list buys; the cap is the fold's own.
+
+### Computed — the records, from the rules
+
+| run | transitions | records |
+| --- | --- | --- |
+| **two targets** (two masks) | **11883** | `⟨inl 1, 0, {inr 0, inr 1}⟩`, `⟨inl 1, 0, {inr 1}⟩` |
+| the same with the **next rule's bytes** below the mark | 11883 | the *same* count; the trailer comes back |
+| **zero targets** — the **empty obligation set** | 224 | one record, `⟨inl 1, 0, ∅⟩`, with a zero target count |
+| an **annihilated** fold (a declared target with an empty entry) | 12930 | **no** records: the store is empty |
+| **mixed tags at index 1** (`inl 1` and `inr 1` both selected) | 7095 | `⟨inl 1, 0, {inl 1, inr 1}⟩` — the tags kept apart by `encState` |
+
+The first and the last are checked **both ways** against `Saturation.satCandidates` of the
+one-rule system. The original enumeration repeats one of the two-target edges, which is why
+membership — not list equality — is what the theorem states.
+
+### What the candidate serializer does not do
+
+1. **The round.** Those candidates are what `satStep_run`'s union loop consumes: it wants them on
+   the candidate stack with the table on the store stack, which is one exchange from where this
+   run leaves them.
+2. **Finite capped iteration and the acceptance check**, as before.
+
+Neither is built, and nothing claims them. No round, no fixed point, no reachability and no
+complexity-class claim.
+
+## The counted rule-list driver
+
+A system is a counted list of rules, encoded canonically: `Encode.encListWith Encode.encRule` is
+the count, then the rules' own records, **with nothing between them**. A driver over that list
+has to answer three questions without being told the answer, and each one was a real obstacle.
+
+| Question | The answer the machine has |
+| --- | --- |
+| Where does a rule's bytes end? | Its **own** target count — spent by its own loop |
+| Where is the accumulator? | Below the driver's mark, past rules of unknown length |
+| What does a rule's fold start from? | One clear bit a declaration record, written on the way back |
+| What is left of the list after a round? | A second copy the entry writes below everything it touches |
+
+### The dispatch, flipped
+
+The target loop's halt used to read a **serializer mark** at the head of what follows a rule's
+record: present, the fold's masks were written out; absent, the loop halted. A rule-list driver
+cannot write that mark. Nothing but the rule's own count knows where its bytes end, and that is
+known only once the loop has run — by which time the mark would have had to be there already.
+Parking a continuation mark on a scratch stack does not work either: every stack the loop leaves
+alone at its halt is drained by some pass inside it.
+
+So the dispatch is flipped. The **halt mark** (`WSym.hmark`), or the end of the frame, halts the
+loop exactly as before — `targetHalt_run`'s hypothesis became `∀ x ∈ trailer.head?, x = hmark` —
+and **anything else**, including the next rule's first byte, asks for the candidate records. What
+was read is pushed back either way, so the next rule's bytes are untouched. Every frozen kernel
+count of the halting runs is unchanged: the dispatch is still one transition.
+
+### One turn
+
+`.dr0`–`.dv3` **dig**: the declaration records and the frozen table are parked, the rule just run
+is dropped from the record store (three counted drops: its source, the symbol it pops, its
+exhausted count), and the rules still to run are moved aside up to the driver's mark `WSym.pmark`,
+which brings the list's own count to the top of the frame.
+
+`.dv4`–`.dv14` **turn**: one unit of that count is read. The records the rule's serializer just
+wrote are moved off the store stack and prepended to the accumulator; the count, the mark, the
+rules, the table and the declaration records go back. The last of those passes pushes one
+`tok u` onto the store stack per record separator it hands back — which is exactly
+`storeSyms [maskToks (maskFor states [])]`, the identity accumulator, by `zeroStore_syms`. The
+next rule's fold starts from an accumulator the machine wrote.
+
+`.df0`–`.df11` **finish**: the count's terminator is read without a rule being touched, the last
+records are prepended, the whole accumulator is laid on the store stack, and the frame — the
+declarations, the frozen table, the exhausted count and the trailer — is handed back.
+
+`.dv0`–`.ds11` **entry**: the declaration records and the frozen table are parked, the rules are
+moved aside **twice** — one copy for the driver to consume, one written back below everything the
+driver touches, with the list's own count kept above it — and the working count is put back below
+the mark that says what to do when the list is spent. The kept copy is the input's own bytes,
+moved: nothing in it is Lean-computed, and it is what makes a second round possible without a
+fresh copy being supplied.
+
+`.dfm` **the list spent, dispatched**: the head of what the driver carries below its accumulator
+is read and left in place. The round's mark hands the records and the snapshot to the union loop;
+anything else halts the driver exactly as before.
+
+### The exact theorems
+
+```lean
+theorem ruleList_machine (states) (A) (sys : System Nat Nat) (RB SC HD : Nat) (tail) (w)
+    (hrule : ∀ r ∈ sys.rules, ruleRuns states A RB SC r)
+    (hHD : ∀ r ∈ sys.rules, ((encNat r.source ++ encNat r.pop).map WSym.tok).length ≤ HD) :
+    ∃ j w' cands,
+      j ≤ ruleListSetupBound … + ruleListBound … RB sys.rules.length ∧
+      RunsTo wProgram j
+        (wcfg .dv0 w (wska [] [] [] []
+          (stateStore states ++ .ssep :: (edgeStore A.edges ++ .ssep
+            :: ((encListWith encRule sys.rules).map WSym.tok ++ (.ssep :: tail)))) …))
+        (whlt w' (wska [] [] (edgeStore cands) []
+          (stateStore states ++ .ssep :: (edgeStore A.edges ++ .ssep
+            :: (WSym.tok Tok.s :: tail))) …)) ∧
+      (∀ e, e ∈ cands ↔ ∃ r ∈ sys.rules, ∃ T ∈ Obligation.ruleSets states A r,
+        e = ⟨Sum.inl r.source, r.pop, T⟩) ∧
+      (∀ e ∈ cands, ∃ T, e.targets = Saturation.canon states T)
+```
+
+and against the round itself:
+
+```lean
+theorem satCandidates_machine … : … ∧ (∀ e, e ∈ cands ↔ e ∈ Saturation.satCandidates states sys A)
+```
+
+`ruleRuns states A RB SC r` is one rule's run — the hypothesis the induction carries — and it is
+exactly `ruleCandidates_machine`'s conclusion: `ruleRuns_of_fits` discharges it from the caps a
+caller already keeps, so the hypothesis is not an assumption about what the machine can do.
+
+The loop is proved by induction on an **arbitrary** suffix of the rule list, arbitrary records
+already written and an arbitrary accumulator, with the list's count, the rules still to run and
+the accumulator's size each capped (`CT`, `RS`, `SC`), and the per-turn charge
+`ruleListStepBound SM SL RS CT SC HD + RB`.
+
+### Computed — a whole system, from its encoded list
+
+| System | Transitions | What it shows |
+| --- | --- | --- |
+| `⟨[]⟩` | 167 | an empty list proposes **nothing** — not the empty obligation set |
+| `⟨[lr0, lr2]⟩` | 12 809 | three records, both rules' outputs, last rule first |
+| `⟨[lr0, lr0]⟩` | 1 017 | the **same** edge from two rules: both records kept |
+| `⟨[lr0, lr0]⟩` + trailer | 1 017 | the same count, the kept list and the trailer back |
+
+The store is the round's candidate set member for member, and *not* the enumeration's list: the
+turns write the last rule first, which is why the theorem is stated by membership. Duplicates are
+kept — suppressing them is the union's business, and the round below shows the union doing it.
+Charges: `ruleListSetupBound 11 57 20 2 = 132`, `ruleListStepBound 11 57 20 2 9 4 = 219`,
+`ruleListDigBound 9 18 = 41`, `ruleListHaltBound 11 57 18 = 96`.
+
+## One whole saturation round
+
+The driver's finish is now **routed into the union loop that already exists**, on the same
+`FinTM2`, and that closes a round: generation against a frozen snapshot, then one insertion pass
+into the table that snapshot initializes.
+
+### The transfer
+
+At the dispatch the spent list reaches, the frame holds exactly what a round needs, and in the
+right places: the candidate store is on the pending stack **reversed** (the finish's own scan put
+it there), the frozen snapshot is parked reversed, the declaration records are parked reversed,
+and what the driver carries — the round's mark, the kept rule list, the trailer — is on the frame.
+Eleven transfers later (`.rn0`–`.rn10`):
+
+* the consumed count's terminator is dropped;
+* the kept rule list is turned around below the round's mark, so the mark ends up where the
+  **next** round's entry reads it;
+* the declaration records go back;
+* the union loop's own stop mark (`StopMark.mark`) is written, so everything below it — the
+  declarations, the kept list, the trailer — survives the round untouched;
+* the candidate records are laid above it **in order**, record for record and token for token:
+  one reversal in the finish, one here;
+* and the snapshot is laid on the store stack, where it becomes the round's **mutable** table.
+
+That is the union loop's entry, exactly: `wsk [] [] (edgeStore A.edges) [] (edgeStore cands ++
+ssep :: after) []`.
+
+### The exact theorem
+
+```lean
+theorem satRound_machine (states) (A) (sys : System Nat Nat) (RB SC HD W : Nat) (trailer) (w)
+    (hrule : ∀ r ∈ sys.rules, ruleRuns states A RB SC r) (hHD …) (hes …) (hcs …) (hstates …)
+    (hroots …) :
+    ∃ j w' es cands,
+      j ≤ satRoundBound … W A.edges.length cands.length ∧
+      RunsTo wProgram j
+        (wcfg .dv0 w (wska [] [] [] []
+          (stateStore states ++ .ssep :: (edgeStore A.edges ++ .ssep
+            :: ((encListWith encRule sys.rules).map WSym.tok
+              ++ (.ssep :: WSym.xmark :: trailer)))) …))
+        (wcfg .over w' (wsk [] [] (edgeStore es) []
+          (stateStore states ++ .ssep :: ((encListWith encRule sys.rules).map WSym.tok
+            ++ .ssep :: WSym.xmark :: trailer)) [])) ∧
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys A).edges) ∧
+      (A.edges.Nodup → es.Nodup) ∧
+      (∀ e, e ∈ cands ↔ e ∈ Saturation.satCandidates states sys A)
+```
+
+The membership half is `driver_insertAll_satStep` — inserting the driver's records into the
+snapshot gives `Saturation.satStep`'s edges — composed with the driver's own membership theorem;
+duplicate-freedom is `insertAll_nodup`. The charge is
+`ruleListSetupBound + ruleListLoopBound + roundTransferBound + unionBound`, every pass counted,
+with the transfer at `2·CP + SM + SL + AC + 15`.
+
+The exit is **reusable**: the new table is on the store stack and the frame holds the
+declarations, the canonically encoded rule list and the trailer — the next round's entry with the
+table region missing.
+
+### Computed — rounds, from the list to the table
+
+| System | Transitions | What it shows |
+| --- | --- | --- |
+| `⟨[]⟩` | 175 | no candidates: the round's table **is** the snapshot |
+| `⟨[lr0, lr0]⟩` | 1 269 | the same edge twice, already present: inserted once, table unchanged |
+| `⟨[lr0, lr2]⟩` | 13 418 | a **genuinely new** edge: seven edges where the snapshot had six, duplicate-free, `satStep`'s set member for member |
+| `⟨[lr0, lr2]⟩` + trailer | 13 418 | the same count, the kept list and the trailer back |
+
+Charge: `roundTransferBound 11 57 18 20 = 141`.
+
+### The snapshot is frozen, and what that costs
+
+Generation reads the snapshot, not the table the round is building. `lrE` — pops a symbol no edge
+of `lA2` carries, reads `[0]` from `inl 1` — proposes three edges against the snapshot; against
+the table **after** one round it proposes a fourth, `⟨inl 1, 2, {inr 1}⟩`, which is in neither the
+snapshot nor the first round's candidates, because `lr2` only adds `⟨inl 1, 0, {inr 1}⟩` during
+that round. One round is one generation against one frozen table. That fourth edge is what a
+second round is for, and nothing here claims it.
+
+## The bounded iteration
+
+The round's exit is the next round's entry with only the table region missing. The iteration's
+turn closes that gap, and the loop is counted.
+
+### The turn
+
+`.over`'s dispatch gains one branch: the **iteration's mark**, which the round's transfer writes
+just above the frame it rebuilds, routes the union loop's exit to `.it0` instead of halting. From
+there (`.it0`–`.it10`, or `.ith0`–`.ith4` when the count is spent):
+
+* the declaration records and the system's rule list are parked, the round's mark is dropped, and
+  **one symbol of the carried count is read**;
+* a unit spent: the mark and the separators go back, the rule list goes back, the round's table is
+  moved from the store stack **into** the frame in order (two passes, so its own order survives),
+  the declarations go back — and that is the round entry again, with the store stack empty;
+* the terminator: the count goes back where it was, the frame is handed back exactly as it came,
+  and the machine halts with the last round's table on the store stack.
+
+The count lives below the round's mark, inside what the driver carries and the union loop keeps
+below its stop mark, so no round touches it. Only **one** encoded rule list is ever present: the
+copy the driver's entry keeps.
+
+### Edge membership is all a round reads
+
+A machine that inserts candidates one record at a time leaves a table that is *member-equal* to
+`satStep`'s, not equal to it — so iterating needs to know that a round depends on its table only
+through membership. It does: `Automaton.Leads` mentions the automaton only through
+`e ∈ A.edges`, and `Saturation.leads_edges_congr`, `satCandidates_mem_congr`, `satStep_mem_congr`
+and `saturate_mem_congr` carry that through the round and the iteration. With
+`saturate_succ_shift` (rounding then iterating is iterating then rounding) that is exactly what
+the loop's induction needs.
+
+### The exact theorem
+
+```lean
+theorem satIter_machine (states) (sys) (A) (RD TB k : Nat) (trailer) (w)
+    (P : Automaton (Nat ⊕ Nat) Nat → Prop)
+    (hruns : ∀ B, P B → roundRuns states sys RD TB trailer B)
+    (hclosed : ∀ B es, P B → (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys B).edges) →
+      es.Nodup → (edgeStore es).length ≤ TB → P ⟨es, B.final⟩)
+    (hA : P A) (hnd : A.edges.Nodup) (hTB : (edgeStore A.edges).length ≤ TB) :
+    ∃ j w' es,
+      j ≤ satIterBound (stateStore states).length
+            ((encListWith encRule sys.rules).map WSym.tok).length TB RD k ∧
+      RunsTo wProgram j
+        (wcfg .it0 w (wsk [] [] (edgeStore A.edges) []
+          (iterFrame states sys ((encNat k).map WSym.tok) trailer) []))
+        (whlt w' (wsk [] [] (edgeStore es) []
+          (iterFrame states sys ((encNat 0).map WSym.tok) trailer) [])) ∧
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys A k).edges) ∧
+      es.Nodup ∧ (edgeStore es).length ≤ TB
+```
+
+`roundRuns` is one round's run — `satRound_machine`'s own conclusion, which
+`roundRuns_of_satRound` discharges from the caps a caller already keeps — assumed for **every**
+table the iteration reaches. That is what makes the charge `RD` and the record bound `TB` uniform
+over the rounds, and the loop's own charge a product:
+`K · (iterDigBound + iterStepBound + RD + 1) + (iterDigBound + iterStopBound)`.
+
+The count is supplied **encoded**, as data on the frame. Computing a sufficient count from the raw
+input is a different obligation, and `satIter_machine` claims only the rounds it is given.
+
+And a sufficient count needs no stability test. The edge universe over the declared states and
+the system's letters is finite, and `Saturation.satClosed_saturate_of_le` makes every round at or
+past `|states| · (|letters| · 2 ^ |states|)` saturated — so `satIter_satClosed` carries that many
+rounds and the table the machine halts with denotes a **`Saturation.SatClosed`** automaton, member
+for member. That is fixed-point membership, with no stability test anywhere in the machine.
+`satIter_fixed` is the general form: if round `k + 1` adds nothing, what the machine leaves holds
+every edge of every later round — conditional on a stability it does not decide. Both bound
+**rounds** only: the count is still supplied encoded, and the work inside a round is charged
+separately by `RD`.
+
+### Computed — rounds, counted
+
+| Run | Transitions | What it shows |
+| --- | --- | --- |
+| `⟨[lr0, lr2]⟩`, fuel 0 | 79 | zero rounds: the table is the input's, the frame handed back |
+| `⟨[lr0, lr2]⟩`, fuel 1 | 13 693 | one round, `Saturation.saturate … 1` member for member |
+| `⟨[lrP, lrQ]⟩`, fuel 1 | 7 009 | the first round **cannot** see the edge it is itself adding |
+| `⟨[lrP, lrQ]⟩`, fuel 2 | 15 366 | the second round proposes it: `⟨inl 1, 2, ∅⟩` arrives |
+| `⟨[lrP, lrQ]⟩`, fuel 1 + trailer | 7 009 | the same count, the trailer back |
+
+`lrP = ⟨1, 1, []⟩` adds `⟨inl 1, 1, ∅⟩`, which the snapshot lacks; `lrQ = ⟨1, 2, [⟨1, [1]⟩]⟩`
+reads that same letter from `inl 1`, so the delayed edge `⟨inl 1, 2, ∅⟩` is in the machine's table
+after two rounds and in neither the machine's nor the semantics' first round. Charges:
+`iterDigBound 11 20 = 35`, `iterStepBound 11 20 57 = 152`, `iterStopBound 11 20 = 36`.
+
+### What the iteration itself does not do
+
+1. **Deciding stability.** Comparing two tables on the machine is not built, and with a valid
+   fixed bound it is not needed. What is **not** claimed is that any count smaller than the
+   finite-universe bound suffices.
+2. **Acceptance**, as before.
+
+Neither is built. No full reachability and no complexity-class claim.
+
+## The fuel, computed on the machine
+
+`satIter_machine` reads its round count off the frame. That count is now **computed there**, from
+the canonical data the instance already carries: nothing exponential is supplied.
+
+### Three passes and three loops
+
+| Pass | What it reads | What it writes |
+| --- | --- | --- |
+| `tally` | a framed store | one `u` per record — the number, off the records themselves |
+| `dbl` | a unary number | the same number twice over |
+| `tick` | a counter | one unit spent, or the exit |
+
+`.fg0`–`.fg3` **dig and count**: the declaration records are parked and counted, the snapshot and
+the rule list are parked, the letter records are parked and counted. Both factors come off the
+records; nothing is handed to the machine as a number.
+
+`.fg5`–`.fg7` **the doubling loop**: one pass a declaration, each pass linear in the value it
+doubles, leaving `2 ^ |states|`. `.fg8`–`.fg10` **the first multiplication**: one copy of that per
+letter, leaving `|letters| · 2 ^ |states|`. `.fg12`–`.fg13` count the declarations **again**, off
+the records themselves, and `.fg14`–`.fg16` **the second multiplication** leaves
+`|states| · (|letters| · 2 ^ |states|)` — `Saturation.satClosed_saturate_of_le`'s own round bound.
+
+`.fg18`–`.fg26` **build the frame**: the letter records go back below everything the rounds touch,
+the count is written with its terminator where the loop reads it, the rule list and the round's
+mark go back, the snapshot is laid on the store stack, and the declarations go back. That is the
+iteration's entry, exactly.
+
+### Where the letter scope comes from
+
+The letters arrive as a **canonical counted letter region** — `letterStore letters`, the encoding
+the replacement-word machinery already uses — sitting between the rule list and the trailer. The
+generator counts its records. That region is part of the **prepared** query data: reading it (and
+the declarations, the rules and the snapshot) out of a *raw query* is
+[the validator's](pds-validator.md) job, and that integration is **not** done here. The
+distinction matters and is kept explicit in the theorem's own input (`genFrame`).
+
+### The exact theorems
+
+```lean
+theorem fuelGen_run (states) (sys) (A) (letters) (trailer) (w) :
+    ∃ j w',
+      j ≤ fuelGenBound (stateStore states).length (edgeStore A.edges).length
+            ((encListWith encRule sys.rules).map WSym.tok).length
+            (letterStore letters).length states.length letters.length ∧
+      RunsTo wProgram j
+        (wcfg .fg0 w (wska [] [] [] [] (genFrame states sys A letters trailer) …))
+        (wcfg .it0 w' (wsk [] [] (edgeStore A.edges) []
+          (iterFrame states sys
+            ((encNat (states.length * (letters.length * 2 ^ states.length))).map WSym.tok)
+            (letterStore letters ++ .ssep :: trailer)) []))
+```
+
+and, composed with the iteration at that count:
+
+```lean
+theorem satQuery_machine … :
+    ∃ j w' es, j ≤ fuelGenBound … + satIterBound … ∧
+      RunsTo wProgram j
+        (wcfg .fg0 w (wska [] [] [] [] (genFrame states sys A letters trailer) …))
+        (whlt w' (wsk [] [] (edgeStore es) [] (iterFrame states sys ((encNat 0).map WSym.tok) …)
+          [])) ∧
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys A K).edges) ∧
+      Saturation.SatClosed sys (Saturation.saturate states sys A K) ∧ es.Nodup ∧ …
+```
+
+— one run from the prepared canonical query regions **with no fuel** to a **saturated** edge
+store. The uniform obligations stay visible in the hypotheses: `roundRuns` for every table the
+rounds reach (one round's charge `RD`, the intermediate record bound `TB`), that predicate's
+closure under a round, and the finite-universe facts.
+
+The charge is `fuelDigBound + 1 + fuelDoubleBound + fuelMulBound + … + fuelFrameBound`, every
+pass counted, in terms of the input regions' lengths and the two counts the machine reads off
+them. It is **exponential in the declaration count** — as the fuel it writes is.
+
+### Computed — the generator, and whole queries
+
+| Run | Transitions | What it shows |
+| --- | --- | --- |
+| no letters, one declaration | 54 → count 0 | an empty factor: the product is zero, and the loop runs no round (79 to the halt) |
+| no declarations, one letter | 42 → count 0 | the other empty factor (61 to the halt) |
+| one declaration, one letter | 73 → count **2** | a nontrivial factor: doubling gives 2, both multiplications by one |
+| the same, to the halt | 613 | two rounds on an **empty** table: `⟨inl 0, 0, ∅⟩` derived, then nothing — saturated |
+| the same with a trailer | 613 | the same count, the trailer back |
+
+Charges: `fuelDoubleBound 3 = 34`, `fuelMulBound 8 2 = 39`, `fuelGenBound 4 0 6 3 1 1 = 85`.
+
+### What the fuel generator does not do
+
+1. **Raw-query validator integration.** The prepared regions are the input; reading them out of a
+   raw query and composing the two machines is the handoff spelled out below. Not built.
+2. **Any complexity-class statement.** The generator's bound is exponential in the declaration
+   count, the round charge is assumed uniformly, and nothing here is a time bound for a query. No
+   EXPTIME claim follows.
+
+Neither is built, and nothing claims them. The generator's exit **is** wired into the query run:
+see the end-to-end section below.
+
+## The acceptance decision
+
+After saturation, a query is one question: reading the initial stack word from the initial control
+state, is some obligation set **entirely final**? The suffix table the word machinery builds holds
+those sets as masks, one slot per declaration (`word_leadTable`'s `LayerDen`). This pass decides
+the slot.
+
+### The final mask is written, not supplied
+
+The writer that produces an edge's mask produces this one, from the **final-state declarations**
+against the declaration records — and its return (`.c8`) gains one branch, the acceptance mark, so
+the decision begins with the final mask on the output stack and the flag set. No mask, no final
+mask and no answer is computed in Lean.
+
+### The decision
+
+`.ay0` walks one obligation set against the final mask, one declaration at a time:
+
+* a **set** bit the final mask does not carry clears the flag, and what is walked of the final
+  mask is parked so the next set can have it back;
+* the record's separator with the flag still **set** accepts;
+* the entry's own end — no sets at all — **rejects**.
+
+An empty obligation set has no set bits, so it accepts: that is the difference between "one
+choice, demanding nothing" and "no choices", and the machine makes it. The answer is a token on
+the key stack, `s` or `u`, with the final-state declarations and the trailer preserved.
+
+### The exact theorems
+
+```lean
+theorem accept_run (states finals) (ms : List (List Bool)) (KQ) (rest) (w)
+    (hKQ …) (hms : ∀ m ∈ ms, m.length = states.length) :
+    ∃ j w', j ≤ maskBound … + acceptBound states.length ms.length … ∧
+      RunsTo wProgram j
+        (wcfg .c0 w (wska [] [] (stateStore finals) []
+          (stateStore states ++ .ssep :: .ymark
+            :: (storeSyms (ms.map maskToks) ++ .ssep :: rest)) …))
+        (whlt w' (wska [bitSym (decide (∃ m ∈ ms, ∀ q ∈ maskOf states m, q ∈ finals))] []
+          (stateStore finals) [] rest …))
+```
+
+and against the repository's own semantics:
+
+```lean
+theorem accepts_machine … (hden : ∀ T, T ∈ Obligation.leadSetsDp states A q₀ word
+      ↔ ∃ b ∈ ms, T = maskOf states b) :
+    ∃ j w', … ∧ RunsTo wProgram j (…) (whlt w' (wska [bitSym (acceptsCheck A q₀ word)] …)) 
+```
+
+`Saturation.acceptsCheck_eq_true_iff` makes that `A.Accepts q₀ word` exactly. The semantic step is
+new and small: **acceptance is a final obligation set** —
+`Saturation.accepts_iff_exists_leads_final` — with `leads_mem_states` and `mem_canon_iff_of_subset`
+carrying the DP's canonicalization across, and `Obligation.mem_leadSetsDp_iff` relating the slot
+to `Automaton.Leads`.
+
+`hden` is exactly what a layer slot denotes: `layerDen_mem` reads it off `LayerDen`, which is what
+`word_leadTable` proves of the whole layer. That is the **interface** between the word run and
+this pass.
+
+### Computed — accept, reject, and what saturation decides
+
+| Run | Transitions | Answer |
+| --- | --- | --- |
+| one set `{inr 0}`, final | 95 | `s` |
+| one set `{inr 1}`, not final | 99 | `u` |
+| the **empty** obligation set | 95 | `s` |
+| **no** sets at all | 93 | `u` |
+| `{inr 1}` then the empty set | 101 | `s` — the second is tried |
+| the first run with a trailer | 95 | `s`, trailer back |
+| `lA2`'s slot for `inl 1` reading `1` | 152 | `u` |
+| the **saturated** table's slot, same query | 155 | `s` |
+
+The last two are the point: `lA2` reading `1` from `inl 1` leads only to `{inr 1}`, which is not
+final; one round of `⟨[lrP]⟩` adds `⟨inl 1, 1, ∅⟩`, so the same reading also leads to the empty
+set, and the same pass accepts. Charges: `acceptStepBound 3 = 8`, `acceptBound 3 2 9 = 50`.
+
+### What the acceptance pass does not do
+
+1. **The coupling to the word run** — built, in the section below. This pass itself takes **one
+   slot** as a mask store on the frame; `couple_run` selects that slot out of the whole serialized
+   layer by the initial control tag, and `wordAccept_machine` is the word run and this pass in one.
+   `layerDen_mem` remains the interface between them.
+2. **The raw-query validator handoff**, as everywhere in this topic.
+3. **Any complexity-class statement.** The decision's charge is linear in the entry and the
+   declarations; the saturation before it is charged separately and is exponential in the
+   declaration count. No end-to-end query bound, no EXPTIME claim.
+
+The typed raw boundary in item 1 is built. Its finite-stack continuation and the bounds and
+complexity claims in items 2–3 remain outside this module.
+
+## The word run, coupled to the acceptance decision
+
+`word_leadTable` leaves the **whole** suffix table on the store stack, as a serialized layer: one
+store per declared state. The acceptance pass decides **one** slot. The coupling is the join, and
+it is on the machine.
+
+### Keyed by a record, not by an index
+
+The word driver's finish (`.gdp`) gains one branch, the coupling's mark. It routes to a setup that
+drops the frozen edge store, takes the canonical encoded initial control tag off the frame and
+lays it on the **store stack** — where the mask writer reads its target — and lays the suffix table
+back on the frame above a second copy of the declaration records, the final-state declarations and
+the trailer. What is left is the mask writer's own entry, so the **same writer** the edge machinery
+uses produces the one-state mask of the tag against the declaration records, and its return (`.c8`)
+gains one branch, the coupling's mark again.
+
+Because the tag is compared as an **encoded record**, `inl 1` and `inr 1` are told apart: an
+index-keyed selection could not. No slot index, no slot contents and no mask is supplied.
+
+### The selection scan
+
+`.kg4` holds that mask on the key stack and walks the layer, one bit a store:
+
+* a **set** bit keeps the store, in order, on the output stack;
+* a **clear** bit drops it;
+* the mask running out stops the scan — and the mask has one bit per declaration while the layer
+  has one store per declaration, so that is exactly where the layer ends.
+
+Then the handoff: the dropped stores are discarded, the final-state declarations go on the store
+stack, and the surviving store, the acceptance mark and the declaration records go back on the
+frame. That is the acceptance pass's own entry, with the trailer untouched below it.
+
+### The exact theorems
+
+The selection is `selectStores`, the repository's own gather selection, and for a duplicate-free
+declaration list one declaration's mask selects exactly its own slot:
+
+```lean
+theorem selectStores_maskFor_single (q₀) : ∀ states stores,
+    stores.length = states.length → states.Nodup → q₀ ∈ states →
+    ∃ ms, selectStores (maskFor states [q₀]) stores = [ms] ∧ (q₀, ms) ∈ states.zip stores
+```
+
+which is exactly the pairing `layerDen_mem` reads `hden` off. The run from the word driver's finish
+to the answer:
+
+```lean
+theorem couple_run (states) (A) (q₀) (word) (stores) (slot) (KQ NB) (trailer) (w)
+    (hsel : selectStores (maskFor states [q₀]) stores = [slot]) …
+    (hden : ∀ T, T ∈ Obligation.leadSetsDp states A q₀ word ↔ ∃ b ∈ slot, T = maskOf states b) :
+    ∃ j w', j ≤ coupleBound … ∧
+      RunsTo wProgram j
+        (wcfg .g18 w (wska [] (stateStore states).reverse (layerSyms stores)
+          (stateStore states).reverse
+          (.zmark :: (stateStore [q₀] ++ .ssep :: (stateStore A.final ++ .ssep :: trailer))) …))
+        (whlt w' (wska [bitSym (acceptsCheck A q₀ word)] [] (stateStore A.final) [] trailer …))
+```
+
+and the two in one run, from the canonical word and nothing else:
+
+```lean
+theorem wordAccept_machine (states) (A) (q₀) … (word) (stores) (trailer) (w)
+    (hnd : states.Nodup) (hq₀ : q₀ ∈ states) … :
+    ∃ j w', j ≤ wordBound … + coupleBound … ∧
+      RunsTo wProgram j
+        (wcfg .g0 w (wska [] [] (layerSyms stores) []
+          (stateStore states ++ .ssep :: (edgeStore A.edges ++ .esep
+            :: (letterStore word.reverse ++ .ssep :: (.zmark
+              :: (stateStore [q₀] ++ .ssep :: (stateStore A.final ++ .ssep :: trailer)))))) …))
+        (whlt w' (wska [bitSym (acceptsCheck A q₀ word)] [] (stateStore A.final) [] trailer …))
+```
+
+`Saturation.acceptsCheck_eq_true_iff` makes that Boolean `A.Accepts q₀ word` exactly. `hnd` is the
+only assumption beyond the word run's own: a duplicate-free declaration list is what makes one
+declaration's mask select one slot.
+
+### Computed — the selection, and the answer it changes
+
+| Run | Transitions | Answer |
+| --- | --- | --- |
+| tag `inr 1`, the **second** slot of a two-slot layer | 304 | `s` |
+| tag `inr 0`, the **first** slot of the same layer | 303 | `u` |
+| tag `inr 1` against `[inl 1, inr 1]` | 329 | `s` |
+| tag `inl 1`, same index, same layer | 333 | `u` |
+| the **base** layer (the empty word) from `inr 0` | 298 | `s` |
+| the base layer from `inr 1` | 307 | `u` |
+| `lA2`'s real table for `1`, tag `inl 1` | 508 | `u` |
+| the **saturated** automaton's table, same query | 527 | `s` |
+| the first run with a trailer | 304 | `s`, trailer back |
+
+Rows one and two read the **same layer** and differ only in the tag; rows three and four differ
+only in the tag's *constructor* at the same index. Charges: `coupleSelBound 6 2 = 9`,
+`coupleMoveBound 2 6 1 4 6 4 = 120`.
+
+### What the coupling does not do
+
+1. **Raw-query validation**, as everywhere in this topic: the regions are the prepared canonical
+   ones.
+2. **Any complexity-class statement.** No EXPTIME claim.
+
+Neither is built, and nothing claims them. The saturation exit **is** wired into this run, in the
+section below.
+
+## The prepared query, end to end
+
+The fuel generator and the bounded iteration leave a **saturated** edge store on the store stack.
+The word startup, the base builder, the word driver and the acceptance coupling take a canonically
+encoded word to the exact Boolean of `Automaton.Accepts`. This section is the join, on the same
+machine, in one run.
+
+### What rides through saturation, and where the marks are
+
+The query's own regions sit below the generator's frame, with the **query's mark** at their head:
+
+```
+queryFrame = declarations ‖ ssep ‖ edge store ‖ ssep ‖ rule list ‖ ssep
+             ‖ letter records ‖ ssep
+             ‖ vmark ‖ word (canonically encoded) ‖ ssep ‖ zmark
+             ‖ initial control tag ‖ ssep ‖ final-state declarations ‖ ssep ‖ trailer
+```
+
+The fuel pass reads the declarations, the letters and the rules; the rounds read the declarations,
+the rule list and the carried count. **Nothing** either of them does touches the word, the tag, the
+finals or the trailer: they ride below, untouched, and come back.
+
+Two dispatches make the join, and **neither costs a transition**, because both are nested inside
+statements the machine already executes:
+
+* the generator (`.fg18`, `.fg20`) takes the query's mark off the trailer when it reaches it, parks
+  it on a stack it has just emptied, and writes it back **above** the letter records — right next
+  to the count's own terminator, which is the one place the iteration's stop can see in one look;
+* the iteration's stop (`.ith0`) reads it there: a mark hands the saturated table and the query's
+  regions to the transfer, and **anything else — including nothing at all — is put back exactly as
+  it was and the machine halts**, as before.
+
+That last clause is why the previous milestones' runs are unchanged: every frozen count in the
+iteration and fuel sections below is the same number it was.
+
+### The handoff
+
+`.qc0`–`.qc10`: the spent rule list is dropped, the letter records are taken off the frame and
+dropped — the letter scope is what the fuel was computed from, and the word run reads the word —
+the saturated table is moved off the store stack into the word driver's own **edge region** (two
+order-preserving passes), and the declaration records are laid down **twice**, because the base
+builder consumes one copy. That is the word startup's own entry, `.k0`, exactly.
+
+```
+queryMoveBound SM TB RL LS = RL + 2*LS + 2*TB + 3*SM + 11
+```
+
+### The exact theorems
+
+The iteration's loop is now stated without its finish, so the halt and the handoff share it:
+
+```lean
+satIter_rounds … : ∀ k B w, P B → B.edges.Nodup → … →
+  ∃ j w' es, j ≤ satRoundsBound … ∧
+    RunsTo wProgram j (.it0, table B, iterFrame … (encNat k) trailer)
+                      (.it0, table es, iterFrame … (encNat 0) trailer) ∧
+    (∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys B k).edges) ∧ …
+iterStop_cont … : RunsTo wProgram (iterDigBound … + 1)
+  (.it0, tbl, iterFrame … (encNat 0) (vmark :: trailer)) (.qc0, …)
+fuelGenQ_run … : … (.fg0, genFrame … (vmark :: rest))
+  (.it0, snapshot, iterFrame … (encNat K) (vmark :: (letters ‖ ssep ‖ rest)))
+```
+
+and the word side, from a canonically encoded word with nothing precomputed:
+
+```lean
+canonWord_accept states A q₀ … word trailer w … :
+  ∃ j w', j ≤ wordPrepBound … + (baseBound … + (wordBound … + coupleBound …)) ∧
+    RunsTo wProgram j
+      (.k0, startFrame states A q₀ word trailer)
+      (halted, [bitSym (acceptsCheck A q₀ word)] on `key`, finals on `str`, trailer on `cand`)
+```
+
+Then the whole query:
+
+```lean
+query_machine states letters sys A q₀ word RD TB JW trailer w P
+    (hruns …) (hclosed …) (hA …) (hnd …) (hTB …) (huniv …) (hsource …) (hpop …) (hroots …)
+    (hword : ∀ es, (∀ x, x ∈ es ↔ x ∈ (saturate states sys A K).edges) → es.Nodup →
+      (edgeStore es).length ≤ TB → wordAccepts states q₀ word trailer JW ⟨es, A.final⟩) :
+  ∃ j w', j ≤ queryBound … ∧
+    RunsTo wProgram j
+      (.fg0, queryFrame states sys A letters q₀ word trailer)
+      (halted, [bitSym (acceptsCheck (saturate states sys A K) q₀ word)] on `key`,
+       finals on `str`, trailer on `cand`) ∧
+    Saturation.SatClosed sys (saturate states sys A K)
+```
+
+with `K = |states| · (|letters| · 2 ^ |states|)` — the count the **machine** wrote.
+
+The table the rounds leave is only **member-equal** to `Saturation.saturate`'s, so the answer is
+carried across by acceptance congruence, not by a table equality: `Saturation.leads_edges_congr`
+and `Saturation.accepts_iff_exists_leads_final` give `accepts_edges_congr`, and
+`acceptsCheck_edges_congr` turns that into the Boolean equality the machine's answer needs. That is
+the whole semantic step, and it is about **acceptance**, not about the obligation DP.
+
+### And the answer decides reachability
+
+```lean
+query_reaches … (hroot : NoRootTargets A) (hdenote …) (hdenote' …) :
+  ∃ j w' b, j ≤ queryBound … ∧
+    RunsTo wProgram j (.fg0, queryFrame states sys A letters (inl c.location) c.stack trailer)
+      (halted, [bitSym b] on `key`, finals on `str`, trailer on `cand`) ∧
+    (b = true ↔ sys.Reaches tgt c)
+```
+
+`Saturation.reaches_iff_acceptsCheck` is the repository's own decision procedure, and its round
+bound is *exactly* the count this machine computes, so the premises compose with no slack. The
+token the run halts with is `s` precisely when the queried configuration is reachable.
+
+### Computed — a prepared query, decided
+
+| Run | Transitions | Answer |
+| --- | --- | --- |
+| stack word `[0]`, one declaration, one letter, one rule | 1318 | `s` |
+| the **empty** stack word, same query | 935 | `u` |
+| the first run with a trailer | 1318 | `s`, trailer back |
+
+The input automaton has **no edges and no final states**, so the first row is an answer only
+saturation can give: `acceptsCheck qA (inl 0) [0] = false`, and
+`acceptsCheck (saturate qstates qsys qA 2) (inl 0) [0] = true` — the edge `⟨inl 0, 0, ∅⟩` the rule
+derives. The second row genuinely rejects: the empty word asks whether the control root is final,
+and no round makes it so. Charges: `queryMoveBound 2 1 6 3 = 31`,
+`satRoundsBound 2 6 1 100 2 = 260`.
+
+### What the prepared query does not do
+
+1. **Raw-query validation.** `Silmaril.Computability.Pds.Raw` now gives the typed raw boundary.
+   `rawQuery` decodes the bit-pair transport and consumes `Encode.decQuery` completely.
+   `rawFrame` applies `Checker.valid` and packs the declarations, edge snapshot, rules, letters,
+   word, query root, finals and trailer through the same encoders as `queryFrame`. The theorem
+   `rawFrame_encQuery` proves exact packing for every valid canonical query, while
+   `rawFrame_eq_some_iff` characterizes acceptance and the examples cover malformed and trailing
+   input. [The packer](pds-pack.md) has started the physical continuation. From the actual raw
+   bits, it writes **every** prepared-frame region onto record stacks and reaches syntax
+   success exactly when `rawQuery` succeeds (`Pack.pack_full_run`, `Pack.pack_full_reject`).
+   Under `rawFrame`'s validity premise those regions are exactly `rawFrame`'s frame
+   (`Pack.pack_full_rawFrame`). The packer then assembles them physically into `queryFrame`
+   on one stack (`Pack.pack_assemble`), after normalizing repeated declarations on the machine.
+   The validator in front and the hand-off to `wProgram` are joined in
+   [the raw solver](pds-raw-solver.md), which proves `Task.rawSolver`. The prepared run continues to assume its packed regions.
+2. **Uniform bounds.** Two charges are **assumed**, as hypotheses: `RD` for one round, over every
+   table the rounds reach, and `JW` for the word-and-acceptance run, over every table the rounds
+   could leave. `roundRuns_of_satRound` and `wordAccepts_of_caps` discharge each for a *given*
+   table from caps on that table; a closed form in the query's own size — which is what a
+   complexity statement would need — is not proved.
+3. **Any complexity-class statement.** The count the machine writes is exponential in the
+   declaration count, and so is the charge. No EXPTIME claim follows.
+
+None of 1–3 is built, and nothing claims them.
 
 ## What a general round still needs
 
@@ -1560,7 +2359,21 @@ step once per unit of a rule record's own target count, carrying the accumulator
 iterations on the store stack and halting on the spent count without reading a target, so **one
 whole rule is one `RunsTo`** from its canonical `encRule` record to canonical obligation masks
 denoting `Obligation.ruleSets` — the per-rule fold `satCandidates` draws its obligation sets
-from — member for member,
+from — member for member, and a **candidate serializer** that writes those masks out as canonical
+`encEdge` records, one a mask: the source tagged as a control state, the symbol popped, the target
+list's own count taken by counting the positions the mask selects, and the selected declarations
+in declaration order — so one rule's run ends with the round's own candidate store, proved against
+`Saturation.satCandidates` itself, and a **counted rule-list driver** that runs a whole system's
+rules against one frozen edge store in a single run — the canonical counted encoding in, nothing
+between one rule's bytes and the next, each rule's own target count detecting its boundary, each
+rule's identity accumulator written on the machine as the declaration records go back, and the
+records each rule proposes prepended to an accumulator the frame carries and found again through
+the driver's own mark — so **one whole system is one `RunsTo`** to the round's candidate store,
+proved to be exactly `Saturation.satCandidates states sys A` member for member, and **one whole
+saturation round**: that driver's finish routed through an order-preserving transfer into the
+union loop on the same machine, the snapshot frozen throughout generation and then used to
+initialize the mutable table, so one `RunsTo` goes from the counted rule list, the declarations
+and the snapshot to a duplicate-free edge store denoting exactly `Saturation.satStep`,
 explicit polynomial-in-storage transition bounds, and simulation
 theorems against the saturation set
 model, the obligation DP's own layer entry, and the charged cost model.
@@ -1575,18 +2388,34 @@ model, the obligation DP's own layer entry, and the charged cost model.
    (serialized, denoting `Obligation.baseTable`), and the word is framed last letter first: the
    pass that turns a canonically encoded word around on the frame is named, not built. The
    several-target recursion is now the **machine's own loop**, over the record's unary target
-   count. The base layer, the **canonical word's preparation**, the **rule slice**, one target's
-   gather and join from a carried accumulator, and the **whole per-rule fold** are machine-built;
-   what remains at the boundary is **candidate-edge serialization**, the rule list, and then the
-   round, the capped iteration and the acceptance check (the shortest path is spelled out
-   above).
-2. **No saturation loop, no fixed point, no reachability checker.** One round, not
-   `saturateFix`, and nothing here decides acceptance.
-   [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed
-   at — for a valid query, the tabulated acceptance check on the **fixed point** holds exactly
-   when the queried configuration is reachable. The machine reaches one round of that fixed
-   point's construction. Closing the gap needs the loop, the stability test and the final
-   acceptance check, and until those exist there is no machine reachability claim.
+   count, and its masks are **serialized as the round's candidate edge records**. The base layer,
+   the **canonical word's preparation**, the **rule slice**, one target's gather and join from a
+   carried accumulator, the **whole per-rule fold** and the **candidate records** are
+   machine-built, and so are the **rule list**, the **round**, the **counted iteration** and the
+   **count itself**: a whole system's candidates, the table they build, as many rounds as the
+   finite-universe bound calls for, and that bound computed on the machine from the declaration
+   and letter records, are one run — from prepared canonical regions with no fuel to a saturated
+   store. So is the **acceptance decision**, so is its **coupling** to the word run, and so is
+   the **whole prepared query**: the saturation's own exit now hands the saturated table to the
+   word startup, which turns the canonical word around, builds the base layer, computes the suffix
+   table, selects the initial state's slot and decides it — one run, one answer. What remains at
+   the boundary is **raw-query integration**: the validator reading those regions out of a query.
+2. **A prepared query decided, not a raw one.** The iteration runs exactly
+   the rounds its count holds — `Saturation.saturate`, member for member — with the count computed
+   on the machine at the finite-universe bound, which makes the result `Saturation.SatClosed`; and
+   the acceptance pass decides a suffix-table slot against the machine-written final mask, proved
+   equal to `Saturation.acceptsCheck` — and the word run **selects that slot itself**, by the
+   canonical encoded initial control tag, so the canonical word, the declarations, the edge store,
+   the finals and the tag go to the exact Boolean of `Automaton.Accepts` in one run. What is
+   **not** done: reading the prepared regions out of a **raw** query, which is the validator's
+   job, and a closed-form bound in the query's size — the round charge `RD` and the word run's
+   charge `JW` are assumed uniformly, as hypotheses.
+   `Saturation.reaches_iff_acceptsCheck` is the semantic bridge this was all aimed at — for a
+   valid query, the tabulated acceptance check on the **fixed point** holds exactly when the
+   queried configuration is reachable — and `query_reaches` composes it with the run: the token
+   the machine halts with is `s` precisely when the queried configuration is reachable. That is a
+   statement about a **prepared** query, under those explicit premises, and it is not a
+   complexity-class claim.
 3. **No complexity-class statement.** No EXPTIME claim. The bounds are polynomials in the
    *storage handed to an operation*, which is the honest form of the resource argument — a
    saturation's storage is exponential in the input, and nothing above hides that in a Lean

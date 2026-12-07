@@ -31,7 +31,7 @@ theorem temporary_protected (i : Nat) : ¬ Scratch (i + 1) (temporary i) := by
 
 theorem StateMatch.back {i j : Nat} {s t : State} (h : StateMatch j s t) (le : i ≤ j) :
     StateMatch i s t :=
-  ⟨h.heap, h.iterators, h.slots, fun name safe => h.bindings name (safe ∘ scratch_mono le)⟩
+  ⟨h.heap, h.iterators, h.slots, h.reports, fun name safe => h.bindings name (safe ∘ scratch_mono le)⟩
 
 theorem StateMatch.free {i : Nat} {s t : State} (h : StateMatch i s t) (free : ScratchFree s) :
     ScratchFree t := fun index => h.slots ▸ free index
@@ -42,7 +42,7 @@ theorem StateMatch.write {i : Nat} {s t : State} (h : StateMatch i s t) (name : 
   | none =>
     have tslot : t.slots name = none := h.slots ▸ hs
     rw [State.write, State.write, hs, tslot]
-    exact ⟨h.heap, h.iterators, h.slots, fun b safe => by by_cases e : b = name <;> simp [e, h.bindings b safe]⟩
+    exact ⟨h.heap, h.iterators, h.slots, h.reports, fun b safe => by by_cases e : b = name <;> simp [e, h.bindings b safe]⟩
   | some slot =>
     have tslot : t.slots name = some slot := h.slots ▸ hs
     rw [State.write, State.write, hs, tslot]
@@ -53,14 +53,14 @@ theorem StateMatch.write {i : Nat} {s t : State} (h : StateMatch i s t) (name : 
       have cell : s.heap[address]? = t.heap[address]? := by rw [h.heap]
       rw [cell]
       split
-      · exact ⟨by dsimp only; rw [h.heap], h.iterators, h.slots, h.bindings⟩
+      · exact ⟨by dsimp only; rw [h.heap], h.iterators, h.slots, h.reports, h.bindings⟩
       · exact h
 
 theorem StateMatch.hideWrite {i : Nat} {s t : State} (h : StateMatch i s t)
     (free : ScratchFree t) {j : Nat} (bound : i ≤ j) (value : Value) :
     StateMatch i s (t.write (temporary j) value) := by
   rw [State.write, free j]
-  exact ⟨h.heap, h.iterators, h.slots, fun name safe => by
+  exact ⟨h.heap, h.iterators, h.slots, h.reports, fun name safe => by
     have diff : name ≠ temporary j := fun eq => safe ⟨j, bound, eq⟩
     simpa [diff] using h.bindings name safe⟩
 
@@ -79,7 +79,7 @@ theorem write_temp_read {s : State} (free : ScratchFree s) (i : Nat) (v : Value)
 theorem same_rebound {i : Nat} {s t : State} (h : StateMatch i s t) :
     rebind s t.bindings = t := by
   cases s; cases t
-  have ⟨heap, iterators, slots, _⟩ := h
+  have ⟨heap, iterators, slots, reports, _⟩ := h
   unfold rebind
   simp_all
 
@@ -90,11 +90,11 @@ theorem same_rebound {i : Nat} {s t : State} (h : StateMatch i s t) :
 theorem rebind_visible {i : Nat} {s t u : State} (h : StateMatch i s t)
     (same : u.bindings = s.bindings) :
     StateMatch i u (rebind u t.bindings) :=
-  ⟨rfl, rfl, rfl, fun name safe => by rw [rebind, same]; exact h.bindings name safe⟩
+  ⟨rfl, rfl, rfl, rfl, fun name safe => by rw [rebind, same]; exact h.bindings name safe⟩
 
 theorem StateMatch.trans {i : Nat} {s t u : State} (h : StateMatch i s t)
     (k : StateMatch i t u) : StateMatch i s u :=
-  ⟨h.heap.trans k.heap, h.iterators.trans k.iterators, h.slots.trans k.slots,
+  ⟨h.heap.trans k.heap, h.iterators.trans k.iterators, h.slots.trans k.slots, h.reports.trans k.reports,
     fun name safe => (h.bindings name safe).trans (k.bindings name safe)⟩
 
 /-- The source effects keep the caller's direct bindings and slot map. -/
@@ -173,6 +173,7 @@ theorem frameTruth (value : Value) : FrameIndependent (truth value) := by
   | list => exact frameMap _ (frameList _)
   | tuple => exact frameMap _ (frameTuple _)
   | dict => exact frameMap _ (frameDict _)
+  | set => exact frameThrow _
   | _ => exact framePure _
 
 theorem scopeProject {α : Type} (address : Address) (project : Contents → Option α) :
@@ -213,6 +214,6 @@ theorem scopeTransport {s t u : State} (same : StateMatch 0 s t)
 
 theorem reboundMatch (start : Nat) (s : State) (bindings : Binding → Option Value) :
     StateMatch start (rebind s bindings) (rebind s bindings) :=
-  ⟨rfl, rfl, rfl, fun _ _ => rfl⟩
+  ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
 
 end Silmaril.Proofs.Languages.Starlark.Functions.Lowering

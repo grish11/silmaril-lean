@@ -18,10 +18,14 @@ on:
 permissions:
   contents: read
 
-# On pull requests github.sha is the test merge commit checked out below.
-# Duplicate deliveries can replace each other only on the same revision.
+# The checkout uses the test merge SHA; the scope check uses the event's base SHA.
+# Incomplete PR payloads, pushes and manual dispatches get per-run groups.
 concurrency:
-  group: life-source-${{ github.ref }}-${{ github.event_name == 'pull_request' && github.sha || github.run_id }}
+  group: >-
+    life-source-${{ github.event_name == 'pull_request' && github.sha &&
+    github.event.pull_request.base.sha && github.event.pull_request.head.sha &&
+    format('{0}-{1}-{2}-{3}', github.ref, github.sha, github.event.pull_request.base.sha, github.event.pull_request.head.sha)
+    || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -36,10 +40,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
           sparse-checkout: |
             Silmaril/Automata/CA
             Silmaril/Proofs/Automata/CA
             tests/automata/life-universality
+      - name: Test Life source scope
+        run: python3 -I tests/automata/life-universality/test_standalone_exes.py
+      - name: Check whether the PR changes Life source inputs
+        id: scope
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          scope=tests/automata/life-universality/standalone_exes.py
+          # An edit to the classifier itself must take the full proof path.
+          if git diff --quiet "$PR_BASE" HEAD -- "$scope" && python3 -I "$scope" "$PR_BASE"; then
+            echo 'standalone_exes_only=true' >> "$GITHUB_OUTPUT"
+            echo 'The Lake change only adds standalone executables outside the Life checkout.'
+          fi
       - uses: leanprover/lean-action@f061402b660e0c34644504b324e830f2991d4865 # v1.6.1
         with:
           auto-config: "false"
@@ -49,6 +69,7 @@ jobs:
           use-mathlib-cache: "false"
           use-github-cache: "false"
       - name: Verify the retained source pin
+        id: pin
         shell: bash
         run: |
           url=$(jq -er '.packages[] | select(.name == "LeanTheory") | .url' lake-manifest.json)
@@ -62,6 +83,31 @@ jobs:
           test ! -e .lake/packages/LeanTheory/.lake/build
           echo "Fetched LeanTheory source $rev (retained by $tag)."
       - name: Build exact Life universality from source
+        id: build
+        if: steps.scope.outputs.standalone_exes_only != 'true'
         run: lake build --no-cache --wfail +Silmaril.Automata.CA.Life.Universality.Thms
       - name: Audit private declaration bodies
+        id: audit
+        if: steps.scope.outputs.standalone_exes_only != 'true'
         run: lake env lean -DautoImplicit=false -DwarningAsError=true tests/automata/life-universality/Audit.lean
+      - name: Summarize Life source verification
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          STANDALONE_EXES_ONLY: ${{ steps.scope.outputs.standalone_exes_only }}
+          PIN_OUTCOME: ${{ steps.pin.outcome }}
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          AUDIT_OUTCOME: ${{ steps.audit.outcome }}
+        run: |
+          {
+            echo '### Life universality source check'
+            echo
+            printf -- '- Retained source pin: **%s**\n' "$PIN_OUTCOME"
+            if [[ "$STANDALONE_EXES_ONLY" == true ]]; then
+              echo '- Scope: standalone executable registrations outside the Life checkout.'
+              echo '- Cold proof build and private declaration audit: **outside the PR scope**.'
+            else
+              printf -- '- Cold proof build: **%s**\n' "$BUILD_OUTCOME"
+              printf -- '- Private declaration audit: **%s**\n' "$AUDIT_OUTCOME"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

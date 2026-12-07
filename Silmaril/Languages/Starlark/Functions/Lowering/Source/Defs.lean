@@ -16,12 +16,13 @@ def Scratch (start : Nat) (binding : Binding) : Prop :=
 def ScratchFree (state : State) : Prop :=
   ∀ index, state.slots (temporary index) = none
 
-/-- Keep the entire heap, iterator stack and lexical slot map. Ignore only the
+/-- Keep the entire heap, iterator stack, report trace and lexical slot map. Ignore only the
 direct bindings of compiler scratch names at or above the given offset. -/
 structure StateMatch (start : Nat) (source target : State) : Prop where
   heap : source.heap = target.heap
   iterators : source.iterators = target.iterators
   slots : source.slots = target.slots
+  reports : source.reports = target.reports
   bindings : ∀ name, ¬ Scratch start name → source.bindings name = target.bindings name
 
 /-- The same successful value or error, with the exact state after scratch projection. -/
@@ -35,6 +36,7 @@ inductive AtomSafe : {α : Type} → Lists.Code α → Prop where
   | scalar (value : Starlark.Value) : AtomSafe (.scalar value)
   | builtin (id : Lists.Builtin) : AtomSafe (.builtin id)
   | string (text : String) : AtomSafe (.string text)
+  | bytes (payload : Array UInt8) : AtomSafe (.bytes payload)
   | predeclared (value : Starlark.Value) : AtomSafe (.read (.predeclared value))
   | bound {name : Binding} : ¬ Scratch 0 name → AtomSafe (.read (.bound name))
   | list {values : Lists.Code (List Lists.Value)} : AtomSafe values → AtomSafe (.list values)
@@ -74,7 +76,7 @@ abbrev EvaluatesMany (program : Program) (available : List DeclarationId) :=
   EvaluatesManyWith program available (coreClosureRuns program available) AtomSafe
 
 namespace Dispatches
-export DispatchesWith (reject builtin returned failed)
+export DispatchesUsing (reject builtin returned failed)
 end Dispatches
 
 namespace Applies

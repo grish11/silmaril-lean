@@ -137,11 +137,11 @@ theorem exec_index_writeback
     (indexRan : denoteExpr program available subscript selected = .ok index indexed)
     (read : readIndex target index indexed = .ok previous loaded)
     (rhsRan : denoteExpr program available rhs loaded = .ok value evaluated)
-    (operation : applyAugmented op previous value evaluated = .ok result updated) :
+    (operation : applyIndexedAugment target op previous value evaluated = .ok result updated) :
     Exec program available initial (.augmentIndexExpr op receiver subscript rhs) out ↔
       (Outcome.resume (writeIndex target index result updated) fun _ => pure .next) = out := by
   rw [Lowering.exec_augmentIndexExpr_iff_denoteExpr]
-  simp only [receiverRan, indexRan, read, rhsRan, operation, Outcome.resume]
+  simp only [receiverRan, indexRan, read, rhsRan, finishIndexAugment, operation, Outcome.resume]
 
 theorem exec_index_failed
     {op : AugmentedOp} {program : Program} {available : List DeclarationId}
@@ -151,7 +151,7 @@ theorem exec_index_failed
     (indexRan : denoteExpr program available subscript selected = .ok index indexed)
     (read : readIndex target index indexed = .ok previous loaded)
     (rhsRan : denoteExpr program available rhs loaded = .ok value evaluated)
-    (operation : applyAugmented op previous value evaluated = .ok result updated)
+    (operation : applyIndexedAugment target op previous value evaluated = .ok result updated)
     (write : writeIndex target index result updated = .error error failed) :
     failed = updated ∧ Exec program available initial (.augmentIndexExpr op receiver subscript rhs) (.error error updated) := by
   have same := writeIndex_failure target index result updated failed error write
@@ -166,7 +166,22 @@ theorem exec_name_writeback
     (rhsRan : denoteExpr program available rhs loaded = .ok value evaluated)
     (operation : applyAugmented op previous value evaluated = .ok result updated) :
     Exec program available initial (.augmentNameExpr op target rhs) (.ok .next (updated.write target result)) := by
+  have unselected : namedSetOperation true op previous value = none := by
+    unfold namedSetOperation
+    split
+    · exact nomatch operation
+    · exact nomatch operation
+    · exact nomatch operation
+    · exact nomatch operation
+    · rfl
+  have applied : applyNamedAugmented true op previous value evaluated = .ok result updated := by
+    cases op <;> try exact operation
+    case add =>
+      cases previous <;> try exact operation
+      case bytes =>
+        cases value <;> try exact operation
+        exact nomatch operation
   rw [Lowering.exec_augmentNameExpr_iff_denoteExpr]
-  simp only [read, rhsRan, operation, Outcome.resume]
+  simp only [read, rhsRan, finishNameAugment, Outcome.resume, unselected, applied]
 
 end Silmaril.Proofs.Languages.Starlark.Functions.AugmentedSequence

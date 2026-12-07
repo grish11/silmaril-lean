@@ -1813,7 +1813,7 @@ def lrA : Rule Nat Nat := ⟨1, 0, [⟨1, [1, 1]⟩, ⟨1, [1]⟩]⟩
 
 The suffix table of `[0]` gives the location `inl 1` three alternatives — `{inr 0}`,
 `{inr 0, inr 1}` and the empty set — and that of `[1]` gives it one, `{inr 1}`. Folded in the
-record's order from the identity: eleven thousand seven hundred and twenty-four transitions, and
+record's order from the identity: eleven thousand seven hundred and twenty-five transitions, and
 two obligation sets. Both targets matter: the first alone would leave three sets, the second alone
 one. -/
 
@@ -1822,7 +1822,7 @@ example : Obligation.leadSetsDp jstates lA2 (Sum.inl 1) [0]
 
 example : Obligation.leadSetsDp jstates lA2 (Sum.inl 1) [1] = [[Sum.inr 1]] := by decide
 
-example : rlobs jstates lA2 lr2 [] 11724 = some (true, true, true, true) := by decide
+example : rlobs jstates lA2 lr2 [] 11725 = some (true, true, true, true) := by decide
 
 example : rlsets jstates lA2 lr2 = [[Sum.inr 0, Sum.inr 1], [Sum.inr 1]] := by decide
 
@@ -1833,21 +1833,21 @@ example : Obligation.ruleSets jstates lA2 lr2 = [[Sum.inr 0, Sum.inr 1], [Sum.in
 
 /-! ### The next rule's bytes, untouched
 
-The same run with two symbols of the rule store below the record: the **same** count, and the
-trailer comes back. -/
+The same run with the halt mark and two symbols of the rule store below the record: the **same**
+count, and the trailer comes back. -/
 
-example : rlobs jstates lA2 lr2 [WSym.sep, WSym.tok Tok.l] 11724
+example : rlobs jstates lA2 lr2 [WSym.hmark, WSym.sep, WSym.tok Tok.l] 11725
     = some (true, true, true, true) := by decide
 
 /-! ### A declared target with an empty entry annihilates
 
 Reading `[1, 1]` from the location `inl 1` leads nowhere — the table's entry there is empty — so
 the fold has nothing to conjoin with and **no** obligation set survives, whatever the second
-target offers: twelve thousand nine hundred and thirteen transitions and an empty answer. -/
+target offers: twelve thousand nine hundred and fourteen transitions and an empty answer. -/
 
 example : Obligation.leadSetsDp jstates lA2 (Sum.inl 1) [1, 1] = [] := by decide
 
-example : rlobs jstates lA2 lrA [] 12913 = some (true, true, true, true) := by decide
+example : rlobs jstates lA2 lrA [] 12914 = some (true, true, true, true) := by decide
 
 example : rlsets jstates lA2 lrA = [] := by decide
 
@@ -1855,11 +1855,11 @@ example : Obligation.ruleSets jstates lA2 lrA = [] := by decide
 
 /-! ### Zero targets
 
-The count is spent before any target is read: a hundred and fifty-one transitions — the frame dug
+The count is spent before any target is read: a hundred and fifty-two transitions — the frame dug
 and handed back — and the carried identity comes out, which is `Obligation.joinStart`: the one
 empty obligation set, so a rule with no targets proposes exactly one edge. -/
 
-example : rlobs jstates lA2 lr0 [] 151 = some (true, true, true, true) := by decide
+example : rlobs jstates lA2 lr0 [] 152 = some (true, true, true, true) := by decide
 
 example : rlsets jstates lA2 lr0 = [[]] := by decide
 
@@ -1873,8 +1873,1011 @@ One iteration per target, each charged at the record's own caps, then the count 
 
 example : targetLoopStepBound 11 57 4 = 178 := by decide
 
-example : targetLoopHaltBound 11 57 4 = 153 := by decide
+example : targetLoopHaltBound 11 57 4 = 154 := by decide
 
 example : ruleSliceAccBound 11 57 8 2 3 6 = 219 := by decide
 
+/-! ## The candidate records one rule proposes
+
+The loop leaves a rule's obligation sets as masks; the serializer writes them out as the round's
+own candidate edge records. What follows the record is what decides: the halt mark, or the end of
+the frame, halts the loop exactly as above, and anything else — the next rule's first byte, or the
+driver's own mark — asks for the records. -/
+
+/-- Two targets whose fold leaves one set holding **both** tags of index 1. -/
+def lrM : Rule Nat Nat := ⟨1, 0, [⟨1, []⟩, ⟨1, [1]⟩]⟩
+
+/-- The entry: the record, the declaration records, the frozen edge store, the serialized
+identity accumulator — and, at the head of what follows the record, the driver's own mark, which
+is simply not the halt mark. -/
+def xcentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (r : Rule Nat Nat)
+    (trailer : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .lp0 wStart (wska [] [] (storeSyms [maskToks (maskFor sts [])]) []
+    (stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+      :: ((encRule r).map WSym.tok ++ WSym.pmark :: trailer))) [] [] [] [] [])
+
+/-- The edges the machine should have written: one a mask, with the source tagged as a control
+state, the symbol the rule pops, and the declarations the mask selects. -/
+def xcexp (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (r : Rule Nat Nat) :
+    List (Edge (Nat ⊕ Nat) Nat) :=
+  candEdges sts r.source r.pop (rlexp sts A r)
+
+/-- What we observe where the serializer hands over to the driver: the candidate store on the
+store stack, the record back with its count exhausted, the declaration records and the frozen
+edge store in the frame, the mark and the trailer untouched, and every borrowed stack empty. -/
+def xcobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (r : Rule Nat Nat)
+    (trailer : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (xcentry sts A r trailer)).map fun c =>
+    (c.l == some WLbl.dr0, c.stk WStk.str == edgeStore (xcexp sts A r),
+      c.stk WStk.cand == stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+        :: ((encNat r.source ++ encNat r.pop).map WSym.tok
+          ++ (WSym.tok Tok.s :: WSym.pmark :: trailer))),
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### Multiple masks, and the round's own candidates
+
+The rule with two targets leaves two obligation sets, so the machine writes **two** records —
+`⟨inl 1, 0, {inr 0, inr 1}⟩` and `⟨inl 1, 0, {inr 1}⟩` — in eleven thousand eight hundred and
+eighty-three transitions. Those are exactly the edges `Saturation.satCandidates` proposes for that
+rule, member for member: the original enumeration repeats one of them, which is why membership,
+not list equality, is what the theorem states. -/
+
+example : xcobs jstates lA2 lr2 [] 11883 = some (true, true, true, true) := by decide
+
+example : xcexp jstates lA2 lr2
+    = [⟨Sum.inl 1, 0, [Sum.inr 0, Sum.inr 1]⟩, ⟨Sum.inl 1, 0, [Sum.inr 1]⟩] := by decide
+
+example : ((xcexp jstates lA2 lr2).all
+      (fun e => e ∈ Saturation.satCandidates jstates ⟨[lr2]⟩ lA2))
+    && ((Saturation.satCandidates jstates ⟨[lr2]⟩ lA2).all
+      (fun e => e ∈ xcexp jstates lA2 lr2)) := by decide
+
+/-! ### The next rule's bytes, untouched
+
+The same run with two symbols below the serializer's mark: the **same** count, and the trailer
+comes back. -/
+
+example : xcobs jstates lA2 lr2 [WSym.sep, WSym.tok Tok.l] 11883
+    = some (true, true, true, true) := by decide
+
+/-! ### The empty obligation set is a record; no obligation set is no record
+
+A rule with no targets proposes exactly one edge, whose obligation list is **empty** — one record,
+with a zero target count — in two hundred and twenty-four transitions. A rule one of whose
+declared targets has an empty suffix entry proposes **none**: the fold is annihilated, so the
+store the machine leaves is empty. The two are different, and the records show it. -/
+
+example : xcobs jstates lA2 lr0 [] 224 = some (true, true, true, true) := by decide
+
+example : xcexp jstates lA2 lr0 = [⟨Sum.inl 1, 0, []⟩] := by decide
+
+example : edgeStore (xcexp jstates lA2 lr0)
+    = (encEdge ⟨Sum.inl 1, 0, []⟩).map WSym.tok ++ [WSym.sep] := by decide
+
+example : xcobs jstates lA2 lrA [] 12930 = some (true, true, true, true) := by decide
+
+example : xcexp jstates lA2 lrA = [] := by decide
+
+example : edgeStore (xcexp jstates lA2 lrA) = [] := by decide
+
+/-! ### Mixed tags at the same index
+
+`jstates` declares both the control root of index 1 and the auxiliary state of index 1. A rule
+whose fold selects **both** writes them both into one record, in declaration order, and the
+encoding keeps them apart — `encState`'s tag is the first token of each. -/
+
+example : xcobs jstates lA2 lrM [] 7095 = some (true, true, true, true) := by decide
+
+example : xcexp jstates lA2 lrM = [⟨Sum.inl 1, 0, [Sum.inl 1, Sum.inr 1]⟩] := by decide
+
+example : encState (Sum.inl 1) ≠ encState (Sum.inr 1) := by decide
+
+example : ((xcexp jstates lA2 lrM).all
+      (fun e => e ∈ Saturation.satCandidates jstates ⟨[lrM]⟩ lA2))
+    && ((Saturation.satCandidates jstates ⟨[lrM]⟩ lA2).all
+      (fun e => e ∈ xcexp jstates lA2 lrM)) := by decide
+
+/-! ### The charges -/
+
+example : candSetupBound 11 57 4 = 85 := by decide
+
+example : candStepBound 11 3 4 = 75 := by decide
+
+example : candFinishBound 4 9 = 17 := by decide
+
+/-! ## The counted rule list, driven, and one whole round
+
+The same machine, one level up: a whole system's rules run in turn against **one** frozen edge
+store, with the records each rule proposes prepended to an accumulator the frame carries, and then
+— when the round's mark says so — those records handed to the union loop that builds the round's
+table. The input is the canonical counted encoding — `Encode.encListWith Encode.encRule` — with
+nothing between one rule's bytes and the next: what ends a rule is its own target count.
+
+The driver's entry keeps a **second copy** of the list, below everything it touches, so what comes
+back is a canonically encoded rule list and a further round needs no fresh copy. -/
+
+/-- A rule with one target, whose single obligation set is also one of `lr2`'s: two different
+rules of the same system proposing the **same** candidate edge. -/
+def lrB : Rule Nat Nat := ⟨1, 0, [⟨1, [1]⟩]⟩
+
+/-- A rule popping a symbol **no** edge of `lA2` carries, with one target reading `[0]`: its
+candidates are decided entirely by what the table says about reading `0` from `inl 1`, which is
+what a round changes. -/
+def lrE : Rule Nat Nat := ⟨1, 2, [⟨1, [0]⟩]⟩
+
+/-- The entry: the declaration records, the frozen edge store, and the canonically encoded counted
+rule list, with the mark that says what to do when the list is spent at the head of what follows
+it and a trailer below that. The store stack is empty — the accumulator starts empty, and each
+rule's own identity accumulator is written by the machine. -/
+def rdentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat)
+    (mk : WSym) (trailer : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .dv0 wStart (wska [] [] [] []
+    (stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+      :: ((encListWith encRule sys.rules).map WSym.tok ++ WSym.ssep :: mk :: trailer)))
+    [] [] [] [] [])
+
+/-- The records the driver should leave: each rule's own, in the order the turns write them. -/
+def rdexp (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat) :
+    List (Edge (Nat ⊕ Nat) Nat) :=
+  sys.rules.reverse.flatMap fun r => xcexp sts A r
+
+/-- What we observe at the halt: the candidate store on the store stack, the declaration records
+and the frozen edge store back in the frame with the list's count exhausted, the **kept rule
+list** below them, the trailer untouched, and every borrowed stack empty. -/
+def rdobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat)
+    (mk : WSym) (trailer : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (rdentry sts A sys mk trailer)).map fun c =>
+    (c.l.isNone, c.stk WStk.str == edgeStore (rdexp sts A sys),
+      c.stk WStk.cand == stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+        :: (WSym.tok Tok.s :: mk :: ((encListWith encRule sys.rules).map WSym.tok
+          ++ WSym.ssep :: trailer))),
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-- The table a whole round should leave: the round's candidates inserted, one record at a time,
+into the table its own snapshot initialized. -/
+def rndexp (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat) :
+    List (Edge (Nat ⊕ Nat) Nat) :=
+  insertAll (rdexp sts A sys) A.edges
+
+/-- What we observe where the round hands over: the new table on the store stack, and in the
+frame the declaration records, the **canonically encoded rule list** and the trailer — the next
+round's entry with the table region missing. -/
+def rndobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat)
+    (trailer : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (rdentry sts A sys WSym.xmark trailer)).map fun c =>
+    (c.l == some WLbl.over, c.stk WStk.str == edgeStore (rndexp sts A sys),
+      c.stk WStk.cand == WSym.imark :: (stateStore sts ++ WSym.ssep
+        :: ((encListWith encRule sys.rules).map WSym.tok
+          ++ WSym.ssep :: WSym.xmark :: trailer)),
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### An empty list
+
+The count is spent before any rule is read: a hundred and sixty-seven transitions — the frame dug,
+the count moved and kept, and the frame handed back — and an **empty** candidate store. A system
+with no rules proposes nothing, which is not the same as a rule that proposes the empty obligation
+set. -/
+
+example : rdobs jstates lA2 ⟨[]⟩ WSym.hmark [] 167 = some (true, true, true, true) := by decide
+
+example : rdexp jstates lA2 ⟨[]⟩ = [] := by decide
+
+example : Saturation.satCandidates jstates ⟨[]⟩ lA2 = [] := by decide
+
+/-! ### Two rules, each with something to say
+
+`lr0` proposes one edge with an empty obligation list; `lr2` proposes two, whose obligation lists
+are `{inr 0, inr 1}` and `{inr 1}`. Run as one system — one counted list, no separator between the
+records — the driver writes all three, in the order the turns take them: the last rule first.
+Twelve thousand eight hundred and nine transitions. -/
+
+example : rdobs jstates lA2 ⟨[lr0, lr2]⟩ WSym.hmark [] 12809
+    = some (true, true, true, true) := by decide
+
+example : rdexp jstates lA2 ⟨[lr0, lr2]⟩
+    = [⟨Sum.inl 1, 0, [Sum.inr 0, Sum.inr 1]⟩, ⟨Sum.inl 1, 0, [Sum.inr 1]⟩,
+       ⟨Sum.inl 1, 0, []⟩] := by decide
+
+/-- **And those are the round's candidates for the system**, member for member. -/
+example : ((rdexp jstates lA2 ⟨[lr0, lr2]⟩).all
+      (fun e => e ∈ Saturation.satCandidates jstates ⟨[lr0, lr2]⟩ lA2))
+    && ((Saturation.satCandidates jstates ⟨[lr0, lr2]⟩ lA2).all
+      (fun e => e ∈ rdexp jstates lA2 ⟨[lr0, lr2]⟩)) := by decide
+
+/-- The machine's store is not the enumeration's **list**: the turns write the last rule first,
+which is why the theorem is stated member for member. -/
+example : rdexp jstates lA2 ⟨[lr0, lr2]⟩ ≠ Saturation.satCandidates jstates ⟨[lr0, lr2]⟩ lA2 := by
+  decide
+
+/-! ### Duplicate candidates across rules
+
+Two rules can propose the **same** edge. The driver keeps both records — suppressing duplicates is
+the union's business, not the driver's — and the store still has exactly the round's members: a
+thousand and seventeen transitions. -/
+
+example : rdobs jstates lA2 ⟨[lr0, lr0]⟩ WSym.hmark [] 1017
+    = some (true, true, true, true) := by decide
+
+example : rdexp jstates lA2 ⟨[lr0, lr0]⟩
+    = [⟨Sum.inl 1, 0, []⟩, ⟨Sum.inl 1, 0, []⟩] := by decide
+
+example : ((rdexp jstates lA2 ⟨[lr0, lr0]⟩).all
+      (fun e => e ∈ Saturation.satCandidates jstates ⟨[lr0, lr0]⟩ lA2))
+    && ((Saturation.satCandidates jstates ⟨[lr0, lr0]⟩ lA2).all
+      (fun e => e ∈ rdexp jstates lA2 ⟨[lr0, lr0]⟩)) := by decide
+
+/-! ### The kept list, and the trailer
+
+The run above carries the rule list back canonically encoded and the trailer untouched, which the
+observation checks. The same system with two symbols below the list costs the same. -/
+
+example : rdobs jstates lA2 ⟨[lr0, lr0]⟩ WSym.hmark [WSym.sep, WSym.ssep] 1017
+    = some (true, true, true, true) := by decide
+
+/-! ## One whole round, from the list to the table
+
+With the round's mark at the head of what the driver carries, the finish hands the records and the
+snapshot to the union loop instead of halting: the candidates go onto the candidate stack in
+order, the snapshot becomes the mutable table, and the declarations, the kept list and the trailer
+ride below the loop's stop mark. -/
+
+/-! ### An empty list, and an unchanged table
+
+No candidates, so the round's table is the snapshot itself: a hundred and seventy-five
+transitions. -/
+
+example : rndobs jstates lA2 ⟨[]⟩ [] 175 = some (true, true, true, true) := by decide
+
+example : rndexp jstates lA2 ⟨[]⟩ = lA2.edges := by decide
+
+/-! ### Duplicate candidates, inserted once
+
+`⟨[lr0, lr0]⟩` proposes `⟨inl 1, 0, ∅⟩` twice, and that edge is **already** in the snapshot: the
+round's table is the snapshot, unchanged, in a thousand two hundred and sixty-nine transitions.
+The second iteration reads the table the first one changed, which is why the records collapse. -/
+
+example : rndobs jstates lA2 ⟨[lr0, lr0]⟩ [] 1269 = some (true, true, true, true) := by decide
+
+example : rndexp jstates lA2 ⟨[lr0, lr0]⟩ = lA2.edges := by decide
+
+/-! ### A genuinely new edge
+
+`lr2`'s second obligation set is `{inr 1}`, and `⟨inl 1, 0, {inr 1}⟩` is **not** in the snapshot:
+the round's table has seven edges where the snapshot had six, it is duplicate-free, and it is
+exactly `Saturation.satStep`'s edge set — member for member — in thirteen thousand four hundred
+and eighteen transitions. -/
+
+example : rndobs jstates lA2 ⟨[lr0, lr2]⟩ [] 13418 = some (true, true, true, true) := by decide
+
+example : (⟨Sum.inl 1, 0, [Sum.inr 1]⟩ : Edge (Nat ⊕ Nat) Nat) ∉ lA2.edges := by decide
+
+example : (⟨Sum.inl 1, 0, [Sum.inr 1]⟩ : Edge (Nat ⊕ Nat) Nat)
+    ∈ rndexp jstates lA2 ⟨[lr0, lr2]⟩ := by decide
+
+example : (rndexp jstates lA2 ⟨[lr0, lr2]⟩).length = 7 ∧ lA2.edges.length = 6 := by decide
+
+example : (rndexp jstates lA2 ⟨[lr0, lr2]⟩).Nodup := by decide
+
+/-- **And the round's table is `Saturation.satStep`'s edge set**, member for member. -/
+example : ((rndexp jstates lA2 ⟨[lr0, lr2]⟩).all
+      (fun e => e ∈ (Saturation.satStep jstates ⟨[lr0, lr2]⟩ lA2).edges))
+    && ((Saturation.satStep jstates ⟨[lr0, lr2]⟩ lA2).edges.all
+      (fun e => e ∈ rndexp jstates lA2 ⟨[lr0, lr2]⟩)) := by decide
+
+/-! ### The trailer, untouched
+
+The same round with two symbols below the kept list: the **same** count, and the trailer comes
+back below the round's mark, where the next round's entry reads it. -/
+
+example : rndobs jstates lA2 ⟨[lr0, lr2]⟩ [WSym.sep, WSym.ssep] 13418
+    = some (true, true, true, true) := by decide
+
+/-! ### The snapshot is frozen: what a second round would add
+
+Generation reads the **snapshot**, not the table the round is building. `lrE` pops a symbol no
+edge of `lA2` carries and reads `[0]` from `inl 1`, so its candidates are decided entirely by what
+the table says about that — and `lr2` adds `⟨inl 1, 0, {inr 1}⟩` to it in the round above.
+
+Against the snapshot, `lrE` proposes three edges; against the table **after** one round it
+proposes a fourth, `⟨inl 1, 2, {inr 1}⟩`, which is in neither the snapshot nor the first round's
+candidates. One round is one generation against one frozen table: that fourth edge is what a
+second round is for, and nothing above claims it. -/
+
+example : Saturation.satCandidates jstates ⟨[lrE]⟩ lA2
+    = [⟨Sum.inl 1, 2, [Sum.inr 0]⟩, ⟨Sum.inl 1, 2, [Sum.inr 0, Sum.inr 1]⟩,
+       ⟨Sum.inl 1, 2, []⟩] := by decide
+
+example : (⟨Sum.inl 1, 2, [Sum.inr 1]⟩ : Edge (Nat ⊕ Nat) Nat)
+    ∈ Saturation.satCandidates jstates ⟨[lrE]⟩ (Saturation.satStep jstates ⟨[lr2]⟩ lA2) := by
+  decide
+
+example : (⟨Sum.inl 1, 2, [Sum.inr 1]⟩ : Edge (Nat ⊕ Nat) Nat)
+    ∉ Saturation.satCandidates jstates ⟨[lrE]⟩ lA2 := by decide
+
+example : (⟨Sum.inl 1, 2, [Sum.inr 1]⟩ : Edge (Nat ⊕ Nat) Nat)
+    ∉ (Saturation.satStep jstates ⟨[lr2]⟩ lA2).edges := by decide
+
+/-! ### The charges
+
+The entry — which also writes the kept copy — then one turn a rule, the list found spent, the
+round's transfer, and the union. -/
+
+example : ruleListSetupBound 11 57 20 2 = 132 := by decide
+
+example : ruleListStepBound 11 57 20 2 9 4 = 219 := by decide
+
+example : ruleListDigBound 9 18 = 41 := by decide
+
+example : ruleListHaltBound 11 57 18 = 96 := by decide
+
+example : roundTransferBound 11 57 18 20 = 141 := by decide
+
+/-! ## The bounded iteration, round after round
+
+With the round's table carried back into the frame and a count carried below the round's mark,
+the machine runs **exactly** as many rounds as that count holds. Each round reads the table the
+previous one left — from the frame, as its own frozen snapshot — so what the iteration computes is
+`Saturation.saturate`.
+
+The count is supplied encoded, as data: these runs claim the rounds they are given, nothing
+more. -/
+
+/-- A rule popping a symbol `lA2` **does** carry, with no targets: it proposes one edge that the
+snapshot lacks, and that edge is what the next round's lead sets can use. -/
+def lrP : Rule Nat Nat := ⟨1, 1, []⟩
+
+/-- And a rule popping a symbol no edge carries, reading that same letter: in the first round it
+sees only `lA2`'s own `⟨inl 1, 1, {inr 1}⟩`, and in the second it also sees what `lrP` added. -/
+def lrQ : Rule Nat Nat := ⟨1, 2, [⟨1, [1]⟩]⟩
+
+/-- The entry: the input table on the store stack, and in the frame the declaration records, the
+system's canonically encoded rule list, the round's mark, the carried count and the trailer. -/
+def itentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat)
+    (k : Nat) (trailer : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .it0 wStart (wsk [] [] (edgeStore A.edges) []
+    (iterFrame sts sys ((encNat k).map WSym.tok) trailer) [])
+
+/-- The table the machine should hold after `k` rounds: each round's candidates inserted, one
+record at a time, into the table the round read. -/
+def ittbl (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat) :
+    Nat → Automaton (Nat ⊕ Nat) Nat
+  | 0 => A
+  | k + 1 =>
+      ⟨insertAll (rdexp sts (ittbl sts A sys k) sys) (ittbl sts A sys k).edges, A.final⟩
+
+/-- What we observe at the halt: the last round's table on the store stack, and the frame — the
+declarations, the one encoded rule list, the round's mark, the spent count and the trailer —
+handed back exactly as it came. -/
+def itobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat)
+    (k : Nat) (trailer : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (itentry sts A sys k trailer)).map fun c =>
+    (c.l.isNone, c.stk WStk.str == edgeStore (ittbl sts A sys k).edges,
+      c.stk WStk.cand == iterFrame sts sys ((encNat 0).map WSym.tok) trailer,
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### Zero fuel: no round
+
+The count is found spent before anything is read: seventy-nine transitions — the frame dug and
+handed back — and the table is the input's, untouched. Zero rounds is `Saturation.saturate … 0`,
+which is the automaton itself. -/
+
+example : itobs jstates lA2 ⟨[lr0, lr2]⟩ 0 [] 79 = some (true, true, true, true) := by decide
+
+example : (ittbl jstates lA2 ⟨[lr0, lr2]⟩ 0).edges = lA2.edges := by decide
+
+example : (Saturation.saturate jstates ⟨[lr0, lr2]⟩ lA2 0).edges = lA2.edges := by decide
+
+/-! ### One round
+
+The same system for one round: thirteen thousand six hundred and ninety-three transitions, and
+the table the single round leaves — `Saturation.saturate … 1`, member for member. -/
+
+example : itobs jstates lA2 ⟨[lr0, lr2]⟩ 1 [] 13693 = some (true, true, true, true) := by decide
+
+example : ((ittbl jstates lA2 ⟨[lr0, lr2]⟩ 1).edges.all
+      (fun e => e ∈ (Saturation.saturate jstates ⟨[lr0, lr2]⟩ lA2 1).edges))
+    && ((Saturation.saturate jstates ⟨[lr0, lr2]⟩ lA2 1).edges.all
+      (fun e => e ∈ (ittbl jstates lA2 ⟨[lr0, lr2]⟩ 1).edges)) := by decide
+
+/-! ### Two rounds, and the edge the first must not see
+
+`lrP` proposes `⟨inl 1, 1, ∅⟩`, which `lA2` lacks. `lrQ` reads that same letter from `inl 1`, so
+its candidates depend on what the table says about it — and in the **first** round the table is
+the frozen snapshot, where the only such edge is `⟨inl 1, 1, {inr 1}⟩`. So the first round
+proposes `⟨inl 1, 2, {inr 1}⟩` and **not** `⟨inl 1, 2, ∅⟩`; the second round, reading the table
+the first one left, proposes it.
+
+One round: seven thousand and nine transitions. Two: fifteen thousand three hundred and
+sixty-six — and the delayed edge is there. -/
+
+example : itobs jstates lA2 ⟨[lrP, lrQ]⟩ 1 [] 7009 = some (true, true, true, true) := by decide
+
+example : itobs jstates lA2 ⟨[lrP, lrQ]⟩ 2 [] 15366 = some (true, true, true, true) := by decide
+
+/-- The delayed edge is **not** in the machine's table after one round, -/
+example : (⟨Sum.inl 1, 2, []⟩ : Edge (Nat ⊕ Nat) Nat)
+    ∉ (ittbl jstates lA2 ⟨[lrP, lrQ]⟩ 1).edges := by decide
+
+/-- and it **is** there after two. -/
+example : (⟨Sum.inl 1, 2, []⟩ : Edge (Nat ⊕ Nat) Nat)
+    ∈ (ittbl jstates lA2 ⟨[lrP, lrQ]⟩ 2).edges := by decide
+
+/-- Which is exactly what the semantics says: the snapshot's own round proposes it in round two,
+not in round one. -/
+example : (⟨Sum.inl 1, 2, []⟩ : Edge (Nat ⊕ Nat) Nat)
+    ∉ (Saturation.saturate jstates ⟨[lrP, lrQ]⟩ lA2 1).edges := by decide
+
+example : (⟨Sum.inl 1, 2, []⟩ : Edge (Nat ⊕ Nat) Nat)
+    ∈ (Saturation.saturate jstates ⟨[lrP, lrQ]⟩ lA2 2).edges := by decide
+
+/-- And the machine's two-round table is `Saturation.saturate … 2`, member for member. -/
+example : ((ittbl jstates lA2 ⟨[lrP, lrQ]⟩ 2).edges.all
+      (fun e => e ∈ (Saturation.saturate jstates ⟨[lrP, lrQ]⟩ lA2 2).edges))
+    && ((Saturation.saturate jstates ⟨[lrP, lrQ]⟩ lA2 2).edges.all
+      (fun e => e ∈ (ittbl jstates lA2 ⟨[lrP, lrQ]⟩ 2).edges)) := by decide
+
+example : (ittbl jstates lA2 ⟨[lrP, lrQ]⟩ 2).edges.Nodup := by decide
+
+/-! ### The trailer, untouched
+
+The same one-round run with two symbols below the carried count: the **same** count, and the
+trailer comes back where the next round's entry reads it. -/
+
+example : itobs jstates lA2 ⟨[lrP, lrQ]⟩ 1 [WSym.sep, WSym.ssep] 7009
+    = some (true, true, true, true) := by decide
+
+/-! ### The charges
+
+One dig, one rebuild, one whole round and the union loop's own dispatch per unit of the carried
+count, then the count found spent. -/
+
+example : iterDigBound 11 20 = 35 := by decide
+
+example : iterStepBound 11 20 57 = 152 := by decide
+
+example : iterStopBound 11 20 = 36 := by decide
+
+example : satIterBound 11 20 57 14000 2 = 28447 := by decide
+
+/-! ## The fuel, computed on the machine
+
+The saturation loop reads its round count off the frame. These runs **compute** that count from
+the canonical data the instance carries — the declaration records and the encoded letter records —
+and hand it to the loop: the declarations and the letters are counted off their own records, the
+accumulator is doubled once a declaration, and two multiplication loops finish the product
+`|states| · (|letters| · 2 ^ |states|)`, which is
+`Saturation.satClosed_saturate_of_le`'s own round bound.
+
+The letter scope is a **canonical counted letter region** (`letterStore`), part of the prepared
+query data, handed back below everything the rounds touch. Reading it out of a raw query is the
+validator's job and is not done here. -/
+
+/-- One declared state, so the exponential factor is two. -/
+def fstates : List (Nat ⊕ Nat) := [Sum.inr 0]
+
+/-- An empty table: everything the rounds hold, they derived. -/
+def faut : Automaton (Nat ⊕ Nat) Nat := { edges := [], final := [Sum.inr 0] }
+
+/-- One rule with no targets: it proposes one edge, with an empty obligation list. -/
+def fsys : System Nat Nat := ⟨[⟨0, 0, []⟩]⟩
+
+/-- The entry: the prepared canonical query regions, and **no fuel**. -/
+def fqentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat)
+    (letters : List Nat) (trailer : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .fg0 wStart (wska [] [] [] [] (genFrame sts sys A letters trailer) [] [] [] [] [])
+
+/-- The count the generator should write. -/
+def gfuel (sts : List (Nat ⊕ Nat)) (letters : List Nat) : Nat :=
+  sts.length * (letters.length * 2 ^ sts.length)
+
+/-- What we observe where the generator hands over: the count written where the saturation loop
+reads it, the snapshot on the store stack, the letter records back below the count. -/
+def fgobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat)
+    (letters : List Nat) (trailer : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (fqentry sts A sys letters trailer)).map fun c =>
+    (c.l == some WLbl.it0, c.stk WStk.str == edgeStore A.edges,
+      c.stk WStk.cand == iterFrame sts sys ((encNat (gfuel sts letters)).map WSym.tok)
+        (letterStore letters ++ WSym.ssep :: trailer),
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-- And what we observe at the halt: the saturated store on the store stack, the frame with the
+count spent. -/
+def fqobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat)
+    (letters : List Nat) (trailer : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (fqentry sts A sys letters trailer)).map fun c =>
+    (c.l.isNone,
+      c.stk WStk.str == edgeStore (ittbl sts A sys (gfuel sts letters)).edges,
+      c.stk WStk.cand == iterFrame sts sys ((encNat 0).map WSym.tok)
+        (letterStore letters ++ WSym.ssep :: trailer),
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### An empty factor
+
+No letters: the first multiplication copies nothing, the second multiplies zero, and the count the
+generator writes is **zero** — fifty-four transitions, and the loop that follows runs no round at
+all. The doubling still happened: `2 ^ 1` is on the accumulator when the letter count is found
+spent. -/
+
+example : gfuel fstates [] = 0 := by decide
+
+example : fgobs fstates faut fsys [] [] 54 = some (true, true, true, true) := by decide
+
+example : fqobs fstates faut fsys [] [] 79 = some (true, true, true, true) := by decide
+
+/-- No **declarations** is the other empty factor: nothing to double and nothing to multiply
+by — forty-two transitions to a zero count. -/
+example : gfuel [] [0] = 0 := by decide
+
+example : fgobs [] faut fsys [0] [] 42 = some (true, true, true, true) := by decide
+
+example : fqobs [] faut fsys [0] [] 61 = some (true, true, true, true) := by decide
+
+/-! ### A nontrivial factor
+
+One declaration and one letter: the doubling gives `2`, the first multiplication `1 · 2`, the
+second `1 · (1 · 2)` — a count of **two**, written in seventy-three transitions. The loop then runs
+two rounds on an **empty** table: the first derives `⟨inl 0, 0, ∅⟩`, the second adds nothing, and
+six hundred and thirteen transitions after the start the store is saturated. -/
+
+example : gfuel fstates [0] = 2 := by decide
+
+example : fgobs fstates faut fsys [0] [] 73 = some (true, true, true, true) := by decide
+
+example : fqobs fstates faut fsys [0] [] 613 = some (true, true, true, true) := by decide
+
+example : (ittbl fstates faut fsys 2).edges = [⟨Sum.inl 0, 0, []⟩] := by decide
+
+/-- And that store is `Saturation.saturate` at the generated count, member for member. -/
+example : ((ittbl fstates faut fsys (gfuel fstates [0])).edges.all
+      (fun e => e ∈ (Saturation.saturate fstates fsys faut (gfuel fstates [0])).edges))
+    && ((Saturation.saturate fstates fsys faut (gfuel fstates [0])).edges.all
+      (fun e => e ∈ (ittbl fstates faut fsys (gfuel fstates [0])).edges)) := by decide
+
+/-- A further round would add nothing: the count was sufficient, and no stability test was
+run. -/
+example : ((Saturation.satStep fstates fsys
+      (Saturation.saturate fstates fsys faut (gfuel fstates [0]))).edges.all
+    (fun e => e ∈ (Saturation.saturate fstates fsys faut (gfuel fstates [0])).edges)) := by
+  decide
+
+/-! ### The trailer, untouched
+
+The same query with two symbols below the letter records: the **same** count, and the trailer
+comes back. -/
+
+example : fqobs fstates faut fsys [0] [WSym.sep, WSym.ssep] 613
+    = some (true, true, true, true) := by decide
+
+/-! ### The charges
+
+The digs, the doubling, the two multiplications, and the frame built with the count in it. -/
+
+example : fuelDigBound 11 57 20 9 = 101 := by decide
+
+example : fuelDoubleBound 3 = 34 := by decide
+
+example : fuelMulBound 8 2 = 39 := by decide
+
+example : fuelFrameBound 11 57 20 9 48 = 155 := by decide
+
+example : fuelGenBound 4 0 6 3 1 1 = 85 := by decide
+
+/-! ## The acceptance decision
+
+After saturation, a query is one question: reading the initial stack word from the initial control
+state, is some obligation set **entirely final**? The suffix table holds those sets as masks, one
+slot per declaration; these runs decide the slot.
+
+Nothing is handed to the machine as a mask or an answer: the final mask is written by the same
+writer the edge machinery uses, from the **final-state declarations**, and the answer is the token
+the machine halts with on the key stack — `s` accepted, `u` rejected. -/
+
+/-- Two declarations, of which the first is final. -/
+def astates : List (Nat ⊕ Nat) := [Sum.inr 0, Sum.inr 1]
+
+/-- The final-state declarations, canonically encoded like any other. -/
+def afinals : List (Nat ⊕ Nat) := [Sum.inr 0]
+
+/-- The entry: the final-state declarations on the store stack, the declaration records and the
+acceptance mark on the frame, and below them the initial state's obligation entry and a
+trailer. -/
+def acentry (sts finals : List (Nat ⊕ Nat)) (ms : List (List Bool)) (trailer : List WSym) :
+    TM2.Cfg wAlph WLbl WSt :=
+  wcfg .c0 wStart (wska [] [] (stateStore finals) []
+    (stateStore sts ++ WSym.ssep :: WSym.ymark
+      :: (storeSyms (ms.map maskToks) ++ WSym.ssep :: trailer)) [] [] [] [] [])
+
+/-- What we observe at the halt: the answer on the key stack, the final-state declarations and
+the trailer preserved, and every borrowed stack empty. -/
+def acobs (sts finals : List (Nat ⊕ Nat)) (ms : List (List Bool)) (trailer : List WSym)
+    (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (acentry sts finals ms trailer)).map fun c =>
+    (c.l.isNone,
+      c.stk WStk.key == [bitSym (decide (∃ m ∈ ms, ∀ q ∈ maskOf sts m, q ∈ finals))],
+      c.stk WStk.cand == trailer && c.stk WStk.str == stateStore finals,
+      c.stk WStk.kbk == [] && c.stk WStk.sbk == [] && c.stk WStk.cbk == []
+        && c.stk WStk.out == [] && c.stk WStk.obk == [] && c.stk WStk.npre == []
+        && c.stk WStk.pbk == [])
+
+/-! ### Accepted, and rejected
+
+One obligation set holding only the final declaration is accepted in ninety-five transitions; one
+holding the non-final declaration is rejected in ninety-nine — the extra steps are the final mask
+being put back for a next set that is not there. -/
+
+example : acobs astates afinals [maskFor astates [Sum.inr 0]] [] 95
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 95 (acentry astates afinals [maskFor astates [Sum.inr 0]] [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.s] := by decide
+
+example : acobs astates afinals [maskFor astates [Sum.inr 1]] [] 99
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 99 (acentry astates afinals [maskFor astates [Sum.inr 1]] [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.u] := by decide
+
+/-! ### An empty obligation set, against no entry at all
+
+The empty obligation set has no set bits, so nothing is required of it: **accepted**. An entry
+with no sets at all is **rejected**. That distinction is the whole difference between "one
+choice, demanding nothing" and "no choices", and the machine makes it. -/
+
+example : acobs astates afinals [maskFor astates []] [] 95
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 95 (acentry astates afinals [maskFor astates []] [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.s] := by decide
+
+example : acobs astates afinals [] [] 93 = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 93 (acentry astates afinals [] [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.u] := by decide
+
+/-- And a second set is tried when the first fails: rejected, then accepted. -/
+example : acobs astates afinals [maskFor astates [Sum.inr 1], maskFor astates []] [] 101
+    = some (true, true, true, true) := by decide
+
+/-! ### The empty word
+
+Reading nothing from a state leaves that state itself as the only obligation, so the empty word is
+accepted exactly when the state is final — and that is what the slot the pass decides says. -/
+
+example : Obligation.leadSetsDp astates ⟨[], afinals⟩ (Sum.inr 0) ([] : List Nat)
+    = [[Sum.inr 0]] := by decide
+
+example : acobs astates afinals [maskFor astates [Sum.inr 0]] [] 95
+    = some (true, true, true, true) := by decide
+
+/-! ### The trailer, untouched
+
+The same decision with two symbols below the entry: the **same** count, and the trailer comes
+back. -/
+
+example : acobs astates afinals [maskFor astates [Sum.inr 0]] [WSym.sep, WSym.ssep] 95
+    = some (true, true, true, true) := by decide
+
+/-! ### A query whose answer saturation decides
+
+`lA2` reading the letter `1` from the control root `inl 1` leads to `{inr 1}`, which is not final:
+**rejected**. One round of the system `⟨[lrP]⟩` adds `⟨inl 1, 1, ∅⟩`, so the same reading also
+leads to the **empty** obligation set — and the same pass, on the slot of the saturated table,
+**accepts**. The answer is a fact about the table saturation produced, not about the query's
+syntax. -/
+
+example : Saturation.acceptsCheck lA2 (Sum.inl 1) [1] = false := by decide
+
+example : Saturation.acceptsCheck (Saturation.satStep jstates ⟨[lrP]⟩ lA2) (Sum.inl 1) [1]
+    = true := by decide
+
+example : Obligation.leadSetsDp jstates lA2 (Sum.inl 1) [1] = [[Sum.inr 1]] := by decide
+
+example : Obligation.leadSetsDp jstates (Saturation.satStep jstates ⟨[lrP]⟩ lA2) (Sum.inl 1) [1]
+    = [[], [Sum.inr 1]] := by decide
+
+example : acobs jstates lA2.final
+      ((Obligation.leadSetsDp jstates lA2 (Sum.inl 1) [1]).map (maskFor jstates)) [] 152
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 152 (acentry jstates lA2.final
+      ((Obligation.leadSetsDp jstates lA2 (Sum.inl 1) [1]).map (maskFor jstates)) [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.u] := by decide
+
+example : acobs jstates lA2.final
+      ((Obligation.leadSetsDp jstates (Saturation.satStep jstates ⟨[lrP]⟩ lA2)
+        (Sum.inl 1) [1]).map (maskFor jstates)) [] 155
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 155 (acentry jstates lA2.final
+      ((Obligation.leadSetsDp jstates (Saturation.satStep jstates ⟨[lrP]⟩ lA2)
+        (Sum.inl 1) [1]).map (maskFor jstates)) [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.s] := by decide
+
+/-! ### The charges -/
+
+example : acceptStepBound 3 = 8 := by decide
+
+example : acceptBound 3 2 9 = 50 := by decide
+
+/-! ## The word run, coupled to the acceptance decision
+
+The word machinery leaves the **whole** suffix table on the store stack. These runs start where it
+finishes and end at the answer: the machine writes the one-state mask of the canonical encoded
+initial control tag, scans the layer with it, keeps the one store the mask sets, and decides that
+store.
+
+Nothing is handed over as an index, a slot or a mask. The tag is compared as a **record**, so the
+runs below include two declarations with the same index and different tags. -/
+
+/-- The entry: exactly the configuration the word driver's finish reaches — the suffix table on
+the store stack, the declaration records parked on both sides, the frozen edge store in hand — with
+the coupling's mark, the encoded initial control tag, the final-state declarations and a trailer on
+the frame. -/
+def cpentry (sts finals : List (Nat ⊕ Nat)) (q0 : Nat ⊕ Nat) (tbl : List WSym)
+    (stores : List (List (List Bool))) (trailer : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .g18 wStart (wska [] (stateStore sts).reverse (layerSyms stores) (stateStore sts).reverse
+    (WSym.zmark :: (stateStore [q0] ++ WSym.ssep :: (stateStore finals ++ WSym.ssep :: trailer)))
+    [] [] tbl.reverse [] [])
+
+/-- What we observe at the halt: the answer on the key stack — read off the store the tag's own
+mask **selects**, not off a slot we chose — the final-state declarations and the trailer preserved,
+and every borrowed stack empty, the frozen edge store included. -/
+def cpobs (sts finals : List (Nat ⊕ Nat)) (q0 : Nat ⊕ Nat) (tbl : List WSym)
+    (stores : List (List (List Bool))) (trailer : List WSym) (n : Nat) :
+    Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (cpentry sts finals q0 tbl stores trailer)).map fun c =>
+    (c.l.isNone,
+      c.stk WStk.key
+        == [bitSym (decide (∃ m ∈ (selectStores (maskFor sts [q0]) stores).flatten,
+              ∀ q ∈ maskOf sts m, q ∈ finals))],
+      c.stk WStk.cand == trailer && c.stk WStk.str == stateStore finals,
+      c.stk WStk.kbk == [] && c.stk WStk.sbk == [] && c.stk WStk.cbk == []
+        && c.stk WStk.out == [] && c.stk WStk.obk == [] && c.stk WStk.npre == []
+        && c.stk WStk.pbk == [])
+
+/-- A layer whose two slots disagree: the first demands the non-final declaration, the second the
+final one. -/
+def cstores : List (List (List Bool)) :=
+  [[maskFor astates [Sum.inr 1]], [maskFor astates [Sum.inr 0]]]
+
+/-! ### A slot that is not the first
+
+`inr 1` is the **second** declaration, so its slot is the second store — which accepts. The same
+layer read from `inr 0` takes the first store, which rejects. The two answers differ on one layer,
+so the selection is doing the work. -/
+
+example : selectStores (maskFor astates [Sum.inr 1]) cstores
+    = [[maskFor astates [Sum.inr 0]]] := by decide
+
+example : selectStores (maskFor astates [Sum.inr 0]) cstores
+    = [[maskFor astates [Sum.inr 1]]] := by decide
+
+example : cpobs astates afinals (Sum.inr 1) [WSym.sep] cstores [] 304
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 304 (cpentry astates afinals (Sum.inr 1) [WSym.sep] cstores [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.s] := by decide
+
+example : cpobs astates afinals (Sum.inr 0) [WSym.sep] cstores [] 303
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 303 (cpentry astates afinals (Sum.inr 0) [WSym.sep] cstores [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.u] := by decide
+
+/-! ### Two declarations at the same index
+
+`inl 1` and `inr 1` are different declarations with the same index. Their encodings differ, and
+the mask writer compares encoded records, so the tag `inr 1` selects the second slot and the tag
+`inl 1` the first — opposite answers from one layer. An index-keyed selection could not tell them
+apart. -/
+
+/-- A control root and a state, both numbered one. -/
+def estates : List (Nat ⊕ Nat) := [Sum.inl 1, Sum.inr 1]
+
+/-- Of which only the state is final. -/
+def efinals : List (Nat ⊕ Nat) := [Sum.inr 1]
+
+/-- Each declaration's slot demands that declaration. -/
+def estores : List (List (List Bool)) :=
+  [[maskFor estates [Sum.inl 1]], [maskFor estates [Sum.inr 1]]]
+
+example : encState (Sum.inl 1) ≠ encState (Sum.inr 1) := by decide
+
+example : maskFor estates [Sum.inl 1] = [true, false] := by decide
+
+example : maskFor estates [Sum.inr 1] = [false, true] := by decide
+
+example : cpobs estates efinals (Sum.inr 1) [] estores [] 329
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 329 (cpentry estates efinals (Sum.inr 1) [] estores [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.s] := by decide
+
+example : cpobs estates efinals (Sum.inl 1) [] estores [] 333
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 333 (cpentry estates efinals (Sum.inl 1) [] estores [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.u] := by decide
+
+/-! ### The empty word
+
+The base layer is the suffix table of the empty word: every declaration leads to itself and
+nothing else. So the answer is whether the initial declaration is final — accepted from `inr 0`,
+rejected from `inr 1` — and the machine reads it off the base layer's own slots. -/
+
+example : layerStores astates (Obligation.baseTable astates)
+    = [[maskFor astates [Sum.inr 0]], [maskFor astates [Sum.inr 1]]] := by decide
+
+example : cpobs astates afinals (Sum.inr 0) []
+      (layerStores astates (Obligation.baseTable astates)) [] 298
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 298 (cpentry astates afinals (Sum.inr 0) []
+      (layerStores astates (Obligation.baseTable astates)) [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.s] := by decide
+
+example : cpobs astates afinals (Sum.inr 1) []
+      (layerStores astates (Obligation.baseTable astates)) [] 307
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 307 (cpentry astates afinals (Sum.inr 1) []
+      (layerStores astates (Obligation.baseTable astates)) [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.u] := by decide
+
+/-! ### Accepted and rejected on the same automaton
+
+`lA2` reading the letter `1` from the control root `inl 1`: the real suffix table
+`Obligation.leadTable` of that word, selected and decided on the machine, **rejects**. One
+saturation round of the system `⟨[lrP]⟩` adds `⟨inl 1, 1, ∅⟩`, and the same word's table on the
+saturated automaton **accepts**. One tag, one word, one pass; the answer is a fact about the
+table. -/
+
+example : Saturation.acceptsCheck lA2 (Sum.inl 1) [1] = false := by decide
+
+example : Saturation.acceptsCheck (Saturation.satStep jstates ⟨[lrP]⟩ lA2) (Sum.inl 1) [1]
+    = true := by decide
+
+example : cpobs jstates lA2.final (Sum.inl 1) (edgeStore lA2.edges)
+      (layerStores jstates (Obligation.leadTable jstates lA2 [1])) [] 508
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 508 (cpentry jstates lA2.final (Sum.inl 1) (edgeStore lA2.edges)
+      (layerStores jstates (Obligation.leadTable jstates lA2 [1])) [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.u] := by decide
+
+example : cpobs jstates lA2.final (Sum.inl 1) (edgeStore lA2.edges)
+      (layerStores jstates
+        (Obligation.leadTable jstates (Saturation.satStep jstates ⟨[lrP]⟩ lA2) [1])) [] 527
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 527 (cpentry jstates lA2.final (Sum.inl 1) (edgeStore lA2.edges)
+      (layerStores jstates
+        (Obligation.leadTable jstates (Saturation.satStep jstates ⟨[lrP]⟩ lA2) [1])) [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.s] := by decide
+
+/-! ### The trailer, untouched
+
+The same selection and the same decision with two symbols below the frame: the **same** count, and
+the trailer comes back. -/
+
+example : cpobs astates afinals (Sum.inr 1) [WSym.sep] cstores [WSym.sep, WSym.ssep] 304
+    = some (true, true, true, true) := by decide
+
+/-! ### The charges -/
+
+example : coupleSelBound 6 2 = 9 := by decide
+
+example : coupleMoveBound 2 6 1 4 6 4 = 120 := by decide
+
+/-! ## The prepared query, end to end
+
+One run, from the canonical query regions to the answer: the count computed from the declaration
+and letter records, that many saturation rounds, the saturated table moved into the word driver's
+edge region, the word turned around, the base layer built, the suffix table computed, the initial
+state's slot selected by the control tag and decided.
+
+Nothing in the entry is something the machine should compute — no fuel, no saturated table, no base
+layer, no reversed word, no slot, no mask, no answer. The runs below show the two things that
+matter: an answer that **only saturation can give**, and a run that genuinely **rejects**. -/
+
+/-- One declaration: the control root. -/
+def qstates : List (Nat ⊕ Nat) := [Sum.inl 0]
+
+/-- One rule, popping the one letter and pushing nothing: it derives the edge
+`⟨inl 0, 0, ∅⟩` — the empty obligation set. -/
+def qsys : System Nat Nat := ⟨[⟨0, 0, []⟩]⟩
+
+/-- The input automaton has **no edges and no final states**. Every answer below is therefore the
+saturation's. -/
+def qA : Automaton (Nat ⊕ Nat) Nat := ⟨[], []⟩
+
+/-- And one letter, which is the letter scope the count is computed from. -/
+def qlet : List Nat := [0]
+
+/-- The entry: the prepared query's own frame, and the machine's initial state. -/
+def pqentry (word : List Nat) (trailer : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .fg0 wStart (wska [] [] [] []
+    (queryFrame qstates qsys qA qlet (Sum.inl 0) word trailer) [] [] [] [] [])
+
+/-- What we observe at the halt: the answer on the key stack — compared against
+`Saturation.acceptsCheck` on the **saturated** automaton, at the count the machine itself wrote —
+the final-state declarations and the trailer preserved, and every borrowed stack empty. -/
+def pqobs (word : List Nat) (trailer : List WSym) (n : Nat) :
+    Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (pqentry word trailer)).map fun c =>
+    (c.l.isNone,
+      c.stk WStk.key
+        == [bitSym (Saturation.acceptsCheck (Saturation.saturate qstates qsys qA
+              (qstates.length * (qlet.length * 2 ^ qstates.length))) (Sum.inl 0) word)],
+      c.stk WStk.cand == trailer && c.stk WStk.str == stateStore qA.final,
+      c.stk WStk.kbk == [] && c.stk WStk.sbk == [] && c.stk WStk.cbk == []
+        && c.stk WStk.out == [] && c.stk WStk.obk == [] && c.stk WStk.npre == []
+        && c.stk WStk.pbk == [])
+
+/-! ### The count the machine writes, and the table it reaches -/
+
+example : qstates.length * (qlet.length * 2 ^ qstates.length) = 2 := by decide
+
+example : (Saturation.saturate qstates qsys qA 2).edges
+    = [⟨Sum.inl 0, 0, []⟩] := by decide
+
+/-! ### An answer only saturation can give
+
+The input automaton accepts nothing: it has no edges. The rule derives `⟨inl 0, 0, ∅⟩`, and reading
+the one-letter stack word `[0]` from the control root along that edge demands **nothing** — the
+empty obligation set — so the saturated automaton accepts. The machine, given no fuel and no table,
+reaches that answer in 1318 transitions. -/
+
+example : Saturation.acceptsCheck qA (Sum.inl 0) [0] = false := by decide
+
+example : Saturation.acceptsCheck (Saturation.saturate qstates qsys qA 2) (Sum.inl 0) [0]
+    = true := by decide
+
+example : pqobs [0] [] 1318 = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 1318 (pqentry [0] [])).map (fun c => c.stk WStk.key)
+    = some [WSym.tok Tok.s] := by decide
+
+/-! ### And a run that rejects
+
+The **empty** stack word asks whether the control root is final, and it is not: the automaton has
+no final states and saturation adds none. The same machine, the same frame shape, 935
+transitions — and `u`. -/
+
+example : Saturation.acceptsCheck (Saturation.saturate qstates qsys qA 2) (Sum.inl 0)
+    ([] : List Nat) = false := by decide
+
+example : pqobs [] [] 935 = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 935 (pqentry [] [])).map (fun c => c.stk WStk.key)
+    = some [WSym.tok Tok.u] := by decide
+
+/-! ### The trailer, untouched
+
+The same query with two symbols below the frame: the **same** count, and the trailer comes
+back. -/
+
+example : pqobs [0] [WSym.sep, WSym.ssep] 1318 = some (true, true, true, true) := by decide
+
+/-! ### The charges -/
+
+example : queryMoveBound 2 1 6 3 = 31 := by decide
+
+example : satRoundsBound 2 6 1 100 2 = 260 := by decide
+
 end Silmaril.Computability.Pds.Store.Examples
+
+
+
