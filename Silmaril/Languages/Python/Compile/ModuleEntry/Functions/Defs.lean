@@ -31,6 +31,7 @@ public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
 public import Silmaril.Languages.Python.Core.Closure.ClassMethod.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TruthRaise.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ProxyMembership.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.FunctionModule.Defs
 
 /-! # Lower module function bindings and positional call sites
 
@@ -2332,6 +2333,7 @@ inductive Action (scope : Scope) where
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | truthRaise (plan : TruthRaise.Plan scope)
   | proxyMembership (test : ProxyMembership.Test scope)
+  | functionModule (plan : FunctionModule.Plan scope)
   | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.ProtectedStep scope))
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
   | assertChainedMessage (test : CallAssertion.Plan (CallArgument scope) (CallValue scope)) (message : Name)
@@ -2506,6 +2508,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : TruthRaise.Translation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.truthRaise plan :: tail)
+  | functionModule {index statement rest plan tail}
+      (checked : FunctionModule.Translation tree.scope statement plan)
+      (next : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.functionModule plan :: tail)
   | proxyMembership {index statement rest test tail}
       (checked : ProxyMembership.Translation tree.scope statement test)
       (remaining : Translation tree index rest tail) :
@@ -3121,6 +3127,13 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       let after := { receivers with classes := use.aliasName.toList ++ receivers.classes }
       let tail ← lowerPlan tree index rest after
       return ⟨.classBody use.code :: tail.val, .classUse (Option.some_get checked).symm tail.property⟩
+    -- Class attributes already have their own checked profile and take precedence.
+    else if let some checked := FunctionModule.check? tree.scope statement then
+      let after := match checked.val.use with
+        | .bind .. => {}
+        | _ => receivers
+      let tail ← lowerPlan tree index rest after
+      return ⟨.functionModule checked.val :: tail.val, .functionModule checked.property tail.property⟩
     else if let some selected := NormalTry.check tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨selected.val.map .scalar ++ tail.val, .normalTry selected.property tail.property⟩
