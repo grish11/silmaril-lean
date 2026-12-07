@@ -1690,6 +1690,18 @@ through `CoreWat.textCore` as `treeMod t c.code` (`decompileBytes_compileWat_rea
 its `_of_encoded` form), for `c.toK.elabDepth ≤ 99998`. Encoder success and canonical re-encoding
 are not claimed.
 
+### Constant-tree round trips without a lowering premise (`CTreeRoundTrip`)
+
+`Silmaril.Wasm.Wax.Full.Decompile.Param.CTreeRoundTrip` composes `CTreeEntry`, whose parser
+premise `parseCTree_holds` discharges, with `lowerCTree_of`. For every constant tree whose `KTree`
+embedding has elaboration depth at most `99998`:
+* `pipeline_ctreeMod` and `pipeline_ctreeMod_canonicalReadback`: production `RoundTrip.pipeline`
+  returns `treeMod t c.code`, which also reads back through canonical Core WAT;
+* `decompile_compileWat_readback_ctree` and `roundTrip_ctree`: production decompile, render,
+  `compileWat {} .plain`, then `CoreWat.textCore`, return `treeMod t c.code`.
+
+Byte-level entry and explicit `return` bodies are not covered here.
+
 ### Constant-tree modules with direct calls
 
 `Silmaril.Wasm.Wax.Full.Decompile.Param.KTrees` assembles whole modules from reified bodies.
