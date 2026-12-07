@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Logic.Temporal.TLA.Kernel.Defs
 public import Silmaril.Logic.Temporal.TLA.SortConstraints.Defs
+public import Silmaril.Logic.Temporal.TLA.SortInference.Defs
 public import Silmaril.Logic.Temporal.TLA.Surface.Defs
 
 /-! # Scalar and temporal TLA+ surface elaboration
@@ -609,44 +610,29 @@ private def FirstOrder.admits (operator : FirstOrder Γ) (sorts : List Scalar) :
 
 /-! ### Inferred parameter sorts
 
-A syntactic pass proposes parameter sorts for a body in a fragment: scalar
-operators, parameters, variables, nullary definitions, literal-set `\E` and the
-temporal forms. It does not follow calls. Its constraints are meant to be
-necessary for elaboration, and `SortConstraints.solve` returns a sorting that
-satisfies them, if there is one. Admission still elaborates the body at the proposed
-sorting, so the proposal never admits a body that elaboration rejects.
+A syntactic pass proposes parameter sorts for a body. Scalar positions are
+projected to `SortInference.Expr`, whose constraint generator is proved to reflect
+and preserve the reference judgment `SortInference.HasSort` (see
+`SortInference.Thms`). Above them, a definition-level pass handles the temporal
+forms, top-level conjunctions and observation tuples. It does not follow calls.
+`SortConstraints.solve` returns a sorting that satisfies the constraints, if there
+is one. Admission still elaborates the body at the proposed sorting, so the
+proposal never admits a body that elaboration rejects.
 -/
 
 open SortConstraints (Constraint)
+open SortInference (SortTerm Stop)
 
-/-- What the syntax determines about the sort of a scalar position. -/
-private inductive SortTerm where
-  | known (sort : Scalar)
-  | param (index : Nat)
-
-/-- Why inference stops: the body leaves the fragment, or it cannot be sorted. -/
-private inductive InferStop where
-  | outside
-  | conflict
-
-private abbrev Infer := StateT (List (Constraint Scalar)) (Except InferStop)
-
-private def SortTerm.unify : SortTerm → SortTerm → Infer Unit
-  | .known a, .known b => if a = b then pure () else throw .conflict
-  | .known a, .param i | .param i, .known a => modify (.fixed i a :: ·)
-  | .param i, .param j => modify (.same i j :: ·)
-
-private def SortTerm.expect (term : SortTerm) (sort : Scalar) : Infer Unit :=
-  term.unify (.known sort)
+private abbrev Infer := SortInference.Gen Scalar
 
 private inductive InferredValue where
-  | scalar (sort : SortTerm)
+  | scalar (sort : SortTerm Scalar)
   | tuple
   | temporal
 
 /-- Names in a body: its rigid binders, its parameters, then its definition's scope. -/
 private def inferName (locals : Locals Γ) (parameters : List Ident) (bound : List (Ident × Scalar))
-    (name : Ident) : Infer InferredValue :=
+    (name : Ident) : Except Stop InferredValue :=
   match bound.lookup name with
   | some sort => pure (.scalar (.known sort))
   | none => match parameters.idxOf? name with
@@ -659,78 +645,81 @@ private def inferName (locals : Locals Γ) (parameters : List Ident) (bound : Li
       | none => if name == "TRUE" || name == "FALSE" then pure (.scalar (.known .bool))
                 else throw .outside
 
-private def literalSort : Expr → Infer Scalar
-  | .literal (.natural _) | .prefix .minus (.literal (.natural _)) => pure .int
-  | .ref (.operator (.ident "TRUE")) [] [] | .ref (.operator (.ident "FALSE")) [] [] => pure .bool
-  | _ => throw .outside
+/-- A name in a scalar position. A tuple or temporal value there cannot be sorted. -/
+private def projectName (locals : Locals Γ) (parameters : List Ident) (bound : List (Ident × Scalar))
+    (name : Ident) : SortInference.Expr Scalar :=
+  match inferName locals parameters bound name with
+  | .ok (.scalar (.known sort)) => .known sort
+  | .ok (.scalar (.param i)) => .param i
+  | .ok _ => .stop .conflict
+  | .error reason => .stop reason
+
+private def literalSort : Expr → Option Scalar
+  | .literal (.natural _) | .prefix .minus (.literal (.natural _)) => some .int
+  | .ref (.operator (.ident "TRUE")) [] [] | .ref (.operator (.ident "FALSE")) [] [] => some .bool
+  | _ => none
 
 mutual
 
-private def inferExpr (locals : Locals Γ) (parameters : List Ident) (bound : List (Ident × Scalar)) :
-    Expr → Infer SortTerm
-  | .ref (.operator (.ident name)) [] [] => do
-    match ← inferName locals parameters bound name with
-    | .scalar term => pure term
-    | _ => throw .conflict
-  | .literal (.natural _) => pure (.known .int)
-  | .prefix .minus arg => do
-    (← inferExpr locals parameters bound arg).expect .int
-    pure (.known .int)
-  | .prefix .negation arg => do
-    (← inferExpr locals parameters bound arg).expect .bool
-    pure (.known .bool)
-  | .infix (.symbol op) left right => do
-    let l ← inferExpr locals parameters bound left
-    let r ← inferExpr locals parameters bound right
-    let operands (operand result : Scalar) : Infer SortTerm := do
-      l.expect operand
-      r.expect operand
-      pure (.known result)
+/-- The scalar fragment of a body, with names resolved to their sorts. Primes do
+not change sorts, so they are dropped. Forms outside the fragment become
+`.stop .outside` at the position where they occur, so `SortInference.generate`
+visits positions in source order. -/
+private def projectExpr (locals : Locals Γ) (parameters : List Ident) (bound : List (Ident × Scalar)) :
+    Expr → SortInference.Expr Scalar
+  | .ref (.operator (.ident name)) [] [] => projectName locals parameters bound name
+  | .literal (.natural _) => .known .int
+  | .prefix .minus arg => .unary .int .int (projectExpr locals parameters bound arg)
+  | .prefix .negation arg => .unary .bool .bool (projectExpr locals parameters bound arg)
+  | .infix (.symbol op) left right =>
+    let l := projectExpr locals parameters bound left
+    let r := projectExpr locals parameters bound right
     match op with
-    | "=" | "#" | "/=" | "≠" | ":=" | "≔" => l.unify r; pure (.known .bool)
+    | "=" | "#" | "/=" | "≠" | ":=" | "≔" => .eq .bool l r
     | "/\\" | "\\land" | "∧" | "\\/" | "\\lor" | "∨" | "=>" | "⇒" | "<=>" | "\\equiv" | "≡" | "⇔" =>
-      operands .bool .bool
-    | "+" | "-" | "*" => operands .int .int
-    | "<" | ">" | "<=" | "=<" | "\\leq" | "≤" | ">=" | "\\geq" | "≥" => operands .int .bool
-    | _ => throw .outside
-  | .postfix .prime arg => inferExpr locals parameters bound arg
-  | .ifThenElse test yes no => do
-    (← inferExpr locals parameters bound test).expect .bool
-    let yes ← inferExpr locals parameters bound yes
-    yes.unify (← inferExpr locals parameters bound no)
-    pure yes
-  | .junction _ items => do
-    inferBooleans locals parameters bound items
-    pure (.known .bool)
-  | .rigidQuant .exists (.bounded [⟨.names [name], .setEnum (first :: _)⟩]) body => do
-    let sort ← literalSort first
-    (← inferExpr locals parameters ((name, sort) :: bound) body).expect .bool
-    pure (.known .bool)
-  | _ => throw .outside
+      .binary .bool .bool l r
+    | "+" | "-" | "*" => .binary .int .int l r
+    | "<" | ">" | "<=" | "=<" | "\\leq" | "≤" | ">=" | "\\geq" | "≥" => .binary .int .bool l r
+    | _ => .after l (.after r (.stop .outside))
+  | .postfix .prime arg => projectExpr locals parameters bound arg
+  | .ifThenElse test yes no =>
+    .ite .bool (projectExpr locals parameters bound test) (projectExpr locals parameters bound yes)
+      (projectExpr locals parameters bound no)
+  | .junction _ items => projectJunction locals parameters bound items
+  | .rigidQuant .exists (.bounded [⟨.names [name], .setEnum (first :: _)⟩]) body =>
+    match literalSort first with
+    | some sort => .unary .bool .bool (projectExpr locals parameters ((name, sort) :: bound) body)
+    | none => .stop .outside
+  | _ => .stop .outside
 termination_by structural expr => expr
 
-private def inferBooleans (locals : Locals Γ) (parameters : List Ident) (bound : List (Ident × Scalar)) :
-    List Expr → Infer Unit
-  | [] => throw .outside
-  | [item] => do (← inferExpr locals parameters bound item).expect .bool
-  | item :: rest => do
-    (← inferExpr locals parameters bound item).expect .bool
-    inferBooleans locals parameters bound rest
+/-- Every item is Boolean, checked left to right. -/
+private def projectJunction (locals : Locals Γ) (parameters : List Ident) (bound : List (Ident × Scalar)) :
+    List Expr → SortInference.Expr Scalar
+  | [] => .stop .outside
+  | [item] => .unary .bool .bool (projectExpr locals parameters bound item)
+  | item :: rest =>
+    .after (.unary .bool .bool (projectExpr locals parameters bound item))
+      (projectJunction locals parameters bound rest)
 termination_by structural items => items
+
+end
+
+/-- Constraints of a scalar position: the verified generator on its projection. -/
+private def inferExpr (locals : Locals Γ) (parameters : List Ident) (bound : List (Ident × Scalar))
+    (expr : Expr) : Infer (SortTerm Scalar) :=
+  SortInference.generate (projectExpr locals parameters bound expr)
 
 private def inferItems (locals : Locals Γ) (parameters : List Ident) : List Expr → Infer Unit
   | [] => pure ()
   | item :: rest => do
     let _ ← inferExpr locals parameters [] item
     inferItems locals parameters rest
-termination_by structural items => items
-
-end
 
 private def inferObservation (locals : Locals Γ) (parameters : List Ident) : Expr → Infer Unit
   | .tuple items => if items.isEmpty then throw .outside else inferItems locals parameters items
   | .ref (.operator (.ident name)) [] [] => do
-    match ← inferName locals parameters [] name with
+    match ← StateT.lift (inferName locals parameters [] name) with
     | .temporal => throw .conflict
     | _ => pure ()
   | expr => do let _ ← inferExpr locals parameters [] expr
@@ -757,7 +746,7 @@ private def inferDefinition (locals : Locals Γ) (parameters : List Ident) : Exp
   | .infix (.symbol "∧") left right => do
     (← inferDefinition locals parameters left).conj (← inferDefinition locals parameters right)
   | .junction .conjunction items => inferConjunction locals parameters items
-  | .ref (.operator (.ident name)) [] [] => inferName locals parameters [] name
+  | .ref (.operator (.ident name)) [] [] => StateT.lift (inferName locals parameters [] name)
   | .tuple items => do
     if items.isEmpty then throw .outside
     inferItems locals parameters items
