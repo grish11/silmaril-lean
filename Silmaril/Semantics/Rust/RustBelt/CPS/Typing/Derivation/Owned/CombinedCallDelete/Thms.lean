@@ -5,7 +5,10 @@ public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.Combi
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.CallClient.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.CombinedCallDelete.Transport
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.CombinedCallDelete.Payload
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.OwnerConversion.Example.Thms
+
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivationPayload
 
 public section
 
@@ -140,5 +143,49 @@ theorem combined_sound {reached : Config}
     NonracingThreadpool reached.1 reached.2 ∧
       ∀ thread ∈ reached.1, PrimStep.NotStuck (thread, reached.2) :=
   main_sound combined_source reach
+
+namespace Payload
+
+open Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload
+
+theorem source_interp (env : Env GF LayoutBoxSubtypeExample.Scope)
+    (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft)
+    (rel : EnvRelation env ambient short' long') :
+    (LayoutBoxSubtypeExample.sourceType.interp env).ty = (sourceCore ambient long').interp :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.source_interp env ambient short' long' rel
+
+theorem target_interp (env : Env GF LayoutBoxSubtypeExample.Scope)
+    (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft)
+    (rel : EnvRelation env ambient short' long') :
+    (LayoutBoxSubtypeExample.targetType.interp env).ty = (targetCore ambient short').interp :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.target_interp env ambient short' long' rel
+
+theorem source_target_width (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft) :
+    (sourceCore ambient long').width = (targetCore ambient short').width :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.source_target_width ambient short' long'
+
+theorem source_target_contents_width (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft) :
+    (Contents.ofCore (sourceCore ambient long')).width =
+      (Contents.ofCore (targetCore ambient short')).width :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.source_target_contents_width ambient short' long'
+
+theorem source_target_core_subtype (L : LocalCtx) (E : ExternalCtx)
+    (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft)
+    (incl : LifetimeInclusion L E short' long') :
+    CoreSubtype L E (sourceCore ambient long') (targetCore ambient short') :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.source_target_core_subtype
+    L E ambient short' long' incl
+
+theorem payload_owned_extract (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft) :
+    ExtractInputs
+      [(.var "moveBox", .function (.fixed (payloadSignature ambient short' long'))),
+       (.var "frame", .whole (.uninit 2)),
+       (.var "arg", .whole (Contents.ofCore (sourceCore ambient long')))]
+      [(.var "arg", .whole (Contents.ofCore (sourceCore ambient long')))]
+      [(.var "moveBox", .function (.fixed (payloadSignature ambient short' long'))),
+       (.var "frame", .whole (.uninit 2))] :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.payload_owned_extract ambient short' long'
+
+end Payload
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
