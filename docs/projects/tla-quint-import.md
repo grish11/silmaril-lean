@@ -242,6 +242,21 @@ In the kernel, the quoted certificate input is `tree`, unit for unit.
 natively imported `safe` through `safe_behaviors`. Controls reject a different
 selected endpoint, a changed guard and an empty observation.
 
+### Certified compiled `weak` and `strong`
+
+`weak == safe /\ WF_phase(service)` and `strong == safe /\ SF_phase(service)`
+go through the same pipeline and the
+[fairness certificate](tla-pass-reference.md#fairness-conjuncts)
+(`PassReference.Quint.lowerFairCertified`). The certificate embeds the safety
+input of `safe` unchanged (`fair_input_tree`, by `rfl`). `weak_formula` and
+`strong_formula` give the meanings in every interpretation, including the
+nonstuttering `ENABLED ⟨service⟩_phase` test. `weak_map_iff` and
+`strong_map_iff` relate them to `Init /\ [][Next]_id /\ WF_id(Serve)` (resp.
+`SF_id(Serve)`) over `Phase`, and `weak_agrees_native` and
+`strong_agrees_native` to the native import through `weak_behaviors` and
+`strong_behaviors`. On the bypass cycle the certified `weak` holds and the
+certified `strong` fails.
+
 ## SQLite per-file rollback commit
 
 [SqliteFileCommit.qnt](../../tests/semantics/tla-quint/SqliteFileCommit.qnt)

@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Logic.Temporal.TLA.PassReference.Spec.Defs
+public import Silmaril.Logic.Temporal.TLA.PassReference.Fairness.Defs
 public import Silmaril.Logic.Temporal.TLA.DataElab.IntegerSource.Defs
 
 /-!
@@ -26,6 +27,9 @@ a module against the library registry below and runs the unchanged
   arithmetic is lowered as before and gets no certificate.
 * `Sequences`, `FiniteSets`, `TLC` and `Variants` are empty signatures. An
   export that uses one of their names fails to resolve.
+
+`lowerFairCertified` does the same with `PassReference.lowerFairCertified` on
+a selected `Fair == Safe /\ WF_e(A)` or `Safe /\ SF_e(A)`.
 
 The parser is not part of this file: callers pass a parsed module. See
 `docs/projects/tla-pass-reference.md#quint-safety-exports`.
@@ -78,6 +82,18 @@ def lowerSafetyCertified (signature : ExternalSignature) (root : ModuleId) (modu
   let checked ← (resolveWith .levelSyntax (registry root module) root).mapError .resolve
   let (formula, certificate) ← (lowerSpecCertified checked (IntegerSource.levels checked) signature 64
     (.declared ⟨root, [.unit unit]⟩)).mapError .lower
+  return ⟨checked, formula, certificate⟩
+
+/-- Resolve a parsed export as `lowerSafetyCertified` does, then run
+`PassReference.lowerFairCertified` on its unit `unit`. The compiled formula and
+its diagnostics are those of `DataElab.Temporal.lowerFormula`. -/
+def lowerFairCertified (signature : ExternalSignature) (root : ModuleId) (module : Surface.Module)
+    (unit : Nat) :
+    Except Diagnostic ((checked : CheckedRegistry) × DataElab.Temporal.CheckedFormula signature ×
+      Option (CertifiedFair checked signature (.declared ⟨root, [.unit unit]⟩))) := do
+  let checked ← (resolveWith .levelSyntax (registry root module) root).mapError .resolve
+  let (formula, certificate) ← (PassReference.lowerFairCertified checked (IntegerSource.levels checked)
+    signature 64 (.declared ⟨root, [.unit unit]⟩)).mapError .lower
   return ⟨checked, formula, certificate⟩
 
 end Silmaril.Logic.Temporal.TLA.PassReference.Quint

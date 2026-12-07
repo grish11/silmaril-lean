@@ -423,9 +423,140 @@ The registry (`Quint.libraries`) contains:
   pinned `ServiceCycle.tla` bytes.
 - **Lowering.** The compiled lowering is validated output by output, not
   proved.
-- **Not covered.** `weak` and `strong` need fairness in the certificate.
+- **Not covered here.** `weak` and `strong` get no safety certificate; the
+  [fairness certificate](#fairness-conjuncts) below covers them.
   BoundedCounter (`<`, `+`), BitPair (`\E`, `IF`) and SQLite (`IF`, wider
   arithmetic) use constructs outside the fragment.
 
-Still open in row 14: operator parameters, LET around hidden binders, and named
-subscripts and liveness conjuncts in certified specifications.
+## Fairness conjuncts
+
+Import `Silmaril.Logic.Temporal.TLA.PassReference.Fairness.Thms`. This extends
+the safety certificate to one fairness conjunct on the pinned export.
+[Definitions](../../Silmaril/Logic/Temporal/TLA/PassReference/Fairness/Defs.lean) ·
+[Theorems](../../Silmaril/Logic/Temporal/TLA/PassReference/Fairness/Thms.lean) ·
+[Proofs](../../Silmaril/Proofs/Logic/Temporal/TLA/PassReference/Fairness.lean) ·
+[Regression](../../tests/semantics/tla-quint/ServiceCycle.lean)
+
+### The admitted shape
+
+Exactly one definition body of the form
+
+```
+Fair == Safe /\ WF_e(A)        or        Fair == Safe /\ SF_e(A)
+```
+
+- `/\` resolves to the built-in conjunction;
+- `Safe` is a name. It resolves to a definition of the same module that the
+  unchanged safety certificate admits, `Init /\ [][Next]_sub`;
+- `A` is a name resolving to a module definition, checked as `Init` and
+  `Next` are, with the selected definition's reference table;
+- `e` is a subscript of the fragment, a tuple or a single expression.
+
+Anything else lowers as before and gets no certificate. This includes a
+second fairness conjunct, fairness of an inline action, a `Safe` that is not a
+certified safety definition, and fairness under INSTANCE replay
+(`Form.fairnessFrom`). The safety API (`SpecInput`, `certifySpec`,
+`lowerSpecCertified`, `Quint.lowerSafetyCertified`) is unchanged.
+`Input.checkObservation_denote` is new in `Spec/Thms` and only exposes an existing proof.
+
+### Definitions and theorems
+
+- `FairInput.ofRegistry` reads the selected definition. Through the reference
+  table it reads `Safe`, `A`, the kind and the subscript sites
+  (`FairInput.parts`). It reads `Safe` with the unchanged
+  `SpecInput.ofRegistry`.
+- `FairInput.certifies` accepts exactly
+  `.binary .and safe (.fairness kind p obs)`, where:
+  - `safe` passes `SpecInput.certifies`;
+  - `kind` is the parsed kind;
+  - `p` passes `checkDefinition` against `A`;
+  - `obs` passes `checkObservation` against `e`.
+
+  `lowerFairCertified` runs the unchanged `lowerFormula` and then the check.
+  `Quint.lowerFairCertified` is its counterpart for Quint exports.
+- The reference meaning is `fairSpec = safety ∧ fairClause`. `fairClause` is
+  the Core `Formula.weakFair` or `Formula.strongFair` of `A`'s meaning and the
+  subscript meanings. Both Core operators test `ENABLED ⟨A⟩_e`. `fairEnabled`
+  names that test: some successor valuation is an `A` step that changes the
+  subscript (`fairEnabled_iff`).
+
+| Theorem | Statement |
+|---|---|
+| `FairInput.certifies_toFormula` | An accepted form is `fairSpec` of the input's reference meanings, with its kind, in every interpretation. |
+| `CertifiedFair.toFormula_eq` | A certified compiled formula is `denoteFair` of its registry and definition. |
+| `fairSpec_sat_iff`, `fairClause_sat_iff` | Satisfaction is the safety part, plus `fairPremise kind (fairEnabled …)` implying recurrent `fairStep`s. `WF` needs the test from some point on and `SF` infinitely often. |
+| `CertifiedFair.sat_iff` | The two above, composed. |
+| `fairEnabled_raw` | The nonstuttering test implies the raw `ENABLED A`. The converse fails (control below). |
+| `fairSpec_strong_weak`, `CertifiedFair.sat_stutterInvariant`, `lowerFairCertified_fst` | `SF` implies `WF`. Stuttering invariance. The compiled result is unchanged. |
+
+### What is checked
+
+`tests/semantics/tla-quint/ServiceCycle.lean` (`make tla-import-check`), on
+the exact pinned bytes:
+
+- **Compiled.** `weak` (unit 8) and `strong` (unit 9) get certificates. The
+  quoter is [`Fairness/Quote.lean`](../../Silmaril/Logic/Temporal/TLA/PassReference/Fairness/Quote.lean),
+  which reuses the safety quoters.
+- **Kernel, binding.**
+  - `weak_certified` and `strong_certified` decide `certifies`.
+  - `fair_parts` reads `Safe` = `safe` (unit 6), `A` = `service` (unit 2),
+    the single subscript component and the kinds from the quoted bodies.
+  - `fair_input_tree` proves by `rfl` that the embedded safety input is the
+    safety certificate's `safeInput`, and that the selected bodies are units 8
+    and 9 of `tree`.
+- **Kernel, meaning.**
+  - `weak_formula` and `strong_formula`: the compiled formulas are `fairSpec`
+    of explicit meanings, through the general theorem.
+  - `weak_map_iff` and `strong_map_iff`: with injective numerals, on
+    `τ.map encode` they hold exactly when `τ ⊨ Init /\ [][Next]_id /\ WF_id(Serve)`
+    (resp. `SF_id(Serve)`). The enabledness step quantifies over every
+    successor valuation, not only encoded ones.
+  - `weak_agrees_native` and `strong_agrees_native`: they agree with the
+    native `weak` and `strong` on `τ.map enc`, through `weak_behaviors` and
+    `strong_behaviors`.
+- **Controls.**
+  - Weak versus strong. `bypass_weak_not_strong`: on the bypass cycle
+    `start, ready, bypass, ready, …`, the certified `weak` holds and the
+    certified `strong` fails (through the native `bypass_lasso`). The two
+    certificates do not cross, and a flipped kind is rejected.
+  - Raw versus nonstuttering enabledness. The mutated
+    `service == phase = 0 /\ phase' := 0` is certified (`stutter_formula`).
+    `stutter_raw_differs` shows three things at `phase = 0`: raw
+    `ENABLED service` holds, `fairEnabled` does not, and the certified `weak`
+    accepts staying at `start` forever. The same clause with the raw test
+    (`weakFairWhen … (Action.enabled …)`) rejects that behavior.
+  - Fairness action. `WF_phase(step)` reads the action as unit 4. Its
+    certificate and `weak`'s do not cross, and a retargeted action is rejected.
+  - Fairness subscript. The certificates of `WF_<<phase, phase>>(service)` and
+    `weak` do not cross. An empty subscript is rejected, and so is an emptied
+    observation. `weak_rejects_stuck` rejects staying at `ready` forever, while
+    `unobserved_accepts_stuck` shows that the reference with an empty subscript
+    accepts it.
+  - Endpoint. With `safe == atStart /\ []([service]_phase)`, the embedded
+    `Next` is unit 2 and the certificates do not cross. A `Safe` read as
+    `atStart`, or the mutated safety input, is rejected. A changed `service`
+    guard is rejected in both directions.
+  - Compiled. These get no fairness certificate: `safe`; `weak` with
+    `atStart` as its left conjunct; a second fairness conjunct; and fairness of
+    an inline action.
+  - Mutations. Each of these made the build fail: dropping the kind check,
+    dropping the subscript check, and making `fairEnabled` raw. The failures
+    are in the general proofs and in the controls.
+- **Audit.** The file's transitive axiom audit covers the new theorems.
+
+### Outside the theorem
+
+Unchanged from the safety certificate:
+
+- the parser is `partial`;
+- the resolver's tables and `FairInput.ofRegistry` run in compiled code;
+- the Apalache excerpt and the empty signatures are attested links;
+- the compiled lowering is validated output by output;
+- the Quint exporter is unverified.
+
+These results cover the pinned `ServiceCycle.tla` bytes and the shape above
+only.
+
+Still open in row 14: operator parameters, LET around hidden binders, named
+subscripts, more than one fairness conjunct or fairness of inline actions in
+certified specifications, and fairness under INSTANCE replay.
