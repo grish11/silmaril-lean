@@ -47,4 +47,13 @@ theorem prepareFixed_binding_error {H : Type} (ops : Preparation H) (heap : H)
     prepareFixedWith ops heap signature actuals = .error failure heap := by
   simp [prepareFixedWith, rejected]
 
+/-- A bound value outside the return profile leaves both collectors unallocated. -/
+theorem prepareFixed_nonScalar_keywordOnly {H : Type} (ops : Preparation H) (heap : H)
+    (signature : Call.FixedKeywordCollector.Signature) (actuals : Call.FixedKeywordCollector.Actuals)
+    (bound : Call.FixedKeywordCollector.Bound)
+    (boundValues : Call.FixedKeywordCollector.bind signature actuals = .ok bound)
+    (unsupported : bound.keywordOnly.all (·.scalar?.isSome) = false) :
+    prepareFixedWith ops heap signature actuals = .error .unsupportedTupleElement heap := by
+  simp [prepareFixedWith, boundValues, List.all_append, unsupported]
+
 end Silmaril.Languages.Python.Core.Closure.Executor.KeywordCollector

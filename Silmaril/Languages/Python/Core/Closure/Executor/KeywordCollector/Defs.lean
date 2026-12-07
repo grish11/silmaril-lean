@@ -56,12 +56,15 @@ def packTailWith {H : Type} (ops : Preparation H) (heap : H) (present : Bool)
   else ([], heap)
 
 open Call.FixedKeywordCollector (Signature Actuals) in
+/-- Check the complete frame vector before packing the positional tail or
+allocating the ordered remainder. The mapping-free return still uses its
+integer-only shallow-tuple profile. -/
 def prepareFixedWith {H : Type} (ops : Preparation H) (heap : H) (signature : Signature) (actuals : Actuals) :
     EStateM.Result Failure H (List Value) :=
   match Call.FixedKeywordCollector.bind signature actuals with
   | .error error => .error error heap
   | .ok bound =>
-    if bound.fixed.all (·.scalar?.isSome) &&
+    if (bound.fixed ++ bound.keywordOnly).all (·.scalar?.isSome) &&
         (signature.collectKeywords || (bound.positionalTail ++ bound.keywordOnly).all (fun | .int _ => true | _ => false)) then
       match bound.positionalTail.mapM Value.scalar? with
       | none => .error .unsupportedTupleElement heap
