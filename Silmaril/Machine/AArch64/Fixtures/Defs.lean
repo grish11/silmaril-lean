@@ -114,9 +114,15 @@ address only, and nowhere for what an instruction does.
   transcribed: `Strlen.final` has the number `n` in X0, and `Strlen.returns` of
   `Silmaril.Machine.AArch64.Fixtures.Thms` says under which hypotheses on the bytes in
   memory that `n` is the length of the string.
-* No tool compares the words written here with the pinned listing: they were copied by
-  hand. `tools/aarch64-difftest/fixtures/build.sh --check` compares the listing with what
-  the pinned compiler gives; it needs Docker and `make check` does not run it.
+* The words written here were copied from the pinned listing by hand.
+  `tools/aarch64-difftest/fixtures/build.sh --check-lean` compares them with the listing:
+  for each function of the listing, the `words` of the fixture with that `name`, and that
+  its `provenance` is the listing, the function and its object, and the compiler, the
+  flags and the assembler of the listing's header. `make check` runs it when the AArch64
+  modules are among its targets. It reads this file as text, in the form the three
+  fixtures below are written in, and does not ask Lean for the value of a fixture.
+  `build.sh --check` compares the listing with what the pinned compiler gives; it needs
+  Docker and `make check` does not run it. Both are untrusted tooling.
 * `Fixture.Covers` counts in natural numbers: for a `base` so high that the code would pass
   `2^64`, it names no wrapped address. No theorem here uses such a `base`.
 * The limits of the step apply: Armv8.0, EL0, no exceptions, no interrupts
