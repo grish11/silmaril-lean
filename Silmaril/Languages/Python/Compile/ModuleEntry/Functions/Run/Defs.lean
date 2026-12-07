@@ -244,6 +244,7 @@ inductive Instruction (scope : Scope) where
   | bindClosure (destination receiver : String) (call : Bool)
       (projection : Option (Core.Module.Functions.Operand × Bool))
   | attributeCall (destination : Core.Module.Functions.Destination) (read : Attribute) (arguments : List Argument)
+  | classMethodChain (read : Attribute) (arguments : List Argument)
 
 abbrev Instruction.assertSequenceLength {scope : Scope} (test : SequenceLengthTest scope) : Instruction scope :=
   .assertIntegerBuiltin test.toIntegerBuiltin
@@ -759,6 +760,10 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
     let some arguments := operands.mapM callArgument? | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.attributeCall (destination target) (lowerAttribute read) arguments :: instructions, blocks)
+  | .classMethodChain read _ operands :: rest => do
+    let some arguments := operands.mapM callArgument? | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.classMethodChain (lowerAttribute read) arguments :: instructions, blocks)
   | .defineGenerator name definition :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.publishGenerator name definition :: instructions, blocks)
@@ -1135,20 +1140,32 @@ def prepareAssertionMessage (session : Session) (factory : String) : Invocation 
 
 /-- Save the outer callable first and evaluate each argument once in source
 order. The scratch slots are private to this frame and use no shared cells. -/
-def prepareNestedCallWith (session : Session) (destination : Core.Module.Functions.Destination)
+def prepareNestedCallThen (session : Session) (destination : Core.Module.Functions.Destination)
     (arguments : List Argument)
-    (prepare : {layout : Layout} → Slot layout → Body layout → Body layout) : Invocation :=
+    (prepare : {layout : Layout} → Slot layout → Body layout → Body layout)
+    (after : {layout : Layout} → Slot layout → Body layout) : Invocation :=
   let layout : Layout := ⟨arguments.length + 2, 0, 0⟩
   let callee : Slot layout := .local ⟨0, by change 0 < arguments.length + 2; omega⟩
   let scratch : Fin layout.locals := ⟨1, by change 1 < arguments.length + 2; omega⟩
   let result : Slot layout := .local scratch
   let slots : List (Fin layout.locals) := (List.finRange arguments.length).map fun i =>
     ⟨i.val + 2, Nat.add_lt_add_right i.isLt 2⟩
-  let invoke := Body.call result (.read callee) (slots.map fun slot => .read (.local slot)) (.ret (.read result))
+  let invoke := Body.call result (.read callee) (slots.map fun slot => .read (.local slot)) (after result)
   let body := (slots.zip arguments).foldr (fun (slot, argument) next => argument.emit slot scratch next) invoke
   let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
   ⟨session.globals, destination, .running session.heap frame (prepare callee body) [],
     session.lists, session.classBuilder⟩
+
+def prepareNestedCallWith (session : Session) (destination : Core.Module.Functions.Destination)
+    (arguments : List Argument)
+    (prepare : {layout : Layout} → Slot layout → Body layout → Body layout) : Invocation :=
+  prepareNestedCallThen session destination arguments prepare fun result => .ret (.read result)
+
+/-- The getter's return occupies a private caller slot. The next call reads
+that slot, not the wrapper or either source actual. No temporary global. -/
+def prepareClassMethodChain (session : Session) (read : Attribute) (arguments : List Argument) : Invocation :=
+  prepareNestedCallThen session .discard arguments (fun callee body => .store callee read.lower body)
+    fun result => .call result (.read result) [] (.ret (.read result))
 
 def prepareNestedCall (session : Session) (destination : Core.Module.Functions.Destination)
     (name : String) (arguments : List Argument) : Invocation :=
@@ -1285,6 +1302,10 @@ inductive State (scope : Scope) where
   | selectedCallback (session : Session) (selected : SelectedCallback.Selected) (active : SelectedTupleEquality.Active)
       (remaining : List (Instruction scope))
   | calling (invocation : Invocation) (remaining : List (Instruction scope))
+  /-- The invocation records module settlement data; the in-flight heap,
+  stack and frame live in the finite state until settlement. -/
+  | callingFinite (invocation : Invocation) (active : Core.Closure.Finite.Executor.State)
+      (remaining : List (Instruction scope))
   | callingAssertion (invocation : Invocation) (stage : AssertionStage) (remaining : List (Instruction scope))
   | trying (progress : TryState scope) (remaining : List (Instruction scope))
   | finished (session : Session) (completion : Completion)
@@ -2157,6 +2178,16 @@ def checkMappingTupleIndex {scope : Scope} (session : Session) (site : FixedKeyw
     | .ok _ => .ready { session with heap } rest
     | .error failure => .finished { session with heap } (operandFailure failure)
 
+def settleModuleCall {scope : Scope} (reached : Invocation) (rest : List (Instruction scope))
+    (pending : State scope) : State scope :=
+  match reached.finish? with
+  | none => pending
+  | some observation => match observation.completion with
+    | .returned _ => .ready observation.residual rest
+    | .raised error => .finished observation.residual (.raised error)
+    | .assertionError => .finished observation.residual .assertionError
+    | .fault fault => .finished observation.residual (.executorFault fault)
+
 def advance {scope : Scope} (table : CodeTable) : State scope → List Event × State scope
   | .finished session completion => ([], .finished session completion)
   | .ready session [] => ([], .finished session .normal)
@@ -2319,23 +2350,28 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       let invocation := prepareNestedCallWith session destination arguments fun callee body =>
         .store callee read.lower body
       ([], .calling invocation rest)
+    | .classMethodChain read arguments =>
+      ([], .calling (prepareClassMethodChain session read arguments) rest)
   | .trying progress rest =>
     let (events, reached) := advanceTry table progress
     (events, resumeTry reached rest)
   | .calling invocation rest =>
     let (log, residual) := invocation.runPrefix table 1
-    (log, match residual.finish? with
-      | none => .calling residual rest
-      | some observation => match observation.completion with
-        | .returned _ => .ready observation.residual rest
-        | .raised error => .finished observation.residual (.raised error)
-        | .assertionError => .finished observation.residual .assertionError
-        | .fault fault => .finished observation.residual (.executorFault fault))
+    (log, settleModuleCall residual rest (.calling residual rest))
+  | .callingFinite invocation active rest =>
+    let (log, residual) := { invocation with state := active.project }.runPrefix table 1
+    (log, settleModuleCall residual rest (.calling residual rest))
   | .callingAssertion invocation stage rest =>
     let (log, residual) := invocation.runPrefix table 1
     (log, match residual.finish? with
       | none => .callingAssertion residual stage rest
       | some observation => settleChainedAssertion stage rest observation)
+
+def startFiniteChain {scope : Scope} (invocation : Invocation) (rest : List (Instruction scope)) : State scope :=
+  match invocation.state with
+  | .running heap frame body [] =>
+    .callingFinite invocation (.running ⟨SelectedTupleEquality.finiteHeap heap, frame⟩ body []) rest
+  | _ => .calling invocation rest
 
 /-- The finite presentation uses the same module instructions, state and fuel,
 with association-list executor steps for selected invocations and decorator phases. -/
@@ -2343,6 +2379,13 @@ def advanceFinite {scope : Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     State scope → List Event × State scope
   | .ready session (.decorate name target decorators :: rest) =>
     runDecoration rows.project (finiteDecorationRunner rows) session name target decorators rest
+  | .ready session (.classMethodChain read arguments :: rest) =>
+    ([], startFiniteChain (prepareClassMethodChain session read arguments) rest)
+  | .callingFinite invocation active rest =>
+    let (log, reached) := Core.Closure.Finite.Executor.runPrefixWith rows invocation.globals
+      invocation.classBuilder 1 active
+    let residual := { invocation with state := reached.project }
+    (log, settleModuleCall residual rest (.callingFinite invocation reached rest))
   | .afterPublication session closure candidate rest =>
     ([], activatePublication rows.project (some rows) session closure candidate rest)
   | .afterCallbackPublication session closure site rest =>

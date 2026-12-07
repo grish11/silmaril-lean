@@ -25,6 +25,13 @@ open Core.Closure (Function Heap)
 open Core.Module (ListHeap ListObject)
 open Core.Closure.Executor (Fault labelledIn)
 
+/-- A stopped getter retains the reached heap and only argument receipts. -/
+theorem classMethodChain_bindingFailure (space : Namespace) (context : CallContext)
+    (read : Attribute) (arguments : List Argument) (failure : ModuleFailure) (calls : List CallEvent) (heap : Heap)
+    (stopped : observeClassMethodBinding space context read arguments = (.error failure, calls, heap)) :
+    observeClassMethodChain space context read arguments = (⟨.error failure, calls, none⟩, heap) := by
+  simp [observeClassMethodChain, stopped]
+
 theorem immediateLambdaReceipt_terminal (classify : Core.Closure.RuntimeError → Failure)
     (terminal : Core.Closure.Result) : immediateLambdaReceipt classify [.complete terminal] = [] := rfl
 

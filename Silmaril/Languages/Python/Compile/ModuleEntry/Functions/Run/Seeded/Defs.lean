@@ -3505,25 +3505,47 @@ def observeClassMethodActuals (space : Namespace) (context : CallContext) :
       let (tail, later, final) := observeClassMethodActuals space { context with heap := reached } rest
       (tail.map (value :: ·), calls ++ later, final)
 
-def observeClassMethodGet (space : Namespace) (context : CallContext)
-    (destination : Core.Module.Functions.Destination) (read : Attribute) (arguments : List Argument) : Effect × Heap :=
+/-- Settle the accessor before deciding how its returned method is consumed.
+The native getter itself does not issue a linked receipt. -/
+def observeClassMethodBinding (space : Namespace) (context : CallContext)
+    (read : Attribute) (arguments : List Argument) :
+    Except ModuleFailure Core.Closure.BoundClassMethod × List CallEvent × Heap :=
   match observeClassMethodAttribute space context read with
-  | .error error => (⟨.error error, [], none⟩, context.heap)
+  | .error error => (.error error, [], context.heap)
   | .ok (.classMethodAccess (.getter wrapper)) =>
     let (values, calls, heap) := observeClassMethodActuals space context arguments
     match values with
-    | .error error => (⟨.error error, calls, none⟩, heap)
+    | .error error => (.error error, calls, heap)
     | .ok values =>
       match values.mapM ordinaryValue? with
-      | none => (⟨.error .unsupported, calls, none⟩, heap)
+      | none => (.error .unsupported, calls, heap)
       | some arguments =>
         match Core.Closure.Executor.invokeClassMethodGet .ordinary heap wrapper arguments with
-        | .ok method reached =>
-          (⟨(acceptCall destination (seededValue method) reached).mapError .ofCall, calls, none⟩, reached)
-        | .error (.defined error) reached =>
-          (⟨.error (.ofCall (decorationError space context reached error)), calls, none⟩, reached)
-        | .error _ reached => (⟨.error .unsupported, calls, none⟩, reached)
-  | .ok _ => (⟨.error .unsupported, [], none⟩, context.heap)
+        | .ok (.classMethodAccess (.bound method)) reached => (.ok method, calls, reached)
+        | .error (.defined error) reached => (.error (.ofCall (decorationError space context reached error)), calls, reached)
+        | .ok _ reached | .error _ reached => (.error .unsupported, calls, reached)
+  | .ok _ => (.error .unsupported, [], context.heap)
+
+def observeClassMethodGet (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (read : Attribute) (arguments : List Argument) : Effect × Heap :=
+  let (value, calls, heap) := observeClassMethodBinding space context read arguments
+  let outcome := value.bind fun method =>
+    (acceptCall destination (.classMethodAccess (.bound method)) heap).mapError .ofCall
+  (⟨outcome, calls, none⟩, heap)
+
+/-- Use the returned method and reached heap; do not reopen the receiver
+lookup or manufacture an entry for either preparation phase. -/
+def observeClassMethodChain (space : Namespace) (context : CallContext)
+    (read : Attribute) (arguments : List Argument) : Effect × Heap :=
+  let (value, calls, heap) := observeClassMethodBinding space context read arguments
+  match value with
+  | .error error => (⟨.error error, calls, none⟩, heap)
+  | .ok method =>
+    let label := match read.receiver with
+      | .global name => name ++ "." ++ read.field ++ "()"
+      | .display _ => read.field ++ "()"
+    let (invoked, reached) := observeBoundClassMethod space { context with heap } .discard label method
+    ({ invoked with calls := calls ++ invoked.calls }, reached)
 
 /-- A numeric assertion may enter the live final decoration result through
 ordinary dispatch, not the lexical target discarded during application.
@@ -4164,6 +4186,8 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .bindAttribute name read =>
     let (result, heap) := resolveAttribute space context.heap read
     (⟨result.map (fun value => some (name, value)), [], none⟩, heap)
+  | .classMethodChain read arguments =>
+    finishGlobalWrites space (observeClassMethodChain space context read arguments)
   | .attributeCall destination read arguments =>
     if read.field == Core.Closure.ClassMethod.getAttribute then
       finishGlobalWrites space (observeClassMethodGet space context destination read arguments)

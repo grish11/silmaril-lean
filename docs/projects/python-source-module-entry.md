@@ -2104,14 +2104,24 @@ are delivered `TypeError`s. Binding allocates a fresh method retaining
 the original linked function and exact selected owner, without entering
 that function or issuing a linked receipt.
 
-A separate named nullary call on the saved method forwards the owner as
-one positional value to the ordinary linked binder. It uses the same
-caller continuation and return/unwind path as a linked function. The
-physical `testclassmethod.py` lines 4–6 still require a computed-callee
-chain (`wrapper.__get__(...)()`), which is outside this slice. No stock
-binding is added to any namespace and no additional class suites are
-admitted. `check-python-classmethod-get.py` distinguishes the unchanged
-physical prefixes from separately provisioned controls.
+A named nullary call on the saved method forwards the owner as one
+positional value to the ordinary linked binder. A discarded nullary
+chain `wrapper.__get__(...)()` uses the same binder: it first saves the
+accessor, evaluates its positional operands in order, then calls the
+actual returned method from a private caller slot. It does not look up
+`wrapper` again. Ordinary and finite execution use the same return and
+unwind continuations. Seeded keeps reached operand receipts and records
+an outer receipt only for a linked entry that settles. A successful
+binding followed by a rejected binder retains the method allocation
+but has no outer entry or receipt.
+
+`check-python-classmethod-chain.py` runs the unchanged physical
+`testclassmethod.py` prefixes with `classmethod` and `int` supplied;
+all three calls enter the original function with `int` as its sole
+argument. Constructor-only runs stop at `int` on line 4. In the seven
+actual namespaces the file is admitted, but stops at `classmethod`
+before any call. No builtins recipe, class suite, or general
+computed-callee profile is expanded.
 
 ### Integer arithmetic on a nullary call actual
 
