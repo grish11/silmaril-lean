@@ -963,6 +963,37 @@ def observeDirectCallWith (classify : Heap → Core.Closure.RuntimeError → Fai
 def observeDirectCall (space : Namespace) : Core.Closure.Executor.State → Except ModuleFailure CallObservation × Heap :=
   observeDirectCallWith (fun heap => callbackError (applyGlobalWrites space heap))
 
+def membershipFailure : Core.Closure.Failure → ModuleFailure
+  | .defined .assertionError => .raised (.assertionError .empty)
+  | .defined error => .raised (.runtime error)
+  | _ => .unsupported
+
+/-- This receipt is from the constructor's actual terminal state, before
+its returned instance undergoes membership. A failed prepare has no
+receipt, and an initializer failure cannot reach the membership test. -/
+def observeConstructMembership {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (plan : ProxyMembership.OwnTest scope) : Effect × Heap :=
+  let live := applyGlobalWrites space context.heap
+  let session := moduleSession live context
+  match (session.readLiveName plan.receiver).bind (ProxyMembership.constructor context.heap) with
+  | .error failure => (⟨.error (membershipFailure failure), [], none⟩, context.heap)
+  | .ok callee =>
+    let invocation := session.prepareCall .discard (.literal callee) []
+    let (events, residual) := invocation.runPrefix context.table context.fuel
+    let classify := match context.frameBuiltins with
+      | some owner => capturedCallbackError live owner
+      | none => fun heap => callbackError (applyGlobalWrites live heap)
+    let (observed, heap) := observeDirectCallWith classify residual.state
+    match observed with
+    | .error failure => finishGlobalWrites live (⟨.error failure, [], none⟩, heap)
+    | .ok receipt =>
+      let entered := events.any fun | .enter _ => true | _ => false
+      let calls := if receipt.result.isOk || entered then [⟨plan.receiver, receipt⟩] else []
+      let result := receipt.result.mapError ModuleFailure.ofCall >>= fun value => do
+        let exact ← (exactModuleValue value).mapError membershipFailure
+        (ProxyMembership.runInstance heap exact plan.key plan.negated plan.message).mapError membershipFailure
+      finishGlobalWrites live (⟨result.map (fun _ => none), calls, none⟩, heap)
+
 def ordinaryValueCall (space : Namespace) (context : CallContext) (callee : Core.Closure.Value)
     (arguments : List Core.Module.Functions.Operand) : Core.Closure.Executor.State :=
   let invocation := (callbackSession space context.heap).prepareCall .discard (.literal callee) arguments
@@ -4222,11 +4253,9 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
       | .error _ => .error .unsupported
     (⟨result, [], none⟩, context.heap)
   | .ownMembership plan =>
-    let result := (ProxyMembership.runOwn context.heap (readRangeArgument space context) plan).mapError fun
-      | .defined .assertionError => ModuleFailure.raised (.assertionError .empty)
-      | .defined error => .raised (.runtime error)
-      | _ => .unsupported
+    let result := (ProxyMembership.runNamed context.heap (readRangeArgument space context) plan).mapError membershipFailure
     (⟨result.map (fun _ => none), [], none⟩, context.heap)
+  | .constructMembership plan => observeConstructMembership space context plan
   | .exceptionalTry plan =>
     let outcome := runExceptionalTry space plan context.heap
     (⟨outcome.completion.map (fun _ => none), [], some outcome.reached.moduleGlobals⟩, context.heap)

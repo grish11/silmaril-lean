@@ -91,4 +91,45 @@ def runOwn {scope : Scope} (heap : Heap) (read : Name → Except Failure Value) 
   unless present != plan.negated do
     throw (.defined (plan.message.elim .assertionError fun text => .raisedInstance (.message .assertionError text)))
 
+inductive ConstructTranslation (scope : Scope) : Stmt → OwnTest scope → Prop where
+  | checked {name reference points key operator negated sourceMessage message}
+      (keyText : Core.Text.ofPoints? points = some key)
+      (polarity : membershipPolarity? operator = some negated)
+      (messageText : literalMessage? sourceMessage = some message) :
+      ConstructTranslation scope (.assert_ (.comparison (.text points)
+        [(operator, .attribute (.callWith (.name name) []) "__dict__")]) sourceMessage)
+        ⟨name, reference, key, negated, message⟩
+
+def constructCheck? (scope : Scope) : (source : Stmt) → Option {plan // ConstructTranslation scope source plan}
+  | .assert_ (.comparison (.text points) [(operator, .attribute (.callWith (.name name) []) "__dict__")]) message => do
+    let reference ← globalReference? scope name
+    match keyText : Core.Text.ofPoints? points, polarity : membershipPolarity? operator,
+        messageText : literalMessage? message with
+    | some key, some negated, some payload =>
+      some ⟨⟨name, reference, key, negated, payload⟩, .checked keyText polarity messageText⟩
+    | _, _, _ => none
+  | _ => none
+
+/-- Check the live base chain before asking the executor to dispatch a
+constructor. The executor, not the guard, selects and runs `__init__`. -/
+def constructor (heap : Heap) (value : Value) : Except Failure Value := do
+  let .linkedClass owner := value | throw .unsupportedPreparedCall
+  Core.Closure.Class.ProxyNamespace.ordinaryInstanceClass heap owner
+  return value
+
+def runInstance (heap : Heap) (receiver : Value) (key : Core.Text) (negated : Bool)
+    (message : Option Core.Text) : Except Failure Unit := do
+  let present ← Core.Closure.Class.ProxyNamespace.instanceContains heap receiver key
+  unless present != negated do
+    throw (.defined (message.elim .assertionError fun text => .raisedInstance (.message .assertionError text)))
+
+/-- A named alias can identify either a live class or a live instance. No
+lookup is repeated after the read, and an instance never uses class keys. -/
+def runNamed {scope : Scope} (heap : Heap) (read : Name → Except Failure Value) (plan : OwnTest scope) :
+    Except Failure Unit := do
+  let receiver ← read plan.receiver
+  match receiver with
+  | .linkedInstance _ => runInstance heap receiver plan.key plan.negated plan.message
+  | _ => runOwn heap (fun _ => .ok receiver) plan
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ProxyMembership

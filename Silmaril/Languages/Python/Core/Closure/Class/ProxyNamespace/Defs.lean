@@ -50,4 +50,25 @@ def ownContains (heap : Heap) (receiver : Value) (key : Core.Text) : Except Fail
   else if key.points.take 2 == [95, 95] then throw .unsupportedPreparedCall
   else return false
 
+/-- Only ordinary linked instance layout is understood here. Reject
+unmodeled special methods/slots anywhere in the lineage before dispatch
+or before treating `__dict__` as the stock instance dictionary descriptor. -/
+def ordinaryInstanceClass (heap : Heap) (owner : LinkedClass) : Except Failure Unit := do
+  let chain ← Class.checkedLineage heap owner
+  for address in chain do
+    let some (some (.linkedClass live)) := heap.lookup address | throw .unsupportedClass
+    unless live.metaclass.isNone && live.copiedNamespace.isNone &&
+        !(live.attributes.any (Class.reserved ∘ Prod.fst)) &&
+        (live.method.all fun entry => !Class.reserved entry.1 || entry.1 == "__init__") do
+      throw .unsupportedClass
+
+/-- Observe the exact dictionary linked to the reached receiver, not a
+class attribute, copied entry snapshot, or replacement dictionary. -/
+def instanceContains (heap : Heap) (receiver : Value) (key : Core.Text) : Except Failure Bool := do
+  let .linkedInstance object := receiver | throw .unsupportedPreparedCall
+  let (owner, dictionary, entries) ← Class.instanceParts heap object
+  ordinaryInstanceClass heap owner
+  unless dictionary.isSome do throw .unsupportedClass
+  return (Core.Module.Dictionary.lookup entries (.text key)).isSome
+
 end Silmaril.Languages.Python.Core.Closure.Class.ProxyNamespace

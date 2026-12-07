@@ -2216,9 +2216,24 @@ slot-producing definitions, and unmodeled generated keys are outside
 this projection rather than being reported absent.
 
 `check-python-class-own-membership.py` replays the unchanged physical
-prefixes of `dict-attribute.py`. This covers its own-class assertion;
-its separate post-initialization instance-dictionary assertion remains
-outside this profile.
+prefixes 3–6 of `dict-attribute.py`, including its own-class assertion.
+
+### Own names of an ordinary instance
+
+The same assertion syntax reads a live named instance's own dictionary,
+including through an alias, without falling back to class attributes.
+A computed receiver is limited to a named nullary linked class call.
+After checking ordinary layout and special methods in the live lineage,
+the executor allocates the instance and uses its existing initializer
+binder and return continuation. Only the successfully returned instance
+is passed to membership, with the reached heap. Faults preserve reached
+writes and skip membership and the optional literal message. No proxy,
+replacement dictionary, helper, or module binding is introduced.
+
+`check-python-initialized-instance-membership.py` checks that boundary
+on unchanged prefixes 7–8 of `dict-attribute.py`. Other computed
+receivers, native layouts, slots, hooks, custom metaclasses, and
+unmodeled descriptors are outside the checked profile.
 
 ### Named truth guard with a single raise
 
