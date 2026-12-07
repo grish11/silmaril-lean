@@ -61,6 +61,7 @@ def assertionFailure (eval : environment → operand → EStateM.Result Failure 
   | some message =>
     match eval before message with
     | .ok (.text text) reached => .error (.defined (.raisedInstance (.message .assertionError text))) reached
+    | .ok (.bytes contents) reached => .error (.defined (.raisedInstance (.assertionBytes contents))) reached
     | .ok (.listPairTuple tuple) reached => .error (.defined (.raisedInstance (.assertionListTuple tuple))) reached
     | .ok (.flatList list) reached =>
       if ((heap reached).flatListContents? list).isSome then

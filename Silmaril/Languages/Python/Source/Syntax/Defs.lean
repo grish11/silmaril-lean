@@ -49,6 +49,7 @@ mutual
     | floatBits (bits : UInt64)
     | floatDecimal (coefficient : Nat) (exponent : Int)
     | text (codepoints : List UInt32)
+    | bytes (octets : List UInt8)
     | boolean (value : Bool)
     | none_
     | ellipsis

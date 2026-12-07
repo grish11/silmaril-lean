@@ -197,6 +197,7 @@ inductive ExceptionInstance where
   | assertionTextPair (left right : Core.Text)
   /-- A single actual scalar argument, including explicit `None`. -/
   | assertionScalar (argument : Core.Module.Value)
+  | assertionBytes (contents : List UInt8)
   /-- A single live dictionary argument, not a snapshot of its entries. -/
   | assertionDictionary (receiver : Core.Module.Dictionary.Object)
   | assertionBooleanPair (left right : Bool)
@@ -223,7 +224,7 @@ def ExceptionInstance.classify : ExceptionInstance → ExceptionClass
   | .text _ => .exception
   | .message kind _ => kind
   | .invalidEvalSyntax .. => .syntaxError
-  | .assertionScalar _ | .assertionTextPair .. | .assertionDictionary .. | .assertionBooleanPair .. | .assertionNumericPair ..
+  | .assertionScalar _ | .assertionBytes _ | .assertionTextPair .. | .assertionDictionary .. | .assertionBooleanPair .. | .assertionNumericPair ..
   | .assertionTuplePair .. | .assertionListPair .. | .assertionList _ | .assertionListTuple _
   | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. =>
     .assertionError
@@ -236,7 +237,7 @@ def ExceptionInstance.stockStr? : ExceptionInstance → Option Core.Text
   | .text payload => some payload
   | .invalidEvalSyntax .. => some (Core.Text.ofString "invalid syntax (<string>, line 1)")
   | .assertionScalar argument => stockScalarStr? argument
-  | .message .keyError _ | .assertionTextPair .. | .assertionDictionary ..
+  | .message .keyError _ | .assertionBytes _ | .assertionTextPair .. | .assertionDictionary ..
   | .assertionBooleanPair .. | .assertionNumericPair .. | .assertionTuplePair .. | .assertionListPair ..
   | .assertionList _ | .assertionListTuple _
   | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. => none

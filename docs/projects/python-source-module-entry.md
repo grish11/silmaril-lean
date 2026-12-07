@@ -1102,6 +1102,25 @@ prefixes, reached-state and CPython controls with `python3.13 -I
 scripts/check-python-text-rsplit.py --upstream /path/to/pinned/rigorous
 --output /tmp/rsplit.json`.
 
+Module assertions also accept closed exact-bytes comparisons. The source
+bridge emits literal octets directly, including NUL and values above 127.
+Operands are bytes literals or concatenations of such expressions; the six
+order and equality operators compare octets unsigned and lexicographically.
+A successful link carries its previously evaluated right operand to the
+next link; a false link stops the chain. The checker still validates the
+complete chain. `not` uses the existing checked truth operand. A bytes
+message is evaluated only on failure and is retained as the sole bytes
+argument of `AssertionError`, without text conversion. There are no heap
+cells, calls, or namespace reads for the closed bytes operands themselves.
+This does not add general bytes expressions to function bodies, methods,
+constructors, repetition, identity, or mixed-type comparisons.
+
+The regression `scripts/check-python-exact-bytes.py --corpus /path/to/rigorous`
+checks all physical prefixes of unchanged `original/k-python/programs/testbytes1.py`
+(SHA-256 `14930fca00ab041c8611cdc613272a81717ffa03b520f8abc741dd6857669580`)
+against CPython 3.13.5 and Ordinary, Finite and Seeded. Supplied controls
+exercise unsigned comparison, lazy messages and retained writes separately.
+
 A message-free module assertion can compare live flat lists in one to five
 `==` links with at least one named list slice. Other operands are module
 names or bounded flat literal displays. Bounds follow the checked text-slice

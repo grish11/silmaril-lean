@@ -69,7 +69,7 @@ def literal(node):
     if isinstance(value, str):
         return constructor("text", lean_list(str(ord(character)) for character in value))
     if isinstance(value, bytes):
-        return constructor("unsupported", ".bytesLiteral")
+        return constructor("bytes", lean_list(str(octet) for octet in value))
     raise UnsupportedSyntax(node)
 
 
