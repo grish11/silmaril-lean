@@ -4,6 +4,7 @@ public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.Combi
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.CombinedCallDelete.Transport
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSortCall
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSortLayoutBoxSubtypeExample
 
 public section
 
@@ -94,6 +95,54 @@ theorem path_owned_context_interp (env : Env GF Scope) (roles : RoleValues)
     TypeCtxEntry.hasty (Environment.close (roleEnvironment roles) (.var "frame")) _,
     TypeCtxEntry.hasty (Environment.close (roleEnvironment roles) (.var "arg")) _]
   rw [hc, hf, ha]
+
+theorem path_owned_residual_interp (env : Env GF Scope) (roles : RoleValues)
+    (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft)
+    (rel : PathOwnedRelation env roles ambient short' long') :
+    LayoutResources.interp env frame =
+      Context.interp (GF := GF) (roleEnvironment roles)
+        (ownedResidualContext ambient short' long') := by
+  change [LayoutResource.interp env callable, LayoutResource.interp env linear] = _
+  rw [rel.callable, rel.frame]
+  simp only [Context.interp, roleEnvironment, ownedResidualContext, ownedLinearSlot,
+    Slot.entry, List.map]
+  have hc : Environment.close (roleEnvironment roles) (.var "moveBox") = roles.callee.toExpr := by
+    exact rel.namedCallee
+  have hf : Environment.close (roleEnvironment roles) (.var "frame") = roles.unrelated.toExpr := by
+    exact rel.namedFrame
+  change _ = [TypeCtxEntry.hasty (Environment.close (roleEnvironment roles) (.var "moveBox")) _,
+    TypeCtxEntry.hasty (Environment.close (roleEnvironment roles) (.var "frame")) _]
+  rw [hc, hf]
+
+theorem path_owned_target_interp (env : Env GF Scope) (roles : RoleValues)
+    (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft)
+    (rel : PathOwnedRelation env roles ambient short' long') :
+    LayoutResources.interp env [argumentPath.hasty (.box targetType)] =
+      Context.interp (GF := GF) (roleEnvironment roles)
+        [(.var "arg", ownedTargetSlot ambient short')] := by
+  change [LayoutResource.interp env (argumentPath.hasty (.box targetType))] = _
+  rw [rel.target]
+  simp only [Context.interp, roleEnvironment, ownedTargetSlot, Slot.entry, List.map]
+  exact congrArg (fun p => [TypeCtxEntry.hasty p (ownedTargetSlot ambient short').own]) rel.namedArgument
+
+theorem path_owned_layout_extract_named
+    (layout : LayoutExtract external locals (site.inputs signature) input frame)
+    (env : Env GF Scope) (roles : RoleValues)
+    (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft)
+    (rel : PathOwnedRelation env roles ambient short' long') :
+    TypeCtxExtractCtx (Edges.interp env external) (LocalLifetimes.interp env locals)
+      (Context.interp (GF := GF) (roleEnvironment roles)
+        [(.var "arg", ownedTargetSlot ambient short')])
+      (Context.interp (GF := GF) (roleEnvironment roles)
+        (ownedPayloadContext ambient short' long'))
+      (Context.interp (GF := GF) (roleEnvironment roles)
+        (ownedResidualContext ambient short' long')) := by
+  have extracted := layout.interp env
+  rw [Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.LayoutBoxSubtypeExample.site_inputs_singleton] at extracted
+  rw [path_owned_target_interp env roles ambient short' long' rel,
+    path_owned_context_interp env roles ambient short' long' rel,
+    path_owned_residual_interp env roles ambient short' long' rel] at extracted
+  exact extracted
 
 theorem path_owned_layout_extract_semantic
     (layout : LayoutExtract external locals (site.inputs signature) input frame)
