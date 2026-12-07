@@ -1949,6 +1949,26 @@ or rebinding the module name does not conflate distinct descriptors.
 Keyword-only formals, definition-time defaults on other signatures and
 mapping collection are not widened by this adapter.
 
+### Direct sole keyword collector
+
+An immediately called module-level `lambda **rest: rest` can bind its
+result to a module name or supply the first operand of a checked equality
+call with an exact dictionary display. The formal is one ordinary local,
+checked in the lambda's own scope; spelling it like a module name does
+not capture or overwrite that name. Up to eight distinct explicit keyword
+operands admit exact atoms and live name reads. There are no positional
+operands, defaults, mapping spreads, or mixed signatures in this route.
+
+The runner saves the live consumer (if present), resolves the linked
+lambda, then reads the keyword operands left to right. On success it
+packs a fresh ordered dictionary, including for zero keywords, and passes
+its reference through the existing frame binder. The ordinary return
+supplies that same reference. The equality consumer prepares its separate
+right display only after the lambda returns. Neither lookup failures nor
+failed keyword preparation allocate a collector or issue an invocation
+receipt. A captured caller reads its actual frame dictionary, without an
+ambient fallback. Returned aliases keep the same dictionary reference.
+
 `python3.13 -IB scripts/check-python-rest-positional.py <corpus> <output>`
 compares the binder, tuple and class alias identity, evaluation order,
 and refusal controls with CPython 3.13.5.

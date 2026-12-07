@@ -25,6 +25,16 @@ open Core.Closure (Function Heap)
 open Core.Module (ListHeap ListObject)
 open Core.Closure.Executor (Fault labelledIn)
 
+/-- A failed live outer lookup prevents lambda preparation, entry,
+keyword dictionary allocation and both receipts. -/
+theorem observeKeywordCollector_outer_failure (space : Namespace) (context : CallContext)
+    (name : String) (display : List Core.Module.Dictionary.Entry) (fn : TopFunction)
+    (inputs : List (String × Core.Module.Dictionary.Argument)) (failure : ModuleFailure)
+    (lookup : readIndexedReceiver (applyGlobalWrites space context.heap) context name = .error failure) :
+    observeKeywordCollector space context (.call name display) fn inputs =
+      (⟨.error failure, [], none⟩, context.heap) := by
+  simp [observeKeywordCollector, lookup]
+
 /-- Both loop clients store the same stock text in the same name slot;
 Seeded does not perform a call or modify the heap for this atom. -/
 theorem seededTupleForOps_assignText {scope : Source.Scope} (context : CallContext)

@@ -1,0 +1,35 @@
+module
+
+public import Silmaril.Languages.Python.Core.Closure.Executor.KeywordCollector.Defs
+import Silmaril.Languages.Python.Core.Closure.Thms
+
+public section
+namespace Silmaril.Languages.Python.Core.Closure.Executor.KeywordCollector
+
+open Core.Module.Dictionary (Argument Entry)
+
+theorem allocate_entries (heap : Heap) (entries : List Entry) :
+    let (object, reached) := allocateWith .ordinary heap entries
+    reached.dictionaryEntries? object = some entries := by
+  let payload := Value.dictionaryData entries
+  have found : (heap.allocate payload).2.lookup ⟨heap.next⟩ = some (some payload) :=
+    Heap.lookup_allocate_new heap payload
+  change (heap.allocate payload).2.dictionaryEntries? ⟨heap.next⟩ = _
+  simp [Heap.dictionaryEntries?, found, payload]
+
+theorem allocate_frontier (heap : Heap) (entries : List Entry) :
+    let (object, reached) := allocateWith .ordinary heap entries
+    object.address = heap.next ∧ reached.next = heap.next + 1 := ⟨rfl, rfl⟩
+
+theorem allocate_distinct (heap : Heap) (first second : List Entry) :
+    let (object, reached) := allocateWith .ordinary heap first
+    object ≠ (allocateWith .ordinary reached second).1 := by
+  simp [allocateWith, Preparation.ordinary, Heap.allocate, Heap.reserve]
+
+theorem prepare_read_error {H : Type} (ops : Preparation H) (read : H → String → Except Failure Value)
+    (heap : H) (inputs : List (String × Argument)) (error : Failure)
+    (failed : readInputs (read heap) inputs = .error error) :
+    prepareWith ops read inputs heap = .error error heap := by
+  simp [prepareWith, failed]
+
+end Silmaril.Languages.Python.Core.Closure.Executor.KeywordCollector

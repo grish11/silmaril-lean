@@ -19,6 +19,15 @@ theorem invokeStockExecWith_project (heap : HeapTable) (callerBuiltins : Option 
       Closure.Executor.invokeStockExecWith .ordinary heap.project callerBuiltins some arguments :=
   Proofs.Languages.Python.Core.Closure.Finite.Executor.invokeStockExecWith_project heap callerBuiltins arguments
 
+open Closure.Executor.KeywordCollector (prepareWith) in
+/-- The keyword mapping has the same reference, ordered entries and
+reached failure in the ordinary and finite heap presentations. -/
+theorem prepareKeywordCollector_project (heap : HeapTable) (read : Heap → String → Except Failure Value)
+    (inputs : List (String × Core.Module.Dictionary.Argument)) :
+    Try.mapReached HeapTable.project (prepareWith preparation (fun h => read h.project) inputs heap) =
+      prepareWith Preparation.ordinary read inputs heap.project :=
+  Proofs.Languages.Python.Core.Closure.Finite.Executor.prepareKeywordCollector_project heap read inputs
+
 /-- The finite executor projects the complete chain, including any lists
 allocated before a false comparison or error. -/
 theorem listSliceChain_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)

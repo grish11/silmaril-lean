@@ -9,6 +9,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Dictionary
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ExceptionalTry.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ListDisplay.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.KeywordTuple.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.KeywordCollector.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Generator.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LocalModules.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ModuleClass.Defs
@@ -2234,6 +2235,7 @@ inductive Action (scope : Scope) where
   | bindIdentityGenerator (name stop : Name)
   | assertIdentityList (plan : Core.Closure.Executor.IdentityList.Assertion)
   | callIdentityList (plan : Core.Closure.Executor.IdentityList.EqualityCall)
+  | callKeywordCollector (plan : KeywordCollector.Plan)
   | bindDictionary (name : Name) (reference : GlobalReference scope name)
       (display : List Core.Module.Dictionary.Entry)
   | bindComputedDictionary (name : Name) (reference : GlobalReference scope name)
@@ -2400,6 +2402,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
   | callIdentityList {index statement rest plan tail}
       (checked : Generator.ListEqualityCall tree.scope statement plan) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.callIdentityList plan :: tail)
+  | callKeywordCollector {index statement rest plan tail}
+      (checked : KeywordCollector.check? tree index statement = some plan)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (statement :: rest) (.callKeywordCollector plan :: tail)
   | bindText {index statement rest name points reference value tail}
       (binding : Binding statement name (.text points)) (checked : Core.Text.ofPoints? points = some value)
       (remaining : Translation tree index rest tail) :
@@ -2829,7 +2835,15 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let tail ← lowerPlan tree index rest receivers
         return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
   | statement :: rest => do
-    if let some checked := Generator.listEqualityCall? tree.scope statement then
+    if checked : (KeywordCollector.check? tree index statement).isSome then
+      let plan := (KeywordCollector.check? tree index statement).get checked
+      let after := match plan.consumer with
+        | .bind name => { receivers with instances := receivers.instances.filter (· != name)
+                                         dictionaries := name :: receivers.dictionaries }
+        | .call .. => receivers
+      let tail ← lowerPlan tree (index + 1) rest after
+      return ⟨.callKeywordCollector plan :: tail.val, .callKeywordCollector (Option.some_get checked).symm tail.property⟩
+    else if let some checked := Generator.listEqualityCall? tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.callIdentityList checked.val :: tail.val, .callIdentityList checked.property tail.property⟩
     else if let some checked := Generator.listAssertion? tree.scope statement then

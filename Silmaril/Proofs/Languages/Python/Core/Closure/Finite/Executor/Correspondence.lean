@@ -812,6 +812,26 @@ private theorem preparedArgument_project {layout : Layout} (globals : GlobalLook
     | ok saved => exact invokePrepared_project heap saved [] globals
     | error => rfl
 
+open Silmaril.Languages.Python.Core.Closure.Executor.KeywordCollector (readInputs prepareWith entries?) in
+theorem prepareKeywordCollector_project (heap : HeapTable) (read : Heap → String → Except Failure Value)
+    (inputs : List (String × Core.Module.Dictionary.Argument)) :
+    Try.mapReached HeapTable.project (prepareWith preparation (fun h => read h.project) inputs heap) =
+      prepareWith Preparation.ordinary read inputs heap.project := by
+  cases reads : readInputs (read heap.project) inputs with
+  | error => simp [prepareWith, reads, Try.mapReached]
+  | ok values =>
+    simp only [prepareWith, reads]
+    by_cases unique : (values.map Prod.fst).Nodup
+    · simp only [unique, decide_true, Bool.not_true, Bool.false_eq_true, ite_false]
+      cases entries? values with
+      | none => rfl
+      | some entries =>
+        change EStateM.Result.ok (ε := Failure) (⟨heap.next⟩ : Core.Module.Dictionary.Object)
+          (preparation.allocate heap (.dictionaryData entries)).project =
+          .ok ⟨heap.next⟩ (Preparation.ordinary.allocate heap.project (.dictionaryData entries))
+        rw [allocate_project]
+    · simp [unique, Try.mapReached]
+
 open Silmaril.Languages.Python.Core.Closure.Executor.ClassPrepare
   (evalKeywordWith buildInvocationWith bindHeader Header Binding Invocation)
 
