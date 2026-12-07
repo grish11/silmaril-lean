@@ -194,6 +194,7 @@ inductive Instruction (scope : Scope) where
   | bindText (name : String) (value : Core.Text)
   | bindIdentityGenerator (name stop : String)
   | assertIdentityList (plan : Core.Closure.Executor.IdentityList.Assertion)
+  | callIdentityList (plan : Core.Closure.Executor.IdentityList.EqualityCall)
   | bindDictionary (name : String) (display : List Core.Module.Dictionary.Entry)
   | bindComputedDictionary (name : String) (items : List Argument)
   | readDictionary (name : String) (test : Core.Module.Dictionary.Get)
@@ -551,6 +552,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .assertIdentityList plan :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.assertIdentityList plan :: instructions, blocks)
+  | .callIdentityList plan :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.callIdentityList plan :: instructions, blocks)
   | .bindText name _ value :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.bindText name value :: instructions, blocks)
@@ -1837,6 +1841,15 @@ def runIdentityListAssertion (table : CodeTable) (session : Session)
     let source ← IdentityList.prepareSource .ordinary session.globals plan.source
     IdentityList.check .ordinary session.globals table plan.expected source) session.heap
 
+open Core.Closure.Executor in
+def runIdentityListCall (table : CodeTable) (session : Session) (plan : IdentityList.EqualityCall) :
+    EStateM.Result Core.Closure.Failure Heap Value :=
+  let read name := IdentityList.prepareSource .ordinary session.globals (.named name)
+  let run : EStateM Core.Closure.Failure Heap Value := do
+    let (callee, left, right) ← plan.prepare .ordinary session.globals table read some id
+    readHeap .ordinary fun heap => IdentityList.EqualityCall.invoke heap callee left right
+  run session.heap
+
 def advance {scope : Scope} (table : CodeTable) : State scope → List Event × State scope
   | .finished session completion => ([], .finished session completion)
   | .ready session [] => ([], .finished session .normal)
@@ -1878,6 +1891,10 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .bindIdentityGenerator name stop => ([], .calling (prepareIdentityGeneratorBinding session name stop) rest)
     | .assertIdentityList plan => ([], match runIdentityListAssertion table session plan with
       | .ok () heap => .ready (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) rest
+      | .error failure heap => .finished
+        (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) (operandFailure failure))
+    | .callIdentityList plan => ([], match runIdentityListCall table session plan with
+      | .ok _ heap => .ready (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) rest
       | .error failure heap => .finished
         (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) (operandFailure failure))
     | .bindText name value => ([], .ready (session.bindGlobal name (.text value)) rest)

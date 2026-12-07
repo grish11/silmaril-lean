@@ -1604,6 +1604,25 @@ neither `iter` nor `next` is looked up. Only exhaustion reaches the right-hand
 list display and equality test. A delivered error retains earlier effects;
 the 65-advance model budget refuses instead of returning a truncated list.
 
+### Text loops and identity-list helper actuals
+
+The module form `for item in source: receiver.append(item)` acquires its
+iterator once. Each successful advance publishes `item` before resolving the
+live `receiver.append` and appending to the witnessed list. A text source uses
+the stock code-point cursor, not a list of precomputed characters. A reached
+cursor alias advances the same object; exhaustion detaches it. Failed receiver
+lookup or append retains the reached module target and cursor.
+
+For `___assertEqual(left, [item for item in source])`, the interpreter saves
+the live callee and reads `left` before reading `source` or acquiring its
+iterator. The same identity-list consumer builds a fresh list with no target
+leak or lookup of `iter` or `next`. This call profile allows up to 128 items
+and a final exhaustion check. It refuses on cutoff instead of invoking the
+helper with a partial argument. Only the exact checked equality helper can
+be entered here. If the saved binding is a recognized noncallable value, the
+call fails after argument preparation; unknown overrides remain outside the
+profile. Captured frame lookups never fall back to the ambient stock table.
+
 ## Explicit stock super argument errors
 
 The supplemental runner can bind stock `super`. The ordinary and Finite

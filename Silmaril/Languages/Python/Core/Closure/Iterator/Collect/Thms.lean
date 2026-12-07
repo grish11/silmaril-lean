@@ -26,4 +26,21 @@ theorem fill_exhausted {H : Type} (ops : Preparation H) (globals : GlobalLookup)
   rw [fill, pulled]
   rfl
 
+theorem EqualityCall.prepare_callee_error {H ε V : Type} (ops : Preparation H)
+    (globals : GlobalLookup) (table : CodeTable) (read : String → EStateM ε H V)
+    (asValue : V → Option Value) (fault : Failure → ε) (plan : EqualityCall)
+    (before reached : H) (error : ε)
+    (missing : read EqualityCall.callee before = .error error reached) :
+    plan.prepare ops globals table read asValue fault before = .error error reached := by
+  simp [EqualityCall.prepare, Bind.bind, EStateM.bind, missing]
+
+theorem EqualityCall.prepare_left_error {H ε V : Type} (ops : Preparation H)
+    (globals : GlobalLookup) (table : CodeTable) (read : String → EStateM ε H V)
+    (asValue : V → Option Value) (fault : Failure → ε) (plan : EqualityCall)
+    (before saved reached : H) (callee : V) (error : ε)
+    (resolved : read EqualityCall.callee before = .ok callee saved)
+    (missing : read plan.left saved = .error error reached) :
+    plan.prepare ops globals table read asValue fault before = .error error reached := by
+  simp [EqualityCall.prepare, Bind.bind, EStateM.bind, resolved, missing]
+
 end Silmaril.Languages.Python.Core.Closure.Executor.IdentityList

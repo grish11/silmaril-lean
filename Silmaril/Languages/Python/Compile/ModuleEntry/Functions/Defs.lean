@@ -2233,6 +2233,7 @@ inductive Action (scope : Scope) where
   | bindText (name : Name) (reference : GlobalReference scope name) (value : Core.Text)
   | bindIdentityGenerator (name stop : Name)
   | assertIdentityList (plan : Core.Closure.Executor.IdentityList.Assertion)
+  | callIdentityList (plan : Core.Closure.Executor.IdentityList.EqualityCall)
   | bindDictionary (name : Name) (reference : GlobalReference scope name)
       (display : List Core.Module.Dictionary.Entry)
   | bindComputedDictionary (name : Name) (reference : GlobalReference scope name)
@@ -2396,6 +2397,9 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
   | assertIdentityList {index statement rest plan tail}
       (checked : Generator.ListAssertion tree.scope statement plan) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.assertIdentityList plan :: tail)
+  | callIdentityList {index statement rest plan tail}
+      (checked : Generator.ListEqualityCall tree.scope statement plan) (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.callIdentityList plan :: tail)
   | bindText {index statement rest name points reference value tail}
       (binding : Binding statement name (.text points)) (checked : Core.Text.ofPoints? points = some value)
       (remaining : Translation tree index rest tail) :
@@ -2815,7 +2819,10 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let tail ← lowerPlan tree index rest receivers
         return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
   | statement :: rest => do
-    if let some checked := Generator.listAssertion? tree.scope statement then
+    if let some checked := Generator.listEqualityCall? tree.scope statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.callIdentityList checked.val :: tail.val, .callIdentityList checked.property tail.property⟩
+    else if let some checked := Generator.listAssertion? tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.assertIdentityList checked.val :: tail.val, .assertIdentityList checked.property tail.property⟩
     else if let some checked := TextAssertion.listSliceAssertion? tree.scope statement then
