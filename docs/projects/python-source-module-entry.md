@@ -3048,6 +3048,15 @@ function, or own stock class namespace, with no invocation or metadata
 inheritance. Mutable `__doc__`, arbitrary later expression statements,
 and decorated/derived documented classes are outside this addition.
 
+A base-free stock class can publish one own `__get__` method with three
+checked positional parameters and a capture-free linked body. The existing
+class-suite and builder checks still precede publication; publication does
+not invoke the method. Straight-line linked assertions can compare a reached
+integer name against a literal threshold (`assert name > n`). Neither this
+check nor retaining the method admits descriptor lookup, setter dispatch,
+or constructor calls in class suites. In particular a subsequent
+`class B: y = A()` remains outside the checked class-body profile.
+
 The seeded runner can publish a live instance returned by a checked
 straight-line factory. The factory must be a recorded publication with
 the existing integer factory operands. Its linked body tracks local class
