@@ -144,6 +144,13 @@ theorem path_owned_layout_extract_named
     path_owned_residual_interp env roles ambient short' long' rel] at extracted
   exact extracted
 
+theorem selected_payload_scheme_instantiate (short' : Lifetime.Lft) :
+    SignatureScheme.instantiate (selectedPayloadScheme (.layout .integer)) #v[short'] =
+      payloadSignature (.layout .integer) short' short' := by
+  simp [selectedPayloadScheme, payloadSignature, SignatureScheme.instantiate,
+    SignatureArgument.mapLifetime, SignatureType.mapLifetime, SignatureType.mapFields,
+    LifetimeRef.resolve]
+
 theorem path_owned_layout_extract_semantic
     (layout : LayoutExtract external locals (site.inputs signature) input frame)
     (env : Env GF Scope) :

@@ -73,3 +73,11 @@ conversion of that selected path context to the named target slot, followed by
 the supported `ContextIncl.slot`/`ContinuationSlotIncl` CoreSubtype step, is
 still open because the current owned extraction rules do not expose a generic
 path-to-name substitution theorem.
+
+`selectedPayloadScheme` is a separate one-lifetime owned scheme. Its ambient
+type is mapped through `LifetimeRef.fixed`, its shared field uses the single
+bound lifetime in both argument and result, and the concrete theorem
+`selected_payload_scheme_instantiate` checks selection `#v[short']` against the
+short/short `payloadSignature` for the representable integer ambient. This is
+a selected-call alignment witness. It does not assert equivalence with the
+mixed long/short callable or a whole-function subtype.

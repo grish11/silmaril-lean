@@ -223,6 +223,11 @@ theorem path_owned_layout_extract_named
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.path_owned_layout_extract_named
     layout env roles ambient short' long' rel
 
+theorem selected_payload_scheme_instantiate (short' : Lifetime.Lft) :
+    SignatureScheme.instantiate (selectedPayloadScheme (.layout .integer)) #v[short'] =
+      payloadSignature (.layout .integer) short' short' :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.selected_payload_scheme_instantiate short'
+
 theorem source_interp (env : Env GF LayoutBoxSubtypeExample.Scope)
     (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft)
     (rel : EnvRelation env ambient short' long') :
