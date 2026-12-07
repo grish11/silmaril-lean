@@ -892,7 +892,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | setSymmetricDifference => exact setSymmetricDifferenceAction _ _
         | setSuperset => exact setSupersetAction _ _
         | setSubset => exact setSubsetAction _ _
-        | listAppend => exact appendAction _ _
+        | listAppend => exact appendMethodAction _ _
         | listExtend => exact extendAtAction _ _
         | listPop => exact popListAtAction _ (some value)
         | listRemove => exact removeListAtAction _ _
