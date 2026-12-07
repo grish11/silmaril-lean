@@ -94,7 +94,7 @@ theorem runPrefix_append {scope : Source.Scope} (table : Core.Closure.Executor.C
     cases initial with
     | finished => cases second <;> simp [runPrefix]
     | ready => simp [runPrefix, Nat.succ_add, advanceIH, List.append_assoc]
-    | calling | callingAssertion | trying | afterPublication | selectedTupleCall
+    | calling | callingFinite | callingAssertion | trying | afterPublication | selectedTupleCall
     | afterCallbackPublication | selectedCallback =>
       simp [runPrefix, Nat.succ_add, advanceIH, List.append_assoc]
 

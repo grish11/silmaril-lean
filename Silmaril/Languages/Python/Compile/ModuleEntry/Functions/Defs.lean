@@ -478,6 +478,12 @@ def callTargetSite? : (statement : Source.Stmt) →
     let ⟨(callee, arguments), call⟩ ← callTargetExpression? value
     return ⟨(.store name, callee, arguments), .assign binding call⟩
 
+def CallTargetSite.discardNullary? {statement callee} :
+    (target : Placement) → (arguments : List (Source.ArgumentKind × Source.Expr)) →
+    CallTargetSite statement target callee arguments → Option (PLift (CallTargetSite statement .discard callee []))
+  | .discard, [], site => some ⟨site⟩
+  | _, _, _ => none
+
 inductive ClosureReceiverForm where
   | name | call | callWith
   deriving DecidableEq
@@ -597,6 +603,19 @@ def attributeReadIn? (scope : Scope) (receivers : List Name) (explicitClassMetho
 def attributeRead? (scope : Scope) (receivers : List Name) (source : Source.Expr) :
     Option {read : AttributeRead scope // read.source = source} :=
   attributeReadIn? scope receivers false source
+
+def classMethodChainSite? (scope : Scope) {statement : Source.Stmt} {source : Source.Expr}
+    {target : Placement} {outer : List (Source.ArgumentKind × Source.Expr)}
+    (site : CallTargetSite statement target source outer) :
+    Option {parts : AttributeRead scope × List (Source.ArgumentKind × Source.Expr) //
+      CallTargetSite statement .discard source [] ∧ CallTargetExpression source parts.1.source parts.2 ∧
+      parts.1.field = Core.Closure.ClassMethod.getAttribute} := do
+  let checked ← CallTargetSite.discardNullary? target outer site
+  let ⟨(accessor, arguments), call⟩ ← callTargetExpression? source
+  let ⟨read, same⟩ ← attributeReadIn? scope [] true accessor
+  if exact : read.field = Core.Closure.ClassMethod.getAttribute then
+    some ⟨(read, arguments), checked.down, same.symm ▸ call, exact⟩
+  else none
 
 inductive DictionaryInput where
   | global (name : Name)
@@ -2334,6 +2353,8 @@ inductive Action (scope : Scope) where
   | bindAttribute (name : Name) (reference : GlobalReference scope name) (read : AttributeRead scope)
   | bindClosure (name : Name) (reference : GlobalReference scope name) (receiver : ClosureObservation scope)
   | attributeCall (destination : Destination scope) (read : AttributeRead scope) (arguments : List (CallArgument scope))
+  | classMethodChain (read : AttributeRead scope) (exact : read.field = Core.Closure.ClassMethod.getAttribute)
+      (arguments : List (CallArgument scope))
 
 def Action.conjunct {scope : Scope} : ComparisonConjunction.Check scope → Action scope
   | .scalar operand => .scalar (.assertion operand)
@@ -2627,6 +2648,12 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (site : CallTargetSite statement target read.source arguments) (result : destination.placement = target)
       (order : CallArguments tree.scope arguments values) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.attributeCall destination read values :: tail)
+  | classMethodChain {index statement rest callee arguments read values tail}
+      (site : CallTargetSite statement .discard callee [])
+      (getter : CallTargetExpression callee read.source arguments)
+      (exact : read.field = Core.Closure.ClassMethod.getAttribute)
+      (order : CallArguments tree.scope arguments values) (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.classMethodChain read exact values :: tail)
   | defineCollector {index name declaration body rest child reference parameters code tail}
       (found : tree.children[index]? = some child)
       (located : child.scope.context.path = tree.scope.context.path ++ [index])
@@ -3260,6 +3287,12 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let tail ← lowerPlan tree index rest reached
         return ⟨.chainedCall destination.val factory reference first.val operands.val :: tail.val,
           .chainedCall site destination.property factoryCall first.property operands.property tail.property⟩
+      else if let some chain := classMethodChainSite? tree.scope site then
+        let operands ← lowerCallArguments tree.scope receivers chain.val.2
+        let tail ← lowerPlan tree index rest receivers
+        let exact := chain.property.2.2
+        return ⟨.classMethodChain chain.val.1 exact operands.val :: tail.val,
+          .classMethodChain chain.property.1 chain.property.2.1 exact operands.property tail.property⟩
       else if let some ⟨read, same⟩ := (attributeReadIn? tree.scope receivers.instances true callee).filter
           (fun checked => match checked.val.receiver with
             | .global name _ => checked.val.field != Core.Module.Dictionary.clearAttribute ||
