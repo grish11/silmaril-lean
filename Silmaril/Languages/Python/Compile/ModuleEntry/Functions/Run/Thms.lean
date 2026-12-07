@@ -883,4 +883,16 @@ theorem advance_keywordDefault {layout : Core.Closure.Layout} (table : Core.Clos
         { frame with locals := fun query => if query = slot then some (.int value) else frame.locals query }
         body stack) := rfl
 
+theorem constructMembership_raised {scope : Source.Scope} (key : Core.Text) (negated : Bool)
+    (message : Option Core.Text) (rest : List (Instruction scope)) (session : Core.Module.Functions.Session)
+    (error : Core.Closure.RuntimeError) :
+    settleChainedAssertion (.instanceMembership key negated message) rest ⟨.raised error, session⟩ =
+      .finished session (.raised error) := rfl
+
+theorem constructMembership_returned {scope : Source.Scope} (key : Core.Text) (negated : Bool)
+    (message : Option Core.Text) (rest : List (Instruction scope)) (session : Core.Module.Functions.Session)
+    (receiver : Core.Closure.Value) :
+    settleChainedAssertion (.instanceMembership key negated message) rest ⟨.returned receiver, session⟩ =
+      settleMembership session rest (ProxyMembership.runInstance session.heap receiver key negated message) := rfl
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run

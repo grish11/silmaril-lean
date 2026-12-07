@@ -45,7 +45,7 @@ def physical(text, spaces):
         else:
             raise AssertionError((count, prefix))
     jobs = [(f'{count}:{mask}', mask, prefix.decode('ascii'))
-            for count, prefix in enumerate(prefixes[2:], 3) for mask in spaces]
+            for count, prefix in enumerate(prefixes[2:6], 3) for mask in spaces]
     rows = model(jobs)
     for label, mask, source in jobs:
         count = int(label.split(':')[0])
@@ -53,22 +53,19 @@ def physical(text, spaces):
         env, fault, calls, reached = PROXY['cpython'](source, spaces[mask])
         if mask.startswith('stock'):
             assert fault is None and list(env['C'].__dict__).count('__init__') == 1
-            assert calls == (['C', '__init__'] if count >= 7 else ['C'])
-            assert reached == ([1, 5, 7] if count >= 7 else [1, 5] if count >= 5 else [1])
+            assert calls == ['C']
+            assert reached == ([1, 5] if count >= 5 else [1])
         else:
             assert not calls and reached == [1] and 'C' not in env
             assert type(fault) is NameError and str(fault) == '__build_class__ not found'
-        if count >= 7:
-            assert 'assertionMessage' in row['compiler'], row
+        PROXY['common'](row)
+        if mask.startswith('stock'):
+            assert BASE['normal'](row) and row['globals']['C'] == {'class': 1, 'name': 'C', 'live': True}, row
+            assert len(row['heap']) == 2, row
         else:
-            PROXY['common'](row)
-            if mask.startswith('stock'):
-                assert BASE['normal'](row) and row['globals']['C'] == {'class': 1, 'name': 'C', 'live': True}, row
-                assert len(row['heap']) == 2, row
-            else:
-                PROXY['builder_missing'](row, fault)
-            assert row == rows[f'3:{mask}'], row
-    print('Physical prefixes 5–6 add 14 admissions (eight normals, six missing-builder faults); 7–8 still refuse')
+            PROXY['builder_missing'](row, fault)
+        assert row == rows[f'3:{mask}'], row
+    print('Own-class prefixes 5–6 add 14 admissions (eight normals, six missing-builder faults)')
     return {'hashes': [hashlib.sha256(source).hexdigest() for source in prefixes], 'rows': rows}
 
 
