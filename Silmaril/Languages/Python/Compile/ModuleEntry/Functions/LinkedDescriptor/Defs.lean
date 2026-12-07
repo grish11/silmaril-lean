@@ -25,6 +25,10 @@ structure Store where
   target : Access
   rhs : String
 
+structure AssertRead where
+  target : Access
+  expected : Int
+
 /-- Parse only two ordinary fields rooted at a module name. -/
 def access? (scope : Scope) : Expr → Option Access
   | .attribute (.attribute (.name receiver) member) field => do
@@ -48,6 +52,21 @@ def access? (scope : Scope) : Expr → Option Access
 
 theorem checkStore_if (scope : Scope) (guard : Expr) (yes no : List Stmt) :
     checkStore scope (.if_ guard yes no) = none := rfl
+
+@[expose] def assertRead? (scope : Scope) : Stmt → Option AssertRead
+  | .assert_ (.comparison source [(.eq, .integer expected)]) none => do
+    let access ← access? scope source
+    return ⟨access, expected⟩
+  | _ => none
+
+@[expose] def checkAssertRead (scope : Scope) (stmt : Stmt) :
+    Option {plan // assertRead? scope stmt = some plan} :=
+  match assertRead? scope stmt with
+  | none => none
+  | some plan => some ⟨plan, rfl⟩
+
+theorem checkAssertRead_if (scope : Scope) (guard : Expr) (yes no : List Stmt) :
+    checkAssertRead scope (.if_ guard yes no) = none := rfl
 
 inductive Selection where
   | value (object : Value)
@@ -102,23 +121,63 @@ def resolve (runner : Runner) (session : Session) (fuel : Nat) (site : Access) :
     invokeLinked runner session fuel "__get__" (.function getter)
       [.linkedInstance descriptor, .linkedInstance actual, .linkedClass owner]
 
+private def checkPlainResult (heap : Heap) (handle : LinkedInstance) : Except Failure Unit := do
+  let (owner, _, _) ← Class.instanceParts heap handle
+  unless Class.flatStock owner && owner.attributes.all (fun (name, _) => !Class.reserved name) &&
+      owner.method.all (fun (name, _) => !Class.reserved name ||
+        name == "__init__" || name == "__get__" || name == "__call__") do
+    throw .unsupportedClass
+
+private def absentIntegerField (field : String) : Bool :=
+  !Class.reserved field && !["as_integer_ratio", "bit_count", "bit_length", "conjugate",
+    "denominator", "from_bytes", "imag", "is_integer", "numerator", "real", "to_bytes"].contains field
+
+private def checkedRead (heap : Heap) (receiver : Value) (field : String) : Except Failure Value :=
+  match receiver with
+  | .linkedInstance handle => do
+    checkPlainResult heap handle
+    Class.readAttribute heap receiver field
+  | .int _ | .bool _ => do
+    unless absentIntegerField field do throw .unsupportedClass
+    let some name := Class.valueTypeName heap receiver | throw .unsupportedClass
+    throw (Class.missingAttribute name field)
+  | _ => throw .unsupportedClass
+
+/-- Use the ordinary integer comparison (including the checked bool cases)
+and the bare assertion boundary, not the assertion-helper invocation. -/
+def assertInt (value : Value) (expected : Int) : Except Failure Unit := do
+  match ← value.equalInt expected with
+  | .bool true => pure ()
+  | .bool false => throw (.defined .assertionError)
+  | _ => throw .unsupportedEqualityOperands
+
+/-- A fresh lookup and invocation precede the field read. A failed lookup
+or getter cannot continue to either the attribute read or the assertion. -/
+@[expose] def assertAfterGet (get : EStateM Stop Reached Value)
+    (read : Value → EStateM Stop Reached Value) (test : Value → EStateM Stop Reached Unit) :
+    EStateM Stop Reached Unit := do
+  let actual ← get
+  let field ← read actual
+  test field
+
+def runAssertRead (runner : Runner) (session : Session) (fuel : Nat) (plan : AssertRead) :
+    EStateM.Result Stop Reached Unit :=
+  if fuel == 0 then .error .fuel { heap := session.heap } else
+    assertAfterGet (resolve runner session fuel plan.target)
+      (fun value => reachedResult fun heap => checkedRead heap value plan.target.field)
+      (fun value => reachedResult fun _ => assertInt value plan.expected) { heap := session.heap }
+
 private def checkedStore (receiver : Value) (field : String) (saved : Value) : EStateM Stop Reached Unit :=
   fun state =>
     let update : Except Failure Class.HeapUpdate := do
       match receiver with
       | .linkedInstance handle =>
-        let (owner, _, _) ← Class.instanceParts state.heap handle
-        unless Class.flatStock owner && owner.attributes.all (fun (name, _) => !Class.reserved name) &&
-            owner.method.all (fun (name, _) => !Class.reserved name ||
-              name == "__init__" || name == "__get__" || name == "__call__") do
-          throw .unsupportedClass
+        checkPlainResult state.heap handle
         Class.storeAttribute state.heap receiver field saved
       | .int _ | .bool _ =>
         -- Stock integer attributes are not modeled as writable fields.
         -- Only a missing name gets the no-instance-dictionary diagnostic.
-        if Class.reserved field || ["as_integer_ratio", "bit_count", "bit_length", "conjugate",
-            "denominator", "from_bytes", "imag", "is_integer", "numerator", "real", "to_bytes"].contains field then
-          throw .unsupportedClass
+        unless absentIntegerField field do throw .unsupportedClass
         let some name := Class.valueTypeName state.heap receiver | throw .unsupportedClass
         throw (.defined (.raisedInstance (.message .attributeError (Core.Text.ofString
           s!"'{name}' object has no attribute '{field}' and no __dict__ for setting new attributes"))))

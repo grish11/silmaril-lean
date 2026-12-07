@@ -3498,11 +3498,12 @@ def observeClassSuiteInstance (space : Namespace) (context : CallContext)
   let (value, calls, reached) := decorationReadback live context outcome
   finishGlobalWrites live (⟨value.map (fun cls => some (plan.name, cls)), calls, none⟩, reached)
 
-def observeDescriptorStore (space : Namespace) (context : CallContext)
-    (plan : LinkedDescriptor.Store) : Effect × Heap :=
+def observeDescriptor (space : Namespace) (context : CallContext)
+    (run : DecoratedDefinition.Runner → Core.Module.Functions.Session → Nat →
+      EStateM.Result DecoratedDefinition.Stop DecoratedDefinition.Reached Unit) : Effect × Heap :=
   let live := applyGlobalWrites space context.heap
   let session := moduleSession live context
-  let outcome := LinkedDescriptor.runStore (DecoratedDefinition.ordinaryRunner context.table) session context.fuel plan
+  let outcome := run (DecoratedDefinition.ordinaryRunner context.table) session context.fuel
   let projected : EStateM.Result DecoratedDefinition.Stop DecoratedDefinition.Reached Core.Closure.Value :=
     match outcome with
     | .ok _ reached => .ok .none reached
@@ -4385,7 +4386,10 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .linkedOrder plan => observeLinkedOrder space context plan
   | .linkedIndex plan => observeLinkedIndex space context plan
   | .classSuiteInstance plan => observeClassSuiteInstance space context plan
-  | .descriptorStore plan => observeDescriptorStore space context plan
+  | .descriptorStore plan => observeDescriptor space context fun runner session fuel =>
+    LinkedDescriptor.runStore runner session fuel plan
+  | .descriptorAssertRead plan => observeDescriptor space context fun runner session fuel =>
+    LinkedDescriptor.runAssertRead runner session fuel plan
   | .classCellBody plan => observeClassCellBody space context plan
   | .callClassCell site => observeClassCellCall space context site
   | .methodFreevars test =>

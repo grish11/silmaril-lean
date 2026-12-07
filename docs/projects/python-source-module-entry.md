@@ -3074,8 +3074,13 @@ receives the retained descriptor object, the live instance and its actual
 class. A successful ordinary store uses the actual returned object and the
 saved RHS; either call's earlier effects survive a later fault. A checked
 class write can replace an existing instance-valued slot with a scalar while
-retaining class identity and key order. This path does not add setters,
-class access to descriptors, or general chained attribute reads.
+retaining class identity and key order. This path does not add setters
+or class access to descriptors. The companion bare integer assertion
+`assert receiver.member.field == literal` repeats the same live selection
+and linked getter invocation. It reads an ordinary attribute of that
+invocation's actual return before the existing integer comparison and
+bare assertion; it never reuses a return from a previous store. This is
+not a general chained-attribute expression profile.
 
 The seeded runner can publish a live instance returned by a checked
 straight-line factory. The factory must be a recorded publication with

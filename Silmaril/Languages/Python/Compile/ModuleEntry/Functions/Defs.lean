@@ -2330,6 +2330,7 @@ inductive Action (scope : Scope) where
   | classBody (body : ModuleClass.Code)
   | classSuiteInstance (plan : ClassSuiteInstance.Plan)
   | descriptorStore (plan : LinkedDescriptor.Store)
+  | descriptorAssertRead (plan : LinkedDescriptor.AssertRead)
   | methodClassBody (body : ModuleClass.MethodCode)
   | preparedClass (plan : Core.Closure.Executor.ClassStatement.Plan)
   | localImport (statement : LocalModules.Statement)
@@ -2467,6 +2468,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : LinkedDescriptor.store? tree.scope statement = some plan)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.descriptorStore plan :: tail)
+  | descriptorAssertRead {index statement plan rest tail}
+      (checked : LinkedDescriptor.assertRead? tree.scope statement = some plan)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.descriptorAssertRead plan :: tail)
   | classDefPrepared {index name bases source keywords firstLine rest child plan tail}
       (found : tree.children[index]? = some child)
       (located : child.scope.context.path = tree.scope.context.path ++ [index])
@@ -3409,6 +3414,10 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     else if let some checked := LinkedDescriptor.checkStore tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.descriptorStore checked.val :: tail.val, .descriptorStore checked.property tail.property⟩
+    else if let some checked := LinkedDescriptor.checkAssertRead tree.scope statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.descriptorAssertRead checked.val :: tail.val,
+        .descriptorAssertRead checked.property tail.property⟩
     else if let some checked := lowerReturnedAttributeStore tree.scope receivers statement then
       let operation ← checked
       -- Enable checked readback through the named actual. This is only a

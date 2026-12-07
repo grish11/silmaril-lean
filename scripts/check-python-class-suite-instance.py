@@ -245,17 +245,18 @@ def main():
                 assert all('missingBuildClass' in v for v in DOC['ATTR']['BASE']['completions'](row)), (key, row)
         elif not args.baseline and n <= 20:
             verify_run(key, row, actual)
-        elif not args.baseline and n <= 22:
+        elif not args.baseline:
             assert 'compiler' not in row and row['ordinary'] == row['finite'], (key, row)
             verify_namespaces(row, actual)
             if actual['fault'] is None:
-                assert DOC['ATTR']['BASE']['normal'](row) and row['globals']['x'] == 2, (key, row)
-                assert [callee for callee, _ in row['receipts']] == ['B', 'c', '__get__'], (key, row)
+                counter = 3 if n >= 23 else 2
+                assert DOC['ATTR']['BASE']['normal'](row) and row['globals']['x'] == counter, (key, row)
+                assert [callee for callee, _ in row['receipts']] == ['B', 'c'] + ['__get__'] * (counter - 1), (key, row)
             else:
                 assert all('missingBuildClass' in v for v in DOC['ATTR']['BASE']['completions'](row)), (key, row)
                 assert not row['receipts'], (key, row)
         else:
-            diagnostic = 'moduleClassProfile "B"' if args.baseline else 'expressionProfile'
+            diagnostic = 'moduleClassProfile "B"'
             assert diagnostic in row['compiler'], (key, row)
         if n >= 10 and mask.startswith('stock'):
             b = actual['classes']['B']

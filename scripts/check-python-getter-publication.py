@@ -102,7 +102,7 @@ def verify_run(key, row, actual):
         assert fault['type'] == 'AssertionError' and all('assertionError' in v for v in completions), (key, row)
     expected_calls = [e for e in actual['events'] if e['event'] == 'call' and e['name'] not in ('A', 'B')]
     receipts = row['receipts']
-    if any(f':{line}/' in key for line in (20, 21, 22)) and not fault:
+    if any(f':{line}/' in key for line in (20, 21, 22, 23)) and not fault:
         assert receipts[0][0] == 'B', (key, row)
         receipts = receipts[1:]
     assert len(expected_calls) == len(ordinary['entries']), (key, row)
@@ -192,10 +192,7 @@ def main():
         if n == sizes[pin]:
             verify_full_oracle(pin, actual, mask.startswith('stock'))
         if pin.endswith('testsetattr6.py') and not args.baseline:
-            if n <= 22:
-                verify_run(key, row, actual)
-            else:
-                assert 'expressionProfile' in row['compiler'], (key, row)
+            verify_run(key, row, actual)
         elif pin.startswith('modified/') and n < 4:
             verify_run(key, row, actual)
         else:
