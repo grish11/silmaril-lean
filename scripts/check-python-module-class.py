@@ -272,6 +272,16 @@ def oracle(source, mode, extra_cells=0):
     if mode == 'exec':
         return {'exec_normal': error is None}
     ids = {}
+    if mode == 'lexical_cell':
+        # A single checked class publishes after its real capture cell. Check
+        # the oracle's function/cell first, then project the two allocations.
+        cls, = [value for value in env.values() if type(value) is type]
+        method, = [value for value in vars(cls).values() if inspect.isfunction(value)]
+        assert method.__code__.co_freevars == ('__class__',)
+        cell, = method.__closure__
+        assert cell.cell_contents is cls
+        extra_cells += 1
+        ids[cls] = 1
     function_ids = {}
     roots = {object: 'object', type: 'type', int: 'int', list: 'list'}
 
@@ -582,7 +592,7 @@ class A:
   def f(self, a=x, b=5): return a
   x = 9
 '''),
-        'method_class_cell_cutoff': ('reject:A', 'class A:\n  def f(self): return __class__\n'),
+        'method_lexical_class_cell': ('lexical_cell', 'class A:\n  def f(self): return __class__\n'),
         'method_super_cell_cutoff': ('reject:A', 'class A:\n  def f(self): return super()\n'),
         'method_nested_closure_cutoff': ('reject:A', '''class A:
   def f(self):
@@ -804,7 +814,8 @@ class M2(type):
             assert observed == expected[label] == {'exec_normal': True}, observed
         else:
             assert observed == {runner: expected[label] for runner in ('ordinary', 'seeded')}, (label, observed, expected[label])
-    count = sum(mode in ('stock', 'no_name', 'no_builder', 'no_type', 'type_alias') for mode, _ in cases.values())
+    count = sum(mode in ('stock', 'no_name', 'no_builder', 'no_type', 'type_alias', 'lexical_cell')
+                for mode, _ in cases.values())
     cutoffs = sum(mode.startswith(('reject:', 'cutoff:', 'hookcutoff')) for mode, _ in cases.values())
     print(f'passed: {2 * count} Ordinary/Seeded observations, unchanged bounded exec, and {cutoffs} cutoffs')
     print(f'passed: {2 * len(bodies)} prepare and {len(new_rows)} raw new body runs with already-bound ordinary frames')
