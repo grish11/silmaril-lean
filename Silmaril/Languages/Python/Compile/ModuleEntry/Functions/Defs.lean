@@ -1034,13 +1034,17 @@ structure ModuleReceivers where
   hasLinkedSetter : Bool := false
   /-- Source receivers of prior checked setter assignments; always reread live. -/
   setterReceivers : List Name := []
+  /-- Results of checked nullary calls to class candidates, and their aliases.
+  These are lowering hints, not facts about the object returned by a call. -/
+  classInstances : List Name := []
+  hasClassFieldStore : Bool := false
 
 def ModuleReceivers.keep (receivers : ModuleReceivers) (test : Name → Bool) : ModuleReceivers :=
   ⟨receivers.instances.filter test, receivers.dictionaries.filter test, receivers.localModules.filter test,
     receivers.classes.filter test, receivers.indexedLists.filter test, receivers.mappingCollectors.filter test,
     receivers.mappingTuples.filter test, receivers.keywordOnlyCollectors.filter test,
     receivers.assertionCollectors.filter test, receivers.functionAttributes, receivers.hasLinkedSetter,
-    receivers.setterReceivers.filter test⟩
+    receivers.setterReceivers.filter test, receivers.classInstances.filter test, receivers.hasClassFieldStore⟩
 
 def ModuleReceivers.afterLoop {scope : Scope} (receivers : ModuleReceivers) (code : TupleFor.Code scope) : ModuleReceivers :=
   receivers.keep fun name => !TupleFor.mayWrite name code
@@ -3227,7 +3231,8 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         { receivers with mappingCollectors := carry receivers.mappingCollectors,
                          mappingTuples := carry receivers.mappingTuples,
                          keywordOnlyCollectors := carry receivers.keywordOnlyCollectors,
-                         assertionCollectors := carry receivers.assertionCollectors }
+                         assertionCollectors := carry receivers.assertionCollectors,
+                         classInstances := carry receivers.classInstances }
       | none => receivers
     if checked : (KeywordCollector.check? tree index statement).isSome then
       let plan := (KeywordCollector.check? tree index statement).get checked
@@ -3440,7 +3445,7 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       return ⟨.descriptorStore checked.val :: tail.val, .descriptorStore checked.property tail.property⟩
     else if let some checked := (LinkedDescriptor.checkClassFieldStore tree.scope statement).filter
         (fun plan => receivers.classes.contains plan.val.receiver) then
-      let tail ← lowerPlan tree index rest receivers
+      let tail ← lowerPlan tree index rest { receivers with hasClassFieldStore := true }
       return ⟨.classFieldStore checked.val :: tail.val, .classFieldStore checked.property tail.property⟩
     else if let some checked := (LinkedDescriptor.checkSet tree.scope statement).filter
         (fun _ => receivers.hasLinkedSetter) then
@@ -3448,7 +3453,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         setterReceivers := checked.val.receiver :: receivers.setterReceivers }
       return ⟨.descriptorSet checked.val :: tail.val, .descriptorSet checked.property tail.property⟩
     else if let some checked := (LinkedDescriptor.checkFieldComparison tree.scope statement).filter
-        (fun plan => receivers.setterReceivers.contains plan.val.receiver) then
+        (fun plan => receivers.setterReceivers.contains plan.val.receiver ||
+          (receivers.hasClassFieldStore && receivers.classInstances.contains plan.val.receiver &&
+            match plan.val.use with | .assert_ => true | .discard => false)) then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.descriptorFieldComparison checked.val :: tail.val,
         .descriptorFieldComparison checked.property tail.property⟩
@@ -3498,7 +3505,12 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
           .callListDisplay site destination.property display.property tail.property⟩
       match lowerArguments tree.scope arguments with
       | .ok operands =>
-        let tail ← lowerPlan tree index rest receivers
+        let after := match target, arguments with
+          | .store destination, [] => if receivers.classes.contains name then
+              { receivers with classInstances := destination :: receivers.classInstances }
+            else receivers
+          | _, _ => receivers
+        let tail ← lowerPlan tree index rest after
         -- Scalar floor division already parses here. Use the deferred call
         -- operand when the entire call can be checked by that path.
         if operands.val.any (fun | .binary .floorDiv .. => true | _ => false) then
@@ -3613,7 +3625,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
             assertionCollectors := receivers.assertionCollectors
             functionAttributes := receivers.functionAttributes
             hasLinkedSetter := receivers.hasLinkedSetter
-            setterReceivers := receivers.setterReceivers }
+            setterReceivers := receivers.setterReceivers
+            classInstances := receivers.classInstances
+            hasClassFieldStore := receivers.hasClassFieldStore }
         | _ => receivers
       let tail ← lowerPlan tree index rest reached
       return ⟨first.val.map .scalar ++ tail.val, .scalar first.property tail.property⟩
