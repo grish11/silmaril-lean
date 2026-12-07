@@ -32,3 +32,21 @@ canonical source suffix is introduced here.
 
 Frozen artifact SHA-256
 `13f8d9320f228e29eb41cfb72166bf5a8ba542f2b92da330d76d324e794a7b9b`.
+
+## Returning schedule boundary
+
+`WriteCopy.Example.final_bind_iff` inverts the concrete `Entry.Scheduled.Step`
+from the framed done pool. It identifies the only transition as the caller
+let/bind and proves its successor is `done`. `framed_done_return` consumes an
+arbitrary returning schedule at that pool, proving the schedule is exactly one
+slot-zero bind and the observed result is `.val [.integer 0]`.
+
+The nine-selection EmptyMain prologue remains a separate program-table
+certificate. Its installed `f` body is `Guarded.EmptyMain.callee`, which
+returns its argument after the protected store. The checked composite framed
+suffix uses `Program.denote table`, whose installed `f` body includes the
+write, public copy, EndCall and returned value. The two table entries are
+therefore not definitionally the same function, so the current artifacts do
+not support a sound end-to-end arbitrary-schedule theorem from EmptyMain
+without an explicit table-equivalence or a new combined client. This PR lands
+the reusable final-bind characterization at the exact handoff.
