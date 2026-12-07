@@ -745,4 +745,31 @@ private def rangeExpr (args : List Expr) : Expr := .callPos (.atom (.builtin .ra
     check (initial.write x old) (length (note 2 (integer 9))) (.builtinType .len (.scalar (.int 9))) [2] &&
     check (initial.write x old) (note 2 (.atom (.bytes #[0]))) (.sequenceSizeLimit (Lists.sequenceSizeLimit + 1)) [2]
 
+-- Mixed addition refuses only after the ordered reads. Both assignments
+-- preserve the old destination and prior effects, including caller guards.
+#guard
+  let target : Binding := ⟨.global, "out"⟩
+  let raw : Binding := ⟨.global, "raw"⟩
+  let held := Lists.Value.bytes #[0, 255]
+  let initial : Lists.State := {root with iterators := [91, 91], reports := some #[#[0, 255]]}
+  let start := (initial.write target held).write raw (Lists.Value.ofStringBytes #[195])
+  let binary := Expr.atom (.bytes #[0, 255])
+  let check := fun (op : BinaryOp) lhs rhs expected trace =>
+    let expression := Expr.scalarOp (.binary op) [lhs, rhs]
+    let runOne := fun code => run program (.seq setup code) start
+    match runOne (.assignExpr target expression), runOne (lower expression target 5).code with
+    | .error e direct, .error f staged =>
+      e == expected && f == expected && observed direct trace && observed staged trace &&
+        decide (direct.heap = staged.heap ∧ direct.iterators = start.iterators ∧ staged.iterators = start.iterators ∧
+          direct.reports = start.reports ∧ staged.reports = start.reports ∧
+          (direct.bindingValue target).toOption = some held ∧ (staged.bindingValue target).toOption = some held)
+    | _, _ => false
+  let bad := Lists.Error.builtinType .len (.scalar (.int 9))
+  check .add (note 1 binary) (note 2 (string "!")) (.bytesTextAdd .bytesLeft) [1, 2] &&
+    check .add (note 1 (.atom (read raw))) (note 2 binary) (.bytesTextAdd .bytesRight) [1, 2] &&
+    check .add (length (note 1 (integer 9))) (note 2 binary) bad [1] &&
+    check .add (note 1 binary) (length (note 2 (integer 9))) bad [1, 2] &&
+    check .add (note 1 binary) (note 2 (integer 9)) (.scalarOperation (.binaryType .add)) [1, 2] &&
+    check .sub (note 1 binary) (note 2 (string "!")) (.scalarOperation (.binaryType .sub)) [1, 2]
+
 end Silmaril.Languages.Starlark.Functions.Lowering

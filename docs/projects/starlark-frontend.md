@@ -271,9 +271,14 @@ test, not for display. At length zero the diagnostic is `index i out of
 range: empty bytes`; otherwise it is `bytes index i out of range [-n:n-1]`,
 with evaluated integer endpoints. Conversion overflow and noninteger
 operands are separate faults; generic index faults reveal no receiver and
-remain unprojected. The projection never falls back to a Lean representation
-of the error. Mixed addition, item assignment and binding faults also remain
-unprojected.
+remain unprojected. Ordinary `+` on a bytes value and an ordinary or raw
+string is still invalid. Only that strict operator with those evaluated
+kinds supplies `.bytesTextAdd`, distinguishing the two orientations. `catch`
+projects it to `unknown binary op: bytes + string` or
+`unknown binary op: string + bytes`, without inspecting payloads or source
+locations. Generic scalar type faults, mixed augmentation, item assignment
+and binding faults remain unprojected; there is no fallback to Lean `repr`.
+See [mixed-addition preservation](../../Silmaril/Languages/Starlark/Functions/BytesTextAdd/Thms.lean).
 Implementation limits, unavailable reporter, recursive-call refusal and
 unsupported inputs are propagated as faults. Delivered diagnostics are
 bounded by the existing 65,536-byte output cap and may be raw ordinary
@@ -415,18 +420,18 @@ assertions at lines 81–84 and the index assertions at 87–88. The original
 `goodbye[100]` callback (`89:22`, bytes `[2709,2721)`) now produces
 `.bytesIndexRange 100 7`. `catch` projects that evidence to `bytes index
 100 out of range [-7:6]`, so the unchanged `assert.fails` at `[2688,2738)`
-completes. Both routes continue through the original slicing, membership,
-and ordinal assertions. They first stop at `x + y` inside `concat`
-(`118:12`, bytes `[3766,3771)`), called at `120:11` (`[3783,3805)`), with a
-binary addition type fault. Only the producer has published and no reports
-have been emitted. Pinned Go's genuine stock run succeeds; Lean has not
-completed it.
+completes. Both routes continue through slicing, membership, ordinal,
+concatenation and lexical bytes augmentation. The original `assert.fails`
+callbacks at `139:22` (`[4416,4429)`) and `140:22` (`[4491,4504)`) now also
+complete, using the typed mixed-addition diagnostic for each orientation.
+The first fault is the still unsupported `goodbye * 3` at `143:11`
+(`[4579,4590)`). Only the producer has published and no reports have been
+emitted. Pinned Go's genuine stock run succeeds; Lean has not completed it.
 
-All twelve exact Go pattern/message pairs are admitted by the checked regexp
-grammar. Both stock Lean routes execute the first nine original callback
-assertions. The later mixed-addition and item-assignment callbacks are not
-reached and still lack diagnostic provenance in separate exact-operand
-wrappers. The bracketed-default refusal also remains separate.
+All twelve Go pattern/message pairs are admitted by the checked regexp
+grammar. Both stock Lean routes execute the first eleven original callback
+assertions. The item-assignment callback is not reached and still lacks a
+projection in its separate wrapper. Bracketed defaults remain separate.
 
 ## Module initialization
 
