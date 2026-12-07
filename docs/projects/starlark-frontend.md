@@ -401,11 +401,12 @@ unchanged producer only, Lean prepares both original files, publishes
 finite loader. Fresh and cached-producer runs both pass the five original
 `repr` assertions (`bytes.star:58–62`) and all three original
 [byte-order assertions](starlark-lists.md#direct-byte-ordering) (`70–72`)
-through `_lt`. The first runtime refusal is now the first dictionary key
-`hello` (`bytes.star:75:9`, bytes `[2353,2358)`) in `dict = {hello: 1, goodbye: 2}`:
-the checked key encoder rejects the binary payload. `dict` remains
-uninitialized, only the producer has published, and no reports have been
-emitted. Pinned Go's genuine stock run succeeds; Lean has not completed it.
+through `_lt`. Both runs complete the [binary-key dictionary commands](starlark-lists.md#direct-binary-keys)
+at lines 75–78, retaining `hello: 1` and `goodbye: 3` in that order. The
+first runtime refusal is now the public builtin `hash(b"")` at `81:11`
+(bytes `[2491,2500)`), not the dictionary's key comparison. Only the producer
+has published and no reports have been emitted. Pinned Go's genuine stock
+run succeeds; Lean has not completed it.
 
 All twelve exact Go pattern/message pairs are admitted by the checked regexp
 grammar, but replaying the measured strings is not equivalent to running the

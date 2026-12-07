@@ -99,7 +99,7 @@ private theorem spread_total (program : Program) (available : List DeclarationId
       cases out with
       | error error final => exact ⟨_, .tuple source, .headError (.tuple native), retained, fun _ _ h => nomatch h⟩
       | ok values reached =>
-        let key := (values.mapM fun value => (reached.keyOf value).toOption).map
+        let key := (values.mapM reached.tupleFieldKey).map
           (fun parts => .openTuple :: parts.flatten ++ [.closeTuple])
         exact ⟨_, .tuple source, .cons (.tuple native) .empty,
           keeps_after retained (keeps_push reached ⟨.tuple values key, false⟩),

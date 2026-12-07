@@ -400,17 +400,34 @@ the original key and position. A missing subscript read fails.
 replacement. The model uses an ordered list of entries.
 [Dictionary expressions][displays] · [Dictionaries][dicts] · [Theorems](../../Silmaril/Languages/Starlark/Lists/Thms.lean)
 
-Key comparison uses tagged scalar values and structural tuple contents. A
-tuple's cached encoding brackets the encodings of its elements and is present
-when every element has a key encoding. Separately allocated tuples with equal
-contents hit the same entry. Boolean and numeric keys are distinct. List and
-dict keys are rejected even when frozen, matching the pinned starlark-go
-profile. The general prose spec allows for frozen mutable keys, so this policy
-is explicit. The model covers the admissibility and equality needed by the
-dictionary operations. The `hash` built-in and general value equality remain
-open. Public raw heap constructors can supply malformed key caches. The
-normal expression evaluator computes them on allocation.
+Key comparison uses tagged leaves and structural tuple contents. A tuple's
+cached encoding brackets its admitted field encodings. Separately allocated
+tuples with equal contents in that profile hit the same entry. Boolean and
+numeric keys are distinct. List and dict keys are rejected even when frozen,
+matching pinned starlark-go. Public raw heap constructors can supply malformed
+key caches; the normal expression evaluator computes them on allocation.
 [Lists][lists] · [Hashing][hashing] · [Pinned oracle][go]
+
+### Direct binary keys
+
+A direct `bytes` dictionary key uses a distinct canonical tag and the original
+byte array. Empty payloads, NUL and invalid UTF-8 participate in exact byte
+comparison. An ordinary or raw-string key with identical octets is still a
+different key. Display duplicates fault after both operands of the duplicate
+pair run; assignment and `update` replace only the value at the original
+position. Subscripts, membership, `get`, `setdefault`, `pop` and the checked
+dictionary constructors and merges share this key policy. Frozen lookups
+still work; edits retain the usual frozen and active-iterator guards.
+
+[Encoding and exact-state rules](../../Silmaril/Languages/Starlark/Lists/BinaryKey/Thms.lean) ·
+[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/BinaryKeyChecks.lean)
+
+This does not admit binary leaves in tuple key caches, binary values in
+recursive equality, set keys, or binary keyword names. Go's table hash
+shares the string hash implementation, but compares key types and contents
+after a hash match. The canonical dictionary uses no numeric hash word.
+The [physical table model](starlark-go-dictionary.md#seeded-text-coherence)
+and the public `hash(bytes)` builtin are separate.
 
 ## Dictionary mutation guards
 

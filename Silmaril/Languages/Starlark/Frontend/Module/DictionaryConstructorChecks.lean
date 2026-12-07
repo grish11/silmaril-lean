@@ -71,7 +71,7 @@ out = dict(mark([["first", 1], ["short"], 27]), a=mark(8), **{"a": mark(9)})
   ⟨"lazy_inner_fault", "out = dict([range(2147483647)])\n",
     "shared", none, none, "dict: dictionary update sequence element #0 has length 2147483647, want 2", none⟩,
   ⟨"wider_bytes_key", "out = dict([(bytes(\"x\"), 1)])\n",
-    "wider", some "{b\"x\": 1}", none, "", none⟩,
+    "shared", some "{b\"x\": 1}", none, "", none⟩,
   ⟨"invalid", "out = dict(a=1, [])\n",
     "invalid", none, none, "positional argument may not follow named", some (.callOrder .positionalAfterNamed)⟩]
 
@@ -94,7 +94,6 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
     | .error error state => (state, some error)
   let reached := { state with slots := (enter resolved.source caller).slots }
   let matched := match fixture.name, err with
-    | "wider_bytes_key", some (.runtime (.unhashableKey (.bytes payload))) => payload == #[120]
     | "corpus_duplicate", some (.runtime (.multipleArgumentValues "a")) => true
     | "corpus_bad_source", some (.runtime (.builtinType .dict (.scalar .none))) => true
     | "arity_before_source", some (.runtime (.builtinArity .dict 0 1 2)) => true
@@ -104,10 +103,15 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
     | "lazy_inner_fault", some (.runtime (.dictionaryUpdatePairLength 0 2147483647)) => true
     | _, none => fixture.goError.isEmpty
     | _, _ => false
+  let outOK := if fixture.name == "wider_bytes_key" then
+      match reached.bindingValue (globalSlot "out") with
+      | .ok (.dict address) => decide ((Comparison.dictionaryEntries reached.heap address).toOption = some
+          [⟨.bytes #[120], [.binary #[120]], .scalar (.int 1)⟩])
+      | _ => false
+    else render reached "out" == fixture.result
   return matched && state.iterators == caller.iterators &&
     (state.bindingValue scratch).toOption == some sentinel &&
-    render reached "events" == fixture.events &&
-    render reached "out" == (if fixture.category == "wider" then none else fixture.result)
+    render reached "events" == fixture.events && outOK
 
 #guard fixtures.all check
 

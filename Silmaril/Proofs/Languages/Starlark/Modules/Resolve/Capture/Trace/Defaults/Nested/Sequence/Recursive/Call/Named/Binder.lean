@@ -167,7 +167,7 @@ private theorem positional_total (varargs : Option Binding) (caller : State) (bo
   | none =>
     exact ⟨bound.named, caller, .ordinary _ _, ⟨rfl, fun _ _ _ h => h⟩, rfl, rfl⟩
   | some slot =>
-    let key := (bound.surplusPositional.mapM fun value => (caller.keyOf value).toOption).map
+    let key := (bound.surplusPositional.mapM caller.tupleFieldKey).map
       (fun parts => .openTuple :: parts.flatten ++ [.closeTuple])
     let packed : State := {caller with heap := caller.heap.push ⟨.tuple bound.surplusPositional key, false⟩}
     have allocated : allocateTuple bound.surplusPositional caller = .ok (.tuple caller.heap.size) packed := rfl
