@@ -524,7 +524,7 @@ check-runtime-tla:
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Temporal.% \
 		+Silmaril.Logic.Temporal.TLA.DataElab.NamedFunctions.% \
 		+Silmaril.Logic.Temporal.TLA.DataElab.WriteThroughCache.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-temporal-source/check.py)
-	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.Import.% +Silmaril.Logic.Temporal.TLA.Surface.Parser.% +Silmaril.Logic.Temporal.TLA.Elaborator.% +Silmaril.Logic.Temporal.TLA.Kernel.%,$(CHECK_TARGETS)),$(MAKE) tla-import-check)
+	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.Import.% +Silmaril.Logic.Temporal.TLA.Surface.Parser.% +Silmaril.Logic.Temporal.TLA.Elaborator.% +Silmaril.Logic.Temporal.TLA.Kernel.% +Silmaril.Formats.Sqlite.Commit.%,$(CHECK_TARGETS)),$(MAKE) tla-import-check)
 
 check-runtime-cerberus:
 	$(if $(filter CerberusTests,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run tests/cerberus/NullPointerEquality.lean)
@@ -596,11 +596,12 @@ tla-acp-source-check:
 	LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-acp-source-acceptance/check.py
 
 tla-import-check:
-	$(CHECK_GROUP_BUILD) +Silmaril.Logic.Temporal.TLA.Import.Defs +Silmaril.Logic.Temporal.TLA.Kernel.Thms +Silmaril.Logic.Temporal.TLA.Elaborator.Thms +Silmaril.ProofFormats.TLA.SurfaceSExp.Defs
+	$(CHECK_GROUP_BUILD) +Silmaril.Logic.Temporal.TLA.Import.Defs +Silmaril.Logic.Temporal.TLA.Kernel.Thms +Silmaril.Logic.Temporal.TLA.Elaborator.Thms +Silmaril.ProofFormats.TLA.SurfaceSExp.Defs +Silmaril.Formats.Sqlite.Commit.Thms
 	cd tests/semantics/tla-quint && sha256sum -c SHA256SUMS
 	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tests/semantics/tla-quint/Import.lean
 	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/semantics/tla-quint/Temporal.lean
 	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/semantics/tla-quint/ServiceCycle.lean
+	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/semantics/tla-quint/SqliteFileCommit.lean
 
 .PHONY: arrow-ipc-metadata-check
 arrow-ipc-metadata-check:
