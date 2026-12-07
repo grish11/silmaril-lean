@@ -5,6 +5,7 @@ public import Silmaril.Logic.Temporal.TLA.Data.Tagged.FiniteSets.Thms
 public import Silmaril.Logic.Temporal.TLA.Data.Tagged.Functions.Thms
 import Silmaril.Proofs.Logic.Temporal.TLA.Data.Tagged.Bags
 import Silmaril.Proofs.Logic.Temporal.TLA.Data.Tagged.BagOfAll
+import Silmaril.Proofs.Logic.Temporal.TLA.Data.Tagged.SubBag
 
 public section
 
@@ -426,6 +427,150 @@ theorem bagOfAll_reference_unique (numeric : Unspecified.{u}) (choice : Data.Cho
 
 end Graph
 
+/-! ### `SubBag`
+
+`subBags` is the book's set of subbags for every graph. The pinned `RSB`
+recursion is stated by `SolvesSubBagRecursion`. -/
+
+namespace Graph
+
+variable {g h : Graph.{u}} {v x : Value.{u}} {t : SetData.{u}}
+
+/-- The bags with keys in `t` whose counts are bounded by `g`'s. -/
+theorem mem_subBagsOn : (g.subBagsOn t).mem v ↔
+    ∃ h : Graph.{u}, v = .function h ∧ h.IsBag ∧ h.domain.subset t ∧ ∀ x, h.count x ≤ g.count x :=
+  SubBagProofs.mem_subBagsOn
+
+/-- A member of `SubBag(B)` is exactly a bag whose counts are bounded by
+`B`'s, for every graph. A key absent from `B` has count `0`, so it is absent
+from every member. -/
+theorem mem_subBags : g.subBags.mem v ↔
+    ∃ h : Graph.{u}, v = .function h ∧ h.IsBag ∧ ∀ x, h.count x ≤ g.count x :=
+  SubBagProofs.mem_subBags
+
+/-- On a bag, the members are the bags `SB` with `SB \sqsubseteq B` by the
+pinned body, for every `numeric` policy. -/
+theorem mem_subBags_iff_subbag (numeric : Unspecified.{u}) (hg : g.IsBag) : g.subBags.mem v ↔
+    ∃ h : Graph.{u}, v = .function h ∧ h.IsBag ∧ Subbag numeric h g :=
+  SubBagProofs.mem_subBags_iff_subbag numeric hg
+
+theorem IsBag.self_mem_subBags (hg : g.IsBag) : g.subBags.mem (.function g) :=
+  SubBagProofs.self_mem_subBags hg
+
+/-- `<< >>` is `EmptyBag`, a member of every `SubBag(B)`. -/
+theorem tuple_nil_eq_emptyBag : Value.tuple ([] : List Value.{u}) = .function (setToBag SetData.empty) :=
+  SubBagProofs.tuple_nil_eq_emptyBag
+
+theorem emptyBag_mem_subBags (g : Graph.{u}) : g.subBags.mem (.function (setToBag SetData.empty)) :=
+  SubBagProofs.emptyBag_mem_subBags g
+
+/-- `BB = << >>` exactly when `BB` has no keys. -/
+theorem function_eq_tuple_nil : Value.function g = Value.tuple [] ↔ g.domain = SetData.empty :=
+  SubBagProofs.function_eq_tuple_nil
+
+/-- `SubBag(EmptyBag) = {EmptyBag}`, and more generally the subbags with no keys. -/
+theorem subBagsOn_empty : g.subBagsOn SetData.empty = SetData.enum [Value.tuple []] :=
+  SubBagProofs.subBagsOn_empty
+
+/-- `Combine(x, BagSet)`: either a member of `BagSet`, or a function member
+extended by `1..B[x]` copies of `x`. -/
+theorem mem_combine {s : SetData.{u}} : (g.combine x s).mem v ↔ s.mem v ∨
+    ∃ f : Graph.{u}, s.mem (.function f) ∧ ∃ i : Int, 1 ≤ i ∧ i ≤ g.count x ∧
+      v = .function (extendAt x (.integer i) f) :=
+  SubBagProofs.mem_combine
+
+/-- The `Combine` step for any key `x` of `t`, for every graph `g`. -/
+theorem subBagsOn_remove (hx : t.mem x) :
+    g.subBagsOn t = g.combine x (g.subBagsOn (t.diff (SetData.enum [x]))) :=
+  SubBagProofs.subBagsOn_remove hx
+
+/-- The count-bounded enumeration lists exactly the subbags with keys in the list. -/
+theorem mem_subBagList (xs : List Value.{u}) :
+    h ∈ g.subBagList xs ↔ h.IsBag ∧ h.domain.subset (SetData.enum xs) ∧ ∀ y, h.count y ≤ g.count y :=
+  SubBagProofs.mem_subBagList xs
+
+theorem subBagsOn_enum (xs : List Value.{u}) :
+    g.subBagsOn (SetData.enum xs) = SetData.enum ((g.subBagList xs).map .function) :=
+  SubBagProofs.subBagsOn_enum xs
+
+/-- On keys listed without repetition, the enumeration has no repetition. -/
+theorem nodup_subBagList {xs : List Value.{u}} (hxs : xs.Nodup) : (g.subBagList xs).Nodup :=
+  SubBagProofs.nodup_subBagList hxs
+
+theorem length_subBagList (xs : List Value.{u}) :
+    (g.subBagList xs).length = (xs.map fun x => g.count x + 1).prod :=
+  SubBagProofs.length_subBagList xs
+
+theorem cardinality_subBagsOn_enum {xs : List Value.{u}} (hxs : xs.Nodup) :
+    (g.subBagsOn (SetData.enum xs)).cardinality = some ((xs.map fun x => g.count x + 1).prod) :=
+  SubBagProofs.cardinality_subBagsOn_enum hxs
+
+/-- Product law: a graph with a finite domain has `∏ (count + 1)` subbags. -/
+theorem cardinality_subBags (hfin : g.domain.Finite) :
+    g.subBags.cardinality = some (∏ᶠ x ∈ g.domain.elements, (g.count x + 1)) :=
+  SubBagProofs.cardinality_subBags hfin
+
+/-- On a bag with a finite domain, the pinned `Biggest` is the largest count,
+or `0` for the empty bag, for any `numeric` and choice policy. -/
+theorem biggest_of_bag (numeric : Unspecified.{u}) (choice : Data.ChoicePolicy Value.{u}) (hg : g.IsBag)
+    (hfin : g.domain.Finite) :
+    ∃ n : Nat, g.biggest numeric choice = .integer n ∧ (∀ x, g.count x ≤ n) ∧
+      (n = 0 ∨ ∃ x, g.domain.mem x ∧ g.count x = n) :=
+  SubBagProofs.biggest_of_bag numeric choice hg hfin
+
+/-- The `CHOOSE` in `Biggest` is determined on a finite bag. -/
+theorem biggest_eq (numeric numeric' : Unspecified.{u}) (choice choice' : Data.ChoicePolicy Value.{u})
+    (hg : g.IsBag) (hfin : g.domain.Finite) : g.biggest numeric choice = g.biggest numeric' choice' :=
+  SubBagProofs.biggest_eq numeric numeric' choice choice' hg hfin
+
+theorem mem_rsbDomain {biggest : Int} : (g.rsbDomain biggest).mem (.function h) ↔
+    h.domain.subset g.domain ∧ ∀ x y, h.relates x y → ∃ k : Int, y = .integer k ∧ 1 ≤ k ∧ k ≤ biggest :=
+  SubBagProofs.mem_rsbDomain
+
+/-- A bag whose counts are at most `biggest` is in the domain of `RSB`. -/
+theorem mem_rsbDomain_self (hg : g.IsBag) {biggest : Int} (hbig : ∀ x, (g.count x : Int) ≤ biggest) :
+    (g.rsbDomain biggest).mem (.function g) :=
+  SubBagProofs.mem_rsbDomain_self hg hbig
+
+/-- A key with a zero multiplicity puts `B` outside the domain of `RSB`, so
+`RSB[B]` is not determined by the pinned body. -/
+theorem not_mem_rsbDomain_of_zero (hx : g.relates x (.integer 0)) {biggest : Int} :
+    ¬ (g.rsbDomain biggest).mem (.function g) :=
+  SubBagProofs.not_mem_rsbDomain_of_zero hx
+
+/-- `BB ↦ subBagsOn g (DOMAIN BB)` solves the pinned `RSB` equation, for every
+graph, choice policy and bound. -/
+theorem subBag_reference (choice : Data.ChoicePolicy Value.{u}) (biggest : Int) :
+    g.SolvesSubBagRecursion choice biggest fun bb => g.subBagsOn bb.domain :=
+  SubBagProofs.solves_reference choice biggest
+
+/-- On a finite domain, every solution of the `RSB` equation, for any choice
+policy, is `subBagsOn g (DOMAIN BB)` at each `BB` in the domain of `RSB`. -/
+theorem subBag_reference_unique_at (choice : Data.ChoicePolicy Value.{u}) {biggest : Int}
+    (hfin : g.domain.Finite) {rsb : Graph.{u} → SetData.{u}} (hrsb : g.SolvesSubBagRecursion choice biggest rsb)
+    {bb : Graph.{u}} (hbb : (g.rsbDomain biggest).mem (.function bb)) :
+    rsb bb = g.subBagsOn bb.domain :=
+  SubBagProofs.solves_unique choice hfin hrsb hbb
+
+/-- On a bag with a finite domain, `RSB[B]` is `SubBag(B)` for every solution,
+every choice policy and every bound at least the largest count, such as the
+pinned `Biggest` (`biggest_of_bag`). -/
+theorem subBag_reference_unique (choice : Data.ChoicePolicy Value.{u}) (hg : g.IsBag) (hfin : g.domain.Finite)
+    {biggest : Int} (hbig : ∀ x, (g.count x : Int) ≤ biggest) {rsb : Graph.{u} → SetData.{u}}
+    (hrsb : g.SolvesSubBagRecursion choice biggest rsb) : rsb g = g.subBags :=
+  subBag_reference_unique_at choice hfin hrsb (mem_rsbDomain_self hg hbig)
+
+/-- On a bag with an infinite domain the recursion never reaches `<< >>`: the
+subbags with finite domains also solve it, and differ from `SubBag(B)` at `B`.
+So the pinned body does not determine `SubBag(B)` there, even when every count
+is bounded. -/
+theorem subBag_reference_not_unique (choice : Data.ChoicePolicy Value.{u}) (biggest : Int) (hg : g.IsBag)
+    (hinf : ¬ g.domain.Finite) :
+    ∃ rsb : Graph.{u} → SetData.{u}, g.SolvesSubBagRecursion choice biggest rsb ∧ rsb g ≠ g.subBags :=
+  SubBagProofs.solves_not_unique choice biggest hg hinf
+
+end Graph
+
 namespace Value
 
 variable (invalid : BagPolicy.{u}) {v : Value.{u}}
@@ -468,6 +613,18 @@ theorem bagOfAll_undefined {g : Graph.{u}} (h : ¬ (g.IsBag ∧ g.domain.Finite)
 
 theorem bagOfAll_nonfunction (h : v.asFunction = none) : bagOfAll F v = none := by
   simp [bagOfAll, h]
+
+theorem subBag_function {g : Graph.{u}} (hg : g.IsBag) (hfin : g.domain.Finite) :
+    subBag invalid (function g) = set g.subBags := by
+  simp [subBag, hg, hfin]
+
+/-- A function that is not a bag, or has an infinite domain, reaches the policy. -/
+theorem subBag_undefined {g : Graph.{u}} (h : ¬ (g.IsBag ∧ g.domain.Finite)) :
+    subBag invalid (function g) = invalid .subBag (function g) := by
+  simp [subBag, h]
+
+theorem subBag_nonfunction (h : v.asFunction = none) : subBag invalid v = invalid .subBag v := by
+  simp [subBag, h]
 
 end Value
 
