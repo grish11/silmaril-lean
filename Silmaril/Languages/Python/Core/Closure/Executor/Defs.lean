@@ -116,6 +116,7 @@ inductive Operand (layout : Layout) where
   | stockEquality (negated : Bool) (left right : Operand layout)
   | shortCircuit (isOr : Bool) (left right : Operand layout)
   | listPairTuple (left right : Operand layout)
+  | dictionaryTuple (members : List (Slot layout))
   | checkedTruth (negated : Bool) (operand : Operand layout)
   | dictionaryMembership (negated : Bool) (key receiver : Operand layout)
   | stockNot (operand : Operand layout)
@@ -887,6 +888,24 @@ def finishListPairTuple {H : Type} (ops : Preparation H) (heap : H) (left right 
   match listPairTuple? (ops.project heap) left right with
   | some tuple => .ok (.listPairTuple tuple) (ops.allocate heap (.listPairTuple tuple))
   | none => .error .unsupportedAssertionMessage heap
+
+/-- Build a fresh return tuple from the reached locals. Retain the live
+mapping reference instead of snapshotting its entries. -/
+def prepareDictionaryTuple (heap : Heap) (frame : Frame layout)
+    (members : List (Slot layout)) : Except Failure Value := do
+  let values ← members.mapM (frame.read heap)
+  let some (.dictionary object) := values.getLast? | throw .unsupportedTupleElement
+  unless (heap.dictionaryEntries? object).isSome do throw .unsupportedDictionaryOperand
+  let some scalars := values.dropLast.mapM Value.scalar? | throw .unsupportedTupleElement
+  let entries := scalars.map CollectedElement.scalar ++ [.dictionaryRef object]
+  let first :: rest := entries | throw .unsupportedTupleElement
+  return .collectedTuple ⟨⟨heap.next⟩, first, rest⟩
+
+def evalDictionaryTupleWith {H : Type} (ops : Preparation H) (frame : Frame layout)
+    (members : List (Slot layout)) (heap : H) : EStateM.Result Failure H Value :=
+  match prepareDictionaryTuple (ops.project heap) frame members with
+  | .error error => .error error heap
+  | .ok tuple => .ok tuple (ops.allocate heap tuple)
 
 def applyFlatList {H : Type} (ops : Preparation H) (heap : H) :
     Except Failure (List Core.Module.TupleDispatch.Element) → EStateM.Result Failure H Value
@@ -2107,6 +2126,13 @@ def readItemIndex (heap : Heap) (receiver index : Value) : Except Failure Value 
   match receiver with
   | .dictionary object => readBoundDictionary some heap object .getItem [index]
   | .closureTuple _ => readClosureIndex heap receiver index
+  | .collectedTuple tuple => do
+    let some (.dictionaryRef _) := (tuple.first :: tuple.rest).getLast? | throw .unsupportedPreparedCall
+    let some values := Dispatch.readCollectedTuple heap tuple | throw .unsupportedPreparedCall
+    let position ← checkedSequenceIndex "tuple" index
+    let some member := Core.Module.sequenceItem? values position
+      | throw (sequenceIndexError "tuple index out of range")
+    return member
   | _ => readSequenceIndex heap receiver index
 
 def prepareItemStore (heap : Heap) (receiver key source : Value) : Except Failure Class.HeapUpdate :=
@@ -2329,6 +2355,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let lhs ← left.evalWith ops globals frame
     let rhs ← right.evalWith ops globals frame
     fun heap => finishListPairTuple ops heap lhs rhs
+  | .dictionaryTuple members => evalDictionaryTupleWith ops frame members
   | .dictionaryMembership negated key receiver => do
     let needle ← key.evalWith ops globals frame
     let object ← receiver.evalWith ops globals frame
@@ -2893,6 +2920,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
           let taken ← readHeap Preparation.ordinary (fun reached => checkedOperandTruth reached value)
           if taken = isOr then pure value else right.evalWith Preparation.ordinary globals frame :
             EStateM Failure Heap Value) heap)
+  | dictionaryTuple (heap : Heap) (members : List (Slot layout)) :
+      EvaluatesIn globals frame heap (.dictionaryTuple members)
+        (evalDictionaryTupleWith .ordinary frame members heap)
   | listPairTuple (heap : Heap) (left right : Operand layout) :
       EvaluatesIn globals frame heap (.listPairTuple left right)
         ((do

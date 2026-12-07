@@ -1969,6 +1969,26 @@ failed keyword preparation allocate a collector or issue an invocation
 receipt. A captured caller reads its actual frame dictionary, without an
 ambient fallback. Returned aliases keep the same dictionary reference.
 
+### Fixed formals followed by a keyword collector
+
+The module profile also admits a named function with up to four
+positional-or-keyword locals followed by one `**` local and a direct
+return of the declared locals as a tuple. It saves only exact integer
+literal defaults, in the immutable suffix attached to the definition's
+code row. An explicit call selects the live descriptor (including a
+retained alias), then reads its actuals in source order. The fixed binder
+reports overlaps with positional arguments, excess positionals and missing
+required formals before allocating the ordered dictionary from the leftover
+keywords. Pass the completed vector to the standard frame binder; the
+private dictionary slot is not a public positional formal. The tuple is
+allocated in the body and stores the dictionary reference, not a copy of
+its contents. Indexing uses the reached tuple and live dictionary.
+
+A checked indexed equality consumer resolves its live helper before the
+index and builds an independent right-hand display only after the index
+succeeds. This route does not add any `**` actual expansion, positional
+collector combination, keyword-only slots, or nonliteral defaults.
+
 `python3.13 -IB scripts/check-python-rest-positional.py <corpus> <output>`
 compares the binder, tuple and class alias identity, evaluation order,
 and refusal controls with CPython 3.13.5.

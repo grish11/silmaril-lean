@@ -35,6 +35,14 @@ theorem observeKeywordCollector_outer_failure (space : Namespace) (context : Cal
       (⟨.error failure, [], none⟩, context.heap) := by
   simp [observeKeywordCollector, lookup]
 
+/-- Failure to resolve the live helper precedes receiver/index preparation
+and cannot allocate the right display or issue a receipt. -/
+theorem observeMappingTupleIndex_outer_failure (space : Namespace) (context : CallContext)
+    (site : FixedKeywordCollector.Indexed) (failure : ModuleFailure)
+    (lookup : readIndexedReceiver (applyGlobalWrites space context.heap) context site.callee = .error failure) :
+    observeMappingTupleIndex space context site = (⟨.error failure, [], none⟩, context.heap) := by
+  simp [observeMappingTupleIndex, lookup]
+
 /-- Both loop clients store the same stock text in the same name slot;
 Seeded does not perform a call or modify the heap for this atom. -/
 theorem seededTupleForOps_assignText {scope : Source.Scope} (context : CallContext)
@@ -1314,6 +1322,7 @@ theorem protectedArityFailure_project (space : Namespace) (context : CallContext
     (recorded : closure ∈ context.published) (integers : actuals.all exactArityActual = true)
     (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
     (fixed : definition.collectPositionals = false) (noDefaults : definition.savedPositionals = none)
+    (noMapping : definition.keywordCollector = none)
     (positive : 0 < definition.parameters.slots.length) (bounded : definition.parameters.slots.length ≤ 3)
     (mismatch : actuals.length ≠ definition.parameters.slots.length)
     (live : Core.Closure.Call.firstDangling closure heap = none) :
@@ -1323,7 +1332,7 @@ theorem protectedArityFailure_project (space : Namespace) (context : CallContext
     prepareProtectedArityFailure? space context name arguments = some (.raised (.runtime error), heap) ∧
       (ordinary.1, ordinary.2.state) = ([.complete (.error error)], .finished heap (.error error)) :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.protectedArityFailure_withinProfile_project
-    space context checked prepared recorded integers resolved fixed noDefaults (Or.inl positive) bounded mismatch live
+    space context checked prepared recorded integers resolved fixed noDefaults noMapping (Or.inl positive) bounded mismatch live
 
 /-- The checked nullary mismatch uses the same pre-entry binder failure on
 both sides, and Ordinary's only event is terminal. -/
@@ -1337,7 +1346,7 @@ theorem protectedNullaryArityFailure_project (space : Namespace) (context : Call
     (recorded : closure ∈ context.published)
     (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
     (fixed : definition.collectPositionals = false) (noDefaults : definition.savedPositionals = none)
-    (nullary : definition.parameters.slots.length = 0)
+    (noMapping : definition.keywordCollector = none) (nullary : definition.parameters.slots.length = 0)
     (live : Core.Closure.Call.firstDangling closure heap = none) :
     let error := Core.Closure.RuntimeError.positionalArity 0 1
     let ordinary := ((callbackSession space context.heap).prepareCall .discard (.readGlobal name) arguments).runPrefix
@@ -1345,7 +1354,7 @@ theorem protectedNullaryArityFailure_project (space : Namespace) (context : Call
     prepareProtectedArityFailure? space context name arguments = some (.raised (.runtime error), heap) ∧
       (ordinary.1, ordinary.2.state) = ([.complete (.error error)], .finished heap (.error error)) :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.protectedNullaryArityFailure_project
-    space context checked prepared recorded resolved fixed noDefaults nullary live
+    space context checked prepared recorded resolved fixed noDefaults noMapping nullary live
 
 /-- With the recorded descriptor and actual integer, both runners use the
 same rejection rule, including structural faults. This is not a claim

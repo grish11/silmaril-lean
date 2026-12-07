@@ -832,6 +832,26 @@ theorem prepareKeywordCollector_project (heap : HeapTable) (read : Heap → Stri
         rw [allocate_project]
     · simp [unique, Try.mapReached]
 
+open Silmaril.Languages.Python.Core.Closure.Executor.KeywordCollector (prepareFixedWith entries?) in
+theorem prepareFixedKeywordCollector_project (heap : HeapTable)
+    (signature : Call.FixedKeywordCollector.Signature) (actuals : Call.FixedKeywordCollector.Actuals) :
+    Try.mapReached HeapTable.project (prepareFixedWith preparation heap signature actuals) =
+      prepareFixedWith Preparation.ordinary heap.project signature actuals := by
+  cases selected : Call.FixedKeywordCollector.bind signature actuals with
+  | error => simp [prepareFixedWith, selected, Try.mapReached]
+  | ok bound =>
+    simp only [prepareFixedWith, selected]
+    split
+    · cases entries? bound.excess with
+      | none => rfl
+      | some entries =>
+        change EStateM.Result.ok (ε := Failure) (bound.fixed ++ [.dictionary ⟨heap.next⟩])
+          (preparation.allocate heap (.dictionaryData entries)).project =
+          .ok (bound.fixed ++ [.dictionary ⟨heap.next⟩])
+            (Preparation.ordinary.allocate heap.project (.dictionaryData entries))
+        rw [allocate_project]
+    · rfl
+
 open Silmaril.Languages.Python.Core.Closure.Executor.ClassPrepare
   (evalKeywordWith buildInvocationWith bindHeader Header Binding Invocation)
 
@@ -1008,6 +1028,13 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
       cases right.evalWith preparation globals frame reached with
       | error => rfl
       | ok rhs after => exact withHeap_project after _
+  | dictionaryTuple members =>
+    simp only [Operand.prepareIn, Operand.evalWith, Core.Closure.Executor.evalDictionaryTupleWith,
+      show preparation.project heap = heap.project from rfl,
+      show Preparation.ordinary.project heap.project = heap.project from rfl]
+    cases Core.Closure.Executor.prepareDictionaryTuple heap.project frame members with
+    | error => rfl
+    | ok value => exact congrArg (EStateM.Result.ok (ε := Failure) value) (allocate_project heap value)
   | listPairTuple left right ihLeft ihRight =>
     simp only [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind] at ihLeft ihRight ⊢
     rw [← ihLeft]

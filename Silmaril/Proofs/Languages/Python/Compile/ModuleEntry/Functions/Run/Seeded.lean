@@ -809,6 +809,7 @@ theorem protectedArityFailure_withinProfile_project (space : Namespace) (context
     (recorded : closure ∈ context.published) (integers : actuals.all exactArityActual = true)
     (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
     (fixed : definition.collectPositionals = false) (noDefaults : definition.savedPositionals = none)
+    (noMapping : definition.keywordCollector = none)
     (profile : 0 < definition.parameters.slots.length ∨ actuals.length = 1)
     (bounded : definition.parameters.slots.length ≤ 3)
     (mismatch : actuals.length ≠ definition.parameters.slots.length)
@@ -821,10 +822,10 @@ theorem protectedArityFailure_withinProfile_project (space : Namespace) (context
   have binding : Core.Closure.Dispatch.bindDefinition closure definition actuals heap =
       .error (.defined (.positionalArity definition.parameters.slots.length actuals.length)) := by
     simp [Core.Closure.Dispatch.bindDefinition, Core.Closure.Dispatch.prepareInputs, Core.Closure.Call.bindPositional,
-      live, fixed, noDefaults, mismatch]
+      live, fixed, noDefaults, noMapping, mismatch]
   constructor
   · simp [prepareProtectedArityFailure?, checked, prepared, recorded, integers, protectedArityFailure,
-      resolved, protectedStarredSignature, fixed, noDefaults, profile, bounded, mismatch, binding]
+      resolved, protectedStarredSignature, fixed, noDefaults, noMapping, profile, bounded, mismatch, binding]
   · have evaluated : Core.Closure.Executor.evalCallIn (callbackSession space context.heap).globals
         (callbackSession space context.heap).heap (⟨fun _ => none, Fin.elim0, Fin.elim0⟩ : Core.Closure.Frame ⟨1, 0, 0⟩)
         (Core.Module.Functions.Operand.readGlobal name).lower (arguments.map (·.lower)) =
@@ -844,7 +845,7 @@ theorem protectedNullaryArityFailure_project (space : Namespace) (context : Call
     (recorded : closure ∈ context.published)
     (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
     (fixed : definition.collectPositionals = false) (noDefaults : definition.savedPositionals = none)
-    (nullary : definition.parameters.slots.length = 0)
+    (noMapping : definition.keywordCollector = none) (nullary : definition.parameters.slots.length = 0)
     (live : Core.Closure.Call.firstDangling closure heap = none) :
     let error := Core.Closure.RuntimeError.positionalArity 0 1
     let ordinary := ((callbackSession space context.heap).prepareCall .discard (.readGlobal name) arguments).runPrefix
@@ -852,7 +853,8 @@ theorem protectedNullaryArityFailure_project (space : Namespace) (context : Call
     prepareProtectedArityFailure? space context name arguments = some (.raised (.runtime error), heap) ∧
       (ordinary.1, ordinary.2.state) = ([.complete (.error error)], .finished heap (.error error)) := by
   simpa [nullary] using protectedArityFailure_withinProfile_project space context checked prepared recorded
-    (by simp [exactArityActual]) resolved fixed noDefaults (Or.inr rfl) (by simp [nullary]) (by simp [nullary]) live
+    (by simp [exactArityActual]) resolved fixed noDefaults noMapping (Or.inr rfl)
+    (by simp [nullary]) (by simp [nullary]) live
 
 theorem observeNestedCallIn_instance {space : Namespace} {context : CallContext}
     {outer inner className : String} {operand : Core.Module.Functions.Operand}

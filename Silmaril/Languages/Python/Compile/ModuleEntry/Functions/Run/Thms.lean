@@ -122,6 +122,16 @@ theorem advanceFinite_callKeywordCollector {scope : Source.Scope} (rows : Core.C
     advanceFinite rows (.ready session (.callKeywordCollector consumer fn inputs :: tail)) =
       advance rows.project (.ready session (.callKeywordCollector consumer fn inputs :: tail)) := rfl
 
+theorem advanceFinite_callFixedKeywordCollector {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
+    (session : Core.Module.Functions.Session) (site : FixedKeywordCollector.CallSite) (tail : List (Instruction scope)) :
+    advanceFinite rows (.ready session (.callFixedKeywordCollector site :: tail)) =
+      advance rows.project (.ready session (.callFixedKeywordCollector site :: tail)) := rfl
+
+theorem advanceFinite_checkMappingTupleIndex {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
+    (session : Core.Module.Functions.Session) (site : FixedKeywordCollector.Indexed) (tail : List (Instruction scope)) :
+    advanceFinite rows (.ready session (.checkMappingTupleIndex site :: tail)) =
+      advance rows.project (.ready session (.checkMappingTupleIndex site :: tail)) := rfl
+
 /-- The reached binding step is shared by Ordinary and Finite. -/
 theorem advanceFinite_residual {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     (session : Core.Module.Functions.Session) (plan : StarredResidual.Plan) (tail : List (Instruction scope)) :

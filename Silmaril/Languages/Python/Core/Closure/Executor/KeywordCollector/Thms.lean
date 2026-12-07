@@ -32,4 +32,10 @@ theorem prepare_read_error {H : Type} (ops : Preparation H) (read : H → String
     prepareWith ops read inputs heap = .error error heap := by
   simp [prepareWith, failed]
 
+theorem prepareFixed_binding_error {H : Type} (ops : Preparation H) (heap : H)
+    (signature : Call.FixedKeywordCollector.Signature) (actuals : Call.FixedKeywordCollector.Actuals)
+    (failure : Failure) (rejected : Call.FixedKeywordCollector.bind signature actuals = .error failure) :
+    prepareFixedWith ops heap signature actuals = .error failure heap := by
+  simp [prepareFixedWith, rejected]
+
 end Silmaril.Languages.Python.Core.Closure.Executor.KeywordCollector

@@ -3348,6 +3348,49 @@ def observeKeywordCollector (space : Namespace) (context : CallContext)
       | _, _ => return (⟨checked.mapError fault |>.map (fun _ => none), calls, none⟩, after)
     | _, _ => return (⟨.error .unsupported, calls, none⟩, heap)
 
+def mappingPreparationFailure (space : Namespace) : Core.Closure.Failure → ModuleFailure
+  | .defined error => .ofCall (callbackError space error)
+  | _ => .unsupported
+
+def observeFixedKeywordCollector (space : Namespace) (context : CallContext)
+    (site : FixedKeywordCollector.CallSite) : Effect × Heap := Id.run do
+  let live := applyGlobalWrites space context.heap
+  let selected ← match readIndexedReceiver live context site.callee with
+    | .error error => return (⟨.error error, [], none⟩, context.heap)
+    | .ok selected => pure selected
+  let some target := ordinaryValue? selected | return (⟨.error .unsupported, [], none⟩, context.heap)
+  let session := { callbackSession live context.heap with globals := generatorGlobals live context }
+  match prepareFixedKeywordCollector context.table session target site.inputs (readRangeArgument space context) with
+  | .error error => return (⟨.error (mappingPreparationFailure live error), [], none⟩, context.heap)
+  | .ok invocation =>
+    let reached := (invocation.runPrefix context.table context.fuel).2.state
+    let observed := match context.frameBuiltins with
+      | none => observeDirectCall live reached
+      | some object => observeDirectCallWith (capturedCallbackError live object) reached
+    match observed with
+    | (.error error, heap) => return (⟨.error error, [], none⟩, heap)
+    | (.ok result, heap) => return (acceptObservation (.bindGlobal site.destination) site.callee result heap, heap)
+
+def observeMappingTupleIndex (space : Namespace) (context : CallContext)
+    (site : FixedKeywordCollector.Indexed) : Effect × Heap := Id.run do
+  let live := applyGlobalWrites space context.heap
+  let target ← match readIndexedReceiver live context site.callee with
+    | .error error => return (⟨.error error, [], none⟩, context.heap)
+    | .ok value => pure value
+  let prepared : Except ModuleFailure (Core.Closure.Value × Core.Closure.Value × Heap) := do
+    let source ← readIndexedReceiver live context site.receiver
+    let some receiver := ordinaryValue? source | throw .unsupported
+    (mappingIndexValues context.heap receiver site).mapError (mappingPreparationFailure live)
+  let (left, right, heap) ← match prepared with
+    | .error error => return (⟨.error error, [], none⟩, context.heap)
+    | .ok result => pure result
+  let some selected := ordinaryValue? target | return (⟨.error .unsupported, [], none⟩, heap)
+  let checked := Core.Closure.Executor.IdentityList.EqualityCall.invoke heap selected left right
+  match selected, checked with
+  | .assertEqualHelper, .ok _ | .assertEqualHelper, .error (.defined _) =>
+    return (acceptObservation .discard site.callee ⟨observeNativeValue checked, none⟩ heap, heap)
+  | _, _ => return (⟨checked.mapError (mappingPreparationFailure live) |>.map (fun _ => none), [], none⟩, heap)
+
 def observeListIdentityGuard {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (guard : ListIdentity.Guard scope) : Effect × Heap :=
   match collectorSession? space context with
@@ -3376,7 +3419,7 @@ def settleTryCall (before : TryReached) (space : Namespace) (recordEscape : Bool
 
 def protectedStarredSignature {layout : Core.Closure.Layout}
     (definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body layout) : Bool :=
-  !definition.collectPositionals && definition.savedPositionals.isNone
+  !definition.collectPositionals && definition.savedPositionals.isNone && definition.keywordCollector.isNone
 
 /-- Only the pre-entry scalar failure is shared. In particular neither an
 iterable spread nor a linked body is dispatched by this bridge. -/
@@ -3808,6 +3851,8 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .callIdentityList plan => finishGlobalWrites space (observeIdentityListCall space context plan)
   | .callKeywordCollector consumer fn inputs =>
     finishGlobalWrites space (observeKeywordCollector space context consumer fn inputs)
+  | .callFixedKeywordCollector site => finishGlobalWrites space (observeFixedKeywordCollector space context site)
+  | .checkMappingTupleIndex site => finishGlobalWrites space (observeMappingTupleIndex space context site)
   | .bindText name value => (⟨.ok (some (name, .text value)), [], none⟩, context.heap)
   | .bindDictionary name display =>
     let (object, heap) := context.heap.materializeDictionary display

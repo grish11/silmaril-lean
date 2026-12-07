@@ -107,16 +107,18 @@ private theorem prepare_project (fn : Function)
     (Silmaril.Languages.Python.Core.Closure.Dispatch.prepareInputs HeapTable.project packPositionals fn definition arguments heap).map
       (fun (values, reached) => (values, reached.project)) =
       Silmaril.Languages.Python.Core.Closure.Dispatch.prepareInputs id Closure.Dispatch.packPositionals fn definition arguments heap.project := by
-  simp only [Silmaril.Languages.Python.Core.Closure.Dispatch.prepareInputs, id_eq]
-  cases Call.firstDangling fn heap.project with
-  | some => rfl
+  cases dangling : Call.firstDangling fn heap.project with
+  | some => simp [Closure.Dispatch.prepareInputs, dangling, Except.map]
   | none =>
+    simp only [Closure.Dispatch.prepareInputs, id_eq, dangling]
     cases definition.collectPositionals with
     | false =>
-      cases definition.savedPositionals with
-      | none => rfl
-      | some saved =>
-        cases completed : saved.complete arguments <;> simp [completed, Except.map]
+      cases definition.keywordCollector with
+      | some => rfl
+      | none =>
+        cases definition.savedPositionals with
+        | none => rfl
+        | some saved => cases completed : saved.complete arguments <;> simp [completed, Except.map]
     | true =>
       simp only [↓reduceIte]
       split

@@ -27,10 +27,10 @@ def Actuals.valid (actuals : Actuals) (names : List String) (defaults : List Int
 
 /-- Pair each slot with its omission value, if it has one. Explicitly
 supplied values always win, including overrides within the saved suffix. -/
-def slotValue (supplied : List (String × Int)) (slot : String × Option Int) : Option Int :=
+def slotValue {α : Type} (supplied : List (String × α)) (slot : String × Option α) : Option α :=
   (supplied.lookup slot.1).or slot.2
 
-def slots (names : List String) (defaults : List Int) : List (String × Option Int) :=
+def slots {α : Type} (names : List String) (defaults : List α) : List (String × Option α) :=
   names.zip (List.replicate (names.length - defaults.length) none ++ defaults.map some)
 
 def prepare? (names : List String) (defaults : List Int) (actuals : Actuals) : Option (List Int) :=

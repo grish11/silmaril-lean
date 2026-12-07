@@ -372,10 +372,11 @@ inductive ClassReference where
 inductive CollectedElement where
   | scalar (value : Core.Module.Value)
   | classRef (value : ClassReference)
+  | dictionaryRef (object : Core.Module.Dictionary.Object)
   deriving DecidableEq, Repr
 
-/-- Nonempty collector tuple containing class references. Its allocation is
-independent of the referenced class cells. -/
+/-- Nonempty tuple with checked reference members. Its allocation is
+independent of the referenced cells. -/
 structure CollectedTuple where
   identity : CellId
   first : CollectedElement

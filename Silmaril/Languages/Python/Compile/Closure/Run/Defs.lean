@@ -49,6 +49,8 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
   | tuple (items : List (Core.Closure.TupleItem layout)) : OperandTranslation (.tuple items) (.tuple items)
   | freshTuple (items : List (Core.Closure.TupleItem layout)) :
       OperandTranslation (.freshTuple items) (.trackedTuple items false)
+  | dictionaryTuple (members : List (Core.Closure.Slot layout)) :
+      OperandTranslation (.dictionaryTuple members) (.dictionaryTuple members)
   | parallelItem (item : TupleItem layout) : OperandTranslation (.parallelItem item) (tupleIndexOperand item)
   | loopList (items : List Int) : OperandTranslation (.loopList items)
       (.flatListDisplay (items.map fun item => .literal (.int item)))
@@ -122,6 +124,7 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
     Option {target // OperandTranslation source target}
   | .tuple items => some ⟨.tuple items, .tuple items⟩
   | .freshTuple items => some ⟨.trackedTuple items false, .freshTuple items⟩
+  | .dictionaryTuple members => some ⟨.dictionaryTuple members, .dictionaryTuple members⟩
   | .parallelItem item => some ⟨tupleIndexOperand item, .parallelItem item⟩
   | .loopList items => some ⟨.flatListDisplay (items.map fun item => .literal (.int item)), .loopList items⟩
   | .listDisplay items => some ⟨.flatListDisplay (items.map .literal), .listDisplay items⟩
@@ -655,7 +658,8 @@ def executorEntry (block : Link.Block) (body : Core.Closure.Executor.Body block.
       fixedNames := block.entry.definition.fixedNames
       collectPositionals := block.entry.definition.collectPositionals
       savedPositionals := block.entry.definition.savedPositionals,
-      exactNullary := block.entry.definition.exactNullary }⟩
+      exactNullary := block.entry.definition.exactNullary
+      keywordCollector := block.entry.definition.keywordCollector }⟩
 
 inductive TableTranslation : List Link.Block → List ExecutorEntry → Prop where
   | nil : TableTranslation [] []

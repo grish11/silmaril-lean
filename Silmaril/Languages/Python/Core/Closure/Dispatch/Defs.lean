@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Python.Core.Closure.Call.PositionalDefaults.Defs
+public import Silmaril.Languages.Python.Core.Closure.Call.FixedKeywordCollector.Defs
 
 /-! # Checked dispatch of a resolved positional call -/
 
@@ -42,6 +42,9 @@ structure Definition (Body : Layout → Type) (layout : Layout) where
   /-- The source checker linked a declaration with no parameters at all.
   Empty positional slots alone are not this witness (e.g. keyword-only defaults). -/
   exactNullary : Bool := false
+  /-- These rows require checked named binding before the frame is entered.
+  The trailing dictionary slot is not a public positional argument. -/
+  keywordCollector : Option Call.FixedKeywordCollector.Signature := none
 
 structure Entry (Body : Layout → Type) where
   layout : Layout
@@ -134,6 +137,7 @@ def readCollectedTuple (heap : Heap) (tuple : CollectedTuple) : Option (List Val
     (tuple.first :: tuple.rest).mapM fun
       | .scalar scalar => some (Value.ofScalar scalar)
       | .classRef reference => readClassReference heap reference
+      | .dictionaryRef object => (heap.dictionaryEntries? object).map fun _ => .dictionary object
   else none
 
 inductive Positionals where
@@ -200,6 +204,7 @@ def prepareInputs {H : Type} (project : H → Heap)
         match definition.savedPositionals.bind Call.PositionalDefaults.collectorFixed? with
         | some defaults => prepareSavedCollector project pack defaults arguments heap
         | none => .error .unsupportedPreparedCall
+    else if definition.keywordCollector.isSome then .error .unsupportedPreparedCall
     else match definition.savedPositionals with
       | none => .ok (arguments, heap)
       | some saved => (saved.complete arguments).map fun supplied => (supplied, heap)
