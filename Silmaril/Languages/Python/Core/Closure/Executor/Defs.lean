@@ -896,8 +896,12 @@ def prepareDictionaryTuple (heap : Heap) (frame : Frame layout)
   let values ← members.mapM (frame.read heap)
   let some (.dictionary object) := values.getLast? | throw .unsupportedTupleElement
   unless (heap.dictionaryEntries? object).isSome do throw .unsupportedDictionaryOperand
-  let some scalars := values.dropLast.mapM Value.scalar? | throw .unsupportedTupleElement
-  let entries := scalars.map CollectedElement.scalar ++ [.dictionaryRef object]
+  let some leading := values.dropLast.mapM (fun value =>
+    match value with
+    | .tuple [] | .tupleObject ⟨none, []⟩ => some CollectedElement.emptyTuple
+    | .tupleObject tuple => (heap.flatTupleContents? value).map fun _ => .tupleRef tuple
+    | value => value.scalar?.map CollectedElement.scalar) | throw .unsupportedTupleElement
+  let entries := leading ++ [.dictionaryRef object]
   let first :: rest := entries | throw .unsupportedTupleElement
   return .collectedTuple ⟨⟨heap.next⟩, first, rest⟩
 

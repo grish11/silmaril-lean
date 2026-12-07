@@ -99,7 +99,8 @@ def pinned(corpus):
     physical = raw.splitlines(keepends=True)
     spaces, helper = FIXED['namespaces'](corpus)
     cases = []
-    for n in range(1, len(physical)+1):
+    # The dual-collector replay owns the later physical prefixes.
+    for n in range(1, 19):
         text = b''.join(physical[:n]).decode()
         try:
             compile(text, path, 'exec', dont_inherit=True)
@@ -107,27 +108,13 @@ def pinned(corpus):
             continue
         cases.extend((f'{n}:{mask}', mask, text) for mask in spaces)
     rows = FIXED['rows_for'](cases)
-    new_normal, new_faults, refusals = 0, 0, 0
+    new_normal, new_faults = 0, 0
     for tag, mask, text in cases:
         n = int(tag.split(':')[0])
         row = rows[tag]
         env, fault, _, entries, helpers = ORACLE(text, spaces[mask], helper)
         missing = n >= 2 and mask in ('true_empty','stock_builtin','stock_helpers_builtin')
         assert (type(fault) is NameError and fault.name == '___assertEqual') if missing else fault is None
-        if n >= 20:
-            assert 'compiler' in row, row
-            refusals += 1
-            if n == len(physical) and not missing:
-                assert [env[f't{i}'] for i in range(1,7)] == [
-                    (11,22,{}), (11,2,{'c':33,'d':44}), (11,(2,3),{'b':22,'c':33}),
-                    (11,(),{'b':22,'c':33}), (11,(2,3),{}), (11,(),{}),
-                ]
-                assert len(entries) == 7 and len(helpers) == 19
-                for i in range(1,7):
-                    assert env[f't{i}'][2] is list(entries[i].values())[-1]
-            if missing:
-                assert not entries and not helpers
-            continue
         assert 'compiler' not in row, row
         if n < 13:
             continue   # Retained and checked separately by the #8909 regression.
@@ -151,10 +138,9 @@ def pinned(corpus):
                 assert second['dict'] < len(row['heap'])-1
             assert len(helpers) == receipts.count('___assertEqual')
             new_normal += 1
-    assert (new_normal, new_faults, refusals) == (24,18,147)
-    print(f'{len(rows)} actual-mask observations through the final line; 6 new physical prefix admissions: '
-          f'{new_normal} normals, {new_faults} delivered NameErrors per runner; {refusals} later compiler refusals; '
-          'zero whole-file gains')
+    assert (new_normal, new_faults) == (24,18)
+    print(f'{len(rows)} actual-mask observations through line 18; '
+          f'6 spread-slice admissions: {new_normal} normals, {new_faults} delivered NameErrors per runner')
 
 
 if __name__ == '__main__':

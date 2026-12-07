@@ -3385,7 +3385,7 @@ def observeMappingTupleIndex (space : Namespace) (context : CallContext)
     | .error error => return (⟨.error error, [], none⟩, context.heap)
     | .ok result => pure result
   let some selected := ordinaryValue? target | return (⟨.error .unsupported, [], none⟩, heap)
-  let checked := Core.Closure.Executor.IdentityList.EqualityCall.invoke heap selected left right
+  let checked := invokeMappingIndexEquality heap selected left right site.expected
   match selected, checked with
   | .assertEqualHelper, .ok _ | .assertEqualHelper, .error (.defined _) =>
     return (acceptObservation .discard site.callee ⟨observeNativeValue checked, none⟩ heap, heap)

@@ -1947,9 +1947,11 @@ def bindFixedKeywordCollector (table : CodeTable) (session : Session) (selected 
   let .function fn := selected | throw (if selected.scalar?.isSome then .defined .notCallable else .unsupportedPreparedCall)
   let .ok row := Core.Closure.Dispatch.resolve table fn.code | throw .unsupportedPreparedCall
   let some signature := row.keywordCollector | throw .unsupportedPreparedCall
+  -- The separate collector route for positional actuals never owns these slots.
   unless fn.code.layout.owned == 0 && fn.code.layout.captures == 0 && !row.collectPositionals &&
       row.savedPositionals.isNone && row.parameters.slots.all (fun | .local _ => true | _ => false) &&
-      row.parameters.slots.length == signature.fixed.length + 1 do throw .unsupportedPreparedCall
+      row.parameters.slots.length == signature.fixed.length + (if signature.collectPositionals then 2 else 1) do
+    throw .unsupportedPreparedCall
   let (arguments, reached) ← match Core.Closure.Executor.KeywordCollector.prepareFixedWith .ordinary
         session.heap signature actuals with
     | .ok values heap => pure (values, heap)
@@ -1984,9 +1986,20 @@ def mappingIndexValues (heap : Heap) (receiver : Value) (site : FixedKeywordColl
   let left ← readItemIndex heap receiver (.int site.index)
   match site.expected with
   | .atom value => return (left, Value.ofTupleElement value, heap)
+  | .tuple [] => return (left, .tuple [], heap)
+  | .tuple (first :: rest) =>
+    let (right, reached) := heap.saveTupleOrigin first rest
+    return (left, .tupleObject right, reached)
   | .dictionary display =>
     let (right, reached) := heap.materializeDictionary display
     return (left, .dictionary right, reached)
+
+open Core.Closure.Executor in
+def invokeMappingIndexEquality (heap : Heap) (callee left right : Value) (expected : FixedKeywordCollector.Expected) :
+    Except Core.Closure.Failure Value :=
+  match callee, expected with
+  | .assertEqualHelper, .tuple _ => Core.Closure.TupleEquality.assertFlat heap left right
+  | _, _ => IdentityList.EqualityCall.invoke heap callee left right
 
 def readModuleValue (session : Session) (name : String) : Except Core.Closure.Failure Value :=
   (session.heap.lookupGlobal session.globals name).elim (.error (.defined (.nameError name))) .ok
@@ -2020,7 +2033,7 @@ def checkMappingTupleIndex {scope : Scope} (session : Session) (site : FixedKeyw
   match prepared with
   | .error failure => .finished session (operandFailure failure)
   | .ok (callee, left, right, heap) =>
-    match IdentityList.EqualityCall.invoke heap callee left right with
+    match invokeMappingIndexEquality heap callee left right site.expected with
     | .ok _ => .ready { session with heap } rest
     | .error failure => .finished { session with heap } (operandFailure failure)
 

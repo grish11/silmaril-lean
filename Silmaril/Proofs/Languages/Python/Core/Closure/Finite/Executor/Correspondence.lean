@@ -832,7 +832,19 @@ theorem prepareKeywordCollector_project (heap : HeapTable) (read : Heap → Stri
         rw [allocate_project]
     · simp [unique, Try.mapReached]
 
-open Silmaril.Languages.Python.Core.Closure.Executor.KeywordCollector (prepareFixedWith entries?) in
+open Silmaril.Languages.Python.Core.Closure.Executor.KeywordCollector (packTailWith) in
+private theorem packTailWith_project (heap : HeapTable) (present : Bool) (tail : List Core.Module.Value) :
+    let packed := packTailWith preparation heap present tail
+    (packed.1, packed.2.project) = packTailWith Preparation.ordinary heap.project present tail := by
+  cases present <;> cases tail <;> try rfl
+  rename_i first rest
+  let elements : List Core.Module.TupleDispatch.Element := (first :: rest).map .scalar
+  change (_, (preparation.allocate heap (.tuple elements)).project) =
+    (_, Preparation.ordinary.allocate heap.project (.tuple elements))
+  rw [allocate_project]
+  rfl
+
+open Silmaril.Languages.Python.Core.Closure.Executor.KeywordCollector (prepareFixedWith entries? packTailWith allocateWith) in
 theorem prepareFixedKeywordCollector_project (heap : HeapTable)
     (signature : Call.FixedKeywordCollector.Signature) (actuals : Call.FixedKeywordCollector.Actuals) :
     Try.mapReached HeapTable.project (prepareFixedWith preparation heap signature actuals) =
@@ -842,14 +854,18 @@ theorem prepareFixedKeywordCollector_project (heap : HeapTable)
   | ok bound =>
     simp only [prepareFixedWith, selected]
     split
-    · cases entries? bound.excess with
+    · cases tailEq : bound.positionalTail.mapM Value.scalar? with
       | none => rfl
-      | some entries =>
-        change EStateM.Result.ok (ε := Failure) (bound.fixed ++ [.dictionary ⟨heap.next⟩])
-          (preparation.allocate heap (.dictionaryData entries)).project =
-          .ok (bound.fixed ++ [.dictionary ⟨heap.next⟩])
-            (Preparation.ordinary.allocate heap.project (.dictionaryData entries))
-        rw [allocate_project]
+      | some tail =>
+        cases entries? bound.excess with
+        | none => rfl
+        | some entries =>
+          have projected := packTailWith_project heap signature.collectPositionals tail
+          cases packedEq : packTailWith preparation heap signature.collectPositionals tail with
+          | mk rest packed =>
+            simp only [packedEq] at projected
+            simp [packedEq, ← projected, allocateWith, Try.mapReached, allocate_project]
+            rfl
     · rfl
 
 open Silmaril.Languages.Python.Core.Closure.Executor.ClassPrepare

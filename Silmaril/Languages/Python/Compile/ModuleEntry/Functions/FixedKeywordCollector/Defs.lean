@@ -21,17 +21,22 @@ structure Definition where
   parameters : Parameters (frameLayout child.scope)
   members : List (Slot (frameLayout child.scope))
 
-/-- Require sole trailing `**`, an immutable integer default suffix, and a
-return display of exactly the declared local parameters in order. -/
+/-- Require trailing `**`, an optional preceding `*args`, an immutable integer
+fixed default suffix, and a return display of the declared locals in order. -/
 def definition? (child : ScopeTree) (name : String) (declaration : List Parameter)
     (body : List Stmt) : Option Definition := do
   let collector ← declaration.getLast?
   let .varKeyword := collector.kind | none
-  let fixed := declaration.dropLast
+  let leading := declaration.dropLast
+  let rest := leading.getLast?.filter fun parameter => match parameter.kind with
+    | .varPositional => true
+    | _ => false
+  let fixed := if rest.isSome then leading.dropLast else leading
   let names := declaration.map (·.name)
   let [.return_ (some (.tuple items))] := body | none
   let returned ← items.mapM fun | .name member => some member | _ => none
   unless !fixed.isEmpty && fixed.length ≤ 4 && fixed.all Compile.Closure.Body.savedIntFormal &&
+      rest.all (fun parameter => parameter.defaultValue.isNone && parameter.annotation.isNone) &&
       collector.defaultValue.isNone && collector.annotation.isNone &&
       returned == names && child.scope.context.parameters == names do none
   let saved ← Compile.Closure.Body.savedIntValues? fixed
@@ -40,7 +45,7 @@ def definition? (child : ScopeTree) (name : String) (declaration : List Paramete
     let some ⟨.local slot, _⟩ := (Compile.Closure.Body.lowerSlot child.scope parameter).toOption | none
     return (ParameterSlot.local slot : ParameterSlot (frameLayout child.scope))
   if unique : slots.Nodup then
-    return ⟨child, ⟨name, fixed.map (·.name), defaults⟩, ⟨slots, unique⟩, slots.map ParameterSlot.slot⟩
+    return ⟨child, ⟨name, fixed.map (·.name), defaults, rest.isSome⟩, ⟨slots, unique⟩, slots.map ParameterSlot.slot⟩
   else none
 
 structure CallSite where
@@ -85,6 +90,7 @@ def call? (scope : Scope) (collectors : List String) (statement : Stmt) : Option
 
 inductive Expected where
   | atom (value : Core.Module.Dictionary.Atom)
+  | tuple (contents : List Core.Module.Dictionary.Atom)
   | dictionary (display : List Entry)
 
 structure Indexed where
@@ -102,6 +108,8 @@ def indexed? (scope : Scope) (tuples : List String) (statement : Stmt) : Option 
   let _ ← globalReference? scope callee
   let _ ← globalReference? scope receiver
   let rhs ← match expected with
+    | .tuple items =>
+      if items.length ≤ 8 then (items.mapM Dictionary.atom?).map Expected.tuple else none
     | .dictionary display => (display.mapM Dictionary.entry?).map Expected.dictionary
     | source => (Dictionary.atom? source).map Expected.atom
   return ⟨callee, receiver, index, rhs⟩

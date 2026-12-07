@@ -18,15 +18,21 @@ LEAN = GEN['R']['SUPPLEMENTAL'].split('private def result')[0] + r'''
 private def describe (heap : Core.Closure.Heap) : Core.Closure.Value → Json
   | .int n => toJson n
   | .dictionary object => Json.mkObj [("dict", toJson object.address)]
+  | .tuple items => Json.mkObj [("flat", toJson (items.map reprStr))]
+  | .tupleObject object => Json.mkObj [("flat", toJson (object.contents.map reprStr)),
+      ("address", toJson object.address)]
   | .collectedTuple object => Json.mkObj [("tuple", toJson object.identity.address),
       ("values", toJson ((Core.Closure.Dispatch.readCollectedTuple heap object).map (·.map fun
         | .int n => toJson n
         | .dictionary entry => Json.mkObj [("dict", toJson entry.address)]
+        | .tuple items => Json.mkObj [("flat", toJson (items.map reprStr))]
+        | .tupleObject entry => Json.mkObj [("flat", toJson (entry.contents.map reprStr)),
+            ("address", toJson entry.address)]
         | other => toJson (reprStr other))))]
   | .function fn => Json.mkObj [("code", toJson fn.code.key)]
   | value => toJson (reprStr value)
 private def bindings (heap : Core.Closure.Heap) (get : String → Option Core.Closure.Value) : Json :=
-  Json.mkObj (["f", "t1", "t2", "result", "alias", "dictref", "old", "current", "d", "e"].map fun name =>
+  Json.mkObj (["f", "g", "t1", "t2", "t3", "t4", "t5", "t6", "result", "tailref", "alias", "dictref", "old", "current", "d", "e"].map fun name =>
     (name, (get name).elim Json.null (describe heap)))
 private def atom : Core.Module.Dictionary.Atom → Json
   | .text value => toJson (String.ofList (value.points.map (Char.ofNat ∘ UInt32.toNat)))
@@ -125,7 +131,8 @@ def controls():
          default + 'result = f(1,y=2)\n___assertEqual = 7\n___assertEqual(result[2], {})\n'),
         ('callback_spread_refuses', 'supplied', supplied, default + 'def mapping():\n    return {"x":3}\n'
          'result = f(1,**mapping())\n'),
-        ('two_collectors_refuse', 'supplied', supplied, default.replace('b=2,**kw','*b,**kw')),
+        ('keyword_only_refuses', 'supplied', supplied,
+         'def f(a,*b,c,**kw):\n    return (a,b,c,kw)\n'),
     ]
     rows = rows_for((tag, mask, text) for tag, mask, _, text in cases)
     parity = DIRECT['COLLECTOR']['parity']

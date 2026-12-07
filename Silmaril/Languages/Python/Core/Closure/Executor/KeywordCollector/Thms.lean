@@ -32,6 +32,15 @@ theorem prepare_read_error {H : Type} (ops : Preparation H) (read : H → String
     prepareWith ops read inputs heap = .error error heap := by
   simp [prepareWith, failed]
 
+theorem packTailWith_empty {H : Type} (ops : Preparation H) (heap : H) :
+    packTailWith ops heap true [] = ([.tuple []], heap) := rfl
+
+theorem packTailWith_ordinary (heap : Heap) (tail : List Core.Module.Value) :
+    packTailWith .ordinary heap true tail =
+      let (tuple, packed) := heap.materializeFreshTuple (tail.map .scalar)
+      ([tuple], packed) := by
+  cases tail <;> rfl
+
 theorem prepareFixed_binding_error {H : Type} (ops : Preparation H) (heap : H)
     (signature : Call.FixedKeywordCollector.Signature) (actuals : Call.FixedKeywordCollector.Actuals)
     (failure : Failure) (rejected : Call.FixedKeywordCollector.bind signature actuals = .error failure) :

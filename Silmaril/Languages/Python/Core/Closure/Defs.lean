@@ -372,6 +372,8 @@ inductive ClassReference where
 inductive CollectedElement where
   | scalar (value : Core.Module.Value)
   | classRef (value : ClassReference)
+  | emptyTuple
+  | tupleRef (object : Core.Module.TupleDispatch.Object)
   | dictionaryRef (object : Core.Module.Dictionary.Object)
   deriving DecidableEq, Repr
 
