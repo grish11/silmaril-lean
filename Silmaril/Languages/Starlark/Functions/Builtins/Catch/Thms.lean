@@ -10,6 +10,15 @@ namespace Silmaril.Languages.Starlark.Functions.Builtins.Catch
 open Lists
 open Lists.Iteration (finishState restoreIterators)
 
+theorem errorBytes_extremumUnexpectedKeyword (kind : ExtremumKind) (name : String) :
+    errorBytes? (.extremumUnexpectedKeyword kind name) = ExtremumKeyword.display kind name := rfl
+
+theorem finish_extremumUnexpectedKeyword {state : State} {kind : ExtremumKind} {name : String}
+    {bytes : Array UInt8} (message : ExtremumKeyword.display kind name = some bytes)
+    (fits : bytes.size ≤ sequenceSizeLimit) :
+    finish (.error (.extremumUnexpectedKeyword kind name) state) = .ok (Lists.Value.ofStringBytes bytes) state := by
+  simp [finish, errorBytes_extremumUnexpectedKeyword, message, fits]
+
 /-- One missing name takes the singular; the name is not quoted. -/
 theorem errorBytes_namedMissingOne (name parameter : String) :
     errorBytes? (.namedMissingArguments name [parameter]) =
