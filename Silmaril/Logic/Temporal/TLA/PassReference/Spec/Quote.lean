@@ -13,7 +13,7 @@ the compiled form as closed terms with `by_elab`. The kernel decides
 `SpecInput.certifies` on the quoted terms and applies the general theorems.
 
 The quoters cover exactly the forms the safety certificate admits:
-names, natural-number literals, prime, prefix and infix operators, `[]`,
+names, calls with one argument, natural-number literals, prime, prefix and infix operators, `[]`,
 `[A]_e`, `WF_e(A)`, `SF_e(A)` and tuples in parsed bodies; flexible and rigid reads, literals, prime,
 `\lnot`, `=`, `/=` and the Boolean connectives in compiled terms; data leaves,
 `\lnot` and binary connectives in compiled predicates; and the form
@@ -66,6 +66,10 @@ partial def quoteSurface : Surface.Expr → TermElabM Lean.Expr
   | .ref (.operator (.ident spelling)) [] [] =>
     return surface `Expr.ref #[surface `RefHead.operator #[surface `OperatorName.ident #[toExpr spelling]],
       emptyList `OpArg, emptyList `Selector]
+  | .ref (.operator (.ident spelling)) [.expr actual] [] => do
+    let head := surface `RefHead.operator #[surface `OperatorName.ident #[toExpr spelling]]
+    let args ← Meta.mkListLit (mkConst ``Surface.OpArg) [surface `OpArg.expr #[← quoteSurface actual]]
+    return surface `Expr.ref #[head, args, emptyList `Selector]
   | .literal (.natural value) =>
     return surface `Expr.literal #[surface `Literal.natural #[toExpr value]]
   | .postfix .prime operand =>

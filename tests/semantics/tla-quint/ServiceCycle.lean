@@ -13,6 +13,8 @@ import Silmaril.Logic.Temporal.TLA.PassReference.Fairness.Thms
 import Silmaril.Logic.Temporal.TLA.PassReference.Fairness.Quote
 import Silmaril.Logic.Temporal.TLA.PassReference.FairClauses.Thms
 import Silmaril.Logic.Temporal.TLA.PassReference.FairClauses.Quote
+import Silmaril.Logic.Temporal.TLA.PassReference.FairCall.Thms
+import Silmaril.Logic.Temporal.TLA.PassReference.FairCall.Quote
 -- The kernel checks below evaluate the derived `DecidableEq` instances on names and sites.
 import all Silmaril.Logic.Temporal.TLA.Resolution.Names
 import Lean.Util.CollectAxioms
@@ -22,6 +24,7 @@ meta import Silmaril.Logic.Temporal.TLA.PassReference.Spec.Quote
 meta import Silmaril.Logic.Temporal.TLA.PassReference.Quint.Defs
 meta import Silmaril.Logic.Temporal.TLA.PassReference.Fairness.Quote
 meta import Silmaril.Logic.Temporal.TLA.PassReference.FairClauses.Quote
+meta import Silmaril.Logic.Temporal.TLA.PassReference.FairCall.Quote
 meta import Lean
 
 open Silmaril.Logic.Temporal.TLA
@@ -1687,6 +1690,502 @@ example : bulletsInput.certifiesBullets (relist (fun items => .junction .conjunc
 
 end ServiceCycleFairBullets
 
+/-! ## Fairness of a unary action call: `WF_phase(serveAt(k))`
+
+**Provenance.** This is an **authored regression, not Quint output**. The pinned
+`ServiceCycle.tla` bytes are left as they are; the test appends, after the
+pinned `strong`, a unary definition (unit 10) and a temporal definition (unit 11),
+typed the way the exporter types definitions:
+
+```
+serveAt(p) == phase = p /\ phase' := 3
+both == safe /\ WF_phase(serveAt(1))
+```
+
+* **Compiled.** The parser, `resolveWith .levelSyntax`, the unchanged
+  `lowerFormula` and the `FairCall` check run on the bytes. The `FairClauses`
+  API rejects every call. `by_elab` quotes the certificate's input and form.
+* **Kernel.** The kernel decides `certifies`, reads the call's callee, actual
+  site and actual from the quoted body, and derives each formula from the
+  general theorem. Changing the literal actual from `1` to `2` changes which
+  behavior is fair; the state actual `phase` exercises the nonstuttering test.
+-/
+
+namespace ServiceCycleFairCall
+
+open PassReference PassReference.Quote Resolution
+open DataElab hiding Diagnostic DiagnosticKind Unsupported
+open ServiceCycleBehaviors (Phase Next)
+open ServiceCycleCertified ServiceCycleFair ServiceCycleFairClauses
+
+meta section
+
+open Lean Elab Term
+
+/-- The authored unary callee (unit 10). -/
+private def serveAtLine : String := "serveAt(p) == phase = p /\\ phase' := 3"
+
+/-- The exact export bytes with an authored definition `callee` of type `type`
+(unit 10) and `both == body` (unit 11) appended after the pinned `strong`. -/
+private def withCall (callee body : String) (type : String := "((Int) => Bool)") : String :=
+  ServiceCycleCertified.text.replace strongLine
+    (strongLine ++ "\n(*\n  @type: " ++ type ++ ";\n*)\n" ++ callee ++ "\n" ++ appended body)
+
+/-- Parse, resolve and run the certified compiled infix lowering of unit 11. -/
+private def certifiedCalls (body : String) :
+    TermElabM ((checked : CheckedRegistry) ×
+      CertifiedFairCalls checked signature (.declared ⟨"ServiceCycle", [.unit 11]⟩)) := do
+  let .ok module := Surface.Parser.parseModule (withCall serveAtLine body) | throwError "parse failed"
+  match Quint.lowerFairCallsCertified signature "ServiceCycle" module 11 with
+  | .error _ => throwError "resolution or lowering failed"
+  | .ok ⟨_, _, none⟩ => throwError "no certificate"
+  | .ok ⟨checked, _, some certificate⟩ => return ⟨checked, certificate⟩
+
+/-- Parse, resolve and run the certified compiled bulleted lowering of unit 11. -/
+private def certifiedCallBullets (body : String) :
+    TermElabM ((checked : CheckedRegistry) ×
+      CertifiedFairCallBullets checked signature (.declared ⟨"ServiceCycle", [.unit 11]⟩)) := do
+  let .ok module := Surface.Parser.parseModule (withCall serveAtLine body) | throwError "parse failed"
+  match Quint.lowerFairCallBulletsCertified signature "ServiceCycle" module 11 with
+  | .error _ => throwError "resolution or lowering failed"
+  | .ok ⟨_, _, none⟩ => throwError "no certificate"
+  | .ok ⟨checked, _, some certificate⟩ => return ⟨checked, certificate⟩
+
+private def emitCallInput (body : String) : TermElabM Lean.Expr := do
+  quoteFairCallsInput (← certifiedCalls body).2.input
+
+private def emitCallForm (clauses : Nat) (body : String) : TermElabM Lean.Expr := do
+  quoteFairClausesForm clauses (← certifiedCalls body).2.formula.form
+
+private def emitCallBulletsInput (items : List String) : TermElabM Lean.Expr := do
+  quoteFairCallsInput (← certifiedCallBullets (ServiceCycleFairBullets.bulleted items)).2.input
+
+private def emitCallBulletsForm (items : List String) : TermElabM Lean.Expr := do
+  let certificate ← certifiedCallBullets (ServiceCycleFairBullets.bulleted items)
+  quoteFairBulletsForm (items.length - 1) certificate.2.formula.form
+
+/-- The certificate APIs a status check runs. -/
+private inductive Api where
+  | calls | callBullets | clauses | bullets
+
+/-- Lower unit `unit` through `api`, with `callee` (unit 10) and `both == body`
+(unit 11) appended when given: `some true` with a certificate, `some false`
+without, `none` if parsing, resolution or lowering fails. -/
+private def callStatus (callee body : Option String) (unit : Nat := 11) (api : Api := .calls)
+    (type : String := "((Int) => Bool)") : Option Bool := do
+  let text := match callee, body with
+    | some callee, some body => withCall callee body type
+    | _, _ => ServiceCycleCertified.text
+  let .ok module := Surface.Parser.parseModule text | none
+  match api with
+  | .calls =>
+    let .ok ⟨_, _, certificate⟩ := Quint.lowerFairCallsCertified signature "ServiceCycle" module unit | none
+    return certificate.isSome
+  | .callBullets =>
+    let .ok ⟨_, _, certificate⟩ := Quint.lowerFairCallBulletsCertified signature "ServiceCycle" module unit | none
+    return certificate.isSome
+  | .clauses =>
+    let .ok ⟨_, _, certificate⟩ := Quint.lowerFairClausesCertified signature "ServiceCycle" module unit | none
+    return certificate.isSome
+  | .bullets =>
+    let .ok ⟨_, _, certificate⟩ := Quint.lowerFairBulletsCertified signature "ServiceCycle" module unit | none
+    return certificate.isSome
+
+end
+
+/-! ### Compiled controls -/
+
+/-- The parsed call `name(actual)`. -/
+private def call (name : String) (actual : Expr) : Expr := .ref (.operator (.ident name)) [.expr actual] []
+private def lit (n : Nat) : Expr := .literal (.natural n)
+
+-- The edit applies, and the parser reads the appended units as the authored tree.
+#guard match Surface.Parser.parseModule (withCall serveAtLine "safe /\\ WF_phase(serveAt(1))") with
+  | .ok parsed => SurfaceSExp.encodeModuleText parsed == SurfaceSExp.encodeModuleText
+      { tree with units := tree.units ++ [
+        .definition (.operator .ordinary (.ident "serveAt" [.ident "p" 0])
+          (bin "/\\" (bin "=" (ref "phase") (ref "p")) (bin ":=" (.postfix .prime (ref "phase")) (lit 3)))),
+        defn "both" (bin "/\\" (ref "safe") (.fairness .weak (ref "phase") (call "serveAt" (lit 1))))] }
+  | .error _ => false
+
+-- Literal and state actuals, `WF` and `SF`, a mixed chain and a subscripted clause are certified.
+#guard callStatus serveAtLine "safe /\\ WF_phase(serveAt(1))" == some true
+#guard callStatus serveAtLine "safe /\\ WF_phase(serveAt(2))" == some true
+#guard callStatus serveAtLine "safe /\\ WF_phase(serveAt(phase))" == some true
+#guard callStatus serveAtLine "safe /\\ SF_phase(serveAt(1))" == some true
+#guard callStatus serveAtLine "safe /\\ WF_phase(step) /\\ SF_phase(serveAt(2))" == some true
+#guard callStatus serveAtLine "safe /\\ WF_<<phase, phase>>(serveAt(1))" == some true
+-- Bulleted, through the same clause checker; the two layouts do not cross.
+#guard callStatus serveAtLine (ServiceCycleFairBullets.bulleted ["safe", "WF_phase(serveAt(1))", "SF_phase(service)"])
+  (api := .callBullets) == some true
+#guard callStatus serveAtLine
+  (ServiceCycleFairBullets.bulleted ["safe", "WF_phase(serveAt(1))", "SF_phase(service)"]) == some false
+#guard callStatus serveAtLine "safe /\\ WF_phase(serveAt(1))" (api := .callBullets) == some false
+-- The named-action APIs reject every call: before this slice the call was outside every certificate.
+#guard callStatus serveAtLine "safe /\\ WF_phase(serveAt(1))" (api := .clauses) == some false
+#guard callStatus serveAtLine (ServiceCycleFairBullets.bulleted ["safe", "WF_phase(serveAt(1))"]) (api := .bullets) ==
+  some false
+-- Unchanged fixtures: the pinned `weak` and `strong`, the infix and bulleted `both`, through the new API.
+#guard callStatus none none 8 == some true
+#guard callStatus none none 9 == some true
+#guard callStatus none none 6 == some false
+#guard callStatus serveAtLine "safe /\\ WF_phase(step) /\\ SF_phase(service)" == some true
+#guard callStatus serveAtLine (ServiceCycleFairBullets.bulleted ["safe", "WF_phase(step)", "SF_phase(service)"])
+  (api := .callBullets) == some true
+-- Arity: a binary callee lowers, and gets no certificate; a call with the wrong arity does not resolve.
+#guard callStatus "serveAt(p, q) == phase = p /\\ phase' := q" "safe /\\ WF_phase(serveAt(1, 3))"
+  (type := "((Int, Int) => Bool)") == some false
+#guard callStatus serveAtLine "safe /\\ WF_phase(serveAt(1, 3))" == none
+-- The callee's body may call no other definition, so it is not recursive.
+#guard callStatus "serveAt(p) == phase = p /\\ service" "safe /\\ WF_phase(serveAt(1))" == some false
+-- Actuals outside a name or a literal get no certificate.
+#guard callStatus serveAtLine "safe /\\ WF_phase(serveAt(phase'))" == some false
+#guard callStatus serveAtLine "safe /\\ WF_phase(serveAt(1 = 1))" == some false
+-- `Safe` must be leftmost and a certified safety definition.
+#guard callStatus serveAtLine "atStart /\\ WF_phase(serveAt(1))" == some false
+#guard callStatus serveAtLine "WF_phase(serveAt(1)) /\\ safe" == some false
+
+/-! ### Quoted compiled outputs -/
+
+private noncomputable def oneInput : FairCallsInput := by_elab emitCallInput "safe /\\ WF_phase(serveAt(1))"
+private noncomputable def oneForm : DataElab.Temporal.Form noPrimitives :=
+  by_elab emitCallForm 1 "safe /\\ WF_phase(serveAt(1))"
+private noncomputable def twoInput : FairCallsInput := by_elab emitCallInput "safe /\\ WF_phase(serveAt(2))"
+private noncomputable def twoForm : DataElab.Temporal.Form noPrimitives :=
+  by_elab emitCallForm 1 "safe /\\ WF_phase(serveAt(2))"
+private noncomputable def phaseInput : FairCallsInput := by_elab emitCallInput "safe /\\ WF_phase(serveAt(phase))"
+private noncomputable def phaseForm : DataElab.Temporal.Form noPrimitives :=
+  by_elab emitCallForm 1 "safe /\\ WF_phase(serveAt(phase))"
+private noncomputable def pairInput : FairCallsInput :=
+  by_elab emitCallInput "safe /\\ WF_<<phase, phase>>(serveAt(1))"
+private noncomputable def pairForm : DataElab.Temporal.Form noPrimitives :=
+  by_elab emitCallForm 1 "safe /\\ WF_<<phase, phase>>(serveAt(1))"
+private noncomputable def mixedInput : FairCallsInput :=
+  by_elab emitCallBulletsInput ["safe", "WF_phase(serveAt(1))", "SF_phase(service)"]
+private noncomputable def mixedForm : DataElab.Temporal.Form noPrimitives :=
+  by_elab emitCallBulletsForm ["safe", "WF_phase(serveAt(1))", "SF_phase(service)"]
+
+private def root : ModuleId := "ServiceCycle"
+private def unit (index : Nat) : BindingId := .declared ⟨root, [.unit index]⟩
+/-- The call's site in `both == safe /\ WF_phase(serveAt(t))`, and its actual's. -/
+private def callSite : Site := ⟨root, [.unit 11, .body, .operand 1, .operand 1]⟩
+private def argumentSite : Site := callSite.child (.argument 0)
+
+theorem one_certified : oneInput.certifies oneForm = true := by decide
+theorem two_certified : twoInput.certifies twoForm = true := by decide
+theorem phase_certified : phaseInput.certifies phaseForm = true := by decide
+theorem mixed_certified : mixedInput.certifiesBullets mixedForm = true := by decide
+
+/-- The kernel reads the call from the quoted body: `Safe` is `safe` (unit 6),
+the one clause is `WF` of a call of `serveAt` (unit 10) whose actual is the
+literal `1`, `2` or the name `phase` at `.argument 0` of the call, and
+`serveAt` is the module's one recorded unary definition. The named-action
+reader rejects the call. In the bulleted list the call is item 1 and the named
+`service` (unit 2) item 2. -/
+theorem call_parts :
+    oneInput.safe = unit 6 ∧ oneInput.callees.map (·.1) = [unit 10] ∧
+    oneInput.clauses.map (·.action) = [.call (unit 10) argumentSite (.numeral 1)] ∧
+    twoInput.clauses.map (·.action) = [.call (unit 10) argumentSite (.numeral 2)] ∧
+    phaseInput.clauses.map (·.action) = [.call (unit 10) argumentSite .name] ∧
+    phaseInput.spec.target argumentSite.path = some phaseId ∧
+    (oneInput.clauses.map fun clause => sameFairness clause.kind .weak) = [true] ∧
+    ((FairCallsInput.parts oneInput.spec).map fun (safe, clauses) => (safe, clauses.map (·.action))) =
+      some (oneInput.safe, oneInput.clauses.map (·.action)) ∧
+    (FairClausesInput.parts oneInput.spec).isNone ∧
+    mixedInput.clauses.map (·.action) =
+      [.call (unit 10) ⟨root, [.unit 11, .body, .operand 1, .operand 1, .argument 0]⟩ (.numeral 1),
+        .named (unit 2)] ∧
+    (FairClausesInput.bulletParts mixedInput.spec).isNone ∧
+    oneInput.safety.init = unit 3 ∧ oneInput.safety.next = unit 4 := by
+  decide
+
+/-- The recorded callee is the appended unit 10 and its parameter is `p`. -/
+theorem callee_tree : oneInput.callees.map (·.2.1) = [⟨root, [.unit 10]⟩] ∧
+    oneInput.callees.map (·.2.2) = [bin "/\\" (bin "=" (ref "phase") (ref "p"))
+      (bin ":=" (.postfix .prime (ref "phase")) (lit 3))] ∧
+    oneInput.spec.target [.unit 10, .body, .operand 0, .operand 1] = some (callParameter ⟨root, [.unit 10]⟩) :=
+  ⟨rfl, rfl, by decide⟩
+
+/-! ### Meaning, derived from the general theorems -/
+
+section Meaning
+
+variable {V : Type} (I : DataElab.Temporal.Interpretation V noPrimitives) (rigid : BindingId → V)
+
+/-- `serveAt`'s body with its parameter read as `actual`. -/
+private noncomputable def serveAtWith (ops : DataOperations V) (B : Booleans V) (actual : Meaning V) : Meaning V :=
+  fun current next => Logic.and.eval B (B.ofProp (current phaseId = actual current next)) (isPhase ops B next 3)
+
+/-- A literal actual. -/
+private noncomputable def numeralActual (ops : DataOperations V) (n : Nat) : Meaning V := fun _ _ => ops.numeral n
+
+/-- The call's meaning is `serveAt`'s body with the actual's meaning bound to
+the parameter: the general `denoteCall`, computed by `rfl`. -/
+theorem call_meanings :
+    oneInput.denoteAction I.data I.booleans rigid (.call (unit 10) argumentSite (.numeral 1)) =
+      some (serveAtWith I.data I.booleans (numeralActual I.data 1)) ∧
+    twoInput.denoteAction I.data I.booleans rigid (.call (unit 10) argumentSite (.numeral 2)) =
+      some (serveAtWith I.data I.booleans (numeralActual I.data 2)) ∧
+    phaseInput.denoteAction I.data I.booleans rigid (.call (unit 10) argumentSite .name) =
+      some (serveAtWith I.data I.booleans read) :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- The state actual `phase` is the state function `phaseId`, by the general
+`denoteCall_state`: the parameter reads `phase` now and its prime `phase'`. -/
+theorem phase_call_state : ∃ value : (BindingId → V) → V,
+    phaseInput.spec.denote I.data I.booleans rigid [] argumentSite .name = some (fun current _ => value current) ∧
+    phaseInput.denoteCallWith I.data I.booleans rigid (unit 10) (fun current _ => value current) =
+      some (serveAtWith I.data I.booleans read) :=
+  FairCallsInput.denoteCall_state rigid (input := phaseInput) (argument := argumentSite) (actual := .name) rfl
+
+private theorem formula_of_certified {input : FairCallsInput} {form : DataElab.Temporal.Form noPrimitives}
+    (certified : input.certifies form = true) {init next : Meaning V} {observation : List (Meaning V)}
+    {clauses : List (FairMeaning V)}
+    (parts : input.denoteParts I.data I.booleans rigid = some (init, next, observation, clauses)) :
+    form.toFormula I rigid = fairClausesSpec I.booleans init next observation clauses := by
+  obtain ⟨_, _, _, _, parts', equal⟩ := FairCallsInput.certifies_toFormula I rigid certified
+  rw [parts] at parts'
+  cases parts'
+  exact equal
+
+/-- `safe /\ WF_phase(serveAt(t))` with the actual's meaning `actual`. -/
+private noncomputable def callSpec (actual : Meaning V) : Formula (BindingId → V) :=
+  fairSpec I.booleans .weak (initMeaning I.data I.booleans) (nextMeaning I.data I.booleans) [read]
+    (serveAtWith I.data I.booleans actual) [read]
+
+theorem one_formula : oneForm.toFormula I rigid = callSpec I (numeralActual I.data 1) :=
+  formula_of_certified I rigid one_certified rfl
+theorem two_formula : twoForm.toFormula I rigid = callSpec I (numeralActual I.data 2) :=
+  formula_of_certified I rigid two_certified rfl
+theorem phase_formula : phaseForm.toFormula I rigid = callSpec I read :=
+  formula_of_certified I rigid phase_certified rfl
+
+/-- `serveAt(1)` instantiates to the pinned `service`: the certified call and
+the certified named `weak` are the same Core formula, although their compiled
+forms differ (a data term against split predicates) and do not cross. -/
+theorem one_eq_weak : oneForm.toFormula I rigid = weakForm.toFormula I rigid := by
+  rw [one_formula, weak_formula]
+  rfl
+
+/-- The bulleted mixed list is `fairBulletsSpec` of the call clause and the named clause. -/
+theorem mixed_formula : mixedForm.toFormula I rigid =
+    fairBulletsSpec I.booleans (initMeaning I.data I.booleans) (nextMeaning I.data I.booleans) [read]
+      [⟨.weak, serveAtWith I.data I.booleans (numeralActual I.data 1), [read]⟩,
+        ⟨.strong, serviceMeaning I.data I.booleans, [read]⟩] := by
+  obtain ⟨_, _, _, _, parts, equal⟩ := FairCallsInput.certifiesBullets_toFormula I rigid mixed_certified
+  have : mixedInput.denoteParts I.data I.booleans rigid = some (initMeaning I.data I.booleans,
+      nextMeaning I.data I.booleans, [read],
+      [⟨.weak, serveAtWith I.data I.booleans (numeralActual I.data 1), [read]⟩,
+        ⟨.strong, serviceMeaning I.data I.booleans, [read]⟩]) := rfl
+  rw [this] at parts
+  cases parts
+  exact equal
+
+private theorem holds_serveAt (actual : Meaning V) (s t : BindingId → V) :
+    I.booleans.holds (serveAtWith I.data I.booleans actual s t) ↔
+      s phaseId = actual s t ∧ t phaseId = I.data.numeral 3 := by
+  simp only [serveAtWith, isPhase, eval_ofProp, Booleans.holds_ofProp, Logic.holds]
+
+private theorem encode_phase (p : Phase) : encode I p phaseId = I.data.numeral p.index := rfl
+
+/-- A safe behavior: `Init` first, then `Next` steps or stutters. -/
+private theorem safe_of (distinct : Function.Injective I.data.numeral) {τ : Behavior Phase}
+    (start : τ 0 = .start) (steps : ∀ j, Next (τ j) (τ (j + 1)) ∨ τ (j + 1) = τ j) :
+    (safety I.booleans (initMeaning I.data I.booleans) (nextMeaning I.data I.booleans) [read]).Sat
+      (τ.map (encode I)) :=
+  safe_formula I (encode I .start) ▸
+    (safe_map_iff I (encode I .start) distinct τ).mpr ((reference_sat_iff τ).mpr ⟨start, steps⟩)
+
+/-- `WF_phase(serveAt(t))` holds when the behavior eventually stays at a phase
+where the instantiated action is never enabled. -/
+private theorem clause_vacuous {actual : Meaning V} {τ : Behavior Phase} {n : Nat} {p : Phase}
+    (stay : ∀ j, n ≤ j → τ j = p)
+    (never : ¬ fairEnabled I.booleans (serveAtWith I.data I.booleans actual) [read] (encode I p)) :
+    (fairClause I.booleans .weak (serveAtWith I.data I.booleans actual) [read]).Sat (τ.map (encode I)) := by
+  rw [fairClause_sat_iff]
+  rintro ⟨i, h⟩
+  have := h (max i n) (le_max_left _ _)
+  simp only [Behavior.map, stay _ (le_max_right _ _)] at this
+  exact absurd this never
+
+/-- `WF_phase(serveAt(t))` fails when the behavior eventually stays at a phase
+where the instantiated action is enabled and never steps. -/
+private theorem clause_rejects {actual : Meaning V} {τ : Behavior Phase} {n : Nat} {p : Phase}
+    (stay : ∀ j, n ≤ j → τ j = p) (enabled : fairEnabled I.booleans (serveAtWith I.data I.booleans actual) [read]
+      (encode I p)) :
+    ¬ (fairClause I.booleans .weak (serveAtWith I.data I.booleans actual) [read]).Sat (τ.map (encode I)) := by
+  rw [fairClause_sat_iff]
+  intro fair
+  obtain ⟨j, hj, -, ne⟩ := fair ⟨n, fun j hj => by simp only [Behavior.map, stay j hj]; exact enabled⟩ n
+  simp only [Behavior.map, stay j hj, stay (j + 1) (by omega)] at ne
+  exact ne rfl
+
+/-- At an encoded phase `p`, `serveAt(k)` is enabled exactly when `p` has index `k ≠ 3`. -/
+private theorem literal_enabled (distinct : Function.Injective I.data.numeral) (k : Nat) (p : Phase) :
+    fairEnabled I.booleans (serveAtWith I.data I.booleans (numeralActual I.data k)) [read] (encode I p) ↔
+      p.index = k ∧ k ≠ 3 := by
+  constructor
+  · rintro ⟨t, step, ne⟩
+    rw [holds_serveAt] at step
+    have index : p.index = k := distinct step.1
+    refine ⟨index, fun h3 => ne ?_⟩
+    simp only [subscriptValue, List.map_cons, List.map_nil, List.cons.injEq, and_true]
+    show t phaseId = encode I p phaseId
+    rw [step.2, encode_phase, index, h3]
+  · rintro ⟨rfl, h3⟩
+    refine ⟨encode I .served, (holds_serveAt I _ _ _).mpr ⟨rfl, rfl⟩, fun h => ?_⟩
+    simp only [subscriptValue, List.map_cons, List.map_nil, List.cons.injEq, and_true] at h
+    change I.data.numeral 3 = I.data.numeral p.index at h
+    exact h3 (distinct h).symm
+
+/-- `start`, `ready`, `bypass`, then `bypass` forever. -/
+def bypassStuck : Behavior Phase := fun j => if j = 0 then .start else if j = 1 then .ready else .bypass
+
+/-- `start`, `ready`, `served`, then `served` forever. -/
+def servedStuck : Behavior Phase := fun j => if j = 0 then .start else if j = 1 then .ready else .served
+
+/-- **Changing the actual changes which behavior is fair.** Both behaviors are
+safe. Staying `ready` (index 1) violates `WF_phase(serveAt(1))` and satisfies
+`WF_phase(serveAt(2))`; staying `bypass` (index 2) does the opposite. -/
+theorem actual_changes_fairness (distinct : Function.Injective I.data.numeral) :
+    (¬ (oneForm.toFormula I rigid).Sat (stuckRun.map (encode I)) ∧
+      (twoForm.toFormula I rigid).Sat (stuckRun.map (encode I))) ∧
+    ((oneForm.toFormula I rigid).Sat (bypassStuck.map (encode I)) ∧
+      ¬ (twoForm.toFormula I rigid).Sat (bypassStuck.map (encode I))) := by
+  have stuckSafe := safe_of I distinct (τ := stuckRun) rfl fun j => by
+    rcases j with _ | j
+    · exact .inl .begin
+    · exact .inr (by simp [stuckRun])
+  have bypassSafe := safe_of I distinct (τ := bypassStuck) rfl fun j => by
+    rcases j with _ | _ | j
+    · exact .inl .begin
+    · exact .inl .skip
+    · exact .inr (by simp [bypassStuck])
+  have stuckStay : ∀ j, 1 ≤ j → stuckRun j = .ready := fun j hj => by simp [stuckRun, show j ≠ 0 by omega]
+  have bypassStay : ∀ j, 2 ≤ j → bypassStuck j = .bypass := fun j hj => by
+    simp [bypassStuck, show j ≠ 0 by omega, show j ≠ 1 by omega]
+  have sat : ∀ actual (τ : Behavior Phase), (callSpec I actual).Sat (τ.map (encode I)) ↔
+      (safety I.booleans (initMeaning I.data I.booleans) (nextMeaning I.data I.booleans) [read]).Sat
+        (τ.map (encode I)) ∧
+      (fairClause I.booleans .weak (serveAtWith I.data I.booleans actual) [read]).Sat (τ.map (encode I)) :=
+    fun _ _ => by rw [callSpec, fairSpec_sat_iff, fairClause_sat_iff]
+  rw [one_formula, two_formula, sat, sat, sat, sat]
+  refine ⟨⟨fun h => clause_rejects I stuckStay ((literal_enabled I distinct 1 _).mpr ⟨rfl, by decide⟩) h.2,
+      stuckSafe, clause_vacuous I stuckStay fun h => ?_⟩,
+    ⟨bypassSafe, clause_vacuous I bypassStay fun h => ?_⟩,
+    fun h => clause_rejects I bypassStay ((literal_enabled I distinct 2 _).mpr ⟨rfl, by decide⟩) h.2⟩
+  · exact absurd ((literal_enabled I distinct 2 _).mp h).1 (by decide)
+  · exact absurd ((literal_enabled I distinct 1 _).mp h).1 (by decide)
+
+/-- **Nonstuttering enabledness of the state actual.** `serveAt(phase)` is
+`phase = phase /\ phase' := 3`. At `served` its raw `ENABLED` holds (the step
+to `served` itself), but `ENABLED ⟨serveAt(phase)⟩_phase` does not, so the
+certified formula accepts staying `served`; the same clause with the raw test
+rejects it. Staying `ready`, where a `phase`-changing step exists, is rejected. -/
+theorem phase_nonstuttering (distinct : Function.Injective I.data.numeral) :
+    (phaseForm.toFormula I rigid).Sat (servedStuck.map (encode I)) ∧
+    (∃ t, I.booleans.holds (serveAtWith I.data I.booleans read (encode I .served) t)) ∧
+    ¬ fairEnabled I.booleans (serveAtWith I.data I.booleans read) [read] (encode I .served) ∧
+    ¬ (Formula.weakFairWhen (fun s t => I.booleans.holds (serveAtWith I.data I.booleans read s t))
+        (subscriptValue [read])
+        (Action.enabled fun s t => I.booleans.holds (serveAtWith I.data I.booleans read s t))).Sat
+      (servedStuck.map (encode I)) ∧
+    ¬ (phaseForm.toFormula I rigid).Sat (stuckRun.map (encode I)) := by
+  have never : ¬ fairEnabled I.booleans (serveAtWith I.data I.booleans read) [read] (encode I .served) := by
+    rintro ⟨t, step, ne⟩
+    rw [holds_serveAt] at step
+    apply ne
+    simp only [subscriptValue, List.map_cons, List.map_nil, List.cons.injEq, and_true]
+    exact step.2
+  have servedStay : ∀ j, 2 ≤ j → servedStuck j = .served := fun j hj => by
+    simp [servedStuck, show j ≠ 0 by omega, show j ≠ 1 by omega]
+  have stuckStay : ∀ j, 1 ≤ j → stuckRun j = .ready := fun j hj => by simp [stuckRun, show j ≠ 0 by omega]
+  have raw : ∃ t, I.booleans.holds (serveAtWith I.data I.booleans read (encode I .served) t) :=
+    ⟨encode I .served, (holds_serveAt I _ _ _).mpr ⟨rfl, rfl⟩⟩
+  refine ⟨?_, raw, never, ?_, ?_⟩
+  · rw [phase_formula, callSpec, fairSpec_sat_iff, ← fairClause_sat_iff]
+    refine ⟨safe_of I distinct rfl fun j => ?_, clause_vacuous I servedStay never⟩
+    rcases j with _ | _ | j
+    · exact .inl .begin
+    · exact .inl .serve
+    · exact .inr (by simp [servedStuck])
+  · rw [Formula.Sat, Formula.holds_weakFairWhen]
+    intro fair
+    obtain ⟨j, hj, -, same⟩ := fair ⟨2, Nat.zero_le _, fun j _ =>
+      ⟨encode I .served, (holds_serveAt I _ _ _).mpr ⟨rfl, rfl⟩⟩⟩ 2 (Nat.zero_le _)
+    simp only [Behavior.map, servedStay j hj, servedStay (j + 1) (by omega)] at same
+    exact same rfl
+  · rw [phase_formula, callSpec, fairSpec_sat_iff, ← fairClause_sat_iff]
+    refine fun h => clause_rejects I stuckStay ?_ h.2
+    refine ⟨encode I .served, (holds_serveAt I _ _ _).mpr ⟨rfl, rfl⟩, fun h => ?_⟩
+    simp only [subscriptValue, List.map_cons, List.map_nil, List.cons.injEq, and_true] at h
+    change I.data.numeral 3 = I.data.numeral 1 at h
+    exact absurd (distinct h) (by decide)
+
+end Meaning
+
+/-! ### Kernel controls: the call is bound to its callee, parameter, actual, arity and subscript -/
+
+/-- The input with one reference retargeted. -/
+private def retargetRef (path : Path) (id : BindingId) (input : FairCallsInput) : FairCallsInput :=
+  { input with spec := { input.spec with references := input.spec.references.map fun (p, reference) =>
+      if p = path then (p, { reference with target := id }) else (p, reference) } }
+
+/-- The input with each clause edited. -/
+private def withClauses (input : FairCallsInput) (edit : FairActionClause → FairActionClause) : FairCallsInput :=
+  { input with clauses := input.clauses.map edit }
+
+/-- The input with its clauses' actions replaced. -/
+private def withAction (input : FairCallsInput) (action : FairAction) : FairCallsInput :=
+  { input with clauses := input.clauses.map fun clause => { clause with action } }
+
+/-- Changing the actual: the three certificates do not cross, and the literal
+`1` recorded as `2`, or as the name at the call site, is rejected. -/
+example : oneInput.certifies twoForm = false ∧ twoInput.certifies oneForm = false ∧
+    oneInput.certifies phaseForm = false ∧ phaseInput.certifies oneForm = false ∧
+    (withAction oneInput (.call (unit 10) argumentSite (.numeral 2))).certifies oneForm = false ∧
+    (withAction oneInput (.call (unit 10) argumentSite .name)).certifies oneForm = false := by decide
+
+/-- The named `service` and the call `serveAt(1)` mean the same (`one_eq_weak`),
+but neither certificate checks the other's compiled form, and the named action
+does not check the call's term (the primes sit at different sites). -/
+example : oneInput.certifies weakForm = false ∧ weakInput.certifies oneForm = false ∧
+    (withAction oneInput (.named (unit 2))).certifies oneForm = false := by decide
+
+/-- Retargeting: the callee read as `service` (unit 2, nullary, not recorded) or
+recorded at another home, the parameter's use in the body retargeted to
+`phase` or to a second parameter, and the state actual moved off its site,
+are each rejected. -/
+example : (withAction oneInput (.call (unit 2) argumentSite (.numeral 1))).certifies oneForm = false ∧
+    { oneInput with callees := oneInput.callees.map fun ((id, _, body) : BindingId × Site × Surface.Expr) =>
+      (id, ⟨root, [.unit 2]⟩, body) }.certifies oneForm = false ∧
+    (retargetRef [.unit 10, .body, .operand 0, .operand 1] phaseId oneInput).certifies oneForm = false ∧
+    (retargetRef [.unit 10, .body, .operand 0, .operand 1] (.declared ⟨root, [.unit 10, .parameter 1]⟩)
+      oneInput).certifies oneForm = false ∧
+    (withAction phaseInput (.call (unit 10) (callSite.child (.argument 1)) .name)).certifies phaseForm = false := by
+  decide
+
+/-- Arity and actuals: the reader admits exactly one argument, and a name or a
+literal; the check rejects any other actual shape. -/
+example : FairCallsInput.actionAt oneInput.spec callSite
+      (.ref (.operator (.ident "serveAt")) [.expr (lit 1), .expr (lit 3)] []) = none ∧
+    FairCallsInput.actionAt oneInput.spec callSite (.ref (.operator (.ident "serveAt")) [] [.arguments []]) = none ∧
+    FairCallsInput.actionAt oneInput.spec callSite (call "serveAt" (.postfix .prime (ref "phase"))) = none ∧
+    (withAction oneInput (.call (unit 10) argumentSite (.postfix (.numeral 1)))).certifies oneForm = false := by
+  decide
+
+/-- Kind and subscript: a flipped kind, an emptied subscript, and the two
+subscripts crossed are rejected. -/
+example : (withClauses oneInput fun clause => { clause with kind := .strong }).certifies oneForm = false ∧
+    (withClauses oneInput fun clause => { clause with subscript := [] }).certifies oneForm = false ∧
+    pairInput.certifies pairForm = true ∧ pairInput.certifies oneForm = false ∧
+    oneInput.certifies pairForm = false := by decide
+
+/-- The bulleted list and the infix chain do not cross. -/
+example : mixedInput.certifies mixedForm = false ∧ oneInput.certifiesBullets oneForm = false := by decide
+
+end ServiceCycleFairCall
+
 -- Transitive axiom audit of the behavior results.
 open Lean Elab Command in
 run_cmd do
@@ -1729,7 +2228,25 @@ run_cmd do
       ``PassReference.fairBulletsConj_sat_iff, ``PassReference.fairBulletsConj_sat_iff_fairClausesConj,
       ``PassReference.fairBulletsSpec_sat_iff_fairClausesSpec, ``PassReference.CertifiedFairBullets.sat_iff,
       ``PassReference.CertifiedFairBullets.sat_iff_clauses, ``PassReference.CertifiedFairBullets.sat_stutterInvariant,
-      ``PassReference.lowerFairBulletsCertified_fst] do
+      ``PassReference.lowerFairBulletsCertified_fst,
+      ``ServiceCycleFairCall.one_certified, ``ServiceCycleFairCall.two_certified,
+      ``ServiceCycleFairCall.phase_certified, ``ServiceCycleFairCall.mixed_certified,
+      ``ServiceCycleFairCall.call_parts, ``ServiceCycleFairCall.callee_tree,
+      ``ServiceCycleFairCall.call_meanings, ``ServiceCycleFairCall.phase_call_state,
+      ``ServiceCycleFairCall.one_formula, ``ServiceCycleFairCall.two_formula,
+      ``ServiceCycleFairCall.phase_formula, ``ServiceCycleFairCall.one_eq_weak,
+      ``ServiceCycleFairCall.mixed_formula, ``ServiceCycleFairCall.actual_changes_fairness,
+      ``ServiceCycleFairCall.phase_nonstuttering,
+      ``PassReference.FairCallsInput.lowerCall_denote, ``PassReference.FairCallsInput.checkAction_denote,
+      ``PassReference.FairCallsInput.denoteCall_eq_some, ``PassReference.FairCallsInput.denoteCall_congr,
+      ``PassReference.denote_actual_state, ``PassReference.FairCallsInput.denoteCall_state,
+      ``PassReference.FairCallsInput.denoteCall_fairEnabled, ``PassReference.FairCallsInput.certifies_toFormula,
+      ``PassReference.CertifiedFairCalls.toFormula_eq, ``PassReference.CertifiedFairCalls.sat_iff,
+      ``PassReference.CertifiedFairCalls.sat_stutterInvariant, ``PassReference.lowerFairCallsCertified_fst,
+      ``PassReference.FairCallsInput.certifiesBullets_toFormula,
+      ``PassReference.CertifiedFairCallBullets.toFormula_eq, ``PassReference.CertifiedFairCallBullets.sat_iff,
+      ``PassReference.CertifiedFairCallBullets.sat_stutterInvariant,
+      ``PassReference.lowerFairCallBulletsCertified_fst] do
     for ax in ← collectAxioms decl do
       unless allowed.contains ax do
         throwError "{decl} uses unexpected axiom {ax}"

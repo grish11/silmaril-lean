@@ -288,6 +288,15 @@ meaning, a right-nested conjunction that ends in `TRUE`. `bullets_sat_iff_both`
 shows that it holds on exactly the behaviors of the infix `both`, and
 `bullets_each_clause` separates its two clauses as above.
 
+A fairness clause of an action call is covered by `ServiceCycleFairCall`, also
+**authored** and not Quint output. It appends the unary definition
+`serveAt(p) == phase = p /\ phase' := 3` and
+`both == safe /\ WF_phase(serveAt(1))`, and certifies them through the
+[action-call certificate](tla-pass-reference.md#fairness-of-action-calls)
+(`PassReference.Quint.lowerFairCallsCertified`, and
+`lowerFairCallBulletsCertified` for lists). `actual_changes_fairness` shows
+that changing the actual from `1` to `2` changes which behavior is fair.
+
 ## SQLite per-file rollback commit
 
 [SqliteFileCommit.qnt](../../tests/semantics/tla-quint/SqliteFileCommit.qnt)

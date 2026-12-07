@@ -3,6 +3,7 @@ module
 public import Silmaril.Logic.Temporal.TLA.PassReference.Spec.Defs
 public import Silmaril.Logic.Temporal.TLA.PassReference.Fairness.Defs
 public import Silmaril.Logic.Temporal.TLA.PassReference.FairClauses.Defs
+public import Silmaril.Logic.Temporal.TLA.PassReference.FairCall.Defs
 public import Silmaril.Logic.Temporal.TLA.DataElab.IntegerSource.Defs
 
 /-!
@@ -35,6 +36,9 @@ a selected `Fair == Safe /\ WF_e(A)` or `Safe /\ SF_e(A)`, and
 selected left-nested `Fair == Safe /\ F₁ /\ … /\ Fₙ`, and
 `lowerFairBulletsCertified` with `PassReference.lowerFairBulletsCertified` on a
 selected bulleted `Fair == /\ Safe /\ F₁ … /\ Fₙ`.
+`lowerFairCallsCertified` and `lowerFairCallBulletsCertified` do the same with
+the `FairCall` entry points, whose clauses may fairness-constrain a call
+`A(t)` of a unary definition.
 
 The parser is not part of this file: callers pass a parsed module. See
 `docs/projects/tla-pass-reference.md#quint-safety-exports`.
@@ -123,6 +127,30 @@ def lowerFairBulletsCertified (signature : ExternalSignature) (root : ModuleId) 
   let checked ← (resolveWith .levelSyntax (registry root module) root).mapError .resolve
   let (formula, certificate) ← (PassReference.lowerFairBulletsCertified checked (IntegerSource.levels checked)
     signature 64 (.declared ⟨root, [.unit unit]⟩)).mapError .lower
+  return ⟨checked, formula, certificate⟩
+
+/-- Resolve a parsed export as `lowerSafetyCertified` does, then run
+`PassReference.lowerFairCallsCertified` on its unit `unit`. The compiled
+formula and its diagnostics are those of `DataElab.Temporal.lowerFormula`. -/
+def lowerFairCallsCertified (signature : ExternalSignature) (root : ModuleId) (module : Surface.Module)
+    (unit : Nat) :
+    Except Diagnostic ((checked : CheckedRegistry) × DataElab.Temporal.CheckedFormula signature ×
+      Option (CertifiedFairCalls checked signature (.declared ⟨root, [.unit unit]⟩))) := do
+  let checked ← (resolveWith .levelSyntax (registry root module) root).mapError .resolve
+  let (formula, certificate) ← (PassReference.lowerFairCallsCertified checked (IntegerSource.levels checked)
+    signature 64 (.declared ⟨root, [.unit unit]⟩)).mapError .lower
+  return ⟨checked, formula, certificate⟩
+
+/-- Resolve a parsed export as `lowerSafetyCertified` does, then run
+`PassReference.lowerFairCallBulletsCertified` on its unit `unit`. The compiled
+formula and its diagnostics are those of `DataElab.Temporal.lowerFormula`. -/
+def lowerFairCallBulletsCertified (signature : ExternalSignature) (root : ModuleId) (module : Surface.Module)
+    (unit : Nat) :
+    Except Diagnostic ((checked : CheckedRegistry) × DataElab.Temporal.CheckedFormula signature ×
+      Option (CertifiedFairCallBullets checked signature (.declared ⟨root, [.unit unit]⟩))) := do
+  let checked ← (resolveWith .levelSyntax (registry root module) root).mapError .resolve
+  let (formula, certificate) ← (PassReference.lowerFairCallBulletsCertified checked
+    (IntegerSource.levels checked) signature 64 (.declared ⟨root, [.unit unit]⟩)).mapError .lower
   return ⟨checked, formula, certificate⟩
 
 end Silmaril.Logic.Temporal.TLA.PassReference.Quint
