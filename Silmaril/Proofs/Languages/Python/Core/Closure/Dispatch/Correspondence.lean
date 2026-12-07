@@ -49,7 +49,7 @@ theorem dispatch_sound (launched : dispatch table callee arguments heap caller s
   | linkedInstanceData _ _ | tupleIterator _ | listIterator _ | tupleIteratorData _ | listIteratorData _
   | rangeRef _ _ | rangeState _ _ | liveIterator _ | liveIteratorData _ => simp [dispatch] at launched
   | flatListData _ _ | nestedListData _ _ => simp [dispatch] at launched
-  | exceptionClass _ | generatorFunction _ => simp [dispatch] at launched
+  | exceptionClass _ | generatorFunction _ | classMethodAccess _ => simp [dispatch] at launched
   | exceptionInstance value | stockObject value | linkedInstance value | linkedClass value | boundMethod value => simp [dispatch] at launched
   | stockObjectClass | stockTypeClass | assertEqualHelper | assertIsHelper | assertIsNotHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockBuiltin _ | stockStrClass | stockBoolClass | stockListClass | stockDictClass | stockSetClass | assertInHelper | assertNotInHelper | stockIterator _ | boundIteratorNext _ | boundDictionary _ _ | assertRaisesHelper _ => simp [dispatch] at launched
   | function fn =>

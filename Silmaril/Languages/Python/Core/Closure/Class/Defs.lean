@@ -1037,6 +1037,8 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .function _ | .generatorFunction _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .assertInHelper | .assertNotInHelper => some "function"
   | .boundMethod _ => some "method"
   | .classMethod _ => some "classmethod"
+  | .classMethodAccess (.bound _) => some "method"
+  | .classMethodAccess (.getter _) => some "method-wrapper"
   | .boundIteratorNext _ => some "method-wrapper"
   | .boundDictionary .. => some "builtin_function_or_method"
   | .assertRaisesHelper _ => some "function"

@@ -28,6 +28,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleFor.D
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleIdentity.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Unpack.Defs
 public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
+public import Silmaril.Languages.Python.Core.Closure.ClassMethod.Defs
 
 /-! # Lower module function bindings and positional call sites
 
@@ -562,13 +563,15 @@ structure AttributeRead (scope : Scope) where
   field : Name
   readable : match receiver with
     | .global .. => field = Core.Closure.Iterator.nextAttribute ∨
-        (Core.Module.Dictionary.method? field).isSome = true ∨ Core.Closure.Class.readable field = true
+        (Core.Module.Dictionary.method? field).isSome = true ∨ Core.Closure.Class.readable field = true ∨
+        field = Core.Closure.ClassMethod.getAttribute
     | .display .. => dictionaryViewMethod field = true
 
 def AttributeRead.source {scope : Scope} (read : AttributeRead scope) : Source.Expr :=
   .attribute read.receiver.source read.field
 
-def attributeRead? (scope : Scope) (receivers : List Name) : (source : Source.Expr) →
+def attributeReadIn? (scope : Scope) (receivers : List Name) (explicitClassMethod : Bool) :
+    (source : Source.Expr) →
     Option {read : AttributeRead scope // read.source = source}
   | .attribute (.name receiver) field => do
     let reference ← globalReference? scope receiver
@@ -576,10 +579,12 @@ def attributeRead? (scope : Scope) (receivers : List Name) : (source : Source.Ex
       some ⟨⟨.global receiver reference, field, .inl exact⟩, rfl⟩
     else if method : (Core.Module.Dictionary.method? field).isSome = true then
       some ⟨⟨.global receiver reference, field, .inr (.inl method)⟩, rfl⟩
+    else if exact : explicitClassMethod = true ∧ field = Core.Closure.ClassMethod.getAttribute then
+      some ⟨⟨.global receiver reference, field, .inr (.inr (.inr exact.2))⟩, rfl⟩
     else
       guard (receivers.contains receiver)
       if readable : Core.Closure.Class.readable field = true then
-        some ⟨⟨.global receiver reference, field, .inr (.inr readable)⟩, rfl⟩
+        some ⟨⟨.global receiver reference, field, .inr (.inr (.inl readable))⟩, rfl⟩
       else none
   | .attribute (.dictionary source) field =>
     if method : dictionaryViewMethod field = true then
@@ -588,6 +593,10 @@ def attributeRead? (scope : Scope) (receivers : List Name) : (source : Source.Ex
       | none => none
     else none
   | _ => none
+
+def attributeRead? (scope : Scope) (receivers : List Name) (source : Source.Expr) :
+    Option {read : AttributeRead scope // read.source = source} :=
+  attributeReadIn? scope receivers false source
 
 inductive DictionaryInput where
   | global (name : Name)
@@ -3251,7 +3260,7 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let tail ← lowerPlan tree index rest reached
         return ⟨.chainedCall destination.val factory reference first.val operands.val :: tail.val,
           .chainedCall site destination.property factoryCall first.property operands.property tail.property⟩
-      else if let some ⟨read, same⟩ := (attributeRead? tree.scope receivers.instances callee).filter
+      else if let some ⟨read, same⟩ := (attributeReadIn? tree.scope receivers.instances true callee).filter
           (fun checked => match checked.val.receiver with
             | .global name _ => checked.val.field != Core.Module.Dictionary.clearAttribute ||
                 receivers.instances.contains name

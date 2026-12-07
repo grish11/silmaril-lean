@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Python.Core.Closure.Class.Prepared.Defs
+public import Silmaril.Languages.Python.Core.Closure.ClassMethod.Defs
 public import Silmaril.Languages.Python.Core.Closure.ColdPackage.Defs
 public import Silmaril.Languages.Python.Core.Closure.Dispatch.Defs
 public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
@@ -383,7 +384,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       match field.select definition with
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
-  | .generatorFunction _ | .classMethod _ | .closureTuple _ | .closureCell _ | .closureTupleData _
+  | .generatorFunction _ | .classMethod _ | .classMethodAccess _ | .closureTuple _ | .closureCell _ | .closureTupleData _
   | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _
   | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .error .nonFunction
@@ -725,6 +726,7 @@ def readFunctionClosure (heap : Heap) : Value → Except Failure Value
 def readValueAttribute (heap : Heap) (receiver : Value) (field : String) : Except Failure Value :=
   if let .localModule _ := receiver then readLocalModuleMember heap receiver field false
   else if field = "__closure__" then readFunctionClosure heap receiver
+  else if field = ClassMethod.getAttribute then ClassMethod.selectGet heap receiver
   else if field = Iterator.nextAttribute then Iterator.bindNext heap receiver
   else if field = Exception.contextAttribute then Exception.readContext heap receiver
   else
@@ -1730,6 +1732,14 @@ def invokeStockEmptyCell {H : Type} (ops : Preparation H) (heap : H) :
   | [] => .ok (.closureCell ⟨(ops.project heap).next⟩) (ops.reserveEmpty heap)
   | _ :: _ => .error .unsupportedPreparedCall heap
 
+def invokeClassMethodGet {H : Type} (ops : Preparation H) (heap : H) (wrapper : ClassMethod)
+    (arguments : List Value) : EStateM.Result Failure H Value :=
+  match ClassMethod.prepareGet (ops.project heap) wrapper arguments with
+  | .error failure => .error failure heap
+  | .ok method =>
+    let value : Value := .classMethodAccess (.bound method)
+    .ok value (ops.allocate heap value)
+
 /-- Immediate natives can mutate the reached heap without entering a
 Python frame. -/
 def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : List Value)
@@ -1761,6 +1771,7 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
     | [], some (.functionGenerator frame) => resumeFunctionGenerator ops globals heap receiver frame table
     | _, _ => applyIteratorAction ops heap (Iterator.prepareBoundNext (ops.project heap) receiver arguments)
   | .boundDictionary method object => invokeBoundDictionary ops heap some method object arguments
+  | .classMethodAccess (.getter wrapper) => invokeClassMethodGet ops heap wrapper arguments
   | .assertRaises onReturn => expectNativeException ops heap onReturn arguments globals table
   | native => withHeap heap (native.invokePure (ops.project heap) arguments)
 
@@ -2702,6 +2713,14 @@ def invokeNative (table : CodeTable) (heap : Heap) (caller : Call.Saved Continua
     | .ok fn =>
       let callee := Value.function fn
       match Dispatch.dispatch table callee (.linkedInstance instanceValue :: arguments) heap caller stack with
+      | .ok active => (some (.enter callee), enter active)
+      | .error failure => failDispatch heap stack failure
+  | .classMethodAccess (.bound method) =>
+    match ClassMethod.prepareBound heap method arguments with
+    | .error failure => fail heap stack failure
+    | .ok (fn, owner) =>
+      let callee := Value.function fn
+      match Dispatch.dispatch table callee [owner] heap caller stack with
       | .ok active => (some (.enter callee), enter active)
       | .error failure => failDispatch heap stack failure
   | .boundMethod method =>

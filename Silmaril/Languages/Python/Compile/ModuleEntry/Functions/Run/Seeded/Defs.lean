@@ -190,7 +190,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .stockSet identity => (Core.Closure.Value.stockSet identity).truth heap
   | .localModule _ | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ => true
   | .function closure => (Core.Closure.Value.function closure).truth heap
-  | .generatorFunction _ | .classMethod _ => true
+  | .generatorFunction _ | .classMethod _ | .classMethodAccess _ => true
   | .boundMethod _ | .tupleIterator _ | .listIterator _ | .boundIteratorNext _ | .boundDictionary ..
   | .rangeRef .. | .liveIterator _ => true
   | .returnedTuple items => !items.isEmpty
@@ -291,6 +291,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .linkedInstance value => some (.linkedInstance value)
   | .boundMethod value => some (.boundMethod value)
   | .classMethod value => some (.classMethod value)
+  | .classMethodAccess value => some (.classMethodAccess value)
   | .exceptionClass kind => some (.exceptionClass kind)
   | .exceptionTypeTuple classes => some (.exceptionTypeTuple classes)
   | .flatList object => some (.flatList object)
@@ -408,6 +409,7 @@ def seededValue : Core.Closure.Value → Value
   | .linkedInstance value => .linkedInstance value
   | .boundMethod value => .boundMethod value
   | .classMethod value => .classMethod value
+  | .classMethodAccess value => .classMethodAccess value
   | .assertEqualHelper => .helper .assertEqual
   | .assertIsHelper => .helper .assertIs
   | .assertIsNotHelper => .helper .assertIsNot
@@ -999,7 +1001,8 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.boundDictionary ..)) | .finished heap (.ok (.assertRaisesHelper _))
   | .finished heap (.ok .stockStrClass) | .finished heap (.ok .stockBoolClass) | .finished heap (.ok .assertInHelper)
   | .finished heap (.ok .assertNotInHelper)
-  | .finished heap (.ok (.boundMethod _)) | .finished heap (.ok (.classMethod _)) =>
+  | .finished heap (.ok (.boundMethod _)) | .finished heap (.ok (.classMethod _))
+  | .finished heap (.ok (.classMethodAccess _)) =>
     (.ok ⟨.error .unsupported, none⟩, heap)
   | _ => observeDirectCall space state
 
@@ -2205,7 +2208,7 @@ def tupleBindingOf : Value → Core.Module.TupleDispatch.TypeBinding
   | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
   | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .nonCallable
-  | .generatorFunction _
+  | .generatorFunction _ | .classMethodAccess _
   | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
 
 def readCapturedTupleOperand (space : Namespace) (context : CallContext) :
@@ -2886,11 +2889,47 @@ def invokeSavedDiscard? (space : Namespace) (context : CallContext)
     | none => some (.ok ⟨.error .unsupported, none⟩, context.heap)
   else none
 
+def decorationError (space : Namespace) (context : CallContext) (heap : Heap)
+    (error : Core.Closure.RuntimeError) : Failure :=
+  match context.frameBuiltins with
+  | some object => capturedCallbackError space object heap error
+  | none => callbackError (applyGlobalWrites space heap) error
+
+def decorationReadback (space : Namespace) (context : CallContext) :
+    EStateM.Result DecoratedDefinition.Stop DecoratedDefinition.Reached Core.Closure.Value →
+    Except ModuleFailure Value × List CallEvent × Heap := fun outcome =>
+  let failed heap : DecoratedDefinition.Stop → ModuleFailure
+    | .preparation (.defined error) | .raised error => .ofCall (decorationError space context heap error)
+    | .preparation _ => .unsupported
+    | .construction fault => .publicationFault fault
+    | .fault fault => .directCallFault fault
+    | .fuel => .directCallFuelExhausted
+  let readback : Except ModuleFailure Value × DecoratedDefinition.Reached := match outcome with
+    | .ok value reached => (.ok (seededValue value), reached)
+    | .error error reached => (.error (failed reached.heap error), reached)
+  let (result, reached) := readback
+  let calls : List CallEvent := reached.calls.map fun (name, result) =>
+    ⟨name, ⟨(result.map seededValue).mapError (decorationError space context reached.heap), none⟩⟩
+  (result, calls, reached.heap)
+
+/-- A named bound method uses the saved owner as a real positional actual.
+Reuse the entry-gated invocation observer, not an immediate native receipt. -/
+def observeBoundClassMethod (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (name : String)
+    (method : Core.Closure.BoundClassMethod) : Effect × Heap :=
+  let live := applyGlobalWrites space context.heap
+  let session := { callbackSession live context.heap with globals := generatorGlobals live context }
+  let outcome := DecoratedDefinition.invokeLinked (DecoratedDefinition.ordinaryRunner context.table)
+    session context.fuel name (.classMethodAccess (.bound method)) [] ⟨context.heap, [], []⟩
+  let (value, calls, reached) := decorationReadback live context outcome
+  (⟨value.bind (fun value => (acceptCall destination value reached).mapError .ofCall), calls, none⟩, reached)
+
 def observeFlatCallIn (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String)
     (arguments : List Core.Module.Functions.Operand) (allowSavedDiscard : Bool := false) : Effect × Heap :=
   match Core.Module.SeededCall.resolveCall space #v[] (.global name) (arguments.map lowerCallOperand) with
   | .error error => (acceptObservation destination name ⟨.error error, none⟩, context.heap)
+  | .ok (.classMethodAccess (.bound method), []) => observeBoundClassMethod space context destination name method
   | .ok (callee, values) =>
     let fallback := fun _ : Unit => invokeFlatCall space context destination callee values
     let (observed, heap) := if allowSavedDiscard then
@@ -3426,29 +3465,6 @@ def mappingPreparationFailure (space : Namespace) : Core.Closure.Failure → Mod
   | .defined error => .ofCall (callbackError space error)
   | _ => .unsupported
 
-def decorationError (space : Namespace) (context : CallContext) (heap : Heap)
-    (error : Core.Closure.RuntimeError) : Failure :=
-  match context.frameBuiltins with
-  | some object => capturedCallbackError space object heap error
-  | none => callbackError (applyGlobalWrites space heap) error
-
-def decorationReadback (space : Namespace) (context : CallContext) :
-    EStateM.Result DecoratedDefinition.Stop DecoratedDefinition.Reached Core.Closure.Value →
-    Except ModuleFailure Value × List CallEvent × Heap := fun outcome =>
-  let failed heap : DecoratedDefinition.Stop → ModuleFailure
-    | .preparation (.defined error) | .raised error => .ofCall (decorationError space context heap error)
-    | .preparation _ => .unsupported
-    | .construction fault => .publicationFault fault
-    | .fault fault => .directCallFault fault
-    | .fuel => .directCallFuelExhausted
-  let readback : Except ModuleFailure Value × DecoratedDefinition.Reached := match outcome with
-    | .ok value reached => (.ok (seededValue value), reached)
-    | .error error reached => (.error (failed reached.heap error), reached)
-  let (result, reached) := readback
-  let calls : List CallEvent := reached.calls.map fun (name, result) =>
-    ⟨name, ⟨(result.map seededValue).mapError (decorationError space context reached.heap), none⟩⟩
-  (result, calls, reached.heap)
-
 def observeDecoration (space : Namespace) (context : CallContext) (name : String)
     (target : Core.Module.Functions.TopFunction) (decorators : List DecoratedDefinition.Operand) : Effect × Heap :=
   let session := { callbackSession space context.heap with globals := generatorGlobals space context }
@@ -3461,6 +3477,53 @@ def observeDecoration (space : Namespace) (context : CallContext) (name : String
     session (min 128 context.fuel) target decorators read
   let (result, calls, reached) := decorationReadback space context outcome
   finishGlobalWrites space (⟨result.map (fun value => some (name, value)), calls, none⟩, reached)
+
+def observeClassMethodAttribute (space : Namespace) (context : CallContext) (read : Attribute) :
+    Except ModuleFailure Core.Closure.Value := do
+  let .global receiver := read.receiver | throw .unsupported
+  let selected ← readRangeArgument space context receiver |>.mapError fun
+    | .defined error => .ofCall (decorationError space context context.heap error)
+    | _ => .unsupported
+  Core.Closure.ClassMethod.selectGet context.heap selected |>.mapError fun
+    | .defined error => .ofCall (decorationError space context context.heap error)
+    | _ => .unsupported
+
+/-- Reuse argument observers after the saved accessor has been selected.
+Name reads use the same frame-owned lookup as the receiver, including after
+an earlier actual has changed a live global. -/
+def observeClassMethodActuals (space : Namespace) (context : CallContext) :
+    List Argument → Except ModuleFailure (List Value) × List CallEvent × Heap
+  | [] => (.ok [], [], context.heap)
+  | argument :: rest =>
+    let live := applyGlobalWrites space context.heap
+    let (value, calls, reached) := match argument with
+      | .scalar (.readGlobal name) => (readIndexedReceiver live context name, [], context.heap)
+      | _ => observeArgumentIn live context argument
+    match value with
+    | .error error => (.error error, calls, reached)
+    | .ok value =>
+      let (tail, later, final) := observeClassMethodActuals space { context with heap := reached } rest
+      (tail.map (value :: ·), calls ++ later, final)
+
+def observeClassMethodGet (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (read : Attribute) (arguments : List Argument) : Effect × Heap :=
+  match observeClassMethodAttribute space context read with
+  | .error error => (⟨.error error, [], none⟩, context.heap)
+  | .ok (.classMethodAccess (.getter wrapper)) =>
+    let (values, calls, heap) := observeClassMethodActuals space context arguments
+    match values with
+    | .error error => (⟨.error error, calls, none⟩, heap)
+    | .ok values =>
+      match values.mapM ordinaryValue? with
+      | none => (⟨.error .unsupported, calls, none⟩, heap)
+      | some arguments =>
+        match Core.Closure.Executor.invokeClassMethodGet .ordinary heap wrapper arguments with
+        | .ok method reached =>
+          (⟨(acceptCall destination (seededValue method) reached).mapError .ofCall, calls, none⟩, reached)
+        | .error (.defined error) reached =>
+          (⟨.error (.ofCall (decorationError space context reached error)), calls, none⟩, reached)
+        | .error _ reached => (⟨.error .unsupported, calls, none⟩, reached)
+  | .ok _ => (⟨.error .unsupported, [], none⟩, context.heap)
 
 /-- A numeric assertion may enter the live final decoration result through
 ordinary dispatch, not the lexical target discarded during application.
@@ -4102,7 +4165,9 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     let (result, heap) := resolveAttribute space context.heap read
     (⟨result.map (fun value => some (name, value)), [], none⟩, heap)
   | .attributeCall destination read arguments =>
-    match resolveAttribute space context.heap read with
+    if read.field == Core.Closure.ClassMethod.getAttribute then
+      finishGlobalWrites space (observeClassMethodGet space context destination read arguments)
+    else match resolveAttribute space context.heap read with
     | (.ok callee, heap) => finishGlobalWrites space (observeRemainingCallIn space { context with heap } destination read.name callee [] arguments)
     | (.error error, heap) => (⟨.error error, [], none⟩, heap)
 

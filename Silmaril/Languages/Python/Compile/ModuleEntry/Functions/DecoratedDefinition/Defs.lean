@@ -89,23 +89,26 @@ def ordinaryRunner (table : CodeTable) : Runner := fun invocation fuel =>
 /-- Reuse normal call entry, return and unwind, with a private continuation
 slot and no temporary binding. Only an entered and settled call has a
 receipt; a refusal, fuel cutoff or pre-entry error is not an entry. -/
+def invokeLinked (runner : Runner) (session : Session) (fuel : Nat) (name : String)
+    (callee : Value) (arguments : List Value) : EStateM Stop Reached Value := fun before =>
+  let invocation := { session with heap := before.heap }.prepareCall .discard
+    (.literal callee) (arguments.map .literal)
+  let (events, invoked) := runner invocation fuel
+  let reached := { before with events := before.events ++ events }
+  match invoked with
+  | .finished heap result =>
+    let calls := if events.any (fun | .enter _ => true | _ => false) then
+      reached.calls ++ [(name, result)] else reached.calls
+    match result with
+    | .ok value => .ok value { reached with heap, calls }
+    | .error error => .error (.raised error) { reached with heap, calls }
+  | .faulted heap _ fault => .error (.fault fault) { reached with heap }
+  | .running heap .. | .delivering heap .. | .receiving heap .. => .error .fuel { reached with heap }
+
 def invoke (runner : Runner) (session : Session) (fuel : Nat) (name : String)
     (callee : Value) (arguments : List Value) : EStateM Stop Reached Value := fun before =>
   match callee with
-  | .function _ =>
-    let invocation := { session with heap := before.heap }.prepareCall .discard
-      (.literal callee) (arguments.map .literal)
-    let (events, invoked) := runner invocation fuel
-    let reached := { before with events := before.events ++ events }
-    match invoked with
-    | .finished heap result =>
-      let calls := if events.any (fun | .enter _ => true | _ => false) then
-        reached.calls ++ [(name, result)] else reached.calls
-      match result with
-      | .ok value => .ok value { reached with heap, calls }
-      | .error error => .error (.raised error) { reached with heap, calls }
-    | .faulted heap _ fault => .error (.fault fault) { reached with heap }
-    | .running heap .. | .delivering heap .. | .receiving heap .. => .error .fuel { reached with heap }
+  | .function _ => invokeLinked runner session fuel name callee arguments before
   | .stockBuiltin .classMethod =>
     match Core.Closure.ClassMethod.construct arguments before.heap with
     | .ok wrapped heap => .ok wrapped { before with heap }
