@@ -68,6 +68,8 @@ In particular, `P ⊆ NP` still requires a fixed TM2 verifier that decodes `Nat.
 
 `Complexity.NativeConfig` now connects the slice to the native `Program.tm.Cfg`. `NativeCodecs` takes explicit finite ordinal equivalences for stack keys, labels, variables, and each dependent stack alphabet. `encodeCfg` and `decodeCfg` are inverse on every native configuration, `codedStep` transports the actual native `tm.step`, and statement lemmas cover branch selection, load, halt, empty-stack peek and empty-stack pop. The remaining work is to supply these explicit finite codecs for every `Program` and prove computability of all arbitrary finite instruction tables and full bounded iteration.
 
+`Complexity.StackProduct` supplies the common finite product needed for that remaining encoding. `StackProduct n` is a Mathlib `List.Vector (List Nat) n`, so it inherits `Primcodable`. Its lookup and single-stack update functions have computability proofs, with same-stack and other-stack correctness lemmas. This is the model-local route for replacing the dependent Pi of stack lists with a fixed-length common product plus per-stack validity.
+
 PSPACE-to-time consequences require a model-specific configuration cardinality theorem and a clock for the exhaustive bounded simulation. EXPTIME and PSPACE comparisons therefore remain open. Alternating pushdown complexity is a planned view-level bridge and does not belong in the automata or grammar modules in this change.
 
 The API deliberately has no arbitrary host-language evaluator or uncharged predicate in its decision definitions. All charged computation enters through the fixed TM2 transition system or the capped transition system.
