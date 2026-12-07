@@ -684,6 +684,7 @@ inductive Error where
   | extremumNoArguments (kind : ExtremumKind)
   | extremumEmpty (kind : ExtremumKind)
   | extremumIterable (kind : ExtremumKind) (value : Value)
+  | extremumUnexpectedKeyword (kind : ExtremumKind) (name : String)
   | extremumKeyType (kind : ExtremumKind) (value : Value)
   | extremumKeyUnsupported (kind : ExtremumKind)
   | extremumWorkLimit (kind : ExtremumKind) (limit : Nat)
