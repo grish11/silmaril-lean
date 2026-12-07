@@ -96,4 +96,25 @@ theorem stepAux_halt {K : Type} [DecidableEq K] {Γ : K → Type} {Λ σ : Type}
     Turing.TM2.stepAux (.halt : Turing.TM2.Stmt Γ Λ σ) state stackData =
       ⟨none, state, stackData⟩ := rfl
 
+/-! The arbitrary state-dependent functions used by branch and load are
+finite tables after ordinal coding. These are executable transition pieces,
+not propositional specifications. -/
+
+theorem branch_dispatch_computable {states : Nat} :
+    Computable (fun p : (FiniteTable Bool states × Fin states) => p.1 p.2) :=
+  finiteTable_eval_computable
+
+theorem load_dispatch_computable {states : Nat} :
+    Computable (fun p : (FiniteTable (Fin states) states × Fin states) => p.1 p.2) :=
+  finiteTable_eval_computable
+
+theorem branch_dispatch_agrees {states : Nat}
+    (table : FiniteTable Bool states) (state : Fin states) :
+    table state = (fun p : FiniteTable Bool states × Fin states => p.1 p.2) (table, state) := rfl
+
+theorem load_dispatch_agrees {states : Nat}
+    (table : FiniteTable (Fin states) states) (state : Fin states) :
+    table state = (fun p : FiniteTable (Fin states) states × Fin states => p.1 p.2)
+      (table, state) := rfl
+
 end Silmaril.Computability.Complexity
