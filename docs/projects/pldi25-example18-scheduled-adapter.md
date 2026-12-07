@@ -50,3 +50,21 @@ therefore not definitionally the same function, so the current artifacts do
 not support a sound end-to-end arbitrary-schedule theorem from EmptyMain
 without an explicit table-equivalence or a new combined client. This PR lands
 the reusable final-bind characterization at the exact handoff.
+
+## Combined empty-main table
+
+The `Example.Combined` client defines one installed table containing
+`Guarded.EmptyMain.main` under `main` and `WriteCopy.Example.function` under
+`f`. `Combined.prologue` and `Combined.reach_ready` replay the actual nine
+allocation, reference, InitCall, retag and discard selections under that one
+program. The proof uses only the `main` lookup. The `f` call is still the
+running expression at `ready`, so no `f` body is selected during the prefix.
+`Combined.f_lookup` proves the reached suffix lookup agrees with the checked
+WriteCopy table.
+
+The existing `framed_pointer_sequence` and `framed_pointer_physical_run` are
+parameterized over `Program.denote WriteCopy.Example.table` in their Iris
+world and step relation. Transferring them to `Combined.program` requires a
+lookup-indexed step relation lemma for every active suffix redex. This PR
+lands the combined prologue and exact lookup interface without claiming that
+transfer or the original EmptyMain program's adequacy.
