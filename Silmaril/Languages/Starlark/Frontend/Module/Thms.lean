@@ -547,7 +547,7 @@ theorem setModuleIndex_agrees (span : Span) (receiver subscript value : CallOper
         Modules.afterCode (Lists.Outcome.resume (eval rhsCode state) fun value next =>
           Lists.Outcome.resume (eval targetCode next) fun target next =>
             Lists.Outcome.resume (eval keyCode next) fun index next =>
-              Lists.Outcome.resume (Lists.writeIndex target index value next) fun () => pure .next) = out) := by
+              Lists.Outcome.resume (Lists.writePlainIndex target index value next) fun () => pure .next) = out) := by
   refine ⟨by rw [lowerCommand_setIndex,
       Silmaril.Proofs.Languages.Starlark.Frontend.Module.lowerIndexedAssignment_ordinary
         _ _ _ _ _ _ _ _ rhsLowered targetLowered keyLowered]; rfl,
@@ -642,7 +642,7 @@ theorem setIndex_agrees (span : Span) (receiver subscript value : CallOperand)
         (Lists.Outcome.resume (denoteExpr program available rhsCode state) fun value next =>
           Lists.Outcome.resume (denoteExpr program available targetCode next) fun receiver next =>
             Lists.Outcome.resume (denoteExpr program available keyCode next) fun index next =>
-              Lists.Outcome.resume (Lists.writeIndex receiver index value next) fun () => pure .next) = out) := by
+              Lists.Outcome.resume (Lists.writePlainIndex receiver index value next) fun () => pure .next) = out) := by
   refine ⟨?_, rfl, Modules.Resolve.compileBody_setIndex _ _ _ _ _ _ _ _ _ _ _ rhsRead targetRead keyRead,
     exec_setIndexExpr_iff_denoteExpr _ _ _ _ _ _ _⟩
   rw [lowerBodyStmt_setIndex,

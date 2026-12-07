@@ -57,6 +57,7 @@ def errorBytes? : Error → Option (Array UInt8)
   | .bytesMembershipRange value =>
     some s!"int in bytes: {value} out of range (want value in unsigned 8-bit range)".toUTF8.data
   | .ordBytesLength bytes => some s!"ord: bytes has length {bytes}, want 1".toUTF8.data
+  | .bytesAssignmentTarget => some "bytes value does not support item assignment".toUTF8.data
   | .bytesIndexRange i 0 => some s!"index {i} out of range: empty bytes".toUTF8.data
   | .bytesIndexRange i (last + 1) =>
     some s!"bytes index {i} out of range [{-(Int.ofNat (last + 1))}:{last}]".toUTF8.data

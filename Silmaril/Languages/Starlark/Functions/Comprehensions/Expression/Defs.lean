@@ -301,8 +301,8 @@ abbrev readIndexForAdd := readIndexForAugment
 
 /-- Store through the originally evaluated receiver and raw subscript. -/
 def writeSavedIndex : Body :=
-  let saved := fun index => Lowering.Expr.atom (readSaved (argumentSlot index))
-  .setIndexExpr (saved 0) (saved 1) (saved 2)
+  let saved := fun index => readSaved (argumentSlot index)
+  .total (.atomic (.setIndex (saved 0) (saved 1) (saved 2)))
 
 /-- Add the saved old value and RHS, then run the ordinary store on the sum. -/
 def writeIndexSum : Body :=

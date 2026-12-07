@@ -10,6 +10,12 @@ namespace Silmaril.Languages.Starlark.Functions.Builtins.Catch
 open Lists
 open Lists.Iteration (finishState restoreIterators)
 
+/-- Only the plain byte-store tag establishes the immutable receiver kind. -/
+theorem errorBytes_bytesAssignmentTarget :
+    errorBytes? .bytesAssignmentTarget = some "bytes value does not support item assignment".toUTF8.data := rfl
+
+theorem errorBytes_assignmentTarget : errorBytes? .assignmentTarget = none := rfl
+
 /-- Only a typed bounds fault supplies the original signed operand and the
 byte count. The empty case never computes a negative upper bound. -/
 theorem errorBytes_bytesIndexRange (i : Int) (length : Nat) :

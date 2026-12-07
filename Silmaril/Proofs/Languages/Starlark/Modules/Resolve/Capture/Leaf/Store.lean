@@ -114,9 +114,9 @@ private theorem insensitive_dict_write (address : Address) (key value : Value) :
   exact equal ▸ insensitive_edit address (edit state) state bindings
 
 theorem write_with_frame (receiver index value : Value) (state : State) (bindings : State) :
-    writeIndex receiver index value (withFrame state bindings) =
-      mapState (fun final => withFrame final bindings) (writeIndex receiver index value state) :=
-  (show Insensitive (writeIndex receiver index value) from by
+    writePlainIndex receiver index value (withFrame state bindings) =
+      mapState (fun final => withFrame final bindings) (writePlainIndex receiver index value state) :=
+  (show Insensitive (writePlainIndex receiver index value) from by
     cases receiver with
     | list address => exact insensitive_list_write address _ _
     | dict address => exact insensitive_dict_write address _ _
@@ -125,8 +125,8 @@ theorem write_with_frame (receiver index value : Value) (state : State) (binding
 
 theorem write_frame {receiver index value : Value} {state : State} {successValue : Unit}
     {error : Error} {next : State}
-    (ran : writeIndex receiver index value state = .ok successValue next ∨
-      writeIndex receiver index value state = .error error next) :
+    (ran : writePlainIndex receiver index value state = .ok successValue next ∨
+      writePlainIndex receiver index value state = .error error next) :
     next.slots = state.slots ∧ next.bindings = state.bindings := by
   have same := write_with_frame receiver index value state state
   have self : withFrame state state = state := by cases state; rfl

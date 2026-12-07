@@ -428,17 +428,16 @@ Both original [bytes repetition assertions](starlark-lists.md#direct-bytes-repet
 then pass at `143:11` (`[4579,4590)`) and `144:11` (`[4628,4639)`). Both
 routes continue through the original [bytes view assertions](starlark-builtins.md#bound-bytes-elems-view)
 at lines 147–153, including the lookup at `147:16` (`[4743,4754)`) and the
-`bytes(hello.elems())` round trip. The next failure is `.assignmentTarget`
-from the indexed store in the final callback (line 157), propagated out of
-`assert.fails` at `159:1` (`[5250,5304)`). Each route retains 246 heap cells,
-only the producer in its cache, and an empty report sink.
-
-All twelve Go pattern/message pairs are admitted by the checked regexp
-grammar. The final Lean callback is now reached, but `catch` has no
-projection for this assignment fault, so its match is not reached. Pinned
-Go reports `bytes value does not support item assignment` to the harness
-and completes the stock file. Lean has not completed it. Bracketed defaults
-remain separate.
+`bytes(hello.elems())` round trip. The final callback's store on line 157
+(`[5232,5248)`, bracket at `157:11`) produces `.bytesAssignmentTarget`.
+The explicit `catch` host projects `bytes value does not support item assignment`,
+so the original `assert.fails` at `159:1` (`[5250,5304)`) now completes.
+All twelve original callback assertions pass. Both Lean loader routes now
+finish the unchanged file, publish eight consumer globals, freeze the ordered
+bytes-keyed dictionary, cache the producer and consumer, and emit no reports.
+Pinned Go likewise completes the file. There is no later executable command
+in `bytes.star`; this is not completion of the full Starlark corpus. Bracketed
+defaults and general iterable consumers remain separate.
 
 ## Module initialization
 
@@ -2090,6 +2089,22 @@ CPython completes that assignment. The frozen-import control uses the
 Starlark loader and retains an earlier store before rejection.
 
 [Pinned assignments][assignment-spec] · [Go leaf and sequence compilation][go-assignment-leaves] · [Source theorem](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Runtime rules](starlark-functions.md#mixed-name-and-subscript-targets) · [Controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
+
+### Immutable bytes as a plain subscript target
+
+In a plain `receiver[index] = rhs` store, the RHS runs first, the receiver
+second, and the index expression third. Any operand fault stops this schedule
+before the write. Once all three values have been delivered, a `bytes` receiver
+refuses assignment before inspecting the index value. Empty bytes, out-of-bounds
+or non-integer indices, and all RHS values therefore give the same typed
+`.bytesAssignmentTarget` fault and leave the reached state intact. In
+[the pinned Go evaluator](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L719-L742),
+`Bytes` implements neither `HasSetKey` nor `HasSetIndex`, so the indexed-store
+branch never converts its index. The existing explicit `catch` host projects
+only the new typed fault here. Reads, mutation of other receivers, and
+augmented stores keep their previous rules.
+
+[Exact direct and staged outcomes](../../Silmaril/Languages/Starlark/Functions/BytesAssignment/Thms.lean)
 
 ### Subscript stores in comprehension generators
 

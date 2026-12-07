@@ -59,7 +59,7 @@ the heap update. It starts after the name leaf has been assigned. -/
 @[expose] def store (plan : Plan) (value : Value) (state : State) : Outcome Unit :=
   (state.read (.bound plan.receiver)).resume fun receiver middle =>
     (middle.read (.bound plan.index)).resume fun index next =>
-      Lists.writeIndex receiver index value next
+      Lists.writePlainIndex receiver index value next
 
 /-- Independent execution of the bounded mixed assignment and return.
 An unpack is checked before writes. Later failure keeps completed writes. -/

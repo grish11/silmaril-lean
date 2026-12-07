@@ -106,7 +106,7 @@ theorem exec_setIndexExpr_iff_denoteExpr (program : Program) (available : List D
       (Outcome.resume (denoteExpr program available rhs state) fun value next =>
         Outcome.resume (denoteExpr program available receiver next) fun target next =>
           Outcome.resume (denoteExpr program available subscript next) fun index next =>
-            Outcome.resume (Lists.writeIndex target index value next) fun _ => pure .next) = out := by
+            Outcome.resume (Lists.writePlainIndex target index value next) fun _ => pure .next) = out := by
   rw [exec_iff_denoteBody, denoteBody]
 
 /-- Indexed augmentation reads before its RHS and writes through the saved

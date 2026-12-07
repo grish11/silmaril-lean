@@ -108,7 +108,7 @@ inductive Exec (program : Program) : List DeclarationId → State → Body → O
       ExecExpr program available u subscript out →
       Exec program available s (.setIndexExpr receiver subscript rhs)
         (Outcome.resume out fun index next =>
-          Outcome.resume (writeIndex target index value next) fun _ => pure .next)
+          Outcome.resume (writePlainIndex target index value next) fun _ => pure .next)
   | setIndexExprReceiverError {available : List DeclarationId} {s t u : State}
       {receiver subscript rhs : Lowering.Expr} {value : Lists.Value} {error : Error} :
       ExecExpr program available s rhs (.ok value t) →
