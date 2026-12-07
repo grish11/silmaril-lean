@@ -985,11 +985,13 @@ structure ModuleReceivers where
   mappingCollectors : List Name := []
   mappingTuples : List Name := []
   keywordOnlyCollectors : List Name := []
+  assertionCollectors : List Name := []
 
 def ModuleReceivers.keep (receivers : ModuleReceivers) (test : Name → Bool) : ModuleReceivers :=
   ⟨receivers.instances.filter test, receivers.dictionaries.filter test, receivers.localModules.filter test,
     receivers.classes.filter test, receivers.indexedLists.filter test, receivers.mappingCollectors.filter test,
-    receivers.mappingTuples.filter test, receivers.keywordOnlyCollectors.filter test⟩
+    receivers.mappingTuples.filter test, receivers.keywordOnlyCollectors.filter test,
+    receivers.assertionCollectors.filter test⟩
 
 def ModuleReceivers.afterLoop {scope : Scope} (receivers : ModuleReceivers) (code : TupleFor.Code scope) : ModuleReceivers :=
   receivers.keep fun name => !TupleFor.mayWrite name code
@@ -2439,8 +2441,8 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (remaining : Translation tree (index + 1) rest tail) :
       Translation tree index (.functionDef name declaration body [] none :: rest)
         (.defineFixedKeywordCollector plan :: tail)
-  | callFixedKeywordCollector {index statement rest collectors keywordOnly site tail}
-      (checked : FixedKeywordCollector.call? tree.scope collectors keywordOnly statement = some site)
+  | callFixedKeywordCollector {index statement rest collectors keywordOnly assertionCollectors site tail}
+      (checked : FixedKeywordCollector.call? tree.scope collectors keywordOnly assertionCollectors statement = some site)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.callFixedKeywordCollector site :: tail)
   | checkMappingTupleIndex {index statement rest tuples site tail}
@@ -2784,18 +2786,24 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
         if k : (FixedKeywordCollector.definition? child name declaration body).isSome then
           let plan := (FixedKeywordCollector.definition? child name declaration body).get k
-          let tail ← lowerPlan tree (index + 1) rest { receivers with
-            mappingCollectors := if plan.signature.collectKeywords then name :: receivers.mappingCollectors
-              else receivers.mappingCollectors.filter (· != name),
-            keywordOnlyCollectors := if plan.signature.collectKeywords then receivers.keywordOnlyCollectors.filter (· != name)
-              else name :: receivers.keywordOnlyCollectors,
-            mappingTuples := receivers.mappingTuples.filter (· != name) }
+          let reached := { receivers with
+            mappingCollectors := receivers.mappingCollectors.filter (· != name),
+            keywordOnlyCollectors := receivers.keywordOnlyCollectors.filter (· != name),
+            mappingTuples := receivers.mappingTuples.filter (· != name),
+            assertionCollectors := receivers.assertionCollectors.filter (· != name) }
+          let reached := match plan.body with
+            | .checkedBody _ => { reached with assertionCollectors := name :: reached.assertionCollectors }
+            | .returnMembers _ =>
+              if plan.signature.collectKeywords then { reached with mappingCollectors := name :: reached.mappingCollectors }
+              else { reached with keywordOnlyCollectors := name :: reached.keywordOnlyCollectors }
+          let tail ← lowerPlan tree (index + 1) rest reached
           return ⟨.defineFixedKeywordCollector plan :: tail.val,
             .defineFixedKeywordCollector located (Option.some_get k).symm tail.property⟩
         let receivers := { receivers with
           mappingCollectors := receivers.mappingCollectors.filter (· != name),
           keywordOnlyCollectors := receivers.keywordOnlyCollectors.filter (· != name),
-          mappingTuples := receivers.mappingTuples.filter (· != name) }
+          mappingTuples := receivers.mappingTuples.filter (· != name),
+          assertionCollectors := receivers.assertionCollectors.filter (· != name) }
         if h : (Generator.check child.scope name declaration body).isSome then
           let code := (Generator.check child.scope name declaration body).get h
           have checked : Generator.check child.scope name declaration body = some code :=
@@ -2904,15 +2912,17 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let tail ← lowerPlan tree index rest receivers
         return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
   | statement :: rest => do
-    let collectorCall := FixedKeywordCollector.call? tree.scope receivers.mappingCollectors receivers.keywordOnlyCollectors statement
+    let collectorCall := FixedKeywordCollector.call? tree.scope receivers.mappingCollectors
+      receivers.keywordOnlyCollectors receivers.assertionCollectors statement
     if checked : collectorCall.isSome then
       let site := collectorCall.get checked
       let reached := match site.target with
-        | .check .. => receivers
+        | .check .. | .assertNone => receivers
         | .store destination =>
           { receivers with
             mappingCollectors := receivers.mappingCollectors.filter (· != destination),
             keywordOnlyCollectors := receivers.keywordOnlyCollectors.filter (· != destination),
+            assertionCollectors := receivers.assertionCollectors.filter (· != destination),
             mappingTuples := if receivers.mappingCollectors.contains site.callee then destination :: receivers.mappingTuples
               else receivers.mappingTuples.filter (· != destination),
             dictionaries := receivers.dictionaries.filter (· != destination),
@@ -2934,7 +2944,8 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
           | _ => rest
         { receivers with mappingCollectors := carry receivers.mappingCollectors,
                          mappingTuples := carry receivers.mappingTuples,
-                         keywordOnlyCollectors := carry receivers.keywordOnlyCollectors }
+                         keywordOnlyCollectors := carry receivers.keywordOnlyCollectors,
+                         assertionCollectors := carry receivers.assertionCollectors }
       | none => receivers
     if checked : (KeywordCollector.check? tree index statement).isSome then
       let plan := (KeywordCollector.check? tree index statement).get checked
@@ -3244,7 +3255,8 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
               else receivers.localModules.filter (· != name)
             mappingCollectors := receivers.mappingCollectors
             mappingTuples := receivers.mappingTuples
-            keywordOnlyCollectors := receivers.keywordOnlyCollectors }
+            keywordOnlyCollectors := receivers.keywordOnlyCollectors
+            assertionCollectors := receivers.assertionCollectors }
         | _ => receivers
       let tail ← lowerPlan tree index rest reached
       return ⟨first.val.map .scalar ++ tail.val, .scalar first.property tail.property⟩

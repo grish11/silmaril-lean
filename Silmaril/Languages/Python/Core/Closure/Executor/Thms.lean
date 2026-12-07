@@ -153,6 +153,13 @@ theorem compareDictionaryValues_live {heap : Heap} {left right : Core.Module.Dic
   cases equal : Core.Module.Dictionary.equalContents lhs rhs <;>
     simp [compareDictionaryValues, Heap.compareDictionaries, first, second, equal]
 
+theorem compareStockFlatEquality_dictionary {heap : Heap} {left right : Core.Module.Dictionary.Object}
+    {lhs rhs : List Core.Module.Dictionary.Entry}
+    (first : heap.dictionaryEntries? left = some lhs) (second : heap.dictionaryEntries? right = some rhs) :
+    compareStockFlatEquality heap (.dictionary left) (.dictionary right) =
+      .ok (Core.Module.Dictionary.equalContents lhs rhs) := by
+  simp [compareStockFlatEquality, first, second]
+
 theorem stepWith_iff {table : CodeTable} {globals : GlobalLookup} {builder : Class.Builder}
     {source target : State} {label : Option Event} :
     StepWith table globals builder source label target ↔ advanceWith table globals builder source = some (label, target) :=

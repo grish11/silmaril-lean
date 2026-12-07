@@ -3383,7 +3383,7 @@ def observeFixedKeywordCollector (space : Namespace) (context : CallContext)
     (site : FixedKeywordCollector.CallSite) : Effect × Heap := Id.run do
   let live := applyGlobalWrites space context.heap
   let outer ← match site.target with
-    | .store _ => pure none
+    | .store _ | .assertNone => pure none
     | .check helper expected => match readIndexedReceiver live context helper with
       | .error error => return (⟨.error error, [], none⟩, context.heap)
       | .ok value => pure (some (helper, value, expected))
@@ -3404,6 +3404,7 @@ def observeFixedKeywordCollector (space : Namespace) (context : CallContext)
     | (.ok result, heap) =>
       match site.target, outer with
       | .store destination, _ => return (acceptObservation (.bindGlobal destination) site.callee result heap, heap)
+      | .assertNone, _ => return settlePositionalNoneObservation site.callee (.ok result, heap)
       | .check .., some (name, saved, expected) =>
         let inner := acceptObservation .discard site.callee result heap
         let .ok value := result.result | return (inner, heap)

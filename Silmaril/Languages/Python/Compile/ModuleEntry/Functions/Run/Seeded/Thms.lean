@@ -2002,6 +2002,14 @@ theorem argumentObservation_tuple (space : Namespace) (name : String) (heap : He
     argumentObservation name (observeDirectCall space (.finished heap (.ok (.tuple items)))) =
       (.ok (.returnedTuple items), [⟨name, ⟨.ok (.returnedTuple items), none⟩⟩], heap) := rfl
 
+theorem settlePositionalNoneObservation_return (space : Namespace) (name : String) (heap : Heap) :
+    settlePositionalNoneObservation name (observeDirectCall space (.finished heap (.ok .none))) =
+      (⟨.ok none, [⟨name, ⟨.ok .none, none⟩⟩], none⟩, heap) := rfl
+
+theorem settlePositionalNoneObservation_nonNone (space : Namespace) (name : String) (heap : Heap) (value : Int) :
+    settlePositionalNoneObservation name (observeDirectCall space (.finished heap (.ok (.int value)))) =
+      (⟨.error (.raised (.assertionError .empty)), [⟨name, ⟨.ok (.int value), none⟩⟩], none⟩, heap) := rfl
+
 theorem argumentObservation_fault (space : Namespace) (name : String) (heap : Heap)
     (stack : Core.Closure.Executor.Stack) (fault : Fault) :
     argumentObservation name (observeDirectCall space (.faulted heap stack fault)) =

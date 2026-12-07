@@ -573,14 +573,16 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .defineFixedKeywordCollector plan :: rest => do
     let layout := frameLayout plan.child.scope
     if captures : layout.captures = 0 then
+      let linked : Compile.Closure.Link.LinkedBody layout := match plan.body with
+        | .returnMembers members => ⟨.ret (if plan.signature.collectKeywords then .dictionaryTuple members
+          else .freshTuple (members.map .read)), []⟩
+        | .checkedBody body => Compile.Closure.Link.linkBody (next + 1) tree body
       let definition : Core.Closure.Dispatch.Definition Compile.Closure.Link.Code layout := {
-        parameters := plan.parameters
-        body := .ret (if plan.signature.collectKeywords then .dictionaryTuple plan.members
-          else .freshTuple (plan.members.map .read))
-        keywordCollector := some plan.signature }
+        parameters := plan.parameters, body := linked.code, keywordCollector := some plan.signature }
       let root : Compile.Closure.Link.Block := ⟨plan.child.scope.context.path, ⟨layout, definition⟩⟩
-      let (instructions, blocks) ← lowerInstructions tree (next + 1) rest manifest
-      return (.publishKeywordCollector plan.signature.name ⟨⟨next, layout⟩, captures⟩ :: instructions, root :: blocks)
+      let (instructions, blocks) ← lowerInstructions tree (next + 1 + linked.children.length) rest manifest
+      return (.publishKeywordCollector plan.signature.name ⟨⟨next, layout⟩, captures⟩ :: instructions,
+        root :: (linked.children ++ blocks))
     else throw (.incomingCaptures plan.child.scope.context.path)
   | .callFixedKeywordCollector site :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
@@ -2059,7 +2061,7 @@ def runFixedKeywordCollector {scope : Scope} (table : CodeTable) (session : Sess
     (site : FixedKeywordCollector.CallSite) (rest : List (Instruction scope)) : List Event × State scope :=
   let prepared := do
     let outer ← match site.target with
-      | .store _ => pure none
+      | .store _ | .assertNone => pure none
       | .check helper expected => (readModuleValue session helper).map (fun value => some (value, expected))
     let target ← readModuleValue session site.callee
     return (outer, target)
@@ -2075,6 +2077,8 @@ def runFixedKeywordCollector {scope : Scope} (table : CodeTable) (session : Sess
         let session := { session with heap }
         match site.target, outer with
         | .store destination, _ => (events, .ready (session.bindGlobal destination result) rest)
+        | .assertNone, _ =>
+          (events, if isStarredListNone result then .ready session rest else .finished session .assertionError)
         | .check .., some (helper, expected) =>
           match invokeCollectorEquality heap helper result expected with
           | .ok _ => (events, .ready session rest)
