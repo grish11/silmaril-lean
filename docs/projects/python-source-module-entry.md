@@ -2059,6 +2059,22 @@ steps. `scripts/check-python-decorated-definition.py --corpus /path/to/rigorous`
 separately exercises phase faults, old-binding visibility, selector effects,
 exact return transport, and definition-time literal defaults.
 
+### Exact class-object identity in a linked body
+
+A linked `left is right` between names reads both operands in source
+order, using their ordinary lexical slots and live global lookup. It
+compares only class objects with checked identity keys, not an instance's
+`__class__` or the result of an equality method. A lookup fault is
+preserved even if the other operand is outside the identity profile; a
+successfully read but unsupported pair is a model refusal, not `False`.
+
+This admits the definition-only prefixes of `testclassmethod.py`. They
+still fail at the missing decorator in the actual namespace recipes.
+`check-python-class-value-identity.py` separately exercises a supplied
+linked decorator that calls the exact unpublished target. Its separate
+stock `classmethod` observations are CPython-only. Neither stock decorator
+construction, explicit `__get__`, nor class-suite evaluation is added.
+
 ### Integer arithmetic on a nullary call actual
 
 A checked argument may add one or two exact integer literals to the

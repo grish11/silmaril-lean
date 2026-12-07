@@ -96,6 +96,7 @@ env:
     scripts/check-python-captured-call-arithmetic.py
     scripts/check-python-decorated-definition.py
     scripts/check-python-nullary-integer-actual.py
+    scripts/check-python-class-value-identity.py
     scripts/check-python-linked-parallel-assignment.py
     scripts/check-python-class-literal-unpack.py
     scripts/check-python-protected-name-augment.py
