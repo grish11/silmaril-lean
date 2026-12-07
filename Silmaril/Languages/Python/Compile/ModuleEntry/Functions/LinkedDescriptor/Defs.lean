@@ -33,7 +33,7 @@ def access? (scope : Scope) : Expr → Option Access
     return ⟨receiver, member, field⟩
   | _ => none
 
-def store? (scope : Scope) : Stmt → Option Store
+@[expose] def store? (scope : Scope) : Stmt → Option Store
   | .assignTargets [.attribute target field] (.call (.name rhs) [])
   | .assignTargets [.attribute target field] (.callWith (.name rhs) []) => do
     let access ← access? scope (.attribute target field)
@@ -41,10 +41,13 @@ def store? (scope : Scope) : Stmt → Option Store
     return ⟨access, rhs⟩
   | _ => none
 
-def checkStore (scope : Scope) (stmt : Stmt) : Option {plan // store? scope stmt = some plan} :=
+@[expose] def checkStore (scope : Scope) (stmt : Stmt) : Option {plan // store? scope stmt = some plan} :=
   match store? scope stmt with
   | none => none
   | some plan => some ⟨plan, rfl⟩
+
+theorem checkStore_if (scope : Scope) (guard : Expr) (yes no : List Stmt) :
+    checkStore scope (.if_ guard yes no) = none := rfl
 
 inductive Selection where
   | value (object : Value)
