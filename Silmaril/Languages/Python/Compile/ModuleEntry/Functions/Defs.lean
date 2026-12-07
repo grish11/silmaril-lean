@@ -3053,12 +3053,6 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let tail ← lowerPlan tree index rest receivers
         return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
   | statement :: rest => do
-    if let some checked := FunctionModule.check? tree.scope statement then
-      let after := match checked.val.use with
-        | .bind .. => {}
-        | _ => receivers
-      let tail ← lowerPlan tree index rest after
-      return ⟨.functionModule checked.val :: tail.val, .functionModule checked.property tail.property⟩
     let collectorCall := FixedKeywordCollector.call? tree.scope receivers.mappingCollectors
       receivers.keywordOnlyCollectors receivers.assertionCollectors statement
     if checked : collectorCall.isSome then
@@ -3133,6 +3127,13 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       let after := { receivers with classes := use.aliasName.toList ++ receivers.classes }
       let tail ← lowerPlan tree index rest after
       return ⟨.classBody use.code :: tail.val, .classUse (Option.some_get checked).symm tail.property⟩
+    -- Class attributes already have their own checked profile and take precedence.
+    else if let some checked := FunctionModule.check? tree.scope statement then
+      let after := match checked.val.use with
+        | .bind .. => {}
+        | _ => receivers
+      let tail ← lowerPlan tree index rest after
+      return ⟨.functionModule checked.val :: tail.val, .functionModule checked.property tail.property⟩
     else if let some selected := NormalTry.check tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨selected.val.map .scalar ++ tail.val, .normalTry selected.property tail.property⟩
