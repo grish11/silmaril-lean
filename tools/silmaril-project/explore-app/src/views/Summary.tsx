@@ -12,6 +12,7 @@ import { num } from "../lib/format";
 import { S } from "../lib/status";
 import { corpusOnly, GROUPS, NATIVE_IDS, navGroups } from "../nav";
 import { StatusBadge } from "../ui/badge";
+import { Ident } from "../ui/ident";
 import { ArrowRight, BookOpen, ExternalLink, Search } from "../ui/icons";
 import { RouteSkeleton } from "../ui/skeleton";
 import { Section } from "../ui/table";
@@ -121,7 +122,7 @@ function OpenProblems({ list }: { list: ProblemEntry[] }) {
             <table class="summary-problems">
               <thead><tr><th class="nw">status</th><th>problem</th><th>title</th></tr></thead>
               <tbody>{page.map((e) => (
-                <tr key={e.name}><td class="nw"><StatusBadge row={e.row} /></td><td><a href={`#/problem/${encodeURIComponent(e.name)}`}>{e.name}</a></td><td class="wrap">{t?.get(e.name) || ""}</td></tr>
+                <tr key={e.name}><td class="nw"><StatusBadge row={e.row} /></td><td class="ident"><a href={`#/problem/${encodeURIComponent(e.name)}`}><Ident text={e.name} /></a></td><td class="wrap">{t?.get(e.name) || ""}</td></tr>
               ))}</tbody>
             </table>
           </div>
@@ -141,7 +142,7 @@ function ProblemTable({ list, limit }: { list: ProblemEntry[]; limit: number }) 
         <table class="summary-problems">
           <thead><tr><th class="nw">status</th><th>problem</th><th>title</th></tr></thead>
           <tbody>{shown.map((e) => (
-            <tr key={e.name}><td class="nw"><StatusBadge row={e.row} /></td><td><a href={`#/problem/${encodeURIComponent(e.name)}`}>{e.name}</a></td><td class="wrap">{titles.data?.get(e.name) || ""}</td></tr>
+            <tr key={e.name}><td class="nw"><StatusBadge row={e.row} /></td><td class="ident"><a href={`#/problem/${encodeURIComponent(e.name)}`}><Ident text={e.name} /></a></td><td class="wrap">{titles.data?.get(e.name) || ""}</td></tr>
           ))}</tbody>
         </table>
       </div>
