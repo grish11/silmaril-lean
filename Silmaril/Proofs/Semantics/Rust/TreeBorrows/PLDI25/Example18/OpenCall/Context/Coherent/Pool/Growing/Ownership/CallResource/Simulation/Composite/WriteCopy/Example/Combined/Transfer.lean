@@ -117,6 +117,29 @@ theorem activation_step_transfer_rev {s : Sparse.State} {e : Source.Expr} {next 
       head_transfer_rev (noMain_redex (shape ▸ noMain)) head⟩, rfl⟩
   | inr suffix => exact .inr suffix
 
+/-- At any reached singleton, the scheduled runtime has no extra entry event
+once local Activation reducibility has been checked. -/
+theorem scheduled_singleton_step_iff {program : OpenCall.Program}
+    {code : Source.Expr} {state : Sparse.State} {next : Example18.Pool}
+    (ready : Concurrent.Reducible (Activation.Step program) state code) :
+    Concurrent.PoolStep (Entry.Scheduled.Step program) (singleton code state) 0 next ↔
+      Concurrent.PoolStep (Activation.Step program) (singleton code state) 0 next := by
+  constructor
+  · intro step
+    cases step with
+    | run found effect =>
+      rename_i e next state
+      have same : e = code := by simpa [Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.singleton] using found.symm
+      subst e
+      exact .run found ((Entry.Scheduled.activation_step_iff ready).mp effect)
+  · intro step
+    cases step with
+    | run found effect =>
+      rename_i e next state
+      have same : e = code := by simpa [Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.singleton] using found.symm
+      subst e
+      exact .run found ((Entry.Scheduled.activation_step_iff ready).mpr effect)
+
 /-- A selected pool slot transfers in both directions when its reached caller
     expression has no `main` dispatch.  The pool and state are unchanged by
     this adapter, leaving scheduler and source-replay obligations explicit. -/
@@ -142,11 +165,10 @@ theorem pool_steps_transfer_iff {pool last : Example18.Pool} {schedule : List Na
   constructor <;> intro run
   · induction run with
     | refl => exact .refl
-    | cons step tail ih =>
-      exact .cons ((pool_step_transfer_iff (noMain := noMain)).mp step) ih
+    | cons step tail ih => exact .cons ((pool_step_transfer_iff noMain).mp step) ih
   · induction run with
     | refl => exact .refl
-    | cons step tail ih =>
-      exact .cons ((pool_step_transfer_iff (noMain := noMain)).mpr step) ih
+    | cons step tail ih => exact .cons ((pool_step_transfer_iff noMain).mpr step) ih
+
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.Combined
