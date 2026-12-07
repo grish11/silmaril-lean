@@ -161,6 +161,17 @@ theorem compareStockFlatEquality_dictionary {heap : Heap} {left right : Core.Mod
   simp [compareStockFlatEquality, first, second]
   rfl
 
+theorem resumeIntReturn_readsRight {layout : Layout} (operator : IntegerAugment)
+    (slot : Fin layout.captures) (left : Value) :
+    resumeIntReturn operator (.left (.inr slot)) left = .ok (.inl
+      (.callTo (.intReturn operator (.right left)) (.read (.capture slot)) [] (.ret (.literal .none)))) := rfl
+
+theorem receive_intReturn_error (globals : GlobalLookup) (heap : Heap) (caller : Call.Saved Continuation)
+    (stack : Stack) (error : RuntimeError) (operator : IntegerAugment) (stage : IntReturnStage caller.layout)
+    (body : Body caller.layout) (scheduled : caller.continuation = some (.intReturn operator stage, body)) :
+    receive globals heap caller stack (.error error) = (none, .delivering heap stack (.error error)) := by
+  simp [receive, scheduled]
+
 theorem stepWith_iff {table : CodeTable} {globals : GlobalLookup} {builder : Class.Builder}
     {source target : State} {label : Option Event} :
     StepWith table globals builder source label target ↔ advanceWith table globals builder source = some (label, target) :=

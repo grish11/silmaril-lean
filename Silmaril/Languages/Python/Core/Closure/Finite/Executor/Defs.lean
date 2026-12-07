@@ -218,6 +218,11 @@ def resumeCall (globals : GlobalLookup) (heap : HeapTable) (caller : Call.Saved 
       | some (.discard, body) => (none, .running ⟨heap, caller.frame⟩ body stack)
       | some (.assertEqual expected, body) =>
         (none, .running ⟨heap, caller.frame⟩ (body.checkReturnedEquality value expected) stack)
+      | some (.intReturn operator stage, _) =>
+        match Closure.Executor.resumeIntReturn operator stage value with
+        | .ok (.inl next) => (none, .running ⟨heap, caller.frame⟩ next stack)
+        | .ok (.inr returned) => (none, .delivering heap stack (.ok returned))
+        | .error failure => fail heap stack failure
       | some (.initializer instanceValue destination, body) =>
         receiveInitializer heap caller stack instanceValue destination body value
       | some (.intNew destination, body) =>

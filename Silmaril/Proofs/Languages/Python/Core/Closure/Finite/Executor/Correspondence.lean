@@ -1599,6 +1599,13 @@ theorem advanceWith_project (rows : CodeRows) (globals : GlobalLookup) (builder 
         | ok value => exact congrArg some (resumeStore_project ⟨heap, caller.frame⟩ slot value body stack)
         | error => rfl
       | discard | assertEqual => cases result <;> rfl
+      | intReturn operator stage =>
+        cases result with
+        | error => rfl
+        | ok value =>
+          cases settled : Silmaril.Languages.Python.Core.Closure.Executor.resumeIntReturn operator stage value with
+          | ok resumed => cases resumed <;> simp only [settled] <;> rfl
+          | error failure => simpa only [settled] using congrArg some (fail_project heap stack failure)
       | initializer instanceValue destination =>
         cases result with
         | error => rfl

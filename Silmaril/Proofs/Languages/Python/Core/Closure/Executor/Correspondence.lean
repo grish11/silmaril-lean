@@ -539,7 +539,7 @@ theorem advance_of_step {builder : Class.Builder} {source target : State} {label
   | receiveDiscard destination | receiveAssertEqual destination =>
     simp [advanceWith, Executor.receive, destination]
   | receiveReturn continuation => simp [advanceWith, Executor.receive, continuation]
-  | receiveInitializer destination | receiveIntNew destination | receiveProtected destination =>
+  | receiveIntReturn destination | receiveInitializer destination | receiveIntNew destination | receiveProtected destination =>
     simp [advanceWith, Executor.receive, destination]
   | receiveError heap caller stack error => rfl
 
@@ -711,6 +711,10 @@ theorem step_of_advance {builder : Class.Builder} {source : State} {transition :
           simp only [advanceWith, Executor.receive, continuation, Option.some.injEq] at advanced
           rw [← advanced]
           exact .receiveAssertEqual continuation
+        | intReturn operator stage =>
+          simp only [advanceWith, Option.some.injEq] at advanced
+          subst transition
+          exact .receiveIntReturn continuation
         | initializer instanceValue destination =>
           simp only [advanceWith, Executor.receive, continuation, Option.some.injEq] at advanced
           subst transition
