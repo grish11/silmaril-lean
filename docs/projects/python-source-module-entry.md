@@ -3083,8 +3083,9 @@ bare assertion; it never reuses a return from a previous store. This is
 not a general chained-attribute expression profile.
 
 The linked body checker separately admits a two- or three-test `and`
-assertion over exact named identities, checked `name.__class__ is name`,
-and equality to an integer literal. A nonempty tuple message of up to three
+assertion that mixes identity and integer equality tests. Identity may use
+exact named objects or checked `name.__class__ is name`; the integer test
+compares a name to a literal. A nonempty tuple message of up to three
 checked items is read left to right only after the first false test. The
 message retains live instance references (not field snapshots), integers and
 Booleans. Only a completed display allocates a tuple; the assertion carries

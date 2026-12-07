@@ -773,16 +773,21 @@ def integerAssertionMessage : Source.Expr → Bool
   | .integer _ | .name _ | .binary .add _ _ => true
   | _ => false
 
-/-- Tuple-message conjunctions admit exact named identity and integer comparisons only. -/
-def identityTupleTest : Source.Expr → Bool
+def namedIdentityTest : Source.Expr → Bool
   | .comparison (.attribute (.name _) "__class__") [(.is_, .name _)]
-  | .comparison (.name _) [(.is_, .name _)]
+  | .comparison (.name _) [(.is_, .name _)] => true
+  | _ => false
+
+def namedIntegerTest : Source.Expr → Bool
   | .comparison (.name _) [(.eq, .integer _)] => true
   | _ => false
 
+/-- The tuple-message profile is restricted to mixed identity and integer tests. -/
 def identityTupleTests : Source.Expr → Bool
   | .booleanOp .and_ (first :: second :: rest) =>
-    rest.length ≤ 1 && (first :: second :: rest).all identityTupleTest
+    let tests := first :: second :: rest
+    rest.length ≤ 1 && tests.any namedIdentityTest && tests.any namedIntegerTest &&
+      tests.all (fun test => namedIdentityTest test || namedIntegerTest test)
   | _ => false
 
 /-- Bounded suites commit same-frame writes and assertions. A bare raise
