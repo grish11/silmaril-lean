@@ -3489,6 +3489,15 @@ def classStatementBuilder (space : Namespace) (context : CallContext) : Core.Clo
       | some (.atom _) => .nonCallable
       | some _ => .unsupported
 
+def observeClassSuiteInstance (space : Namespace) (context : CallContext)
+    (plan : ClassSuiteInstance.Plan) : Effect × Heap :=
+  let live := applyGlobalWrites space context.heap
+  let session := { moduleSession live context with classBuilder := classStatementBuilder live context }
+  let outcome := ClassSuiteInstance.run (DecoratedDefinition.ordinaryRunner context.table) session context.fuel
+    (fun heap => ({ session with heap }).readLiveName) plan
+  let (value, calls, reached) := decorationReadback live context outcome
+  finishGlobalWrites live (⟨value.map (fun cls => some (plan.name, cls)), calls, none⟩, reached)
+
 def observeClassCellBody (space : Namespace) (context : CallContext) (plan : ClassCell.Build) : Effect × Heap :=
   if context.fuel == 0 then (⟨.error .directCallFuelExhausted, [], none⟩, context.heap)
   else
@@ -4363,6 +4372,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .constructMembership plan => observeConstructMembership space context plan
   | .linkedOrder plan => observeLinkedOrder space context plan
   | .linkedIndex plan => observeLinkedIndex space context plan
+  | .classSuiteInstance plan => observeClassSuiteInstance space context plan
   | .classCellBody plan => observeClassCellBody space context plan
   | .callClassCell site => observeClassCellCall space context site
   | .methodFreevars test =>

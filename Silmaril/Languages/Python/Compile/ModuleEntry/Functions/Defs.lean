@@ -17,6 +17,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.FixedKeywo
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Generator.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LocalModules.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ModuleClass.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ClassSuiteInstance.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.MethodFreevars.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.FunctionAttributeStore.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.InlineFunctionActual.Defs
@@ -2326,6 +2327,7 @@ def CodeMetadata.field : CodeMetadata → Core.Closure.Executor.MetadataField
 inductive Action (scope : Scope) where
   | defineGenerator (name : Name) (definition : Generator.Program)
   | classBody (body : ModuleClass.Code)
+  | classSuiteInstance (plan : ClassSuiteInstance.Plan)
   | methodClassBody (body : ModuleClass.MethodCode)
   | preparedClass (plan : Core.Closure.Executor.ClassStatement.Plan)
   | localImport (statement : LocalModules.Statement)
@@ -2453,6 +2455,12 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : ModuleClass.defineMethods? tree.scope child name bases source = some code)
       (later : Translation tree (index + 1) rest tail) :
       Translation tree index (.classDef name bases source [] [] firstLine :: rest) (.methodClassBody code :: tail)
+  | classDefSuiteInstance {index name bases source firstLine rest child plan tail}
+      (found : tree.children[index]? = some child)
+      (located : child.scope.context.path = tree.scope.context.path ++ [index])
+      (checked : ClassSuiteInstance.check? tree.scope child name bases source = some plan)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (.classDef name bases source [] [] firstLine :: rest) (.classSuiteInstance plan :: tail)
   | classDefPrepared {index name bases source keywords firstLine rest child plan tail}
       (found : tree.children[index]? = some child)
       (located : child.scope.context.path = tree.scope.context.path ++ [index])
@@ -2951,7 +2959,13 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         | none =>
           if empty : keywords = [] then
             match method : ModuleClass.defineMethods? tree.scope child name bases body with
-            | none => throw (.moduleClassProfile name)
+            | none =>
+              match suite : ClassSuiteInstance.check? tree.scope child name bases body with
+              | none => throw (.moduleClassProfile name)
+              | some plan =>
+                let tail ← lowerPlan tree (index + 1) rest after
+                return ⟨.classSuiteInstance plan :: tail.val,
+                  empty.symm ▸ .classDefSuiteInstance found located suite tail.property⟩
             | some code =>
               let tail ← lowerPlan tree (index + 1) rest after
               return ⟨.methodClassBody code :: tail.val, empty.symm ▸ .classDefMethod found located method tail.property⟩

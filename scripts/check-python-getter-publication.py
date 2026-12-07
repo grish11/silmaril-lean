@@ -100,13 +100,17 @@ def verify_run(key, row, actual):
         assert fault['type'] == 'TypeError' and all('unsupported' in v.lower() for v in completions), (key, row)
     else:
         assert fault['type'] == 'AssertionError' and all('assertionError' in v for v in completions), (key, row)
-    expected_calls = [e for e in actual['events'] if e['event'] == 'call' and e['name'] != 'A']
+    expected_calls = [e for e in actual['events'] if e['event'] == 'call' and e['name'] not in ('A', 'B')]
+    receipts = row['receipts']
+    if ':20/' in key and not fault:
+        assert [callee for callee, _ in receipts] == ['B'], (key, row)
+        receipts = []
     assert len(expected_calls) == len(ordinary['entries']), (key, row)
     assert row['globals']['x'] == ordinary['globals']['x'], (key, row)
     if key.startswith('plain-noninteger/'):
         assert expected_calls and not ordinary['resumes'] and not row['receipts'], (key, row)
     else:
-        assert len(expected_calls) == len(ordinary['resumes']) == len(row['receipts']), (key, row)
+        assert len(expected_calls) == len(ordinary['resumes']) == len(receipts), (key, row)
         assert row['globals']['x'] == actual['counter'], (key, actual, row)
     assert row['globals']['A'] == ordinary['globals']['A'], (key, row)
     if actual['getter']:
@@ -188,15 +192,14 @@ def main():
         if n == sizes[pin]:
             verify_full_oracle(pin, actual, mask.startswith('stock'))
         if pin.endswith('testsetattr6.py') and not args.baseline:
-            refused = None if n < 10 else 'B'
+            if n <= 20:
+                verify_run(key, row, actual)
+            else:
+                assert 'statementProfile' in row['compiler'], (key, row)
         elif pin.startswith('modified/') and n < 4:
-            refused = None
-        else:
-            refused = 'A'
-        if refused:
-            assert f'moduleClassProfile "{refused}"' in row['compiler'], (key, row)
-        else:
             verify_run(key, row, actual)
+        else:
+            assert 'moduleClassProfile "A"' in row['compiler'], (key, row)
     print(f'{len(prefixes)} physical prefixes, {len(incomplete)} incomplete; '
           f'{0 if args.baseline else len(CONTROLS)*len(recipes)} controls')
 

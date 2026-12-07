@@ -182,6 +182,7 @@ def Completion.isPythonError : Completion → Bool
 inductive Instruction (scope : Scope) where
   | classBody (body : ModuleClass.Code)
   | classCellBody (body : ClassCell.Build)
+  | classSuiteInstance (plan : ClassSuiteInstance.Plan)
   | callClassCell (site : ClassCell.Site scope)
   | methodFreevars (test : MethodFreevars.Test scope)
   | functionAttributeStore (plan : FunctionAttributeStore.Plan scope)
@@ -561,6 +562,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
         else linked.children
       | _ => linked.children
     return (.classBody lowered.val :: instructions, children ++ blocks)
+  | .classSuiteInstance plan :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.classSuiteInstance plan :: instructions, blocks)
   | .classBody body :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.classBody body :: instructions, blocks)
@@ -2274,6 +2278,11 @@ def runDecoration {scope : Scope} (table : CodeTable) (runner : DecoratedDefinit
   finishDecoration session name rest (DecoratedDefinition.run table runner session 128 target decorators
     (fun heap key => (readModuleValue { session with heap } key).map some) lookup)
 
+def runClassSuiteInstance {scope : Scope} (runner : DecoratedDefinition.Runner) (session : Session)
+    (plan : ClassSuiteInstance.Plan) (rest : List (Instruction scope)) : List Event × State scope :=
+  finishDecoration session plan.name rest (ClassSuiteInstance.run runner session 128
+    (fun heap => ({ session with heap }).readLiveName) plan)
+
 /-- The only start state produced by `Session.prepareCall` is a fresh
 private caller and an empty stack. Its invocation uses the finite heap and
 code rows for every executor step. -/
@@ -2425,6 +2434,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     (events, settleCallback session selected reached rest)
   | .ready session (instruction :: rest) =>
     match instruction with
+    | .classSuiteInstance plan => runClassSuiteInstance (DecoratedDefinition.ordinaryRunner table) session plan rest
     | .classCellBody body =>
       ([], match ClassCell.install session.classBuilder session.globals session.heap body with
         | .error failure heap => .finished (session.reached heap) (operandFailure failure)
@@ -2678,6 +2688,8 @@ def startFiniteAssertion {scope : Scope} (rest : List (Instruction scope))
 with association-list executor steps for selected invocations and decorator phases. -/
 def advanceFinite {scope : Scope} (rows : Core.Closure.Finite.Executor.CodeRows) :
     State scope → List Event × State scope
+  | .ready session (.classSuiteInstance plan :: rest) =>
+    runClassSuiteInstance (finiteDecorationRunner rows) session plan rest
   | .ready session (.decorate name target decorators :: rest) =>
     runDecoration rows.project (finiteDecorationRunner rows) session name target decorators rest
   | .ready session (.decorateFunctionModule name target decorators :: rest) =>
