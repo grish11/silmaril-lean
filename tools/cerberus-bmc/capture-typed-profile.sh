@@ -28,6 +28,7 @@ enumerator=false
 enum_probes=false
 projected=false
 projection_probes=false
+ordered=false
 return_join=false
 admission=false
 case ${1:-} in
@@ -40,7 +41,7 @@ case ${1:-} in
   --bounds) branch=true; skeleton=true; provenance=true; guard=true; dependencies=true; memory=true; bounds=true; shift ;;
   --same-loc) branch=true; skeleton=true; provenance=true; guard=true; dependencies=true; memory=true; bounds=true; same_loc=true; shift ;;
   --pointer-support) branch=true; skeleton=true; provenance=true; guard=true; dependencies=true; memory=true; bounds=true; same_loc=true; pointer_support=true; shift ;;
-  --write-payload|--exact-rf|--cat-source|--coh-coverage|--hb-rows|--hb-projection|--eco-rows|--eco-coherence|--ordinary-verdicts|--psc-dependencies|--psc-fence-dependencies|--common-co|--primitive-order|--hb-export|--cat-source-probes|--enumerator|--enumerator-probes|--projected|--projected-probes|--return|--admission)
+  --write-payload|--exact-rf|--cat-source|--coh-coverage|--hb-rows|--hb-projection|--eco-rows|--eco-coherence|--ordinary-verdicts|--psc-dependencies|--psc-fence-dependencies|--common-co|--primitive-order|--hb-export|--cat-source-probes|--enumerator|--enumerator-probes|--projected|--projected-probes|--ordered|--return|--admission)
     [[ $1 == --write-payload ]] || exact_rf=true
     [[ $1 == --write-payload || $1 == --exact-rf ]] || cat_source=true
     [[ $1 != --cat-source-probes ]] || cat_probes=true
@@ -50,6 +51,7 @@ case ${1:-} in
     case $1 in --enumerator*|--projected*|--return|--admission|--hb-projection) enumerator=true ;; esac
     [[ $1 != --enumerator-probes ]] || enum_probes=true
     case $1 in --projected*|--return|--admission|--hb-projection) projected=true ;; esac
+    [[ $1 != --ordered ]] || ordered=true
     case $1 in --return|--admission|--hb-projection) return_join=true ;; esac
     case $1 in --admission|--hb-projection) admission=true ;; esac
     case $1 in
@@ -68,12 +70,13 @@ case ${1:-} in
     branch=true; skeleton=true; provenance=true; guard=true; dependencies=true; memory=true; bounds=true; same_loc=true; pointer_support=true; write_payload=true; shift ;;
 esac
 if [[ $# != 2 ]]; then
-  echo "usage: $0 [--branch|--skeleton|--provenance|--guard|--dependencies|--memory|--bounds|--same-loc|--pointer-support|--write-payload|--exact-rf|--cat-source|--coh-coverage|--hb-rows|--hb-projection|--eco-rows|--eco-coherence|--ordinary-verdicts|--psc-dependencies|--psc-fence-dependencies|--common-co|--primitive-order|--hb-export|--cat-source-probes|--enumerator|--enumerator-probes|--projected|--projected-probes|--return|--admission] PATCHED_CERBERUS_CHECKOUT NEW_OUTPUT_DIRECTORY" >&2
+  echo "usage: $0 [--branch|--skeleton|--provenance|--guard|--dependencies|--memory|--bounds|--same-loc|--pointer-support|--write-payload|--exact-rf|--cat-source|--coh-coverage|--hb-rows|--hb-projection|--eco-rows|--eco-coherence|--ordinary-verdicts|--psc-dependencies|--psc-fence-dependencies|--common-co|--primitive-order|--hb-export|--cat-source-probes|--enumerator|--enumerator-probes|--projected|--projected-probes|--ordered|--return|--admission] PATCHED_CERBERUS_CHECKOUT NEW_OUTPUT_DIRECTORY" >&2
   exit 2
 fi
 checkout=$(realpath "$1")
 out=$(realpath -m "$2")
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+ordered_patch="$root/tools/cerberus-bmc/ordered-v1.patch"
 pin=b3e11ea334e95359907d4abf9194f0e7fedc6c6a
 patch="$root/tools/cerberus-bmc/typed-profile-v1.patch"
 fixture="$root/tests/cerberus/fixtures/global-reader.c"
@@ -135,6 +138,9 @@ if $branch; then
     fi
     if $projected; then
       projected_patch="$root/tools/cerberus-bmc/projected-v1.patch"
+      if $ordered; then
+        (cd "$scratch"; git apply --no-index --reverse "$ordered_patch")
+      fi
       (cd "$scratch"; git apply --no-index --reverse "$projected_patch")
     fi
     if $enumerator; then
@@ -234,6 +240,7 @@ if $coh_coverage; then patches+=("$coh_patch"); fi
 if $hb_rows; then patches+=("$hb_patch"); fi
 if $enumerator; then patches+=("$enum_patch"); fi
 if $projected; then patches+=("$projected_patch"); fi
+if $ordered; then patches+=("$ordered_patch"); fi
 if $return_join; then patches+=("$return_patch"); fi
 if $admission; then patches+=("$admission_patch"); fi
 if $hb_projection; then patches+=("$hb_projection_patch"); fi
@@ -268,6 +275,9 @@ if $projection_probes; then
 fi
 if $projected; then
   export SILMARIL_BMC_PROJECTED_V1=projected.sexp
+fi
+if $ordered; then
+  export SILMARIL_BMC_ORDERED_V1=ordered.sexp
 fi
 if $enum_probes; then
   export SILMARIL_BMC_ENUMERATOR_PROBE=enumerator-probes.txt
@@ -459,8 +469,59 @@ EXPECTED
 fi
 if $projected; then
   sha256sum projected.sexp >> outputs.sha256
-  cmp -- projected.sexp "$root/tests/cerberus/fixtures/${model_fixture_prefix}projected-v1.sexp"
+  projected_fixture="$root/tests/cerberus/fixtures/${model_fixture_prefix}projected-v1.sexp"
+  if $ordered; then
+    if ! cmp -- projected.sexp "$projected_fixture"; then
+      checker="$out/check-ordered-semantic.lean"
+      cat > "$checker" <<'CHECKER'
+module
+meta import Silmaril.Cerberus.Bmc.GlobalScalarInit.TypedBranch.Skeleton.Ordered.Defs
+meta import Silmaril.Cerberus.Bmc.GlobalScalarInit.TypedBranch.Skeleton.Projected.Defs
+open Silmaril.Cerberus.Bmc.GlobalScalarInit
+open TypedBranch.Skeleton
+#eval show IO Unit from do
+  let some actualPath ← IO.getEnv "ORDERED_ACTUAL" | throw (IO.userError "actual path")
+  let some expectedPath ← IO.getEnv "ORDERED_EXPECTED" | throw (IO.userError "expected path")
+  let some orderedPath ← IO.getEnv "ORDERED_ORDERED" | throw (IO.userError "ordered path")
+  let some actual := Projected.decode (← IO.FS.readFile actualPath) | throw (IO.userError "actual projected wire")
+  let some expected := Projected.decode (← IO.FS.readFile expectedPath) | throw (IO.userError "expected projected wire")
+  let some ordered := Ordered.decode (← IO.FS.readFile orderedPath) | throw (IO.userError "ordered wire")
+  unless Ordered.coCapturedJoin ordered actual do
+    throw (IO.userError "co-captured ordered/projected join")
+  unless Ordered.projectedEqExceptObservedAddresses actual expected do
+    throw (IO.userError "ordered-only projected comparison rejected")
+  let some e := actual.executions.head? | throw (IO.userError "actual execution")
+  let changedResult := {e with retValue := e.retValue + 1}
+  unless !Ordered.executionEqExceptAddress changedResult e do
+    throw (IO.userError "changed semantic field accepted")
+  let brokenAddress := {e with ast := {e.ast with terms := e.ast.terms.set! 166 (.int 99)}}
+  unless !Ordered.projectedEqExceptObservedAddresses {actual with executions := [brokenAddress]} expected do
+    throw (IO.userError "broken address relationship accepted")
+  let movedAddress := {e with ast := {e.ast with terms := e.ast.terms.set! 163 (.app 67 [164])}}
+  unless !Ordered.projectedEqExceptObservedAddresses {actual with executions := [movedAddress]} expected do
+    throw (IO.userError "moved address position accepted")
+  let shifted := {e with ast := {e.ast with
+    terms := (e.ast.terms.set! 163 (.int 7)).set! 166 (.int 10)}}
+  unless Ordered.projectedEqExceptObservedAddresses {actual with executions := [shifted]} expected do
+    throw (IO.userError "joint address shift rejected")
+  let unrelated := {e with ast := {e.ast with terms := e.ast.terms.set! 32 (.int 1)}}
+  unless !Ordered.projectedEqExceptObservedAddresses {actual with executions := [unrelated]} expected do
+    throw (IO.userError "unrelated integer accepted")
+CHECKER
+      (cd "$root" && ORDERED_ACTUAL="$out/projected.sexp" ORDERED_EXPECTED="$projected_fixture" \
+        ORDERED_ORDERED="$out/ordered.sexp" lake env lean "$checker")
+    fi
+  else
+    cmp -- projected.sexp "$projected_fixture"
+  fi
   printf 'Same-model projected execution matches the checked fixture: %s\n' "$out/projected.sexp"
+fi
+if $ordered; then
+  ordered_fixture="$root/tests/cerberus/fixtures/${model_fixture_prefix}ordered-v1.sexp"
+  test -s ordered.sexp
+  sha256sum ordered.sexp >> outputs.sha256
+  cmp -- ordered.sexp "$ordered_fixture"
+  printf 'Raw same-model extraction order matches the checked fixture: %s\n' "$out/ordered.sexp"
 fi
 if $return_join; then
   sha256sum return.sexp >> outputs.sha256
