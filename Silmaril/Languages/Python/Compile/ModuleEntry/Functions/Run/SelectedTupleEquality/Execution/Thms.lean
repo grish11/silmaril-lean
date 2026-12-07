@@ -78,7 +78,7 @@ theorem settleSelected_carries {scope : Source.Scope} (call : Progress) (observe
     (retained : observed.retainsPublication = true)
     (adjacent : AdjacentTupleSite.nextDirect? call.selected.site.inner tail = some (next, rest)) :
     settleSelected call .direct tail = .afterPublication
-      (reachedSession call.session.globals observed.heap call.session.lists call.session.classBuilder)
+      (call.session.reached observed.heap)
       call.selected.closure next rest := by
   simp [settleSelected, terminal, projectCompletion, completion, afterSettledTuple, retained, afterDirectPublication, adjacent]
 
@@ -101,7 +101,7 @@ theorem settleSelected_raised {scope : Source.Scope} (call : Progress) (steps : 
     (terminal : call.observation? = some observed) (completion : observed.completion = .error (.raised error)) :
     settleSelected call (.protectedBody steps phase) tail =
       resumeTry (finishTrySuite
-        (reachedSession call.session.globals observed.heap call.session.lists call.session.classBuilder) (.raised error) phase) tail := by
+        (call.session.reached observed.heap) (.raised error) phase) tail := by
   simp [settleSelected, terminal, projectCompletion, completion]
 
 theorem settleSelected_fault {scope : Source.Scope} (call : Progress) (steps : List (TryStep scope))
@@ -109,7 +109,7 @@ theorem settleSelected_fault {scope : Source.Scope} (call : Progress) (steps : L
     (terminal : call.observation? = some observed) (completion : observed.completion = .error (.executorFault fault)) :
     settleSelected call (.protectedBody steps phase) tail =
       resumeTry (finishTrySuite
-        (reachedSession call.session.globals observed.heap call.session.lists call.session.classBuilder) (.executorFault fault) phase) tail := by
+        (call.session.reached observed.heap) (.executorFault fault) phase) tail := by
   simp [settleSelected, terminal, projectCompletion, completion]
 
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedTupleEquality

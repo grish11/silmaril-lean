@@ -10,6 +10,16 @@ namespace Silmaril.Proofs.Languages.Python.Core.Module.Functions
 open Silmaril.Languages.Python.Core.Closure
 open Silmaril.Languages.Python.Core.Module.Functions
 
+theorem deleteGlobal_fallback (session reached : Session) (name : GlobalName)
+    (deleted : session.deleteGlobal name = .ok reached) :
+    reached.globals name = session.moduleGlobals.bind (fun space => space.fallback name) := by
+  unfold Session.deleteGlobal at deleted
+  split at deleted
+  · cases deleted
+    cases layer : session.moduleGlobals <;>
+      simp [Session.reached, reachedSession, ModuleNamespace.reached, layer]
+  · cases deleted
+
 theorem publish_iff {session updated : Session} {table : Executor.CodeTable} {name : GlobalName}
     {function : TopFunction} : session.publish table name function = .ok updated ↔
       (∃ definition, Dispatch.Resolves table function.ref definition) ∧
@@ -68,7 +78,7 @@ private theorem selected {invocation : Invocation} {observation : Observation}
 
 private theorem of_settles {globals : Executor.GlobalLookup} {builder : Class.Builder} {destination : Destination}
     {state : Executor.State} {lists : Silmaril.Languages.Python.Core.Module.ListHeap} {observation : Observation}
-    {moduleGlobals : Option ModuleLookup}
+    {moduleGlobals : Option ModuleNamespace}
     (delivered : Settles globals lists builder moduleGlobals destination state observation) :
     (Invocation.mkWithLists globals destination state lists builder moduleGlobals).finish? = some observation := by
   cases delivered with

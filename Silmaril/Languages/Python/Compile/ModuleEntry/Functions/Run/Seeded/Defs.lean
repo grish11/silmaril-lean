@@ -469,9 +469,13 @@ def moduleGlobals (space : Namespace) : Core.Module.Functions.ModuleLookup := fu
     let some exact := ordinaryValue? value | throw .unsupportedPreparedCall
     if seededValue exact = value then return some exact else throw .unsupportedPreparedCall
 
+def moduleNamespace (space : Namespace) (fallback : Core.Closure.Executor.GlobalLookup) :
+    Core.Module.Functions.ModuleNamespace :=
+  ⟨fun name => (Core.Module.SeededCall.lookupBinding space.moduleGlobals name).isSome, moduleGlobals space, fallback⟩
+
 def callbackSession (space : Namespace) (heap : Heap) : Core.Module.Functions.Session :=
   ⟨fun name => (space.lookupGlobal name).bind ordinaryValue?, heap, .empty, classBuilder space,
-    some (moduleGlobals space)⟩
+    some (moduleNamespace space fun name => (Core.Module.SeededCall.lookupBinding space.builtins name).bind ordinaryValue?)⟩
 
 def callbackInvocation (space : Namespace) (heap : Heap) (closure : Function) :
     Core.Module.Functions.Invocation :=
@@ -904,6 +908,14 @@ def generatorGlobals (space : Namespace) (context : CallContext) : Core.Closure.
     | .ok bound => (ordinaryValue? bound).orElse (fun _ => some .none)
     | .error .unsupported => some .none
     | .error _ => none
+
+/-- Ordinary projection of a reached Seeded module and its actual builtin
+owner. Preserve the module layer separately so deletion exposes only the
+same fallback that an ordinary read would have used for an absent key. -/
+def moduleSession (space : Namespace) (context : CallContext) : Core.Module.Functions.Session :=
+  { callbackSession space context.heap with
+    globals := generatorGlobals space context
+    moduleGlobals := some (moduleNamespace space (generatorGlobals { space with moduleGlobals := [] } context)) }
 
 def invokeCall (space : Namespace) (context : CallContext) (callee : Value) (arguments : List Value) :
     Except ModuleFailure CallObservation × Heap :=
@@ -4264,6 +4276,17 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .textSliceGuard test =>
     (⟨((checkTextSliceGuard space test).map fun _ => none).mapError ModuleFailure.ofCall, [], none⟩, context.heap)
   | .keywordTuple site => unselectedKeywordEffect space context site
+  | .deleteGlobal name =>
+    let live := applyGlobalWrites space context.heap
+    if (Core.Module.SeededCall.lookupBinding live.moduleGlobals name).isSome then
+      let remaining := live.moduleGlobals.filter fun (key, _) => key != name
+      ({ binding := .ok none, calls := [], reachedGlobals := some remaining }, context.heap.clearGlobalWrites)
+    else
+      (⟨.error (.raised (.runtime (.nameError name))), [], some live.moduleGlobals⟩, context.heap.clearGlobalWrites)
+  | .bindLiveName destination source =>
+    let live := applyGlobalWrites space context.heap
+    let value := (readIndexedReceiver live context source).map fun value => some (destination, value)
+    (⟨value, [], some live.moduleGlobals⟩, context.heap.clearGlobalWrites)
   | .functionModule plan =>
     let result := FunctionModule.run context.heap (readRangeArgument space context) plan
     (⟨(result.map (Option.map fun (name, value) => (name, seededValue value))).mapError

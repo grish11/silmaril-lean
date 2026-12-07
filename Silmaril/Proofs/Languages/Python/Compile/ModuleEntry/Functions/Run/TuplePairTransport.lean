@@ -24,7 +24,7 @@ theorem project_compared_unequal (session : Session) (selected : Selected) (even
     (readExpected : expectation session.globals heap selected.site.expected = .ok (.tuple expected))
     (compared : TupleEquality.compare heap (.tupleObject actual) (.tuple expected) = .ok (.unequal left right)) :
     project session (settle selected session.globals events (.finished heap (.ok (.tupleObject actual)))) =
-      (reachedSession session.globals heap session.lists session.classBuilder,
+      (session.reached heap,
         some (.raised (.raisedInstance (.assertionTuplePair actual expected)))) := by
   rw [settle_compared _ _ _ _ _ _ _ (by simpa [Site.readExpected, flat] using readExpected)
     (by simpa [Site.compare, flat] using compared)]
@@ -48,7 +48,7 @@ theorem project_tracked_unequal (session : Session) (table : CodeTable) (selecte
     let actual : Core.Module.TupleDispatch.Object := ⟨some environment.1.next, (first :: tail).map Element.int⟩
     let heap := (environment.1.allocate (.tuple ((first :: tail).map Element.int))).2
     project session (runSelected session table (extraFuel + 6) selected) =
-      (reachedSession session.globals heap session.lists session.classBuilder,
+      (session.reached heap,
         some (.raised (.raisedInstance (.assertionTuplePair actual (selected.site.expected.map Element.int))))) := by
   have run := trackedReturn session table selected definition environment items ((first :: tail).map Element.int)
     extraFuel resolved bound body returned

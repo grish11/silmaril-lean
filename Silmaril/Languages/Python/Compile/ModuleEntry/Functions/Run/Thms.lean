@@ -73,7 +73,7 @@ theorem settleClassStatement_error {scope : Source.Scope} (session : Core.Module
     (destination : String) (rest : List (Instruction scope))
     (failure : Core.Closure.Executor.ClassStatement.Stop) (heap : Core.Closure.Heap) :
     settleClassStatement session destination rest (.error failure heap) =
-      .finished (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder)
+      .finished (session.reached heap)
         (classStatementFailure failure) := rfl
 
 /-- Preparation allocates exactly one list, even when the middle is empty.
@@ -228,7 +228,7 @@ theorem settleClassStatement_success {scope : Source.Scope} (session : Core.Modu
     (destination : String) (rest : List (Instruction scope))
     (value : Core.Closure.Value) (heap : Core.Closure.Heap) :
     settleClassStatement session destination rest (.ok value heap) =
-      .ready ((Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder).bindGlobal
+      .ready ((session.reached heap).bindGlobal
         destination value) rest := rfl
 
 /-- The original Ordinary nested call saves the outer descriptor first,
@@ -365,7 +365,7 @@ back the actual reached overlay before matching or reraising the completion. -/
 theorem advanceTry_keywordDiscard {scope : Source.Scope} (session : Core.Module.Functions.Session)
     (table : Core.Closure.Executor.CodeTable) (rest : List (TryStep scope)) (phase : TryPhase scope)
     (callee keyword : String) (input : Sum String Int) :
-    let reached := Core.Module.Functions.reachedSession session.globals session.heap session.lists session.classBuilder
+    let reached := session.reached session.heap
     let completion := prepareProtectedKeywordDiscard table session callee keyword input
     advanceTry table (.suite session (.keywordDiscard callee keyword input :: rest) phase) =
       ([], finishTrySuite reached completion phase) := rfl

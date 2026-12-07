@@ -46,7 +46,7 @@ theorem finiteStep (rows : CodeRows) (session : Session) (state : Core.Closure.F
 theorem faultSeparates {scope : Source.Scope} (session : Session) (selected : Selected)
     (heap : Heap) (stack : Core.Closure.Executor.Stack) (fault : Fault) (rest : List (Instruction scope)) :
     settleCallback session selected (.ordinary (.faulted heap stack fault)) rest =
-      .finished (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder)
+      .finished (session.reached heap)
         (.executorFault fault) := rfl
 
 theorem cutoffSuspends {scope : Source.Scope} (session : Session) (selected : Selected)
@@ -85,7 +85,7 @@ theorem caughtCarries {scope : Source.Scope} (session : Session) (selected : Sel
     (heap : Heap) (error : RuntimeError) (rest : List (Instruction scope))
     (keep : selected.retainsPublication session.globals (.finished heap (.error error)) = true) :
     settleCallback session selected (.ordinary (.finished heap (.error error))) rest =
-      afterDirectPublication (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder)
+      afterDirectPublication (session.reached heap)
         selected.callback selected.closure rest := by
   have h := (retainsPublication_iff selected session.globals heap error).mp keep
   simp only [settleCallback, Active.project, raised, h.1, ite_true, keep]
@@ -95,7 +95,7 @@ theorem caughtWithoutWitness {scope : Source.Scope} (session : Session) (selecte
     (caught : (Core.Closure.matchingExceptionClass [selected.expected] error.classify).isSome = true)
     (drop : selected.retainsPublication session.globals (.finished heap (.error error)) = false) :
     settleCallback session selected (.ordinary (.finished heap (.error error))) rest =
-      .ready (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) rest := by
+      .ready (session.reached heap) rest := by
   simp only [settleCallback, Active.project, raised, caught, ite_true, drop, Bool.false_eq_true, ite_false]
 
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedCallback
