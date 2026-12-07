@@ -24,8 +24,11 @@ cut proves `H => G` from both, because `H` is a Boolean there. A named `HAVE F` 
 reference's exact obligations: its implicit proof proves `H => G` with the sequent `F => G` as
 a fact, and the rest of the block proves `G` with `F` as a fact. Up to the facts' origins these
 are the two parts of the `SUFFICES ASSUME F PROVE G` cut (`sequencing_obligation`,
-`naming_obligation`), whose rule proves the step (`Statement.valid_of_namedHave`).
-`Proof.valid_of_evidence` reads the same rule with a `Leaf.Certificate`, accepted
+`naming_obligation`), whose rule proves the step (`Statement.valid_of_namedHave`). An unnamed
+`HAVE F` read exactly has the same two parts with the generated `.antecedent` origin for the
+sequent and the `.had` origin for `F` (`Statement.valid_of_exactHave`); both are instances of
+the origin-parametrised cut (`haveSequent_obligation`, `haveContinuation_obligation`,
+`Statement.valid_of_haveCut`). `Proof.valid_of_evidence` reads the same rule with a `Leaf.Certificate`, accepted
 integer lemmas and an accepted LRAT refutation for each leaf.
 
 `Tree.valid_of_scoped` is the same rule over `Tree.scoped`, whose leaves keep their own
@@ -82,6 +85,33 @@ theorem Statement.valid_of_have {s : Statement} {fact : Term}
     s.obligation.Valid policy :=
   Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_have justification continuation
 
+/-- The implicit proof of `HAVE F` on the goal `H => G`, read exactly, has the obligation of the
+proof of `SUFFICES ASSUME F PROVE G`, whatever the origin of the sequent. -/
+theorem haveSequent_obligation {s : Statement} {origin : LeafScope.Origin}
+    {fact conclusion : Term} (h : consequent s = some conclusion) :
+    (haveSequent origin s fact).obligation = (assumingSequent s fact conclusion).obligation :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.haveSequent_obligation h
+
+/-- The rest of the block after `HAVE F` on the goal `H => G`, read exactly, has the
+obligation of the rest of the block after `SUFFICES ASSUME F PROVE G`, whatever the origin of
+`F`. -/
+theorem haveContinuation_obligation {s : Statement} {origin : LeafScope.Origin}
+    {fact conclusion : Term} (h : consequent s = some conclusion) :
+    (haveContinuation origin s fact).obligation = (opening s fact conclusion).obligation :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.haveContinuation_obligation h
+
+/-- The exact `HAVE F` cut on the goal `H => G`, for any origins: `H => G` under the context and
+the sequent `F => G` (where `F` is decided; `haveSequent`), and `G` under the context and `F`
+(`haveContinuation`), give `H => G` under the context. This is
+`Statement.valid_of_sufficesSequent` for `SUFFICES ASSUME F PROVE G`; `H` need not be
+decided. -/
+theorem Statement.valid_of_haveCut {s : Statement} {sequent continued : LeafScope.Origin}
+    {fact : Term}
+    (justification : (haveSequent sequent s fact).obligation.Valid policy)
+    (continuation : (haveContinuation continued s fact).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_haveCut justification continuation
+
 /-- The implicit proof of a named `HAVE F` on the goal `H => G` has the obligation of the proof
 of `SUFFICES ASSUME F PROVE G`; only the sequent's origin differs. -/
 theorem sequencing_obligation {s : Statement} {level : Nat} {label : String}
@@ -108,6 +138,16 @@ theorem Statement.valid_of_namedHave {s : Statement} {level : Nat} {label : Stri
     (continuation : (naming s level label fact).obligation.Valid policy) :
     s.obligation.Valid policy :=
   Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_namedHave justification continuation
+
+/-- The exact unnamed `HAVE F` cut on the goal `H => G`: `H => G` under the context and the
+sequent `F => G`, named only by the generated citation (where `F` is decided;
+`exactJustifying`), and `G` under the context and `F` as an `.had` fact (`exactHaving`), give
+`H => G` under the context. `H` is a fact of neither part and need not be decided. -/
+theorem Statement.valid_of_exactHave {s : Statement} {fact : Term}
+    (justification : (exactJustifying s fact).obligation.Valid policy)
+    (continuation : (exactHaving s fact).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_exactHave justification continuation
 
 /-- Where the step is read, the current goal is `H => G` and `H` is decided. -/
 theorem implication_some {s : Statement} {premise conclusion : Term}

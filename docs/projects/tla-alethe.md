@@ -1049,7 +1049,8 @@ and uses the sequent: from `x < y` and `~flag`, it gives `~(x + 1 <= y)`, which 
 refutes (`exact_gap`). The unnamed step's stronger cut would have to prove `F` from `x < y`
 alone, which `x = 0, y = 1, flag = TRUE` refutes; `stronger_justification` shows that
 obligation and `stronger_unbound` that the exact certificate is not bound to it. The
-countermodel is stated, not proved in Lean.
+countermodel is checked in Lean on the same leaf obligation by
+[`ExactHave.Examples.stronger_invalid`](#exact-unnamed-have).
 
 Controls:
 
@@ -1075,12 +1076,101 @@ Controls:
 lake build --wfail +Silmaril.ProofFormats.TLA.Integer.NamedHave.Audits
 ```
 
+<a id="exact-unnamed-have"></a>
+**Unnamed `HAVE F`, exact reading (opt-in).** `Profile.toProofWith policy resolved
+(exactHave := true)` reads an unnamed `HAVE F` on a current goal written `H => G`, with `F`
+decided, by the same pinned tlapm obligation as the named form, `(F => G) => (H => G)`. Without
+the flag (the default, and `toProof`) the stronger cut above is unchanged, so its certificates
+and APIs stay as they were.
+
+- **Reference audit** (same pins). For an unnamed step, tlapm's `Have` rewrite gives an
+  unnamed `SUFFICES ASSUME F PROVE G` whose proof is `BY ONLY` the step's own sequent (the
+  generated step number has no source name). After it, `prove_assertion ~suffices:true` makes
+  `F` visible because the step is unnamed: plain `BY` uses it, `ONLY` drops it. `H` is a fact
+  nowhere.
+- **Front end.** Unchanged. `resolveProfiled` already generates the implicit proof as
+  `BY ONLY FactRef.antecedent unit`, which source cannot write, with the domains in scope, and
+  gives the rest of the block `F` as `FactRef.had`. The resolution does not depend on the
+  reading.
+- **Adapter.** `Profile.toTreeAs true` binds the generated fact (`Origin.antecedent`, named
+  only by `Citation.antecedent`, which `Citation.ofName` never returns:
+  `LeafScope.ofName_ne_antecedent`) to the sequent `F => G`, built by `Steps.conditional` where
+  `F` is decided, and the implicit leaf proves the current goal `H => G`. The rest of the block
+  is the stronger reading's: `F` is an `Origin.had` fact, read under plain `BY` by
+  `LeafPolicy.had` and dropped by `ONLY`. A goal that `Steps.consequent` does not read or an
+  undecided `F` gives `Error.premise`; `H` need not be decided. No new `Origin`, `Citation`,
+  `FactRef` or `LeafPolicy`, and no policy reads more leaves than before.
+- **Cut.** `Steps.Tree.exactHave F justification rest`, with `Steps.exactJustifying` and
+  `Steps.exactHaving`. The named and the exact unnamed readings are instances of one
+  origin-parametrised cut: `Steps.haveSequent origin` and `Steps.haveContinuation origin`
+  have the obligations of `SUFFICES ASSUME F PROVE G` whatever the origin
+  (`haveSequent_obligation`, `haveContinuation_obligation`), so
+  `Statement.valid_of_haveCut` is `valid_of_sufficesSequent` on them, and
+  `valid_of_namedHave` and `valid_of_exactHave` are its instances.
+- **Countervaluations.** `Integer.not_valid_of_model` is the converse direction of
+  `valid_of_unsat` for one model: a typed valuation whose model satisfies the encoded problem
+  refutes the source obligation. `Integer.not_valid_of_assignment` (and
+  `Leaf.Scoped.not_valid_of_assignment`) take the valuation from an integer and Boolean
+  assignment, whose UFLIA model (`assignmentModel`) the kernel evaluates.
+
+[The example](../../Silmaril/ProofFormats/TLA/Integer/ExactHave/Examples.lean) proves
+`ScopedGap.Gap` under `LeafPolicy.had`, read exactly, with:
+
+```
+<1>1. x < y => flag
+  <2> HAVE x + 1 <= y /\ ~flag
+  <2> QED BY Gap!Upper, Width, Small
+<1> QED BY ONLY <1>1, Gap!Lower
+```
+
+The implicit proof's facts are the three domains and the sequent `F => flag`; its goal is
+`x < y => flag`. Both parts have exactly the obligations of the named discriminating proof
+(`justification_obligation`, `continuation_obligation`), so its refutations are reused; the
+refutation must use the sequent. `implication_valid` and `gap` follow by the cut.
+
+**Exact only.** Without the flag, the same resolution is read by the stronger cut, whose
+implicit proof must prove `x + 1 <= y /\ ~flag` from `x < y` and the domains
+(`stronger_justification`). The assignment `x = 0, y = 1, flag = TRUE` satisfies that leaf's
+encoded hypotheses and negated goal in the kernel, so the leaf is invalid in every policy
+(`stronger_invalid`), and the exact certificate is not bound to it (`stronger_unbound`). A
+control assignment `x = y = 1` falsifies `x < y`, so the check is not vacuous.
+
+Controls:
+
+- **Default stability.** `toProofWith .had resolved` (flag off) gives `Steps.Tree.have`, and
+  every existing example, including `Have.Examples` and `NamedHave.Examples`, builds with its
+  obligations unchanged. The exact reading of `Have.Examples`' own proof has the named proof's
+  implicit obligation.
+- **`ONLY` and plain `BY`.** `<2> QED BY ONLY Gap!Upper, Width, Small` drops `F`
+  (`only_unbound`). The default policy and `LeafPolicy.sequent` still refuse the plain
+  continuation, read exactly or not.
+- **Scope.** Beyond the theorem's context, the leaves' scopes have only the generated sequent
+  (implicit proof), `F` (rest of the block) and `<1>1` (`<1> QED`): `H` is a fact of no leaf,
+  and the generated fact reaches no other leaf, including a later step's nested proof, which
+  sees `F` and has the continuation's obligation.
+- **Changed goals and formulas.** `<1>1. x <= y => flag` and `HAVE x + 2 <= y /\ ~flag`
+  unbind the certificates; `HAVE x * y < 3` gives `Error.premise`. An undecided `H` is read
+  exactly (with no typed encoding for the implicit proof), while the stronger reading refuses
+  it (`Error.premise`).
+- **Missing evidence.** `OMITTED`, missing and `OBVIOUS` continuations give `Error.status`.
+
+```sh
+lake build --wfail +Silmaril.ProofFormats.TLA.Integer.ExactHave.Audits
+```
+
+**Plain `BY` in a named `HAVE` continuation: not admitted.** The reference reads it with `F`
+hidden unless `<n>l` is cited or `USE`d (and `HIDE` hides it again). The client cannot admit
+that slice without widening: `F`'s fact has `Origin.step`, shared with every labelled assertion
+step, so a policy that reads plain `BY` there would read it after every step, and a `USE`d step
+fact has no typed retention yet (`USE <n>l` then plain `BY` is refused, not weakened). Admitting
+it needs its own origin or a typed `USE` retention, which this change does not add.
+
 **What is still open.** The profile supplies an import map, a lowering signature and
 theorem-level `NEW` domains for one theorem. The integer client certifies leaves, labelled
 assertion steps, unnamed `SUFFICES F` steps, unnamed `SUFFICES ASSUME H PROVE F` steps
 with one decided assumption, named `CASE P` steps with a decided condition, unnamed
-`HAVE F` steps on a goal `H => G` with a decided `H` and named `HAVE F` steps on such a goal
-with a decided `F`. These remain:
+`HAVE F` steps on a goal `H => G` with a decided `H` (or, opt-in, with a decided `F`, by the
+exact obligation) and named `HAVE F` steps on such a goal with a decided `F`. These remain:
 
 - **Proof forms.** Plain `BY` outside a `SUFFICES` justification or continuation or the rest
   of a `HAVE` block, `OBVIOUS`, named `SUFFICES`, `SUFFICES ASSUME … PROVE` with `NEW`,
@@ -1091,7 +1181,7 @@ with a decided `F`. These remain:
   lowering, and each of these steps needs a backend rule with its own soundness proof (cut,
   case split, fresh constant). Six cuts are implemented: a labelled assertion, an
   unnamed `SUFFICES F`, an unnamed `SUFFICES ASSUME H PROVE F`, a named `CASE P`, an
-  unnamed `HAVE F` and a named `HAVE F`, which reuses the `SUFFICES ASSUME` cut
+  unnamed `HAVE F` and a named or exact unnamed `HAVE F`, which reuse the `SUFFICES ASSUME` cut
   (`Steps.Tree.valid_of_leaves`). `TAKE`, `PICK` and
   `SUFFICES ASSUME NEW` also declare constants inside the proof, which `prepareTheoremWith`
   does not yet project. This is not general proof-language support.

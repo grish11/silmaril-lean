@@ -165,11 +165,13 @@ inductive Origin where
   must read it with a sound rule and certify the step's own proof. No branch says that the
   cases are exhaustive; a leaf that uses the branches proves that itself. -/
   | branch (level : Nat) (label : Ident)
-  /-- The antecedent `H` of the current goal `H => G` of an unnamed `HAVE F` step, in the
-  scope of the step's implicit proof of `F` only (TLA+2 §7.5.4). That proof is generated,
-  not written: it is `BY ONLY` this fact, and no source citation names it
-  (`Citation.antecedent` is produced by the client from the front end's resolution). It is
-  not a fact of the rest of the block or of any other leaf. -/
+  /-- The generated fact of the implicit proof of an unnamed `HAVE F` step on the current goal
+  `H => G`, in the scope of that proof only (TLA+2 §7.5.4). That proof is generated, not
+  written: it is `BY ONLY` this fact, and no source citation names it (`Citation.antecedent`
+  is produced by the client from the front end's resolution). It is not a fact of the rest of
+  the block or of any other leaf. A client's stronger reading takes it to be the antecedent
+  `H`, and the implicit proof proves `F`; its exact reading takes it to be the step's own
+  sequent `F => G`, and the implicit proof proves `H => G`, as tlapm generates it. -/
   | antecedent
   /-- The formula `F` of an enclosing unnamed `HAVE F` step, in the scope of a later leaf of
   its block or of a block nested in it, whose goal is `G` (TLA+2 §7.5.4; tlapm
@@ -201,9 +203,8 @@ inductive Citation where
   | condition (level : Nat) (label : Ident)
   /-- `<level>label` after the named `CASE` step `<level>label`: its judgment. -/
   | branch (level : Nat) (label : Ident)
-  /-- The generated citation of the implicit `BY ONLY` proof of a `HAVE F` step: the
-  antecedent `H` of its goal `H => G`. `Citation.ofName` never returns it, so source cannot
-  write it. -/
+  /-- The generated citation of the implicit `BY ONLY` proof of an unnamed `HAVE F` step: its
+  `Origin.antecedent` fact. `Citation.ofName` never returns it, so source cannot write it. -/
   | antecedent
   deriving DecidableEq, Repr
 

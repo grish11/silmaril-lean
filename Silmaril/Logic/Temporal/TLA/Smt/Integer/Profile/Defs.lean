@@ -88,6 +88,16 @@ rest of the block is checked in that scope with `F` as an `Origin.had` fact (`Fa
 which `ONLY` drops and no citation names, and proves `G`. Plain `BY` there is read under
 `LeafPolicy.had`; the default reads only `BY ONLY`, which drops `F`.
 
+**Unnamed `HAVE F`, exact reading (opt-in).** `toProofWith … (exactHave := true)` reads the
+same front-end resolution with the reference's exact obligation instead
+(`Steps.Tree.exactHave`): the implicit proof's generated citation (`FactRef.antecedent`,
+`Origin.antecedent`) names the sequent `F => G`, built here where `F` is decided, and the leaf
+proves the current goal `H => G`; `H` is a fact of no leaf and need not be decided. The rest of
+the block is the stronger reading's: `F` is an `Origin.had` fact, which plain `BY` uses under
+`LeafPolicy.had` and `ONLY` drops. A goal that `Steps.consequent` does not read, or an
+undecided `F`, is refused (`Error.premise`). Without the flag every unnamed `HAVE` keeps the
+stronger cut, so existing certificates stay bound.
+
 **Named `<n>l. HAVE F`.** A named `HAVE F` on the current goal `H => G`, as the front end
 resolves it (`ProfiledProof.namedHave`), gives `Steps.Tree.namedHave`, with the reference's
 exact obligations rather than the unnamed step's stronger cut. `G` is read from the current
@@ -153,7 +163,8 @@ inductive Error where
   of `ASSUME P PROVE G`, and the current goal of an unnamed `HAVE F` step that is not a
   lowered `H => G` with `H` decided (`Steps.implication`). For a named `HAVE F` step, a current
   goal that is not a lowered `H => G` (`Steps.consequent`), or an `F` that is not decided,
-  whose sequent `F => G` would not be the reading of `ASSUME F PROVE G`. -/
+  whose sequent `F => G` would not be the reading of `ASSUME F PROVE G`; the same for an
+unnamed `HAVE F` read exactly (`toTreeAs true`). -/
   | premise
   deriving DecidableEq, Repr
 
@@ -233,22 +244,24 @@ def prepareProof (text : String) (name : Surface.Ident) (maxDepth : Nat := 64) :
 
 /-- The proof tree of a resolved proof of the current goal `goal`, for the leaves `policy`
 reads (`checkLeafWith`), each leaf checked against its own scope `context` as in `toTree`. A
-plain `BY` leaf gives `Steps.Tree.plain`. -/
-def toTreeWith (policy : LeafScope.LeafPolicy) (name : Surface.Ident)
+plain `BY` leaf gives `Steps.Tree.plain`. An unnamed `HAVE` gives `Steps.Tree.have`, the
+stronger cut, unless `exactHave`, which gives `Steps.Tree.exactHave`, the reference's exact
+obligation. -/
+def toTreeAs (exactHave : Bool) (policy : LeafScope.LeafPolicy) (name : Surface.Ident)
     (context : List (ProfiledFact Term)) (goal : Term) :
     ProofFrontEnd.ProfiledProof Term → Except Error Steps.Tree
   | .leaf status usable => do
     let (only, citations) ← checkLeafWith policy name context status usable
     return if only then .leaf citations else .plain citations
   | .step stepName formula proof rest => do
-    let established ← toTreeWith policy name context formula proof
+    let established ← toTreeAs exactHave policy name context formula proof
     let after := context ++ [⟨some (.step stepName), .step stepName.level stepName.label, formula⟩]
     return .step stepName.level stepName.label formula established
-      (← toTreeWith policy name after goal rest)
+      (← toTreeAs exactHave policy name after goal rest)
   | .sufficesFormula unit formula justification rest => do
     let assumed := context ++ [⟨some (.sufficient unit), .sufficient, formula⟩]
-    return .suffices formula (← toTreeWith policy name assumed goal justification)
-      (← toTreeWith policy name context formula rest)
+    return .suffices formula (← toTreeAs exactHave policy name assumed goal justification)
+      (← toTreeAs exactHave policy name context formula rest)
   | .sufficesSequent unit premise conclusion justification rest => do
     -- The conditional is built here from `H` and `F`, not read from source, and only where
     -- `H` is decided, as in `Steps.assumingSequent`.
@@ -257,8 +270,8 @@ def toTreeWith (policy : LeafScope.LeafPolicy) (name : Surface.Ident)
     let assumed := context ++ [⟨some (.sufficient unit), .sufficient, conditional⟩]
     let opened := context ++ [⟨some (.assumed unit), .assumed, premise⟩]
     return .sufficesSequent premise conclusion
-      (← toTreeWith policy name assumed goal justification)
-      (← toTreeWith policy name opened conclusion rest)
+      (← toTreeAs exactHave policy name assumed goal justification)
+      (← toTreeAs exactHave policy name opened conclusion rest)
   | .caseOf stepName unit condition proof rest => do
     -- The branch `P => G` is built here from `P` and the current goal `G`, not read from
     -- source, and only where `P` is decided, as in `Steps.branching`. Nothing is assumed
@@ -269,9 +282,24 @@ def toTreeWith (policy : LeafScope.LeafPolicy) (name : Surface.Ident)
     let branched := context ++ [⟨some (.branch unit), .branch stepName.level stepName.label,
       Steps.conditional condition goal⟩]
     return .caseOf stepName.level stepName.label condition
-      (← toTreeWith policy name supposed goal proof)
-      (← toTreeWith policy name branched goal rest)
+      (← toTreeAs exactHave policy name supposed goal proof)
+      (← toTreeAs exactHave policy name branched goal rest)
   | .have unit _ fact _ justification rest => do
+    if exactHave then
+      -- The unnamed `SUFFICES ASSUME F PROVE G` the reference generates, with its exact
+      -- obligation, as for a named step (`Steps.haveSequent`): `G` is read from the current
+      -- goal, and the sequent `F => G` is built here, only where `F` is decided. The front
+      -- end's generated citation (`FactRef.antecedent`, `Origin.antecedent`) names the
+      -- sequent in the implicit proof, which proves `H => G`; `H` is not a fact. The rest of
+      -- the block proves `G` with `F`, which `ONLY` drops, as in the stronger reading.
+      let current : Leaf.Statement := ⟨name, facts context, goal⟩
+      let some conclusion := Steps.consequent current | throw .premise
+      unless Steps.decides current fact do throw .premise
+      let sequent := context ++
+        [⟨some (.antecedent unit), .antecedent, Steps.conditional fact conclusion⟩]
+      let having := context ++ [⟨some (.had unit), .had, fact⟩]
+      return .exactHave fact (← toTreeAs exactHave policy name sequent goal justification)
+        (← toTreeAs exactHave policy name having conclusion rest)
     -- `H` and `G` are the two sides of the current goal itself, as in `Steps.implication`,
     -- and the step is read only where `H` is decided. The implicit proof is checked like any
     -- leaf: `BY ONLY` the antecedent, proving `F`. The rest of the block proves `G` with `F`.
@@ -279,8 +307,8 @@ def toTreeWith (policy : LeafScope.LeafPolicy) (name : Surface.Ident)
       | throw .premise
     let justifying := context ++ [⟨some (.antecedent unit), .antecedent, antecedent⟩]
     let having := context ++ [⟨some (.had unit), .had, fact⟩]
-    return .have fact (← toTreeWith policy name justifying fact justification)
-      (← toTreeWith policy name having conclusion rest)
+    return .have fact (← toTreeAs exactHave policy name justifying fact justification)
+      (← toTreeAs exactHave policy name having conclusion rest)
   | .namedHave stepName _ _ fact _ justification rest => do
     -- The named `SUFFICES ASSUME F PROVE G` the reference generates, with its exact obligation.
     -- `G` is read from the current goal itself, as in `Steps.consequent`, and the sequent
@@ -294,8 +322,15 @@ def toTreeWith (policy : LeafScope.LeafPolicy) (name : Surface.Ident)
     let sequent := context ++ [⟨some (.step stepName), step, Steps.conditional fact conclusion⟩]
     let named := context ++ [⟨some (.step stepName), step, fact⟩]
     return .namedHave stepName.level stepName.label fact
-      (← toTreeWith policy name sequent goal justification)
-      (← toTreeWith policy name named conclusion rest)
+      (← toTreeAs exactHave policy name sequent goal justification)
+      (← toTreeAs exactHave policy name named conclusion rest)
+
+/-- `toTreeAs` with the stronger reading of an unnamed `HAVE` (`Steps.Tree.have`): the
+default. -/
+def toTreeWith (policy : LeafScope.LeafPolicy) (name : Surface.Ident)
+    (context : List (ProfiledFact Term)) (goal : Term) :
+    ProofFrontEnd.ProfiledProof Term → Except Error Steps.Tree :=
+  toTreeAs false policy name context goal
 
 /-- The proof tree of a resolved proof, each leaf checked by `checkLeaf` against its own
 scope `context`: the theorem's context followed by the steps visible at the leaf, each
@@ -308,11 +343,13 @@ def toTree (name : Surface.Ident) (context : List (ProfiledFact Term)) (goal : T
     ProofFrontEnd.ProfiledProof Term → Except Error Steps.Tree :=
   toTreeWith .byOnly name context goal
 
-/-- `toProof` for the leaves `policy` reads. -/
-def toProofWith (policy : LeafScope.LeafPolicy) (resolved : ResolvedProof) :
-    Except Error Steps.Proof := do
+/-- `toProof` for the leaves `policy` reads. With `exactHave`, an unnamed `HAVE` is read with
+the reference's exact obligation (`Steps.Tree.exactHave`) instead of the stronger cut; the
+default is unchanged. -/
+def toProofWith (policy : LeafScope.LeafPolicy) (resolved : ResolvedProof)
+    (exactHave : Bool := false) : Except Error Steps.Proof := do
   return ⟨⟨resolved.name, facts resolved.context, resolved.goal⟩,
-    ← toTreeWith policy resolved.name resolved.context resolved.goal resolved.proof⟩
+    ← toTreeAs exactHave policy resolved.name resolved.context resolved.goal resolved.proof⟩
 
 /-- The structured proof the front end resolved, as a `Steps.Proof` whose leaves are the
 front end's leaves. A single leaf gives the `toLeaf` leaf. -/

@@ -158,7 +158,12 @@ block proves `G` with `F` as a fact, under `LeafScope.LeafPolicy.had`, and `H =>
 in Lean from both. A named `<n>l. HAVE F` is read by the reference's exact obligation instead
 (`Steps.Statement.valid_of_namedHave`): its implicit proof proves `H => G` from the sequent
 `F => G` alone, the rest of the block proves `G` with `F` behind `<n>l`, and the cut is the
-`SUFFICES ASSUME F PROVE G` cut on the same obligations.
+`SUFFICES ASSUME F PROVE G` cut on the same obligations. An unnamed `HAVE F` can opt into the
+same exact obligation (`Steps.Statement.valid_of_exactHave`, `Profile.toProofWith … (exactHave
+:= true)`), with the sequent named only by the generated citation and `F` usable under plain
+`BY`; both are instances of `Steps.Statement.valid_of_haveCut`.
+`Integer.not_valid_of_assignment` refutes an admitted obligation from a kernel-evaluated
+assignment.
 [Typed encoding](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Thms.lean)
 · [Parsed example](../../Silmaril/ProofFormats/TLA/Integer/Examples.lean)
 · [TLA+ details](tla-alethe.md#typed-integer-obligations)

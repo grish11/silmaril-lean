@@ -261,6 +261,7 @@ PROOF_SOLVER_TARGETS := +Silmaril.Logic.Institution.Specification.Examples \
 	+Silmaril.ProofFormats.TLA.Integer.Suffices.Audits +Silmaril.ProofFormats.TLA.Integer.PlainSuffices.Audits \
 	+Silmaril.ProofFormats.TLA.Integer.SequentSuffices.Audits +Silmaril.ProofFormats.TLA.Integer.Case.Audits \
 	+Silmaril.ProofFormats.TLA.Integer.Have.Audits +Silmaril.ProofFormats.TLA.Integer.NamedHave.Audits \
+	+Silmaril.ProofFormats.TLA.Integer.ExactHave.Audits \
 	+Silmaril.Logic.Smt.NelsonOppen +Silmaril.Logic.Smt.NelsonOppen.Examples \
 	+Silmaril.Logic.Smt.NelsonOppen.Audits \
 	+Silmaril.Logic.LinArith.Integer.Examples +Silmaril.Logic.LinArith.Integer.Audits
