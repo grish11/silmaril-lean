@@ -166,11 +166,18 @@ inductive Operand (layout : Layout) where
 
 abbrev Operand.addInt {layout : Layout} := @Operand.binaryInt layout .add
 
+/-- Suspended operands of an exact-integer return expression. The right
+call is a lexical slot, not an already selected callback. -/
+inductive IntReturnStage (layout : Layout) where
+  | left (right : Sum Int (Fin layout.captures))
+  | right (left : Value)
+
 inductive Destination (layout : Layout) where
   | store (slot : Slot layout)
   | discard
   /-- Check a successful call result against an already evaluated stock literal. -/
   | assertEqual (expected : Value)
+  | intReturn (operator : IntegerAugment) (stage : IntReturnStage layout)
   | initializer (instanceValue : LinkedInstance) (destination : Option (Destination layout))
   | intNew (destination : Option (Destination layout))
   | protectedCall (plan : Try.Plan layout (Operand layout) (NameRead layout))
@@ -218,6 +225,22 @@ abbrev Body.call {layout : Layout} (destination : Slot layout) (callee : Operand
 /-- Resume the ordinary stock comparison without a synthetic local slot. -/
 def Body.checkReturnedEquality {layout : Layout} (value expected : Value) (next : Body layout) : Body layout :=
   .assert (.stockEquality false (.literal value) (.literal expected)) next
+
+/-- The arithmetic continuation owns the return; its ordinary body tail
+is not entered. No scratch Python local or cell is needed. -/
+def Body.returnCapturedInt {layout : Layout} (operator : IntegerAugment)
+    (first : Fin layout.captures) (right : Sum Int (Fin layout.captures)) : Body layout :=
+  .callTo (.intReturn operator (.left right)) (.read (.capture first)) [] (.ret (.literal .none))
+
+/-- Save the actual left result until the right call completes. In
+particular, a right callback fault wins over unsupported arithmetic. -/
+def resumeIntReturn {layout : Layout} (operator : IntegerAugment) (stage : IntReturnStage layout)
+    (value : Value) : Except Failure (Sum (Body layout) Value) :=
+  match stage with
+  | .left (.inl right) => (operator.eval value (.int right)).map Sum.inr
+  | .left (.inr slot) => .ok (.inl
+    (.callTo (.intReturn operator (.right value)) (.read (.capture slot)) [] (.ret (.literal .none))))
+  | .right left => (operator.eval left value).map Sum.inr
 
 /-- Keep the constructor's original continuation while the initializer
 runs as an ordinary Python frame. -/
@@ -2797,6 +2820,11 @@ def receive (globals : GlobalLookup) (heap : Heap) (caller : Call.Saved Continua
       | some (.discard, body) => (none, .running heap caller.frame body stack)
       | some (.assertEqual expected, body) =>
         (none, .running heap caller.frame (body.checkReturnedEquality value expected) stack)
+      | some (.intReturn operator stage, _) =>
+        match resumeIntReturn operator stage value with
+        | .ok (.inl next) => (none, .running heap caller.frame next stack)
+        | .ok (.inr returned) => (none, .delivering heap stack (.ok returned))
+        | .error failure => fail heap stack failure
       | some (.initializer instanceValue destination, body) =>
         receiveInitializer heap caller stack instanceValue destination body value
       | some (.intNew destination, body) => receiveIntNew heap caller stack destination body value
@@ -3409,6 +3437,11 @@ inductive StepWith (table : CodeTable) (globals : GlobalLookup) (builder : Class
       caller.continuation = some (.assertEqual expected, body) →
       StepWith table globals builder (.receiving heap caller stack (.ok value)) none
         (.running heap caller.frame (body.checkReturnedEquality value expected) stack)
+  | receiveIntReturn {heap caller stack value operator stage body} :
+      caller.continuation = some (.intReturn operator stage, body) →
+      StepWith table globals builder (.receiving heap caller stack (.ok value))
+        (Executor.receive globals heap caller stack (.ok value)).1
+        (Executor.receive globals heap caller stack (.ok value)).2
   | receiveReturn {heap caller stack value} :
       caller.continuation = none →
       StepWith table globals builder (.receiving heap caller stack (.ok value)) none (.delivering heap stack (.ok value))

@@ -58,6 +58,8 @@ inductive Expr (layout : Core.Closure.Layout) where
   | dictLacks (key : Core.Text) (receiver : Expr layout)
   | add (left right : Expr layout)
   | mul (left right : Expr layout)
+  | capturedCallInt (operator : IntegerAugment) (first : Fin layout.captures)
+      (right : Sum Int (Fin layout.captures))
   | augmentName (op : IntegerAugment) (left right : TupleItem layout)
   | tuple (items : List (TupleItem layout))
   /-- A checked return display whose result retains its fresh heap identity. -/
@@ -115,11 +117,23 @@ inductive TupleIndexTranslation (scope : Scope) : Source.Expr → TupleItem (fra
       (checked : TupleIndexKey scope key index) :
       TupleIndexTranslation scope (.subscript (.name name) key) receiver index
 
+inductive CapturedNullary (scope : Scope) : Source.Expr → Fin (frameLayout scope).captures → Prop where
+  | call {name slot} (read : SlotTranslation scope name (.capture slot)) :
+      CapturedNullary scope (.call (.name name) []) slot
+  | callWith {name slot} (read : SlotTranslation scope name (.capture slot)) :
+      CapturedNullary scope (.callWith (.name name) []) slot
+
 mutual
   inductive ExprTranslation (scope : Scope) : Source.Expr → Expr (frameLayout scope) → Prop where
     | integer (value : Int) : ExprTranslation scope (.integer value) (.integer value)
     | float64 {source value} (literal : Compile.ModuleEntry.Functions.DecimalCallLiteral source value) :
         ExprTranslation scope source (.float64 value)
+    | capturedCallAdd {first second lhs rhs} (left : CapturedNullary scope first lhs)
+        (right : CapturedNullary scope second rhs) :
+        ExprTranslation scope (.binary .add first second) (.capturedCallInt .add lhs (.inr rhs))
+    | capturedCallSub {first second lhs rhs} (left : CapturedNullary scope first lhs)
+        (right : Compile.ModuleEntry.integerLiteral? second = some rhs) :
+        ExprTranslation scope (.binary .sub first second) (.capturedCallInt .sub lhs (.inl rhs))
     | listDisplay {items values} (bounded : items.length ≤ 8)
         (checked : items.mapM Compile.ModuleEntry.Functions.Dictionary.atom? = some values) :
         ExprTranslation scope (.list_ items) (.listDisplay values)
@@ -431,9 +445,32 @@ mutual
   termination_by sources => sizeOf sources
 end
 
+def capturedNullary? (scope : Scope) : (source : Source.Expr) →
+    Option {slot // CapturedNullary scope source slot}
+  | .call (.name name) [] => do
+    let some ⟨.capture slot, read⟩ := (lowerSlot scope name).toOption | none
+    return ⟨slot, .call read⟩
+  | .callWith (.name name) [] => do
+    let some ⟨.capture slot, read⟩ := (lowerSlot scope name).toOption | none
+    return ⟨slot, .callWith read⟩
+  | _ => none
+
+def capturedCallInt? (scope : Scope) : (source : Source.Expr) → Option {target // ExprTranslation scope source target}
+  | .binary .add first second => do
+    let lhs ← capturedNullary? scope first
+    let rhs ← capturedNullary? scope second
+    return ⟨.capturedCallInt .add lhs.val (.inr rhs.val), .capturedCallAdd lhs.property rhs.property⟩
+  | .binary .sub first second => do
+    let lhs ← capturedNullary? scope first
+    if literal : (Compile.ModuleEntry.integerLiteral? second).isSome then
+      return ⟨.capturedCallInt .sub lhs.val (.inl ((Compile.ModuleEntry.integerLiteral? second).get literal)),
+        .capturedCallSub lhs.property (Option.some_get literal).symm⟩
+    else none
+  | _ => none
+
 /-- Tuple and scalar dictionary displays at return sites use the same
 checked operands as other reached displays, not prebuilt objects. -/
-def lowerReturnExpr (scope : Scope) (allowGlobals : Bool) : (source : Source.Expr) →
+def lowerSimpleReturnExpr (scope : Scope) (allowGlobals : Bool) : (source : Source.Expr) →
     Except Error {target // ExprTranslation scope source target}
   | .call (.attribute (.name r) "__new__") [.name m, .name n, .name b, .name s] => do
     let read key := lowerExprWith scope allowGlobals (.name key)
@@ -453,6 +490,12 @@ def lowerReturnExpr (scope : Scope) (allowGlobals : Bool) : (source : Source.Exp
     match Compile.ModuleEntry.Functions.lowerDecimalCallLiteral? source with
     | some rounded => .ok ⟨.float64 rounded.val, .float64 rounded.property⟩
     | none => lowerExprWith scope allowGlobals source
+
+def lowerReturnExpr (scope : Scope) (allowGlobals : Bool) (source : Source.Expr) :
+    Except Error {target // ExprTranslation scope source target} :=
+  match capturedCallInt? scope source with
+  | some checked => .ok checked
+  | none => lowerSimpleReturnExpr scope allowGlobals source
 
 def lowerExpr (scope : Scope) := lowerExprWith scope false
 

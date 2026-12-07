@@ -472,6 +472,9 @@ inductive Translation {layout : Layout} :
     Link.Code layout → Core.Closure.Executor.Body layout → Prop where
   | ret {source target} (value : OperandTranslation source target) :
       Translation (.ret source) (.ret target)
+  | retCapturedInt (operator : Core.Closure.IntegerAugment) (first : Fin layout.captures)
+      (right : Sum Int (Fin layout.captures)) :
+      Translation (.ret (.capturedCallInt operator first right)) (.returnCapturedInt operator first right)
   /-- A final call through an ordinary local can reuse that local after
   the callee has finished. The local is outside the shared cell heap. -/
   | retLocalCall {slot arguments operands} (translated : ArgumentsTranslation arguments operands) :
@@ -555,6 +558,8 @@ def lowerCode {layout : Layout} : (code : Link.Code layout) →
   | .ret (.call (.globalName name) arguments) => do
     let operands ← arguments? arguments
     return ⟨.returnCall (.readGlobal name) operands.val, .retGlobalCall operands.property⟩
+  | .ret (.capturedCallInt operator first right) =>
+    some ⟨.returnCapturedInt operator first right, .retCapturedInt operator first right⟩
   | .ret expression => do
     let operand ← operand? expression
     return ⟨.ret operand.val, .ret operand.property⟩

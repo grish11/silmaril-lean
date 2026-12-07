@@ -2017,6 +2017,31 @@ checks the unchanged `original/k-python/programs/testfunctions12.py`
 (SHA-256 `bd38f2719a6f544c4fb516d912f0b4fab9766444a22ae602d9034f3be37159e8`)
 across the seven actual masks, separately from supplied controls.
 
+### Captured nullary call arithmetic
+
+A linked return may add the results of two nullary calls through lexical
+capture slots, or subtract an exact integer literal from one such result.
+The compiler checks the source calls and the free-variable slots. The
+executor uses ordinary call entry and return: the first result is saved
+in a continuation, the second callee is read from its live cell only after
+the first call returns, and arithmetic uses the exact integer profile.
+A callback failure is delivered before arithmetic; unsupported operands
+remain a model refusal after both calls, not a Python `TypeError` emitted
+by the model. No synthetic local, duplicate evaluation, or new namespace
+lookup is introduced.
+
+`scripts/check-python-captured-call-arithmetic.py --corpus /path/to/rigorous`
+replays the two factory definitions in unchanged
+`original/k-python/programs/testdecorator.py` (SHA-256
+`31d427c85ffb4bb9535c05a8c3d880257fa27f40a68cd09fe40671a533fa1012`).
+These are definition-prefix admissions, not decorator support. The later
+decorated definition still needs a checked module path that saves decorator
+values in source order, constructs the target (including definition-time
+defaults, if admitted), applies from bottom to top, and publishes only the
+last result. Neither an intermediate return nor a failure may replace the
+old binding. Supplied linked-call controls exercise real captured identity
+and ordered effects independently of this later path.
+
 ### Direct sole keyword collector
 
 An immediately called module-level `lambda **rest: rest` can bind its
