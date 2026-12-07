@@ -10,6 +10,12 @@ namespace Silmaril.Languages.Starlark.Functions.Builtins.Catch
 open Lists
 open Lists.Iteration (finishState restoreIterators)
 
+/-- The diagnostic requires a reached frozen bound-list `append` refusal. -/
+theorem errorBytes_frozenListAppend (address : Address) :
+    errorBytes? (.frozenListAppend address) = some "append: cannot append to frozen list".toUTF8.data := rfl
+
+theorem errorBytes_frozen (address : Address) : errorBytes? (.frozen address) = none := rfl
+
 /-- Only the plain byte-store tag establishes the immutable receiver kind. -/
 theorem errorBytes_bytesAssignmentTarget :
     errorBytes? .bytesAssignmentTarget = some "bytes value does not support item assignment".toUTF8.data := rfl

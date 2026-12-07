@@ -2127,13 +2127,21 @@ display, later defaults, and closure installation while retaining earlier
 effects. [Direct and staged contracts](../../Silmaril/Languages/Starlark/Frontend/Module/ListDefaults/Thms.lean)
 
 The pinned Go evaluator harness runs `function.star` as separate chunks.
-In unchanged chunk 2, both Lean loader routes now retire the first six of
-seven commands, including `f().append(1)` and `freeze(f)`. The saved default
-is the frozen list `[0, 1]`. The last callback (line 131) reaches the frozen
-append, which Lean propagates as a typed fault. Go's explicit harness catches
-`append: cannot append to frozen list` and finishes the chunk. Lean does not
-finish this chunk or all of `function.star`. The frozen append diagnostic,
-other default syntax, and other chunks are separate.
+In unchanged chunk 2, both Lean loader routes retire all seven commands,
+including `f().append(1)`, `freeze(f)`, and the final `assert.fails` at line
+131. The published `f` still returns its frozen saved list `[0, 1]`.
+This completes that chunk, not the whole file.
+
+A bound list `append` evaluates the receiver and selects the method before
+its arguments. It evaluates and expands the arguments before dispatch,
+rejects keywords before arity, and performs the frozen/active check only
+for a valid single positional argument. The bound method retains the
+operation name on the existing frozen refusal; it does not modify the list
+or undo reached effects. Only explicit `catch` projects that fault as
+`append: cannot append to frozen list`. Uncaught calls remain errors;
+other frozen mutations, active iteration, invalid call shapes and missing
+methods do not gain a projection. See the
+[reached-state and staging contracts](../../Silmaril/Languages/Starlark/Functions/FrozenListAppend/Thms.lean).
 
 ### Subscript stores in comprehension generators
 
