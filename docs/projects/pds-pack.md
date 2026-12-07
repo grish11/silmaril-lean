@@ -255,19 +255,15 @@ the `queryFrame` of its fields as read.
 | the invalid `qE` | `hand`, its frame is `queryFrame` of the fields as read; `rawFrame` refuses it |
 | trailing bits / a cut inside the word | `reject` at 293 / 267, frame stack empty |
 
-### The next continuation: handing the frame to `wProgram`
+### Handing the frame to `wProgram`
 
-The handoff configuration is `pcfg .start .hand [] [] noCtr (handE (queryFrame … []))`: one
-`WSym` stack and nothing else. `query_machine` starts from `wska [] [] [] [] (queryFrame … trailer)
-[] [] [] [] []` over `wProgram`'s own stacks and labels. Joining the two needs a proved
-shared-stack embedding, from `palph`/`Dst`'s `frame` stack onto `WStk`'s fifth stack, plus a
-label union. That join belongs in a separate integration module, which has to agree on the
-interface with the semantic validator work in progress in `Clause`/`Represent`. It is not built
-here.
+This is done in [the raw solver](pds-raw-solver.md). A separate module retargets the packer's
+`hand` to `wProgram`'s entry. The packer's `frame` stack is `wProgram`'s `cand` stack there, so
+the frame is never copied.
 
 ## Not claimed
 
 Every region is packed and assembled into `queryFrame` on one stack, and the run ends at the
-handoff. No `Checker.valid` check runs on the machine. The packer is not composed with the store
-machine `wProgram`, whose alphabet and stacks are different. No reachability or complexity claim
-is made.
+handoff. No `Checker.valid` check runs inside the packer itself, and it makes no reachability or
+complexity claim. The validator in front of it and `wProgram` after it are joined in
+[the raw solver](pds-raw-solver.md).
