@@ -151,4 +151,173 @@ and the compiled action. The kernel then:
   unchanged.
 - No claim is made about the TLA+ language in general.
 
-Still open in row 14: operator parameters, and LET around hidden binders.
+## Safety specifications
+
+Import `Silmaril.Logic.Temporal.TLA.PassReference.Spec.Thms`. This extends the
+certificate from one action to the compiled temporal formula of a basic safety
+specification `Spec == Init /\ [][Next]_<<e₁, …, eₙ>>`, as
+`DataElab.Temporal.lowerFormula` produces it.
+[Definitions](../../Silmaril/Logic/Temporal/TLA/PassReference/Spec/Defs.lean) ·
+[Theorems](../../Silmaril/Logic/Temporal/TLA/PassReference/Spec/Thms.lean) ·
+[Proofs](../../Silmaril/Proofs/Logic/Temporal/TLA/PassReference/Spec.lean) ·
+[Client and controls](../../Silmaril/Logic/Temporal/TLA/PassReference/Spec/Examples.lean)
+
+### What is checked
+
+- **The resolved input.** `SpecInput.ofRegistry registry id` reads the
+  selected definition with `Input.ofRegistry`. `SpecInput.parts` then reads its
+  body through the resolver's reference table:
+  - the declaration identities of `Init` and `Next`;
+  - that `/\` resolves to the built-in `\land` and `[]` to the built-in `[]`;
+  - the subscript components at their sites (`.operand i` of a tuple, or the
+    whole subscript).
+
+  The input also records the module's nullary definitions, each as
+  `Input.ofRegistry` reads it. They share the module's reference table.
+- **Predicates, construct by construct.** `Input.checkPredicate` accepts a
+  compiled predicate node when one of these holds:
+  - it is a data leaf that is exactly `Input.lower` of its node: the action
+    certificate's check, with no LET binder in scope;
+  - it splits `\lnot` or a binary Boolean operator that the resolver resolved
+    at that site, as the compiled lowering does;
+  - it is a name that resolves to a module definition and no leaf, and it
+    certifies against that definition's body at its home site.
+
+  `SpecInput.checkDefinition` does this for `Init` and `Next`. Its expansion
+  depth is bounded by the number of definitions.
+- **The reference meaning.** `Input.denotePredicate` uses `Input.denote` for
+  every node that the action fragment covers. Otherwise it applies the resolved
+  operator to the operands' meanings with the same Boolean primitives, or it
+  expands the definition. `safety B init next observation` is the Core formula
+  `.conj (.state init) (.alwaysBracket next observation)`. State-level
+  meanings read both endpoints at the same state, as
+  `Predicate.toStatePred` does.
+- **The certificate.** `SpecInput.certifies` accepts exactly a compiled form
+  `.binary .and (.state p) (.alwaysBracket q obs)` that meets all three:
+  - `p` certifies against `Init`;
+  - `q` certifies against `Next`;
+  - `obs` certifies against the subscript, component by component and with
+    the same length.
+
+  `CertifiedSpec` packages the compiled `CheckedFormula`, the selected input
+  and both proofs. `lowerSpecCertified` runs the unchanged `lowerFormula` with
+  its default options, then `certifySpec`.
+
+### Theorems
+
+These hold for every input, compiled form, interpretation and rigid
+assignment.
+
+| Theorem | Statement |
+| --- | --- |
+| `Input.checkPredicate_denote` | An accepted predicate evaluates to the node's reference meaning at every pair of flexible assignments and every witness assignment, if the definition expansion it relies on is sound. |
+| `SpecInput.checkDefinition_denote` | The same for a module definition, by induction on the fuel. |
+| `SpecInput.certifies_toFormula` | An accepted form is, as a Core `Formula`, exactly `safety` of the reference meanings of `Init`, `Next` and the subscript. |
+| `CertifiedSpec.toFormula_eq` | A certified compiled formula is `denoteSpec` of its registry and definition. |
+| `lowerSpecCertified_fst` | The compiled result is exactly `lowerFormula`'s, including its diagnostics. |
+| `safety_sat_iff` | `safety` holds iff `Init` holds at the first state and each step is a `Next` step or keeps every subscript component's value (the Core box-action). |
+| `safety_sat_iff_spec` | `safety` is the Core `Formula.spec` with a trivial liveness part. |
+| `safety_invariant` | The Core invariance rule `Formula.spec_invariant`, read on `safety`. |
+| `CertifiedSpec.sat_stutterInvariant` | A certified formula is stuttering invariant (`Formula.sat_stutterInvariant`). |
+
+### Client
+
+```tla
+---- MODULE Rollback ----
+CONSTANTS Clean, Dirty
+VARIABLES mode, cur, saved
+Init == mode = Clean /\ cur = saved
+Write == mode' = Dirty /\ saved' = saved
+Commit == mode = Dirty /\ mode' = Clean /\ saved' = cur /\ cur' = cur
+Rollback == mode = Dirty /\ mode' = Clean /\ cur' = saved /\ saved' = saved
+Next == Write \/ Commit \/ Rollback
+Spec == Init /\ [][Next]_<<mode, cur, saved>>
+====
+```
+
+`Write` leaves `cur'` unconstrained. `Narrow` is the same module with the
+subscript `<<mode, cur>>`. At elaboration time, the parser,
+`resolveWith .levelSyntax` and `lowerSpecCertified` run on both source texts and
+issue certificates. The compiled certificate records `Init` and `Next` as units
+2 and 6, three subscript components and six definitions. `by_elab` quotes each
+certificate's input and the compiled form. The kernel then:
+
+- decides `input.certifies form`, and that `SpecInput.parts` of the quoted
+  `Spec` input gives the recorded `Init`, `Next` and subscript;
+- derives each formula from `SpecInput.certifies_toFormula`, with the
+  reference meanings computed by `rfl`. `Spec` holds iff
+  `mode = Clean ∧ cur = saved` initially and every step is a `Write`,
+  `Commit` or `Rollback` step or keeps `mode`, `cur` and `saved`. This holds in
+  every interpretation;
+- proves the protocol invariant `mode = Clean => cur = saved` through
+  `safety_invariant`, assuming `Clean # Dirty`. The build fails without that
+  assumption: with `Clean = Dirty`, `Write` can leave a clean state with
+  `cur # saved`.
+
+### Controls
+
+- **Wrong tuple.** The `Rollback` and `Narrow` certificates do not cross, and
+  a reversed subscript is rejected. Semantically, from a clean state, a step
+  that changes only `saved` satisfies `Narrow`, violates `Rollback`, and breaks
+  the invariant (`narrow_separates`).
+- **Changed binding.**
+  - These are rejected: `Init` and `Next` swapped, `Init` read as `Next`,
+    `Init`'s `saved` retargeted to `cur`, the subscript's `saved` retargeted
+    to `cur`, and `Write` and `Rollback` swapped in the definition table.
+  - `SpecInput.parts` returns `none` when `/\` is retargeted to `\lor` or
+    `[]` to `<>`. A retargeted `Init` gives the `Next` identity for both parts.
+- **Priming.** `Write`'s `mode' = Dirty` with the prime removed, or with the
+  prime's site moved, is rejected.
+- **Stuttering.** These are rejected: an empty observation, which makes every
+  step a stutter, and `[]Next` in place of the bracket. Repeating an `Init`
+  state forever satisfies `Spec` (`rollback_stutter`).
+- **Defaults outside the shape.** These compiled checks show that behavior is
+  unchanged:
+  - `Spec == Init /\ [][Next]_vars` with `vars == <<mode, cur, saved>>` keeps
+    `lowerFormula`'s `unsupported tuple` diagnostic, because tuples are outside
+    the core data fragment;
+  - the reversed conjunction, the bulleted conjunction, an added `WF`, a
+    state-predicate box and a box over an inline action all lower as before
+    and get no certificate.
+- **Mutations.** Each of these made the build fail:
+  - dropping the leaf guard on expansion, the observation check or the
+    operator equality from the checker;
+  - making the reference negation the identity;
+  - changing the reference formula;
+  - fuel 1;
+  - a changed stated `Rollback` meaning;
+  - two flipped control verdicts;
+  - removing the `Clean # Dirty` assumption;
+  - reordering the fixture's tuple.
+- **Audit.** The axiom audit is transitive and allows only `propext`,
+  `Classical.choice` and `Quot.sound`. It also checks that each client's
+  formula uses `SpecInput.certifies_toFormula`.
+- **SANY.** Pinned SANY accepts all eight source texts. It gives level 1 to
+  `Init` and `vars`, level 2 to `Write`, `Commit`, `Rollback` and `Next`, and
+  level 3 to `Spec`. The check is the same `scripts/tla-pass-reference/check.py --sany`.
+
+### Outside the theorem
+
+- **The parser, the resolver and the level check.** As for actions: their
+  outputs are inputs. The kernel re-checks `SpecInput.parts` only on the
+  quoted clients. `SpecInput.ofRegistry` and the compiled `certify` run in
+  compiled code.
+- **The compiled formula lowering.** It is validated output by output, not
+  proved. For example, the certificate does not show that the compiled code
+  expands `Init` at its declaration site; it checks that the output equals the
+  reference expansion.
+- **Not admitted.**
+  - Other spec shapes: bulleted or reversed conjunctions, fairness and other
+    liveness conjuncts, `<>`, `ENABLED` and quantifiers.
+  - A named subscript definition, which needs the collection fragment.
+  - Definitions from other modules, and definitions with parameters.
+  - Data-level calls of definitions inside an `=`.
+  - Everything outside the action fragment.
+
+  These get no certificate, and their compiled lowering is unchanged.
+- No claim is made about the TLA+ language in general, and no verified
+  compiler is claimed. This slice does not touch SQLite, Bags or the plain-BY
+  and profiled proof scopes.
+
+Still open in row 14: operator parameters, LET around hidden binders, and named
+subscripts and liveness conjuncts in certified specifications.
