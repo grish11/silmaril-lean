@@ -125,11 +125,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--corpus', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
-    parser.add_argument('--baseline', action='store_true', help='check unchanged setter prefixes only')
+    parser.add_argument('--baseline', action='store_true', help='check the historical compiler cutoff instead of direct-body controls')
     args = parser.parse_args()
     spaces, _ = DOC['MODEL']['FIXED']['namespaces'](args.corpus)
     prefixes, incomplete = {}, []
-    for name, digest in PINS.items():
+    for name, digest in (PINS.items() if args.baseline else ()):
         raw = (args.corpus / 'tests/python/programs' / name).read_bytes()
         assert sha256(raw).hexdigest() == digest
         for n in range(1, len(raw.splitlines()) + 1):

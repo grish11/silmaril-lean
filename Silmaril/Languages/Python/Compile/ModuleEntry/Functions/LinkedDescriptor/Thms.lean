@@ -6,8 +6,19 @@ public section
 
 namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LinkedDescriptor
 
-open Core.Closure (Value)
+open Core.Closure (Value Heap LinkedClass LinkedInstance Function Failure)
 open DecoratedDefinition (Reached Stop)
+
+/-- A published setter is not a non-data slot, even if it has no getter.
+`select` must classify before it can prefer an instance field. -/
+theorem classify_setter {heap : Heap} {descriptor receiver : LinkedInstance}
+    {owner definition : LinkedClass} {setter : Function}
+    {dictionary : Option Core.Module.Dictionary.Object} {entries : List Core.Module.Dictionary.Entry}
+    (parts : Core.Closure.Class.instanceParts heap descriptor = .ok (definition, dictionary, entries))
+    (method : definition.method = some ("__set__", setter)) :
+    classify heap receiver owner (.instanceRef descriptor) = .error .unsupportedClass := by
+  simp only [classify, parts, bind, Except.bind]
+  split <;> simp_all [Core.Closure.Class.reserved] <;> rfl
 
 theorem preferOwn_some (entry : Core.Module.TupleDispatch.Element) (selected : Selection) :
     preferOwn (some entry) selected = .value (Value.ofTupleElement entry) := rfl

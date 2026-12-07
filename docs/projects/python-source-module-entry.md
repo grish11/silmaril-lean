@@ -3090,8 +3090,14 @@ checked items is read left to right only after the first false test. The
 message retains live instance references (not field snapshots), integers and
 Booleans. Only a completed display allocates a tuple; the assertion carries
 that tuple as its sole argument. A test fault does not run the message, and a
-message fault takes precedence over the assertion. This body profile does not
-publish a setter or admit assignment through a descriptor.
+message fault takes precedence over the assertion. A base-free stock class
+can now publish one own `__set__` using the same capture-free, three-positional
+ordinary method path as `__get__`. Class publication uses the stock builder
+and retains the actual linked function without running it. A later stock suite
+can retain an instance of that descriptor class; this still does not admit
+assignment through it. Ordinary stores refuse the possibly descriptor-valued
+member, even if the receiver already has that key, and the non-data getter
+path excludes a setter before considering instance fields.
 
 The seeded runner can publish a live instance returned by a checked
 straight-line factory. The factory must be a recorded publication with
