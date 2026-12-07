@@ -78,7 +78,34 @@ def rsplitPlan? : Expr → Option Core.Text.Rsplit.Plan
     rsplitLiteral? points positional
   | _ => none
 
+def exactBytes? : Expr → Option Core.Bytes.Expr
+  | .bytes contents => some (.literal contents)
+  | .binary .add left right => return .concat (← exactBytes? left) (← exactBytes? right)
+  | _ => none
+
+def bytesOperator? : Source.Comparison → Option Core.Bytes.Comparison
+  | .eq => some .eq
+  | .ne => some .ne
+  | .lt => some .lt
+  | .le => some .le
+  | .gt => some .gt
+  | .ge => some .ge
+  | _ => none
+
+def bytesLink? (link : Source.Comparison × Expr) : Option (Core.Bytes.Comparison × Core.Bytes.Expr) :=
+  return (← bytesOperator? link.1, ← exactBytes? link.2)
+
+def bytesTest? (left : Expr) (links : List (Source.Comparison × Expr)) : Option Core.Bytes.Test := do
+  let first ← exactBytes? left
+  let (head :: tail) := links | none
+  let (op, second) ← bytesLink? head
+  return ⟨first, op, second, ← tail.mapM bytesLink?⟩
+
 inductive Expression (scope : Scope) : Expr → Input → Prop where
+  | bytes {source expression} (checked : exactBytes? source = some expression) :
+      Expression scope source (.exactBytes expression)
+  | bytesTest {left links test} (checked : bytesTest? left links = some test) :
+      Expression scope (.comparison left links) (.exactBytesTest test)
   | literal {source value} (checked : Dictionary.atom? source = some value) :
       Expression scope source (.literal (Core.Closure.Value.ofTupleElement value))
   | finiteFloat {source value} (checked : DecimalCallLiteral source value) :
@@ -150,13 +177,20 @@ def lower (scope : Scope) : (source : Expr) → Option {operand // Expression sc
   | .callWith (.attribute (.text points) field) [(.positional, argument)] => do
     let prepared ← lower scope argument
     lowerPartition scope _ points field argument (.inr rfl) prepared
-  | .comparison left [(op, right)] => do
-    match operator : equalityNegated? op with
+  | .comparison left [(op, right)] =>
+    match checked : bytesTest? left [(op, right)] with
+    | some plan => some ⟨.exactBytesTest plan, .bytesTest checked⟩
+    | none => do
+      match operator : equalityNegated? op with
+      | none => none
+      | some negated =>
+        let first ← lower scope left
+        let second ← lower scope right
+        return ⟨.stockEquality negated first.val second.val, .equality operator first.property second.property⟩
+  | .comparison left links =>
+    match checked : bytesTest? left links with
+    | some plan => some ⟨.exactBytesTest plan, .bytesTest checked⟩
     | none => none
-    | some negated =>
-      let first ← lower scope left
-      let second ← lower scope right
-      return ⟨.stockEquality negated first.val second.val, .equality operator first.property second.property⟩
   | .unary .not_ value => do
     let checked ← lower scope value
     return ⟨.checkedTruth true checked.val, .not checked.property⟩
@@ -292,8 +326,12 @@ def check (scope : Scope) : (statement : Stmt) → Option {plan // Translation s
     return ⟨.assertion test.val none, .assertion test.property⟩
   | .assert_ source (some message) => do
     let test ← lower scope source
-    let value ← lower scope message
-    return ⟨.assertion test.val (some value.val), .message test.property value.property⟩
+    match bytes : exactBytes? message with
+    | some expression =>
+      some ⟨.assertion test.val (some (.exactBytes expression)), .message test.property (.bytes bytes)⟩
+    | none => do
+      let value ← lower scope message
+      return ⟨.assertion test.val (some value.val), .message test.property value.property⟩
   | .expression source => do
     let call ← lower scope source
     if method : isPartition call.val then return ⟨.discard call.val, .partitionDiscard call.property method⟩

@@ -11,6 +11,7 @@ public import Silmaril.Languages.Python.Core.ExecText.Defs
 public import Silmaril.Languages.Python.Core.Text.Rsplit.Defs
 public import Silmaril.Languages.Python.Core.Closure.ListSlice.Defs
 public import Silmaril.Languages.Python.Core.Text.Slice.Defs
+public import Silmaril.Languages.Python.Core.Bytes.Defs
 
 /-! # Stepping fixed positional Python closure bodies -/
 
@@ -112,6 +113,8 @@ inductive Operand (layout : Layout) where
   | textIndex (receiver : Core.Text) (index : Int)
   | textPartition (reverse : Bool) (receiver : Core.Text) (separator : Operand layout)
   | textRsplit (plan : Core.Text.Rsplit.Plan)
+  | exactBytes (expression : Core.Bytes.Expr)
+  | exactBytesTest (test : Core.Bytes.Test)
   | flatListSliceChain (plan : ListSlice.Chain)
   | stockEquality (negated : Bool) (left right : Operand layout)
   | shortCircuit (isOr : Bool) (left right : Operand layout)
@@ -2346,6 +2349,8 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let argument ← separator.evalWith ops globals frame
     readHeap ops (fun heap => callTextPartition heap receiver reverse argument)
   | .textRsplit plan => fun heap => applyFlatList ops heap (prepareTextRsplit plan)
+  | .exactBytes expression => pure (.bytes expression.eval)
+  | .exactBytesTest test => pure (.bool test.eval)
   | .flatListSliceChain plan => evalListSliceChain ops globals frame plan
   | .stockEquality negated left right => do
     let lhs ← left.evalWith ops globals frame
@@ -2906,6 +2911,10 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | textRsplit (heap : Heap) (plan : Core.Text.Rsplit.Plan) :
       EvaluatesIn globals frame heap (.textRsplit plan)
         (applyFlatList Preparation.ordinary heap (prepareTextRsplit plan))
+  | exactBytes (heap : Heap) (expression : Core.Bytes.Expr) :
+      EvaluatesIn globals frame heap (.exactBytes expression) (.ok (.bytes expression.eval) heap)
+  | exactBytesTest (heap : Heap) (test : Core.Bytes.Test) :
+      EvaluatesIn globals frame heap (.exactBytesTest test) (.ok (.bool test.eval) heap)
   | flatListSliceChain (heap : Heap) (plan : ListSlice.Chain) :
       EvaluatesIn globals frame heap (.flatListSliceChain plan)
         (evalListSliceChain Preparation.ordinary globals frame plan heap)

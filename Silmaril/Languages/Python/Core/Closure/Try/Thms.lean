@@ -86,6 +86,16 @@ theorem assert_message_raised
       .error (.defined (.raisedInstance (.message .assertionError text))) after := by
   simp [step, evaluated, truth, assertionFailure, payload]
 
+/-- A reached bytes argument is preserved as octets, not converted to text. -/
+theorem assert_message_bytes
+    (ops : Operations layout first operand read) (active : Option RuntimeError) (before reached after : first)
+    (test message : operand) (value : Value) (contents : List UInt8)
+    (evaluated : ops.eval before test = .ok value reached) (truth : value.truth (ops.heap reached) = false)
+    (payload : ops.eval reached message = .ok (.bytes contents) after) :
+    step ops active before (.assert test (some message)) =
+      .error (.defined (.raisedInstance (.assertionBytes contents))) after := by
+  simp [step, evaluated, truth, assertionFailure, payload]
+
 /-- A condition error is not a false condition: the message is never read. -/
 theorem assert_message_testError
     (ops : Operations layout first operand read) (active : Option RuntimeError)

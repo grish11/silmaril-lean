@@ -22,14 +22,8 @@ inductive Comparison where
   | eq | ne | lt | le | gt | ge
   deriving Repr
 
-def compareOctets : List UInt8 → List UInt8 → Ordering
-  | [], [] => .eq
-  | [], _ :: _ => .lt
-  | _ :: _, [] => .gt
-  | x :: xs, y :: ys =>
-    match compare x.toNat y.toNat with
-    | .eq => compareOctets xs ys
-    | other => other
+def compareOctets : List UInt8 → List UInt8 → Ordering :=
+  List.compareLex (fun left right => compare left.toNat right.toNat)
 
 def Comparison.test (op : Comparison) (left right : List UInt8) : Bool :=
   let order := compareOctets left right
@@ -47,15 +41,16 @@ def chain (left : List UInt8) : List (Comparison × Expr) → Bool
   | [] => true
   | (op, right) :: rest =>
     let value := right.eval
-    op.test left value && chain value rest
+    if op.test left value then chain value rest else false
 
-inductive Test where
-  | compare (first : Expr) (op : Comparison) (second : Expr) (rest : List (Comparison × Expr))
-  | not (test : Test)
+structure Test where
+  first : Expr
+  op : Comparison
+  second : Expr
+  rest : List (Comparison × Expr)
   deriving Repr
 
-def Test.eval : Test → Bool
-  | .compare first op second rest => chain first.eval ((op, second) :: rest)
-  | .not test => !test.eval
+def Test.eval (test : Test) : Bool :=
+  chain test.first.eval ((test.op, test.second) :: test.rest)
 
 end Silmaril.Languages.Python.Core.Bytes
