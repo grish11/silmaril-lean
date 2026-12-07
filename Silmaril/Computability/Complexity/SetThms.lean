@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Computability.Complexity.Set
+public import Silmaril.Computability.Complexity.SetComputable
 
 @[expose] public section
 

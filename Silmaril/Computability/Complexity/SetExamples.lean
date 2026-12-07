@@ -25,4 +25,15 @@ example (L : ByteSet) (bs : Bytes) :
 example (φ : Formula 1) : firstOrderArithmeticSet φ ∈ firstOrderArithmetic :=
   ⟨φ, rfl⟩
 
+example {A B : NatSet} (hA : A ∈ COMPUTABLE) (hB : B ∈ COMPUTABLE) :
+    A ∪ B ∈ COMPUTABLE ∧ A ∩ B ∈ COMPUTABLE ∧ A \ B ∈ COMPUTABLE := by
+  exact ⟨computableSet_union hA hB, computableSet_inter hA hB,
+    computableSet_diff hA hB⟩
+
+example : SingletonSets ⊆ FiniteSets := singletonSets_subset_finiteSets
+
+example : FiniteSets ⊆ COMPUTABLE := finiteSets_subset_COMPUTABLE
+
+example : FiniteSets ⊆ firstOrderArithmetic := finiteSets_subset_firstOrderArithmetic
+
 end Silmaril.Computability.Complexity.ClassSet
