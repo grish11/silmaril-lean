@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.Core.Defs
 public import Silmaril.Languages.Starlark.Lists.BinaryConcat.Defs
+public import Silmaril.Languages.Starlark.Lists.BinaryRepeat.Defs
 public import Silmaril.Languages.Starlark.Lists.PercentFormat.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Intersection.Defs
@@ -73,6 +74,8 @@ def ScalarOp.apply : ScalarOp → List Value → Meaning Value
     concatenateContainers listElements allocate left right
   | .binary .add, [.tuple left, .tuple right] =>
     concatenateContainers tupleElements allocateTuple left right
+  | .binary .mul, [.bytes payload, .scalar (.int count)]
+  | .binary .mul, [.scalar (.int count), .bytes payload] => BinaryRepeat.copy payload count
   | .binary .mul, [.string text, .scalar (.int count)]
   | .binary .mul, [.scalar (.int count), .string text] => do
     let copies ← fromExcept (checkedRepeatCount text.utf8ByteSize count)

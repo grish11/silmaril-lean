@@ -772,4 +772,41 @@ private def rangeExpr (args : List Expr) : Expr := .callPos (.atom (.builtin .ra
     check .add (note 1 binary) (note 2 (integer 9)) (.scalarOperation (.binaryType .add)) [1, 2] &&
     check .sub (note 1 binary) (note 2 (string "!")) (.scalarOperation (.binaryType .sub)) [1, 2]
 
+-- Repetition uses one strict operand schedule in each orientation. The
+-- staged path commits only on success and restores the caller frame.
+#guard
+  let target : Binding := ⟨.global, "out"⟩
+  let alias : Binding := ⟨.global, "alias"⟩
+  let scratch := Comprehensions.expressionSlot
+  let octets := #[0, 237, 176, 128, 255]
+  let held := Lists.Value.bytes octets
+  let initial : Lists.State := {root with iterators := [91, 91], reports := some #[#[0, 255]]}
+  let start := (((initial.allocateSlot target).allocateSlot alias).write target held).write alias held
+  let start := start.write scratch held
+  let bytes := Expr.atom (.bytes octets)
+  let empty := Expr.atom (.bytes #[])
+  let huge := integer 2147483648
+  let bad := Lists.Error.builtinType .len (.scalar (.int 9))
+  let check := fun lhs rhs (want : Except Lists.Error Lists.Value) trace =>
+    let expression := Expr.scalarOp (.binary .mul) [lhs, rhs]
+    let runOne := fun code => run program (.seq setup code) start
+    let finish := fun (s : Lists.State) observedValue => observed s trace && decide (
+      s.iterators = start.iterators ∧ s.reports = start.reports ∧ s.slots target = start.slots target ∧ s.slots alias = start.slots alias ∧
+        (s.bindingValue target).toOption = some observedValue ∧ (s.bindingValue alias).toOption = some held ∧
+        (s.bindingValue scratch).toOption = some held)
+    match runOne (.assignExpr target expression), runOne (lower expression target 5).code, want with
+    | .ok .next direct, .ok .next staged, .ok value =>
+      direct.heap == staged.heap && finish direct value && finish staged value
+    | .error e direct, .error f staged, .error expected =>
+      e == expected && f == expected && direct.heap == staged.heap && finish direct held && finish staged held
+    | _, _, _ => false
+  let repeated := Lists.Value.bytes (octets ++ octets)
+  check (note 1 bytes) (note 2 (integer 2)) (.ok repeated) [1, 2] &&
+    check (note 1 (integer 2)) (note 2 bytes) (.ok repeated) [1, 2] &&
+    check (note 1 huge) (note 2 empty) (.ok (.bytes #[])) [1, 2] &&
+    check (note 1 bytes) (note 2 huge) (.error (.repeatCountOutOfRange 2147483648)) [1, 2] &&
+    check (note 1 (integer 13108)) (note 2 bytes) (.error (.sequenceSizeLimit 65540)) [1, 2] &&
+    check (length (note 1 (integer 9))) (note 2 empty) (.error bad) [1] &&
+    check (note 1 huge) (length (note 2 (integer 9))) (.error bad) [1, 2]
+
 end Silmaril.Languages.Starlark.Functions.Lowering
