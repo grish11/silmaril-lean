@@ -64,7 +64,10 @@ inductive FactRef where
   a leaf uses it only to prove `F` from a further usable fact for `H`. Under
   `prepareProofWith` it is also `F` for a named `<n>l. SUFFICES F`, and the sequent
   for a named `<n>l. SUFFICES ASSUME H₁, …, Hₖ PROVE F`, with the same scope; there
-  `<n>l` also cites it, in the step's proof only. -/
+  `<n>l` also cites it, in the step's proof only. Under `prepare` it is also
+  `\A x \in S : P` for a named `<n>l. SUFFICES ASSUME NEW x \in S PROVE P`, with the same scope,
+  where `<n>l` cites it in the step's proof and denotes nothing usable after it
+  (`Diagnostic.vacuousStepCitation`). -/
   | sufficient (unit : Nat)
   /-- The domain formula `x \in S` of `NEW x \in S` in the `SUFFICES` step
   whose formula is projected unit `unit`, or of the `TAKE x \in S` step whose
@@ -197,7 +200,8 @@ inductive FormulaProof where
   `P` at `e`. -/
   | witness (membership : Proposition) (domain : FormulaProof) (shape : LeafViews)
       (instantiated : Proposition) (rest : FormulaProof)
-  /-- `SUFFICES ASSUME NEW x \in S PROVE P` with projected unit `unit`.
+  /-- `SUFFICES ASSUME NEW x \in S PROVE P` with projected unit `unit`, unnamed or named
+  (the name changes only which citations resolve, not the obligations).
   `justification` proves the current goal with `sufficient`, which is
   `\A x \in S : P`, as a further hypothesis. The rest of the block proves
   `reduced`, which is `P` with a fresh constant for `x`, with `membership`, the
@@ -683,6 +687,11 @@ inductive Diagnostic where
   /-- `DEF` must name a source operator definition declared before the citing theorem. -/
   | definitionNotInScope (unit : Nat) (name : Surface.Ident)
   | stepNotInScope (unit level : Nat) (label : Surface.Ident)
+  /-- The name `<level>label` of a named `SUFFICES ASSUME NEW x \in S PROVE P`, cited, `USE`d or
+  hidden after the step. Pinned tlapm reads it there as `TRUE`, the conjunction of the step's
+  ordinary assumptions, of which there are none. The front end has no fact for it and refuses the
+  name rather than reading it as the domain formula. -/
+  | vacuousStepCitation (unit level : Nat) (label : Surface.Ident)
   /-- A label outside the body of a top-level identifier operator definition, or
   inside `LET`, `LAMBDA`, `EXCEPT` or an argument of an action or temporal operator. -/
   | unsupportedLabel (unit : Nat) (label : Surface.Ident)
@@ -701,8 +710,9 @@ inductive Diagnostic where
   /-- An unnamed `WITNESS e \in S` for a current goal written `\E x \in S : P`,
   with one bound identifier, is the only admitted `WITNESS` step. -/
   | unsupportedWitness (unit : Nat)
-  /-- An unnamed `SUFFICES ASSUME NEW x \in S PROVE P`, with one bounded
-  `NEW` constant and no other hypothesis, is the only admitted `SUFFICES` step. -/
+  /-- `SUFFICES ASSUME NEW x \in S PROVE P`, unnamed or named, with one bounded
+  `NEW` constant and no other hypothesis, is the only admitted `SUFFICES` step
+  (`prepareProofWith` admits more, but not the named `NEW` step). -/
   | unsupportedSuffices (unit : Nat)
   /-- An unnamed `TAKE x \in S`, with one bounded identifier, on a current goal
   written `\A y \in T : P`, with one bound identifier, is the only admitted
@@ -744,6 +754,9 @@ private inductive ProofPlan where
   units of `\A x \in S : P`, of the domain formula and of the reduced goal, the
   step's proof and the rest of the block. -/
   | suffices (sufficient membership reduced : Nat) (proof rest : ProofPlan)
+  /-- A named `SUFFICES ASSUME NEW x \in S PROVE P` step `name`, with the projected units of
+  `suffices`. Only the projection for `prepare` produces it. -/
+  | namedSuffices (name : StepName) (sufficient membership reduced : Nat) (proof rest : ProofPlan)
   /-- An unnamed `TAKE x \in S` step with the projected units of the domain
   formula and of the reduced goal, and the rest of the block. -/
   | take (membership reduced : Nat) (rest : ProofPlan)
@@ -1182,6 +1195,26 @@ private def projectSteps (rewrite : Expr → Except Diagnostic Expr) (wrap : Exp
         withProof rest
     return (withRest, .namedSufficesFormula ⟨level, label⟩ index plan tail)
   | ⟨⟨.explicit stepLevel, some label⟩,
+      .suffices statement@(.assumeProve .plain [.newBoundConstant _ _] .plain _) proof⟩ :: rest =>
+    -- Only `prepare` projects a named `SUFFICES ASSUME NEW x \in S PROVE P` with one bounded
+    -- `NEW` and no other assumption. A profile's steps declare no constants, so
+    -- `prepareProofWith` refuses it, as before.
+    if profiled then throw (.unsupportedSuffices unit)
+    unless stepLevel == level do throw (.unsupportedProof unit)
+    if labels.contains label then
+      throw (.duplicateStepLabel unit level label)
+    -- TLA+2 §§7.4.4, 7.6.2: the units, the step's proof and the rest of the block are those of
+    -- the unnamed step, with `x` declared only in the rest of the block. The name is in scope
+    -- in both parts; `resolveProof` gives it its meaning on each side.
+    let index := projected.size
+    let (units, reduced, inner) ← sufficesUnits unit index rewrite wrap statement
+    let (withProof, plan) ←
+      projectProof rewrite wrap unit profiled goal (projected ++ units.toArray) proof
+    let (withRest, tail) ← projectSteps rewrite inner unit profiled level qedLabel qed reduced
+      (label :: labels) withProof rest
+    return (withRest,
+      .namedSuffices ⟨level, label⟩ (index + 1) (index + 2) (index + 3) plan tail)
+  | ⟨⟨.explicit stepLevel, some label⟩,
       .suffices (.assumeProve .plain hypotheses .plain conclusion) proof⟩ :: rest => do
     -- Only `prepareProofWith` projects a named `SUFFICES ASSUME H₁, …, Hₖ PROVE F` whose
     -- assumptions are ordinary formulas (`profiled`); `prepare` and `prepareLeafWith` refuse it,
@@ -1463,6 +1496,13 @@ private structure Names where
   /-- The projected unit of the owning statement's goal, the citation view of
   an instance citation. -/
   goal : Nat := 0
+  /-- Named `SUFFICES ASSUME NEW x \in S PROVE P` steps whose proof contains this point. Their
+  name cites `\A x \in S : P` (through `cases`), which is also usable uncited, and `HIDE` cannot
+  name it: pinned tlapm rejects hiding it unless a `USE` made it usable. -/
+  sealed : List StepName := []
+  /-- Named `SUFFICES ASSUME NEW x \in S PROVE P` steps after which this point comes, in their
+  block or a block nested in it. There the name denotes `TRUE` (`vacuousStepCitation`). -/
+  vacuous : List StepName := []
 
 /-- Resolve a fact name used in `BY`, `USE` or `HIDE`. Formulas, selectors and
 `MODULE` names are outside the profile. Names are read by `LeafScope.Name.ofCitation`,
@@ -1483,10 +1523,11 @@ private def Names.fact (names : Names) (citation : Citation) : Except Diagnostic
     | .ambiguous => throw (.duplicateHypothesisLabel names.unit label)
   | some (.step citedLevel label) =>
     let cited : StepName := ⟨citedLevel, label⟩
-    match names.cases.lookup cited, names.visible.lookup cited with
-    | some fact, _ => pure fact
-    | none, some index => pure (.step cited, index, [])
-    | none, none => throw (.stepNotInScope names.unit citedLevel label)
+    if names.vacuous.contains cited then throw (.vacuousStepCitation names.unit citedLevel label)
+    else match names.cases.lookup cited, names.visible.lookup cited with
+      | some fact, _ => pure fact
+      | none, some index => pure (.step cited, index, [])
+      | none, none => throw (.stepNotInScope names.unit citedLevel label)
   | some (.qualified ..) | none => throw (.unsupportedCitation names.unit)
 
 /-- Resolve a fact name cited by a `BY` leaf. Besides the names of `Names.fact`,
@@ -1565,6 +1606,11 @@ private def Scope.apply (scope : Scope) (names : Names) (directive : Directive) 
   | .hide _ =>
     -- SANY accepts only theorem, assumption and step names as hidden facts.
     if facts.any (fun fact => fact.1 matches .hypothesis _) then
+      throw (.unsupportedCitation names.unit)
+    -- A named `SUFFICES ASSUME NEW` step's own name in its proof (`Names.sealed`).
+    if citations.facts.any fun citation => match LeafScope.Name.ofCitation citation with
+        | some (.step level label) => names.sealed.contains ⟨level, label⟩
+        | _ => false then
       throw (.unsupportedCitation names.unit)
     return {
       facts := scope.facts.filter fun fact => !facts.any (·.1 == fact.1)
@@ -1658,6 +1704,30 @@ private def resolveProof (lowerGoal : Nat → Except Diagnostic Proposition)
     let justification ← resolveProof lowerGoal names views goal visible
       { scope with facts := scope.facts ++ [(.sufficient sufficient, sufficient, [])] } proof
     let tail ← resolveProof lowerGoal names views reduced visible
+      { scope with domains := scope.domains ++ [(.domain sufficient, membership, [])] } rest
+    return .suffices sufficientFormula justification domainFormula reducedGoal sufficient tail
+  | .namedSuffices name sufficient membership reduced proof rest => do
+    -- TLA+2 §§7.4.4, 7.6.2 and pinned tlapm (`tests/semantics/tla-named-suffices-new`): in the
+    -- step's proof `\A x \in S : P` is usable as for the unnamed step, except under `ONLY`,
+    -- and the step's name also cites it (tlapm's sequent `ASSUME NEW x \in S PROVE P`), there and
+    -- in the blocks nested in it; `HIDE` cannot name it. After the step, and in the blocks nested
+    -- there, the domain formula is a declaration domain, as for the unnamed step, and the name
+    -- denotes `TRUE`, the conjunction of no ordinary assumptions, which is refused
+    -- (`vacuousStepCitation`). Neither reaches the enclosing block. The result is the unnamed
+    -- step's `FormulaProof`, so the same certificate rule applies.
+    let sufficientFormula ← lowerGoal sufficient
+    let domainFormula ← lowerGoal membership
+    let reducedGoal ← lowerGoal reduced
+    let fact : CitedFact := (.sufficient sufficient, sufficient, [])
+    let citing := fun (visible : List (StepName × Nat)) =>
+      let inScope := names visible
+      { inScope with cases := (name, fact) :: inScope.cases, sealed := name :: inScope.sealed }
+    let justification ← resolveProof lowerGoal citing views goal visible
+      { scope with facts := scope.facts ++ [fact] } proof
+    let after := fun (visible : List (StepName × Nat)) =>
+      let inScope := names visible
+      { inScope with vacuous := name :: inScope.vacuous }
+    let tail ← resolveProof lowerGoal after views reduced visible
       { scope with domains := scope.domains ++ [(.domain sufficient, membership, [])] } rest
     return .suffices sufficientFormula justification domainFormula reducedGoal sufficient tail
   | .take membership reduced rest => do
@@ -1801,7 +1871,8 @@ private def prepareProjected (source : String) (maxDepth : Nat) (instances : Boo
   for plan in plans do
     for (unit, directive) in pending.takeWhile (·.1 < plan.unit) do
       moduleScope ←
-        moduleScope.apply ⟨unit, none, [], known, definitionsBefore unit, [], [], [], 0⟩ directive
+        moduleScope.apply
+          ⟨unit, none, [], known, definitionsBefore unit, [], [], [], 0, [], []⟩ directive
     pending := pending.dropWhile (·.1 < plan.unit)
     if let some name := plan.name then
       if !plan.hypotheses.isEmpty &&
@@ -1828,7 +1899,8 @@ private def prepareProjected (source : String) (maxDepth : Nat) (instances : Boo
   -- Directives after the last statement affect nothing, but their names must resolve.
   for (unit, directive) in pending do
     moduleScope ←
-      moduleScope.apply ⟨unit, none, [], known, definitionsBefore unit, [], [], [], 0⟩ directive
+      moduleScope.apply
+        ⟨unit, none, [], known, definitionsBefore unit, [], [], [], 0, [], []⟩ directive
   return (⟨assumptions.reverse, theorems.reverse⟩,
     ⟨projected, plans.map fun plan => (plan.unit, plan.goal)⟩, declarations)
 
@@ -2096,7 +2168,7 @@ private def prepareTheoremWith {α β : Type} (profile : LoweringProfile α) (so
   let mut pending : List (Nat × Directive) := directives
   for plan in plans do
     for (unit, directive) in pending.takeWhile (·.1 < plan.unit) do
-      moduleScope ← (moduleScope.apply ⟨unit, none, [], known, [], [], [], [], 0⟩
+      moduleScope ← (moduleScope.apply ⟨unit, none, [], known, [], [], [], [], 0, [], []⟩
         directive).mapError .frontEnd
     pending := pending.dropWhile (·.1 < plan.unit)
     match plan.kind with

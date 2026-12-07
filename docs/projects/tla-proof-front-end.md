@@ -22,7 +22,7 @@ lists the outermost assertions before QED. Each assertion has its own
   hypotheses are outside this profile. `USE`, `HIDE`, labels in operator
   definitions and single label selections are admitted in the subset
   described below, as are unnamed `WITNESS` steps with one bounded witness
-  and unnamed `SUFFICES ASSUME NEW x \in S PROVE P` steps, unnamed
+  and `SUFFICES ASSUME NEW x \in S PROVE P` steps, unnamed or named, unnamed
   `SUFFICES F` steps for a formula `F`, unnamed
   `SUFFICES ASSUME H PROVE F` steps for formulas `H` and `F`, unnamed
   `TAKE x \in S` steps on a goal written `\A y \in S : P`, unnamed
@@ -508,10 +508,11 @@ any admitted form.
   `P` at `v`. This proves the assertion, and the justification certificate
   proves the goal. The axioms are still `propext`, `Classical.choice` and
   `Quot.sound`.
-- **Limits.** A named `SUFFICES`, an unbounded `NEW x`,
-  several `NEW` declarations, other hypotheses and `NEW VARIABLE` fail with
-  `unsupportedSuffices`. A goal that the assertion does not match exactly
-  stays unresolved, as do leaves with several usable facts and no rule.
+- **Limits.** A named step with anything but one bounded `NEW` (below), an
+  unbounded `NEW x`, several `NEW` declarations, other hypotheses and
+  `NEW VARIABLE` fail with `unsupportedSuffices`. A goal that the assertion
+  does not match exactly stays unresolved, as do leaves with several usable
+  facts and no rule.
 
 In `Positive`, `OBVIOUS` proves `\A x \in D : x \in D` from the usable
 assertion, and QED proves `x \in D` from the domain formula. `DomainGuard`
@@ -527,6 +528,66 @@ THEOREM Positive == \A x \in D : x \in D
 THEOREM DomainGuard == \A x \in D : x \in E
 <1> SUFFICES ASSUME NEW x \in D PROVE x \in E
   OBVIOUS
+<1> QED OBVIOUS
+====
+```
+
+### Named SUFFICES ASSUME NEW steps
+
+`prepare` also admits a named `<n>l. SUFFICES ASSUME NEW x \in S PROVE P`
+with one bounded `NEW` and no other assumption. Its label was audited against
+pinned tlapm `290e5f01` (accepted archive `9483aa49…`) on each side of the
+step separately, without reading it from the formula-assumption steps:
+`tests/semantics/tla-named-suffices-new/check.py` compares 21 sources.
+
+| Where | `x` | `<n>l` denotes | uncited | under `ONLY` | `HIDE <n>l` |
+|---|---|---|---|---|---|
+| step's proof, and blocks nested in it | not declared | the sequent `ASSUME NEW x \in S PROVE P` | usable | only if cited | rejected unless `USE`d first |
+| rest of the block, and blocks nested in it | declared, `NEW CONSTANT x \in S` | `TRUE` | — | domain kept | rejected unless `USE`d first |
+| after the enclosing block | `not found` | `not found` | — | — | — |
+
+So the label only adds a citation of the assertion in the step's proof; the
+obligations of both parts are the unnamed step's. In the rest of the block
+tlapm's `<n>l` is the conjunction of the step's ordinary assumptions, of which
+there are none (`assumed_facts` in `Proof.Gen.prove_assertion`): `TRUE`, not
+the domain formula, which stays a declaration.
+
+- **Scope.** The projection is the unnamed step's, and the label joins the
+  block's labels, so reusing it fails with `duplicateStepLabel` (tlapm accepts
+  a reused label and renames the later step; the front end keeps refusing it).
+  In the step's proof, and the blocks nested in it, `<n>l` cites the
+  assertion as `FactRef.sufficient`, which is also usable uncited and which
+  `ONLY` drops unless `<n>l` is cited. `HIDE <n>l` there fails with
+  `unsupportedCitation`, also after a `USE <n>l`, which tlapm accepts; a
+  `USE <n>l` changes nothing, since the assertion is already usable. After
+  the step, and in the blocks nested there, every citation, `USE` or `HIDE` of
+  `<n>l` fails with `vacuousStepCitation`: the front end has no fact for
+  `TRUE` and does not read the name as the domain formula. After the
+  enclosing block `<n>l` fails with `stepNotInScope` and `x` with
+  `unknownName`.
+- **Rule.** The step resolves to the unnamed step's `FormulaProof.suffices`,
+  so `ExactCertificate.suffices`, with its `freshIn` and `instantiatesAt`
+  checks, certifies it unchanged. There is no new rule, certificate or axiom.
+- **Limits.** The lowering profiles keep refusing the named step:
+  `prepareProofWith` fails with `unsupportedSuffices`, since a profile's steps
+  declare no constants (and the integer profile has no quantifiers for the
+  assertion). Every refusal above rejects a source tlapm accepts or one it
+  rejects; none certifies a leaf tlapm would not see.
+
+`namedNewSteps` in `ProofFrontEnd/Examples.lean` certifies cited, uncited and
+nested justifications, a renamed binder (`NEW z` for a goal bound by `x`, with
+`x` bound again inside `P`), the domain under `ONLY` in the rest of the block
+and a nested `<2>s`. It refuses to certify `ONLY` without `<n>l`, another
+domain, another reduced goal and a missing justification, and rejects each
+leakage and capture case above.
+
+```tla
+---- MODULE NamedSuffices ----
+CONSTANT D
+THEOREM Binder == \A x \in D : \E y \in D : y \in D
+<1>s. SUFFICES ASSUME NEW z \in D PROVE \E x \in D : x \in D
+  BY ONLY <1>s
+<1> WITNESS z \in D
 <1> QED OBVIOUS
 ====
 ```
