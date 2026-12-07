@@ -4095,6 +4095,13 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
       | .defined error => ModuleFailure.raised (.runtime error)
       | _ => .unsupported
     (⟨settled.map (fun _ => none), [], none⟩, context.heap)
+  | .proxyMembership plan =>
+    let result := match ProxyMembership.test context.heap (readRangeArgument space context) plan with
+      | .ok true => .ok none
+      | .ok false => .error (.raised (.assertionError .empty))
+      | .error (.defined error) => .error (.raised (.runtime error))
+      | .error _ => .error .unsupported
+    (⟨result, [], none⟩, context.heap)
   | .exceptionalTry plan =>
     let outcome := runExceptionalTry space plan context.heap
     (⟨outcome.completion.map (fun _ => none), [], some outcome.reached.moduleGlobals⟩, context.heap)

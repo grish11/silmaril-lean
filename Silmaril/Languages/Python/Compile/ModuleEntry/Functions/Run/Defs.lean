@@ -189,6 +189,7 @@ inductive Instruction (scope : Scope) where
   | augAssign (name : String) (operator : Core.Closure.IntegerAugment) (right : Argument) (trackTuple : Bool := false)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | truthRaise (plan : TruthRaise.Plan scope)
+  | proxyMembership (test : ProxyMembership.Test scope)
   | tryCalls (plan : ExceptionalTry.Plan (TryStep scope))
   | assertCall (plan : CallAssertionPlan)
   | assertChainedMessage (test : CallAssertionPlan) (message : String)
@@ -569,6 +570,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .truthRaise plan :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.truthRaise plan :: instructions, blocks)
+  | .proxyMembership test :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.proxyMembership test :: instructions, blocks)
   | .tryCalls plan :: rest => do
     let lowered ← plan.mapM (lowerProtectedStep manifest)
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
@@ -2225,6 +2229,10 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .augAssign name op right trackTuple => ([], .calling (prepareAugmentedAssignment session name op right trackTuple) rest)
     | .truthRaise plan => ([], match TruthRaise.run session.heap (readModuleValue session) plan with
       | .ok () => .ready session rest
+      | .error failure => .finished session (operandFailure failure))
+    | .proxyMembership test => ([], match ProxyMembership.test session.heap (readModuleValue session) test with
+      | .ok true => .ready session rest
+      | .ok false => .finished session .assertionError
       | .error failure => .finished session (operandFailure failure))
     | .exceptionalTry plan =>
       let outcome := runExceptionalTry session plan

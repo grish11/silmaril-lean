@@ -2123,6 +2123,27 @@ actual namespaces the file is admitted, but stops at `classmethod`
 before any call. No builtins recipe, class suite, or general
 computed-callee profile is expanded.
 
+### Own namespace of the stock class dictionary view type
+
+A message-free assertion of literal text membership or nonmembership in
+`Receiver.__dict__.__class__.__dict__` reads `Receiver` once, from the
+reached module/frame namespace. The receiver must be a live linked class
+with the default metaclass. The stock `__dict__` descriptor produces a
+mapping view with exact type `mappingproxy`; the final membership test
+checks that type's **own** namespace, not the receiver's dictionary or
+inherited descriptors. This projection does not expose the temporary
+mapping views or allocate observable identity. It does not invoke user
+hooks. Unchecked receivers or metaclasses refuse, rather than returning a
+boolean or simulating an attribute error.
+
+The closed own-key set follows CPython 3.13.5
+[`PyDictProxy_Type`](https://github.com/python/cpython/blob/v3.13.5/Objects/descrobject.c).
+`check-python-proxy-membership.py` compares the entire set against that
+interpreter and replays every physical prefix of `testobject1.py`. Four
+actual stock recipes reach the assertion; the other three still stop at
+the missing class builder. Independent controls verify live aliases,
+negative membership, missing names, and the boundary at custom metaclasses.
+
 ### Named truth guard with a single raise
 
 `if not name: raise constructor(...)` can check a named module read and

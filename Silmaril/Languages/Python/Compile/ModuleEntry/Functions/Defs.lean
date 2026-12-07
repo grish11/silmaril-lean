@@ -30,6 +30,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Unpack.Def
 public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
 public import Silmaril.Languages.Python.Core.Closure.ClassMethod.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TruthRaise.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ProxyMembership.Defs
 
 /-! # Lower module function bindings and positional call sites
 
@@ -2287,6 +2288,7 @@ inductive Action (scope : Scope) where
       (operator : Core.Closure.IntegerAugment) (right : CallArgument scope)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | truthRaise (plan : TruthRaise.Plan scope)
+  | proxyMembership (test : ProxyMembership.Test scope)
   | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.ProtectedStep scope))
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
   | assertChainedMessage (test : CallAssertion.Plan (CallArgument scope) (CallValue scope)) (message : Name)
@@ -2461,6 +2463,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : TruthRaise.Translation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.truthRaise plan :: tail)
+  | proxyMembership {index statement rest test tail}
+      (checked : ProxyMembership.Translation tree.scope statement test)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.proxyMembership test :: tail)
   | tryCalls {index statement rest plan tail}
       (checked : ExceptionalTry.CallTranslation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
@@ -3338,6 +3344,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
     else match lowerStatements tree.scope [statement] with
     | .error error =>
+      if let some checked := ProxyMembership.check? tree.scope statement then
+        let tail ← lowerPlan tree index rest receivers
+        return ⟨.proxyMembership checked.val :: tail.val, .proxyMembership checked.property tail.property⟩
       let some checked := TruthRaise.check? tree.scope statement | throw (.scalar error)
       let tail ← lowerPlan tree index rest receivers
       return ⟨.truthRaise checked.val :: tail.val, .truthRaise checked.property tail.property⟩
