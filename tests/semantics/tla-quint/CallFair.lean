@@ -2,6 +2,9 @@ module
 
 import Silmaril.Logic.Temporal.TLA.Thms
 import Silmaril.Logic.Temporal.TLA.Import.Defs
+import Silmaril.Logic.Temporal.TLA.Elaborator.Thms
+-- The kernel reduces the native elaborator on the exported trees.
+import all Silmaril.Logic.Temporal.TLA.Elaborator.Defs
 import Silmaril.Logic.Temporal.TLA.PassReference.Spec.Quote
 import Silmaril.Logic.Temporal.TLA.PassReference.Quint.Defs
 import Silmaril.Logic.Temporal.TLA.PassReference.FairApply.Thms
@@ -59,10 +62,15 @@ q_step == step                                            \* unit 9
   reads these bytes as exactly the trees of the admitted infix shape
   `Init /\ [][Next]_sub /\ F`, so the unchanged `SpecCallFair` certificate
   applies without any adaptation.
-* **Native importer.** `Import.importTemporal` rejects this export: the native
-  elaborator does not admit parameterized definitions (`#guard` below). The
-  certified pipeline (resolver and compiled `lowerFormula`) is the one that
-  reads it.
+* **Native importer.** `Import.importTemporal` reads this export: the native
+  elaborator admits same-module, nonrecursive, first-order definitions and
+  elaborates each exact-arity call with constant or state-level actuals
+  (`#guard` below). `native_fair_map_iff` and `native_strong_map_iff`: the
+  kernel reduces the native elaborator on the exported trees, and its `fair`
+  and `strong` hold on a typed behavior read as integer valuations exactly when
+  the typed reference holds. `native_fair_iff_certified` and
+  `native_strong_iff_certified` then equate the native and certified formulas
+  on the corresponding encodings.
 * **Kernel.** `fair_certified`, `strong_certified`: the kernel decides the
   certificate checks on the quoted inputs. `fair_map_iff`, `strong_map_iff`:
   on encoded behaviors the certified formulas hold exactly when the typed
@@ -74,7 +82,9 @@ q_step == step                                            \* unit 9
   stuttering violation of `fair` under `INIT q_init NEXT q_step`, matching
   `stuck_safe_not_fair`. TLC is not used by the proofs.
 * **Not proved.** The parser, the resolver, the level check, the compiled
-  lowering and the Quint exporter are validated on this output only.
+  lowering and the Quint exporter are validated on this output only. The
+  native theorems are about the exported trees; the `#guard` links them to
+  the bytes through the compiled parser.
 -/
 
 open Silmaril.Logic.Temporal.TLA
@@ -141,21 +151,33 @@ private def strongTree : Expr := bin "/\\" safetyTree (.fairness .strong pair mo
 private def defn (name : String) (parameters : List String) (body : Expr) : ModuleUnit :=
   .definition (.operator .ordinary (.ident name (parameters.map (.ident · 0))) body)
 
--- The parser reads the exported definitions as exactly these trees: the exporter's
+/-- The exported module as trees, all ten units in order. -/
+private def exportTrees : Surface.Module where
+  name := "CallFair"
+  extendsModules := ["Integers", "Sequences", "FiniteSets", "TLC", "Apalache", "Variants"]
+  units := [.variables ["x"], .variables ["y"],
+    defn "start" ["a_17", "b_17"] startTree, defn "move" ["u_34", "v_34"] moveTree,
+    defn "init" [] (bin "/\\" (bin "=" (ref "x") (lit 0)) (bin "=" (ref "y") (lit 0))),
+    defn "step" [] move01, defn "fair" [] fairTree, defn "strong" [] strongTree,
+    defn "q_init" [] (ref "init"), defn "q_step" [] (ref "step")]
+
+-- The parser reads the whole export as exactly these trees: the exporter's
 -- parentheses, `[]([A]_(e))` and `WF_(e)` give the admitted infix shape.
 #guard match Surface.Parser.parseModule text with
-  | .ok parsed => SurfaceSExp.encodeModuleText { parsed with units := parsed.units.drop 2 } ==
-      SurfaceSExp.encodeModuleText { parsed with units := [
-        defn "start" ["a_17", "b_17"] startTree, defn "move" ["u_34", "v_34"] moveTree,
-        defn "init" [] (bin "/\\" (bin "=" (ref "x") (lit 0)) (bin "=" (ref "y") (lit 0))),
-        defn "step" [] move01, defn "fair" [] fairTree, defn "strong" [] strongTree,
-        defn "q_init" [] (ref "init"), defn "q_step" [] (ref "step")] }
+  | .ok parsed => SurfaceSExp.encodeModuleText parsed == SurfaceSExp.encodeModuleText exportTrees
   | .error _ => false
 
--- The native importer does not read this export: its elaborator rejects
--- parameterized definitions, so `fair` is reached only through the certified pipeline.
-#guard (Import.importTemporal (Import.Profile.quintApalache0624 [("x", .int), ("y", .int)]).signature
-  (Import.Profile.quintApalache0624 [("x", .int), ("y", .int)]).libraries "fair" text).isOk == false
+private def nativeProfile : Import.Profile := Import.Profile.quintApalache0624 [("x", .int), ("y", .int)]
+
+-- The native importer reads the exported bytes: both specifications are conjunctions
+-- of `start(0, 0)`, `[][move(0, 1)]_<<x, y>>` and one fairness clause, and `q_init`
+-- and `q_step` import as a state predicate and a step.
+#guard match Import.importTemporal nativeProfile.signature nativeProfile.libraries "fair" text,
+    Import.importTemporal nativeProfile.signature nativeProfile.libraries "strong" text with
+  | .ok (.conj (.conj (.state _) (.alwaysBracket _ _)) (.weakFair _ _)),
+    .ok (.conj (.conj (.state _) (.alwaysBracket _ _)) (.strongFair _ _)) => true
+  | _, _ => false
+#guard (Import.importModule nativeProfile text).isOk
 
 /-! ## Compiled controls -/
 
@@ -443,6 +465,144 @@ theorem stuck_safe_not_fair (distinct : Function.Injective I.data.numeral) :
 
 end Meaning
 
+/-! ## The native import against the typed reference and the certificate -/
+
+section Native
+
+open Elaborator (Observation TemporalFormula)
+
+private abbrev Γ := nativeProfile.signature.scope
+
+/-- The native elaborator's temporal operator `name` on the exported trees. -/
+private def native (name : String) : Except Elaborator.Diagnostic (TemporalFormula Γ) :=
+  (Elaborator.elaborate nativeProfile.libraries nativeProfile.signature exportTrees).bind
+    (·.temporalFormula name)
+
+private def xName : Γ.flex .int := ⟨"x", rfl⟩
+private def yName : Γ.flex .int := ⟨"y", rfl⟩
+private def xOf (s : Kernel.State Γ) : Int := s .int xName
+private def yOf (s : Kernel.State Γ) : Int := s .int yName
+
+/-- The meaning of `start(0, 0)`. -/
+private def StartsAt00 (p : Kernel.StatePredicate Γ) : Prop := ∀ ρ s, p.holds ρ s ↔ xOf s = 0 ∧ yOf s = 0
+/-- The meaning of `move(0, 1)`. -/
+private def Moves01 (a : Kernel.StepPredicate Γ) : Prop :=
+  ∀ ρ s t, a.holds ρ (s, t) ↔ (xOf s = 0 ∧ xOf t = 1) ∧ yOf t = yOf s
+/-- The meaning of `<<x, y>>`. -/
+private def ObservesXY (o : Observation Γ) : Prop := ∀ ρ s, o ρ s = [.inl (xOf s), .inl (yOf s)]
+
+/-- **The native elaboration of the export, by kernel reduction.** Each call
+means its callee's body with the actuals bound: `start(0, 0)` is `x = 0 /\ y = 0`,
+and both occurrences of `move(0, 1)` are `x = 0 /\ x' = 1 /\ y' = y`. -/
+theorem native_shapes :
+    (∃ p a o b e, native "fair" = .ok (.conj (.conj (.state p) (.alwaysBracket a o)) (.weakFair b e)) ∧
+      StartsAt00 p ∧ Moves01 a ∧ ObservesXY o ∧ Moves01 b ∧ ObservesXY e) ∧
+    (∃ p a o b e, native "strong" = .ok (.conj (.conj (.state p) (.alwaysBracket a o)) (.strongFair b e)) ∧
+      StartsAt00 p ∧ Moves01 a ∧ ObservesXY o ∧ Moves01 b ∧ ObservesXY e) :=
+  ⟨⟨_, _, _, _, _, rfl, fun _ _ => Iff.rfl, fun _ _ _ => Iff.rfl, fun _ _ => rfl, fun _ _ _ => Iff.rfl,
+      fun _ _ => rfl⟩,
+    ⟨_, _, _, _, _, rfl, fun _ _ => Iff.rfl, fun _ _ _ => Iff.rfl, fun _ _ => rfl, fun _ _ _ => Iff.rfl,
+      fun _ _ => rfl⟩⟩
+
+/-- A typed state as the native valuation whose `x` and `y` are its components. -/
+def nativeState (p : Nat × Nat) : Kernel.State Γ
+  | .int, name => show Int from if name.val = "y" then p.2 else p.1
+  | .bool, _ => show Bool from false
+
+private theorem x_nativeState (p : Nat × Nat) : xOf (nativeState p) = p.1 := by
+  simp [xOf, nativeState, xName]
+private theorem y_nativeState (p : Nat × Nat) : yOf (nativeState p) = p.2 := by
+  simp [yOf, nativeState, yName]
+
+variable {a : Kernel.StepPredicate Γ} {o : Observation Γ} (ρ : Kernel.RigidEnv Γ)
+
+private theorem move_native (ha : Moves01 a) (p q : Nat × Nat) :
+    a.toAction ρ (nativeState p) (nativeState q) ↔ Move 0 1 p q := by
+  change a.holds ρ (nativeState p, nativeState q) ↔ _
+  rw [ha]
+  simp only [x_nativeState, y_nativeState, Move]
+  omega
+
+private theorem observe_native (ho : ObservesXY o) (p q : Nat × Nat) :
+    o ρ (nativeState q) = o ρ (nativeState p) ↔ q = p := by
+  rw [ho, ho]
+  simp only [x_nativeState, y_nativeState, List.cons.injEq, Sum.inl.injEq, and_true, Prod.ext_iff]
+  omega
+
+private theorem angle_native (ha : Moves01 a) (ho : ObservesXY o) (p q : Nat × Nat) :
+    (a.toAction ρ).angle (o ρ) (nativeState p) (nativeState q) ↔ Action.angle (Move 0 1) id p q := by
+  simp only [Action.angle, Action.unchanged, Action.prime, Action.current, id, move_native ρ ha,
+    observe_native ρ ho]
+
+/-- Native `ENABLED` ranges over every integer valuation; the reference witness is `(1, y)`. -/
+private theorem enabled_native (ha : Moves01 a) (ho : ObservesXY o) (p : Nat × Nat) :
+    ((a.toAction ρ).angle (o ρ)).enabled (nativeState p) ↔ (Action.angle (Move 0 1) id).enabled p := by
+  constructor
+  · rintro ⟨t, step, _⟩
+    have hx : p.1 = 0 := by
+      have := ((ha ρ _ _).mp step).1.1
+      rw [x_nativeState] at this
+      omega
+    refine ⟨(1, p.2), ⟨hx, rfl, rfl⟩, ?_⟩
+    simp only [Action.unchanged, Action.prime, Action.current, id, Prod.ext_iff, hx]
+    omega
+  · rintro ⟨q, step⟩
+    exact ⟨nativeState q, (angle_native ρ ha ho p q).mpr step⟩
+
+private theorem safety_native {p : Kernel.StatePredicate Γ} (hp : StartsAt00 p) (ha : Moves01 a)
+    (ho : ObservesXY o) (τ : Behavior (Nat × Nat)) :
+    (p.holds ρ (τ.map nativeState 0) ∧ ((TemporalFormula.alwaysBracket a o).toFormula ρ).Sat (τ.map nativeState)) ↔
+      Safe.Sat τ := by
+  rw [TemporalFormula.sat_alwaysBracket, safe_sat_iff]
+  simp only [Behavior.map, hp ρ, x_nativeState, y_nativeState, move_native ρ ha, observe_native ρ ho, Start,
+    Int.natCast_eq_zero]
+
+/-- **The native `fair` against the typed reference.** On a typed behavior read
+as integer valuations, the natively imported `fair` holds exactly when the
+behavior satisfies `Start(0, 0) /\ [][Move(0, 1)]_id /\ WF_id(Move(0, 1))`. -/
+theorem native_fair_map_iff : ∃ F, native "fair" = .ok F ∧ ∀ τ : Behavior (Nat × Nat),
+    (F.toFormula nativeProfile.signature.noRigid).Sat (τ.map nativeState) ↔
+      Safe.Sat τ ∧ (Formula.weakFair (Move 0 1) id).Sat τ := by
+  obtain ⟨⟨p, a, o, b, e, eq, hp, ha, ho, hb, he⟩, -⟩ := native_shapes
+  refine ⟨_, eq, fun τ => ?_⟩
+  rw [← safety_native _ hp ha ho τ]
+  refine and_congr Iff.rfl ((TemporalFormula.sat_weakFair b e _ _).trans ?_)
+  rw [Formula.Sat, Formula.holds_weakFair]
+  simp only [Behavior.map, enabled_native _ hb he, angle_native _ hb he, Nat.zero_le, true_and, true_implies]
+
+/-- The same for the natively imported `strong` and `SF_id(Move(0, 1))`. -/
+theorem native_strong_map_iff : ∃ F, native "strong" = .ok F ∧ ∀ τ : Behavior (Nat × Nat),
+    (F.toFormula nativeProfile.signature.noRigid).Sat (τ.map nativeState) ↔
+      Safe.Sat τ ∧ (Formula.strongFair (Move 0 1) id).Sat τ := by
+  obtain ⟨-, ⟨p, a, o, b, e, eq, hp, ha, ho, hb, he⟩⟩ := native_shapes
+  refine ⟨_, eq, fun τ => ?_⟩
+  rw [← safety_native _ hp ha ho τ]
+  refine and_congr Iff.rfl ((TemporalFormula.sat_strongFair b e _ _).trans ?_)
+  rw [Formula.Sat, Formula.holds_strongFair]
+  simp only [Behavior.map, enabled_native _ hb he, angle_native _ hb he, Nat.zero_le, true_implies]
+
+variable {V : Type} {I : DataElab.Temporal.Interpretation V noPrimitives} (rigid : BindingId → V)
+
+/-- **Native and certified agree.** With distinct numerals, on every typed
+behavior the natively imported `fair` holds on its integer reading exactly
+when the certified `fair` holds on its encoding. -/
+theorem native_fair_iff_certified (distinct : Function.Injective I.data.numeral) :
+    ∃ F, native "fair" = .ok F ∧ ∀ τ : Behavior (Nat × Nat),
+      (F.toFormula nativeProfile.signature.noRigid).Sat (τ.map nativeState) ↔
+        (fairForm.toFormula I rigid).Sat (τ.map (encode I)) := by
+  obtain ⟨F, eq, sat⟩ := native_fair_map_iff
+  exact ⟨F, eq, fun τ => (sat τ).trans (fair_map_iff rigid distinct τ).symm⟩
+
+/-- The same for `strong`. -/
+theorem native_strong_iff_certified (distinct : Function.Injective I.data.numeral) :
+    ∃ F, native "strong" = .ok F ∧ ∀ τ : Behavior (Nat × Nat),
+      (F.toFormula nativeProfile.signature.noRigid).Sat (τ.map nativeState) ↔
+        (strongForm.toFormula I rigid).Sat (τ.map (encode I)) := by
+  obtain ⟨F, eq, sat⟩ := native_strong_map_iff
+  exact ⟨F, eq, fun τ => (sat τ).trans (strong_map_iff rigid distinct τ).symm⟩
+
+end Native
+
 /-! ## Kernel controls -/
 
 /-- The input with its one clause edited. -/
@@ -471,6 +631,8 @@ run_cmd do
   for decl in [``CallFair.source_trees, ``CallFair.fair_certified, ``CallFair.strong_certified,
       ``CallFair.fair_parts, ``CallFair.parts_meanings, ``CallFair.fair_formula, ``CallFair.strong_formula,
       ``CallFair.fair_map_iff, ``CallFair.strong_map_iff, ``CallFair.stuck_safe_not_fair,
+      ``CallFair.native_shapes, ``CallFair.native_fair_map_iff, ``CallFair.native_strong_map_iff,
+      ``CallFair.native_fair_iff_certified, ``CallFair.native_strong_iff_certified,
       ``PassReference.SpecCallFairInput.certifies_toFormula, ``PassReference.CertifiedSpecCallFair.sat_iff] do
     for ax in ← collectAxioms decl do
       unless allowed.contains ax do

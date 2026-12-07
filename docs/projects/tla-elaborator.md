@@ -26,7 +26,8 @@ module, select a nullary operator by its case-sensitive name.
 |---|---|
 | `VARIABLE` groups | All and only declared names need a caller-supplied `Int` or `Bool` sort. State coordinates range over the full Lean carrier. |
 | Nullary identifier definitions, including `LOCAL` and aliases | Each body sees only preceding declarations and the resolved standard environment. `LOCAL` names can be selected inside this same module. Bodies may have scalar results, and selected predicates must have Boolean results. |
-| Scalar literals and references | Natural numerals denote integers. `TRUE` and `FALSE` are built-in Boolean names. A variable, bound name, or previously defined nullary operator is referenced without arguments or selectors. |
+| First-order identifier definitions `F(p, q) == body` | See [first-order definitions](#first-order-definitions). |
+| Scalar literals and references | Natural numerals denote integers. `TRUE` and `FALSE` are built-in Boolean names. A variable, bound name, parameter, or previously defined nullary operator is referenced without arguments or selectors. A previously defined first-order operator is called with exactly its arity. |
 | Scalar operators | `=` and `#` require matching sorts. Boolean negation, conjunction, disjunction, implication, equivalence and nonempty junction lists require Boolean operands. Integer unary minus, `+`, `-`, `*` and order comparisons require the `Integers` import. Infix synonyms of supported operators follow SANY. |
 | `IF … THEN … ELSE …` | The test is Boolean and branches have the same scalar sort. Both branches are checked, and all three subexpressions contribute to expression level. |
 | `e'` | `e` is at most state level. Priming reads the entire expression at the target and produces an action-level expression. Another prime on that result is rejected, including through aliases. |
@@ -35,13 +36,13 @@ module, select a nullary operator by its case-sensitive name.
 
 The checker visits every unit, including unused definitions. It reports
 conflicting names, including conflicts with built-ins and imported public
-names, and rejects arguments on nullary references. Definition-body errors
+names, rejects arguments on nullary references and checks call arity. Definition-body errors
 carry the enclosing definition name. The parser is responsible for producing
 lexically valid identifiers and the AST shapes in its grammar contract.
 
 Unsupported forms include `ASSUME`, `CONSTANT`, `RECURSIVE`, `INSTANCE`,
-submodules, proof units, parameterized and symbolic definitions, qualified and
-higher-order references, `LET`, strings, decimals, nonliteral or empty
+submodules, proof units, symbolic definitions, operator parameters, `LAMBDA`
+and operator actuals, action-level actuals, qualified references, `LET`, strings, decimals, nonliteral or empty
 quantifier domains, other quantifier forms, functions, first-class tuples,
 sequences and records. `EXCEPT`, `@`, `ENABLED` and `UNCHANGED` are also outside
 the source fragment.
@@ -51,6 +52,27 @@ the source fragment.
 omitted from the action is unconstrained at the target. Selecting a step
 predicate always returns its raw relation. Clients can construct a decidable
 bracket with `Kernel.Predicate.bracket` given their own observation.
+
+## First-order definitions
+
+`F(p1, ..., pn) == body` with `1 <= n <= 8` (`maxParameters`) distinct
+identifier parameters of arity zero is admitted. The definition and every call
+are checked as follows.
+
+| Rule | Check |
+|---|---|
+| Same module, nonrecursive | The body sees its parameters and the declarations before it. `F` is not in its own scope, so recursion and forward references are unknown names. Parameters are fresh against that scope and `F`, and are not visible after the body. |
+| Checked when declared | The body must elaborate with its parameters as fresh rigid names for some assignment of `Int` and `Bool`. An unused definition is therefore checked, not dropped. The error for the all-`Int` assignment is reported. |
+| Exact arity | A call `F(e1, ..., en)` supplies exactly `n` expression actuals. A bare `F`, a call with another arity and selecting `F` as an operator are `arityMismatch`. `LAMBDA` and operator actuals are rejected. |
+| Level | Each actual is a scalar of at most state level, elaborated at the call. An action-level actual is `actionArgument F`. The call's level is the body's level, so a prime on an action-level call is still `primeOfAction`. |
+| Meaning | The body is elaborated in its definition scope with each parameter bound to its actual's meaning. A primed parameter is the primed actual, so `bump(a) == a' = a + 1` makes `bump(x)` mean `x' = x + 1`. A body may also be a temporal formula or a tuple, as for nullary definitions. |
+| No capture | Nothing is substituted syntactically. A body's own binders and free names are resolved in its definition scope, so binders at the call cannot capture them. |
+
+Errors inside a call's body are wrapped in `inDefinition F`. Each call
+elaborates the body again, so the work grows with nested calls as with
+inlining. [Examples](../../Silmaril/Logic/Temporal/TLA/Elaborator/Examples.lean)
+check calls with constant and state actuals, a primed parameter, a capture
+control and each refusal by kernel reduction.
 
 ## Temporal definitions
 
