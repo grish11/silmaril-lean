@@ -2031,16 +2031,33 @@ by the model. No synthetic local, duplicate evaluation, or new namespace
 lookup is introduced.
 
 `scripts/check-python-captured-call-arithmetic.py --corpus /path/to/rigorous`
-replays the two factory definitions in unchanged
+replays the physical prefixes of unchanged
 `original/k-python/programs/testdecorator.py` (SHA-256
 `31d427c85ffb4bb9535c05a8c3d880257fa27f40a68cd09fe40671a533fa1012`).
-These are definition-prefix admissions, not decorator support. The later
-decorated definition still needs a checked module path that saves decorator
-values in source order, constructs the target (including definition-time
-defaults, if admitted), applies from bottom to top, and publishes only the
-last result. Neither an intermediate return nor a failure may replace the
-old binding. Supplied linked-call controls exercise real captured identity
-and ordered effects independently of this later path.
+The first four legal prefixes only publish the two factories. Lines 10 and
+11 apply both decorators; line 12 additionally calls the returned closure.
+
+### Ordered module decorator phases
+
+One or two name operands or nullary selectors are read in source order and
+saved by value. Only then is the checked module target constructed with its
+linked code and any admitted trailing integer defaults. The target has no
+incoming captures; linked children and returned wrappers may capture real
+cells. Applications use the saved values, innermost first, through the
+normal frame binder and executor. This does not re-read a decorator after a
+mutation or publish a temporary name. The final value need not be callable.
+On a failure, only explicit reached source writes survive; the definition
+itself performs no store. Ordinary and Finite share phase settlement but
+step the calls with their respective executors. Seeded records settled entry
+receipts and supports a subsequent checked nullary integer comparison on a
+live final function, including with frame-owned builtins.
+
+This is not general decorator dispatch: selector actuals, annotations,
+nonliteral defaults, class decorators, and arbitrary callable protocols are
+outside the profile. Each phase invocation has at most 128 linked executor
+steps. `scripts/check-python-decorated-definition.py --corpus /path/to/rigorous`
+separately exercises phase faults, old-binding visibility, selector effects,
+exact return transport, and definition-time literal defaults.
 
 ### Direct sole keyword collector
 

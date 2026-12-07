@@ -11,6 +11,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ListDispla
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.KeywordTuple.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.KeywordCollector.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ImmediateLambda.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.DecoratedDefinition.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.FixedKeywordCollector.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Generator.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LocalModules.Defs
@@ -2287,6 +2288,10 @@ inductive Action (scope : Scope) where
   | assertVarNames (receiver : Name) (reference : GlobalReference scope receiver) (needle : List UInt32)
   | assertCodeMetadata (field : CodeMetadata) (receiver : Name)
       (reference : GlobalReference scope receiver) (needle : List UInt32)
+  | decorate (name : Name) (reference : GlobalReference scope name) (child : ScopeTree)
+      (parameters : Core.Closure.Parameters (frameLayout child.scope)) (code : Code (frameLayout child.scope))
+      (saved : Option (Core.Closure.Call.PositionalDefaults parameters))
+      (decorators : List DecoratedDefinition.Operand)
   | define (name : Name) (reference : GlobalReference scope name) (child : ScopeTree)
       (parameters : Core.Closure.Parameters (frameLayout child.scope)) (code : Code (frameLayout child.scope))
       (keywordDefault : Option (Fin (frameLayout child.scope).locals × Int) := none)
@@ -2633,6 +2638,16 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       Translation tree index (.functionDef name declaration body [] none :: rest)
         (.define name reference child parameters (retainSavedDefinitionResult child.scope declaration body code)
           none true (some saved) :: tail)
+  | decorate {index name declaration body sources rest child reference parameters code saved decorators tail}
+      (found : tree.children[index]? = some child)
+      (located : child.scope.context.path = tree.scope.context.path ++ [index])
+      (functionScope : child.scope.context.kind = .function)
+      (operands : DecoratedDefinition.check? tree.scope sources = some decorators)
+      (signature : DecoratedDefinition.signature? child.scope declaration = some ⟨parameters, saved⟩)
+      (checked : Compile.Closure.Body.Translation child 0 body code)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (.functionDef name declaration body sources none :: rest)
+        (.decorate name reference child parameters code saved decorators :: tail)
   | define {index name declaration body rest child reference parameters code tail}
       (definition : DefinitionTranslation tree index declaration body child parameters code)
       (remaining : Translation tree (index + 1) rest tail) :
@@ -2777,6 +2792,26 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
               return ⟨.preparedClass plan :: tail.val, .classDefPrepared found located prepared reference tail.property⟩
       else throw (.functionScope path)
   | .classDef name .. :: _ => .error (.moduleClassProfile name)
+  | .functionDef name declaration body (first :: sources) none :: rest => do
+    let decoratorsSource := first :: sources
+    if operands : (DecoratedDefinition.check? tree.scope decoratorsSource).isSome then
+      let decorators := (DecoratedDefinition.check? tree.scope decoratorsSource).get operands
+      let path := tree.scope.context.path ++ [index]
+      match found : tree.children[index]? with
+      | none => throw (.functionScope path)
+      | some child =>
+        if located : child.scope.context.path = path ∧ child.scope.context.kind = .function then
+          let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+          match signature : DecoratedDefinition.signature? child.scope declaration with
+          | none => throw (.functionBody .parameterProfile)
+          | some ⟨parameters, saved⟩ =>
+            let code ← (Compile.Closure.Body.lowerBodyWith child true 0 body).mapError .functionBody
+            -- Either a selector or an application can rebind an arbitrary module name.
+            let tail ← lowerPlan tree (index + 1) rest (receivers.keep fun _ => false)
+            return ⟨.decorate name reference child parameters code.val saved decorators :: tail.val,
+              .decorate found located.1 located.2 (Option.some_get operands).symm signature code.property tail.property⟩
+        else throw (.functionScope path)
+    else throw (.scalar .statementProfile)
   | .functionDef name declaration body [] none :: rest => do
     let path := tree.scope.context.path ++ [index]
     match located : tree.children[index]? with
