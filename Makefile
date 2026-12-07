@@ -599,7 +599,8 @@ tla-acp-source-check:
 
 tla-import-check:
 	$(CHECK_GROUP_BUILD) +Silmaril.Logic.Temporal.TLA.Import.Defs +Silmaril.Logic.Temporal.TLA.Kernel.Thms +Silmaril.Logic.Temporal.TLA.Encoding.Thms +Silmaril.Logic.Temporal.TLA.Elaborator.Thms +Silmaril.ProofFormats.TLA.SurfaceSExp.Defs +Silmaril.Formats.Sqlite.Commit.Thms \
-		+Silmaril.Logic.Temporal.TLA.PassReference.Spec.Thms +Silmaril.Logic.Temporal.TLA.PassReference.Spec.Quote +Silmaril.Logic.Temporal.TLA.PassReference.Quint.Defs
+		+Silmaril.Logic.Temporal.TLA.PassReference.Spec.Thms +Silmaril.Logic.Temporal.TLA.PassReference.Spec.Quote +Silmaril.Logic.Temporal.TLA.PassReference.Quint.Defs \
+		+Silmaril.Logic.Temporal.TLA.PassReference.Fairness.Thms +Silmaril.Logic.Temporal.TLA.PassReference.Fairness.Quote
 	cd tests/semantics/tla-quint && sha256sum -c SHA256SUMS
 	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tests/semantics/tla-quint/Import.lean
 	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/semantics/tla-quint/Temporal.lean

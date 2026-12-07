@@ -15,6 +15,8 @@ fixtures:
   assignment, given that the definition expansion it relies on is sound.
 * `SpecInput.checkDefinition_denote`: the same for a module definition,
   expanding nested definitions up to the fuel.
+* `Input.checkObservation_denote`: the same for a compiled observation,
+  component by component.
 * `SpecInput.certifies_toFormula`: a compiled form the check accepts is, as a
   Core formula, exactly `safety` of the input's reference meanings of `Init`,
   `Next` and the subscript.
@@ -58,6 +60,15 @@ theorem SpecInput.checkDefinition_denote (input : SpecInput) (fuel : Nat) (id : 
     ∃ meaning, input.denoteDefinition I.data I.booleans rigid fuel id = some meaning ∧
       PredicateEvaluates I rigid p meaning :=
   Proofs.Logic.Temporal.TLA.PassReference.Spec.checkDefinition_denote I rigid input fuel id p checked
+
+theorem Input.checkObservation_denote (input : Input) (subscript : List (Site × Shape))
+    {observation : DataElab.Temporal.Observation signature}
+    (checked : input.checkObservation subscript observation = true) :
+    ∃ meanings, input.denoteObservation I.data I.booleans rigid subscript = some meanings ∧
+      ∀ witnesses s, observation.map (fun e => e.eval I rigid witnesses s s) =
+        meanings.map fun meaning => meaning s s :=
+  Proofs.Logic.Temporal.TLA.PassReference.Spec.checkObservation_denote I rigid input subscript observation
+    checked
 
 theorem SpecInput.certifies_toFormula {input : SpecInput} {form : DataElab.Temporal.Form signature}
     (certified : input.certifies form = true) :

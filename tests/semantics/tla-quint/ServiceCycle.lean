@@ -4,10 +4,13 @@ import all Silmaril.Logic.Temporal.TLA.Elaborator.Defs
 import all Silmaril.Logic.Temporal.TLA.Defs
 import Silmaril.Logic.Temporal.TLA.Elaborator.Thms
 import Silmaril.Logic.Temporal.TLA.Encoding.Thms
+import Silmaril.Logic.Temporal.TLA.Thms
 import Silmaril.Logic.Temporal.TLA.Import.Defs
 import Silmaril.Logic.Temporal.TLA.PassReference.Spec.Thms
 import Silmaril.Logic.Temporal.TLA.PassReference.Spec.Quote
 import Silmaril.Logic.Temporal.TLA.PassReference.Quint.Defs
+import Silmaril.Logic.Temporal.TLA.PassReference.Fairness.Thms
+import Silmaril.Logic.Temporal.TLA.PassReference.Fairness.Quote
 -- The kernel checks below evaluate the derived `DecidableEq` instances on names and sites.
 import all Silmaril.Logic.Temporal.TLA.Resolution.Names
 import Lean.Util.CollectAxioms
@@ -15,6 +18,7 @@ meta import Silmaril.Logic.Temporal.TLA.Import.Defs
 meta import Silmaril.ProofFormats.TLA.SurfaceSExp.Defs
 meta import Silmaril.Logic.Temporal.TLA.PassReference.Spec.Quote
 meta import Silmaril.Logic.Temporal.TLA.PassReference.Quint.Defs
+meta import Silmaril.Logic.Temporal.TLA.PassReference.Fairness.Quote
 meta import Lean
 
 open Silmaril.Logic.Temporal.TLA
@@ -355,6 +359,10 @@ private def edited (mutation : String) : TermElabM String := do
     | "none" => return text
     | "guard" => pure ("service == phase = 1 /\\ phase' := 3", "service == phase = 2 /\\ phase' := 3")
     | "endpoint" => pure ("safe == atStart /\\ []([step]_phase)", "safe == atStart /\\ []([service]_phase)")
+    | "action" => pure ("WF_phase(service)", "WF_phase(step)")
+    | "subscript" => pure ("WF_phase(service)", "WF_<<phase, phase>>(service)")
+    | "stutter" => pure ("service == phase = 1 /\\ phase' := 3", "service == phase = 0 /\\ phase' := 0")
+    | "atStart" => pure ("weak == safe /\\ WF_phase(service)", "weak == atStart /\\ WF_phase(service)")
     | _ => throwError "unknown mutation {mutation}"
   let result := text.replace old new
   if result == text then throwError "mutation {mutation} does not apply"
@@ -416,7 +424,7 @@ private def excerpt (body : String) : String := "---- MODULE Apalache ----\n" ++
 #guard withApalache apalacheId (excerpt "__x := __e == __x /= __e") == some false
 -- The pinned body at another identity: `:=` is not the admitted declaration.
 #guard withApalache "elsewhere/Apalache" (excerpt "__x := __e == __x = __e") == some false
--- `weak` and `strong` add fairness: lowered as before, no certificate.
+-- `weak` and `strong` add fairness: no safety certificate (the fairness certificate is below).
 #guard withApalache apalacheId (excerpt "__x := __e == __x = __e") 8 == some false
 #guard withApalache apalacheId (excerpt "__x := __e == __x = __e") 9 == some false
 
@@ -625,6 +633,393 @@ example : safeInput.certifies unobserved = false := by decide
 
 end ServiceCycleCertified
 
+/-! ## The compiled DataElab formulas of `weak` and `strong`, certified against their resolved input
+
+`weak == safe /\ WF_phase(service)` and `strong == safe /\ SF_phase(service)`
+go through the same resolver and compiled `lowerFormula` as `safe` above, then
+through the fairness certificate (`PassReference.Quint.lowerFairCertified`).
+The certificate reuses the safety certificate for `safe` unchanged, checks the
+fairness action against `service` and the fairness subscript against `phase`.
+
+* **Compiled**: the parser, `resolveWith .levelSyntax`, `lowerFormula` and the
+  check run on the exact bytes; `by_elab` quotes the input and the form.
+* **Kernel**: `decide` on the quoted terms; the embedded safety input is
+  `safeInput` itself and the selected bodies are units of `tree` (`rfl`).
+  The formulas are the reference `fairSpec` by `FairInput.certifies_toFormula`,
+  and on encoded `Phase` behaviors they agree with the typed reference
+  `Init /\ [][Next]_id /\ WF_id(Serve)` (resp. `SF_id(Serve)`) and with the
+  native `weak_behaviors` / `strong_behaviors`.
+
+Only this shape is certified; the parser, the resolver and the exporter stay
+outside the theorem, as for `safe`. -/
+
+namespace ServiceCycleFair
+
+open PassReference PassReference.Quote Resolution
+open DataElab hiding Diagnostic DiagnosticKind Unsupported
+open ServiceCycleBehaviors (Phase Next Serve)
+open ServiceCycleCertified
+
+meta section
+
+open Lean Elab Term
+
+/-- Parse, resolve and run the certified compiled fairness lowering of `unit`. -/
+private def certifiedFair (mutation : String) (unit : Nat) :
+    TermElabM ((checked : CheckedRegistry) ×
+      CertifiedFair checked signature (.declared ⟨"ServiceCycle", [.unit unit]⟩)) := do
+  let .ok module := Surface.Parser.parseModule (← ServiceCycleCertified.edited mutation)
+    | throwError "{mutation}: parse failed"
+  match Quint.lowerFairCertified signature "ServiceCycle" module unit with
+  | .error _ => throwError "{mutation}: resolution or lowering failed"
+  | .ok ⟨_, _, none⟩ => throwError "{mutation}: no certificate"
+  | .ok ⟨checked, _, some certificate⟩ => return ⟨checked, certificate⟩
+
+private def emitFairInput (mutation : String) (unit : Nat) : TermElabM Lean.Expr := do
+  quoteFairInput (← certifiedFair mutation unit).2.input
+
+private def emitFairForm (mutation : String) (unit : Nat) : TermElabM Lean.Expr := do
+  quoteFairForm (← certifiedFair mutation unit).2.formula.form
+
+/-- The certified form of `weak` with its fairness observation emptied. -/
+private def emitFairUnobserved : TermElabM Lean.Expr := do
+  let .binary op safe (.fairness _ p _) := (← certifiedFair "none" 8).2.formula.form
+    | throwError "unexpected form"
+  return node ``DataElab.Temporal.Form.binary #[toExpr op, ← quoteForm safe,
+    node ``DataElab.Temporal.Form.fairness #[quoteFairness .weak, ← quotePredicate p, ← quoteObservation []]]
+
+/-- Lower unit `unit` of the (edited) export through the fairness certificate:
+`some true` with a certificate, `some false` without, `none` if parsing,
+resolution or lowering fails. -/
+private def fairStatus (old new : String) (unit : Nat) : Option Bool := do
+  let .ok module := Surface.Parser.parseModule (ServiceCycleCertified.text.replace old new) | none
+  let .ok ⟨_, _, certificate⟩ := Quint.lowerFairCertified signature "ServiceCycle" module unit | none
+  return certificate.isSome
+
+end
+
+/-! ### Compiled controls -/
+
+-- The pinned `weak` and `strong` are certified.
+#guard fairStatus "" "" 8 == some true
+#guard fairStatus "" "" 9 == some true
+-- `safe` has no fairness conjunct; `q_step` is an action: no fairness certificate.
+#guard fairStatus "" "" 6 == some false
+-- The left conjunct must be a certified safety definition: `atStart` is not.
+#guard fairStatus "weak == safe /\\ WF_phase(service)" "weak == atStart /\\ WF_phase(service)" 8 ==
+  some false
+-- A second fairness conjunct is outside the shape.
+#guard fairStatus "strong == safe /\\ SF_phase(service)"
+  "strong == (safe /\\ WF_phase(service)) /\\ SF_phase(service)" 9 == some false
+-- Fairness of an inline action is outside the shape.
+#guard fairStatus "WF_phase(service)" "WF_phase(phase = 1 /\\ phase' := 3)" 8 == some false
+
+/-! ### Quoted compiled outputs -/
+
+private noncomputable def weakInput : FairInput := by_elab emitFairInput "none" 8
+private noncomputable def weakForm : DataElab.Temporal.Form noPrimitives := by_elab emitFairForm "none" 8
+private noncomputable def strongInput : FairInput := by_elab emitFairInput "none" 9
+private noncomputable def strongForm : DataElab.Temporal.Form noPrimitives := by_elab emitFairForm "none" 9
+private noncomputable def actionInput : FairInput := by_elab emitFairInput "action" 8
+private noncomputable def actionForm : DataElab.Temporal.Form noPrimitives := by_elab emitFairForm "action" 8
+private noncomputable def subscriptInput : FairInput := by_elab emitFairInput "subscript" 8
+private noncomputable def subscriptForm : DataElab.Temporal.Form noPrimitives :=
+  by_elab emitFairForm "subscript" 8
+private noncomputable def endpointInput : FairInput := by_elab emitFairInput "endpoint" 8
+private noncomputable def endpointForm : DataElab.Temporal.Form noPrimitives := by_elab emitFairForm "endpoint" 8
+private noncomputable def guardWeakInput : FairInput := by_elab emitFairInput "guard" 8
+private noncomputable def guardWeakForm : DataElab.Temporal.Form noPrimitives := by_elab emitFairForm "guard" 8
+private noncomputable def stutterInput : FairInput := by_elab emitFairInput "stutter" 8
+private noncomputable def stutterForm : DataElab.Temporal.Form noPrimitives := by_elab emitFairForm "stutter" 8
+private noncomputable def unobservedFair : DataElab.Temporal.Form noPrimitives := by_elab emitFairUnobserved
+
+private def root : ModuleId := "ServiceCycle"
+private def unit (index : Nat) : BindingId := .declared ⟨root, [.unit index]⟩
+
+theorem weak_certified : weakInput.certifies weakForm = true := by decide
+theorem strong_certified : strongInput.certifies strongForm = true := by decide
+
+/-- The kernel reads the parts from the quoted bodies: `Safe` is `safe`
+(unit 6), the action is `service` (unit 2), the subscript is the single
+component `phase`, and the kinds are `WF` and `SF`. -/
+theorem fair_parts :
+    weakInput.safe = unit 6 ∧ weakInput.action = unit 2 ∧ weakInput.subscript.length = 1 ∧
+    sameFairness weakInput.kind .weak = true ∧
+    strongInput.safe = unit 6 ∧ strongInput.action = unit 2 ∧ strongInput.subscript.length = 1 ∧
+    sameFairness strongInput.kind .strong = true ∧
+    ((FairInput.parts weakInput.spec).map fun (safe, _, action, subscript) => (safe, action, subscript)) =
+      some (weakInput.safe, weakInput.action, weakInput.subscript) := by
+  decide
+
+/-- The fairness certificates embed the safety certificate's input for `safe`
+unchanged, and their selected bodies are units 8 and 9 of `tree`. -/
+theorem fair_input_tree : weakInput.safety = safeInput ∧ strongInput.safety = safeInput ∧
+    some weakInput.spec.body = (tree.units[8]?).bind unitBody ∧ weakInput.spec.home = ⟨root, [.unit 8]⟩ ∧
+    some strongInput.spec.body = (tree.units[9]?).bind unitBody ∧
+    strongInput.spec.home = ⟨root, [.unit 9]⟩ :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-! ### Meaning, derived from the general theorem -/
+
+section Meaning
+
+variable {V : Type} (I : DataElab.Temporal.Interpretation V noPrimitives) (rigid : BindingId → V)
+
+private noncomputable def serviceMeaning (ops : DataOperations V) (B : Booleans V) : Meaning V :=
+  fun current next => Logic.and.eval B (isPhase ops B current 1) (isPhase ops B next 3)
+
+/-- The compiled formula is the reference formula, by the general theorem. -/
+private theorem formula_of_certified {input : FairInput} {form : DataElab.Temporal.Form noPrimitives}
+    (certified : input.certifies form = true) {init next action : Meaning V}
+    {observation fairObservation : List (Meaning V)}
+    (parts : input.denoteParts I.data I.booleans rigid = some (init, next, observation, action, fairObservation)) :
+    form.toFormula I rigid = fairSpec I.booleans input.kind init next observation action fairObservation := by
+  obtain ⟨_, _, _, _, _, parts', equal⟩ := FairInput.certifies_toFormula I rigid certified
+  rw [parts] at parts'
+  cases parts'
+  exact equal
+
+theorem weak_formula : weakForm.toFormula I rigid =
+    fairSpec I.booleans .weak (initMeaning I.data I.booleans) (nextMeaning I.data I.booleans) [read]
+      (serviceMeaning I.data I.booleans) [read] :=
+  formula_of_certified I rigid weak_certified rfl
+
+theorem strong_formula : strongForm.toFormula I rigid =
+    fairSpec I.booleans .strong (initMeaning I.data I.booleans) (nextMeaning I.data I.booleans) [read]
+      (serviceMeaning I.data I.booleans) [read] :=
+  formula_of_certified I rigid strong_certified rfl
+
+private theorem holds_service (s t : BindingId → V) :
+    I.booleans.holds (serviceMeaning I.data I.booleans s t) ↔
+      s phaseId = I.data.numeral 1 ∧ t phaseId = I.data.numeral 3 := by
+  simp only [serviceMeaning, isPhase, eval_ofProp, Booleans.holds_ofProp, Logic.holds]
+
+/-- `⟨service⟩_phase` between encoded states is the reference `⟨Serve⟩_id`. -/
+private theorem serve_step (distinct : Function.Injective I.data.numeral) (p q : Phase) :
+    fairStep I.booleans (serviceMeaning I.data I.booleans) [read] (encode I p) (encode I q) ↔
+      Action.angle Serve id p q := by
+  simp only [fairStep, holds_service, subscriptValue, ServiceCycleCertified.read, encode, List.map_cons, List.map_nil, ne_eq,
+    List.cons.injEq, and_true, distinct.eq_iff, Action.angle, Action.unchanged, Action.prime,
+    Action.current, Serve, id]
+  cases p <;> cases q <;> simp [Phase.index]
+
+/-- `ENABLED ⟨service⟩_phase` at an encoded state is `ENABLED ⟨Serve⟩_id`.
+The kernel successor ranges over every valuation, not only encoded ones. -/
+private theorem serve_enabled (distinct : Function.Injective I.data.numeral) (p : Phase) :
+    fairEnabled I.booleans (serviceMeaning I.data I.booleans) [read] (encode I p) ↔
+      (Action.angle Serve id).enabled p := by
+  constructor
+  · rintro ⟨t, step, _⟩
+    rw [holds_service] at step
+    have ready : p = .ready := by
+      have := distinct step.1
+      cases p <;> simp_all [Phase.index]
+    exact ⟨.served, by subst ready; simp [Action.angle, Action.unchanged, Action.prime, Action.current,
+      Serve]⟩
+  · rintro ⟨q, step⟩
+    exact ⟨encode I q, (serve_step I distinct p q).mpr step⟩
+
+private theorem fair_map_iff (distinct : Function.Injective I.data.numeral) (kind : Surface.Fairness)
+    (τ : Behavior Phase) :
+    (fairClause I.booleans kind (serviceMeaning I.data I.booleans) [read]).Sat (τ.map (encode I)) ↔
+      (fairPremise kind fun j => (Action.angle Serve id).enabled (τ j)) →
+        ∀ i, ∃ j, i ≤ j ∧ Action.angle Serve id (τ j) (τ (j + 1)) := by
+  rw [fairClause_sat_iff]
+  simp only [Behavior.map, serve_enabled I distinct, serve_step I distinct]
+
+/-- With distinct numerals, the certified `weak` holds on an encoded behavior
+exactly when the `Phase` behavior satisfies `Init /\ [][Next]_id /\ WF_id(Serve)`. -/
+theorem weak_map_iff (distinct : Function.Injective I.data.numeral) (τ : Behavior Phase) :
+    (weakForm.toFormula I rigid).Sat (τ.map (encode I)) ↔
+      (Formula.conj (.state (· = .start)) (.alwaysBracket Next id)).Sat τ ∧
+        (Formula.weakFair Serve id).Sat τ := by
+  have safe := safe_map_iff I rigid distinct τ
+  rw [safe_formula] at safe
+  rw [weak_formula]
+  refine and_congr safe ((fair_map_iff I distinct .weak τ).trans ?_)
+  rw [Formula.Sat, Formula.holds_weakFair]
+  simp only [fairPremise, Nat.zero_le, true_and, true_implies]
+
+/-- The same for the certified `strong` and `SF_id(Serve)`. -/
+theorem strong_map_iff (distinct : Function.Injective I.data.numeral) (τ : Behavior Phase) :
+    (strongForm.toFormula I rigid).Sat (τ.map (encode I)) ↔
+      (Formula.conj (.state (· = .start)) (.alwaysBracket Next id)).Sat τ ∧
+        (Formula.strongFair Serve id).Sat τ := by
+  have safe := safe_map_iff I rigid distinct τ
+  rw [safe_formula] at safe
+  rw [strong_formula]
+  refine and_congr safe ((fair_map_iff I distinct .strong τ).trans ?_)
+  rw [Formula.Sat, Formula.holds_strongFair]
+  simp only [fairPremise, Nat.zero_le, true_implies]
+
+/-- The two pipelines agree: on every encoded behavior, the certified compiled
+`weak` holds exactly when the natively imported `weak` holds, by `weak_behaviors`. -/
+theorem weak_agrees_native (distinct : Function.Injective I.data.numeral) (τ : Behavior Phase) :
+    (weakForm.toFormula I rigid).Sat (τ.map (encode I)) ↔
+      (weak.toFormula ρ).Sat (τ.map ServiceCycleBehaviors.enc) := by
+  rw [weak_map_iff I rigid distinct, ServiceCycleBehaviors.weak_behaviors]
+  constructor
+  · exact fun ⟨s, f⟩ => ⟨τ, rfl, s, f⟩
+  · rintro ⟨τ', h, s, f⟩
+    obtain rfl : τ' = τ := funext fun i => ServiceCycleBehaviors.enc_injective (congrFun h i)
+    exact ⟨s, f⟩
+
+/-- The same for `strong`, by `strong_behaviors`. -/
+theorem strong_agrees_native (distinct : Function.Injective I.data.numeral) (τ : Behavior Phase) :
+    (strongForm.toFormula I rigid).Sat (τ.map (encode I)) ↔
+      (strong.toFormula ρ).Sat (τ.map ServiceCycleBehaviors.enc) := by
+  rw [strong_map_iff I rigid distinct, ServiceCycleBehaviors.strong_behaviors]
+  constructor
+  · exact fun ⟨s, f⟩ => ⟨τ, rfl, s, f⟩
+  · rintro ⟨τ', h, s, f⟩
+    obtain rfl : τ' = τ := funext fun i => ServiceCycleBehaviors.enc_injective (congrFun h i)
+    exact ⟨s, f⟩
+
+/-! ### Weak versus strong: the bypass cycle -/
+
+/-- `start`, then `ready`, `bypass`, `ready`, `bypass`, … forever: `service` is
+enabled infinitely often but never continuously, and never taken. -/
+def bypassRun : Behavior Phase
+  | 0 => .start
+  | n + 1 => if n % 2 = 0 then .ready else .bypass
+
+private theorem bypassRun_enc : bypassRun.map ServiceCycleBehaviors.enc = (lasso 2).map state := by
+  funext n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    by_cases h : n % 2 = 0 <;>
+      simp [bypassRun, lasso, h, Behavior.map, ServiceCycleBehaviors.enc, ServiceCycleBehaviors.Phase.code]
+
+/-- The certified `weak` accepts the bypass cycle and the certified `strong`
+rejects it (through the native `bypass_lasso`). -/
+theorem bypass_weak_not_strong (distinct : Function.Injective I.data.numeral) :
+    (weakForm.toFormula I rigid).Sat (bypassRun.map (encode I)) ∧
+      ¬ (strongForm.toFormula I rigid).Sat (bypassRun.map (encode I)) := by
+  rw [weak_agrees_native I rigid distinct, strong_agrees_native I rigid distinct, bypassRun_enc]
+  exact bypass_lasso
+
+/-! ### The fairness subscript: staying `ready` -/
+
+/-- `start`, then `ready` forever: `⟨service⟩_phase` is enabled continuously
+and never taken. -/
+def stuckRun : Behavior Phase := fun j => if j = 0 then .start else .ready
+
+/-- The certified `weak` rejects staying `ready`. -/
+theorem weak_rejects_stuck (distinct : Function.Injective I.data.numeral) :
+    ¬ (weakForm.toFormula I rigid).Sat (stuckRun.map (encode I)) := by
+  rw [weak_map_iff I rigid distinct]
+  rintro ⟨_, fair⟩
+  rw [Formula.Sat, Formula.holds_weakFair] at fair
+  have enabled : ∀ j, 1 ≤ j → (Action.angle Serve id).enabled (stuckRun j) := fun j hj =>
+    ⟨.served, by simp [stuckRun, show j ≠ 0 by omega, Action.angle, Action.unchanged, Action.prime,
+      Action.current, Serve]⟩
+  obtain ⟨j, -, step⟩ := fair ⟨1, Nat.zero_le _, enabled⟩ 0 (Nat.zero_le _)
+  simp [stuckRun, Action.angle, Serve] at step
+
+/-- With the fairness subscript emptied, `⟨service⟩_<<>>` is never enabled,
+so the reference formula accepts staying `ready`: the subscript is load-bearing. -/
+theorem unobserved_accepts_stuck (distinct : Function.Injective I.data.numeral) :
+    (fairSpec I.booleans .weak (initMeaning I.data I.booleans) (nextMeaning I.data I.booleans) [read]
+      (serviceMeaning I.data I.booleans) []).Sat (stuckRun.map (encode I)) := by
+  rw [fairSpec_sat_iff, ← safe_formula I (encode I .start), safe_map_iff I _ distinct]
+  refine ⟨⟨rfl, fun j _ => ?_⟩, fun ⟨i, h⟩ => absurd (h i le_rfl) fun ⟨_, _, ne⟩ => ne rfl⟩
+  by_cases h : j = 0
+  · subst h; exact .inl (by simp [stuckRun]; exact .begin)
+  · exact .inr (by simp [Action.unchanged, Action.prime, Action.current, stuckRun, h])
+
+/-! ### Raw versus nonstuttering enabledness: `service == phase = 0 /\ phase' := 0` -/
+
+private noncomputable def stutterService (ops : DataOperations V) (B : Booleans V) : Meaning V :=
+  fun current next => Logic.and.eval B (isPhase ops B current 0) (isPhase ops B next 0)
+
+private noncomputable def stutterNext (ops : DataOperations V) (B : Booleans V) : Meaning V :=
+  fun current next =>
+    Logic.or.eval B
+      (Logic.or.eval B
+        (Logic.or.eval B
+          (Logic.and.eval B (isPhase ops B current 0) (isPhase ops B next 1))
+          (Logic.and.eval B (isPhase ops B current 1) (isPhase ops B next 2)))
+        (Logic.and.eval B (Logic.or.eval B (isPhase ops B current 2) (isPhase ops B current 3))
+          (isPhase ops B next 1)))
+      (stutterService ops B current next)
+
+theorem stutter_certified : stutterInput.certifies stutterForm = true := by decide
+
+theorem stutter_formula : stutterForm.toFormula I rigid =
+    fairSpec I.booleans .weak (initMeaning I.data I.booleans) (stutterNext I.data I.booleans) [read]
+      (stutterService I.data I.booleans) [read] :=
+  formula_of_certified I rigid stutter_certified rfl
+
+private theorem holds_stutterService (s t : BindingId → V) :
+    I.booleans.holds (stutterService I.data I.booleans s t) ↔
+      s phaseId = I.data.numeral 0 ∧ t phaseId = I.data.numeral 0 := by
+  simp only [stutterService, isPhase, eval_ofProp, Booleans.holds_ofProp, Logic.holds]
+
+/-- In the mutated export every `service` step keeps `phase`. At `phase = 0`
+the raw `ENABLED service` holds but `ENABLED ⟨service⟩_phase` does not; the
+certified compiled `weak` accepts staying at `start` forever, while the same
+formula with the raw test (`weakFairWhen` with `Action.enabled`) rejects it. -/
+theorem stutter_raw_differs :
+    (stutterForm.toFormula I rigid).Sat (fun _ => encode I .start) ∧
+    (∀ s : BindingId → V, s phaseId = I.data.numeral 0 →
+      (∃ t, I.booleans.holds (stutterService I.data I.booleans s t)) ∧
+        ¬ fairEnabled I.booleans (stutterService I.data I.booleans) [read] s) ∧
+    ¬ (Formula.weakFairWhen (fun s t => I.booleans.holds (stutterService I.data I.booleans s t))
+        (subscriptValue [read])
+        (Action.enabled fun s t => I.booleans.holds (stutterService I.data I.booleans s t))).Sat
+      (fun _ => encode I .start) := by
+  have never : ∀ s : BindingId → V, s phaseId = I.data.numeral 0 →
+      ¬ fairEnabled I.booleans (stutterService I.data I.booleans) [read] s := by
+    rintro s hs ⟨t, step, ne⟩
+    rw [holds_stutterService] at step
+    exact ne (by simp [subscriptValue, ServiceCycleCertified.read, step.2, hs])
+  refine ⟨?_, fun s hs => ⟨⟨s, (holds_stutterService I s s).mpr ⟨hs, hs⟩⟩, never s hs⟩, ?_⟩
+  · rw [stutter_formula, fairSpec_sat_iff, safety_sat_iff]
+    exact ⟨⟨(holds_isPhase I _ 0).mpr rfl, fun _ => .inr rfl⟩,
+      fun ⟨i, h⟩ => absurd (h i le_rfl) (never _ rfl)⟩
+  · rw [Formula.Sat, Formula.holds_weakFairWhen]
+    intro fair
+    obtain ⟨j, -, -, same⟩ := fair ⟨0, le_rfl, fun _ _ =>
+      ⟨encode I .start, (holds_stutterService I _ _).mpr ⟨rfl, rfl⟩⟩⟩ 0 le_rfl
+    exact same rfl
+
+end Meaning
+
+/-! ### Kernel controls: the checked formula is bound to its kind, action, subscript and endpoints -/
+
+/-- Weak versus strong: the certificates do not cross, and the kind is checked. -/
+example : weakInput.certifies strongForm = false ∧ strongInput.certifies weakForm = false := by decide
+example : { weakInput with kind := .strong }.certifies weakForm = false := by decide
+
+/-- A changed fairness action: `WF_phase(step)` reads the action as `step`. -/
+example : actionInput.action = unit 4 ∧ actionInput.certifies weakForm = false ∧
+    weakInput.certifies actionForm = false := by decide
+example : { weakInput with action := unit 4 }.certifies weakForm = false := by decide
+
+/-- A changed fairness subscript: `WF_<<phase, phase>>(service)` has two
+components; an empty subscript or an emptied observation is rejected. -/
+example : subscriptInput.subscript.length = 2 ∧ subscriptInput.certifies weakForm = false ∧
+    weakInput.certifies subscriptForm = false := by decide
+example : { weakInput with subscript := [] }.certifies weakForm = false := by decide
+example : weakInput.certifies unobservedFair = false := by decide
+
+/-- A mutated endpoint: with `safe == atStart /\ []([service]_phase)`, the
+embedded safety input reads `Next` as `service`; the certificates do not cross.
+`Safe` read as `atStart`, or the safety input of the mutated `safe`, is rejected. -/
+example : endpointInput.safety.next = unit 2 ∧ endpointInput.certifies weakForm = false ∧
+    weakInput.certifies endpointForm = false := by decide
+example : { weakInput with safe := unit 3 }.certifies weakForm = false := by decide
+example : { weakInput with safety := serviceInput }.certifies weakForm = false := by decide
+
+/-- A changed guard of `service`, which is both a `step` branch and the fairness action. -/
+example : guardWeakInput.certifies weakForm = false ∧ weakInput.certifies guardWeakForm = false := by decide
+
+/-- The stuttering `service`: the certificates do not cross. -/
+example : stutterInput.certifies weakForm = false ∧ weakInput.certifies stutterForm = false := by decide
+
+end ServiceCycleFair
+
 -- Transitive axiom audit of the behavior results.
 open Lean Elab Command in
 run_cmd do
@@ -636,7 +1031,18 @@ run_cmd do
       ``ServiceCycleCertified.safe_parts, ``ServiceCycleCertified.safe_input_tree,
       ``ServiceCycleCertified.safe_formula, ``ServiceCycleCertified.safe_invariant,
       ``ServiceCycleCertified.safe_map_iff, ``ServiceCycleCertified.safe_agrees_native,
-      ``ServiceCycleCertified.safe_stutter, ``ServiceCycleCertified.safe_rejects_jump] do
+      ``ServiceCycleCertified.safe_stutter, ``ServiceCycleCertified.safe_rejects_jump,
+      ``ServiceCycleFair.weak_certified, ``ServiceCycleFair.strong_certified, ``ServiceCycleFair.fair_parts,
+      ``ServiceCycleFair.fair_input_tree, ``ServiceCycleFair.weak_formula, ``ServiceCycleFair.strong_formula,
+      ``ServiceCycleFair.weak_map_iff, ``ServiceCycleFair.strong_map_iff,
+      ``ServiceCycleFair.weak_agrees_native, ``ServiceCycleFair.strong_agrees_native,
+      ``ServiceCycleFair.bypass_weak_not_strong, ``ServiceCycleFair.weak_rejects_stuck,
+      ``ServiceCycleFair.unobserved_accepts_stuck, ``ServiceCycleFair.stutter_certified,
+      ``ServiceCycleFair.stutter_formula, ``ServiceCycleFair.stutter_raw_differs,
+      ``PassReference.FairInput.certifies_toFormula, ``PassReference.CertifiedFair.toFormula_eq,
+      ``PassReference.fairSpec_sat_iff, ``PassReference.CertifiedFair.sat_iff,
+      ``PassReference.fairSpec_strong_weak, ``PassReference.lowerFairCertified_fst,
+      ``PassReference.Input.checkObservation_denote] do
     for ax in ← collectAxioms decl do
       unless allowed.contains ax do
         throwError "{decl} uses unexpected axiom {ax}"
