@@ -285,7 +285,7 @@ theorem runs_preserving_with {parent block : LexicalBlock} (site : Site parent)
       checked id available permitted site.parameters site.declaration _ found rfl codeLength reachedState
       address reached.frozen reached.captures reached.defaults actual reached.length reached.recorded binding
     cases result with
-    | error => cases binding <;> exact ready
+    | error => exact ready
     | ok assigned => exact ⟨assigned, reachedState, ⟨rfl, rfl⟩, ⟨rfl, fun _ _ _ h => h⟩, rfl, ready⟩
 
 private theorem recursive_entry {parent : LexicalBlock} (site : Site parent)

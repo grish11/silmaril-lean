@@ -1141,8 +1141,30 @@ Only a duplicate at this named declaration boundary receives
 its body and retains every reached effect. Explicit `catch` can observe
 `function NAME got multiple values for parameter "KEY"`, with ordinary Go
 string quoting for the key. Anonymous/synthetic declarations without a source
-name, builtins, and other binding or expansion failures keep their existing
-errors. See [direct and staged agreement](../../Silmaril/Languages/Starlark/Functions/NamedDuplicateArgument/Thms.lean).
+name, builtins, and expansion failures keep their existing errors. See
+[direct and staged agreement](../../Silmaril/Languages/Starlark/Functions/NamedDuplicateArgument/Thms.lean).
+
+A reached `.missingArguments` from that same binder becomes
+`.namedMissingArguments` for a named declaration. The list contains the
+unfilled required positional and keyword-only names in declaration order,
+after checking surplus positional arguments, binding the expanded keywords
+in order, and consulting the stored defaults. Duplicate and unexpected
+keywords can therefore win even if a required parameter is absent. Neither
+`*args` nor `**kwargs` is a required parameter. The display uses the original
+`def` name even through an alias: `function NAME missing 1 argument (x)` or
+`function NAME missing N arguments (x, y, ...)`. Names are not quoted, and
+explicit `catch` returns the bytes only within its existing size bound.
+
+The checked call fails without packing either collector or activating a
+frame or executing its body. Its direct execution returns the reached
+operand/expansion state; lowering preserves it up to scratch and leaves an
+assignment destination untouched. See the
+[binder and call contracts](../../Silmaril/Languages/Starlark/Functions/NamedMissingArguments/Thms.lean).
+Pinned Go `starlark/eval.go:setArgs` uses the same name order and grammar
+but may allocate internal frame storage before rejecting and also formats
+anonymous-function failures. This slice does not project anonymous or
+builtin missing-argument errors, invalid expansion, arity, or unexpected
+keywords, and does not widen the source identifier profile.
 
 ## Nested expression lowering
 

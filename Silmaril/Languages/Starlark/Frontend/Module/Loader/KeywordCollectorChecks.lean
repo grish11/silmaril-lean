@@ -103,7 +103,7 @@ private def observesFailure (state : Lists.State) (expected : KwargsObservation)
   | .overlap name =>
     error == .namedDuplicateArgument "relay" name &&
       data == [⟨.list [int 44], false⟩, ⟨.dict [⟨.string name, [.string name], int 9⟩], false⟩]
-  | .missing => error == .missingArguments ["ready"] && data == [⟨.list [int 44], false⟩]
+  | .missing => error == .namedMissingArguments "relay" ["ready"] && data == [⟨.list [int 44], false⟩]
   | _ => false)
 
 private def sameCache (left right : Modules.Loader.Session) : Bool :=

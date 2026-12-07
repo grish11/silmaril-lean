@@ -10,6 +10,28 @@ namespace Silmaril.Languages.Starlark.Functions.Builtins.Catch
 open Lists
 open Lists.Iteration (finishState restoreIterators)
 
+/-- One missing name takes the singular; the name is not quoted. -/
+theorem errorBytes_namedMissingOne (name parameter : String) :
+    errorBytes? (.namedMissingArguments name [parameter]) =
+      some s!"function {name} missing 1 argument ({parameter})".toUTF8.data := rfl
+
+theorem errorBytes_namedMissingMany (name first second : String) (rest : List String) :
+    let parameters := first :: second :: rest
+    errorBytes? (.namedMissingArguments name parameters) = some
+      s!"function {name} missing {parameters.length} arguments ({String.intercalate ", " parameters})".toUTF8.data := rfl
+
+theorem errorBytes_namedMissingEmpty (name : String) :
+    errorBytes? (.namedMissingArguments name []) = none := rfl
+
+theorem errorBytes_missingArguments (parameters : List String) :
+    errorBytes? (.missingArguments parameters) = none := rfl
+
+theorem finish_namedMissingArguments {state : State} {name : String} {parameters : List String}
+    {bytes : Array UInt8} (message : errorBytes? (.namedMissingArguments name parameters) = some bytes)
+    (fits : bytes.size ≤ sequenceSizeLimit) :
+    finish (.error (.namedMissingArguments name parameters) state) = .ok (Lists.Value.ofStringBytes bytes) state := by
+  simp [finish, message, fits]
+
 /-- An exact existing string quotation follows the declaration's unquoted name. -/
 theorem errorBytes_namedDuplicateArgument (name parameter : String) :
     errorBytes? (.namedDuplicateArgument name parameter) = some
