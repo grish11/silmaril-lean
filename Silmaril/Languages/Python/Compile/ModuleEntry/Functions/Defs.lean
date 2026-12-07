@@ -2333,6 +2333,7 @@ inductive Action (scope : Scope) where
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | truthRaise (plan : TruthRaise.Plan scope)
   | proxyMembership (test : ProxyMembership.Test scope)
+  | ownMembership (test : ProxyMembership.OwnTest scope)
   | functionModule (plan : FunctionModule.Plan scope)
   | deleteGlobal (name : Name) (reference : GlobalReference scope name)
   | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.ProtectedStep scope))
@@ -2520,6 +2521,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : ProxyMembership.Translation tree.scope statement test)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.proxyMembership test :: tail)
+  | ownMembership {index statement rest test tail}
+      (checked : ProxyMembership.OwnTranslation tree.scope statement test)
+      (next : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.ownMembership test :: tail)
   | tryCalls {index statement rest plan tail}
       (checked : ExceptionalTry.CallTranslation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
@@ -3421,6 +3426,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       if let some checked := ProxyMembership.check? tree.scope statement then
         let tail ← lowerPlan tree index rest receivers
         return ⟨.proxyMembership checked.val :: tail.val, .proxyMembership checked.property tail.property⟩
+      if let some checked := ProxyMembership.ownCheck? tree.scope statement then
+        let tail ← lowerPlan tree index rest receivers
+        return ⟨.ownMembership checked.val :: tail.val, .ownMembership checked.property tail.property⟩
       let some checked := TruthRaise.check? tree.scope statement | throw (.scalar error)
       let tail ← lowerPlan tree index rest receivers
       return ⟨.truthRaise checked.val :: tail.val, .truthRaise checked.property tail.property⟩

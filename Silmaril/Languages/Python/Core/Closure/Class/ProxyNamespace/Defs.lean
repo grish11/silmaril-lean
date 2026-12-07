@@ -34,4 +34,20 @@ def ViewType.ownKeys : ViewType → List String
 def ViewType.contains (kind : ViewType) (key : Core.Text) : Bool :=
   kind.ownKeys.any fun name => Core.Text.ofString name == key
 
+/-- Check only the own modeled namespace of an ordinary linked class. An
+absent dunder can denote a generated key outside this projection; do not
+report it absent. In particular no inherited names or generated slots are
+synthesized, and no mapping proxy can escape from this check. -/
+def ownContains (heap : Heap) (receiver : Value) (key : Core.Text) : Except Failure Bool := do
+  let .linkedClass owner := receiver | throw .unsupportedPreparedCall
+  let some live := heap.liveClassDefinition owner | throw .unsupportedPreparedCall
+  unless live.metaclass.isNone && live.copiedNamespace.isNone && live.hooks.isEmpty &&
+      !(live.attributes.any fun entry => entry.1 == "__slots__") do
+    throw .unsupportedPreparedCall
+  let sameKey := fun name => Core.Text.ofString name == key
+  if live.attributes.any (sameKey ∘ Prod.fst) || live.method.any (sameKey ∘ Prod.fst) then
+    return true
+  else if key.points.take 2 == [95, 95] then throw .unsupportedPreparedCall
+  else return false
+
 end Silmaril.Languages.Python.Core.Closure.Class.ProxyNamespace

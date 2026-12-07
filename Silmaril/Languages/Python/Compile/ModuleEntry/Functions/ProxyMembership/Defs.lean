@@ -47,4 +47,48 @@ def test {scope : Scope} (heap : Heap) (read : Name → Except Failure Value) (p
   let kind ← viewType heap receiver
   return kind.contains plan.key != plan.negated
 
+structure OwnTest (scope : Scope) where
+  receiver : Name
+  reference : GlobalReference scope receiver
+  key : Core.Text
+  negated : Bool
+  message : Option Core.Text
+
+def membershipPolarity? : Source.Comparison → Option Bool
+  | .in_ => some false
+  | .notIn => some true
+  | _ => none
+
+def literalMessage? : Option Expr → Option (Option Core.Text)
+  | none => some none
+  | some (.text points) => (Core.Text.ofPoints? points).map some
+  | _ => none
+
+inductive OwnTranslation (scope : Scope) : Stmt → OwnTest scope → Prop where
+  | checked {name reference points key operator negated sourceMessage message}
+      (keyText : Core.Text.ofPoints? points = some key)
+      (polarity : membershipPolarity? operator = some negated)
+      (messageText : literalMessage? sourceMessage = some message) :
+      OwnTranslation scope (.assert_ (.comparison (.text points)
+        [(operator, .attribute (.name name) "__dict__")]) sourceMessage) ⟨name, reference, key, negated, message⟩
+
+def ownCheck? (scope : Scope) : (source : Stmt) → Option {plan // OwnTranslation scope source plan}
+  | .assert_ (.comparison (.text points) [(operator, .attribute (.name name) "__dict__")]) message => do
+    let reference ← globalReference? scope name
+    match keyText : Core.Text.ofPoints? points, polarity : membershipPolarity? operator,
+        messageText : literalMessage? message with
+    | some key, some negated, some payload =>
+      some ⟨⟨name, reference, key, negated, payload⟩, .checked keyText polarity messageText⟩
+    | _, _, _ => none
+  | _ => none
+
+/-- Resolve the receiver and settle own membership before delivering an
+optional literal message. The successful branch uses no message value. -/
+def runOwn {scope : Scope} (heap : Heap) (read : Name → Except Failure Value) (plan : OwnTest scope) :
+    Except Failure Unit := do
+  let receiver ← read plan.receiver
+  let present ← Core.Closure.Class.ProxyNamespace.ownContains heap receiver plan.key
+  unless present != plan.negated do
+    throw (.defined (plan.message.elim .assertionError fun text => .raisedInstance (.message .assertionError text)))
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ProxyMembership

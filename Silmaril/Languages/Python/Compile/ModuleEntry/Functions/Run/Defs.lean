@@ -190,6 +190,7 @@ inductive Instruction (scope : Scope) where
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | truthRaise (plan : TruthRaise.Plan scope)
   | proxyMembership (test : ProxyMembership.Test scope)
+  | ownMembership (test : ProxyMembership.OwnTest scope)
   | functionModule (plan : FunctionModule.Plan scope)
   | deleteGlobal (name : String)
   | bindLiveName (destination source : String)
@@ -585,6 +586,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .proxyMembership test :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.proxyMembership test :: instructions, blocks)
+  | .ownMembership test :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.ownMembership test :: instructions, blocks)
   | .tryCalls plan :: rest => do
     let lowered ← plan.mapM (lowerProtectedStep manifest)
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
@@ -2277,6 +2281,10 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .functionModule plan => ([], match FunctionModule.run session.heap (readModuleValue session) plan with
       | .ok none => .ready session rest
       | .ok (some (name, value)) => .ready (session.bindGlobal name value) rest
+      | .error failure => .finished session (operandFailure failure))
+    | .ownMembership test => ([], match ProxyMembership.runOwn session.heap session.readLiveName test with
+      | .ok () => .ready session rest
+      | .error (.defined .assertionError) => .finished session .assertionError
       | .error failure => .finished session (operandFailure failure))
     | .proxyMembership test => ([], match ProxyMembership.test session.heap (readModuleValue session) test with
       | .ok true => .ready session rest

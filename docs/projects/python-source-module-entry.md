@@ -2204,6 +2204,22 @@ actual stock recipes reach the assertion; the other three still stop at
 the missing class builder. Independent controls verify live aliases,
 negative membership, missing names, and the boundary at custom metaclasses.
 
+### Own names of a stock class
+
+A literal text membership assertion in `Receiver.__dict__` checks a
+named live class's own modeled bindings, including its recorded method,
+without consulting bases. Either polarity can carry an optional literal
+string. The message is delivered unchanged only if the reached predicate
+fails; a receiver lookup failure is delivered first. The temporary view
+does not escape or allocate observable identity. Custom metaclasses,
+slot-producing definitions, and unmodeled generated keys are outside
+this projection rather than being reported absent.
+
+`check-python-class-own-membership.py` replays the unchanged physical
+prefixes of `dict-attribute.py`. This covers its own-class assertion;
+its separate post-initialization instance-dictionary assertion remains
+outside this profile.
+
 ### Named truth guard with a single raise
 
 `if not name: raise constructor(...)` can check a named module read and
