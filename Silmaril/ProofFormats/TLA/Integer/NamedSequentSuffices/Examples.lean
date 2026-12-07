@@ -71,8 +71,10 @@ Fixtures:
     is not retained (`Error.selection`).
   * `<2>s` cited after its block: `stepNotInScope`.
   * `HIDE <1>s` in the justification: `Error.selection`.
-  * `NEW`, two assumptions, a labelled assumption: `unsupportedSuffices`, `unsupportedLabel`;
-    a reused label: `duplicateStepLabel`. `ProofFrontEnd.prepare` still refuses the step.
+  * `NEW` (alone or beside an ordinary assumption), a labelled assumption:
+    `unsupportedSuffices`, `unsupportedLabel`; a reused label: `duplicateStepLabel`. Several
+    ordinary assumptions are read (`SequentAssumptions.Examples`). `ProofFrontEnd.prepare`
+    still refuses the step.
   * An assumption outside the typed fragment: `Error.premise`.
 -/
 
@@ -139,10 +141,10 @@ example : (match cited.tree with
 
 /-- `H` and `F` are those of the unnamed step. -/
 example : (match cited.tree with
-    | .namedSufficesSequent _ _ premise conclusion _ _ =>
-      some (premise, conclusion)
+    | .namedSufficesSequent _ _ premises conclusion _ _ =>
+      some (premises, conclusion)
     | _ => none) =
-    some (SequentSuffices.Examples.premise, SequentSuffices.Examples.conclusion) := by
+    some ([SequentSuffices.Examples.premise], SequentSuffices.Examples.conclusion) := by
   rfl
 
 @[expose] public def citedJustification : Scoped := cited.scoped[0]'(by decide +kernel)
@@ -195,7 +197,7 @@ public theorem cited_gap (policy : Policy.{u}) : cited.Valid policy :=
 /-- The same, from the two leaf judgments and the named cut alone. -/
 example (policy : Policy.{u}) : cited.statement.obligation.Valid policy :=
   Steps.Statement.valid_of_namedSufficesSequent (level := 1) (label := "s")
-    (premise := SequentSuffices.Examples.premise)
+    (premises := [SequentSuffices.Examples.premise])
     (conclusion := SequentSuffices.Examples.conclusion)
     (Steps.namedAssumingSequent_obligation ▸
       Scoped.valid_statement (SequentSuffices.Examples.justification_valid policy))
@@ -384,13 +386,14 @@ example : refusal .byOnly (by_elab (quoteResolved Integer.Leaf.Examples.source
     (withNamed [("ASSUME x < y", "ASSUME x * y < 3")]))) = some .premise := by
   decide +kernel
 
-/-- `NEW`, two assumptions and a labelled assumption stay refused, and so does a reused label.
+/-- `NEW`, alone or beside ordinary assumptions, and a labelled assumption stay refused, and so
+does a reused label. Several ordinary assumptions are read (`SequentAssumptions.Examples`).
 (`ProofFrontEnd.prepare` refuses the named step itself: `ProofFrontEnd/Examples.lean`.) -/
 example : (by_elab (refusedEdits Integer.Leaf.Examples.source
     (withNamed [("ASSUME x < y", "ASSUME NEW z \\in Int, x < y")])) : String) =
     "unsupportedSuffices 4" := rfl
 example : (by_elab (refusedEdits Integer.Leaf.Examples.source
-    (withNamed [("ASSUME x < y", "ASSUME x < y, flag")])) : String) =
+    (withNamed [("ASSUME x < y", "ASSUME x < y, NEW z \\in Int")])) : String) =
     "unsupportedSuffices 4" := rfl
 example : (by_elab (refusedEdits Integer.Leaf.Examples.source
     (withNamed [("ASSUME x < y", "ASSUME A :: x < y")])) : String) =

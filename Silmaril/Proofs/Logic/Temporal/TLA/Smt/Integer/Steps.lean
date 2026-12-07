@@ -73,56 +73,174 @@ theorem holds_conditional {policy : Policy.{u}} {v : DataElab.Valuation Data.Tag
     have := opened (by rw [hb, hφv]; rfl)
     simp [DataElab.Logic.eval, this]
 
-/-- The `SUFFICES ASSUME H PROVE F` cut: the goal under the context and the conditional, and
-`F` under the context and `H`, give the goal under the context. -/
-theorem valid_of_sufficesSequent {policy : Policy.{u}} {s : Statement} {premise conclusion : Term}
-    (justification : (assumingSequent s premise conclusion).obligation.Valid policy)
-    (continuation : (opening s premise conclusion).obligation.Valid policy) :
+/-- Where every `Hᵢ` is decided, `H₁ => … => Hₖ => F` holds as soon as `F` follows from all of
+them. -/
+theorem holds_conditionals {policy : Policy.{u}} {v : DataElab.Valuation Data.Tagged.Value.{u}}
+    {s : Statement} {conclusion : Term}
+    (context : ∀ h ∈ s.obligation.hypotheses, Holds policy v h) :
+    ∀ {premises : List Term}, premises.all (decides s) = true →
+      ((∀ p ∈ premises, Holds policy v p) → Holds policy v conclusion) →
+      Holds policy v (conditionals premises conclusion)
+  | [], _, opened => opened fun _ member => nomatch member
+  | premise :: rest, decided, opened => by
+    simp only [List.all_cons, Bool.and_eq_true] at decided
+    refine holds_conditional decided.1 context fun first =>
+      holds_conditionals context decided.2 fun others => opened fun p member => ?_
+    rcases List.mem_cons.mp member with rfl | member
+    · exact first
+    · exact others p member
+
+/-- `TRUE /\ TRUE` is `TRUE`, under every Boolean policy. -/
+theorem and_trueValue {V : Type u} (B : DataElab.Booleans V) :
+    DataElab.Logic.eval .and B B.trueValue B.trueValue = B.trueValue := by
+  have distinct : B.trueValue ≠ B.falseValue := fun same =>
+    B.not_holds_false (same ▸ B.holds_true)
+  simp [DataElab.Logic.eval, distinct, DataElab.Booleans.IsBoolean, DataElab.Logic.holds,
+    DataElab.Booleans.ofProp, B.holds_true]
+
+/-- `first /\ H₂ /\ … /\ Hₖ` holds wherever `first` and each `Hᵢ` do. -/
+theorem holds_conjoin {policy : Policy.{u}} {v : DataElab.Valuation Data.Tagged.Value.{u}} :
+    ∀ {first : Term} {rest : List Term}, Holds policy v first →
+      (∀ p ∈ rest, Holds policy v p) → Holds policy v (conjunction.conjoin first rest)
+  | _, [], first, _ => first
+  | head, next :: rest, first, others => by
+    have tail := holds_conjoin (first := next) (rest := rest) (others next List.mem_cons_self)
+      fun p member => others p (List.mem_cons_of_mem _ member)
+    unfold Holds at first tail ⊢
+    change DataElab.Logic.eval .and policy.booleans (eval policy v head)
+      (eval policy v (conjunction.conjoin next rest)) = _
+    rw [first, tail, and_trueValue]
+
+/-- The conjunction of the assumptions holds wherever each of them does. No assumption need be
+decided. -/
+theorem holds_conjunction {policy : Policy.{u}} {v : DataElab.Valuation Data.Tagged.Value.{u}} :
+    ∀ {premises : List Term}, (∀ p ∈ premises, Holds policy v p) →
+      Holds policy v (conjunction premises)
+  | [], _ => rfl
+  | premise :: _, all => holds_conjoin (all premise List.mem_cons_self)
+      fun p member => all p (List.mem_cons_of_mem _ member)
+
+/-- The `SUFFICES ASSUME H₁, …, Hₖ PROVE F` cut, for any further facts `opened` of the rest of
+the block that hold wherever all the assumptions do: the goal under the context and the
+conditional, and `F` under the context and `opened`, give the goal under the context. -/
+theorem valid_of_sequentCut {policy : Policy.{u}} {origin : LeafScope.Origin} {s : Statement}
+    {premises : List Term} {conclusion : Term} {opened : List Fact}
+    (opens : ∀ v, (∀ p ∈ premises, Holds policy v p) → ∀ f ∈ opened, Holds policy v f.term)
+    (justification : (assumingSequents origin s premises conclusion).obligation.Valid policy)
+    (continuation : (openingWith s opened conclusion).obligation.Valid policy) :
     s.obligation.Valid policy := by
   intro v context
   apply justification v
   intro h member
-  by_cases decided : decides s premise = true
-  · simp only [assumingSequent, decided, ite_true, Statement.obligation, List.map_append,
+  by_cases decided : premises.all (decides s) = true
+  · simp only [assumingSequents, decided, ite_true, Statement.obligation, List.map_append,
       List.map_cons, List.map_nil, List.mem_append, List.mem_singleton] at member
     rcases member with member | rfl
     · exact context h member
-    · refine holds_conditional decided context fun opened => continuation v ?_
+    · refine holds_conditionals context decided fun all => continuation v ?_
       intro h' member'
-      simp only [opening, Statement.obligation, List.map_append, List.map_cons,
-        List.map_nil, List.mem_append, List.mem_singleton] at member'
-      rcases member' with member' | rfl
+      simp only [openingWith, Statement.obligation, List.map_append, List.mem_append] at member'
+      rcases member' with member' | member'
       · exact context h' member'
-      · exact opened
-  · simp only [assumingSequent, decided, Bool.false_eq_true, ite_false] at member
+      · obtain ⟨f, mem, rfl⟩ := List.mem_map.mp member'
+        exact opens v all f mem
+  · simp only [assumingSequents, decided, Bool.false_eq_true, ite_false] at member
     exact context h member
 
-/-- The justification of a named `SUFFICES ASSUME H PROVE F` has the obligation of the unnamed
-one's: the facts differ only in the origin of the conditional. -/
+/-- Each assumption, as its own fact, holds wherever all of them do. -/
+theorem components_opens {policy : Policy.{u}} {origin : LeafScope.Origin}
+    {premises : List Term} (v : DataElab.Valuation Data.Tagged.Value.{u})
+    (all : ∀ p ∈ premises, Holds policy v p) :
+    ∀ f ∈ components origin premises, Holds policy v f.term := by
+  intro f member
+  obtain ⟨p, mem, rfl⟩ := List.mem_map.mp member
+  exact all p mem
+
+/-- The conjunction of the assumptions, as one fact, holds wherever all of them do. -/
+theorem combined_opens {policy : Policy.{u}} {origin : LeafScope.Origin}
+    {premises : List Term} (v : DataElab.Valuation Data.Tagged.Value.{u})
+    (all : ∀ p ∈ premises, Holds policy v p) :
+    ∀ f ∈ combined origin premises, Holds policy v f.term := by
+  intro f member
+  rw [combined, List.mem_singleton] at member
+  subst member
+  exact holds_conjunction all
+
+/-- The list cut with each assumption its own fact in the rest of the block. -/
+theorem valid_of_componentsCut {policy : Policy.{u}} {origin tag : LeafScope.Origin}
+    {s : Statement} {premises : List Term} {conclusion : Term}
+    (justification : (assumingSequents origin s premises conclusion).obligation.Valid policy)
+    (continuation :
+      (openingWith s (components tag premises) conclusion).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  valid_of_sequentCut components_opens justification continuation
+
+/-- The list cut with the conjunction of the assumptions as one fact in the rest of the
+block. -/
+theorem valid_of_combinedCut {policy : Policy.{u}} {origin tag : LeafScope.Origin}
+    {s : Statement} {premises : List Term} {conclusion : Term}
+    (justification : (assumingSequents origin s premises conclusion).obligation.Valid policy)
+    (continuation :
+      (openingWith s (combined tag premises) conclusion).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  valid_of_sequentCut combined_opens justification continuation
+
+/-- The obligation of a `SUFFICES ASSUME` step's proof does not depend on the conditional's
+origin. -/
+theorem assumingSequents_obligation {origin other : LeafScope.Origin} {s : Statement}
+    {premises : List Term} {conclusion : Term} :
+    (assumingSequents origin s premises conclusion).obligation =
+      (assumingSequents other s premises conclusion).obligation := by
+  unfold assumingSequents
+  by_cases decided : premises.all (decides s) = true <;> simp [decided, Statement.obligation]
+
+/-- The proof of the one-assumption step is the list form at `[H]`. -/
+theorem assumingSequent_eq_assumingSequents {s : Statement} {premise conclusion : Term} :
+    assumingSequent s premise conclusion = assumingSequents .sufficient s [premise] conclusion := by
+  simp [assumingSequent, assumingSequents, conditionals]
+
+/-- The rest of the block after the one-assumption step is the list form at `[H]`, with `H` its
+own fact. -/
+theorem opening_eq_openingWith {s : Statement} {premise conclusion : Term} :
+    opening s premise conclusion = openingWith s (components .assumed [premise]) conclusion :=
+  rfl
+
+/-- The `SUFFICES ASSUME H PROVE F` cut: the list cut at `[H]`. -/
+theorem valid_of_sufficesSequent {policy : Policy.{u}} {s : Statement} {premise conclusion : Term}
+    (justification : (assumingSequent s premise conclusion).obligation.Valid policy)
+    (continuation : (opening s premise conclusion).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  valid_of_componentsCut (assumingSequent_eq_assumingSequents ▸ justification)
+    (opening_eq_openingWith ▸ continuation)
+
+/-- The justification of a named `SUFFICES ASSUME H PROVE F` with one assumption has the
+obligation of the unnamed one's: the facts differ only in the origin of the conditional. -/
 theorem namedAssumingSequent_obligation {s : Statement} {level : Nat} {label : String}
     {premise conclusion : Term} :
-    (namedAssumingSequent s level label premise conclusion).obligation =
+    (namedAssumingSequent s level label [premise] conclusion).obligation =
       (assumingSequent s premise conclusion).obligation := by
-  unfold namedAssumingSequent assumingSequent
-  by_cases decided : decides s premise = true <;> simp [decided, Statement.obligation]
+  rw [assumingSequent_eq_assumingSequents]
+  exact assumingSequents_obligation
 
-/-- The rest of the block after a named `SUFFICES ASSUME H PROVE F` has the obligation of the
-unnamed one's: the facts differ only in the origin of `H`. -/
+/-- The rest of the block after a named `SUFFICES ASSUME H PROVE F` with one assumption has the
+obligation of the unnamed one's: the conjunction of `[H]` is `H`, and only its origin
+differs. -/
 theorem namedOpening_obligation {s : Statement} {level : Nat} {label : String}
     {premise conclusion : Term} :
-    (namedOpening s level label premise conclusion).obligation =
+    (namedOpening s level label [premise] conclusion).obligation =
       (opening s premise conclusion).obligation := by
-  simp [namedOpening, opening, Statement.obligation]
+  simp [namedOpening, openingWith, combined, conjunction, conjunction.conjoin, opening,
+    Statement.obligation]
 
-/-- The named `SUFFICES ASSUME H PROVE F` cut, by the unnamed one. -/
+/-- The named `SUFFICES ASSUME H₁, …, Hₖ PROVE F` cut: the list cut with the conjunction of the
+assumptions behind the step's name. -/
 theorem valid_of_namedSufficesSequent {policy : Policy.{u}} {s : Statement} {level : Nat}
-    {label : String} {premise conclusion : Term}
-    (justification : (namedAssumingSequent s level label premise conclusion).obligation.Valid
+    {label : String} {premises : List Term} {conclusion : Term}
+    (justification : (namedAssumingSequent s level label premises conclusion).obligation.Valid
       policy)
-    (continuation : (namedOpening s level label premise conclusion).obligation.Valid policy) :
+    (continuation : (namedOpening s level label premises conclusion).obligation.Valid policy) :
     s.obligation.Valid policy :=
-  valid_of_sufficesSequent (namedAssumingSequent_obligation ▸ justification)
-    (namedOpening_obligation ▸ continuation)
+  valid_of_combinedCut justification continuation
 
 /-- The named `CASE P` cut: the branch `P => G` holds wherever the context does, because `G`
 follows from the context and `P`, and `P` is decided. -/
@@ -388,11 +506,11 @@ theorem valid_of_leaves {policy : Policy.{u}} :
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_leaves rest (asserting s formula)
         fun leaf member => valid leaf (List.mem_append_right _ member))
-  | .namedSufficesSequent level label premise conclusion justification rest, s, valid =>
+  | .namedSufficesSequent level label premises conclusion justification rest, s, valid =>
     valid_of_namedSufficesSequent
-      (valid_of_leaves justification (namedAssumingSequent s level label premise conclusion)
+      (valid_of_leaves justification (namedAssumingSequent s level label premises conclusion)
         fun leaf member => valid leaf (List.mem_append_left _ member))
-      (valid_of_leaves rest (namedOpening s level label premise conclusion)
+      (valid_of_leaves rest (namedOpening s level label premises conclusion)
         fun leaf member => valid leaf (List.mem_append_right _ member))
 
 theorem valid_of_scoped {policy : Policy.{u}} :
@@ -454,11 +572,11 @@ theorem valid_of_scoped {policy : Policy.{u}} :
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_scoped rest (asserting s formula)
         fun leaf member => valid leaf (List.mem_append_right _ member))
-  | .namedSufficesSequent level label premise conclusion justification rest, s, valid =>
+  | .namedSufficesSequent level label premises conclusion justification rest, s, valid =>
     valid_of_namedSufficesSequent
-      (valid_of_scoped justification (namedAssumingSequent s level label premise conclusion)
+      (valid_of_scoped justification (namedAssumingSequent s level label premises conclusion)
         fun leaf member => valid leaf (List.mem_append_left _ member))
-      (valid_of_scoped rest (namedOpening s level label premise conclusion)
+      (valid_of_scoped rest (namedOpening s level label premises conclusion)
         fun leaf member => valid leaf (List.mem_append_right _ member))
 
 end Silmaril.Proofs.Logic.Temporal.TLA.Smt.Integer.Steps

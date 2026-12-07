@@ -118,23 +118,26 @@ unnamed `SUFFICES F` cut with another origin for `F`:
 The obligations are those of `Tree.suffices` (`namedAssuming_obligation`), and so is the cut
 (`Statement.valid_of_namedSuffices`).
 
-A named `<level>label. SUFFICES ASSUME H PROVE F` with one ordinary assumption
-(`Tree.namedSufficesSequent`, TLA+2 §§7.4.4, 7.6.2) is the unnamed `SUFFICES ASSUME` cut with
-other origins, one on each side, as the reference reads the label:
+A named `<level>label. SUFFICES ASSUME H₁, …, Hₖ PROVE F` with ordinary assumptions
+(`Tree.namedSufficesSequent`, TLA+2 §§7.4.4, 7.6.2) is the list form of the `SUFFICES ASSUME`
+cut (`assumingSequents`, `openingWith`), with origins, one on each side, as the reference
+reads the label:
 
 * a leaf of its justification proves the current goal from the statement's context and the
-  conditional `H => F` (where `H` is decided), as a fact with origin
+  conditional `H₁ => … => Hₖ => F` (where every `Hᵢ` is decided), as a fact with origin
   `.namedSufficient level label`, which plain `BY` uses, and which `ONLY` drops unless the
-  step's name cites it (`namedAssumingSequent`). `H` is not a fact there;
-* a leaf of the rest of the block proves `F` from that context and `H`, as a fact with origin
-  `.step level label`, which only the step's name cites (`namedOpening`). Unlike the unnamed
-  step, `H` is not usable uncited.
+  step's name cites it (`namedAssumingSequent`). No `Hᵢ` is a fact there;
+* a leaf of the rest of the block proves `F` from that context and the one conjunction
+  `H₁ /\ … /\ Hₖ`, as a fact with origin `.step level label`, which only the step's name cites
+  (`namedOpening`). Unlike the unnamed step, no `Hᵢ` is usable uncited, and none is a fact on
+  its own.
 
-The obligations are those of `Tree.sufficesSequent` (`namedAssumingSequent_obligation`,
-`namedOpening_obligation`), and so is the cut (`Statement.valid_of_namedSufficesSequent`).
+The cut is the list cut (`Statement.valid_of_namedSufficesSequent`, an instance of
+`Statement.valid_of_sequentCut`). With one assumption the obligations are those of
+`Tree.sufficesSequent` (`namedAssumingSequent_obligation`, `namedOpening_obligation`).
 
-What a tree cannot express: `SUFFICES ASSUME … PROVE` with `NEW`, labels,
-boxes or more than one assumption, unnamed `CASE`,
+What a tree cannot express: `SUFFICES ASSUME … PROVE` with `NEW`, labels or
+boxes, an unnamed one with more than one assumption, unnamed `CASE`,
 `TAKE`, `WITNESS`, `PICK`, `OBVIOUS`, `DEF` and theorem citations. A step does not declare
 constants, so every leaf has the statement's valuation.
 -/
@@ -189,14 +192,15 @@ inductive Tree where
   justification `formula` is tagged `Origin.namedSufficient level label`, which the step's
   name also cites. -/
   | namedSuffices (level : Nat) (label : String) (formula : Term) (justification rest : Tree)
-  /-- The named `SUFFICES ASSUME premise PROVE conclusion` step `<level>label`, with one ordinary
-  assumption, with its proof `justification`, then the rest of the block, which proves
-  `conclusion`. As for `sufficesSequent`, except that in the justification the conditional is
-  tagged `Origin.namedSufficient level label`, which the step's name also cites, and in the
-  rest of the block `premise` is tagged `Origin.step level label`, which only the step's name
-  cites. -/
-  | namedSufficesSequent (level : Nat) (label : String) (premise conclusion : Term)
-      (justification rest : Tree)
+  /-- The named `SUFFICES ASSUME H₁, …, Hₖ PROVE conclusion` step `<level>label`, with the
+  ordinary assumptions `premises`, with its proof `justification`, then the rest of the block,
+  which proves `conclusion`. In the justification the conditional `H₁ => … => Hₖ => conclusion`
+  is tagged `Origin.namedSufficient level label`, which the step's name also cites; in the rest
+  of the block the one conjunction `H₁ /\ … /\ Hₖ` is tagged `Origin.step level label`, which
+  only the step's name cites. With one assumption `H` these are `H => conclusion` and `H`, as
+  for `sufficesSequent` with other origins. -/
+  | namedSufficesSequent (level : Nat) (label : String) (premises : List Term)
+      (conclusion : Term) (justification rest : Tree)
   deriving Repr
 
 /-- The statement a step's proof proves: the same context, with the step's formula as goal. -/
@@ -252,29 +256,85 @@ def assumingSequent (s : Statement) (premise conclusion : Term) : Statement :=
 def opening (s : Statement) (premise conclusion : Term) : Statement :=
   ⟨s.name, s.facts ++ [⟨.assumed, premise⟩], conclusion⟩
 
-/-! ### Named `<level>label. SUFFICES ASSUME H PROVE F`
+/-! ### Several assumptions: `SUFFICES ASSUME H₁, …, Hₖ PROVE F`
+
+The judgment `ASSUME H₁, …, Hₖ PROVE F` with ordinary formula assumptions is read over the list
+of its assumptions. tlapm's SMT back end prints the judgment, with every assumption visible, as
+`(=> H₁ (=> H₂ … F))` (`conditionals`); as for one assumption, the kernel builds that formula
+itself and uses it as a fact of the step's proof only where every `Hᵢ` is decided over the
+facts before the step (`assumingSequents`). The rest of the block proves `F` with further facts
+(`openingWith`): each assumption its own fact (`components`), as tlapm makes the assumptions of
+an unnamed step visible, or the one conjunction `H₁ /\ … /\ Hₖ` behind a single origin
+(`combined`), which is what tlapm's `Proof.Gen.prove_assertion` defines a named step's label to
+be (`assumed_facts`). One cut covers every list of further facts that holds wherever all the
+assumptions do (`Thms`: `Statement.valid_of_sequentCut`), so it is not restated per arity.
+
+With one assumption `H`, `conditionals [H] F` is `conditional H F` and `conjunction [H]` is
+`H`: the one-assumption statements above are these at `[H]` (`Thms`:
+`assumingSequent_eq_assumingSequents`, `opening_eq_openingWith`). -/
+
+/-- The formula `H₁ => (H₂ => … => (Hₖ => F))` of the judgment `ASSUME H₁, …, Hₖ PROVE F`,
+built from the assumptions and `F`. -/
+def conditionals (premises : List Term) (conclusion : Term) : Term :=
+  premises.foldr conditional conclusion
+
+/-- The conjunction `H₁ /\ (H₂ /\ … /\ Hₖ)` of the assumptions: `H` itself for one
+assumption, and `TRUE` for none. -/
+def conjunction : List Term → Term
+  | [] => .boolean true
+  | premise :: rest => conjoin premise rest
+where
+  /-- `first /\ (H₂ /\ … /\ Hₖ)`, and `first` itself for no further assumption. -/
+  conjoin (first : Term) : List Term → Term
+    | [] => first
+    | next :: rest => .logic .and first (conjoin next rest)
+
+/-- The statement the proof of `SUFFICES ASSUME H₁, …, Hₖ PROVE F` proves: the same goal, with
+the conditional `conditionals premises conclusion` as a further fact with origin `origin`, when
+every assumption is decided over `s` (`decides`). -/
+def assumingSequents (origin : LeafScope.Origin) (s : Statement) (premises : List Term)
+    (conclusion : Term) : Statement :=
+  ⟨s.name, if premises.all (decides s) then
+      s.facts ++ [⟨origin, conditionals premises conclusion⟩]
+    else s.facts, s.goal⟩
+
+/-- The statement the rest of the block after a `SUFFICES ASSUME … PROVE F` step proves: `F`,
+with the further facts `opened`. -/
+def openingWith (s : Statement) (opened : List Fact) (conclusion : Term) : Statement :=
+  ⟨s.name, s.facts ++ opened, conclusion⟩
+
+/-- Each assumption as its own fact, with origin `origin`. -/
+def components (origin : LeafScope.Origin) (premises : List Term) : List Fact :=
+  premises.map (⟨origin, ·⟩)
+
+/-- The assumptions as one fact, their conjunction, with origin `origin`. -/
+def combined (origin : LeafScope.Origin) (premises : List Term) : List Fact :=
+  [⟨origin, conjunction premises⟩]
+
+/-! ### Named `<level>label. SUFFICES ASSUME H₁, …, Hₖ PROVE F`
 
 tlapm (`Proof.Gen`) reads the label on each side of the step separately. In the step's proof
 the sequent is usable as for the unnamed step, and the label denotes it, so `BY ONLY <n>l`
-keeps it. In the rest of the block the label denotes `H`, which `prove_assertion` hides behind
-the label: it is usable only when cited, or `USE`d (TLA+2 §7.6.2). The facts are those of the
-unnamed step with these origins; only selection reads origins, so the obligations and the cut
-are the unnamed step's (`Thms`). -/
+keeps it. In the rest of the block `prove_assertion` hides every `Hᵢ` and defines the label as
+their conjunction (`assumed_facts`), one fact that is usable only when cited, or `USE`d
+(TLA+2 §7.6.2); no `Hᵢ` is usable on its own. The facts are those of the list cut with these
+origins; only selection reads origins, so the obligations and the cut are the list cut's
+(`Thms`). With one assumption the label denotes `H`, and the obligations are those of the
+unnamed one-assumption step. -/
 
-/-- The statement the proof of the named `SUFFICES ASSUME H PROVE F` step `<level>label`
-proves: as `assumingSequent`, with the conditional tagged `.namedSufficient level label`. -/
+/-- The statement the proof of the named `SUFFICES ASSUME H₁, …, Hₖ PROVE F` step
+`<level>label` proves: as `assumingSequents`, with the conditional tagged
+`.namedSufficient level label`. -/
 def namedAssumingSequent (s : Statement) (level : Nat) (label : String)
-    (premise conclusion : Term) : Statement :=
-  ⟨s.name, if decides s premise then
-      s.facts ++ [⟨.namedSufficient level label, conditional premise conclusion⟩]
-    else s.facts, s.goal⟩
+    (premises : List Term) (conclusion : Term) : Statement :=
+  assumingSequents (.namedSufficient level label) s premises conclusion
 
-/-- The statement the rest of the block after the named `SUFFICES ASSUME H PROVE F` step
-`<level>label` proves: as `opening`, with `H` tagged `.step level label`, which only the
-step's name cites. -/
-def namedOpening (s : Statement) (level : Nat) (label : String) (premise conclusion : Term) :
-    Statement :=
-  ⟨s.name, s.facts ++ [⟨.step level label, premise⟩], conclusion⟩
+/-- The statement the rest of the block after the named `SUFFICES ASSUME H₁, …, Hₖ PROVE F` step
+`<level>label` proves: `F`, with the conjunction of the assumptions tagged `.step level label`,
+which only the step's name cites. -/
+def namedOpening (s : Statement) (level : Nat) (label : String) (premises : List Term)
+    (conclusion : Term) : Statement :=
+  openingWith s (combined (.step level label) premises) conclusion
 
 /-! ### Named `CASE P`
 
@@ -439,9 +499,9 @@ def Tree.leaves : Statement → Tree → List ByOnly
   | s, .namedSuffices level label formula justification rest =>
     justification.leaves (namedAssuming s level label formula) ++
       rest.leaves (asserting s formula)
-  | s, .namedSufficesSequent level label premise conclusion justification rest =>
-    justification.leaves (namedAssumingSequent s level label premise conclusion) ++
-      rest.leaves (namedOpening s level label premise conclusion)
+  | s, .namedSufficesSequent level label premises conclusion justification rest =>
+    justification.leaves (namedAssumingSequent s level label premises conclusion) ++
+      rest.leaves (namedOpening s level label premises conclusion)
 
 /-- The leaves of a proof of `s`, in source order, each over the facts in its scope and with
 its own selection: `BY ONLY` or plain `BY`. -/
@@ -471,9 +531,9 @@ def Tree.scoped : Statement → Tree → List Scoped
   | s, .namedSuffices level label formula justification rest =>
     justification.scoped (namedAssuming s level label formula) ++
       rest.scoped (asserting s formula)
-  | s, .namedSufficesSequent level label premise conclusion justification rest =>
-    justification.scoped (namedAssumingSequent s level label premise conclusion) ++
-      rest.scoped (namedOpening s level label premise conclusion)
+  | s, .namedSufficesSequent level label premises conclusion justification rest =>
+    justification.scoped (namedAssumingSequent s level label premises conclusion) ++
+      rest.scoped (namedOpening s level label premises conclusion)
 
 /-- A theorem with a structured proof. -/
 structure Proof where

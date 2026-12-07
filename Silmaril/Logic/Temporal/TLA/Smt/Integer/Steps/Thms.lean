@@ -6,36 +6,40 @@ import Silmaril.Proofs.Logic.Temporal.TLA.Smt.Integer.Steps
 
 /-! # The cut rule of a structured proof
 
-`Tree.valid_of_leaves`: when every leaf of a proof of `s` is valid, `s` is. A step's formula
-is used only by the leaves after it, and the leaves of the step's own proof are among those
-that must be valid, so the rule never assumes a step because a later leaf names it. A
-`SUFFICES F` step's formula is used only by its justification, and the leaves of the rest of
-the block, which prove `F`, must be valid too (`Statement.valid_of_suffices`); a named
-`SUFFICES F` is the same cut with another origin for `F` (`namedAssuming_obligation`,
-`Statement.valid_of_namedSuffices`). A
-`SUFFICES ASSUME H PROVE F` step's proof uses the conditional `H => F`, and the leaves of the
-rest of the block prove `F` with `H` as a fact (`Statement.valid_of_sufficesSequent`): the cut
-proves the conditional in every valuation of the context from the continuation's judgment,
-because `H` is a Boolean there (`Steps.decides`). A named `SUFFICES ASSUME H PROVE F` is the
-same cut with other origins for the conditional and for `H`
-(`namedAssumingSequent_obligation`, `namedOpening_obligation`,
-`Statement.valid_of_namedSufficesSequent`). A named `CASE P` step's proof proves the
-goal `G` with `P` as a fact, and the later leaves use the branch `P => G`
-(`Statement.valid_of_caseOf`): the cut proves the branch in every valuation of the context
-from the step's proof. Exhaustiveness is never assumed: a leaf that proves `G` from the
-branches proves it. An unnamed `HAVE F` on the goal `H => G` has an implicit proof of `F` from
-`H`, and the rest of the block proves `G` with `F` as a fact (`Statement.valid_of_have`): the
-cut proves `H => G` from both, because `H` is a Boolean there. A named `HAVE F` has the
-reference's exact obligations: its implicit proof proves `H => G` with the sequent `F => G` as
-a fact, and the rest of the block proves `G` with `F` as a fact. Up to the facts' origins these
-are the two parts of the `SUFFICES ASSUME F PROVE G` cut (`sequencing_obligation`,
-`naming_obligation`), whose rule proves the step (`Statement.valid_of_namedHave`). An unnamed
-`HAVE F` read exactly has the same two parts with the generated `.antecedent` origin for the
-sequent and the `.had` origin for `F` (`Statement.valid_of_exactHave`); both are instances of
-the origin-parametrised cut (`haveSequent_obligation`, `haveContinuation_obligation`,
-`Statement.valid_of_haveCut`), as is a named `HAVE F` whose `F` a plain-`BY` policy tags
-`.namedHad` (`namedHaving_obligation`, `Statement.valid_of_namedHad`). `Proof.valid_of_evidence` reads the same rule with a `Leaf.Certificate`, accepted
-integer lemmas and an accepted LRAT refutation for each leaf.
+`Tree.valid_of_leaves`: when every leaf of a proof of `s` is valid, `s` is. A step's formula is used
+only by the leaves after it, and the leaves of the step's own proof are among those that must be
+valid, so the rule never assumes a step because a later leaf names it. A `SUFFICES F` step's formula
+is used only by its justification, and the leaves of the rest of the block, which prove `F`, must be
+valid too (`Statement.valid_of_suffices`); a named `SUFFICES F` is the same cut with another origin
+for `F` (`namedAssuming_obligation`, `Statement.valid_of_namedSuffices`). A `SUFFICES ASSUME H PROVE
+F` step's proof uses the conditional `H => F`, and the leaves of the rest of the block prove `F`
+with `H` as a fact (`Statement.valid_of_sufficesSequent`): the cut proves the conditional in every
+valuation of the context from the continuation's judgment, because `H` is a Boolean there
+(`Steps.decides`). Both are instances of the list cut for `SUFFICES ASSUME H₁, …, Hₖ PROVE F`
+(`Statement.valid_of_sequentCut`), whose justification uses the conditional `H₁ => … => Hₖ => F` and
+whose continuation may open any facts that hold wherever all the assumptions do: each assumption its
+own fact (`components_opens`, `Statement.valid_of_componentsCut`; the unnamed step at `[H]`,
+`assumingSequent_eq_assumingSequents`, `opening_eq_openingWith`) or their conjunction
+(`combined_opens`, `Statement.valid_of_combinedCut`). A named `SUFFICES ASSUME H₁, …, Hₖ PROVE F` is
+the combined instance, with the conjunction behind the step's name
+(`Statement.valid_of_namedSufficesSequent`); with one assumption its obligations are the unnamed
+step's (`namedAssumingSequent_obligation`, `namedOpening_obligation`). A named `CASE P` step's proof
+proves the goal `G` with `P` as a fact, and the later leaves use the branch `P => G`
+(`Statement.valid_of_caseOf`): the cut proves the branch in every valuation of the context from the
+step's proof. Exhaustiveness is never assumed: a leaf that proves `G` from the branches proves it.
+An unnamed `HAVE F` on the goal `H => G` has an implicit proof of `F` from `H`, and the rest of the
+block proves `G` with `F` as a fact (`Statement.valid_of_have`): the cut proves `H => G` from both,
+because `H` is a Boolean there. A named `HAVE F` has the reference's exact obligations: its implicit
+proof proves `H => G` with the sequent `F => G` as a fact, and the rest of the block proves `G` with
+`F` as a fact. Up to the facts' origins these are the two parts of the `SUFFICES ASSUME F PROVE G`
+cut (`sequencing_obligation`, `naming_obligation`), whose rule proves the step
+(`Statement.valid_of_namedHave`). An unnamed `HAVE F` read exactly has the same two parts with the
+generated `.antecedent` origin for the sequent and the `.had` origin for `F`
+(`Statement.valid_of_exactHave`); both are instances of the origin-parametrised cut
+(`haveSequent_obligation`, `haveContinuation_obligation`, `Statement.valid_of_haveCut`), as is a
+named `HAVE F` whose `F` a plain-`BY` policy tags `.namedHad` (`namedHaving_obligation`,
+`Statement.valid_of_namedHad`). `Proof.valid_of_evidence` reads the same rule with a
+`Leaf.Certificate`, accepted integer lemmas and an accepted LRAT refutation for each leaf.
 
 `Tree.valid_of_scoped` is the same rule over `Tree.scoped`, whose leaves keep their own
 selection, so a plain `BY` leaf is proved from exactly its usable facts.
@@ -76,41 +80,111 @@ theorem Statement.valid_of_namedSuffices {s : Statement} {level : Nat} {label : 
     (continuation : (asserting s formula).obligation.Valid policy) : s.obligation.Valid policy :=
   Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_namedSuffices justification continuation
 
+/-- The `SUFFICES ASSUME H₁, …, Hₖ PROVE F` cut, for any further facts `opened` of the rest of
+the block that hold wherever all the assumptions do: the goal under the context and the
+conditional `H₁ => … => Hₖ => F` (where every `Hᵢ` is decided; `assumingSequents`), and `F`
+under the context and `opened` (`openingWith`), give the goal under the context. The
+conditional is discharged here from the continuation's judgment, not taken from source, and no
+assumption is a fact of the justification. -/
+theorem Statement.valid_of_sequentCut {origin : LeafScope.Origin} {s : Statement}
+    {premises : List Term} {conclusion : Term} {opened : List Leaf.Fact}
+    (opens : ∀ v, (∀ p ∈ premises, Holds policy v p) → ∀ f ∈ opened, Holds policy v f.term)
+    (justification : (assumingSequents origin s premises conclusion).obligation.Valid policy)
+    (continuation : (openingWith s opened conclusion).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_sequentCut opens justification
+    continuation
+
+/-- Each assumption, as its own fact, holds wherever all of them do. -/
+theorem components_opens {origin : LeafScope.Origin} {premises : List Term}
+    (v : DataElab.Valuation Data.Tagged.Value.{u}) (all : ∀ p ∈ premises, Holds policy v p) :
+    ∀ f ∈ components origin premises, Holds policy v f.term :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.components_opens v all
+
+/-- The conjunction of the assumptions, as one fact, holds wherever all of them do; no
+assumption need be decided. -/
+theorem combined_opens {origin : LeafScope.Origin} {premises : List Term}
+    (v : DataElab.Valuation Data.Tagged.Value.{u}) (all : ∀ p ∈ premises, Holds policy v p) :
+    ∀ f ∈ combined origin premises, Holds policy v f.term :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.combined_opens v all
+
+/-- The list cut with each assumption its own fact in the rest of the block, as tlapm makes the
+assumptions of an unnamed step visible. -/
+theorem Statement.valid_of_componentsCut {origin tag : LeafScope.Origin} {s : Statement}
+    {premises : List Term} {conclusion : Term}
+    (justification : (assumingSequents origin s premises conclusion).obligation.Valid policy)
+    (continuation :
+      (openingWith s (components tag premises) conclusion).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_componentsCut justification continuation
+
+/-- The list cut with the conjunction of the assumptions as one fact in the rest of the block,
+as tlapm defines a named step's label there. -/
+theorem Statement.valid_of_combinedCut {origin tag : LeafScope.Origin} {s : Statement}
+    {premises : List Term} {conclusion : Term}
+    (justification : (assumingSequents origin s premises conclusion).obligation.Valid policy)
+    (continuation :
+      (openingWith s (combined tag premises) conclusion).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_combinedCut justification continuation
+
+/-- The obligation of a `SUFFICES ASSUME` step's proof does not depend on the conditional's
+origin. -/
+theorem assumingSequents_obligation {origin other : LeafScope.Origin} {s : Statement}
+    {premises : List Term} {conclusion : Term} :
+    (assumingSequents origin s premises conclusion).obligation =
+      (assumingSequents other s premises conclusion).obligation :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.assumingSequents_obligation
+
+/-- The proof of the one-assumption step is the list form at `[H]`. -/
+theorem assumingSequent_eq_assumingSequents {s : Statement} {premise conclusion : Term} :
+    assumingSequent s premise conclusion = assumingSequents .sufficient s [premise] conclusion :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.assumingSequent_eq_assumingSequents
+
+/-- The rest of the block after the one-assumption step is the list form at `[H]`, with `H` its
+own `.assumed` fact. -/
+theorem opening_eq_openingWith {s : Statement} {premise conclusion : Term} :
+    opening s premise conclusion = openingWith s (components .assumed [premise]) conclusion :=
+  rfl
+
 /-- The `SUFFICES ASSUME H PROVE F` cut: the goal under the context and the conditional
 `H => F` (where `H` is decided; `assumingSequent`), and `F` under the context and `H`, give the
 goal under the context. `H` is a fact of the continuation only, and the conditional is
-discharged here from the continuation's judgment, not taken from source. -/
+discharged here from the continuation's judgment, not taken from source. It is the list cut at
+`[H]`. -/
 theorem Statement.valid_of_sufficesSequent {s : Statement} {premise conclusion : Term}
     (justification : (assumingSequent s premise conclusion).obligation.Valid policy)
     (continuation : (opening s premise conclusion).obligation.Valid policy) :
     s.obligation.Valid policy :=
   Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_sufficesSequent justification continuation
 
-/-- The justification of the named `SUFFICES ASSUME H PROVE F` step `<level>label` has the
-obligation of the unnamed step's justification: only the origin of the conditional differs. -/
+/-- The justification of the named `SUFFICES ASSUME H PROVE F` step `<level>label` with one
+assumption has the obligation of the unnamed step's justification: only the origin of the
+conditional differs. -/
 theorem namedAssumingSequent_obligation {s : Statement} {level : Nat} {label : String}
     {premise conclusion : Term} :
-    (namedAssumingSequent s level label premise conclusion).obligation =
+    (namedAssumingSequent s level label [premise] conclusion).obligation =
       (assumingSequent s premise conclusion).obligation :=
   Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.namedAssumingSequent_obligation
 
-/-- The rest of the block after the named `SUFFICES ASSUME H PROVE F` step `<level>label` has
-the obligation of the rest of the block after the unnamed step: only the origin of `H`
-differs. -/
+/-- The rest of the block after the named `SUFFICES ASSUME H PROVE F` step `<level>label` with
+one assumption has the obligation of the rest of the block after the unnamed step: the
+conjunction of `[H]` is `H`, and only its origin differs. -/
 theorem namedOpening_obligation {s : Statement} {level : Nat} {label : String}
     {premise conclusion : Term} :
-    (namedOpening s level label premise conclusion).obligation =
+    (namedOpening s level label [premise] conclusion).obligation =
       (opening s premise conclusion).obligation :=
   Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.namedOpening_obligation
 
-/-- The named `SUFFICES ASSUME H PROVE F` cut: the unnamed one, with the conditional tagged
-`.namedSufficient level label` in the justification and `H` tagged `.step level label` in the
-rest of the block. The conditional is still discharged from the continuation's judgment. -/
+/-- The named `SUFFICES ASSUME H₁, …, Hₖ PROVE F` cut: the list cut, with the conditional tagged
+`.namedSufficient level label` in the justification and the conjunction of the assumptions
+tagged `.step level label` in the rest of the block (`Statement.valid_of_combinedCut`). The
+conditional is still discharged from the continuation's judgment. -/
 theorem Statement.valid_of_namedSufficesSequent {s : Statement} {level : Nat} {label : String}
-    {premise conclusion : Term}
-    (justification : (namedAssumingSequent s level label premise conclusion).obligation.Valid
+    {premises : List Term} {conclusion : Term}
+    (justification : (namedAssumingSequent s level label premises conclusion).obligation.Valid
       policy)
-    (continuation : (namedOpening s level label premise conclusion).obligation.Valid policy) :
+    (continuation : (namedOpening s level label premises conclusion).obligation.Valid policy) :
     s.obligation.Valid policy :=
   Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_namedSufficesSequent justification
     continuation

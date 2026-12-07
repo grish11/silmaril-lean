@@ -135,21 +135,24 @@ as `Citation.namedSufficient n l` only where the scope's fact has that origin), 
 justification is read under `LeafScope.LeafPolicy.namedSufficient` (compose it with
 `LeafPolicy.sufficient` by `LeafPolicy.or` to read both forms). No other policy reads it.
 
-**Named `<n>l. SUFFICES ASSUME H PROVE F`.** A named step with one ordinary assumption, as the
-front end resolves it (`ProfiledProof.namedSufficesSequent`), gives
-`Steps.Tree.namedSufficesSequent`: the unnamed `SUFFICES ASSUME` cut with the reference's
-reading of the label on each side (`Steps.namedAssumingSequent_obligation`,
-`Steps.namedOpening_obligation`). The justification's leaves are checked in the scope before
-the step with the conditional `H => F`, built here, as an `Origin.namedSufficient n l` fact:
-plain `BY` uses it and `ONLY` drops it, and `<n>l` cites it (`FactRef.sufficient`, read as
-`Citation.namedSufficient n l`), so `BY ONLY <n>l` keeps it. The leaves of the rest of the
-block are checked in the scope before the step with `H` as an `Origin.step n l` fact, which
-only `<n>l` cites (`FactRef.step`, read as `Citation.step n l`), and with `F` as goal: unlike the
-unnamed step, `H` is not usable there uncited. A step whose `H` is not decided over the typing
-context before it is refused (`Error.premise`). Plain `BY` in the justification is read under
-`LeafPolicy.namedSufficient`. No policy reads plain `BY` in the rest of the block because of
-the step (`Error.status`). Where an enclosing scope makes a policy read it, a `USE`d `<n>l` is
-not retained, so a plain leaf that sees it is refused (`Error.selection`), not weakened.
+**Named `<n>l. SUFFICES ASSUME H₁, …, Hₖ PROVE F`.** A named step with ordinary formula assumptions,
+as the front end resolves it (`ProfiledProof.namedSufficesSequent`), gives
+`Steps.Tree.namedSufficesSequent`: the list `SUFFICES ASSUME` cut with the reference's reading of
+the label on each side (`Steps.Statement.valid_of_namedSufficesSequent`, an instance of
+`Steps.Statement.valid_of_sequentCut`). The justification's leaves are checked in the scope before
+the step with the conditional `H₁ => … => Hₖ => F` (`Steps.conditionals`), built here, as an
+`Origin.namedSufficient n l` fact: plain `BY` uses it and `ONLY` drops it, and `<n>l` cites it
+(`FactRef.sufficient`, read as `Citation.namedSufficient n l`), so `BY ONLY <n>l` keeps it. The
+leaves of the rest of the block are checked in the scope before the step with the conjunction
+`H₁ /\ … /\ Hₖ` (`Steps.conjunction`), built here, as one `Origin.step n l` fact, which only
+`<n>l` cites (`FactRef.step`, read as `Citation.step n l`), and with `F` as goal: unlike the
+unnamed step, no `Hᵢ` is usable there uncited or on its own. With one assumption the two facts
+are `H => F` and `H`, and the obligations those of the unnamed step (`Steps.namedAssumingSequent_obligation`,
+`Steps.namedOpening_obligation`). A step with an `Hᵢ` that is not decided over the typing context
+before it is refused (`Error.premise`). Plain `BY` in the justification is read under
+`LeafPolicy.namedSufficient`. No policy reads plain `BY` in the rest of the block because of the
+step (`Error.status`). Where an enclosing scope makes a policy read it, a `USE`d `<n>l` is not
+retained, so a plain leaf that sees it is refused (`Error.selection`), not weakened.
 
 TLAPS reads more facts under plain `BY` (the theorem's hypotheses, module assumptions and
 `USE`d facts; TLA+2 §7.3, tlapm `Proof.Gen`). The client's obligation has a subset of those
@@ -199,9 +202,10 @@ inductive Error where
   | citation (fact : FactRef)
   /-- The front end's usable facts are not those of `LeafScope.usableFacts`. -/
   | selection
-  /-- The assumption `H` of a `SUFFICES ASSUME H PROVE F` step is not a Boolean formula of
-  the typed fragment over the typing context before the step (`Steps.decides`), so the
-  conditional `H => F` is not the reading of the judgment `ASSUME H PROVE F` there. Likewise
+  /-- The assumption `H` of a `SUFFICES ASSUME H PROVE F` step, or one of the assumptions of a
+  named `SUFFICES ASSUME H₁, …, Hₖ PROVE F`, is not a Boolean formula of the typed fragment
+  over the typing context before the step (`Steps.decides`), so the conditional is not the
+  reading of the judgment there. Likewise
   the condition `P` of a named `CASE P` step, whose branch `P => G` would not be the reading
   of `ASSUME P PROVE G`, and the current goal of an unnamed `HAVE F` step that is not a
   lowered `H => G` with `H` decided (`Steps.implication`). For a named `HAVE F` step, a current
@@ -330,16 +334,19 @@ def toTreeAs (exactHave : Bool) (policy : LeafScope.LeafPolicy) (name : Surface.
     return .namedSuffices stepName.level stepName.label formula
       (← toTreeAs exactHave policy name assumed goal justification)
       (← toTreeAs exactHave policy name context formula rest)
-  | .namedSufficesSequent stepName unit premise conclusion justification rest => do
-    -- The unnamed `SUFFICES ASSUME` cut, with the conditional tagged so that the step's name
-    -- cites it in the justification, and `H` tagged so that only the step's name cites it in
-    -- the rest of the block. The conditional is built here, only where `H` is decided.
-    unless Steps.decides ⟨name, facts context, conclusion⟩ premise do throw .premise
+  | .namedSufficesSequent stepName unit premises conclusion justification rest => do
+    -- The list `SUFFICES ASSUME` cut, with the conditional `H₁ => … => Hₖ => F` tagged so that
+    -- the step's name cites it in the justification, and the conjunction of the assumptions
+    -- tagged so that only the step's name cites it in the rest of the block, where no `Hᵢ` is a
+    -- fact on its own. Both are built here from the lowered `Hᵢ` and `F`, not read from source,
+    -- and only where every `Hᵢ` is decided, as in `Steps.assumingSequents`. With one assumption
+    -- they are `H => F` and `H`.
+    unless premises.all (Steps.decides ⟨name, facts context, conclusion⟩) do throw .premise
     let assumed := context ++ [⟨some (.sufficient unit),
-      .namedSufficient stepName.level stepName.label, Steps.conditional premise conclusion⟩]
+      .namedSufficient stepName.level stepName.label, Steps.conditionals premises conclusion⟩]
     let opened := context ++
-      [⟨some (.step stepName), .step stepName.level stepName.label, premise⟩]
-    return .namedSufficesSequent stepName.level stepName.label premise conclusion
+      [⟨some (.step stepName), .step stepName.level stepName.label, Steps.conjunction premises⟩]
+    return .namedSufficesSequent stepName.level stepName.label premises conclusion
       (← toTreeAs exactHave policy name assumed goal justification)
       (← toTreeAs exactHave policy name opened conclusion rest)
   | .sufficesSequent unit premise conclusion justification rest => do

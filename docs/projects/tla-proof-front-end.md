@@ -583,9 +583,10 @@ admitted current goal.
   profile (`prepareProofWith`) reads a named `SUFFICES F`, with its name scoped
   to the step's proof
   ([named `SUFFICES F`](tla-alethe.md#named-suffices)), and a named
-  `SUFFICES ASSUME H PROVE F`, whose name denotes the sequent in the step's proof and `H`
-  after it
-  ([named `SUFFICES ASSUME`](tla-alethe.md#named-sequent-suffices)). Leaves with several
+  `SUFFICES ASSUME H₁, …, Hₖ PROVE F` with ordinary assumptions, whose name denotes the
+  sequent in the step's proof and the conjunction of the assumptions (`H` for one) after it
+  ([named `SUFFICES ASSUME`](tla-alethe.md#named-sequent-suffices),
+  [several assumptions](tla-alethe.md#sequent-assumptions)). Leaves with several
   usable facts and no rule stay unresolved, as elsewhere.
 
 In `Cut`, the step's proof applies the certified rule `Rule`, whose premise

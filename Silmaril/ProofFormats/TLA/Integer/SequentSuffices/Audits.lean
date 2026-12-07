@@ -2,13 +2,16 @@ module
 
 import Silmaril.ProofFormats.TLA.Integer.SequentSuffices.Examples
 import Silmaril.ProofFormats.TLA.Integer.NamedSequentSuffices.Examples
+import Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples
 import Silmaril.Logic.Temporal.TLA.LeafScope.Thms
 
 /-! Transitive axiom audit of the `ScopedGap` proof whose unnamed `SUFFICES ASSUME H PROVE F`
 uses the conditional in its justification and `H` in the rest of the block, read under
 `LeafScope.LeafPolicy.sequent`, and of the shared rules and the cut it uses; then of the named
 `SUFFICES ASSUME H PROVE F` proofs of `NamedSequentSuffices.Examples`, their named cut and their
-Lean refutations. -/
+Lean refutations; then of the list cut for `SUFFICES ASSUME H₁, …, Hₖ PROVE F` and the
+two-assumption proofs of `SequentAssumptions.Examples`, their certificates and their Lean
+refutations. -/
 
 open Silmaril.ProofFormats.TLA
 open Silmaril.Logic.Temporal.TLA
@@ -176,3 +179,159 @@ open Silmaril.Logic.Temporal.TLA
 /-- info: 'Silmaril.ProofFormats.TLA.Integer.NamedSequentSuffices.Examples.usedOnly_invalid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms Integer.NamedSequentSuffices.Examples.usedOnly_invalid
+
+/-- info: 'Silmaril.Logic.Temporal.TLA.Smt.Integer.Steps.Statement.valid_of_sequentCut' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Smt.Integer.Steps.Statement.valid_of_sequentCut
+
+/-- info: 'Silmaril.Logic.Temporal.TLA.Smt.Integer.Steps.components_opens' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Smt.Integer.Steps.components_opens
+
+/-- info: 'Silmaril.Logic.Temporal.TLA.Smt.Integer.Steps.combined_opens' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Smt.Integer.Steps.combined_opens
+
+/-- info: 'Silmaril.Logic.Temporal.TLA.Smt.Integer.Steps.Statement.valid_of_componentsCut' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Smt.Integer.Steps.Statement.valid_of_componentsCut
+
+/-- info: 'Silmaril.Logic.Temporal.TLA.Smt.Integer.Steps.Statement.valid_of_combinedCut' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Smt.Integer.Steps.Statement.valid_of_combinedCut
+
+/-- info: 'Silmaril.Logic.Temporal.TLA.Smt.Integer.Steps.assumingSequents_obligation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Smt.Integer.Steps.assumingSequents_obligation
+
+/-- info: 'Silmaril.Logic.Temporal.TLA.Smt.Integer.Steps.assumingSequent_eq_assumingSequents' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Smt.Integer.Steps.assumingSequent_eq_assumingSequents
+
+/-- info: 'Silmaril.Logic.Temporal.TLA.Smt.Integer.Steps.opening_eq_openingWith' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Smt.Integer.Steps.opening_eq_openingWith
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.same_statement' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.same_statement
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.tree_shape' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.tree_shape
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.decided' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.decided
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.scoped_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.scoped_eq
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.justification_scope' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.justification_scope
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.continuation_scope' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.continuation_scope
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.cited_usable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.cited_usable
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.cited_meanings' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.cited_meanings
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.scopes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.scopes
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.justification_admit' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.justification_admit
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.continuation_admit' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.continuation_admit
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.justification_cnf' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.justification_cnf
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.continuation_cnf' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.continuation_cnf
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.integral_checks' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.integral_checks
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.justification_refutation_checks' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.justification_refutation_checks
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.continuation_refutation_checks' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.continuation_refutation_checks
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.justification_valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.justification_valid
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.continuation_valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.continuation_valid
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.gap' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.gap
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.plain_obligations' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.plain_obligations
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.plain_gap' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.plain_gap
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.invalid_at' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.invalid_at
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.missingSecond_invalid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.missingSecond_invalid
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.missingFirst_invalid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.missingFirst_invalid
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.justificationLower_invalid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.justificationLower_invalid
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.justificationUpper_invalid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.justificationUpper_invalid
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.leakFirst_invalid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.leakFirst_invalid
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.leakSecond_invalid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.leakSecond_invalid
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.onlyJustification_invalid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.onlyJustification_invalid
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.onlyQed_invalid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.onlyQed_invalid
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.SequentAssumptions.Examples.usedOnly_invalid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.SequentAssumptions.Examples.usedOnly_invalid
