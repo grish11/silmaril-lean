@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.Comparison.Operational.Defs
 import Silmaril.Proofs.Languages.Starlark.Lists.Comparison.Agreement
+import Silmaril.Languages.Starlark.Lists.BinaryOrder.Thms
 import Silmaril.Languages.Starlark.Lists.Comparison.Range.Thms
 
 public section
@@ -154,6 +155,28 @@ theorem equalOperands_iff (heap : Heap) (left right : Value) (out : Except Error
           simp [equalOperands, bytes, operands, same] at result
           exact result ▸ .rangeSame bytes operands ((RangeValue.sequenceEquals_iff ..).mp same)
 
+private theorem binaryOrder_carriers {left right : Value} {a b : Array UInt8}
+    (selected : binaryOrderOperands left right = some (a, b)) :
+    left = .bytes a ∧ right = .bytes b := by
+  cases left <;> cases right <;> simp_all [binaryOrderOperands]
+
+theorem orderedOperands_iff (heap : Heap) (op : OrderOp) (left right : Value) (out : Except Error Bool) :
+    OrderedOperands heap op left right out ↔ orderedOperands heap op left right = out := by
+  constructor
+  · intro ran
+    cases ran with
+    | binary order => simp [orderedOperands, binaryOrderOperands, (BinaryOrder.compares_iff ..).mp order]
+    | other route ran => simpa [orderedOperands, route] using (orderedAt_iff ..).mp ran
+  · intro ran
+    subst out
+    cases route : binaryOrderOperands left right with
+    | none =>
+      exact .other route ((orderedAt_iff ..).mpr (by simp [orderedOperands, route]))
+    | some pair =>
+      obtain ⟨a, b⟩ := pair
+      obtain ⟨rfl, rfl⟩ := binaryOrder_carriers route
+      exact .binary ((BinaryOrder.compares_iff a b _).mpr rfl)
+
 theorem tests_iff_evaluate (heap : Heap) (left right : Value) (op : ComparisonOp)
     (out : Except Error Bool) :
     Tests heap left right op out ↔ evaluate heap op left right = out := by
@@ -166,7 +189,7 @@ theorem tests_iff_evaluate (heap : Heap) (left right : Value) (op : ComparisonOp
     | ne runs => simp only [evaluate, (eq _).mp runs]
     | mem runs => exact (mem _).mp runs
     | notMem runs => simp only [evaluate, (mem _).mp runs]
-    | ordered ran => exact (orderedAt_iff ..).mp ran
+    | ordered ran => exact (orderedOperands_iff ..).mp ran
   · intro runs
     subst out
     cases op with
@@ -174,6 +197,6 @@ theorem tests_iff_evaluate (heap : Heap) (left right : Value) (op : ComparisonOp
     | ne => exact .ne ((eq _).mpr rfl)
     | mem => exact .mem ((mem _).mpr rfl)
     | notMem => exact .notMem ((mem _).mpr rfl)
-    | ordered op => exact .ordered ((orderedAt_iff heap op defaultDepth left right _).mpr rfl)
+    | ordered op => exact .ordered ((orderedOperands_iff heap op left right _).mpr rfl)
 
 end Silmaril.Proofs.Languages.Starlark.Lists.Comparison

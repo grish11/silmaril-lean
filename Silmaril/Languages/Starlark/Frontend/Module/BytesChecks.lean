@@ -44,7 +44,7 @@ out = (mark(1, result) == mark(2, b"\377"), type(mark(3, result)), len(mark(4, r
   ⟨"wrong_prefix_order", "out = br'abc'\n", "invalid", none, none, "got string literal, want newline", some (.expected "a semicolon or end of line")⟩,
   ⟨"wrong_prefix_case", "out = B'abc'\n", "invalid", none, none, "got string literal, want newline", some (.expected "a semicolon or end of line")⟩,
   ⟨"ordered_wider", r#"out = b"\x7f" < b"\x80"
-"#, "wider", some "True", none, "", none⟩,
+"#, "shared", some "True", none, "", none⟩,
   ⟨"repr_wider", r#"out = repr(b"\xff")
 "#, "shared", some "\"b\\\"\\\\xff\\\"\"", none, "", none⟩,
   ⟨"constructor_wider", "out = bytes([65, 66, 67])\n", "shared", some "b\"ABC\"", none, "", none⟩,
@@ -76,7 +76,6 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
   | .error (.runtime error) state =>
     let reached := { state with slots := (enter resolved.source caller).slots }
     let refused := match fixture.name, error with
-      | "ordered_wider", .comparisonType (.bytes a) (.bytes b) => a == #[127] && b == #[128]
       | "key_wider", .unhashableKey (.bytes a) => a == #[97, 98, 99]
       | "nested_compare_wider", .comparisonType (.bytes a) (.bytes b) => a == b
       | _, _ => false

@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.BinaryMembership.Defs
+public import Silmaril.Languages.Starlark.Lists.BinaryOrder.Defs
 public import Silmaril.Languages.Starlark.Lists.Comparison.Range.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Defs
 public import Init.Data.String.Search
@@ -269,8 +270,8 @@ def rangeOperands : Value → Value → Option (RangeValue × RangeValue)
   | .range a, .range b => some (a, b)
   | _, _ => none
 
-/-- Direct equality only: recursive comparison, collection element tests, key
-comparison and ordering do not inherit this binary equality rule. -/
+/-- Direct equality only: recursive comparison, collection element tests,
+and key comparison do not inherit this binary equality rule. -/
 def binaryEquality? (left right : Value) : Option Bool :=
   match left.bytes?, right.bytes? with
   | some a, some b => some (decide (a = b))
@@ -284,13 +285,25 @@ def equalOperands (heap : Heap) (left right : Value) : Except Error Bool :=
     | some (a, b) => .ok (a.sequenceEquals b)
     | none => equalAt heap defaultDepth left right
 
+/-- Select two directly reached binary operands, never fields of a carrier. -/
+def binaryOrderOperands : Value → Value → Option (Array UInt8 × Array UInt8)
+  | .bytes a, .bytes b => some (a, b)
+  | _, _ => none
+
+/-- Direct byte order bypasses recursive order. The fallback retains all
+mixed-type faults and the checked recursive comparison profile. -/
+def orderedOperands (heap : Heap) (op : OrderOp) (left right : Value) : Except Error Bool :=
+  match binaryOrderOperands left right with
+  | some (a, b) => .ok (op.test (BinaryOrder.compareBytes a b))
+  | none => orderedAt heap op defaultDepth left right
+
 def evaluate (heap : Heap) (op : ComparisonOp) (left right : Value) : Except Error Bool :=
   match op with
   | .eq => equalOperands heap left right
   | .ne => (! ·) <$> equalOperands heap left right
   | .mem => containsAt heap defaultDepth left right
   | .notMem => (! ·) <$> containsAt heap defaultDepth left right
-  | .ordered op => orderedAt heap op defaultDepth left right
+  | .ordered op => orderedOperands heap op left right
 
 def finish (out : Except Error Bool) : Meaning Value :=
   fromExcept (out.map fun flag => .scalar (.bool flag))

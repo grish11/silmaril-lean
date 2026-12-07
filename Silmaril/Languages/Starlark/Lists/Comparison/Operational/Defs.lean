@@ -186,6 +186,14 @@ inductive EqualOperands (heap : Heap) (left right : Value) : Except Error Bool �
   | other {out : Except Error Bool} : binaryEquality? left right = none → rangeOperands left right = none →
       EqualAt heap defaultDepth left right out → EqualOperands heap left right out
 
+/-- The direct binary rule is not available in `OrderedAt`'s recursive scan. -/
+inductive OrderedOperands (heap : Heap) (op : OrderOp) : Value → Value → Except Error Bool → Prop where
+  | binary {a b : Array UInt8} {order : Ordering} : BinaryOrder.Compares a.toList b.toList order →
+      OrderedOperands heap op (.bytes a) (.bytes b) (.ok (op.test order))
+  | other {left right : Value} {out : Except Error Bool} :
+      binaryOrderOperands left right = none → OrderedAt heap op defaultDepth left right out →
+      OrderedOperands heap op left right out
+
 /-- Operator rules yield either a Boolean or the error from the reached test. -/
 inductive Tests (heap : Heap) (left right : Value) : ComparisonOp → Except Error Bool → Prop where
   | eq {out : Except Error Bool} :
@@ -197,6 +205,6 @@ inductive Tests (heap : Heap) (left right : Value) : ComparisonOp → Except Err
   | notMem {out : Except Error Bool} :
       ContainsAt heap defaultDepth left right out → Tests heap left right .notMem ((! ·) <$> out)
   | ordered {op : OrderOp} {out : Except Error Bool} :
-      OrderedAt heap op defaultDepth left right out → Tests heap left right (.ordered op) out
+      OrderedOperands heap op left right out → Tests heap left right (.ordered op) out
 
 end Silmaril.Languages.Starlark.Lists.Comparison
