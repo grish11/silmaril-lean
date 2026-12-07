@@ -32,7 +32,7 @@ CONTROLS = {
     'no-eager-call': 'x = 0\n' + GETTER,
     'derived-cutoff': 'class Parent: pass\n' + GETTER.replace('class A:', 'class A(Parent):'),
     'arity-cutoff': 'class A:\n def __get__(self, obj): return self\n',
-    'setter-cutoff': 'class A:\n def __set__(self, obj, value): pass\n',
+    'setter-arity-cutoff': 'class A:\n def __set__(self, obj): pass\n',
     'overwritten-cutoff': GETTER + ' __get__ = 0\n',
     'unchecked-body-cutoff': 'class A:\n def __get__(self, obj, owner):\n  assert self is obj, (self, obj)\n',
     'plain-true': 'x = 1\ndef f():\n global x\n x += 1\n assert x > 1\n return x\nf()\n',
@@ -42,7 +42,7 @@ CONTROLS = {
 }
 
 
-def oracle(source, label, initial):
+def oracle(source, label, initial, inspect=None):
     env = dict(initial, __builtins__=dict(initial['__builtins__']))
     code = compile(source, label, 'exec', dont_inherit=True)
     events, fault, deliveries = [], None, []
@@ -76,7 +76,8 @@ def oracle(source, label, initial):
         sys.settrace(None)
     obj, owner, cls = (env.get(name) for name in ('b', 'B', 'A'))
     descriptor = next((vars(owner)[f] for f in ('x', 'y') if f in vars(owner)), None) if type(owner) is type else None
-    return {'fault': fault, 'deliveries': deliveries, 'events': events, 'counter': env.get('x'),
+    return {**({} if inspect is None else inspect(env)),
+            'fault': fault, 'deliveries': deliveries, 'events': events, 'counter': env.get('x'),
             'class': type(cls) is type, 'alias': cls is not None and env.get('saved') is cls,
             'getter': type(cls) is type and '__get__' in vars(cls), 'z': vars(cls).get('z') if type(cls) is type else None,
             'instance_fields': vars(obj) if obj is not None else None,
@@ -155,6 +156,8 @@ def main():
     recipes, _ = DOC['MODEL']['FIXED']['namespaces'](args.corpus)
     sources, prefixes, sizes, incomplete = {}, {}, {}, []
     for pin, digest in PINS.items():
+        if not args.baseline and not pin.endswith('testsetattr6.py'):
+            continue  # Setter prefixes have their own publication checker.
         raw = (args.corpus / 'tests/python/programs' / pin).read_bytes()
         assert sha256(raw).hexdigest() == digest
         lines = raw.splitlines(keepends=True)

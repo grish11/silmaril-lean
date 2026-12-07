@@ -74,7 +74,7 @@ inductive Selection where
 
 /-- Identify an exact non-data slot before considering the instance dictionary.
 A class-ref member and arbitrary special slots are not classified here. -/
-def classify (heap : Heap) (receiver : LinkedInstance) (owner : LinkedClass) :
+@[expose] def classify (heap : Heap) (receiver : LinkedInstance) (owner : LinkedClass) :
     Core.Closure.SuiteField → Except Failure Selection
   | .scalar atom | .replacedInstance _ atom => .ok (.value (Value.ofTupleElement atom))
   | .classRef _ => .error .unsupportedClass
