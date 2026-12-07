@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.Iteration.Codepoints.Defs
+public import Silmaril.Languages.Starlark.Lists.Fnv32.Defs
 
 @[expose] public section
 
@@ -29,11 +30,18 @@ def bytes (source : Array UInt8) : Int := signed (scan ⟨⟨source⟩, 0⟩ 0)
 
 end StringHash
 
-/-- Public, deterministic string hash; not the dictionary key hash. -/
+/-- Public binary hash: widen the unsigned word to a nonnegative integer. -/
+def binaryHash (payload : Array UInt8) : Int :=
+  Int.ofNat (Fnv32.word ⟨payload⟩).toNat
+
+/-- Public deterministic hash; not a dictionary key code or table hash. -/
 def hashResult (value : Lists.Value) : Except Error Lists.Value :=
-  match value.stringBytes? with
-  | some bytes => .ok (.scalar (.int (StringHash.bytes bytes)))
-  | none => .error (.builtinType .hash value)
+  match value with
+  | .bytes payload => .ok (.scalar (.int (binaryHash payload)))
+  | other =>
+    match other.stringBytes? with
+    | some bytes => .ok (.scalar (.int (StringHash.bytes bytes)))
+    | none => .error (.builtinType .hash other)
 
 def hashAt (value : Lists.Value) : Meaning Lists.Value := fromExcept (hashResult value)
 
