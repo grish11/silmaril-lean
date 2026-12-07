@@ -26,6 +26,10 @@ Inputs are natural numbers encoded as finite Boolean words. `InputEncoding.binar
 
 `firstOrderArithmetic` is the set of Nat languages obtained from one-free-variable formulas `Formula 1` in the existing standard arithmetic syntax and semantics. Parameters are absent in this first API. `SigmaArithmetic level` and `PiArithmetic level` retain the existing prenex hierarchy distinction. No complexity containment is inferred from formula definability.
 
+`Complexity.SetComputable` adds `COMPUTABLE`, defined by a total computable Boolean characteristic function. Its closure API covers complement, union, intersection, difference, computable preimages, guarded constant shifts, and bounded Minkowski sums. `FiniteSets` and `SingletonSets` are first-class set-valued classes, with `singletonEmbedding : Nat → NatSet` as an injective embedding. The checked inclusions are `SingletonSets ⊆ FiniteSets ⊆ COMPUTABLE` and `FiniteSets ⊆ firstOrderArithmetic`, so singleton languages inherit both computability and first-order definability.
+
+`productSet A B` has separate zero and positive membership theorems. Its zero case records the required nonemptiness disjunction, while the positive case uses a bounded divisor split. The current product computability theorem is a classical per-set construction because the zero branch contains `A.Nonempty` and `B.Nonempty` propositions. This does not provide an effective uniform transformer on arbitrary decider codes. General unbounded images, projections, and truncated-subtraction closures are not exported.
+
 `coNP` is defined by complementing the language in the `NP` predicate. `coNP_def` exposes that definition as a theorem.
 
 `PSPACE` is based on [`CappedSpace.Machine`](../../Silmaril/Computability/CappedSpace/Defs.lean). A `SpaceDecider` supplies a polynomial cap, a finite bound on cap-respecting configurations for each input, a cap-respecting halt for each input, and an exact answer for every cap-respecting halt. The configuration bound is what justifies the existing bounded decision theorem. `pspace_complement` flips only the terminal Boolean and preserves the machine, cap, and configuration bound.

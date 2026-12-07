@@ -181,17 +181,105 @@ theorem computableSet_minkowskiSum {A B : NatSet} (hA : ComputableSet A)
   rw [boundedOr_eq_true_iff]
   simp [minkowskiSum, p, hfa, hgb]
 
+def productSet (A B : NatSet) : NatSet :=
+  {n | ∃ a ∈ A, ∃ b ∈ B, a * b = n}
+
+theorem productSet_mem_iff_zero {A B : NatSet} :
+    0 ∈ productSet A B ↔ (0 ∈ A ∧ B.Nonempty) ∨ (0 ∈ B ∧ A.Nonempty) := by
+  constructor
+  · rintro ⟨a, ha, b, hb, hab⟩
+    rcases (Nat.mul_eq_zero.mp hab) with h | h
+    · exact Or.inl ⟨h ▸ ha, ⟨b, hb⟩⟩
+    · exact Or.inr ⟨h ▸ hb, ⟨a, ha⟩⟩
+  · rintro (⟨ha, b, hb⟩ | ⟨hb, a, ha⟩)
+    · exact ⟨0, ha, b, hb, Nat.zero_mul b⟩
+    · exact ⟨a, ha, 0, hb, Nat.mul_zero a⟩
+
+theorem productSet_mem_iff_pos {A B : NatSet} {n : Nat} (hn : 0 < n) :
+    n ∈ productSet A B ↔
+      ∃ a ≤ n, a ∈ A ∧ n % a = 0 ∧ n / a ∈ B := by
+  constructor
+  · rintro ⟨a, ha, b, hb, hab⟩
+    have hapos : 0 < a := by
+      by_contra h
+      have : a = 0 := Nat.eq_zero_of_not_pos h
+      simp [this] at hab
+      omega
+    have hbpos : 0 < b := by
+      by_contra h
+      have : b = 0 := Nat.eq_zero_of_not_pos h
+      simp [this] at hab
+      omega
+    refine ⟨a, (Nat.le_mul_of_pos_right a hbpos).trans_eq hab, ha, ?_, ?_⟩
+    · rw [Nat.mod_eq_zero_of_dvd]
+      exact ⟨b, hab.symm⟩
+    · rw [Nat.div_eq_of_eq_mul_left (n := a) (m := n) (k := b) hapos
+        (by simpa [Nat.mul_comm] using hab.symm)]
+      exact hb
+  · rintro ⟨a, ha, hmem, hmod, hdiv⟩
+    refine ⟨a, hmem, n / a, hdiv, ?_⟩
+    have h := Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero hmod)
+    simpa [Nat.mul_comm] using h
+
+theorem computableSet_productSet {A B : NatSet} (hA : ComputableSet A)
+    (hB : ComputableSet B) : ComputableSet (productSet A B) := by
+  classical
+  obtain ⟨f, hf, hfa⟩ := hA
+  obtain ⟨g, hg, hgb⟩ := hB
+  let p : Nat → Nat → Bool := fun a n =>
+    f a && (decide (n % a = 0) && g (n / a))
+  have hp : Computable₂ p := by
+    dsimp [p]
+    have hf' : Computable₂ (fun a (_ : Nat) => f a) :=
+      (hf.comp Computable.fst).to₂
+    have hmod : Computable₂ (fun a n => decide (n % a = 0)) := by
+      exact (Primrec.eq.decide.to_comp).comp
+        (Primrec.nat_mod.to_comp.comp Computable.snd Computable.fst)
+        (Computable.const 0).to₂
+    have hdiv : Computable₂ (fun a n => g (n / a)) := by
+      exact (hg.comp (Primrec.nat_div.to_comp.comp Computable.snd Computable.fst)).to₂
+    exact Primrec.and.to_comp.comp hf'
+      (Primrec.and.to_comp.comp hmod hdiv)
+  have hb := computable_boundedOr hp
+  let zeroCase : Bool := decide ((0 ∈ A ∧ B.Nonempty) ∨ (0 ∈ B ∧ A.Nonempty))
+  let char : Nat → Bool := fun n =>
+    bif decide (n = 0) then zeroCase else boundedOr p n
+  have hchar : Computable char := by
+    dsimp [char]
+    apply Computable.cond
+    · exact Primrec.eq.decide.to_comp.comp Computable.id (Computable.const 0)
+    · exact Computable.const zeroCase
+    · exact hb
+  refine ⟨char, hchar, fun n => ?_⟩
+  by_cases hn : n = 0
+  · subst n
+    simp [char, zeroCase, productSet_mem_iff_zero]
+  · have hnpos : 0 < n := Nat.pos_of_ne_zero hn
+    rw [productSet_mem_iff_pos hnpos]
+    simp [char, hn, boundedOr_eq_true_iff, p, hfa, hgb]
+
 /-! A singleton embeds naturals into the set of languages. -/
 
 def singletonSet (n : Nat) : NatSet := {n}
+
+def singletonEmbedding : Nat → NatSet := singletonSet
 
 def SingletonSets : Class := Set.range singletonSet
 
 def FiniteSets : Class := {L | L.Finite}
 
+abbrev SINGLETON : Class := SingletonSets
+
+abbrev FINITE : Class := FiniteSets
+
 theorem singletonSet_injective : Function.Injective singletonSet := by
   intro a b h
   simpa [singletonSet] using Set.ext_iff.mp h a
+
+theorem singletonEmbedding_injective : Function.Injective singletonEmbedding :=
+  singletonSet_injective
+
+theorem singletonEmbedding_range : Set.range singletonEmbedding = SINGLETON := rfl
 
 theorem mem_SingletonSets_iff {L : NatSet} :
     L ∈ SingletonSets ↔ ∃ n, L = singletonSet n := by
@@ -253,6 +341,31 @@ theorem singletonSets_subset_firstOrderArithmetic :
   intro L hL
   obtain ⟨n, rfl⟩ := hL
   exact ⟨singletonFormula n, (singletonSet_eq_firstOrderArithmeticSet n).symm⟩
+
+theorem finiteSets_subset_firstOrderArithmetic :
+    FiniteSets ⊆ firstOrderArithmetic := by
+  intro L hL
+  obtain ⟨s, rfl⟩ := hL.exists_finset_coe
+  clear hL
+  induction s using Finset.induction_on with
+  | empty =>
+      refine ⟨.bot, ?_⟩
+      ext m
+      simp [firstOrderArithmeticSet, Formula.eval]
+  | @insert a s ha ih =>
+      obtain ⟨φ, hφ⟩ := ih
+      refine ⟨.disj (.equal (.var 0) (.numeral a)) φ, ?_⟩
+      ext m
+      have evalNumeral : ∀ k, Term.eval (fun _ : Fin 1 => m)
+          (Term.numeral k : Term 1) = k := by
+        intro k
+        induction k with
+        | zero => rfl
+        | succ k ih => simp [Term.eval, ih]
+      have hφm : Formula.eval (fun _ : Fin 1 => m) φ ↔ m ∈ (s : Set Nat) := by
+        rw [← hφ]
+        rfl
+      simp [firstOrderArithmeticSet, Formula.eval, Term.eval, evalNumeral, hφm]
 
 theorem finiteSets_closed_union :
     ∀ {A B : NatSet}, A ∈ FiniteSets → B ∈ FiniteSets → A ∪ B ∈ FiniteSets := by
