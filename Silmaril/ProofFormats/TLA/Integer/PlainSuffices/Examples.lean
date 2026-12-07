@@ -60,7 +60,7 @@ Controls:
 * **Missing evidence.** `OMITTED`, missing and bare `OBVIOUS` justifications, and `OMITTED`
   and missing `QED`s, are refused (`Error.status`). Bare `OBVIOUS` would also see `F`, but it
   is not plain `BY`, and no policy reads it.
-* **Other forms.** `DEF`, a named `SUFFICES`, `SUFFICES ASSUME … PROVE` and a boxed
+* **Other forms.** `DEF`, a named `SUFFICES`, `SUFFICES ASSUME NEW … PROVE` and a boxed
   (temporal) `SUFFICES` are refused by the front end.
 -/
 
@@ -375,7 +375,7 @@ example : refusalWith (by_elab (quoteResolved Integer.Leaf.Examples.source
     (withPlain [("<1> QED BY ONLY Gap!Lower", "<1> QED")]))) = some (.status .missing) := by
   decide +kernel
 
-/-- `DEF`, a named `SUFFICES`, `SUFFICES ASSUME … PROVE` and a boxed `SUFFICES` are refused by
+/-- `DEF`, a named `SUFFICES`, `SUFFICES ASSUME NEW … PROVE` and a boxed `SUFFICES` are refused by
 the front end. -/
 example : (by_elab (refusedKind Integer.Leaf.Examples.source
     (withPlain [(plainLine, "  BY Gap!Upper, Width, Small DEF Width\n")])) : String) =
@@ -383,7 +383,7 @@ example : (by_elab (refusedKind Integer.Leaf.Examples.source
 example : (by_elab (refusedKind Integer.Leaf.Examples.source
     (withPlain [("<1> SUFFICES", "<1>1. SUFFICES")])) : String) = "unsupportedSuffices 4" := rfl
 example : (by_elab (refusedKind Integer.Leaf.Examples.source
-    (withPlain [("SUFFICES x + 1 <= y \\/ flag", "SUFFICES ASSUME x < y PROVE x + 1 <= y")]))
+    (withPlain [("SUFFICES x + 1 <= y \\/ flag", "SUFFICES ASSUME NEW z \\in Int PROVE x + 1 <= y")]))
     : String) = "unsupportedStep 4" := rfl
 example : (by_elab (refusedKind Integer.Leaf.Examples.source
     (withPlain [("SUFFICES x + 1 <= y \\/ flag", "SUFFICES [](x + 1 <= y \\/ flag)")]))
