@@ -570,7 +570,7 @@ structure AttributeRead (scope : Scope) where
 def AttributeRead.source {scope : Scope} (read : AttributeRead scope) : Source.Expr :=
   .attribute read.receiver.source read.field
 
-def attributeRead? (scope : Scope) (receivers : List Name) (explicitClassMethod : Bool := false) :
+def attributeReadIn? (scope : Scope) (receivers : List Name) (explicitClassMethod : Bool) :
     (source : Source.Expr) →
     Option {read : AttributeRead scope // read.source = source}
   | .attribute (.name receiver) field => do
@@ -593,6 +593,10 @@ def attributeRead? (scope : Scope) (receivers : List Name) (explicitClassMethod 
       | none => none
     else none
   | _ => none
+
+def attributeRead? (scope : Scope) (receivers : List Name) (source : Source.Expr) :
+    Option {read : AttributeRead scope // read.source = source} :=
+  attributeReadIn? scope receivers false source
 
 inductive DictionaryInput where
   | global (name : Name)
@@ -3256,7 +3260,7 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let tail ← lowerPlan tree index rest reached
         return ⟨.chainedCall destination.val factory reference first.val operands.val :: tail.val,
           .chainedCall site destination.property factoryCall first.property operands.property tail.property⟩
-      else if let some ⟨read, same⟩ := (attributeRead? tree.scope receivers.instances true callee).filter
+      else if let some ⟨read, same⟩ := (attributeReadIn? tree.scope receivers.instances true callee).filter
           (fun checked => match checked.val.receiver with
             | .global name _ => checked.val.field != Core.Module.Dictionary.clearAttribute ||
                 receivers.instances.contains name
