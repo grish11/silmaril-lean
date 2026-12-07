@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Python.Compile.Closure.Body.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LinkedOrder.Defs
 public import Silmaril.Languages.Python.Core.Closure.Executor.Defs
 
 /-! # Method-free module classes
@@ -84,6 +85,18 @@ def define? (scope child : Scope) (name : String) (bases : List Expr) (body : Li
       ⟨name, ordered, ← assignments? child body, none, metaclass, none, []⟩
     return .defineClass (.local 0) plan (.storeGlobal name (.read (.local 0)) done)
 
+/-- Retain a literal Boolean in the ordering slot without broadening
+ordinary function returns. Receiver stores use the existing checked lowering. -/
+private def orderingBody? (scope : Scope) (receiver : String) :
+    List Stmt → Option (Compile.Closure.Body.Code (Compile.Closure.frameLayout scope))
+  | [.return_ (some (.boolean value))] => some (.ret (.boolean value))
+  | (statement@(.assignTargets [.attribute (.name name) _] (.integer _))) :: rest =>
+    if name == receiver then do
+      let store ← Compile.Closure.Body.mutation? scope true statement
+      return .mutate store (← orderingBody? scope receiver rest)
+    else none
+  | _ => none
+
 /-- The single method is linked as ordinary function code. The class frame
 only supplies the temporary destination: there are no class-cell captures.
 Defaults would need class-namespace evaluation before function construction;
@@ -110,18 +123,23 @@ def defineMethod? (scope : Scope) (child : ScopeTree) (name : String)
           let base ← base
           let (formals, keywords) ← if isPrepare then
               Compile.Closure.Body.hookFormals? 2 method.scope source.parameters
-            else if (Class.reserved source.name && source.name != "__init__") || source.parameters.isEmpty then
+            else if (Class.reserved source.name && source.name != "__init__" &&
+                !LinkedOrder.orderingName source.name) || source.parameters.isEmpty then
               none
             else
               ((Compile.Closure.Body.checkParameters method.scope source.parameters).toOption).map
                 fun checked => (checked.val, none)
           let before ← assignments? child.scope source.before
           let after ← assignments? child.scope source.after
-          let lowered ← (Compile.Closure.Body.lowerBodyWith method true 0 source.body).toOption
+          let lowered ← if LinkedOrder.orderingName source.name then do
+              let [receiver, _] := source.parameters | none
+              orderingBody? method.scope receiver.name source.body
+            else
+              ((Compile.Closure.Body.lowerBodyWith method true 0 source.body).toOption).map Subtype.val
           let plan : Class.Plan layout (Compile.Closure.Body.Expr layout) :=
             ⟨name, base.toList.map .single, before, none, none, keywords, []⟩
           return .defineClassMethod (.local 0) plan after source.name method.scope.context.path methodLayout
-            formals (fun position => Fin.elim0 (empty ▸ position)) lowered.val
+            formals (fun position => Fin.elim0 (empty ▸ position)) lowered
             (.assignGlobal name (.read (.local 0)) (.ret .none))
       else none
 

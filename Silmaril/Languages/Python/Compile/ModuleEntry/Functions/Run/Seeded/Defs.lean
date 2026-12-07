@@ -994,6 +994,30 @@ def observeConstructMembership {scope : Source.Scope} (space : Namespace) (conte
         (ProxyMembership.runInstance heap exact plan.key plan.negated plan.message).mapError membershipFailure
       finishGlobalWrites live (⟨result.map (fun _ => none), calls, none⟩, heap)
 
+/-- Receipt the real selected method, not the two frame-free allocations
+or the module assertion. Retain the reached heap even on refusal. -/
+def observeLinkedOrder {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (plan : LinkedOrder.Plan scope) : Effect × Heap :=
+  let live := applyGlobalWrites space context.heap
+  let session := moduleSession live context
+  match prepareLinkedOrder session plan with
+  | .error failure heap => finishGlobalWrites live (⟨.error (membershipFailure failure), [], none⟩, heap)
+  | .ok (method, invocation) _ =>
+    let (events, residual) := invocation.runPrefix context.table context.fuel
+    let classify := match context.frameBuiltins with
+      | some owner => capturedCallbackError live owner
+      | none => fun heap => callbackError (applyGlobalWrites live heap)
+    let (observed, heap) := observeDirectCallWith classify residual.state
+    match observed with
+    | .error failure => finishGlobalWrites live (⟨.error failure, [], none⟩, heap)
+    | .ok receipt =>
+      let calls := if events.any (fun | .enter _ => true | _ => false) then [⟨method, receipt⟩] else []
+      let result := receipt.result.mapError ModuleFailure.ofCall >>= fun
+        | .bool true => .ok none
+        | .bool false => .error (.raised (.assertionError .empty))
+        | _ => .error .unsupported
+      finishGlobalWrites live (⟨result, calls, none⟩, heap)
+
 def ordinaryValueCall (space : Namespace) (context : CallContext) (callee : Core.Closure.Value)
     (arguments : List Core.Module.Functions.Operand) : Core.Closure.Executor.State :=
   let invocation := (callbackSession space context.heap).prepareCall .discard (.literal callee) arguments
@@ -4256,6 +4280,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     let result := (ProxyMembership.runNamed context.heap (readRangeArgument space context) plan).mapError membershipFailure
     (⟨result.map (fun _ => none), [], none⟩, context.heap)
   | .constructMembership plan => observeConstructMembership space context plan
+  | .linkedOrder plan => observeLinkedOrder space context plan
   | .exceptionalTry plan =>
     let outcome := runExceptionalTry space plan context.heap
     (⟨outcome.completion.map (fun _ => none), [], some outcome.reached.moduleGlobals⟩, context.heap)
