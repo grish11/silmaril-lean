@@ -2207,10 +2207,25 @@ def capturedMutatedListEquality? (space : Namespace) (context : CallContext) :
       | _ => false
   | _, _, _ => false
 
+def capturedFunctionAttributeActual? (space : Namespace) (context : CallContext) :
+    Core.Module.Functions.Destination → String → List Argument → Bool
+  | .discard, "___assertEqual", [.call inner [], .scalar (.literal (.int _))] => Id.run do
+    let some (.function closure) := Core.Module.SeededCall.lookupBinding
+      (applyGlobalWrites space context.heap).moduleGlobals inner | return false
+    unless closure.attributeSlot.isSome && context.acceptsPublishedCall closure do return false
+    match Core.Closure.Dispatch.resolve context.table closure.code with
+    | .ok definition =>
+      match definition.body with
+      | .ret (.readAttribute (.global _) field) => return Core.Closure.FunctionAttributes.plain field
+      | _ => return false
+    | .error _ => return false
+  | _, _, _ => false
+
 def capturedNestedRoute? (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument) : Bool :=
   capturedNestedEquality? destination name arguments || capturedSavedOverride? space context destination name arguments ||
     capturedMutatedListEquality? space context destination name arguments ||
+    capturedFunctionAttributeActual? space context destination name arguments ||
     (destination matches .discard) && linkedTextEquality? name arguments
 
 /-- This callback bridge permits only direct linked calls, simple operand
@@ -2271,10 +2286,12 @@ def CallContext.acceptsLinkedText (context : CallContext) (closure : Function)
     | .ok definition => linkedTextCode definition.body
     | .error _ => false)
 
-def capturedCallbackStep (globals : Core.Closure.Executor.GlobalLookup) (linkedText : Bool) :
+def capturedCallbackStep (globals : Core.Closure.Executor.GlobalLookup) (linkedText : Bool)
+    (ownAttributes : Bool) :
     Core.Closure.Executor.State → Bool
   | .running heap frame body _ =>
     match body with
+    | .ret (.readAttribute (.global _) field) => ownAttributes && Core.Closure.FunctionAttributes.plain field
     | .ret operand | .store _ operand _ | .storeGlobal _ operand _ => capturedCallbackOperand operand
     | .tryFinally cursor (.ret value) => linkedText && linkedCursorOperand value && linkedTextCursor cursor
     | .invoke callee arguments continuation =>
@@ -2293,7 +2310,7 @@ def capturedCallbackStep (globals : Core.Closure.Executor.GlobalLookup) (linkedT
 step is stopped before execution, keeping the reached heap and withholding a
 settled receipt. The overlay is applied by the ordinary global reader. -/
 def runCapturedCallback (space : Namespace) (object : Core.Module.Dictionary.Object)
-    (table : Core.Closure.Executor.CodeTable) (linkedText : Bool) :
+    (table : Core.Closure.Executor.CodeTable) (linkedText : Bool) (ownAttributes : Bool) :
     Nat → Core.Closure.Executor.State → Except ModuleFailure CallObservation × Heap
   | 0, state => observeDirectCallWith (capturedCallbackError space object) state
   | fuel + 1, state =>
@@ -2301,14 +2318,14 @@ def runCapturedCallback (space : Namespace) (object : Core.Module.Dictionary.Obj
       | .running heap .. | .delivering heap .. | .receiving heap .. | .finished heap .. | .faulted heap .. => heap
     let read := capturedNativeRead space heap object
     let globals name := (read name).toOption.bind ordinaryValue?
-    if !capturedCallbackStep globals linkedText state then (.error .unsupported, heap)
+    if !capturedCallbackStep globals linkedText ownAttributes state then (.error .unsupported, heap)
     else match Core.Closure.Executor.advanceIn table globals state with
-      | some (_, next) => runCapturedCallback space object table linkedText fuel next
+      | some (_, next) => runCapturedCallback space object table linkedText ownAttributes fuel next
       | none => observeDirectCallWith (capturedCallbackError space object) state
 
 def observeCapturedNamedActual (space : Namespace) (context : CallContext)
     (object : Core.Module.Dictionary.Object) (name : String) (inputs : List Core.Module.Functions.Operand)
-    (allowEscaped : Bool) :
+    (allowEscaped : Bool) (ownAttributes : Bool) :
     Except ModuleFailure Value × List CallEvent × Heap :=
   match capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name with
   | .error error => (.error error, [], context.heap)
@@ -2330,7 +2347,7 @@ def observeCapturedNamedActual (space : Namespace) (context : CallContext)
         | none => (.error .unsupported, context.heap)
         | some operands =>
           let invocation := (callbackSession space context.heap).prepareCall .discard (.literal (.function closure)) operands
-          runCapturedCallback space object context.table (boundedLinkedTextActuals? inputs) context.fuel invocation.state
+          runCapturedCallback space object context.table (boundedLinkedTextActuals? inputs) ownAttributes context.fuel invocation.state
       | .int _ | .bool _ | .text _ | .none =>
         (.ok (Core.Module.SeededCall.invokeObserved callee values), context.heap)
       | _ => (.error .unsupported, context.heap)
@@ -2371,7 +2388,8 @@ def observeCapturedNestedEquality (space : Namespace) (context : CallContext)
     if !capturedNestedRoute? space context .discard name arguments then (⟨.error .unsupported, [], none⟩, context.heap)
     else match arguments with
     | [.call inner inputs, second] =>
-      let first := observeCapturedNamedActual space context object inner inputs (allowsEscapedArgument .discard callee)
+      let ownAttributes := capturedFunctionAttributeActual? space context .discard name arguments
+      let first := observeCapturedNamedActual space context object inner inputs (allowsEscapedArgument .discard callee) ownAttributes
       if boundedLinkedTextActuals? inputs then settleLinkedText context name callee second first
       else settleCapturedNested context name callee second first
     | [.listIntIndex receiver index, second] =>
@@ -4447,6 +4465,21 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
         | .ok saved =>
           let (closure, heap) := Core.Closure.FunctionModule.capture context.heap function.closure saved
           (⟨.ok (some (name, .function closure)), [], none⟩, heap)
+  | .publishOwnAttributes name function =>
+    match Core.Closure.Dispatch.resolve context.table function.ref with
+    | .error error => (⟨.error (.publicationFault error), [], none⟩, context.heap)
+    | .ok definition =>
+      if definition.savedPositionals.isSome && !(savedDiscardProfile definition || savedCollectorProfile definition) then
+        (⟨.error .unsupported, [], none⟩, context.heap)
+      else
+        let (fn, heap) := Core.Closure.FunctionAttributes.create context.heap function.closure
+        (⟨.ok (some (name, .function fn)), [], none⟩, heap)
+  | .functionAttributeStore plan =>
+    let live := applyGlobalWrites space context.heap
+    let session := moduleSession live context
+    match FunctionAttributeStore.run context.heap session.readLiveName plan with
+    | .ok heap => finishGlobalWrites live (⟨.ok none, [], none⟩, heap)
+    | .error failure => finishGlobalWrites live (⟨.error (membershipFailure failure), [], none⟩, context.heap)
   | .publish name function =>
     let binding := match Core.Closure.Dispatch.resolve context.table function.ref with
       | .error error => .error (.publicationFault error)
@@ -4597,7 +4630,7 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
       let updated := applyBinding reached binding
       let recorded := match instruction with
         | .publish _ function => context.recordPublication function
-        | .publishFunctionModule _ function => match binding with
+        | .publishOwnAttributes _ function | .publishFunctionModule _ function => match binding with
           | some (_, .function closure) => context.recordPublication function closure
           | _ => context
         | .decorate .. | .decorateFunctionModule .. => match binding with
@@ -4612,6 +4645,7 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
         | _, _ => context.escaped
       let next := match instruction, binding with
         | .publish name _, some (_, .function closure)
+        | .publishOwnAttributes name _, some (_, .function closure)
         | .publishFunctionModule name _, some (_, .function closure) => some (⟨name, closure⟩ : AdjacentPublication)
         | _, _ => carriedAdjacent? pending rest
       let tail := runInstructionsIn updated { recorded with heap, escaped } rest updatedLists next

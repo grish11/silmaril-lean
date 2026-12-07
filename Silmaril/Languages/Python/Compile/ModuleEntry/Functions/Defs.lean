@@ -18,6 +18,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Generator.
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LocalModules.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ModuleClass.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.MethodFreevars.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.FunctionAttributeStore.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NormalTry.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NumericArgument.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.PreparedClass.Defs
@@ -1023,12 +1024,13 @@ structure ModuleReceivers where
   mappingTuples : List Name := []
   keywordOnlyCollectors : List Name := []
   assertionCollectors : List Name := []
+  functionAttributes : List Name := []
 
 def ModuleReceivers.keep (receivers : ModuleReceivers) (test : Name → Bool) : ModuleReceivers :=
   ⟨receivers.instances.filter test, receivers.dictionaries.filter test, receivers.localModules.filter test,
     receivers.classes.filter test, receivers.indexedLists.filter test, receivers.mappingCollectors.filter test,
     receivers.mappingTuples.filter test, receivers.keywordOnlyCollectors.filter test,
-    receivers.assertionCollectors.filter test⟩
+    receivers.assertionCollectors.filter test, receivers.functionAttributes⟩
 
 def ModuleReceivers.afterLoop {scope : Scope} (receivers : ModuleReceivers) (code : TupleFor.Code scope) : ModuleReceivers :=
   receivers.keep fun name => !TupleFor.mayWrite name code
@@ -2340,6 +2342,7 @@ inductive Action (scope : Scope) where
   | linkedIndex (plan : LinkedIndex.Plan scope)
   | callClassCell (site : ClassCell.Site scope)
   | methodFreevars (test : MethodFreevars.Test scope)
+  | functionAttributeStore (plan : FunctionAttributeStore.Plan scope)
   | functionModule (plan : FunctionModule.Plan scope)
   | deleteGlobal (name : Name) (reference : GlobalReference scope name)
   | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.ProtectedStep scope))
@@ -2551,6 +2554,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : MethodFreevars.Translation tree.scope statement test)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.methodFreevars test :: tail)
+  | functionAttributeStore {index statement rest plan tail}
+      (checked : FunctionAttributeStore.Translation tree.scope statement plan)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.functionAttributeStore plan :: tail)
   | tryCalls {index statement rest plan tail}
       (checked : ExceptionalTry.CallTranslation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
@@ -3350,6 +3357,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         | _ => receivers
       let tail ← lowerPlan tree index rest after
       return ⟨.itemMutation operation.val :: tail.val, .itemMutation operation.property tail.property⟩
+    else if let some checked := FunctionAttributeStore.check? tree.scope receivers.functionAttributes statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.functionAttributeStore checked.val :: tail.val, .functionAttributeStore checked.property tail.property⟩
     else if let some ⟨(target, name, arguments), site⟩ := callSite? statement then
       -- Checked class probes consume the prepared tuple leaves at the
       -- assertion site. The ordinary flat call cannot represent that tuple.
@@ -3484,7 +3494,8 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
             mappingCollectors := receivers.mappingCollectors
             mappingTuples := receivers.mappingTuples
             keywordOnlyCollectors := receivers.keywordOnlyCollectors
-            assertionCollectors := receivers.assertionCollectors }
+            assertionCollectors := receivers.assertionCollectors
+            functionAttributes := receivers.functionAttributes }
         | _ => receivers
       let tail ← lowerPlan tree index rest reached
       return ⟨first.val.map .scalar ++ tail.val, .scalar first.property tail.property⟩
@@ -3501,7 +3512,7 @@ def check (source : Source.Module) : Except Error (Checked source) :=
   | .error diagnostic => .error (.scope diagnostic)
   | .ok tree =>
     if kind : tree.scope.context.kind = .module_ then
-      (lowerPlan tree 0 source.body).map fun lower =>
+      (lowerPlan tree 0 source.body { functionAttributes := FunctionAttributeStore.candidates source.body }).map fun lower =>
         ⟨tree, analyzed, kind, lower.val, lower.property⟩
     else .error .moduleScope
 
