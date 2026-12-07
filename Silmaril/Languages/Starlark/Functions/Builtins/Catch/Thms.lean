@@ -10,6 +10,21 @@ namespace Silmaril.Languages.Starlark.Functions.Builtins.Catch
 open Lists
 open Lists.Iteration (finishState restoreIterators)
 
+/-- An exact existing string quotation follows the declaration's unquoted name. -/
+theorem errorBytes_namedDuplicateArgument (name parameter : String) :
+    errorBytes? (.namedDuplicateArgument name parameter) = some
+      (s!"function {name} got multiple values for parameter ".toUTF8.data ++
+        (quoteStringBytes parameter.toUTF8).toArray) := rfl
+
+theorem finish_namedDuplicateArgument {state : State} {name parameter : String}
+    {bytes : Array UInt8} (message : errorBytes? (.namedDuplicateArgument name parameter) = some bytes)
+    (fits : bytes.size ≤ sequenceSizeLimit) :
+    finish (.error (.namedDuplicateArgument name parameter) state) = .ok (Lists.Value.ofStringBytes bytes) state := by
+  simp [finish, message, fits]
+
+theorem errorBytes_multipleArgumentValues (parameter : String) :
+    errorBytes? (.multipleArgumentValues parameter) = none := rfl
+
 /-- The diagnostic requires a reached frozen bound-list `append` refusal. -/
 theorem errorBytes_frozenListAppend (address : Address) :
     errorBytes? (.frozenListAppend address) = some "append: cannot append to frozen list".toUTF8.data := rfl

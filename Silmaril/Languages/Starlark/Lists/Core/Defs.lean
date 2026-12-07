@@ -659,6 +659,7 @@ inductive Error where
   | keywordMustBeString (key : Value)
   | unexpectedKeyword (name : String)
   | multipleArgumentValues (name : String)
+  | namedDuplicateArgument (functionName parameter : String)
   | missingArguments (names : List String)
   | builtinArity (id : Builtin) (minimum maximum supplied : Nat)
   | builtinKeyword (id : Builtin) (name : String)

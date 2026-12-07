@@ -191,7 +191,7 @@ private def functionInput : State :=
   (marked input [] [closureCell]).write functionName (.function 1)
 
 private def program : Program :=
-  #[⟨{ positional := [⟨⟨.local, "x"⟩, none⟩] }, [], [], .total (.ret (.scalar .none))⟩]
+  #[⟨{ positional := [⟨⟨.local, "x"⟩, none⟩] }, [], [], .total (.ret (.scalar .none)), some "original"⟩]
 
 private def duplicateMapping : Lists.Expr :=
   .dict (.entry .noEntries (.string "x") (mark 2))
@@ -205,7 +205,7 @@ private def duplicateFinal : State :=
 
 -- Binding rejects the duplicate only after both effects and the dict allocation.
 private theorem duplicateName_runs :
-    Evaluates program [0] functionInput duplicateName (.error (.multipleArgumentValues "x") duplicateFinal) := by
+    Evaluates program [0] functionInput duplicateName (.error (.namedDuplicateArgument "original" "x") duplicateFinal) := by
   have readFunction :
       Lists.Eval functionInput (.read (.bound functionName)) (.ok (.function 1) functionInput) :=
     .read (s := functionInput) (ref := .bound functionName)
@@ -222,12 +222,12 @@ private theorem duplicateName_runs :
       (keys := [("x", .scalar .none)]) (values := []) rfl .empty) (.reject rfl)
 
 example :
-    denoteExpr program [0] duplicateName functionInput = .error (.multipleArgumentValues "x") duplicateFinal :=
+    denoteExpr program [0] duplicateName functionInput = .error (.namedDuplicateArgument "original" "x") duplicateFinal :=
   denoteExpr_eq_of_evaluates duplicateName_runs
 
 example : ∃ final,
     denoteBody program [0] (lower duplicateName destination).code functionInput =
-      .error (.multipleArgumentValues "x") final ∧
+      .error (.namedDuplicateArgument "original" "x") final ∧
     final.heap = duplicateFinal.heap ∧ final.bindingValue events = .ok (.list 0) ∧
     final.bindingValue destination = .ok (.scalar (.int 7)) := by
   obtain ⟨final, ran, related⟩ := lower_preserves duplicateName_runs (by intro _; rfl)

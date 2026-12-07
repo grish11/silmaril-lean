@@ -346,9 +346,9 @@ theorem prepare_required (program : Program) (available : List DeclarationId) (f
     simp [getClosure, Silmaril.Languages.Starlark.Lists.projectCell, Silmaril.Languages.Starlark.Lists.getCell,
       bind, EStateM.bind, stored]
     rfl
-  cases result <;>
-    simp only [prepareExpanded, bind, EStateM.bind, loaded, found, permitted, dite_true,
-      binding, Except.map, Silmaril.Languages.Starlark.Lists.fromExcept] <;> rfl
+  cases binds <;>
+    simp only [prepareExpanded, bind, EStateM.bind, loaded, found, permitted, dite_true, Declaration.bind,
+      Except.mapError, binding, Except.map, Silmaril.Languages.Starlark.Lists.fromExcept] <;> rfl
 
 private theorem good_signatures (program : Program) (body : Body) (checked : validate program body = .ok ())
     (declaration : Declaration) (index : Nat) (found : program[index]? = some declaration) :

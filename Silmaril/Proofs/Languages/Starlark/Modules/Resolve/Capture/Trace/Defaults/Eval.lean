@@ -179,8 +179,8 @@ theorem prepare_saved (program : Program) (available : List DeclarationId) (decl
     simp [getClosure, Silmaril.Languages.Starlark.Lists.projectCell, Silmaril.Languages.Starlark.Lists.getCell,
       bind, EStateM.bind, cell]
     rfl
-  cases result <;>
-    simp only [prepareExpanded, bind, EStateM.bind, loaded, found, permitted, dite_true, bound,
+  cases binding <;>
+    simp only [prepareExpanded, bind, EStateM.bind, loaded, found, permitted, dite_true, Declaration.bind, Except.mapError, bound,
       Except.map, Silmaril.Languages.Starlark.Lists.fromExcept] <;>
     simp [packArgs, varargs, kwargs, pure, EStateM.pure] <;> rfl
 
