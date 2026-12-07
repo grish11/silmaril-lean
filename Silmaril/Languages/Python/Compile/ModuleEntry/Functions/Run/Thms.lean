@@ -157,6 +157,12 @@ theorem finiteDecorationRunner_project (rows : Core.Closure.Finite.Executor.Code
   rw [Core.Closure.Finite.Executor.runPrefixWith_project]
   simp only [Core.Closure.Finite.Executor.State.project, SelectedTupleEquality.finiteHeap_project _ bounded]
 
+theorem advanceFinite_returnedAttributeStore {scope : Source.Scope}
+    (rows : Core.Closure.Finite.Executor.CodeRows) (session : Core.Module.Functions.Session)
+    (source receiver : Argument) (field : String) (tail : List (Instruction scope)) :
+    advanceFinite rows (.ready session (.itemMutation (.storeAttribute source receiver field) :: tail)) =
+      ([], startFiniteChain (prepareItemMutation session (.storeAttribute source receiver field)) tail) := rfl
+
 theorem advanceFinite_proxyMembership {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     (session : Core.Module.Functions.Session) (test : ProxyMembership.Test scope) (tail : List (Instruction scope)) :
     advanceFinite rows (.ready session (.proxyMembership test :: tail)) =

@@ -1086,6 +1086,9 @@ def prepareItemMutation (session : Session) (operation : ItemMutation Argument) 
     | .store value target index =>
       let store := finish (.store (read source) (read receiver) (read key))
       value.emit source scratch (target.emit receiver scratch (index.emit key scratch store))
+    | .storeAttribute value target field =>
+      let store := finish (.storeAttribute (read source) (read receiver) field)
+      value.emit source scratch (target.emit receiver scratch store)
     | .delete target index =>
       target.emit receiver scratch (index.emit key scratch (finish (.delete (read receiver) (read key))))
     | .augmentListInt name target index delta =>
@@ -2396,6 +2399,8 @@ def advanceFinite {scope : Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     runDecoration rows.project (finiteDecorationRunner rows) session name target decorators rest
   | .ready session (.classMethodChain read arguments :: rest) =>
     ([], startFiniteChain (prepareClassMethodChain session read arguments) rest)
+  | .ready session (.itemMutation (.storeAttribute source receiver field) :: rest) =>
+    ([], startFiniteChain (prepareItemMutation session (.storeAttribute source receiver field)) rest)
   | .callingFinite invocation active rest =>
     let (log, reached) := Core.Closure.Finite.Executor.runPrefixWith rows invocation.globals
       invocation.classBuilder 1 active

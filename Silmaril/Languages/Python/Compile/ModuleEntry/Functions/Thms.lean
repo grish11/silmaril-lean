@@ -158,6 +158,12 @@ theorem lowerPlan_literalIf {tree : Source.ScopeTree} {index : Nat}
     Proofs.Languages.Python.Compile.ModuleEntry.Functions.ordinaryIf_listIdentity_none checked,
     ModuleClass.use_if, ModuleEntry.statements_complete checked, remaining, Except.toOption]; rfl
 
+theorem ItemMutation.mapM_storeAttribute_sourceError {α β ε : Type} (prepare : α → Except ε β)
+    (source receiver : α) (field : String) (failure : ε) (failed : prepare source = .error failure) :
+    ItemMutation.mapM prepare (.storeAttribute source receiver field) = .error failure := by
+  rw [ItemMutation.mapM, failed]
+  rfl
+
 /-- The adjacent keyword proof supplies exactly the one slot of the checked definition. -/
 theorem AdjacentKeywordDiscard.parameterCount {tree : Source.ScopeTree} {index name declaration body child
     parameters code statement value}
