@@ -102,6 +102,7 @@ env:
     scripts/check-python-classmethod-chain.py
     scripts/check-python-truth-raise.py
     scripts/check-python-proxy-membership.py
+    scripts/check-python-class-own-membership.py
     scripts/check-python-returned-receiver-store.py
     scripts/check-python-function-module.py
     scripts/check-python-delete-module-name.py
