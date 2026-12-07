@@ -147,6 +147,10 @@ partial def quoteProof : ProfiledProof Smt.Integer.Term → Elab.Term.TermElabM 
     return mkApp6 (mkConst ``ProfiledProof.namedSufficesFormula) termType (quoteStepName name)
       (toExpr unit) (← Integer.Examples.quoteTerm formula) (← quoteProof justification)
       (← quoteProof rest)
+  | .namedSufficesSequent name unit premise conclusion justification rest => do
+    return mkAppN (mkConst ``ProfiledProof.namedSufficesSequent) #[termType, quoteStepName name,
+      toExpr unit, ← Integer.Examples.quoteTerm premise, ← Integer.Examples.quoteTerm conclusion,
+      ← quoteProof justification, ← quoteProof rest]
 
 /-- A short name for a refusal of the shared front end. -/
 def describe : ProfileDiagnostic → String

@@ -294,8 +294,8 @@ accepted archive. Pass `--tlapm-binary PATH` to use a tlapm built from one of
 the accepted commits. Upstream's source build fetches its backends without
 checksums, so it is not a reproducible pin. Before admitting a new archive,
 compare every verdict of both scripts, and the obligations that
-`tests/semantics/tla-have-scope/check.py` and `tests/semantics/tla-suffices-scope/check.py`
-compare, and add a row here. Do not
+`tests/semantics/tla-have-scope/check.py`, `tests/semantics/tla-suffices-scope/check.py` and
+`tests/semantics/tla-sequent-scope/check.py` compare, and add a row here. Do not
 just replace the digest.
 
 - TLAPS proves `ASSUME d # 0 PROVE d # 0 BY I!T`, `d # 0 => d # 0 BY I!T`,

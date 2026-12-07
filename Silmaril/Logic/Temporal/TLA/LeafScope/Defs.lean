@@ -142,7 +142,9 @@ inductive Origin where
   | assumption (name : Option Ident)
   /-- The formula of the labelled assertion step `<level>label` of the theorem's proof, in
   the scope of a later leaf of the same block or of a block nested in it. A step is not a
-  hypothesis: a client that admits it must certify the step's own proof (TLA+2 §7.4.1). -/
+  hypothesis: a client that admits it must certify the step's own proof (TLA+2 §7.4.1). The
+  same origin tags the formula `F` after a named `HAVE F` step and the assumption `H` after a
+  named `SUFFICES ASSUME H PROVE F` step (TLA+2 §7.6.2); a client certifies that step's cut. -/
   | step (level : Nat) (label : Ident)
   /-- The formula `F` of an enclosing unnamed `SUFFICES F` step, in the scope of a leaf of
   that step's proof (TLA+2 §7.4.4). No citation names it, and like every fact the context
@@ -197,7 +199,10 @@ inductive Origin where
   (`Citation.namedSufficient`), so `ONLY` keeps it when cited. Like `sufficient` it is local to
   the step's proof: after the step the name does not denote `F` (tlapm: the empty assumption
   list of `F`, that is `TRUE`), and no leaf of the rest of the block, of an enclosing block or
-  of a later block has it. A client that admits it must certify `F` in the rest of the block. -/
+  of a later block has it. A client that admits it must certify `F` in the rest of the block.
+  For a named `<level>label. SUFFICES ASSUME H PROVE F`, it is the conditional judgment
+  `ASSUME H PROVE F` in the step's proof, which the name also denotes there (tlapm); after that
+  step the name denotes `H`, which a client tags `step level label`. -/
   | namedSufficient (level : Nat) (label : Ident)
   deriving DecidableEq, Repr
 
@@ -231,7 +236,8 @@ inductive Citation where
   `Origin.namedHad`: its formula `F`. -/
   | namedHad (level : Nat) (label : Ident)
   /-- `<level>label` inside the proof of the named `SUFFICES F` step `<level>label`, where `F`
-  has `Origin.namedSufficient`: its formula `F`. -/
+  has `Origin.namedSufficient`: its formula `F`; inside the proof of a named
+  `SUFFICES ASSUME H PROVE F` step, its conditional judgment. -/
   | namedSufficient (level : Nat) (label : Ident)
   deriving DecidableEq, Repr
 

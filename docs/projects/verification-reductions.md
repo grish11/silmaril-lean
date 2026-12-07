@@ -151,7 +151,11 @@ pinned tlapm reads it, and plain `BY` there is read under
 `LeafScope.LeafPolicy.namedSufficient`. An unnamed `SUFFICES ASSUME H PROVE F` with one decided assumption
 is read as a further cut (`Steps.Statement.valid_of_sufficesSequent`): its justification uses
 the conditional `H => F`, built in Lean, and the rest of the block proves `F` with `H` as a
-fact, under `LeafScope.LeafPolicy.sequent`. A named `CASE P` step is a cut too
+fact, under `LeafScope.LeafPolicy.sequent`. A named `<n>l. SUFFICES ASSUME H PROVE F` is the
+same cut (`Steps.Statement.valid_of_namedSufficesSequent`), with the reference's two readings
+of `<n>l`: the conditional in the justification, where plain `BY` is read under
+`LeafScope.LeafPolicy.namedSufficient`, and `H` in the rest of the block, where `H` is usable
+only when `<n>l` is cited. A named `CASE P` step is a cut too
 (`Steps.Statement.valid_of_caseOf`): its proof proves the goal `G` from `P`, and later leaves
 use the branch `P => G`, built in Lean, so the leaf that cites the branches establishes
 exhaustiveness. `Steps.Statement.valid_of_cases` states disjunction elimination with a
