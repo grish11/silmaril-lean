@@ -117,6 +117,18 @@ theorem activation_step_transfer_rev {s : Sparse.State} {e : Source.Expr} {next 
       head_transfer_rev (noMain_redex (shape ▸ noMain)) head⟩, rfl⟩
   | inr suffix => exact .inr suffix
 
+/- Concrete closure for the first post-dispatch phase.  The singleton index
+  and expression are recovered from the actual pool lookup. -/
+theorem atStore_noMain {i : Nat} {e : Source.Expr}
+    (found : atStore.threads[i]? = some (.inl e)) : NoMain e := by
+  have hiBound := (List.getElem?_eq_some_iff.mp found).1
+  have hi : i = 0 := by
+    simpa [atStore, Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.singleton] using hiBound
+  subst i
+  simp only [atStore, Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.singleton] at found
+  cases Option.some.inj found
+  simp [NoMain, writeCode, copyCode, copyLet, closeCode, OpenCall.seq]
+
 /-- At any reached singleton, the scheduled runtime has no extra entry event
 once local Activation reducibility has been checked. -/
 theorem scheduled_singleton_step_iff {program : OpenCall.Program}
