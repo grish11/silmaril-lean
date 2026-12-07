@@ -1018,6 +1018,24 @@ def observeLinkedOrder {scope : Source.Scope} (space : Namespace) (context : Cal
         | _ => .error .unsupported
       finishGlobalWrites live (⟨result, calls, none⟩, heap)
 
+def observeClassCellCall {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (site : ClassCell.Site scope) : Effect × Heap :=
+  let live := applyGlobalWrites space context.heap
+  match prepareClassCellCall (moduleSession live context) site with
+  | .error failure heap => finishGlobalWrites live (⟨.error (membershipFailure failure), [], none⟩, heap)
+  | .ok invocation _ =>
+    let (events, residual) := invocation.runPrefix context.table context.fuel
+    let classify := match context.frameBuiltins with
+      | some owner => capturedCallbackError live owner
+      | none => fun heap => callbackError (applyGlobalWrites live heap)
+    let (observed, heap) := observeDirectCallWith classify residual.state
+    match observed with
+    | .error failure => finishGlobalWrites live (⟨.error failure, [], none⟩, heap)
+    | .ok receipt =>
+      let calls := if events.any (fun | .enter _ => true | _ => false) then [⟨site.method, receipt⟩] else []
+      let result := (receipt.result.map fun _ => none).mapError ModuleFailure.ofCall
+      finishGlobalWrites live (⟨result, calls, none⟩, heap)
+
 def ordinaryValueCall (space : Namespace) (context : CallContext) (callee : Core.Closure.Value)
     (arguments : List Core.Module.Functions.Operand) : Core.Closure.Executor.State :=
   let invocation := (callbackSession space context.heap).prepareCall .discard (.literal callee) arguments
@@ -3417,6 +3435,15 @@ def classStatementBuilder (space : Namespace) (context : CallContext) : Core.Clo
       | some (.atom _) => .nonCallable
       | some _ => .unsupported
 
+def observeClassCellBody (space : Namespace) (context : CallContext) (plan : ClassCell.Build) : Effect × Heap :=
+  if context.fuel == 0 then (⟨.error .directCallFuelExhausted, [], none⟩, context.heap)
+  else
+    let live := applyGlobalWrites space context.heap
+    let session := moduleSession live context
+    match ClassCell.install (classStatementBuilder live context) session.globals context.heap plan with
+    | .error failure heap => (⟨.error (membershipFailure failure), [], none⟩, heap)
+    | .ok cls heap => (⟨.ok (some (plan.name, seededValue cls)), [], none⟩, heap)
+
 /-- A linked method with one explicit named base resolves that base in the
 captured frame, not the separately supplied stock namespace. The builder
 still precedes the base lookup; a class with no explicit base does not read
@@ -4281,6 +4308,8 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     (⟨result.map (fun _ => none), [], none⟩, context.heap)
   | .constructMembership plan => observeConstructMembership space context plan
   | .linkedOrder plan => observeLinkedOrder space context plan
+  | .classCellBody plan => observeClassCellBody space context plan
+  | .callClassCell site => observeClassCellCall space context site
   | .exceptionalTry plan =>
     let outcome := runExceptionalTry space plan context.heap
     (⟨outcome.completion.map (fun _ => none), [], some outcome.reached.moduleGlobals⟩, context.heap)

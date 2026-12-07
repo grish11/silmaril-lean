@@ -181,6 +181,8 @@ def Completion.isPythonError : Completion → Bool
 
 inductive Instruction (scope : Scope) where
   | classBody (body : ModuleClass.Code)
+  | classCellBody (body : ClassCell.Build)
+  | callClassCell (site : ClassCell.Site scope)
   | preparedClass (plan : Core.Closure.Executor.ClassStatement.Plan)
   | localImport (body : LocalImportBody)
   | scalar (action : ModuleEntry.Action scope)
@@ -530,6 +532,16 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
       (.storeGlobal source.name (.read (.local 0)) (.ret (.literal .none)))
     let (instructions, blocks) ← lowerInstructions tree (next + entries.length) rest manifest
     return (.classBody body :: instructions, entries ++ blocks)
+  | .methodClassBody (.lexicalCell source) :: rest => do
+    let linked := Compile.Closure.Link.linkBody (next + 1) tree source.body
+    let entry : Core.Closure.Dispatch.Entry Compile.Closure.Link.Code :=
+      ⟨source.methodLayout, { parameters := source.formals, body := linked.code }⟩
+    let block : Compile.Closure.Link.Block := ⟨source.path, entry⟩
+    let method : Core.Closure.Class.Method ClassCell.layout :=
+      ⟨source.method, ⟨next, source.methodLayout⟩, fun _ => .owned 0⟩
+    let (instructions, blocks) ← lowerInstructions tree (next + 1 + linked.children.length) rest manifest
+    return (.classCellBody ⟨source.name, source.fields, method, source.captures⟩ :: instructions,
+      ((block.withFreeVars tree).withCellVars tree).withCodeNames tree :: (linked.children ++ blocks))
   | .methodClassBody (.ordinary body) :: rest => do
     let linked := Compile.Closure.Link.linkBody next tree body
     let some lowered := Compile.Closure.Run.lowerCode linked.code
@@ -539,6 +551,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .classBody body :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.classBody body :: instructions, blocks)
+  | .callClassCell site :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.callClassCell site :: instructions, blocks)
   | .preparedClass plan :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.preparedClass plan :: instructions, blocks)
@@ -2261,6 +2276,24 @@ def settleModuleCall {scope : Scope} (reached : Invocation) (rest : List (Instru
     | .assertionError => .finished observation.residual .assertionError
     | .fault fault => .finished observation.residual (.executorFault fault)
 
+def prepareClassCellCall {scope : Scope} (session : Session) (site : ClassCell.Site scope) :
+    EStateM.Result Core.Closure.Failure Heap Invocation :=
+  match (session.readLiveName site.callee).bind (ClassCell.owner session.heap) with
+  | .error failure => .error failure session.heap
+  | .ok cls =>
+    match Core.Closure.Executor.callLinkedClass .ordinary session.heap cls 0 with
+    | .error failure heap => .error failure heap
+    | .ok value heap =>
+      match Core.Closure.Class.readAttribute heap value site.method with
+      | .error failure => .error failure heap
+      | .ok callee => .ok (({session with heap}).prepareCall .discard (.literal callee) []) heap
+
+def beginClassCellCall {scope : Scope} (session : Session) (site : ClassCell.Site scope)
+    (start : Invocation → State scope) : State scope :=
+  match prepareClassCellCall session site with
+  | .error failure heap => .finished (session.reached heap) (operandFailure failure)
+  | .ok invocation _ => start invocation
+
 /-- Evaluate operands against the reached module namespace, then use the
 ordinary linked binder on the selected real function and its exact inputs. -/
 def prepareLinkedOrder {scope : Scope} (session : Session) (plan : LinkedOrder.Plan scope) :
@@ -2299,6 +2332,11 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     (events, settleCallback session selected reached rest)
   | .ready session (instruction :: rest) =>
     match instruction with
+    | .classCellBody body =>
+      ([], match ClassCell.install session.classBuilder session.globals session.heap body with
+        | .error failure heap => .finished (session.reached heap) (operandFailure failure)
+        | .ok cls heap => .ready ((session.reached heap).bindGlobal body.name cls) rest)
+    | .callClassCell site => ([], beginClassCellCall session site fun invocation => .calling invocation rest)
     | .localImport body | .classBody body | .liveModuleLoop body =>
       ([], .calling (prepareNativeModuleBody session body) rest)
     | .preparedClass plan =>
@@ -2526,6 +2564,8 @@ def advanceFinite {scope : Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     ([], startFiniteChain (prepareClassMethodChain session read arguments) rest)
   | .ready session (.itemMutation (.storeAttribute source receiver field) :: rest) =>
     ([], startFiniteChain (prepareItemMutation session (.storeAttribute source receiver field)) rest)
+  | .ready session (.callClassCell site :: rest) =>
+    ([], beginClassCellCall session site fun invocation => startFiniteChain invocation rest)
   | .ready session (.linkedOrder plan :: rest) =>
     ([], beginLinkedOrder session plan (startFiniteAssertion rest))
   | .ready session (.constructMembership test :: rest) =>

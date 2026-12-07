@@ -189,13 +189,31 @@ def instanceParts (heap : Heap) (instanceValue : LinkedInstance) :
     let some entries := heap.dictionaryEntries? object | throw .unsupportedClass
     return (definition, dictionary, entries)
 
+def checkedParent (heap : Heap) (definition : LinkedClass) (base : CellId) : Except Failure LinkedClass := do
+  let some (some (.linkedClass parent)) := heap.lookup base | throw .unsupportedClass
+  unless parent.identity = base && base.address < definition.identity.address do
+    throw .unsupportedClass
+  return parent
+
+/-- The exact class-attribute operand represents the stock descriptor, not
+an ordinary namespace field shadowing it. Check the reached base chain too. -/
+def stockClassAttribute (heap : Heap) : Nat → LinkedClass → Bool
+  | 0, _ => false
+  | fuel + 1, definition =>
+    definition.hierarchy.isNone && definition.metaclass.isNone && definition.hooks.isEmpty &&
+    (ownedField definition "__class__").isNone &&
+    match definition.base with
+    | none => true
+    | some base => match checkedParent heap definition base with
+      | .error _ => false
+      | .ok parent => stockClassAttribute heap fuel parent
+
 def readStockClass (heap : Heap) : Value → Except Failure Value
   | .int _ => .ok (.stockBuiltin .int)
   | .float64 _ => .ok (.stockBuiltin .float)
   | .linkedInstance instanceValue => do
     let (definition, _, _) ← instanceParts heap instanceValue
-    unless definition.hierarchy.isNone && definition.metaclass.isNone && definition.hooks.isEmpty do
-      throw .unsupportedStockClassReceiver
+    unless stockClassAttribute heap heap.next definition do throw .unsupportedStockClassReceiver
     return .linkedClass definition
   | value => value.readStockClass heap
 
@@ -248,12 +266,6 @@ def instanceDictionary (heap : Heap) : Value → Except Failure DictionaryAccess
     (instanceParts heap instanceValue).map fun (_, dictionary, _) =>
       dictionary.elim (.materialize instanceValue) .existing
   | _ => .error .unsupportedClass
-
-def checkedParent (heap : Heap) (definition : LinkedClass) (base : CellId) : Except Failure LinkedClass := do
-  let some (some (.linkedClass parent)) := heap.lookup base | throw .unsupportedClass
-  unless parent.identity = base && base.address < definition.identity.address do
-    throw .unsupportedClass
-  return parent
 
 /-- Check the complete legacy base chain before using it as input to C3.
 Plain object-shaped heap classes have the `object` solid layout root. -/

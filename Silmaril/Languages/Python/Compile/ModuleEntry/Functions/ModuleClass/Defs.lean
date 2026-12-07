@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Python.Compile.Closure.Body.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LinkedOrder.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ClassCell.Defs
 public import Silmaril.Languages.Python.Core.Closure.Executor.Defs
 
 /-! # Method-free module classes
@@ -143,6 +144,39 @@ def defineMethod? (scope : Scope) (child : ScopeTree) (name : String)
             (.assignGlobal name (.read (.local 0)) (.ret .none))
       else none
 
+private def cellFields? (scope : Scope) : List Stmt → Option (Class.Assignments ClassCell.layout)
+  | [] => some []
+  | .pass :: rest => cellFields? scope rest
+  | .assignTargets [.name name] value :: rest | .assign name value :: rest => do
+    guard (scope.access name == some .className && (!Class.reserved name || name == "__class__"))
+    return (name, .literal (← Dictionary.atom? value)) :: (← cellFields? scope rest)
+  | _ => none
+
+/-- An explicit class-cell read is distinct from a class namespace binding
+of the same name. Admit only the direct class as lexical capture origin;
+no implicit `super`, capture writes, nested closures, or decorated methods. -/
+def defineClassCell? (scope : Scope) (child : ScopeTree) (name : String) (bases : List Expr)
+    (body : List Stmt) : Option ClassCell.SourcePlan := do
+  let _ ← globalReference? scope name
+  guard (!Class.reserved name && child.scope.context.kind == .class_ && bases.isEmpty && body.length ≤ 32)
+  let [method] := child.children | none
+  let source ← Compile.Closure.Body.classMethod? body
+  let context := method.scope.context
+  guard (context.kind == .function && context.path == child.scope.context.path ++ [0] &&
+    method.children.isEmpty && method.scope.captures == [⟨"__class__", child.scope.context.path⟩] &&
+    method.scope.access "__class__" == some (.free child.scope.context.path) &&
+    !(context.assigned.contains "__class__") && context.nonlocals.isEmpty &&
+    !(["__classcell__", "__classdict__", "super"].any fun key => (method.scope.access key).isSome) &&
+    !Class.reserved source.name && child.scope.access source.name == some .className && source.after.isEmpty)
+  let [_] := source.parameters | none
+  let fields ← cellFields? child.scope source.before
+  let formals ← (Compile.Closure.Body.checkParameters method.scope source.parameters).toOption
+  let code ← (Compile.Closure.Body.lowerBodyWith method true 0 source.body).toOption
+  let methodLayout := Compile.Closure.frameLayout method.scope
+  if one : methodLayout.captures = 1 then
+    return ⟨name, fields, source.name, context.path, methodLayout, one, formals.val, code.val⟩
+  else none
+
 structure HookBody where
   kind : HookKind
   path : Source.BlockPath
@@ -164,6 +198,7 @@ structure HookClass where
 inductive MethodCode where
   | ordinary (code : Compile.Closure.Body.Code layout)
   | hooks (code : HookClass)
+  | lexicalCell (plan : ClassCell.SourcePlan)
 
 private def hookShape? : String → Option (HookKind × Nat)
   | "__prepare__" => some (.prepare, 2)
@@ -218,8 +253,9 @@ private def defineHooks? (scope : Scope) (child : ScopeTree) (name : String) (ba
 
 def defineMethods? (scope : Scope) (child : ScopeTree) (name : String) (bases : List Expr)
     (body : List Stmt) : Option MethodCode :=
-  ((defineMethod? scope child name bases body).map .ordinary).orElse
-    (fun _ => (defineHooks? scope child name bases body).map .hooks)
+  ((defineMethod? scope child name bases body).map .ordinary).orElse fun _ =>
+    ((defineHooks? scope child name bases body).map .hooks).orElse fun _ =>
+      (defineClassCell? scope child name bases body).map .lexicalCell
 
 structure Use where
   code : Code
