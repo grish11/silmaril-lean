@@ -198,6 +198,8 @@ inductive Instruction (scope : Scope) where
   | callIdentityList (plan : Core.Closure.Executor.IdentityList.EqualityCall)
   | callKeywordCollector (consumer : KeywordCollector.Consumer) (fn : TopFunction)
       (inputs : List (String × Core.Module.Dictionary.Argument))
+  | assertImmediateLambda (fn : TopFunction) (arguments : List Core.Module.Functions.Operand)
+      (expected : Core.Module.Functions.Operand)
   | callFixedKeywordCollector (site : FixedKeywordCollector.CallSite)
   | checkMappingTupleIndex (site : FixedKeywordCollector.Indexed)
   | bindDictionary (name : String) (display : List Core.Module.Dictionary.Entry)
@@ -275,6 +277,13 @@ def callValue? {scope : Scope} : CallValue scope → Option Core.Module.Function
   | .tuple items => some (.tuple items)
   | .text value => some (.literal (.text value))
   | .textSlice receiver bounds => some (.textSlice receiver bounds)
+
+def immediateScalarOperand? {scope : Scope} (source : CallValue scope) : Option Core.Module.Functions.Operand := do
+  if let .scalar .none_ := source then return .literal .none
+  let operand ← callValue? source
+  match operand with
+  | .literal (.int _) | .literal (.bool _) | .literal (.text _) | .readGlobal _ | .intDivMod .. => some operand
+  | _ => none
 
 def lowerSetSide {scope : Scope} : SetOperand scope → Option SetSide
   | .display items => some (.display items)
@@ -590,6 +599,20 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
       return (.callKeywordCollector plan.consumer ⟨⟨next, layout⟩, captures⟩ plan.inputs :: instructions,
         root :: (nested.children ++ blocks))
     else throw (.incomingCaptures plan.child.scope.context.path)
+  | .assertImmediateLambda plan :: rest => do
+    let some arguments := plan.arguments.mapM immediateScalarOperand? | throw .callOperand
+    let some expected := immediateScalarOperand? plan.expected | throw .callOperand
+    let child := plan.definition.child
+    let layout := frameLayout child.scope
+    if captures : layout.captures = 0 then
+      let nested := Compile.Closure.Link.linkBody (next + 1) tree (.ret plan.definition.result)
+      let definition : Core.Closure.Dispatch.Definition Compile.Closure.Link.Code layout :=
+        { parameters := plan.definition.parameters, body := nested.code }
+      let root : Compile.Closure.Link.Block := ⟨child.scope.context.path, ⟨layout, definition⟩⟩
+      let (instructions, blocks) ← lowerInstructions tree (next + 1 + nested.children.length) rest manifest
+      return (.assertImmediateLambda ⟨⟨next, layout⟩, captures⟩ arguments expected :: instructions,
+        root :: (nested.children ++ blocks))
+    else throw (.incomingCaptures child.scope.context.path)
   | .bindText name _ value :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.bindText name value :: instructions, blocks)
@@ -1067,6 +1090,18 @@ def prepareCallAssertion (session : Session) (plan : CallAssertionPlan) : Invoca
   let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
   ⟨session.globals, .assert, .running session.heap frame (plan.call.emit left scratch tail) [],
     session.lists, session.classBuilder⟩
+
+/-- The caller holds the real return and reads the expected operand only
+on a successful resumption. Neither private slot publishes a name. -/
+def prepareImmediateLambdaAssertion (session : Session) (fn : TopFunction)
+    (arguments : List Core.Module.Functions.Operand) (expected : Core.Module.Functions.Operand) : Invocation :=
+  let layout : Layout := ⟨2, 0, 0⟩
+  let left : Slot layout := .local 0
+  let right : Slot layout := .local 1
+  let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  let body := Body.call left (.literal fn.value) (arguments.map Core.Module.Functions.Operand.lower)
+    (.store right expected.lower (.ret (.scalarEquality (.slot left) (.slot right))))
+  ⟨session.globals, .assert, .running session.heap frame body [], session.lists, session.classBuilder⟩
 
 /-- Return the actual comparison result without settling a false test yet. -/
 def prepareChainedCondition (session : Session) (test : CallAssertionPlan) : Invocation :=
@@ -2199,6 +2234,8 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .adjacentKeywordDiscard name value =>
       ([], .calling (session.prepareCall .discard (.readGlobal name) [.literal (.int value)]) rest)
     | .assertCall plan => ([], .calling (prepareCallAssertion session plan) rest)
+    | .assertImmediateLambda fn arguments expected =>
+      ([], .calling (prepareImmediateLambdaAssertion session fn arguments expected) rest)
     | .assertChainedMessage test message =>
       ([], .callingAssertion (prepareChainedCondition session test) (.condition message) rest)
     | .assertStarredListNone callee spread =>

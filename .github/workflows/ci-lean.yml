@@ -91,6 +91,7 @@ env:
     scripts/check-python-keyword-only-formals.py
     scripts/check-python-keyword-only-remainder.py
     scripts/check-python-exact-bytes.py
+    scripts/check-python-immediate-lambda.py
     scripts/check-python-linked-parallel-assignment.py
     scripts/check-python-class-literal-unpack.py
     scripts/check-python-protected-name-augment.py
