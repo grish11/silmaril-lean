@@ -83,8 +83,14 @@ def define? (scope child : Scope) (name : String) (bases : List Expr) (body : Li
           let ordered ← bases.mapM (base? scope)
           pure (ordered.map Class.BasePart.single, some (Executor.Operand.readGlobal requested))
       | _ => none
+    let fields : Class.Assignments layout ← match body with
+      | .expression (.text points) :: rest => do
+        guard (bases.isEmpty && keywords.isEmpty)
+        let doc ← Core.Text.ofPoints? points
+        pure (("__doc__", .literal (.text doc)) :: (← assignments? child rest))
+      | _ => assignments? child body
     let plan : Class.Plan layout BaseOperand :=
-      ⟨name, ordered, ← assignments? child body, none, metaclass, none, []⟩
+      ⟨name, ordered, fields, none, metaclass, none, []⟩
     return .defineClass (.local 0) plan (.storeGlobal name (.read (.local 0)) done)
 
 /-- Retain a literal Boolean in the ordering slot without broadening

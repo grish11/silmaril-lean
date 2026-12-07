@@ -199,6 +199,8 @@ inductive Instruction (scope : Scope) where
   | linkedOrder (plan : LinkedOrder.Plan scope)
   | linkedIndex (plan : LinkedIndex.Plan scope)
   | functionModule (plan : FunctionModule.Plan scope)
+  | checkDoc (plan : LiteralDoc.Plan)
+  | publishDoc (name : String) (function : TopFunction) (doc : Core.Text)
   | deleteGlobal (name : String)
   | bindLiveName (destination source : String)
   | publishFunctionModule (name : String) (function : TopFunction)
@@ -614,6 +616,12 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .deleteGlobal name _ :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.deleteGlobal name :: instructions, blocks)
+  | .moduleDoc value :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.bindText "__doc__" value :: instructions, blocks)
+  | .checkDoc plan :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.checkDoc plan :: instructions, blocks)
   | .functionModule plan :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.functionModule plan :: instructions, blocks)
@@ -856,6 +864,19 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
       let root : Compile.Closure.Link.Block := ⟨child.scope.context.path, ⟨layout, entry⟩⟩
       let (instructions, blocks) ← lowerInstructions tree (next + 1 + linked.children.length) rest manifest
       return (.decorate name ⟨⟨next, layout⟩, captures⟩ decorators :: instructions,
+        (((root.withFreeVars tree).withCellVars tree).withCodeNames tree) :: (linked.children ++ blocks))
+    else throw (.incomingCaptures child.scope.context.path)
+  | .defineDoc name child parameters code doc :: rest => do
+    let layout := frameLayout child.scope
+    if captures : layout.captures = 0 then
+      let linked := Compile.Closure.Link.linkBody (next + 1) tree code
+      let entry : Core.Closure.Dispatch.Definition Compile.Closure.Link.Code layout := {
+        parameters, body := linked.code, exactNullary := parameters.slots.isEmpty }
+      let root : Compile.Closure.Link.Block := ⟨child.scope.context.path, ⟨layout, entry⟩⟩
+      let (instructions, blocks) ← lowerInstructions tree (next + 1 + linked.children.length) rest manifest
+      let target : TopFunction := ⟨⟨next, layout⟩, captures⟩
+      let publish := doc.elim (.publish name target) (.publishDoc name target)
+      return (publish :: instructions,
         (((root.withFreeVars tree).withCellVars tree).withCodeNames tree) :: (linked.children ++ blocks))
     else throw (.incomingCaptures child.scope.context.path)
   | .define name _ child parameters code keywordDefault collectPositionals savedPositionals fixedNames :: rest => do
@@ -2444,6 +2465,9 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .bindLiveName destination source => ([], match session.readLiveName source with
       | .ok value => .ready (session.bindGlobal destination value) rest
       | .error failure => .finished session (operandFailure failure))
+    | .checkDoc plan => ([], match LiteralDoc.run session.heap session.readLiveName plan with
+      | .ok () => .ready session rest
+      | .error failure => .finished session (operandFailure failure))
     | .functionModule plan => ([], match FunctionModule.run session.heap (readModuleValue session) plan with
       | .ok none => .ready session rest
       | .ok (some (name, value)) => .ready (session.bindGlobal name value) rest
@@ -2557,6 +2581,11 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
         | .ok saved =>
           let (closure, heap) := Core.Closure.FunctionModule.capture session.heap function.closure saved
           afterPublishedClosure ({ session with heap }.bindGlobal name (.function closure)) name closure rest)
+    | .publishDoc name function doc => ([], match Core.Closure.Dispatch.resolve table function.ref with
+      | .error error => .finished session (.codeFault error)
+      | .ok _ =>
+        let (fn, heap) := LiteralDoc.capture session.heap function.closure doc
+        afterPublishedClosure ((session.reached heap).bindGlobal name (.function fn)) name fn rest)
     | .publishOwnAttributes name function => ([], match Core.Closure.Dispatch.resolve table function.ref with
         | .error error => .finished session (.codeFault error)
         | .ok _ =>
