@@ -18,6 +18,14 @@ Inputs are natural numbers encoded as finite Boolean words. `InputEncoding.binar
 
 `HasPolynomialCertificate` and `NP_total` retain their original one-clock definitions. `HasPolynomialCertificate.toNP` and `hasTotalPolynomialVerifier_of_np_total` reuse the legacy clock in both positions. `hasPolynomialCertificate_of_np_total` preserves the one-clock implication.
 
+## Set-valued classes
+
+[`Complexity.Set`](../../Silmaril/Computability/Complexity/Set.lean) exposes `ClassSet.P`, `ClassSet.NP`, `ClassSet.coNP`, `ClassSet.PSPACE`, and `ClassSet.EXPTIME` as literal `Set (Set Nat)` values. Membership unfolds to the canonical binary Nat-input predicates, and `SetThms` proves the actual subset `P ⊆ EXPTIME` plus PSPACE complement closure. `coNP'` is the complement-dual set definition, with `coNP_eq_complement_dual` connecting it to the machine definition.
+
+`BitSet` is `Set (List Bool)`. `bitsNatLanguage` uses the existing final-`true` sentinel encoding from `Computability.Pds.Represent`, so empty lists, leading zero bits, and bit length are preserved. `ByteSet` is `Set (List UInt8)`. `bytesNatLanguage` uses `Carrier.natCode`, the existing bijective base-257 code, so empty and leading-zero byte strings are preserved. The membership bridges are proved for both transports, and class inclusion transports are stated for the proved `P ⊆ EXPTIME` result. These are extensional representation transports. They do not claim resource-preserving equivalence with native bit-list or byte-list machines.
+
+`firstOrderArithmetic` is the set of Nat languages obtained from one-free-variable formulas `Formula 1` in the existing standard arithmetic syntax and semantics. Parameters are absent in this first API. `SigmaArithmetic level` and `PiArithmetic level` retain the existing prenex hierarchy distinction. No complexity containment is inferred from formula definability.
+
 `coNP` is defined by complementing the language in the `NP` predicate. `coNP_def` exposes that definition as a theorem.
 
 `PSPACE` is based on [`CappedSpace.Machine`](../../Silmaril/Computability/CappedSpace/Defs.lean). A `SpaceDecider` supplies a polynomial cap, a finite bound on cap-respecting configurations for each input, a cap-respecting halt for each input, and an exact answer for every cap-respecting halt. The configuration bound is what justifies the existing bounded decision theorem. `pspace_complement` flips only the terminal Boolean and preserves the machine, cap, and configuration bound.
@@ -31,6 +39,8 @@ Inputs are natural numbers encoded as finite Boolean words. `InputEncoding.binar
 The converse for the legacy one-clock predicates remains open. Raising the size cap to dominate the compiled runtime can admit new accepting pairs. A proof along that route would need a charged size filter enforcing the original cap, or a simulation that fits the original shared clock.
 
 An explicit TM2 embedding of deterministic deciders into certificate verifiers remains open. A nondeterministic TM equivalence requires a branching machine and a simulation theorem. Resource-preserving composition lemmas are needed for closure under reductions, union, intersection, or polynomial-time many-one transformations. Replacing `Nat.pair` with a canonical binary concatenation codec would require a size bound for that codec.
+
+The set statements `P ⊆ NP`, `P ⊆ coNP`, `NP ⊆ PSPACE`, `coNP ⊆ PSPACE`, and `PSPACE ⊆ EXPTIME` are intentionally not exported yet. The current repository has no charged deterministic-to-certificate TM2 embedding, no nondeterministic or certificate-to-capped-space simulation, and no capped-configuration time clock. Adding these names without those bridges would assert unproved relationships.
 
 PSPACE-to-time consequences require a model-specific configuration cardinality theorem and a clock for the exhaustive bounded simulation. EXPTIME and PSPACE comparisons therefore remain open. Alternating pushdown complexity is a planned view-level bridge and does not belong in the automata or grammar modules in this change.
 
