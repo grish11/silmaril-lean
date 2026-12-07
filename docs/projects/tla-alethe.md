@@ -1451,8 +1451,12 @@ step separately, not carried over from [named `SUFFICES F`](#named-suffices).
   built in Lean where `H` is decided, and discharged from the continuation's judgment.
 - **Adapter.** `toTreeAs` refuses an undecided `H` (`Error.premise`). Plain `BY` in the
   justification is read under `LeafPolicy.namedSufficient`. No policy reads plain `BY` in the
-  continuation because of the step, and a `USE`d `<n>l` is not retained, so a plain leaf that
-  sees it is refused (`Error.selection`), not weakened.
+  continuation because of the step (`Error.status`). Where an enclosing scope makes a policy
+  read it, a `USE`d `<n>l` is not retained, so a plain leaf that sees it is refused
+  (`Error.selection`), not weakened.
+- **Known gap (shared with labelled steps).** tlapm rejects `HIDE <n>l` without an earlier
+  `USE`; the front end treats it as a no-op, as for every step name. This is sound (no fact is
+  added), but such a source is not rejected.
 
 [The example](../../Silmaril/ProofFormats/TLA/Integer/NamedSequentSuffices/Examples.lean)
 proves `ScopedGap.Gap` with:

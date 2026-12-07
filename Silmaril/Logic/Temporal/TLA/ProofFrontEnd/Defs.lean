@@ -2182,16 +2182,16 @@ private def resolveProfiled {α : Type} (lower : Nat → Except ProfileDiagnosti
 /-- Resolve the proof of the theorem `name` under `profile`: `prepareLeafWith`, extended to
 a structured proof of labelled assertion steps, named and unnamed `SUFFICES F` steps for a
 formula `F`, named and unnamed `SUFFICES ASSUME H PROVE F` steps with one ordinary assumption
-`H`, named
-`CASE P` steps, named and unnamed `HAVE F` steps, `USE` and `HIDE` steps and a `QED` leaf,
+`H`, named `CASE P` steps, named and unnamed `HAVE F` steps, `USE` and `HIDE` steps and a `QED`
+leaf,
 nested to any depth. Projection, the theorem's context, `NEW` domains, citations and the
 `ONLY` rule are those of `prepareLeafWith`; each step's formula is lowered by the profile,
 and step names, `SUFFICES` assertions, `CASE` conditions and branches and unnamed `HAVE`
 antecedents and formulas are scoped as in `prepare` (`ProfiledProof`). A named `HAVE`, a
 named `SUFFICES F` and a named `SUFFICES ASSUME H PROVE F`, which `prepare` refuses, are scoped
 as tlapm reads them (`ProfiledProof.namedHave`, `ProfiledProof.namedSufficesFormula`,
-`ProfiledProof.namedSufficesSequent`). Another named `SUFFICES`, an unnamed `CASE` and a `HAVE` on a goal not written `H => G` are refused by the
-projection (`unsupportedSuffices`, `unsupportedCase`, `unsupportedHave`). Any other step is refused
+`ProfiledProof.namedSufficesSequent`). Another named `SUFFICES`, an unnamed `CASE` and a
+`HAVE` on a goal not written `H => G` are refused by the projection (`unsupportedSuffices`, `unsupportedCase`, `unsupportedHave`). Any other step is refused
 (`unsupportedStep`). A leaf proof gives a single `ProfiledProof.leaf` with the status and
 usable facts `prepareLeafWith` gives.
 

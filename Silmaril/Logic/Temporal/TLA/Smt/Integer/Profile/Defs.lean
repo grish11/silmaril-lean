@@ -148,8 +148,8 @@ only `<n>l` cites (`FactRef.step`, read as `Citation.step n l`), and with `F` as
 unnamed step, `H` is not usable there uncited. A step whose `H` is not decided over the typing
 context before it is refused (`Error.premise`). Plain `BY` in the justification is read under
 `LeafPolicy.namedSufficient`. No policy reads plain `BY` in the rest of the block because of
-the step, and a `USE`d `<n>l` is not retained there, so a plain leaf that sees it is refused
-(`Error.selection`), not weakened.
+the step (`Error.status`). Where an enclosing scope makes a policy read it, a `USE`d `<n>l` is
+not retained, so a plain leaf that sees it is refused (`Error.selection`), not weakened.
 
 TLAPS reads more facts under plain `BY` (the theorem's hypotheses, module assumptions and
 `USE`d facts; TLA+2 §7.3, tlapm `Proof.Gen`). The client's obligation has a subset of those

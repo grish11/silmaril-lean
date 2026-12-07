@@ -142,9 +142,9 @@ inductive Origin where
   | assumption (name : Option Ident)
   /-- The formula of the labelled assertion step `<level>label` of the theorem's proof, in
   the scope of a later leaf of the same block or of a block nested in it. A step is not a
-  hypothesis: a client that admits it must certify the step's own proof (TLA+2 §7.4.1). A
-  client also tags so the formula `F` after a named `HAVE F` step and the assumption `H` after
-  a named `SUFFICES ASSUME H PROVE F` step (TLA+2 §7.6.2): it certifies the step's cut instead. -/
+  hypothesis: a client that admits it must certify the step's own proof (TLA+2 §7.4.1). The
+  same origin tags the formula `F` after a named `HAVE F` step and the assumption `H` after a
+  named `SUFFICES ASSUME H PROVE F` step (TLA+2 §7.6.2); a client certifies that step's cut. -/
   | step (level : Nat) (label : Ident)
   /-- The formula `F` of an enclosing unnamed `SUFFICES F` step, in the scope of a leaf of
   that step's proof (TLA+2 §7.4.4). No citation names it, and like every fact the context

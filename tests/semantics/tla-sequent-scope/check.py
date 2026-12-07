@@ -151,7 +151,8 @@ REJECTED = [
     ("HiddenUnusedJustification", [(JUSTIFICATION, "  <2> HIDE <1>s\n  <2> QED BY Lower, Types\n")],
      "proof.Gen.set_expr", "refused: Error.selection"),
     ("HiddenUnusedQed", [(QED, "<1> HIDE <1>s\n<1> QED BY Upper, Width, Small, Types\n")],
-     "proof.Gen.set_expr", "refused: Error.status"),
+     "proof.Gen.set_expr", "refused here only because the QED is plain (Error.status); the front "
+     "end treats HIDE of an unused name as a no-op"),
 ]
 
 
