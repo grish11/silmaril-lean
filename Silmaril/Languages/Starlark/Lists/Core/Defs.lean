@@ -401,7 +401,8 @@ def ScalarKey.ofValue : Starlark.Value → ScalarKey
   | .int value => .int value
   | .float bits => .number (Binary64.decode bits)
 
-/-- Canonical key encoding for tagged scalars and well-bracketed tuples. -/
+/-- Canonical key encoding for tagged leaves and well-bracketed tuples.
+A direct binary key is disjoint from both text carriers. -/
 inductive KeyPart where
   | scalar (value : ScalarKey)
   | openTuple
@@ -410,6 +411,7 @@ inductive KeyPart where
   | builtin (id : Builtin)
   | string (text : String)
   | rawString (text : RawString)
+  | binary (payload : Array UInt8)
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 abbrev Key := List KeyPart
@@ -789,7 +791,8 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
     | some ⟨.tuple _ (some key), _⟩ => .ok key
     | some ⟨.tuple _ none, _⟩ => .error (.unhashableKey value)
     | some _ => .error (.wrongCellKind address)
-  | .list _ | .dict _ | .set _ | .range _ | .bytes _ | .stringElems _ | .stringElemOrds _
+  | .bytes payload => .ok [.binary payload]
+  | .list _ | .dict _ | .set _ | .range _ | .stringElems _ | .stringElemOrds _
   | .stringCodepoints _ _ | .moduleObj _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
   | .builtin (.setAdd _) | .builtin (.setDiscard _) | .builtin (.setRemove _) | .builtin (.setClear _) | .builtin (.setPop _)
@@ -810,8 +813,15 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .string text => .ok [.string text]
   | .rawString text => .ok [.rawString text]
 
+/-- Tuple allocation retains the narrower field-key profile: admitting a
+binary dictionary key does not admit binary leaves in cached tuple keys. -/
+def State.tupleFieldKey (state : State) (value : Value) : Option Key :=
+  match value with
+  | .bytes _ => none
+  | _ => (state.keyOf value).toOption
+
 def allocateTuple (elements : List Value) : Meaning Value := fun state =>
-  let key := (elements.mapM fun value => (state.keyOf value).toOption).map
+  let key := (elements.mapM state.tupleFieldKey).map
     fun parts => .openTuple :: parts.flatten ++ [.closeTuple]
   .ok (.tuple state.heap.size) { state with heap := state.heap.push ⟨.tuple elements key, false⟩ }
 
