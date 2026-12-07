@@ -221,9 +221,12 @@ COMPOSE_ASSERTIONS = (
     # evaluates it; `compose` rejects it with `boundOperand`.
     ("BoundOperandValue", "BoundOperand"),
     ("NestedCaptureValue", "NestedCapture = [v \\in {6} |-> 6]"),
-    # The guard is strict. TLC never evaluates the branch that is not taken;
-    # the Lean composite gives no value.
+    # TLC evaluates the condition and then only the selected branch
+    # (Tool.java, OPCODE_ite). `Composite.eval` gives no value for IfStrict and
+    # IfSelected; `Composite.evalSelected` gives these values.
     ("IfStrictValue", "IfStrict = 0"),
+    ("IfSelectedValue", "IfSelected = 3"),
+    ("IfNestedValue", "IfNested = 2"),
 )
 
 
@@ -242,7 +245,14 @@ def check_bag_of_all_compose(jar, work):
     for name, definition, message in (
             ("ComposeNonFunction", "NonFunction = 0", "function with a finite domain"),
             ("ComposeZero", "ZeroMember = 0", "a bag"),
-            ("ComposeInfinite", "InfiniteBag = 0", "not a function with a finite domain")):
+            ("ComposeInfinite", "InfiniteBag = 0", "not a function with a finite domain"),
+            # The fixture's cases where `Composite.evalSelected` gives no value:
+            # the selected branch or the condition is outside the guarded
+            # domain, or the condition is not a Boolean. This checks these
+            # fixtures only, not a general correspondence.
+            ("SelectedUndefined", "IfUndefined = 0", "function with a finite domain"),
+            ("ConditionUndefined", "IfConditionUndefined = 0", "function with a finite domain"),
+            ("ConditionNonBoolean", "IfNonBoolean = 0", "non-boolean expression")):
         result = tlc_extension(jar, work, name, definition, "BagOfAllComposeSource")
         if result.returncode == 0 or message not in result.stdout:
             raise RuntimeError(f"TLC accepted {definition}:\n{result.stdout}")
