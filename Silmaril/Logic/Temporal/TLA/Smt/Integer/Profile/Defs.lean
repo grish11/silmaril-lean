@@ -54,6 +54,17 @@ declaration domains and `F`. The front end's usable facts must be exactly those
 weakened. Plain `BY` anywhere else, bare `OBVIOUS`, `DEF`, `OMITTED` and missing proofs stay
 `Error.status`.
 
+**`SUFFICES ASSUME H PROVE F`.** An unnamed step with one ordinary assumption, as the front
+end resolves it (`ProfiledProof.sufficesSequent`, which returns `H` and `F` separately), gives
+`Steps.Tree.sufficesSequent`. Its justification's leaves are checked in the scope before the
+step with the conditional `H => F` as an `Origin.sufficient` fact, built here from `H` and `F`
+(`Steps.conditional`); the leaves of the rest of the block in the scope before the step with
+`H` as an `Origin.assumed` fact, and with `F` as goal. `ONLY` drops both and no citation
+names either. A step whose `H` is not decided over the typing context before it
+(`Steps.decides`) is refused (`Error.premise`). Plain `BY` on either side is read under
+`LeafPolicy.sequent`; `LeafPolicy.sufficient` reads it only in the justification, and the
+default reads neither.
+
 TLAPS reads more facts under plain `BY` (the theorem's hypotheses, module assumptions and
 `USE`d facts; TLA+2 §7.3, tlapm `Proof.Gen`). The client's obligation has a subset of those
 facts, so proving it proves the reference reading; it never has a fact the reference lacks.
@@ -102,6 +113,10 @@ inductive Error where
   | citation (fact : FactRef)
   /-- The front end's usable facts are not those of `LeafScope.usableFacts`. -/
   | selection
+  /-- The assumption `H` of a `SUFFICES ASSUME H PROVE F` step is not a Boolean formula of
+  the typed fragment over the typing context before the step (`Steps.decides`), so the
+  conditional `H => F` is not the reading of the judgment `ASSUME H PROVE F` there. -/
+  | premise
   deriving DecidableEq, Repr
 
 /-- The typed seam's name for a fact the front end resolved, in a leaf of the theorem `name`
@@ -184,6 +199,15 @@ def toTreeWith (policy : LeafScope.LeafPolicy) (name : Surface.Ident)
     let assumed := context ++ [⟨some (.sufficient unit), .sufficient, formula⟩]
     return .suffices formula (← toTreeWith policy name assumed justification)
       (← toTreeWith policy name context rest)
+  | .sufficesSequent unit premise conclusion justification rest => do
+    -- The conditional is built here from `H` and `F`, not read from source, and only where
+    -- `H` is decided, as in `Steps.assumingSequent`.
+    unless Steps.decides ⟨name, facts context, conclusion⟩ premise do throw .premise
+    let conditional := Steps.conditional premise conclusion
+    let assumed := context ++ [⟨some (.sufficient unit), .sufficient, conditional⟩]
+    let opened := context ++ [⟨some (.assumed unit), .assumed, premise⟩]
+    return .sufficesSequent premise conclusion (← toTreeWith policy name assumed justification)
+      (← toTreeWith policy name opened rest)
 
 /-- The proof tree of a resolved proof, each leaf checked by `checkLeaf` against its own
 scope `context`: the theorem's context followed by the steps visible at the leaf, each

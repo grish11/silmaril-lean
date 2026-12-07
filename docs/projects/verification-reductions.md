@@ -145,7 +145,10 @@ certifies each leaf over its own scope, and its cut rules require every step's o
 for `SUFFICES F`, the rest of the block's proof of `F`. Under an explicit leaf policy
 (`LeafScope.LeafPolicy.sufficient`), a plain `BY` justification of `SUFFICES F` is read with
 `F` among its usable facts, and its certificate is bound to exactly that selection
-(`Steps.Proof.valid_of_scopedEvidence`).
+(`Steps.Proof.valid_of_scopedEvidence`). An unnamed `SUFFICES ASSUME H PROVE F` with one decided assumption
+is read as a further cut (`Steps.Statement.valid_of_sufficesSequent`): its justification uses
+the conditional `H => F`, built in Lean, and the rest of the block proves `F` with `H` as a
+fact, under `LeafScope.LeafPolicy.sequent`.
 [Typed encoding](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Thms.lean)
 · [Parsed example](../../Silmaril/ProofFormats/TLA/Integer/Examples.lean)
 · [TLA+ details](tla-alethe.md#typed-integer-obligations)

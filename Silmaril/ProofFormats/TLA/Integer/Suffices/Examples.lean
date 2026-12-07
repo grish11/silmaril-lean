@@ -338,7 +338,7 @@ example : (by_elab (leafRefusal Integer.Leaf.Examples.source (withSuffices [])) 
 
 /-- The other `SUFFICES` forms and other steps are still refused. -/
 example : (by_elab (refusedEdits Integer.Leaf.Examples.source
-    (withSuffices [("SUFFICES x + 1 <= y \\/ flag", "SUFFICES ASSUME x < y PROVE x + 1 <= y")]))
+    (withSuffices [("SUFFICES x + 1 <= y \\/ flag", "SUFFICES ASSUME NEW z \\in Int PROVE x + 1 <= y")]))
     : String) = "unsupportedStep 4" := rfl
 example : (by_elab (refusedEdits Integer.Leaf.Examples.source
     (withProof "<1>1. CASE flag\n  BY ONLY Gap!Lower\n<1> QED BY ONLY <1>1" [])) : String) =
