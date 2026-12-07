@@ -65,6 +65,19 @@ names either. A step whose `H` is not decided over the typing context before it
 `LeafPolicy.sequent`; `LeafPolicy.sufficient` reads it only in the justification, and the
 default reads neither.
 
+**Unnamed `SUFFICES ASSUME H₁, …, Hₖ PROVE F`, `k ≥ 2`.** As the front end resolves it
+(`ProfiledProof.sufficesComponents`, which returns each `Hᵢ` with its key and `F` separately), it
+gives `Steps.Tree.sufficesComponents`, the components instance of the list cut
+(`Steps.Statement.valid_of_sufficesComponents`). The justification's leaves are checked in the
+scope before the step with the conditional `H₁ => … => Hₖ => F` (`Steps.conditionals`), built
+here, as one `Origin.sufficient` fact; the leaves of the rest of the block in the scope before the
+step with each `Hᵢ`, in source order, as its own `Origin.assumed` fact, tagged with its own key
+(`FactRef.component`), and with `F` as goal. `ONLY` drops them and no citation names them. The
+selection check compares the front end's usable facts with these key by key, so a front-end result
+that omits an assumption, reports one under another key or shares a key is refused
+(`Error.selection`), never reconciled. A step with an undecided `Hᵢ` is refused (`Error.premise`).
+Plain `BY` on either side is read under `LeafPolicy.sequent`, as for one assumption.
+
 **Named `CASE P`.** A named step `<n>l. CASE P`, as the front end resolves it
 (`ProfiledProof.caseOf`), gives `Steps.Tree.caseOf`. Its proof's leaves are checked in the
 scope before the step with `P` as an `Origin.condition n l` fact, which only `<n>l` cites
@@ -203,8 +216,8 @@ inductive Error where
   /-- The front end's usable facts are not those of `LeafScope.usableFacts`. -/
   | selection
   /-- The assumption `H` of a `SUFFICES ASSUME H PROVE F` step, or one of the assumptions of a
-  named `SUFFICES ASSUME H₁, …, Hₖ PROVE F`, is not a Boolean formula of the typed fragment
-  over the typing context before the step (`Steps.decides`), so the conditional is not the
+  `SUFFICES ASSUME H₁, …, Hₖ PROVE F`, named or not, is not a Boolean formula of the typed
+  fragment over the typing context before the step (`Steps.decides`), so the conditional is not the
   reading of the judgment there. Likewise
   the condition `P` of a named `CASE P` step, whose branch `P => G` would not be the reading
   of `ASSUME P PROVE G`, and the current goal of an unnamed `HAVE F` step that is not a
@@ -357,6 +370,25 @@ def toTreeAs (exactHave : Bool) (policy : LeafScope.LeafPolicy) (name : Surface.
     let assumed := context ++ [⟨some (.sufficient unit), .sufficient, conditional⟩]
     let opened := context ++ [⟨some (.assumed unit), .assumed, premise⟩]
     return .sufficesSequent premise conclusion
+      (← toTreeAs exactHave policy name assumed goal justification)
+      (← toTreeAs exactHave policy name opened conclusion rest)
+  | .sufficesComponents unit premises conclusion justification rest => do
+    -- The list `SUFFICES ASSUME` cut with each assumption its own fact. The conditional
+    -- `H₁ => … => Hₖ => F` is built here from the lowered `Hᵢ` and `F`, not read from source, and
+    -- only where every `Hᵢ` is decided, as in `Steps.assumingSequents`. In the rest of the block
+    -- each `Hᵢ` is an `Origin.assumed` fact, which no citation names and `ONLY` drops, tagged with
+    -- its own key (`FactRef.component`): the selection check compares the front end's usable
+    -- facts with these, key by key, so a missing, extra or shared key is refused. The keys must
+    -- be distinct; the tree's facts are the assumptions in the front end's order.
+    let terms := premises.map (·.2)
+    unless terms.all (Steps.decides ⟨name, facts context, conclusion⟩) do throw .premise
+    let keys := premises.map (·.1)
+    unless keys.eraseDups.length == keys.length do throw .selection
+    let assumed := context ++
+      [⟨some (.sufficient unit), .sufficient, Steps.conditionals terms conclusion⟩]
+    let opened := context ++
+      premises.map fun (key, premise) => ⟨some (.component key), .assumed, premise⟩
+    return .sufficesComponents terms conclusion
       (← toTreeAs exactHave policy name assumed goal justification)
       (← toTreeAs exactHave policy name opened conclusion rest)
   | .caseOf stepName unit condition proof rest => do

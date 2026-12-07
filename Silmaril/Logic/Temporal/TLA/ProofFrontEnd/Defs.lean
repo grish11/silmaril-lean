@@ -98,6 +98,14 @@ inductive FactRef where
   conclusion `F` is projected unit `unit`. It is usable in the rest of the
   block, except under `ONLY`. -/
   | assumed (unit : Nat)
+  /-- The assumption `Hᵢ`, projected unit `unit`, of an unnamed
+  `SUFFICES ASSUME H₁, …, Hₖ PROVE F` step with `k ≥ 2` ordinary assumptions. Each
+  assumption has its own key, its own projected unit, so the keys of one step are
+  distinct, and so are those of two steps, even with the same formulas. It is usable in
+  the rest of the block and in the blocks nested in it, except under `ONLY`. No citation
+  names it. Only `prepareProofWith` produces it; the one-assumption step keeps
+  `assumed`, keyed by the unit of `F`, and the exact checker certifies nothing from it. -/
+  | component (unit : Nat)
   /-- The theorem `name` imported through the named nullary INSTANCE namespaces
   `path`, outermost first, as in `I!T` or `H!K!T` (TLA+2 §7.7). Only
   `prepareWithInstances` resolves it, and only as a citation of a `BY` leaf. It
@@ -759,6 +767,11 @@ private inductive ProofPlan where
   the projected units of `H` and `F`, the step's proof of the current goal and
   the rest of the block. -/
   | sufficesSequent (premise conclusion : Nat) (proof rest : ProofPlan)
+  /-- An unnamed `SUFFICES ASSUME H₁, …, Hₖ PROVE F` step with `k ≥ 2` ordinary formula
+  assumptions, with the projected units of each `Hᵢ` (each the key of its own fact in the rest of
+  the block, `FactRef.component`) and of `F`, the step's proof of the current goal and the rest
+  of the block. Only the projection for `prepareProofWith` produces it. -/
+  | sufficesComponents (premises : List Nat) (conclusion : Nat) (proof rest : ProofPlan)
   /-- A named `SUFFICES F` step `name` for a formula `F`, with the same projected unit, proof
   and rest as `sufficesFormula`. Only the projection for `prepareProofWith` produces it. -/
   | namedSufficesFormula (name : StepName) (formula : Nat) (proof rest : ProofPlan)
@@ -1121,6 +1134,26 @@ private def projectSteps (rewrite : Expr → Except Diagnostic Expr) (wrap : Exp
   | ⟨⟨.explicit stepLevel, none⟩, .suffices statement proof⟩ :: rest =>
     unless stepLevel == level do throw (.unsupportedProof unit)
     let index := projected.size
+    if let .assumeProve .plain hypotheses .plain conclusion := statement then
+      if let some premises@(_ :: _ :: _) := ordinaryPremises hypotheses then
+        -- Only `prepareProofWith` projects an unnamed `SUFFICES ASSUME H₁, …, Hₖ PROVE F` with
+        -- several ordinary assumptions (`profiled`); `prepare` refuses it, as before.
+        unless profiled do throw (.unsupportedSuffices unit)
+        -- TLA+2 §7.4.4 and tlapm (`Proof.Gen.prove_assertion`): the step's proof proves the
+        -- current goal; after it `F` is the current goal, and each `Hᵢ` is its own fact. All are
+        -- resolved where the step is written. Each `Hᵢ` gets its own unit, which keys its fact.
+        let premises ← premises.mapM rewrite
+        let conclusion ← rewrite conclusion
+        let count := premises.length
+        let withPremises := premises.zipIdx.foldl (fun units (premise, offset) =>
+          units.push (expressionUnit (index + offset) none (wrap premise))) projected
+        let withUnits :=
+          withPremises.push (expressionUnit (index + count) none (wrap conclusion))
+        let (withProof, plan) ← projectProof rewrite wrap unit profiled goal withUnits proof
+        let (withRest, tail) ← projectSteps rewrite wrap unit profiled level qedLabel qed
+          conclusion labels withProof rest
+        return (withRest, .sufficesComponents ((List.range count).map (index + ·))
+          (index + count) plan tail)
     let (units, reduced, inner) ← sufficesUnits unit index rewrite wrap statement
     -- TLA+2 §7.4.4: the step's proof proves the current goal, outside the
     -- scope of `x`. The rest of the block proves the reduced goal.
@@ -1674,8 +1707,9 @@ private def resolveProof (lowerGoal : Nat → Except Diagnostic Proposition)
   | .namedHave .. =>
     -- `project` produces a named `HAVE` only for `prepareProofWith`.
     throw (.unsupportedHave (names visible).unit)
-  | .namedSufficesFormula .. | .namedSufficesSequent .. =>
-    -- `project` produces a named `SUFFICES` only for `prepareProofWith`.
+  | .namedSufficesFormula .. | .namedSufficesSequent .. | .sufficesComponents .. =>
+    -- `project` produces a named `SUFFICES`, and an unnamed one with several assumptions, only
+    -- for `prepareProofWith`.
     throw (.unsupportedSuffices (names visible).unit)
   | .caseOf name condition proof rest => do
     -- TLA+2 §§7.4.1–2 and tlapm (`Proof.Simplify`, `Pcase`): the step is
@@ -1830,8 +1864,9 @@ the shared `LeafScope` rules), not a copy of them. `prepareLeafWith` runs exactl
 for one theorem's proof leaf, under a `LoweringProfile` that supplies the pinned modules
 `EXTENDS` may name and the lowering of each projected formula into the backend's terms.
 `prepareProofWith` does the same for a proof of labelled assertion steps, unnamed
-`SUFFICES F` steps and unnamed `SUFFICES ASSUME H PROVE F` steps with one ordinary assumption,
-scoping step names, assertions and assumptions as `prepare` does. Both return what each leaf may use, as data; they check no
+`SUFFICES F` steps and unnamed `SUFFICES ASSUME H₁, …, Hₖ PROVE F` steps with ordinary
+assumptions, among others, scoping step names, assertions and assumptions as `prepare` does.
+Both return what each leaf may use, as data; they check no
 evidence, and they certify nothing. `prepare` and its diagnostics are unchanged. -/
 
 /-- The modules `EXTENDS` may name, bound to their pinned module identities (`imports`),
@@ -1887,6 +1922,19 @@ fact (`FactRef.sufficient unit`), and the rest of the block proves `F` with `H` 
 usable fact (`FactRef.assumed unit`). `ONLY` drops both and no citation names either; neither
 reaches the enclosing block. The sequent is not a formula: the front end returns `H` and `F`,
 and a client builds its own reading of the sequent and certifies both parts.
+
+An unnamed `SUFFICES ASSUME H₁, …, Hₖ PROVE F` with `k ≥ 2` ordinary assumptions
+(`sufficesComponents`), which `prepare` refuses, is scoped as tlapm reads it (TLA+2 §7.4.4; tlapm
+`Proof.Gen.prove_assertion`, checked against the pinned tlapm in
+`tests/semantics/tla-sequent-components`). Its justification is that of the one-assumption step:
+the sequent is usable (`FactRef.sufficient unit`, keyed by the unit of `F`), `ONLY` drops it, and
+no `Hᵢ` is a fact there or in a block nested in it. In the rest of the block, which proves `F`,
+each `Hᵢ` is its own usable fact, the **component** `FactRef.component key`, keyed by the `Hᵢ`'s
+own projected unit: the keys of one step are distinct, distinct from every other step's, and
+fixed by the source up to the step. `ONLY` drops the components, no citation names them, so no
+source can select one without the others, and they reach the blocks nested in the rest of the
+block but not the enclosing block or a later sibling. The one-assumption step keeps
+`sufficesSequent`, its key `FactRef.assumed` and the exact checker's reading of it.
 
 A named `CASE P` step `<n>l` (`caseOf`) is scoped as `prepare` scopes it (TLA+2 §7.4.2;
 tlapm `Proof.Simplify` reads it as `ASSUME P PROVE G` for the current goal `G`, and
@@ -1944,10 +1992,8 @@ step, no `Hᵢ` is usable uncited or on its own. Only a citation of `<n>l` or an
 `USE <n>l` (which `HIDE <n>l` revokes and `ONLY` ignores) makes it usable, as for a labelled
 step (`FactRef.step`), in the rest of the block and in the blocks nested in it. Neither
 reaches the enclosing block, where `<n>l` is `stepNotInScope`. A named `SUFFICES ASSUME` with
-`NEW` or a labelled assumption is still refused (`unsupportedSuffices`, `unsupportedLabel`),
-an unnamed one with several assumptions too (`unsupportedSuffices`: tlapm makes each
-assumption its own fact there, which `FactRef.assumed`, one per step, does not name), and
-`prepare` still refuses every named `SUFFICES ASSUME`. -/
+`NEW` or a labelled assumption is still refused (`unsupportedSuffices`, `unsupportedLabel`), as
+is an unnamed one, and `prepare` still refuses every named `SUFFICES ASSUME`. -/
 public inductive ProfiledProof (α : Type) where
   | leaf (status : Unresolved) (usable : List FactRef)
   | step (name : StepName) (formula : α) (proof rest : ProfiledProof α)
@@ -1956,6 +2002,14 @@ public inductive ProfiledProof (α : Type) where
   /-- `SUFFICES ASSUME H PROVE F` with one ordinary assumption `H`, `F` projected at `unit`,
   `H` and `F` lowered to `premise` and `conclusion` separately. -/
   | sufficesSequent (unit : Nat) (premise conclusion : α) (justification rest : ProfiledProof α)
+  /-- `SUFFICES ASSUME H₁, …, Hₖ PROVE F`, unnamed, with `k ≥ 2` ordinary assumptions, `F`
+  projected at `unit`. `premises` pairs each `Hᵢ`'s key, its projected unit, with its lowering,
+  in source order, and `conclusion` is `F` lowered. In `justification` the sequent is usable
+  (`FactRef.sufficient unit`), except under `ONLY`, and no `Hᵢ` is a fact. In `rest`, which proves
+  `F`, each `Hᵢ` is its own fact (`FactRef.component key`), usable except under `ONLY` and named
+  by no citation, there and in the blocks nested in it. -/
+  | sufficesComponents (unit : Nat) (premises : List (Nat × α)) (conclusion : α)
+      (justification rest : ProfiledProof α)
   /-- The named `CASE P` step `name`, `P` projected at `unit` and lowered to `condition`, with
   its proof of the current goal, then the rest of the block. -/
   | caseOf (name : StepName) (unit : Nat) (condition : α) (proof rest : ProfiledProof α)
@@ -2003,10 +2057,9 @@ public inductive ProfileDiagnostic where
   | lowering (unit : Nat) (message : String)
   /-- A proof step that `prepareProofWith` does not resolve: anything but a labelled
   assertion, a named or unnamed `SUFFICES F` for a formula `F`, an unnamed
-  `SUFFICES ASSUME H PROVE F` with one ordinary assumption `H`, a named
-  `SUFFICES ASSUME H₁, …, Hₖ PROVE F` with ordinary assumptions, a named `CASE P`, a named or
-  unnamed `HAVE F`, `USE`, `HIDE` and `QED` (`SUFFICES ASSUME NEW`, `TAKE`, `WITNESS`,
-  `PICK`), in the theorem at this source unit. -/
+  `SUFFICES ASSUME H₁, …, Hₖ PROVE F` with ordinary assumptions, named or not, a named
+  `CASE P`, a named or unnamed `HAVE F`, `USE`, `HIDE` and `QED` (`SUFFICES ASSUME NEW`,
+  `TAKE`, `WITNESS`, `PICK`), in the theorem at this source unit. -/
   | unsupportedStep (unit : Nat)
   deriving Repr
 
@@ -2151,6 +2204,22 @@ private def resolveProfiled {α : Type} (lower : Nat → Except ProfileDiagnosti
     let tail ← resolveProfiled lower names visible
       { scope with facts := scope.facts ++ [(.assumed conclusion, premise, [])] } rest
     return .sufficesSequent conclusion premiseFormula conclusionFormula justification tail
+  | .sufficesComponents premises conclusion proof rest => do
+    -- TLA+2 §7.4.4 and tlapm (`Proof.Gen.prove_assertion`): as for one assumption, the sequent
+    -- is usable in the justification, except under `ONLY`, and no `Hᵢ` is a fact there. In the
+    -- rest of the block, and the blocks nested in it, each `Hᵢ` is its own fact, keyed by its
+    -- own projected unit, usable except under `ONLY` and named by no citation. Nothing reaches
+    -- the enclosing block.
+    let premiseFormulas ← premises.mapM lower
+    let conclusionFormula ← lower conclusion
+    let justification ← resolveProfiled lower names visible
+      { scope with facts := scope.facts ++ [(.sufficient conclusion, conclusion, premises)] }
+      proof
+    let tail ← resolveProfiled lower names visible
+      { scope with facts := scope.facts ++ premises.map fun premise =>
+          ((.component premise, premise, []) : CitedFact) } rest
+    return .sufficesComponents conclusion (premises.zip premiseFormulas) conclusionFormula
+      justification tail
   | .namedSufficesSequent name premises conclusion denoted proof rest => do
     -- TLA+2 §§7.4.4, 7.6.2 and tlapm (`Proof.Gen`): in the justification the sequent is usable
     -- as for the unnamed step, except under `ONLY`, and the step's name also cites it, as the
@@ -2210,15 +2279,16 @@ private def resolveProfiled {α : Type} (lower : Nat → Except ProfileDiagnosti
 
 /-- Resolve the proof of the theorem `name` under `profile`: `prepareLeafWith`, extended to a
 structured proof of labelled assertion steps, named and unnamed `SUFFICES F` steps for a formula
-`F`, unnamed `SUFFICES ASSUME H PROVE F` steps with one ordinary assumption `H`, named `SUFFICES
-ASSUME H₁, …, Hₖ PROVE F` steps with ordinary assumptions, named `CASE P` steps, named and unnamed
+`F`, named and unnamed `SUFFICES ASSUME H₁, …, Hₖ PROVE F` steps with ordinary assumptions, named
+`CASE P` steps, named and unnamed
 `HAVE F` steps, `USE` and `HIDE` steps and a `QED` leaf, nested to any depth. Projection, the
 theorem's context, `NEW` domains, citations and the `ONLY` rule are those of `prepareLeafWith`; each
 step's formula is lowered by the profile, and step names, `SUFFICES` assertions, `CASE` conditions
 and branches and unnamed `HAVE` antecedents and formulas are scoped as in `prepare`
-(`ProfiledProof`). A named `HAVE`, a named `SUFFICES F` and a named `SUFFICES ASSUME H₁, …, Hₖ PROVE
-F`, which `prepare` refuses, are scoped as tlapm reads them (`ProfiledProof.namedHave`,
-`ProfiledProof.namedSufficesFormula`, `ProfiledProof.namedSufficesSequent`). Another named
+(`ProfiledProof`). A named `HAVE`, a named `SUFFICES F`, a named `SUFFICES ASSUME H₁, …, Hₖ PROVE
+F` and an unnamed one with `k ≥ 2`, which `prepare` refuses, are scoped as tlapm reads them
+(`ProfiledProof.namedHave`, `ProfiledProof.namedSufficesFormula`,
+`ProfiledProof.namedSufficesSequent`, `ProfiledProof.sufficesComponents`). Another named
 `SUFFICES`, an unnamed `CASE` and a `HAVE` on a goal not written `H => G` are refused by the
 projection (`unsupportedSuffices`, `unsupportedCase`, `unsupportedHave`). Any other step is refused
 (`unsupportedStep`). A leaf proof gives a single `ProfiledProof.leaf` with the status and usable
@@ -2351,7 +2421,7 @@ private def Obligation.checkFact (obligation : Obligation)
   | .had unit => obligation.checkHypothesis (haveLabel unit)
   | .caseCondition unit => obligation.checkHypothesis (caseLabel unit)
   | .assumed unit => obligation.checkHypothesis (assumeLabel unit)
-  | .branch _ | .theoremDecl _ | .instanceTheorem .. => none
+  | .branch _ | .theoremDecl _ | .instanceTheorem .. | .component _ => none
   | .step name => do
     let some (_, ⟨goal, certificate⟩) := steps.find? (·.1 == name) | none
     let ⟨termEq⟩ ← matchTerm goal.term obligation.goal.term

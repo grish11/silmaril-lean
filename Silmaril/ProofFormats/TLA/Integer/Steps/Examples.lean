@@ -97,6 +97,7 @@ def quoteFactRef : FactRef → Expr
   | .domain unit => mkApp (mkConst ``FactRef.domain) (toExpr unit)
   | .sufficient unit => mkApp (mkConst ``FactRef.sufficient) (toExpr unit)
   | .assumed unit => mkApp (mkConst ``FactRef.assumed) (toExpr unit)
+  | .component unit => mkApp (mkConst ``FactRef.component) (toExpr unit)
   | .caseCondition unit => mkApp (mkConst ``FactRef.caseCondition) (toExpr unit)
   | .branch unit => mkApp (mkConst ``FactRef.branch) (toExpr unit)
   | .antecedent unit => mkApp (mkConst ``FactRef.antecedent) (toExpr unit)
@@ -131,6 +132,14 @@ partial def quoteProof : ProfiledProof Smt.Integer.Term → Elab.Term.TermElabM 
   | .sufficesSequent unit premise conclusion justification rest => do
     return mkApp6 (mkConst ``ProfiledProof.sufficesSequent) termType (toExpr unit)
       (← Integer.Examples.quoteTerm premise) (← Integer.Examples.quoteTerm conclusion)
+      (← quoteProof justification) (← quoteProof rest)
+  | .sufficesComponents unit premises conclusion justification rest => do
+    let pairType := mkApp2 (mkConst ``Prod [Level.zero, Level.zero]) (mkConst ``Nat) termType
+    let premises ← premises.mapM fun (key, premise) => do
+      return mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero]) (mkConst ``Nat) termType
+        (toExpr key) (← Integer.Examples.quoteTerm premise)
+    return mkApp6 (mkConst ``ProfiledProof.sufficesComponents) termType (toExpr unit)
+      (← Meta.mkListLit pairType premises) (← Integer.Examples.quoteTerm conclusion)
       (← quoteProof justification) (← quoteProof rest)
   | .caseOf name unit condition proof rest => do
     return mkApp6 (mkConst ``ProfiledProof.caseOf) termType (quoteStepName name) (toExpr unit)

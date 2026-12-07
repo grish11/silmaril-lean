@@ -63,12 +63,13 @@ Controls:
   conditional is not a fact of `QED`. In a `SUFFICES ASSUME` inside a step's proof, `H` is a
   fact of its own `QED` only: the enclosing `QED` does not see it, and plain `BY` is refused
   there.
-* **Binding.** Two assumptions or a `NEW` assumption give `unsupportedSuffices`, a labelled
+* **Binding.** A `NEW` assumption gives `unsupportedSuffices`, a labelled
   assumption `unsupportedLabel`, `DEF` `definitionNotInScope`, a boxed assumption
   `actionOrTemporal`, and a `USE`d fact under plain `BY` `Error.selection`. An assumption
   outside the typed fragment (`x * y < 3`) is refused (`Error.premise`), since `H => F` is not
   then the reading of the judgment. A named step is resolved (`NamedSequentSuffices.Examples`),
-  but `LeafPolicy.sequent` reads neither of its plain leaves.
+  but `LeafPolicy.sequent` reads neither of its plain leaves. Two ordinary assumptions are read,
+  each its own fact with its own key (`SequentComponents.Examples`).
 -/
 
 namespace Silmaril.ProofFormats.TLA.Integer.SequentSuffices.Examples
@@ -456,11 +457,8 @@ example : refusalWith .sequent (by_elab (quoteResolved Integer.Leaf.Examples.sou
     (withSequent [("ASSUME x < y", "ASSUME x * y < 3")]))) = some .premise := by
   decide +kernel
 
-/-- Two assumptions, a `NEW` assumption, a label, `DEF` and a boxed assumption are refused by
-the front end. -/
-example : (by_elab (Integer.PlainSuffices.Examples.refusedKind Integer.Leaf.Examples.source
-    (withSequent [("ASSUME x < y", "ASSUME x < y, flag")])) : String) =
-    "unsupportedSuffices 4" := rfl
+/-- A `NEW` assumption, a label, `DEF` and a boxed assumption are refused by the front end. (Two
+ordinary assumptions are read: `SequentComponents.Examples`.) -/
 example : (by_elab (Integer.PlainSuffices.Examples.refusedKind Integer.Leaf.Examples.source
     (withSequent [("ASSUME x < y", "ASSUME NEW z \\in Int, x < y")])) : String) =
     "unsupportedSuffices 4" := rfl

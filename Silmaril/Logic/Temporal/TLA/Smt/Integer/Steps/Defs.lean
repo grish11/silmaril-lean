@@ -52,6 +52,19 @@ An unnamed `SUFFICES ASSUME H PROVE F` with one ordinary assumption `H`
   fact with origin `.assumed`, which no citation names and `ONLY` drops. Neither the
   conditional nor `H` is a fact of an enclosing or a later block.
 
+An unnamed `SUFFICES ASSUME H₁, …, Hₖ PROVE F` with several ordinary assumptions
+(`Tree.sufficesComponents`) is the list form of the same cut, with each assumption its own fact:
+
+* a leaf of its proof proves the current goal from the statement's context and the conditional
+  `H₁ => … => Hₖ => F` (where every `Hᵢ` is decided), as one fact with origin `.sufficient`
+  (`assumingComponents`). No `Hᵢ` is a fact there;
+* a leaf of the rest of the block proves `F` from the context before the step and each `Hᵢ`, in
+  source order, as its own fact with origin `.assumed`, which no citation names and `ONLY`
+  drops (`openingComponents`).
+
+Its cut is the components instance of the list cut (`Statement.valid_of_componentsCut`); with one
+assumption its leaves are those of `Tree.sufficesSequent` (`Tree.sufficesComponents_singleton`).
+
 A named `CASE P` step `<level>label` (`Tree.caseOf`, TLA+2 §7.4.2) is the judgment
 `ASSUME P PROVE G` for the current goal `G`:
 
@@ -137,7 +150,7 @@ The cut is the list cut (`Statement.valid_of_namedSufficesSequent`, an instance 
 `Tree.sufficesSequent` (`namedAssumingSequent_obligation`, `namedOpening_obligation`).
 
 What a tree cannot express: `SUFFICES ASSUME … PROVE` with `NEW`, labels or
-boxes, an unnamed one with more than one assumption, unnamed `CASE`,
+boxes, unnamed `CASE`,
 `TAKE`, `WITNESS`, `PICK`, `OBVIOUS`, `DEF` and theorem citations. A step does not declare
 constants, so every leaf has the statement's valuation.
 -/
@@ -167,6 +180,10 @@ inductive Tree where
   with its proof `justification`, then the rest of the block, which proves `conclusion` with
   `premise` as a further fact. -/
   | sufficesSequent (premise conclusion : Term) (justification rest : Tree)
+  /-- An unnamed `SUFFICES ASSUME H₁, …, Hₖ PROVE conclusion`, with the ordinary assumptions
+  `premises`, with its proof `justification`, then the rest of the block, which proves
+  `conclusion` with each `Hᵢ` as its own further fact. -/
+  | sufficesComponents (premises : List Term) (conclusion : Term) (justification rest : Tree)
   /-- The named `CASE condition` step `<level>label` with its proof `proof` of the current
   goal, then the rest of the block, which keeps that goal. -/
   | caseOf (level : Nat) (label : String) (condition : Term) (proof rest : Tree)
@@ -310,6 +327,17 @@ def components (origin : LeafScope.Origin) (premises : List Term) : List Fact :=
 /-- The assumptions as one fact, their conjunction, with origin `origin`. -/
 def combined (origin : LeafScope.Origin) (premises : List Term) : List Fact :=
   [⟨origin, conjunction premises⟩]
+
+/-- The statement the proof of the unnamed `SUFFICES ASSUME H₁, …, Hₖ PROVE F` proves: the same
+goal, with the conditional `H₁ => … => Hₖ => F` as one further `.sufficient` fact, when every
+`Hᵢ` is decided over `s`. -/
+def assumingComponents (s : Statement) (premises : List Term) (conclusion : Term) : Statement :=
+  assumingSequents .sufficient s premises conclusion
+
+/-- The statement the rest of the block after the unnamed `SUFFICES ASSUME H₁, …, Hₖ PROVE F`
+proves: `F`, with each `Hᵢ`, in source order, as its own further `.assumed` fact. -/
+def openingComponents (s : Statement) (premises : List Term) (conclusion : Term) : Statement :=
+  openingWith s (components .assumed premises) conclusion
 
 /-! ### Named `<level>label. SUFFICES ASSUME H₁, …, Hₖ PROVE F`
 
@@ -483,6 +511,9 @@ def Tree.leaves : Statement → Tree → List ByOnly
   | s, .sufficesSequent premise conclusion justification rest =>
     justification.leaves (assumingSequent s premise conclusion) ++
       rest.leaves (opening s premise conclusion)
+  | s, .sufficesComponents premises conclusion justification rest =>
+    justification.leaves (assumingComponents s premises conclusion) ++
+      rest.leaves (openingComponents s premises conclusion)
   | s, .caseOf level label condition proof rest =>
     proof.leaves (supposing s level label condition) ++
       rest.leaves (branching s level label condition)
@@ -515,6 +546,9 @@ def Tree.scoped : Statement → Tree → List Scoped
   | s, .sufficesSequent premise conclusion justification rest =>
     justification.scoped (assumingSequent s premise conclusion) ++
       rest.scoped (opening s premise conclusion)
+  | s, .sufficesComponents premises conclusion justification rest =>
+    justification.scoped (assumingComponents s premises conclusion) ++
+      rest.scoped (openingComponents s premises conclusion)
   | s, .caseOf level label condition proof rest =>
     proof.scoped (supposing s level label condition) ++
       rest.scoped (branching s level label condition)

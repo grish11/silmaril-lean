@@ -440,6 +440,24 @@ theorem valid_of_cases {policy : Policy.{u}} {s : Statement} {first second : Ter
   · exact firstCase v (supposed holds)
   · exact secondCase v (supposed holds)
 
+/-- With one assumption, the components tree has the leaves of the one-assumption tree. -/
+theorem sufficesComponents_singleton_leaves {s : Statement} {premise conclusion : Term}
+    {justification rest : Tree} :
+    (Tree.sufficesComponents [premise] conclusion justification rest).leaves s =
+      (Tree.sufficesSequent premise conclusion justification rest).leaves s := by
+  simp only [Tree.leaves, assumingComponents, openingComponents,
+    ← assumingSequent_eq_assumingSequents]
+  rfl
+
+/-- With one assumption, the components tree has the scoped leaves of the one-assumption tree. -/
+theorem sufficesComponents_singleton_scoped {s : Statement} {premise conclusion : Term}
+    {justification rest : Tree} :
+    (Tree.sufficesComponents [premise] conclusion justification rest).scoped s =
+      (Tree.sufficesSequent premise conclusion justification rest).scoped s := by
+  simp only [Tree.scoped, assumingComponents, openingComponents,
+    ← assumingSequent_eq_assumingSequents]
+  rfl
+
 theorem valid_of_leaves {policy : Policy.{u}} :
     ∀ (tree : Tree) (s : Statement), (∀ leaf ∈ tree.leaves s, leaf.Valid policy) →
       s.obligation.Valid policy
@@ -469,6 +487,12 @@ theorem valid_of_leaves {policy : Policy.{u}} :
       (valid_of_leaves justification (assumingSequent s premise conclusion)
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_leaves rest (opening s premise conclusion)
+        fun leaf member => valid leaf (List.mem_append_right _ member))
+  | .sufficesComponents premises conclusion justification rest, s, valid =>
+    valid_of_componentsCut (origin := .sufficient) (tag := .assumed)
+      (valid_of_leaves justification (assumingComponents s premises conclusion)
+        fun leaf member => valid leaf (List.mem_append_left _ member))
+      (valid_of_leaves rest (openingComponents s premises conclusion)
         fun leaf member => valid leaf (List.mem_append_right _ member))
   | .caseOf level label condition proof rest, s, valid =>
     valid_of_caseOf
@@ -535,6 +559,12 @@ theorem valid_of_scoped {policy : Policy.{u}} :
       (valid_of_scoped justification (assumingSequent s premise conclusion)
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_scoped rest (opening s premise conclusion)
+        fun leaf member => valid leaf (List.mem_append_right _ member))
+  | .sufficesComponents premises conclusion justification rest, s, valid =>
+    valid_of_componentsCut (origin := .sufficient) (tag := .assumed)
+      (valid_of_scoped justification (assumingComponents s premises conclusion)
+        fun leaf member => valid leaf (List.mem_append_left _ member))
+      (valid_of_scoped rest (openingComponents s premises conclusion)
         fun leaf member => valid leaf (List.mem_append_right _ member))
   | .caseOf level label condition proof rest, s, valid =>
     valid_of_caseOf

@@ -20,9 +20,9 @@ conditional but neither assumption, `<1>s` in the rest of the block proves each 
 dropping either assumption from the step makes the cited `QED` fail. Finally it checks that
 tlapm rejects a citation of `<2>s` outside its block.
 
-The unnamed step is compared too, as the shape the client documents but does not read: there
-each assumption is a separate visible fact in the rest of the block (component facts), and
-`ONLY` drops both.
+The unnamed step is compared too, as the contrast: there each assumption is a separate visible
+fact in the rest of the block (component facts), and `ONLY` drops both. The client reads it in
+`SequentComponents.Examples`, and `tla-sequent-components` compares it further.
 
 The mirror is that of `tla-suffices-scope`: the theorem's hypotheses become named module
 assumptions (`Lower`, `Upper`) over constants `d`, `x`, `y`, `flag`, so that, as in the client,
@@ -105,13 +105,13 @@ CASES = [
         14: ["Width", "Small"],
     }),
     ("Unnamed", [(STEP, UNNAMED), (JUSTIFICATION, PLAIN_JUSTIFICATION), (QED, PLAIN_QED)],
-     "documented, refused (unsupportedSuffices): each assumption is a separate visible fact", {
+     "read in SequentComponents.Examples: each assumption is a separate visible fact", {
         12: ["GEN", "Lower", "Upper", "Width"],
         13: ["x < y", "y < x + d", "Width", "Small"],
     }),
     ("UnnamedOnly", [(STEP, UNNAMED), (JUSTIFICATION, ONLY_JUSTIFICATION),
                      (QED, "<1> QED BY ONLY Width, Small, Types\n")],
-     "documented, refused (unsupportedSuffices): ONLY drops the sequent and both assumptions", {
+     "read in SequentComponents.Examples: ONLY drops the sequent and both assumptions", {
         12: ["Lower", "Upper", "Width"],
         13: ["Width", "Small"],
     }),

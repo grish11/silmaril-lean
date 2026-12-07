@@ -155,6 +155,9 @@ fact, under `LeafScope.LeafPolicy.sequent`. Both are instances of one list cut f
 `SUFFICES ASSUME H₁, …, Hₖ PROVE F` (`Steps.Statement.valid_of_sequentCut`): the justification
 uses the curried conditional `H₁ => … => Hₖ => F`, and the rest of the block proves `F` from
 any facts that hold where all the assumptions do, each `Hᵢ` its own fact or their conjunction.
+An unnamed `SUFFICES ASSUME H₁, …, Hₖ PROVE F` with several decided assumptions is the components
+instance (`Steps.Statement.valid_of_sufficesComponents`): each `Hᵢ` is its own fact of the rest of
+the block, keyed in the front end by its own projected unit, under `LeafScope.LeafPolicy.sequent`.
 A named `<n>l. SUFFICES ASSUME H₁, …, Hₖ PROVE F` is the conjunction instance
 (`Steps.Statement.valid_of_namedSufficesSequent`), with the reference's two readings of `<n>l`:
 the conditional in the justification, where plain `BY` is read under

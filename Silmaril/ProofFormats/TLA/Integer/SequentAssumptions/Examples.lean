@@ -41,9 +41,9 @@ and not carried over from the one-assumption step of `NamedSequentSuffices.Examp
   `ONLY` ignores the `USE`. A block nested in the continuation sees it only when it cites
   `<1>s`. With either assumption dropped from the step, the cited `QED` is not proved.
 * **After the block.** `<2>s` is not found (`Operator "<2>s" not found`).
-* **Unnamed step** (documented, not read). Each assumption is its own visible fact in the
-  continuation (component facts), and `ONLY` drops both; the sequent is visible in the
-  justification under a generated name.
+* **Unnamed step** (read in `SequentComponents.Examples`). Each assumption is its own visible
+  fact in the continuation (component facts), and `ONLY` drops both; the sequent is visible in
+  the justification under a generated name.
 
 **What the client admits.** Only `ProofFrontEnd.prepareProofWith` projects the named step, with
 any number of ordinary formula assumptions (`ProofFrontEnd.ProfiledProof.namedSufficesSequent`,
@@ -57,10 +57,9 @@ whose cut is the list cut `Steps.Statement.valid_of_sequentCut` with the combine
 * in the continuation, the conjunction `x < y /\ y < x + d` (`Steps.conjunction`) is one
   `Origin.step 1 "s"` fact, which only `<1>s` cites. No assumption is a fact on its own.
 
-The unnamed step with several assumptions stays refused (`unsupportedSuffices`): its component
-facts would each need a `FactRef`, and `FactRef.assumed` names one per step. The kernel's list
-cut covers it (`Steps.Statement.valid_of_componentsCut`), so reading it needs only a front-end
-key per assumption.
+The unnamed step with several assumptions is the components instance of the same list cut
+(`Steps.Statement.valid_of_componentsCut`), with a front-end key per assumption
+(`FactRef.component`); `SequentComponents.Examples` reads it and contrasts it with this one.
 
 Fixtures:
 
@@ -86,8 +85,8 @@ Fixtures:
     (`onlyQed_invalid`, `1, 0, 0`), and the same after `USE <1>s` (`usedOnly_invalid`).
 * **Refused, not weakened.** A plain `QED`, with or without `USE <1>s` (`Error.status`);
   `HIDE <1>s` in the justification (`Error.selection`); `<2>s` after its block
-  (`stepNotInScope`); an undecided assumption (`Error.premise`); the unnamed step and a `NEW`
-  beside an ordinary assumption (`unsupportedSuffices`); a labelled assumption
+  (`stepNotInScope`); an undecided assumption (`Error.premise`); a `NEW` beside an ordinary
+  assumption (`unsupportedSuffices`); a labelled assumption
   (`unsupportedLabel`).
 -/
 
@@ -547,11 +546,8 @@ example : refusal .byOnly (by_elab (quoteResolved Integer.Leaf.Examples.source
     some .premise := by
   decide +kernel
 
-/-- The unnamed step with two assumptions, and `NEW` or a label beside an ordinary assumption,
-stay refused. -/
-example : (by_elab (refusedEdits Integer.Leaf.Examples.source
-    (withAssumptions [("<1>s. SUFFICES", "<1> SUFFICES")])) : String) =
-    "unsupportedSuffices 4" := rfl
+/-- `NEW` or a label beside an ordinary assumption stays refused. (The unnamed step with two
+ordinary assumptions is read: `SequentComponents.Examples`.) -/
 example : (by_elab (refusedEdits Integer.Leaf.Examples.source
     (withAssumptions [("ASSUME x < y, y < x + d", "ASSUME x < y, NEW z \\in Int")])) : String) =
     "unsupportedSuffices 4" := rfl

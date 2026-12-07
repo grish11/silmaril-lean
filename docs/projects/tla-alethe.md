@@ -790,8 +790,8 @@ The controls are:
   - In a `SUFFICES ASSUME` nested in a step's proof, `H` is a fact of the nested `QED` only.
     Plain `BY` at the enclosing `QED` is refused.
 - **Binding.**
-  - Two assumptions and a `NEW` assumption give `unsupportedSuffices`: the unnamed step with
-    several assumptions has [component facts](#sequent-assumptions), which are not read. A
+  - A `NEW` assumption gives `unsupportedSuffices`. The unnamed step with several ordinary
+    assumptions is read with [component facts](#sequent-components), one key each. A
     named step is read [separately](#named-sequent-suffices), with one or
     [several](#sequent-assumptions) assumptions; `LeafPolicy.sequent` reads neither of its plain
     leaves.
@@ -1501,10 +1501,10 @@ python3 -I tests/semantics/tla-sequent-scope/check.py --tlapm-archive PATH
 <a id="sequent-assumptions"></a>
 **`<n>l. SUFFICES ASSUME H₁, …, Hₖ PROVE F` with several assumptions.** The integer client
 reads a named `SUFFICES ASSUME` with any number of ordinary formula assumptions (no `NEW`, no
-label, no box), through one list cut for every arity. It does not read the unnamed step with
-several assumptions: the reference gives that step component facts, which the front end cannot
-key yet (below). The label's meaning was audited again with two independent assumptions, not
-carried over from [one assumption](#named-sequent-suffices).
+label, no box), through one list cut for every arity. The unnamed step with several
+assumptions, which the reference gives component facts, is read by the same cut
+([below](#sequent-components)). The label's meaning was audited again with two independent
+assumptions, not carried over from [one assumption](#named-sequent-suffices).
 
 - **Reference audit** (pinned tlapm `290e5f01`, accepted archive `9483aa49…`,
   `-N --printallobs` and the backends; TLA+2 §§7.4.4, 7.6.2; tlapm
@@ -1548,11 +1548,8 @@ carried over from [one assumption](#named-sequent-suffices).
 - **Adapter.** `toTreeAs` builds the conditional and the conjunction from the lowered `Hᵢ` and
   `F`, and refuses the step if any `Hᵢ` is undecided (`Error.premise`). The policies are those
   of one assumption.
-- **Unnamed step, documented and refused** (`unsupportedSuffices`). The kernel cut covers it
-  (`valid_of_componentsCut`), but each component fact would need its own `FactRef`, and
-  `FactRef.assumed` names one per step, by the conclusion's unit, which the exact checker also
-  uses (`assumeLabel`). Reading it needs a per-assumption key in the front end and the exact
-  checker, which is a separate change.
+- **Unnamed step.** Read with component facts, each with its own front-end key
+  ([below](#sequent-components)).
 
 [The example](../../Silmaril/ProofFormats/TLA/Integer/SequentAssumptions/Examples.lean) proves
 `ScopedGap.Gap` with:
@@ -1583,8 +1580,8 @@ carried over from [one assumption](#named-sequent-suffices).
     (`onlyQed_invalid`, `usedOnly_invalid`).
 - **Refused, not weakened.** A plain `QED`, with or without `USE <1>s` (`Error.status`);
   `HIDE <1>s` in the justification (`Error.selection`); `<2>s` after its block
-  (`stepNotInScope`); an undecided assumption in either position (`Error.premise`); the unnamed
-  step, and `NEW` beside an ordinary assumption (`unsupportedSuffices`); a labelled assumption
+  (`stepNotInScope`); an undecided assumption in either position (`Error.premise`); `NEW`
+  beside an ordinary assumption (`unsupportedSuffices`); a labelled assumption
   (`unsupportedLabel`).
 - **Reference comparison.** `tests/semantics/tla-sequent-assumptions/check.py` runs the pinned
   tlapm on mirrors of 32 sources: 12 visible-fact comparisons (named, on each side, cited,
@@ -1599,11 +1596,111 @@ lake build --wfail +Silmaril.ProofFormats.TLA.Integer.SequentSuffices.Audits
 python3 -I tests/semantics/tla-sequent-assumptions/check.py --tlapm-archive PATH
 ```
 
+<a id="sequent-components"></a>
+**Unnamed `SUFFICES ASSUME H₁, …, Hₖ PROVE F` with several assumptions.** The integer client
+reads the unnamed step with `k ≥ 2` ordinary formula assumptions (no `NEW`, no label, no box) by
+the components instance of the [list cut](#sequent-assumptions). Each assumption is its own fact
+in the rest of the block, with its own front-end key. The one-assumption unnamed step is
+unchanged.
+
+- **Reference audit** (pinned tlapm `290e5f01`, accepted archive `9483aa49…`,
+  `-N --printallobs` and the backends; TLA+2 §7.4.4; tlapm
+  [`Proof.Gen.prove_assertion`](https://github.com/tlaplus/tlapm/blob/290e5f01c849f285b2ef9d6e119545dec750b76f/src/proof/p_gen.ml#L117-L184)),
+  with `x < y` and `y < x + d`, read again for the unnamed step rather than carried over from the
+  named one:
+
+  | Where | Unnamed step | Named `<n>l`, for contrast |
+  |---|---|---|
+  | Justification, and blocks nested in it | the sequent under a generated name, visible uncited, dropped by `ONLY`; neither `Hᵢ` is a fact, and neither can be proved there | the sequent, also cited by `<n>l` |
+  | Continuation | **component facts**: `H₁` and `H₂`, each its own visible fact, in source order; neither the sequent nor the conjunction is a fact; `ONLY` drops both; with either dropped from the step, `QED` is not proved | **one combined fact**, `/\ H₁ /\ H₂`, only when cited or `USE`d |
+  | Blocks nested in the continuation, at any depth | both components, dropped by `ONLY` | the conjunction, only when cited |
+  | A sibling step after the enclosing step | neither component | — |
+
+- **Front end.** `prepareProofWith` projects each `Hᵢ` and `F` and lowers them separately
+  (`ProfiledProof.sufficesComponents`), pairing each `Hᵢ` with its key: its own projected unit
+  (`FactRef.component`). In the justification the sequent is `FactRef.sufficient`, keyed by
+  `F`'s unit, as for one assumption. In the rest of the block, and the blocks nested in it,
+  each component is a context fact: `ONLY` drops it, `USE ONLY` drops it, and it is not in an
+  enclosing or later block.
+  - **Keys.** The keys of one step are distinct and distinct from every other step's, also
+    for two steps with the same formulas (`twice_keys`: `14, 15` and `17, 18`). They are fixed
+    by the source up to the step: editing a later leaf keeps them (`stable_keys`).
+  - **No author-visible name.** No citation names a component: `Citation.ofName` cannot
+    produce one, `USE` and `HIDE` cannot name one, and a component is selected only together
+    with its siblings, by plain `BY`.
+  - **Unchanged.** `prepare` still refuses the step (`unsupportedSuffices`; the
+    `sufficesSequentRejected` guard in `ProofFrontEnd/Examples.lean`), and the exact checker
+    certifies nothing from `FactRef.component`. The one-assumption step keeps
+    `ProfiledProof.sufficesSequent`, `FactRef.assumed` keyed by `F`'s unit, and its
+    `assumeLabel` hypothesis in the exact checker (`missingSecond_shape`).
+- **Cut** (`Steps`). `Tree.sufficesComponents` has the justification
+  `assumingComponents` (the conditional `H₁ => … => Hₖ => F` as one `.sufficient` fact, where
+  every `Hᵢ` is decided) and the continuation `openingComponents` (each `Hᵢ` its own `.assumed`
+  fact). Its rule is `Statement.valid_of_sufficesComponents`, the existing
+  `valid_of_componentsCut`. With one assumption its leaves are those of `Tree.sufficesSequent`
+  (`Tree.sufficesComponents_singleton`), so the list reading is conservative over the
+  one-assumption contract.
+- **Adapter.** `toTreeAs` builds the conditional from the lowered terms, refuses an undecided
+  `Hᵢ` (`Error.premise`) or a repeated key (`Error.selection`), and tags each `Hᵢ` with
+  `FactRef.component key`. The usable facts the front end reports must be exactly these, key by
+  key (`checkLeafWith`): a result that omits an assumption, reports one under another key or
+  reports one in the justification is refused (`Error.selection`), never reconciled. Plain `BY`
+  on either side is read under `LeafPolicy.sequent`, as for one assumption.
+
+[The example](../../Silmaril/ProofFormats/TLA/Integer/SequentComponents/Examples.lean) proves
+`ScopedGap.Gap` with:
+
+```
+<1> SUFFICES ASSUME x < y, y < x + d PROVE flag
+  BY Gap!Lower, Gap!Upper, Width
+<1> QED BY Width, Small
+```
+
+- **Certified** (`gap`, under `LeafPolicy.sequent`). The justification's obligation is the named
+  step's (`justification_obligation`), so the named fixture's LRAT refutation checks it. `QED`
+  has two component facts instead of the conjunction (`continuation_differs`): its CNF is
+  `d ≤ 1`, `H₁`, `H₂` and `¬flag`, refuted with the integer lemma `¬(d ≤ 1) ∨ ¬H₁ ∨ ¬H₂`.
+  `justification_scope` and `continuation_scope` show that the leaves' statements are the
+  kernel's, and `scopes` that the justification has exactly one fact of the step and the
+  continuation exactly two.
+- **Discriminating controls, refuted in Lean** (`d, x, y`; `flag = FALSE`): an omitted
+  assumption (`missingSecond_invalid`, `missingFirst_invalid`); a justification without
+  `Gap!Upper` or `Gap!Lower` (`justificationLower_invalid`, `justificationUpper_invalid`); a
+  component leaking into the justification (`leakFirst_invalid`, `leakSecond_invalid`); `ONLY`
+  in the justification, at `QED` and in a nested block (`onlyJustification_invalid`,
+  `onlyQed_invalid`, `nestedOnly_invalid`); a sibling step (`sibling_invalid`, and plain `BY`
+  there gives `Error.status`, since no fact of the step is in its scope). A block nested in the
+  continuation has `QED`'s obligation.
+- **Mis-keyed resolutions, refused** (`Error.selection`): edits of the quoted front-end result
+  that drop an assumption from the step or from `QED`'s usable facts, report a component under
+  `F`'s unit or under the one-assumption key `assumed`, give both assumptions one key, or report
+  a component in the justification.
+- **Reordered assumptions.** `ASSUME y < x + d, x < y` gives the conditional
+  `H₂ => (H₁ => F)` and the components `H₂, H₁`: the client does not normalise the order, and
+  the original's evidence does not bind (`reordered_differs`). Swapping the keys between the
+  step's assumptions changes no obligation (`swapped_keys`): keys gate selection, and the
+  components are selected all together or not at all.
+- **Refused, not weakened.** The default and `LeafPolicy.sufficient` policies (`Error.status`),
+  the named step's plain `QED` (`Error.status`), an undecided assumption in either position
+  (`Error.premise`), `NEW` beside an ordinary assumption (`unsupportedSuffices`), a labelled
+  assumption (`unsupportedLabel`), and the structured proof under `prepareLeafWith`
+  (`structuredProof`).
+- **Reference comparison.** `tests/semantics/tla-sequent-components/check.py` runs the pinned
+  tlapm on mirrors of 27 sources: 9 visible-fact comparisons (plain, `ONLY`, nested in the
+  justification, nested once and twice in the continuation, nested under `ONLY`, sibling,
+  reordered, named) and 18 backend verdicts, each with the exact list of the step's readings
+  (sequent, conjunction, components) that are facts of the leaf, in order. All agree.
+
+```sh
+lake build --wfail +Silmaril.ProofFormats.TLA.Integer.SequentSuffices.Audits
+python3 -I tests/semantics/tla-sequent-components/check.py --tlapm-archive PATH
+```
+
 **What is still open.** The profile supplies an import map, a lowering signature and
 theorem-level `NEW` domains for one theorem. The integer client certifies leaves, labelled
-assertion steps, named and unnamed `SUFFICES F` steps, unnamed
-`SUFFICES ASSUME H PROVE F` steps with one decided assumption, named
-`SUFFICES ASSUME H₁, …, Hₖ PROVE F` steps with decided assumptions, named `CASE P` steps with a decided condition, unnamed
+assertion steps, named and unnamed `SUFFICES F` steps, named and unnamed
+`SUFFICES ASSUME H₁, …, Hₖ PROVE F` steps with decided assumptions, named `CASE P` steps with a
+decided condition, unnamed
 `HAVE F` steps on a goal `H => G` with a decided `H` (or, opt-in, with a decided `F`, by the
 exact obligation) and named `HAVE F` steps on such a goal with a decided `F`. These remain:
 
@@ -1611,8 +1708,7 @@ exact obligation) and named `HAVE F` steps on such a goal with a decided `F`. Th
   of a `HAVE` block, `OBVIOUS`, plain `BY` in the continuation of a named
   `SUFFICES ASSUME H PROVE F`, the name of a named `SUFFICES F` after the step (tlapm: `TRUE`), plain `BY` in a named `SUFFICES F` justification
   under a policy that does not name `Origin.namedSufficient`, `SUFFICES ASSUME … PROVE` with `NEW`,
-  labels or boxes, an unnamed one with several assumptions
-  ([component facts](#sequent-assumptions)), an undecided assumption, `CASE` condition or `HAVE`
+  labels or boxes, an undecided assumption, `CASE` condition or `HAVE`
   antecedent, an undecided named `HAVE` formula, plain `BY` in a named `HAVE` continuation
   under a policy that does not name `Origin.namedHad` (`LeafPolicy.namedHad`, alone or composed
   with `LeafPolicy.or`), plain `BY` after a `USE` of any other fact, unnamed `CASE`,

@@ -667,7 +667,12 @@ unlabelled formula assumption `H`, on any admitted current goal.
   step's assumptions are hidden after the step, and its name then cites them
   (§7.6.2), which this profile does not model. A leaf can apply the
   sequent only with one fact for `H`, and leaves with several usable facts and
-  no rule stay unresolved, as elsewhere.
+  no rule stay unresolved, as elsewhere. The integer lowering profile
+  (`prepareProofWith`) reads an unnamed step with several ordinary assumptions,
+  each its own fact in the rest of the block under its own key
+  (`FactRef.component`, the assumption's projected unit;
+  [component facts](tla-alethe.md#sequent-components)). `prepare` still
+  refuses it, and the exact checker certifies nothing from a component.
 
 In `Discharge`, the step's proof applies the sequent with `A` for `C = 1`, and
 QED applies `Rule` with `H` for its premise. `Unconditional` tries to prove
