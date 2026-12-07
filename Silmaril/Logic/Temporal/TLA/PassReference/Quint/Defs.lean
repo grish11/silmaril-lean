@@ -45,7 +45,8 @@ the `FairCall` entry points, whose clauses may fairness-constrain a call
 whose calls `A(t₁, …, tₙ)` may have several state-level actuals.
 `lowerSpecApplyCertified` does the same as `lowerSafetyCertified` with the
 `SpecApply` entry point, whose `Init` and `Next` bodies may call first-order
-definitions directly.
+definitions directly, and `lowerSpecCallCertified` with the `SpecCallInput`
+entry point, whose `Init` and `Next` may themselves be direct calls.
 
 The parser is not part of this file: callers pass a parsed module. See
 `docs/projects/tla-pass-reference.md#quint-safety-exports`.
@@ -193,6 +194,18 @@ def lowerSpecApplyCertified (signature : ExternalSignature) (root : ModuleId) (m
       Option (CertifiedSpecApply checked signature (.declared ⟨root, [.unit unit]⟩))) := do
   let checked ← (resolveWith .levelSyntax (registry root module) root).mapError .resolve
   let (formula, certificate) ← (PassReference.lowerSpecApplyCertified checked (IntegerSource.levels checked)
+    signature 64 (.declared ⟨root, [.unit unit]⟩)).mapError .lower
+  return ⟨checked, formula, certificate⟩
+
+/-- Resolve a parsed module as `lowerSafetyCertified` does, then run
+`PassReference.lowerSpecCallCertified` on its unit `unit`. The compiled
+formula and its diagnostics are those of `DataElab.Temporal.lowerFormula`. -/
+def lowerSpecCallCertified (signature : ExternalSignature) (root : ModuleId) (module : Surface.Module)
+    (unit : Nat) :
+    Except Diagnostic ((checked : CheckedRegistry) × DataElab.Temporal.CheckedFormula signature ×
+      Option (CertifiedSpecCall checked signature (.declared ⟨root, [.unit unit]⟩))) := do
+  let checked ← (resolveWith .levelSyntax (registry root module) root).mapError .resolve
+  let (formula, certificate) ← (PassReference.lowerSpecCallCertified checked (IntegerSource.levels checked)
     signature 64 (.declared ⟨root, [.unit unit]⟩)).mapError .lower
   return ⟨checked, formula, certificate⟩
 

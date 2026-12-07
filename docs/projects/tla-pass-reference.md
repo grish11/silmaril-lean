@@ -1317,7 +1317,135 @@ resolver, not by SANY or Apalache.
   compiled lowering run in compiled code and are validated output by output,
   not proved. The Quint exporter is unverified, and the source above is
   authored.
-- **Not admitted.** `Init` or `Next` written as a call in the specification
-  itself (`[][Next(x)]_v`); bulleted `\/` and `/\` lists in bodies; calls
-  inside a callee; operator parameters and higher-order calls; callees from
-  other modules or through INSTANCE; primed actuals.
+- **Not admitted.** Bulleted `\/` and `/\` lists in bodies; calls inside a
+  callee; operator parameters and higher-order calls; callees from other
+  modules or through INSTANCE; primed actuals. `Init` or `Next` written as a
+  call in the specification itself (`[][Next(x)]_v`) is admitted by
+  [`SpecCallInput`](#calls-as-the-specifications-operands).
+
+## Calls as the specification's operands
+
+Import `Silmaril.Logic.Temporal.TLA.PassReference.SpecApply.Thms`. This
+extends [`SpecApply`](#safety-specifications-with-calls) to
+`Spec == Start(t₁, …, tₙ) /\ [][Step(u₁, …, uₘ)]_sub`, where `Init` and
+`Next` are themselves direct calls rather than names of bodies that call.
+Each operand is a name or a call. Calls use the same `CallScope` application
+(exact arity, same-module first-order callees with call-free bodies in the
+action fragment, state-level actuals bound simultaneously), in the scope of
+the selected definition. Named operands are checked and denoted as in
+`SpecApply`, and the reference formula is the unchanged `safety`. The
+`Spec`, `SpecApply` and fairness APIs and the pinned Quint bytes are
+unchanged.
+[Definitions](../../Silmaril/Logic/Temporal/TLA/PassReference/SpecApply/Defs.lean) ·
+[Theorems](../../Silmaril/Logic/Temporal/TLA/PassReference/SpecApply/Thms.lean) ·
+[Proofs](../../Silmaril/Proofs/Logic/Temporal/TLA/PassReference/SpecApply/Operands.lean) ·
+[Fixture](../../tests/semantics/tla-quint/CallSpec.tla) ·
+[Regression](../../tests/semantics/tla-quint/CallSpec.lean)
+
+### The admitted shape
+
+`SpecCallInput.parts` reads `Init /\ [][Next]_sub` with `/\` and `[]`
+resolved to the built-in operators. Each operand is read by
+`FairApplyInput.actionAt`: a name, or a call `A(t₁, …, tₙ)` with `n ≥ 1`
+expression arguments, each state-level, at `.argument j` of the operand's
+site, with no INSTANCE selector. The subscript is read as in `Spec`. The
+compiled lowering emits `.binary .and (.state p) (.alwaysBracket q obs)`,
+with an operand call lowered as one data term.
+
+- **State-level `Init`.** A call as `Init` is admitted only when the callee's
+  body is a state-level fragment shape (`CallScope.stateCallee`: no prime).
+  The reference meaning of such an operand is defined under the same gate,
+  and `SpecCallInput.denoteOperand_call_state` proves it a state function.
+  The resolver's level check also rejects an action-level left conjunct
+  before lowering. `Next` may be state- or action-level.
+- **Not admitted.** Operands other than a name or a direct call (a
+  disjunction of calls as `Next` is admitted only inside a named body, by
+  `SpecApply`); primed actuals; operator parameters and higher-order calls;
+  INSTANCE-qualified calls and callees from other modules; outer `WF`/`SF`
+  conjuncts over a call-operand safety part.
+
+### Definitions and theorems
+
+- **Inputs.** `SpecCallInput` (the selected definition, two `FairApplyAction`
+  operands, the subscript, the module's nullary and first-order definitions),
+  `SpecCallInput.ofRegistry`, `scope`, and `bodies` (the input as `SpecApply`
+  reads named bodies). `SpecCallInput.ofApply` maps a `SpecApply` input to
+  named operands.
+- **The check.** `checkOperand` (a name by `SpecApplyInput.checkDefinition`,
+  a call by `CallScope.checkCall`, gated by `stateCallee` for `Init`),
+  `certifies`, `CertifiedSpecCall`, `lowerSpecCallCertified` and
+  `Quint.lowerSpecCallCertified`.
+- **Meaning.** `denoteOperand`, `denoteParts`, `denote`, `denoteSpecCall`,
+  with the unchanged `safety`.
+
+| Theorem | Statement |
+|---|---|
+| `SpecCallInput.checkOperand_denote`, `denoteOperand_call` | A checked operand evaluates to its reference meaning in every interpretation; an operand call means `CallScope.denoteCall` in the selected definition's scope. |
+| `SpecCallInput.denoteOperand_call_state` | A call admitted as `Init` means a state function. |
+| `SpecCallInput.certifies_toFormula`, `CertifiedSpecCall.toFormula_eq`, `sat_iff`, `sat_stutterInvariant`, `lowerSpecCallCertified_fst` | A certified compiled form is `safety` of the reference meanings; the entry point returns the compiled result unchanged. |
+| `SpecCallInput.ofRegistry_of_apply`, `certifies_ofApply`, `denoteParts_ofApply`, `CertifiedSpecApply.toCall`, `CertifiedSpecApply.denoteSpecCall_eq` | Every input `SpecApply` reads is read here with named operands, with the same check and meanings; every `SpecApply` certificate is a certificate here with the same reference formula. |
+
+The axiom audit allows only `propext`, `Classical.choice` and `Quot.sound`.
+
+### What is checked
+
+`CallSpec` in `tests/semantics/tla-quint/CallSpec.lean`
+(`make tla-import-check`), over the **authored standalone fixture**
+`CallSpec.tla` (not Quint output; checked only by the repository's parser and
+resolver, not by SANY or Apalache):
+
+```
+Start(a, b) == x = a /\ y = b                          \* state-level
+Step(u, v)  == x = u /\ x' := v /\ y' := y
+Begin(a)    == x' := a /\ y' := 0                      \* action-level
+spec        == Start(0, 0) /\ [][Step(0, 1)]_<<x, y>>
+swapped     == Start(1, 0) /\ [][Step(1, 0)]_<<x, y>>
+back        == Start(0, 0) /\ [][Step(1, 0)]_<<x, y>>
+narrow      == Start(0, 0) /\ [][Step(0, 1)]_x
+named       == init0 /\ [][next0]_<<x, y>>             \* init0 == Start(0, 0), next0 == Step(0, 1)
+```
+
+- **Source to output.** A `#guard` shows the parser reads the bytes as the
+  authored trees; `source_trees` shows (by `rfl`) that the quoted inputs hold
+  exactly those trees; `operand_parts` re-reads the operands from the quoted
+  body in the kernel (`SpecCallInput.parts`) and decides each call's callee,
+  actuals and sites; the kernel decides `certifies` for all five quoted forms.
+- **Meaning.** `parts_meanings` (by `rfl`) and the formulas from the general
+  theorem. `actuals_change_safety`: `x = 0, 1, 1, …` (with `y = 0`) satisfies
+  `spec` and neither `swapped` nor `back` (only `Next`'s actuals swapped);
+  `x = 1, 0, 0, …` satisfies `swapped` and not `spec`.
+  `subscript_changes_safety`: a step changing only `y` is allowed by `narrow`
+  and not by `spec`. `init_state` instantiates `denoteOperand_call_state`.
+  `apply_api`: `named` read through `SpecApply` is certified here through
+  `ofApply`, and `SpecApply` certificates map with the same formula.
+- **Compiled controls.** Certified: literal, state, Boolean and `LET`
+  actuals; either subscript; an action-level callee as `Next`; `named`. The
+  `SpecApply` entry rejects call operands and certifies `named`. The level
+  check rejects `Begin(0)`, `Step(0, 1)` or `Start(x', 0)` as `Init`; a primed
+  `Next` actual in either position, swapped operands, a disjunction as `Next`,
+  `\/` for `/\` and an operator-parameter callee get no certificate; a wrong
+  arity does not resolve.
+- **Kernel controls (`decide`).** The certificates of `spec`, `swapped`,
+  `back` and `narrow` do not cross; swapped recorded actuals, a reversed or
+  shortened subscript, a dropped or added actual, a recorded arity of 1 or 3,
+  an operand retargeted to another callee, `Step` recorded at another unit or
+  module, a primed actual (at the reader and at the check), an operator
+  argument and an INSTANCE-qualified call are rejected. **Action-level `Init`,
+  discriminated:** with `Step(0, 1)` and its compiled predicate as both
+  operands, every part of the check passes except the `Init` state gate, and
+  the form is rejected.
+- **Mutations.** Dropping the `Init` state gate from `checkOperand` broke the
+  proof and the discriminating control; checking `Next`'s predicate against
+  the `Init` operand broke the proof.
+
+### Outside the theorem
+
+- The parser, the resolver, the level check, `calleeOf`,
+  `SpecCallInput.ofRegistry` and the compiled lowering run in compiled code
+  and are validated output by output. The kernel starts from the quoted
+  resolved input (reference table and parsed trees): it does not re-run the
+  parser or the resolver, so the step from bytes to trees is a compiled
+  `#guard`, and the step from trees to reference table is trusted.
+- Outer fairness: `SpecCallInput.certifies` and `certifies_toFormula` are
+  stated on the safety form alone, so a `WF`/`SF` chain could reuse them as
+  its safety operand; that extension is not made here.
