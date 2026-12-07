@@ -319,5 +319,113 @@ certificate's input and the compiled form. The kernel then:
   compiler is claimed. This slice does not touch SQLite, Bags or the plain-BY
   and profiled proof scopes.
 
+## Quint safety exports
+
+Import `Silmaril.Logic.Temporal.TLA.PassReference.Quint.Defs`. This connects
+the safety certificate to an exact pinned Quint export, rather than a
+hand-written module. [Definitions](../../Silmaril/Logic/Temporal/TLA/PassReference/Quint/Defs.lean) ·
+[Regression](../../tests/semantics/tla-quint/ServiceCycle.lean) ·
+[Quint import](tla-quint-import.md#a-certified-compiled-safe)
+
+### The limiting constructs, and the addition
+
+The easiest pinned export is
+[ServiceCycle.tla](../../tests/semantics/tla-quint/ServiceCycle.tla) (SHA-256
+`96b16281…`, Quint 0.34.0, Apalache 0.62.4). Its `safe == atStart /\ []([step]_phase)`
+already has the certified shape. Every Quint export lies outside the earlier
+fragment for three reasons:
+
+- `EXTENDS Integers, Sequences, FiniteSets, TLC, Apalache, Variants`: the
+  registry must link all six names;
+- integer literals such as `phase = 0`;
+- `phase' := 1`, Apalache's assignment.
+
+The compiled `lowerFormula` already handles all three once `Apalache` is linked
+to its definition: `:=` is expanded through `__x := __e == __x = __e` and
+emits the same term as `=`. Before this change, the certificate rejected the
+output. The addition is minimal:
+
+- `Shape.numeral`: a literal lowers to `Term.numeral` and means
+  `ops.numeral`. `Input.denote` and the reference functions built on it now take
+  the data operations `ops`. The `Spec` theorems pass `I.data`.
+- `Op.ofId` reads the declaration `apalacheAssign`, unit 0 of the reserved
+  module `apalacheId`, as `=`. No other identity is read this way. A `:=` that
+  resolves elsewhere stays outside the fragment.
+
+The registry (`Quint.libraries`) contains:
+
+- the one-unit Apalache excerpt `apalacheModule`. It is line 30 of
+  [`src/tla/Apalache.tla`](https://github.com/apalache-mc/apalache/blob/7954daf7563a69cce9d0b89c8542e40bf46f7c6e/src/tla/Apalache.tla#L30)
+  at `7954daf7…` (file SHA-256 `a9115b40…5cfac`) and its first unit. The
+  whole file needs `LOCAL INSTANCE` and `RECURSIVE`, which are not part of this
+  slice;
+- the pinned integer signatures of `IntegerSource`, with their level
+  summaries. Their operators are not admitted;
+- empty signatures for `Sequences`, `FiniteSets`, `TLC` and `Variants`. A name
+  from one of them fails resolution.
+
+### What is checked
+
+`tests/semantics/tla-quint/ServiceCycle.lean` (`make tla-import-check`):
+
+- **Compiled.** The parser, `resolveWith .levelSyntax`, `lowerFormula` and the
+  certificate check run on the exact bytes. `by_elab` quotes the certificate's
+  input and the compiled form with the shared quoter
+  [`Spec/Quote.lean`](../../Silmaril/Logic/Temporal/TLA/PassReference/Spec/Quote.lean).
+- **Kernel, binding.**
+  - `safe_certified` decides `certifies`.
+  - `safe_parts` reads `Init` = `atStart` (unit 3), `Next` = `step` (unit 4)
+    and the subscript `phase` from the quoted body. It also checks that the first
+    `:=` resolves to `apalacheAssign`.
+  - `safe_input_tree` proves by `rfl` that the selected body and all nine
+    recorded definitions, with their homes, are the units of `tree`. The
+    existing parser `#guard` matches `tree` against the bytes, and the native
+    importer elaborates `safe` from it.
+- **Kernel, meaning.**
+  - `safe_formula`: the compiled formula is `safety` of the reference
+    meanings, through `SpecInput.certifies_toFormula`, in every interpretation.
+  - `safe_invariant`: every behavior keeps `phase` at one of the four phase
+    numerals, by `safety_invariant`.
+  - `safe_map_iff`: with injective numerals, the formula holds on `τ.map encode`
+    exactly when `τ` satisfies the reference `Init /\ [][Next]_id` over `Phase`.
+  - `safe_agrees_native`: on those behaviors, the certified compiled formula
+    holds exactly when the natively imported `safe` holds on `τ.map enc`, by the
+    existing `safe_behaviors`.
+- **Controls.**
+  - Endpoint. The checked form is rejected against the resolved input of
+    `safe == atStart /\ []([service]_phase)` (`Next` = unit 2). It is also
+    rejected against `safe`'s input with `Next` read as `service` or `Init`
+    read as `step`. The two certificates do not cross.
+  - Guard. With `service == phase = 2 /\ phase' := 3`, both crossings are
+    rejected.
+  - `:=` retargeted to `/=` is rejected.
+  - Stuttering and observation. An empty observation is rejected.
+    `safe_stutter` accepts staying at `start` forever, and `safe_rejects_jump`
+    rejects a `start → bypass` step that changes `phase`.
+  - Compiled. A decoy excerpt `__x := __e == __x /= __e` at the pinned
+    identity lowers to `/=` and gets no certificate. The pinned body at another
+    identity also gets none. `weak` and `strong` lower as before with no
+    certificate. The excerpt parses to `apalacheModule`.
+  - Mutations. Each of these made the build fail: reading `:=` as `/=`,
+    shifting the numeral meaning, and changing a stated guard.
+- **Audit.** The file's transitive axiom audit covers the new theorems.
+
+### Outside the theorem
+
+- **Parser.** `Surface.Parser.parseModule` is `partial`. The compiled `#guard`
+  that matches its output to `tree` is a test, not a kernel parse proof.
+- **Resolver and registry.** The reference table and binding records in the
+  quoted input are compiled outputs. The kernel re-reads `parts` and the `:=`
+  target from them, but `SpecInput.ofRegistry` runs in compiled code. The
+  excerpt and the empty signatures are attested links, as with the native
+  importer's `Profile.quintApalache0624`.
+- **Exporter.** The Quint exporter is unverified. These results cover the
+  pinned `ServiceCycle.tla` bytes.
+- **Lowering.** The compiled lowering is validated output by output, not
+  proved.
+- **Not covered.** `weak` and `strong` need fairness in the certificate.
+  BoundedCounter (`<`, `+`), BitPair (`\E`, `IF`) and SQLite (`IF`, wider
+  arithmetic) use constructs outside the fragment.
+
 Still open in row 14: operator parameters, LET around hidden binders, and named
 subscripts and liveness conjuncts in certified specifications.

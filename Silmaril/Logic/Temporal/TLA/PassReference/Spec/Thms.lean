@@ -49,26 +49,26 @@ theorem Input.checkPredicate_denote (input : Input)
       ∃ meaning, meanings id = some meaning ∧ PredicateEvaluates I rigid p meaning)
     (shape : Shape) {site : Site} {p : DataElab.Temporal.Predicate signature}
     (checked : input.checkPredicate expand site shape p = true) :
-    ∃ meaning, input.denotePredicate I.booleans rigid meanings site shape = some meaning ∧
+    ∃ meaning, input.denotePredicate I.data I.booleans rigid meanings site shape = some meaning ∧
       PredicateEvaluates I rigid p meaning :=
   Proofs.Logic.Temporal.TLA.PassReference.Spec.checkPredicate_denote I rigid input sound shape checked
 
 theorem SpecInput.checkDefinition_denote (input : SpecInput) (fuel : Nat) (id : BindingId)
     {p : DataElab.Temporal.Predicate signature} (checked : input.checkDefinition fuel id p = true) :
-    ∃ meaning, input.denoteDefinition I.booleans rigid fuel id = some meaning ∧
+    ∃ meaning, input.denoteDefinition I.data I.booleans rigid fuel id = some meaning ∧
       PredicateEvaluates I rigid p meaning :=
   Proofs.Logic.Temporal.TLA.PassReference.Spec.checkDefinition_denote I rigid input fuel id p checked
 
 theorem SpecInput.certifies_toFormula {input : SpecInput} {form : DataElab.Temporal.Form signature}
     (certified : input.certifies form = true) :
-    ∃ init next observation, input.denoteParts I.booleans rigid = some (init, next, observation) ∧
+    ∃ init next observation, input.denoteParts I.data I.booleans rigid = some (init, next, observation) ∧
       form.toFormula I rigid = safety I.booleans init next observation :=
   Proofs.Logic.Temporal.TLA.PassReference.Spec.certifies_toFormula I rigid certified
 
 theorem CertifiedSpec.toFormula_eq {registry : CheckedRegistry} {id : BindingId}
     (certified : CertifiedSpec registry signature id) :
-    ∃ init next observation, certified.input.denoteParts I.booleans rigid = some (init, next, observation) ∧
-      denoteSpec I.booleans rigid registry id = some (safety I.booleans init next observation) ∧
+    ∃ init next observation, certified.input.denoteParts I.data I.booleans rigid = some (init, next, observation) ∧
+      denoteSpec I.data I.booleans rigid registry id = some (safety I.booleans init next observation) ∧
       certified.formula.toFormula I rigid = safety I.booleans init next observation :=
   Proofs.Logic.Temporal.TLA.PassReference.Spec.toFormula_eq I rigid certified
 
@@ -83,6 +83,12 @@ theorem lowerSpecCertified_fst (registry : CheckedRegistry) (externalLevels : Le
       DataElab.Temporal.lowerFormula registry externalLevels signature maxDepth id := by
   unfold lowerSpecCertified
   cases DataElab.Temporal.lowerFormula registry externalLevels signature maxDepth id <;> rfl
+
+/-- The Boolean connectives on `B.ofProp` values are the propositional ones,
+so reference meanings built from `=` read as propositions. -/
+theorem eval_ofProp (B : Booleans V) (op : Logic) (p q : Prop) :
+    op.eval B (B.ofProp p) (B.ofProp q) = B.ofProp (op.holds p q) :=
+  Proofs.Logic.Temporal.TLA.PassReference.Spec.eval_ofProp B op p q
 
 /-- `Init` at the first state, and each step a `Next` step or one that keeps
 every subscript component's value. -/

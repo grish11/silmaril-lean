@@ -228,6 +228,20 @@ These theorems are about the elaborated trees. The export bytes parse to those
 trees by the compiled `#guard`s; the parser, the elaborator and the Quint
 exporter are not verified.
 
+### A certified compiled `safe`
+
+The same regression also sends the bytes through the second pipeline: the
+resolver and the compiled `DataElab.Temporal.lowerFormula`, checked by the
+[pass-to-reference safety certificate](tla-pass-reference.md#quint-safety-exports).
+`PassReference.Quint.lowerSafetyCertified` links the six `EXTENDS` names. For
+`Apalache`, it uses the pinned excerpt `__x := __e == __x = __e`.
+
+In the kernel, the quoted certificate input is `tree`, unit for unit.
+`safe_formula` gives its meaning in every interpretation. `safe_map_iff` and
+`safe_agrees_native` relate it to the reference `Phase` system and to the
+natively imported `safe` through `safe_behaviors`. Controls reject a different
+selected endpoint, a changed guard and an empty observation.
+
 ## SQLite per-file rollback commit
 
 [SqliteFileCommit.qnt](../../tests/semantics/tla-quint/SqliteFileCommit.qnt)
