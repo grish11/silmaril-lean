@@ -4,6 +4,7 @@ public import Silmaril.Logic.Temporal.TLA.Data.Tagged.Bags.Defs
 public import Silmaril.Logic.Temporal.TLA.Data.Tagged.FiniteSets.Thms
 public import Silmaril.Logic.Temporal.TLA.Data.Tagged.Functions.Thms
 import Silmaril.Proofs.Logic.Temporal.TLA.Data.Tagged.Bags
+import Silmaril.Proofs.Logic.Temporal.TLA.Data.Tagged.BagOfAll
 
 public section
 
@@ -317,6 +318,114 @@ theorem bagUnion_reference_unique (numeric : Unspecified.{u}) (choice : Data.Cho
 
 end SetData
 
+/-! ### `BagOfAll`
+
+`F` is any function on values. `F ⁻¹' {e}` is the set of keys `d` with
+`F(d) = e`, and a count is zero off the domain, so the sums below range over
+the keys of the bag. -/
+
+namespace Graph
+
+variable {F G : Value.{u} → Value.{u}} {g h : Graph.{u}} {d e : Value.{u}}
+
+/-- `{F(d) : d \in BagToSet(B)}`. -/
+theorem domain_bagOfAll (F : Value.{u} → Value.{u}) (g : Graph.{u}) :
+    (g.bagOfAll F).domain = g.domain.image F :=
+  BagOfAllProofs.domain_bagOfAll F g
+
+/-- The `Sum` argument at `e` keeps the copies of the keys with `F(d) = e`. -/
+theorem count_fiberCopies (hd : g.domain.mem d) :
+    (g.fiberCopies F e).count d = open Classical in if F d = e then g.count d else 0 :=
+  BagOfAllProofs.count_fiberCopies hd
+
+/-- Pushforward: the count of `e` is the sum of the counts of the keys that
+`F` sends to `e`, so a noninjective `F` adds the multiplicities it merges.
+This holds for every graph and every `F`. -/
+theorem count_bagOfAll (F : Value.{u} → Value.{u}) (g : Graph.{u}) (e : Value.{u}) :
+    (g.bagOfAll F).count e = ∑ᶠ d ∈ F ⁻¹' {e}, g.count d :=
+  BagOfAllProofs.count_bagOfAll F g e
+
+/-- A value that `F` reaches from no key has no copies. -/
+theorem count_bagOfAll_of_not_mem (he : ¬ (g.domain.image F).mem e) : (g.bagOfAll F).count e = 0 :=
+  count_of_not_mem (by rwa [domain_bagOfAll])
+
+/-- On a set listed without repetition, `DSum` is a list sum. -/
+theorem partialCount_enum (g : Graph.{u}) {xs : List Value.{u}} (hxs : xs.Nodup) :
+    g.partialCount (SetData.enum xs) = (xs.map g.count).sum :=
+  BagOfAllProofs.partialCount_enum g hxs
+
+open Classical in
+/-- On a domain listed without repetition, a count is a list sum over the
+keys with that value. -/
+theorem count_bagOfAll_enum {xs : List Value.{u}} (hxs : xs.Nodup) (hd : g.domain = SetData.enum xs)
+    (F : Value.{u} → Value.{u}) (e : Value.{u}) :
+    (g.bagOfAll F).count e = ((xs.filter fun d => F d = e).map g.count).sum :=
+  BagOfAllProofs.count_bagOfAll_enum hxs hd F e
+
+/-- The result is a bag when the bag's keys with each value are finitely
+many, as the pinned comment states, even if the domain is infinite. -/
+theorem IsBag.bagOfAll (hg : g.IsBag) (hF : ∀ e, (F ⁻¹' {e} ∩ g.domain.elements).Finite) :
+    (g.bagOfAll F).IsBag :=
+  BagOfAllProofs.isBag_bagOfAll hg hF
+
+theorem IsBag.bagOfAll_of_finite (hg : g.IsBag) (hfin : g.domain.Finite) : (g.bagOfAll F).IsBag :=
+  BagOfAllProofs.isBag_bagOfAll_of_finite hg hfin
+
+/-- An injective `F` keeps each multiplicity. -/
+theorem count_bagOfAll_of_injOn (hinj : Set.InjOn F g.domain.elements) (hd : g.domain.mem d) :
+    (g.bagOfAll F).count (F d) = g.count d :=
+  BagOfAllProofs.count_bagOfAll_of_injOn hinj hd
+
+/-- `BagOfAll(LAMBDA x : x, B) = B` on every bag. -/
+theorem IsBag.bagOfAll_id (hg : g.IsBag) : g.bagOfAll id = g :=
+  BagOfAllProofs.bagOfAll_id hg
+
+/-- `BagOfAll(F, EmptyBag) = EmptyBag`. -/
+theorem bagOfAll_emptyBag (F : Value.{u} → Value.{u}) :
+    (setToBag SetData.empty).bagOfAll F = setToBag SetData.empty :=
+  BagOfAllProofs.bagOfAll_emptyBag F
+
+/-- Mapping keeps the total multiplicity of a finite bag. -/
+theorem IsBag.bagCardinality_bagOfAll (hg : g.IsBag) (hfin : g.domain.Finite) :
+    (g.bagOfAll F).bagCardinality = g.bagCardinality :=
+  BagOfAllProofs.bagCardinality_bagOfAll hg hfin
+
+/-- `BagOfAll(G, BagOfAll(F, B)) = BagOfAll(LAMBDA x : G(F(x)), B)` on a finite bag. -/
+theorem IsBag.bagOfAll_comp (hg : g.IsBag) (hfin : g.domain.Finite) :
+    (g.bagOfAll F).bagOfAll G = g.bagOfAll (G ∘ F) :=
+  BagOfAllProofs.bagOfAll_comp hg hfin
+
+/-- `BagOfAll(F, B1 (+) B2) = BagOfAll(F, B1) (+) BagOfAll(F, B2)` on finite bags. -/
+theorem IsBag.bagOfAll_bagSum (numeric : Unspecified.{u}) (hg : g.IsBag) (hh : h.IsBag)
+    (fg : g.domain.Finite) (fh : h.domain.Finite) :
+    (Graph.bagSum numeric g h).bagOfAll F = Graph.bagSum numeric (g.bagOfAll F) (h.bagOfAll F) :=
+  BagOfAllProofs.bagOfAll_bagSum numeric hg hh fg fh
+
+open Classical in
+/-- The pinned body on a bag with a finite domain: at each value of `F`, the
+stored value solves the `DSum` recursion of `Sum` over
+`[d \in BagToSet(B) |-> IF F(d) = e THEN B[d] ELSE 0]`, for any `numeric`
+and choice policy. -/
+theorem bagOfAll_reference (numeric : Unspecified.{u}) (choice : Data.ChoicePolicy Value.{u})
+    (hg : g.IsBag) (hfin : g.domain.Finite) (he : (g.domain.image F).mem e) :
+    ∃ dsum : SetData.{u} → Value.{u}, (g.bagOfAll F).lookup e = some (dsum g.domain) ∧
+      ∀ t, t.subset g.domain → dsum t = if t = SetData.empty then .integer 0 else
+        Value.add numeric ((g.fiberCopies F e).copies (choice.choose t.mem))
+          (dsum (t.diff (SetData.enum [choice.choose t.mem]))) :=
+  BagOfAllProofs.bagOfAll_reference numeric choice hg hfin he
+
+open Classical in
+/-- Every solution of that recursion gives the stored value. -/
+theorem bagOfAll_reference_unique (numeric : Unspecified.{u}) (choice : Data.ChoicePolicy Value.{u})
+    (hg : g.IsBag) (hfin : g.domain.Finite) (he : (g.domain.image F).mem e) (dsum : SetData.{u} → Value.{u})
+    (hd : ∀ t, t.subset g.domain → dsum t = if t = SetData.empty then .integer 0 else
+      Value.add numeric ((g.fiberCopies F e).copies (choice.choose t.mem))
+        (dsum (t.diff (SetData.enum [choice.choose t.mem])))) :
+    (g.bagOfAll F).lookup e = some (dsum g.domain) :=
+  BagOfAllProofs.bagOfAll_reference_unique numeric choice hg hfin he dsum hd
+
+end Graph
+
 namespace Value
 
 variable (invalid : BagPolicy.{u}) {v : Value.{u}}
@@ -344,6 +453,21 @@ theorem bagUnion_undefined {s : SetData.{u}} (hs : ¬ s.IsFiniteBagFamily) :
 
 theorem bagUnion_nonset (h : v.asSet = none) : bagUnion invalid v = invalid .bagUnion v := by
   simp [bagUnion, h]
+
+
+variable {F : Value.{u} → Value.{u}}
+
+theorem bagOfAll_function {g : Graph.{u}} (hg : g.IsBag) (hfin : g.domain.Finite) :
+    bagOfAll F (function g) = some (function (g.bagOfAll F)) := by
+  simp [bagOfAll, hg, hfin]
+
+/-- A function that is not a bag or has an infinite domain is outside the guarded domain. -/
+theorem bagOfAll_undefined {g : Graph.{u}} (h : ¬ (g.IsBag ∧ g.domain.Finite)) :
+    bagOfAll F (function g) = none := by
+  simp [bagOfAll, h]
+
+theorem bagOfAll_nonfunction (h : v.asFunction = none) : bagOfAll F v = none := by
+  simp [bagOfAll, h]
 
 end Value
 

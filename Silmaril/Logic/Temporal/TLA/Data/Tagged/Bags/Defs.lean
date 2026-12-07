@@ -122,6 +122,41 @@ noncomputable def bagUnion (s : SetData.{u}) : Graph.{u} :=
 
 end SetData
 
+/-! ### `BagOfAll`
+
+The pinned body is
+`[e \in {F(d) : d \in BagToSet(B)} |-> Sum([d \in BagToSet(B) |-> IF F(d) = e THEN B[d] ELSE 0])]`.
+`F` is an operator argument, so the mathematical denotation takes it as a
+function on values. `Sum` ranges over all of `BagToSet(B)`, so its value is
+fixed exactly when the bag's domain is finite, even when every fiber of `F`
+is finite. -/
+
+namespace Graph
+
+/-- `[d \in BagToSet(B) |-> IF F(d) = e THEN B[d] ELSE 0]`, the argument of
+`Sum` at the key `e` in the pinned `BagOfAll` body. -/
+noncomputable def fiberCopies (F : Value.{u} → Value.{u}) (g : Graph.{u}) (e : Value.{u}) : Graph.{u} :=
+  open Classical in
+  ofFn g.domain fun d => if F d = e then g.copies d else .integer 0
+
+/-- `BagOfAll(F, B)` on a graph: each value `F(d)` of a key counts the copies
+summed over the keys with that value, `(g.fiberCopies F e).partialCount g.domain`.
+The value is the reference one on a bag with a finite domain, where
+`bagOfAll_reference` ties it to the `Sum` recursion. -/
+noncomputable def bagOfAll (F : Value.{u} → Value.{u}) (g : Graph.{u}) : Graph.{u} :=
+  ofFn (g.domain.image F) fun e => .integer ((g.fiberCopies F e).partialCount g.domain)
+
+end Graph
+
+/-- `BagOfAll(F, B)` on its guarded domain, a bag with a finite domain, and
+`none` otherwise. The operator argument `F` is not a value, so no fixed value
+policy is applied outside the domain: a checked source call reports `none`. -/
+noncomputable def Value.bagOfAll (F : Value.{u} → Value.{u}) (v : Value.{u}) : Option Value.{u} :=
+  open Classical in
+  match v.asFunction with
+  | some g => if g.IsBag ∧ g.domain.Finite then some (function (g.bagOfAll F)) else none
+  | none => none
+
 inductive BagOp where
   | bagCardinality | bagUnion
   deriving DecidableEq, Repr
