@@ -141,6 +141,9 @@ def defineMethod? (scope : Scope) (child : ScopeTree) (name : String)
         let source ← Compile.Closure.Body.classMethod? body
         if child.scope.access source.name != some .className then none else
           let isPrepare := source.name == "__prepare__"
+          -- Retain the actual checked getter as the class's own method. No
+          -- descriptor access or slot dispatch is performed by publication.
+          let ownGetter := source.name == "__get__" && bases.isEmpty && source.parameters.length == 3
           let base : Option (Option (Compile.Closure.Body.Expr layout)) := match bases with
             | [] => if isPrepare then none else some none
             | [.name key] => if isPrepare || key == "object" then
@@ -150,7 +153,8 @@ def defineMethod? (scope : Scope) (child : ScopeTree) (name : String)
           let (formals, keywords) ← if isPrepare then
               Compile.Closure.Body.hookFormals? 2 method.scope source.parameters
             else if (Class.reserved source.name && source.name != "__init__" &&
-                !LinkedOrder.orderingName source.name && !LinkedIndex.slot source.name) || source.parameters.isEmpty then
+                !LinkedOrder.orderingName source.name && !LinkedIndex.slot source.name && !ownGetter) ||
+                source.parameters.isEmpty then
               none
             else
               ((Compile.Closure.Body.checkParameters method.scope source.parameters).toOption).map
