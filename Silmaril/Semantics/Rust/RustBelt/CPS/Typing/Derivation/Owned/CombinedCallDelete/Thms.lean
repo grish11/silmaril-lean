@@ -176,6 +176,15 @@ theorem concreteWitness_transport_obstruction :
     ¬ OpenOwnedLayout LayoutBoxSubtypeExample.Scope LayoutBoxSubtypeExample.sourceType (.sum [.unit]) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.concrete_payload_transport_obstruction
 
+theorem path_owned_context_interp (env : Env GF LayoutBoxSubtypeExample.Scope)
+    (roles : RoleValues) (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft)
+    (rel : PathOwnedRelation env roles ambient short' long') :
+    LayoutResources.interp env LayoutBoxSubtypeExample.input =
+      Context.interp (GF := GF) (roleEnvironment roles)
+        (ownedPayloadContext ambient short' long') :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.path_owned_context_interp
+    env roles ambient short' long' rel
+
 theorem source_interp (env : Env GF LayoutBoxSubtypeExample.Scope)
     (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft)
     (rel : EnvRelation env ambient short' long') :

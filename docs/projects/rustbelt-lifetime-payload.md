@@ -51,3 +51,15 @@ and [`OwnedDerivation.lean`](../../Silmaril/Proofs/Semantics/Rust/RustBelt/CPS/T
 The open payload and layout extraction are in
 [`OwnerConversion/Example/Defs.lean`](../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Derivation/OpenSort/Judgment/Layout/OwnerConversion/Example/Defs.lean)
 and [#7700](https://github.com/hiloopai/silmaril-lean/pull/7700).
+
+The current path-based seam is `PathOwnedRelation` and
+`path_owned_context_interp`. It keeps the callable, the one-cell owning
+integer at the unrelated path, and the boxed source contents in the actual
+resource order. `RoleValues` pins the callee, argument, receiver and unrelated
+values, while `roleEnvironment` closes the named owned context. The relation
+requires explicit callable, frame, source ownership, path-role and named-close
+equalities. It makes no alias-freedom claim. A subsequent transport still
+needs a rule connecting this interpreted context equality to `ExtractInputs`
+and the open `LayoutExtract` subtype witness. The remaining gap is this
+context/rule conversion, not a claim that general `CoreType` representations
+are impossible.
