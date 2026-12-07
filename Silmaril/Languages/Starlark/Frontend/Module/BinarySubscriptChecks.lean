@@ -108,7 +108,7 @@ out = mark(1, b"abc")[mark(2, True):stop(3):mark(4, 0)]
     "shared", none, some "[1, 2, 3]", "fail: stop", none⟩, some (.explicitFail ("fail: stop".toUTF8.data)), none⟩,
   ⟨⟨"pin_72", r#"out = b"\x7f" < b"\x80"
 "#,
-    "wider", some "True", none, "", none⟩, some (.comparisonType (.bytes #[127]) (.bytes #[128])), none⟩,
+    "shared", some "True", none, "", none⟩, none, none⟩,
   ⟨⟨"pin_84", r#"out = hash(b"abc")
 "#,
     "wider", some "440920331", none, "", none⟩, some (.builtinType .hash (.bytes #[97,98,99])), none⟩,

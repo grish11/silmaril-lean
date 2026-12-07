@@ -200,6 +200,24 @@ outside signed 32-bit bounds as a miss. Its range descriptor also uses host
 binary64 oracle exercises float needles directly.
 [Spec range](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#range) · [Range theorem](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Pinned Go range membership](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L919-L949) · [Paired binary64 controls](../../scripts/starlark/binary64/check.go)
 
+## Direct byte ordering
+
+Two directly reached `bytes` operands support `<`, `<=`, `>` and `>=`.
+The first different **unsigned** byte decides; equal paired bytes leave a
+proper prefix smaller, and identical payloads compare equal. NUL and invalid
+UTF-8 are ordinary bytes. No input is decoded or converted to a string.
+This matches [pinned Go `Bytes.CompareSameType`](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1790-L1793),
+which compares the original Go byte strings. Mixed `bytes`/non-`bytes`
+ordering still raises a typed comparison fault; direct `==` and `!=` keep
+their existing byte equality and type distinction. The recursive list,
+tuple and dictionary comparison rules are unchanged.
+
+[`BinaryOrder.compares_iff`](../../Silmaril/Languages/Starlark/Lists/BinaryOrder/Thms.lean)
+relates the indexed array scan to the unsigned first-difference and prefix
+rules. [`Comparison.apply_bytesOrder`](../../Silmaril/Languages/Starlark/Lists/Comparison/Thms.lean)
+keeps the entire reached state. The general expression correspondence and
+lowering proof stage operands left to right, once each, before this test.
+
 ## Binary bytes membership
 
 For a `bytes` target, the [pinned Go rule](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1794-L1809)

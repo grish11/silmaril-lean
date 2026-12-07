@@ -2514,8 +2514,9 @@ its unchanged prefix through line 9 instead rejects the imported name
 at `3:21`. The four assignments on lines 6–9 pass independently. Operand
 probes use `bool(hello)`, `bool(goodbye)`, and the unchanged `not empty`
 expression outside the assertion harness. These probes do not establish
-whole-file support. The succeeding `str`, `repr`, ordering, dictionary key,
-and public hash sections are separate contracts.
+whole-file support. Direct [`str`](#binary-str), [`repr`](#binary-repr), and
+[ordering](starlark-lists.md#direct-byte-ordering) are separate contracts,
+as are dictionary keys and public hash.
 
 ### Binary str
 

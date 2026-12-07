@@ -130,6 +130,16 @@ theorem orderedAt_iff (heap : Heap) (op : OrderOp) (depth : Nat) (left right : V
     OrderedAt heap op depth left right out ↔ orderedAt heap op depth left right = out :=
   Proofs.Languages.Starlark.Lists.Comparison.orderedAt_iff heap op depth left right out
 
+theorem orderedOperands_iff (heap : Heap) (op : OrderOp) (left right : Value) (out : Except Error Bool) :
+    OrderedOperands heap op left right out ↔ orderedOperands heap op left right = out :=
+  Proofs.Languages.Starlark.Lists.Comparison.orderedOperands_iff heap op left right out
+
+/-- Once both operands have run, binary order changes no part of the reached state. -/
+theorem apply_bytesOrder (op : OrderOp) (left right : Array UInt8) (state : State) (order : Ordering)
+    (ran : BinaryOrder.Compares left.toList right.toList order) :
+    apply (.ordered op) (.bytes left) (.bytes right) state = .ok (.scalar (.bool (op.test order))) state :=
+  congrArg (fun out => finish out state) ((orderedOperands_iff state.heap op _ _ _).mp (.binary ran))
+
 theorem binaryEquals_iff (left right : Value) (flag : Bool) :
     BinaryEquals left right flag ↔ binaryEquality? left right = some flag :=
   Proofs.Languages.Starlark.Lists.Comparison.binaryEquals_iff left right flag

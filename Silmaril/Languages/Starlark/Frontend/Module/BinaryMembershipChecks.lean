@@ -86,7 +86,7 @@ out = mark(1, b"bc") not in mark(2, b"abcd")
   ⟨⟨"pin_107", "out = -1 in b\"abc\"\n",
     "shared", none, none, "int in bytes: -1 out of range (want value in unsigned 8-bit range)", none⟩, some (.bytesMembershipRange (-1))⟩,
   ⟨⟨"pin_72", "out = b\"\\x7f\" < b\"\\x80\"\n",
-    "wider", some "True", none, "", none⟩, some (.comparisonType (.bytes #[127]) (.bytes #[128]))⟩,
+    "shared", some "True", none, "", none⟩, none⟩,
   ⟨⟨"pin_84", "out = hash(b\"abc\")\n",
     "wider", some "440920331", none, "", none⟩, some (.builtinType .hash (.bytes #[97, 98, 99]))⟩,
   ⟨⟨"pin_99", "out = b\"bc\" in b\"abcd\"\n",
