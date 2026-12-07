@@ -22,7 +22,7 @@ theorem names_hypothesis {theoremName owner label : String} {origin : Origin} :
     exact ⟨fun ⟨owned, labelled⟩ => ⟨owned.symm, labelled⟩,
       fun ⟨owned, labelled⟩ => ⟨owned.symm, labelled⟩⟩
   | domain | assumption _ | step _ _ | sufficient | assumed | condition _ _ | branch _ _
-  | antecedent | had | namedHad _ _ =>
+  | antecedent | had | namedHad _ _ | namedSufficient _ _ =>
     simp [Citation.names]
 
 theorem names_assumption {theoremName name : String} {origin : Origin} :
@@ -38,7 +38,7 @@ theorem names_step {theoremName : String} {level : Nat} {label : String} {origin
     simp only [Citation.names, Bool.and_eq_true, beq_iff_eq, Origin.step.injEq]
     exact ⟨fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩, fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩⟩
   | domain | hypothesis _ | assumption _ | sufficient | assumed | condition _ _ | branch _ _
-  | antecedent | had | namedHad _ _ =>
+  | antecedent | had | namedHad _ _ | namedSufficient _ _ =>
     simp [Citation.names]
 
 theorem names_condition {theoremName : String} {level : Nat} {label : String} {origin : Origin} :
@@ -49,7 +49,7 @@ theorem names_condition {theoremName : String} {level : Nat} {label : String} {o
     simp only [Citation.names, Bool.and_eq_true, beq_iff_eq, Origin.condition.injEq]
     exact ⟨fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩, fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩⟩
   | domain | hypothesis _ | assumption _ | step _ _ | sufficient | assumed | branch _ _
-  | antecedent | had | namedHad _ _ =>
+  | antecedent | had | namedHad _ _ | namedSufficient _ _ =>
     simp [Citation.names]
 
 theorem names_branch {theoremName : String} {level : Nat} {label : String} {origin : Origin} :
@@ -60,7 +60,7 @@ theorem names_branch {theoremName : String} {level : Nat} {label : String} {orig
     simp only [Citation.names, Bool.and_eq_true, beq_iff_eq, Origin.branch.injEq]
     exact ⟨fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩, fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩⟩
   | domain | hypothesis _ | assumption _ | step _ _ | sufficient | assumed | condition _ _
-  | antecedent | had | namedHad _ _ =>
+  | antecedent | had | namedHad _ _ | namedSufficient _ _ =>
     simp [Citation.names]
 
 theorem names_namedHad {theoremName : String} {level : Nat} {label : String}
@@ -72,7 +72,19 @@ theorem names_namedHad {theoremName : String} {level : Nat} {label : String}
     simp only [Citation.names, Bool.and_eq_true, beq_iff_eq, Origin.namedHad.injEq]
     exact ⟨fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩, fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩⟩
   | domain | hypothesis _ | assumption _ | step _ _ | sufficient | assumed | condition _ _
-  | branch _ _ | antecedent | had =>
+  | branch _ _ | antecedent | had | namedSufficient _ _ =>
+    simp [Citation.names]
+
+theorem names_namedSufficient {theoremName : String} {level : Nat} {label : String}
+    {origin : Origin} :
+    (Citation.namedSufficient level label).names theoremName origin = true ↔
+      origin = .namedSufficient level label := by
+  cases origin with
+  | namedSufficient stepLevel stepLabel =>
+    simp only [Citation.names, Bool.and_eq_true, beq_iff_eq, Origin.namedSufficient.injEq]
+    exact ⟨fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩, fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩⟩
+  | domain | hypothesis _ | assumption _ | step _ _ | sufficient | assumed | condition _ _
+  | branch _ _ | antecedent | had | namedHad _ _ =>
     simp [Citation.names]
 
 theorem retained_eq_some {policy : LeafPolicy} {origin : Origin} {citation : Citation}
@@ -86,7 +98,7 @@ theorem retained_eq_some {policy : LeafPolicy} {origin : Origin} {citation : Cit
     · next plain => exact ⟨level, label, rfl, plain, (Option.some.inj h).symm⟩
     · exact nomatch h
   | domain | hypothesis _ | assumption _ | step _ _ | sufficient | assumed | condition _ _
-  | branch _ _ | antecedent | had =>
+  | branch _ _ | antecedent | had | namedSufficient _ _ =>
     simp [LeafPolicy.retained] at h
 
 theorem mem_useCitations {α : Type} {policy : LeafPolicy} {origin : α → Origin} {only : Bool}
@@ -133,11 +145,12 @@ theorem mem_usableFacts_plain {α : Type} {origin : α → Origin} {theoremName 
     (h : fact ∈ usableFacts origin false theoremName citations facts) :
     fact ∈ facts ∧ (origin fact = .domain ∨ origin fact = .sufficient ∨
       origin fact = .assumed ∨ origin fact = .had ∨
+      (∃ level label, origin fact = .namedSufficient level label) ∨
       ∃ citation ∈ citations, citation.names theoremName (origin fact) = true) := by
   obtain ⟨member, keep⟩ := List.mem_filter.mp h
   refine ⟨member, ?_⟩
   by_cases cited : cites theoremName citations (origin fact) = true
-  · exact .inr (.inr (.inr (.inr (List.any_eq_true.mp cited))))
+  · exact .inr (.inr (.inr (.inr (.inr (List.any_eq_true.mp cited)))))
   · simp only [usable, cited, Bool.false_or] at keep
     cases hOrigin : origin fact <;> simp_all [Origin.retention, Retention.keeps]
 
@@ -150,6 +163,20 @@ theorem reads_namedHad {only : Bool} {scope : List Origin} :
     · exact .inl h
     · cases origin with
       | namedHad level label => exact .inr ⟨level, label, member⟩
+      | _ => simp at plain
+  · rintro (h | ⟨level, label, member⟩)
+    · exact .inl h
+    · exact .inr ⟨_, member, rfl⟩
+
+theorem reads_namedSufficient {only : Bool} {scope : List Origin} :
+    LeafPolicy.namedSufficient.reads only scope = true ↔
+      only = true ∨ ∃ level label, .namedSufficient level label ∈ scope := by
+  simp only [LeafPolicy.reads, LeafPolicy.namedSufficient, Bool.or_eq_true, List.any_eq_true]
+  constructor
+  · rintro (h | ⟨origin, member, plain⟩)
+    · exact .inl h
+    · cases origin with
+      | namedSufficient level label => exact .inr ⟨level, label, member⟩
       | _ => simp at plain
   · rintro (h | ⟨level, label, member⟩)
     · exact .inl h
@@ -175,7 +202,7 @@ theorem retained_or (p q : LeafPolicy) (origin : Origin) :
       rcases Bool.eq_false_or_eq_true (q.plainWith (.namedHad level label)) with hq | hq <;>
       simp [hp, hq]
   | domain | hypothesis _ | assumption _ | step _ _ | sufficient | assumed | condition _ _
-  | branch _ _ | antecedent | had => rfl
+  | branch _ _ | antecedent | had | namedSufficient _ _ => rfl
 
 theorem reads_had_or_namedHad {only : Bool} {scope : List Origin} :
     (LeafPolicy.had.or .namedHad).reads only scope = true ↔
@@ -210,22 +237,24 @@ theorem mem_usableFacts_using {α : Type} {policy : LeafPolicy} {origin : α →
       (citations ++ policy.useCitations origin false used) facts) :
     fact ∈ facts ∧ (origin fact = .domain ∨ origin fact = .sufficient ∨
       origin fact = .assumed ∨ origin fact = .had ∨
+      (∃ level label, origin fact = .namedSufficient level label) ∨
       (∃ citation ∈ citations, citation.names theoremName (origin fact) = true) ∨
       ∃ u ∈ used, origin u = origin fact ∧ (∃ level label, origin fact = .namedHad level label) ∧
         policy.plainWith (origin fact) = true) := by
   obtain ⟨member, kept⟩ := mem_usableFacts_plain h
   refine ⟨member, ?_⟩
-  rcases kept with d | s | a | hd | ⟨citation, cited, names⟩
+  rcases kept with d | s | a | hd | ns | ⟨citation, cited, names⟩
   · exact .inl d
   · exact .inr (.inl s)
   · exact .inr (.inr (.inl a))
   · exact .inr (.inr (.inr (.inl hd)))
+  · exact .inr (.inr (.inr (.inr (.inl ns))))
   rcases List.mem_append.mp cited with source | uses
-  · exact .inr (.inr (.inr (.inr (.inl ⟨citation, source, names⟩))))
+  · exact .inr (.inr (.inr (.inr (.inr (.inl ⟨citation, source, names⟩)))))
   · obtain ⟨_, u, inUsed, level, label, hu, plain, rfl⟩ := mem_useCitations uses
     have hFact := names_namedHad.mp names
-    refine .inr (.inr (.inr (.inr (.inr ⟨u, inUsed, hu.trans hFact.symm, ⟨level, label, hFact⟩,
-      hFact ▸ hu ▸ plain⟩))))
+    refine .inr (.inr (.inr (.inr (.inr (.inr ⟨u, inUsed, hu.trans hFact.symm,
+      ⟨level, label, hFact⟩, hFact ▸ hu ▸ plain⟩)))))
 
 theorem lookupUnique_found {α : Type} {names : α → Bool} {facts : List α} {fact : α}
     (h : lookupUnique names facts = .found fact) : facts.filter names = [fact] := by

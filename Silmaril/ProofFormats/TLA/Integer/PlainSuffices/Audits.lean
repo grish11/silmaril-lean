@@ -1,11 +1,13 @@
 module
 
 import Silmaril.ProofFormats.TLA.Integer.PlainSuffices.Examples
+import Silmaril.ProofFormats.TLA.Integer.NamedSuffices.Examples
 import Silmaril.Logic.Temporal.TLA.LeafScope.Thms
 
 /-! Transitive axiom audit of the `ScopedGap` proof whose unnamed `SUFFICES` has a plain `BY`
 justification that uses `F`, read under `LeafScope.LeafPolicy.sufficient`, and of the shared
-rules and the cut it uses. -/
+rules and the cut it uses; then of the named `SUFFICES F` proof of `NamedSuffices.Examples`,
+whose name cites `F` in its justification only, and of the named cut. -/
 
 open Silmaril.ProofFormats.TLA
 open Silmaril.Logic.Temporal.TLA
@@ -73,3 +75,57 @@ open Silmaril.Logic.Temporal.TLA
 /-- info: 'Silmaril.ProofFormats.TLA.Integer.PlainSuffices.Examples.changed_unbound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms Integer.PlainSuffices.Examples.changed_unbound
+
+/-! ### Named `SUFFICES F` -/
+
+/-- info: 'Silmaril.Logic.Temporal.TLA.LeafScope.names_namedSufficient' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeafScope.names_namedSufficient
+
+/-- info: 'Silmaril.Logic.Temporal.TLA.LeafScope.reads_namedSufficient' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeafScope.reads_namedSufficient
+
+/-- info: 'Silmaril.Logic.Temporal.TLA.LeafScope.mem_usableFacts_using' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeafScope.mem_usableFacts_using
+
+/-- info: 'Silmaril.Logic.Temporal.TLA.Smt.Integer.Steps.namedAssuming_obligation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Smt.Integer.Steps.namedAssuming_obligation
+
+/-- info: 'Silmaril.Logic.Temporal.TLA.Smt.Integer.Steps.Statement.valid_of_namedSuffices' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Smt.Integer.Steps.Statement.valid_of_namedSuffices
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.NamedSuffices.Examples.cited_statement' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.NamedSuffices.Examples.cited_statement
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.NamedSuffices.Examples.cited_usable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.NamedSuffices.Examples.cited_usable
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.NamedSuffices.Examples.cited_obligations' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.NamedSuffices.Examples.cited_obligations
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.NamedSuffices.Examples.cited_gap' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.NamedSuffices.Examples.cited_gap
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.NamedSuffices.Examples.plain_obligations' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.NamedSuffices.Examples.plain_obligations
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.NamedSuffices.Examples.plain_gap' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.NamedSuffices.Examples.plain_gap
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.NamedSuffices.Examples.only_invalid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.NamedSuffices.Examples.only_invalid
+
+/-- info: 'Silmaril.ProofFormats.TLA.Integer.NamedSuffices.Examples.usedOnly_invalid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Integer.NamedSuffices.Examples.usedOnly_invalid

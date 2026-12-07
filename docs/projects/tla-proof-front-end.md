@@ -579,7 +579,10 @@ admitted current goal.
   [SUFFICES sequent steps](#suffices-sequent-steps) do not admit fail with
   `unsupportedSuffices`. In TLAPS a
   named step's assertion is also usable in its proof, but its name denotes the
-  step later (§7.6.2), which this profile does not model. Leaves with several
+  step later (§7.6.2), which this profile does not model. The integer lowering
+  profile (`prepareProofWith`) reads a named `SUFFICES F`, with its name scoped
+  to the step's proof
+  ([named `SUFFICES F`](tla-alethe.md#named-suffices)). Leaves with several
   usable facts and no rule stay unresolved, as elsewhere.
 
 In `Cut`, the step's proof applies the certified rule `Rule`, whose premise

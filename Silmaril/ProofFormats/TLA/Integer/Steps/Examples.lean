@@ -81,6 +81,8 @@ def quoteOrigin : Origin → Expr
   | .had => mkConst ``LeafScope.Origin.had
   | .namedHad level label =>
     mkApp2 (mkConst ``LeafScope.Origin.namedHad) (toExpr level) (toExpr label)
+  | .namedSufficient level label =>
+    mkApp2 (mkConst ``LeafScope.Origin.namedSufficient) (toExpr level) (toExpr label)
 
 def termType : Expr := mkConst ``Smt.Integer.Term
 
@@ -141,6 +143,10 @@ partial def quoteProof : ProfiledProof Smt.Integer.Term → Elab.Term.TermElabM 
     return mkAppN (mkConst ``ProfiledProof.namedHave) #[termType, quoteStepName name, toExpr unit,
       ← Integer.Examples.quoteTerm antecedent, ← Integer.Examples.quoteTerm fact,
       ← Integer.Examples.quoteTerm conclusion, ← quoteProof justification, ← quoteProof rest]
+  | .namedSufficesFormula name unit formula justification rest => do
+    return mkApp6 (mkConst ``ProfiledProof.namedSufficesFormula) termType (quoteStepName name)
+      (toExpr unit) (← Integer.Examples.quoteTerm formula) (← quoteProof justification)
+      (← quoteProof rest)
 
 /-- A short name for a refusal of the shared front end. -/
 def describe : ProfileDiagnostic → String

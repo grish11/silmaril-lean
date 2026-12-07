@@ -43,8 +43,9 @@ Controls: `F` is never assumed and never leaks. Changing `F` changes `QED`'s goa
 step certificate is not bound to it. `QED`'s goal is `F`, so the certificate of `flag` is
 not bound to it. A justification that would need `F` loses it under `ONLY`, and the
 certificate that uses `F` as a fact is not bound to it. `OMITTED`, `OBVIOUS`, missing and
-plain `BY` justifications or continuations are refused. A named `SUFFICES`, a citation of
-the unnamed step and a step of the justification at `QED` are refused; a `USE` and an
+plain `BY` justifications or continuations are refused. A citation of the unnamed step, of a
+named `SUFFICES F` after the step (`NamedSuffices.Examples` reads the named step) and of a step
+of the justification at `QED` are refused; a `USE` and an
 assertion of a nested `SUFFICES` do not leave its justification. The other `SUFFICES` forms
 and other steps stay refused, and `prepareLeafWith` is unchanged.
 -/
@@ -275,12 +276,15 @@ example : refusal (by_elab (quoteResolved Integer.Leaf.Examples.source
 
 /-! ## Controls: scope -/
 
-/-- The unnamed step has no name to cite, and a named `SUFFICES` is refused. -/
+/-- The unnamed step has no name to cite. A named `SUFFICES F` is resolved
+(`NamedSuffices.Examples`), but its name is not in scope after the step. -/
 example : (by_elab (refusedEdits Integer.Leaf.Examples.source
     (withSuffices [(justificationLine, "  BY ONLY Gap!Lower, Gap!Upper, Width, Small, <1>1\n")]))
     : String) = "stepNotInScope <1>1" := rfl
 example : (by_elab (refusedEdits Integer.Leaf.Examples.source
-    (withSuffices [("<1> SUFFICES", "<1>1. SUFFICES")])) : String) = "unsupportedSuffices 4" := rfl
+    (withSuffices [("<1> SUFFICES", "<1>1. SUFFICES"),
+      ("<1> QED BY ONLY Gap!Lower", "<1> QED BY ONLY <1>1, Gap!Lower")])) : String) =
+    "stepNotInScope <1>1" := rfl
 
 /-- A step of the justification's proof is not in scope after the `SUFFICES`. -/
 example : (by_elab (refusedEdits Integer.Leaf.Examples.source

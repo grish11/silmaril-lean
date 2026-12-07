@@ -145,7 +145,10 @@ certifies each leaf over its own scope, and its cut rules require every step's o
 for `SUFFICES F`, the rest of the block's proof of `F`. Under an explicit leaf policy
 (`LeafScope.LeafPolicy.sufficient`), a plain `BY` justification of `SUFFICES F` is read with
 `F` among its usable facts, and its certificate is bound to exactly that selection
-(`Steps.Proof.valid_of_scopedEvidence`). An unnamed `SUFFICES ASSUME H PROVE F` with one decided assumption
+(`Steps.Proof.valid_of_scopedEvidence`). A named `<n>l. SUFFICES F` is the same cut
+(`Steps.Statement.valid_of_namedSuffices`): `<n>l` cites `F` in the justification only, as
+pinned tlapm reads it, and plain `BY` there is read under
+`LeafScope.LeafPolicy.namedSufficient`. An unnamed `SUFFICES ASSUME H PROVE F` with one decided assumption
 is read as a further cut (`Steps.Statement.valid_of_sufficesSequent`): its justification uses
 the conditional `H => F`, built in Lean, and the rest of the block proves `F` with `H` as a
 fact, under `LeafScope.LeafPolicy.sequent`. A named `CASE P` step is a cut too

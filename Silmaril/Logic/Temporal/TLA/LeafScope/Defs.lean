@@ -191,17 +191,26 @@ inductive Origin where
   policy can name it without reading plain `BY` after every step. A client that admits it must
   certify the step's implicit proof. -/
   | namedHad (level : Nat) (label : Ident)
+  /-- The formula `F` of an enclosing named `<level>label. SUFFICES F` step, in the scope of a
+  leaf of that step's proof, whose goal is the current goal (TLA+2 §§7.4.4, 7.6.2). As for an
+  unnamed step (`sufficient`), it is usable unless `ONLY`; there the step's name also cites it
+  (`Citation.namedSufficient`), so `ONLY` keeps it when cited. Like `sufficient` it is local to
+  the step's proof: after the step the name does not denote `F` (tlapm: the empty assumption
+  list of `F`, that is `TRUE`), and no leaf of the rest of the block, of an enclosing block or
+  of a later block has it. A client that admits it must certify `F` in the rest of the block. -/
+  | namedSufficient (level : Nat) (label : Ident)
   deriving DecidableEq, Repr
 
 /-- Hypotheses, assumptions, earlier steps, the condition and judgment of a named `CASE`
 step, the antecedent of a `HAVE` step and the formula of a named `HAVE` step must be cited.
-Domains are kept. A `SUFFICES` assertion, the assumption of a `SUFFICES ASSUME … PROVE` step
-and the formula of an unnamed `HAVE` step are usable unless `ONLY`. -/
+Domains are kept. A `SUFFICES` assertion, named or not, the assumption of a
+`SUFFICES ASSUME … PROVE` step and the formula of an unnamed `HAVE` step are usable unless
+`ONLY`. -/
 def Origin.retention : Origin → Retention
   | .domain => .declaration
   | .hypothesis _ | .assumption _ | .step .. | .condition .. | .branch .. | .antecedent
   | .namedHad .. => .citation
-  | .sufficient | .assumed | .had => .context
+  | .sufficient | .assumed | .had | .namedSufficient .. => .context
 
 /-- A citation of a fact of the theorem's own context. -/
 inductive Citation where
@@ -221,6 +230,9 @@ inductive Citation where
   /-- `<level>label` after the named `HAVE F` step `<level>label`, where `F` has
   `Origin.namedHad`: its formula `F`. -/
   | namedHad (level : Nat) (label : Ident)
+  /-- `<level>label` inside the proof of the named `SUFFICES F` step `<level>label`, where `F`
+  has `Origin.namedSufficient`: its formula `F`. -/
+  | namedSufficient (level : Nat) (label : Ident)
   deriving DecidableEq, Repr
 
 /-- The citation names a fact with this origin in the context of the theorem `theoremName`. -/
@@ -234,6 +246,8 @@ def Citation.names (theoremName : Ident) : Citation → Origin → Bool
   | .branch level label, .branch stepLevel stepLabel => level == stepLevel && label == stepLabel
   | .antecedent, .antecedent => true
   | .namedHad level label, .namedHad stepLevel stepLabel =>
+    level == stepLevel && label == stepLabel
+  | .namedSufficient level label, .namedSufficient stepLevel stepLabel =>
     level == stepLevel && label == stepLabel
   | _, _ => false
 
@@ -299,6 +313,12 @@ nested in it, where `F` is a fact that only `<n>l` cites (`Origin.namedHad`). Th
 usable when the leaf cites `<n>l` or an active `USE <n>l` made it usable (`retained`), and
 never otherwise; `ONLY` keeps it only when cited. -/
 def LeafPolicy.namedHad : LeafPolicy := ⟨fun | .namedHad .. => true | _ => false⟩
+
+/-- Also plain `BY` in the proof of a named `<n>l. SUFFICES F` step, where `F` is usable as in
+the unnamed form, and `<n>l` also cites it (`Origin.namedSufficient`). Compose it with
+`LeafPolicy.sufficient` (`LeafPolicy.or`) to read both forms. -/
+def LeafPolicy.namedSufficient : LeafPolicy :=
+  ⟨fun | .namedSufficient .. => true | _ => false⟩
 
 /-- Plain `BY` where either policy reads it: at an origin that `p` or `q` names. It changes
 neither policy and names no origin that neither names, so it reads exactly the leaves one of
