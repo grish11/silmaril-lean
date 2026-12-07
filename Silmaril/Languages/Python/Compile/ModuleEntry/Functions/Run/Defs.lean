@@ -79,6 +79,7 @@ inductive Argument where
   | dictionaryNot (operand : DictionaryInput)
   | callDictionary (name : String) (entries : List Core.Module.Dictionary.Entry)
   | call (name : String) (arguments : List Core.Module.Functions.Operand)
+  | nullaryInteger (plan : NullaryIntegerActual.Plan)
   | chainedNullary (factory : String)
   | callIndex (name : String) (argument key : Core.Module.Functions.Operand)
   | attribute (read : Attribute)
@@ -321,12 +322,17 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .value (.tuple items) => some (.argumentTuple items)
   | .value operand => (callValue? operand).map .scalar
   | .call name _ operands => (operands.mapM callValue?).map (.call name)
+  | .nullaryInteger plan _ => some (.nullaryInteger plan)
   | .chainedNullary factory _ => some (.chainedNullary factory)
   | .callIndex name _ argument key => return .callIndex name (← callValue? argument) (← callValue? key)
   | .attribute read => some (.attribute (lowerAttribute read))
   | .attributeCall read operands => (operands.mapM callValue?).map (.attributeCall (lowerAttribute read))
   | .callAttribute name _ read operands =>
     (operands.mapM callValue?).map (.callAttribute name (lowerAttribute read))
+
+def Argument.isNullaryInteger : Argument → Bool
+  | .nullaryInteger _ => true
+  | _ => false
 
 def Argument.isIteratorArgument : Argument → Bool
   | .iterRange _ | .iterListDisplay _ | .iterTuple _ | .iterText _ | .dictionaryKeysList _ => true
@@ -969,6 +975,7 @@ def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (n
     .store (.local destination) (.dictionaryMembership negated key.lower receiver.lower) next
   | .call name arguments => .call (.local destination) (.readGlobal name)
       (arguments.map Core.Module.Functions.Operand.lower) next
+  | .nullaryInteger plan => plan.emit (.local destination) (.local scratch) next
   | .chainedNullary factory =>
     let saved := Slot.local destination
     .call saved (.readGlobal factory) [] (.call saved (.read saved) [] next)

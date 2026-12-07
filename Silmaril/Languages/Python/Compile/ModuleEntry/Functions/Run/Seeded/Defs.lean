@@ -896,6 +896,16 @@ def invokeCall (space : Namespace) (context : CallContext) (callee : Value) (arg
 
 /-- Only a finished invocation issues a receipt. Faults and live prefixes
 carry the exact heap reached by ordinary execution. -/
+def capturedCallbackError (space : Namespace) (object : Core.Module.Dictionary.Object)
+    (heap : Heap) (error : Core.Closure.RuntimeError) : Failure :=
+  match error with
+  | .nameError name =>
+    match capturedNativeRead (applyGlobalWrites space heap) heap object name with
+    | .error .unsupported => .unsupported
+    | .ok binding => if (ordinaryValue? binding).isNone then .unsupported else .raised (.runtime error)
+    | _ => .raised (.runtime error)
+  | _ => callbackError space error
+
 def observeDirectCallWith (classify : Heap → Core.Closure.RuntimeError → Failure) :
     Core.Closure.Executor.State → Except ModuleFailure CallObservation × Heap
   | .finished heap result =>
@@ -1189,7 +1199,7 @@ def observeArgument (space : Namespace) : Argument → Result × List CallEvent
     (event.observation.result, [event])
   | .scalar operand => ((lowerCallOperand operand).eval space #v[], [])
   | .reciprocalDyadic value => (.ok (.float64 value), [])
-  | .chainedNullary _ | .attribute _ | .attributeCall .. | .callAttribute .. | .listIntIndex .. =>
+  | .nullaryInteger _ | .chainedNullary _ | .attribute _ | .attributeCall .. | .callAttribute .. | .listIntIndex .. =>
     (.error .unsupported, [])
   | .call name arguments =>
     let event := observeNamedCall space name arguments
@@ -1534,6 +1544,41 @@ def observeGeneratorArgument (space : Namespace) (context : CallContext) (name i
     (generatorGlobals live context) context.table
   return argumentObservation name (.ok result, reached)
 
+def settleNullaryInteger (plan : NullaryIntegerActual.Plan) :
+    Except ModuleFailure Value × List CallEvent × Heap → Except ModuleFailure Value × List CallEvent × Heap
+  | (.error error, calls, heap) => (.error error, calls, heap)
+  | (.ok value, calls, heap) =>
+    let result : Except ModuleFailure Value := do
+      let some exact := ordinaryValue? value | throw .unsupported
+      let converted ← (plan.settle exact).mapError fun _ =>
+        .directCallFault .unsupportedAugmentedAssignment
+      return seededValue converted
+    (result, calls, heap)
+
+/-- Save the live callee, entry-check its real linked invocation, then give
+only its settled value to the arithmetic continuation. -/
+def observeNullaryInteger (space : Namespace) (context : CallContext) (plan : NullaryIntegerActual.Plan) :
+    Except ModuleFailure Value × List CallEvent × Heap :=
+  let live := applyGlobalWrites space context.heap
+  match readIndexedReceiver live context plan.callee with
+  | .error error => (.error error, [], context.heap)
+  | .ok (.function closure) =>
+    if closure ∈ context.published then
+      let session := { callbackSession live context.heap with globals := generatorGlobals live context }
+      let invocation := session.prepareCall .discard (.literal (.function closure)) []
+      let (events, reached) := invocation.runPrefix context.table context.fuel
+      let observation := match context.frameBuiltins with
+        | some object => observeDirectCallWith (capturedCallbackError live object) reached.state
+        | none => observeDirectCall live reached.state
+      let (result, calls, heap) := argumentObservation plan.callee observation
+      let receipts := if events.any (fun | .enter _ => true | _ => false) then calls else []
+      settleNullaryInteger plan (result, receipts, heap)
+    else (.error .unsupported, [], context.heap)
+  | .ok value =>
+    let error := if ((ordinaryValue? value).bind Core.Closure.Value.scalar?).isSome then
+      ModuleFailure.ofCall (.raised (.runtime .notCallable)) else .unsupported
+    (.error error, [], context.heap)
+
 def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Argument)
     (allowEscaped : Bool := false) : Except ModuleFailure Value × List CallEvent × Heap :=
   match argument with
@@ -1609,6 +1654,7 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
       | [.readGlobal input] => observeGeneratorArgument space context name input
       | _ => observeNamedArgument space context allowEscaped name arguments
     else observeNamedArgument space context allowEscaped name arguments
+  | .nullaryInteger plan => observeNullaryInteger space context plan
   -- This assertion operand has no checked Seeded returned-callee bridge.
   | .chainedNullary _ => (.error .unsupported, [], context.heap)
   | .callIndex name argument index =>
@@ -2036,16 +2082,6 @@ def capturedCallbackStep (globals : Core.Closure.Executor.GlobalLookup) (linkedT
     | _ => false
   | _ => true
 
-def capturedCallbackError (space : Namespace) (object : Core.Module.Dictionary.Object)
-    (heap : Heap) (error : Core.Closure.RuntimeError) : Failure :=
-  match error with
-  | .nameError name =>
-    match capturedNativeRead (applyGlobalWrites space heap) heap object name with
-    | .error .unsupported => .unsupported
-    | .ok binding => if (ordinaryValue? binding).isNone then .unsupported else .raised (.runtime error)
-    | _ => .raised (.runtime error)
-  | _ => callbackError space error
-
 /-- The live heap at each step supplies the captured reads. An unsupported
 step is stopped before execution, keeping the reached heap and withholding a
 settled receipt. The overlay is applied by the ordinary global reader. -/
@@ -2282,6 +2318,11 @@ helper bridge and other nested shapes retain their original routes. -/
 def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument) : Effect × Heap :=
   if let some observed := observeIntegerCollectorEquality? space context destination name arguments then observed
+  else if arguments.any Argument.isNullaryInteger then
+    let live := applyGlobalWrites space context.heap
+    match readIndexedReceiver live context name with
+    | .error failure => (⟨.error failure, [], none⟩, context.heap)
+    | .ok callee => observeRemainingCallIn live context destination name callee [] arguments
   else if let some (inputs, remaining) := context.frameBuiltins.bind (fun _ => capturedTupleInputs? arguments) then
     observeCapturedTupleNested space context destination name inputs remaining
   else if let some object := context.frameBuiltins.filter (fun _ => arguments.any (generatorArgument space context)) then
