@@ -97,6 +97,33 @@ theorem valid_of_sufficesSequent {policy : Policy.{u}} {s : Statement} {premise 
   · simp only [assumingSequent, decided, Bool.false_eq_true, ite_false] at member
     exact context h member
 
+/-- The justification of a named `SUFFICES ASSUME H PROVE F` has the obligation of the unnamed
+one's: the facts differ only in the origin of the conditional. -/
+theorem namedAssumingSequent_obligation {s : Statement} {level : Nat} {label : String}
+    {premise conclusion : Term} :
+    (namedAssumingSequent s level label premise conclusion).obligation =
+      (assumingSequent s premise conclusion).obligation := by
+  unfold namedAssumingSequent assumingSequent
+  by_cases decided : decides s premise = true <;> simp [decided, Statement.obligation]
+
+/-- The rest of the block after a named `SUFFICES ASSUME H PROVE F` has the obligation of the
+unnamed one's: the facts differ only in the origin of `H`. -/
+theorem namedOpening_obligation {s : Statement} {level : Nat} {label : String}
+    {premise conclusion : Term} :
+    (namedOpening s level label premise conclusion).obligation =
+      (opening s premise conclusion).obligation := by
+  simp [namedOpening, opening, Statement.obligation]
+
+/-- The named `SUFFICES ASSUME H PROVE F` cut, by the unnamed one. -/
+theorem valid_of_namedSufficesSequent {policy : Policy.{u}} {s : Statement} {level : Nat}
+    {label : String} {premise conclusion : Term}
+    (justification : (namedAssumingSequent s level label premise conclusion).obligation.Valid
+      policy)
+    (continuation : (namedOpening s level label premise conclusion).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  valid_of_sufficesSequent (namedAssumingSequent_obligation ▸ justification)
+    (namedOpening_obligation ▸ continuation)
+
 /-- The named `CASE P` cut: the branch `P => G` holds wherever the context does, because `G`
 follows from the context and `P`, and `P` is decided. -/
 theorem valid_of_caseOf {policy : Policy.{u}} {s : Statement} {level : Nat} {label : String}
@@ -361,6 +388,12 @@ theorem valid_of_leaves {policy : Policy.{u}} :
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_leaves rest (asserting s formula)
         fun leaf member => valid leaf (List.mem_append_right _ member))
+  | .namedSufficesSequent level label premise conclusion justification rest, s, valid =>
+    valid_of_namedSufficesSequent
+      (valid_of_leaves justification (namedAssumingSequent s level label premise conclusion)
+        fun leaf member => valid leaf (List.mem_append_left _ member))
+      (valid_of_leaves rest (namedOpening s level label premise conclusion)
+        fun leaf member => valid leaf (List.mem_append_right _ member))
 
 theorem valid_of_scoped {policy : Policy.{u}} :
     ∀ (tree : Tree) (s : Statement), (∀ leaf ∈ tree.scoped s, leaf.Valid policy) →
@@ -420,6 +453,12 @@ theorem valid_of_scoped {policy : Policy.{u}} :
       (valid_of_scoped justification (namedAssuming s level label formula)
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_scoped rest (asserting s formula)
+        fun leaf member => valid leaf (List.mem_append_right _ member))
+  | .namedSufficesSequent level label premise conclusion justification rest, s, valid =>
+    valid_of_namedSufficesSequent
+      (valid_of_scoped justification (namedAssumingSequent s level label premise conclusion)
+        fun leaf member => valid leaf (List.mem_append_left _ member))
+      (valid_of_scoped rest (namedOpening s level label premise conclusion)
         fun leaf member => valid leaf (List.mem_append_right _ member))
 
 end Silmaril.Proofs.Logic.Temporal.TLA.Smt.Integer.Steps

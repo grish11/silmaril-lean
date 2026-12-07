@@ -377,14 +377,15 @@ example : refusalWith (by_elab (quoteResolved Integer.Leaf.Examples.source
     (withPlain [("<1> QED BY ONLY Gap!Lower", "<1> QED")]))) = some (.status .missing) := by
   decide +kernel
 
-/-- `DEF`, a named `SUFFICES ASSUME … PROVE`, `SUFFICES ASSUME NEW … PROVE` and a boxed
-`SUFFICES` are refused by the front end. -/
+/-- `DEF`, a named `SUFFICES ASSUME NEW … PROVE`, `SUFFICES ASSUME NEW … PROVE` and a boxed
+`SUFFICES` are refused by the front end. (A named `SUFFICES ASSUME H PROVE F` with one ordinary
+assumption is resolved: `NamedSequentSuffices.Examples`.) -/
 example : (by_elab (refusedKind Integer.Leaf.Examples.source
     (withPlain [(plainLine, "  BY Gap!Upper, Width, Small DEF Width\n")])) : String) =
     "definitionNotInScope Width" := rfl
 example : (by_elab (refusedKind Integer.Leaf.Examples.source
     (withPlain [("<1> SUFFICES x + 1 <= y \\/ flag",
-      "<1>1. SUFFICES ASSUME x < y PROVE x + 1 <= y \\/ flag")])) : String) =
+      "<1>1. SUFFICES ASSUME NEW z \\in Int, x < y PROVE x + 1 <= y \\/ flag")])) : String) =
     "unsupportedSuffices 4" := rfl
 
 /-- A named `SUFFICES F` is resolved (`NamedSuffices.Examples`), but `LeafPolicy.sufficient`

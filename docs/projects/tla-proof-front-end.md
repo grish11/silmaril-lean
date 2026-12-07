@@ -582,7 +582,10 @@ admitted current goal.
   step later (§7.6.2), which this profile does not model. The integer lowering
   profile (`prepareProofWith`) reads a named `SUFFICES F`, with its name scoped
   to the step's proof
-  ([named `SUFFICES F`](tla-alethe.md#named-suffices)). Leaves with several
+  ([named `SUFFICES F`](tla-alethe.md#named-suffices)), and a named
+  `SUFFICES ASSUME H PROVE F`, whose name denotes the sequent in the step's proof and `H`
+  after it
+  ([named `SUFFICES ASSUME`](tla-alethe.md#named-sequent-suffices)). Leaves with several
   usable facts and no rule stay unresolved, as elsewhere.
 
 In `Cut`, the step's proof applies the certified rule `Rule`, whose premise

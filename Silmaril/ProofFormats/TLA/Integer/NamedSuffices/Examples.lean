@@ -73,8 +73,9 @@ Fixtures:
   * A `HIDE <1>s` in the justification, with or without a `USE` before it, makes the front end
     drop `F` while the kernel's plain selection keeps it, so `Error.selection`. tlapm hides
     `F` after `USE` and rejects a `HIDE` without one.
-  * A named `SUFFICES ASSUME … PROVE` gives `unsupportedSuffices`, and a reused label gives
-    `duplicateStepLabel`.
+  * A named `SUFFICES ASSUME NEW … PROVE` gives `unsupportedSuffices`, and a reused label gives
+    `duplicateStepLabel`. A named `SUFFICES ASSUME H PROVE F` is read separately
+    (`NamedSequentSuffices.Examples`).
 -/
 
 namespace Silmaril.ProofFormats.TLA.Integer.NamedSuffices.Examples
@@ -289,10 +290,12 @@ example : refusal .namedSufficient (by_elab (quoteResolved Integer.Leaf.Examples
     some .selection := by
   decide +kernel
 
-/-- A named `SUFFICES ASSUME … PROVE` is refused, and so is a reused label. -/
+/-- A named `SUFFICES ASSUME NEW … PROVE` is refused, and so is a reused label. (A named
+`SUFFICES ASSUME H PROVE F` with one ordinary assumption is resolved, with its own reading of the
+label: `NamedSequentSuffices.Examples`.) -/
 example : (by_elab (refusedEdits Integer.Leaf.Examples.source
     (withNamed [("<1>s. SUFFICES x + 1 <= y \\/ flag",
-      "<1>s. SUFFICES ASSUME x < y PROVE x + 1 <= y \\/ flag")])) : String) =
+      "<1>s. SUFFICES ASSUME NEW z \\in Int, x < y PROVE x + 1 <= y \\/ flag")])) : String) =
     "unsupportedSuffices 4" := rfl
 example : (by_elab (refusedEdits Integer.Leaf.Examples.source
     (withNamed [("<1> QED BY ONLY Gap!Lower",

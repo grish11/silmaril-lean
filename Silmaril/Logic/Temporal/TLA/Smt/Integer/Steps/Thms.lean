@@ -16,7 +16,10 @@ the block, which prove `F`, must be valid too (`Statement.valid_of_suffices`); a
 `SUFFICES ASSUME H PROVE F` step's proof uses the conditional `H => F`, and the leaves of the
 rest of the block prove `F` with `H` as a fact (`Statement.valid_of_sufficesSequent`): the cut
 proves the conditional in every valuation of the context from the continuation's judgment,
-because `H` is a Boolean there (`Steps.decides`). A named `CASE P` step's proof proves the
+because `H` is a Boolean there (`Steps.decides`). A named `SUFFICES ASSUME H PROVE F` is the
+same cut with other origins for the conditional and for `H`
+(`namedAssumingSequent_obligation`, `namedOpening_obligation`,
+`Statement.valid_of_namedSufficesSequent`). A named `CASE P` step's proof proves the
 goal `G` with `P` as a fact, and the later leaves use the branch `P => G`
 (`Statement.valid_of_caseOf`): the cut proves the branch in every valuation of the context
 from the step's proof. Exhaustiveness is never assumed: a leaf that proves `G` from the
@@ -82,6 +85,35 @@ theorem Statement.valid_of_sufficesSequent {s : Statement} {premise conclusion :
     (continuation : (opening s premise conclusion).obligation.Valid policy) :
     s.obligation.Valid policy :=
   Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_sufficesSequent justification continuation
+
+/-- The justification of the named `SUFFICES ASSUME H PROVE F` step `<level>label` has the
+obligation of the unnamed step's justification: only the origin of the conditional differs. -/
+theorem namedAssumingSequent_obligation {s : Statement} {level : Nat} {label : String}
+    {premise conclusion : Term} :
+    (namedAssumingSequent s level label premise conclusion).obligation =
+      (assumingSequent s premise conclusion).obligation :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.namedAssumingSequent_obligation
+
+/-- The rest of the block after the named `SUFFICES ASSUME H PROVE F` step `<level>label` has
+the obligation of the rest of the block after the unnamed step: only the origin of `H`
+differs. -/
+theorem namedOpening_obligation {s : Statement} {level : Nat} {label : String}
+    {premise conclusion : Term} :
+    (namedOpening s level label premise conclusion).obligation =
+      (opening s premise conclusion).obligation :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.namedOpening_obligation
+
+/-- The named `SUFFICES ASSUME H PROVE F` cut: the unnamed one, with the conditional tagged
+`.namedSufficient level label` in the justification and `H` tagged `.step level label` in the
+rest of the block. The conditional is still discharged from the continuation's judgment. -/
+theorem Statement.valid_of_namedSufficesSequent {s : Statement} {level : Nat} {label : String}
+    {premise conclusion : Term}
+    (justification : (namedAssumingSequent s level label premise conclusion).obligation.Valid
+      policy)
+    (continuation : (namedOpening s level label premise conclusion).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_namedSufficesSequent justification
+    continuation
 
 /-- The named `CASE P` cut: `G` under the context and `P`, and `G` under the context and the
 branch `P => G` (where `P` is decided; `branching`), give `G` under the context. The branch is
