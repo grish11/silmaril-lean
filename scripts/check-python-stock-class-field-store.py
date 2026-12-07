@@ -6,6 +6,7 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import runpy
 import sys
 
@@ -41,7 +42,7 @@ CONTROLS = {
 }
 
 
-def oracle(source, label, recipe):
+def oracle(source, label, recipe, inspect=None, names=NAMES):
     code = compile(source, label, 'exec', dont_inherit=True)
     env = dict(recipe, __builtins__=dict(recipe['__builtins__']))
     deliveries, callbacks = [], []
@@ -65,12 +66,13 @@ def oracle(source, label, recipe):
     classes = {name: dict(identity=seen.setdefault(id(obj), len(seen)), fields=[
         [field, value] for field, value in vars(obj).items()
         if not field.startswith('__') and type(value) in (int, bool)])
-        for name in NAMES if type(obj := env.get(name)) is type}
+        for name in names if type(obj := env.get(name)) is type}
     return dict(classes=classes, counter=env.get('x'), receiver=env.get('A') if type(env.get('A')) is int else None,
-                inherited=getattr(env.get('a'), 'x', None), callbacks=callbacks, fault=fault, deliveries=deliveries)
+                inherited=getattr(env.get('a'), 'x', None), callbacks=callbacks, fault=fault, deliveries=deliveries,
+                **({} if inspect is None else inspect(env)))
 
 
-def verify(key, row, actual, label):
+def verify(key, row, actual, label, names=NAMES):
     assert 'compiler' not in row, (key, row)
     ordinary = row['ordinary']
     assert ordinary == row['finite'] and row['globals'] == ordinary['globals'], (key, row)
@@ -89,10 +91,13 @@ def verify(key, row, actual, label):
         assert DOC['ATTR']['BASE']['normal'](row), (key, row)
     elif fault['type'] == 'NameError':
         assert all(f'nameError "{fault["name"]}"' in s for s in completion), (key, row)
+    elif fault['type'] == 'AttributeError':
+        payload = r'points :=\s*\[\s*' + r',\s*'.join(map(str, map(ord, fault['text']))) + r'\s*\]'
+        assert all('attributeError' in s and re.search(payload, s) for s in completion), (key, row)
     else:
         assert fault['type'] == 'AssertionError' and all('assertionError' in s for s in completion), (key, row)
     identities = {}
-    for name in NAMES:
+    for name in names:
         observed, wanted = row['globals'][name], actual['classes'].get(name)
         if wanted is None:
             assert observed == (actual['receiver'] if name == 'A' else None), (key, row, actual)
@@ -113,7 +118,7 @@ def verify(key, row, actual, label):
     assert len(receipts) == len(calls), (key, row, actual)
     if calls:
         assert len(calls) == 1 and len(actual['callbacks']) == 2, (key, actual)
-        if label == 'rhs-fault-before-target':
+        if label in ('rhs-fault-before-target', 'readback-rhs-fault'):
             assert 'Except.error' in receipts[0][1] and resumes[0].endswith('.assertionError'), (key, row)
         else:
             assert 'Except.ok' in receipts[0][1] and resumes == [actual['callbacks'][1][1]], (key, row, actual)
@@ -128,7 +133,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--corpus', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--baseline', action='store_true')
+    floor = parser.add_mutually_exclusive_group()
+    floor.add_argument('--baseline', action='store_true', help='before class field stores')
+    floor.add_argument('--store-floor', action='store_true', help='before class field instance readback')
     args = parser.parse_args()
     raw = (args.corpus / 'tests/python/programs' / PIN).read_bytes()
     assert sha256(raw).hexdigest() == DIGEST
@@ -145,11 +152,20 @@ def main():
     args.output.write_text(json.dumps(dict(rows=rows, cpython=actual, prefixes={
         tag: sha256(text).hexdigest() for tag, text in prefixes.items()}), indent=2) + '\n')
     for key, row in rows.items():
-        label, _ = key.rsplit('/', 1)
-        if (label.isdigit() and int(label) >= (3 if args.baseline else 9)) or label.endswith('-cutoff'):
+        label, mask = key.rsplit('/', 1)
+        cutoff, diagnostic = (3, 'statementProfile') if args.baseline else (
+            (9, 'expressionProfile') if args.store_floor else (10, 'statementProfile'))
+        if label.isdigit() and int(label) >= cutoff:
+            assert diagnostic in row['compiler'], (key, row)
+        elif label.endswith('-cutoff'):
             assert 'compiler' in row, (key, row)
         else:
             verify(key, row, actual[key], label)
+            if label.isdigit() and int(label) >= 5 and mask.startswith('stock'):
+                observed = actual[key]
+                assert observed['deliveries'] == [5] and observed['fault']['name'] == 'setattr', (key, observed)
+                assert observed['classes']['A']['fields'] == [['x', 5]], (key, observed)
+                assert row['globals']['a'] is None and not row['receipts'], (key, row)
     print(f'{len(prefixes)} unchanged prefixes; {0 if args.baseline else len(CONTROLS)*len(recipes)} separate controls')
 
 
