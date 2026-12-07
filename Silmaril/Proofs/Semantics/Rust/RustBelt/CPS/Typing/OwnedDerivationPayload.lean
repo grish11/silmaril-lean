@@ -73,6 +73,28 @@ theorem concrete_payload_transport_obstruction :
     ¬ OpenOwnedLayout Scope sourceType (.sum [.unit]) :=
   subtype_payload_outside_owned_bridge
 
+theorem path_owned_context_interp (env : Env GF Scope) (roles : RoleValues)
+    (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft)
+    (rel : PathOwnedRelation env roles ambient short' long') :
+    LayoutResources.interp env input =
+      Context.interp (GF := GF) (roleEnvironment roles)
+        (ownedPayloadContext ambient short' long') := by
+  change [LayoutResource.interp env callable, LayoutResource.interp env linear,
+      LayoutResource.interp env (argumentPath.hasty (.box sourceType))] = _
+  rw [rel.callable, rel.frame, rel.source]
+  simp only [Context.interp, roleEnvironment, ownedPayloadContext, ownedLinearSlot,
+    ownedSourceSlot, Slot.entry, List.map]
+  have hc : Environment.close (roleEnvironment roles) (.var "moveBox") = roles.callee.toExpr := by
+    exact rel.namedCallee
+  have hf : Environment.close (roleEnvironment roles) (.var "frame") = roles.unrelated.toExpr := by
+    exact rel.namedFrame
+  have ha : Environment.close (roleEnvironment roles) (.var "arg") = roles.argument.toExpr := by
+    exact rel.namedArgument
+  change _ = [TypeCtxEntry.hasty (Environment.close (roleEnvironment roles) (.var "moveBox")) _,
+    TypeCtxEntry.hasty (Environment.close (roleEnvironment roles) (.var "frame")) _,
+    TypeCtxEntry.hasty (Environment.close (roleEnvironment roles) (.var "arg")) _]
+  rw [hc, hf, ha]
+
 
 theorem source_target_width (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft) :
     (sourceCore ambient long').width = (targetCore ambient short').width := by

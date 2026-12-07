@@ -53,4 +53,49 @@ def payloadSignature (ambient : SignatureType Lifetime.Lft) (short' long' : Life
   ⟨#v[.core (.product [ambient, .shared long' (.layout .integer)])],
     .core (.product [ambient, .shared short' (.layout .integer)]), []⟩
 
+/-- Values occupying the four role-specific value positions of the frozen
+layout scope. No distinctness or alias-freedom property is built into this
+record. -/
+structure RoleValues where
+  callee : Value
+  argument : Value
+  receiver : Value
+  unrelated : Value
+
+def roleEnvironment (roles : RoleValues) : Environment :=
+  [("moveBox", roles.callee), ("frame", roles.unrelated), ("arg", roles.argument)]
+
+def ownedLinearSlot : Slot := .whole (Contents.ofCore (.owned 1 (.layout .integer)))
+
+def ownedSourceSlot (ambient : SignatureType Lifetime.Lft) (long' : Lifetime.Lft) : Slot :=
+  .whole (Contents.ofCore (sourceCore ambient long'))
+
+def ownedTargetSlot (ambient : SignatureType Lifetime.Lft) (short' : Lifetime.Lft) : Slot :=
+  .whole (Contents.ofCore (targetCore ambient short'))
+
+def ownedPayloadContext (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft) : Context :=
+  [(.var "moveBox", .function (.fixed (payloadSignature ambient short' long'))),
+   (.var "frame", ownedLinearSlot), (.var "arg", ownedSourceSlot ambient long')]
+
+/-- Explicit premises for the path-to-named bridge. The path equalities pin
+the role values, while the ownership equalities identify the callable, the
+one-cell owning integer frame, and the boxed source payload. -/
+structure PathOwnedRelation (env : Env GF Scope) (roles : RoleValues)
+    (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft) : Prop where
+  relation : EnvRelation env ambient short' long'
+  callee : calleePath.interp env = roles.callee.toExpr
+  argument : argumentPath.interp env = roles.argument.toExpr
+  unrelated : ((⟨.root unrelated, none⟩ : LayoutPath Scope).interp env) =
+    roles.unrelated.toExpr
+  callable : LayoutResource.interp env LayoutBoxSubtypeExample.callable =
+    .hasty roles.callee.toExpr (Slot.function (.fixed (payloadSignature ambient short' long'))).own
+  frame : LayoutResource.interp env LayoutBoxSubtypeExample.linear =
+    ownedLinearSlot.entry roles.unrelated.toExpr
+  source : LayoutResource.interp env (argumentPath.hasty (.box sourceType)) =
+    (ownedSourceSlot ambient long').entry roles.argument.toExpr
+  namedCallee : Environment.close (roleEnvironment roles) (.var "moveBox") = roles.callee.toExpr
+  namedFrame : Environment.close (roleEnvironment roles) (.var "frame") = roles.unrelated.toExpr
+  namedArgument : Environment.close (roleEnvironment roles) (.var "arg") = roles.argument.toExpr
+
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload
