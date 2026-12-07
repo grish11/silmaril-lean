@@ -47,7 +47,8 @@ theorem Compiled.resolve_reference {source : Source.Module} (compiled : Compiled
           fixedNames := definition.fixedNames
           collectPositionals := definition.collectPositionals
           savedPositionals := definition.savedPositionals,
-          exactNullary := definition.exactNullary } :=
+          exactNullary := definition.exactNullary
+          keywordCollector := definition.keywordCollector } :=
   Proofs.Languages.Python.Compile.Closure.Run.resolve_reference compiled emitted
 
 theorem run_path {source : Source.Module} {compiled : Compiled source} {arguments : List Value}

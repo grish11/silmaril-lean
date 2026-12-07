@@ -236,7 +236,8 @@ theorem resolve_reference {source : Source.Module} (compiled : Compiled source)
           fixedNames := definition.fixedNames
           collectPositionals := definition.collectPositionals
           savedPositionals := definition.savedPositionals,
-          exactNullary := definition.exactNullary } := by
+          exactNullary := definition.exactNullary
+          keywordCollector := definition.keywordCollector } := by
   obtain ⟨definition, original, resolved⟩ := Link.resolve_reference compiled.sourceBody emitted
   obtain ⟨target, translated, lookup⟩ := table_entry compiled.lowered original
   exact ⟨definition, target, resolved, translated, resolve_iff.mpr lookup⟩

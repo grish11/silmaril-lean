@@ -23,12 +23,13 @@ only the new heap cell stores the ordered entries. -/
 def allocateWith {H : Type} (ops : Preparation H) (heap : H) (entries : List Entry) : Object × H :=
   (⟨(ops.project heap).next⟩, ops.allocate heap (.dictionaryData entries))
 
+def readArgument (read : String → Except Failure Value) : Core.Module.Dictionary.Argument → Except Failure Value
+  | .literal atom => .ok (Value.ofTupleElement atom)
+  | .global key => read key
+
 def readInputs (read : String → Except Failure Value)
     (inputs : List (String × Core.Module.Dictionary.Argument)) : Except Failure (List (String × Value)) :=
-  inputs.mapM fun (name, operand) =>
-    (match operand with
-    | .literal atom => Except.ok (Value.ofTupleElement atom)
-    | .global key => read key).map (name, ·)
+  inputs.mapM fun (name, operand) => (readArgument read operand).map (name, ·)
 
 /-- Prepare checked explicit keywords from left to right. The source
 checker excludes repeated explicit keywords (a Python syntax error).
@@ -45,5 +46,19 @@ def prepareWith {H : Type} (ops : Preparation H) (read : H → String → Except
       | some entries =>
         let (object, after) := allocateWith ops heap entries
         .ok object after
+
+open Call.FixedKeywordCollector (Signature Actuals) in
+def prepareFixedWith {H : Type} (ops : Preparation H) (heap : H) (signature : Signature) (actuals : Actuals) :
+    EStateM.Result Failure H (List Value) :=
+  match Call.FixedKeywordCollector.bind signature actuals with
+  | .error error => .error error heap
+  | .ok bound =>
+    if bound.fixed.all (·.scalar?.isSome) then
+      match entries? bound.excess with
+      | none => .error .unsupportedDictionaryOperand heap
+      | some entries =>
+        let (object, after) := allocateWith ops heap entries
+        .ok (bound.fixed ++ [.dictionary object]) after
+    else .error .unsupportedTupleElement heap
 
 end Silmaril.Languages.Python.Core.Closure.Executor.KeywordCollector

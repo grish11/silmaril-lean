@@ -197,6 +197,8 @@ inductive Instruction (scope : Scope) where
   | callIdentityList (plan : Core.Closure.Executor.IdentityList.EqualityCall)
   | callKeywordCollector (consumer : KeywordCollector.Consumer) (fn : TopFunction)
       (inputs : List (String × Core.Module.Dictionary.Argument))
+  | callFixedKeywordCollector (site : FixedKeywordCollector.CallSite)
+  | checkMappingTupleIndex (site : FixedKeywordCollector.Indexed)
   | bindDictionary (name : String) (display : List Core.Module.Dictionary.Entry)
   | bindComputedDictionary (name : String) (items : List Argument)
   | readDictionary (name : String) (test : Core.Module.Dictionary.Get)
@@ -557,6 +559,22 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .callIdentityList plan :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.callIdentityList plan :: instructions, blocks)
+  | .defineFixedKeywordCollector plan :: rest => do
+    let layout := frameLayout plan.child.scope
+    if captures : layout.captures = 0 then
+      let definition : Core.Closure.Dispatch.Definition Compile.Closure.Link.Code layout := {
+        parameters := plan.parameters, body := .ret (.dictionaryTuple plan.members),
+        keywordCollector := some plan.signature }
+      let root : Compile.Closure.Link.Block := ⟨plan.child.scope.context.path, ⟨layout, definition⟩⟩
+      let (instructions, blocks) ← lowerInstructions tree (next + 1) rest manifest
+      return (.publish plan.signature.name ⟨⟨next, layout⟩, captures⟩ :: instructions, root :: blocks)
+    else throw (.incomingCaptures plan.child.scope.context.path)
+  | .callFixedKeywordCollector site :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.callFixedKeywordCollector site :: instructions, blocks)
+  | .checkMappingTupleIndex site :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.checkMappingTupleIndex site :: instructions, blocks)
   | .callKeywordCollector plan :: rest => do
     let layout := frameLayout plan.child.scope
     if captures : layout.captures = 0 then
@@ -1919,6 +1937,83 @@ def runKeywordCollector {scope : Scope} (table : CodeTable) (session : Session)
     | .finished heap (.ok _) | .running heap .. | .delivering heap .. | .receiving heap .. =>
       return (events, .finished { session with heap } (operandFailure .unsupportedPreparedCall))
 
+open Core.Closure.Executor in
+/-- Capture the actual values once, before formal binding. The declaration
+metadata belongs to the reached function code row, not to the source name
+used in the call. Enter only through the existing frame binder. -/
+def prepareFixedKeywordCollector (table : CodeTable) (session : Session) (selected : Value)
+    (inputs : List (Option String × Core.Module.Dictionary.Argument))
+    (read : String → Except Core.Closure.Failure Value) : Except Core.Closure.Failure Invocation := do
+  let values ← inputs.mapM fun (kind, operand) =>
+    (Core.Closure.Executor.KeywordCollector.readArgument read operand).map (kind, ·)
+  let .function fn := selected | throw (if selected.scalar?.isSome then .defined .notCallable else .unsupportedPreparedCall)
+  let .ok row := Core.Closure.Dispatch.resolve table fn.code | throw .unsupportedPreparedCall
+  let some signature := row.keywordCollector | throw .unsupportedPreparedCall
+  unless fn.code.layout.owned == 0 && fn.code.layout.captures == 0 && !row.collectPositionals &&
+      row.savedPositionals.isNone && row.parameters.slots.all (fun | .local _ => true | _ => false) &&
+      row.parameters.slots.length == signature.fixed.length + 1 do throw .unsupportedPreparedCall
+  let actuals : Core.Closure.Call.FixedKeywordCollector.Actuals :=
+    ⟨values.filterMap (fun (kind, value) => if kind.isNone then some value else none),
+      values.filterMap (fun (kind, value) => kind.map (·, value))⟩
+  let (arguments, reached) ← match Core.Closure.Executor.KeywordCollector.prepareFixedWith .ordinary
+        session.heap signature actuals with
+    | .ok values heap => pure (values, heap)
+    | .error failure _ => throw failure
+  let resultSlot : Slot ⟨1, 0, 0⟩ := .local 0
+  let caller : Core.Closure.Call.Saved Continuation :=
+    ⟨⟨1, 0, 0⟩, ⟨fun _ => none, Fin.elim0, Fin.elim0⟩,
+      some (.store resultSlot, .ret (.read resultSlot))⟩
+  let entered ← Core.Closure.Call.enter fn row.parameters arguments reached caller []
+  return ⟨session.globals, .discard, enter ⟨fn.code.layout, row, entered⟩, session.lists, session.classBuilder⟩
+
+open Core.Closure.Executor in
+def mappingIndexValues (heap : Heap) (receiver : Value) (site : FixedKeywordCollector.Indexed) :
+    Except Core.Closure.Failure (Value × Value × Heap) := do
+  let left ← readItemIndex heap receiver (.int site.index)
+  match site.expected with
+  | .atom value => return (left, Value.ofTupleElement value, heap)
+  | .dictionary display =>
+    let (right, reached) := heap.materializeDictionary display
+    return (left, .dictionary right, reached)
+
+def readModuleValue (session : Session) (name : String) : Except Core.Closure.Failure Value :=
+  (session.heap.lookupGlobal session.globals name).elim (.error (.defined (.nameError name))) .ok
+
+open Core.Closure.Executor in
+def runFixedKeywordCollector {scope : Scope} (table : CodeTable) (session : Session)
+    (site : FixedKeywordCollector.CallSite) (rest : List (Instruction scope)) : List Event × State scope :=
+  let prepared := do
+    let target ← readModuleValue session site.callee
+    let invocation ← prepareFixedKeywordCollector table session target site.inputs (readModuleValue session)
+    return (target, invocation)
+  match prepared with
+  | .error failure => ([], .finished session (operandFailure failure))
+  | .ok (target, invocation) =>
+    let (events, reached) := invocation.runPrefix table 8
+    let events := .enter target :: events
+    match reached.state with
+    | .finished heap (.ok result) =>
+      (events, .ready (({ session with heap }).bindGlobal site.destination result) rest)
+    | .finished heap (.error error) => (events, .finished { session with heap } (.raised error))
+    | .faulted heap _ fault => (events, .finished { session with heap } (.executorFault fault))
+    | .running heap .. | .delivering heap .. | .receiving heap .. =>
+      (events, .finished { session with heap } (operandFailure .unsupportedPreparedCall))
+
+open Core.Closure.Executor in
+def checkMappingTupleIndex {scope : Scope} (session : Session) (site : FixedKeywordCollector.Indexed)
+    (rest : List (Instruction scope)) : State scope :=
+  let prepared := do
+    let callee ← readModuleValue session site.callee
+    let receiver ← readModuleValue session site.receiver
+    let (left, right, heap) ← mappingIndexValues session.heap receiver site
+    return (callee, left, right, heap)
+  match prepared with
+  | .error failure => .finished session (operandFailure failure)
+  | .ok (callee, left, right, heap) =>
+    match IdentityList.EqualityCall.invoke heap callee left right with
+    | .ok _ => .ready { session with heap } rest
+    | .error failure => .finished { session with heap } (operandFailure failure)
+
 def advance {scope : Scope} (table : CodeTable) : State scope → List Event × State scope
   | .finished session completion => ([], .finished session completion)
   | .ready session [] => ([], .finished session .normal)
@@ -1967,6 +2062,8 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       | .error failure heap => .finished
         (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) (operandFailure failure))
     | .callKeywordCollector consumer fn inputs => runKeywordCollector table session consumer fn inputs rest
+    | .callFixedKeywordCollector site => runFixedKeywordCollector table session site rest
+    | .checkMappingTupleIndex site => ([], checkMappingTupleIndex session site rest)
     | .bindText name value => ([], .ready (session.bindGlobal name (.text value)) rest)
     | .bindDictionary name display => ([], .ready (bindDictionary session name display) rest)
     | .textAssertion plan => ([], .calling (prepareTextAssertion session plan) rest)

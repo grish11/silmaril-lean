@@ -10,6 +10,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Exceptiona
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ListDisplay.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.KeywordTuple.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.KeywordCollector.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.FixedKeywordCollector.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Generator.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LocalModules.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ModuleClass.Defs
@@ -967,17 +968,20 @@ structure ModuleReceivers where
   localModules : List Name := []
   classes : List Name := []
   indexedLists : List Name := []
+  mappingCollectors : List Name := []
+  mappingTuples : List Name := []
+
+def ModuleReceivers.keep (receivers : ModuleReceivers) (test : Name → Bool) : ModuleReceivers :=
+  ⟨receivers.instances.filter test, receivers.dictionaries.filter test, receivers.localModules.filter test,
+    receivers.classes.filter test, receivers.indexedLists.filter test, receivers.mappingCollectors.filter test,
+    receivers.mappingTuples.filter test⟩
 
 def ModuleReceivers.afterLoop {scope : Scope} (receivers : ModuleReceivers) (code : TupleFor.Code scope) : ModuleReceivers :=
-  let keep := fun name => !TupleFor.mayWrite name code
-  ⟨receivers.instances.filter keep, receivers.dictionaries.filter keep,
-    receivers.localModules.filter keep, receivers.classes.filter keep, receivers.indexedLists.filter keep⟩
+  receivers.keep fun name => !TupleFor.mayWrite name code
 
 def ModuleReceivers.afterResidual (receivers : ModuleReceivers) (names : StarredResidual.TargetNames) : ModuleReceivers :=
   let writes := names.before ++ names.starred :: names.after
-  let keep := fun name => !writes.contains name
-  ⟨receivers.instances.filter keep, receivers.dictionaries.filter keep,
-    receivers.localModules.filter keep, receivers.classes.filter keep, receivers.indexedLists.filter keep⟩
+  receivers.keep fun name => !writes.contains name
 
 def lowerDictionaryMembership (scope : Scope) (negated : Bool) (key : Source.Expr) (receiver : Name) :
     Except Error {argument // ArgumentTranslation scope
@@ -2236,6 +2240,9 @@ inductive Action (scope : Scope) where
   | assertIdentityList (plan : Core.Closure.Executor.IdentityList.Assertion)
   | callIdentityList (plan : Core.Closure.Executor.IdentityList.EqualityCall)
   | callKeywordCollector (plan : KeywordCollector.Plan)
+  | defineFixedKeywordCollector (plan : FixedKeywordCollector.Definition)
+  | callFixedKeywordCollector (site : FixedKeywordCollector.CallSite)
+  | checkMappingTupleIndex (site : FixedKeywordCollector.Indexed)
   | bindDictionary (name : Name) (reference : GlobalReference scope name)
       (display : List Core.Module.Dictionary.Entry)
   | bindComputedDictionary (name : Name) (reference : GlobalReference scope name)
@@ -2406,6 +2413,20 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : KeywordCollector.check? tree index statement = some plan)
       (remaining : Translation tree (index + 1) rest tail) :
       Translation tree index (statement :: rest) (.callKeywordCollector plan :: tail)
+  | defineFixedKeywordCollector {index name declaration body rest child plan tail}
+      (located : tree.children[index]? = some child)
+      (checked : FixedKeywordCollector.definition? child name declaration body = some plan)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (.functionDef name declaration body [] none :: rest)
+        (.defineFixedKeywordCollector plan :: tail)
+  | callFixedKeywordCollector {index statement rest collectors site tail}
+      (checked : FixedKeywordCollector.call? tree.scope collectors statement = some site)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.callFixedKeywordCollector site :: tail)
+  | checkMappingTupleIndex {index statement rest tuples site tail}
+      (checked : FixedKeywordCollector.indexed? tree.scope tuples statement = some site)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.checkMappingTupleIndex site :: tail)
   | bindText {index statement rest name points reference value tail}
       (binding : Binding statement name (.text points)) (checked : Core.Text.ofPoints? points = some value)
       (remaining : Translation tree index rest tail) :
@@ -2741,6 +2762,16 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     | some child =>
       if scopeMatches : child.scope.context.path = path ∧ child.scope.context.kind = .function then
         let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+        if k : (FixedKeywordCollector.definition? child name declaration body).isSome then
+          let plan := (FixedKeywordCollector.definition? child name declaration body).get k
+          let tail ← lowerPlan tree (index + 1) rest { receivers with
+            mappingCollectors := name :: receivers.mappingCollectors,
+            mappingTuples := receivers.mappingTuples.filter (· != name) }
+          return ⟨.defineFixedKeywordCollector plan :: tail.val,
+            .defineFixedKeywordCollector located (Option.some_get k).symm tail.property⟩
+        let receivers := { receivers with
+          mappingCollectors := receivers.mappingCollectors.filter (· != name),
+          mappingTuples := receivers.mappingTuples.filter (· != name) }
         if h : (Generator.check child.scope name declaration body).isSome then
           let code := (Generator.check child.scope name declaration body).get h
           have checked : Generator.check child.scope name declaration body = some code :=
@@ -2835,6 +2866,30 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let tail ← lowerPlan tree index rest receivers
         return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
   | statement :: rest => do
+    if checked : (FixedKeywordCollector.call? tree.scope receivers.mappingCollectors statement).isSome then
+      let site := (FixedKeywordCollector.call? tree.scope receivers.mappingCollectors statement).get checked
+      let tail ← lowerPlan tree index rest { receivers with
+        mappingCollectors := receivers.mappingCollectors.filter (· != site.destination),
+        mappingTuples := site.destination :: receivers.mappingTuples,
+        dictionaries := receivers.dictionaries.filter (· != site.destination),
+        instances := receivers.instances.filter (· != site.destination) }
+      return ⟨.callFixedKeywordCollector site :: tail.val,
+        .callFixedKeywordCollector (Option.some_get checked).symm tail.property⟩
+    if checked : (FixedKeywordCollector.indexed? tree.scope receivers.mappingTuples statement).isSome then
+      let site := (FixedKeywordCollector.indexed? tree.scope receivers.mappingTuples statement).get checked
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.checkMappingTupleIndex site :: tail.val,
+        .checkMappingTupleIndex (Option.some_get checked).symm tail.property⟩
+    let receivers := match Compile.Closure.Body.assignment? statement with
+      | some ⟨(name, value), _⟩ =>
+        let carry (members : List Name) :=
+          let rest := members.filter (· != name)
+          match value with
+          | .name source => if members.contains source then name :: rest else rest
+          | _ => rest
+        { receivers with mappingCollectors := carry receivers.mappingCollectors,
+                         mappingTuples := carry receivers.mappingTuples }
+      | none => receivers
     if checked : (KeywordCollector.check? tree index statement).isSome then
       let plan := (KeywordCollector.check? tree index statement).get checked
       let after := match plan.consumer with
@@ -3140,7 +3195,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
             dictionaries := if receivers.dictionaries.contains original then
               name :: receivers.dictionaries else receivers.dictionaries
             localModules := if receivers.localModules.contains original then name :: receivers.localModules
-              else receivers.localModules.filter (· != name) }
+              else receivers.localModules.filter (· != name)
+            mappingCollectors := receivers.mappingCollectors
+            mappingTuples := receivers.mappingTuples }
         | _ => receivers
       let tail ← lowerPlan tree index rest reached
       return ⟨first.val.map .scalar ++ tail.val, .scalar first.property tail.property⟩

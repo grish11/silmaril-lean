@@ -61,6 +61,7 @@ inductive Expr (layout : Core.Closure.Layout) where
   | tuple (items : List (TupleItem layout))
   /-- A checked return display whose result retains its fresh heap identity. -/
   | freshTuple (items : List (TupleItem layout))
+  | dictionaryTuple (members : List (Slot layout))
   | loopList (items : List Int)
   | listDisplay (items : List Core.Module.TupleDispatch.Element)
   | flatAppend (receiver argument : TupleItem layout)

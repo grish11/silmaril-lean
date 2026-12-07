@@ -28,6 +28,13 @@ theorem prepareKeywordCollector_project (heap : HeapTable) (read : Heap → Stri
       prepareWith Preparation.ordinary read inputs heap.project :=
   Proofs.Languages.Python.Core.Closure.Finite.Executor.prepareKeywordCollector_project heap read inputs
 
+open Closure.Executor.KeywordCollector (prepareFixedWith) in
+theorem prepareFixedKeywordCollector_project (heap : HeapTable)
+    (signature : Call.FixedKeywordCollector.Signature) (actuals : Call.FixedKeywordCollector.Actuals) :
+    Try.mapReached HeapTable.project (prepareFixedWith preparation heap signature actuals) =
+      prepareFixedWith Preparation.ordinary heap.project signature actuals :=
+  Proofs.Languages.Python.Core.Closure.Finite.Executor.prepareFixedKeywordCollector_project heap signature actuals
+
 /-- The finite executor projects the complete chain, including any lists
 allocated before a false comparison or error. -/
 theorem listSliceChain_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
