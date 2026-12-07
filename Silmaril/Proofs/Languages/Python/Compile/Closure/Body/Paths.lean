@@ -22,7 +22,7 @@ theorem ordinary {tree : Source.ScopeTree} {start : Nat} {source : List Source.S
   | assign _ _ _ _ tail | assignGlobal _ _ _ _ tail | augmentSlot _ _ _ _ tail | augmentGlobal _ _ _ _ tail
   | assert _ _ tail | pass _ tail | nonlocal _ tail | global _ tail => exact tail
   | assertCallEqual _ _ _ _ tail | assertConjunction _ _ _ tail | assertIntegerMessage _ _ _ _ _ tail
-  | assertTupleMessage _ _ _ _ tail
+  | assertTupleMessage _ _ _ _ _ tail
   | assertBoolean _ tail | assertEqInt _ _ tail | assertGreaterInt _ _ tail
   | assertEqText _ _ _ tail | assertFreeVars _ _ _ tail
   | assertCellVars _ _ _ tail | assertCodeNames _ _ _ tail | discardCall _ _ _ tail
@@ -43,7 +43,7 @@ theorem ordinaryChild {tree : Source.ScopeTree} {start : Nat} {source : List Sou
   | assign _ _ _ _ tail | assignGlobal _ _ _ _ tail | augmentSlot _ _ _ _ tail | augmentGlobal _ _ _ _ tail
   | assert _ _ tail | pass _ tail | nonlocal _ tail | global _ tail => exact tail member
   | assertCallEqual _ _ _ _ tail | assertIntegerMessage _ _ _ _ _ tail
-  | assertTupleMessage _ _ _ _ tail
+  | assertTupleMessage _ _ _ _ _ tail
   | assertBoolean _ tail | assertEqInt _ _ tail | assertGreaterInt _ _ tail
   | assertEqText _ _ _ tail | assertFreeVars _ _ _ tail
   | assertCellVars _ _ _ tail | assertCodeNames _ _ _ tail | discardCall _ _ _ tail
@@ -93,6 +93,7 @@ theorem childPaths {tree : Source.ScopeTree} {start : Nat} {source : List Source
   | assign _ _ _ _ tail | assignGlobal _ _ _ _ tail | augmentSlot _ _ _ _ tail | augmentGlobal _ _ _ _ tail
   | assert _ _ tail | assertBoolean _ tail | assertEqInt _ _ tail | assertGreaterInt _ _ tail
   | assertCallEqual _ _ _ _ tail | assertIntegerMessage _ _ _ _ _ tail
+  | assertTupleMessage _ _ _ _ _ tail
   | assertEqText _ _ _ tail | assertFreeVars _ _ _ tail | assertCellVars _ _ _ tail
   | assertCodeNames _ _ _ tail | discardCall _ _ _ tail | tryExcept _ _ _ _ _ tail | tryFinally _ _ _ _ tail | tryBareElse _ _ _ _ _ tail
   | append _ _ tail | parallel _ _ tail | forLoop _ _ tail | whileLoop _ _ tail
