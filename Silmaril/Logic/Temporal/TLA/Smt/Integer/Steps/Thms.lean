@@ -10,7 +10,9 @@ import Silmaril.Proofs.Logic.Temporal.TLA.Smt.Integer.Steps
 is used only by the leaves after it, and the leaves of the step's own proof are among those
 that must be valid, so the rule never assumes a step because a later leaf names it. A
 `SUFFICES F` step's formula is used only by its justification, and the leaves of the rest of
-the block, which prove `F`, must be valid too (`Statement.valid_of_suffices`). A
+the block, which prove `F`, must be valid too (`Statement.valid_of_suffices`); a named
+`SUFFICES F` is the same cut with another origin for `F` (`namedAssuming_obligation`,
+`Statement.valid_of_namedSuffices`). A
 `SUFFICES ASSUME H PROVE F` step's proof uses the conditional `H => F`, and the leaves of the
 rest of the block prove `F` with `H` as a fact (`Statement.valid_of_sufficesSequent`): the cut
 proves the conditional in every valuation of the context from the continuation's judgment,
@@ -54,6 +56,22 @@ theorem Statement.valid_of_suffices {s : Statement} {formula : Term}
     (justification : (assuming s formula).obligation.Valid policy)
     (continuation : (asserting s formula).obligation.Valid policy) : s.obligation.Valid policy :=
   Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_suffices justification continuation
+
+/-- The justification of the named `SUFFICES F` step `<level>label` has the obligation of the
+unnamed step's justification: only the origin of `F` differs. -/
+theorem namedAssuming_obligation {s : Statement} {level : Nat} {label : String}
+    {formula : Term} :
+    (namedAssuming s level label formula).obligation = (assuming s formula).obligation :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.namedAssuming_obligation
+
+/-- The named `SUFFICES F` cut: the unnamed `SUFFICES F` cut, with `F` tagged
+`.namedSufficient level label` in the justification. `F` is still never assumed: the rest of
+the block must prove it. -/
+theorem Statement.valid_of_namedSuffices {s : Statement} {level : Nat} {label : String}
+    {formula : Term}
+    (justification : (namedAssuming s level label formula).obligation.Valid policy)
+    (continuation : (asserting s formula).obligation.Valid policy) : s.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_namedSuffices justification continuation
 
 /-- The `SUFFICES ASSUME H PROVE F` cut: the goal under the context and the conditional
 `H => F` (where `H` is decided; `assumingSequent`), and `F` under the context and `H`, give the

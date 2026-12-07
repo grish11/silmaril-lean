@@ -106,7 +106,20 @@ has origin `.namedHad level label`, which again only the step's name cites
 All three readings are instances of one origin-parametrised cut (`haveSequent`,
 `haveContinuation`; `Statement.valid_of_haveCut`).
 
-What a tree cannot express: named `SUFFICES`, `SUFFICES ASSUME … PROVE` with `NEW`, labels,
+A named `<level>label. SUFFICES F` (`Tree.namedSuffices`, TLA+2 §§7.4.4, 7.6.2) is the
+unnamed `SUFFICES F` cut with another origin for `F`:
+
+* a leaf of its justification proves the current goal from the statement's context and `F`,
+  as a fact with origin `.namedSufficient level label`, which `ONLY` drops unless the step's
+  name cites it (`namedAssuming`);
+* a leaf of the rest of the block proves `F` from the context before the step, where the
+  step's name cites nothing (`asserting`).
+
+The obligations are those of `Tree.suffices` (`namedAssuming_obligation`), and so is the cut
+(`Statement.valid_of_namedSuffices`).
+
+What a tree cannot express: named `SUFFICES ASSUME … PROVE`, `SUFFICES ASSUME … PROVE` with
+`NEW`, labels,
 boxes or more than one assumption, unnamed `CASE`,
 `TAKE`, `WITNESS`, `PICK`, `OBVIOUS`, `DEF` and theorem citations. A step does not declare
 constants, so every leaf has the statement's valuation.
@@ -157,6 +170,11 @@ inductive Tree where
   the block tagged `Origin.namedHad level label`, which only the step's name cites, so that a
   policy can read plain `BY` there. -/
   | namedHad (level : Nat) (label : String) (fact : Term) (justification rest : Tree)
+  /-- The named `SUFFICES formula` step `<level>label` with its proof `justification`, then the
+  rest of the block, which proves `formula`. As for `suffices`, except that in the
+  justification `formula` is tagged `Origin.namedSufficient level label`, which the step's
+  name also cites. -/
+  | namedSuffices (level : Nat) (label : String) (formula : Term) (justification rest : Tree)
   deriving Repr
 
 /-- The statement a step's proof proves: the same context, with the step's formula as goal. -/
@@ -172,6 +190,12 @@ def after (s : Statement) (level : Nat) (label : String) (formula : Term) :
 formula as a further fact, with the `SUFFICES` origin. -/
 def assuming (s : Statement) (formula : Term) : Statement :=
   ⟨s.name, s.facts ++ [⟨.sufficient, formula⟩], s.goal⟩
+
+/-- The statement the justification of the named `SUFFICES F` step `<level>label` proves: as
+`assuming`, with `F` tagged `.namedSufficient level label`, which `ONLY` drops unless the
+step's name cites it. Only the origin differs (`Thms`: `namedAssuming_obligation`). -/
+def namedAssuming (s : Statement) (level : Nat) (label : String) (formula : Term) : Statement :=
+  ⟨s.name, s.facts ++ [⟨.namedSufficient level label, formula⟩], s.goal⟩
 
 /-! ### `SUFFICES ASSUME H PROVE F`
 
@@ -366,6 +390,9 @@ def Tree.leaves : Statement → Tree → List ByOnly
   | s, .namedHad level label fact justification rest =>
     justification.leaves (sequencing s level label fact) ++
       rest.leaves (namedHaving s level label fact)
+  | s, .namedSuffices level label formula justification rest =>
+    justification.leaves (namedAssuming s level label formula) ++
+      rest.leaves (asserting s formula)
 
 /-- The leaves of a proof of `s`, in source order, each over the facts in its scope and with
 its own selection: `BY ONLY` or plain `BY`. -/
@@ -392,6 +419,9 @@ def Tree.scoped : Statement → Tree → List Scoped
   | s, .namedHad level label fact justification rest =>
     justification.scoped (sequencing s level label fact) ++
       rest.scoped (namedHaving s level label fact)
+  | s, .namedSuffices level label formula justification rest =>
+    justification.scoped (namedAssuming s level label formula) ++
+      rest.scoped (asserting s formula)
 
 /-- A theorem with a structured proof. -/
 structure Proof where

@@ -60,8 +60,10 @@ Controls:
 * **Missing evidence.** `OMITTED`, missing and bare `OBVIOUS` justifications, and `OMITTED`
   and missing `QED`s, are refused (`Error.status`). Bare `OBVIOUS` would also see `F`, but it
   is not plain `BY`, and no policy reads it.
-* **Other forms.** `DEF`, a named `SUFFICES`, `SUFFICES ASSUME NEW … PROVE` and a boxed
-  (temporal) `SUFFICES` are refused by the front end.
+* **Other forms.** `DEF`, a named `SUFFICES ASSUME … PROVE`, `SUFFICES ASSUME NEW … PROVE`
+  and a boxed (temporal) `SUFFICES` are refused by the front end. A named `SUFFICES F` is
+  resolved (`NamedSuffices.Examples`), and `LeafPolicy.sufficient` refuses its plain
+  justification (`Error.status`).
 -/
 
 namespace Silmaril.ProofFormats.TLA.Integer.PlainSuffices.Examples
@@ -375,13 +377,23 @@ example : refusalWith (by_elab (quoteResolved Integer.Leaf.Examples.source
     (withPlain [("<1> QED BY ONLY Gap!Lower", "<1> QED")]))) = some (.status .missing) := by
   decide +kernel
 
-/-- `DEF`, a named `SUFFICES`, `SUFFICES ASSUME NEW … PROVE` and a boxed `SUFFICES` are refused by
-the front end. -/
+/-- `DEF`, a named `SUFFICES ASSUME … PROVE`, `SUFFICES ASSUME NEW … PROVE` and a boxed
+`SUFFICES` are refused by the front end. -/
 example : (by_elab (refusedKind Integer.Leaf.Examples.source
     (withPlain [(plainLine, "  BY Gap!Upper, Width, Small DEF Width\n")])) : String) =
     "definitionNotInScope Width" := rfl
 example : (by_elab (refusedKind Integer.Leaf.Examples.source
-    (withPlain [("<1> SUFFICES", "<1>1. SUFFICES")])) : String) = "unsupportedSuffices 4" := rfl
+    (withPlain [("<1> SUFFICES x + 1 <= y \\/ flag",
+      "<1>1. SUFFICES ASSUME x < y PROVE x + 1 <= y \\/ flag")])) : String) =
+    "unsupportedSuffices 4" := rfl
+
+/-- A named `SUFFICES F` is resolved (`NamedSuffices.Examples`), but `LeafPolicy.sufficient`
+does not read its plain justification: its `F` is an `Origin.namedSufficient` fact, which the
+policy does not name. -/
+example : refusalWith (by_elab (quoteResolved Integer.Leaf.Examples.source
+    (withPlain [("<1> SUFFICES", "<1>1. SUFFICES")]))) =
+    some (.status (.byFacts false [.hypothesis "Upper", .assumption 1, .assumption 2] [])) := by
+  decide +kernel
 example : (by_elab (refusedKind Integer.Leaf.Examples.source
     (withPlain [("SUFFICES x + 1 <= y \\/ flag", "SUFFICES ASSUME NEW z \\in Int PROVE x + 1 <= y")]))
     : String) = "unsupportedStep 4" := rfl

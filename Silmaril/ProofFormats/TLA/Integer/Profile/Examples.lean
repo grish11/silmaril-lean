@@ -72,6 +72,8 @@ def quoteOrigin : Origin → Expr
   | .had => mkConst ``LeafScope.Origin.had
   | .namedHad level label =>
     mkApp2 (mkConst ``LeafScope.Origin.namedHad) (toExpr level) (toExpr label)
+  | .namedSufficient level label =>
+    mkApp2 (mkConst ``LeafScope.Origin.namedSufficient) (toExpr level) (toExpr label)
 
 def termType : Expr := mkConst ``Smt.Integer.Term
 

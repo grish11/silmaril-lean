@@ -84,6 +84,8 @@ def quoteOrigin : Origin → Expr
   | .had => mkConst ``LeafScope.Origin.had
   | .namedHad level label =>
     mkApp2 (mkConst ``LeafScope.Origin.namedHad) (toExpr level) (toExpr label)
+  | .namedSufficient level label =>
+    mkApp2 (mkConst ``LeafScope.Origin.namedSufficient) (toExpr level) (toExpr label)
 
 def quoteCitation : Citation → Expr
   | .hypothesis owner label => mkApp2 (mkConst ``LeafScope.Citation.hypothesis) (toExpr owner) (toExpr label)
@@ -96,6 +98,8 @@ def quoteCitation : Citation → Expr
   | .antecedent => mkConst ``LeafScope.Citation.antecedent
   | .namedHad level label =>
     mkApp2 (mkConst ``LeafScope.Citation.namedHad) (toExpr level) (toExpr label)
+  | .namedSufficient level label =>
+    mkApp2 (mkConst ``LeafScope.Citation.namedSufficient) (toExpr level) (toExpr label)
 
 /-- Run the compiled leaf front end and quote the leaf it returns. -/
 public def quoteLeaf (text : String) (name : String := "Gap") : Elab.Term.TermElabM Expr := do

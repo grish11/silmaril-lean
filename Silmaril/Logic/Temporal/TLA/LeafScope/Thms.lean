@@ -16,12 +16,15 @@ fact:
   (`names_assumption`), and `<level>label` names only that step (`names_step`), or, for a
   named `CASE` step, only its condition inside its proof (`names_condition`) and only its
   judgment after it (`names_branch`). No citation
-  names a `SUFFICES` assertion (`not_names_sufficient`), so `ONLY` always drops it;
+  names an unnamed `SUFFICES` assertion (`not_names_sufficient`), so `ONLY` always drops it;
+  the assertion `F` of a named `<level>label. SUFFICES F` step is named only by that step's
+  citation inside its proof (`names_namedSufficient`);
 * `usableFacts` is a sublist of the theorem's context (`usableFacts_sublist`), and under
   `ONLY` each kept fact is a domain or is named by a citation (`mem_usableFacts_only`);
 * without `ONLY`, each kept fact is a domain, is named by a citation, is a `SUFFICES`
-  assertion, is the assumption of a `SUFFICES ASSUME … PROVE` step or is the formula of an
-  unnamed `HAVE` step (`mem_usableFacts_plain`): plain `BY` adds no uncited hypothesis,
+  assertion (of an unnamed step, or of a named step in its own proof), is the assumption of a
+  `SUFFICES ASSUME … PROVE` step or is the formula of an unnamed `HAVE` step
+  (`mem_usableFacts_plain`): plain `BY` adds no uncited hypothesis,
   assumption or step. No citation names that assumption or that formula either
   (`not_names_assumed`, `not_names_had`), and the generated citation of a `HAVE` step's
   implicit proof names only its generated `Origin.antecedent` fact (`names_antecedent`), which
@@ -37,8 +40,10 @@ fact:
   `LeafPolicy.sufficient` reads plain `BY` only in a scope with a `SUFFICES` assertion
   (`reads_sufficient`), `LeafPolicy.sequent` only in a scope with a `SUFFICES` assertion
   or a `SUFFICES ASSUME … PROVE` assumption (`reads_sequent`), and `LeafPolicy.had` only in a
-  scope with the formula of an unnamed `HAVE` step (`reads_had`), and `LeafPolicy.namedHad`
-  only in a scope with the formula of a named `HAVE` step (`reads_namedHad`);
+  scope with the formula of an unnamed `HAVE` step (`reads_had`), `LeafPolicy.namedHad`
+  only in a scope with the formula of a named `HAVE` step (`reads_namedHad`), and
+  `LeafPolicy.namedSufficient` only in the proof of a named `SUFFICES F` step
+  (`reads_namedSufficient`);
 * `LeafPolicy.or p q` reads exactly the leaves `p` or `q` reads (`reads_or`) and retains
   exactly the `USE`d facts `p` or `q` retains (`retained_or`): composing policies widens
   neither, and `LeafPolicy.had.or .namedHad` reads plain `BY` only in a scope with the formula
@@ -105,6 +110,13 @@ theorem names_namedHad {theoremName : Ident} {level : Nat} {label : Ident} {orig
       origin = .namedHad level label :=
   Proofs.Logic.Temporal.TLA.LeafScope.names_namedHad
 
+/-- In the proof of the named `SUFFICES F` step `<level>label`, its name cites only `F`. -/
+theorem names_namedSufficient {theoremName : Ident} {level : Nat} {label : Ident}
+    {origin : Origin} :
+    (Citation.namedSufficient level label).names theoremName origin = true ↔
+      origin = .namedSufficient level label :=
+  Proofs.Logic.Temporal.TLA.LeafScope.names_namedSufficient
+
 /-- The generated citation of a `HAVE` step's implicit proof names only its generated fact. -/
 theorem names_antecedent {theoremName : Ident} {origin : Origin} :
     Citation.antecedent.names theoremName origin = true ↔ origin = .antecedent :=
@@ -142,6 +154,7 @@ theorem mem_usableFacts_plain {α : Type} {origin : α → Origin} {theoremName 
     (h : fact ∈ usableFacts origin false theoremName citations facts) :
     fact ∈ facts ∧ (origin fact = .domain ∨ origin fact = .sufficient ∨
       origin fact = .assumed ∨ origin fact = .had ∨
+      (∃ level label, origin fact = .namedSufficient level label) ∨
       ∃ citation ∈ citations, citation.names theoremName (origin fact) = true) :=
   Proofs.Logic.Temporal.TLA.LeafScope.mem_usableFacts_plain h
 
@@ -176,6 +189,13 @@ theorem reads_namedHad {only : Bool} {scope : List Origin} :
     LeafPolicy.namedHad.reads only scope = true ↔
       only = true ∨ ∃ level label, .namedHad level label ∈ scope :=
   Proofs.Logic.Temporal.TLA.LeafScope.reads_namedHad
+
+/-- `LeafPolicy.namedSufficient` reads plain `BY` only in the proof of a named `SUFFICES F`
+step: in a scope with its formula. -/
+theorem reads_namedSufficient {only : Bool} {scope : List Origin} :
+    LeafPolicy.namedSufficient.reads only scope = true ↔
+      only = true ∨ ∃ level label, .namedSufficient level label ∈ scope :=
+  Proofs.Logic.Temporal.TLA.LeafScope.reads_namedSufficient
 
 /-- Composing two policies reads exactly the leaves one of them reads: `LeafPolicy.or` adds
 no leaf that neither policy reads, and changes neither policy. -/
@@ -233,8 +253,8 @@ theorem useCitations_earlier {α : Type} (origin : α → Origin) (only : Bool) 
   Proofs.Logic.Temporal.TLA.LeafScope.useCitations_earlier origin only used
 
 /-- The selection of a plain leaf read with its `USE` citations: each kept fact is a domain, a
-fact the context makes usable (a `SUFFICES` assertion or assumption, an unnamed `HAVE`
-formula), a fact a source citation names, or the formula of a named `HAVE` step that the
+fact the context makes usable (a `SUFFICES` assertion, named or not, or assumption, an unnamed
+`HAVE` formula), a fact a source citation names, or the formula of a named `HAVE` step that the
 policy reads plain `BY` at and that a reported `USE`d fact has as origin. No hypothesis,
 assumption or other step is ever kept without a source citation. -/
 theorem mem_usableFacts_using {α : Type} {policy : LeafPolicy} {origin : α → Origin}
@@ -243,6 +263,7 @@ theorem mem_usableFacts_using {α : Type} {policy : LeafPolicy} {origin : α →
       (citations ++ policy.useCitations origin false used) facts) :
     fact ∈ facts ∧ (origin fact = .domain ∨ origin fact = .sufficient ∨
       origin fact = .assumed ∨ origin fact = .had ∨
+      (∃ level label, origin fact = .namedSufficient level label) ∨
       (∃ citation ∈ citations, citation.names theoremName (origin fact) = true) ∨
       ∃ u ∈ used, origin u = origin fact ∧ (∃ level label, origin fact = .namedHad level label) ∧
         policy.plainWith (origin fact) = true) :=

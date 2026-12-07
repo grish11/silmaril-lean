@@ -124,6 +124,17 @@ is not retained and still gives `Error.selection`, and under `ONLY` nothing is r
 `exactHave`, one proof mixes exact unnamed and named `HAVE` cuts, each continuation read with
 its own rule (`MixedHave.Examples`).
 
+**Named `<n>l. SUFFICES F`.** A named `SUFFICES F` for a formula `F`, as the front end resolves
+it (`ProfiledProof.namedSufficesFormula`), gives `Steps.Tree.namedSuffices`: the unnamed cut
+(`Steps.namedAssuming_obligation`), with the justification's leaves checked in the scope before
+the step with `F` as an `Origin.namedSufficient n l` fact. As for the unnamed step, plain `BY`
+uses `F` there and `ONLY` drops it, and in addition `<n>l` cites it (`FactRef.sufficient`, read
+as `Citation.namedSufficient n l` only where the scope's fact has that origin), so
+`BY ONLY <n>l` keeps it. The rest of the block proves `F` in the scope before the step, where
+`<n>l` is no fact. `BY ONLY` leaves are read under every policy; plain `BY` in the
+justification is read under `LeafScope.LeafPolicy.namedSufficient` (compose it with
+`LeafPolicy.sufficient` by `LeafPolicy.or` to read both forms). No other policy reads it.
+
 TLAPS reads more facts under plain `BY` (the theorem's hypotheses, module assumptions and
 `USE`d facts; TLA+2 §7.3, tlapm `Proof.Gen`). The client's obligation has a subset of those
 facts, so proving it proves the reference reading; it never has a fact the reference lacks.
@@ -210,6 +221,11 @@ def citationIn (name : Surface.Ident) (context : List (ProfiledFact Term)) :
     match context.find? (·.ref == some fact) with
     | some ⟨_, .antecedent, _⟩ => .ok .antecedent
     | _ => .error (.citation fact)
+  | fact@(.sufficient _) =>
+    -- Only the assertion of a named `SUFFICES F`, in its own proof, has a name.
+    match context.find? (·.ref == some fact) with
+    | some ⟨_, .namedSufficient level label, _⟩ => .ok (.namedSufficient level label)
+    | _ => .error (.citation fact)
   | fact => .error (.citation fact)
 
 /-- The typed seam's name for a fact the front end resolved. -/
@@ -290,6 +306,13 @@ def toTreeAs (exactHave : Bool) (policy : LeafScope.LeafPolicy) (name : Surface.
   | .sufficesFormula unit formula justification rest => do
     let assumed := context ++ [⟨some (.sufficient unit), .sufficient, formula⟩]
     return .suffices formula (← toTreeAs exactHave policy name assumed goal justification)
+      (← toTreeAs exactHave policy name context formula rest)
+  | .namedSufficesFormula stepName unit formula justification rest => do
+    -- The unnamed cut, with `F` tagged so that the step's name cites it in the justification.
+    let assumed := context ++
+      [⟨some (.sufficient unit), .namedSufficient stepName.level stepName.label, formula⟩]
+    return .namedSuffices stepName.level stepName.label formula
+      (← toTreeAs exactHave policy name assumed goal justification)
       (← toTreeAs exactHave policy name context formula rest)
   | .sufficesSequent unit premise conclusion justification rest => do
     -- The conditional is built here from `H` and `F`, not read from source, and only where

@@ -25,6 +25,21 @@ theorem valid_of_suffices {policy : Policy.{u}} {s : Statement} {formula : Term}
   · exact context h member
   · exact continuation v context
 
+/-- The justification of a named `SUFFICES F` has the obligation of the unnamed one's: the facts
+differ only in the origin of `F`. -/
+theorem namedAssuming_obligation {s : Statement} {level : Nat} {label : String}
+    {formula : Term} :
+    (namedAssuming s level label formula).obligation = (assuming s formula).obligation := by
+  simp [namedAssuming, assuming, Statement.obligation]
+
+/-- The named `SUFFICES F` cut, by the unnamed one. -/
+theorem valid_of_namedSuffices {policy : Policy.{u}} {s : Statement} {level : Nat}
+    {label : String} {formula : Term}
+    (justification : (namedAssuming s level label formula).obligation.Valid policy)
+    (continuation : (asserting s formula).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  valid_of_suffices (namedAssuming_obligation ▸ justification) continuation
+
 theorem valid_of_step {policy : Policy.{u}} {s : Statement} {level : Nat} {label : String}
     {formula : Term} (established : (asserting s formula).obligation.Valid policy)
     (closed : (after s level label formula).obligation.Valid policy) :
@@ -340,6 +355,12 @@ theorem valid_of_leaves {policy : Policy.{u}} :
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_leaves rest (namedHaving s level label fact)
         fun leaf member => valid leaf (List.mem_append_right _ member))
+  | .namedSuffices level label formula justification rest, s, valid =>
+    valid_of_namedSuffices
+      (valid_of_leaves justification (namedAssuming s level label formula)
+        fun leaf member => valid leaf (List.mem_append_left _ member))
+      (valid_of_leaves rest (asserting s formula)
+        fun leaf member => valid leaf (List.mem_append_right _ member))
 
 theorem valid_of_scoped {policy : Policy.{u}} :
     ∀ (tree : Tree) (s : Statement), (∀ leaf ∈ tree.scoped s, leaf.Valid policy) →
@@ -393,6 +414,12 @@ theorem valid_of_scoped {policy : Policy.{u}} :
       (valid_of_scoped justification (sequencing s level label fact)
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_scoped rest (namedHaving s level label fact)
+        fun leaf member => valid leaf (List.mem_append_right _ member))
+  | .namedSuffices level label formula justification rest, s, valid =>
+    valid_of_namedSuffices
+      (valid_of_scoped justification (namedAssuming s level label formula)
+        fun leaf member => valid leaf (List.mem_append_left _ member))
+      (valid_of_scoped rest (asserting s formula)
         fun leaf member => valid leaf (List.mem_append_right _ member))
 
 end Silmaril.Proofs.Logic.Temporal.TLA.Smt.Integer.Steps

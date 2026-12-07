@@ -347,8 +347,8 @@ The controls are all kernel-checked:
 
 Limits: the seam handles one `BY ONLY` leaf of a named `ASSUME … PROVE` theorem.
 It covers no `USE`/`HIDE` and no proof steps (labelled assertion steps are certified through
-the shared front end, [below](#lowering-profiles-of-the-shared-front-end), as is an unnamed
-`SUFFICES F`, an unnamed `SUFFICES ASSUME H PROVE F`, a named `CASE` and a named or unnamed
+the shared front end, [below](#lowering-profiles-of-the-shared-front-end), as is a named or
+unnamed `SUFFICES F`, an unnamed `SUFFICES ASSUME H PROVE F`, a named `CASE` and a named or unnamed
 `HAVE`), other `SUFFICES` forms, unnamed `CASE`, `DEF` or
 definitions in scope. The scoping rules are shared (next section), and the same leaf can
 also be resolved by `ProofFrontEnd` itself under the integer lowering profile
@@ -560,8 +560,9 @@ lake build --wfail +Silmaril.ProofFormats.TLA.Integer.Steps.Audits
 drops it. The rest of the block proves `F` from the scope before the step, where `F` is not a
 fact. `ProfiledProof.sufficesFormula` holds the lowered `F`, the justification and the rest.
 
-Only this form is added. A named `SUFFICES` is still refused by the projection
-(`unsupportedSuffices`), because the profile does not model what its name denotes later (§7.6.2).
+Only this form was added at first. A named `SUFFICES F` was added later, after an audit of
+what its name denotes ([below](#named-suffices)); every other named `SUFFICES` is still refused
+by the projection (`unsupportedSuffices`).
 `SUFFICES ASSUME NEW` declares a constant, so it stays `unsupportedStep`.
 `SUFFICES ASSUME H PROVE F`, which makes `H` a fact of the rest of the block, was added later
 (see the sequent section below).
@@ -614,8 +615,8 @@ The controls are:
 - **Bad justification or continuation.** An `OMITTED`, `OBVIOUS` or missing justification,
   and an `OMITTED` or `OBVIOUS` `QED`, are refused (`Error.status`).
 - **Scope and leakage.**
-  - Citing `<1>1` in the justification gives `stepNotInScope`, and a named `SUFFICES` gives
-    `unsupportedSuffices`.
+  - Citing `<1>1` in the justification gives `stepNotInScope`, and so does citing the name of a
+    named `SUFFICES F` at `QED`.
   - A step of the justification's proof is out of scope at `QED`.
   - A `USE` inside the justification does not reach `QED`, while one in the block does.
   - A nested `SUFFICES` assertion is a fact of its own justification only.
@@ -628,6 +629,7 @@ The controls are:
 lake build --wfail +Silmaril.ProofFormats.TLA.Integer.Suffices.Audits
 ```
 
+<a id="plain-suffices"></a>
 **Plain `BY` in a `SUFFICES` justification.** In the justification of an unnamed
 `SUFFICES F`, `F` is usable unless `ONLY` (TLA+2 §7.4.4; tlapm `use_assertion ~suffices:true`
 in `Proof.Gen`). Plain `BY f₁, …, fₙ` there uses `F` without naming it, and
@@ -705,7 +707,8 @@ The controls are:
   - `OMITTED` and missing `QED`s.
 - **Other forms.** The front end refuses these:
   - `DEF` (`definitionNotInScope`; the profile admits no definitions);
-  - a named `SUFFICES` (`unsupportedSuffices`);
+  - a named `SUFFICES ASSUME … PROVE` (`unsupportedSuffices`); a named `SUFFICES F` is
+    resolved, and `LeafPolicy.sufficient` refuses its plain justification (`Error.status`);
   - `SUFFICES ASSUME NEW … PROVE` (`unsupportedStep`);
   - a boxed `SUFFICES [](…)` (`actionOrTemporal`).
 
@@ -1307,15 +1310,115 @@ lake build --wfail +Silmaril.ProofFormats.TLA.Integer.ExactHave.Audits
 python3 -I tests/semantics/tla-have-scope/check.py --tlapm-archive PATH
 ```
 
+<a id="named-suffices"></a>
+**Named `<n>l. SUFFICES F`.** The integer client reads a named `SUFFICES F` for a formula `F`.
+It does not read a named `SUFFICES ASSUME … PROVE` or `NEW`.
+
+- **Reference audit** (pinned tlapm `290e5f01`, `-N --printallobs` and the backends; TLA+2
+  §§7.4.4, 7.6.2).
+  - *Justification* (the step's proof, whose goal is the current goal `G`): `F` is visible as
+    for an unnamed step. Plain `BY` uses it uncited, and `ONLY` drops it. There `<n>l` denotes
+    `F` itself, not the reduction sequent: `BY ONLY <n>l` proves `F`. A proof nested in the
+    justification sees `F` and can cite `<n>l`. `USE <n>l` adds a copy of the same fact, which
+    `ONLY` drops.
+  - *Continuation* (the rest of the block, whose goal is `F`): `<n>l` denotes the assumptions
+    of `F`, of which there are none. tlapm expands it to `TRUE`, so `QED BY ONLY <n>l` does not
+    prove `F`. `F` is not a fact there.
+  - *Later scope*: outside the block, tlapm rejects `<n>l` (`Operator "<n>l" not found`).
+  - `HIDE <n>l` hides `F` after a `USE <n>l`; without one, tlapm rejects it.
+- **Supported subset.** The step's name denotes `F` in the justification and in proofs nested
+  in it, where `F` is already usable. The `TRUE` reading after the step is not modelled: the
+  name is not in scope there.
+- **Front end.** Only `prepareProofWith` projects the step
+  (`ProfiledProof.namedSufficesFormula`); `prepare` and `prepareLeafWith` still refuse it. The
+  justification is resolved exactly as the unnamed step's, with `F` as
+  `FactRef.sufficient`. The step's name cites that same fact there, through the mechanism that
+  makes a named `CASE` cite its condition (`Names.cases`). The rest of the block continues from
+  the scope before the step, without the name. So citing, `USE`ing or `HIDE`ing `<n>l` in the
+  continuation or a later block is `stepNotInScope`.
+- **LeafScope.**
+  - `Origin.namedSufficient n l` has context retention, like `Origin.sufficient`: it is
+    usable unless `ONLY`.
+  - Only `Citation.namedSufficient n l` names it (`names_namedSufficient`), so `ONLY` keeps it
+    when cited. `not_names_sufficient` still holds for the unnamed form.
+  - `LeafPolicy.namedSufficient` reads plain `BY` only in a scope with such a fact
+    (`reads_namedSufficient`). It retains no `USE`d fact (`LeafPolicy.retained` is unchanged).
+  - `mem_usableFacts_plain` and `mem_usableFacts_using` add the named assertion to the
+    context-made-usable facts. That is the only fact they add.
+- **Cut.** `Steps.Tree.namedSuffices` is the unnamed `SUFFICES F` cut with `F` tagged
+  `Origin.namedSufficient n l` in the justification (`Steps.namedAssuming`). The obligations
+  are the same (`namedAssuming_obligation`), and `Statement.valid_of_namedSuffices` is
+  `valid_of_suffices`. `F` is never assumed: the rest of the block must prove it.
+- **Adapter.** `citationIn` reads a cited `FactRef.sufficient` only where the scope's fact has
+  origin `namedSufficient`, so the unnamed form's assertion stays uncitable. `BY ONLY` leaves
+  are read under every policy. Plain `BY` in the justification needs
+  `LeafPolicy.namedSufficient`; compose it with `LeafPolicy.sufficient` to read both forms.
+
+[The example](../../Silmaril/ProofFormats/TLA/Integer/NamedSuffices/Examples.lean) proves
+`ScopedGap.Gap` with:
+
+```
+<1>s. SUFFICES x + 1 <= y \/ flag
+  BY ONLY <1>s, Gap!Upper, Width, Small
+<1> QED BY ONLY Gap!Lower
+```
+
+- **Certified.**
+  - The cited proof (`cited_gap`, default policy) and its plain variant
+    `BY Gap!Upper, Width, Small` (`plain_gap`, under `LeafPolicy.namedSufficient`) have
+    exactly the obligations of [the plain-`BY` example](#plain-suffices)
+    (`cited_obligations`, `plain_obligations`), whose evidence is transferred.
+  - The justification cites `Citation.namedSufficient 1 "s"`, and its last usable fact is `F`
+    with that origin (`cited_usable`).
+  - A step nested in the justification that cites `<1>s` has the same obligation.
+- **Without the fact.** These leaves have the `absent` obligation, which `d = 1, x = y = 0,
+  flag = FALSE` refutes in Lean:
+  - `BY ONLY Gap!Upper, Width, Small` (`only_invalid`);
+  - `USE <1>s` followed by that `BY ONLY` (`usedOnly_invalid`).
+
+  `USE <1>s` followed by plain `BY` gives the plain obligations.
+- **Refused, not weakened.**
+  - `stepNotInScope`:
+    - `<1>s` cited or `USE`d in the continuation;
+    - `<1>s` cited by a later step;
+    - `<2>s` cited after its block.
+  - `Error.status`: a plain `<1> QED`, which has no `SUFFICES` assertion in scope.
+  - `Error.status`: the plain justification under `byOnly` and under `sufficient`.
+  - `Error.selection`: `HIDE <1>s` in the justification, with or without a `USE`. The front end
+    drops `F`, but the plain selection keeps it.
+  - `unsupportedSuffices`: a named `SUFFICES ASSUME … PROVE`.
+  - `duplicateStepLabel`: a reused label.
+- **Reference comparison.** `tests/semantics/tla-suffices-scope/check.py` runs the pinned
+  tlapm on mirrors of 16 sources.
+  - **Mirror.** The theorem's hypotheses become named module assumptions over constants. As
+    in the client, they are then used only when cited, so tlapm's visible facts are exactly
+    the client's. `Types` stands for the declaration domains.
+  - **Visible facts.** It compares them for the cited, plain, `USE`d, nested, `ONLY`,
+    `USE`+`ONLY`, `USE`+`HIDE`, plain-`QED` and continuation-citation sources.
+  - **Backends.** They prove the cited and plain proofs, and do not prove the `ONLY` leaf.
+    They expand `<1>s` to `F` in the justification (where `BY ONLY <1>s` proves `F`) and to
+    `TRUE` in the continuation (where `BY ONLY <1>s` does not).
+  - **Rejected sources.** tlapm rejects the later citation of `<2>s` and the `HIDE` without
+    `USE`.
+
+  All 16 agree. Changing one expected set, or the expected expansion, makes the script fail.
+
+```sh
+lake build --wfail +Silmaril.ProofFormats.TLA.Integer.PlainSuffices.Audits
+python3 -I tests/semantics/tla-suffices-scope/check.py --tlapm-archive PATH
+```
+
 **What is still open.** The profile supplies an import map, a lowering signature and
 theorem-level `NEW` domains for one theorem. The integer client certifies leaves, labelled
-assertion steps, unnamed `SUFFICES F` steps, unnamed `SUFFICES ASSUME H PROVE F` steps
+assertion steps, named and unnamed `SUFFICES F` steps, unnamed `SUFFICES ASSUME H PROVE F` steps
 with one decided assumption, named `CASE P` steps with a decided condition, unnamed
 `HAVE F` steps on a goal `H => G` with a decided `H` (or, opt-in, with a decided `F`, by the
 exact obligation) and named `HAVE F` steps on such a goal with a decided `F`. These remain:
 
 - **Proof forms.** Plain `BY` outside a `SUFFICES` justification or continuation or the rest
-  of a `HAVE` block, `OBVIOUS`, named `SUFFICES`, `SUFFICES ASSUME … PROVE` with `NEW`,
+  of a `HAVE` block, `OBVIOUS`, a named `SUFFICES ASSUME … PROVE`, the name of a named
+  `SUFFICES F` after the step (tlapm: `TRUE`), plain `BY` in a named `SUFFICES F` justification
+  under a policy that does not name `Origin.namedSufficient`, `SUFFICES ASSUME … PROVE` with `NEW`,
   labels, boxes or several assumptions, an undecided assumption, `CASE` condition or `HAVE`
   antecedent, an undecided named `HAVE` formula, plain `BY` in a named `HAVE` continuation
   under a policy that does not name `Origin.namedHad` (`LeafPolicy.namedHad`, alone or composed
@@ -1324,7 +1427,7 @@ exact obligation) and named `HAVE F` steps on such a goal with a decided `F`. Th
   `resolveProof` takes a `noPrimitives` goal
   lowering, and each of these steps needs a backend rule with its own soundness proof (cut,
   case split, fresh constant). Six cuts are implemented: a labelled assertion, an
-  unnamed `SUFFICES F`, an unnamed `SUFFICES ASSUME H PROVE F`, a named `CASE P`, an
+  unnamed or named `SUFFICES F` (one cut), an unnamed `SUFFICES ASSUME H PROVE F`, a named `CASE P`, an
   unnamed `HAVE F` and a named or exact unnamed `HAVE F`, which reuse the `SUFFICES ASSUME` cut
   (`Steps.Tree.valid_of_leaves`). `TAKE`, `PICK` and
   `SUFFICES ASSUME NEW` also declare constants inside the proof, which `prepareTheoremWith`
