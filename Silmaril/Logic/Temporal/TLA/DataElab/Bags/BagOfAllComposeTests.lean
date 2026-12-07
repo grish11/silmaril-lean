@@ -15,9 +15,10 @@ public meta import Lean
 
 /-! `BagOfAll` calls inside larger expressions, selected by `Bags.BagOfAll.compose`
 from the parsed `Fixtures/BagOfAllComposeSource.tla`, with their values proved
-over arbitrary fixed policies and valuations. The meta checks bind every hole
-to the pinned declaration and body, and cover the default lowering, origin,
-arity, scope and level controls. -/
+over arbitrary fixed policies and valuations, under the strict `Composite.eval`
+and under `Composite.evalSelected`, which evaluates only selected `IF` branches.
+The meta checks bind every hole to the pinned declaration and body, and cover
+the default lowering, origin, arity, scope and level controls. -/
 
 namespace Silmaril.Logic.Temporal.TLA.DataElab.BagOfAllComposeSource
 
@@ -248,6 +249,11 @@ private def stateCopies : Composite := by_elab emit "StateCopies"
 private def nonFunction : Composite := by_elab emit "NonFunction"
 private def zeroMember : Composite := by_elab emit "ZeroMember"
 private def infiniteBag : Composite := by_elab emit "InfiniteBag"
+private def ifSelected : Composite := by_elab emit "IfSelected"
+private def ifNested : Composite := by_elab emit "IfNested"
+private def ifUndefined : Composite := by_elab emit "IfUndefined"
+private def ifConditionUndefined : Composite := by_elab emit "IfConditionUndefined"
+private def ifNonBoolean : Composite := by_elab emit "IfNonBoolean"
 
 universe u
 
@@ -594,8 +600,8 @@ private theorem parsed_stateCopies : stateCopies.eval policy collection invalid 
   simp
 
 /-- Guarded failure: a non-function, a zero multiplicity and an infinite domain
-give no value, wherever the call occurs. The guard is strict: a call in a branch
-that is not taken still has to be defined. -/
+give no value, wherever the call occurs. Under `eval` the guard is strict: a
+call in a branch that is not taken still has to be defined. -/
 private theorem parsed_outside :
     nonFunction.eval policy collection invalid valuation = none ∧
     zeroMember.eval policy collection invalid valuation = none ∧
@@ -625,19 +631,160 @@ private theorem parsed_outside :
     exact BagOfAll.evalHoles_cons_of_none policy collection invalid valuation
       (Hole.value_of_nonfunction policy collection invalid valuation rfl (Value.asFunction_boolean true))
 
+/-! ### Selected-branch evaluation -/
+
+/-- A term other than `.ite` that reads only assigned slots. -/
+private theorem sel_leaf {w : Nat → Value.{u}} {assigned : List Nat} {term : BagOfAll.Expr}
+    (shape : ∀ c y n, term ≠ .ite c y n) (h : term.isWellFormed assigned = true) :
+    BagOfAll.selectBranch policy collection invalid valuation w assigned term = some (ev policy collection invalid valuation term w) :=
+  BagOfAll.selectBranch_of_wellFormed policy collection invalid valuation shape h
+
+private theorem sel_constant {w : Nat → Value.{u}} {assigned : List Nat} {b : Bool} {y n : BagOfAll.Expr} :
+    BagOfAll.selectBranch policy collection invalid valuation w assigned (.ite (.boolean b) y n) =
+      if b then BagOfAll.selectBranch policy collection invalid valuation w assigned y
+      else BagOfAll.selectBranch policy collection invalid valuation w assigned n := by
+  have leaf := sel_leaf policy collection invalid valuation (w := w) (assigned := assigned)
+    (term := .boolean b) (fun _ _ _ => nofun) rfl
+  cases b
+  · rw [BagOfAll.selectBranch_ite_ofProp policy collection invalid valuation (p := False)
+      (leaf.trans (congrArg some (Booleans.ofProp_false _).symm))]
+    simp
+  · rw [BagOfAll.selectBranch_ite_ofProp policy collection invalid valuation (p := True)
+      (leaf.trans (congrArg some (Booleans.ofProp_true _).symm))]
+    simp
+
+/-- `IF FALSE THEN BagCardinality(BagOfAll(LAMBDA n : n, TRUE)) ELSE 0` is `0`,
+and the nested `IF FALSE THEN ... ELSE IF TRUE THEN 2 ELSE CopiesIn(1, BagOfAll(LAMBDA n : n, 0))`
+is `2`: only the selected branches are evaluated. -/
+private theorem selected_constant :
+    ifStrict.evalSelected policy collection invalid valuation = some (.integer 0) ∧
+    ifNested.evalSelected policy collection invalid valuation = some (.integer 2) := by
+  constructor
+  · change BagOfAll.selectBranch policy collection invalid valuation _ _ (.ite (.boolean false) _ (.numeral 0)) = _
+    rw [sel_constant]
+    exact sel_leaf policy collection invalid valuation (fun _ _ _ => nofun) rfl
+  · change BagOfAll.selectBranch policy collection invalid valuation _ _
+      (.ite (.boolean false) _ (.ite (.boolean true) (.numeral 2) _)) = _
+    rw [sel_constant, sel_constant]
+    exact sel_leaf policy collection invalid valuation (fun _ _ _ => nofun) rfl
+
+/-- `IF BagCardinality(BagOfAll(LAMBDA n : n, B)) = 6 THEN CopiesIn(3, BagOfAll(LAMBDA n : n, B))
+ELSE BagCardinality(BagOfAll(LAMBDA n : n, TRUE))` is `3`: the condition's
+hole and the selected branch's hole are defined, the third is not. Strict
+evaluation gives no value. -/
+private theorem selected_branch :
+    ifSelected.evalSelected policy collection invalid valuation = some (.integer 3) ∧
+    ifSelected.eval policy collection invalid valuation = none := by
+  have id0 : mapOf policy collection invalid valuation (holeAt ifSelected 0) = _root_.id := by
+    funext k
+    exact ev_slot policy collection invalid valuation
+  have first := value_b policy collection invalid valuation (hole := holeAt ifSelected 0) (w := empty)
+    (ev_b policy collection invalid valuation)
+  rw [id0, bGraph_bag.bagOfAll_id] at first
+  let w0 := withWitness empty (holeAt ifSelected 0).slot (.function bGraph)
+  have second := value_b policy collection invalid valuation (hole := holeAt ifSelected 1) (w := w0)
+    (ev_b policy collection invalid valuation)
+  have id1 : mapOf policy collection invalid valuation (holeAt ifSelected 1) w0 = _root_.id := by
+    funext k
+    exact ev_slot policy collection invalid valuation
+  rw [id1, bGraph_bag.bagOfAll_id] at second
+  let w1 := withWitness w0 (holeAt ifSelected 1).slot (.function bGraph)
+  have third : (holeAt ifSelected 2).value policy collection invalid valuation w1 = none :=
+    Hole.value_of_nonfunction policy collection invalid valuation rfl (Value.asFunction_boolean true)
+  have holes : ifSelected.holes = [holeAt ifSelected 0, holeAt ifSelected 1, holeAt ifSelected 2] := rfl
+  constructor
+  · have assigned : BagOfAll.assignHoles policy collection invalid valuation empty [] ifSelected.holes =
+        (w1, [(holeAt ifSelected 1).slot, (holeAt ifSelected 0).slot]) := by
+      rw [holes, BagOfAll.assignHoles_cons_of_value policy collection invalid valuation rfl rfl first,
+        BagOfAll.assignHoles_cons_of_value policy collection invalid valuation rfl rfl second,
+        BagOfAll.assignHoles_cons_of_none policy collection invalid valuation third]
+      rfl
+    rw [Composite.evalSelected_of_assignHoles policy collection invalid valuation assigned]
+    change BagOfAll.selectBranch policy collection invalid valuation w1 _
+      (.ite (.eq false (.external bagCardinalityId 1 cardinalityAdmitted [.witness 1]) (.numeral 6))
+        (copiesTerm (.numeral 3) (.witness 3)) _) = _
+    have six : Value.bagCardinality invalid (.function bGraph) = .integer (Int.ofNat 6) :=
+      Value.bagCardinality_function invalid bGraph_cardinality
+    have condition := sel_leaf policy collection invalid valuation (w := w1)
+      (assigned := [(holeAt ifSelected 1).slot, (holeAt ifSelected 0).slot])
+      (term := .eq false (.external bagCardinalityId 1 cardinalityAdmitted [.witness 1]) (.numeral 6))
+      (fun _ _ _ => nofun) rfl
+    have holds : ev policy collection invalid valuation
+        (.eq false (.external bagCardinalityId 1 cardinalityAdmitted [.witness 1]) (.numeral 6)) w1 =
+        policy.booleans.ofProp True := by
+      change policy.booleans.ofProp (Value.bagCardinality invalid (.function bGraph) = .integer (Int.ofNat 6)) = _
+      rw [six]
+      simp
+    rw [BagOfAll.selectBranch_ite_ofProp policy collection invalid valuation (condition.trans (congrArg some holds)),
+      ite_eq_left trivial, copiesTerm]
+    have leaf := fun (term : BagOfAll.Expr) (shape : ∀ c y n, term ≠ .ite c y n)
+      (h : term.isWellFormed [(holeAt ifSelected 1).slot, (holeAt ifSelected 0).slot] = true) =>
+      sel_leaf policy collection invalid valuation (w := w1) shape h
+    rw [BagOfAll.selectBranch_ite_eval policy collection invalid valuation
+      ((leaf (.mem false (.numeral 3) (.graphDomain rfl (.witness 3)))  (fun _ _ _ => nofun) rfl).trans rfl)
+      (leaf (.index rfl (.witness 3) (.numeral 3)) (fun _ _ _ => nofun) rfl)
+      (leaf (.numeral 0) (fun _ _ _ => nofun) rfl), ← copiesTerm]
+    refine congrArg some ((ev_copies_at policy collection invalid valuation rfl).trans ?_)
+    change bGraph.copies three = _
+    rw [bGraph_bag.copies, count_three]
+    rfl
+  · refine Composite.eval_of_evalHoles_none policy collection invalid valuation ?_
+    rw [holes, BagOfAll.evalHoles_cons_of_value policy collection invalid valuation first,
+      BagOfAll.evalHoles_cons_of_value policy collection invalid valuation second]
+    exact BagOfAll.evalHoles_cons_of_none policy collection invalid valuation third
+
+/-- No value where TLC fails: the selected branch or the condition reads a hole
+outside the guarded domain, or the condition is not a Boolean. There strict
+evaluation gives the `Booleans` policy value. -/
+private theorem selected_none :
+    ifUndefined.evalSelected policy collection invalid valuation = none ∧
+    ifConditionUndefined.evalSelected policy collection invalid valuation = none ∧
+    ifNonBoolean.evalSelected policy collection invalid valuation = none ∧
+    (ifNonBoolean.eval policy collection invalid valuation).isSome := by
+  have undefined (composite : Composite) (holes : composite.holes = [holeAt composite 0])
+      (bag : ev policy collection invalid valuation (holeAt composite 0).bag empty = .boolean true) :
+      BagOfAll.assignHoles policy collection invalid valuation empty [] composite.holes = (empty, []) := by
+    rw [holes, BagOfAll.assignHoles_cons_of_none policy collection invalid valuation
+      (Hole.value_of_nonfunction policy collection invalid valuation bag (Value.asFunction_boolean true))]
+    rfl
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [Composite.evalSelected_of_assignHoles policy collection invalid valuation (undefined ifUndefined rfl rfl)]
+    change BagOfAll.selectBranch policy collection invalid valuation _ _ (.ite (.boolean true) _ _) = _
+    rw [sel_constant]
+    exact BagOfAll.selectBranch_of_not_wellFormed policy collection invalid valuation (fun _ _ _ => nofun) rfl
+  · rw [Composite.evalSelected_of_assignHoles policy collection invalid valuation
+      (undefined ifConditionUndefined rfl rfl)]
+    change BagOfAll.selectBranch policy collection invalid valuation _ _ (.ite (.eq false _ _) _ _) = _
+    exact BagOfAll.selectBranch_ite_of_none policy collection invalid valuation
+      (BagOfAll.selectBranch_of_not_wellFormed policy collection invalid valuation (fun _ _ _ => nofun) rfl)
+  · change BagOfAll.selectBranch policy collection invalid valuation _ _ (.ite (.numeral 1) _ _) = _
+    refine BagOfAll.selectBranch_ite_of_not_boolean policy collection invalid valuation
+      (sel_leaf policy collection invalid valuation (fun _ _ _ => nofun) rfl) ?_
+    change ¬ policy.booleans.IsBoolean (Value.integer (Int.ofNat 1))
+    simp [Booleans.IsBoolean, Tagged.Policy.booleans, Value.integer_ne_boolean]
+  · rw [Composite.eval_of_nil policy collection invalid valuation rfl]
+    rfl
+
 open Lean in
 run_cmd do
   let declarations := [``root_agrees, ``parsed_copies, ``parsed_cardinality, ``parsed_nest,
     ``parsed_nestMap, ``parsed_capture, ``parsed_ifDefined, ``parsed_stateCopies, ``parsed_outside,
+    ``selected_constant, ``selected_branch, ``selected_none,
     ``Bags.BagOfAll.markerSignature_standardId, ``Bags.BagOfAll.Hole.value_of_bag,
     ``Bags.BagOfAll.Hole.value_of_not_bag, ``Bags.BagOfAll.Hole.value_of_nonfunction,
     ``Bags.BagOfAll.evalHoles_cons_of_value, ``Bags.BagOfAll.evalHoles_cons_of_none,
     ``Bags.BagOfAll.Composite.eval_of_evalHoles, ``Bags.BagOfAll.Composite.eval_of_evalHoles_none,
-    ``Bags.BagOfAll.Composite.eval_of_nil]
+    ``Bags.BagOfAll.Composite.eval_of_nil, ``Bags.BagOfAll.assignHoles_nil,
+    ``Bags.BagOfAll.assignHoles_cons_of_value, ``Bags.BagOfAll.assignHoles_cons_of_none,
+    ``Bags.BagOfAll.assignHoles_of_evalHoles, ``Bags.BagOfAll.selectBranch_ite_ofProp,
+    ``Bags.BagOfAll.selectBranch_ite_of_not_boolean, ``Bags.BagOfAll.selectBranch_ite_of_none,
+    ``Bags.BagOfAll.selectBranch_of_wellFormed, ``Bags.BagOfAll.selectBranch_of_not_wellFormed,
+    ``Bags.BagOfAll.selectBranch_sound, ``Bags.BagOfAll.selectBranch_ite_eval,
+    ``Bags.BagOfAll.Composite.evalSelected_of_assignHoles, ``Bags.BagOfAll.Composite.evalSelected_eq_of_eval]
   for name in declarations do
     let axioms ← collectAxioms name
     unless axioms.all (· ∈ [``propext, ``Classical.choice, ``Quot.sound]) do
       throwError "unexpected axioms for {name}: {axioms}"
-  logInfo "Composed BagOfAll equations, hole laws and transitive axiom audit passed"
+  logInfo "Composed BagOfAll equations, hole and selected-branch laws and transitive axiom audit passed"
 
 end Silmaril.Logic.Temporal.TLA.DataElab.BagOfAllComposeSource

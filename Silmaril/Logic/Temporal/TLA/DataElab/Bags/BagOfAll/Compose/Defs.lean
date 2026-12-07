@@ -31,7 +31,9 @@ but no binder of the enclosing expression: an operand or actual that depends on
 a bound variable fails with `boundOperand`. `Composite.eval` evaluates the
 holes in order with `Value.bagOfAll`, and gives `none` as soon as one operand
 is outside the guarded domain, a bag with a finite domain. This guard is
-strict: a hole in an `IF` branch that is not taken still has to be defined. No
+strict: a hole in an `IF` branch that is not taken still has to be defined.
+`Composite.evalSelected` guards per branch of the result's outer `IF` chain
+instead: it evaluates a condition, then only the branch it selects. No
 off-domain call is replaced by a policy value. -/
 
 namespace Silmaril.Logic.Temporal.TLA.DataElab.Bags.BagOfAll
@@ -243,6 +245,49 @@ noncomputable def evalHoles : (Nat → Value.{u}) → List Hole → Option (Nat 
 noncomputable def Composite.eval (composite : Composite) : Option Value.{u} :=
   (evalHoles policy collection invalid valuation (fun _ => .set .empty) composite.holes).map
     (evalExpr policy collection invalid valuation composite.result)
+
+/-! ### Selected-branch evaluation
+
+`Composite.eval` needs every hole. `Composite.evalSelected` evaluates the
+outer `IF` chain of the result as TLA+ and TLC read it: the condition first,
+then only the branch it selects. Every hole is still extracted and scope
+checked by `compose`; only the guard is per branch. -/
+
+/-- Assign, in order, every hole whose operand and actual read only assigned
+slots and whose operand is in the guarded domain. Any other hole is left
+unassigned, and so is every later hole that reads it. The list names the
+assigned slots, latest first. -/
+noncomputable def assignHoles : (Nat → Value.{u}) → List Nat → List Hole → (Nat → Value.{u}) × List Nat
+  | witnesses, assigned, [] => (witnesses, assigned)
+  | witnesses, assigned, hole :: rest =>
+    if hole.bag.isWellFormed assigned && hole.map.isWellFormed (hole.slot :: assigned) then
+      match hole.value policy collection invalid valuation witnesses with
+      | some value => assignHoles (withWitness witnesses hole.slot value) (hole.slot :: assigned) rest
+      | none => assignHoles witnesses assigned rest
+    else assignHoles witnesses assigned rest
+
+open Classical in
+/-- The value of a term whose outer `IF`s select their branch first. At an
+`.ite`, the condition is evaluated this way and must be a Boolean; then only
+the selected branch is. Any other term has its value when it reads only
+assigned slots, and `none` otherwise. -/
+noncomputable def selectBranch (witnesses : Nat → Value.{u}) (assigned : List Nat) : Expr → Option Value.{u}
+  | .ite condition yes no =>
+    (selectBranch witnesses assigned condition).bind fun value =>
+      if policy.booleans.IsBoolean value then
+        if policy.booleans.holds value then selectBranch witnesses assigned yes
+        else selectBranch witnesses assigned no
+      else none
+  | term => if term.isWellFormed assigned then some (evalExpr policy collection invalid valuation term witnesses)
+    else none
+
+/-- The expression's value when the conditions of its outer `IF` chain and the
+selected branch are defined, and `none` otherwise. A hole that only a branch
+not taken reads may be outside the guarded domain. -/
+noncomputable def Composite.evalSelected (composite : Composite) : Option Value.{u} :=
+  let (witnesses, assigned) := assignHoles policy collection invalid valuation (fun _ => .set .empty) []
+    composite.holes
+  selectBranch policy collection invalid valuation witnesses assigned composite.result
 
 end
 
