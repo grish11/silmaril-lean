@@ -10,7 +10,8 @@ public meta import Lean
 
 The counterpart of `Fairness.Quote` for `Safe /\ F₁ /\ … /\ Fₙ`: quote a
 `FairClausesInput` and a compiled left-nested chain as closed terms, reusing
-the safety and fairness quoters. Anything outside that shape is an
+the safety and fairness quoters, and the bulleted list `/\ Safe /\ F₁ … /\ Fₙ`
+as a compiled conjunction list. Anything outside these shapes is an
 elaboration error, not a quotation. -/
 
 public meta section
@@ -44,5 +45,22 @@ def quoteFairClausesForm : Nat → DataElab.Temporal.Form signature → TermElab
       node ``DataElab.Temporal.Form.fairness #[quoteFairness kind, ← quotePredicate p,
         ← quoteObservation observation]]
   | _, _ => throwError "compiled form outside the certified fairness-clause shape"
+
+/-- Quote a compiled conjunction list whose first item is the certified form
+of `Safe`, followed by exactly `count` fairness clauses. -/
+def quoteFairBulletsForm (count : Nat) : DataElab.Temporal.Form signature → TermElabM Lean.Expr
+  | .junction .conjunction (safe :: items) => do
+    unless items.length = count do throwError "compiled list has {items.length} clauses, not {count}"
+    let clauses : List Lean.Expr ← items.mapM fun item => do
+      let .fairness kind p observation := item
+        | throwError "compiled list item outside the certified fairness-clause shape"
+      return node ``DataElab.Temporal.Form.fairness #[quoteFairness kind, ← quotePredicate p,
+        ← quoteObservation observation]
+    let safe ← quoteForm safe
+    let form := mkApp2 (mkConst ``DataElab.Temporal.Form) (mkConst ``noPrimitives) (mkConst ``Fragment.core)
+    let list := (safe :: clauses).foldr (fun item rest => mkApp3 (mkConst ``List.cons [0]) form item rest)
+      (mkApp (mkConst ``List.nil [0]) form)
+    return node ``DataElab.Temporal.Form.junction #[mkConst ``Surface.Junction.conjunction, list]
+  | _ => throwError "compiled form outside the certified bulleted fairness-clause shape"
 
 end Silmaril.Logic.Temporal.TLA.PassReference.Quote

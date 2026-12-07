@@ -86,6 +86,10 @@ partial def quoteSurface : Surface.Expr → TermElabM Lean.Expr
   | .tuple items => do
     let items ← items.mapM quoteSurface
     return surface `Expr.tuple #[← Meta.mkListLit (mkConst ``Surface.Expr) items]
+  | .junction .conjunction items => do
+    let items ← items.mapM quoteSurface
+    return surface `Expr.junction #[surface `Junction.conjunction #[],
+      ← Meta.mkListLit (mkConst ``Surface.Expr) items]
   | expr => throwError "parsed expression outside the certified shapes: {reprStr expr}"
 
 def quoteInput (input : Input) : TermElabM Lean.Expr := do

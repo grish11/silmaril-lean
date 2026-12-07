@@ -271,6 +271,23 @@ meaning through the general theorem, and `both_map_iff` relates it to
 accepts: staying at `start` fails only `WF_phase(step)`, and the bypass cycle
 fails only `SF_phase(service)`. The pinned `SHA256SUMS` and bytes are unchanged.
 
+The idiomatic bulleted layout of the same definition, also **authored** and
+not Quint output, is appended in its place in `ServiceCycleFairBullets`:
+
+```
+both ==
+  /\ safe
+  /\ WF_phase(step)
+  /\ SF_phase(service)
+```
+
+It goes through the
+[bulleted certificate](tla-pass-reference.md#bulleted-lists)
+(`PassReference.Quint.lowerFairBulletsCertified`). `bullets_formula` gives its
+meaning, a right-nested conjunction that ends in `TRUE`. `bullets_sat_iff_both`
+shows that it holds on exactly the behaviors of the infix `both`, and
+`bullets_each_clause` separates its two clauses as above.
+
 ## SQLite per-file rollback commit
 
 [SqliteFileCommit.qnt](../../tests/semantics/tla-quint/SqliteFileCommit.qnt)

@@ -210,4 +210,119 @@ theorem ofRegistry_ofFair {registry : CheckedRegistry} {id : BindingId} {input :
         subst h
         rfl
 
+/-! ## The bulleted list -/
+
+/-- Certified list items are the clauses' Core formulas, conjoined to the right
+and closed by `TRUE`, as `Form.junctionFormulaIn` reads a conjunction list. -/
+theorem certifiesItems_toFormula (input : FairClausesInput) :
+    ∀ (clauses : List FairClause) (items : List (DataElab.Temporal.Form signature)),
+      input.certifiesItems clauses items = true →
+      ∃ meanings, input.denoteClauses I.data I.booleans rigid clauses = some meanings ∧
+        DataElab.Temporal.Form.junctionFormulaIn .conjunction items I rigid (fun _ => (Operations.base (fragment := .core) I.data).enum []) id =
+          meanings.foldr (fun clause rest => .conj (clause.formula I.booleans) rest) (.state fun _ => True)
+  | [], [], _ => ⟨[], rfl, rfl⟩
+  | [], _ :: _, certified => by simp [FairClausesInput.certifiesItems] at certified
+  | _ :: _, [], certified => by simp [FairClausesInput.certifiesItems] at certified
+  | clause :: clauses, item :: items, certified => by
+    cases item <;> try (simp [FairClausesInput.certifiesItems] at certified; done)
+    case fairness kind p obs =>
+      simp only [FairClausesInput.certifiesItems, Bool.and_eq_true] at certified
+      obtain ⟨meaning, hm, hformula⟩ := certifiesClause_toFormula I rigid certified.1
+      obtain ⟨meanings, hms, hitems⟩ := certifiesItems_toFormula input clauses items certified.2
+      refine ⟨meaning :: meanings, ?_, ?_⟩
+      · rw [show clause :: clauses = [clause] ++ clauses from rfl, denoteClauses_append, hm, hms]
+        rfl
+      · show DataElab.Temporal.Form.binaryFormula .and
+          ((DataElab.Temporal.Form.fairness kind p obs).toFormula I rigid)
+          (DataElab.Temporal.Form.junctionFormulaIn .conjunction items I rigid (fun _ => (Operations.base (fragment := .core) I.data).enum []) id) = _
+        rw [hformula, hitems]
+        rfl
+
+/-- A bulleted certificate admits only a conjunction list headed by the
+certified safety form. -/
+theorem certifiesBullets_junction {input : FairClausesInput} {form : DataElab.Temporal.Form signature}
+    (h : input.certifiesBullets form = true) :
+    ∃ safe items, form = .junction .conjunction (safe :: items) ∧
+      input.safe = .declared input.safety.spec.home ∧ input.safety.certifies safe = true ∧
+      input.certifiesItems input.clauses items = true := by
+  cases form <;> try (simp [FairClausesInput.certifiesBullets] at h; done)
+  case junction kind items =>
+    cases kind <;> cases items <;> simp [FairClausesInput.certifiesBullets] at h ⊢
+    exact ⟨_, _, ⟨rfl, rfl⟩, h.1.1, h.1.2, h.2⟩
+
+theorem certifiesBullets_toFormula {input : FairClausesInput} {form : DataElab.Temporal.Form signature}
+    (certified : input.certifiesBullets form = true) :
+    ∃ init next observation clauses,
+      input.denoteParts I.data I.booleans rigid = some (init, next, observation, clauses) ∧
+      form.toFormula I rigid = fairBulletsSpec I.booleans init next observation clauses := by
+  obtain ⟨safe, items, rfl, -, hsafe, hitems⟩ := certifiesBullets_junction certified
+  obtain ⟨init, next, observation, hparts, hformula⟩ := SpecInput.certifies_toFormula I rigid hsafe
+  obtain ⟨clauses, hclauses, hjunction⟩ := certifiesItems_toFormula I rigid input _ _ hitems
+  refine ⟨init, next, observation, clauses, by simp [FairClausesInput.denoteParts, hparts, hclauses], ?_⟩
+  show DataElab.Temporal.Form.binaryFormula .and (safe.toFormula I rigid)
+    (DataElab.Temporal.Form.junctionFormulaIn .conjunction items I rigid (fun _ => (Operations.base (fragment := .core) I.data).enum []) id) = _
+  rw [hformula, hjunction]
+  rfl
+
+theorem bullets_toFormula_eq {registry : CheckedRegistry} {id : BindingId}
+    (certified : CertifiedFairBullets registry signature id) :
+    ∃ init next observation clauses,
+      certified.input.denoteParts I.data I.booleans rigid = some (init, next, observation, clauses) ∧
+      denoteFairBullets I.data I.booleans rigid registry id =
+        some (fairBulletsSpec I.booleans init next observation clauses) ∧
+      certified.formula.toFormula I rigid = fairBulletsSpec I.booleans init next observation clauses := by
+  obtain ⟨init, next, observation, clauses, hparts, heq⟩ := certifiesBullets_toFormula I rigid certified.certified
+  refine ⟨init, next, observation, clauses, hparts, ?_, heq⟩
+  simp [denoteFairBullets, certified.selected, FairClausesInput.denoteBullets, hparts]
+
+theorem fairBulletsItems_sat_iff (B : Booleans V) (σ : Behavior (BindingId → V)) :
+    ∀ clauses : List (FairMeaning V),
+      (clauses.foldr (fun clause rest => .conj (clause.formula B) rest)
+          (Formula.state fun (_ : BindingId → V) => True)).Sat σ ↔
+        ∀ clause ∈ clauses, (clause.formula B).Sat σ
+  | [] => by simp [Formula.Sat, Formula.Holds]
+  | clause :: rest => by
+    have := fairBulletsItems_sat_iff B σ rest
+    simp only [List.foldr_cons, List.mem_cons, forall_eq_or_imp]
+    exact ⟨fun ⟨c, r⟩ => ⟨c, this.mp r⟩, fun ⟨c, r⟩ => ⟨c, this.mpr r⟩⟩
+
+theorem fairBulletsConj_sat_iff (B : Booleans V) (base : Formula (BindingId → V))
+    (clauses : List (FairMeaning V)) (σ : Behavior (BindingId → V)) :
+    (fairBulletsConj B base clauses).Sat σ ↔ base.Sat σ ∧ ∀ clause ∈ clauses, (clause.formula B).Sat σ :=
+  and_congr_right' (fairBulletsItems_sat_iff B σ clauses)
+
+/-- The bulleted conjunction and the infix chain of the same parts hold on the
+same behaviors. -/
+theorem fairBulletsConj_sat_iff_fairClausesConj (B : Booleans V) (base : Formula (BindingId → V))
+    (clauses : List (FairMeaning V)) (σ : Behavior (BindingId → V)) :
+    (fairBulletsConj B base clauses).Sat σ ↔ (fairClausesConj B base clauses).Sat σ := by
+  rw [fairBulletsConj_sat_iff, fairClausesConj_sat_iff]
+
+theorem bullets_sat_iff {registry : CheckedRegistry} {id : BindingId}
+    (certified : CertifiedFairBullets registry signature id) (σ : Behavior (BindingId → V)) :
+    ∃ init next observation clauses,
+      certified.input.denoteParts I.data I.booleans rigid = some (init, next, observation, clauses) ∧
+      ((certified.formula.toFormula I rigid).Sat σ ↔
+        (safety I.booleans init next observation).Sat σ ∧
+          ∀ clause ∈ clauses,
+            (fairPremise clause.kind fun j => fairEnabled I.booleans clause.action clause.observation (σ j)) →
+              ∀ i, ∃ j, i ≤ j ∧ fairStep I.booleans clause.action clause.observation (σ j) (σ (j + 1))) := by
+  obtain ⟨init, next, observation, clauses, parts, _, equal⟩ := bullets_toFormula_eq I rigid certified
+  refine ⟨init, next, observation, clauses, parts, ?_⟩
+  rw [equal, fairBulletsSpec, fairBulletsConj_sat_iff_fairClausesConj, ← fairClausesSpec]
+  exact fairClausesSpec_sat_iff _ _ _ _ _ σ
+
+/-- A certified bulleted formula and a certified infix chain whose inputs have
+the same reference parts hold on the same behaviors. -/
+theorem bullets_sat_iff_clauses {registry registry' : CheckedRegistry} {id id' : BindingId}
+    (bullets : CertifiedFairBullets registry signature id) (chain : CertifiedFairClauses registry' signature id')
+    (same : bullets.input.denoteParts I.data I.booleans rigid = chain.input.denoteParts I.data I.booleans rigid)
+    (σ : Behavior (BindingId → V)) :
+    (bullets.formula.toFormula I rigid).Sat σ ↔ (chain.formula.toFormula I rigid).Sat σ := by
+  obtain ⟨init, next, observation, clauses, parts, -, equal⟩ := bullets_toFormula_eq I rigid bullets
+  obtain ⟨init', next', observation', clauses', parts', -, equal'⟩ := toFormula_eq I rigid chain
+  rw [parts, parts'] at same
+  cases same
+  rw [equal, equal', fairBulletsSpec, fairBulletsConj_sat_iff_fairClausesConj, ← fairClausesSpec]
+
 end Silmaril.Proofs.Logic.Temporal.TLA.PassReference.FairClauses
