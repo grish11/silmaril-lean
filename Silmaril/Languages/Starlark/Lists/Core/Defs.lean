@@ -521,6 +521,7 @@ inductive Error where
   | indexRange (index : Int) (length : Nat)
   | stringIndexOverflow (index : Int)
   | bytesIndexOverflow (index : Int)
+  | bytesIndexRange (original : Int) (length : Nat)
   | listPopIndexOverflow (index : Int)
   | listInsertIndexOverflow (index : Int)
   | listIndexBoundType (start : Bool) (value : Value)
@@ -1142,9 +1143,11 @@ def readStringIndex (bytes : Array UInt8) (index : Value) : Except Error Value :
   let offset ← normalizeStringIndex bytes.size index
   pure (Value.ofStringBytes #[bytes[offset.val]'(offset.isLt)])
 
-/-- Index conversion uses a receiver-specific overflow diagnostic. -/
+/-- Only binary index reads attach the bytes receiver kind. Bounds retain
+both the signed original index (not the offset) and the reached byte count. -/
 def binaryIndexError : Error → Error
   | .stringIndexOverflow index => .bytesIndexOverflow index
+  | .indexRange original length => .bytesIndexRange original length
   | error => error
 
 def readBytesIndex (bytes : Array UInt8) (index : Value) : Except Error Value := do
