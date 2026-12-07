@@ -62,6 +62,7 @@ inductive Diagnostic where
   | tupleInScalar
   | expectedTemporal (name : Ident)
   | primeOfAction
+  | actionArgument (name : Ident)
   | requiresImport (operator : String) (library : StandardModule)
   | unsupportedOperator (spelling : String)
   | unsupportedExpression (form : String)
@@ -298,11 +299,38 @@ private def CheckedValue.weaken (sort : Scalar) : CheckedValue Γ → CheckedVal
   | .tuple value => .tuple (value.weakenRigid sort)
   | .temporal value => .temporal (value.weakenRigid sort)
 
-private structure Binding (Γ : Scope) where
-  isOperator : Bool
-  value : CheckedValue Γ
+/-- `Γ` under further rigid binders of `sorts`, outermost first. -/
+private def extendRigid (Γ : Scope) : List Scalar → Scope
+  | [] => Γ
+  | sort :: rest => extendRigid (Γ.bindRigid sort) rest
+
+/-- A first-order operator with `arity` scalar parameters. `apply ext actuals`
+elaborates its body under `ext` further rigid binders, in the scope of its
+definition with each parameter bound to the meaning of its actual. No syntax is
+substituted, so names in the body cannot be captured by binders at the call. -/
+private structure FirstOrder (Γ : Scope) where
+  arity : Nat
+  apply : (ext : List Scalar) → List (ScalarExpr (extendRigid Γ ext)) →
+    Except Diagnostic (CheckedValue (extendRigid Γ ext))
+
+private def FirstOrder.weaken (sort : Scalar) (operator : FirstOrder Γ) :
+    FirstOrder (Γ.bindRigid sort) :=
+  ⟨operator.arity, fun ext => operator.apply (sort :: ext)⟩
+
+/-- Variables, rigid names and parameters are values. Nullary definitions are
+operator values. Parameterized definitions are first-order operators. -/
+private inductive Binding (Γ : Scope) where
+  | value (isOperator : Bool) (value : CheckedValue Γ)
+  | firstOrder (operator : FirstOrder Γ)
+
+private def Binding.weaken (sort : Scalar) : Binding Γ → Binding (Γ.bindRigid sort)
+  | .value isOperator checked => .value isOperator (checked.weaken sort)
+  | .firstOrder operator => .firstOrder (operator.weaken sort)
 
 private abbrev Locals (Γ : Scope) := List (Ident × Binding Γ)
+
+private def weakenLocals (sort : Scalar) (locals : Locals Γ) : Locals (Γ.bindRigid sort) :=
+  locals.map fun (key, binding) => (key, binding.weaken sort)
 
 private def ensureFresh (imports : Imports) (locals : Locals Γ) (name : Ident) :
     Except Diagnostic Unit := do
@@ -310,17 +338,32 @@ private def ensureFresh (imports : Imports) (locals : Locals Γ) (name : Ident) 
       (locals.lookup name).isSome then
     throw (.conflictingName name)
 
-private def resolveName (imports : Imports) (locals : Locals Γ) (name : Ident) (argc : Nat) :
-    Except Diagnostic (CheckedValue Γ) := do
+/-- A resolved reference: a value, or a first-order operator awaiting its actuals. -/
+private inductive Resolved (Γ : Scope) where
+  | value (value : CheckedValue Γ)
+  | call (operator : FirstOrder Γ)
+
+/-- Resolve a name and check its arity, before any actual is elaborated. -/
+private def resolveHead (imports : Imports) (locals : Locals Γ) (name : Ident) (argc : Nat) :
+    Except Diagnostic (Resolved Γ) := do
   let value ← match locals.lookup name with
-    | some binding => pure binding.value
+    | some (.value _ value) => pure value
+    | some (.firstOrder operator) =>
+      if argc != operator.arity then throw (.arityMismatch name operator.arity argc)
+      return .call operator
     | none => match name with
       | "TRUE" => pure (.scalar ⟨.bool, Checked.literal .bool true⟩)
       | "FALSE" => pure (.scalar ⟨.bool, Checked.literal .bool false⟩)
       | _ => if knownUnsupportedName imports name then throw (.nameOutsideFragment name)
              else throw (.unknownName name)
   if argc != 0 then throw (.arityMismatch name 0 argc)
-  return value
+  return .value value
+
+/-- Apply a first-order operator at the scope of the call. Errors in its body
+carry the operator's name. -/
+private def FirstOrder.call (operator : FirstOrder Γ) (name : Ident) (actuals : List (ScalarExpr Γ)) :
+    Except Diagnostic (CheckedValue Γ) :=
+  (operator.apply [] actuals).mapError (.inDefinition name)
 
 private def setElement (imports : Imports) : Expr → Except Diagnostic ((sort : Scalar) × Value sort)
   | .literal (.natural n) => pure ⟨.int, Int.ofNat n⟩
@@ -333,16 +376,17 @@ private def setElement (imports : Imports) : Expr → Except Diagnostic ((sort :
 
 private def bindRigid (locals : Locals Γ) (name : Ident) (sort : Scalar) : Locals (Γ.bindRigid sort) :=
   let value := Kernel.Term.rigid (a := sort) (Γ.rigid.fresh sort)
-  (name, ⟨false, .scalar ⟨sort, .state (Meaning.ofTerm sort value)⟩⟩) ::
-    locals.map fun (key, binding) =>
-      (key, ⟨binding.isOperator, binding.value.weaken sort⟩)
+  (name, .value false (.scalar ⟨sort, .state (Meaning.ofTerm sort value)⟩)) :: weakenLocals sort locals
 
 mutual
 
 private def elabExpr {Γ : Scope} (imports : Imports) (expr : Expr) (locals : Locals Γ) :
     Except Diagnostic (ScalarExpr Γ) := do
   match expr with
-  | .ref (.operator (.ident name)) args [] => (← resolveName imports locals name args.length).asScalar
+  | .ref (.operator (.ident name)) args [] =>
+    match ← resolveHead imports locals name args.length with
+    | .value value => value.asScalar
+    | .call operator => (← operator.call name (← elabActuals imports name args locals)).asScalar
   | .ref .. => throw (.unsupportedExpression "qualified, symbolic or proof reference")
   | .literal (.natural n) => pure ⟨.int, Checked.literal .int (Int.ofNat n)⟩
   | .prefix .minus arg =>
@@ -390,7 +434,28 @@ private def elabJunction {Γ : Scope} (imports : Imports) (kind : Surface.Juncti
     | .disjunction => p.combine (a := .bool) (b := .bool) Kernel.Predicate.or q
 termination_by structural items
 
+/-- Actuals of a first-order call: scalar expressions of at most state level,
+elaborated at the call. An action-level actual is rejected, so a prime in the
+callee's body never applies to an action. -/
+private def elabActuals {Γ : Scope} (imports : Imports) (name : Ident) (args : List Surface.OpArg)
+    (locals : Locals Γ) : Except Diagnostic (List (ScalarExpr Γ)) := do
+  match args with
+  | [] => pure []
+  | .expr arg :: rest =>
+    let actual ← match ← elabExpr imports arg locals with
+      | ⟨sort, .state meaning⟩ => pure (⟨sort, .state meaning⟩ : ScalarExpr Γ)
+      | ⟨_, .action _⟩ => throw (.actionArgument name)
+    return actual :: (← elabActuals imports name rest locals)
+  | _ :: _ => throw (.unsupportedExpression "operator or LAMBDA argument")
+termination_by structural args
+
 end
+
+private def resolveName (imports : Imports) (locals : Locals Γ) (name : Ident) (args : List Surface.OpArg) :
+    Except Diagnostic (CheckedValue Γ) := do
+  match ← resolveHead imports locals name args.length with
+  | .value value => pure value
+  | .call operator => operator.call name (← elabActuals imports name args locals)
 
 private def observationComponent : ScalarExpr Γ →
     Except Diagnostic (Kernel.StateExpr Γ (Int ⊕ Bool))
@@ -410,7 +475,7 @@ private def elabObservation (imports : Imports) (expr : Expr) (locals : Locals �
   match expr with
   | .tuple items => elabTuple imports items locals
   | .ref (.operator (.ident name)) args [] =>
-    match ← resolveName imports locals name args.length with
+    match ← resolveName imports locals name args with
     | .tuple observation => pure observation
     | value => return Term.enumeration [← observationComponent (← value.asScalar)]
   | _ => return Term.enumeration [← observationComponent (← elabExpr imports expr locals)]
@@ -456,7 +521,7 @@ private def elabDefinition (imports : Imports) (expr : Expr) (locals : Locals Γ
   | .infix (.symbol "∧") left right =>
     (← elabDefinition imports left locals).conj (← elabDefinition imports right locals)
   | .junction .conjunction items => elabConjunction imports items locals
-  | .ref (.operator (.ident name)) args [] => resolveName imports locals name args.length
+  | .ref (.operator (.ident name)) args [] => resolveName imports locals name args
   | .tuple items => return .tuple (← elabTuple imports items locals)
   | _ => return .scalar (← elabExpr imports expr locals)
 termination_by structural expr
@@ -474,6 +539,68 @@ termination_by structural items
 
 end
 
+/-- The most parameters a first-order definition may have: admission tries
+every assignment of `Int` and `Bool` to them. -/
+def maxParameters : Nat := 8
+
+/-- Parameters are distinct first-order identifiers, fresh against the
+definition's scope and its own name. -/
+private def firstOrderParameters (imports : Imports) (locals : Locals Γ) (name : Ident)
+    (parameters : List Surface.OperatorDecl) : Except Diagnostic (List Ident) := do
+  if parameters.length > maxParameters then
+    throw (.unsupportedDeclaration "definition with more than 8 parameters")
+  let mut names : List Ident := []
+  for parameter in parameters do
+    let .ident parameter 0 := parameter
+      | throw (.unsupportedDeclaration "definition with an operator parameter")
+    ensureFresh imports locals parameter
+    if parameter == name || parameter ∈ names then throw (.conflictingName parameter)
+    names := names ++ [parameter]
+  return names
+
+private def bindParameters : List Ident → List (ScalarExpr Γ) → Locals Γ → Locals Γ
+  | name :: names, actual :: actuals, locals =>
+    (name, .value false (.scalar actual)) :: bindParameters names actuals locals
+  | _, _, locals => locals
+
+private def extendLocals : {Γ : Scope} → (ext : List Scalar) → Locals Γ → Locals (extendRigid Γ ext)
+  | _, [], locals => locals
+  | _, sort :: rest, locals => extendLocals rest (weakenLocals sort locals)
+
+/-- The body sees exactly its parameters and the declarations before it. The
+definition is not in its own scope, so it cannot be recursive. -/
+private def firstOrder (imports : Imports) (parameters : List Ident) (body : Expr)
+    (locals : Locals Γ) : FirstOrder Γ where
+  arity := parameters.length
+  apply ext actuals := elabDefinition imports body (bindParameters parameters actuals (extendLocals ext locals))
+
+/-- Every assignment of `Int` and `Bool` to `n` parameters, all-`Int` first. -/
+private def sortings : Nat → List (List Scalar)
+  | 0 => [[]]
+  | n + 1 => (sortings n).flatMap fun rest => [.int :: rest, .bool :: rest]
+
+private def extendScalar : {Γ : Scope} → (ext : List Scalar) → ScalarExpr Γ → ScalarExpr (extendRigid Γ ext)
+  | _, [], value => value
+  | _, sort :: rest, ⟨a, value⟩ => extendScalar rest ⟨a, value.weaken sort⟩
+
+/-- One fresh rigid name per sort, as state-level actuals. -/
+private def rigidParameters : {Γ : Scope} → (sorts : List Scalar) → List (ScalarExpr (extendRigid Γ sorts))
+  | _, [] => []
+  | Γ, sort :: rest =>
+    extendScalar rest ⟨sort, .state (Meaning.ofTerm sort (Kernel.Term.rigid (a := sort) (Γ.rigid.fresh sort)))⟩ ::
+      rigidParameters (Γ := Γ.bindRigid sort) rest
+
+/-- A first-order definition is checked when declared: its body must elaborate
+with its parameters as fresh rigid names of some sorts. Otherwise the error
+for the all-`Int` assignment is reported. -/
+private def admit (operator : FirstOrder Γ) : List (List Scalar) → Except Diagnostic Unit
+  | [] => pure ()
+  | [sorts] => (operator.apply sorts (rigidParameters sorts)).map fun _ => ()
+  | sorts :: rest =>
+    match operator.apply sorts (rigidParameters sorts) with
+    | .ok _ => pure ()
+    | .error first => (admit operator rest).mapError fun _ => first
+
 private def addVariable (signature : Signature) (imports : Imports) (name : Ident)
     (locals : Locals signature.scope) : Except Diagnostic (Locals signature.scope) := do
   ensureFresh imports locals name
@@ -481,7 +608,7 @@ private def addVariable (signature : Signature) (imports : Imports) (name : Iden
   | none => throw (.missingSort name)
   | some sort =>
     let term := Term.flex (Γ := signature.scope) (a := sort) ⟨name, h⟩
-    return (name, ⟨false, .scalar ⟨sort, .state (Meaning.ofTerm sort term)⟩⟩) :: locals
+    return (name, .value false (.scalar ⟨sort, .state (Meaning.ofTerm sort term)⟩)) :: locals
 
 private def checkUnit (signature : Signature) (imports : Imports) (unit : Surface.ModuleUnit)
     (locals : Locals signature.scope) : Except Diagnostic (Locals signature.scope) := do
@@ -492,9 +619,15 @@ private def checkUnit (signature : Signature) (imports : Imports) (unit : Surfac
   | .definition (.operator _ (.ident name []) body) =>
     ensureFresh imports locals name
     let value ← (elabDefinition imports body locals).mapError (.inDefinition name)
-    return (name, ⟨true, value⟩) :: locals
+    return (name, .value true value) :: locals
+  | .definition (.operator _ (.ident name parameters) body) =>
+    ensureFresh imports locals name
+    let names ← firstOrderParameters imports locals name parameters
+    let operator := firstOrder imports names body locals
+    (admit operator (sortings names.length)).mapError (.inDefinition name)
+    return (name, .firstOrder operator) :: locals
   | .definition _ =>
-    throw (.unsupportedDeclaration "definition other than a nullary identifier operator")
+    throw (.unsupportedDeclaration "definition other than an identifier operator")
   | .assumption .. => throw (.unsupportedDeclaration "ASSUME")
   | .constants _ => throw (.unsupportedDeclaration "CONSTANT")
   | .recursive _ => throw (.unsupportedDeclaration "RECURSIVE")
@@ -504,9 +637,11 @@ private def checkUnit (signature : Signature) (imports : Imports) (unit : Surfac
   | .directive _ => throw (.unsupportedDeclaration "proof directive")
 
 private def selectOperator (locals : Locals Γ) (name : Ident) : Except Diagnostic (CheckedValue Γ) := do
-  let some binding := locals.lookup name | throw (.unknownName name)
-  unless binding.isOperator do throw (.expectedOperator name)
-  return binding.value
+  match locals.lookup name with
+  | some (.value true value) => pure value
+  | some (.value false _) => throw (.expectedOperator name)
+  | some (.firstOrder operator) => throw (.arityMismatch name operator.arity 0)
+  | none => throw (.unknownName name)
 
 /-- Check every unit in declaration order. Only libraries both attested by the
 caller and named in `EXTENDS` enter resolution. -/
@@ -519,7 +654,7 @@ def elaborate (available : List StandardModule) (signature : Signature) (source 
     seen := name :: seen
   let locals ← source.units.foldlM (fun locals unit => checkUnit signature imports unit locals) []
   for (name, _) in signature do
-    unless ((locals.lookup name).any (fun binding => !binding.isOperator)) do
+    unless ((locals.lookup name).any (fun | .value false _ => true | _ => false)) do
       throw (.unexpectedSort name)
   return {
     predicate := fun name => do

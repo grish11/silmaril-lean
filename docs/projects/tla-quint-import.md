@@ -383,14 +383,28 @@ no adaptation is needed.
   on edited copies of the bytes, which are not exporter output, reject an
   inline fairness action and right nesting.
 
-**Divergence.** The native importer (`Import.importTemporal`) rejects this
-export, because the native elaborator does not admit parameterized
-definitions. There is therefore no native counterpart of `weak_agrees_native`
-here. The typed reference above is the independent semantics.
+**Native import.** The native importer (`Import.importTemporal`) reads this
+export. The native elaborator admits same-module, nonrecursive first-order
+definitions and elaborates each exact-arity call with constant or state-level
+actuals; see [first-order definitions](tla-elaborator.md#first-order-definitions).
+A compiled `#guard` imports `fair`, `strong`, `q_init` and `q_step` from the
+bytes, and another shows that the parser reads the whole module as the trees
+`exportTrees`. On those trees the kernel reduces the native elaborator:
+
+- `native_shapes`: `fair` and `strong` are `start(0, 0)`, `[][move(0, 1)]_<<x, y>>`
+  and one `WF` (resp. `SF`) clause, where `start(0, 0)` means `x = 0 /\ y = 0`
+  and both occurrences of `move(0, 1)` mean `x = 0 /\ x' = 1 /\ y' = y`.
+- `native_fair_map_iff` and `native_strong_map_iff`: on a typed behavior read
+  as integer valuations, the native formula holds exactly when the typed
+  reference holds. Native `ENABLED` ranges over every integer valuation.
+- `native_fair_iff_certified` and `native_strong_iff_certified`: with distinct
+  numerals, the native formula on that reading and the certified formula on
+  the encoding hold for exactly the same typed behaviors.
 
 **Limits.** The reference uses natural-number states and one fixed pair of
-actuals per clause. The parser, resolver, compiled lowering and exporter are
-validated on this output only. The result does not cover `Init` written as a
+actuals per clause. The native correspondence covers behaviors whose states
+are images of `Nat × Nat`. The parser, resolver, compiled lowering and
+exporter are validated on this output only. The result does not cover `Init` written as a
 Quint action, set-valued subscripts or other exporter shapes.
 
 ## SQLite per-file rollback commit

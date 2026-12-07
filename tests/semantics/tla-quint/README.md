@@ -128,8 +128,9 @@ Its hashes are in [CallFair.sha256](CallFair.sha256), separate from
 `SHA256SUMS`, which is unchanged. [CallFair.lean](CallFair.lean) shows that the
 parser reads these bytes as the admitted infix shape of the call-operand
 fairness certificate, certifies `fair` and `strong`, and relates them to a
-typed reference over `Nat × Nat`. The native importer rejects this export,
-because its elaborator does not admit parameterized definitions. The tool check
+typed reference over `Nat × Nat`. The native importer also reads this export,
+and the kernel shows that its `fair` and `strong` agree with the typed
+reference and the certified formulas. The tool check
 has TLC check `fair` and `strong` against each other and requires a stuttering
 violation of `fair` under `INIT q_init NEXT q_step`.
 [Scope and limits](../../../docs/projects/tla-quint-import.md#a-genuine-export-with-parameterized-actions-and-fairness)
