@@ -199,6 +199,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .updateSequence value => !value.items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .collectedTuple _ | .listPairTuple _ => true
+  | .assertionTuple actual => !actual.members.isEmpty
   | .closureTuple identity => (heap.closureCells? identity).isSome
   | .closureCell identity => decide (identity.address < heap.next)
   | .closureTupleData _ => false
@@ -271,6 +272,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .tupleObject object => some (.tupleObject object)
   | .collectedTuple object => some (.collectedTuple object)
   | .listPairTuple object => some (.listPairTuple object)
+  | .assertionTuple object => some (.assertionTuple object)
   | .closureTuple identity => some (.closureTuple identity)
   | .closureCell identity => some (.closureCell identity)
   | .closureTupleData cells => some (.closureTupleData cells)
@@ -395,6 +397,7 @@ def seededValue : Core.Closure.Value → Value
   | .tupleObject object => .tupleObject object
   | .collectedTuple object => .collectedTuple object
   | .listPairTuple object => .listPairTuple object
+  | .assertionTuple object => .assertionTuple object
   | .closureTuple identity => .closureTuple identity
   | .closureCell identity => .closureCell identity
   | .closureTupleData cells => .closureTupleData cells
@@ -1104,7 +1107,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _)) | .finished heap (.ok (.updateSequence _))
   | .finished heap (.ok (.functionTuple ..)) | .finished heap (.ok (.generatorFunction _))
   | .finished heap (.ok (.closureTuple _)) | .finished heap (.ok (.closureCell _))
-  | .finished heap (.ok (.closureTupleData _)) | .finished heap (.ok (.listPairTuple _))
+  | .finished heap (.ok (.closureTupleData _)) | .finished heap (.ok (.listPairTuple _)) | .finished heap (.ok (.assertionTuple _))
   | .finished heap (.ok (.localModule _)) | .finished heap (.ok (.bytes _))
   | .finished heap (.ok (.text _)) | .finished heap (.ok (.tuple _)) | .finished heap (.ok (.tupleObject _)) | .finished heap (.ok (.collectedTuple _))
   | .finished heap (.ok (.flatListData ..)) | .finished heap (.ok (.nestedListData ..))
@@ -2446,7 +2449,7 @@ def tupleBindingOf : Value → Core.Module.TupleDispatch.TypeBinding
   | .none => .noneValue
   | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .returnedTuple _ | .functionTuple .. | .listObject _ | .flatList _ | .nestedListData ..
   | .closureTuple _ | .closureCell _ | .closureTupleData _ | .classMethod _
-  | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
+  | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .assertionTuple _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
   | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .nonCallable
   | .generatorFunction _ | .classMethodAccess _
@@ -2898,7 +2901,7 @@ def constructList (space : Namespace) (heap : ListHeap) (argument : ListConstruc
       (.ok object, updated)
     | .int _ | .bool _ | .float64 _ | .text _ | .none | .listObject _ | .returnedTuple _
     | .closureTuple _ | .closureCell _ | .closureTupleData _
-    | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .collectedTuple _ | .listPairTuple _ =>
+    | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .collectedTuple _ | .listPairTuple _ | .assertionTuple _ =>
       (.error (.raised (.runtime .notCallable)), reached)
     | _ => (.error .unsupported, reached)
 
@@ -3108,7 +3111,7 @@ def exceptionalStep {scope : Scope} (heap : Heap) (space : Namespace) : Exceptio
 
 def handlerClass : Value → ExceptionalTry.HandlerClass
   | .exceptionClass kind => .stock kind
-  | .returnedTuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _
+  | .returnedTuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .assertionTuple _
   | .closureTuple _ | .closureCell _ | .closureTupleData _ => .outsideProfile
   | _ => .invalid
 

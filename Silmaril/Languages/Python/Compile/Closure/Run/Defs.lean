@@ -51,6 +51,8 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
       OperandTranslation (.freshTuple items) (.trackedTuple items false)
   | dictionaryTuple (members : List (Core.Closure.Slot layout)) :
       OperandTranslation (.dictionaryTuple members) (.dictionaryTuple members)
+  | assertionTuple (items : List (TupleItem layout)) :
+      OperandTranslation (.assertionTuple items) (.assertionTuple items)
   | parallelItem (item : TupleItem layout) : OperandTranslation (.parallelItem item) (tupleIndexOperand item)
   | loopList (items : List Int) : OperandTranslation (.loopList items)
       (.flatListDisplay (items.map fun item => .literal (.int item)))
@@ -129,6 +131,7 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
   | .tuple items => some ⟨.tuple items, .tuple items⟩
   | .freshTuple items => some ⟨.trackedTuple items false, .freshTuple items⟩
   | .dictionaryTuple members => some ⟨.dictionaryTuple members, .dictionaryTuple members⟩
+  | .assertionTuple items => some ⟨.assertionTuple items, .assertionTuple items⟩
   | .parallelItem item => some ⟨tupleIndexOperand item, .parallelItem item⟩
   | .loopList items => some ⟨.flatListDisplay (items.map fun item => .literal (.int item)), .loopList items⟩
   | .listDisplay items => some ⟨.flatListDisplay (items.map .literal), .listDisplay items⟩
@@ -305,6 +308,9 @@ inductive TryActionTranslation {layout : Layout} :
   | assertIntegerMessage {source tests message payload}
       (checked : ListTranslation OperandTranslation source tests) (read : OperandTranslation message payload) :
       TryActionTranslation (.assertIntegerMessage source message) (.assertIntegerMessage tests payload)
+  | assertConjunction {source tests message payload}
+      (checked : ListTranslation OperandTranslation source tests) (read : OperandTranslation message payload) :
+      TryActionTranslation (.assertConjunction source message) (.assertConjunction tests payload)
   | reraise : TryActionTranslation .reraise .reraise
 
 def tryAction? {layout : Layout} : (source : Body.TryAction layout) →
@@ -324,6 +330,10 @@ def tryAction? {layout : Layout} : (source : Body.TryAction layout) →
     let tests ← translateList? operand? source
     let payload ← operand? message
     return ⟨.assertIntegerMessage tests.val payload.val, .assertIntegerMessage tests.property payload.property⟩
+  | .assertConjunction source message => do
+    let tests ← translateList? operand? source
+    let payload ← operand? message
+    return ⟨.assertConjunction tests.val payload.val, .assertConjunction tests.property payload.property⟩
   | .reraise => some ⟨.reraise, .reraise⟩
 
 inductive FinallyStepTranslation {layout : Layout} :

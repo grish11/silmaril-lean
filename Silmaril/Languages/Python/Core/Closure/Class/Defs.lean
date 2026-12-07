@@ -244,6 +244,23 @@ def exactClassValueIs (heap : Heap) (left right : Value) : Except Failure Value 
   let some rhs := exactClassKey? heap right | throw .unsupportedStockClassReceiver
   return .bool (lhs == rhs)
 
+inductive ExactIdentityKey where
+  | class_ (key : ExactClassKey)
+  | instance_ (identity : CellId)
+  deriving DecidableEq
+
+/-- The checked named identity operands recognize live object identities.
+An instance is neither its class nor a structural copy of another instance. -/
+def exactIdentityKey? (heap : Heap) : Value → Option ExactIdentityKey
+  | .linkedInstance instanceValue =>
+    if (instanceParts heap instanceValue).isOk then some (.instance_ instanceValue.identity) else none
+  | value => (exactClassKey? heap value).map .class_
+
+def exactIdentityIs (heap : Heap) (left right : Value) : Except Failure Value := do
+  let some lhs := exactIdentityKey? heap left | throw .unsupportedStockClassReceiver
+  let some rhs := exactIdentityKey? heap right | throw .unsupportedStockClassReceiver
+  return .bool (lhs == rhs)
+
 /-- Read the checked class before requesting the RHS. Compare exact class
 keys, not numeric equality, descriptors, or a metaclass's comparison slot. -/
 def exactClassIs (heap : Heap) (receiver : Value) (expected : Unit → Except Failure Value) : Except Failure Value := do
@@ -1064,6 +1081,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .boundDictionary .. => some "builtin_function_or_method"
   | .assertRaisesHelper _ => some "function"
   | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .exceptionTypeTuple _ | .listPairTuple _ => some "tuple"
+  | .assertionTuple actual => if heap.hasAssertionTuple actual then some "tuple" else none
   | .closureTuple identity => (heap.closureCells? identity).map (fun _ => "tuple")
   | .closureCell identity => if identity.address < heap.next then some "cell" else none
   | .closureTupleData _ => none

@@ -14,6 +14,7 @@ inductive Action (layout : Layout) (operand : Type) where
   | assert (test : operand) (message : Option operand := none)
   /-- Separate from the older text-message profile. -/
   | assertIntegerMessage (tests : List operand) (message : operand)
+  | assertConjunction (tests : List operand) (message : operand)
   | reraise
 
 inductive Filter (read : Type) where
@@ -63,6 +64,10 @@ def assertionFailure (eval : environment → operand → EStateM.Result Failure 
     | .ok (.text text) reached => .error (.defined (.raisedInstance (.message .assertionError text))) reached
     | .ok (.bytes contents) reached => .error (.defined (.raisedInstance (.assertionBytes contents))) reached
     | .ok (.listPairTuple tuple) reached => .error (.defined (.raisedInstance (.assertionListTuple tuple))) reached
+    | .ok (.assertionTuple tuple) reached =>
+      if (heap reached).hasAssertionTuple tuple then
+        .error (.defined (.raisedInstance (.assertionObjectTuple tuple))) reached
+      else .error .unsupportedAssertionMessage reached
     | .ok (.flatList list) reached =>
       if ((heap reached).flatListContents? list).isSome then
         .error (.defined (.raisedInstance (.assertionList ⟨list.address⟩))) reached
@@ -85,6 +90,18 @@ def integerMessageStep (eval : environment → operand → EStateM.Result Failur
         | .ok (.int argument) after => .error (.defined (.raisedInstance (.assertionScalar (.int argument)))) after
         | .ok _ after => .error .unsupportedAssertionMessage after
         | .error failure after => .error failure after
+    | .error failure reached => .error failure reached
+
+/-- Read each test once, and evaluate the message only at the first false test. -/
+def conjunctionStep (eval : environment → operand → EStateM.Result Failure environment Value)
+    (heap : environment → Heap) (message : operand) : environment → List operand →
+    EStateM.Result Failure environment Unit
+  | before, [] => .ok () before
+  | before, test :: rest =>
+    match eval before test with
+    | .ok value reached =>
+      if value.truth (heap reached) then conjunctionStep eval heap message reached rest
+      else assertionFailure eval heap reached (some message)
     | .error failure reached => .error failure reached
 
 def step (ops : Operations layout environment operand read) (active : Option RuntimeError)
@@ -114,6 +131,7 @@ def step (ops : Operations layout environment operand read) (active : Option Run
       else assertionFailure ops.eval ops.heap reached message
     | .error failure reached => .error failure reached
   | .assertIntegerMessage tests message => integerMessageStep ops.eval ops.heap message before tests
+  | .assertConjunction tests message => conjunctionStep ops.eval ops.heap message before tests
   | .reraise => .error (.defined (active.getD .noActiveException)) before
 
 /-- Successful writes settle before the next action. The failed action's

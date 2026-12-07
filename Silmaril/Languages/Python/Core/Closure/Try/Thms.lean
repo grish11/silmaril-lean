@@ -167,6 +167,29 @@ theorem integerMessageStep_payload
       .error (.defined (.raisedInstance (.assertionScalar (.int argument)))) after := by
   simp [integerMessageStep, evaluated, truth, payload]
 
+theorem conjunctionStep_true
+    (eval : first → operand → EStateM.Result Failure first Value) (heap : first → Heap)
+    (message test : operand) (rest : List operand) (before reached : first) (value : Value)
+    (evaluated : eval before test = .ok value reached) (truth : value.truth (heap reached) = true) :
+    conjunctionStep eval heap message before (test :: rest) =
+      conjunctionStep eval heap message reached rest := by
+  simp [conjunctionStep, evaluated, truth]
+
+theorem conjunctionStep_testError
+    (eval : first → operand → EStateM.Result Failure first Value) (heap : first → Heap)
+    (message test : operand) (rest : List operand) (before reached : first) (failure : Failure)
+    (evaluated : eval before test = .error failure reached) :
+    conjunctionStep eval heap message before (test :: rest) = .error failure reached := by
+  simp [conjunctionStep, evaluated]
+
+theorem conjunctionStep_false
+    (eval : first → operand → EStateM.Result Failure first Value) (heap : first → Heap)
+    (message test : operand) (rest : List operand) (before reached : first) (value : Value)
+    (evaluated : eval before test = .ok value reached) (truth : value.truth (heap reached) = false) :
+    conjunctionStep eval heap message before (test :: rest) =
+      assertionFailure eval heap reached (some message) := by
+  simp [conjunctionStep, evaluated, truth]
+
 theorem run_selected
     (ops : Operations layout first operand read) (before reached : first)
     (plan : Plan layout operand read) (pending : RuntimeError) (actions : List (Action layout operand))
