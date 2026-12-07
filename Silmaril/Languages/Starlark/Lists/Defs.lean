@@ -59,6 +59,10 @@ def ScalarOp.apply : ScalarOp → List Value → Meaning Value
   | .binary .bitXor, [.set left, .set right] => GoSet.symmetricDifferenceAt left (.set right)
   | .binary .sub, [.set left, .set right] => GoSet.differenceAt left (.set right)
   | .binary .add, [.bytes left, .bytes right] => BinaryConcat.join left right
+  | .binary .add, [.bytes _, .string _] | .binary .add, [.bytes _, .rawString _] =>
+    throw (.bytesTextAdd .bytesLeft)
+  | .binary .add, [.string _, .bytes _] | .binary .add, [.rawString _, .bytes _] =>
+    throw (.bytesTextAdd .bytesRight)
   | .binary .add, [.string left, .string right] => do
     fromExcept (checkSequenceSize (left.utf8ByteSize + right.utf8ByteSize))
     pure (.string (left ++ right))
