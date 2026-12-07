@@ -557,10 +557,11 @@ Unchanged from the safety certificate:
 These results cover the pinned `ServiceCycle.tla` bytes and the shape above
 only.
 
-Still open in row 14: operator parameters, LET around hidden binders, named
-subscripts, fairness of inline actions in certified specifications, and
-fairness under INSTANCE replay. Several fairness conjuncts are covered by the
-next section.
+Still open in row 14: operator parameters beyond the unary fairness calls of
+[Fairness of action calls](#fairness-of-action-calls), LET around hidden
+binders, named subscripts, fairness of inline actions in certified
+specifications, and fairness under INSTANCE replay. Several fairness conjuncts
+are covered by the next section.
 
 ## Finite fairness conjunctions
 
@@ -828,3 +829,212 @@ both ==
 
 The parser, the resolver, `ofRegistryBullets` (compiled code), the compiled
 lowering and the Quint exporter stay outside the theorem, as above.
+
+## Fairness of action calls
+
+Import `Silmaril.Logic.Temporal.TLA.PassReference.FairCall.Thms`. This extends
+the fairness-clause certificates to clauses whose action is a call `A(t)` of a
+unary definition. The `Spec`, `Fairness` and `FairClauses` APIs are unchanged.
+[Definitions](../../Silmaril/Logic/Temporal/TLA/PassReference/FairCall/Defs.lean) ·
+[Theorems](../../Silmaril/Logic/Temporal/TLA/PassReference/FairCall/Thms.lean) ·
+[Proofs](../../Silmaril/Proofs/Logic/Temporal/TLA/PassReference/FairCall.lean) ·
+[Regression](../../tests/semantics/tla-quint/ServiceCycle.lean)
+
+### Audit: before this slice
+
+`WF_e(A(t))` was outside every certificate. `lowerFormula` lowers it, but not
+the way it lowers `WF_e(A)`:
+
+- A name `A` is expanded at its declaration (`aliasBody`) and split into
+  predicate nodes.
+- A call `A(t)` has an argument, so `aliasBody` does not apply. The whole call
+  becomes one `Predicate.data` term. `DataElab` lowers the actual at the call's
+  `.argument 0` site, in the caller's scope. It then lowers the callee's body at
+  its home, with the parameter `home.child (.parameter 0)` bound to that term
+  (`applyClosure`).
+
+`FairInput.parts`, `FairClausesInput.chain` and `FairClausesInput.clauseAt`
+read only a fairness action that is a name with no arguments, so a call got no
+certificate. The regression checks that the `FairClauses` infix and bulleted
+APIs still reject every call.
+
+### The admitted fragment
+
+The certificate covers the infix chain `Safe /\ F₁ /\ … /\ Fₙ` and the
+bulleted list `/\ Safe /\ F₁ … /\ Fₙ`, with `n ≥ 1`. The one-clause
+`Safe /\ WF_e(A(t))` is the chain with `n = 1`. Each `Fᵢ` is a `WF` or `SF`
+clause of one of these actions:
+
+- a named action, checked exactly as before (`SpecInput.checkDefinition`);
+- a call `A(t)` that meets all of these:
+  - `A` is a definition of the selected module, and the resolver's binding
+    gives it exactly one expression slot (exact arity);
+  - the call has exactly one argument;
+  - `A`'s body lies in the action fragment of `Input.lower`, so it calls no
+    other definition. This rules out recursion;
+  - the actual `t` is a name or a natural-number literal (`Shape.isActual`).
+    With no binder in scope, a name is a variable, a constant, `TRUE` or
+    `FALSE`.
+
+These lower as before and get no certificate:
+
+- a binary callee;
+- a callee that calls another definition;
+- a primed or compound actual;
+- `Safe` that is not leftmost or not a certified safety definition;
+- every shape the `FairClauses` certificates reject.
+
+A call with the wrong arity does not resolve.
+
+### Definitions and theorems
+
+- **Inputs.** `FairAction` is `named id` or `call callee argument actual`.
+  `FairCallsInput` holds:
+  - the selected definition and `Safe`;
+  - the clauses (`FairActionClause`);
+  - the module's unary definitions (`callees`), each read by `calleeOf`, which
+    checks the slots `[.expression]`.
+- **Readers.** `chain`/`parts` read the infix chain and `bulletParts` reads the
+  bulleted list. Both read each clause with the shared `clauseAt`, which uses
+  `actionAt`.
+- **One clause checker.** `certifiesClause` checks the kind, the action
+  (`checkAction`) and the subscript. The infix walk (`certifiesRev`) and the
+  bulleted walk (`certifiesItems`) both use it.
+- **The checked call.** For a call, `checkAction` requires one data term that
+  is structurally equal to `lowerCall`. `lowerCall` restates the compiled
+  call:
+  - it lowers the actual with `Input.lower` at its argument site, with no
+    binder in scope;
+  - it then lowers the callee's body at its home, with the binder environment
+    `[(callParameter home, actual term)]`.
+
+  A body name denotes the actual only if the resolver resolved it to the
+  parameter's declaration identity.
+- **Meaning.** `denoteCall` denotes the actual at the call site.
+  `denoteCallWith` then denotes the callee's body with the parameter bound to
+  that meaning. Clause meanings are `FairMeaning`s, so the reference formulas
+  are the existing `fairClausesSpec` and `fairBulletsSpec`. Each clause tests
+  its own nonstuttering `ENABLED ⟨A(t)⟩_e`.
+- **Entry points.** `lowerFairCallsCertified` and
+  `lowerFairCallBulletsCertified` run the unchanged `lowerFormula` and then
+  the check. `Quint.lowerFairCallsCertified` and
+  `Quint.lowerFairCallBulletsCertified` are their Quint counterparts.
+
+| Theorem | Statement |
+|---|---|
+| `FairCallsInput.lowerCall_denote`, `checkAction_denote` | A checked action, named or called, evaluates to its reference meaning in every interpretation. For a call: the actual's term evaluates to the actual's meaning, so the one-entry environments `Agrees`, and `Input.lower_denote` applies to the body. |
+| `FairCallsInput.denoteCall_eq_some`, `denoteCall_congr` | Capture-free instantiation. The call's meaning is `denoteCallWith`, which reads only the callee, applied to the actual's meaning. The actual is denoted at its call site with no binder in scope, so no binder of the body can capture it. Two calls of the same callee whose actuals mean the same mean the same. |
+| `denote_actual_state`, `FairCallsInput.denoteCall_state` | An admitted actual is a state function. The parameter reads its current value, and the parameter's prime reads its next value. |
+| `FairCallsInput.denoteCall_fairEnabled` | The clause's enabledness test is some successor that is a step of the callee instantiated at that state function and changes the subscript. |
+| `FairCallsInput.certifies_toFormula`, `CertifiedFairCalls.toFormula_eq`, `certifiesBullets_toFormula`, `CertifiedFairCallBullets.toFormula_eq` | A certified chain or list is `fairClausesSpec` or `fairBulletsSpec` of the input's reference meanings. |
+| `CertifiedFairCalls.sat_iff`, `CertifiedFairCallBullets.sat_iff` | The formula holds exactly when the safety part holds and every clause holds, each on its own nonstuttering enabledness. |
+| `…sat_stutterInvariant`, `lowerFairCallsCertified_fst`, `lowerFairCallBulletsCertified_fst` | Stuttering invariance. The compiled result is unchanged. |
+
+The axiom audit allows only `propext`, `Classical.choice` and `Quot.sound`.
+
+### What is checked
+
+`ServiceCycleFairCall` in `tests/semantics/tla-quint/ServiceCycle.lean`
+(`make tla-import-check`).
+
+**Provenance.** This is an **authored regression, not Quint output**. The
+pinned `ServiceCycle.tla` bytes are left as they are. The test appends two
+units after the pinned `strong`, typed the way the exporter types
+definitions:
+
+```
+serveAt(p) == phase = p /\ phase' := 3          \* unit 10
+both == safe /\ WF_phase(serveAt(1))           \* unit 11
+```
+
+The source and its variants were not run through SANY or Apalache. Only the
+repository's parser and resolver checked them.
+
+- **Compiled.**
+  - A `#guard` compares the parsed module with `tree` plus the two units.
+  - Certificates are issued for:
+    - the actuals `1`, `2` and `phase`;
+    - `SF`;
+    - the mixed chain `safe /\ WF_phase(step) /\ SF_phase(serveAt(2))`;
+    - `WF_<<phase, phase>>(serveAt(1))`;
+    - the bulleted `/\ safe /\ WF_phase(serveAt(1)) /\ SF_phase(service)`.
+  - The infix and bulleted APIs do not cross.
+  - The `FairClauses` APIs reject the calls.
+  - The new APIs also certify the unchanged fixtures: the pinned `weak` and
+    `strong`, and the infix and bulleted `both` of named actions.
+- **Kernel, binding.**
+  - `one_certified`, `two_certified`, `phase_certified` and `mixed_certified`
+    decide the checks.
+  - `call_parts` reads from the quoted body:
+    - `Safe` = unit 6;
+    - the call of `serveAt` (unit 10), with its actual at `.argument 0`;
+    - the actual `1`, `2` or the name `phase`, which resolves to the variable;
+    - the one recorded callee.
+
+    It also shows that the named-action readers reject the call body.
+  - `callee_tree` shows the recorded callee body, and that its `p` resolves to
+    `callParameter`.
+- **Kernel, meaning.**
+  - `call_meanings`: each call is `serveAt`'s body with the actual's meaning
+    bound to the parameter. `phase_call_state` applies `denoteCall_state`.
+  - `one_formula`, `two_formula`, `phase_formula` and `mixed_formula` come
+    from the general theorems.
+  - `one_eq_weak`: `serveAt(1)` gives the same Core formula as the pinned
+    `weak` of `service`. The two compiled forms differ and do not cross.
+  - `actual_changes_fairness`: both behaviors below are safe.
+    - Staying `ready` violates `WF_phase(serveAt(1))` and satisfies
+      `WF_phase(serveAt(2))`.
+    - Staying `bypass` does the opposite.
+  - `phase_nonstuttering`: `serveAt(phase)` is `phase = phase /\ phase' := 3`.
+    - At `served`, its raw `ENABLED` holds, but `ENABLED ⟨serveAt(phase)⟩_phase`
+      does not.
+    - The certified formula accepts staying `served`, and the same clause with
+      the raw test rejects that behavior.
+    - Staying `ready` is rejected.
+- **Controls (kernel `decide`).**
+  - Actual. The `1`, `2` and `phase` certificates do not cross. Recording `1`
+    as `2`, or as a name, is rejected.
+  - Named versus call. The named `service` and `serveAt(1)` certificates do not
+    cross, and the named action does not check the call's term: their primes
+    have different sites.
+  - Retargeting. Each of these is rejected:
+    - the callee read as `service` (nullary, not recorded);
+    - the callee recorded at another home;
+    - the parameter's use retargeted to `phase` or to a second parameter;
+    - the state actual moved off its site.
+  - Arity. `actionAt` reads only one-argument calls with a name or literal
+    actual, and the check rejects any other actual shape. A compiled binary
+    callee gets no certificate.
+  - Kind and subscript. A flipped kind and an emptied subscript are rejected.
+    The `<<phase, phase>>` and `phase` certificates do not cross.
+  - Recursion. A callee whose body calls `service` gets no certificate.
+- **Mutations.** Each of these made the build fail:
+  - in the library proofs:
+    - reading the reference parameter at the next state;
+    - dropping the actual guard from `lowerCall` only;
+    - dropping the per-clause kind check;
+    - accepting any data term for a call;
+  - in the regression:
+    - stating actual `2` for `serveAt(1)`;
+    - reading the parameter at the next state in the stated meaning;
+    - changing the callee's guard;
+    - flipping the arity control.
+
+### Outside the theorem
+
+- The parser is `partial`. A compiled `#guard` checks the parsed tree, and
+  no parser proof is claimed.
+- The resolver, `calleeOf` and `FairCallsInput.ofRegistry` run in compiled
+  code. The kernel re-reads the clause's action from the quoted body, but the
+  callee bodies and the resolver's reference table are compiled outputs.
+- The compiled lowering is validated output by output, not proved.
+- The Quint exporter is unverified, and the source above is authored. It is
+  not claimed to be exporter output.
+- **Not admitted.**
+  - Callees with several parameters, or with operator parameters.
+  - Callees from other modules or through INSTANCE, and callees that call other
+    definitions.
+  - Actuals beyond a name or a literal: primed, compound or LET-bound.
+  - Calls of definitions inside `Init`, `Next` or another predicate, and calls
+    inside the safety part.
+  - Fairness under INSTANCE replay.
