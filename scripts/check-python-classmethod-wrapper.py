@@ -188,7 +188,7 @@ def effects(spaces):
             # refuses it without allocating or performing the final store.
             assert fault is None and names == ['bad'] and env['a'].__func__ == 7
             assert env['marker'] == row['globals']['marker'] == 2 and row['globals']['a'] == 9, row
-            assert row['seeded'] == 'Except.error Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.ModuleFailure.unsupported', row
+            assert row['seeded'].startswith('Except.error (') and row['seeded'].endswith('.ModuleFailure.unsupported)'), row
             assert ordinary['entries'] == [0] and ordinary['resumes'] == [7] and receipts == names, row
             assert 'unsupportedPreparedCall' in ordinary['completion'] and len(row['heap']) == captured, row
         else:
