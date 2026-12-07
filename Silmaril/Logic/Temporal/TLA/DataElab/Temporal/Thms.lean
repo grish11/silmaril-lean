@@ -134,6 +134,17 @@ theorem actionIn_compose {S : Type u} (q : Predicate signature fragment) (witnes
       (p.actionIn I ρ witnesses read).compose (q.actionIn I ρ witnesses read) s t :=
   I.booleans.holds_ofProp _
 
+/-- The replay equation of `\AA` (book §§16.2.4, 17.8): satisfaction on every
+extension of `σ` up to stuttering, with the binder read at its own coordinate.
+Under INSTANCE replay the body's home variables read their substituted host
+expressions through `read`; the binder's coordinate is apart from all of them. -/
+theorem sat_flexQuant_forall {S : Type u} (binder : Resolution.BindingId) (body : Form signature fragment)
+    (witnesses : Witnesses V) (read : S → State V) (σ : Behavior S) :
+    ((Form.flexQuant .forall binder body).toFormulaIn I ρ witnesses read).Sat σ ↔
+      ∀ τ : Behavior (S × V), StutterEquiv σ (τ.map Prod.fst) →
+        (body.toFormulaIn I ρ witnesses (extendState read binder)).Sat τ :=
+  Formula.sat_forallFlex _ σ
+
 theorem CheckedFormula.sat_stutterInvariant (formula : CheckedFormula signature fragment) :
     StutterInvariant (formula.toFormula I ρ).Sat :=
   (formula.toFormula I ρ).sat_stutterInvariant

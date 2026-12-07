@@ -203,6 +203,10 @@ private structure Context where
   replayWeakFair : Bool := false
   /-- Admit `SF_e(A)` while replaying, under the same consumer obligation as WF. -/
   replayStrongFair : Bool := false
+  /-- Admit `\AA` while replaying. Instantiation distributes over it as over `\EE`
+  (book §17.8): its consumer must give each replayed binder its own coordinate,
+  apart from every substituted host read. -/
+  replayUniversal : Bool := false
   oldValues : List (BindingId × LevelTerm) := []
   /-- The original summaries of the checked registry, used to classify an instancee. -/
   base : OperatorTable
@@ -562,7 +566,8 @@ private partial def checkExpr (context : Context) (site : Site) (expression : Ex
         pointwise := pointwise && result.pointwise }
     | .temporalQuant kind _ body => do
       if let .forall := kind then
-        if context.replaying then failAt site (.unsupported .instanceImplicitBinding)
+        if context.replaying && !context.replayUniversal then
+          failAt site (.unsupported .instanceImplicitBinding)
       let bodySite := site.child .body
       let checkedBody ← visit bodySite body
       let result ← addCondition checkedBody bodySite (.nonAction checkedBody.term)
@@ -650,7 +655,8 @@ private instance : Inhabited (CheckM (List Requirement)) := ⟨pure []⟩
 
 -- Replay follows dependency edges of the already cycle-checked registry.
 private partial def checkModule (registry : CheckedRegistry) (external : ExternalLevels)
-    (replayEnabled replayWeakFair replayStrongFair : Bool) (base replacements : OperatorTable) (replaying : Bool)
+    (replayEnabled replayWeakFair replayStrongFair replayUniversal : Bool)
+    (base replacements : OperatorTable) (replaying : Bool)
     (id : ModuleId)
     (resolved : CheckedModule) (selectedUnit : Option Nat) : CheckM (List Requirement) := do
   for binding in resolved.bindings do
@@ -662,12 +668,13 @@ private partial def checkModule (registry : CheckedRegistry) (external : Externa
   let moduleSite : Site := ⟨id, []⟩
   let replay (target : ModuleId) (actual : OperatorTable) : CheckM (List Requirement) := do
     let requirements ← (registry.extendedModules target).mapM fun (dep, mod) =>
-      checkModule registry external replayEnabled replayWeakFair replayStrongFair base actual true dep
+      checkModule registry external replayEnabled replayWeakFair replayStrongFair replayUniversal base
+        actual true dep
         mod none
     return requirements.flatten
   let context : Context :=
     { registry, sourceModule := resolved, replaying, replayEnabled, replayWeakFair, replayStrongFair,
-      base, replay }
+      replayUniversal, base, replay }
   let mut requirements := []
   for (unit, index) in source.units.zipIdx do
     unless selectedUnit.all (· == index) do continue
@@ -701,7 +708,8 @@ private def validateExternal (registry : CheckedRegistry) (external : ExternalLe
     seen := id :: seen
 
 private def checkRegistry (registry : CheckedRegistry) (external : ExternalLevels)
-    (selection : Option UnitKind) (replayEnabled replayWeakFair replayStrongFair : Bool := false) :
+    (selection : Option UnitKind)
+    (replayEnabled replayWeakFair replayStrongFair replayUniversal : Bool := false) :
     Except Diagnostic CheckedLevels := do
   let verify : CheckM Unit := do
     validateExternal registry external
@@ -710,7 +718,7 @@ private def checkRegistry (registry : CheckedRegistry) (external : ExternalLevel
       unless mod.selection.map (·.kind) == expected do
         failAt ⟨id, []⟩ (.unsupported .declaration)
       discard <| checkModule registry external replayEnabled replayWeakFair replayStrongFair
-        (← get).operators [] false id mod mod.selectedUnit
+        replayUniversal (← get).operators [] false id mod mod.selectedUnit
   let (_, state) ← verify.run {}
   return ⟨state.expressions.reverse, state.operators.reverse, state.replays⟩
 
@@ -719,12 +727,15 @@ Signature-only operator declarations must have a supplied level signature.
 `replayEnabled` admits a direct `ENABLED` in a replayed body; its consumer must
 bind the primed home variables. `replayWeakFair` admits `WF_e(A)` in a replayed
 body; its consumer must test enabledness with the bound home successor.
-`replayStrongFair` admits `SF_e(A)` under the same obligation. `\cdot`, `-+->`
-and `\AA` stay rejected. -/
+`replayStrongFair` admits `SF_e(A)` under the same obligation. `replayUniversal`
+admits `\AA`, over which instantiation distributes as over `\EE`; its consumer must
+rename each replayed binder apart from the substituted host reads. `\cdot` and
+`-+->` stay rejected. -/
 public def check (registry : CheckedRegistry) (external : ExternalLevels := [])
     (replayEnabled : Bool := false) (replayWeakFair : Bool := false)
-    (replayStrongFair : Bool := false) : Except Diagnostic CheckedLevels :=
-  checkRegistry registry external none replayEnabled replayWeakFair replayStrongFair
+    (replayStrongFair : Bool := false) (replayUniversal : Bool := false) :
+    Except Diagnostic CheckedLevels :=
+  checkRegistry registry external none replayEnabled replayWeakFair replayStrongFair replayUniversal
 
 /-- Check the selected root operator and its import closure. Skipped operator
 bodies supply no level summaries. A call to one requires a summary and fails. -/

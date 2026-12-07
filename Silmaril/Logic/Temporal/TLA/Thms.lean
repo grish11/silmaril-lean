@@ -425,4 +425,35 @@ theorem hide_iff_lamport {V : Type v} {p : Behavior (S × V) → Prop} (hp : Stu
       ∃ ρ τ : Behavior (S × V), StutterEquiv σ ρ ∧ ρ.map Prod.fst = τ.map Prod.fst ∧ p τ :=
   Proofs.Logic.Temporal.TLA.hide_iff_lamport hp σ
 
+/-- The universal dual of `hide_map_iff`: every stutter-equivalent extension of `σ`
+satisfies the pulled-back operand iff every one of the image `σ.map f` satisfies it. -/
+theorem forall_hide_map_iff {T : Type w} {V : Type v} (f : T → S) {p : Behavior (S × V) → Prop}
+    (hp : StutterInvariant p) (σ : Behavior T) :
+    (∀ τ : Behavior (T × V), StutterEquiv σ (τ.map Prod.fst) → p (τ.map fun z => (f z.1, z.2))) ↔
+      ∀ τ : Behavior (S × V), StutterEquiv (σ.map f) (τ.map Prod.fst) → p τ :=
+  Proofs.Logic.Temporal.TLA.forall_hide_map_iff f hp σ
+
+namespace Formula
+
+/-- `\EE` of a formula read through a visible-state map is `\EE` of the formula at
+the image (book §§16.2.4, 17.8). The binder is explicit, so unlike ENABLED it
+commutes with the map: substitution needs only to rename it apart. -/
+theorem sat_existsFlex_map_iff {T : Type u} (f : T → S) (p : Formula (S × V)) (σ : Behavior T) :
+    hide (fun τ => p.Sat (τ.map fun z => (f z.1, z.2))) σ ↔ p.existsFlex.Sat (σ.map f) := by
+  rw [sat_existsFlex]; exact hide_map_iff f (sat_stutterInvariant p) σ
+
+/-- The same law for `\AA`, defined as `¬\EE ¬` (book §16.2.4). -/
+theorem sat_forallFlex_map_iff {T : Type u} (f : T → S) (p : Formula (S × V)) (σ : Behavior T) :
+    (∀ τ : Behavior (T × V), StutterEquiv σ (τ.map Prod.fst) → p.Sat (τ.map fun z => (f z.1, z.2))) ↔
+      p.forallFlex.Sat (σ.map f) := by
+  rw [sat_forallFlex]; exact forall_hide_map_iff f (sat_stutterInvariant p) σ
+
+/-- `\AA` checks in particular every extension with exactly the visible projection.
+The converse fails: a witness may need an inserted stutter step for a hidden-only change. -/
+theorem forallFlex_exact {p : Formula (S × V)} {σ : Behavior S} (h : p.forallFlex.Sat σ)
+    (τ : Behavior (S × V)) (hτ : τ.map Prod.fst = σ) : p.Sat τ :=
+  (sat_forallFlex p σ).1 h τ (by rw [hτ]; exact StutterEquiv.refl σ)
+
+end Formula
+
 end Silmaril.Logic.Temporal.TLA

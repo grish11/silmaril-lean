@@ -78,6 +78,9 @@ private structure Context where
   weakFairReplay : Bool := false
   /-- Opt in to replaying `SF_e(A)` under INSTANCE, with the same bound-successor test. -/
   strongFairReplay : Bool := false
+  /-- Opt in to replaying `\AA` under INSTANCE, as `\EE` replays: each binder gets
+  its own coordinate apart from the substituted host reads (book §17.8). -/
+  universalReplay : Bool := false
 
 private structure Scope (signature : ExternalSignature) (fragment : Fragment) where
   lowering : DataElab.Lowering signature fragment := {}
@@ -313,6 +316,10 @@ private def lowerForm (ctx : Context) {signature : ExternalSignature} {fragment 
     return (p, obs)
   match expr with
   | .temporalQuant kind names body =>
+    -- Level replay rejects `\AA` without its opt-in; keep the lowering sound anyway.
+    -- Book §17.8: instantiation distributes over `\EE` and `\AA`, which bind explicitly.
+    if let .forall := kind then
+      unless scope.replayPath.isEmpty || ctx.universalReplay do throw (.unsupportedFormula site)
     let (inner, coordinates) := bindFlexible scope site names
     let p ← lowerForm ctx inner remaining (site.child .body) body
     return coordinates.foldr (Form.flexQuant kind) p
@@ -361,24 +368,25 @@ private def lowerForm (ctx : Context) {signature : ExternalSignature} {fragment 
 termination_by structural fuel
 
 private def checkedContext (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
-    (signature : ExternalSignature) (enabledReplay weakFairReplay strongFairReplay : Bool := false) :
+    (signature : ExternalSignature)
+    (enabledReplay weakFairReplay strongFairReplay universalReplay : Bool := false) :
     Except Diagnostic Context := do
   let levels ← (Levels.check registry externalLevels enabledReplay weakFairReplay
-    strongFairReplay).mapError .levels
+    strongFairReplay universalReplay).mapError .levels
   -- A data primitive may be evaluated in a noncontributing argument slot.
   -- Its interpretation still cannot supply a temporal value there.
   for (binding, level) in externalLevels do
     if level.floor = .temporal && (signature binding).isSome then
       throw (.temporalPrimitive binding)
-  return { registry, levels, enabledReplay, weakFairReplay, strongFairReplay }
+  return { registry, levels, enabledReplay, weakFairReplay, strongFairReplay, universalReplay }
 
 private def select (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
     (signature : ExternalSignature) (id : BindingId)
-    (enabledReplay weakFairReplay strongFairReplay : Bool := false) :
+    (enabledReplay weakFairReplay strongFairReplay universalReplay : Bool := false) :
     Except Diagnostic (Context × Site × Surface.Expr) := do
   let (home, body) ← (definitionBody registry id).mapError .data
   let ctx ← checkedContext registry externalLevels signature enabledReplay weakFairReplay
-    strongFairReplay
+    strongFairReplay universalReplay
   return (ctx, home.child .body, body)
 
 /-- Select a constant- or state-level source definition. ENABLED binds its own
@@ -409,13 +417,16 @@ and the home annotations for each instance path. `enabledReplay` is as for
 `lowerAction`. With `weakFairReplay`, a `WF_e(A)` in a replayed body lowers to
 `Form.fairnessFrom .weak`: its steps are the substituted `⟨A⟩_e` and its ENABLED
 test binds the primed home variables (book §§16.2.4, 17.8). `strongFairReplay`
-does the same for `SF_e(A)`, as `Form.fairnessFrom .strong`. -/
+does the same for `SF_e(A)`, as `Form.fairnessFrom .strong`. With
+`universalReplay`, a `\AA` in a replayed body lowers to `Form.flexQuant .forall`
+over a fresh coordinate, as `\EE` does by default (book §17.8). -/
 public def lowerFormula (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
     (signature : ExternalSignature) (maxDepth : Nat) (id : BindingId) (fragment : Fragment := .core)
     (composition : Bool := false) (enabledReplay : Bool := false) (weakFairReplay : Bool := false)
-    (strongFairReplay : Bool := false) : Except Diagnostic (CheckedFormula signature fragment) := do
+    (strongFairReplay : Bool := false) (universalReplay : Bool := false) :
+    Except Diagnostic (CheckedFormula signature fragment) := do
   let (ctx, site, body) ← select registry externalLevels signature id enabledReplay weakFairReplay
-    strongFairReplay
+    strongFairReplay universalReplay
   return ⟨← lowerForm (signature := signature) { ctx with allowInstances := true, composition } {}
     maxDepth site body⟩
 

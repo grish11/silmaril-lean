@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check parsed flexible quantification, action composition, guarantees, ENABLED, WF and SF under INSTANCE, LiveHourClock and pinned cache theorems."""
+"""Check parsed flexible quantification, action composition, guarantees, ENABLED, WF, SF and \\AA under INSTANCE, LiveHourClock and pinned cache theorems."""
 
 import argparse
 import os
@@ -97,6 +97,16 @@ TLAPS_STRONG = {
     "WrongGuardedEnabled": False, "StrongGuarded": True, "WeakGuarded": True, "Separation": True,
     "WrongWeakStrong": False,
 }
+HIDING = HERE / "hiding"
+# Pinned SANY levels of the \AA replay fixture: every flexible quantifier is temporal.
+HIDING_HOST_LEVELS = {"Bound": 3, "Distributed": 3}
+HIDING_HOME_LEVELS = {"NoDelay": 3, "Body": 3}
+HIDING_CAPTURED_LEVELS = {"Captured": 3}
+# The captured text binds the host's own h: SANY rejects it as the Lean resolver does.
+HIDING_REJECTED = {"HidingCaptured": "Multiply-defined symbol 'h'"}
+# Pinned TLC has no case for temporal quantification; the span is the home \AA.
+TLC_HIDING = ("TLC cannot handle the temporal formula line 9, col 12 to line 9, col 78 "
+              "of module HidingHome")
 
 
 def check_composition_sany(classes, work):
@@ -163,6 +173,39 @@ def check_fairness_sany(classes, work):
                            ("StrongHome", STRONG_HOME_LEVELS)):
         run("SanyComposition", "accept", f"{module}.tla", *[str(item) for pair in levels.items() for item in pair])
     print("Pinned SANY verdicts passed for the WF and SF replay fixtures", flush=True)
+
+
+def check_hiding_sany(classes, work):
+    """Compare the \\AA replay fixture with the pinned semantic frontend."""
+    java = ["java", "-cp", os.pathsep.join([str(work), classes])]
+
+    def run(*args):
+        subprocess.run([*java, *args], cwd=HIDING, check=True)
+
+    run("SanySyntax", "HidingHost.tla", "accept", "CapturedReading.tla", "accept")
+    for module, levels in (("HidingHost", HIDING_HOST_LEVELS), ("HidingHome", HIDING_HOME_LEVELS),
+                           ("CapturedReading", HIDING_CAPTURED_LEVELS)):
+        run("SanyComposition", "accept", f"{module}.tla", *[str(item) for pair in levels.items() for item in pair])
+    for module, message in HIDING_REJECTED.items():
+        run("SanyComposition", "reject", f"{module}.tla", message)
+    print("Pinned SANY verdicts passed for the \\AA replay fixture", flush=True)
+
+
+def check_hiding_tlc(classes, work):
+    """Run the pinned TLC with a replayed \\AA property."""
+    lib = Path(classes).parent / "lib"
+    path = os.pathsep.join([classes, *sorted(str(jar) for jar in lib.rglob("*.jar"))])
+    probe = work / "hiding-tlc"
+    probe.mkdir()
+    for source in (HIDING / "HidingHome.tla", *sorted((HIDING / "tlc").iterdir())):
+        shutil.copy(source, probe)
+    result = subprocess.run(
+        ["java", "-cp", path, "tlc2.TLC", "-workers", "1", "-metadir", str(probe / "states"),
+         "-config", "TlcHiding.cfg", "TlcHiding.tla"],
+        cwd=probe, capture_output=True, text=True)
+    if result.returncode == 0 or TLC_HIDING not in result.stdout:
+        raise RuntimeError(f"unexpected TLC verdict for TlcHiding:\n{result.stdout}{result.stderr}")
+    print("Pinned TLC rejects a replayed \\AA property", flush=True)
 
 
 def check_fairness_tlc(classes, work):
@@ -304,7 +347,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sany", action="store_true", help="also run the pinned SANY composition and guarantee checks")
     parser.add_argument("--tlc", action="store_true",
-                        help="also run the pinned TLC composition, guarantee, ENABLED, WF and SF replay probes")
+                        help="also run the pinned TLC composition, guarantee, ENABLED, WF, SF and \\AA replay probes")
     parser.add_argument("--tlapm", action="store_true", help="also run the pinned TLAPS ENABLED, WF and SF replay theorems")
     parser.add_argument("--tlapm-binary", type=Path,
                         help="an installed tlapm from the pinned archive, instead of downloading it")
@@ -343,7 +386,7 @@ def main():
         check=True,
     )
     for fixture in ("Flexible", "ActionComposition", "Guarantees", "EnabledReplay", "FairnessReplay",
-                    "StrongFairnessReplay"):
+                    "StrongFairnessReplay", "UniversalReplay"):
         subprocess.run(
             [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
              str(HERE / f"{fixture}.lean")],
@@ -391,11 +434,13 @@ def main():
                 check_guarantees_sany(classes, Path(temporary))
                 check_enabled_sany(classes, Path(temporary))
                 check_fairness_sany(classes, Path(temporary))
+                check_hiding_sany(classes, Path(temporary))
             if args.tlc:
                 check_composition_tlc(classes, Path(temporary))
                 check_guarantees_tlc(classes, Path(temporary))
                 check_enabled_tlc(classes, Path(temporary))
                 check_fairness_tlc(classes, Path(temporary))
+                check_hiding_tlc(classes, Path(temporary))
         if args.tlapm or args.tlapm_binary:
             tlapm = check_enabled_tlapm(staging, Path(temporary), args.tlapm_binary)
             check_fairness_tlapm(staging, Path(temporary), tlapm)

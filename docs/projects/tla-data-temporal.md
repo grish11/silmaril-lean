@@ -43,7 +43,7 @@ and the same rigid valuation.
 | `[]F`, `<>F`, `F ~> G` | Standalone always, eventually and leads-to. The matching action forms are `[][A]_e` and `<><<A>>_e`. |
 | `F -+-> G` (`lowerGuarantee` only) | The whole body of the selected definition. `guarantees` of the two lowered formulas: `F => G`, and for every `n`, including `0`, if some behavior of full valuations extends the first `n` states and satisfies `F`, then some such behavior extends the first `n + 1` states and satisfies `G`. |
 | Rigid `\A` and `\E` | A temporal body may bind one or more ordinary names, with or without domains. Each witness ranges over the interpretation's value carrier and stays fixed throughout the body, including visits to later suffixes. |
-| Flexible `\EE` and `\AA` | A comma-separated list of unbounded variable names. The body is a supported constant, state or temporal formula. Each existential takes a behavior with one additional state coordinate and hides that coordinate up to stuttering. The universal is the negated existential of the negated body. |
+| Flexible `\EE` and `\AA` | A comma-separated list of unbounded variable names. The body is a supported constant, state or temporal formula. Each existential takes a behavior with one additional state coordinate and hides that coordinate up to stuttering. The universal is the negated existential of the negated body. Under INSTANCE replay, `\AA` needs the `universalReplay` opt-in. [`\AA` under INSTANCE](#aa-under-instance) |
 | `WF_e(A)` and `SF_e(A)` | Standalone weak and strong fairness of the changing steps of `A` under observation `e`. Fairness uses the same full successor space as ENABLED. |
 
 Bounded temporal quantifiers check each domain as a core data expression at
@@ -74,7 +74,8 @@ collisions in the active scope, and uses outside the binder body. A list
 expands to nested single-name binders in source order. Flexible and rigid
 binders may nest in either order wherever the body is admitted. The INSTANCE
 selector admits flexible existential bodies with scalar
-instance actuals. General modal arguments, flexible universal replay and
+instance actuals, and universal ones with `universalReplay`
+([`\AA` under INSTANCE](#aa-under-instance)). General modal arguments and
 modal LET expansion remain outside the INSTANCE slice.
 [Instance denotation](tla-instance-denotation.md#temporal-formulas)
 [Specifying Systems §§8.8, 16.2.4 and 17.2](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=330) ·
@@ -636,6 +637,95 @@ Not claimed:
 - Nested replayed ENABLED inside an SF operand.
 - Home operator parameters with primed actuals.
 - Refinement across SF.
+
+## `\AA` under INSTANCE
+
+With `universalReplay := true`, `lowerFormula` admits `\AA` in a replayed body.
+`Levels.check … (replayUniversal := true)` admits it at the level check. It lowers
+to `Form.flexQuant .forall`, the constructor of standalone `\AA`. Its binder gets a
+coordinate of its own, chosen as replayed `\EE` chooses one by default. The defaults,
+the other selectors and the ENABLED, WF, SF, `\cdot` and `-+->` guards are unchanged.
+Level replay checks a whole instancee, so one home `\AA` makes every replay of that
+module need the flag.
+
+| Reference | Rule |
+| --- | --- |
+| *Specifying Systems* §16.2.4, [pp. 314–316](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=332) | `σ ⊨ \EE x : F` iff `τ ⊨ F` for some `τ` with `σ ∼ₓ τ`: `♮σ` and `♮τ`, with stuttering removed, agree except at `x`. `\AA x : F ≜ ¬(\EE x : ¬F)`. |
+| §17.8, [pp. 335–338](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=353) | Instantiation distributes over every operator except those that bind identifiers implicitly: ENABLED, `\cdot` and the operators defined from them, and `-+->`. A capturing substitution is ruled out by α conversion, as for `∃` (p. 337, note 9). |
+
+So `I!(\AA h : F)` is `\AA h : I!F` with `h` renamed apart from the substituted
+expressions. It quantifies over extensions of the host behavior up to stuttering,
+not over a value at each instant or over extensions with exactly the visible
+projection. `sat_flexQuant_forall` is that replay equation for the lowered form. The
+binder is read through `extendState`, and every home variable through its
+substituted host expression.
+
+Core laws:
+
+- `forall_hide_map_iff` is the universal dual of `hide_map_iff`.
+- `Formula.sat_existsFlex_map_iff` and `Formula.sat_forallFlex_map_iff` state that `\EE`
+  and `\AA` of a formula read through a visible-state map `f` are the quantifiers at
+  the image `σ.map f`. Unlike ENABLED, WF and SF, the explicit binders commute with the map.
+- `Formula.forallFlex_exact` specializes `\AA` to extensions with exactly the visible projection.
+  The converse fails, as the fixture shows.
+
+[Laws](../../Silmaril/Logic/Temporal/TLA/Thms.lean) ·
+[Bridge](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Thms.lean)
+
+The fixture parses `HidingHost.tla`, which instantiates `HidingHome.tla`. The home module defines
+`NoDelay == \AA h : (h = FALSE /\ [][h = TRUE /\ h' = FALSE]_x) => [](x = TRUE)`, together with
+`Body`, the same formula with the hidden variable declared as `b`. The host declares its own `h`,
+spelled like the home binder, and defines `I == INSTANCE HidingHome WITH x <- h, b <- z`,
+`K(k) == INSTANCE HidingHome WITH x <- h, b <- k`, `Bound == I!NoDelay` and
+`Distributed == \AA k : K(k)!Body`. Over the Boolean carrier:
+
+| Check | Kernel-checked or lowered value |
+| --- | --- |
+| Binding | `Bound` lowers to `flexQuant .forall` at the home binder's coordinate, whose conclusion reads the host `h`. The captured text `HidingCaptured.tla` binds the host's `h`, and the resolver rejects it. |
+| Reference value | `Bound` holds iff `[](h = TRUE)` (`bound_iff_always`). The quantifier ranges over every extension up to stuttering (`bound_iff`). Inserting a stutter step before each visible change lets a hidden `h` meet the hypothesis (`body_all_iff`). |
+| Distribution | `Bound ⇔ Distributed` on every behavior (`bound_iff_distributed`). |
+| Captured reading | `CapturedReading.tla` reads the captured text without a host `h`, and it fails on every behavior (`captured_never`). On `top`, `Bound` holds and the captured reading fails (`bound_and_not_captured`). |
+| Exact projection | On `drop`, where `h` falls at the first step, every extension with exactly the visible projection satisfies the body vacuously (`drop_exact`), and `Bound` fails (`exact_and_not_bound`). |
+| Pullback | `Bound` agrees with the home `NoDelay` at the image of `homeOf` (`bound_iff_pulled`, by `Formula.sat_forallFlex_map_iff`). |
+
+The controls:
+
+- Without `universalReplay`, `Bound` and `Distributed` are rejected at the home
+  `NoDelay` (unit 1), under every combination of the other flags.
+- With the flag set, `\cdot`, `-+->` and a direct ENABLED stay rejected. ENABLED, WF and SF
+  inside a replayed `\AA` body keep their own opt-ins.
+- A bare action body, `\AA h : h' = x`, fails the §17.2 non-action requirement.
+
+All 16 core, bridge and fixture declarations pass a transitive axiom audit.
+[Lean fixture](../../tests/semantics/tla-temporal-source/UniversalReplay.lean) ·
+[Sources](../../tests/semantics/tla-temporal-source/hiding)
+
+Pinned SANY accepts `HidingHost.tla` and `CapturedReading.tla`. `Bound`,
+`Distributed`, `NoDelay`, `Body` and `Captured` have level 3. It rejects
+`HidingCaptured.tla` with "Multiply-defined symbol 'h'". It also gives
+`\AA h : h' = x` level 3 instead of rejecting it, the known difference recorded in
+[Expression levels](tla-expression-levels.md). Pinned TLC rejects the replayed `\AA`
+in `TlcHiding.tla` as a temporal formula it cannot handle, and the reported span is the home
+`\AA`. It does the same for a replayed `\EE`.
+[TLC probe](../../tests/semantics/tla-temporal-source/hiding/tlc)
+
+```sh
+python3 -I tests/semantics/tla-temporal-source/check.py --sany --tlc
+```
+
+There is no TLAPS gate. Upstream replaced the pinned `tlapm-1.6.0-pre` Linux archive
+on 2026-12-05, so the archive no longer matches its pinned SHA-256. An informational
+run of the replacement build (`290e5f0`) expands `I!NoDelay` with the renamed binder:
+`\AA h_1 : h_1 = FALSE /\ [][h_1 = TRUE /\ h_1' = FALSE]_(h) => [](h = TRUE)`.
+It proves none of `Bound ⇔ Distributed`, either implication between `Bound` and
+`[](h = TRUE)`, or `Bound`.
+
+Not claimed:
+
+- `\AA` as an operator argument, or with tuple binders.
+- A replayed `\AA` whose body nests a replayed ENABLED, WF or SF with their opt-ins. Those
+  operands bind home variables, and the interaction with a replayed binder is not checked here.
+- Refinement through hiding.
 
 ## Intact LiveHourClock
 
