@@ -1830,9 +1830,9 @@ A named `<n>l. HAVE F` on such a goal (`namedHave`) is the named
 `BY ONLY <n>l`, where `<n>l` cites the step's sequent `ASSUME F PROVE G`
 (`FactRef.step`), with the domain formulas in scope, proving the current goal `H => G`. In
 the rest of the block, which proves `G`, `<n>l` cites `F` (TLA+2 §7.6.2: after a `SUFFICES`
-step its name denotes its assumption), and nothing else makes `F` usable: neither plain `BY`
-nor `ONLY` without the name. `H` is a fact nowhere. `prepare` still refuses a named
-`HAVE`. -/
+step its name denotes its assumption), and only a citation of `<n>l` or an active `USE <n>l`
+(which `HIDE <n>l` revokes and `ONLY` ignores) makes `F` usable, as for any labelled step;
+plain `BY` alone does not. `H` is a fact nowhere. `prepare` still refuses a named `HAVE`. -/
 public inductive ProfiledProof (α : Type) where
   | leaf (status : Unresolved) (usable : List FactRef)
   | step (name : StepName) (formula : α) (proof rest : ProfiledProof α)

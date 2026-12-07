@@ -23,7 +23,10 @@ beyond fact names, so a new backend reuses them instead of writing its own.
   7.5.3; tlapm's `Forget` hides facts, not declaration domains). A fact the leaf must cite
   (a hypothesis of a named theorem, a module assumption in a `BY ONLY` leaf) is usable only
   when cited. A fact made usable by the context (`USE`, the body of an unnamed `PICK`) is
-  usable unless the leaf says `ONLY`.
+  usable unless the leaf says `ONLY`. A fact that must be cited but that an active `USE` made
+  usable is kept at a plain leaf only where the client's policy stands a citation for it
+  (`LeafPolicy.retained`, `LeafPolicy.useCitations`: the formula of a named `HAVE` step), and
+  never under `ONLY`.
 * **Unique resolution** (`lookupUnique`). A citation must name exactly one fact, so that a
   misspelt name is an error rather than a silently smaller context, and a duplicated name is
   an error rather than a silent choice.
@@ -179,16 +182,25 @@ inductive Origin where
   names it, and like every fact the context makes usable it is dropped by `ONLY`. A client
   that admits it must certify the step's implicit proof of `F`. -/
   | had
+  /-- The formula `F` of the named `HAVE F` step `<level>label`, in the scope of a later leaf of
+  its block or of a block nested in it, whose goal is `G`, as a client tags it when it reads
+  plain `BY` there (TLA+2 §§7.5.4, 7.6.2; tlapm `Proof.Gen.prove_assertion` hides the
+  assumption of a named `SUFFICES`). It is retained like `step`: only the step's name cites it
+  (`Citation.namedHad`), and an active `USE` of that name makes it usable unless `ONLY`
+  (`LeafPolicy.retained`). Unlike `step` it is not shared with every labelled assertion, so a
+  policy can name it without reading plain `BY` after every step. A client that admits it must
+  certify the step's implicit proof. -/
+  | namedHad (level : Nat) (label : Ident)
   deriving DecidableEq, Repr
 
 /-- Hypotheses, assumptions, earlier steps, the condition and judgment of a named `CASE`
-step and the antecedent of a `HAVE` step must be cited. Domains are kept. A `SUFFICES`
-assertion, the assumption of a `SUFFICES ASSUME … PROVE` step and the formula of an unnamed
-`HAVE` step are usable unless `ONLY`. -/
+step, the antecedent of a `HAVE` step and the formula of a named `HAVE` step must be cited.
+Domains are kept. A `SUFFICES` assertion, the assumption of a `SUFFICES ASSUME … PROVE` step
+and the formula of an unnamed `HAVE` step are usable unless `ONLY`. -/
 def Origin.retention : Origin → Retention
   | .domain => .declaration
-  | .hypothesis _ | .assumption _ | .step .. | .condition .. | .branch .. | .antecedent =>
-    .citation
+  | .hypothesis _ | .assumption _ | .step .. | .condition .. | .branch .. | .antecedent
+  | .namedHad .. => .citation
   | .sufficient | .assumed | .had => .context
 
 /-- A citation of a fact of the theorem's own context. -/
@@ -206,6 +218,9 @@ inductive Citation where
   /-- The generated citation of the implicit `BY ONLY` proof of an unnamed `HAVE F` step: its
   `Origin.antecedent` fact. `Citation.ofName` never returns it, so source cannot write it. -/
   | antecedent
+  /-- `<level>label` after the named `HAVE F` step `<level>label`, where `F` has
+  `Origin.namedHad`: its formula `F`. -/
+  | namedHad (level : Nat) (label : Ident)
   deriving DecidableEq, Repr
 
 /-- The citation names a fact with this origin in the context of the theorem `theoremName`. -/
@@ -218,6 +233,8 @@ def Citation.names (theoremName : Ident) : Citation → Origin → Bool
     level == stepLevel && label == stepLabel
   | .branch level label, .branch stepLevel stepLabel => level == stepLevel && label == stepLabel
   | .antecedent, .antecedent => true
+  | .namedHad level label, .namedHad stepLevel stepLabel =>
+    level == stepLevel && label == stepLabel
   | _, _ => false
 
 /-- Why a citation name is not a `Citation`. -/
@@ -277,9 +294,43 @@ def LeafPolicy.sequent : LeafPolicy :=
 (`Origin.had`). -/
 def LeafPolicy.had : LeafPolicy := ⟨fun origin => origin == .had⟩
 
+/-- Also plain `BY` in the rest of the block of a named `HAVE F` step `<n>l`, and in the blocks
+nested in it, where `F` is a fact that only `<n>l` cites (`Origin.namedHad`). There `F` is
+usable when the leaf cites `<n>l` or an active `USE <n>l` made it usable (`retained`), and
+never otherwise; `ONLY` keeps it only when cited. -/
+def LeafPolicy.namedHad : LeafPolicy := ⟨fun | .namedHad .. => true | _ => false⟩
+
 /-- A leaf with this `ONLY` flag, in a scope with these origins, is read. -/
 def LeafPolicy.reads (policy : LeafPolicy) (only : Bool) (scope : List Origin) : Bool :=
   only || scope.any policy.plainWith
+
+/-! ## `USE`d facts that a plain leaf uses
+
+A fact that must be cited (`Retention.citation`) is also usable at a plain `BY` leaf when an
+active `USE` made it usable and no later `HIDE` hid it (TLA+2 §7.3; tlapm `Proof.Gen`), and
+`ONLY` drops it again unless the leaf cites it. A client represents such a fact by the
+citation the `USE` stands for, so that its selection rule (`usableFacts`) stays the one for
+citations. It does so only for the origins its policy has a rule for: a policy retains a
+`USE`d fact of origin `o` when it reads plain `BY` at `o` and `o` is the formula of a named
+`HAVE` step (`retained`). Every other `USE`d fact (a hypothesis, an assumption, another
+step) is not retained, so a client that compares selections refuses a plain leaf that sees it
+rather than weakening the leaf. -/
+
+/-- The citation an active `USE` of a fact with this origin stands for at a plain leaf, where
+the policy has a rule for it: only the formula of a named `HAVE` step, under a policy that
+reads plain `BY` at it. -/
+def LeafPolicy.retained (policy : LeafPolicy) : Origin → Option Citation
+  | origin@(.namedHad level label) =>
+    if policy.plainWith origin then some (.namedHad level label) else none
+  | _ => none
+
+/-- The citations that the facts `used` stand for at a leaf with this `ONLY` flag. `used` is
+what the front end reports usable and the leaf does not cite: its active `USE`d facts, and
+facts the selection rule keeps anyway, which `retained` does not map. Under `ONLY` there are
+none: `ONLY` ignores every uncited fact made usable by `USE`. -/
+def LeafPolicy.useCitations {α : Type} (policy : LeafPolicy) (origin : α → Origin) (only : Bool)
+    (used : List α) : List Citation :=
+  if only then [] else used.filterMap (policy.retained ∘ origin)
 
 /-- A citation that does not name exactly one fact. -/
 inductive CitationError where

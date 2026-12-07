@@ -28,7 +28,8 @@ are the two parts of the `SUFFICES ASSUME F PROVE G` cut (`sequencing_obligation
 `HAVE F` read exactly has the same two parts with the generated `.antecedent` origin for the
 sequent and the `.had` origin for `F` (`Statement.valid_of_exactHave`); both are instances of
 the origin-parametrised cut (`haveSequent_obligation`, `haveContinuation_obligation`,
-`Statement.valid_of_haveCut`). `Proof.valid_of_evidence` reads the same rule with a `Leaf.Certificate`, accepted
+`Statement.valid_of_haveCut`), as is a named `HAVE F` whose `F` a plain-`BY` policy tags
+`.namedHad` (`namedHaving_obligation`, `Statement.valid_of_namedHad`). `Proof.valid_of_evidence` reads the same rule with a `Leaf.Certificate`, accepted
 integer lemmas and an accepted LRAT refutation for each leaf.
 
 `Tree.valid_of_scoped` is the same rule over `Tree.scoped`, whose leaves keep their own
@@ -138,6 +139,22 @@ theorem Statement.valid_of_namedHave {s : Statement} {level : Nat} {label : Stri
     (continuation : (naming s level label fact).obligation.Valid policy) :
     s.obligation.Valid policy :=
   Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_namedHave justification continuation
+
+/-- The rest of the block after a named `HAVE F` whose `F` is tagged `.namedHad` for a
+plain-`BY` policy has the same obligation as with `.step`: the tag changes which policy reads
+the leaves, not what they must prove. -/
+theorem namedHaving_obligation {s : Statement} {level : Nat} {label : String} {fact : Term} :
+    (namedHaving s level label fact).obligation = (naming s level label fact).obligation :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.namedHaving_obligation
+
+/-- The named `HAVE F` cut with `F` tagged `.namedHad` (`namedHaving`): the same rule as
+`Statement.valid_of_namedHave`, an instance of `Statement.valid_of_haveCut`. -/
+theorem Statement.valid_of_namedHad {s : Statement} {level : Nat} {label : String}
+    {fact : Term}
+    (justification : (sequencing s level label fact).obligation.Valid policy)
+    (continuation : (namedHaving s level label fact).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_namedHad justification continuation
 
 /-- The exact unnamed `HAVE F` cut on the goal `H => G`: `H => G` under the context and the
 sequent `F => G`, named only by the generated citation (where `F` is decided;

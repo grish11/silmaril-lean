@@ -106,7 +106,20 @@ over the typing context before the step, is refused (`Error.premise`). `H` need 
 decided. The implicit proof, which the front end generates as `BY ONLY <n>l`, is checked like
 any leaf in the scope before the step with the sequent `F => G` as an `Origin.step` fact, and
 proves `H => G`. The rest of the block is checked in that scope with `F` as an `Origin.step`
-fact, which only `<n>l` cites, and proves `G`. No policy reads plain `BY` because of the step.
+fact, which only `<n>l` cites, and proves `G`. None of `byOnly`, `sufficient`, `sequent` and
+`had` reads plain `BY` because of the step.
+
+**Plain `BY` after a named `HAVE` (opt-in).** Under a policy that reads plain `BY` at
+`Origin.namedHad` (`LeafScope.LeafPolicy.namedHad`), the rest of the block of a named `HAVE`
+has `F` as an `Origin.namedHad` fact instead (`Steps.Tree.namedHad`; same obligations,
+`Steps.namedHaving_obligation`), which only `<n>l` cites (`Citation.namedHad`), and plain `BY`
+is read in that scope and the blocks nested in it. The reference uses `F` there exactly when
+`<n>l` is cited or actively `USE`d (tlapm `Proof.Gen`: a `USE` adds a visible fact, `HIDE` hides
+it, `BY ONLY` and `USE ONLY` forget the uncited ones). The front end already applies `USE`,
+`HIDE` and `USE ONLY` (`Scope.apply`), so a `USE`d `<n>l` is in its usable facts but not in the
+leaf's citations; `checkLeafWith` reads it as the citation it stands for
+(`LeafPolicy.useCitations`), and compares the selection as for every leaf. Any other `USE`d fact
+is not retained and still gives `Error.selection`, and under `ONLY` nothing is retained.
 
 TLAPS reads more facts under plain `BY` (the theorem's hypotheses, module assumptions and
 `USE`d facts; TLA+2 §7.3, tlapm `Proof.Gen`). The client's obligation has a subset of those
@@ -178,7 +191,10 @@ def citationIn (name : Surface.Ident) (context : List (ProfiledFact Term)) :
     | some ⟨_, .assumption (some assumed), _⟩ => .ok (.assumption assumed)
     | _ => .error (.citation fact)
   | fact@(.step ⟨level, label⟩) =>
-    if context.any (·.ref == some fact) then .ok (.step level label) else .error (.citation fact)
+    match context.find? (·.ref == some fact) with
+    | some ⟨_, .namedHad stepLevel stepLabel, _⟩ => .ok (.namedHad stepLevel stepLabel)
+    | some _ => .ok (.step level label)
+    | none => .error (.citation fact)
   | fact@(.caseCondition _) =>
     match context.find? (·.ref == some fact) with
     | some ⟨_, .condition level label, _⟩ => .ok (.condition level label)
@@ -199,8 +215,11 @@ def citation (resolved : Resolved) : FactRef → Except Error Citation :=
 
 /-- The citations of a leaf of the theorem `name` with scope `context`, as the front end
 resolved it (`status`, `usable`), for the leaves `policy` reads: a `BY ONLY` leaf, or a plain
-`BY` leaf in a scope with an origin the policy names, either without `DEF`. The usable facts must be
-exactly those `LeafScope.usableFacts` keeps for the leaf's `ONLY` flag. Returns that flag
+`BY` leaf in a scope with an origin the policy names, either without `DEF`. The citations are
+the leaf's own, then, at a plain leaf, the ones its reported but uncited facts stand for under
+the policy (`LeafPolicy.useCitations`: an active `USE` of a named `HAVE` formula under
+`LeafPolicy.namedHad`, none under the other policies). The usable facts must be exactly those
+`LeafScope.usableFacts` keeps for the leaf's `ONLY` flag and these citations. Returns that flag
 and the citations. -/
 def checkLeafWith (policy : LeafScope.LeafPolicy) (name : Surface.Ident)
     (context : List (ProfiledFact Term)) (status : ProofFrontEnd.Unresolved)
@@ -208,6 +227,13 @@ def checkLeafWith (policy : LeafScope.LeafPolicy) (name : Surface.Ident)
   let .byFacts only cited [] := status | throw (.status status)
   unless policy.reads only (context.map (·.origin)) do throw (.status status)
   let citations ← cited.mapM (citationIn name context)
+  -- The facts the front end reports usable that the leaf does not cite: at a plain leaf,
+  -- those an active `USE` made usable, besides the ones the shared rule keeps anyway. The
+  -- policy stands a citation for the ones it retains (`LeafPolicy.useCitations`); none under
+  -- `ONLY`, and none under the policies that do not name `Origin.namedHad`.
+  let used := context.filter fun fact =>
+    fact.ref.any fun ref => usable.contains ref && !cited.contains ref
+  let citations := citations ++ policy.useCitations (·.origin) only used
   let kept := LeafScope.usableFacts (·.origin) only name citations context
   let usable := usable.eraseDups
   unless kept.length == usable.length &&
@@ -318,11 +344,19 @@ def toTreeAs (exactHave : Bool) (policy : LeafScope.LeafPolicy) (name : Surface.
     let current : Leaf.Statement := ⟨name, facts context, goal⟩
     let some conclusion := Steps.consequent current | throw .premise
     unless Steps.decides current fact do throw .premise
+    -- Under a policy that reads plain `BY` at the step's formula (`Origin.namedHad`), `F` is
+    -- tagged so in the rest of the block (`Steps.Tree.namedHad`); every other policy keeps
+    -- `Origin.step` (`Steps.Tree.namedHave`). Either way only the step's name cites it.
     let step : LeafScope.Origin := .step stepName.level stepName.label
+    let tagged : LeafScope.Origin := .namedHad stepName.level stepName.label
     let sequent := context ++ [⟨some (.step stepName), step, Steps.conditional fact conclusion⟩]
+    let justified ← toTreeAs exactHave policy name sequent goal justification
+    if policy.plainWith tagged then
+      let named := context ++ [⟨some (.step stepName), tagged, fact⟩]
+      return .namedHad stepName.level stepName.label fact justified
+        (← toTreeAs exactHave policy name named conclusion rest)
     let named := context ++ [⟨some (.step stepName), step, fact⟩]
-    return .namedHave stepName.level stepName.label fact
-      (← toTreeAs exactHave policy name sequent goal justification)
+    return .namedHave stepName.level stepName.label fact justified
       (← toTreeAs exactHave policy name named conclusion rest)
 
 /-- `toTreeAs` with the stronger reading of an unnamed `HAVE` (`Steps.Tree.have`): the

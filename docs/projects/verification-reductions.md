@@ -161,7 +161,10 @@ in Lean from both. A named `<n>l. HAVE F` is read by the reference's exact oblig
 `SUFFICES ASSUME F PROVE G` cut on the same obligations. An unnamed `HAVE F` can opt into the
 same exact obligation (`Steps.Statement.valid_of_exactHave`, `Profile.toProofWith … (exactHave
 := true)`), with the sequent named only by the generated citation and `F` usable under plain
-`BY`; both are instances of `Steps.Statement.valid_of_haveCut`.
+`BY`; both are instances of `Steps.Statement.valid_of_haveCut`. Under the opt-in
+`LeafScope.LeafPolicy.namedHad`, plain `BY` is also read in a named `HAVE` continuation, where
+`F` (`Origin.namedHad`) is used only when `<n>l` is cited or actively `USE`d
+(`Steps.Statement.valid_of_namedHad`, `LeafScope.mem_usableFacts_using`).
 `Integer.not_valid_of_assignment` refutes an admitted obligation from a kernel-evaluated
 assignment.
 [Typed encoding](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Thms.lean)
