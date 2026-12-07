@@ -21,8 +21,8 @@ def eventLimit : Nat := 1024
 abbrev Result := EStateM.Result Fault State Lists.Value
 
 /-- Deliver one prepared call at the reached state. Preparation takes priority
- over delivery checks. Successful delivery is one append and returns `None`;
- a refusal does not roll back prior effects. No I/O or ambient sink is used. -/
+over delivery checks. Successful delivery is one append and returns `None`;
+a refusal does not roll back prior effects. No I/O or ambient sink is used. -/
 def deliver (actual : Actual) (state : State) : Result :=
   match prepare state.heap actual with
   | .error error => .error (.preparation error) state

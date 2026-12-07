@@ -16,4 +16,12 @@ theorem runs_iff_denote (program : Program) (manifest : Manifest) (active : List
   ⟨Proofs.Languages.Starlark.Modules.Loader.denote_eq_of_runs,
     fun h => h ▸ Proofs.Languages.Starlark.Modules.Loader.runs_denote program manifest active job s⟩
 
+/-- A cache hit reuses publication without touching the runtime, so it
+cannot duplicate any print or report events from initialization. -/
+theorem load_cached (program : Program) (manifest : Manifest) (id : ModuleId) (session : Session)
+    {published : Published} (cached : session.cache.lookup id = some published) :
+    load program manifest id session = .ok published session := by
+  rw [load, denote]
+  simp [cached]
+
 end Silmaril.Languages.Starlark.Modules.Loader

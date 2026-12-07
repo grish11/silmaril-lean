@@ -40,4 +40,11 @@ theorem finish_report_scope (source : Source) (caller : State) (out : Result Uni
       final.slots = caller.slots ∧ final.iterators = caller.iterators := by
   cases out <;> exact ⟨rfl, rfl, rfl, rfl⟩
 
+/-- Print events belong to the reached thread, not the restored module frame. -/
+theorem finish_printTrace (source : Source) (caller : State) (out : Result Unit) :
+    let reached := match out with | .ok _ state | .error _ state => state
+    let final := match finish source caller out with | .ok _ state | .error _ state => state
+    final.printTrace = reached.printTrace := by
+  cases out <;> rfl
+
 end Silmaril.Languages.Starlark.Modules
