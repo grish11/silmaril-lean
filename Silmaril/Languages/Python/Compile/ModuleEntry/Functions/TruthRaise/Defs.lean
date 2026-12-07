@@ -27,12 +27,13 @@ def check? (scope : Scope) : (source : Stmt) → Option {plan // Translation sco
   | _ => none
 
 /-- Only values with an exact truth test, not instance or metaclass hooks.
-A plain live class object uses stock `type` truth, not its instances' methods. -/
+A plain live class object uses stock `type` truth, not its instances' methods.
+The module lookup bridge can use `.none` for a present opaque value, so
+this profile deliberately does not decide truth for `.none`. -/
 def truth? (heap : Heap) : Value → Option Bool
   | .function _ => some true
   | .linkedClass cls =>
     (heap.liveClassDefinition cls).bind fun live => if live.metaclass.isNone then some true else none
-  | .none => some false
   | .bool value => some value
   | value@(.int _) | value@(.text _) | value@(.bytes _) | value@(.float64 _) => some (value.truth heap)
   | _ => none
@@ -40,7 +41,7 @@ def truth? (heap : Heap) : Value → Option Bool
 def raiseCallee? : Value → Option ExceptionalTry.RaiseValue
   | .exceptionClass kind => some (.stockClass kind)
   | .exceptionInstance value => some (.exceptionInstance value)
-  | .none | .bool _ | .int _ | .text _ | .bytes _ | .float64 _ => some .nonCallable
+  | .bool _ | .int _ | .text _ | .bytes _ | .float64 _ => some .nonCallable
   | _ => none
 
 /-- Use the checked raise payload settlement. Save the selected constructor

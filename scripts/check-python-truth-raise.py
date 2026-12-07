@@ -139,6 +139,8 @@ if not flag: raise err("bad")
 marker = 99
 ''',
     'outside_truth': 'flag = []\nmarker = 1\nif not flag: raise Err("empty")\nmarker = 99\n',
+    'opaque_guard': 'marker = 1\nif not __build_class__: raise Err("wrong")\nmarker = 2\n',
+    'opaque_callee_missing': 'flag = 0\nmarker = 1\nif not flag: raise __build_class__(unread)\nmarker = 99\n',
 }
 
 
@@ -160,9 +162,10 @@ def controls(spaces):
             assert row['receipts'][0][1].startswith('Except.ok ') and row['receipts'][0][1].endswith('.int 1)'), row
         else:
             assert not row['receipts'], row
-        marker = 1 if kind.startswith('outside_') else env['marker']
+        stock = mask.startswith('stock')
+        marker = 1 if kind.startswith(('outside_', 'opaque_')) else env['marker']
         assert row['globals']['marker'] == marker, row
-        expected_heap = int(mask.startswith('stock')) + int(kind == 'outside_truth')
+        expected_heap = int(stock) + int(kind == 'outside_truth')
         assert len(row['heap']) == expected_heap, row
         if kind.startswith('lazy_'):
             assert fault is None and calls == [] and marker == 2 and normal(row), row
@@ -173,8 +176,13 @@ def controls(spaces):
                 payload = re.search(r'points := (\[[\d,\s]+\])', view)
                 assert 'ExceptionInstance.text' in view and payload, row
                 assert ''.join(map(chr, json.loads(payload[1]))) == 'live', row
-        elif kind.endswith('_missing'):
-            name = {'guard_missing': 'flag', 'callee_missing': 'absent', 'argument_missing': 'unread'}[kind]
+        elif kind == 'opaque_guard' and stock:
+            assert fault is None and calls == [] and env['marker'] == 2
+            assert row['seeded'].endswith('.unsupported)') and 'unsupportedPreparedCall' in row['ordinary']['completion'], row
+        elif kind.endswith('_missing') or kind == 'opaque_guard':
+            name = {'guard_missing': 'flag', 'callee_missing': 'absent', 'argument_missing': 'unread',
+                    'opaque_guard': '__build_class__',
+                    'opaque_callee_missing': 'unread' if stock else '__build_class__'}[kind]
             assert type(fault) is NameError and fault.name == name and calls == []
             assert all(f'nameError "{name}"' in view for view in completions(row)), row
         elif kind == 'noncallable':
@@ -186,7 +194,7 @@ def controls(spaces):
             else:
                 assert type(fault) is TypeError and calls == ['err'] and env['marker'] == 3
             assert row['seeded'].endswith('.unsupported)') and 'unsupportedPreparedCall' in row['ordinary']['completion'], row
-    print('Explicit control namespace: 14 normals, 35 Python faults, 14 reached profile refusals')
+    print('Explicit control namespace: 14 normals, 45 Python faults, 18 reached profile refusals')
     return rows
 
 
