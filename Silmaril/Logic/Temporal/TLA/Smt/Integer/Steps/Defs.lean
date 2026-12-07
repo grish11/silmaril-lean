@@ -77,8 +77,21 @@ proof and a continuation:
 
 The cut (`Statement.valid_of_have`) proves `H => G` from both parts, where `H` is decided.
 
+A named `<level>label. HAVE F` on the current goal `H => G` (`Tree.namedHave`) has the
+reference's exact obligations instead (TLA+2 §§7.5.4, 7.6.2):
+
+* a leaf of its implicit proof proves the current goal `H => G` from the statement's context
+  and the step's sequent `F => G`, built from `F` and `G` (`conditional`), as a fact with
+  origin `.step level label`, which only the step's name cites (`sequencing`); the front
+  end's leaf is `BY ONLY` that name, so it sees the sequent and the domains alone;
+* a leaf of the rest of the block proves `G` from that context and `F`, as a fact with the
+  same origin, which again only the step's name cites (`naming`). `H` is a fact nowhere.
+
+These are the two parts of the unnamed `SUFFICES ASSUME F PROVE G` cut up to the facts'
+origins, so its rule proves the step (`Statement.valid_of_namedHave`), where `F` is decided.
+
 What a tree cannot express: named `SUFFICES`, `SUFFICES ASSUME … PROVE` with `NEW`, labels,
-boxes or more than one assumption, unnamed `CASE`, named `HAVE`,
+boxes or more than one assumption, unnamed `CASE`,
 `TAKE`, `WITNESS`, `PICK`, `OBVIOUS`, `DEF` and theorem citations. A step does not declare
 constants, so every leaf has the statement's valuation.
 -/
@@ -115,6 +128,10 @@ inductive Tree where
   `justification` of `fact` from `H`, then the rest of the block, which proves `G` with `fact`
   as a further fact. -/
   | «have» (fact : Term) (justification rest : Tree)
+  /-- The named `HAVE fact` step `<level>label` on the current goal `H => G`, with its implicit
+  proof `justification` of `H => G` from the step's sequent `fact => G`, then the rest of the
+  block, which proves `G` with `fact` behind the step's name. -/
+  | namedHave (level : Nat) (label : String) (fact : Term) (justification rest : Tree)
   deriving Repr
 
 /-- The statement a step's proof proves: the same context, with the step's formula as goal. -/
@@ -227,6 +244,43 @@ def having (s : Statement) (fact : Term) : Statement :=
   | some (_, conclusion) => ⟨s.name, s.facts ++ [⟨.had, fact⟩], conclusion⟩
   | none => s
 
+/-! ### Named `<level>label. HAVE F`
+
+tlapm (`Proof.Simplify`, `Have`) gives the named step the step number of the `HAVE`, so it is
+the named `SUFFICES ASSUME F PROVE G` with the proof `BY ONLY` the step's own sequent. Its
+obligation is `(F => G) => (H => G)` with the domains alone: the current goal, with the
+sequent as the only cited fact (`sequencing`). After the step, `Proof.Gen.prove_assertion`
+hides `F` behind the step's name (TLA+2 §7.6.2), so the rest of the block proves `G` with `F`
+as a fact only that name cites (`naming`). As for `SUFFICES ASSUME`, the sequent's fact is the
+formula `F => G`, built here, and only where `F` is decided over the facts before the step;
+elsewhere it is left out, which only makes the obligation stronger. `H` need not be decided:
+the implicit proof proves `H => G` itself. Where the current goal is not `H => G`, both parts
+are the statement itself. -/
+
+/-- The side `G` of the current goal `H => G`. -/
+def consequent (s : Statement) : Option Term :=
+  match s.goal with
+  | .logic .implies _ conclusion => some conclusion
+  | _ => none
+
+/-- The statement the implicit proof of the named `HAVE F` step `<level>label` proves: the
+current goal `H => G`, with the step's sequent `F => G` as a further fact that only the step's
+name cites, when `decides s F`. -/
+def sequencing (s : Statement) (level : Nat) (label : String) (fact : Term) : Statement :=
+  match consequent s with
+  | some conclusion =>
+    ⟨s.name, if decides s fact then
+        s.facts ++ [⟨.step level label, conditional fact conclusion⟩]
+      else s.facts, s.goal⟩
+  | none => s
+
+/-- The statement the rest of the block after the named `HAVE F` step `<level>label` proves:
+`G`, with `F` as a further fact that only the step's name cites. -/
+def naming (s : Statement) (level : Nat) (label : String) (fact : Term) : Statement :=
+  match consequent s with
+  | some conclusion => ⟨s.name, s.facts ++ [⟨.step level label, fact⟩], conclusion⟩
+  | none => s
+
 /-- The leaves of a proof of `s`, in source order, each over the facts in its scope. -/
 def Tree.leaves : Statement → Tree → List ByOnly
   | s, .leaf citations => [⟨s, citations⟩]
@@ -243,6 +297,9 @@ def Tree.leaves : Statement → Tree → List ByOnly
       rest.leaves (branching s level label condition)
   | s, .have fact justification rest =>
     justification.leaves (justifying s fact) ++ rest.leaves (having s fact)
+  | s, .namedHave level label fact justification rest =>
+    justification.leaves (sequencing s level label fact) ++
+      rest.leaves (naming s level label fact)
 
 /-- The leaves of a proof of `s`, in source order, each over the facts in its scope and with
 its own selection: `BY ONLY` or plain `BY`. -/
@@ -261,6 +318,9 @@ def Tree.scoped : Statement → Tree → List Scoped
       rest.scoped (branching s level label condition)
   | s, .have fact justification rest =>
     justification.scoped (justifying s fact) ++ rest.scoped (having s fact)
+  | s, .namedHave level label fact justification rest =>
+    justification.scoped (sequencing s level label fact) ++
+      rest.scoped (naming s level label fact)
 
 /-- A theorem with a structured proof. -/
 structure Proof where

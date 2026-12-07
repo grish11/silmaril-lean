@@ -88,6 +88,16 @@ rest of the block is checked in that scope with `F` as an `Origin.had` fact (`Fa
 which `ONLY` drops and no citation names, and proves `G`. Plain `BY` there is read under
 `LeafPolicy.had`; the default reads only `BY ONLY`, which drops `F`.
 
+**Named `<n>l. HAVE F`.** A named `HAVE F` on the current goal `H => G`, as the front end
+resolves it (`ProfiledProof.namedHave`), gives `Steps.Tree.namedHave`, with the reference's
+exact obligations rather than the unnamed step's stronger cut. `G` is read from the current
+goal (`Steps.consequent`), and a goal that is not a lowered `H => G`, or an `F` not decided
+over the typing context before the step, is refused (`Error.premise`). `H` need not be
+decided. The implicit proof, which the front end generates as `BY ONLY <n>l`, is checked like
+any leaf in the scope before the step with the sequent `F => G` as an `Origin.step` fact, and
+proves `H => G`. The rest of the block is checked in that scope with `F` as an `Origin.step`
+fact, which only `<n>l` cites, and proves `G`. No policy reads plain `BY` because of the step.
+
 TLAPS reads more facts under plain `BY` (the theorem's hypotheses, module assumptions and
 `USE`d facts; TLA+2 §7.3, tlapm `Proof.Gen`). The client's obligation has a subset of those
 facts, so proving it proves the reference reading; it never has a fact the reference lacks.
@@ -141,7 +151,9 @@ inductive Error where
   conditional `H => F` is not the reading of the judgment `ASSUME H PROVE F` there. Likewise
   the condition `P` of a named `CASE P` step, whose branch `P => G` would not be the reading
   of `ASSUME P PROVE G`, and the current goal of an unnamed `HAVE F` step that is not a
-  lowered `H => G` with `H` decided (`Steps.implication`). -/
+  lowered `H => G` with `H` decided (`Steps.implication`). For a named `HAVE F` step, a current
+  goal that is not a lowered `H => G` (`Steps.consequent`), or an `F` that is not decided,
+  whose sequent `F => G` would not be the reading of `ASSUME F PROVE G`. -/
   | premise
   deriving DecidableEq, Repr
 
@@ -269,6 +281,21 @@ def toTreeWith (policy : LeafScope.LeafPolicy) (name : Surface.Ident)
     let having := context ++ [⟨some (.had unit), .had, fact⟩]
     return .have fact (← toTreeWith policy name justifying fact justification)
       (← toTreeWith policy name having conclusion rest)
+  | .namedHave stepName _ _ fact _ justification rest => do
+    -- The named `SUFFICES ASSUME F PROVE G` the reference generates, with its exact obligation.
+    -- `G` is read from the current goal itself, as in `Steps.consequent`, and the sequent
+    -- `F => G` is built here, only where `F` is decided, as in `Steps.sequencing`. The
+    -- implicit proof is checked like any leaf: `BY ONLY` the step's name, proving `H => G`.
+    -- In the rest of the block the name cites `F`, and the block proves `G`.
+    let current : Leaf.Statement := ⟨name, facts context, goal⟩
+    let some conclusion := Steps.consequent current | throw .premise
+    unless Steps.decides current fact do throw .premise
+    let step : LeafScope.Origin := .step stepName.level stepName.label
+    let sequent := context ++ [⟨some (.step stepName), step, Steps.conditional fact conclusion⟩]
+    let named := context ++ [⟨some (.step stepName), step, fact⟩]
+    return .namedHave stepName.level stepName.label fact
+      (← toTreeWith policy name sequent goal justification)
+      (← toTreeWith policy name named conclusion rest)
 
 /-- The proof tree of a resolved proof, each leaf checked by `checkLeaf` against its own
 scope `context`: the theorem's context followed by the steps visible at the leaf, each

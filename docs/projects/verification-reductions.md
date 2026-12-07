@@ -155,7 +155,10 @@ exhaustiveness. `Steps.Statement.valid_of_cases` states disjunction elimination 
 separate closing obligation. An unnamed `HAVE F` on the goal `H => G` is a cut as well
 (`Steps.Statement.valid_of_have`): its implicit proof proves `F` from `H`, the rest of the
 block proves `G` with `F` as a fact, under `LeafScope.LeafPolicy.had`, and `H => G` is derived
-in Lean from both.
+in Lean from both. A named `<n>l. HAVE F` is read by the reference's exact obligation instead
+(`Steps.Statement.valid_of_namedHave`): its implicit proof proves `H => G` from the sequent
+`F => G` alone, the rest of the block proves `G` with `F` behind `<n>l`, and the cut is the
+`SUFFICES ASSUME F PROVE G` cut on the same obligations.
 [Typed encoding](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Thms.lean)
 · [Parsed example](../../Silmaril/ProofFormats/TLA/Integer/Examples.lean)
 · [TLA+ details](tla-alethe.md#typed-integer-obligations)
