@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Computability.Complexity.Family.Thms
 public import Silmaril.Computability.Complexity.Rational.Thms
+public import Silmaril.Computability.Complexity.RationalEffective.Thms
 public import Silmaril.Computability.Complexity.SetThms
 
 /-! # Examples: Nat-indexed families, rational transport and real cuts -/
@@ -51,5 +52,18 @@ example {x : ℝ} (h : RealIn decodeRat P x) : RealIn decodeRat EXPTIME x :=
   h.mono P_subset_EXPTIME
 example : realClass decodeRat P ⊆ realClass decodeRat EXPTIME :=
   realClass_mono decodeRat P_subset_EXPTIME
+
+/-! Effective instances, with every closure hypothesis discharged. -/
+
+example : Family.Uniform computablePredClass multiples := multiples_uniform
+example {L : NatSet} :
+    natToRat L ∈ pull decodeRat computablePredClass ↔ L ∈ computablePredClass :=
+  natToRat_mem_pull_computablePredClass_iff
+example : RealIn decodeRat computablePredClass ((-3 / 7 : ℚ) : ℝ) := realIn_ratCast _
+example : decodeRatSigned (Nat.pair 1 (Nat.pair 3 1)) = -3 / 2 := by
+  norm_num [decodeRatSigned]
+example {x : ℝ} :
+    RealIn decodeRatSigned computablePredClass x ↔ RealIn decodeRat computablePredClass x :=
+  realIn_decodeRatSigned_iff
 
 end Silmaril.Computability.Complexity.ClassSet
