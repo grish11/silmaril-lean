@@ -558,5 +558,162 @@ These results cover the pinned `ServiceCycle.tla` bytes and the shape above
 only.
 
 Still open in row 14: operator parameters, LET around hidden binders, named
-subscripts, more than one fairness conjunct or fairness of inline actions in
-certified specifications, and fairness under INSTANCE replay.
+subscripts, fairness of inline actions in certified specifications, and
+fairness under INSTANCE replay. Several fairness conjuncts are covered by the
+next section.
+
+## Finite fairness conjunctions
+
+Import `Silmaril.Logic.Temporal.TLA.PassReference.FairClauses.Thms`. This
+extends the one-clause certificate to a finite conjunction of fairness
+clauses over a certified safety definition. The `Fairness` API above is
+unchanged, and every one-clause certificate is also a `FairClauses` certificate
+(`CertifiedFair.toFairClauses`).
+[Definitions](../../Silmaril/Logic/Temporal/TLA/PassReference/FairClauses/Defs.lean) ·
+[Theorems](../../Silmaril/Logic/Temporal/TLA/PassReference/FairClauses/Thms.lean) ·
+[Proofs](../../Silmaril/Proofs/Logic/Temporal/TLA/PassReference/FairClauses.lean) ·
+[Regression](../../tests/semantics/tla-quint/ServiceCycle.lean)
+
+### Grouping, and the admitted shape
+
+The parser has two ways of reading `/\`:
+
+- **Infix.** `/\` is a left-associative infix operator
+  (`Surface/Parser/Operators.lean`), so `S /\ F₁ /\ F₂` parses as
+  `(S /\ F₁) /\ F₂`. Parentheses leave no node, so explicit left grouping is
+  the same tree. `lowerFormula` turns every infix `/\` that resolves to the
+  built-in conjunction into `Form.binary .and`. The result is a left-nested
+  chain whose meaning is a nested Core `conj`.
+- **Bulleted list.** A `/\` bullet list parses to `Expr.junction .conjunction`
+  and lowers to `Form.junction`. Its meaning (`Form.junctionFormulaIn`) is a
+  right-nested `conj` that ends in a trailing `TRUE`.
+
+Only the infix chain is admitted. It extends the grouping of the one-clause
+`Fairness` shape clause by clause:
+
+```
+Fair == Safe /\ F₁ /\ … /\ Fₙ        (n ≥ 1; each Fᵢ is WF_eᵢ(Aᵢ) or SF_eᵢ(Aᵢ))
+```
+
+- every `/\` resolves to the built-in conjunction;
+- `Safe` is the leftmost conjunct. It is a name for a same-module definition
+  that the unchanged safety certificate admits;
+- each `Aᵢ` is a name for a module definition, and each `eᵢ` is a subscript
+  of the fragment, as in the one-clause shape.
+
+These lower as before and get no certificate:
+
+- a bulleted `/\` list;
+- right nesting, `Safe /\ (F₁ /\ F₂)`;
+- `Safe` anywhere but leftmost;
+- a state conjunct or a disjunction between or among the clauses;
+- an inline fairness action;
+- `Safe` alone;
+- fairness under INSTANCE replay.
+
+### Definitions and theorems
+
+- `FairClause` is one resolved clause: its kind, its action identity and its
+  subscript sites. `FairClausesInput.parts` reads the chain through the
+  reference table (`FairClausesInput.chain`) and lists the clauses in source
+  order. `FairClausesInput.ofRegistry` reads `Safe` with the unchanged
+  `SpecInput.ofRegistry`.
+- `FairClausesInput.certifies` walks the compiled chain from the outside in,
+  against the clauses in reverse order. `certifiesClause` checks each clause
+  as `FairInput.certifies` checks its one clause: the kind, `checkDefinition`
+  against `Aᵢ`, and `checkObservation` against `eᵢ`. The innermost left
+  operand must pass `SpecInput.certifies`. The clause count, order, kinds,
+  actions and subscripts are all part of the certificate.
+  `lowerFairClausesCertified` and `Quint.lowerFairClausesCertified` run the
+  unchanged `lowerFormula` and then the check.
+- The reference meaning is `fairClausesSpec`: `safety`, conjoined to the left
+  with `fairClause` for each `FairMeaning` (kind, action meaning, subscript
+  meanings). Each clause tests its own nonstuttering `ENABLED ⟨Aᵢ⟩_eᵢ`
+  (`fairEnabled`).
+
+| Theorem | Statement |
+|---|---|
+| `FairClausesInput.certifies_toFormula` | An accepted form is `fairClausesSpec` of the input's reference meanings, in every interpretation. |
+| `CertifiedFairClauses.toFormula_eq` | A certified compiled formula is `denoteFairClauses` of its registry and definition. |
+| `fairClausesSpec_sat_iff` | Satisfaction is the safety part and, **for every clause**, `fairPremise kindᵢ (fairEnabled Aᵢ eᵢ)` implying recurrent `fairStep Aᵢ eᵢ`. `fairClausesConj_sat_iff` is the underlying statement for any base. |
+| `CertifiedFairClauses.sat_iff`, `CertifiedFairClauses.sat_stutterInvariant` | The two above, composed. Stuttering invariance. |
+| `fairClausesSpec_singleton` | One clause: the reference formula is `fairSpec` (`rfl`). |
+| `FairClausesInput.certifies_ofFair`, `parts_ofFair`, `ofRegistry_ofFair`, `CertifiedFair.toFairClauses` | One clause: the check is `FairInput.certifies`, and a definition that `FairInput.ofRegistry` reads is read as its one-clause list. |
+| `lowerFairClausesCertified_fst` | The compiled result is unchanged. |
+
+### What is checked
+
+`tests/semantics/tla-quint/ServiceCycle.lean` (`make tla-import-check`).
+
+**Provenance.** The two-clause source is an **authored regression, not Quint
+output**. The pinned `ServiceCycle.tla` bytes are left as they are, and the
+test appends one definition (unit 10), typed the way the exporter types its
+temporal definitions:
+
+```
+both == safe /\ WF_phase(step) /\ SF_phase(service)
+```
+
+- **Compiled.** The parser reads `both` as
+  `(safe /\ WF_phase(step)) /\ SF_phase(service)`; a `#guard` compares the
+  whole parsed module with `tree` plus that unit. Certificates are issued
+  for two clauses, three clauses, and explicit left parentheses. None is
+  issued for:
+  - right nesting, a bulleted list, `Safe` not leftmost, and `atStart` as `Safe`;
+  - an inline first action, a state conjunct between the clauses, and a
+    disjunction as the last conjunct;
+  - `safe` alone.
+
+  Through the new API the pinned `weak` and `strong` get certificates. The
+  one-clause API still certifies them and still rejects `both`.
+- **Kernel, binding.** `both_certified` decides `certifies`. `both_parts`
+  reads `Safe` = unit 6, then the actions `step` (unit 4) and `service`
+  (unit 2) in source order, with kinds `WF` and `SF` and one subscript
+  component each. `both_body` shows that the selected body is the
+  left-grouped tree.
+- **Kernel, meaning.**
+  - `both_formula`: the compiled formula is `fairClausesSpec` with clause
+    meanings `[⟨WF, step, phase⟩, ⟨SF, service, phase⟩]`, from the general
+    theorem.
+  - `both_map_iff`: with injective numerals, on `τ.map encode` the formula
+    holds exactly when `τ ⊨ Init /\ [][Next]_id`, `StepFair τ` and
+    `ServeFair τ` all hold. This goes through `fairClausesConj_sat_iff` and
+    the per-clause `step_clause_iff` and `serve_clause_iff`. Enabledness ranges
+    over every successor valuation.
+  - `both_each_clause`: each clause rejects a behavior the other accepts.
+    `WF_phase(step)` rejects staying at `start`, and `SF_phase(service)` holds
+    there because `service` is never enabled. `SF_phase(service)` rejects the
+    bypass cycle, and `WF_phase(step)` holds there because `step` keeps
+    moving. Both behaviors are safe, `both` rejects both of them, and it accepts
+    the service cycle.
+  - `strong_accepts_start`: the pinned one-clause `strong` accepts staying at
+    `start`, while `both` rejects it.
+- **Controls (kernel `decide`).**
+  - These are rejected: omitting either clause, duplicating one, reversing the
+    order, an empty list, swapped kinds, and swapped actions.
+  - Swapped subscripts. In the authored variant
+    `SF_<<phase, phase>>(service)`, the clauses have 1 and 2 components.
+    Exchanging them is rejected, and that certificate and `both`'s do not cross.
+  - A retargeted inner action, a flipped inner kind, and a changed `Safe` are
+    each rejected.
+  - Singleton. The one-clause `weak`, read through the new API, has the same
+    compiled form, `Safe` and safety input as the `Fairness` certificate
+    (`weak_clauses_ofFair`). `ofFair weakInput` certifies it.
+  - Mutations. Each of these made the build fail, in the general proofs:
+    dropping the per-clause kind check, and dropping the per-clause
+    subscript check.
+- **Audit.** The file's transitive axiom audit now also covers these theorems
+  and the new library theorems.
+
+### Outside the theorem
+
+As for the one-clause certificate:
+
+- the parser is `partial`;
+- the resolver's tables and `FairClausesInput.ofRegistry` run in compiled code;
+- the compiled lowering is validated output by output;
+- the Quint exporter is unverified, and the two-clause source above is not
+  claimed to be its output.
+
+No general lowering of temporal formulas is certified. The admitted shape is
+the left-nested chain above.

@@ -257,6 +257,20 @@ nonstuttering `ENABLED ⟨service⟩_phase` test. `weak_map_iff` and
 `strong_behaviors`. On the bypass cycle the certified `weak` holds and the
 certified `strong` fails.
 
+### An authored two-clause conjunction
+
+The regression also covers an **authored** definition, which is not Quint
+output. It is appended to the pinned bytes as unit 10:
+`both == safe /\ WF_phase(step) /\ SF_phase(service)`. It goes through the
+same pipeline and the
+[fairness-clause certificate](tla-pass-reference.md#finite-fairness-conjunctions)
+(`PassReference.Quint.lowerFairClausesCertified`). `both_formula` gives its
+meaning through the general theorem, and `both_map_iff` relates it to
+`Init /\ [][Next]_id`, `WF_id(Next)` and `SF_id(Serve)` over `Phase`.
+`both_each_clause` shows that each clause rejects a behavior the other
+accepts: staying at `start` fails only `WF_phase(step)`, and the bypass cycle
+fails only `SF_phase(service)`. The pinned `SHA256SUMS` and bytes are unchanged.
+
 ## SQLite per-file rollback commit
 
 [SqliteFileCommit.qnt](../../tests/semantics/tla-quint/SqliteFileCommit.qnt)

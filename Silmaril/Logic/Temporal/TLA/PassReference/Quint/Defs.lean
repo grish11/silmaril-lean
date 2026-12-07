@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Logic.Temporal.TLA.PassReference.Spec.Defs
 public import Silmaril.Logic.Temporal.TLA.PassReference.Fairness.Defs
+public import Silmaril.Logic.Temporal.TLA.PassReference.FairClauses.Defs
 public import Silmaril.Logic.Temporal.TLA.DataElab.IntegerSource.Defs
 
 /-!
@@ -29,7 +30,9 @@ a module against the library registry below and runs the unchanged
   export that uses one of their names fails to resolve.
 
 `lowerFairCertified` does the same with `PassReference.lowerFairCertified` on
-a selected `Fair == Safe /\ WF_e(A)` or `Safe /\ SF_e(A)`.
+a selected `Fair == Safe /\ WF_e(A)` or `Safe /\ SF_e(A)`, and
+`lowerFairClausesCertified` with `PassReference.lowerFairClausesCertified` on a
+selected left-nested `Fair == Safe /\ F₁ /\ … /\ Fₙ`.
 
 The parser is not part of this file: callers pass a parsed module. See
 `docs/projects/tla-pass-reference.md#quint-safety-exports`.
@@ -93,6 +96,18 @@ def lowerFairCertified (signature : ExternalSignature) (root : ModuleId) (module
       Option (CertifiedFair checked signature (.declared ⟨root, [.unit unit]⟩))) := do
   let checked ← (resolveWith .levelSyntax (registry root module) root).mapError .resolve
   let (formula, certificate) ← (PassReference.lowerFairCertified checked (IntegerSource.levels checked)
+    signature 64 (.declared ⟨root, [.unit unit]⟩)).mapError .lower
+  return ⟨checked, formula, certificate⟩
+
+/-- Resolve a parsed export as `lowerSafetyCertified` does, then run
+`PassReference.lowerFairClausesCertified` on its unit `unit`. The compiled
+formula and its diagnostics are those of `DataElab.Temporal.lowerFormula`. -/
+def lowerFairClausesCertified (signature : ExternalSignature) (root : ModuleId) (module : Surface.Module)
+    (unit : Nat) :
+    Except Diagnostic ((checked : CheckedRegistry) × DataElab.Temporal.CheckedFormula signature ×
+      Option (CertifiedFairClauses checked signature (.declared ⟨root, [.unit unit]⟩))) := do
+  let checked ← (resolveWith .levelSyntax (registry root module) root).mapError .resolve
+  let (formula, certificate) ← (PassReference.lowerFairClausesCertified checked (IntegerSource.levels checked)
     signature 64 (.declared ⟨root, [.unit unit]⟩)).mapError .lower
   return ⟨checked, formula, certificate⟩
 
