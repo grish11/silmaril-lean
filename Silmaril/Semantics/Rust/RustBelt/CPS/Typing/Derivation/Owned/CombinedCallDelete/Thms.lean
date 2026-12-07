@@ -148,6 +148,34 @@ namespace Payload
 
 open Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload
 
+noncomputable def concreteWitnessShort : Lifetime.Lft :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.concreteShort
+
+noncomputable def concreteWitnessLong : Lifetime.Lft :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.concreteLong
+
+noncomputable def concreteWitnessEnv : Env GF LayoutBoxSubtypeExample.Scope :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.concreteEnv
+
+theorem concreteWitness_relation :
+    EnvRelation (GF := GF) concreteWitnessEnv (.layout .integer)
+      concreteWitnessShort concreteWitnessLong :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.concrete_env_relation
+
+theorem concreteWitness_source_interp :
+    (LayoutBoxSubtypeExample.sourceType.interp (GF := GF) concreteWitnessEnv).ty =
+      (sourceCore (.layout .integer) concreteWitnessLong).interp :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.concrete_source_interp
+
+theorem concreteWitness_target_interp :
+    (LayoutBoxSubtypeExample.targetType.interp (GF := GF) concreteWitnessEnv).ty =
+      (targetCore (.layout .integer) concreteWitnessShort).interp :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.concrete_target_interp
+
+theorem concreteWitness_transport_obstruction :
+    ¬ OpenOwnedLayout LayoutBoxSubtypeExample.Scope LayoutBoxSubtypeExample.sourceType (.sum [.unit]) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.Payload.concrete_payload_transport_obstruction
+
 theorem source_interp (env : Env GF LayoutBoxSubtypeExample.Scope)
     (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft)
     (rel : EnvRelation env ambient short' long') :
