@@ -22,6 +22,29 @@ def lookupReachedModule (heap : Heap) (base : ModuleLookup) (name : GlobalName) 
   | some value => .ok (some value)
   | none => base name
 
+/-- The real module keys, checked reads of their values, and the distinct
+fallback used only by ordinary name lookup. Even a value that cannot be
+projected into the linked executor can have a present module key. -/
+structure ModuleNamespace where
+  contains : GlobalName → Bool
+  read : ModuleLookup
+  fallback : Heap → ModuleLookup
+
+def ModuleNamespace.bind (space : ModuleNamespace) (name : GlobalName) (value : Closure.Value) : ModuleNamespace :=
+  { space with
+    contains := fun query => query == name || space.contains query
+    read := fun query => if query = name then .ok (some value) else space.read query }
+
+def ModuleNamespace.erase (space : ModuleNamespace) (name : GlobalName) : ModuleNamespace :=
+  { space with
+    contains := fun query => query != name && space.contains query
+    read := fun query => if query = name then .ok none else space.read query }
+
+def ModuleNamespace.reached (space : ModuleNamespace) (heap : Heap) : ModuleNamespace :=
+  { space with
+    contains := fun query => (heap.lookupGlobal (fun _ => none) query).isSome || space.contains query
+    read := lookupReachedModule heap space.read }
+
 /-- A single initialized namespace for scalar values and functions. The
 surrounding module owns its initial lookup and the order of top-level actions. -/
 structure Session where
@@ -31,7 +54,7 @@ structure Session where
   lists : ListHeap
   classBuilder : Class.Builder := .missing
   /-- If name lookup has a builtin fallback, retain the globals-only layer. -/
-  moduleGlobals : Option ModuleLookup := none
+  moduleGlobals : Option ModuleNamespace := none
 
 def Session.mk (globals : GlobalLookup) (heap : Heap) : Session :=
   ⟨globals, heap, .empty, .missing, none⟩
@@ -40,17 +63,26 @@ def Session.bindGlobal (session : Session) (name : GlobalName) (value : Closure.
   let bind (lookup : GlobalLookup) : GlobalLookup := fun query => if query = name then some value else lookup query
   { session with
     globals := bind session.globals
-    moduleGlobals := session.moduleGlobals.map fun lookup query =>
-      if query = name then .ok (some value) else lookup query }
+    moduleGlobals := session.moduleGlobals.map fun space => space.bind name value }
 
 def Session.unbindGlobal (session : Session) (name : GlobalName) : Session :=
   let unbind (lookup : GlobalLookup) : GlobalLookup := fun query => if query = name then none else lookup query
   { session with
     globals := unbind session.globals
-    moduleGlobals := session.moduleGlobals.map fun lookup query => if query = name then .ok none else lookup query }
+    moduleGlobals := session.moduleGlobals.map fun space => space.erase name }
 
 def Session.readModuleName (session : Session) : Except Failure (Option Closure.Value) :=
-  lookupReachedModule session.heap (session.moduleGlobals.getD (fun name => .ok (session.globals name))) "__name__"
+  let read := session.moduleGlobals.elim (fun name => .ok (session.globals name)) (·.read)
+  lookupReachedModule session.heap read "__name__"
+
+/-- An exact ordinary read at a checked copy site. Only actual absence in
+module globals permits consulting the builtin owner. -/
+def Session.readLiveName (session : Session) (name : GlobalName) : Except Failure Closure.Value := do
+  let read := session.moduleGlobals.elim (fun key => .ok (session.globals key)) (·.read)
+  if let some value ← lookupReachedModule session.heap read name then return value
+  if let some space := session.moduleGlobals then
+    if let some value ← space.fallback session.heap name then return value
+  throw (.defined (.nameError name))
 
 /-- A module-level function uses global names for module bindings. Only
 function-nested definitions create closure cells in this profile. -/
@@ -112,7 +144,7 @@ structure Invocation where
   state : Executor.State
   lists : ListHeap
   classBuilder : Class.Builder := .missing
-  moduleGlobals : Option ModuleLookup := none
+  moduleGlobals : Option ModuleNamespace := none
 
 def Invocation.mk (globals : GlobalLookup) (destination : Destination) (state : Executor.State) : Invocation :=
   ⟨globals, destination, state, .empty, .missing, none⟩
@@ -148,11 +180,25 @@ structure Observation where
 /-- Read back writes from the reached invocation before publishing a
 successful result or delivering a failure to the module. -/
 def reachedSession (globals : GlobalLookup) (heap : Heap) (lists : ListHeap) (builder : Class.Builder)
-    (moduleGlobals : Option ModuleLookup := none) : Session :=
-  ⟨heap.lookupGlobal globals, heap.clearGlobalWrites, lists, builder, moduleGlobals.map (lookupReachedModule heap)⟩
+    (moduleGlobals : Option ModuleNamespace := none) : Session :=
+  ⟨heap.lookupGlobal globals, heap.clearGlobalWrites, lists, builder, moduleGlobals.map (·.reached heap)⟩
 
 def Session.reached (session : Session) (heap : Heap) : Session :=
   reachedSession session.globals heap session.lists session.classBuilder session.moduleGlobals
+
+def Session.hasGlobal (session : Session) (name : GlobalName) : Bool :=
+  (session.heap.lookupGlobal (fun _ => none) name).isSome ||
+    session.moduleGlobals.elim ((session.globals name).isSome) (fun space => space.contains name)
+
+/-- Delete only a real module binding. A builtin of the same name never
+makes deletion succeed, but is visible to subsequent ordinary reads. -/
+def Session.deleteGlobal (session : Session) (name : GlobalName) : Except RuntimeError Session :=
+  if session.hasGlobal name then
+    let live := session.reached session.heap
+    let deleted := live.unbindGlobal name
+    let fallback := live.moduleGlobals.bind fun space => (space.fallback live.heap name).toOption.getD none
+    .ok { deleted with globals := fun query => if query = name then fallback else live.globals query }
+  else .error (.nameError name)
 
 def truth (value : Closure.Value) (heap : Heap) : Bool := value.truth heap
 
@@ -176,7 +222,7 @@ def Invocation.finish? (invocation : Invocation) : Option Observation :=
 /-- Relational readback from an executor terminal state. The returned value
 and residual heap are the ones produced by the executor. -/
 inductive Settles (globals : GlobalLookup) (lists : ListHeap) (builder : Class.Builder)
-    (moduleGlobals : Option ModuleLookup) : Destination → Executor.State → Observation → Prop where
+    (moduleGlobals : Option ModuleNamespace) : Destination → Executor.State → Observation → Prop where
   | discarded (heap : Heap) (value : Closure.Value) :
       Settles globals lists builder moduleGlobals .discard (.finished heap (.ok value))
         ⟨.returned value, reachedSession globals heap lists builder moduleGlobals⟩

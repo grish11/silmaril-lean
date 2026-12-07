@@ -41,12 +41,12 @@ def saved(row, name):
     return row['heap'][function['moduleSlot']]
 
 
-def physical(raw, spaces):
+def physical(raw, spaces, *, deletion=False):
     lines = raw.splitlines(keepends=True)
     prefixes = [b''.join(lines[:n]) for n in range(1, len(lines) + 1)]
     hashes = [hashlib.sha256(prefix).hexdigest() for prefix in prefixes]
     jobs = [(f'pin:{n}:{mask}', mask, prefix.decode('ascii'))
-            for n, prefix in enumerate(prefixes, 1) for mask in spaces]
+            for n, prefix in enumerate(prefixes if deletion else prefixes[:2], 1) for mask in spaces]
     rows = model(jobs)
     for tag, mask, text in jobs:
         n = int(tag.split(':')[1])
@@ -56,12 +56,11 @@ def physical(raw, spaces):
         assert not calls and (env['a'].__module__ == ('__main__' if stock else None))
         assert (type(fault) is AssertionError) == (n >= 2 and not stock)
         if n >= 3:
-            assert 'compiler' in row, row
             if stock:
                 assert '__name__' not in env and env['__builtins__']['__name__'] == 'builtins'
                 if n >= 4:
                     assert env['b'].__module__ is None
-            continue
+            assert deletion
         agree(row)
         assert not row['ordinary']['entries'] and not row['ordinary']['resumes'] and not row['receipts'], row
         if n == 1:
@@ -69,7 +68,18 @@ def physical(raw, spaces):
             continue
         assert saved(row, 'a') == ('__main__' if stock else 'None'), row
         assert PREV['normal'](row) if stock else all('assertionError' in s for s in PREV['completion'](row)), row
-    print('Physical prefixes: 14 admissions (11 normals, three assertions), 21 compile refusals; no whole-file claim')
+        if deletion and n >= 3:
+            assert not row['moduleKey'] and not row['ordinary']['moduleKey'], row
+            if stock:
+                assert row['globals']['__name__'] == 'builtins', row
+            if n >= 4 and stock:
+                assert saved(row, 'b') == 'None', row
+            else:
+                assert row['globals']['b'] is None, row
+    if deletion:
+        print('Physical prefixes: 35 admissions (23 normals, 12 delivered assertions), four actual stock whole normals')
+    else:
+        print('Metadata prefixes 1–2: 14 admissions (11 normals, three assertions)')
     return {'hashes': hashes, 'rows': rows}
 
 

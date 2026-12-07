@@ -191,6 +191,8 @@ inductive Instruction (scope : Scope) where
   | truthRaise (plan : TruthRaise.Plan scope)
   | proxyMembership (test : ProxyMembership.Test scope)
   | functionModule (plan : FunctionModule.Plan scope)
+  | deleteGlobal (name : String)
+  | bindLiveName (destination source : String)
   | publishFunctionModule (name : String) (function : TopFunction)
   | decorateFunctionModule (name : String) (target : TopFunction) (decorators : List DecoratedDefinition.Operand)
   | callModuleResult (destination callee : String)
@@ -574,6 +576,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .truthRaise plan :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.truthRaise plan :: instructions, blocks)
+  | .deleteGlobal name _ :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.deleteGlobal name :: instructions, blocks)
   | .functionModule plan :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.functionModule plan :: instructions, blocks)
@@ -835,6 +840,15 @@ def retainFunctionModules {scope : Scope} (instructions : List (Instruction scop
       | instruction => instruction
   else instructions
 
+/-- Direct copies of a name this module can delete must use the live
+module-plus-builtin resolver, not the flat seeded compatibility projection. -/
+def retainDeletedNameReads {scope : Scope} (instructions : List (Instruction scope)) : List (Instruction scope) :=
+  let deleted := instructions.filterMap fun | .deleteGlobal name => some name | _ => none
+  instructions.map fun
+    | instruction@(.scalar (.assign destination _ (.read source _))) =>
+      if deleted.contains source then .bindLiveName destination source else instruction
+    | instruction => instruction
+
 structure Compiled (source : Source.Module) where
   checked : Functions.Checked source
   instructions : List (Instruction checked.tree.scope)
@@ -859,7 +873,8 @@ def compileWithLocalModules (source : Source.Module) (manifest : Option LocalMod
   let (instructions, blocks) ← lowerInstructions checked.tree 0 checked.actions manifest
   let linked := Compile.Closure.VarNames.attach checked.tree blocks
   let table ← (Compile.Closure.Run.lowerTable linked).mapError .functionBody
-  return ⟨checked, retainFunctionModules (retainTupleOrigins instructions), linked, table.val, table.property⟩
+  return ⟨checked, retainDeletedNameReads (retainFunctionModules (retainTupleOrigins instructions)),
+    linked, table.val, table.property⟩
 
 def compile (source : Source.Module) : Except CompileError (Compiled source) :=
   compileWithLocalModules source none
@@ -1636,7 +1651,7 @@ def advanceTry {scope : Scope} (table : CodeTable) : TryState scope → List Eve
         | .error completion => finishTrySuite session completion phase)
     | .keywordDiscard callee keyword input =>
       let completion := prepareProtectedKeywordDiscard table session callee keyword input
-      let reached := Core.Module.Functions.reachedSession session.globals session.heap session.lists session.classBuilder
+      let reached := session.reached session.heap
       ([], finishTrySuite reached completion phase)
     | .flat destination name arguments =>
       ([], .calling (session.prepareCall destination (.readGlobal name) arguments) rest phase false)
@@ -1854,12 +1869,8 @@ reached globals have been replayed. Failure never rolls back hook writes. -/
 def settleClassStatement {scope : Scope} (session : Session) (destination : String)
     (rest : List (Instruction scope)) :
     EStateM.Result Core.Closure.Executor.ClassStatement.Stop Heap Value → State scope
-  | .ok value heap =>
-    let reached := Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder
-    .ready (reached.bindGlobal destination value) rest
-  | .error failure heap =>
-    let reached := Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder
-    .finished reached (classStatementFailure failure)
+  | .ok value heap => .ready ((session.reached heap).bindGlobal destination value) rest
+  | .error failure heap => .finished (session.reached heap) (classStatementFailure failure)
 
 def afterCallbackPublication {scope : Scope} (session : Session) (name : String)
     (closure : Core.Closure.Function) (rest : List (Instruction scope)) : State scope :=
@@ -1902,7 +1913,7 @@ def afterSettledTuple {scope : Scope} (reached : Session) (selected : SelectedTu
 
 def SelectedTupleEquality.projectCompletion (session : Session) (observed : SelectedTupleEquality.Observation) :
     Session × Option Completion :=
-  (Core.Module.Functions.reachedSession session.globals observed.heap session.lists session.classBuilder,
+  (session.reached observed.heap,
   match observed.completion with
   | .ok () => some .normal
   | .error (.raised error) => some (.raised error)
@@ -1968,7 +1979,7 @@ def activateCallback {scope : Scope} (table : CodeTable)
 
 def settleCallback {scope : Scope} (session : Session) (selected : SelectedCallback.Selected)
     (active : SelectedTupleEquality.Active) (rest : List (Instruction scope)) : State scope :=
-  let reached := fun heap => Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder
+  let reached := session.reached
   match active.project with
   | .finished heap result =>
     match selected.settle heap result with
@@ -2257,6 +2268,12 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .truthRaise plan => ([], match TruthRaise.run session.heap (readModuleValue session) plan with
       | .ok () => .ready session rest
       | .error failure => .finished session (operandFailure failure))
+    | .deleteGlobal name => ([], match session.deleteGlobal name with
+      | .ok reached => .ready reached rest
+      | .error error => .finished session (.raised error))
+    | .bindLiveName destination source => ([], match session.readLiveName source with
+      | .ok value => .ready (session.bindGlobal destination value) rest
+      | .error failure => .finished session (operandFailure failure))
     | .functionModule plan => ([], match FunctionModule.run session.heap (readModuleValue session) plan with
       | .ok none => .ready session rest
       | .ok (some (name, value)) => .ready (session.bindGlobal name value) rest
@@ -2274,13 +2291,11 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       ([], .trying (.suite session plan.body (.body plan.handlers plan.otherwise plan.cleanup)) rest)
     | .bindIdentityGenerator name stop => ([], .calling (prepareIdentityGeneratorBinding session name stop) rest)
     | .assertIdentityList plan => ([], match runIdentityListAssertion table session plan with
-      | .ok () heap => .ready (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) rest
-      | .error failure heap => .finished
-        (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) (operandFailure failure))
+      | .ok () heap => .ready (session.reached heap) rest
+      | .error failure heap => .finished (session.reached heap) (operandFailure failure))
     | .callIdentityList plan => ([], match runIdentityListCall table session plan with
-      | .ok _ heap => .ready (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) rest
-      | .error failure heap => .finished
-        (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) (operandFailure failure))
+      | .ok _ heap => .ready (session.reached heap) rest
+      | .error failure heap => .finished (session.reached heap) (operandFailure failure))
     | .callKeywordCollector consumer fn inputs => runKeywordCollector table session consumer fn inputs rest
     | .callFixedKeywordCollector site => runFixedKeywordCollector table session site rest
     | .checkMappingTupleIndex site => ([], checkMappingTupleIndex session site rest)

@@ -460,18 +460,24 @@ def finishGlobalWrites (space : Namespace) (outcome : Effect × Heap) : Effect �
   let reached := applyGlobalWrites (effect.reachedNamespace space) heap
   ({ effect with reachedGlobals := some reached.moduleGlobals }, heap.clearGlobalWrites)
 
-/-- Globals-only lookup for definition metadata. Dropped or lossy Seeded
-values are a refusal, not an absent module key. -/
-def moduleGlobals (space : Namespace) : Core.Module.Functions.ModuleLookup := fun name =>
-  match Core.Module.SeededCall.lookupBinding space.moduleGlobals name with
-  | none => .ok none
-  | some value => do
-    let some exact := ordinaryValue? value | throw .unsupportedPreparedCall
-    if seededValue exact = value then return some exact else throw .unsupportedPreparedCall
+/-- Dropped or lossy Seeded values are a refusal, not an absent key. -/
+def exactModuleValue (value : Value) : Except Core.Closure.Failure Core.Closure.Value := do
+  let some exact := ordinaryValue? value | throw .unsupportedPreparedCall
+  if seededValue exact = value then return exact else throw .unsupportedPreparedCall
+
+def checkedNames (bindings : List (String × Value)) : Core.Module.Functions.ModuleLookup := fun name =>
+  (Core.Module.SeededCall.lookupBinding bindings name).mapM exactModuleValue
+
+/-- Globals-only lookup for definition metadata. -/
+def moduleGlobals (space : Namespace) : Core.Module.Functions.ModuleLookup := checkedNames space.moduleGlobals
+
+def moduleNamespace (space : Namespace) (fallback : Heap → Core.Module.Functions.ModuleLookup) :
+    Core.Module.Functions.ModuleNamespace :=
+  ⟨fun name => (Core.Module.SeededCall.lookupBinding space.moduleGlobals name).isSome, moduleGlobals space, fallback⟩
 
 def callbackSession (space : Namespace) (heap : Heap) : Core.Module.Functions.Session :=
   ⟨fun name => (space.lookupGlobal name).bind ordinaryValue?, heap, .empty, classBuilder space,
-    some (moduleGlobals space)⟩
+    some (moduleNamespace space fun _ => checkedNames space.builtins)⟩
 
 def callbackInvocation (space : Namespace) (heap : Heap) (closure : Function) :
     Core.Module.Functions.Invocation :=
@@ -904,6 +910,25 @@ def generatorGlobals (space : Namespace) (context : CallContext) : Core.Closure.
     | .ok bound => (ordinaryValue? bound).orElse (fun _ => some .none)
     | .error .unsupported => some .none
     | .error _ => none
+
+/-- Look only in the actual captured builtin dictionary when there is one.
+The heap is supplied by the reached state, not saved at projection time. -/
+def builtinNames (space : Namespace) (owner : Option Core.Module.Dictionary.Object)
+    (heap : Heap) : Core.Module.Functions.ModuleLookup :=
+  match owner with
+  | none => checkedNames space.builtins
+  | some object => fun name =>
+    match capturedNativeRead { space with moduleGlobals := [] } heap object name with
+    | .ok value => (exactModuleValue value).map some
+    | .error (.raised (.runtime (.nameError _))) => .ok none
+    | .error _ => .error .unsupportedPreparedCall
+
+/-- Ordinary projection with a separate, exact resolver for checked live
+namespace reads; the other linked profiles keep their existing projection. -/
+def moduleSession (space : Namespace) (context : CallContext) : Core.Module.Functions.Session :=
+  { callbackSession space context.heap with
+    globals := generatorGlobals space context
+    moduleGlobals := some (moduleNamespace space (builtinNames space context.frameBuiltins)) }
 
 def invokeCall (space : Namespace) (context : CallContext) (callee : Value) (arguments : List Value) :
     Except ModuleFailure CallObservation × Heap :=
@@ -4264,6 +4289,18 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .textSliceGuard test =>
     (⟨((checkTextSliceGuard space test).map fun _ => none).mapError ModuleFailure.ofCall, [], none⟩, context.heap)
   | .keywordTuple site => unselectedKeywordEffect space context site
+  | .deleteGlobal name =>
+    let live := applyGlobalWrites space context.heap
+    if (Core.Module.SeededCall.lookupBinding live.moduleGlobals name).isSome then
+      let remaining := live.moduleGlobals.filter fun (key, _) => key != name
+      ({ binding := .ok none, calls := [], reachedGlobals := some remaining }, context.heap.clearGlobalWrites)
+    else
+      (⟨.error (.raised (.runtime (.nameError name))), [], some live.moduleGlobals⟩, context.heap.clearGlobalWrites)
+  | .bindLiveName destination source =>
+    let live := applyGlobalWrites space context.heap
+    let value := (readIndexedReceiver live context source).bind fun value =>
+      (exactModuleValue value).mapError (fun _ => ModuleFailure.unsupported) |>.map fun _ => some (destination, value)
+    (⟨value, [], some live.moduleGlobals⟩, context.heap.clearGlobalWrites)
   | .functionModule plan =>
     let result := FunctionModule.run context.heap (readRangeArgument space context) plan
     (⟨(result.map (Option.map fun (name, value) => (name, seededValue value))).mapError

@@ -2334,6 +2334,7 @@ inductive Action (scope : Scope) where
   | truthRaise (plan : TruthRaise.Plan scope)
   | proxyMembership (test : ProxyMembership.Test scope)
   | functionModule (plan : FunctionModule.Plan scope)
+  | deleteGlobal (name : Name) (reference : GlobalReference scope name)
   | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.ProtectedStep scope))
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
   | assertChainedMessage (test : CallAssertion.Plan (CallArgument scope) (CallValue scope)) (message : Name)
@@ -2508,6 +2509,9 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : TruthRaise.Translation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.truthRaise plan :: tail)
+  | deleteGlobal {index name rest tail} (reference : GlobalReference tree.scope name)
+      (next : Translation tree index rest tail) :
+      Translation tree index (.deleteTargets [.name name] :: rest) (.deleteGlobal name reference :: tail)
   | functionModule {index statement rest plan tail}
       (checked : FunctionModule.Translation tree.scope statement plan)
       (next : Translation tree index rest tail) :
@@ -3052,6 +3056,10 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let some checked := TextAssertion.check tree.scope statement | throw (.scalar error)
         let tail ← lowerPlan tree index rest receivers
         return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
+  | .deleteTargets [.name name] :: rest => do
+    let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+    let tail ← lowerPlan tree index rest (receivers.keep (· != name))
+    return ⟨.deleteGlobal name reference :: tail.val, .deleteGlobal reference tail.property⟩
   | statement :: rest => do
     let collectorCall := FixedKeywordCollector.call? tree.scope receivers.mappingCollectors
       receivers.keywordOnlyCollectors receivers.assertionCollectors statement

@@ -22,7 +22,7 @@ theorem project_compared_unequal (session : Session) (selected : Selected) (even
     (readExpected : expectation session.globals heap selected.site.expected = .ok (.tuple expected))
     (compared : Core.Closure.TupleEquality.compare heap (.tupleObject actual) (.tuple expected) = .ok (.unequal left right)) :
     project session (settle selected session.globals events (.finished heap (.ok (.tupleObject actual)))) =
-      (reachedSession session.globals heap session.lists session.classBuilder,
+      (session.reached heap,
         some (.raised (.raisedInstance (.assertionTuplePair actual expected)))) :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.TuplePairTransport.project_compared_unequal
     session selected events heap actual expected left right flat readExpected compared
@@ -47,7 +47,7 @@ theorem project_tracked_unequal (session : Session) (table : CodeTable) (selecte
     let actual : Core.Module.TupleDispatch.Object := ⟨some environment.1.next, (first :: tail).map Element.int⟩
     let heap := (environment.1.allocate (.tuple ((first :: tail).map Element.int))).2
     project session (runSelected session table (extraFuel + 6) selected) =
-      (reachedSession session.globals heap session.lists session.classBuilder,
+      (session.reached heap,
         some (.raised (.raisedInstance (.assertionTuplePair actual (selected.site.expected.map Element.int))))) :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.TuplePairTransport.project_tracked_unequal
     session table selected definition environment items first tail extraFuel resolved bound body returned
@@ -113,12 +113,12 @@ theorem cleanup_pair {scope : Source.Scope} (table : CodeTable) (session : Sessi
 theorem fault_skips_handlers {scope : Source.Scope} (session : Session) (heap : Heap) (events : List Event)
     (fault : Fault) (handlers : List (ExceptionalTry.Arm (TryStep scope))) (otherwise cleanup : List (TryStep scope)) :
     finishTry? session ⟨.error (.executorFault fault), heap, events, none, none⟩ (.body handlers otherwise cleanup) =
-      some (.done (reachedSession session.globals heap session.lists session.classBuilder) (.executorFault fault)) := rfl
+      some (.done (session.reached heap) (.executorFault fault)) := rfl
 
 theorem cutoff_not_delivered {scope : Source.Scope} (session : Session) (heap : Heap) (events : List Event)
     (phase : TryPhase scope) :
     project session ⟨.error .cutoff, heap, events, none, none⟩ =
-      (reachedSession session.globals heap session.lists session.classBuilder, none) ∧
+      (session.reached heap, none) ∧
     finishTry? session ⟨.error .cutoff, heap, events, none, none⟩ phase = none := ⟨rfl, rfl⟩
 
 /-- Seeded keeps the exact instance for handlers and the actual two

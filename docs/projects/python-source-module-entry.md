@@ -2139,13 +2139,26 @@ original reference and reflects later mutations; rebinding the module
 name does not change it. The slot travels with function aliases and real
 returns. Decorated definitions take the slot after decorator operands
 and the checked literal-default declaration, before the decorator
-bodies execute. Effectful default expressions and source-level global
-deletion remain outside this profile.
+bodies execute. Effectful default expressions remain outside this profile.
+The separate `__code__` membership audit is unchanged.
 
-The separate `__code__` membership audit is unchanged. The focused
-`check-python-function-module.py` replay distinguishes the admitted
-prefix of `testfunctions13.py` from the whole pin, which still requires
-`del __name__`.
+### Delete one live module name
+
+The checked module statement `del name` removes only the reached module
+binding. A builtin of that name cannot make deletion succeed, but remains
+visible to a subsequent ordinary name lookup. Checked direct copies of
+that name resolve against the reached heap's captured frame dictionary,
+not an ambient Seeded fallback. A present value outside the checked
+projection refuses at the copy, rather than becoming `None`. A function
+constructed after deleting `__name__` saves `None`, whereas previously
+saved references are unchanged. The deletion itself allocates nothing
+and enters no frame. The statement profile does not include multiple
+targets, a protected suite, or deletion of a local slot.
+
+`check-python-function-module.py` exercises metadata alone;
+`check-python-delete-module-name.py` checks the unchanged physical
+prefixes and whole file of `testfunctions13.py` and contrasts deletion
+with both metadata capture and ordinary name lookup.
 
 ### Store an ordinary attribute on a returned receiver
 
