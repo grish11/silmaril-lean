@@ -21,7 +21,10 @@ STANDARD = {
 # Definitions that hold in the reference interpretation. The remaining
 # fixture definitions exercise Lean policies outside the operators' domains.
 INVARIANTS = ("TwiceTwo", "OnceOne", "Total", "Absent", "Member", "NonMember",
-              "EmptyCount", "EmptyCopies")
+              "EmptyCount", "EmptyCopies", "DiffOne", "DiffTwo", "DiffThree", "DiffThreeOut",
+              "DiffFour", "DiffTotal", "DiffBag", "SelfDiff", "EmptyDiff", "ZeroDiff", "DiffSub",
+              "CountSub", "DomainSub", "EmptySub", "ReflSub", "LeftBag", "EmptyIsBag", "ZeroNotBag",
+              "BooleanNotBag")
 
 
 def tlc(jar, work, module, invariants):
@@ -31,6 +34,13 @@ def tlc(jar, work, module, invariants):
         ["java", "-cp", str(jar), "tlc2.TLC", "-workers", "1", module],
         cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
     )
+
+
+def tlc_extension(jar, work, name, definition):
+    """Check one definition in a module extending the fixture."""
+    (work / f"{name}.tla").write_text(
+        f"---- MODULE {name} ----\nEXTENDS BagsSource\nCheck == {definition}\n====\n", encoding="utf-8")
+    return tlc(jar, work, name, ("Check",))
 
 
 def check_reference(staging, work):
@@ -63,6 +73,30 @@ def check_reference(staging, work):
     if result.returncode == 0 or "BagCardinality" not in result.stdout or "a bag" not in result.stdout:
         raise RuntimeError(f"TLC accepted a zero multiplicity:\n{result.stdout}")
     print("Pinned TLC rejected BagCardinality of a zero multiplicity", flush=True)
+    # The pinned \sqsubseteq body requires DOMAIN B1 \subseteq DOMAIN B2, so the
+    # Lean fixture proves ZeroSub. TLC's override only compares positive
+    # differences and reports [e \in {1} |-> 0] \sqsubseteq EmptyBag as TRUE.
+    result = tlc(jar, work, "BagsSource", ("ZeroSub",))
+    if result.returncode == 0 or "The invariant of ZeroSub is equal to FALSE" not in result.stdout:
+        raise RuntimeError(f"TLC did not report the zero-multiplicity subbag difference:\n{result.stdout}")
+    print("Pinned TLC reported [e \\in {1} |-> 0] \\sqsubseteq EmptyBag as TRUE", flush=True)
+    # TLC returns FALSE for IsABag of a non-function. The Lean fixture reaches
+    # the fixed DOMAIN and collection policies instead.
+    result = tlc_extension(jar, work, "BagsNonFunction", "~NonFunctionIsBag")
+    if result.returncode != 0 or "Model checking completed. No error has been found." not in result.stdout:
+        raise RuntimeError(f"Unexpected TLC result for IsABag(TRUE):\n{result.stdout}")
+    print("Pinned TLC evaluated IsABag(TRUE) to FALSE", flush=True)
+    # TLC rejects a non-function operand of (-). The Lean fixture has no claim here.
+    result = tlc_extension(jar, work, "BagsDiffNonFunction", "TRUE (-) EmptyBag = EmptyBag")
+    if result.returncode == 0 or "The first argument of (-) should be a bag" not in result.stdout:
+        raise RuntimeError(f"TLC accepted a non-function operand of (-):\n{result.stdout}")
+    print("Pinned TLC rejected TRUE (-) EmptyBag", flush=True)
+    # TLC's SetToBag override rejects Nat before \sqsubseteq runs (its message
+    # names BagToSet). The Lean fixture proves InfiniteSub.
+    result = tlc(jar, work, "BagsSource", ("InfiniteSub",))
+    if result.returncode == 0 or "not a function with a finite domain" not in result.stdout:
+        raise RuntimeError(f"TLC checked an infinite subbag operand:\n{result.stdout}")
+    print("Pinned TLC rejected SetToBag(Nat) in SetToBag({1}) \\sqsubseteq SetToBag(Nat)", flush=True)
 
 
 def main():
