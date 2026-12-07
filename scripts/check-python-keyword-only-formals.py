@@ -59,7 +59,7 @@ def controls():
          '___assertEqual(h(1,a=2),((1,),2,2))\n', None),
         ('outer_mismatch', 'supplied', definition + '___assertEqual(h(a=7),((),5,2))\n', None),
         ('bare_star_refuses', 'supplied', definition.replace('*tail,','*,').replace('tail,a,b','a,b'), None),
-        ('mapping_form_refuses', 'supplied', definition.replace('b=2)', 'b=2,**kw)').replace('a,b)', 'a,b,kw)'), None),
+        ('bare_star_mapping_refuses', 'supplied', 'def h(*,a,b=2,**kw):\n    return (a,b,kw)\n', None),
         ('fixed_prefix_refuses', 'supplied', definition.replace('(*tail,','(x,*tail,').replace('(tail,','(x,tail,'), None),
         ('nonliteral_default_refuses', 'supplied', 'd=7\n' + definition.replace('b=2','b=d'), None),
     ]
@@ -121,7 +121,8 @@ def pinned(corpus):
     physical = raw.splitlines(keepends=True)
     spaces, helper = FIXED['namespaces'](corpus)
     cases = []
-    for n in range(1, len(physical)+1):
+    # The trailing mapping-collector regression owns the later prefixes.
+    for n in range(1, 9):
         text = b''.join(physical[:n]).decode()
         try:
             compile(text, path, 'exec', dont_inherit=True)
@@ -129,7 +130,7 @@ def pinned(corpus):
             continue
         cases.extend((f'{n}:{mask}', mask, text) for mask in spaces)
     rows = FIXED['rows_for'](cases)
-    normal = faults = refusals = 0
+    normal = faults = 0
     for tag, mask, text in cases:
         n = int(tag.split(':')[0])
         row = rows[tag]
@@ -137,13 +138,6 @@ def pinned(corpus):
         missing = n >= 5 and mask in ('true_empty','stock_builtin','stock_helpers_builtin')
         base = int(mask.startswith('stock'))
         assert (type(fault) is NameError and fault.name == '___assertEqual') if missing else fault is None
-        if n >= 10:
-            assert 'parameterProfile' in row['compiler'], row
-            refusals += 1
-            if n == len(physical) and not missing:
-                assert len(entries) == 4 and len(helpers) == 10
-                assert env['t1'] == ((1,2),11,22,{'c':33}) and env['t2'] == ((1,2,3),1,2,{})
-            continue
         if n >= 3:
             assert env['f'].__kwdefaults__ == {'b':2} and row['globals']['f'] == {'code':0}
         if missing:
@@ -163,9 +157,8 @@ def pinned(corpus):
                 address = base + 2*i + 1
                 assert check_tuple(row, {'address': address, **row['heap'][address]}, actual) == address - 1
             normal += 1
-    assert (len(rows), normal, faults, refusals) == (133,37,12,84)
-    print('133 actual-mask observations: 42 new admissions (30 normal, 12 delivered NameErrors per runner); '
-          '84 later compiler refusals; no whole-file gains')
+    assert (len(rows), normal, faults) == (49,37,12)
+    print('49 actual-mask observations through line 8: 37 normal and 12 delivered NameErrors per runner')
 
 
 if __name__ == '__main__':
