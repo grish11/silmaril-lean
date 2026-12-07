@@ -2335,6 +2335,7 @@ inductive Action (scope : Scope) where
   | proxyMembership (test : ProxyMembership.Test scope)
   | ownMembership (test : ProxyMembership.OwnTest scope)
   | constructMembership (test : ProxyMembership.OwnTest scope)
+  | linkedOrder (plan : LinkedOrder.Plan scope)
   | functionModule (plan : FunctionModule.Plan scope)
   | deleteGlobal (name : Name) (reference : GlobalReference scope name)
   | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.ProtectedStep scope))
@@ -2530,6 +2531,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : ProxyMembership.ConstructTranslation tree.scope statement test)
       (next : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.constructMembership test :: tail)
+  | linkedOrder {index statement rest plan tail}
+      (checked : LinkedOrder.Translation tree.scope statement plan)
+      (next : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.linkedOrder plan :: tail)
   | tryCalls {index statement rest plan tail}
       (checked : ExceptionalTry.CallTranslation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
@@ -3437,6 +3442,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       if let some checked := ProxyMembership.constructCheck? tree.scope statement then
         let tail ← lowerPlan tree index rest receivers
         return ⟨.constructMembership checked.val :: tail.val, .constructMembership checked.property tail.property⟩
+      if let some checked := LinkedOrder.check? tree.scope statement then
+        let tail ← lowerPlan tree index rest receivers
+        return ⟨.linkedOrder checked.val :: tail.val, .linkedOrder checked.property tail.property⟩
       let some checked := TruthRaise.check? tree.scope statement | throw (.scalar error)
       let tail ← lowerPlan tree index rest receivers
       return ⟨.truthRaise checked.val :: tail.val, .truthRaise checked.property tail.property⟩

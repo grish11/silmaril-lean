@@ -2957,6 +2957,20 @@ heap. An instance whose class has no call slot raises the stock
 entry, receipts and reached effects. Operand-only preparation cannot
 enter a method frame.
 
+A checked module `<` or `>` assertion can compare two named nullary
+constructor results of the same exact ordinary linked class. The left
+constructor settles before the right is read. The live class must have
+stock allocation and no initializer, linked base, custom metaclass, or
+layout hooks. One retained `__lt__` or `__gt__` method may perform scalar
+stores on its receiver before returning a literal Boolean. Direct dispatch
+passes the left instance as receiver; if only the opposite method is
+present, reflected dispatch passes the right instance instead. The real
+linked binder receives both saved objects. Only a Boolean return settles
+the assertion; its effects survive a false return. There is no method frame
+or receipt on operand or binding failure. Mixed classes, subtype priority,
+`NotImplemented`, arbitrary method results, and assertion messages are
+outside this profile.
+
 The seeded runner can publish a live instance returned by a checked
 straight-line factory. The factory must be a recorded publication with
 the existing integer factory operands. Its linked body tracks local class

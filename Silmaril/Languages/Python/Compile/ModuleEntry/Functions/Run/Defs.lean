@@ -192,6 +192,7 @@ inductive Instruction (scope : Scope) where
   | proxyMembership (test : ProxyMembership.Test scope)
   | ownMembership (test : ProxyMembership.OwnTest scope)
   | constructMembership (test : ProxyMembership.OwnTest scope)
+  | linkedOrder (plan : LinkedOrder.Plan scope)
   | functionModule (plan : FunctionModule.Plan scope)
   | deleteGlobal (name : String)
   | bindLiveName (destination source : String)
@@ -593,6 +594,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .constructMembership test :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.constructMembership test :: instructions, blocks)
+  | .linkedOrder plan :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.linkedOrder plan :: instructions, blocks)
   | .tryCalls plan :: rest => do
     let lowered ← plan.mapM (lowerProtectedStep manifest)
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
@@ -1289,6 +1293,7 @@ inductive AssertionStage where
   | message
   | returnedNone
   | instanceMembership (key : Core.Text) (negated : Bool) (message : Option Core.Text)
+  | orderingBoolean
 
 inductive SelectedTarget (scope : Scope) where
   | direct
@@ -1794,6 +1799,9 @@ def settleChainedAssertion {scope : Scope} (stage : AssertionStage) (rest : List
     | .condition _, _ => .finished reached .scalarProfile
     | .returnedNone, value =>
       if isStarredListNone value then .ready reached rest else .finished reached .assertionError
+    | .orderingBoolean, .bool true => .ready reached rest
+    | .orderingBoolean, .bool false => .finished reached .assertionError
+    | .orderingBoolean, _ => .finished reached .scalarProfile
     | .instanceMembership key negated message, value =>
       settleMembership reached rest (ProxyMembership.runInstance reached.heap value key negated message)
     | .message, value =>
@@ -2253,6 +2261,22 @@ def settleModuleCall {scope : Scope} (reached : Invocation) (rest : List (Instru
     | .assertionError => .finished observation.residual .assertionError
     | .fault fault => .finished observation.residual (.executorFault fault)
 
+/-- Evaluate operands against the reached module namespace, then use the
+ordinary linked binder on the selected real function and its exact inputs. -/
+def prepareLinkedOrder {scope : Scope} (session : Session) (plan : LinkedOrder.Plan scope) :
+    EStateM.Result Core.Closure.Failure Heap (String × Invocation) :=
+  match LinkedOrder.prepare (fun heap => ({session with heap}).readLiveName) plan session.heap with
+  | .error failure heap => .error failure heap
+  | .ok selected heap =>
+    .ok (selected.method, ({session with heap}).prepareCall .discard (.literal (.function selected.function))
+      [.literal (.linkedInstance selected.receiver), .literal (.linkedInstance selected.argument)]) heap
+
+def beginLinkedOrder {scope : Scope} (session : Session) (plan : LinkedOrder.Plan scope)
+    (start : Invocation → AssertionStage → State scope) : State scope :=
+  match prepareLinkedOrder session plan with
+  | .error failure heap => .finished (session.reached heap) (operandFailure failure)
+  | .ok (_, invocation) _ => start invocation .orderingBoolean
+
 def beginConstructMembership {scope : Scope} (session : Session) (plan : ProxyMembership.OwnTest scope)
     (rest : List (Instruction scope)) (start : Invocation → AssertionStage → State scope) : State scope :=
   match (session.readLiveName plan.receiver).bind (ProxyMembership.constructor session.heap) with
@@ -2306,6 +2330,8 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       | .error failure => .finished session (operandFailure failure))
     | .ownMembership test => ([], settleMembership session rest
       (ProxyMembership.runNamed session.heap session.readLiveName test))
+    | .linkedOrder plan => ([], beginLinkedOrder session plan
+        fun invocation stage => .callingAssertion invocation stage rest)
     | .constructMembership test => ([], beginConstructMembership session test rest
       (fun call stage => .callingAssertion call stage rest))
     | .proxyMembership test => ([], match ProxyMembership.test session.heap (readModuleValue session) test with
@@ -2481,6 +2507,13 @@ def startFiniteChain {scope : Scope} (invocation : Invocation) (rest : List (Ins
     .callingFinite invocation (.running ⟨SelectedTupleEquality.finiteHeap heap, frame⟩ body []) rest
   | _ => .calling invocation rest
 
+def startFiniteAssertion {scope : Scope} (rest : List (Instruction scope))
+    (invocation : Invocation) (stage : AssertionStage) : State scope :=
+  match invocation.state with
+  | .running heap frame body [] =>
+    .callingAssertionFinite invocation (.running ⟨SelectedTupleEquality.finiteHeap heap, frame⟩ body []) stage rest
+  | _ => .callingAssertion invocation stage rest
+
 /-- The finite presentation uses the same module instructions, state and fuel,
 with association-list executor steps for selected invocations and decorator phases. -/
 def advanceFinite {scope : Scope} (rows : Core.Closure.Finite.Executor.CodeRows) :
@@ -2493,12 +2526,10 @@ def advanceFinite {scope : Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     ([], startFiniteChain (prepareClassMethodChain session read arguments) rest)
   | .ready session (.itemMutation (.storeAttribute source receiver field) :: rest) =>
     ([], startFiniteChain (prepareItemMutation session (.storeAttribute source receiver field)) rest)
+  | .ready session (.linkedOrder plan :: rest) =>
+    ([], beginLinkedOrder session plan (startFiniteAssertion rest))
   | .ready session (.constructMembership test :: rest) =>
-    ([], beginConstructMembership session test rest fun invocation stage =>
-      match invocation.state with
-      | .running heap frame body [] =>
-        .callingAssertionFinite invocation (.running ⟨SelectedTupleEquality.finiteHeap heap, frame⟩ body []) stage rest
-      | _ => .callingAssertion invocation stage rest)
+    ([], beginConstructMembership session test rest (startFiniteAssertion rest))
   | .callingAssertionFinite invocation active stage rest =>
     let (log, reached) := Core.Closure.Finite.Executor.runPrefixWith rows invocation.globals invocation.classBuilder 1 active
     let residual := { invocation with state := reached.project }
