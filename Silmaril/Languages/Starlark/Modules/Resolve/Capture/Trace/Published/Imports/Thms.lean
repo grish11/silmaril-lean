@@ -48,7 +48,7 @@ theorem wrapper_prepare_saved {importName aliases globals}
     (source : Defaults.Binds (relay.parameters.slots record.defaults) actuals result) :
     prepareExpanded resolved.program available ⟨actuals, []⟩ (.function address) state =
       match result with
-      | .error error => .error error state
+      | .error error => .error (relay.site.declaration.bindingError error) state
       | .ok assigned => .ok (.closure ⟨id, permitted, relay.site.declaration.body⟩)
         (activate state relay.site.declaration record.captures assigned) :=
   Silmaril.Proofs.Languages.Starlark.Modules.Resolve.Capture.Trace.Published.Imports.wrapper_prepare_saved

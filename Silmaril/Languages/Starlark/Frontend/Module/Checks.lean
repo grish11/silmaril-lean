@@ -81,6 +81,7 @@ private def observe (source : String) : Option Observation :=
     match published.exports.lookup "out" with
     | some (.scalar (.int value)) => some (.exportedInt value)
     | _ => none
+  | .ok (.error (.runtime (.namedMissingArguments _ [name])) _)
   | .ok (.error (.runtime (.missingArguments [name])) _) => some (.missingArgument name)
   | .ok (.error (.runtime .invalidStar) _) => some .invalidStar
   | .ok (.error (.runtime .invalidStarStar) _) => some .invalidStarStar

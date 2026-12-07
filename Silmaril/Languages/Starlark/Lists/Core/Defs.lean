@@ -661,6 +661,7 @@ inductive Error where
   | multipleArgumentValues (name : String)
   | namedDuplicateArgument (functionName parameter : String)
   | missingArguments (names : List String)
+  | namedMissingArguments (functionName : String) (parameters : List String)
   | builtinArity (id : Builtin) (minimum maximum supplied : Nat)
   | builtinKeyword (id : Builtin) (name : String)
   | builtinType (id : Builtin) (value : Value)

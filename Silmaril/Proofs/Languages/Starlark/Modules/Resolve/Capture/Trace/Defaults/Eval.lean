@@ -171,7 +171,7 @@ theorem prepare_saved (program : Program) (available : List DeclarationId) (decl
     (binding : Binds slots values result) :
     prepareExpanded program available ⟨values, []⟩ (.function address) state =
       match result with
-      | .error error => .error error state
+      | .error error => .error (declaration.bindingError error) state
       | .ok assigned =>
         .ok (.closure ⟨id, permitted, declaration.body⟩) (activate state declaration captures assigned) := by
   have bound := binding_exact declaration.signature slots positional unique keywords varargs values binding

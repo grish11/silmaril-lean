@@ -66,11 +66,13 @@ structure Declaration where
   /-- The defining `def` name, independent of the spelling of the callee expression. -/
   sourceName : Option String := none
 
-/-- Retain the name only on a duplicate rejected by this declaration's binder.
-Generic binders, unnamed declarations, and other errors keep their own tags. -/
+/-- Give reached duplicate and missing-parameter faults the declaration's name.
+Generic binders, unnamed declarations and other errors keep their tags. -/
 def Declaration.bindingError (declaration : Declaration) : Error → Error
   | .multipleArgumentValues parameter => declaration.sourceName.elim
       (.multipleArgumentValues parameter) fun name => .namedDuplicateArgument name parameter
+  | .missingArguments parameters => declaration.sourceName.elim
+      (.missingArguments parameters) fun name => .namedMissingArguments name parameters
   | other => other
 
 def Declaration.bind (declaration : Declaration) (defaults : List (Binding × Lists.Value))

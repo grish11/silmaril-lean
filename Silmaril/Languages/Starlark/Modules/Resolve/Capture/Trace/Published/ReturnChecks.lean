@@ -1764,7 +1764,7 @@ private def savedCallFailure (test : SavedTest) (warm : Bool) : Bool :=
   match savedRun test warm with
   | some (.error (.initialization 2 (.runtime error)) final, frame, _, caller) =>
     let correct := match test, error with
-      | .missing, .missingArguments ["x"] | .surplus, .arity 4 5 => true
+      | .missing, .namedMissingArguments _ ["x"] | .surplus, .arity 4 5 => true
       | _, _ => false
     correct &&
       importCell frame final.runtime (globalSlot "firstResult") == some ⟨.binding (some (.scalar (.int 27))), false⟩ &&
@@ -2005,7 +2005,7 @@ private def keywordFailure (test : KeywordTest) (warm : Bool) : Bool :=
   match keywordRun test warm with
   | some (.error (.initialization 2 (.runtime error)) final, frame, caller) =>
     let correct := match test, error with
-      | .missing, .missingArguments ["at"] | .surplus, .arity 1 2
+      | .missing, .namedMissingArguments _ ["at"] | .surplus, .arity 1 2
       | .unknown, .unexpectedKeyword "extra" | .duplicate, .namedDuplicateArgument "relay" "x"
       | .operandError, .indexRange 1 1 => true
       | _, _ => false
@@ -2192,7 +2192,7 @@ private def collectorFailure (test : CollectorTest) (warm : Bool) : Bool :=
   match runRelayWithSetup (collectorForwarder false) (collectorDownstream false test) warm with
   | some (.error (.initialization 2 (.runtime error)) final, frame, caller) =>
     let correct := match test, error with
-      | .missing, .missingArguments ["at"] | .unknown, .unexpectedKeyword "extra"
+      | .missing, .namedMissingArguments _ ["at"] | .unknown, .unexpectedKeyword "extra"
       | .operandError, .indexRange 1 1 => true
       | _, _ => false
     let operands := if test == .missing then [63] else [64, 65]
@@ -2245,7 +2245,7 @@ private def keywordCollectorFailure (test : CollectorTest) (warm : Bool) : Bool 
   match runRelayWithSetup (collectorForwarder true) (collectorDownstream true test) warm with
   | some (.error (.initialization 2 (.runtime error)) final, frame, caller) =>
     let observed := match test, error with
-      | .missing, .missingArguments ["at"] => some ([63, 64], 35, 1)
+      | .missing, .namedMissingArguments _ ["at"] => some ([63, 64], 35, 1)
       | .duplicate, .namedDuplicateArgument "relay" "x" => some ([70, 71], 35, 1)
       | .operandError, .indexRange 1 1 => some ([64, 65], 35, 1)
       | .bodyError, .indexRange 1 1 => some ([-1], 41, 2)
