@@ -229,10 +229,78 @@ example : diagnostic (check [defn "P" (call "at" [ref "TRUE", nat 0])]) =
     some (.inDefinition "P" (.inDefinition "at" (.typeMismatch .int .bool))) := by decide
 example : diagnostic (check [param "P" ["a"] (bin "+" (ref "a") (ref "TRUE"))]) =
     some (.inDefinition "P" (.typeMismatch .int .bool)) := by decide
--- Only first-order expression actuals and at most `maxParameters` parameters.
+-- Only first-order expression actuals. Above `maxParameters` parameters, only bodies
+-- in the inferred fragment (no calls; see "More than `maxParameters` parameters" below).
 example : diagnostic (check [defn "P" (.ref (.operator (.ident "at")) [.lambda ["z"] (ref "z"), .expr (nat 0)] [])]) =
     some (.inDefinition "P" (.unsupportedExpression "operator or LAMBDA argument")) := by decide
-example : diagnostic (check [param "P" ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9"] (ref "TRUE")]) =
+example : diagnostic (check [param "P" ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9"]
+      (call "at" [ref "a1", ref "a2"])]) =
+    some (.unsupportedDeclaration "definition with more than 8 parameters") := by decide
+
+/-! #### More than `maxParameters` parameters
+
+Sorts inferred by `SortConstraints.solve` admit wide definitions in the inferred
+fragment. -/
+
+private def wideParameters : List Ident := ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "g", "h"]
+private def sum : List Expr → Expr
+  | [] => nat 0
+  | [e] => e
+  | e :: rest => bin "+" e (sum rest)
+
+/-- `wide(a1, ..., a8, g, h) == g = h /\ h /\ x' = a1 + ... + a7 /\ y' = a8`. Ten
+parameters; `g` and `h` are Boolean, so the all-`Int` sorting fails. `h` is
+fixed by its use as a conjunct, and `g` by `g = h`. -/
+private def wide : ModuleUnit :=
+  param "wide" wideParameters (.junction .conjunction
+    [ bin "=" (ref "g") (ref "h"), ref "h",
+      bin "=" (prime (ref "x")) (sum ((wideParameters.take 7).map ref)),
+      bin "=" (prime (ref "y")) (ref "a8") ])
+
+private def wideCall (ints : List Expr) (g h : Expr) : Expr := call "wide" (ints ++ [g, h])
+private def zeros (n : Nat) : List Expr := List.replicate n (nat 0)
+
+-- Ten parameters with constant and state actuals: `x' = 1` and `y' = y`.
+example : observe (check [wide, defn "init" (ref "TRUE"),
+      defn "step" (wideCall (zeros 6 ++ [nat 1, ref "y"]) (ref "TRUE") (ref "TRUE"))]) domain "init" "step" =
+    some ([(0, 0), (0, 1), (1, 0), (1, 1)],
+      [((0, 0), (1, 0)), ((0, 1), (1, 1)), ((1, 0), (1, 0)), ((1, 1), (1, 1))]) := by decide
+-- A false Boolean actual disables every step.
+example : observe (check [wide, defn "init" (ref "TRUE"),
+      defn "step" (wideCall (zeros 8) (ref "FALSE") (ref "FALSE"))]) domain "init" "step" =
+    some ([(0, 0), (0, 1), (1, 0), (1, 1)], []) := by decide
+-- Twelve parameters, ten of them unused: free parameters are `Int`, and the body is still checked.
+example : (check [param "loose" ["b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "b10", "b11", "b12"]
+      (bin "=" (ref "b1") (ref "b12")), defn "P" (call "loose" (zeros 12))]).toOption.isSome := by decide
+
+-- Mismatch controls. At the call: a wrong-sort actual, and a wrong arity.
+example : diagnostic (check [wide, defn "P" (wideCall (zeros 8) (ref "TRUE") (nat 0))]) =
+    some (.inDefinition "P" (.inDefinition "wide" (.typeMismatch .bool .int))) := by decide
+example : diagnostic (check [wide, defn "P" (wideCall (zeros 8) (nat 0) (nat 0))]) =
+    some (.inDefinition "P" (.inDefinition "wide" (.typeMismatch .bool .int))) := by decide
+example : diagnostic (check [wide, defn "P" (call "wide" (zeros 9))]) =
+    some (.inDefinition "P" (.arityMismatch "wide" 10 9)) := by decide
+-- At the declaration: a parameter used as both sorts, directly and through `=`. The
+-- all-`Int` error is reported, as for at most `maxParameters` parameters.
+example : diagnostic (check [param "bad" wideParameters
+      (bin "/\\" (bin "=" (bin "+" (ref "a1") (nat 1)) (nat 2)) (ref "a1"))]) =
+    some (.inDefinition "bad" (.typeMismatch .bool .int)) := by decide
+example : diagnostic (check [param "bad" wideParameters
+      (.junction .conjunction [bin "=" (ref "g") (ref "a1"), ref "g", bin "<" (ref "a1") (nat 1)])]) =
+    some (.inDefinition "bad" (.typeMismatch .bool .int)) := by decide
+-- A body that is not well formed for any sorting is still rejected.
+example : diagnostic (check [param "bad" wideParameters
+      (bin "/\\" (ref "g") (bin "=" (ref "x") (ref "TRUE")))]) =
+    some (.inDefinition "bad" (.typeMismatch .int .bool)) := by decide
+-- Parameter checks are unchanged; above `maxParameters` they keep the old diagnostic.
+example : diagnostic (check [param "wide2" (wideParameters.set 9 "g") (ref "g")]) =
+    some (.unsupportedDeclaration "definition with more than 8 parameters") := by decide
+example : diagnostic (check [.definition (.operator .ordinary
+      (.ident "wide2" ((wideParameters.map (.ident · 0)).set 9 (.ident "F" 1))) (ref "TRUE"))]) =
+    some (.unsupportedDeclaration "definition with more than 8 parameters") := by decide
+-- Outside the fragment (here, `CHOOSE`) the bound stays.
+example : diagnostic (check [param "wide2" wideParameters
+      (.choose (.ident "z") none (bin "=" (ref "z") (ref "a1")))]) =
     some (.unsupportedDeclaration "definition with more than 8 parameters") := by decide
 
 end FirstOrder

@@ -55,14 +55,16 @@ bracket with `Kernel.Predicate.bracket` given their own observation.
 
 ## First-order definitions
 
-`F(p1, ..., pn) == body` with `1 <= n <= 8` (`maxParameters`) distinct
-identifier parameters of arity zero is admitted. The definition and every call
-are checked as follows.
+`F(p1, ..., pn) == body` with `n >= 1` distinct identifier parameters of arity
+zero is admitted. If `n > 8` (`maxParameters`), the body must also be in the
+inferred fragment (see [Parameter sorts](#parameter-sorts)). The definition and
+every call are checked as follows.
 
 | Rule | Check |
 |---|---|
 | Same module, nonrecursive | The body sees its parameters and the declarations before it. `F` is not in its own scope, so recursion and forward references are unknown names. Parameters are fresh against that scope and `F`, and are not visible after the body. |
 | Checked when declared | The body must elaborate with its parameters as fresh rigid names for some assignment of `Int` and `Bool`. An unused definition is therefore checked, not dropped. The error for the all-`Int` assignment is reported. |
+| Parameter sorts | Up to 8 parameters: the body is accepted exactly when one of the `2^n` sortings elaborates. Above 8: the body must be in the inferred fragment and must elaborate at the inferred sorting or at all-`Int`. Otherwise the definition is refused with `definition with more than 8 parameters`. |
 | Exact arity | A call `F(e1, ..., en)` supplies exactly `n` expression actuals. A bare `F`, a call with another arity and selecting `F` as an operator are `arityMismatch`. `LAMBDA` and operator actuals are rejected. |
 | Level | Each actual is a scalar of at most state level, elaborated at the call. An action-level actual is `actionArgument F`. The call's level is the body's level, so a prime on an action-level call is still `primeOfAction`. |
 | Meaning | The body is elaborated in its definition scope with each parameter bound to its actual's meaning. A primed parameter is the primed actual, so `bump(a) == a' = a + 1` makes `bump(x)` mean `x' = x + 1`. A body may also be a temporal formula or a tuple, as for nullary definitions. |
@@ -73,6 +75,67 @@ elaborates the body again, so the work grows with nested calls as with
 inlining. [Examples](../../Silmaril/Logic/Temporal/TLA/Elaborator/Examples.lean)
 check calls with constant and state actuals, a primed parameter, a capture
 control and each refusal by kernel reduction.
+
+### Parameter sorts
+
+[`SortConstraints`](../../Silmaril/Logic/Temporal/TLA/SortConstraints/Defs.lean)
+is a typing abstraction that does not depend on the elaborator. `n` parameters
+take sorts from a finite list, under constraints `fixed i s` (parameter `i` has
+sort `s`) and `same i j` (parameters `i` and `j` have the same sort).
+
+- **Reference:** `admissible all n cs` enumerates the `all.length ^ n` assignments
+  and keeps those that satisfy every constraint.
+- **Solver:** `solve all n cs` narrows each parameter's domain until nothing
+  changes. It then picks, for each parameter, the first sort of `all` left in its
+  domain, and checks that choice against the constraints. Free parameters
+  therefore get `Int`, the first sort.
+- **Proofs** ([Thms](../../Silmaril/Logic/Temporal/TLA/SortConstraints/Thms.lean)):
+  - `solve_sound`: a returned assignment is in `admissible`;
+  - `solve_complete`: if `admissible` is nonempty, `solve` returns an assignment;
+  - `solve_isSome_iff` and `decideAdmissible` combine the two.
+- **Audit:** [Examples](../../Silmaril/Logic/Temporal/TLA/SortConstraints/Examples.lean)
+  checks small cases by kernel reduction, compares them with enumeration, and runs
+  a transitive axiom audit (only `propext`, `Classical.choice`, `Quot.sound`).
+
+The elaborator uses the solver for admission:
+
+1. **Inference.** A syntactic pass over the body produces constraints. Its
+   fragment covers:
+   - parameters, variables, nullary definitions, `TRUE`/`FALSE` and numerals;
+   - unary `-` and `~`, `=`/`#`/`:=`, the Boolean connectives, `+ - *` and the
+     integer comparisons;
+   - primes, `IF`, junction lists, and `\E x \in {literals}`;
+   - at the definition level: `[][A]_e`, `WF`/`SF`, temporal conjunctions and
+     tuples.
+
+   Calls to other parameterized definitions, and every other form, are outside
+   the fragment. Calls are excluded because a callee may admit several sortings.
+2. **Up to 8 parameters.** If the inferred sorting is one of the `2^n` sortings
+   and the body elaborates at it, the definition is admitted. Otherwise admission
+   tries every sorting, as before. So the result, including the reported error, is
+   exactly that of the full search. Typically one elaboration replaces up to 256.
+3. **Above 8 parameters.** Inside the fragment, the body must elaborate at the
+   inferred sorting or, failing that, at all-`Int`. The all-`Int` error is
+   reported, as in the bounded case. Outside the fragment, and for malformed
+   parameter lists, the definition is still refused with
+   `definition with more than 8 parameters`.
+
+The inference pass is not proved complete for the elaborator. It only proposes a
+sorting, and admission always elaborates the body. So the inference can only
+refuse a body with more than 8 parameters that some other sorting would accept.
+It cannot admit a body that elaboration rejects. This is not a general TLA+
+typing: there are only two scalar sorts, and the inference does not follow calls.
+
+Calls are unchanged: each call elaborates the body at its actuals' meanings,
+whatever the number of parameters. The examples under "More than `maxParameters`
+parameters" check a
+10-parameter definition (8 `Int`, 2 `Bool` linked by `=`) at its calls, and a
+12-parameter one with free parameters. Their mismatch controls cover:
+- at a call: a wrong-sort actual and a wrong arity;
+- at a declaration: a parameter used at both sorts, directly and through `=`, and
+  a body with no sorting;
+- refusals that keep the old diagnostic: malformed parameter lists and a body
+  outside the fragment.
 
 ## Temporal definitions
 

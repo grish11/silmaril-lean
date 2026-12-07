@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Logic.Temporal.TLA.Kernel.Defs
+public import Silmaril.Logic.Temporal.TLA.SortConstraints.Defs
 public import Silmaril.Logic.Temporal.TLA.Surface.Defs
 
 /-! # Scalar and temporal TLA+ surface elaboration
@@ -539,16 +540,15 @@ termination_by structural items
 
 end
 
-/-- The most parameters a first-order definition may have: admission tries
-every assignment of `Int` and `Bool` to them. -/
+/-- The most parameters a first-order definition may have when its body is
+outside the inferred fragment: admission then tries every assignment of `Int`
+and `Bool` to them. -/
 def maxParameters : Nat := 8
 
 /-- Parameters are distinct first-order identifiers, fresh against the
 definition's scope and its own name. -/
 private def firstOrderParameters (imports : Imports) (locals : Locals Γ) (name : Ident)
     (parameters : List Surface.OperatorDecl) : Except Diagnostic (List Ident) := do
-  if parameters.length > maxParameters then
-    throw (.unsupportedDeclaration "definition with more than 8 parameters")
   let mut names : List Ident := []
   for parameter in parameters do
     let .ident parameter 0 := parameter
@@ -574,10 +574,11 @@ private def firstOrder (imports : Imports) (parameters : List Ident) (body : Exp
   arity := parameters.length
   apply ext actuals := elabDefinition imports body (bindParameters parameters actuals (extendLocals ext locals))
 
+/-- The parameter sorts. -/
+private def scalars : List Scalar := [.int, .bool]
+
 /-- Every assignment of `Int` and `Bool` to `n` parameters, all-`Int` first. -/
-private def sortings : Nat → List (List Scalar)
-  | 0 => [[]]
-  | n + 1 => (sortings n).flatMap fun rest => [.int :: rest, .bool :: rest]
+private def sortings (n : Nat) : List (List Scalar) := SortConstraints.assignments scalars n
 
 private def extendScalar : {Γ : Scope} → (ext : List Scalar) → ScalarExpr Γ → ScalarExpr (extendRigid Γ ext)
   | _, [], value => value
@@ -601,6 +602,213 @@ private def admit (operator : FirstOrder Γ) : List (List Scalar) → Except Dia
     | .ok _ => pure ()
     | .error first => (admit operator rest).mapError fun _ => first
 
+private def FirstOrder.admits (operator : FirstOrder Γ) (sorts : List Scalar) : Bool :=
+  match operator.apply sorts (rigidParameters sorts) with
+  | .ok _ => true
+  | .error _ => false
+
+/-! ### Inferred parameter sorts
+
+A syntactic pass proposes parameter sorts for a body in a fragment: scalar
+operators, parameters, variables, nullary definitions, literal-set `\E` and the
+temporal forms. It does not follow calls. Its constraints are meant to be
+necessary for elaboration, and `SortConstraints.solve` returns a sorting that
+satisfies them, if there is one. Admission still elaborates the body at the proposed
+sorting, so the proposal never admits a body that elaboration rejects.
+-/
+
+open SortConstraints (Constraint)
+
+/-- What the syntax determines about the sort of a scalar position. -/
+private inductive SortTerm where
+  | known (sort : Scalar)
+  | param (index : Nat)
+
+/-- Why inference stops: the body leaves the fragment, or it cannot be sorted. -/
+private inductive InferStop where
+  | outside
+  | conflict
+
+private abbrev Infer := StateT (List (Constraint Scalar)) (Except InferStop)
+
+private def SortTerm.unify : SortTerm → SortTerm → Infer Unit
+  | .known a, .known b => if a = b then pure () else throw .conflict
+  | .known a, .param i | .param i, .known a => modify (.fixed i a :: ·)
+  | .param i, .param j => modify (.same i j :: ·)
+
+private def SortTerm.expect (term : SortTerm) (sort : Scalar) : Infer Unit :=
+  term.unify (.known sort)
+
+private inductive InferredValue where
+  | scalar (sort : SortTerm)
+  | tuple
+  | temporal
+
+/-- Names in a body: its rigid binders, its parameters, then its definition's scope. -/
+private def inferName (locals : Locals Γ) (parameters : List Ident) (bound : List (Ident × Scalar))
+    (name : Ident) : Infer InferredValue :=
+  match bound.lookup name with
+  | some sort => pure (.scalar (.known sort))
+  | none => match parameters.idxOf? name with
+    | some i => pure (.scalar (.param i))
+    | none => match locals.lookup name with
+      | some (.value _ (.scalar ⟨sort, _⟩)) => pure (.scalar (.known sort))
+      | some (.value _ (.tuple _)) => pure .tuple
+      | some (.value _ (.temporal _)) => pure .temporal
+      | some (.firstOrder _) => throw .outside
+      | none => if name == "TRUE" || name == "FALSE" then pure (.scalar (.known .bool))
+                else throw .outside
+
+private def literalSort : Expr → Infer Scalar
+  | .literal (.natural _) | .prefix .minus (.literal (.natural _)) => pure .int
+  | .ref (.operator (.ident "TRUE")) [] [] | .ref (.operator (.ident "FALSE")) [] [] => pure .bool
+  | _ => throw .outside
+
+mutual
+
+private def inferExpr (locals : Locals Γ) (parameters : List Ident) (bound : List (Ident × Scalar)) :
+    Expr → Infer SortTerm
+  | .ref (.operator (.ident name)) [] [] => do
+    match ← inferName locals parameters bound name with
+    | .scalar term => pure term
+    | _ => throw .conflict
+  | .literal (.natural _) => pure (.known .int)
+  | .prefix .minus arg => do
+    (← inferExpr locals parameters bound arg).expect .int
+    pure (.known .int)
+  | .prefix .negation arg => do
+    (← inferExpr locals parameters bound arg).expect .bool
+    pure (.known .bool)
+  | .infix (.symbol op) left right => do
+    let l ← inferExpr locals parameters bound left
+    let r ← inferExpr locals parameters bound right
+    let operands (operand result : Scalar) : Infer SortTerm := do
+      l.expect operand
+      r.expect operand
+      pure (.known result)
+    match op with
+    | "=" | "#" | "/=" | "≠" | ":=" | "≔" => l.unify r; pure (.known .bool)
+    | "/\\" | "\\land" | "∧" | "\\/" | "\\lor" | "∨" | "=>" | "⇒" | "<=>" | "\\equiv" | "≡" | "⇔" =>
+      operands .bool .bool
+    | "+" | "-" | "*" => operands .int .int
+    | "<" | ">" | "<=" | "=<" | "\\leq" | "≤" | ">=" | "\\geq" | "≥" => operands .int .bool
+    | _ => throw .outside
+  | .postfix .prime arg => inferExpr locals parameters bound arg
+  | .ifThenElse test yes no => do
+    (← inferExpr locals parameters bound test).expect .bool
+    let yes ← inferExpr locals parameters bound yes
+    yes.unify (← inferExpr locals parameters bound no)
+    pure yes
+  | .junction _ items => do
+    inferBooleans locals parameters bound items
+    pure (.known .bool)
+  | .rigidQuant .exists (.bounded [⟨.names [name], .setEnum (first :: _)⟩]) body => do
+    let sort ← literalSort first
+    (← inferExpr locals parameters ((name, sort) :: bound) body).expect .bool
+    pure (.known .bool)
+  | _ => throw .outside
+termination_by structural expr => expr
+
+private def inferBooleans (locals : Locals Γ) (parameters : List Ident) (bound : List (Ident × Scalar)) :
+    List Expr → Infer Unit
+  | [] => throw .outside
+  | [item] => do (← inferExpr locals parameters bound item).expect .bool
+  | item :: rest => do
+    (← inferExpr locals parameters bound item).expect .bool
+    inferBooleans locals parameters bound rest
+termination_by structural items => items
+
+private def inferItems (locals : Locals Γ) (parameters : List Ident) : List Expr → Infer Unit
+  | [] => pure ()
+  | item :: rest => do
+    let _ ← inferExpr locals parameters [] item
+    inferItems locals parameters rest
+termination_by structural items => items
+
+end
+
+private def inferObservation (locals : Locals Γ) (parameters : List Ident) : Expr → Infer Unit
+  | .tuple items => if items.isEmpty then throw .outside else inferItems locals parameters items
+  | .ref (.operator (.ident name)) [] [] => do
+    match ← inferName locals parameters [] name with
+    | .temporal => throw .conflict
+    | _ => pure ()
+  | expr => do let _ ← inferExpr locals parameters [] expr
+
+private def InferredValue.conj : InferredValue → InferredValue → Infer InferredValue
+  | .tuple, _ | _, .tuple => throw .conflict
+  | .temporal, .temporal => pure .temporal
+  | .temporal, .scalar t | .scalar t, .temporal => do t.expect .bool; pure .temporal
+  | .scalar s, .scalar t => do s.expect .bool; t.expect .bool; pure (.scalar (.known .bool))
+
+mutual
+
+private def inferDefinition (locals : Locals Γ) (parameters : List Ident) : Expr → Infer InferredValue
+  | .prefix .always (.action .square action observation) => do
+    (← inferExpr locals parameters [] action).expect .bool
+    inferObservation locals parameters observation
+    pure .temporal
+  | .fairness _ observation action => do
+    inferObservation locals parameters observation
+    (← inferExpr locals parameters [] action).expect .bool
+    pure .temporal
+  | .infix (.symbol "/\\") left right
+  | .infix (.symbol "\\land") left right
+  | .infix (.symbol "∧") left right => do
+    (← inferDefinition locals parameters left).conj (← inferDefinition locals parameters right)
+  | .junction .conjunction items => inferConjunction locals parameters items
+  | .ref (.operator (.ident name)) [] [] => inferName locals parameters [] name
+  | .tuple items => do
+    if items.isEmpty then throw .outside
+    inferItems locals parameters items
+    pure .tuple
+  | expr => return .scalar (← inferExpr locals parameters [] expr)
+termination_by structural expr => expr
+
+private def inferConjunction (locals : Locals Γ) (parameters : List Ident) :
+    List Expr → Infer InferredValue
+  | [] => throw .outside
+  | [item] => do
+    match ← inferDefinition locals parameters item with
+    | .temporal => pure .temporal
+    | .tuple => throw .conflict
+    | .scalar t => do t.expect .bool; pure (.scalar (.known .bool))
+  | item :: rest => do
+    (← inferDefinition locals parameters item).conj (← inferConjunction locals parameters rest)
+termination_by structural items => items
+
+end
+
+/-- The result of inference: the body is outside the fragment, or the solver's
+sorting for its constraints (`none` when they are unsatisfiable). -/
+private inductive Inferred where
+  | outside
+  | sorting (sorts : Option (List Scalar))
+
+private def inferSorting (locals : Locals Γ) (parameters : List Ident) (body : Expr) : Inferred :=
+  match (inferDefinition locals parameters body).run [] with
+  | .ok (_, constraints) => .sorting (SortConstraints.solve scalars parameters.length constraints)
+  | .error .conflict => .sorting none
+  | .error .outside => .outside
+
+/-- Admission of a definition with `n` parameters.
+
+* Up to `maxParameters`: the result is exactly `admit` over all `2^n` sortings. An
+  inferred sorting is elaborated first, and used only if it is one of those sortings.
+  `SortConstraints.solve_sound` says it always is. If it elaborates, `admit`
+  succeeds too.
+* Above `maxParameters` (only inside the inferred fragment; `checkUnit` refuses
+  the rest): the body must elaborate at the inferred sorting, or else at
+  all-`Int`. Otherwise the all-`Int` error is reported, as `admit` reports it. -/
+private def admitDefinition (operator : FirstOrder Γ) (n : Nat) (inferred : Inferred) :
+    Except Diagnostic Unit :=
+  let candidates := if n ≤ maxParameters then sortings n else [List.replicate n .int]
+  match inferred with
+  | .sorting (some sorts) =>
+    if (n > maxParameters || sorts ∈ candidates) && operator.admits sorts then pure ()
+    else admit operator candidates
+  | _ => admit operator candidates
+
 private def addVariable (signature : Signature) (imports : Imports) (name : Ident)
     (locals : Locals signature.scope) : Except Diagnostic (Locals signature.scope) := do
   ensureFresh imports locals name
@@ -622,9 +830,16 @@ private def checkUnit (signature : Signature) (imports : Imports) (unit : Surfac
     return (name, .value true value) :: locals
   | .definition (.operator _ (.ident name parameters) body) =>
     ensureFresh imports locals name
-    let names ← firstOrderParameters imports locals name parameters
+    let names ← (firstOrderParameters imports locals name parameters).mapError fun cause =>
+      if parameters.length > maxParameters then
+        .unsupportedDeclaration "definition with more than 8 parameters"
+      else cause
     let operator := firstOrder imports names body locals
-    (admit operator (sortings names.length)).mapError (.inDefinition name)
+    let inferred := inferSorting locals names body
+    if names.length > maxParameters then
+      if let .outside := inferred then
+        throw (.unsupportedDeclaration "definition with more than 8 parameters")
+    (admitDefinition operator names.length inferred).mapError (.inDefinition name)
     return (name, .firstOrder operator) :: locals
   | .definition _ =>
     throw (.unsupportedDeclaration "definition other than an identifier operator")
