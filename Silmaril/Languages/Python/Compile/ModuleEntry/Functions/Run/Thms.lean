@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.DecoratedDefinition.Thms
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NullaryIntegerActual.Thms
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ListDisplay.Thms
 public import Silmaril.Languages.Python.Core.Module.Functions.Thms
 public import Silmaril.Languages.Python.Core.Module.TupleDispatch.Thms

@@ -2059,6 +2059,24 @@ steps. `scripts/check-python-decorated-definition.py --corpus /path/to/rigorous`
 separately exercises phase faults, old-binding visibility, selector effects,
 exact return transport, and definition-time literal defaults.
 
+### Integer arithmetic on a nullary call actual
+
+A checked argument may add one or two exact integer literals to the
+result of a single named nullary call, left-associatively. The existing
+call continuation receives the actual return before arithmetic. It does
+not call again for the second addition, fold away `+ 0`, or proceed to a
+later argument on failure. Ordinary module execution uses its private
+result and scratch slots; Seeded observes the current linked publication
+through its live namespace, retains reached writes and records a receipt
+only for an entered, settled argument call. The outer callable is saved
+before the actuals, and only invoked once preparation succeeds.
+
+Other arithmetic types and longer, right-nested or call-valued addends
+are outside the profile. A non-integer return can reach a model refusal
+*after* a real call; it does not become a modeled Python `TypeError`.
+`scripts/check-python-nullary-integer-actual.py --corpus /path/to/rigorous`
+compares the unchanged physical `test-add-with-funcs.py` prefixes.
+
 ### Direct sole keyword collector
 
 An immediately called module-level `lambda **rest: rest` can bind its

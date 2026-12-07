@@ -12,6 +12,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.KeywordTup
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.KeywordCollector.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ImmediateLambda.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.DecoratedDefinition.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NullaryIntegerActual.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.FixedKeywordCollector.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Generator.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LocalModules.Defs
@@ -856,6 +857,7 @@ inductive CallArgument (scope : Scope) where
   | callDictionary (name : Name) (reference : GlobalReference scope name)
       (entries : List Core.Module.Dictionary.Entry)
   | call (name : Name) (reference : GlobalReference scope name) (arguments : List (CallValue scope))
+  | nullaryInteger (plan : NullaryIntegerActual.Plan) (reference : GlobalReference scope plan.callee)
   | chainedNullary (factory : Name) (reference : GlobalReference scope factory)
   | callIndex (name : Name) (reference : GlobalReference scope name) (argument key : CallValue scope)
   | attribute (read : AttributeRead scope)
@@ -940,6 +942,8 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
         (.dictionaryMembership negated needle object)
   | value {source operand} (translated : CallValueTranslation scope source operand) :
       ArgumentTranslation scope source (.value operand)
+  | nullaryInteger {source plan} (checked : NullaryIntegerActual.check? source = some plan)
+      (reference : GlobalReference scope plan.callee) : ArgumentTranslation scope source (.nullaryInteger plan reference)
   | call {source name arguments reference operands}
       (shape : CallExpression source name arguments) (translated : PositionalValues scope arguments operands) :
       ArgumentTranslation scope source (.call name reference operands)
@@ -1025,9 +1029,14 @@ def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : 
     match lowerCallValue scope (.binary op left right) with
     | .ok operand => return ⟨.value operand.val, .value operand.property⟩
     | .error error =>
-      if (setOperator? op).isSome && !scalarNoneSubtraction op left right then
-        lowerSetAlgebra scope receivers op left right
-      else throw error
+      match checked : NullaryIntegerActual.check? (.binary op left right) with
+      | some plan => do
+        let some reference := globalReference? scope plan.callee | throw (.unresolvedGlobal plan.callee)
+        return ⟨.nullaryInteger plan reference, .nullaryInteger checked reference⟩
+      | none =>
+        if (setOperator? op).isSome && !scalarNoneSubtraction op left right then
+          lowerSetAlgebra scope receivers op left right
+        else throw error
   | .list_ elements => do
     if elements.any isSequenceDisplay then
       let items ← lowerUpdateItems scope elements
