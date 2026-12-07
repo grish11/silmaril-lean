@@ -157,6 +157,11 @@ theorem finiteDecorationRunner_project (rows : Core.Closure.Finite.Executor.Code
   rw [Core.Closure.Finite.Executor.runPrefixWith_project]
   simp only [Core.Closure.Finite.Executor.State.project, SelectedTupleEquality.finiteHeap_project _ bounded]
 
+theorem advanceFinite_proxyMembership {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
+    (session : Core.Module.Functions.Session) (test : ProxyMembership.Test scope) (tail : List (Instruction scope)) :
+    advanceFinite rows (.ready session (.proxyMembership test :: tail)) =
+      advance rows.project (.ready session (.proxyMembership test :: tail)) := rfl
+
 theorem advanceFinite_truthRaise {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     (session : Core.Module.Functions.Session) (plan : TruthRaise.Plan scope) (tail : List (Instruction scope)) :
     advanceFinite rows (.ready session (.truthRaise plan :: tail)) =
