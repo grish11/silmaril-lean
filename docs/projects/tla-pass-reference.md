@@ -310,7 +310,9 @@ certificate's input and the compiled form. The kernel then:
   - Other spec shapes: bulleted or reversed conjunctions, fairness and other
     liveness conjuncts, `<>`, `ENABLED` and quantifiers.
   - A named subscript definition, which needs the collection fragment.
-  - Definitions from other modules, and definitions with parameters.
+  - Definitions from other modules, and definitions with parameters (direct
+    calls of first-order definitions in `Init` and `Next` bodies are admitted
+    by [`SpecApply`](#safety-specifications-with-calls)).
   - Data-level calls of definitions inside an `=`.
   - Everything outside the action fragment.
 
@@ -1182,5 +1184,140 @@ resolver, not by SANY or Apalache.
   authored.
 - **Not admitted.** Operator parameters and higher-order calls; recursive
   callees and callees that call other definitions; callees from other modules
-  or through INSTANCE; primed actuals; calls inside `Init`, `Next` or other
-  predicates; fairness under INSTANCE replay.
+  or through INSTANCE; primed actuals; calls inside fairness actions or other
+  predicates (direct calls in `Init` and `Next` bodies are admitted by
+  [`SpecApply`](#safety-specifications-with-calls)); fairness under INSTANCE
+  replay.
+- **Shared call scope.** `lowerCall`, `checkCall`, `denoteCall` and
+  `denoteCallWith` are defined once on a `CallScope` (a caller's resolved
+  input and the module's recorded callees); the `FairApplyInput` functions of
+  the same names are that scope's, so `SpecApply` reuses the same checked
+  application.
+
+## Safety specifications with calls
+
+Import `Silmaril.Logic.Temporal.TLA.PassReference.SpecApply.Thms`. This
+extends the [safety certificate](#safety-specifications) to
+`Spec == Init /\ [][Next]_sub` whose named `Init` and `Next` bodies (and the
+nullary definitions they expand) apply first-order definitions directly, as
+in `Next == move(0, 1) \/ move(3, 0)`. The calls use the checked application
+of [`FairApply`](#fairness-of-calls-with-several-arguments) unchanged. The
+`Spec` and fairness APIs and the pinned Quint bytes are unchanged; a theorem
+shows that every `Spec` certificate is also a certificate of the new path with
+the same reference formula.
+[Definitions](../../Silmaril/Logic/Temporal/TLA/PassReference/SpecApply/Defs.lean) ·
+[Theorems](../../Silmaril/Logic/Temporal/TLA/PassReference/SpecApply/Thms.lean) ·
+[Proofs](../../Silmaril/Proofs/Logic/Temporal/TLA/PassReference/SpecApply.lean) ·
+[Regression](../../tests/semantics/tla-quint/ServiceCycleSpecApply.lean)
+
+### The compiled body
+
+`lowerFormula` expands the names `Init` and `Next` to their bodies, splits
+`\lnot` and the binary Boolean connectives, and lowers any other node as one
+data term. A call `A(t₁, …, tₙ)` is not expanded as a name: it is lowered as a
+data term exactly as a fairness action's call is (arity check, actuals at
+`.argument j`, then `applyClosure` with all formals bound at once).
+
+### The admitted fragment
+
+`CallBody.read` reads a definition body as Boolean structure over leaves:
+
+- a subtree in the fragment of `Shape.ofSurface` is one leaf, checked and
+  denoted as in `Spec` (`Input.checkPredicate`, `Input.denotePredicate`),
+  including the expansion of names to nullary definitions;
+- a prefix or infix node outside that fragment, whose operator is read from
+  the resolver at its site: `\lnot` or a binary Boolean connective;
+- a **direct call**, read by `FairApplyInput.actionAt`: the callee and the
+  state-level actuals with their sites.
+
+A call is checked by `CallScope.checkCall` and denoted by
+`CallScope.denoteCall` in the scope of the body it occurs in
+(`SpecApplyInput.scope`): same-module callees recorded by `moduleCallees`
+(expression parameters only), exact arity, call-free callee bodies in the
+action fragment, state-level actuals. Name expansion is bounded by the number
+of nullary definitions, so the call structure is bounded and not recursive.
+
+These lower as before and get no certificate: a primed actual, a callee with
+an operator parameter, a callee that calls another definition, and a call
+used as a data operand (`phase' = move(0, 1)`). A call with the wrong number
+of arguments does not resolve.
+
+### Definitions and theorems
+
+- **Inputs.** `SpecApplyInput` is a `SpecInput` with the module's
+  first-order definitions (`SpecApplyInput.ofSpec`, `ofRegistry`).
+- **The check.** `checkBody` (leaf, call, `\lnot`, binary connective),
+  `checkDefinition` (fuelled expansion), `certifies` (the form
+  `.binary .and (.state p) (.alwaysBracket q obs)`), `CertifiedSpecApply`,
+  `lowerSpecApplyCertified` and `Quint.lowerSpecApplyCertified`.
+- **Meaning.** `denoteBody`, `denoteDefinition`, `denoteParts`, and the
+  unchanged `safety` formula.
+
+| Theorem | Statement |
+|---|---|
+| `CallScope.checkCall_denote`, `CallScope.denoteCall_eq_some`, `denoteCallWith_eq_some`, `denoteCall_state` | The checked call in any call scope; the `FairApplyInput` theorems are their instances. |
+| `SpecApplyInput.checkBody_denote`, `checkDefinition_denote`, `denoteBody_call` | A checked body evaluates to its reference meaning in every interpretation; a direct call means `CallScope.denoteCall` in the body's scope. |
+| `SpecApplyInput.certifies_toFormula`, `CertifiedSpecApply.toFormula_eq`, `sat_iff`, `sat_stutterInvariant`, `lowerSpecApplyCertified_fst` | A certified compiled form is `safety` of the reference meanings of `Init`, `Next` and the subscript; the entry point returns the compiled result unchanged. |
+| `SpecApplyInput.certifies_of_spec`, `denoteParts_of_spec`, `CertifiedSpec.toApply`, `CertifiedSpec.denoteSpecApply_eq` | The `Spec` API agrees with the new path: a fragment body is one leaf, so the `Spec` check implies this check with the same meanings and reference formula. |
+
+The axiom audit allows only `propext`, `Classical.choice` and `Quot.sound`.
+
+### What is checked
+
+`ServiceCycleSpecApply` in
+`tests/semantics/tla-quint/ServiceCycleSpecApply.lean` (`make tla-import-check`).
+
+**Provenance.** This is an **authored regression, not Quint output**. The
+pinned `ServiceCycle.tla` bytes are left as they are. The test appends five
+units after the pinned `strong`:
+
+```
+move(p, q) == phase = p /\ phase' := q        \* unit 10
+at(p)      == phase = p                       \* unit 11
+start      == at(0)                           \* unit 12
+moves      == move(0, 1) \/ move(3, 0)        \* unit 13
+spec       == start /\ [][moves]_phase        \* unit 14
+```
+
+The source and its variants were checked only by the repository's parser and
+resolver, not by SANY or Apalache.
+
+- **Compiled.** A `#guard` compares the parsed appended units with the
+  authored trees. Certificates are issued for both orders of the actuals, the
+  shadowing actual `LET q == 0 IN q`, the state actual `phase`, a Boolean
+  actual, `\lnot` and `/\` over calls, a call next to a fragment leaf, an
+  `Init` disjunction of calls, and a name expanding to a body with calls. The
+  `Spec` API rejects the call body and still certifies the pinned `safe`,
+  which the new API also certifies. Controls: one or three arguments do not
+  resolve; primed actuals (either position), a callee calling `init`, an
+  operator parameter and a call as a data operand get no certificate; a
+  parameter named `phase` and a body `LET` that rebinds `p` do not resolve.
+- **Kernel, binding.** `call_parts` reads `Init` as the call `at(0)` and
+  `Next` as the disjunction of two `move` calls, each actual at its own
+  `.argument j`. `callee_tree` shows the caller's `q` in `LET q == 0 IN q`
+  resolves to the caller's `LET` binder, not `move`'s parameter.
+- **Kernel, meaning.** `parts_meanings` (by `rfl`), the formulas from the
+  general theorems, and `shadow_eq_x`: the shadowing body's certified formula
+  is that of `move(0, 1) \/ move(3, 0)`. `swap_changes_safety`: `0, 1, 1, …`
+  satisfies `start /\ [][move(0, 1) \/ move(3, 0)]_phase` and not the
+  swapped `move(1, 0) \/ move(0, 3)`; `0, 3, 3, …` does the opposite.
+- **Controls (kernel `decide`).** The two certificates do not cross; a body
+  with swapped actuals or swapped branches, a dropped or added actual, a
+  recorded arity of 1 or 3, the call retargeted to `service` or `at`, `move`
+  recorded at another unit or in another module, a parameter use retargeted,
+  a primed actual or operator argument at the reader, a primed actual at the
+  check, and the disjunction retargeted to `\land` are each rejected.
+- **Mutations.** Each of these made the build or the regression fail:
+  checking a connective's right operand at the left operand's site;
+  denoting a connective's operands in swapped order.
+
+### Outside the theorem
+
+- The parser, the resolver, `calleeOf`, `SpecInput.ofRegistry` and the
+  compiled lowering run in compiled code and are validated output by output,
+  not proved. The Quint exporter is unverified, and the source above is
+  authored.
+- **Not admitted.** `Init` or `Next` written as a call in the specification
+  itself (`[][Next(x)]_v`); bulleted `\/` and `/\` lists in bodies; calls
+  inside a callee; operator parameters and higher-order calls; callees from
+  other modules or through INSTANCE; primed actuals.

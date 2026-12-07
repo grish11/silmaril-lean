@@ -19,6 +19,9 @@ each `Fᵢ` is a `WF` or `SF` clause of a named action or of a call
   `bindParameters_lookup_other`: nothing else is bound) and
   `Input.denoteArguments_eq_some` (one meaning per actual, each denoted at its
   own site with no binder in scope).
+* The call scope: `CallScope.checkCall_denote`, `CallScope.denoteCall_eq_some`,
+  `CallScope.denoteCallWith_eq_some` and `CallScope.denoteCall_state` hold in
+  any `CallScope`; the clause theorems below are their instances.
 * The call: `FairApplyInput.lowerCall_denote` and `checkAction_denote` (a
   checked call evaluates to its reference meaning, through
   `Input.lower_denote` with the parameters bound in the binder environment);
@@ -90,6 +93,40 @@ theorem Input.denote_state {ops : DataOperations V} {B : Booleans V} (input : In
   Proofs.Logic.Temporal.TLA.PassReference.FairApply.denote_state rigid input shape state scope h
 
 /-! ## The call -/
+
+/-- A checked call, in any call scope, evaluates to the reference meaning of
+the call. `FairApplyInput.checkAction_denote` and the direct calls of
+`SpecApply` both use it. -/
+theorem CallScope.checkCall_denote (scope : CallScope) {callee : BindingId} {arguments : List (Site × Shape)}
+    {p : DataElab.Temporal.Predicate signature} (h : scope.checkCall callee arguments p = true) :
+    ∃ meaning, scope.denoteCall I.data I.booleans rigid callee arguments = some meaning ∧
+      PredicateEvaluates I rigid p meaning :=
+  Proofs.Logic.Temporal.TLA.PassReference.FairApply.checkCall_denote I rigid scope h
+
+/-- The call-scope form of `FairApplyInput.denoteCall_eq_some`. -/
+theorem CallScope.denoteCall_eq_some {ops : DataOperations V} {B : Booleans V} {scope : CallScope}
+    {callee : BindingId} {arguments : List (Site × Shape)} {meaning : Meaning V} :
+    scope.denoteCall ops B rigid callee arguments = some meaning ↔
+      arguments.all (·.2.isState) = true ∧ ∃ values, scope.caller.denoteArguments ops B rigid arguments = some values ∧
+        scope.denoteCallWith ops B rigid callee values = some meaning :=
+  Proofs.Logic.Temporal.TLA.PassReference.FairApply.scope_denoteCall_eq_some rigid
+
+/-- The call-scope form of `FairApplyInput.denoteCallWith_eq_some`. -/
+theorem CallScope.denoteCallWith_eq_some {ops : DataOperations V} {B : Booleans V} {scope : CallScope}
+    {callee : BindingId} {values : List (Meaning V)} {meaning : Meaning V} :
+    scope.denoteCallWith ops B rigid callee values = some meaning ↔
+      ∃ body shape, scope.callee callee = some (body, values.length) ∧ Shape.ofSurface body.body = some shape ∧
+        body.denote ops B rigid (bindParameters body.home 0 values) (body.home.child .body) shape = some meaning :=
+  Proofs.Logic.Temporal.TLA.PassReference.FairApply.scope_denoteCallWith_eq_some rigid
+
+/-- The call-scope form of `FairApplyInput.denoteCall_state`. -/
+theorem CallScope.denoteCall_state {ops : DataOperations V} {B : Booleans V} {scope : CallScope}
+    {callee : BindingId} {arguments : List (Site × Shape)} {meaning : Meaning V}
+    (h : scope.denoteCall ops B rigid callee arguments = some meaning) :
+    ∃ functions : List ((BindingId → V) → V),
+      scope.caller.denoteArguments ops B rigid arguments = some (functions.map fun f current _ => f current) ∧
+      scope.denoteCallWith ops B rigid callee (functions.map fun f current _ => f current) = some meaning :=
+  Proofs.Logic.Temporal.TLA.PassReference.FairApply.scope_denoteCall_state rigid h
 
 theorem FairApplyInput.lowerCall_denote {input : FairApplyInput} {callee : BindingId}
     {arguments : List (Site × Shape)} {term : Term signature} (h : input.lowerCall callee arguments = some term) :

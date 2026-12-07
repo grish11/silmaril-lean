@@ -307,6 +307,16 @@ also **authored** and not Quint output. It appends
 `lowerFairApplyBulletsCertified` for lists). `swap_changes_fairness` shows that
 swapping the actuals of `move(1, 3)` changes which behavior is fair.
 
+A safety specification whose `Init` and `Next` bodies call first-order
+definitions directly is covered by `ServiceCycleSpecApply` in
+[ServiceCycleSpecApply.lean](../../tests/semantics/tla-quint/ServiceCycleSpecApply.lean),
+also **authored** and not Quint output. It appends
+`start == at(0)` and `moves == move(0, 1) \/ move(3, 0)` and certifies
+`start /\ [][moves]_phase` through the
+[safety certificate with calls](tla-pass-reference.md#safety-specifications-with-calls)
+(`PassReference.Quint.lowerSpecApplyCertified`). `swap_changes_safety` shows
+that swapping the actuals of both branches changes which behavior is safe.
+
 ## SQLite per-file rollback commit
 
 [SqliteFileCommit.qnt](../../tests/semantics/tla-quint/SqliteFileCommit.qnt)

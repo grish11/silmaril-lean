@@ -5,6 +5,7 @@ public import Silmaril.Logic.Temporal.TLA.PassReference.Fairness.Defs
 public import Silmaril.Logic.Temporal.TLA.PassReference.FairClauses.Defs
 public import Silmaril.Logic.Temporal.TLA.PassReference.FairCall.Defs
 public import Silmaril.Logic.Temporal.TLA.PassReference.FairApply.Defs
+public import Silmaril.Logic.Temporal.TLA.PassReference.SpecApply.Defs
 public import Silmaril.Logic.Temporal.TLA.DataElab.IntegerSource.Defs
 
 /-!
@@ -42,6 +43,9 @@ the `FairCall` entry points, whose clauses may fairness-constrain a call
 `A(t)` of a unary definition. `lowerFairApplyCertified` and
 `lowerFairApplyBulletsCertified` do the same with the `FairApply` entry points,
 whose calls `A(t₁, …, tₙ)` may have several state-level actuals.
+`lowerSpecApplyCertified` does the same as `lowerSafetyCertified` with the
+`SpecApply` entry point, whose `Init` and `Next` bodies may call first-order
+definitions directly.
 
 The parser is not part of this file: callers pass a parsed module. See
 `docs/projects/tla-pass-reference.md#quint-safety-exports`.
@@ -178,6 +182,18 @@ def lowerFairApplyBulletsCertified (signature : ExternalSignature) (root : Modul
   let checked ← (resolveWith .levelSyntax (registry root module) root).mapError .resolve
   let (formula, certificate) ← (PassReference.lowerFairApplyBulletsCertified checked
     (IntegerSource.levels checked) signature 64 (.declared ⟨root, [.unit unit]⟩)).mapError .lower
+  return ⟨checked, formula, certificate⟩
+
+/-- Resolve a parsed export as `lowerSafetyCertified` does, then run
+`PassReference.lowerSpecApplyCertified` on its unit `unit`. The compiled
+formula and its diagnostics are those of `DataElab.Temporal.lowerFormula`. -/
+def lowerSpecApplyCertified (signature : ExternalSignature) (root : ModuleId) (module : Surface.Module)
+    (unit : Nat) :
+    Except Diagnostic ((checked : CheckedRegistry) × DataElab.Temporal.CheckedFormula signature ×
+      Option (CertifiedSpecApply checked signature (.declared ⟨root, [.unit unit]⟩))) := do
+  let checked ← (resolveWith .levelSyntax (registry root module) root).mapError .resolve
+  let (formula, certificate) ← (PassReference.lowerSpecApplyCertified checked (IntegerSource.levels checked)
+    signature 64 (.declared ⟨root, [.unit unit]⟩)).mapError .lower
   return ⟨checked, formula, certificate⟩
 
 end Silmaril.Logic.Temporal.TLA.PassReference.Quint
