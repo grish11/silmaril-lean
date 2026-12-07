@@ -90,6 +90,16 @@ of enablement uses the explicit successor `3` in the full typed state space.
   and the selected behaviors. General translation correctness remains open.
   [Pinned interpreter dispatch](https://github.com/informalsystems/quint/blob/95141d4691cce7e60104bdfcbc1d1b074f1cb789/quint/src/runtime/impl/builtins.ts#L750-L765)
 
+## Authored call-operand fixture
+
+[CallSpec.tla](CallSpec.tla) is an authored standalone module, not Quint
+output, and is not listed in `SHA256SUMS`. Its safety specifications write
+`Init` and `Next` as direct calls, as in
+`spec == Start(0, 0) /\ [][Step(0, 1)]_<<x, y>>`. [CallSpec.lean](CallSpec.lean)
+compares its parse with the authored trees, certifies the compiled formulas
+and shows that the actuals and the subscript change which behaviors are safe.
+[Scope and limits](../../../docs/projects/tla-pass-reference.md#calls-as-the-specifications-operands)
+
 ## SQLite per-file commit
 
 [SqliteFileCommit.qnt](SqliteFileCommit.qnt) is one file of the existing

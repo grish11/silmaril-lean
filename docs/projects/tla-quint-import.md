@@ -317,6 +317,15 @@ also **authored** and not Quint output. It appends
 (`PassReference.Quint.lowerSpecApplyCertified`). `swap_changes_safety` shows
 that swapping the actuals of both branches changes which behavior is safe.
 
+A safety specification whose `Init` and `Next` are themselves direct calls,
+`Start(0, 0) /\ [][Step(0, 1)]_<<x, y>>`, is covered by the **authored
+standalone fixture** [CallSpec.tla](../../tests/semantics/tla-quint/CallSpec.tla),
+which is not Quint output and leaves every pinned export unchanged, and by
+[CallSpec.lean](../../tests/semantics/tla-quint/CallSpec.lean)
+(`PassReference.Quint.lowerSpecCallCertified`, the
+[call-operand certificate](tla-pass-reference.md#calls-as-the-specifications-operands)).
+`actuals_change_safety` shows that the actuals change which behaviors are safe.
+
 ## SQLite per-file rollback commit
 
 [SqliteFileCommit.qnt](../../tests/semantics/tla-quint/SqliteFileCommit.qnt)
