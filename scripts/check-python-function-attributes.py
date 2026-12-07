@@ -120,7 +120,11 @@ def verify(case, row, error, reached):
     elif type(error) is AttributeError:
         assert row['ordinary']['message'] == row['message'] == list(map(ord, str(error))), row
     elif type(error) is AssertionError:
-        assert all('assertionError' in completion for completion in BASE['completions'](row)), row
+        assert case == 'false-after-read' and reached['returns'] == row['ordinary']['resumes'] == [21], row
+        assert 'unequalIntegers 21 22' in row['ordinary']['completion'], row
+        assert 'AssertionArgument.integerPair 21 22' in row['seeded'], row
+        assert len(row['receipts']) == 2 and row['receipts'][1][0] == '___assertEqual', row
+        assert 'AssertionArgument.integerPair 21 22' in row['receipts'][1][1], row
     elif case == 'helper-shadow' and type(error) is TypeError:
         assert all('notCallable' in completion for completion in BASE['completions'](row)), row
         assert row['ordinary']['resumes'] == [22], row
