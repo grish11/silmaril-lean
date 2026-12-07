@@ -89,7 +89,7 @@ def oracle(source, label, initial):
             'fault': fault, 'deliveries': deliveries}
 
 
-def verify(key, row, actual):
+def verify(key, row, actual, expected_receipts=None):
     assert 'compiler' not in row, (key, row)
     ordinary = row['ordinary']
     assert ordinary == row['finite'], (key, row)
@@ -143,20 +143,28 @@ def verify(key, row, actual):
     entered = [e for e in actual['events'] if e['event'] == 'call']
     names = [e['name'] for e in entered]
     if names:
-        assert names in (['c'], ['c', '__get__']), (key, actual)
+        assert names in (['c'], ['c', '__get__'], ['c', '__get__', '__get__']), (key, actual)
         assert entered[0]['x'] == 0, (key, actual)
         assert ordinary['entries'] == [row['globals']['c']['code']] + (
-            [row['globals']['A']['method'][1][0]] if len(names) == 2 else []), (key, row)
-        if len(names) == 2:
-            self_, receiver, owner_actual = entered[1]['actuals']
-            assert entered[1]['x'] == 1 and self_['identity'] == member['identity'], (key, actual)
+            [row['globals']['A']['method'][1][0]] * (len(names) - 1)), (key, row)
+        for counter, entry in enumerate(entered[1:], 1):
+            self_, receiver, owner_actual = entry['actuals']
+            assert entry['x'] == counter, (key, actual)
+            if isinstance(member, dict):
+                assert self_['identity'] == member['identity'], (key, actual)
             assert receiver['identity'] == actual['globals']['b']['identity'], (key, actual)
             assert owner_actual['identity'] == receiver['class'], (key, actual)
     assert len(names) == len(ordinary['entries']) == len(ordinary['resumes']), (key, row, actual)
-    constructors = ([] if not names else ['B', 'A'] if key.startswith('returned-other/') else
-                    ['B', 'B'] if key.startswith('live-receiver/') else ['B'])
-    assert [name for name, _ in row['receipts']] == constructors + names, (key, row)
-    for (_, observed), resumed, event in zip(row['receipts'][len(constructors):], ordinary['resumes'],
+    if not names:
+        expected_receipts = []
+    elif expected_receipts is None:
+        constructors = (['B', 'A'] if key.startswith('returned-other/') else
+                        ['B', 'B'] if key.startswith('live-receiver/') else ['B'])
+        expected_receipts = constructors + names
+    assert [name for name, _ in row['receipts']] == expected_receipts, (key, row)
+    calls = [value for name, value in row['receipts'] if name in ('c', '__get__')]
+    assert len(calls) == len(names), (key, row)
+    for observed, resumed, event in zip(calls, ordinary['resumes'],
                                             [e for e in actual['events'] if e['event'] == 'return']):
         result = event['value']
         if isinstance(result, dict):
@@ -194,10 +202,8 @@ def main():
     args.output.write_text(json.dumps({'rows': rows, 'cpython': cpython, 'incomplete': incomplete}, indent=2) + '\n')
     for key, row in rows.items():
         tag, _ = key.rsplit('/', 1)
-        if tag in CONTROLS or tag in (f'{PIN}:21', f'{PIN}:22'):
+        if tag in CONTROLS or tag in (f'{PIN}:21', f'{PIN}:22', f'{PIN}:23'):
             verify(key, row, cpython[key])
-        elif tag == f'{PIN}:23':
-            assert 'expressionProfile' in row['compiler'], (key, row)
     print(f'{len(prefixes) + len(incomplete)} physical prefixes, {len(incomplete)} incomplete; {len(CONTROLS) * len(spaces)} controls')
 
 

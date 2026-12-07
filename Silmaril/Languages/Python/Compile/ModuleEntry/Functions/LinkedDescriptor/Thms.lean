@@ -21,4 +21,16 @@ theorem storeAfterRhs_saved (store : Value → Value → EStateM Stop Reached Un
     storeAfterRhs (fun _ => .ok saved afterRhs) (fun _ => .ok receiver afterTarget) store initial =
       store receiver saved afterTarget := rfl
 
+theorem assertAfterGet_fault (read : Value → EStateM Stop Reached Value)
+    (test : Value → EStateM Stop Reached Unit) (fault : Stop) (initial reached : Reached) :
+    assertAfterGet (fun _ => .error fault reached) read test initial = .error fault reached := rfl
+
+theorem assertAfterGet_return (read : Value → EStateM Stop Reached Value)
+    (test : Value → EStateM Stop Reached Unit) (actual : Value) (initial reached : Reached) :
+    assertAfterGet (fun _ => .ok actual reached) read test initial =
+      (match read actual reached with
+      | .ok field next => test field next
+      | .error fault next => .error fault next) := by
+  cases reachedRead : read actual reached <;> simp [assertAfterGet, bind, EStateM.bind, reachedRead]
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LinkedDescriptor
