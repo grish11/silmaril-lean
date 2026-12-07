@@ -825,7 +825,8 @@ private theorem keywordEval_project {layout : Layout} (globals : GlobalLookup) (
 private theorem invocation_project (heap : HeapTable) (name : String) (binding : Binding) :
     Try.mapReached HeapTable.project (buildInvocationWith preparation heap name binding) =
       buildInvocationWith Preparation.ordinary heap.project name binding := by
-  simp only [buildInvocationWith, preparation, Preparation.ordinary, id_eq]
+  simp only [buildInvocationWith, Silmaril.Languages.Python.Core.Closure.Executor.KeywordCollector.allocateWith,
+    preparation, Preparation.ordinary]
   split
   · exact congrArg (EStateM.Result.ok (ε := Failure) _) (allocate_project heap _)
   · rfl
