@@ -125,6 +125,7 @@ inductive Operand (layout : Layout) where
   | stockNot (operand : Operand layout)
   | readStockClass (receiver : NameRead layout)
   | classIs (receiver expected : NameRead layout)
+  | classValueIs (left right : NameRead layout)
   | instanceDictionary (receiver : NameRead layout)
   | readAttribute (receiver : NameRead layout) (field : String)
   | readReceiverAttribute (receiver : Operand layout) (field : String)
@@ -2429,6 +2430,10 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .classIs receiver expected => readHeap ops fun heap => do
     let value ← receiver.evalIn globals heap frame
     Class.exactClassIs heap value (fun _ => expected.evalIn globals heap frame)
+  | .classValueIs left right => readHeap ops fun heap => do
+    let first ← left.evalIn globals heap frame
+    let second ← right.evalIn globals heap frame
+    Class.exactClassValueIs heap first second
   | .stockObjectNe left right => readHeap ops fun heap =>
     (left.evalIn globals heap frame).bind fun lhs =>
       (right.evalIn globals heap frame).bind (Value.stockObjectNe heap lhs)
@@ -2998,6 +3003,12 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | readStockClass (heap : Heap) (receiver : NameRead layout) :
       EvaluatesIn globals frame heap (.readStockClass receiver)
         (withHeap heap ((receiver.evalIn globals heap frame).bind (Class.readStockClass heap)))
+  | classValueIs (heap : Heap) (left right : NameRead layout) :
+      EvaluatesIn globals frame heap (.classValueIs left right)
+        (withHeap heap (do
+          let first ← left.evalIn globals heap frame
+          let second ← right.evalIn globals heap frame
+          Class.exactClassValueIs heap first second))
   | classIs (heap : Heap) (receiver expected : NameRead layout) :
       EvaluatesIn globals frame heap (.classIs receiver expected)
         (withHeap heap ((receiver.evalIn globals heap frame).bind fun value =>
