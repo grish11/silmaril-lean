@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Languages.Python.Core.Closure.Call.IntegerKeywords.Defs
 
-/-! # Fixed positional-or-keyword formals followed by a mapping collector
+/-! # Fixed positional-or-keyword formals and checked collectors
 
 This binder receives already evaluated explicit arguments. It does not
 merge `**` operands, evaluate defaults, allocate a dictionary, or enter a
@@ -16,6 +16,7 @@ structure Signature where
   name : String
   fixed : List String
   defaults : List Int
+  collectPositionals : Bool
   deriving DecidableEq, Repr
 
 structure Actuals where
@@ -24,6 +25,7 @@ structure Actuals where
 
 structure Bound where
   fixed : List Value
+  positionalTail : List Value
   excess : List (String × Value)
 
 def diagnostic (signature : Signature) (message : String) : Failure :=
@@ -45,7 +47,7 @@ def bind (signature : Signature) (actuals : Actuals) : Except Failure Bound := d
   let positional := signature.fixed.zip actuals.positionals
   if let some (duplicate, _) := actuals.keywords.find? (fun item => (positional.lookup item.1).isSome) then
     throw (diagnostic signature s!"got multiple values for argument '{duplicate}'")
-  if maximum < count then
+  if !signature.collectPositionals && maximum < count then
     let arity := if minimum == maximum then s!"{maximum}" else s!"from {minimum} to {maximum}"
     let kind := if minimum == maximum && maximum == 1 then "argument" else "arguments"
     let verb := if count == 1 then "was" else "were"
@@ -58,6 +60,6 @@ def bind (signature : Signature) (actuals : Actuals) : Except Failure Bound := d
     let plural := if missing.length == 1 then "argument" else "arguments"
     throw (diagnostic signature s!"missing {missing.length} required positional {plural}: {missingNames missing}")
   let some fixed := reached.mapM Prod.snd | throw .unsupportedPreparedCall
-  return ⟨fixed, excess⟩
+  return ⟨fixed, actuals.positionals.drop maximum, excess⟩
 
 end Silmaril.Languages.Python.Core.Closure.Call.FixedKeywordCollector
