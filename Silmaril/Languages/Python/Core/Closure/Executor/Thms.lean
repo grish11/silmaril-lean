@@ -159,6 +159,7 @@ theorem compareStockFlatEquality_dictionary {heap : Heap} {left right : Core.Mod
     compareStockFlatEquality heap (.dictionary left) (.dictionary right) =
       .ok (Core.Module.Dictionary.equalContents lhs rhs) := by
   simp [compareStockFlatEquality, first, second]
+  rfl
 
 theorem stepWith_iff {table : CodeTable} {globals : GlobalLookup} {builder : Class.Builder}
     {source target : State} {label : Option Event} :
