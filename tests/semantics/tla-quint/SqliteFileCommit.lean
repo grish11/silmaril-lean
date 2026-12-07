@@ -4,6 +4,7 @@ import all Silmaril.Logic.Temporal.TLA.Elaborator.Defs
 import all Silmaril.Logic.Temporal.TLA.Defs
 import Silmaril.Logic.Temporal.TLA.Elaborator.Thms
 import Silmaril.Logic.Temporal.TLA.Kernel.Thms
+import Silmaril.Logic.Temporal.TLA.Encoding.Thms
 import Silmaril.Logic.Temporal.TLA.Import.Defs
 import Silmaril.Formats.Sqlite.Commit.Thms
 import Lean.Data.Json
@@ -281,20 +282,37 @@ private theorem transitions_eq : domain.transitions ρ step = fileTransitions :=
 
 private theorem fileTransitions_length : fileTransitions.length = 10 := by decide +kernel
 
-/-! ## Relation equality and the invariant -/
+/-! ## Agreement through the checked-table API
 
-theorem init_iff (s : FState Unit) : s = FState.init ↔ init.toStatePred.eval ρ (enc s) := by
-  have h := domain.mem_initials ρ init (toCode s)
-  rw [initials_eq, List.mem_singleton] at h
-  simp only [domain, ofCode_toCode, mem_codes, true_and] at h
-  rw [← h]
-  exact ⟨fun h => h ▸ rfl, fun h => by rw [← ofCode_toCode s, h]; rfl⟩
+`Kernel.Agreement.of_tables` turns the two kernel-decided table equations
+into agreement of the imported predicates with `FState.init` and `FileStep`
+on encoded states. Closure is proved separately, from the integer ranges. -/
 
-theorem step_iff (s t : FState Unit) : FileStep all s t ↔ step.toAction ρ (enc s) (enc t) := by
-  have h := domain.mem_transitions ρ step (toCode s) (toCode t)
-  rw [transitions_eq, mem_fileTransitions] at h
-  simp only [domain, ofCode_toCode, mem_codes, true_and] at h
-  rw [fileStepB_iff, h]
+/-- `FileReachable` is the generic reachability of `FState.init` and `FileStep`. -/
+private theorem fileReachable_iff (s : FState Unit) :
+    FileReachable all s ↔ Reachable (· = FState.init) (FileStep all) s := by
+  constructor
+  · intro h
+    induction h with
+    | init => exact .init rfl
+    | step _ hst ih => exact ih.step hst
+  · intro h
+    induction h with
+    | init h => exact h ▸ .init
+    | step _ hst ih => exact ih.step hst
+
+theorem agreement : Kernel.Agreement ρ init step enc (· = FState.init) (FileStep all) :=
+  .of_tables domain toCode (fun s => mem_codes (toCode s)) (fun _ => rfl) initials_eq transitions_eq
+    (fun s => by
+      rw [List.mem_singleton]
+      exact ⟨fun h => h ▸ rfl, fun h => by rw [← ofCode_toCode s, h]; rfl⟩)
+    (fun s t => by rw [mem_fileTransitions, fileStepB_iff])
+
+theorem init_iff (s : FState Unit) : s = FState.init ↔ init.toStatePred.eval ρ (enc s) :=
+  agreement.init_iff s
+
+theorem step_iff (s t : FState Unit) : FileStep all s t ↔ step.toAction ρ (enc s) (enc t) :=
+  agreement.step_iff s t
 
 /-- The raw relations contain exactly two self-loops, both `writeDb` rewriting
 the current image under a hot journal. Neither adds stuttering elsewhere. -/
@@ -304,20 +322,6 @@ theorem stutter_iff (s : FState Unit) :
   generalize toCode s = c
   obtain ⟨done, db, journal⟩ := c
   cases done <;> cases db <;> cases journal <;> decide
-
-/-- `[q_step]_<<done, db, journal>>`: the full-state bracket adds every diagonal pair. -/
-private def observe : Kernel.StateExpr profile.signature.scope (Bool × Int × Int) :=
-  fun _ σ => (doneOf σ, dbOf σ, journalOf σ)
-
-theorem bracket_iff (s t : FState Unit) :
-    (step.bracket observe).toAction ρ (enc s) (enc t) ↔ FileStep all s t ∨ s = t := by
-  rw [Kernel.Predicate.bracket_full _ _ _ _ _ fun σ τ h => by
-    simp only [observe, Prod.mk.injEq] at h
-    exact state_ext h.1 h.2.1 h.2.2, step_iff]
-  exact or_congr Iff.rfl ⟨enc_injective, congrArg enc⟩
-
-private theorem bracket_count : (domain.transitions ρ (step.bracket observe)).length = 26 := by
-  decide +kernel
 
 /-- `q_init` and `q_step` stay inside the represented states. -/
 theorem init_represented {σ : TState} (h : init.toStatePred.eval ρ σ) : Represented σ := by
@@ -333,36 +337,61 @@ theorem step_represented {σ τ : TState} (hσ : Represented σ) (h : step.toAct
   unfold Represented
   rcases h with (h | ⟨v, hv, h⟩) | h <;> omega
 
-/-- Reachability under the imported `q_init` and `q_step`, on arbitrary
+theorem closed : Kernel.Closed ρ init step enc :=
+  ⟨fun _ h => (represented_iff _).1 (init_represented h),
+    fun s _ h => (represented_iff _).1 (step_represented ((represented_iff _).2 ⟨s, rfl⟩) h)⟩
+
+/-- Reachability under imported `q_init` and `q_step`, on arbitrary
 valuations of the three variables. -/
-inductive Reach (initial : Init) (next : Step) : TState → Prop
-  | init {σ} : initial.toStatePred.eval ρ σ → Reach initial next σ
-  | step {σ τ} : Reach initial next σ → next.toAction ρ σ τ → Reach initial next τ
+abbrev Reach (initial : Init) (next : Step) : TState → Prop :=
+  Reachable (initial.toStatePred.eval ρ) (next.toAction ρ)
 
 theorem reachable_iff (σ : TState) : Reach init step σ ↔ ∃ s, FileReachable all s ∧ enc s = σ := by
-  constructor
-  · intro h
-    induction h with
-    | init h =>
-      obtain ⟨s, rfl⟩ := (represented_iff _).1 (init_represented h)
-      exact ⟨s, (init_iff s).2 h ▸ FileReachable.init, rfl⟩
-    | step _ hστ ih =>
-      obtain ⟨s, hs, rfl⟩ := ih
-      obtain ⟨t, rfl⟩ := (represented_iff _).1
-        (step_represented ((represented_iff _).2 ⟨s, rfl⟩) hστ)
-      exact ⟨t, hs.step ((step_iff s t).2 hστ), rfl⟩
-  · rintro ⟨s, hs, rfl⟩
-    induction hs with
-    | init => exact .init ((init_iff _).1 rfl)
-    | step _ hst ih => exact ih.step ((step_iff _ _).1 hst)
+  simp only [Reach, agreement.reachable_iff closed, fileReachable_iff]
 
 /-- `file_atomic`, carried to every state reachable under the imported formulas. -/
 theorem reachable_atomic {σ : TState} (h : Reach init step σ) :
-    ∃ s, enc s = σ ∧ (s.recover () = .old ∨ s.recover () = .new) := by
-  obtain ⟨s, hs, rfl⟩ := (reachable_iff σ).1 h
-  exact ⟨s, rfl, file_atomic hs ()⟩
+    ∃ s, enc s = σ ∧ (s.recover () = .old ∨ s.recover () = .new) :=
+  agreement.invariant closed (fun s hs => file_atomic ((fileReachable_iff s).2 hs) ()) h
 
-/-! ## Negative control: a durable database write before the journal -/
+/-! ## Stuttering under the full observation
+
+`<<done, db, journal>>` determines the kernel state and `enc` is injective, so
+the bracket agrees with `FileStep` plus whole-state stuttering, and it reaches
+the same states. -/
+
+/-- `[q_step]_<<done, db, journal>>`: the full-state bracket adds every diagonal pair. -/
+private def observe : Kernel.StateExpr profile.signature.scope (Bool × Int × Int) :=
+  fun _ σ => (doneOf σ, dbOf σ, journalOf σ)
+
+private theorem observe_full ⦃σ τ : TState⦄ (h : observe ρ σ = observe ρ τ) : σ = τ := by
+  simp only [observe, Prod.mk.injEq] at h
+  exact state_ext h.1 h.2.1 h.2.2
+
+theorem bracket_iff (s t : FState Unit) :
+    (step.bracket observe).toAction ρ (enc s) (enc t) ↔ FileStep all s t ∨ s = t :=
+  ((agreement.bracket (fun _ _ => enc_injective) observe observe_full).step_iff s t).symm
+
+theorem bracket_reachable_iff (σ : TState) :
+    Reach init (step.bracket observe) σ ↔ ∃ s, FileReachable all s ∧ enc s = σ := by
+  simp only [Reach, (agreement.bracket (fun _ _ => enc_injective) observe observe_full).reachable_iff
+    (closed.bracket observe observe_full), reachable_stutter, fileReachable_iff]
+
+private theorem bracket_count : (domain.transitions ρ (step.bracket observe)).length = 26 := by
+  decide +kernel
+
+/-! ## Negative controls: a wrong encoding and a durable write before the journal -/
+
+/-- Swap the codes of `old` and `new`. -/
+private def encSwap (s : FState Unit) : TState :=
+  enc (ofCode (s.done (), (match s.db () with | .old => .new | .new => .old | .torn => .torn),
+    s.journal ()))
+
+/-- The imported formulas do not agree with `FileStep` under the swapped encoding. -/
+theorem swap_not_agreement :
+    ¬Kernel.Agreement ρ init step encSwap (· = FState.init) (FileStep all) := fun h => by
+  have h₀ := (init_iff _).2 ((h.init_iff FState.init).1 rfl)
+  exact absurd (congrArg toCode h₀) (by decide)
 
 private def earlyTorn : FState Unit := ofCode (false, .torn, .absent)
 
@@ -377,8 +406,20 @@ theorem early_differs : earlyInit.toStatePred.eval ρ (enc FState.init) ∧
     decide
   · rw [fileStepB_iff]; decide
 
+/-- The early-write export does not agree with `FileStep`, under the same encoding. -/
+theorem early_not_agreement :
+    ¬Kernel.Agreement ρ earlyInit earlyStep enc (· = FState.init) (FileStep all) := fun h =>
+  early_differs.2.2 ((h.step_iff _ _).2 early_differs.2.1)
+
 theorem early_torn : Reach earlyInit earlyStep (enc earlyTorn) ∧ earlyTorn.recover () = .torn :=
   ⟨.step (.init early_differs.1) early_differs.2.1, rfl⟩
+
+/-- The transported atomicity invariant fails for the control. -/
+theorem early_not_atomic : ¬∀ σ, Reach earlyInit earlyStep σ →
+    ∃ s, enc s = σ ∧ (s.recover () = .old ∨ s.recover () = .new) := fun h => by
+  obtain ⟨s, hs, hrec⟩ := h _ early_torn.1
+  rw [enc_injective hs, early_torn.2] at hrec
+  exact absurd hrec (by decide)
 
 private theorem early_transitions : (domain.transitions ρ earlyStep).length = 22 := by decide +kernel
 
@@ -407,10 +448,14 @@ open Lean Elab Command in
 run_cmd do
   let allowed := [``propext, ``Classical.choice, ``Quot.sound]
   for decl in [``SqliteFileCommitImport.init_iff, ``SqliteFileCommitImport.step_iff,
+      ``SqliteFileCommitImport.agreement, ``SqliteFileCommitImport.closed,
       ``SqliteFileCommitImport.stutter_iff, ``SqliteFileCommitImport.bracket_iff,
+      ``SqliteFileCommitImport.bracket_reachable_iff,
       ``SqliteFileCommitImport.init_represented, ``SqliteFileCommitImport.step_represented,
       ``SqliteFileCommitImport.reachable_iff, ``SqliteFileCommitImport.reachable_atomic,
-      ``SqliteFileCommitImport.early_differs, ``SqliteFileCommitImport.early_torn] do
+      ``SqliteFileCommitImport.swap_not_agreement, ``SqliteFileCommitImport.early_differs,
+      ``SqliteFileCommitImport.early_not_agreement, ``SqliteFileCommitImport.early_torn,
+      ``SqliteFileCommitImport.early_not_atomic] do
     for ax in ← collectAxioms decl do
       unless allowed.contains ax do
         throwError "{decl} uses unexpected axiom {ax}"

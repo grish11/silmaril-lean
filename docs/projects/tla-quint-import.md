@@ -122,6 +122,57 @@ counter has no raw successor at `2`. A separate check calls
 `2 → 2`. [Kernel adequacy](tla-semantic-kernel.md) ·
 [Regression harness](../../tests/semantics/tla-quint/Import.lean)
 
+## Agree with a typed reference system
+
+[Encoding/Defs.lean](../../Silmaril/Logic/Temporal/TLA/Encoding/Defs.lean)
+and [Encoding/Thms.lean](../../Silmaril/Logic/Temporal/TLA/Encoding/Thms.lean)
+relate an imported `initial` and `step` to a reference system over a Lean
+type `S`: an initial predicate `init : S → Prop` and a step relation
+`next : S → S → Prop`. The client supplies an encoding
+`enc : S → Kernel.State Γ`. There are two separate hypotheses.
+
+- `Kernel.Agreement ρ initial step enc init next`: on encoded states,
+  `init s ↔` the imported `initial` holds at `enc s`, and
+  `next s t ↔` the imported `step` holds from `enc s` to `enc t`. It says
+  nothing about kernel states that encode no reference state.
+- `Kernel.Closed ρ initial step enc`: every imported initial state, and every
+  imported successor of an encoded state, is an encoded state. An import can
+  agree on the image and still leave it, so the client proves this
+  separately, for example from integer ranges.
+
+For a finite `S`, `Agreement.of_tables` builds the agreement from checked
+tables. Its arguments:
+
+1. a `Kernel.Bounded Γ Node` domain and `code : S → Node`, with every
+   `code s` listed (`complete`) and valued at `enc s` (`valuation_code`);
+2. the two table equations `domain.initials ρ initial = initTable` and
+   `domain.transitions ρ step = stepTable`, which the kernel decides
+   (`decide +kernel`, never `native_decide`);
+3. `init s ↔ code s ∈ initTable` and `next s t ↔ (code s, code t) ∈ stepTable`,
+   which relate the reference system to the tables.
+
+The theorems that follow:
+
+| Theorem | Needs | Gives |
+| --- | --- | --- |
+| `Agreement.reachable_enc` | `Agreement` | reference-reachable `s` ⇒ imported-reachable `enc s` |
+| `Agreement.reachable_iff` | `Agreement`, `Closed` | imported-reachable states are exactly the encoded reference-reachable states |
+| `Agreement.invariant_iff` | `Agreement`, `Closed` | a kernel state invariant transfers in both directions |
+| `Agreement.invariant` | `Agreement`, `Closed` | a reference invariant holds at every imported-reachable state |
+| `Agreement.bracket`, `Closed.bracket` | injective `enc`, an observation that determines the kernel state | `[step]_observe` agrees with `next s t ∨ s = t` and stays closed |
+| `reachable_stutter` | — | stuttering adds no reachable states |
+
+`Reachable init next` is the least set containing `init` and closed under
+`next`. The bracket theorems need a full observation, such as the tuple of
+every variable; with a partial observation `[step]_e` admits steps that
+change unobserved variables, and no stutter equivalence is claimed.
+
+None of this makes the importer or exporter trusted. The table equations are
+about the elaborated tree; that the export bytes parse to that tree is a
+separate compiled check, as in the SQLite fixture below. Agreement does not
+hold for every import: the SQLite negative controls prove `¬Agreement` for a
+wrong encoding and for an export with an early durable write.
+
 ## SQLite per-file rollback commit
 
 [SqliteFileCommit.qnt](../../tests/semantics/tla-quint/SqliteFileCommit.qnt)
@@ -153,23 +204,33 @@ image is exactly the states with both integers in `0..2`.
 
 The kernel evaluates the imported predicates on all 18 states and 324 pairs
 with `Kernel.Bounded`. `fileStepB_iff` relates the decision to each
-`FileStep` constructor. These checks give the following theorems:
+`FileStep` constructor.
 
-- `init_iff`: `s = FState.init ↔` the imported `q_init` holds at `enc s`.
-- `step_iff`: `FileStep (fun _ => true) s t ↔` the imported `q_step` holds
-  from `enc s` to `enc t`. `stutter_iff` and `bracket_iff` show the raw
-  self-loops and the stuttering that a bracket adds.
-- `init_represented` and `step_represented`: from a represented state,
-  `q_init` and `q_step` reach only represented states, for every integer
-  value. `step_holds` shows each side condition of the definitionally
-  unfolded step.
-- `reachable_iff` and `reachable_atomic`: the states reachable under the
-  imported formulas are exactly the encodings of `FileReachable` states. Each
-  one recovers `old` or `new`, by the existing `file_atomic`.
-- `early_differs` and `early_torn`: [SqliteEarlyWrite](../../tests/semantics/tla-quint/SqliteEarlyWrite.qnt)
+The regression uses the [checked agreement API](#agree-with-a-typed-reference-system):
+
+- `agreement`: `Agreement.of_tables` with `toCode` listing all 18 codes,
+  the two kernel-decided table equations, and `fileStepB_iff`.
+  `init_iff`: `s = FState.init ↔` the imported `q_init` holds at `enc s`.
+  `step_iff`: `FileStep (fun _ => true) s t ↔` the imported `q_step` holds
+  from `enc s` to `enc t`. `stutter_iff` shows the two raw self-loops.
+- `closed`: from `init_represented` and `step_represented`, `q_init` and
+  `q_step` reach only represented states, for every integer value.
+  `step_holds` shows each side condition of the definitionally unfolded step.
+- `reachable_iff` and `reachable_atomic`: by `Agreement.reachable_iff` and
+  `Agreement.invariant`, the states reachable under the imported formulas are
+  exactly the encodings of `FileReachable` states, and each one recovers
+  `old` or `new`, by the existing `file_atomic`.
+- `bracket_iff` and `bracket_reachable_iff`: the observation
+  `<<done, db, journal>>` determines the state, so by `Agreement.bracket` the
+  bracket is `FileStep ∨ s = t` and reaches the same states.
+- `swap_not_agreement`: an encoding that swaps the codes of `old` and `new`
+  does not agree with `FileStep`.
+- `early_differs`, `early_not_agreement`, `early_torn` and `early_not_atomic`:
+  [SqliteEarlyWrite](../../tests/semantics/tla-quint/SqliteEarlyWrite.qnt)
   drops the hot-journal guard of `writeDb`. The same pipeline imports it.
-  It accepts a step that `FileStep` rejects and reaches a state that recovers
-  `torn`.
+  It accepts a step that `FileStep` rejects, so it has no agreement under the
+  correct encoding, and it reaches a state that recovers `torn`, so the
+  transported atomicity invariant fails for it.
 
 The surface parser is `partial`, so the kernel cannot run it on the bytes.
 A compiled `#guard` checks that the parser output of each export equals the
