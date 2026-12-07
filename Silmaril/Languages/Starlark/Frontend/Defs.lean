@@ -240,6 +240,7 @@ private structure Stream where
   lastEnd : Position := {}
   allowUnboundFields : Bool := false
   allowQuotedDefaults : Bool := false
+  allowListDefaults : Bool := false
 
 private def Stream.peek (s : Stream) : Token :=
   s.remaining.headD ⟨.eof, ⟨s.lastEnd, s.lastEnd⟩⟩
@@ -1062,6 +1063,10 @@ private def parseModuleDefault : DefaultParser := fun fuel s => do
       rest.peek.kind == .symbol "," || rest.peek.kind == .symbol ")") then
     return ← ordinary
   if let .ok (value, rest) := parseModuleExpr fuel s then
+    if s.allowListDefaults && s.peek.kind == .symbol "[" then
+      if let .list .. := value then
+        if rest.peek.kind == .symbol "," || rest.peek.kind == .symbol ")" then
+          return (value, rest)
     let consumed := s.remaining.takeWhile (fun token => token.span.start.byte < rest.lastEnd.byte)
     if consumed.any (fun token => token.kind == .keyword "for") then
       return (value, rest)
@@ -1325,5 +1330,19 @@ theorem parseFileUtf8WithQuotedDefaults_retains {profile : FileProfile} {source 
     parseFileUtf8WithQuotedDefaults profile source = .ok commands := by
   cases scanned : lexUtf8WithIndentation profile.identifiers profile.indentation source <;>
     simp_all [parseFileUtf8WithProfile, parseFileUtf8WithQuotedDefaults, parseQuotedDefaultTokens, bind, Except.bind]
+
+/-- In addition to quoted defaults, admit a whole list display as a default
+in a named definition. Only a collection refusal triggers another parse of
+these same tokens; parsing does not evaluate the display. -/
+def parseFileUtf8WithListDefaults (profile : FileProfile) (source : ByteArray) :
+    Except Diagnostic (List LocatedFileCommand) := do
+  let tokens ← lexUtf8WithIndentation profile.identifiers profile.indentation source
+  match parseQuotedDefaultTokens profile tokens with
+  | .error ⟨.unsupported .collection, _⟩ =>
+    let fuel := parserFuel tokens
+    parseFileCommands profile.identifiers fuel fuel true true
+      { remaining := tokens, allowUnboundFields := profile.unboundFields,
+        allowQuotedDefaults := true, allowListDefaults := true } []
+  | other => other
 
 end Silmaril.Languages.Starlark.Frontend

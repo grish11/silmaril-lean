@@ -64,6 +64,10 @@ or an ambient environment. Exports and labels still use the finite loader. -/
 def prepareConfigured (profile : FileProfile) (entries : Array ConfiguredEntry) : Except Error Prepared :=
   prepareUsing (parseUtf8WithQuotedDefaults profile) (entries.map (·.text)) (entries.map (·.resolve))
 
+/-- The same finite link, with list-display defaults admitted at intake. -/
+def prepareConfiguredWithListDefaults (profile : FileProfile) (entries : Array ConfiguredEntry) : Except Error Prepared :=
+  prepareUsing (parseUtf8WithListDefaults profile) (entries.map (·.text)) (entries.map (·.resolve))
+
 @[expose] def prepare (sources : Array TextEntry) : Except Error Prepared := prepareWith .legacy sources
 
 /-- Reuse a session with this same prepared graph and linked table. -/

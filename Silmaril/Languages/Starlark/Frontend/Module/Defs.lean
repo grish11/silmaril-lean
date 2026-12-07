@@ -1164,6 +1164,11 @@ def parseUtf8WithProfile (profile : FileProfile) (source : ByteArray) : Except D
 def parseUtf8WithQuotedDefaults (profile : FileProfile) (source : ByteArray) : Except Diagnostic ParsedModule := do
   lowerCommands (← parseFileUtf8WithQuotedDefaults profile source)
 
+/-- Normalize list-display defaults through the existing named definition and
+argument lowering. Does not change default evaluation. -/
+def parseUtf8WithListDefaults (profile : FileProfile) (source : ByteArray) : Except Diagnostic ParsedModule := do
+  lowerCommands (← parseFileUtf8WithListDefaults profile source)
+
 theorem parseUtf8_of_commands {bytes : ByteArray} {source : List LocatedFileCommand}
     {lowered : List (Option LocatedCommand)} (parsed : parseFileUtf8 bytes = .ok source)
     (normalized : source.mapM lowerCommand = .ok lowered) :
