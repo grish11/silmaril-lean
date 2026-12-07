@@ -68,6 +68,35 @@ events.append(5)
   | .ok (.error (.runtime (.recursiveCall _)) state) => restored state && state.reports == caller.reports
   | _ => false
 
+#guard match run r#"events = []
+def mark(tag, value): events.append(tag); return value
+def f():
+  error(6)
+  return mark(1, b"x")[mark(2, -2)]
+out = (catch(f), catch(lambda: b""[0]), catch(lambda: b"x"[-1]))
+events.append(3)
+"# with
+  | .ok (.ok published state) =>
+    let diagnostic := Lists.Value.string "bytes index -2 out of range [-1:0]"
+    let empty := Lists.Value.string "index 0 out of range: empty bytes"
+    restored state && state.reports == some #[seed, #[54]] &&
+      match published.exports.lookup "out", published.exports.lookup "events" with
+      | some (.tuple tuple), some (.list events) =>
+        (state.heap.tupleFields tuple).toOption == some [diagnostic, empty, .scalar .none] &&
+        (state.heap[events]?.map Cell.contents) == some (.list ([1, 2, 3].map fun n => .scalar (.int n)))
+      | _, _ => false
+  | _ => false
+
+-- Even the same original index and size cannot turn an untagged fault into
+-- a bytes message. Conversion overflow is also outside the projection.
+#guard match run "out = catch(lambda: \"goodbye\"[100])\n" with
+  | .ok (.error (.runtime (.indexRange 100 7)) state) => restored state && state.reports == caller.reports
+  | _ => false
+
+#guard match run "out = catch(lambda: b\"x\"[2147483648])\n" with
+  | .ok (.error (.runtime (.bytesIndexOverflow 2147483648)) state) => restored state && state.reports == caller.reports
+  | _ => false
+
 -- Diagnostic delivery checks its own limit even for a reached error value
 -- constructed directly by a checked client rather than by the `fail` renderer.
 #guard match Builtins.Catch.finish (.error (.explicitFail (Array.replicate 65537 120)) caller) with

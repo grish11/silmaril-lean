@@ -263,10 +263,17 @@ scratch. An outer continuation observes both the returned value and the
 reached effects.
 
 The projection includes the existing body of `fail`, the host argument
-errors for `catch` and report arity, checked bytes construction/element and
-membership errors, and binary `ord` length errors. It never falls back to a
-Lean representation of the error. Generic index, mixed addition, item
-assignment and binding faults lack diagnostic provenance in this slice.
+errors for `catch` and report arity, checked binary construction, element,
+membership, `ord` length and subscript bounds errors. For a binary bounds
+fault, the typed constructor records the original signed integer and the
+reached byte length. Negative indices are normalized only for the bounds
+test, not for display. At length zero the diagnostic is `index i out of
+range: empty bytes`; otherwise it is `bytes index i out of range [-n:n-1]`,
+with evaluated integer endpoints. Conversion overflow and noninteger
+operands are separate faults; generic index faults reveal no receiver and
+remain unprojected. The projection never falls back to a Lean representation
+of the error. Mixed addition, item assignment and binding faults also remain
+unprojected.
 Implementation limits, unavailable reporter, recursive-call refusal and
 unsupported inputs are propagated as faults. Delivered diagnostics are
 bounded by the existing 65,536-byte output cap and may be raw ordinary
@@ -404,20 +411,22 @@ finite loader. Fresh and cached-producer runs both pass the five original
 through `_lt`. Both runs complete the [binary-key dictionary commands](starlark-lists.md#direct-binary-keys)
 at lines 75–78, retaining `hello: 1` and `goodbye: 3` in that order. Both
 complete the four [public binary hash](starlark-builtins.md#binary-hash)
-assertions at lines 81–84 and the index assertions at 87–88. The first
-runtime refusal is now the typed index fault `.indexRange 100 7` from the
-callback body `goodbye[100]` (`bytes.star:89:22`, bytes `[2709,2721)`).
-The enclosing `assert.fails` command spans `[2688,2738)`. `catch` does not
-project that generic fault to Go's bytes-specific diagnostic. Only the
-producer has published and no reports have been emitted. Pinned Go's
-genuine stock run succeeds; Lean has not completed it.
+assertions at lines 81–84 and the index assertions at 87–88. The original
+`goodbye[100]` callback (`89:22`, bytes `[2709,2721)`) now produces
+`.bytesIndexRange 100 7`. `catch` projects that evidence to `bytes index
+100 out of range [-7:6]`, so the unchanged `assert.fails` at `[2688,2738)`
+completes. Both routes continue through the original slicing, membership,
+and ordinal assertions. They first stop at `x + y` inside `concat`
+(`118:12`, bytes `[3766,3771)`), called at `120:11` (`[3783,3805)`), with a
+binary addition type fault. Only the producer has published and no reports
+have been emitted. Pinned Go's genuine stock run succeeds; Lean has not
+completed it.
 
 All twelve exact Go pattern/message pairs are admitted by the checked regexp
-grammar, but replaying the measured strings is not equivalent to running the
-original callbacks: eight diagnostics are reproduced in separate
-exact-operand wrappers, and four still need index, mixed-operand, or
-assignment diagnostic provenance. The bracketed-default refusal is also
-separate.
+grammar. Both stock Lean routes execute the first nine original callback
+assertions. The later mixed-addition and item-assignment callbacks are not
+reached and still lack diagnostic provenance in separate exact-operand
+wrappers. The bracketed-default refusal also remains separate.
 
 ## Module initialization
 

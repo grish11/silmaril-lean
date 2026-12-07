@@ -10,6 +10,17 @@ namespace Silmaril.Languages.Starlark.Functions.Builtins.Catch
 open Lists
 open Lists.Iteration (finishState restoreIterators)
 
+/-- Only a typed bounds fault supplies the original signed operand and the
+byte count. The empty case never computes a negative upper bound. -/
+theorem errorBytes_bytesIndexRange (i : Int) (length : Nat) :
+    errorBytes? (.bytesIndexRange i length) = some (match length with
+      | 0 => s!"index {i} out of range: empty bytes".toUTF8.data
+      | last + 1 => s!"bytes index {i} out of range [{-(Int.ofNat (last + 1))}:{last}]".toUTF8.data) := by
+  cases length <;> rfl
+
+/-- Shared index faults do not reveal the receiver kind. -/
+theorem errorBytes_indexRange (i : Int) (length : Nat) : errorBytes? (.indexRange i length) = none := rfl
+
 theorem finishes_iff (input out : Outcome Lists.Value) : Finishes input out ↔ finish input = out :=
   Proofs.Languages.Starlark.Functions.Builtins.Catch.finishes_iff input out
 

@@ -28,6 +28,31 @@ theorem indexes_iff (state : State) (source : Array UInt8) (index : Value) (out 
       simp only [readIndex, readBytesIndex, normalized]
       exact .byte ((StringIndex.bounds_iff ..).mpr normalized)
 
+private theorem range_evidence {state : State} {source : Array UInt8} {index : Value}
+    {out : Outcome Value} (ran : Indexes state source index out) :
+    match out with
+    | .error (.bytesIndexRange i length) final =>
+      index = .scalar (.int i) ∧ length = source.size ∧ final = state ∧ StringIndex.Signed i ∧
+        (i < -(source.size : Int) ∨ (source.size : Int) ≤ i)
+    | _ => True := by
+  cases ran with
+  | byte => trivial
+  | invalid bounds =>
+    cases bounds with
+    | nonInteger | overflow => trivial
+    | outside signed outside => exact ⟨rfl, rfl, rfl, signed, outside⟩
+
+theorem index_range_iff (state final : State) (source : Array UInt8) (index : Value)
+    (i : Int) (length : Nat) :
+    readIndex (.bytes source) index state = .error (.bytesIndexRange i length) final ↔
+      index = .scalar (.int i) ∧ length = source.size ∧ final = state ∧ StringIndex.Signed i ∧
+        (i < -(source.size : Int) ∨ (source.size : Int) ≤ i) := by
+  rw [← indexes_iff]
+  constructor
+  · exact range_evidence
+  · rintro ⟨rfl, rfl, rfl, signed, outside⟩
+    exact .invalid (.outside signed outside)
+
 theorem slices_iff (state : State) (source : Array UInt8) (start stop stride : Value) (out : Outcome Value) :
     Slices state source start stop stride out ↔ readSlice (.bytes source) start stop stride state = out := by
   constructor

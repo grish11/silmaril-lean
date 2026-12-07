@@ -43,7 +43,7 @@ out = concat(hello[:-1], hello[-1:])
     "shared", none, none, "bytes index: got bool, want int", none⟩, some (.indexType), none⟩,
   ⟨⟨"index_empty", r#"out = b""[-1]
 "#,
-    "shared", none, none, "index -1 out of range: empty bytes", none⟩, some (.indexRange (-1) 0), none⟩,
+    "shared", none, none, "index -1 out of range: empty bytes", none⟩, some (.bytesIndexRange (-1) 0), none⟩,
   ⟨⟨"index_fault_order", r#"events = []
 def mark(tag, v): events.append(tag); return v
 out = mark(1, b"")[mark(2, 2147483648)]
@@ -51,10 +51,10 @@ out = mark(1, b"")[mark(2, 2147483648)]
     "shared", none, some "[1, 2]", "bytes index: 2147483648 out of range", none⟩, some (.bytesIndexOverflow 2147483648), none⟩,
   ⟨⟨"index_max", r#"out = b"abc"[2147483647]
 "#,
-    "shared", none, none, "bytes index 2147483647 out of range [-3:2]", none⟩, some (.indexRange 2147483647 3), none⟩,
+    "shared", none, none, "bytes index 2147483647 out of range [-3:2]", none⟩, some (.bytesIndexRange 2147483647 3), none⟩,
   ⟨⟨"index_min", r#"out = b"abc"[-2147483648]
 "#,
-    "shared", none, none, "bytes index -2147483648 out of range [-3:2]", none⟩, some (.indexRange (-2147483648) 3), none⟩,
+    "shared", none, none, "bytes index -2147483648 out of range [-3:2]", none⟩, some (.bytesIndexRange (-2147483648) 3), none⟩,
   ⟨⟨"index_small", r#"out = b"abc"[-2147483649]
 "#,
     "shared", none, none, "bytes index: -2147483649 out of range", none⟩, some (.bytesIndexOverflow (-2147483649)), none⟩,
@@ -123,7 +123,7 @@ out = goodbye[-1] == b"e"
   ⟨⟨"pin_89", r#"goodbye = bytes("goodbye")
 out = goodbye[100]
 "#,
-    "shared", none, none, "bytes index 100 out of range [-7:6]", none⟩, some (.indexRange 100 7), none⟩,
+    "shared", none, none, "bytes index 100 out of range [-7:6]", none⟩, some (.bytesIndexRange 100 7), none⟩,
   ⟨⟨"pin_92", r#"goodbye = bytes("goodbye")
 out = goodbye[:4] == b"good"
 "#,

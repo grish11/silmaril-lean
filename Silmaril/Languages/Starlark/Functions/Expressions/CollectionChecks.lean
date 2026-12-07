@@ -372,6 +372,18 @@ private def onlyEventsList (state : Lists.State) : Bool :=
         (loweredFailure.bindingValue target).toOption = some (.string "old"))
   | _, _, _ => false
 
+-- Both paths keep the bytes tag, original (not adjusted) negative operand,
+-- reached length, and effects. A failed read leaves the target untouched.
+#guard
+  let target : Binding := ⟨.global, "out"⟩
+  let subscript := Expr.index (note 1 (.atom (.bytes #[255, 0]))) (note 2 (integer (-3)))
+  let initial := root.write target (.string "old")
+  match execute subscript, run program (.seq setup (lower subscript target 5).code) initial with
+  | .error (.bytesIndexRange (-3) 2) direct, .error (.bytesIndexRange (-3) 2) lowered =>
+    observed direct [1, 2] && observed lowered [1, 2] && direct.heap == lowered.heap &&
+      (lowered.bindingValue target).toOption == some (.string "old")
+  | _, _ => false
+
 -- Receiver and index evaluation precede dispatch. Dispatch precedes index type checking.
 #guard
   let bad := Expr.atom (.scalar (.bool true))
