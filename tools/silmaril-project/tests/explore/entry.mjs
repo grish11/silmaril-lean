@@ -1,11 +1,13 @@
 // The page under any name, at a host's root or below it, served as the Hosted CAS gateway serves a
 // published release (pages_server.py --release-root: `x-cas-release-root` at the site paths, the
 // same files immutable under `/_cas/releases/<release>/`). For `index.html`, and for `explore.html`
-// beside a site's own landing page (Erebor's `scripts/site.sh` layout), at the root and in a
-// subdirectory, in Chromium: the shell starts, its first view comes from explore-data/ (checked
-// against the database), every asset loads from next to the page, the database is read through the
-// release it was published in, the range cache registers for the page's directory, and views of
-// the shell and of the runtime, a problem page and a SQL query work.
+// beside a site's own landing page (with `--home-href`), at the root and in a subdirectory, in
+// Chromium: the shell starts, its first view comes from explore-data/ (checked against the
+// database), every asset loads from next to the page, the database is read through the release it
+// was published in, the range cache registers for the page's directory, and views of the shell and
+// of the runtime, a problem page and a SQL query work. The header's home control is the quiet
+// control the design draws, and a long problem name wraps between its segments, never inside one,
+// with the header fitting the screen, at a desktop, a tablet and a phone width.
 //
 //   node entry.mjs SILMARIL_PROJECT_BINARY [SHOTS_DIR]
 import assert from "node:assert/strict";
@@ -21,6 +23,8 @@ const binary = path.resolve(process.argv[2] || "");
 const shots = process.argv[3] && path.resolve(process.argv[3]);
 assert.ok(fs.existsSync(binary), "usage: node entry.mjs SILMARIL_PROJECT_BINARY [SHOTS_DIR]");
 const RELEASE = "bafkr4ientryreleasefixture";
+// a problem name longer than any column: it wraps between its segments
+const LONG_NAME = "ok." + "LongNamespace.".repeat(14) + "OpenProblem";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "explore-entry-"));
 const fails = [];
 const check = (ok, what) => { console.log((ok ? "ok   " : "FAIL ") + what); if (!ok) fails.push(what); };
@@ -35,9 +39,9 @@ with sqlite3.connect(sys.argv[1]) as c:
     c.executescript(pathlib.Path(sys.argv[2]).read_text())
     c.execute("""INSERT INTO problems(sid, name, kind, arity, module, origin, detached, title)
                  VALUES (?, ?, 'prop', 0, ?, 'local', 0, ?)""",
-              ("d" * 64, "ok." + "LongNamespace." * 14 + "OpenProblem",
+              ("d" * 64, sys.argv[3],
                "Fixture." + "LongNamespace." * 14 + "Module", "A readable title for the long problem name"))
-`, db, path.join(here, "../project/ok/project.sql")]);
+`, db, path.join(here, "../project/ok/project.sql"), LONG_NAME]);
   if (landing) fs.writeFileSync(path.join(dir, "index.html"), landing);
   execFileSync(binary, ["explore", "--db", db, "--out", path.join(dir, page), ...args], { stdio: ["ignore", "ignore", "inherit"] });
 }
@@ -106,18 +110,67 @@ try {
       await page.emulateMedia({ colorScheme: "dark" });
       await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
       check(await home.isVisible(), `${c.name}: the home link is visible in dark mode`);
+      // a quiet control: the icon buttons' height and radius, in the muted ink, then a fine rule
+      const look = await home.evaluate((a) => {
+        const probe = document.body.appendChild(document.createElement("i"));
+        probe.style.color = "var(--color-ink-muted)";
+        const muted = getComputedStyle(probe).color;
+        probe.remove();
+        const cs = getComputedStyle(a), rule = a.nextElementSibling;
+        return { height: a.getBoundingClientRect().height, color: cs.color, muted, radius: cs.borderTopLeftRadius,
+          rule: !!rule?.classList.contains("topbar-divider") && rule.getBoundingClientRect().height > 0 && getComputedStyle(rule).display !== "none" };
+      });
+      check(look.height === 32 && look.color === look.muted && look.radius === "6px" && look.rule,
+        `${c.name}: the home link is a quiet control (${look.height} px tall, ${look.color}, radius ${look.radius}) before a divider (${look.rule})`);
     } else {
       check(await home.count() === 0, `${c.name}: no home link by default`);
     }
     const longRow = page.locator("#open-results tr").filter({ hasText: "A readable title for the long problem name" });
     if (c.home === "Project home") {
-      for (const width of [1280, 375]) {
+      for (const width of [1280, 768, 375]) {
         await page.setViewportSize({ width, height: 800 });
-        const layout = await longRow.evaluate((row) => ({
-          titleWidth: row.lastElementChild.getBoundingClientRect().width,
-          tableScrolls: row.closest(".tablebox").scrollWidth > row.closest(".tablebox").clientWidth,
-        }));
+        const layout = await longRow.evaluate((row) => {
+          const a = row.querySelector('a[href^="#/problem/"]');
+          // the character before each line break of the name (its lines, read from each character's box)
+          const breaks = [], range = document.createRange(), walk = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+          let top = null, last = "";
+          while (walk.nextNode()) {
+            const t = walk.currentNode;
+            for (let i = 0; i < t.length; i++) {
+              range.setStart(t, i);
+              range.setEnd(t, i + 1);
+              const r = range.getBoundingClientRect();
+              if (top !== null && r.top > top + 2) breaks.push(last);
+              top = r.top;
+              last = t.data[i];
+            }
+          }
+          const sel = getSelection();
+          range.selectNodeContents(a);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          const copied = sel.toString();
+          sel.removeAllRanges();
+          return {
+            titleWidth: row.lastElementChild.getBoundingClientRect().width,
+            tableScrolls: row.closest(".tablebox").scrollWidth > row.closest(".tablebox").clientWidth,
+            text: a.textContent, copied, breaks,
+          };
+        });
         check(layout.titleWidth >= 128 && !layout.tableScrolls, `${c.name}: the Summary title keeps ${Math.round(layout.titleWidth)} px at ${width} px`);
+        check(layout.text === LONG_NAME && layout.copied === LONG_NAME && layout.breaks.length > 0 && layout.breaks.every((ch) => ch === "."),
+          `${c.name}: the long name wraps ${layout.breaks.length} times at ${width} px, only after a dot (${JSON.stringify(layout.breaks.join(""))}), and reads and copies whole`);
+        // the header fits: nothing past its edge, no label cut short, the compact mark at its size
+        const header = await page.evaluate(() => {
+          const bar = document.querySelector("header.topbar");
+          const shown = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility === "visible";
+          const cut = [...bar.querySelectorAll(".home-link span, .crumbs-bar li > :is(a, span:not(.sep)), .brand-name")]
+            .filter((e) => shown(e) && e.scrollWidth > e.clientWidth).map((e) => e.textContent);
+          const mark = bar.querySelector(".brand-compact .brand-mark");
+          return { overflow: bar.scrollWidth - bar.clientWidth, cut, mark: mark && shown(mark) ? mark.getBoundingClientRect().width : null };
+        });
+        check(header.overflow <= 0 && !header.cut.length && (width > 1023 || header.mark === 20),
+          `${c.name}: the header fits at ${width} px (overflow ${header.overflow} px, cut ${JSON.stringify(header.cut)}, mark ${header.mark} px)`);
       }
       await page.setViewportSize({ width: 1280, height: 800 });
     }

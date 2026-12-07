@@ -1,9 +1,11 @@
 // The explorer's look in both themes, in Chromium: the Hiloop workspace tokens on screen (canvas,
 // surface, selected, system fonts and no font file), the theme chosen before the first frame (the
 // viewer's `prefers-color-scheme`, or a stored mode that overrides it: no flash of the other
-// theme), the theme menu (System, Light, Dark; kept across a reload), and every text on every view
-// of the navigation, the command palette, the SQL console and the narrow-screen drawer at the WCAG
-// AA contrast (4.5:1, 3:1 for large text) against what is behind it, in light and in dark.
+// theme), the theme menu (System, Light, Dark; kept across a reload), the problem graph drawn in
+// the tokens of the theme on screen (no inverting filter) and restyled in place when the theme
+// changes, and every text on every view of the navigation, the command palette, the SQL console
+// and the narrow-screen drawer at the WCAG AA contrast (4.5:1, 3:1 for large text) against what is
+// behind it, in light and in dark.
 //
 //   node theme.mjs SITE_DIR [SHOTS_DIR]     (SITE_DIR: a `make pages` output)
 import assert from "node:assert/strict";
@@ -143,6 +145,10 @@ try {
       return s?.ready && !s.busy && s.hash === location.hash && (!h || location.hash.startsWith(h));
     }, h, { timeout: 60000 });
     const shot = async (name) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${scheme}-${name}.png`) }); } };
+    const choose = async (label) => {
+      await page.getByRole("button", { name: /^Theme:/ }).click();
+      await page.getByRole("menuitemradio", { name: label }).click();
+    };
     await page.goto(base + "#/summary");
     await settle("#/summary");
     const t = TOKENS[scheme];
@@ -173,6 +179,45 @@ try {
       await page.waitForTimeout(href === "#/graph" ? 600 : 80);
       await audit(href);
     }
+
+    // the problem graph: drawn in the tokens of the theme on screen, with no filter over its canvas,
+    // and restyled in place (the same graph, not drawn again) when the theme menu changes the theme
+    const other = scheme === "dark" ? "light" : "dark";
+    await page.evaluate(() => { location.hash = "#/graph"; });
+    await settle("#/graph");
+    await page.waitForFunction(() => typeof cy !== "undefined" && cy && cy.nodes().length > 0 && document.querySelector("#cy canvas"), null, { timeout: 60000 });
+    const graphLook = () => page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement("i"));
+      const tok = (name) => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; };
+      const want = { surface: tok("--color-surface"), ink: tok("--color-ink"), linkSoft: tok("--color-link-soft"), link: tok("--color-link"), gray: tok("--color-label-gray") };
+      probe.remove();
+      const rgb = (c) => (String(c).match(/[\d.]+/g) || []).slice(0, 3).map(Number).join(",");
+      const node = cy.nodes().filter((n) => !n.data("group") && !n.data("stack") && !n.data("att"))[0];
+      const group = cy.nodes("[group = 1][root = 0]")[0];
+      const edge = cy.edges().filter((e) => e.data("kind") !== "refute" && e.data("kind") !== "instance")[0];
+      const got = {
+        surface: node && node.style("background-color"), ink: node && node.style("color"),
+        linkSoft: group && group.style("background-color"), link: group && group.style("border-color"), gray: edge && edge.style("line-color"),
+      };
+      return {
+        theme: document.documentElement.dataset.theme, filter: getComputedStyle(document.querySelector("#cy canvas")).filter,
+        font: node ? String(node.style("font-family")).split(",")[0].trim() : null,
+        mismatched: Object.keys(want).filter((k) => !got[k] || rgb(got[k]) !== rgb(want[k])).map((k) => `${k} ${got[k]} ≠ ${want[k]}`),
+        want: Object.values(want).map(rgb).join(" "),
+      };
+    });
+    const drawn = await graphLook();
+    check(drawn.theme === scheme && drawn.filter === "none" && drawn.font === "ui-sans-serif" && !drawn.mismatched.length,
+      `${scheme}: the problem graph in the ${scheme} tokens (filter ${drawn.filter}, font ${drawn.font}${drawn.mismatched.length ? "; " + drawn.mismatched.join(", ") : ""})`);
+    await page.evaluate(() => { window.__graphBefore = cy; });
+    await choose(other === "light" ? "Light" : "Dark");
+    await page.waitForFunction((o) => document.documentElement.dataset.theme === o, other);
+    const restyled = await graphLook();
+    const same = await page.evaluate(() => cy === window.__graphBefore);
+    check(same && restyled.theme === other && restyled.filter === "none" && !restyled.mismatched.length && restyled.want !== drawn.want,
+      `${scheme}: the theme menu's ${other} restyles the same graph in place (same ${same}${restyled.mismatched.length ? "; " + restyled.mismatched.join(", ") : ""})`);
+    await choose("System");
+    await page.waitForFunction((s) => document.documentElement.dataset.theme === s, scheme);
     await page.goto(base + "#/problems");
     await settle("#/problems");
     const first = await page.locator('#list td a[href^="#/problem/"]').first().getAttribute("href");
@@ -201,11 +246,6 @@ try {
     await shot("sql");
 
     // the theme menu: each choice applies at once and outlives a reload; System follows the viewer
-    const other = scheme === "dark" ? "light" : "dark";
-    const choose = async (label) => {
-      await page.getByRole("button", { name: /^Theme:/ }).click();
-      await page.getByRole("menuitemradio", { name: label }).click();
-    };
     await choose(other === "light" ? "Light" : "Dark");
     const picked = await page.evaluate((k) => ({ theme: document.documentElement.dataset.theme, stored: localStorage.getItem(k), bg: getComputedStyle(document.body).backgroundColor }), KEY);
     check(picked.theme === other && picked.stored === other && picked.bg === TOKENS[other].canvas, `${scheme}: the menu's ${other} applies at once (${picked.bg}) and is stored`);

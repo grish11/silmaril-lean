@@ -206,16 +206,19 @@ function ThemeMenu() {
 
 function TopBar() {
   const busy = pending.value;
+  // The host site's home (--home-href, e.g. a landing page beside explore.html): a quiet control
+  // at the head of the breadcrumbs, divided from them by a fine rule. Its name is its label.
   const home = PROJECT_META?.home;
   return (
-    <header class="explore-header topbar">
+    <header class={`explore-header topbar${home ? " has-home" : ""}`}>
       <div class={`route-progress${busy ? " on" : ""}`} aria-hidden="true" />
       <button type="button" id="nav-toggle" class="icon-btn nav-toggle" aria-controls="nav" aria-expanded={drawerOpen.value ? "true" : "false"}
         aria-label="Browse views" onClick={() => { drawerOpen.value = !drawerOpen.value; }}>
         {drawerOpen.value ? <X size={18} /> : <Menu size={18} />}
       </button>
       <Brand compact />
-      {home && <a class="home-link" href={home.href} title={home.label}><ArrowLeft size={14} aria-hidden="true" /><span>{home.label}</span></a>}
+      {home && <a class="home-link" href={home.href} title={home.label}><ArrowLeft size={15} aria-hidden="true" /><span>{home.label}</span></a>}
+      {home && <span class="topbar-divider" aria-hidden="true" />}
       <Foreign tag="h1" id="title" class="sr-only" text={document.title} />
       <Crumbs />
       <div class="topbar-spacer" />

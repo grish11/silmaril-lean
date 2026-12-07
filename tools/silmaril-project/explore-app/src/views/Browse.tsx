@@ -11,6 +11,7 @@ import { S, type NamespaceNode } from "../lib/status";
 import { navigate, setQuery } from "../router";
 import { registerNative, type NativeProps } from "../shell/outlet";
 import { StatusBadge } from "../ui/badge";
+import { Ident } from "../ui/ident";
 import { Search, X } from "../ui/icons";
 import { RouteSkeleton } from "../ui/skeleton";
 
@@ -63,7 +64,7 @@ function Rows({ list }: { list: ProblemEntry[] }) {
         <tbody>{list.map((e) => (
           <tr key={e.name}>
             <td class="nw"><StatusBadge row={e.row} /></td>
-            <td><a href={`#/problem/${encodeURIComponent(e.name)}`}>{e.name}</a>{e.kind === "group" && <span class="tag">group</span>}</td>
+            <td class="ident"><a href={`#/problem/${encodeURIComponent(e.name)}`}><Ident text={e.name} /></a>{e.kind === "group" && <span class="tag">group</span>}</td>
             <td class="num nw">{e.arity == null ? "" : e.arity}</td>
             <td class="wrap">{titles.data?.get(e.name) || ""}</td>
           </tr>
@@ -200,7 +201,7 @@ function Browse({ route, ready }: NativeProps) {
                     const att = k.m.filter((e) => e.kind !== "group" && e.st.attention.list).length;
                     return (
                       <tr key={k.c.path}>
-                        <td class="ns-name"><a href={to(k.c.path)}>{k.c.name}.</a></td>
+                        <td class="ns-name ident"><a href={to(k.c.path)}><Ident text={`${k.c.name}.`} /></a></td>
                         <td class="num nw">{num(nprob(k.m))}{filtered(f) ? <span class="muted"> / {num(nprob(k.all))}</span> : null}</td>
                         <td class="num nw">{att ? <a href={`#/browse/${encodeURIComponent(k.c.path)}?attention=any`}>{num(att)}</a> : <span class="muted">0</span>}</td>
                         <td class="counts"><Counts entries={k.m} path={k.c.path} qs={qs} /></td>
