@@ -262,11 +262,39 @@ restricts these theorems, `Certificate.valid` and `Premise.holds` to
 `--sany` checks that SANY `bc1b506b` accepts the four library modules and
 fifteen host modules without warnings. It also checks that `Premise`, `Goal`,
 `ReplayedPremise == I!NonZero`, `ReplayedGoal == I!T` and the nested
-`H!K!T` have constant level. `--tlapm` downloads TLAPS `1.6.0-pre`
-([`f0757214`](https://github.com/tlaplus/tlapm/tree/f0757214c0dc34f8a5ad952481c294853738c09d),
-x86-64 Linux archive SHA-256
-`48bf961665547bb6789b73a494a5b1d692003c59cce3a8a8ee0e5171c59e1314`). It checks
-22 theorems that cite the imported fact.
+`H!K!T` have constant level. `--tlapm` runs TLAPS `1.6.0-pre` on 22 theorems
+that cite the imported fact.
+
+TLAPS here is an optional regression oracle. It is not a soundness dependency.
+The [`1.6.0-pre` release](https://github.com/tlaplus/tlapm/releases/tag/1.6.0-pre)
+is rolling: its
+[workflow](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/.github/workflows/rolling-prerelease.yml)
+deletes and re-uploads the assets on every push to tlapm `main`. So the
+download URL is not immutable. The script accepts only these x86-64 Linux
+archives, by SHA-256. It also requires `tlapm --version` to print the matching
+commit:
+
+| SHA-256 | tlapm commit | Provenance |
+|---|---|---|
+| `48bf961665547bb6789b73a494a5b1d692003c59cce3a8a8ee0e5171c59e1314` | [`f0757214`](https://github.com/tlaplus/tlapm/tree/f0757214c0dc34f8a5ad952481c294853738c09d) | The original pin. Replaced upstream on 2026-12-05, and no public copy is known. |
+| `9483aa49a31973412c742c7a5db6797c6aede77fef1ddf30bdb8e7f6aba1b16a` | [`290e5f01`](https://github.com/tlaplus/tlapm/tree/290e5f01c849f285b2ef9d6e119545dec750b76f) | Release asset `837383240`, uploaded 2026-12-05T16:30:36Z. GitHub records the same digest. |
+
+`290e5f01` is nine commits after `f0757214`. Those commits add substitutivity
+and level checks, and add and then revert a process-cleanup change. Run with
+`290e5f01` in a sandbox without network access, both this script and
+`tests/semantics/tla-temporal-source/check.py --tlapm` reproduce every
+checked-in TLAPS verdict. That covers the 22 theorems and 9 temporal leaves
+here, and the 7 ENABLED, 7 WF and 9 SF replay theorems there. The expected
+verdicts did not change.
+
+Anything else fails closed before extraction, with the accepted digests:
+another upload of the rolling asset, a failed download, or a binary that
+reports another commit. Pass `--tlapm-archive PATH` to use a local copy of an
+accepted archive. Pass `--tlapm-binary PATH` to use a tlapm built from one of
+the accepted commits. Upstream's source build fetches its backends without
+checksums, so it is not a reproducible pin. Before admitting a new archive,
+compare every verdict of both scripts and add a row here. Do not just replace
+the digest.
 
 - TLAPS proves `ASSUME d # 0 PROVE d # 0 BY I!T`, `d # 0 => d # 0 BY I!T`,
   the nested `ASSUME d # 0 PROVE d # 0 BY H!K!T`, and, with an opaque

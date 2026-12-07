@@ -713,9 +713,9 @@ in `TlcHiding.tla` as a temporal formula it cannot handle, and the reported span
 python3 -I tests/semantics/tla-temporal-source/check.py --sany --tlc
 ```
 
-There is no TLAPS gate. Upstream replaced the pinned `tlapm-1.6.0-pre` Linux archive
-on 2026-12-05, so the archive no longer matches its pinned SHA-256. An informational
-run of the replacement build (`290e5f0`) expands `I!NoDelay` with the renamed binder:
+There is no TLAPS gate for `\AA`. An informational run of the `290e5f0` build
+([accepted archives](tla-instance-theorems.md#pinned-tools)) expands `I!NoDelay`
+with the renamed binder:
 `\AA h_1 : h_1 = FALSE /\ [][h_1 = TRUE /\ h_1' = FALSE]_(h) => [](h = TRUE)`.
 It proves none of `Bound ⇔ Distributed`, either implication between `Bound` and
 `[](h = TRUE)`, or `Bound`.
