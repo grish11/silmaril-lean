@@ -24,7 +24,8 @@ fact:
   unnamed `HAVE` step (`mem_usableFacts_plain`): plain `BY` adds no uncited hypothesis,
   assumption or step. No citation names that assumption or that formula either
   (`not_names_assumed`, `not_names_had`), and the generated citation of a `HAVE` step's
-  implicit proof names only its antecedent (`names_antecedent`);
+  implicit proof names only its generated `Origin.antecedent` fact (`names_antecedent`), which
+  source cannot write (`ofName_ne_antecedent`);
 * `LeafPolicy.byOnly` reads exactly the `BY ONLY` leaves (`reads_byOnly`),
   `LeafPolicy.sufficient` reads plain `BY` only in a scope with a `SUFFICES` assertion
   (`reads_sufficient`), `LeafPolicy.sequent` only in a scope with a `SUFFICES` assertion
@@ -86,10 +87,20 @@ theorem not_names_assumed {theoremName : Ident} (citation : Citation) :
     citation.names theoremName .assumed = false := by
   cases citation <;> rfl
 
-/-- The generated citation of a `HAVE` step's implicit proof names only the antecedent. -/
+/-- The generated citation of a `HAVE` step's implicit proof names only its generated fact. -/
 theorem names_antecedent {theoremName : Ident} {origin : Origin} :
     Citation.antecedent.names theoremName origin = true ↔ origin = .antecedent :=
   Proofs.Logic.Temporal.TLA.LeafScope.names_antecedent
+
+/-- Source cannot write the generated citation: no citation name reads as it. -/
+theorem ofName_ne_antecedent {theorems : List Ident} (name : Name) :
+    Citation.ofName theorems name ≠ .ok .antecedent := by
+  cases name with
+  | ident name =>
+    simp only [Citation.ofName]
+    split <;> simp
+  | qualified owner first rest => cases rest <;> simp [Citation.ofName]
+  | step => simp [Citation.ofName]
 
 /-- No citation names the formula of an unnamed `HAVE` step, so `ONLY` always drops it. -/
 theorem not_names_had {theoremName : Ident} (citation : Citation) :

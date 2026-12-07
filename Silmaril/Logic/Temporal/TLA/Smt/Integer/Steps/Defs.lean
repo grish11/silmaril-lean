@@ -90,6 +90,17 @@ reference's exact obligations instead (TLA+2 §§7.5.4, 7.6.2):
 These are the two parts of the unnamed `SUFFICES ASSUME F PROVE G` cut up to the facts'
 origins, so its rule proves the step (`Statement.valid_of_namedHave`), where `F` is decided.
 
+An unnamed `HAVE F` read with the same exact obligation (`Tree.exactHave`), which a client
+chooses instead of `Tree.have`, has the same two parts with other origins:
+
+* the sequent `F => G` of its implicit proof has origin `.antecedent`, which only the
+  generated citation names (`exactJustifying`); `H` is not a fact there;
+* `F` in the rest of the block has origin `.had`, which no citation names and `ONLY` drops,
+  as for `Tree.have` (`exactHaving`). `H` is a fact nowhere.
+
+Both readings are instances of one origin-parametrised cut (`haveSequent`,
+`haveContinuation`; `Statement.valid_of_haveCut`).
+
 What a tree cannot express: named `SUFFICES`, `SUFFICES ASSUME … PROVE` with `NEW`, labels,
 boxes or more than one assumption, unnamed `CASE`,
 `TAKE`, `WITNESS`, `PICK`, `OBVIOUS`, `DEF` and theorem citations. A step does not declare
@@ -132,6 +143,11 @@ inductive Tree where
   proof `justification` of `H => G` from the step's sequent `fact => G`, then the rest of the
   block, which proves `G` with `fact` behind the step's name. -/
   | namedHave (level : Nat) (label : String) (fact : Term) (justification rest : Tree)
+  /-- An unnamed `HAVE fact` on the current goal `H => G`, read with the reference's exact
+  obligation: its implicit proof `justification` of `H => G` from the step's sequent
+  `fact => G`, which only the generated citation names, then the rest of the block, which
+  proves `G` with `fact` as a further fact that `ONLY` drops. -/
+  | exactHave (fact : Term) (justification rest : Tree)
   deriving Repr
 
 /-- The statement a step's proof proves: the same context, with the step's formula as goal. -/
@@ -263,23 +279,53 @@ def consequent (s : Statement) : Option Term :=
   | .logic .implies _ conclusion => some conclusion
   | _ => none
 
+/-- The statement the implicit proof of `HAVE F`, read with the reference's exact obligation,
+proves: the current goal `H => G`, with the step's sequent `F => G` as a further fact with
+origin `origin`, when `decides s F`. -/
+def haveSequent (origin : LeafScope.Origin) (s : Statement) (fact : Term) : Statement :=
+  match consequent s with
+  | some conclusion =>
+    ⟨s.name, if decides s fact then s.facts ++ [⟨origin, conditional fact conclusion⟩]
+      else s.facts, s.goal⟩
+  | none => s
+
+/-- The statement the rest of the block after `HAVE F`, read with the reference's exact
+obligation, proves: `G`, with `F` as a further fact with origin `origin`. -/
+def haveContinuation (origin : LeafScope.Origin) (s : Statement) (fact : Term) : Statement :=
+  match consequent s with
+  | some conclusion => ⟨s.name, s.facts ++ [⟨origin, fact⟩], conclusion⟩
+  | none => s
+
 /-- The statement the implicit proof of the named `HAVE F` step `<level>label` proves: the
 current goal `H => G`, with the step's sequent `F => G` as a further fact that only the step's
 name cites, when `decides s F`. -/
 def sequencing (s : Statement) (level : Nat) (label : String) (fact : Term) : Statement :=
-  match consequent s with
-  | some conclusion =>
-    ⟨s.name, if decides s fact then
-        s.facts ++ [⟨.step level label, conditional fact conclusion⟩]
-      else s.facts, s.goal⟩
-  | none => s
+  haveSequent (.step level label) s fact
 
 /-- The statement the rest of the block after the named `HAVE F` step `<level>label` proves:
 `G`, with `F` as a further fact that only the step's name cites. -/
 def naming (s : Statement) (level : Nat) (label : String) (fact : Term) : Statement :=
-  match consequent s with
-  | some conclusion => ⟨s.name, s.facts ++ [⟨.step level label, fact⟩], conclusion⟩
-  | none => s
+  haveContinuation (.step level label) s fact
+
+/-! ### Unnamed `HAVE F`, exact reading
+
+The same tlapm step for an unnamed `HAVE F`: an unnamed `SUFFICES ASSUME F PROVE G` whose
+proof is `BY ONLY` its own sequent. The sequent has no source name, so the front end's
+generated citation (`Origin.antecedent`, which `Citation.ofName` never produces) names it, in
+the implicit proof only (`exactJustifying`). After the step, `prove_assertion` makes the
+assumption of an unnamed `SUFFICES` visible: `F` is an `Origin.had` fact, which plain `BY`
+uses and `ONLY` drops (`exactHaving`). `H` is a fact nowhere, and need not be decided. -/
+
+/-- The statement the implicit proof of an unnamed `HAVE F` proves, read exactly: the current
+goal `H => G`, with the sequent `F => G` as a further fact that only the generated citation
+names, when `decides s F`. -/
+def exactJustifying (s : Statement) (fact : Term) : Statement :=
+  haveSequent .antecedent s fact
+
+/-- The statement the rest of the block after an unnamed `HAVE F` proves, read exactly: `G`,
+with `F` as a further fact with the `.had` origin. -/
+def exactHaving (s : Statement) (fact : Term) : Statement :=
+  haveContinuation .had s fact
 
 /-- The leaves of a proof of `s`, in source order, each over the facts in its scope. -/
 def Tree.leaves : Statement → Tree → List ByOnly
@@ -300,6 +346,8 @@ def Tree.leaves : Statement → Tree → List ByOnly
   | s, .namedHave level label fact justification rest =>
     justification.leaves (sequencing s level label fact) ++
       rest.leaves (naming s level label fact)
+  | s, .exactHave fact justification rest =>
+    justification.leaves (exactJustifying s fact) ++ rest.leaves (exactHaving s fact)
 
 /-- The leaves of a proof of `s`, in source order, each over the facts in its scope and with
 its own selection: `BY ONLY` or plain `BY`. -/
@@ -321,6 +369,8 @@ def Tree.scoped : Statement → Tree → List Scoped
   | s, .namedHave level label fact justification rest =>
     justification.scoped (sequencing s level label fact) ++
       rest.scoped (naming s level label fact)
+  | s, .exactHave fact justification rest =>
+    justification.scoped (exactJustifying s fact) ++ rest.scoped (exactHaving s fact)
 
 /-- A theorem with a structured proof. -/
 structure Proof where
