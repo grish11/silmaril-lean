@@ -95,6 +95,27 @@ theorem path_owned_context_interp (env : Env GF Scope) (roles : RoleValues)
     TypeCtxEntry.hasty (Environment.close (roleEnvironment roles) (.var "arg")) _]
   rw [hc, hf, ha]
 
+theorem path_owned_layout_extract_semantic
+    (layout : LayoutExtract external locals (site.inputs signature) input frame)
+    (env : Env GF Scope) :
+    TypeCtxExtractCtx (Edges.interp env external) (LocalLifetimes.interp env locals)
+      (LayoutResources.interp env (site.inputs signature))
+      (LayoutResources.interp env input) (LayoutResources.interp env frame) :=
+  layout.interp env
+
+theorem path_owned_layout_extract_bridge
+    (layout : LayoutExtract external locals (site.inputs signature) input frame)
+    (env : Env GF Scope) (roles : RoleValues)
+    (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft)
+    (rel : PathOwnedRelation env roles ambient short' long') :
+    TypeCtxExtractCtx (Edges.interp env external) (LocalLifetimes.interp env locals)
+      (LayoutResources.interp env (site.inputs signature))
+      (LayoutResources.interp env input) (LayoutResources.interp env frame) ∧
+      LayoutResources.interp env input =
+        Context.interp (GF := GF) (roleEnvironment roles)
+          (ownedPayloadContext ambient short' long') := by
+  exact ⟨path_owned_layout_extract_semantic layout env, path_owned_context_interp env roles ambient short' long' rel⟩
+
 
 theorem source_target_width (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft) :
     (sourceCore ambient long').width = (targetCore ambient short').width := by

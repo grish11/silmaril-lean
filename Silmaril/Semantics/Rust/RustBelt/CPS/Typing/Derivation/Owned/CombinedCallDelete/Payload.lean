@@ -77,6 +77,10 @@ def ownedPayloadContext (ambient : SignatureType Lifetime.Lft) (short' long' : L
   [(.var "moveBox", .function (.fixed (payloadSignature ambient short' long'))),
    (.var "frame", ownedLinearSlot), (.var "arg", ownedSourceSlot ambient long')]
 
+def ownedResidualContext (ambient : SignatureType Lifetime.Lft) (short' long' : Lifetime.Lft) : Context :=
+  [(.var "moveBox", .function (.fixed (payloadSignature ambient short' long'))),
+   (.var "frame", ownedLinearSlot)]
+
 /-- Explicit premises for the path-to-named bridge. The path equalities pin
 the role values, while the ownership equalities identify the callable, the
 one-cell owning integer frame, and the boxed source payload. -/
@@ -93,6 +97,8 @@ structure PathOwnedRelation (env : Env GF Scope) (roles : RoleValues)
     ownedLinearSlot.entry roles.unrelated.toExpr
   source : LayoutResource.interp env (argumentPath.hasty (.box sourceType)) =
     (ownedSourceSlot ambient long').entry roles.argument.toExpr
+  target : LayoutResource.interp env (argumentPath.hasty (.box targetType)) =
+    (ownedTargetSlot ambient short').entry roles.argument.toExpr
   namedCallee : Environment.close (roleEnvironment roles) (.var "moveBox") = roles.callee.toExpr
   namedFrame : Environment.close (roleEnvironment roles) (.var "frame") = roles.unrelated.toExpr
   namedArgument : Environment.close (roleEnvironment roles) (.var "arg") = roles.argument.toExpr

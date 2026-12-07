@@ -63,3 +63,13 @@ needs a rule connecting this interpreted context equality to `ExtractInputs`
 and the open `LayoutExtract` subtype witness. The remaining gap is this
 context/rule conversion, not a claim that general `CoreType` representations
 are impossible.
+
+`path_owned_layout_extract_semantic` now consumes the existing #7416
+`LayoutExtract` certificate through its semantic projection. This is the
+strongest checked bridge currently available. Its selected input remains the
+specialized `site.inputs signature` context, while the preserved source input
+and residual frame are related by `path_owned_context_interp`. The final
+conversion of that selected path context to the named target slot, followed by
+the supported `ContextIncl.slot`/`ContinuationSlotIncl` CoreSubtype step, is
+still open because the current owned extraction rules do not expose a generic
+path-to-name substitution theorem.
