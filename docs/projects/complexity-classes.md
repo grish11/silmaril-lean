@@ -28,6 +28,8 @@ Inputs are natural numbers encoded as finite Boolean words. `InputEncoding.binar
 
 `Complexity.SetComputable` adds `COMPUTABLE`, defined by a total computable Boolean characteristic function. Its closure API covers complement, union, intersection, difference, computable preimages, guarded constant shifts, and bounded Minkowski sums. `FiniteSets` and `SingletonSets` are first-class set-valued classes, with `singletonEmbedding : Nat → NatSet` as an injective embedding. The checked inclusions are `SingletonSets ⊆ FiniteSets ⊆ COMPUTABLE` and `FiniteSets ⊆ firstOrderArithmetic`, so singleton languages inherit both computability and first-order definability.
 
+`computablePredClass` is now a compatibility abbreviation for `COMPUTABLE`; `computableSet_iff_pred` is the conversion theorem. `RatCOMPUTABLE` and `RealCOMPUTABLE` name the rational pullback and real lower-cut views through `decodeRat`. `ComputableBits` and `ComputableBytes` use total Boolean characteristic functions over raw carriers. The codec bridge is parameterized by a total computable decoder and a `CodecLawful` inverse contract, so it is independent of a machine input-size convention. The existing sentinel-bit and base-257 byte codecs provide the lawful contracts. A concrete decoder-cost theorem remains separate from this extensional bridge.
+
 `productSet A B` has separate zero and positive membership theorems. Its zero case records the required nonemptiness disjunction, while the positive case uses a bounded divisor split. The current product computability theorem is a classical per-set construction because the zero branch contains `A.Nonempty` and `B.Nonempty` propositions. This does not provide an effective uniform transformer on arbitrary decider codes. General unbounded images, projections, and truncated-subtraction closures are not exported.
 
 `coNP` is defined by complementing the language in the `NP` predicate. `coNP_def` exposes that definition as a theorem.
@@ -57,6 +59,8 @@ The converse for the legacy one-clock predicates remains open. Raising the size 
 An explicit TM2 embedding of deterministic deciders into certificate verifiers remains open. A nondeterministic TM equivalence requires a branching machine and a simulation theorem. Resource-preserving composition lemmas are needed for closure under reductions, union, intersection, or polynomial-time many-one transformations. Replacing `Nat.pair` with a canonical binary concatenation codec would require a size bound for that codec.
 
 The set statements `P ⊆ NP`, `P ⊆ coNP`, `NP ⊆ PSPACE`, `coNP ⊆ PSPACE`, and `PSPACE ⊆ EXPTIME` are intentionally not exported yet. The current repository has no charged deterministic-to-certificate TM2 embedding, no nondeterministic or certificate-to-capped-space simulation, and no capped-configuration time clock. Adding these names without those bridges would assert unproved relationships.
+
+In particular, `P ⊆ NP` still requires a fixed TM2 verifier that decodes `Nat.pair n certificate`, ignores the certificate, runs the polynomial decider, and charges malformed pair inputs and preprocessing. The current codec and computability bridges do not supply that resource-preserving machine construction.
 
 PSPACE-to-time consequences require a model-specific configuration cardinality theorem and a clock for the exhaustive bounded simulation. EXPTIME and PSPACE comparisons therefore remain open. Alternating pushdown complexity is a planned view-level bridge and does not belong in the automata or grammar modules in this change.
 
