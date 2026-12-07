@@ -19,6 +19,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LocalModul
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ModuleClass.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.MethodFreevars.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.FunctionAttributeStore.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.InlineFunctionActual.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NormalTry.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NumericArgument.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.PreparedClass.Defs
@@ -2356,6 +2357,7 @@ inductive Action (scope : Scope) where
   | callIdentityList (plan : Core.Closure.Executor.IdentityList.EqualityCall)
   | callKeywordCollector (plan : KeywordCollector.Plan)
   | assertImmediateLambda (plan : ImmediateLambdaPlan scope)
+  | readInlineFunctionActual (plan : InlineFunctionActual.Plan)
   | defineFixedKeywordCollector (plan : FixedKeywordCollector.Definition)
   | callFixedKeywordCollector (site : FixedKeywordCollector.CallSite)
   | checkMappingTupleIndex (site : FixedKeywordCollector.Indexed)
@@ -2582,6 +2584,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : immediateLambda? tree index statement = some plan)
       (remaining : Translation tree (index + 1) rest tail) :
       Translation tree index (statement :: rest) (.assertImmediateLambda plan :: tail)
+  | readInlineFunctionActual {index statement rest plan tail}
+      (checked : InlineFunctionActual.check? tree index statement = some plan)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (statement :: rest) (.readInlineFunctionActual plan :: tail)
   | defineFixedKeywordCollector {index name declaration body rest child plan tail}
       (located : tree.children[index]? = some child)
       (checked : FixedKeywordCollector.definition? child name declaration body = some plan)
@@ -3099,6 +3105,11 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     let tail ← lowerPlan tree index rest (receivers.keep (· != name))
     return ⟨.deleteGlobal name reference :: tail.val, .deleteGlobal reference tail.property⟩
   | statement :: rest => do
+    if checked : (InlineFunctionActual.check? tree index statement).isSome then
+      let plan := (InlineFunctionActual.check? tree index statement).get checked
+      let tail ← lowerPlan tree (index + 1) rest receivers
+      return ⟨.readInlineFunctionActual plan :: tail.val,
+        .readInlineFunctionActual (Option.some_get checked).symm tail.property⟩
     let collectorCall := FixedKeywordCollector.call? tree.scope receivers.mappingCollectors
       receivers.keywordOnlyCollectors receivers.assertionCollectors statement
     if checked : collectorCall.isSome then

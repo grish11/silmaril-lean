@@ -3023,8 +3023,18 @@ attribute without looking in globals for that attribute. A checked nullary
 function returning a live named object's user attribute can supply the first
 actual of the existing equality helper under captured builtins: resolve the
 helper first, enter and return from the function, and only then invoke the
-saved helper. General descriptors, reserved attributes, non-integer writes,
-and inline lambda-as-argument transport are outside this module profile.
+saved helper. General descriptors, reserved attributes, and non-integer
+writes are outside this module profile.
+
+A checked equality-helper actual may also read a plain attribute from the
+return of a named linked call with a single inline nullary, capture-free
+lambda. The runner saves the live outer callee, then reads the inner callee,
+then creates the fresh function and its owned attribute slot. The binder
+passes that object, not its code key; the caller reads from the real return
+in the reached heap, which need not be the argument. Preparing a lambda is
+not invocation. Linked entry, return, and receipt still require the call to
+reach those stages. Arbitrary lambda signatures, capture transport, and
+arbitrary nested argument expressions are outside this profile.
 
 The seeded runner can publish a live instance returned by a checked
 straight-line factory. The factory must be a recorded publication with

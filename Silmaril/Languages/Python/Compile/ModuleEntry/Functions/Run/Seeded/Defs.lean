@@ -2367,6 +2367,29 @@ def settleCapturedNested (context : CallContext) (name : String) (callee : Value
       let effect := acceptObservation .discard name result residual
       ({ effect with calls := calls ++ later ++ effect.calls }, residual)
 
+/-- Resolve the helper through the active provider before allocating the
+inline argument. Read back from the actual linked return and reached heap. -/
+def observeInlineFunctionActual (space : Namespace) (context : CallContext)
+    (site : InlineFunctionActual.Site) (fn : Core.Module.Functions.TopFunction) : Effect × Heap :=
+  let live := applyGlobalWrites space context.heap
+  let session := moduleSession live context
+  match readTupleCallName live context site.outer with
+  | .error error => (⟨.error error, [], none⟩, context.heap)
+  | .ok outer =>
+    match InlineFunctionActual.prepare context.heap session.readLiveName site fn.closure with
+    | .error failure => (⟨.error (membershipFailure failure), [], none⟩, context.heap)
+    | .ok (inner, actual, prepared) =>
+      let outcome := DecoratedDefinition.invokeLinked (DecoratedDefinition.ordinaryRunner context.table)
+        session context.fuel site.inner inner [.function actual] ⟨prepared, [], []⟩
+      let (returned, calls, reached) := decorationReadback live context outcome
+      let selectedAttribute : Except ModuleFailure Value := do
+        let returned ← returned
+        let some receiver := ordinaryValue? returned | throw .unsupported
+        let selected ← (Core.Closure.Class.readAttribute reached receiver site.field).mapError membershipFailure
+        return seededValue selected
+      settleCapturedNested context site.outer outer (.scalar (.literal (.int site.expected)))
+        (selectedAttribute, calls, reached)
+
 /-- Exhaustion can produce the exact `None` singleton. Only this selected
 linked-call bridge compares that returned singleton with a literal `None`;
 other value pairs and live non-helper descriptors retain normal dispatch. -/
@@ -4365,6 +4388,8 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     finishGlobalWrites space (observeKeywordCollector space context consumer fn inputs)
   | .assertImmediateLambda fn arguments expected =>
     finishGlobalWrites space (observeImmediateLambdaAssertion space context fn arguments expected)
+  | .readInlineFunctionActual site fn =>
+    finishGlobalWrites space (observeInlineFunctionActual space context site fn)
   | .callFixedKeywordCollector site => finishGlobalWrites space (observeFixedKeywordCollector space context site)
   | .checkMappingTupleIndex site => finishGlobalWrites space (observeMappingTupleIndex space context site)
   | .bindText name value => (⟨.ok (some (name, .text value)), [], none⟩, context.heap)
