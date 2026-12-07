@@ -152,9 +152,9 @@ proof steps, and named theorems and assumptions
 remain outside the syntax profile. The separate
 [INSTANCE profile](tla-module-instantiation.md) checks flexible existential bodies
 under replay and retains their levels at the original sites for each instance
-path. Flexible universal quantification, action composition and
-guarantees stay outside replay. ENABLED does too, unless `Levels.check` is called
-with `replayEnabled`. WF stays outside unless it is called with `replayWeakFair`, and SF
+path. Action composition and guarantees stay outside replay. Flexible universal
+quantification does too, unless `Levels.check` is called with `replayUniversal`, and
+ENABLED unless it is called with `replayEnabled`. WF stays outside unless it is called with `replayWeakFair`, and SF
 unless it is called with `replayStrongFair`. Proof-free
 statement intake supplies only a level annotation. Terms are classified by level without
 checking value domains or mathematical truth.

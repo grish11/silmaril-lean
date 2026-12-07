@@ -72,8 +72,8 @@ An existential `\EE` in a home definition introduces a lexical flexible
 coordinate. Substituted reads retain the coordinate they had in the caller,
 including reads under prime and same-spelled binders from different modules.
 The resulting formula uses the existing stutter-equivalent projection
-semantics. Flexible universal quantification remains outside
-definition replay. A direct ENABLED replays only with the `enabledReplay` opt-in
+semantics. Flexible universal quantification replays the same way only with the
+`universalReplay` opt-in ([`\AA` under INSTANCE](tla-data-temporal.md#aa-under-instance)). A direct ENABLED replays only with the `enabledReplay` opt-in
 ([ENABLED under INSTANCE](tla-data-temporal.md#enabled-under-instance)). WF replays
 only with the `weakFairReplay` opt-in
 ([WF under INSTANCE](tla-data-temporal.md#wf-under-instance)), and SF only with
@@ -124,7 +124,7 @@ equations, with arbitrary `InitMemInt`, fixed adapter policies and behaviors.
 
 Parsed controls check same-spelled binders, a union that reads both the
 caller coordinate and a primed captured replacement, and rejection of
-universal hiding and bare actions.
+universal hiding without its opt-in and of bare actions.
 [Pinned boundary](tla-named-functions.md#whole-module-limits) ·
 [Behavior and action equations](../../tests/semantics/tla-temporal-source/InstanceReplay.lean)
 
