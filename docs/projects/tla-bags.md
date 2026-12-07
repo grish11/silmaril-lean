@@ -2,8 +2,8 @@
 
 This slice covers `IsABag`, `SetToBag`, bag sum `(+)`, bag difference `(-)`,
 `\sqsubseteq`, `CopiesIn`, `BagIn`, `BagToSet`, `EmptyBag`, `BagUnion` and
-`BagCardinality` from the pinned standard `Bags` module, and checked
-`BagOfAll` calls. `SubBag` has no checked denotation here.
+`BagCardinality` from the pinned standard `Bags` module, checked
+`BagOfAll` calls and `SubBag`.
 
 ## Mathematical semantics
 
@@ -280,10 +280,160 @@ differences, which the Lean interpretation does not model:
 - TLC rejects a non-function operand and `SetToBag(Nat)`.
 [Source fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Bags/Fixtures/BagOfAllSource.tla) · [Lean equations and audit](../../Silmaril/Logic/Temporal/TLA/DataElab/Bags/BagOfAllTests.lean) · [Pins and oracle](../../scripts/tla-bags/check.py) · [Pinned TLC override](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tlc2/module/Bags.java) · [Book §18.3](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=360)
 
+## `SubBag`
+
+The pinned body is not the book's. TLC has no Java override for it and
+evaluates it as written:
+
+```tla
+SubBag(B) ==
+  LET RemoveFromDom(x, f) == [y \in (DOMAIN f) \ {x} |-> f[y]]
+      Combine(x, BagSet) ==
+         BagSet \cup
+          {[y \in (DOMAIN f) \cup {x} |-> IF y = x THEN i ELSE f[y]] :
+                f \in BagSet, i \in 1..B[x]}
+      Biggest == LET Range == {B[x] : x \in DOMAIN B}
+                 IN  IF Range = {} THEN 0
+                                   ELSE CHOOSE r \in Range :
+                                           \A s \in Range : r \geq s
+      RSB[BB \in UNION {[S -> 1..Biggest] : S \in SUBSET DOMAIN B}] ==
+        IF BB = << >> THEN {<< >>}
+                      ELSE LET x == CHOOSE x \in DOMAIN BB : TRUE
+                           IN  Combine(x, RSB[RemoveFromDom(x, BB)])
+  IN RSB[B]
+```
+
+The book's definition, kept in the module as a comment, is
+`{SB \in UNION {[SB -> {n \in Nat : n > 0}] : SB \in SUBSET BagToSet(B)} : \A e \in DOMAIN SB : SB[e] \leq B[e]}`.
+
+### Audit of the pinned body
+
+- `Combine` reads the outer `B[x]`, not `BB[x]`. So `RSB[BB]` depends on `BB`
+  only through `DOMAIN BB`: it is the set of bags below `B` whose keys lie in
+  `DOMAIN BB`. `BB` serves only as a decreasing measure.
+- `<< >>` is the function with an empty domain, so `BB = << >>` holds exactly
+  when `DOMAIN BB` is empty (`function_eq_tuple_nil`). `{<< >>}` is
+  `{EmptyBag}`.
+- `RSB` is a recursive function definition, the `CHOOSE` of a function that
+  equals its own body (book §6.3). `RemoveFromDom` shrinks a finite domain by
+  one key, so on a finite domain the recursion is well founded and every
+  solution agrees on the domain of `RSB`, whichever key the inner
+  `CHOOSE x \in DOMAIN BB : TRUE` selects.
+- `Biggest` bounds the domain of `RSB`. On a bag with a finite domain it is
+  the largest count, or `0` for `EmptyBag`, for any `numeric` and choice
+  policy (`biggest_of_bag`, `biggest_eq`). `B` is in the domain of `RSB`
+  exactly when its outputs lie in `1..Biggest`. Any bound at least the largest
+  count gives the same value at `B`.
+- **Guard.** A zero multiplicity puts `B` outside the domain of `RSB`
+  (`not_mem_rsbDomain_of_zero`), so `RSB[B]` is an application outside a
+  function's domain. On a bag with an infinite domain the recursion never
+  reaches `<< >>`. Both `BB |-> subbags with keys in DOMAIN BB` and
+  `BB |-> such subbags with a finite domain` solve it, and they differ at `B`
+  (`subBag_reference_not_unique`), even for `SetToBag(Nat)`, where `Biggest`
+  is `1`. The book's set is defined there, but the pinned body does not
+  determine it. So the checked domain is a bag with a finite domain.
+
+### Mathematical semantics
+
+`Graph.subBagsOn g t` is the set of bags `h` with `DOMAIN h ⊆ t` and
+`h.count x ≤ g.count x` at every `x`, and `Graph.subBags g` is
+`g.subBagsOn g.domain`, the book's set.
+[Definitions](../../Silmaril/Logic/Temporal/TLA/Data/Tagged/Bags/Defs.lean) · [Laws](../../Silmaril/Logic/Temporal/TLA/Data/Tagged/Bags/Thms.lean) · [Proofs](../../Silmaril/Proofs/Logic/Temporal/TLA/Data/Tagged/SubBag.lean)
+
+- `mem_subBags`, for every graph: a value is a member exactly when it is a bag
+  whose counts are bounded by `B`'s. A key absent from `B` has count `0`, so no
+  member has it. `mem_subBags_iff_subbag`: on a bag this is `SB \sqsubseteq B`
+  by the pinned `\sqsubseteq` body, for every `numeric`. A zero multiplicity
+  satisfies that body but is not a member, since it is not a bag.
+  `emptyBag_mem_subBags` and `IsBag.self_mem_subBags`.
+- `subBagsOn_empty`: the subbags without keys are `{<< >>}`.
+  `subBagsOn_remove`: for any key `x` of `t` and any graph,
+  `subBagsOn g t = Combine(x, subBagsOn g (t \ {x}))`.
+- `subBagList g xs` enumerates the subbags with keys in `xs` in the shape of
+  `Combine`: those without the head key, then each of them with
+  `1..count` copies of it. `mem_subBagList` is the membership law,
+  `subBagsOn_enum` equates the set with the list, `nodup_subBagList` holds for
+  keys without repetition, and `length_subBagList` is
+  `∏ (count + 1)`.
+- `cardinality_subBags`: a graph with a finite domain has
+  `∏ᶠ x ∈ DOMAIN B, (count x + 1)` subbags. `cardinality_subBagsOn_enum` is
+  the list form.
+
+### Reference recursion
+
+`Graph.combine`, `Graph.removeFromDom`, `Graph.extendAt`, `Graph.biggest` and
+`Graph.rsbDomain biggest` transcribe the `LET` definitions, with `1..B[x]` as
+the integers `1..count x` (`B[x]` is that integer on a bag). The comprehension
+in `Combine` ranges over the function members of `BagSet`. Every `RSB` value of
+a solution is a set of functions, so other members never arise.
+`Graph.SolvesSubBagRecursion g choice biggest rsb` states the `RSB` equation at
+every `BB` of the domain, with `x` chosen by `choice`.
+
+- `subBag_reference`: `BB |-> subBagsOn g (DOMAIN BB)` solves it for every
+  graph, choice policy and bound.
+- `subBag_reference_unique_at`: on a finite domain every solution, for any
+  choice policy, equals `subBagsOn g (DOMAIN BB)` at each `BB` in the domain of
+  `RSB`. `subBag_reference_unique`: on a bag with a finite domain and any bound
+  at least its largest count, such as `Biggest`, every solution has the value
+  `SubBag(B)` at `B`. The proof is by induction on the size of `DOMAIN BB`; no
+  enumeration order is chosen.
+- `subBag_reference_not_unique`: the infinite case above.
+
+`Value.subBag invalid v` returns the set `Graph.subBags g` when `v` is a bag
+with a finite domain, and `invalid .subBag v` otherwise: for non-functions,
+zero or non-integer multiplicities and infinite domains.
+
+### Source selection
+
+`SubBag` has one expression slot, so unlike `BagOfAll` it is bound as a
+primitive of the Bags profile, at its resolved declaration, `Bags` unit 11
+(`subBagId`). `Checked.lowerState` lowers `SubBag(B)` anywhere in a closed
+state expression, such as `X \in SubBag(B)`, to that primitive and does not
+expand the body. This is not general recursive elaboration: the `RSB`
+equation ranges over a set of functions with a `CHOOSE` element, outside the
+named-function profile. The test module requires the parsed unit 11 to be
+structurally equal to a transcription of the body above, which
+`SolvesSubBagRecursion` and the definitions state, and checks that two
+one-token mutations of the transcription (`0..B[x]` for `1..B[x]`, and `{}` for
+`{<< >>}`) fail that comparison.
+[Source selector](../../Silmaril/Logic/Temporal/TLA/DataElab/Bags/Defs.lean)
+
+### Verification
+
+With `B == [n \in {1, 2, 3} |-> n]`, and caller definitions named `x`, `BB`,
+`RSB`, `Combine`, `Biggest` and `RemoveFromDom`, the test module proves over
+arbitrary fixed policies and valuations:
+
+- `SubBag(B)` is `Graph.subBags` of `B`, its members are the bags with counts
+  bounded by `1`, `2` and `3`, and it has `2 * 3 * 4 = 24` members.
+- `SubBag(EmptyBag) = {EmptyBag}`. `SubBag([n \in {5} |-> 2])` has three
+  members: `EmptyBag` and one and two copies of `5`, but not three.
+- `EmptyBag`, `B` and `[n \in {2, 3} |-> 2]` are members of `SubBag(B)`.
+  `[n \in {2} |-> 3]` (count above `B`'s), `[n \in {4} |-> 1]` (key absent
+  from `B`) and `[n \in {1} |-> 0]` (not a bag) are not.
+- `SubBag(TRUE)`, `SubBag([n \in {1} |-> 0])`, `SubBag([n \in {1} |-> TRUE])`
+  and `SubBag(SetToBag(Nat))` each return the fixed policy on the original
+  operand.
+- On `B`, `Biggest` is `3` for any `numeric` and choice policy, and every
+  solution of the `RSB` equation has the value `SubBag(B)` at `B`.
+- Every use lowers to `subBagId`, and no use reaches the caller's
+  same-named definitions. A `SubBag` of another module named `Bags` and a
+  caller-defined `SubBag` keep their own bodies, and a signature-only `Bags`
+  supplies no admitted `SubBag`.
+
+The module audits the transitive axioms of these results and of the laws.
+`check.py --reference` runs pinned SANY on the fixture and TLC on 11
+assertions stating the same facts, including `Cardinality(SubBag(B)) = 24`
+and equality with the book's set bounded by `Biggest`. TLC evaluates the
+pinned recursion here. It also checks four differences, which the Lean
+interpretation does not model: TLC stops at `DOMAIN TRUE`, at `RSB[B]` for a
+zero multiplicity (the domain of `RSB` is `{<< >>}`), at its `SetToBag`
+override on `Nat`, and at `r \geq s` on Boolean multiplicities.
+[Source fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Bags/Fixtures/SubBagSource.tla) · [Lean equations and audit](../../Silmaril/Logic/Temporal/TLA/DataElab/Bags/SubBagTests.lean) · [Pins and oracle](../../scripts/tla-bags/check.py) · [Book §18.3](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=360)
+
 ## Remaining Bags work
 
-`SubBag` uses its own recursive `LET` function and needs lowering for that
-recursion or a direct interpretation with a reference theorem. `BagOfAll`
-inside a larger expression needs a primitive signature with operator
-arguments. TLC's error behavior on non-bags and the override differences
+`BagOfAll` inside a larger expression needs a primitive signature with operator
+arguments. `SubBag` of a bag with an infinite domain has no value from the
+pinned body. TLC's error behavior on non-bags and the override differences
 listed under Verification are recorded and not modeled.
