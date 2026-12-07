@@ -62,6 +62,7 @@ env:
     scripts/check-python-single-positional-collector.py
     scripts/check-python-direct-keyword-collector.py
     scripts/check-python-fixed-keyword-collector.py
+    scripts/check-python-keyword-spreads.py
     scripts/check-python-linked-parallel-assignment.py
     scripts/check-python-class-literal-unpack.py
     scripts/check-python-protected-name-augment.py

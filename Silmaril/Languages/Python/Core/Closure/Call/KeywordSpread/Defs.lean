@@ -30,10 +30,11 @@ structure Inputs where
 
 abbrev Keywords := List (Atom × Value)
 
-def merge (accumulated incoming : Keywords) : Except Atom Keywords :=
-  incoming.foldlM (fun merged (key, value) =>
-    if merged.any (fun entry => entry.1.equal key) then .error key
-    else .ok (merged ++ [(key, value)])) accumulated
+def merge (accumulated : Keywords) : Keywords → Except Atom Keywords
+  | [] => .ok accumulated
+  | entry :: rest =>
+    if accumulated.any (fun kept => kept.1.equal entry.1) then .error entry.1
+    else merge (accumulated ++ [entry]) rest
 
 /-- The value rendered for the checked non-string-key diagnostics. Do not
 pretend that unsupported objects have the same string conversion. -/

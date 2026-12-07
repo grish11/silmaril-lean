@@ -29,7 +29,9 @@ def scanHeap (heap : Heap) : (endAddress : Nat) → {result : HeapTable // resul
     | some value => ⟨fresh.bind ⟨n⟩ value (by rw [next]; exact Nat.lt_succ_self n), next⟩
 
 def finiteHeap (heap : Heap) : HeapTable :=
-  { (scanHeap heap heap.next).val with globalWrites := heap.globalWrites }
+  { (scanHeap heap heap.next).val with
+    globalWrites := heap.globalWrites
+    keywordOwners := heap.keywordOwners }
 
 inductive Active where
   | ordinary (state : Core.Closure.Executor.State)

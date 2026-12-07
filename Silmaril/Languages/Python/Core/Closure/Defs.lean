@@ -904,8 +904,12 @@ structure Heap where
   /-- Writes in the current module invocation, newest first. They share
   the reached state across frames without occupying heap addresses. -/
   globalWrites : List (String × Value)
+  /-- Definition-time module prefixes of checked module keyword collectors.
+  `none` records an unrepresented module name; `some ""` omits the prefix.
+  These code rows are published only once per module execution. -/
+  keywordOwners : List (CodeRef × Option String) := []
 
-def Heap.empty : Heap := ⟨0, fun _ => none, []⟩
+def Heap.empty : Heap := ⟨0, fun _ => none, [], []⟩
 
 def Heap.writeGlobal (heap : Heap) (name : String) (value : Value) : Heap :=
   { heap with globalWrites := (name, value) :: heap.globalWrites }

@@ -28,7 +28,7 @@ private def lengthRun (space : Namespace) (right : Source.Expr)
   match Run.compile (lengthSource right) with
   | .error _ => false
   | .ok compiled =>
-    let heap : Core.Closure.Heap := ⟨1, fun address => if address = 0 then some (.int 23) else none, []⟩
+    let heap : Core.Closure.Heap := ⟨1, fun address => if address = 0 then some (.int 23) else none, [], []⟩
     let result := run space compiled heap
     let before := space.bindGlobal "before" (.int 7)
     let expected := if completion.isOk then before.bindGlobal "after" (.int 9) else before
@@ -310,7 +310,7 @@ private def normalTryEvidence : Bool := Id.run do
       [.assign "copied" (.name "phase"), .assign "stopped" (.name "missing")],
     .assign "unreachedTail" (.integer 11)]⟩
   let .ok compiled := Run.compile source | return false
-  let heap : Core.Closure.Heap := ⟨1, fun x => if x = 0 then some (.int 23) else none, []⟩
+  let heap : Core.Closure.Heap := ⟨1, fun x => if x = 0 then some (.int 23) else none, [], []⟩
   let lists : Core.Module.ListHeap := ⟨#[[.int 31]]⟩
   let result := run .empty compiled heap (lists := lists)
   let start := { Run.seed .empty heap with lists }
@@ -333,7 +333,7 @@ private def exceptionalCleanupEvidence : Bool := Id.run do
     [.assign "body" (.integer 7), .assign "afterFailure" (.name "bodyMissing")]
     [] [] [.assign "copied" (.name "body")]
   let .ok compiled := Run.compile ⟨[statement, .assign "tail" (.integer 9)]⟩ | return false
-  let heap : Core.Closure.Heap := ⟨1, fun slot => if slot = 0 then some (.int 23) else none, []⟩
+  let heap : Core.Closure.Heap := ⟨1, fun slot => if slot = 0 then some (.int 23) else none, [], []⟩
   let lists : Core.Module.ListHeap := ⟨#[[.int 31]]⟩
   let (events, state) := Run.runPrefix compiled.table 10
     (.ready { Run.seed .empty heap with lists } compiled.instructions)
@@ -640,7 +640,7 @@ private def execGlobalsEvidence (placement : SeedPlacement) : Bool := Id.run do
 
 open Core.Closure in
 #guard match Executor.invokeStockExec .ordinary
-    ⟨1, fun _ => some (.dictionaryData [(.text (Core.Text.ofString "__builtins__"), .none)]), []⟩
+    ⟨1, fun _ => some (.dictionaryData [(.text (Core.Text.ofString "__builtins__"), .none)]), [], []⟩
     some [.text (Core.Text.ofString "x = 1\n  pass"), .dictionary ⟨0⟩] with
   | .error .unsupportedPreparedCall reached =>
     reached.dictionaryEntries? ⟨0⟩ == some [(.text (Core.Text.ofString "__builtins__"), .none)]
