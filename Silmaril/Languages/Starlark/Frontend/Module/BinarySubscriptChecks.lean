@@ -196,7 +196,7 @@ out = mark(1, b"abc")[mark(2, None):mark(3, None):mark(4, -1)] == b"cba"
   ⟨⟨"slice_write", r#"item = b"abc"
 item[0] = b"a"
 "#,
-    "shared", none, none, "bytes value does not support item assignment", none⟩, some (.assignmentTarget), none⟩,
+    "shared", none, none, "bytes value does not support item assignment", none⟩, some (.bytesAssignmentTarget), none⟩,
   ⟨⟨"str_51", r#"hello = bytes("hello, 世界")
 out = str(hello[:-1])
 "#,

@@ -51,14 +51,14 @@ theorem assignIndex_refines (program : Functions.Program) (host : Modules.Catalo
       Modules.afterCode (Outcome.resume
         (Outcome.resume (run rhs state) (fun value afterRhs =>
           Outcome.resume (run receiver afterRhs) (fun target afterReceiver =>
-            Outcome.resume (run subscript afterReceiver) (fun key => Lists.writeIndex target key value))))
+            Outcome.resume (run subscript afterReceiver) (fun key => Lists.writePlainIndex target key value))))
         (fun _ reached => .ok .next reached)) := by
     simp only [Modules.runCommand, Modules.TopCode.body, Functions.run]
     rw [Functions.denoteBody]
     change Modules.afterCode (Outcome.resume (run rhs state) (fun value afterRhs =>
       Outcome.resume (run receiver afterRhs) fun target afterReceiver =>
         Outcome.resume (run subscript afterReceiver) fun key reached =>
-          Outcome.resume (Lists.writeIndex target key value reached) fun _ next => .ok .next next)) = _
+          Outcome.resume (Lists.writePlainIndex target key value reached) fun _ next => .ok .next next)) = _
     cases run rhs state with
     | error => rfl
     | ok value afterRhs =>
