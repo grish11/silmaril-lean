@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Python.Core.Closure.Executor.Defs
+public import Silmaril.Languages.Python.Core.Closure.Executor.KeywordCollector.Defs
 
 /-! # Ordered empty-base class headers and retained `__prepare__`
 
@@ -61,17 +61,14 @@ def bindHeader (table : CodeTable) (heap : Heap) (reached : List (String × Valu
   if hook.keywordCollector.isNone && !forwarded.isEmpty then throw .unsupportedClass
   if let some (duplicate, _) := forwarded.find? (fun entry => hook.keywordFormals.contains entry.1) then
     throw (.defined (Class.typeError s!"{cls.name}.__prepare__() got multiple values for argument '{duplicate}'"))
-  let entries ← forwarded.mapM fun (name, value) => do
-    let some atom := value.tupleElement? | throw .unsupportedClass
-    return (Class.Prepared.key name, atom)
+  let some entries := KeywordCollector.entries? forwarded | throw .unsupportedClass
   return ⟨cls, hook, entries⟩
 
 def buildInvocationWith {H : Type} (ops : Preparation H) (heap : H) (name : String) (binding : Binding) :
     EStateM.Result Failure H Invocation :=
   let positional := [Value.text (Core.Text.ofString name), .tuple []]
   if binding.hook.keywordCollector.isSome then
-    let object : Object := ⟨(ops.project heap).next⟩
-    let after := ops.allocate heap (.dictionaryData binding.forwarded)
+    let (object, after) := KeywordCollector.allocateWith ops heap binding.forwarded
     .ok ⟨binding, name, positional ++ [.dictionary object]⟩ after
   else .ok ⟨binding, name, positional⟩ heap
 

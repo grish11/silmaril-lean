@@ -195,6 +195,8 @@ inductive Instruction (scope : Scope) where
   | bindIdentityGenerator (name stop : String)
   | assertIdentityList (plan : Core.Closure.Executor.IdentityList.Assertion)
   | callIdentityList (plan : Core.Closure.Executor.IdentityList.EqualityCall)
+  | callKeywordCollector (consumer : KeywordCollector.Consumer) (fn : TopFunction)
+      (inputs : List (String × Core.Module.Dictionary.Argument))
   | bindDictionary (name : String) (display : List Core.Module.Dictionary.Entry)
   | bindComputedDictionary (name : String) (items : List Argument)
   | readDictionary (name : String) (test : Core.Module.Dictionary.Get)
@@ -555,6 +557,17 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .callIdentityList plan :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.callIdentityList plan :: instructions, blocks)
+  | .callKeywordCollector plan :: rest => do
+    let layout := frameLayout plan.child.scope
+    if captures : layout.captures = 0 then
+      let nested := Compile.Closure.Link.linkBody (next + 1) tree plan.body
+      let definition : Core.Closure.Dispatch.Definition Compile.Closure.Link.Code layout :=
+        { parameters := plan.parameters, body := nested.code }
+      let root : Compile.Closure.Link.Block := ⟨plan.child.scope.context.path, ⟨layout, definition⟩⟩
+      let (instructions, blocks) ← lowerInstructions tree (next + 1 + nested.children.length) rest manifest
+      return (.callKeywordCollector plan.consumer ⟨⟨next, layout⟩, captures⟩ plan.inputs :: instructions,
+        root :: (nested.children ++ blocks))
+    else throw (.incomingCaptures plan.child.scope.context.path)
   | .bindText name _ value :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.bindText name value :: instructions, blocks)
@@ -1850,6 +1863,62 @@ def runIdentityListCall (table : CodeTable) (session : Session) (plan : Identity
     readHeap .ordinary fun heap => IdentityList.EqualityCall.invoke heap callee left right
   run session.heap
 
+open Core.Closure.Executor in
+/-- After the consumer lookup (if any), resolve the exact linked lambda
+before reading its keyword actuals. Feed the checked fresh dictionary to
+the existing single-slot frame binder. -/
+def prepareKeywordCollector (table : CodeTable) (session : Session) (fn : TopFunction)
+    (inputs : List (String × Core.Module.Dictionary.Argument))
+    (read : Heap → String → Except Core.Closure.Failure Value) :
+    EStateM.Result Core.Closure.Failure Heap Invocation :=
+  let valid := match Core.Closure.Dispatch.resolve table fn.ref with
+    | .ok row =>
+      !row.collectPositionals && row.savedPositionals.isNone &&
+        (match row.parameters.slots, row.body with
+         | [.local parameter], .ret (.read (.local result)) => parameter == result
+         | _, _ => false)
+    | .error _ => false
+  if valid then
+    match Core.Closure.Executor.KeywordCollector.prepareWith .ordinary read inputs session.heap with
+    | .error error reached => .error error reached
+    | .ok object reached =>
+      .ok ({ session with heap := reached }.prepareCall .discard (.literal fn.value)
+        [.literal (.dictionary object)]) reached
+  else .error .unsupportedPreparedCall session.heap
+
+open Core.Closure.Executor in
+def runKeywordCollector {scope : Scope} (table : CodeTable) (session : Session)
+    (consumer : KeywordCollector.Consumer) (fn : TopFunction)
+    (inputs : List (String × Core.Module.Dictionary.Argument)) (rest : List (Instruction scope)) :
+    List Event × State scope := Id.run do
+  let read := fun name => (session.globals name).elim (.error (.defined (.nameError name))) Except.ok
+  let outer : Except Core.Closure.Failure (Option Value) := match consumer with
+    | .bind _ => .ok none
+    | .call name _ => (read name).map some
+  let saved ← match outer with
+    | .ok value => pure value
+    | .error error => return ([], .finished session (operandFailure error))
+  match prepareKeywordCollector table session fn inputs (fun _ => read) with
+  | .error error heap => return ([], .finished { session with heap } (operandFailure error))
+  | .ok invocation _ =>
+    let (events, reached) := invocation.runPrefix table 8
+    match reached.state with
+    | .finished heap (.ok value@(.dictionary _)) =>
+      let residual := { session with heap }
+      match consumer, saved with
+      | .bind name, none => return (events, .ready (residual.bindGlobal name value) rest)
+      | .call _ display, some target =>
+        let (expected, after) := heap.materializeDictionary display
+        let final := { session with heap := after }
+        match IdentityList.EqualityCall.invoke after target value (.dictionary expected) with
+        | .ok _ => return (events, .ready final rest)
+        | .error error => return (events, .finished final (operandFailure error))
+      | _, _ => return (events, .finished residual (operandFailure .unsupportedPreparedCall))
+    | .finished heap (.error error) => return (events, .finished { session with heap } (.raised error))
+    | .faulted heap _ fault => return (events, .finished { session with heap } (.executorFault fault))
+    | .finished heap (.ok _) | .running heap .. | .delivering heap .. | .receiving heap .. =>
+      return (events, .finished { session with heap } (operandFailure .unsupportedPreparedCall))
+
 def advance {scope : Scope} (table : CodeTable) : State scope → List Event × State scope
   | .finished session completion => ([], .finished session completion)
   | .ready session [] => ([], .finished session .normal)
@@ -1897,6 +1966,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       | .ok _ heap => .ready (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) rest
       | .error failure heap => .finished
         (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) (operandFailure failure))
+    | .callKeywordCollector consumer fn inputs => runKeywordCollector table session consumer fn inputs rest
     | .bindText name value => ([], .ready (session.bindGlobal name (.text value)) rest)
     | .bindDictionary name display => ([], .ready (bindDictionary session name display) rest)
     | .textAssertion plan => ([], .calling (prepareTextAssertion session plan) rest)

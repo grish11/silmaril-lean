@@ -113,6 +113,15 @@ theorem advanceFinite_callIdentityList {scope : Source.Scope} (rows : Core.Closu
     advanceFinite rows (.ready session (.callIdentityList plan :: tail)) =
       advance rows.project (.ready session (.callIdentityList plan :: tail)) := rfl
 
+/-- The finite runner preserves all entry events and the reached module
+state, including the keyword dictionary's identity. -/
+theorem advanceFinite_callKeywordCollector {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
+    (session : Core.Module.Functions.Session) (consumer : KeywordCollector.Consumer)
+    (fn : Core.Module.Functions.TopFunction) (inputs : List (String × Core.Module.Dictionary.Argument))
+    (tail : List (Instruction scope)) :
+    advanceFinite rows (.ready session (.callKeywordCollector consumer fn inputs :: tail)) =
+      advance rows.project (.ready session (.callKeywordCollector consumer fn inputs :: tail)) := rfl
+
 /-- The reached binding step is shared by Ordinary and Finite. -/
 theorem advanceFinite_residual {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     (session : Core.Module.Functions.Session) (plan : StarredResidual.Plan) (tail : List (Instruction scope)) :

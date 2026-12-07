@@ -3305,6 +3305,49 @@ def observeIdentityListCall (space : Namespace) (context : CallContext)
       return (acceptObservation .discard name ⟨observeNativeValue result, none⟩ reached, reached)
     | _, _ => return (⟨result.mapError fault |>.map (fun _ => none), [], none⟩, reached)
 
+/-- The outer lookup owns the captured namespace and precedes even
+construction of the lambda. The inner call is observed only after actual
+preparation and the checked executor run. -/
+def observeKeywordCollector (space : Namespace) (context : CallContext)
+    (consumer : KeywordCollector.Consumer) (fn : Core.Module.Functions.TopFunction)
+    (inputs : List (String × Core.Module.Dictionary.Argument)) : Effect × Heap := Id.run do
+  let live := applyGlobalWrites space context.heap
+  let saved ← match consumer with
+    | .bind _ => pure none
+    | .call name _ =>
+      match readIndexedReceiver live context name with
+      | .error failure => return (⟨.error failure, [], none⟩, context.heap)
+      | .ok outer => pure (some outer)
+  let session := { callbackSession live context.heap with globals := generatorGlobals live context }
+  let fault : Core.Closure.Failure → ModuleFailure
+    | .defined error => .ofCall (callbackError live error)
+    | _ => .unsupported
+  match prepareKeywordCollector context.table session fn inputs
+      (fun heap name => readRangeArgument space { context with heap } name) with
+  | .error error heap => return (⟨.error (fault error), [], none⟩, heap)
+  | .ok invocation _ =>
+    let reached := (invocation.runPrefix context.table context.fuel).2.state
+    let (value, calls, heap) := argumentObservation "<lambda>" (match context.frameBuiltins with
+      | none => observeDirectCall live reached
+      | some object => observeDirectCallWith (capturedCallbackError live object) reached)
+    let object ← match value with
+      | .ok (.dictionary object) => pure object
+      | .ok _ => return (⟨.error .unsupported, calls, none⟩, heap)
+      | .error error => return (⟨.error error, calls, none⟩, heap)
+    match consumer, saved with
+    | .bind name, none => return (⟨.ok (some (name, .dictionary object)), calls, none⟩, heap)
+    | .call name display, some target =>
+      let (expected, after) := heap.materializeDictionary display
+      let some selected := ordinaryValue? target | return (⟨.error .unsupported, calls, none⟩, after)
+      let checked := Core.Closure.Executor.IdentityList.EqualityCall.invoke after selected
+        (.dictionary object) (.dictionary expected)
+      match selected, checked with
+      | .assertEqualHelper, .ok _ | .assertEqualHelper, .error (.defined _) =>
+        let effect := acceptObservation .discard name ⟨observeNativeValue checked, none⟩ after
+        return ({ effect with calls := calls ++ effect.calls }, after)
+      | _, _ => return (⟨checked.mapError fault |>.map (fun _ => none), calls, none⟩, after)
+    | _, _ => return (⟨.error .unsupported, calls, none⟩, heap)
+
 def observeListIdentityGuard {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (guard : ListIdentity.Guard scope) : Effect × Heap :=
   match collectorSession? space context with
@@ -3763,6 +3806,8 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .bindIdentityGenerator name stop => observeIdentityGeneratorBinding space context name stop
   | .assertIdentityList plan => finishGlobalWrites space (observeIdentityListAssertion space context plan)
   | .callIdentityList plan => finishGlobalWrites space (observeIdentityListCall space context plan)
+  | .callKeywordCollector consumer fn inputs =>
+    finishGlobalWrites space (observeKeywordCollector space context consumer fn inputs)
   | .bindText name value => (⟨.ok (some (name, .text value)), [], none⟩, context.heap)
   | .bindDictionary name display =>
     let (object, heap) := context.heap.materializeDictionary display
