@@ -45,7 +45,8 @@ theorem lowerCall_apply {signature : ExternalSignature} (agree : input.AgreesApp
     | some body =>
       simp only [hc] at h
       have hc' := callee_some agree hc
-      unfold FairApplyInput.lowerCall
+      simp only [FairApplyInput.callee, FairApplyInput.calls, agree.1] at hc'
+      simp only [FairApplyInput.lowerCall, FairApplyInput.calls, CallScope.lowerCall]
       simp only [List.all_cons, List.all_nil, isActual_isState hact, Bool.and_true, ite_true, hc',
         List.length_cons, List.length_nil, Nat.zero_add, Input.lowerArguments, List.mapM_cons,
         List.mapM_nil, agree.1]
@@ -74,11 +75,12 @@ theorem denoteCall_apply {V : Type u} {ops : DataOperations V} {B : Booleans V} 
     | some body =>
       simp only [hc] at hcall
       have hc' := callee_some agree hc
-      unfold FairApplyInput.denoteCall FairApplyInput.denoteCallWith
+      simp only [FairApplyInput.callee, FairApplyInput.calls, agree.1] at hc'
+      simp only [FairApplyInput.denoteCall, FairApplyInput.calls, CallScope.denoteCall]
       simp only [List.all_cons, List.all_nil, isActual_isState hact, Bool.and_true, ite_true,
         Input.denoteArguments, List.mapM_cons, List.mapM_nil, agree.1, hv]
-      simp only [Option.pure_def, Option.bind_eq_bind, Option.bind_some, hc', List.length_cons,
-        List.length_nil, Nat.zero_add, ite_true]
+      simp only [Option.pure_def, Option.bind_eq_bind, Option.bind_some, CallScope.denoteCallWith, hc',
+        List.length_cons, List.length_nil, Nat.zero_add, ite_true]
       cases hs : Shape.ofSurface body.body with
       | none => simp [hs] at hcall
       | some shape =>
@@ -101,7 +103,8 @@ theorem checkAction_apply {signature : ExternalSignature} (agree : input.AgreesA
       simp only [FairCallsInput.checkAction] at h
       split at h
       · rename_i lowered hl
-        simp [FairAction.toApply, FairApplyInput.checkAction, lowerCall_apply agree hl, h]
+        have hl' : apply.calls.lowerCall callee [(argument, actual)] = some lowered := lowerCall_apply agree hl
+        simp [FairAction.toApply, FairApplyInput.checkAction, CallScope.checkCall, hl', h]
       · cases h
     | _ => simp [FairCallsInput.checkAction] at h
 
@@ -396,8 +399,7 @@ theorem callee_apply {input : FairCallsInput} {apply : FairApplyInput} (hspec : 
     split at h
     · rename_i hhome
       cases h
-      unfold FairApplyInput.callee
-      rw [hlookup _ _ _ hlook, hspec]
+      simp only [FairApplyInput.callee, FairApplyInput.calls, CallScope.callee, hlookup _ _ _ hlook, hspec]
       simp only [hhome, and_self, ite_true]
     · cases h
 

@@ -37,6 +37,13 @@ only when the resolver resolved it to that parameter, so the instantiation is
 simultaneous and capture-free: actuals are never re-read in the callee's
 scope.
 
+**The call scope.** `CallScope` packages what a call reads: the caller's
+resolved input and the recorded callees. `lowerCall`, `checkCall`,
+`denoteCallWith` and `denoteCall` are defined once on it; the
+`FairApplyInput` functions of the same names are those of
+`FairApplyInput.calls`, and `SpecApply` uses the same scope for direct calls
+in `Init` and `Next` bodies.
+
 **One clause checker.** `FairApplyInput.certifiesClause` checks one compiled
 clause: the kind, the action (`checkAction`) and the subscript. The infix walk
 (`certifiesRev`) and the bulleted walk (`certifiesItems`) both use it.
@@ -229,15 +236,35 @@ definition's reference table: the context of a named action. -/
 def FairApplyInput.actions (input : FairApplyInput) : SpecInput :=
   { input.safety with spec := input.spec }
 
+/-! ## Calls -/
+
+/-- The context of a first-order call: the caller's resolved input, whose
+reference table reads the actuals and every callee body, and the recorded
+first-order definitions of its module (`moduleCallees`). The fairness clauses
+of this module and the direct calls of `SpecApply` both apply calls in a
+`CallScope`. -/
+structure CallScope where
+  caller : Input
+  callees : List (BindingId × Site × Nat × Surface.Expr)
+  deriving Repr
+
+/-- The resolved input of a recorded callee of the caller's module, read with
+the caller's reference table, and its number of parameters. -/
+def CallScope.callee (scope : CallScope) (id : BindingId) : Option (Input × Nat) :=
+  match scope.callees.lookup id with
+  | none => none
+  | some (home, arity, body) =>
+    if id = .declared home ∧ home.moduleId = scope.caller.home.moduleId then
+      some ({ scope.caller with home, body }, arity)
+    else none
+
+/-- The call scope of the selected definition. -/
+def FairApplyInput.calls (input : FairApplyInput) : CallScope := ⟨input.spec, input.callees⟩
+
 /-- The resolved input of a recorded callee of the selected module, read with
 the selected definition's reference table, and its number of parameters. -/
 def FairApplyInput.callee (input : FairApplyInput) (id : BindingId) : Option (Input × Nat) :=
-  match input.callees.lookup id with
-  | none => none
-  | some (home, arity, body) =>
-    if id = .declared home ∧ home.moduleId = input.spec.home.moduleId then
-      some ({ input.spec with home, body }, arity)
-    else none
+  input.calls.callee id
 
 /-! ## The certificate -/
 
@@ -252,30 +279,39 @@ def Input.lowerArguments (input : Input) (arguments : List (Site × Shape)) : Op
 /-- The lowering of a call, restated: every actual state-level, exactly as
 many actuals as the callee has parameters, each actual lowered at its site,
 then the callee's body at its home with all parameters bound at once. -/
-def FairApplyInput.lowerCall (input : FairApplyInput) (callee : BindingId) (arguments : List (Site × Shape)) :
+def CallScope.lowerCall (scope : CallScope) (callee : BindingId) (arguments : List (Site × Shape)) :
     Option (Term signature) :=
   if arguments.all (·.2.isState) then
-    match input.callee callee with
+    match scope.callee callee with
     | none => none
     | some (body, arity) =>
       if arguments.length = arity then
-        match input.spec.lowerArguments arguments, Shape.ofSurface body.body with
+        match scope.caller.lowerArguments arguments, Shape.ofSurface body.body with
         | some terms, some shape => body.lower (bindParameters body.home 0 terms) (body.home.child .body) shape
         | _, _ => none
       else none
   else none
 
+/-- A compiled predicate is a call: one data term that is exactly `lowerCall`. -/
+def CallScope.checkCall (scope : CallScope) (callee : BindingId) (arguments : List (Site × Shape)) :
+    DataElab.Temporal.Predicate signature → Bool
+  | .data e =>
+    match scope.lowerCall callee arguments with
+    | some lowered => Term.sameCore lowered e.term
+    | none => false
+  | _ => false
+
+/-- `CallScope.lowerCall` in the selected definition's call scope. -/
+def FairApplyInput.lowerCall (input : FairApplyInput) (callee : BindingId) (arguments : List (Site × Shape)) :
+    Option (Term signature) :=
+  input.calls.lowerCall callee arguments
+
 /-- Check a compiled fairness action against a resolved action: a named action
-as `SpecInput.checkDefinition` checks it, a call as one data term that is
-exactly `lowerCall`. -/
+as `SpecInput.checkDefinition` checks it, a call as `CallScope.checkCall`. -/
 def FairApplyInput.checkAction (input : FairApplyInput) :
     FairApplyAction → DataElab.Temporal.Predicate signature → Bool
   | .named id, p => input.actions.checkDefinition input.actions.fuel id p
-  | .call callee arguments, .data e =>
-    match input.lowerCall callee arguments with
-    | some lowered => Term.sameCore lowered e.term
-    | none => false
-  | .call .., _ => false
+  | .call callee arguments, p => input.calls.checkCall callee arguments p
 
 /-- The clause checker shared by the infix and bulleted walks. -/
 def FairApplyInput.certifiesClause (input : FairApplyInput) (clause : FairApplyClause)
@@ -331,9 +367,9 @@ noncomputable def Input.denoteArguments (input : Input) (arguments : List (Site 
 /-- The callee's body, denoted with its parameters bound to `actuals`, all at
 once. This reads the callee and the actuals' meanings only; it is `none`
 unless there is exactly one meaning per parameter. -/
-noncomputable def FairApplyInput.denoteCallWith (input : FairApplyInput) (callee : BindingId)
+noncomputable def CallScope.denoteCallWith (scope : CallScope) (callee : BindingId)
     (actuals : List (Meaning V)) : Option (Meaning V) :=
-  match input.callee callee with
+  match scope.callee callee with
   | none => none
   | some (body, arity) =>
     if actuals.length = arity then
@@ -344,11 +380,21 @@ noncomputable def FairApplyInput.denoteCallWith (input : FairApplyInput) (callee
 
 /-- The reference meaning of a call: the state-level actuals denoted at their
 sites in the caller's scope, passed to `denoteCallWith`. -/
-noncomputable def FairApplyInput.denoteCall (input : FairApplyInput) (callee : BindingId)
+noncomputable def CallScope.denoteCall (scope : CallScope) (callee : BindingId)
     (arguments : List (Site × Shape)) : Option (Meaning V) :=
   if arguments.all (·.2.isState) then
-    (input.spec.denoteArguments ops B rigid arguments).bind (input.denoteCallWith ops B rigid callee)
+    (scope.caller.denoteArguments ops B rigid arguments).bind (scope.denoteCallWith ops B rigid callee)
   else none
+
+/-- `CallScope.denoteCallWith` in the selected definition's call scope. -/
+noncomputable def FairApplyInput.denoteCallWith (input : FairApplyInput) (callee : BindingId)
+    (actuals : List (Meaning V)) : Option (Meaning V) :=
+  input.calls.denoteCallWith ops B rigid callee actuals
+
+/-- `CallScope.denoteCall` in the selected definition's call scope. -/
+noncomputable def FairApplyInput.denoteCall (input : FairApplyInput) (callee : BindingId)
+    (arguments : List (Site × Shape)) : Option (Meaning V) :=
+  input.calls.denoteCall ops B rigid callee arguments
 
 /-- The reference meaning of a clause's action. -/
 noncomputable def FairApplyInput.denoteAction (input : FairApplyInput) : FairApplyAction → Option (Meaning V)

@@ -232,38 +232,60 @@ theorem denote_state {ops : DataOperations V} {B : Booleans V} (input : Input) :
 /-- A lowered call evaluates to the reference meaning of the call: each
 actual's term evaluates to its meaning, so the call environments agree
 (`agrees_bindParameters`), and `Input.lower_denote` applies to the callee body. -/
-theorem lowerCall_denote {input : FairApplyInput} {callee : BindingId} {arguments : List (Site × Shape)}
-    {term : Term signature} (h : input.lowerCall callee arguments = some term) :
-    ∃ meaning, input.denoteCall I.data I.booleans rigid callee arguments = some meaning ∧
+theorem scope_lowerCall_denote {scope : CallScope} {callee : BindingId} {arguments : List (Site × Shape)}
+    {term : Term signature} (h : scope.lowerCall callee arguments = some term) :
+    ∃ meaning, scope.denoteCall I.data I.booleans rigid callee arguments = some meaning ∧
       Evaluates I.data I.booleans I.external rigid term meaning := by
-  unfold FairApplyInput.lowerCall at h
+  unfold CallScope.lowerCall at h
   split at h
   · rename_i hall
-    cases hc : input.callee callee with
+    cases hc : scope.callee callee with
     | none => simp [hc] at h
     | some entry =>
       obtain ⟨body, arity⟩ := entry
       simp only [hc] at h
       split at h
       · rename_i hlen
-        cases ha : input.spec.lowerArguments (signature := signature) arguments with
+        cases ha : scope.caller.lowerArguments (signature := signature) arguments with
         | none => simp [ha] at h
         | some terms =>
           cases hs : Shape.ofSurface body.body with
           | none => simp [ha, hs] at h
           | some shape =>
             simp only [ha, hs] at h
-            obtain ⟨values, hvalues, evs⟩ := lowerArguments_denote I rigid input.spec arguments ha
+            obtain ⟨values, hvalues, evs⟩ := lowerArguments_denote I rigid scope.caller arguments ha
             have hlength : values.length = arity := by
               rw [← hlen]
               exact mapM_length (f := fun (argument : Site × Shape) =>
-                input.spec.denote I.data I.booleans rigid [] argument.1 argument.2) hvalues
+                scope.caller.denote I.data I.booleans rigid [] argument.1 argument.2) hvalues
             obtain ⟨m, hdm, evm⟩ := Input.lower_denote I.data I.booleans I.external rigid body shape
               (agrees_bindParameters I rigid body.home 0 evs) h
             refine ⟨m, ?_, evm⟩
-            simp [FairApplyInput.denoteCall, hall, hvalues, FairApplyInput.denoteCallWith, hc, hlength, hs, hdm]
+            simp [CallScope.denoteCall, hall, hvalues, CallScope.denoteCallWith, hc, hlength, hs, hdm]
       · cases h
   · cases h
+
+theorem lowerCall_denote {input : FairApplyInput} {callee : BindingId} {arguments : List (Site × Shape)}
+    {term : Term signature} (h : input.lowerCall callee arguments = some term) :
+    ∃ meaning, input.denoteCall I.data I.booleans rigid callee arguments = some meaning ∧
+      Evaluates I.data I.booleans I.external rigid term meaning :=
+  scope_lowerCall_denote I rigid h
+
+/-- A checked call evaluates to the reference meaning of the call. -/
+theorem checkCall_denote (scope : CallScope) {callee : BindingId} {arguments : List (Site × Shape)}
+    {p : DataElab.Temporal.Predicate signature} (h : scope.checkCall callee arguments p = true) :
+    ∃ meaning, scope.denoteCall I.data I.booleans rigid callee arguments = some meaning ∧
+      PredicateEvaluates I rigid p meaning := by
+  cases p with
+  | data e =>
+    simp only [CallScope.checkCall] at h
+    split at h
+    · rename_i lowered hl
+      rw [Term.sameCore_eq h] at hl
+      obtain ⟨m, hm, ev⟩ := scope_lowerCall_denote I rigid hl
+      exact ⟨m, hm, fun current next witnesses => ev current next witnesses⟩
+    · cases h
+  | _ => simp [CallScope.checkCall] at h
 
 theorem checkAction_denote (input : FairApplyInput) (action : FairApplyAction)
     {p : DataElab.Temporal.Predicate signature} (h : input.checkAction action p = true) :
@@ -271,36 +293,33 @@ theorem checkAction_denote (input : FairApplyInput) (action : FairApplyAction)
       PredicateEvaluates I rigid p meaning := by
   cases action with
   | named id => exact SpecInput.checkDefinition_denote I rigid input.actions _ _ h
-  | call callee arguments =>
-    cases p with
-    | data e =>
-      simp only [FairApplyInput.checkAction] at h
-      split at h
-      · rename_i lowered hl
-        rw [Term.sameCore_eq h] at hl
-        obtain ⟨m, hm, ev⟩ := lowerCall_denote I rigid hl
-        exact ⟨m, hm, fun current next witnesses => ev current next witnesses⟩
-      · cases h
-    | _ => simp [FairApplyInput.checkAction] at h
+  | call callee arguments => exact checkCall_denote I rigid input.calls h
 
-theorem denoteCall_eq_some {ops : DataOperations V} {B : Booleans V} {input : FairApplyInput}
+theorem scope_denoteCall_eq_some {ops : DataOperations V} {B : Booleans V} {scope : CallScope}
     {callee : BindingId} {arguments : List (Site × Shape)} {meaning : Meaning V} :
-    input.denoteCall ops B rigid callee arguments = some meaning ↔
-      arguments.all (·.2.isState) = true ∧ ∃ values, input.spec.denoteArguments ops B rigid arguments = some values ∧
-        input.denoteCallWith ops B rigid callee values = some meaning := by
-  unfold FairApplyInput.denoteCall
+    scope.denoteCall ops B rigid callee arguments = some meaning ↔
+      arguments.all (·.2.isState) = true ∧ ∃ values, scope.caller.denoteArguments ops B rigid arguments = some values ∧
+        scope.denoteCallWith ops B rigid callee values = some meaning := by
+  unfold CallScope.denoteCall
   split
   · rename_i hall
     simp [hall, Option.bind_eq_some_iff]
   · rename_i hall
     simp [hall]
 
-theorem denoteCallWith_eq_some {ops : DataOperations V} {B : Booleans V} {input : FairApplyInput}
+theorem denoteCall_eq_some {ops : DataOperations V} {B : Booleans V} {input : FairApplyInput}
+    {callee : BindingId} {arguments : List (Site × Shape)} {meaning : Meaning V} :
+    input.denoteCall ops B rigid callee arguments = some meaning ↔
+      arguments.all (·.2.isState) = true ∧ ∃ values, input.spec.denoteArguments ops B rigid arguments = some values ∧
+        input.denoteCallWith ops B rigid callee values = some meaning :=
+  scope_denoteCall_eq_some rigid
+
+theorem scope_denoteCallWith_eq_some {ops : DataOperations V} {B : Booleans V} {scope : CallScope}
     {callee : BindingId} {values : List (Meaning V)} {meaning : Meaning V} :
-    input.denoteCallWith ops B rigid callee values = some meaning ↔
-      ∃ body shape, input.callee callee = some (body, values.length) ∧ Shape.ofSurface body.body = some shape ∧
+    scope.denoteCallWith ops B rigid callee values = some meaning ↔
+      ∃ body shape, scope.callee callee = some (body, values.length) ∧ Shape.ofSurface body.body = some shape ∧
         body.denote ops B rigid (bindParameters body.home 0 values) (body.home.child .body) shape = some meaning := by
-  unfold FairApplyInput.denoteCallWith
+  unfold CallScope.denoteCallWith
   constructor
   · intro h
     split at h
@@ -315,6 +334,13 @@ theorem denoteCallWith_eq_some {ops : DataOperations V} {B : Booleans V} {input 
       · cases h
   · rintro ⟨body, shape, hc, hs, h⟩
     simp [hc, hs, h]
+
+theorem denoteCallWith_eq_some {ops : DataOperations V} {B : Booleans V} {input : FairApplyInput}
+    {callee : BindingId} {values : List (Meaning V)} {meaning : Meaning V} :
+    input.denoteCallWith ops B rigid callee values = some meaning ↔
+      ∃ body shape, input.callee callee = some (body, values.length) ∧ Shape.ofSurface body.body = some shape ∧
+        body.denote ops B rigid (bindParameters body.home 0 values) (body.home.child .body) shape = some meaning :=
+  scope_denoteCallWith_eq_some rigid
 
 theorem denoteArguments_state {ops : DataOperations V} {B : Booleans V} (input : Input)
     {arguments : List (Site × Shape)} {values : List (Meaning V)} (hall : arguments.all (·.2.isState) = true)
@@ -332,14 +358,14 @@ theorem denoteArguments_state {ops : DataOperations V} {B : Booleans V} (input :
 
 /-- The actuals of a call are state functions: the call means the callee's body
 with each parameter bound to the current value of its actual. -/
-theorem denoteCall_state {ops : DataOperations V} {B : Booleans V} {input : FairApplyInput}
+theorem scope_denoteCall_state {ops : DataOperations V} {B : Booleans V} {scope : CallScope}
     {callee : BindingId} {arguments : List (Site × Shape)} {meaning : Meaning V}
-    (h : input.denoteCall ops B rigid callee arguments = some meaning) :
+    (h : scope.denoteCall ops B rigid callee arguments = some meaning) :
     ∃ functions : List ((BindingId → V) → V),
-      input.spec.denoteArguments ops B rigid arguments = some (functions.map fun f current _ => f current) ∧
-      input.denoteCallWith ops B rigid callee (functions.map fun f current _ => f current) = some meaning := by
-  obtain ⟨hall, values, hv, hc⟩ := (denoteCall_eq_some rigid).mp h
-  have state := denoteArguments_state rigid input.spec hall hv
+      scope.caller.denoteArguments ops B rigid arguments = some (functions.map fun f current _ => f current) ∧
+      scope.denoteCallWith ops B rigid callee (functions.map fun f current _ => f current) = some meaning := by
+  obtain ⟨hall, values, hv, hc⟩ := (scope_denoteCall_eq_some rigid).mp h
+  have state := denoteArguments_state rigid scope.caller hall hv
   have heq : (values.map fun (m : Meaning V) => fun current => m current current).map
       (fun f current (_ : BindingId → V) => f current) = values := by
     rw [List.map_map]
@@ -349,6 +375,14 @@ theorem denoteCall_state {ops : DataOperations V} {B : Booleans V} {input : Fair
     funext current next
     exact state m mem current current next
   exact ⟨values.map fun m current => m current current, by rw [heq]; exact hv, by rw [heq]; exact hc⟩
+
+theorem denoteCall_state {ops : DataOperations V} {B : Booleans V} {input : FairApplyInput}
+    {callee : BindingId} {arguments : List (Site × Shape)} {meaning : Meaning V}
+    (h : input.denoteCall ops B rigid callee arguments = some meaning) :
+    ∃ functions : List ((BindingId → V) → V),
+      input.spec.denoteArguments ops B rigid arguments = some (functions.map fun f current _ => f current) ∧
+      input.denoteCallWith ops B rigid callee (functions.map fun f current _ => f current) = some meaning :=
+  scope_denoteCall_state rigid h
 
 /-! ## One clause -/
 
