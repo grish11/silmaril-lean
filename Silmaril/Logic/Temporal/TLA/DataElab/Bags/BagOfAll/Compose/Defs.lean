@@ -32,8 +32,9 @@ a bound variable fails with `boundOperand`. `Composite.eval` evaluates the
 holes in order with `Value.bagOfAll`, and gives `none` as soon as one operand
 is outside the guarded domain, a bag with a finite domain. This guard is
 strict: a hole in an `IF` branch that is not taken still has to be defined.
-`Composite.evalSelected` guards per branch of the result's outer `IF` chain
-instead: it evaluates a condition, then only the branch it selects. No
+`Composite.evalSelected` tries every hole without failing, then requires only
+the holes read by the conditions of the result's outer `IF` chain and the
+branches they select. No
 off-domain call is replaced by a policy value. -/
 
 namespace Silmaril.Logic.Temporal.TLA.DataElab.Bags.BagOfAll
@@ -248,10 +249,12 @@ noncomputable def Composite.eval (composite : Composite) : Option Value.{u} :=
 
 /-! ### Selected-branch evaluation
 
-`Composite.eval` needs every hole. `Composite.evalSelected` evaluates the
-outer `IF` chain of the result as TLA+ and TLC read it: the condition first,
-then only the branch it selects. Every hole is still extracted and scope
-checked by `compose`; only the guard is per branch. -/
+`Composite.eval` needs every hole. `Composite.evalSelected` first tries every
+hole, in both branches, and leaves the undefined ones unassigned. Then it
+evaluates the result's outer `IF` chain: the condition first, then only the
+branch it selects, which must read assigned holes alone. Every hole is still
+extracted and scope checked by `compose`; only the requirement is per branch.
+No theorem relates this to TLC in general. -/
 
 /-- Assign, in order, every hole whose operand and actual read only assigned
 slots and whose operand is in the guarded domain. Any other hole is left

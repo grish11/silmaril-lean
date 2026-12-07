@@ -316,15 +316,17 @@ example `CopiesIn(1, BagOfAll(F, B))`, `BagCardinality(BagOfAll(F, B))`,
   off-domain call is replaced by a `BagPolicy` value. This guard is strict: a
   call in an `IF` branch that is not taken must still be defined.
 - **Selected-branch semantics.** `Composite.evalSelected` evaluates the same
-  composite with the guard per branch of the result's outer `IF` chain.
-  `assignHoles` assigns, in order, each hole whose operand and actual read
-  only assigned slots and whose operand is in the guarded domain; any other
-  hole, and every later hole that reads it, stays unassigned. `selectBranch`
-  then evaluates an `.ite` by its condition, recursively, which must give a
-  Boolean, and then only the selected branch. Every other subterm, including
-  an `IF` under another operator, has its value only when it reads assigned
-  slots alone. So a hole that only an untaken branch reads may be outside the
-  guarded domain. The selection is unchanged: every hole, in either branch, is
+  composite in two steps. First, `assignHoles` tries every hole, in both
+  branches, in order. It assigns each hole whose operand and actual read only
+  assigned slots and whose operand is in the guarded domain. Any other hole,
+  and every later hole that reads it, stays unassigned, without failing.
+  This step is not lazy. Second, `selectBranch` evaluates the result's outer
+  `IF` chain: it evaluates an `.ite`'s condition, recursively, which must
+  give a Boolean, and then only the selected branch. Every other subterm,
+  including an `IF` under another operator, has its value only when it reads
+  assigned slots alone. So only the condition and the selected branch must
+  read assigned holes, and a hole that only an untaken branch reads may be
+  outside the guarded domain. The selection is unchanged: every hole, in either branch, is
   still extracted and scope checked, so a bound operand in an untaken branch
   still fails with `boundOperand`. Nothing is rewritten.
 - **Agreement and domain.** `Composite.evalSelected_eq_of_eval`: when `eval`
@@ -332,11 +334,15 @@ example `CopiesIn(1, BagOfAll(F, B))`, `BagCardinality(BagOfAll(F, B))`,
   `assignHoles_of_evalHoles` shows that with every hole defined, the same
   slots get the same values, `selectBranch_sound` that every value of
   `selectBranch` is the term's value, and `selectBranch_ite_eval` that an
-  `.ite` with a Boolean condition and defined branches has its value. `evalSelected` is `none` exactly where
-  TLC fails at an `IF`: a condition or selected branch reads an undefined
-  hole, or a condition is not a Boolean. On a non-Boolean condition `eval`
-  instead gives the `Booleans` policy value, so `evalSelected` can be `none`
-  where `eval` is not.
+  `.ite` with a Boolean condition and defined branches has its value. By definition,
+  `evalSelected` is `none` when a condition or selected branch reads an
+  unassigned hole, or when a condition is not a Boolean. On a non-Boolean
+  condition `eval` instead gives the `Booleans` policy value, so
+  `evalSelected` can be `none` where `eval` is not. No theorem relates
+  `evalSelected` to TLC in general. The pinned reference run checks the
+  correspondence only on the fixture: TLC fails on each of the three failure
+  cases, an undefined selected branch, an undefined condition and a
+  non-Boolean condition, and agrees with the values given.
 - **Reference.** TLA+ defines `IF p THEN e1 ELSE e2` as `e1` when `p` is
   `TRUE` and `e2` when `p` is `FALSE`
   ([book §16.1.4, p. 298](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=316)),
@@ -345,9 +351,9 @@ example `CopiesIn(1, BagOfAll(F, B))`, `BagCardinality(BagOfAll(F, B))`,
   ([§6.2, p. 67](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=85)).
   So `IF FALSE THEN BagCardinality(BagOfAll(F, TRUE)) ELSE 0` equals `0`
   whatever that value is, which is what `evalSelected` gives. Where it gives
-  `none`, TLA+ leaves the value unspecified and the Lean side claims nothing.
-  The pinned TLC evaluates the condition, fails on a non-Boolean, and then
-  evaluates only the selected branch
+  `none`, the Lean side claims nothing. By source inspection, the pinned TLC
+  evaluates the condition, fails on a non-Boolean, and then evaluates only
+  the selected branch
   ([`Tool.java`, `OPCODE_ite`](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tlc2/tool/impl/Tool.java#L2382-L2393));
   its `Bags.BagOfAll` override fails on an operand outside the guarded domain.
 - **Laws.** `Hole.value_of_bag`, `Hole.value_of_not_bag` and
@@ -406,7 +412,9 @@ with no hole. `check.py --reference` runs pinned SANY on the fixture and TLC on
 19 assertions: the values above, `\sqsubseteq` and the quantifier, the TLC
 values of the two `boundOperand` cases, and `IfStrict = 0`, `IfSelected = 3`
 and `IfNested = 2`, where TLC skips the untaken branch. TLC rejects the three
-operands outside the guarded domain and the three `evalSelected` failures.
+operands outside the guarded domain. It also rejects `IfUndefined`,
+`IfConditionUndefined` and `IfNonBoolean`, the fixture's three cases where
+`evalSelected` gives `none`, each with its expected message.
 [Source fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Bags/Fixtures/BagOfAllComposeSource.tla) · [Lean equations and audit](../../Silmaril/Logic/Temporal/TLA/DataElab/Bags/BagOfAllComposeTests.lean) · [Pins and oracle](../../scripts/tla-bags/check.py)
 
 ## `SubBag`

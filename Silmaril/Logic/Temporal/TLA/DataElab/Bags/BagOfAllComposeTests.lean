@@ -655,7 +655,7 @@ private theorem sel_constant {w : Nat → Value.{u}} {assigned : List Nat} {b : 
 
 /-- `IF FALSE THEN BagCardinality(BagOfAll(LAMBDA n : n, TRUE)) ELSE 0` is `0`,
 and the nested `IF FALSE THEN ... ELSE IF TRUE THEN 2 ELSE CopiesIn(1, BagOfAll(LAMBDA n : n, 0))`
-is `2`: only the selected branches are evaluated. -/
+is `2`: only the selected branches have to be defined. -/
 private theorem selected_constant :
     ifStrict.evalSelected policy collection invalid valuation = some (.integer 0) ∧
     ifNested.evalSelected policy collection invalid valuation = some (.integer 2) := by
@@ -733,9 +733,10 @@ private theorem selected_branch :
       BagOfAll.evalHoles_cons_of_value policy collection invalid valuation second]
     exact BagOfAll.evalHoles_cons_of_none policy collection invalid valuation third
 
-/-- No value where TLC fails: the selected branch or the condition reads a hole
-outside the guarded domain, or the condition is not a Boolean. There strict
-evaluation gives the `Booleans` policy value. -/
+/-- No value when the selected branch or the condition reads a hole outside the
+guarded domain, or when the condition is not a Boolean. Pinned TLC fails on
+each of these three fixtures. On the non-Boolean condition, strict evaluation
+gives the `Booleans` policy value. -/
 private theorem selected_none :
     ifUndefined.evalSelected policy collection invalid valuation = none ∧
     ifConditionUndefined.evalSelected policy collection invalid valuation = none ∧

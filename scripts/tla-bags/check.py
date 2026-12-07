@@ -246,9 +246,10 @@ def check_bag_of_all_compose(jar, work):
             ("ComposeNonFunction", "NonFunction = 0", "function with a finite domain"),
             ("ComposeZero", "ZeroMember = 0", "a bag"),
             ("ComposeInfinite", "InfiniteBag = 0", "not a function with a finite domain"),
-            # Where `Composite.evalSelected` gives no value: the selected branch or
-            # the condition is outside the guarded domain, or the condition is
-            # not a Boolean.
+            # The fixture's cases where `Composite.evalSelected` gives no value:
+            # the selected branch or the condition is outside the guarded
+            # domain, or the condition is not a Boolean. This checks these
+            # fixtures only, not a general correspondence.
             ("SelectedUndefined", "IfUndefined = 0", "function with a finite domain"),
             ("ConditionUndefined", "IfConditionUndefined = 0", "function with a finite domain"),
             ("ConditionNonBoolean", "IfNonBoolean = 0", "non-boolean expression")):
