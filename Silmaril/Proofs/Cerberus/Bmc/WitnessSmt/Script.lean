@@ -59,6 +59,31 @@ theorem base_iff {n : Nat} {ρ : Model} {w : Choices n} (h : Represents ρ w) (x
 theorem compiled {n : Nat} (x : Fixed n) : CatSmt.compileChecks RC11.program (catInputs x) = .ok (catTerms x) := by
   rfl
 
+theorem body_eval_bool {n : Nat} {ρ : Model} {w : Choices n} (h : Represents ρ w) (x : Fixed n)
+    (t : Term) (ht : t ∈ bodyTerms x) : ∃ b, t.eval (declarations n) ρ = some (.bool b) := by
+  rcases List.mem_append.mp ht with hbase | hcat
+  · rcases List.mem_append.mp hbase with hrest | hclock
+    · rcases List.mem_append.mp hrest with hread | hpair
+      · obtain ⟨r, _, rfl⟩ := List.mem_map.mp hread
+        exact ⟨_, evalRead h x r⟩
+      · obtain ⟨a, _, ha⟩ := List.mem_flatMap.mp hpair
+        obtain ⟨b, _, rfl⟩ := List.mem_map.mp ha
+        exact ⟨_, evalPair h x a b⟩
+    · obtain ⟨a, _, rfl⟩ := List.mem_map.mp hclock
+      exact ⟨_, evalClockCheck h x a⟩
+  · have he := CatSmt.eval_compileChecks (interprets h x) RC11.program
+    rw [compiled x] at he
+    cases hcheck : RC11.program.evalChecks (x.env w) with
+    | error e => simp [hcheck, Except.map] at he
+    | ok bs =>
+      have hv : (catTerms x).map (Term.eval (declarations n) ρ) = bs.map (some ∘ Val.bool) := by
+        simpa [hcheck, Except.map] using he
+      have hm : t.eval (declarations n) ρ ∈ (catTerms x).map (Term.eval (declarations n) ρ) :=
+        List.mem_map.mpr ⟨t, hcat, rfl⟩
+      rw [hv] at hm
+      obtain ⟨b, _, hb⟩ := List.mem_map.mp hm
+      exact ⟨b, hb.symm⟩
+
 theorem holds_iff {n : Nat} {ρ : Model} {w : Choices n} (x : Fixed n)
     (hs : WellTyped n ρ) (hr : Represents ρ w) : (script x).Holds ρ ↔ Passes x w := by
   have hcat := CatSmt.script_holds_iff (interprets hr x) (compiled x)
