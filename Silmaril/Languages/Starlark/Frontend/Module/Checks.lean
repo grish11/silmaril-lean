@@ -88,6 +88,7 @@ private def observe (source : String) : Option Observation :=
   | .ok (.error (.runtime (.unpackArity expected supplied)) _) => some (.unpackArity expected supplied)
   | .ok (.error (.runtime (.unpackTarget (.scalar (.int _)))) _) => some .unpackInteger
   | .ok (.error (.runtime (.builtinType .len (.scalar (.int _)))) _) => some .integerHasNoLength
+  | .ok (.error (.runtime (.namedDuplicateArgument _ name)) _)
   | .ok (.error (.runtime (.multipleArgumentValues name)) _) => some (.multipleValues name)
   | .ok (.error (.runtime (.duplicateKey (.string key))) _) => some (.duplicateKey key)
   | .ok (.error (.runtime (.uninitialized ⟨.global, name⟩)) _) => some (.uninitializedGlobal name)

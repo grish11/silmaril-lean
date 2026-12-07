@@ -234,7 +234,7 @@ private def fails (mode : Mode) (expected : Lists.Error) (lists : List Int) (pac
   | _, _ => false
 
 #guard fails .missing (.missingArguments ["key"]) [31, 32, 17, 11, 74] false
-#guard fails .duplicate (.multipleArgumentValues "required") [31, 32, 17, 11, 74, 85, 86] false
+#guard fails .duplicate (.namedDuplicateArgument "child" "required") [31, 32, 17, 11, 74, 85, 86] false
 #guard fails .operandError (.indexRange 1 1) [31, 32, 17, 11, 74, 85, 0] false
 #guard fails .bodyError (.indexRange 22 1) [31, 32, 17, 11, 74, 44] true
 

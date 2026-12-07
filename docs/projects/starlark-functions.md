@@ -1126,6 +1126,24 @@ correspondence shares normalized elaboration and inherits finite
 declaration descent. Quotation and field leaves remain separate.
 [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean)
 
+### Duplicate arguments of named functions
+
+A linked named `def` retains its defining name in the declaration. Aliasing
+or importing the function does not change that name. After the callee,
+operands and expansions succeed, the existing binder rejects excess
+positional arguments first, then processes keywords in order (explicit
+keywords before `**` entries), then fills defaults and checks for missing
+parameters. A duplicate can hit either an already-bound formal or a repeated
+surplus `**kwargs` key. Its key is matched exactly, not by spelling similarity.
+
+Only a duplicate at this named declaration boundary receives
+`.namedDuplicateArgument`. The call still fails before packing or entering
+its body and retains every reached effect. Explicit `catch` can observe
+`function NAME got multiple values for parameter "KEY"`, with ordinary Go
+string quoting for the key. Anonymous/synthetic declarations without a source
+name, builtins, and other binding or expansion failures keep their existing
+errors. See [direct and staged agreement](../../Silmaril/Languages/Starlark/Functions/NamedDuplicateArgument/Thms.lean).
+
 ## Nested expression lowering
 
 `Lowering.lower` compiles resolved expressions to a `Body` and a list of

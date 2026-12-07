@@ -1012,7 +1012,7 @@ theorem compileBody_requiredDefinition (parent : BlockContext) (name : String) (
     let captures := captureNames (parameters ++ layout.locals) resolved.reads
     compileBody parent (.define name (.required parameters) body) program =
       .ok (⟨.define (fileSlot name) next.size, captures.map FreeName.source⟩,
-        next.push ⟨requiredSignature parameters, layout.locals.map fileSlot, captures, resolved.code⟩) := by
+        next.push ⟨requiredSignature parameters, layout.locals.map fileSlot, captures, resolved.code, some name⟩) := by
   simp only [SourceSignature.required] at collected
   simp [compileBody, collected, compileDefinition, elaborateDefinitionSignature, finishDefinitionSignature, SourceSignature.required, required_names,
     bind, StateT.bind, lift_ok, get_build, set_build, read_required, plain_required, required_reads,

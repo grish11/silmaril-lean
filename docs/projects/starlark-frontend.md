@@ -2163,11 +2163,12 @@ defaults, dict keys, and bare expression statements keep their previous
 grammar. A final comma is still rejected in these bare value forms.
 [Denotational and staging contracts](../../Silmaril/Languages/Starlark/Frontend/Module/BareTupleValues/Thms.lean)
 
-The pinned `function.star` evaluator chunk 3 now completes unchanged in both
-loader routes (ten commands, zero reports). Chunk 5 gets past the bare return
-and its first `assert.eq`, then propagates the duplicate-argument fault at
-line 201. Go's harness catches it. Lean has not reached the second duplicate
-assertion or completed chunk 5; the whole file is not complete.
+The pinned `function.star` evaluator chunk 3 completes unchanged in both
+loader routes (ten commands, zero reports). Bare tuple values also admit
+chunk 5's `return args, kwargs`. With the reached named-function duplicate
+observation, both unchanged `assert.fails` commands in chunk 5 (lines 201
+and 207) pass, and the chunk completes all seven commands in both routes.
+This is chunk completion, not whole-file completion.
 
 ### Subscript stores in comprehension generators
 

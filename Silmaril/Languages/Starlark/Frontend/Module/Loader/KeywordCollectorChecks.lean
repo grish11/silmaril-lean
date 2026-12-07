@@ -101,7 +101,7 @@ private def observesFailure (state : Lists.State) (expected : KwargsObservation)
   !tail.any (fun cell => cell.contents == .binding (some (int 99))) &&
   (match expected with
   | .overlap name =>
-    error == .multipleArgumentValues name &&
+    error == .namedDuplicateArgument "relay" name &&
       data == [⟨.list [int 44], false⟩, ⟨.dict [⟨.string name, [.string name], int 9⟩], false⟩]
   | .missing => error == .missingArguments ["ready"] && data == [⟨.list [int 44], false⟩]
   | _ => false)

@@ -99,7 +99,7 @@ theorem runs_actual_reached {parent block : LexicalBlock} {formals : List PlainK
       actuals state (.ok actual reached) → binds closure.defaults actual result →
       match result with
       | .error error => prepareExpanded program available actual (.function address) reached =
-          .error error reached
+          .error (site.declaration.bindingError error) reached
       | .ok bound => ∃ assigned packed, packs reached bound assigned packed ∧
           Body.Keeps reached.heap.size reached packed ∧ packed.bindings = reached.bindings ∧
           prepareExpanded program available actual (.function address) reached =
@@ -187,7 +187,7 @@ theorem runs_actual {parent block : LexicalBlock} {formals : List PlainKeywordPa
       actuals state (.ok actual reached) → binds closure.defaults actual result →
       match result with
       | .error error => prepareExpanded program available actual (.function address) reached =
-          .error error reached
+          .error (site.declaration.bindingError error) reached
       | .ok bound => ∃ assigned packed, packs reached bound assigned packed ∧
           Body.Keeps reached.heap.size reached packed ∧ packed.bindings = reached.bindings ∧
           prepareExpanded program available actual (.function address) reached =
@@ -226,7 +226,7 @@ theorem runs_packed {parent block : LexicalBlock} {formals : List PlainKeywordPa
       binds closure.defaults (collect values) result →
       match result with
       | .error error => prepareExpanded program available (collect values) (.function address) reached =
-          .error error reached
+          .error (site.declaration.bindingError error) reached
       | .ok bound => ∃ assigned packed, packs reached bound assigned packed ∧
           Body.Keeps reached.heap.size reached packed ∧ packed.bindings = reached.bindings ∧
           prepareExpanded program available (collect values) (.function address) reached =
@@ -285,7 +285,7 @@ theorem runs_preserving_with {parent block : LexicalBlock} (site : Site parent)
       checked id available permitted site.parameters site.declaration _ found rfl codeLength reachedState
       address reached.frozen reached.captures reached.defaults actual reached.length reached.recorded binding
     cases result with
-    | error => exact ready
+    | error => cases binding <;> exact ready
     | ok assigned => exact ⟨assigned, reachedState, ⟨rfl, rfl⟩, ⟨rfl, fun _ _ _ h => h⟩, rfl, ready⟩
 
 private theorem recursive_entry {parent : LexicalBlock} (site : Site parent)
