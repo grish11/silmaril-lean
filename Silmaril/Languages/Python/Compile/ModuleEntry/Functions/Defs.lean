@@ -2337,6 +2337,7 @@ inductive Action (scope : Scope) where
   | ownMembership (test : ProxyMembership.OwnTest scope)
   | constructMembership (test : ProxyMembership.OwnTest scope)
   | linkedOrder (plan : LinkedOrder.Plan scope)
+  | linkedIndex (plan : LinkedIndex.Plan scope)
   | callClassCell (site : ClassCell.Site scope)
   | methodFreevars (test : MethodFreevars.Test scope)
   | functionModule (plan : FunctionModule.Plan scope)
@@ -2538,6 +2539,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : LinkedOrder.Translation tree.scope statement plan)
       (next : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.linkedOrder plan :: tail)
+  | linkedIndex {index statement rest plan tail}
+      (checked : LinkedIndex.Translation tree.scope statement plan)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.linkedIndex plan :: tail)
   | callClassCell {index statement rest site tail}
       (checked : ClassCell.Translation tree.scope statement site)
       (next : Translation tree index rest tail) :
@@ -3459,6 +3464,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       if let some checked := LinkedOrder.check? tree.scope statement then
         let tail ← lowerPlan tree index rest receivers
         return ⟨.linkedOrder checked.val :: tail.val, .linkedOrder checked.property tail.property⟩
+      if let some checked := LinkedIndex.check? tree.scope statement then
+        let tail ← lowerPlan tree index rest receivers
+        return ⟨.linkedIndex checked.val :: tail.val, .linkedIndex checked.property tail.property⟩
       if let some checked := MethodFreevars.check? tree.scope statement then
         let tail ← lowerPlan tree index rest receivers
         return ⟨.methodFreevars checked.val :: tail.val, .methodFreevars checked.property tail.property⟩

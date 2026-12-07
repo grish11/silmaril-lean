@@ -105,6 +105,7 @@ env:
     scripts/check-python-class-own-membership.py
     scripts/check-python-initialized-instance-membership.py
     scripts/check-python-linked-ordering.py
+    scripts/check-python-linked-index.py
     scripts/check-python-lexical-class-cell.py
     scripts/check-python-class-method-freevars.py
     scripts/check-python-returned-receiver-store.py

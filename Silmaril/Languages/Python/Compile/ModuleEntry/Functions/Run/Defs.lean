@@ -196,6 +196,7 @@ inductive Instruction (scope : Scope) where
   | ownMembership (test : ProxyMembership.OwnTest scope)
   | constructMembership (test : ProxyMembership.OwnTest scope)
   | linkedOrder (plan : LinkedOrder.Plan scope)
+  | linkedIndex (plan : LinkedIndex.Plan scope)
   | functionModule (plan : FunctionModule.Plan scope)
   | deleteGlobal (name : String)
   | bindLiveName (destination source : String)
@@ -622,6 +623,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .linkedOrder plan :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.linkedOrder plan :: instructions, blocks)
+  | .linkedIndex plan :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.linkedIndex plan :: instructions, blocks)
   | .tryCalls plan :: rest => do
     let lowered ← plan.mapM (lowerProtectedStep manifest)
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
@@ -1319,6 +1323,7 @@ inductive AssertionStage where
   | returnedNone
   | instanceMembership (key : Core.Text) (negated : Bool) (message : Option Core.Text)
   | orderingBoolean
+  | indexResult (saved : LinkedIndex.Saved)
 
 inductive SelectedTarget (scope : Scope) where
   | direct
@@ -1827,6 +1832,7 @@ def settleChainedAssertion {scope : Scope} (stage : AssertionStage) (rest : List
     | .orderingBoolean, .bool true => .ready reached rest
     | .orderingBoolean, .bool false => .finished reached .assertionError
     | .orderingBoolean, _ => .finished reached .scalarProfile
+    | .indexResult saved, value => settleMembership reached rest (LinkedIndex.settle reached.heap saved value)
     | .instanceMembership key negated message, value =>
       settleMembership reached rest (ProxyMembership.runInstance reached.heap value key negated message)
     | .message, value =>
@@ -2320,6 +2326,20 @@ def beginLinkedOrder {scope : Scope} (session : Session) (plan : LinkedOrder.Pla
   | .error failure heap => .finished (session.reached heap) (operandFailure failure)
   | .ok (_, invocation) _ => start invocation .orderingBoolean
 
+def prepareLinkedIndex {scope : Scope} (session : Session) (plan : LinkedIndex.Plan scope) :
+    EStateM.Result Core.Closure.Failure Heap (LinkedIndex.Saved × Invocation) :=
+  match LinkedIndex.prepare (fun heap => ({session with heap}).readLiveName) plan session.heap with
+  | .error failure heap => .error failure heap
+  | .ok selected heap =>
+    .ok (selected.saved, ({session with heap}).prepareCall .discard (.literal (.function selected.function))
+      [.literal (.linkedInstance selected.receiver)]) heap
+
+def beginLinkedIndex {scope : Scope} (session : Session) (plan : LinkedIndex.Plan scope)
+    (start : Invocation → AssertionStage → State scope) : State scope :=
+  match prepareLinkedIndex session plan with
+  | .error failure heap => .finished (session.reached heap) (operandFailure failure)
+  | .ok (saved, invocation) _ => start invocation (.indexResult saved)
+
 def beginConstructMembership {scope : Scope} (session : Session) (plan : ProxyMembership.OwnTest scope)
     (rest : List (Instruction scope)) (start : Invocation → AssertionStage → State scope) : State scope :=
   match (session.readLiveName plan.receiver).bind (ProxyMembership.constructor session.heap) with
@@ -2386,6 +2406,8 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       (ProxyMembership.runNamed session.heap session.readLiveName test))
     | .linkedOrder plan => ([], beginLinkedOrder session plan
         fun invocation stage => .callingAssertion invocation stage rest)
+    | .linkedIndex plan => ([], beginLinkedIndex session plan
+        (fun invocation stage => .callingAssertion invocation stage rest))
     | .constructMembership test => ([], beginConstructMembership session test rest
       (fun call stage => .callingAssertion call stage rest))
     | .proxyMembership test => ([], match ProxyMembership.test session.heap (readModuleValue session) test with
@@ -2584,6 +2606,8 @@ def advanceFinite {scope : Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     ([], beginClassCellCall session site fun invocation => startFiniteChain invocation rest)
   | .ready session (.linkedOrder plan :: rest) =>
     ([], beginLinkedOrder session plan (startFiniteAssertion rest))
+  | .ready session (.linkedIndex plan :: rest) =>
+    ([], beginLinkedIndex session plan (startFiniteAssertion rest))
   | .ready session (.constructMembership test :: rest) =>
     ([], beginConstructMembership session test rest (startFiniteAssertion rest))
   | .callingAssertionFinite invocation active stage rest =>

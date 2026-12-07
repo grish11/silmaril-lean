@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Python.Compile.Closure.Body.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LinkedOrder.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LinkedIndex.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ClassCell.Defs
 public import Silmaril.Languages.Python.Core.Closure.Executor.Defs
 
@@ -98,6 +99,24 @@ private def orderingBody? (scope : Scope) (receiver : String) :
     else none
   | _ => none
 
+/-- Retain the returned value without validating it until after invocation.
+This does not broaden the ordinary function-body profile. -/
+private def indexBody? (scope : Scope) (receiver : String) :
+    List Stmt → Option (Compile.Closure.Body.Code (Compile.Closure.frameLayout scope))
+  | [.return_ (some (.boolean value))] => some (.ret (.boolean value))
+  | [.return_ (some .none_)] | [.return_ none] => some (.ret .none)
+  | [.return_ (some source)] => do
+    if let some number := integerLiteral? source then return .ret (.integer number)
+    let .name _ := source | none
+    let operand ← (Compile.Closure.Body.lowerExprWith scope true source).toOption
+    return .ret operand.val
+  | (statement@(.assignTargets [.attribute (.name name) _] (.integer _))) :: rest =>
+    if name == receiver then do
+      let store ← Compile.Closure.Body.mutation? scope true statement
+      return .mutate store (← indexBody? scope receiver rest)
+    else none
+  | _ => none
+
 /-- The single method is linked as ordinary function code. The class frame
 only supplies the temporary destination: there are no class-cell captures.
 Defaults would need class-namespace evaluation before function construction;
@@ -125,7 +144,7 @@ def defineMethod? (scope : Scope) (child : ScopeTree) (name : String)
           let (formals, keywords) ← if isPrepare then
               Compile.Closure.Body.hookFormals? 2 method.scope source.parameters
             else if (Class.reserved source.name && source.name != "__init__" &&
-                !LinkedOrder.orderingName source.name) || source.parameters.isEmpty then
+                !LinkedOrder.orderingName source.name && !LinkedIndex.slot source.name) || source.parameters.isEmpty then
               none
             else
               ((Compile.Closure.Body.checkParameters method.scope source.parameters).toOption).map
@@ -135,6 +154,9 @@ def defineMethod? (scope : Scope) (child : ScopeTree) (name : String)
           let lowered ← if LinkedOrder.orderingName source.name then do
               let [receiver, _] := source.parameters | none
               orderingBody? method.scope receiver.name source.body
+            else if LinkedIndex.slot source.name then do
+              let receiver :: _ := source.parameters | none
+              indexBody? method.scope receiver.name source.body
             else
               ((Compile.Closure.Body.lowerBodyWith method true 0 source.body).toOption).map Subtype.val
           let plan : Class.Plan layout (Compile.Closure.Body.Expr layout) :=
