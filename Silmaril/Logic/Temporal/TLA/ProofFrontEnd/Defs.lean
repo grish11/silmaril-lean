@@ -57,8 +57,9 @@ inductive FactRef where
   assumptions after it (`H` for one assumption). -/
   | step (name : StepName)
   /-- The assertion of the unnamed `SUFFICES` step whose formula is projected
-  unit `unit`: `\A x \in S : P` for `SUFFICES ASSUME NEW x \in S PROVE P`, `F`
-  for `SUFFICES F`, or the sequent `ASSUME H PROVE F` for
+  unit `unit`: `\A x \in S : P` for `SUFFICES ASSUME NEW x \in S PROVE P`,
+  `\A x₁ \in S₁ : … \A xₖ \in Sₖ : P` for `SUFFICES ASSUME NEW x₁ \in S₁, …, NEW xₖ \in Sₖ PROVE P`,
+  `F` for `SUFFICES F`, or the sequent `ASSUME H PROVE F` for
   `SUFFICES ASSUME H PROVE F`, where `unit` is that of `F`. It is usable only in
   that step's proof, and `ONLY` drops it. The sequent is a rule, not a formula:
   a leaf uses it only to prove `F` from a further usable fact for `H`. Under
@@ -72,8 +73,10 @@ inductive FactRef where
   /-- The domain formula `x \in S` of `NEW x \in S` in the `SUFFICES` step
   whose formula is projected unit `unit`, or of the `TAKE x \in S` step whose
   domain formula is projected unit `unit`. It is usable in the rest of the
-  block, under `ONLY` as well. For a `PICK x \in S : P` step, `unit` is the
-  projected unit of `\E x \in S : P`. Under a lowering profile (`prepareLeafWith`), it is
+  block, under `ONLY` as well. For a later `NEW xᵢ \in Sᵢ` of
+  `SUFFICES ASSUME NEW x₁ \in S₁, …, NEW xₖ \in Sₖ PROVE P`, `unit` is the projected unit of its
+  own domain formula; `x₁` keeps the unit of the assertion. For a `PICK x \in S : P` step,
+  `unit` is the projected unit of `\E x \in S : P`. Under a lowering profile (`prepareLeafWith`), it is
   also the domain formula, projected unit `unit`, of a `NEW x \in S` hypothesis of the
   theorem whose leaf is resolved; it is usable in that leaf, under `ONLY` as well. -/
   | domain (unit : Nat)
@@ -208,6 +211,13 @@ inductive FormulaProof where
   domain formula for that constant, as a further hypothesis. -/
   | suffices (sufficient : Proposition) (justification : FormulaProof)
       (membership reduced : Proposition) (unit : Nat) (rest : FormulaProof)
+  /-- A further `NEW xᵢ \in Sᵢ`, `i ≥ 2`, of an unnamed
+  `SUFFICES ASSUME NEW x₁ \in S₁, …, NEW xₖ \in Sₖ PROVE P`, with projected unit `unit` for
+  `membership`, the domain formula of a fresh constant for `xᵢ`. The current goal is the previous
+  declaration's `reduced`, `\A xᵢ \in Sᵢ : …` at the earlier constants. The rest of the block
+  proves `reduced`, which is its body with that constant for `xᵢ`, with `membership` as a further
+  hypothesis. Only the projection of such a step produces it, directly after its `suffices`. -/
+  | declare (membership reduced : Proposition) (unit : Nat) (rest : FormulaProof)
   /-- `TAKE x \in S` on the current goal `\A y \in T : P`, with projected unit
   `unit` for `membership`, the domain formula of a fresh constant for `x`.
   `shape` holds the folded current goal and membership, which must have the
@@ -256,21 +266,21 @@ structure FormulaStep where
 def FormulaProof.conclusion : FormulaProof → Unresolved
   | .leaf status _ _ => status
   | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
-  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest
+  | .declare _ _ _ rest | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest
   | .sufficesFormula _ _ _ rest | .sufficesSequent _ _ _ _ rest => rest.conclusion
 
 /-- What the flat proof leaf or the QED leaf may use. -/
 def FormulaProof.usable : FormulaProof → Usable
   | .leaf _ usable _ => usable
   | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
-  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest
+  | .declare _ _ _ rest | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest
   | .sufficesFormula _ _ _ rest | .sufficesSequent _ _ _ _ rest => rest.usable
 
 def FormulaProof.steps : FormulaProof → List FormulaStep
   | .leaf .. => []
   | .step name goal proof rest => ⟨name.label, goal, proof⟩ :: rest.steps
   | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
-  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest
+  | .declare _ _ _ rest | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest
   | .sufficesFormula _ _ _ rest | .sufficesSequent _ _ _ _ rest => rest.steps
 
 /-- The flat proof leaf or the QED leaf of this assertion. -/
@@ -711,8 +721,10 @@ inductive Diagnostic where
   with one bound identifier, is the only admitted `WITNESS` step. -/
   | unsupportedWitness (unit : Nat)
   /-- `SUFFICES ASSUME NEW x \in S PROVE P`, unnamed or named, with one bounded
-  `NEW` constant and no other hypothesis, is the only admitted `SUFFICES` step
-  (`prepareProofWith` admits more, but not the named `NEW` step). -/
+  `NEW` constant and no other hypothesis, and the unnamed
+  `SUFFICES ASSUME NEW x₁ \in S₁, …, NEW xₖ \in Sₖ PROVE P` with only bounded `NEW` constants,
+  are the only admitted `SUFFICES ASSUME` steps with a `NEW` (`prepareProofWith` admits more
+  steps without one, but no `NEW` step). -/
   | unsupportedSuffices (unit : Nat)
   /-- An unnamed `TAKE x \in S`, with one bounded identifier, on a current goal
   written `\A y \in T : P`, with one bound identifier, is the only admitted
@@ -757,6 +769,11 @@ private inductive ProofPlan where
   /-- A named `SUFFICES ASSUME NEW x \in S PROVE P` step `name`, with the projected units of
   `suffices`. Only the projection for `prepare` produces it. -/
   | namedSuffices (name : StepName) (sufficient membership reduced : Nat) (proof rest : ProofPlan)
+  /-- A further `NEW xᵢ \in Sᵢ`, `i ≥ 2`, of an unnamed
+  `SUFFICES ASSUME NEW x₁ \in S₁, …, NEW xₖ \in Sₖ PROVE P`, with the projected units of its
+  domain formula and of the reduced goal, and the rest of the block. The projection reads the
+  step as its `suffices` for `x₁` followed by one `declare` for each later `NEW`, in order. -/
+  | declare (membership reduced : Nat) (rest : ProofPlan)
   /-- An unnamed `TAKE x \in S` step with the projected units of the domain
   formula and of the reduced goal, and the rest of the block. -/
   | take (membership reduced : Nat) (rest : ProofPlan)
@@ -1002,6 +1019,57 @@ private def sufficesUnits (unit index : Nat) (rewrite : Expr → Except Diagnost
       expressionUnit (index + 3) none (wrap (inner body))], body, wrap ∘ inner)
   | _ => throw (.unsupportedSuffices unit)
 
+/-- The bounded constants `NEW x₁ \in S₁, …, NEW xₖ \in Sₖ` of an `ASSUME` list when every
+assumption is one, in source order. -/
+private def boundConstants : List Hypothesis → Option (List (Ident × Expr))
+  | [] => some []
+  | .newBoundConstant name domain :: rest => ((name, domain) :: ·) <$> boundConstants rest
+  | _ => none
+
+/-- The units of `SUFFICES ASSUME NEW x₁ \in S₁, …, NEW xₖ \in Sₖ PROVE P`, `k ≥ 2`, projected
+at `index`, read as `SUFFICES ASSUME NEW x₁ \in S₁ PROVE \A x₂ \in S₂ : … \A xₖ \in Sₖ : P`
+followed, for each later `xᵢ`, by the declaration of `xᵢ` on the goal `\A xᵢ \in Sᵢ : …`:
+
+* `index + i - 1` declares a generated constant `cᵢ`, named `new:(index + i - 1)`;
+* `index + k` is the assertion `\A x₁ \in S₁ : … \A xₖ \in Sₖ : P`, nested in source order, so
+  `Sᵢ` is resolved where `x₁, …, xᵢ₋₁` are bound and may mention them;
+* `index + k + 2i - 1` is the domain formula `cᵢ \in Sᵢ` and `index + k + 2i` the reduced goal
+  `\A xᵢ₊₁ \in Sᵢ₊₁ : … P`, each inside `LET x₁ == c₁, …, xᵢ₋₁ == cᵢ₋₁` (the domain formula)
+  or `LET x₁ == c₁, …, xᵢ == cᵢ` (the reduced goal). The last reduced goal is `P`.
+
+Source cannot name the constants, so `xᵢ` names `cᵢ` only where the projection adds its `LET`:
+in the later domain formulas, the later reduced goals and the rest of the block. The step's own
+proof sees none of them. Declarations are kept in source order and never merged or reordered,
+and two `NEW`s of the same name, or one already in scope, fail as binders of the assertion
+(`conflictingName`). Returns the units, the pairs of domain-formula and reduced-goal units in
+order, `P` before wrapping, and the wrapper for the rest of the block. -/
+private def telescopeUnits (index : Nat) (rewrite : Expr → Except Diagnostic Expr)
+    (wrap : Expr → Expr) (declarations : List (Ident × Expr)) (body : Expr) :
+    Except Diagnostic (List ModuleUnit × List (Nat × Nat) × Expr × (Expr → Expr)) := do
+  let declarations ← declarations.mapM fun (name, domain) => return (name, ← rewrite domain)
+  let body ← rewrite body
+  let count := declarations.length
+  let constant := fun (offset : Nat) => s!"new:{index + offset}"
+  let quantified := fun (bound : List (Ident × Expr)) => bound.foldr (fun (name, domain) inner =>
+    Expr.rigidQuant .forall (.bounded [⟨.names [name], domain⟩]) inner) body
+  let mut units : Array ModuleUnit :=
+    ((List.range count).map fun offset => ModuleUnit.constants [.ident (constant offset) 0]).toArray
+  units := units.push (expressionUnit (index + count) none (wrap (quantified declarations)))
+  let mut pairs : Array (Nat × Nat) := #[]
+  let mut enclosing := wrap
+  for ((name, domain), offset) in declarations.zipIdx do
+    let eigen : Expr := .ref (.operator (.ident (constant offset))) [] []
+    let membership := index + count + 2 * offset + 1
+    units := units.push
+      (expressionUnit membership none (enclosing (.infix (.symbol "\\in") eigen domain)))
+    let outer := enclosing
+    enclosing := fun expr =>
+      outer (.letIn [.definition (.operator .ordinary (.ident name []) eigen)] expr)
+    units := units.push (expressionUnit (membership + 1) none
+      (enclosing (quantified (declarations.drop (offset + 1)))))
+    pairs := pairs.push (membership, membership + 1)
+  return (units.toList, pairs.toList, body, enclosing)
+
 /-- The units of `TAKE x \in S` on the current goal `\A y \in T : P`, projected
 at `index`: a generated constant `new:index` for `x`, the domain formula
 `new:index \in S` and the reduced goal `LET y == new:index IN P`. The reduced
@@ -1167,6 +1235,23 @@ private def projectSteps (rewrite : Expr → Except Diagnostic Expr) (wrap : Exp
           conclusion labels withProof rest
         return (withRest, .sufficesComponents ((List.range count).map (index + ·))
           (index + count) plan tail)
+      if let some declarations@(_ :: _ :: _) := boundConstants hypotheses then
+        -- TLA+2 §7.4.4 and pinned tlapm (`tests/semantics/tla-suffices-new-telescope`): the
+        -- step's proof proves the current goal, outside the scope of every `xᵢ`, with the
+        -- assertion `\A x₁ \in S₁ : … \A xₖ \in Sₖ : P` usable. The rest of the block proves `P`
+        -- with `x₁, …, xₖ` declared, in order, and their domain formulas usable. The step is read
+        -- as its first `NEW` (`suffices`) followed by one `declare` for each later one.
+        let (units, pairs, reduced, inner) ←
+          telescopeUnits index rewrite wrap declarations conclusion
+        let sufficient := index + declarations.length
+        let some (membership, firstReduced) := pairs.head? | throw (.unsupportedSuffices unit)
+        let (withProof, plan) ←
+          projectProof rewrite wrap unit profiled goal (projected ++ units.toArray) proof
+        let (withRest, tail) ←
+          projectSteps rewrite inner unit profiled level qedLabel qed reduced labels withProof rest
+        let declared := pairs.tail.foldr (fun (membership, reduced) rest =>
+          ProofPlan.declare membership reduced rest) tail
+        return (withRest, .suffices sufficient membership firstReduced plan declared)
     let (units, reduced, inner) ← sufficesUnits unit index rewrite wrap statement
     -- TLA+2 §7.4.4: the step's proof proves the current goal, outside the
     -- scope of `x`. The rest of the block proves the reduced goal.
@@ -1730,6 +1815,15 @@ private def resolveProof (lowerGoal : Nat → Except Diagnostic Proposition)
     let tail ← resolveProof lowerGoal after views reduced visible
       { scope with domains := scope.domains ++ [(.domain sufficient, membership, [])] } rest
     return .suffices sufficientFormula justification domainFormula reducedGoal sufficient tail
+  | .declare membership reduced rest => do
+    -- A later `NEW xᵢ \in Sᵢ` of an unnamed `SUFFICES` with several `NEW`s (pinned tlapm,
+    -- `tests/semantics/tla-suffices-new-telescope`): its domain formula is usable in the rest of
+    -- the block, after the earlier ones and under `ONLY` as well, as for the first `NEW`.
+    let domainFormula ← lowerGoal membership
+    let reducedGoal ← lowerGoal reduced
+    let tail ← resolveProof lowerGoal names views reduced visible
+      { scope with domains := scope.domains ++ [(.domain membership, membership, [])] } rest
+    return .declare domainFormula reducedGoal membership tail
   | .take membership reduced rest => do
     -- TLA+2 §7.5.5 and tlapm (`Proof.Simplify`, `Take`): the domain formula is
     -- known and usable in the rest of the block, under `ONLY` as well, and the
@@ -2794,6 +2888,17 @@ private def Obligation.checkProof (obligation : Obligation)
     -- Only the goal's own domain, compared in the folded views and in the
     -- expanded terms by `sufficesCertificate`.
     unless shape.sameDomain .forall do none
+    let declared : LocalHypothesis := ⟨some (newLabel unit), membership⟩
+    let proved ← obligation.checkProof checkLeaf (hypotheses ++ [declared]) reduced
+      (liftSteps [declared] checked) [] (liftSequents [declared] sequents) rest
+    let current := obligation.withContext hypotheses goal
+    current.sufficesCertificate goal membership reduced unit (current.takeJustification unit)
+      proved
+  | .declare membership reduced unit rest => do
+    -- A later `NEW` of a `SUFFICES` telescope: the goal is the previous declaration's reduced
+    -- goal `\A xᵢ \in Sᵢ : …`, so the same rule as `TAKE` applies, with the goal as the assertion
+    -- and its own implicit justification. The constant must be fresh for the goal and the
+    -- hypotheses, which include the earlier domain formulas.
     let declared : LocalHypothesis := ⟨some (newLabel unit), membership⟩
     let proved ← obligation.checkProof checkLeaf (hypotheses ++ [declared]) reduced
       (liftSteps [declared] checked) [] (liftSequents [declared] sequents) rest
