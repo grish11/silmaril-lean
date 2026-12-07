@@ -1,23 +1,20 @@
 # Web Tiles parser adapters
 
-## Stack and dependency pins
+## Integration base and dependency pins
 
-This is a clearly marked stacked draft integration branch. It carries the following reviewed
-dependency heads as commits so the adapter can be built before those drafts merge.
+This PR is an adapter-only integration on current `main`. The dependency PRs have landed and are
+not carried in this branch. The exact merged heads used for the rebase are:
 
-| dependency | head |
+| dependency | merged head |
 | --- | --- |
-| Web Tiles foundation #9458 | `45a971c0c2eb1aeb60c09ce21173e627b9a1d38b` |
-| relational parser #9472 | `513ae9c4855f0fcfbd24af71746446fb3e5ef9da` |
-| MASL Web Tiles slice #9462 | `86f03285c70328517854177654fc770f47826c9d` |
-| MASL duplicate-member follow-up | `86f03285c70328517854177654fc770f47826c9d` |
-| bounded HTML #9456 | `94d900815d5cccbd5d7a18ca20d733bcd6c20b3a` |
+| Web Tiles foundation #9458 | `fb95fcb5532fb4069cd3aff79911b34ae5ea7ee1` |
+| relational parser #9472 | `8c7efa3b69dd381fbdd17a7f2a234b8840df3dfd` |
+| MASL Web Tiles slice #9462 | `f39464d684b14d6a263ebc75a6f91baeb407e7cf` |
+| bounded HTML #9456 | `851f1f870d6d886669079038739b06b32f03b8a` |
 
-The MASL head includes its preceding implementation commit `bc9fb54a78982f9d93d97b717c643794a9736670`.
-The dependency order is parser, MASL implementation, MASL duplicate-member fix, bounded HTML,
-then this adapter. When the dependency PRs merge, rebase this branch onto their merge result,
-drop the carried dependency commits, and retain the adapter commits. The existing Web Tiles PR
-remains unchanged.
+The branch is rebased onto `origin/main`, and `git diff origin/main...HEAD` contains only the five
+adapter files listed below. A future rebase should use the current `main`, verify these four
+ancestor SHAs, and retain only the adapter commit.
 
 ## Adapter boundary
 

@@ -30,6 +30,7 @@ def fixtureManifest : Value :=
 def fixtureModel : Model :=
   { value := fixtureManifest
     mode := .bundle
+    rawSrc := none
     src := none
     resources := [{ path := "/", src := fixtureCid, metadata := fixtureResourceMetadata }] }
 
