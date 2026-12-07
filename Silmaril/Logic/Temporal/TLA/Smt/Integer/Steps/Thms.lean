@@ -13,6 +13,10 @@ that must be valid, so the rule never assumes a step because a later leaf names 
 the block, which prove `F`, must be valid too (`Statement.valid_of_suffices`).
 `Proof.valid_of_evidence` reads the same rule with a `Leaf.Certificate`, accepted
 integer lemmas and an accepted LRAT refutation for each leaf.
+
+`Tree.valid_of_scoped` is the same rule over `Tree.scoped`, whose leaves keep their own
+selection, so a plain `BY` leaf is proved from exactly its usable facts.
+`Proof.valid_of_scopedEvidence` reads it with a `Leaf.Scoped.Certificate` for each leaf.
 -/
 
 @[expose] public section
@@ -20,7 +24,7 @@ integer lemmas and an accepted LRAT refutation for each leaf.
 namespace Silmaril.Logic.Temporal.TLA.Smt.Integer.Steps
 
 open DataElab.Tagged
-open Leaf (Statement ByOnly Certificate)
+open Leaf (Statement ByOnly Scoped Certificate)
 
 universe u
 
@@ -56,6 +60,35 @@ structure Evidence (leaf : ByOnly) where
 theorem Proof.valid_of_evidence {p : Proof} (evidence : ∀ leaf ∈ p.leaves, Evidence leaf)
     (policy : Policy.{u}) : p.Valid policy :=
   Proof.valid_of_leaves fun leaf member =>
+    let e := evidence leaf member
+    e.certificate.valid_of_lrat e.weights e.refutation e.refutes policy
+
+/-! ### Leaves with their own selection -/
+
+/-- Valid leaves, each with its own selection, prove the statement. -/
+theorem Tree.valid_of_scoped {tree : Tree} {s : Statement}
+    (valid : ∀ leaf ∈ tree.scoped s, leaf.Valid policy) : s.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_scoped tree s valid
+
+/-- Valid leaves, each with its own selection, prove the theorem. -/
+theorem Proof.valid_of_scoped {p : Proof} (valid : ∀ leaf ∈ p.scoped, leaf.Valid policy) :
+    p.Valid policy :=
+  Tree.valid_of_scoped valid
+
+/-- Evidence for one leaf with its own selection: certificates bound to its obligation,
+accepted integer lemmas and an accepted LRAT refutation of the exact strengthened CNF. -/
+structure ScopedEvidence (leaf : Scoped) where
+  certificate : Scoped.Certificate leaf
+  weights : ∀ C ∈ certificate.input.lemmas,
+    ∃ e, Smt.DPLLT.Arith.checkClause leafKey _ C e = true
+  refutation : List Silmaril.Logic.SAT.LRAT.Step
+  refutes : Silmaril.Logic.SAT.LRAT.check certificate.input.cnf refutation = true
+
+/-- Evidence for every leaf of a proof, each with its own selection, proves the theorem, in
+every policy. -/
+theorem Proof.valid_of_scopedEvidence {p : Proof}
+    (evidence : ∀ leaf ∈ p.scoped, ScopedEvidence leaf) (policy : Policy.{u}) : p.Valid policy :=
+  Proof.valid_of_scoped fun leaf member =>
     let e := evidence leaf member
     e.certificate.valid_of_lrat e.weights e.refutation e.refutes policy
 
