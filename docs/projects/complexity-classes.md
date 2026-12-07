@@ -62,6 +62,8 @@ The set statements `P ⊆ NP`, `P ⊆ coNP`, `NP ⊆ PSPACE`, `coNP ⊆ PSPACE`,
 
 In particular, `P ⊆ NP` still requires a fixed TM2 verifier that decodes `Nat.pair n certificate`, ignores the certificate, runs the polynomial decider, and charges malformed pair inputs and preprocessing. The current codec and computability bridges do not supply that resource-preserving machine construction.
 
+`Complexity.Effective` provides the checked adapter `computableSet_of_effectiveBoundedDecider`. Its `EffectiveBoundedDecider` contract requires a total computable Boolean run function and an exact accepting-first-halt specification for a supplied clock. The conditional inclusions `exptime_subset_COMPUTABLE_of_effectiveBoundedDecider` and `p_subset_COMPUTABLE_of_effectiveBoundedDecider` then follow for the canonical binary Nat model. Instantiating the contract for every finite TM2 `Program` remains a machine-effectiveness task. It needs a `Primcodable` encoding for `Program` configurations under the program's finite alphabet witnesses, a computable single-step dispatch theorem, and a primitive-recursive bounded fold with the existing `StepMachine.firstHaltWithin?` specification.
+
 PSPACE-to-time consequences require a model-specific configuration cardinality theorem and a clock for the exhaustive bounded simulation. EXPTIME and PSPACE comparisons therefore remain open. Alternating pushdown complexity is a planned view-level bridge and does not belong in the automata or grammar modules in this change.
 
 The API deliberately has no arbitrary host-language evaluator or uncharged predicate in its decision definitions. All charged computation enters through the fixed TM2 transition system or the capped transition system.
