@@ -297,6 +297,16 @@ A fairness clause of an action call is covered by `ServiceCycleFairCall`, also
 `lowerFairCallBulletsCertified` for lists). `actual_changes_fairness` shows
 that changing the actual from `1` to `2` changes which behavior is fair.
 
+A fairness clause of a call with several arguments is covered by
+`ServiceCycleApply` in
+[ServiceCycleApply.lean](../../tests/semantics/tla-quint/ServiceCycleApply.lean),
+also **authored** and not Quint output. It appends
+`move(p, q) == phase = p /\ phase' := q` and certifies its calls through the
+[n-ary call certificate](tla-pass-reference.md#fairness-of-calls-with-several-arguments)
+(`PassReference.Quint.lowerFairApplyCertified`, and
+`lowerFairApplyBulletsCertified` for lists). `swap_changes_fairness` shows that
+swapping the actuals of `move(1, 3)` changes which behavior is fair.
+
 ## SQLite per-file rollback commit
 
 [SqliteFileCommit.qnt](../../tests/semantics/tla-quint/SqliteFileCommit.qnt)

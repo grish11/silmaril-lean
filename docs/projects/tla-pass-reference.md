@@ -1031,10 +1031,156 @@ repository's parser and resolver checked them.
 - The Quint exporter is unverified, and the source above is authored. It is
   not claimed to be exporter output.
 - **Not admitted.**
-  - Callees with several parameters, or with operator parameters.
+  - Callees with several parameters (covered by
+    [the n-ary certificate](#fairness-of-calls-with-several-arguments)), or
+    with operator parameters.
   - Callees from other modules or through INSTANCE, and callees that call other
     definitions.
-  - Actuals beyond a name or a literal: primed, compound or LET-bound.
+  - Actuals beyond a name or a literal: primed, compound or LET-bound
+    (state-level compound and LET actuals are covered by the n-ary
+    certificate).
   - Calls of definitions inside `Init`, `Next` or another predicate, and calls
     inside the safety part.
   - Fairness under INSTANCE replay.
+
+## Fairness of calls with several arguments
+
+Import `Silmaril.Logic.Temporal.TLA.PassReference.FairApply.Thms`. This
+generalizes the unary call certificate to a call `A(t₁, …, tₙ)` of a
+first-order definition with `n ≥ 1` expression parameters, with state-level
+actuals. The `FairCall` API, its tests and the pinned Quint bytes are
+unchanged; a theorem shows that every unary certificate is also a certificate
+of the new path with the same reference formula.
+[Definitions](../../Silmaril/Logic/Temporal/TLA/PassReference/FairApply/Defs.lean) ·
+[Theorems](../../Silmaril/Logic/Temporal/TLA/PassReference/FairApply/Thms.lean) ·
+[Proofs](../../Silmaril/Proofs/Logic/Temporal/TLA/PassReference/FairApply.lean) ·
+[Unary agreement proofs](../../Silmaril/Proofs/Logic/Temporal/TLA/PassReference/FairApply/Unary.lean) ·
+[Regression](../../tests/semantics/tla-quint/ServiceCycleApply.lean)
+
+### The compiled call
+
+`lowerFormula` lowers `A(t₁, …, tₙ)` as one data term. `lowerApplication`
+first requires as many arguments as the binding has slots. `DataElab` then
+lowers each actual at `.argument j` in the caller's scope. Finally
+`applyClosure` lowers the callee body with all the formals
+`home.child (.parameter j)` bound at once, the `j`-th to the `j`-th actual's
+term.
+
+### The admitted fragment
+
+The infix chain and the bulleted list, as for unary calls. Each clause's
+action is a named action, checked as before, or a call that meets all of
+these:
+
+- `A` is a definition of the selected module. Its binding has `n ≥ 1` slots,
+  all expression slots (`calleeOf`), so there are no operator parameters and
+  no higher-order calls.
+- The call has exactly `n` arguments, each an expression. `lowerCall`
+  compares the count with the recorded arity.
+- `A`'s body lies in the action fragment of `Input.lower`, so it calls no
+  other definition and cannot recurse.
+- Each actual is a **state-level** shape of the fragment (`Shape.isState`): a
+  name, a literal, `\lnot`, `=`, `/=`, `:=`, the Boolean connectives and
+  nullary `LET`, with no prime anywhere. It is lowered and denoted at its own
+  site with no binder in scope.
+
+These lower as before and get no certificate: a primed actual (in any
+position), a callee with an operator parameter (called with a `LAMBDA`), a
+callee that calls another definition, and `Safe` that is not leftmost. A
+call with the wrong number of arguments does not resolve. The resolver also
+rejects a parameter named like a variable, and a `LET` in the callee body that
+rebinds a parameter.
+
+### Definitions and theorems
+
+- **Inputs.** `FairApplyAction` is `named id` or `call callee arguments`,
+  with each actual's site and shape. `FairApplyInput.callees` records each
+  first-order definition with its home, arity and parsed body.
+- **The argument vector.** `bindParameters home 0 values` binds the `j`-th
+  value to `parameterId home j`. `Input.lowerArguments` and
+  `Input.denoteArguments` lower and denote each actual at its site with no
+  binder.
+- **The checked call.** `lowerCall` checks that every actual is state-level and
+  that the count matches the arity, lowers the actuals, then lowers the callee
+  body with `bindParameters` as `Input.lower`'s binder environment. This is
+  the existing binder-environment lowering of LET binders, used once for all
+  parameters; no per-arity code. `denoteCall` and `denoteCallWith` are the
+  meaning counterparts, through `Input.denote`.
+- **One clause checker.** `certifiesClause`, shared by `certifiesRev` (infix)
+  and `certifiesItems` (bulleted).
+- **Entry points.** `lowerFairApplyCertified`,
+  `lowerFairApplyBulletsCertified`, and their `Quint.*` counterparts.
+
+| Theorem | Statement |
+|---|---|
+| `bindParameters_lookup`, `bindParameters_lookup_other`, `parameterId_inj` | Simultaneous substitution: in the call environment parameter `j` reads the `j`-th actual, and no other declaration is bound. |
+| `Input.denoteArguments_eq_some` | The actuals' meanings: one per actual, each denoted at its own site with no binder in scope. |
+| `FairApplyInput.lowerCall_denote`, `checkAction_denote` | A checked call evaluates to its reference meaning in every interpretation. Each actual's term evaluates to its meaning, so the call environments `Agrees`, and `Input.lower_denote` applies to the body. |
+| `FairApplyInput.denoteCall_eq_some`, `denoteCallWith_eq_some`, `denoteCall_congr` | Capture-free instantiation. The call means the callee body denoted once, with every parameter bound to its actual's call-site meaning. Calls whose actuals mean the same mean the same. |
+| `Input.denote_state`, `FairApplyInput.denoteCall_state`, `denoteCall_fairEnabled` | State-level shapes denote state functions, so each parameter reads its actual's current value and its prime the next value; the clause's nonstuttering enabledness on that instance. |
+| `FairApplyInput.certifies_toFormula`, `CertifiedFairApply.toFormula_eq`, `sat_iff`, and the bulleted counterparts | A certified chain or list is `fairClausesSpec` or `fairBulletsSpec` of the reference meanings. |
+| `FairApplyInput.ofRegistry_of_unary`, `FairCallsInput.AgreesApply.certifies`, `.denoteCall`, `.denoteParts`, `CertifiedFairCalls.toApply`, `CertifiedFairCalls.denoteFairApply_eq`, and the bulleted counterparts | The unary API agrees with the new path: every input the unary reader accepts is read here as an agreeing input (the unary call as the one-argument call, its callee at arity one), the unary check implies this check of the same compiled form, and the reference formulas are equal. |
+
+The axiom audit allows only `propext`, `Classical.choice` and `Quot.sound`.
+
+### What is checked
+
+`ServiceCycleApply` in `tests/semantics/tla-quint/ServiceCycleApply.lean`
+(`make tla-import-check`).
+
+**Provenance.** This is an **authored regression, not Quint output**. The
+pinned `ServiceCycle.tla` bytes are left as they are. The test appends two
+units after the pinned `strong`:
+
+```
+move(p, q) == phase = p /\ phase' := q        \* unit 10
+both == safe /\ WF_phase(move(1, 3))          \* unit 11
+```
+
+The source and its variants were checked only by the repository's parser and
+resolver, not by SANY or Apalache.
+
+- **Compiled.** A `#guard` compares the parsed appended units with the
+  authored trees. Certificates are issued for `move(1, 3)`, `move(3, 1)`,
+  `move(LET q == 1 IN q, 3)`, `move(LET q == 3 IN q, LET p == 1 IN p)`, the
+  state actuals `phase` and `1 = 1`, `SF`, a mixed chain and the bulleted
+  list. The unary API rejects the binary call; the new API certifies a unary
+  call. Controls: one or three arguments do not resolve; primed actuals, a
+  callee calling `service` and an operator parameter get no certificate; a
+  parameter named `phase` and a body `LET` that rebinds `p` do not resolve.
+- **Kernel, binding.** `call_parts` reads the callee (unit 10, arity 2) and
+  both actuals with their sites from the quoted body. `callee_tree` shows `p`
+  and `q` in the body resolve to parameters 0 and 1, while the caller's `q` in
+  `LET q == 1 IN q` resolves to the caller's `LET` binder.
+- **Kernel, meaning.** `call_meanings` (both orders, the shadowing actual and
+  the state actual, by `rfl`), `shadow_vector` (the actuals mean `[1, 3]`, and
+  `bindParameters_lookup` binds each to its parameter), `phase_call_state`,
+  and the formulas from the general theorems. `shadow_eq_oneThree`: the
+  shadowing call's certified formula is that of `move(1, 3)`.
+  `swap_changes_fairness`: both behaviors are safe; staying `ready` violates
+  `WF_phase(move(1, 3))` and satisfies `WF_phase(move(3, 1))`, and staying
+  `served` does the opposite.
+- **Controls (kernel `decide`).** The `move(1, 3)`/`move(3, 1)` certificates
+  do not cross, and recording the actuals in the other order is rejected. A
+  literal lowers to the same term at any site, so the site control uses the
+  state actual: `phase` recorded at `.argument 1` is rejected. Also rejected:
+  a dropped or added actual, a recorded arity of 1 or 3, the callee read as
+  `service`, recorded at another unit or in another module, a parameter use
+  retargeted to the other parameter, to `phase` or to a third parameter, a
+  primed actual or an operator argument at the reader, a primed actual at the
+  check, a flipped kind, an emptied subscript, and crossing between the infix
+  and bulleted layouts.
+- **Mutations.** Each of these made the build or the regression fail:
+  dropping the arity comparison from `lowerCall`; binding the parameters in
+  reverse order in both the lowering and the meaning.
+
+### Outside the theorem
+
+- The parser, the resolver, `calleeOf`, `FairApplyInput.ofRegistry` and the
+  compiled lowering run in compiled code and are validated output by output,
+  not proved. The Quint exporter is unverified, and the source above is
+  authored.
+- **Not admitted.** Operator parameters and higher-order calls; recursive
+  callees and callees that call other definitions; callees from other modules
+  or through INSTANCE; primed actuals; calls inside `Init`, `Next` or other
+  predicates; fairness under INSTANCE replay.
