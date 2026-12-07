@@ -59,6 +59,27 @@ theorem wireExec_atomicWith {store₀ : Store} {bytes : Bytes} {n : Nat} {hn : 0
         (.exec (head :: tail)) (.exec replies) store₁ :=
   Proofs.Servers.Redis.Data.Stream.Generated.ClockedExec.Wire.wireExec_atomicWith h
 
+/-- **Corollary: wire replay yields decoded FIFO + legal `BatchResult` with origin recovery.**
+
+If `wireExecReplay` succeeds, the decoded commands form a nonempty FIFO
+(`head :: tail`) with:
+- A `PrefixSpec` proving the wire framing
+- A legal `BatchResult` (sequential replay of `timedStep` with shared snapshot)
+- Exact reply extraction (`ops.map resp = replies`)
+- Full origin recovery: `originIndex ops i = fifo[i]?` for all `i`
+
+This composes `wireExecReplay_iff` with `originIndex_eq` from the typed tranche. -/
+theorem wireExec_fifoOrigin {store₀ : Store} {bytes : Bytes} {n : Nat} {hn : 0 < n}
+    {now : UInt64} {replies : List Response} {store₁ : Store} {suffix : Bytes}
+    (h : wireExecReplay store₀ bytes n hn now = some (replies, store₁, suffix)) :
+    ∃ (head : Generated.Command) (tail : List Generated.Command)
+      (ops : List (Silmaril.Servers.State.Op (UInt64 × Generated.Command) Response)),
+      PrefixSpec bytes n (head :: tail) suffix ∧
+      BatchResult now store₀ ⟨head, tail⟩ ops store₁ ∧
+      ops.map Silmaril.Servers.State.Op.resp = replies ∧
+      ∀ i, originIndex ops i = (head :: tail)[i]? :=
+  Proofs.Servers.Redis.Data.Stream.Generated.ClockedExec.Wire.wireExec_fifoOrigin h
+
 end Silmaril.Servers.Redis.Data.Stream.Generated.ClockedExec.Wire
 
 end

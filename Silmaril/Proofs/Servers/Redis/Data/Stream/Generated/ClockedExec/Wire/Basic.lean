@@ -145,4 +145,21 @@ theorem wireExec_atomicWith {store₀ : Store} {bytes : Bytes} {n : Nat} {hn : 0
   exact ⟨head, tail, hprefix,
     (execResult_iff_atomicWith now store₀ ⟨head, tail⟩ replies store₁).mp hexec⟩
 
+/-! ## Corollary: wire replay yields FIFO + legal BatchResult with origin recovery -/
+
+theorem wireExec_fifoOrigin {store₀ : Store} {bytes : Bytes} {n : Nat} {hn : 0 < n}
+    {now : UInt64} {replies : List Response} {store₁ : Store} {suffix : Bytes}
+    (h : wireExecReplay store₀ bytes n hn now = some (replies, store₁, suffix)) :
+    ∃ (head : Generated.Command) (tail : List Generated.Command)
+      (ops : List (Silmaril.Servers.State.Op (UInt64 × Generated.Command) Response)),
+      PrefixSpec bytes n (head :: tail) suffix ∧
+      BatchResult now store₀ ⟨head, tail⟩ ops store₁ ∧
+      ops.map Silmaril.Servers.State.Op.resp = replies ∧
+      ∀ i, originIndex ops i = (head :: tail)[i]? := by
+  have hspec := (wireExecReplay_iff store₀ bytes n hn now replies store₁ suffix).mp h
+  obtain ⟨head, tail, hprefix, _hlen, hexec⟩ := hspec
+  obtain ⟨ops, hbatch, hreplies⟩ := hexec
+  exact ⟨head, tail, ops, hprefix, hbatch, hreplies,
+    fun i => originIndex_eq now store₀ store₁ ⟨head, tail⟩ ops hbatch i⟩
+
 end Silmaril.Proofs.Servers.Redis.Data.Stream.Generated.ClockedExec.Wire

@@ -10,3 +10,5 @@ open Silmaril.Servers.Redis.Data.Stream.Generated.ClockedExec.Wire in
 #print axioms wireExecReplay_iff
 open Silmaril.Servers.Redis.Data.Stream.Generated.ClockedExec.Wire in
 #print axioms wireExec_atomicWith
+open Silmaril.Servers.Redis.Data.Stream.Generated.ClockedExec.Wire in
+#print axioms wireExec_fifoOrigin

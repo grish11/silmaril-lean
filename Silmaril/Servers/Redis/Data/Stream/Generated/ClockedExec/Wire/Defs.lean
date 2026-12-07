@@ -37,13 +37,24 @@ The `ClockedExec.ExecResult` iff `TypedExec.atomicWith` bridge from the typed
 tranche is reused: the wire replay inherits the proof that the FIFO is a single
 atomic outer EXEC step.
 
-## Reply API
+## Reply API — slot replies vs wire envelope
 
-This module's `wireExecReplay` returns the EXEC's **slot replies** (the inner
-reply list from `ClockedExec.execBatch`), not the full MULTI/QUEUED/EXEC wire
-envelope. The MULTI frame gets +OK, each queued frame gets +QUEUED, and the
-EXEC frame gets the array of slot replies — that envelope is a standard Redis
-protocol framing concern, not a semantic model concern.
+A Redis client observing a MULTI/EXEC transaction on the wire sees the full
+**frame envelope**: MULTI → `+OK`, each queued command → `+QUEUED`, EXEC →
+`*N\r\n` array containing the N per-slot replies. This module does **not**
+model the envelope. `wireExecReplay` returns only the **EXEC inner slot
+replies** — the list of per-command `Response` values from
+`ClockedExec.execBatch`, which correspond to the N elements inside the EXEC
+array reply. The `+OK`, `+QUEUED`, and `*N\r\n` framing is a standard Redis
+protocol concern orthogonal to the semantic model here.
+
+## Positive n guard
+
+`wireExecReplay` requires a proof `0 < n` (at least one queued XADD command).
+The `n` parameter must exactly match the number of generated-XADD frames
+between MULTI and EXEC: fewer frames than `n` (EXEC arrives early) or more
+frames than `n` (extra XADD where EXEC is expected) both cause decoding to
+fail and return `none`.
 
 ## Scope exclusions
 
@@ -113,15 +124,18 @@ def toBatch : (cmds : List Generated.Command) → cmds ≠ [] → Batch
 
 /-- Full wire replay: decode clean transaction prefix, execute with shared snapshot.
 
-Given wire bytes, the number of queued XADD commands `n` (must be at least 1),
-a shared command-time snapshot `now`, and an initial store, this function:
-1. Decodes the MULTI + N XADD frames + EXEC prefix
-2. Forms a `Batch` from the decoded commands
+Given wire bytes, the number of queued XADD commands `n` (must be positive:
+the caller supplies a proof `hn : 0 < n`), a shared command-time snapshot
+`now`, and an initial store, this function:
+1. Decodes the MULTI + exactly N XADD frames + EXEC prefix
+2. Forms a `Batch` from the decoded commands (nonempty since `n ≥ 1`)
 3. Runs `ClockedExec.execBatch now store batch`
-4. Returns the slot replies, final store, and remaining wire bytes
+4. Returns the **EXEC inner slot replies** (not the +OK/+QUEUED/array
+   envelope), the final store, and the remaining wire bytes
 
-Returns `none` when the prefix does not parse (bad MULTI, bad XADD frames,
-bad EXEC, or fewer than `n` XADD frames). -/
+Returns `none` when the prefix does not parse: bad MULTI, bad XADD frames,
+bad EXEC, mismatched `n` (EXEC early or extra XADD where EXEC expected), or
+any non-generated-XADD command in the FIFO position. -/
 def wireExecReplay (store : Store) (bytes : Bytes) (n : Nat) (_hn : 0 < n) (now : UInt64) :
     Option (List Response × Store × Bytes) := do
   let (commands, suffix) ← decodePrefix bytes n

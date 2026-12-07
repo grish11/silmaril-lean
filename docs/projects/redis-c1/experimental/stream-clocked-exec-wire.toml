@@ -6,14 +6,17 @@ extends = "docs/projects/redis-c1/experimental/stream-clocked-exec.toml"
 observation = [
   "clean MULTI/EXEC transaction prefix: MULTI frame, N generated-XADD frames, EXEC frame",
   "both inline and RESP2 encoding accepted in any position within the prefix",
-  "decoded FIFO forms a nonempty Batch, fed to ClockedExec.execBatch with one shared snapshot",
+  "decoded FIFO forms a nonempty Batch (0 < n guard), fed to ClockedExec.execBatch with one shared snapshot",
+  "n must exactly match the XADD count: EXEC early (n too large) or extra XADD (n too small) both fail",
   "exact wire suffix retained after EXEC frame",
+  "returns EXEC inner slot replies only, not the +OK/+QUEUED/array frame envelope",
   "relational PrefixSpec: MultiFrame ∧ DecodeLogSpec ∧ ExecFrame compose in order",
   "end-to-end iff: wireExecReplay ↔ WireExecSpec (PrefixSpec + nonempty FIFO + ExecResult)",
   "TypedExec.atomicWith corollary: wire replay implies a single atomic outer EXEC step",
+  "FIFO-origin corollary: successful replay yields decoded FIFO + legal BatchResult with originIndex ops i = fifo[i]? for all i",
   "both-encoding same-trace: inline and RESP2 of same XADD produce identical typed results",
   "clock-independent slot: <ms>-* batch gives same result at any snapshot",
-  "rejected prefixes: missing MULTI, bad XADD, empty FIFO all return none",
+  "rejected prefixes: missing MULTI, bad XADD, empty FIFO, mismatched n (both directions) all return none",
 ]
 
 [sources."src/server.c"]
@@ -70,6 +73,7 @@ checked = [
   "decodePrefix_iff (decodePrefix ↔ PrefixSpec: MULTI + N XADD + EXEC)",
   "wireExecReplay_iff (end-to-end: wireExecReplay ↔ WireExecSpec)",
   "wireExec_atomicWith (wire replay implies TypedExec.atomicWith outer EXEC step)",
+  "wireExec_fifoOrigin (wire replay yields decoded FIFO + legal BatchResult with originIndex recovery)",
 ]
 witnesses = [
   "inline bare-* two-command MULTI/EXEC: consecutive IDs at shared snapshot, suffix retained",
@@ -79,6 +83,8 @@ witnesses = [
   "rejected prefix: missing MULTI returns none",
   "rejected prefix: bad XADD (GET inside transaction) returns none",
   "rejected prefix: empty FIFO (MULTI immediately followed by EXEC) returns none",
+  "mismatched n: EXEC early (n=2 but 1 XADD) returns none",
+  "mismatched n: extra XADD (n=1 but 2 XADDs before EXEC) returns none",
   "end-to-end iff at concrete trace (Iff.rfl)",
   "TypedExec.atomicWith corollary at concrete trace (wireExec_atomicWith applied)",
   "both-encoding same-trace: inline and RESP2 of same XADD produce same slot replies",
@@ -91,6 +97,7 @@ readExec_iff = "propext, Classical.choice, Quot.sound"
 decodePrefix_iff = "propext, Classical.choice, Quot.sound"
 wireExecReplay_iff = "propext, Classical.choice, Quot.sound"
 wireExec_atomicWith = "propext, Classical.choice, Quot.sound"
+wireExec_fifoOrigin = "propext, Classical.choice, Quot.sound"
 note = "All theorems use only the standard Lean axioms. No sorry, no native_decide, no custom axioms."
 
 [runtime_probes]

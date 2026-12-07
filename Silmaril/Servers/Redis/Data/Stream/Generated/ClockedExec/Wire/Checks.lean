@@ -17,10 +17,12 @@ The witnesses cover:
 5. **Rejected prefix: missing MULTI** — returns `none`
 6. **Rejected prefix: bad XADD** — wrong command inside transaction returns `none`
 7. **Rejected prefix: empty FIFO** — zero queued commands returns `none`
-8. **End-to-end iff** — `wireExecReplay_iff` at a concrete trace
-9. **TypedExec.atomicWith corollary** — bridge at a concrete trace
-10. **Both-encoding same trace** — inline and RESP2 of the same XADD produce same typed results
-11. **Clock-independent slot** — a `<ms>-*` batch gives the same result at any snapshot
+8. **Mismatched n: EXEC early** — n too large (fewer XADD than expected) returns `none`
+9. **Mismatched n: extra XADD** — n too small (extra XADD where EXEC expected) returns `none`
+10. **End-to-end iff** — `wireExecReplay_iff` at a concrete trace
+11. **TypedExec.atomicWith corollary** — bridge at a concrete trace
+12. **Both-encoding same trace** — inline and RESP2 of the same XADD produce same typed results
+13. **Clock-independent slot** — a `<ms>-*` batch gives the same result at any snapshot
 -/
 
 namespace Silmaril.Servers.Redis.Data.Stream.Generated.ClockedExec.Wire
@@ -122,9 +124,24 @@ private def mixedTx : Bytes :=
 #guard (wireExecReplay empty
     (inlineMulti ++ inlineExec) 1 (Nat.zero_lt_succ 0) 100).isNone
 
-/-! ### 8. End-to-end iff at a concrete trace -/
+/-! ### 8. Mismatched n: EXEC arrives early (n too large) -/
 
-/-- The iff connects the executable wire replay to the relational `WireExecSpec`. -/
+-- n=2 but only 1 XADD before EXEC: decodeLog expects a second XADD but
+-- finds EXEC instead, so decoding fails.
+#guard (wireExecReplay empty
+    (inlineMulti ++ inlineXadd1 ++ inlineExec) 2 (Nat.zero_lt_succ 1) 100).isNone
+
+/-! ### 9. Mismatched n: extra XADD where EXEC expected (n too small) -/
+
+-- n=1 but 2 XADDs before EXEC: decodeLog reads 1 XADD, then readExec
+-- encounters the second XADD (not EXEC), so decoding fails.
+#guard (wireExecReplay empty
+    (inlineMulti ++ inlineXadd1 ++ inlineXadd2 ++ inlineExec) 1
+    (Nat.zero_lt_succ 0) 100).isNone
+
+/-! ### 10. End-to-end iff at a concrete trace -/
+
+/-- The iff connects the executable wire replay to the relational `WireExecSpec`.  -/
 example : wireExecReplay empty resp2Tx1 1 (by decide) 42 =
     some ([.ok (⟨42, 0⟩ : ID).reply],
       (execBatch 42 empty ⟨.xadd key₁ .auto pair, []⟩).2, []) ↔
@@ -133,7 +150,7 @@ example : wireExecReplay empty resp2Tx1 1 (by decide) 42 =
       (execBatch 42 empty ⟨.xadd key₁ .auto pair, []⟩).2, []) :=
   Iff.rfl
 
-/-! ### 9. TypedExec.atomicWith corollary at a concrete trace -/
+/-! ### 11. TypedExec.atomicWith corollary at a concrete trace -/
 
 /-- The bridge corollary at a concrete one-XADD trace. -/
 example : wireExecReplay empty resp2Tx1 1 (by decide) 42 =
@@ -146,7 +163,7 @@ example : wireExecReplay empty resp2Tx1 1 (by decide) 42 =
         (execBatch 42 empty ⟨.xadd key₁ .auto pair, []⟩).2 :=
   wireExec_atomicWith
 
-/-! ### 10. Both-encoding same-trace: inline and RESP2 produce same typed results -/
+/-! ### 12. Both-encoding same-trace: inline and RESP2 produce same typed results -/
 
 private def inlineTx1 : Bytes := inlineMulti ++ inlineXadd1 ++ inlineExec
 
@@ -156,7 +173,7 @@ private def inlineTx1 : Bytes := inlineMulti ++ inlineXadd1 ++ inlineExec
   | some (r1, _, _), some (r2, _, _) => responsesEq r1 r2
   | _, _ => false
 
-/-! ### 11. Clock-independent slot: <ms>-* batch is insensitive to snapshot -/
+/-! ### 13. Clock-independent slot: <ms>-* batch is insensitive to snapshot -/
 
 private def msTx : Bytes :=
   inlineMulti ++ ascii "XADD k1 500-* f v\r\n" ++ inlineExec
