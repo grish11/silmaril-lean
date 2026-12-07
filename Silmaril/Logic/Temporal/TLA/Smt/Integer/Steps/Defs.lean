@@ -66,8 +66,19 @@ branch. No `CASE` step claims that the cases are exhaustive: the leaf that cites
 branches, usually `QED`, must prove `G` from them, so exhaustiveness is part of that leaf's
 own obligation and of its evidence.
 
+An unnamed `HAVE F` on the current goal `H => G` (`Tree.have`, TLA+2 §7.5.4) has an implicit
+proof and a continuation:
+
+* a leaf of its implicit proof proves `F` from the statement's context and `H`, as a fact with
+  origin `.antecedent`, which only the generated citation names (`justifying`); the
+  front end's leaf is `BY ONLY` that citation, so it sees `H` and the domains alone;
+* a leaf of the rest of the block proves `G` from that context and `F`, as a fact with origin
+  `.had`, which no citation names and `ONLY` drops (`having`). `H` is not a fact there.
+
+The cut (`Statement.valid_of_have`) proves `H => G` from both parts, where `H` is decided.
+
 What a tree cannot express: named `SUFFICES`, `SUFFICES ASSUME … PROVE` with `NEW`, labels,
-boxes or more than one assumption, unnamed `CASE`, `HAVE`,
+boxes or more than one assumption, unnamed `CASE`, named `HAVE`,
 `TAKE`, `WITNESS`, `PICK`, `OBVIOUS`, `DEF` and theorem citations. A step does not declare
 constants, so every leaf has the statement's valuation.
 -/
@@ -100,6 +111,10 @@ inductive Tree where
   /-- The named `CASE condition` step `<level>label` with its proof `proof` of the current
   goal, then the rest of the block, which keeps that goal. -/
   | caseOf (level : Nat) (label : String) (condition : Term) (proof rest : Tree)
+  /-- An unnamed `HAVE fact` on the current goal `H => G`, with its implicit proof
+  `justification` of `fact` from `H`, then the rest of the block, which proves `G` with `fact`
+  as a further fact. -/
+  | «have» (fact : Term) (justification rest : Tree)
   deriving Repr
 
 /-- The statement a step's proof proves: the same context, with the step's formula as goal. -/
@@ -173,6 +188,45 @@ def branching (s : Statement) (level : Nat) (label : String) (condition : Term) 
       s.facts ++ [⟨.branch level label, conditional condition s.goal⟩]
     else s.facts, s.goal⟩
 
+/-! ### Unnamed `HAVE F`
+
+TLA+2 §7.5.4: `HAVE F` requires the current goal to be written `H => G`, and is then
+`SUFFICES ASSUME F PROVE G` with a `BY ONLY` proof that may use only `ASSUME F PROVE G`.
+tlapm (`Proof.Simplify`, `Have`) generates exactly that step, with `BY ONLY` the step's own
+fact as proof, so its obligation is `(F => G) => (H => G)` with no other fact. The kernel
+admits a stronger reading, the one `ProofFrontEnd.prepare` already gives the step: the
+implicit proof proves `F` from `H` (`Origin.antecedent`) and the domains alone
+(`justifying`), and the rest of the block proves `G` with `F` as a fact (`Origin.had`), which
+no citation names and `ONLY` drops (`having`), as tlapm's `prove_assertion` makes the
+assumption of an unnamed `SUFFICES` visible. `F` from `H` gives `(F => G) => (H => G)`, so
+evidence for the admitted reading proves the reference's obligation too. `H` and `G` are the
+two sides of the current goal, read from it here, and the step is read only where `H` is
+decided over the facts before it (`implication`), so that the cut can prove `H => G` from the
+two parts. Elsewhere both parts are the statement itself, which only makes the obligation
+stronger. -/
+
+/-- The sides `H` and `G` of the current goal `H => G`, where `H` is decided over the facts of
+`s` (`decides`). -/
+def implication (s : Statement) : Option (Term × Term) :=
+  match s.goal with
+  | .logic .implies premise conclusion =>
+    if decides s premise then some (premise, conclusion) else none
+  | _ => none
+
+/-- The statement the implicit proof of `HAVE F` proves: `F`, with the antecedent `H` of the
+current goal `H => G` as a further fact that only the generated citation names. -/
+def justifying (s : Statement) (fact : Term) : Statement :=
+  match implication s with
+  | some (premise, _) => ⟨s.name, s.facts ++ [⟨.antecedent, premise⟩], fact⟩
+  | none => s
+
+/-- The statement the rest of the block after `HAVE F` proves: `G`, with `F` as a further fact
+with the `.had` origin. -/
+def having (s : Statement) (fact : Term) : Statement :=
+  match implication s with
+  | some (_, conclusion) => ⟨s.name, s.facts ++ [⟨.had, fact⟩], conclusion⟩
+  | none => s
+
 /-- The leaves of a proof of `s`, in source order, each over the facts in its scope. -/
 def Tree.leaves : Statement → Tree → List ByOnly
   | s, .leaf citations => [⟨s, citations⟩]
@@ -187,6 +241,8 @@ def Tree.leaves : Statement → Tree → List ByOnly
   | s, .caseOf level label condition proof rest =>
     proof.leaves (supposing s level label condition) ++
       rest.leaves (branching s level label condition)
+  | s, .have fact justification rest =>
+    justification.leaves (justifying s fact) ++ rest.leaves (having s fact)
 
 /-- The leaves of a proof of `s`, in source order, each over the facts in its scope and with
 its own selection: `BY ONLY` or plain `BY`. -/
@@ -203,6 +259,8 @@ def Tree.scoped : Statement → Tree → List Scoped
   | s, .caseOf level label condition proof rest =>
     proof.scoped (supposing s level label condition) ++
       rest.scoped (branching s level label condition)
+  | s, .have fact justification rest =>
+    justification.scoped (justifying s fact) ++ rest.scoped (having s fact)
 
 /-- A theorem with a structured proof. -/
 structure Proof where

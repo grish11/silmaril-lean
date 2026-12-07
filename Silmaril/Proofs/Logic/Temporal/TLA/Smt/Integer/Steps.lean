@@ -107,6 +107,52 @@ theorem valid_of_caseOf {policy : Policy.{u}} {s : Statement} {level : Nat} {lab
   · simp only [branching, decided, Bool.false_eq_true, ite_false] at member
     exact context h member
 
+/-- The sides of a `HAVE` step's goal: the goal is `H => G`, and `H` is decided. -/
+theorem implication_some {s : Statement} {premise conclusion : Term}
+    (h : implication s = some (premise, conclusion)) :
+    s.goal = conditional premise conclusion ∧ decides s premise = true := by
+  unfold implication at h
+  split at h
+  · rename_i left right goal
+    by_cases decided : decides s left = true
+    · simp only [decided, ite_true, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact ⟨goal, decided⟩
+    · simp [decided] at h
+  · cases h
+
+/-- The `HAVE F` cut: `F` under the context and `H`, and `G` under the context and `F`, give
+`H => G` under the context, where `H` is decided. -/
+theorem valid_of_have {policy : Policy.{u}} {s : Statement} {fact : Term}
+    (justification : (justifying s fact).obligation.Valid policy)
+    (continuation : (having s fact).obligation.Valid policy) :
+    s.obligation.Valid policy := by
+  cases parts : implication s with
+  | none =>
+    simp only [justifying, parts] at justification
+    exact justification
+  | some sides =>
+    obtain ⟨premise, conclusion⟩ := sides
+    obtain ⟨goal, decided⟩ := implication_some parts
+    simp only [justifying, parts] at justification
+    simp only [having, parts] at continuation
+    intro v context
+    change Holds policy v s.goal
+    rw [goal]
+    refine holds_conditional decided context fun antecedent => continuation v ?_
+    intro h member
+    simp only [Statement.obligation, List.map_append, List.map_cons, List.map_nil,
+      List.mem_append, List.mem_singleton] at member
+    rcases member with member | rfl
+    · exact context h member
+    · apply justification v
+      intro h' member'
+      simp only [Statement.obligation, List.map_append, List.map_cons, List.map_nil,
+        List.mem_append, List.mem_singleton] at member'
+      rcases member' with member' | rfl
+      · exact context h' member'
+      · exact antecedent
+
 /-- Where `P` and `Q` are decided, `P \/ Q` holds only where one of them does. -/
 theorem holds_or {policy : Policy.{u}} {v : DataElab.Valuation Data.Tagged.Value.{u}}
     {s : Statement} {first second : Term} (decidedFirst : decides s first = true)
@@ -188,6 +234,12 @@ theorem valid_of_leaves {policy : Policy.{u}} :
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_leaves rest (branching s level label condition)
         fun leaf member => valid leaf (List.mem_append_right _ member))
+  | .have fact justification rest, s, valid =>
+    valid_of_have
+      (valid_of_leaves justification (justifying s fact)
+        fun leaf member => valid leaf (List.mem_append_left _ member))
+      (valid_of_leaves rest (having s fact)
+        fun leaf member => valid leaf (List.mem_append_right _ member))
 
 theorem valid_of_scoped {policy : Policy.{u}} :
     ∀ (tree : Tree) (s : Statement), (∀ leaf ∈ tree.scoped s, leaf.Valid policy) →
@@ -217,6 +269,12 @@ theorem valid_of_scoped {policy : Policy.{u}} :
       (valid_of_scoped proof (supposing s level label condition)
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_scoped rest (branching s level label condition)
+        fun leaf member => valid leaf (List.mem_append_right _ member))
+  | .have fact justification rest, s, valid =>
+    valid_of_have
+      (valid_of_scoped justification (justifying s fact)
+        fun leaf member => valid leaf (List.mem_append_left _ member))
+      (valid_of_scoped rest (having s fact)
         fun leaf member => valid leaf (List.mem_append_right _ member))
 
 end Silmaril.Proofs.Logic.Temporal.TLA.Smt.Integer.Steps

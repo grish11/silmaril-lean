@@ -20,13 +20,16 @@ fact:
 * `usableFacts` is a sublist of the theorem's context (`usableFacts_sublist`), and under
   `ONLY` each kept fact is a domain or is named by a citation (`mem_usableFacts_only`);
 * without `ONLY`, each kept fact is a domain, is named by a citation, is a `SUFFICES`
-  assertion or is the assumption of a `SUFFICES ASSUME … PROVE` step
-  (`mem_usableFacts_plain`): plain `BY` adds no uncited hypothesis, assumption or step. No
-  citation names that assumption either (`not_names_assumed`);
+  assertion, is the assumption of a `SUFFICES ASSUME … PROVE` step or is the formula of an
+  unnamed `HAVE` step (`mem_usableFacts_plain`): plain `BY` adds no uncited hypothesis,
+  assumption or step. No citation names that assumption or that formula either
+  (`not_names_assumed`, `not_names_had`), and the generated citation of a `HAVE` step's
+  implicit proof names only its antecedent (`names_antecedent`);
 * `LeafPolicy.byOnly` reads exactly the `BY ONLY` leaves (`reads_byOnly`),
   `LeafPolicy.sufficient` reads plain `BY` only in a scope with a `SUFFICES` assertion
-  (`reads_sufficient`), and `LeafPolicy.sequent` only in a scope with a `SUFFICES` assertion
-  or a `SUFFICES ASSUME … PROVE` assumption (`reads_sequent`);
+  (`reads_sufficient`), `LeafPolicy.sequent` only in a scope with a `SUFFICES` assertion
+  or a `SUFFICES ASSUME … PROVE` assumption (`reads_sequent`), and `LeafPolicy.had` only in a
+  scope with the formula of an unnamed `HAVE` step (`reads_had`);
 * when `checkCitations` succeeds, every citation names exactly one fact
   (`checkCitations_ok`), so no citation is dropped or resolved by choice;
 * `select` draws only from the citations and the given scope (`mem_select`), and under
@@ -83,6 +86,16 @@ theorem not_names_assumed {theoremName : Ident} (citation : Citation) :
     citation.names theoremName .assumed = false := by
   cases citation <;> rfl
 
+/-- The generated citation of a `HAVE` step's implicit proof names only the antecedent. -/
+theorem names_antecedent {theoremName : Ident} {origin : Origin} :
+    Citation.antecedent.names theoremName origin = true ↔ origin = .antecedent :=
+  Proofs.Logic.Temporal.TLA.LeafScope.names_antecedent
+
+/-- No citation names the formula of an unnamed `HAVE` step, so `ONLY` always drops it. -/
+theorem not_names_had {theoremName : Ident} (citation : Citation) :
+    citation.names theoremName .had = false := by
+  cases citation <;> rfl
+
 theorem usableFacts_sublist {α : Type} (origin : α → Origin) (only : Bool) (theoremName : Ident)
     (citations : List Citation) (facts : List α) :
     (usableFacts origin only theoremName citations facts).Sublist facts :=
@@ -99,7 +112,7 @@ theorem mem_usableFacts_plain {α : Type} {origin : α → Origin} {theoremName 
     {citations : List Citation} {facts : List α} {fact : α}
     (h : fact ∈ usableFacts origin false theoremName citations facts) :
     fact ∈ facts ∧ (origin fact = .domain ∨ origin fact = .sufficient ∨
-      origin fact = .assumed ∨
+      origin fact = .assumed ∨ origin fact = .had ∨
       ∃ citation ∈ citations, citation.names theoremName (origin fact) = true) :=
   Proofs.Logic.Temporal.TLA.LeafScope.mem_usableFacts_plain h
 
@@ -125,6 +138,10 @@ theorem reads_sequent {only : Bool} {scope : List Origin} :
     · exact .inl h
     · exact .inr ⟨_, m, .inl rfl⟩
     · exact .inr ⟨_, m, .inr rfl⟩
+
+theorem reads_had {only : Bool} {scope : List Origin} :
+    LeafPolicy.had.reads only scope = true ↔ only = true ∨ .had ∈ scope := by
+  simp [LeafPolicy.reads, LeafPolicy.had]
 
 theorem lookupUnique_found {α : Type} {names : α → Bool} {facts : List α} {fact : α}
     (h : lookupUnique names facts = .found fact) : facts.filter names = [fact] :=

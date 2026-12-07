@@ -18,7 +18,9 @@ because `H` is a Boolean there (`Steps.decides`). A named `CASE P` step's proof 
 goal `G` with `P` as a fact, and the later leaves use the branch `P => G`
 (`Statement.valid_of_caseOf`): the cut proves the branch in every valuation of the context
 from the step's proof. Exhaustiveness is never assumed: a leaf that proves `G` from the
-branches proves it.
+branches proves it. An unnamed `HAVE F` on the goal `H => G` has an implicit proof of `F` from
+`H`, and the rest of the block proves `G` with `F` as a fact (`Statement.valid_of_have`): the
+cut proves `H => G` from both, because `H` is a Boolean there.
 `Proof.valid_of_evidence` reads the same rule with a `Leaf.Certificate`, accepted
 integer lemmas and an accepted LRAT refutation for each leaf.
 
@@ -65,6 +67,22 @@ theorem Statement.valid_of_caseOf {s : Statement} {level : Nat} {label : String}
     (rest : (branching s level label condition).obligation.Valid policy) :
     s.obligation.Valid policy :=
   Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_caseOf proof rest
+
+/-- The unnamed `HAVE F` cut on the goal `H => G`: `F` under the context and `H`
+(`justifying`), and `G` under the context and `F` (`having`), give `H => G` under the context.
+The implication is derived here, where `H` is decided (`implication`), not taken from source,
+and `F` is a fact of the continuation only. -/
+theorem Statement.valid_of_have {s : Statement} {fact : Term}
+    (justification : (justifying s fact).obligation.Valid policy)
+    (continuation : (having s fact).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_have justification continuation
+
+/-- Where the step is read, the current goal is `H => G` and `H` is decided. -/
+theorem implication_some {s : Statement} {premise conclusion : Term}
+    (h : implication s = some (premise, conclusion)) :
+    s.goal = conditional premise conclusion ∧ decides s premise = true :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.implication_some h
 
 /-- Disjunction elimination over two `CASE` conditions, with separate branch and closing
 obligations: `G` under the context and `P`, `G` under the context and `Q`, and `P \/ Q` under

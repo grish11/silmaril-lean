@@ -152,7 +152,10 @@ fact, under `LeafScope.LeafPolicy.sequent`. A named `CASE P` step is a cut too
 (`Steps.Statement.valid_of_caseOf`): its proof proves the goal `G` from `P`, and later leaves
 use the branch `P => G`, built in Lean, so the leaf that cites the branches establishes
 exhaustiveness. `Steps.Statement.valid_of_cases` states disjunction elimination with a
-separate closing obligation.
+separate closing obligation. An unnamed `HAVE F` on the goal `H => G` is a cut as well
+(`Steps.Statement.valid_of_have`): its implicit proof proves `F` from `H`, the rest of the
+block proves `G` with `F` as a fact, under `LeafScope.LeafPolicy.had`, and `H => G` is derived
+in Lean from both.
 [Typed encoding](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Thms.lean)
 · [Parsed example](../../Silmaril/ProofFormats/TLA/Integer/Examples.lean)
 · [TLA+ details](tla-alethe.md#typed-integer-obligations)

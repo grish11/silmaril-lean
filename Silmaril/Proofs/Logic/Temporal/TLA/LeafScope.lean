@@ -21,7 +21,8 @@ theorem names_hypothesis {theoremName owner label : String} {origin : Origin} :
       Option.some.injEq, Origin.hypothesis.injEq]
     exact ⟨fun ⟨owned, labelled⟩ => ⟨owned.symm, labelled⟩,
       fun ⟨owned, labelled⟩ => ⟨owned.symm, labelled⟩⟩
-  | domain | assumption _ | step _ _ | sufficient | assumed | condition _ _ | branch _ _ =>
+  | domain | assumption _ | step _ _ | sufficient | assumed | condition _ _ | branch _ _
+  | antecedent | had =>
     simp [Citation.names]
 
 theorem names_assumption {theoremName name : String} {origin : Origin} :
@@ -36,7 +37,8 @@ theorem names_step {theoremName : String} {level : Nat} {label : String} {origin
   | step stepLevel stepLabel =>
     simp only [Citation.names, Bool.and_eq_true, beq_iff_eq, Origin.step.injEq]
     exact ⟨fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩, fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩⟩
-  | domain | hypothesis _ | assumption _ | sufficient | assumed | condition _ _ | branch _ _ =>
+  | domain | hypothesis _ | assumption _ | sufficient | assumed | condition _ _ | branch _ _
+  | antecedent | had =>
     simp [Citation.names]
 
 theorem names_condition {theoremName : String} {level : Nat} {label : String} {origin : Origin} :
@@ -46,7 +48,8 @@ theorem names_condition {theoremName : String} {level : Nat} {label : String} {o
   | condition stepLevel stepLabel =>
     simp only [Citation.names, Bool.and_eq_true, beq_iff_eq, Origin.condition.injEq]
     exact ⟨fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩, fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩⟩
-  | domain | hypothesis _ | assumption _ | step _ _ | sufficient | assumed | branch _ _ =>
+  | domain | hypothesis _ | assumption _ | step _ _ | sufficient | assumed | branch _ _
+  | antecedent | had =>
     simp [Citation.names]
 
 theorem names_branch {theoremName : String} {level : Nat} {label : String} {origin : Origin} :
@@ -56,8 +59,13 @@ theorem names_branch {theoremName : String} {level : Nat} {label : String} {orig
   | branch stepLevel stepLabel =>
     simp only [Citation.names, Bool.and_eq_true, beq_iff_eq, Origin.branch.injEq]
     exact ⟨fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩, fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩⟩
-  | domain | hypothesis _ | assumption _ | step _ _ | sufficient | assumed | condition _ _ =>
+  | domain | hypothesis _ | assumption _ | step _ _ | sufficient | assumed | condition _ _
+  | antecedent | had =>
     simp [Citation.names]
+
+theorem names_antecedent {theoremName : String} {origin : Origin} :
+    Citation.antecedent.names theoremName origin = true ↔ origin = .antecedent := by
+  cases origin <;> simp [Citation.names]
 
 theorem mem_usableFacts_only {α : Type} {origin : α → Origin} {theoremName : String}
     {citations : List Citation} {facts : List α} {fact : α}
@@ -75,12 +83,12 @@ theorem mem_usableFacts_plain {α : Type} {origin : α → Origin} {theoremName 
     {citations : List Citation} {facts : List α} {fact : α}
     (h : fact ∈ usableFacts origin false theoremName citations facts) :
     fact ∈ facts ∧ (origin fact = .domain ∨ origin fact = .sufficient ∨
-      origin fact = .assumed ∨
+      origin fact = .assumed ∨ origin fact = .had ∨
       ∃ citation ∈ citations, citation.names theoremName (origin fact) = true) := by
   obtain ⟨member, keep⟩ := List.mem_filter.mp h
   refine ⟨member, ?_⟩
   by_cases cited : cites theoremName citations (origin fact) = true
-  · exact .inr (.inr (.inr (List.any_eq_true.mp cited)))
+  · exact .inr (.inr (.inr (.inr (List.any_eq_true.mp cited))))
   · simp only [usable, cited, Bool.false_or] at keep
     cases hOrigin : origin fact <;> simp_all [Origin.retention, Retention.keeps]
 
