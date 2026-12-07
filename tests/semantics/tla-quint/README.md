@@ -100,6 +100,15 @@ compares its parse with the authored trees, certifies the compiled formulas
 and shows that the actuals and the subscript change which behaviors are safe.
 [Scope and limits](../../../docs/projects/tla-pass-reference.md#calls-as-the-specifications-operands)
 
+[CallSpecFair.tla](CallSpecFair.tla) is also authored, not Quint output, and
+not listed in `SHA256SUMS`. Each of its specifications is one definition with
+call operands and fairness clauses, infix or bulleted, as in
+`fair == Start(0, 0) /\ [][Step(0, 1)]_<<x, y>> /\ WF_<<x, y>>(Step(0, 1))`.
+[CallSpecFair.lean](CallSpecFair.lean) compares its parse with the authored
+trees and certifies the compiled formulas. It also shows that a behavior can
+satisfy the safety part and violate the fairness clause.
+[Scope and limits](../../../docs/projects/tla-pass-reference.md#one-specification-with-call-operands-and-fairness)
+
 ## SQLite per-file commit
 
 [SqliteFileCommit.qnt](SqliteFileCommit.qnt) is one file of the existing

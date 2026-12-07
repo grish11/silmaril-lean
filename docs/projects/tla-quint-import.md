@@ -326,6 +326,16 @@ which is not Quint output and leaves every pinned export unchanged, and by
 [call-operand certificate](tla-pass-reference.md#calls-as-the-specifications-operands)).
 `actuals_change_safety` shows that the actuals change which behaviors are safe.
 
+A single definition that adds `WF`/`SF` clauses to such call operands,
+`fair == Start(0, 0) /\ [][Step(0, 1)]_<<x, y>> /\ WF_<<x, y>>(Step(0, 1))`, infix or
+bulleted, is covered by the **authored standalone fixture**
+[CallSpecFair.tla](../../tests/semantics/tla-quint/CallSpecFair.tla), which is not Quint
+output, and by [CallSpecFair.lean](../../tests/semantics/tla-quint/CallSpecFair.lean)
+(`PassReference.Quint.lowerSpecCallFair{,Bullets}Certified`, the
+[call-operand fairness certificate](tla-pass-reference.md#one-specification-with-call-operands-and-fairness)).
+`safety_not_fair` shows a behavior that satisfies the safety part and not the
+fairness clause.
+
 ## SQLite per-file rollback commit
 
 [SqliteFileCommit.qnt](../../tests/semantics/tla-quint/SqliteFileCommit.qnt)
