@@ -21,7 +21,8 @@ theorem names_hypothesis {theoremName owner label : String} {origin : Origin} :
       Option.some.injEq, Origin.hypothesis.injEq]
     exact ⟨fun ⟨owned, labelled⟩ => ⟨owned.symm, labelled⟩,
       fun ⟨owned, labelled⟩ => ⟨owned.symm, labelled⟩⟩
-  | domain | assumption _ | step _ _ | sufficient | assumed => simp [Citation.names]
+  | domain | assumption _ | step _ _ | sufficient | assumed | condition _ _ | branch _ _ =>
+    simp [Citation.names]
 
 theorem names_assumption {theoremName name : String} {origin : Origin} :
     (Citation.assumption name).names theoremName origin = true ↔
@@ -35,7 +36,28 @@ theorem names_step {theoremName : String} {level : Nat} {label : String} {origin
   | step stepLevel stepLabel =>
     simp only [Citation.names, Bool.and_eq_true, beq_iff_eq, Origin.step.injEq]
     exact ⟨fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩, fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩⟩
-  | domain | hypothesis _ | assumption _ | sufficient | assumed => simp [Citation.names]
+  | domain | hypothesis _ | assumption _ | sufficient | assumed | condition _ _ | branch _ _ =>
+    simp [Citation.names]
+
+theorem names_condition {theoremName : String} {level : Nat} {label : String} {origin : Origin} :
+    (Citation.condition level label).names theoremName origin = true ↔
+      origin = .condition level label := by
+  cases origin with
+  | condition stepLevel stepLabel =>
+    simp only [Citation.names, Bool.and_eq_true, beq_iff_eq, Origin.condition.injEq]
+    exact ⟨fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩, fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩⟩
+  | domain | hypothesis _ | assumption _ | step _ _ | sufficient | assumed | branch _ _ =>
+    simp [Citation.names]
+
+theorem names_branch {theoremName : String} {level : Nat} {label : String} {origin : Origin} :
+    (Citation.branch level label).names theoremName origin = true ↔
+      origin = .branch level label := by
+  cases origin with
+  | branch stepLevel stepLabel =>
+    simp only [Citation.names, Bool.and_eq_true, beq_iff_eq, Origin.branch.injEq]
+    exact ⟨fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩, fun ⟨l, b⟩ => ⟨l.symm, b.symm⟩⟩
+  | domain | hypothesis _ | assumption _ | step _ _ | sufficient | assumed | condition _ _ =>
+    simp [Citation.names]
 
 theorem mem_usableFacts_only {α : Type} {origin : α → Origin} {theoremName : String}
     {citations : List Citation} {facts : List α} {fact : α}

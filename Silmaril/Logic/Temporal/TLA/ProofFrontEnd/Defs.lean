@@ -1764,7 +1764,20 @@ justification proves the current goal with the sequent `ASSUME H PROVE F` as a f
 fact (`FactRef.sufficient unit`), and the rest of the block proves `F` with `H` as a further
 usable fact (`FactRef.assumed unit`). `ONLY` drops both and no citation names either; neither
 reaches the enclosing block. The sequent is not a formula: the front end returns `H` and `F`,
-and a client builds its own reading of the sequent and certifies both parts. -/
+and a client builds its own reading of the sequent and certifies both parts.
+
+A named `CASE P` step `<n>l` (`caseOf`) is scoped as `prepare` scopes it (TLA+2 §7.4.2;
+tlapm `Proof.Simplify` reads it as `ASSUME P PROVE G` for the current goal `G`, and
+`Proof.Gen.prove_assertion`/`use_assertion` hide a named step's assumption and judgment):
+its proof proves `G`, and there `<n>l` cites `P` (`FactRef.caseCondition unit`), which is
+usable only when cited. After the step, `<n>l` cites the judgment `ASSUME P PROVE G`
+(`FactRef.branch unit`), again only when cited, in the rest of the block and in the blocks
+nested in it. The rest of the block keeps the goal `G`. Neither reaches the enclosing block.
+The front end returns `P` and no judgment: a client builds its own reading of the branch and
+certifies the step's proof. Nothing here checks that the cases are exhaustive; in TLA+ that
+is an obligation of the leaf that uses the branches (tlapm sends the branches to the back
+end as facts of the `QED` obligation). An unnamed `CASE` is refused by the projection
+(`Diagnostic.unsupportedCase`). -/
 public inductive ProfiledProof (α : Type) where
   | leaf (status : Unresolved) (usable : List FactRef)
   | step (name : StepName) (formula : α) (proof rest : ProfiledProof α)
@@ -1773,6 +1786,9 @@ public inductive ProfiledProof (α : Type) where
   /-- `SUFFICES ASSUME H PROVE F` with one ordinary assumption `H`, `F` projected at `unit`,
   `H` and `F` lowered to `premise` and `conclusion` separately. -/
   | sufficesSequent (unit : Nat) (premise conclusion : α) (justification rest : ProfiledProof α)
+  /-- The named `CASE P` step `name`, `P` projected at `unit` and lowered to `condition`, with
+  its proof of the current goal, then the rest of the block. -/
+  | caseOf (name : StepName) (unit : Nat) (condition : α) (proof rest : ProfiledProof α)
 
 /-- The theorem `name` with its context (as in `ProfiledLeaf`), its goal and its proof. -/
 public structure ProfiledTheorem (α : Type) where
@@ -1793,9 +1809,9 @@ public inductive ProfileDiagnostic where
   | lowering (unit : Nat) (message : String)
   /-- A proof step that `prepareProofWith` does not resolve: anything but a labelled
   assertion, an unnamed `SUFFICES F` for a formula `F`, an unnamed
-  `SUFFICES ASSUME H PROVE F` with one ordinary assumption `H`, `USE`, `HIDE` and `QED`
-  (`SUFFICES ASSUME NEW`, `CASE`, `HAVE`, `TAKE`, `WITNESS`, `PICK`), in the theorem at this
-  source unit. -/
+  `SUFFICES ASSUME H PROVE F` with one ordinary assumption `H`, a named `CASE P`, `USE`,
+  `HIDE` and `QED` (`SUFFICES ASSUME NEW`, `HAVE`, `TAKE`, `WITNESS`, `PICK`), in the theorem
+  at this source unit. -/
   | unsupportedStep (unit : Nat)
   deriving Repr
 
@@ -1928,17 +1944,29 @@ private def resolveProfiled {α : Type} (lower : Nat → Except ProfileDiagnosti
     let tail ← resolveProfiled lower names visible
       { scope with facts := scope.facts ++ [(.assumed conclusion, premise, [])] } rest
     return .sufficesSequent conclusion premiseFormula conclusionFormula justification tail
+  | .caseOf name condition proof rest => do
+    -- As in `resolveProof`: inside the step's proof the step's name cites `P`, and after the
+    -- step it cites the branch, each only when cited. The rest of the block keeps the goal.
+    let conditionFormula ← lower condition
+    let citing := fun (fact : CitedFact) => { names with cases := (name, fact) :: names.cases }
+    let justification ← resolveProfiled lower (citing (.caseCondition condition, condition, []))
+      visible scope proof
+    let tail ←
+      resolveProfiled lower (citing (.branch condition, condition, [])) visible scope rest
+    return .caseOf name condition conditionFormula justification tail
   | _ => throw (.unsupportedStep names.unit)
 
 /-- Resolve the proof of the theorem `name` under `profile`: `prepareLeafWith`, extended to
 a structured proof of labelled assertion steps, unnamed `SUFFICES F` steps for a formula
-`F`, unnamed `SUFFICES ASSUME H PROVE F` steps with one ordinary assumption `H`, `USE` and
-`HIDE` steps and a `QED` leaf, nested to any depth. Projection, the theorem's
-context, `NEW` domains, citations and the `ONLY` rule are those of `prepareLeafWith`; each
-step's formula is lowered by the profile, and step names and `SUFFICES` assertions are scoped
-as in `prepare` (`ProfiledProof`). A named `SUFFICES` is refused by the projection
-(`unsupportedSuffices`). Any other step is refused (`unsupportedStep`). A leaf proof gives a single `ProfiledProof.leaf` with the status and
-usable facts `prepareLeafWith` gives.
+`F`, unnamed `SUFFICES ASSUME H PROVE F` steps with one ordinary assumption `H`, named
+`CASE P` steps, `USE` and `HIDE` steps and a `QED` leaf, nested to any depth. Projection,
+the theorem's context, `NEW` domains, citations and the `ONLY` rule are those of
+`prepareLeafWith`; each step's formula is lowered by the profile, and step names, `SUFFICES`
+assertions and `CASE` conditions and branches are scoped as in `prepare` (`ProfiledProof`).
+A named `SUFFICES` and an unnamed `CASE` are refused by the projection
+(`unsupportedSuffices`, `unsupportedCase`). Any other step is refused (`unsupportedStep`). A
+leaf proof gives a single `ProfiledProof.leaf` with the status and usable facts
+`prepareLeafWith` gives.
 
 As for `prepareLeafWith`, the result is data: it certifies nothing, and a step it names is
 not thereby established. -/

@@ -148,7 +148,11 @@ for `SUFFICES F`, the rest of the block's proof of `F`. Under an explicit leaf p
 (`Steps.Proof.valid_of_scopedEvidence`). An unnamed `SUFFICES ASSUME H PROVE F` with one decided assumption
 is read as a further cut (`Steps.Statement.valid_of_sufficesSequent`): its justification uses
 the conditional `H => F`, built in Lean, and the rest of the block proves `F` with `H` as a
-fact, under `LeafScope.LeafPolicy.sequent`.
+fact, under `LeafScope.LeafPolicy.sequent`. A named `CASE P` step is a cut too
+(`Steps.Statement.valid_of_caseOf`): its proof proves the goal `G` from `P`, and later leaves
+use the branch `P => G`, built in Lean, so the leaf that cites the branches establishes
+exhaustiveness. `Steps.Statement.valid_of_cases` states disjunction elimination with a
+separate closing obligation.
 [Typed encoding](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Thms.lean)
 · [Parsed example](../../Silmaril/ProofFormats/TLA/Integer/Examples.lean)
 · [TLA+ details](tla-alethe.md#typed-integer-obligations)

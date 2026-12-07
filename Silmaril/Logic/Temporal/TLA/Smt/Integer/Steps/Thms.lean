@@ -14,7 +14,11 @@ the block, which prove `F`, must be valid too (`Statement.valid_of_suffices`). A
 `SUFFICES ASSUME H PROVE F` step's proof uses the conditional `H => F`, and the leaves of the
 rest of the block prove `F` with `H` as a fact (`Statement.valid_of_sufficesSequent`): the cut
 proves the conditional in every valuation of the context from the continuation's judgment,
-because `H` is a Boolean there (`Steps.decides`).
+because `H` is a Boolean there (`Steps.decides`). A named `CASE P` step's proof proves the
+goal `G` with `P` as a fact, and the later leaves use the branch `P => G`
+(`Statement.valid_of_caseOf`): the cut proves the branch in every valuation of the context
+from the step's proof. Exhaustiveness is never assumed: a leaf that proves `G` from the
+branches proves it.
 `Proof.valid_of_evidence` reads the same rule with a `Leaf.Certificate`, accepted
 integer lemmas and an accepted LRAT refutation for each leaf.
 
@@ -50,6 +54,35 @@ theorem Statement.valid_of_sufficesSequent {s : Statement} {premise conclusion :
     (continuation : (opening s premise conclusion).obligation.Valid policy) :
     s.obligation.Valid policy :=
   Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_sufficesSequent justification continuation
+
+/-- The named `CASE P` cut: `G` under the context and `P`, and `G` under the context and the
+branch `P => G` (where `P` is decided; `branching`), give `G` under the context. The branch is
+discharged here from the step's proof, not taken from source, and no branch says the cases
+are exhaustive. -/
+theorem Statement.valid_of_caseOf {s : Statement} {level : Nat} {label : String}
+    {condition : Term}
+    (proof : (supposing s level label condition).obligation.Valid policy)
+    (rest : (branching s level label condition).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_caseOf proof rest
+
+/-- Disjunction elimination over two `CASE` conditions, with separate branch and closing
+obligations: `G` under the context and `P`, `G` under the context and `Q`, and `P \/ Q` under
+the context (the closing obligation, which is where the cases are shown to be exhaustive)
+give `G`. Both conditions must be decided over the context (`decides`): in the tagged
+semantics `P \/ Q` says nothing about `P` and `Q` when they are not Booleans. The parsed
+client reads `CASE` through `valid_of_caseOf` instead, where the closing leaf proves `G` from
+the branches; this rule states the same decomposition with an explicit exhaustiveness
+obligation. -/
+theorem Statement.valid_of_cases {s : Statement} {first second : Term}
+    {firstLevel secondLevel : Nat} {firstLabel secondLabel : String}
+    (decidedFirst : decides s first = true) (decidedSecond : decides s second = true)
+    (firstCase : (supposing s firstLevel firstLabel first).obligation.Valid policy)
+    (secondCase : (supposing s secondLevel secondLabel second).obligation.Valid policy)
+    (exhaustive : (asserting s (.logic .or first second)).obligation.Valid policy) :
+    s.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_cases decidedFirst decidedSecond
+    firstCase secondCase exhaustive
 
 /-- Valid leaves prove the statement. -/
 theorem Tree.valid_of_leaves {tree : Tree} {s : Statement}

@@ -65,6 +65,19 @@ names either. A step whose `H` is not decided over the typing context before it
 `LeafPolicy.sequent`; `LeafPolicy.sufficient` reads it only in the justification, and the
 default reads neither.
 
+**Named `CASE P`.** A named step `<n>l. CASE P`, as the front end resolves it
+(`ProfiledProof.caseOf`), gives `Steps.Tree.caseOf`. Its proof's leaves are checked in the
+scope before the step with `P` as an `Origin.condition n l` fact, which only `<n>l` cites
+(`FactRef.caseCondition`); the later leaves of the block, and of the blocks nested in it, in
+that scope with the branch `P => G` for the current goal `G`, built here
+(`Steps.conditional`), as an `Origin.branch n l` fact, which only `<n>l` cites
+(`FactRef.branch`). `P` is never a fact after the step. A step whose `P` is not decided over
+the typing context before it (`Steps.decides`) is refused (`Error.premise`). The client does
+not check that the cases are exhaustive and does not compare conditions: the leaf that cites
+the branches, typically `QED BY ONLY <n>1, <n>2`, proves `G` from them with its own evidence,
+which is where exhaustiveness is established. Both kinds of fact must be cited, so every
+policy reads these leaves as it reads any other.
+
 TLAPS reads more facts under plain `BY` (the theorem's hypotheses, module assumptions and
 `USE`d facts; TLA+2 §7.3, tlapm `Proof.Gen`). The client's obligation has a subset of those
 facts, so proving it proves the reference reading; it never has a fact the reference lacks.
@@ -115,7 +128,9 @@ inductive Error where
   | selection
   /-- The assumption `H` of a `SUFFICES ASSUME H PROVE F` step is not a Boolean formula of
   the typed fragment over the typing context before the step (`Steps.decides`), so the
-  conditional `H => F` is not the reading of the judgment `ASSUME H PROVE F` there. -/
+  conditional `H => F` is not the reading of the judgment `ASSUME H PROVE F` there. Likewise
+  the condition `P` of a named `CASE P` step, whose branch `P => G` would not be the reading
+  of `ASSUME P PROVE G`. -/
   | premise
   deriving DecidableEq, Repr
 
@@ -130,6 +145,14 @@ def citationIn (name : Surface.Ident) (context : List (ProfiledFact Term)) :
     | _ => .error (.citation fact)
   | fact@(.step ⟨level, label⟩) =>
     if context.any (·.ref == some fact) then .ok (.step level label) else .error (.citation fact)
+  | fact@(.caseCondition _) =>
+    match context.find? (·.ref == some fact) with
+    | some ⟨_, .condition level label, _⟩ => .ok (.condition level label)
+    | _ => .error (.citation fact)
+  | fact@(.branch _) =>
+    match context.find? (·.ref == some fact) with
+    | some ⟨_, .branch level label, _⟩ => .ok (.branch level label)
+    | _ => .error (.citation fact)
   | fact => .error (.citation fact)
 
 /-- The typed seam's name for a fact the front end resolved. -/
@@ -181,24 +204,24 @@ def prepareProof (text : String) (name : Surface.Ident) (maxDepth : Nat := 64) :
     Except ProofFrontEnd.ProfileDiagnostic ResolvedProof :=
   ProofFrontEnd.prepareProofWith profile text name maxDepth
 
-/-- The proof tree of a resolved proof, for the leaves `policy` reads (`checkLeafWith`), each
-leaf checked against its own scope `context` as in `toTree`. A plain `BY` leaf gives
-`Steps.Tree.plain`. -/
+/-- The proof tree of a resolved proof of the current goal `goal`, for the leaves `policy`
+reads (`checkLeafWith`), each leaf checked against its own scope `context` as in `toTree`. A
+plain `BY` leaf gives `Steps.Tree.plain`. -/
 def toTreeWith (policy : LeafScope.LeafPolicy) (name : Surface.Ident)
-    (context : List (ProfiledFact Term)) :
+    (context : List (ProfiledFact Term)) (goal : Term) :
     ProofFrontEnd.ProfiledProof Term → Except Error Steps.Tree
   | .leaf status usable => do
     let (only, citations) ← checkLeafWith policy name context status usable
     return if only then .leaf citations else .plain citations
   | .step stepName formula proof rest => do
-    let established ← toTreeWith policy name context proof
+    let established ← toTreeWith policy name context formula proof
     let after := context ++ [⟨some (.step stepName), .step stepName.level stepName.label, formula⟩]
     return .step stepName.level stepName.label formula established
-      (← toTreeWith policy name after rest)
+      (← toTreeWith policy name after goal rest)
   | .sufficesFormula unit formula justification rest => do
     let assumed := context ++ [⟨some (.sufficient unit), .sufficient, formula⟩]
-    return .suffices formula (← toTreeWith policy name assumed justification)
-      (← toTreeWith policy name context rest)
+    return .suffices formula (← toTreeWith policy name assumed goal justification)
+      (← toTreeWith policy name context formula rest)
   | .sufficesSequent unit premise conclusion justification rest => do
     -- The conditional is built here from `H` and `F`, not read from source, and only where
     -- `H` is decided, as in `Steps.assumingSequent`.
@@ -206,8 +229,21 @@ def toTreeWith (policy : LeafScope.LeafPolicy) (name : Surface.Ident)
     let conditional := Steps.conditional premise conclusion
     let assumed := context ++ [⟨some (.sufficient unit), .sufficient, conditional⟩]
     let opened := context ++ [⟨some (.assumed unit), .assumed, premise⟩]
-    return .sufficesSequent premise conclusion (← toTreeWith policy name assumed justification)
-      (← toTreeWith policy name opened rest)
+    return .sufficesSequent premise conclusion
+      (← toTreeWith policy name assumed goal justification)
+      (← toTreeWith policy name opened conclusion rest)
+  | .caseOf stepName unit condition proof rest => do
+    -- The branch `P => G` is built here from `P` and the current goal `G`, not read from
+    -- source, and only where `P` is decided, as in `Steps.branching`. Nothing is assumed
+    -- about the other cases: a leaf that cites the branches must prove `G` from them.
+    unless Steps.decides ⟨name, facts context, goal⟩ condition do throw .premise
+    let supposed := context ++
+      [⟨some (.caseCondition unit), .condition stepName.level stepName.label, condition⟩]
+    let branched := context ++ [⟨some (.branch unit), .branch stepName.level stepName.label,
+      Steps.conditional condition goal⟩]
+    return .caseOf stepName.level stepName.label condition
+      (← toTreeWith policy name supposed goal proof)
+      (← toTreeWith policy name branched goal rest)
 
 /-- The proof tree of a resolved proof, each leaf checked by `checkLeaf` against its own
 scope `context`: the theorem's context followed by the steps visible at the leaf, each
@@ -216,15 +252,15 @@ before the step, and the rest of the block in that scope and the step. A `SUFFIC
 justification is checked in the scope before the step and `F`, with its `FactRef.sufficient`
 and `Origin.sufficient`, which `BY ONLY` drops; the rest of the block in the scope before the
 step. -/
-def toTree (name : Surface.Ident) (context : List (ProfiledFact Term)) :
+def toTree (name : Surface.Ident) (context : List (ProfiledFact Term)) (goal : Term) :
     ProofFrontEnd.ProfiledProof Term → Except Error Steps.Tree :=
-  toTreeWith .byOnly name context
+  toTreeWith .byOnly name context goal
 
 /-- `toProof` for the leaves `policy` reads. -/
 def toProofWith (policy : LeafScope.LeafPolicy) (resolved : ResolvedProof) :
     Except Error Steps.Proof := do
   return ⟨⟨resolved.name, facts resolved.context, resolved.goal⟩,
-    ← toTreeWith policy resolved.name resolved.context resolved.proof⟩
+    ← toTreeWith policy resolved.name resolved.context resolved.goal resolved.proof⟩
 
 /-- The structured proof the front end resolved, as a `Steps.Proof` whose leaves are the
 front end's leaves. A single leaf gives the `toLeaf` leaf. -/
