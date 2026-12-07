@@ -13,7 +13,9 @@ fact:
   (`usable_only`);
 * `T!lab` names only a hypothesis labelled `lab` of the theorem `T` being proved
   (`names_hypothesis`), an assumption citation names only that named assumption
-  (`names_assumption`), and `<level>label` names only that step (`names_step`). No citation
+  (`names_assumption`), and `<level>label` names only that step (`names_step`), or, for a
+  named `CASE` step, only its condition inside its proof (`names_condition`) and only its
+  judgment after it (`names_branch`). No citation
   names a `SUFFICES` assertion (`not_names_sufficient`), so `ONLY` always drops it;
 * `usableFacts` is a sublist of the theorem's context (`usableFacts_sublist`), and under
   `ONLY` each kept fact is a domain or is named by a citation (`mem_usableFacts_only`);
@@ -60,6 +62,18 @@ theorem names_assumption {theoremName name : Ident} {origin : Origin} :
 theorem names_step {theoremName : Ident} {level : Nat} {label : Ident} {origin : Origin} :
     (Citation.step level label).names theoremName origin = true ↔ origin = .step level label :=
   Proofs.Logic.Temporal.TLA.LeafScope.names_step
+
+/-- In the proof of the named `CASE` step `<level>label`, its name cites only its condition. -/
+theorem names_condition {theoremName : Ident} {level : Nat} {label : Ident} {origin : Origin} :
+    (Citation.condition level label).names theoremName origin = true ↔
+      origin = .condition level label :=
+  Proofs.Logic.Temporal.TLA.LeafScope.names_condition
+
+/-- After the named `CASE` step `<level>label`, its name cites only its judgment. -/
+theorem names_branch {theoremName : Ident} {level : Nat} {label : Ident} {origin : Origin} :
+    (Citation.branch level label).names theoremName origin = true ↔
+      origin = .branch level label :=
+  Proofs.Logic.Temporal.TLA.LeafScope.names_branch
 
 theorem not_names_sufficient {theoremName : Ident} (citation : Citation) :
     citation.names theoremName .sufficient = false := by

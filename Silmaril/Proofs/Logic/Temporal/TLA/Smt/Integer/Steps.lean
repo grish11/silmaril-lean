@@ -82,6 +82,76 @@ theorem valid_of_sufficesSequent {policy : Policy.{u}} {s : Statement} {premise 
   · simp only [assumingSequent, decided, Bool.false_eq_true, ite_false] at member
     exact context h member
 
+/-- The named `CASE P` cut: the branch `P => G` holds wherever the context does, because `G`
+follows from the context and `P`, and `P` is decided. -/
+theorem valid_of_caseOf {policy : Policy.{u}} {s : Statement} {level : Nat} {label : String}
+    {condition : Term}
+    (proof : (supposing s level label condition).obligation.Valid policy)
+    (rest : (branching s level label condition).obligation.Valid policy) :
+    s.obligation.Valid policy := by
+  intro v context
+  apply rest v
+  intro h member
+  by_cases decided : decides s condition = true
+  · simp only [branching, decided, ite_true, Statement.obligation, List.map_append,
+      List.map_cons, List.map_nil, List.mem_append, List.mem_singleton] at member
+    rcases member with member | rfl
+    · exact context h member
+    · refine holds_conditional decided context fun supposed => proof v ?_
+      intro h' member'
+      simp only [supposing, Statement.obligation, List.map_append, List.map_cons,
+        List.map_nil, List.mem_append, List.mem_singleton] at member'
+      rcases member' with member' | rfl
+      · exact context h' member'
+      · exact supposed
+  · simp only [branching, decided, Bool.false_eq_true, ite_false] at member
+    exact context h member
+
+/-- Where `P` and `Q` are decided, `P \/ Q` holds only where one of them does. -/
+theorem holds_or {policy : Policy.{u}} {v : DataElab.Valuation Data.Tagged.Value.{u}}
+    {s : Statement} {first second : Term} (decidedFirst : decides s first = true)
+    (decidedSecond : decides s second = true)
+    (context : ∀ h ∈ s.obligation.hypotheses, Holds policy v h)
+    (holds : Holds policy v (.logic .or first second)) :
+    Holds policy v first ∨ Holds policy v second := by
+  obtain ⟨φ, hφ⟩ := Option.isSome_iff_exists.mp decidedFirst
+  obtain ⟨ψ, hψ⟩ := Option.isSome_iff_exists.mp decidedSecond
+  have typed := typed_of_holds context
+  have hb := eval_bool (policy := policy) typed hφ
+  have hc := eval_bool (policy := policy) typed hψ
+  unfold Holds at holds ⊢
+  change DataElab.Logic.eval .or policy.booleans (eval policy v first)
+    (eval policy v second) = _ at holds
+  rw [hb, hc] at holds ⊢
+  cases hφv : (model _ v).eval φ <;> cases hψv : (model _ v).eval ψ <;>
+    simp only [hφv, hψv] at holds ⊢ <;>
+    simp_all [DataElab.Logic.eval, Policy.booleans, DataElab.Logic.holds,
+      DataElab.Booleans.IsBoolean, DataElab.Booleans.ofProp,
+      Data.Tagged.Value.boolean_injective.eq_iff]
+
+/-- Disjunction elimination: `G` under the context and `P`, `G` under the context and `Q`,
+and `P \/ Q` under the context give `G` under the context, where `P` and `Q` are decided. -/
+theorem valid_of_cases {policy : Policy.{u}} {s : Statement} {first second : Term}
+    {firstLevel secondLevel : Nat} {firstLabel secondLabel : String}
+    (decidedFirst : decides s first = true) (decidedSecond : decides s second = true)
+    (firstCase : (supposing s firstLevel firstLabel first).obligation.Valid policy)
+    (secondCase : (supposing s secondLevel secondLabel second).obligation.Valid policy)
+    (exhaustive : (asserting s (.logic .or first second)).obligation.Valid policy) :
+    s.obligation.Valid policy := by
+  intro v context
+  have supposed : ∀ {level : Nat} {label : String} {condition : Term},
+      Holds policy v condition →
+      ∀ h ∈ (supposing s level label condition).obligation.hypotheses, Holds policy v h := by
+    intro level label condition holds h member
+    simp only [supposing, Statement.obligation, List.map_append, List.map_cons,
+      List.map_nil, List.mem_append, List.mem_singleton] at member
+    rcases member with member | rfl
+    · exact context h member
+    · exact holds
+  rcases holds_or decidedFirst decidedSecond context (exhaustive v context) with holds | holds
+  · exact firstCase v (supposed holds)
+  · exact secondCase v (supposed holds)
+
 theorem valid_of_leaves {policy : Policy.{u}} :
     ∀ (tree : Tree) (s : Statement), (∀ leaf ∈ tree.leaves s, leaf.Valid policy) →
       s.obligation.Valid policy
@@ -112,6 +182,12 @@ theorem valid_of_leaves {policy : Policy.{u}} :
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_leaves rest (opening s premise conclusion)
         fun leaf member => valid leaf (List.mem_append_right _ member))
+  | .caseOf level label condition proof rest, s, valid =>
+    valid_of_caseOf
+      (valid_of_leaves proof (supposing s level label condition)
+        fun leaf member => valid leaf (List.mem_append_left _ member))
+      (valid_of_leaves rest (branching s level label condition)
+        fun leaf member => valid leaf (List.mem_append_right _ member))
 
 theorem valid_of_scoped {policy : Policy.{u}} :
     ∀ (tree : Tree) (s : Statement), (∀ leaf ∈ tree.scoped s, leaf.Valid policy) →
@@ -135,6 +211,12 @@ theorem valid_of_scoped {policy : Policy.{u}} :
       (valid_of_scoped justification (assumingSequent s premise conclusion)
         fun leaf member => valid leaf (List.mem_append_left _ member))
       (valid_of_scoped rest (opening s premise conclusion)
+        fun leaf member => valid leaf (List.mem_append_right _ member))
+  | .caseOf level label condition proof rest, s, valid =>
+    valid_of_caseOf
+      (valid_of_scoped proof (supposing s level label condition)
+        fun leaf member => valid leaf (List.mem_append_left _ member))
+      (valid_of_scoped rest (branching s level label condition)
         fun leaf member => valid leaf (List.mem_append_right _ member))
 
 end Silmaril.Proofs.Logic.Temporal.TLA.Smt.Integer.Steps

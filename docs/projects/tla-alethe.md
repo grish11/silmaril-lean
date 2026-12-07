@@ -348,7 +348,8 @@ The controls are all kernel-checked:
 Limits: the seam handles one `BY ONLY` leaf of a named `ASSUME … PROVE` theorem.
 It covers no `USE`/`HIDE` and no proof steps (labelled assertion steps are certified through
 the shared front end, [below](#lowering-profiles-of-the-shared-front-end), as is an unnamed
-`SUFFICES F`), other `SUFFICES` forms, `CASE`, `DEF` or
+`SUFFICES F`, an unnamed `SUFFICES ASSUME H PROVE F` and a named `CASE`), other `SUFFICES`
+forms, unnamed `CASE`, `DEF` or
 definitions in scope. The scoping rules are shared (next section), and the same leaf can
 also be resolved by `ProofFrontEnd` itself under the integer lowering profile
 ([below](#lowering-profiles-of-the-shared-front-end)). Certificates are supplied. The
@@ -620,7 +621,8 @@ The controls are:
   - A nested `SUFFICES` assertion is a fact of its own justification only.
   - An earlier step is in scope in both parts.
 - **Defaults.** `prepareLeafWith` still refuses the structured proof.
-  `SUFFICES ASSUME NEW … PROVE` and `CASE` are still `unsupportedStep`.
+  `SUFFICES ASSUME NEW … PROVE` and `PICK` are still `unsupportedStep` (named `CASE` is read
+  since the `CASE` section below).
 
 ```sh
 lake build --wfail +Silmaril.ProofFormats.TLA.Integer.Suffices.Audits
@@ -793,18 +795,116 @@ The controls are:
 lake build --wfail +Silmaril.ProofFormats.TLA.Integer.SequentSuffices.Audits
 ```
 
+**Named `CASE P`.** The integer client reads a named proof step `<n>l. CASE P` (TLA+2 §7.4.2).
+This is the proof step, not the expression `CASE p -> e [] …`, which the typed fragment does
+not lower.
+
+- **Reference audit.**
+  - tlapm reads `CASE P` as the assertion `ASSUME P PROVE G` for the current goal `G`
+    ([`Proof.Simplify`, `Pcase`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_simplify.ml#L424-L430)). Exhaustiveness is not
+    checked at the steps.
+  - For a named step, `prove_assertion` hides `P` in the step's proof and binds the step's
+    name to it, so `P` is usable only by citing the step. `use_assertion` adds the judgment
+    `ASSUME P PROVE G` after the step, again hidden behind the name
+    ([`p_gen.ml`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_gen.ml#L135-L211),
+    [`Assert`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_gen.ml#L340-L349)). `P` is not a fact after the step.
+  - The `QED` obligation has the judgments as facts, and the back end proves `G` from them.
+    That is where the cases are shown to be exhaustive. The SMT back end prints a judgment
+    with one visible assumption as `(=> P G)`
+    ([`smtlib.ml`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/backend/smtlib.ml#L268-L279)).
+  - The shared front end already scoped named `CASE` for the exact checker (`resolveProof`:
+    `FactRef.caseCondition` inside the step's proof, `FactRef.branch` after it). It is
+    unchanged, and so is its own syntactic complement check (`Complementary`).
+    `prepareProofWith` now scopes the step the same way (`ProfiledProof.caseOf`) and returns
+    `P` lowered. An unnamed `CASE` is still refused by the projection (`unsupportedCase`).
+- **`LeafScope`.** `Origin.condition n l` and `Origin.branch n l` have `Retention.citation`.
+  Only `Citation.condition n l` and `Citation.branch n l` name them (`names_condition`,
+  `names_branch`), so `ONLY` keeps them only when cited and plain `BY` adds neither
+  (`mem_usableFacts_plain` is unchanged).
+- **Cut.** `Steps.Tree.caseOf` checks the step's proof over the context and `P`
+  (`supposing`), and the later leaves over the context and the branch `P => G` (`branching`).
+  The kernel builds the branch itself (`Steps.conditional`), from `P` and the current goal,
+  and only where `P` is decided (`Steps.decides`). `Steps.Statement.valid_of_caseOf` proves
+  the branch in every valuation of the context from the step's proof, so the branch is
+  derived in Lean, not taken from source. No branch says the cases are exhaustive: the leaf
+  that cites them proves `G`, with its own evidence.
+- **Disjunction elimination.** `Steps.Statement.valid_of_cases` is the same decomposition with
+  an explicit closing obligation: `G` under `P`, `G` under `Q` and `P \/ Q`, each under the
+  context, give `G`. Both conditions must be decided. In the tagged semantics `P \/ Q` says
+  nothing about non-Boolean `P` and `Q`, so the rule does not assume exhaustiveness on
+  untyped values.
+- **Adapter.** `Profile.toTreeWith` now carries the current goal, builds the same scopes and
+  refuses an undecided `P` (`Error.premise`). Both facts must be cited, so the default
+  `BY ONLY` policy reads these proofs. Plain `BY` in a branch's proof is refused by the
+  default and by `LeafPolicy.sequent`.
+- **Not touched.** `ByOnly`, the direct encoder, Alethe, `SoundReduction` and the exact
+  checker. The obligations of every existing example are unchanged.
+
+[The example](../../Silmaril/ProofFormats/TLA/Integer/Case/Examples.lean) proves
+`ScopedGap.Gap` with:
+
+```
+<1>1. CASE x < y
+  BY ONLY <1>1, Gap!Upper, Width, Small
+<1>2. CASE y <= x
+  BY ONLY <1>2, Gap!Lower
+<1> QED BY ONLY <1>1, <1>2
+```
+
+Every leaf needs arithmetic:
+
+- `<1>1` needs integrality, like the leaf proof (Farkas `1, 1, 1`).
+- `<1>2` needs `¬(x < y) ∨ ¬(y ≤ x)` (Farkas `1, 1`).
+- `QED` needs `x < y ∨ y ≤ x` (Farkas `1, 1`): the cases are exhaustive only over the integers'
+  order, not as propositional atoms.
+
+`gap` proves the theorem by the cut from the three certified leaves. `gap_by_cases` proves it
+by `valid_of_cases`, from the two branch certificates and a separate certificate for
+`x < y \/ y <= x` over the domains.
+
+The controls are:
+
+- **Uncovered cases.** `QED BY ONLY <1>1` (`uncovered_unbound`) and `CASE y < x`, which leaves
+  `x = y` out (`gapped_qed_unbound`): the `QED` certificate is bound to neither, and both
+  `QED`s are invalid.
+- **Incomplete branches.** `OMITTED`, missing and `OBVIOUS` give `Error.status`, in a branch
+  proof or at `QED`.
+- **Changed guard and conclusion.**
+  - `CASE x <= y` changes `<1>1` and `QED` (`guard_*_unbound`).
+  - Cases inside the proof of a step `flag \/ x = y` prove that formula. Their branches are
+    `P => (flag \/ x = y)` (`conclusion_branches`), and neither certificate binds
+    (`conclusion_*_unbound`).
+- **Leakage.**
+  - `P` is a fact only of its own branch's proof and of steps inside it.
+  - After the step, `<1>1` names the branch, also inside `<1>2`'s proof.
+  - Neither `P` nor the branch is a fact of `QED` or of an enclosing block.
+  - A branch proof that does not cite its step has no `P` (`dropped_unbound`).
+  - Plain `BY` in a branch proof is refused.
+- **Binding.**
+  - An unnamed `CASE` gives `unsupportedCase`.
+  - `<1>2` cited in `<1>1`'s proof gives `stepNotInScope`.
+  - `DEF` gives `definitionNotInScope`.
+  - `CASE x * y < 3` gives `Error.premise`.
+- **Defaults.** `LeafPolicy.sequent` gives the default's obligations on this proof. The
+  `PICK` control that replaced the old `CASE` control in `Integer.Suffices.Examples` is still
+  `unsupportedStep`.
+
+```sh
+lake build --wfail +Silmaril.ProofFormats.TLA.Integer.Case.Audits
+```
+
 **What is still open.** The profile supplies an import map, a lowering signature and
 theorem-level `NEW` domains for one theorem. The integer client certifies leaves, labelled
-assertion steps, unnamed `SUFFICES F` steps and unnamed `SUFFICES ASSUME H PROVE F` steps
-with one decided assumption. These remain:
+assertion steps, unnamed `SUFFICES F` steps, unnamed `SUFFICES ASSUME H PROVE F` steps
+with one decided assumption and named `CASE P` steps with a decided condition. These remain:
 
 - **Proof forms.** Plain `BY` outside a `SUFFICES` justification or continuation, `OBVIOUS`,
   named `SUFFICES`, `SUFFICES ASSUME … PROVE` with `NEW`, labels, boxes or several
-  assumptions, an undecided assumption, `CASE`, `HAVE`,
+  assumptions, an undecided assumption or `CASE` condition, unnamed `CASE`, `HAVE`,
   `TAKE`, `WITNESS` and `PICK` under a profile. `resolveProof` takes a `noPrimitives` goal
   lowering, and each of these steps needs a backend rule with its own soundness proof (cut,
-  case split, fresh constant). Three cuts are implemented: a labelled assertion, an
-  unnamed `SUFFICES F` and an unnamed `SUFFICES ASSUME H PROVE F`
+  case split, fresh constant). Four cuts are implemented: a labelled assertion, an
+  unnamed `SUFFICES F`, an unnamed `SUFFICES ASSUME H PROVE F` and a named `CASE P`
   (`Steps.Tree.valid_of_leaves`). `TAKE`, `PICK` and
   `SUFFICES ASSUME NEW` also declare constants inside the proof, which `prepareTheoremWith`
   does not yet project. This is not general proof-language support.

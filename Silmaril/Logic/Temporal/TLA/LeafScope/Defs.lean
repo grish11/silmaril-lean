@@ -153,13 +153,26 @@ inductive Origin where
   citation names it, and `ONLY` drops it. It is local to the rest of the block: it is not a
   fact of the step's own proof, of an enclosing block or of a later block. -/
   | assumed
+  /-- The condition `P` of the enclosing named `CASE P` step `<level>label`, in the scope of a
+  leaf of that step's proof, whose goal is the current goal `G` of the step's block (TLA+2
+  §7.4.2). The step is `ASSUME P PROVE G`; as for every named assertion, its assumption is
+  usable there only through the step's own name (tlapm `Proof.Gen.prove_assertion`), so only
+  `Citation.condition` names it. It is not a fact of the rest of the block. -/
+  | condition (level : Nat) (label : Ident)
+  /-- The judgment `ASSUME P PROVE G` of the named `CASE P` step `<level>label`, in the scope
+  of a later leaf of its block or of a block nested in it (tlapm `Proof.Gen.use_assertion`).
+  Only `Citation.branch` names it. It is a judgment, not a formula: a client that admits it
+  must read it with a sound rule and certify the step's own proof. No branch says that the
+  cases are exhaustive; a leaf that uses the branches proves that itself. -/
+  | branch (level : Nat) (label : Ident)
   deriving DecidableEq, Repr
 
-/-- Hypotheses, assumptions and earlier steps must be cited. Domains are kept. A `SUFFICES`
-assertion, and the assumption of a `SUFFICES ASSUME … PROVE` step, are usable unless `ONLY`. -/
+/-- Hypotheses, assumptions, earlier steps and the condition and judgment of a named `CASE`
+step must be cited. Domains are kept. A `SUFFICES` assertion, and the assumption of a
+`SUFFICES ASSUME … PROVE` step, are usable unless `ONLY`. -/
 def Origin.retention : Origin → Retention
   | .domain => .declaration
-  | .hypothesis _ | .assumption _ | .step .. => .citation
+  | .hypothesis _ | .assumption _ | .step .. | .condition .. | .branch .. => .citation
   | .sufficient | .assumed => .context
 
 /-- A citation of a fact of the theorem's own context. -/
@@ -170,6 +183,10 @@ inductive Citation where
   | assumption (name : Ident)
   /-- `<level>label`, an earlier assertion step in scope. -/
   | step (level : Nat) (label : Ident)
+  /-- `<level>label` inside the proof of the named `CASE` step `<level>label`: its condition. -/
+  | condition (level : Nat) (label : Ident)
+  /-- `<level>label` after the named `CASE` step `<level>label`: its judgment. -/
+  | branch (level : Nat) (label : Ident)
   deriving DecidableEq, Repr
 
 /-- The citation names a fact with this origin in the context of the theorem `theoremName`. -/
@@ -178,6 +195,9 @@ def Citation.names (theoremName : Ident) : Citation → Origin → Bool
     citesHypothesis (some theoremName) owner label hypothesisLabel
   | .assumption name, .assumption assumed => assumed == some name
   | .step level label, .step stepLevel stepLabel => level == stepLevel && label == stepLabel
+  | .condition level label, .condition stepLevel stepLabel =>
+    level == stepLevel && label == stepLabel
+  | .branch level label, .branch stepLevel stepLabel => level == stepLevel && label == stepLabel
   | _, _ => false
 
 /-- Why a citation name is not a `Citation`. -/

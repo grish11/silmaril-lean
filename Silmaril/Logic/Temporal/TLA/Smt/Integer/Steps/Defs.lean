@@ -52,8 +52,22 @@ An unnamed `SUFFICES ASSUME H PROVE F` with one ordinary assumption `H`
   fact with origin `.assumed`, which no citation names and `ONLY` drops. Neither the
   conditional nor `H` is a fact of an enclosing or a later block.
 
+A named `CASE P` step `<level>label` (`Tree.caseOf`, TLA+2 §7.4.2) is the judgment
+`ASSUME P PROVE G` for the current goal `G`:
+
+* a leaf of its proof proves `G` from the statement's context and `P`, as a fact with origin
+  `.condition level label`, which only the step's own name cites (`supposing`);
+* a later leaf of the block, or of a block nested in it, has the branch `P => G`, built from
+  `P` and `G` (`conditional`), as a fact with origin `.branch level label`, which only the
+  step's name cites (`branching`). `P` is not a fact there.
+
+The rule is again a cut (`Statement.valid_of_caseOf`): the step's proof establishes the
+branch. No `CASE` step claims that the cases are exhaustive: the leaf that cites the
+branches, usually `QED`, must prove `G` from them, so exhaustiveness is part of that leaf's
+own obligation and of its evidence.
+
 What a tree cannot express: named `SUFFICES`, `SUFFICES ASSUME … PROVE` with `NEW`, labels,
-boxes or more than one assumption, `CASE`, `HAVE`,
+boxes or more than one assumption, unnamed `CASE`, `HAVE`,
 `TAKE`, `WITNESS`, `PICK`, `OBVIOUS`, `DEF` and theorem citations. A step does not declare
 constants, so every leaf has the statement's valuation.
 -/
@@ -83,6 +97,9 @@ inductive Tree where
   with its proof `justification`, then the rest of the block, which proves `conclusion` with
   `premise` as a further fact. -/
   | sufficesSequent (premise conclusion : Term) (justification rest : Tree)
+  /-- The named `CASE condition` step `<level>label` with its proof `proof` of the current
+  goal, then the rest of the block, which keeps that goal. -/
+  | caseOf (level : Nat) (label : String) (condition : Term) (proof rest : Tree)
   deriving Repr
 
 /-- The statement a step's proof proves: the same context, with the step's formula as goal. -/
@@ -132,6 +149,30 @@ def assumingSequent (s : Statement) (premise conclusion : Term) : Statement :=
 def opening (s : Statement) (premise conclusion : Term) : Statement :=
   ⟨s.name, s.facts ++ [⟨.assumed, premise⟩], conclusion⟩
 
+/-! ### Named `CASE P`
+
+tlapm (`Proof.Simplify`) reads `CASE P` as the assertion `ASSUME P PROVE G` of the current
+goal `G`. For a named step, `Proof.Gen.prove_assertion` hides `P` in the step's proof behind
+the step's name, and `use_assertion` hides the judgment after the step behind the same name.
+The SMT back end prints the judgment, which has one visible assumption, as `(=> P G)`. As for
+`SUFFICES ASSUME`, the kernel builds that formula itself (`conditional`) and uses it only
+where `P` is decided over the facts before the step (`decides`), so that `P => G` holds in
+every valuation where `G` follows from `P`. Elsewhere the branch is left out, which only
+makes the later leaves' obligations stronger. -/
+
+/-- The statement the proof of the named `CASE P` step `<level>label` proves: the same goal,
+with `P` as a further fact that only the step's name cites. -/
+def supposing (s : Statement) (level : Nat) (label : String) (condition : Term) : Statement :=
+  ⟨s.name, s.facts ++ [⟨.condition level label, condition⟩], s.goal⟩
+
+/-- The statement after the named `CASE P` step `<level>label`: the same goal, with the branch
+`P => G`, for the current goal `G`, as a further fact that only the step's name cites, when
+`decides s P`. -/
+def branching (s : Statement) (level : Nat) (label : String) (condition : Term) : Statement :=
+  ⟨s.name, if decides s condition then
+      s.facts ++ [⟨.branch level label, conditional condition s.goal⟩]
+    else s.facts, s.goal⟩
+
 /-- The leaves of a proof of `s`, in source order, each over the facts in its scope. -/
 def Tree.leaves : Statement → Tree → List ByOnly
   | s, .leaf citations => [⟨s, citations⟩]
@@ -143,6 +184,9 @@ def Tree.leaves : Statement → Tree → List ByOnly
   | s, .sufficesSequent premise conclusion justification rest =>
     justification.leaves (assumingSequent s premise conclusion) ++
       rest.leaves (opening s premise conclusion)
+  | s, .caseOf level label condition proof rest =>
+    proof.leaves (supposing s level label condition) ++
+      rest.leaves (branching s level label condition)
 
 /-- The leaves of a proof of `s`, in source order, each over the facts in its scope and with
 its own selection: `BY ONLY` or plain `BY`. -/
@@ -156,6 +200,9 @@ def Tree.scoped : Statement → Tree → List Scoped
   | s, .sufficesSequent premise conclusion justification rest =>
     justification.scoped (assumingSequent s premise conclusion) ++
       rest.scoped (opening s premise conclusion)
+  | s, .caseOf level label condition proof rest =>
+    proof.scoped (supposing s level label condition) ++
+      rest.scoped (branching s level label condition)
 
 /-- A theorem with a structured proof. -/
 structure Proof where
