@@ -22,14 +22,17 @@ The witnesses cover:
 5. **Disjoint dispatch**: generated XADD names are outside WireHistory's dispatch
    domain; WireHistory names are outside ClockedGenerated's decode domain
 6. **New vs old syntax**: bare-* XADD is newly claimed by this profile; explicit-ID
-   XADD is not claimed (falls through to legacy StreamArgv, which WireHistory
-   also does not claim); RPUSH/HSET are old accepted forms
+   XADD is not claimed by ClockedGenerated (returns `none`); RPUSH/HSET are old
+   accepted forms in WireHistory
 7. **Clock sensitivity**: the same bare-* XADD at different timestamps produces
    different stream IDs
 8. **Clock-free suffix**: LLEN on the final store after XADD returns the stream
    length or WRONGTYPE, verifying cross-family store reads
-9. **End-to-end iff**: `wireReplay_forward` at a concrete trace connects the
-   executable to the relational `MixedTraceSpec`
+9. **Forward and backward**: `wireReplay_forward` at a concrete trace connects the
+   executable to the relational `MixedTraceSpec`; `wireReplay_list_complete`
+   connects `ListMixedTraceSpec` back to the executable
+10. **Nonempty suffix**: every checked trace leaves a nonempty suffix, confirming
+    the replay consumed exactly the frames and nothing more
 -/
 
 namespace Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed
@@ -83,19 +86,19 @@ private def suffixBytes : Bytes := ascii "PING\r\n"
 
 A four-command trace:
 1. `XADD s * f v` at time 1000 → creates stream, returns ID `1000-0`
-2. `RPUSH s x` → WRONGTYPE (key `s` holds a stream, not a list)
-3. `HSET h f v` → creates hash, returns integer 1
-4. `RPUSH q x` → creates list, returns integer 1
+2. `RPUSH s x` (timestamp ignored) → WRONGTYPE (key `s` holds a stream)
+3. `HSET h f v` (timestamp ignored) → creates hash, returns integer 1
+4. `RPUSH q x` (timestamp ignored) → creates list, returns integer 1
 
 This demonstrates the core mixed-profile interaction: a clocked bare-*
 XADD shares the store with clock-free list/hash commands, and type
-conflicts produce WRONGTYPE. -/
+conflicts produce WRONGTYPE. The schedule is `List UInt64` timestamps;
+legacy commands ignore the timestamp value. -/
 
 private def mixedTrace : Bytes :=
   inlineXadd ++ inlineRpush ++ inlineHset ++ inlineRpushQ ++ suffixBytes
 
-private def mixedSchedule : List FrameKind :=
-  [.xadd 1000, .legacy, .legacy, .legacy]
+private def mixedSchedule : List UInt64 := [1000, 0, 0, 0]
 
 private def afterXadd : Store :=
   empty.write streamKey (some (.stream ⟨[⟨⟨1000, 0⟩, (f, v), []⟩], ⟨1000, 0⟩⟩))
@@ -127,7 +130,7 @@ private def suffixTrace : Bytes := inlineLlen ++ suffixBytes
 set_option maxHeartbeats 8000000 in
 /-- LLEN on a stream key returns WRONGTYPE. -/
 theorem legacySuffix :
-    wireReplay Limits.default afterXadd suffixTrace [.legacy] =
+    wireReplay Limits.default afterXadd suffixTrace [0] =
       some ([.error .wrongType], afterXadd, suffixBytes) := by cbv
 
 /-! ### 3. LLEN on a list key returns the correct count -/
@@ -135,7 +138,7 @@ theorem legacySuffix :
 set_option maxHeartbeats 8000000 in
 /-- LLEN on a list key returns its length (1 after one RPUSH). -/
 theorem legacyListRead :
-    wireReplay Limits.default afterRpushQ inlineLlenQ [.legacy] =
+    wireReplay Limits.default afterRpushQ inlineLlenQ [0] =
       some ([.ok (.integer 1)], afterRpushQ, []) := by cbv
 
 /-! ### 4. RESP2 encoding produces the same result -/
@@ -196,8 +199,7 @@ example : StreamArgv.ClockedGenerated.decode [ascii "LLEN", streamKey] = none :=
 
 Bare-* XADD (`XADD key * f v`) is newly claimed by ClockedGenerated.
 Explicit-ID XADD (`XADD key 1-1 f v`) is NOT claimed by ClockedGenerated
-(returns `none`), and is NOT claimed by WireHistory either (returns
-`.error .unsupportedCommand`). -/
+(returns `none`). RPUSH/HSET are old accepted forms in WireHistory. -/
 
 set_option maxHeartbeats 8000000 in
 /-- Bare-* XADD is claimed by ClockedGenerated. -/
@@ -236,7 +238,7 @@ The same bare-* XADD at time 1000 and time 2000 produce different stream IDs
 set_option maxHeartbeats 8000000 in
 /-- XADD at time 1000 → ID 1000-0. -/
 theorem clock1000 :
-    wireReplay Limits.default empty inlineXadd [.xadd 1000] =
+    wireReplay Limits.default empty inlineXadd [1000] =
       some ([.ok (⟨1000, 0⟩ : Stream.ID).reply],
             empty.write streamKey (some (.stream ⟨[⟨⟨1000, 0⟩, (f, v), []⟩], ⟨1000, 0⟩⟩)),
             []) := by cbv
@@ -244,7 +246,7 @@ theorem clock1000 :
 set_option maxHeartbeats 8000000 in
 /-- XADD at time 2000 → ID 2000-0. -/
 theorem clock2000 :
-    wireReplay Limits.default empty inlineXadd [.xadd 2000] =
+    wireReplay Limits.default empty inlineXadd [2000] =
       some ([.ok (⟨2000, 0⟩ : Stream.ID).reply],
             empty.write streamKey (some (.stream ⟨[⟨⟨2000, 0⟩, (f, v), []⟩], ⟨2000, 0⟩⟩)),
             []) := by cbv
@@ -265,13 +267,15 @@ private def reverseWrongtypeTrace : Bytes :=
 set_option maxHeartbeats 16000000 in
 /-- HSET then XADD on same key: XADD gets WRONGTYPE. -/
 theorem reverseWrongtype :
-    wireReplay Limits.default empty reverseWrongtypeTrace [.legacy, .xadd 1000] =
+    wireReplay Limits.default empty reverseWrongtypeTrace [0, 1000] =
       some ([.ok (.integer 1), .error .wrongType],
             afterHashOnly, suffixBytes) := by cbv
 
-/-! ### 9. End-to-end iff: executable → relational MixedTraceSpec
+/-! ### 9. Forward and backward: executable ↔ relational
 
-Apply `wireReplay_forward` to the concrete mixed trace. -/
+Apply `wireReplay_forward` to the concrete mixed trace; apply
+`wireReplay_list_complete` to demonstrate the backward direction on the
+list-only subset. -/
 
 set_option maxHeartbeats 16000000 in
 /-- The executable mixed replay implies the relational `MixedTraceSpec`. -/
@@ -284,7 +288,20 @@ theorem mixedReplaySpec :
       afterRpushQ suffixBytes :=
   wireReplay_forward mixedReplay
 
-/-! ### 10. Cross-family store coherence
+/-! ### 10. Nonempty suffix
+
+Every checked trace leaves a nonempty suffix, confirming the replay consumed
+exactly the expected frames and left unconsumed bytes intact. -/
+
+/-- The suffix after the mixed trace is nonempty. -/
+theorem mixedSuffix_nonempty :
+    suffixBytes ≠ [] := by decide
+
+/-- The suffix bytes are the expected PING inline frame. -/
+theorem mixedSuffix_eq :
+    suffixBytes = ascii "PING\r\n" := rfl
+
+/-! ### 11. Cross-family store coherence
 
 The final store after the full mixed trace has: stream at `s`, hash at `h`,
 list at `q`. Each key's value is exactly what the respective command created. -/

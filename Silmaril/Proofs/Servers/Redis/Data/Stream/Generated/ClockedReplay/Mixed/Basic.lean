@@ -11,16 +11,61 @@ public section
 
 namespace Silmaril.Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed
 
--- Use the same aliases the Defs module provides
 abbrev Limits := Silmaril.Servers.Redis.Data.Limits
 abbrev Response := Silmaril.Servers.Redis.Data.Response
 abbrev Store := Silmaril.Servers.Redis.Data.Store
 abbrev Bytes := Silmaril.Servers.Redis.Bytes
 
--- Bring in the Mixed profile's definitions
 open Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed
-  (FrameKind XaddFrame LegacyFrame MixedTraceSpec legacyStep decodeStep wireReplay
-   concretize extractExact mixedAtomic)
+  (Classified classifyArgv MixedTraceSpec ListMixedTraceSpec
+   legacyStep decodeStep wireReplay concretize extractExact)
+
+/-! ## Name disjointness: WireHistory and ClockedGenerated never both claim the same argv -/
+
+/-- If `WireHistory.decode` succeeds on an argv, then `ClockedGenerated.decode`
+returns `none`. Proof: a successful `WireHistory.decode` requires the command
+name to be a list/hash/set token, which is not the XADD token
+(`dispatch? (Name.xadd.token) = none` by `decide`). -/
+theorem decode_disjoint {argv : List Bytes} {request : Silmaril.Servers.Redis.WireHistory.Request}
+    (h : Silmaril.Servers.Redis.WireHistory.decode argv = .ok request) :
+    Silmaril.Servers.Redis.StreamArgv.ClockedGenerated.decode argv = none := by
+  cases argv with
+  | nil => simp [Silmaril.Servers.Redis.WireHistory.decode] at h
+  | cons word args =>
+    simp only [Silmaril.Servers.Redis.StreamArgv.ClockedGenerated.decode]
+    -- After unfolding, goal has: if foldName word = Name.xadd.token then decodeArgs args else none
+    -- We show the condition is false
+    simp only [Silmaril.Servers.Redis.WireHistory.decode] at h
+    have hd : Silmaril.Servers.Redis.WireHistory.dispatch?
+        (Silmaril.Servers.Redis.foldName word) ≠ none := by
+      split at h <;> simp_all
+    have hx : Silmaril.Servers.Redis.WireHistory.dispatch?
+        (Silmaril.Servers.Redis.StreamArgv.Name.xadd.token) = none := by decide
+    split
+    · next heq => exact absurd (heq ▸ hx) hd
+    · rfl
+
+/-! ## Concretize and legacyStep on list requests -/
+
+/-- `concretize (exactReply reply) = some reply` for all responses. -/
+theorem concretize_exactReply (reply : Response) :
+    concretize (Silmaril.Servers.Redis.WireHistory.exactReply reply) = some reply := by
+  unfold Silmaril.Servers.Redis.WireHistory.exactReply concretize
+  cases reply <;> rfl
+
+/-- `legacyStep` is total on list requests and returns the same result as
+`Data.Lists.step`. -/
+theorem legacyStep_list (limits : Limits) (store : Store)
+    (request : Silmaril.Servers.Redis.Data.Lists.Request) :
+    legacyStep limits store (Silmaril.Servers.Redis.WireHistory.ofList request) =
+      some (Silmaril.Servers.Redis.Data.Lists.step limits store request) := by
+  unfold legacyStep
+  rw [Silmaril.Servers.Redis.WireHistory.stepWith_ofList]
+  simp only [Option.map]
+  cases hstep : Silmaril.Servers.Redis.Data.Lists.step limits store request with
+  | mk response next =>
+    simp only
+    rw [concretize_exactReply]
 
 /-! ## legacyStep soundness -/
 
@@ -58,22 +103,22 @@ theorem legacyStep_sound {limits : Limits} {store next : Store}
         | randomField => simp [extractExact] at hx
         | sample => simp [extractExact] at hx
 
-/-! ## wireReplay → MixedTraceSpec -/
+/-! ## Forward: wireReplay → MixedTraceSpec -/
 
 theorem wireReplay_forward {limits : Limits} {store₀ : Store} {bytes : Bytes}
-    {schedule : List FrameKind} {replies : List Response} {store₁ : Store}
+    {timestamps : List UInt64} {replies : List Response} {store₁ : Store}
     {suffix : Bytes}
-    (h : wireReplay limits store₀ bytes schedule = some (replies, store₁, suffix)) :
-    MixedTraceSpec limits store₀ bytes schedule replies store₁ suffix := by
-  induction schedule generalizing store₀ bytes replies with
+    (h : wireReplay limits store₀ bytes timestamps = some (replies, store₁, suffix)) :
+    MixedTraceSpec limits store₀ bytes timestamps replies store₁ suffix := by
+  induction timestamps generalizing store₀ bytes replies with
   | nil =>
     simp [wireReplay] at h
     obtain ⟨hreplies, hstore, hbytes⟩ := h
     subst hreplies; subst hstore; subst hbytes
     exact .nil store₀ bytes
-  | cons kind rest ih =>
+  | cons now rest ih =>
     simp [wireReplay, bind, Option.bind] at h
-    match hstep : decodeStep limits kind store₀ bytes with
+    match hstep : decodeStep limits now store₀ bytes with
     | none => simp [hstep] at h
     | some (reply, next, restBytes) =>
       simp [hstep] at h
@@ -91,28 +136,52 @@ theorem wireReplay_forward {limits : Limits} {store₀ : Store} {bytes : Bytes}
           simp [hread] at hstep
           obtain ⟨wire, hframe, hbytes⟩ :=
             (Silmaril.Servers.Redis.Wire.readFrame_iff bytes argv frameRest).mp hread
-          cases kind with
-          | xadd now =>
-            match hdec : Silmaril.Servers.Redis.StreamArgv.ClockedGenerated.decode argv with
-            | some (Except.ok cmd) =>
-              simp [hdec] at hstep
-              obtain ⟨hreply, hnext, hrest⟩ := hstep
-              subst hreply; subst hnext; subst hrest
-              exact .xadd ⟨wire, argv, hframe, hbytes, hdec⟩ rfl tailSpec
-            | some (Except.error _) => simp [hdec] at hstep
-            | none => simp [hdec] at hstep
-          | legacy =>
-            match hdec : Silmaril.Servers.Redis.WireHistory.decode argv with
-            | Except.ok request =>
+          unfold classifyArgv at hstep
+          match hdec_gen : Silmaril.Servers.Redis.StreamArgv.ClockedGenerated.decode argv with
+          | some (.ok cmd) =>
+            simp [hdec_gen] at hstep
+            obtain ⟨hreply, hnext, hrest⟩ := hstep
+            subst hreply; subst hnext; subst hrest
+            exact .xadd ⟨wire, argv, hframe, hbytes, hdec_gen⟩ rfl tailSpec
+          | some (.error _) => simp [hdec_gen] at hstep
+          | none =>
+            simp [hdec_gen] at hstep
+            match hdec_leg : Silmaril.Servers.Redis.WireHistory.decode argv with
+            | .ok request =>
               match hleg : legacyStep limits store₀ request with
               | some (legReply, legNext) =>
-                simp [hdec, hleg] at hstep
+                simp [hdec_leg, hleg] at hstep
                 obtain ⟨hreply, hnext, hrest⟩ := hstep
                 subst hreply; subst hnext; subst hrest
-                exact .legacy ⟨wire, argv, hframe, hbytes, hdec⟩
+                exact .legacy ⟨wire, argv, hframe, hbytes, hdec_gen, hdec_leg⟩
                   (legacyStep_sound hleg) tailSpec
-              | none => simp [hdec, hleg] at hstep
-            | Except.error _ => simp [hdec] at hstep
+              | none => simp [hdec_leg, hleg] at hstep
+            | .error _ => simp [hdec_leg] at hstep
+
+/-! ## Backward: ListMixedTraceSpec → wireReplay -/
+
+theorem wireReplay_list_complete {limits : Limits} {store₀ : Store} {bytes : Bytes}
+    {timestamps : List UInt64} {replies : List Response} {store₁ : Store}
+    {suffix : Bytes}
+    (spec : ListMixedTraceSpec limits store₀ bytes timestamps replies store₁ suffix) :
+    wireReplay limits store₀ bytes timestamps = some (replies, store₁, suffix) := by
+  induction spec with
+  | nil => simp [wireReplay]
+  | xadd hframe hstep _ ih =>
+    obtain ⟨wire, argv, hwire, hbytes, hdec⟩ := hframe
+    have hread : Silmaril.Servers.Redis.Wire.readFrame _ = .ok (argv, _) :=
+      hbytes ▸ (Silmaril.Servers.Redis.Wire.readFrame_iff _ _ _).mpr ⟨wire, hwire, rfl⟩
+    rw [show _ = wire ++ _ from hbytes]
+    simp only [wireReplay, bind, Option.bind, decodeStep, hbytes ▸ hread, classifyArgv, hdec,
+      hstep, ih, Pure.pure]
+  | list hframe hstep _ ih =>
+    obtain ⟨wire, argv, hwire, hbytes, hdec_wh⟩ := hframe
+    have hread : Silmaril.Servers.Redis.Wire.readFrame _ = .ok (argv, _) :=
+      hbytes ▸ (Silmaril.Servers.Redis.Wire.readFrame_iff _ _ _).mpr ⟨wire, hwire, rfl⟩
+    have hdec_none := decode_disjoint hdec_wh
+    rw [show _ = wire ++ _ from hbytes]
+    simp only [wireReplay, bind, Option.bind, decodeStep, hbytes ▸ hread, classifyArgv,
+      hdec_none, hdec_wh, legacyStep_list, hstep, ih, Pure.pure]
 
 end Silmaril.Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed
 
