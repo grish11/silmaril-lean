@@ -86,6 +86,19 @@ theorem errorBytes_bytesTextAdd (order : BytesTextOrder) :
       | .bytesRight => "unknown binary op: string + bytes".toUTF8.data) := by
   cases order <;> rfl
 
+/-- All reached numeric floor-division zero faults have the same display. -/
+theorem errorBytes_floorDivisionZero :
+    errorBytes? (.scalarOperation (.zeroDivisor .floorDiv)) = some "floored division by zero".toUTF8.data := rfl
+
+theorem finish_floorDivisionZero (state : State) :
+    finish (.error (.scalarOperation (.zeroDivisor .floorDiv)) state) =
+      .ok (Lists.Value.ofStringBytes "floored division by zero".toUTF8.data) state := rfl
+
+/-- Other zero-divisor operations stay outside this observation slice. -/
+theorem errorBytes_otherZeroDivisor (op : BinaryOp) (other : op ≠ .floorDiv) :
+    errorBytes? (.scalarOperation (.zeroDivisor op)) = none := by
+  cases op <;> first | rfl | exact (other rfl).elim
+
 /-- A scalar operand-type fault does not establish either operand's kind. -/
 theorem errorBytes_binaryType (op : BinaryOp) : errorBytes? (.scalarOperation (.binaryType op)) = none := rfl
 
