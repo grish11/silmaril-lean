@@ -1187,6 +1187,18 @@ theorem parseUtf8WithListDefaults_retains {profile : FileProfile} {source : Byte
   | ok cmds => simpa [parseUtf8WithListDefaults, parseFileUtf8WithListDefaults_retains ran,
       parseUtf8WithQuotedDefaults, ran, bind, Except.bind] using accepted
 
+/-- Lower bare tuples in value positions through the existing tuple operand. -/
+def parseUtf8WithBareTupleValues (profile : FileProfile) (source : ByteArray) : Except Diagnostic ParsedModule := do
+  lowerCommands (← parseFileUtf8WithBareTupleValues profile source)
+
+theorem parseUtf8WithBareTupleValues_retains {profile : FileProfile} {source : ByteArray} {parsed : ParsedModule}
+    (accepted : parseUtf8WithListDefaults profile source = .ok parsed) :
+    parseUtf8WithBareTupleValues profile source = .ok parsed := by
+  cases ran : parseFileUtf8WithListDefaults profile source with
+  | error err => simp [parseUtf8WithListDefaults, bind, Except.bind, ran] at accepted
+  | ok cmds => simpa [parseUtf8WithBareTupleValues, parseFileUtf8WithBareTupleValues_retains ran,
+      parseUtf8WithListDefaults, ran, bind, Except.bind] using accepted
+
 theorem parseUtf8_of_commands {bytes : ByteArray} {source : List LocatedFileCommand}
     {lowered : List (Option LocatedCommand)} (parsed : parseFileUtf8 bytes = .ok source)
     (normalized : source.mapM lowerCommand = .ok lowered) :
