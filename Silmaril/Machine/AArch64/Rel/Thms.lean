@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Machine.AArch64.Decode.Thms
 public import Silmaril.Machine.AArch64.Rel.Defs
 public import Silmaril.Machine.AArch64.State.Thms
 public import Silmaril.Machine.AArch64.Step.Thms
@@ -25,12 +26,18 @@ in `Silmaril.Machine.AArch64.Rel.Examples.Thms`.
   `ExecRel.subs_inv`, `ExecRel.csel_inv`, `ExecRel.csinv_inv`, `ExecRel.orr_inv`,
   `ExecRel.bCond_inv`, `ExecRel.cbz_inv`, `ExecRel.cbnz_inv`, `ExecRel.movz_inv`,
   `ExecRel.nop_inv`, `ExecRel.ldrb_offset_inv`, `ExecRel.ldrb_pre_inv`,
-  `ExecRel.ldrb_post_inv`: each kind of instruction read backwards. If the rules allow an
-  outcome, it is the outcome of the rule for that instruction; for a select, a conditional
-  branch, a compare and branch or a load, of one of its two rules, with that rule's
-  premise. `ExecRel.dataFault_inv`: the outcome `dataFault` comes only from an LDRB whose
-  load fails. `ExecRel.ne_unsupported`: no rule gives `unsupported`. They are proved from
-  the rules alone, by cases, without the runner.
+  `ExecRel.ldrb_post_inv`, `ExecRel.brk_inv`, `ExecRel.addImm_inv`,
+  `ExecRel.ldr_offset_inv`, `ExecRel.ldr_pre_inv`, `ExecRel.ldr_post_inv`,
+  `ExecRel.str_offset_inv`, `ExecRel.str_pre_inv`, `ExecRel.str_post_inv`: each kind of
+  instruction read backwards. If the rules allow an outcome, it is the outcome of the rule
+  for that instruction; for a select, a conditional branch, a compare and branch, a load or
+  a store, of one of its two rules, with that rule's premise. `ExecRel.dataFault_inv`: the
+  outcome `dataFault` comes only from a load or a store (LDRB, LDR, STR) whose access
+  fails. `ExecRel.dataFault_iff`: for a load or a store the rules allow `dataFault` exactly
+  when its access fails (`LoadStoreOp.AccessFails`). `ExecRel.trapped_inv`: the outcome
+  `trapped imm` comes only from a BRK with the immediate `imm`. `ExecRel.ne_unsupported`:
+  no rule gives `unsupported`. They are proved from the rules alone, by cases, without the
+  runner.
 
 **A whole step.**
 
@@ -42,23 +49,28 @@ in `Silmaril.Machine.AArch64.Rel.Examples.Thms`.
   `Step.eq_unsupported_of_last_address`, `Step.eq_unsupported_of_sp_misaligned`,
   `Step.execRel_of_fetch_decode`: the five rules read backwards. Under the premises of a
   rule, the rules allow only what that rule gives. For the rule `executes` the premises
-  include that the stack pointer is a multiple of 16 if the instruction is a load that uses
-  it as its base.
+  include that the stack pointer is a multiple of 16 if the instruction is a load or a
+  store that uses it as its base.
 * `Step.retired_inv`, `Step.execRel_of_retired`: a step that retires fetched a word,
   decoded it, was not at `lastInstrAddress`, had an aligned stack pointer if the
-  instruction is a load that uses it as its base, and executed the instruction by a rule
-  of `ExecRel`.
-* `Step.dataFault_inv`: a step that ends in `dataFault` did the same with an LDRB whose
-  load failed.
+  instruction is a load or a store that uses it as its base, and executed the instruction
+  by a rule of `ExecRel`.
+* `Step.dataFault_inv`: a step that ends in `dataFault` did the same with a load or a
+  store (LDRB, LDR, STR) whose access failed.
+* `Step.trapped_inv`: a step that ends in `trapped imm` fetched a word that decodes to
+  `BRK #imm`, away from `lastInstrAddress`.
 
-  These eight are proved from the rules alone, by cases, without the runner.
+  These nine are proved from the rules alone, by cases, without the runner.
 
-**What the rules give.** Sixteen facts about what an instruction leaves or clears. Eight
-are about add and subtract, the selects, ORR and B.cond, each for `ExecRel` and for
+**What the rules give.** Twenty-nine facts about what an instruction leaves or clears.
+Eight are about add and subtract, the selects, ORR and B.cond, each for `ExecRel` and for
 `Step`. Eight are about CBZ, CBNZ, MOVZ, NOP and LDRB: all eight for `ExecRel`, and five
-of them for `Step` as well. These 29 statements are proved from the rules, by cases,
-without the runner. Two more statements, `MState.step_addSub_w32_high` and
-`MState.step_eq_dataFault_iff`, are about the runner and go through `Step.iff_step`.
+of them for `Step` as well. Five are about ADD (immediate): all five for `ExecRel`, and
+one of them for `Step` as well. Eight are about LDR, STR and the memory: all eight for
+`ExecRel`, and five of them for `Step` as well. These 48 statements are proved from the
+rules, by cases, without the runner. Three more statements, `MState.step_addSub_w32_high`,
+`MState.step_eq_dataFault_iff` and `MState.step_eq_trapped_iff`, are about the runner and
+go through `Step.iff_step`.
 
 * `ExecRel.addSub_w32_high`, `ExecRel.condSelect_w32_high`, `Step.addSub_w32_high`,
   `Step.condSelect_w32_high`: after a 32-bit ADD, ADDS, SUB, SUBS, CSEL or CSINV, bits
@@ -88,11 +100,37 @@ without the runner. Two more statements, `MState.step_addSub_w32_high` and
   zero, if the target is not the base.
 * `ExecRel.ldrb_zr_fault`, `Step.ldrb_zr_fault`: a load into register 31 whose byte cannot
   be read still ends in `dataFault`.
+* `ExecRel.addImm_frame`: ADD (immediate) leaves the memory and the flags, and advances the
+  PC by 4.
+* `ExecRel.addImm_sp_dest`, `Step.addImm_sp_dest`: ADD (immediate) with register 31 as the
+  destination writes the stack pointer and changes no X register.
+* `ExecRel.addImm_x_dest`: with another destination it leaves the stack pointer.
+* `ExecRel.addImm_sp_source`: with register 31 as the source its first operand is the stack
+  pointer.
+* `ExecRel.addImm_w32_high`: after a 32-bit ADD (immediate), bits 63:32 of the destination
+  are zero, of the stack pointer too.
+* `ExecRel.ldr_frame`: LDR changes neither the memory nor the flags.
+* `ExecRel.ldr_w32_high`, `Step.ldr_w32_high`: after a 32-bit LDR, bits 63:32 of the target
+  register are zero; for one decoded instruction unless it has writeback and its target is
+  its base and not register 31, and for a whole step always.
+* `ExecRel.ldr_zr_fault`, `Step.ldr_zr_fault`: an LDR into register 31 whose bytes cannot
+  be read still ends in `dataFault`.
+* `ExecRel.eq_dataFault_of_accessFails`, `Step.eq_dataFault_of_accessFails`: a load or a
+  store whose access fails ends in `dataFault` and in nothing else, in every form.
+* `ExecRel.str_frame`: STR leaves the flags and every register but its base.
+* `ExecRel.str_offset_core`: STR with an unsigned offset changes the PC and the memory
+  only.
+* `ExecRel.str_memory`, `Step.str_memory`: the memory after a STR is the one that `store`
+  gives at the address of the form.
+* `ExecRel.memory_unchanged`, `Step.memory_unchanged`: every instruction but STR leaves the
+  memory as it was.
 * `MState.step_addSub_w32_high`: the first fact for the runner. It shows how
   `Step.iff_step` carries a statement about the rules over to `MState.step`.
 * `MState.step_eq_dataFault_iff`: `MState.step` gives `dataFault` exactly when a word is
-  fetched that decodes to an LDRB, away from `lastInstrAddress`, with the stack pointer
-  aligned if it is the base, and the load fails.
+  fetched that decodes to an LDRB, LDR or STR, away from `lastInstrAddress`, with the stack
+  pointer aligned if it is the base, and the access fails.
+* `MState.step_eq_trapped_iff`: `MState.step` gives `trapped imm` exactly when a word is
+  fetched that decodes to `BRK #imm`, away from `lastInstrAddress`.
 
 **What the rules state the flags, the conditions, the offsets and the values with.** The
 rules state the flags with `Spec.addWithCarry`, Arm's `AddWithCarry` over `Nat` and `Int`,
@@ -100,10 +138,12 @@ and the conditions with `Spec.condHolds`, the table of condition codes
 (`Silmaril.Machine.AArch64.Flags.Defs`). They state the offset of a taken B.cond, CBZ or
 CBNZ with `Spec.branchOffset`, `imm19` times 4 as a whole number, the value of MOVZ with
 `Spec.moveWideValue`, `imm16` times `2^(16 × hw)` (`Silmaril.Machine.AArch64.Step.Defs`),
-the zero test of CBZ and CBNZ, the offsets of LDRB and its extended byte on numbers
-(`.toNat`, `.toInt`), and the alignment of the stack pointer as `mod 16`. So a statement
-about `ExecRel` or `Step` already is a statement in these terms; nothing more is proved
-here for that.
+the immediate of ADD (immediate) with `Spec.addSubImmValue`, `imm12` or `imm12` times 4096,
+the zero test of CBZ and CBNZ, the offsets of LDRB, LDR and STR, the extended byte of LDRB
+and the value that LDR loads and STR stores on numbers (`.toNat`, `.toInt`), the number of
+bytes of LDR and STR as `w.bits / 8`, and the alignment of the stack pointer as `mod 16`.
+So a statement about `ExecRel` or `Step` already is a statement in these terms; nothing
+more is proved here for that.
 
 ## What agreement shows
 
@@ -117,14 +157,21 @@ proves the two forms equal (the table of `Silmaril.Machine.AArch64.Rel.Defs`):
 | branch offset | `imm19 × 4` | `SignExtend(imm19:'00')` | `branchOffset_eq_spec` |
 | zero test of CBZ, CBNZ | `.toNat = 0` | `== 0` | `isZero_iff` |
 | MOVZ value | `imm16 × 2^(16 × hw)` | shift | `moveWideValue_eq_spec` |
+| ADD immediate | `imm12`, `× 4096` with `LSL #12` | concatenation, `ZeroExtend` | (2) |
+| LDR, STR unsigned offset | `(w.bits / 8) × imm12` | shift by `scale` | (3) |
+| LDR, STR byte count | `w.bits / 8` | 4 or 8, by cases on `w` | (4) |
+| LDR, STR value | `ofNat … value.toNat` | the vector itself | (4) |
 | LDRB offsets | `ofNat imm12.toNat`, `ofInt imm9.toInt` | `setWidth`, `signExtend` | (1) |
 | the loaded byte, extended | `ofNat 32 byte.toNat` | `setWidth 32` | `zeroExtend_byte_eq` |
 | SP test (in `Step`) | `mod 16` | bits 3:0 | `spAligned_iff` |
 
-(1) is `IndexMode.offset_eq_spec`. Only the flags, the conditions, the branch offset and the
-MOVZ value are computed in a second way; the bridges for the zero test, the LDRB offsets,
-the extended byte and the SP test are one-line identities between two ways of writing the
-same thing. The proof adds no new arithmetic evidence beyond these theorems, which are in
+(1) is `IndexMode.offset_eq_spec`, (2) is `addSubImmValue_eq_spec`, (3) is
+`ldr_offset_eq_spec` and `str_offset_eq_spec`, and (4) is `loadWidth_eq` and
+`storeWidth_eq`. Only the flags, the conditions, the branch offset, the MOVZ value, the ADD
+immediate and the unsigned offset of LDR and STR are computed in a second way; the bridges
+for the zero test, the LDRB offsets, the extended byte, the byte count and the value of LDR
+and STR, and the SP test are identities between two ways of writing the same thing. The
+proof adds no new arithmetic evidence beyond these theorems, which are in
 `Silmaril.Machine.AArch64.Flags.Thms` (the first two) and
 `Silmaril.Machine.AArch64.Step.Thms`. It shows that the rules and the runner put the pieces
 together in the same way: which registers are read, whether the second operand is
@@ -132,9 +179,13 @@ inverted, what the carry-in is, whether the flags are written, which branch a se
 takes, whether a conditional branch or a compare and branch is taken, and what the PC
 becomes. For LDRB it shows that they pick the same address, the same extension and the
 same writeback for each form, and the same order of the register write and the writeback.
-For a whole step, `Step.iff_step` shows in addition that the rules and the runner end a
-step in the same way: `fetchFault` when no word is fetched, `unsupported` when the word is
-not decoded, the PC is `lastInstrAddress`, or the instruction is a load from a misaligned
+For LDR it shows the same, with the same number of bytes and the same scaled offset; for
+STR, that they store the same bytes of the same register at the same address, give the
+same memory and write back the same base. For ADD (immediate) it shows that they read the
+same source, write the same destination, add with carry-in 0 and write no flag. For a whole
+step, `Step.iff_step` shows in addition that the rules and the runner end a step in the
+same way: `fetchFault` when no word is fetched, `unsupported` when the word is not decoded,
+the PC is `lastInstrAddress`, or the instruction is a load or a store through a misaligned
 stack pointer, and otherwise the outcome of the decoded instruction.
 
 ## What agreement does not show
@@ -143,26 +194,33 @@ stack pointer, and otherwise the outcome of the decoded instruction.
   `Step.iff_step` call the same `decode`. Whether a word decodes to the right `Instr` is
   no part of either.
 * **Anything about hardware.** Both sides are written by hand from the Arm text.
-* **The shared pieces.** `loadByte`, `State.readX`, `State.readXSP`, `State.writeX`,
-  `State.writeXSP`, `State.setPC`, `State.setNZCV` and `shiftReg` have no second version.
-  The rules and the runner use the same eight functions, so a mistake in one of them would
-  be in both. The same holds for the `|||` of ORR: the rule `orr` and the runner are the
-  same expression, so for ORR agreement shows nothing about the operation itself; and for
-  NOP. For `Step.iff_step` the same holds for `fetch`, `decode`, `lastInstrAddress` and
-  `Instr.checksSPAlignment`: the rules of `Step` and `MState.step` use the same four, so
-  the theorem does not check them. That covers the alignment test, the permission test and
-  the byte order of a fetch, the choice of `lastInstrAddress`, the permission test of a
-  load, and which instructions are guarded against a misaligned stack pointer.
-* **That the read of an LDRB comes before its writes.** A failed read ends in `dataFault`,
-  which has no state, in the rules and in the runner alike. So there is one description of
-  that order, not two, and the worked examples are the evidence for it.
+* **The shared pieces.** `loadByte`, `load`, `store`, `State.readX`, `State.readXSP`,
+  `State.writeX`, `State.writeXSP`, `State.setPC`, `State.setNZCV` and `shiftReg` have no
+  second version. The rules and the runner use the same ten functions, so a mistake in one
+  of them would be in both. That covers the byte order and the permission tests of LDR and
+  STR, that a store is all-or-nothing, that no alignment is tested, and that the register
+  STR stores is read with 31 as the zero register. The same holds for the `|||` of ORR: the
+  rule `orr` and the runner are the same expression, so for ORR agreement shows nothing
+  about the operation itself; and for NOP and for BRK. That register 31 is the stack
+  pointer for both registers of ADD (immediate) is in the shared `State.readXSP` and
+  `State.writeXSP`, so agreement does not check it either. For `Step.iff_step` the same
+  holds for `fetch`, `decode`, `lastInstrAddress` and `Instr.checksSPAlignment`: the rules
+  of `Step` and `MState.step` use the same four, so the theorem does not check them. That
+  covers the alignment test, the permission test and the byte order of a fetch, the choice
+  of `lastInstrAddress`, the permission tests of a load and of a store, and which
+  instructions are guarded against a misaligned stack pointer.
+* **That the read of an LDRB or LDR comes before its writes, and the write of an STR
+  before its writeback.** A failed read or write ends in `dataFault`, which has no state,
+  in the rules and in the runner alike. So there is one description of that order, not
+  two. The order is not observable in the model: every order gives the same `dataFault`,
+  so no example can show it either.
 * **A mistake made the same way twice.** The rules and the runner were written from the
   same Arm lines and have the same shape, so the proof is a rewrite. A reading mistake
   that is in both would pass (module documentation of `…Rel.Defs`).
 * **A whole step, for the `ExecRel` statements.** They are about `Instr.exec`, at every PC
   and at every value of the stack pointer. Fetch, decode, the guard at `lastInstrAddress`
-  and the guard for a load from a misaligned stack pointer are no part of them. Those are
-  in the rules of `Step` and in the statements about `Step`.
+  and the guard for a load or a store through a misaligned stack pointer are no part of
+  them. Those are in the rules of `Step` and in the statements about `Step`.
 
 The longer proofs are in `Silmaril.Proofs.Machine.AArch64.Rel.Exec` and
 `Silmaril.Proofs.Machine.AArch64.Rel.Step`.
@@ -202,7 +260,7 @@ section Inversion
 
 variable {m : MState} {o : Outcome} {w : Width} {rd rn rm rt : Reg} {shift : ShiftType}
   {amount : BitVec 6} {cond : BitVec 4} {imm19 : BitVec 19} {imm16 : BitVec 16}
-  {hw : BitVec 2} {imm12 : BitVec 12} {imm9 : BitVec 9} {instr : Instr}
+  {hw : BitVec 2} {imm12 : BitVec 12} {imm9 : BitVec 9} {shift12 : Bool} {instr : Instr}
 
 /-- RET: the only outcome the rules allow is the one of the rule `ret`. -/
 theorem ExecRel.ret_inv (h : ExecRel (.ret rn) m o) :
@@ -354,17 +412,135 @@ theorem ExecRel.ldrb_post_inv (h : ExecRel (.loadStoreImm .ldrb rt rn (.postInde
   | ldrbPost _ _ _ loaded => exact .inl ⟨_, loaded, rfl⟩
   | ldrbPostFault _ _ _ failed => exact .inr ⟨failed, rfl⟩
 
-/-- `dataFault` comes only from an LDRB whose load fails: if the rules allow `dataFault`
-for an instruction, it is an LDRB, and the load at the address of its form fails. That
+/-- BRK: the only outcome the rules allow is `trapped` with the immediate of the
+instruction. No rule lets a BRK retire. -/
+theorem ExecRel.brk_inv (h : ExecRel (.brk imm16) m o) : o = .trapped imm16 := by
+  cases h; rfl
+
+/-- ADD (immediate): the only outcome the rules allow is the one of the rule `addImm`. -/
+theorem ExecRel.addImm_inv (h : ExecRel (.addSubImm w .add rd rn imm12 shift12) m o) :
+    o = .retired ⟨(m.core.writeXSP w rd (Spec.addWithCarry (m.core.readXSP w rn)
+      (Spec.addSubImmValue w imm12 shift12) false).1).setPC (m.core.pc + 4), m.memory⟩ := by
+  cases h; rfl
+
+/-- LDR with an unsigned offset: the rules allow the outcome of `ldrOffset` with the value
+that the load gives, or `dataFault` if the load fails. The address is the base plus the
+byte count times `imm12`. -/
+theorem ExecRel.ldr_offset_inv
+    (h : ExecRel (.loadStoreImm (.ldr w) rt rn (.unsignedOffset imm12)) m o) :
+    (∃ value : BitVec (8 * (w.bits / 8)), load m.memory
+        (m.core.readXSP .w64 rn + BitVec.ofNat 64 (w.bits / 8 * imm12.toNat)) (w.bits / 8) =
+          some value ∧ o = .retired
+            ⟨(m.core.writeX w rt (BitVec.ofNat w.bits value.toNat)).setPC (m.core.pc + 4),
+              m.memory⟩) ∨
+      (load m.memory
+        (m.core.readXSP .w64 rn + BitVec.ofNat 64 (w.bits / 8 * imm12.toNat)) (w.bits / 8) =
+          none ∧ o = .dataFault) := by
+  cases h with
+  | ldrOffset _ _ _ _ loaded => exact .inl ⟨_, loaded, rfl⟩
+  | ldrOffsetFault _ _ _ _ failed => exact .inr ⟨failed, rfl⟩
+
+/-- LDR with pre-index: the rules allow the outcome of `ldrPre` with the value that the load
+at the base plus `imm9` gives, or `dataFault` if that load fails. -/
+theorem ExecRel.ldr_pre_inv (h : ExecRel (.loadStoreImm (.ldr w) rt rn (.preIndex imm9)) m o) :
+    (∃ value : BitVec (8 * (w.bits / 8)), load m.memory
+        (m.core.readXSP .w64 rn + BitVec.ofInt 64 imm9.toInt) (w.bits / 8) = some value ∧
+          o = .retired
+            ⟨((m.core.writeX w rt (BitVec.ofNat w.bits value.toNat)).writeXSP .w64 rn
+              (m.core.readXSP .w64 rn + BitVec.ofInt 64 imm9.toInt)).setPC (m.core.pc + 4),
+              m.memory⟩) ∨
+      (load m.memory (m.core.readXSP .w64 rn + BitVec.ofInt 64 imm9.toInt) (w.bits / 8) = none ∧
+        o = .dataFault) := by
+  cases h with
+  | ldrPre _ _ _ _ loaded => exact .inl ⟨_, loaded, rfl⟩
+  | ldrPreFault _ _ _ _ failed => exact .inr ⟨failed, rfl⟩
+
+/-- LDR with post-index: the rules allow the outcome of `ldrPost` with the value that the
+load at the base gives, or `dataFault` if that load fails. -/
+theorem ExecRel.ldr_post_inv (h : ExecRel (.loadStoreImm (.ldr w) rt rn (.postIndex imm9)) m o) :
+    (∃ value : BitVec (8 * (w.bits / 8)), load m.memory (m.core.readXSP .w64 rn) (w.bits / 8) =
+        some value ∧ o = .retired
+          ⟨((m.core.writeX w rt (BitVec.ofNat w.bits value.toNat)).writeXSP .w64 rn
+            (m.core.readXSP .w64 rn + BitVec.ofInt 64 imm9.toInt)).setPC (m.core.pc + 4),
+            m.memory⟩) ∨
+      (load m.memory (m.core.readXSP .w64 rn) (w.bits / 8) = none ∧ o = .dataFault) := by
+  cases h with
+  | ldrPost _ _ _ _ loaded => exact .inl ⟨_, loaded, rfl⟩
+  | ldrPostFault _ _ _ _ failed => exact .inr ⟨failed, rfl⟩
+
+/-- STR with an unsigned offset: the rules allow the outcome of `strOffset` with the memory
+that the store gives, or `dataFault` if the store fails. The registers of a retired
+outcome are those before, with the PC advanced. -/
+theorem ExecRel.str_offset_inv
+    (h : ExecRel (.loadStoreImm (.str w) rt rn (.unsignedOffset imm12)) m o) :
+    (∃ memory', store m.memory
+        (m.core.readXSP .w64 rn + BitVec.ofNat 64 (w.bits / 8 * imm12.toNat)) (w.bits / 8)
+        (BitVec.ofNat (8 * (w.bits / 8)) (m.core.readX w rt).toNat) = some memory' ∧
+          o = .retired ⟨m.core.setPC (m.core.pc + 4), memory'⟩) ∨
+      (store m.memory
+        (m.core.readXSP .w64 rn + BitVec.ofNat 64 (w.bits / 8 * imm12.toNat)) (w.bits / 8)
+        (BitVec.ofNat (8 * (w.bits / 8)) (m.core.readX w rt).toNat) = none ∧
+          o = .dataFault) := by
+  cases h with
+  | strOffset _ _ _ _ stored => exact .inl ⟨_, stored, rfl⟩
+  | strOffsetFault _ _ _ _ failed => exact .inr ⟨failed, rfl⟩
+
+/-- STR with pre-index: the rules allow the outcome of `strPre` with the memory that the
+store at the base plus `imm9` gives, or `dataFault` if that store fails. -/
+theorem ExecRel.str_pre_inv (h : ExecRel (.loadStoreImm (.str w) rt rn (.preIndex imm9)) m o) :
+    (∃ memory', store m.memory (m.core.readXSP .w64 rn + BitVec.ofInt 64 imm9.toInt)
+        (w.bits / 8) (BitVec.ofNat (8 * (w.bits / 8)) (m.core.readX w rt).toNat) =
+          some memory' ∧ o = .retired
+            ⟨(m.core.writeXSP .w64 rn
+              (m.core.readXSP .w64 rn + BitVec.ofInt 64 imm9.toInt)).setPC (m.core.pc + 4),
+              memory'⟩) ∨
+      (store m.memory (m.core.readXSP .w64 rn + BitVec.ofInt 64 imm9.toInt) (w.bits / 8)
+        (BitVec.ofNat (8 * (w.bits / 8)) (m.core.readX w rt).toNat) = none ∧
+          o = .dataFault) := by
+  cases h with
+  | strPre _ _ _ _ stored => exact .inl ⟨_, stored, rfl⟩
+  | strPreFault _ _ _ _ failed => exact .inr ⟨failed, rfl⟩
+
+/-- STR with post-index: the rules allow the outcome of `strPost` with the memory that the
+store at the base gives, or `dataFault` if that store fails. -/
+theorem ExecRel.str_post_inv (h : ExecRel (.loadStoreImm (.str w) rt rn (.postIndex imm9)) m o) :
+    (∃ memory', store m.memory (m.core.readXSP .w64 rn) (w.bits / 8)
+        (BitVec.ofNat (8 * (w.bits / 8)) (m.core.readX w rt).toNat) = some memory' ∧
+          o = .retired
+            ⟨(m.core.writeXSP .w64 rn
+              (m.core.readXSP .w64 rn + BitVec.ofInt 64 imm9.toInt)).setPC (m.core.pc + 4),
+              memory'⟩) ∨
+      (store m.memory (m.core.readXSP .w64 rn) (w.bits / 8)
+        (BitVec.ofNat (8 * (w.bits / 8)) (m.core.readX w rt).toNat) = none ∧
+          o = .dataFault) := by
+  cases h with
+  | strPost _ _ _ _ stored => exact .inl ⟨_, stored, rfl⟩
+  | strPostFault _ _ _ _ failed => exact .inr ⟨failed, rfl⟩
+
+/-- `dataFault` comes only from a load or a store whose access fails: if the rules allow
+`dataFault` for an instruction, it is an LDRB, LDR or STR, and its access at the address of
+its form fails (`LoadStoreOp.AccessFails`): the read of one byte for LDRB, the read of
+`w.bits / 8` bytes for LDR, the write of the `w.bits / 8` bytes of `rt` for STR. The
 address is the base for post-index and the base plus the offset otherwise, with the offset
-as a number (`Spec.indexOffset`). -/
+as a number (`Spec.accessAddress`, `Spec.indexOffset`). No other instruction of the slice
+gives `dataFault`. -/
 theorem ExecRel.dataFault_inv (h : ExecRel instr m .dataFault) :
-    ∃ rt rn index, instr = .loadStoreImm .ldrb rt rn index ∧
-      loadByte m.memory
-        (match index with
-          | .postIndex _ => m.core.readXSP .w64 rn
-          | _ => m.core.readXSP .w64 rn + Spec.indexOffset index) = none :=
+    ∃ op rt rn index, instr = .loadStoreImm op rt rn index ∧ op.AccessFails m rt rn index :=
   Silmaril.Proofs.Machine.AArch64.Rel.execRel_dataFault_inv h
+
+/-- For a load or a store, the rules allow `dataFault` exactly when its access fails. The
+right-hand side is a fact about the memory and the registers of `m`, so this is the form
+to decide whether an LDRB, LDR or STR faults. -/
+theorem ExecRel.dataFault_iff {op : LoadStoreOp} {index : IndexMode} :
+    ExecRel (.loadStoreImm op rt rn index) m .dataFault ↔ op.AccessFails m rt rn index :=
+  Silmaril.Proofs.Machine.AArch64.Rel.execRel_dataFault_iff
+
+/-- `trapped` comes only from a BRK, with its own immediate: if the rules allow
+`trapped imm` for an instruction, the instruction is `BRK #imm`. The one rule that ends in
+`trapped` is `brk`. -/
+theorem ExecRel.trapped_inv {imm : BitVec 16} (h : ExecRel instr m (.trapped imm)) :
+    instr = .brk imm :=
+  Silmaril.Proofs.Machine.AArch64.Rel.execRel_trapped_inv h
 
 /-- No rule of `ExecRel` gives `unsupported`: that outcome is for a whole step (the rules
 `decodeRejects`, `lastAddress` and `spMisaligned` of `Step`). -/
@@ -387,7 +563,7 @@ theorem Step.of_step (m : MState) : Step m m.step :=
 
 /-- The rules for a whole step and the runner agree: the rules allow the outcome `o` for a
 step in the state `m` exactly when `MState.step` gives `o`. This covers the guard for a
-load from a misaligned stack pointer, which the rules state as `mod 16` and the runner
+load or a store through a misaligned stack pointer, which the rules state as `mod 16` and the runner
 tests on bits 3:0. Both sides use the same `fetch`, `decode`, `lastInstrAddress` and
 `Instr.checksSPAlignment`, so this does not check those four, and it says nothing about
 hardware (module documentation). -/
@@ -428,9 +604,9 @@ theorem Step.eq_unsupported_of_last_address (fetched : fetch m.memory m.core.pc 
   Silmaril.Proofs.Machine.AArch64.Rel.eq_unsupported_of_last_address fetched last h
 
 /-- If the fetched word decodes to an instruction that calls `CheckSPAlignment()` (a load
-whose base register is 31) and the stack pointer is not a multiple of 16, the only outcome
-the rules allow is `unsupported` with that word, whatever the PC is and whether or not the
-byte could be read. -/
+or a store whose base register is 31) and the stack pointer is not a multiple of 16, the
+only outcome the rules allow is `unsupported` with that word, whatever the PC is and
+whether or not the bytes could be read or written. -/
 theorem Step.eq_unsupported_of_sp_misaligned (fetched : fetch m.memory m.core.pc = some word)
     (decoded : decode word = some instr) (checks : instr.checksSPAlignment = true)
     (misaligned : m.core.sp.toNat % 16 ≠ 0) (h : Step m o) : o = .unsupported word :=
@@ -441,10 +617,10 @@ theorem Step.eq_unsupported_of_sp_misaligned (fetched : fetch m.memory m.core.pc
 pointer is a multiple of 16 if `instr` calls `CheckSPAlignment()`, every outcome the rules
 allow for the step is an outcome that `ExecRel` allows for `instr`.
 
-Without the hypothesis `spAligned` the statement is false: for a load from a misaligned
-stack pointer the rule `spMisaligned` gives `unsupported`, which no rule of `ExecRel`
-gives (`ExecRel.ne_unsupported`). For an instruction that is not such a load the hypothesis
-holds with no proof: `nofun`. -/
+Without the hypothesis `spAligned` the statement is false: for a load or a store through a
+misaligned stack pointer the rule `spMisaligned` gives `unsupported`, which no rule of
+`ExecRel` gives (`ExecRel.ne_unsupported`). For an instruction that is not such a load or
+store the hypothesis holds with no proof: `nofun`. -/
 theorem Step.execRel_of_fetch_decode (fetched : fetch m.memory m.core.pc = some word)
     (decoded : decode word = some instr) (notLast : m.core.pc ≠ lastInstrAddress)
     (spAligned : instr.checksSPAlignment = true → m.core.sp.toNat % 16 = 0)
@@ -467,40 +643,57 @@ theorem Step.retired_inv (h : Step m (.retired next)) :
 
 /-- If a step retires and the fetched word decodes to `instr`, then `ExecRel` allows the
 outcome for `instr`. There is no premise about `lastInstrAddress` or about the stack
-pointer: a step that retires is not at that address, and is not a load from a misaligned
-stack pointer. -/
+pointer: a step that retires is not at that address, and is not a load or a store through
+a misaligned stack pointer. -/
 theorem Step.execRel_of_retired (fetched : fetch m.memory m.core.pc = some word)
     (decoded : decode word = some instr) (h : Step m (.retired next)) :
     ExecRel instr m (.retired next) :=
   Silmaril.Proofs.Machine.AArch64.Rel.execRel_of_step_retired fetched decoded h
 
-/-- A step that ends in `dataFault` was made by the rule `executes` on an LDRB whose load
-failed: a word was fetched, it decoded to an LDRB, the PC was not `lastInstrAddress`, the
-stack pointer was a multiple of 16 if it is the base (`rn = 31`), and the load at the
-address of the form failed. So a load from a misaligned stack pointer never ends in
-`dataFault`, and no other instruction of the slice does. -/
+/-- A step that ends in `dataFault` was made by the rule `executes` on a load or a store
+whose access failed: a word was fetched, it decoded to an LDRB, LDR or STR, the PC was not
+`lastInstrAddress`, the stack pointer was a multiple of 16 if it is the base (`rn = 31`),
+and the access at the address of the form failed (`LoadStoreOp.AccessFails`). So a load or
+a store through a misaligned stack pointer never ends in `dataFault`, and no other
+instruction of the slice does. -/
 theorem Step.dataFault_inv (h : Step m .dataFault) :
-    ∃ word rt rn index, fetch m.memory m.core.pc = some word ∧
-      decode word = some (.loadStoreImm .ldrb rt rn index) ∧ m.core.pc ≠ lastInstrAddress ∧
-      (rn = 31#5 → m.core.sp.toNat % 16 = 0) ∧
-      loadByte m.memory
-        (match index with
-          | .postIndex _ => m.core.readXSP .w64 rn
-          | _ => m.core.readXSP .w64 rn + Spec.indexOffset index) = none :=
+    ∃ word op rt rn index, fetch m.memory m.core.pc = some word ∧
+      decode word = some (.loadStoreImm op rt rn index) ∧ m.core.pc ≠ lastInstrAddress ∧
+      (rn = 31#5 → m.core.sp.toNat % 16 = 0) ∧ op.AccessFails m rt rn index :=
   Silmaril.Proofs.Machine.AArch64.Rel.step_dataFault_inv h
+
+/-- A step that ends in `trapped imm` was made by the rule `executes` on a BRK: a word was
+fetched, it decoded to `BRK #imm`, and the PC was not `lastInstrAddress`. So no other
+instruction of the slice traps, and a BRK at `lastInstrAddress` does not (it is
+`unsupported`). The immediate in the outcome is that of the word: by `decode_eq_brk_iff` of
+`Silmaril.Machine.AArch64.Decode.Thms`, a word that decodes to `BRK #imm` is the word with
+`imm` in bits 20:5 and the fixed bits of BRK. There is no condition on the stack pointer:
+BRK does not use it. -/
+theorem Step.trapped_inv {imm : BitVec 16} (h : Step m (.trapped imm)) :
+    ∃ word, fetch m.memory m.core.pc = some word ∧ decode word = some (.brk imm) ∧
+      m.core.pc ≠ lastInstrAddress :=
+  Silmaril.Proofs.Machine.AArch64.Rel.step_trapped_inv h
 
 end StepInversion
 
 /-! ## What the rules give
 
-Facts about the state after an instruction, first for one decoded instruction and then
-for a whole step. Those about `ExecRel` and `Step` are proved from the rules, by cases; the
-runner is not used. The last two statements of the section,
-`MState.step_addSub_w32_high` and `MState.step_eq_dataFault_iff`, are about the runner.
+Facts about the state after an instruction, about when a load or a store ends in
+`dataFault`, and about the memory, first for one decoded instruction and then for a whole
+step. Those about `ExecRel` and `Step` are proved from the rules, by cases; the runner is
+not used. `Step.ldr_w32_high` also uses a fact about `decode`. The last three statements
+of the section, `MState.step_addSub_w32_high`, `MState.step_eq_dataFault_iff` and
+`MState.step_eq_trapped_iff`, are about the runner.
 
-They come from Arm's register accessor `X{}`, `shared_pseudocode.xml:20846-20868`. Its
-setter writes `_R[[n]] = ZeroExtend{64}(value);`, and only `if n != 31`; its getter has
-`return Zeros{rw};` for register 31. -/
+The facts about what a register holds come from Arm's register accessor `X{}`,
+`shared_pseudocode.xml:20846-20868`. Its setter writes `_R[[n]] = ZeroExtend{64}(value);`,
+and only `if n != 31`; its getter has `return Zeros{rw};` for register 31. Those about ADD
+(immediate) come from the lines of its page that choose the stack pointer for register 31
+(`add_addsub_imm.xml:188`, `:194-198`). Those about `dataFault`
+(`ExecRel.eq_dataFault_of_accessFails`, `ExecRel.ldr_zr_fault`) and about the memory
+(`ExecRel.str_memory`, `ExecRel.memory_unchanged`) come from the premises of the rules for
+LDR and STR: the access of the Operation section, `Mem{datasize}`, at the address of the
+form (`ldr_imm_gen.xml:395`, `str_imm_gen.xml:395`). -/
 
 section Corollaries
 
@@ -508,7 +701,8 @@ variable {m next : MState} {o : Outcome} {word : BitVec 32} {w : Width} {op : Ad
   {sel : CondSelOp} {lop : LogicalShiftedOp} {mop : MoveWideOp}
   {setFlags : Bool} {rd rn rm rt : Reg} {shift : ShiftType} {amount : BitVec 6}
   {cond : BitVec 4} {imm19 : BitVec 19} {imm16 : BitVec 16} {hw : BitVec 2}
-  {imm12 : BitVec 12} {index : IndexMode}
+  {imm12 : BitVec 12} {index : IndexMode} {aop : AddSubImmOp} {shift12 : Bool}
+  {instr : Instr}
 
 /-- After a 32-bit ADD, ADDS, SUB or SUBS (shifted register), bits 63:32 of the destination
 register are zero, whatever they were before. "When the data size is 32 bits, the lower 32
@@ -661,6 +855,133 @@ theorem ExecRel.ldrb_zr_fault
   · exact nomatch failed.symm.trans loaded
   · rfl
 
+/-- ADD (immediate) changes neither the memory nor the flags, and advances the PC by 4: the
+page keeps the result of `AddWithCarry` and drops its flags, `(result, -)`
+(`add_addsub_imm.xml:192`). The registers and the stack pointer are not in the conclusion:
+the destination is written. -/
+theorem ExecRel.addImm_frame
+    (h : ExecRel (.addSubImm w aop rd rn imm12 shift12) m (.retired next)) :
+    next.memory = m.memory ∧ next.core.nzcv = m.core.nzcv ∧ next.core.pc = m.core.pc + 4 := by
+  cases h; simp
+
+/-- ADD (immediate) with register 31 as the destination writes the stack pointer:
+`if d == 31 then SP{64}() = ZeroExtend{64}(result)` (`add_addsub_imm.xml:194-195`). No X
+register changes, and every read with `X{}` gives what it gave before; the stack pointer is
+the result zero-extended to 64 bits. A model that took 31 for the zero register here would
+leave the stack pointer as it was. -/
+theorem ExecRel.addImm_sp_dest
+    (h : ExecRel (.addSubImm w .add 31#5 rn imm12 shift12) m (.retired next)) :
+    next.core.regs = m.core.regs ∧ (∀ r, next.core.readX .w64 r = m.core.readX .w64 r) ∧
+      next.core.sp = (Spec.addWithCarry (m.core.readXSP w rn)
+        (Spec.addSubImmValue w imm12 shift12) false).1.setWidth 64 := by
+  cases h
+  refine ⟨by simp, fun r => by simp, by simp [State.writeSP]⟩
+
+/-- ADD (immediate) with a destination other than register 31 leaves the stack pointer as
+it was: the write is `X{datasize}(d) = result` (`add_addsub_imm.xml:196-197`). -/
+theorem ExecRel.addImm_x_dest (notSP : rd ≠ 31#5)
+    (h : ExecRel (.addSubImm w aop rd rn imm12 shift12) m (.retired next)) :
+    next.core.sp = m.core.sp := by
+  cases h; simp [notSP]
+
+/-- ADD (immediate) with register 31 as the source reads the stack pointer:
+`if n == 31 then SP{datasize}()` (`add_addsub_imm.xml:188`). The first operand is
+`readSP w`, the stack pointer at the data size, not zero. -/
+theorem ExecRel.addImm_sp_source (h : ExecRel (.addSubImm w .add rd 31#5 imm12 shift12) m o) :
+    o = .retired ⟨(m.core.writeXSP w rd (Spec.addWithCarry (m.core.readSP w)
+      (Spec.addSubImmValue w imm12 shift12) false).1).setPC (m.core.pc + 4), m.memory⟩ := by
+  cases h; simp
+
+/-- After a 32-bit ADD (immediate), bits 63:32 of the destination are zero, also when the
+destination is the stack pointer: `SP{64}() = ZeroExtend{64}(result)`
+(`add_addsub_imm.xml:195`), and for a register the 32-bit write of `X{}` (Arm ARM C1.2.6.1,
+p. C1-351). The destination is read here with 31 as the stack pointer. -/
+theorem ExecRel.addImm_w32_high
+    (h : ExecRel (.addSubImm .w32 aop rd rn imm12 shift12) m (.retired next)) :
+    (next.core.readXSP .w64 rd).extractLsb' 32 32 = 0#32 :=
+  Silmaril.Proofs.Machine.AArch64.Rel.execRel_addImm_w32_high h
+
+/-- LDR changes neither the memory nor the flags, in any of its three forms and at both
+data sizes. The registers and the stack pointer are not in the conclusion: the target is
+written, and with writeback the base. -/
+theorem ExecRel.ldr_frame (h : ExecRel (.loadStoreImm (.ldr w) rt rn index) m (.retired next)) :
+    next.memory = m.memory ∧ next.core.nzcv = m.core.nzcv := by
+  generalize ho : Outcome.retired next = o at h
+  cases h <;> cases ho <;> simp
+
+/-- After a 32-bit LDR, bits 63:32 of the target register are zero: the value is written
+with `X{regsize}(t) = ZeroExtend{regsize}(data)` at `regsize = 32` (`ldr_imm_gen.xml:396`,
+`:359`), and the 32-bit write clears bits 63:32 (Arm ARM C1.2.6.1, p. C1-351).
+
+The hypothesis `ok` names the three cases in which this holds: the form has no writeback
+(the unsigned offset; then `rt = rn` is allowed, as in `LDR W0, [X0]`); or the target is
+not the base; or the target is register 31, whose read is zero. The one case it leaves out
+is writeback with `rt = rn ≠ 31`: there the base, written second, replaces the value.
+`decode` never gives such an instruction (`decode_loadStoreImm_wellFormed`), so
+`Step.ldr_w32_high` has no such hypothesis. -/
+theorem ExecRel.ldr_w32_high
+    (ok : (∃ imm12, index = .unsignedOffset imm12) ∨ rt ≠ rn ∨ rt = 31#5)
+    (h : ExecRel (.loadStoreImm (.ldr .w32) rt rn index) m (.retired next)) :
+    (next.core.readX .w64 rt).extractLsb' 32 32 = 0#32 :=
+  Silmaril.Proofs.Machine.AArch64.Rel.execRel_ldr_w32_high ok h
+
+/-- A load into register 31 whose bytes cannot be read still ends in `dataFault`: the read
+(`ldr_imm_gen.xml:395`) comes before the register write (`:396`), and it is done whatever
+the target is. A model that dropped the load because its result is discarded would
+retire. -/
+theorem ExecRel.ldr_zr_fault
+    (failed : load m.memory
+      (m.core.readXSP .w64 rn + BitVec.ofNat 64 (w.bits / 8 * imm12.toNat)) (w.bits / 8) = none)
+    (h : ExecRel (.loadStoreImm (.ldr w) 31#5 rn (.unsignedOffset imm12)) m o) :
+    o = .dataFault := by
+  rcases h.ldr_offset_inv with ⟨_, loaded, _⟩ | ⟨_, rfl⟩
+  · exact nomatch failed.symm.trans loaded
+  · rfl
+
+/-- If the access of a load or a store fails, the only outcome the rules allow is
+`dataFault`: for LDRB, LDR and STR, in every form and with every register `rt`. So a load
+or a store whose access fails does not retire. `dataFault` carries no state: nothing is
+said here about the registers or the memory after the fault. -/
+theorem ExecRel.eq_dataFault_of_accessFails {op : LoadStoreOp}
+    (failed : op.AccessFails m rt rn index)
+    (h : ExecRel (.loadStoreImm op rt rn index) m o) : o = .dataFault :=
+  Silmaril.Proofs.Machine.AArch64.Rel.execRel_eq_dataFault_of_accessFails failed h
+
+/-- STR changes no flag, advances the PC by 4, and leaves every X register but its base as
+it was, in each of its three forms. The memory is not in the conclusion: it is what STR
+changes (`ExecRel.str_memory`). The register that is stored is only read. -/
+theorem ExecRel.str_frame (h : ExecRel (.loadStoreImm (.str w) rt rn index) m (.retired next)) :
+    next.core.nzcv = m.core.nzcv ∧ next.core.pc = m.core.pc + 4 ∧
+      ∀ r, r ≠ rn → next.core.readX .w64 r = m.core.readX .w64 r :=
+  Silmaril.Proofs.Machine.AArch64.Rel.execRel_str_frame h
+
+/-- STR with an unsigned offset changes the PC and the memory only: every register, the
+stack pointer and the flags are as before. There is no writeback (`wback = FALSE`). -/
+theorem ExecRel.str_offset_core
+    (h : ExecRel (.loadStoreImm (.str w) rt rn (.unsignedOffset imm12)) m (.retired next)) :
+    next.core = m.core.setPC (m.core.pc + 4) := by
+  cases h; rfl
+
+/-- The memory after a STR is the one that `store` gives: the `w.bits / 8` bytes of
+register `rt`, read with 31 as the zero register, written at the address of the form
+(`Spec.accessAddress`: the base for post-index, the base plus the offset otherwise), and
+every other byte as before. So what the memory holds after a store follows from the
+statements about `store` in `Silmaril.Machine.AArch64.Memory.Thms`. -/
+theorem ExecRel.str_memory (h : ExecRel (.loadStoreImm (.str w) rt rn index) m (.retired next)) :
+    store m.memory
+      (Spec.accessAddress m rn (w.bits / 8) index) (w.bits / 8)
+      (BitVec.ofNat (8 * (w.bits / 8)) (m.core.readX w rt).toNat) = some next.memory := by
+  generalize ho : Outcome.retired next = o at h
+  cases h <;> cases ho <;> assumption
+
+/-- Every instruction but STR leaves the memory as it was when it retires. Only the three
+rules `strOffset`, `strPre` and `strPost` have another memory in their outcome. -/
+theorem ExecRel.memory_unchanged (h : ExecRel instr m (.retired next))
+    (notStr : ∀ w rt rn index, instr ≠ .loadStoreImm (.str w) rt rn index) :
+    next.memory = m.memory := by
+  generalize ho : Outcome.retired next = o at h
+  cases h <;> cases ho <;> first | rfl | exact absurd rfl (notStr _ _ _ _)
+
 /-! ### The same for a whole step
 
 Each takes a step that retires, the fetched word, and what the word decodes to. -/
@@ -772,7 +1093,75 @@ theorem Step.ldrb_zr_fault (fetched : fetch m.memory m.core.pc = some word)
     (fun checks => spAligned (by simpa [Instr.checksSPAlignment] using checks)) h).ldrb_zr_fault
     failed
 
-/-! ### Two statements for the runner -/
+/-- A step that executes ADD (immediate) with register 31 as the destination writes the
+stack pointer and changes no X register (`ExecRel.addImm_sp_dest`). There is no premise
+about the stack pointer: the instruction is not guarded, and retires at every SP. -/
+theorem Step.addImm_sp_dest (fetched : fetch m.memory m.core.pc = some word)
+    (decoded : decode word = some (.addSubImm w .add 31#5 rn imm12 shift12))
+    (h : Step m (.retired next)) :
+    next.core.regs = m.core.regs ∧ (∀ r, next.core.readX .w64 r = m.core.readX .w64 r) ∧
+      next.core.sp = (Spec.addWithCarry (m.core.readXSP w rn)
+        (Spec.addSubImmValue w imm12 shift12) false).1.setWidth 64 :=
+  (Step.execRel_of_retired fetched decoded h).addImm_sp_dest
+
+/-- A step that executes a 32-bit LDR leaves bits 63:32 of the target register zero, in
+every form and with every pair of registers (`ExecRel.ldr_w32_high`). There is no
+hypothesis about the registers: the one case in which the conclusion fails, writeback with
+`rt = rn ≠ 31`, is not given by `decode` (`decode_loadStoreImm_wellFormed`). So this
+statement uses a fact about the decoder as well as the rules. -/
+theorem Step.ldr_w32_high (fetched : fetch m.memory m.core.pc = some word)
+    (decoded : decode word = some (.loadStoreImm (.ldr .w32) rt rn index))
+    (h : Step m (.retired next)) : (next.core.readX .w64 rt).extractLsb' 32 32 = 0#32 :=
+  Silmaril.Proofs.Machine.AArch64.Rel.step_ldr_w32_high fetched decoded h
+
+/-- A step at an LDR into register 31 with an unsigned offset, away from
+`lastInstrAddress` and with the stack pointer aligned if it is the base, ends in
+`dataFault` if the bytes cannot be read (`ExecRel.ldr_zr_fault`). The outcome is a variable
+here: the rules allow no other. -/
+theorem Step.ldr_zr_fault (fetched : fetch m.memory m.core.pc = some word)
+    (decoded : decode word = some (.loadStoreImm (.ldr w) 31#5 rn (.unsignedOffset imm12)))
+    (notLast : m.core.pc ≠ lastInstrAddress)
+    (spAligned : rn = 31#5 → m.core.sp.toNat % 16 = 0)
+    (failed : load m.memory
+      (m.core.readXSP .w64 rn + BitVec.ofNat 64 (w.bits / 8 * imm12.toNat)) (w.bits / 8) = none)
+    (h : Step m o) : o = .dataFault :=
+  (Step.execRel_of_fetch_decode fetched decoded notLast
+    (fun checks => spAligned (by simpa [Instr.checksSPAlignment] using checks)) h).ldr_zr_fault
+    failed
+
+/-- A step at a load or a store whose access fails, away from `lastInstrAddress` and with
+the stack pointer aligned if it is the base, ends in `dataFault`
+(`ExecRel.eq_dataFault_of_accessFails`). The outcome is a variable here: the rules allow
+no other, so such a step does not retire. -/
+theorem Step.eq_dataFault_of_accessFails {op : LoadStoreOp}
+    (fetched : fetch m.memory m.core.pc = some word)
+    (decoded : decode word = some (.loadStoreImm op rt rn index))
+    (notLast : m.core.pc ≠ lastInstrAddress)
+    (spAligned : rn = 31#5 → m.core.sp.toNat % 16 = 0)
+    (failed : op.AccessFails m rt rn index) (h : Step m o) : o = .dataFault :=
+  (Step.execRel_of_fetch_decode fetched decoded notLast
+    (fun checks => spAligned (by simpa [Instr.checksSPAlignment] using checks))
+    h).eq_dataFault_of_accessFails failed
+
+/-- A step that retires at an instruction other than STR leaves the memory as it was
+(`ExecRel.memory_unchanged`). -/
+theorem Step.memory_unchanged (fetched : fetch m.memory m.core.pc = some word)
+    (decoded : decode word = some instr)
+    (notStr : ∀ w rt rn index, instr ≠ .loadStoreImm (.str w) rt rn index)
+    (h : Step m (.retired next)) : next.memory = m.memory :=
+  (Step.execRel_of_retired fetched decoded h).memory_unchanged notStr
+
+/-- The memory after a step that executes a STR is the one that `store` gives at the
+address of the form (`ExecRel.str_memory`). -/
+theorem Step.str_memory (fetched : fetch m.memory m.core.pc = some word)
+    (decoded : decode word = some (.loadStoreImm (.str w) rt rn index))
+    (h : Step m (.retired next)) :
+    store m.memory
+      (Spec.accessAddress m rn (w.bits / 8) index) (w.bits / 8)
+      (BitVec.ofNat (8 * (w.bits / 8)) (m.core.readX w rt).toNat) = some next.memory :=
+  (Step.execRel_of_retired fetched decoded h).str_memory
+
+/-! ### Three statements for the runner -/
 
 /-- If `MState.step` retires after fetching a 32-bit ADD, ADDS, SUB or SUBS (shifted
 register), bits 63:32 of the destination register are zero. This is `Step.addSub_w32_high`
@@ -783,11 +1172,13 @@ theorem MState.step_addSub_w32_high (fetched : fetch m.memory m.core.pc = some w
   Step.addSub_w32_high fetched decoded (Step.iff_step.mpr h)
 
 /-- `MState.step` gives `dataFault` exactly when: a word is fetched at the PC; it decodes
-to an LDRB; the PC is not `lastInstrAddress`; the stack pointer is a multiple of 16 if it
-is the base (`rn = 31`); and the load at the address of the form fails. That address is
-the base for post-index and the base plus the offset otherwise, with the offset as a
-number (`Spec.indexOffset`). A load fails when the byte lies in no region, in a region
-without read permission, or has no stored value.
+to an LDRB, LDR or STR; the PC is not `lastInstrAddress`; the stack pointer is a multiple
+of 16 if it is the base (`rn = 31`); and the access at the address of the form fails
+(`LoadStoreOp.AccessFails`). That address is the base for post-index and the base plus the
+offset otherwise, with the offset as a number (`Spec.accessAddress`). A load fails when a
+byte lies in no region, in a region without read permission, or has no stored value; a
+store fails when a byte lies in no region or in a region without write permission; either
+fails when the bytes would pass `2^64`.
 
 This is `Step.dataFault_inv` and the rules `executes` and `…Fault`, carried over to the
 runner by `Step.iff_step`. For a concrete state every condition on the right is a fact
@@ -795,14 +1186,24 @@ about the memory or a decidable fact, so the right-hand side is the way to show 
 step faults. -/
 theorem MState.step_eq_dataFault_iff {m : MState} :
     m.step = .dataFault ↔
-      ∃ word rt rn index, fetch m.memory m.core.pc = some word ∧
-        decode word = some (.loadStoreImm .ldrb rt rn index) ∧ m.core.pc ≠ lastInstrAddress ∧
-        (rn = 31#5 → m.core.sp.toNat % 16 = 0) ∧
-        loadByte m.memory
-          (match index with
-            | .postIndex _ => m.core.readXSP .w64 rn
-            | _ => m.core.readXSP .w64 rn + Spec.indexOffset index) = none :=
+      ∃ word op rt rn index, fetch m.memory m.core.pc = some word ∧
+        decode word = some (.loadStoreImm op rt rn index) ∧ m.core.pc ≠ lastInstrAddress ∧
+        (rn = 31#5 → m.core.sp.toNat % 16 = 0) ∧ op.AccessFails m rt rn index :=
   Silmaril.Proofs.Machine.AArch64.Rel.step_eq_dataFault_iff
+
+/-- `MState.step` gives `trapped imm` exactly when: a word is fetched at the PC; it decodes
+to `BRK #imm`; and the PC is not `lastInstrAddress`. So a BRK at `lastInstrAddress` gives
+`unsupported`, a BRK word at a misaligned PC gives `fetchFault`, and no other instruction
+traps. Which word decodes to `BRK #imm` is `decode_eq_brk_iff` of
+`Silmaril.Machine.AArch64.Decode.Thms`: the one with `imm` in its bits 20:5.
+
+This is `Step.trapped_inv` and the rules `executes` and `brk`, carried over to the runner
+by `Step.iff_step`. -/
+theorem MState.step_eq_trapped_iff {m : MState} {imm : BitVec 16} :
+    m.step = .trapped imm ↔
+      ∃ word, fetch m.memory m.core.pc = some word ∧ decode word = some (.brk imm) ∧
+        m.core.pc ≠ lastInstrAddress :=
+  Silmaril.Proofs.Machine.AArch64.Rel.step_eq_trapped_iff
 
 end Corollaries
 

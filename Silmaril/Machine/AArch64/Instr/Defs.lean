@@ -7,22 +7,28 @@ public import Silmaril.Machine.AArch64.State.Defs
 
 `Instr` is what `decode` (module `Silmaril.Machine.AArch64.Decode.Defs`) returns for an
 A64 word it models: ADD, ADDS, SUB and SUBS (shifted register), CSEL and CSINV, ORR (shifted
-register), B.cond, RET, CBZ and CBNZ, MOVZ, NOP, and LDRB (immediate). Each constructor
-keeps the fields the instruction page's Decode section computes, plus the class-table fields
-that each page fixes: `op` and `S` (as `setFlags`) for add/subtract, `op` and `op2` (as
-`CondSelOp`) for conditional select, `opc` and `N` (as `LogicalShiftedOp`) for logical
-(shifted register), `op` (as `CompareBranchOp`) for compare and branch, `opc` (as
-`MoveWideOp`) for move wide, `size`, `VR` and `opc` (as `LoadStoreOp`) for the load/store
-register (immediate) classes. Fields are in assembly order, with register numbers kept as
-the 5-bit `Reg` fields. Four fields are kept as they are in the word and not as the Decode
-section computes them:
+register), B.cond, RET, CBZ and CBNZ, MOVZ, NOP, LDRB (immediate), BRK, ADD (immediate),
+and LDR and STR (immediate). Each constructor keeps the fields the instruction page's Decode section
+computes, plus the class-table fields that each page fixes: `op` and `S` (as `setFlags`)
+for add/subtract (shifted register), `op` and `op2` (as `CondSelOp`) for conditional select,
+`opc` and `N` (as `LogicalShiftedOp`) for logical (shifted register), `op` (as
+`CompareBranchOp`) for compare and branch, `opc` (as `MoveWideOp`) for move wide, `size`,
+`VR` and `opc` (as `LoadStoreOp`) for the load/store register (immediate) classes, `op` and
+`S` (as `AddSubImmOp`) for add/subtract (immediate). Fields are in assembly order, with
+register numbers kept as the 5-bit `Reg` fields. Six fields are kept as they are in the
+word and not as the Decode section computes them:
 
 * `imm19` of B.cond, CBZ and CBNZ: the offset `SignExtend{}(imm19::'00')` is computed when
   the instruction is executed (`branchOffset` in `Silmaril.Machine.AArch64.Step.Defs`);
 * `hw` of MOVZ: the position `pos = UInt(hw) << 4` is computed at execution
   (`moveWideValue`);
-* `imm12` and `imm9` of LDRB, inside `IndexMode`: the offset `LSL(ZeroExtend{64}(imm12), 0)`
-  or `SignExtend{}(imm9)` is computed at execution (`IndexMode.offset`).
+* `imm12` and `imm9` of LDRB, LDR and STR, inside `IndexMode`: the offset
+  `LSL(ZeroExtend{64}(imm12), scale)` or `SignExtend{}(imm9)` is computed at execution
+  (`IndexMode.offset`), with `scale` 0 for LDRB, 2 for a 32-bit and 3 for a 64-bit LDR or
+  STR (`LoadStoreOp.scale`);
+* `imm12` and `sh` (as `shift12`) of ADD (immediate): the immediate
+  `if sh == '0' then Zeros{12}::imm12 else imm12::Zeros{12}` is computed at execution
+  (`addSubImmValue`).
 
 Sources (Arm A64 ISA XML 2026-09, Arm ARM DDI 0487 M.d):
 
@@ -38,15 +44,21 @@ Sources (Arm A64 ISA XML 2026-09, Arm ARM DDI 0487 M.d):
 * NOP: `nop.xml`; Arm ARM C6.2.299 (p. C6-2483).
 * LDRB (immediate): `ldrb_imm.xml`; Arm ARM C6.2.220 (pp. C6-2313 to C6-2315); the
   addressing modes, Arm ARM C1.3.3 (p. C1-355).
+* BRK: `brk.xml`; Arm ARM C6.2.49 (p. C6-1887).
+* ADD (immediate): `add_addsub_imm.xml`; Arm ARM C6.2.5 (pp. C6-1813 to C6-1814).
+* LDR (immediate): `ldr_imm_gen.xml`; Arm ARM C6.2.216 (pp. C6-2303 to C6-2305).
+* STR (immediate): `str_imm_gen.xml`; Arm ARM C6.2.415 (pp. C6-2728 to C6-2730).
 * `ShiftType`: `shared_pseudocode.xml`, `ShiftType` and `DecodeShift`.
 
 Aliases are disassembly names only and have no constructor: CMP (C6.2.97) is SUBS with
 `Rd = 31`, CMN (C6.2.94) is ADDS with `Rd = 31`, NEG (C6.2.295) is SUB with `Rn = 31`,
 NEGS (C6.2.296) is SUBS with `Rn = 31` and `Rd ≠ 31`, CINV (C6.2.87) and CSETM
 (C6.2.140) are CSINV with conditions on `Rn`, `Rm` and `cond`, MOV (register)
-(C6.2.282) is ORR (shifted register) with `Rn = 31`, `shift = 00` and `imm6 = 000000`, and
+(C6.2.282) is ORR (shifted register) with `Rn = 31`, `shift = 00` and `imm6 = 000000`,
 MOV (wide immediate) (C6.2.280, p. C6-2444) is MOVZ unless `imm16` is zero and `hw` is not
-`00` (`movz.xml:20-22`).
+`00` (`movz.xml:20-22`), and MOV (to/from SP) (C6.2.278, p. C6-2441) is ADD (immediate)
+with `sh = 0`, `imm12 = 000000000000` and `Rd = 31` or `Rn = 31`
+(`add_addsub_imm.xml:30`).
 
 The fields of `addSubShifted` follow the arguments of sail-arm's shared execute function
 `execute_aarch64_instrs_integer_arithmetic_add_sub_shiftedreg` (`instrs64.sail:434`). The
@@ -62,17 +74,23 @@ arguments of `execute_aarch64_instrs_branch_conditional_compare` (`:6576`),
 `imm19` kept in place of `offset`. The fields of `moveWide` follow the arguments of
 `execute_aarch64_instrs_integer_ins_ext_insert_movewide` (`:38723`),
 `(d, datasize, imm, opcode, pos)`, with `opcode` as `MoveWideOp` (only `MoveWideOp_Z` is
-modelled) and `hw` kept in place of `pos`. All five at revision
-`329d5009fe33afcf6fa2cda0e52c1c1ed3d8a1d8`. The sail-arm licence (BSD 3-Clause Clear) is
-retained in `NOTICES/sail-arm/LICENSE`.
+modelled) and `hw` kept in place of `pos`. The fields of `addSubImm` follow the arguments
+of `execute_aarch64_instrs_integer_arithmetic_add_sub_immediate` (`:585-613`),
+`(d, datasize, imm, n, setflags, sub_op)`, with `imm12` and `shift12` kept in place of `imm`
+and `(setflags, sub_op)` folded into `AddSubImmOp`, of which only `(false, false)` = ADD is
+modelled. All six at revision `329d5009fe33afcf6fa2cda0e52c1c1ed3d8a1d8`. The sail-arm
+licence (BSD 3-Clause Clear) is retained in `NOTICES/sail-arm/LICENSE`.
 
 The fields of `bCond` are those of the word (`b_cond.xml:31-55`), not the arguments of a
-Sail function. The same holds for `loadStoreImm` and `nop`. Sail's
+Sail function. The same holds for `loadStoreImm`, `nop` and `brk` (`brk.xml:33-65`; Sail's
+`execute_aarch64_instrs_system_exceptions_debug_breakpoint`, `:4119-4123`, has the one
+argument `comment`, which its decode function, `:4125-4133`, sets to `imm16`). Sail's
 `execute_aarch64_instrs_memory_single_general_immediate_signed_post_idx` (`:32821`) has
 thirteen arguments. Of these, `(datasize, memop, regsize, is_signed)` correspond to
-`LoadStoreOp` (`.ldrb` is `(8, MemOp_LOAD, 32, false)`), `(offset, postindex, wback)` to
-`IndexMode`, `n` and `t` to `rn` and `rt`, and `nontemporal`, `tagchecked`, `rt_unknown` and
-`wb_unknown` to nothing.
+`LoadStoreOp` (`.ldrb` is `(8, MemOp_LOAD, 32, false)`, `.ldr .w32` is
+`(32, MemOp_LOAD, 32, false)`, `.ldr .w64` is `(64, MemOp_LOAD, 64, false)`, and `.str` is
+the same with `MemOp_STORE`), `(offset, postindex, wback)` to `IndexMode`, `n` and `t` to
+`rn` and `rt`, and `nontemporal`, `tagchecked`, `rt_unknown` and `wb_unknown` to nothing.
 
 This is a handwritten model. It follows the Arm text; it makes no claim of equivalence
 with the ASL or with Sail.
@@ -160,18 +178,55 @@ inductive MoveWideOp where
   | movz
 deriving DecidableEq, Repr
 
-/-- The modelled instruction of the three load/store register (immediate) classes
+/-- The modelled instructions of the three load/store register (immediate) classes
 (`encodingindex.xml:86623-86866` post-indexed, `86867-87110` pre-indexed, `87986-88216`
-unsigned immediate; Arm ARM C4.1, pp. C4-907, C4-909, C4-925): LDRB, `size = 00`, `VR = 0`
-and `opc = 01`. The other rows of the three classes are not modelled: STRB, LDRSB, LDRH,
-STRH, LDR, STR and the SIMD&FP rows among them.
+unsigned immediate; Arm ARM C4.1: the class headings are on pp. C4-907, C4-909 and C4-925,
+and the rows of LDR and STR on pp. C4-908, C4-909 and C4-926), by the class-table fields
+`size [31:30]`, `VR [26]` and `opc [23:22]`:
+
+* LDRB: `size = 00`, `VR = 0`, `opc = 01`;
+* LDR: `size = 1x`, `VR = 0`, `opc = 01`, with `size = 10` the 32-bit and `size = 11` the
+  64-bit form;
+* STR: `size = 1x`, `VR = 0`, `opc = 00`, with the same two sizes.
+
+The other rows of the three classes are not modelled: STRB, LDRSB, LDRH, STRH, LDRSH,
+LDRSW, PRFM and the SIMD&FP rows (`VR = 1`) among them.
+
+For LDR and STR the width `w` is the data size, `datasize = 8 << scale` with
+`scale = UInt(size)` (`ldr_imm_gen.xml:299`, `:358`; `str_imm_gen.xml:293`, `:352`): 32 or
+64 bits, that is 4 or 8 bytes. For LDR it is also the size of the register write,
+`regsize = if datasize == 64 then 64 else 32` (`ldr_imm_gen.xml:359`).
 
 In Sail's terms one value here stands for `(datasize, memop, regsize, is_signed)`
-(`instrs64.sail:32821`): `.ldrb` is `(8, MemOp_LOAD, 32, false)`. -/
+(`instrs64.sail:32821`): `.ldrb` is `(8, MemOp_LOAD, 32, false)`, `.ldr w` is
+`(w, MemOp_LOAD, w, false)` and `.str w` is `(w, MemOp_STORE, w, false)`. -/
 inductive LoadStoreOp where
   /-- LDRB (immediate) (`ldrb_imm.xml`; Arm ARM C6.2.220): load one byte, zero-extend it to
   32 bits and write it to `Wt`. -/
   | ldrb
+  /-- LDR (immediate) (`ldr_imm_gen.xml`; Arm ARM C6.2.216): load four bytes (`.w32`) or
+  eight bytes (`.w64`) and write them to `Wt` or `Xt`. A 32-bit load clears bits 63:32 of
+  the register. -/
+  | ldr (w : Width)
+  /-- STR (immediate) (`str_imm_gen.xml`; Arm ARM C6.2.415): store the four bytes of `Wt`
+  (`.w32`) or the eight bytes of `Xt` (`.w64`) to memory. -/
+  | str (w : Width)
+deriving DecidableEq, Repr
+
+/-- The modelled instruction of the class add/subtract (immediate)
+(`encodingindex.xml:75025-75134`, class `addsub_imm`; Arm ARM C4.1, p. C4-806): ADD, `op = 0`
+and `S = 0`. The other three instructions of the class are not modelled: ADDS (`op = 0`,
+`S = 1`), SUB (`1`, `0`) and SUBS (`1`, `1`).
+
+One value here stands for the two class-table fields `op` and `S`. In Sail's terms it folds
+`(setflags, sub_op)` into one value (`instrs64.sail:585-613`): ADD is `(false, false)`. It
+is not `AddSubOp` with a flag, as for add/subtract (shifted register), because the pages
+differ in more than the operation: ADD (immediate) and SUB (immediate) write the stack
+pointer when `Rd` is 31, where ADDS and SUBS (immediate) write with `X{}`. -/
+inductive AddSubImmOp where
+  /-- ADD (immediate) (`op = 0`, `S = 0`, `add_addsub_imm.xml`; Arm ARM C6.2.5): the register
+  `Rn` plus the immediate, with no flag write. -/
+  | add
 deriving DecidableEq, Repr
 
 /-- The three encoding classes of the LDRB (immediate) page, with the offset field as it is
@@ -179,6 +234,13 @@ in the word (`ldrb_imm.xml:53-94`, `:123-164`, `:193-227`; Arm ARM C1.3.3, p. C1
 Decode section of each class sets `wback`, `postindex` and `offset` (`ldrb_imm.xml:108-110`,
 `:178-180`, `:241-243`); the offset is computed from the field when the instruction is
 executed (`IndexMode.offset` in `Silmaril.Machine.AArch64.Step.Defs`).
+
+The pages of LDR and STR (immediate) have the same three classes with the same fields
+(`ldr_imm_gen.xml:52-89`, `:141-178`, `:230-260`; `str_imm_gen.xml:46-83`, `:135-172`,
+`:224-254`), and their Decode sections set the same three values (`ldr_imm_gen.xml:126-129`,
+`:215-218`, `:297-300`; `str_imm_gen.xml:120-123`, `:209-212`, `:291-294`). The one
+difference is the scale of the unsigned offset, below. The quotations at the constructors
+are those of LDRB.
 
 In Sail's terms one value here stands for `(offset, postindex, wback)`
 (`instrs64.sail:32821`). -/
@@ -191,10 +253,17 @@ inductive IndexMode where
   let offset : bits(64) = LSL(ZeroExtend{64}(imm12), 0);
   ```
 
-  The address is the base plus `imm12`, a number from 0 to 4095; the base register is not
-  written. The shift amount in `LSL(…, 0)` is the scale of the access, and the scale of
-  LDRB is 0: a byte. A later instruction of the class with a wider access (LDR, STR)
-  scales `imm12` by its size and will need a scale here. -/
+  For LDRB the address is the base plus `imm12`, a number from 0 to 4095; the base register
+  is not written. The shift amount in `LSL(…, 0)` is the scale of the access, and the scale
+  of LDRB is 0: a byte. LDR and STR have
+  `let offset : bits(64) = LSL(ZeroExtend{64}(imm12), scale);` with
+  `let scale : integer{} = UInt(size);` (`ldr_imm_gen.xml:299-300`,
+  `str_imm_gen.xml:293-294`): the offset is `imm12` times 4 for a 32-bit and times 8 for a
+  64-bit access. A scaled offset "is encoded as a multiple of the transfer size" (Arm ARM
+  C1.3.3, p. C1-356). The field here is `imm12` as it is in the word, **not scaled**:
+  `LDR X1, [X0, #8]` has `imm12 = 1`, and `LDR W1, [X0, #8]` has `imm12 = 2`. The scale
+  comes from the instruction (`LoadStoreOp.scale` in
+  `Silmaril.Machine.AArch64.Step.Defs`). -/
   | unsignedOffset (imm12 : BitVec 12)
   /-- Pre-index, `[Xn, #simm]!` (`ldrb_imm.xml:178-180`):
 
@@ -205,7 +274,8 @@ inductive IndexMode where
   ```
 
   The address is the base plus `imm9`, a signed number from -256 to 255, and the base
-  register is written with that address. -/
+  register is written with that address. The offset is in bytes for LDR and STR too: it is
+  not scaled. -/
   | preIndex (imm9 : BitVec 9)
   /-- Post-index, `[Xn], #simm` (`ldrb_imm.xml:108-110`):
 
@@ -216,7 +286,7 @@ inductive IndexMode where
   ```
 
   The address is the base, and the base register is then written with the base plus
-  `imm9`, a signed number from -256 to 255. -/
+  `imm9`, a signed number from -256 to 255, in bytes for LDR and STR too. -/
   | postIndex (imm9 : BitVec 9)
 deriving DecidableEq, Repr
 
@@ -314,8 +384,71 @@ inductive Instr where
   `decode` never produces a pre-index or post-index instruction with `rn = rt` unless that
   register is 31: with writeback and `n == t && n != 31` the load is CONSTRAINED
   UNPREDICTABLE (`ldrb_imm.xml:290`; Arm ARM K1.2.17.11.1, p. K1-16824;
-  `decode_loadStoreImm_wellFormed` in `Silmaril.Machine.AArch64.Decode.Thms`). -/
+  `decode_loadStoreImm_wellFormed` in `Silmaril.Machine.AArch64.Decode.Thms`).
+
+  **LDR (immediate)** (`ldr_imm_gen.xml`; Arm ARM C6.2.216, pp. C6-2303 to C6-2305), `op` is
+  `.ldr w`: "This instruction loads a word or doubleword from memory and writes it to a
+  register." (`ldr_imm_gen.xml:13-14`.) The registers are as for LDRB: the base `rn` has 31
+  as the stack pointer (`ldr_imm_gen.xml:384-389`, `:404-408`), and the target `rt` is
+  written with `X{regsize}`, so for it 31 is the zero register and a 32-bit load clears
+  bits 63:32. "The Unsigned offset variant scales the immediate offset value by the size of
+  the value accessed before adding it to the base register value."
+  (`ldr_imm_gen.xml:19-20`.) For example `LDR X1, [X0]` is
+  `.loadStoreImm (.ldr .w64) 1 0 (.unsignedOffset 0)`, and `LDR X30, [SP], #16` is
+  `.loadStoreImm (.ldr .w64) 30 31 (.postIndex 16)`.
+
+  **STR (immediate)** (`str_imm_gen.xml`; Arm ARM C6.2.415, pp. C6-2728 to C6-2730), `op` is
+  `.str w`: "This instruction stores a word or a doubleword from a register to memory."
+  (`str_imm_gen.xml:13-14`.) Here `rt` is the register that is stored. It is read with
+  `X{datasize}(t)` (`str_imm_gen.xml:392`), so for it 31 is the zero register: `STR XZR`
+  stores zeros, not the stack pointer. The base `rn` has 31 as the stack pointer
+  (`str_imm_gen.xml:377-382`, `:401-405`). For example `STR X30, [SP, #-16]!` is
+  `.loadStoreImm (.str .w64) 30 31 (.preIndex 0x1f0)`.
+
+  For LDR and STR too, `decode` never produces a pre-index or post-index instruction with
+  `rn = rt` unless that register is 31 (`ldr_imm_gen.xml:365`, `str_imm_gen.xml:358`; Arm
+  ARM K1.2.17.10.1, p. K1-16824, for the load and K1.2.17.24.1, p. K1-16829, for the
+  store). -/
   | loadStoreImm (op : LoadStoreOp) (rt rn : Reg) (index : IndexMode)
+  /-- BRK (`brk.xml`; Arm ARM C6.2.49, p. C6-1887): "This instruction generates a Breakpoint
+  Instruction exception. The PE records the exception in ESR_ELx, using the EC value 0x3C,
+  and captures the value of the immediate argument in ESR_ELx.ISS." (`brk.xml:13-17`.)
+
+  `imm16` is the field of the word, bits 20:5 (`brk.xml:33-65`), unchanged: the Decode
+  section has `let comment : bits(16) = imm16;` (`brk.xml:76`), and the Operation section
+  is `AArch64_SoftwareBreakpoint(comment);` (`brk.xml:95`). It is "a 16-bit unsigned
+  immediate, in the range 0 to 65535" (`brk.xml:72`). For example `BRK #1000` is
+  `.brk 1000#16`. There is no register field. -/
+  | brk (imm16 : BitVec 16)
+  /-- ADD (immediate) (`add_addsub_imm.xml`; Arm ARM C6.2.5, pp. C6-1813 to C6-1814): "This
+  instruction adds a register value and an optionally-shifted immediate value, and writes
+  the result to the destination register." (`add_addsub_imm.xml:15-16`.) No flag is written.
+
+  `w` is `datasize = 32 << UInt(sf)`. `op` stands for the class-table fields `op` and `S`
+  (`AddSubImmOp`; `.add` is `op = 0`, `S = 0`). `imm12` and `shift12` are the fields `imm12`
+  and `sh` of the word (`add_addsub_imm.xml:48-78`), `shift12` being `sh == '1'`: the Decode
+  section has (`add_addsub_imm.xml:113`)
+
+  ```
+  let imm : bits(24) = if sh == '0' then Zeros{12}::imm12 else imm12::Zeros{12};
+  ```
+
+  and this value is computed when the instruction is executed (`addSubImmValue` in
+  `Silmaril.Machine.AArch64.Step.Defs`). So `imm12` is a number from 0 to 4095, and with
+  `shift12` it is multiplied by 4096 (`LSL #12`). The class has no UNDEFINED case.
+
+  **Both registers use the stack pointer for 31** (`add_addsub_imm.xml:188`, `:194-198`;
+  Arm ARM C1.2.6.1, p. C1-351): the source `rn` is read with `SP{datasize}()` and the
+  destination `rd` is written with `SP{64}() = ZeroExtend{64}(result)`. In add/subtract
+  (shifted register), 31 is the zero register in every position. For example
+  `ADD X0, SP, #16` is `.addSubImm .w64 .add 0 31 16 false`, and `ADD SP, SP, #16` is
+  `.addSubImm .w64 .add 31 31 16 false`.
+
+  Alias: MOV (to/from SP) (C6.2.278, p. C6-2441) is ADD (immediate) with `sh = 0`,
+  `imm12 = 0` and `rd = 31` or `rn = 31` (`add_addsub_imm.xml:30`); for example `MOV X29, SP` is
+  `.addSubImm .w64 .add 29 31 0 false`. -/
+  | addSubImm (w : Width) (op : AddSubImmOp) (rd rn : Reg) (imm12 : BitVec 12)
+      (shift12 : Bool)
 deriving DecidableEq, Repr
 
 end Silmaril.Machine.AArch64

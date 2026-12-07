@@ -8,17 +8,18 @@ public import Silmaril.Machine.AArch64.Memory.Defs
 
 `MState` pairs the register state (`State`) with a memory (`Silmaril.Process.Memory`).
 `MState.step` runs one instruction of the modelled slice (ADD, ADDS, SUB, SUBS and ORR
-with a shifted register, CSEL, CSINV, B.cond, RET, CBZ, CBNZ, MOVZ, NOP, and LDRB with an
-immediate offset) and says how it ended, as an `Outcome`.
+with a shifted register, CSEL, CSINV, B.cond, RET, CBZ, CBNZ, MOVZ, NOP, LDRB, LDR and STR
+with an immediate offset, BRK, and ADD with an immediate) and says how it ended, as an
+`Outcome`.
 
 ## Outcomes
 
 * `retired next`: the instruction completed; `next` is the state after it.
-* `trapped imm`: a BRK instruction with immediate `imm`. No instruction of the present
-  slice produces it.
+* `trapped imm`: a BRK instruction with immediate `imm`. BRK produces it, and no other
+  instruction of the present slice does. It carries the immediate and no state.
 * `fetchFault`: the PC is misaligned, or the four bytes at the PC could not be fetched.
-* `dataFault`: a load or store failed. LDRB produces it when its load fails; no other
-  instruction of the present slice does.
+* `dataFault`: a load or store failed. LDRB and LDR produce it when the load fails, and
+  STR when the store fails; no other instruction of the present slice does.
 * `unsupported word`: the model makes no claim about this step. `word` is the word that
   was fetched.
 
@@ -32,14 +33,14 @@ Faults carry no successor state.
 3. **Decode.** `decode word`. If it is `none`, the outcome is `unsupported word`.
 4. **Last address.** If the PC is `0xFFFF_FFFF_FFFF_FFFC`, the outcome is
    `unsupported word` (see "The last instruction address" below).
-5. **SP alignment.** If the instruction is a load whose base register is 31, the stack
-   pointer (`Instr.checksSPAlignment`), and SP bits `[3:0]` are not `0000`, the outcome is
-   `unsupported word` (see "A misaligned stack pointer" below).
+5. **SP alignment.** If the instruction is a load or a store whose base register is 31,
+   the stack pointer (`Instr.checksSPAlignment`), and SP bits `[3:0]` are not `0000`, the
+   outcome is `unsupported word` (see "A misaligned stack pointer" below).
 6. **Execute.** `Instr.exec`: the instruction page's Operation section, and then the PC. An
    instruction that does not branch gets `PC + 4`, and so does a B.cond, a CBZ or a CBNZ
    whose branch is not taken. Three kinds of instruction set the PC themselves: RET, a
-   B.cond whose condition holds, and a CBZ or CBNZ whose branch is taken. An LDRB whose
-   load fails gives `dataFault`.
+   B.cond whose condition holds, and a CBZ or CBNZ whose branch is taken. An LDRB or LDR
+   whose load fails, and an STR whose store fails, give `dataFault`. A BRK gives `trapped`.
 
 `fetch` is steps 1 and 2. `MState.step` is all six. `MState.stepOpt` keeps only the
 `retired` case, as an `Option`.
@@ -83,34 +84,59 @@ Arm A64 ISA XML 2026-09 and Arm ARM DDI 0487 M.d.
   `adds_addsub_shift.xml:227-236`, `sub_addsub_shift.xml:226-232`,
   `subs_addsub_shift.xml:231-240`, `orr_log_shift.xml:229-233`, `csel.xml:241-248`,
   `csinv.xml:258-265`, `b_cond.xml:167-172`, `ret.xml:106-116`, `cbz.xml:119-125`,
-  `cbnz.xml:119-125`, `movz.xml:151-155`, `nop.xml:95` and `ldrb_imm.xml:303-334` (Arm ARM
-  C6.2.6, C6.2.11, C6.2.458, C6.2.465, C6.2.302, C6.2.138, C6.2.142, C6.2.34, C6.2.338,
-  C6.2.78, C6.2.77, C6.2.285, C6.2.299, C6.2.220); the Decode lines of `b_cond.xml:68`,
-  `cbz.xml:87` and `cbnz.xml:87` for the branch offset, of `movz.xml:102` for the position
-  of the immediate, and of `ldrb_imm.xml:108-110`, `:178-180` and `:241-243` for the offset
-  of a load; `ShiftReg`, `shared_pseudocode.xml:20910-20920`; `PC64`,
-  `shared_pseudocode.xml:20802-20805`; `BranchTo`, `shared_pseudocode.xml:43544-43568`;
-  `BranchNotTaken`, `shared_pseudocode.xml:47674-47681`; `AArch64_BranchAddr`,
+  `cbnz.xml:119-125`, `movz.xml:151-155`, `nop.xml:95`, `ldrb_imm.xml:303-334`,
+  `brk.xml:95`, `add_addsub_imm.xml:188-198`, `ldr_imm_gen.xml:378-409` and
+  `str_imm_gen.xml:371-406` (Arm ARM C6.2.6, C6.2.11, C6.2.458, C6.2.465, C6.2.302,
+  C6.2.138, C6.2.142, C6.2.34, C6.2.338, C6.2.78, C6.2.77, C6.2.285, C6.2.299, C6.2.220,
+  C6.2.49, C6.2.5, C6.2.216, C6.2.415); the Decode lines of `b_cond.xml:68`, `cbz.xml:87`
+  and `cbnz.xml:87` for the branch offset, of `movz.xml:102` for the position of the
+  immediate, of `ldrb_imm.xml:108-110`, `:178-180` and `:241-243`,
+  `ldr_imm_gen.xml:126-129`, `:215-218` and `:297-300`, and `str_imm_gen.xml:120-123`,
+  `:209-212` and `:291-294` for the offset of a load or a store, of `brk.xml:76` for the
+  immediate of BRK, and of `add_addsub_imm.xml:113` for the immediate of ADD; `ShiftReg`,
+  `shared_pseudocode.xml:20910-20920`; `PC64`, `shared_pseudocode.xml:20802-20805`;
+  `BranchTo`, `shared_pseudocode.xml:43544-43568`; `BranchNotTaken`,
+  `shared_pseudocode.xml:47674-47681`; `AArch64_BranchAddr`,
   `shared_pseudocode.xml:41108-41119`; `AddressAdd`, `shared_pseudocode.xml:43839-43844`;
-  `CheckSPAlignment`, `shared_pseudocode.xml:16622-16637`. They are quoted at `shiftReg`,
-  `branchOffset`, `moveWideValue`, `IndexMode.offset`, `Instr.checksSPAlignment` and
-  `Instr.exec`.
-* **The address of a load.** `AddressAdd` (`shared_pseudocode.xml:43839-43844`) is
-  `var result : bits(64) = base + offset;` and then
+  `CheckSPAlignment`, `shared_pseudocode.xml:16622-16637`; `AArch64_SoftwareBreakpoint`,
+  `shared_pseudocode.xml:11896-11915`. They are quoted at `shiftReg`, `branchOffset`,
+  `moveWideValue`, `LoadStoreOp.scale`, `IndexMode.offset`, `loadWidth`, `storeWidth`,
+  `addSubImmValue`, `Instr.checksSPAlignment` and `Instr.exec`.
+* **The address of a load or a store.** `AddressAdd` (`shared_pseudocode.xml:43839-43844`)
+  is `var result : bits(64) = base + offset;` and then
   `result = PointerAddCheckAtEL(accdesc.el, result, base);`. That check changes the result
-  only where `EffectiveCPTA` is 1, and `EffectiveCPTA` (`shared_pseudocode.xml:13979-13983`)
-  begins `if !IsFeatureImplemented(FEAT_CPA2) then return '0';`. FEAT_CPA2 is not in
-  Armv8.0. So the address is `base + offset`, added on 64 bits; the sum wraps.
-* **The data of a load.** One byte, with read permission; a byte is always aligned (`Mem`,
-  `shared_pseudocode.xml:16668`). This is `loadByte` of
-  `Silmaril.Machine.AArch64.Memory.Defs`.
+  only where `EffectiveCPTA` is 1, and `EffectiveCPTA`
+  (`shared_pseudocode.xml:13979-13983`) begins
+  `if !IsFeatureImplemented(FEAT_CPA2) then return '0';`. FEAT_CPA2 is not in Armv8.0. So
+  the address is `base + offset`, added on 64 bits; the sum wraps.
+* **The data of a load or a store.** For LDRB one byte, with read permission; a byte is
+  always aligned (`Mem`, `shared_pseudocode.xml:16668`). This is `loadByte` of
+  `Silmaril.Machine.AArch64.Memory.Defs`. For LDR and STR four or eight bytes: `Mem{}` has
+  `let bytes : integer{} = size DIV 8;` (`shared_pseudocode.xml:16659`), with `size` the
+  data size, 32 or 64. A load needs read permission on every byte and a store write
+  permission on every byte. The bytes are in little-endian order: the byte at the lowest
+  address is bits 7:0 of the value. For an aligned address `Mem{}` makes one access with
+  `AArch64_MemSingle`, whose comment is "Perform an atomic, little-endian read of 'size'
+  bits." (`shared_pseudocode.xml:16106`); byte by byte it takes `value[7:0]` from the
+  address and `value[i*:8]` from the address plus `i` (`16738-16751` for a read,
+  `16844-16859` for a write; Arm ARM B2.9.1 with Figure B2-2, pp. B2-315 to B2-316). These
+  are `load` and `store` of `Silmaril.Machine.AArch64.Memory.Defs`, at 4 and 8 bytes
+  (`loadWidth`, `storeWidth`).
 * **Registers.** Per instruction (Arm ARM C1.2.6.1, p. C1-351). ADD, ADDS, SUB, SUBS, ORR,
   CSEL, CSINV, RET, CBZ, CBNZ and MOVZ read and write every register with `X{}`
   (`State.readX`, `State.writeX`): 31 is the zero register, and a 32-bit write clears bits
   63:32. LDRB writes its target `Rt` with `X{32}`, so for the target 31 is the zero
   register; it reads its base `Rn`, and writes it back, as the stack pointer when `Rn` is
-  31 (`ldrb_imm.xml:309-314`, `:329-333`; `State.readXSP`, `State.writeXSP`). B.cond and
-  NOP read and write no register.
+  31 (`ldrb_imm.xml:309-314`, `:329-333`; `State.readXSP`, `State.writeXSP`). ADD
+  (immediate) uses the stack pointer for 31 in both places: it reads its source `Rn` with
+  `SP{datasize}()` and writes its destination `Rd` with `SP{64}() = ZeroExtend{64}(result)`
+  (`add_addsub_imm.xml:188`, `:194-198`), so a 32-bit ADD to register 31 clears bits 63:32
+  of SP. LDR is as LDRB: it writes its target `Rt` with `X{regsize}`, so for the target 31
+  is the zero register and a 32-bit load clears bits 63:32; its base `Rn` is the stack
+  pointer when it is 31 (`ldr_imm_gen.xml:384-389`, `:396`, `:404-408`). STR reads the
+  register it stores, `Rt`, with `X{datasize}` (`str_imm_gen.xml:392`), so `STR XZR` stores
+  zeros; its base `Rn` is the stack pointer when it is 31 (`str_imm_gen.xml:377-382`,
+  `:401-405`). B.cond, NOP and BRK read and write no register.
 
 ## Assumptions
 
@@ -118,7 +144,9 @@ Armv8.0 with no later features, execution at EL0, and those of the memory layer 
 stage 2 translation, little-endian data). In addition:
 
 * **No debug events.** `CheckSoftwareStep()` (`fetch.sail:202`; Software Step exception,
-  priority 4 of R_ZFGJP) and breakpoints (priority 10) are not modelled.
+  priority 4 of R_ZFGJP) and breakpoints (priority 10) are not modelled. The BRK
+  instruction is not such an event: "There is no enable control for Breakpoint Instruction
+  exceptions" (Arm ARM D2.7.1, p. D2-7294), and the model gives `trapped` for it.
 * **`PSTATE.IL = 0`.** `AArch64_CheckIllegalState()` (`fetch.sail:207`; Illegal Execution
   state exception, priority 7 or 12) is not modelled.
 * **No interrupts.** A step is always the instruction at the PC.
@@ -132,7 +160,38 @@ stage 2 translation, little-endian data). In addition:
   condition holds, and of a CBZ or CBNZ whose branch is taken, goes through the same
   `BranchTo`, so the same holds for it.
 * **No checked pointer arithmetic.** FEAT_CPA2 is not in Armv8.0, so the address of a load
-  is the plain 64-bit sum (see "The address of a load" above).
+  or a store is the plain 64-bit sum (see "The address of a load or a store" above).
+* **Unaligned loads and stores are performed: `SCTLR_EL1.A = 0`.** An LDR or STR whose
+  address is not a multiple of its size (4 or 8 bytes) is executed as any other: the bytes
+  at the address are read or written. Arm: "For all instructions that load or store single
+  or multiple registers", "if the address that is accessed is not aligned to the size of
+  the data element being accessed, then: When the value of SCTLR_ELx.A applicable to the
+  current Exception level is 1, an Alignment fault is generated. When the value of
+  SCTLR_ELx.A applicable to the current Exception level is 0: An unaligned access is
+  performed." (Arm ARM B2.8.2.1.1, p. B2-312.) The check sits in `Mem{}`, before the
+  translation, and faults only if `AArch64_UnalignedAccessFaults`
+  (`shared_pseudocode.xml:16663-16674` for a read, `16769-16779` for a write, `16529-16558`,
+  and `AlignmentEnforced`, `41227-41240`). The bit is `SCTLR_EL1.A`: `AlignmentEnforced`
+  takes `SCTLR_EL1.A` for the EL1&0 translation regime and `SCTLR_EL2.A` for the EL2&0
+  regime, and the Armv8.0 of the model has no EL2&0 regime. It is bit 1 of the register,
+  and Arm says of it: "On a Warm reset, this field resets to an architecturally UNKNOWN
+  value" (Arm ARM D24.2.174, p. D24-9717). The model assumes that it is 0. That is a
+  modelling choice: no Arm text makes the value 0 more likely than 1, and the model is not
+  valid for an unaligned LDR or STR on a system that sets the bit. With it go two more
+  assumptions: the memory is Normal memory (an unaligned access to Device memory can fault
+  whatever A is, Arm ARM B2.8.2, p. B2-312), and there are no watchpoints ("No debug
+  events" above). There is no alignment test in `load`, `store`, `Instr.exec` or
+  `MState.step`.
+* **An access whose bytes pass `2^64` gives `dataFault`.** A load or a store of four or
+  eight bytes whose last bytes would lie above `0xFFFF_FFFF_FFFF_FFFF` fails in the model:
+  the memory layer refuses such a span, and the outcome is `dataFault`. This is a chosen
+  behaviour, and one of those Arm permits. Arm leaves the address open there: "the virtual
+  address accessed for the bytes above this boundary is UNKNOWN" (Arm ARM D7.2.1,
+  p. D7-7640), and "It is permitted for the UNKNOWN address used to be a fixed value such
+  that it always generates an MMU fault." (Arm ARM K1.2.9, p. K1-16818.) The pseudocode
+  alone would go on at address 0. It concerns unaligned accesses only: an aligned access of
+  four or eight bytes ends at or below `2^64` ("A span passing `2^64` is refused" in
+  `Silmaril.Machine.AArch64.Memory.Defs`).
 
 ## What is merged: `fetchFault`
 
@@ -153,15 +212,15 @@ in three cases:
 
 * `decode word = none`: the word is not decoded by this model. Some such words are
   unallocated, which Arm makes UNDEFINED (C1.1, quoted above). Others are allocated
-  instructions outside the slice. Two kinds are neither: an LDRB with writeback and
-  `Rn = Rt ≠ 31`, which is an instruction of the slice and CONSTRAINED UNPREDICTABLE, and a
-  hint word that is not allocated, which Arm makes a NOP (both under "Words that decode to
-  `none`" in `Silmaril.Machine.AArch64.Decode.Defs`). So `unsupported` is wider and weaker
-  than UNDEFINED: it is not a claim that hardware raises an Undefined Instruction
-  exception.
+  instructions outside the slice. Two kinds are neither: an LDRB, LDR or STR with writeback
+  and `Rn = Rt ≠ 31`, which is an instruction of the slice and CONSTRAINED UNPREDICTABLE,
+  and a hint word that is not allocated, which Arm makes a NOP (both under "Words that
+  decode to `none`" in `Silmaril.Machine.AArch64.Decode.Defs`). So `unsupported` is wider
+  and weaker than UNDEFINED: it is not a claim that hardware raises an Undefined
+  Instruction exception.
 * The PC is `lastInstrAddress`, the next section.
-* The instruction is a load with the stack pointer as its base, and SP bits `[3:0]` are
-  not `0000`: the section "A misaligned stack pointer".
+* The instruction is a load or a store with the stack pointer as its base, and SP bits
+  `[3:0]` are not `0000`: the section "A misaligned stack pointer".
 
 ## The last instruction address
 
@@ -180,8 +239,13 @@ taken. For RET, the pseudocode sets the PC itself (`BranchTo`: `_PC = target_vad
 and sail-arm then skips the `+ 4` (`fetch.sail:331-333`), so its next PC is the register
 value; the model still gives `unsupported`. The same holds for a B.cond whose condition
 holds, and for a CBZ or CBNZ whose branch is taken: its next PC is the branch target, and
-the model still gives `unsupported`. For an LDRB whose load fails Arm has a Data Abort at
-that PC, and the model gives `unsupported` there too.
+the model still gives `unsupported`. For an LDRB or LDR whose load fails, and for an STR
+whose store fails, Arm has a Data Abort at that PC, and the model gives `unsupported` there
+too. For a BRK Arm has a Breakpoint Instruction exception at that PC, and no address after
+the instruction is calculated: the return address "is the address of the breakpoint
+instruction, not the next instruction" (Arm ARM D2.7.3.2, p. D2-7295). The model gives
+`unsupported` for a BRK at that PC all the same, not `trapped`: at `lastInstrAddress` every
+fetched word gives `unsupported`.
 
 The check is in `MState.step`, not in `Instr.exec`: `exec` does not have the fetched word,
 which `unsupported` carries. For an instruction that does not branch, `exec` itself adds 4
@@ -190,9 +254,9 @@ reason the guard for a misaligned stack pointer is in `MState.step`.
 
 ## A misaligned stack pointer
 
-A load whose base register is 31 uses the stack pointer, and its Operation section first
-calls `CheckSPAlignment()` (`ldrb_imm.xml:309-311`). `CheckSPAlignment`,
-`shared_pseudocode.xml:16622-16637`:
+A load or a store whose base register is 31 uses the stack pointer, and its Operation
+section first calls `CheckSPAlignment()` (`ldrb_imm.xml:309-311`, `ldr_imm_gen.xml:384-386`,
+`str_imm_gen.xml:377-379`). `CheckSPAlignment`, `shared_pseudocode.xml:16622-16637`:
 
 ```
 let sp : bits(64) = SP{}();
@@ -214,23 +278,35 @@ misaligned SP." (Arm ARM D1.4.10.2, p. D1-7259.) Whether a misaligned SP faults 
 depends on the bit `SCTLR_EL1.SA0`, of which Arm says: "On a Warm reset, this field resets
 to an architecturally UNKNOWN value." (Arm ARM D24.2.174, p. D24-9716.) The model has no
 system registers and does not assume a value for the bit. So it makes no claim: a step
-that decodes such a load while SP bits `[3:0]` are not `0000` gives `unsupported word`.
+that decodes such a load or store while SP bits `[3:0]` are not `0000` gives
+`unsupported word`.
 
-* **The check comes before the read.** In the list of Arm ARM D1.4.5.6, R_ZFGJP
+* **The check comes before the access.** In the list of Arm ARM D1.4.5.6, R_ZFGJP
   (p. D1-7236), "An SP alignment fault" has priority 42 and the Data Abort for an MMU fault
   has priority 45. So with a misaligned SP the outcome is `unsupported` whether or not the
-  byte could be read, and never `dataFault`.
-* **Wider than Arm.** With SA0 = 0 there is no fault, and the load is defined. The model
-  gives `unsupported` for it all the same.
+  bytes could be read or written, and never `dataFault`.
+* **Wider than Arm.** With SA0 = 0 there is no fault, and the load or store is defined. The
+  model gives `unsupported` for it all the same.
+* **Not the same as the bit A.** The bit `SCTLR_EL1.A`, for an unaligned data address, has
+  an UNKNOWN reset value too, and there the model assumes 0 and performs the access
+  ("Assumptions" above). Treating the two bits differently is a modelling choice: no Arm
+  text makes A = 0 more defensible than SA0 = 0. For a misaligned stack pointer the model
+  makes no claim. For an unaligned data address it follows the case A = 0, and so it is
+  not valid for an unaligned LDR or STR on a system that sets A.
 * **Where the guard is.** In `MState.step`, not in `Instr.exec`, which does not have the
-  fetched word. So the statements about `Instr.exec` for a load with base register 31 hold
-  at every SP, aligned or not: they are the Operation section with the call of
-  `CheckSPAlignment` left out.
-* **The base register only.** `Instr.checksSPAlignment` is true exactly for a load whose
-  base register `Rn` is 31. A load from another base register does not look at SP, and
-  register 31 as the target `Rt` is the zero register.
-* **After a writeback.** A load that writes a misaligned address back to SP retires; the
-  guard is for the next load that uses SP as its base.
+  fetched word. So the statements about `Instr.exec` for a load or a store with base
+  register 31 hold at every SP, aligned or not: they are the Operation section with the
+  call of `CheckSPAlignment` left out.
+* **The base register only.** `Instr.checksSPAlignment` is true exactly for a load or a
+  store whose base register `Rn` is 31. One from another base register does not look at
+  SP, and register 31 as `Rt` is the zero register, for the target of a load and for the
+  register that a store writes to memory.
+* **Not ADD (immediate).** ADD (immediate) reads and writes the stack pointer when a
+  register number is 31, and its Operation section does not call `CheckSPAlignment()`
+  (`add_addsub_imm.xml:188-198`). So it is not guarded: `ADD SP, SP, #16` retires at every
+  SP, also at one that is not a multiple of 16.
+* **After a writeback.** A load or a store that writes a misaligned address back to SP
+  retires; the guard is for the next load or store that uses SP as its base.
 
 ## Not modelled
 
@@ -246,23 +322,60 @@ that decodes such a load while SP bits `[3:0]` are not `0000` gives `unsupported
   the model has nothing for it: the PC then is `PC + 4` by the general rule.
 * In CBZ and CBNZ (`cbz.xml:119-125`, `cbnz.xml:119-125`): the same hooks of `BranchTo`
   when the branch is taken, and `BranchNotTaken` when it is not, as for B.cond.
-* The SP Alignment exception. Where Arm may take it (a load with the stack pointer as its
-  base, SP misaligned, `SCTLR_EL1.SA0` set), the model gives `unsupported`; and it gives
-  `unsupported` as well where `CheckSPAlignment` does nothing because SA0 is 0 ("A
-  misaligned stack pointer").
+* The SP Alignment exception. Where Arm may take it (a load or a store with the stack
+  pointer as its base, SP misaligned, `SCTLR_EL1.SA0` set), the model gives `unsupported`;
+  and it gives `unsupported` as well where `CheckSPAlignment` does nothing because SA0 is 0
+  ("A misaligned stack pointer").
+* In BRK (`brk.xml:76-79`, `:95`): the entry to the Breakpoint Instruction exception.
+  `AArch64_SoftwareBreakpoint` (`shared_pseudocode.xml:11896-11915`) builds the syndrome
+  with `except.syndrome.iss[15:0] = immediate;`, takes
+  `let preferred_exception_return : bits(64) = ThisInstrAddr{}();` and calls
+  `AArch64_TakeException`. The exception class is "0x3C for an A64 BRK instruction", and
+  "ISS[15:0] The PE copies the instruction Comment field value into here" (Arm ARM
+  D2.7.3.1, Table D2-7, p. D2-7295). Of all this the model keeps the immediate: the outcome
+  is `trapped imm16`, with no successor state, no syndrome register and no return address.
+  The Decode line `SetBTypeCompatible(TRUE)` (`brk.xml:77-79`) is under FEAT_BTI, which is
+  not in Armv8.0.
 * In LDRB (`ldrb_imm.xml:303-334`): the access descriptor (`CreateAccDescGPR`, with
   `nontemporal`, `privileged` and `tagchecked`), which changes no result of a load in this
   model's memory, and `PointerAddCheckAtEL` in `AddressAdd` (FEAT_CPA2). The Data Abort is
   the outcome `dataFault`, with no exception entry and no syndrome.
+* In LDR and STR (`ldr_imm_gen.xml:378-409`, `str_imm_gen.xml:371-406`): the same, the
+  access descriptor (`ldr_imm_gen.xml:380-382`, `str_imm_gen.xml:373-375`) and
+  `PointerAddCheckAtEL`. The Data Abort of a load or a store is the outcome `dataFault`.
+* The Alignment fault of an unaligned LDR or STR. The model assumes `SCTLR_EL1.A = 0` and
+  performs the access ("Assumptions"). On a system that sets the bit, such an access is a
+  Data Abort, and the model does not describe it.
+* What the registers and the memory hold after a load or a store that faults. The outcome
+  `dataFault` carries no state, so the model says nothing about them, and Arm does not
+  promise that they are unchanged. For an instruction "that performs more than one
+  single-copy atomic memory access", "the values in registers or memory affected by the
+  instruction can be UNKNOWN", under the conditions listed there; and for a load that
+  faults, "If the instruction was a load to either the base address register or the offset
+  register, that register is restored to the original value, and any other destination
+  registers become UNKNOWN", and "If the instruction was a load that does not load the base
+  address register or the offset register, then the destination registers become UNKNOWN"
+  (Arm ARM D1.4.1.4, R_TNVSL, p. D1-7214). So an unaligned store that faults on a later
+  byte may have written the earlier ones, and the target of a load that faults need not
+  keep its value. In the memory layer a store is all-or-nothing: `store` gives no memory
+  when it fails ("A store is all-or-nothing here" in
+  `Silmaril.Machine.AArch64.Memory.Defs`). That is the contract the model chooses, not a
+  claim about hardware; in a step it is not observable, since `dataFault` has no memory.
 * The CONSTRAINED UNPREDICTABLE writeback: an LDRB with pre-index or post-index, `Rn = Rt`
   and `Rn ≠ 31` (`ldrb_imm.xml:290-299`; Arm ARM K1.2.17.11.1, p. K1-16824). `decode` gives
   `none` for such a word, so a step gives `unsupported`. `Instr.exec` is still defined for
   such an `Instr` value, by the same lines as for the others: the target is written first
   and the base second, so the register ends with the written-back address. Arm defines no
   such behaviour; `decode_loadStoreImm_wellFormed` of `Silmaril.Machine.AArch64.Decode.Thms`
-  says that `decode` never gives it. The same holds for a 32-bit MOVZ with `hw` of 2 or
-  more, which is UNDEFINED (`movz.xml:97`): `Instr.exec` shifts the immediate out of the 32
-  bits and writes zero, and `decode_moveWide_wellFormed` says that `decode` never gives it.
+  says that `decode` never gives it. LDR and STR with writeback, `Rn = Rt` and `Rn ≠ 31`
+  are the same case (`ldr_imm_gen.xml:365-374`, `str_imm_gen.xml:358-367`; Arm ARM
+  K1.2.17.10.1, p. K1-16824, and K1.2.17.24.1, p. K1-16829): `decode` gives `none`, and
+  `Instr.exec` is defined by the same lines with `wb_unknown` and `rt_unknown` false. For
+  such an LDR the register ends with the written-back address; for such an STR the value
+  stored is that of the register before the writeback. The same holds for a 32-bit MOVZ
+  with `hw` of 2 or more, which is UNDEFINED (`movz.xml:97`): `Instr.exec` shifts the
+  immediate out of the 32 bits and writes zero, and `decode_moveWide_wellFormed` says that
+  `decode` never gives it.
 * A RET to a misaligned address retires. The next step then gives `fetchFault`: the
   exception is "on that instruction" (R_SJLDM), the one at the misaligned PC.
 
@@ -301,6 +414,24 @@ load adds `address + offset` directly, where the XML calls `AddressAdd`; it call
 a hook for the Statistical Profiling Extension at the end (`SPESampleInFlight`). Neither
 changes a result of the model.
 
+The execute clauses of BRK and ADD (immediate) were only compared as well: BRK
+`instrs64.sail:4119-4123` with its decode function `4125-4133`, and add/subtract
+(immediate) `585-613` with the ADD decode clause `615-646`. No difference in the modelled
+behaviour was found. Sail's BRK calls `AArch64_SoftwareBreakpoint(comment)`, as the XML
+does. Sail's add/subtract (immediate) clause is shared by ADD, ADDS, SUB and SUBS and takes
+`(setflags, sub_op)`; for ADD both are false, and it then reads `SP_read()` for `n == 31`,
+adds with carry-in 0, writes no flag, and writes `SP_set() = ZeroExtend(result, 64)` for
+`d == 31`, which is the Operation section of the ADD page. Its decode clause zero-extends
+`imm12` or `imm12 @ Zeros(12)` to the data size, where the XML builds the 24-bit `imm` in
+the Decode section and extends it in the Operation section.
+
+The execute clause of LDR and STR is the one of LDRB, `instrs64.sail:32817-32882`, with the
+decode clauses `32884-33140` (LDR) and `34432-34688` (STR); it was only compared. No
+difference in the modelled behaviour was found. The differences in form are those of LDRB:
+a plain `+` where the XML calls `AddressAdd`, the syndrome call, the hook for the
+Statistical Profiling Extension, and `ConstrainUnpredictable`, which in Sail is a stub with
+no default (`stubs.sail:140-142`).
+
 This is a handwritten model. It follows the Arm text; it makes no claim of equivalence
 with the ASL or with Sail.
 -/
@@ -324,22 +455,32 @@ structure MState where
 inductive Outcome where
   /-- The instruction completed; `next` is the state after it. -/
   | retired (next : MState)
-  /-- BRK with immediate `imm`. No instruction of the present slice produces it. -/
+  /-- BRK with immediate `imm` (Arm: Breakpoint Instruction exception, whose syndrome holds
+  the immediate in `ISS[15:0]`; Arm ARM D2.7.3.1, Table D2-7, p. D2-7295). BRK produces it,
+  and no other instruction of the present slice does. It carries the immediate and no
+  state: the model has no exception entry. -/
   | trapped (imm : BitVec 16)
   /-- The PC is misaligned (Arm: PC Alignment exception), or the four bytes at the PC could
   not be fetched (Arm: Instruction Abort). The model merges the two. -/
   | fetchFault
-  /-- A load or store failed (Arm: Data Abort). LDRB produces it when its load fails. There
-  are three causes: the byte lies in no region; it lies in a region without read
-  permission; or a region maps it and allows reading, and the memory has no value stored
-  for it. The third belongs to the model's memory, not to Arm, and `Memory.WellFormed`
-  excludes it (`loadByte_eq_none_iff` of `Silmaril.Machine.AArch64.Memory.Thms`). No other
-  instruction of the present slice produces it. -/
+  /-- A load or store failed (Arm: Data Abort). LDRB and LDR produce it when the load
+  fails, and STR when the store fails. A load has three causes: a byte lies in no region;
+  it lies in a region without read permission; or a region maps it and allows reading, and
+  the memory has no value stored for it. The third belongs to the model's memory, not to
+  Arm, and `Memory.WellFormed` excludes it (`loadByte_eq_none_iff` of
+  `Silmaril.Machine.AArch64.Memory.Thms`). A store has two: a byte lies in no region, or in
+  a region without write permission. A load or a store of four or eight bytes also fails
+  when its bytes would pass `2^64`: that is a chosen behaviour, one of those Arm permits
+  where it leaves the address of such bytes UNKNOWN (module documentation, "Assumptions").
+  An address that is not a multiple of the access size is no cause: the access is
+  performed (the same section). The outcome carries no state: the model says nothing
+  about the registers or the memory after a fault. No other instruction of the present
+  slice produces it. -/
   | dataFault
   /-- The model makes no claim about this step: the fetched `word` is not decoded by this
-  model, or the PC is `lastInstrAddress`, or the instruction is a load with the stack
-  pointer as its base and SP bits `[3:0]` are not `0000`. Not a claim that hardware raises
-  an Undefined Instruction exception. -/
+  model, or the PC is `lastInstrAddress`, or the instruction is a load or a store with the
+  stack pointer as its base and SP bits `[3:0]` are not `0000`. Not a claim that hardware
+  raises an Undefined Instruction exception. -/
   | unsupported (word : BitVec 32)
 
 /-- The one aligned address after which no instruction address follows:
@@ -468,9 +609,53 @@ form; the runner uses `moveWideValue`. -/
 def Spec.moveWideValue (w : Width) (imm16 : BitVec 16) (hw : BitVec 2) : BitVec w.bits :=
   BitVec.ofNat w.bits (imm16.toNat * 2 ^ (16 * hw.toNat))
 
-/-- The offset of an LDRB as the Decode section of its form computes it, with bits
-(`ldrb_imm.xml:243`, `:180`, `:110`; Arm ARM C6.2.220: the first line is on p. C6-2314,
-the other two on p. C6-2313):
+/-- The immediate of ADD (immediate) as the Decode and Operation sections compute it, with
+bits (`add_addsub_imm.xml:113`, `:189`; Arm ARM C6.2.5: the first line is on p. C6-1813,
+the second on p. C6-1814):
+
+```
+let imm : bits(24) = if sh == '0' then Zeros{12}::imm12 else imm12::Zeros{12};
+let operand2 : bits(datasize) = ZeroExtend{}(imm);
+```
+
+Here: the 24-bit value with `imm12` in bits 11:0 (`shift12 = false`, `sh == '0'`) or in bits
+23:12 (`shift12 = true`, `sh == '1'`) and zeros in the other twelve bits, zero-extended to
+the data size. `Spec.addSubImmValue` states the same value on whole numbers, and
+`addSubImmValue_eq_spec` of `Silmaril.Machine.AArch64.Step.Thms` proves the two equal. -/
+def addSubImmValue (w : Width) (imm12 : BitVec 12) (shift12 : Bool) : BitVec w.bits :=
+  (if shift12 then imm12 ++ 0#12 else 0#12 ++ imm12).setWidth w.bits
+
+/-- The immediate of ADD (immediate) on whole numbers: `imm12`, times 4096 when `shift12`.
+This is the page's text for the assembler operands (Arm ARM C6.2.5, p. C6-1813): `<imm>`
+"Is an unsigned immediate, in the range 0 to 4095, encoded in the "imm12" field."
+(`add_addsub_imm.xml:138`), and `<shift>` is `LSL #0` for `sh = 0` and `LSL #12` for
+`sh = 1` (`add_addsub_imm.xml:143-161`); a left shift by 12 is a multiplication by
+4096. It is written as a vector of the data size so that it can be added to the register.
+The number is at most `4095 * 4096`, which is below `2 ^ 32`, so nothing wraps at either
+data size (`Spec.addSubImmValue_toNat`). The rules of `Silmaril.Machine.AArch64.Rel.Defs`
+use this form; the runner uses `addSubImmValue`. -/
+def Spec.addSubImmValue (w : Width) (imm12 : BitVec 12) (shift12 : Bool) : BitVec w.bits :=
+  BitVec.ofNat w.bits (if shift12 then imm12.toNat * 4096 else imm12.toNat)
+
+/-- Arm's `scale` of a load or a store, `let scale : integer{} = UInt(size);`
+(`ldr_imm_gen.xml:299`, `str_imm_gen.xml:293`), with `size` the bits 31:30 of the word: 0
+for LDRB (`size = 00`; the page of LDRB writes the shift amount 0 in place,
+`ldrb_imm.xml:243`), 2 for a 32-bit LDR or STR (`size = 10`) and 3 for a 64-bit one
+(`size = 11`). The data size is `8 << scale` bits (`ldr_imm_gen.xml:358`,
+`str_imm_gen.xml:352`), so an access of `2 ^ scale` bytes: 1, 4 or 8
+(`LoadStoreOp.two_pow_scale_ldrb`, `LoadStoreOp.two_pow_scale_ldr` and
+`LoadStoreOp.two_pow_scale_str` of `Silmaril.Machine.AArch64.Step.Thms`). Only the runner
+uses it; the rules of `Silmaril.Machine.AArch64.Rel.Defs` state the byte count. -/
+def LoadStoreOp.scale : LoadStoreOp → Nat
+  | .ldrb => 0
+  | .ldr .w32 => 2
+  | .ldr .w64 => 3
+  | .str .w32 => 2
+  | .str .w64 => 3
+
+/-- The offset of a load or a store as the Decode section of its form computes it, with
+bits. For LDRB (`ldrb_imm.xml:243`, `:180`, `:110`; Arm ARM C6.2.220: the first line is on
+p. C6-2314, the other two on p. C6-2313):
 
 ```
 unsigned offset:  let offset : bits(64) = LSL(ZeroExtend{64}(imm12), 0);
@@ -478,31 +663,90 @@ pre-index:        let offset : bits(64) = SignExtend{}(imm9);
 post-index:       let offset : bits(64) = SignExtend{}(imm9);
 ```
 
-The labels on the left are not Arm's. `LSL(…, 0)` is a shift by the scale of the access,
-which is 0 for a byte, so the first is `imm12` zero-extended to 64 bits.
-`Spec.indexOffset` states the same offsets on whole numbers, and `IndexMode.offset_eq_spec`
-of `Silmaril.Machine.AArch64.Step.Thms` proves the two equal. -/
-def IndexMode.offset : IndexMode → BitVec 64
-  | .unsignedOffset imm12 => imm12.setWidth 64
+and for LDR and STR (`ldr_imm_gen.xml:300`, `:218`, `:129`; `str_imm_gen.xml:294`, `:212`,
+`:123`; Arm ARM C6.2.216, pp. C6-2303 to C6-2304, and C6.2.415, pp. C6-2728 to C6-2729):
+
+```
+unsigned offset:  let offset : bits(64) = LSL(ZeroExtend{64}(imm12), scale);
+pre-index:        let offset : bits(64) = SignExtend{}(imm9);
+post-index:       let offset : bits(64) = SignExtend{}(imm9);
+```
+
+The labels on the left are not Arm's. The first is `imm12` zero-extended to 64 bits and
+shifted left by `scale`, the scale of the access (`LoadStoreOp.scale`): 0 for a byte, so
+that the shift does nothing, 2 for four bytes and 3 for eight. The other two do not depend
+on the scale: `imm9` is in bytes for every instruction. `Spec.indexOffset` states the same
+offsets on whole numbers, and `IndexMode.offset_eq_spec` of
+`Silmaril.Machine.AArch64.Step.Thms` proves the two equal. -/
+def IndexMode.offset (index : IndexMode) (scale : Nat) : BitVec 64 :=
+  match index with
+  | .unsignedOffset imm12 => imm12.setWidth 64 <<< scale
   | .preIndex imm9 => imm9.signExtend 64
   | .postIndex imm9 => imm9.signExtend 64
 
-/-- The offset of an LDRB on whole numbers, from the page's text for the assembler operands
-(Arm ARM C6.2.220, p. C6-2314): for the unsigned offset "the optional positive immediate
-byte offset, in the range 0 to 4095" (`ldrb_imm.xml:276`), the natural number `imm12`; for
-pre-index and post-index "the signed immediate byte offset, in the range -256 to 255"
-(`ldrb_imm.xml:268`), `imm9` read as a signed number (`BitVec.toInt`). Each is written as
-a 64-bit vector so that it can be added to the base address; a negative offset is its
-two's complement. The rules of `Silmaril.Machine.AArch64.Rel.Defs` use these forms; the
-runner uses `IndexMode.offset`. -/
-def Spec.indexOffset : IndexMode → BitVec 64
-  | .unsignedOffset imm12 => BitVec.ofNat 64 imm12.toNat
+/-- The offset of a load or a store on whole numbers, from the pages' text for the
+assembler operands. `bytes` is the number of bytes of the access: 1 for LDRB, 4 or 8 for
+LDR and STR.
+
+For the unsigned offset the number `bytes * imm12`. For LDRB that is `imm12` itself, "the
+optional positive immediate byte offset, in the range 0 to 4095" (`ldrb_imm.xml:276`; Arm
+ARM C6.2.220, p. C6-2314). For LDR and STR the byte offset is "a multiple of 4 in the range
+0 to 16380, defaulting to 0 and encoded in the "imm12" field as <pimm>/4" at 32 bits and "a
+multiple of 8 in the range 0 to 32760, defaulting to 0 and encoded in the "imm12" field as
+<pimm>/8" at 64 bits (`ldr_imm_gen.xml:341`, `:349`): the field times the size of the
+access. A scaled offset "is encoded as a multiple of the transfer size" (Arm ARM C1.3.3,
+p. C1-356).
+
+For pre-index and post-index "the signed immediate byte offset, in the range -256 to 255"
+(`ldrb_imm.xml:268`, `ldr_imm_gen.xml:325`), `imm9` read as a signed number
+(`BitVec.toInt`), whatever `bytes` is.
+
+Each is written as a 64-bit vector so that it can be added to the base address; a negative
+offset is its two's complement. The largest product, `8 * 4095`, is far below `2^64`, so
+nothing wraps. The rules of `Silmaril.Machine.AArch64.Rel.Defs` use these forms; the runner
+uses `IndexMode.offset`. -/
+def Spec.indexOffset (bytes : Nat) : IndexMode → BitVec 64
+  | .unsignedOffset imm12 => BitVec.ofNat 64 (bytes * imm12.toNat)
   | .preIndex imm9 => BitVec.ofInt 64 imm9.toInt
   | .postIndex imm9 => BitVec.ofInt 64 imm9.toInt
 
+/-- The read of an LDR, `let data : bits(datasize) = Mem{datasize}(address, accdesc);`
+(`ldr_imm_gen.xml:395`), at the data size `w`: `load` of four bytes at 32 bits and of eight
+bytes at 64 bits, little-endian and with read permission on every byte. `Mem{}` reads
+`size DIV 8` bytes (`shared_pseudocode.xml:16659`). There is no alignment test: an address
+that is not a multiple of the size is read as any other (module documentation,
+"Assumptions"). The result is `none` if the bytes would pass `2^64`, if one of them may not
+be read, or if one has no stored value.
+
+The two cases are written out so that the type of the value is `BitVec w.bits` with no
+cast: `load` gives a `BitVec (8 * 4)` and a `BitVec (8 * 8)`, which are `BitVec 32` and
+`BitVec 64` by computation. `loadWidth_eq` of `Silmaril.Machine.AArch64.Step.Thms` states
+it for both widths at once, with the byte count `w.bits / 8` of the rules. Only the runner
+uses it. -/
+def loadWidth (memory : Memory) (address : BitVec 64) (w : Width) : Option (BitVec w.bits) :=
+  match w with
+  | .w32 => load memory address 4
+  | .w64 => load memory address 8
+
+/-- The write of an STR, `Mem{datasize}(address, accdesc) = data;` (`str_imm_gen.xml:395`),
+at the data size `w`: `store` of four bytes at 32 bits and of eight bytes at 64 bits,
+little-endian and with write permission on every byte. There is no alignment test. The
+result is `none` if the bytes would pass `2^64` or if one of them may not be written;
+otherwise it is the memory with the bytes written, every other byte as before.
+
+As for `loadWidth`, the two cases are written out so that no cast is needed;
+`storeWidth_eq` of `Silmaril.Machine.AArch64.Step.Thms` states it for both widths at once.
+Only the runner uses it. -/
+def storeWidth (memory : Memory) (address : BitVec 64) (w : Width) (value : BitVec w.bits) :
+    Option Memory :=
+  match w with
+  | .w32 => store memory address 4 value
+  | .w64 => store memory address 8 value
+
 /-- Whether the Operation section of the instruction calls `CheckSPAlignment()`: true
-exactly for a load whose base register `rn` is 31, the stack pointer. For LDRB
-(`ldrb_imm.xml:309-311`; Arm ARM C6.2.220, p. C6-2314):
+exactly for a load or a store whose base register `rn` is 31, the stack pointer. For LDRB
+(`ldrb_imm.xml:309-311`; Arm ARM C6.2.220, p. C6-2314), and the same three lines for LDR
+(`ldr_imm_gen.xml:384-386`) and for STR (`str_imm_gen.xml:377-379`):
 
 ```
 if n == 31 then
@@ -510,22 +754,26 @@ if n == 31 then
     address = SP{64}();
 ```
 
-It says nothing about the target `rt`: register 31 there is the zero register. It is false
-for every other instruction of the slice; none of them uses the stack pointer.
-`MState.step` uses it for its guard ("A misaligned stack pointer" in the module
-documentation). -/
+It says nothing about `rt`: register 31 there is the zero register. It is false for every
+other instruction of the slice. Of these, ADD (immediate) uses the stack pointer when a
+register number is 31, and its Operation section has no call of `CheckSPAlignment()`
+(`add_addsub_imm.xml:188-198`); no other uses the stack pointer. `MState.step` uses it for
+its guard ("A misaligned stack pointer" in the module documentation). -/
 def Instr.checksSPAlignment : Instr → Bool
   | .loadStoreImm _ _ rn _ => rn == 31#5
   | _ => false
 
 /-- Execute a decoded instruction: the instruction page's Operation section, then the PC.
-Total. Every instruction of the present slice but LDRB retires; LDRB retires when its load
-succeeds and gives `dataFault` when it fails.
+Total. Every instruction of the present slice but LDRB, LDR, STR and BRK retires; LDRB and
+LDR retire when the load succeeds and give `dataFault` when it fails; STR retires when the
+store succeeds and gives `dataFault` when it fails; BRK gives `trapped`.
 
-Operands are read from the incoming state `m`. Every register but the base of an LDRB is
-read and written with `X{}`: 31 is the zero register, and a 32-bit write clears bits 63:32
-(Arm ARM C1.2.6.1, p. C1-351). The base of an LDRB is the stack pointer when its number is
-31.
+Operands are read from the incoming state `m`. Every register but the base of an LDRB, LDR
+or STR and the two registers of ADD (immediate) is read and written with `X{}`: 31 is the
+zero register, and a 32-bit write clears bits 63:32 (Arm ARM C1.2.6.1, p. C1-351). The base
+of an LDRB, LDR or STR, and the source and the destination of ADD (immediate), are the
+stack pointer when their number is 31. STR is the one instruction of the slice that
+changes the memory.
 
 **ADDS (shifted register)**, `adds_addsub_shift.xml:227-236` (Arm ARM C6.2.11):
 
@@ -682,22 +930,149 @@ if wback then
 end;
 ```
 
-`wback`, `postindex` and `offset` come from the form (`IndexMode`, `IndexMode.offset`).
-The base is `readXSP .w64 rn`. The address is the base for post-index and the base plus
-the offset otherwise; `AddressAdd` is the 64-bit sum, which wraps (module documentation).
-The read is `loadByte`: one byte with read permission. If it fails, the outcome is
-`dataFault` and nothing is written: the read (`ldrb_imm.xml:320`) comes before the
-register write (`:321`) and the writeback (`:323-334`). This holds for a target register
-31 too: `LDRB WZR, [X0]` reads, and can fault. If the read succeeds, the byte is
-zero-extended to 32 bits and written with `X{32}`, so bits 63:8 of the target become zero;
-then, for pre-index and post-index, the base register gets the base plus the offset
-(`writeXSP .w64 rn`); then the PC advances by 4. The memory and the flags do not change.
+`wback`, `postindex` and `offset` come from the form (`IndexMode`, `IndexMode.offset` with
+the scale 0). The base is `readXSP .w64 rn`. The address is the base for post-index and the
+base plus the offset otherwise; `AddressAdd` is the 64-bit sum, which wraps (module
+documentation). The read is `loadByte`: one byte with read permission. If it fails, the
+outcome is `dataFault`, which carries no state; on the page the read (`ldrb_imm.xml:320`)
+comes before the register write (`:321`) and the writeback (`:323-334`). This holds for a
+target register 31 too: `LDRB WZR, [X0]` reads, and can fault. If the read succeeds, the
+byte is zero-extended to 32 bits and written with `X{32}`, so bits 63:8 of the target
+become zero; then, for pre-index and post-index, the base register gets the base plus the
+offset (`writeXSP .w64 rn`); then the PC advances by 4. The memory and the flags do not
+change.
 
 `CheckSPAlignment()` is not here: `exec` does not test the stack pointer. The guard is in
 `MState.step` ("A misaligned stack pointer" in the module documentation). `wb_unknown` is
 false for every instruction `decode` gives; for the `Instr` values with writeback and
 `rn = rt ≠ 31`, which `decode` never gives, `exec` follows the same lines with
 `wb_unknown` false (target first, base second), and Arm defines no such behaviour.
+
+**BRK**, `brk.xml:95` (C6.2.49, p. C6-1887): `AArch64_SoftwareBreakpoint(comment);`, with
+`comment` the Decode line `let comment : bits(16) = imm16;` (`brk.xml:76`). The outcome is
+`trapped imm16`. It has no successor state: no register, no flag, no memory and no PC. On
+hardware this is the entry to the Breakpoint Instruction exception, which the model does
+not have (module documentation).
+
+**ADD (immediate)**, `add_addsub_imm.xml:188-198` (C6.2.5, p. C6-1814):
+
+```
+let operand1 : bits(datasize) = if n == 31 then SP{datasize}() else X{datasize}(n);
+let operand2 : bits(datasize) = ZeroExtend{}(imm);
+
+var result : bits(datasize);
+(result, -) = AddWithCarry{datasize}(operand1, operand2, '0');
+
+if d == 31 then
+    SP{64}() = ZeroExtend{64}(result);
+else
+    X{datasize}(d) = result;
+end;
+```
+
+`operand1` is `readXSP w rn`: register 31 is the stack pointer, at 32 bits its low half.
+`operand2` is `addSubImmValue w imm12 shift12`, the Decode line for `imm`
+(`add_addsub_imm.xml:113`) and the `ZeroExtend`. The result is the first component of
+`addWithCarry` with carry-in 0, and it is written with `writeXSP w rd`: to the stack
+pointer when `rd` is 31, zero-extended to 64 bits, and with `X{}` otherwise, where a 32-bit
+write clears bits 63:32 as well. No flag is written (`(result, -)`), and the memory does
+not change. There is no call of `CheckSPAlignment()`: the instruction is defined at every
+SP, and `MState.step` has no guard for it.
+
+**LDR (immediate)**, `ldr_imm_gen.xml:378-409` (C6.2.216, p. C6-2305), without the lines
+`380-382`, which build the access descriptor:
+
+```
+var address : bits(64);
+if n == 31 then
+    CheckSPAlignment();
+    address = SP{64}();
+else
+    address = X{64}(n);
+end;
+if !postindex then
+    address = AddressAdd(address, offset, accdesc);
+end;
+let data : bits(datasize) = Mem{datasize}(address, accdesc);
+X{regsize}(t) = ZeroExtend{regsize}(data);
+if wback then
+    if wb_unknown then
+        address = ARBITRARY : bits(64);
+    elsif postindex then
+        address = AddressAdd(address, offset, accdesc);
+    end;
+    if n == 31 then
+        SP{64}() = address;
+    else
+        X{64}(n) = address;
+    end;
+end;
+```
+
+These are the lines of LDRB with `datasize` and `regsize` in the place of 8 and 32
+(`let datasize : integer{} = 8 << scale;` and
+`let regsize : integer{} = if datasize == 64 then 64 else 32;`, `ldr_imm_gen.xml:358-359`),
+so for `.ldr w` both are `w`. The address is as for LDRB, with the offset
+`index.offset op.scale`: for the unsigned offset `imm12` shifted left by 2 or 3, that is
+times 4 or times 8. The read is `loadWidth`: four or eight bytes, lowest byte first, with
+read permission on each; an address that is not a multiple of the size is read as any
+other. **The read comes before the writes** (`ldr_imm_gen.xml:395` before `:396` and
+`:398-409`): if it fails, the outcome is `dataFault`, which carries no state, also for
+`LDR XZR`, which reads and can fault. If it succeeds, the value is written with
+`X{regsize}`: a 32-bit load clears bits 63:32 of the target, and register 31 as the target
+is the zero register. Then, for pre-index and post-index, the base register gets the base
+plus the offset (`writeXSP .w64 rn`), and the PC advances by 4. The memory and the flags
+do not change.
+
+**STR (immediate)**, `str_imm_gen.xml:371-406` (C6.2.415, p. C6-2730), without the lines
+`373-375`, which build the access descriptor:
+
+```
+var address : bits(64);
+if n == 31 then
+    CheckSPAlignment();
+    address = SP{64}();
+else
+    address = X{64}(n);
+end;
+if !postindex then
+    address = AddressAdd(address, offset, accdesc);
+end;
+var data : bits(datasize);
+if rt_unknown then
+    data = ARBITRARY : bits(datasize);
+else
+    data = X{datasize}(t);
+end;
+Mem{datasize}(address, accdesc) = data;
+if wback then
+    if postindex then
+        address = AddressAdd(address, offset, accdesc);
+    end;
+    if n == 31 then
+        SP{64}() = address;
+    else
+        X{64}(n) = address;
+    end;
+end;
+```
+
+The address is as for LDR. The value is `readX w rt`, read from the incoming state with
+`X{datasize}`: register 31 is the zero register, so `STR XZR` stores zeros and not the
+stack pointer, and a 32-bit store takes bits 31:0 of the register. The write is
+`storeWidth`: four or eight bytes, lowest byte first, with write permission on each; read
+permission is not needed, and an address that is not a multiple of the size is written as
+any other. **The write comes before the writeback** (`str_imm_gen.xml:395` before
+`:397-406`): if it fails, the outcome is `dataFault`, which carries no state. If it
+succeeds, the memory is the one with the bytes written; then, for pre-index and post-index,
+the base register gets the base plus the offset; then the PC advances by
+4. No other register and no flag changes. `rt_unknown` is false for every instruction
+`decode` gives.
+
+For LDR and STR too, `CheckSPAlignment()` is not here but in `MState.step`. The order of
+the access and the register writes is not observable in the model: a failed access gives
+`dataFault` whatever the order, and for an instruction that `decode` gives a successful one
+gives the same state.
 
 **The PC.** An instruction that does not branch gets `PC + 4`, added on 64 bits:
 `address_of_next_instruction = address_of_current_instruction +
@@ -752,38 +1127,58 @@ def Instr.exec (instr : Instr) (m : MState) : Outcome :=
   | .nop => .retired ⟨m.core.setPC (m.core.pc + 4), m.memory⟩
   | .loadStoreImm op rt rn index =>
     let base := m.core.readXSP .w64 rn
+    let offset := index.offset op.scale
     let address :=
       match index with
       | .postIndex _ => base
-      | _ => base + index.offset
+      | _ => base + offset
+    let writeback (s : State) : State :=
+      match index with
+      | .unsignedOffset _ => s
+      | _ => s.writeXSP .w64 rn (base + offset)
     match op with
     | .ldrb =>
       match loadByte m.memory address with
       | none => .dataFault
       | some byte =>
-        let loaded := m.core.writeX .w32 rt (byte.setWidth 32)
-        let written :=
-          match index with
-          | .unsignedOffset _ => loaded
-          | _ => loaded.writeXSP .w64 rn (base + index.offset)
-        .retired ⟨written.setPC (m.core.pc + 4), m.memory⟩
+        .retired ⟨(writeback (m.core.writeX .w32 rt (byte.setWidth 32))).setPC (m.core.pc + 4),
+          m.memory⟩
+    | .ldr w =>
+      match loadWidth m.memory address w with
+      | none => .dataFault
+      | some value =>
+        .retired ⟨(writeback (m.core.writeX w rt value)).setPC (m.core.pc + 4), m.memory⟩
+    | .str w =>
+      match storeWidth m.memory address w (m.core.readX w rt) with
+      | none => .dataFault
+      | some memory' => .retired ⟨(writeback m.core).setPC (m.core.pc + 4), memory'⟩
+  | .brk imm16 => .trapped imm16
+  | .addSubImm w op rd rn imm12 shift12 =>
+    let operand1 := m.core.readXSP w rn
+    let operand2 := addSubImmValue w imm12 shift12
+    let result :=
+      match op with
+      | .add => (addWithCarry operand1 operand2 false).1
+    .retired ⟨(m.core.writeXSP w rd result).setPC (m.core.pc + 4), m.memory⟩
 
 /-! ## One step -/
 
 /-- One step of the machine: fetch; decode; `unsupported word` at `lastInstrAddress`;
-`unsupported word` for a load from a misaligned stack pointer; otherwise `exec`.
+`unsupported word` for a load or a store through a misaligned stack pointer; otherwise
+`exec`.
 
 * `fetch` gives `none` (misaligned PC, or the read failed): `fetchFault`.
 * `decode` gives `none`: `unsupported word`.
 * The PC is `lastInstrAddress`: `unsupported word`, for every instruction. There the
   address calculation after the instruction overflows and "the program counter becomes
   UNKNOWN" (Arm ARM D7.2.1, p. D7-7640); the model makes no claim.
-* The instruction calls `CheckSPAlignment()` (`Instr.checksSPAlignment`: a load whose base
-  register is 31) and SP bits `[3:0]` are not `0000`: `unsupported word`. There is "a
-  misaligned SP" (R_RDMXG, Arm ARM D1.4.10.2, p. D1-7259), and whether it faults depends on
-  `SCTLR_EL1.SA0`, whose reset value is UNKNOWN (Arm ARM D24.2.174, p. D24-9716); the model
-  makes no claim. The test comes before the load, as the SP alignment fault (priority 42
-  of R_ZFGJP, Arm ARM D1.4.5.6, p. D1-7236) comes before the Data Abort (priority 45).
+* The instruction calls `CheckSPAlignment()` (`Instr.checksSPAlignment`: a load or a store
+  whose base register is 31) and SP bits `[3:0]` are not `0000`: `unsupported word`. There
+  is "a misaligned SP" (R_RDMXG, Arm ARM D1.4.10.2, p. D1-7259), and whether it faults
+  depends on `SCTLR_EL1.SA0`, whose reset value is UNKNOWN (Arm ARM D24.2.174,
+  p. D24-9716); the model makes no claim. The test comes before the access, as the SP
+  alignment fault (priority 42 of R_ZFGJP, Arm ARM D1.4.5.6, p. D1-7236) comes before the
+  Data Abort (priority 45).
 * Otherwise the outcome of `Instr.exec`.
 
 The order of fetch, decode and execute follows sail-arm's `__FetchInstr`

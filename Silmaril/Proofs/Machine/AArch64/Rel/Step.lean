@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Machine.AArch64.Decode.Thms
 public import Silmaril.Machine.AArch64.Rel.Defs
 public import Silmaril.Machine.AArch64.Step.Thms
 public import Silmaril.Proofs.Machine.AArch64.Rel.Exec
@@ -18,10 +19,10 @@ Proofs about `Step` for `Silmaril.Machine.AArch64.Rel.Thms`.
   `spAligned_iff`, and the case `executes` then uses `exec_eq_of_execRel`.
 * `step_step`: the outcome of `MState.step` is allowed by a rule. By cases on the fetch,
   then on whether the PC is `lastInstrAddress`, then on `decode`, then on whether the
-  instruction is a load from a misaligned stack pointer; the last case uses
+  instruction is a load or a store through a misaligned stack pointer; the last case uses
   `execRel_exec`.
 
-**The rules read backwards.** These seven are proved by cases on the rule. They use no
+**The rules read backwards.** These nine are proved by cases on the rule. They use no
 statement about `MState.step` or `Instr.exec`, and neither agreement theorem.
 
 * `eq_fetchFault_of_fetch_none`, `eq_unsupported_of_decode_none`,
@@ -30,10 +31,18 @@ statement about `MState.step` or `Instr.exec`, and neither agreement theorem.
   rule.
 * `execRel_of_step_retired`: a step that retires executed the instruction that the fetched
   word decodes to.
-* `step_dataFault_inv`: a step that ends in `dataFault` executed an LDRB whose load failed.
+* `step_dataFault_inv`: a step that ends in `dataFault` executed a load or a store whose
+  access failed.
+* `step_trapped_inv`: a step that ends in `trapped imm` executed a BRK with the immediate
+  `imm`.
+* `step_ldr_w32_high`: a step that retires at a 32-bit LDR leaves bits 63:32 of the target
+  zero. This one also uses a statement about `decode`,
+  `decode_loadStoreImm_wellFormed`: a decoded LDR with writeback never has its base as its
+  target, unless that register is 31.
 
-**One more statement about the runner.** `step_eq_dataFault_iff`: when `MState.step` gives
-`dataFault`. It uses both agreement theorems.
+**Two more statements about the runner.** `step_eq_dataFault_iff`: when `MState.step` gives
+`dataFault`. `step_eq_trapped_iff`: when it gives `trapped imm`. They use both agreement
+theorems.
 
 In a case whose rule does not fit the premises, two facts contradict each other: a fetch
 that both fails and gives a word, a word that both decodes and does not, a PC that both is
@@ -173,7 +182,8 @@ theorem execRel_of_fetch_decode {m : MState} {o : Outcome} {word : BitVec 32} {i
 /-- If a step retires and the fetched word decodes to `instr`, then `ExecRel` allows that
 outcome for `instr`. The other four rules end in `fetchFault` or `unsupported`, so only
 the rule `executes` can have given `retired`. That the PC is not `lastInstrAddress`, and
-that the stack pointer is aligned for a load that uses it, are therefore no premises. -/
+that the stack pointer is aligned for a load or a store that uses it, are therefore no
+premises. -/
 theorem execRel_of_step_retired {m next : MState} {word : BitVec 32} {instr : Instr}
     (fetched : fetch m.memory m.core.pc = some word) (decoded : decode word = some instr)
     (h : Step m (.retired next)) : ExecRel instr m (.retired next) := by
@@ -183,20 +193,16 @@ theorem execRel_of_step_retired {m next : MState} {word : BitVec 32} {instr : In
     rw [Option.some.inj decoded']
     exact rule
 
-/-- A step that ends in `dataFault` was made by the rule `executes` on an LDRB whose load
-failed: the other four rules end in `fetchFault` or `unsupported`, and the only rules of
-`ExecRel` that end in `dataFault` are the three `…Fault` rules of LDRB
-(`execRel_dataFault_inv`). So a word was fetched, it decoded to an LDRB, the PC was not
-`lastInstrAddress`, the stack pointer was a multiple of 16 if it was the base, and the load
-at the address of the form failed. -/
+/-- A step that ends in `dataFault` was made by the rule `executes` on a load or a store
+whose access failed: the other four rules end in `fetchFault` or `unsupported`, and the
+only rules of `ExecRel` that end in `dataFault` are the nine `…Fault` rules of LDRB, LDR
+and STR (`execRel_dataFault_inv`). So a word was fetched, it decoded to an LDRB, LDR or
+STR, the PC was not `lastInstrAddress`, the stack pointer was a multiple of 16 if it was
+the base, and the access at the address of the form failed. -/
 theorem step_dataFault_inv {m : MState} (h : Step m .dataFault) :
-    ∃ word rt rn index, fetch m.memory m.core.pc = some word ∧
-      decode word = some (.loadStoreImm .ldrb rt rn index) ∧ m.core.pc ≠ lastInstrAddress ∧
-      (rn = 31#5 → m.core.sp.toNat % 16 = 0) ∧
-      loadByte m.memory
-        (match index with
-          | .postIndex _ => m.core.readXSP .w64 rn
-          | _ => m.core.readXSP .w64 rn + Spec.indexOffset index) = none := by
+    ∃ word op rt rn index, fetch m.memory m.core.pc = some word ∧
+      decode word = some (.loadStoreImm op rt rn index) ∧ m.core.pc ≠ lastInstrAddress ∧
+      (rn = 31#5 → m.core.sp.toNat % 16 = 0) ∧ op.AccessFails m rt rn index := by
   generalize ho : Outcome.dataFault = o at h
   cases h with
   | fetchFails => cases ho
@@ -205,35 +211,80 @@ theorem step_dataFault_inv {m : MState} (h : Step m .dataFault) :
   | spMisaligned => cases ho
   | executes fetched decoded notLast rule spAligned =>
     cases ho
-    obtain ⟨rt, rn, index, rfl, failed⟩ := execRel_dataFault_inv rule
-    exact ⟨_, rt, rn, index, fetched, decoded, notLast,
+    obtain ⟨op, rt, rn, index, rfl, failed⟩ := execRel_dataFault_inv rule
+    exact ⟨_, op, rt, rn, index, fetched, decoded, notLast,
       fun h => spAligned (by simp [Instr.checksSPAlignment, h]), failed⟩
 
-/-! ## One more statement about the runner -/
+/-- A step that ends in `trapped imm` was made by the rule `executes` on a BRK with the
+immediate `imm`: the other four rules end in `fetchFault` or `unsupported`, and the only
+rule of `ExecRel` that ends in `trapped` is `brk` (`execRel_trapped_inv`). So a word was
+fetched, it decoded to `BRK #imm`, and the PC was not `lastInstrAddress`. -/
+theorem step_trapped_inv {m : MState} {imm : BitVec 16} (h : Step m (.trapped imm)) :
+    ∃ word, fetch m.memory m.core.pc = some word ∧ decode word = some (.brk imm) ∧
+      m.core.pc ≠ lastInstrAddress := by
+  generalize ho : Outcome.trapped imm = o at h
+  cases h with
+  | fetchFails => cases ho
+  | decodeRejects => cases ho
+  | lastAddress => cases ho
+  | spMisaligned => cases ho
+  | executes fetched decoded notLast rule spAligned =>
+    cases ho
+    cases execRel_trapped_inv rule
+    exact ⟨_, fetched, decoded, notLast⟩
+
+/-- A step that retires at a 32-bit LDR leaves bits 63:32 of the target register zero,
+whatever the form and the registers are. There is no hypothesis about the registers: for a
+word that `decode` gives, writeback with `rt = rn ≠ 31` does not occur
+(`decode_loadStoreImm_wellFormed`), and in every other case `execRel_ldr_w32_high`
+applies. -/
+theorem step_ldr_w32_high {m next : MState} {word : BitVec 32} {rt rn : Reg}
+    {index : IndexMode} (fetched : fetch m.memory m.core.pc = some word)
+    (decoded : decode word = some (.loadStoreImm (.ldr .w32) rt rn index))
+    (h : Step m (.retired next)) : (next.core.readX .w64 rt).extractLsb' 32 32 = 0#32 := by
+  refine execRel_ldr_w32_high ?_ (execRel_of_step_retired fetched decoded h)
+  cases index with
+  | unsignedOffset imm12 => exact .inl ⟨imm12, rfl⟩
+  | preIndex imm9 | postIndex imm9 =>
+    have ok := decode_loadStoreImm_wellFormed decoded (fun _ => nofun)
+    by_cases same : rt = rn
+    · exact .inr (.inr (same.trans (Decidable.byContradiction fun ne => ok ⟨same.symm, ne⟩)))
+    · exact .inr (.inl same)
+
+/-! ## Two more statements about the runner -/
 
 /-- `MState.step` gives `dataFault` exactly when a word is fetched, it decodes to an LDRB,
-the PC is not `lastInstrAddress`, the stack pointer is a multiple of 16 if it is the base,
-and the load at the address of the form fails. From left to right it is
+LDR or STR, the PC is not `lastInstrAddress`, the stack pointer is a multiple of 16 if it
+is the base, and the access at the address of the form fails. From left to right it is
 `step_dataFault_inv` carried over by `step_step`; from right to left the rule `executes`
-with the `…Fault` rule of the form, carried over by `step_eq_of_step`. -/
+with the `…Fault` rule of the instruction and the form (`execRel_dataFault_iff`), carried
+over by `step_eq_of_step`. -/
 theorem step_eq_dataFault_iff {m : MState} :
     m.step = .dataFault ↔
-      ∃ word rt rn index, fetch m.memory m.core.pc = some word ∧
-        decode word = some (.loadStoreImm .ldrb rt rn index) ∧ m.core.pc ≠ lastInstrAddress ∧
-        (rn = 31#5 → m.core.sp.toNat % 16 = 0) ∧
-        loadByte m.memory
-          (match index with
-            | .postIndex _ => m.core.readXSP .w64 rn
-            | _ => m.core.readXSP .w64 rn + Spec.indexOffset index) = none := by
+      ∃ word op rt rn index, fetch m.memory m.core.pc = some word ∧
+        decode word = some (.loadStoreImm op rt rn index) ∧ m.core.pc ≠ lastInstrAddress ∧
+        (rn = 31#5 → m.core.sp.toNat % 16 = 0) ∧ op.AccessFails m rt rn index := by
   constructor
   · intro h
     exact step_dataFault_inv (h ▸ step_step m)
-  · rintro ⟨word, rt, rn, index, fetched, decoded, notLast, spAligned, failed⟩
-    refine step_eq_of_step (.executes fetched decoded notLast ?_
+  · rintro ⟨word, op, rt, rn, index, fetched, decoded, notLast, spAligned, failed⟩
+    exact step_eq_of_step (.executes fetched decoded notLast
+      (execRel_dataFault_iff.mpr failed)
       fun checks => spAligned (by simpa [Instr.checksSPAlignment] using checks))
-    cases index with
-    | unsignedOffset imm12 => exact .ldrbOffsetFault rt rn imm12 failed
-    | preIndex imm9 => exact .ldrbPreFault rt rn imm9 failed
-    | postIndex imm9 => exact .ldrbPostFault rt rn imm9 failed
+
+/-- `MState.step` gives `trapped imm` exactly when a word is fetched, it decodes to
+`BRK #imm`, and the PC is not `lastInstrAddress`. From left to right it is
+`step_trapped_inv` carried over by `step_step`; from right to left the rule `executes` with
+the rule `brk`, carried over by `step_eq_of_step`. BRK does not call `CheckSPAlignment()`,
+so the premise about the stack pointer holds with no proof. -/
+theorem step_eq_trapped_iff {m : MState} {imm : BitVec 16} :
+    m.step = .trapped imm ↔
+      ∃ word, fetch m.memory m.core.pc = some word ∧ decode word = some (.brk imm) ∧
+        m.core.pc ≠ lastInstrAddress := by
+  constructor
+  · intro h
+    exact step_trapped_inv (h ▸ step_step m)
+  · rintro ⟨word, fetched, decoded, notLast⟩
+    exact step_eq_of_step (.executes fetched decoded notLast (.brk m imm) nofun)
 
 end Silmaril.Proofs.Machine.AArch64.Rel

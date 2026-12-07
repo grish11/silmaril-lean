@@ -29,8 +29,19 @@ by the kernel.
 * `stackMemory`: a third memory, of three regions: three words of code, among them the two
   loads from the stack pointer that `loadMemory` does not hold, four bytes that may be
   executed and not read, and the same stack as `loadMemory`.
-* `lastLdrbMemory`, `lastLdrbSpMemory`, `lastCbzMemory`: three memories of one word each,
-  at the last instruction address: a load, a load from the stack pointer, and a CBZ.
+* `lastLdrbMemory`, `lastLdrbSpMemory`, `lastCbzMemory`, `lastBrkMemory`: four memories of
+  one word each, at the last instruction address: a load, a load from the stack pointer, a
+  CBZ and a BRK. `nearLastBrkMemory`: the same BRK word one instruction before the last
+  instruction address.
+* `storeMemory`: a fourth memory, of seven regions, for the examples of BRK, ADD
+  (immediate), LDR and STR. Code at `0x1000` holds sixteen words: a BRK, three ADD
+  (immediate), and twelve words of LDR and STR (immediate). The data regions differ in
+  their permissions: one may be read and written, one only read, one only executed, one
+  only written; then a stack around `0x7ff0`, and the last eight bytes of the address
+  space, where a load or a store of eight bytes at the last four would pass `2^64`. The
+  examples on it start from `loadCore sp pc`. A store does not change this definition: the
+  memory after a store is written in the examples as the same regions with the stored
+  bytes in front of the image.
 
 The three code words are those of the fixture `sat_add_u32` in
 `tools/aarch64-difftest/fixtures/pinned/words.txt`: `2b010000` (`ADDS W0, W0, W1`),
@@ -287,7 +298,97 @@ def stackImage : Image :=
 image. -/
 abbrev stackMemory : Memory := Image.memory stackRegions stackImage
 
-/-! ## Three memories of one word at the last instruction address -/
+/-! ## A fourth memory: BRK, ADD (immediate), LDR and STR, and regions with one permission
+each -/
+
+/-- Code, data that may be read and written, data that may only be read, bytes that may
+only be executed, bytes that may only be written, a stack, and the last eight bytes of the
+address space.
+
+* `0x1000`, 64 bytes: readable and executable; sixteen words of code.
+* `0x2000`, 16 bytes: readable and writable.
+* `0x2800`, 16 bytes: readable only. A store to it fails.
+* `0x3000`, 8 bytes: executable only. A load from it and a store to it fail.
+* `0x3800`, 16 bytes: writable only. A load from it fails; a store to it succeeds.
+* `0x7fe0`, 32 bytes: readable and writable; a stack, with `0x7ff0` in the middle.
+* `0xFFFFFFFFFFFFFFF8`, 8 bytes: readable and writable; the region ends at `2^64`.
+
+Nothing is mapped anywhere else: not at `0x4000`, `0x2010`, `0x7fd0` or `0x8000`. -/
+def storeRegions : List Region :=
+  [ { base := 0x1000, size := 64,
+      permissions := { read := true, write := false, execute := true } },
+    { base := 0x2000, size := 16,
+      permissions := { read := true, write := true, execute := false } },
+    { base := 0x2800, size := 16,
+      permissions := { read := true, write := false, execute := false } },
+    { base := 0x3000, size := 8,
+      permissions := { read := false, write := false, execute := true } },
+    { base := 0x3800, size := 16,
+      permissions := { read := false, write := true, execute := false } },
+    { base := 0x7fe0, size := 32,
+      permissions := { read := true, write := true, execute := false } },
+    { base := 0xFFFFFFFFFFFFFFF8, size := 8,
+      permissions := { read := true, write := true, execute := false } } ]
+
+/-- The bytes of `storeMemory`.
+
+Code, each word least significant byte first (the words are those of the GNU assembler
+2.44 for the instructions named):
+
+* `0x1000`: `d4207d00`, `BRK #1000`.
+* `0x1004`: `910043e0`, `ADD X0, SP, #16`.
+* `0x1008`: `910043ff`, `ADD SP, SP, #16`.
+* `0x100c`: `f9400001`, `LDR X1, [X0]`.
+* `0x1010`: `b9400001`, `LDR W1, [X0]`.
+* `0x1014`: `f940001f`, `LDR XZR, [X0]`.
+* `0x1018`: `f9000001`, `STR X1, [X0]`.
+* `0x101c`: `b9000001`, `STR W1, [X0]`.
+* `0x1020`: `f900001f`, `STR XZR, [X0]`.
+* `0x1024`: `f81f0ffe`, `STR X30, [SP, #-16]!`.
+* `0x1028`: `f84107fe`, `LDR X30, [SP], #16`.
+* `0x102c`: `f8408401`, `LDR X1, [X0], #8`.
+* `0x1030`: `f9400401`, `LDR X1, [X0, #8]`.
+* `0x1034`: `b9400801`, `LDR W1, [X0, #8]`.
+* `0x1038`: `f90007e1`, `STR X1, [SP, #8]`.
+* `0x103c`: `11000420`, `ADD W0, W1, #1`.
+
+Data, lowest address first:
+
+* `0x2000`: `11 22 33 44 55 66 77 88 99 aa bb cc dd ee ff 00`. Every byte differs, so that
+  a wrong address, a wrong byte count or a wrong byte order gives another value.
+* `0x2800`: `a1 a2 a3 a4 a5 a6 a7 a8 b1 b2 b3 b4 b5 b6 b7 b8`.
+* `0x3000`: `c0 03 5f d6` twice, the word `d65f03c0` (RET).
+* `0x3800`: sixteen bytes `ee`.
+* `0x7fe0`: `e0 e1 … ef`, then from `0x7ff0` on `f0 f1 … ff`: the byte at `0x7fe0 + i` is
+  `e0 + i`.
+* `0xFFFFFFFFFFFFFFF8`: `01 02 03 04 05 06 07 08`. -/
+def storeImage : Image :=
+  [ (0x1000, [0x00, 0x7d, 0x20, 0xd4,  0xe0, 0x43, 0x00, 0x91,
+              0xff, 0x43, 0x00, 0x91,  0x01, 0x00, 0x40, 0xf9,
+              0x01, 0x00, 0x40, 0xb9,  0x1f, 0x00, 0x40, 0xf9,
+              0x01, 0x00, 0x00, 0xf9,  0x01, 0x00, 0x00, 0xb9,
+              0x1f, 0x00, 0x00, 0xf9,  0xfe, 0x0f, 0x1f, 0xf8,
+              0xfe, 0x07, 0x41, 0xf8,  0x01, 0x84, 0x40, 0xf8,
+              0x01, 0x04, 0x40, 0xf9,  0x01, 0x08, 0x40, 0xb9,
+              0xe1, 0x07, 0x00, 0xf9,  0x20, 0x04, 0x00, 0x11]),
+    (0x2000, [0x11, 0x22, 0x33, 0x44,  0x55, 0x66, 0x77, 0x88,
+              0x99, 0xaa, 0xbb, 0xcc,  0xdd, 0xee, 0xff, 0x00]),
+    (0x2800, [0xa1, 0xa2, 0xa3, 0xa4,  0xa5, 0xa6, 0xa7, 0xa8,
+              0xb1, 0xb2, 0xb3, 0xb4,  0xb5, 0xb6, 0xb7, 0xb8]),
+    (0x3000, [0xc0, 0x03, 0x5f, 0xd6,  0xc0, 0x03, 0x5f, 0xd6]),
+    (0x3800, [0xee, 0xee, 0xee, 0xee,  0xee, 0xee, 0xee, 0xee,
+              0xee, 0xee, 0xee, 0xee,  0xee, 0xee, 0xee, 0xee]),
+    (0x7fe0, [0xe0, 0xe1, 0xe2, 0xe3,  0xe4, 0xe5, 0xe6, 0xe7,
+              0xe8, 0xe9, 0xea, 0xeb,  0xec, 0xed, 0xee, 0xef,
+              0xf0, 0xf1, 0xf2, 0xf3,  0xf4, 0xf5, 0xf6, 0xf7,
+              0xf8, 0xf9, 0xfa, 0xfb,  0xfc, 0xfd, 0xfe, 0xff]),
+    (0xFFFFFFFFFFFFFFF8, [0x01, 0x02, 0x03, 0x04,  0x05, 0x06, 0x07, 0x08]) ]
+
+/-- The fourth example memory. It is an `abbrev`, so that the rewriting step sees the
+image. -/
+abbrev storeMemory : Memory := Image.memory storeRegions storeImage
+
+/-! ## Memories of one word at the last instruction address -/
 
 /-- The last four bytes of the address space, readable and executable: the word
 `39400001`, `LDRB W1, [X0]`. Nothing is mapped anywhere else, so a load from any address
@@ -313,5 +414,22 @@ abbrev lastCbzMemory : Memory :=
     [{ base := 0xFFFFFFFFFFFFFFFC, size := 4,
        permissions := { read := true, write := false, execute := true } }]
     [(0xFFFFFFFFFFFFFFFC, [0xff, 0xff, 0xff, 0xb4])]
+
+/-- The last four bytes of the address space, readable and executable: the word
+`d4207d00`, `BRK #1000`. Nothing is mapped anywhere else. -/
+abbrev lastBrkMemory : Memory :=
+  Image.memory
+    [{ base := 0xFFFFFFFFFFFFFFFC, size := 4,
+       permissions := { read := true, write := false, execute := true } }]
+    [(0xFFFFFFFFFFFFFFFC, [0x00, 0x7d, 0x20, 0xd4])]
+
+/-- Four bytes at `0xFFFFFFFFFFFFFFF8`, the instruction address before the last one,
+readable and executable: the same word `d4207d00`, `BRK #1000`. Nothing is mapped anywhere
+else, not the last four bytes either. -/
+abbrev nearLastBrkMemory : Memory :=
+  Image.memory
+    [{ base := 0xFFFFFFFFFFFFFFF8, size := 4,
+       permissions := { read := true, write := false, execute := true } }]
+    [(0xFFFFFFFFFFFFFFF8, [0x00, 0x7d, 0x20, 0xd4])]
 
 end Silmaril.Machine.AArch64.Step.Examples

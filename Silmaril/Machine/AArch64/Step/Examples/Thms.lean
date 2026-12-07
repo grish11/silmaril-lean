@@ -10,8 +10,10 @@ public import Silmaril.Machine.AArch64.Decode.Thms
 Steps of the example machine of `Silmaril.Machine.AArch64.Step.Examples.Defs`, with the
 expected states worked out by hand. They are evidence for `fetch`, `Instr.exec` and
 `MState.step`. The examples from "The second memory" on use `loadMemory` and `loadCore` of
-that module, and the last sections also `stackMemory` and the three memories of one word;
-the others use `memory`.
+that module, and the sections after them also `stackMemory` and three of the memories of
+one word; the examples of BRK, ADD (immediate), LDR and STR use `storeMemory` and `loadCore`,
+and two of BRK the memories `lastBrkMemory` and `nearLastBrkMemory`; the others use
+`memory`.
 
 * **A run of three instructions.** `fetch_1000`, `fetch_1004`, `fetch_1008`: the three
   words. `step_adds`, `step_csinv`, `step_ret`: the three steps of the saturating addition
@@ -71,6 +73,48 @@ the others use `memory`.
   fault, a load from a misaligned stack pointer and a CBZ that would be taken are all
   `unsupported` there. `exec_ldrb_last_address_faults`, `exec_cbz_last_address_taken`: what
   `Instr.exec` gives for the first and the last, which is not the outcome of the step.
+* **The fourth memory.** `storeMemory_wellFormed`; `fetch_store_1000` to
+  `fetch_store_103c`, its sixteen words. `fetch_store_3000`, `step_ret_execute_only`: the
+  RET in the bytes that may be executed and not read is fetched and retires.
+* **BRK.** `step_brk`: the outcome is `trapped` with the immediate. `step_brk_misaligned`:
+  at a misaligned PC inside the BRK word the outcome is `fetchFault`. `fetch_lastBrk`,
+  `step_brk_last_address`: at the last instruction address a BRK is `unsupported`.
+  `fetch_nearLastBrk`, `step_brk_near_last`: one instruction before it, the BRK traps.
+* **ADD (immediate).** `step_add_x0_sp`, `step_add_sp_sp`: the stack pointer as the source,
+  and as the source and the destination. `step_add_sp_sp_misaligned`: a stack pointer that
+  is not a multiple of 16 is not checked. `step_add_w`: the 32-bit form reads bits 31:0,
+  wraps at 32 bits and clears bits 63:32, where a 64-bit ADD would give another value, and
+  the flags stay. `exec_add_shifted`, `exec_add_wsp`: the immediate shifted by 12, and the
+  32-bit form writing a stack pointer above 4 GiB; these two words are not in the code of
+  `storeMemory`, so they are statements about `Instr.exec`.
+* **LDR (immediate).** `step_ldr_x`, `step_ldr_w`: eight and four of the same bytes.
+  `step_ldr_w_unaligned`: an address that is not a multiple of 4 is read as any other.
+  `step_ldr_x_scaled`, `step_ldr_w_scaled`: an offset of 8 bytes is `imm12 = 1` at 64 bits
+  and `imm12 = 2` at 32 bits. `step_ldr_zr_not_readable`: a load into register 31 from
+  bytes that may not be read is a `dataFault`. `step_ldr_x_wraps`, `step_ldr_w_last`: eight
+  bytes that would pass `2^64` are a `dataFault`, and four bytes that end there load.
+  `step_ldr_post_sp`, `step_ldr_post_sp_misaligned`: the stack pointer as the base, read
+  and written back, and `unsupported` when it is misaligned. `step_ldr_post`: post-index
+  from another base. `step_ldr_zr`, `step_ldr_zr_sp_misaligned`: a load into register 31
+  that succeeds changes the PC only, also when the stack pointer is misaligned.
+  `step_ldr_read_only`: a load from bytes that may not be written. `step_ldr_x_unaligned`:
+  a 64-bit load from an address that is not a multiple of 8. `exec_ldr_offset_high`,
+  `exec_ldr_pre_base_unmapped`, `exec_ldr_w_pre_negative`: `imm12` with its top bit set is
+  not signed; pre-index reads at the base plus the offset, not at the base; a 32-bit load
+  with a negative pre-index. These three words are not in the code of `storeMemory`, so
+  they are statements about `Instr.exec`.
+* **STR (immediate).** `step_str_x`, `step_str_w`: eight and four bytes of the same
+  register, with the memory after the step; `load_after_str_x`, `load_after_str_w`: what a
+  load from that memory gives. `step_str_read_only`, `step_str_execute_only`,
+  `step_str_past_end`, `step_str_x_wraps`: stores that fail give `dataFault`.
+  `step_str_write_only`: a store needs no read permission. `step_str_w_unaligned`: an
+  unaligned store is performed. `step_str_zr`: register 31 stores zeros. `step_str_pre_sp`,
+  `step_str_pre_sp_misaligned`: pre-index through the stack pointer, aligned and not.
+  `step_str_pre_sp_misaligned_unmapped`: with a misaligned stack pointer the outcome is
+  `unsupported` also where the store would fail. `exec_str_w_post`: a 32-bit store with
+  post-index, as a statement about `Instr.exec`. `fetch_pushed_1028`,
+  `step_ldr_post_sp_after_store`: a load from the memory after that store reads the stored
+  value back. `step_str_sp_scaled`: a scaled offset from the stack pointer.
 
 The memory `memory` holds no B.cond and no ORR, so the examples for these two are about
 `Instr.exec` on the example states, not about a whole step. Whole steps over these words
@@ -80,12 +124,20 @@ Every fact is checked by the kernel. A fact about the memory is proved by the re
 `Silmaril.Machine.AArch64.Memory.Image.Thms`, `simp only [aarch64_image]` then `decide`. A
 step that faults or is `unsupported` is proved by the general statement for its cause,
 applied to such a fact. A step that retires is rewritten with
-`MState.step_of_fetch_decode` and then holds by `rfl`. A step that loads needs one more
-rewrite, because `rfl` does not evaluate a read of the memory: the equation for LDRB under
-a hypothesis about the load (`Instr.exec_ldrb_offset_of_load` and the others of
-`Silmaril.Machine.AArch64.Step.Thms`), where the hypothesis is a fact about the memory,
-proved by the recipe. An `Outcome` holds a register file, which is a function, so equality
-of outcomes is not decided by `decide`.
+`MState.step_of_fetch_decode` and then holds by `rfl`; so does the step at a BRK, whose
+outcome is `trapped`. A step that loads needs one more rewrite, because `rfl` does not
+evaluate a read of the memory: the equation for LDRB under a hypothesis about the load
+(`Instr.exec_ldrb_offset_of_load` and the others of `Silmaril.Machine.AArch64.Step.Thms`),
+where the hypothesis is a fact about the memory, proved by the recipe. For LDR the equation
+is `Instr.exec_ldr_offset_of_load` or `Instr.exec_ldr_post_of_load`, and the recipe unfolds
+`loadWidth` first. A step that stores is rewritten with `MState.step_of_fetch_decode` and
+then closed by the equation for STR under a hypothesis about the store
+(`Instr.exec_str_offset_of_store`, `Instr.exec_str_pre_of_store`), where the hypothesis is
+`Image.store_memory_eq_some`: the store on an image-backed memory gives the image with the
+stored bytes in front, under a decidable condition on the regions. A store that fails is
+closed by `Instr.exec_str_offset_of_fault`, with the failure proved by the recipe after
+`storeWidth` is unfolded. An `Outcome` holds a register file, which is a function, so
+equality of outcomes is not decided by `decide`.
 
 A fault is only evidence for the cause it names if no other cause is present. So the
 misaligned PC points into mapped, executable code; the PC without execute permission is
@@ -903,5 +955,627 @@ theorem exec_cbz_last_address_taken :
         ⟨loadCore 0x8000#64 0xFFFFFFFFFFFFFFFC#64, lastCbzMemory⟩ =
       .retired ⟨(loadCore 0x8000#64 0xFFFFFFFFFFFFFFFC#64).setPC 0xFFFFFFFFFFFFFFF8#64,
         lastCbzMemory⟩ := rfl
+
+/-! ## The fourth memory -/
+
+/-- Every mapped byte of `storeMemory` has a value, and its regions do not overlap. -/
+theorem storeMemory_wellFormed : storeMemory.WellFormed 4 :=
+  Image.wellFormed_iff.mp (by decide)
+
+/-- `00 7d 20 d4` at `0x1000` of `storeMemory` is `0xd4207d00`, `BRK #1000`. -/
+theorem fetch_store_1000 : fetch storeMemory 0x1000#64 = some 0xd4207d00#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `e0 43 00 91` at `0x1004` is `0x910043e0`, `ADD X0, SP, #16`. -/
+theorem fetch_store_1004 : fetch storeMemory 0x1004#64 = some 0x910043e0#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `ff 43 00 91` at `0x1008` is `0x910043ff`, `ADD SP, SP, #16`. -/
+theorem fetch_store_1008 : fetch storeMemory 0x1008#64 = some 0x910043ff#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `01 00 40 f9` at `0x100c` is `0xf9400001`, `LDR X1, [X0]`. -/
+theorem fetch_store_100c : fetch storeMemory 0x100c#64 = some 0xf9400001#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `01 00 40 b9` at `0x1010` is `0xb9400001`, `LDR W1, [X0]`. -/
+theorem fetch_store_1010 : fetch storeMemory 0x1010#64 = some 0xb9400001#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `1f 00 40 f9` at `0x1014` is `0xf940001f`, `LDR XZR, [X0]`. -/
+theorem fetch_store_1014 : fetch storeMemory 0x1014#64 = some 0xf940001f#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `01 00 00 f9` at `0x1018` is `0xf9000001`, `STR X1, [X0]`. -/
+theorem fetch_store_1018 : fetch storeMemory 0x1018#64 = some 0xf9000001#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `01 00 00 b9` at `0x101c` is `0xb9000001`, `STR W1, [X0]`. -/
+theorem fetch_store_101c : fetch storeMemory 0x101c#64 = some 0xb9000001#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `1f 00 00 f9` at `0x1020` is `0xf900001f`, `STR XZR, [X0]`. -/
+theorem fetch_store_1020 : fetch storeMemory 0x1020#64 = some 0xf900001f#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `fe 0f 1f f8` at `0x1024` is `0xf81f0ffe`, `STR X30, [SP, #-16]!`. -/
+theorem fetch_store_1024 : fetch storeMemory 0x1024#64 = some 0xf81f0ffe#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `fe 07 41 f8` at `0x1028` is `0xf84107fe`, `LDR X30, [SP], #16`. -/
+theorem fetch_store_1028 : fetch storeMemory 0x1028#64 = some 0xf84107fe#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `01 84 40 f8` at `0x102c` is `0xf8408401`, `LDR X1, [X0], #8`. -/
+theorem fetch_store_102c : fetch storeMemory 0x102c#64 = some 0xf8408401#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `01 04 40 f9` at `0x1030` is `0xf9400401`, `LDR X1, [X0, #8]`. -/
+theorem fetch_store_1030 : fetch storeMemory 0x1030#64 = some 0xf9400401#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `01 08 40 b9` at `0x1034` is `0xb9400801`, `LDR W1, [X0, #8]`. -/
+theorem fetch_store_1034 : fetch storeMemory 0x1034#64 = some 0xb9400801#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `e1 07 00 f9` at `0x1038` is `0xf90007e1`, `STR X1, [SP, #8]`. -/
+theorem fetch_store_1038 : fetch storeMemory 0x1038#64 = some 0xf90007e1#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `20 04 00 11` at `0x103c` is `0x11000420`, `ADD W0, W1, #1`. -/
+theorem fetch_store_103c : fetch storeMemory 0x103c#64 = some 0x11000420#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `c0 03 5f d6` at `0x3000`, in the region that may be executed and not read, is
+`0xd65f03c0`, RET. A fetch needs execute permission only. -/
+theorem fetch_store_3000 : fetch storeMemory 0x3000#64 = some 0xd65f03c0#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- A step at `0x3000` of `storeMemory`, where the bytes may be executed and not read: the
+RET there is fetched and retires, with the PC set to X30 = `0xA5A5A5A5_A5A5A51E`. Nothing
+else changes. A load from the same bytes is a `dataFault`. -/
+theorem step_ret_execute_only :
+    (⟨loadCore 0x7ff0#64 0x3000#64, storeMemory⟩ : MState).step =
+      .retired ⟨(loadCore 0x7ff0#64 0x3000#64).setPC 0xA5A5A5A5A5A5A51E#64, storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_3000 decode_d65f03c0 (by decide) nofun]
+  rfl
+
+/-! ## BRK -/
+
+/-- `BRK #1000` at `0x1000`: the outcome is `trapped 1000`. It carries the immediate of the
+word and no state: nothing is said about the PC or a register after it. -/
+theorem step_brk :
+    (⟨loadCore 0x7ff0#64 0x1000#64, storeMemory⟩ : MState).step = .trapped 1000#16 := by
+  rw [MState.step_of_fetch_decode fetch_store_1000 decode_d4207d00 (by decide) nofun]
+  rfl
+
+/-- The PC `0x1002`, inside the BRK word: bits `[1:0]` are `10`, so the outcome is
+`fetchFault`, not `trapped`. The bytes there are mapped and executable; the cause is the
+alignment. -/
+theorem step_brk_misaligned :
+    (⟨loadCore 0x7ff0#64 0x1002#64, storeMemory⟩ : MState).step = .fetchFault :=
+  MState.step_fetchFault_of_misaligned (by decide)
+
+/-- The word at the last instruction address of `lastBrkMemory` is `0xd4207d00`. -/
+theorem fetch_lastBrk :
+    fetch lastBrkMemory 0xFFFFFFFFFFFFFFFC#64 = some 0xd4207d00#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `BRK #1000` at the last instruction address: the outcome is `unsupported` with the
+word, not `trapped 1000`. At that address every fetched word gives `unsupported`. -/
+theorem step_brk_last_address :
+    (⟨loadCore 0x7ff0#64 0xFFFFFFFFFFFFFFFC#64, lastBrkMemory⟩ : MState).step =
+      .unsupported 0xd4207d00#32 :=
+  MState.step_unsupported_of_last_address fetch_lastBrk rfl
+
+/-- The word at `0xFFFFFFFFFFFFFFF8` of `nearLastBrkMemory` is `0xd4207d00`. -/
+theorem fetch_nearLastBrk :
+    fetch nearLastBrkMemory 0xFFFFFFFFFFFFFFF8#64 = some 0xd4207d00#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- The same `BRK #1000` one instruction before the last instruction address, at
+`0xFFFFFFFFFFFFFFF8`: the outcome is `trapped 1000`. The guard is for the one address
+`0xFFFFFFFFFFFFFFFC`. -/
+theorem step_brk_near_last :
+    (⟨loadCore 0x7ff0#64 0xFFFFFFFFFFFFFFF8#64, nearLastBrkMemory⟩ : MState).step =
+      .trapped 1000#16 := by
+  rw [MState.step_of_fetch_decode fetch_nearLastBrk decode_d4207d00 (by decide) nofun]
+  rfl
+
+/-! ## ADD (immediate) -/
+
+/-- `ADD X0, SP, #16` with SP = `0x7ff0`: register 31 as the source is the stack pointer,
+so X0 = `0x7ff0 + 16 = 0x8000`. With 31 as the zero register X0 would be 16. The PC moves
+from `0x1004` to `0x1008`; nothing else changes. -/
+theorem step_add_x0_sp :
+    (⟨loadCore 0x7ff0#64 0x1004#64, storeMemory⟩ : MState).step =
+      .retired ⟨((loadCore 0x7ff0#64 0x1004#64).writeX .w64 0 0x8000#64).setPC 0x1008#64,
+        storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1004 decode_910043e0 (by decide) nofun]
+  rfl
+
+/-- `ADD SP, SP, #16` with SP = `0x7ff0`: register 31 as the destination is the stack
+pointer too, so SP = `0x8000`, and no X register changes. The PC moves from `0x1008` to
+`0x100c`. -/
+theorem step_add_sp_sp :
+    (⟨loadCore 0x7ff0#64 0x1008#64, storeMemory⟩ : MState).step =
+      .retired ⟨((loadCore 0x7ff0#64 0x1008#64).writeSP .w64 0x8000#64).setPC 0x100c#64,
+        storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1008 decode_910043ff (by decide) nofun]
+  rfl
+
+/-- The same `ADD SP, SP, #16` with SP = `0x7ff8`, which is not a multiple of 16: the step
+retires with SP = `0x7ff8 + 16 = 0x8008`. ADD (immediate) has no `CheckSPAlignment()`, so
+there is no guard for it; a load from that stack pointer would be `unsupported`. -/
+theorem step_add_sp_sp_misaligned :
+    (⟨loadCore 0x7ff8#64 0x1008#64, storeMemory⟩ : MState).step =
+      .retired ⟨((loadCore 0x7ff8#64 0x1008#64).writeSP .w64 0x8008#64).setPC 0x100c#64,
+        storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1008 decode_910043ff (by decide) nofun]
+  rfl
+
+/-- `ADD W0, W1, #1` with X1 = `0x00000001_FFFFFFFF`: the 32-bit form reads bits 31:0 of
+X1, `0xFFFFFFFF`; the sum `0xFFFFFFFF + 1` wraps to 0 at 32 bits, and bits 63:32 of X0
+become zero, so X0 = 0. A 64-bit ADD would give `0x00000002_00000000`. The flags stay
+N=1 Z=0 C=1 V=0; ADDS would give N=0 Z=1 C=1 V=0. The PC moves from `0x103c` to
+`0x1040`. -/
+theorem step_add_w :
+    (⟨(loadCore 0x7ff0#64 0x103c#64).writeX .w64 1 0x00000001FFFFFFFF#64, storeMemory⟩ :
+        MState).step =
+      .retired ⟨(((loadCore 0x7ff0#64 0x103c#64).writeX .w64 1 0x00000001FFFFFFFF#64).writeX
+        .w64 0 0x0#64).setPC 0x1040#64, storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_103c decode_11000420 (by decide) nofun]
+  rfl
+
+/-- `ADD X0, X0, #1, LSL #12`, the word `91400400`, executed in a state with X0 =
+`0xA5A5A5A5_A5A5A500`: `imm12 = 1` with the shift, so 4096 = `0x1000` is added and X0 =
+`0xA5A5A5A5_A5A5B500`. The word is not in the code of `storeMemory`, so this is
+`Instr.exec` on the decoded instruction, not a whole step. -/
+theorem exec_add_shifted :
+    (Instr.addSubImm .w64 .add 0 0 1#12 true).exec ⟨loadCore 0x7ff0#64 0x1000#64, storeMemory⟩ =
+      .retired ⟨((loadCore 0x7ff0#64 0x1000#64).writeX .w64 0 0xA5A5A5A5A5A5B500#64).setPC
+        0x1004#64, storeMemory⟩ := rfl
+
+/-- `ADD WSP, WSP, #1`, the word `110007ff`, executed with SP = `0x00000001_00007ff0`, a
+value above 4 GiB: the 32-bit form reads bits 31:0 of SP, `0x00007ff0`, adds 1, and writes
+SP with the result zero-extended. SP = `0x00000000_00007ff1`: its upper half becomes zero.
+No X register changes. `Instr.exec` on the decoded instruction, not a whole step. -/
+theorem exec_add_wsp :
+    (Instr.addSubImm .w32 .add 31 31 1#12 false).exec
+        ⟨loadCore 0x0000000100007ff0#64 0x1000#64, storeMemory⟩ =
+      .retired ⟨((loadCore 0x0000000100007ff0#64 0x1000#64).writeSP .w64 0x7ff1#64).setPC
+        0x1004#64, storeMemory⟩ := rfl
+
+/-! ## LDR (immediate)
+
+The four or eight bytes are read lowest byte first. The value in each `…_of_load` rewrite
+is given at the data size (`#64` or `#32`), and the fact about the memory is proved by the
+recipe after `loadWidth` is unfolded. -/
+
+/-- `LDR X1, [X0]` with X0 = `0x2000`: the eight bytes `11 22 33 44 55 66 77 88` at `0x2000`,
+lowest byte first, are the value `0x88776655_44332211`. X1 gets it, and the PC moves from
+`0x100c` to `0x1010`. Nothing else changes. -/
+theorem step_ldr_x :
+    (⟨(loadCore 0x7ff0#64 0x100c#64).writeX .w64 0 0x2000#64, storeMemory⟩ : MState).step =
+      .retired ⟨(((loadCore 0x7ff0#64 0x100c#64).writeX .w64 0 0x2000#64).writeX .w64 1
+        0x8877665544332211#64).setPC 0x1010#64,
+        storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_100c decode_f9400001 (by decide) nofun,
+    Instr.exec_ldr_offset_of_load (value := 0x8877665544332211#64) _
+      (by simp only [loadWidth, aarch64_image]; decide)]; rfl
+
+/-- `LDR W1, [X0]` with X0 = `0x2000`: four bytes, `11 22 33 44`, the value `0x44332211`. X1
+held `0xA5A5A5A5_A5A5A501`; bits 63:32 become zero, so X1 = `0x00000000_44332211`. The PC
+moves from `0x1010` to `0x1014`. -/
+theorem step_ldr_w :
+    (⟨(loadCore 0x7ff0#64 0x1010#64).writeX .w64 0 0x2000#64, storeMemory⟩ : MState).step =
+      .retired ⟨(((loadCore 0x7ff0#64 0x1010#64).writeX .w64 0 0x2000#64).writeX .w64 1
+        0x0000000044332211#64).setPC 0x1014#64,
+        storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1010 decode_b9400001 (by decide) nofun,
+    Instr.exec_ldr_offset_of_load (value := 0x44332211#32) _
+      (by simp only [loadWidth, aarch64_image]; decide)]; rfl
+
+/-- `LDR W1, [X0]` with X0 = `0x2001`, an address that is not a multiple of 4: the access is
+performed. The four bytes `22 33 44 55` at `0x2001` give X1 = `0x00000000_55443322`. There
+is no alignment fault: the model assumes `SCTLR_EL1.A = 0`. -/
+theorem step_ldr_w_unaligned :
+    (⟨(loadCore 0x7ff0#64 0x1010#64).writeX .w64 0 0x2001#64, storeMemory⟩ : MState).step =
+      .retired ⟨(((loadCore 0x7ff0#64 0x1010#64).writeX .w64 0 0x2001#64).writeX .w64 1
+        0x0000000055443322#64).setPC 0x1014#64,
+        storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1010 decode_b9400001 (by decide) nofun,
+    Instr.exec_ldr_offset_of_load (value := 0x55443322#32) _
+      (by simp only [loadWidth, aarch64_image]; decide)]; rfl
+
+/-- `LDR X1, [X0, #8]` with X0 = `0x2000`: `imm12 = 1`, scaled by the eight bytes of the
+access, so the address is `0x2008`. The bytes `99 aa bb cc dd ee ff 00` there give X1 =
+`0x00ffeedd_ccbbaa99`. With the offset not scaled the load would be at `0x2001`. -/
+theorem step_ldr_x_scaled :
+    (⟨(loadCore 0x7ff0#64 0x1030#64).writeX .w64 0 0x2000#64, storeMemory⟩ : MState).step =
+      .retired ⟨(((loadCore 0x7ff0#64 0x1030#64).writeX .w64 0 0x2000#64).writeX .w64 1
+        0x00ffeeddccbbaa99#64).setPC 0x1034#64,
+        storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1030 decode_f9400401 (by decide) nofun,
+    Instr.exec_ldr_offset_of_load (value := 0x00ffeeddccbbaa99#64) _
+      (by simp only [loadWidth, aarch64_image]; decide)]; rfl
+
+/-- `LDR W1, [X0, #8]` with X0 = `0x2000`: `imm12 = 2`, scaled by the four bytes of the access,
+so the address is `0x2008` again. The bytes `99 aa bb cc` give X1 = `0x00000000_ccbbaa99`. -/
+theorem step_ldr_w_scaled :
+    (⟨(loadCore 0x7ff0#64 0x1034#64).writeX .w64 0 0x2000#64, storeMemory⟩ : MState).step =
+      .retired ⟨(((loadCore 0x7ff0#64 0x1034#64).writeX .w64 0 0x2000#64).writeX .w64 1
+        0x00000000ccbbaa99#64).setPC 0x1038#64,
+        storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1034 decode_b9400801 (by decide) nofun,
+    Instr.exec_ldr_offset_of_load (value := 0xccbbaa99#32) _
+      (by simp only [loadWidth, aarch64_image]; decide)]; rfl
+
+/-- `LDR XZR, [X0]` with X0 = `0x3800`, bytes that may be written and not read: the outcome is
+`dataFault`, although the value would be discarded. The load into the zero register still
+reads. -/
+theorem step_ldr_zr_not_readable :
+    (⟨(loadCore 0x7ff0#64 0x1014#64).writeX .w64 0 0x3800#64, storeMemory⟩ : MState).step =
+      .dataFault := by
+  rw [MState.step_of_fetch_decode fetch_store_1014 decode_f940001f (by decide) nofun]
+  exact Instr.exec_ldr_offset_of_fault _ (by simp only [loadWidth, aarch64_image]; decide)
+
+/-- `LDR X1, [X0]` with X0 = `0xFFFFFFFF_FFFFFFFC`: the eight bytes would pass `2^64`. The
+first four are mapped and readable; the other four do not exist. The outcome is
+`dataFault`. -/
+theorem step_ldr_x_wraps :
+    (⟨(loadCore 0x7ff0#64 0x100c#64).writeX .w64 0 0xFFFFFFFFFFFFFFFC#64, storeMemory⟩ :
+        MState).step =
+      .dataFault := by
+  rw [MState.step_of_fetch_decode fetch_store_100c decode_f9400001 (by decide) nofun]
+  exact Instr.exec_ldr_offset_of_fault _ (by simp only [loadWidth, aarch64_image]; decide)
+
+/-- `LDR W1, [X0]` at the same address `0xFFFFFFFF_FFFFFFFC`: the four bytes `05 06 07 08` end
+exactly at `2^64` and load. X1 = `0x00000000_08070605`. -/
+theorem step_ldr_w_last :
+    (⟨(loadCore 0x7ff0#64 0x1010#64).writeX .w64 0 0xFFFFFFFFFFFFFFFC#64, storeMemory⟩ :
+        MState).step =
+      .retired ⟨(((loadCore 0x7ff0#64 0x1010#64).writeX .w64 0 0xFFFFFFFFFFFFFFFC#64).writeX .w64 1
+        0x0000000008070605#64).setPC 0x1014#64,
+        storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1010 decode_b9400001 (by decide) nofun,
+    Instr.exec_ldr_offset_of_load (value := 0x08070605#32) _
+      (by simp only [loadWidth, aarch64_image]; decide)]; rfl
+
+/-- `LDR X30, [SP], #16` with SP = `0x7ff0`, a multiple of 16: post-index reads at the stack
+pointer itself, the bytes `f0 f1 … f7`, so X30 = `0xf7f6f5f4_f3f2f1f0`; then SP becomes
+`0x7ff0 + 16 = 0x8000`. The PC moves from `0x1028` to `0x102c`. -/
+theorem step_ldr_post_sp :
+    (⟨loadCore 0x7ff0#64 0x1028#64, storeMemory⟩ : MState).step =
+      .retired ⟨(((loadCore 0x7ff0#64 0x1028#64).writeX .w64 30 0xf7f6f5f4f3f2f1f0#64).writeSP .w64
+        0x8000#64).setPC 0x102c#64,
+        storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1028 decode_f84107fe (by decide) (by decide),
+    Instr.exec_ldr_post_of_load (value := 0xf7f6f5f4f3f2f1f0#64) _
+      (by simp only [loadWidth, aarch64_image]; decide)]; rfl
+
+/-- The same `LDR X30, [SP], #16` with SP = `0x7ff8`, not a multiple of 16: the outcome is
+`unsupported` with the word. The bytes at `0x7ff8` are mapped and readable; the cause is
+the stack pointer. -/
+theorem step_ldr_post_sp_misaligned :
+    (⟨loadCore 0x7ff8#64 0x1028#64, storeMemory⟩ : MState).step =
+      .unsupported 0xf84107fe#32 :=
+  MState.step_unsupported_of_sp_misaligned fetch_store_1028 decode_f84107fe rfl (by decide)
+
+/-- `LDR X1, [X0], #8` with X0 = `0x2000`: post-index reads at `0x2000`, so X1 =
+`0x88776655_44332211`; then X0 becomes `0x2008`. The offset 8 is `imm9` in bytes; it is not
+scaled. -/
+theorem step_ldr_post :
+    (⟨(loadCore 0x7ff0#64 0x102c#64).writeX .w64 0 0x2000#64, storeMemory⟩ : MState).step =
+      .retired ⟨((((loadCore 0x7ff0#64 0x102c#64).writeX .w64 0 0x2000#64).writeX .w64 1
+        0x8877665544332211#64).writeX .w64 0 0x2008#64).setPC 0x1030#64,
+        storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_102c decode_f8408401 (by decide) nofun,
+    Instr.exec_ldr_post_of_load (value := 0x8877665544332211#64) _
+      (by simp only [loadWidth, aarch64_image]; decide)]; rfl
+
+/-- `LDR XZR, [X0]` with X0 = `0x2000`, bytes that may be read: the load succeeds, the
+value goes to the zero register, and the step retires with only the PC changed, from
+`0x1014` to `0x1018`. -/
+theorem step_ldr_zr :
+    (⟨(loadCore 0x7ff0#64 0x1014#64).writeX .w64 0 0x2000#64, storeMemory⟩ : MState).step =
+      .retired ⟨((loadCore 0x7ff0#64 0x1014#64).writeX .w64 0 0x2000#64).setPC 0x1018#64,
+        storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1014 decode_f940001f (by decide) nofun,
+    Instr.exec_ldr_offset_of_load (value := 0x8877665544332211#64) _
+      (by simp only [loadWidth, aarch64_image]; decide)]; rfl
+
+/-- The same `LDR XZR, [X0]` with SP = `0x7ff8`, not a multiple of 16: the step still
+retires. The guard for the stack pointer looks at the base register, which is X0 here;
+register 31 as the target is the zero register. -/
+theorem step_ldr_zr_sp_misaligned :
+    (⟨(loadCore 0x7ff8#64 0x1014#64).writeX .w64 0 0x2000#64, storeMemory⟩ : MState).step =
+      .retired ⟨((loadCore 0x7ff8#64 0x1014#64).writeX .w64 0 0x2000#64).setPC 0x1018#64,
+        storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1014 decode_f940001f (by decide) nofun,
+    Instr.exec_ldr_offset_of_load (value := 0x8877665544332211#64) _
+      (by simp only [loadWidth, aarch64_image]; decide)]; rfl
+
+/-- `LDR X1, [X0]` with X0 = `0x2800`, the region that may be read and not written: the
+load succeeds. The bytes `a1 a2 a3 a4 a5 a6 a7 a8` give X1 = `0xa8a7a6a5_a4a3a2a1`. -/
+theorem step_ldr_read_only :
+    (⟨(loadCore 0x7ff0#64 0x100c#64).writeX .w64 0 0x2800#64, storeMemory⟩ : MState).step =
+      .retired ⟨(((loadCore 0x7ff0#64 0x100c#64).writeX .w64 0 0x2800#64).writeX .w64 1
+        0xa8a7a6a5a4a3a2a1#64).setPC 0x1010#64, storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_100c decode_f9400001 (by decide) nofun,
+    Instr.exec_ldr_offset_of_load (value := 0xa8a7a6a5a4a3a2a1#64) _
+      (by simp only [loadWidth, aarch64_image]; decide)]; rfl
+
+/-- `LDR X1, [X0]` with X0 = `0x2001`, an address that is not a multiple of 8: the access
+is performed. The eight bytes `22 33 44 55 66 77 88 99` at `0x2001` give X1 =
+`0x99887766_55443322`. -/
+theorem step_ldr_x_unaligned :
+    (⟨(loadCore 0x7ff0#64 0x100c#64).writeX .w64 0 0x2001#64, storeMemory⟩ : MState).step =
+      .retired ⟨(((loadCore 0x7ff0#64 0x100c#64).writeX .w64 0 0x2001#64).writeX .w64 1
+        0x9988776655443322#64).setPC 0x1010#64, storeMemory⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_100c decode_f9400001 (by decide) nofun,
+    Instr.exec_ldr_offset_of_load (value := 0x9988776655443322#64) _
+      (by simp only [loadWidth, aarch64_image]; decide)]; rfl
+
+/-- `LDR X1, [X0, #16384]`, the word `f9600001`, executed with X0 = `0xFFFFFFFF_FFFFE000`:
+`imm12 = 0x800` has its top bit set and is not signed, so the offset is
+`8 × 2048 = 0x4000`, and the sum wraps to the address `0x2000`. X1 = `0x88776655_44332211`.
+With `imm12` sign-extended the offset would be `-0x4000` and the address would lie in no
+region. The word is not in the code of `storeMemory`, so this is `Instr.exec` on the
+decoded instruction, not a whole step. -/
+theorem exec_ldr_offset_high :
+    (Instr.loadStoreImm (.ldr .w64) 1 0 (.unsignedOffset 0x800#12)).exec
+        ⟨(loadCore 0x7ff0#64 0x1000#64).writeX .w64 0 0xFFFFFFFFFFFFE000#64, storeMemory⟩ =
+      .retired ⟨(((loadCore 0x7ff0#64 0x1000#64).writeX .w64 0 0xFFFFFFFFFFFFE000#64).writeX
+        .w64 1 0x8877665544332211#64).setPC 0x1004#64, storeMemory⟩ := by
+  rw [Instr.exec_ldr_offset_of_load (value := 0x8877665544332211#64) _
+    (by simp only [loadWidth, aarch64_image]; decide)]
+  rfl
+
+/-- `LDR X1, [X0, #8]!`, the word `f8408c01`, executed with X0 = `0x1ff8`: pre-index reads
+at the base plus the offset, `0x2000`, not at the base. The base `0x1ff8` lies in no region
+of `storeMemory` (the code ends at `0x1040` and the data begins at `0x2000`), so a load at
+the base would fault. X1 = `0x88776655_44332211`, and X0 becomes `0x2000`. `Instr.exec` on
+the decoded instruction, not a whole step. -/
+theorem exec_ldr_pre_base_unmapped :
+    (Instr.loadStoreImm (.ldr .w64) 1 0 (.preIndex 8#9)).exec
+        ⟨(loadCore 0x7ff0#64 0x1000#64).writeX .w64 0 0x1ff8#64, storeMemory⟩ =
+      .retired ⟨((((loadCore 0x7ff0#64 0x1000#64).writeX .w64 0 0x1ff8#64).writeX .w64 1
+        0x8877665544332211#64).writeX .w64 0 0x2000#64).setPC 0x1004#64, storeMemory⟩ := by
+  rw [Instr.exec_ldr_pre_of_load (value := 0x8877665544332211#64) _
+    (by simp only [loadWidth, aarch64_image]; decide)]
+  rfl
+
+/-- `LDR W2, [X1, #-4]!`, the word `b85fcc22`, executed with X1 = `0x2008`: `imm9 = 0x1FC`
+is `-4`, so the four bytes `55 66 77 88` at `0x2004` are read. X2 = `0x00000000_88776655`,
+and X1 becomes `0x2004`. `Instr.exec` on the decoded instruction, not a whole step. -/
+theorem exec_ldr_w_pre_negative :
+    (Instr.loadStoreImm (.ldr .w32) 2 1 (.preIndex 0x1fc#9)).exec
+        ⟨(loadCore 0x7ff0#64 0x1000#64).writeX .w64 1 0x2008#64, storeMemory⟩ =
+      .retired ⟨((((loadCore 0x7ff0#64 0x1000#64).writeX .w64 1 0x2008#64).writeX .w64 2
+        0x0000000088776655#64).writeX .w64 1 0x2004#64).setPC 0x1004#64, storeMemory⟩ := by
+  rw [Instr.exec_ldr_pre_of_load (value := 0x88776655#32) _
+    (by simp only [loadWidth, aarch64_image]; decide)]
+  rfl
+
+/-! ## STR (immediate)
+
+The memory after a store is written as the image with the stored bytes in front:
+`Image.memory storeRegions ((address, bytes) :: storeImage)`. A lookup in an image takes the
+first entry that holds the address, so these are the regions of `storeMemory` with the new
+bytes at `address` and every other byte as before. That `store` gives this memory is
+`Image.store_memory_eq_some` of `Silmaril.Machine.AArch64.Memory.Image.Thms`. -/
+
+/-- `STR X1, [X0]` with X0 = `0x2000` and X1 = `0x11223344_55667788`: the eight bytes of X1,
+lowest byte first, `88 77 66 55 44 33 22 11`, are written at `0x2000`. The memory after the
+step is the image with these bytes in front, so every other byte is as before. In the
+registers only the PC changes, from `0x1018` to `0x101c`. -/
+theorem step_str_x :
+    (⟨((loadCore 0x7ff0#64 0x1018#64).writeX .w64 0 0x2000#64).writeX .w64 1
+        0x1122334455667788#64, storeMemory⟩ : MState).step =
+      .retired ⟨(((loadCore 0x7ff0#64 0x1018#64).writeX .w64 0 0x2000#64).writeX .w64 1
+        0x1122334455667788#64).setPC 0x101c#64,
+        Image.memory storeRegions
+          ((0x2000, [0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]) :: storeImage)⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1018 decode_f9000001 (by decide) nofun]
+  exact Instr.exec_str_offset_of_store _ (Image.store_memory_eq_some (by decide))
+
+/-- After that store, a load of the eight bytes at `0x2000` gives the value that was
+stored, `0x11223344_55667788`, and the eight bytes after them are as before: a load at
+`0x2008` still gives `0x00ffeedd_ccbbaa99`. -/
+theorem load_after_str_x :
+    load (Image.memory storeRegions
+        ((0x2000, [0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]) :: storeImage))
+        0x2000#64 8 = some 0x1122334455667788#64 ∧
+      load (Image.memory storeRegions
+        ((0x2000, [0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]) :: storeImage))
+        0x2008#64 8 = some 0x00ffeeddccbbaa99#64 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `STR X1, [X0]` with X0 = `0x2800`, the region that may be read and not written: the outcome
+is `dataFault`. It has no state, so there is no memory after it. -/
+theorem step_str_read_only :
+    (⟨(loadCore 0x7ff0#64 0x1018#64).writeX .w64 0 0x2800#64, storeMemory⟩ : MState).step =
+      .dataFault := by
+  rw [MState.step_of_fetch_decode fetch_store_1018 decode_f9000001 (by decide) nofun]
+  exact Instr.exec_str_offset_of_fault _ (by simp only [storeWidth, aarch64_image]; decide)
+
+/-- `STR X1, [X0]` with X0 = `0x3000`, the bytes that may only be executed: `dataFault`. -/
+theorem step_str_execute_only :
+    (⟨(loadCore 0x7ff0#64 0x1018#64).writeX .w64 0 0x3000#64, storeMemory⟩ : MState).step =
+      .dataFault := by
+  rw [MState.step_of_fetch_decode fetch_store_1018 decode_f9000001 (by decide) nofun]
+  exact Instr.exec_str_offset_of_fault _ (by simp only [storeWidth, aarch64_image]; decide)
+
+/-- `STR X1, [X0]` with X0 = `0x200c`: the eight bytes run past the end of the region at
+`0x2010`. The first four may be written, the other four lie in no region. The outcome is
+`dataFault`, and the first four are not written either: a store is all-or-nothing. -/
+theorem step_str_past_end :
+    (⟨(loadCore 0x7ff0#64 0x1018#64).writeX .w64 0 0x200c#64, storeMemory⟩ : MState).step =
+      .dataFault := by
+  rw [MState.step_of_fetch_decode fetch_store_1018 decode_f9000001 (by decide) nofun]
+  exact Instr.exec_str_offset_of_fault _ (by simp only [storeWidth, aarch64_image]; decide)
+
+/-- `STR X1, [X0]` with X0 = `0xFFFFFFFF_FFFFFFFC`: the eight bytes would pass `2^64`. The
+outcome is `dataFault`. -/
+theorem step_str_x_wraps :
+    (⟨(loadCore 0x7ff0#64 0x1018#64).writeX .w64 0 0xFFFFFFFFFFFFFFFC#64, storeMemory⟩ :
+        MState).step =
+      .dataFault := by
+  rw [MState.step_of_fetch_decode fetch_store_1018 decode_f9000001 (by decide) nofun]
+  exact Instr.exec_str_offset_of_fault _ (by simp only [storeWidth, aarch64_image]; decide)
+
+/-- `STR X1, [X0]` with X0 = `0x3800`, bytes that may be written and not read: the store
+succeeds. X1 is `0xA5A5A5A5_A5A5A501`, so the bytes `01 a5 a5 a5 a5 a5 a5 a5` are written.
+A store needs write permission only. -/
+theorem step_str_write_only :
+    (⟨(loadCore 0x7ff0#64 0x1018#64).writeX .w64 0 0x3800#64, storeMemory⟩ : MState).step =
+      .retired ⟨((loadCore 0x7ff0#64 0x1018#64).writeX .w64 0 0x3800#64).setPC 0x101c#64,
+        Image.memory storeRegions
+          ((0x3800, [0x01, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5]) :: storeImage)⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1018 decode_f9000001 (by decide) nofun]
+  exact Instr.exec_str_offset_of_store _ (Image.store_memory_eq_some (by decide))
+
+/-- `STR W1, [X0]` with X0 = `0x2000` and X1 = `0x11223344_55667788`: four bytes, those of bits
+31:0 of X1, `88 77 66 55`, are written at `0x2000`. The four bytes after them are not
+written. The PC moves from `0x101c` to `0x1020`. -/
+theorem step_str_w :
+    (⟨((loadCore 0x7ff0#64 0x101c#64).writeX .w64 0 0x2000#64).writeX .w64 1
+        0x1122334455667788#64, storeMemory⟩ : MState).step =
+      .retired ⟨(((loadCore 0x7ff0#64 0x101c#64).writeX .w64 0 0x2000#64).writeX .w64 1
+        0x1122334455667788#64).setPC 0x1020#64,
+        Image.memory storeRegions
+          ((0x2000, [0x88, 0x77, 0x66, 0x55]) :: storeImage)⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_101c decode_b9000001 (by decide) nofun]
+  exact Instr.exec_str_offset_of_store _ (Image.store_memory_eq_some (by decide))
+
+/-- After the 32-bit store the four bytes after it are the old ones: the eight bytes at
+`0x2000` are `88 77 66 55 55 66 77 88`, the value `0x88776655_55667788`. A store of eight
+bytes would have left `0x11223344_55667788` there. -/
+theorem load_after_str_w :
+    load (Image.memory storeRegions ((0x2000, [0x88, 0x77, 0x66, 0x55]) :: storeImage))
+      0x2000#64 8 = some 0x8877665555667788#64 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `STR W1, [X0]` with X0 = `0x2001`, an address that is not a multiple of 4: the store is
+performed, and the bytes `88 77 66 55` are written at `0x2001`. -/
+theorem step_str_w_unaligned :
+    (⟨((loadCore 0x7ff0#64 0x101c#64).writeX .w64 0 0x2001#64).writeX .w64 1
+        0x1122334455667788#64, storeMemory⟩ : MState).step =
+      .retired ⟨(((loadCore 0x7ff0#64 0x101c#64).writeX .w64 0 0x2001#64).writeX .w64 1
+        0x1122334455667788#64).setPC 0x1020#64,
+        Image.memory storeRegions
+          ((0x2001, [0x88, 0x77, 0x66, 0x55]) :: storeImage)⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_101c decode_b9000001 (by decide) nofun]
+  exact Instr.exec_str_offset_of_store _ (Image.store_memory_eq_some (by decide))
+
+/-- `STR XZR, [X0]` with X0 = `0x2000`: eight zero bytes are written. Register 31 as the
+register that is stored is the zero register, not the stack pointer `0x7ff0`. -/
+theorem step_str_zr :
+    (⟨(loadCore 0x7ff0#64 0x1020#64).writeX .w64 0 0x2000#64, storeMemory⟩ : MState).step =
+      .retired ⟨((loadCore 0x7ff0#64 0x1020#64).writeX .w64 0 0x2000#64).setPC 0x1024#64,
+        Image.memory storeRegions
+          ((0x2000, [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]) :: storeImage)⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1020 decode_f900001f (by decide) nofun]
+  exact Instr.exec_str_offset_of_store _ (Image.store_memory_eq_some (by decide))
+
+/-- `STR X30, [SP, #-16]!` with SP = `0x7ff0`, a multiple of 16, and X30 =
+`0xA5A5A5A5_A5A5A51E`: pre-index writes at `0x7ff0 - 16 = 0x7fe0` the bytes
+`1e a5 a5 a5 a5 a5 a5 a5`, and SP becomes `0x7fe0`. The PC moves from `0x1024` to `0x1028`.
+-/
+theorem step_str_pre_sp :
+    (⟨loadCore 0x7ff0#64 0x1024#64, storeMemory⟩ : MState).step =
+      .retired ⟨((loadCore 0x7ff0#64 0x1024#64).writeSP .w64 0x7fe0#64).setPC 0x1028#64,
+        Image.memory storeRegions
+          ((0x7fe0, [0x1e, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5]) :: storeImage)⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1024 decode_f81f0ffe (by decide) (by decide)]
+  exact Instr.exec_str_pre_of_store _ (Image.store_memory_eq_some (by decide))
+
+/-- The same `STR X30, [SP, #-16]!` with SP = `0x7ff8`, not a multiple of 16: the outcome is
+`unsupported` with the word, which carries no state. The guard is the same for a store as
+for a load. -/
+theorem step_str_pre_sp_misaligned :
+    (⟨loadCore 0x7ff8#64 0x1024#64, storeMemory⟩ : MState).step =
+      .unsupported 0xf81f0ffe#32 :=
+  MState.step_unsupported_of_sp_misaligned fetch_store_1024 decode_f81f0ffe rfl (by decide)
+
+/-- `STR X30, [SP, #-16]!` with SP = `0x7fe8`, not a multiple of 16: the outcome is
+`unsupported` with the word, not `dataFault`, although the address `0x7fe8 - 16 = 0x7fd8`
+lies in no region and the store would fail. The guard for the stack pointer comes before
+the access. -/
+theorem step_str_pre_sp_misaligned_unmapped :
+    (⟨loadCore 0x7fe8#64 0x1024#64, storeMemory⟩ : MState).step =
+      .unsupported 0xf81f0ffe#32 :=
+  MState.step_unsupported_of_sp_misaligned fetch_store_1024 decode_f81f0ffe rfl (by decide)
+
+/-- `STR W2, [X1], #-4`, the word `b81fc422`, executed with X1 = `0x2004` and X2 =
+`0xA5A5A5A5_A5A5A502`: post-index writes the four bytes `02 a5 a5 a5` at the base itself,
+`0x2004`, and X1 then becomes `0x2004 - 4 = 0x2000`. `Instr.exec` on the decoded
+instruction, not a whole step. -/
+theorem exec_str_w_post :
+    (Instr.loadStoreImm (.str .w32) 2 1 (.postIndex 0x1fc#9)).exec
+        ⟨(loadCore 0x7ff0#64 0x1000#64).writeX .w64 1 0x2004#64, storeMemory⟩ =
+      .retired ⟨(((loadCore 0x7ff0#64 0x1000#64).writeX .w64 1 0x2004#64).writeX .w64 1
+        0x2000#64).setPC 0x1004#64,
+        Image.memory storeRegions ((0x2004, [0x02, 0xa5, 0xa5, 0xa5]) :: storeImage)⟩ :=
+  Instr.exec_str_post_of_store _ (Image.store_memory_eq_some (by decide))
+
+/-- The memory after the store of `step_str_pre_sp` still holds the code: the word at
+`0x1028` is `0xf84107fe`, `LDR X30, [SP], #16`, as before the store. -/
+theorem fetch_pushed_1028 :
+    fetch (Image.memory storeRegions
+      ((0x7fe0, [0x1e, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5]) :: storeImage))
+      0x1028#64 = some 0xf84107fe#32 := by
+  simp only [aarch64_image]
+  decide
+
+/-- `LDR X30, [SP], #16` on the memory after the store of `step_str_pre_sp`, with SP =
+`0x7fe0` and X30 set to 0 first: the load reads back the eight bytes that were stored, so
+X30 = `0xA5A5A5A5_A5A5A51E`, and SP becomes `0x7ff0` again. The word is fetched from the
+memory after the store (`fetch_pushed_1028`); the memory stays that one. -/
+theorem step_ldr_post_sp_after_store :
+    (⟨(loadCore 0x7fe0#64 0x1028#64).writeX .w64 30 0x0#64,
+        Image.memory storeRegions
+          ((0x7fe0, [0x1e, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5]) :: storeImage)⟩ :
+        MState).step =
+      .retired ⟨((((loadCore 0x7fe0#64 0x1028#64).writeX .w64 30 0x0#64).writeX .w64 30
+          0xA5A5A5A5A5A5A51E#64).writeSP .w64 0x7ff0#64).setPC 0x102c#64,
+        Image.memory storeRegions
+          ((0x7fe0, [0x1e, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5]) :: storeImage)⟩ := by
+  rw [MState.step_of_fetch_decode fetch_pushed_1028 decode_f84107fe (by decide) (by decide),
+    Instr.exec_ldr_post_of_load (value := 0xA5A5A5A5A5A5A51E#64) _
+      (by simp only [loadWidth, aarch64_image]; decide)]; rfl
+
+/-- `STR X1, [SP, #8]` with SP = `0x7fe0`: `imm12 = 1`, scaled by 8, so the bytes of X1 =
+`0xA5A5A5A5_A5A5A501` are written at `0x7fe8`. SP is the base and is not written. The PC
+moves from `0x1038` to `0x103c`. -/
+theorem step_str_sp_scaled :
+    (⟨loadCore 0x7fe0#64 0x1038#64, storeMemory⟩ : MState).step =
+      .retired ⟨(loadCore 0x7fe0#64 0x1038#64).setPC 0x103c#64,
+        Image.memory storeRegions
+          ((0x7fe8, [0x01, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5, 0xa5]) :: storeImage)⟩ := by
+  rw [MState.step_of_fetch_decode fetch_store_1038 decode_f90007e1 (by decide) (by decide)]
+  exact Instr.exec_str_offset_of_store _ (Image.store_memory_eq_some (by decide))
 
 end Silmaril.Machine.AArch64.Step.Examples

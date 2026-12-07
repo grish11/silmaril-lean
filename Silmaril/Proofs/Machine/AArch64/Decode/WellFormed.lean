@@ -13,14 +13,16 @@ Proofs for `Silmaril.Machine.AArch64.Decode.Thms` that are longer than a few lin
   form the Decode section makes UNDEFINED (`sf = 0` with `imm6[5] = 1`).
 * `decode_moveWide_wellFormed`: `decode` never produces the move wide form the Decode
   section makes UNDEFINED (`sf = 0` with `hw[1] = 1`).
-* `decode_loadStoreImm_wellFormed`: `decode` never produces the LDRB form that is
-  CONSTRAINED UNPREDICTABLE (writeback with `Rn = Rt` and `Rn ≠ 31`).
+* `decode_loadStoreImm_wellFormed`: `decode` never produces the form of LDRB, LDR or STR
+  that is CONSTRAINED UNPREDICTABLE (writeback with `Rn = Rt` and `Rn ≠ 31`).
 
 All four unfold `decode`, its four dispatchers and all class decoders, and split every
 test. Every case whose result is `none` or another constructor closes by itself; the cases
 left are those of the class decoder in question, with the tests that led there as
-hypotheses. So the proofs do not depend on the order of the tests. The four small facts
-they use come first.
+hypotheses. So the proofs do not depend on the order of the tests. The table
+`decodeLoadStoreOp` of the load/store rows is not unfolded: the `match` on its result is
+split, and that is enough, since the overlap test is the same for every row. The four small
+facts they use come first.
 -/
 
 @[expose] public section
@@ -55,7 +57,7 @@ theorem decode_addSubShifted_wellFormed {word : BitVec 32} {w : Width} {op : Add
   simp only [decode, decodeDataProcReg, decodeBranchSys, decodeDataProcImm, decodeLoadStore,
     decodeAddSubShifted, decodeLogicalShifted, decodeCondBranch, decodeCondSelect, decodeRet,
     decodeCompareBranch, decodeMoveWide, decodeLoadStoreUnsigned, decodeLoadStorePost,
-    decodeLoadStorePre] at h
+    decodeLoadStorePre, decodeExceptionGen, decodeAddSubImm] at h
   repeat' split at h
   all_goals cases h
   -- One case is left: the add/subtract class with neither UNDEFINED test true.
@@ -72,7 +74,7 @@ theorem decode_logicalShifted_wellFormed {word : BitVec 32} {w : Width}
   simp only [decode, decodeDataProcReg, decodeBranchSys, decodeDataProcImm, decodeLoadStore,
     decodeAddSubShifted, decodeLogicalShifted, decodeCondBranch, decodeCondSelect, decodeRet,
     decodeCompareBranch, decodeMoveWide, decodeLoadStoreUnsigned, decodeLoadStorePost,
-    decodeLoadStorePre] at h
+    decodeLoadStorePre, decodeExceptionGen, decodeAddSubImm] at h
   repeat' split at h
   all_goals cases h
   -- One case is left: the logical class, the UNDEFINED test false and the ORR test true.
@@ -86,27 +88,28 @@ theorem decode_moveWide_wellFormed {word : BitVec 32} {w : Width} {op : MoveWide
   simp only [decode, decodeDataProcReg, decodeBranchSys, decodeDataProcImm, decodeLoadStore,
     decodeAddSubShifted, decodeLogicalShifted, decodeCondBranch, decodeCondSelect, decodeRet,
     decodeCompareBranch, decodeMoveWide, decodeLoadStoreUnsigned, decodeLoadStorePost,
-    decodeLoadStorePre] at h
+    decodeLoadStorePre, decodeExceptionGen, decodeAddSubImm] at h
   repeat' split at h
   all_goals cases h
   -- One case is left: the move wide class, the UNDEFINED test false and `opc = 10`.
   rename_i himm _
   exact fun hw => toNat_lt_2_of_getLsbD_1 (by simpa [eq_zero_of_ofSf_eq_w32 hw] using himm)
 
-/-- A decoded LDRB with writeback never has its base register as its target, unless that
-register is 31 (`ldrb_imm.xml:290`). -/
+/-- A decoded LDRB, LDR or STR with writeback never has its base register as its `Rt`,
+unless that register is 31 (`ldrb_imm.xml:290`, `ldr_imm_gen.xml:365`,
+`str_imm_gen.xml:358`). -/
 theorem decode_loadStoreImm_wellFormed {word : BitVec 32} {op : LoadStoreOp} {rt rn : Reg}
     {index : IndexMode} (h : decode word = some (.loadStoreImm op rt rn index)) :
     (∀ imm12, index ≠ .unsignedOffset imm12) → ¬ (rn = rt ∧ rn ≠ 31#5) := by
   simp only [decode, decodeDataProcReg, decodeBranchSys, decodeDataProcImm, decodeLoadStore,
     decodeAddSubShifted, decodeLogicalShifted, decodeCondBranch, decodeCondSelect, decodeRet,
     decodeCompareBranch, decodeMoveWide, decodeLoadStoreUnsigned, decodeLoadStorePost,
-    decodeLoadStorePre] at h
+    decodeLoadStorePre, decodeExceptionGen, decodeAddSubImm] at h
   repeat' split at h
   all_goals cases h
   -- Three cases are left, one for each class: unsigned offset, post-index, pre-index.
   · exact fun notUnsigned => absurd rfl (notUnsigned _)
-  · rename_i ok; exact fun _ => ok
-  · rename_i ok; exact fun _ => ok
+  · rename_i ok _; exact fun _ => ok
+  · rename_i ok _; exact fun _ => ok
 
 end Silmaril.Proofs.Machine.AArch64.Decode

@@ -37,7 +37,8 @@ The register states for the examples of B.cond and ORR, each written out by hand
 The examples of LDRB, CBZ, CBNZ, MOVZ and NOP need nothing from this module: they use the
 states `loadCore sp pc` and the memories `loadMemory`, `stackMemory`, `lastLdrbMemory`,
 `lastLdrbSpMemory` and `lastCbzMemory` of `Silmaril.Machine.AArch64.Step.Examples.Defs`,
-for one instruction and for a whole step alike.
+for one instruction and for a whole step alike. The examples of BRK, ADD (immediate), LDR
+and STR use `loadCore sp pc` and the memory `storeMemory` of that module.
 -/
 
 @[expose] public section

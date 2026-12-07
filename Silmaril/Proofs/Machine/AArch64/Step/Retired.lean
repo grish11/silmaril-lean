@@ -7,8 +7,8 @@ public import Silmaril.Machine.AArch64.Step.Defs
 
 The proof of `step_eq_retired_iff` for `Silmaril.Machine.AArch64.Step.Thms`: a step
 retires exactly when a word is fetched and decoded, the PC is not `lastInstrAddress`, the
-stack pointer is aligned if the instruction is a load that uses it as its base, and
-executing the instruction retires.
+stack pointer is aligned if the instruction is a load or a store that uses it as its base,
+and executing the instruction retires.
 -/
 
 @[expose] public section

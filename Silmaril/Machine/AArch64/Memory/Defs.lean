@@ -151,7 +151,10 @@ the byte-by-byte paths of `Mem` give one value: the little-endian value of the `
   semantics, not for this layer.
 * **No data alignment check.** `readLE`, `load` and `store` access any address. Whether an
   unaligned data access faults (`AArch64_UnalignedAccessFaults`) is for the instruction
-  semantics.
+  semantics. The instruction semantics of this model
+  (`Silmaril.Machine.AArch64.Step.Defs`) performs an unaligned LDR or STR: it assumes
+  `SCTLR_EL1.A = 0`, and then "An unaligned access is performed." (Arm ARM B2.8.2.1.1,
+  p. B2-312.)
 * **A span passing `2^64` is refused.** The reused memory checks
   `address + n ≤ 2^64` (`Memory.checkSpan`), so an access whose bytes would continue past
   the top of the address space fails. This holds for fetches, loads and stores alike; such

@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Machine.AArch64.Decode.Defs
+import Silmaril.Proofs.Machine.AArch64.Decode.LoadStore
 import Silmaril.Proofs.Machine.AArch64.Decode.NoneFamilies
 import Silmaril.Proofs.Machine.AArch64.Decode.WellFormed
 
@@ -45,6 +46,20 @@ import Silmaril.Proofs.Machine.AArch64.Decode.WellFormed
   `decode_d297dde0`, `decode_d2b00021`: every `hw` that each data size allows (0 and 1 at
   32 bits, 0 to 3 at 64 bits), and register 31.
 * **NOP.** `decode_d503201f`.
+* **BRK.** `decode_d4207d00`, `decode_d4200000`, `decode_d43fffe0`: the immediates 1000, 0
+  and `0xFFFF`, the smallest and the largest.
+* **ADD (immediate).** `decode_910043e0`, `decode_910043ff` (register 31 as the source, and
+  as both registers), `decode_91000400`, `decode_11000420` (both data sizes),
+  `decode_910003fd` (the alias MOV (to/from SP)), `decode_91400400` (`sh = 1`),
+  `decode_110007ff` (32-bit, with register 31 as both registers).
+* **LDR and STR (immediate).** `decode_f9400001`, `decode_b9400001`, `decode_f9000001`,
+  `decode_b9000001` (LDR and STR at both data sizes, unsigned offset 0), `decode_f9400401`,
+  `decode_b9400801`, `decode_f90007e1` (an offset of 8 bytes: `imm12` is 1 at 64 bits and 2
+  at 32 bits), `decode_f8408401`, `decode_f84107fe`, `decode_b81fc422` (post-index),
+  `decode_f81f0ffe`, `decode_b8004c22`, `decode_b85fcc22` (pre-index, with a negative
+  `imm9`), `decode_f940001f`, `decode_f900001f` (register 31 as `Rt`), `decode_f84107ff`,
+  `decode_f81f0fff` (registers 31 and 31 with writeback), `decode_f9600001` (the top bit of
+  `imm12` set), `decode_f8408c01` (pre-index at 64 bits).
 * **Words that give `none`.** `decode_0bc00000`, `decode_ebc10000`, `decode_0b008000`
   (add/subtract UNDEFINED), `decode_0b200000` (extended register, not modelled),
   `decode_7a9f3000`, `decode_5a9f3800` (conditional select UNALLOCATED),
@@ -57,19 +72,27 @@ import Silmaril.Proofs.Machine.AArch64.Decode.WellFormed
   `decode_38401421` (LDRB with writeback and `Rn = Rt ≠ 31`: CONSTRAINED UNPREDICTABLE),
   `decode_38401001`, `decode_38400801` (LDURB, LDTRB: other classes), `decode_39000001`,
   `decode_38001401`, `decode_39c00001`, `decode_39800001`, `decode_38c01c01`,
-  `decode_79400001`, `decode_b9400001`, `decode_f9400001`, `decode_f9000001`,
-  `decode_3d400001`, `decode_f8408401` (STRB, LDRSB, LDRH, LDR, STR and a SIMD&FP load,
-  the other rows of the load/store register (immediate) classes: not modelled),
-  `decode_3607ffe0` (TBZ: another class), `decode_92800000`, `decode_f2800020` (MOVN, MOVK:
-  not modelled), `decode_52c00000` (move wide UNDEFINED), `decode_32800000`,
-  `decode_b2800000` (move wide UNALLOCATED), `decode_d503203f`, `decode_d5032fff`,
-  `decode_d503241f`, `decode_d503233f`, `decode_d503281f` (other hint words: not
-  modelled), `decode_d503201e` (the NOP word with one bit changed), `decode_78401c22`,
-  `decode_3c401c22`, `decode_38001c22`, `decode_38801422` (LDRH, a SIMD&FP load, STRB and
-  LDRSB with writeback: other rows of the pre-indexed and post-indexed classes),
-  `decode_38601c22` (the pre-index LDRB word with bit 21 set: unallocated),
-  `decode_38616801` (LDRB with a register offset: another class), `decode_37000001`
-  (TBNZ: another class).
+  `decode_79400001`, `decode_3d400001` (STRB, LDRSB, LDRH and a SIMD&FP load, other rows of
+  the load/store register (immediate) classes: not modelled), `decode_3607ffe0` (TBZ:
+  another class), `decode_92800000`, `decode_f2800020` (MOVN, MOVK: not modelled),
+  `decode_52c00000` (move wide UNDEFINED), `decode_32800000`, `decode_b2800000` (move wide
+  UNALLOCATED), `decode_d503203f`, `decode_d5032fff`, `decode_d503241f`, `decode_d503233f`,
+  `decode_d503281f` (other hint words: not modelled), `decode_d503201e` (the NOP word with
+  one bit changed), `decode_78401c22`, `decode_3c401c22`, `decode_38001c22`,
+  `decode_38801422` (LDRH, a SIMD&FP load, STRB and LDRSB with writeback: other rows of the
+  pre-indexed and post-indexed classes), `decode_38601c22` (the pre-index LDRB word with
+  bit 21 set: unallocated), `decode_38616801` (LDRB with a register offset: another class),
+  `decode_37000001` (TBNZ: another class), `decode_d4000001`, `decode_d4400000` (SVC, HLT:
+  the exception generation class, not modelled), `decode_d4200001`, `decode_d4200004` (the
+  word of `BRK #0` with `LL = 01` and with `op2 = 001`: unallocated), `decode_d10043ff`,
+  `decode_b1000400`, `decode_7100041f` (SUB, ADDS and SUBS (immediate): not modelled),
+  `decode_91800000` (bit 23 set: another class), `decode_b9800001`, `decode_f9800000`,
+  `decode_b9c00001` (LDRSW, PRFM and an unallocated row, the neighbours of LDR in `opc`),
+  `decode_bd400001`, `decode_fd000001` (SIMD&FP LDR and STR, `VR = 1`), `decode_f8401001`
+  (LDUR: another class), `decode_f8408400`, `decode_b85fcc21`, `decode_b8004c21` (LDR and
+  STR with writeback and `Rn = Rt ≠ 31`: CONSTRAINED UNPREDICTABLE), `decode_fc408401` (a
+  SIMD&FP LDR with post-index, `VR = 1`), `decode_f8608c01` (the pre-index LDR word with
+  bit 21 set: another class).
 * **Diagram form.** For every word written as its encoding diagram with free fields:
   `decode_addSubShifted_shift_eq_three` and `decode_addSubShifted_w32_imm6_high` (the two
   UNDEFINED cases of add/subtract give `none`), `decode_addSubShifted_w64`,
@@ -86,22 +109,32 @@ import Silmaril.Proofs.Machine.AArch64.Decode.WellFormed
   `decode_moveWide_not_movz` (every word of the move wide class that is not a MOVZ word
   gives `none`), `decode_ldrb_unsigned`, `decode_ldrb_post`, `decode_ldrb_pre` (every LDRB
   word decodes to its fields, unless it has writeback and `Rn = Rt ≠ 31`),
-  `decode_ldrb_post_overlap`, `decode_ldrb_pre_overlap` (those words give `none`).
-* **Families that give `none`.** `decode_loadStoreUnsigned_not_ldrb`,
-  `decode_loadStorePost_not_ldrb`, `decode_loadStorePre_not_ldrb`: in each of the three
-  load/store register (immediate) classes, every word that is not in the LDRB row.
-  `decode_loadStore_bit21_none`, `decode_loadStore_unscaled_none`,
+  `decode_ldrb_post_overlap`, `decode_ldrb_pre_overlap` (those words give `none`),
+  `decode_ldr_unsigned`, `decode_ldr_post`, `decode_ldr_pre`, `decode_ldr_post_overlap`,
+  `decode_ldr_pre_overlap`, `decode_str_unsigned`, `decode_str_post`, `decode_str_pre`,
+  `decode_str_post_overlap`, `decode_str_pre_overlap` (the same five for LDR and for STR,
+  each at both data sizes), `decode_brk` (every BRK word decodes to its immediate),
+  `decode_exceptionGen_not_brk` (every other word of the exception generation class gives
+  `none`), `decode_addImm` (every ADD (immediate) word decodes to its fields),
+  `decode_addSubImm_not_add` (every other word of the add/subtract (immediate) class gives
+  `none`).
+* **Families that give `none`.** `decode_loadStoreUnsigned_not_modelled`,
+  `decode_loadStorePost_not_modelled`, `decode_loadStorePre_not_modelled`: in each of the
+  three load/store register (immediate) classes, every word that is not in a row of LDRB,
+  LDR or STR. `decode_loadStore_bit21_none`, `decode_loadStore_unscaled_none`,
   `decode_loadStore_unprivileged_none`: the neighbours of the post-indexed and pre-indexed
   classes, with bit 21 set or with `00` or `10` in bits 11:10. `decode_testBranch_none`:
   every word of the class test and branch (immediate), TBZ and TBNZ. `decode_hint_not_nop`:
   every word of the hint class but the NOP word. `decode_eq_nop_iff`: `decode` gives NOP
-  for the word `d503201f` and for no other word.
+  for the word `d503201f` and for no other word. `decode_eq_brk_iff`: `decode` gives
+  `BRK #imm16` for the word `0xD4200000 | imm16 << 5` and for no other word.
 * **Well-formed results.** `decode_addSubShifted_wellFormed`: a decoded add/subtract
   instruction never has the ROR shift, and at 32 bits its amount is below 32.
   `decode_logicalShifted_wellFormed`: a decoded logical (shifted register) instruction has,
   at 32 bits, an amount below 32; its shift may be ROR. `decode_moveWide_wellFormed`: a
-  decoded 32-bit MOVZ has `hw` below 2. `decode_loadStoreImm_wellFormed`: a decoded LDRB
-  with writeback never has its base register as its target, unless that register is 31.
+  decoded 32-bit MOVZ has `hw` below 2. `decode_loadStoreImm_wellFormed`: a decoded LDRB,
+  LDR or STR with writeback never has its base register as its `Rt`, unless that register
+  is 31.
 
 The field helpers are `@[simp]`. The concrete words are checked by `decide`. The
 diagram-form proofs push each `extractLsb'` cut through the appends with
@@ -110,9 +143,12 @@ conditions by `omega`, then finish with `simp`. (With `BitVec.extractLsb'_append
 as in the RV64 decoder, `simp` exceeds its step limit on the ten-field add/subtract
 words.) Each names `decode`, the dispatcher of the word's group and the class decoder.
 The two cases of an LDRB with writeback and `Rn = Rt ≠ 31` are two theorems: one statement
-for both forms exceeds the step limit of `simp`. The proofs of the four well-formedness
-theorems are in `Silmaril.Proofs.Machine.AArch64.Decode.WellFormed`, and those of the
-families that give `none` in `Silmaril.Proofs.Machine.AArch64.Decode.NoneFamilies`.
+for both forms exceeds the step limit of `simp`. The proofs for the load/store classes
+name the table `decodeLoadStoreOp` in the last `simp`. The proofs of the four
+well-formedness theorems are in `Silmaril.Proofs.Machine.AArch64.Decode.WellFormed`, those
+of the families that give `none` in `Silmaril.Proofs.Machine.AArch64.Decode.NoneFamilies`,
+and those of the diagram forms of LDR and STR in
+`Silmaril.Proofs.Machine.AArch64.Decode.LoadStore`.
 -/
 
 @[expose] public section
@@ -555,6 +591,170 @@ theorem decode_d2b00021 :
 /-- `NOP`, the one hint word the model decodes. -/
 theorem decode_d503201f : decode 0xd503201f#32 = some .nop := by decide
 
+/-! ## BRK -/
+
+/-- `BRK #1000`: `imm16 = 1000`, in bits 20:5 of the word (`0xD4200000 | 1000 << 5`). -/
+theorem decode_d4207d00 : decode 0xd4207d00#32 = some (.brk 1000#16) := by decide
+
+/-- `BRK #0`: the smallest immediate. The word is the fixed bits of BRK alone. -/
+theorem decode_d4200000 : decode 0xd4200000#32 = some (.brk 0#16) := by decide
+
+/-- `BRK #0xffff`: the largest immediate, all sixteen bits set. -/
+theorem decode_d43fffe0 : decode 0xd43fffe0#32 = some (.brk 0xffff#16) := by decide
+
+/-! ## ADD (immediate) -/
+
+/-- `ADD X0, SP, #16`: the source register field is 31, which for ADD (immediate) is the
+stack pointer. -/
+theorem decode_910043e0 :
+    decode 0x910043e0#32 = some (.addSubImm .w64 .add 0#5 31#5 16#12 false) := by
+  decide
+
+/-- `ADD X0, X0, #1`. -/
+theorem decode_91000400 :
+    decode 0x91000400#32 = some (.addSubImm .w64 .add 0#5 0#5 1#12 false) := by
+  decide
+
+/-- `MOV X29, SP`, that is `ADD X29, SP, #0`: the alias MOV (to/from SP)
+(`add_addsub_imm.xml:30`; Arm ARM C6.2.278, p. C6-2441) decodes to the ADD it stands
+for. -/
+theorem decode_910003fd :
+    decode 0x910003fd#32 = some (.addSubImm .w64 .add 29#5 31#5 0#12 false) := by
+  decide
+
+/-- `ADD SP, SP, #16`: register 31 in both fields, the stack pointer in both. -/
+theorem decode_910043ff :
+    decode 0x910043ff#32 = some (.addSubImm .w64 .add 31#5 31#5 16#12 false) := by
+  decide
+
+/-- `ADD W0, W1, #1`: 32-bit (`sf = 0`). -/
+theorem decode_11000420 :
+    decode 0x11000420#32 = some (.addSubImm .w32 .add 0#5 1#5 1#12 false) := by
+  decide
+
+/-- `ADD X0, X0, #1, LSL #12`: `sh = 1`. `imm12` is still 1; the shift is kept apart, as
+`shift12`. It differs from the word `91000400` in bit 22 alone. -/
+theorem decode_91400400 :
+    decode 0x91400400#32 = some (.addSubImm .w64 .add 0#5 0#5 1#12 true) := by
+  decide
+
+/-- `ADD WSP, WSP, #1`: 32-bit with register 31 in both fields. -/
+theorem decode_110007ff :
+    decode 0x110007ff#32 = some (.addSubImm .w32 .add 31#5 31#5 1#12 false) := by
+  decide
+
+/-! ## LDR and STR (immediate) -/
+
+/-- `LDR X1, [X0]`: 64-bit (`size = 11`), unsigned offset 0, base X0, target X1. -/
+theorem decode_f9400001 :
+    decode 0xf9400001#32 = some (.loadStoreImm (.ldr .w64) 1#5 0#5 (.unsignedOffset 0#12)) := by
+  decide
+
+/-- `LDR W1, [X0]`: 32-bit (`size = 10`). It differs from the word `f9400001` in bit 30
+alone, the low bit of `size`. -/
+theorem decode_b9400001 :
+    decode 0xb9400001#32 = some (.loadStoreImm (.ldr .w32) 1#5 0#5 (.unsignedOffset 0#12)) := by
+  decide
+
+/-- `STR X1, [X0]`: 64-bit, `opc = 00`. It differs from the LDR word `f9400001` in bit 22
+alone. -/
+theorem decode_f9000001 :
+    decode 0xf9000001#32 = some (.loadStoreImm (.str .w64) 1#5 0#5 (.unsignedOffset 0#12)) := by
+  decide
+
+/-- `STR W1, [X0]`: 32-bit. -/
+theorem decode_b9000001 :
+    decode 0xb9000001#32 = some (.loadStoreImm (.str .w32) 1#5 0#5 (.unsignedOffset 0#12)) := by
+  decide
+
+/-- `LDR XZR, [X0]`: register 31 as the target is the zero register. -/
+theorem decode_f940001f :
+    decode 0xf940001f#32 = some (.loadStoreImm (.ldr .w64) 31#5 0#5 (.unsignedOffset 0#12)) := by
+  decide
+
+/-- `STR XZR, [X0]`: register 31 as the register that is stored is the zero register. -/
+theorem decode_f900001f :
+    decode 0xf900001f#32 = some (.loadStoreImm (.str .w64) 31#5 0#5 (.unsignedOffset 0#12)) := by
+  decide
+
+/-- `STR X30, [SP, #-16]!`: pre-index with the stack pointer as the base, and
+`imm9 = 0x1F0`, which is `-16` as a signed 9-bit number. `imm9` is in bytes: it is not
+scaled. -/
+theorem decode_f81f0ffe :
+    decode 0xf81f0ffe#32 = some (.loadStoreImm (.str .w64) 30#5 31#5 (.preIndex 0x1f0#9)) := by
+  decide
+
+/-- `LDR X30, [SP], #16`: post-index with the stack pointer as the base, `imm9 = 16`. -/
+theorem decode_f84107fe :
+    decode 0xf84107fe#32 = some (.loadStoreImm (.ldr .w64) 30#5 31#5 (.postIndex 16#9)) := by
+  decide
+
+/-- `LDR X1, [X0], #8`: post-index, `imm9 = 8`. -/
+theorem decode_f8408401 :
+    decode 0xf8408401#32 = some (.loadStoreImm (.ldr .w64) 1#5 0#5 (.postIndex 8#9)) := by
+  decide
+
+/-- `LDR X1, [X0, #8]`: the unsigned offset of 8 bytes at 64 bits is `imm12 = 1`, the offset
+divided by the size of the access (`ldr_imm_gen.xml:349`). The field is kept as it is. -/
+theorem decode_f9400401 :
+    decode 0xf9400401#32 = some (.loadStoreImm (.ldr .w64) 1#5 0#5 (.unsignedOffset 1#12)) := by
+  decide
+
+/-- `LDR W1, [X0, #8]`: the same offset of 8 bytes at 32 bits is `imm12 = 2`
+(`ldr_imm_gen.xml:341`). -/
+theorem decode_b9400801 :
+    decode 0xb9400801#32 = some (.loadStoreImm (.ldr .w32) 1#5 0#5 (.unsignedOffset 2#12)) := by
+  decide
+
+/-- `STR X1, [SP, #8]`: the stack pointer as the base, `imm12 = 1`. -/
+theorem decode_f90007e1 :
+    decode 0xf90007e1#32 = some (.loadStoreImm (.str .w64) 1#5 31#5 (.unsignedOffset 1#12)) := by
+  decide
+
+/-- `STR W2, [X1, #4]!`: a 32-bit store with pre-index, `imm9 = 4`. -/
+theorem decode_b8004c22 :
+    decode 0xb8004c22#32 = some (.loadStoreImm (.str .w32) 2#5 1#5 (.preIndex 4#9)) := by
+  decide
+
+/-- `STR W2, [X1], #-4`: a 32-bit store with post-index and `imm9 = 0x1FC`, which is `-4`
+as a signed 9-bit number. -/
+theorem decode_b81fc422 :
+    decode 0xb81fc422#32 = some (.loadStoreImm (.str .w32) 2#5 1#5 (.postIndex 0x1fc#9)) := by
+  decide
+
+/-- `LDR W2, [X1, #-4]!`: a 32-bit load with pre-index and `imm9 = 0x1FC`. -/
+theorem decode_b85fcc22 :
+    decode 0xb85fcc22#32 = some (.loadStoreImm (.ldr .w32) 2#5 1#5 (.preIndex 0x1fc#9)) := by
+  decide
+
+/-- The word `f84107fe` of `LDR X30, [SP], #16` with `Rt = 31`: `Rn = Rt = 31` with
+writeback. This is not the CONSTRAINED UNPREDICTABLE case (`n != 31` fails,
+`ldr_imm_gen.xml:365`), so the word decodes: a load into the zero register with the stack
+pointer written back. -/
+theorem decode_f84107ff :
+    decode 0xf84107ff#32 = some (.loadStoreImm (.ldr .w64) 31#5 31#5 (.postIndex 16#9)) := by
+  decide
+
+/-- The word `f81f0ffe` of `STR X30, [SP, #-16]!` with `Rt = 31`: `Rn = Rt = 31` with
+writeback, which is defined (`n != 31` fails, `str_imm_gen.xml:358`): a store of zeros with
+the stack pointer written back. -/
+theorem decode_f81f0fff :
+    decode 0xf81f0fff#32 = some (.loadStoreImm (.str .w64) 31#5 31#5 (.preIndex 0x1f0#9)) := by
+  decide
+
+/-- `LDR X1, [X0, #16384]`: unsigned offset with `imm12 = 0x800`, the top bit alone, which
+is 2048 accesses of eight bytes. The field is not signed. -/
+theorem decode_f9600001 :
+    decode 0xf9600001#32 =
+      some (.loadStoreImm (.ldr .w64) 1#5 0#5 (.unsignedOffset 0x800#12)) := by
+  decide
+
+/-- `LDR X1, [X0, #8]!`: 64-bit, pre-index, `imm9 = 8`. It differs from the post-index word
+`f8408401` in bit 11 alone. -/
+theorem decode_f8408c01 :
+    decode 0xf8408c01#32 = some (.loadStoreImm (.ldr .w64) 1#5 0#5 (.preIndex 8#9)) := by
+  decide
+
 /-! ## Words that give `none` -/
 
 /-- Add/subtract class with `shift = 11`: UNDEFINED. -/
@@ -619,17 +819,9 @@ theorem decode_39800001 : decode 0x39800001#32 = none := by decide
 theorem decode_38c01c01 : decode 0x38c01c01#32 = none := by decide
 /-- `LDRH W1, [X0]` (`size = 01`): not modelled. -/
 theorem decode_79400001 : decode 0x79400001#32 = none := by decide
-/-- `LDR W1, [X0]` (`size = 10`): not modelled. -/
-theorem decode_b9400001 : decode 0xb9400001#32 = none := by decide
-/-- `LDR X1, [X0]` (`size = 11`): not modelled. -/
-theorem decode_f9400001 : decode 0xf9400001#32 = none := by decide
-/-- `STR X1, [X0]` (`size = 11`, `opc = 00`): not modelled. -/
-theorem decode_f9000001 : decode 0xf9000001#32 = none := by decide
 /-- `LDR B1, [X0]` (`VR = 1`, SIMD&FP): not modelled. It differs from the LDRB word
 `39400001` in bit 26 alone. -/
 theorem decode_3d400001 : decode 0x3d400001#32 = none := by decide
-/-- `LDR X1, [X0], #8` (post-index, `size = 11`): not modelled. -/
-theorem decode_f8408401 : decode 0xf8408401#32 = none := by decide
 /-- `TBZ W0, #0` to the address 4 bytes before the instruction: bits 30:25 are `011011`, the
 class test and branch (immediate), not compare and branch. Not modelled. -/
 theorem decode_3607ffe0 : decode 0x3607ffe0#32 = none := by decide
@@ -680,6 +872,68 @@ theorem decode_38616801 : decode 0x38616801#32 = none := by decide
 branch (immediate). Not modelled. It differs from the CBNZ word `35000001` in bit 25
 alone. -/
 theorem decode_37000001 : decode 0x37000001#32 = none := by decide
+/-- `SVC #0` (exception generation, `opc = 000`, `LL = 01`): not modelled. -/
+theorem decode_d4000001 : decode 0xd4000001#32 = none := by decide
+/-- `HLT #0` (exception generation, `opc = 010`): not modelled. -/
+theorem decode_d4400000 : decode 0xd4400000#32 = none := by decide
+/-- The word `d4200000` of `BRK #0` with `LL = 01`: unallocated, and not decoded. The test
+for BRK includes the two bits of `LL`. -/
+theorem decode_d4200001 : decode 0xd4200001#32 = none := by decide
+/-- The word `d4200000` of `BRK #0` with `op2 = 001`: unallocated, and not decoded. The
+test for BRK includes the three bits of `op2`. -/
+theorem decode_d4200004 : decode 0xd4200004#32 = none := by decide
+/-- `SUB SP, SP, #16` (add/subtract (immediate), `op = 1`, `S = 0`): not modelled. It
+differs from the ADD word `910043ff` in bit 30 alone. -/
+theorem decode_d10043ff : decode 0xd10043ff#32 = none := by decide
+/-- `ADDS X0, X0, #1` (add/subtract (immediate), `op = 0`, `S = 1`): not modelled. It
+differs from the ADD word `91000400` in bit 29 alone. -/
+theorem decode_b1000400 : decode 0xb1000400#32 = none := by decide
+/-- `CMP W0, #1`, that is `SUBS WZR, W0, #1` (add/subtract (immediate), `op = 1`, `S = 1`):
+not modelled. -/
+theorem decode_7100041f : decode 0x7100041f#32 = none := by decide
+/-- The ADD word `91000400` with bit 23 set and `imm12 = 0`: bits 28:23 are `100011` and
+bit 22 is clear, the class add/subtract (immediate, with tags), not add/subtract
+(immediate). Not modelled. -/
+theorem decode_91800000 : decode 0x91800000#32 = none := by decide
+/-- `LDRSW X1, [X0]` (`size = 10`, `opc = 10`): not modelled. It differs from the LDR word
+`b9400001` in bits 23:22, the field `opc`. -/
+theorem decode_b9800001 : decode 0xb9800001#32 = none := by decide
+/-- `PRFM PLDL1KEEP, [X0]` (`size = 11`, `opc = 10`): not modelled. -/
+theorem decode_f9800000 : decode 0xf9800000#32 = none := by decide
+/-- The LDR word `b9400001` with `opc = 11`: unallocated, and not decoded. -/
+theorem decode_b9c00001 : decode 0xb9c00001#32 = none := by decide
+/-- `LDR S1, [X0]` (`VR = 1`, SIMD&FP): not modelled. It differs from the LDR word
+`b9400001` in bit 26 alone. -/
+theorem decode_bd400001 : decode 0xbd400001#32 = none := by decide
+/-- `STR D1, [X0]` (`VR = 1`, SIMD&FP): not modelled. It differs from the STR word
+`f9000001` in bit 26 alone. -/
+theorem decode_fd000001 : decode 0xfd000001#32 = none := by decide
+/-- `LDUR X1, [X0, #1]` (unscaled immediate, `[11:10] = 00`): another class, not
+modelled. -/
+theorem decode_f8401001 : decode 0xf8401001#32 = none := by decide
+/-- The word `f8408401` of `LDR X1, [X0], #8` with `Rt = 0`: post-index with
+`Rn = Rt = 0`. CONSTRAINED UNPREDICTABLE (`ldr_imm_gen.xml:365`; Arm ARM K1.2.17.10.1,
+p. K1-16824): the model gives `none`. -/
+theorem decode_f8408400 : decode 0xf8408400#32 = none := by decide
+/-- The word `b85fcc22` of `LDR W2, [X1, #-4]!` with `Rt = 1`: pre-index with
+`Rn = Rt = 1`. CONSTRAINED UNPREDICTABLE, as the word before. -/
+theorem decode_b85fcc21 : decode 0xb85fcc21#32 = none := by decide
+/-- The word `b8004c22` of `STR W2, [X1, #4]!` with `Rt = 1`: a store with pre-index and
+`Rn = Rt = 1`. CONSTRAINED UNPREDICTABLE (`str_imm_gen.xml:358`; Arm ARM K1.2.17.24.1,
+p. K1-16829): the model gives `none`. -/
+theorem decode_b8004c21 : decode 0xb8004c21#32 = none := by decide
+/-- `LDR D1, [X0], #8` (post-index, `VR = 1`, SIMD&FP): not modelled. It differs from the
+LDR word `f8408401` in bit 26 alone. -/
+theorem decode_fc408401 : decode 0xfc408401#32 = none := by decide
+/-- The word `f8408c01` of `LDR X1, [X0, #8]!` with bit 21 set. By the diagram of the
+pre-indexed form (`ldr_imm_gen.xml:141-178`) its fields would be `size = 11`, `VR = 0`,
+`opc = 01`, `imm9 = 8`, `[11:10] = 11`, `Rn = 0`, `Rt = 1`, but bit 21 is the fixed 0 of
+that class, and here it is 1. With `111` in bits 29:27, `00` in bits 25:24, bit 21 set and
+bit 10 set, the word is of the class load/store register (pac) (class `ldst_pac`,
+`encodingindex.xml:87111-87222`), whose rows are LDRAA and LDRAB of FEAT_PAuth, which is
+not in Armv8.0. The model gives `none`: the test for the pre-indexed class includes
+bit 21. -/
+theorem decode_f8608c01 : decode 0xf8608c01#32 = none := by decide
 
 /-! ## Diagram form: every word of a class -/
 
@@ -853,7 +1107,7 @@ theorem decode_ldrb_unsigned (imm12 : BitVec 12) (rn rt : Reg) :
       some (.loadStoreImm .ldrb rt rn (.unsignedOffset imm12)) := by
   simp (disch := omega) only [decode, decodeLoadStore, decodeLoadStoreUnsigned,
     extractLsb'_append_eq_of_le, extractLsb'_append_eq_of_add_le]
-  simp
+  simp [decodeLoadStoreOp]
 
 /-- Every post-index LDRB (immediate) word decodes to its fields, unless `Rn = Rt` and
 `Rn ≠ 31` (`ldrb_imm.xml:290`). -/
@@ -862,7 +1116,7 @@ theorem decode_ldrb_post (imm9 : BitVec 9) (rn rt : Reg) (ok : ¬ (rn = rt ∧ r
       some (.loadStoreImm .ldrb rt rn (.postIndex imm9)) := by
   simp (disch := omega) only [decode, decodeLoadStore, decodeLoadStorePost,
     extractLsb'_append_eq_of_le, extractLsb'_append_eq_of_add_le]
-  simp [ok]
+  simp [decodeLoadStoreOp, ok]
 
 /-- Every pre-index LDRB (immediate) word decodes to its fields, unless `Rn = Rt` and
 `Rn ≠ 31` (`ldrb_imm.xml:290`). -/
@@ -871,7 +1125,7 @@ theorem decode_ldrb_pre (imm9 : BitVec 9) (rn rt : Reg) (ok : ¬ (rn = rt ∧ rn
       some (.loadStoreImm .ldrb rt rn (.preIndex imm9)) := by
   simp (disch := omega) only [decode, decodeLoadStore, decodeLoadStorePre,
     extractLsb'_append_eq_of_le, extractLsb'_append_eq_of_add_le]
-  simp [ok]
+  simp [decodeLoadStoreOp, ok]
 
 /-- Every post-index LDRB (immediate) word whose base register is also its target, and
 not register 31, gives `none`: CONSTRAINED UNPREDICTABLE (`ldrb_imm.xml:290`; Arm ARM
@@ -881,7 +1135,7 @@ theorem decode_ldrb_post_overlap (imm9 : BitVec 9) (r : Reg) (h : r ≠ 31#5) :
       = none := by
   simp (disch := omega) only [decode, decodeLoadStore, decodeLoadStorePost,
     extractLsb'_append_eq_of_le, extractLsb'_append_eq_of_add_le]
-  simp [h]
+  simp [decodeLoadStoreOp, h]
 
 /-- Every pre-index LDRB (immediate) word whose base register is also its target, and not
 register 31, gives `none`: CONSTRAINED UNPREDICTABLE, as for the post-index form. -/
@@ -890,7 +1144,126 @@ theorem decode_ldrb_pre_overlap (imm9 : BitVec 9) (r : Reg) (h : r ≠ 31#5) :
       = none := by
   simp (disch := omega) only [decode, decodeLoadStore, decodeLoadStorePre,
     extractLsb'_append_eq_of_le, extractLsb'_append_eq_of_add_le]
-  simp [h]
+  simp [decodeLoadStoreOp, h]
+
+/-- Every BRK word (`opc = 001`, `op2 = 000`, `LL = 00`; `brk.xml:33-65`) decodes to
+`.brk imm16`, with `imm16` the bits 20:5 of the word. -/
+theorem decode_brk (imm16 : BitVec 16) :
+    decode (0b11010100#8 ++ 0b001#3 ++ imm16 ++ 0b000#3 ++ 0b00#2) = some (.brk imm16) := by
+  simp (disch := omega) only [decode, decodeBranchSys, decodeExceptionGen,
+    extractLsb'_append_eq_of_le, extractLsb'_append_eq_of_add_le]
+  simp
+
+/-- Every word of the class exception generation that is not a BRK word gives `none`: it is
+SVC, HVC, SMC, HLT, DCPS1, DCPS2 or DCPS3, which are not modelled, or unallocated
+(`encodingindex.xml:76589-76727`). With `decode_brk` this covers the whole class. -/
+theorem decode_exceptionGen_not_brk (opc : BitVec 3) (imm16 : BitVec 16) (op2 : BitVec 3)
+    (ll : BitVec 2) (notBrk : ¬ (opc = 0b001#3 ∧ op2 = 0b000#3 ∧ ll = 0b00#2)) :
+    decode (0b11010100#8 ++ opc ++ imm16 ++ op2 ++ ll) = none := by
+  simp (disch := omega) only [decode, decodeBranchSys, decodeExceptionGen,
+    extractLsb'_append_eq_of_le, extractLsb'_append_eq_of_add_le]
+  simp [notBrk]
+
+/-- Every ADD (immediate) word (`op = 0`, `S = 0`; `add_addsub_imm.xml:48-78`) decodes to
+its fields, at both data sizes and with both values of `sh`. The class has no UNDEFINED
+case, and register 31 is allowed in both register fields. -/
+theorem decode_addImm (sf sh : BitVec 1) (imm12 : BitVec 12) (rn rd : Reg) :
+    decode (sf ++ 0#1 ++ 0#1 ++ 0b100010#6 ++ sh ++ imm12 ++ rn ++ rd) =
+      some (.addSubImm (Width.ofSf sf) .add rd rn imm12 (sh == 1#1)) := by
+  simp (disch := omega) only [decode, decodeDataProcImm, decodeAddSubImm,
+    extractLsb'_append_eq_of_le, extractLsb'_append_eq_of_add_le]
+  simp
+
+/-- Every word of the class add/subtract (immediate) that is not an ADD word gives `none`:
+with `(op, S)` other than `(0, 0)` it is ADDS, SUB or SUBS (immediate), which are not
+modelled (`encodingindex.xml:75025-75134`). With `decode_addImm` this covers the whole
+class. -/
+theorem decode_addSubImm_not_add (sf op s sh : BitVec 1) (imm12 : BitVec 12) (rn rd : Reg)
+    (notAdd : ¬ (op = 0#1 ∧ s = 0#1)) :
+    decode (sf ++ op ++ s ++ 0b100010#6 ++ sh ++ imm12 ++ rn ++ rd) = none := by
+  simp (disch := omega) only [decode, decodeDataProcImm, decodeAddSubImm,
+    extractLsb'_append_eq_of_le, extractLsb'_append_eq_of_add_le]
+  simp [notAdd]
+
+/-- Every LDR (immediate) word with an unsigned offset (`size = 1x`, `VR = 0`,
+`opc = 01`) decodes to its fields. `sz` is bit 30, the low bit of `size`: `0` is the
+32-bit and `1` the 64-bit form; bit 31 is 1. There is no writeback, so `Rn = Rt` is
+allowed. `imm12` is kept as it is in the word. -/
+theorem decode_ldr_unsigned (sz : BitVec 1) (imm12 : BitVec 12) (rn rt : Reg) :
+    decode (1#1 ++ sz ++ 0b111#3 ++ 0#1 ++ 0b01#2 ++ 0b01#2 ++ imm12 ++ rn ++ rt) =
+      some (.loadStoreImm (.ldr (Width.ofSf sz)) rt rn (.unsignedOffset imm12)) :=
+  Silmaril.Proofs.Machine.AArch64.Decode.decode_ldr_unsigned sz imm12 rn rt
+
+/-- Every post-index LDR (immediate) word decodes to its fields, at both data sizes,
+unless `Rn = Rt` and `Rn ≠ 31` (`ldr_imm_gen.xml:365`). -/
+theorem decode_ldr_post (sz : BitVec 1) (imm9 : BitVec 9) (rn rt : Reg)
+    (ok : ¬ (rn = rt ∧ rn ≠ 31#5)) :
+    decode (1#1 ++ sz ++ 0b111#3 ++ 0#1 ++ 0b00#2 ++ 0b01#2 ++ 0#1 ++ imm9 ++ 0b01#2 ++ rn ++ rt)
+      = some (.loadStoreImm (.ldr (Width.ofSf sz)) rt rn (.postIndex imm9)) :=
+  Silmaril.Proofs.Machine.AArch64.Decode.decode_ldr_post sz imm9 rn rt ok
+
+/-- Every pre-index LDR (immediate) word decodes to its fields, at both data sizes, unless
+`Rn = Rt` and `Rn ≠ 31` (`ldr_imm_gen.xml:365`). -/
+theorem decode_ldr_pre (sz : BitVec 1) (imm9 : BitVec 9) (rn rt : Reg)
+    (ok : ¬ (rn = rt ∧ rn ≠ 31#5)) :
+    decode (1#1 ++ sz ++ 0b111#3 ++ 0#1 ++ 0b00#2 ++ 0b01#2 ++ 0#1 ++ imm9 ++ 0b11#2 ++ rn ++ rt)
+      = some (.loadStoreImm (.ldr (Width.ofSf sz)) rt rn (.preIndex imm9)) :=
+  Silmaril.Proofs.Machine.AArch64.Decode.decode_ldr_pre sz imm9 rn rt ok
+
+/-- Every post-index LDR (immediate) word whose base register is also its `Rt`, and not
+register 31, gives `none`: CONSTRAINED UNPREDICTABLE (`ldr_imm_gen.xml:365`; Arm ARM
+K1.2.17.10.1, p. K1-16824). -/
+theorem decode_ldr_post_overlap (sz : BitVec 1) (imm9 : BitVec 9) (r : Reg) (h : r ≠ 31#5) :
+    decode (1#1 ++ sz ++ 0b111#3 ++ 0#1 ++ 0b00#2 ++ 0b01#2 ++ 0#1 ++ imm9 ++ 0b01#2 ++ r ++ r)
+      = none :=
+  Silmaril.Proofs.Machine.AArch64.Decode.decode_ldr_post_overlap sz imm9 r h
+
+/-- Every pre-index LDR (immediate) word whose base register is also its `Rt`, and not
+register 31, gives `none`: CONSTRAINED UNPREDICTABLE, as for the post-index form. -/
+theorem decode_ldr_pre_overlap (sz : BitVec 1) (imm9 : BitVec 9) (r : Reg) (h : r ≠ 31#5) :
+    decode (1#1 ++ sz ++ 0b111#3 ++ 0#1 ++ 0b00#2 ++ 0b01#2 ++ 0#1 ++ imm9 ++ 0b11#2 ++ r ++ r)
+      = none :=
+  Silmaril.Proofs.Machine.AArch64.Decode.decode_ldr_pre_overlap sz imm9 r h
+
+/-- Every STR (immediate) word with an unsigned offset (`size = 1x`, `VR = 0`,
+`opc = 00`) decodes to its fields. `sz` is bit 30, the low bit of `size`: `0` is the
+32-bit and `1` the 64-bit form; bit 31 is 1. There is no writeback, so `Rn = Rt` is
+allowed. `imm12` is kept as it is in the word. -/
+theorem decode_str_unsigned (sz : BitVec 1) (imm12 : BitVec 12) (rn rt : Reg) :
+    decode (1#1 ++ sz ++ 0b111#3 ++ 0#1 ++ 0b01#2 ++ 0b00#2 ++ imm12 ++ rn ++ rt) =
+      some (.loadStoreImm (.str (Width.ofSf sz)) rt rn (.unsignedOffset imm12)) :=
+  Silmaril.Proofs.Machine.AArch64.Decode.decode_str_unsigned sz imm12 rn rt
+
+/-- Every post-index STR (immediate) word decodes to its fields, at both data sizes,
+unless `Rn = Rt` and `Rn ≠ 31` (`str_imm_gen.xml:358`). -/
+theorem decode_str_post (sz : BitVec 1) (imm9 : BitVec 9) (rn rt : Reg)
+    (ok : ¬ (rn = rt ∧ rn ≠ 31#5)) :
+    decode (1#1 ++ sz ++ 0b111#3 ++ 0#1 ++ 0b00#2 ++ 0b00#2 ++ 0#1 ++ imm9 ++ 0b01#2 ++ rn ++ rt)
+      = some (.loadStoreImm (.str (Width.ofSf sz)) rt rn (.postIndex imm9)) :=
+  Silmaril.Proofs.Machine.AArch64.Decode.decode_str_post sz imm9 rn rt ok
+
+/-- Every pre-index STR (immediate) word decodes to its fields, at both data sizes, unless
+`Rn = Rt` and `Rn ≠ 31` (`str_imm_gen.xml:358`). -/
+theorem decode_str_pre (sz : BitVec 1) (imm9 : BitVec 9) (rn rt : Reg)
+    (ok : ¬ (rn = rt ∧ rn ≠ 31#5)) :
+    decode (1#1 ++ sz ++ 0b111#3 ++ 0#1 ++ 0b00#2 ++ 0b00#2 ++ 0#1 ++ imm9 ++ 0b11#2 ++ rn ++ rt)
+      = some (.loadStoreImm (.str (Width.ofSf sz)) rt rn (.preIndex imm9)) :=
+  Silmaril.Proofs.Machine.AArch64.Decode.decode_str_pre sz imm9 rn rt ok
+
+/-- Every post-index STR (immediate) word whose base register is also its `Rt`, and not
+register 31, gives `none`: CONSTRAINED UNPREDICTABLE (`str_imm_gen.xml:358`; Arm ARM
+K1.2.17.24.1, p. K1-16829). -/
+theorem decode_str_post_overlap (sz : BitVec 1) (imm9 : BitVec 9) (r : Reg) (h : r ≠ 31#5) :
+    decode (1#1 ++ sz ++ 0b111#3 ++ 0#1 ++ 0b00#2 ++ 0b00#2 ++ 0#1 ++ imm9 ++ 0b01#2 ++ r ++ r)
+      = none :=
+  Silmaril.Proofs.Machine.AArch64.Decode.decode_str_post_overlap sz imm9 r h
+
+/-- Every pre-index STR (immediate) word whose base register is also its `Rt`, and not
+register 31, gives `none`: CONSTRAINED UNPREDICTABLE, as for the post-index form. -/
+theorem decode_str_pre_overlap (sz : BitVec 1) (imm9 : BitVec 9) (r : Reg) (h : r ≠ 31#5) :
+    decode (1#1 ++ sz ++ 0b111#3 ++ 0#1 ++ 0b00#2 ++ 0b00#2 ++ 0#1 ++ imm9 ++ 0b11#2 ++ r ++ r)
+      = none :=
+  Silmaril.Proofs.Machine.AArch64.Decode.decode_str_pre_overlap sz imm9 r h
 
 /-! ## Families that give `none`
 
@@ -899,37 +1272,46 @@ written as one group, `(0b111#3 ++ vr ++ 0b01#2)` or `(0b111#3 ++ vr ++ 0b00#2)`
 the bits `111[29:27] VR[26] 01[25:24]` of the class diagrams, in the same order. -/
 
 /-- Every word of the class load/store register (unsigned immediate) whose
-`(size, VR, opc)` is not `(00, 0, 01)` gives `none`: it is STRB, LDRSB, LDRH, STRH, LDR,
-STR, a SIMD&FP row or another row of the class (`encodingindex.xml:87986-88216`), none of
-which is modelled. With `decode_ldrb_unsigned` this covers the whole class. -/
-theorem decode_loadStoreUnsigned_not_ldrb (size : BitVec 2) (vr : BitVec 1) (opc : BitVec 2)
-    (imm12 : BitVec 12) (rn rt : Reg)
-    (notLdrb : ¬ (size = 0b00#2 ∧ vr = 0#1 ∧ opc = 0b01#2)) :
+`(size, VR, opc)` is not a modelled row gives `none`. The modelled rows are `(00, 0, 01)`,
+LDRB; `(10, 0, 01)` and `(11, 0, 01)`, LDR; `(10, 0, 00)` and `(11, 0, 00)`, STR. Every
+other word is STRB, LDRSB, LDRH, STRH, LDRSH, LDRSW, PRFM, a SIMD&FP row or another row of
+the class (`encodingindex.xml:87986-88216`), none of which is modelled. With
+`decode_ldrb_unsigned`, `decode_ldr_unsigned` and `decode_str_unsigned` this covers the
+whole class. -/
+theorem decode_loadStoreUnsigned_not_modelled (size : BitVec 2) (vr : BitVec 1)
+    (opc : BitVec 2) (imm12 : BitVec 12) (rn rt : Reg)
+    (notModelled : ¬ (vr = 0#1 ∧ ((size = 0b00#2 ∧ opc = 0b01#2) ∨
+      ((size = 0b10#2 ∨ size = 0b11#2) ∧ (opc = 0b01#2 ∨ opc = 0b00#2))))) :
     decode (size ++ (0b111#3 ++ vr ++ 0b01#2) ++ opc ++ imm12 ++ rn ++ rt) = none :=
-  Silmaril.Proofs.Machine.AArch64.Decode.decode_loadStoreUnsigned_not_ldrb size vr opc imm12
-    rn rt notLdrb
+  Silmaril.Proofs.Machine.AArch64.Decode.decode_loadStoreUnsigned_not_modelled size vr opc
+    imm12 rn rt notModelled
 
 /-- Every word of the class load/store register (immediate post-indexed) whose
-`(size, VR, opc)` is not `(00, 0, 01)` gives `none` (`encodingindex.xml:86623-86866`).
-With `decode_ldrb_post` and `decode_ldrb_post_overlap` this covers the whole class. -/
-theorem decode_loadStorePost_not_ldrb (size : BitVec 2) (vr : BitVec 1) (opc : BitVec 2)
+`(size, VR, opc)` is not a modelled row (LDRB, LDR, STR, as in
+`decode_loadStoreUnsigned_not_modelled`) gives `none` (`encodingindex.xml:86623-86866`).
+With `decode_ldrb_post`, `decode_ldrb_post_overlap` and the same two theorems for LDR and
+for STR this covers the whole class. -/
+theorem decode_loadStorePost_not_modelled (size : BitVec 2) (vr : BitVec 1) (opc : BitVec 2)
     (imm9 : BitVec 9) (rn rt : Reg)
-    (notLdrb : ¬ (size = 0b00#2 ∧ vr = 0#1 ∧ opc = 0b01#2)) :
+    (notModelled : ¬ (vr = 0#1 ∧ ((size = 0b00#2 ∧ opc = 0b01#2) ∨
+      ((size = 0b10#2 ∨ size = 0b11#2) ∧ (opc = 0b01#2 ∨ opc = 0b00#2))))) :
     decode (size ++ (0b111#3 ++ vr ++ 0b00#2) ++ opc ++ 0#1 ++ imm9 ++ 0b01#2 ++ rn ++ rt)
       = none :=
-  Silmaril.Proofs.Machine.AArch64.Decode.decode_loadStorePost_not_ldrb size vr opc imm9 rn rt
-    notLdrb
+  Silmaril.Proofs.Machine.AArch64.Decode.decode_loadStorePost_not_modelled size vr opc imm9
+    rn rt notModelled
 
 /-- Every word of the class load/store register (immediate pre-indexed) whose
-`(size, VR, opc)` is not `(00, 0, 01)` gives `none` (`encodingindex.xml:86867-87110`).
-With `decode_ldrb_pre` and `decode_ldrb_pre_overlap` this covers the whole class. -/
-theorem decode_loadStorePre_not_ldrb (size : BitVec 2) (vr : BitVec 1) (opc : BitVec 2)
+`(size, VR, opc)` is not a modelled row (LDRB, LDR, STR) gives `none`
+(`encodingindex.xml:86867-87110`). With `decode_ldrb_pre`, `decode_ldrb_pre_overlap` and
+the same two theorems for LDR and for STR this covers the whole class. -/
+theorem decode_loadStorePre_not_modelled (size : BitVec 2) (vr : BitVec 1) (opc : BitVec 2)
     (imm9 : BitVec 9) (rn rt : Reg)
-    (notLdrb : ¬ (size = 0b00#2 ∧ vr = 0#1 ∧ opc = 0b01#2)) :
+    (notModelled : ¬ (vr = 0#1 ∧ ((size = 0b00#2 ∧ opc = 0b01#2) ∨
+      ((size = 0b10#2 ∨ size = 0b11#2) ∧ (opc = 0b01#2 ∨ opc = 0b00#2))))) :
     decode (size ++ (0b111#3 ++ vr ++ 0b00#2) ++ opc ++ 0#1 ++ imm9 ++ 0b11#2 ++ rn ++ rt)
       = none :=
-  Silmaril.Proofs.Machine.AArch64.Decode.decode_loadStorePre_not_ldrb size vr opc imm9 rn rt
-    notLdrb
+  Silmaril.Proofs.Machine.AArch64.Decode.decode_loadStorePre_not_modelled size vr opc imm9 rn
+    rt notModelled
 
 /-- Every word with `111` in bits 29:27, `00` in bits 25:24 and bit 21 set gives `none`,
 whatever bits 11:10 are: the register-offset loads and stores and their neighbours, which
@@ -988,6 +1370,14 @@ theorem decode_eq_nop_iff {word : BitVec 32} :
     decode word = some .nop ↔ word = 0xd503201f#32 :=
   Silmaril.Proofs.Machine.AArch64.Decode.decode_eq_nop_iff
 
+/-- `decode` gives `BRK #imm16` for the word `11010100001[31:21] imm16[20:5] 00000[4:0]`,
+that is `0xD4200000 | imm16 << 5` (`brk.xml:33-65`), and for no other word. So a word that
+decodes to a BRK holds the immediate of the instruction in its bits 20:5, and no word of
+another class, and no other row of the exception generation class, is taken for a BRK. -/
+theorem decode_eq_brk_iff (word : BitVec 32) (imm16 : BitVec 16) :
+    decode word = some (.brk imm16) ↔ word = 0b11010100001#11 ++ imm16 ++ 0b00000#5 :=
+  Silmaril.Proofs.Machine.AArch64.Decode.decode_eq_brk_iff word imm16
+
 /-! ## Well-formed results -/
 
 /-- `decode` never produces an add/subtract instruction with the ROR shift, nor a 32-bit
@@ -1015,11 +1405,14 @@ theorem decode_moveWide_wellFormed {word : BitVec 32} {w : Width} {op : MoveWide
     (h : decode word = some (.moveWide w op rd imm16 hw)) : w = .w32 → hw.toNat < 2 :=
   Silmaril.Proofs.Machine.AArch64.Decode.decode_moveWide_wellFormed h
 
-/-- `decode` never produces an LDRB with writeback (pre-index or post-index) whose base
-register is also its target, unless that register is 31: the CONSTRAINED UNPREDICTABLE case
-of the shared Decode section, `wback && n == t && n != 31` (`ldrb_imm.xml:290`; Arm ARM
-K1.2.17.11.1, p. K1-16824). Nothing is said about the unsigned-offset form, which has no
-writeback: there `rn = rt` is allowed (`decode_39400021`). -/
+/-- `decode` never produces an LDRB, LDR or STR with writeback (pre-index or post-index)
+whose base register is also its `Rt`, unless that register is 31: the CONSTRAINED
+UNPREDICTABLE case of the shared Decode sections, `wback && n == t && n != 31`
+(`ldrb_imm.xml:290`, `ldr_imm_gen.xml:365`, `str_imm_gen.xml:358`; Arm ARM K1.2.17.11.1 and
+K1.2.17.10.1, p. K1-16824, for the loads, and K1.2.17.24.1, p. K1-16829, for the store).
+The statement is for every `op`, so it speaks for all three instructions. Nothing is said
+about the unsigned-offset form, which has no writeback: there `rn = rt` is allowed
+(`decode_39400021`). -/
 theorem decode_loadStoreImm_wellFormed {word : BitVec 32} {op : LoadStoreOp} {rt rn : Reg}
     {index : IndexMode} (h : decode word = some (.loadStoreImm op rt rn index)) :
     (∀ imm12, index ≠ .unsignedOffset imm12) → ¬ (rn = rt ∧ rn ≠ 31#5) :=
