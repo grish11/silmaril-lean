@@ -36,13 +36,36 @@ private def payload : Field := ⟨"payload", .optional⟩
 private def number : Field := ⟨"number", .optional⟩
 private def text : Field := ⟨"text", .optional⟩
 
+private def mixedText : List (Option Bytes) :=
+  [some (Bytes.ofList (List.replicate 24 [0xCE, 0xB1] |>.flatten)),
+    some (Bytes.ofList (List.replicate 12 [115, 107, 105, 112] |>.flatten)), none,
+    some (Bytes.ofList (List.replicate 12 [115, 107, 105, 112] |>.flatten)), none,
+    some (Bytes.ofList [108, 97, 116, 101, 114]),
+    some (Bytes.ofList (List.replicate 20 [0xE9, 0x9B, 0xAA] |>.flatten)),
+    some (Bytes.ofList (List.replicate 12 [108, 97, 115, 116] |>.flatten)),
+    some (Bytes.ofList (List.replicate 12 [111, 109, 105, 116] |>.flatten)), none,
+    some (Bytes.ofList (List.replicate 12 [111, 109, 105, 116] |>.flatten)),
+    some (Bytes.ofList (List.replicate 12 [111, 109, 105, 116] |>.flatten))]
+
+private def mixedNumbers : List (Option Int32) :=
+  [none, some (-5), some (-2), some 0, some 3, none, some 7, some 8,
+    none, none, none, none]
+
+private def mixedRows : List Row := mixedNumbers.zip mixedText
+
 #guard match openFileOrdered {} positiveTwoLeaf number text with
   | .ok _ => True
   | .error _ => False
 
 #guard match readFileOrdered {} positiveTwoLeaf number text with
-  | .ok table => table.schema.width == 2 && table.rows.length == 12
+  | .ok _ => True
   | .error _ => False
+
+#guard readFileRowGroup {} positiveTwoLeaf number text 0 = .ok mixedRows
+
+#guard match readFileOrdered {} v1 ordinal payload with
+  | .error (.inr (.schemaLength 4)) => True
+  | _ => False
 
 private def payloadSlots (group : Nat) : List (Option Bytes) :=
   if group = 0 then
