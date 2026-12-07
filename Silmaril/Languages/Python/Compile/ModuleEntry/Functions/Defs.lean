@@ -20,6 +20,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ModuleClas
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.MethodFreevars.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.FunctionAttributeStore.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.InlineFunctionActual.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LiteralDoc.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NormalTry.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NumericArgument.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.PreparedClass.Defs
@@ -2345,6 +2346,11 @@ inductive Action (scope : Scope) where
   | methodFreevars (test : MethodFreevars.Test scope)
   | functionAttributeStore (plan : FunctionAttributeStore.Plan scope)
   | functionModule (plan : FunctionModule.Plan scope)
+  | moduleDoc (value : Core.Text)
+  | checkDoc (plan : LiteralDoc.Plan)
+  | defineDoc (name : Name) (child : ScopeTree)
+      (parameters : Core.Closure.Parameters (frameLayout child.scope))
+      (body : Compile.Closure.Body.Code (frameLayout child.scope)) (doc : Option Core.Text)
   | deleteGlobal (name : Name) (reference : GlobalReference scope name)
   | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.ProtectedStep scope))
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
@@ -2524,6 +2530,20 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
   | deleteGlobal {index name rest tail} (reference : GlobalReference tree.scope name)
       (next : Translation tree index rest tail) :
       Translation tree index (.deleteTargets [.name name] :: rest) (.deleteGlobal name reference :: tail)
+  | moduleDoc {points value rest tail}
+      (literal : Core.Text.ofPoints? points = some value) (remaining : Translation tree 0 rest tail) :
+      Translation tree 0 (.expression (.text points) :: rest) (.moduleDoc value :: tail)
+  | checkDoc {index statement rest plan tail}
+      (checked : LiteralDoc.check? tree.scope statement = some plan)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.checkDoc plan :: tail)
+  | defineDoc {index name declaration first body rest child parameters code doc tail}
+      (checked : LiteralDoc.prefix? first = some doc)
+      (definition : DefinitionTranslation tree index declaration body child parameters code)
+      (_reference : GlobalReference tree.scope name)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (.functionDef name declaration (first :: body) [] none :: rest)
+        (.defineDoc name child parameters code doc :: tail)
   | functionModule {index statement rest plan tail}
       (checked : FunctionModule.Translation tree.scope statement plan)
       (next : Translation tree index rest tail) :
@@ -2993,6 +3013,17 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
           keywordOnlyCollectors := receivers.keywordOnlyCollectors.filter (· != name),
           mappingTuples := receivers.mappingTuples.filter (· != name),
           assertionCollectors := receivers.assertionCollectors.filter (· != name) }
+        match split : body with
+        | first :: suite =>
+          if doc : (LiteralDoc.prefix? first).isSome then
+            let parameters ← (Compile.Closure.Body.checkParameters child.scope declaration).mapError .functionBody
+            let code ← (Compile.Closure.Body.lowerBodyWith child true 0 suite).mapError .functionBody
+            let definition : DefinitionTranslation tree index declaration suite child parameters.val code.val :=
+              ⟨located, scopeMatches.1, scopeMatches.2, parameters.property.1, parameters.property.2, code.property⟩
+            let tail ← lowerPlan tree (index + 1) rest receivers
+            return ⟨.defineDoc name child parameters.val code.val ((LiteralDoc.prefix? first).get doc) :: tail.val,
+              split.symm ▸ .defineDoc (Option.some_get doc).symm definition reference tail.property⟩
+        | [] => pure ()
         if h : (Generator.check child.scope name declaration body).isSome then
           let code := (Generator.check child.scope name declaration body).get h
           have checked : Generator.check child.scope name declaration body = some code :=
@@ -3105,6 +3136,10 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     let tail ← lowerPlan tree index rest (receivers.keep (· != name))
     return ⟨.deleteGlobal name reference :: tail.val, .deleteGlobal reference tail.property⟩
   | statement :: rest => do
+    if checked : (LiteralDoc.check? tree.scope statement).isSome then
+      let plan := (LiteralDoc.check? tree.scope statement).get checked
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.checkDoc plan :: tail.val, .checkDoc (Option.some_get checked).symm tail.property⟩
     if checked : (InlineFunctionActual.check? tree index statement).isSome then
       let plan := (InlineFunctionActual.check? tree index statement).get checked
       let tail ← lowerPlan tree (index + 1) rest receivers
@@ -3518,12 +3553,22 @@ structure Checked (source : Source.Module) where
   actions : List (Action tree.scope)
   lowered : Translation tree 0 source.body actions
 
+def lowerModulePlan (tree : ScopeTree) (receivers : ModuleReceivers) : (body : List Source.Stmt) →
+    Except Error {actions // Translation tree 0 body actions}
+  | .expression (.text points) :: rest => do
+    match literal : Core.Text.ofPoints? points with
+    | none => lowerPlan tree 0 (.expression (.text points) :: rest) receivers
+    | some value =>
+      let tail ← lowerPlan tree 0 rest receivers
+      return ⟨.moduleDoc value :: tail.val, .moduleDoc literal tail.property⟩
+  | body => lowerPlan tree 0 body receivers
+
 def check (source : Source.Module) : Except Error (Checked source) :=
   match analyzed : Source.analyze source with
   | .error diagnostic => .error (.scope diagnostic)
   | .ok tree =>
     if kind : tree.scope.context.kind = .module_ then
-      (lowerPlan tree 0 source.body { functionAttributes := FunctionAttributeStore.candidates source.body }).map fun lower =>
+      (lowerModulePlan tree { functionAttributes := FunctionAttributeStore.candidates source.body } source.body).map fun lower =>
         ⟨tree, analyzed, kind, lower.val, lower.property⟩
     else .error .moduleScope
 

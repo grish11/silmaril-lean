@@ -3036,6 +3036,18 @@ not invocation. Linked entry, return, and receipt still require the call to
 reach those stages. Arbitrary lambda signatures, capture transport, and
 arbitrary nested argument expressions are outside this profile.
 
+The first literal text in a module binds `__doc__` before the remaining
+statements. Plain fixed-parameter function definitions retain a leading
+literal text in the function's own attribute storage at publication, not
+in the linked code or on first read. A leading bytes literal or an addition
+of two exact text literals is inert in this bounded function profile and
+is not a docstring. A direct stock class with no explicit bases or keywords
+puts its leading literal text in the actual class namespace during its suite.
+Checked text equality and `is None` read the live module binding, reached
+function, or own stock class namespace, with no invocation or metadata
+inheritance. Mutable `__doc__`, arbitrary later expression statements,
+and decorated/derived documented classes are outside this addition.
+
 The seeded runner can publish a live instance returned by a checked
 straight-line factory. The factory must be a recorded publication with
 the existing integer factory operands. Its linked body tracks local class

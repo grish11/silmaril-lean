@@ -4456,6 +4456,12 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     let value := (readIndexedReceiver live context source).bind fun value =>
       (exactModuleValue value).mapError (fun _ => ModuleFailure.unsupported) |>.map fun _ => some (destination, value)
     (⟨value, [], some live.moduleGlobals⟩, context.heap.clearGlobalWrites)
+  | .checkDoc plan =>
+    let live := applyGlobalWrites space context.heap
+    let session := moduleSession live context
+    match LiteralDoc.run context.heap session.readLiveName plan with
+    | .ok () => finishGlobalWrites live (⟨.ok none, [], none⟩, context.heap)
+    | .error failure => finishGlobalWrites live (⟨.error (membershipFailure failure), [], none⟩, context.heap)
   | .functionModule plan =>
     let result := FunctionModule.run context.heap (readRangeArgument space context) plan
     (⟨(result.map (Option.map fun (name, value) => (name, seededValue value))).mapError
@@ -4490,6 +4496,12 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
         | .ok saved =>
           let (closure, heap) := Core.Closure.FunctionModule.capture context.heap function.closure saved
           (⟨.ok (some (name, .function closure)), [], none⟩, heap)
+  | .publishDoc name function doc =>
+    match Core.Closure.Dispatch.resolve context.table function.ref with
+    | .error error => (⟨.error (.publicationFault error), [], none⟩, context.heap)
+    | .ok _ =>
+      let (closure, heap) := LiteralDoc.capture context.heap function.closure doc
+      (⟨.ok (some (name, .function closure)), [], none⟩, heap)
   | .publishOwnAttributes name function =>
     match Core.Closure.Dispatch.resolve context.table function.ref with
     | .error error => (⟨.error (.publicationFault error), [], none⟩, context.heap)
@@ -4655,7 +4667,7 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
       let updated := applyBinding reached binding
       let recorded := match instruction with
         | .publish _ function => context.recordPublication function
-        | .publishOwnAttributes _ function | .publishFunctionModule _ function => match binding with
+        | .publishDoc _ function _ | .publishOwnAttributes _ function | .publishFunctionModule _ function => match binding with
           | some (_, .function closure) => context.recordPublication function closure
           | _ => context
         | .decorate .. | .decorateFunctionModule .. => match binding with
@@ -4670,6 +4682,7 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
         | _, _ => context.escaped
       let next := match instruction, binding with
         | .publish name _, some (_, .function closure)
+        | .publishDoc name _ _, some (_, .function closure)
         | .publishOwnAttributes name _, some (_, .function closure)
         | .publishFunctionModule name _, some (_, .function closure) => some (⟨name, closure⟩ : AdjacentPublication)
         | _, _ => carriedAdjacent? pending rest
