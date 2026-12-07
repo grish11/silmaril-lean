@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Languages.Starlark.Functions.Lowering.Denotation.Thms
+import Silmaril.Languages.Starlark.Functions.Comprehensions.Expression.Defs
 import Silmaril.Languages.Starlark.Functions.Lowering.Quote.Defs
 import Silmaril.Languages.Starlark.Modules.Resolve.Defs
 meta import Silmaril.Languages.Starlark.Functions.Lowering.Denotation.Defs
@@ -699,5 +700,49 @@ private def rangeExpr (args : List Expr) : Expr := .callPos (.atom (.builtin .ra
   check (note 1 left) (note 2 one) (.sequenceSizeLimit (bound + 1)) [1, 2] &&
     check (length (note 1 (integer 3))) (note 2 one) bad [1] &&
     check (note 1 left) (length (note 2 (integer 3))) bad [1, 2]
+
+-- Lexical bytes augmentation changes just the target, not another binding
+-- that held the same bytes. Staged RHS code restores its caller scratch.
+#guard
+  let x : Binding := ⟨.local, "x"⟩
+  let alias : Binding := ⟨.local, "alias"⟩
+  let old := Lists.Value.bytes #[0, 237, 176]
+  let scratch := Comprehensions.argumentSlot 0
+  let sentinel := Lists.Value.scalar (.int 41)
+  let initial : Lists.State := {root with iterators := [91, 91], reports := some #[#[0, 255]]}
+  let start := ((initial.allocateSlot x).allocateSlot alias).write x old
+  let start := (start.write alias old).write scratch sentinel
+  let rhs := note 2 (.atom (.bytes #[128, 255]))
+  let runOne := fun body => run program (.seq setup body) start
+  let actual := Lists.Value.bytes #[0, 237, 176, 128, 255]
+  let same := fun (a b : Lists.State) => decide (a.heap = b.heap ∧ a.iterators = b.iterators ∧ a.reports = b.reports)
+  match runOne (.augmentNameExpr .add x rhs),
+      runOne (Comprehensions.augmentNameCode .add x (.plain rhs) Comprehensions.directStages),
+      runOne (Comprehensions.augmentNameCode .add x (.plain rhs) (Comprehensions.loweredStages 5)) with
+  | .ok .next direct, .ok .next staged, .ok .next lowered =>
+    same direct staged && same direct lowered && observed lowered [2] &&
+      [direct, staged, lowered].all fun next => decide (
+        (next.bindingValue x).toOption = some actual ∧ (next.bindingValue alias).toOption = some old ∧
+        (next.bindingValue scratch).toOption = some sentinel ∧ next.slots x = start.slots x ∧
+        next.iterators = start.iterators ∧ next.reports = start.reports)
+  | _, _, _ => false
+
+-- A bad binding skips RHS; a bad RHS or join keeps effects but never stores.
+#guard
+  let x : Binding := ⟨.local, "x"⟩
+  let old := Lists.Value.bytes (Array.replicate Lists.sequenceSizeLimit 255)
+  let initial := root.allocateSlot x
+  let check := fun (start : Lists.State) rhs expected trace =>
+    let runOne := fun body => run program (.seq setup body) start
+    match runOne (.augmentNameExpr .add x rhs),
+        runOne (Comprehensions.augmentNameCode .add x (.plain rhs) (Comprehensions.loweredStages 5)) with
+    | .error e direct, .error f lowered =>
+      e == expected && f == expected && observed direct trace && observed lowered trace &&
+        decide (direct.heap = lowered.heap ∧ direct.iterators = lowered.iterators ∧
+          (lowered.bindingValue x).toOption = (start.bindingValue x).toOption)
+    | _, _ => false
+  check initial (note 2 (.atom (.bytes #[0]))) (.uninitialized x) [] &&
+    check (initial.write x old) (length (note 2 (integer 9))) (.builtinType .len (.scalar (.int 9))) [2] &&
+    check (initial.write x old) (note 2 (.atom (.bytes #[0]))) (.sequenceSizeLimit (Lists.sequenceSizeLimit + 1)) [2]
 
 end Silmaril.Languages.Starlark.Functions.Lowering
