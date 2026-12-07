@@ -28,11 +28,14 @@ The witnesses cover:
    different stream IDs
 8. **Clock-free suffix**: LLEN on the final store after XADD returns the stream
    length or WRONGTYPE, verifying cross-family store reads
-9. **Forward and backward**: `wireReplay_forward` at a concrete trace connects the
-   executable to the relational `MixedTraceSpec`; `wireReplay_list_complete`
-   connects `ListMixedTraceSpec` back to the executable
+9. **Forward**: `wireReplay_forward` at a concrete trace connects the executable
+   to the relational `MixedTraceSpec`
 10. **Nonempty suffix**: every checked trace leaves a nonempty suffix, confirming
     the replay consumed exactly the frames and nothing more
+11. **listReplay iff**: unconditional iff — `listReplay` on a list-only trace
+    produces the same result, and `listReplay_iff` applied both directions
+12. **listReplay agreement**: `listReplay_agrees` connects `listReplay` to
+    `wireReplay` for accepted inputs
 -/
 
 namespace Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed
@@ -271,11 +274,10 @@ theorem reverseWrongtype :
       some ([.ok (.integer 1), .error .wrongType],
             afterHashOnly, suffixBytes) := by cbv
 
-/-! ### 9. Forward and backward: executable ↔ relational
+/-! ### 9. Forward: executable → relational MixedTraceSpec
 
-Apply `wireReplay_forward` to the concrete mixed trace; apply
-`wireReplay_list_complete` to demonstrate the backward direction on the
-list-only subset. -/
+Apply `wireReplay_forward` to the concrete mixed trace. This is the general
+forward relation covering all legacy families. -/
 
 set_option maxHeartbeats 16000000 in
 /-- The executable mixed replay implies the relational `MixedTraceSpec`. -/
@@ -301,7 +303,53 @@ theorem mixedSuffix_nonempty :
 theorem mixedSuffix_eq :
     suffixBytes = ascii "PING\r\n" := rfl
 
-/-! ### 11. Cross-family store coherence
+/-! ### 11. listReplay iff: unconditional iff on a list-only trace
+
+A list-only trace: XADD creates stream, RPUSH on stream key → WRONGTYPE,
+RPUSH on list key → 1. No hash/set commands. `listReplay` accepts this
+and `listReplay_iff` applies in both directions. -/
+
+private def listOnlyTrace : Bytes :=
+  inlineXadd ++ inlineRpush ++ inlineRpushQ ++ suffixBytes
+
+private def listOnlySchedule : List UInt64 := [1000, 0, 0]
+
+private def afterListOnly : Store :=
+  afterXadd.write listKey (some (.list (ascii "x") []))
+
+private def listOnlyReplies : List Response :=
+  [.ok (⟨1000, 0⟩ : Stream.ID).reply, .error .wrongType, .ok (.integer 1)]
+
+set_option maxHeartbeats 16000000 in
+/-- `listReplay` on a list-only trace. -/
+theorem listOnlyReplay :
+    listReplay Limits.default empty listOnlyTrace listOnlySchedule =
+      some (listOnlyReplies, afterListOnly, suffixBytes) := by cbv
+
+/-- Forward iff: `listReplay` → `ListMixedTraceSpec` via `listReplay_iff.mp`. -/
+theorem listOnlySpec :
+    ListMixedTraceSpec Limits.default empty listOnlyTrace listOnlySchedule
+      listOnlyReplies afterListOnly suffixBytes :=
+  listReplay_iff.mp listOnlyReplay
+
+/-- Backward iff: `ListMixedTraceSpec` → `listReplay` via `listReplay_iff.mpr`. -/
+theorem listOnlyReplay' :
+    listReplay Limits.default empty listOnlyTrace listOnlySchedule =
+      some (listOnlyReplies, afterListOnly, suffixBytes) :=
+  listReplay_iff.mpr listOnlySpec
+
+/-! ### 12. listReplay agreement
+
+`listReplay_agrees`: when `listReplay` succeeds, `wireReplay` succeeds with
+the same result. -/
+
+/-- Agreement: the list-only trace also succeeds under `wireReplay`. -/
+theorem listOnlyBroadReplay :
+    wireReplay Limits.default empty listOnlyTrace listOnlySchedule =
+      some (listOnlyReplies, afterListOnly, suffixBytes) :=
+  listReplay_agrees listOnlyReplay
+
+/-! ### 13. Cross-family store coherence
 
 The final store after the full mixed trace has: stream at `s`, hash at `h`,
 list at `q`. Each key's value is exactly what the respective command created. -/

@@ -1,5 +1,5 @@
 release = "8.12.0"
-commit = "480fd5a486"
+commit = "898fede508"
 reference = "docs/projects/redis-c1/reference.json"
 scope = "mixed-standalone-replay"
 extends = "docs/projects/redis-c1/experimental/stream-clocked-exec-wire.toml"
@@ -12,7 +12,9 @@ observation = [
   "legacyStep_list: legacyStep is total on list requests, returns same result as Data.Lists.step",
   "legacyStep_sound: executable legacy step implies Data.AdmissibleHistory.atomic relation",
   "wireReplay_forward: executable wireReplay success implies relational MixedTraceSpec (general, all legacy families)",
-  "wireReplay_list_complete: ListMixedTraceSpec implies wireReplay success (backward direction, restricted to ListArgv deterministic subset)",
+  "listReplay: list-only restriction wrapper sharing classifyArgv dispatch, rejects non-list legacy frames via isListRequest",
+  "listReplay_iff: unconditional iff — listReplay succeeds ↔ ListMixedTraceSpec holds (same relation both directions)",
+  "listReplay_agrees: listReplay success implies wireReplay success with same result",
   "independent deterministic domain: ListMixedTraceSpec uses Data.Lists.step (functional, always exact), not the same run function hidden in a predicate",
   "both-encoding same-trace: inline and RESP2 produce identical results for the same mixed trace",
   "clock sensitivity: same XADD at different timestamps produces different stream IDs (1000-0 vs 2000-0)",
@@ -66,7 +68,10 @@ checked = [
   "legacyStep_list (legacyStep total on list requests, equals Data.Lists.step)",
   "legacyStep_sound (legacyStep success implies Data.AdmissibleHistory.atomic)",
   "wireReplay_forward (wireReplay success implies MixedTraceSpec — general, all legacy)",
-  "wireReplay_list_complete (ListMixedTraceSpec implies wireReplay success — backward, ListArgv subset)",
+  "wireReplay_list_complete (ListMixedTraceSpec implies wireReplay success — corollary)",
+  "isListRequest_ofList (isListRequest (ofList req) = some req — definitional)",
+  "listReplay_iff (unconditional: listReplay ↔ ListMixedTraceSpec — same relation both ways)",
+  "listReplay_agrees (listReplay success implies wireReplay success)",
 ]
 witnesses = [
   "mixed trace with WRONGTYPE: XADD→stream, RPUSH→WRONGTYPE, HSET→1, RPUSH(q)→1",
@@ -80,6 +85,8 @@ witnesses = [
   "reverse WRONGTYPE: HSET then XADD on same key",
   "forward: wireReplay_forward applied at concrete trace (MixedTraceSpec)",
   "nonempty suffix: suffixBytes ≠ [] (PING\\r\\n)",
+  "listReplay iff concrete: listReplay_iff.mp + listReplay_iff.mpr on list-only trace",
+  "listReplay agreement concrete: listReplay_agrees on list-only trace → wireReplay",
   "cross-family store coherence: stream, hash, list at distinct keys + absent key",
 ]
 
@@ -89,6 +96,9 @@ legacyStep_list = "propext, Classical.choice, Quot.sound"
 legacyStep_sound = "propext, Classical.choice, Quot.sound"
 wireReplay_forward = "propext, Classical.choice, Quot.sound"
 wireReplay_list_complete = "propext, Classical.choice, Quot.sound"
+isListRequest_ofList = "propext, Classical.choice"
+listReplay_iff = "propext, Classical.choice, Quot.sound"
+listReplay_agrees = "propext, Classical.choice, Quot.sound"
 note = "All theorems use only the standard Lean axioms. No sorry, no native_decide, no custom axioms."
 
 [excluded]
@@ -101,7 +111,7 @@ forms = [
   "concurrent client interleaving",
   "full connection machine (multi-client, pipeline)",
   "general transaction refactor",
-  "backward direction of wireReplay iff for nondeterministic legacy commands (hash/set)",
+  "nondeterministic legacy iff (hash/set backward — HGETALL permutation, SPOP choice)",
   "WATCH/DISCARD/dirty queue",
   "expiry integration",
 ]

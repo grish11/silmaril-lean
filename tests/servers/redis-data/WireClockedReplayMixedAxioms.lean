@@ -10,3 +10,9 @@ open Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed in
 #print axioms wireReplay_forward
 open Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed in
 #print axioms wireReplay_list_complete
+open Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed in
+#print axioms isListRequest_ofList
+open Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed in
+#print axioms listReplay_iff
+open Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed in
+#print axioms listReplay_agrees

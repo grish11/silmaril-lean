@@ -53,11 +53,16 @@ replay to the relational `MixedTraceSpec` for all legacy command families
 `Data.AdmissibleHistory.atomic`, which covers nondeterministic commands.
 
 The restricted `ListMixedTraceSpec` replaces the relational legacy step
-with the functional `Data.Lists.step` for list commands. On this subset:
-- `wireReplay_list_complete`: `ListMixedTraceSpec` → `wireReplay` succeeds.
-  Combined with `wireReplay_forward`, this gives the iff for the list subset.
-- Proved using `ClockedGenerated.decode_full_iff` for the generated grammar
-  and `WireHistory.decode_iff` with name disjointness for legacy routing.
+with the functional `Data.Lists.step` for list commands. A list-only
+replay wrapper `listReplay` shares the same `classifyArgv` dispatch but
+rejects non-list legacy frames (via `isListRequest`), and runs
+`Data.Lists.step` directly for list commands. The unconditional iff:
+
+    `listReplay_iff : listReplay ... = some (...) ↔ ListMixedTraceSpec ...`
+
+uses the same `ListMixedTraceSpec` in both directions. The agreement
+theorem `listReplay_agrees` connects `listReplay` back to `wireReplay`:
+when `listReplay` succeeds, `wireReplay` succeeds with the same result.
 
 ## Scope exclusions
 
@@ -167,6 +172,50 @@ def wireReplay (limits : Limits) (store : Store) (bytes : Bytes) :
   | now :: rest => do
     let (reply, next, suffix) ← decodeStep limits now store bytes
     let (replies, final, remaining) ← wireReplay limits next suffix rest
+    return (reply :: replies, final, remaining)
+
+/-! ## List-only restriction -/
+
+/-- Extract the list request from a WireHistory request, returning `none` for
+hash/set/counted requests. `WireHistory.ofList` injects via three `.inl`s;
+only that path matches. -/
+def isListRequest : WireHistory.Request → Option Data.Lists.Request
+  | .inl (.inl (.inl request)) => some request
+  | _ => none
+
+/-- List-only decode step. Same `classifyArgv` dispatch as `decodeStep`, but
+rejects non-list legacy frames. For list commands, uses `Data.Lists.step`
+directly (functional, always total on list requests). -/
+def listDecodeStep (limits : Limits) (now : UInt64) (store : Store) (bytes : Bytes) :
+    Option (Response × Store × Bytes) :=
+  match Redis.Wire.readFrame bytes with
+  | .error _ => none
+  | .ok (argv, rest) =>
+    match classifyArgv argv with
+    | some (.generated cmd) =>
+      let (reply, next) := Generated.step now store cmd
+      some (reply, next, rest)
+    | some (.legacy request) =>
+      match isListRequest request with
+      | some listReq =>
+        let (reply, next) := Data.Lists.step limits store listReq
+        some (reply, next, rest)
+      | none => none
+    | none => none
+
+/-- List-only replay. Same structure as `wireReplay`, but uses `listDecodeStep`
+which rejects non-list legacy frames. When `listReplay` succeeds, every legacy
+frame was a list command and was stepped functionally via `Data.Lists.step`.
+
+The unconditional iff `listReplay_iff` connects this to `ListMixedTraceSpec`;
+the agreement `listReplay_agrees` shows success implies `wireReplay` succeeds
+with the same result. -/
+def listReplay (limits : Limits) (store : Store) (bytes : Bytes) :
+    List UInt64 → Option (List Response × Store × Bytes)
+  | [] => some ([], store, bytes)
+  | now :: rest => do
+    let (reply, next, suffix) ← listDecodeStep limits now store bytes
+    let (replies, final, remaining) ← listReplay limits next suffix rest
     return (reply :: replies, final, remaining)
 
 /-! ## Relational specification (general) -/

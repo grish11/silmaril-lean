@@ -45,7 +45,11 @@ theorem legacyStep_sound {limits : Limits} {store next : Store}
 
 If `wireReplay` returns `some (replies, store₁, suffix)`, then the relational
 `MixedTraceSpec` holds. The generated XADD steps carry exact functional equality;
-the legacy steps carry the full `Data.AdmissibleHistory.atomic` relation. -/
+the legacy steps carry the full `Data.AdmissibleHistory.atomic` relation.
+
+This is the general forward relation covering all legacy families (lists, hashes,
+sets). It does not form an iff with `MixedTraceSpec` because the relational
+specification includes nondeterministic commands. -/
 theorem wireReplay_forward {limits : Limits} {store₀ : Store} {bytes : Bytes}
     {timestamps : List UInt64} {replies : List Response} {store₁ : Store}
     {suffix : Bytes}
@@ -53,21 +57,48 @@ theorem wireReplay_forward {limits : Limits} {store₀ : Store} {bytes : Bytes}
     MixedTraceSpec limits store₀ bytes timestamps replies store₁ suffix :=
   Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed.wireReplay_forward h
 
-/-- Backward: `ListMixedTraceSpec` implies executable `wireReplay` succeeds.
+/-- `ListMixedTraceSpec` implies `wireReplay` succeeds.
 
-Combined with `wireReplay_forward`, this gives the iff for the list command
-subset: `wireReplay` succeeds iff `ListMixedTraceSpec` holds (via the forward
-relation embedding `ListMixedTraceSpec` into `MixedTraceSpec`).
-
-The list subset is deterministic because `Data.Lists.step` returns
-`Response × Store` directly (always wrapped in `exactReply` by `stepWith_ofList`),
-so `legacyStep` is total on list requests. -/
+Convenience corollary: follows from `listReplay_iff.mpr` composed with
+`listReplay_agrees`. Useful when a `ListMixedTraceSpec` witness is in hand
+and the caller needs `wireReplay` directly. -/
 theorem wireReplay_list_complete {limits : Limits} {store₀ : Store} {bytes : Bytes}
     {timestamps : List UInt64} {replies : List Response} {store₁ : Store}
     {suffix : Bytes}
     (spec : ListMixedTraceSpec limits store₀ bytes timestamps replies store₁ suffix) :
     wireReplay limits store₀ bytes timestamps = some (replies, store₁, suffix) :=
   Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed.wireReplay_list_complete spec
+
+/-- `isListRequest (ofList req) = some req` by definition. -/
+theorem isListRequest_ofList (req : Data.Lists.Request) :
+    isListRequest (WireHistory.ofList req) = some req :=
+  Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed.isListRequest_ofList req
+
+/-- Unconditional iff: `listReplay` succeeds iff `ListMixedTraceSpec` holds.
+
+Both directions use the same `ListMixedTraceSpec`. The forward direction
+(mp) shows that every frame `listReplay` accepts is either a generated XADD
+(functional `Generated.step`) or a list command (functional `Data.Lists.step`),
+with no hidden executable equivalence. The backward direction (mpr) shows that
+any `ListMixedTraceSpec` trace is accepted by `listReplay`. -/
+theorem listReplay_iff {limits : Limits} {store₀ : Store} {bytes : Bytes}
+    {timestamps : List UInt64} {replies : List Response} {store₁ : Store}
+    {suffix : Bytes} :
+    listReplay limits store₀ bytes timestamps = some (replies, store₁, suffix) ↔
+    ListMixedTraceSpec limits store₀ bytes timestamps replies store₁ suffix :=
+  Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed.listReplay_iff
+
+/-- When `listReplay` succeeds, `wireReplay` succeeds with the same result.
+
+This bridges the unconditional `listReplay_iff` to the broad `wireReplay`:
+any list-only trace that satisfies `ListMixedTraceSpec` also succeeds under
+the full mixed replay (which additionally accepts hash and set commands). -/
+theorem listReplay_agrees {limits : Limits} {store₀ : Store} {bytes : Bytes}
+    {timestamps : List UInt64} {replies : List Response} {store₁ : Store}
+    {suffix : Bytes}
+    (h : listReplay limits store₀ bytes timestamps = some (replies, store₁, suffix)) :
+    wireReplay limits store₀ bytes timestamps = some (replies, store₁, suffix) :=
+  Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed.listReplay_agrees h
 
 end Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed
 
