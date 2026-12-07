@@ -667,4 +667,37 @@ private def rangeExpr (args : List Expr) : Expr := .callPos (.atom (.builtin .ra
       decide (published.exports.lookup name = some (.scalar (.bool true)))
   | _ => false
 
+-- Direct and staged joins see the same operands once, with no result cell.
+#guard
+  let target : Binding := ⟨.global, "out"⟩
+  let bytes := fun payload => Expr.atom (.bytes payload)
+  let expression := Expr.scalarOp (.binary .add) [note 1 (bytes #[0, 237, 176]), note 2 (bytes #[128, 255])]
+  let value := Lists.Value.bytes #[0, 237, 176, 128, 255]
+  match execute expression, run program (.seq setup (lower expression target 5).code) root with
+  | .ok result direct, .ok .next lowered =>
+    decide (result = value ∧ (lowered.bindingValue target).toOption = some value ∧
+      direct.heap = lowered.heap ∧ direct.iterators = lowered.iterators) &&
+      observed direct [1, 2] && observed lowered [1, 2]
+  | _, _ => false
+
+-- Operand faults precede the size check and never replace the old destination.
+#guard
+  let target : Binding := ⟨.global, "out"⟩
+  let old := Lists.Value.bytes #[42]
+  let bound := Lists.sequenceSizeLimit
+  let left := Expr.atom (.bytes (Array.replicate bound 255))
+  let one := Expr.atom (.bytes #[0])
+  let check := fun lhs rhs fault trace =>
+    let expression := Expr.scalarOp (.binary .add) [lhs, rhs]
+    match execute expression, run program (.seq setup (lower expression target 5).code) (root.write target old) with
+    | .error error direct, .error loweredError lowered =>
+      error == fault && loweredError == fault && observed direct trace && observed lowered trace &&
+        decide (direct.heap = lowered.heap ∧ direct.iterators = lowered.iterators ∧
+          (lowered.bindingValue target).toOption = some old)
+    | _, _ => false
+  let bad := Lists.Error.builtinType .len (.scalar (.int 3))
+  check (note 1 left) (note 2 one) (.sequenceSizeLimit (bound + 1)) [1, 2] &&
+    check (length (note 1 (integer 3))) (note 2 one) bad [1] &&
+    check (note 1 left) (length (note 2 (integer 3))) bad [1, 2]
+
 end Silmaril.Languages.Starlark.Functions.Lowering
