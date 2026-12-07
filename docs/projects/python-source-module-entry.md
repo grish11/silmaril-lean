@@ -1919,9 +1919,9 @@ condition, not on a handler's `break`.
 
 ### Sole positional collector
 
-A module-level function may declare one unannotated `*rest` formal in an
-ordinary local slot. Its body still goes through the full linked-body
-checker. For an ordinary positional call, the live callee and every
+A module-level function or assigned lambda may declare one unannotated
+`*rest` formal in an ordinary local slot. Its body still goes through the
+full linked-body checker. For an ordinary positional call, the live callee and every
 argument are evaluated before binding. A marked code row collects up to
 16 exact `int`, `bool`, `None`, and checked class references, in source
 order, into one fresh tracked tuple, or uses the canonical empty tuple
@@ -1935,8 +1935,19 @@ or writing the caller's destination. The Finite dispatcher projects
 both packing and frame entry to Ordinary. Fixed prefixes, annotations,
 captured collector slots, starred or keyword call operands, and other
 members (including instances, functions and nested tuples) are outside
-this slice; it adds no Seeded call adapter or generic operations on
-class-bearing tuples.
+this slice, as are generic operations on class-bearing tuples.
+
+The checked discarded `___assertEqual(f(...), integer)` call can consume
+an integer result from a reached same-run single-collector publication
+whose body returns an exact integer literal. The inner actuals are up to
+three integer literals. Seeded saves the live helper before looking up
+`f`, passes the actuals unchanged to the ordinary binder, and uses the
+actual returned value, not the body literal from the guard. A missing
+captured binding does not fall back to the ambient table. The empty
+collector does not allocate a tuple; a nonempty one packs once. Aliasing
+or rebinding the module name does not conflate distinct descriptors.
+Keyword-only formals, definition-time defaults on other signatures and
+mapping collection are not widened by this adapter.
 
 `python3.13 -IB scripts/check-python-rest-positional.py <corpus> <output>`
 compares the binder, tuple and class alias identity, evaluation order,
