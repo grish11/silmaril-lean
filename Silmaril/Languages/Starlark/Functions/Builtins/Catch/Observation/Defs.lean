@@ -26,6 +26,7 @@ lose the source value kind (e.g. generic index-range faults), implementation
 limits, and rejected or unsupported operations must not become messages. -/
 def errorBytes? : Error → Option (Array UInt8)
   | .explicitFail bytes => some bytes
+  | .scalarOperation (.zeroDivisor .floorDiv) => some "floored division by zero".toUTF8.data
   | .catchMissing => some "catch: missing argument for fn".toUTF8.data
   | .catchDuplicate => some "catch: got multiple values for keyword argument \"fn\"".toUTF8.data
   | .catchKeyword name => some ("catch: unexpected keyword argument ".toUTF8.data ++
