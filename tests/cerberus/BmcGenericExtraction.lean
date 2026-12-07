@@ -56,6 +56,9 @@ private def ordinaryC (t : Nat) : Candidate 2 :=
     event := fun a => if a == 0 then ⟨.ordinary t, .store .na⟩ else c.event a
     coClock := fun a => Int.ofNat a.val + 1 }
 
+private def ordinaryDeps : Preexecution Unit :=
+  { ordinary with addr := [(41, 92)], data := [(92, 41)] }
+
 -- Reported UB is not consistency failure: the raw RF survives in both views.
 #guard extractionSummary (extract ordinary () (ordinaryC 6) false) == some
   (⟨[41, 92], [(41, 92)], []⟩, ⟨[⟨41, 6, .store .na⟩, ⟨92, 5, .load .na⟩], [6, 5], [], []⟩,
@@ -84,5 +87,20 @@ private def twoStores : Candidate 2 :=
 #guard match ConcreteRC11.run ordinary () (ordinaryC 6) false with
   | .ok result => result.classification == .undefined
   | _ => false
+
+private def ordinaryReport : Report 2 :=
+  ((RC11.program.run ((ordinaryC 6).envForRC11 ordinaryDeps () false)).toOption).getD
+    ⟨[], [], [], fun _ _ => false⟩
+
+#guard extractionSummary (extract ordinaryDeps () (ordinaryC 6) false) == some
+  (⟨[41, 92], [(41, 92)], []⟩,
+   ⟨[⟨41, 6, .store .na⟩, ⟨92, 5, .load .na⟩], [6, 5], [], []⟩,
+   ⟨[(41, 92)], [], []⟩,
+   [(.addr, [(41, 92)]), (.data, [(92, 41)])],
+   [("race", [(41, 92), (92, 41)])], false)
+
+example : ∃ view, extract ordinaryDeps () (ordinaryC 6) false = .ok (.execution view) ∧
+    view.derived = [(.prim .addr, [(41, 92)]), (.prim .data, [(92, 41)])] := by
+  exact extract_derived_eq ordinaryDeps () (ordinaryC 6) false ordinaryReport rfl rfl rfl rfl
 
 end Silmaril.Tests.Cerberus.BmcGenericExtraction

@@ -199,6 +199,31 @@ def usableFacts {α : Type} (origin : α → Origin) (only : Bool) (theoremName 
   facts.filter fun fact =>
     usable only (cites theoremName citations (origin fact)) (origin fact).retention
 
+/-! ## Which leaves a client reads
+
+Plain `BY f₁, …, fₙ` uses, besides its citations and the declaration domains, every fact
+its context makes usable (`Retention.context`). A client that reads it must account for
+each such fact, so it reads plain `BY` only where it has a rule for them. `LeafPolicy` makes
+that choice explicit: `BY ONLY` is always read, and plain `BY` only at a leaf whose scope has
+a fact of an origin the policy names. Bare `OBVIOUS` is a different form (no citations, and
+nothing that `ONLY` could drop), and no policy reads it. -/
+
+/-- Which `BY` leaves a client reads. -/
+structure LeafPolicy where
+  /-- Plain `BY` is read at a leaf whose scope has a fact of an origin `plainWith` accepts. -/
+  plainWith : Origin → Bool
+
+/-- `BY ONLY` alone: the default of every client. -/
+def LeafPolicy.byOnly : LeafPolicy := ⟨fun _ => false⟩
+
+/-- Also plain `BY`, in the proof of an unnamed `SUFFICES F` step, where its usable context
+is `F` (`Origin.sufficient`). -/
+def LeafPolicy.sufficient : LeafPolicy := ⟨fun origin => origin == .sufficient⟩
+
+/-- A leaf with this `ONLY` flag, in a scope with these origins, is read. -/
+def LeafPolicy.reads (policy : LeafPolicy) (only : Bool) (scope : List Origin) : Bool :=
+  only || scope.any policy.plainWith
+
 /-- A citation that does not name exactly one fact. -/
 inductive CitationError where
   | unresolved (citation : Citation)

@@ -17,6 +17,12 @@ fact:
   names a `SUFFICES` assertion (`not_names_sufficient`), so `ONLY` always drops it;
 * `usableFacts` is a sublist of the theorem's context (`usableFacts_sublist`), and under
   `ONLY` each kept fact is a domain or is named by a citation (`mem_usableFacts_only`);
+* without `ONLY`, each kept fact is a domain, is named by a citation or is a `SUFFICES`
+  assertion (`mem_usableFacts_plain`): plain `BY` adds no uncited hypothesis, assumption or
+  step;
+* `LeafPolicy.byOnly` reads exactly the `BY ONLY` leaves (`reads_byOnly`), and
+  `LeafPolicy.sufficient` reads plain `BY` only in a scope with a `SUFFICES` assertion
+  (`reads_sufficient`);
 * when `checkCitations` succeeds, every citation names exactly one fact
   (`checkCitations_ok`), so no citation is dropped or resolved by choice;
 * `select` draws only from the citations and the given scope (`mem_select`), and under
@@ -68,6 +74,21 @@ theorem mem_usableFacts_only {α : Type} {origin : α → Origin} {theoremName :
     fact ∈ facts ∧ (origin fact = .domain ∨
       ∃ citation ∈ citations, citation.names theoremName (origin fact) = true) :=
   Proofs.Logic.Temporal.TLA.LeafScope.mem_usableFacts_only h
+
+theorem mem_usableFacts_plain {α : Type} {origin : α → Origin} {theoremName : Ident}
+    {citations : List Citation} {facts : List α} {fact : α}
+    (h : fact ∈ usableFacts origin false theoremName citations facts) :
+    fact ∈ facts ∧ (origin fact = .domain ∨ origin fact = .sufficient ∨
+      ∃ citation ∈ citations, citation.names theoremName (origin fact) = true) :=
+  Proofs.Logic.Temporal.TLA.LeafScope.mem_usableFacts_plain h
+
+theorem reads_byOnly (only : Bool) (scope : List Origin) :
+    LeafPolicy.byOnly.reads only scope = only := by
+  cases only <;> simp [LeafPolicy.reads, LeafPolicy.byOnly]
+
+theorem reads_sufficient {only : Bool} {scope : List Origin} :
+    LeafPolicy.sufficient.reads only scope = true ↔ only = true ∨ .sufficient ∈ scope := by
+  simp [LeafPolicy.reads, LeafPolicy.sufficient]
 
 theorem lookupUnique_found {α : Type} {names : α → Bool} {facts : List α} {fact : α}
     (h : lookupUnique names facts = .found fact) : facts.filter names = [fact] :=

@@ -49,6 +49,18 @@ theorem mem_usableFacts_only {α : Type} {origin : α → Origin} {theoremName :
   · left
     cases hOrigin : origin fact <;> simp_all [Origin.retention]
 
+theorem mem_usableFacts_plain {α : Type} {origin : α → Origin} {theoremName : String}
+    {citations : List Citation} {facts : List α} {fact : α}
+    (h : fact ∈ usableFacts origin false theoremName citations facts) :
+    fact ∈ facts ∧ (origin fact = .domain ∨ origin fact = .sufficient ∨
+      ∃ citation ∈ citations, citation.names theoremName (origin fact) = true) := by
+  obtain ⟨member, keep⟩ := List.mem_filter.mp h
+  refine ⟨member, ?_⟩
+  by_cases cited : cites theoremName citations (origin fact) = true
+  · exact .inr (.inr (List.any_eq_true.mp cited))
+  · simp only [usable, cited, Bool.false_or] at keep
+    cases hOrigin : origin fact <;> simp_all [Origin.retention, Retention.keeps]
+
 theorem lookupUnique_found {α : Type} {names : α → Bool} {facts : List α} {fact : α}
     (h : lookupUnique names facts = .found fact) : facts.filter names = [fact] := by
   unfold lookupUnique at h
