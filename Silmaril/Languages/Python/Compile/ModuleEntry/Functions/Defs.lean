@@ -2336,6 +2336,7 @@ inductive Action (scope : Scope) where
   | ownMembership (test : ProxyMembership.OwnTest scope)
   | constructMembership (test : ProxyMembership.OwnTest scope)
   | linkedOrder (plan : LinkedOrder.Plan scope)
+  | callClassCell (site : ClassCell.Site scope)
   | functionModule (plan : FunctionModule.Plan scope)
   | deleteGlobal (name : Name) (reference : GlobalReference scope name)
   | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.ProtectedStep scope))
@@ -2535,6 +2536,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : LinkedOrder.Translation tree.scope statement plan)
       (next : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.linkedOrder plan :: tail)
+  | callClassCell {index statement rest site tail}
+      (checked : ClassCell.Translation tree.scope statement site)
+      (next : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.callClassCell site :: tail)
   | tryCalls {index statement rest plan tail}
       (checked : ExceptionalTry.CallTranslation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
@@ -3376,6 +3381,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       let tail ← lowerPlan tree index rest receivers
       return ⟨.bindAttribute name reference read :: tail.val, .bindAttribute (same.symm ▸ binding) tail.property⟩
+    else if let some checked := ClassCell.check? tree.scope statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.callClassCell checked.val :: tail.val, .callClassCell checked.property tail.property⟩
     else if let some ⟨(target, callee, arguments), site⟩ := callTargetSite? statement then
       if let some ⟨(factory, inputs), factoryCall⟩ := callExpression? callee then
         let destination ← lowerDestination tree.scope target

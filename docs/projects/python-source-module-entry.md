@@ -2971,6 +2971,23 @@ or receipt on operand or binding failure. Mixed classes, subtype priority,
 `NotImplemented`, arbitrary method results, and assertion messages are
 outside this profile.
 
+A separate module class profile links one undecorated ordinary method
+with one fixed receiver formal and a single explicit `__class__` capture
+whose origin is the immediately enclosing class. The checked class suite
+has only literal namespace stores before that method and no custom base
+or metaclass. A fresh owned cell is reserved for the linked method before
+stock construction. The class is written into that cell before the module
+binding is published; a failed build exposes neither a class nor the
+private cell. A literal namespace entry named `__class__` is independent
+of this lexical cell. The stock `self.__class__` operand refuses when a
+reached class or base shadows its descriptor rather than substituting
+the lexical or actual type. Rebinding or deleting the module name does
+not change the capture. A checked nullary constructor-and-method expression uses the
+actual allocated instance, normal attribute binding, and the real linked
+binder; a failed lookup does not enter a method frame. This path does not
+admit implicit `super()`, nonlocal cell writes, custom layout, subclasses,
+or new metadata observations.
+
 The seeded runner can publish a live instance returned by a checked
 straight-line factory. The factory must be a recorded publication with
 the existing integer factory operands. Its linked body tracks local class
