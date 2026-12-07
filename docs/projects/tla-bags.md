@@ -2,8 +2,8 @@
 
 This slice covers `IsABag`, `SetToBag`, bag sum `(+)`, bag difference `(-)`,
 `\sqsubseteq`, `CopiesIn`, `BagIn`, `BagToSet`, `EmptyBag`, `BagUnion` and
-`BagCardinality` from the pinned standard `Bags` module. `SubBag` and
-`BagOfAll` have no checked denotation here.
+`BagCardinality` from the pinned standard `Bags` module, and checked
+`BagOfAll` calls. `SubBag` has no checked denotation here.
 
 ## Mathematical semantics
 
@@ -161,12 +161,129 @@ models:
   enumerate `{SetToBag({n}) : n \in Nat}`.
 [Source fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Bags/Fixtures/BagsSource.tla) · [Lean equations and audit](../../Silmaril/Logic/Temporal/TLA/DataElab/Bags/Tests.lean) · [Pins and oracle](../../scripts/tla-bags/check.py) · [Fixture license](../../Silmaril/Logic/Temporal/TLA/DataElab/Bags/Fixtures/standard/LICENSE.md)
 
+## `BagOfAll`
+
+The pinned body, the same as Fig. 18.3, is
+
+```tla
+BagOfAll(F(_), B) ==
+  [e \in {F(d) : d \in BagToSet(B)} |->
+     Sum( [d \in BagToSet(B) |-> IF F(d) = e THEN B[d] ELSE 0] ) ]
+```
+
+### Mathematical semantics
+
+`Graph.bagOfAll F g` takes the operator argument as a function `F` on values.
+Its domain is `g.domain.image F`, and at each key `e` it stores
+`(g.fiberCopies F e).partialCount g.domain`, where `Graph.fiberCopies F g e`
+is `[d \in BagToSet(B) |-> IF F(d) = e THEN B[d] ELSE 0]`. `F(d) = e` is
+value equality, as the tagged `=` decides it.
+[Definitions](../../Silmaril/Logic/Temporal/TLA/Data/Tagged/Bags/Defs.lean) · [Laws](../../Silmaril/Logic/Temporal/TLA/Data/Tagged/Bags/Thms.lean)
+
+- `count_bagOfAll` is the pushforward law, for every graph and every `F`:
+  the count of `e` is `∑ᶠ d ∈ F ⁻¹' {e}, g.count d`. A noninjective `F` adds
+  the multiplicities it merges. A value that `F` reaches from no key has
+  count `0` (`count_bagOfAll_of_not_mem`). `count_bagOfAll_enum` turns the sum
+  into a list sum on a domain listed without repetition.
+- `count_bagOfAll_of_injOn`: an `F` injective on the domain keeps each
+  multiplicity. `IsBag.bagOfAll_id`: `BagOfAll(LAMBDA x : x, B) = B`.
+  `bagOfAll_emptyBag`: `BagOfAll(F, EmptyBag) = EmptyBag`.
+- `IsBag.bagOfAll`: the result is a bag when each set of keys with one value
+  is finite, the condition in the module comment and the book, even if the
+  domain is infinite. `IsBag.bagOfAll_of_finite` is the finite-domain case.
+- On a bag with a finite domain: `IsBag.bagCardinality_bagOfAll` keeps the
+  total multiplicity, `IsBag.bagOfAll_comp` composes two maps, and
+  `IsBag.bagOfAll_bagSum` distributes over `(+)`.
+- `bagOfAll_reference` and `bagOfAll_reference_unique`: on a bag with a
+  finite domain, the stored value at each `e` solves the `DSum` recursion of
+  the pinned `Sum` over `fiberCopies`, for any `numeric` and choice policy, and
+  every solution gives that value. `partialCount_enum` computes `DSum` on a
+  listed set.
+
+The guarded domain is a bag with a finite domain. `Value.bagOfAll F v`
+returns the pushed-forward function there and `none` otherwise. It takes no
+`BagPolicy`, since the operator argument is not a value the policy could
+receive. The module comment and the book say that `BagOfAll(F, B)` defines a
+bag iff each set of keys with one value is finite. The pinned body sums over
+all of `BagToSet(B)`, and `Sum` over an infinite domain is the `CHOOSE` of a
+recursive equation that never reaches `{}`, so the reference value is not
+determined there even when every such set is finite. The mathematical laws
+above that need only finite fibers state that case. The checked interpretation
+gives no value there, as for `BagCardinality`. A finite function with a zero
+or non-integer multiplicity is also outside the domain, although the pinned
+body is determined for a zero multiplicity.
+
+### Source selection
+
+`BagOfAll` has an operator slot, and the Bags profile's primitive signature
+admits only expression arguments, so `Checked.lowerState` still fails at
+`LOCAL Sum` on any expression that reaches it. `Bags.BagOfAll.check` admits a
+root definition whose result, under ordinary `LET` definitions, is the call
+itself:
+
+- The call resolves to the pinned declaration, `Bags` unit 12, with slots
+  `[.operator 1, .expression]`. The test module also requires the parsed units
+  8 and 12 to be structurally equal to a transcription of `LOCAL Sum` and
+  `BagOfAll`, so a changed body fails the gate under the same ID. A
+  same-named declaration of the caller or of another module named `Bags`
+  fails with `wrongOrigin`.
+- The actual is a unary `LAMBDA` or a bare operator name. It is lowered with
+  one fresh witness for its parameter, in its own lexical context, so the
+  pinned body's bound `d` and `e` capture nothing in it.
+- The definition is closed and at most state level. The bag operand is
+  lowered as `Checked.lowerState` lowers.
+
+`CheckedCall.eval` evaluates the operand once and returns
+`Value.bagOfAll (evalMap ...) (evalBag ...)`. `CheckedCall.eval_of_bag` gives
+the pushed-forward graph on a finite bag, and the `Graph.bagOfAll` laws then
+apply. A `BagOfAll` call inside a larger expression, such as
+`CopiesIn(1, BagOfAll(F, B))`, is not admitted: it is a call of `CopiesIn`.
+This is not general recursive elaboration and not a higher-order primitive
+signature.
+[Checked call](../../Silmaril/Logic/Temporal/TLA/DataElab/Bags/BagOfAll/Defs.lean) · [Call laws](../../Silmaril/Logic/Temporal/TLA/DataElab/Bags/BagOfAll/Thms.lean)
+
+### Verification
+
+With `B == [n \in {1, 2, 3} |-> n]`, `d == 0`, `e == 7` and a fixture-level
+`Sum(f) == 99`, the test module proves over arbitrary fixed policies and
+valuations:
+
+- `BagOfAll(LAMBDA n : n, B) = B`.
+- `BagOfAll(LAMBDA n : n = 1, B)` has one `TRUE`, five `FALSE` (two copies of
+  `2` and three of `3` merged), no `1`, cardinality 6, and is a bag.
+- `BagOfAll(LAMBDA n : n + 10, B)` counts `11`, `12` and `13` once, twice and
+  three times, has no `1`, and has cardinality 6.
+- `BagOfAll(Tag, B)` with `Tag(n) == <<n, n>>` counts `<<2, 2>>` twice and
+  `<<3, 3>>` three times.
+- `BagOfAll(LAMBDA n : <<n, d, e>>, B)` counts `<<3, 0, 7>>` three times and
+  has no `<<3, 3, 7>>`: the actual's `d` and `e` are the caller's.
+- `BagOfAll(LAMBDA n : e, B)` is six copies of `7`. Under
+  `LET k == 5`, `BagOfAll(LAMBDA n : k, B)` is six copies of `5`. With
+  `VARIABLE x`, `BagOfAll(LAMBDA n : x, B)` is six copies of the value of `x`.
+- `BagOfAll(LAMBDA n : n, EmptyBag) = EmptyBag`.
+- `BagOfAll(LAMBDA n : n, TRUE)`, `BagOfAll(LAMBDA n : n, [n \in {1} |-> 0])`
+  and `BagOfAll(LAMBDA n : n, SetToBag(Nat))` have no value.
+- `CopiesIn(1, BagOfAll(LAMBDA n : n, B))` fails with `wrongOrigin` at
+  `CopiesIn` and still fails `lowerState` at `LOCAL Sum`. A primed actual fails
+  with `notClosedState`, a non-call with `expectedCall`, a decoy `Bags` and a
+  caller `BagOfAll` with `wrongOrigin`, and a binary `LAMBDA` does not resolve.
+
+The module audits the transitive axioms of these results and of the laws.
+`check.py --reference` runs pinned SANY on the fixture and TLC on 16 assertions
+stating the same facts, in a module that extends it. It also checks these
+differences, which the Lean interpretation does not model:
+
+- TLC adds a zero multiplicity like any count, as the pinned body does, so
+  `BagOfAll(LAMBDA n : n, [n \in {1} |-> 0])` is `[n \in {1} |-> 0]`.
+- TLC rejects `BagIn(1, Merge)` over Boolean keys, since it cannot compare an
+  integer with a Boolean. The Lean count of `1` is `0`.
+- TLC rejects a non-function operand and `SetToBag(Nat)`.
+[Source fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Bags/Fixtures/BagOfAllSource.tla) · [Lean equations and audit](../../Silmaril/Logic/Temporal/TLA/DataElab/Bags/BagOfAllTests.lean) · [Pins and oracle](../../scripts/tla-bags/check.py) · [Pinned TLC override](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tlc2/module/Bags.java) · [Book §18.3](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=360)
+
 ## Remaining Bags work
 
-`BagOfAll` and the general `Sum` call the recursive `LOCAL Sum`,
-and `SubBag` uses its own recursive `LET` function. `BagOfAll` can reuse
-`partialCount_value_unique` with an operator argument, once the primitive
-signature admits one. Each needs lowering for that recursion
-or a direct interpretation with a reference theorem. TLC's error behavior on
-non-bags and the override differences listed under Verification are recorded
-and not modeled.
+`SubBag` uses its own recursive `LET` function and needs lowering for that
+recursion or a direct interpretation with a reference theorem. `BagOfAll`
+inside a larger expression needs a primitive signature with operator
+arguments. TLC's error behavior on non-bags and the override differences
+listed under Verification are recorded and not modeled.
