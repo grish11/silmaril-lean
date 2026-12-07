@@ -561,9 +561,10 @@ drops it. The rest of the block proves `F` from the scope before the step, where
 fact. `ProfiledProof.sufficesFormula` holds the lowered `F`, the justification and the rest.
 
 Only this form was added at first. A named `SUFFICES F` was added later, after an audit of
-what its name denotes ([below](#named-suffices)), and then a named `SUFFICES ASSUME H PROVE F`
-with one ordinary assumption ([below](#named-sequent-suffices)); every other named `SUFFICES` is
-still refused by the projection (`unsupportedSuffices`).
+what its name denotes ([below](#named-suffices)), then a named `SUFFICES ASSUME H PROVE F`
+with one ordinary assumption ([below](#named-sequent-suffices)), and then with several
+([below](#sequent-assumptions)); every other named `SUFFICES` is still refused by the
+projection (`unsupportedSuffices`).
 `SUFFICES ASSUME NEW` declares a constant, so it stays `unsupportedStep`.
 `SUFFICES ASSUME H PROVE F`, which makes `H` a fact of the rest of the block, was added later
 (see the sequent section below).
@@ -789,8 +790,10 @@ The controls are:
   - In a `SUFFICES ASSUME` nested in a step's proof, `H` is a fact of the nested `QED` only.
     Plain `BY` at the enclosing `QED` is refused.
 - **Binding.**
-  - Two assumptions and a `NEW` assumption give `unsupportedSuffices`. A named step is read
-    [separately](#named-sequent-suffices); `LeafPolicy.sequent` reads neither of its plain
+  - Two assumptions and a `NEW` assumption give `unsupportedSuffices`: the unnamed step with
+    several assumptions has [component facts](#sequent-assumptions), which are not read. A
+    named step is read [separately](#named-sequent-suffices), with one or
+    [several](#sequent-assumptions) assumptions; `LeafPolicy.sequent` reads neither of its plain
     leaves.
   - A label gives `unsupportedLabel`.
   - `DEF` gives `definitionNotInScope`.
@@ -1415,8 +1418,8 @@ python3 -I tests/semantics/tla-suffices-scope/check.py --tlapm-archive PATH
 
 <a id="named-sequent-suffices"></a>
 **Named `<n>l. SUFFICES ASSUME H PROVE F`.** The integer client reads a named
-`SUFFICES ASSUME H PROVE F` with one ordinary formula assumption. It does not read `NEW`,
-labelled or several assumptions, or boxes. The label's meaning was audited on each side of the
+`SUFFICES ASSUME H PROVE F` with one ordinary formula assumption, and, by the same list cut,
+several ([below](#sequent-assumptions)). It does not read `NEW`, labelled assumptions or boxes. The label's meaning was audited on each side of the
 step separately, not carried over from [named `SUFFICES F`](#named-suffices).
 
 - **Reference audit** (pinned tlapm `290e5f01`, accepted archive `9483aa49…`,
@@ -1495,10 +1498,112 @@ lake build --wfail +Silmaril.ProofFormats.TLA.Integer.SequentSuffices.Audits
 python3 -I tests/semantics/tla-sequent-scope/check.py --tlapm-archive PATH
 ```
 
+<a id="sequent-assumptions"></a>
+**`<n>l. SUFFICES ASSUME H₁, …, Hₖ PROVE F` with several assumptions.** The integer client
+reads a named `SUFFICES ASSUME` with any number of ordinary formula assumptions (no `NEW`, no
+label, no box), through one list cut for every arity. It does not read the unnamed step with
+several assumptions: the reference gives that step component facts, which the front end cannot
+key yet (below). The label's meaning was audited again with two independent assumptions, not
+carried over from [one assumption](#named-sequent-suffices).
+
+- **Reference audit** (pinned tlapm `290e5f01`, accepted archive `9483aa49…`,
+  `-N --printallobs` and the backends; TLA+2 §§7.4.4, 7.6.2; tlapm
+  [`Proof.Gen.prove_assertion`, `assumed_facts`](https://github.com/tlaplus/tlapm/blob/290e5f01c849f285b2ef9d6e119545dec750b76f/src/proof/p_gen.ml#L117-L184),
+  [`smtlib.ml`, `Sequent`](https://github.com/tlaplus/tlapm/blob/290e5f01c849f285b2ef9d6e119545dec750b76f/src/backend/smtlib.ml#L268-L285)),
+  with `x < y` and `y < x + d`:
+
+  | Where | Named `<n>l` | Unnamed step |
+  |---|---|---|
+  | Justification | the sequent `ASSUME H₁, H₂ PROVE F`, visible uncited, dropped by `ONLY`; `BY ONLY <n>l` proves `H₁ => (H₂ => F)` but neither `Hᵢ`. No `Hᵢ` is a fact | the same sequent under a generated name, dropped by `ONLY` |
+  | Continuation | **one combined fact**, the conjunction `/\ H₁ /\ H₂` (`assumed_facts`), usable only when cited or `USE`d (`ONLY` ignores the `USE`); `BY ONLY <n>l` proves each `Hᵢ`. No `Hᵢ` is a fact on its own | **component facts**: each `Hᵢ` its own visible fact, dropped by `ONLY` |
+  | Block nested in the continuation | the conjunction, only when cited | as above |
+  | After the block | `Operator "<2>s" not found` | — |
+
+  The SMT back end prints the sequent with visible hypotheses curried, `(=> H₁ (=> H₂ F))`.
+  With either assumption dropped from the step, the cited `QED` is not proved, and without
+  `Gap!Lower` or without `Gap!Upper` the justification is not proved: both assumptions are used
+  on both sides.
+- **Cut** (`Steps`). The judgment is read over a list of assumptions. Its justification has
+  the conditional `H₁ => … => Hₖ => F` (`conditionals`, curried as tlapm prints it) as a fact,
+  where every `Hᵢ` is decided (`assumingSequents`); its continuation proves `F` with further
+  facts `opened` (`openingWith`). `Statement.valid_of_sequentCut` proves the goal for any
+  `opened` that holds wherever all the assumptions hold, discharging the conditional from the
+  continuation's judgment (`holds_conditionals`). Its two instances are the reference's two
+  continuations: `components` (each `Hᵢ` its own fact; `valid_of_componentsCut`) and
+  `combined` (the one conjunction `conjunction [H₁, …, Hₖ]`, which holds without any `Hᵢ`
+  being decided; `valid_of_combinedCut`). The one-assumption unnamed cut is the components
+  instance at `[H]` (`assumingSequent_eq_assumingSequents`, `opening_eq_openingWith`), and its
+  proof is now that instance rather than its own.
+- **Named step.** `Tree.namedSufficesSequent` takes a list of assumptions. Its statements are
+  the combined instance with the existing origins (`namedAssumingSequent`, `namedOpening`), and
+  `Statement.valid_of_namedSufficesSequent` is `valid_of_combinedCut`. At `[H]`,
+  `conditionals [H] F` is `H => F` and `conjunction [H]` is `H`, so the one-assumption
+  obligations are unchanged (`namedAssumingSequent_obligation`, `namedOpening_obligation`, and
+  the `rfl` of `NamedSequentSuffices.Examples.cited_obligations`).
+- **Front end.** `prepareProofWith` projects every `Hᵢ` and `F` and lowers them separately
+  (`ProfiledProof.namedSufficesSequent` with a list). For several assumptions it also projects
+  the bulleted conjunction, never lowered, as the unit the name denotes after the step. The
+  `FactRef`s are those of one assumption: the sequent is `FactRef.sufficient`, the name is
+  `FactRef.step`. No `LeafScope` origin, citation or policy changes.
+- **Adapter.** `toTreeAs` builds the conditional and the conjunction from the lowered `Hᵢ` and
+  `F`, and refuses the step if any `Hᵢ` is undecided (`Error.premise`). The policies are those
+  of one assumption.
+- **Unnamed step, documented and refused** (`unsupportedSuffices`). The kernel cut covers it
+  (`valid_of_componentsCut`), but each component fact would need its own `FactRef`, and
+  `FactRef.assumed` names one per step, by the conclusion's unit, which the exact checker also
+  uses (`assumeLabel`). Reading it needs a per-assumption key in the front end and the exact
+  checker, which is a separate change.
+
+[The example](../../Silmaril/ProofFormats/TLA/Integer/SequentAssumptions/Examples.lean) proves
+`ScopedGap.Gap` with:
+
+```
+<1>s. SUFFICES ASSUME x < y, y < x + d PROVE flag
+  BY ONLY <1>s, Gap!Lower, Gap!Upper, Width
+<1> QED BY ONLY <1>s, Width, Small
+```
+
+- **Certified** (`gap`, default policy; `plain_gap`, the plain justification under
+  `LeafPolicy.namedSufficient`). Each leaf has its own certificate and LRAT refutation: the
+  justification uses `¬flag`, both hypotheses and the curried conditional; `QED` uses
+  `d ≤ 1`, the conjunction and the integer lemma `¬(d ≤ 1) ∨ ¬H₁ ∨ ¬H₂`.
+  `justification_scope` and `continuation_scope` show that the leaves' statements are the
+  kernel's, `cited_meanings` that `<1>s` is the curried conditional, then the conjunction, and
+  `scopes` that each side has exactly one fact of the step.
+- **Discriminating controls, refuted in Lean** (`d, x, y`; `flag = FALSE`):
+  - a missing assumption: the step without `y < x + d` (`missingSecond_invalid`, `1, 0, 1`) or
+    without `x < y` (`missingFirst_invalid`, `1, 0, 0`); the justification without
+    `Gap!Upper` (`justificationLower_invalid`, `0, 0, 1`) or `Gap!Lower`
+    (`justificationUpper_invalid`, `0, 1, 0`), which a conditional missing an assumption would
+    prove;
+  - an assumption leaking into the justification: a nested step proving `x < y`
+    (`leakFirst_invalid`) or `y < x + d` (`leakSecond_invalid`) from `<1>s`;
+  - `ONLY` dropping uncited facts: the justification without `<1>s`
+    (`onlyJustification_invalid`), `QED` without it, with or without `USE <1>s`
+    (`onlyQed_invalid`, `usedOnly_invalid`).
+- **Refused, not weakened.** A plain `QED`, with or without `USE <1>s` (`Error.status`);
+  `HIDE <1>s` in the justification (`Error.selection`); `<2>s` after its block
+  (`stepNotInScope`); an undecided assumption in either position (`Error.premise`); the unnamed
+  step, and `NEW` beside an ordinary assumption (`unsupportedSuffices`); a labelled assumption
+  (`unsupportedLabel`).
+- **Reference comparison.** `tests/semantics/tla-sequent-assumptions/check.py` runs the pinned
+  tlapm on mirrors of 32 sources: 12 visible-fact comparisons (named, on each side, cited,
+  plain, `ONLY`, `USE`d, `USE`+`HIDE` and nested; unnamed, plain and `ONLY`), 19 backend
+  verdicts with the label's expansion checked where it is printed (the sequent in the
+  justification, the conjunction in the continuation, and no other reading, component or
+  assumption, as a fact), and 1 rejected source. All agree. Expecting a component fact instead
+  of the conjunction makes the script fail.
+
+```sh
+lake build --wfail +Silmaril.ProofFormats.TLA.Integer.SequentSuffices.Audits
+python3 -I tests/semantics/tla-sequent-assumptions/check.py --tlapm-archive PATH
+```
+
 **What is still open.** The profile supplies an import map, a lowering signature and
 theorem-level `NEW` domains for one theorem. The integer client certifies leaves, labelled
-assertion steps, named and unnamed `SUFFICES F` steps, named and unnamed
-`SUFFICES ASSUME H PROVE F` steps with one decided assumption, named `CASE P` steps with a decided condition, unnamed
+assertion steps, named and unnamed `SUFFICES F` steps, unnamed
+`SUFFICES ASSUME H PROVE F` steps with one decided assumption, named
+`SUFFICES ASSUME H₁, …, Hₖ PROVE F` steps with decided assumptions, named `CASE P` steps with a decided condition, unnamed
 `HAVE F` steps on a goal `H => G` with a decided `H` (or, opt-in, with a decided `F`, by the
 exact obligation) and named `HAVE F` steps on such a goal with a decided `F`. These remain:
 
@@ -1506,7 +1611,8 @@ exact obligation) and named `HAVE F` steps on such a goal with a decided `F`. Th
   of a `HAVE` block, `OBVIOUS`, plain `BY` in the continuation of a named
   `SUFFICES ASSUME H PROVE F`, the name of a named `SUFFICES F` after the step (tlapm: `TRUE`), plain `BY` in a named `SUFFICES F` justification
   under a policy that does not name `Origin.namedSufficient`, `SUFFICES ASSUME … PROVE` with `NEW`,
-  labels, boxes or several assumptions, an undecided assumption, `CASE` condition or `HAVE`
+  labels or boxes, an unnamed one with several assumptions
+  ([component facts](#sequent-assumptions)), an undecided assumption, `CASE` condition or `HAVE`
   antecedent, an undecided named `HAVE` formula, plain `BY` in a named `HAVE` continuation
   under a policy that does not name `Origin.namedHad` (`LeafPolicy.namedHad`, alone or composed
   with `LeafPolicy.or`), plain `BY` after a `USE` of any other fact, unnamed `CASE`,
@@ -1514,8 +1620,8 @@ exact obligation) and named `HAVE F` steps on such a goal with a decided `F`. Th
   `resolveProof` takes a `noPrimitives` goal
   lowering, and each of these steps needs a backend rule with its own soundness proof (cut,
   case split, fresh constant). Six cuts are implemented: a labelled assertion, an
-  unnamed or named `SUFFICES F` (one cut), an unnamed or named `SUFFICES ASSUME H PROVE F` (one
-  cut), a named `CASE P`, an
+  unnamed or named `SUFFICES F` (one cut), an unnamed or named `SUFFICES ASSUME` (one list
+  cut, `Steps.Statement.valid_of_sequentCut`), a named `CASE P`, an
   unnamed `HAVE F` and a named or exact unnamed `HAVE F`, which reuse the `SUFFICES ASSUME` cut
   (`Steps.Tree.valid_of_leaves`). `TAKE`, `PICK` and
   `SUFFICES ASSUME NEW` also declare constants inside the proof, which `prepareTheoremWith`
