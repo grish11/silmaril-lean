@@ -96,4 +96,17 @@ def compareNested (heap : Heap) (actual expected : Value) : Except Failure Compa
   return if Core.Module.TupleDispatch.equalContents object.contents literal then .equal
     else .nestedUnequal object.contents literal
 
+/-- Compare reached exact flat tuples for the checked equality helper. On a
+mismatch retain the actual descriptor and the two ordered sets of elements.
+The canonical empty tuple carries no address. -/
+def assertFlat (heap : Heap) (actual expected : Value) : Except Failure Value := do
+  let some left := heap.flatTupleContents? actual | throw .unsupportedEqualityOperands
+  let some right := heap.flatTupleContents? expected | throw .unsupportedEqualityOperands
+  if Core.Module.TupleDispatch.equalContents left right then return .none
+  let descriptor ← match actual with
+    | .tuple [] => pure ⟨none, []⟩
+    | .tupleObject object => pure object
+    | _ => throw .unsupportedEqualityOperands
+  throw (.defined (.raisedInstance (.assertionTuplePair descriptor right)))
+
 end Silmaril.Languages.Python.Core.Closure.TupleEquality

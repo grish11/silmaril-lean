@@ -1972,21 +1972,25 @@ ambient fallback. Returned aliases keep the same dictionary reference.
 ### Fixed formals followed by a keyword collector
 
 The module profile also admits a named function with up to four
-positional-or-keyword locals followed by one `**` local and a direct
-return of the declared locals as a tuple. It saves only exact integer
+positional-or-keyword locals followed by an optional `*args` local and one
+`**` local, and a direct return of the declared locals as a tuple. It saves only exact integer
 literal defaults, in the immutable suffix attached to the definition's
 code row. An explicit call selects the live descriptor (including a
 retained alias), then reads its actuals in source order. The fixed binder
-reports overlaps with positional arguments, excess positionals and missing
-required formals before allocating the ordered dictionary from the leftover
-keywords. Pass the completed vector to the standard frame binder; the
-private dictionary slot is not a public positional formal. The tuple is
-allocated in the body and stores the dictionary reference, not a copy of
-its contents. Indexing uses the reached tuple and live dictionary.
+reports overlaps with positional arguments and missing required formals
+before allocating either collector; it rejects excess positionals if there
+is no `*args`. Otherwise the checked scalar tail is packed in source order
+using the existing positional tuple representation. An empty tail uses the
+canonical empty tuple without reserving a cell. The leftover keywords build
+a distinct ordered dictionary even when empty. The completed vector enters
+through the standard frame binder; the private collector slots are not fixed
+formals. The tuple allocated in the body retains the actual collector
+references. Indexing validates their live heap witnesses.
 
-A checked indexed equality consumer resolves its live helper before the
-index and builds an independent right-hand display only after the index
-succeeds.
+A checked indexed equality consumer resolves its live helper first, reads
+the reached index, then prepares the expected dictionary or flat tuple.
+The tuple comparison validates the reached flat operands and does not
+repack the positional collector.
 
 The same call profile accepts `**` sources from the live exact atom
 `dict` representation or bounded dictionary displays. The callee is saved

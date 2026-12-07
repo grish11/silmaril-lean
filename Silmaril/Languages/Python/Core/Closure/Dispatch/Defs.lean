@@ -137,6 +137,8 @@ def readCollectedTuple (heap : Heap) (tuple : CollectedTuple) : Option (List Val
     (tuple.first :: tuple.rest).mapM fun
       | .scalar scalar => some (Value.ofScalar scalar)
       | .classRef reference => readClassReference heap reference
+      | .emptyTuple => some (.tuple [])
+      | .tupleRef object => (heap.tupleWitness? object).map fun _ => .tupleObject object
       | .dictionaryRef object => (heap.dictionaryEntries? object).map fun _ => .dictionary object
   else none
 

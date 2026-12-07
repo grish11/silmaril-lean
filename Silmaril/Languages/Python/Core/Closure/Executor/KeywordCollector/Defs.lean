@@ -47,6 +47,14 @@ def prepareWith {H : Type} (ops : Preparation H) (read : H → String → Except
         let (object, after) := allocateWith ops heap entries
         .ok object after
 
+/-- Pack the already checked overflow once, leaving the empty tuple canonical. -/
+def packTailWith {H : Type} (ops : Preparation H) (heap : H) (present : Bool)
+    (contents : List Core.Module.Value) : List Value × H :=
+  if present then
+    let (tuple, payload) := Dispatch.Positionals.pack (ops.project heap).next (.flat (contents.map .scalar))
+    ([tuple], payload.elim heap (ops.allocate heap))
+  else ([], heap)
+
 open Call.FixedKeywordCollector (Signature Actuals) in
 def prepareFixedWith {H : Type} (ops : Preparation H) (heap : H) (signature : Signature) (actuals : Actuals) :
     EStateM.Result Failure H (List Value) :=
@@ -54,11 +62,15 @@ def prepareFixedWith {H : Type} (ops : Preparation H) (heap : H) (signature : Si
   | .error error => .error error heap
   | .ok bound =>
     if bound.fixed.all (·.scalar?.isSome) then
-      match entries? bound.excess with
-      | none => .error .unsupportedDictionaryOperand heap
-      | some entries =>
-        let (object, after) := allocateWith ops heap entries
-        .ok (bound.fixed ++ [.dictionary object]) after
+      match bound.positionalTail.mapM Value.scalar? with
+      | none => .error .unsupportedTupleElement heap
+      | some tail =>
+        match entries? bound.excess with
+        | none => .error .unsupportedDictionaryOperand heap
+        | some entries =>
+          let (rest, packed) := packTailWith ops heap signature.collectPositionals tail
+          let (object, after) := allocateWith ops packed entries
+          .ok (bound.fixed ++ rest ++ [.dictionary object]) after
     else .error .unsupportedTupleElement heap
 
 end Silmaril.Languages.Python.Core.Closure.Executor.KeywordCollector
