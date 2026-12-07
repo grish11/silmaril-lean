@@ -641,6 +641,167 @@ example :
     ¬ Step ⟨Step.Examples.loadCore 0x7ff8#64 0x1014#64, Step.Examples.loadMemory⟩ .dataFault :=
   Rel.Examples.step_ldrb_sp_misaligned_unmapped_rejects_dataFault
 
+-- BRK and a store, each as a whole step by the rules of `Step`, on the fourth example
+-- memory. A step at `BRK #1000` ends in `trapped` with the immediate. A step at
+-- `STR X1, [X0]` with X0 = `0x2000` and X1 = `0x1122334455667788` retires: the eight bytes of
+-- X1 are written least significant first, and in the registers only the PC changes.
+example :
+    Step ⟨Step.Examples.loadCore 0x7ff0#64 0x1000#64, Step.Examples.storeMemory⟩
+      (.trapped 1000#16) :=
+  Rel.Examples.step_accepts_brk
+example :
+    Step ⟨((Step.Examples.loadCore 0x7ff0#64 0x1018#64).writeX .w64 0 0x2000#64).writeX .w64 1
+        0x1122334455667788#64, Step.Examples.storeMemory⟩
+      (.retired ⟨(((Step.Examples.loadCore 0x7ff0#64 0x1018#64).writeX .w64 0
+        0x2000#64).writeX .w64 1 0x1122334455667788#64).setPC 0x101c#64,
+        Image.memory Step.Examples.storeRegions
+          ((0x2000, [0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]) ::
+            Step.Examples.storeImage)⟩) :=
+  Rel.Examples.step_accepts_str_x
+
+-- What the memory after that store holds: the stored value at `0x2000`, and the old bytes
+-- after it.
+example :
+    load (Image.memory Step.Examples.storeRegions
+        ((0x2000, [0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]) ::
+          Step.Examples.storeImage)) 0x2000#64 8 = some 0x1122334455667788#64 ∧
+      load (Image.memory Step.Examples.storeRegions
+        ((0x2000, [0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]) ::
+          Step.Examples.storeImage)) 0x2008#64 8 = some 0x00ffeeddccbbaa99#64 :=
+  Step.Examples.load_after_str_x
+
+-- Negative: a BRK does not retire, with any next state, and does not trap with another
+-- immediate; a store to bytes that may only be read does not retire, with any next state;
+-- a 32-bit store does not write eight bytes.
+example (next : MState) :
+    ¬ Step ⟨Step.Examples.loadCore 0x7ff0#64 0x1000#64, Step.Examples.storeMemory⟩
+      (.retired next) :=
+  Rel.Examples.step_brk_rejects_retired next
+example :
+    ¬ Step ⟨Step.Examples.loadCore 0x7ff0#64 0x1000#64, Step.Examples.storeMemory⟩
+      (.trapped 1001#16) :=
+  Rel.Examples.step_brk_rejects_other_imm
+example (next : MState) :
+    ¬ Step ⟨(Step.Examples.loadCore 0x7ff0#64 0x1018#64).writeX .w64 0 0x2800#64,
+        Step.Examples.storeMemory⟩ (.retired next) :=
+  Rel.Examples.step_str_read_only_rejects_retired next
+example :
+    ¬ Step ⟨((Step.Examples.loadCore 0x7ff0#64 0x101c#64).writeX .w64 0 0x2000#64).writeX .w64 1
+        0x1122334455667788#64, Step.Examples.storeMemory⟩
+      (.retired ⟨(((Step.Examples.loadCore 0x7ff0#64 0x101c#64).writeX .w64 0
+        0x2000#64).writeX .w64 1 0x1122334455667788#64).setPC 0x1020#64,
+        Image.memory Step.Examples.storeRegions
+          ((0x2000, [0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]) ::
+            Step.Examples.storeImage)⟩) :=
+  Rel.Examples.step_str_w_rejects_eight_bytes
+
+-- The bridges for ADD (immediate), LDR and STR, written out: the immediate, the offset,
+-- the read and the write, each as the runner computes it and as the rules state it.
+example (w : Width) (imm12 : BitVec 12) (shift12 : Bool) :
+    addSubImmValue w imm12 shift12 = Spec.addSubImmValue w imm12 shift12 :=
+  addSubImmValue_eq_spec w imm12 shift12
+example (index : IndexMode) (scale : Nat) :
+    index.offset scale = Spec.indexOffset (2 ^ scale) index :=
+  IndexMode.offset_eq_spec index scale
+example (memory : Silmaril.Process.Memory) (address : BitVec 64) (w : Width) :
+    loadWidth memory address w =
+      (load memory address (w.bits / 8)).map fun value => BitVec.ofNat w.bits value.toNat :=
+  loadWidth_eq memory address w
+example (memory : Silmaril.Process.Memory) (address : BitVec 64) (w : Width)
+    (value : BitVec w.bits) :
+    storeWidth memory address w value =
+      store memory address (w.bits / 8) (BitVec.ofNat (8 * (w.bits / 8)) value.toNat) :=
+  storeWidth_eq memory address w value
+example (w : Width) (imm12 : BitVec 12) :
+    imm12.setWidth 64 <<< (LoadStoreOp.ldr w).scale =
+      BitVec.ofNat 64 (w.bits / 8 * imm12.toNat) :=
+  ldr_offset_eq_spec w imm12
+example (w : Width) (imm12 : BitVec 12) :
+    imm12.setWidth 64 <<< (LoadStoreOp.str w).scale =
+      BitVec.ofNat 64 (w.bits / 8 * imm12.toNat) :=
+  str_offset_eq_spec w imm12
+example : addSubImmValue .w64 1#12 true = 4096#64 := by decide
+example : (IndexMode.unsignedOffset 1#12).offset (LoadStoreOp.ldr .w64).scale = 8#64 := by
+  decide
+
+-- One word of each of the four instructions, decoded: `BRK #1000`, `ADD X0, SP, #16`,
+-- `LDR X1, [X0]` and `STR X1, [X0]`. And `decode` gives a BRK for one word only.
+example : decode 0xd4207d00#32 = some (.brk 1000#16) := by decide
+example : decode 0x910043e0#32 = some (.addSubImm .w64 .add 0#5 31#5 16#12 false) := by
+  decide
+example :
+    decode 0xf9400001#32 = some (.loadStoreImm (.ldr .w64) 1#5 0#5 (.unsignedOffset 0#12)) := by
+  decide
+example :
+    decode 0xf9000001#32 = some (.loadStoreImm (.str .w64) 1#5 0#5 (.unsignedOffset 0#12)) := by
+  decide
+example (word : BitVec 32) (imm16 : BitVec 16) :
+    decode word = some (.brk imm16) ↔ word = 0b11010100001#11 ++ imm16 ++ 0b00000#5 :=
+  decode_eq_brk_iff word imm16
+
+-- ADD (immediate) and LDR, each as a whole step by the rules of `Step`. `ADD X0, SP, #16`
+-- with SP = `0x7ff0` gives X0 = `0x8000`: register 31 as the source is the stack pointer.
+-- `LDR X1, [X0]` with X0 = `0x2000` loads the eight bytes `11 22 33 44 55 66 77 88`, least
+-- significant first.
+example :
+    Step ⟨Step.Examples.loadCore 0x7ff0#64 0x1004#64, Step.Examples.storeMemory⟩
+      (.retired ⟨((Step.Examples.loadCore 0x7ff0#64 0x1004#64).writeX .w64 0
+        0x8000#64).setPC 0x1008#64, Step.Examples.storeMemory⟩) :=
+  Rel.Examples.step_accepts_add_x0_sp
+example :
+    Step ⟨(Step.Examples.loadCore 0x7ff0#64 0x100c#64).writeX .w64 0 0x2000#64,
+        Step.Examples.storeMemory⟩
+      (.retired ⟨(((Step.Examples.loadCore 0x7ff0#64 0x100c#64).writeX .w64 0
+        0x2000#64).writeX .w64 1 0x8877665544332211#64).setPC 0x1010#64,
+        Step.Examples.storeMemory⟩) :=
+  Rel.Examples.step_accepts_ldr_x
+
+-- Negative: register 31 as the source of that ADD is not the zero register (X0 = 16).
+example :
+    ¬ Step ⟨Step.Examples.loadCore 0x7ff0#64 0x1004#64, Step.Examples.storeMemory⟩
+      (.retired ⟨((Step.Examples.loadCore 0x7ff0#64 0x1004#64).writeX .w64 0
+        0x10#64).setPC 0x1008#64, Step.Examples.storeMemory⟩) :=
+  Rel.Examples.step_add_x0_sp_rejects_zr
+
+-- The statements about the runner for `trapped` and `dataFault`, used on the examples. The
+-- runner gives `trapped 1000` at the BRK: a word is fetched, it decodes to `BRK #1000`, and
+-- the PC is not the last instruction address.
+example :
+    (⟨Step.Examples.loadCore 0x7ff0#64 0x1000#64, Step.Examples.storeMemory⟩ : MState).step =
+      .trapped 1000#16 :=
+  MState.step_eq_trapped_iff.mpr
+    ⟨_, Step.Examples.fetch_store_1000, decode_d4207d00, by decide⟩
+
+-- The runner gives `dataFault` at `LDR XZR, [X0]` with X0 = `0x3800`, bytes that may be
+-- written and not read: the access that fails is the load of eight bytes there.
+example :
+    (⟨(Step.Examples.loadCore 0x7ff0#64 0x1014#64).writeX .w64 0 0x3800#64,
+        Step.Examples.storeMemory⟩ : MState).step = .dataFault :=
+  MState.step_eq_dataFault_iff.mpr ⟨_, _, _, _, _, Step.Examples.fetch_store_1014,
+    decode_f940001f, by decide, nofun,
+    by simp only [LoadStoreOp.AccessFails, Spec.accessAddress, aarch64_image]; decide⟩
+
+-- And backwards: if the runner gives `dataFault` in that state, the load of eight bytes at
+-- `0x3800` failed. The word and the instruction are those of the state, since `fetch` and
+-- `decode` are functions.
+example
+    (h : (⟨(Step.Examples.loadCore 0x7ff0#64 0x1014#64).writeX .w64 0 0x3800#64,
+      Step.Examples.storeMemory⟩ : MState).step = .dataFault) :
+    load Step.Examples.storeMemory 0x3800#64 8 = none := by
+  obtain ⟨_, _, _, _, _, fetched, decoded, -, -, failed⟩ := MState.step_eq_dataFault_iff.mp h
+  cases Step.Examples.fetch_store_1014.symm.trans fetched
+  cases decode_f940001f.symm.trans decoded
+  exact failed
+
+-- The runner gives `dataFault` at `STR X1, [X0]` with X0 = `0x2800`, the region that may be
+-- read and not written: the access that fails is the store of the eight bytes of X1.
+example :
+    (⟨(Step.Examples.loadCore 0x7ff0#64 0x1018#64).writeX .w64 0 0x2800#64,
+        Step.Examples.storeMemory⟩ : MState).step = .dataFault :=
+  MState.step_eq_dataFault_iff.mpr ⟨_, _, _, _, _, Step.Examples.fetch_store_1018,
+    decode_f9000001, by decide, nofun,
+    by simp only [LoadStoreOp.AccessFails, Spec.accessAddress, aarch64_image]; decide⟩
+
 -- A new axiom under any of these fails the file.
 /--
 info: 'Silmaril.Machine.AArch64.SatAddU32.returns' depends on axioms: [propext,
@@ -849,3 +1010,33 @@ Quot.sound]
 -/
 #guard_msgs in
 #print axioms decode_loadStoreImm_wellFormed
+
+/--
+info: 'Silmaril.Machine.AArch64.addSubImmValue_eq_spec' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms addSubImmValue_eq_spec
+
+/--
+info: 'Silmaril.Machine.AArch64.IndexMode.offset_eq_spec' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms IndexMode.offset_eq_spec
+
+/--
+info: 'Silmaril.Machine.AArch64.loadWidth_eq' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms loadWidth_eq
+
+/--
+info: 'Silmaril.Machine.AArch64.storeWidth_eq' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms storeWidth_eq
