@@ -2007,13 +2007,13 @@ and its recorded publication-time module qualifier (no heap cell is used
 for that metadata). Aliases preserve both. The private accumulator doesn't
 occupy a Python heap cell; source dictionaries survive failed preparation,
 but the collector dictionary and return tuple are allocated only on their
-respective success paths. No arbitrary mapping protocol, positional
-collector combination, keyword-only slots, or nonliteral defaults are
-admitted by this route.
+respective success paths. No arbitrary mapping protocol, starred positional
+actuals, keyword-only slots, or nonliteral defaults are admitted by this
+route.
 
-`python3.13 -IB scripts/check-python-rest-positional.py <corpus> <output>`
-compares the binder, tuple and class alias identity, evaluation order,
-and refusal controls with CPython 3.13.5.
+`python3.13 -IB scripts/check-python-dual-collectors.py --corpus <corpus>`
+compares the unchanged `kwarg.py` physical prefixes and separate controls
+with CPython 3.13.5.
 
 ### Bounded local class in a function `try`
 

@@ -1947,6 +1947,7 @@ def bindFixedKeywordCollector (table : CodeTable) (session : Session) (selected 
   let .function fn := selected | throw (if selected.scalar?.isSome then .defined .notCallable else .unsupportedPreparedCall)
   let .ok row := Core.Closure.Dispatch.resolve table fn.code | throw .unsupportedPreparedCall
   let some signature := row.keywordCollector | throw .unsupportedPreparedCall
+  -- The separate collector route for positional actuals never owns these slots.
   unless fn.code.layout.owned == 0 && fn.code.layout.captures == 0 && !row.collectPositionals &&
       row.savedPositionals.isNone && row.parameters.slots.all (fun | .local _ => true | _ => false) &&
       row.parameters.slots.length == signature.fixed.length + (if signature.collectPositionals then 2 else 1) do
