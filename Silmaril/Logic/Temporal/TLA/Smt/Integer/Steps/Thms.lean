@@ -8,7 +8,9 @@ import Silmaril.Proofs.Logic.Temporal.TLA.Smt.Integer.Steps
 
 `Tree.valid_of_leaves`: when every leaf of a proof of `s` is valid, `s` is. A step's formula
 is used only by the leaves after it, and the leaves of the step's own proof are among those
-that must be valid, so the rule never assumes a step because a later leaf names it.
+that must be valid, so the rule never assumes a step because a later leaf names it. A
+`SUFFICES F` step's formula is used only by its justification, and the leaves of the rest of
+the block, which prove `F`, must be valid too (`Statement.valid_of_suffices`).
 `Proof.valid_of_evidence` reads the same rule with a `Leaf.Certificate`, accepted
 integer lemmas and an accepted LRAT refutation for each leaf.
 -/
@@ -23,6 +25,13 @@ open Leaf (Statement ByOnly Certificate)
 universe u
 
 variable {policy : Policy.{u}}
+
+/-- The `SUFFICES F` cut: the goal under the context and `F`, and `F` under the context,
+give the goal under the context. -/
+theorem Statement.valid_of_suffices {s : Statement} {formula : Term}
+    (justification : (assuming s formula).obligation.Valid policy)
+    (continuation : (asserting s formula).obligation.Valid policy) : s.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_suffices justification continuation
 
 /-- Valid leaves prove the statement. -/
 theorem Tree.valid_of_leaves {tree : Tree} {s : Statement}

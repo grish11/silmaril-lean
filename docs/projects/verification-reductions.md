@@ -140,8 +140,9 @@ certificates to that obligation (`Leaf.Certificate.valid_of_lrat`). The selectio
 `ProofFrontEnd` also uses. Under the opt-in integer lowering profile
 (`TLA.Smt.Integer.Profile`), `ProofFrontEnd` itself resolves that leaf, and the kernel binds the
 same kind of certificate to the leaf it returns. It also resolves a proof of labelled
-assertion steps (`prepareProofWith`). `TLA.Smt.Integer.Steps` certifies each leaf over its own
-scope, and its cut rule requires every step's own proof.
+assertion steps and unnamed `SUFFICES F` steps (`prepareProofWith`). `TLA.Smt.Integer.Steps`
+certifies each leaf over its own scope, and its cut rules require every step's own proof and,
+for `SUFFICES F`, the rest of the block's proof of `F`.
 [Typed encoding](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Thms.lean)
 · [Parsed example](../../Silmaril/ProofFormats/TLA/Integer/Examples.lean)
 · [TLA+ details](tla-alethe.md#typed-integer-obligations)

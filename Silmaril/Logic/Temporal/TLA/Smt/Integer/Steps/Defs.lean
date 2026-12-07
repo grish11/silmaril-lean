@@ -23,9 +23,20 @@ cites a step does not establish the step. Each leaf keeps the selection, typing 
 certificate binding of `Leaf`, so a `Leaf.Certificate` binds evidence to exactly that leaf's
 usable facts and goal.
 
-What a tree cannot express: `SUFFICES`, `CASE`, `HAVE`, `TAKE`, `WITNESS`, `PICK`, plain
-`BY`, `DEF` and theorem citations. A step does not declare constants, so every leaf has the
-statement's valuation.
+An unnamed `SUFFICES F` (TLA+2 §7.4.4) is the other cut, with the roles of the two parts
+exchanged:
+
+* a leaf of its justification proves the current goal from the statement's context and `F`,
+  as a fact with origin `.sufficient`, which no citation names and `ONLY` drops (as in the
+  front end's `ProofFrontEnd.resolveProof`); `F` is not a fact anywhere else;
+* a leaf of the rest of the block proves `F` from the context before the step.
+
+`Tree.valid_of_leaves` requires the leaves of both parts, so `F` is never assumed: the rest
+of the block must establish it (`Statement.valid_of_suffices`).
+
+What a tree cannot express: named `SUFFICES`, `SUFFICES ASSUME … PROVE`, `CASE`, `HAVE`,
+`TAKE`, `WITNESS`, `PICK`, plain `BY`, `DEF` and theorem citations. A step does not declare
+constants, so every leaf has the statement's valuation.
 -/
 
 @[expose] public section
@@ -44,6 +55,9 @@ inductive Tree where
   | leaf (citations : List Citation)
   /-- `<level>label. formula` with its proof `proof`, then the rest of the block. -/
   | step (level : Nat) (label : String) (formula : Term) (proof rest : Tree)
+  /-- An unnamed `SUFFICES formula` with its proof `justification`, then the rest of the
+  block, which proves `formula`. -/
+  | suffices (formula : Term) (justification rest : Tree)
   deriving Repr
 
 /-- The statement a step's proof proves: the same context, with the step's formula as goal. -/
@@ -55,11 +69,18 @@ def after (s : Statement) (level : Nat) (label : String) (formula : Term) :
     Statement :=
   ⟨s.name, s.facts ++ [⟨.step level label, formula⟩], s.goal⟩
 
+/-- The statement a `SUFFICES` step's justification proves: the same goal, with the step's
+formula as a further fact, with the `SUFFICES` origin. -/
+def assuming (s : Statement) (formula : Term) : Statement :=
+  ⟨s.name, s.facts ++ [⟨.sufficient, formula⟩], s.goal⟩
+
 /-- The leaves of a proof of `s`, in source order, each over the facts in its scope. -/
 def Tree.leaves : Statement → Tree → List ByOnly
   | s, .leaf citations => [⟨s, citations⟩]
   | s, .step level label formula proof rest =>
     proof.leaves (asserting s formula) ++ rest.leaves (after s level label formula)
+  | s, .suffices formula justification rest =>
+    justification.leaves (assuming s formula) ++ rest.leaves (asserting s formula)
 
 /-- A theorem with a structured proof. -/
 structure Proof where
