@@ -124,7 +124,8 @@ def select {α κ : Type} [BEq κ] (key : α → κ) (only : Bool) (cited : List
 /-! ## A theorem's own context
 
 A leaf of a named theorem `T` that reads only `T`'s context: the domain formulas of its `NEW`
-declarations, its hypotheses and the module assumptions before it. A backend tags each fact
+declarations, its hypotheses and the module assumptions before it, and, inside a structured
+proof, the labelled assertion steps in the leaf's scope. A backend tags each fact
 of its own representation with an `Origin` and reuses `usableFacts` and `checkCitations`. -/
 
 /-- Where a fact of a theorem's context comes from. -/
@@ -135,12 +136,16 @@ inductive Origin where
   | hypothesis (label : Option Ident)
   /-- A module `ASSUME` preceding the theorem, with its name if it has one. -/
   | assumption (name : Option Ident)
+  /-- The formula of the labelled assertion step `<level>label` of the theorem's proof, in
+  the scope of a later leaf of the same block or of a block nested in it. A step is not a
+  hypothesis: a client that admits it must certify the step's own proof (TLA+2 §7.4.1). -/
+  | step (level : Nat) (label : Ident)
   deriving DecidableEq, Repr
 
-/-- Hypotheses and assumptions must be cited. Domains are kept. -/
+/-- Hypotheses, assumptions and earlier steps must be cited. Domains are kept. -/
 def Origin.retention : Origin → Retention
   | .domain => .declaration
-  | .hypothesis _ | .assumption _ => .citation
+  | .hypothesis _ | .assumption _ | .step .. => .citation
 
 /-- A citation of a fact of the theorem's own context. -/
 inductive Citation where
@@ -148,6 +153,8 @@ inductive Citation where
   | hypothesis (owner label : Ident)
   /-- A named module assumption. -/
   | assumption (name : Ident)
+  /-- `<level>label`, an earlier assertion step in scope. -/
+  | step (level : Nat) (label : Ident)
   deriving DecidableEq, Repr
 
 /-- The citation names a fact with this origin in the context of the theorem `theoremName`. -/
@@ -155,6 +162,7 @@ def Citation.names (theoremName : Ident) : Citation → Origin → Bool
   | .hypothesis owner label, .hypothesis hypothesisLabel =>
     citesHypothesis (some theoremName) owner label hypothesisLabel
   | .assumption name, .assumption assumed => assumed == some name
+  | .step level label, .step stepLevel stepLabel => level == stepLevel && label == stepLabel
   | _, _ => false
 
 /-- Why a citation name is not a `Citation`. -/

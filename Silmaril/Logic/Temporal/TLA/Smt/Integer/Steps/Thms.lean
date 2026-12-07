@@ -1,0 +1,53 @@
+module
+
+public import Silmaril.Logic.Temporal.TLA.Smt.Integer.Steps.Defs
+public import Silmaril.Logic.Temporal.TLA.Smt.Integer.Leaf.Thms
+import Silmaril.Proofs.Logic.Temporal.TLA.Smt.Integer.Steps
+
+/-! # The cut rule of a structured proof
+
+`Tree.valid_of_leaves`: when every leaf of a proof of `s` is valid, `s` is. A step's formula
+is used only by the leaves after it, and the leaves of the step's own proof are among those
+that must be valid, so the rule never assumes a step because a later leaf names it.
+`Proof.valid_of_evidence` reads the same rule with a `Leaf.Certificate`, accepted
+integer lemmas and an accepted LRAT refutation for each leaf.
+-/
+
+@[expose] public section
+
+namespace Silmaril.Logic.Temporal.TLA.Smt.Integer.Steps
+
+open DataElab.Tagged
+open Leaf (Statement ByOnly Certificate)
+
+universe u
+
+variable {policy : Policy.{u}}
+
+/-- Valid leaves prove the statement. -/
+theorem Tree.valid_of_leaves {tree : Tree} {s : Statement}
+    (valid : ∀ leaf ∈ tree.leaves s, leaf.Valid policy) : s.obligation.Valid policy :=
+  Proofs.Logic.Temporal.TLA.Smt.Integer.Steps.valid_of_leaves tree s valid
+
+/-- Valid leaves prove the theorem. -/
+theorem Proof.valid_of_leaves {p : Proof} (valid : ∀ leaf ∈ p.leaves, leaf.Valid policy) :
+    p.Valid policy :=
+  Tree.valid_of_leaves valid
+
+/-- Evidence for one leaf: certificates bound to its obligation, accepted integer lemmas and
+an accepted LRAT refutation of the exact strengthened CNF. -/
+structure Evidence (leaf : ByOnly) where
+  certificate : Certificate leaf
+  weights : ∀ C ∈ certificate.input.lemmas,
+    ∃ e, Smt.DPLLT.Arith.checkClause leafKey _ C e = true
+  refutation : List Silmaril.Logic.SAT.LRAT.Step
+  refutes : Silmaril.Logic.SAT.LRAT.check certificate.input.cnf refutation = true
+
+/-- Evidence for every leaf of a proof proves the theorem, in every policy. -/
+theorem Proof.valid_of_evidence {p : Proof} (evidence : ∀ leaf ∈ p.leaves, Evidence leaf)
+    (policy : Policy.{u}) : p.Valid policy :=
+  Proof.valid_of_leaves fun leaf member =>
+    let e := evidence leaf member
+    e.certificate.valid_of_lrat e.weights e.refutation e.refutes policy
+
+end Silmaril.Logic.Temporal.TLA.Smt.Integer.Steps

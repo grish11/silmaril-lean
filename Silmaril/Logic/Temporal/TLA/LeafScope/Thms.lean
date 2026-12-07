@@ -12,8 +12,8 @@ fact:
   usable exactly when cited (`usable_citation`), and under `ONLY` nothing else is
   (`usable_only`);
 * `T!lab` names only a hypothesis labelled `lab` of the theorem `T` being proved
-  (`names_hypothesis`), and an assumption citation names only that named assumption
-  (`names_assumption`);
+  (`names_hypothesis`), an assumption citation names only that named assumption
+  (`names_assumption`), and `<level>label` names only that step (`names_step`);
 * `usableFacts` is a sublist of the theorem's context (`usableFacts_sublist`), and under
   `ONLY` each kept fact is a domain or is named by a citation (`mem_usableFacts_only`);
 * when `checkCitations` succeeds, every citation names exactly one fact
@@ -47,6 +47,10 @@ theorem names_assumption {theoremName name : Ident} {origin : Origin} :
     (Citation.assumption name).names theoremName origin = true ↔
       origin = .assumption (some name) :=
   Proofs.Logic.Temporal.TLA.LeafScope.names_assumption
+
+theorem names_step {theoremName : Ident} {level : Nat} {label : Ident} {origin : Origin} :
+    (Citation.step level label).names theoremName origin = true ↔ origin = .step level label :=
+  Proofs.Logic.Temporal.TLA.LeafScope.names_step
 
 theorem usableFacts_sublist {α : Type} (origin : α → Origin) (only : Bool) (theoremName : Ident)
     (citations : List Citation) (facts : List α) :
