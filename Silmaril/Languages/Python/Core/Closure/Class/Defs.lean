@@ -190,6 +190,12 @@ def instanceParts (heap : Heap) (instanceValue : LinkedInstance) :
     let some entries := heap.dictionaryEntries? object | throw .unsupportedClass
     return (definition, dictionary, entries)
 
+/-- The exact stock classes used by the linked descriptor path. No inherited
+slots or class/metaclass hooks are consulted by this bounded selection. -/
+def flatStock (definition : LinkedClass) : Bool :=
+  definition.base.isNone && definition.hierarchy.isNone && definition.metaclass.isNone &&
+    definition.prepareKeywords.isNone && definition.hooks.isEmpty && definition.copiedNamespace.isNone
+
 def checkedParent (heap : Heap) (definition : LinkedClass) (base : CellId) : Except Failure LinkedClass := do
   let some (some (.linkedClass parent)) := heap.lookup base | throw .unsupportedClass
   unless parent.identity = base && base.address < definition.identity.address do
@@ -1174,7 +1180,22 @@ def storeAttribute (heap : Heap) (receiver : Value) (field : String)
   | .function fn => do
     let (slot, data) ← FunctionAttributes.update heap fn field source
     return ⟨slot, data, none⟩
-  | .linkedClass cls => storeOwnedAttribute heap cls field source
+  | .linkedClass cls =>
+    -- Replacing an existing instance-valued slot by a scalar on a plain
+    -- stock class is a namespace write, not a descriptor invocation. Keep
+    -- the identity and the ordered suite, including the key's position.
+    if let some live := heap.liveClassDefinition cls then
+      if let some entries := live.suiteNamespace then
+        if flatStock live && live.method.isNone && field != "mro" then
+          let original := match entries.lookup field with
+            | some (.instanceRef old) | some (.replacedInstance old _) => some old
+            | _ => none
+          if let some old := original then
+            let some value := source.tupleElement? | throw .unsupportedDictionaryOperand
+            let suite := entries.map fun entry =>
+              if entry.1 == field then (field, .replacedInstance old value) else entry
+            return ⟨live.identity, .linkedClass { live with suiteNamespace := some suite }, none⟩
+    storeOwnedAttribute heap cls field source
   | .stockObject _ => throw (receiver.rejectStockAttributeStore heap field)
   | .linkedInstance instanceValue =>
     let (definition, dictionary, entries) ← instanceParts heap instanceValue

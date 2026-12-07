@@ -19,10 +19,10 @@ CLASSES = ('A', 'D', 'B', 'saved')
 
 LEAN = GETTER['LEAN'].replace('"A", "B", "<lambda>"', '"A", "B", "D", "b", "<lambda>"').replace(
     'private def observeData', '''private def suiteValue (heap : Core.Closure.Heap) : Core.Closure.SuiteField → Json
-  | .scalar (.scalar (.int n)) => toJson n
-  | .scalar (.scalar .none) => Json.null
-  | .scalar (.scalar (.bool b)) => toJson b
-  | .scalar value => toJson (reprStr value)
+  | .scalar (.scalar (.int n)) | .replacedInstance _ (.scalar (.int n)) => toJson n
+  | .scalar (.scalar .none) | .replacedInstance _ (.scalar .none) => Json.null
+  | .scalar (.scalar (.bool b)) | .replacedInstance _ (.scalar (.bool b)) => toJson b
+  | .scalar value | .replacedInstance _ value => toJson (reprStr value)
   | .classRef id => Json.mkObj [("kind", toJson "class"), ("identity", toJson id.address)]
   | .instanceRef instanceValue =>
     let fields := (Core.Closure.Class.instanceParts heap instanceValue).toOption.map fun (_, _, fields) =>
@@ -245,8 +245,17 @@ def main():
                 assert all('missingBuildClass' in v for v in DOC['ATTR']['BASE']['completions'](row)), (key, row)
         elif not args.baseline and n <= 20:
             verify_run(key, row, actual)
+        elif not args.baseline and n <= 22:
+            assert 'compiler' not in row and row['ordinary'] == row['finite'], (key, row)
+            verify_namespaces(row, actual)
+            if actual['fault'] is None:
+                assert DOC['ATTR']['BASE']['normal'](row) and row['globals']['x'] == 2, (key, row)
+                assert [callee for callee, _ in row['receipts']] == ['B', 'c', '__get__'], (key, row)
+            else:
+                assert all('missingBuildClass' in v for v in DOC['ATTR']['BASE']['completions'](row)), (key, row)
+                assert not row['receipts'], (key, row)
         else:
-            diagnostic = 'moduleClassProfile "B"' if args.baseline else 'statementProfile'
+            diagnostic = 'moduleClassProfile "B"' if args.baseline else 'expressionProfile'
             assert diagnostic in row['compiler'], (key, row)
         if n >= 10 and mask.startswith('stock'):
             b = actual['classes']['B']
