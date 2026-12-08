@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Semantics.Effects.Reachability
+public import Silmaril.Prelude.NSet.Defs
+import Silmaril.Semantics.Effects.Examples
 import Silmaril.Semantics.ElgotMonads.Thms
 import Silmaril.Prelude.ChoiceMonad.Concrete.Thms
 
@@ -108,7 +110,8 @@ theorem option_vals_bind_exact {α β : Type u} (x : Option α) (f : α → Opti
   | none =>
     simp [optionVals]
   | some a =>
-    simp only [optionVals, Option.bind, Set.biUnion_singleton]
+    show optionVals (f a) = ⋃ a' ∈ optionVals (some a), optionVals (f a')
+    simp only [optionVals, Set.biUnion_singleton]
 
 /-- `Option` as a `ValsObserver` with `vals (some a) = {a}`, `vals none = ∅`.
 
@@ -154,7 +157,7 @@ theorem option_none_exact_OR {α β : Type u} (x : Option α) (f : α → Option
     (x >>= f) = none ↔ x = none ∨ ∃ a ∈ optionVals x, f a = none := by
   cases x with
   | none => simp [optionVals]
-  | some a => simp [optionVals, Option.bind]
+  | some a => simp [optionVals]
 
 /-- The "hit none" effect as an `EffectObserver` (unrestricted index bounds).
 
@@ -165,7 +168,7 @@ def optionNoneObserver : EffectObserver Option Prop where
   join_upper x f h := by
     cases x with
     | none => exact Or.inl rfl
-    | some a => simp only [Option.bind, optionIsNone] at h ⊢; exact Or.inr ⟨a, h⟩
+    | some a => exact Or.inr ⟨a, h⟩
   meet_lower x f h := by
     obtain ⟨rfl, _⟩ := h; rfl
 
@@ -180,7 +183,7 @@ def optionNoneReachableObserver : ReachableEffectObserver Option Prop where
   reachable_join_upper x f h := by
     cases x with
     | none => exact Or.inl rfl
-    | some a => simp only [Option.bind, optionIsNone] at h ⊢; exact Or.inr ⟨⟨a, rfl⟩, h⟩
+    | some a => exact Or.inr ⟨⟨a, rfl⟩, h⟩
   reachable_meet_lower x f h := by
     -- h : x = none ∧ ∀ (a : {a // a ∈ optionVals x}), f a.1 = none
     obtain ⟨rfl, _⟩ := h; rfl
@@ -192,12 +195,12 @@ end
 section
 
 /-- Reachable values of an `Except ε` computation. -/
-def exceptVals : ∀ {ε α : Type u}, Except ε α → Set α
+def exceptVals {ε α : Type u} : Except ε α → Set α
   | Except.error _ => ∅
   | Except.ok a => {a}
 
 /-- Reachable error tokens of an `Except ε` computation. -/
-def exceptErrors : ∀ {ε α : Type u}, Except ε α → Set ε
+def exceptErrors {ε α : Type u} : Except ε α → Set ε
   | Except.error e => {e}
   | Except.ok _ => ∅
 

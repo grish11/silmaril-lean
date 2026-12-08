@@ -90,26 +90,6 @@ section
 
 variable {m : Type u → Type u} {E : Type w} [CompleteLattice E] [Bind m]
 
-/-- When `vals x = ∅`, `iSup` over the subtype `{a : α // a ∈ vals x}` equals `⊥`. -/
-private theorem iSup_subtype_of_empty {α : Type u} (vals : m α → Set α)
-    {β : Type u} (x : m α) (h : vals x = ∅) (g : α → E) :
-    ⨆ (a : {a : α // a ∈ vals x}), g a.1 = ⊥ := by
-  apply le_bot_iff.mp
-  apply iSup_le
-  intro ⟨a, ha⟩
-  rw [h] at ha
-  simp at ha
-
-/-- When `vals x = ∅`, `iInf` over the subtype `{a : α // a ∈ vals x}` equals `⊤`. -/
-private theorem iInf_subtype_of_empty {α : Type u} (vals : m α → Set α)
-    {β : Type u} (x : m α) (h : vals x = ∅) (g : α → E) :
-    ⨅ (a : {a : α // a ∈ vals x}), g a.1 = ⊤ := by
-  apply top_le_iff.mp
-  apply le_iInf
-  intro ⟨a, ha⟩
-  rw [h] at ha
-  simp at ha
-
 /-- When `vals x = ∅`, the reachable join-upper law reduces to `eff(x >>= f) ≤ eff x`.
 The reachable supremum is ⊥ (empty index), so `eff x ⊔ ⊥ = eff x`. -/
 theorem reachable_join_upper_empty_support
@@ -117,7 +97,10 @@ theorem reachable_join_upper_empty_support
     {α β : Type u} (x : m α) (f : α → m β) (h : obs.vals x = ∅) :
     obs.eff (x >>= f) ≤ obs.eff x := by
   have key := obs.reachable_join_upper x f
-  rw [iSup_subtype_of_empty obs.vals x h (fun a => obs.eff (f a)), sup_bot_eq] at key
+  have hbot : ⨆ (a : {a : α // a ∈ obs.vals x}), obs.eff (f ↑a) = ⊥ := by
+    apply le_bot_iff.mp; apply iSup_le
+    intro ⟨a, ha⟩; rw [h] at ha; simp at ha
+  rw [hbot, sup_bot_eq] at key
   exact key
 
 /-- When `vals x = ∅`, the reachable meet-lower law reduces to `eff x ≤ eff(x >>= f)`.
@@ -127,7 +110,10 @@ theorem reachable_meet_lower_empty_support
     {α β : Type u} (x : m α) (f : α → m β) (h : obs.vals x = ∅) :
     obs.eff x ≤ obs.eff (x >>= f) := by
   have key := obs.reachable_meet_lower x f
-  rw [iInf_subtype_of_empty obs.vals x h (fun a => obs.eff (f a)), inf_top_eq] at key
+  have htop : ⨅ (a : {a : α // a ∈ obs.vals x}), obs.eff (f ↑a) = ⊤ := by
+    apply top_le_iff.mp; apply le_iInf
+    intro ⟨a, ha⟩; rw [h] at ha; simp at ha
+  rw [htop, inf_top_eq] at key
   exact key
 
 /-- When `vals x = ∅`, the reachable laws together force `eff(x >>= f) = eff x`.
