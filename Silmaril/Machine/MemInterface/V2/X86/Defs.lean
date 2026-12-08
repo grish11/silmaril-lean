@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Machine.MemInterface.V2.Fence.Defs
+public import Silmaril.Machine.MemInterface.FenceKind.Thms
 public import Silmaril.X86.Atomic9.Defs
 
 /-!
@@ -59,7 +60,7 @@ We provide the constructors from the Sail model for each concrete access kind:
 namespace Silmaril.Machine.MemInterface.V2.X86
 
 open MemInterface
-open V2.Fence (BaseConfig)
+open V2.Fence
 
 /-! ## Access type -/
 

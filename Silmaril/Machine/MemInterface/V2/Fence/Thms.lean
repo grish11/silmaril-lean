@@ -35,9 +35,11 @@ theorem fenceFunctor_map_injective (base : BaseConfig) {K K' : FenceKindCat}
   have hcmd := congr_arg Interface.Hom.cmdMap h
   -- Apply cmdMap equality to the barrier command `k`; both sides reduce definitionally
   -- to `V2.Cmd.barrier (ρ.fn k)` resp. `V2.Cmd.barrier (σ.fn k)`.
-  have hk : V2.Cmd.barrier (ρ.fn k) = V2.Cmd.barrier (σ.fn k) :=
-    congr_fun hcmd (.barrier k)
-  -- Constructor injection: `barrier a = barrier b → a = b`
+  -- `congr_fun hcmd (.barrier k)` gives an equality of cmdMap applications;
+  -- unfold fenceHom to expose the barrier constructor, then apply injEq.
+  have hk := congr_fun hcmd (.barrier k)
+  simp only [fenceHom] at hk
+  -- hk : V2.Cmd.barrier (ρ.fn k) = V2.Cmd.barrier (σ.fn k)
   simp only [V2.Cmd.barrier.injEq] at hk
   exact hk
 
@@ -51,7 +53,7 @@ instance fenceFunctor_faithful (base : BaseConfig) :
 /-- The inclusion functor from the fence image into `Interface` is faithful. -/
 instance FenceImage_inclusion_faithful (base : BaseConfig) :
     (FenceImage.inclusion base).Faithful where
-  map_injective {A B ρ σ} h :=
+  map_injective {_ _ _ _} h :=
     fenceFunctor_map_injective base h
 
 end Silmaril.Machine.MemInterface.V2.Fence
