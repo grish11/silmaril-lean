@@ -76,7 +76,11 @@ equal.
 
 The `hcmd ▸ r` transport carries `r : B.Reply (f.cmdMap c)` to
 `B.Reply (g.cmdMap c)` via `hcmd`; in practice callers prove each `hrep c r` by
-`cases c <;> rfl` once `cases` has fired iota on the specific constructor. -/
+`cases c <;> exact rfl`.  Using `exact rfl` rather than the `rfl` tactic matters:
+the `rfl` tactic uses reducible transparency and cannot unfold `def`s or
+`instance`s without `@[reducible]`; `exact rfl` uses semireducible (default)
+transparency and can unfold regular `def`s and `instance`s such as `fenceHom`
+and `instCategory`, making both sides reduce to the same value on each arm. -/
 theorem Hom.ext_of_eq {A B : Interface} {f g : A ⟶ B}
     (hcmd : ∀ c, f.cmdMap c = g.cmdMap c)
     (hrep  : ∀ c r, f.replyMap c r = g.replyMap c (hcmd c ▸ r)) : f = g := by

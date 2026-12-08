@@ -88,14 +88,18 @@ corresponding V2 interface.
 def fenceFunctor (base : BaseConfig) : FenceKindCat ⥤ Interface where
   obj K := V2.interface (base.withBarrier K)
   map {K K'} ρ := fenceHom base ρ
+  -- `rfl` tactic uses reducible transparency, which cannot unfold `def fenceHom`
+  -- or `instance instCategory`/`FenceKindCat.instCategory`.  `exact rfl` uses
+  -- semireducible (default) transparency: regular `def`s and `instance`s unfold,
+  -- so after `cases` each arm's LHS and RHS reduce to the same term.
   map_id K :=
     Interface.Hom.ext_of_eq
-      (fun cmd => by cases cmd <;> rfl)
-      (fun c r => by cases c <;> rfl)
+      (fun cmd => by cases cmd <;> exact rfl)
+      (fun c r => by cases c <;> exact rfl)
   map_comp f g :=
     Interface.Hom.ext_of_eq
-      (fun cmd => by cases cmd <;> rfl)
-      (fun c r => by cases c <;> rfl)
+      (fun cmd => by cases cmd <;> exact rfl)
+      (fun c r => by cases c <;> exact rfl)
 
 /-! ## Fence-image restricted subcategory -/
 
