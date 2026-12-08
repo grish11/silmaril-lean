@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Compression.Lossless.Rel.Thms
+public import Silmaril.Formats.Compression.Lossless.Bundled.Thms
 public import Silmaril.Formats.Compression.Lossless.Thms
 public import Silmaril.Formats.Compression.Lossless.Morphism.Thms
 public import Silmaril.Formats.Compression.Lossless.Order.Thms
@@ -18,6 +19,8 @@ This root only re-exports the format-independent layer in
   to a generic plaintext `α`; lawfulness (right uniqueness), compatibility,
   coverage (`Covers`, `EncodableWithin`, `EncodableUpTo`), and their behaviour
   under meets and joins;
+- `Bundled`: the public type `Lossless α` of lawful codes (a relation with
+  its lawfulness), with lawfulness-preserving operations and its order;
 - `Defs`/`Thms`: byte codec extensions (`Extension := Rel Bytes`), finite
   codec tables from ids to extensions, their order, joins and meets;
 - `Morphism`: table homomorphisms and renamings;
