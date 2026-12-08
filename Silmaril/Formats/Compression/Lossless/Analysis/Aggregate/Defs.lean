@@ -80,6 +80,18 @@ def Measured.Below (M : Measured α) (enc : α → Option Bytes) (p q : Nat) : P
 def Measured.BelowTotal (M : Measured α) (enc : α → Bytes) (p q : Nat) : Prop :=
   M.Below (fun x => some (enc x)) p q
 
+/-- The encoder compresses the measured law: aggregate ratio strictly below `1`. -/
+abbrev Measured.Compresses (M : Measured α) (enc : α → Option Bytes) : Prop := M.Below enc 1 1
+
+/-- A total encoder compresses the measured law. -/
+abbrev Measured.CompressesTotal (M : Measured α) (enc : α → Bytes) : Prop := M.BelowTotal enc 1 1
+
+/-- Every entry of the law has positive weight. -/
+def Measured.PositiveSupport (M : Measured α) : Prop := ∀ p ∈ M.law, 0 < p.2
+
+/-- The positive-weight part of a measured law. -/
+def Measured.positivePart (M : Measured α) : Measured α := ⟨M.law.filter fun p => 0 < p.2, M.size⟩
+
 /-- Push a measured law forward along a map, with the target measure. -/
 def Measured.map {β : Type u} (M : Measured α) (f : α → β) (size : β → Nat) : Measured β :=
   ⟨M.law.map f, size⟩

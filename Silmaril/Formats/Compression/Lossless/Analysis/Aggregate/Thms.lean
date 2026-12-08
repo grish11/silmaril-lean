@@ -89,4 +89,18 @@ theorem aggregate_ne_mean :
       ((1 : Rat) / 1 + 1 / 3) / 2 = 2 / 3 ∧ (1 / 2 : Rat) ≠ 2 / 3 :=
   ⟨_, _, Proofs.Formats.Compression.Lossless.Analysis.Aggregate.aggregate_ne_mean⟩
 
+/-- The positive part has positive support. -/
+theorem Measured.positivePart_support (M : Measured α) : M.positivePart.PositiveSupport :=
+  fun _ hp => by simpa using (List.mem_filter.mp hp).2
+
+/-- Strict bounds see only the positive part. -/
+theorem Measured.below_positivePart_iff (M : Measured α) (enc : α → Option Bytes) (p q : Nat) :
+    M.positivePart.Below enc p q ↔ M.Below enc p q :=
+  below_filter_iff enc M.size M.law p q
+
+/-- Under positive support, coverage is success on every entry. -/
+theorem Measured.covers_iff_of_support {M : Measured α} (support : M.PositiveSupport) (enc : α → Option Bytes) :
+    Covers enc M.law ↔ ∀ p ∈ M.law, (enc p.1).isSome :=
+  ⟨fun h p hp => h p hp (support p hp), fun h p hp _ => h p hp⟩
+
 end Silmaril.Formats.Compression.Lossless.Analysis
