@@ -122,18 +122,18 @@ theorem xstep_fence_iff {s s' : XState Tid} {t : Tid} :
     XStep s (.fence t) s' ↔ s.buffer t = [] ∧ s' = s :=
   Proofs.xstep_fence_iff
 
+omit [DecidableEq Tid] in
 /-- SC fences are identity steps: they can be erased from any execution without changing
 the initial memory, non-fence event trace, or final memory.
 Contrast: in x86-TSO, `sb_mfence_forbidden` shows mfences cannot be erased. -/
-omit [DecidableEq Tid] in
 theorem sc_fence_erase {m m' : Mem} {es : List (XEvent Tid)}
     (h : Execution SCStep m es m') :
     Execution SCStep m (es.filter (fun e => !e.isFence)) m' :=
   Proofs.sc_fence_erase h
 
+omit [DecidableEq Tid] in
 /-- A fence can be inserted at any position in a byte-granular SC execution
 without changing the initial memory, surrounding events, or final memory. -/
-omit [DecidableEq Tid] in
 theorem sc_fence_insert {m m' : Mem} {es : List (XEvent Tid)}
     (h : Execution SCStep m es m') (t : Tid) (i : Nat) :
     Execution SCStep m (es.take i ++ [.fence t] ++ es.drop i) m' :=
