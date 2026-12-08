@@ -13,10 +13,13 @@ for library and proof coverage.
 | main `e57bad28886473b84116ce8da533ef82b0658348` | [Reader and creator](../../../tools/sqlite-lean/SqliteLean.lean) | `create`, `schema`, `query` on the fixed two-page STRICT `sample(id INTEGER PRIMARY KEY, amount INTEGER NOT NULL)` image. `session` exits 2. |
 | [#9640](https://github.com/hiloopai/silmaril-lean/pull/9640) `00949e05d5a80dbaf0b6428bd8b795d5e113a825` | `session FILE` | Adds [WriteProfile](../../../Silmaril/Formats/Sqlite/WriteProfile/Defs.lean) edits and transactions. Implicit schema, one JSON event per statement. A write to `:memory:` creates a literal file at this revision. |
 | [#9900](https://github.com/hiloopai/silmaril-lean/pull/9900) `e528e1a80c62a00e411d5f596edbaeb004ca96d1` | `Session.WritableAdapter.Checks` | Library only. The VM scans, inserts with a fresh rowid and deletes by rowid. Faults preserve the committed store. No shell wiring, UPDATE, SQL transaction boundaries or explicit-key constraint layer. |
-| [#10093](https://github.com/hiloopai/silmaril-lean/pull/10093) `0e49dfabb16c1ea0a78e2debef2ed79cefe9f230` | `session :memory:` | Fresh multi-table catalog over the logical store. Typed DDL and CRUD. Generic file persistence and transactions are pending. |
+| [#10093](https://github.com/hiloopai/silmaril-lean/pull/10093) `535862ecf6be4464728909cbec6a3bdb1bc81411` | `session :memory:` | Fresh multi-table catalog over the logical store. Typed DDL and CRUD. Generic file persistence and transactions are pending. |
 
-The memory results were identical at `535862ecf6be4464728909cbec6a3bdb1bc81411`,
-which adds the runtime's smoke test and documentation.
+The [pinned memory grammar](https://github.com/hiloopai/silmaril-lean/blob/535862ecf6be4464728909cbec6a3bdb1bc81411/docs/projects/sqlite-shell.md#accepted-sql)
+excludes LIMIT, explicit transactions and file mode. The [runtime smoke test](https://github.com/hiloopai/silmaril-lean/blob/535862ecf6be4464728909cbec6a3bdb1bc81411/tests/formats/sqlite-shell/check_memory.py)
+also covers skipped empty frames, trigger rejection that stops the batch, and
+file refusal. The differential results were identical at the earlier runtime
+commit `0e49dfabb16c1ea0a78e2debef2ed79cefe9f230`.
 
 The [existing reader tests](check.py) cover signed widths, exact image capacity,
 schema, malformed images, sidecars, unsupported SQL and exit status.
@@ -78,7 +81,7 @@ SELECT * FROM t ORDER BY i;
 
 SQLite reports `NOT NULL constraint failed: t.v`. Lean reports
 `UNIQUE constraint failed: t.i`. Its
-[`insertRow`](https://github.com/hiloopai/silmaril-lean/blob/0e49dfabb16c1ea0a78e2debef2ed79cefe9f230/tools/sqlite-lean/SqliteSession/Database.lean#L114-L135)
+[`insertRow`](https://github.com/hiloopai/silmaril-lean/blob/535862ecf6be4464728909cbec6a3bdb1bc81411/tools/sqlite-lean/SqliteSession/Database.lean#L114-L135)
 checks for a duplicate key before admitting column values. Both engines
 return only `(1, 'keep')` and exit 1.
 
@@ -128,7 +131,7 @@ runner="$PWD/tests/formats/sqlite-shell/check_matrix.py"
 git fetch origin pull/9640/head pull/9900/head pull/10093/head
 git worktree add --detach ../sqlite-9640 00949e05d5a80dbaf0b6428bd8b795d5e113a825
 git worktree add --detach ../sqlite-9900 e528e1a80c62a00e411d5f596edbaeb004ca96d1
-git worktree add --detach ../sqlite-memory 0e49dfabb16c1ea0a78e2debef2ed79cefe9f230
+git worktree add --detach ../sqlite-memory 535862ecf6be4464728909cbec6a3bdb1bc81411
 (
   set -e
   cd ../sqlite-9640
@@ -143,10 +146,7 @@ git worktree add --detach ../sqlite-memory 0e49dfabb16c1ea0a78e2debef2ed79cefe9f
   cd ../sqlite-memory
   lake build --wfail sqlite_lean +Silmaril.Cli.Spec.LeanSqliteShell.Thms
   python3 -I tests/formats/sqlite-shell/check.py
+  python3 -I tests/formats/sqlite-shell/check_memory.py
   python3 -IB "$runner" --profile memory --shell .lake/build/bin/sqlite_lean
 )
 ```
-
-To include the runtime's standalone smoke test, repeat the memory build at
-`535862ecf6be4464728909cbec6a3bdb1bc81411` and run
-`python3 -I tests/formats/sqlite-shell/check_memory.py` there.
