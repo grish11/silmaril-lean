@@ -25,6 +25,7 @@ This file defines:
 - `Interface`: dependent interface (Cmd, Reply)
 - `Interface.Hom`: morphisms (forward cmdMap, contravariant replyMap)
 - `Interface.instCategory`: the Category instance
+- `Interface.Hom.ext_of_eq`: extensionality for morphisms with equal command maps
 -/
 
 @[expose] public section
@@ -68,6 +69,25 @@ instance instCategory : Category Interface where
   id_comp _ := rfl
   comp_id _ := rfl
   assoc _ _ _ := rfl
+
+/-- Extensionality for interface morphisms: if two morphisms have the same command
+map, and their reply adapters agree up to transport along that equality, they are
+equal.
+
+The `hcmd ▸ r` transport carries `r : B.Reply (f.cmdMap c)` to
+`B.Reply (g.cmdMap c)` via `hcmd`; in practice callers prove each `hrep c r` by
+`cases c <;> rfl` once `cases` has fired iota on the specific constructor. -/
+theorem Hom.ext_of_eq {A B : Interface} {f g : A ⟶ B}
+    (hcmd : f.cmdMap = g.cmdMap)
+    (hrep  : ∀ c r, f.replyMap c r = g.replyMap c (hcmd ▸ r)) : f = g := by
+  obtain ⟨fcmd, frep⟩ := f
+  obtain ⟨gcmd, grep⟩ := g
+  dsimp only at hcmd hrep ⊢
+  -- `cases hcmd` unifies gcmd := fcmd without trying to `clear` hcmd,
+  -- avoiding the dependency error that `subst hcmd` would cause.
+  cases hcmd
+  -- Now hrep : ∀ c r, frep c r = grep c r  (hcmd = rfl, so hcmd ▸ r = r).
+  exact congrArg (Hom.mk fcmd) (funext fun c => funext fun r => hrep c r)
 
 end Interface
 

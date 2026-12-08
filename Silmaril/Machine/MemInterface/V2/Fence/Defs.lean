@@ -69,11 +69,14 @@ def fenceHom {K K' : FenceKindCat}
     | .read  n nt req        => .read  n nt req
     | .write n nt req d t    => .write n nt req d t
     | .barrier k             => .barrier (ρ.fn k)
-  -- Reply types never mention the barrier type parameter: `Except abort (ReadResult n nt)` for
-  -- reads/writes and `Unit` for barriers.  So the reply adapter is the identity on every arm,
-  -- and we write it as `fun _ r => r` directly rather than a match.  This makes the functor
-  -- law obligations `map_id` / `map_comp` checkable by explicit `funext` + `cases` below.
-  replyMap _ r := r
+  -- Reply types do not mention the barrier carrier, so the adapter is the
+  -- identity on every arm.  A match is required: for a free `cmd`, the kernel
+  -- cannot reduce `B.Reply (cmdMap cmd)` to `A.Reply cmd` without first
+  -- knowing which constructor `cmd` is.
+  replyMap cmd r := match cmd with
+    | .read  _ _ _     => r
+    | .write _ _ _ _ _ => r
+    | .barrier _       => r
 
 /-! ## The fence functor -/
 
@@ -86,24 +89,17 @@ corresponding V2 interface.
 def fenceFunctor (base : BaseConfig) : FenceKindCat ⥤ Interface where
   obj K := V2.interface (base.withBarrier K)
   map {K K'} ρ := fenceHom base ρ
-  map_id := by
-    intro K
-    -- Destructure both sides; replyMap = fun _ r => r on both, so we only need cmdMap =.
-    obtain ⟨fcmd, _⟩ := fenceHom base (𝟙 K)
-    obtain ⟨gcmd, _⟩ := 𝟙 (V2.interface (base.withBarrier K))
-    suffices h : fcmd = gcmd by subst h; rfl
-    funext cmd
-    -- @[reducible] V2.interface exposes V2.Cmd constructors for `cases`.
-    cases cmd <;> simp [fenceHom, Interface.instCategory,
-                        FenceKindCat.instCategory, FenceKindCat.Hom.fn]
-  map_comp := by
-    intro K K' K'' f g
-    obtain ⟨fcmd, _⟩ := fenceHom base (f ≫ g)
-    obtain ⟨gcmd, _⟩ := fenceHom base f ≫ fenceHom base g
-    suffices h : fcmd = gcmd by subst h; rfl
-    funext cmd
-    cases cmd <;> simp [fenceHom, Interface.instCategory,
-                        FenceKindCat.instCategory, FenceKindCat.Hom.fn, Function.comp]
+  map_id K :=
+    -- Use Hom.ext_of_eq rather than rfl: for a free `cmd`, the kernel cannot
+    -- reduce the identity cmdMap to `fenceHom`'s match without knowing which
+    -- constructor `cmd` is.  `cases cmd <;> rfl` fires iota on each arm.
+    Interface.Hom.ext_of_eq
+      (funext fun cmd => by cases cmd <;> rfl)
+      (fun c r => by cases c <;> rfl)
+  map_comp f g :=
+    Interface.Hom.ext_of_eq
+      (funext fun cmd => by cases cmd <;> rfl)
+      (fun c r => by cases c <;> rfl)
 
 /-! ## Fence-image restricted subcategory -/
 
