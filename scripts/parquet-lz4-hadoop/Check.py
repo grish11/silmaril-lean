@@ -5,8 +5,8 @@ Usage: Check.py PARQUET_TESTING_DATA_DIR
 The directory is `data/` of apache/parquet-testing at
 c2530e407a50ccd9ccefa7292d45c88582c48865. For every data and dictionary page
 the script splits the stored payload into frames of the `Lz4Hadoop.Frames`
-profile: big-endian u32 decompressed size u > 0, big-endian u32 compressed
-size c, then c bytes. It decodes each block with python-lz4 (the LZ4 C
+profile: big-endian 32-bit decompressed size 0 < u < 2^31, big-endian 32-bit
+compressed size c < 2^31, then c bytes. It decodes each block with python-lz4 (the LZ4 C
 library) to exactly u bytes and requires exact consumption and the page's
 uncompressed size. Expected results:
 - hadoop_lz4_compressed.parquet and hadoop_lz4_compressed_larger.parquet
@@ -72,7 +72,7 @@ def frames(body, uncompressed):
             return None
         size, length = struct.unpack(">II", body[index:index + 8])
         index += 8
-        if size == 0 or len(body) - index < length:
+        if size == 0 or size >= 2 ** 31 or length >= 2 ** 31 or len(body) - index < length:
             return None
         try:
             block = lz4.block.decompress(body[index:index + length], uncompressed_size=size)

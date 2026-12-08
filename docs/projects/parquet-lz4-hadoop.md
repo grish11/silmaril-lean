@@ -17,6 +17,17 @@ implementations, not from the specification.
     then that many bytes. Chunks are read until the block's output reaches the
     original size.
   - An original size of 0 ends the stream.
+  - Both fields are read by `rawReadInt` as a signed Java `int`, and the chunk
+    length is documented as "always non-negative". A field with its top bit set
+    is negative and is not read as a Hadoop block.
+  - Operational limit: [`Lz4Decompressor`](https://github.com/apache/hadoop/blob/rel/release-3.3.6/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/io/compress/lz4/Lz4Decompressor.java)
+    (SHA-256 `37d7390a31325caf1879524a65850cacd6e3ef8a154f20229336d13f51ebb660`)
+    copies each chunk into direct buffers of `io.compression.codec.lz4.buffersize`.
+    The default is 256 KiB
+    ([`CommonConfigurationKeys`](https://github.com/apache/hadoop/blob/rel/release-3.3.6/hadoop-common-project/hadoop-common/src/main/java/org/apache/hadoop/fs/CommonConfigurationKeys.java),
+    SHA-256 `fc687f8dfdaa0be7c53b181abab35e98644f140bba6569112aa88b27a227e282`).
+    A block whose compressed or decompressed size exceeds it cannot be decoded
+    under that configuration.
 - **Arrow C++.** [`Lz4HadoopCodec`](https://github.com/apache/arrow/blob/apache-arrow-26.0.1/cpp/src/arrow/util/compression_lz4.cc)
   (`apache-arrow-26.0.1`, SHA-256 `29b5749741c7994f573d3f9ca5865e85d2c7394249d1d8e726d843638dcfae54`)
   is what Arrow's Parquet reader uses for footer codec 5. Footer codec 7 maps
@@ -28,6 +39,10 @@ implementations, not from the specification.
     to nothing.
   - If that fails, it falls back to decoding the whole slice as one raw LZ4
     block, which is what older parquet-cpp versions wrote.
+  - The fields are `uint32`, but `Lz4Codec::Decompress` passes the compressed
+    size and the remaining output-buffer length to `LZ4_decompress_safe`
+    through `static_cast<int>`. A compressed size of `2^31` or more therefore
+    fails.
   - The writer emits exactly one frame.
 - **The LZ4 frame format** (`LZ4F`, magic `04 22 4D 18`) is not involved.
 
@@ -36,15 +51,25 @@ implementations, not from the specification.
 [`Lz4Hadoop.Frames`](../../Silmaril/Formats/Compression/Lz4Hadoop/Defs.lean)
 is zero or more frames, each one single-chunk Hadoop block:
 
-- a big-endian 4-byte decompressed size `u` with `0 < u`;
-- a big-endian 4-byte compressed size `c`;
+- a big-endian 4-byte decompressed size `u` with `0 < u < 2^31`;
+- a big-endian 4-byte compressed size `c` with `c < 2^31`, so both fields are
+  non-negative signed 32-bit integers, the domain of both readers;
 - exactly `c` bytes satisfying the existing spec-backed `Lz4Raw.Wire` grammar,
   which denote exactly `u` bytes from empty history under `Lz4Raw.Denotes`.
 
 The output is the concatenation, and the frames consume the slice exactly.
-Both reference readers accept these streams. The profile excludes:
+
+This is a layout statement: within these bounds the pinned Hadoop and Arrow
+readers parse the same frames and assign the same output. It is not a claim
+that every such stream is accepted by every run of those readers. Hadoop's
+configured LZ4 buffer size and Arrow's `int` output-buffer length are
+operational resource bounds, outside the format. Cross-reader acceptance is
+established for the pinned parquet-testing fixtures below, not universally.
+
+The profile excludes:
 
 - `u = 0`, which Hadoop treats as end of stream;
+- size fields with the top bit set;
 - multi-chunk Hadoop blocks, which Arrow misparses;
 - Arrow's raw-block fallback.
 
