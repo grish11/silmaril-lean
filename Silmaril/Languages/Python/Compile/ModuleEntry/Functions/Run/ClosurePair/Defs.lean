@@ -39,4 +39,20 @@ def check {layout : Layout} : (body : Body layout) → (known : Fin layout.local
   | .assert _ tail, known => (check tail known).map fun built => ⟨.assertion built.down⟩
   | _, _ => none
 
+/-- The captured runner can keep the frame's namespace owner fixed for
+these reads and stores. No selected operand dispatches another call or
+modifies the namespace dictionary. -/
+def capturedOperand {layout : Layout} : Operand layout → Bool
+  | .read _ | .readGlobal _ | .literal _ | .closure .. => true
+  | .binaryInt _ left right => capturedOperand left && capturedOperand right
+  | _ => false
+
+/-- This extra admission is used only with `check`, which independently
+certifies the two distinct returned closure slots. -/
+def capturedBody {layout : Layout} : Body layout → Bool
+  | .ret (.tuple [.read (.local _), .read (.local _)]) => true
+  | .store (.local _) value tail | .storeGlobal _ value tail | .assert value tail =>
+    capturedOperand value && capturedBody tail
+  | _ => false
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.ClosurePair
