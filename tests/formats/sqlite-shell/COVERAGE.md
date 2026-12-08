@@ -13,13 +13,21 @@ for library and proof coverage.
 | main `e57bad28886473b84116ce8da533ef82b0658348` | [Reader and creator](../../../tools/sqlite-lean/SqliteLean.lean) | `create`, `schema`, `query` on the fixed two-page STRICT `sample(id INTEGER PRIMARY KEY, amount INTEGER NOT NULL)` image. `session` exits 2. |
 | [#9640](https://github.com/hiloopai/silmaril-lean/pull/9640) `00949e05d5a80dbaf0b6428bd8b795d5e113a825` | `session FILE` | Adds [WriteProfile](../../../Silmaril/Formats/Sqlite/WriteProfile/Defs.lean) edits and transactions. Implicit schema, one JSON event per statement. A write to `:memory:` creates a literal file at this revision. |
 | [#9900](https://github.com/hiloopai/silmaril-lean/pull/9900) `e528e1a80c62a00e411d5f596edbaeb004ca96d1` | `Session.WritableAdapter.Checks` | Library only. The VM scans, inserts with a fresh rowid and deletes by rowid. Faults preserve the committed store. No shell wiring, UPDATE, SQL transaction boundaries or explicit-key constraint layer. |
-| [#10093](https://github.com/hiloopai/silmaril-lean/pull/10093) `535862ecf6be4464728909cbec6a3bdb1bc81411` | `session :memory:` | Fresh multi-table catalog over the logical store. Typed DDL and CRUD. Generic file persistence and transactions are pending. |
+| [#10093](https://github.com/hiloopai/silmaril-lean/pull/10093) `535862ecf6be4464728909cbec6a3bdb1bc81411` | `session :memory:` | Fresh multi-table catalog over the logical store. Typed DDL and CRUD. No file sessions or transactions. |
+| [#10096](https://github.com/hiloopai/silmaril-lean/pull/10096) `8a4a34b69c590ff69bdcb44cfc473c4b69df6e99` | `session :memory:` | Adds transactions, savepoints and rollback of schema changes. No file sessions or transaction labels. |
 
-The [pinned memory grammar](https://github.com/hiloopai/silmaril-lean/blob/535862ecf6be4464728909cbec6a3bdb1bc81411/docs/projects/sqlite-shell.md#accepted-sql)
+The [#10093 grammar](https://github.com/hiloopai/silmaril-lean/blob/535862ecf6be4464728909cbec6a3bdb1bc81411/docs/projects/sqlite-shell.md#accepted-sql)
 excludes LIMIT, explicit transactions and file mode. The [runtime smoke test](https://github.com/hiloopai/silmaril-lean/blob/535862ecf6be4464728909cbec6a3bdb1bc81411/tests/formats/sqlite-shell/check_memory.py)
 also covers skipped empty frames, trigger rejection that stops the batch, and
 file refusal. The differential results were identical at the earlier runtime
 commit `0e49dfabb16c1ea0a78e2debef2ed79cefe9f230`.
+
+The [#10096 controls](https://github.com/hiloopai/silmaril-lean/blob/8a4a34b69c590ff69bdcb44cfc473c4b69df6e99/docs/projects/sqlite-shell.md#transactions-and-savepoints)
+build on `af583048aff1c2cbc187fc3d4c9e25fabc153c28`, which combines #10093
+with the [#10091 savepoint stack](https://github.com/hiloopai/silmaril-lean/pull/10091).
+The [adapter's own tests](https://github.com/hiloopai/silmaril-lean/blob/8a4a34b69c590ff69bdcb44cfc473c4b69df6e99/tests/formats/sqlite-shell/check_transactions.py)
+cover 96 transaction frames and 147 keywords. This runner uses the SQLite
+CLI and independent scripts.
 
 The [existing reader tests](check.py) cover signed widths, exact image capacity,
 schema, malformed images, sidecars, unsupported SQL and exit status.
@@ -38,34 +46,46 @@ session script on Lean. `DIFF` reports a known diagnostic difference and
 exits 1 after all fixtures run. Unexpected differences or missing commands
 in required cases always fail.
 
-| Fixture | Observations | main reader | #9640 file session | #10093 memory session |
-|---|---|---|---|---|
-| `statement-abort` | Integer above 2⁵³, NULL update of an absent vs present key, duplicate primary key, surviving transaction, commit, rollback without BEGIN | Committed rows and rowid lookup | PASS | GAP |
-| `rollback-and-eof` | Pending UPDATE and DELETE, rollback, descending projection with LIMIT/OFFSET, empty seek, uncommitted deletion discarded on close | Committed rows and rowid lookup | PASS | GAP |
-| `savepoints` | Nested SAVEPOINT, repeated ROLLBACK TO the same target, outer RELEASE commits, transactional DROP and rollback | GAP | GAP | GAP |
-| `typed-ddl` | INTEGER, REAL including 1.0, Unicode TEXT with a quote and semicolon, NULL, empty TEXT vs empty BLOB, binary 00 FF 80, UPDATE and DELETE, second table dropped and recreated | GAP | GAP | PASS |
-| `fresh-table` | Missing table on a fresh connection, STRICT schema, large primary key, NOT NULL, no partial insert when the second row conflicts | GAP | GAP | PASS |
-| `quoted-any` | STRICT ANY preserves text with leading zeros, INTEGER, integral REAL, BLOB and NULL. Quoted names, doubled quotes, comments, EOF, and equal rowids in two tables | GAP | GAP | PASS |
-| `constraint-priority` | A second row violates both the primary key and NOT NULL. Both engines discard both rows and continue | GAP | GAP | DIFF in error detail |
-| `secondary-index` | CREATE INDEX, forced INDEXED BY lookup with duplicate keys, UPDATE and DELETE maintenance, lookup of the new key after reopen | GAP | GAP | GAP |
+| Fixture | Observations | main reader | #9640 file | #10093 memory | #10096 memory-transactions |
+|---|---|---|---|---|---|
+| `statement-abort` | Integer above 2⁵³, NULL update of an absent vs present key, duplicate primary key, surviving transaction, commit, rollback without BEGIN | Committed rows and rowid lookup | PASS | GAP | PASS |
+| `rollback-and-eof` | Pending UPDATE and DELETE, rollback, descending projection with LIMIT/OFFSET, empty seek, uncommitted deletion discarded on close | Committed rows and rowid lookup | PASS | GAP | GAP (LIMIT/OFFSET, file reopen) |
+| `savepoints` | Nested SAVEPOINT, repeated ROLLBACK TO the same target, outer RELEASE commits, transactional DROP and rollback | GAP | GAP | GAP | PASS |
+| `typed-ddl` | INTEGER, REAL including 1.0, Unicode TEXT with a quote and semicolon, NULL, empty TEXT vs empty BLOB, binary 00 FF 80, UPDATE and DELETE, second table dropped and recreated | GAP | GAP | PASS | PASS |
+| `fresh-table` | Missing table on a fresh connection, STRICT schema, large primary key, NOT NULL, no partial insert when the second row conflicts | GAP | GAP | PASS | PASS |
+| `quoted-any` | STRICT ANY preserves text with leading zeros, INTEGER, integral REAL, BLOB and NULL. Quoted names, doubled quotes, comments, EOF, and equal rowids in two tables | GAP | GAP | PASS | PASS |
+| `constraint-priority` | A second row violates both the primary key and NOT NULL. Both engines discard both rows and continue | GAP | GAP | DIFF in error detail | DIFF in error detail |
+| `transactional-ddl` | Replace a BLOB table with TEXT, fail a multi-row insert, undo the schema swap, invalidate a descendant, commit via END, roll back DROP, leave DELETE pending at EOF | GAP | GAP | GAP | PASS |
+| `secondary-index` | CREATE INDEX, forced INDEXED BY lookup with duplicate keys, UPDATE and DELETE maintenance, lookup of the new key after reopen | GAP | GAP | GAP | GAP |
 
-All eight scripts run in SQLite. Each SQLite file is reopened read-only for
+All nine scripts run in SQLite. Each SQLite file is reopened read-only for
 exact `integrity_check` output and rows. All profiles also run the Lean reader
 on two SQLite images. For the two file-session scripts the runner independently
 checks Lean's image with SQLite, the Lean reader and a second Lean session.
 The image must remain byte-for-byte unchanged during these reads.
 
-The memory profile also runs its four scripts on SQLite's `:memory:` database.
-Lean receives consecutive statements on the same line and a final SELECT
-without a semicolon in `quoted-any`. Multi-row results have an explicit
-order by rowid or primary key. The first script leaves a table in its
-catalog. The next must report that table missing. All invocations share a
-working directory that must stay empty. This profile cannot establish persistence.
+Both memory profiles also run their selected scripts on SQLite's `:memory:`
+database. The `memory` profile requires four scripts. The
+`memory-transactions` profile adds three, with 51 frames including two
+explicit creations of the fixed sample schema. The runner checks
+`ok/transaction` for controls and `ok/schema` for DDL.
+
+In `transactional-ddl`, rolling back to a quoted savepoint restores the
+original column names, typed bytes and rows. The newer table and savepoint
+must be gone. Subsequent INSERT and END still succeed. At EOF the memory
+test sees the pending deletion and expects no extra event. Only the SQLite
+file check observes committed rows on reopen.
+
+Both memory profiles send consecutive statements on the same line and
+omit the final terminator in `quoted-any`. Multi-row results have explicit
+key ordering. The table left by `typed-ddl` must be absent in `fresh-table`.
+The working directory must stay empty after every memory session.
 
 The fixed-table reader uses [SeekRowid](../../../Silmaril/Formats/Sqlite/Shell/Defs.lean).
-The memory shell filters rows by integer key in the logical store.
-Secondary indexes, SQL savepoints and a Lean integrity pragma are gaps in
-both session executables. No crash recovery or physical query plan is asserted.
+Both memory revisions filter rows by integer key in the logical store.
+Neither accepts LIMIT/OFFSET or file paths. Secondary indexes and a Lean
+integrity pragma are gaps in all three session executables. These scripts
+do not establish crash recovery, locking or physical query plans.
 
 ## Constraint priority
 
@@ -85,7 +105,7 @@ SQLite reports `NOT NULL constraint failed: t.v`. Lean reports
 checks for a duplicate key before admitting column values. Both engines
 return only `(1, 'keep')` and exit 1.
 
-The memory runner exits 1 at these revisions. `--allow-known-differences`
+Both memory profiles exit 1 at their pinned revisions. `--allow-known-differences`
 permits this exact diagnostic on this statement and still prints `DIFF`.
 An oracle-matching diagnostic yields `PASS` without a fixture change.
 All other observations, including final rows, remain mandatory.
@@ -107,11 +127,11 @@ The runner requires this exact `sqlite_source_id()`.
 Only the tests invoke upstream SQLite. The oracle uses `-quote -header`
 to distinguish text, binary, NULL and numeric cells, including column names
 for empty results. It checks `changes()`, diagnostics by input line and exit
-status. Both session profiles check ordered JSON events, SQL, columns,
+status. All session profiles check ordered JSON events, SQL, columns,
 cell types (including `{"blob":"FF00"}`), change counts, error details, stderr
 and exit status. The file profile uses the corresponding WriteProfile error
-constructors. The memory profile checks SQLite's message text for these
-specific missing-table and constraint errors.
+constructors. The memory profiles check SQLite's message text for the
+constraint, table and transaction errors in these scripts.
 
 Run from the repository root with the runner present.
 
@@ -148,5 +168,23 @@ git worktree add --detach ../sqlite-memory 535862ecf6be4464728909cbec6a3bdb1bc81
   python3 -I tests/formats/sqlite-shell/check.py
   python3 -I tests/formats/sqlite-shell/check_memory.py
   python3 -IB "$runner" --profile memory --shell .lake/build/bin/sqlite_lean
+)
+```
+
+For #10096, run the following from the repository root. The last command
+reports the known `constraint-priority` difference. Add
+`--allow-known-differences` to allow that diagnostic and require every
+transaction observation to match.
+
+```sh
+runner="$PWD/tests/formats/sqlite-shell/check_matrix.py"
+git fetch origin 8a4a34b69c590ff69bdcb44cfc473c4b69df6e99
+git worktree add --detach ../sqlite-tx 8a4a34b69c590ff69bdcb44cfc473c4b69df6e99
+(
+  set -e
+  cd ../sqlite-tx
+  lake --wfail build sqlite_lean
+  python3 -I tests/formats/sqlite-shell/check_transactions.py
+  python3 -IB "$runner" --profile memory-transactions --shell .lake/build/bin/sqlite_lean
 )
 ```

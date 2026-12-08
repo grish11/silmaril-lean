@@ -31,7 +31,7 @@ class Error:
 @dataclass
 class Case:
     name: str
-    # (SQL, observation): Rows, change count, Error, or None for a successful command.
+    # Each observation is Rows, a change count, Error, or the expected 'ok' detail.
     steps: list
     reopen: tuple
     sample: bool = True
@@ -58,10 +58,13 @@ MIXED_ROWS = Rows(["rowid", "order"], [
     [6, "a';--/*b"], [5, None], [4, b"7"], [3, 7.0], [2, 7], [1, "0007"],
 ])
 KEPT = ("SELECT * FROM t ORDER BY i;", Rows(["i", "v"], [[1, "keep"]]))
+PACKETS = "SELECT * FROM packets ORDER BY id;"
+ORIGINAL = Rows(["id", "data"], [[5, b"\x00\xff"]])
+COMMITTED = Rows(ORIGINAL.columns, [*ORIGINAL.values, [6, b""]])
 
 CASES = [
     Case("statement-abort", [
-        ("BEGIN;", None),
+        ("BEGIN;", "transaction"),
         (f"INSERT INTO sample VALUES (1, {BIG});", 1),
         ("UPDATE sample SET amount=NULL WHERE id=404;", 0),
         ("UPDATE sample SET amount=NULL WHERE id=1;",
@@ -70,7 +73,7 @@ CASES = [
          Error("UNIQUE constraint failed: sample.id", "duplicateRowid")),
         (SCAN, sample([1, BIG])),
         ("INSERT INTO sample VALUES (2, -4);", 1),
-        ("COMMIT;", None),
+        ("COMMIT;", "transaction"),
         ("ROLLBACK;", Error("cannot rollback - no transaction is active", "noTransaction")),
         (SCAN, sample([1, BIG], [2, -4])),
     ], (SCAN, sample([1, BIG], [2, -4]))),
@@ -78,38 +81,38 @@ CASES = [
     Case("rollback-and-eof", [
         ("INSERT INTO sample VALUES (9, 7);", 1),
         ("INSERT INTO sample VALUES (4, -3);", 1),
-        ("BEGIN;", None),
+        ("BEGIN;", "transaction"),
         ("UPDATE sample SET amount=-2 WHERE id=9;", 1),
         ("DELETE FROM sample WHERE id=4;", 1),
         ("SELECT * FROM sample WHERE id=9;", sample([9, -2])),
-        ("ROLLBACK;", None),
+        ("ROLLBACK;", "transaction"),
         ("SELECT amount, id FROM sample ORDER BY id DESC LIMIT 1 OFFSET 1;",
          Rows(["amount", "id"], [[-3, 4]])),
-        ("BEGIN;", None),
+        ("BEGIN;", "transaction"),
         ("DELETE FROM sample WHERE id=9;", 1),
         ("SELECT * FROM sample WHERE id=9;", sample()),
         # EOF with a pending deletion. The committed row must survive reopen.
     ], (SCAN, sample([4, -3], [9, 7]))),
 
     Case("savepoints", [
-        ("SAVEPOINT a;", None),
+        ("SAVEPOINT a;", "transaction"),
         ("INSERT INTO sample VALUES (1, 5);", 1),
-        ("SAVEPOINT b;", None),
+        ("SAVEPOINT b;", "transaction"),
         ("UPDATE sample SET amount=6 WHERE id=1;", 1),
-        ("ROLLBACK TO b;", None),
+        ("ROLLBACK TO b;", "transaction"),
         (SCAN, sample([1, 5])),
         ("DELETE FROM sample WHERE id=1;", 1),
-        ("ROLLBACK TO b;", None),  # b is still live
-        ("RELEASE b;", None),
-        ("RELEASE a;", None),  # outermost release commits
-        ("BEGIN;", None),
-        ("DROP TABLE sample;", None),
-        ("ROLLBACK;", None),
+        ("ROLLBACK TO b;", "transaction"),  # b is still live
+        ("RELEASE b;", "transaction"),
+        ("RELEASE a;", "transaction"),  # outermost release commits
+        ("BEGIN;", "transaction"),
+        ("DROP TABLE sample;", "schema"),
+        ("ROLLBACK;", "transaction"),
         (SCAN, sample([1, 5])),
     ], (SCAN, sample([1, 5]))),
 
     Case("typed-ddl", [
-        ("CREATE TABLE items(id INTEGER PRIMARY KEY, r REAL, t TEXT, b BLOB);", None),
+        ("CREATE TABLE items(id INTEGER PRIMARY KEY, r REAL, t TEXT, b BLOB);", "schema"),
         ("INSERT INTO items VALUES (1, 1.25, 'It''s; λ', X'00FF80');", 1),
         ("INSERT INTO items VALUES (2, NULL, '', X'');", 1),
         ("INSERT INTO items VALUES (3, -2.5, 'NULL', NULL);", 1),
@@ -118,10 +121,10 @@ CASES = [
         ("UPDATE items SET r=1 WHERE id=2;", 1),
         ("SELECT b,r FROM items WHERE id=2;", Rows(["b", "r"], [[b"\xa0", 1.0]])),
         ("DELETE FROM items WHERE id=3;", 1),
-        ("CREATE TABLE fresh(i INTEGER PRIMARY KEY);", None),
+        ("CREATE TABLE fresh(i INTEGER PRIMARY KEY);", "schema"),
         ("INSERT INTO fresh VALUES (2);", 1),
-        ("DROP TABLE fresh;", None),
-        ("CREATE TABLE fresh(newcol TEXT);", None),
+        ("DROP TABLE fresh;", "schema"),
+        ("CREATE TABLE fresh(newcol TEXT);", "schema"),
         (FRESH, Rows(["newcol"], [])),
         (ITEMS, EDITED),
     ], (ITEMS, EDITED), sample=False),
@@ -129,7 +132,7 @@ CASES = [
     Case("fresh-table", [
         (FRESH, Error("no such table: fresh", prefix="Parse error")),
         ("CREATE TABLE fresh(i INTEGER PRIMARY KEY, r REAL, t TEXT NOT NULL, "
-         "b BLOB, n INTEGER) STRICT;", None),
+         "b BLOB, n INTEGER) STRICT;", "schema"),
         (f"INSERT INTO fresh VALUES ({BIG}, 0.125, 'MiXeD', X'FF00', NULL);", 1),
         ("UPDATE fresh SET t=NULL WHERE i=7;", 0),
         (f"UPDATE fresh SET t=NULL WHERE i={BIG};", Error("NOT NULL constraint failed: fresh.t")),
@@ -139,10 +142,10 @@ CASES = [
     ], (FRESH, FRESH_ROWS), sample=False),
 
     Case("quoted-any", [
-        ('CREATE TABLE "mix;""ed"("order" ANY) STRICT;', None),
+        ('CREATE TABLE "mix;""ed"("order" ANY) STRICT;', "schema"),
         ('INSERT /* ; " */ INTO "mix;""ed"("order") -- ; ignored\n'
          "VALUES ('0007'), (7), (7.0), (X'37'), (NULL), ('a'';--/*b');", 6),
-        ("CREATE TABLE other(v TEXT);", None),
+        ("CREATE TABLE other(v TEXT);", "schema"),
         ("INSERT INTO other VALUES ('one'), ('two');", 2),
         ("DELETE FROM other WHERE rowid=1;", 1),
         ("SELECT rowid, v FROM other ORDER BY rowid;", Rows(["rowid", "v"], [[2, "two"]])),
@@ -150,15 +153,44 @@ CASES = [
     ], (MIXED, MIXED_ROWS), sample=False),
 
     Case("constraint-priority", [
-        ("CREATE TABLE t(i INTEGER PRIMARY KEY, v TEXT NOT NULL);", None),
+        ("CREATE TABLE t(i INTEGER PRIMARY KEY, v TEXT NOT NULL);", "schema"),
         ("INSERT INTO t VALUES (1, 'keep');", 1),
         ("INSERT INTO t VALUES (2, 'undo'), (1, NULL);",
          Error("NOT NULL constraint failed: t.v", memory_difference="UNIQUE constraint failed: t.i")),
         KEPT,
     ], KEPT, sample=False),
 
+    Case("transactional-ddl", [
+        ("BEGIN IMMEDIATE;", "transaction"),
+        ("CREATE TABLE packets(id INTEGER PRIMARY KEY, data BLOB NOT NULL) STRICT;", "schema"),
+        ("INSERT INTO packets VALUES (5, X'00FF');", 1),
+        ('SAVEPOINT "swap;1";', "transaction"),
+        ("DROP TABLE packets;", "schema"),
+        ("CREATE TABLE packets(id INTEGER PRIMARY KEY, note TEXT NOT NULL);", "schema"),
+        ("INSERT INTO packets VALUES (5, 'replacement');", 1),
+        ("SAVEPOINT child;", "transaction"),
+        ("CREATE TABLE scratch(v REAL);", "schema"),
+        ("INSERT INTO packets VALUES (6, 'partial'), (7, NULL);",
+         Error("NOT NULL constraint failed: packets.note")),
+        (PACKETS, Rows(["id", "note"], [[5, "replacement"]])),
+        ('ROLLBACK TO SAVEPOINT "SWAP;1";', "transaction"),
+        ("RELEASE child;", Error("no such savepoint: child")),
+        ("SELECT * FROM scratch;", Error("no such table: scratch", prefix="Parse error")),
+        (PACKETS, ORIGINAL),
+        ("INSERT INTO packets(data) VALUES (X'');", 1),
+        ('RELEASE SAVEPOINT "swap;1";', "transaction"),
+        ("END TRANSACTION;", "transaction"),
+        ("BEGIN EXCLUSIVE;", "transaction"),
+        ("DROP TABLE packets;", "schema"),
+        ("ROLLBACK;", "transaction"),
+        (PACKETS, COMMITTED),
+        ("BEGIN;", "transaction"),
+        ("DELETE FROM packets WHERE id=6;", 1),
+        (PACKETS, ORIGINAL),  # Pending at EOF. Only SQLite has a file to reopen.
+    ], (PACKETS, COMMITTED), sample=False),
+
     Case("secondary-index", [
-        ("CREATE INDEX by_amount ON sample(amount);", None),
+        ("CREATE INDEX by_amount ON sample(amount);", "schema"),
         ("INSERT INTO sample VALUES (2, 7);", 1),
         ("INSERT INTO sample VALUES (1, 7);", 1),
         (INDEXED, sample([1, 7], [2, 7])),
@@ -197,7 +229,7 @@ def oracle_script(native, db, case):
             stderr.append(f"{expected.prefix} near line {line}: {expected.sqlite}\n")
         elif isinstance(expected, Rows):
             stdout.extend(sqlite_rows(expected))
-        elif expected is not None:
+        elif isinstance(expected, int):
             sql.append("SELECT changes();")
             stdout.extend(sqlite_rows(Rows(["changes()"], [[expected]])))
     result = native("-batch", "-quote", "-header", db, stdin="\n".join(sql) + "\n")
@@ -252,8 +284,8 @@ def session(db, steps, cwd):
             if memory and obs.memory_difference and event["detail"] == obs.memory_difference:
                 detail = obs.memory_difference
                 differences.append(f"{sql} SQLite={obs.sqlite!r} Lean={detail!r}")
-        elif obs is None:
-            kind, detail = "ok", "schema" if memory else "transaction"
+        elif isinstance(obs, str):
+            kind, detail = "ok", obs
         else:
             kind, detail = "changed", str(obs)
         expected = {"kind": kind, "detail": detail, "sql": sql}
@@ -265,18 +297,25 @@ def session(db, steps, cwd):
 
 FILE_CASES = {"statement-abort", "rollback-and-eof"}
 MEMORY_CASES = {"typed-ddl", "fresh-table", "quoted-any", "constraint-priority"}
+PROFILES = {
+    "reader": set(),
+    "file": FILE_CASES,
+    "memory": MEMORY_CASES,
+    "memory-transactions": MEMORY_CASES | {"statement-abort", "savepoints", "transactional-ddl"},
+}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shell", type=Path, default=check.SHELL)
-    parser.add_argument("--profile", choices=["reader", "file", "memory"], default="reader")
+    parser.add_argument("--profile", choices=PROFILES, default="reader")
     parser.add_argument("--allow-known-differences", action="store_true",
                         help="report known diagnostic differences without a failing exit status")
     args = parser.parse_args()
     if not __debug__:
         parser.error("run without -O to enable the assertions")
-    assert FILE_CASES | MEMORY_CASES <= {case.name for case in CASES}
+    required = PROFILES[args.profile]
+    assert required <= {case.name for case in CASES}
     check.SHELL = args.shell.resolve(strict=True)
     found_difference = False
     with tempfile.TemporaryDirectory() as temp:
@@ -295,7 +334,9 @@ def main():
             if case.name in FILE_CASES:
                 check_reader(native, db, case)
                 print(f"PASS reader {case.name} committed rows and rowid lookup")
-            if args.profile == "file" and case.name in FILE_CASES:
+            if case.name not in required:
+                print(f"GAP {args.profile} session {case.name}")
+            elif args.profile == "file":
                 lean_db = work / f"{case.name}.db"
                 session(lean_db, case.steps, work)
                 before = lean_db.read_bytes()
@@ -304,18 +345,17 @@ def main():
                 session(lean_db, [case.reopen], work)
                 assert lean_db.read_bytes() == before, case.name
                 print(f"PASS file {case.name} script and reopen")
-            elif args.profile == "memory" and case.name in MEMORY_CASES:
+            else:
                 oracle_script(native, ":memory:", case)
-                # typed-ddl leaves a table named fresh. The next process must not see it.
-                differences = session(":memory:", case.steps, work)
+                # File sessions have an implicit sample table. Memory sessions start empty.
+                setup = [(check.SCHEMA + ";", "schema")] if case.sample else []
+                differences = session(":memory:", setup + case.steps, work)
                 if differences:
                     found_difference = True
                     for message in differences:
-                        print(f"DIFF memory {case.name} {message}")
+                        print(f"DIFF {args.profile} {case.name} {message}")
                 else:
-                    print(f"PASS memory {case.name} script")
-            else:
-                print(f"GAP {args.profile} session {case.name}")
+                    print(f"PASS {args.profile} {case.name} script")
     if found_difference and not args.allow_known_differences:
         raise SystemExit(1)
 
