@@ -78,15 +78,13 @@ The `hcmd ▸ r` transport carries `r : B.Reply (f.cmdMap c)` to
 `B.Reply (g.cmdMap c)` via `hcmd`; in practice callers prove each `hrep c r` by
 `cases c <;> rfl` once `cases` has fired iota on the specific constructor. -/
 theorem Hom.ext_of_eq {A B : Interface} {f g : A ⟶ B}
-    (hcmd : f.cmdMap = g.cmdMap)
-    (hrep  : ∀ c r, f.replyMap c r = g.replyMap c (hcmd ▸ r)) : f = g := by
-  obtain ⟨fcmd, frep⟩ := f
-  obtain ⟨gcmd, grep⟩ := g
-  dsimp only at hcmd hrep ⊢
-  -- `cases hcmd` unifies gcmd := fcmd without trying to `clear` hcmd,
-  -- avoiding the dependency error that `subst hcmd` would cause.
-  cases hcmd
-  -- Now hrep : ∀ c r, frep c r = grep c r  (hcmd = rfl, so hcmd ▸ r = r).
+    (hcmd : ∀ c, f.cmdMap c = g.cmdMap c)
+    (hrep  : ∀ c r, f.replyMap c r = g.replyMap c (hcmd c ▸ r)) : f = g := by
+  obtain ⟨fcmd, frep⟩ := f; obtain ⟨gcmd, grep⟩ := g
+  simp only at hcmd hrep
+  have hcmd' : fcmd = gcmd := funext hcmd
+  subst hcmd'
+  simp only [show ∀ c, hcmd c = @rfl _ (fcmd c) from fun c => proof_irrel _ _] at hrep
   exact congrArg (Hom.mk fcmd) (funext fun c => funext fun r => hrep c r)
 
 end Interface
