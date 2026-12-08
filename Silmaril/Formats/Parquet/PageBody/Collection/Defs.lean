@@ -58,8 +58,8 @@ def HoldsWith (t : Lossless.Table Lossless.Bytes Int) (codecId : Int) (sizes : S
 
 /-- A checked slice decoder for a collection: every success is a related slice
 at the declared sizes. -/
-structure Checked (t : Lossless.Table Lossless.Bytes Int) where
-  decode : Payload.Bounds → Int → List UInt8 → Except Payload.Error (List UInt8)
+structure Checked (t : Lossless.Table Lossless.Bytes Int) (ε : Type) where
+  decode : Payload.Bounds → Int → List UInt8 → Except ε (List UInt8)
   sound : ∀ bounds codecId input out, decode bounds codecId input = .ok out →
     SliceWith t codecId bounds.compressedSize bounds.expectedSize input out
 

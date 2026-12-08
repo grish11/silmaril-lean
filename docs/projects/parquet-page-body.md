@@ -145,7 +145,12 @@ states the page-body relation for any collection of abstract extensions
   LZO and Brotli stay unsupported (`table_lzo`, `table_brotli`). Collections are
   monotone (`holdsWith_mono`).
 - **Checked dispatch.** `Checked t` is a slice decoder with a soundness
-  witness. `payload : Checked table` is the existing `Payload.decode`, which
-  succeeds on codecs 0, 1, 2 and 7. ZSTD and legacy LZ4 keep their own checked
-  readers and are not yet in this dispatch. Completeness is not part of
-  `Checked`.
+  witness, generic in its error type. `payload : Checked table Payload.Error`
+  is the existing `Payload.decode`, which succeeds on codecs 0, 1, 2 and 7.
+  `checked zstd lz4Budget : Checked table DispatchError`
+  ([`Collection/Dispatch`](../../Silmaril/Formats/Parquet/PageBody/Collection/Dispatch/Defs.lean))
+  covers every supported codec. ZSTD uses the existing
+  `FlatColumn.Zstd.decodePayload`, unchanged (`dispatch_zstd`). Legacy LZ4 uses
+  `Lz4Hadoop.decode` with exact-size checks. Other ids use `Payload.decode`
+  (`dispatch_other`). `dispatch_sound` shows every success is a slice of
+  `table` at the declared sizes. Completeness is not part of `Checked`.
