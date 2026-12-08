@@ -254,12 +254,15 @@ def LiveActual.isField : LiveActual → Bool
   | .field .. => true
   | .value _ => false
 
-/-- A live call operand uses the checked instance selector, which excludes
-unclassified suite slots before checking own fields. A possible descriptor
-is not a plain field, even with an own shadow. -/
+/-- Save a read of the actual class or instance. The class case must pass
+exactly the flat owner guard of a plain class write. The instance selector
+excludes unclassified suite slots even with an own shadow. -/
 def readCallField (heap : Heap) (receiver : Value) (field : String) : Except Failure Value := do
-  unless Class.ownedScalarName field do throw .unsupportedClass
-  checkedRead heap receiver field
+  match receiver with
+  | .linkedClass handle => Class.readFlatField heap handle field
+  | _ =>
+    unless Class.ownedScalarName field do throw .unsupportedClass
+    checkedRead heap receiver field
 
 /-- Use the ordinary integer comparison (including the checked bool cases)
 and the bare assertion boundary, not the assertion-helper invocation. -/

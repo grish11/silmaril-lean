@@ -83,8 +83,22 @@ theorem storeFlatField_int {heap : Heap} {handle live : LinkedClass} {field : St
       .ok ⟨live.identity, .linkedClass { live with
         suiteNamespace := some ((Core.Closure.Class.bindField writes field (.scalar (.int n))).map
           fun (key, atom) => (key, .ownScalarWrite atom)) }, none⟩ := by
-  simp [Core.Closure.Class.storeFlatField, ordinary, found, profile, overlay, bounded,
-    bind, Except.bind, pure, Except.pure]
+  simp [Core.Closure.Class.storeFlatField, Core.Closure.Class.flatFieldOwner,
+    ordinary, found, profile, overlay, bounded, bind, Except.bind, pure, Except.pure]
+
+theorem readFlatField_stale {heap : Heap} {handle : LinkedClass} {field : String}
+    (missing : heap.liveClassDefinition handle = none) :
+    Core.Closure.Class.readFlatField heap handle field = .error .unsupportedClass := by
+  cases name : Core.Closure.Class.ownedScalarName field <;>
+    simp [Core.Closure.Class.readFlatField, Core.Closure.Class.flatFieldOwner, name, missing, bind, Except.bind] <;> rfl
+
+theorem readFlatField_of_owner {heap : Heap} {handle live : LinkedClass} {field : String}
+    {writes : Core.Closure.Class.Fields}
+    (allowed : Core.Closure.Class.ownedScalarName field = true)
+    (owner : Core.Closure.Class.flatFieldOwner heap handle = .ok (live, writes)) :
+    Core.Closure.Class.readFlatField heap handle field =
+      (Core.Closure.Class.observeScalarField heap live field).map Value.ofTupleElement := by
+  simp [Core.Closure.Class.readFlatField, allowed, owner, bind, Except.bind]
 
 theorem compareInOrder_leftFault (right : EStateM Stop Reached Value)
     (finish : Value → Value → EStateM Stop Reached Unit) (fault : Stop) (initial reached : Reached) :

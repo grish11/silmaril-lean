@@ -1202,6 +1202,22 @@ def materializeDictionary (heap : Heap) (instanceValue : LinkedInstance)
   (object, ⟨instanceValue.identity, .linkedInstanceData instanceValue (some object),
     some (.dictionaryData entries)⟩)
 
+/-- A saved class handle can observe only its actual live flat owner and its
+checked scalar write overlay. -/
+def flatFieldOwner (heap : Heap) (handle : LinkedClass) : Except Failure (LinkedClass × Fields) := do
+  let some live := heap.liveClassDefinition handle | throw .unsupportedClass
+  unless flatStock live && live.method.isNone do throw .unsupportedClass
+  let some writes := live.flatWrites? | throw .unsupportedClass
+  return (live, writes)
+
+/-- A class actual resolves through the same checked live class and overlay
+as a plain class write. In particular, no instance-valued suite or custom
+metaclass can be mistaken for a plain scalar namespace. -/
+def readFlatField (heap : Heap) (handle : LinkedClass) (field : String) : Except Failure Value := do
+  unless ownedScalarName field do throw .unsupportedClass
+  let (live, _) ← flatFieldOwner heap handle
+  (observeScalarField heap live field).map Value.ofTupleElement
+
 /-- Update one own numeric field of an exact stock class without replacing
 its identity. This does not handle class suites, copied namespaces, inherited
 fields, reserved fields, or custom metaclass dispatch. -/
@@ -1209,9 +1225,7 @@ def storeFlatField (heap : Heap) (receiver : Value) (field : String)
     (source : Value) : Except Failure HeapUpdate := do
   unless ownedScalarName field do throw .unsupportedClass
   let .linkedClass handle := receiver | throw .unsupportedClass
-  let some live := heap.liveClassDefinition handle | throw .unsupportedClass
-  unless flatStock live && live.method.isNone do throw .unsupportedClass
-  let some writes := live.flatWrites? | throw .unsupportedClass
+  let (live, writes) ← flatFieldOwner heap handle
   let value ← match source with
     | .int n => pure (.scalar (.int n))
     | .bool b => pure (.scalar (.bool b))

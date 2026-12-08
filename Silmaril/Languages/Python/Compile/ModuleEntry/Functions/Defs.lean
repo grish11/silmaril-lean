@@ -1072,8 +1072,8 @@ inductive LiveActuals (scope : Scope) : List (Source.ArgumentKind × Source.Expr
 def lowerLiveActual (scope : Scope) (receivers : ModuleReceivers) : (source : Source.Expr) →
     Except Error {actual // LiveActualTranslation scope source actual}
   | .attribute (.name receiver) member => do
-    unless receivers.classInstances.contains receiver && Core.Closure.Class.ownedScalarName member do
-      throw (.scalar .expressionProfile)
+    unless (receivers.classInstances.contains receiver || receivers.classes.contains receiver) &&
+        Core.Closure.Class.ownedScalarName member do throw (.scalar .expressionProfile)
     let some reference := globalReference? scope receiver | throw (.unresolvedGlobal receiver)
     return ⟨.field receiver member, .field receiver member reference⟩
   | source => do
@@ -3690,6 +3690,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
               name :: receivers.dictionaries else receivers.dictionaries
             localModules := if receivers.localModules.contains original then name :: receivers.localModules
               else receivers.localModules.filter (· != name)
+            -- A scalar alias cannot create a class witness. It can replace
+            -- the destination, but does not invalidate unrelated candidates.
+            classes := receivers.classes.filter (· != name)
             mappingCollectors := receivers.mappingCollectors
             mappingTuples := receivers.mappingTuples
             keywordOnlyCollectors := receivers.keywordOnlyCollectors
