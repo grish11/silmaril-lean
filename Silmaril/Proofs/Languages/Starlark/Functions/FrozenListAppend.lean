@@ -29,6 +29,6 @@ theorem evaluatesCall {program : Program} {available : List DeclarationId}
     Evaluates program available initial (.call callee positional keywords star starStar)
       (.error (.frozenListAppend address) expanded) :=
   .call operands (.expanded expansion (.builtin rfl (.primitive (by intro eq; cases eq) rfl rfl
-    (reached value found))))
+    (.legacy rfl (reached value found)))))
 
 end Silmaril.Proofs.Languages.Starlark.Functions.FrozenListAppend

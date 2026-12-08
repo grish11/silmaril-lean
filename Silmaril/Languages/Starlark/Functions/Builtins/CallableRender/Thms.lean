@@ -12,7 +12,12 @@ open Lists
 state are exactly those of the pre-existing primitive dispatch. -/
 theorem invoke_default (program : Program) (state : State) (id : Builtin) (args : Actual)
     (disabled : state.callableRender = false) : invoke program id args state = Builtins.invoke id args state := by
-  simp [invoke, selected, disabled]
+  have noSelection : selected state id args = none := by
+    unfold selected
+    split
+    · simp [disabled]
+    · rfl
+  simp only [invoke, noSelection]
 
 /-- The conversion observes the exact reached heap and returns in that state
 on either exit. It never enters, copies, or freezes the callable. -/

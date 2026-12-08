@@ -1113,7 +1113,8 @@ private theorem primitiveAction (program : Program) (id : Builtin) (args : Actua
     unfold Builtins.CallableRender.invoke
     rw [unchanged]
     split
-    · cases Builtins.CallableRender.render program s.heap _ _ <;> rfl
+    · change fromExcept (Builtins.CallableRender.render program s.heap _ _) (rebind s f) = _
+      cases Builtins.CallableRender.render program s.heap _ _ <;> rfl
     · exact (builtinAction id args).1 s f
   · intro s
     unfold Builtins.CallableRender.invoke

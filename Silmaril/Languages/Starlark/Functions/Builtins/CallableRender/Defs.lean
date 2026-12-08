@@ -66,11 +66,9 @@ def render (program : Program) (heap : Heap) (kind : StringRender) (value : List
 /-- Program-aware dispatch adds just the opted-in one-expanded-positional
 case. All argument refusals and other builtin calls keep the old path. -/
 def selected (state : State) (id : Builtin) (actual : Actual) : Option (StringRender × Lists.Value) :=
-  if state.callableRender then
-    match id, actual.keywords, actual.positional with
-    | .stringRender kind, [], [value] => some (kind, value)
-    | _, _, _ => none
-  else none
+  match id, actual.keywords, actual.positional with
+  | .stringRender kind, [], [value] => if state.callableRender then some (kind, value) else none
+  | _, _, _ => none
 
 def invoke (program : Program) (id : Builtin) (actual : Actual) : Meaning Lists.Value := fun state =>
   match selected state id actual with

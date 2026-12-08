@@ -23,6 +23,6 @@ theorem evaluatesCall {program : Program} {available : List DeclarationId}
     (call : Calls payload expanded actual out) :
     Evaluates program available initial (.call callee positional keywords star starStar) out :=
   .call operands (.expanded expansion (.builtin rfl (.primitive (by intro eq; cases eq) rfl rfl
-    ((invokes_iff expanded payload actual out).mpr call))))
+    (.legacy rfl ((invokes_iff expanded payload actual out).mpr call)))))
 
 end Silmaril.Proofs.Languages.Starlark.Functions.BytesElems
