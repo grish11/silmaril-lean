@@ -69,14 +69,12 @@ def fenceHom {K K' : FenceKindCat}
     | .read  n nt req        => .read  n nt req
     | .write n nt req d t    => .write n nt req d t
     | .barrier k             => .barrier (ρ.fn k)
-  -- Reply types do not mention the barrier carrier, so the adapter is the
-  -- identity on every arm.  A match is required: for a free `cmd`, the kernel
-  -- cannot reduce `B.Reply (cmdMap cmd)` to `A.Reply cmd` without first
-  -- knowing which constructor `cmd` is.
-  replyMap cmd r := match cmd with
-    | .read  _ _ _     => r
-    | .write _ _ _ _ _ => r
-    | .barrier _       => r
+  -- Reply types never mention the barrier carrier (`Except abort (ReadResult n nt)`
+  -- for reads/writes, `Unit` for barriers).  The adapter is therefore the identity
+  -- for every command, and we write it as `fun _ r => r` directly.  This makes
+  -- the functor-law proofs below work: both sides of `fenceHom base (𝟙 K) = 𝟙 X`
+  -- share the same `replyMap`, so equality reduces to cmdMap equality alone.
+  replyMap _ r := r
 
 /-! ## The fence functor -/
 
@@ -89,27 +87,31 @@ corresponding V2 interface.
 def fenceFunctor (base : BaseConfig) : FenceKindCat ⥤ Interface where
   obj K := V2.interface (base.withBarrier K)
   map {K K'} ρ := fenceHom base ρ
-  map_id K :=
-    -- Hom.ext_of_eq decomposes the proof into cmdMap and replyMap obligations.
-    -- For cmdMap: read/write arms close by iota (rfl); the barrier arm requires
-    -- explicitly unfolding FenceKindCat's identity morphism via simp.
-    -- For replyMap: after cases the transport `hcmd ▸ r` reduces to `r` (hcmd
-    -- becomes Eq.refl on each constructor arm), so rfl closes.
-    Interface.Hom.ext_of_eq
-      (funext fun cmd => by
-        cases cmd
-        · rfl
-        · rfl
-        · simp [FenceKindCat.instCategory, FenceKindCat.Hom.fn])
-      (fun c r => by cases c <;> rfl)
-  map_comp f g :=
-    Interface.Hom.ext_of_eq
-      (funext fun cmd => by
-        cases cmd
-        · rfl
-        · rfl
-        · simp [FenceKindCat.instCategory, FenceKindCat.Hom.fn])
-      (fun c r => by cases c <;> rfl)
+  -- With `replyMap _ r := r` on both sides, equality of two `fenceHom`-shaped
+  -- morphisms reduces to equality of their `cmdMap`s.  Prove each functor law by
+  -- destructuring both sides, reducing to a cmdMap equality, then case-splitting
+  -- on the command constructor — using per-arm simp to avoid unused-lemma
+  -- warnings under --wfail.
+  map_id K := by
+    obtain ⟨fcmd, _⟩ := fenceHom base (𝟙 K)
+    obtain ⟨gcmd, _⟩ := 𝟙 (V2.interface (base.withBarrier K))
+    suffices h : fcmd = gcmd by subst h; rfl
+    funext cmd
+    cases cmd
+    · simp [fenceHom, Interface.instCategory]
+    · simp [fenceHom, Interface.instCategory]
+    · simp [fenceHom, Interface.instCategory,
+            FenceKindCat.instCategory, FenceKindCat.Hom.fn]
+  map_comp f g := by
+    obtain ⟨fcmd, _⟩ := fenceHom base (f ≫ g)
+    obtain ⟨gcmd, _⟩ := fenceHom base f ≫ fenceHom base g
+    suffices h : fcmd = gcmd by subst h; rfl
+    funext cmd
+    cases cmd
+    · simp [fenceHom, Interface.instCategory]
+    · simp [fenceHom, Interface.instCategory]
+    · simp [fenceHom, Interface.instCategory,
+            FenceKindCat.instCategory, FenceKindCat.Hom.fn]
 
 /-! ## Fence-image restricted subcategory -/
 
