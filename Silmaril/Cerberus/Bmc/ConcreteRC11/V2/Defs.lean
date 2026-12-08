@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Cerberus.Bmc.ConcreteRC11.Defs
-import Silmaril.Machine.MemInterface.V2.Fence.Defs
+public import Silmaril.Machine.MemInterface.V2.Fence.Defs
 
 /-!
 # Typed classification of V2 memory commands as Cerberus RC11 forms
