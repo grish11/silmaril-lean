@@ -176,10 +176,19 @@ def convertRow (schema : VLSchemaDecl) (row : InlineRow Temporal) (rowIdx : Nat)
 
 variable {Temporal : Type} in
 /-- Convert inline data to a list of typed nullable rows under a declared schema.
-This is the main bridge from VL inline data to the relational formalization. -/
+This is the main bridge from VL inline data to the relational formalization.
+Row indices are tracked for error reporting. -/
 def convertInlineData (schema : VLSchemaDecl) (data : InlineData Temporal) :
     Except TabularError (List (List (Σ kind : VLColumnKind, Option (VLColumnKind.ValueType kind)))) :=
-  data.values.mapM fun row => convertRow schema row 0
+  go schema data.values 0
+where
+  go (schema : VLSchemaDecl) : List (InlineRow Temporal) → Nat →
+      Except TabularError (List (List (Σ kind : VLColumnKind, Option (VLColumnKind.ValueType kind))))
+    | [], _ => .ok []
+    | row :: rest, idx => do
+      let converted ← convertRow schema row idx
+      let tail ← go schema rest (idx + 1)
+      return converted :: tail
 
 /-- A cell codec for VL string columns over CSV byte fields. Encodes strings
 as their UTF-8 bytes and decodes them back. -/
@@ -197,29 +206,50 @@ def boolCellCodec : Silmaril.Formats.Csv.Typed.CellCodec Bool where
     | [0x66, 0x61, 0x6C, 0x73, 0x65] => some false
     | _ => none
 
-/-- The cell codec for a given VL column kind, connecting to `Csv.Typed.CellCodec`. -/
-def vlCellCodec :
-    (kind : VLColumnKind) → Silmaril.Formats.Csv.Typed.CellCodec (VLColumnKind.ValueType kind)
-  | .string => stringCellCodec
-  | .boolean => boolCellCodec
-  | .number => {
-      print := fun d =>
-        let sign := if d.negative && d.coefficient != 0 then [0x2D] else []
-        let digits := if d.coefficient = 0 then [0x30]
-                      else d.coefficient.repr.toList.map (·.toUInt8)
-        some (sign ++ digits)
-      parse := fun bs =>
-        match String.fromUTF8? ⟨bs.toArray⟩ with
-        | none => none
-        | some s =>
-          let chars := s.toList
-          let (neg, digits) := match chars with
-            | '-' :: rest => (true, rest)
-            | '+' :: rest => (false, rest)
-            | _ => (false, chars)
-          if digits.all Char.isDigit && !digits.isEmpty then
-            some ⟨neg, digits.foldl (fun acc c => acc * 10 + (c.toNat - 48)) 0, 0⟩
-          else none
-    }
+/-! ## Bridge from typed relational tables to VL inline data
+
+The bridge lets callers convert a typed observation (a `Scan.Table` with
+a schema and nullable typed rows) into VL `InlineData`. The caller
+supplies:
+- column names for each schema position
+- a typed value encoder converting each column's nullable value to `CellValue`
+
+This is the bridge FROM an existing typed table TO the VL spec layer,
+complementing `convertInlineData` which goes in the other direction.
+
+**Decimal codec gap.** There is no CSV text codec for `Json.Decimal`
+that faithfully preserves the exponent. The DASL binary codec
+(`Json.Dasl.decimalCodec`) does; a text codec is deferred. -/
+
+variable {Temporal : Type} in
+variable {Kind : Type} in
+/-- Convert a typed relational table (a `Scan.Table`) to VL inline data.
+
+The caller provides column names and a cell encoder per column position.
+Each row in the table becomes a row of `(field_name, cell_value)` pairs.
+Null cells (represented as `none` in the scan row) are encoded by the
+caller's `encode` function, which receives the `Option` directly. -/
+def fromScanTable
+    {schema : Silmaril.Formats.Csv.Typed.Schema Kind}
+    {Value : Kind → Type}
+    (names : Fin schema.width → String)
+    (encode : (i : Fin schema.width) →
+      Option (Value ((schema.kind i).2)) → CellValue Temporal)
+    (table : Silmaril.Formats.Csv.Typed.Table schema Value) : InlineData Temporal :=
+  { values := table.map fun row =>
+      List.ofFn fun i => (names i, encode i (row i)) }
+
+variable {Temporal : Type} in
+/-- Count the rows in a scan table bridged to VL inline data. -/
+theorem fromScanTable_rowCount
+    {Kind : Type}
+    {schema : Silmaril.Formats.Csv.Typed.Schema Kind}
+    {Value : Kind → Type}
+    (names : Fin schema.width → String)
+    (encode : (i : Fin schema.width) →
+      Option (Value ((schema.kind i).2)) → CellValue Temporal)
+    (table : Silmaril.Formats.Csv.Typed.Table schema Value) :
+    (fromScanTable names encode table).rowCount = table.length := by
+  simp [fromScanTable, InlineData.rowCount]
 
 end Silmaril.Formats.VegaLite.Data

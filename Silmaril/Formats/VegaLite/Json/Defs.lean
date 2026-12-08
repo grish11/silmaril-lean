@@ -334,18 +334,14 @@ def encodeVLDatetime : VLDatetime → Ast
     ]
 
 variable {Temporal : Type} in
-/-- Encode a full specification to JSON.
-
-The `$schema` and `description` fields are added at the top level. -/
-def encodeSpec (encodeTemporal : Temporal → Ast)
+/-- Encode a spec body to JSON without the top-level `$schema` envelope.
+Used recursively for nested specs (layer children, concat members, etc.). -/
+def encodeSpecBody (encodeTemporal : Temporal → Ast)
     (encodeData : DataSource Temporal → Ast)
-    (spec : Spec String (DataSource Temporal) Temporal)
-    (description : Option String := none) : Ast :=
+    (spec : Spec String (DataSource Temporal) Temporal) : Ast :=
   match spec with
   | .unit data mark encoding transform params width height title =>
     jsonObject [
-      ("$schema", some (jsonString "https://vega.github.io/schema/vega-lite/v5.json")),
-      ("description", description.map jsonString),
       ("title", title.map jsonString),
       ("data", data.map encodeData),
       ("mark", some (encodeMarkDef mark)),
@@ -364,52 +360,119 @@ def encodeSpec (encodeTemporal : Temporal → Ast)
     ]
   | .layer data specs encoding width height title =>
     jsonObject [
-      ("$schema", some (jsonString "https://vega.github.io/schema/vega-lite/v5.json")),
-      ("description", description.map jsonString),
       ("title", title.map jsonString),
       ("data", data.map encodeData),
       ("layer", some (jsonArray (specs.map fun s =>
-        encodeSpec encodeTemporal encodeData s))),
+        encodeSpecBody encodeTemporal encodeData s))),
       ("encoding", encoding.map (encodeEncoding encodeTemporal)),
       ("width", width.map fun w => jsonNumber w),
       ("height", height.map fun h => jsonNumber h)
     ]
   | .hconcat specs title =>
     jsonObject [
-      ("$schema", some (jsonString "https://vega.github.io/schema/vega-lite/v5.json")),
-      ("description", description.map jsonString),
       ("title", title.map jsonString),
       ("hconcat", some (jsonArray (specs.map fun s =>
-        encodeSpec encodeTemporal encodeData s)))
+        encodeSpecBody encodeTemporal encodeData s)))
     ]
   | .vconcat specs title =>
     jsonObject [
-      ("$schema", some (jsonString "https://vega.github.io/schema/vega-lite/v5.json")),
-      ("description", description.map jsonString),
       ("title", title.map jsonString),
       ("vconcat", some (jsonArray (specs.map fun s =>
-        encodeSpec encodeTemporal encodeData s)))
+        encodeSpecBody encodeTemporal encodeData s)))
     ]
   | .facetWrap data facetChannel innerSpec columns =>
     jsonObject [
-      ("$schema", some (jsonString "https://vega.github.io/schema/vega-lite/v5.json")),
-      ("description", description.map jsonString),
       ("data", data.map encodeData),
       ("facet", some (encodeChannelDef encodeTemporal facetChannel)),
-      ("spec", some (encodeSpec encodeTemporal encodeData innerSpec)),
+      ("spec", some (encodeSpecBody encodeTemporal encodeData innerSpec)),
       ("columns", columns.map fun c => jsonNumber c)
     ]
   | .«repeat» data mapping innerSpec =>
     jsonObject [
-      ("$schema", some (jsonString "https://vega.github.io/schema/vega-lite/v5.json")),
-      ("description", description.map jsonString),
       ("data", data.map encodeData),
       ("repeat", some (match mapping with
         | .fields fs => jsonArray (fs.map jsonString)
         | .rowColumn row col => jsonObject [
             ("row", some (jsonArray (row.map jsonString))),
             ("column", some (jsonArray (col.map jsonString)))])),
-      ("spec", some (encodeSpec encodeTemporal encodeData innerSpec))
+      ("spec", some (encodeSpecBody encodeTemporal encodeData innerSpec))
+    ]
+
+variable {Temporal : Type} in
+/-- Encode a top-level specification to JSON.
+
+The `$schema` and `description` fields are added only at the outermost level;
+nested specs (layer children, concat members) omit them per the VL v5 schema. -/
+def encodeSpec (encodeTemporal : Temporal → Ast)
+    (encodeData : DataSource Temporal → Ast)
+    (spec : Spec String (DataSource Temporal) Temporal)
+    (description : Option String := none) : Ast :=
+  let schemaEntry := ("$schema",
+    some (jsonString "https://vega.github.io/schema/vega-lite/v5.json"))
+  let descEntry := ("description", description.map jsonString)
+  match spec with
+  | .unit data mark encoding transform params width height title =>
+    jsonObject [
+      schemaEntry, descEntry,
+      ("title", title.map jsonString),
+      ("data", data.map encodeData),
+      ("mark", some (encodeMarkDef mark)),
+      ("encoding", encoding.map (encodeEncoding encodeTemporal)),
+      ("transform", if transform.isEmpty then none
+                    else some (jsonArray (transform.map (encodeTransform encodeTemporal)))),
+      ("params", if params.isEmpty then none
+                 else some (jsonArray (params.map fun p => jsonObject [
+                   ("name", some (jsonString p.name)),
+                   ("select", some (jsonString (match p.select with
+                     | .point => "point" | .interval => "interval"))),
+                   ("fields", p.fields.map fun fs => jsonArray (fs.map jsonString))
+                 ]))),
+      ("width", width.map fun w => jsonNumber w),
+      ("height", height.map fun h => jsonNumber h)
+    ]
+  | .layer data specs encoding width height title =>
+    jsonObject [
+      schemaEntry, descEntry,
+      ("title", title.map jsonString),
+      ("data", data.map encodeData),
+      ("layer", some (jsonArray (specs.map fun s =>
+        encodeSpecBody encodeTemporal encodeData s))),
+      ("encoding", encoding.map (encodeEncoding encodeTemporal)),
+      ("width", width.map fun w => jsonNumber w),
+      ("height", height.map fun h => jsonNumber h)
+    ]
+  | .hconcat specs title =>
+    jsonObject [
+      schemaEntry, descEntry,
+      ("title", title.map jsonString),
+      ("hconcat", some (jsonArray (specs.map fun s =>
+        encodeSpecBody encodeTemporal encodeData s)))
+    ]
+  | .vconcat specs title =>
+    jsonObject [
+      schemaEntry, descEntry,
+      ("title", title.map jsonString),
+      ("vconcat", some (jsonArray (specs.map fun s =>
+        encodeSpecBody encodeTemporal encodeData s)))
+    ]
+  | .facetWrap data facetChannel innerSpec columns =>
+    jsonObject [
+      schemaEntry, descEntry,
+      ("data", data.map encodeData),
+      ("facet", some (encodeChannelDef encodeTemporal facetChannel)),
+      ("spec", some (encodeSpecBody encodeTemporal encodeData innerSpec)),
+      ("columns", columns.map fun c => jsonNumber c)
+    ]
+  | .«repeat» data mapping innerSpec =>
+    jsonObject [
+      schemaEntry, descEntry,
+      ("data", data.map encodeData),
+      ("repeat", some (match mapping with
+        | .fields fs => jsonArray (fs.map jsonString)
+        | .rowColumn row col => jsonObject [
+            ("row", some (jsonArray (row.map jsonString))),
+            ("column", some (jsonArray (col.map jsonString)))])),
+      ("spec", some (encodeSpecBody encodeTemporal encodeData innerSpec))
     ]
 
 /-- Convenience: encode a concrete spec with VLDatetime temporal values. -/

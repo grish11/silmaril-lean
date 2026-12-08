@@ -299,6 +299,66 @@ def binnedSpec : ConcreteSpec VLDatetime :=
       size := some { aggregate := some .count, type := some .quantitative }
     })
 
+/-! ## 11. Typed table bridge example
+
+Demonstrates `fromScanTable`: converting an existing typed relational table
+(a `Csv.Typed.Table`) to VL inline data with a caller-provided cell encoder,
+then encoding the resulting chart to JSON.
+-/
+
+/-- A single-kind schema for the typed table example. All columns carry
+`String` values; the bridge encoder converts them to appropriate VL cell
+values per field name. This avoids dependent-type exhaustiveness issues
+while exercising the real `Scan.Table → InlineData` bridge. -/
+abbrev exTypedSchema : Silmaril.Formats.Csv.Typed.Schema Unit :=
+  { width := 2
+    kind := fun _ => ([], ()) }
+
+/-- A typed table with two rows. Each row maps column positions to
+nullable `String` values (the uniform value type for `Unit` kind). -/
+def exTypedTable : Silmaril.Formats.Csv.Typed.Table exTypedSchema (fun () => String) :=
+  [ fun | ⟨0, _⟩ => some "X" | ⟨1, _⟩ => some "42",
+    fun | ⟨0, _⟩ => some "Y" | ⟨1, _⟩ => some "77" ]
+
+/-- Column names for the typed schema. -/
+def exTypedNames : Fin 2 → String := fun
+  | ⟨0, _⟩ => "category"
+  | ⟨1, _⟩ => "amount"
+
+/-- Cell encoder: converts nullable `String` values to VL CellValues.
+The encoder interprets column 0 as nominal and column 1 as quantitative. -/
+def exTypedEncode : (i : Fin exTypedSchema.width) →
+    Option (String) → CellValue VLDatetime := fun
+  | ⟨0, _⟩ => fun
+    | some s => .string s
+    | none => .null
+  | ⟨1, _⟩ => fun
+    | some s => match s.toNat? with
+      | some n => .number ⟨false, n, 0⟩
+      | none => .string s
+    | none => .null
+
+/-- Bridge the typed table to VL inline data. -/
+def typedBridgeData : InlineData VLDatetime :=
+  fromScanTable exTypedNames exTypedEncode exTypedTable
+
+/-- Build a chart spec from the bridged typed table data. -/
+def typedBridgeSpec : ConcreteSpec VLDatetime :=
+  .unit
+    (data := some (.inline typedBridgeData))
+    (mark := { mark := .bar })
+    (encoding := some {
+      x := some { field := some "category", type := some .nominal }
+      y := some { field := some "amount", type := some .quantitative }
+    })
+
+/-- The bridged data has the correct number of rows. -/
+example : typedBridgeData.rowCount = 2 := by rfl
+
+/-- Encode the typed-bridge chart to JSON. -/
+def typedBridgeJson : Silmaril.Formats.Json.Ast :=
+  encodeConcreteSpec typedBridgeSpec (description := "Chart from typed relational table")
+
 /-! ## JSON encoding of all examples -/
 
 def allExampleJsons : List (String × Silmaril.Formats.Json.Ast) :=
@@ -311,6 +371,7 @@ def allExampleJsons : List (String × Silmaril.Formats.Json.Ast) :=
    ("stacked-bar", encodeConcreteSpec stackedBarSpec),
    ("aggregate-transform", encodeConcreteSpec aggregateTransformSpec),
    ("url-data", encodeConcreteSpec urlDataSpec),
-   ("binned-scatter", encodeConcreteSpec binnedSpec)]
+   ("binned-scatter", encodeConcreteSpec binnedSpec),
+   ("typed-bridge", typedBridgeJson)]
 
 end Silmaril.Formats.VegaLite.Examples
