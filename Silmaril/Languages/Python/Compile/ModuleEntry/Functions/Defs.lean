@@ -1038,13 +1038,17 @@ structure ModuleReceivers where
   These are lowering hints, not facts about the object returned by a call. -/
   classInstances : List Name := []
   hasClassFieldStore : Bool := false
+  /-- A checked getter publication allows a candidate comparison site, not a
+  claim about the live member, receiver or owner. -/
+  hasLinkedGetter : Bool := false
 
 def ModuleReceivers.keep (receivers : ModuleReceivers) (test : Name → Bool) : ModuleReceivers :=
   ⟨receivers.instances.filter test, receivers.dictionaries.filter test, receivers.localModules.filter test,
     receivers.classes.filter test, receivers.indexedLists.filter test, receivers.mappingCollectors.filter test,
     receivers.mappingTuples.filter test, receivers.keywordOnlyCollectors.filter test,
     receivers.assertionCollectors.filter test, receivers.functionAttributes, receivers.hasLinkedSetter,
-    receivers.setterReceivers.filter test, receivers.classInstances.filter test, receivers.hasClassFieldStore⟩
+    receivers.setterReceivers.filter test, receivers.classInstances.filter test, receivers.hasClassFieldStore,
+    receivers.hasLinkedGetter⟩
 
 /-- The pair is a source recognition hint only; neither an equality helper
 nor the reached types can be inferred from these names. -/
@@ -3061,7 +3065,11 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
               let hasSetter := match code with
                 | .ordinary (.defineClassMethod _ _ _ "__set__" ..) => true
                 | _ => after.hasLinkedSetter
-              let tail ← lowerPlan tree (index + 1) rest { after with hasLinkedSetter := hasSetter }
+              let hasGetter := match code with
+                | .ordinary (.defineClassMethod _ _ _ "__get__" ..) => true
+                | _ => after.hasLinkedGetter
+              let tail ← lowerPlan tree (index + 1) rest
+                { after with hasLinkedSetter := hasSetter, hasLinkedGetter := hasGetter }
               return ⟨.methodClassBody code :: tail.val, empty.symm ▸ .classDefMethod found located method tail.property⟩
           else
             let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
@@ -3510,7 +3518,8 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       return ⟨.descriptorSet checked.val allowPlain :: tail.val, .descriptorSet checked.property tail.property⟩
     else if let some checked := (LinkedDescriptor.checkFieldComparison tree.scope statement).filter
         (fun plan => receivers.setterReceivers.contains plan.val.receiver ||
-          (receivers.hasClassFieldStore && receivers.classInstances.contains plan.val.receiver &&
+          ((receivers.hasClassFieldStore || receivers.hasLinkedGetter) &&
+            receivers.classInstances.contains plan.val.receiver &&
             match plan.val.use with | .assert_ => true | .discard => false)) then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.descriptorFieldComparison checked.val :: tail.val,
@@ -3699,6 +3708,7 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
             assertionCollectors := receivers.assertionCollectors
             functionAttributes := receivers.functionAttributes
             hasLinkedSetter := receivers.hasLinkedSetter
+            hasLinkedGetter := receivers.hasLinkedGetter
             setterReceivers := receivers.setterReceivers
             classInstances := receivers.classInstances
             hasClassFieldStore := receivers.hasClassFieldStore }

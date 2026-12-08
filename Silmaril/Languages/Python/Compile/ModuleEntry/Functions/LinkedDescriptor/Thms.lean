@@ -20,6 +20,16 @@ theorem classify_setter {heap : Heap} {descriptor receiver : LinkedInstance}
   simp only [classify, parts, bind, Except.bind]
   split <;> simp_all [Core.Closure.Class.reserved] <;> rfl
 
+/-- A live suite member always goes through descriptor selection, including
+when there is an own shadow. A failed selection cannot take the plain path. -/
+theorem comparisonSelection_suite {heap : Heap} {receiver : LinkedInstance} {owner : LinkedClass}
+    {field : String} {member : Core.Closure.SuiteField}
+    {dictionary : Option Core.Module.Dictionary.Object} {entries : List Core.Module.Dictionary.Entry}
+    (parts : Core.Closure.Class.instanceParts heap receiver = .ok (owner, dictionary, entries))
+    (slot : owner.suiteNamespace.bind (·.lookup field) = some member) :
+    comparisonSelection heap (.linkedInstance receiver) field = select heap (.linkedInstance receiver) field := by
+  simp only [comparisonSelection, bind, Except.bind, parts, slot]
+
 /-- The selected setter and both actual instances are independent of the
 contents of the receiver dictionary, including any own entry at `member`. -/
 theorem selectSetter_own {heap : Heap} {receiver descriptor : LinkedInstance}

@@ -214,15 +214,20 @@ private def reachedResult {α : Type} (f : Heap → Except Failure α) : EStateM
 private def live (session : Session) (name : String) : EStateM Stop Reached Value :=
   reachedResult fun heap => ({ session with heap }).readLiveName name
 
-def resolve (runner : Runner) (session : Session) (fuel : Nat) (site : Access) : EStateM Stop Reached Value := do
-  let receiver ← live session site.receiver
-  match ← reachedResult (fun heap => select heap receiver site.member) with
+/-- Dispatch the saved selection; only an actual function selection enters
+an ordinary frame. -/
+def invokeSelected (runner : Runner) (session : Session) (fuel : Nat) : Selection → EStateM Stop Reached Value
   | .value result => pure result
   | .call getter descriptor actual owner =>
     invokeLinked runner session fuel "__get__" (.function getter)
       [.linkedInstance descriptor, .linkedInstance actual, .linkedClass owner]
 
-private def checkPlainResult (heap : Heap) (handle : LinkedInstance) : Except Failure Unit := do
+def resolve (runner : Runner) (session : Session) (fuel : Nat) (site : Access) : EStateM Stop Reached Value := do
+  let receiver ← live session site.receiver
+  let selected ← reachedResult (fun heap => select heap receiver site.member)
+  invokeSelected runner session fuel selected
+
+def checkPlainResult (heap : Heap) (handle : LinkedInstance) : Except Failure Unit := do
   let (owner, _, _) ← Class.instanceParts heap handle
   unless owner.emptyStrProfile || (Class.flatStock owner && owner.attributes.all (fun (name, _) => !Class.reserved name) &&
       owner.method.all (fun (name, _) => !Class.reserved name ||
@@ -421,15 +426,24 @@ receiver or rebind its module name. Nothing rereads the field at settlement. -/
   let expected ← right
   finish saved expected
 
+/-- Select a live suite instance before considering the own dictionary. A
+selected getter's fault (or an unknown slot) never falls back to plain read. -/
+@[expose] def comparisonSelection (heap : Heap) (actual : Value) (field : String) : Except Failure Selection := do
+  let .linkedInstance handle := actual | throw .unsupportedClass
+  let (owner, _, _) ← Class.instanceParts heap handle
+  match owner.suiteNamespace.bind (·.lookup field) with
+  | some _ => select heap actual field
+  | none =>
+    checkPlainResult heap handle
+    return .value (← Class.readAttribute heap actual field)
+
 def runFieldComparison (runner : Runner) (session : Session) (fuel : Nat) (plan : FieldComparison) :
     EStateM.Result Stop Reached Unit :=
   if fuel == 0 then .error .fuel { heap := session.heap } else
     let field := do
       let actual ← live session plan.receiver
-      let .linkedInstance handle := actual | reachedResult fun _ => .error .unsupportedClass
-      reachedResult fun heap => do
-        checkPlainResult heap handle
-        Class.readAttribute heap actual plan.field
+      let selected ← reachedResult fun heap => comparisonSelection heap actual plan.field
+      invokeSelected runner session fuel selected
     compareInOrder field (evalOperand runner session fuel plan.rhs)
       (fun lhs rhs => reachedResult fun _ => finishComparison plan.use lhs rhs) { heap := session.heap }
 

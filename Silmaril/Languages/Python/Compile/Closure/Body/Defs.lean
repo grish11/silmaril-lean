@@ -782,11 +782,12 @@ def namedIntegerTest : Source.Expr → Bool
   | .comparison (.name _) [(.eq, .integer _)] => true
   | _ => false
 
-/-- The tuple-message profile is restricted to mixed identity and integer tests. -/
+/-- The tuple-message profile requires a checked identity test. Other
+members may be identity tests or named integer comparisons. -/
 def identityTupleTests : Source.Expr → Bool
   | .booleanOp .and_ (first :: second :: rest) =>
     let tests := first :: second :: rest
-    rest.length ≤ 1 && tests.any namedIdentityTest && tests.any namedIntegerTest &&
+    rest.length ≤ 1 && tests.any namedIdentityTest &&
       tests.all (fun test => namedIdentityTest test || namedIntegerTest test)
   | _ => false
 

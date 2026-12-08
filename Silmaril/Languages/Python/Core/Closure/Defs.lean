@@ -238,6 +238,7 @@ structure LinkedInstance where
 /-- Elements of a checked object-tuple assertion message. -/
 inductive AssertionTupleElement where
   | instanceRef (value : LinkedInstance)
+  | classRef (identity : CellId)
   | integer (value : Int)
   | boolean (value : Bool)
   deriving DecidableEq, Repr
