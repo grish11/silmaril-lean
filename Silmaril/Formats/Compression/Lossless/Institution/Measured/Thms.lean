@@ -18,7 +18,9 @@ public import Silmaril.Formats.Compression.Lossless.Analysis.Aggregate.Thms
   of the law.
 - **Decoding.** In a model of `(n, μ, p, q)`, every positive-weight plaintext
   has an encoding, and the named lawful code decodes it back to that
-  plaintext. -/
+  plaintext.
+- **Zero denominator.** No sentence with threshold denominator `q = 0` holds
+  (`msat_q_zero`, `tsat_q_zero`, and a regression). -/
 
 @[expose] public section
 
@@ -116,5 +118,38 @@ theorem decodes_of_msat {A : Sig} {M : MModel α A} {φ : MSen α A} (h : MSat M
   intro p hp pos
   obtain ⟨stored, hs⟩ := Option.isSome_iff_exists.mp (h.1 p hp pos)
   exact ⟨stored, hs, M.sound φ.1 p.1 stored hs⟩
+
+/-- A zero threshold denominator never gives a measured sentence (partial encoders). -/
+theorem msat_q_zero {A : Sig} (M : MModel α A) (n : A.Name) (μ : Measured α) (p : Nat) :
+    ¬ MSat M (n, μ, p, 0) := q_zero_not_below _ _ _ _
+
+/-- A zero threshold denominator never gives a measured sentence (total encoders). -/
+theorem tsat_q_zero {A : Sig} (T : TModel α A) (n : A.Name) (μ : Measured α) (p : Nat) :
+    ¬ TSat T (n, μ, p, 0) := q_zero_not_below _ _ _ _
+
+/-- A lawful code on `Nat` writing `x` as `x + 2` zero bytes. -/
+def padCode : Lossless Nat :=
+  ⟨fun s x => s = List.replicate (x + 2) 0, by
+    intro x y s hx hy
+    have := congrArg List.length (hx.symm.trans hy)
+    simp only [List.length_replicate] at this
+    omega⟩
+
+/-- Its total encoder, as a one-name total model. -/
+def padModel : TModel Nat ⟨Unit⟩ := ⟨fun _ => padCode, fun _ x => List.replicate (x + 2) 0, fun _ _ => rfl⟩
+
+/-- One plaintext `1` of size `1`. -/
+def oneLaw : Measured Nat := ⟨[(1, 1)], fun _ => 1⟩
+
+/-- Regression: the model encodes a size-1 plaintext in 3 bytes. The bare `q = 0`
+inequality holds, but no measured sentence does at `1 / 0` or at `1 / 1`. -/
+theorem tsat_q_zero_regression :
+    0 * weightedEncoded (fun x => some (padModel.enc () x)) oneLaw.law < 1 * weightedSize oneLaw.size oneLaw.law ∧
+      ¬ TSat padModel ((), oneLaw, 1, 0) ∧ ¬ TSat padModel ((), oneLaw, 1, 1) := by
+  refine ⟨by decide, tsat_q_zero _ _ _ _, ?_⟩
+  intro h
+  have := h.2.2.2
+  revert this
+  decide
 
 end Silmaril.Formats.Compression.Lossless.Inst
