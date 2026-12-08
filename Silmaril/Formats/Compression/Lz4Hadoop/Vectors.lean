@@ -19,4 +19,8 @@ def dictionaryV11 : List UInt8 :=
 def plainV11 : List UInt8 :=
   [0, 0, 0, 0, 0, 0, 69, 64, 205, 204, 204, 204, 204, 204, 30, 64, 0, 0, 0, 0, 0, 16, 69, 64]
 
+/-- The V1 data page of column `c0`: compressed size 12, uncompressed size 3. -/
+def dataC0 : List UInt8 := [0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x30, 0x01, 0x03, 0x0c]
+def plainC0 : List UInt8 := [1, 3, 12]
+
 end Silmaril.Formats.Compression.Lz4Hadoop.Vectors

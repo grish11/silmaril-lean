@@ -34,8 +34,12 @@ no resource limit:
   content checksum verified when present, and some finite budget. Skippable
   and concatenated frames are not specified.
 - LZ4_RAW is the `Lz4Raw.Wire` grammar with `Lz4Raw.Denotes` from empty history.
+- Legacy LZ4 (codec 5) is [`Lz4Hadoop.Frames`](parquet-lz4-hadoop.md): zero or
+  more single-chunk Hadoop blocks (big-endian decompressed and compressed
+  sizes), each one raw LZ4 block under the same `Lz4Raw` relations. Arrow's
+  raw-block fallback is not admitted, and codec 5 is not codec 7.
 
-LZO, Brotli and legacy LZ4 are not specified.
+LZO and Brotli are not specified.
 
 Specifying any of these needs an independent grammar or denotation first.
 Resource limits are the separate `Fits`.
@@ -65,6 +69,19 @@ For GZIP:
   slice. Concatenated members are specified but not produced by that path.
 - `gzip_gnu_hello`: the GNU gzip `hello` member, whose decoder result is
   kernel-checked, satisfies `Expands .gzip`.
+
+For legacy LZ4 (codec 5), which `Payload.decode` does not read:
+
+- `lz4Hadoop_slice`: a `Lz4Hadoop.decode` success at exact sizes is a
+  `CodecSlice` under codec 5.
+- `parquetMr_c0_v1`: the exact V1 data page body of column `c0` in
+  apache/parquet-testing `hadoop_lz4_compressed.parquet` (parquet-mr 1.10.1,
+  compressed size 12, uncompressed size 3) satisfies `Holds` under codec 5.
+  This is kernel-checked.
+
+No ordered whole-file point admits codec-5 chunks yet. The independent
+codec-5 files use INT64, DOUBLE and dictionary-flagged pages, which are outside
+the flat INT32/BYTE_ARRAY PLAIN profile.
 
 For ZSTD pages, which do not go through `Payload.decode`:
 
