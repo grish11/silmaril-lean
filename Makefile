@@ -283,6 +283,7 @@ SQLITE_SEAM_CHECK_TARGETS := \
 	+Silmaril.Machine.SQLite.Spec.Vfs.Trace.Interleaving.Thms \
 	+Silmaril.Machine.SQLite.Spec.Vfs.Trace.Interleaving.Examples \
 	+Silmaril.Machine.SQLite.Session.WriteAdapter.Checks \
+	+Silmaril.Machine.SQLite.Spec.Vfs.Trace.Models.Checks \
 	+Silmaril.Elf.BindEq.Thms
 CHECK_TARGETS += $(SQLITE_SEAM_CHECK_TARGETS)
 
