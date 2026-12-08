@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Effects.Thms
+public import Mathlib.Data.Set.Functor
 import Silmaril.Semantics.ElgotMonads.Thms
 
 /-!
@@ -174,7 +175,7 @@ self-contained illustration of the extended observer.
 -/
 
 /-- The sum-set monad: sets of normal or terminal outcomes. -/
-def SumSetM (I : Type u) (α : Type u) : Type u := Set (α ⊕ I)
+abbrev SumSetM (I : Type u) (α : Type u) : Type u := Set (α ⊕ I)
 
 namespace SumSetM
 
@@ -249,13 +250,13 @@ theorem rights_persistent {α β : Type u} (s : SumSetM I α) (f : α → SumSet
 /-- `pure a >>= f = f a` -/
 theorem pure_bind {α β : Type u} (a : α) (f : α → SumSetM I β) :
     (pure a : SumSetM I α) >>= f = f a := by
-  change (⋃ a' ∈ ({Sum.inl a} : Set (α ⊕ I)).normals, f a') ∪ Sum.inr '' ({Sum.inl a} : Set (α ⊕ I)).rights = f a
+  change (⋃ a' ∈ ({Sum.inl a} : SumSetM I α).normals, f a') ∪ Sum.inr '' ({Sum.inl a} : SumSetM I α).rights = f a
   simp [normals, rights, Set.biUnion_singleton]
 
 /-- `s >>= pure = s` -/
 theorem bind_pure {α : Type u} (s : SumSetM I α) :
     s >>= (pure (f := SumSetM I)) = s := by
-  change (⋃ a ∈ s.normals, ({Sum.inl a} : Set (α ⊕ I))) ∪ Sum.inr '' s.rights = s
+  change (⋃ a ∈ s.normals, ({Sum.inl a} : SumSetM I α)) ∪ Sum.inr '' s.rights = s
   ext e
   simp only [Set.mem_union, Set.mem_iUnion, Set.mem_image, exists_prop,
              Set.mem_singleton_iff, normals, rights, Set.mem_ofPred_eq]
@@ -351,7 +352,7 @@ theorem sumSetM_no_normals_upper {I α β : Type u}
   intro b hb
   rw [SumSetM.mem_bind_iff'] at hb
   rcases hb with ⟨a, ha, _⟩ | ⟨i, hi, rfl⟩
-  · rw [h] at ha; exact ha.elim
+  · rw [h] at ha; simp at ha
   · exact ⟨i, hi, rfl⟩
 
 open SumSetM in
@@ -364,7 +365,8 @@ Rights propagate by definition. -/
 def sumSetMExtendedInterLowerObserver (I : Type u) :
     ExtendedInterLowerObserver (SumSetM I) I where
   extVals s := s
-  extended_inter_lower x f ⟨a₀, ha₀⟩ b hb := by
+  extended_inter_lower x f hne b hb := by
+    obtain ⟨a₀, ha₀⟩ := hne
     rw [SumSetM.mem_bind_iff']
     simp only [SumSetM.normals, SumSetM.rights, Set.mem_ofPred_eq]
     rcases Set.mem_union.mp hb with hb | hb
