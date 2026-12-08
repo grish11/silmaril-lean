@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.Catch.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.CallableRender.Defs
 public import Silmaril.Languages.Starlark.Functions.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Key.Operational.Defs
@@ -72,13 +73,23 @@ inductive DispatchesUsing (program : Program) (available : List DeclarationId)
       calls plan next (.error error final) →
       DispatchesUsing program available calls builtin state callee actual (.error error (restoreCaller state final))
 
+/-- Program-aware primitive dispatch retains the original operational rules
+when the opt-in conversion is not selected. -/
+inductive InvokesPrimitive (program : Program) (state : State) (id : Lists.Builtin) (actual : Actual) :
+    Outcome Lists.Value → Prop where
+  | legacy {out} : Builtins.CallableRender.selected state id actual = none →
+      Builtins.Invokes state id actual out → InvokesPrimitive program state id actual out
+  | render {kind value out} : Builtins.CallableRender.selected state id actual = some (kind, value) →
+      Builtins.CallableRender.render program state.heap kind value = out →
+      InvokesPrimitive program state id actual (Lists.fromExcept out state)
+
 abbrev CallsUnary (program : Program) (available : List DeclarationId) (calls : ClosureRuns available)
     (key item : Lists.Value) (state : State) (out : Outcome Lists.Value) :=
-  DispatchesUsing program available calls Builtins.Invokes state key ⟨[item], []⟩ out
+  DispatchesUsing program available calls (InvokesPrimitive program) state key ⟨[item], []⟩ out
 
 abbrev CallsNullary (program : Program) (available : List DeclarationId) (calls : ClosureRuns available)
     (callee : Lists.Value) (state : State) (out : Outcome Lists.Value) :=
-  DispatchesUsing program available calls Builtins.Invokes state callee ⟨[], []⟩ out
+  DispatchesUsing program available calls (InvokesPrimitive program) state callee ⟨[], []⟩ out
 
 inductive InvokesWith (program : Program) (available : List DeclarationId) (calls : ClosureRuns available)
     (state : State) (id : Lists.Builtin) (actual : Actual) : Outcome Lists.Value → Prop where
@@ -87,7 +98,7 @@ inductive InvokesWith (program : Program) (available : List DeclarationId) (call
       InvokesWith program available calls state id actual out
   | primitive {out : Outcome Lists.Value} : id ≠ .host .catchError → Builtins.keyedSortArgs id actual = none →
       Builtins.keyedExtremumArgs id actual = none →
-      Builtins.Invokes state id actual out → InvokesWith program available calls state id actual out
+      InvokesPrimitive program state id actual out → InvokesWith program available calls state id actual out
   | extremum {kind : Lists.ExtremumKind} {input : Builtins.ExtremumInput} {key : Lists.Value} {out : Outcome Lists.Value} :
       Builtins.keyedExtremumArgs id actual = some (kind, input, key) →
       Builtins.keyedSortArgs id actual = none →

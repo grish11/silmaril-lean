@@ -50,9 +50,10 @@ private theorem lenMark_fails {s t : State} {n : Int}
     (t := t) (values := [.builtin .len, .scalar .none]) ?_ ?_
   · exact .cons (.atom (.builtin _) .builtin) (.cons runs .empty)
   · exact .expanded (.success rfl .empty)
-      (.builtin rfl (.primitive (by decide) rfl rfl (.lenCollection (by intro _ equal; cases equal) (by intro _ equal; cases equal)
-        (by intro _ equal; cases equal) (by intro _ equal; cases equal) (by intro _ equal; cases equal)
-        (by intro _ equal; cases equal) (.invalid (by intro h; cases h) rfl (by intro _ equal; cases equal)))))
+      (.builtin rfl (.primitive (by decide) rfl rfl (.legacy rfl
+        (.lenCollection (by intro _ equal; cases equal) (by intro _ equal; cases equal)
+          (by intro _ equal; cases equal) (by intro _ equal; cases equal) (by intro _ equal; cases equal)
+          (by intro _ equal; cases equal) (.invalid (by intro h; cases h) rfl (by intro _ equal; cases equal))))))
 
 private theorem nested_fails :
     Evaluates #[] [] input nestedFailure (.error (.builtinType .len (.scalar .none)) afterAppend) :=
@@ -193,7 +194,7 @@ private def functionInput : State :=
   (marked input [] [closureCell]).write functionName (.function 1)
 
 private def program : Program :=
-  #[⟨{ positional := [⟨⟨.local, "x"⟩, none⟩] }, [], [], .total (.ret (.scalar .none)), some "original"⟩]
+  #[⟨{ positional := [⟨⟨.local, "x"⟩, none⟩] }, [], [], .total (.ret (.scalar .none)), some "original", false⟩]
 
 private def duplicateMapping : Lists.Expr :=
   .dict (.entry .noEntries (.string "x") (mark 2))
@@ -239,7 +240,7 @@ example : ∃ final,
 
 private def missingProgram : Program :=
   #[⟨{ positional := [⟨⟨.local, "z"⟩, none⟩], keywordOnly := [⟨⟨.local, "m"⟩, none⟩],
-       kwargs := some ⟨.local, "extra"⟩ }, [], [], .total (.ret (.scalar .none)), some "original"⟩]
+       kwargs := some ⟨.local, "extra"⟩ }, [], [], .total (.ret (.scalar .none)), some "original", false⟩]
 
 -- Distinct surplus keys reach binding, but missing required parameters
 -- prevent packing their dictionary and entering the body.
@@ -289,7 +290,7 @@ private theorem badExtremum_runs :
   · exact .cons (.atom (.builtin _) .builtin) (.cons (.atom (mark_safe 1) first)
       (.cons (.atom (mark_safe 2) second) .empty))
   · exact .expanded (.success (keys := []) (values := []) rfl .empty)
-      (.builtin rfl (.primitive (by decide) rfl rfl (.extremum (.invalid rfl))))
+      (.builtin rfl (.primitive (by decide) rfl rfl (.legacy rfl (.extremum (.invalid rfl)))))
 
 example : ∃ final,
     denoteBody #[] [] (lower badExtremum destination).code extremumInput =
@@ -348,7 +349,7 @@ private theorem rangeCall_runs :
   · exact .cons (.atom (.builtin _) .builtin)
       (.cons (.atom (.bound (global_visible "span")) .read) .empty)
   · exact .expanded (.success (keys := []) (values := [.scalar (.int 9)]) rfl
-      (.range (.next rfl (.done rfl)))) (.builtin rfl (.primitive (by decide) rfl rfl .type))
+      (.range (.next rfl (.done rfl)))) (.builtin rfl (.primitive (by decide) rfl rfl (.legacy rfl .type)))
 
 example : ∃ final,
     denoteBody #[] [] (lower rangeCall destination).code spanInput = .ok .next final ∧

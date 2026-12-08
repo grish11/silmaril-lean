@@ -48,7 +48,8 @@ theorem splitLines_call_rejects {program : Program} {available : List Declaratio
       ∃ staged, denoteBody program available (lower call destination start).code initial =
         .error (.stringSplitLinesKeepEndsType value) staged ∧ StateMatch 0 reached staged :=
   let eval := Evaluates.call operands (.expanded expansion (.builtin rfl
-    (.primitive (by intro h; cases h) rfl rfl (.stringSplitLinesKeepEnds (.badKeepEnds (.badType wrong))))))
+    (.primitive (by intro h; cases h) rfl rfl
+      (.legacy rfl (.stringSplitLinesKeepEnds (.badKeepEnds (.badType wrong)))))))
   let agrees := denoteExpr_eq_of_evaluates eval
   ⟨agrees, (execExpr_iff_denoteExpr ..).mpr agrees, lower_preserves eval free destination visible start⟩
 

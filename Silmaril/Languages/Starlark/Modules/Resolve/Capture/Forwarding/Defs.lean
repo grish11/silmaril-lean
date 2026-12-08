@@ -73,7 +73,7 @@ structure Frame where
 @[expose] def Frame.owned (frame : Frame) : List String := frame.parameters ++ frame.locals
 
 @[expose] def Frame.declaration (frame : Frame) : Declaration :=
-  ⟨requiredSignature frame.parameters, frame.locals.map fileSlot, frame.free, frame.code, frame.sourceName⟩
+  ⟨requiredSignature frame.parameters, frame.locals.map fileSlot, frame.free, frame.code, frame.sourceName, false⟩
 
 /-- Capture plans in outer-to-inner order. A definition requests its child's
 free references even when the wrapper body has no direct read of them. -/

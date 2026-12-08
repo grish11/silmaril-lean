@@ -504,6 +504,8 @@ structure State where
   /-- Explicit print sink, separate from assertion reports. Each entry is
   one complete payload; an empty entry is still an event. -/
   printTrace : Option (Array (Array UInt8)) := none
+  /-- Opt in to program-aware callable leaves in source `str` and `repr`. -/
+  callableRender : Bool := false
 
 inductive MatchesParameter where
   | pattern | str

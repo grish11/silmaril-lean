@@ -105,6 +105,6 @@ theorem evaluatesCall {program : Program} {available : List DeclarationId}
       (.error (.extremumUnexpectedKeyword kind name) reached) := by
   have notKeyed : keyedExtremumArgs (.extremum kind) actual = none := by simp [keyedExtremumArgs, failure]
   exact .call operands (.expanded expansion (.builtin rfl
-    (.primitive (by intro h; cases h) rfl notKeyed (.extremum (.invalid failure)))))
+    (.primitive (by intro h; cases h) rfl notKeyed (.legacy rfl (.extremum (.invalid failure))))))
 
 end Silmaril.Proofs.Languages.Starlark.Functions.Builtins.ExtremumKeyword

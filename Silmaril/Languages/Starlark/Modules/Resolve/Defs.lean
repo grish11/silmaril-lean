@@ -334,7 +334,7 @@ def finishLambda (header : LambdaSignature) (signature : Signature) (defaultRead
   let code := match body with
     | .plain expr => .returnExpr expr
     | _ => body.returnCode Comprehensions.directStages
-  (⟨signature, [], captures, code, none⟩, defaultReads ++ captures.map FreeName.source)
+  (⟨signature, [], captures, code, none, true⟩, defaultReads ++ captures.map FreeName.source)
 
 /-- Resolve the body under its parameter frame and append the anonymous
 parent after any declarations produced while linking that body. -/
@@ -859,7 +859,7 @@ private def compileDefinition (name : String) (parent : Context) (parameters : S
   let body ← compile layout.block
   let captures := captureNames (parameters.parameterNames ++ layout.locals) body.reads
   let program ← get
-  set (program.push ⟨header.signature, layout.locals.map fileSlot, captures, body.code, some name⟩)
+  set (program.push ⟨header.signature, layout.locals.map fileSlot, captures, body.code, some name, false⟩)
   -- A child needs its captures when it is defined. Its defaults also read the parent.
   return (program.size, header.stagedDefaults, header.reads ++ captures.map FreeName.source)
 
@@ -1054,7 +1054,7 @@ theorem compileBody_requiredDefinition (parent : BlockContext) (name : String) (
     let captures := captureNames (parameters ++ layout.locals) resolved.reads
     compileBody parent (.define name (.required parameters) body) program =
       .ok (⟨.define (fileSlot name) next.size, captures.map FreeName.source⟩,
-        next.push ⟨requiredSignature parameters, layout.locals.map fileSlot, captures, resolved.code, some name⟩) := by
+        next.push ⟨requiredSignature parameters, layout.locals.map fileSlot, captures, resolved.code, some name, false⟩) := by
   simp only [SourceSignature.required] at collected
   simp [compileBody, collected, compileDefinition, elaborateDefinitionSignature, finishDefinitionSignature, SourceSignature.required, required_names,
     bind, StateT.bind, lift_ok, get_build, set_build, read_required, plain_required, required_reads,
@@ -1150,7 +1150,7 @@ theorem elaborateCommand_stagedDefinition (block : BlockContext) (name : String)
     let captures := captureNames (source.parameterNames ++ layout.locals) compiled.reads
     elaborateCommand block (.define name source body) initial =
       .ok (.exec (.defineWithDefaults name finalBody.size defaults),
-        finalBody.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code, some name⟩) := by
+        finalBody.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code, some name, false⟩) := by
   simp [elaborateCommand, compileDefinition, collected, header, bodyCode, lift_ok, get_build, set_build,
     bind, StateT.bind, Except.bind, pure, StateT.pure, Except.pure]
 
@@ -1278,7 +1278,7 @@ theorem elaborateCommand_plainPositionalDefinition (block : BlockContext) (name 
       { positional := (requiredSignature required).positional ++ defaults.map PlainPositionalDefault.resolved }
     let captures := captureNames (source.parameterNames ++ layout.locals) compiled.reads
     elaborateCommand block (.define name source body) program =
-      .ok (.exec (.define name next.size), next.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code, some name⟩) := by
+      .ok (.exec (.define name next.size), next.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code, some name, false⟩) := by
   have optionalRead := read_plain_positionals block.reads defaults closed program
   rw [List.mapM_map] at optionalRead
   have optionalPlain := plain_optional defaults
@@ -1362,7 +1362,7 @@ theorem compileBody_plainParameterDefinition (block : BlockContext) (name : Stri
       .ok (⟨.define (fileSlot name) next.size,
           (defaults ++ keywords.filterMap PlainKeywordParameter.default).flatMap PlainPositionalDefault.reads ++
             captures.map FreeName.source⟩,
-        next.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code, some name⟩) := by
+        next.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code, some name, false⟩) := by
   have optionalRead := read_plain_positionals block.reads defaults
     (fun item member => closed item (List.mem_append_left _ member)) program
   rw [List.mapM_map] at optionalRead
@@ -1397,7 +1397,7 @@ theorem compileBody_plainPositionalDefinition (block : BlockContext) (name : Str
     let captures := captureNames (source.parameterNames ++ layout.locals) compiled.reads
     compileBody block (.define name source body) program =
       .ok (⟨.define (fileSlot name) next.size, defaults.flatMap PlainPositionalDefault.reads ++ captures.map FreeName.source⟩,
-        next.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code, some name⟩) := by
+        next.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code, some name, false⟩) := by
   simpa using compileBody_plainParameterDefinition block name required defaults [] none none body program next layout
     compiled (by simpa using closed) collected bodyCode
 

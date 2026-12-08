@@ -22,9 +22,9 @@ private def range (args : List Int) : Lowering.Expr :=
 
 private def program : Program := #[
   ⟨{ positional := [⟨slot "xs", none⟩] }, [], [],
-    .seq (append "xs" (int 3)) (.returnExpr (.atom (read "xs"))), none⟩,
+    .seq (append "xs" (int 3)) (.returnExpr (.atom (read "xs"))), none, false⟩,
   ⟨{ positional := [⟨slot "xs", none⟩] }, [], [],
-    .seq (append "xs" (int 3)) (.returnExpr (range [10, 3, -2])), none⟩]
+    .seq (append "xs" (int 3)) (.returnExpr (range [10, 3, -2])), none, false⟩]
 
 private def iterable : Lowering.Expr :=
   .callPos (.atom (read "prepare")) [.atom (read "xs")]

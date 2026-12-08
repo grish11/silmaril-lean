@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Functions.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Key.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Catch.Observation.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.CallableRender.Defs
 
 @[expose] public section
 
@@ -33,14 +34,14 @@ caller restoration. A builtin reached directly here cannot itself receive a
 key argument; calls made by a user closure still use full dispatch. -/
 def denoteUnary (program : Program) (available : List DeclarationId)
     (bodyMeaning : ClosureMeaning available) (callee item : Lists.Value) : Meaning Lists.Value :=
-  denoteDispatchUsing program available bodyMeaning Builtins.invoke callee ⟨[item], []⟩
+  denoteDispatchUsing program available bodyMeaning (Builtins.CallableRender.invoke program) callee ⟨[item], []⟩
 
 /-- Zero-argument application uses ordinary checked preparation. A directly
 reached builtin has no actuals for its own callback parameter. Calls inside
 a reached closure still use full dispatch with the smaller available set. -/
 def denoteNullary (program : Program) (available : List DeclarationId)
     (bodyMeaning : ClosureMeaning available) (callee : Lists.Value) : Meaning Lists.Value :=
-  denoteDispatchUsing program available bodyMeaning Builtins.invoke callee ⟨[], []⟩
+  denoteDispatchUsing program available bodyMeaning (Builtins.CallableRender.invoke program) callee ⟨[], []⟩
 
 def denoteBuiltinWith (program : Program) (available : List DeclarationId)
     (bodyMeaning : ClosureMeaning available) (id : Lists.Builtin) (actual : Actual) : Meaning Lists.Value :=
@@ -48,7 +49,7 @@ def denoteBuiltinWith (program : Program) (available : List DeclarationId)
   match Builtins.keyedSortArgs id actual with
   | none =>
     match Builtins.keyedExtremumArgs id actual with
-    | none => Builtins.invoke id actual
+    | none => Builtins.CallableRender.invoke program id actual
     | some (kind, input, key) => Builtins.extremumAt kind (denoteUnary program available bodyMeaning key) input
   | some (source, key, reverse) => Builtins.sortedKeyAt (denoteUnary program available bodyMeaning key) source reverse
 
