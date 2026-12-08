@@ -6,6 +6,8 @@ public import Silmaril.Formats.Compression.Lossless.Morphism.Thms
 public import Silmaril.Formats.Compression.Lossless.Order.Thms
 public import Silmaril.Formats.Compression.Lossless.Category.Thms
 public import Silmaril.Formats.Compression.Lossless.Lawful.Thms
+public import Silmaril.Formats.Compression.Lossless.Reindex.Thms
+public import Silmaril.Formats.Compression.Lossless.Carrier.Thms
 
 /-! # Lossless compression: the generic relational foundation
 
@@ -22,6 +24,11 @@ This root only re-exports the format-independent layer in
 - `Order`: the extension, family and partial-registry lattices, and the
   bottom-fill adjunctions;
 - `Category`: the named-family category and its exact (renaming) subcategory;
+- `Reindex`: pushforward and pullback of relations along plaintext maps;
+  pushforward keeps lawfulness, pullback only along injective maps;
+- `Carrier`: the carrier-varying category `Coded` of `⟨α, R⟩` with
+  byte-preserving plaintext maps, its forgetful functor, and the fibre
+  embedding of each fixed-carrier inclusion poset;
 - `Lawful`: relational validity of encoder and decoder implementations
   (`Run ε I O`, generic in the plaintext), and table lawfulness.
 
