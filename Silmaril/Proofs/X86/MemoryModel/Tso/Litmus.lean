@@ -168,10 +168,13 @@ theorem xstep_fence_iff {s s' : XState Tid} {t : Tid} :
     XStep s (.fence t) s' ↔ s.buffer t = [] ∧ s' = s := by
   constructor
   · intro h; cases h with | fence _ e => exact ⟨e, rfl⟩
-  · rintro ⟨e, rfl⟩; exact .fence s t e
+  · rintro ⟨e, h⟩
+    subst h
+    exact .fence _ t e
 
 /-- SC fences are identity steps: they can be erased from any execution without changing
 the initial memory, non-fence event trace, or final memory. -/
+omit [DecidableEq Tid] in
 theorem sc_fence_erase {m m' : Mem} {es : List (XEvent Tid)}
     (h : Silmaril.Memory.Execution SCStep m es m') :
     Silmaril.Memory.Execution SCStep m (es.filter (fun e => !e.isFence)) m' := by
@@ -179,12 +182,13 @@ theorem sc_fence_erase {m m' : Mem} {es : List (XEvent Tid)}
   | nil => exact .nil _
   | cons step _ ih =>
       cases step with
-      | fence => simpa [XEvent.isFence] using ih
-      | load _ _ _ _ hr => exact .cons (.load _ _ _ _ hr) ih
-      | store _ _ _ _ => exact .cons (.store _ _ _ _) ih
-      | rmw _ _ _ _ _ hr len => exact .cons (.rmw _ _ _ _ _ hr len) ih
+      | fence _ => simpa [XEvent.isFence] using ih
+      | load t a bs hr => exact .cons (.load _ _ _ _ hr) ih
+      | store t a bs => exact .cons (.store _ _ _ _) ih
+      | rmw t a old new hr len => exact .cons (.rmw _ _ _ _ _ hr len) ih
 
 /-- A fence can be inserted at any position in an SC execution without changing the endpoints. -/
+omit [DecidableEq Tid] in
 theorem sc_fence_insert {m m' : Mem} {es : List (XEvent Tid)}
     (h : Silmaril.Memory.Execution SCStep m es m') (t : Tid) (i : Nat) :
     Silmaril.Memory.Execution SCStep m (es.take i ++ [.fence t] ++ es.drop i) m' := by
