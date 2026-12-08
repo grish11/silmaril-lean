@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Formats.Compression.Lossless.Core
 public import Silmaril.Formats.Compression.Lossless.Rel.Thms
 public import Silmaril.Formats.Compression.Lossless.Bundled.Thms
 public import Silmaril.Formats.Compression.Lossless.Thms

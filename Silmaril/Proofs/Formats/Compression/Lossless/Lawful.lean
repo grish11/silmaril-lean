@@ -23,23 +23,6 @@ theorem encodeSound_mono {encode : Run ε α Bytes} {R S : Rel α} (sound : enco
     (le : R ≤ S) : encode.EncodeSound S :=
   fun x s h => le s x (sound x s h)
 
-theorem lossless {encode : Run ε α Bytes} {decode : Run ε Bytes α} {R : Rel α} (lawful : R.Lawful)
-    (encodeSound : encode.EncodeSound R) (decodeSound : decode.DecodeSound R)
-    {x y : α} {stored : Bytes} (encoded : encode x (.ok stored))
-    (decoded : decode stored (.ok y)) : y = x :=
-  lawful (decodeSound stored y decoded) (encodeSound x stored encoded)
-
-theorem sound_complete_iff {decode : Run ε Bytes α} {R : Rel α} (sound : decode.DecodeSound R)
-    (complete : decode.DecodeComplete R) (stored : Bytes) (x : α) :
-    decode stored (.ok x) ↔ R stored x :=
-  ⟨sound stored x, complete stored x⟩
-
-theorem ofFunction_deterministic (f : I → Except ε O) : (Run.ofFunction f).Deterministic :=
-  fun _ _ _ h h' => h.symm.trans h'
-
-theorem ofFunction_progress (f : I → Except ε O) : (Run.ofFunction f).Progress :=
-  fun input => ⟨f input, rfl⟩
-
 end Run
 
 theorem ofWhole_sound_iff {run : Checker} {e : Extension} :
