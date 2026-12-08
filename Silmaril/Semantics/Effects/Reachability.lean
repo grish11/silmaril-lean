@@ -86,12 +86,12 @@ theorem reachability_join_upper
   -- hi : Sum.inr i ∈ obs.extVals (x >>= f)
   -- Use extended_union_upper to place it in the right half
   have hup := obs.extended_union_upper x f hi
-  simp only [Set.mem_union, Set.mem_iUnion, Set.mem_image, Set.mem_setOf_eq,
+  simp only [Set.mem_union, Set.mem_iUnion, Set.mem_image, Set.mem_ofPred_eq,
              exists_prop] at hup
   rcases hup with ⟨a, ha, hb⟩ | ⟨j, hj, heq⟩
   · -- a ∈ finiteSupport x and Sum.inr i ∈ extVals(f a)
     right
-    simp only [Set.mem_iUnion, Set.mem_setOf_eq, exists_prop]
+    simp only [Set.mem_iUnion, Set.mem_ofPred_eq, exists_prop]
     exact ⟨a, ha, hb⟩
   · -- i ∈ persistentRights x
     left
@@ -112,7 +112,7 @@ theorem reachability_join_upper_implies_unrestricted
         apply Set.union_subset_union_right
         apply Set.iUnion₂_subset
         intro a _
-        exact Set.subset_iUnion _ a
+        exact Set.subset_iUnion (fun a => {i : I | Sum.inr i ∈ obs.extVals (f a)}) a
 
 /-! ## Persistence-based lower (from `persistence`) -/
 
@@ -161,7 +161,17 @@ def extendedValsObserver_toReachableEffectObserver
     ReachableEffectObserver m (Set I) where
   eff x := {i | Sum.inr i ∈ obs.extVals x}
   vals x := {a | Sum.inl a ∈ obs.extVals x}
-  reachable_join_upper x f := reachability_join_upper obs.toExtendedUnionUpperObserver x f
+  reachable_join_upper x f := by
+    -- reachability_join_upper gives ⋃ a ∈ S, f a; the field expects ⨆ (a : {a // a ∈ S}), f a.
+    -- For Set I these are equal; bridge via membership unfolding.
+    intro i hi
+    have h := reachability_join_upper obs.toExtendedUnionUpperObserver x f hi
+    simp only [Set.mem_union, Set.mem_iUnion, Set.mem_ofPred_eq, exists_prop] at h
+    simp only [Set.mem_union, Set.iSup_eq_iUnion, Set.mem_iUnion,
+               Subtype.exists, Set.mem_ofPred_eq, exists_prop]
+    rcases h with h | ⟨a, ha, hb⟩
+    · exact Or.inl h
+    · exact Or.inr ⟨a, ha, hb⟩
   reachable_meet_lower x f :=
     Set.Subset.trans Set.inter_subset_left (reachability_persistence_lower obs.toPersistenceObserver x f)
 
@@ -192,7 +202,7 @@ theorem reachability_exact_union
       ⋃ a ∈ {a | Sum.inl a ∈ obs.extVals x}, {i | Sum.inr i ∈ obs.extVals (f a)} := by
   ext i
   simp only [obs.exact_extended x f, Set.mem_union, Set.mem_iUnion, Set.mem_image,
-             Set.mem_setOf_eq, exists_prop]
+             Set.mem_ofPred_eq, exists_prop]
   constructor
   · rintro (⟨a, ha, hb⟩ | ⟨j, hj, heq⟩)
     · exact Or.inr ⟨a, ha, hb⟩

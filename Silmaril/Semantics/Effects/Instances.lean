@@ -106,7 +106,7 @@ theorem option_vals_bind_exact {α β : Type u} (x : Option α) (f : α → Opti
     optionVals (x >>= f) = ⋃ a ∈ optionVals x, optionVals (f a) := by
   cases x with
   | none =>
-    simp only [optionVals, Option.none_bind, Set.biUnion_empty]
+    simp [optionVals]
   | some a =>
     simp only [optionVals, Option.some_bind, Set.biUnion_singleton]
 
@@ -231,7 +231,7 @@ theorem except_errors_exact {ε α β : Type u} (x : Except ε α) (f : α → E
       exceptErrors x ∪ ⋃ a ∈ exceptVals x, exceptErrors (f a) := by
   cases x with
   | error e =>
-    simp only [Except.bind, exceptErrors, exceptVals, Set.biUnion_empty, Set.union_empty]
+    simp [Except.bind, exceptErrors, exceptVals]
   | ok a =>
     simp only [Except.bind, exceptErrors, exceptVals, Set.empty_union, Set.biUnion_singleton]
 
@@ -539,7 +539,7 @@ theorem iter_alwaysLoop_bind_effect {A B : Type u}
   intro ⟨b, hb⟩
   obtain ⟨c, hc, _⟩ := mem_bind_iff.mp hb
   rw [iter_alwaysLoop_empty] at hc
-  exact absurd hc (Set.not_mem_empty _)
+  exact hc.elim
 
 /-- The naturality law of Elgot monads applied to `SetM`:
   `(iter f >=> g) = iter (mapReturn f g)`

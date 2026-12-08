@@ -204,7 +204,7 @@ instance : Bind (SumSetM I) where
       (∃ a ∈ s.normals, b ∈ f a) ∨ (∃ i ∈ s.rights, b = Sum.inr i) := by
   change b ∈ (⋃ a ∈ s.normals, f a) ∪ (Sum.inr '' s.rights) ↔ _
   simp only [Set.mem_union, Set.mem_iUnion, Set.mem_image, exists_prop, normals, rights,
-             Set.mem_setOf_eq]
+             Set.mem_ofPred_eq]
   constructor
   · rintro (⟨a, ha, hb⟩ | ⟨i, hi, rfl⟩)
     · exact Or.inl ⟨a, ha, hb⟩
@@ -217,7 +217,7 @@ instance : Bind (SumSetM I) where
 theorem normals_bind {α β : Type u} (s : SumSetM I α) (f : α → SumSetM I β) :
     (s >>= f).normals = ⋃ a ∈ s.normals, (f a).normals := by
   ext b
-  simp only [normals, Set.mem_setOf_eq, mem_bind_iff', Set.mem_iUnion, exists_prop]
+  simp only [normals, Set.mem_ofPred_eq, mem_bind_iff', Set.mem_iUnion, exists_prop]
   constructor
   · rintro (⟨a, ha, hb⟩ | ⟨_, _, h⟩)
     · exact ⟨a, ha, hb⟩
@@ -229,7 +229,7 @@ theorem normals_bind {α β : Type u} (s : SumSetM I α) (f : α → SumSetM I �
 theorem rights_bind {α β : Type u} (s : SumSetM I α) (f : α → SumSetM I β) :
     (s >>= f).rights = s.rights ∪ ⋃ a ∈ s.normals, (f a).rights := by
   ext i
-  simp only [rights, Set.mem_setOf_eq, mem_bind_iff', Set.mem_union, Set.mem_iUnion, exists_prop]
+  simp only [rights, Set.mem_ofPred_eq, mem_bind_iff', Set.mem_union, Set.mem_iUnion, exists_prop]
   constructor
   · rintro (⟨a, ha, hb⟩ | ⟨j, hj, h⟩)
     · exact Or.inr ⟨a, ha, hb⟩
@@ -258,7 +258,7 @@ theorem bind_pure {α : Type u} (s : SumSetM I α) :
   change (⋃ a ∈ s.normals, ({Sum.inl a} : Set (α ⊕ I))) ∪ Sum.inr '' s.rights = s
   ext e
   simp only [Set.mem_union, Set.mem_iUnion, Set.mem_image, exists_prop,
-             Set.mem_singleton_iff, normals, rights, Set.mem_setOf_eq]
+             Set.mem_singleton_iff, normals, rights, Set.mem_ofPred_eq]
   constructor
   · rintro (⟨a, ha, rfl⟩ | ⟨i, hi, rfl⟩) <;> assumption
   · intro he
@@ -319,16 +319,16 @@ def sumSetMExtendedValsObserver (I : Type u) :
     ExtendedValsObserver (SumSetM I) I where
   extVals s := s
   extended_union_upper x f b hb := by
-    simp only [Set.mem_setOf_eq] at hb ⊢
+    simp only [Set.mem_ofPred_eq] at hb ⊢
     rw [SumSetM.mem_bind_iff'] at hb
     simp only [Set.mem_union, Set.mem_iUnion, exists_prop, Set.mem_image,
-               SumSetM.normals, SumSetM.rights, Set.mem_setOf_eq]
+               SumSetM.normals, SumSetM.rights, Set.mem_ofPred_eq]
     rcases hb with ⟨a, ha, hba⟩ | ⟨i, hi, rfl⟩
     · exact Or.inl ⟨a, ha, hba⟩
     · exact Or.inr ⟨i, hi, rfl⟩
   persistence x f i hi := by
     rw [SumSetM.mem_bind_iff']
-    simp only [SumSetM.normals, SumSetM.rights, Set.mem_setOf_eq]
+    simp only [SumSetM.normals, SumSetM.rights, Set.mem_ofPred_eq]
     exact Or.inr ⟨i, hi, rfl⟩
 
 /-- The finite support of `s` equals `s.normals`. -/
@@ -351,7 +351,7 @@ theorem sumSetM_no_normals_upper {I α β : Type u}
   intro b hb
   rw [SumSetM.mem_bind_iff'] at hb
   rcases hb with ⟨a, ha, _⟩ | ⟨i, hi, rfl⟩
-  · exact absurd ha (by rw [h]; exact Set.not_mem_empty _)
+  · rw [h] at ha; exact ha.elim
   · exact ⟨i, hi, rfl⟩
 
 open SumSetM in
@@ -366,7 +366,7 @@ def sumSetMExtendedInterLowerObserver (I : Type u) :
   extVals s := s
   extended_inter_lower x f ⟨a₀, ha₀⟩ b hb := by
     rw [SumSetM.mem_bind_iff']
-    simp only [SumSetM.normals, SumSetM.rights, Set.mem_setOf_eq]
+    simp only [SumSetM.normals, SumSetM.rights, Set.mem_ofPred_eq]
     rcases Set.mem_union.mp hb with hb | hb
     · -- b ∈ ⋂ a ∈ {a | Sum.inl a ∈ x}, extVals(f a): pick a₀
       exact Or.inl ⟨a₀, ha₀, Set.biInter_subset_of_mem ha₀ hb⟩
