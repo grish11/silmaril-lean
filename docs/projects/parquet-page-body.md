@@ -154,3 +154,22 @@ states the page-body relation for any collection of abstract extensions
   `Lz4Hadoop.decode` with exact-size checks. Other ids use `Payload.decode`
   (`dispatch_other`). `dispatch_sound` shows every success is a slice of
   `table` at the declared sizes. Completeness is not part of `Checked`.
+
+### Checked page bodies
+
+[`Collection/Body`](../../Silmaril/Formats/Parquet/PageBody/Collection/Body/Defs.lean)
+lifts any checked slice decoder `C : Checked t ε` to a whole page body,
+`bodyWith C limits codecId sizes version stored`.
+
+- **V1.** One slice under `codecId` at the declared sizes.
+- **V2.** It checks that the level prefix fits both sizes and that the stored
+  length is exact. The prefix stays raw. The suffix is one slice under
+  `v2Codec codecId isCompressed` at the reduced sizes.
+- **Soundness.** `bodyWith_sound`: every success satisfies `HoldsWith t`.
+  Completeness is not claimed.
+- **Scope.** Level decoding and masks stay with the profile readers, which are
+  unchanged.
+- **Examples.** `Body/Examples` checks in the kernel a GZIP V2 page body (the
+  GNU `hello` member behind a raw level prefix) and its `is_compressed = false`
+  variant through the default `payload`, both carried to `Holds`, and rejects a
+  wrong stored length.
