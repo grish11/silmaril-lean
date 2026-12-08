@@ -20,6 +20,14 @@ Five verified properties of `UBBeh.forget`:
    — **Functoriality**: the forgetful map is a Mathlib `CategoryTheory.Functor`
    between the preorder categories
    `(Set (UBRun Event), ⊆) ⥤ (Set (Continuation Event), ⊆)`.
+
+## Memory API: concrete Kleisli no-UB WP
+
+`ubReadByte_WP_noUB` and `ubReadByte_toContinuations_of_defined` connect the
+abstract `WP_noUB` predicate to the concrete `Machine.Memory` reader:
+- The WP for no-UB of `ubReadByte m` at address `addr` is exactly
+  `Memory.locationDefined m addr` (address in domain).
+- When UB-free, erasure is exact: `{.finite [b]}` for the unique byte.
 -/
 
 @[expose] public section
@@ -145,5 +153,48 @@ theorem UBForgetFunctor_map_comp
     (UBForgetFunctor (Event := Event)).map (f ≫ g) =
     UBForgetFunctor.map f ≫ UBForgetFunctor.map g :=
   UBForgetFunctor.map_comp f g
+
+/-! ## Concrete Kleisli no-UB WP: memory read -/
+
+/-- **`terminalPrefix` for `ubReadByte`.**  The terminal prefix of `ubReadByte`
+is `none` iff the address is undefined (UB), and `some [b]` iff the address
+holds byte `b`. -/
+theorem ubReadByte_terminalPrefix (m : Machine.Memory) (addr : Nat) :
+    (ubReadByte m addr).terminalPrefix =
+      (m.readByte? addr).map (fun b => [b]) := by
+  cases h : m.readByte? addr with
+  | none   => simp [ubReadByte, h, UBRun.terminalPrefix]
+  | some b => simp [ubReadByte, h, UBRun.terminalPrefix]
+
+/-- **No-UB WP for `ubReadByte` (trace-specific Kleisli form).**
+The weakest precondition for UB-absence of the memory read Kleisli step is
+exactly `Memory.locationDefined`: the address must be in the memory's domain.
+
+This is a *safety* characterization, not a termination guarantee: it says
+only that the read cannot hit UB, not that it returns a particular value. -/
+theorem ubReadByte_WP_noUB (m : Machine.Memory) (addr : Nat) :
+    WP_noUB (ubReadByte m) addr ↔ Memory.locationDefined m addr := by
+  simp only [WP_noUB, NoUB, UBRun.instRecognizesUB, RecognizesUB.IsUB,
+    ubReadByte, Memory.locationDefined]
+  cases m.readByte? addr with
+  | none   => simp [UBRun.isUB]
+  | some _ => simp [UBRun.isUB]
+
+/-- **Erasure exact for a defined read.**  When the address is defined and
+`readByte? addr = some b`, the forgetful map of `ubReadByte` returns the
+exact singleton `{.finite [b]}` — no spurious continuations are introduced.
+
+This is the trace-specific instance of the erasure-identity property for
+the concrete `Machine.Memory` Kleisli step. -/
+theorem ubReadByte_toContinuations_of_defined (m : Machine.Memory) (addr : Nat)
+    (hdef : Memory.locationDefined m addr) :
+    ∃ b : UInt8, m.readByte? addr = some b ∧
+    (ubReadByte m addr).toContinuations = {.finite [b]} := by
+  cases hb : m.readByte? addr with
+  | none =>
+    -- Contradicts hdef: locationDefined requires isSome = true
+    simp [Memory.locationDefined, hb] at hdef
+  | some b =>
+    exact ⟨b, hb, by simp [ubReadByte, hb, UBRun.toContinuations]⟩
 
 end Silmaril.Machine.UBTrace
