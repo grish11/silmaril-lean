@@ -12,9 +12,9 @@ byte length for `Bytes`. Mathlib-free.
 divide-by-zero convention.
 
 **Bounds** are stated by cross-multiplication, `stored.length * q ≤ p * measure x`
-for the rational threshold `p / q` with `0 < q`, so they need no division. The
-guard `0 < q` is part of every bound. For `q = 0` the inequality alone would
-hold vacuously. At measure zero such a bound
+for the rational threshold `p / q`, so they need no division. The guard
+`0 < q` is part of `Within`, the bound on one encoding. For `q = 0` the
+inequality alone would hold for any encoding. At measure zero such a bound
 forces `stored.length * q = 0`: an explicit reading, not a hidden convention.
 Scopes that should exclude zero-measure plaintexts say so.
 
@@ -25,6 +25,13 @@ forms, each with its own ratio. Two different quantifications are kept apart:
   the bound;
 - `SomeWithin`: every scoped plaintext has at least one encoding within the
   bound.
+
+The guard sits inside the quantifiers. `SomeWithin` at `q = 0` fails as soon
+as the scope is nonempty. `AllWithin` quantifies over successful encodings,
+so when there are none in scope it holds **vacuously**, at any threshold
+including `q = 0` (`Thms.allWithin_vacuous`). It does not certify that
+`p / q` is a valid threshold. Callers that need that state `0 < q`
+separately.
 
 A ratio *distribution* needs more than a relation: a specified encoder or
 choice of encoding, a law on plaintexts, and a treatment of failure and zero
@@ -58,7 +65,8 @@ cross-multiplied inequality. Without `0 < q`, `q = 0` would make every encoding
 def Within (measure : α → Nat) (p q : Nat) (stored : Bytes) (x : α) : Prop :=
   0 < q ∧ stored.length * q ≤ p * measure x
 
-/-- Every successful encoding of every scoped plaintext is within `p / q`. -/
+/-- Every successful encoding of every scoped plaintext is within `p / q`. Vacuous,
+at any `q` including `0`, when no scoped plaintext has an encoding. -/
 def AllWithin (R : Rel α) (measure : α → Nat) (scope : α → Prop) (p q : Nat) : Prop :=
   ∀ stored x, scope x → R stored x → Within measure p q stored x
 

@@ -81,4 +81,14 @@ theorem q_zero_regression :
       ¬ Within (fun _ : Bytes => 1) 1 0 (List.replicate 100 0) [] := by
   exact ⟨Nat.zero_le _, q_zero_not_within _ _ _ _⟩
 
+theorem allWithin_vacuous {R : Rel α} {measure : α → Nat} {scope : α → Prop}
+    (none : ∀ stored x, scope x → ¬ R stored x) (p q : Nat) : AllWithin R measure scope p q :=
+  fun stored x hx h => absurd h (none stored x hx)
+
+theorem someWithin_q_zero {R : Rel α} {measure : α → Nat} {scope : α → Prop} {x : α} (hx : scope x) (p : Nat) :
+    ¬ SomeWithin R measure scope p 0 := by
+  intro h
+  obtain ⟨_, _, w⟩ := h x hx
+  exact Nat.lt_irrefl 0 w.1
+
 end Silmaril.Proofs.Formats.Compression.Lossless.Analysis.Ratio
