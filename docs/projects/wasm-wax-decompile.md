@@ -493,9 +493,22 @@ to `memPlainMod mt`. `render_parse_compile_memPlain` composes render, `parseStri
 `compileCore`. There is no fuel premise, and no instruction dispatcher is involved. The tests
 evaluate that production rejects invalid limits; that converse is not proved.
 
-Still open:
-- the decompile equation, which runs input validation;
-- the composed `pipeline`/`BytesClosed` theorem and the byte round trip.
+**Round trip (`Param/MemPlainRoundTrip`).** Under `mt.Valid`:
+- production `Validation.validate?` accepts `memPlainMod mt` (`validate_memPlain`);
+- production `Convert.decompile` returns exactly `[memPlainTarget mt]` (`decompile_memPlain`);
+- production `RoundTrip.pipeline` returns `memPlainMod mt` (`pipeline_memPlain`), so every
+  decoder-accepted encoding closes (`bytesClosed_memPlain`).
+
+There is no fuel premise. The tests evaluate that decompile rejects invalid limits; that converse is
+not proved.
+
+Still open (byte side):
+- production `encodeModule?` succeeds on `memPlainMod mt` (LEB128 facts on the limits and the
+  section length);
+- a decoder-accepted byte string for `memPlainMod mt`. `BytesClosed` is proved, but no such
+  string is exhibited to instantiate it, so the positive encode → decode → pipeline → encode round
+  trip is not yet stated. `BytesClosed`'s encoder agreement holds even when the encoder fails: both
+  sides are then the same error.
 
 ### Evidence
 
