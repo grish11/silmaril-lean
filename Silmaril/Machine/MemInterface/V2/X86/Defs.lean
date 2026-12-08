@@ -6,9 +6,14 @@ public import Silmaril.X86.Atomic9.Defs
 /-!
 # x86-64 instance of the V2 memory interface
 
-This file instantiates the Sail V2 memory interface for x86-64, following
-the tiny-x86 Sail model (rems-project/sail-tiny-x86, commit 229bd84...,
-interface.sail).
+This file instantiates the Sail V2 memory interface for x86-64, using types
+drawn from the tiny-x86 Sail model (rems-project/sail-tiny-x86, commit
+229bd84..., interface.sail).  The categorical morphism structure is our own.
+
+Note: `n` (byte count) and `nt` (capability-tag count) are per-command
+indices, not part of `Config`.  The x86 config fixes `addrSize`, `addrSpace`,
+`memAcc`, `abort`, and `barrier`, but does not constrain `nt` at the type
+level.  Non-CHERI x86 callers would conventionally set `nt = 0` per command.
 
 ## Access descriptor
 

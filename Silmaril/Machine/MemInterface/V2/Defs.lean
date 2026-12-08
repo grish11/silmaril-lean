@@ -39,13 +39,17 @@ and nt capability tags returned.
 ## Deliberate omissions
 
 Compared with the full Sail V2 source, the following are omitted:
-- **`sail_mem_address_announce`**: an Isla-specific annotation for concurrency
-  tools; it has unit semantics in every implementation.
+- **`sail_mem_address_announce`**: a Sail function that Isla hooks for address
+  tracking; its default body in the reference model is a no-op, but it is not
+  guaranteed to be unit-effect in all implementations.  Omitted here because it
+  carries no abstract-interface obligation.
 - **`__monomorphize_reads/writes`**: Isla-specific registers; not part of the
   abstract interface.
-- **CHERI flag and `cap_size_log`**: these are present in the type parameters
-  (`nt` counts capability tags), but no CHERI-specific elaboration is added.
-  Setting `nt = 0` recovers the non-CHERI case; the x86 instance uses `nt = 0`.
+- **CHERI flag and `cap_size_log`**: CHERI tag counts are present in the type
+  parameters (`nt` counts capability tags per access), but no CHERI-specific
+  elaboration is added.  `n` and `nt` are **per-command indices**, not part of
+  `Config`; the x86 config does not restrict `nt` at the type level.  Callers
+  not modelling CHERI would conventionally set `nt = 0` per command.
 - **Access-kind classifier methods** (`mem_acc_is_explicit`, etc.): these are
   part of the **implementation** of a particular V2 outcome instance, not the
   abstract interface.  They appear in the x86 instance (`V2/X86/Defs.lean`).

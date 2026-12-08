@@ -5,17 +5,20 @@ public import Mathlib.CategoryTheory.Functor.Basic
 public import Mathlib.CategoryTheory.Functor.FullyFaithful
 
 /-!
-# Generic Sail-style dependent interface category
+# Generic dependent interface category
 
 A **dependent interface** `Interface` packages a type of commands and a reply
-type for each command, following the Sail `outcome` / effect pattern used in
-the concurrency interface (rems-project/sail e9e7eb3...,
-lib/concurrency_interface/read_write_v2.sail).
+type for each command.  The command/reply decomposition is structurally analogous
+to the `outcome` / continuation style of Sail's concurrency interface
+(rems-project/sail e9e7eb3..., lib/concurrency_interface/read_write_v2.sail),
+where each operation returns a typed result to the caller.
 
 A morphism `A ⟶ B` sends commands forward (`cmdMap : A.Cmd → B.Cmd`) and
 adapts replies contravariantly (`replyMap : ∀ c, B.Reply (cmdMap c) → A.Reply c`).
-Intuitively: a "simulation" enacts every A-command as a B-command and converts
-the B-reply back into the A-expected reply.  This is the standard arena / lens
+This categorical structure — identity, composition, and the functor laws — is our
+own construction; it is not part of the Sail source.  Intuitively a morphism
+"simulates" A through B: each A-command is enacted as a B-command and the
+B-reply is converted back to what A expects.  This is the standard arena / lens
 structure at the simple (non-dependent) level.
 
 This file defines:
@@ -45,8 +48,8 @@ namespace Interface
 contravariant reply adapter: every A-command is enacted as a B-command, and the
 B-reply is converted back to what A expects.
 
-This matches Sail's outcome morphism: `cmdMap` picks the B-outcome for each
-A-outcome, and `replyMap` translates the B-result back. -/
+This is our categorical construction: `cmdMap` picks the B-command for each
+A-command, and `replyMap` translates the B-result back to the A-caller. -/
 structure Hom (A B : Interface) : Type where
   /-- Forward map on commands: each A-command maps to a B-command. -/
   cmdMap   : A.Cmd → B.Cmd
