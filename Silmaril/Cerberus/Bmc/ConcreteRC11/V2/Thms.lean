@@ -93,11 +93,13 @@ theorem mk?_eq_some_of_ordinary {isOrdinary : Cmd cfg → Bool}
 theorem mk?_successReply_preserved {isOrdinary : Cmd cfg → Bool}
     (cmd : Cmd cfg) (sr : SuccessReply cfg cmd)
     (order : Order) (fenceProj : cfg.barrier → Order)
-    (h : isOrdinary cmd = true) :
-    ∃ oc : OrdinaryCompletion cfg isOrdinary,
-        OrdinaryCompletion.mk? isOrdinary cmd sr order fenceProj = some oc ∧
-        oc.successReply = sr :=
-  ⟨_, mk?_eq_some_of_ordinary isOrdinary cmd sr order fenceProj h, rfl⟩
+    (h : isOrdinary cmd = true)
+    (oc : OrdinaryCompletion cfg isOrdinary)
+    (hoc : OrdinaryCompletion.mk? isOrdinary cmd sr order fenceProj = some oc) :
+    oc.successReply = sr := by
+  have heq : oc = ⟨cmd, sr, h, order, fenceProj⟩ :=
+    Option.some.inj (hoc.symm.trans (mk?_eq_some_of_ordinary isOrdinary cmd sr order fenceProj h))
+  subst heq; rfl
 
 /-! ### Concrete gate test -/
 
