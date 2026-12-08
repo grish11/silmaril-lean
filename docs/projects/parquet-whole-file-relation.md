@@ -36,10 +36,32 @@ with [`CheckReversed.py`](../../scripts/parquet-int32-byte-array-group/CheckReve
 The normative clause inventory for extending this profile is tracked in
 [`parquet-normative-coverage-inventory.md`](parquet-normative-coverage-inventory.md).
 
+## Kernel-checked fixture
+
+[`WholeFile.MixedV1`](../../Silmaril/Formats/Parquet/WholeFile/MixedV1/Thms.lean)
+proves `valid bytes table` for the exact checked-in
+`data/parquet-mixed-row-window/mixed-v1.parquet` (1796 bytes, one row group).
+`table` is `observation number text [rows]`, with the ordered optional
+`number` INT32 and `text` BYTE_ARRAY leaves and all twelve rows written out.
+`table_kinds` and `table_cells` restate the ordered schema and every cell.
+These are the same values the executable PyArrow-agreement control checks.
+The theorem is a kernel proof, not a `#guard`. It adds no axiom or oracle and
+does not widen the fixed two-leaf ordered PLAIN profile.
+
+The kernel cannot reduce `String.hash`, so it cannot evaluate the footer schema
+check's sibling-name `Std.HashSet`. The
+[proof](../../Silmaril/Proofs/Formats/Parquet/WholeFile/MixedV1.lean) proves
+`Footer.schemaLeavesWith` equal, for all inputs, to a list-based reference. It
+rewrites only that function and then runs the unmodified ordered reader on the
+bytes with `decide +kernel`. That rewrite happens with the source abstracted,
+so the kernel reduces the concrete bytes only once. The module takes about
+2.5 minutes of kernel time.
+
 Scoped build:
 
 ```sh
 lake build --wfail \
   +Silmaril.Formats.Parquet.WholeFile.Thms \
-  +Silmaril.Formats.Parquet.WholeFile.Tests
+  +Silmaril.Formats.Parquet.WholeFile.Tests \
+  +Silmaril.Formats.Parquet.WholeFile.MixedV1.Thms
 ```
