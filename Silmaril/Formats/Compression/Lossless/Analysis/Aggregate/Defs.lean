@@ -17,8 +17,10 @@ The pointwise ratio law is `Law`/`ratioLaw`.
 - **Coverage** is required only on positive-weight entries (`Covers`).
   Zero-weight points never matter (`Thms.within_filter`).
 - **Bounds** are cross-multiplied, `q · Σ w · |enc x| < p · Σ w · size x` for
-  the strict bound `p / q`. A positive denominator `0 < Σ w · size x` is part of
-  the statement. There is no division and no zero convention.
+  the strict bound under the rational threshold `p / q`. Both `0 < q` and a
+  positive denominator `0 < Σ w · size x` are part of the statement. There is no
+  division and no zero convention. Without `0 < q`, `q = 0` would make the strict
+  bound hold for any encoded size (`Thms.q_zero_not_below`).
 - **Naturality.** Weighted sums along a pushforward `law.map f` are the
   weighted sums of the restricted (pulled-back) encoder and measure. So a
   measure-preserving embedding (`size' ∘ f = size`, `enc' ∘ f = enc`) neither
@@ -53,13 +55,14 @@ def weightedEncoded (enc : α → Option Bytes) (law : Law α) : Nat :=
 /-- Weighted plaintext size `Σ w · size x`. -/
 def weightedSize (size : α → Nat) (law : Law α) : Nat := (List.map (fun p => p.2 * size p.1) law).sum
 
-/-- Aggregate bound `≤ p / q`: coverage, a positive denominator, and the cross-multiplied inequality. -/
+/-- Aggregate bound `≤ p / q` for a rational threshold (`0 < q`): coverage, a
+positive denominator, and the cross-multiplied inequality. -/
 def AggregateWithin (enc : α → Option Bytes) (size : α → Nat) (law : Law α) (p q : Nat) : Prop :=
-  Covers enc law ∧ 0 < weightedSize size law ∧ q * weightedEncoded enc law ≤ p * weightedSize size law
+  Covers enc law ∧ 0 < q ∧ 0 < weightedSize size law ∧ q * weightedEncoded enc law ≤ p * weightedSize size law
 
-/-- Strict aggregate bound `< p / q`. -/
+/-- Strict aggregate bound `< p / q` for a rational threshold (`0 < q`). -/
 def AggregateBelow (enc : α → Option Bytes) (size : α → Nat) (law : Law α) (p q : Nat) : Prop :=
-  Covers enc law ∧ 0 < weightedSize size law ∧ q * weightedEncoded enc law < p * weightedSize size law
+  Covers enc law ∧ 0 < q ∧ 0 < weightedSize size law ∧ q * weightedEncoded enc law < p * weightedSize size law
 
 /-- The aggregate ratio as a rational: `none` without coverage or with a zero denominator. -/
 def aggregateRatio (enc : α → Option Bytes) (size : α → Nat) (law : Law α) : Option Rat :=

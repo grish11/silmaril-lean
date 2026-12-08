@@ -3,7 +3,8 @@ module
 public import Silmaril.Formats.Compression.Lossless.Analysis.Ratio.Defs
 import Silmaril.Proofs.Formats.Compression.Lossless.Analysis.Ratio
 
-/-! Ratio laws. `ratio` is undefined exactly at measure zero. A bound on every
+/-! Ratio laws. Bounds carry the guard `0 < q`; under it and a positive measure
+they are exactly the rational comparison `ratio ≤ p / q` (`within_iff_rat`). `ratio` is undefined exactly at measure zero. A bound on every
 encoding gives some bounded encoding wherever the relation covers. The
 converse fails, even for lawful codes: a plaintext can have one short and one
 long encoding. Mathlib-free. -/
@@ -48,5 +49,21 @@ theorem someWithin_not_allWithin :
     ∃ R : Rel Bytes, R.Lawful ∧ SomeWithin R List.length (· = [0]) 1 1 ∧
       ¬ AllWithin R List.length (· = [0]) 1 1 :=
   ⟨_, Proofs.Formats.Compression.Lossless.Analysis.Ratio.someWithin_not_allWithin⟩
+
+/-- Under the guards, `Within` is the rational comparison of the ratio with `p / q`. -/
+theorem within_iff_rat {measure : α → Nat} {p q : Nat} {stored : Bytes} {x : α} (hq : 0 < q)
+    (hm : 0 < measure x) :
+    Within measure p q stored x ↔ (stored.length : Rat) / measure x ≤ (p : Rat) / q := by
+  apply Proofs.Formats.Compression.Lossless.Analysis.Ratio.within_iff_rat <;> assumption
+
+/-- A zero denominator `q` never gives a bound. -/
+theorem q_zero_not_within (measure : α → Nat) (p : Nat) (stored : Bytes) (x : α) : ¬ Within measure p 0 stored x := by
+  apply Proofs.Formats.Compression.Lossless.Analysis.Ratio.q_zero_not_within
+
+/-- Regression: with `q = 0`, the bare inequality would accept a 100-byte encoding of a size-1 plaintext. -/
+theorem within_q_zero_regression :
+    (List.replicate 100 (0 : UInt8)).length * 0 ≤ 1 * (fun _ : Bytes => 1) [] ∧
+      ¬ Within (fun _ : Bytes => 1) 1 0 (List.replicate 100 0) [] := by
+  apply Proofs.Formats.Compression.Lossless.Analysis.Ratio.q_zero_regression
 
 end Silmaril.Formats.Compression.Lossless.Analysis
