@@ -69,10 +69,11 @@ def fenceHom {K K' : FenceKindCat}
     | .read  n nt req        => .read  n nt req
     | .write n nt req d t    => .write n nt req d t
     | .barrier k             => .barrier (ρ.fn k)
-  replyMap cmd r := match cmd with
-    | .read  _ _ _     => r
-    | .write _ _ _ _ _ => r
-    | .barrier _       => r
+  -- Reply types never mention the barrier type parameter: `Except abort (ReadResult n nt)` for
+  -- reads/writes and `Unit` for barriers.  So the reply adapter is the identity on every arm,
+  -- and we write it as `fun _ r => r` directly rather than a match.  This makes the functor
+  -- law obligations `map_id` / `map_comp` checkable by explicit `funext` + `cases` below.
+  replyMap _ r := r
 
 /-! ## The fence functor -/
 
@@ -87,20 +88,22 @@ def fenceFunctor (base : BaseConfig) : FenceKindCat ⥤ Interface where
   map {K K'} ρ := fenceHom base ρ
   map_id := by
     intro K
-    obtain ⟨fcmd, frep⟩ := fenceHom base (𝟙 K)
-    obtain ⟨gcmd, grep⟩ := 𝟙 (V2.interface (base.withBarrier K))
-    have hcmd : fcmd = gcmd := funext fun cmd => by cases cmd <;> rfl
-    subst hcmd
-    exact congrArg (Interface.Hom.mk gcmd)
-      (funext fun c => funext fun r => by cases c <;> rfl)
+    -- Destructure both sides; replyMap = fun _ r => r on both, so we only need cmdMap =.
+    obtain ⟨fcmd, _⟩ := fenceHom base (𝟙 K)
+    obtain ⟨gcmd, _⟩ := 𝟙 (V2.interface (base.withBarrier K))
+    suffices h : fcmd = gcmd by subst h; rfl
+    funext cmd
+    -- @[reducible] V2.interface exposes V2.Cmd constructors for `cases`.
+    cases cmd <;> simp [fenceHom, Interface.instCategory,
+                        FenceKindCat.instCategory, FenceKindCat.Hom.fn]
   map_comp := by
     intro K K' K'' f g
-    obtain ⟨fcmd, frep⟩ := fenceHom base (f ≫ g)
-    obtain ⟨gcmd, grep⟩ := fenceHom base f ≫ fenceHom base g
-    have hcmd : fcmd = gcmd := funext fun cmd => by cases cmd <;> rfl
-    subst hcmd
-    exact congrArg (Interface.Hom.mk gcmd)
-      (funext fun c => funext fun r => by cases c <;> rfl)
+    obtain ⟨fcmd, _⟩ := fenceHom base (f ≫ g)
+    obtain ⟨gcmd, _⟩ := fenceHom base f ≫ fenceHom base g
+    suffices h : fcmd = gcmd by subst h; rfl
+    funext cmd
+    cases cmd <;> simp [fenceHom, Interface.instCategory,
+                        FenceKindCat.instCategory, FenceKindCat.Hom.fn, Function.comp]
 
 /-! ## Fence-image restricted subcategory -/
 
