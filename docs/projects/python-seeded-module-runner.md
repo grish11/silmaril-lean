@@ -1169,5 +1169,16 @@ supplemental replay uses `Seeded.stockSliceSeed` for the exact stock
 `slice` class; this adds only a builtin fallback and does not model
 construction. The fixed seeds do not opt into it. An invocation can
 still reach a boundary of that callable's checked operand profile.
+
+The supplemental replay supplies a module namespace and a separate captured
+frame-builtins dictionary. For a checked prepared class statement, the
+header and prepared class body retain their module lookup. The actual
+`__prepare__`, `__new__`, and `__init__` invocations use live module globals
+and the captured dictionary, not the module's stock builtin projection.
+A hook lookup fault retains prior effects and prevents later phases and
+class publication. For example, on `testclasses3.py` the reached `__new__`
+writes `b = 2` to the prepared namespace and then misses `type` in its
+captured frame. The earlier module-level `class M2(type)` is unaffected.
+
 The command reports checked execution of the pinned sources. The separate
 CPython differential scripts report parity for their targeted cases.

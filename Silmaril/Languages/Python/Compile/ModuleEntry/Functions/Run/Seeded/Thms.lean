@@ -25,6 +25,15 @@ open Core.Closure (Function Heap)
 open Core.Module (ListHeap ListObject)
 open Core.Closure.Executor (Fault labelledIn)
 
+/-- Without a captured dictionary the prepared statement uses exactly the
+existing module-and-hook runner. -/
+theorem runPreparedClass_uncaptured (space : Namespace) (context : CallContext)
+    (plan : Core.Closure.Executor.ClassStatement.Plan) (uncaptured : context.frameBuiltins = none) :
+    runPreparedClass space context plan = Core.Closure.Executor.ClassStatement.run context.table
+      (callbackSession space context.heap).globals (classStatementBuilder space context) plan
+      Core.Closure.Executor.ClassStatement.hookFuel context.heap := by
+  simp only [runPreparedClass, uncaptured]
+
 /-- A stopped getter retains the reached heap and only argument receipts. -/
 theorem classMethodChain_bindingFailure (space : Namespace) (context : CallContext)
     (read : Attribute) (arguments : List Argument) (failure : ModuleFailure) (calls : List CallEvent) (heap : Heap)
