@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.Catch.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Catch.RecursiveCall.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.CallableRender.Defs
 public import Silmaril.Languages.Starlark.Functions.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
@@ -94,7 +95,7 @@ abbrev CallsNullary (program : Program) (available : List DeclarationId) (calls 
 inductive InvokesWith (program : Program) (available : List DeclarationId) (calls : ClosureRuns available)
     (state : State) (id : Lists.Builtin) (actual : Actual) : Outcome Lists.Value → Prop where
   | catchCall {out : Outcome Lists.Value} : id = .host .catchError →
-      Builtins.Catch.Runs (CallsNullary program available calls) actual state out →
+      Builtins.Catch.RunsWith (Builtins.Catch.linkedErrorBytes? program) (CallsNullary program available calls) actual state out →
       InvokesWith program available calls state id actual out
   | primitive {out : Outcome Lists.Value} : id ≠ .host .catchError → Builtins.keyedSortArgs id actual = none →
       Builtins.keyedExtremumArgs id actual = none →

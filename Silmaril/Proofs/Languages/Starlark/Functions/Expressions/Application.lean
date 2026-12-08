@@ -146,7 +146,7 @@ theorem builtin_eq {program : Program} {available : List DeclarationId}
   cases ran with
   | catchCall idEq h =>
     subst id
-    exact Builtins.Catch.run_eq_of_runs (callback := denoteNullary program available bodyMeaning)
+    exact Builtins.Catch.runWith_eq_of_runsWith (callback := denoteNullary program available bodyMeaning)
       (fun _ _ _ ran => nullary_sound closureEq ran) h
   | primitive notCatch sort extremum h =>
     simp only [denoteBuiltinWith, ite_eq_right notCatch, sort, extremum, primitive_eq h]
@@ -171,7 +171,7 @@ theorem builtin_denote {program : Program} {available : List DeclarationId}
   unfold denoteBuiltinWith
   split
   · rename_i idEq
-    exact .catchCall idEq (Builtins.Catch.runs_of_run (fun _ _ => nullary_complete closureComplete) args s)
+    exact .catchCall idEq (Builtins.Catch.runsWith_of_runWith (fun _ _ => nullary_complete closureComplete) args s)
   rename_i notCatch
   cases h : Builtins.keyedSortArgs id args with
   | none =>

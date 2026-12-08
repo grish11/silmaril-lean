@@ -71,6 +71,11 @@ structure Declaration where
   /-- This declaration came from source `lambda` syntax, not an unnamed IR declaration. -/
   lambdaSource : Bool := false
 
+/-- Pinned Go names source lambdas `lambda`; an unnamed IR declaration is not
+necessarily a source lambda. This name is independent of call and alias sites. -/
+def Declaration.callableSourceName (declaration : Declaration) : Option String :=
+  if declaration.lambdaSource then some "lambda" else declaration.sourceName
+
 /-- Give reached duplicate and missing-parameter faults the declaration's name.
 Generic binders, unnamed declarations and other errors keep their tags. -/
 def Declaration.bindingError (declaration : Declaration) : Error → Error

@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Key.Defs
-public import Silmaril.Languages.Starlark.Functions.Builtins.Catch.Observation.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Catch.RecursiveCall.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.CallableRender.Defs
 
 @[expose] public section
@@ -45,7 +45,8 @@ def denoteNullary (program : Program) (available : List DeclarationId)
 
 def denoteBuiltinWith (program : Program) (available : List DeclarationId)
     (bodyMeaning : ClosureMeaning available) (id : Lists.Builtin) (actual : Actual) : Meaning Lists.Value :=
-  if id = .host .catchError then Builtins.Catch.run (denoteNullary program available bodyMeaning) actual else
+  if id = .host .catchError then
+    Builtins.Catch.runWith (Builtins.Catch.linkedErrorBytes? program) (denoteNullary program available bodyMeaning) actual else
   match Builtins.keyedSortArgs id actual with
   | none =>
     match Builtins.keyedExtremumArgs id actual with

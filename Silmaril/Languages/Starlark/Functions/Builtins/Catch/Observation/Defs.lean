@@ -100,20 +100,25 @@ def errorBytes? : Error → Option (Array UInt8)
 
 /-- Do not catch implementation faults or fabricate their text. For a real
 message, report its original bytes, not a traceback or string representation. -/
-def finish : Outcome Lists.Value → Outcome Lists.Value
+def finishWith (observe : Error → Option (Array UInt8)) : Outcome Lists.Value → Outcome Lists.Value
   | .ok _ state => .ok (.scalar .none) state
   | .error err state =>
-    match errorBytes? err with
+    match observe err with
     | none => .error err state
     | some bytes =>
       if bytes.size ≤ sequenceSizeLimit then .ok (Lists.Value.ofStringBytes bytes) state
       else .error (.sequenceSizeLimit bytes.size) state
 
+abbrev finish := finishWith errorBytes?
+
 /-- A validated zero-argument call runs on the same reached state. The call
 boundary retires its guards and retains the heap and report observation. -/
-def run (callback : Lists.Value → Meaning Lists.Value) (actual : Actual) : Meaning Lists.Value := fun state =>
+def runWith (observe : State → Error → Option (Array UInt8))
+    (callback : Lists.Value → Meaning Lists.Value) (actual : Actual) : Meaning Lists.Value := fun state =>
   match unpack actual with
   | .error err => .error err state
-  | .ok fn => finish (restoreIterators state.iterators (callback fn state))
+  | .ok fn => finishWith (observe state) (restoreIterators state.iterators (callback fn state))
+
+abbrev run := runWith (fun _ => errorBytes?)
 
 end Silmaril.Languages.Starlark.Functions.Builtins.Catch
