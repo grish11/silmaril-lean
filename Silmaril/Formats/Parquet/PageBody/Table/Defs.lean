@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.PageBody.Defs
-public import Silmaril.Formats.Compression.CodecTable.Defs
+public import Silmaril.Formats.Compression.Lossless.Defs
 
 /-! Parquet codec ids as a finite codec table.
 
@@ -30,7 +30,7 @@ namespace Silmaril.Formats.Parquet.PageBody
 open Silmaril.Formats.Compression
 
 /-- The specified codecs' extensions, by Thrift codec id. -/
-def binding (id : Int) : Option CodecTable.Extension :=
+def binding (id : Int) : Option Lossless.Extension :=
   match Payload.Codec.ofId id with
   | some .uncompressed => some (Expands .uncompressed)
   | some .snappy => some (Expands .snappy)
@@ -41,7 +41,7 @@ def binding (id : Int) : Option CodecTable.Extension :=
   | _ => none
 
 /-- All Parquet codecs with an independent page-body specification. -/
-def table : CodecTable.Table Int where
+def table : Lossless.Table Int where
   bindings := binding
   support := [0, 1, 2, 5, 6, 7]
   supported id h := by
@@ -50,7 +50,7 @@ def table : CodecTable.Table Int where
       rename_i found <;> unfold Payload.Codec.ofId at found <;> split at found <;> simp_all
 
 /-- The scoped table: GZIP (2) and ZSTD (6) only. -/
-def gzipZstd : CodecTable.Table Int where
+def gzipZstd : Lossless.Table Int where
   bindings id :=
     if id = Payload.Codec.gzip.id then some (Expands .gzip)
     else if id = Payload.Codec.zstd.id then some (Expands .zstd)

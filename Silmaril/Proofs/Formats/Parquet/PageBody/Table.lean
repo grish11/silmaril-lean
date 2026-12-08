@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.PageBody.Table.Defs
-import Silmaril.Formats.Compression.CodecTable.Thms
+import Silmaril.Formats.Compression.Lossless.Thms
 import Silmaril.Formats.Compression.ContainerSpec.Thms
 import Silmaril.Formats.Compression.Gzip.Thms
 
@@ -15,7 +15,7 @@ open Silmaril.Formats.Parquet.PageBody
 
 theorem gzipZstd_le : gzipZstd.le table := by
   intro id e found
-  simp only [CodecTable.Table.lookup, gzipZstd] at found
+  simp only [Lossless.Table.lookup, gzipZstd] at found
   split at found
   · rename_i two
     subst two
@@ -31,7 +31,7 @@ theorem gzipZstd_le : gzipZstd.le table := by
 theorem lookup_table {id : Int} {codec : Payload.Codec} (found : Payload.Codec.ofId id = some codec) :
     table.Decodes id = fun stored plain => Expands codec stored plain := by
   funext stored plain
-  simp only [CodecTable.Table.Decodes, CodecTable.Table.lookup, table, binding, found]
+  simp only [Lossless.Table.Decodes, Lossless.Table.lookup, table, binding, found]
   cases codec <;> simp [Expands]
 
 theorem codecSlice_iff {codecId : Int} {compressed uncompressed : Nat} {stored plain : List UInt8} :
@@ -41,8 +41,8 @@ theorem codecSlice_iff {codecId : Int} {compressed uncompressed : Nat} {stored p
   cases found : Payload.Codec.ofId codecId with
   | none =>
     have missing : table.lookup codecId = none := by
-      simp [CodecTable.Table.lookup, table, binding, found]
-    simp [CodecTable.Table.Decodes, missing]
+      simp [Lossless.Table.lookup, table, binding, found]
+    simp [Lossless.Table.Decodes, missing]
   | some codec =>
     rw [lookup_table found]
     simp

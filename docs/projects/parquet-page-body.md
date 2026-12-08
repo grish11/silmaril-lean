@@ -117,7 +117,7 @@ walk. Their pages carry no CRC, as for the other non-Snappy profiles.
 
 [`PageBody.table`](../../Silmaril/Formats/Parquet/PageBody/Table/Defs.lean)
 is the Parquet instance of the generic
-[`Compression.CodecTable`](../../Silmaril/Formats/Compression/CodecTable/Defs.lean).
+[`Compression.Lossless`](../../Silmaril/Formats/Compression/Lossless/Defs.lean).
 It binds each specified footer codec id (0, 1, 2, 5, 6, 7) to its `Expands`
 extension. LZO (3) and Brotli (4) are missing, not empty. `gzipZstd` is the
 scoped GZIP/ZSTD table, and `gzipZstd_le` includes it in `table`.

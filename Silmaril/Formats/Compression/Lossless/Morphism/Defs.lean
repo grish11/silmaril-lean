@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Formats.Compression.CodecTable.Defs
+public import Silmaril.Formats.Compression.Lossless.Defs
 
 /-! Morphisms of codec tables: injective renaming, with added and widened bindings.
 
@@ -15,7 +15,7 @@ with the same extensions, and nothing else. -/
 
 @[expose] public section
 
-namespace Silmaril.Formats.Compression.CodecTable
+namespace Silmaril.Formats.Compression.Lossless
 
 /-- A table morphism along an injective renaming: bindings are kept, renamed
 and possibly widened; the target may add bindings. -/
@@ -28,4 +28,4 @@ def Renaming {Id Id' : Type} (t : Table Id) (u : Table Id') (rename : Id → Id'
   Function.Injective rename ∧ (∀ id, u.lookup (rename id) = t.lookup id) ∧
     ∀ id', u.Bound id' → ∃ id, rename id = id'
 
-end Silmaril.Formats.Compression.CodecTable
+end Silmaril.Formats.Compression.Lossless

@@ -1,12 +1,12 @@
 module
 
-public import Silmaril.Formats.Compression.CodecTable.Morphism.Defs
+public import Silmaril.Formats.Compression.Lossless.Morphism.Defs
 
 public section
 
-namespace Silmaril.Proofs.Formats.Compression.CodecTableMorphism
+namespace Silmaril.Proofs.Formats.Compression.Lossless.Morphism
 
-open Silmaril.Formats.Compression.CodecTable
+open Silmaril.Formats.Compression.Lossless
 
 theorem hom_id {Id : Type} (t : Table Id) : Hom t t id :=
   ⟨fun _ _ h => h, fun _ e h => ⟨e, h, fun _ _ x => x⟩⟩
@@ -80,4 +80,4 @@ theorem renaming_decodes_iff {Id Id' : Type} {t : Table Id} {u : Table Id'} {f :
   unfold Table.Decodes
   rw [r.2.1 id]
 
-end Silmaril.Proofs.Formats.Compression.CodecTableMorphism
+end Silmaril.Proofs.Formats.Compression.Lossless.Morphism

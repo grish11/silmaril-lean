@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Formats.Compression.CodecTable.Defs
+public import Silmaril.Formats.Compression.Lossless.Defs
 public import Mathlib.Order.WithBot
 public import Mathlib.Order.CompleteLattice.Basic
 
@@ -35,7 +35,7 @@ finite. -/
 
 @[expose] public section
 
-namespace Silmaril.Formats.Compression.CodecTable
+namespace Silmaril.Formats.Compression.Lossless
 
 /-- Extensions indexed by a fixed name set; every name present. -/
 abbrev Family (S : Type) := S → Extension
@@ -66,10 +66,10 @@ open Classical in
 /-- `pruneBottom` as a finite table, for a total map with finite nonbottom support. -/
 noncomputable def Table.pruneBottom (t : Family K) (support : List K)
     (finite : FiniteNonbottom t support) : Table K where
-  bindings := CodecTable.pruneBottom t
+  bindings := Lossless.pruneBottom t
   support := support
   supported k h := by
-    unfold CodecTable.pruneBottom at h
+    unfold Lossless.pruneBottom at h
     by_cases bottom : t k = ⊥
     · simp [bottom] at h
       exact absurd h (by decide)
@@ -91,4 +91,4 @@ def register {S : Type} [DecidableEq K] (emb : S → K) (elems : List S) (F : Fa
       exact List.mem_map.mpr ⟨s, mem, this⟩
     · simp at h
 
-end Silmaril.Formats.Compression.CodecTable
+end Silmaril.Formats.Compression.Lossless

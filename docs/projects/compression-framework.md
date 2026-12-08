@@ -23,6 +23,8 @@ certified and composed. The member-decoder vocabulary (`Decoder`, `Consumes`, `L
 | [`Format/Thms.lean`](../../Silmaril/Formats/Compression/Format/Thms.lean) | `Format.decode_ofDecoder`, `Certified.of`, `Certified.holds`, `Capability.deterministic_of_spec` |
 | [`Transform/Defs.lean`](../../Silmaril/Formats/Compression/Transform/Defs.lean), [`Thms.lean`](../../Silmaril/Formats/Compression/Transform/Thms.lean) | `Transform`, `id`, `andThen`/`comp`, `whole`, `members`, `Inverts`, `LinearAt`, and the composition laws |
 | [`Catalog/Defs.lean`](../../Silmaril/Formats/Compression/Catalog/Defs.lean), [`Thms.lean`](../../Silmaril/Formats/Compression/Catalog/Thms.lean) | `deflate`, `zlib`, `gzipMember`, `gzipFile`, `identity`, their encodings, claim lists and certificates |
+| [`Lossless.lean`](../../Silmaril/Formats/Compression/Lossless.lean) | public root of the generic relational layer: codec extensions and finite codec tables (`Lossless/Defs`, `Thms`), renamings (`Morphism`), lattices and bottom-fill adjunctions (`Order`), the named-family category (`Category`), lawful (right-unique) extensions and relational implementation validity (`Lawful`). Its import closure contains no concrete codec or format module |
+| [`Lossless/Codecs/Defs.lean`](../../Silmaril/Formats/Compression/Lossless/Codecs/Defs.lean), [`Thms.lean`](../../Silmaril/Formats/Compression/Lossless/Codecs/Thms.lean) | concrete adapters, not imported by the root: the repository's DEFLATE, GZIP, legacy LZ4, LZ4_RAW, Snappy and ZSTD relations as extensions, with lawfulness and reader soundness where proved |
 
 ## 1. Formats
 

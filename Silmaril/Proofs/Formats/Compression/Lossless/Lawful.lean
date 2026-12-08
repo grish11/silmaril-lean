@@ -1,14 +1,14 @@
 module
 
-public import Silmaril.Formats.Compression.CodecTable.Lawful.Defs
+public import Silmaril.Formats.Compression.Lossless.Lawful.Defs
 public import Mathlib.Order.CompleteLatticeIntervals
 
 public section
 
-namespace Silmaril.Proofs.Formats.Compression.CodecTableLawful
+namespace Silmaril.Proofs.Formats.Compression.Lossless.Lawful
 
-open Silmaril.Formats.Compression.CodecTable
-open Silmaril.Formats.Compression.CodecTable.Extension
+open Silmaril.Formats.Compression.Lossless
+open Silmaril.Formats.Compression.Lossless.Extension
 
 theorem lawful_of_le {e f : Extension} (le : e ≤ f) (lawful : f.Lawful) : e.Lawful :=
   fun s p p' h h' => lawful s p p' (le s p h) (le s p' h')
@@ -162,4 +162,4 @@ theorem fill_lawful {Id : Type} {P : PMap Id} (lawful : ∀ k e, P k = some e �
 
 end Table
 
-end Silmaril.Proofs.Formats.Compression.CodecTableLawful
+end Silmaril.Proofs.Formats.Compression.Lossless.Lawful
