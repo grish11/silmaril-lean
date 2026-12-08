@@ -165,6 +165,47 @@ def storeStep {N : Type} [DecidableEq N] (s : Store N) : (o : Op N) → o.Resp �
 def storeHandler {N : Type} [DecidableEq N] (o : Op N) : StateM (Store N) o.Resp :=
   fun s => storeStep s o
 
+/-! ## Abstract VFS capability
+
+The `MonadVfs` typeclass provides a thin data-plane capability covering
+**read**, **write**, and **fileSize** — the operations modelled by `Op`.
+
+It does **not** cover lifecycle operations (`openFile`, `close`, `truncate`
+from `SqliteVfs.Request`) or host-level semantics (sync, locking, journal
+modes). Those remain in `Silmaril.Machine.SqliteVfs.Handler` and its
+backing-state laws. -/
+
+/-- Data-plane VFS capability: perform a read, write, or fileSize operation
+    in an arbitrary effect `m`. Instantiate with `Free` for syntax or with
+    `StateM (Store N)` for a pure-state interpreter. -/
+class MonadVfs (N : Type) (m : Type → Type) where
+  perform : (op : Op N) → m op.Resp
+
+/-- In the free monad, `perform` lifts an operation to a one-step tree. -/
+instance {N : Type} : MonadVfs N (Free N) where
+  perform op := .op op .pure
+
+/-- Against a byte-file store, `perform` delegates to `storeHandler`. -/
+instance {N : Type} [DecidableEq N] : MonadVfs N (StateM (Store N)) where
+  perform := storeHandler
+
+/-! ### Convenience methods -/
+
+/-- Read a file through the VFS capability. -/
+def vfsRead {N : Type} {m : Type → Type} [Monad m] [MonadVfs N m]
+    (name : N) (path : String) (offset count : Nat) : m ReadReply :=
+  MonadVfs.perform (.read name path offset count)
+
+/-- Write to a file through the VFS capability. -/
+def vfsWrite {N : Type} {m : Type → Type} [Monad m] [MonadVfs N m]
+    (name : N) (path : String) (offset : Nat) (data : Bytes) : m (Except Error Unit) :=
+  MonadVfs.perform (.write name path offset data)
+
+/-- Query a file's size through the VFS capability. -/
+def vfsFileSize {N : Type} {m : Type → Type} [Monad m] [MonadVfs N m]
+    (name : N) (path : String) : m (Except Error Nat) :=
+  MonadVfs.perform (.fileSize name path)
+
 /-! ## Example operations -/
 
 /-- Lift a single read to the free monad. -/
@@ -180,10 +221,26 @@ def writeOp {N : Type} (name : N) (path : String) (offset : Nat) (data : Bytes) 
 def fileSizeOp {N : Type} (name : N) (path : String) : Free N (Except Error Nat) :=
   .op (.fileSize name path) .pure
 
-/-- Example: write data at offset 0, then read it back. -/
+/-- Example: write data at offset 0, then read it back (concrete Free tree). -/
 def writeRead {N : Type} (name : N) (path : String) (data : Bytes) : Free N ReadReply :=
   .op (.write name path 0 data) fun
     | .ok () => .op (.read name path 0 data.length) .pure
     | .error _ => .pure (.error .ioWrite)
+
+/-- Effect-polymorphic write-then-read: works in any monad with a VFS capability.
+    Uses only data-plane operations (write, read); no lifecycle or sync. -/
+def writeReadPoly {N : Type} {m : Type → Type} [Monad m] [MonadVfs N m]
+    (name : N) (path : String) (data : Bytes) : m ReadReply := do
+  let r ← vfsWrite name path 0 data
+  match r with
+  | .ok () => vfsRead name path 0 data.length
+  | .error _ => pure (.error .ioWrite)
+
+/-! ## Program-level simulation -/
+
+/-- Result-and-store simulation: the two computations return the same value
+    and their final stores correspond along `f`. -/
+def SimResult {N N' α : Type} (f : N → N') (a : α × Store N) (b : α × Store N') : Prop :=
+  b.1 = a.1 ∧ Store.Corresponds f a.2 b.2
 
 end Silmaril.Machine.SQLite.Spec.Vfs

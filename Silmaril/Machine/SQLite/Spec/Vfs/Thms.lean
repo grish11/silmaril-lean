@@ -4,6 +4,7 @@ public import Silmaril.Machine.SQLite.Spec.Vfs.Defs
 import Silmaril.Proofs.Machine.SQLite.Spec.Vfs.Transport
 import Silmaril.Proofs.Machine.SQLite.Spec.Vfs.Simulation
 import Silmaril.Proofs.Machine.SQLite.Spec.Vfs.Roundtrip
+import Silmaril.Proofs.Machine.SQLite.Spec.Vfs.ProgramSim
 
 @[expose] public section
 
@@ -137,5 +138,28 @@ theorem write_read_roundtrip [DecidableEq N]
     storeStep s' (.read name path 0 data.length) =
       (readFile (writeFile file 0 data) 0 data.length, s') :=
   Proofs.Machine.SQLite.Spec.Vfs.write_read_roundtrip name path data s file h
+
+/-! ## Program-level simulation -/
+
+/-- End-to-end simulation: running a `Free N α` program against `Store N`
+    via `storeHandler` produces the same result as running the name-transported
+    program against a corresponding `Store N'`. Final stores still correspond.
+    Generalises the per-step simulation lemmas above to entire programs. -/
+theorem fold_simulation [DecidableEq N] [DecidableEq N']
+    (f : N → N') (hf : Function.Injective f)
+    (p : Free N α) (s : Store N) (s' : Store N')
+    (hcorr : Store.Corresponds f s s') :
+    SimResult f ((p.fold storeHandler).run s)
+               (((p.mapName f).fold storeHandler).run s') :=
+  Proofs.Machine.SQLite.Spec.Vfs.fold_simulation f hf p s s' hcorr
+
+/-! ## Effect-polymorphic checked example -/
+
+/-- `writeReadPoly` specialises to the concrete `writeRead` tree in `Free`. -/
+theorem writeReadPoly_free (name : N) (path : String) (data : Bytes) :
+    (writeReadPoly name path data : Free N ReadReply) = writeRead name path data := by
+  simp only [writeReadPoly, vfsWrite, vfsRead, MonadVfs.perform, writeRead,
+             bind, Free.bind, pure, Pure.pure]
+  congr 1; funext r; cases r with | ok u => cases u; rfl | error _ => rfl
 
 end Silmaril.Machine.SQLite.Spec.Vfs
