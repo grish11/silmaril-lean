@@ -131,3 +131,21 @@ conditions stay in `Holds`.
 `gzip_encodable` and `gzipZstd_gzip_encodable` show that every byte string has
 a GZIP stored form, via the existing encoder's round trip. `uncompressed_encodable`
 does the same for codec 0.
+
+## Page bodies over a codec collection
+
+[`PageBody/Collection`](../../Silmaril/Formats/Parquet/PageBody/Collection/Defs.lean)
+states the page-body relation for any collection of abstract extensions
+`t : Lossless.Table Bytes Int`, and keeps checked implementations separate.
+
+- **Relation.** `SliceWith t` and `HoldsWith t` keep `Holds`'s V1/V2 byte
+  framing, exact sizes and uncompressed V2 suffix (`v2Codec`) verbatim.
+- **Defaults agree.** `holdsWith_table_iff`: `HoldsWith table` is `Holds` for
+  every codec id. Ids `t` does not bind relate nothing (`sliceWith_missing`);
+  LZO and Brotli stay unsupported (`table_lzo`, `table_brotli`). Collections are
+  monotone (`holdsWith_mono`).
+- **Checked dispatch.** `Checked t` is a slice decoder with a soundness
+  witness. `payload : Checked table` is the existing `Payload.decode`, which
+  succeeds on codecs 0, 1, 2 and 7. ZSTD and legacy LZ4 keep their own checked
+  readers and are not yet in this dispatch. Completeness is not part of
+  `Checked`.
