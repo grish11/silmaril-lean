@@ -700,6 +700,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | listIndex => exact .listIndex ((listIndexes_iff_indexListAt ..).mpr rfl)
         | stringAffix => exact .stringAffix ((stringAffixes_iff_stringAffixAt ..).mpr rfl)
         | stringSearch => exact .stringSearch ((stringSearches_iff_stringSearchAt ..).mpr rfl)
+        | boundSearch => exact .unpreparedSearch
         | stringPartition => exact .stringPartition ((stringPartitions_iff_stringPartitionAt ..).mpr rfl)
         | stringSplit => exact .stringSplitSeparator ((stringSplits_iff_stringSplitAt ..).mpr rfl)
         | stringRender => exact .stringRender ((callStringRenders_iff ..).mpr rfl)

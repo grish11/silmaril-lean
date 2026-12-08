@@ -104,7 +104,7 @@ def minArity : Builtin → Nat
 
 /-- Bounds for fixed-arity checks; variadic `zip`, `min`, `max`, `fail` and `print` do not use this maximum. -/
 def maxArity : Builtin → Nat
-  | .range | .sorted | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .boundSearch .. | .stringReplace _ => 3
+  | .range | .sorted | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
   | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .bytesElems _ => 0
   | .enumerate | .intConvert | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _
@@ -414,11 +414,10 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .stringCharacter kind receiver => pure (boolValue (stringHasCharacterClass kind receiver))
     | .stringCase kind receiver => pure (boolValue (stringCasePredicate kind receiver))
     | .stringCaseConversion kind receiver => stringCaseConversionAt kind receiver
-    | .boundSearch address _ _ => throw (.wrongCellKind address)
     | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .setDifference _ | .setSymmetricDifference _ | .setSuperset _ | .setSubset _
     | .len | .type | .range | .abs | .hash | .ord | .any | .all | .enumerate | .sorted | .reversed | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
-    | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _
+    | .stringAffix _ _ | .stringSearch _ _ | .boundSearch .. | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _
     | .stringJoin _ | .stringRender _ | .host .floatEq | .host .report =>
       throw (arityError id 0)
   | _, [], first :: second :: rest =>

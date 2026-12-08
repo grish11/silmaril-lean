@@ -91,7 +91,7 @@ theorem same_rebound {i : Nat} {s t : State} (h : StateMatch i s t) :
 theorem rebind_visible {i : Nat} {s t u : State} (h : StateMatch i s t)
     (same : u.bindings = s.bindings) :
     StateMatch i u (rebind u t.bindings) :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun name safe => by rw [rebind, same]; exact h.bindings name safe⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun name safe => by rw [rebind, same]; exact h.bindings name safe⟩
 
 theorem StateMatch.trans {i : Nat} {s t u : State} (h : StateMatch i s t)
     (k : StateMatch i t u) : StateMatch i s u :=
@@ -216,6 +216,6 @@ theorem scopeTransport {s t u : State} (same : StateMatch 0 s t)
 
 theorem reboundMatch (start : Nat) (s : State) (bindings : Binding → Option Value) :
     StateMatch start (rebind s bindings) (rebind s bindings) :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
 
 end Silmaril.Proofs.Languages.Starlark.Functions.Lowering

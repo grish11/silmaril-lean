@@ -178,7 +178,7 @@ private theorem selectAction (selector : Attribute) (values : List Value) :
           rcases Attribute.searchSelection state.boundSearchIdentity value method with _ | ⟨kind, text⟩ <;> rfl
         | _ => rfl
     · intro state
-      change SameScope (finishState (Attribute.finishSelection value state (selector.selectOne state.heap value))) state
+      change SameScope (Iteration.finishState (Attribute.finishSelection value state (selector.selectOne state.heap value))) state
       cases selector.selectOne state.heap value with
       | error => exact ⟨rfl, rfl⟩
       | ok item =>

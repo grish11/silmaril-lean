@@ -260,8 +260,12 @@ private theorem formatAtAction (template : Array UInt8) (actual : Actual) :
 private theorem setAllocateAction (operand : Option Value) : FrameAction (GoSet.Runtime.allocate operand) := by
   constructor
   · intro state bindings
-    simp only [GoSet.Runtime.allocate, rebind]
-    split <;> rfl
+    have same : GoSet.Runtime.constructorCollector (rebind state bindings) =
+        GoSet.Runtime.constructorCollector state := rfl
+    have heap : (rebind state bindings).heap = state.heap := rfl
+    unfold GoSet.Runtime.allocate
+    rw [same, heap]
+    cases (GoSet.Runtime.project state.heap operand).bind (GoSet.Runtime.constructorCollector state) <;> rfl
   · intro state
     unfold GoSet.Runtime.allocate
     split <;> exact ⟨rfl, rfl⟩
@@ -932,6 +936,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | listIndex => exact indexListAtAction _ _ none none
         | stringAffix => exact stringAffixAtAction _ _ _ none none
         | stringSearch => exact stringSearchAtAction _ _ _ none none
+        | boundSearch => exact actionThrow _
         | stringRemoveAffix => exact actionExcept _
         | stringSplit => exact stringSplitAtAction _ _ (some value) none
         | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
@@ -1067,9 +1072,14 @@ private theorem prepare_frame (program : Program) (available : List DeclarationI
         · simp only [dite_eq_right permitted]
           rfl
   | builtin id =>
-    cases id <;> try rfl
-    unfold prepareExpanded
-    split <;> rfl
+    cases id with
+    | boundSearch address kind text =>
+      let plan := CallPlan.builtin (available := available) (.stringSearch kind text) actual
+      let err : Error := if s.heap[address]?.isNone then .danglingAddress address else .wrongCellKind address
+      change (if s.heap.checkBoundSearch address kind text then .ok plan (rebind s f) else .error err (rebind s f)) =
+        transportPlan f (if s.heap.checkBoundSearch address kind text then .ok plan s else .error err s)
+      split <;> rfl
+    | _ => rfl
   | _ => rfl
 
 private theorem prepare_scope (program : Program) (available : List DeclarationId)
@@ -1107,9 +1117,16 @@ private theorem prepare_scope (program : Program) (available : List DeclarationI
         · simp only [dite_eq_right permitted]
           exact kept
   | builtin id =>
-    cases id <;> try exact ⟨rfl, rfl⟩
-    unfold prepareExpanded
-    split <;> exact ⟨rfl, rfl⟩
+    cases id with
+    | boundSearch address kind text =>
+      let plan := CallPlan.builtin (available := available) (.stringSearch kind text) actual
+      let err : Error := if s.heap[address]?.isNone then .danglingAddress address else .wrongCellKind address
+      change (match (if s.heap.checkBoundSearch address kind text then EStateM.Result.ok plan s
+          else EStateM.Result.error err s) with
+        | .ok (.closure _) _ => True
+        | .ok (.builtin _ _) t | .error _ t => SameScope t s)
+      cases s.heap.checkBoundSearch address kind text <;> exact ⟨rfl, rfl⟩
+    | _ => exact ⟨rfl, rfl⟩
   | _ => exact ⟨rfl, rfl⟩
 
 private theorem primitiveAction (program : Program) (id : Builtin) (args : Actual) :

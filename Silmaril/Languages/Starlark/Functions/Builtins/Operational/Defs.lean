@@ -347,6 +347,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Invokes state id ⟨values, (name, value) :: rest⟩ (.error (.builtinKeyword id name) state)
   | missing {id : Builtin} : (0 < minArity id ∧ id ≠ .sorted ∧ ∀ kind, id ≠ .extremum kind) →
       Invokes state id ⟨[], []⟩ (.error (arityError id 0) state)
+  | unpreparedSearch {address : Address} {kind : StringSearch} {receiver : String} {value : Lists.Value} :
+      Invokes state (.boundSearch address kind receiver) ⟨[value], []⟩ (.error (.wrongCellKind address) state)
   | unaryMissing {id : Builtin} {value : Lists.Value} : 1 < minArity id →
       Invokes state id ⟨[value], []⟩ (.error (arityError id 1) state)
   | extra {id : Builtin} {first second : Lists.Value} {rest : List Lists.Value} :

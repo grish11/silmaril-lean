@@ -1364,6 +1364,11 @@ With the earlier opt-ins also enabled, the first separated `function.star`
 chunk reaches 49 of 50 commands. The set constructor produces ten distinct
 members; the final stock assertion still stops at `len(set)`.
 
+[Selection and call preparation](../../Silmaril/Languages/Starlark/Functions/BoundSearchIdentity/Thms.lean) ·
+[Set constructor agreement](../../Silmaril/Languages/Starlark/Lists/GoSet/Runtime/Thms.lean) ·
+[Membership agreement](../../Silmaril/Languages/Starlark/Lists/GoSet/Snapshot/Thms.lean) ·
+[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/BoundSearchIdentityChecks.lean)
+
 ### Bound string format
 
 Direct and saved `.format` use the ordinary checked caller, including
