@@ -3,7 +3,7 @@ module
 public import Silmaril.Formats.Compression.Lossless.Analysis.Ratio.Defs
 import Silmaril.Proofs.Formats.Compression.Lossless.Analysis.Ratio
 
-/-! Ratio laws. Bounds carry the guard `0 < q`; under it and a positive measure
+/-! Ratio laws. `Within` carries the guard `0 < q`; under it and a positive measure
 they are exactly the rational comparison `ratio ≤ p / q` (`within_iff_rat`). `ratio` is undefined exactly at measure zero. A bound on every
 encoding gives some bounded encoding wherever the relation covers. The
 converse fails, even for lawful codes: a plaintext can have one short and one
@@ -65,5 +65,15 @@ theorem within_q_zero_regression :
     (List.replicate 100 (0 : UInt8)).length * 0 ≤ 1 * (fun _ : Bytes => 1) [] ∧
       ¬ Within (fun _ : Bytes => 1) 1 0 (List.replicate 100 0) [] := by
   apply Proofs.Formats.Compression.Lossless.Analysis.Ratio.q_zero_regression
+
+/-- `AllWithin` holds vacuously, at any threshold including `q = 0`, when no scoped plaintext has an encoding. -/
+theorem allWithin_vacuous {R : Rel α} {measure : α → Nat} {scope : α → Prop}
+    (none : ∀ stored x, scope x → ¬ R stored x) (p q : Nat) : AllWithin R measure scope p q := by
+  apply Proofs.Formats.Compression.Lossless.Analysis.Ratio.allWithin_vacuous; assumption
+
+/-- On a nonempty scope, `SomeWithin` never holds at `q = 0`. -/
+theorem someWithin_q_zero {R : Rel α} {measure : α → Nat} {scope : α → Prop} {x : α} (hx : scope x) (p : Nat) :
+    ¬ SomeWithin R measure scope p 0 := by
+  apply Proofs.Formats.Compression.Lossless.Analysis.Ratio.someWithin_q_zero; assumption
 
 end Silmaril.Formats.Compression.Lossless.Analysis
