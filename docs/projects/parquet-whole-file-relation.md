@@ -340,3 +340,29 @@ lake build --wfail \
   +Silmaril.Formats.Parquet.WholeFile.Ordered.Gzip.Reader.Tests \
   +Silmaril.Formats.Parquet.WholeFile.MixedV1.Thms
 ```
+
+## The two-leaf PLAIN profile over a codec collection
+
+[`WholeFile/CodecCollection`](../../Silmaril/Formats/Parquet/WholeFile/CodecCollection/Defs.lean)
+is additive. `valid`, `OrderedFlat` and the profile readers are unchanged.
+
+- **Result.** `valid_pagesWith`: every page of both selected column chunks, in
+  every row group of a `valid` file, is a codec-0 page body under
+  `PageBody.HoldsWith t`. This holds for every collection `t` whose codec-0
+  relation contains the identity (`ColumnPagesWith`).
+  `valid_pagesWith_table` is the default `PageBody.table` case.
+- **Strength.** This is soundness (a refinement), not an equivalence. No new
+  validity relation is defined.
+- **Obstacles to threading `t` into the relation itself.**
+  - The profile is codec-0 only: `FlatColumn.ColumnWire` is
+    `ColumnWireFor .uncompressed`.
+  - Its page premises are reader-callback successes (`CallbackWire`), which
+    expand the body and decode PLAIN values and levels in one step, with no
+    declarative value relation to pair with `HoldsWith`.
+  - `Derivation` is stated by reader success.
+
+  Threading `t` would need a declarative page relation in the shared
+  `FlatColumn` module, or a copy of the model.
+- **Routing the reader.** Routing the existing reader through
+  `PageBody.bodyWith` would change the INT32 and BYTE_ARRAY page callbacks,
+  which interleave expansion with value decoding, so it is not done here.
