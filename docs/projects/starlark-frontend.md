@@ -1387,6 +1387,48 @@ stack-overflow parity.
 [Loader agreement](../../Silmaril/Languages/Starlark/Modules/Loader/Thms.lean) ·
 [Source checks](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/RecursiveActivationChecks.lean)
 
+### Call-frame accounting for a future explicit evaluator
+
+`Functions.CallDepth` is a separate executable accounting protocol, not a
+loader option. Its stack counts module initializers, user functions, and
+builtins (including a builtin that calls back into Starlark). For a user
+entry with the callee's recursion bit set, the attempted push counts:
+100,000 is admitted and 100,001 is rejected. Builtins do not run that guard.
+Unmarked user entries instead check the active **code** identity. A module
+initializer and a function have separate linked identities, and closure
+allocation does not change the code identity.
+
+`enter` is the boundary after callable selection and argument expansion.
+`beginCall` gates a supplied binding step and leaves a successful callee
+active for a continuation. A guard rejection leaves the caller stack and
+already reached payload unchanged. A binding fault retires the failed frame
+and keeps the payload from binding. `leave` retires the top admitted frame
+on return or fault without reevaluating the caller. The typed overflow
+carries the attempted depth and has the pinned Go diagnostic bytes. That
+projection belongs only to this accounting protocol: the Starlark evaluator
+and `assert.star` do not consume it, and no activation or fuel limit is
+renamed to overflow.
+
+Separate pinned Go controls reach the actual boundary, check rejection before
+binding in a builtin callback, distinguish a binder fault one frame below it,
+and successfully call unmarked code above it. Executable Lean observations
+match call-depth, attempted-depth, reached visit counts, unwind, and the
+overflow bytes for those call shapes. They are checks of the independent
+accounting protocol, not executions of those Starlark controls by Lean.
+
+The existing evaluator still descends structurally on a list of declaration
+and recursive-activation permits and invokes continuations through Lean calls.
+Removing that descent or raising its limit would not supply a stack-safe
+Starlark evaluator. A future driver must suspend expression and statement
+continuations, including builtin callbacks, thread the frame stack through
+loads and unwinds, and connect its overflow to the actual catch path. Until
+then, `function.star.08` still completes under the bounded activation profile,
+and `recursion.star.01` still stops at that profile's distinct limit after
+4/5 commands. No stock execution changes here.
+
+[Accounting and binding-boundary theorems](../../Silmaril/Languages/Starlark/Functions/CallDepth/Thms.lean) ·
+[Executable boundary checks](../../Silmaril/Languages/Starlark/Functions/CallDepth/Checks.lean)
+
 ### Opt-in bound string-search identity
 
 Seed `Lists.State.boundSearchIdentity := true` for standalone execution or
