@@ -15,26 +15,36 @@ the standard monads in the library, plus examples of Elgot iteration observers.
 `Option α` represents optional results: `some a` for a successful value, `none` for
 "no value" / "failure" / "undefined".
 
-**`none` is NOT divergence**: `Option` has no way to express non-termination; it only
-distinguishes presence from absence. Divergence requires a separate monad such as
-`Part` (which records whether a unique finite result exists) or a labeled sum type
-such as `SumSetM {diverge} α`. Conflating `none` with divergence is unsound: the
-bind laws for `Option` treat `none` as a strict error/zero (bind of none = none),
-whereas divergence is an absence of *any* observation, including the absence of `none`.
+**`none` as an interpretation**: `none` is the sole "failure" constructor in `Option`.
+Any interpretation ("absent value", "undefined", "error") would satisfy the same bind
+law `none >>= f = none`. `Option` carries no mechanism to distinguish these; that
+would require distinct constructors (e.g. `none | error ε | diverge`). Similarly,
+`Option` cannot model non-termination at all — every `Option` computation terminates.
+See `option_none_bind_absorbs` and the note in that theorem.
 
 Instances:
 - `optionValsObserver`: `vals (some a) = {a}`, `vals none = ∅`. Exact bind.
-- `optionNoneObserver`: `eff x = x.isNone`. The "hit none" Prop-valued effect.
+- `optionNoneObserver`: `eff x = (x = none)`. Prop-valued "hit none" effect, unrestricted.
+- `optionNoneReachableObserver`: same effect, reachable-strengthened
+  (`ReachableEffectObserver`).
+- `option_none_exact_OR`: exact OR law `eff(x >>= f) ↔ eff x ∨ ∃ a ∈ vals x, eff(f a)`.
 
 ## Except
 
-`Except ε α` represents computations that may raise an error of type `ε`.
+`Except ε α` represents computations that may raise an error of type `ε`:
 `Except.ok a` = success, `Except.error e` = failure with error `e`.
+
+**No repo-wide `Result` alias**: the repository's `Result` types in `Cerberus` are
+domain-specific; there is no library-wide `abbrev Result := Except`. This module uses
+Lean's standard `Except ε` directly.
 
 Instances:
 - `exceptValsObserver`: `vals (ok a) = {a}`, `vals (error e) = ∅`.
-- `exceptErrorsObserver`: `eff x = {e | x = Except.error e}` ∈ `Set ε`.
-  Exact join law: `eff(x >>= f) = eff x ∪ ⋃ a ∈ vals x, eff(f a)`.
+- `exceptErrorsObserver`: `eff x = {e | x = Except.error e}` ∈ `Set ε`. Exact join.
+- `exceptReachableErrorsObserver`: same `Set ε` effect, reachable-strengthened.
+- `exceptIsError`: Prop-valued "hit error" effect (`True` on error, `False` on ok).
+- `exceptIsErrorObserver`, `exceptIsErrorReachableObserver`: Prop observers.
+- `except_isError_exact_OR`: exact OR law.
 
 ## NSet
 
@@ -60,12 +70,17 @@ observer (empty run set) is a semantic property of `iter`, not a syntactic fixed
 condition.
 
 Instances:
-- `setMTerminationObserver`: `eff(iter f a) = True` iff `(iter f a).run.Nonempty`.
-  This is the existing `setMNonemptyObserver` applied to iteration.
-- `countDownExample`: a concrete terminating loop `f : ℕ → SetM (PUnit ⊕ ℕ)` where
-  `f 0 = {Sum.inl ()}` and `f (n+1) = {Sum.inr n}`.
-- `alwaysLoopExample`: a purely diverging loop where `(iter f a).run = ∅` for all `a`.
-  Proves that the bind of such a loop satisfies `eff(iter f a >>= g) ≤ eff(iter f a)`.
+- `countDown`: concrete terminating loop `f : ℕ → SetM (PUnit ⊕ ℕ)`.
+- `alwaysLoop`: loop body always takes `Sum.inr`; `(iter alwaysLoop a).run = ∅`.
+  **Caveat**: empty run set means *no terminating execution*; it covers both genuine
+  infinite loops and deadlocked branches (e.g. `fun _ => ∅`). The `InfinitePath`
+  predicate below is the stronger witness for a genuine infinite execution chain.
+- `InfinitePath f a`: a Nat-indexed sequence `path : ℕ → A` with `path 0 = a` and
+  `Sum.inr (path (n+1)) ∈ (f (path n)).run` for all `n`. This models a genuine
+  infinite unfolding, not just empty termination.
+- `alwaysLoop_has_infinite_path`: `alwaysLoop` has the constant path `n ↦ a`.
+- `countDown_no_infinite_path_all`: `countDown` has no infinite path from any `n`
+  (the path hits a `Sum.inl` terminator within `n+1` steps).
 -/
 
 @[expose] public section
@@ -111,37 +126,64 @@ def optionValsObserver : ValsObserver Option where
       simp only [optionVals, Set.biUnion_singleton]
       exact (Set.mem_iInter₂.mp hb) a (Set.mem_singleton a)
 
-/-- **`none` is not divergence**: a `none` result is a definite "no value" outcome
-that propagates through bind (bind of none = none). Divergence would require the
-computation not to have *any* observation, including the absence of a value.
-An `Option` computation always terminates; it cannot model non-termination. -/
-theorem option_none_is_error_not_divergence {α β : Type u} (f : α → Option β) :
+/-! **Interpretation note on `Option.none`**
+
+`none >>= f = none` is the standard absorbing-zero law for `Option`; it holds for every
+choice of continuation `f`. This same equation holds whether `none` is interpreted as
+"absent value", "failure", or any other absence. `Option` has only one "failure"
+constructor, so it cannot distinguish these interpretations — that would require a richer
+type with distinct constructors (e.g. `some α | error ε | diverge`). Additionally,
+`Option` cannot express non-termination at all; every `Option` computation terminates.
+-/
+
+/-- `none >>= f = none`: the standard absorbing law for `Option`.
+
+**Interpretation**: this is a bind law, not a proof that distinguishes `none`-as-error
+from `none`-as-divergence. Both interpretations satisfy this equation; `Option` cannot
+separate them from the value alone. -/
+theorem option_none_bind_absorbs {α β : Type u} (f : α → Option β) :
     (none : Option α) >>= f = none :=
   rfl
 
-/-- The "hit none" effect: `eff x = x.isNone = (x = none)`.
+/-- The **"hit none" Prop effect**: `eff x = (x = none)`. -/
+def optionIsNone {α : Type u} (x : Option α) : Prop := x = none
 
-This is a Prop-valued effect in `E = Prop`. -/
-def optionNoneEffect {α : Type u} (x : Option α) : Prop := x = none
+/-- Exact OR law for the "hit none" effect:
+  `(x >>= f) = none ↔ x = none ∨ ∃ a ∈ optionVals x, f a = none` -/
+theorem option_none_exact_OR {α β : Type u} (x : Option α) (f : α → Option β) :
+    (x >>= f) = none ↔ x = none ∨ ∃ a ∈ optionVals x, f a = none := by
+  cases x with
+  | none => simp [optionVals]
+  | some a => simp [optionVals, Option.some_bind]
 
-/-- The "hit none" effect satisfies the join-upper law:
-  `eff(x >>= f) → eff x ∨ ∃ a, eff(f a)`
+/-- The "hit none" effect as an `EffectObserver` (unrestricted index bounds).
 
-If `x >>= f = none`, either `x = none` (arg fails) or `x = some a` and `f a = none`
-(continuation fails). -/
+`join_upper`: if `x >>= f = none` then `x = none` or some continuation `f a = none`.
+`meet_lower`: if `x = none` (and hence all continuations are irrelevant), then `x >>= f = none`. -/
 def optionNoneObserver : EffectObserver Option Prop where
-  eff x := x = none
+  eff := optionIsNone
   join_upper x f h := by
-    -- h : x >>= f = none
     cases x with
     | none => exact Or.inl rfl
-    | some a =>
-      simp only [Option.some_bind] at h
-      exact Or.inr ⟨a, h⟩
+    | some a => simp only [Option.some_bind, optionIsNone] at h ⊢; exact Or.inr ⟨a, h⟩
   meet_lower x f h := by
-    -- h : x = none ∧ ∀ a, f a = none
-    obtain ⟨rfl, _⟩ := h
-    rfl
+    obtain ⟨rfl, _⟩ := h; rfl
+
+/-- The "hit none" effect as a `ReachableEffectObserver` using `optionVals`.
+
+The reachable meet-lower is strictly sharper: it requires only `∀ a ∈ optionVals x, f a = none`
+rather than `∀ a, f a = none`. This matters when `optionVals x = ∅` (i.e. `x = none`):
+the subtype iInf is then `⊤ = True`, automatically satisfying the lower bound. -/
+def optionNoneReachableObserver : ReachableEffectObserver Option Prop where
+  eff := optionIsNone
+  vals := optionVals
+  reachable_join_upper x f h := by
+    cases x with
+    | none => exact Or.inl rfl
+    | some a => simp only [Option.some_bind, optionIsNone] at h ⊢; exact Or.inr ⟨⟨a, rfl⟩, h⟩
+  reachable_meet_lower x f h := by
+    -- h : x = none ∧ ∀ (a : {a // a ∈ optionVals x}), f a.1 = none
+    obtain ⟨rfl, _⟩ := h; rfl
 
 end
 
@@ -225,6 +267,53 @@ def exceptReachableErrorsObserver (ε : Type u) : ReachableEffectObserver (Excep
       _ ⊆ exceptErrors x ∪ ⋃ a ∈ exceptVals x, exceptErrors (f a) :=
           Set.subset_union_left
       _ = exceptErrors (x >>= f) := (except_errors_exact x f).symm
+
+/-- The **"hit error" Prop effect**: `True` on `Except.error`, `False` on `Except.ok`. -/
+def exceptIsError : ∀ {ε α : Type u}, Except ε α → Prop
+  | Except.error _ => True
+  | Except.ok _ => False
+
+/-- Exact OR law for the "hit error" effect:
+  `exceptIsError(x >>= f) ↔ exceptIsError x ∨ ∃ a ∈ exceptVals x, exceptIsError(f a)` -/
+theorem except_isError_exact_OR {ε α β : Type u} (x : Except ε α) (f : α → Except ε β) :
+    exceptIsError (x >>= f) ↔ exceptIsError x ∨ ∃ a ∈ exceptVals x, exceptIsError (f a) := by
+  cases x with
+  | error e => simp [exceptIsError, exceptVals, Except.bind]
+  | ok a => simp [exceptIsError, exceptVals, Except.bind, Set.mem_singleton_iff]
+
+/-- `Except ε` has a Prop-valued "hit error" effect observer (unrestricted). -/
+def exceptIsErrorObserver (ε : Type u) : EffectObserver (Except ε) Prop where
+  eff := exceptIsError
+  join_upper x f h := by
+    rw [except_isError_exact_OR] at h
+    rcases h with h | ⟨a, _, ha⟩
+    · exact Or.inl h
+    · exact Or.inr ⟨a, ha⟩
+  meet_lower x f h := by
+    obtain ⟨hx, _⟩ := h
+    rw [except_isError_exact_OR]
+    cases x with
+    | error e => exact Or.inl trivial
+    | ok a => exact absurd hx (by simp [exceptIsError])
+
+/-- `Except ε` has a Prop-valued "hit error" `ReachableEffectObserver` using `exceptVals`.
+
+The exact OR law gives the reachable join-upper directly:
+  `eff(x >>= f) ↔ eff x ∨ ∃ a ∈ vals x, eff(f a)` -/
+def exceptIsErrorReachableObserver (ε : Type u) : ReachableEffectObserver (Except ε) Prop where
+  eff := exceptIsError
+  vals := exceptVals
+  reachable_join_upper x f h := by
+    rw [except_isError_exact_OR] at h
+    rcases h with h | ⟨a, ha, hfa⟩
+    · exact Or.inl h
+    · exact Or.inr ⟨⟨a, ha⟩, hfa⟩
+  reachable_meet_lower x f h := by
+    obtain ⟨hx, _⟩ := h
+    rw [except_isError_exact_OR]
+    cases x with
+    | error e => exact Or.inl trivial
+    | ok a => exact absurd hx (by simp [exceptIsError])
 
 end
 
@@ -365,6 +454,53 @@ theorem iter_alwaysLoop_empty {A : Type u} (a : A) :
   simp only [Set.mem_empty_iff_false, iff_false]
   intro h
   exact not_runs_alwaysLoop a b ((mem_iter_iff alwaysLoop a b).mp h)
+
+/-!
+### InfinitePath: genuine infinite execution witness
+
+`iter_alwaysLoop_empty` shows that no *terminating* run exists, but an empty run set
+is consistent with both a genuine infinite loop **and** a deadlocked branch
+(e.g. `fun a => ∅`). The `InfinitePath` predicate is the stronger witness: it
+records an explicit Nat-indexed sequence of recursive steps, proving that the loop
+can always make forward progress via `Sum.inr` transitions.
+-/
+
+/-- An **infinite path** through an iteration body `f` starting at `a`:
+a function `path : ℕ → A` with `path 0 = a` and
+`Sum.inr (path (n+1)) ∈ (f (path n)).run` for every `n`.
+
+This witnesses a genuine infinite execution: the computation always takes another
+`Sum.inr` step and never reaches a `Sum.inl` terminator. -/
+def InfinitePath {A B : Type u} (f : A → _root_.SetM (B ⊕ A)) (a : A) : Prop :=
+  ∃ path : Nat → A, path 0 = a ∧ ∀ n, Sum.inr (path (n + 1)) ∈ (f (path n)).run
+
+/-- `alwaysLoop` has an infinite path: the constant path `path n = a`.
+Every step takes `Sum.inr a` from state `a`, so `a → a → a → …`. -/
+theorem alwaysLoop_has_infinite_path {A : Type u} (a : A) :
+    InfinitePath (alwaysLoop (A := A)) a :=
+  ⟨fun _ => a, rfl, fun _ => by simp [alwaysLoop, SetM.run]⟩
+
+/-- `countDown` has **no** infinite path starting from any `n`: the path must
+eventually reach `countDown 0 = {Sum.inl ()}`, which provides no `Sum.inr` step.
+Proof by induction: at 0 the first step fails; at `n+1` the first step goes to `n`,
+and by IH there is no infinite path from `n`. -/
+theorem countDown_no_infinite_path_all (n : Nat) : ¬ InfinitePath countDown n := by
+  induction n with
+  | zero =>
+    intro ⟨path, h0, hstep⟩
+    have h := hstep 0
+    simp only [h0, countDown, SetM.run, Set.mem_singleton_iff] at h
+    -- h : Sum.inr (path 1) = Sum.inl () — discriminator contradiction
+    exact Sum.noConfusion h
+  | succ n ih =>
+    intro ⟨path, h0, hstep⟩
+    have hfirst := hstep 0
+    -- hfirst : Sum.inr (path 1) ∈ (countDown (n+1)).run = {Sum.inr n}
+    simp only [h0, countDown, SetM.run, Set.mem_singleton_iff] at hfirst
+    -- hfirst : Sum.inr (path 1) = Sum.inr n, so path 1 = n
+    have heq : path 1 = n := Sum.inr.inj hfirst
+    -- The shifted path witnesses an infinite path from n
+    exact ih ⟨fun k => path (k + 1), heq, fun k => hstep (k + 1)⟩
 
 /-!
 ### Fixed-point predicate vs divergence
