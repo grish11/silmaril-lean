@@ -12,6 +12,18 @@ namespace Silmaril.Formats.Parquet.WholeFile.Ordered
 open Silmaril.Relational
 open Silmaril.Formats.Parquet
 
+/-- A successful dependent sequence returns each component's result. -/
+theorem sequenceFin_ok {ε : Type} {n : Nat} {β : Fin n → Type}
+    {f : (i : Fin n) → Except ε (β i)} {g : (i : Fin n) → β i}
+    (read : sequenceFin f = .ok g) (i : Fin n) : f i = .ok (g i) :=
+  Proofs.Formats.Parquet.WholeFile.Ordered.sequenceFin_ok read i
+
+/-- A successful open is bound to the snapshot of exactly the source bytes. -/
+theorem openFile_snapshot {limits : Int32ByteArrayGroup.Limits} {source : Silmaril.Formats.Bytes}
+    {checked : Checked} (opened : openFile limits source = .ok checked) :
+    Snapshot.check (Failure := Unit) limits.snapshot source = .ok checked.snapshot :=
+  Proofs.Formats.Parquet.WholeFile.Ordered.openFile_snapshot opened
+
 /-- Every leaf of a read group carries its own source-bound chunk evidence in the
 same footer group, aligned to the footer row count. -/
 theorem readGroup_wire {checked : Checked} {limits : Int32ByteArrayGroup.Limits} {index : Nat}
