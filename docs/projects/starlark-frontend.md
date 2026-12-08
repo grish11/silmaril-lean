@@ -1362,12 +1362,34 @@ mutators and general builtin hashing are not widened by this option.
 
 With the earlier opt-ins also enabled, the first separated `function.star`
 chunk reaches 49 of 50 commands. The set constructor produces ten distinct
-members; the final stock assertion still stops at `len(set)`.
+members. Without the separate cardinality option below, the final stock
+assertion stops at `len(set)`.
 
 [Selection and call preparation](../../Silmaril/Languages/Starlark/Functions/BoundSearchIdentity/Thms.lean) ·
 [Set constructor agreement](../../Silmaril/Languages/Starlark/Lists/GoSet/Runtime/Thms.lean) ·
 [Membership agreement](../../Silmaril/Languages/Starlark/Lists/GoSet/Snapshot/Thms.lean) ·
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/BoundSearchIdentityChecks.lean)
+
+### Opt-in live set cardinality
+
+Seed `Lists.State.setCardinality := true` in the standalone state or loader
+session. This is independent of the resolver's `set` admission and of
+`boundSearchIdentity`: a module can count an already-admitted live set
+without enabling new bound-method identities. The actual `len` builtin, even
+when passed as a value, counts the stored distinct representatives at a
+checked `.set` address. It does not use iterable collection, hash any member,
+or acquire an iterator. Frozen and actively iterated sets can be read.
+An absent address or a cell of another kind produces the existing typed
+heap-read fault. With the option off, the former `len` type refusal remains.
+The option does not change argument validation, set mutations, or key
+admission.
+
+With both options and the earlier field/host profiles enabled, the real
+final assertion of the first separated `function.star` chunk passes and
+the chunk publishes. This is not whole-file completion.
+
+[Cardinality and invocation agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/SetCardinality/Thms.lean) ·
+[Source and invalid-reference controls](../../Silmaril/Languages/Starlark/Frontend/Module/SetCardinalityChecks.lean)
 
 ### Bound string format
 

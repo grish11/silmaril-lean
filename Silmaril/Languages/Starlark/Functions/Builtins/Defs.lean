@@ -152,6 +152,14 @@ def items (id : Builtin) : Lists.Value → Meaning (List Lists.Value)
   | value => throw (.builtinType id value)
 
 def countValue (count : Nat) : Lists.Value := .scalar (.int (Int.ofNat count))
+
+/-- The set cell stores one representative per member. Read its live
+cardinality without iterating, rehashing, or checking mutation guards. -/
+def lenSetAt (address : Address) : Meaning Lists.Value := fun state =>
+  if state.setCardinality then
+    fromExcept ((GoSet.Runtime.readCell state.heap address).map fun row => countValue row.1.length) state
+  else .error (.builtinType .len (.set address)) state
+
 def boolValue (value : Bool) : Lists.Value := .scalar (.bool value)
 
 def absValue : Lists.Value → Meaning Lists.Value
@@ -286,6 +294,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .len, .bytes payload => pure (countValue payload.size)
   | .len, .stringElems bytes | .len, .stringElemOrds bytes => pure (countValue bytes.size)
   | .len, .range span => pure (countValue span.length)
+  | .len, .set address => lenSetAt address
   | .len, value => (countValue ∘ List.length) <$> items .len value
   | .type, value => typeAt value
   | .list, value => items .list value >>= allocate

@@ -257,6 +257,20 @@ private theorem formatAtAction (template : Array UInt8) (actual : Actual) :
   have rendered (heap : Heap) := actionExcept (Builtins.formatQuery heap template actual)
   exact ⟨fun state bindings => (rendered state.heap).1 state bindings, fun state => (rendered state.heap).2 state⟩
 
+private theorem lenSetAction (address : Address) : FrameAction (Builtins.lenSetAt address) := by
+  constructor
+  · intro state bindings
+    have flag : (rebind state bindings).setCardinality = state.setCardinality := rfl
+    simp only [Builtins.lenSetAt, flag]
+    split
+    · exact (actionExcept _).1 state bindings
+    · rfl
+  · intro state
+    unfold Builtins.lenSetAt
+    split
+    · exact (actionExcept _).2 state
+    · exact ⟨rfl, rfl⟩
+
 private theorem setAllocateAction (operand : Option Value) : FrameAction (GoSet.Runtime.allocate operand) := by
   constructor
   · intro state bindings
@@ -895,7 +909,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         cases id with
         | bool => exact actionMap _ (truthAction value)
         | len =>
-          cases value <;> first | exact actionPure _ | exact actionMap _ (itemsAction _ _)
+          cases value <;> first | exact actionPure _ | exact lenSetAction _ | exact actionMap _ (itemsAction _ _)
         | type => exact typeAction value
         | hash | ord => exact actionExcept _
         | list => exact actionBind (itemsAction _ _) actionAllocate

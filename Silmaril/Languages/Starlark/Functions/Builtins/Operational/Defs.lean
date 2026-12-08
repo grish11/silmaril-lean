@@ -429,10 +429,16 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Invokes state .len ⟨[.stringElemOrds bytes], []⟩ (.ok (countValue bytes.size) state)
   | lenRange {span : RangeValue} :
       Invokes state .len ⟨[.range span], []⟩ (.ok (countValue span.length) state)
+  | lenSetDisabled {address : Address} : state.setCardinality = false →
+      Invokes state .len ⟨[.set address], []⟩ (.error (.builtinType .len (.set address)) state)
+  | lenSet {address : Address} {observed : Except Error (List Lists.Value × Bool)} :
+      state.setCardinality = true → GoSet.Runtime.Observes state.heap address observed →
+      Invokes state .len ⟨[.set address], []⟩ (fromExcept (observed.map fun row => countValue row.1.length) state)
   | lenCollection {value : Lists.Value} {out : Outcome (List Lists.Value)} :
       (∀ text, value ≠ .string text) → (∀ text, value ≠ .rawString text) →
       (∀ bytes, value ≠ .stringElems bytes) → (∀ bytes, value ≠ .stringElemOrds bytes) →
-      (∀ span, value ≠ .range span) → (∀ payload, value ≠ .bytes payload) → Items .len state value out →
+      (∀ span, value ≠ .range span) → (∀ payload, value ≠ .bytes payload) →
+      (∀ address, value ≠ .set address) → Items .len state value out →
       Invokes state .len ⟨[value], []⟩ (Outcome.resume out fun elements =>
         pure (countValue elements.length))
   | list {value : Lists.Value} {out : Outcome (List Lists.Value)} :
