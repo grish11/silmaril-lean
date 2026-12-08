@@ -126,8 +126,14 @@ def Reply (cfg : Config) : Cmd cfg → Type
 /-! ## V2 as a `MemInterface.Interface` -/
 
 /-- The `MemInterface.Interface` induced by a V2 configuration.
-The commands are the three V2 operations; the replies are as above. -/
-def interface (cfg : Config) : Interface :=
+The commands are the three V2 operations; the replies are as above.
+
+Marked `@[reducible]` so that `(interface cfg).Cmd` and `(interface cfg).Reply`
+reduce to `Cmd cfg` and `Reply cfg` in the kernel.  This is needed for `rfl`
+proofs in functors such as `fenceFunctor` whose `map_id`/`map_comp` obligations
+contain pattern matches on `V2.Cmd` constructors that must fire at kernel-reduction
+time. -/
+@[reducible] def interface (cfg : Config) : Interface :=
   ⟨Cmd cfg, Reply cfg⟩
 
 end Silmaril.Machine.MemInterface.V2
