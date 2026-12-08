@@ -142,19 +142,31 @@ theorem reachable_eq_of_empty_support
 
 end
 
-/-! ## Vals observer: unguarded lower law via nonempty guard -/
+/-! ## Vals observer: unguarded ↔ guarded lower law -/
 
 section
 
 variable {m : Type u → Type u} [Bind m]
 
-/-- The unguarded lower law implies the guarded lower law. -/
+/-- The unguarded lower law **unconditionally** implies the guarded lower law.
+This direction holds for any `x`; no hypothesis on support is needed. -/
 theorem interLowerObserver_implies_nonempty
     (obs : InterLowerObserver m)
     {α β : Type u} (x : m α) (f : α → m β)
     (_ : (obs.vals x).Nonempty) :
     ⋂ a ∈ obs.vals x, obs.vals (f a) ⊆ obs.vals (x >>= f) :=
   obs.inter_lower x f
+
+/-- The **converse** (guarded → unguarded) requires knowing that `vals x` is *always*
+nonempty — when `vals x = ∅` the guarded lower law has an empty hypothesis and says
+nothing, while the unguarded form would require `Set.univ ⊆ vals(x >>= f)`.
+Proof: given the nonemptiness hypothesis `hne`, apply the guarded lower law. -/
+theorem interLower_of_nonempty_support_implies_unguarded
+    (obs : InterLowerNonemptyObserver m)
+    {α β : Type u} (x : m α) (f : α → m β)
+    (hne : (obs.vals x).Nonempty) :
+    ⋂ a ∈ obs.vals x, obs.vals (f a) ⊆ obs.vals (x >>= f) :=
+  obs.inter_lower_nonempty x f hne
 
 /-- If the union-upper law holds and `vals x = ∅`, then `vals(x >>= f) ⊆ ∅ = ∅`.
 The literal unguarded lower law `∅ ⊆ ∅` holds trivially in this case
@@ -187,6 +199,65 @@ theorem extended_no_normals_upper
   have key := obs.extended_union_upper x f
   rw [h, Set.biUnion_empty, Set.empty_union] at key
   exact key
+
+end
+
+/-! ## Extended guarded intersection-lower: projection to rights -/
+
+section
+
+variable {m : Type u → Type u} {I : Type u} [Bind m]
+
+/-- From the extended guarded intersection-lower law, we can project to **rights**:
+when `finiteSupport x` is nonempty,
+  `persistentRights x ∪ ⋂ a ∈ finiteSupport x, persistentRights(f a) ⊆ persistentRights(x >>= f)`.
+
+Proof sketch: for `i ∈ persistentRights x`, apply the lower bound to `Sum.inr i` via
+the right clause. For `i ∈ ⋂ a, persistentRights(f a)`, note `Sum.inr i ∈ vals∞(f a)`
+for all reachable `a`, so `Sum.inr i ∈ ⋂ a ∈ finiteSupport x, vals∞(f a)`, then apply
+the left clause of the lower bound. -/
+theorem extended_inter_lower_rights_projection
+    (obs : ExtendedInterLowerObserver m I)
+    {α β : Type u} (x : m α) (f : α → m β)
+    (hne : ({a : α | Sum.inl a ∈ obs.vals∞ x}).Nonempty) :
+    {i : I | Sum.inr i ∈ obs.vals∞ x} ∪
+      ⋂ a ∈ {a : α | Sum.inl a ∈ obs.vals∞ x}, {i : I | Sum.inr i ∈ obs.vals∞ (f a)} ⊆
+    {i : I | Sum.inr i ∈ obs.vals∞ (x >>= f)} := by
+  intro i hi
+  apply Set.mem_setOf_eq.mpr
+  apply obs.extended_inter_lower x f hne
+  simp only [Set.mem_union, Set.mem_image, Set.mem_setOf_eq] at hi ⊢
+  rcases hi with hi | hi
+  · -- i ∈ persistentRights x: use the right clause
+    exact Or.inr ⟨i, hi, rfl⟩
+  · -- i ∈ ⋂ a ∈ finiteSupport x, persistentRights(f a): use the left clause
+    left
+    apply Set.mem_iInter₂.mpr
+    intro a ha
+    exact (Set.mem_iInter₂.mp hi) a ha
+
+/-- Using `FullExtendedValsObserver` (persistence + guarded intersection-lower):
+`persistentRights x ⊆ persistentRights(x >>= f)` unconditionally
+(from persistence), and when `finiteSupport x` is nonempty, the full strengthened
+lower bound `persistentRights x ∪ ⋂ a ∈ finiteSupport x, persistentRights(f a) ⊆ ...`
+holds by `extended_inter_lower_rights_projection`. -/
+theorem extended_full_rights_monotone
+    (obs : FullExtendedValsObserver m I)
+    {α β : Type u} (x : m α) (f : α → m β) :
+    {i : I | Sum.inr i ∈ obs.vals∞ x} ⊆ {i : I | Sum.inr i ∈ obs.vals∞ (x >>= f)} := by
+  intro i hi
+  exact obs.persistence x f i hi
+
+/-- `FullExtendedValsObserver` gives the strengthened rights lower bound when
+`finiteSupport x` is nonempty. -/
+theorem extended_full_rights_lower
+    (obs : FullExtendedValsObserver m I)
+    {α β : Type u} (x : m α) (f : α → m β)
+    (hne : ({a : α | Sum.inl a ∈ obs.vals∞ x}).Nonempty) :
+    {i : I | Sum.inr i ∈ obs.vals∞ x} ∪
+      ⋂ a ∈ {a : α | Sum.inl a ∈ obs.vals∞ x}, {i : I | Sum.inr i ∈ obs.vals∞ (f a)} ⊆
+    {i : I | Sum.inr i ∈ obs.vals∞ (x >>= f)} :=
+  extended_inter_lower_rights_projection obs.toExtendedInterLowerObserver x f hne
 
 end
 

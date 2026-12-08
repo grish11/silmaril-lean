@@ -125,7 +125,10 @@ upper law `vals(x >>= f) ⊆ ⋃ a ∈ ∅, vals(f a) = ∅`, both laws together
 
 **Solution**: impose the lower law only when `vals x` is nonempty
 (`InterLowerNonemptyObserver`). We also expose `InterLowerObserver` (unguarded)
-for completeness and prove its equivalence to the guarded form in `Thms.lean`.
+for completeness. The unguarded form unconditionally implies the guarded form
+(`interLowerObserver_implies_nonempty`). The converse holds only under the
+hypothesis that the observer's support is always nonempty — without that
+hypothesis the two forms are not equivalent. See `Thms.lean`.
 -/
 
 /-- The **guarded intersection lower law**: when `vals x` is nonempty, the
@@ -219,6 +222,48 @@ structure PersistenceObserver (m : Type u → Type u) (I : Type u) [Bind m]
 union-upper law and the persistence law. -/
 structure ExtendedValsObserver (m : Type u → Type u) (I : Type u) [Bind m]
     extends ExtendedUnionUpperObserver m I, PersistenceObserver m I
+
+/-!
+### Extended guarded intersection lower law
+
+The persistence law (`PersistenceObserver`) already guarantees that
+  `Sum.inr '' persistentRights x ⊆ vals∞(x >>= f)`.
+
+The **extended guarded intersection lower law** strengthens this: when `finiteSupport x`
+is nonempty, the full set of normal outcomes also carries a lower bound via their
+common continuation outcomes:
+
+  `(finiteSupport x).Nonempty →`
+  `(⋂ a ∈ finiteSupport x, vals∞(f a)) ∪ Sum.inr '' persistentRights x ⊆ vals∞(x >>= f)`
+
+The two clauses say:
+- **Persistent rights** (`Sum.inr '' persistentRights x`): inherited terminal outcomes are
+  always in the bind (covered by persistence).
+- **Reachable intersection** (`⋂ a ∈ finiteSupport x, vals∞(f a)`): any outcome present in
+  *every* reachable continuation is also in the bind.  This requires at least one reachable
+  normal result to exist so the intersection is not `Set.univ`.
+
+When `finiteSupport x = ∅` only the persistence clause applies and the law degenerates to
+`Sum.inr '' persistentRights x ⊆ vals∞(x >>= f)`, which is exactly `PersistenceObserver`.
+-/
+
+/-- The **extended guarded intersection lower law**: when `finiteSupport x` is nonempty,
+the common outcomes of all reachable continuations, unioned with the inherited terminal
+outcomes, is a lower bound on `vals∞(x >>= f)`. -/
+structure ExtendedInterLowerObserver (m : Type u → Type u) (I : Type u) [Bind m]
+    extends ExtendedValsMap m I where
+  /-- When `finiteSupport x` is nonempty:
+    `(⋂ a ∈ finiteSupport x, vals∞(f a)) ∪ Sum.inr '' persistentRights x ⊆ vals∞(x >>= f)` -/
+  extended_inter_lower : ∀ {α β : Type u} (x : m α) (f : α → m β),
+    ({a : α | Sum.inl a ∈ vals∞ x}).Nonempty →
+    (⋂ a ∈ {a : α | Sum.inl a ∈ vals∞ x}, vals∞ (f a)) ∪
+      (Sum.inr '' {i : I | Sum.inr i ∈ vals∞ x}) ⊆
+    vals∞ (x >>= f)
+
+/-- A **full extended vals observer**: extended map satisfying all four laws —
+union-upper, persistence, and the guarded intersection-lower. -/
+structure FullExtendedValsObserver (m : Type u → Type u) (I : Type u) [Bind m]
+    extends ExtendedValsObserver m I, ExtendedInterLowerObserver m I
 
 end
 

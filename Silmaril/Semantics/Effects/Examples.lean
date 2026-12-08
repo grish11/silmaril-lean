@@ -163,6 +163,14 @@ where `normals s = {a | Sum.inl a ∈ s}` and `rights s = {i | Sum.inr i ∈ s}`
 
 The token type `I` distinguishes terminal outcomes from normal results;
 it does not represent actual infinite traces but marks non-continuing outcomes.
+
+**Monad level**: `SumSetM I` has `Pure` and `Bind` instances and satisfies the monad laws
+(proved below as `SumSetM.pure_bind`, `SumSetM.bind_pure`, `SumSetM.bind_assoc`), so it
+could carry a `LawfulMonad` instance.  However, the existing `ExceptT I SetM` already
+provides a lawful Elgot monad with the same semantics under the isomorphism
+`Except I α ≃ α ⊕ I` (see `resultSum` in `Calco2019.Examples.Exceptions`).  For
+production use, prefer `ExceptT I SetM`.  `SumSetM` is kept here as a lightweight,
+self-contained illustration of the extended observer.
 -/
 
 /-- The sum-set monad: sets of normal or terminal outcomes. -/
@@ -236,6 +244,61 @@ theorem rights_persistent {α β : Type u} (s : SumSetM I α) (f : α → SumSet
   rw [rights_bind]
   exact Set.subset_union_left
 
+/-! ### Monad law proofs (bind-level) -/
+
+/-- `pure a >>= f = f a` -/
+theorem pure_bind {α β : Type u} (a : α) (f : α → SumSetM I β) :
+    (pure a : SumSetM I α) >>= f = f a := by
+  change (⋃ a' ∈ ({Sum.inl a} : Set (α ⊕ I)).normals, f a') ∪ Sum.inr '' ({Sum.inl a} : Set (α ⊕ I)).rights = f a
+  simp [normals, rights, Set.biUnion_singleton]
+
+/-- `s >>= pure = s` -/
+theorem bind_pure {α : Type u} (s : SumSetM I α) :
+    s >>= (pure (f := SumSetM I)) = s := by
+  change (⋃ a ∈ s.normals, ({Sum.inl a} : Set (α ⊕ I))) ∪ Sum.inr '' s.rights = s
+  ext e
+  simp only [Set.mem_union, Set.mem_iUnion, Set.mem_image, exists_prop,
+             Set.mem_singleton_iff, normals, rights, Set.mem_setOf_eq]
+  constructor
+  · rintro (⟨a, ha, rfl⟩ | ⟨i, hi, rfl⟩) <;> assumption
+  · intro he
+    cases e with
+    | inl a => exact Or.inl ⟨a, he, rfl⟩
+    | inr i => exact Or.inr ⟨i, he, rfl⟩
+
+/-- `(s >>= f) >>= g = s >>= (fun a => f a >>= g)` -/
+theorem bind_assoc {α β γ : Type u} (s : SumSetM I α)
+    (f : α → SumSetM I β) (g : β → SumSetM I γ) :
+    (s >>= f) >>= g = s >>= (fun a => f a >>= g) := by
+  ext e
+  constructor
+  · intro he
+    rw [mem_bind_iff'] at he
+    rcases he with ⟨b, hb, he⟩ | ⟨i, hi, rfl⟩
+    · -- b ∈ normals (s >>= f): expand via normals_bind
+      rw [normals_bind] at hb
+      obtain ⟨a, ha, hba⟩ := Set.mem_iUnion₂.mp hb
+      rw [mem_bind_iff']
+      exact Or.inl ⟨a, ha, by rw [mem_bind_iff']; exact Or.inl ⟨b, hba, he⟩⟩
+    · -- i ∈ rights (s >>= f): expand via rights_bind
+      rw [rights_bind] at hi
+      rw [mem_bind_iff']
+      rcases hi with hi | hi
+      · exact Or.inr ⟨i, hi, rfl⟩
+      · obtain ⟨a, ha, hia⟩ := Set.mem_iUnion₂.mp hi
+        exact Or.inl ⟨a, ha, by rw [mem_bind_iff']; exact Or.inr ⟨i, hia, rfl⟩⟩
+  · intro he
+    rw [mem_bind_iff'] at he
+    rcases he with ⟨a, ha, he⟩ | ⟨i, hi, rfl⟩
+    · rw [mem_bind_iff'] at he
+      rcases he with ⟨b, hb, he⟩ | ⟨i, hi, rfl⟩
+      · rw [mem_bind_iff']
+        exact Or.inl ⟨b, by rw [normals_bind]; exact Set.mem_iUnion₂.mpr ⟨a, ha, hb⟩, he⟩
+      · rw [mem_bind_iff']
+        exact Or.inr ⟨i, by rw [rights_bind]; exact Or.inr (Set.mem_iUnion₂.mpr ⟨a, ha, hi⟩), rfl⟩
+    · rw [mem_bind_iff']
+      exact Or.inr ⟨i, by rw [rights_bind]; exact Or.inl hi, rfl⟩
+
 end SumSetM
 
 end
@@ -290,6 +353,47 @@ theorem sumSetM_no_normals_upper {I α β : Type u}
   rcases hb with ⟨a, ha, _⟩ | ⟨i, hi, rfl⟩
   · exact absurd ha (by rw [h]; exact Set.not_mem_empty _)
   · exact ⟨i, hi, rfl⟩
+
+open SumSetM in
+/-- `SumSetM I` satisfies the **extended guarded intersection-lower law**:
+when `normals s` is nonempty, `(⋂ a ∈ normals s, f a) ∪ Sum.inr '' rights s ⊆ s >>= f`.
+
+Proof: pick any `a₀ ∈ normals s`. An element of the intersection belongs to `f a₀`
+(via `Set.biInter_subset_of_mem`), hence (via `a₀`) to the bind's normal results.
+Rights propagate by definition. -/
+def sumSetMExtendedInterLowerObserver (I : Type u) :
+    ExtendedInterLowerObserver (SumSetM I) I where
+  vals∞ s := s
+  extended_inter_lower x f ⟨a₀, ha₀⟩ b hb := by
+    rw [SumSetM.mem_bind_iff']
+    simp only [SumSetM.normals, SumSetM.rights, Set.mem_setOf_eq]
+    rcases Set.mem_union.mp hb with hb | hb
+    · -- b ∈ ⋂ a ∈ {a | Sum.inl a ∈ x}, vals∞(f a): pick a₀
+      exact Or.inl ⟨a₀, ha₀, Set.biInter_subset_of_mem ha₀ hb⟩
+    · -- b ∈ Sum.inr '' {i | Sum.inr i ∈ x}
+      rw [Set.mem_image] at hb
+      obtain ⟨i, hi, rfl⟩ := hb
+      exact Or.inr ⟨i, hi, rfl⟩
+
+/-- Bundle: `SumSetM I` satisfies all four extended laws (`FullExtendedValsObserver`).
+The two persistent-rights law comes from `ExtendedValsObserver` (persistence field),
+the guarded intersection-lower comes from `ExtendedInterLowerObserver`. -/
+def sumSetMFullExtendedValsObserver (I : Type u) :
+    FullExtendedValsObserver (SumSetM I) I where
+  vals∞ s := s
+  extended_union_upper := (sumSetMExtendedValsObserver I).extended_union_upper
+  persistence := (sumSetMExtendedValsObserver I).persistence
+  extended_inter_lower := (sumSetMExtendedInterLowerObserver I).extended_inter_lower
+
+/-- The stronger rights lower bound for `SumSetM I`:
+  `rights s ∪ ⋂ a ∈ normals s, rights(f a) ⊆ rights(s >>= f)` when `normals s` nonempty.
+Proved by `extended_inter_lower_rights_projection` applied to `sumSetMFullExtendedValsObserver`. -/
+theorem sumSetM_rights_lower {I α β : Type u}
+    (s : SumSetM I α) (f : α → SumSetM I β)
+    (hne : s.normals.Nonempty) :
+    s.rights ∪ ⋂ a ∈ s.normals, (f a).rights ⊆ (s >>= f).rights :=
+  Silmaril.Effects.extended_inter_lower_rights_projection
+    (sumSetMFullExtendedValsObserver I).toExtendedInterLowerObserver s f hne
 
 end
 
