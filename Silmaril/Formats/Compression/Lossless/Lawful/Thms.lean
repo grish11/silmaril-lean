@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Compression.Lossless.Lawful.Defs
+public import Silmaril.Formats.Compression.Lossless.Core.Thms
 public import Silmaril.Formats.Compression.Lossless.Rel.Thms
 import Silmaril.Proofs.Formats.Compression.Lossless.Lawful
 
@@ -27,27 +28,6 @@ theorem decodeSound_mono {decode : Run ε Bytes α} {R S : Rel α} (sound : deco
 theorem encodeSound_mono {encode : Run ε α Bytes} {R S : Rel α} (sound : encode.EncodeSound R)
     (le : R ≤ S) : encode.EncodeSound S := by
   apply Proofs.Formats.Compression.Lossless.Lawful.encodeSound_mono <;> assumption
-
-/-- A sound encoder and a sound decoder for a lawful extension are lossless. -/
-theorem lossless {encode : Run ε α Bytes} {decode : Run ε Bytes α} {R : Rel α} (lawful : R.Lawful)
-    (encodeSound : encode.EncodeSound R) (decodeSound : decode.DecodeSound R)
-    {x y : α} {stored : Bytes} (encoded : encode x (.ok stored))
-    (decoded : decode stored (.ok y)) : y = x := by
-  apply Proofs.Formats.Compression.Lossless.Lawful.lossless <;> assumption
-
-/-- A sound and complete decoder succeeds exactly on the extension. -/
-theorem sound_complete_iff {decode : Run ε Bytes α} {R : Rel α} (sound : decode.DecodeSound R)
-    (complete : decode.DecodeComplete R) (stored : Bytes) (x : α) :
-    decode stored (.ok x) ↔ R stored x := by
-  apply Proofs.Formats.Compression.Lossless.Lawful.sound_complete_iff <;> assumption
-
-/-- Function adapters are deterministic. -/
-theorem ofFunction_deterministic (f : I → Except ε O) : (Run.ofFunction f).Deterministic := by
-  apply Proofs.Formats.Compression.Lossless.Lawful.ofFunction_deterministic
-
-/-- Function adapters always produce an outcome. -/
-theorem ofFunction_progress (f : I → Except ε O) : (Run.ofFunction f).Progress := by
-  apply Proofs.Formats.Compression.Lossless.Lawful.ofFunction_progress
 
 /-- Checker soundness is decoder soundness of the adapter. -/
 theorem ofWhole_sound_iff {run : Checker} {e : Extension} :
@@ -84,6 +64,11 @@ theorem join_lawful {t u : Table α Id} (lt : t.Lawful) (lu : u.Lawful)
 theorem fill_lawful {Id : Type} {P : PMap α Id} (lawful : ∀ k e, P k = some e → e.Lawful) (k : Id) :
     (fill P k).Lawful := by
   apply Proofs.Formats.Compression.Lossless.Lawful.fill_lawful; assumption
+
+/-- A lawful table's bundled codes are exactly its bindings. -/
+theorem Table.code_rel (t : Table α Id) (lawful : t.Lawful) (id : Id) :
+    (t.code lawful id).map Lossless.rel = t.lookup id := by
+  unfold Table.code; split <;> simp_all
 
 end Table
 

@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Compression.Lossless.Bundled.Defs
+public import Silmaril.Formats.Compression.Lossless.Core.Thms
 
 /-! Basic laws of bundled codes: uniqueness of the denoted plaintext, the
 order, and functoriality of pushforward. -/
@@ -12,11 +13,6 @@ namespace Silmaril.Formats.Compression.Lossless
 universe u v w
 
 variable {α : Type u} {β : Type v} {γ : Type w}
-
-/-- A stored form denotes at most one plaintext. -/
-theorem eq_of_rel (L : Lossless α) {x y : α} {stored : Bytes} (hx : L.rel stored x)
-    (hy : L.rel stored y) : x = y :=
-  L.lawful hx hy
 
 /-- The order on codes is inclusion of relations. -/
 theorem le_iff {L M : Lossless α} : L ≤ M ↔ L.rel ≤ M.rel := Iff.rfl

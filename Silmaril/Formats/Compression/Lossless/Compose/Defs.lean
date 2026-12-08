@@ -32,17 +32,6 @@ universe u
 
 variable {α : Type u}
 
-/-- The identity byte code. -/
-def identity : Lossless Bytes := ⟨Rel.identity, fun hx hy => hx.trans hy.symm⟩
-
-/-- Sequential composition: lawful through both stages. -/
-def andThen (L : Lossless α) (C : Lossless Bytes) : Lossless α :=
-  ⟨L.rel.andThen C.rel, by
-    rintro x y stored ⟨mid, hc, hx⟩ ⟨mid', hc', hy⟩
-    have same : mid = mid' := C.lawful hc hc'
-    subst same
-    exact L.lawful hx hy⟩
-
 /-- Byte endocodecs compose: `C * D` is `D` first, then `C`. -/
 instance : Mul (Lossless Bytes) := ⟨fun C D => D.andThen C⟩
 
