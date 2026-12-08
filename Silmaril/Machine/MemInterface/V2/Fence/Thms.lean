@@ -38,7 +38,10 @@ theorem fenceFunctor_map_injective (base : BaseConfig) {K K' : FenceKindCat}
   -- `congr_fun hcmd (.barrier k)` gives an equality of cmdMap applications;
   -- unfold fenceHom to expose the barrier constructor, then apply injEq.
   have hk := congr_fun hcmd (.barrier k)
-  simp only [fenceHom] at hk
+  -- `fenceFunctor.map ρ = fenceHom base ρ` (unfold the functor);
+  -- then `fenceHom.cmdMap (.barrier k) = .barrier (ρ.fn k)` (unfold the match).
+  -- Both lemmas are needed: `fenceHom` alone cannot fire while `fenceFunctor` is opaque.
+  simp only [fenceFunctor, fenceHom] at hk
   -- hk : V2.Cmd.barrier (ρ.fn k) = V2.Cmd.barrier (σ.fn k)
   simp only [V2.Cmd.barrier.injEq] at hk
   exact hk
