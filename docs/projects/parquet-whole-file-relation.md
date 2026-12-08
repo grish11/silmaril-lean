@@ -366,3 +366,22 @@ is additive. `valid`, `OrderedFlat` and the profile readers are unchanged.
 - **Routing the reader.** Routing the existing reader through
   `PageBody.bodyWith` would change the INT32 and BYTE_ARRAY page callbacks,
   which interleave expansion with value decoding, so it is not done here.
+
+### Expanded PLAIN INT32 pages (prerequisite)
+
+[`FlatColumn/Expanded`](../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Defs.lean)
+is the declarative page relation that the codec-collection bridge above lacked,
+starting with one shape: flat REQUIRED V2 PLAIN INT32.
+
+- **The relation.** `RequiredV2Int32 counts levels values slots` relates an
+  already expanded page to its slots, with no reader in the relation. It keeps
+  level counts, input sizes and value arity apart. The value region is
+  `PlainInt32`: one 4-byte little-endian two's-complement word per value.
+- **Laws.**
+  - `plainInt32_iff_decode`: the existing PLAIN decoder agrees with the
+    relation.
+  - `check_iff`: the small post-expansion checker `checkRequiredV2Int32` is
+    exact for the relation.
+  - `values_length` and `required_unique`.
+- **Not covered.** Optional columns, which need definition levels from
+  `Hybrid.Wire`, are not covered yet.
