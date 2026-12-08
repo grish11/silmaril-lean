@@ -506,6 +506,8 @@ structure State where
   printTrace : Option (Array (Array UInt8)) := none
   /-- Opt in to program-aware callable leaves in source `str` and `repr`. -/
   callableRender : Bool := false
+  /-- Retain the operation kind on a reached frozen indexed list write. -/
+  frozenListIndexDiagnostic : Bool := false
 
 inductive MatchesParameter where
   | pattern | str
@@ -658,6 +660,7 @@ inductive Error where
   | appendTarget
   | frozen (address : Address)
   | frozenListAppend (address : Address)
+  | frozenListIndex (address : Address)
   | activeIteration (address : Address)
   | notIterable
   | unpackTarget (value : Value)
@@ -1402,14 +1405,21 @@ def insertDisplayEntry (receiver key value : Value) : Meaning Unit :=
     editCell address fun _ => .ok (.dict extended)
   | _ => throw .assignmentTarget
 
+/-- Refine only the frozen guard from a validated indexed list write. Its
+reached state and address are unchanged; other operations keep `.frozen`. -/
+def indexedListWriteResult (enabled : Bool) : Outcome Unit → Outcome Unit
+  | .error (.frozen address) state =>
+    .error (if enabled then .frozenListIndex address else .frozen address) state
+  | other => other
+
 def writeIndex (receiver index value : Value) : Meaning Unit :=
   match receiver with
   | .scalar _ | .tuple _ | .function _ | .moduleObj _ | .builtin _ | .string _ | .rawString _ | .bytes _
   | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .bytesElems _ | .range _ | .set _ => throw .assignmentTarget
-  | .list address =>
-    updateCell address fun elements => do
+  | .list address => fun state =>
+    indexedListWriteResult state.frozenListIndexDiagnostic (updateCell address (fun elements => do
       let i ← normalizeIndex elements.length index
-      pure (elements.set i.val value)
+      pure (elements.set i.val value)) state)
   | .dict address => writeDict address index value
 
 /-- Plain source stores discriminate the reached receiver before interpreting
