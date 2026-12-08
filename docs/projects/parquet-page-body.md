@@ -37,3 +37,15 @@ Resource limits are the separate `Fits`.
   raw level prefix and the expanded value bytes.
 - `byteArray_decodePage_holds`: the admitted PLAIN BYTE_ARRAY page callback
   supplies `Holds` and `Fits` for its exact framed body under the footer codec.
+
+## Common PLAIN callback and LZ4_RAW chunks
+
+[`FlatColumn.Plain.decodePage`](../../Silmaril/Formats/Parquet/FlatColumn/Plain/Defs.lean)
+is the common PLAIN page callback for any `ScalarPage.Kind`. It generalizes
+`Plain.ByteArray.File.decodePage`: page parameters, including the footer codec,
+come from the header and chunk metadata, and `ScalarPage.decode` does the rest.
+`plain_decodePage_holds` proves it supplies `Holds` and `Fits` for a specified
+codec.
+
+`FlatColumn.CodecProfile.lz4Raw` admits codec-7 chunks in the common column
+walk. Their pages carry no CRC, as for the other non-Snappy profiles.

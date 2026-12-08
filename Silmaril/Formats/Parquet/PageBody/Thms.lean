@@ -2,7 +2,9 @@ module
 
 public import Silmaril.Formats.Parquet.PageBody.Defs
 public import Silmaril.Formats.Parquet.Plain.ByteArray.File.Defs
+public import Silmaril.Formats.Parquet.FlatColumn.Plain.Defs
 import Silmaril.Proofs.Formats.Parquet.PageBody.Bridge
+import Silmaril.Proofs.Formats.Parquet.PageBody.Plain
 
 /-! Bridges from the existing payload decoder, page preparation and admitted
 PLAIN callback to the independently specified page-body relation. -/
@@ -74,5 +76,18 @@ theorem byteArray_decodePage_holds {limits : Plain.ByteArray.File.Limits} {layou
       Holds metadata.codec params.sizes params.version (FlatColumn.frameBody source frame).toList expanded ∧
       Fits limits.scalar params.sizes :=
   Proofs.Formats.Parquet.PageBody.byteArray_decodePage_holds decoded specified
+
+/-- The common PLAIN page callback, for any scalar kind, supplies the page-body
+relation for its exact body under the footer codec, within its limits,
+whenever that codec is specified. -/
+theorem plain_decodePage_holds {kind : ScalarPage.Kind} {limits : ScalarPage.Limits}
+    {layout : FlatColumn.Layout} {leaf : Footer.SchemaElement} {metadata : Footer.ColumnMetadata}
+    {header : Page.Header} {body : Silmaril.Formats.Bytes} {slots : List (Option kind.Value)}
+    (decoded : FlatColumn.Plain.decodePage kind limits layout leaf metadata header body = .ok slots)
+    (specified : ∀ codec, Payload.Codec.ofId metadata.codec = some codec → Specified codec) :
+    ∃ params expanded, FlatColumn.pageParameters layout metadata.codec header = some params ∧
+      Holds metadata.codec params.sizes params.version body.toList expanded ∧
+      Fits limits params.sizes :=
+  Proofs.Formats.Parquet.PageBody.plain_decodePage_holds decoded specified
 
 end Silmaril.Formats.Parquet.PageBody
