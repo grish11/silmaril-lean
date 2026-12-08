@@ -4,18 +4,20 @@ public import Silmaril.Semantics.SQLite.Relational.Substitution.Defs
 import Silmaril.Proofs.Semantics.SQLite.Relational.Substitution.Laws
 
 /-!
-# Substitution laws for the tiny SQLite fragment
+# Close/eval value law for the tiny SQLite fragment
 
-## The statement/evaluator law
+## The witnessed close/eval law
 
 The main result is `eval_close_eq_evalParameterized`:
 
   `∀ env row e, (e.close env).eval row = e.evalParameterized env row`
 
-In words: closing a parameterized expression with an environment and then
-evaluating the resulting parameter-free AST against a row is identical to
-evaluating the parameterized expression directly with the same environment
-and the same row.
+This is a *witnessed value law* for parameter binding (Lit-map), not a
+general symbolic substitution theorem. It says: closing a parameterized
+expression by replacing each parameter with a scalar `SqlValue` literal
+and then evaluating the result against a row is identical to evaluating
+the parameterized expression directly with the same scalar bindings and
+the same row.
 
 At the statement level this becomes:
 

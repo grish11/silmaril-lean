@@ -285,12 +285,16 @@ def valueToBool : SqlValue → SqlBool
   | .real r => if r.bits == 0 || r.bits == 0x8000000000000000 then .isFalse else .isTrue
   | .text _ | .blob _ => .isFalse
 
-/-- Expression evaluation result: either a value or an error.
-   Errors arise from type mismatches in arithmetic, missing columns, etc. -/
+/-- Expression evaluation errors for the checked/abstract evaluator.
+
+   These are *not* SQLite runtime errors — SQLite itself silently coerces
+   types and returns NULL on division by zero. This evaluator is stricter:
+   it rejects cross-type arithmetic and missing columns explicitly, so the
+   binding law holds for a checked fragment, not all of SQLite's implicit
+   coercion surface. -/
 inductive EvalError where
   | missingColumn (ref : ColumnRef)
   | typeMismatch (op : String) (lhs rhs : StorageClass)
-  | divisionByZero
   deriving DecidableEq, Repr
 
 /-- SQLite comparison uses storage class ordering with NULL propagation.
@@ -312,8 +316,9 @@ where
     | .eq => a == b | .ne => a != b | .lt => a < b
     | .le => a <= b | .gt => a > b | .ge => a >= b
 
-/-- Integer arithmetic with NULL propagation and division-by-zero detection.
-   Cross-type arithmetic returns an error in this simplified model. -/
+/-- Integer arithmetic with NULL propagation. Division by zero returns NULL
+   (SQLite semantics). Cross-type arithmetic returns an error in this
+   checked/abstract evaluator (SQLite itself would coerce implicitly). -/
 def sqlArith (op : ArithOp) (lhs rhs : SqlValue) : Except EvalError SqlValue :=
   match lhs, rhs with
   | .null, _ | _, .null => .ok .null
@@ -322,13 +327,17 @@ def sqlArith (op : ArithOp) (lhs rhs : SqlValue) : Except EvalError SqlValue :=
     | .add => .ok (.integer (a + b))
     | .sub => .ok (.integer (a - b))
     | .mul => .ok (.integer (a * b))
-    | .div => if b == 0 then .error .divisionByZero else .ok (.integer (a / b))
-    | .mod => if b == 0 then .error .divisionByZero else .ok (.integer (a % b))
+    | .div => if b == 0 then .ok .null else .ok (.integer (a / b))
+    | .mod => if b == 0 then .ok .null else .ok (.integer (a % b))
   | _, _ => .error (.typeMismatch (repr op).pretty lhs.storageClass rhs.storageClass)
 
 /-- Evaluate an expression given a parameter lookup and a row environment.
    This is the common evaluator: both closed evaluation and parameterized
-   evaluation are instances. Pure and total on well-formed inputs.
+   evaluation are instances.
+
+   This is a checked/abstract evaluator, not raw SQLite: it rejects
+   cross-type arithmetic and missing columns as `EvalError` rather than
+   silently coercing. Division by zero returns NULL per SQLite semantics.
 
    The parameter lookup `resolve : P → SqlValue` replaces `param name` with
    `resolve name`. For closed expressions this is `Empty.elim`; for

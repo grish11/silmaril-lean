@@ -21,12 +21,11 @@ A binding of an integer parameter checked against SQLite's type system,
 demonstrating that the closed literal is a typed SqlValue, not a rendered
 SQL token.
 
-## Example 3: Error / UB / predicate paths
+## Example 3: Division by zero (SQLite NULL semantics)
 
-Demonstrates the law when the WHERE predicate encounters evaluation errors
-(division by zero, missing column) and when the predicate filters using
-NULL comparisons, showing that error propagation is identical on both
-sides of the law.
+Demonstrates the law when the WHERE predicate encounters division by zero.
+SQLite returns NULL (not an error), and the NULL comparison discards the
+row. Both evaluation strategies agree on this path.
 -/
 
 namespace Silmaril.SQLite.Relational.Substitution.Examples
@@ -121,15 +120,17 @@ example : nameEqParam.close nameEnv =
       (.litValue (.text ⟨.utf8, "Alice".toUTF8⟩)) := rfl
 
 -- ============================================================
--- § 4. Example 3: Error paths — division by zero in WHERE
+-- § 4. Example 3: Division by zero returns NULL (SQLite semantics)
 -- ============================================================
 
 /-- A predicate with a division: `?minScore / 0 = 1`.
-   The evaluator should produce a `divisionByZero` error. -/
+   SQLite returns NULL for integer division by zero. The comparison
+   NULL = 1 evaluates to NULL (three-valued), so the predicate discards
+   the row — no runtime error. -/
 def divByZeroPred : Expr ParamName :=
   .comp .eq (.arith .div (.param .minScore) (.litValue (.integer 0))) (.litValue (.integer 1))
 
-/-- Even on the error path, both evaluation strategies agree. -/
+/-- Both evaluation strategies agree, including the NULL division path. -/
 example (row : RowEnv) :
     (divByZeroPred.close ageEnv).eval row =
     divByZeroPred.evalParameterized ageEnv row :=
