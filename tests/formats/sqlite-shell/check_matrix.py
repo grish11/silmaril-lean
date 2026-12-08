@@ -25,6 +25,7 @@ class Error:
     sqlite: str
     profile_error: str = ""
     prefix: str = "Error"
+    memory_difference: str = ""
 
 
 @dataclass
@@ -52,6 +53,11 @@ EDITED = Rows(TYPED.columns, [TYPED.values[0], [2, 1.0, "", b"\xa0"]])
 INDEXED = "SELECT id, amount FROM sample INDEXED BY by_amount WHERE amount=7 ORDER BY id;"
 FRESH = "SELECT * FROM fresh;"
 FRESH_ROWS = Rows(["i", "r", "t", "b", "n"], [[BIG, 0.125, "MiXeD", b"\xff\x00", None]])
+MIXED = 'SELECT rowid, "order" FROM "mix;""ed" ORDER BY rowid DESC'
+MIXED_ROWS = Rows(["rowid", "order"], [
+    [6, "a';--/*b"], [5, None], [4, b"7"], [3, 7.0], [2, 7], [1, "0007"],
+])
+KEPT = ("SELECT * FROM t ORDER BY i;", Rows(["i", "v"], [[1, "keep"]]))
 
 CASES = [
     Case("statement-abort", [
@@ -132,6 +138,25 @@ CASES = [
         (FRESH, FRESH_ROWS),
     ], (FRESH, FRESH_ROWS), sample=False),
 
+    Case("quoted-any", [
+        ('CREATE TABLE "mix;""ed"("order" ANY) STRICT;', None),
+        ('INSERT /* ; " */ INTO "mix;""ed"("order") -- ; ignored\n'
+         "VALUES ('0007'), (7), (7.0), (X'37'), (NULL), ('a'';--/*b');", 6),
+        ("CREATE TABLE other(v TEXT);", None),
+        ("INSERT INTO other VALUES ('one'), ('two');", 2),
+        ("DELETE FROM other WHERE rowid=1;", 1),
+        ("SELECT rowid, v FROM other ORDER BY rowid;", Rows(["rowid", "v"], [[2, "two"]])),
+        (MIXED, MIXED_ROWS),  # EOF terminates the SELECT. Rowid 1 survives in this table.
+    ], (MIXED, MIXED_ROWS), sample=False),
+
+    Case("constraint-priority", [
+        ("CREATE TABLE t(i INTEGER PRIMARY KEY, v TEXT NOT NULL);", None),
+        ("INSERT INTO t VALUES (1, 'keep');", 1),
+        ("INSERT INTO t VALUES (2, 'undo'), (1, NULL);",
+         Error("NOT NULL constraint failed: t.v", memory_difference="UNIQUE constraint failed: t.i")),
+        KEPT,
+    ], KEPT, sample=False),
+
     Case("secondary-index", [
         ("CREATE INDEX by_amount ON sample(amount);", None),
         ("INSERT INTO sample VALUES (2, 7);", 1),
@@ -166,9 +191,10 @@ def oracle_script(native, db, case):
         sql.append(check.SCHEMA + ";")
     stdout, stderr = [], []
     for statement, expected in case.steps:
-        sql.append(statement)
+        line = len(sql) + 1
+        sql.extend(statement.split("\n"))
         if isinstance(expected, Error):
-            stderr.append(f"{expected.prefix} near line {len(sql)}: {expected.sqlite}\n")
+            stderr.append(f"{expected.prefix} near line {line}: {expected.sqlite}\n")
         elif isinstance(expected, Rows):
             stdout.extend(sqlite_rows(expected))
         elif expected is not None:
@@ -200,8 +226,10 @@ def check_reader(native, db, case):
 
 def session(db, steps, cwd):
     memory = db == ":memory:"
+    # The memory shell frames statements on semicolons and EOF, even on one line.
+    separator = " " if memory else "\n"
     result = subprocess.run([check.SHELL, "session", db], cwd=cwd,
-                            input="".join(sql + "\n" for sql, _ in steps),
+                            input=separator.join(sql for sql, _ in steps),
                             encoding="utf-8", capture_output=True, timeout=20)
     if memory:
         assert not list(cwd.iterdir()), "memory session left files behind"
@@ -210,6 +238,7 @@ def session(db, steps, cwd):
     assert result.stderr == ("sqlite_lean: session completed with errors\n" if errors else ""), result
     lines = result.stdout.splitlines()
     assert len(lines) == len(steps), result
+    differences = []
     for line, (sql, obs) in zip(lines, steps):
         event = json.loads(line)
         if isinstance(obs, Rows):
@@ -220,6 +249,9 @@ def session(db, steps, cwd):
             kind = "error"
             detail = (obs.sqlite if memory else
                       "Silmaril.Formats.Sqlite.WriteProfile.Error." + obs.profile_error)
+            if memory and obs.memory_difference and event["detail"] == obs.memory_difference:
+                detail = obs.memory_difference
+                differences.append(f"{sql} SQLite={obs.sqlite!r} Lean={detail!r}")
         elif obs is None:
             kind, detail = "ok", "schema" if memory else "transaction"
         else:
@@ -228,21 +260,25 @@ def session(db, steps, cwd):
         # Python equality alone would accept True and 1.0 for an integer 1.
         assert json.dumps(event, sort_keys=True) == json.dumps(expected, sort_keys=True), (
             sql, line, expected)
+    return differences
 
 
 FILE_CASES = {"statement-abort", "rollback-and-eof"}
-MEMORY_CASES = {"typed-ddl", "fresh-table"}
+MEMORY_CASES = {"typed-ddl", "fresh-table", "quoted-any", "constraint-priority"}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shell", type=Path, default=check.SHELL)
     parser.add_argument("--profile", choices=["reader", "file", "memory"], default="reader")
+    parser.add_argument("--allow-known-differences", action="store_true",
+                        help="report known diagnostic differences without a failing exit status")
     args = parser.parse_args()
     if not __debug__:
         parser.error("run without -O to enable the assertions")
     assert FILE_CASES | MEMORY_CASES <= {case.name for case in CASES}
     check.SHELL = args.shell.resolve(strict=True)
+    found_difference = False
     with tempfile.TemporaryDirectory() as temp:
         directory = Path(temp)
         native = check.oracle(directory)
@@ -271,10 +307,17 @@ def main():
             elif args.profile == "memory" and case.name in MEMORY_CASES:
                 oracle_script(native, ":memory:", case)
                 # typed-ddl leaves a table named fresh. The next process must not see it.
-                session(":memory:", case.steps, work)
-                print(f"PASS memory {case.name} script")
+                differences = session(":memory:", case.steps, work)
+                if differences:
+                    found_difference = True
+                    for message in differences:
+                        print(f"DIFF memory {case.name} {message}")
+                else:
+                    print(f"PASS memory {case.name} script")
             else:
                 print(f"GAP {args.profile} session {case.name}")
+    if found_difference and not args.allow_known_differences:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
