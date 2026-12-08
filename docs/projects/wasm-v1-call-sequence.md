@@ -6,7 +6,10 @@ void defined start whose body is `List.replicate n (call 0)`, for **every natura
 It proves native validation/preparation, actual Core admission and exhaustive
 finite finish/stuck classification. **Global family divergence and native
 execution/adapter reflection are deferred**, not silently supplied by finite
-classification or successful examples.
+classification or successful examples. The successor
+[CallDivergence](wasm-v1-call-divergence.md) now proves the all-n Core divergence
+iff and complete public observation sets using an independent actual-step rank;
+native execution/adapter reflection remain deferred.
 
 Public API:
 
@@ -192,7 +195,9 @@ does not establish adapter compatibility or frontier preservation.**
 
 ## Precisely deferred
 
-- Global all-n divergence iff/no-divergence and complete public behaviour sets.
+- Global all-n divergence iff/no-divergence and complete public behaviour sets
+  are not proved in this finite module; they are now discharged by
+  [CallDivergence](wasm-v1-call-divergence.md).
 - Native family execution/instantiation and both-adapter execution witnesses.
 - Reverse native host-outcome/erased-store adequacy and native/Core reflection for
   this family. None is assumed or derived from asymmetric compatibility. A future
@@ -214,7 +219,9 @@ lake build --wfail Silmaril.Wasm.V1.SOS.CallSequence.Tests
 make check CHECK_TARGETS='+Silmaril.Wasm.V1.SOS.CallSequence.Tests +Silmaril.Wasm.V1.SOS.SequentialRaw.Tests'
 ```
 
-The new tests audit **49** public theorem closures; predecessor tests audit the
+The tests audit **52** public theorem closures (49 original exports plus the
+subsequently factored strict trap-residue descent and two unchanged startup
+successor exports); predecessor tests audit the
 **four newly exposed unchanged continuation proofs**, as well as their 46 earlier
 exports. Only propext/Classical.choice/Quot.sound are permitted. Promotion also
 retains the eighteen predecessor test roots. No sorry, new axiom, native_decide,
