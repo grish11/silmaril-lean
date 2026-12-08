@@ -36,6 +36,44 @@ with [`CheckReversed.py`](../../scripts/parquet-int32-byte-array-group/CheckReve
 The normative clause inventory for extending this profile is tracked in
 [`parquet-normative-coverage-inventory.md`](parquet-normative-coverage-inventory.md).
 
+## Ordered leaf lists
+
+[`WholeFile.Ordered.valid`](../../Silmaril/Formats/Parquet/WholeFile/Ordered/Defs.lean)
+removes the fixed `[INT32, BYTE_ARRAY]` width and order. The observed schema is
+the file's complete flat leaf list in footer order. Each position is an INT32 or
+a BYTE_ARRAY leaf, required or optional. A `Derivation` records five things:
+
+- The checked snapshot of exactly the source bytes.
+- A flat root whose children are exactly the leaves (`coverage`: no extra or
+  missing leaf).
+- A binding of position `i` to footer leaf `i` (`positions`: no projection or
+  reordering).
+- For every footer row group, aligned columns whose row count is the group's
+  footer row count. Each leaf of each group has its own source-bound
+  `FlatColumn.ColumnWire` chunk and page evidence.
+- The observed rows: the groups' rows in footer order.
+
+The page profile is unchanged: uncompressed codec-0 PLAIN pages decoded by the
+existing callbacks.
+
+[`Ordered.Thms`](../../Silmaril/Formats/Parquet/WholeFile/Ordered/Thms.lean)
+proves the following:
+
+- `schema_length` and `valid_schema_length`: the footer schema is the root plus
+  one leaf per position.
+- `leaf_at`: each position's footer name, physical type and nullability.
+- `positions_injective`.
+- `toRows_cell`: row order inside a group.
+- `rowCount`: the observed row count is the sum of group row counts.
+- `fixed_le`: `WholeFile.valid ≤ Ordered.valid`, so the old exact profile is
+  the width-two instance. `MixedV1.ordered_valid_table` transports the fixture
+  theorem without re-running its kernel proof.
+
+An executable checker, its soundness theorem, and a generated three-column or
+reversed-pair fixture with extra- and missing-binding rejections are the next
+increments. Until they land, the ordered relation has no decoder admitting it
+beyond the width-two inclusion.
+
 ## Kernel-checked fixture
 
 [`WholeFile.MixedV1`](../../Silmaril/Formats/Parquet/WholeFile/MixedV1/Thms.lean)
@@ -63,5 +101,6 @@ Scoped build:
 lake build --wfail \
   +Silmaril.Formats.Parquet.WholeFile.Thms \
   +Silmaril.Formats.Parquet.WholeFile.Tests \
+  +Silmaril.Formats.Parquet.WholeFile.Ordered.Thms \
   +Silmaril.Formats.Parquet.WholeFile.MixedV1.Thms
 ```
