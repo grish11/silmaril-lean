@@ -21,12 +21,11 @@ The gaps it fills: none of these modules had **code points** (surrogates include
 **BOM-stripping scheme decoders** (the existing `schemeLanguage` is a membership predicate only),
 or a statement of what the `latin1+utf16` tag means independent of Wasm memory.
 
-ASCII and Latin-1 decoders are left to the planned `Silmaril.Formats.TextDecoder` foundation
-(`asciiDec`, `latin1Dec`); `CompactString.latin1Chars` is only the Latin-1 payload of a compact
-string. Nothing here depends on the foundation. Its `PCharDecoder`/`ByteTextDecoder` shapes
-match `UTF8.decodeOneStrict : List UInt8 → Option (Char × List UInt8)` and
-`UTF8.decodeStrict : List UInt8 → Option (List Char)` (and the UTF-16/32 analogues), so the
-bridge can be added in a later, separate change.
+ASCII and Latin-1 decoders come from the `Silmaril.Formats.TextDecoder` foundation
+(`asciiDec`, `latin1Dec`, #9723) and are reused, not redefined. `CompactString.latin1Chars` is
+only the Latin-1 payload of a compact string. The encoding modules do not depend on the
+foundation. The single module `Silmaril.Formats.Unicode.TextDecoder` bridges the two (see
+[below](#as-formatstextdecoder-decoders)).
 
 ## Values: `Char` is not a code point
 
@@ -123,10 +122,101 @@ The vectors in `Tests.lean` come from these sources: Unicode Table 3-4 in all th
 the D98 and D101 scheme serializations, the Table 3-6/3-7 boundaries, RFC 3629 §7, and WTF-8
 §4.2, §6, §6.4 and §6.5.
 
+## As `Formats.TextDecoder` decoders
+
+`Silmaril.Formats.Unicode.TextDecoder` (namespace `Silmaril.Formats.Unicode.Decoders`) states
+these encodings in the interface of [text-decoders.md](text-decoders.md) (#9723).
+
+### Codeword decoders (`PCharDecoder`)
+
+`exactlyOne step` turns a stream step (one codeword plus the rest) into a decoder of exactly one
+codeword, and `exactlyOne_eq_some_iff` turns a step specification `step b = some (a, r) ↔ b =
+enc a ++ r` into `exactlyOne step b = some a ↔ b = enc a`. The codeword decoders are:
+
+- UTF-8: `utf8CodewordDec`, with `utf8Codeword = exactlyOne UTF8.decodeOneStrict`.
+- UTF-16: `utf16CodewordDec` on code units.
+- UTF-16BE/LE on bytes: `utf16ByteCodewordDec e`.
+- UTF-32: `utf32UnitDec`, which equals the foundation's `uint32CharDec`.
+- UTF-32BE/LE on bytes: `utf32ByteCodewordDec e`.
+
+Code-point-valued versions, `utf8CPCodewordDec` and `utf16CPCodewordDec`, keep surrogates and
+have type `Decoder (Option CodePoint)`. Codeword decoders never strip a byte-order mark:
+`FE FF` read as UTF-16BE is `U+FEFF`. The serialization renamings are `utf16UnitsToBytes e`
+and `utf32UnitToBytes e`.
+
+### Renamings through `natChar`
+
+These are strict renamings, so a rejected input must go to a rejected input.
+
+| renaming | symbol map | rejected inputs go to |
+|---|---|---|
+| `utf8CodewordToNat : utf8CodewordDec ⟶ natCharDec` | code point of the generalized codeword | its surrogate value, or `rejectedCode = 0x110000` for a non-codeword |
+| `utf16CodewordToNat : utf16CodewordDec ⟶ natCharDec` | code point of the single WTF-16 code point | the same |
+| `natToUtf8Codeword : natCharDec ⟶ utf8CodewordDec` | `utf8OfNat` (Table 3-6 below `0x110000`) | the encoded surrogate `ED A0..BF 80..BF`, or `[0xFF]` |
+| `natToUtf16Codeword : natCharDec ⟶ utf16CodewordDec` | `utf16OfNat` | a lone surrogate unit, or `[]` |
+| `natToUInt32 : natCharDec ⟶ uint32CharDec` | `utf32OfNat` | the unit itself, or `0x110000` |
+| foundation `uint32ToNat` | `UInt32.toNat` | — |
+
+The sentinel is the honest choice for strict renamings. A lax renaming would only preserve
+successes. Restricting to the codeword domains would leave `natChar` partial on
+`ℕ`. The equations behind the table are `utf8Codeword_eq_natChar`, `utf16Codeword_eq_natChar`,
+`utf8OfNat_codeword`, `utf16OfNat_codeword` and `utf32OfNat_unit`. They are encode/decode proofs:
+an encoded surrogate is rejected because generalized encoding is injective.
+
+### Canonical domains: isomorphisms on valid-domain types
+
+For a partial character decoder `X`:
+
+- `Dom X = {a // (X.dec a).isSome}` is its valid domain.
+- `domDec X` is the total decoder on that domain.
+- `domIncl X : totalToPartial.obj (domDec X) ⟶ X` is the strict inclusion.
+- `domMap` restricts a strict renaming to the domains, as the functor
+  `domFunctor : PCharDecoder ⥤ CharDecoder`.
+- `domInj` is `domDec` as an injective decoder, when `X` is uniquely representing (`InjOnDom`).
+
+This gives four injective decoders:
+
+- `scalarInj`: scalar values as numbers;
+- `utf8WordInj`: strict UTF-8 codewords;
+- `utf16WordInj`: strict UTF-16 codewords;
+- `utf32UnitInj`: valid UTF-32 units.
+
+The restricted sentinel renamings are isomorphisms in `InjCharDecoder`:
+`utf8ScalarIso : utf8WordInj ≅ scalarInj`, `utf16ScalarIso` and `utf32ScalarIso`. On a valid
+domain the sentinels are never reached. Hom-sets into injective decoders have at most one
+element, so the two round trips are identities. Test vectors compute through the isomorphisms,
+for example `C3 A9 ↦ E9 ↦ C3 A9`.
+
+### Whole text
+
+| decoder | type | |
+|---|---|---|
+| `utf8StrictDec` | `ByteTextDecoder` | `= utf8Dec` (foundation) |
+| `utf16BytesDec e` | `ByteTextDecoder` | `utf16Dec be = utf16BytesDec (if be then .big else .little)` |
+| `utf16SchemeDec`, `utf32SchemeDec` | `ByteTextDecoder` | a BOM is removed and selects the order; the default is big-endian (D98, D101) |
+| `utf32BytesDec e` | `ByteTextDecoder` | an initial `U+FEFF` is text |
+| `wtf8StrictDec`, `wtf8LossyDec` | `ByteTextDecoder` | `wtf8StrictDec = utf8StrictDec`; `PDec.of utf8Dec ≤ PDec.of wtf8LossyDec` |
+| `wtf8Dec`, `wtf16Dec` | `Decoder (Option (List CodePoint))` | surrogates are code points, not `Char` |
+| `punycodeDec` | `Decoder (Option (List CodePoint))` | RFC 3492, via `Silmaril.Encoding.Punycode` |
+| `punycodeTextDec` | `Decoder (Option String)` | rejects results containing a surrogate |
+
+Further facts:
+
+- `partialCharsToText_of_dec` relates whole text to codewords. Decoding the codewords of `cs`
+  one by one gives `String.ofList cs`.
+- `wtf16ToWtf8` (`ofWTF16`) is a strict renaming. The reverse, `wtf8ToWtf16Lax`, is only lax,
+  and `isEmpty_wtf8Dec_hom_wtf16Dec` shows that no strict one exists: `wtf16Dec` is total and
+  `wtf8Dec` is not.
+- Punycode and WTF-8 are whole-text decoders. They are not `concatOpt` of a character decoder.
+  - Punycode decoding does not respect `++`: `a-` decodes to `a`, but `a-a-` decodes to `a-a`
+    (a test vector).
+  - Byte concatenation of WTF-8 is not WTF-8 (`WTF8.concat`).
+
 ## Checking
 
 ```sh
 lake build --wfail Silmaril.Formats.Unicode.Tests \
+  Silmaril.Formats.Unicode.TextDecoder.Thms \
   Silmaril.Wasm.Component.Reference.ABI.String.Unicode.Thms
 scripts/check-layout.sh
 ```
