@@ -37,12 +37,27 @@ count_mismatch_rejected = true
 noneligible_rejected = true
 
 [eligible_commands]
-generated_xadd = ["XADD key * field value ...", "XADD key <ms>-* field value ...", "XADD key NOMKSTREAM * field value ..."]
+generated_xadd = [
+  "XADD key * field value ...",
+  "XADD key <ms>-* field value ...",
+  "XADD key NOMKSTREAM * field value ...",
+  "XADD key NOMKSTREAM <ms>-* field value ...",
+]
 nonblocking_list = [
   "LLEN", "LINDEX", "LRANGE", "LSET", "LINSERT", "LPOS", "LREM", "LTRIM",
   "LPUSH", "LPUSHX", "RPUSH", "RPUSHX", "LPOP", "RPOP",
   "LMOVE", "RPOPLPUSH", "LMPOP", "LMOVEM"
 ]
+
+[frame_classification]
+# classifyArgv three-way dispatch on ClockedGenerated.decode:
+#   some (.ok cmd)    → .generated cmd  (well-formed generated XADD)
+#   some (.error _)   → none            (malformed claimed XADD; NO fallback)
+#   none              → WireHistory.decode fallback → isListRequest filter
+# Fallback to WireHistory.decode occurs ONLY when ClockedGenerated.decode
+# returns none (command name not recognized as XADD). A malformed XADD
+# (some (.error _)) is rejected outright with no legacy fallback.
+malformed_xadd_fallback = false
 
 [rejected_commands]
 reason = "isListRequest returns none for non-list legacy commands"
@@ -86,7 +101,12 @@ pinned_sources = [
 ]
 
 [redis_probes]
-# Actually run against Redis 7.4.12 (redis:7-alpine); finite, not fabricated.
+# Non-baseline smoke evidence: actually run against Redis 7.4.12 (redis:7-alpine);
+# finite, not fabricated. These confirm WRONGTYPE cross-family behavior and FIFO
+# ordering at this version but are NOT pinned 8.12.0 baseline confirmation and do
+# not validate runtime shared-time semantics. Source-pinned evidence for
+# commandTimeSnapshot and FIFO ordering is in [source_evidence] above.
+status = "non-baseline smoke"
 redis_version = "7.4.12"
 
 [[redis_probes.runs]]

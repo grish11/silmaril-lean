@@ -17,7 +17,7 @@ supplied `UInt64` command-time snapshot.
 A **clean mixed transaction prefix** in this profile is:
 1. One bare MULTI frame (inline `MULTI\r\n` or RESP2 `*1\r\n$5\r\nMULTI\r\n`)
 2. A supplied positive number `n` of eligible command frames, each either:
-   - A generated-XADD frame (`XADD key (* | <ms>-*) [NOMKSTREAM] field value …`)
+   - A generated-XADD frame (`XADD key [NOMKSTREAM] (* | <ms>-*) field value …`)
      decoded by `StreamArgv.ClockedGenerated.decode`
    - A nonblocking list command (`RPUSH`, `LPUSH`, `LLEN`, `LINDEX`, …) decoded
      by `WireHistory.decode` and admitted via `isListRequest`
@@ -29,10 +29,15 @@ anywhere in the prefix, using the existing `Wire.readFrame` reader.
 ## Frame classification
 
 Each FIFO slot is classified from its wire argv via `classifyArgv` (#9039) and
-`isListRequest` (#9039): the generated XADD decoder is tried first; on failure,
-`WireHistory.decode` falls back and `isListRequest` restricts the legacy command
-to the nonblocking list family. Non-list legacy commands (hashes, sets, sorted
-sets) are rejected.
+`isListRequest` (#9039). The three-way dispatch on `ClockedGenerated.decode`:
+
+- `some (.ok cmd)`: the argv is a well-formed generated XADD → `.generated cmd`
+- `some (.error _)`: the argv claimed to be XADD but is malformed → rejected
+  (`none`); no fallback to `WireHistory.decode`
+- `none`: the command name is not XADD → `WireHistory.decode` is tried, and
+  `isListRequest` restricts the result to the nonblocking list family
+
+Non-list legacy commands (hashes, sets, sorted sets) are rejected.
 
 ## Semantic model
 
