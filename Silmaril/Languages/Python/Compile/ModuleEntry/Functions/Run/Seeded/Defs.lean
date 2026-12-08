@@ -3643,15 +3643,38 @@ def observeClassBody (space : Namespace) (context : CallContext)
     (⟨completion, [], none⟩, heap)
   | _, _ => fallback ()
 
+/-- Keep the statement's header and prepared namespace path unchanged.
+Each entered hook uses the reached heap and the captured lookup, if present,
+rather than the stock projection used by the module statement. -/
+def runPreparedClass (space : Namespace) (context : CallContext)
+    (plan : Core.Closure.Executor.ClassStatement.Plan) :
+    Core.Closure.Executor.ClassStatement.Reached Heap Core.Closure.Value :=
+  let moduleLookup := (callbackSession space context.heap).globals
+  let builder := classStatementBuilder space context
+  let fuel := Core.Closure.Executor.ClassStatement.hookFuel
+  match context.frameBuiltins with
+  | none => Core.Closure.Executor.ClassStatement.run context.table moduleLookup builder plan fuel context.heap
+  | some _ =>
+    let invoke : Core.Closure.Executor.ClassStatement.Invoke Heap := fun phase budget heap body =>
+      Core.Closure.Executor.ClassStatement.invokeOrdinary context.table
+        (generatorGlobals space { context with heap }) phase budget heap body
+    Core.Closure.Executor.ClassStatement.runWith .ordinary invoke context.table moduleLookup builder plan fuel context.heap
+
 def observeClassStatement (space : Namespace) (context : CallContext)
     (plan : Core.Closure.Executor.ClassStatement.Plan) : Effect × Heap :=
-  let session := callbackSession space context.heap
-  let result := (Core.Closure.Executor.ClassStatement.run context.table session.globals
-    (classStatementBuilder space context) plan Core.Closure.Executor.ClassStatement.hookFuel context.heap).2
+  let (events, result) := runPreparedClass space context plan
   match result with
   | .ok value heap => (⟨.ok (some (plan.destination, seededValue value)), [], none⟩, heap)
-  | .error (.rejected _ (.defined error)) heap =>
-    (⟨.error (.ofCall (callbackError (applyGlobalWrites space heap) error)), [], none⟩, heap)
+  | .error (.rejected phase (.defined error)) heap =>
+    let live := applyGlobalWrites space heap
+    -- Header rejection has no invocation events. The prepared body also
+    -- retains its old lookup; only hook failures use captured readback.
+    let failure := match context.frameBuiltins with
+      | some object =>
+        if !events.isEmpty && phase != .body then capturedCallbackError live object heap error
+        else callbackError live error
+      | none => callbackError live error
+    (⟨.error (.ofCall failure), [], none⟩, heap)
   | .error _ heap => (⟨.error .unsupported, [], none⟩, heap)
 
 def observeModuleEvaluation (space : Namespace) (heap : Heap) (action : ModuleEvaluation) :
