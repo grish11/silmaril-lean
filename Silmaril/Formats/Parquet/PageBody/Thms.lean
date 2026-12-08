@@ -5,6 +5,8 @@ public import Silmaril.Formats.Parquet.Plain.ByteArray.File.Defs
 public import Silmaril.Formats.Parquet.FlatColumn.Plain.Defs
 import Silmaril.Proofs.Formats.Parquet.PageBody.Bridge
 import Silmaril.Proofs.Formats.Parquet.PageBody.Plain
+import Silmaril.Proofs.Formats.Parquet.PageBody.Snappy
+public import Silmaril.Formats.Parquet.FlatScan.Snappy.Defs
 
 /-! Bridges from the existing payload decoder, page preparation and admitted
 PLAIN callback to the independently specified page-body relation. -/
@@ -19,15 +21,25 @@ theorem decodes_expands {expected : Nat} {codec : Payload.Codec} {input out : Li
     Expands codec input out :=
   Proofs.Formats.Parquet.PageBody.decodes_expands decodes specified
 
+/-- For every specified codec a payload decoder success is the `Expands`
+relation at the declared sizes, within the separate resource limits. -/
+theorem decode_specified_sound {bounds : Payload.Bounds} {codec : Payload.Codec}
+    (specified : Specified codec) {input out : List UInt8}
+    (read : Payload.decode bounds codec.id input = .ok out) :
+    Expands codec input out ∧ input.length = bounds.compressedSize ∧
+      bounds.compressedSize ≤ bounds.compressedLimit ∧ out.length = bounds.expectedSize ∧
+      bounds.expectedSize ≤ bounds.outputLimit :=
+  Proofs.Formats.Parquet.PageBody.decode_specified_sound specified read
+
 /-- For UNCOMPRESSED and LZ4_RAW the payload decoder succeeds exactly on the
 `Expands` relation at the declared sizes, within the separate resource limits. -/
 theorem decode_specified_iff {bounds : Payload.Bounds} {codec : Payload.Codec}
-    (specified : Specified codec) {input out : List UInt8} :
+    (complete : Complete codec) {input out : List UInt8} :
     Payload.decode bounds codec.id input = .ok out ↔
       Expands codec input out ∧ input.length = bounds.compressedSize ∧
         bounds.compressedSize ≤ bounds.compressedLimit ∧ out.length = bounds.expectedSize ∧
         bounds.expectedSize ≤ bounds.outputLimit :=
-  Proofs.Formats.Parquet.PageBody.decode_specified_iff specified
+  Proofs.Formats.Parquet.PageBody.decode_specified_iff complete
 
 /-- A prepared V1 page's whole body is the specified expansion of the stored body. -/
 theorem prepared_v1_holds {params : ScalarPage.Parameters} {limits : ScalarPage.Limits}
@@ -89,5 +101,16 @@ theorem plain_decodePage_holds {kind : ScalarPage.Kind} {limits : ScalarPage.Lim
       Holds metadata.codec params.sizes params.version body.toList expanded ∧
       Fits limits params.sizes :=
   Proofs.Formats.Parquet.PageBody.plain_decodePage_holds decoded specified
+
+/-- The existing Snappy INT32 PLAIN page callback supplies the page-body
+relation under codec 1 for its exact framed body, within its limits. -/
+theorem snappyInt32_decodePage_holds {limits : ScalarPage.Limits} {field : FlatScan.Field}
+    {source : Silmaril.Formats.Bytes} {frame : Page.Frame} {slots : List (Option Int32)}
+    (decoded : FlatScan.Snappy.decodePage limits field frame.value
+      (FlatColumn.frameBody source frame) = .ok slots) :
+    ∃ sizes version expanded,
+      Holds Payload.Codec.snappy.id sizes version (FlatColumn.frameBody source frame).toList expanded ∧
+      Fits limits sizes :=
+  Proofs.Formats.Parquet.PageBody.snappyInt32_decodePage_holds decoded
 
 end Silmaril.Formats.Parquet.PageBody

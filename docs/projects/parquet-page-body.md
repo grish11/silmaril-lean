@@ -14,13 +14,14 @@ two declared sizes:
 no resource limit:
 
 - UNCOMPRESSED is the identity.
+- SNAPPY is the raw block grammar and denotation
+  [`Snappy.Wire.Decodes`](parquet-raw-snappy.md#independent-grammar-and-denotation).
 - LZ4_RAW is the `Lz4Raw.Wire` grammar with `Lz4Raw.Denotes` from empty history.
 
-Other codecs are not specified here:
+Other codecs are not specified here, and remain open specification debts:
 
-- `Payload.Decodes` states raw Snappy through `Snappy.parseMember` equality and
-  GZIP through `Gzip.decoder` equality. Those are decoder results, not
-  independent specifications.
+- `Payload.Decodes` states GZIP through `Gzip.decoder` equality. That is a
+  decoder result, not an independent specification.
 - ZSTD's `FrameWire` carries resource limits.
 
 Specifying any of these needs an independent grammar or denotation first.
@@ -28,15 +29,27 @@ Resource limits are the separate `Fits`.
 
 [`PageBody.Thms`](../../Silmaril/Formats/Parquet/PageBody/Thms.lean) proves:
 
-- `decode_specified_iff`: for UNCOMPRESSED and LZ4_RAW, `Payload.decode`
-  succeeds exactly on `Expands` at the declared sizes within the limits. The
-  LZ4_RAW case uses `Lz4Raw.decode_complete`.
+- `decode_specified_sound`: for every specified codec, a `Payload.decode`
+  success is `Expands` at the declared sizes within the limits.
+- `decode_specified_iff`: for the `Complete` codecs, UNCOMPRESSED and LZ4_RAW,
+  `Payload.decode` succeeds exactly on `Expands` at the declared sizes within
+  the limits. The LZ4_RAW case uses `Lz4Raw.decode_complete`. Snappy
+  completeness is not yet proved.
 - `prepared_v1_holds` and `prepared_v2_holds`: the existing
   `ScalarPage.PreparedWire` evidence yields `Holds` for a specified codec. V1
   also yields the level/value split of the expanded body. V2 also yields the
   raw level prefix and the expanded value bytes.
 - `byteArray_decodePage_holds`: the admitted PLAIN BYTE_ARRAY page callback
   supplies `Holds` and `Fits` for its exact framed body under the footer codec.
+  This includes Snappy.
+- `snappyInt32_decodePage_holds`: the existing Snappy INT32 PLAIN callback
+  (`FlatScan.Snappy.decodePage`) supplies `Holds` under codec 1 and `Fits`.
+
+[`Ordered.Codec.Snappy`](../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/Snappy/Thms.lean)
+lifts these to whole files. `int32_snappy` and `byteArray_snappy` show that
+every Snappy chunk of an `Ordered.Codec` derivation satisfies
+`SnappyChunkWire`: each page additionally satisfies `PageBody.Holds` under
+codec 1.
 
 ## Common PLAIN callback and LZ4_RAW chunks
 
