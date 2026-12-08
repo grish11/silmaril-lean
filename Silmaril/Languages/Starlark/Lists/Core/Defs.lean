@@ -1407,19 +1407,28 @@ def insertDisplayEntry (receiver key value : Value) : Meaning Unit :=
 
 /-- Refine only the frozen guard from a validated indexed list write. Its
 reached state and address are unchanged; other operations keep `.frozen`. -/
+def indexedListWriteError (enabled : Bool) (error : Error) : Error :=
+  if enabled then
+    match error with
+    | .frozen address => .frozenListIndex address
+    | other => other
+  else error
+
 def indexedListWriteResult (enabled : Bool) : Outcome Unit → Outcome Unit
-  | .error (.frozen address) state =>
-    .error (if enabled then .frozenListIndex address else .frozen address) state
-  | other => other
+  | .error error state => .error (indexedListWriteError enabled error) state
+  | .ok value state => .ok value state
+
+def writeListIndex (address : Address) (index value : Value) : Meaning Unit :=
+  updateCell address fun elements => do
+    let i ← normalizeIndex elements.length index
+    pure (elements.set i.val value)
 
 def writeIndex (receiver index value : Value) : Meaning Unit :=
   match receiver with
   | .scalar _ | .tuple _ | .function _ | .moduleObj _ | .builtin _ | .string _ | .rawString _ | .bytes _
   | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .bytesElems _ | .range _ | .set _ => throw .assignmentTarget
   | .list address => fun state =>
-    indexedListWriteResult state.frozenListIndexDiagnostic (updateCell address (fun elements => do
-      let i ← normalizeIndex elements.length index
-      pure (elements.set i.val value)) state)
+    indexedListWriteResult state.frozenListIndexDiagnostic (writeListIndex address index value state)
   | .dict address => writeDict address index value
 
 /-- Plain source stores discriminate the reached receiver before interpreting

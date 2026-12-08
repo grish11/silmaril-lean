@@ -316,10 +316,15 @@ theorem extendListAction (address : Address) (source : Value) :
 theorem writeIndexScope (receiver index value : Value) : KeepsScope (writeIndex receiver index value) := by
   cases receiver with
   | list address =>
-    unfold writeIndex updateCell
-    apply scopeBind (actionList address).2
-    intro elements
-    exact scopeBind (actionExcept _).2 fun _ => (editAction _ _).2
+    have keep : KeepsScope (writeListIndex address index value) := by
+      unfold writeListIndex updateCell
+      apply scopeBind (actionList address).2
+      intro elements
+      exact scopeBind (actionExcept _).2 fun _ => (editAction _ _).2
+    intro state
+    have same := keep state
+    cases result : writeListIndex address index value state <;>
+      simpa [writeIndex, indexedListWriteResult, result, Iteration.finishState] using same
   | dict address =>
     unfold writeIndex writeDict
     intro state

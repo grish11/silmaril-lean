@@ -99,26 +99,31 @@ private theorem checked_write_keeps {before after : State} {receiver index value
     ∀ (address : Nat) (cell : Cell), before.heap[address]? = some cell → Protected cell.contents → after.heap[address]? = some cell := by
   cases receiver with
   | list address =>
-    simp only [writePlainIndex, writeIndex, updateCell] at ran
-    simp only [bind, EStateM.bind] at ran
+    have written : writeListIndex address index value before = .ok () after := by
+      cases result : writeListIndex address index value before with
+      | error => simp [writePlainIndex, writeIndex, indexedListWriteResult, result] at ran
+      | ok => simpa [writePlainIndex, writeIndex, indexedListWriteResult, result] using ran
+    clear ran
+    unfold writeListIndex updateCell at written
+    simp only [bind, EStateM.bind] at written
     have fixed : finishState (listElements address before) = before :=
       projectCell_finishState _ _ _
     cases elements : listElements address before with
-    | error error final => simp [elements] at ran
+    | error error final => simp [elements] at written
     | ok items final =>
       rw [elements] at fixed
       change final = before at fixed
       subst final
-      simp only [elements] at ran
+      simp only [elements] at written
       cases normalized : normalizeIndex items.length index with
       | error error =>
-        simp only [normalized, fromExcept, Except.bind] at ran
-        change EStateM.Result.error error before = _ at ran
-        cases ran
+        simp only [normalized, fromExcept, Except.bind] at written
+        change EStateM.Result.error error before = _ at written
+        cases written
       | ok offset =>
-        simp only [normalized, Except.bind] at ran
-        change editCell address (fun _ => .ok (.list (items.set offset.val value))) before = _ at ran
-        exact edit_keeps ran
+        simp only [normalized, Except.bind] at written
+        change editCell address (fun _ => .ok (.list (items.set offset.val value))) before = _ at written
+        exact edit_keeps written
   | dict address =>
     change writeDict address index value before = _ at ran
     rw [writeDict] at ran

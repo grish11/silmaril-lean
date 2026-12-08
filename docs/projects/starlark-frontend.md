@@ -144,13 +144,14 @@ Standalone, cold, and warmed Lean runs with the real `assert.star` producer
 and default rendering retire **10/50** commands and stop at `str(outer)`
 (command 11, line 27, `[663,704)`). Explicitly enabling
 [callable rendering](#opt-in-callable-rendering) on the same source advances
-all three routes to **21/50**. Command 22 (`assert.fails(sq2, "frozen list")`,
-line 48, `[1114,1146)`) reaches the indexed write to a frozen list and stops
-with the typed `.frozen` fault; the caught-error adapter does not project that
-fault as text. Neither the constructor nor the field store is reached.
-Pinned Go completes the unchanged chunk with its genuine test harness.
-The measured cutoff precedes the recursion checks, the host's special binary
-addition and hashing, and the separate eighth-chunk recursion option.
+all three routes to **21/50**. The further [frozen-list indexed-write opt-in](#opt-in-frozen-list-indexed-write-diagnostic)
+lets `assert.fails(sq2, "frozen list")` catch the actual write refusal, moving
+all three routes to **23/50**. Command 24 (`assert.fails(lambda: fib(10), …)`,
+line 55, `[1244,1308)`) now reaches the typed `recursiveCall 10` rejection.
+It has no caught-text projection in this profile. Neither the constructor
+nor the field store is reached. Pinned Go completes the unchanged chunk with
+its genuine test harness. The provider's special binary addition, hashing,
+and the eighth chunk's explicit recursion option are separate.
 
 ### Opt-in host-object constructor and reads
 
@@ -1280,6 +1281,35 @@ The default-off rows are unchanged. This does not complete `misc.star`.
 [Dispatch agreement](../../Silmaril/Languages/Starlark/Functions/Expressions/Thms.lean) ·
 [State preservation](../../Silmaril/Languages/Starlark/Functions/Builtins/CallableRender/Thms.lean) ·
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/CallableRenderChecks.lean)
+
+### Opt-in frozen-list indexed-write diagnostic
+
+Seed `Lists.State.frozenListIndexDiagnostic := true` in the standalone
+runtime or the loader session. Only the reached frozen guard of a validated
+list indexed write then returns `.frozenListIndex address`; the default still
+returns `.frozen address`. Plain and augmented writes share this guard. The
+opt-in does not admit the host `catch` binding. When that binding is separately
+available, its existing handler projects only the new operation-specific fault
+to `cannot assign to element of frozen list`. Uncaught execution still returns
+a typed error at the same address. The projection does not inspect a restored
+frame or recover the operation from the heap address; generic `.frozen` (for
+example on a dictionary write) still has no caught-text projection.
+
+Pinned Go evaluates plain-store RHS, receiver, then index; augmented writes
+read the receiver and index before evaluating the RHS, and later attempt the
+write on the reached cell. The diagnostic does not change those schedules,
+the iterator guards, or the value in a refused slot. It does not roll back
+operand effects. Go checks a list index's `AsInt32` conversion and bounds
+before entering `List.SetIndex`, then checks frozen before active iteration.
+Lean keeps its existing checked list-index normalization and types, including
+an ordinary range fault for extremely wide integer controls. Tuple assignment
+and the Go dictionary's distinct frozen-before-key-hash refusal do not get
+new caught messages here. Go catches these other evaluation faults; the
+bounded Lean adapter deliberately propagates them unchanged.
+
+[Guard and execution theorems](../../Silmaril/Languages/Starlark/Functions/FrozenListIndex/Thms.lean) ·
+[Catch projection](../../Silmaril/Languages/Starlark/Functions/Builtins/Catch/Thms.lean) ·
+[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/FrozenListIndexChecks.lean)
 
 ### Bound string format
 

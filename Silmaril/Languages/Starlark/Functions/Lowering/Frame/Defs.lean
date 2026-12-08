@@ -24,6 +24,7 @@ structure StateMatch (start : Nat) (source target : State) : Prop where
   reports : source.reports = target.reports
   printTrace : source.printTrace = target.printTrace
   callableRender : source.callableRender = target.callableRender
+  frozenListIndexDiagnostic : source.frozenListIndexDiagnostic = target.frozenListIndexDiagnostic
   bindings : ∀ name, ¬ Scratch start name → source.bindings name = target.bindings name
 
 /-- The same successful value or error, with the exact state after scratch projection. -/
