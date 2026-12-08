@@ -42,14 +42,15 @@ SQL column variables (`ColumnRef`) and parameter placeholders (`Param`) are
 disjoint constructors. Substitution acts only on `Param`. It never reaches
 into identifiers, function names, collation names, or table names.
 
-### Expression-to-expression substitution constraints
+### Binding, not symbolic substitution
 
-For expression-to-expression substitution (rename + eval), the identity and
-composition laws hold, and evaluation commutes with renaming under an induced
-environment. This is explicitly *not* arbitrary expression splicing:
-- **Purity/Totality/Strictness/Linearity/No UB** constraints apply.
-- Recorded in `ExprSubstLawful` for callers who use expression-level
-  substitution beyond simple value binding.
+This module models ordinary SQLite parameter binding: each `param` is replaced
+by a scalar `SqlValue` literal (a Lit-map). It is *not* an expression
+substitution API for replacing parameters by column-dependent or compound
+expressions. The `rename` operation renames parameter identities; it does not
+introduce column references or subexpressions. The functor laws and
+rename-eval commutation hold for this Lit-map discipline and do not extend to
+arbitrary expression splicing.
 -/
 
 public section
@@ -133,8 +134,9 @@ theorem close_rename {P Q : Type} (f : P → Q) (env : Env Q) (e : Expr P) :
 -- ============================================================
 
 /-- Evaluating a renamed expression under a compatible environment
-   agrees with evaluating the original. The constraints of `ExprSubstLawful`
-   must hold for expression-level substitution beyond value binding. -/
+   agrees with evaluating the original under the composed environment.
+   This is a Lit-map identity: `rename` only relabels parameters, it does
+   not introduce column-dependent or compound subexpressions. -/
 theorem evalParameterized_rename {P Q : Type} (f : P → Q) (envQ : Env Q) (envP : Env P)
     (compatible : envQ ∘ f = envP) (row : RowEnv) (e : Expr P) :
     (e.rename f).evalParameterized envQ row = e.evalParameterized envP row :=

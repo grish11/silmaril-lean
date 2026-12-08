@@ -28,13 +28,13 @@ and closing with bindings for a small SQLite fragment.
    the AST-level substitution. The `LitValue` constructor models a typed value
    that the evaluator can observe without parsing SQL text.
 
-4. **Purity and evaluation constraints.** Expression-to-expression substitution
-   is not arbitrary splicing—it only produces the same result as binding the
-   parameter to a value *once* when the expression is pure, total, strict in
-   the substituted parameter, and the parameter is not duplicated in a context
-   where evaluation has side effects (short-circuit, nondeterministic/volatile
-   callbacks, duplicated parameters, UB). These constraints are stated
-   explicitly.
+4. **Binding, not symbolic substitution.** This module models ordinary SQLite
+   parameter binding: each `param` is replaced by a scalar `SqlValue` literal
+   via a Lit-map (`close`). It is *not* an expression substitution API for
+   replacing parameters by column-dependent or compound expressions. The
+   `rename` operation renames parameter identities and does not introduce
+   column references or subexpressions. Keep binding (parameter → scalar
+   literal) distinct from symbolic substitution (parameter → expression).
 
 5. **Frame assumptions.** The statement/evaluator law
    `eval(close env stmt, db) = evalParameterized stmt env db`
@@ -163,9 +163,11 @@ def SelectWhere.rename {P Q : Type} (f : P → Q) (s : SelectWhere P) : SelectWh
 -- § 4. Typed value substitution (simultaneous by parameter identity)
 -- ============================================================
 
-/-- Substitute all parameter occurrences simultaneously using a total
-   environment. Each parameter is replaced by its `LitValue`. The result
-   is a closed expression (no parameters remain). -/
+/-- Bind all parameters simultaneously using a total environment (Lit-map).
+   Each `param name` is replaced by `.litValue (env name)` — a scalar literal,
+   not a column-dependent or compound expression. The result is a closed
+   expression (no parameters remain). This is ordinary SQLite parameter
+   binding, not symbolic/expression substitution. -/
 def Expr.close {P : Type} (env : Env P) : Expr P → ClosedExpr
   | .litValue v => .litValue v
   | .column ref => .column ref
@@ -416,29 +418,5 @@ where
 def SelectWhere.evalParameterized {P : Type} (env : Env P) (db : DbSnapshot)
     (stmt : SelectWhere P) : SelectResult :=
   (stmt.close env).eval db
-
--- ============================================================
--- § 9. Purity and evaluation constraints for expression substitution
--- ============================================================
-
-/-- Conditions under which expression-to-expression substitution is lawful.
-   These rule out short-circuit evaluation with side effects, nondeterministic
-   or volatile callbacks, duplicated evaluation of impure parameters, and UB
-   paths. The constraints are stated explicitly so that callers can check them
-   and the law does not silently assume arbitrary splicing equals binding. -/
-structure ExprSubstLawful {P : Type} [DecidableEq P] (e : Expr P) where
-  /-- The expression evaluates all subexpressions (no short-circuit skip of a
-     parameter that would change semantics if evaluated vs not). For the strict
-     fragment this is automatic; for `logic .or` / `logic .and` with
-     side-effecting subexpressions it is an obligation. -/
-  strict : Bool := true
-  /-- No parameter occurs more than once in the expression tree. Duplicated
-     parameters are safe only when evaluation is pure (no observable effects
-     from evaluating the bound value expression multiple times). -/
-  linear : ∀ p : P, e.paramCount p ≤ 1
-  /-- The expression has no UB paths that substitution could expose or suppress.
-     In the tiny fragment (no user functions, no volatile built-ins), this is
-     trivially satisfied. -/
-  noUB : Bool := true
 
 end Silmaril.SQLite.Relational.Substitution
