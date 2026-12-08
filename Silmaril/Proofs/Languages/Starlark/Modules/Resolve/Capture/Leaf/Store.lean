@@ -91,11 +91,18 @@ private theorem insensitive_edit (address : Address) (edit : Contents → Except
 
 private theorem insensitive_list_write (address : Address) (index value : Value) :
     Insensitive (writeIndex (.list address) index value) := by
-  apply insensitive_bind (insensitive_project address _)
-  intro elements
-  apply insensitive_bind (insensitive_from_except _)
-  intro replacement
-  exact insensitive_edit _ _
+  have action : Insensitive (writeListIndex address index value) := by
+    unfold writeListIndex updateCell
+    apply insensitive_bind (insensitive_project address _)
+    intro elements
+    apply insensitive_bind (insensitive_from_except _)
+    intro replacement
+    exact insensitive_edit _ _
+  intro state bindings
+  simp only [writeIndex, action state bindings]
+  change indexedListWriteResult state.frozenListIndexDiagnostic
+    (mapState (fun final => withFrame final bindings) (writeListIndex address index value state)) = _
+  cases writeListIndex address index value state <;> rfl
 
 private theorem insensitive_dict_write (address : Address) (key value : Value) :
     Insensitive (writeIndex (.dict address) key value) := by

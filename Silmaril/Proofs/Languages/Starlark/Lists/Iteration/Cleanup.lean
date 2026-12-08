@@ -122,9 +122,12 @@ private theorem keeps_writeIndex (receiver index value : Value) :
     Preserves (writeIndex receiver index value) := by
   cases receiver with
   | scalar | tuple | function | moduleObj | builtin | string | rawString | bytes | stringElems | stringElemOrds | stringCodepoints | bytesElems | range | set => exact keeps_throw _
-  | list =>
-    rw [writeIndex]
-    exact keeps_update _ _
+  | list address =>
+    intro state
+    have keeps : Preserves (writeListIndex address index value) := keeps_update address _
+    have same := keeps state
+    cases result : writeListIndex address index value state <;>
+      simpa [writeIndex, indexedListWriteResult, result, finishState] using same
   | dict =>
     rw [writeIndex]
     intro state

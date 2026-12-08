@@ -62,6 +62,20 @@ theorem errorBytes_frozenListAppend (address : Address) :
 
 theorem errorBytes_frozen (address : Address) : errorBytes? (.frozen address) = none := rfl
 
+/-- Only the list indexed-write tag supplies this diagnostic; generic frozen
+cells and frozen bound-list `append` use their existing distinct paths. -/
+theorem errorBytes_frozenListIndex (address : Address) :
+    errorBytes? (.frozenListIndex address) = some "cannot assign to element of frozen list".toUTF8.data := rfl
+
+theorem finish_frozenListIndex (address : Address) (state : State) :
+    finish (.error (.frozenListIndex address) state) =
+      .ok (Lists.Value.ofStringBytes "cannot assign to element of frozen list".toUTF8.data) state := rfl
+
+theorem finishes_frozenListIndex (address : Address) (state : State) :
+    Finishes (.error (.frozenListIndex address) state)
+      (.ok (Lists.Value.ofStringBytes "cannot assign to element of frozen list".toUTF8.data) state) :=
+  .delivered (errorBytes_frozenListIndex address) (by decide)
+
 /-- Only the plain byte-store tag establishes the immutable receiver kind. -/
 theorem errorBytes_bytesAssignmentTarget :
     errorBytes? .bytesAssignmentTarget = some "bytes value does not support item assignment".toUTF8.data := rfl

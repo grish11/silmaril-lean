@@ -123,7 +123,13 @@ private theorem writeIndex_failure (target index result : Lists.Value) (state fa
     (error : Lists.Error) (ran : writeIndex target index result state = .error error failed) :
     failed = state := by
   cases target with
-  | list address => exact updateCell_failure state failed address _ error ran
+  | list address =>
+    cases write : writeListIndex address index result state with
+    | ok value final => simp [writeIndex, indexedListWriteResult, write] at ran
+    | error fault final =>
+      have same := updateCell_failure state final address _ fault write
+      simp only [writeIndex, indexedListWriteResult, write, EStateM.Result.error.injEq] at ran
+      exact ran.2.symm.trans same
   | dict address =>
     simp only [writeIndex, writeDict] at ran
     exact editCell_failure state failed address _ error ran

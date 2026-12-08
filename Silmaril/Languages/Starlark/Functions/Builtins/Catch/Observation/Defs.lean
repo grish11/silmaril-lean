@@ -89,6 +89,7 @@ def errorBytes? : Error → Option (Array UInt8)
     some (s!"function {name} got multiple values for parameter ".toUTF8.data ++
       (quoteStringBytes parameter.toUTF8).toArray)
   | .frozenListAppend _ => some "append: cannot append to frozen list".toUTF8.data
+  | .frozenListIndex _ => some "cannot assign to element of frozen list".toUTF8.data
   | .bytesAssignmentTarget => some "bytes value does not support item assignment".toUTF8.data
   | .bytesIndexRange i 0 => some s!"index {i} out of range: empty bytes".toUTF8.data
   | .bytesIndexRange i (last + 1) =>
