@@ -11,16 +11,18 @@ field extraction, and structural invariants.
 namespace Silmaril.Formats.VegaLite
 
 /-- An empty encoding has zero channels. -/
-theorem Encoding.channelCount_empty :
+theorem Encoding.channelCount_empty (F T : Type) :
     (Encoding.mk (F := F) (Temporal := T) none none none none none none none
       none none none none none none none none none none).channelCount = 0 := by
   simp [channelCount]
 
+variable {F T : Type} in
 /-- Setting a single channel yields exactly one. -/
 theorem Encoding.channelCount_x_only (ch : ChannelDef F T) :
     ({ x := some ch : Encoding F T }).channelCount = 1 := by
   simp [channelCount]
 
+variable {F T : Type} in
 /-- Setting x and y yields exactly two. -/
 theorem Encoding.channelCount_xy (cx cy : ChannelDef F T) :
     ({ x := some cx, y := some cy : Encoding F T }).channelCount = 2 := by

@@ -45,13 +45,6 @@ inductive AggregateOp where
   | min | max | argmin | argmax | values
   deriving DecidableEq, Repr
 
-/-- Time units supported by Vega-Lite (§ timeunit). The `utc` flag selects
-UTC interpretation; without it the runtime uses local time. -/
-structure TimeUnit where
-  unit : TimeUnitGranularity
-  utc : Bool := false
-  deriving DecidableEq, Repr
-
 /-- Time unit granularity levels from the Vega-Lite spec. -/
 inductive TimeUnitGranularity where
   | year | quarter | month | week | day | dayofyear
@@ -61,6 +54,13 @@ inductive TimeUnitGranularity where
   | yearmonthdate_hours_minutes_seconds
   | monthdate | monthdatehours | hoursminutes
   | hoursminutesseconds | minutesseconds | secondsmilliseconds
+  deriving DecidableEq, Repr
+
+/-- Time units supported by Vega-Lite (§ timeunit). The `utc` flag selects
+UTC interpretation; without it the runtime uses local time. -/
+structure TimeUnit where
+  unit : TimeUnitGranularity
+  utc : Bool := false
   deriving DecidableEq, Repr
 
 /-- Sort order for encoding channels. -/
@@ -228,6 +228,7 @@ inductive Spec (F D Temporal : Type) where
               (spec : Spec F D Temporal)
   deriving Repr
 
+variable {F Temporal : Type} in
 /-- A well-formed unit spec has a mark and at least one encoding channel. -/
 def Encoding.hasChannel (enc : Encoding F Temporal) : Prop :=
   enc.x.isSome ∨ enc.y.isSome ∨ enc.color.isSome ∨ enc.size.isSome ∨
@@ -236,17 +237,19 @@ def Encoding.hasChannel (enc : Encoding F Temporal) : Prop :=
   enc.opacity.isSome ∨ enc.facet.isSome ∨ enc.order.isSome ∨
   enc.x2.isSome ∨ enc.y2.isSome
 
+variable {F Temporal : Type} in
 /-- Count the encoding channels present. -/
 def Encoding.channelCount (enc : Encoding F Temporal) : Nat :=
-  let count (o : Option α) := if o.isSome then 1 else 0
+  let count {β : Type} (o : Option β) := if o.isSome then 1 else 0
   count enc.x + count enc.y + count enc.x2 + count enc.y2 +
   count enc.color + count enc.opacity + count enc.size + count enc.shape +
   count enc.detail + count enc.text + count enc.tooltip +
   count enc.row + count enc.column + count enc.order + count enc.facet +
   count enc.strokeDash + count enc.strokeWidth
 
+variable {F Temporal : Type} [BEq F] in
 /-- Extract all field names referenced by an encoding. -/
-def Encoding.fields [BEq F] (enc : Encoding F Temporal) : List F :=
+def Encoding.fields (enc : Encoding F Temporal) : List F :=
   let collect (o : Option (ChannelDef F Temporal)) := match o with
     | some ch => ch.field.toList
     | none => []

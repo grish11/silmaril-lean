@@ -29,19 +29,19 @@ open Silmaril.Formats.VegaLite.Data
 open Silmaril.Formats.VegaLite.Datetime
 
 /-- Convenience: build a JSON string value from a Lean `String`. -/
-private def jsonString (s : String) : Ast := .scalar (some (.string (stringUnits s)))
-private def jsonNumber (n : Int) : Ast :=
+def jsonString (s : String) : Ast := .scalar (some (.string (stringUnits s)))
+def jsonNumber (n : Int) : Ast :=
   .scalar (some (.number ⟨n < 0, n.natAbs, 0⟩))
-private def jsonBool (b : Bool) : Ast := .scalar (some (.bool b))
-private def jsonNull : Ast := .scalar none
+def jsonBool (b : Bool) : Ast := .scalar (some (.bool b))
+def jsonNull : Ast := .scalar none
 
 /-- Encode a JSON object from key-value pairs, filtering out `none` values. -/
-private def jsonObject (entries : List (String × Option Ast)) : Ast :=
+def jsonObject (entries : List (String × Option Ast)) : Ast :=
   let present := entries.filterMap fun (k, v) => v.map (stringUnits k, ·)
-  .map (Silmaril.Formats.RawJson.ofEntries present)
+  .map (Silmaril.Formats.RawSyn.ofEntries present)
 
 /-- Encode a JSON array from a list of values. -/
-private def jsonArray (items : List Ast) : Ast :=
+def jsonArray (items : List Ast) : Ast :=
   .list (items.foldr (fun item acc => .cons item acc) .nil)
 
 /-- Encode a mark type to its JSON string name. -/
@@ -133,9 +133,10 @@ def encodeMarkDef (md : MarkDef) : Ast :=
     ]
   else jsonString (encodeMark md.mark)
 
+variable {Temporal : Type} in
 /-- Encode a channel definition. The `encodeTemporal` function converts
 the caller's temporal values to JSON. -/
-def encodeChannelDef (encodeTemporal : Temporal → Ast)
+def encodeChannelDef (_encodeTemporal : Temporal → Ast)
     (ch : ChannelDef String Temporal) : Ast :=
   jsonObject [
     ("field", ch.field.map jsonString),
@@ -153,6 +154,7 @@ def encodeChannelDef (encodeTemporal : Temporal → Ast)
       | some (.number d) => .scalar (some (.number d)))
   ]
 
+variable {Temporal : Type} in
 /-- Encode the full encoding object. -/
 def encodeEncoding (encodeTemporal : Temporal → Ast)
     (enc : Encoding String Temporal) : Ast :=
@@ -170,6 +172,7 @@ def encodeEncoding (encodeTemporal : Temporal → Ast)
     ("strokeWidth", enc.strokeWidth.map encCh)
   ]
 
+variable {Temporal : Type} in
 /-- Encode a cell value to JSON. -/
 def encodeCellValue (encodeTemporal : Temporal → Ast)
     (cell : CellValue Temporal) : Ast :=
@@ -180,11 +183,13 @@ def encodeCellValue (encodeTemporal : Temporal → Ast)
   | .null => jsonNull
   | .temporal t => encodeTemporal t
 
+variable {Temporal : Type} in
 /-- Encode an inline row to a JSON object. -/
 def encodeInlineRow (encodeTemporal : Temporal → Ast)
     (row : InlineRow Temporal) : Ast :=
   jsonObject (row.map fun (k, v) => (k, some (encodeCellValue encodeTemporal v)))
 
+variable {Temporal : Type} in
 /-- Encode inline data to JSON. -/
 def encodeInlineData (encodeTemporal : Temporal → Ast)
     (data : InlineData Temporal) : Ast :=
@@ -207,6 +212,7 @@ def encodeDataFormat : DataFormat → Ast
       ("feature", feature.map jsonString),
       ("mesh", mesh.map jsonString)]
 
+variable {Temporal : Type} in
 /-- Encode a data source. -/
 def encodeDataSource (encodeTemporal : Temporal → Ast)
     (src : DataSource Temporal) : Ast :=
@@ -217,6 +223,7 @@ def encodeDataSource (encodeTemporal : Temporal → Ast)
       ("format", source.format.map encodeDataFormat)]
   | .named source => jsonObject [("name", some (jsonString source.name))]
 
+variable {Temporal : Type} in
 /-- Encode a transform step. -/
 def encodeTransform (encodeTemporal : Temporal → Ast)
     (t : Transform String Temporal) : Ast :=
@@ -326,6 +333,7 @@ def encodeVLDatetime : VLDatetime → Ast
       ("utc", if dt.utc then some (jsonBool true) else none)
     ]
 
+variable {Temporal : Type} in
 /-- Encode a full specification to JSON.
 
 The `$schema` and `description` fields are added at the top level. -/

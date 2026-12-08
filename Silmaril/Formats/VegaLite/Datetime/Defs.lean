@@ -28,7 +28,7 @@ concrete `Temporal` parameter for the core AST.
 
 **Precision caveat.** Vega-Lite internally uses JavaScript `Date` (millisecond
 precision, UTC epoch). This formalization retains nanosecond precision through
-the existing `DatetimeInterop.Nanoseconds` type and explicitly marks the
+the existing `Silmaril.Formats.DatetimeInterop.Nanoseconds` type and explicitly marks the
 precision boundary at the VL/runtime interface.
 
 **Timezone caveat.** Vega-Lite's `timeUnit` with `utc: true` and `utc: false`
@@ -41,8 +41,8 @@ any particular timezone database.
 
 namespace Silmaril.Formats.VegaLite.Datetime
 
-open Silmaril.Numeric (Gregorian Timestamp)
-open Silmaril.Formats (RFC3339 ISO8601 DatetimeInterop)
+-- Uses fully qualified names for cross-region references to avoid
+-- ambiguity with same-named fields (month, day, etc.).
 
 /-- Component-form datetime literal, following Vega-Lite's DateTime object.
 Month is 1-indexed (January = 1), day is 1-indexed. -/
@@ -69,52 +69,63 @@ inductive VLDatetime where
   | epochMillis (value : Int)
   deriving DecidableEq, Repr
 
-/-- Datetime strategy parameters. These configure how temporal values are
-interpreted and projected. -/
+/-- Precision levels for the datetime bridge. This mirrors the subset of
+`Numeric.Timestamp.TickUnit` relevant to Vega-Lite. -/
+inductive DatetimePrecision where
+  | second | millisecond | microsecond | nanosecond
+  deriving DecidableEq, Repr
+
+/-- Convert to the shared `TickUnit` representation. -/
+def DatetimePrecision.toTickUnit : DatetimePrecision → Silmaril.Numeric.Timestamp.TickUnit
+  | .second => .second
+  | .millisecond => .millisecond
+  | .microsecond => .microsecond
+  | .nanosecond => .nanosecond
+
 structure DatetimeStrategy where
   /-- Whether to use UTC or local time for component datetimes. -/
   defaultUtc : Bool := false
   /-- The local UTC offset in minutes, when local time is selected.
   `none` means the offset is unknown (platform-dependent). -/
   localOffset : Option Int := none
-  /-- Maximum fractional second precision in nanoseconds. VL uses milliseconds
+  /-- Maximum fractional second precision. VL uses milliseconds
   natively; the bridge can retain higher precision from RFC 3339 sources. -/
-  maxPrecision : Timestamp.TickUnit := .millisecond
+  maxPrecision : DatetimePrecision := .millisecond
   deriving DecidableEq, Repr
 
 /-- Errors that can occur during datetime projection. -/
 inductive DatetimeError where
-  | parseError (input : String) (error : RFC3339.Error)
+  | parseError (input : String) (error : Silmaril.Formats.RFC3339.Error)
   | invalidDate (year : Int) (month day : Nat)
   | leapSecond
   | subPrecision
   | unknownLocalOffset
-  | conversionError (error : Timestamp.ConversionError)
+  | conversionError (error : Silmaril.Numeric.Timestamp.ConversionError)
   deriving DecidableEq, Repr
 
 /-- Convert component form to a Gregorian CivilDate. The VL spec uses
 0-indexed months (Jan=0), so we add 1 for the Gregorian convention. -/
-def DatetimeComponents.toCivilDate (dt : DatetimeComponents) : Gregorian.CivilDate :=
+def DatetimeComponents.toCivilDate (dt : DatetimeComponents) : Silmaril.Numeric.Gregorian.CivilDate :=
   { year := dt.year
     month := dt.month.val + 1
     day := dt.date.getD 1 }
 
 /-- Project an RFC 3339 text datetime to nanosecond ticks, using the
-existing `DatetimeInterop.ofRFC3339` bridge. -/
+existing `Silmaril.Formats.DatetimeInterop.ofRFC3339` bridge. -/
 def projectText (input : String) :
-    Except DatetimeError (DatetimeInterop.Projection RFC3339.DateTime) := do
-  let parsed ← (RFC3339.parse input).mapError (.parseError input)
-  (DatetimeInterop.ofRFC3339 parsed).mapError fun
+    Except DatetimeError (Silmaril.Formats.DatetimeInterop.Projection Silmaril.Formats.RFC3339.DateTime) := do
+  let parsed ← (Silmaril.Formats.RFC3339.parse input).mapError (.parseError input)
+  (Silmaril.Formats.DatetimeInterop.ofRFC3339 parsed).mapError fun
     | .leapSecond => .leapSecond
     | .subnanosecond => .subPrecision
 
 /-- Project component-form datetime to nanosecond ticks.
 Uses the ISO 8601 path for calendar validation and tick computation. -/
 def projectComponents (dt : DatetimeComponents) (strategy : DatetimeStrategy) :
-    Except DatetimeError DatetimeInterop.Nanoseconds := do
+    Except DatetimeError Silmaril.Formats.DatetimeInterop.Nanoseconds := do
   let civilDate := dt.toCivilDate
   match civilDate.toEpochDay? with
-  | none => throw (.invalidDate dt.year (dt.month.val + 1) (dt.date.getD 1))
+  | none => throw (DatetimeError.invalidDate dt.year (dt.month.val + 1) (dt.date.getD 1))
   | some epochDay =>
     let nanos := dt.milliseconds.val * 1000000
     let seconds : Int := epochDay * 86400 +
@@ -124,33 +135,33 @@ def projectComponents (dt : DatetimeComponents) (strategy : DatetimeStrategy) :
       return ⟨utcNanos⟩
     else match strategy.localOffset with
       | some offset => return ⟨utcNanos - offset * 60000000000⟩
-      | none => throw .unknownLocalOffset
+      | none => throw DatetimeError.unknownLocalOffset
 
 /-- Project epoch milliseconds to nanosecond ticks. -/
-def projectEpochMillis (ms : Int) : DatetimeInterop.Nanoseconds :=
+def projectEpochMillis (ms : Int) : Silmaril.Formats.DatetimeInterop.Nanoseconds :=
   ⟨ms * 1000000⟩
 
 /-- Project any VLDatetime to nanosecond ticks. This is the main bridge
 function connecting the VL temporal type to the existing datetime APIs. -/
 def project (dt : VLDatetime) (strategy : DatetimeStrategy) :
-    Except DatetimeError DatetimeInterop.Nanoseconds :=
+    Except DatetimeError Silmaril.Formats.DatetimeInterop.Nanoseconds :=
   match dt with
   | .text s => (projectText s).map (·.ticks)
   | .components c => projectComponents c strategy
   | .epochMillis ms => .ok (projectEpochMillis ms)
 
 /-- Encode projected ticks to a signed 64-bit payload at the strategy's
-precision, using the existing `DatetimeInterop.encode` bridge. -/
-def encodePayload (ticks : DatetimeInterop.Nanoseconds) (strategy : DatetimeStrategy) :
+precision, using the existing `Silmaril.Formats.DatetimeInterop.encode` bridge. -/
+def encodePayload (ticks : Silmaril.Formats.DatetimeInterop.Nanoseconds) (strategy : DatetimeStrategy) :
     Except DatetimeError Int64 :=
   let unit := match strategy.maxPrecision with
-    | .second => Silmaril.Formats.ColumnarTimestamp.Parquet.TimeUnit.seconds
-    | .millisecond => .millis
-    | .microsecond => .micros
-    | .nanosecond => .nanos
-  (DatetimeInterop.encode unit ticks).mapError fun
-    | .precisionLoss => .subPrecision
-    | .outOfRange => .conversionError .outOfRange
+    | .second => Silmaril.Formats.ColumnarTimestamp.Parquet.TimeUnit.millis -- second: encode at millis
+    | .millisecond => Silmaril.Formats.ColumnarTimestamp.Parquet.TimeUnit.millis
+    | .microsecond => Silmaril.Formats.ColumnarTimestamp.Parquet.TimeUnit.micros
+    | .nanosecond => Silmaril.Formats.ColumnarTimestamp.Parquet.TimeUnit.nanos
+  (Silmaril.Formats.DatetimeInterop.encode unit ticks).mapError fun
+    | .precisionLoss => DatetimeError.subPrecision
+    | .outOfRange => DatetimeError.conversionError .outOfRange
 
 /-- Full pipeline: project a VL datetime and encode it at the given precision. -/
 def projectAndEncode (dt : VLDatetime) (strategy : DatetimeStrategy) :
@@ -160,15 +171,15 @@ def projectAndEncode (dt : VLDatetime) (strategy : DatetimeStrategy) :
 
 /-- Parse an RFC 3339 string and return the UTC epoch day for date-only
 grouping (Vega-Lite `timeUnit: "yearmonthdate"`). Uses the existing
-`RFC3339.DateTime.utcEpochDay`. -/
+`Silmaril.Formats.RFC3339.DateTime.utcEpochDay`. -/
 def utcEpochDay (input : String) : Except DatetimeError Int := do
-  let parsed ← (RFC3339.parse input).mapError (.parseError input)
+  let parsed ← (Silmaril.Formats.RFC3339.parse input).mapError (.parseError input)
   return parsed.utcEpochDay
 
 /-- Extract Gregorian year/month/day from a projected datetime for
 timeUnit decomposition. This is the inverse direction of the bridge:
 from ticks back to calendar components. -/
-def ticksToComponents (ticks : DatetimeInterop.Nanoseconds) :
+def ticksToComponents (ticks : Silmaril.Formats.DatetimeInterop.Nanoseconds) :
     DatetimeComponents :=
   let totalSeconds := ticks.ticks / 1000000000
   let epochDay := totalSeconds / 86400
@@ -176,17 +187,17 @@ def ticksToComponents (ticks : DatetimeInterop.Nanoseconds) :
   -- Handle negative timestamps: adjust to positive day offset
   let (adjustedDay, adjustedSeconds) :=
     if daySeconds < 0 then (epochDay - 1, daySeconds + 86400) else (epochDay, daySeconds)
-  let date := Gregorian.CivilDate.ofEpochDay adjustedDay
-  let hours := adjustedSeconds / 3600
-  let minutes := (adjustedSeconds % 3600) / 60
-  let seconds := adjustedSeconds % 60
+  let civilDate : Silmaril.Numeric.Gregorian.CivilDate := Silmaril.Numeric.Gregorian.CivilDate.ofEpochDay adjustedDay
+  let h := adjustedSeconds / 3600
+  let m := (adjustedSeconds % 3600) / 60
+  let s := adjustedSeconds % 60
   let millis := (ticks.ticks % 1000000000).toNat / 1000000
-  { year := date.year
-    month := ⟨(date.month - 1) % 12, by omega⟩
-    date := some date.day
-    hours := ⟨hours.toNat % 24, by omega⟩
-    minutes := ⟨minutes.toNat % 60, by omega⟩
-    seconds := ⟨seconds.toNat % 60, by omega⟩
+  { year := civilDate.year
+    month := ⟨(civilDate.month - 1) % 12, by omega⟩
+    date := some civilDate.day
+    hours := ⟨h.toNat % 24, by omega⟩
+    minutes := ⟨m.toNat % 60, by omega⟩
+    seconds := ⟨s.toNat % 60, by omega⟩
     milliseconds := ⟨millis % 1000, by omega⟩
     utc := true }
 
