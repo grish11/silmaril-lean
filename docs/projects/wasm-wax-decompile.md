@@ -2060,6 +2060,31 @@ checks it in the kernel on `bRight`, `bBody` and `bRep`.
 The fixpoint covers encoder-produced bytes only; it says nothing about other `Encodes` forms. It
 makes no semantic claim.
 
+### I4: the located lowering driver for the all-`i32` `if` model (`IteLowerAt`)
+
+`lowerIT_of (c a b) (hr : iNoRot c a b = true) (hd : iDepth c a b + 2 ≤ Lower.dispatchFuel) :
+Task.lowerIT c a b` proves that production `Lower.lowerModule` returns exactly `itLowered c a b`
+on every module `SameUpToLoc` `iAst c a b`. Its only premises are the explicit rotation and fuel
+bounds. The shared bound covers I2's elaboration (`iDepth ≤ 99998`) and the subtree lowering
+(`depth + 2 ≤ 99999`).
+
+The typed-body step is discharged by I3's `lowerAt_i32_if` (`IteTopLower`), whose statement is
+`IteLowAt` up to argument order. `iteLowTyped_of_lowAt` turns it into the driver's contract
+`IteLowTyped`. The driver-side obligations are:
+
+* `LowTyped` at I2's exact cell offsets, through the merged bridge `BTree.lowTyped_typedAt`;
+* `lowerWith = lowerAt dispatchFuel`;
+* the entry's `retLabel = none`.
+
+`lowerIT_of_typed` is the same theorem with the contract as an explicit premise.
+
+The proof composes:
+
+* #9534's `located_of_sameUpToLoc` and `elabFuncWith_ite_of_reloc`;
+* the subtrees' shapes and absence of hints from relocation;
+* the located driver `lowerModule_boundModuleAstAt_of` (#9470);
+* an output identification with `oneFuncLowered`.
+
 ### Byte entry for the operator-tree family
 
 `Silmaril.Wasm.Wax.Full.Decompile.Param.OpTreeBytes.Thms` lifts `decompile_treeMod` to the byte
