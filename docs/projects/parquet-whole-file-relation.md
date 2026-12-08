@@ -423,3 +423,21 @@ to its slots, with no reader.
 - **Fixture.** A kernel-checked mixed-null page, plus rejections of a wrong null
   count and of a trailing PLAIN byte.
 - **Not covered.** Repetition and nesting, and chunk or file lifts.
+
+#### Optional pages over a codec collection
+
+[`FlatColumn/Expanded/Optional/Collection`](../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Optional/Collection/Defs.lean)
+composes the codec framing (`PageBody.HoldsWith t`) with `OptionalV2Int32`.
+
+- **Relation.** `OptionalV2PageWith t` contains no reader. The level prefix
+  stays raw, and only the value suffix is a codec slice of `t`.
+- **Readable form.** `readOptionalV2 C` runs `bodyWith C` and then the exact
+  optional checker. `readOptionalV2_sound` proves its successes satisfy the
+  relation.
+- **Extents.** `optional_extents`: a raw prefix of `definitionBytes` bytes, a
+  suffix of `compressed − definitionBytes` bytes,
+  `uncompressed = definitionBytes + 4 · (numValues − nulls)`, `numValues` slots
+  and `nulls` absent ones.
+- **Example.** `Optional/Collection/Examples` reads, in the kernel, a GZIP page
+  with mixed nulls through the default `payload`, and rejects a wrong declared
+  expanded size.
