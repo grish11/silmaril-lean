@@ -4,6 +4,7 @@ public import Silmaril.Formats.Parquet.ScalarPage.Defs
 public import Silmaril.Formats.Compression.Snappy.Wire.Defs
 public import Silmaril.Formats.Compression.Zstd.Format.Defs
 public import Silmaril.Formats.Compression.ContainerSpec.Defs
+public import Silmaril.Formats.Compression.Lz4Hadoop.Defs
 
 /-! # Parquet data-page bodies: stored bytes to exact expanded bytes
 
@@ -37,8 +38,13 @@ resource limit, and only for codecs with an independent specification:
   are not specified.
 - LZ4_RAW (7) is the `Lz4Raw.Wire` grammar with `Lz4Raw.Denotes` from empty
   history.
+- Legacy LZ4 (5) is `Lz4Hadoop.Frames`: zero or more single-chunk Hadoop
+  blocks (big-endian decompressed and compressed sizes), each one raw LZ4 block
+  under the same `Lz4Raw` relations. This is the profile both the Hadoop and the
+  Arrow readers accept. Arrow's raw-block fallback is not admitted, and codec 5
+  is not codec 7.
 
-Every other codec (LZO, Brotli, legacy LZ4) is unspecified (`False`) here.
+LZO and Brotli are unspecified (`False`) here.
 
 Resource limits are the separate `Fits`. -/
 
@@ -55,11 +61,12 @@ def Expands : Payload.Codec → List UInt8 → List UInt8 → Prop
   | .snappy, stored, expanded => Snappy.Wire.Decodes stored expanded
   | .zstd, stored, expanded => Zstd.Format.Decodes stored expanded
   | .lz4Raw, stored, expanded => ∃ block, Lz4Raw.Wire stored block ∧ Lz4Raw.Denotes none [] block expanded
+  | .lz4, stored, expanded => Lz4Hadoop.Frames stored expanded
   | _, _, _ => False
 
 /-- The codecs `Expands` specifies. -/
 def Specified : Payload.Codec → Prop
-  | .uncompressed | .gzip | .snappy | .zstd | .lz4Raw => True
+  | .uncompressed | .gzip | .snappy | .zstd | .lz4Raw | .lz4 => True
   | _ => False
 
 /-- The specified codecs whose payload decoder is also proved complete for `Expands`. -/

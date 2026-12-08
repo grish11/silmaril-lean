@@ -8,6 +8,8 @@ import Silmaril.Proofs.Formats.Parquet.PageBody.Plain
 import Silmaril.Proofs.Formats.Parquet.PageBody.Snappy
 import Silmaril.Proofs.Formats.Parquet.PageBody.Zstd
 import Silmaril.Proofs.Formats.Parquet.PageBody.Gzip
+import Silmaril.Proofs.Formats.Parquet.PageBody.Lz4Hadoop
+public import Silmaril.Formats.Compression.Lz4Hadoop.Vectors
 public import Silmaril.Formats.Parquet.FlatColumn.Zstd.Defs
 public import Silmaril.Formats.Parquet.FlatScan.Snappy.Defs
 
@@ -155,5 +157,20 @@ theorem gzip_gnu_hello :
     Expands .gzip [0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xcb, 0x48, 0xcd, 0xc9,
       0xc9, 0x07, 0x00, 0x86, 0xa6, 0x10, 0x36, 0x05, 0x00, 0x00, 0x00] [0x68, 0x65, 0x6c, 0x6c, 0x6f] :=
   Proofs.Formats.Parquet.PageBody.gzip_gnu_hello
+
+/-- A codec-5 reader success at exact stored and expanded sizes is a `CodecSlice` under codec 5. -/
+theorem lz4Hadoop_slice {budget compressed uncompressed : Nat} {input output : List UInt8}
+    (read : Compression.Lz4Hadoop.decode budget input = .ok output) (stored : input.length = compressed)
+    (expanded : output.length = uncompressed) :
+    CodecSlice Payload.Codec.lz4.id compressed uncompressed input output :=
+  Proofs.Formats.Parquet.PageBody.lz4Hadoop_slice read stored expanded
+
+/-- The exact V1 data page body of column `c0` in apache/parquet-testing
+`hadoop_lz4_compressed.parquet` (`c2530e40…8865`, parquet-mr 1.10.1) satisfies
+the page-body relation under codec 5. -/
+theorem parquetMr_c0_v1 (definitionEncoding repetitionEncoding : Int) :
+    Holds Payload.Codec.lz4.id ⟨12, 3⟩ (.v1 definitionEncoding repetitionEncoding)
+      Compression.Lz4Hadoop.Vectors.dataC0 (.v1 Compression.Lz4Hadoop.Vectors.plainC0) :=
+  Proofs.Formats.Parquet.PageBody.parquetMr_c0_v1 definitionEncoding repetitionEncoding
 
 end Silmaril.Formats.Parquet.PageBody

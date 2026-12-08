@@ -16,7 +16,7 @@ uncompressed size. Expected results:
   These are bare raw blocks, which only Arrow's compatibility fallback reads.
 It also checks that the Lean vectors in
 Silmaril/Formats/Compression/Lz4Hadoop/Vectors.lean are the exact payloads of
-the c1 and v11 dictionary pages, and that PyArrow reads all three files.
+the c1 and v11 dictionary pages and the c0 V1 data page, and that PyArrow reads all three files.
 """
 
 from hashlib import sha256
@@ -42,6 +42,7 @@ FILES = {
 VECTORS = {
     ("c1", 2): "0000000e0000000fe00300000061626303000000646566",
     ("v11", 2): "000000180000001611000100404540cdcc0100a01e400000000000104540",
+    ("c0", 0): "00000003000000043001030c",
 }
 
 
@@ -87,6 +88,7 @@ def frames(body, uncompressed):
 
 directory = Path(sys.argv[1])
 seen = {}
+found = set()
 for name, (digest, hadoop) in FILES.items():
     data = (directory / name).read_bytes()
     assert sha256(data).hexdigest() == digest, name
@@ -108,7 +110,9 @@ for name, (digest, hadoop) in FILES.items():
                     key = (chunk.path_in_schema, fields[1])
                     if name == "hadoop_lz4_compressed.parquet" and key in VECTORS:
                         assert body.hex() == VECTORS[key], key
+                        found.add(key)
                 position += size + fields[3]
 assert max(seen["hadoop_lz4_compressed_larger.parquet"]) == 3
+assert all(k in found for k in VECTORS), found
 print("codec-5 profile: parquet-mr pages are single-chunk Hadoop frames (up to 3 per page);",
       "parquet-cpp pages need the raw fallback; Lean vectors match")
