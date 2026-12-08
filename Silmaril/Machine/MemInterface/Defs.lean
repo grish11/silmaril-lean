@@ -81,10 +81,8 @@ theorem Hom.ext_of_eq {A B : Interface} {f g : A ⟶ B}
     (hcmd : ∀ c, f.cmdMap c = g.cmdMap c)
     (hrep  : ∀ c r, f.replyMap c r = g.replyMap c (hcmd c ▸ r)) : f = g := by
   obtain ⟨fcmd, frep⟩ := f; obtain ⟨gcmd, grep⟩ := g
-  simp only at hcmd hrep
   have hcmd' : fcmd = gcmd := funext hcmd
   subst hcmd'
-  simp only [show ∀ c, hcmd c = @rfl _ (fcmd c) from fun c => proof_irrel _ _] at hrep
   exact congrArg (Hom.mk fcmd) (funext fun c => funext fun r => hrep c r)
 
 end Interface
