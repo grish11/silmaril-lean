@@ -16,6 +16,7 @@ checked by the PyArrow 26.0.1 and Thrift 0.25.0 oracle in
 namespace Silmaril.Formats.Parquet.WholeFile
 
 open Silmaril.Formats
+open Silmaril.Relational
 open Silmaril.Formats.Parquet.Int32ByteArrayGroup
 
 private def v1 : Bytes :=
@@ -53,12 +54,33 @@ private def mixedNumbers : List (Option Int32) :=
 
 private def mixedRows : List Row := mixedNumbers.zip mixedText
 
+inductive Cell where
+  | int32 (value : Int32)
+  | bytes (value : Bytes)
+  deriving DecidableEq
+
+private def encodeCell : (kind : Kind) → Option (Value kind) → Option Cell
+  | .int32 _, value => value.map Cell.int32
+  | .byteArray _, value => value.map Cell.bytes
+
+private def normalized (table : Scan.Observation String Value) :
+    List (String × Kind) × List (List (Option Cell)) :=
+  let positions := List.finRange table.schema.width
+  (positions.map (fun i => table.schema.kind i),
+    positions.map (fun i =>
+      table.rows.map (fun row => encodeCell (table.schema.kind i).2 (row i))))
+
+private def expectedMixed : List (String × Kind) × List (List (Option Cell)) :=
+  ([ ("number", .int32 .optional), ("text", .byteArray .optional) ],
+    [mixedNumbers.map (·.map Cell.int32), mixedText.map (·.map Cell.bytes)])
+
 #guard match openFileOrdered {} positiveTwoLeaf number text with
   | .ok _ => True
   | .error _ => False
 
 #guard match readFileOrdered {} positiveTwoLeaf number text with
-  | .ok _ => True
+  | .ok table =>
+      decide (normalized table = expectedMixed)
   | .error _ => False
 
 #guard readFileRowGroup {} positiveTwoLeaf number text 0 = .ok mixedRows
