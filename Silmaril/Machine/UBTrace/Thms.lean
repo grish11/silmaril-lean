@@ -156,12 +156,19 @@ theorem UBForgetFunctor_map_comp
 
 /-! ## Concrete Kleisli no-UB WP: memory read -/
 
-/-- **`terminalPrefix` for `ubReadByte`.**  The terminal prefix of `ubReadByte`
-is `none` iff the address is undefined (UB), and `some [b]` iff the address
-holds byte `b`. -/
+/-- **`terminalPrefix` for `ubReadByte`.**
+The terminal prefix is always `some` — `ubReadByte` never diverges — but the
+prefix length differs:
+- `readByte? addr = some b` → `.complete [b]` → terminal prefix `some [b]`.
+- `readByte? addr = none`   → `.ubAfter []`  → terminal prefix `some []`.
+
+The correct RHS is `some ((m.readByte? addr).toList)`, which gives `some [b]`
+in the success case and `some []` (the empty observed prefix before UB) in the
+missing-address case.  Using `.map (fun b => [b])` would give `none` for the
+missing case — wrong, because `ubReadByte` records a `some []` prefix, not the
+absence of a prefix. -/
 theorem ubReadByte_terminalPrefix (m : Machine.Memory) (addr : Nat) :
-    (ubReadByte m addr).terminalPrefix =
-      (m.readByte? addr).map (fun b => [b]) := by
+    (ubReadByte m addr).terminalPrefix = some ((m.readByte? addr).toList) := by
   cases h : m.readByte? addr with
   | none   => simp [ubReadByte, h, UBRun.terminalPrefix]
   | some b => simp [ubReadByte, h, UBRun.terminalPrefix]
