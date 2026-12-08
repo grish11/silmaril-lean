@@ -27,6 +27,7 @@ structure StateMatch (start : Nat) (source target : State) : Prop where
   frozenListIndexDiagnostic : source.frozenListIndexDiagnostic = target.frozenListIndexDiagnostic
   recursiveCallDiagnostic : source.recursiveCallDiagnostic = target.recursiveCallDiagnostic
   boundSearchIdentity : source.boundSearchIdentity = target.boundSearchIdentity
+  setCardinality : source.setCardinality = target.setCardinality
   bindings : ∀ name, ¬ Scratch start name → source.bindings name = target.bindings name
 
 /-- The same successful value or error, with the exact state after scratch projection. -/

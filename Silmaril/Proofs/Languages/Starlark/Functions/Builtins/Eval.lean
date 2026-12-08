@@ -331,7 +331,13 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
     | host host => cases host <;> simp [maxArity] at arity <;> rfl
     | _ => simp_all [maxArity] <;> rfl
   | bool => exact runMap _ _ _
-  | @lenCollection value out noString noRawString noStringElems noStringElemOrds noRange noBytes reads =>
+  | @lenSetDisabled address disabled =>
+    change lenSetAt address state = _
+    simp [lenSetAt, disabled]
+  | @lenSet address _ enabled observed =>
+    change lenSetAt address state = _
+    simp [lenSetAt, enabled, (GoSet.Runtime.observes_iff ..).mp observed]
+  | @lenCollection value out noString noRawString noStringElems noStringElemOrds noRange noBytes noSet reads =>
     have read := items_eq_of_reads reads
     cases value with
     | string => exact (noString _ rfl).elim
@@ -340,6 +346,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
     | stringElemOrds => exact (noStringElemOrds _ rfl).elim
     | range => exact (noRange _ rfl).elim
     | bytes => exact (noBytes _ rfl).elim
+    | set => exact (noSet _ rfl).elim
     | _ => exact (runMap (countValue ∘ List.length) _ state).trans (by rw [read]; rfl)
   | list reads => exact (runBind _ allocate state).trans (by rw [items_eq_of_reads reads])
   | tuple reads => exact (runBind _ allocateTuple state).trans (by rw [items_eq_of_reads reads])
@@ -733,13 +740,19 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           | bytes => exact .lenBytes
           | stringElems => exact .lenStringElems
           | stringElemOrds => exact .lenStringElemOrds
-          | scalar | list | tuple | dict | function | moduleObj | builtin | set | stringCodepoints | bytesElems =>
+          | set address =>
+            change Invokes state .len ⟨[.set address], []⟩ (lenSetAt address state)
+            cases enabled : state.setCardinality
+            · simpa [lenSetAt, enabled] using Invokes.lenSetDisabled (address := address) enabled
+            · simpa [lenSetAt, enabled] using
+                Invokes.lenSet enabled ((GoSet.Runtime.observes_iff state.heap address _).mpr rfl)
+          | scalar | list | tuple | dict | function | moduleObj | builtin | stringCodepoints | bytesElems =>
             change Invokes state .len ⟨[_], []⟩ (((countValue ∘ List.length) <$> items .len _) state)
             rw [runMap]
             exact .lenCollection (by intro _ equality; cases equality)
               (by intro _ equality; cases equality) (by intro _ equality; cases equality)
               (by intro _ equality; cases equality) (by intro _ equality; cases equality)
-              (by intro _ equality; cases equality) (reads_items .len state _)
+              (by intro _ equality; cases equality) (by intro _ equality; cases equality) (reads_items .len state _)
 
 theorem invokesBoolBytes_iff (state : State) (payload : Array UInt8) (out : Outcome Value) :
     Invokes state .bool ⟨[.bytes payload], []⟩ out ↔
