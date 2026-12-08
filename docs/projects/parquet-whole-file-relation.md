@@ -233,6 +233,36 @@ GZIP was not chosen. `FlatColumn.CodecProfile` has no GZIP case, so
 bindings, and `Plain.ByteArray.File.Limits.scalar` fixes the GZIP call budget
 at 0. LZ4_RAW also lacks a `CodecProfile` case.
 
+## Per-chunk LZ4_RAW
+
+[`WholeFile.Ordered.Lz4Raw.valid`](../../Silmaril/Formats/Parquet/WholeFile/Ordered/Lz4Raw/Defs.lean)
+is a new point. It admits, per chunk, codec 0, 1, 6 or 7 (LZ4_RAW) for both
+INT32 and BYTE_ARRAY leaves. `Ordered.Zstd.valid` stays unchanged and embeds
+through `ChunkCodec.base` (`Lz4Raw.zstd_le`). The earlier points follow.
+
+LZ4_RAW chunks use the common column walk (`FlatColumn.CodecProfile.lz4Raw`)
+and the common PLAIN page callback (`FlatColumn.Plain.decodePage`) for both
+kinds, so no decompressor is duplicated. Every LZ4_RAW page records, besides
+its callback evidence, the independently specified
+[`PageBody.Holds`](parquet-page-body.md) relation for its exact framed body
+under footer codec 7, and `PageBody.Fits`. `derivation_codec` and
+`unsupported_codec_excluded` restrict any derivation to codecs 0, 1, 6 and 7.
+`readFile_valid` proves the reader sound.
+
+[`Lz4Raw.Reader.Tests`](../../Silmaril/Formats/Parquet/WholeFile/Ordered/Lz4Raw/Reader/Tests.lean)
+checks the exact ordered schema and rows of `mixed-lz4raw-v1.parquet` (V1 data
+pages) and `mixed-lz4raw-v2.parquet` (V2). In both files `label` and `count`
+are LZ4_RAW, `note` is ZSTD and `delta` is Snappy. The tests also check each
+chunk's codec, rejection by the ZSTD-point reader, GZIP rejection, and
+agreement on the ZSTD fixture.
+[`Generate.py`](../../scripts/parquet-ordered-lz4raw/Generate.py) produces the
+files byte-reproducibly with PyArrow 26.0.1.
+[`Check.py`](../../scripts/parquet-ordered-lz4raw/Check.py) checks them
+independently, reading the footer codec ids from the raw Thrift footer.
+
+GZIP chunks remain outside these points. `Payload.Decodes .gzip` is stated as
+decoder equality, so there is no independent page-body semantics to record yet.
+
 ## Kernel-checked fixture
 
 [`WholeFile.MixedV1`](../../Silmaril/Formats/Parquet/WholeFile/MixedV1/Thms.lean)
@@ -271,5 +301,7 @@ lake build --wfail \
   +Silmaril.Formats.Parquet.WholeFile.Ordered.Zstd.Thms \
   +Silmaril.Formats.Parquet.WholeFile.Ordered.Zstd.Reader.Thms \
   +Silmaril.Formats.Parquet.WholeFile.Ordered.Zstd.Reader.Tests \
+  +Silmaril.Formats.Parquet.WholeFile.Ordered.Lz4Raw.Thms \
+  +Silmaril.Formats.Parquet.WholeFile.Ordered.Lz4Raw.Reader.Tests \
   +Silmaril.Formats.Parquet.WholeFile.MixedV1.Thms
 ```
