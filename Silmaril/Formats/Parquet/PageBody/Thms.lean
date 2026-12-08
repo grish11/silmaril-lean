@@ -7,6 +7,7 @@ import Silmaril.Proofs.Formats.Parquet.PageBody.Bridge
 import Silmaril.Proofs.Formats.Parquet.PageBody.Plain
 import Silmaril.Proofs.Formats.Parquet.PageBody.Snappy
 import Silmaril.Proofs.Formats.Parquet.PageBody.Zstd
+import Silmaril.Proofs.Formats.Parquet.PageBody.Gzip
 public import Silmaril.Formats.Parquet.FlatColumn.Zstd.Defs
 public import Silmaril.Formats.Parquet.FlatScan.Snappy.Defs
 
@@ -140,5 +141,19 @@ theorem zstd_decodePage_holds {limits : FlatColumn.Zstd.Limits} {layout : FlatCo
       Holds metadata.codec params.sizes params.version body.toList expanded ∧
       Fits limits.scalar params.sizes :=
   Proofs.Formats.Parquet.PageBody.zstd_decodePage_holds decoded
+
+/-- The payload decoder's GZIP path is the single-member profile of the
+specified relation: a success is one RFC 1952 member covering the whole slice.
+Concatenated members are admitted by `Expands .gzip` but not produced here. -/
+theorem decode_gzip_member {bounds : Payload.Bounds} {input out : List UInt8}
+    (read : Payload.decode bounds Payload.Codec.gzip.id input = .ok out) :
+    ∃ header, Compression.ContainerSpec.GzipMember input header out [] :=
+  Proofs.Formats.Parquet.PageBody.decode_gzip_member read
+
+/-- GNU gzip's `hello` member satisfies the specified GZIP codec relation. -/
+theorem gzip_gnu_hello :
+    Expands .gzip [0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xcb, 0x48, 0xcd, 0xc9,
+      0xc9, 0x07, 0x00, 0x86, 0xa6, 0x10, 0x36, 0x05, 0x00, 0x00, 0x00] [0x68, 0x65, 0x6c, 0x6c, 0x6f] :=
+  Proofs.Formats.Parquet.PageBody.gzip_gnu_hello
 
 end Silmaril.Formats.Parquet.PageBody
