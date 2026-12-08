@@ -36,7 +36,8 @@ progression (data, marks, encodings, aggregation, composition) and the
 | Datetime theorems | [`VegaLite.Datetime.Thms`](../Silmaril/Formats/VegaLite/Datetime/Thms.lean) | Epoch-millis totality, component month indexing |
 | JSON encoding | [`VegaLite.Json.Defs`](../Silmaril/Formats/VegaLite/Json/Defs.lean) | Structural encoding to `Formats.Json.Ast`, parametric in temporal encoder |
 | JSON theorems | [`VegaLite.Json.Thms`](../Silmaril/Formats/VegaLite/Json/Thms.lean) | Encoder injectivity (mark, mtype, aggregate-op) |
-| Worked examples | [`VegaLite.Examples`](../Silmaril/Formats/VegaLite/Examples.lean) | 11 tutorial-aligned specs with compiled JSON evidence |
+| Datetime tests | [`VegaLite.Datetime.Tests`](../Silmaril/Formats/VegaLite/Datetime/Tests.lean) | Wire types, projections, pre-epoch, boundary checks |
+| Worked examples | [`VegaLite.Examples`](../Silmaril/Formats/VegaLite/Examples.lean) | 13 tutorial-aligned specs with compiled JSON evidence |
 
 All modules are in the `Formats` region
 ([`regions.toml`](../regions.toml): deps `Prelude`, `Semantics`, `Numeric`,
@@ -204,11 +205,16 @@ Vega-Lite datetime literals appear in three forms, all captured by `VLDatetime`:
 | Symbol | Type | Bridges to |
 | --- | --- | --- |
 | `Datetime.project` | `VLDatetime → DatetimeStrategy → Except DatetimeError Nanoseconds` | `DatetimeInterop.Nanoseconds` |
+| `Datetime.resolve` | `VLDatetime → DatetimeStrategy → Except DatetimeError ResolvedInstant` | Provenance-tracked instant |
+| `Datetime.projectMillis` | `VLDatetime → DatetimeStrategy → Except DatetimeError Int` | JS-compatible millisecond precision |
 | `Datetime.projectText` | `String → Except DatetimeError (Projection RFC3339.DateTime)` | `DatetimeInterop.ofRFC3339` |
 | `Datetime.projectComponents` | `DatetimeComponents → DatetimeStrategy → Except DatetimeError Nanoseconds` | `Numeric.Gregorian.CivilDate` |
+| `Datetime.projectPartial` | `PartialDatetime → DatetimeStrategy → Except DatetimeError Nanoseconds` | Via `toComponents` |
 | `Datetime.encodePayload` | `Nanoseconds → DatetimeStrategy → Except DatetimeError Int64` | `DatetimeInterop.encode` |
 | `Datetime.ticksToComponents` | `Nanoseconds → DatetimeComponents` | `Gregorian.CivilDate.ofEpochDay` |
+| `Datetime.extractTimeUnit` | `Nanoseconds → TimeUnitGranularity → TimeUnitComponents` | Calendar decomposition |
 | `Datetime.utcEpochDay` | `String → Except DatetimeError Int` | `RFC3339.DateTime.utcEpochDay` |
+| `Datetime.checkPreEpoch` | `Nanoseconds → Bool → Except DatetimeError Unit` | Pre-epoch boundary check |
 
 ### Precision and timezone strategy
 
@@ -216,7 +222,7 @@ Vega-Lite datetime literals appear in three forms, all captured by `VLDatetime`:
 | --- | --- | --- |
 | Precision | JavaScript `Date` → millisecond | `DatetimeInterop.Nanoseconds` (nanosecond); precision boundary marked at VL/runtime interface |
 | Timezone | `timeUnit` with `utc: true/false` | `DatetimeStrategy.defaultUtc` + `localOffset : Option Int` (minutes); no timezone database assumed |
-| Precision cap | ms in JS | `DatetimePrecision` enum: `.millisecond`, `.microsecond`, `.nanosecond` via `TickUnit` |
+| Precision cap | ms in JS | `DatetimePrecision` enum: `.second`, `.millisecond`, `.microsecond`, `.nanosecond` via `TickUnit` (`.second` encodes at millis) |
 
 ### Existing API connections
 
@@ -465,6 +471,8 @@ type, encoding pattern, and data layout:
 | 9 | URL data | `point` | URL (vega-lite/data/cars.json) | x/y:quantitative, color:nominal | Schema-valid |
 | 10 | Binned scatter | `point` | URL (cars) | x/y:quantitative + bin, size:count | Schema-valid |
 | 11 | Typed table bridge | `bar` | `Csv.Typed.Table` → `fromScanTable` → `InlineData` | x:nominal, y:quantitative | Schema-valid |
+| 12 | Typed temporal bridge | `line` | `Csv.Typed.Table` → `fromScanTable` with temporal cells | x:temporal + yearmonth, y:quantitative | Schema-valid |
+| 13 | Filtered temporal | `line` | Reuses #12 data + PartialDatetime filter | x:temporal, y:quantitative + `.filter` transform | Schema-valid |
 
 ### Underlying table models
 
@@ -541,7 +549,7 @@ produce schema-valid JSON; example 5 is a raw construction.
 | **Transforms** (11/19) | filter, calculate, aggregate, bin, timeUnit, fold, flatten, sample, window, joinaggregate, stack | — | density, extent, impute, loess, lookup, pivot, quantile, regression |
 | **Composition** (6/7) | unit, layer, hconcat, vconcat, facetWrap, repeat | — | general concat |
 | **Selections** | point, interval (structural) | — | event streams, conditions, resolve application |
-| **Datetime bridge** | text, components, epochMillis → Nanoseconds | — | timezone database, locale-aware formatting |
+| **Datetime bridge** | text, components, epochMillis → Nanoseconds; resolve with provenance; projectMillis; PartialDatetime; WireMonth/Quarter/DayOfWeek; extractTimeUnit; DataFormatParseConfig; pre-epoch boundary check | — | timezone database, locale-aware formatting, D3 parsing execution |
 | **JSON encoding** | complete structural encoder | — | schema validation, expression parsing |
 
 ### Exact current symbols (from core PR #9654)
@@ -550,7 +558,7 @@ produce schema-valid JSON; example 5 is a raw construction.
 | --- | --- |
 | `VegaLite` | `Mark`, `MType`, `AggregateOp`, `TimeUnitGranularity`, `TimeUnit`, `SortOrder`, `ScaleType`, `BinParams`, `StackOffset`, `ChannelDef`, `Encoding`, `FilterPredicate`, `Transform`, `MarkDef`, `SelectionType`, `SelectionDef`, `RepeatMapping`, `ResolveMode`, `Spec` |
 | `VegaLite.Data` | `CellValue`, `InlineRow`, `InlineData`, `DataFormat`, `UrlData`, `NamedData`, `DataSource`, `ConcreteSpec`, `VLColumnKind`, `VLSchemaDecl`, `TabularError`, `convertInlineData`, `fromScanTable`, `fromObservation`, `stringCellCodec`, `boolCellCodec` |
-| `VegaLite.Datetime` | `DatetimeComponents`, `VLDatetime`, `DatetimePrecision`, `DatetimeStrategy`, `DatetimeError`, `project`, `projectText`, `projectComponents`, `projectEpochMillis`, `encodePayload`, `projectAndEncode`, `utcEpochDay`, `ticksToComponents` |
+| `VegaLite.Datetime` | `WireMonth`, `WireQuarter`, `DayOfWeek`, `DatetimeComponents`, `PartialDatetime`, `VLDatetime`, `DatetimePrecision`, `DatetimeStrategy`, `DatetimeError`, `InstantProvenance`, `ResolvedInstant`, `TimeUnitToken`, `TemporalParseMode`, `DataFormatParseConfig`, `ParseConfigError`, `TimeUnitComponents`, `project`, `resolve`, `resolvePartial`, `projectMillis`, `projectText`, `projectComponents`, `projectPartial`, `projectEpochMillis`, `encodePayload`, `projectAndEncode`, `utcEpochDay`, `ticksToComponents`, `extractTimeUnit`, `checkPreEpoch`, `validatePattern` |
 | `VegaLite.Json` | `encodeSpec`, `encodeSpecBody`, `encodeConcreteSpec`, `encodeVLDatetime`, `encodeMarkDef`, `encodeEncoding`, `encodeChannelDef`, `encodeTransform`, `encodeDataSource`, `encodeCellValue` |
 
 ---
