@@ -480,3 +480,36 @@ lifts `OptionalV2PageWith` to one column chunk.
     contract and page admissions, every related chunk is read.
   - `chunk_counts`: rows = Σ values, absent slots = Σ nulls.
 - **Example.** A kernel-only two-page example at the relation level.
+
+#### Declarative V2 page header bytes
+
+[`Page/Header/Wire`](../../Silmaril/Formats/Parquet/Page/Header/Wire/Defs.lean)
+relates serialized header bytes to a typed `Page.Header`. It does not use the
+header reader, `Page.readChunk` or parser success.
+
+- **Relation.** `HeaderV2Wire limits bytes header` holds when `bytes` is one
+  Compact `PageHeader` struct (`FieldsWire`) within the traversal limits.
+  Its fields must project to a data page V2 header under the checked
+  projection's rules:
+  - type code 3;
+  - nonnegative `i32` sizes and counts;
+  - optional `crc`;
+  - only detail field 8 present;
+  - `num_nulls, num_rows ≤ num_values`;
+  - level bytes within both sizes;
+  - equal sizes when uncompressed;
+  - `is_compressed` defaulting to true.
+
+  Unknown field IDs, such as `statistics`, are ignored as the reader skips them.
+  Duplicated or mistyped fields are outside the relation.
+- **Laws.**
+  - `readHeaderPrefix_wire`: on `bytes ++ rest`, the checked reader returns
+    `header` and consumes exactly `bytes`.
+  - `HeaderV2Wire.unique`: a window starts with at most one related header.
+- **Example.** The first page header of the required V2 GZIP fixture: 24
+  actual bytes, including an empty `statistics` struct. It is related by
+  construction, read back through the theorem and cross-checked by kernel
+  evaluation.
+- **Not claimed.** The converse (every accepted V2 header is in the relation)
+  and V1, dictionary or index headers. Binding the required and optional chunk
+  relations to source header bytes is the next step.
