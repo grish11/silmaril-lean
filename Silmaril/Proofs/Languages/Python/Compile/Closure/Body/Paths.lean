@@ -8,7 +8,7 @@ namespace Silmaril.Proofs.Languages.Python.Compile.Closure.Body
 open Silmaril.Languages.Python
 open Silmaril.Languages.Python.Compile.Closure.Body
 
-private theorem emitConjuncts_paths {layout : Core.Closure.Layout} (checks : List (NumericConjunct layout))
+private theorem emitConjuncts_paths {layout : Core.Closure.Layout} (checks : List (AssertionConjunct layout))
     (next : Code layout) : (emitConjuncts checks next).childPaths = next.childPaths := by
   induction checks with
   | nil => rfl

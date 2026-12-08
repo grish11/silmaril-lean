@@ -1041,6 +1041,8 @@ structure ModuleReceivers where
   /-- A checked getter publication allows a candidate comparison site, not a
   claim about the live member, receiver or owner. -/
   hasLinkedGetter : Bool := false
+  /-- Own suite fields with a checked construction site, tracked through class aliases. -/
+  classSuiteConstructs : List (Name × Name) := []
 
 def ModuleReceivers.keep (receivers : ModuleReceivers) (test : Name → Bool) : ModuleReceivers :=
   ⟨receivers.instances.filter test, receivers.dictionaries.filter test, receivers.localModules.filter test,
@@ -1048,7 +1050,7 @@ def ModuleReceivers.keep (receivers : ModuleReceivers) (test : Name → Bool) : 
     receivers.mappingTuples.filter test, receivers.keywordOnlyCollectors.filter test,
     receivers.assertionCollectors.filter test, receivers.functionAttributes, receivers.hasLinkedSetter,
     receivers.setterReceivers.filter test, receivers.classInstances.filter test, receivers.hasClassFieldStore,
-    receivers.hasLinkedGetter⟩
+    receivers.hasLinkedGetter, receivers.classSuiteConstructs.filter (fun (owner, _) => test owner)⟩
 
 /-- The pair is a source recognition hint only; neither an equality helper
 nor the reached types can be inferred from these names. -/
@@ -3046,7 +3048,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     | none => throw (.functionScope path)
     | some child =>
       if located : child.scope.context.path = path then
-        let after := { receivers with classes := name :: receivers.classes }
+        let after := { receivers with
+          classes := name :: receivers.classes
+          classSuiteConstructs := receivers.classSuiteConstructs.filter (fun (owner, _) => owner != name) }
         match checked : ModuleClass.define? tree.scope child.scope name bases body keywords with
         | some code =>
           let tail ← lowerPlan tree (index + 1) rest after
@@ -3058,7 +3062,14 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
               match suite : ClassSuiteInstance.check? tree.scope child name bases body with
               | none => throw (.moduleClassProfile name)
               | some plan =>
-                let tail ← lowerPlan tree (index + 1) rest after
+                let fields : List (Name × ClassSuiteInstance.Operand) :=
+                  plan.stores.reverse.foldl (fun fields (field, operand) =>
+                    if fields.any (fun entry => entry.1 == field) then fields else (field, operand) :: fields) []
+                let candidates := fields.filterMap fun
+                  | (field, .construct _) => some (name, field)
+                  | _ => none
+                let tail ← lowerPlan tree (index + 1) rest
+                  { after with classSuiteConstructs := candidates ++ after.classSuiteConstructs }
                 return ⟨.classSuiteInstance plan :: tail.val,
                   empty.symm ▸ .classDefSuiteInstance found located suite tail.property⟩
             | some code =>
@@ -3331,9 +3342,24 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     else if let some checked := ClosedGuard.omitted? statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨tail.val, .omittedIf checked.property tail.property⟩
+    else if let some checked := (LinkedDescriptor.checkFieldComparison tree.scope statement).filter
+        (fun plan => receivers.hasLinkedGetter &&
+          receivers.classSuiteConstructs.contains (plan.val.receiver, plan.val.field) &&
+          match plan.val.use with | .assert_ => true | .discard => false) then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.descriptorFieldComparison checked.val :: tail.val,
+        .descriptorFieldComparison checked.property tail.property⟩
     else if checked : (ModuleClass.use? tree.scope receivers.classes statement).isSome then
       let use := (ModuleClass.use? tree.scope receivers.classes statement).get checked
-      let after := { receivers with classes := use.aliasName.toList ++ receivers.classes }
+      let candidates := match use.aliasName, (binding? statement).map Subtype.val with
+        | some destination, some (_, .name original) =>
+          receivers.classSuiteConstructs.filterMap (fun (owner, field) =>
+            if owner == original then some (destination, field) else none) ++
+          receivers.classSuiteConstructs.filter (fun (owner, _) => owner != destination)
+        | _, _ => receivers.classSuiteConstructs
+      let after := { receivers with
+        classes := use.aliasName.toList ++ receivers.classes
+        classSuiteConstructs := candidates }
       let tail ← lowerPlan tree index rest after
       return ⟨.classBody use.code :: tail.val, .classUse (Option.some_get checked).symm tail.property⟩
     -- Class attributes already have their own checked profile and take precedence.
@@ -3711,7 +3737,8 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
             hasLinkedGetter := receivers.hasLinkedGetter
             setterReceivers := receivers.setterReceivers
             classInstances := receivers.classInstances
-            hasClassFieldStore := receivers.hasClassFieldStore }
+            hasClassFieldStore := receivers.hasClassFieldStore
+            classSuiteConstructs := receivers.classSuiteConstructs.filter (fun (owner, _) => owner != name) }
         | _ => receivers
       let tail ← lowerPlan tree index rest reached
       return ⟨first.val.map .scalar ++ tail.val, .scalar first.property tail.property⟩

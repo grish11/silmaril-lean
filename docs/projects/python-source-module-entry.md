@@ -3155,10 +3155,21 @@ its effects and return or fault before evaluating the RHS. An unclassified
 slot or failed getter never falls through to a plain read. This path neither
 performs a store nor supplies `getattr` or `setattr`.
 
+After a checked getter publication, a message-free comparison can also read
+a class member whose own suite contains a checked construction site. This
+source hint follows checked class aliases; it does not establish what the
+live slot contains. Authenticate the live owner as a flat stock class and
+classify the descriptor in its own suite. This is
+class-namespace access: the getter receives the real descriptor, `None`,
+and the live owner. It does not read an instance dictionary, consult a
+custom metaclass, follow inherited slots, or treat an unclassified slot as a
+scalar. Reserved class and metaclass members are outside this profile.
+
 Checked method assertions can use two or three identity tests, optionally
-mixed with named integer tests. They short-circuit left to right and only
-read a tuple message on failure. The tuple retains actual live instance and
-class identities along with the admitted scalar values.
+mixed with named integer tests. They short-circuit left to right. The
+message-free conjunction can test a named operand against the singleton
+`None`; the tuple-message path reads its message only on failure and retains
+actual live instance and class identities along with the admitted scalars.
 
 A checked nullary class-call destination or its alias can also admit
 `instance.field = rhs` at module scope. The existing assignment transport

@@ -128,6 +128,7 @@ inductive Operand (layout : Layout) where
   | classIs (receiver expected : NameRead layout)
   /-- Exact named object identity, originally limited to class values. -/
   | classValueIs (left right : NameRead layout)
+  | isNone (value : NameRead layout)
   | instanceDictionary (receiver : NameRead layout)
   | readAttribute (receiver : NameRead layout) (field : String)
   | readReceiverAttribute (receiver : Operand layout) (field : String)
@@ -2477,6 +2478,9 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let first ← left.evalIn globals heap frame
     let second ← right.evalIn globals heap frame
     Class.exactIdentityIs heap first second
+  | .isNone value => readHeap ops fun heap => do
+    let reached ← value.evalIn globals heap frame
+    return .bool (match reached with | .none => true | _ => false)
   | .stockObjectNe left right => readHeap ops fun heap =>
     (left.evalIn globals heap frame).bind fun lhs =>
       (right.evalIn globals heap frame).bind (Value.stockObjectNe heap lhs)
@@ -3061,6 +3065,11 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
           let first ← left.evalIn globals heap frame
           let second ← right.evalIn globals heap frame
           Class.exactIdentityIs heap first second))
+  | isNone (heap : Heap) (value : NameRead layout) :
+      EvaluatesIn globals frame heap (.isNone value)
+        (withHeap heap (do
+          let reached ← value.evalIn globals heap frame
+          return .bool (match reached with | .none => true | _ => false)))
   | classIs (heap : Heap) (receiver expected : NameRead layout) :
       EvaluatesIn globals frame heap (.classIs receiver expected)
         (withHeap heap ((receiver.evalIn globals heap frame).bind fun value =>

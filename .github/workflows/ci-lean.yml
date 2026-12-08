@@ -127,6 +127,7 @@ env:
     scripts/check-python-captured-closure-pair.py
     scripts/check-python-reached-chained-closure.py
     scripts/check-python-getter-comparison.py
+    scripts/check-python-class-getter-comparison.py
     scripts/check-python-captured-class-hooks.py
     scripts/check-python-returned-receiver-store.py
     scripts/check-python-function-module.py
