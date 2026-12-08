@@ -2,6 +2,8 @@ module
 
 public import Silmaril.Formats.Parquet.WholeFile.MixedV1.Defs
 import Silmaril.Formats.Parquet.WholeFile.Thms
+public import Silmaril.Formats.Parquet.WholeFile.Ordered.Defs
+import Silmaril.Formats.Parquet.WholeFile.Ordered.Thms
 import Silmaril.Proofs.Formats.Parquet.WholeFile.MixedV1
 
 /-! The exact `mixed-v1.parquet` bytes satisfy the source-bound ordered
@@ -22,6 +24,10 @@ theorem valid_table : valid bytes table :=
 /-- The admitted fixture is in the exact profile: PLAIN, uncompressed, INT32, BYTE_ARRAY. -/
 theorem profile_table : profile exactProfile bytes table :=
   valid_profile_exact bytes table valid_table
+
+/-- The same fixture under the ordered relation, by inclusion of the fixed profile. -/
+theorem ordered_valid_table : Ordered.valid bytes table :=
+  Ordered.fixed_le bytes table valid_table
 
 theorem table_schema : table.schema = schema number text := rfl
 
