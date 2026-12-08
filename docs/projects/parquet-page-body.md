@@ -16,13 +16,15 @@ no resource limit:
 - UNCOMPRESSED is the identity.
 - SNAPPY is the raw block grammar and denotation
   [`Snappy.Wire.Decodes`](parquet-raw-snappy.md#independent-grammar-and-denotation).
+- ZSTD is [`Zstd.Format.Decodes`](zstd-huffman-frame.md#budget-free-one-frame-relation):
+  exactly one standard frame, with no dictionary, the header grammar, the
+  content checksum verified when present, and some finite budget. Skippable
+  and concatenated frames are not specified.
 - LZ4_RAW is the `Lz4Raw.Wire` grammar with `Lz4Raw.Denotes` from empty history.
 
-Other codecs are not specified here, and remain open specification debts:
-
-- `Payload.Decodes` states GZIP through `Gzip.decoder` equality. That is a
-  decoder result, not an independent specification.
-- ZSTD's `FrameWire` carries resource limits.
+GZIP remains an open specification debt: `Payload.Decodes` states it through
+`Gzip.decoder` equality, a decoder result rather than an independent
+specification.
 
 Specifying any of these needs an independent grammar or denotation first.
 Resource limits are the separate `Fits`.
@@ -44,6 +46,18 @@ Resource limits are the separate `Fits`.
   This includes Snappy.
 - `snappyInt32_decodePage_holds`: the existing Snappy INT32 PLAIN callback
   (`FlatScan.Snappy.decodePage`) supplies `Holds` under codec 1 and `Fits`.
+
+For ZSTD pages, which do not go through `Payload.decode`:
+
+- `zstdPayload_slice`: the existing codec-6 payload evidence is a `CodecSlice`.
+- `zstdPrepared_holds`: `FlatColumn.Zstd.PreparedWire` yields `Holds` under
+  codec 6 for V1 and V2.
+- `zstd_decodePage_holds`: the INT32 ZSTD callback supplies `Holds` and `Fits`.
+
+[`Ordered.Zstd.Pages`](../../Silmaril/Formats/Parquet/WholeFile/Ordered/Zstd/Pages/Thms.lean)
+lifts these to whole files. `int32_zstd` and `byteArray_zstd` show that every
+ZSTD chunk of an `Ordered.Zstd` derivation satisfies `ZstdChunkWire`: each page
+additionally satisfies `PageBody.Holds` under codec 6.
 
 [`Ordered.Codec.Snappy`](../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/Snappy/Thms.lean)
 lifts these to whole files. `int32_snappy` and `byteArray_snappy` show that

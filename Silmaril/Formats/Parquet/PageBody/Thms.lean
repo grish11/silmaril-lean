@@ -6,6 +6,8 @@ public import Silmaril.Formats.Parquet.FlatColumn.Plain.Defs
 import Silmaril.Proofs.Formats.Parquet.PageBody.Bridge
 import Silmaril.Proofs.Formats.Parquet.PageBody.Plain
 import Silmaril.Proofs.Formats.Parquet.PageBody.Snappy
+import Silmaril.Proofs.Formats.Parquet.PageBody.Zstd
+public import Silmaril.Formats.Parquet.FlatColumn.Zstd.Defs
 public import Silmaril.Formats.Parquet.FlatScan.Snappy.Defs
 
 /-! Bridges from the existing payload decoder, page preparation and admitted
@@ -112,5 +114,31 @@ theorem snappyInt32_decodePage_holds {limits : ScalarPage.Limits} {field : FlatS
       Holds Payload.Codec.snappy.id sizes version (FlatColumn.frameBody source frame).toList expanded ∧
       Fits limits sizes :=
   Proofs.Formats.Parquet.PageBody.snappyInt32_decodePage_holds decoded
+
+/-- The existing codec-6 payload evidence is a `CodecSlice` under its codec id
+(ZSTD frame, or the raw V2 suffix under codec 0). -/
+theorem zstdPayload_slice {limits : FlatColumn.Zstd.CompressionLimits} {bounds : Payload.Bounds}
+    {codecId : Int} {input output : List UInt8}
+    (wire : FlatColumn.Zstd.PayloadWire limits bounds codecId input output) :
+    CodecSlice codecId bounds.compressedSize bounds.expectedSize input output :=
+  Proofs.Formats.Parquet.PageBody.zstdPayload_slice wire
+
+/-- A prepared codec-6 page satisfies the page-body relation under codec 6. -/
+theorem zstdPrepared_holds {limits : FlatColumn.Zstd.Limits} {params : ScalarPage.Parameters}
+    {layout : FlatPage.Layout} {body : Silmaril.Formats.Bytes} {page : ScalarPage.Prepared}
+    (wire : FlatColumn.Zstd.PreparedWire limits params layout body page) :
+    ∃ expanded, Holds Payload.Codec.zstd.id params.sizes params.version body.toList expanded :=
+  Proofs.Formats.Parquet.PageBody.zstdPrepared_holds wire
+
+/-- The existing ZSTD INT32 PLAIN page callback supplies the page-body relation
+for its exact body under the footer codec, within its limits. -/
+theorem zstd_decodePage_holds {limits : FlatColumn.Zstd.Limits} {layout : FlatColumn.Layout}
+    {leaf : Footer.SchemaElement} {metadata : Footer.ColumnMetadata} {header : Page.Header}
+    {body : Silmaril.Formats.Bytes} {slots : List (Option Int32)}
+    (decoded : FlatColumn.Zstd.decodePage limits layout leaf metadata header body = .ok slots) :
+    ∃ params expanded, FlatColumn.pageParameters layout metadata.codec header = some params ∧
+      Holds metadata.codec params.sizes params.version body.toList expanded ∧
+      Fits limits.scalar params.sizes :=
+  Proofs.Formats.Parquet.PageBody.zstd_decodePage_holds decoded
 
 end Silmaril.Formats.Parquet.PageBody
