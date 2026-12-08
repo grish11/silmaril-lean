@@ -170,7 +170,10 @@ theorem ordinary_reached_carriers {scope : Source.Scope} (session : Session)
     subst reached
     exact kept
   · intro initial name kept
-    exact kept
+    change (clearHandlerTarget initial name).heap.clearGlobalWrites = session.heap.clearGlobalWrites ∧
+      (clearHandlerTarget initial name).lists = session.lists
+    simp only [clearHandlerTarget, Session.deleteGlobal]
+    split <;> exact kept
 
 theorem seeded_reached_builtins {scope : Source.Scope} (space : Namespace)
     (plan : Plan (Step scope)) (heap : Core.Closure.Heap) :

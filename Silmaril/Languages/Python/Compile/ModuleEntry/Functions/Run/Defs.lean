@@ -1630,8 +1630,13 @@ def bindCaught (session : Session) (name : String) (pending : Completion) : Exce
   pending.handlerInstance?.elim (.error .scalarProfile) fun value =>
     .ok (session.bindGlobal name (.exceptionInstance value))
 
+/-- Handler cleanup is idempotent. Remove a module binding if present,
+restoring builtin fallback just as for explicit deletion. -/
+def clearHandlerTarget (session : Session) (name : String) : Session :=
+  (session.deleteGlobal name).toOption.getD session
+
 def handlerOperations : ExceptionalTry.HandlerOperations Session Completion :=
-  ⟨matchHandler, bindCaught, Session.unbindGlobal⟩
+  ⟨matchHandler, bindCaught, clearHandlerTarget⟩
 
 def runExceptionalTry {scope : Scope} (session : Session) (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope)) :
     ExceptionalTry.Outcome Session Completion :=
@@ -1656,7 +1661,7 @@ def finishTrySuite {scope : Scope} (session : Session) (completion : Completion)
         | .ok before => .suite before selected.body (.arm cleanup selected.target (some completion))
         | .error failure => tryCleanup session failure cleanup
     else .done session completion
-  | .arm cleanup target _ => tryCleanup (target.elim session session.unbindGlobal) completion cleanup
+  | .arm cleanup target _ => tryCleanup (target.elim session (clearHandlerTarget session)) completion cleanup
   | .cleanup pending => .done session (if completion == .normal then pending else completion)
   | .resume inner rest outer =>
     match finishTrySuite session completion inner with

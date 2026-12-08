@@ -278,8 +278,10 @@ binding. It uses the same deletion operation as top-level `del`: it does
 not consult builtins to decide whether a binding exists. A reached miss
 raises `NameError` before the next statement. The surrounding `try` still
 owns handler cleanup, `else`, and `finally`; deleting a handler target
-explicitly does not cancel its implicit removal on arm exit. Attribute,
-item and multiple-target deletion are not added by this rule.
+explicitly does not cancel its implicit removal on arm exit. Ordinary
+handler cleanup exposes an existing builtin of the same name after
+removing the module binding; an already deleted target is harmless.
+Attribute, item and multiple-target deletion are not added by this rule.
 
 The unchanged whole `testtry15.py` completes under the existing stock
 module supplies: `raise TypeError` reaches its handler, which deletes `e`,

@@ -23,7 +23,8 @@ private def ordinary {source : Source.Module} (c : Compiled source) (session : C
     ("completion", toJson (reprStr status)),
     ("globals", toJson (["before", "after", "e", "late", "marker"].map fun n => (n,
       (reached.globals n).bind fun | .int v => some v | _ => none))),
-    ("caughtName", toJson ((reached.globals "e").isSome)), ("cells", toJson reached.heap.next)]
+    ("caughtName", toJson ((reached.globals "e").isSome)),
+    ("shadowsTypeError", toJson (reached.hasGlobal "TypeError")), ("cells", toJson reached.heap.next)]
   | _ => toJson ("step budget" : String)
 
 private def checked {source : Source.Module} (c : Compiled source) (space : Namespace) (split : Bool) : Json :=
@@ -38,6 +39,7 @@ private def checked {source : Source.Module} (c : Compiled source) (space : Name
     ("globals", toJson (["before", "after", "e", "late", "marker"].map fun n => (n,
       (Core.Module.SeededCall.lookupBinding globals n).bind fun | .int v => some v | _ => none))),
     ("caughtName", toJson ((Core.Module.SeededCall.lookupBinding globals "e").isSome)),
+    ("shadowsTypeError", toJson ((Core.Module.SeededCall.lookupBinding globals "TypeError").isSome)),
     ("cells", toJson result.heap.next), ("calls", toJson (result.calls.map (·.callee))),
     ("sameProvider", toJson (result.residual.builtins == space.builtins)),
     ("ordinary", ordinary c session)]
@@ -47,6 +49,7 @@ private def audit (tag : String) (src : Source.Module) : IO Unit := do
   | .error e => Json.mkObj [("refused", toJson (reprStr e))]
   | .ok c => Json.mkObj ([
       ("checkedSuite", toJson (c.instructions.any fun | .exceptionalTry _ => true | _ => false)),
+      ("checkedCalls", toJson (c.instructions.any fun | .tryCalls _ => true | _ => false)),
       ("true_empty", checked c .empty false),
       ("legacy_builtin", checked c (Seeded.legacySeed .builtin) false),
       ("legacy_preamble", checked c (Seeded.legacySeed .preamble) false)] ++
@@ -83,6 +86,38 @@ except TypeError as e:
     e = 2
     marker = e
 finally:
+    late = 4
+''',
+    'implicit-fallback': b'''try:
+    raise TypeError
+except TypeError as TypeError:
+    marker = 2
+try:
+    raise TypeError
+except TypeError:
+    late = 4
+''',
+    'explicit-fallback': b'''try:
+    raise TypeError
+except TypeError as TypeError:
+    del TypeError
+    marker = 2
+try:
+    raise TypeError
+except TypeError:
+    late = 4
+''',
+    'protected-fallback': b'''def write():
+    global marker
+    marker = 2
+try:
+    raise TypeError
+except TypeError as TypeError:
+    write()
+    del TypeError
+try:
+    raise TypeError
+except TypeError:
     late = 4
 ''',
     'only-builtin': b'''before = 1
@@ -145,7 +180,7 @@ def observe(tag, raw, recipe, split):
     finally:
         sys.settrace(previous)
     return dict(missing=failure, faults=faults, entries=entries, caughtName='e' in env,
-                globals={n: env.get(n) for n in NAMES})
+                shadowsTypeError='TypeError' in env, globals={n: env.get(n) for n in NAMES})
 
 
 def main():
@@ -180,9 +215,11 @@ def main():
     for tag in (PIN, *CONTROLS):
         rows = model[tag]
         assert rows['checkedSuite'] == (tag != 'after-call'), (tag, rows)
+        assert rows['checkedCalls'] == (tag in ('after-call', 'protected-fallback')), (tag, rows)
         for lane, expected in oracle[tag].items():
             row = rows[lane]
-            assert expected['entries'] == (['write'] if tag == 'after-call' else [])
+            enters = tag == 'after-call' or tag == 'protected-fallback' and expected['missing'] is None
+            assert expected['entries'] == (['write'] if enters else [])
             assert row['sameProvider'] and row['calls'] == expected['entries'], (tag, lane, row)
             assert row['cells'] == int(lane.startswith('split:')) and row['ordinary']['cells'] == row['cells']
             missing = expected['missing']
@@ -194,6 +231,7 @@ def main():
             for view in (row, row['ordinary']):
                 assert dict(view['globals']) == expected['globals'], (tag, lane, view, expected)
                 assert view['caughtName'] == expected['caughtName'], (tag, lane, view, expected)
+                assert view['shadowsTypeError'] == expected['shadowsTypeError'], (tag, lane, view, expected)
     for lane, expected in oracle[PIN].items():
         has_type_error = lane.startswith(('projected:', 'split:'))
         assert expected['faults'] == ([(2, 'TypeError', None)] if has_type_error else
