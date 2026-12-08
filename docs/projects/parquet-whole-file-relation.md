@@ -260,8 +260,41 @@ files byte-reproducibly with PyArrow 26.0.1.
 [`Check.py`](../../scripts/parquet-ordered-lz4raw/Check.py) checks them
 independently, reading the footer codec ids from the raw Thrift footer.
 
-GZIP chunks remain outside these points. `Payload.Decodes .gzip` is stated as
-decoder equality, so there is no independent page-body semantics to record yet.
+## Per-chunk GZIP
+
+[`WholeFile.Ordered.Gzip.valid`](../../Silmaril/Formats/Parquet/WholeFile/Ordered/Gzip/Defs.lean)
+is a new point. It admits, per chunk, codec 0, 1, 2 (GZIP), 6 or 7 for both
+INT32 and BYTE_ARRAY leaves. `Ordered.Lz4Raw.valid` stays unchanged and embeds
+through `ChunkCodec.base` (`Gzip.lz4Raw_le`, under the default GZIP call
+budget). The earlier points follow.
+
+GZIP chunks use the common column walk (`FlatColumn.CodecProfile.gzip`) and the
+common PLAIN callback for both kinds. The GZIP controller-call budget is the
+explicit resource limit `gzipCalls`. The payload path decodes exactly one RFC
+1952 member per page (`PageBody.decode_gzip_member`).
+
+Every GZIP page records `PageBody.Holds` for its exact framed body under
+codec 2. That is the declarative `ContainerSpec.GzipFile` relation (RFC 1952
+over `DeflateSpec`), with the V1/V2 level and size handling. Each page also
+records `PageBody.Fits`. `derivation_codec` and `unsupported_codec_excluded`
+restrict any derivation to codecs 0, 1, 2, 6 and 7. `readFile_valid` proves
+the reader sound.
+
+[`Gzip.Reader.Tests`](../../Silmaril/Formats/Parquet/WholeFile/Ordered/Gzip/Reader/Tests.lean)
+covers:
+
+- the exact ordered schema and rows of `mixed-gzip-v1.parquet` (V1 pages) and
+  `mixed-gzip-v2.parquet` (V2), where `label` and `count` are GZIP, `note` is
+  ZSTD and `delta` is LZ4_RAW;
+- each chunk's codec;
+- rejection by the LZ4_RAW-point reader;
+- the earlier `gzip-leaf-v1.parquet` control now reading to its exact table;
+- agreement on the LZ4_RAW fixture.
+
+[`Generate.py`](../../scripts/parquet-ordered-gzip/Generate.py) produces the
+files byte-reproducibly with PyArrow 26.0.1.
+[`Check.py`](../../scripts/parquet-ordered-gzip/Check.py) checks them
+independently, reading the codec ids from the raw Thrift footer.
 
 ## Kernel-checked fixture
 
@@ -303,5 +336,7 @@ lake build --wfail \
   +Silmaril.Formats.Parquet.WholeFile.Ordered.Zstd.Reader.Tests \
   +Silmaril.Formats.Parquet.WholeFile.Ordered.Lz4Raw.Thms \
   +Silmaril.Formats.Parquet.WholeFile.Ordered.Lz4Raw.Reader.Tests \
+  +Silmaril.Formats.Parquet.WholeFile.Ordered.Gzip.Thms \
+  +Silmaril.Formats.Parquet.WholeFile.Ordered.Gzip.Reader.Tests \
   +Silmaril.Formats.Parquet.WholeFile.MixedV1.Thms
 ```
