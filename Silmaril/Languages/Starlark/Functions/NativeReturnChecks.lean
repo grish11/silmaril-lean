@@ -31,9 +31,9 @@ private def program (bad : Bool) : Program :=
   let params := ["a", "b", "c"].map localName
   #[
     ⟨{ positional := [⟨n, none⟩] }, [], [⟨events, events⟩],
-      .seq (.total (.atomic (.eval (.append (read events) (read n))))) (.returnExpr (.atom (read n))), none⟩,
+      .seq (.total (.atomic (.eval (.append (read events) (read n))))) (.returnExpr (.atom (read n))), none, false⟩,
     ⟨{ positional := params.map fun slot => ⟨slot, none⟩ }, [], [],
-      .returnExpr (.atom (.tuple (operandList (params.map read)))), none⟩,
+      .returnExpr (.atom (.tuple (operandList (params.map read)))), none, false⟩,
     ⟨{}, [], [⟨mark, mark⟩, ⟨pick, pick⟩, ⟨events, events⟩], .returnExpr (driverValue bad), none, false⟩
   ]
 

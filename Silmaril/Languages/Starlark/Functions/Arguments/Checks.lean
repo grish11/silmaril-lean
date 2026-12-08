@@ -118,7 +118,7 @@ private def bare : Signature :=
 
 private def defaulted : Program := #[⟨
   { positional := [param "xs" (list []), param "stamp" (append "counter" (int 4))] },
-  [], [], .total (.seq (.atomic (.eval (append "xs" (int 1)))) (.ret (name "xs"))), none⟩]
+  [], [], .total (.seq (.atomic (.eval (append "xs" (int 1)))) (.ret (name "xs"))), none, false⟩]
 
 -- The counter default runs at definition. Both calls share the same list default.
 #guard

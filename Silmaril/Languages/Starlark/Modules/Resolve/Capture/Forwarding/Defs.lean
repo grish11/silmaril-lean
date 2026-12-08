@@ -83,14 +83,14 @@ inductive Emits (globals : List String) : List (List String) → Chain → List 
       LocalBinders parameters [body.destination] locals →
       BodyReads ⟨parameters ++ locals, outer.flatten, globals⟩ body.statement reads →
       Selects ⟨parameters ++ locals, outer.flatten, globals⟩ reads free →
-      Emits globals outer (.mixed name parameters body) [⟨parameters, locals, free, code, some name, false⟩]
+      Emits globals outer (.mixed name parameters body) [⟨parameters, locals, free, code, some name⟩]
   | wrapper {outer : List (List String)} {name : String} {parameters locals : List String} {child : Chain}
       {head : Frame} {tail : List Frame} {free : List FreeName} {code : Body} :
       LocalBinders parameters [child.name] locals →
       Emits globals ((parameters ++ locals) :: outer) child (head :: tail) →
       Selects ⟨parameters ++ locals, outer.flatten, globals⟩
         (head.free.map FreeName.source ++ [fileSlot child.name]) free →
-      Emits globals outer (.wrapper name parameters child) (⟨parameters, locals, free, code, some name, false⟩ :: head :: tail)
+      Emits globals outer (.wrapper name parameters child) (⟨parameters, locals, free, code, some name⟩ :: head :: tail)
 
 @[expose] def EmittedProgram (program : Program) : List Frame → Program
   | [] => program

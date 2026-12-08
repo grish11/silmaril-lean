@@ -80,7 +80,7 @@ theorem write_temp_read {s : State} (free : ScratchFree s) (i : Nat) (v : Value)
 theorem same_rebound {i : Nat} {s t : State} (h : StateMatch i s t) :
     rebind s t.bindings = t := by
   cases s; cases t
-  have ⟨heap, iterators, slots, reports, printTrace, _⟩ := h
+  have ⟨heap, iterators, slots, reports, printTrace, callableRender, _⟩ := h
   unfold rebind
   simp_all
 
