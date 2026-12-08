@@ -16,9 +16,11 @@ def nameByteLimit : Nat := 64
 def admittedName (name : String) : Bool :=
   name.utf8ByteSize ≤ nameByteLimit && Frontend.isAsciiIdentifierWith .pinnedGo name
 
+/-- Go's spelling fold restricted to the admitted ASCII name boundary. -/
 def foldName (name : String) : List Char :=
   (name.toList.filter (· != '_')).map Char.toLower
 
+/-- Unit-cost Levenshtein distance using the previous row in place. -/
 def distance (left right : List Char) : Nat := Id.run do
   let columns := right.toArray
   let mut row := (List.range (columns.size + 1)).toArray
@@ -48,20 +50,21 @@ def put (name : String) (value : Lists.Value) : List (String × Lists.Value) →
 /-- Provider-level decision, called only after both operands succeed and the
 receiver's live cell is checked. Frozen refusal precedes all name checks. -/
 def check (kind : HostObjectKind) (frozen : Bool) (fields : List (String × Lists.Value))
-    (name : String) (value : Lists.Value) : Except Error (List (String × Lists.Value)) := do
-  if frozen then throw (.fieldStoreFrozen kind)
-  if !admittedName name then throw (.fieldStoreNameProfile name)
-  if fields.length > memberLimit then throw (.fieldStoreMemberLimit fields.length)
-  match kind with
+    (name : String) (value : Lists.Value) : Except Error (List (String × Lists.Value)) :=
+  if frozen then .error (.fieldStoreFrozen kind)
+  else if !admittedName name then .error (.fieldStoreNameProfile name)
+  else if fields.length > memberLimit then .error (.fieldStoreMemberLimit fields.length)
+  else match kind with
   | .hasFields =>
     if name.startsWith "no" then
       let names := fields.map Prod.fst
-      if let some bad := names.find? (fun candidate => !admittedName candidate) then
-        throw (.fieldStoreNameProfile bad)
-      throw (.fieldStoreName name (suggest name names))
-    let updated := put name value fields
-    if updated.length > memberLimit then throw (.fieldStoreMemberLimit updated.length)
-    return updated
+      match names.find? (fun candidate => !admittedName candidate) with
+      | some bad => .error (.fieldStoreNameProfile bad)
+      | none => .error (.fieldStoreName name (suggest name names))
+    else
+      let updated := put name value fields
+      if updated.length > memberLimit then .error (.fieldStoreMemberLimit updated.length)
+      else .ok updated
 
 /-- Only live cells of the opted-in provider can be written. An ordinary
 module or value is not a settable receiver, even if it supports reads. A
@@ -74,7 +77,7 @@ def write (receiver : Lists.Value) (name : String) (value : Lists.Value) : Meani
     | some ⟨.hostObject kind fields, frozen⟩ =>
       match check kind frozen fields name value with
       | .error err => .error err state
-      | .ok updated => .ok () { state with heap := state.heap.set! address ⟨.hostObject kind updated, frozen⟩ }
+      | .ok updated => .ok () { state with heap := state.heap.setIfInBounds address ⟨.hostObject kind updated, frozen⟩ }
     | some ⟨.moduleObj .., _⟩ => .error (.fieldStoreReceiver name "module") state
     | some _ => .error (.wrongCellKind address) state
   | other => .error (.fieldStoreReceiver name (typeName other)) state
