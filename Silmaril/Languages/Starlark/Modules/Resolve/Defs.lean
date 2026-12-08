@@ -125,20 +125,8 @@ structure SourceSignature where
   varargs : Option String := none
   kwargs : Option String := none
 
-/-- Original locations retained across placement and lexical elaboration. A
-field name is a selector, never an input to lexical name lookup. -/
-structure FieldAssignmentSite where
-  name : String
-  statement : Frontend.Span
-  dot : Frontend.Span
-  field : Frontend.Span
-  rhs : Frontend.Span
-  receiver : Frontend.Span
-  deriving DecidableEq, Repr
-
-/-- Two expressions in plain-store evaluation order. This is not executable
-code: a future store compiler must evaluate each once, RHS before receiver,
-and perform no write if either operand fails. -/
+/-- Two expressions in plain-store evaluation order. The executable path
+stages each once, RHS before receiver, and skips dispatch on operand faults. -/
 structure FieldAssignment (Operand : Type) where
   site : FieldAssignmentSite
   rhs : Operand
@@ -795,13 +783,19 @@ linked declaration table from the RHS to the receiver. Neither is evaluated. -/
   let (receiver, receiverReads) ← elaborateAssignmentRhs context source.receiver
   return ⟨⟨source.site, rhs, receiver⟩, rhsReads ++ receiverReads⟩
 
-/-- Do not construct code or commit the operand declarations. Lexical errors
-are returned unchanged, before a well-bound site receives the store refusal. -/
-private def refuseFieldAssignment {α : Type} (context : Context) (source : FieldAssignment CompExpr) :
-    StateT Program (Except Error) α := fun initial =>
+/-- Return original lexical errors first. Only the separate code-emission
+opt-in commits the operand declarations and emits an executable statement. -/
+private def compileFieldAssignment {α : Type} (context : Context) (source : FieldAssignment CompExpr)
+    (emit : ResolvedFieldAssignment → α) : StateT Program (Except Error) α := fun initial =>
   match elaborateFieldAssignment context source initial with
   | .error error => .error error
-  | .ok (resolved, _) => .error (.unsupportedFieldStore resolved.assignment.site)
+  | .ok (resolved, next) =>
+    if context.profile.fieldStore then .ok (emit resolved, next)
+    else .error (.unsupportedFieldStore resolved.assignment.site)
+
+private def fieldCommand (resolved : ResolvedFieldAssignment) : Modules.Command :=
+  let placed := resolved.assignment
+  .exec (.setField placed.site placed.receiver placed.rhs)
 
 private def resolveSetIndex {α : Type} (context : Context)
     (receiver subscript rhs : Lowering.Resolve.SourceExpr)
@@ -846,6 +840,10 @@ private def readParameter (context : Context) (parameter : SourceParameter) : Bu
 structure ResolvedBody where
   code : Body
   reads : List Binding
+
+private def fieldBody (resolved : ResolvedFieldAssignment) : ResolvedBody :=
+  let placed := resolved.assignment
+  ⟨Comprehensions.setFieldCode placed.site placed.receiver placed.rhs Comprehensions.directStages, resolved.reads⟩
 
 /-- Resolve positional then keyword-only defaults in the defining context. -/
 def elaborateDefinitionSignature (parent : Context) (parameters : SourceSignature) :
@@ -978,7 +976,7 @@ def compileBody (block : BlockContext) (statement : Statement) : StateT Program 
     let (pattern, targetReads) ← monadLift (resolveAssignmentOperands context shape)
     let body ← compileBody block body
     return ⟨Comprehensions.forInPatternCode pattern iterable body.code, reads ++ targetReads ++ body.reads⟩
-  | .setField assignment => refuseFieldAssignment context assignment
+  | .setField assignment => compileFieldAssignment context assignment fieldBody
 termination_by structural statement
 
 /-- A required positional signature has no definition-time operands. -/
@@ -1115,22 +1113,29 @@ def elaborateCommand (block : BlockContext) (command : Command) :
   | .augmentIndexCompExpr op receiver subscript rhs => do
     let (code, _) ← resolveAugmentIndexCompExpr context receiver subscript rhs (TopCode.augmentIndexCompExpr op)
     return .exec code
-  | .setField assignment => refuseFieldAssignment context assignment
+  | .setField assignment => compileFieldAssignment context assignment fieldCommand
 
 theorem elaborateCommand_setField (block : BlockContext) (source : FieldAssignment CompExpr) (initial : Program) :
     elaborateCommand block (.setField source) initial =
       match elaborateFieldAssignment block.reads source initial with
       | .error error => .error error
-      | .ok (resolved, _) => .error (.unsupportedFieldStore resolved.assignment.site) := by
-  simp only [elaborateCommand, refuseFieldAssignment]
+      | .ok (resolved, next) =>
+        let placed := resolved.assignment
+        if block.reads.profile.fieldStore then .ok (.exec (.setField placed.site placed.receiver placed.rhs), next)
+        else .error (.unsupportedFieldStore placed.site) := by
+  simp only [elaborateCommand, compileFieldAssignment, fieldCommand]
   rfl
 
 theorem compileBody_setField (block : BlockContext) (source : FieldAssignment CompExpr) (initial : Program) :
     compileBody block (.setField source) initial =
       match elaborateFieldAssignment block.reads source initial with
       | .error error => .error error
-      | .ok (resolved, _) => .error (.unsupportedFieldStore resolved.assignment.site) := by
-  simp only [compileBody, refuseFieldAssignment]
+      | .ok (resolved, next) =>
+        let placed := resolved.assignment
+        if block.reads.profile.fieldStore then .ok (⟨Comprehensions.setFieldCode placed.site placed.receiver
+          placed.rhs Comprehensions.directStages, resolved.reads⟩, next)
+        else .error (.unsupportedFieldStore placed.site) := by
+  simp only [compileBody, compileFieldAssignment, fieldBody]
   rfl
 
 /-- Default resolution uses the enclosing block reads, while body resolution

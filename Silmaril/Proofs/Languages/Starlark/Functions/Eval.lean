@@ -157,6 +157,21 @@ theorem exec_denote (program : Program) (available : List DeclarationId) (body :
       cases selected : evalExpr receiver next with
       | error error last => exact .setIndexExprReceiverError (evaluated ▸ rhsRun) (selected ▸ receiverRun)
       | ok target last => exact .setIndexExpr (evaluated ▸ rhsRun) (selected ▸ receiverRun) (exprRun subscript last)
+  | setFieldExpr site receiver rhs =>
+    rw [denoteBody]
+    change Exec program available state (.setFieldExpr site receiver rhs)
+      (Outcome.resume (evalExpr rhs state) fun value next =>
+        Outcome.resume (evalExpr receiver next) fun target next =>
+          Outcome.resume (Builtins.HostObject.Store.write target site.name value next) fun () => pure .next)
+    have rhsRun := exprRun rhs state
+    cases evaluated : evalExpr rhs state with
+    | error error next => exact .setFieldExprRhsError (evaluated ▸ rhsRun)
+    | ok value next =>
+      simp only [Outcome.resume]
+      have receiverRun := exprRun receiver next
+      cases selected : evalExpr receiver next with
+      | error error last => exact .setFieldExprReceiverError (evaluated ▸ rhsRun) (selected ▸ receiverRun)
+      | ok target last => exact .setFieldExpr (evaluated ▸ rhsRun) (selected ▸ receiverRun)
   | augmentIndexExpr op receiver subscript rhs =>
     rw [denoteBody]
     change Exec program available state (.augmentIndexExpr op receiver subscript rhs)

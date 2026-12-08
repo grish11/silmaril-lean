@@ -10,11 +10,11 @@ inductive FreezeMode where
   | publication | explicit
   deriving Repr, DecidableEq
 
-/-- Go list, dictionary and set `Freeze` methods return immediately when
+/-- Go list, dictionary, set and hasfields `Freeze` methods return immediately when
 already frozen. Tuples, functions, and capture cells still visit their fields. -/
 def Cell.freezeBarrier (cell : Cell) : Bool :=
   cell.frozen && match cell.contents with
-    | .list _ | .dict _ | .set _ => true
+    | .list _ | .dict _ | .set _ | .hostObject .hasFields _ => true
     | _ => false
 
 def Heap.children (heap : Heap) (address : Address) (mode : FreezeMode := .publication) : List Address :=

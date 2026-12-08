@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Expressions.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.HostObject.Store.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 
 public section
@@ -118,6 +119,21 @@ inductive Exec (program : Program) : List DeclarationId → State → Body → O
       {receiver subscript rhs : Lowering.Expr} {error : Error} :
       ExecExpr program available s rhs (.error error t) →
       Exec program available s (.setIndexExpr receiver subscript rhs) (.error error t)
+  | setFieldExpr {available : List DeclarationId} {s t u : State}
+      {site : Modules.Resolve.FieldAssignmentSite} {receiver rhs : Lowering.Expr} {value target : Lists.Value} :
+      ExecExpr program available s rhs (.ok value t) →
+      ExecExpr program available t receiver (.ok target u) →
+      Exec program available s (.setFieldExpr site receiver rhs)
+        (Outcome.resume (Builtins.HostObject.Store.write target site.name value u) fun () => pure .next)
+  | setFieldExprReceiverError {available : List DeclarationId} {s t u : State}
+      {site : Modules.Resolve.FieldAssignmentSite} {receiver rhs : Lowering.Expr} {value : Lists.Value} {error : Error} :
+      ExecExpr program available s rhs (.ok value t) →
+      ExecExpr program available t receiver (.error error u) →
+      Exec program available s (.setFieldExpr site receiver rhs) (.error error u)
+  | setFieldExprRhsError {available : List DeclarationId} {s t : State}
+      {site : Modules.Resolve.FieldAssignmentSite} {receiver rhs : Lowering.Expr} {error : Error} :
+      ExecExpr program available s rhs (.error error t) →
+      Exec program available s (.setFieldExpr site receiver rhs) (.error error t)
   | augmentIndexExpr {available : List DeclarationId} {s t u v : State} {op : AugmentedOp}
       {receiver subscript rhs : Lowering.Expr} {target index previous : Lists.Value} {out : Outcome Lists.Value} {finished : Outcome Flow} :
       ExecExpr program available s receiver (.ok target t) →

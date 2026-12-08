@@ -19,19 +19,21 @@ theorem ordered (context : Context) (source : FieldAssignment CompExpr)
       .ok (⟨⟨source.site, rhs, receiver⟩, rhsReads ++ receiverReads⟩, final) := by
   simp [elaborateFieldAssignment, bind, StateT.bind, Except.bind, first, second, pure, StateT.pure, Except.pure]
 
-private theorem rejects (block : BlockContext) (source : FieldAssignment CompExpr) (program : Program) :
+private theorem rejects (block : BlockContext) (source : FieldAssignment CompExpr) (program : Program)
+    (disabled : block.reads.profile.fieldStore = false) :
     ∃ error, elaborateCommand block (.setField source) program = .error error := by
   rw [elaborateCommand_setField]
   cases elaborateFieldAssignment block.reads source program with
   | error error => exact ⟨error, rfl⟩
-  | ok result => exact ⟨.unsupportedFieldStore result.1.assignment.site, rfl⟩
+  | ok result => exact ⟨.unsupportedFieldStore result.1.assignment.site, by simp [disabled]⟩
 
 private theorem commandsReject (block : BlockContext) (before suffix : List Command)
-    (source : FieldAssignment CompExpr) (initial : Program) :
+    (source : FieldAssignment CompExpr) (initial : Program)
+    (disabled : block.reads.profile.fieldStore = false) :
     ∃ error, ((before ++ .setField source :: suffix).mapM (elaborateCommand block)) initial = .error error := by
   induction before generalizing initial with
   | nil =>
-    obtain ⟨error, refused⟩ := rejects block source initial
+    obtain ⟨error, refused⟩ := rejects block source initial disabled
     exact ⟨error, by simp [List.mapM_cons, bind, StateT.bind, Except.bind, refused]⟩
   | cons head previous ih =>
     cases step : elaborateCommand block head initial with
@@ -42,12 +44,13 @@ private theorem commandsReject (block : BlockContext) (before suffix : List Comm
 
 theorem moduleRejects (before suffix : List Command) (source : FieldAssignment CompExpr)
     (host : Silmaril.Languages.Starlark.Modules.Catalog) (caller : Silmaril.Languages.Starlark.Lists.State)
-    (linked : Program) (profile : Silmaril.Languages.Starlark.Functions.Lowering.Resolve.Profile) :
+    (linked : Program) (profile : Silmaril.Languages.Starlark.Functions.Lowering.Resolve.Profile)
+    (disabled : profile.fieldStore = false) :
     let commands := before ++ .setField source :: suffix
     ∃ error, resolve commands linked profile = .error error ∧
       runModule commands host caller linked profile = .error error := by
   let commands := before ++ .setField source :: suffix
-  obtain ⟨error, refused⟩ := commandsReject (moduleBlock commands profile) before suffix source linked
+  obtain ⟨error, refused⟩ := commandsReject (moduleBlock commands profile) before suffix source linked disabled
   have checked : resolve commands linked profile = .error error := by
     simp [resolve, elaborateCommands, commands, refused]
   refine ⟨error, checked, ?_⟩

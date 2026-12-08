@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Expressions.Denotation.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.HostObject.Store.Defs
 
 @[expose] public section
 
@@ -42,6 +43,10 @@ def denoteBody (program : Program) (available : List DeclarationId) (body : Body
       Outcome.resume (evalExpr receiver next) fun target next =>
         Outcome.resume (evalExpr subscript next) fun index next =>
           Outcome.resume (writePlainIndex target index value next) fun _ => pure .next
+  | .setFieldExpr site receiver rhs =>
+    Outcome.resume (evalExpr rhs state) fun value next =>
+      Outcome.resume (evalExpr receiver next) fun target next =>
+        Outcome.resume (Builtins.HostObject.Store.write target site.name value next) fun () => pure .next
   | .augmentIndexExpr op receiver subscript rhs =>
     Outcome.resume (evalExpr receiver state) fun target next =>
       Outcome.resume (evalExpr subscript next) fun index next =>
