@@ -73,6 +73,14 @@ on the UTF-8 baseline XML decoding is the decoder of `Transport.utf8List`. The
 text formats reindex along `Decoder.pullFormat` to the byte relation, with
 `Transport.pullComparison` an isomorphism there. No XML encoder is supplied.
 
+`Silmaril.Formats.Xml.Codec.Carrier` exposes the formats whose carrier is the
+XML AST itself: `DocumentFormat := EncCat Xml.Document` (identity, normalized,
+XHTML and SVG are objects) with the pullback functors `toText` and `toBytes`
+(`toBytes ≅ toText ⋙ textDecoder.pullFormat`). Reading a format from bytes is the
+`Xhtml.sourceThen` composition with `Xml.parse?`; for functional formats the
+generated PER is the direct pullback, and the identity and normalized formats
+give the syntax and normalized byte PERs.
+
 `Codec.Examples` checks ISO-8859-1 and US-ASCII outside the baseline,
 document-versus-fragment inputs and syntax-versus-normalized pairs in the kernel.
 
