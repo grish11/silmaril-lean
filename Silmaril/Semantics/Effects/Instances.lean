@@ -450,9 +450,7 @@ theorem not_runs_alwaysLoop {A : Type u} (a : A) (b : PUnit) :
     ¬ Runs (alwaysLoop (A := A)) a b := by
   intro h
   induction h with
-  | done h =>
-    simp [alwaysLoop, SetM.run] at h
-    exact h.elim (fun h => Sum.noConfusion h)
+  | done h => simp [alwaysLoop, SetM.run] at h
   | more h _ ih => exact ih
 
 /-- **Iteration of `alwaysLoop` has empty run set**: no terminating execution exists.
@@ -498,14 +496,12 @@ theorem countDown_no_infinite_path_all (n : Nat) : ¬ InfinitePath countDown n :
   | zero =>
     intro ⟨path, h0, hstep⟩
     have h := hstep 0
-    simp only [h0, countDown, SetM.run] at h
-    -- h : Sum.inr (path 1) = Sum.inl () — discriminator contradiction
-    exact Sum.noConfusion h
+    simp [h0, countDown, SetM.run] at h
   | succ n ih =>
     intro ⟨path, h0, hstep⟩
     have hfirst := hstep 0
     -- hfirst : Sum.inr (path 1) ∈ (countDown (n+1)).run = {Sum.inr n}
-    simp only [h0, countDown, SetM.run] at hfirst
+    simp only [h0, countDown, SetM.run, Set.mem_singleton_iff] at hfirst
     -- hfirst : Sum.inr (path 1) = Sum.inr n, so path 1 = n
     have heq : path 1 = n := Sum.inr.inj hfirst
     -- The shifted path witnesses an infinite path from n
@@ -528,7 +524,7 @@ theorem option_trivial_fixed_point {A : Type u} (a : A) :
     (pure a : _root_.SetM A) >>= (fun _ => pure a) = pure a := by
   apply Silmaril.Elgot.Nondet.ext
   intro b
-  simp [mem_bind_iff, mem_pure_iff]
+  simp [mem_pure_iff]
 
 /-- The iteration of `alwaysLoop` satisfies a fixed-point equation:
 `iter alwaysLoop a = alwaysLoop a >>= Sum.elim pure (iter alwaysLoop)`.
