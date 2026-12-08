@@ -24,29 +24,49 @@ concern of the logical store layer above.
 - `invalidPage`: the page number is out of the valid range (must be ≥ 1).
 - `io`: an underlying I/O error from the VFS layer.
 
-## Interpreters
+## `MonadPageOps` class
 
-- **`StateM` interpreter** (`PageOps.StateM`): a pure `Fin`-indexed page array.
-  Writes update the array; reads return the stored content. No I/O errors are
-  possible. Used for specification and testing.
+The `MonadPageOps` typeclass provides page-level read, write and page-count
+capabilities in an arbitrary monad, mirroring how `Spec.Vfs.MonadVfs` (#9716)
+provides byte-level VFS read/write/fileSize. `MonadPageOps` has:
 
-- **`Free` interpreter** (`PageOps.Free`): a free-monad representation of page
-  operations, suitable for equational reasoning and trace analysis.
+- `pageRead : PageAddr → m (Except Error Bytes)` — read one page.
+- `pageWrite : PageAddr → Bytes → m (Except Error Unit)` — write one page.
+- `pageCount : Nat → m (Except Error Nat)` — query the page count.
 
-- **VFS bridge** (future, coordinated with VFS task f53ad85a): lifts
-  `SqliteVfs.PageRead.fill` and the write path into this interface.
+Instances:
+- **`Free`**: lifts each call to a one-step tree (specification / trace).
+- **`StateM PageStore`**: pure state interpreter (testing).
 
-## Roundtrip
+## `MonadVfs` bridge (obligation, not in this module)
 
-`writeRead_roundtrip` (in `Thms`): writing page `p` with content `bs` and then
-reading page `p` returns `bs`, in the `StateM` interpreter.
+When `Spec.Vfs` (#9716) lands, the bridge is:
+
+```
+instance [Monad m] [MonadVfs N m] : MonadPageOps m where
+  pageRead addr := do
+    let reply ← vfsRead name path addr.offset addr.size
+    pure (acceptPage addr.size reply)
+  pageWrite addr content := do
+    vfsWrite name path addr.offset content
+  pageCount pageSize := do
+    let r ← vfsFileSize name path
+    pure (r.map (· / pageSize))
+```
+
+where `name : N`, `path : String` are supplied by the pager's open-file binding,
+`acceptPage` checks length and maps short reads, and `vfsRead`/`vfsWrite`/
+`vfsFileSize` are the `MonadVfs` convenience methods. This bridge does not
+appear here because it depends on `Spec.Vfs.Defs` which is on a parallel branch.
 
 ## Coordination
 
 - Does not import or modify `Session/{Defs,Thms}`, `Vfs/{Defs,Thms}`, CLI, or
   the sparse storage core.
-- The VFS bridge is a future obligation, coordinated with VFS task f53ad85a.
-- The session-level integration is coordinated with session task 7fa92791.
+- VFS bridge: `Spec.Vfs.MonadVfs` (#9716, task f53ad85a) provides `vfsRead`,
+  `vfsWrite`, `vfsFileSize`; the bridge from `MonadVfs` to `MonadPageOps` is a
+  separate follow-up once #9716 merges.
+- Session-level integration is coordinated with session task 7fa92791.
 -/
 
 @[expose] public section
@@ -92,7 +112,7 @@ inductive Error where
   | io (reason : SqliteVfs.Error)
   deriving DecidableEq, Repr
 
-/-! ## Free monad -/
+/-! ## Page operations request type -/
 
 /-- Page-level operations as a simple request type. -/
 inductive Op where
@@ -108,6 +128,8 @@ def Op.Result : Op → Type
   | .read _ => Except Error Bytes
   | .write .. => Except Error Unit
   | .pageCount _ => Except Error Nat
+
+/-! ## Free monad -/
 
 /-- A free monad over page operations. Suitable for equational reasoning
 and trace analysis without committing to a concrete backing. -/
@@ -139,6 +161,37 @@ def pageCount (pageSize : Nat) : Free (Except Error Nat) :=
   .step (.pageCount pageSize) .ret
 
 end Free
+
+/-! ## `MonadPageOps` class
+
+The page-level analog of `Spec.Vfs.MonadVfs` (#9716). Where `MonadVfs`
+provides byte-level `perform : (op : Vfs.Op N) → m op.Resp`, this class
+provides page-level operations with explicit error handling.
+
+The class is intentionally *not* `perform`-based (unlike `MonadVfs`)
+because page operations have uniform result types (`Except Error _`)
+rather than request-dependent `Resp` types, so separate methods are
+clearer. -/
+
+/-- Data-plane page-level capability: read, write, and count pages in
+an arbitrary effect `m`. Instantiate with `Free` for syntax or with
+`StateM PageStore` for a pure-state interpreter.
+
+The planned bridge from `Spec.Vfs.MonadVfs` (#9716) translates byte-level
+VFS calls into page-granularity operations through this interface. -/
+class MonadPageOps (m : Type → Type) where
+  /-- Read one page, returning its content or a typed error. -/
+  pageRead : PageAddr → m (Except Error Bytes)
+  /-- Write one page, returning success or a typed error. -/
+  pageWrite : PageAddr → Bytes → m (Except Error Unit)
+  /-- Query the page count for a given page size. -/
+  pageCount : Nat → m (Except Error Nat)
+
+/-- In the free monad, `MonadPageOps` lifts each call to a one-step tree. -/
+instance : MonadPageOps Free where
+  pageRead addr := .step (.read addr) .ret
+  pageWrite addr content := .step (.write addr content) .ret
+  pageCount pageSize := .step (.pageCount pageSize) .ret
 
 /-! ## Pure state interpreter -/
 
@@ -192,6 +245,33 @@ def queryPageCount (store : PageStore) (pageSize : Nat) : Except Error Nat :=
 
 end PageStore
 
+/-- The store-backed step function for page operations. -/
+def pageStoreStep (store : PageStore) : (op : Op) → Op.Result op × PageStore
+  | .read addr => (store.readPage addr, store)
+  | .write addr content =>
+    match store.writePage addr content with
+    | .error e => (.error e, store)
+    | .ok newStore => (.ok (), newStore)
+  | .pageCount pageSize => (store.queryPageCount pageSize, store)
+
+/-- The store handler wrapped for `StateM`, suitable for `MonadPageOps`. -/
+def pageStoreHandler (op : Op) : StateM PageStore op.Result :=
+  fun s => pageStoreStep s op
+
+/-- Against a page store, `MonadPageOps` delegates to `pageStoreHandler`. -/
+instance : MonadPageOps (StateM PageStore) where
+  pageRead addr := fun s =>
+    let (result, s') := pageStoreStep s (.read addr)
+    (result, s')
+  pageWrite addr content := fun s =>
+    let (result, s') := pageStoreStep s (.write addr content)
+    (result, s')
+  pageCount pageSize := fun s =>
+    let (result, s') := pageStoreStep s (.pageCount pageSize)
+    (result, s')
+
+/-! ## Free interpreter -/
+
 /-- Run a `Free` program against a `PageStore`, threading state. -/
 def Free.runState {α : Type} : Free α → PageStore → Except Error α × PageStore
   | .ret v, store => (.ok v, store)
@@ -221,6 +301,31 @@ def Error.ofFillError : PageRead.FillError → Error
   | .shortRead => .shortRead
   | .wrongLength => .wrongPageSize
   | .vfs reason => .io reason
+
+/-- Accept a `ReadReply` as a page-sized result, mapping short reads and
+wrong lengths to `PageOps.Error`. This is the page-level acceptance
+function that sits between `Spec.Vfs.vfsRead` (which returns `ReadReply`)
+and `MonadPageOps.pageRead` (which returns `Except Error Bytes`).
+
+When the `MonadVfs` bridge lands, the `pageRead` instance uses:
+```
+let reply ← vfsRead name path addr.offset addr.size
+pure (acceptReply addr.size reply)
+``` -/
+def acceptReply (expectedSize : Nat) : ReadReply → Except Error Bytes
+  | .ok bytes => if bytes.length = expectedSize then .ok bytes else .error .wrongPageSize
+  | .shortRead _ => .error .shortRead
+  | .error reason => .error (.io reason)
+
+/-! ## Effect-polymorphic page programs -/
+
+/-- Write then read in any monad with page capabilities. -/
+def writeReadPoly {m : Type → Type} [Monad m] [MonadPageOps m]
+    (addr : PageAddr) (content : Bytes) : m (Except Error Bytes) := do
+  let r ← MonadPageOps.pageWrite addr content
+  match r with
+  | .ok () => MonadPageOps.pageRead addr
+  | .error e => pure (.error e)
 
 /-! ## Checked examples (definitions only; proofs in Thms) -/
 
