@@ -10,6 +10,8 @@ public import Silmaril.Formats.Compression.Lossless.Lawful.Thms
 public import Silmaril.Formats.Compression.Lossless.Reindex.Thms
 public import Silmaril.Formats.Compression.Lossless.Carrier.Thms
 public import Silmaril.Formats.Compression.Lossless.Parser.Thms
+public import Silmaril.Formats.Compression.Lossless.Compose.Thms
+public import Silmaril.Formats.Compression.Lossless.Total.Thms
 
 /-! # Lossless compression: the generic relational foundation
 
@@ -36,6 +38,10 @@ This root only re-exports the format-independent layer in
 - `Parser`: lawful codes as a category (`LawfulCoded`, the full subcategory
   of lawful `Coded` objects), isomorphic on the nose to unambiguous
   relational whole-input byte parsers (`WholeParser`);
+- `Compose`: sequential composition `L.andThen C` with a byte codec, the
+  identity byte codec, and the monoid of byte endocodecs acting on codes;
+- `Total`: `TotalLossless α` (every plaintext has a stored form), closed under
+  composition, and the full subcategory `TotalCoded` of lawful codes;
 - `Lawful`: relational validity of encoder and decoder implementations
   (`Run ε I O`, generic in the plaintext), and table lawfulness.
 
