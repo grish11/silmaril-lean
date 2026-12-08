@@ -5,6 +5,7 @@ public import Silmaril.Formats.Compression.Lossless.Analysis.Count.Thms
 public import Silmaril.Formats.Compression.Lossless.Analysis.Law.Thms
 public import Silmaril.Formats.Compression.Lossless.Analysis.Text.Thms
 public import Silmaril.Formats.Compression.Lossless.Analysis.Length.Thms
+public import Silmaril.Formats.Compression.Lossless.Analysis.Compare.Thms
 
 /-! # Analysis of lossless codes
 
@@ -24,4 +25,8 @@ Separate from the foundational root, and Mathlib-free:
   UTF-16 bytes without a byte order mark, with their laws;
 - `Length`: the stored lengths a code induces and the minimum stored length
   (`none` when there is no stored form), through composites by intermediate
-  bytes. -/
+  bytes;
+- `Compare`: which of two codes compresses better, either realized (an
+  explicit joint law over the two encodings of the same plaintext) or
+  intrinsic (best lengths under a plaintext law), with an explicit policy for
+  missing encodings. -/
