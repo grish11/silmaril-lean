@@ -34,7 +34,7 @@ def label (program : Program) (heap : Heap) (kind : StringRender) :
       | some _ => .error (.wrongCellKind address)
       | none => .error (.danglingAddress address)
     let some declaration := program[closure.declaration]? | throw (.unknownDeclaration closure.declaration)
-    let some name := (if declaration.lambdaSource then some "lambda" else declaration.sourceName) |
+    let some name := declaration.callableSourceName |
       throw (.builtinType (.stringRender kind) value)
     if name.utf8ByteSize > 128 then throw .renderWorkLimit
     return .bytes ("<function " ++ name ++ ">").toUTF8.data

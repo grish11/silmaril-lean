@@ -508,6 +508,8 @@ structure State where
   callableRender : Bool := false
   /-- Retain the operation kind on a reached frozen indexed list write. -/
   frozenListIndexDiagnostic : Bool := false
+  /-- Opt in to linked source names when the host catches a re-entry fault. -/
+  recursiveCallDiagnostic : Bool := false
 
 inductive MatchesParameter where
   | pattern | str

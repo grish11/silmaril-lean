@@ -147,11 +147,16 @@ and default rendering retire **10/50** commands and stop at `str(outer)`
 all three routes to **21/50**. The further [frozen-list indexed-write opt-in](#opt-in-frozen-list-indexed-write-diagnostic)
 lets `assert.fails(sq2, "frozen list")` catch the actual write refusal, moving
 all three routes to **23/50**. Command 24 (`assert.fails(lambda: fib(10), …)`,
-line 55, `[1244,1308)`) now reaches the typed `recursiveCall 10` rejection.
-It has no caught-text projection in this profile. Neither the constructor
-nor the field store is reached. Pinned Go completes the unchanged chunk with
-its genuine test harness. The provider's special binary addition, hashing,
-and the eighth chunk's explicit recursion option are separate.
+line 55, `[1244,1308)`) reaches the typed `recursiveCall 10` rejection.
+The further [re-entry diagnostic opt-in](#opt-in-caught-re-entry-diagnostic)
+lets the stock handler catch the direct, lambda, and indirect re-entry
+faults. All three routes retire **48/50**, including the real constructor,
+field write, and subsequent `hf.x[0]("abc")` assertion. Command 49 at
+`114:1 [3151,3196)`, `closures = set(["".count for _ in range(10)])`,
+stops with `.setKeyProfile` for a bound string-count method. Pinned Go
+completes the unchanged chunk with its genuine test harness. Bound-method
+identity and hashing, the provider's special binary addition, and the
+eighth chunk's explicit recursion option are separate.
 
 ### Opt-in host-object constructor and reads
 
@@ -1310,6 +1315,33 @@ bounded Lean adapter deliberately propagates them unchanged.
 [Guard and execution theorems](../../Silmaril/Languages/Starlark/Functions/FrozenListIndex/Thms.lean) ·
 [Catch projection](../../Silmaril/Languages/Starlark/Functions/Builtins/Catch/Thms.lean) ·
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/FrozenListIndexChecks.lean)
+
+### Opt-in caught re-entry diagnostic
+
+Seed `Lists.State.recursiveCallDiagnostic := true` for standalone execution
+or in the loader session. This option only affects the existing opt-in host
+`catch` adapter. The observer uses the declaration ID in the actual
+`.recursiveCall` fault to look up the linked declaration's `def` name or
+its source-lambda marker. It does not consult the alias, call site, or
+heap. It returns `function NAME called recursively` (with `lambda` for a
+source lambda); unnamed IR, unknown declaration IDs, non-source spellings,
+and names over 128 UTF-8 bytes remain unprojected. With the option off,
+all caught and uncaught faults behave as before. With it on, uncaught
+faults still have the same declaration ID. Other catch projections do not
+change.
+
+The pinned [Go interpreter](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L26-L73)
+checks whether the same function **code** is active, not whether the same
+closure value is active. Re-entry is rejected after evaluating and expanding
+the actuals but before binding them or running the second body. This applies
+to direct and mutual recursion and to distinct closures of one declaration;
+sequential calls after return are allowed. Rejected paths retain already
+reached effects. Go's first function chunk has recursion off; the eighth
+explicitly enables it and completes in Go, but a forced-off Go control rejects
+`b`. Lean does not enable recursion in either profile.
+
+[Projection and agreement theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/Catch/RecursiveCall/Thms.lean) ·
+[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/RecursiveCallCatchChecks.lean)
 
 ### Bound string format
 

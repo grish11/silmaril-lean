@@ -17,7 +17,7 @@ theorem finish_extremumUnexpectedKeyword {state : State} {kind : ExtremumKind} {
     {bytes : Array UInt8} (message : ExtremumKeyword.display kind name = some bytes)
     (fits : bytes.size ≤ sequenceSizeLimit) :
     finish (.error (.extremumUnexpectedKeyword kind name) state) = .ok (Lists.Value.ofStringBytes bytes) state := by
-  simp [finish, errorBytes_extremumUnexpectedKeyword, message, fits]
+  simp [finish, finishWith, errorBytes_extremumUnexpectedKeyword, message, fits]
 
 /-- One missing name takes the singular; the name is not quoted. -/
 theorem errorBytes_namedMissingOne (name parameter : String) :
@@ -39,7 +39,7 @@ theorem finish_namedMissingArguments {state : State} {name : String} {parameters
     {bytes : Array UInt8} (message : errorBytes? (.namedMissingArguments name parameters) = some bytes)
     (fits : bytes.size ≤ sequenceSizeLimit) :
     finish (.error (.namedMissingArguments name parameters) state) = .ok (Lists.Value.ofStringBytes bytes) state := by
-  simp [finish, message, fits]
+  simp [finish, finishWith, message, fits]
 
 /-- An exact existing string quotation follows the declaration's unquoted name. -/
 theorem errorBytes_namedDuplicateArgument (name parameter : String) :
@@ -51,7 +51,7 @@ theorem finish_namedDuplicateArgument {state : State} {name parameter : String}
     {bytes : Array UInt8} (message : errorBytes? (.namedDuplicateArgument name parameter) = some bytes)
     (fits : bytes.size ≤ sequenceSizeLimit) :
     finish (.error (.namedDuplicateArgument name parameter) state) = .ok (Lists.Value.ofStringBytes bytes) state := by
-  simp [finish, message, fits]
+  simp [finish, finishWith, message, fits]
 
 theorem errorBytes_multipleArgumentValues (parameter : String) :
     errorBytes? (.multipleArgumentValues parameter) = none := rfl
@@ -148,35 +148,58 @@ theorem finish_uninitializedRead {state : State} {name : String}
     (fits : (localReadMessage name).size ≤ sequenceSizeLimit) :
     finish (state.read (.bound ⟨.local, name⟩)) =
       .ok (Lists.Value.ofStringBytes (localReadMessage name)) state := by
-  simp [State.read, fault, finish, errorBytes_uninitializedLocal, sourceName, fits]
+  simp [State.read, fault, finish, finishWith, errorBytes_uninitializedLocal, sourceName, fits]
 
 theorem finishes_iff (input out : Outcome Lists.Value) : Finishes input out ↔ finish input = out :=
-  Proofs.Languages.Starlark.Functions.Builtins.Catch.finishes_iff input out
+  Proofs.Languages.Starlark.Functions.Builtins.Catch.finishesWith_iff _ input out
 
 theorem run_eq_of_runs {calls : Lists.Value → State → Outcome Lists.Value → Prop}
     {callback : Lists.Value → Meaning Lists.Value}
     (sound : ∀ fn state out, calls fn state out → callback fn state = out)
     {actual : Actual} {state : State} {out : Outcome Lists.Value} (h : Runs calls actual state out) :
     run callback actual state = out :=
-  Proofs.Languages.Starlark.Functions.Builtins.Catch.run_eq_of_runs sound h
+  Proofs.Languages.Starlark.Functions.Builtins.Catch.runWith_eq_of_runsWith sound h
 
 theorem runs_of_run {calls : Lists.Value → State → Outcome Lists.Value → Prop}
     {callback : Lists.Value → Meaning Lists.Value}
     (complete : ∀ fn state, calls fn state (callback fn state)) (actual : Actual) (state : State) :
     Runs calls actual state (run callback actual state) :=
-  Proofs.Languages.Starlark.Functions.Builtins.Catch.runs_of_run complete actual state
+  Proofs.Languages.Starlark.Functions.Builtins.Catch.runsWith_of_runWith complete actual state
 
 /-- Delivering a value or propagating a fault never changes the reached state. -/
 theorem finish_retains (input : Outcome Lists.Value) : finishState (finish input) = finishState input :=
-  Proofs.Languages.Starlark.Functions.Builtins.Catch.finish_retains input
+  Proofs.Languages.Starlark.Functions.Builtins.Catch.finishWith_retains _ input
 
 /-- Callback effects survive every disposition; the catch boundary restores
 exactly the prior iterator stack, including duplicated enclosing guards. -/
 theorem run_retains (callback : Lists.Value → Meaning Lists.Value) (actual : Actual) (state : State)
     {fn : Lists.Value} (ready : unpack actual = .ok fn) :
     finishState (run callback actual state) =
-      { finishState (callback fn state) with iterators := state.iterators } := by
-  simp only [run, ready, finish_retains]
-  cases callback fn state <;> rfl
+      { finishState (callback fn state) with iterators := state.iterators } :=
+  Proofs.Languages.Starlark.Functions.Builtins.Catch.runWith_retains _ callback actual state ready
+
+theorem finishesWith_iff (observe : Error → Option (Array UInt8)) (input out : Outcome Lists.Value) :
+    FinishesWith observe input out ↔ finishWith observe input = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.Catch.finishesWith_iff observe input out
+
+theorem runWith_eq_of_runsWith {observe : State → Error → Option (Array UInt8)}
+    {calls : Lists.Value → State → Outcome Lists.Value → Prop} {callback : Lists.Value → Meaning Lists.Value}
+    (sound : ∀ fn state out, calls fn state out → callback fn state = out)
+    {actual : Actual} {state : State} {out : Outcome Lists.Value} (h : RunsWith observe calls actual state out) :
+    runWith observe callback actual state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.Catch.runWith_eq_of_runsWith sound h
+
+theorem runsWith_of_runWith {observe : State → Error → Option (Array UInt8)}
+    {calls : Lists.Value → State → Outcome Lists.Value → Prop} {callback : Lists.Value → Meaning Lists.Value}
+    (complete : ∀ fn state, calls fn state (callback fn state)) (actual : Actual) (state : State) :
+    RunsWith observe calls actual state (runWith observe callback actual state) :=
+  Proofs.Languages.Starlark.Functions.Builtins.Catch.runsWith_of_runWith complete actual state
+
+theorem runWith_retains (observe : State → Error → Option (Array UInt8))
+    (callback : Lists.Value → Meaning Lists.Value) (actual : Actual) (state : State)
+    {fn : Lists.Value} (ready : unpack actual = .ok fn) :
+    finishState (runWith observe callback actual state) =
+      { finishState (callback fn state) with iterators := state.iterators } :=
+  Proofs.Languages.Starlark.Functions.Builtins.Catch.runWith_retains observe callback actual state ready
 
 end Silmaril.Languages.Starlark.Functions.Builtins.Catch

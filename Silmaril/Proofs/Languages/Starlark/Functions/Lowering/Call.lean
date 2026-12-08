@@ -1156,30 +1156,37 @@ private theorem unaryAction (program : Program) (available : List DeclarationId)
     (key item : Value) : FrameAction (denoteUnary program available body key item) :=
   primitiveDispatchAction program available body key ⟨[item], []⟩
 
-private theorem catchAction (callback : Value → Meaning Value) (act : ∀ fn, FrameAction (callback fn))
-    (actual : Actual) : FrameAction (Builtins.Catch.run callback actual) := by
+private theorem catchAction (program : Program) (callback : Value → Meaning Value)
+    (act : ∀ fn, FrameAction (callback fn)) (actual : Actual) :
+    FrameAction (Builtins.Catch.runWith (Builtins.Catch.linkedErrorBytes? program) callback actual) := by
+  let observe := Builtins.Catch.linkedErrorBytes? program
   constructor
   · intro state bindings
-    unfold Builtins.Catch.run
+    unfold Builtins.Catch.runWith
     cases Builtins.Catch.unpack actual with
     | error => rfl
     | ok fn =>
-      change Builtins.Catch.finish (restoreIterators state.iterators (callback fn (rebind state bindings))) =
-        mapFrame (rebind · bindings) (Builtins.Catch.finish (restoreIterators state.iterators (callback fn state)))
-      rw [(act fn).1 state bindings]
+      have stable : observe (rebind state bindings) = observe state := by
+        funext fault
+        cases fault <;> rfl
+      change Builtins.Catch.finishWith (observe (rebind state bindings))
+        (restoreIterators state.iterators (callback fn (rebind state bindings))) =
+        mapFrame (rebind · bindings) (Builtins.Catch.finishWith (observe state)
+          (restoreIterators state.iterators (callback fn state)))
+      rw [stable, (act fn).1 state bindings]
       cases callback fn state with
       | ok => rfl
       | error err reached =>
-        cases text : Builtins.Catch.errorBytes? err with
-        | none => simp [mapFrame, restoreIterators, Builtins.Catch.finish, text, rebind]
+        cases text : observe state err with
+        | none => simp [mapFrame, restoreIterators, Builtins.Catch.finishWith, text, rebind]
         | some bytes =>
           by_cases bound : bytes.size ≤ sequenceSizeLimit <;>
-            simp [mapFrame, restoreIterators, Builtins.Catch.finish, text, rebind, bound]
+            simp [mapFrame, restoreIterators, Builtins.Catch.finishWith, text, rebind, bound]
   · intro state
     cases ready : Builtins.Catch.unpack actual with
-    | error => simp [Builtins.Catch.run, ready, finishState, SameScope]
+    | error => simp [Builtins.Catch.runWith, ready, finishState, SameScope]
     | ok fn =>
-      rw [Builtins.Catch.run_retains callback actual state ready]
+      rw [Builtins.Catch.runWith_retains observe callback actual state ready]
       exact (act fn).2 state
 
 private theorem decorateAction (callback : Value → Meaning Value) (action : ∀ value, FrameAction (callback value))
@@ -1222,7 +1229,7 @@ private theorem builtinWithAction (program : Program) (available : List Declarat
     FrameAction (denoteBuiltinWith program available body id args) := by
   unfold denoteBuiltinWith
   split
-  · exact catchAction _ (fun fn => primitiveDispatchAction program available body fn ⟨[], []⟩) args
+  · exact catchAction program _ (fun fn => primitiveDispatchAction program available body fn ⟨[], []⟩) args
   cases Builtins.keyedSortArgs id args with
   | none =>
     cases Builtins.keyedExtremumArgs id args with
