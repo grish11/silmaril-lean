@@ -441,3 +441,25 @@ composes the codec framing (`PageBody.HoldsWith t`) with `OptionalV2Int32`.
 - **Example.** `Optional/Collection/Examples` reads, in the kernel, a GZIP page
   with mixed nulls through the default `payload`, and rejects a wrong declared
   expanded size.
+
+#### Completeness of the optional page reader
+
+[`PageBody/Collection/Complete`](../../Silmaril/Formats/Parquet/PageBody/Collection/Complete/Defs.lean)
+states completeness as a separate caller contract.
+
+- **Contract.** `Checked.CompleteOn C admit`: every admitted `SliceWith t` pair
+  is accepted.
+- **Admission.** `BodyAdmits` names the one slice `bodyWith` decodes. For V2
+  that is the suffix after the raw prefix, under `v2Codec`, which is
+  UNCOMPRESSED when `is_compressed` is false.
+- **Body completeness.** `bodyWith_complete` holds with no premise of reader
+  success.
+- **Default decoder.** `payload_completeOn`: `payload` is complete for
+  UNCOMPRESSED and LZ4_RAW within its byte caps.
+- **Optional page.** [`Optional/Collection/Complete`](../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Optional/Collection/Complete/Thms.lean)
+  gives `readOptionalV2_complete` and the exact `readOptionalV2_iff`, plus
+  `readOptionalV2_payload_iff` for pages within their limits with a codec-0 or
+  codec-7 suffix. Its example derives the default reader's result for an
+  `is_compressed = false` page in a GZIP column from the relation alone.
+- **Not claimed.** Completeness for compressed GZIP, Snappy, ZSTD and legacy
+  LZ4 suffixes.
