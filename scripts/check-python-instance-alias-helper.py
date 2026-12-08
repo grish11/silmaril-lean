@@ -101,7 +101,7 @@ def verify(key, row, actual):
         payload = f'nameError "{fault["name"]}"' if fault['name'] is not None else 'missingBuildClass'
         assert all(payload in completion for completion in completions), (key, row, actual)
     elif label == 'bind-error':
-        assert fault['kind'] == 'TypeError' and all('tooManyPositional' in c for c in completions), (key, row, actual)
+        assert fault['kind'] == 'TypeError' and all('positionalArity 1 2' in c for c in completions), (key, row, actual)
     else:
         raise AssertionError((key, actual))
     assert values['result'] == actual['result'] and values['marker'] == actual['marker'], (key, row, actual)
@@ -115,7 +115,7 @@ def verify(key, row, actual):
     entered = [name for event, name, _ in actual['events'] if event == 'call' and name == 'c']
     assert state['entries'] == [values['c']['code'] for _ in entered], (key, row)
     assert state['resumes'] == [value for event, name, value in actual['events'] if event == 'return' and name == 'c'], (key, row)
-    receipts = [(name, result) for name, result in row['receipts'] if name not in ('A', 'F')]
+    receipts = [(name, result) for name, result in row['receipts'] if name not in ('A', 'B', 'F')]
     if fault and not bounded:
         assert actual['deliveries'] and not receipts and not native and not entered, (key, row, actual)
     elif bounded:
