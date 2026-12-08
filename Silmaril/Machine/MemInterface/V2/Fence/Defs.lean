@@ -90,15 +90,25 @@ def fenceFunctor (base : BaseConfig) : FenceKindCat ⥤ Interface where
   obj K := V2.interface (base.withBarrier K)
   map {K K'} ρ := fenceHom base ρ
   map_id K :=
-    -- Use Hom.ext_of_eq rather than rfl: for a free `cmd`, the kernel cannot
-    -- reduce the identity cmdMap to `fenceHom`'s match without knowing which
-    -- constructor `cmd` is.  `cases cmd <;> rfl` fires iota on each arm.
+    -- Hom.ext_of_eq decomposes the proof into cmdMap and replyMap obligations.
+    -- For cmdMap: read/write arms close by iota (rfl); the barrier arm requires
+    -- explicitly unfolding FenceKindCat's identity morphism via simp.
+    -- For replyMap: after cases the transport `hcmd ▸ r` reduces to `r` (hcmd
+    -- becomes Eq.refl on each constructor arm), so rfl closes.
     Interface.Hom.ext_of_eq
-      (funext fun cmd => by cases cmd <;> rfl)
+      (funext fun cmd => by
+        cases cmd
+        · rfl
+        · rfl
+        · simp [FenceKindCat.instCategory, FenceKindCat.Hom.fn])
       (fun c r => by cases c <;> rfl)
   map_comp f g :=
     Interface.Hom.ext_of_eq
-      (funext fun cmd => by cases cmd <;> rfl)
+      (funext fun cmd => by
+        cases cmd
+        · rfl
+        · rfl
+        · simp [FenceKindCat.instCategory, FenceKindCat.Hom.fn])
       (fun c r => by cases c <;> rfl)
 
 /-! ## Fence-image restricted subcategory -/
@@ -130,7 +140,7 @@ instance FenceImage.instCategory (base : BaseConfig) :
 of fence-induced arrows. -/
 def FenceImage.inclusion (base : BaseConfig) : FenceImage base ⥤ Interface where
   obj A := (fenceFunctor base).obj A.barrierKind
-  map {A B} f := (fenceFunctor base).map f
+  map f := (fenceFunctor base).map f
   map_id A := (fenceFunctor base).map_id A.barrierKind
   map_comp f g := (fenceFunctor base).map_comp f g
 
