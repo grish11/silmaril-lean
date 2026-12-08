@@ -36,6 +36,7 @@ jobs:
     env:
       LEAN_NUM_THREADS: 2
       LAKE_ARTIFACT_CACHE: 0
+      LIFE_TARGET: +Silmaril.Automata.CA.Life.Universality.Thms
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,21 +46,6 @@ jobs:
             Silmaril/Automata/CA
             Silmaril/Proofs/Automata/CA
             tests/automata/life-universality
-      - name: Test Life source scope
-        run: python3 -I tests/automata/life-universality/test_standalone_exes.py
-      - name: Check whether the PR changes Life source inputs
-        id: scope
-        if: github.event_name == 'pull_request'
-        shell: bash
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          scope=tests/automata/life-universality/standalone_exes.py
-          # An edit to the classifier itself must take the full proof path.
-          if git diff --quiet "$PR_BASE" HEAD -- "$scope" && python3 -I "$scope" "$PR_BASE"; then
-            echo 'standalone_exes_only=true' >> "$GITHUB_OUTPUT"
-            echo 'The Lake change only adds standalone executables outside the Life checkout.'
-          fi
       - uses: leanprover/lean-action@f061402b660e0c34644504b324e830f2991d4865 # v1.6.1
         with:
           auto-config: "false"
@@ -68,6 +54,8 @@ jobs:
           lint: "false"
           use-mathlib-cache: "false"
           use-github-cache: "false"
+      - name: Test Life source scope
+        run: python3 -I tests/automata/life-universality/test_source_scope.py
       - name: Verify the retained source pin
         id: pin
         shell: bash
@@ -82,19 +70,33 @@ jobs:
           test "$(git -C .lake/packages/LeanTheory rev-parse HEAD)" = "$rev"
           test ! -e .lake/packages/LeanTheory/.lake/build
           echo "Fetched LeanTheory source $rev (retained by $tag)."
+      - name: Check whether the PR changes Life source inputs
+        id: scope
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          scope=tests/automata/life-universality/source_scope.py
+          # An edit to the classifier itself must take the full proof path.
+          if git diff --quiet "$PR_BASE" HEAD -- "$scope" && decision=$(python3 -I "$scope" "$PR_BASE" "$LIFE_TARGET"); then
+            case "$decision" in
+              standalone_exes|library_globs) echo "unchanged=$decision" >> "$GITHUB_OUTPUT" ;;
+            esac
+          fi
       - name: Build exact Life universality from source
         id: build
-        if: steps.scope.outputs.standalone_exes_only != 'true'
-        run: lake build --no-cache --wfail +Silmaril.Automata.CA.Life.Universality.Thms
+        if: steps.scope.outputs.unchanged == ''
+        run: lake build --no-cache --wfail "$LIFE_TARGET"
       - name: Audit private declaration bodies
         id: audit
-        if: steps.scope.outputs.standalone_exes_only != 'true'
+        if: steps.scope.outputs.unchanged == ''
         run: lake env lean -DautoImplicit=false -DwarningAsError=true tests/automata/life-universality/Audit.lean
       - name: Summarize Life source verification
         if: ${{ !cancelled() }}
         shell: bash
         env:
-          STANDALONE_EXES_ONLY: ${{ steps.scope.outputs.standalone_exes_only }}
+          UNCHANGED: ${{ steps.scope.outputs.unchanged }}
           PIN_OUTCOME: ${{ steps.pin.outcome }}
           BUILD_OUTCOME: ${{ steps.build.outcome }}
           AUDIT_OUTCOME: ${{ steps.audit.outcome }}
@@ -103,8 +105,11 @@ jobs:
             echo '### Life universality source check'
             echo
             printf -- '- Retained source pin: **%s**\n' "$PIN_OUTCOME"
-            if [[ "$STANDALONE_EXES_ONLY" == true ]]; then
-              echo '- Scope: standalone executable registrations outside the Life checkout.'
+            if [[ -n "$UNCHANGED" ]]; then
+              case "$UNCHANGED" in
+                standalone_exes) echo '- Scope: standalone executable registrations outside the Life checkout.' ;;
+                library_globs) echo '- Scope: added library globs outside the Lake Life import closure.' ;;
+              esac
               echo '- Cold proof build and private declaration audit: **outside the PR scope**.'
             else
               printf -- '- Cold proof build: **%s**\n' "$BUILD_OUTCOME"
