@@ -32,19 +32,6 @@ universe u
 
 variable {α : Type u}
 
-namespace Rel
-
-/-- The identity byte codec. -/
-def identity : Rel Bytes := fun stored plain => plain = stored
-
-/-- Encode with `R`, then encode the intermediate bytes with `C`. -/
-def andThen (R : Rel α) (C : Rel Bytes) : Rel α := fun stored x => ∃ mid, C stored mid ∧ R mid x
-
-/-- Every plaintext has some stored form. -/
-def Total (R : Rel α) : Prop := ∀ x, ∃ stored, R stored x
-
-end Rel
-
 /-- The identity byte code. -/
 def identity : Lossless Bytes := ⟨Rel.identity, fun hx hy => hx.trans hy.symm⟩
 
