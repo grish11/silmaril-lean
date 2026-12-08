@@ -11,7 +11,7 @@ import Silmaril.Proofs.Formats.Parquet.PageBody.Collection
   so LZO (3), Brotli (4) and unknown ids stay unsupported.
 - **Collections are monotone.** A larger collection relates more slices and
   page bodies, with the same framing.
-- **Checked dispatch.** `payload : Checked table` is the existing payload
+- **Checked dispatch.** `payload : Checked table Payload.Error` is the existing payload
   decoder `Payload.decode`, unchanged, with its soundness witness. Its successes
   are UNCOMPRESSED (0), SNAPPY (1), GZIP (2) and LZ4_RAW (7) slices. ZSTD (6)
   and legacy LZ4 (5) have their own checked readers (`zstdPayload_slice`,
@@ -68,6 +68,6 @@ theorem payload_sound (bounds : Payload.Bounds) (codecId : Int) (input out : Lis
   Proofs.Formats.Parquet.PageBody.Collection.payload_sound bounds codecId input out h
 
 /-- The existing payload decoder as a checked dispatch for the default collection. -/
-def payload : Checked table := ⟨Payload.decode, payload_sound⟩
+def payload : Checked table Payload.Error := ⟨Payload.decode, payload_sound⟩
 
 end Silmaril.Formats.Parquet.PageBody
