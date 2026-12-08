@@ -207,4 +207,33 @@ theorem mixedBatchExec :
   (mixedExecBatch_iff Limits.default 1000 empty mixedBatch expectedReplies afterRpushSlot).mp
     mixedBatchSpec
 
+/-! ### 10. `atomicWith_iff_mixedExecBatch` biconditional at concrete trace
+
+The biconditional between `TypedExec.atomicWith` and `mixedExecBatch` applied
+in both directions on the concrete mixed batch. -/
+
+/-- Forward: `atomicWith` → executable via the biconditional. -/
+theorem mixedBatchAtomicIffForward
+    (h : TypedExec.atomicWith (slotAtomic Limits.default 1000) empty
+      (.exec mixedBatch.toList) (.exec expectedReplies) afterRpushSlot) :
+    mixedExecBatch Limits.default 1000 empty mixedBatch =
+      (expectedReplies, afterRpushSlot) :=
+  (atomicWith_iff_mixedExecBatch Limits.default 1000 empty mixedBatch
+    expectedReplies afterRpushSlot).mp h
+
+/-- Backward: executable → `atomicWith` via the biconditional. -/
+theorem mixedBatchAtomicIffBackward :
+    TypedExec.atomicWith (slotAtomic Limits.default 1000) empty
+      (.exec mixedBatch.toList) (.exec expectedReplies) afterRpushSlot :=
+  (atomicWith_iff_mixedExecBatch Limits.default 1000 empty mixedBatch
+    expectedReplies afterRpushSlot).mpr mixedBatchResult
+
+/-! ### Note on `listReplay_of_framed` concrete witness
+
+A concrete `FramedSlots` witness requires constructing RESP inline wire frames
+(raw bytes satisfying `Wire.Frame`) and proving `ClockedGenerated.decode` /
+`WireHistory.decode` equalities on the decoded argv. This wire-level encoding
+is exercised by the Wire and Mixed standalone test suites; the typed batch
+bridge `listReplay_of_framed` is verified generically above. -/
+
 end Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed.Exec

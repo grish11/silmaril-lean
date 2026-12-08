@@ -44,18 +44,33 @@ interactions arise naturally within the FIFO:
 Runtime WRONGTYPE leaves the store at the failing slot unchanged without
 dropping later slots, preserving the FIFO sequential semantics.
 
-## Relationship to standalone replay
+## Bridge to standalone #9039 `listReplay`
 
-The agreement theorem `mixedExecBatch_listReplay` establishes that executing
-a typed mixed batch at a repeated timestamp is equivalent to executing the
-same commands through the standalone `listReplay` from #9039 at the same
-repeated schedule. This is a reusable relationship between standalone typed
-serial replay at a repeated timestamp versus execution as a single externally
-atomic transition.
+`FramedSlots` witnesses that wire bytes encode the batch's typed slots as
+individual wire frames, each classified by `classifyArgv`. Given such a
+framing, `listReplay_of_framed` shows that the #9039 `listReplay` with
+`List.replicate batch.length now` returns the same replies, final store
+and untouched suffix as `mixedExecBatch`. The premise is structural (the
+bytes decode to the slots) — it does not assume replay success.
+
+## Bridge to `TypedExec.atomicWith`
+
+`atomicWith_iff_mixedExecBatch` is the direct biconditional: for arbitrary
+replies and final store, `TypedExec.atomicWith (slotAtomic ...) store₀
+(.exec batch.toList) (.exec replies) store₁` holds iff `mixedExecBatch`
+produces `(replies, store₁)`. `BatchResult` unfolds to the `.exec` branch
+of `atomicWith`, so the biconditional is a simple corollary of
+`mixedExecBatch_iff`.
 
 The relationship is **not** conflation with all concurrent histories: the batch
 runs at a single supplied timestamp with FIFO ordering. No interleaving of
 other clients or concurrent operations is modeled.
+
+## Nonempty vs `TypedExec.Action`
+
+`Batch` enforces nonempty via `head : MixedSlot` + `tail : List MixedSlot`.
+`TypedExec.Action.exec` takes a plain `List Req` which can be empty; the
+nonempty invariant is the batch layer's concern, not the outer EXEC frame's.
 
 ## Scope exclusions
 
@@ -66,10 +81,20 @@ other clients or concurrent operations is modeled.
 - Nondeterministic hash/set commands (HGETALL permutation, SPOP choice)
 - Transactions beyond the generated-XADD + nonblocking-list grammar
 - Sorted sets, bitmaps, keyspace, foundation strings in slots
-- Wire RESP2/inline MULTI ... EXEC parsing (typed-only this tranche)
+- Wire MULTI ... EXEC envelope parsing (batch is typed; the per-slot wire bridge
+  `listReplay_of_framed` takes a framing witness, not an envelope)
 - Narrative documentation (Neon follow-up)
 
-Sources (pinned at 215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2):
+## `Generated.Command` scope
+
+`Generated.Command` covers bare-* and ms-* `XADD` with optional `NOMKSTREAM`,
+one required field-value pair and additional pairs. It does not cover explicit-ID
+XADD, XREAD, XRANGE, XLEN, XTRIM or any non-XADD stream command.
+
+## Source evidence
+
+Pinned at Redis commit 215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2 (source reading,
+not runtime probes):
 * `enterExecutionUnit` (src/server.c line 1450): nesting guard
 * `execCommand` (src/multi.c lines 127–257): FIFO iteration
 * `call()` (src/server.c lines 4222–4290): inner nesting 1→2
@@ -197,6 +222,32 @@ def batchClockFree (batch : Batch) : Prop :=
 
 instance (batch : Batch) : Decidable (batchClockFree batch) :=
   inferInstanceAs (Decidable (∀ slot ∈ batch.toList, isClockSensitive slot = false))
+
+/-! ## Wire-framing witness -/
+
+/-- Wire bytes encode a sequence of mixed slots as individual wire frames.
+Each slot's wire frame decodes (via `classifyArgv`) to that typed slot.
+
+This is the structural premise for the `listReplay` bridge: the bytes contain
+one frame per slot, in order, with an untouched suffix. It does not assume
+replay success — it is a property of the byte stream alone. -/
+inductive FramedSlots : Bytes → List MixedSlot → Bytes → Prop where
+  /-- No slots: the bytes are entirely the suffix. -/
+  | nil (suffix : Bytes) : FramedSlots suffix [] suffix
+  /-- A generated XADD frame: the argv satisfies `ClockedGenerated.decode`. -/
+  | generated {wire argv rest cmd slots suffix} :
+    Redis.Wire.Frame wire argv →
+    StreamArgv.ClockedGenerated.decode argv = some (.ok cmd) →
+    FramedSlots rest slots suffix →
+    FramedSlots (wire ++ rest) (.generated cmd :: slots) suffix
+  /-- A list command frame: the argv satisfies `WireHistory.decode` as a list
+  request (via `WireHistory.ofList`). The ClockedGenerated disjointness
+  (`decode_disjoint`) ensures the XADD decoder does not claim these argvs. -/
+  | list {wire argv rest request slots suffix} :
+    Redis.Wire.Frame wire argv →
+    WireHistory.decode argv = .ok (WireHistory.ofList request) →
+    FramedSlots rest slots suffix →
+    FramedSlots (wire ++ rest) (.list request :: slots) suffix
 
 end Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed.Exec
 

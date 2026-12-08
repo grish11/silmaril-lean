@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed.Exec.Defs
+import Silmaril.Servers.Redis.Wire.Thms
 
 /-! Proofs for the typed nonempty mixed FIFO batch replay.
 
@@ -246,5 +247,106 @@ theorem clockFree_insensitive {limits : Limits} {now₁ now₂ : UInt64}
     (h : batchClockFree batch) :
     mixedExecBatch limits now₁ store batch = mixedExecBatch limits now₂ store batch :=
   runSlots_clockFree limits now₁ now₂ batch.toList h store
+
+/-! ## TypedExec.atomicWith biconditional -/
+
+/-- `TypedExec.atomicWith (slotAtomic ...) store₀ (.exec batch.toList) (.exec replies) store₁`
+holds iff `mixedExecBatch` produces `(replies, store₁)`.
+
+Since `BatchResult` unfolds to the `.exec` branch of `atomicWith`
+(`fifo.length = replies.length ∧ Legal step s₀ (batchLog fifo replies) s₁`),
+and `Batch.length = Batch.toList.length` by definition, the two are
+definitionally equal. This is a simple corollary of `mixedExecBatch_iff`. -/
+theorem atomicWith_iff_mixedExecBatch (limits : Limits) (now : UInt64)
+    (store₀ : Store) (batch : Batch) (replies : List Response) (store₁ : Store) :
+    atomicWith (slotAtomic limits now) store₀
+      (.exec batch.toList) (.exec replies) store₁ ↔
+    mixedExecBatch limits now store₀ batch = (replies, store₁) :=
+  mixedExecBatch_iff limits now store₀ batch replies store₁
+
+/-! ## Bridge to #9039 listReplay via framing witness -/
+
+open Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed
+  (listReplay listDecodeStep classifyArgv isListRequest decode_disjoint isListRequest_ofList)
+open Silmaril.Servers.Redis.Wire (Frame readFrame readFrame_iff)
+
+/-- Core: `listDecodeStep` on bytes framing a generated slot produces the same
+result as `slotStep`. -/
+private theorem listDecodeStep_generated {limits : Limits} {now : UInt64}
+    {store : Store} {wire : Bytes} {argv : List Bytes} {rest : Bytes}
+    {cmd : Silmaril.Servers.Redis.Data.Stream.Generated.Command}
+    (hframe : Frame wire argv)
+    (hdec : Silmaril.Servers.Redis.StreamArgv.ClockedGenerated.decode argv = some (.ok cmd)) :
+    listDecodeStep limits now store (wire ++ rest) =
+      some (let r := slotStep limits now store (.generated cmd); (r.1, r.2, rest)) := by
+  simp only [listDecodeStep, slotStep]
+  rw [show readFrame (wire ++ rest) = .ok (argv, rest) from
+    (readFrame_iff (wire ++ rest) argv rest).mpr ⟨wire, hframe, rfl⟩]
+  simp only [classifyArgv, hdec]
+
+/-- Core: `listDecodeStep` on bytes framing a list slot produces the same
+result as `slotStep`. -/
+private theorem listDecodeStep_list {limits : Limits} {now : UInt64}
+    {store : Store} {wire : Bytes} {argv : List Bytes} {rest : Bytes}
+    {request : Silmaril.Servers.Redis.Data.Lists.Request}
+    (hframe : Frame wire argv)
+    (hdec : Silmaril.Servers.Redis.WireHistory.decode argv =
+      .ok (Silmaril.Servers.Redis.WireHistory.ofList request)) :
+    listDecodeStep limits now store (wire ++ rest) =
+      some (let r := slotStep limits now store (.list request); (r.1, r.2, rest)) := by
+  simp only [listDecodeStep, slotStep]
+  rw [show readFrame (wire ++ rest) = .ok (argv, rest) from
+    (readFrame_iff (wire ++ rest) argv rest).mpr ⟨wire, hframe, rfl⟩]
+  simp only [classifyArgv, decode_disjoint hdec, hdec, isListRequest_ofList]
+
+/-- When `listDecodeStep` succeeds and the recursive `listReplay` succeeds,
+the composed `listReplay` at a cons schedule succeeds with the combined result.
+This isolates the `do`-notation / `Option.bind` simplification. -/
+private theorem listReplay_step {limits : Limits} {now : UInt64} {store : Store}
+    {bytes rest : Bytes} {reply : Response} {next : Store}
+    {schedule : List UInt64} {replies : List Response} {final : Store} {suffix : Bytes}
+    (h1 : listDecodeStep limits now store bytes = some (reply, next, rest))
+    (h2 : listReplay limits next rest schedule = some (replies, final, suffix)) :
+    listReplay limits store bytes (now :: schedule) =
+      some (reply :: replies, final, suffix) := by
+  simp [listReplay, h1, h2, bind, Option.bind]
+
+/-- `listReplay` with a repeated timestamp on framed bytes = `runSlots`.
+
+By induction on `FramedSlots`, each step's `listDecodeStep` reads the
+frame, classifies the argv to the same typed slot, and runs the same
+step function as `slotStep`. -/
+private theorem listReplay_runSlots (limits : Limits) (now : UInt64) :
+    ∀ (store : Store) (slots : List MixedSlot) (bytes suffix : Bytes),
+    FramedSlots bytes slots suffix →
+    listReplay limits store bytes (List.replicate slots.length now) =
+      some ((runSlots limits now store slots).1,
+            (runSlots limits now store slots).2,
+            suffix)
+  | _, [], _, _, .nil _ => by simp [listReplay, runSlots]
+  | store, .generated cmd :: rest, _, suffix, .generated hframe hdec hrest => by
+    simp only [runSlots, List.length_cons, List.replicate]
+    exact listReplay_step (listDecodeStep_generated hframe hdec)
+      (listReplay_runSlots limits now _ rest _ suffix hrest)
+  | store, .list request :: rest, _, suffix, .list hframe hdec hrest => by
+    simp only [runSlots, List.length_cons, List.replicate]
+    exact listReplay_step (listDecodeStep_list hframe hdec)
+      (listReplay_runSlots limits now _ rest _ suffix hrest)
+
+/-- Bridge: when wire bytes frame a batch's typed slots (`FramedSlots`), the
+#9039 `listReplay` with `List.replicate batch.length now` returns the same
+replies and final store as `mixedExecBatch`, plus the untouched suffix.
+
+The premise `FramedSlots` is structural — it says the bytes decode to the
+slots, not that replay succeeds. The proof composes per-slot agreement
+(each `listDecodeStep` matches `slotStep`) over the full batch. -/
+theorem listReplay_of_framed (limits : Limits) (now : UInt64) (store : Store)
+    (batch : Batch) (bytes suffix : Bytes)
+    (hf : FramedSlots bytes batch.toList suffix) :
+    listReplay limits store bytes (List.replicate batch.length now) =
+      some ((mixedExecBatch limits now store batch).1,
+            (mixedExecBatch limits now store batch).2,
+            suffix) :=
+  listReplay_runSlots limits now store batch.toList bytes suffix hf
 
 end Silmaril.Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed.Exec

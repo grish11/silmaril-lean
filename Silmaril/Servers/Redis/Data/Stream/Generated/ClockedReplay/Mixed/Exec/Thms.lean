@@ -59,4 +59,35 @@ theorem clockFree_insensitive {limits : Limits} {now₁ now₂ : UInt64}
     mixedExecBatch limits now₁ store batch = mixedExecBatch limits now₂ store batch :=
   Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed.Exec.clockFree_insensitive h
 
+/-- Direct biconditional: `TypedExec.atomicWith (slotAtomic ...) store₀
+(.exec batch.toList) (.exec replies) store₁` holds iff `mixedExecBatch`
+produces `(replies, store₁)`.
+
+`BatchResult` is definitionally the `.exec` branch of `atomicWith`
+(`fifo.length = replies.length ∧ Legal step s₀ (batchLog fifo replies) s₁`),
+so this is a corollary of `mixedExecBatch_iff`. -/
+theorem atomicWith_iff_mixedExecBatch (limits : Limits) (now : UInt64)
+    (store₀ : Store) (batch : Batch) (replies : List Response) (store₁ : Store) :
+    TypedExec.atomicWith (slotAtomic limits now) store₀
+      (.exec batch.toList) (.exec replies) store₁ ↔
+    mixedExecBatch limits now store₀ batch = (replies, store₁) :=
+  Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed.Exec.atomicWith_iff_mixedExecBatch
+    limits now store₀ batch replies store₁
+
+/-- Bridge to #9039 `listReplay`: when wire bytes frame a batch's typed slots
+(`FramedSlots`), `listReplay` with `List.replicate batch.length now` returns
+the same replies and final store as `mixedExecBatch`, plus the untouched suffix.
+
+The `FramedSlots` premise is structural — it says the bytes decode to the
+batch's slots frame by frame. It is not a tautological assumption of replay
+success. -/
+theorem listReplay_of_framed (limits : Limits) (now : UInt64) (store : Store)
+    (batch : Batch) (bytes suffix : Bytes) (hf : FramedSlots bytes batch.toList suffix) :
+    ClockedReplay.Mixed.listReplay limits store bytes (List.replicate batch.length now) =
+      some ((mixedExecBatch limits now store batch).1,
+            (mixedExecBatch limits now store batch).2,
+            suffix) :=
+  Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed.Exec.listReplay_of_framed
+    limits now store batch bytes suffix hf
+
 end Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Mixed.Exec
