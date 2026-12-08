@@ -704,6 +704,9 @@ inductive Error where
   | notCallable
   | arity (expected supplied : Nat)
   | recursiveCall (declaration : Nat)
+  /-- No remaining activation permit in the bounded recursive profile. This
+  is not a host stack-overflow diagnostic. -/
+  | recursiveActivationLimit (declaration : Nat)
   | invalidStar
   | invalidStarStar
   | keywordMustBeString (key : Value)

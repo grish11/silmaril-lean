@@ -1071,8 +1071,10 @@ private theorem prepare_frame (program : Program) (available : List DeclarationI
       cases program[closure.declaration]? with
       | none => rfl
       | some declaration =>
-        by_cases permitted : closure.declaration ∈ available
-        · simp only [dite_eq_left permitted, EStateM.bind]
+        cases activationPermit program.size available closure.declaration with
+        | error => rfl
+        | ok permit =>
+          simp only [fromExcept, pure, EStateM.pure, EStateM.bind]
           let bound := declaration.bind closure.defaults actual
           have kept := frameFromExcept bound u f
           change fromExcept bound (rebind u f) = _ at kept
@@ -1083,8 +1085,6 @@ private theorem prepare_frame (program : Program) (available : List DeclarationI
             simp only [mapFrame]
             rw [(packAction declaration.signature assigned).1 v f]
             cases packArgs declaration.signature assigned v <;> rfl
-        · simp only [dite_eq_right permitted]
-          rfl
   | builtin id =>
     cases id with
     | boundSearch address kind text =>
@@ -1115,9 +1115,10 @@ private theorem prepare_scope (program : Program) (available : List DeclarationI
       cases entry : program[closure.declaration]? with
       | none => exact kept
       | some declaration =>
-        by_cases permitted : closure.declaration ∈ available
-        · simp only [dite_eq_left permitted]
-          simp only [EStateM.bind]
+        cases activationPermit program.size available closure.declaration with
+        | error => exact kept
+        | ok permit =>
+          simp only [fromExcept, pure, EStateM.pure, EStateM.bind]
           cases boundResult : declaration.bind closure.defaults actual with
           | error => exact kept
           | ok bound =>
@@ -1128,8 +1129,6 @@ private theorem prepare_scope (program : Program) (available : List DeclarationI
               rw [hp] at packed
               exact ⟨packed.1.trans kept.1, packed.2.trans kept.2⟩
             | ok => trivial
-        · simp only [dite_eq_right permitted]
-          exact kept
   | builtin id =>
     cases id with
     | boundSearch address kind text =>
