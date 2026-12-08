@@ -249,6 +249,7 @@ def exceptErrorsObserver (ε : Type u) : EffectObserver (Except ε) (Set ε) whe
     rw [except_errors_exact x f]
     apply Set.union_subset_union_right
     intro e he
+    simp only [Set.mem_iUnion, exists_prop] at he
     obtain ⟨a, _, he⟩ := he
     exact le_iSup (fun a => exceptErrors (f a)) a he
   meet_lower x f := by
@@ -267,8 +268,8 @@ def exceptReachableErrorsObserver (ε : Type u) : ReachableEffectObserver (Excep
     intro e he
     simp only [Set.mem_iUnion, exists_prop] at he
     obtain ⟨a, ha, he⟩ := he
-    simp only [Set.iSup_eq_iUnion, Set.mem_iUnion]
-    exact ⟨⟨a, ha⟩, he⟩
+    simp only [Set.iSup_eq_iUnion, Set.mem_iUnion, Subtype.exists, exists_prop]
+    exact ⟨a, ha, he⟩
   reachable_meet_lower x f := by
     apply le_trans inf_le_left
     rw [except_errors_exact x f]
@@ -342,6 +343,7 @@ def nsetValsObserver : ValsObserver NSet where
     obtain ⟨a, ha⟩ := hne
     change b ∈ (NSet.bind s f : Set _)
     rw [NSet.coe_bind]
+    simp only [Set.mem_iUnion, exists_prop]
     exact ⟨a, ha, (Set.mem_iInter₂.mp hb) a ha⟩
 
 /-- NSet vals bind is exact. -/
@@ -415,8 +417,8 @@ This is a nontrivial Elgot iteration: the fixpoint equation unfolds to a finite 
                   = {Sum.inr 2} >>= ... = iter countDown 2 = ...
                   = iter countDown 0 = {()}` -/
 def countDown : Nat → _root_.SetM (PUnit ⊕ Nat)
-  | 0 => { run := {Sum.inl ()} }
-  | n + 1 => { run := {Sum.inr n} }
+  | 0 => ({Sum.inl ()} : Set _)
+  | n + 1 => ({Sum.inr n} : Set _)
 
 /-- The countdown terminates at 0 with `()`. -/
 theorem runs_countDown_zero : Runs countDown 0 () :=
@@ -441,7 +443,7 @@ theorem iter_countDown_nonempty (n : Nat) :
 /-- A **purely diverging loop**: the loop body always recurses, never returning.
 `alwaysLoop a = {Sum.inr a}` for all `a`. -/
 def alwaysLoop {A : Type u} : A → _root_.SetM (PUnit ⊕ A) :=
-  fun a => { run := {Sum.inr a} }
+  fun a => ({Sum.inr a} : Set _)
 
 /-- **No `Runs` for `alwaysLoop`**: no finite run of `alwaysLoop` ever reaches a result. -/
 theorem not_runs_alwaysLoop {A : Type u} (a : A) (b : PUnit) :
@@ -496,14 +498,14 @@ theorem countDown_no_infinite_path_all (n : Nat) : ¬ InfinitePath countDown n :
   | zero =>
     intro ⟨path, h0, hstep⟩
     have h := hstep 0
-    simp only [h0, countDown, SetM.run, Set.mem_singleton_iff] at h
+    simp only [h0, countDown, SetM.run] at h
     -- h : Sum.inr (path 1) = Sum.inl () — discriminator contradiction
     exact Sum.noConfusion h
   | succ n ih =>
     intro ⟨path, h0, hstep⟩
     have hfirst := hstep 0
     -- hfirst : Sum.inr (path 1) ∈ (countDown (n+1)).run = {Sum.inr n}
-    simp only [h0, countDown, SetM.run, Set.mem_singleton_iff] at hfirst
+    simp only [h0, countDown, SetM.run] at hfirst
     -- hfirst : Sum.inr (path 1) = Sum.inr n, so path 1 = n
     have heq : path 1 = n := Sum.inr.inj hfirst
     -- The shifted path witnesses an infinite path from n
