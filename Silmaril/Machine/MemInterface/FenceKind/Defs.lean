@@ -6,8 +6,9 @@ public import Mathlib.CategoryTheory.Category.Basic
 # Category of fence-kind types
 
 **`FenceKindCat`** is the category whose
-- **objects** are `Type` (types of fence kinds), and
-- **morphisms** `K ⟶ K'` are **injective functions** (renamings).
+- **objects** are `FenceKindCat` values, each wrapping a carrier `Type` of fence
+  kind labels, and
+- **morphisms** `K ⟶ K'` are **injective functions** (renamings) on the carriers.
 
 Injective functions are the right morphisms because a renaming should not
 collapse distinct fence kinds: an `sfence` is not an `mfence`.  Composition of
@@ -30,9 +31,19 @@ namespace Silmaril.Machine.MemInterface.FenceKind
 open CategoryTheory
 
 /-- The category of fence-kind types with injective maps (renamings) as
-morphisms. We work in `Type` to match the barrier type parameter of the V2
-interface. -/
-def FenceKindCat : Type 1 := Type
+morphisms.
+
+An object wraps a carrier `Type` of fence-kind labels.  Using a structure
+(rather than a bare `def FenceKindCat := Type`) prevents Lean from normalising
+objects to `Type` and confusing our `Quiver` instance with Mathlib's
+`Category Type`. -/
+structure FenceKindCat : Type 1 where
+  /-- The carrier type of fence-kind labels. -/
+  carrier : Type
+
+/-- Coerce a fence-kind object to its carrier type, so that
+`k : K` is sugar for `k : K.carrier`. -/
+instance : CoeSort FenceKindCat Type := ⟨FenceKindCat.carrier⟩
 
 namespace FenceKindCat
 

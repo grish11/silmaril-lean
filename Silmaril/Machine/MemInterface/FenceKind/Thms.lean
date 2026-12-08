@@ -19,17 +19,17 @@ namespace Silmaril.Machine.MemInterface.FenceKind.FenceKindCat
 open CategoryTheory
 
 /-- The unique renaming out of `PEmpty` into any fence-kind type. -/
-def initialHom (K : FenceKindCat) : (PEmpty : FenceKindCat) ⟶ K :=
+def initialHom (K : FenceKindCat) : (⟨PEmpty⟩ : FenceKindCat) ⟶ K :=
   ⟨PEmpty.elim, fun a => a.elim⟩
 
 /-- `PEmpty` is the initial fence-kind type: there is at most one renaming
 from it to any other type. -/
-theorem initialHom_unique (K : FenceKindCat) (f : (PEmpty : FenceKindCat) ⟶ K) :
+theorem initialHom_unique (K : FenceKindCat) (f : (⟨PEmpty⟩ : FenceKindCat) ⟶ K) :
     f = initialHom K :=
   Hom.ext (funext fun a => a.elim)
 
 /-- `PEmpty ⟶ K` is a singleton. -/
-instance instUniquePEmptyHom (K : FenceKindCat) : Unique ((PEmpty : FenceKindCat) ⟶ K) where
+instance instUniquePEmptyHom (K : FenceKindCat) : Unique ((⟨PEmpty⟩ : FenceKindCat) ⟶ K) where
   default := initialHom K
   uniq f  := initialHom_unique K f
 

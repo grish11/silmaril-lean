@@ -203,8 +203,8 @@ def noFenceInterface : Interface := V2.interface noFenceConfig
 /-- The morphism of fence-kind types induced by `PEmpty`'s initiality: the unique
 injection `PEmpty ⟶ X86FenceKind`. -/
 def noFenceToX86FenceKind :
-    (PEmpty : FenceKind.FenceKindCat) ⟶ (X86FenceKind : FenceKind.FenceKindCat) :=
-  FenceKind.FenceKindCat.initialHom X86FenceKind
+    (⟨PEmpty⟩ : FenceKind.FenceKindCat) ⟶ (⟨X86FenceKind⟩ : FenceKind.FenceKindCat) :=
+  FenceKind.FenceKindCat.initialHom ⟨X86FenceKind⟩
 
 /-- The induced morphism from the no-fence interface to the x86 interface.
 

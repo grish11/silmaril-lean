@@ -42,10 +42,10 @@ theorem noFenceInterface_no_barrier :
 /-- Any fence-induced morphism from `noFenceInterface` to `x86Interface` equals
 `noFenceToX86`, since the source of the renaming is `PEmpty` (initial). -/
 theorem noFenceToX86_unique_of_fence_induced
-    (ρ : (PEmpty : FenceKindCat) ⟶ X86FenceKind) :
+    (ρ : (⟨PEmpty⟩ : FenceKindCat) ⟶ ⟨X86FenceKind⟩) :
     (fenceFunctor x86BaseConfig).map ρ = noFenceToX86 :=
   congrArg (fenceFunctor x86BaseConfig).map
-    (FenceKind.FenceKindCat.initialHom_unique X86FenceKind ρ)
+    (FenceKind.FenceKindCat.initialHom_unique ⟨X86FenceKind⟩ ρ)
 
 /-! ## x86 fence kinds -/
 

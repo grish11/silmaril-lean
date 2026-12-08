@@ -25,7 +25,6 @@ This file defines:
 - `Interface`: dependent interface (Cmd, Reply)
 - `Interface.Hom`: morphisms (forward cmdMap, contravariant replyMap)
 - `Interface.instCategory`: the Category instance
-- `Interface.Hom.ext_of_eq`: the extensionality lemma for morphisms
 -/
 
 @[expose] public section
@@ -69,19 +68,6 @@ instance instCategory : Category Interface where
   id_comp _ := rfl
   comp_id _ := rfl
   assoc _ _ _ := rfl
-
-/-- Extensionality for interface morphisms: two morphisms with equal command
-maps and equal reply adapters (up to the transport along the command-map
-equality) are equal. -/
-theorem Hom.ext_of_eq {A B : Interface} {f g : A ⟶ B}
-    (hcmd : f.cmdMap = g.cmdMap)
-    (hrep  : ∀ c r, f.replyMap c r = g.replyMap c (hcmd ▸ r)) : f = g := by
-  obtain ⟨fcmd, frep⟩ := f
-  obtain ⟨gcmd, grep⟩ := g
-  subst hcmd
-  congr 1
-  funext c r
-  exact hrep c r
 
 end Interface
 
