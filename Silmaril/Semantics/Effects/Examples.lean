@@ -159,7 +159,7 @@ infinite outcomes `Sum.inr i : α ⊕ I` (which propagate unchanged through bind
 **Bind**: `s >>= f = (⋃ a ∈ normals s, f a) ∪ (Sum.inr '' rights s)`
 where `normals s = {a | Sum.inl a ∈ s}` and `rights s = {i | Sum.inr i ∈ s}`.
 
-**vals∞**: the identity — `vals∞ (s : SumSetM I α) = s`.
+**extVals**: the identity — `extVals (s : SumSetM I α) = s`.
 
 The token type `I` distinguishes terminal outcomes from normal results;
 it does not represent actual infinite traces but marks non-continuing outcomes.
@@ -308,7 +308,7 @@ end
 section
 
 open SumSetM in
-/-- `SumSetM I` is an `ExtendedValsObserver` with `vals∞ s = s` (identity).
+/-- `SumSetM I` is an `ExtendedValsObserver` with `extVals s = s` (identity).
 
 - `finiteSupport s = s.normals`: values feeding into continuations.
 - `persistentRights s = s.rights`: terminal/infinite outcomes.
@@ -317,7 +317,7 @@ open SumSetM in
 - **persistence**: `Sum.inr i ∈ s → Sum.inr i ∈ s >>= f` by `rights_persistent`. -/
 def sumSetMExtendedValsObserver (I : Type u) :
     ExtendedValsObserver (SumSetM I) I where
-  vals∞ s := s
+  extVals s := s
   extended_union_upper x f b hb := by
     simp only [Set.mem_setOf_eq] at hb ⊢
     rw [SumSetM.mem_bind_iff'] at hb
@@ -342,7 +342,7 @@ theorem sumSetMPersistentRights_eq_rights {I α : Type u} (s : SumSetM I α) :
   rfl
 
 /-- When a SumSetM computation has no normal results (`normals s = ∅`), the
-extended union-upper law gives `vals∞(s >>= f) ⊆ Sum.inr '' rights s`.
+extended union-upper law gives `extVals(s >>= f) ⊆ Sum.inr '' rights s`.
 Only persistent rights survive; no new normal results appear. -/
 theorem sumSetM_no_normals_upper {I α β : Type u}
     (s : SumSetM I α) (f : α → SumSetM I β)
@@ -363,12 +363,12 @@ Proof: pick any `a₀ ∈ normals s`. An element of the intersection belongs to 
 Rights propagate by definition. -/
 def sumSetMExtendedInterLowerObserver (I : Type u) :
     ExtendedInterLowerObserver (SumSetM I) I where
-  vals∞ s := s
+  extVals s := s
   extended_inter_lower x f ⟨a₀, ha₀⟩ b hb := by
     rw [SumSetM.mem_bind_iff']
     simp only [SumSetM.normals, SumSetM.rights, Set.mem_setOf_eq]
     rcases Set.mem_union.mp hb with hb | hb
-    · -- b ∈ ⋂ a ∈ {a | Sum.inl a ∈ x}, vals∞(f a): pick a₀
+    · -- b ∈ ⋂ a ∈ {a | Sum.inl a ∈ x}, extVals(f a): pick a₀
       exact Or.inl ⟨a₀, ha₀, Set.biInter_subset_of_mem ha₀ hb⟩
     · -- b ∈ Sum.inr '' {i | Sum.inr i ∈ x}
       rw [Set.mem_image] at hb
@@ -380,7 +380,7 @@ The two persistent-rights law comes from `ExtendedValsObserver` (persistence fie
 the guarded intersection-lower comes from `ExtendedInterLowerObserver`. -/
 def sumSetMFullExtendedValsObserver (I : Type u) :
     FullExtendedValsObserver (SumSetM I) I where
-  vals∞ s := s
+  extVals s := s
   extended_union_upper := (sumSetMExtendedValsObserver I).extended_union_upper
   persistence := (sumSetMExtendedValsObserver I).persistence
   extended_inter_lower := (sumSetMExtendedInterLowerObserver I).extended_inter_lower

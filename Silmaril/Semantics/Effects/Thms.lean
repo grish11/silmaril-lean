@@ -189,13 +189,13 @@ section
 variable {m : Type u → Type u} {I : Type u} [Bind m]
 
 /-- When `finiteSupport x = ∅` (no normal results), the extended union-upper
-law gives `vals∞(x >>= f) ⊆ Sum.inr '' persistentRights x`.
+law gives `extVals(x >>= f) ⊆ Sum.inr '' persistentRights x`.
 The union over an empty index is ∅, so only persistent rights survive. -/
 theorem extended_no_normals_upper
     (obs : ExtendedUnionUpperObserver m I)
     {α β : Type u} (x : m α) (f : α → m β)
-    (h : {a | Sum.inl a ∈ obs.vals∞ x} = (∅ : Set α)) :
-    obs.vals∞ (x >>= f) ⊆ Sum.inr '' {i | Sum.inr i ∈ obs.vals∞ x} := by
+    (h : {a | Sum.inl a ∈ obs.extVals x} = (∅ : Set α)) :
+    obs.extVals (x >>= f) ⊆ Sum.inr '' {i | Sum.inr i ∈ obs.extVals x} := by
   have key := obs.extended_union_upper x f
   rw [h, Set.biUnion_empty, Set.empty_union] at key
   exact key
@@ -213,16 +213,16 @@ when `finiteSupport x` is nonempty,
   `persistentRights x ∪ ⋂ a ∈ finiteSupport x, persistentRights(f a) ⊆ persistentRights(x >>= f)`.
 
 Proof sketch: for `i ∈ persistentRights x`, apply the lower bound to `Sum.inr i` via
-the right clause. For `i ∈ ⋂ a, persistentRights(f a)`, note `Sum.inr i ∈ vals∞(f a)`
-for all reachable `a`, so `Sum.inr i ∈ ⋂ a ∈ finiteSupport x, vals∞(f a)`, then apply
+the right clause. For `i ∈ ⋂ a, persistentRights(f a)`, note `Sum.inr i ∈ extVals(f a)`
+for all reachable `a`, so `Sum.inr i ∈ ⋂ a ∈ finiteSupport x, extVals(f a)`, then apply
 the left clause of the lower bound. -/
 theorem extended_inter_lower_rights_projection
     (obs : ExtendedInterLowerObserver m I)
     {α β : Type u} (x : m α) (f : α → m β)
-    (hne : ({a : α | Sum.inl a ∈ obs.vals∞ x}).Nonempty) :
-    {i : I | Sum.inr i ∈ obs.vals∞ x} ∪
-      ⋂ a ∈ {a : α | Sum.inl a ∈ obs.vals∞ x}, {i : I | Sum.inr i ∈ obs.vals∞ (f a)} ⊆
-    {i : I | Sum.inr i ∈ obs.vals∞ (x >>= f)} := by
+    (hne : ({a : α | Sum.inl a ∈ obs.extVals x}).Nonempty) :
+    {i : I | Sum.inr i ∈ obs.extVals x} ∪
+      ⋂ a ∈ {a : α | Sum.inl a ∈ obs.extVals x}, {i : I | Sum.inr i ∈ obs.extVals (f a)} ⊆
+    {i : I | Sum.inr i ∈ obs.extVals (x >>= f)} := by
   intro i hi
   apply Set.mem_setOf_eq.mpr
   apply obs.extended_inter_lower x f hne
@@ -244,7 +244,7 @@ holds by `extended_inter_lower_rights_projection`. -/
 theorem extended_full_rights_monotone
     (obs : FullExtendedValsObserver m I)
     {α β : Type u} (x : m α) (f : α → m β) :
-    {i : I | Sum.inr i ∈ obs.vals∞ x} ⊆ {i : I | Sum.inr i ∈ obs.vals∞ (x >>= f)} := by
+    {i : I | Sum.inr i ∈ obs.extVals x} ⊆ {i : I | Sum.inr i ∈ obs.extVals (x >>= f)} := by
   intro i hi
   exact obs.persistence x f i hi
 
@@ -253,10 +253,10 @@ theorem extended_full_rights_monotone
 theorem extended_full_rights_lower
     (obs : FullExtendedValsObserver m I)
     {α β : Type u} (x : m α) (f : α → m β)
-    (hne : ({a : α | Sum.inl a ∈ obs.vals∞ x}).Nonempty) :
-    {i : I | Sum.inr i ∈ obs.vals∞ x} ∪
-      ⋂ a ∈ {a : α | Sum.inl a ∈ obs.vals∞ x}, {i : I | Sum.inr i ∈ obs.vals∞ (f a)} ⊆
-    {i : I | Sum.inr i ∈ obs.vals∞ (x >>= f)} :=
+    (hne : ({a : α | Sum.inl a ∈ obs.extVals x}).Nonempty) :
+    {i : I | Sum.inr i ∈ obs.extVals x} ∪
+      ⋂ a ∈ {a : α | Sum.inl a ∈ obs.extVals x}, {i : I | Sum.inr i ∈ obs.extVals (f a)} ⊆
+    {i : I | Sum.inr i ∈ obs.extVals (x >>= f)} :=
   extended_inter_lower_rights_projection obs.toExtendedInterLowerObserver x f hne
 
 end

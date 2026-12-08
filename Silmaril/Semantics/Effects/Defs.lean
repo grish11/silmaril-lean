@@ -179,44 +179,44 @@ terminal/non-continuing), not about whether a computation runs finitely.
 project the two components. These functions are explicitly typed for clarity. -/
 structure ExtendedValsMap (m : Type u → Type u) (I : Type u) where
   /-- The extended set of outcomes. -/
-  vals∞ : ∀ {α : Type u}, m α → Set (α ⊕ I)
+  extVals : ∀ {α : Type u}, m α → Set (α ⊕ I)
 
 /-- The **finite (normal) support**: normal result values `a` such that
-`Sum.inl a ∈ vals∞ x`. These are the values that run the continuation in a bind. -/
+`Sum.inl a ∈ extVals x`. These are the values that run the continuation in a bind. -/
 def ExtendedValsMap.finiteSupport {m : Type u → Type u} {I : Type u}
     (obs : ExtendedValsMap m I) {α : Type u} (x : m α) : Set α :=
-  {a | Sum.inl a ∈ obs.vals∞ x}
+  {a | Sum.inl a ∈ obs.extVals x}
 
 /-- The **persistent rights**: terminal/infinite outcome tokens `i` such that
-`Sum.inr i ∈ vals∞ x`. These propagate unchanged through bind. -/
+`Sum.inr i ∈ extVals x`. These propagate unchanged through bind. -/
 def ExtendedValsMap.persistentRights {m : Type u → Type u} {I : Type u}
     (obs : ExtendedValsMap m I) {α : Type u} (x : m α) : Set I :=
-  {i | Sum.inr i ∈ obs.vals∞ x}
+  {i | Sum.inr i ∈ obs.extVals x}
 
-/-- The **extended union-upper law**: `vals∞(x >>= f)` is contained in the
-union of `vals∞(f a)` over normal outcomes `a ∈ finiteSupport(x)`, together
+/-- The **extended union-upper law**: `extVals(x >>= f)` is contained in the
+union of `extVals(f a)` over normal outcomes `a ∈ finiteSupport(x)`, together
 with the persistent rights of `x` lifted to the sum type.
 
-Normal outcomes run the continuation: each `Sum.inl b ∈ vals∞(x >>= f)` comes
-from some reachable `a ∈ finiteSupport(x)` with `Sum.inl b ∈ vals∞(f a)`.
+Normal outcomes run the continuation: each `Sum.inl b ∈ extVals(x >>= f)` comes
+from some reachable `a ∈ finiteSupport(x)` with `Sum.inl b ∈ extVals(f a)`.
 New right-tags seen through reachable branches are also captured: if
-`Sum.inr i ∈ vals∞(f a)` for some `a ∈ finiteSupport(x)`, it appears in the union.
+`Sum.inr i ∈ extVals(f a)` for some `a ∈ finiteSupport(x)`, it appears in the union.
 Persistent rights of `x` are unioned in directly. -/
 structure ExtendedUnionUpperObserver (m : Type u → Type u) (I : Type u) [Bind m]
     extends ExtendedValsMap m I where
   /-- Extended union-upper law. -/
   extended_union_upper : ∀ {α β : Type u} (x : m α) (f : α → m β),
-    vals∞ (x >>= f) ⊆
-      (⋃ a ∈ {a | Sum.inl a ∈ vals∞ x}, vals∞ (f a)) ∪
-      (Sum.inr '' {i | Sum.inr i ∈ vals∞ x})
+    extVals (x >>= f) ⊆
+      (⋃ a ∈ {a | Sum.inl a ∈ extVals x}, extVals (f a)) ∪
+      (Sum.inr '' {i | Sum.inr i ∈ extVals x})
 
-/-- The **persistence law**: if `Sum.inr i ∈ vals∞ x`, then `Sum.inr i ∈ vals∞(x >>= f)`
+/-- The **persistence law**: if `Sum.inr i ∈ extVals x`, then `Sum.inr i ∈ extVals(x >>= f)`
 for every continuation `f`. Terminal/infinite outcomes, once reachable, remain
 reachable through bind. -/
 structure PersistenceObserver (m : Type u → Type u) (I : Type u) [Bind m]
     extends ExtendedValsMap m I where
   persistence : ∀ {α β : Type u} (x : m α) (f : α → m β) (i : I),
-    Sum.inr i ∈ vals∞ x → Sum.inr i ∈ vals∞ (x >>= f)
+    Sum.inr i ∈ extVals x → Sum.inr i ∈ extVals (x >>= f)
 
 /-- An **extended vals observer**: extended map satisfying both the extended
 union-upper law and the persistence law. -/
@@ -227,38 +227,38 @@ structure ExtendedValsObserver (m : Type u → Type u) (I : Type u) [Bind m]
 ### Extended guarded intersection lower law
 
 The persistence law (`PersistenceObserver`) already guarantees that
-  `Sum.inr '' persistentRights x ⊆ vals∞(x >>= f)`.
+  `Sum.inr '' persistentRights x ⊆ extVals(x >>= f)`.
 
 The **extended guarded intersection lower law** strengthens this: when `finiteSupport x`
 is nonempty, the full set of normal outcomes also carries a lower bound via their
 common continuation outcomes:
 
   `(finiteSupport x).Nonempty →`
-  `(⋂ a ∈ finiteSupport x, vals∞(f a)) ∪ Sum.inr '' persistentRights x ⊆ vals∞(x >>= f)`
+  `(⋂ a ∈ finiteSupport x, extVals(f a)) ∪ Sum.inr '' persistentRights x ⊆ extVals(x >>= f)`
 
 The two clauses say:
 - **Persistent rights** (`Sum.inr '' persistentRights x`): inherited terminal outcomes are
   always in the bind (covered by persistence).
-- **Reachable intersection** (`⋂ a ∈ finiteSupport x, vals∞(f a)`): any outcome present in
+- **Reachable intersection** (`⋂ a ∈ finiteSupport x, extVals(f a)`): any outcome present in
   *every* reachable continuation is also in the bind.  This requires at least one reachable
   normal result to exist so the intersection is not `Set.univ`.
 
 When `finiteSupport x = ∅` only the persistence clause applies and the law degenerates to
-`Sum.inr '' persistentRights x ⊆ vals∞(x >>= f)`, which is exactly `PersistenceObserver`.
+`Sum.inr '' persistentRights x ⊆ extVals(x >>= f)`, which is exactly `PersistenceObserver`.
 -/
 
 /-- The **extended guarded intersection lower law**: when `finiteSupport x` is nonempty,
 the common outcomes of all reachable continuations, unioned with the inherited terminal
-outcomes, is a lower bound on `vals∞(x >>= f)`. -/
+outcomes, is a lower bound on `extVals(x >>= f)`. -/
 structure ExtendedInterLowerObserver (m : Type u → Type u) (I : Type u) [Bind m]
     extends ExtendedValsMap m I where
   /-- When `finiteSupport x` is nonempty:
-    `(⋂ a ∈ finiteSupport x, vals∞(f a)) ∪ Sum.inr '' persistentRights x ⊆ vals∞(x >>= f)` -/
+    `(⋂ a ∈ finiteSupport x, extVals(f a)) ∪ Sum.inr '' persistentRights x ⊆ extVals(x >>= f)` -/
   extended_inter_lower : ∀ {α β : Type u} (x : m α) (f : α → m β),
-    ({a : α | Sum.inl a ∈ vals∞ x}).Nonempty →
-    (⋂ a ∈ {a : α | Sum.inl a ∈ vals∞ x}, vals∞ (f a)) ∪
-      (Sum.inr '' {i : I | Sum.inr i ∈ vals∞ x}) ⊆
-    vals∞ (x >>= f)
+    ({a : α | Sum.inl a ∈ extVals x}).Nonempty →
+    (⋂ a ∈ {a : α | Sum.inl a ∈ extVals x}, extVals (f a)) ∪
+      (Sum.inr '' {i : I | Sum.inr i ∈ extVals x}) ⊆
+    extVals (x >>= f)
 
 /-- A **full extended vals observer**: extended map satisfying all four laws —
 union-upper, persistence, and the guarded intersection-lower. -/
