@@ -33,38 +33,42 @@ theorem decodeFrames_sound : ∀ {fuel budget : Nat} {input out : List UInt8},
       · rename_i positive
         split at read
         · simp at read
-        · rename_i fits
+        · rename_i signed
           split at read
           · simp at read
-          · rename_i available
+          · rename_i fits
             split at read
             · simp at read
-            · rename_i block blockRead
+            · rename_i available
               split at read
               · simp at read
-              · rename_i more moreRead
-                simp only [Except.ok.injEq] at read
-                subst read
-                obtain ⟨frames, moreFits⟩ := decodeFrames_sound moreRead
-                obtain ⟨parsed, wire, denotes, compressed, _, expanded, _⟩ :=
-                  Lz4Raw.decode_eq_ok_iff.mp blockRead
-                have total := split8 (byte :: bytes) (beValue (((byte :: bytes).drop 4).take 4))
-                simp only [List.length_cons, Nat.not_lt] at long
-                refine ⟨?_, ?_⟩
-                · rw [total, ← List.append_assoc]
-                  exact .cons (by simp only [List.length_take, List.length_cons]; omega)
-                    (by simp only [List.length_take, List.length_drop, List.length_cons]; omega)
-                    (by omega) compressed wire denotes expanded
-                    frames
-                · simp only [List.length_append, expanded]
-                  omega
+              · rename_i block blockRead
+                split at read
+                · simp at read
+                · rename_i more moreRead
+                  simp only [Except.ok.injEq] at read
+                  subst read
+                  obtain ⟨frames, moreFits⟩ := decodeFrames_sound moreRead
+                  obtain ⟨parsed, wire, denotes, compressed, _, expanded, _⟩ :=
+                    Lz4Raw.decode_eq_ok_iff.mp blockRead
+                  have total := split8 (byte :: bytes) (beValue (((byte :: bytes).drop 4).take 4))
+                  simp only [List.length_cons, Nat.not_lt] at long
+                  simp only [not_or, Nat.not_le] at signed
+                  refine ⟨?_, ?_⟩
+                  · rw [total, ← List.append_assoc]
+                    exact .cons (by simp only [List.length_take, List.length_cons]; omega)
+                      (by simp only [List.length_take, List.length_drop, List.length_cons]; omega)
+                      (by omega) signed.1 signed.2 compressed wire denotes expanded frames
+                  · simp only [List.length_append, expanded]
+                    omega
 
 theorem decodeFrames_complete {input out : List UInt8} (frames : Frames input out) :
     ∀ {fuel budget : Nat}, input.length ≤ fuel → out.length ≤ budget →
       decodeFrames fuel budget input = .ok out := by
   induction frames with
   | nil => intro fuel budget _ _; cases fuel <;> rfl
-  | @cons size length body rest out more block sizeField lengthField positive bodyLength wire denotes
+  | @cons size length body rest out more block sizeField lengthField positive sizeSigned lengthSigned
+      bodyLength wire denotes
       outLength _ ih =>
     intro fuel budget fuelFits budgetFits
     obtain ⟨s0, s1, s2, s3, rfl⟩ : ∃ s0 s1 s2 s3, size = [s0, s1, s2, s3] := by
@@ -86,12 +90,13 @@ theorem decodeFrames_complete {input out : List UInt8} (frames : Frames input ou
       have available : ¬ (body ++ rest).length < beValue [l0, l1, l2, l3] := by
         simp only [List.length_append]; omega
       have nonzero : beValue [s0, s1, s2, s3] ≠ 0 := by omega
+      have signed : ¬ (2 ^ 31 ≤ beValue [s0, s1, s2, s3] ∨ 2 ^ 31 ≤ beValue [l0, l1, l2, l3]) := by omega
       have fits : ¬ budget < beValue [s0, s1, s2, s3] := by omega
       have long : ¬ (body ++ rest).length + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 < 8 := by omega
       show decodeFrames (fuel + 1) budget (s0 :: s1 :: s2 :: s3 :: l0 :: l1 :: l2 :: l3 :: (body ++ rest)) =
         .ok (out ++ more)
       unfold decodeFrames
-      simp only [List.length_cons, List.take, List.drop, nonzero, fits, available, long, ↓reduceIte,
+      simp only [List.length_cons, List.take, List.drop, nonzero, signed, fits, available, long, ↓reduceIte,
         taken, dropped, block, tail]
 
 end Silmaril.Proofs.Formats.Compression.Lz4Hadoop

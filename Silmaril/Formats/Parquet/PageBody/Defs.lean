@@ -39,10 +39,12 @@ resource limit, and only for codecs with an independent specification:
 - LZ4_RAW (7) is the `Lz4Raw.Wire` grammar with `Lz4Raw.Denotes` from empty
   history.
 - Legacy LZ4 (5) is `Lz4Hadoop.Frames`: zero or more single-chunk Hadoop
-  blocks (big-endian decompressed and compressed sizes), each one raw LZ4 block
-  under the same `Lz4Raw` relations. This is the profile both the Hadoop and the
-  Arrow readers accept. Arrow's raw-block fallback is not admitted, and codec 5
-  is not codec 7.
+  blocks, each with big-endian decompressed and compressed sizes below `2^31`
+  (non-negative signed 32-bit, as both reference readers read them) and one raw
+  LZ4 block under the same `Lz4Raw` relations. This is the frame layout the
+  pinned Hadoop and Arrow readers parse alike. Their operational buffer limits
+  are not part of it. Arrow's raw-block fallback is not admitted, and codec 5 is
+  not codec 7.
 
 LZO and Brotli are unspecified (`False`) here.
 
