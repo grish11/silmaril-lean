@@ -38,13 +38,16 @@ theorem fenceFunctor_map_injective (base : BaseConfig) {K K' : FenceKindCat}
   -- `congr_fun hcmd (.barrier k)` gives an equality of cmdMap applications;
   -- unfold fenceHom to expose the barrier constructor, then apply injEq.
   have hk := congr_fun hcmd (.barrier k)
-  -- `fenceFunctor.map ρ = fenceHom base ρ` (unfold the functor);
-  -- then `fenceHom.cmdMap (.barrier k) = .barrier (ρ.fn k)` (unfold the match).
-  -- Both lemmas are needed: `fenceHom` alone cannot fire while `fenceFunctor` is opaque.
-  simp only [fenceFunctor, fenceHom] at hk
-  -- hk : V2.Cmd.barrier (ρ.fn k) = V2.Cmd.barrier (σ.fn k)
-  simp only [V2.Cmd.barrier.injEq] at hk
-  exact hk
+  -- Both sides of hk reduce at kernel level (full definitional equality) to
+  -- V2.Cmd.barrier (ρ.fn k) and V2.Cmd.barrier (σ.fn k).  `simp` cannot help here
+  -- because unfolding fenceFunctor.map requires pattern-matching on a functor structure
+  -- whose `map` field is an implicit-argument lambda (simp's beta-reduction does not
+  -- fire on `{..., map := fun {K K'} ρ => fenceHom base ρ, ...}.map ρ`).
+  -- Instead, coerce `hk` to the explicit barrier form using `show _ from _`, which
+  -- uses the kernel's full definitional equality check, then extract via `inj`.
+  exact V2.Cmd.barrier.inj
+    (show V2.Cmd.barrier (cfg := base.withBarrier K') (ρ.fn k) = V2.Cmd.barrier (σ.fn k)
+     from hk)
 
 /-- The fence functor is faithful. -/
 instance fenceFunctor_faithful (base : BaseConfig) :
