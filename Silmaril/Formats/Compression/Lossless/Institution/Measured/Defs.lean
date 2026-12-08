@@ -3,16 +3,21 @@ module
 public import Silmaril.Formats.Compression.Lossless.Institution.Defs
 public import Silmaril.Formats.Compression.Lossless.Analysis.Aggregate.Defs
 
-/-! # The measured compression institution
+/-! # The named measured compression institution
 
-Over the same name-set signatures as the named lawful families (`Inst.Sig`).
+The **named variant**: over the name-set signatures of the named lawful
+families (`Inst.Sig`), with the plaintext type `α` fixed and the plaintext
+measure carried in each sentence. It is not the measured-carrier institution,
+whose signatures are a carrier with a measure (`α` with `size`) and whose
+morphisms are measure-preserving maps. That one is a separate module.
 
 - **Models** (`MModel α A`): a named lawful family together with a
   deterministic partial encoder for each name that is sound for that code
   (`EncoderSound`). `TModel α A` is the total variant, with total encoders.
 - **Sentences** (`MSen α A`): `(n, μ, p, q)` asserts that name `n`'s encoder
   compresses the measured law `μ` strictly below `p / q`. This is the
-  aggregate ratio of expectations `Σ w·|enc x| / Σ w·size x` (`AggregateBelow`),
+  aggregate ratio of expectations `Σ w·|enc x| / Σ w·size x` (`AggregateBelow`,
+  which requires `0 < q`),
   not an expectation of pointwise ratios. Coverage is required on
   positive-weight entries, and the denominator must be positive.
   `compresses n μ` is the `< 1` sentence `(n, μ, 1, 1)`.
