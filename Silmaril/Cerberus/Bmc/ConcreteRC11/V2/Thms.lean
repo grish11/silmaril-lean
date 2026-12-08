@@ -94,9 +94,10 @@ theorem mk?_successReply_preserved {isOrdinary : Cmd cfg → Bool}
     (cmd : Cmd cfg) (sr : SuccessReply cfg cmd)
     (order : Order) (fenceProj : cfg.barrier → Order)
     (h : isOrdinary cmd = true) :
-    (OrdinaryCompletion.mk? isOrdinary cmd sr order fenceProj).map
-        (fun oc => oc.successReply) = some sr := by
-  simp [OrdinaryCompletion.mk?, h]
+    ∃ oc : OrdinaryCompletion cfg isOrdinary,
+        OrdinaryCompletion.mk? isOrdinary cmd sr order fenceProj = some oc ∧
+        oc.successReply = sr :=
+  ⟨_, mk?_eq_some_of_ordinary isOrdinary cmd sr order fenceProj h, rfl⟩
 
 /-! ### Concrete gate test -/
 
@@ -178,7 +179,7 @@ theorem inSet_sc_of_seqCst_read {isOrdinary : Cmd cfg → Bool} (n nt : ℕ)
     (fenceProj : cfg.barrier → Order) (thread : Thread) :
     let oc : OrdinaryCompletion cfg isOrdinary := ⟨.read n nt req, sr, hOrd, .seqCst, fenceProj⟩
     (oc.event thread).inSet .sc = true := by
-  simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet]
+  simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet, Form.order]
 
 /-- A `read` with `order = .acquire` lies in the CAT **ACQ** set. -/
 theorem inSet_acq_of_acquire_read {isOrdinary : Cmd cfg → Bool} (n nt : ℕ)
@@ -188,7 +189,7 @@ theorem inSet_acq_of_acquire_read {isOrdinary : Cmd cfg → Bool} (n nt : ℕ)
     (fenceProj : cfg.barrier → Order) (thread : Thread) :
     let oc : OrdinaryCompletion cfg isOrdinary := ⟨.read n nt req, sr, hOrd, .acquire, fenceProj⟩
     (oc.event thread).inSet .acq = true := by
-  simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet]
+  simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet, Form.order]
 
 /-- A `write` with `order = .release` lies in the CAT **REL** set. -/
 theorem inSet_rel_of_release_write {isOrdinary : Cmd cfg → Bool} (n nt : ℕ)
@@ -200,7 +201,7 @@ theorem inSet_rel_of_release_write {isOrdinary : Cmd cfg → Bool} (n nt : ℕ)
     let oc : OrdinaryCompletion cfg isOrdinary :=
       ⟨.write n nt req data tags, sr, hOrd, .release, fenceProj⟩
     (oc.event thread).inSet .rel = true := by
-  simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet]
+  simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet, Form.order]
 
 /-- A `read` with `order ≠ .na` lies in the CAT **A** (atomic) set. -/
 theorem inSet_a_of_non_na_read {isOrdinary : Cmd cfg → Bool}
@@ -222,7 +223,7 @@ theorem inSet_na_of_na_read {isOrdinary : Cmd cfg → Bool} (n nt : ℕ)
     (fenceProj : cfg.barrier → Order) (thread : Thread) :
     let oc : OrdinaryCompletion cfg isOrdinary := ⟨.read n nt req, sr, hOrd, .na, fenceProj⟩
     (oc.event thread).inSet .na = true := by
-  simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet]
+  simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet, Form.order]
 
 /-! ## Fence-kind renaming compatibility -/
 
