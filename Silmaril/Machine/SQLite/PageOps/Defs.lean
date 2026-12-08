@@ -139,14 +139,14 @@ inductive Free (α : Type) where
 
 namespace Free
 
-instance : Pure Free := ⟨.ret⟩
-
 def seq {α β : Type} (p : Free α) (f : α → Free β) : Free β :=
   match p with
   | .ret v => f v
   | .step op next => .step op (fun r => Free.seq (next r) f)
 
-instance : Bind Free := ⟨Free.seq⟩
+instance : Monad Free where
+  pure := .ret
+  bind := Free.seq
 
 /-- Read a page. -/
 def read (addr : PageAddr) : Free (Except Error Bytes) :=
@@ -192,6 +192,30 @@ instance : MonadPageOps Free where
   pageRead addr := .step (.read addr) .ret
   pageWrite addr content := .step (.write addr content) .ret
   pageCount pageSize := .step (.pageCount pageSize) .ret
+
+/-! ## Free interpreter: fold into any MonadPageOps -/
+
+/-- Fold a `Free` program into any monad with `MonadPageOps`.
+
+This is the universal handler: `Free` is a free monad over `Op`, and `fold`
+interprets it in any monad carrying page capabilities. For example,
+`prog.fold : StateM PageStore α` runs `prog` against a pure page store;
+more generally, a future VFS-backed monad would work the same way.
+
+**Relationship to `Free.runState`:** `runState` is a specialized interpreter
+that pattern-matches on `PageStore` directly, avoiding class dispatch.
+`fold` at `m = StateM PageStore` produces the same result through the
+`MonadPageOps` class interface. Both exist because `runState` is simpler for
+concrete computation, while `fold` demonstrates the universality. -/
+def Free.fold {α : Type} {m : Type → Type} [Monad m] [MonadPageOps m] :
+    Free α → m α
+  | .ret v => pure v
+  | .step (.read addr) next =>
+    MonadPageOps.pageRead addr >>= fun r => (next r).fold
+  | .step (.write addr content) next =>
+    MonadPageOps.pageWrite addr content >>= fun r => (next r).fold
+  | .step (.pageCount pageSize) next =>
+    MonadPageOps.pageCount pageSize >>= fun r => (next r).fold
 
 /-! ## Pure state interpreter -/
 
@@ -272,9 +296,14 @@ instance : MonadPageOps (StateM PageStore) where
 
 /-! ## Free interpreter -/
 
-/-- Run a `Free` program against a `PageStore`, threading state. -/
-def Free.runState {α : Type} : Free α → PageStore → Except Error α × PageStore
-  | .ret v, store => (.ok v, store)
+/-- Run a `Free` program against a `PageStore`, threading state.
+
+Each operation returns its own `Except Error _` as part of `α` — the
+continuation decides how to handle per-op errors. `runState` itself always
+succeeds; there is no outer error layer. (The previous version wrapped the
+result in an `Except Error` that was always `.ok` — that was unfaithful.) -/
+def Free.runState {α : Type} : Free α → PageStore → α × PageStore
+  | .ret v, store => (v, store)
   | .step (.read addr) next, store =>
     let result := store.readPage addr
     Free.runState (next result) store
@@ -327,14 +356,29 @@ def writeReadPoly {m : Type → Type} [Monad m] [MonadPageOps m]
   | .ok () => MonadPageOps.pageRead addr
   | .error e => pure (.error e)
 
-/-! ## Checked examples (definitions only; proofs in Thms) -/
+/-! ## Checked examples (definitions only; proofs in Thms)
 
-/-- A store with two 4-byte pages for the roundtrip example. -/
+**Model disclaimer:** Test pages use size 4 for concreteness. These are model
+examples exercising the interface contract (addressing, error propagation,
+roundtrip, neighbor isolation), not validated SQLite file headers. Real SQLite
+databases use page sizes from 512 to 65536 bytes, specified in the database
+file header at offset 16. -/
+
+/-- A store with two 4-byte pages for the roundtrip example.
+
+Size 4 is a model choice for concise checked examples; SQLite page sizes
+are 512–65536. -/
 def exampleStore : PageStore :=
   PageStore.uniform 4 2 [0, 0, 0, 0]
 
 /-- The address of page 1 at size 4. -/
 def exampleAddr : PageAddr := ⟨1, 4⟩
+
+/-- The address of page 2 (neighbor of page 1) at size 4. -/
+def neighborAddr : PageAddr := ⟨2, 4⟩
+
+/-- An address beyond the store extent (page 5 in a 2-page store). -/
+def beyondAddr : PageAddr := ⟨5, 4⟩
 
 /-- The content to write in the roundtrip example. -/
 def exampleContent : Bytes := [0x41, 0x42, 0x43, 0x44]

@@ -75,12 +75,60 @@ theorem writePage_beyond :
 /-! ## Free interpreter roundtrip -/
 
 /-- Writing `[0x41, 0x42, 0x43, 0x44]` to page 1 of a 2-page store and reading
-it back yields the written bytes. Exercises the `Free.runState` interpreter. -/
+it back yields the written bytes. Exercises the `Free.runState` interpreter.
+
+`Free.runState` returns `α × PageStore` (no outer error layer — per-op errors
+are carried inside `α`, which here is `Except Error Bytes`). -/
 theorem writeRead_free_roundtrip :
     let (result, _) := (writeReadProgram exampleAddr exampleContent).runState exampleStore
-    result = .ok (.ok exampleContent) := by
+    result = .ok exampleContent := by
   unfold writeReadProgram exampleAddr exampleContent exampleStore
   simp [Free.runState, PageStore.writePage, PageStore.readPage, PageAddr.Valid, PageStore.uniform]
+
+/-! ## Effect-polymorphic `writeReadPoly` tests
+
+`writeReadPoly` takes `[Monad m] [MonadPageOps m]` and uses only the class
+interface — it works identically in `StateM PageStore` (direct) and in
+`Free` (specification tree, then interpreted via `Free.fold`). Both paths
+are checked below.
+
+The return type is `m (Except Error Bytes)`: per-op errors live inside the
+`Except`, not in an outer failure layer. `writeReadPoly` short-circuits on
+write failure, propagating the error to the caller without attempting the
+read. -/
+
+/-- `writeReadPoly` via `StateM PageStore`: directly interprets page ops
+against the pure store. The result component (`.1`) is the per-op
+`Except Error Bytes` — there is no outer error layer. -/
+theorem writeReadPoly_stateM :
+    ((writeReadPoly exampleAddr exampleContent : StateM PageStore _) exampleStore).1
+    = .ok exampleContent := rfl
+
+/-- `writeReadPoly` via `Free` + `fold`: builds a specification tree (using
+the `MonadPageOps Free` instance), then `Free.fold` interprets it through
+the `MonadPageOps (StateM PageStore)` instance. Same result. -/
+theorem writeReadPoly_free_fold :
+    ((writeReadPoly exampleAddr exampleContent : Free (Except Error Bytes)).fold
+      (m := StateM PageStore) exampleStore).1
+    = .ok exampleContent := rfl
+
+/-! ## Neighbor page isolation -/
+
+/-- Writing page 1 does not affect neighbor page 2: the neighbor retains its
+original content. This is the basic frame property of the pure store —
+only the addressed page changes. -/
+theorem neighbor_preserved :
+    match exampleStore.writePage exampleAddr exampleContent with
+    | .ok newStore => newStore.readPage neighborAddr = .ok [0, 0, 0, 0]
+    | .error _ => False := rfl
+
+/-! ## Short read propagation through writeReadPoly -/
+
+/-- `writeReadPoly` propagates a write-side `shortRead` without attempting the
+read. Page 5 is beyond the 2-page store; the error reaches the caller intact. -/
+theorem writeReadPoly_propagates_shortRead :
+    ((writeReadPoly beyondAddr [0, 0, 0, 0] : StateM PageStore _) exampleStore).1
+    = .error .shortRead := rfl
 
 /-! ## VFS error adapter -/
 
