@@ -65,6 +65,14 @@ not consulted). There is no serializer. Its `Thms` prove:
 * the UTF-16 byte order mark pull of the text relation accepts the UTF-16BE
   spelling of every text document, which `documentBytes` rejects.
 
+`Silmaril.Formats.Xml.Codec.Transport` puts these readings on the shared
+decode-only layer `Silmaril.Formats.Transport`: `textDecoder`, `documentDecoder`
+and their composite `bytesDecoder` (which is `Xml.parse?`) are
+`Transport.Decoder`s, the byte PERs are `Decoder.pullPER`s of the text PERs, and
+on the UTF-8 baseline XML decoding is the decoder of `Transport.utf8List`. The
+text formats reindex along `Decoder.pullFormat` to the byte relation, with
+`Transport.pullComparison` an isomorphism there. No XML encoder is supplied.
+
 `Codec.Examples` checks ISO-8859-1 and US-ASCII outside the baseline,
 document-versus-fragment inputs and syntax-versus-normalized pairs in the kernel.
 
