@@ -471,8 +471,8 @@ type, encoding pattern, and data layout:
 | 9 | URL data | `point` | URL (vega-lite/data/cars.json) | x/y:quantitative, color:nominal | Schema-valid |
 | 10 | Binned scatter | `point` | URL (cars) | x/y:quantitative + bin, size:count | Schema-valid |
 | 11 | Typed table bridge | `bar` | `Csv.Typed.Table` → `fromScanTable` → `InlineData` | x:nominal, y:quantitative | Schema-valid |
-| 12 | Typed temporal bridge | `line` | `Csv.Typed.Table` → `fromScanTable` with temporal cells | x:temporal + yearmonth, y:quantitative | Schema-valid |
-| 13 | Filtered temporal | `line` | Reuses #12 data + PartialDatetime filter | x:temporal, y:quantitative + `.filter` transform | Schema-valid |
+| 12 | Typed temporal bridge | `line` | `Csv.Typed.Table` → `fromScanTable` with `projectMillis` encoder (RFC 3339 → epoch millis) | x:temporal + yearmonth, y:quantitative | Schema-valid (epoch millis cells) |
+| 13 | Component datetime filter | `line` | Reuses #12 data + temporal equality filter | x:temporal, y:quantitative + `.filter (.temporal ...)` | Schema-valid (DateTime Expression Object in filter) |
 
 ### Underlying table models
 
@@ -496,6 +496,7 @@ row-count preservation.
 | Category × group × value | Stacked bar, aggregate transform | Three-column; color encodes group |
 | External URL | URL scatter | Structural `DataSource.url`; no inline rows |
 | Typed relational table | Table bridge bar | `Csv.Typed.Table` → `InlineData` via `fromScanTable` |
+| Typed temporal table | Temporal bridge line | `Csv.Typed.Table` → `fromScanTable` with `projectMillis` encoder (RFC 3339 → epoch millis) |
 
 ---
 

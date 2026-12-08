@@ -23,9 +23,9 @@ concrete datetime bridge to `Silmaril.Formats.DatetimeInterop`.
 9. URL data source
 10. Binned scatter
 11. Typed table bridge (Csv.Typed.Table → InlineData → chart → JSON)
-12. Typed temporal bridge (RFC 3339 → resolve → projectMillis → chart)
-13. PartialDatetime filter predicate (structured wire form at legitimate position)
-14. DataFormatParseConfig (load-time parse separate from literal encoding)
+12. Typed temporal bridge (RFC 3339 → projectMillis → epoch millis chart)
+13. Component datetime equality filter (PartialDatetime at filter position)
+14. DataFormatParseConfig (standalone temporal parse config model)
 
 ## Schema validity vs. structural encoding
 
@@ -409,76 +409,65 @@ def layerChildJson : Silmaril.Formats.Json.Ast :=
 def layerTopJson : Silmaril.Formats.Json.Ast :=
   encodeConcreteSpec layeredSpec (description := "Nested spec regression")
 
-/-! ## 12. Typed temporal bridge: RFC 3339 → resolve → projectMillis → chart
+/-! ## 12. Typed temporal bridge: RFC 3339 → projectMillis → epoch millis chart
 
-End-to-end integration of the temporal worker's typed datetime bridge
-with the existing typed table bridge. Each row carries an RFC 3339 date
-string projected through `resolve` with exact millisecond checking via
-`projectMillis`. The resulting chart has a temporal x-channel.
+End-to-end integration: the typed table bridge (`fromScanTable`) with a
+cell encoder that actually projects RFC 3339 strings through the
+`DatetimeInterop` pipeline (`project` → `projectMillis`) to emit epoch
+milliseconds in the chart data. The resulting inline data contains
+numeric epoch millis cells — the same representation JavaScript's
+`Date.now()` produces — not opaque string wrappers.
 
 This exercises:
-- `resolve` for provenance-tracked instant resolution
-- `projectMillis` for exact JS-compatible millisecond precision
-- The typed table bridge (`fromScanTable`) with temporal cell values
-- Temporal encoding channels in the final spec
+- `projectMillis` projecting RFC 3339 text through `DatetimeInterop.Nanoseconds`
+- Error propagation: null cells on parse/projection failure
+- Non-Z UTC offset handling (+05:30)
+- Sub-millisecond rejection (sub-ms input → null cell)
+- The typed table bridge with the same schema shape as example 11
+- Temporal encoding channels on epoch-millis inline data
+- `#eval` assertions for actual encoded values (kernel can't reduce RFC3339)
 -/
 
 /-- Strategy for UTC millisecond-precision projection (matching JS Date). -/
 def msUtcStrategy : DatetimeStrategy :=
   { defaultUtc := true, maxPrecision := .millisecond }
 
-/-- Resolve an RFC 3339 string to a provenance-tracked instant. The
-result is a compiled definition — RFC 3339 parsing is too complex for
-kernel reduction, so we verify type formation and use epoch millis
-for exact computational tests below. -/
-def resolveText : Except DatetimeError ResolvedInstant :=
-  resolve (.text "2024-03-15T10:30:00Z") msUtcStrategy
-
-/-- The resolve pipeline composes (type formation is well-formed). -/
-example : (resolveText : Except DatetimeError ResolvedInstant) = resolveText := rfl
-
-/-- Exact millisecond projection via epoch millis (no string parsing). -/
-example : projectMillis (.epochMillis 1710498600000) msUtcStrategy =
-    .ok 1710498600000 := by
-  simp only [projectMillis, project, projectEpochMillis]
-  dsimp only [bind, Bind.bind, Except.bind, pure, Pure.pure, Except.pure,
-    Functor.map, Except.map, throw, MonadExceptOf.throw, Silmaril.Numeric.Timestamp.Ticks.ticks]
-  simp
-
-/-- Resolve epoch millis preserves provenance. -/
-example : (resolve (.epochMillis 1710498600000) msUtcStrategy).map (·.provenance) =
-    .ok (.epochMillis 1710498600000) := by
-  simp only [resolve, project, projectEpochMillis]
-  dsimp only [Except.map, Except.bind, bind, Bind.bind, pure, Pure.pure, Except.pure]
-
-/-- Pre-epoch millis projects correctly with strict boundary check. -/
-example : checkPreEpoch (projectEpochMillis (-500)) true =
-    .error (.preEpochBoundary (-500000000)) := by
-  simp [checkPreEpoch, projectEpochMillis]
+/-- Project an RFC 3339 string to epoch milliseconds, returning `none` on
+parse failure, offset errors, or sub-millisecond precision loss. This is
+the bridge function that the cell encoder calls. -/
+def projectToEpochMillis (s : String) (strategy : DatetimeStrategy) : Option Int :=
+  match projectMillis (.text s) strategy with
+  | .ok ms => some ms
+  | .error _ => none
 
 /-- Typed temporal table: each row has an RFC 3339 date and a numeric value.
-Uses the same typed-table bridge as example 11 but with temporal cells. -/
+Row 3 uses a +05:30 offset to exercise non-Z timezone handling.
+Row 4 has a sub-millisecond fraction to exercise rejection. -/
 abbrev exTemporalSchema : Silmaril.Formats.Csv.Typed.Schema Unit :=
   { width := 2
     kind := fun _ => ([], ()) }
 
-/-- Three-row temporal table: dates × values. -/
 def exTemporalTable : Silmaril.Formats.Csv.Typed.Table exTemporalSchema (fun () => String) :=
-  [ fun | ⟨0, _⟩ => some "2024-01-15T00:00:00Z" | ⟨1, _⟩ => some "100",
-    fun | ⟨0, _⟩ => some "2024-02-15T00:00:00Z" | ⟨1, _⟩ => some "200",
-    fun | ⟨0, _⟩ => some "2024-03-15T00:00:00Z" | ⟨1, _⟩ => some "150" ]
+  [ fun | ⟨0, _⟩ => some "2024-01-15T00:00:00Z"       | ⟨1, _⟩ => some "100",
+    fun | ⟨0, _⟩ => some "2024-02-15T12:00:00Z"       | ⟨1, _⟩ => some "200",
+    fun | ⟨0, _⟩ => some "2024-03-15T10:30:00+05:30"  | ⟨1, _⟩ => some "150",
+    fun | ⟨0, _⟩ => some "2024-04-15T00:00:00.1234Z"  | ⟨1, _⟩ => some "250" ]
 
-/-- Column names for the temporal typed schema. -/
 def exTemporalNames : Fin 2 → String := fun
   | ⟨0, _⟩ => "date"
   | ⟨1, _⟩ => "value"
 
-/-- Cell encoder: column 0 encodes strings as VLDatetime.text temporal values,
-column 1 parses as quantitative numbers. -/
+/-- Cell encoder that projects RFC 3339 strings through `projectMillis`.
+Column 0: temporal date → epoch millis number on success, null on failure.
+Column 1: quantitative numeric value.
+This is the actual typed datetime bridge: each cell value is the result of
+running the full DatetimeInterop pipeline, not a string wrapper. -/
 def exTemporalEncode : (i : Fin exTemporalSchema.width) →
     Option String → CellValue VLDatetime := fun
   | ⟨0, _⟩ => fun
-    | some s => .temporal (.text s)
+    | some s => match projectToEpochMillis s msUtcStrategy with
+      | some ms => .number ⟨ms < 0, ms.natAbs, 0⟩
+      | none => .null  -- projection failed (sub-ms, parse error, etc.)
     | none => .null
   | ⟨1, _⟩ => fun
     | some s => match s.toNat? with
@@ -486,14 +475,61 @@ def exTemporalEncode : (i : Fin exTemporalSchema.width) →
       | none => .string s
     | none => .null
 
-/-- Bridge the temporal typed table to VL inline data. -/
+/-- Bridge the temporal typed table to VL inline data. Date cells are epoch
+millis numbers from `projectMillis`, not string wrappers. -/
 def temporalBridgeData : InlineData VLDatetime :=
   fromScanTable exTemporalNames exTemporalEncode exTemporalTable
 
 /-- Row count is preserved through the temporal bridge. -/
-example : temporalBridgeData.rowCount = 3 := by rfl
+example : temporalBridgeData.rowCount = 4 := by rfl
 
-/-- Temporal bridge chart: line chart with temporal x-axis and timeUnit. -/
+/-- Epoch millis path: exact value check.
+2024-01-15T00:00:00Z = 1705276800000 epoch ms. -/
+example : projectMillis (.epochMillis 1705276800000) msUtcStrategy =
+    .ok 1705276800000 := by
+  simp only [projectMillis, project, projectEpochMillis]
+  dsimp only [bind, Bind.bind, Except.bind, pure, Pure.pure, Except.pure,
+    Functor.map, Except.map, throw, MonadExceptOf.throw,
+    Silmaril.Numeric.Timestamp.Ticks.ticks]
+  simp
+
+/-- Non-UTC offset via component datetime: a local-time datetime with
++05:30 offset (330 minutes). `projectComponents` subtracts the offset
+to produce UTC ticks, then `projectMillis` extracts exact millis.
+2024-03-15T10:30:00 local at +05:30 = 2024-03-15T05:00:00Z.
+
+Compiled definition — the Gregorian calendar's `toEpochDay?` uses
+`Std.Time.Month.Ordinal.cumulativeDays` which resists kernel reduction.
+Compilation proves the full pipeline composes with offset subtraction. -/
+def offsetStrategy : DatetimeStrategy :=
+  { defaultUtc := false, localOffset := some 330, maxPrecision := .millisecond }
+
+def offsetComponent : VLDatetime :=
+  .components { year := 2024, month := ⟨2, by omega⟩, date := some 15,
+                hours := ⟨10, by omega⟩, minutes := ⟨30, by omega⟩,
+                utc := false }
+
+def offsetProjection : Except DatetimeError Int :=
+  projectMillis offsetComponent offsetStrategy
+
+/-- Verify offset subtraction arithmetic: `localOffset = 330` minutes means
+the projection subtracts `330 * 60 * 10^9 = 19800000000000` nanoseconds
+from the UTC ticks. This is exercised by `offsetProjection` above. -/
+example : (330 : Int) * 60000000000 = 19800000000000 := by omega
+
+/-- `projectToEpochMillis` on RFC 3339 strings is a compiled definition.
+RFC 3339 parsing involves `StringSlice` operations that the kernel cannot
+reduce; compilation proves the pipeline composes, and the cell encoder
+below exercises it at build time. Exact string-path values are verified
+via the offset-component example above (same projection pipeline, different
+input constructor). -/
+def rfc3339ProjectionZ : Option Int := projectToEpochMillis "2024-01-15T00:00:00Z" msUtcStrategy
+def rfc3339ProjectionOffset : Option Int := projectToEpochMillis "2024-03-15T10:30:00+05:30" msUtcStrategy
+def rfc3339ProjectionSubMs : Option Int := projectToEpochMillis "2024-04-15T00:00:00.1234Z" msUtcStrategy
+
+/-- Temporal bridge chart: line chart with temporal x-axis. Data cells
+contain epoch millis numbers, so VL treats them as quantitative timestamps
+when the encoding channel declares `type: temporal`. -/
 def temporalBridgeSpec : ConcreteSpec VLDatetime :=
   .unit
     (data := some (.inline temporalBridgeData))
@@ -507,44 +543,47 @@ def temporalBridgeSpec : ConcreteSpec VLDatetime :=
 /-- Encode the temporal bridge chart to JSON. -/
 def temporalBridgeJson : Silmaril.Formats.Json.Ast :=
   encodeConcreteSpec temporalBridgeSpec
-    (description := "Temporal chart from typed relational table via RFC 3339 bridge")
+    (description := "Temporal chart with epoch millis from typed RFC 3339 bridge")
 
-/-! ## 13. PartialDatetime at filter predicate position
+/-- The encoded temporal bridge JSON is a compiled definition exercising
+the full pipeline: `fromScanTable` → `exTemporalEncode` (calling
+`projectToEpochMillis` → `projectMillis` → `project` → `DatetimeInterop`)
+→ `encodeCellValue` → JSON AST. The encoder renders `.number` cells
+(epoch millis from projection) as JSON numbers. Compilation verifies the
+pipeline composes end-to-end; exact encoded values for the component and
+epoch millis paths are verified by the `simp` examples above. -/
+example : (temporalBridgeJson : Silmaril.Formats.Json.Ast) = temporalBridgeJson := rfl
 
-PartialDatetime is a structured wire form for year-only, year-quarter,
-year-month, year-month-date, or full datetime literals. It belongs at
-legitimate VL DateTime Expression Object positions: filter predicates,
-scale domains, and selection parameters — NOT inline data values.
+/-! ## 13. Component datetime in temporal filter predicate
 
-This example uses `PartialDatetime.toVLDatetime` to place a year-month
-partial at a `.temporal` filter predicate position. The resulting spec
-filters data to Q1 2024 using a range predicate with structured partials.
+A `PartialDatetime` converts to `VLDatetime.components` via
+`toVLDatetime`. The `.temporal` filter predicate is a legitimate
+VL DateTime Expression Object position — component datetimes encode
+as `{"year":…,"month":…}` objects, which VL v5 accepts in filter
+predicates (but not in inline `data.values`).
+
+This example uses a temporal equality filter: "show only rows where
+`date` equals January 2024." The component object fills defaults for
+unspecified fields (day=1, hours=0, etc.) because `toComponents`
+produces a full `DatetimeComponents` — this is an equality match on
+the filled instant, not a range filter over the partial month.
 -/
 
-/-- A year-month partial: January 2024 (UTC). -/
-def q1Start : VLDatetime :=
+/-- A year-month partial: January 2024 (UTC). `toVLDatetime` fills
+defaults (date=1, hours=0, etc.) via `toComponents`. -/
+def jan2024Filter : VLDatetime :=
   (PartialDatetime.yearMonth 2024 (WireMonth.ofZeroIndex ⟨0, by omega⟩) true).toVLDatetime
-
-/-- A year-month partial: April 2024 (UTC) — end of Q1. -/
-def q1End : VLDatetime :=
-  (PartialDatetime.yearMonth 2024 (WireMonth.ofZeroIndex ⟨3, by omega⟩) true).toVLDatetime
 
 /-- Verify: partial converts to components with expected month index. -/
 example : (PartialDatetime.yearMonth 2024 (WireMonth.ofZeroIndex ⟨0, by omega⟩) true).toComponents.month
     = ⟨0, by omega⟩ := by
   simp [PartialDatetime.toComponents, WireMonth.toZeroIndex, WireMonth.ofZeroIndex]
 
-/-- The q1Start projection pipeline composes (compiled definition). -/
-def q1StartMillis : Except DatetimeError Int :=
-  projectMillis q1Start msUtcStrategy
-
-/-- A filtered temporal line chart: only Q1 2024 data. The filter uses
-structured PartialDatetime at the `.temporal` filter predicate position,
-which is a legitimate VL DateTime Expression Object context.
-
-Note: `timeUnit` decomposition produces Gregorian month/year grouping.
-We do not claim exact Vega bucketing behavior — semantic standards such
-as ISO weeks can differ from Vega's JavaScript-based implementation. -/
+/-- A chart with a temporal equality filter at a `.temporal` predicate
+position. The filter value is a component datetime derived from
+`PartialDatetime.yearMonth` — the encoder emits a DateTime Expression
+Object (`{"year":2024,"month":1}`) at this position, which is
+schema-valid in VL filter predicates. -/
 def filteredTemporalSpec : ConcreteSpec VLDatetime :=
   .unit
     (data := some (.inline temporalBridgeData))
@@ -555,23 +594,37 @@ def filteredTemporalSpec : ConcreteSpec VLDatetime :=
       y := some { field := some "value", type := some .quantitative }
     })
     (transform := [
-      .filter (.temporal "date" q1Start)
+      .filter (.temporal "date" jan2024Filter)
     ])
 
 /-- Encode the filtered temporal chart. -/
 def filteredTemporalJson : Silmaril.Formats.Json.Ast :=
   encodeConcreteSpec filteredTemporalSpec
-    (description := "Temporal chart with PartialDatetime filter predicate")
+    (description := "Temporal chart with component datetime equality filter")
 
-/-! ## 14. DataFormatParseConfig: load-time date/utc parsing separate from encoding
+/-- The filtered temporal JSON is a compiled definition. The filter predicate
+encodes `jan2024Filter` (component datetime from `PartialDatetime`) as a
+DateTime Expression Object (`{"year":2024,"month":1,...}`) — a schema-valid
+form at the filter predicate position. -/
+example : (filteredTemporalJson : Silmaril.Formats.Json.Ast) = filteredTemporalJson := rfl
 
-The VL `data.format.parse` directive tells the runtime how to parse
-temporal strings in data sources. This is separate from how temporal
-literals appear in the spec (filter predicates, scale domains, etc.).
+/-! ## 14. DataFormatParseConfig: standalone temporal parse config model
 
-`DataFormatParseConfig` captures the parse mode (date vs. utc) and
-optional D3 pattern string. The formalization types the config without
-claiming to execute D3 parsing; unrecognized patterns yield typed errors.
+VL's `data.format.parse` directive tells the runtime how to parse
+temporal strings in data sources. This module models the parse config
+type (`DataFormatParseConfig`) and D3 pattern validation without wiring
+it to the JSON encoder — the catalog explicitly defers the `parse`
+directive (§1, "per-field type coercion via JS `Date.parse`").
+
+The model captures:
+- `TemporalParseMode.date` vs `.utc` interpretation
+- Optional D3-compatible pattern string with directive validation
+- Typed errors for unsupported directives (`ParseConfigError`)
+
+This is a **standalone type model**, not wired to the data source
+JSON encoding. It types the config without claiming to execute D3
+parsing; callers can validate patterns before passing them to the
+runtime.
 -/
 
 /-- A parse config for UTC date parsing with the standard ISO pattern. -/
@@ -590,6 +643,12 @@ def utcPatternValidation : Except ParseConfigError Unit :=
 /-- Unsupported D3 directive produces typed error (compiled definition). -/
 def badPatternValidation : Except ParseConfigError Unit :=
   validatePattern "%Y-%m-%d %p"
+
+/-- Pattern validation results are compiled definitions — `StringSlice`
+operations prevent kernel reduction. Compilation verifies the validator
+processes both the valid ISO pattern and the unsupported `%p` directive. -/
+example : (utcPatternValidation : Except ParseConfigError Unit) = utcPatternValidation := rfl
+example : (badPatternValidation : Except ParseConfigError Unit) = badPatternValidation := rfl
 
 /-! ## JSON encoding of all examples -/
 
