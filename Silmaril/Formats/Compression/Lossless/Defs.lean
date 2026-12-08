@@ -1,7 +1,5 @@
 module
 
-public import Silmaril.Formats.Compression.Registry.Defs
-
 /-! # Finite codec tables: ids to decoder-independent extensions
 
 A **codec extension** relates stored bytes to the plain bytes they denote. It
@@ -26,7 +24,7 @@ are the least upper and greatest lower bounds of that preorder.
 
 Joins promise no checker policy. A join of two deterministic extensions need not
 be deterministic (`Thms.join_not_deterministic`). Runnable checkers (`Checker`,
-reusing `Registry.Whole`) are optional and are related to an extension only by a
+the shape of `Registry.Whole`) are optional and are related to an extension only by a
 separate soundness predicate. They are never part of an extension's definition.
 
 `EncodableUpTo t id n` says every plain byte string of length at most `n` has
@@ -34,7 +32,7 @@ some stored form under `id`. It is monotone in the table and antitone in `n`. -/
 
 @[expose] public section
 
-namespace Silmaril.Formats.Compression.CodecTable
+namespace Silmaril.Formats.Compression.Lossless
 
 /-- Stored bytes related to the plain bytes they denote. -/
 abbrev Extension := List UInt8 → List UInt8 → Prop
@@ -119,11 +117,12 @@ def Table.meet (t u : Table Id) : Table Id where
     cases ht : t.bindings id <;> cases hu : u.bindings id <;>
       simp_all [Table.lookup, t.supported id]
 
-/-- An optional runnable checker for an extension. -/
-abbrev Checker := Registry.Whole
+/-- An optional runnable checker for an extension. It has the same type as
+`Registry.Whole`, so registry decoders are checkers without importing the registry. -/
+abbrev Checker := List UInt8 → Option (List UInt8)
 
 /-- A checker is sound for an extension when every result it returns is admitted. -/
 def Checker.Sound (run : Checker) (e : Extension) : Prop :=
   ∀ stored plain, run stored = .some plain → e stored plain
 
-end Silmaril.Formats.Compression.CodecTable
+end Silmaril.Formats.Compression.Lossless

@@ -1,11 +1,11 @@
 module
 
-public import Silmaril.Formats.Compression.CodecTable.Order.Defs
+public import Silmaril.Formats.Compression.Lossless.Order.Defs
 
 /-! # Lawful (lossless) extensions and relational implementation validity
 
 An `Extension` relates stored bytes to plain bytes. Extensions form a complete
-lattice under inclusion (`CodecTable.Order`). That lattice is the **relation**
+lattice under inclusion (`Lossless.Order`). That lattice is the **relation**
 layer; it says nothing about losslessness.
 
 An extension is **lawful** when it is right-unique from stored to plain: two
@@ -39,7 +39,7 @@ functions. -/
 
 @[expose] public section
 
-namespace Silmaril.Formats.Compression.CodecTable
+namespace Silmaril.Formats.Compression.Lossless
 
 namespace Extension
 
@@ -98,4 +98,4 @@ end Impl
 def Table.Lawful {Id : Type} (t : Table Id) : Prop :=
   ∀ id e, t.lookup id = some e → e.Lawful
 
-end Silmaril.Formats.Compression.CodecTable
+end Silmaril.Formats.Compression.Lossless

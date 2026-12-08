@@ -1,7 +1,7 @@
 module
 
-public import Silmaril.Formats.Compression.CodecTable.Codecs.Defs
-import Silmaril.Formats.Compression.CodecTable.Lawful.Thms
+public import Silmaril.Formats.Compression.Lossless.Codecs.Defs
+import Silmaril.Formats.Compression.Lossless.Lawful.Thms
 import Silmaril.Formats.Compression.DeflateSpec.Thms
 import Silmaril.Formats.Compression.ContainerSpec.Thms
 import Silmaril.Formats.Compression.Lz4Hadoop.Thms
@@ -12,11 +12,11 @@ import Silmaril.Formats.Compression.Gzip.Thms
 
 public section
 
-namespace Silmaril.Proofs.Formats.Compression.CodecTableCodecs
+namespace Silmaril.Proofs.Formats.Compression.Lossless.Codecs
 
 open Silmaril.Formats.Compression
-open Silmaril.Formats.Compression.CodecTable
-open Silmaril.Formats.Compression.CodecTable.Codecs
+open Silmaril.Formats.Compression.Lossless
+open Silmaril.Formats.Compression.Lossless.Codecs
 
 theorem identity_lawful : identity.Lawful := fun _ _ _ h h' => h.trans h'.symm
 
@@ -71,4 +71,4 @@ theorem gzip_lossless {decode : Impl Unit} (sound : decode.DecodeSound gzipFile)
     {plain plain' : List UInt8} (decoded : decode (Gzip.encoder plain) (.ok plain')) : plain' = plain :=
   lossless gzipFile_lawful gzip_encoder_sound sound rfl decoded
 
-end Silmaril.Proofs.Formats.Compression.CodecTableCodecs
+end Silmaril.Proofs.Formats.Compression.Lossless.Codecs

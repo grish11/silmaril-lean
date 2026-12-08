@@ -1,7 +1,7 @@
 module
 
-public import Silmaril.Formats.Compression.CodecTable.Order.Defs
-public import Silmaril.Formats.Compression.CodecTable.Order.Thms
+public import Silmaril.Formats.Compression.Lossless.Order.Defs
+public import Silmaril.Formats.Compression.Lossless.Order.Thms
 public import Mathlib.CategoryTheory.Category.Basic
 public import Mathlib.CategoryTheory.Functor.Basic
 public import Mathlib.CategoryTheory.Types.Basic
@@ -26,7 +26,7 @@ wider extensions.
 
 @[expose] public section
 
-namespace Silmaril.Formats.Compression.CodecTable
+namespace Silmaril.Formats.Compression.Lossless
 
 open CategoryTheory
 
@@ -87,4 +87,4 @@ def inclusion {P Q : PMap K} (le : P ≤ Q) : ofPMap P ⟶ ofPMap Q :=
     fun k => gc_fill_fullyPresent.monotone_l le k.1⟩
 
 
-end Silmaril.Formats.Compression.CodecTable
+end Silmaril.Formats.Compression.Lossless

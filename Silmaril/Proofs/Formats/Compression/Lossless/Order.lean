@@ -1,13 +1,13 @@
 module
 
-public import Silmaril.Formats.Compression.CodecTable.Order.Defs
+public import Silmaril.Formats.Compression.Lossless.Order.Defs
 public import Mathlib.Order.GaloisConnection.Defs
 
 public section
 
-namespace Silmaril.Proofs.Formats.Compression.CodecTableOrder
+namespace Silmaril.Proofs.Formats.Compression.Lossless.Order
 
-open Silmaril.Formats.Compression.CodecTable
+open Silmaril.Formats.Compression.Lossless
 
 variable {K : Type}
 
@@ -200,4 +200,4 @@ theorem table_pruneBottom_le_iff {t : Family K} {support : List K} {finite : Fin
   rw [table_le_iff]
   exact pruneBottom_le_iff
 
-end Silmaril.Proofs.Formats.Compression.CodecTableOrder
+end Silmaril.Proofs.Formats.Compression.Lossless.Order

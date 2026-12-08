@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Formats.Compression.CodecTable.Lawful.Defs
+public import Silmaril.Formats.Compression.Lossless.Lawful.Defs
 public import Silmaril.Formats.Compression.ContainerSpec.Defs
 public import Silmaril.Formats.Compression.Snappy.Wire.Defs
 public import Silmaril.Formats.Compression.Zstd.Format.Defs
@@ -25,7 +25,7 @@ the existing readers.
 
 @[expose] public section
 
-namespace Silmaril.Formats.Compression.CodecTable.Codecs
+namespace Silmaril.Formats.Compression.Lossless.Codecs
 
 def identity : Extension := fun stored plain => plain = stored
 
@@ -42,4 +42,4 @@ def snappy : Extension := fun stored plain => Snappy.Wire.Decodes stored plain
 
 def zstd : Extension := fun stored plain => Zstd.Format.Decodes stored plain
 
-end Silmaril.Formats.Compression.CodecTable.Codecs
+end Silmaril.Formats.Compression.Lossless.Codecs

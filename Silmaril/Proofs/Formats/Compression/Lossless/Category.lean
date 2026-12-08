@@ -1,15 +1,15 @@
 module
 
-public import Silmaril.Formats.Compression.CodecTable.Category.Defs
+public import Silmaril.Formats.Compression.Lossless.Category.Defs
 public import Mathlib.CategoryTheory.Iso
 public import Mathlib.CategoryTheory.Types.Basic
 
 @[expose] public section
 
-namespace Silmaril.Proofs.Formats.Compression.CodecTableCategory
+namespace Silmaril.Proofs.Formats.Compression.Lossless.Category
 
 open CategoryTheory
-open Silmaril.Formats.Compression.CodecTable
+open Silmaril.Formats.Compression.Lossless
 
 theorem id_rename (A : NamedFamily) : (𝟙 A : NamedFamily.Hom A A).rename = id := rfl
 
@@ -89,4 +89,4 @@ theorem le_of_inclusion {P Q : PMap K} (f : ofPMap P ⟶ ofPMap Q)
 
 end PMap
 
-end Silmaril.Proofs.Formats.Compression.CodecTableCategory
+end Silmaril.Proofs.Formats.Compression.Lossless.Category

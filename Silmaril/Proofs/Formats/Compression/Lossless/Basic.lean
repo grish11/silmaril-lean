@@ -1,12 +1,12 @@
 module
 
-public import Silmaril.Formats.Compression.CodecTable.Defs
+public import Silmaril.Formats.Compression.Lossless.Defs
 
 public section
 
-namespace Silmaril.Proofs.Formats.Compression.CodecTable
+namespace Silmaril.Proofs.Formats.Compression.Lossless.Basic
 
-open Silmaril.Formats.Compression.CodecTable
+open Silmaril.Formats.Compression.Lossless
 
 variable {Id : Type}
 
@@ -165,4 +165,4 @@ theorem checker_decodes {t : Table Id} {id : Id} {e : Extension} {run : Checker}
     t.Decodes id s p :=
   ⟨e, bound, sound s p ran⟩
 
-end Silmaril.Proofs.Formats.Compression.CodecTable
+end Silmaril.Proofs.Formats.Compression.Lossless.Basic

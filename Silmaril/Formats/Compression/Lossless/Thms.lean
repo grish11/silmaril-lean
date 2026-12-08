@@ -1,118 +1,118 @@
 module
 
-public import Silmaril.Formats.Compression.CodecTable.Defs
-import Silmaril.Proofs.Formats.Compression.CodecTable
+public import Silmaril.Formats.Compression.Lossless.Defs
+import Silmaril.Proofs.Formats.Compression.Lossless.Basic
 
 /-! Order, monotonicity, encodability, fixed-name lattice operations and checker
 soundness for codec tables. -/
 
 public section
 
-namespace Silmaril.Formats.Compression.CodecTable
+namespace Silmaril.Formats.Compression.Lossless
 
 variable {Id : Type}
 
 /-- Extension inclusion is reflexive. -/
 theorem ext_le_refl (e : Extension) : e.le e := by
-  apply Proofs.Formats.Compression.CodecTable.ext_le_refl <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.ext_le_refl <;> assumption
 
 theorem ext_le_trans {e f g : Extension} (ef : e.le f) (fg : f.le g) : e.le g := by
-  apply Proofs.Formats.Compression.CodecTable.ext_le_trans <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.ext_le_trans <;> assumption
 
 theorem le_refl (t : Table Id) : t.le t := by
-  apply Proofs.Formats.Compression.CodecTable.le_refl <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.le_refl <;> assumption
 
 /-- Table inclusion is a preorder. -/
 theorem le_trans {t u v : Table Id} (tu : t.le u) (uv : u.le v) : t.le v := by
-  apply Proofs.Formats.Compression.CodecTable.le_trans <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.le_trans <;> assumption
 
 /-- Bindings survive widening: a bound id stays bound. -/
 theorem bound_mono {t u : Table Id} (tu : t.le u) {id : Id} (bound : t.Bound id) : u.Bound id := by
-  apply Proofs.Formats.Compression.CodecTable.bound_mono <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.bound_mono <;> assumption
 
 /-- Interpretation is monotone. -/
 theorem interpret_mono {t u : Table Id} (tu : t.le u) (id : Id) :
     (t.interpret id).le (u.interpret id) := by
-  apply Proofs.Formats.Compression.CodecTable.interpret_mono <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.interpret_mono <;> assumption
 
 /-- Decoding is monotone in the table. -/
 theorem decodes_mono {t u : Table Id} (tu : t.le u) {id : Id} {s p : List UInt8}
     (h : t.Decodes id s p) : u.Decodes id s p := by
-  apply Proofs.Formats.Compression.CodecTable.decodes_mono <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.decodes_mono <;> assumption
 
 /-- Decoding is the interpretation (missing ids decode nothing). -/
 theorem decodes_iff_interpret {t : Table Id} {id : Id} {s p : List UInt8} :
     t.Decodes id s p ↔ t.interpret id s p := by
-  apply Proofs.Formats.Compression.CodecTable.decodes_iff_interpret <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.decodes_iff_interpret <;> assumption
 
 /-- A missing id decodes nothing. -/
 theorem missing_not_decodes {t : Table Id} {id : Id} (missing : t.lookup id = none)
     (s p : List UInt8) : ¬ t.Decodes id s p := by
-  apply Proofs.Formats.Compression.CodecTable.missing_not_decodes <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.missing_not_decodes <;> assumption
 
 /-- `EncodableUpTo` is monotone under table extension. -/
 theorem encodable_mono {t u : Table Id} (tu : t.le u) {id : Id} {n : Nat}
     (h : t.EncodableUpTo id n) : u.EncodableUpTo id n := by
-  apply Proofs.Formats.Compression.CodecTable.encodable_mono <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.encodable_mono <;> assumption
 
 /-- `EncodableUpTo` is antitone in the length bound. -/
 theorem encodable_antitone {t : Table Id} {id : Id} {m n : Nat} (mn : m ≤ n)
     (h : t.EncodableUpTo id n) : t.EncodableUpTo id m := by
-  apply Proofs.Formats.Compression.CodecTable.encodable_antitone <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.encodable_antitone <;> assumption
 
 /-- The join decodes exactly what either table decodes. -/
 theorem decodes_join_iff {t u : Table Id} {id : Id} {s p : List UInt8} :
     (t.join u).Decodes id s p ↔ t.Decodes id s p ∨ u.Decodes id s p := by
-  apply Proofs.Formats.Compression.CodecTable.decodes_join_iff <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.decodes_join_iff <;> assumption
 
 /-- The meet decodes exactly what both tables decode. -/
 theorem decodes_meet_iff {t u : Table Id} {id : Id} {s p : List UInt8} :
     (t.meet u).Decodes id s p ↔ t.Decodes id s p ∧ u.Decodes id s p := by
-  apply Proofs.Formats.Compression.CodecTable.decodes_meet_iff <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.decodes_meet_iff <;> assumption
 
 theorem le_join_left (t u : Table Id) : t.le (t.join u) := by
-  apply Proofs.Formats.Compression.CodecTable.le_join_left <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.le_join_left <;> assumption
 
 theorem le_join_right (t u : Table Id) : u.le (t.join u) := by
-  apply Proofs.Formats.Compression.CodecTable.le_join_right <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.le_join_right <;> assumption
 
 /-- The join is the least upper bound. -/
 theorem join_le {t u v : Table Id} (tv : t.le v) (uv : u.le v) : (t.join u).le v := by
-  apply Proofs.Formats.Compression.CodecTable.join_le <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.join_le <;> assumption
 
 theorem meet_le_left (t u : Table Id) : (t.meet u).le t := by
-  apply Proofs.Formats.Compression.CodecTable.meet_le_left <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.meet_le_left <;> assumption
 
 theorem meet_le_right (t u : Table Id) : (t.meet u).le u := by
-  apply Proofs.Formats.Compression.CodecTable.meet_le_right <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.meet_le_right <;> assumption
 
 /-- The meet is the greatest lower bound. -/
 theorem le_meet {t u v : Table Id} (vt : v.le t) (vu : v.le u) : v.le (t.meet u) := by
-  apply Proofs.Formats.Compression.CodecTable.le_meet <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.le_meet <;> assumption
 
 theorem inter_deterministic_left {e : Extension} (f : Extension) (det : e.Deterministic) :
     (e.inter f).Deterministic := by
-  apply Proofs.Formats.Compression.CodecTable.inter_deterministic_left <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.inter_deterministic_left <;> assumption
 
 /-- Meets preserve determinism of the left table. -/
 theorem meet_deterministic {t u : Table Id}
     (det : ∀ id e, t.lookup id = some e → e.Deterministic) :
     ∀ id g, (t.meet u).lookup id = some g → g.Deterministic := by
-  apply Proofs.Formats.Compression.CodecTable.meet_deterministic <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.meet_deterministic <;> assumption
 
 /-- Joins do not preserve determinism: a union of two deterministic extensions need not be deterministic. -/
 theorem union_not_deterministic :
     ¬ (Extension.union (fun _ p => p = []) (fun _ p => p = [0])).Deterministic := by
-  apply Proofs.Formats.Compression.CodecTable.union_not_deterministic <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.union_not_deterministic <;> assumption
 
 theorem checker_sound_mono {run : Checker} {e f : Extension} (sound : run.Sound e) (ef : e.le f) :
     run.Sound f := by
-  apply Proofs.Formats.Compression.CodecTable.checker_sound_mono <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.checker_sound_mono <;> assumption
 
 /-- A sound checker's result is decoded by the table. -/
 theorem checker_decodes {t : Table Id} {id : Id} {e : Extension} {run : Checker}
     (bound : t.lookup id = some e) (sound : run.Sound e) {s p : List UInt8} (ran : run s = some p) :
     t.Decodes id s p := by
-  apply Proofs.Formats.Compression.CodecTable.checker_decodes <;> assumption
+  apply Proofs.Formats.Compression.Lossless.Basic.checker_decodes <;> assumption
 
-end Silmaril.Formats.Compression.CodecTable
+end Silmaril.Formats.Compression.Lossless
