@@ -138,6 +138,12 @@ No Snappy decoder is duplicated:
 - BYTE_ARRAY pages use the existing PLAIN callback, which passes the footer
   codec to `ScalarPage`.
 
+`Codec.unsupported_codec_excluded` is the relation-level exclusion. For any
+derivation, not only the reader's, every footer chunk of every observed leaf in
+every footer group declares codec 0 or 1 (`derivation_codec`). So a chunk
+declaring GZIP or any other codec at such a group and leaf rules out the
+derivation. The GZIP fixture `#guard` tests only the reader's behaviour.
+
 `Codec.ordered_le` and `Codec.fixed_le` show that the uncompressed ordered
 relation and the fixed two-leaf profile are its codec-0 instances.
 
