@@ -14,6 +14,19 @@ two declared sizes:
 no resource limit:
 
 - UNCOMPRESSED is the identity.
+- GZIP is the existing declarative RFC 1952 file `ContainerSpec.GzipFile`
+  ([`ContainerSpec`](../../Silmaril/Formats/Compression/ContainerSpec/Defs.lean)).
+  A file is one or more members, each with:
+  - the fixed header fields and the optional FEXTRA, FNAME, FCOMMENT and FHCRC
+    fields;
+  - a `DeflateSpec.Stream` body, the independent RFC 1951 relation;
+  - the CRC32 and ISIZE trailer, checked against `crc32Spec`.
+
+  There are no bytes after the last member. `XFL`, `OS`, `MTIME`, FEXTRA
+  subfields and name/comment contents are unconstrained. Trailing non-member
+  bytes are not admitted. No decoder appears in these relations;
+  `ContainerSpec.Thms` proves the existing gzip readers sound and complete for
+  them.
 - SNAPPY is the raw block grammar and denotation
   [`Snappy.Wire.Decodes`](parquet-raw-snappy.md#independent-grammar-and-denotation).
 - ZSTD is [`Zstd.Format.Decodes`](zstd-huffman-frame.md#budget-free-one-frame-relation):
@@ -22,9 +35,7 @@ no resource limit:
   and concatenated frames are not specified.
 - LZ4_RAW is the `Lz4Raw.Wire` grammar with `Lz4Raw.Denotes` from empty history.
 
-GZIP remains an open specification debt: `Payload.Decodes` states it through
-`Gzip.decoder` equality, a decoder result rather than an independent
-specification.
+LZO, Brotli and legacy LZ4 are not specified.
 
 Specifying any of these needs an independent grammar or denotation first.
 Resource limits are the separate `Fits`.
@@ -46,6 +57,14 @@ Resource limits are the separate `Fits`.
   This includes Snappy.
 - `snappyInt32_decodePage_holds`: the existing Snappy INT32 PLAIN callback
   (`FlatScan.Snappy.decodePage`) supplies `Holds` under codec 1 and `Fits`.
+
+For GZIP:
+
+- `decode_gzip_member`: the payload decoder's GZIP path is the single-member
+  profile. A success is exactly one `ContainerSpec.GzipMember` covering the
+  slice. Concatenated members are specified but not produced by that path.
+- `gzip_gnu_hello`: the GNU gzip `hello` member, whose decoder result is
+  kernel-checked, satisfies `Expands .gzip`.
 
 For ZSTD pages, which do not go through `Payload.decode`:
 

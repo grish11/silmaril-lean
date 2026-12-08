@@ -4,6 +4,8 @@ public import Silmaril.Formats.Parquet.PageBody.Defs
 import Silmaril.Formats.Parquet.Payload.Thms
 import Silmaril.Formats.Compression.Lz4Raw.Thms
 import Silmaril.Formats.Compression.Snappy.Wire.Thms
+import Silmaril.Formats.Compression.ContainerSpec.Thms
+import Silmaril.Formats.Compression.Gzip.Thms
 public import Silmaril.Formats.Parquet.Plain.ByteArray.File.Defs
 import Silmaril.Formats.Parquet.Plain.ByteArray.File.Thms
 
@@ -22,7 +24,10 @@ theorem decodes_expands {expected : Nat} {codec : Payload.Codec} {input out : Li
   | uncompressed => rfl
   | snappy parsed denotes => exact ⟨_, (Snappy.Wire.parseMember_wire parsed).1, denotes⟩
   | lz4Raw wire denotes => exact ⟨_, wire, denotes⟩
-  | gzip => exact specified.elim
+  | gzip member =>
+    rw [← Gzip.member_eq_decoder] at member
+    obtain ⟨header, spec⟩ := ContainerSpec.gzipMember_iff.mp member
+    exact .last spec
 
 theorem decode_specified_sound {bounds : Payload.Bounds} {codec : Payload.Codec}
     (specified : Specified codec) {input out : List UInt8}
