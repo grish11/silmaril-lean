@@ -401,3 +401,25 @@ meaning (`RequiredV2Int32`).
 - **Completeness.** Not claimed, because `Checked` has none.
 - **Example.** `Collection/Examples` reads a GZIP (fixed-Huffman) page through
   the default `payload` in the kernel.
+
+### Expanded optional PLAIN INT32 pages
+
+[`FlatColumn/Expanded/Optional`](../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Optional/Defs.lean)
+covers the flat OPTIONAL V2 shape. `OptionalV2Int32` relates the expanded page
+to its slots, with no reader.
+
+- **Level counts.** No repetition bytes, `rows = numValues`, and
+  `numValues < 2^31`.
+- **Definition levels.** A definition section of exactly `definitionBytes`
+  bytes forms a `Hybrid.Wire 1 numValues` stream of levels at most 1.
+- **Nulls and values.** `nulls` is the number of level-0 slots. The PLAIN
+  region holds one value per level-1 slot and is consumed exactly.
+- **Assembly.** `Assemble` fills the slots.
+- **Laws.**
+  - `checkOptional_iff`: the checker `checkOptionalV2Int32` is exact.
+  - `optional_counts`: `numValues` slots, `nulls` absent slots, and
+    `4 · (numValues − nulls)` PLAIN bytes.
+  - `optional_unique`.
+- **Fixture.** A kernel-checked mixed-null page, plus rejections of a wrong null
+  count and of a trailing PLAIN byte.
+- **Not covered.** Repetition and nesting, and chunk or file lifts.
