@@ -13,7 +13,7 @@ for library and proof coverage.
 | main `e57bad28886473b84116ce8da533ef82b0658348` | [Reader and creator](../../../tools/sqlite-lean/SqliteLean.lean) | `create`, `schema`, `query` on the fixed two-page STRICT `sample(id INTEGER PRIMARY KEY, amount INTEGER NOT NULL)` image. `session` exits 2. |
 | [#9640](https://github.com/hiloopai/silmaril-lean/pull/9640) `00949e05d5a80dbaf0b6428bd8b795d5e113a825` | `session FILE` | Adds [WriteProfile](../../../Silmaril/Formats/Sqlite/WriteProfile/Defs.lean) edits and transactions. Implicit schema, one JSON event per statement. A write to `:memory:` creates a literal file at this revision. |
 | [#9900](https://github.com/hiloopai/silmaril-lean/pull/9900) `e528e1a80c62a00e411d5f596edbaeb004ca96d1` | `Session.WritableAdapter.Checks` | Library only. The VM scans, inserts with a fresh rowid and deletes by rowid. Faults preserve the committed store. No shell wiring, UPDATE, SQL transaction boundaries or explicit-key constraint layer. |
-| [Memory shell](https://github.com/hiloopai/silmaril-lean/commit/0e49dfabb16c1ea0a78e2debef2ed79cefe9f230) `0e49dfabb16c1ea0a78e2debef2ed79cefe9f230` | `session :memory:` | Fresh multi-table catalog over the logical store. Typed DDL and CRUD. Rejects file paths and transaction control. |
+| [#10093](https://github.com/hiloopai/silmaril-lean/pull/10093) `535862ecf6be4464728909cbec6a3bdb1bc81411` | `session :memory:` | Fresh multi-table catalog over the logical store. Typed DDL and CRUD. Rejects file paths and transaction control. |
 
 The [existing reader tests](check.py) cover signed widths, exact image capacity,
 schema, malformed images, sidecars, unsupported SQL and exit status.
@@ -31,7 +31,7 @@ Lean operation checked. `GAP` means the selected profile does not test that
 session script on Lean. Profiles are explicit. A broken or missing command
 in a required case fails the run.
 
-| Fixture | Observations | main reader | #9640 file session | Memory session |
+| Fixture | Observations | main reader | #9640 file session | #10093 memory session |
 |---|---|---|---|---|
 | `statement-abort` | Integer above 2⁵³, NULL update of an absent vs present key, duplicate primary key, surviving transaction, commit, rollback without BEGIN | Committed rows and rowid lookup | PASS | GAP |
 | `rollback-and-eof` | Pending UPDATE and DELETE, rollback, descending projection with LIMIT/OFFSET, empty seek, uncommitted deletion discarded on close | Committed rows and rowid lookup | PASS | GAP |
@@ -94,10 +94,10 @@ branch and pass the path to the executable under test.
 
 ```sh
 runner="$PWD/tests/formats/sqlite-shell/check_matrix.py"
-git fetch origin pull/9640/head pull/9900/head 0e49dfabb16c1ea0a78e2debef2ed79cefe9f230
+git fetch origin pull/9640/head pull/9900/head pull/10093/head
 git worktree add --detach ../sqlite-9640 00949e05d5a80dbaf0b6428bd8b795d5e113a825
 git worktree add --detach ../sqlite-9900 e528e1a80c62a00e411d5f596edbaeb004ca96d1
-git worktree add --detach ../sqlite-memory 0e49dfabb16c1ea0a78e2debef2ed79cefe9f230
+git worktree add --detach ../sqlite-memory 535862ecf6be4464728909cbec6a3bdb1bc81411
 (
   set -e
   cd ../sqlite-9640
@@ -111,6 +111,7 @@ git worktree add --detach ../sqlite-memory 0e49dfabb16c1ea0a78e2debef2ed79cefe9f
   cd ../sqlite-memory
   lake build --wfail sqlite_lean +Silmaril.Cli.Spec.LeanSqliteShell.Thms
   python3 -I tests/formats/sqlite-shell/check.py
+  python3 -I tests/formats/sqlite-shell/check_memory.py
   python3 -IB "$runner" --profile memory --shell .lake/build/bin/sqlite_lean
 )
 (cd ../sqlite-9900 && lake build --wfail +Silmaril.Machine.SQLite.Session.WritableAdapter.Checks)
