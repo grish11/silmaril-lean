@@ -13,6 +13,8 @@ no level bytes, `is_compressed = false` and an empty `statistics` struct. The
 eight payload bytes that follow are the two PLAIN `INT32` values 1 and -1.
 -/
 
+@[expose] public section
+
 namespace Silmaril.Formats.Parquet.Page.HeaderWire.Examples
 
 open ThriftCompact ThriftCompact.Wire

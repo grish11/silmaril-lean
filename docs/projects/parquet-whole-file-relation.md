@@ -513,3 +513,43 @@ header reader, `Page.readChunk` or parser success.
 - **Not claimed.** The converse (every accepted V2 header is in the relation)
   and V1, dictionary or index headers. Binding the required and optional chunk
   relations to source header bytes is the next step.
+
+#### Byte-bound V2 frame chains
+
+[`Page/Header/Wire/Chain`](../../Silmaril/Formats/Parquet/Page/Header/Wire/Chain/Defs.lean)
+binds each frame's header span to the source bytes.
+
+- **Relation.**
+  - `WireFrame limits source chunk cursor frame` combines three conditions:
+    - `Page.FrameWithin` spans;
+    - `HeaderV2Wire` on the exact slice `[header.start, header.stop)` of the
+      source, with the frame's typed header;
+    - a header no longer than `limits.maxHeaderBytes`.
+  - `WireChain` chains such frames contiguously.
+  - `ChunkFrames` covers the whole chunk. It adds that the chunk lies in the
+    source and that the frames fit `limits.maxPages`.
+- **Laws.**
+  - `readPage_wire`: `Page.readPage` returns the bound frame at its cursor.
+  - `readChunk_wire`: `Page.readChunk` returns exactly the bound frames, in order.
+  - `ChunkFrames.unique`: the source determines the frames.
+  - `WireChain.toChain`: forgetting the header bytes leaves a `Page.Chain`.
+  - All of these are directional: reader success does not imply the relation.
+- **Example.** The whole required V2 GZIP fixture (226 bytes, from #9977's
+  generator). Three actual 24-byte headers are bound in chunk `[4, 100)`, and
+  `Page.readChunk` is checked both through the theorem and by kernel evaluation.
+
+[`Optional/Chunk/Bytes`](../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Optional/Chunk/Bytes/Defs.lean)
+lifts the optional chunk relation to bytes.
+
+- **Relation.** `ChunkBytes … framing source chunk numRows slots` is
+  `ChunkPages` over byte-bound frames, with no frames argument.
+- **Laws.**
+  - `read_complete_wire` and `read_complete_bytes` need a decoder completeness
+    contract and page admissions. They have no premise of framing, page or
+    chunk success.
+  - `ChunkBytes.framed` gives the `Page.readChunk` outcome.
+- **Example.** Two optional pages with real 21-byte Compact headers,
+  `is_compressed` omitted, read through the default `payload` decoder.
+- **Not claimed.** `read_sound` stays at the framing level: a successful read
+  does not imply `ChunkBytes`. Binding the required chunk relation of #9977 is
+  the remaining follow-up.
