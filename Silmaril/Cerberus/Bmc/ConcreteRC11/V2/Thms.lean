@@ -7,9 +7,9 @@ public import Silmaril.Cerberus.Bmc.ConcreteRC11.V2.Defs
 
 ## Coverage
 
-**Gate lemmas** (`mk?_eq_none_of_not_ordinary`, `mk?_eq_some_of_ordinary`,
-`mk?_successReply_preserved`): confirm that the classifier gate in `mk?`
-declines non-ordinary commands and preserves the success reply.
+**Gate lemmas** (`mk?_eq_none_of_not_ordinary`, `mk?_eq_some_of_ordinary`):
+confirm that the classifier gate in `mk?` declines non-ordinary commands and
+returns the full concrete `OrdinaryCompletion` on acceptance.
 
 **CAT-set membership** (`inSet_r_of_read`, `inSet_w_of_write`,
 `inSet_f_of_barrier`, `not_inSet_w_of_read`, `not_inSet_r_of_write`):
@@ -88,18 +88,6 @@ theorem mk?_eq_some_of_ordinary {isOrdinary : Cmd cfg → Bool}
     OrdinaryCompletion.mk? isOrdinary cmd sr order fenceProj =
     some ⟨cmd, sr, h, order, fenceProj⟩ := by
   simp [OrdinaryCompletion.mk?, h]
-
-/-- When `mk?` accepts, the `successReply` in the result equals the input. -/
-theorem mk?_successReply_preserved {isOrdinary : Cmd cfg → Bool}
-    (cmd : Cmd cfg) (sr : SuccessReply cfg cmd)
-    (order : Order) (fenceProj : cfg.barrier → Order)
-    (h : isOrdinary cmd = true)
-    (oc : OrdinaryCompletion cfg isOrdinary)
-    (hoc : OrdinaryCompletion.mk? isOrdinary cmd sr order fenceProj = some oc) :
-    oc.successReply = sr := by
-  have heq : oc = ⟨cmd, sr, h, order, fenceProj⟩ :=
-    Option.some.inj (hoc.symm.trans (mk?_eq_some_of_ordinary isOrdinary cmd sr order fenceProj h))
-  subst heq; rfl
 
 /-! ### Concrete gate test -/
 
