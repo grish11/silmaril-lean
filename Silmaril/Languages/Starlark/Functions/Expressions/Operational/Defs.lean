@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.Catch.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.CallableRender.Defs
 public import Silmaril.Languages.Starlark.Functions.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Key.Operational.Defs

@@ -193,7 +193,7 @@ private def functionInput : State :=
   (marked input [] [closureCell]).write functionName (.function 1)
 
 private def program : Program :=
-  #[⟨{ positional := [⟨⟨.local, "x"⟩, none⟩] }, [], [], .total (.ret (.scalar .none)), some "original"⟩]
+  #[⟨{ positional := [⟨⟨.local, "x"⟩, none⟩] }, [], [], .total (.ret (.scalar .none)), some "original", false⟩]
 
 private def duplicateMapping : Lists.Expr :=
   .dict (.entry .noEntries (.string "x") (mark 2))
@@ -239,7 +239,7 @@ example : ∃ final,
 
 private def missingProgram : Program :=
   #[⟨{ positional := [⟨⟨.local, "z"⟩, none⟩], keywordOnly := [⟨⟨.local, "m"⟩, none⟩],
-       kwargs := some ⟨.local, "extra"⟩ }, [], [], .total (.ret (.scalar .none)), some "original"⟩]
+       kwargs := some ⟨.local, "extra"⟩ }, [], [], .total (.ret (.scalar .none)), some "original", false⟩]
 
 -- Distinct surplus keys reach binding, but missing required parameters
 -- prevent packing their dictionary and entering the body.

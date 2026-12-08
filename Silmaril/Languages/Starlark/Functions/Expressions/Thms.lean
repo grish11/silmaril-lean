@@ -39,6 +39,12 @@ theorem denoteNullary_closure (program : Program) (available : List DeclarationI
   simp only [denoteNullary, denoteDispatchUsing, ready]
   cases body plan entered <;> rfl
 
+theorem invokesPrimitive_iff (program : Program) (s : State) (id : Lists.Builtin) (args : Actual)
+    (out : Outcome Lists.Value) : InvokesPrimitive program s id args out ↔
+      Builtins.CallableRender.invoke program id args s = out :=
+  ⟨Proofs.Languages.Starlark.Functions.Expressions.primitive_eq,
+    fun eq => eq ▸ Proofs.Languages.Starlark.Functions.Expressions.primitive_denote program s id args⟩
+
 /-- Operational dispatch and executable dispatch give the same outcome. -/
 theorem builtin_eq {program : Program} {available : List DeclarationId}
     {calls : ClosureRuns available} {bodyMeaning : ClosureMeaning available}

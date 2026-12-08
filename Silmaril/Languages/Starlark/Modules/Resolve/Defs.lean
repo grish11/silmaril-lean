@@ -1362,7 +1362,7 @@ theorem compileBody_plainParameterDefinition (block : BlockContext) (name : Stri
       .ok (⟨.define (fileSlot name) next.size,
           (defaults ++ keywords.filterMap PlainKeywordParameter.default).flatMap PlainPositionalDefault.reads ++
             captures.map FreeName.source⟩,
-        next.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code, some name⟩) := by
+        next.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code, some name, false⟩) := by
   have optionalRead := read_plain_positionals block.reads defaults
     (fun item member => closed item (List.mem_append_left _ member)) program
   rw [List.mapM_map] at optionalRead

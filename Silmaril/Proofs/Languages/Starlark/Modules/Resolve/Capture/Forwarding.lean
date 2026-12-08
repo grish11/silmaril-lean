@@ -106,7 +106,7 @@ theorem compile_chain_scoped {globals : List String} {program : Program}
       body localDecls targetProfile rhsProfile returnProfile program next assignment returned returnReads
       assigned resolvedReturn
     let frame : Frame := ⟨parameters, locals, free,
-      .seq (assignPatternCode assignment.pattern assignment.rhs directStages) (.returnExpr returned), some name⟩
+      .seq (assignPatternCode assignment.pattern assignment.rhs directStages) (.returnExpr returned), some name, false⟩
     exact ⟨frame, [], .mixed localDecls reads selected, .mixed _ _ _ _ _ leaf, .mixed leaf, compiled⟩
   | @wrapper outer name parameters locals child localDecls legal childAccepted ih =>
     obtain ⟨head, rest, emitted, linked, scopes, compiledChild⟩ := ih

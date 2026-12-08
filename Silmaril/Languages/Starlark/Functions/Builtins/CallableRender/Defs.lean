@@ -27,15 +27,15 @@ def methodType : Builtin → Option String
 /-- Bound per-leaf name bytes before assembling a label. The aggregate planner
 also bounds depth, work, and total output independently. -/
 def label (program : Program) (heap : Heap) (kind : StringRender) :
-    Value → Option (Except Error FormatPiece)
+    Lists.Value → Option (Except Error FormatPiece)
   | value@(.function address) => some do
     let closure ← match heap[address]? with
       | some ⟨.function closure, _⟩ => .ok closure
       | some _ => .error (.wrongCellKind address)
       | none => .error (.danglingAddress address)
-    let declaration ← (program[closure.declaration]?).toExcept (.unknownDeclaration closure.declaration)
-    let name ← (if declaration.lambdaSource then some "lambda" else declaration.sourceName).toExcept
-      (.builtinType (.stringRender kind) value)
+    let some declaration := program[closure.declaration]? | throw (.unknownDeclaration closure.declaration)
+    let some name := (if declaration.lambdaSource then some "lambda" else declaration.sourceName) |
+      throw (.builtinType (.stringRender kind) value)
     if name.utf8ByteSize > 128 then throw .renderWorkLimit
     return .bytes ("<function " ++ name ++ ">").toUTF8.data
   | .builtin id => some <| .ok <| .bytes <| (match methodType id with
@@ -54,7 +54,7 @@ def step (program : Program) (heap : Heap) (kind : StringRender)
 /-- Use the original conversions for non-aggregate, non-callable values,
 including direct binary `str`/`repr`. Inside aggregates only callable leaves
 change; delimiters, original keys, order, byte handling and faults are shared. -/
-def render (program : Program) (heap : Heap) (kind : StringRender) (value : Value) : Except Error Value :=
+def render (program : Program) (heap : Heap) (kind : StringRender) (value : Lists.Value) : Except Error Lists.Value :=
   let callable := match value with
     | .function _ | .builtin _ => true
     | _ => false
@@ -65,14 +65,14 @@ def render (program : Program) (heap : Heap) (kind : StringRender) (value : Valu
 
 /-- Program-aware dispatch adds just the opted-in one-expanded-positional
 case. All argument refusals and other builtin calls keep the old path. -/
-def selected (state : State) (id : Builtin) (actual : Actual) : Option (StringRender × Value) :=
+def selected (state : State) (id : Builtin) (actual : Actual) : Option (StringRender × Lists.Value) :=
   if state.callableRender then
     match id, actual.keywords, actual.positional with
     | .stringRender kind, [], [value] => some (kind, value)
     | _, _, _ => none
   else none
 
-def invoke (program : Program) (id : Builtin) (actual : Actual) : Meaning Value := fun state =>
+def invoke (program : Program) (id : Builtin) (actual : Actual) : Meaning Lists.Value := fun state =>
   match selected state id actual with
   | some (kind, value) => fromExcept (render program state.heap kind value) state
   | none => Builtins.invoke id actual state

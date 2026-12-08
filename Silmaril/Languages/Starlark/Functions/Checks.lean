@@ -42,7 +42,7 @@ private def getters : Program := #[
   ⟨required [loc "x"], [loc "get", loc "before"], [], body
     [.define (loc "get") 1, call "before" "get", set "x" (int 2),
      ret (tuple [read "before", read "get"])], none⟩,
-  ⟨required [], [], [⟨loc "x", loc "x"⟩], ret (read "x"), none⟩]
+  ⟨required [], [], [⟨loc "x", loc "x"⟩], ret (read "x"), none, false⟩]
 
 -- The first call sees the original value. An escaped closure sees the later write.
 #guard
@@ -57,7 +57,7 @@ private def getters : Program := #[
     (finishState outcome).slots (loc "x") = none
 
 private def moduleReader : Program :=
-  #[⟨required [], [], [⟨glob "x", glob "x"⟩], ret (.read (.bound (glob "x"))), none⟩]
+  #[⟨required [], [], [⟨glob "x", glob "x"⟩], ret (.read (.bound (glob "x"))), none, false⟩]
 
 -- The capture acquires the declared slot even before the module initializes it.
 #guard
@@ -70,10 +70,10 @@ private def moduleReader : Program :=
     (finishState ok).bindingValue (loc "out") = .ok (.scalar (.int 42))
 
 private def reentry : Program := #[
-  ⟨required [loc "other"], [loc "f"], [], body [.define (loc "f") 1, ret (read "f")], none⟩,
+  ⟨required [loc "other"], [loc "f"], [], body [.define (loc "f") 1, ret (read "f")], none, false⟩,
   ⟨required [loc "x"], [loc "out"], [⟨loc "other", loc "other"⟩],
     body [call "out" "other" [read "x"], ret (read "out")], none⟩,
-  ⟨required [loc "x"], [], [], ret (read "x"), none⟩]
+  ⟨required [loc "x"], [], [], ret (read "x"), none, false⟩]
 
 -- a and b are different closure objects of declaration 1.
 #guard

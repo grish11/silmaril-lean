@@ -43,7 +43,7 @@ private def signature : Signature :=
 private def invoke (args : Arguments) : Body := .call (some (slot "out")) (name "f") args
 
 private def packed : Program :=
-  #[⟨signature, [], [], ret (tup (["a", "b", "rest", "c", "d", "kw"].map name)), none⟩]
+  #[⟨signature, [], [], ret (tup (["a", "b", "rest", "c", "d", "kw"].map name)), none, false⟩]
 
 private def invokePacked (args : Arguments) : Outcome Flow :=
   run packed (.seq (.define (slot "f") 0) (invoke args)) (frame ["f", "out"])

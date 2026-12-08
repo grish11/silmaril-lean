@@ -49,7 +49,7 @@ theorem deliver_staged (actual : Actual) {start : Nat} {source staged : State}
       simp only [stagedSink]
       by_cases fits : trace.size < eventLimit
       · simp only [fits, ite_true]
-        exact .ok ⟨same.heap, same.iterators, same.slots, same.reports, rfl, same.bindings⟩
+        exact .ok ⟨same.heap, same.iterators, same.slots, same.reports, rfl, same.callableRender, same.bindings⟩
       · simp only [fits, ite_false]
         exact .error same
 

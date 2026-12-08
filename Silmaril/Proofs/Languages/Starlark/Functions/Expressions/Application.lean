@@ -105,25 +105,38 @@ variable {program : Program} {available : List DeclarationId}
   {calls : ClosureRuns available} {bodyMeaning : ClosureMeaning available}
   {key item : Value} {state : State} {out : Outcome Value}
 
+theorem primitive_eq {program : Program} {s : State} {id : Builtin} {args : Actual} {out : Outcome Value}
+    (ran : InvokesPrimitive program s id args out) : Builtins.CallableRender.invoke program id args s = out := by
+  cases ran with
+  | legacy h ran => simpa only [Builtins.CallableRender.invoke, h] using (Builtins.invokes_iff_invoke ..).mp ran
+  | render h computed => simp only [Builtins.CallableRender.invoke, h, computed]
+
+theorem primitive_denote (program : Program) (s : State) (id : Builtin) (args : Actual) :
+    InvokesPrimitive program s id args (Builtins.CallableRender.invoke program id args s) := by
+  unfold Builtins.CallableRender.invoke
+  cases h : Builtins.CallableRender.selected s id args with
+  | none => exact .legacy h ((Builtins.invokes_iff_invoke ..).mpr rfl)
+  | some request => obtain ⟨kind, value⟩ := request; exact .render h rfl
+
 private theorem unary_sound (closureEq : ∀ (p : Prepared available) s out, calls p s out → bodyMeaning p s = out)
     (h : CallsUnary program available calls key item state out) :
     denoteUnary program available bodyMeaning key item state = out :=
-  dispatch_eq closureEq (fun s id args o => (Builtins.invokes_iff_invoke s id args o).mp) h
+  dispatch_eq closureEq (fun _ _ _ _ => primitive_eq) h
 
 private theorem unary_complete (closureComplete : ∀ (p : Prepared available) s, calls p s (bodyMeaning p s)) :
     CallsUnary program available calls key item state (denoteUnary program available bodyMeaning key item state) :=
   dispatch_denote program available calls bodyMeaning closureComplete
-    (fun s id args => (Builtins.invokes_iff_invoke s id args _).mpr rfl) state key ⟨[item], []⟩
+    (primitive_denote program) state key ⟨[item], []⟩
 
 private theorem nullary_sound (closureEq : ∀ (p : Prepared available) s out, calls p s out → bodyMeaning p s = out)
     (h : CallsNullary program available calls key state out) :
     denoteNullary program available bodyMeaning key state = out :=
-  dispatch_eq closureEq (fun s id args o => (Builtins.invokes_iff_invoke s id args o).mp) h
+  dispatch_eq closureEq (fun _ _ _ _ => primitive_eq) h
 
 private theorem nullary_complete (closureComplete : ∀ (p : Prepared available) s, calls p s (bodyMeaning p s)) :
     CallsNullary program available calls key state (denoteNullary program available bodyMeaning key state) :=
   dispatch_denote program available calls bodyMeaning closureComplete
-    (fun s id args => (Builtins.invokes_iff_invoke s id args _).mpr rfl) state key ⟨[], []⟩
+    (primitive_denote program) state key ⟨[], []⟩
 
 theorem builtin_eq {program : Program} {available : List DeclarationId}
     {calls : ClosureRuns available} {bodyMeaning : ClosureMeaning available}
@@ -136,7 +149,7 @@ theorem builtin_eq {program : Program} {available : List DeclarationId}
     exact Builtins.Catch.run_eq_of_runs (callback := denoteNullary program available bodyMeaning)
       (fun _ _ _ ran => nullary_sound closureEq ran) h
   | primitive notCatch sort extremum h =>
-    simp only [denoteBuiltinWith, ite_eq_right notCatch, sort, extremum, (Builtins.invokes_iff_invoke ..).mp h]
+    simp only [denoteBuiltinWith, ite_eq_right notCatch, sort, extremum, primitive_eq h]
   | @extremum kind input key out parsed noSort h =>
     have notCatch : id ≠ .host .catchError := fun he => by subst id; cases parsed
     simp only [denoteBuiltinWith, ite_eq_right notCatch, noSort, parsed]
@@ -163,7 +176,7 @@ theorem builtin_denote {program : Program} {available : List DeclarationId}
   cases h : Builtins.keyedSortArgs id args with
   | none =>
     cases e : Builtins.keyedExtremumArgs id args with
-    | none => exact .primitive notCatch h e ((Builtins.invokes_iff_invoke ..).mpr rfl)
+    | none => exact .primitive notCatch h e (primitive_denote program s id args)
     | some parsed =>
       obtain ⟨kind, input, key⟩ := parsed
       refine .extremum e h ?_

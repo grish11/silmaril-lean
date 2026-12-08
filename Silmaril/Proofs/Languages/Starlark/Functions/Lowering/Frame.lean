@@ -31,7 +31,7 @@ theorem temporary_protected (i : Nat) : ¬ Scratch (i + 1) (temporary i) := by
 
 theorem StateMatch.back {i j : Nat} {s t : State} (h : StateMatch j s t) (le : i ≤ j) :
     StateMatch i s t :=
-  ⟨h.heap, h.iterators, h.slots, h.reports, h.printTrace, fun name safe => h.bindings name (safe ∘ scratch_mono le)⟩
+  ⟨h.heap, h.iterators, h.slots, h.reports, h.printTrace, h.callableRender, fun name safe => h.bindings name (safe ∘ scratch_mono le)⟩
 
 theorem StateMatch.free {i : Nat} {s t : State} (h : StateMatch i s t) (free : ScratchFree s) :
     ScratchFree t := fun index => h.slots ▸ free index
@@ -42,7 +42,7 @@ theorem StateMatch.write {i : Nat} {s t : State} (h : StateMatch i s t) (name : 
   | none =>
     have tslot : t.slots name = none := h.slots ▸ hs
     rw [State.write, State.write, hs, tslot]
-    exact ⟨h.heap, h.iterators, h.slots, h.reports, h.printTrace,
+    exact ⟨h.heap, h.iterators, h.slots, h.reports, h.printTrace, h.callableRender,
       fun b safe => by by_cases e : b = name <;> simp [e, h.bindings b safe]⟩
   | some slot =>
     have tslot : t.slots name = some slot := h.slots ▸ hs
@@ -54,14 +54,14 @@ theorem StateMatch.write {i : Nat} {s t : State} (h : StateMatch i s t) (name : 
       have cell : s.heap[address]? = t.heap[address]? := by rw [h.heap]
       rw [cell]
       split
-      · exact ⟨by dsimp only; rw [h.heap], h.iterators, h.slots, h.reports, h.printTrace, h.bindings⟩
+      · exact ⟨by dsimp only; rw [h.heap], h.iterators, h.slots, h.reports, h.printTrace, h.callableRender, h.bindings⟩
       · exact h
 
 theorem StateMatch.hideWrite {i : Nat} {s t : State} (h : StateMatch i s t)
     (free : ScratchFree t) {j : Nat} (bound : i ≤ j) (value : Value) :
     StateMatch i s (t.write (temporary j) value) := by
   rw [State.write, free j]
-  exact ⟨h.heap, h.iterators, h.slots, h.reports, h.printTrace, fun name safe => by
+  exact ⟨h.heap, h.iterators, h.slots, h.reports, h.printTrace, h.callableRender, fun name safe => by
     have diff : name ≠ temporary j := fun eq => safe ⟨j, bound, eq⟩
     simpa [diff] using h.bindings name safe⟩
 
@@ -91,12 +91,12 @@ theorem same_rebound {i : Nat} {s t : State} (h : StateMatch i s t) :
 theorem rebind_visible {i : Nat} {s t u : State} (h : StateMatch i s t)
     (same : u.bindings = s.bindings) :
     StateMatch i u (rebind u t.bindings) :=
-  ⟨rfl, rfl, rfl, rfl, rfl, fun name safe => by rw [rebind, same]; exact h.bindings name safe⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun name safe => by rw [rebind, same]; exact h.bindings name safe⟩
 
 theorem StateMatch.trans {i : Nat} {s t u : State} (h : StateMatch i s t)
     (k : StateMatch i t u) : StateMatch i s u :=
   ⟨h.heap.trans k.heap, h.iterators.trans k.iterators, h.slots.trans k.slots, h.reports.trans k.reports,
-    h.printTrace.trans k.printTrace, fun name safe => (h.bindings name safe).trans (k.bindings name safe)⟩
+    h.printTrace.trans k.printTrace, h.callableRender.trans k.callableRender, fun name safe => (h.bindings name safe).trans (k.bindings name safe)⟩
 
 /-- The source effects keep the caller's direct bindings and slot map. -/
 @[expose] def SameScope (s t : State) : Prop := s.bindings = t.bindings ∧ s.slots = t.slots
@@ -215,6 +215,6 @@ theorem scopeTransport {s t u : State} (same : StateMatch 0 s t)
 
 theorem reboundMatch (start : Nat) (s : State) (bindings : Binding → Option Value) :
     StateMatch start (rebind s bindings) (rebind s bindings) :=
-  ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
 
 end Silmaril.Proofs.Languages.Starlark.Functions.Lowering

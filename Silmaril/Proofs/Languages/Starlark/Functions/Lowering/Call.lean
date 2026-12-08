@@ -1104,9 +1104,26 @@ private theorem prepare_scope (program : Program) (available : List DeclarationI
           exact kept
   | _ => exact ⟨rfl, rfl⟩
 
+private theorem primitiveAction (program : Program) (id : Builtin) (args : Actual) :
+    FrameAction (Builtins.CallableRender.invoke program id args) := by
+  constructor
+  · intro s f
+    have unchanged : Builtins.CallableRender.selected (rebind s f) id args =
+        Builtins.CallableRender.selected s id args := rfl
+    unfold Builtins.CallableRender.invoke
+    rw [unchanged]
+    split
+    · cases Builtins.CallableRender.render program s.heap _ _ <;> rfl
+    · exact (builtinAction id args).1 s f
+  · intro s
+    unfold Builtins.CallableRender.invoke
+    split
+    · cases Builtins.CallableRender.render program s.heap _ _ <;> exact ⟨rfl, rfl⟩
+    · exact (builtinAction id args).2 s
+
 private theorem primitiveDispatchAction (program : Program) (available : List DeclarationId)
     (body : ClosureMeaning available) (callee : Value) (actual : Actual) :
-    FrameAction (denoteDispatchUsing program available body Builtins.invoke callee actual) := by
+    FrameAction (denoteDispatchUsing program available body (Builtins.CallableRender.invoke program) callee actual) := by
   constructor
   · intro s f
     unfold denoteDispatchUsing
@@ -1115,7 +1132,7 @@ private theorem primitiveDispatchAction (program : Program) (available : List De
     | error => rfl
     | ok plan next =>
       cases plan with
-      | builtin id args => exact (builtinAction id args).1 next f
+      | builtin id args => exact (primitiveAction program id args).1 next f
       | closure plan =>
         simp only [transportPlan]
         cases body plan next <;> rfl
@@ -1128,7 +1145,8 @@ private theorem primitiveDispatchAction (program : Program) (available : List De
       cases plan with
       | builtin id args =>
         rw [h] at keep
-        exact ⟨((builtinAction id args).2 next).1.trans keep.1, ((builtinAction id args).2 next).2.trans keep.2⟩
+        exact ⟨((primitiveAction program id args).2 next).1.trans keep.1,
+          ((primitiveAction program id args).2 next).2.trans keep.2⟩
       | closure plan =>
         dsimp only
         cases body plan next <;> exact ⟨rfl, rfl⟩
@@ -1207,7 +1225,7 @@ private theorem builtinWithAction (program : Program) (available : List Declarat
   cases Builtins.keyedSortArgs id args with
   | none =>
     cases Builtins.keyedExtremumArgs id args with
-    | none => exact builtinAction id args
+    | none => exact primitiveAction program id args
     | some params =>
       obtain ⟨kind, input, key⟩ := params
       exact extremumAction kind _ (unaryAction program available body key) input

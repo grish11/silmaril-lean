@@ -141,12 +141,16 @@ command 35, and admitting the constructor without write emission still
 refuses command 36. With both resolution opt-ins, all 50 commands compile,
 including `hf.x = [len]` at `85:1`, bytes `[2647,2659)`, dot `[2649,2650)`.
 Standalone, cold, and warmed Lean runs with the real `assert.star` producer
-retire **10/50** commands and stop at `assert.eq(str(outer), …)` (command 11,
-line 27, `[663,704)`): checked string rendering rejects the function value.
-Neither the constructor nor the field store is reached in this stock run.
+and default rendering retire **10/50** commands and stop at `str(outer)`
+(command 11, line 27, `[663,704)`). Explicitly enabling
+[callable rendering](#opt-in-callable-rendering) on the same source advances
+all three routes to **21/50**. Command 22 (`assert.fails(sq2, "frozen list")`,
+line 48, `[1114,1146)`) reaches the indexed write to a frozen list and stops
+with the typed `.frozen` fault; the caught-error adapter does not project that
+fault as text. Neither the constructor nor the field store is reached.
 Pinned Go completes the unchanged chunk with its genuine test harness.
-This measurement does not reach binary-add, hashing, or recursion questions;
-none is enabled by the store. The eighth chunk's recursion option is separate.
+The measured cutoff precedes the recursion checks, the host's special binary
+addition and hashing, and the separate eighth-chunk recursion option.
 
 ### Opt-in host-object constructor and reads
 
@@ -1237,6 +1241,45 @@ faults, including through another container kind. Percent
 `%s`/`%r` and brace default/`!s`/`!r` use the same aggregate plans, checking
 quote-input and output size only after the full field scan succeeds.
 [Dispatch, bounds and proof](starlark-builtins.md#stock-repr-and-str) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRenderChecks.lean)
+
+### Opt-in callable rendering
+
+Seed `Lists.State.callableRender := true` for standalone execution or in the
+runtime of a finite-loader session. The option is off by default and applies
+across the chosen session, including direct builtin callbacks, without changing
+name resolution or the identity of `str`, `repr`, or their operands. Only
+these two conversions with one expanded positional argument and no keywords
+use the program-aware renderer. The old direct `bytes` and text conversions
+and other argument paths are unchanged. `print`, `fail`, percent and brace
+formatting still use their previous renderers, even with this option enabled.
+
+Go renders `<function NAME>` for a named declaration or closure and
+`<function lambda>` for a lambda. The name comes from the declaration indexed
+by the live closure cell; source lambdas carry a distinct syntax marker.
+Neither alias spelling nor binder diagnostics supply display metadata.
+An unnamed model declaration without the lambda marker remains unsupported.
+An unbound builtin renders `<built-in function NAME>`; a bound method renders
+`<built-in method NAME of TYPE value>` using the builtin representation's
+method kind. Rendering neither invokes nor modifies the callable. Missing or
+wrong-kind cells and missing declarations produce typed faults.
+
+For list, tuple, dictionary and set descent, both conversions substitute these
+same callable labels into the existing repr planner. Strings inside either
+conversion are still quoted. The planner keeps existing order, first faults,
+depth, work and output limits; callable source names are further limited to
+128 UTF-8 bytes. Go is not subject to these model bounds, displays active
+list/dict cycles with `...` rather than rejecting, and also prints callable
+labels through paths deliberately not enabled here.
+
+In the separate 90-chunk stock corpus comparison (print enabled, without the
+plain-store profile), the only changed rows on either loader route are for
+`misc.star.05`: the two-command chunk now completes **2/2**, up from **1/2**,
+by rendering the imported `freeze` builtin as `<built-in function freeze>`.
+The default-off rows are unchanged. This does not complete `misc.star`.
+
+[Dispatch agreement](../../Silmaril/Languages/Starlark/Functions/Expressions/Thms.lean) ·
+[State preservation](../../Silmaril/Languages/Starlark/Functions/Builtins/CallableRender/Thms.lean) ·
+[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/CallableRenderChecks.lean)
 
 ### Bound string format
 

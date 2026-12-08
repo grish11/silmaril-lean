@@ -168,10 +168,12 @@ theorem aggregateRuns_iff (heap : Heap) (kind : StringRender) (fuel : Nat) (task
   constructor
   · intro ran
     induction ran with
-    | done => simp [scanAggregate]
+    | done => simp [scanAggregate, scanRenderTasks]
     | exhausted => rfl
-    | fault step => simp [scanAggregate, step_eq step]
-    | more step _ ih => simp [scanAggregate, step_eq step, ih]
+    | fault step => simp [scanAggregate, scanRenderTasks, step_eq step]
+    | more step _ ih =>
+      simp only [scanAggregate] at ih
+      simp [scanAggregate, scanRenderTasks, step_eq step, ih]
   · intro eq
     induction fuel generalizing tasks reversed out with
     | zero =>
@@ -184,10 +186,10 @@ theorem aggregateRuns_iff (heap : Heap) (kind : StringRender) (fuel : Nat) (task
       | cons task rest =>
         have step := step_run heap kind task rest
         cases read : renderTask heap kind task rest with
-        | error error => exact (show .error error = out from by simpa [scanAggregate, read] using eq) ▸ .fault (read ▸ step)
+        | error error => exact (show .error error = out from by simpa [scanAggregate, scanRenderTasks, read] using eq) ▸ .fault (read ▸ step)
         | ok next =>
           rcases next with ⟨tasks, piece⟩
-          exact .more (read ▸ step) (ih _ _ _ (by simpa [scanAggregate, read] using eq))
+          exact .more (read ▸ step) (ih _ _ _ (by simpa [scanAggregate, scanRenderTasks, read] using eq))
 
 private theorem byteCount (pieces : List FormatPiece) :
     (pieces.map FormatPiece.size).sum = (pieces.flatMap FormatPiece.contents).length := by
@@ -205,7 +207,7 @@ theorem setRuns_iff {heap : Heap} {kind : StringRender} {fuel depth : Nat} {acti
   rw [aggregateRuns_iff, aggregateRuns_iff]
   have step := step_eq (RenderSteps.setMembers (kind := kind) (depth := depth) (active := active)
     (rest := rest) live)
-  simp [scanAggregate, step]
+  simp [scanAggregate, scanRenderTasks, step]
 
 private theorem packs_iff (pieces : List FormatPiece) (out : Except Error Value) :
     AggregatePacks pieces out ↔ packAggregate pieces = out := by

@@ -119,8 +119,8 @@ private def hasEvents (state : Lists.State) (expected : List Int) : Bool :=
   let inner := localName "inner"
   let default := Lowering.Expr.callPos (.atom (read maker)) []
   let declarations : Program := #[
-    ⟨{}, [inner], [⟨maker, maker⟩], .seq (.define inner 1) (ret (read inner)), none⟩,
-    ⟨{ positional := [⟨xs, some default⟩] }, [], [], ret (read xs), none⟩]
+    ⟨{}, [inner], [⟨maker, maker⟩], .seq (.define inner 1) (ret (read inner)), none, false⟩,
+    ⟨{ positional := [⟨xs, some default⟩] }, [], [], ret (read xs), none, false⟩]
   let code := Body.seq (.define maker 0) (.call none (read maker) {})
   match runChecked declarations code (({} : Lists.State).allocateSlot maker) with
   | .ok (.error (.recursiveCall 0) _) => true
