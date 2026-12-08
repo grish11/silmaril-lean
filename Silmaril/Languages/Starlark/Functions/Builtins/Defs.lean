@@ -88,6 +88,9 @@ def typeNameIn (heap : Heap) (value : Lists.Value) : String :=
     | _ => typeName value
   | value => typeName value
 
+def typeAt (value : Lists.Value) : Meaning Lists.Value := fun state =>
+  .ok (.string (typeNameIn state.heap value)) state
+
 def minArity : Builtin → Nat
   | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .setDifference _ | .setSymmetricDifference _ | .setSuperset _ | .setSubset _
   | .len | .type | .range | .abs | .any | .all | .enumerate | .sorted | .reversed | .listAppend _ | .listExtend _
@@ -284,7 +287,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .len, .stringElems bytes | .len, .stringElemOrds bytes => pure (countValue bytes.size)
   | .len, .range span => pure (countValue span.length)
   | .len, value => (countValue ∘ List.length) <$> items .len value
-  | .type, value => fun state => .ok (.string (typeNameIn state.heap value)) state
+  | .type, value => typeAt value
   | .list, value => items .list value >>= allocate
   | .tuple, value => items .tuple value >>= allocateTuple
   | .set, value => GoSet.Runtime.allocate (some value)
