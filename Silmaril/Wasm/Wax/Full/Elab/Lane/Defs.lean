@@ -79,6 +79,19 @@ structure RefOps where
   /-- `==`/`!=` when an operand is a reference (`ref.eq`): the result cell, or `none` if
   the gc lane is not wired. -/
   eq : Loc → Cell → Cell → ElabM (Option Cell) := fun _ _ _ => pure none
+  /-- Check the generated casts against a match's recovered scrutinee, using
+  the module's type table and enabled cast rules. -/
+  matchCasts : Loc → Cell → List MatchPattern → ElabM Unit :=
+    fun loc _ _ => fail loc "match casts require the gc lane"
+
+/-- A block takes stack arguments into a fresh scope. An inline statement takes the
+enclosing stack and continues in the same local scope. -/
+structure SeqEntry where
+  stack : Array Cell := #[]
+  inlineScope : Bool := false
+
+/-- Passing just the stack enters a fresh scope. -/
+instance : Coe (Array Cell) SeqEntry := ⟨fun stack => { stack }⟩
 
 /-- The shared dispatcher, as seen by a lane. -/
 structure Hooks where
@@ -98,14 +111,14 @@ structure Hooks where
   block is elaborated in check position against that type (`classifyTrailing`). -/
   elabSeqAt : Option IValType → List (Instr Loc) → ElabM (List TypedInstr × Array Cell × Bool) :=
     fun _ => elabSeq
-  /-- `elabSeqAt` for a body entered with values on the stack (block parameters, a
-  handler's payload): the statements' holes can take them, and the values left at the
-  end include those not taken. -/
-  elabSeqFrom : Array Cell → Option IValType → List (Instr Loc) →
+  /-- `elabSeqAt` with an entry stack and scope. Holes can take entry values (block
+  parameters, a handler's payload or an inline statement's enclosing stack), and
+  unused values stay on the stack. The dispatcher passes the entry to `seqWith`. -/
+  elabSeqFrom : SeqEntry → Option IValType → List (Instr Loc) →
       ElabM (List TypedInstr × Array Cell × Bool) :=
     fun entry r body => do
       let (out, stack, reach) ← elabSeqAt r body
-      return (out, entry ++ stack, reach)
+      return (out, entry.stack ++ stack, reach)
 
 instance : Inhabited Hooks :=
   ⟨{ elabInstr := fun _ => throw default, elabSeq := fun _ => throw default }⟩
@@ -417,6 +430,21 @@ literal is elaborated (`Elab.GC.structHoles`). -/
 def beforeHole (i : Instr Loc) : Option Loc :=
   firstBeforeHole (witnessEvents i)
 
+/-- Input to the statement's emission-order check. In the pinned typer's
+[`type_mem_mgmt_call`](https://github.com/ocsigen/wax/blob/a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047/src/lib-wax/typing.ml#L8496-L8521),
+a named memory copy types only the three stack operands. The source is a bare,
+unshadowed memory name with no result cells. Keep it in the original statement
+for elaboration and lowering. -/
+def holeOrderInput (env : ModuleEnv) (σ : State) (i : Instr Loc) : Instr Loc :=
+  let isMemory (x : Ident) :=
+    (σ.locals.lookup x.desc).isNone && (env.memories.lookup x.desc).isSome
+  match i.desc with
+  | .call f@(.mk (.structGet (.mk (.get dst) _ _) meth) _ _) [.mk (.get src) _ _, d, s, n] =>
+    if meth.desc == "copy" && isMemory dst && isMemory src then
+      .mk (.call f [d, s, n]) i.info i.hints
+    else i
+  | _ => i
+
 /-! ### The position `before_hole` reports
 
 `beforeHole` decides whether a statement is rejected; it does not always find the value
@@ -703,8 +731,10 @@ or those pushed after the last stack-polymorphic instruction (upstream infers
 def endExits (reach : Bool) (stack : Array Cell) : List (Array Cell) :=
   if reach || !stack.isEmpty then [stack] else []
 
-/-- A statement sequence in a fresh scope, parameterized by the instruction elaborator:
+/-- A statement sequence, parameterized by the instruction elaborator:
 the typed statements, the values left at the end, and whether the end is reachable.
+By default it has a fresh local scope. With `initial.inlineScope`, the sequence belongs to the
+enclosing scope and keeps its bindings and definite initialization on exit.
 After a stack-polymorphic instruction (`stackPolymorphic`) the stack restarts on a
 polymorphic base, and the values pushed after it, dead or not, are what an unreachable
 end returns (checked with `checkEnd`). A divergence through a nested construct (a block,
@@ -718,14 +748,14 @@ With `trailing := some (t, checked)`, the last statement is elaborated with `che
 qualifies (`classifyTrailing`), as upstream's `block_contents` does. -/
 def seqWith (recur : Instr Loc → ElabM TypedInstr) (body : List (Instr Loc))
     (trailing : Option (IValType × (IValType → Instr Loc → ElabM TypedInstr)) := none)
-    (initial : Array Cell := #[]) :
+    (initial : SeqEntry := {}) :
     ElabM (List TypedInstr × Array Cell × Bool) := do
   let saved := (← get).locals
   let savedUninit := (← get).uninit
   let savedHoles := (← get).holes
   modify fun s => { s with reachable := true }
   let mut out := #[]
-  let mut stack := initial
+  let mut stack := initial.stack
   -- Whether a stack-polymorphic instruction has run in this frame (`stackPolymorphic`).
   let mut poly := false
   let n := body.length
@@ -743,8 +773,9 @@ def seqWith (recur : Instr Loc → ElabM TypedInstr) (body : List (Instr Loc))
     let h := countHoles j
     let mut taken : Array Cell := #[]
     if h > 0 then
-      if let some l := beforeHole j then
-        fail (beforeHolePos (← read) (← get) j l) "This expression occurs before a hole `_`."
+      let order := holeOrderInput (← read) (← get) j
+      if let some l := beforeHole order then
+        fail (beforeHolePos (← read) (← get) order l) "This expression occurs before a hole `_`."
       if stack.size ≥ h then
         taken := stack.extract (stack.size - h) stack.size
         stack := stack.extract 0 (stack.size - h)
@@ -793,9 +824,11 @@ def seqWith (recur : Instr Loc → ElabM TypedInstr) (body : List (Instr Loc))
   -- divergence inside it does not count). The function end reads it (`retagLastBlock`).
   let reach := !poly
   modify fun s => { s with holes := savedHoles, blockArgs := #[] }
-  -- Locals initialized inside the sequence count as uninitialized again after it.
-  modify fun s => { s with locals := saved, seqUninit := s.uninit
-                           uninit := savedUninit ++ s.uninit.filter (· ∉ savedUninit) }
+  -- Only a new scope hides its bindings and undoes initialization of enclosing locals.
+  modify fun s =>
+    if initial.inlineScope then { s with seqUninit := s.uninit }
+    else { s with locals := saved, seqUninit := s.uninit
+                  uninit := savedUninit ++ s.uninit.filter (· ∉ savedUninit) }
   return (out.toList, stack, reach)
 
 /-- A lane written against the `elab? (recur) i` signature. -/

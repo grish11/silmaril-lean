@@ -658,6 +658,42 @@ def GB : GCEnv := { types := bocTypes }
 #guard compile [("p", bocT "point3" true)] [aref .struct true]
     [blk "l" [aref .struct true] [drop_ (e (.brOnCast (id "l") (rt "other" true) (get "p"))), e .unreachable]] (G := GB) ==
   "block $l [local.get $p; br_on_cast $l structref (ref null $other); drop; unreachable]"
+-- The common source is eq. The explicit cast must still trap for an i31.
+#guard
+  let v := cast (get "p") (aref .struct)
+  let t : RefType := ⟨false, .i31⟩
+  let test (op : InstrDesc Loc) (result : ValType) (name : String) :=
+    compile [("p", aref .any true)] [result]
+      [blk "l" [result] [drop_ (e op), e .unreachable]] (G := GB) ==
+      "block $l [local.get $p; ref.cast (ref struct); " ++ name ++ " $l (ref eq) (ref i31); drop; unreachable]"
+  test (.brOnCast (id "l") t v) (aref .i31) "br_on_cast" &&
+  test (.brOnCastFail (id "l") t v) (aref .eq) "br_on_cast_fail"
+-- WAX expands an alias from the contextual result type.
+#guard
+  let v := cast (get "p") (.alias (id "s"))
+  let op := e (.brOnCast (id "l") ⟨false, .i31⟩ v)
+  compile [("p", aref .any true)] [aref .i31]
+    [blk "l" [aref .i31] [drop_ op, e .unreachable]] { aliases := [("s", aref .struct)] } GB ==
+    "block $l [local.get $p; ref.cast (ref eq); br_on_cast $l (ref eq) (ref i31); drop; unreachable]"
+-- The generated source is nullable. The typed null branch still leaves
+-- a non-null reference and the cast delivers an i31 to its binding.
+#guard (Elab.run {} (do
+  bindLocal "v" (← fresh (vt (aref .any true))) l
+  let pats := [MatchPattern.matchNull, .matchCast (some (id "n")) ⟨false, .i31⟩]
+  let arms := pats.map fun p => (p, Located.mk [e .unreachable] l)
+  let r ← dispatch G (e (.match_ (get "v") arms ⟨[], l⟩))
+  let .sequence [outer] := r.desc | return false
+  let .block _ _ body := outer.desc | return false
+  let .let_ [(some _, some _)] (some blk) := (body.desc.headD outer).desc | return false
+  let .block _ _ inner := blk.desc | return false
+  let .block _ _ nil := (inner.desc.headD outer).desc | return false
+  let .let_ _ (some test) := (nil.desc.headD outer).desc | return false
+  let .brOnCast _ _ source := test.desc | return false
+  let .sequence [branch] := source.desc | return false
+  let .brOnNull _ v := branch.desc | return false
+  return (← one source) == (← one v) && (← getT (← one source)) == vt (aref .any true) &&
+    (← getT (← one branch)) == vt (aref .any) && (← getT (← one test)) == vt (aref .any) &&
+    (← getT (← one blk)) == vt (aref .i31))).toOption.any (·.1)
 -- `brnull.wax`: the fall-through of `br_on_null` is non-null (`$q : (ref $point)`).
 #guard compile [("p", bocT "point" true)] [.i32]
     [blk "l" [] [let1 "q" none (e (.brOnNull (id "l") (get "p"))),

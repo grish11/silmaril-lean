@@ -38,10 +38,13 @@ printer of Wax `v0.3.0` (`src/lib-wax/output.ml`) and the grammar `src/lib-wax/p
 Slice 1 renders what `Decompile.Convert` produces:
 - literals, names, holes and ascriptions;
 - unary and binary operators, casts, method calls, calls and `?:`;
+- integer literals labelled `offset` or `align` in memory calls;
 - `let`, assignments and tees;
 - branches and `return`;
 - `do`, `loop` and `if`;
-- type, import, global and function fields with attributes.
+- type, import, global and function fields with attributes;
+- plain memory fields: an address type and explicit limits, with attributes but no page size,
+  `shared` flag or data.
 
 Any other construct is an error naming it.
 -/
@@ -200,6 +203,9 @@ def desc (n p : Nat) : InstrDesc Loc → R String
     let fs ← expr n pPostfix f
     let as ← exprs n args
     pure (paren (p > pPostfix) s!"{fs}({", ".intercalate as})")
+  | .labelled k (.mk (.int s) _ _) =>
+    if k.desc == "offset" || k.desc == "align" then pure s!"{k.desc}: {s}"
+    else unsupported "this argument label"
   | .select c a b => do
     let s := s!"{← expr n (pCmp) c} ? {← expr n pSelect a} : {← expr n pSelect b}"
     pure (paren (p > pSelect) s)
@@ -299,6 +305,12 @@ def field : ModuleField Loc → R String
       | none => pure ""
     let ls := (l.map fun l => s!"'{l.desc}: ").getD ""
     pure s!"{← attributes attrs}fn {x.desc}{ts}{ss} {ls}{braced 0 (← stmts 1 body)}\n"
+  | .memory x aty (some (lo, hi)) none false [] attrs => do
+    let a := match aty with | .i32 => "i32" | .i64 => "i64"
+    let lim := match hi with
+      | none => s!"[{lo.toNat}]"
+      | some h => s!"[{lo.toNat}, {h.toNat}]"
+    pure s!"{← attributes attrs}memory {x.desc}: {a} {lim};\n"
   | _ => unsupported "this module field"
 
 /-- **Render** a module as Wax source text. -/
