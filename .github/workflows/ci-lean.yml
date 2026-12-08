@@ -68,6 +68,7 @@ env:
     scripts/check-python-sequence-length.py
     scripts/check-python-stock-exception-raise.py
     scripts/check-python-try-delete-name.py
+    scripts/check-python-exception-class-test.py
     scripts/check-python-stock-object.py
     scripts/check-python-text-conversions.py
     scripts/check-python-tuple-chain.py
