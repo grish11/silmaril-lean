@@ -46,10 +46,11 @@ theorem plainModuleStore_guard {heap : Heap} {actual : LinkedInstance} {owner : 
     {entries : List Core.Module.Dictionary.Entry}
     (ordinary : Core.Closure.Class.ownedScalarName field = true)
     (parts : Core.Closure.Class.instanceParts heap actual = .ok (owner, dictionary, entries))
+    (native : owner.emptyStrProfile = false)
     (guard : (Core.Closure.Class.flatStock owner && owner.method.isNone && owner.flatWrites?.isSome &&
       (Core.Closure.Class.scalarFields owner).all (fun (name, _) => !Core.Closure.Class.reserved name)) = false) :
     plainModuleStore heap (.linkedInstance actual) field saved = .error .unsupportedClass := by
-  simp [plainModuleStore, ordinary, parts, guard, bind, Except.bind]
+  simp [plainModuleStore, ordinary, parts, native, guard, bind, Except.bind]
   rfl
 
 theorem discardSetterReturn_ok (initial reached : Reached) (value : Value) :

@@ -436,6 +436,7 @@ def identityName (heap : Heap) : ClassIdentity → Except Failure String
   | .type => .ok "type"
   | .int => .ok "int"
   | .list => .ok "list"
+  | .str => .ok "str"
   | .linked id => do
     let some (some (.linkedClass definition)) := heap.lookup id | throw .unsupportedClass
     return definition.name
@@ -471,6 +472,7 @@ def recheckPlainBase (heap : Heap) (child : LinkedClass) : ClassIdentity → Exc
   | .type => .error .unsupportedClass
   | .int => plainBase heap (.stockBuiltin .int)
   | .list => plainBase heap .stockListClass
+  | .str => .error .unsupportedClass
   | .linked id => do
     let parent ← checkedParent heap child id
     plainBase heap (.linkedClass parent)
@@ -659,6 +661,17 @@ def needsMetaclassSelection : Value → Bool
   | .linkedClass cls => cls.metaclass.isSome
   | _ => false
 
+/-- Build the passive native layout only after the base expression has
+resolved to the exact stock `str` class. The class body is the ordinary
+checked scalar body; there are no user allocation or descriptor hooks. -/
+def buildEmptyStr {layout : Layout} {α : Type} (globals : String → Option Value) (heap : Heap)
+    (frame : Frame layout) (plan : Plan layout α) : Except Failure LinkedClass := do
+  unless plan.method.isNone && plan.hooks.isEmpty && plan.prepareKeywords.isNone &&
+      plan.assignments.all (fun (key, _) => !reserved key) do
+    throw .unsupportedClass
+  let cls ← build globals heap frame plan.name none plan.assignments none
+  return { cls with hierarchy := some emptyStrHierarchy }
+
 def buildFromBases {layout : Layout} {α : Type} (globals : String → Option Value) (heap : Heap)
     (frame : Frame layout) (plan : Plan layout α) (bases : List Value)
     (explicit : Option Value := none) : Except Failure LinkedClass :=
@@ -681,6 +694,7 @@ def buildFromBases {layout : Layout} {α : Type} (globals : String → Option Va
     | _ => .error .unsupportedClass
   else match bases with
   | [] => build globals heap frame plan.name none plan.assignments plan.method
+  | [.stockStrClass] => buildEmptyStr globals heap frame plan
   | [only] => build globals heap frame plan.name (some only) plan.assignments plan.method
   | [_, _] | [_, _, _] =>
     if plan.method.isNone then buildVector globals heap frame plan.name bases plan.assignments
@@ -1010,7 +1024,8 @@ def intAllocator? (heap : Heap) (receiver : LinkedClass) : Except Failure (Optio
   return some new.wrapped.function
 
 def initializer (heap : Heap) (definition : LinkedClass) : Except Failure (Option Function) :=
-  if Heap.liveClass heap definition then lookupMethod heap definition "__init__"
+  if Heap.liveClass heap definition then
+    if definition.emptyStrProfile then .ok none else lookupMethod heap definition "__init__"
   else .error .unsupportedClass
 
 /-- An instance call consults the type's slot, bypassing the instance
@@ -1153,10 +1168,16 @@ def instanceAttribute (heap : Heap) (instanceValue : LinkedInstance) (field : Co
     Except Failure (LinkedClass × Option Value) := do
   if [95, 95].isPrefixOf field.points && field != Core.Text.ofString "__call__" then throw .unsupportedClass
   let (definition, _, entries) ← instanceParts heap instanceValue
-  if definition.blocksSuiteField field then throw .unsupportedClass
+  if definition.blocksSuiteField field || (definition.emptyStrProfile && field == Core.Text.ofString "__call__") then
+    throw .unsupportedClass
   let value ← match Core.Module.Dictionary.lookup entries (.text field) with
     | some value => pure (some (Value.ofTupleElement value))
-    | none => lookupAttribute heap instanceValue field definition
+    | none =>
+      if definition.emptyStrProfile then
+        match definition.attributes.find? (fun (name, _) => Core.Text.ofString name == field) with
+        | some (_, scalar) => pure (some (Value.ofTupleElement scalar))
+        | none => throw .unsupportedClass -- Do not hide an inherited native method.
+      else lookupAttribute heap instanceValue field definition
   return (definition, value)
 
 def readAttribute (heap : Heap) (receiver : Value) (field : String) : Except Failure Value := do

@@ -51,6 +51,7 @@ private def identity : ClassIdentity → Json
   | .type => toJson "type"
   | .int => toJson "int"
   | .list => toJson "list"
+  | .str => toJson "str"
   | .linked id => toJson id.address
 
 private def hierarchyView (hierarchy : ClassHierarchy) : Json :=

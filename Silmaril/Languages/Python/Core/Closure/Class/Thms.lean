@@ -19,6 +19,19 @@ theorem exactIdentityIs_of_keys {heap : Heap} {left right : Value} {first second
 theorem exactClassValueIs_int_instance (heap : Heap) (n : Int) :
     exactClassValueIs heap (.int n) (.stockBuiltin .int) = .error .unsupportedStockClassReceiver := rfl
 
+theorem emptyStrPayload_of_live {heap : Heap} {handle : LinkedInstance} {owner : LinkedClass}
+    {dictionary : Option Core.Module.Dictionary.Object}
+    (instanceLookup : heap.lookup handle.identity = some (some (.linkedInstanceData handle dictionary)))
+    (ownerLookup : heap.lookup handle.classId = some (some (.linkedClass owner)))
+    (sameOwner : owner.identity = handle.classId) (layout : owner.emptyStrProfile = true) :
+    heap.emptyStrPayload? handle = some (Core.Text.ofString "") := by
+  simp [Heap.emptyStrPayload?, instanceLookup, ownerLookup, sameOwner, layout, bind, Option.bind]
+
+theorem initializer_emptyStr {heap : Heap} {owner : LinkedClass}
+    (live : Heap.liveClass heap owner = true) (layout : owner.emptyStrProfile = true) :
+    initializer heap owner = .ok none := by
+  simp [initializer, live, layout]
+
 /-- A possibly descriptor-valued slot is excluded before an ordinary
 instance dictionary write, even when the instance already has that key. -/
 theorem storeAttribute_suiteBlocked {heap : Heap} {instanceValue : LinkedInstance}

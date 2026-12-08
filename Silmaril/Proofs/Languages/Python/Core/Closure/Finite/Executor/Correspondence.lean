@@ -99,11 +99,12 @@ private theorem prepareLinkedClass_project (heap : HeapTable) (definition : Link
       prepareLinkedClass Preparation.ordinary heap.project definition arity enterInitializer := by
   have heapProjection : preparation.project heap = heap.project := rfl
   have idProjection : Preparation.ordinary.project heap.project = heap.project := rfl
-  cases resolved : Class.initializer heap.project definition with
-  | error => simp [prepareLinkedClass, heapProjection, idProjection, resolved, Try.mapReached]
-  | ok init =>
-    cases init <;> cases enterInitializer <;> cases arity <;>
-      simp [prepareLinkedClass, heapProjection, idProjection, resolved, Try.mapReached, allocate_project]
+  cases layout : definition.emptyStrProfile <;> cases arity <;>
+    cases resolved : Class.initializer heap.project definition with
+    | error => simp [prepareLinkedClass, layout, heapProjection, idProjection, resolved, Try.mapReached]
+    | ok init =>
+      cases init <;> cases enterInitializer <;>
+        simp [prepareLinkedClass, layout, heapProjection, idProjection, resolved, Try.mapReached, allocate_project]
 
 private theorem linkedClass_project (heap : HeapTable) (definition : LinkedClass) (arity : Nat) :
     Try.mapReached HeapTable.project (callLinkedClass preparation heap definition arity) =

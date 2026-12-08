@@ -224,9 +224,9 @@ def resolve (runner : Runner) (session : Session) (fuel : Nat) (site : Access) :
 
 private def checkPlainResult (heap : Heap) (handle : LinkedInstance) : Except Failure Unit := do
   let (owner, _, _) ← Class.instanceParts heap handle
-  unless Class.flatStock owner && owner.attributes.all (fun (name, _) => !Class.reserved name) &&
+  unless owner.emptyStrProfile || (Class.flatStock owner && owner.attributes.all (fun (name, _) => !Class.reserved name) &&
       owner.method.all (fun (name, _) => !Class.reserved name ||
-        name == "__init__" || name == "__get__" || name == "__call__") do
+        name == "__init__" || name == "__get__" || name == "__call__")) do
     throw .unsupportedClass
 
 private def absentIntegerField (field : String) : Bool :=
@@ -344,14 +344,15 @@ errors, with no fall-through to an ordinary instance store. -/
 
 /-- A failure to select a supported setter is not proof that the receiver
 uses the stock store. Require an exact flat class with scalar namespace and
-no method or reserved entries before allowing any own-field mutation. -/
+no method or reserved entries (or the checked passive native `str`
+layout) before allowing any own-field mutation. -/
 @[expose] def plainModuleStore (heap : Heap) (receiver : Value) (field : String)
     (saved : Value) : Except Failure Class.HeapUpdate := do
   unless Class.ownedScalarName field do throw .unsupportedClass
   let .linkedInstance actual := receiver | throw .unsupportedClass
   let (owner, _, _) ← Class.instanceParts heap actual
-  unless Class.flatStock owner && owner.method.isNone && owner.flatWrites?.isSome &&
-      (Class.scalarFields owner).all (fun (name, _) => !Class.reserved name) do
+  unless owner.emptyStrProfile || (Class.flatStock owner && owner.method.isNone && owner.flatWrites?.isSome &&
+      (Class.scalarFields owner).all (fun (name, _) => !Class.reserved name)) do
     throw .unsupportedClass
   match saved with
   | .int _ | .bool _ => Class.storeAttribute heap receiver field saved
