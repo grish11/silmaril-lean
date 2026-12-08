@@ -39,6 +39,7 @@ inductive Expr (layout : Core.Closure.Layout) where
   | readStockClass (receiver : Expr layout)
   | classIs (receiver expected : Expr layout)
   | classValueIs (left right : Expr layout)
+  | isNone (value : Expr layout)
   | instanceDictionary (receiver : Expr layout)
   | readAttribute (receiver : Expr layout) (field : Name)
   | explicitTypeNew (receiver subtype name bases namespaceArg : Expr layout)
@@ -1063,31 +1064,44 @@ def callEquality? : Source.Expr → Option (Name × Value)
     return (← nullaryCallName? callee, ← numericComparisonLiteral? source)
   | _ => none
 
-inductive NumericConjunct (layout : Core.Closure.Layout) where
+inductive AssertionConjunct (layout : Core.Closure.Layout) where
   | readEq (operand : Expr layout) (expected : Int)
   | callEq (callee : Expr layout) (expected : Value)
+  | identity (test : Expr layout)
 
 /-- Emit a chain of existing assertion continuations, in source order. A
 later operand is code, not a value computed in preparation for the first. -/
-def emitConjuncts {layout : Core.Closure.Layout} : List (NumericConjunct layout) → Code layout → Code layout
+def emitConjuncts {layout : Core.Closure.Layout} : List (AssertionConjunct layout) → Code layout → Code layout
   | [], next => next
   | .readEq operand expected :: rest, next => .assert (.eqInt operand expected) (emitConjuncts rest next)
   | .callEq callee expected :: rest, next => .assertCallEqual callee expected (emitConjuncts rest next)
+  | .identity test :: rest, next => .assert test (emitConjuncts rest next)
 
-inductive ChecksConjunct (scope : Scope) : Source.Expr → NumericConjunct (frameLayout scope) → Prop where
+inductive ChecksConjunct (scope : Scope) : Source.Expr → AssertionConjunct (frameLayout scope) → Prop where
   | read {name operand expected} (checked : ExprTranslation scope (.name name) operand) :
       ChecksConjunct scope (.comparison (.name name) [(.eq, .integer expected)]) (.readEq operand expected)
   | call {source name callee expected} (shape : callEquality? source = some (name, expected))
       (notFormal : scope.context.parameters.contains name = false)
       (checked : ExprTranslation scope (.name name) callee) :
       ChecksConjunct scope source (.callEq callee expected)
+  | identity {source test} (shape : namedIdentityTest source = true)
+      (checked : ExprTranslation scope source test) : ChecksConjunct scope source (.identity test)
+  | noneIdentity {name operand} (checked : ExprTranslation scope (.name name) operand) :
+      ChecksConjunct scope (.comparison (.name name) [(.is_, .none_)])
+        (.identity (.isNone operand))
 
 def checkConjunct (scope : Scope) (allowGlobals : Bool) : (source : Source.Expr) →
-    Except Error {result : NumericConjunct (frameLayout scope) // ChecksConjunct scope source result}
+    Except Error {result : AssertionConjunct (frameLayout scope) // ChecksConjunct scope source result}
   | .comparison (.name name) [(.eq, .integer expected)] => do
     let operand ← lowerExprWith scope allowGlobals (.name name)
     return ⟨.readEq operand.val expected, .read operand.property⟩
+  | .comparison (.name name) [(.is_, .none_)] => do
+    let operand ← lowerExprWith scope allowGlobals (.name name)
+    return ⟨.identity (.isNone operand.val), .noneIdentity operand.property⟩
   | source => do
+    if identity : namedIdentityTest source = true then
+      let test ← lowerExprWith scope allowGlobals source
+      return ⟨.identity test.val, .identity identity test.property⟩
     match shape : callEquality? source with
     | some (name, expected) =>
       if notFormal : scope.context.parameters.contains name = false then
@@ -1096,7 +1110,7 @@ def checkConjunct (scope : Scope) (allowGlobals : Bool) : (source : Source.Expr)
       else throw .expressionShape
     | none => throw .expressionShape
 
-inductive ChecksConjuncts (scope : Scope) : List Source.Expr → List (NumericConjunct (frameLayout scope)) → Prop where
+inductive ChecksConjuncts (scope : Scope) : List Source.Expr → List (AssertionConjunct (frameLayout scope)) → Prop where
   | nil : ChecksConjuncts scope [] []
   | cons {source rest head tail} (checked : ChecksConjunct scope source head)
       (remaining : ChecksConjuncts scope rest tail) : ChecksConjuncts scope (source :: rest) (head :: tail)

@@ -25,7 +25,7 @@ private theorem operand_complete {layout : Layout} {source : Body.Expr layout} {
   induction translated with
   | addInt _ _ first second => simp [operand?, first, second]
   | mulInt _ _ first second => simp [operand?, first, second]
-  | readStockClass read | instanceDictionary read | readAttribute read
+  | readStockClass read | isNone read | instanceDictionary read | readAttribute read
   | eqTuple read | eqDictionary read | eqItemInt read | dictLacks read => simp [operand?, name_read_complete read]
   | stockObjectNe first second | eqNames first second | classIs first second | classValueIs first second
   | eqTupleLen first second =>
