@@ -279,4 +279,18 @@ theorem eval_path_recurse_array_lean :
         JsonCarrier.mkArray (V := Lean.Json) [JsonCarrier.mkNumber (Num.ofNat 1)] ]) := by
   jq_eval
 
+/-! ## 11. Kernel-checked string interpolation and `@format` with `jq"..."` and `jq_eval` -/
+
+/-- Kernel-checked `"hi \(.)"` on `"jq"` (pinned `jq-1.8.1`: `"hi jq"`). -/
+theorem eval_string_interp_lean :
+    eval Env.empty jq"\"hi \\(.)\"" (JsonCarrier.mkString (V := Lean.Json) "jq") =
+    Outcome.pure (JsonCarrier.mkString (V := Lean.Json) "hi jq") := by
+  jq_eval
+
+/-- Kernel-checked `@html` on `"<a>&b"` (pinned `jq-1.8.1`: `"&lt;a&gt;&amp;b"`). -/
+theorem eval_format_html_lean :
+    eval Env.empty jq"@html" (JsonCarrier.mkString (V := Lean.Json) "<a>&b") =
+    Outcome.pure (JsonCarrier.mkString (V := Lean.Json) "&lt;a&gt;&amp;b") := by
+  jq_eval
+
 end Silmaril.Formats.Jq.SyntaxExamples
