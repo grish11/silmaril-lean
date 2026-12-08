@@ -38,6 +38,7 @@ private def snapshot (heap : Heap) (lookup : String → Option Value) (names : L
     | .type => toJson "type"
     | .int => toJson "int"
     | .list => toJson "list"
+    | .str => toJson "str"
     | .linked id => toJson id.address
   let binding : Option Value → Json
     | some (.int n) => toJson n
