@@ -27,6 +27,7 @@ sources refer to XML 1.0. `SVG elementNames` is Appendix F of the SVG 2 snapshot
 | `Silmaril.Formats.Svg.Syntax.Defs` | `Svg.Document`, `Element`, `Node` (SVG element / foreign XML subtree / text), `Attribute` classified by namespace, `elementNames` |
 | `Silmaril.Formats.Svg.Defs` | `ofXml`, `parseWithError`, `parse? : Bytes → Option Svg.Document` |
 | `Silmaril.Formats.Xml.Adapter.Defs` | `xmlParserObj`, `svgParserObj` (objects of `Silmaril.Formats.Parser.ParserObj`), `svgOfXml`, the namespace-free projection `plainOf` and its `PlainFragment` |
+| `Silmaril.Formats.Xml.Codec.Defs` | Bytes and text carriers (`documentBytes`, `documentText`, `textBytes`), fragments (`fragmentBytes`, `fragmentText`), the UTF-8 baseline `Utf8Baseline`, the normalization `normalize`, syntax and normalized PERs, `PerObj` objects |
 | `…Thms`, `…Tests` | Proved facts and kernel-checked examples; executable tests |
 
 Each `parse?` enters the relational bytes-to-AST interface
@@ -37,6 +38,35 @@ relations are functional, that the SVG relation is exactly the relational image
 of the XML relation along `svgOfXml` (SVG is read as XML, separately from any
 HTML parsing), and that the plain projection is a parser morphism exact on
 accepted inputs. The adapter does not import HTML.
+
+## XML carriers, codecs and PERs
+
+`Silmaril.Formats.Xml.Codec` reads `Xml.Document` from two carriers, both
+through partial decoders: bytes (`Xml.parse?`, with XML's own decoding) and
+already-decoded text (`String`, where an encoding declaration is recorded but
+not consulted). There is no serializer. Its `Thms` prove:
+
+* bytes factor through text: `documentBytes = comp textBytes documentText`,
+  and two byte strings are PER-related exactly when their decoded texts are;
+* on `Utf8Baseline` bytes (no UTF-8 byte order mark, no encoding declaration
+  other than UTF-8) XML decoding is strict UTF-8, so `documentBytes` agrees with
+  `Parser.Encoding.utf8Pull documentText`; a leading UTF-8 byte order mark is
+  dropped under the same declaration condition;
+* fragments (element content, parsed inside a fixed wrapper element with only
+  `xml` in scope) carry no declaration, so their UTF-8 bytes and their text
+  agree with no side condition;
+* each generated PER of `Silmaril.Formats.Parser.Per` is the corresponding
+  decoder PER of `Silmaril.Formats.PER`. Invalid inputs are outside every
+  domain. The syntax PERs (same AST) are included in the normalized PERs, which
+  compare Clark-notation names, sorted attributes and merged text and ignore
+  comments and processing instructions; both have the same domain;
+* UTF-8 encoding and XML decoding are `PerObj` morphisms, inverse on baseline
+  text;
+* the UTF-16 byte order mark pull of the text relation accepts the UTF-16BE
+  spelling of every text document, which `documentBytes` rejects.
+
+`Codec.Examples` checks ISO-8859-1 and US-ASCII outside the baseline,
+document-versus-fragment inputs and syntax-versus-normalized pairs in the kernel.
 
 ## XML: what is implemented
 
