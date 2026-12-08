@@ -3153,6 +3153,19 @@ instance and an exact flat, method-free owner with no possible equality
 override. This is default equality, not a generic identity shortcut.
 Distinct instances and custom equality remain outside this profile.
 
+A named call with one to four positional actuals may also use checked live
+field reads. At least one actual is a plain attribute of a syntactic
+instance candidate; the others can be field reads, names, or scalar
+literals. Ordinary, Finite and Seeded save the live callee, then evaluate
+each actual once in source order before calling the ordinary binder. The
+reached receiver, not the hint or the current global class name, determines
+lookup. Own instance fields have the usual precedence over plain class
+fields. A possible descriptor slot, custom lookup, or unclassified owner
+refuses without reading through a shadow or invoking a getter. Direct
+class access, nested calls and effectful getters are outside this actual
+profile. A failed read prevents
+any further actual evaluation, frame entry, or call receipt.
+
 The seeded runner can publish a live instance returned by a checked
 straight-line factory. The factory must be a recorded publication with
 the existing integer factory operands. Its linked body tracks local class

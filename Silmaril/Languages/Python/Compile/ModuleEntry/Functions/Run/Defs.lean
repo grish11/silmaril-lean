@@ -256,6 +256,8 @@ inductive Instruction (scope : Scope) where
   | publishKeywordCollector (name : String) (function : TopFunction)
   | call (destination : Core.Module.Functions.Destination) (name : String) (operands : List Core.Module.Functions.Operand)
   | callLivePair (destination : Core.Module.Functions.Destination) (name left right : String)
+  | callLiveFields (destination : Core.Module.Functions.Destination) (name : String)
+      (actuals : List LinkedDescriptor.LiveActual)
   | callTupleIdentity (destination : Core.Module.Functions.Destination) (name : String) (test : TupleIdentity.Test)
   | callTupleFromListDisplay (destination : Core.Module.Functions.Destination) (contents : List Core.Module.Value)
       (outer : Option (String × List Argument))
@@ -833,6 +835,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .callLivePair target name _ left right _ _ :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.callLivePair (destination target) name left right :: instructions, blocks)
+  | .callLiveFields target name _ actuals :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.callLiveFields (destination target) name actuals :: instructions, blocks)
   | .callTupleIdentity target name _ test :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.callTupleIdentity (destination target) name test :: instructions, blocks)
@@ -2442,14 +2447,26 @@ def beginLinkedIndex {scope : Scope} (session : Session) (plan : LinkedIndex.Pla
   | .error failure heap => .finished (session.reached heap) (operandFailure failure)
   | .ok (saved, invocation) _ => start invocation (.indexResult saved)
 
-/-- Prepare a pair of named actuals without changing the ordinary binder.
-Resolve the callee first, then save each live argument in source order. -/
-def prepareLivePair (session : Session) (destination : Core.Module.Functions.Destination)
-    (name left right : String) : Except Core.Closure.Failure Invocation := do
+def evalLiveActual (session : Session) : LinkedDescriptor.LiveActual → Except Core.Closure.Failure Core.Closure.Value
+  | .value (.literal atom) => .ok (Core.Closure.Value.ofTupleElement atom)
+  | .value (.global name) => session.readLiveName name
+  | .value (.read (.local i)) | .value (.read (.owned i)) | .value (.read (.capture i)) => Fin.elim0 i
+  | .field name member => do
+    let receiver ← session.readLiveName name
+    LinkedDescriptor.readCallField session.heap receiver member
+
+/-- Save the reached callee, then save the reached actuals exactly once in
+source order. This profile has no effectful getter or nested call. A failed
+lookup or selection cannot reach the ordinary binder. -/
+def prepareLiveCall (session : Session) (destination : Core.Module.Functions.Destination)
+    (name : String) (actuals : List LinkedDescriptor.LiveActual) : Except Core.Closure.Failure Invocation := do
   let callee ← session.readLiveName name
-  let lhs ← session.readLiveName left
-  let rhs ← session.readLiveName right
-  return session.prepareCall destination (.literal callee) [.literal lhs, .literal rhs]
+  let values ← actuals.mapM (evalLiveActual session)
+  return session.prepareCall destination (.literal callee) (values.map .literal)
+
+def prepareLivePair (session : Session) (destination : Core.Module.Functions.Destination)
+    (name left right : String) : Except Core.Closure.Failure Invocation :=
+  prepareLiveCall session destination name [.value (.global left), .value (.global right)]
 
 def beginConstructMembership {scope : Scope} (session : Session) (plan : ProxyMembership.OwnTest scope)
     (rest : List (Instruction scope)) (start : Invocation → AssertionStage → State scope) : State scope :=
@@ -2660,6 +2677,10 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       ([], match prepareLivePair session destination name left right with
         | .ok invocation => .calling invocation rest
         | .error failure => .finished session (operandFailure failure))
+    | .callLiveFields destination name actuals =>
+      ([], match prepareLiveCall session destination name actuals with
+        | .ok invocation => .calling invocation rest
+        | .error failure => .finished session (operandFailure failure))
     | .callTupleIdentity destination name test =>
       ([], match prepareTupleIdentityCall session destination name test with
         | .ok invocation => .calling invocation rest
@@ -2767,6 +2788,10 @@ def advanceFinite {scope : Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
     ([], startFiniteChain (prepareItemMutation session (.storeAttribute source receiver field)) rest)
   | .ready session (.callLivePair destination name left right :: rest) =>
     ([], match prepareLivePair session destination name left right with
+      | .ok invocation => startFiniteChain invocation rest
+      | .error failure => .finished session (operandFailure failure))
+  | .ready session (.callLiveFields destination name actuals :: rest) =>
+    ([], match prepareLiveCall session destination name actuals with
       | .ok invocation => startFiniteChain invocation rest
       | .error failure => .finished session (operandFailure failure))
   | .ready session (.callClassCell site :: rest) =>

@@ -244,6 +244,23 @@ private def checkedRead (heap : Heap) (receiver : Value) (field : String) : Exce
     throw (Class.missingAttribute name field)
   | _ => throw .unsupportedClass
 
+/-- Positionals in a live field call evaluate to exact values, not to tuple
+components. The literal arm only records the checked source representation. -/
+inductive LiveActual where
+  | value (item : Core.Closure.GlobalTupleItem)
+  | field (receiver member : String)
+
+def LiveActual.isField : LiveActual → Bool
+  | .field .. => true
+  | .value _ => false
+
+/-- A live call operand uses the checked instance selector, which excludes
+unclassified suite slots before checking own fields. A possible descriptor
+is not a plain field, even with an own shadow. -/
+def readCallField (heap : Heap) (receiver : Value) (field : String) : Except Failure Value := do
+  unless Class.ownedScalarName field do throw .unsupportedClass
+  checkedRead heap receiver field
+
 /-- Use the ordinary integer comparison (including the checked bool cases)
 and the bare assertion boundary, not the assertion-helper invocation. -/
 def assertInt (value : Value) (expected : Int) : Except Failure Unit := do

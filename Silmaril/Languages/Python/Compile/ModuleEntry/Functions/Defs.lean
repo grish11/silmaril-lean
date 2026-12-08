@@ -1056,6 +1056,39 @@ def ModuleReceivers.liveNamePair? (receivers : ModuleReceivers) :
       some ⟨(left, right), rfl⟩ else none
   | _ => none
 
+inductive LiveActualTranslation (scope : Scope) : Source.Expr → LinkedDescriptor.LiveActual → Prop where
+  | value {source item} (checked : FlatTupleItem scope source item) :
+      LiveActualTranslation scope source (.value item)
+  | field (receiver member : Name) (reference : GlobalReference scope receiver) :
+      LiveActualTranslation scope (.attribute (.name receiver) member) (.field receiver member)
+
+inductive LiveActuals (scope : Scope) : List (Source.ArgumentKind × Source.Expr) →
+    List LinkedDescriptor.LiveActual → Prop where
+  | nil : LiveActuals scope [] []
+  | cons {source actual rest actuals} (head : LiveActualTranslation scope source actual)
+      (tail : LiveActuals scope rest actuals) :
+      LiveActuals scope ((.positional, source) :: rest) (actual :: actuals)
+
+def lowerLiveActual (scope : Scope) (receivers : ModuleReceivers) : (source : Source.Expr) →
+    Except Error {actual // LiveActualTranslation scope source actual}
+  | .attribute (.name receiver) member => do
+    unless receivers.classInstances.contains receiver && Core.Closure.Class.ownedScalarName member do
+      throw (.scalar .expressionProfile)
+    let some reference := globalReference? scope receiver | throw (.unresolvedGlobal receiver)
+    return ⟨.field receiver member, .field receiver member reference⟩
+  | source => do
+    let checked ← lowerFlatTupleItem scope source
+    return ⟨.value checked.val, .value checked.property⟩
+
+def lowerLiveActuals (scope : Scope) (receivers : ModuleReceivers) :
+    (sources : List (Source.ArgumentKind × Source.Expr)) → Except Error {actuals // LiveActuals scope sources actuals}
+  | [] => .ok ⟨[], .nil⟩
+  | (.positional, source) :: rest => do
+    let first ← lowerLiveActual scope receivers source
+    let tail ← lowerLiveActuals scope receivers rest
+    return ⟨first.val :: tail.val, .cons first.property tail.property⟩
+  | _ => .error .argumentProfile
+
 def ModuleReceivers.afterLoop {scope : Scope} (receivers : ModuleReceivers) (code : TupleFor.Code scope) : ModuleReceivers :=
   receivers.keep fun name => !TupleFor.mayWrite name code
 
@@ -2435,6 +2468,8 @@ inductive Action (scope : Scope) where
       (arguments : List (Operand scope))
   | callLivePair (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
       (left right : Name) (leftRef : GlobalReference scope left) (rightRef : GlobalReference scope right)
+  | callLiveFields (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
+      (actuals : List LinkedDescriptor.LiveActual)
   | callTupleIdentity (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
       (test : TupleIdentity.Test)
   | callTupleFromListDisplay (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
@@ -2798,6 +2833,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (site : CallSite statement target name [(.positional, .name left), (.positional, .name right)])
       (result : destination.placement = target) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.callLivePair destination name reference left right lhs rhs :: tail)
+  | callLiveFields {index statement rest target name arguments destination reference actuals tail}
+      (site : CallSite statement target name arguments) (result : destination.placement = target)
+      (operands : LiveActuals tree.scope arguments actuals) (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.callLiveFields destination name reference actuals :: tail)
   | callTupleIdentity {index statement rest target name arguments destination reference test tail}
       (site : CallSite statement target name arguments) (result : destination.placement = target)
       (operand : TupleIdentity.Argument tree.scope arguments test) (remaining : Translation tree index rest tail) :
@@ -3526,6 +3565,12 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let tail ← lowerPlan tree index rest receivers
         return ⟨.callLivePair destination.val name reference left right lhs rhs :: tail.val,
           .callLivePair (exact ▸ site) destination.property tail.property⟩
+      if 0 < arguments.length && arguments.length ≤ 4 then
+        if let .ok ⟨actuals, checked⟩ := lowerLiveActuals tree.scope receivers arguments then
+          if actuals.any LinkedDescriptor.LiveActual.isField then
+            let tail ← lowerPlan tree index rest receivers
+            return ⟨.callLiveFields destination.val name reference actuals :: tail.val,
+              .callLiveFields site destination.property checked tail.property⟩
       match lowerArguments tree.scope arguments with
       | .ok operands =>
         let after := match target, arguments with

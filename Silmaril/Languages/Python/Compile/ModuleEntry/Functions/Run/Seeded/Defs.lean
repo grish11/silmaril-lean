@@ -4360,6 +4360,28 @@ def observeTupleFor {scope : Scope} (space : Namespace) (context : CallContext)
     | some _ => .error .tupleForFuelExhausted
   (⟨completion, [], some reached.1.moduleGlobals⟩, reached.2)
 
+/-- Share reached binding and receipt rules between live-name and checked
+field calls. Preparation failures never reach the executor. -/
+def observeLiveCall (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (name : String) :
+    Except Core.Closure.Failure Core.Module.Functions.Invocation → Effect × Heap
+  | .error failure => (⟨.error (membershipFailure failure), [], none⟩, context.heap)
+  | .ok invocation =>
+    let (events, reached) := invocation.runPrefix context.table context.fuel
+    let (observed, heap) := match context.frameBuiltins with
+      | none => observeDirectCall space reached.state
+      | some object => observeDirectCallWith (capturedCallbackError space object) reached.state
+    finishGlobalWrites space <| match observed with
+    | .ok answer =>
+      -- A delivered binder error is terminal, but it did not enter a frame.
+      let effect := acceptObservation destination name answer heap
+      let entered := events.any fun | .enter _ => true | _ => false
+      let invoked := entered || answer.result.isOk || (match answer.result with
+        | .error (.raised (.assertionError _)) => true
+        | _ => false)
+      (if invoked then effect else { effect with calls := [] }, heap)
+    | .error error => (⟨.error error, [], none⟩, heap)
+
 def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruction : Instruction scope)
     (lists : ListHeap := .empty) : Effect × Heap :=
   match instruction with
@@ -4568,23 +4590,11 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .call destination name arguments =>
     finishGlobalWrites space (observeModuleFlatCallIn space context destination name arguments)
   | .callLivePair destination name left right =>
-    match prepareLivePair (moduleSession space context) destination name left right with
-    | .error failure => (⟨.error (membershipFailure failure), [], none⟩, context.heap)
-    | .ok invocation =>
-      let (events, reached) := invocation.runPrefix context.table context.fuel
-      let (observed, heap) := match context.frameBuiltins with
-        | none => observeDirectCall space reached.state
-        | some object => observeDirectCallWith (capturedCallbackError space object) reached.state
-      finishGlobalWrites space <| match observed with
-      | .ok answer =>
-        -- A delivered binder error is terminal, but it did not enter a frame.
-        let effect := acceptObservation destination name answer heap
-        let entered := events.any fun | .enter _ => true | _ => false
-        let invoked := entered || answer.result.isOk || (match answer.result with
-          | .error (.raised (.assertionError _)) => true
-          | _ => false)
-        (if invoked then effect else { effect with calls := [] }, heap)
-      | .error error => (⟨.error error, [], none⟩, heap)
+    observeLiveCall space context destination name
+      (prepareLivePair (moduleSession space context) destination name left right)
+  | .callLiveFields destination name actuals =>
+    observeLiveCall space context destination name
+      (prepareLiveCall (moduleSession space context) destination name actuals)
   | .callTupleIdentity destination name test =>
     finishGlobalWrites space (observeTupleIdentityCall space context destination name test context.frameBuiltins.isNone)
   | .callTupleFromListDisplay destination contents outer =>
