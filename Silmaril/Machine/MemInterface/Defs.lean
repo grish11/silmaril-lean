@@ -76,11 +76,12 @@ equality) are equal. -/
 theorem Hom.ext_of_eq {A B : Interface} {f g : A ⟶ B}
     (hcmd : f.cmdMap = g.cmdMap)
     (hrep  : ∀ c r, f.replyMap c r = g.replyMap c (hcmd ▸ r)) : f = g := by
-  match f, g, hcmd with
-  | ⟨_, _⟩, ⟨_, _⟩, rfl =>
-    congr 1
-    funext c r
-    exact hrep c r
+  obtain ⟨fcmd, frep⟩ := f
+  obtain ⟨gcmd, grep⟩ := g
+  subst hcmd
+  congr 1
+  funext c r
+  exact hrep c r
 
 end Interface
 

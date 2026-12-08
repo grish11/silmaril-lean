@@ -1,7 +1,6 @@
 module
 
 public import Mathlib.CategoryTheory.Category.Basic
-public import Mathlib.CategoryTheory.Limits.IsInitial
 
 /-!
 # Category of fence-kind types
