@@ -16,7 +16,10 @@ import Silmaril.Proofs.Formats.Compression.Lossless.Institution.Carrier
   and forward entailment translation.
 - **Total vs partial.** A total model satisfies a sentence exactly when its
   partial view does, and the view commutes with restriction.
-- **Guards.** A zero threshold denominator never gives a sentence. -/
+- **Guards.** A zero threshold denominator never gives a sentence.
+- **Partial semantics.** `PSat` needs every positive-weight entry encodable. The
+  domain-conditioned `PSatOnDomain` drops failures first. The two agree for
+  covering encoders and for total ones. -/
 
 @[expose] public section
 
@@ -104,5 +107,25 @@ theorem tsat_iff_psat {A : MSig} (T : TModel A) (φ : Sen A) : TSat T φ ↔ PSa
 /-- A zero threshold denominator never gives a sentence. -/
 theorem psat_q_zero {A : MSig} (M : PModel A) (P : Law A.Carrier) (p : Nat) : ¬ PSat M (P, p, 0) :=
   q_zero_not_below _ _ _ _
+
+/-- The `< 1` sentence: coverage, a positive weighted size, and a strictly smaller weighted length. -/
+theorem psat_compresses_iff {A : MSig} (M : PModel A) (P : Law A.Carrier) :
+    PSat M (compresses P) ↔
+      Covers M.enc P ∧ 0 < weightedSize A.size P ∧ weightedEncoded M.enc P < weightedSize A.size P :=
+  Proofs.Formats.Compression.Lossless.Institution.Carrier.psat_compresses_iff M P
+
+/-- The domain-conditioned law is always covered. -/
+theorem covers_domainLaw {A : MSig} (enc : A.Carrier → Option Bytes) (P : Law A.Carrier) :
+    Covers enc (domainLaw enc P) :=
+  Proofs.Formats.Compression.Lossless.Institution.Carrier.covers_domainLaw enc P
+
+/-- For a covering encoder, domain-conditioned satisfaction is ordinary satisfaction. -/
+theorem psatOnDomain_iff_of_covers {A : MSig} (M : PModel A) {P : Law A.Carrier} (cov : Covers M.enc P)
+    (p q : Nat) : PSatOnDomain M (P, p, q) ↔ PSat M (P, p, q) :=
+  Proofs.Formats.Compression.Lossless.Institution.Carrier.psatOnDomain_iff_of_covers M cov p q
+
+/-- For a total encoder, domain-conditioned satisfaction is total satisfaction. -/
+theorem psatOnDomain_total_iff {A : MSig} (T : TModel A) (φ : Sen A) : PSatOnDomain T.toPModel φ ↔ TSat T φ :=
+  Proofs.Formats.Compression.Lossless.Institution.Carrier.psatOnDomain_total_iff T φ
 
 end Silmaril.Formats.Compression.Lossless.CarrierInst

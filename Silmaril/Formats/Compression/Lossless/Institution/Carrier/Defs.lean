@@ -20,6 +20,15 @@ a measure**, and models are encoders. This differs from the named variant
 | reduct | pull the encoder back (restrict it), `enc ∘ f` |
 | satisfaction | the strict aggregate bound `AggregateBelow enc size P p q`: coverage on positive weights, `0 < q`, positive weighted size, and `q · Σ w|enc x| < p · Σ w size x` |
 
+**Partial semantics.** `PSat` requires the encoder to succeed on *every*
+positive-weight entry of `P`. A failure there makes the sentence false. Failures
+are not dropped. `PSatOnDomain` is the domain-conditioned alternative: it first
+restricts `P` to the entries the encoder succeeds on (`domainLaw`), then requires
+the bound, including a positive weighted size, on that restriction. The two
+agree for covering encoders and for total ones (`Thms`). This institution's
+models are bare encoders, which may be lossy. The lossless variant over
+size-preserving embeddings is `CarrierInst.Lawful`.
+
 The satisfaction condition is the weighted-map law (`Analysis.below_map_iff`)
 together with measure preservation. The bound is a ratio of expectations, not
 an expectation of pointwise ratios. -/
@@ -74,6 +83,18 @@ def TModel.toPModel {A : MSig} (T : TModel A) : PModel A := ⟨fun x => some (T.
 
 /-- Satisfaction: the strict aggregate bound. -/
 def PSat {A : MSig} (M : PModel A) (φ : Sen A) : Prop := AggregateBelow M.enc A.size φ.1 φ.2.1 φ.2.2
+
+/-- The `< 1` sentence: the law is compressed. -/
+abbrev compresses {A : MSig} (P : Law A.Carrier) : Sen A := (P, 1, 1)
+
+/-- The law restricted to the encoder's domain: entries it encodes. -/
+def domainLaw {A : MSig} (enc : A.Carrier → Option Bytes) (P : Law A.Carrier) : Law A.Carrier :=
+  P.filter fun e => (enc e.1).isSome
+
+/-- Domain-conditioned satisfaction: drop failed entries, then require the
+strict bound (with a positive weighted size) on what remains. -/
+def PSatOnDomain {A : MSig} (M : PModel A) (φ : Sen A) : Prop :=
+  AggregateBelow M.enc A.size (domainLaw M.enc φ.1) φ.2.1 φ.2.2
 
 /-- Satisfaction for total encoders. -/
 def TSat {A : MSig} (T : TModel A) (φ : Sen A) : Prop := PSat T.toPModel φ
