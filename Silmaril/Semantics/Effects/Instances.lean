@@ -90,6 +90,8 @@ Instances:
 namespace Silmaril.Effects.Instances
 
 open Silmaril.Elgot.Nondet (mem_bind_iff mem_pure_iff mem_pure mem_iter_iff fixpoint Runs)
+open Silmaril.Elgot (iter)
+open scoped Silmaril.Elgot.Nondet
 
 universe u
 
@@ -168,7 +170,7 @@ def optionNoneObserver : EffectObserver Option Prop where
   join_upper x f h := by
     cases x with
     | none => exact Or.inl rfl
-    | some a => exact Or.inr ⟨a, h⟩
+    | some a => exact Or.inr (le_iSup (fun a' => optionIsNone (f a')) a h)
   meet_lower x f h := by
     obtain ⟨rfl, _⟩ := h; rfl
 
@@ -183,7 +185,7 @@ def optionNoneReachableObserver : ReachableEffectObserver Option Prop where
   reachable_join_upper x f h := by
     cases x with
     | none => exact Or.inl rfl
-    | some a => exact Or.inr ⟨⟨a, rfl⟩, h⟩
+    | some a => exact Or.inr (le_iSup (fun a' : {a' // a' ∈ optionVals (some a)} => optionIsNone (f a'.1)) ⟨a, rfl⟩ h)
   reachable_meet_lower x f h := by
     -- h : x = none ∧ ∀ (a : {a // a ∈ optionVals x}), f a.1 = none
     obtain ⟨rfl, _⟩ := h; rfl
@@ -209,8 +211,12 @@ def exceptErrors {ε α : Type u} : Except ε α → Set ε
 theorem except_vals_bind_exact {ε α β : Type u} (x : Except ε α) (f : α → Except ε β) :
     exceptVals (x >>= f) = ⋃ a ∈ exceptVals x, exceptVals (f a) := by
   cases x with
-  | error e => simp [exceptVals, Except.bind]
-  | ok a => simp [exceptVals, Except.bind, Set.biUnion_singleton]
+  | error e =>
+    show (∅ : Set β) = ⋃ a ∈ (∅ : Set α), exceptVals (f a)
+    simp
+  | ok a =>
+    show exceptVals (f a) = ⋃ a' ∈ ({a} : Set α), exceptVals (f a')
+    simp [Set.biUnion_singleton]
 
 /-- `Except ε` as a `ValsObserver`. -/
 def exceptValsObserver (ε : Type u) : ValsObserver (Except ε) where
@@ -234,9 +240,11 @@ theorem except_errors_exact {ε α β : Type u} (x : Except ε α) (f : α → E
       exceptErrors x ∪ ⋃ a ∈ exceptVals x, exceptErrors (f a) := by
   cases x with
   | error e =>
-    simp [Except.bind, exceptErrors, exceptVals]
+    show ({e} : Set ε) = {e} ∪ ⋃ a ∈ (∅ : Set α), exceptErrors (f a)
+    simp
   | ok a =>
-    simp only [Except.bind, exceptErrors, exceptVals, Set.empty_union, Set.biUnion_singleton]
+    show exceptErrors (f a) = (∅ : Set ε) ∪ ⋃ a' ∈ ({a} : Set α), exceptErrors (f a')
+    simp [Set.biUnion_singleton]
 
 /-- `Except ε` has an error effect observer valued in `Set ε`.
 
@@ -272,7 +280,7 @@ def exceptReachableErrorsObserver (ε : Type u) : ReachableEffectObserver (Excep
       _ = exceptErrors (x >>= f) := (except_errors_exact x f).symm
 
 /-- The **"hit error" Prop effect**: `True` on `Except.error`, `False` on `Except.ok`. -/
-def exceptIsError : ∀ {ε α : Type u}, Except ε α → Prop
+def exceptIsError {ε α : Type u} : Except ε α → Prop
   | Except.error _ => True
   | Except.ok _ => False
 
@@ -281,8 +289,12 @@ def exceptIsError : ∀ {ε α : Type u}, Except ε α → Prop
 theorem except_isError_exact_OR {ε α β : Type u} (x : Except ε α) (f : α → Except ε β) :
     exceptIsError (x >>= f) ↔ exceptIsError x ∨ ∃ a ∈ exceptVals x, exceptIsError (f a) := by
   cases x with
-  | error e => simp [exceptIsError, exceptVals, Except.bind]
-  | ok a => simp [exceptIsError, exceptVals, Except.bind, Set.mem_singleton_iff]
+  | error e =>
+    show True ↔ True ∨ ∃ a ∈ (∅ : Set α), exceptIsError (f a)
+    simp
+  | ok a =>
+    show exceptIsError (f a) ↔ False ∨ ∃ a' ∈ ({a} : Set α), exceptIsError (f a')
+    simp [Set.mem_singleton_iff]
 
 /-- `Except ε` has a Prop-valued "hit error" effect observer (unrestricted). -/
 def exceptIsErrorObserver (ε : Type u) : EffectObserver (Except ε) Prop where
@@ -291,7 +303,7 @@ def exceptIsErrorObserver (ε : Type u) : EffectObserver (Except ε) Prop where
     rw [except_isError_exact_OR] at h
     rcases h with h | ⟨a, _, ha⟩
     · exact Or.inl h
-    · exact Or.inr ⟨a, ha⟩
+    · exact Or.inr (le_iSup (fun a' => exceptIsError (f a')) a ha)
   meet_lower x f h := by
     obtain ⟨hx, _⟩ := h
     rw [except_isError_exact_OR]
@@ -310,7 +322,7 @@ def exceptIsErrorReachableObserver (ε : Type u) : ReachableEffectObserver (Exce
     rw [except_isError_exact_OR] at h
     rcases h with h | ⟨a, ha, hfa⟩
     · exact Or.inl h
-    · exact Or.inr ⟨⟨a, ha⟩, hfa⟩
+    · exact Or.inr (le_iSup (fun a' : {a' // a' ∈ exceptVals x} => exceptIsError (f a'.1)) ⟨a, ha⟩ hfa)
   reachable_meet_lower x f h := by
     obtain ⟨hx, _⟩ := h
     rw [except_isError_exact_OR]
@@ -334,7 +346,8 @@ def nsetValsObserver : ValsObserver NSet where
   vals s := (s : Set _)
   union_upper s f b hb := by
     rwa [NSet.coe_bind]
-  inter_lower_nonempty s f ⟨a, ha⟩ b hb := by
+  inter_lower_nonempty s f hne b hb := by
+    obtain ⟨a, ha⟩ := hne
     rw [NSet.coe_bind]
     exact ⟨a, ha, (Set.mem_iInter₂.mp hb) a ha⟩
 
@@ -384,11 +397,8 @@ This is `setMNonemptyObserver` applied to the result of iteration. -/
 theorem setM_iter_nonempty_iff {A B : Type u} (f : A → _root_.SetM (B ⊕ A)) (a : A) :
     (Silmaril.Effects.Examples.setMNonemptyObserver.eff (iter f a) : Prop) ↔
     ∃ b, Runs f a b := by
-  simp only [Silmaril.Effects.Examples.setMNonemptyObserver, EffectObserver.eff,
-             JoinUpperObserver.eff, EffectMap.eff, Set.Nonempty]
-  constructor
-  · exact fun ⟨b, hb⟩ => ⟨b, mem_iter_iff f a b |>.mp hb⟩
-  · exact fun ⟨b, hb⟩ => ⟨b, mem_iter_iff f a b |>.mpr hb⟩
+  show (iter f a).run.Nonempty ↔ ∃ b, Runs f a b
+  exact Iff.rfl
 
 /-- The fixpoint equation for `SetM` iteration (from `LawfulElgotMonad.fixpoint`):
   `iter f a = f a >>= Sum.elim pure (iter f)`
