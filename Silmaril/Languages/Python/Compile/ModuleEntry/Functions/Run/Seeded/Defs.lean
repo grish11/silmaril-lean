@@ -1929,17 +1929,31 @@ Other argument sites and the protected-suite unpack route are unchanged. -/
 def observeClosurePairArgument? (space : Namespace) (context : CallContext) (source : Argument) :
     Option (Except ModuleFailure Value × List CallEvent × Heap) := do
   let .call name [.literal (.int input)] := source | none
-  unless context.frameBuiltins.isNone do none
-  let some (.function closure) := (applyGlobalWrites space context.heap).lookupGlobal name | none
+  let live := applyGlobalWrites space context.heap
+  let .ok (.function closure) := readTupleCallName live context name | none
   unless closure ∈ context.published ∧ closure.closureTuple.isNone do none
   let .ok definition := Core.Closure.Dispatch.resolve context.table closure.code | none
   unless definition.parameters.slots.length == 1 do none
   let some _ := ClosurePair.check definition.body (fun _ => false) | none
-  let state := ordinaryCall space context closure [.literal (.int input)]
-  return argumentObservation name (match state with
-    | .finished _ (.ok (.functionTuple _ [_])) => observeDirectCall space state
-    | .finished heap (.ok _) => (.ok ⟨.error .unsupported, none⟩, heap)
-    | _ => observeDirectCall space state)
+  match context.frameBuiltins with
+  | none =>
+    let state := ordinaryCall space context closure [.literal (.int input)]
+    return argumentObservation name (match state with
+      | .finished _ (.ok (.functionTuple _ [_])) => observeDirectCall space state
+      | .finished heap (.ok _) => (.ok ⟨.error .unsupported, none⟩, heap)
+      | _ => observeDirectCall space state)
+  | some owner =>
+    unless ClosurePair.capturedBody definition.body do none
+    let invocation := (moduleSession live context).prepareCall .discard (.literal (.function closure))
+      [.literal (.int input)]
+    let (events, reached) := invocation.runPrefix context.table context.fuel
+    let observed := match reached.state with
+      | .finished _ (.ok (.functionTuple _ [_])) =>
+        observeDirectCallWith (capturedCallbackError live owner) reached.state
+      | .finished heap (.ok _) => (.error .unsupported, heap)
+      | _ => observeDirectCallWith (capturedCallbackError live owner) reached.state
+    let (result, calls, heap) := argumentObservation name observed
+    return (result, if events.any (fun | .enter _ => true | _ => false) then calls else [], heap)
 
 def observeTopLevelUnpack (space : Namespace) (context : CallContext) (plan : SequenceUnpack Argument) :
     Effect × Heap :=

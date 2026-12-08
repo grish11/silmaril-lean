@@ -3237,6 +3237,18 @@ returned class against the reached heap before publishing it. Later calls
 use the ordinary class constructor and initializer continuation. A failed
 factory or constructor preserves the previous destination and reached heap.
 
+At a top-level unpack, a one-integer call can enter a recorded factory
+that constructs and returns two distinct closure locals. With captured
+builtins, the live callee and the body's admitted reads use the captured
+provider and reached writes. The captured body permits straight-line
+local/global stores and assertions with plain operands, but no further
+calls or namespace mutation. Ordinary entry, closure allocation, shared
+cells and ordered unpack still belong to the executor. A failed body
+retains earlier writes; a failed unpack retains the returned pair's effects
+but does not bind targets. There is no new route for protected sites or
+arbitrary tuple-returning callbacks, and a later missing captured callee
+stops before evaluation of the returned function actual.
+
 The stock `isinstance` path for a linked instance uses the live instance
 and class witnesses. It follows earlier linked base identities to the end
 of the chain and tests class identity, including the runtime class itself.
