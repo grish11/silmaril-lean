@@ -207,15 +207,15 @@ Declared limits (binary direction):
 | `stack-switching/symmetric_switch.wat` | roundtrip | the elem declare segment is not preserved but regenerated from ref.func uses in code order (undocumented): the input's declare func $ping $pong recompiles as declare func $pong $ping |
 | `stack-switching/symmetric_switch.wat` | faithful | the elem declare segment is regenerated in ref.func use order, as for roundtrip |
 
-Source direction (223 accepted cases of tests/wax-full/cases):
+Source direction (230 accepted cases of tests/wax-full/cases):
 
 | check | outcomes over the accepted source cases |
 |---|---|
-| roundtrip | bytes: 207, differs: 16 |
-| faithful | bytes: 213, differs: 10 |
-| names | lost 1 of 13: 1, lost 1 of 2: 1, lost 1 of 3: 2, lost 1 of 5: 1, lost 1 of 6: 1, lost 5 of 12: 1, lost 5 of 7: 1, lost 6 of 29: 1, ok: 214 |
-| custom | ok: 223 |
-| fixpoint | differs: 4, ok: 219 |
+| roundtrip | bytes: 214, differs: 16 |
+| faithful | bytes: 220, differs: 10 |
+| names | lost 1 of 13: 1, lost 1 of 2: 1, lost 1 of 3: 2, lost 1 of 5: 1, lost 1 of 6: 1, lost 5 of 12: 1, lost 5 of 7: 1, lost 6 of 29: 1, ok: 221 |
+| custom | ok: 230 |
+| fixpoint | differs: 4, ok: 226 |
 
 Declared limits (source direction, sources.toml):
 
@@ -2072,8 +2072,11 @@ Task.lowerBT t e` proves that production `Lower.lowerModule` returns exactly `bt
 every module `SameUpToLoc` the decompiled AST `bAst t e`.
 
 The bound `hd` is shared by both production dispatchers. It gives elaboration's
-`e.depth ≤ 99999` and lowering's `e.depth + 2 ≤ Lower.dispatchFuel`. The bound is real: both
-dispatchers stop at fuel `100000`.
+`e.depth ≤ 99999` and lowering's `e.depth + 2 ≤ Lower.dispatchFuel`. Elaboration's half is real:
+`Elab.elabAt` stops at fuel `100000`. Lowering's half is no longer needed. `lowerAt` falls back to
+an input-derived budget when its fuel runs out, and `Lower.Total.lowerAt_lanesWith` says
+`lowerAt (lanesWith L) n i = lowerWith (lanesWith L) i` at every fuel `n`. A lowering lemma at
+fuel `e.depth + 2` therefore holds for `lowerWith` with no bound.
 
 The proof composes:
 
