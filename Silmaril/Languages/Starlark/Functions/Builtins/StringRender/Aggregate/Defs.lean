@@ -108,14 +108,16 @@ def renderTask (heap : Heap) (kind : StringRender) (task : RenderTask) (rest : L
 
 /-- Pure depth-first planning. The output fragments are accumulated in reverse;
 quoted leaves keep their input bytes until final size preflight. -/
-def scanAggregate (heap : Heap) (kind : StringRender) :
+def scanRenderTasks (step : RenderTask → List RenderTask → Except Error (List RenderTask × Option FormatPiece)) :
     Nat → List RenderTask → List FormatPiece → Except Error (List FormatPiece)
   | _, [], reversed => .ok reversed.reverse
   | 0, _ :: _, _ => .error .renderWorkLimit
   | fuel + 1, task :: rest, reversed =>
-    match renderTask heap kind task rest with
+    match step task rest with
     | .error error => .error error
-    | .ok (tasks, piece) => scanAggregate heap kind fuel tasks (piece.toList ++ reversed)
+    | .ok (tasks, piece) => scanRenderTasks step fuel tasks (piece.toList ++ reversed)
+
+def scanAggregate (heap : Heap) (kind : StringRender) := scanRenderTasks (renderTask heap kind)
 
 /-- Charge quoted input bytes on each occurrence, before decoding or measuring
 any quote. Repeated large strings cannot force unbounded quote preflight work. -/

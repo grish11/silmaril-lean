@@ -68,6 +68,8 @@ structure Declaration where
   body : Body
   /-- The defining `def` name, independent of the spelling of the callee expression. -/
   sourceName : Option String := none
+  /-- This declaration came from source `lambda` syntax, not an unnamed IR declaration. -/
+  lambdaSource : Bool := false
 
 /-- Give reached duplicate and missing-parameter faults the declaration's name.
 Generic binders, unnamed declarations and other errors keep their tags. -/
