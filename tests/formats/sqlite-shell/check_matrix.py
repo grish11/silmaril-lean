@@ -3,6 +3,7 @@ import argparse
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 
@@ -22,7 +23,8 @@ class Rows:
 @dataclass
 class Error:
     sqlite: str
-    lean: str
+    profile_error: str = ""
+    prefix: str = "Error"
 
 
 @dataclass
@@ -46,7 +48,10 @@ TYPED = Rows(["id", "r", "t", "b"], [
     [2, None, "", b""],
     [3, -2.5, "NULL", None],
 ])
+EDITED = Rows(TYPED.columns, [TYPED.values[0], [2, 1.0, "", b"\xa0"]])
 INDEXED = "SELECT id, amount FROM sample INDEXED BY by_amount WHERE amount=7 ORDER BY id;"
+FRESH = "SELECT * FROM fresh;"
+FRESH_ROWS = Rows(["i", "r", "t", "b", "n"], [[BIG, 0.125, "MiXeD", b"\xff\x00", None]])
 
 CASES = [
     Case("statement-abort", [
@@ -91,6 +96,9 @@ CASES = [
         ("ROLLBACK TO b;", None),  # b is still live
         ("RELEASE b;", None),
         ("RELEASE a;", None),  # outermost release commits
+        ("BEGIN;", None),
+        ("DROP TABLE sample;", None),
+        ("ROLLBACK;", None),
         (SCAN, sample([1, 5])),
     ], (SCAN, sample([1, 5]))),
 
@@ -100,11 +108,29 @@ CASES = [
         ("INSERT INTO items VALUES (2, NULL, '', X'');", 1),
         ("INSERT INTO items VALUES (3, -2.5, 'NULL', NULL);", 1),
         (ITEMS, TYPED),
-        ("BEGIN;", None),
-        ("DROP TABLE items;", None),
-        ("ROLLBACK;", None),
-        (ITEMS, TYPED),
-    ], (ITEMS, TYPED), sample=False),
+        ("UPDATE items SET b=x'a0' WHERE rowid=2;", 1),
+        ("UPDATE items SET r=1 WHERE id=2;", 1),
+        ("SELECT b,r FROM items WHERE id=2;", Rows(["b", "r"], [[b"\xa0", 1.0]])),
+        ("DELETE FROM items WHERE id=3;", 1),
+        ("CREATE TABLE fresh(i INTEGER PRIMARY KEY);", None),
+        ("INSERT INTO fresh VALUES (2);", 1),
+        ("DROP TABLE fresh;", None),
+        ("CREATE TABLE fresh(newcol TEXT);", None),
+        (FRESH, Rows(["newcol"], [])),
+        (ITEMS, EDITED),
+    ], (ITEMS, EDITED), sample=False),
+
+    Case("fresh-table", [
+        (FRESH, Error("no such table: fresh", prefix="Parse error")),
+        ("CREATE TABLE fresh(i INTEGER PRIMARY KEY, r REAL, t TEXT NOT NULL, "
+         "b BLOB, n INTEGER) STRICT;", None),
+        (f"INSERT INTO fresh VALUES ({BIG}, 0.125, 'MiXeD', X'FF00', NULL);", 1),
+        ("UPDATE fresh SET t=NULL WHERE i=7;", 0),
+        (f"UPDATE fresh SET t=NULL WHERE i={BIG};", Error("NOT NULL constraint failed: fresh.t")),
+        (f"INSERT INTO fresh(t,i) VALUES ('partial',7),('conflict',{BIG});",
+         Error("UNIQUE constraint failed: fresh.i")),
+        (FRESH, FRESH_ROWS),
+    ], (FRESH, FRESH_ROWS), sample=False),
 
     Case("secondary-index", [
         ("CREATE INDEX by_amount ON sample(amount);", None),
@@ -131,7 +157,7 @@ def quote(value):
 
 
 def sqlite_rows(rows):
-    return ["%s\n" % ",".join(map(quote, row)) for row in [rows.columns, *rows.values]]
+    return [",".join(map(quote, row)) + "\n" for row in [rows.columns, *rows.values]]
 
 
 def oracle_script(native, db, case):
@@ -142,7 +168,7 @@ def oracle_script(native, db, case):
     for statement, expected in case.steps:
         sql.append(statement)
         if isinstance(expected, Error):
-            stderr.append(f"Error near line {len(sql)}: {expected.sqlite}\n")
+            stderr.append(f"{expected.prefix} near line {len(sql)}: {expected.sqlite}\n")
         elif isinstance(expected, Rows):
             stdout.extend(sqlite_rows(expected))
         elif expected is not None:
@@ -172,39 +198,50 @@ def check_reader(native, db, case):
     assert db.read_bytes() == before, case.name
 
 
-def file_session(db, steps):
-    result = check.run(check.SHELL, "session", db,
-                       stdin="".join(sql + "\n" for sql, _ in steps))
+def session(db, steps, cwd):
+    memory = db == ":memory:"
+    result = subprocess.run([check.SHELL, "session", db], cwd=cwd,
+                            input="".join(sql + "\n" for sql, _ in steps),
+                            encoding="utf-8", capture_output=True, timeout=20)
+    if memory:
+        assert not list(cwd.iterdir()), "memory session left files behind"
     errors = any(isinstance(obs, Error) for _, obs in steps)
     assert result.returncode == int(errors), result
     assert result.stderr == ("sqlite_lean: session completed with errors\n" if errors else ""), result
     lines = result.stdout.splitlines()
     assert len(lines) == len(steps), result
     for line, (sql, obs) in zip(lines, steps):
+        event = json.loads(line)
         if isinstance(obs, Rows):
-            kind, detail = "rows", {"columns": obs.columns, "rows": obs.values}
+            rows = [[{"blob": v.hex().upper()} if isinstance(v, bytes) else v
+                     for v in row] for row in obs.values]
+            kind, detail = "rows", {"columns": obs.columns, "rows": rows}
         elif isinstance(obs, Error):
-            kind, detail = "error", "Silmaril.Formats.Sqlite.WriteProfile.Error." + obs.lean
+            kind = "error"
+            detail = (obs.sqlite if memory else
+                      "Silmaril.Formats.Sqlite.WriteProfile.Error." + obs.profile_error)
         elif obs is None:
-            kind, detail = "ok", "transaction"
+            kind, detail = "ok", "schema" if memory else "transaction"
         else:
             kind, detail = "changed", str(obs)
         expected = {"kind": kind, "detail": detail, "sql": sql}
         # Python equality alone would accept True and 1.0 for an integer 1.
-        assert json.dumps(json.loads(line), sort_keys=True) == json.dumps(expected, sort_keys=True), (
+        assert json.dumps(event, sort_keys=True) == json.dumps(expected, sort_keys=True), (
             sql, line, expected)
 
 
 FILE_CASES = {"statement-abort", "rollback-and-eof"}
+MEMORY_CASES = {"typed-ddl", "fresh-table"}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shell", type=Path, default=check.SHELL)
-    parser.add_argument("--profile", choices=["reader", "file"], default="reader")
+    parser.add_argument("--profile", choices=["reader", "file", "memory"], default="reader")
     args = parser.parse_args()
     if not __debug__:
         parser.error("run without -O to enable the assertions")
+    assert FILE_CASES | MEMORY_CASES <= {case.name for case in CASES}
     check.SHELL = args.shell.resolve(strict=True)
     with tempfile.TemporaryDirectory() as temp:
         directory = Path(temp)
@@ -212,6 +249,8 @@ def main():
         version = check.successful(native(":memory:", "SELECT sqlite_version(), sqlite_source_id();"))
         assert version == f"3.54.1|{SOURCE_ID}\n", version
         print(f"Oracle {version.strip()}\nLean {check.SHELL} ({args.profile})")
+        work = directory / "lean"
+        work.mkdir()
         for case in CASES:
             db = directory / f"oracle-{case.name}.db"
             oracle_script(native, db, case)
@@ -221,12 +260,19 @@ def main():
                 check_reader(native, db, case)
                 print(f"PASS reader {case.name} committed rows and rowid lookup")
             if args.profile == "file" and case.name in FILE_CASES:
-                lean_db = directory / f"lean-{case.name}.db"
-                file_session(lean_db, case.steps)
+                lean_db = work / f"{case.name}.db"
+                session(lean_db, case.steps, work)
+                before = lean_db.read_bytes()
                 oracle_reopen(native, lean_db, case)
                 check_reader(native, lean_db, case)
-                file_session(lean_db, [case.reopen])
+                session(lean_db, [case.reopen], work)
+                assert lean_db.read_bytes() == before, case.name
                 print(f"PASS file {case.name} script and reopen")
+            elif args.profile == "memory" and case.name in MEMORY_CASES:
+                oracle_script(native, ":memory:", case)
+                # typed-ddl leaves a table named fresh. The next process must not see it.
+                session(":memory:", case.steps, work)
+                print(f"PASS memory {case.name} script")
             else:
                 print(f"GAP {args.profile} session {case.name}")
 
