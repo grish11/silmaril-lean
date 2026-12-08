@@ -2,9 +2,9 @@ module
 
 public import Silmaril.Semantics.Effects.Reachability
 public import Silmaril.Prelude.NSet.Defs
-import Silmaril.Semantics.Effects.Examples
-import Silmaril.Semantics.ElgotMonads.Thms
-import Silmaril.Prelude.ChoiceMonad.Concrete.Thms
+public import Silmaril.Semantics.Effects.Examples
+public import Silmaril.Semantics.ElgotMonads.Thms
+public import Silmaril.Prelude.ChoiceMonad.Concrete.Thms
 
 /-!
 # Concrete Observer Instances
@@ -211,12 +211,8 @@ def exceptErrors {ε α : Type u} : Except ε α → Set ε
 theorem except_vals_bind_exact {ε α β : Type u} (x : Except ε α) (f : α → Except ε β) :
     exceptVals (x >>= f) = ⋃ a ∈ exceptVals x, exceptVals (f a) := by
   cases x with
-  | error e =>
-    show (∅ : Set β) = ⋃ a ∈ (∅ : Set α), exceptVals (f a)
-    simp
-  | ok a =>
-    show exceptVals (f a) = ⋃ a' ∈ ({a} : Set α), exceptVals (f a')
-    simp [Set.biUnion_singleton]
+  | error e => simp [Bind.bind, Except.bind, exceptVals]
+  | ok a => simp [Bind.bind, Except.bind, exceptVals, Set.biUnion_singleton]
 
 /-- `Except ε` as a `ValsObserver`. -/
 def exceptValsObserver (ε : Type u) : ValsObserver (Except ε) where
@@ -239,12 +235,9 @@ theorem except_errors_exact {ε α β : Type u} (x : Except ε α) (f : α → E
     exceptErrors (x >>= f) =
       exceptErrors x ∪ ⋃ a ∈ exceptVals x, exceptErrors (f a) := by
   cases x with
-  | error e =>
-    show ({e} : Set ε) = {e} ∪ ⋃ a ∈ (∅ : Set α), exceptErrors (f a)
-    simp
-  | ok a =>
-    show exceptErrors (f a) = (∅ : Set ε) ∪ ⋃ a' ∈ ({a} : Set α), exceptErrors (f a')
-    simp [Set.biUnion_singleton]
+  | error e => simp [Bind.bind, Except.bind, exceptErrors, exceptVals]
+  | ok a => simp only [Bind.bind, Except.bind, exceptErrors, exceptVals,
+               Set.empty_union, Set.biUnion_singleton]
 
 /-- `Except ε` has an error effect observer valued in `Set ε`.
 
@@ -259,11 +252,9 @@ def exceptErrorsObserver (ε : Type u) : EffectObserver (Except ε) (Set ε) whe
           apply Set.union_subset_union_right
           apply Set.biUnion_subset_iUnion
   meet_lower x f := by
-    calc exceptErrors x ∩ ⋂ a, exceptErrors (f a)
-        ⊆ exceptErrors x := Set.inter_subset_left
-      _ ⊆ exceptErrors x ∪ ⋃ a ∈ exceptVals x, exceptErrors (f a) :=
-          Set.subset_union_left
-      _ = exceptErrors (x >>= f) := (except_errors_exact x f).symm
+    apply le_trans inf_le_left
+    rw [← except_errors_exact x f]
+    exact Set.subset_union_left
 
 /-- `Except ε` has a reachable effect observer with the exact error bound.
 The reachable join-upper is tighter: it ranges over `vals x` only. -/
@@ -271,13 +262,17 @@ def exceptReachableErrorsObserver (ε : Type u) : ReachableEffectObserver (Excep
   eff := exceptErrors
   vals := exceptVals
   reachable_join_upper x f := by
-    rw [except_errors_exact x f]
+    intro e he
+    rw [except_errors_exact x f] at he
+    rcases he with h | ⟨a, ha, he⟩
+    · exact Or.inl h
+    · right
+      simp only [Set.iSup_eq_iUnion, Set.mem_iUnion]
+      exact ⟨⟨a, ha⟩, he⟩
   reachable_meet_lower x f := by
-    calc exceptErrors x ∩ ⋂ a ∈ exceptVals x, exceptErrors (f a)
-        ⊆ exceptErrors x := Set.inter_subset_left
-      _ ⊆ exceptErrors x ∪ ⋃ a ∈ exceptVals x, exceptErrors (f a) :=
-          Set.subset_union_left
-      _ = exceptErrors (x >>= f) := (except_errors_exact x f).symm
+    apply le_trans inf_le_left
+    rw [← except_errors_exact x f]
+    exact Set.subset_union_left
 
 /-- The **"hit error" Prop effect**: `True` on `Except.error`, `False` on `Except.ok`. -/
 def exceptIsError {ε α : Type u} : Except ε α → Prop
@@ -289,12 +284,8 @@ def exceptIsError {ε α : Type u} : Except ε α → Prop
 theorem except_isError_exact_OR {ε α β : Type u} (x : Except ε α) (f : α → Except ε β) :
     exceptIsError (x >>= f) ↔ exceptIsError x ∨ ∃ a ∈ exceptVals x, exceptIsError (f a) := by
   cases x with
-  | error e =>
-    show True ↔ True ∨ ∃ a ∈ (∅ : Set α), exceptIsError (f a)
-    simp
-  | ok a =>
-    show exceptIsError (f a) ↔ False ∨ ∃ a' ∈ ({a} : Set α), exceptIsError (f a')
-    simp [Set.mem_singleton_iff]
+  | error e => simp [Bind.bind, Except.bind, exceptIsError, exceptVals]
+  | ok a => simp [Bind.bind, Except.bind, exceptIsError, exceptVals, Set.mem_singleton_iff]
 
 /-- `Except ε` has a Prop-valued "hit error" effect observer (unrestricted). -/
 def exceptIsErrorObserver (ε : Type u) : EffectObserver (Except ε) Prop where
