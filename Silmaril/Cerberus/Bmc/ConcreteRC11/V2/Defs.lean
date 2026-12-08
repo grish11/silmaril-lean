@@ -10,65 +10,58 @@ This file defines the bridge between the **shared generic Sail V2 memory
 interface** (`Silmaril.Machine.MemInterface.V2`) and the **Cerberus BMC
 concrete RC11 candidate classification** (`Silmaril.Cerberus.Bmc.ConcreteRC11`).
 
-## What this is
+## `SuccessReply`: abort-free completion witness
 
-An `OrdinaryCompletion cfg` packages:
+`SuccessReply cfg cmd` is the success-only projection of `V2.Reply`:
 
-1. **A completed Sail V2 command** (`cmd : Cmd cfg`).
+| `Cmd`                   | `SuccessReply`    | `V2.Reply` (reference)               |
+|-------------------------|-------------------|--------------------------------------|
+| `read n nt _`           | `ReadResult n nt` | `Except cfg.abort (ReadResult n nt)` |
+| `write _ _ _ _ _`       | `Unit`            | `Except cfg.abort Unit`              |
+| `barrier _`             | `Unit`            | `Unit`                               |
 
-2. **Witnessed successful reply** (`successReply : SuccessReply cfg cmd`).
-   `SuccessReply` is the *success-only* projection of `V2.Reply`: it holds a
-   `ReadResult n nt` for reads and `Unit` for writes and barriers.  The abort
-   alternative of `Except abort` is not representable here, so it is
-   structurally impossible to construct an `OrdinaryCompletion` for an aborted
-   read or write.
+The abort alternative of `Except abort` is not representable in `SuccessReply`,
+so it structurally witnesses a non-aborting completion.
 
-3. **Caller-supplied ordinariness flag** (`isOrdinary : Bool`).  Nothing in
-   this type checks whether `cmd`'s access descriptor is an atomic-half marker
-   (e.g. the x86 `atomicReadAcc` / `atomicWriteAcc` constructors).  The caller
-   must inspect the access descriptor and set `isOrdinary` accordingly.  A
-   caller that sets `isOrdinary := true` on an atomic-half access is incorrect;
-   this structure cannot detect that mistake.  The flag is explicit so that
-   downstream code can condition on it and so it cannot be silently discarded.
+## `OrdinaryCompletion`: gated single-event bridge
 
-4. **Externally supplied C memory-order annotation** (`order : Order`) for the
-   read or write, and an **explicit fence-kind-to-order projection**
-   (`fenceProj : cfg.barrier → Order`) for barriers.
+`OrdinaryCompletion cfg isOrdinary` is parameterized by a caller-supplied
+access classifier `isOrdinary : Cmd cfg → Bool`.  It stores:
+
+- `cmd : Cmd cfg` — the completed command
+- `successReply : SuccessReply cfg cmd` — non-abort reply witness
+- `hOrdinary : isOrdinary cmd = true` — proof that the command passes the classifier
+- `order : Order` — externally supplied C memory-order for reads/writes
+- `fenceProj : cfg.barrier → Order` — externally supplied fence-kind projection
+
+Because `hOrdinary` must be supplied at construction time, an
+`OrdinaryCompletion cfg isOrdinary` for a command `cmd` with
+`isOrdinary cmd = false` is **impossible to construct**.  The smart
+constructor `OrdinaryCompletion.mk?` checks the predicate and
+produces `none` for non-ordinary commands.
 
 `OrdinaryCompletion.form` maps the command to a `ConcreteRC11.Form`:
 
-| V2 command              | Form                   |
-|-------------------------|------------------------|
-| `Cmd.read _ _ _`        | `Form.load order`      |
-| `Cmd.write _ _ _ _ _`   | `Form.store order`     |
-| `Cmd.barrier k`         | `Form.fence (fenceProj k)` |
-
-`form` is a total function defined for all completions.  Its result is
-meaningful as an *ordinary* Cerberus event only when `isOrdinary = true`;
-see `OrdinaryCompletion.form_ok`.
+| `Cmd`                   | `Form`                     |
+|-------------------------|----------------------------|
+| `read _ _ _`            | `Form.load oc.order`       |
+| `write _ _ _ _ _`       | `Form.store oc.order`      |
+| `barrier k`             | `Form.fence (oc.fenceProj k)` |
 
 ## What this is not
 
-* **No x86-TSO = RC11 claim.**  The x86 instance fields (`X86AccessDescriptor`,
-  `x86Config`) are not mentioned here; callers supply the order annotation.
+* **No x86-TSO = RC11 claim.**  No x86 instance is referenced here.
 * **No arbitrary x86 AccessType-to-C-Order defaults.**  `fenceProj` is an
   explicit, caller-supplied parameter.
-* **No silent decoding of atomic-half RMW as ordinary.**  `V2.Cmd` has no
-  locked-RMW constructor, but reads and writes can carry atomic-half access
-  descriptors in their `MemRequest.accessKind` field.  `isOrdinary` is the
-  explicit guard; callers must check the access descriptor.
+* **No silent decoding of atomic-half RMW as ordinary.**  The `isOrdinary`
+  parameter is what gates this; callers that need to exclude atomic-half
+  accesses (e.g. x86 `atomicReadAcc`, `atomicWriteAcc`) encode that in their
+  supplied predicate.
 * **No po, rf, co claims.**  Candidate structure — raw program order, reads-from,
   coherence order, matching / range / address / guards — is supplied by the
-  `Candidate` unchanged; this bridge only classifies the `Form` of a single event.
-* **No overlap with the SC/TSO model bridge or dialect.**  Those live under
-  `Machine`; this module is a Cerberus-side leaf.
-
-## Fence-kind renaming compatibility
-
-`compFenceProj` composes a `FenceKindCat.Hom` renaming with a target projection.
-`Thms.lean` proves that the barrier form under the composed projection equals the
-barrier form under the target projection applied to the renamed barrier, so callers
-can use `Fence.fenceFunctor` morphisms without reproving form equality.
+  `Candidate` unchanged; this bridge classifies the `Form` of a single event.
+  It does not derive or imply candidate consistency.
+* **No overlap with the SC/TSO model bridge or dialect.**
 -/
 
 @[expose] public section
@@ -82,101 +75,65 @@ open Machine.MemInterface.FenceKind (FenceKindCat)
 
 /-- The success-only reply for a completed V2 command.
 
-This is the *success branch* of `V2.Reply`: the abort alternative is not
-representable here.  The type witnesses that the command actually returned data
-rather than aborting:
-
-| command                 | `SuccessReply`          | V2.Reply (for reference)              |
-|-------------------------|-------------------------|---------------------------------------|
-| `read n nt _`           | `ReadResult n nt`       | `Except cfg.abort (ReadResult n nt)`  |
-| `write _ _ _ _ _`       | `Unit`                  | `Except cfg.abort Unit`               |
-| `barrier _`             | `Unit`                  | `Unit`                                |
-
-Callers construct a `SuccessReply` by taking the `Except.ok` branch of
-a `V2.Reply` for reads/writes, or trivially for barriers. -/
+The abort alternative of `Except abort` is not representable here, so a
+`SuccessReply` structurally witnesses a non-aborting completion. -/
 def SuccessReply (cfg : Config) : Cmd cfg → Type
   | .read  n nt _      => ReadResult n nt
   | .write _ _ _ _ _   => Unit
   | .barrier _         => Unit
 
-/-! ## Ordinary V2 completion -/
+/-! ## Parameterized ordinary completion -/
 
-/-- A successfully completed V2 command with a caller-supplied ordinariness
-annotation and C memory-order annotation.
+/-- A successfully completed V2 command that has passed a caller-supplied
+ordinary-access classifier.
 
-## Witnessed completion
+The structure is parameterized by `isOrdinary : Cmd cfg → Bool`.  The field
+`hOrdinary : isOrdinary cmd = true` stores proof that `cmd` passes the
+classifier.  It is impossible to construct an `OrdinaryCompletion cfg isOrdinary`
+for a command `cmd` with `isOrdinary cmd = false`.
 
-`successReply` holds the actual successful reply data.  It is structurally
-impossible to place an abort reply in this field.
-
-## Caller-supplied ordinariness
-
-`isOrdinary` **must be set by the caller** after inspecting the access
-descriptor (`cmd`'s `MemRequest.accessKind`).  Nothing in this type enforces
-that the access is ordinary (non-atomic-half).  A caller that sets
-`isOrdinary := true` on an atomic-half V2 read or write is incorrect; that
-mistake is not detectable here.  The field is explicit so that downstream code
-can condition on it.
-
-## C memory-order annotation
-
-`order` is the externally supplied C memory-order for reads and writes.
-`fenceProj` is the externally supplied fence-kind-to-C-order projection for
-barriers.  Neither is derived from the access descriptor; both must be
-provided by the caller. -/
-structure OrdinaryCompletion (cfg : Config) where
+`order` and `fenceProj` are both externally supplied; no C memory-order or
+fence kind is derived from the access descriptor. -/
+structure OrdinaryCompletion (cfg : Config) (isOrdinary : Cmd cfg → Bool) where
   /-- The completed Sail V2 command. -/
   cmd : Cmd cfg
-  /-- Witnesses the successful reply: `ReadResult` for reads, `Unit` for
-  writes and barriers.  Structurally impossible to represent an abort. -/
+  /-- Witnesses the successful, non-aborting reply. -/
   successReply : SuccessReply cfg cmd
-  /-- **Caller-supplied.** `true` iff the caller has verified that
-  `cmd`'s access descriptor is an ordinary (non-atomic-half) access.
-  This flag is not checked by `form`; callers must condition on it. -/
-  isOrdinary : Bool
+  /-- Proof that `cmd` passes the caller-supplied ordinary-access classifier. -/
+  hOrdinary : isOrdinary cmd = true
   /-- Externally supplied C memory-order annotation for read/write events. -/
   order : Order
   /-- Explicit fence-kind-to-C-order projection for barrier events. -/
   fenceProj : cfg.barrier → Order
 
-/-- The C order for a barrier event: `fenceProj k` where `k` is the fence kind.
-Not the same as `oc.order`, which is the read/write annotation field. -/
-def OrdinaryCompletion.barrierOrder {cfg : Config} (oc : OrdinaryCompletion cfg)
-    (k : cfg.barrier) : Order :=
-  oc.fenceProj k
+/-- Smart constructor: attempt to build an `OrdinaryCompletion` for `cmd`.
+Returns `none` if the classifier rejects the command (`isOrdinary cmd ≠ true`),
+so non-ordinary commands are silently gated out. -/
+def OrdinaryCompletion.mk? {cfg : Config} (isOrdinary : Cmd cfg → Bool)
+    (cmd : Cmd cfg) (sr : SuccessReply cfg cmd)
+    (order : Order) (fenceProj : cfg.barrier → Order) :
+    Option (OrdinaryCompletion cfg isOrdinary) :=
+  if h : isOrdinary cmd = true then
+    some ⟨cmd, sr, h, order, fenceProj⟩
+  else
+    none
 
-/-- Map an `OrdinaryCompletion` to the corresponding `ConcreteRC11.Form`.
-
-The mapping is:
-- `Cmd.read`    → `Form.load oc.order`
-- `Cmd.write`   → `Form.store oc.order`
-- `Cmd.barrier k` → `Form.fence (oc.fenceProj k)`
-
-This is a **total** function: it is defined for all completions regardless of
-`oc.isOrdinary`.  The resulting `Form` is meaningful as an *ordinary* Cerberus
-event only when `oc.isOrdinary = true`; callers must gate on this flag. -/
-def OrdinaryCompletion.form {cfg : Config} (oc : OrdinaryCompletion cfg) : Form :=
+/-- Map an `OrdinaryCompletion` to its `ConcreteRC11.Form`. -/
+def OrdinaryCompletion.form {cfg : Config} {isOrdinary : Cmd cfg → Bool}
+    (oc : OrdinaryCompletion cfg isOrdinary) : Form :=
   match oc.cmd with
   | .read _ _ _        => .load oc.order
   | .write _ _ _ _ _   => .store oc.order
   | .barrier k         => .fence (oc.fenceProj k)
 
-/-- `form` produces a meaningful ordinary Cerberus event exactly when
-`isOrdinary = true`.  This is a documentation lemma: the type does not enforce
-ordinariness; the caller must check the access descriptor and set this flag. -/
-abbrev OrdinaryCompletion.form_ok {cfg : Config} (oc : OrdinaryCompletion cfg) : Prop :=
-  oc.isOrdinary = true
-
-/-- Convenience: wrap the `Form` in an `Event` with a supplied thread tag. -/
-def OrdinaryCompletion.event {cfg : Config} (oc : OrdinaryCompletion cfg)
-    (thread : Thread) : Event :=
+/-- Wrap `form` in an `Event` with a supplied thread tag. -/
+def OrdinaryCompletion.event {cfg : Config} {isOrdinary : Cmd cfg → Bool}
+    (oc : OrdinaryCompletion cfg isOrdinary) (thread : Thread) : Event :=
   ⟨thread, oc.form⟩
 
 /-! ## Fence-kind renaming -/
 
-/-- Given an injective fence-kind renaming `ρ : K ⟶ K'` and a projection
-`proj' : K' → Order`, compose them to get a projection `K → Order` such that
-a barrier `k : K` and its renamed image `ρ.fn k : K'` produce the same `Order`. -/
+/-- Compose a `FenceKindCat.Hom` renaming with a target projection. -/
 def compFenceProj {K K' : FenceKindCat} (ρ : K ⟶ K')
     (proj' : K' → Order) : K → Order :=
   proj' ∘ ρ.fn

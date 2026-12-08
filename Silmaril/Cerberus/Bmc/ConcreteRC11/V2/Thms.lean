@@ -5,22 +5,27 @@ public import Silmaril.Cerberus.Bmc.ConcreteRC11.V2.Defs
 /-!
 # Lemmas: V2 ordinary completion → CAT set membership
 
-These lemmas connect `OrdinaryCompletion.form` to the `Event.inSet`
-classification used by the Cerberus RC11 candidate checker.
-
 ## Coverage
 
-Three membership lemmas (read/write/fence sets), two non-membership lemmas
-(read ∉ W, write ∉ R), order-set membership for reads and writes,
-fence-kind renaming compatibility, and a `SuccessReply` extraction lemma.
+**Gate lemmas** (`mk?_eq_none_of_not_ordinary`, `mk?_eq_some_of_ordinary`,
+`mk?_successReply_preserved`): confirm that the classifier gate in `mk?`
+declines non-ordinary commands and preserves the success reply.
 
-## Scope of the CAT-set lemmas
+**CAT-set membership** (`inSet_r_of_read`, `inSet_w_of_write`,
+`inSet_f_of_barrier`, `not_inSet_w_of_read`, `not_inSet_r_of_write`):
+form-mapping properties.  These hold for all `OrdinaryCompletion` values —
+the `isOrdinary` predicate is evidence of the caller's gate, not of CAT
+consistency.  Candidate consistency (po, rf, co, etc.) is separate and
+not claimed here.
 
-The `inSet_*` and `not_inSet_*` lemmas prove properties of `form` that hold
-for **all** `OrdinaryCompletion` values, regardless of `isOrdinary`.  They say
-"V2 reads always map to forms in CAT R", etc.  They do NOT say that the event
-is correct to include in an RC11 candidate as an ordinary access; that requires
-`oc.form_ok` (i.e. `oc.isOrdinary = true`), which is a caller invariant.
+**C order-set membership** (`inSet_sc_of_seqCst_read`, etc.): membership in
+the order-annotated CAT sets for specific C orders.
+
+**Fence-kind renaming** (`compFenceProj_form_eq`, `compFenceProj_form_eq_all`):
+barrier forms are preserved under `Fence.fenceFunctor` morphisms.
+
+**`SuccessReply` extraction** (`ofReadReply`, `ofWriteReply`, `ofBarrierReply`):
+construct a `SuccessReply` from an actual `V2.Reply`, returning `none` for aborts.
 
 All proofs are definitional (`simp`, `rfl`, or one-line delegation);
 no `sorry`, no new `axiom`.
@@ -36,11 +41,10 @@ open Machine.MemInterface.V2.Fence (BaseConfig)
 
 variable {cfg : Config}
 
-/-! ## SuccessReply extraction -/
+/-! ## SuccessReply extraction helpers -/
 
-/-- Extract a `SuccessReply` for a **read** command from a successful
-`V2.Reply`: take the `Except.ok` branch and discard the abort alternative.
-Returns `none` when the reply is an abort. -/
+/-- Extract a `SuccessReply` for a `read` from a `V2.Reply`:
+takes the `Except.ok` branch; returns `none` on abort. -/
 def SuccessReply.ofReadReply {n nt : ℕ}
     {req : MemRequest n nt cfg.addrSize cfg.addrSpace cfg.memAcc}
     (r : Reply cfg (.read n nt req)) :
@@ -49,8 +53,8 @@ def SuccessReply.ofReadReply {n nt : ℕ}
   | .ok result => some result
   | .error _   => none
 
-/-- A `SuccessReply` for a **write** command is always present: take the
-`Except.ok` branch; the abort branch returns `none`. -/
+/-- Extract a `SuccessReply` for a `write` from a `V2.Reply`:
+takes the `Except.ok` branch; returns `none` on abort. -/
 def SuccessReply.ofWriteReply {n nt : ℕ}
     {req : MemRequest n nt cfg.addrSize cfg.addrSpace cfg.memAcc}
     {data : Fin n → UInt8} {tags : Fin nt → Bool}
@@ -60,147 +64,200 @@ def SuccessReply.ofWriteReply {n nt : ℕ}
   | .ok _ => some ()
   | .error _ => none
 
-/-- A `SuccessReply` for a **barrier** command is trivially available: `V2.Reply`
-for a barrier is always `Unit` (barriers do not abort). -/
+/-- `SuccessReply` for a `barrier` is trivially available:
+barriers never abort (`V2.Reply` is `Unit`). -/
 def SuccessReply.ofBarrierReply {k : cfg.barrier}
     (_ : Reply cfg (.barrier k)) :
     SuccessReply cfg (.barrier k) := ()
 
+/-! ## Gate lemmas for `mk?` -/
+
+/-- `mk?` returns `none` when the classifier rejects the command. -/
+theorem mk?_eq_none_of_not_ordinary {isOrdinary : Cmd cfg → Bool}
+    (cmd : Cmd cfg) (sr : SuccessReply cfg cmd)
+    (order : Order) (fenceProj : cfg.barrier → Order)
+    (h : isOrdinary cmd ≠ true) :
+    OrdinaryCompletion.mk? isOrdinary cmd sr order fenceProj = none := by
+  simp [OrdinaryCompletion.mk?, h]
+
+/-- `mk?` returns `some` when the classifier accepts the command. -/
+theorem mk?_eq_some_of_ordinary {isOrdinary : Cmd cfg → Bool}
+    (cmd : Cmd cfg) (sr : SuccessReply cfg cmd)
+    (order : Order) (fenceProj : cfg.barrier → Order)
+    (h : isOrdinary cmd = true) :
+    OrdinaryCompletion.mk? isOrdinary cmd sr order fenceProj =
+    some ⟨cmd, sr, h, order, fenceProj⟩ := by
+  simp [OrdinaryCompletion.mk?, h]
+
+/-- When `mk?` accepts, the `successReply` in the result equals the input. -/
+theorem mk?_successReply_preserved {isOrdinary : Cmd cfg → Bool}
+    (cmd : Cmd cfg) (sr : SuccessReply cfg cmd)
+    (order : Order) (fenceProj : cfg.barrier → Order)
+    (h : isOrdinary cmd = true) :
+    (OrdinaryCompletion.mk? isOrdinary cmd sr order fenceProj).map
+        (fun oc => oc.successReply) = some sr := by
+  simp [OrdinaryCompletion.mk?, h]
+
+/-! ### Concrete gate test -/
+
+/-- A command classified as non-ordinary by the constant-false predicate is
+always declined, regardless of which command or reply is supplied.
+This confirms the gate rejects non-ordinary access classically. -/
+theorem mk?_declines_all_when_always_false
+    (cmd : Cmd cfg) (sr : SuccessReply cfg cmd)
+    (order : Order) (fenceProj : cfg.barrier → Order) :
+    OrdinaryCompletion.mk? (fun _ => false) cmd sr order fenceProj = none := by
+  simp [OrdinaryCompletion.mk?]
+
 /-! ## CAT R / W / F set membership -/
 
 /-- A V2 `read` command maps to `Form.load`, which lies in the CAT **R** set. -/
-theorem inSet_r_of_read (n nt : ℕ)
+theorem inSet_r_of_read {isOrdinary : Cmd cfg → Bool} (n nt : ℕ)
     (req : MemRequest n nt cfg.addrSize cfg.addrSpace cfg.memAcc)
     (sr : SuccessReply cfg (.read n nt req))
-    (isOrd : Bool) (order : Order) (fenceProj : cfg.barrier → Order)
-    (thread : Thread) :
-    let oc : OrdinaryCompletion cfg := ⟨.read n nt req, sr, isOrd, order, fenceProj⟩
+    (hOrd : isOrdinary (.read n nt req) = true)
+    (order : Order) (fenceProj : cfg.barrier → Order) (thread : Thread) :
+    let oc : OrdinaryCompletion cfg isOrdinary := ⟨.read n nt req, sr, hOrd, order, fenceProj⟩
     (oc.event thread).inSet .r = true := by
   simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet,
         Form.kind, BaseWitness.Kind.isRead]
 
 /-- A V2 `write` command maps to `Form.store`, which lies in the CAT **W** set. -/
-theorem inSet_w_of_write (n nt : ℕ)
+theorem inSet_w_of_write {isOrdinary : Cmd cfg → Bool} (n nt : ℕ)
     (req : MemRequest n nt cfg.addrSize cfg.addrSpace cfg.memAcc)
     (data : Fin n → UInt8) (tags : Fin nt → Bool)
     (sr : SuccessReply cfg (.write n nt req data tags))
-    (isOrd : Bool) (order : Order) (fenceProj : cfg.barrier → Order)
-    (thread : Thread) :
-    let oc : OrdinaryCompletion cfg := ⟨.write n nt req data tags, sr, isOrd, order, fenceProj⟩
+    (hOrd : isOrdinary (.write n nt req data tags) = true)
+    (order : Order) (fenceProj : cfg.barrier → Order) (thread : Thread) :
+    let oc : OrdinaryCompletion cfg isOrdinary :=
+      ⟨.write n nt req data tags, sr, hOrd, order, fenceProj⟩
     (oc.event thread).inSet .w = true := by
   simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet,
         Form.kind, BaseWitness.Kind.isWrite]
 
 /-- A V2 `barrier k` command maps to `Form.fence`, which lies in the CAT **F** set. -/
-theorem inSet_f_of_barrier (k : cfg.barrier)
+theorem inSet_f_of_barrier {isOrdinary : Cmd cfg → Bool} (k : cfg.barrier)
     (sr : SuccessReply cfg (.barrier k))
-    (isOrd : Bool) (order : Order) (fenceProj : cfg.barrier → Order)
-    (thread : Thread) :
-    let oc : OrdinaryCompletion cfg := ⟨.barrier k, sr, isOrd, order, fenceProj⟩
+    (hOrd : isOrdinary (.barrier k) = true)
+    (order : Order) (fenceProj : cfg.barrier → Order) (thread : Thread) :
+    let oc : OrdinaryCompletion cfg isOrdinary := ⟨.barrier k, sr, hOrd, order, fenceProj⟩
     (oc.event thread).inSet .f = true := by
   simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet]
 
-/-- A V2 `read` command is NOT in the CAT **W** set. -/
-theorem not_inSet_w_of_read (n nt : ℕ)
+/-- A V2 `read` is NOT in the CAT **W** set. -/
+theorem not_inSet_w_of_read {isOrdinary : Cmd cfg → Bool} (n nt : ℕ)
     (req : MemRequest n nt cfg.addrSize cfg.addrSpace cfg.memAcc)
     (sr : SuccessReply cfg (.read n nt req))
-    (isOrd : Bool) (order : Order) (fenceProj : cfg.barrier → Order)
-    (thread : Thread) :
-    let oc : OrdinaryCompletion cfg := ⟨.read n nt req, sr, isOrd, order, fenceProj⟩
+    (hOrd : isOrdinary (.read n nt req) = true)
+    (order : Order) (fenceProj : cfg.barrier → Order) (thread : Thread) :
+    let oc : OrdinaryCompletion cfg isOrdinary := ⟨.read n nt req, sr, hOrd, order, fenceProj⟩
     (oc.event thread).inSet .w = false := by
   simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet,
         Form.kind, BaseWitness.Kind.isWrite]
 
-/-- A V2 `write` command is NOT in the CAT **R** set. -/
-theorem not_inSet_r_of_write (n nt : ℕ)
+/-- A V2 `write` is NOT in the CAT **R** set. -/
+theorem not_inSet_r_of_write {isOrdinary : Cmd cfg → Bool} (n nt : ℕ)
     (req : MemRequest n nt cfg.addrSize cfg.addrSpace cfg.memAcc)
     (data : Fin n → UInt8) (tags : Fin nt → Bool)
     (sr : SuccessReply cfg (.write n nt req data tags))
-    (isOrd : Bool) (order : Order) (fenceProj : cfg.barrier → Order)
-    (thread : Thread) :
-    let oc : OrdinaryCompletion cfg := ⟨.write n nt req data tags, sr, isOrd, order, fenceProj⟩
+    (hOrd : isOrdinary (.write n nt req data tags) = true)
+    (order : Order) (fenceProj : cfg.barrier → Order) (thread : Thread) :
+    let oc : OrdinaryCompletion cfg isOrdinary :=
+      ⟨.write n nt req data tags, sr, hOrd, order, fenceProj⟩
     (oc.event thread).inSet .r = false := by
   simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet,
         Form.kind, BaseWitness.Kind.isRead]
 
-/-! ## C order-set membership for reads and writes -/
+/-! ## C order-set membership -/
 
-/-- A V2 `read` with `order = .seqCst` lies in the CAT **SC** set. -/
-theorem inSet_sc_of_seqCst_read (n nt : ℕ)
+/-- A `read` with `order = .seqCst` lies in the CAT **SC** set. -/
+theorem inSet_sc_of_seqCst_read {isOrdinary : Cmd cfg → Bool} (n nt : ℕ)
     (req : MemRequest n nt cfg.addrSize cfg.addrSpace cfg.memAcc)
     (sr : SuccessReply cfg (.read n nt req))
-    (isOrd : Bool) (fenceProj : cfg.barrier → Order) (thread : Thread) :
-    let oc : OrdinaryCompletion cfg := ⟨.read n nt req, sr, isOrd, .seqCst, fenceProj⟩
+    (hOrd : isOrdinary (.read n nt req) = true)
+    (fenceProj : cfg.barrier → Order) (thread : Thread) :
+    let oc : OrdinaryCompletion cfg isOrdinary := ⟨.read n nt req, sr, hOrd, .seqCst, fenceProj⟩
     (oc.event thread).inSet .sc = true := by
   simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet]
 
-/-- A V2 `read` with `order = .acquire` lies in the CAT **ACQ** set. -/
-theorem inSet_acq_of_acquire_read (n nt : ℕ)
+/-- A `read` with `order = .acquire` lies in the CAT **ACQ** set. -/
+theorem inSet_acq_of_acquire_read {isOrdinary : Cmd cfg → Bool} (n nt : ℕ)
     (req : MemRequest n nt cfg.addrSize cfg.addrSpace cfg.memAcc)
     (sr : SuccessReply cfg (.read n nt req))
-    (isOrd : Bool) (fenceProj : cfg.barrier → Order) (thread : Thread) :
-    let oc : OrdinaryCompletion cfg := ⟨.read n nt req, sr, isOrd, .acquire, fenceProj⟩
+    (hOrd : isOrdinary (.read n nt req) = true)
+    (fenceProj : cfg.barrier → Order) (thread : Thread) :
+    let oc : OrdinaryCompletion cfg isOrdinary := ⟨.read n nt req, sr, hOrd, .acquire, fenceProj⟩
     (oc.event thread).inSet .acq = true := by
   simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet]
 
-/-- A V2 `write` with `order = .release` lies in the CAT **REL** set. -/
-theorem inSet_rel_of_release_write (n nt : ℕ)
+/-- A `write` with `order = .release` lies in the CAT **REL** set. -/
+theorem inSet_rel_of_release_write {isOrdinary : Cmd cfg → Bool} (n nt : ℕ)
     (req : MemRequest n nt cfg.addrSize cfg.addrSpace cfg.memAcc)
     (data : Fin n → UInt8) (tags : Fin nt → Bool)
     (sr : SuccessReply cfg (.write n nt req data tags))
-    (isOrd : Bool) (fenceProj : cfg.barrier → Order) (thread : Thread) :
-    let oc : OrdinaryCompletion cfg := ⟨.write n nt req data tags, sr, isOrd, .release, fenceProj⟩
+    (hOrd : isOrdinary (.write n nt req data tags) = true)
+    (fenceProj : cfg.barrier → Order) (thread : Thread) :
+    let oc : OrdinaryCompletion cfg isOrdinary :=
+      ⟨.write n nt req data tags, sr, hOrd, .release, fenceProj⟩
     (oc.event thread).inSet .rel = true := by
   simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet]
 
-/-- A V2 read with `order ≠ .na` lies in the CAT **A** (atomic) set. -/
-theorem inSet_a_of_non_na_read (order : Order) (hna : order ≠ .na) (n nt : ℕ)
+/-- A `read` with `order ≠ .na` lies in the CAT **A** (atomic) set. -/
+theorem inSet_a_of_non_na_read {isOrdinary : Cmd cfg → Bool}
+    (order : Order) (hna : order ≠ .na) (n nt : ℕ)
     (req : MemRequest n nt cfg.addrSize cfg.addrSpace cfg.memAcc)
     (sr : SuccessReply cfg (.read n nt req))
-    (isOrd : Bool) (fenceProj : cfg.barrier → Order) (thread : Thread) :
-    let oc : OrdinaryCompletion cfg := ⟨.read n nt req, sr, isOrd, order, fenceProj⟩
+    (hOrd : isOrdinary (.read n nt req) = true)
+    (fenceProj : cfg.barrier → Order) (thread : Thread) :
+    let oc : OrdinaryCompletion cfg isOrdinary := ⟨.read n nt req, sr, hOrd, order, fenceProj⟩
     (oc.event thread).inSet .a = true := by
   simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet, Form.order,
         bne_iff_ne, hna]
 
-/-- A V2 `read` with `order = .na` lies in the CAT **NA** (non-atomic) set. -/
-theorem inSet_na_of_na_read (n nt : ℕ)
+/-- A `read` with `order = .na` lies in the CAT **NA** (non-atomic) set. -/
+theorem inSet_na_of_na_read {isOrdinary : Cmd cfg → Bool} (n nt : ℕ)
     (req : MemRequest n nt cfg.addrSize cfg.addrSpace cfg.memAcc)
     (sr : SuccessReply cfg (.read n nt req))
-    (isOrd : Bool) (fenceProj : cfg.barrier → Order) (thread : Thread) :
-    let oc : OrdinaryCompletion cfg := ⟨.read n nt req, sr, isOrd, .na, fenceProj⟩
+    (hOrd : isOrdinary (.read n nt req) = true)
+    (fenceProj : cfg.barrier → Order) (thread : Thread) :
+    let oc : OrdinaryCompletion cfg isOrdinary := ⟨.read n nt req, sr, hOrd, .na, fenceProj⟩
     (oc.event thread).inSet .na = true := by
   simp [OrdinaryCompletion.event, OrdinaryCompletion.form, Event.inSet]
 
 /-! ## Fence-kind renaming compatibility -/
 
-/-- **Fence-kind renaming compatibility.**
-
-For a `BaseConfig base` and an injective fence-kind renaming `ρ : K ⟶ K'`,
-the barrier form under `compFenceProj ρ proj'` at `k` equals the barrier form
-under `proj'` at the renamed barrier `ρ.fn k`.  This lets a caller use
-`Fence.fenceFunctor` morphisms without reproving form equality. -/
+/-- Barrier form is preserved under a `FenceKindCat.Hom` renaming composed with
+a target projection. -/
 theorem compFenceProj_form_eq (base : BaseConfig) {K K' : FenceKindCat}
+    {isOrdinaryK  : Cmd (base.withBarrier K)  → Bool}
+    {isOrdinaryK' : Cmd (base.withBarrier K') → Bool}
     (ρ : K ⟶ K') (proj' : K' → Order) (k : K)
-    (sr : SuccessReply (base.withBarrier K) (.barrier k))
+    (sr  : SuccessReply (base.withBarrier K)  (.barrier k))
     (sr' : SuccessReply (base.withBarrier K') (.barrier (ρ.fn k)))
-    (isOrd : Bool) (order : Order) :
-    (OrdinaryCompletion.form (cfg := base.withBarrier K)
-        ⟨.barrier k, sr, isOrd, order, compFenceProj ρ proj'⟩) =
-    (OrdinaryCompletion.form (cfg := base.withBarrier K')
-        ⟨.barrier (ρ.fn k), sr', isOrd, order, proj'⟩) := by
+    (hK  : isOrdinaryK  (.barrier k)        = true)
+    (hK' : isOrdinaryK' (.barrier (ρ.fn k)) = true)
+    (order : Order) :
+    (OrdinaryCompletion.form (isOrdinary := isOrdinaryK)
+        ⟨.barrier k, sr, hK, order, compFenceProj ρ proj'⟩) =
+    (OrdinaryCompletion.form (isOrdinary := isOrdinaryK')
+        ⟨.barrier (ρ.fn k), sr', hK', order, proj'⟩) := by
   simp [OrdinaryCompletion.form, compFenceProj]
 
-/-- **Fence-kind renaming: form equality for all barriers.** -/
+/-- Pointwise version: barrier forms under `compFenceProj ρ proj'` agree with
+the renamed barrier under `proj'` for all `k : K`. -/
 theorem compFenceProj_form_eq_all (base : BaseConfig) {K K' : FenceKindCat}
-    (ρ : K ⟶ K') (proj' : K' → Order) (isOrd : Bool) (order : Order) :
+    {isOrdinaryK  : Cmd (base.withBarrier K)  → Bool}
+    {isOrdinaryK' : Cmd (base.withBarrier K') → Bool}
+    (ρ : K ⟶ K') (proj' : K' → Order) (order : Order) :
     ∀ (k : K)
       (sr  : SuccessReply (base.withBarrier K)  (.barrier k))
-      (sr' : SuccessReply (base.withBarrier K') (.barrier (ρ.fn k))),
-      (OrdinaryCompletion.form (cfg := base.withBarrier K)
-          ⟨.barrier k, sr, isOrd, order, compFenceProj ρ proj'⟩) =
-      (OrdinaryCompletion.form (cfg := base.withBarrier K')
-          ⟨.barrier (ρ.fn k), sr', isOrd, order, proj'⟩) :=
-  fun k sr sr' => compFenceProj_form_eq base ρ proj' k sr sr' isOrd order
+      (sr' : SuccessReply (base.withBarrier K') (.barrier (ρ.fn k)))
+      (hK  : isOrdinaryK  (.barrier k)        = true)
+      (hK' : isOrdinaryK' (.barrier (ρ.fn k)) = true),
+      (OrdinaryCompletion.form (isOrdinary := isOrdinaryK)
+          ⟨.barrier k, sr, hK, order, compFenceProj ρ proj'⟩) =
+      (OrdinaryCompletion.form (isOrdinary := isOrdinaryK')
+          ⟨.barrier (ρ.fn k), sr', hK', order, proj'⟩) :=
+  fun k sr sr' hK hK' => compFenceProj_form_eq base ρ proj' k sr sr' hK hK' order
 
 end Silmaril.Cerberus.Bmc.ConcreteRC11.V2
