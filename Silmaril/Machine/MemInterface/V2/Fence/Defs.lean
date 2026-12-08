@@ -87,12 +87,20 @@ def fenceFunctor (base : BaseConfig) : FenceKindCat ⥤ Interface where
   map {K K'} ρ := fenceHom base ρ
   map_id := by
     intro K
-    show fenceHom base (𝟙 K) = 𝟙 (V2.interface (base.withBarrier K))
-    rfl
+    obtain ⟨fcmd, frep⟩ := fenceHom base (𝟙 K)
+    obtain ⟨gcmd, grep⟩ := 𝟙 (V2.interface (base.withBarrier K))
+    have hcmd : fcmd = gcmd := funext fun cmd => by cases cmd <;> rfl
+    subst hcmd
+    exact congrArg (Interface.Hom.mk gcmd)
+      (funext fun c => funext fun r => by cases c <;> rfl)
   map_comp := by
     intro K K' K'' f g
-    show fenceHom base (f ≫ g) = fenceHom base f ≫ fenceHom base g
-    rfl
+    obtain ⟨fcmd, frep⟩ := fenceHom base (f ≫ g)
+    obtain ⟨gcmd, grep⟩ := fenceHom base f ≫ fenceHom base g
+    have hcmd : fcmd = gcmd := funext fun cmd => by cases cmd <;> rfl
+    subst hcmd
+    exact congrArg (Interface.Hom.mk gcmd)
+      (funext fun c => funext fun r => by cases c <;> rfl)
 
 /-! ## Fence-image restricted subcategory -/
 
