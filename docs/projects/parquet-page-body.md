@@ -112,3 +112,22 @@ codec.
 
 `FlatColumn.CodecProfile.lz4Raw` admits codec-7 chunks in the common column
 walk. Their pages carry no CRC, as for the other non-Snappy profiles.
+
+## Codec table
+
+[`PageBody.table`](../../Silmaril/Formats/Parquet/PageBody/Table/Defs.lean)
+is the Parquet instance of the generic
+[`Compression.CodecTable`](../../Silmaril/Formats/Compression/CodecTable/Defs.lean).
+It binds each specified footer codec id (0, 1, 2, 5, 6, 7) to its `Expands`
+extension. LZO (3) and Brotli (4) are missing, not empty. `gzipZstd` is the
+scoped GZIP/ZSTD table, and `gzipZstd_le` includes it in `table`.
+
+`codecSlice_iff` shows that a codec-covered page slice is exactly a table
+decoding at the declared stored and expanded sizes. `Holds` therefore reads
+its V1 body and its V2 value suffix through the table. The suffix uses codec 0
+when `is_compressed` is false, while the raw level prefix and the size
+conditions stay in `Holds`.
+
+`gzip_encodable` and `gzipZstd_gzip_encodable` show that every byte string has
+a GZIP stored form, via the existing encoder's round trip. `uncompressed_encodable`
+does the same for codec 0.
