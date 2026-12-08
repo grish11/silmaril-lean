@@ -36,6 +36,7 @@ def fieldCount : Contents → Nat
   | .binding _ => 1
   | .moduleObj _ members | .hostObject _ members => members.length
   | .function fn => fn.captures.length + fn.defaults.length
+  | .boundSearch .. => 0
 
 def admit (heap : Heap) (root : Address) : Except Error Unit := do
   if heap[root]?.isNone then throw (.danglingAddress root)

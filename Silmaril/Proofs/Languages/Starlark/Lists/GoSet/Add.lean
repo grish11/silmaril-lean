@@ -112,24 +112,22 @@ theorem planAdd_related (heap : Heap) (address : Address) (storage : Storage) (e
           planAdd storage.elements (.scalar value) = .ok (some next.elements)) := by
   have looked := lookup_agrees heap scalarProfile storage.table entries (.scalar value) _
     (scalar_coherent heap) related rfl
-  obtain ⟨flag, checked, same⟩ := membership_related heap address storage entries value frozen related (Nat.le_of_lt room) cell
+  obtain ⟨flag, _, same⟩ := membership_related heap address storage entries value frozen related (Nat.le_of_lt room) cell
+  obtain ⟨codes, rs, codeHit⟩ := scalar_snapshot_related heap storage entries (ScalarKey.ofValue value) related (Nat.le_of_lt room)
+  rw [looked, Except.map] at same
+  have check := codeHit.trans (Except.ok.inj same)
   have hasRoom : storage.elements.length < Runtime.inputLimit := by simpa [keys_eq related] using room
   have plan : planAdd storage.elements (.scalar value) = .ok (if flag then none else some (storage.elements ++ [.scalar value])) := by
-    cases rs : Snapshot.memberCodes Runtime.inputLimit storage.elements with
-    | error => simp [Snapshot.contains, Runtime.readCell, cell, Runtime.keyCode, bind, Except.bind, rs] at checked
-    | ok codes =>
-      have check : decide (ScalarKey.ofValue value ∈ codes) = flag := by
-        simpa [Snapshot.contains, Runtime.readCell, cell, Runtime.keyCode, bind, Except.bind, rs] using checked
-      by_cases present : ScalarKey.ofValue value ∈ codes <;>
-        simp_all [planAdd, Runtime.keyCode, bind, Except.bind]
+    by_cases present : ScalarKey.ofValue value ∈ codes <;>
+      simp_all [planAdd, Runtime.keyCode, bind, Except.bind]
   refine ⟨_, looked, ?_⟩
   split
   next found hit =>
-    rw [looked, hit] at same
+    rw [hit] at same
     cases same
     exact plan
   next missed =>
-    rw [looked, missed] at same
+    rw [missed] at same
     cases same
     let row : Entry := ⟨.scalar value, [.scalar (ScalarKey.ofValue value)], .scalar .none⟩
     obtain ⟨table, inserted, related'⟩ := set_agrees heap scalarProfile storage.table entries row.key row.value _

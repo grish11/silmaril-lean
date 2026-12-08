@@ -17,17 +17,24 @@ theorem select_eq_of_selects {state : State} {selector : Attribute} {values : Li
     {out : Outcome Value} (ran : selector.Selects state values out) :
     selector.select values state = out := by
   cases ran with
-  | @bound value method ordinary selected =>
-    change fromExcept (selector.selectOne state.heap value) state = _
+  | @bound value method ordinary selected legacy =>
+    change Attribute.finishSelection value state (selector.selectOne state.heap value) = _
     rw [Attribute.selectOne, ordinary, selected]
-    rfl
+    simp only [Attribute.finishSelection, legacy]
+  | @freshSearch value method kind text ordinary selected takes =>
+    change Attribute.finishSelection value state (selector.selectOne state.heap value) = _
+    rw [Attribute.selectOne, ordinary, selected]
+    simp only [Attribute.finishSelection, takes]
   | @missing value ordinary selected =>
-    change fromExcept (selector.selectOne state.heap value) state = _
+    change Attribute.finishSelection value state (selector.selectOne state.heap value) = _
     rw [Attribute.selectOne, ordinary, selected]
     rfl
   | @objectField address result selected =>
-    change fromExcept (state.heap.objectAttr address selector.name) state = _
+    change Attribute.finishSelection (.moduleObj address) state (state.heap.objectAttr address selector.name) = _
     rw [selected]
+    cases result with
+    | error => rfl
+    | ok value => cases value <;> rfl
   | malformed noSingle =>
     rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
     · rfl
@@ -38,17 +45,26 @@ theorem selects_select (selector : Attribute) (state : State) (values : List Val
     selector.Selects state values (selector.select values state) := by
   rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
   · exact .malformed (by intro _ h; cases h)
-  · change selector.Selects state [value] (fromExcept (selector.selectOne state.heap value) state)
+  · change selector.Selects state [value] (Attribute.finishSelection value state (selector.selectOne state.heap value))
     cases ha : value.moduleAddress? with
     | none =>
       rw [Attribute.selectOne, ha]
       cases selected : selector.bind value with
       | none => exact .missing ha selected
-      | some method => exact .bound ha selected
+      | some method =>
+        cases takes : Attribute.searchSelection state.boundSearchIdentity value method with
+        | none => simpa only [Attribute.finishSelection, takes] using Attribute.Selects.bound ha selected takes
+        | some pair =>
+          rcases pair with ⟨kind, text⟩
+          simpa only [Attribute.finishSelection, takes] using Attribute.Selects.freshSearch ha selected takes
     | some address =>
       have eq : value = .moduleObj address := by cases value <;> simp_all [Value.moduleAddress?]
       subst value
-      exact .objectField rfl
+      change selector.Selects state [.moduleObj address]
+        (Attribute.finishSelection (.moduleObj address) state (state.heap.objectAttr address selector.name))
+      cases selected : state.heap.objectAttr address selector.name with
+      | error => exact .objectField selected
+      | ok field => cases field <;> exact .objectField selected
   · exact .malformed (by intro _ h; cases h)
 
 private theorem apply_eq_of_percentOperands {op : Silmaril.Languages.Starlark.BinaryOp}

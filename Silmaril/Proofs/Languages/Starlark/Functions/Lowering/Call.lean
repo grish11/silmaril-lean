@@ -1066,6 +1066,10 @@ private theorem prepare_frame (program : Program) (available : List DeclarationI
             cases packArgs declaration.signature assigned v <;> rfl
         · simp only [dite_eq_right permitted]
           rfl
+  | builtin id =>
+    cases id <;> try rfl
+    unfold prepareExpanded
+    split <;> rfl
   | _ => rfl
 
 private theorem prepare_scope (program : Program) (available : List DeclarationId)
@@ -1102,6 +1106,10 @@ private theorem prepare_scope (program : Program) (available : List DeclarationI
             | ok => trivial
         · simp only [dite_eq_right permitted]
           exact kept
+  | builtin id =>
+    cases id <;> try exact ⟨rfl, rfl⟩
+    unfold prepareExpanded
+    split <;> exact ⟨rfl, rfl⟩
   | _ => exact ⟨rfl, rfl⟩
 
 private theorem primitiveAction (program : Program) (id : Builtin) (args : Actual) :

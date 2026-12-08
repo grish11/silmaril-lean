@@ -94,7 +94,7 @@ def typeAt (value : Lists.Value) : Meaning Lists.Value := fun state =>
 def minArity : Builtin → Nat
   | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .setDifference _ | .setSymmetricDifference _ | .setSuperset _ | .setSubset _
   | .len | .type | .range | .abs | .any | .all | .enumerate | .sorted | .reversed | .listAppend _ | .listExtend _
-  | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
+  | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .boundSearch .. | .stringPartition _ _
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ | .extremum _ | .intConvert | .bytesConvert | .hash | .ord | .host .report | .host .freeze | .host .makeModule => 1
   | .bool | .list | .tuple | .dict | .zip | .set | .fail | .print | .floatConvert | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
@@ -104,7 +104,7 @@ def minArity : Builtin → Nat
 
 /-- Bounds for fixed-arity checks; variadic `zip`, `min`, `max`, `fail` and `print` do not use this maximum. -/
 def maxArity : Builtin → Nat
-  | .range | .sorted | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
+  | .range | .sorted | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .boundSearch .. | .stringReplace _ => 3
   | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .bytesElems _ => 0
   | .enumerate | .intConvert | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _
@@ -342,6 +342,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .dictSetDefault address, key => setDefaultAt address key (.scalar .none)
   | .dictUpdate address, source => updateAt address (some source) []
   | .stringFormat template, value => formatAt template ⟨[value], []⟩
+  | .boundSearch address _ _, _ => throw (.wrongCellKind address)
   | id@(.setClear _), _ | id@(.setPop _), _ | id@(.listClear _), _ | id@(.dictClear _), _ | id@(.listInsert _), _
   | id@(.dictPopItem _), _ | id@(.dictSnapshot _ _), _ | id@(.stringReplace _), _
   | id@(.stringIsSpace _), _ | id@(.stringCharacter _ _), _
@@ -413,6 +414,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .stringCharacter kind receiver => pure (boolValue (stringHasCharacterClass kind receiver))
     | .stringCase kind receiver => pure (boolValue (stringCasePredicate kind receiver))
     | .stringCaseConversion kind receiver => stringCaseConversionAt kind receiver
+    | .boundSearch address _ _ => throw (.wrongCellKind address)
     | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .setDifference _ | .setSymmetricDifference _ | .setSuperset _ | .setSubset _
     | .len | .type | .range | .abs | .hash | .ord | .any | .all | .enumerate | .sorted | .reversed | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _

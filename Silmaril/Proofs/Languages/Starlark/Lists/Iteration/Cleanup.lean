@@ -169,7 +169,15 @@ private theorem keeps_attributeSelect (selector : Attribute) (values : List Valu
   rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
   · exact keeps_throw _
   · intro state
-    exact keeps_except (selector.selectOne state.heap value) state
+    change (finishState (Attribute.finishSelection value state (selector.selectOne state.heap value))).iterators = _
+    cases selector.selectOne state.heap value with
+    | error => rfl
+    | ok item =>
+      cases item with
+      | builtin method =>
+        simp only [Attribute.finishSelection]
+        rcases Attribute.searchSelection state.boundSearchIdentity value method with _ | ⟨kind, text⟩ <;> rfl
+      | _ => rfl
   · exact keeps_throw _
 
 private theorem keeps_scalarOp (op : ScalarOp) (values : List Value) : Preserves (op.apply values) := by

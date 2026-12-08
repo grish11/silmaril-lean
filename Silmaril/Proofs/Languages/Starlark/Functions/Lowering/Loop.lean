@@ -19,15 +19,15 @@ private theorem enterMatch {s t : State} (same : StateMatch 0 s t) (guard : Opti
   | none => exact same
   | some address =>
     exact ⟨same.heap, congrArg (address :: ·) same.iterators, same.slots, same.reports, same.printTrace,
-      same.callableRender, same.frozenListIndexDiagnostic, same.recursiveCallDiagnostic, same.bindings⟩
+      same.callableRender, same.frozenListIndexDiagnostic, same.recursiveCallDiagnostic, same.boundSearchIdentity, same.bindings⟩
 
 private theorem restoreMatch {source lowered : Outcome Flow} (same : OutcomeMatch 0 source lowered)
     {original saved : List Address} (stack : original = saved) :
     OutcomeMatch 0 (restoreIterators original source) (restoreIterators saved lowered) := by
   cases same with
-  | ok related => exact .ok ⟨related.heap, stack, related.slots, related.reports, related.printTrace, related.callableRender, related.frozenListIndexDiagnostic, related.recursiveCallDiagnostic, related.bindings⟩
+  | ok related => exact .ok ⟨related.heap, stack, related.slots, related.reports, related.printTrace, related.callableRender, related.frozenListIndexDiagnostic, related.recursiveCallDiagnostic, related.boundSearchIdentity, related.bindings⟩
   | error related => exact .error ⟨related.heap, stack, related.slots, related.reports, related.printTrace,
-      related.callableRender, related.frozenListIndexDiagnostic, related.recursiveCallDiagnostic, related.bindings⟩
+      related.callableRender, related.frozenListIndexDiagnostic, related.recursiveCallDiagnostic, related.boundSearchIdentity, related.bindings⟩
 
 private theorem resumeMatch {α β : Type} {source lowered : Outcome α}
     {sourceNext loweredNext : α → Meaning β} (same : OutcomeMatch 0 source lowered)

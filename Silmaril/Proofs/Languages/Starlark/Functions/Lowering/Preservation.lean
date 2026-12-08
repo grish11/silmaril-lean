@@ -892,6 +892,7 @@ private theorem restoreStage {caller source lowered : State}
   have callableRender := matched.callableRender.symm
   have frozenListIndexDiagnostic := matched.frozenListIndexDiagnostic.symm
   have recursiveCallDiagnostic := matched.recursiveCallDiagnostic.symm
+  have boundSearchIdentity := matched.boundSearchIdentity.symm
   have ⟨bindings, slots⟩ := scope
   cases caller
   cases source

@@ -156,7 +156,13 @@ inductive CallPlan (available : List DeclarationId) where
 
 def prepareExpanded (program : Program) (available : List DeclarationId) (actual : Actual) :
     Lists.Value → Meaning (CallPlan available)
-  | .builtin id => pure (.builtin id actual)
+  | .builtin id =>
+    match id with
+    | .boundSearch address kind receiver => fun state =>
+      if state.heap.checkBoundSearch address kind receiver then
+        .ok (.builtin (.stringSearch kind receiver) actual) state
+      else .error (if state.heap[address]?.isNone then .danglingAddress address else .wrongCellKind address) state
+    | _ => pure (.builtin id actual)
   | .function address => do
     let closure ← getClosure address
     match program[closure.declaration]? with

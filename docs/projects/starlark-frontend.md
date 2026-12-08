@@ -1343,6 +1343,27 @@ explicitly enables it and completes in Go, but a forced-off Go control rejects
 [Projection and agreement theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/Catch/RecursiveCall/Thms.lean) ·
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/RecursiveCallCatchChecks.lean)
 
+### Opt-in bound string-search identity
+
+Seed `Lists.State.boundSearchIdentity := true` for standalone execution or
+in the loader session. Selecting `count`, `find`, `rfind`, `index`, or
+`rindex` on a supported text receiver allocates a fresh immutable identity
+in the shared heap. A saved method retains its identity and its actual
+receiver. Calling a saved method uses the existing search implementation;
+reading a field that stores a method does not bind it again.
+
+Pinned [Go Starlark](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go)
+compares bound builtins by identity. Its hash uses only the method name:
+for these short names, FNV-1a xor 5521. Lean admits these checked identities
+in the bounded `set` constructor and membership. Repeated insertions of an
+alias retain the first representative; different bindings survive a hash
+collision in insertion order. Other bound methods, dictionary keys, set
+mutators and general builtin hashing are not widened by this option.
+
+With the earlier opt-ins also enabled, the first separated `function.star`
+chunk reaches 49 of 50 commands. The set constructor produces ten distinct
+members; the final stock assertion still stops at `len(set)`.
+
 ### Bound string format
 
 Direct and saved `.format` use the ordinary checked caller, including

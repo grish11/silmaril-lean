@@ -137,6 +137,41 @@ private theorem collects_run (heap : Heap) (fuel : Nat) (values : List Value) (s
           simpa [collect, check, step, bind, Except.bind, Except.mapError] using
             (Collects.next (check ▸ ck) ran (ih tail next (insert_valid valid step)))
 
+private theorem constructor_eq {heap : Heap} {fuel : Nat} {values : List Value} {storage : Storage}
+    {out : Except Error Storage} (ran : CollectsConstructor heap fuel values storage out) :
+    collectConstructor heap fuel values storage = out := by
+  induction ran with
+  | done => simp [collectConstructor]
+  | work => rfl
+  | fault step => simp [collectConstructor, step, bind, Except.bind]
+  | next step _ ih => simp [collectConstructor, step, bind, Except.bind, ih]
+
+private theorem constructor_run (heap : Heap) (fuel : Nat) (values : List Value) (storage : Storage) :
+    CollectsConstructor heap fuel values storage (collectConstructor heap fuel values storage) := by
+  induction fuel generalizing values storage with
+  | zero => cases values with
+    | nil => exact .done
+    | cons => exact .work
+  | succ fuel ih =>
+    cases values with
+    | nil => exact .done
+    | cons key tail =>
+      cases step : insertConstructor heap storage key with
+      | error => simpa [collectConstructor, step, bind, Except.bind] using (CollectsConstructor.fault step (fuel := fuel) (tail := tail))
+      | ok after => simpa [collectConstructor, step, bind, Except.bind] using (CollectsConstructor.next step (ih tail after))
+
+private theorem builds_eq {state : State} {values : List Value} {out : Except Error Storage}
+    (ran : Builds state values out) : constructorCollector state values = out := by
+  cases ran with
+  | scalar flag build => simp [constructorCollector, flag, collects_eq build (empty_valid state.heap)]
+  | methods flag build => simp [constructorCollector, flag, constructor_eq build]
+
+private theorem builds_run (state : State) (values : List Value) :
+    Builds state values (constructorCollector state values) := by
+  cases flag : state.boundSearchIdentity
+  · simpa [constructorCollector, flag] using (Builds.scalar flag (collects_run state.heap inputLimit values empty (empty_valid state.heap)))
+  · simpa [constructorCollector, flag] using (Builds.methods flag (constructor_run state.heap inputLimit values empty))
+
 theorem allocates_iff (state : State) (operand : Option Value) (out : Outcome Value) :
     Allocates state operand out ↔ Runtime.allocate operand state = out := by
   constructor
@@ -144,7 +179,7 @@ theorem allocates_iff (state : State) (operand : Option Value) (out : Outcome Va
     cases ran with
     | projectionFault read => simp [Runtime.allocate, projects_eq read, Except.bind]
     | memberFault read build | fresh read build =>
-      simp [Runtime.allocate, projects_eq read, collects_eq build (empty_valid state.heap), Except.bind]
+      simp [Runtime.allocate, projects_eq read, builds_eq build, Except.bind]
   · intro equal
     have read := projects_run state.heap operand
     cases projected : project state.heap operand with
@@ -152,8 +187,8 @@ theorem allocates_iff (state : State) (operand : Option Value) (out : Outcome Va
       exact (by simpa [Runtime.allocate, projected, Except.bind] using equal : .error error state = out) ▸
         Allocates.projectionFault (projected ▸ read)
     | ok values =>
-      have build := collects_run state.heap inputLimit values empty (empty_valid state.heap)
-      cases built : collect state.heap inputLimit values empty with
+      have build := builds_run state values
+      cases built : constructorCollector state values with
       | error error =>
         exact (by simpa [Runtime.allocate, projected, built, Except.bind] using equal : .error error state = out) ▸
           Allocates.memberFault (projected ▸ read) (built ▸ build)

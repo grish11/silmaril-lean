@@ -206,6 +206,7 @@ inductive Builtin where
   | stringAffix (kind : StringAffix) (receiver : String)
   | stringRemoveAffix (kind : StringAffix) (receiver : String)
   | stringSearch (kind : StringSearch) (receiver : String)
+  | boundSearch (address : Address) (kind : StringSearch) (receiver : String)
   | stringPartition (kind : StringPartition) (receiver : String)
   | stringReplace (receiver : String)
   | stringJoin (separator : Array UInt8)
@@ -280,7 +281,7 @@ def Builtin.name : Builtin → String
   | .dictSnapshot kind _ => kind.name
   | .stringAffix kind _ => kind.name
   | .stringRemoveAffix kind _ => kind.removeName
-  | .stringSearch kind _ => kind.name
+  | .stringSearch kind _ | .boundSearch _ kind _ => kind.name
   | .stringPartition kind _ => kind.name
   | .stringReplace _ => "replace"
   | .stringJoin _ => "join"
@@ -459,6 +460,7 @@ inductive Contents where
   | set (members : List Value)
   | binding (value : Option Value)
   | function (closure : Closure)
+  | boundSearch (kind : StringSearch) (receiver : String)
   | moduleObj (name : Array UInt8) (members : List (String × Value))
   | hostObject (kind : HostObjectKind) (members : List (String × Value))
   deriving DecidableEq, Repr
@@ -468,6 +470,7 @@ def Contents.children : Contents → List Address
   | .dict entries => (entries.flatMap fun entry => [entry.key, entry.value]).filterMap Value.address?
   | .binding value => value.toList.filterMap Value.address?
   | .moduleObj _ members | .hostObject _ members => members.filterMap (fun field => field.2.address?)
+  | .boundSearch .. => []
   | .function closure =>
     (closure.captures.filterMap fun capture =>
       if capture.localCell then some capture.address else none) ++
@@ -483,6 +486,13 @@ structure Cell where
   deriving DecidableEq, Repr
 
 abbrev Heap := Array Cell
+
+/-- A bound string-search reference must name its immutable identity cell and
+agree with the method stored there. -/
+def Heap.checkBoundSearch (heap : Heap) (address : Address) (kind : StringSearch) (receiver : String) : Bool :=
+  match heap[address]? with
+  | some cell => decide (cell.contents = .boundSearch kind receiver)
+  | none => false
 
 inductive Slot where
   | owned (address : Address)
@@ -510,6 +520,8 @@ structure State where
   frozenListIndexDiagnostic : Bool := false
   /-- Opt in to linked source names when the host catches a re-entry fault. -/
   recursiveCallDiagnostic : Bool := false
+  /-- Opt in to fresh identity for admitted bound string-search selections. -/
+  boundSearchIdentity : Bool := false
 
 inductive MatchesParameter where
   | pattern | str
@@ -854,7 +866,8 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .builtin (.dictClear _) | .builtin (.dictSnapshot _ _) | .builtin (.dictPop _)
   | .builtin (.dictSetDefault _) | .builtin (.dictPopItem _) | .builtin (.dictUpdate _)
   | .builtin (.stringAffix _ _) | .builtin (.stringRemoveAffix _ _)
-  | .builtin (.stringSearch _ _) | .builtin (.stringPartition _ _) | .builtin (.stringReplace _)
+  | .builtin (.stringSearch _ _) | .builtin (.boundSearch ..)
+  | .builtin (.stringPartition _ _) | .builtin (.stringReplace _)
   | .builtin (.stringSplit _ _) | .builtin (.stringSplitLines _) | .builtin (.stringStrip _ _)
   | .builtin (.stringJoin _) | .builtin (.stringFormat _) | .builtin (.stringIsSpace _) | .builtin (.stringCharacter _ _)
   | .builtin (.stringCase _ _) | .builtin (.stringCaseConversion _ _) | .builtin (.stringElems _)
@@ -1129,8 +1142,22 @@ def Attribute.selectOne (selector : Attribute) (heap : Heap) (receiver : Value) 
     | some method => .ok (.builtin method)
     | none => .error (.missingAttribute receiver selector.name)
 
+/-- Fresh binding belongs to selection from a concrete text receiver, not to
+reading a previously stored callable from an attribute object. -/
+def Attribute.searchSelection (enabled : Bool) : Value → Builtin → Option (StringSearch × String)
+  | .string _, .stringSearch kind text => if enabled then some (kind, text) else none
+  | _, _ => none
+
+def Attribute.finishSelection (receiver : Value) (state : State) : Except Error Value → Outcome Value
+  | .ok (.builtin method) =>
+    match searchSelection state.boundSearchIdentity receiver method with
+    | some (kind, text) => .ok (.builtin (.boundSearch state.heap.size kind text))
+        {state with heap := state.heap.push ⟨.boundSearch kind text, true⟩}
+    | none => .ok (.builtin method) state
+  | result => fromExcept result state
+
 def Attribute.select (selector : Attribute) : List Value → Meaning Value
-  | [receiver] => fun state => fromExcept (selector.selectOne state.heap receiver) state
+  | [receiver] => fun state => finishSelection receiver state (selector.selectOne state.heap receiver)
   | _ => throw .attributeOperands
 
 /-- Shared ordinary operators, including the heap operations on values. -/

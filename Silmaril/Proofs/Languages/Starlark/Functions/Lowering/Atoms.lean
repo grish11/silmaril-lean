@@ -166,9 +166,27 @@ private theorem selectAction (selector : Attribute) (values : List Value) :
   · exact actionThrow _
   · constructor
     · intro state bindings
-      exact (actionExcept (selector.selectOne state.heap value)).1 state bindings
+      change Attribute.finishSelection value (rebind state bindings) (selector.selectOne state.heap value) =
+        mapFrame (rebind · bindings) (Attribute.finishSelection value state (selector.selectOne state.heap value))
+      cases selector.selectOne state.heap value with
+      | error => rfl
+      | ok item =>
+        cases item with
+        | builtin method =>
+          have flag : (rebind state bindings).boundSearchIdentity = state.boundSearchIdentity := rfl
+          simp only [Attribute.finishSelection, flag]
+          rcases Attribute.searchSelection state.boundSearchIdentity value method with _ | ⟨kind, text⟩ <;> rfl
+        | _ => rfl
     · intro state
-      exact (actionExcept (selector.selectOne state.heap value)).2 state
+      change SameScope (finishState (Attribute.finishSelection value state (selector.selectOne state.heap value))) state
+      cases selector.selectOne state.heap value with
+      | error => exact ⟨rfl, rfl⟩
+      | ok item =>
+        cases item with
+        | builtin method =>
+          simp only [Attribute.finishSelection]
+          rcases Attribute.searchSelection state.boundSearchIdentity value method with _ | ⟨kind, text⟩ <;> exact ⟨rfl, rfl⟩
+        | _ => exact ⟨rfl, rfl⟩
   · exact actionThrow _
 
 private theorem percentAction (template : Array UInt8) (rhs : Value) :

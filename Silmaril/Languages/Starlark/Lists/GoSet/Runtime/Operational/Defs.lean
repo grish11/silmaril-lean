@@ -45,11 +45,23 @@ inductive Collects (heap : Heap) : Nat → List Value → Storage → Except Err
   | next {key storage after fuel tail out} : ChecksKey key (.ok ()) → Inserts heap storage key none (.ok after) →
       Collects heap fuel tail after out → Collects heap (fuel + 1) (key :: tail) storage out
 
+inductive CollectsConstructor (heap : Heap) : Nat → List Value → Storage → Except Error Storage → Prop where
+  | done {fuel storage} : CollectsConstructor heap fuel [] storage (.ok storage)
+  | work {key tail storage} : CollectsConstructor heap 0 (key :: tail) storage (.error .setWorkLimit)
+  | fault {fuel key tail storage error} : insertConstructor heap storage key = .error error →
+      CollectsConstructor heap (fuel + 1) (key :: tail) storage (.error error)
+  | next {fuel key tail storage after out} : insertConstructor heap storage key = .ok after →
+      CollectsConstructor heap fuel tail after out → CollectsConstructor heap (fuel + 1) (key :: tail) storage out
+
+inductive Builds (state : State) (values : List Value) : Except Error Storage → Prop where
+  | scalar {out} : state.boundSearchIdentity = false → Collects state.heap inputLimit values empty out → Builds state values out
+  | methods {out} : state.boundSearchIdentity = true → CollectsConstructor state.heap inputLimit values empty out → Builds state values out
+
 inductive Allocates (state : State) (operand : Option Value) : Outcome Value → Prop where
   | projectionFault {error} : Projects state.heap operand (.error error) → Allocates state operand (.error error state)
   | memberFault {values error} : Projects state.heap operand (.ok values) →
-      Collects state.heap inputLimit values empty (.error error) → Allocates state operand (.error error state)
-  | fresh {values storage} : Projects state.heap operand (.ok values) → Collects state.heap inputLimit values empty (.ok storage) →
+      Builds state values (.error error) → Allocates state operand (.error error state)
+  | fresh {values storage} : Projects state.heap operand (.ok values) → Builds state values (.ok storage) →
       Allocates state operand (.ok (.set state.heap.size)
         { state with heap := state.heap.push ⟨.set storage.elements, false⟩ })
 

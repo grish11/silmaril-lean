@@ -11,6 +11,13 @@ namespace Silmaril.Languages.Starlark.Lists.GoSet
 open GoDictionary.Abstraction
 
 /-- Bounded snapshot reads agree with the ordered table's scalar-key lookup. -/
+theorem scalar_snapshot_related (heap : Heap) (storage : Storage) (entries : List Entry)
+    (query : ScalarKey) (related : Related heap scalarProfile storage.table entries)
+    (bounded : entries.length ≤ Runtime.inputLimit) :
+    ∃ codes, Snapshot.memberCodes Runtime.inputLimit storage.elements = .ok codes ∧
+      decide (query ∈ codes) = (findEntry [.scalar query] entries).isSome :=
+  Proofs.Languages.Starlark.Lists.GoSet.scalar_snapshot_related heap storage entries query related bounded
+
 theorem membership_related (heap : Heap) (address : Address) (storage : Storage) (entries : List Entry)
     (value : Starlark.Value) (frozen : Bool) (related : Related heap scalarProfile storage.table entries)
     (bounded : entries.length ≤ Runtime.inputLimit)

@@ -87,17 +87,47 @@ theorem codesMembers_iff (fuel : Nat) (members : List Value) (out : Except Error
     CodesMembers fuel members out ↔ memberCodes fuel members = out :=
   ⟨members_eq, fun eq => eq ▸ members_run fuel members⟩
 
+private theorem membership_eq {heap : Heap} {fuel : Nat} {members : List Value}
+    {out : Except Error (List MembershipKey)} (ran : CodesMembership heap fuel members out) :
+    membershipCodes heap fuel members = out := by
+  induction ran with
+  | empty => simp [membershipCodes]
+  | work => rfl
+  | keyFault key => simp [membershipCodes, key, bind, Except.bind]
+  | tailFault key _ ih | cons key _ ih => simp [membershipCodes, key, ih, bind, Except.bind]
+
+private theorem membership_run (heap : Heap) (fuel : Nat) (members : List Value) :
+    CodesMembership heap fuel members (membershipCodes heap fuel members) := by
+  induction fuel generalizing members with
+  | zero => cases members with
+    | nil => exact .empty
+    | cons => exact .work
+  | succ fuel ih =>
+    cases members with
+    | nil => exact .empty
+    | cons key rest =>
+      cases head : membershipKey heap key with
+      | error => simpa [membershipCodes, head, bind, Except.bind] using
+          (CodesMembership.keyFault (fuel := fuel) (rest := rest) head)
+      | ok code =>
+        have tail := ih rest
+        cases checked : membershipCodes heap fuel rest with
+        | error => simpa [membershipCodes, head, checked, bind, Except.bind] using
+            (CodesMembership.tailFault head (checked ▸ tail))
+        | ok codes => simpa [membershipCodes, head, checked, bind, Except.bind] using
+            (CodesMembership.cons head (checked ▸ tail))
+
 theorem contains_iff (heap : Heap) (address : Address) (key : Value) (out : Except Error Bool) :
     Contains heap address key out ↔ contains heap address key = out := by
   constructor
   · intro run
     cases run with
     | readFault read => simp [contains, observes_eq read, bind, Except.bind]
-    | queryFault read q => simp [contains, observes_eq read, (codesKey_iff ..).mp q, bind, Except.bind]
+    | queryFault read q => simp [contains, observes_eq read, q, bind, Except.bind]
     | membersFault read q scan =>
-      simp [contains, observes_eq read, (codesKey_iff ..).mp q, members_eq scan, bind, Except.bind]
+      simp [contains, observes_eq read, q, membership_eq scan, bind, Except.bind]
     | result read q scan hit =>
-      simp [contains, observes_eq read, (codesKey_iff ..).mp q, members_eq scan, bind, Except.bind,
+      simp [contains, observes_eq read, q, membership_eq scan, bind, Except.bind,
         Bool.eq_iff_iff.mpr (decide_eq_true_iff.trans hit.symm)]
   · intro eq
     subst out
@@ -107,15 +137,28 @@ theorem contains_iff (heap : Heap) (address : Address) (key : Value) (out : Exce
     | ok pair =>
       obtain ⟨members, frozen⟩ := pair
       have obs := (observes_iff ..).mpr read
-      cases q : keyCode key with
-      | error => simpa [contains, read, q, bind, Except.bind] using Contains.queryFault obs ((codesKey_iff ..).mpr q)
+      cases q : membershipKey heap key with
+      | error => simpa [contains, read, q, bind, Except.bind] using Contains.queryFault obs q
       | ok code =>
-        have coded := (codesKey_iff ..).mpr q
-        have scan := members_run inputLimit members
-        cases r : memberCodes inputLimit members with
-        | error => simpa [contains, read, q, r, bind, Except.bind] using Contains.membersFault obs coded (r ▸ scan)
+        have scan := membership_run heap inputLimit members
+        cases r : membershipCodes heap inputLimit members with
+        | error => simpa [contains, read, q, r, bind, Except.bind] using Contains.membersFault obs q (r ▸ scan)
         | ok codes => simpa [contains, read, q, r, bind, Except.bind] using
-            Contains.result obs coded (r ▸ scan) decide_eq_true_iff
+            Contains.result obs q (r ▸ scan) decide_eq_true_iff
+
+theorem membershipKey_scalar {heap : Heap} {key : Value} {code : ScalarKey}
+    (checked : keyCode key = .ok code) : membershipKey heap key = .ok (.scalar code) := by
+  cases key <;> cases checked <;> rfl
+
+theorem membershipCodes_scalar {heap : Heap} {fuel : Nat} {members : List Value} {codes : List ScalarKey}
+    (checked : CodesMembers fuel members (.ok codes)) :
+    membershipCodes heap fuel members = .ok (codes.map MembershipKey.scalar) := by
+  induction members generalizing fuel codes with
+  | nil => cases checked; simp [membershipCodes]
+  | cons head tail ih =>
+    cases checked with
+    | cons key rest =>
+      simp [membershipCodes, membershipKey_scalar ((codesKey_iff ..).mp key), ih rest, bind, Except.bind]
 
 theorem codesMembers_bound {fuel : Nat} {members : List Value} {codes : List ScalarKey}
     (valid : CodesMembers fuel members (.ok codes)) : members.length ≤ fuel := by
