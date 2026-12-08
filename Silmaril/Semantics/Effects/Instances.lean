@@ -212,7 +212,7 @@ theorem except_vals_bind_exact {ε α β : Type u} (x : Except ε α) (f : α �
     exceptVals (x >>= f) = ⋃ a ∈ exceptVals x, exceptVals (f a) := by
   cases x with
   | error e => simp [Bind.bind, Except.bind, exceptVals]
-  | ok a => simp [Bind.bind, Except.bind, exceptVals, Set.biUnion_singleton]
+  | ok a => simp [Bind.bind, Except.bind, exceptVals]
 
 /-- `Except ε` as a `ValsObserver`. -/
 def exceptValsObserver (ε : Type u) : ValsObserver (Except ε) where
@@ -247,13 +247,13 @@ def exceptErrorsObserver (ε : Type u) : EffectObserver (Except ε) (Set ε) whe
   eff := exceptErrors
   join_upper x f := by
     rw [except_errors_exact x f]
-    calc exceptErrors x ∪ ⋃ a ∈ exceptVals x, exceptErrors (f a)
-        ⊆ exceptErrors x ∪ ⋃ a : _, exceptErrors (f a) := by
-          apply Set.union_subset_union_right
-          apply Set.biUnion_subset_iUnion
+    apply Set.union_subset_union_right
+    intro e he
+    obtain ⟨a, _, he⟩ := he
+    exact le_iSup (fun a => exceptErrors (f a)) a he
   meet_lower x f := by
     apply le_trans inf_le_left
-    rw [← except_errors_exact x f]
+    rw [except_errors_exact x f]
     exact Set.subset_union_left
 
 /-- `Except ε` has a reachable effect observer with the exact error bound.
@@ -262,16 +262,16 @@ def exceptReachableErrorsObserver (ε : Type u) : ReachableEffectObserver (Excep
   eff := exceptErrors
   vals := exceptVals
   reachable_join_upper x f := by
+    rw [except_errors_exact x f]
+    apply Set.union_subset_union_right
     intro e he
-    rw [except_errors_exact x f] at he
-    rcases he with h | ⟨a, ha, he⟩
-    · exact Or.inl h
-    · right
-      simp only [Set.iSup_eq_iUnion, Set.mem_iUnion]
-      exact ⟨⟨a, ha⟩, he⟩
+    simp only [Set.mem_iUnion, exists_prop] at he
+    obtain ⟨a, ha, he⟩ := he
+    simp only [Set.iSup_eq_iUnion, Set.mem_iUnion]
+    exact ⟨⟨a, ha⟩, he⟩
   reachable_meet_lower x f := by
     apply le_trans inf_le_left
-    rw [← except_errors_exact x f]
+    rw [except_errors_exact x f]
     exact Set.subset_union_left
 
 /-- The **"hit error" Prop effect**: `True` on `Except.error`, `False` on `Except.ok`. -/
@@ -336,17 +336,20 @@ by `NSet.coe_bind`. Since `NSet α` is always nonempty, the guarded lower bound 
 def nsetValsObserver : ValsObserver NSet where
   vals s := (s : Set _)
   union_upper s f b hb := by
-    rwa [NSet.coe_bind]
+    change b ∈ (NSet.bind s f : Set _) at hb
+    rwa [NSet.coe_bind] at hb
   inter_lower_nonempty s f hne b hb := by
     obtain ⟨a, ha⟩ := hne
+    change b ∈ (NSet.bind s f : Set _)
     rw [NSet.coe_bind]
     exact ⟨a, ha, (Set.mem_iInter₂.mp hb) a ha⟩
 
 /-- NSet vals bind is exact. -/
 theorem nset_vals_bind_exact {α β : Type u} (s : NSet α) (f : α → NSet β) :
     (nsetValsObserver.vals (s >>= f) : Set β) =
-    ⋃ a ∈ (nsetValsObserver.vals s : Set α), nsetValsObserver.vals (f a) :=
-  NSet.coe_bind s f
+    ⋃ a ∈ (nsetValsObserver.vals s : Set α), nsetValsObserver.vals (f a) := by
+  change (NSet.bind s f : Set β) = ⋃ a ∈ (↑s : Set α), ↑(f a)
+  exact NSet.coe_bind s f
 
 /-- Since every `NSet` is nonempty, the guarded lower bound always applies. -/
 theorem nset_inter_lower_always {α β : Type u} (s : NSet α) (f : α → NSet β) :
