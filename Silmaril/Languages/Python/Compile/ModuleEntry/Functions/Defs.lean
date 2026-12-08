@@ -3565,12 +3565,6 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let tail ← lowerPlan tree index rest receivers
         return ⟨.callLivePair destination.val name reference left right lhs rhs :: tail.val,
           .callLivePair (exact ▸ site) destination.property tail.property⟩
-      if 0 < arguments.length && arguments.length ≤ 4 then
-        if let .ok ⟨actuals, checked⟩ := lowerLiveActuals tree.scope receivers arguments then
-          if actuals.any LinkedDescriptor.LiveActual.isField then
-            let tail ← lowerPlan tree index rest receivers
-            return ⟨.callLiveFields destination.val name reference actuals :: tail.val,
-              .callLiveFields site destination.property checked tail.property⟩
       match lowerArguments tree.scope arguments with
       | .ok operands =>
         let after := match target, arguments with
@@ -3588,10 +3582,19 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         return ⟨.call destination.val name reference operands.val :: tail.val,
           .call site destination.property operands.property tail.property⟩
       | .error flatError =>
-        let operands ← (lowerCallArguments tree.scope receivers arguments).mapError fun _ => flatError
-        let tail ← lowerPlan tree index rest receivers
-        return ⟨.nestedCall destination.val name reference operands.val :: tail.val,
-          .nestedCall site destination.property operands.property tail.property⟩
+        if let .ok operands := lowerCallArguments tree.scope receivers arguments then
+          let tail ← lowerPlan tree index rest receivers
+          return ⟨.nestedCall destination.val name reference operands.val :: tail.val,
+            .nestedCall site destination.property operands.property tail.property⟩
+        -- The checked field profile extends admission without replacing an
+        -- already admitted (possibly effectful) argument-selection route.
+        if arguments.length ≤ 4 then
+          if let .ok ⟨actuals, checked⟩ := lowerLiveActuals tree.scope receivers arguments then
+            if actuals.any LinkedDescriptor.LiveActual.isField then
+              let tail ← lowerPlan tree index rest receivers
+              return ⟨.callLiveFields destination.val name reference actuals :: tail.val,
+                .callLiveFields site destination.property checked tail.property⟩
+        throw flatError
     else if let some ⟨(name, .attribute receiver field), binding⟩ := binding? statement then
       let some ⟨read, same⟩ := attributeRead? tree.scope (receivers.instances ++ receivers.localModules) (.attribute receiver field)
         | throw (.scalar .expressionProfile)

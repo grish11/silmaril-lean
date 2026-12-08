@@ -3153,8 +3153,9 @@ instance and an exact flat, method-free owner with no possible equality
 override. This is default equality, not a generic identity shortcut.
 Distinct instances and custom equality remain outside this profile.
 
-A named call with one to four positional actuals may also use checked live
-field reads. At least one actual is a plain attribute of a syntactic
+If the existing call profiles do not admit a named call, one to four
+positional actuals may use checked live field reads. At least one actual
+is a plain attribute of a syntactic
 instance candidate; the others can be field reads, names, or scalar
 literals. Ordinary, Finite and Seeded save the live callee, then evaluate
 each actual once in source order before calling the ordinary binder. The
