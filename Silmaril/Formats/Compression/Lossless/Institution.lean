@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Compression.Lossless.Institution.Thms
+public import Silmaril.Formats.Compression.Lossless.Institution.Family.Thms
 public import Silmaril.Formats.Compression.Lossless.Institution.Measured.Thms
 
 /-! # Institutions of named lawful families
