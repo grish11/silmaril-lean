@@ -123,6 +123,7 @@ env:
     scripts/check-python-instance-alias-helper.py
     scripts/check-python-attribute-actual.py
     scripts/check-python-class-alias-actual.py
+    scripts/check-python-empty-str-subclass.py
     scripts/check-python-returned-receiver-store.py
     scripts/check-python-function-module.py
     scripts/check-python-delete-module-name.py

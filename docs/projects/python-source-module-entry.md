@@ -2527,6 +2527,24 @@ check raises `TypeError: __init__() should return None, not 'int'`. The
 allocated instance and its dictionary survive in the modeled heap,
 without publishing the call's destination.
 
+### Passive direct `str` subclasses with an empty payload
+
+A single reached stock `str` base can publish a class with a checked scalar
+body, no special names or methods, and exact stock metaclass. Rebinding the
+base name is not evidence of this profile. Nullary construction allocates a
+fresh linked object and its own dictionary; its native layout represents
+immutable empty text, not a bare `str` or an object-shaped base. Truth and
+scalar field reads check the object's live owner; writes preserve the owner,
+identity and empty payload. A known class scalar can be shadowed on the
+instance. Unclassified inherited native members are not reported missing,
+and calls with arguments refuse before allocation. Custom constructors,
+metaclasses, additional bases and general string operations remain outside
+this profile.
+
+This route does not supply `str`. The exact opt-in stock namespace reaches
+`testobject2.py`'s class publication, construction and both field readbacks;
+the narrower physical-prefix recipes still stop before those operations.
+
 ### Direct `int` subclasses returning an exact builtin number
 
 A separate retained-hook route checks the live stock `int` base, the

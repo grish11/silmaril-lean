@@ -496,6 +496,7 @@ def preparationResult {H α : Type} : EStateM.Result Failure H α → Except Fai
 
 def prepareLinkedClass {H : Type} (ops : Preparation H) (heap : H) (definition : LinkedClass)
     (arity : Nat) (enterInitializer : Bool) : EStateM.Result Failure H (LinkedInstance × Option Function) :=
+  if definition.emptyStrProfile && arity != 0 then .error .unsupportedPreparedCall heap else
   match Class.initializer (ops.project heap) definition with
   | .error failure => .error failure heap
   | .ok init =>

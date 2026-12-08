@@ -308,7 +308,7 @@ def ExceptionInstance.stockStr? : ExceptionInstance → Option Core.Text
 
 /-- Identities of the roots and heap-linked classes in a checked base vector. -/
 inductive ClassIdentity where
-  | object | type | int | list | linked (identity : CellId)
+  | object | type | int | list | str | linked (identity : CellId)
   deriving DecidableEq, Repr
 
 /-- Checked direct bases, winning layout base and C3 tail (without the new class). -/
@@ -363,6 +363,17 @@ structure LinkedClass where
   scalar projection is also available through the existing scalar profile. -/
   suiteNamespace : Option (List (String × SuiteField)) := none
   deriving DecidableEq, Repr
+
+/-- This native layout is admitted only with the exact stock `str` base.
+Every allocated instance of this profile has immutable empty text as its
+payload, independently of its instance dictionary. -/
+def emptyStrHierarchy : ClassHierarchy := ⟨[.str], .str, [.str, .object]⟩
+
+def LinkedClass.emptyStrProfile (cls : LinkedClass) : Bool :=
+  cls.hierarchy == some emptyStrHierarchy && cls.base.isNone && cls.method.isNone &&
+    cls.metaclass.isNone && cls.prepareKeywords.isNone && cls.hooks.isEmpty &&
+    cls.copiedNamespace.isNone && cls.suiteNamespace.isNone &&
+    cls.attributes.all (fun field => !field.1.startsWith "__")
 
 /-- No ordinary scalar attribute path may treat an object-valued suite
 field as missing, or bypass a possible descriptor via an instance entry. -/
@@ -1208,11 +1219,22 @@ def Heap.dictionaryTruth? (heap : Heap) (object : Core.Module.Dictionary.Object)
   ((heap.dictionaryEntries? object).map (!·.isEmpty)).orElse fun _ =>
     (heap.namespaceDictionaryEntries? object).map (!·.isEmpty)
 
+/-- The only native string-subclass allocation currently admitted carries
+empty text. Check the original class and object identities before exposing
+this implied immutable payload; the mutable dictionary is separate. -/
+def Heap.emptyStrPayload? (heap : Heap) (handle : LinkedInstance) : Option Core.Text := do
+  let some (.linkedInstanceData live _) ← heap.lookup handle.identity | none
+  let some (.linkedClass owner) ← heap.lookup handle.classId | none
+  if live == handle && owner.identity == handle.classId && owner.emptyStrProfile then
+    some (Core.Text.ofString "") else none
+
 def Value.checkedStockTruth (heap : Heap) : Value → Except Failure Bool
   | .dictionary object =>
     (heap.dictionaryTruth? object).elim (.error .unsupportedDictionaryOperand) .ok
   | .text contents => .ok contents.truth
   | .bytes contents => .ok (!contents.isEmpty)
+  | .linkedInstance handle => ((heap.emptyStrPayload? handle).map Core.Text.truth).elim
+      (.error .unsupportedPreparedCall) .ok
   | value => (value.scalar?.map Core.Module.Value.truth).elim (.error .unsupportedPreparedCall) .ok
 
 def invokeStockBool {Input : Type} (heap : Heap) (project : Input → Option Value)
@@ -1552,7 +1574,8 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .float64 value => !value.val.isZero
   | .text value => value.truth
   | .bytes contents => !contents.isEmpty
-  | .localModule _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .generatorFunction _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _
+  | .linkedInstance handle => ((heap.emptyStrPayload? handle).map Core.Text.truth).getD true
+  | .localModule _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .generatorFunction _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _
   | .classMethod _ | .classMethodAccess _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => true
   | .tuple items => !items.isEmpty
   | .functionTuple .. => true
