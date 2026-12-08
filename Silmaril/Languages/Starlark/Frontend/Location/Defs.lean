@@ -2,7 +2,7 @@ module
 
 /-! Source locations shared by intake and checked elaboration, without the lexer. -/
 
-public section
+@[expose] public section
 
 namespace Silmaril.Languages.Starlark.Frontend
 
