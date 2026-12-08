@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Formats.Compression.Lossless.Analysis.Aggregate.Defs
 public import Silmaril.Formats.Compression.Lossless.Analysis.Ratio.Defs
+import Silmaril.Proofs.Formats.Compression.Lossless.Analysis.Ratio
 
 public section
 
@@ -93,12 +94,13 @@ theorem covers_total (enc : α → Bytes) (law : Law α) : Covers (fun x => some
 
 theorem belowTotal_iff (M : Measured α) (enc : α → Bytes) (p q : Nat) :
     M.BelowTotal enc p q ↔
-      0 < weightedSize M.size M.law ∧ q * weightedEncoded (fun x => some (enc x)) M.law < p * weightedSize M.size M.law :=
+      0 < q ∧ 0 < weightedSize M.size M.law ∧
+        q * weightedEncoded (fun x => some (enc x)) M.law < p * weightedSize M.size M.law :=
   ⟨fun h => h.2, fun h => ⟨covers_total enc M.law, h⟩⟩
 
 theorem within_of_below {enc : α → Option Bytes} {size : α → Nat} {law : Law α} {p q : Nat}
     (h : AggregateBelow enc size law p q) : AggregateWithin enc size law p q :=
-  ⟨h.1, h.2.1, Nat.le_of_lt h.2.2⟩
+  ⟨h.1, h.2.1, h.2.2.1, Nat.le_of_lt h.2.2.2⟩
 
 /-- Plaintexts of sizes 1 and 3, each encoded in one byte, with equal weight. -/
 def example2 : Law Nat := [(1, 1), (3, 1)]
@@ -107,11 +109,46 @@ def oneByte : Nat → Option Bytes := fun _ => some [0]
 
 theorem aggregate_not_pointwise :
     AggregateWithin oneByte id example2 1 2 ∧ ¬ Within id 1 2 [0] 1 := by
-  refine ⟨⟨fun _ _ _ => rfl, by decide, by decide⟩, by unfold Within; decide⟩
+  refine ⟨⟨fun _ _ _ => rfl, by decide, by decide, by decide⟩, by unfold Within; decide⟩
 
 theorem aggregate_ne_mean :
     aggregateRatio oneByte id example2 = some (1 / 2) ∧
       ((1 : Rat) / 1 + 1 / 3) / 2 = 2 / 3 ∧ (1 / 2 : Rat) ≠ 2 / 3 := by
   decide +kernel
+
+theorem below_iff_rat {enc : α → Option Bytes} {size : α → Nat} {law : Law α} {p q : Nat}
+    (covers : Covers enc law) (hq : 0 < q) (hs : 0 < weightedSize size law) :
+    AggregateBelow enc size law p q ↔
+      (weightedEncoded enc law : Rat) / weightedSize size law < (p : Rat) / q := by
+  rw [Ratio.rat_lt_iff hs hq]
+  constructor
+  · intro h; have := h.2.2.2; rw [Nat.mul_comm]; exact this
+  · intro h; exact ⟨covers, hq, hs, by rw [Nat.mul_comm]; exact h⟩
+
+theorem within_iff_rat {enc : α → Option Bytes} {size : α → Nat} {law : Law α} {p q : Nat}
+    (covers : Covers enc law) (hq : 0 < q) (hs : 0 < weightedSize size law) :
+    AggregateWithin enc size law p q ↔
+      (weightedEncoded enc law : Rat) / weightedSize size law ≤ (p : Rat) / q := by
+  rw [Ratio.rat_le_iff hs hq]
+  constructor
+  · intro h; have := h.2.2.2; rw [Nat.mul_comm]; exact this
+  · intro h; exact ⟨covers, hq, hs, by rw [Nat.mul_comm]; exact h⟩
+
+theorem q_zero_not_below (enc : α → Option Bytes) (size : α → Nat) (law : Law α) (p : Nat) :
+    ¬ AggregateBelow enc size law p 0 := fun h => Nat.lt_irrefl 0 h.2.1
+
+/-- One plaintext of size 1 encoded in 100 bytes. -/
+def hundredBytes : Nat → Option Bytes := fun _ => some (List.replicate 100 0)
+
+def single : Law Nat := [(1, 1)]
+
+theorem q_zero_regression :
+    0 * weightedEncoded hundredBytes single < 1 * weightedSize id single ∧
+      ¬ AggregateBelow hundredBytes id single 1 0 ∧ ¬ AggregateBelow hundredBytes id single 1 1 := by
+  refine ⟨by decide, q_zero_not_below _ _ _ _, ?_⟩
+  intro h
+  have := h.2.2.2
+  revert this
+  decide
 
 end Silmaril.Proofs.Formats.Compression.Lossless.Analysis.Aggregate

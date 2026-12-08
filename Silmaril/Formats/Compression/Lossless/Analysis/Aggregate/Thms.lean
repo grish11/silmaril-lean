@@ -4,7 +4,9 @@ public import Silmaril.Formats.Compression.Lossless.Analysis.Aggregate.Defs
 public import Silmaril.Formats.Compression.Lossless.Analysis.Ratio.Defs
 import Silmaril.Proofs.Formats.Compression.Lossless.Analysis.Aggregate
 
-/-! Laws of the aggregate ratio.
+/-! Laws of the aggregate ratio. Bounds carry the guard `0 < q`. Under it,
+coverage and a positive denominator, they are exactly the rational comparison
+of the aggregate ratio with `p / q` (`aggregateBelow_iff_rat`, `aggregateWithin_iff_rat`).
 
 - **Naturality.** Along a pushforward `law.map f`, weighted sums, coverage and
   bounds are those of the pulled-back encoder and measure. A
@@ -70,7 +72,8 @@ theorem covers_total (enc : α → Bytes) (law : Law α) : Covers (fun x => some
 /-- For a total encoder, the strict bound is a positive denominator and the inequality. -/
 theorem Measured.belowTotal_iff (M : Measured α) (enc : α → Bytes) (p q : Nat) :
     M.BelowTotal enc p q ↔
-      0 < weightedSize M.size M.law ∧ q * weightedEncoded (fun x => some (enc x)) M.law < p * weightedSize M.size M.law := by
+      0 < q ∧ 0 < weightedSize M.size M.law ∧
+        q * weightedEncoded (fun x => some (enc x)) M.law < p * weightedSize M.size M.law := by
   apply Proofs.Formats.Compression.Lossless.Analysis.Aggregate.belowTotal_iff
 
 /-- A strict bound gives the non-strict one. -/
@@ -102,5 +105,33 @@ theorem Measured.below_positivePart_iff (M : Measured α) (enc : α → Option B
 theorem Measured.covers_iff_of_support {M : Measured α} (support : M.PositiveSupport) (enc : α → Option Bytes) :
     Covers enc M.law ↔ ∀ p ∈ M.law, (enc p.1).isSome :=
   ⟨fun h p hp => h p hp (support p hp), fun h p hp _ => h p hp⟩
+
+/-- Under the guards, the strict bound is the rational comparison of the aggregate ratio with `p / q`. -/
+theorem aggregateBelow_iff_rat {enc : α → Option Bytes} {size : α → Nat} {law : Law α} {p q : Nat}
+    (covers : Covers enc law) (hq : 0 < q) (hs : 0 < weightedSize size law) :
+    AggregateBelow enc size law p q ↔
+      (weightedEncoded enc law : Rat) / weightedSize size law < (p : Rat) / q := by
+  apply Proofs.Formats.Compression.Lossless.Analysis.Aggregate.below_iff_rat <;> assumption
+
+/-- Under the guards, the non-strict bound is the rational comparison with `p / q`. -/
+theorem aggregateWithin_iff_rat {enc : α → Option Bytes} {size : α → Nat} {law : Law α} {p q : Nat}
+    (covers : Covers enc law) (hq : 0 < q) (hs : 0 < weightedSize size law) :
+    AggregateWithin enc size law p q ↔
+      (weightedEncoded enc law : Rat) / weightedSize size law ≤ (p : Rat) / q := by
+  apply Proofs.Formats.Compression.Lossless.Analysis.Aggregate.within_iff_rat <;> assumption
+
+/-- A zero denominator `q` never gives a strict bound. -/
+theorem q_zero_not_below (enc : α → Option Bytes) (size : α → Nat) (law : Law α) (p : Nat) :
+    ¬ AggregateBelow enc size law p 0 := by
+  apply Proofs.Formats.Compression.Lossless.Analysis.Aggregate.q_zero_not_below
+
+/-- Regression: with `q = 0` the bare strict inequality would accept a 100-byte
+encoding of a size-1 plaintext. The guarded bound rejects it, both at `1 / 0`
+and at the genuine threshold `1 / 1`. -/
+theorem q_zero_regression :
+    ∃ (enc : Nat → Option Bytes) (law : Law Nat),
+      0 * weightedEncoded enc law < 1 * weightedSize id law ∧
+        ¬ AggregateBelow enc id law 1 0 ∧ ¬ AggregateBelow enc id law 1 1 :=
+  ⟨_, _, Proofs.Formats.Compression.Lossless.Analysis.Aggregate.q_zero_regression⟩
 
 end Silmaril.Formats.Compression.Lossless.Analysis

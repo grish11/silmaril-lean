@@ -12,7 +12,9 @@ byte length for `Bytes`. Mathlib-free.
 divide-by-zero convention.
 
 **Bounds** are stated by cross-multiplication, `stored.length * q ≤ p * measure x`
-for the bound `p / q`, so they need no division. At measure zero such a bound
+for the rational threshold `p / q` with `0 < q`, so they need no division. The
+guard `0 < q` is part of every bound. For `q = 0` the inequality alone would
+hold vacuously. At measure zero such a bound
 forces `stored.length * q = 0`: an explicit reading, not a hidden convention.
 Scopes that should exclude zero-measure plaintexts say so.
 
@@ -50,9 +52,11 @@ def ratio (measure : α → Nat) (stored : Bytes) (x : α) : Option Rat :=
 /-- The ratio under the default measure. -/
 def sizeRatio [Size α] (stored : Bytes) (x : α) : Option Rat := ratio Size.size stored x
 
-/-- One encoding is within `p / q` (cross-multiplied). -/
+/-- One encoding is within the rational threshold `p / q`: `0 < q`, and the
+cross-multiplied inequality. Without `0 < q`, `q = 0` would make every encoding
+"within" the bound. -/
 def Within (measure : α → Nat) (p q : Nat) (stored : Bytes) (x : α) : Prop :=
-  stored.length * q ≤ p * measure x
+  0 < q ∧ stored.length * q ≤ p * measure x
 
 /-- Every successful encoding of every scoped plaintext is within `p / q`. -/
 def AllWithin (R : Rel α) (measure : α → Nat) (scope : α → Prop) (p q : Nat) : Prop :=
