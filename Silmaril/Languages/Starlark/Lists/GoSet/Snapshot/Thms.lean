@@ -23,6 +23,15 @@ theorem codesMembers_iff (fuel : Nat) (members : List Value) (out : Except Error
     CodesMembers fuel members out ↔ memberCodes fuel members = out :=
   Proofs.Languages.Starlark.Lists.GoSet.Snapshot.codesMembers_iff fuel members out
 
+theorem membershipKey_scalar {heap : Heap} {key : Value} {code : ScalarKey}
+    (checked : Runtime.keyCode key = .ok code) : membershipKey heap key = .ok (.scalar code) :=
+  Proofs.Languages.Starlark.Lists.GoSet.Snapshot.membershipKey_scalar checked
+
+theorem membershipCodes_scalar {heap : Heap} {fuel : Nat} {members : List Value} {codes : List ScalarKey}
+    (checked : CodesMembers fuel members (.ok codes)) :
+    membershipCodes heap fuel members = .ok (codes.map MembershipKey.scalar) :=
+  Proofs.Languages.Starlark.Lists.GoSet.Snapshot.membershipCodes_scalar checked
+
 theorem codesMembers_bound {fuel : Nat} {members : List Value} {codes : List ScalarKey}
     (valid : CodesMembers fuel members (.ok codes)) : members.length ≤ fuel :=
   Proofs.Languages.Starlark.Lists.GoSet.Snapshot.codesMembers_bound valid

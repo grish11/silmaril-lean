@@ -18,7 +18,7 @@ def methodType : Builtin → Option String
   | .setAdd _ | .setDiscard _ | .setRemove _ | .setClear _ | .setPop _ | .setUnion _ | .setIntersection _
   | .setDifference _ | .setSymmetricDifference _ | .setSuperset _ | .setSubset _ | .setUpdate _ => some "set"
   | .bytesElems _ => some "bytes"
-  | .stringAffix _ _ | .stringRemoveAffix _ _ | .stringSearch _ _ | .stringPartition _ _
+  | .stringAffix _ _ | .stringRemoveAffix _ _ | .stringSearch _ _ | .boundSearch .. | .stringPartition _ _
   | .stringReplace _ | .stringJoin _ | .stringFormat _ | .stringIsSpace _ | .stringCharacter _ _
   | .stringCase _ _ | .stringCaseConversion _ _ | .stringSplit _ _ | .stringSplitLines _
   | .stringStrip _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ => some "string"

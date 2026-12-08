@@ -29,7 +29,13 @@ inductive WindowBounds (typeError : Value → Error) (overflow : Int → Error) 
 inductive Attribute.Selects (state : State) : Attribute → List Value → Outcome Value → Prop where
   | bound {selector : Attribute} {receiver : Value} {method : Builtin} :
       receiver.moduleAddress? = none → selector.bind receiver = some method →
+      Attribute.searchSelection state.boundSearchIdentity receiver method = none →
       Selects state selector [receiver] (.ok (.builtin method) state)
+  | freshSearch {selector : Attribute} {receiver : Value} {method : Builtin} {kind : StringSearch} {text : String} :
+      receiver.moduleAddress? = none → selector.bind receiver = some method →
+      Attribute.searchSelection state.boundSearchIdentity receiver method = some (kind, text) →
+      Selects state selector [receiver] (.ok (.builtin (.boundSearch state.heap.size kind text))
+        {state with heap := state.heap.push ⟨.boundSearch kind text, true⟩})
   | missing {selector : Attribute} {receiver : Value} :
       receiver.moduleAddress? = none → selector.bind receiver = none →
       Selects state selector [receiver] (.error (.missingAttribute receiver selector.name) state)

@@ -44,16 +44,26 @@ inductive CodesMembers : Nat → List Value → Except Error (List ScalarKey) �
   | cons {fuel key code rest codes} : CodesKey key (.ok code) → CodesMembers fuel rest (.ok codes) →
       CodesMembers (fuel + 1) (key :: rest) (.ok (code :: codes))
 
+inductive CodesMembership (heap : Heap) : Nat → List Value → Except Error (List MembershipKey) → Prop where
+  | empty {fuel} : CodesMembership heap fuel [] (.ok [])
+  | work {key rest} : CodesMembership heap 0 (key :: rest) (.error .setWorkLimit)
+  | keyFault {fuel key rest error} : membershipKey heap key = .error error →
+      CodesMembership heap (fuel + 1) (key :: rest) (.error error)
+  | tailFault {fuel key code rest error} : membershipKey heap key = .ok code →
+      CodesMembership heap fuel rest (.error error) → CodesMembership heap (fuel + 1) (key :: rest) (.error error)
+  | cons {fuel key code rest codes} : membershipKey heap key = .ok code →
+      CodesMembership heap fuel rest (.ok codes) → CodesMembership heap (fuel + 1) (key :: rest) (.ok (code :: codes))
+
 /-- A hit means that an original representative in the reached snapshot has
-the same canonical scalar code. Faults precede both hit and miss. -/
+the same checked key code. Faults precede both hit and miss. -/
 inductive Contains (heap : Heap) (address : Address) (key : Value) : Except Error Bool → Prop where
   | readFault {error} : Observes heap address (.error error) → Contains heap address key (.error error)
   | queryFault {members frozen error} : Observes heap address (.ok (members, frozen)) →
-      CodesKey key (.error error) → Contains heap address key (.error error)
+      membershipKey heap key = .error error → Contains heap address key (.error error)
   | membersFault {members frozen code error} : Observes heap address (.ok (members, frozen)) →
-      CodesKey key (.ok code) → CodesMembers inputLimit members (.error error) → Contains heap address key (.error error)
+      membershipKey heap key = .ok code → CodesMembership heap inputLimit members (.error error) → Contains heap address key (.error error)
   | result {members frozen code codes flag} : Observes heap address (.ok (members, frozen)) →
-      CodesKey key (.ok code) → CodesMembers inputLimit members (.ok codes) →
+      membershipKey heap key = .ok code → CodesMembership heap inputLimit members (.ok codes) →
       (flag = true ↔ code ∈ codes) → Contains heap address key (.ok flag)
 
 end Silmaril.Languages.Starlark.Lists.GoSet.Snapshot

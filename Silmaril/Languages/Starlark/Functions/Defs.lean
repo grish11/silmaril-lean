@@ -154,9 +154,18 @@ inductive CallPlan (available : List DeclarationId) where
   | closure (prepared : Prepared available)
   | builtin (id : Builtin) (actual : Actual)
 
+/-- Resolve a saved search binding only after argument expansion. Primitive
+builtin invocation sees the original search descriptor, not the identity. -/
+def prepareBuiltin {available : List DeclarationId} (actual : Actual) : Builtin → Meaning (CallPlan available)
+  | .boundSearch address kind receiver => fun state =>
+    if state.heap.checkBoundSearch address kind receiver then
+      .ok (.builtin (.stringSearch kind receiver) actual) state
+    else .error (if state.heap[address]?.isNone then .danglingAddress address else .wrongCellKind address) state
+  | id => pure (.builtin id actual)
+
 def prepareExpanded (program : Program) (available : List DeclarationId) (actual : Actual) :
     Lists.Value → Meaning (CallPlan available)
-  | .builtin id => pure (.builtin id actual)
+  | .builtin id => prepareBuiltin actual id
   | .function address => do
     let closure ← getClosure address
     match program[closure.declaration]? with

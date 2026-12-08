@@ -190,7 +190,8 @@ inductive Finishes (names : List String) (caller : State) :
           printTrace := state.printTrace
           callableRender := state.callableRender
           frozenListIndexDiagnostic := state.frozenListIndexDiagnostic
-          recursiveCallDiagnostic := state.recursiveCallDiagnostic })
+          recursiveCallDiagnostic := state.recursiveCallDiagnostic
+          boundSearchIdentity := state.boundSearchIdentity })
   | published {state : State} {values : List (String × Value)} {heap : Lists.Heap} :
       Globals state names values →
       Lists.Freezes state.heap (values.filterMap fun (_, value) => value.address?) heap →
@@ -202,6 +203,7 @@ inductive Finishes (names : List String) (caller : State) :
             printTrace := state.printTrace
             callableRender := state.callableRender
             frozenListIndexDiagnostic := state.frozenListIndexDiagnostic
-            recursiveCallDiagnostic := state.recursiveCallDiagnostic })
+            recursiveCallDiagnostic := state.recursiveCallDiagnostic
+            boundSearchIdentity := state.boundSearchIdentity })
 
 end Silmaril.Languages.Starlark.Modules.Resolve.Capture.Leaf

@@ -77,6 +77,8 @@ inductive Pair where
   | unsupported
 
 def Pair.ofValues : Value → Value → Pair
+  | .builtin (.boundSearch a _ _), .builtin (.boundSearch b _ _) => .moduleIdentities a b
+  | .builtin (.boundSearch ..), _ | _, .builtin (.boundSearch ..) => .different
   | .moduleObj a, .moduleObj b => .moduleIdentities a b
   | .moduleObj _, _ | _, .moduleObj _ => .different
   | .bytesElems a, .bytesElems b => .byteStrings a b

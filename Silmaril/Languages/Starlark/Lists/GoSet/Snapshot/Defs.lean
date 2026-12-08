@@ -45,12 +45,34 @@ def memberCodes : Nat → List Value → Except Error (List ScalarKey)
     let codes ← memberCodes fuel rest
     .ok (code :: codes)
 
+inductive MembershipKey where
+  | scalar (code : ScalarKey)
+  | boundSearch (address : Address)
+  deriving DecidableEq
+
+/-- Membership reads a live identity token, never a receiver equality test.
+Mutating set operations still use the separate scalar snapshot. -/
+def membershipKey (heap : Heap) (key : Value) : Except Error MembershipKey :=
+  match key with
+  | .builtin (.boundSearch address kind receiver) =>
+    if heap.checkBoundSearch address kind receiver then .ok (.boundSearch address)
+    else .error (.setKeyProfile key)
+  | _ => (keyCode key).map MembershipKey.scalar
+
+def membershipCodes (heap : Heap) : Nat → List Value → Except Error (List MembershipKey)
+  | _, [] => .ok []
+  | 0, _ :: _ => .error .setWorkLimit
+  | fuel + 1, key :: rest => do
+    let code ← membershipKey heap key
+    let codes ← membershipCodes heap fuel rest
+    .ok (code :: codes)
+
 /-- Reached typed read, query validation (even for an empty set), then bounded
 snapshot lookup. Neither freeze nor active iterators restrict a read. -/
 def contains (heap : Heap) (address : Address) (key : Value) : Except Error Bool := do
   let (members, _) ← readCell heap address
-  let code ← keyCode key
-  let codes ← memberCodes inputLimit members
+  let code ← membershipKey heap key
+  let codes ← membershipCodes heap inputLimit members
   .ok (decide (code ∈ codes))
 
 end Silmaril.Languages.Starlark.Lists.GoSet.Snapshot

@@ -32,9 +32,12 @@ theorem field_exact (state : State) (name : Array UInt8) (fields : List (String 
     (found : fields.find? (fun field => field.1 == selector.name) = some (selector.name, value)) :
     let after := { state with heap := state.heap.push ⟨.moduleObj name fields, false⟩ }
     selector.select [.moduleObj state.heap.size] after = .ok value after := by
-  change fromExcept (Heap.objectAttr (state.heap.push ⟨.moduleObj name fields, false⟩)
-    state.heap.size selector.name) _ = _
-  simp [Heap.objectAttr, Heap.objectData, found, fromExcept, bind, Except.bind, pure, Except.pure, EStateM.pure]
+  change Attribute.finishSelection (.moduleObj state.heap.size) _
+    (Heap.objectAttr (state.heap.push ⟨.moduleObj name fields, false⟩) state.heap.size selector.name) = _
+  have read : Heap.objectAttr (state.heap.push ⟨.moduleObj name fields, false⟩) state.heap.size selector.name = .ok value := by
+    simp [Heap.objectAttr, Heap.objectData, found, bind, Except.bind, pure, Except.pure]
+  rw [read]
+  cases value <;> rfl
 
 theorem ordered (actual : Actual) : (members actual).Pairwise (fun a b => a.1 ≤ b.1) := by
   unfold members

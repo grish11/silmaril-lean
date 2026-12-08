@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Defs
 public import Silmaril.Languages.Starlark.Lists.GoDictionary.Abstraction.Defs
 import Silmaril.Languages.Starlark.Lists.GoDictionary.Abstraction.Thms
+import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Thms
 
 public section
 
@@ -51,6 +52,14 @@ private theorem codes_lookup (entries : List Entry) (query : ScalarKey) (fuel : 
         · simp [findEntry, code, same]
         · simpa [findEntry, code, same, Ne.symm same] using sameResult
 
+theorem scalar_snapshot_related (heap : Heap) (storage : Storage) (entries : List Entry)
+    (query : ScalarKey) (related : Related heap scalarProfile storage.table entries)
+    (bounded : entries.length ≤ Runtime.inputLimit) :
+    ∃ codes, Snapshot.memberCodes Runtime.inputLimit storage.elements = .ok codes ∧
+      decide (query ∈ codes) = (findEntry [.scalar query] entries).isSome := by
+  rw [elements_eq related]
+  exact codes_lookup entries query Runtime.inputLimit bounded (scalar_entries related)
+
 /-- Lookup in a bounded published projection of a related scalar table agrees
 with its checked physical lookup (without dictionary error suppression). -/
 theorem membership_related (heap : Heap) (address : Address) (storage : Storage) (entries : List Entry)
@@ -61,11 +70,11 @@ theorem membership_related (heap : Heap) (address : Address) (storage : Storage)
       (lookupEntry heap scalarProfile storage.table (.scalar value)).map Option.isSome = .ok flag := by
   have phys := lookup_agrees heap scalarProfile storage.table entries (.scalar value) _
     (scalar_coherent heap) related rfl
-  obtain ⟨codes, computed, sameResult⟩ := codes_lookup entries (ScalarKey.ofValue value) Runtime.inputLimit bounded
-    (scalar_entries related)
+  obtain ⟨_, computed, sameResult⟩ := scalar_snapshot_related heap storage entries (ScalarKey.ofValue value) related bounded
+  have coded := Snapshot.membershipCodes_scalar (heap := heap) ((Snapshot.codesMembers_iff ..).mpr computed)
   refine ⟨(findEntry [.scalar (ScalarKey.ofValue value)] entries).isSome, ?_, ?_⟩
-  · simp [Snapshot.contains, Runtime.readCell, cell, elements_eq related, Runtime.keyCode,
-      computed, bind, Except.bind, sameResult]
+  · simp [Snapshot.contains, Runtime.readCell, cell, Snapshot.membershipKey, Runtime.keyCode,
+      coded, bind, Except.bind, Except.map, List.mem_map, sameResult]
   · rw [phys]; rfl
 
 private theorem put_length (entry : Entry) (entries : List Entry) :

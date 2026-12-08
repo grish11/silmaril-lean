@@ -129,10 +129,12 @@ theorem planDiscard_contains {heap : Heap} {address : Address} {members : List V
     {frozen : Bool} {key : Value} {next : Option (List Value)}
     (cell : heap[address]? = some ⟨.set members, frozen⟩) (plan : PlansDiscard members key (.ok next)) :
     Snapshot.contains heap address key = .ok next.isSome := by
-  apply (Snapshot.contains_iff ..).mp
   cases plan with
   | result query stored erased =>
-    refine .result (.live cell) query stored ?_
+    have q := Snapshot.membershipKey_scalar (heap := heap) ((Snapshot.codesKey_iff ..).mp query)
+    have s := Snapshot.membershipCodes_scalar (heap := heap) stored
+    simp only [Snapshot.contains, Runtime.readCell, cell, q, s, bind, Except.bind, Except.ok.injEq,
+      List.mem_map, Snapshot.MembershipKey.scalar.injEq, exists_eq_right]
     cases erased with
     | absent miss => simp [miss]
     | hit _ codes _ _ => simp [codes]
