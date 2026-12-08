@@ -3237,6 +3237,16 @@ returned class against the reached heap before publishing it. Later calls
 use the ordinary class constructor and initializer continuation. A failed
 factory or constructor preserves the previous destination and reached heap.
 
+A chained assignment can enter a recorded closure factory and the actual
+function it returns, with one integer literal or live name per call. The
+factory is selected before its operand and completes before the second
+operand reads the reached namespace. Both ordinary binders use the live
+function descriptors; the captured provider is used when present. A failed
+operand or binder attempt has no entry receipt. A fault in either frame
+keeps reached writes and prevents destination binding. In `locals-function.py`,
+this delivers the missing `locals` from the second frame without supplying
+it or reaching the checks after the chained assignment.
+
 At a top-level unpack, a one-integer call can enter a recorded factory
 that constructs and returns two distinct closure locals. With captured
 builtins, the live callee and the body's admitted reads use the captured
