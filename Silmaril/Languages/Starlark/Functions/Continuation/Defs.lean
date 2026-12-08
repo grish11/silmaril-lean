@@ -18,11 +18,6 @@ inductive Progress (α : Type) where
   | unsupported (state : State)
   | entryFault (fault : CallDepth.Fault) (state : State)
 
-def Progress.map {α β : Type} (f : α → β) : Progress α → Progress β
-  | .done out => .done (f out)
-  | .unsupported state => .unsupported state
-  | .entryFault fault state => .entryFault fault state
-
 /-- This entry point is a single top-level initializer, with no host catalog. -/
 def rootStack : CallDepth.Stack := #[.user (.module 0) false]
 
@@ -66,7 +61,7 @@ def suspend (program : Program) (destination : Binding) (caller : State) (callee
             (fun _ => bindFrame declaration closure actual) (rootStack, reached) with
         | .error (.inl fault) (_, after) => .entryFault fault after
         | .error (.inr fault) (_, after) => .done (.error (fault, after))
-        | .ok () (stack, active) => .done (.ok ⟨destination, reached, stack, declaration.body, active⟩)
+        | .ok () (stack, active) => .done (.ok ⟨destination, caller, stack, declaration.body, active⟩)
   | _ => .done (.error (.notCallable, caller))
 
 /-- Resume with the caller's bindings, keeping the reached heap. A fault from
