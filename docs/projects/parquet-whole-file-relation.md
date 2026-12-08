@@ -463,3 +463,20 @@ states completeness as a separate caller contract.
   `is_compressed = false` page in a GZIP column from the relation alone.
 - **Not claimed.** Completeness for compressed GZIP, Snappy, ZSTD and legacy
   LZ4 suffixes.
+
+#### Optional column chunks
+
+[`Optional/Chunk`](../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Optional/Chunk/Defs.lean)
+lifts `OptionalV2PageWith` to one column chunk.
+
+- **Relation.** `ChunkPages t … frames …` is stated for given frames, because
+  the page layer has no declarative header-bytes relation. It requires
+  `Page.Chain` framing in the source, pages related in order through their
+  projected V2 PLAIN metadata, and the concatenated nullable slots numbering the
+  admitted rows.
+- **Laws.**
+  - `read_sound` ties the relation to the frames `Page.readChunk` produced.
+  - `read_complete`: given that framing outcome, a slice-decoder completeness
+    contract and page admissions, every related chunk is read.
+  - `chunk_counts`: rows = Σ values, absent slots = Σ nulls.
+- **Example.** A kernel-only two-page example at the relation level.
