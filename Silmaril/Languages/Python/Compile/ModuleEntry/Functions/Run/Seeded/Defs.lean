@@ -2662,21 +2662,80 @@ def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
       else fallback ()
     | _, _ => fallback ()
 
+/-- Plain chained operands use reached names, not the ambient stock seed. -/
+def chainedClosureOperand? : Core.Module.Functions.Operand → Bool
+  | .literal (.int _) | .readGlobal _ => true
+  | _ => false
+
+def readChainedClosureOperand (space : Namespace) (context : CallContext) :
+    Core.Module.Functions.Operand → Except ModuleFailure Core.Closure.Value
+  | .literal (.int value) => .ok (.int value)
+  | .readGlobal name => do
+    let value ← readTupleCallName space context name
+    (ordinaryValue? value).elim (.error .unsupported) .ok
+  | _ => .error .unsupported
+
+/-- Each saved descriptor gets its own ordinary invocation. Readback issues
+receipts for entered calls only, and uses the reached provider on a fault. -/
+def observeChainedClosureStage (space : Namespace) (context : CallContext) (name : String)
+    (closure : Function) (operand : Core.Module.Functions.Operand) :
+    Except ModuleFailure Value × List CallEvent × Heap :=
+  match readChainedClosureOperand space context operand with
+  | .error error => (.error error, [], context.heap)
+  | .ok input =>
+    let session := moduleSession space context
+    decorationReadback space context (DecoratedDefinition.invokeLinked
+      (DecoratedDefinition.ordinaryRunner context.table) session context.fuel name
+      (.function closure) [input] ⟨context.heap, [], []⟩)
+
+/-- The outer operand is read only after the factory returns a real function
+and the caller has recovered its namespace with the factory's writes. -/
+def settleChainedClosure (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (factory : String)
+    (operand : Core.Module.Functions.Operand) : Except ModuleFailure Value × List CallEvent × Heap → Effect × Heap
+  | (.error error, calls, heap) => (⟨.error error, calls, none⟩, heap)
+  | (.ok (.function closure), calls, heap) =>
+    let (result, later, reached) := observeChainedClosureStage (applyGlobalWrites space heap) { context with heap }
+      (factory ++ "()") closure operand
+    let binding := result.bind fun value => (acceptCall destination value reached).mapError .ofCall
+    (⟨binding, calls ++ later, none⟩, reached)
+  | (.ok _, calls, heap) => (⟨.error .unsupported, calls, none⟩, heap)
+
+/-- A checked same-run closure factory with one plain operand per stage.
+Other chained calls retain the established descriptor route. -/
+def observeChainedClosure? (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (factory : String)
+    (inputs : List Core.Module.Functions.Operand) (arguments : List Argument) : Option (Effect × Heap) := do
+  let .bindGlobal _ := destination | none
+  let [first] := inputs | none
+  let [.scalar second] := arguments | none
+  unless chainedClosureOperand? first && chainedClosureOperand? second do none
+  let live := applyGlobalWrites space context.heap
+  match readTupleCallName live context factory with
+  | .error error => return (⟨.error error, [], none⟩, context.heap)
+  | .ok (.function closure) =>
+    unless context.acceptsFactory closure 1 do none
+    return settleChainedClosure live context destination factory second
+      (observeChainedClosureStage live context factory closure first)
+  | .ok _ => none
+
 /-- Settle the factory once, then use the returned value as the saved outer callee. -/
 def observeChainedCallIn (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (factory : String)
     (inputs : List Core.Module.Functions.Operand) (arguments : List Argument) : Effect × Heap :=
-  let observed :=
-    match Core.Module.SeededCall.resolveCall space #v[] (.global factory) (inputs.map lowerCallOperand) with
-    | .error error => (.ok ⟨.error error, none⟩, context.heap)
-    | .ok (.function closure, values) => invokePublishedArgument space context closure values
-    | .ok (callee, values) => invokeNestedTarget space context callee values
-  match argumentObservation factory observed with
-  | (.error error, calls, heap) => (⟨.error error, calls, none⟩, heap)
-  | (.ok callee, calls, heap) =>
-    let (effect, reached) := observeRemainingCallIn (applyGlobalWrites space heap) { context with heap } destination (factory ++ "()")
-      callee [] arguments
-    ({ effect with calls := calls ++ effect.calls }, reached)
+  if let some observed := observeChainedClosure? space context destination factory inputs arguments then observed
+  else
+    let observed :=
+      match Core.Module.SeededCall.resolveCall space #v[] (.global factory) (inputs.map lowerCallOperand) with
+      | .error error => (.ok ⟨.error error, none⟩, context.heap)
+      | .ok (.function closure, values) => invokePublishedArgument space context closure values
+      | .ok (callee, values) => invokeNestedTarget space context callee values
+    match argumentObservation factory observed with
+    | (.error error, calls, heap) => (⟨.error error, calls, none⟩, heap)
+    | (.ok callee, calls, heap) =>
+      let (effect, reached) := observeRemainingCallIn (applyGlobalWrites space heap) { context with heap }
+        destination (factory ++ "()") callee [] arguments
+      ({ effect with calls := calls ++ effect.calls }, reached)
 
 /-- Look through the current invocation's exact writes before projecting the
 original Seeded namespace. A seed-only binding is not a missing Python name. -/

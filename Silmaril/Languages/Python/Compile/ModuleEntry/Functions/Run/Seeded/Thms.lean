@@ -130,6 +130,21 @@ theorem observeTopLevelUnpack_unselected (space : Namespace) (context : CallCont
     observeTopLevelUnpack space context plan = observeUnpack space context plan := by
   simp [observeTopLevelUnpack, unselected]
 
+/-- A failed factory retains its heap and receipts without reading the second
+operand, entering a second frame or binding the destination. -/
+theorem settleChainedClosure_factoryFault (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (factory : String)
+    (operand : Core.Module.Functions.Operand) (error : ModuleFailure) (calls : List CallEvent) (heap : Heap) :
+    settleChainedClosure space context destination factory operand (.error error, calls, heap) =
+      (⟨.error error, calls, none⟩, heap) := rfl
+
+/-- Failure during operand preparation has no call receipt or heap change. -/
+theorem observeChainedClosureStage_operandFault (space : Namespace) (context : CallContext)
+    (name : String) (closure : Function) (operand : Core.Module.Functions.Operand) (error : ModuleFailure)
+    (failed : readChainedClosureOperand space context operand = .error error) :
+    observeChainedClosureStage space context name closure operand = (.error error, [], context.heap) := by
+  simp [observeChainedClosureStage, failed]
+
 theorem observePositionalNoneIn_collectorRefusal (space : Namespace) (context : CallContext) (name : String)
     (actuals : List Int) (closure : Function) (values : List Value)
     (resolved : Core.Module.SeededCall.resolveCall (applyGlobalWrites space context.heap) #v[] (.global name)
