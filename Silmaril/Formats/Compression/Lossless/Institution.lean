@@ -3,6 +3,7 @@ module
 public import Silmaril.Formats.Compression.Lossless.Institution.Thms
 public import Silmaril.Formats.Compression.Lossless.Institution.Family.Thms
 public import Silmaril.Formats.Compression.Lossless.Institution.Carrier.Thms
+public import Silmaril.Formats.Compression.Lossless.Institution.Carrier.Lawful.Thms
 public import Silmaril.Formats.Compression.Lossless.Institution.Measured.Thms
 
 /-! # Institutions of named lawful families
@@ -16,4 +17,6 @@ compression institutions with partial and total sound encoders. Their
 sentences are strict aggregate bounds, a ratio of expectations, on finite
 measured laws. Those are the **named** variant. The standalone
 measured-carrier institution, `CarrierInst.pInst`/`tInst`, has measured
-carriers as signatures, measure-preserving maps, and encoder models. -/
+carriers as signatures, measure-preserving maps, and observational (possibly
+lossy) encoder models. Its lossless variant, `CarrierInst.Lawful.lInst`/`ltInst`,
+has size-preserving embeddings and lawful codes with sound encoders. -/
