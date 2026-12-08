@@ -68,6 +68,6 @@ theorem payload_sound (bounds : Payload.Bounds) (codecId : Int) (input out : Lis
   Proofs.Formats.Parquet.PageBody.Collection.payload_sound bounds codecId input out h
 
 /-- The existing payload decoder as a checked dispatch for the default collection. -/
-def payload : Checked table Payload.Error := ⟨Payload.decode, payload_sound⟩
+@[expose] def payload : Checked table Payload.Error := ⟨Payload.decode, payload_sound⟩
 
 end Silmaril.Formats.Parquet.PageBody
