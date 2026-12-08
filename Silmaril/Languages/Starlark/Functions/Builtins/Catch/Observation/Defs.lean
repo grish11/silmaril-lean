@@ -58,6 +58,11 @@ def errorBytes? : Error → Option (Array UInt8)
   | .builtinKeyword (.host (.makeObject kind)) _ =>
     some s!"{kind.name}: unexpected arguments".toUTF8.data
   | .missingEmptyHostField kind name => some s!"{kind.name} has no .{name} field or method".toUTF8.data
+  | .fieldStoreReceiver field receiverType => some s!"can't assign to .{field} field of {receiverType}".toUTF8.data
+  | .fieldStoreFrozen kind => some s!"cannot set field on a frozen {kind.name}".toUTF8.data
+  | .fieldStoreName name suggestion =>
+    let suffix := suggestion.elim "" fun candidate => s!" (did you mean .{candidate}?)"
+    some s!"no .{name} field{suffix}".toUTF8.data
   | .freezeKeywords => some "freeze does not accept keyword arguments".toUTF8.data
   | .builtinArity (.host .freeze) 1 1 supplied =>
     some s!"freeze got {supplied} arguments, wants 1".toUTF8.data

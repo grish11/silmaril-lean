@@ -102,7 +102,7 @@ With the identifier and postfix opt-ins, the original `bytes.star` parses
 (97 commands), resolves, and reaches the line-3 load without running a field
 call. The prefix through line 9 reaches the same load.
 
-## Plain field stores: opt-in AST and lexical elaboration
+## Plain field stores: separate intake and execution opt-ins
 
 `parseFileUtf8WithFieldStores` admits `receiver.field = rhs` at module level
 and in function suites, under the supplied lexical and postfix profile. Use
@@ -118,34 +118,35 @@ statement, dot, and selector spans. A field-store node contributes no local or
 global binding. The lexical elaborator checks the RHS then the receiver, once
 each in the same lexical context, threading the declaration table in that
 order. It never looks up the selector as a variable. Ordinary operand lexical
-errors are returned unchanged. Once both operands resolve, module and suite
-compilers refuse `unsupportedFieldStore` with the original site. No code is
-emitted, not even a no-op, and neither loading nor source execution begins.
-[Field-assignment theorems](../../Silmaril/Languages/Starlark/Modules/Resolve/FieldAssignment/Thms.lean)
-state the operand sequence and static rejection. No default parser or loader
-selects this option, and it supplies neither a writable object protocol nor
-the Go test harness's `hasfields` binding.
+errors are returned unchanged. With `Lowering.Resolve.Profile.fieldStore`
+disabled (the default), module and suite compilers still return
+`unsupportedFieldStore` with the original site once both operands resolve.
+Enabling it emits a real store with that site. It does not enable field-store
+intake, adopt a host capability, or change another module's profile.
+[Resolution theorems](../../Silmaril/Languages/Starlark/Modules/Resolve/FieldAssignment/Thms.lean)
+state the operand sequence and disabled rejection.
 
-Pinned Go evaluates the RHS before the receiver for a plain field store. It
-then dispatches `HasSetField` on the resulting value; unlike a field read,
-this does not use the ordinary attribute lookup. A receiver fault or refusal
-retains earlier RHS effects. A successful `hasfields` write is visible through
-aliases; a list receiver is not settable and the test provider can reject a
-name even on a settable receiver. These are Go observations, not behavior of
-Lean's AST option.
+As in pinned Go, the statement evaluates the RHS once, then the receiver
+once, on the reached state. An operand fault prevents dispatch. Dispatch
+reads the receiver's live cell, rather than looking up the existing field or
+using a receiver snapshot. Successful dispatch replaces or adds one field at
+the same address, so an alias sees the stored value itself. A rejected write
+leaves the reached heap alone, not rolling back either operand's effects.
+The staged implementation retires its private bindings without rolling back
+heap changes or print/report events. See the [execution and storage theorems](../../Silmaril/Languages/Starlark/Functions/FieldAssignment/Thms.lean).
 
-On the unchanged first separator-aware `function.star` chunk, the opt-in
-path parses and places all 50 commands, including command 36 `hf.x = [len]`.
-Without the host capability, the resolver checks 34 preceding commands,
-then fails on unbound `hasfields` in command 35 at line 84. With the separate
-`HostBuiltin.makeObject .hasFields` opt-in, it checks 35 and stops with
-`unsupportedFieldStore` at command 36 (`85:1`, bytes `[2647,2659)`; dot
-`[2649,2650)`). The standalone resolver and finite graph preparation both
-reject before execution or dependency loading. There is no cold or warmed
-runtime result for this chunk. The default intake still stops at `85:6`.
-Go completes the chunk with its test harness and rejects the unbound
-`hasfields` name at `84:6` without that provider. The eighth chunk's Go
-recursion option is independent and is not implemented here.
+On unchanged separator-aware `function.star.01`, default intake still stops
+at `85:6`. Field-store intake alone still stops at unbound `hasfields` in
+command 35, and admitting the constructor without write emission still
+refuses command 36. With both resolution opt-ins, all 50 commands compile,
+including `hf.x = [len]` at `85:1`, bytes `[2647,2659)`, dot `[2649,2650)`.
+Standalone, cold, and warmed Lean runs with the real `assert.star` producer
+retire **10/50** commands and stop at `assert.eq(str(outer), …)` (command 11,
+line 27, `[663,704)`): checked string rendering rejects the function value.
+Neither the constructor nor the field store is reached in this stock run.
+Pinned Go completes the unchanged chunk with its genuine test harness.
+This measurement does not reach binary-add, hashing, or recursion questions;
+none is enabled by the store. The eighth chunk's recursion option is separate.
 
 ### Opt-in host-object constructor and reads
 
@@ -168,10 +169,34 @@ use the live tag or field. Missing reads from a fresh object and rejected
 arguments have typed faults with the pinned Go message. The existing
 publication walk freezes these objects and follows their field references.
 The historical `moduleObj` value constructor is shared as a reference;
-modules keep their own cell tag and behavior. This slice does not expose
-field stores, hashing/key use, binary `+`, nonempty-host name suggestions,
-or live host type labels in unrelated carrier-only diagnostic projections.
-See the [allocation and read theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/HostObject/Thms.lean).
+modules keep their own cell tag and behavior. See the
+[allocation and read theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/HostObject/Thms.lean).
+
+### Checked writes to the test provider
+
+Only the live `hasFields` cell is settable. As in pinned Go's `HasSetField`
+dispatch, a list or ordinary module is rejected as a receiver. For this
+provider the forbidden prefix is **`no`**, case-sensitive, not `x`: both
+`x` and `xyz` are accepted. A frozen provider rejects first with
+`cannot set field on a frozen hasfields`, including for a `no` name. An
+unfrozen `no` name reports `no .NAME field`, optionally with Go's spelling
+hint (ignore underscores and ASCII case, use byte edit distance, prefer the
+first sorted name at the best strictly admissible distance). The store accepts
+at most 128 fields per object and ASCII identifiers of at most 64 bytes.
+These Lean-only bounds and malformed heap references produce typed model
+faults instead of Go messages. Nonempty-host *read* spelling hints, hashing
+and key use, and the provider's special binary `+` remain outside this slice.
+
+Reached freeze controls use the real Go `assert.star` `freeze` function.
+Within the existing Lean explicit-freeze bounds, freezing an object reaches
+children installed by field writes, and a subsequent write checks the live
+frozen bit even if the receiver froze itself during evaluation. The ordinary
+Lean publication walk follows field edges on successful publication. Go's
+`ExecFileOptions` calls `globals.Freeze()` even after an evaluation error;
+Lean's failed initialization does not publish or perform that extra freeze.
+Separate Go control observations use `Program.Init` to compare reached values
+and events *before* that postprocessing, not to claim general publication or
+freeze parity.
 
 ## Opt-in pinned Go indentation
 

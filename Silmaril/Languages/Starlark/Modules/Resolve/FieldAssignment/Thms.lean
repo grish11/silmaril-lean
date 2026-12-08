@@ -40,12 +40,13 @@ theorem elaborateFieldAssignment_ordered (context : Context) (source : FieldAssi
   Proofs.Languages.Starlark.Modules.Resolve.FieldAssignment.ordered
     context source initial middle final rhs receiver rhsReads receiverReads first second
 
-/-- Even with an executable prefix, a module containing a top-level field
-store cannot run any commands. Earlier lexical refusals are not displaced. -/
+/-- With emission disabled, a module with a top-level field store cannot
+run any commands. Earlier lexical refusals are not displaced. -/
 theorem fieldAssignment_moduleRejects (before suffix : List Command) (source : FieldAssignment CompExpr)
-    (host : Catalog) (caller : Lists.State) (linked : Program) (profile : Profile) :
+    (host : Catalog) (caller : Lists.State) (linked : Program) (profile : Profile)
+    (disabled : profile.fieldStore = false) :
     let commands := before ++ .setField source :: suffix
     ∃ error, resolve commands linked profile = .error error ∧ runModule commands host caller linked profile = .error error :=
-  Proofs.Languages.Starlark.Modules.Resolve.FieldAssignment.moduleRejects before suffix source host caller linked profile
+  Proofs.Languages.Starlark.Modules.Resolve.FieldAssignment.moduleRejects before suffix source host caller linked profile disabled
 
 end Silmaril.Languages.Starlark.Modules.Resolve

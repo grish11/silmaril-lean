@@ -522,6 +522,11 @@ inductive BytesTextOrder where
 inductive Error where
   | moduleMemberLimit (count : Nat)
   | missingEmptyHostField (kind : HostObjectKind) (name : String)
+  | fieldStoreReceiver (name receiverType : String)
+  | fieldStoreFrozen (kind : HostObjectKind)
+  | fieldStoreName (name : String) (suggestion : Option String)
+  | fieldStoreNameProfile (name : String)
+  | fieldStoreMemberLimit (count : Nat)
   | freezeKeywords
   | freezeHeapLimit (size : Nat)
   | freezeFieldLimit (size : Nat)

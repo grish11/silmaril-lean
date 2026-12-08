@@ -33,6 +33,8 @@ structure Profile where
   host : List Lists.HostBuiltin := []
   /-- Admit the native name `print`; the reached thread still needs an explicit trace. -/
   print : Bool := false
+  /-- Admit code emission for plain field stores after separate AST intake. -/
+  fieldStore : Bool := false
   deriving DecidableEq, Repr
 
 /-- Names from the caller's already collected lexical scope. A nearer

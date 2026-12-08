@@ -281,6 +281,15 @@ def Expression.assignTargetCode (expr : Expression) (target : Lists.Iteration.Lo
 def setIndexCode (receiver subscript rhs : Expression) (stages : ExpressionStages) : Body :=
   stageIndexedWrite (receiver.compile stages) (subscript.compile stages) (rhs.compile stages)
 
+/-- Stage the two source operands into private slots. The scoped body drops
+those slots on either completion, retaining any reached heap and effects. -/
+def setFieldCode (site : Modules.Resolve.FieldAssignmentSite) (receiver rhs : Expression)
+    (stages : ExpressionStages) : Body :=
+  let rhsSlot : Binding := ⟨.global, "$field-store:rhs"⟩
+  let receiverSlot : Binding := ⟨.global, "$field-store:receiver"⟩
+  .evalScoped (.seq (rhs.compile stages rhsSlot) (.seq (receiver.compile stages receiverSlot)
+    (.setFieldExpr site (.atom (readSaved receiverSlot)) (.atom (readSaved rhsSlot)))))
+
 /-- The iterable runs once. The ordinary cursor saves each item for the
 mixed bind while preserving the suite's lexical slots across iterations. -/
 def forInPatternCode (target : AssignmentPattern) (iterable : Expression) (body : Body) : Body :=

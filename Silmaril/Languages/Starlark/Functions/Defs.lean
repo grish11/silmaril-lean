@@ -3,6 +3,8 @@ module
 public import Silmaril.Languages.Starlark.Functions.Builtins.Defs
 public import Silmaril.Languages.Starlark.Functions.Lowering.Syntax.Defs
 
+public import Silmaril.Languages.Starlark.Functions.FieldAssignment.Site.Defs
+
 @[expose] public section
 
 namespace Silmaril.Languages.Starlark.Functions
@@ -28,6 +30,7 @@ inductive Body where
   returned value. Target writes are outside the RHS scope. -/
   | assignTargetScoped (target : LoopTarget) (rhs : Body)
   | setIndexExpr (receiver subscript rhs : Lowering.Expr)
+  | setFieldExpr (site : Modules.Resolve.FieldAssignmentSite) (receiver rhs : Lowering.Expr)
   | augmentIndexExpr (op : AugmentedOp) (receiver subscript rhs : Lowering.Expr)
   /-- Finish a staged indexed operation without reading the destination slot again. -/
   | augmentSavedIndex (op : AugmentedOp) (receiver subscript previous rhs : Binding)
@@ -197,6 +200,9 @@ def Body.validateIn (inLoop : Bool) : Body → Except CallStaticError Unit
     rhs.validateCalls
     receiver.validateCalls
     subscript.validateCalls
+  | .setFieldExpr _ receiver rhs => do
+    rhs.validateCalls
+    receiver.validateCalls
   | .augmentIndexExpr _ receiver subscript rhs => do
     receiver.validateCalls
     subscript.validateCalls
