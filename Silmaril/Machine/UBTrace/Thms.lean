@@ -181,7 +181,7 @@ This is a *safety* characterization, not a termination guarantee: it says
 only that the read cannot hit UB, not that it returns a particular value. -/
 theorem ubReadByte_WP_noUB (m : Machine.Memory) (addr : Nat) :
     WP_noUB (ubReadByte m) addr ↔ Memory.locationDefined m addr := by
-  simp only [WP_noUB, NoUB, UBRun.instRecognizesUB, RecognizesUB.IsUB,
+  simp only [WP_noUB, NoUB, RecognizesUB.IsUB,
     ubReadByte, Memory.locationDefined]
   cases m.readByte? addr with
   | none   => simp [UBRun.isUB]
@@ -202,6 +202,6 @@ theorem ubReadByte_toContinuations_of_defined (m : Machine.Memory) (addr : Nat)
     -- Contradicts hdef: locationDefined requires isSome = true
     simp [Memory.locationDefined, hb] at hdef
   | some b =>
-    exact ⟨b, hb, by simp [ubReadByte, hb, UBRun.toContinuations]⟩
+    exact ⟨b, rfl, by simp only [ubReadByte, hb, UBRun.toContinuations]⟩
 
 end Silmaril.Machine.UBTrace
