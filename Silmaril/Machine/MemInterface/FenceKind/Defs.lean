@@ -42,8 +42,13 @@ structure FenceKindCat : Type 1 where
   carrier : Type
 
 /-- Coerce a fence-kind object to its carrier type, so that
-`k : K` is sugar for `k : K.carrier`. -/
-instance : CoeSort FenceKindCat Type := ⟨FenceKindCat.carrier⟩
+`k : K` is sugar for `k : K.carrier`.
+
+Marked `@[reducible]` so the coercion is kernel-transparent: without it,
+`base.withBarrier K` (which uses the coercion) is not definitionally equal
+to `base.withBarrier K.carrier`, breaking `rfl` proofs in functors over
+`FenceKindCat`. -/
+@[reducible] instance : CoeSort FenceKindCat Type := ⟨FenceKindCat.carrier⟩
 
 namespace FenceKindCat
 
