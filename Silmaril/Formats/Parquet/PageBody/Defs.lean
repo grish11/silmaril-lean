@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Formats.Parquet.ScalarPage.Defs
 public import Silmaril.Formats.Compression.Snappy.Wire.Defs
+public import Silmaril.Formats.Compression.Zstd.Format.Defs
 
 /-! # Parquet data-page bodies: stored bytes to exact expanded bytes
 
@@ -20,12 +21,16 @@ resource limit, and only for codecs with an independent specification:
 - UNCOMPRESSED (0) is the identity.
 - SNAPPY (1) is the raw block grammar `Snappy.Wire.Decodes`: the varint
   preamble, literal and copy elements, and `Snappy.Denotes`.
+- ZSTD (6) is `Zstd.Format.Decodes`: exactly one standard Zstandard frame,
+  with no dictionary, the header grammar, and the content checksum verified
+  when present, under some finite budget. Skippable and concatenated frames
+  are not specified.
 - LZ4_RAW (7) is the `Lz4Raw.Wire` grammar with `Lz4Raw.Denotes` from empty
   history.
 
 Every other codec is unspecified (`False`) here. In particular, `Payload.Decodes`
 states GZIP through `Gzip.decoder` equality, a decoder result rather than an
-independent specification, and ZSTD's `FrameWire` carries resource limits.
+independent specification.
 
 Resource limits are the separate `Fits`. -/
 
@@ -39,12 +44,13 @@ open Silmaril.Formats.Compression
 def Expands : Payload.Codec → List UInt8 → List UInt8 → Prop
   | .uncompressed, stored, expanded => expanded = stored
   | .snappy, stored, expanded => Snappy.Wire.Decodes stored expanded
+  | .zstd, stored, expanded => Zstd.Format.Decodes stored expanded
   | .lz4Raw, stored, expanded => ∃ block, Lz4Raw.Wire stored block ∧ Lz4Raw.Denotes none [] block expanded
   | _, _, _ => False
 
 /-- The codecs `Expands` specifies. -/
 def Specified : Payload.Codec → Prop
-  | .uncompressed | .snappy | .lz4Raw => True
+  | .uncompressed | .snappy | .zstd | .lz4Raw => True
   | _ => False
 
 /-- The specified codecs whose payload decoder is also proved complete for `Expands`. -/
