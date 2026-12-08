@@ -175,7 +175,7 @@ exactly the prior iterator stack, including duplicated enclosing guards. -/
 theorem run_retains (callback : Lists.Value → Meaning Lists.Value) (actual : Actual) (state : State)
     {fn : Lists.Value} (ready : unpack actual = .ok fn) :
     finishState (run callback actual state) =
-      { finishState (callback fn state) with iterators := state.iterators } := by
+      { finishState (callback fn state) with iterators := state.iterators } :=
   Proofs.Languages.Starlark.Functions.Builtins.Catch.runWith_retains _ callback actual state ready
 
 theorem finishesWith_iff (observe : Error → Option (Array UInt8)) (input out : Outcome Lists.Value) :

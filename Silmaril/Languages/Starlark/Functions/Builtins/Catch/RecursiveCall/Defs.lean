@@ -20,7 +20,7 @@ def linkedErrorBytes? (program : Program) (state : State) : Error → Option (Ar
     if !state.recursiveCallDiagnostic then none else
       let declaration ← program[id]?
       let name ← declaration.callableSourceName
-      if name.utf8ByteSize ≤ 128 && Frontend.isAsciiIdentifierWith .pinnedGo name then
+      if name.utf8ByteSize ≤ 128 && (declaration.lambdaSource || Frontend.isAsciiIdentifierWith .pinnedGo name) then
         some (recursiveCallMessage name)
       else none
   | other => errorBytes? other
