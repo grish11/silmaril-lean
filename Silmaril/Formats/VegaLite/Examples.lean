@@ -16,8 +16,35 @@ concrete datetime bridge to `Silmaril.Formats.DatetimeInterop`.
 2. Bar chart with aggregate (count)
 3. Scatter plot (x/y quantitative)
 4. Temporal line chart (date × value with timeUnit)
-5. Layered chart
-6. Stacked bar chart
+5. Component datetime / UTC timeUnit
+6. Layered chart
+7. Stacked bar chart
+8. Aggregate transform
+9. URL data source
+10. Binned scatter
+11. Typed table bridge (Csv.Typed.Table → InlineData → chart → JSON)
+
+## Schema validity vs. structural encoding
+
+The JSON encoder is structural (syntax-directed) and total. It does not
+validate against the VL v5 JSON schema. Known gaps between our AST
+construction and schema-valid wire syntax:
+
+- **Component datetimes in inline data**: `CellValue.temporal (.components {…})`
+  encodes as `{"year":…,"month":…}` — a plain JSON object. VL v5 inline `values`
+  expect strings (`"2023-01-15"`) or numbers (epoch ms) for temporal cells, not
+  DateTime Expression Objects. The component form is schema-valid only in
+  filter predicates, scale domains, and selection parameters.
+  Examples 1–3, 7–11 use string/number cell values → **schema-valid**.
+  Example 4 uses `VLDatetime.text` → string encoding → **schema-valid**.
+  Example 5 uses `VLDatetime.components` in inline data → **raw construction**
+  (structurally encoded but not VL-schema-valid as inline data).
+
+- **Expression strings**: `Transform.calculate` accepts opaque strings;
+  no VL expression syntax check.
+
+- **Mark/encoding combinations**: The encoder does not reject meaningless
+  combinations (e.g. `text` mark with `size` encoding).
 -/
 
 namespace Silmaril.Formats.VegaLite.Examples
