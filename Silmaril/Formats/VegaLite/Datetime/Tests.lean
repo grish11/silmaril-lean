@@ -62,20 +62,23 @@ example : (WireQuarter.ofMonthIndex ⟨0, by omega⟩).val = 1 := by
 example : (WireQuarter.ofMonthIndex ⟨11, by omega⟩).val = 4 := by
   simp [WireQuarter.ofMonthIndex, WireQuarter.val]
 
-/-- Sunday wire value is 1. -/
-example : DayOfWeek.sunday.toWireValue = 1 := by rfl
+/-- Monday wire value is 1 (per VL v5.21.0 `normalizeDay`). -/
+example : DayOfWeek.monday.toWireValue = 1 := by rfl
 
-/-- Saturday wire value is 7. -/
-example : DayOfWeek.saturday.toWireValue = 7 := by rfl
+/-- Sunday wire value is 7. -/
+example : DayOfWeek.sunday.toWireValue = 7 := by rfl
 
-/-- Wire value 1 → Sunday. -/
-example : DayOfWeek.ofWireValue? 1 = some .sunday := by rfl
+/-- Saturday wire value is 6. -/
+example : DayOfWeek.saturday.toWireValue = 6 := by rfl
 
-/-- Wire value 7 → Saturday. -/
-example : DayOfWeek.ofWireValue? 7 = some .saturday := by rfl
+/-- Wire value 1 → Monday. -/
+example : DayOfWeek.ofWireValue? 1 = some .monday := by rfl
 
-/-- Wire value 0 → none (out of range). -/
-example : DayOfWeek.ofWireValue? 0 = none := by rfl
+/-- Wire value 7 → Sunday. -/
+example : DayOfWeek.ofWireValue? 7 = some .sunday := by rfl
+
+/-- Wire value 0 → Sunday (alias per `normalizeDay`: `d % 7`). -/
+example : DayOfWeek.ofWireValue? 0 = some .sunday := by rfl
 
 /-- Wire value 8 → none (out of range). -/
 example : DayOfWeek.ofWireValue? 8 = none := by rfl

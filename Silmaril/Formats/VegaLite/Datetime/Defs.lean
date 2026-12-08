@@ -22,7 +22,8 @@ specifications and bridges it to the existing datetime formalization:
 1. **Structured syntax** (`DatetimeComponents`, `PartialDatetime`).
    The VL v5 DateTime Expression Object names Gregorian fields with
    one-based wire months (January = 1) and quarters (Q1 = 1), day-of-week
-   as a `DayOfWeek` enum (Sunday–Saturday), and optional fields for partials.
+   as a `DayOfWeek` enum (wire: 1 = Monday through 7 = Sunday), and optional
+   fields for partials.
 
 2. **Resolved instant** (`ResolvedInstant`). A concrete UTC nanosecond
    coordinate produced by projecting a `VLDatetime` through the existing
@@ -71,7 +72,8 @@ namespace Silmaril.Formats.VegaLite.Datetime
 
 Vega-Lite v5 DateTime Expression Objects use one-based months (January = 1)
 and quarters (Q1 = 1) on the wire. Day-of-week uses either numeric values
-(1 = Sunday through 7 = Saturday) or string names.
+(1 = Monday through 7 = Sunday, with 0 aliasing Sunday per `normalizeDay`)
+or string names.
 -/
 
 /-- One-based wire month as used in VL v5 DateTime objects.
@@ -126,7 +128,8 @@ def WireQuarter.mk' (n : Nat) (h1 : 1 ≤ n) (h2 : n ≤ 4) : WireQuarter :=
   ⟨⟨n - 1, by omega⟩⟩
 
 /-- Day of week as used in Vega-Lite v5. The VL spec uses 1-based numbering
-on the wire (1 = Sunday, 7 = Saturday) but also accepts string names.
+on the wire (1 = Monday, 7 = Sunday) per `normalizeDay` in `datetime.ts`,
+with 0 aliasing Sunday. String names are also accepted.
 Internally we use a 0-based `Fin 7` (0 = Sunday). -/
 inductive DayOfWeek where
   | sunday | monday | tuesday | wednesday | thursday | friday | saturday
@@ -142,15 +145,23 @@ def DayOfWeek.toIndex : DayOfWeek → Fin 7
   | .friday    => ⟨5, by omega⟩
   | .saturday  => ⟨6, by omega⟩
 
-/-- One-based wire value (1 = Sunday, 7 = Saturday). -/
-def DayOfWeek.toWireValue (d : DayOfWeek) : Nat := d.toIndex.val + 1
+/-- One-based wire value per VL v5.21.0 `normalizeDay` (1 = Monday, 7 = Sunday). -/
+def DayOfWeek.toWireValue : DayOfWeek → Nat
+  | .monday    => 1
+  | .tuesday   => 2
+  | .wednesday => 3
+  | .thursday  => 4
+  | .friday    => 5
+  | .saturday  => 6
+  | .sunday    => 7
 
-/-- Parse a one-based wire value to a day of week. -/
+/-- Parse a wire day value. 1 = Monday through 7 = Sunday; 0 aliases Sunday
+per VL `normalizeDay` (`d % 7`, so 7 ≡ 0 ≡ Sunday). -/
 def DayOfWeek.ofWireValue? (n : Nat) : Option DayOfWeek :=
   match n with
-  | 1 => some .sunday    | 2 => some .monday   | 3 => some .tuesday
-  | 4 => some .wednesday | 5 => some .thursday  | 6 => some .friday
-  | 7 => some .saturday  | _ => none
+  | 0 => some .sunday    | 1 => some .monday   | 2 => some .tuesday
+  | 3 => some .wednesday | 4 => some .thursday  | 5 => some .friday
+  | 6 => some .saturday  | 7 => some .sunday    | _ => none
 
 /-- Parse a string name (case-insensitive prefix match per VL spec).
 VL accepts full names and common abbreviations. -/
@@ -208,7 +219,7 @@ def monthOfName? (s : String) : Option (Fin 12) :=
 - `year`: integer year (required in most contexts)
 - `month`: 1-based (January = 1) on wire; stored internally as 0-based `Fin 12`
 - `date`: 1-based day of month (optional)
-- `day`: day of week — 1-based (Sunday = 1) on wire, stored as `Fin 7` (0 = Sunday)
+- `day`: day of week — 1-based (Monday = 1, Sunday = 7) on wire, stored as `Fin 7` (0 = Sunday)
 - `hours`, `minutes`, `seconds`, `milliseconds`: time-of-day fields (default 0)
 - `utc`: UTC flag (default false → local time)
 - `quarter`: 1-based (Q1 = 1) on wire (optional, overrides month when set)

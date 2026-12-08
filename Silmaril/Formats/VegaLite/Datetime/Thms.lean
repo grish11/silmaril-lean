@@ -80,7 +80,7 @@ theorem DayOfWeek.roundTrip_wireValue (d : DayOfWeek) :
 /-- Wire value is always in 1–7. -/
 theorem DayOfWeek.wireValue_range (d : DayOfWeek) :
     1 ≤ d.toWireValue ∧ d.toWireValue ≤ 7 := by
-  cases d <;> simp [DayOfWeek.toWireValue, DayOfWeek.toIndex]
+  cases d <;> simp [DayOfWeek.toWireValue]
 
 /-! ## Partial datetime properties -/
 
