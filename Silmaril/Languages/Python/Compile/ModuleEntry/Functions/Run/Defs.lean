@@ -1583,6 +1583,7 @@ def exceptionalStep {scope : Scope} (session : Session) : ExceptionalTry.Step sc
   | .raiseName operand => .error ((operand.checkedError session.globals raiseValue).elim .scalarProfile .raised)
   | .raiseCall call => .error ((call.error session.globals raiseValue raiseText?).elim .scalarProfile .raised)
   | .raiseInactive => .error (.raised .noActiveException)
+  | .deleteName name _ => (session.deleteGlobal name).mapError .raised
 
 abbrev handlerClass := Core.Closure.Exception.handlerClass
 
