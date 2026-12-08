@@ -789,7 +789,7 @@ structure ResolvedFieldAssignment where
 
 /-- Resolve each operand once in the same lexical context, threading the
 linked declaration table from the RHS to the receiver. Neither is evaluated. -/
-def elaborateFieldAssignment (context : Context) (source : FieldAssignment CompExpr) :
+@[expose] def elaborateFieldAssignment (context : Context) (source : FieldAssignment CompExpr) :
     StateT Program (Except Error) ResolvedFieldAssignment := do
   let (rhs, rhsReads) ← elaborateAssignmentRhs context source.rhs
   let (receiver, receiverReads) ← elaborateAssignmentRhs context source.receiver
@@ -797,7 +797,7 @@ def elaborateFieldAssignment (context : Context) (source : FieldAssignment CompE
 
 /-- Do not construct code or commit the operand declarations. Lexical errors
 are returned unchanged, before a well-bound site receives the store refusal. -/
-def refuseFieldAssignment {α : Type} (context : Context) (source : FieldAssignment CompExpr) :
+private def refuseFieldAssignment {α : Type} (context : Context) (source : FieldAssignment CompExpr) :
     StateT Program (Except Error) α := fun initial =>
   match elaborateFieldAssignment context source initial with
   | .error error => .error error
@@ -1116,6 +1116,22 @@ def elaborateCommand (block : BlockContext) (command : Command) :
     let (code, _) ← resolveAugmentIndexCompExpr context receiver subscript rhs (TopCode.augmentIndexCompExpr op)
     return .exec code
   | .setField assignment => refuseFieldAssignment context assignment
+
+theorem elaborateCommand_setField (block : BlockContext) (source : FieldAssignment CompExpr) (initial : Program) :
+    elaborateCommand block (.setField source) initial =
+      match elaborateFieldAssignment block.reads source initial with
+      | .error error => .error error
+      | .ok (resolved, _) => .error (.unsupportedFieldStore resolved.assignment.site) := by
+  simp only [elaborateCommand, refuseFieldAssignment]
+  rfl
+
+theorem compileBody_setField (block : BlockContext) (source : FieldAssignment CompExpr) (initial : Program) :
+    compileBody block (.setField source) initial =
+      match elaborateFieldAssignment block.reads source initial with
+      | .error error => .error error
+      | .ok (resolved, _) => .error (.unsupportedFieldStore resolved.assignment.site) := by
+  simp only [compileBody, refuseFieldAssignment]
+  rfl
 
 /-- Default resolution uses the enclosing block reads, while body resolution
 uses the function layout. The staged header installs one declaration. -/
