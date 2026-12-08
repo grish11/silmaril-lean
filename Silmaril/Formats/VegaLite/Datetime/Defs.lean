@@ -45,10 +45,12 @@ namespace Silmaril.Formats.VegaLite.Datetime
 -- ambiguity with same-named fields (month, day, etc.).
 
 /-- Component-form datetime literal, following Vega-Lite's DateTime object.
-Month is 1-indexed (January = 1), day is 1-indexed. -/
+Month is 0-indexed internally (January = 0, December = 11), matching the VL
+spec. The `toCivilDate` bridge adds 1 for the Gregorian 1-indexed convention.
+Day-of-month (`date`) is 1-indexed when present. -/
 structure DatetimeComponents where
   year : Int
-  month : Fin 12 := ⟨0, by omega⟩   -- 0-indexed internally (Jan=0) per VL spec
+  month : Fin 12 := ⟨0, by omega⟩   -- 0-indexed (Jan=0) per VL spec
   date : Option Nat := none            -- 1-indexed day of month
   day : Option (Fin 7) := none         -- day of week (0=Sunday per VL)
   hours : Fin 24 := ⟨0, by omega⟩
@@ -69,15 +71,14 @@ inductive VLDatetime where
   | epochMillis (value : Int)
   deriving DecidableEq, Repr
 
-/-- Precision levels for the datetime bridge. This mirrors the subset of
-`Numeric.Timestamp.TickUnit` relevant to Vega-Lite. -/
+/-- Precision levels for the datetime bridge. These match the
+`ColumnarTimestamp.Parquet.TimeUnit` constructors (millis/micros/nanos). -/
 inductive DatetimePrecision where
-  | second | millisecond | microsecond | nanosecond
+  | millisecond | microsecond | nanosecond
   deriving DecidableEq, Repr
 
 /-- Convert to the shared `TickUnit` representation. -/
 def DatetimePrecision.toTickUnit : DatetimePrecision → Silmaril.Numeric.Timestamp.TickUnit
-  | .second => .second
   | .millisecond => .millisecond
   | .microsecond => .microsecond
   | .nanosecond => .nanosecond
@@ -155,7 +156,6 @@ precision, using the existing `Silmaril.Formats.DatetimeInterop.encode` bridge. 
 def encodePayload (ticks : Silmaril.Formats.DatetimeInterop.Nanoseconds) (strategy : DatetimeStrategy) :
     Except DatetimeError Int64 :=
   let unit := match strategy.maxPrecision with
-    | .second => Silmaril.Formats.ColumnarTimestamp.Parquet.TimeUnit.millis -- second: encode at millis
     | .millisecond => Silmaril.Formats.ColumnarTimestamp.Parquet.TimeUnit.millis
     | .microsecond => Silmaril.Formats.ColumnarTimestamp.Parquet.TimeUnit.micros
     | .nanosecond => Silmaril.Formats.ColumnarTimestamp.Parquet.TimeUnit.nanos

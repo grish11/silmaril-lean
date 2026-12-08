@@ -135,7 +135,7 @@ inductive FilterPredicate (F : Type) (Temporal : Type) where
   | fieldOneOf (field : F) (values : List (Json.Scalar Json.Decimal))
   | fieldRange (field : F) (min max : Json.Scalar Json.Decimal)
   | fieldGt (field : F) (value : Json.Scalar Json.Decimal)
-  | fieldLt (field : F) (value : Json.Decimal)
+  | fieldLt (field : F) (value : Json.Scalar Json.Decimal)
   | fieldValid (field : F)
   | temporal (field : F) (value : Temporal)
   | and (left right : FilterPredicate F Temporal)

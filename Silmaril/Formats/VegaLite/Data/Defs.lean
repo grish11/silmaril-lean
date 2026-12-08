@@ -252,4 +252,27 @@ theorem fromScanTable_rowCount
     (fromScanTable names encode table).rowCount = table.length := by
   simp [fromScanTable, InlineData.rowCount]
 
+variable {Temporal : Type} in
+variable {Id Kind : Type} in
+/-- Convert a typed `Scan.Observation` (the shape produced by NamedTable
+import and Parquet/Arrow readers) to VL inline data.
+
+This is the concrete adapter: a `Scan.Observation Id Value` carries a
+schema and typed nullable rows. The caller maps column identities to
+VL field names and column values to VL cell values.
+
+Compatible with `Silmaril.Formats.Relational.NamedTable.Packed`:
+looking up a name in a packed database yields a
+`Σ schema, Scan.Table schema Value`, which can be wrapped as
+`Scan.Observation.mk schema table` before passing to this function. -/
+def fromObservation
+    {Value : Kind → Type}
+    (obs : Silmaril.Relational.Scan.Observation Id Value)
+    (names : Fin obs.schema.width → String)
+    (encode : (i : Fin obs.schema.width) →
+      Option (Value ((obs.schema.kind i).2)) → CellValue Temporal) :
+    InlineData Temporal :=
+  { values := obs.rows.map fun row =>
+      List.ofFn fun i => (names i, encode i (row i)) }
+
 end Silmaril.Formats.VegaLite.Data

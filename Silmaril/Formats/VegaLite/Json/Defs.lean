@@ -294,7 +294,7 @@ where
                   ("gt", some (encodeScalar value))]
     | .fieldLt field value =>
       jsonObject [("field", some (jsonString field)),
-                  ("lt", some (.scalar (some (.number value))))]
+                  ("lt", some (encodeScalar value))]
     | .fieldValid field =>
       jsonObject [("field", some (jsonString field)),
                   ("valid", some (jsonBool true))]

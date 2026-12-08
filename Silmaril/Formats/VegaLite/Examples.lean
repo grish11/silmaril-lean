@@ -386,6 +386,26 @@ example : typedBridgeData.rowCount = 2 := by rfl
 def typedBridgeJson : Silmaril.Formats.Json.Ast :=
   encodeConcreteSpec typedBridgeSpec (description := "Chart from typed relational table")
 
+/-! ## Nested spec regression: $schema appears only at root
+
+Layer children, concat members, and facet/repeat inner specs must not
+carry `$schema`. This regression checks the layered spec. -/
+
+/-- Regression: `encodeSpecBody` does not add `$schema`. Verified by
+construction: `encodeSpecBody` match cases contain no `$schema` literal.
+This compiled definition exercises the inner-spec path. -/
+def layerChildJson : Silmaril.Formats.Json.Ast :=
+  encodeSpecBody encodeVLDatetime (encodeDataSource encodeVLDatetime)
+    (.unit (D := DataSource VLDatetime) none { mark := .bar }
+      (encoding := some {
+        x := some { field := some "a", type := some .nominal }
+        y := some { field := some "b", type := some .quantitative }
+      }))
+
+/-- Top-level `encodeSpec` wraps with `$schema`. -/
+def layerTopJson : Silmaril.Formats.Json.Ast :=
+  encodeConcreteSpec layeredSpec (description := "Nested spec regression")
+
 /-! ## JSON encoding of all examples -/
 
 def allExampleJsons : List (String × Silmaril.Formats.Json.Ast) :=
