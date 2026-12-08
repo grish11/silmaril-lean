@@ -3155,17 +3155,21 @@ Distinct instances and custom equality remain outside this profile.
 
 If the existing call profiles do not admit a named call, one to four
 positional actuals may use checked live field reads. At least one actual
-is a plain attribute of a syntactic
-instance candidate; the others can be field reads, names, or scalar
+is a plain attribute of a syntactic instance or class candidate; the
+others can be field reads, names, or scalar
 literals. Ordinary, Finite and Seeded save the live callee, then evaluate
 each actual once in source order before calling the ordinary binder. The
 reached receiver, not the hint or the current global class name, determines
 lookup. Own instance fields have the usual precedence over plain class
 fields. A possible descriptor slot, custom lookup, or unclassified owner
 refuses without reading through a shadow or invoking a getter. Direct
-class access, nested calls and effectful getters are outside this actual
-profile. A failed read prevents
-any further actual evaluation, frame entry, or call receipt.
+class fields use the live flat owner and scalar overlay check shared with
+class writes. Inherited or custom metaclass cases and unclassified class
+namespaces refuse. Nested calls and effectful getters are outside this
+actual profile. A failed read prevents any further actual evaluation,
+frame entry, or call receipt. A scalar alias binding does not invalidate
+unrelated class candidates; neither a candidate nor a saved class name
+proves a live owner.
 
 The seeded runner can publish a live instance returned by a checked
 straight-line factory. The factory must be a recorded publication with
