@@ -51,9 +51,9 @@ theorem noFenceToX86_unique_of_fence_induced
 
 /-- The three x86 fence kinds are distinct. -/
 theorem x86FenceKind_distinct :
-    X86FenceKind.mfence ≠ X86FenceKind.lfence ∧
-    X86FenceKind.mfence ≠ X86FenceKind.sfence ∧
-    X86FenceKind.lfence ≠ X86FenceKind.sfence := by decide
+    (.mfence : X86FenceKind) ≠ .lfence ∧
+    (.mfence : X86FenceKind) ≠ .sfence ∧
+    (.lfence : X86FenceKind) ≠ .sfence := by decide
 
 /-- The three x86 fence kinds exhaust `X86FenceKind`. -/
 theorem x86FenceKind_cases (k : X86FenceKind) :
