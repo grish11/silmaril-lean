@@ -182,6 +182,6 @@ theorem prepare_saved (program : Program) (available : List DeclarationId) (decl
   cases binding <;>
     simp only [prepareExpanded, bind, EStateM.bind, loaded, found, activationPermit_of_mem _ permitted, Declaration.bind,
       Except.mapError, bound, Except.map, Silmaril.Languages.Starlark.Lists.fromExcept, pure, EStateM.pure] <;>
-    simp [packArgs, varargs, kwargs, pure, EStateM.pure] <;> rfl
+    simp [packArgs, varargs, kwargs] <;> rfl
 
 end Silmaril.Proofs.Languages.Starlark.Modules.Resolve.Capture.Trace.Defaults

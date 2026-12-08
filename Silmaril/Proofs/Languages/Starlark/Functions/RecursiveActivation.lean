@@ -7,15 +7,30 @@ public section
 
 namespace Silmaril.Proofs.Languages.Starlark.Functions.RecursiveActivation
 
+open Silmaril.Languages.Starlark (Binding)
 open Silmaril.Languages.Starlark.Lists
 open Silmaril.Languages.Starlark.Functions
+
+theorem marked_choice_high {size code : Nat} {available : List DeclarationId}
+    {permit : {p : Nat // p ∈ available}} (denied : code ∉ available)
+    (bound : code < size) (mark : size + code ∈ available)
+    (granted : activationPermit size available code = .ok permit) : 2 * size ≤ permit.val := by
+  have enabled : (decide (code < size) && available.contains (size + code)) = true := by simp [bound, mark]
+  simp only [activationPermit, denied, dite_false, enabled, ite_true] at granted
+  split at granted
+  next p found =>
+    cases granted
+    change 2 * size ≤ p
+    exact of_decide_eq_true (List.find?_some (p := fun n => decide (2 * size ≤ n)) found)
+  next => contradiction
 
 /-- Reserving a high permit never removes a declaration mark. -/
 theorem preserves_mark {size code permit : Nat} {available : List DeclarationId}
     (codeBound : code < size) (high : 2 * size ≤ permit) :
     size + code ∈ withoutDeclaration available permit ↔ size + code ∈ available := by
   rw [mem_withoutDeclaration]
-  exact ⟨And.left, fun h => ⟨h, by omega⟩⟩
+  have distinct : size + code ≠ permit := by omega
+  exact ⟨And.left, fun h => ⟨h, distinct⟩⟩
 
 theorem consumes_permit {size permit : Nat} {available : List DeclarationId}
     (high : 2 * size ≤ permit) (member : permit ∈ available) :

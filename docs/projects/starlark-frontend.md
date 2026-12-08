@@ -1338,10 +1338,54 @@ to direct and mutual recursion and to distinct closures of one declaration;
 sequential calls after return are allowed. Rejected paths retain already
 reached effects. Go's first function chunk has recursion off; the eighth
 explicitly enables it and completes in Go, but a forced-off Go control rejects
-`b`. Lean does not enable recursion in either profile.
+`b`. The ordinary Lean loader still does not enable recursion.
 
 [Projection and agreement theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/Catch/RecursiveCall/Thms.lean) ·
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/RecursiveCallCatchChecks.lean)
+
+### Opt-in bounded recursive activation
+
+The caller supplies one Boolean per source entry to `Module.Loader.prepareUsing`
+(missing entries default to false). `Prepared.load` ignores this policy;
+`Prepared.loadWithRecursion limit` uses it. Select entries by their dialect
+options, not by the spelling of calls. The policy follows the linked
+**callee** declaration across aliases and imports. Reuse sessions only with
+that same prepared graph and policy, including the limit. Standalone IR
+callers can use `Functions.RecursiveActivation.run` with linked declaration IDs.
+
+Unmarked code still consumes its own declaration permit and cannot re-enter.
+Marked user functions share a limit of 0–64 simultaneously live activations;
+the first activation of marked code counts. A child takes one permit from
+its parent's list; the parent keeps its own list when resumed. This is not
+fuel spent on instructions or on the total number of calls. The actual
+closure identity, captures, saved defaults, argument binder, fresh local
+cells, and caller restoration are unchanged. Operand and spread faults
+precede the limit check; the limit check precedes argument binding. Effects
+already reached survive failure. Exhaustion raises a typed
+`recursiveActivationLimit` for the linked declaration, not a caught string.
+
+In pinned Go, `TestExecFile` tests each separator-delimited chunk's
+`option:recursion` independently. The option follows the callee's compiled
+program. Go pushes **every** callable frame (including the top level and
+builtins), and an enabled Starlark function rejects entry if that pushed
+stack exceeds 100,000 frames, before it binds arguments. Non-callables and
+invalid argument expansions fail before the push. Activations have separate
+local slots and fresh cells for captured locals, but share existing
+closure free variables and default objects. Return and fault both pop the
+frame; unwinding does not roll back mutations. The Lean user-activation
+bound intentionally does not implement Go's stack accounting or its
+`Starlark stack overflow` diagnostic.
+
+With only the declaring stock entry marked, unchanged `function.star.08`
+completes 7/7 commands rather than 2/7, exporting `a`, `c`, and `e` with the
+real `assert.star` on cold and warmed loads. `recursion.star.01` advances
+from 2/5 to 4/5 and stops at the final runaway assertion with the distinct
+Lean limit. Go completes both chunks. This is not whole-file coverage or
+stack-overflow parity.
+
+[Activation and execution agreement](../../Silmaril/Languages/Starlark/Functions/RecursiveActivation/Thms.lean) ·
+[Loader agreement](../../Silmaril/Languages/Starlark/Modules/Loader/Thms.lean) ·
+[Source checks](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/RecursiveActivationChecks.lean)
 
 ### Opt-in bound string-search identity
 

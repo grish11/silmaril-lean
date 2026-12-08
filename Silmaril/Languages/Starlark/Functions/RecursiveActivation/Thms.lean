@@ -13,6 +13,17 @@ open Lists
 theorem seed_empty (size : Nat) (limit : Fin 65) : seed size ⟨[], limit⟩ = List.range size := by
   simp [seed]
 
+/-- The legacy seed has no marks, including after removing any code permit. -/
+theorem legacy_unmarked (size code removed : Nat) :
+    size + code ∉ withoutDeclaration (List.range size) removed := by
+  simp [mem_withoutDeclaration, List.mem_range, show ¬ size + code < size by omega]
+
+theorem marked_choice_high {size code : Nat} {available : List DeclarationId}
+    {permit : {p : Nat // p ∈ available}} (denied : code ∉ available)
+    (bound : code < size) (mark : size + code ∈ available)
+    (granted : activationPermit size available code = .ok permit) : 2 * size ≤ permit.val :=
+  Proofs.Languages.Starlark.Functions.RecursiveActivation.marked_choice_high denied bound mark granted
+
 theorem preserves_mark {size code permit : Nat} {available : List DeclarationId}
     (codeBound : code < size) (high : 2 * size ≤ permit) :
     size + code ∈ withoutDeclaration available permit ↔ size + code ∈ available :=
@@ -52,6 +63,6 @@ theorem rejects_before_binding {program : Program} {available : List Declaration
 theorem exec_iff_run (program : Program) (config : Config) (code : Body) (state : State)
     (out : Outcome Lists.Iteration.Flow) :
     Exec program (seed program.size config) state code out ↔ run program config code state = out :=
-  exec_iff_denoteBody program (seed program.size config) state code out
+  exec_iff_denoteBody program (seed program.size config) code state out
 
 end Silmaril.Languages.Starlark.Functions.RecursiveActivation

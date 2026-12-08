@@ -1074,7 +1074,8 @@ private theorem prepare_frame (program : Program) (available : List DeclarationI
         cases activationPermit program.size available closure.declaration with
         | error => rfl
         | ok permit =>
-          simp only [fromExcept, pure, EStateM.pure, EStateM.bind]
+          have first (t : State) : fromExcept (.ok permit : Except Error _) t = .ok permit t := rfl
+          simp only [first, EStateM.bind]
           let bound := declaration.bind closure.defaults actual
           have kept := frameFromExcept bound u f
           change fromExcept bound (rebind u f) = _ at kept
@@ -1118,7 +1119,8 @@ private theorem prepare_scope (program : Program) (available : List DeclarationI
         cases activationPermit program.size available closure.declaration with
         | error => exact kept
         | ok permit =>
-          simp only [fromExcept, pure, EStateM.pure, EStateM.bind]
+          have first (t : State) : fromExcept (.ok permit : Except Error _) t = .ok permit t := rfl
+          simp only [first, EStateM.bind]
           cases boundResult : declaration.bind closure.defaults actual with
           | error => exact kept
           | ok bound =>
