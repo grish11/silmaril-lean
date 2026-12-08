@@ -98,7 +98,7 @@ private theorem iSup_subtype_of_empty {α : Type u} (vals : m α → Set α)
   apply iSup_le
   intro ⟨a, ha⟩
   rw [h] at ha
-  exact ha.elim
+  simp at ha
 
 /-- When `vals x = ∅`, `iInf` over the subtype `{a : α // a ∈ vals x}` equals `⊤`. -/
 private theorem iInf_subtype_of_empty {α : Type u} (vals : m α → Set α)
@@ -108,7 +108,7 @@ private theorem iInf_subtype_of_empty {α : Type u} (vals : m α → Set α)
   apply le_iInf
   intro ⟨a, ha⟩
   rw [h] at ha
-  exact ha.elim
+  simp at ha
 
 /-- When `vals x = ∅`, the reachable join-upper law reduces to `eff(x >>= f) ≤ eff x`.
 The reachable supremum is ⊥ (empty index), so `eff x ⊔ ⊥ = eff x`. -/
