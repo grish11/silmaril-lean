@@ -90,21 +90,11 @@ def fenceFunctor (base : BaseConfig) : FenceKindCat ⥤ Interface where
   map {K K'} ρ := fenceHom base ρ
   map_id K :=
     Interface.Hom.ext_of_eq
-      (fun cmd => by
-        cases cmd
-        · simp only [fenceHom, Interface.instCategory]
-        · simp only [fenceHom, Interface.instCategory]
-        · simp only [fenceHom, Interface.instCategory,
-                     FenceKindCat.instCategory, FenceKindCat.Hom.fn])
+      (fun cmd => by cases cmd <;> rfl)
       (fun c r => by cases c <;> rfl)
   map_comp f g :=
     Interface.Hom.ext_of_eq
-      (fun cmd => by
-        cases cmd
-        · simp only [fenceHom, Interface.instCategory]
-        · simp only [fenceHom, Interface.instCategory]
-        · simp only [fenceHom, Interface.instCategory,
-                     FenceKindCat.instCategory, FenceKindCat.Hom.fn])
+      (fun cmd => by cases cmd <;> rfl)
       (fun c r => by cases c <;> rfl)
 
 /-! ## Fence-image restricted subcategory -/
