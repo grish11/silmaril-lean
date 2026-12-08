@@ -3146,9 +3146,19 @@ After a checked class field store, a message-free `assert instance.field == rhs`
 can reuse the same ordered field comparison as the setter readback. Results
 of checked nullary calls to class candidates and their name aliases are
 lowering hints only. At execution the comparison reads the current linked
-instance through the existing checked plain attribute path: an own field
-shadows its class field, otherwise lookup uses the live class. It does not
-call a descriptor, perform an instance store, or supply `setattr`.
+instance: an own field shadows an ordinary class field, otherwise lookup
+uses the live class. A preceding checked getter publication can also admit
+this assertion without a prior store. If the live class suite contains the
+member, classify it before considering an own shadow. An exact non-data
+getter enters with the saved descriptor, receiver and actual owner; preserve
+its effects and return or fault before evaluating the RHS. An unclassified
+slot or failed getter never falls through to a plain read. This path neither
+performs a store nor supplies `getattr` or `setattr`.
+
+Checked method assertions can use two or three identity tests, optionally
+mixed with named integer tests. They short-circuit left to right and only
+read a tuple message on failure. The tuple retains actual live instance and
+class identities along with the admitted scalar values.
 
 A checked nullary class-call destination or its alias can also admit
 `instance.field = rhs` at module scope. The existing assignment transport
