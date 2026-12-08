@@ -67,7 +67,8 @@ def setMValsObserver : ValsObserver _root_.SetM where
   vals x := x.run
   union_upper x f := by
     rw [setM_vals_bind_exact]
-  inter_lower_nonempty x f ⟨a, ha⟩ b hb := by
+  inter_lower_nonempty x f hne b hb := by
+    obtain ⟨a, ha⟩ := hne
     rw [setM_vals_bind_exact]
     simp only [Set.mem_iUnion, exists_prop]
     exact ⟨a, ha, (Set.mem_iInter₂.mp hb) a ha⟩
@@ -109,9 +110,9 @@ def setMNonemptyObserver : EffectObserver _root_.SetM Prop where
     obtain ⟨a, ha, _⟩ := mem_bind_iff.mp hb
     exact Or.inl ⟨a, ha⟩
   meet_lower x f h := by
-    -- h : x.run.Nonempty ∧ ∀ a, (f a).run.Nonempty; want (x >>= f).run.Nonempty
+    -- h : x.run.Nonempty ∧ ⨅ a, (f a).run.Nonempty; want (x >>= f).run.Nonempty
     obtain ⟨⟨a, ha⟩, hall⟩ := h
-    obtain ⟨b, hb⟩ := hall a
+    obtain ⟨b, hb⟩ := iInf_le (fun a => (f a).run.Nonempty) a hall
     exact ⟨b, mem_bind_iff.mpr ⟨a, ha, hb⟩⟩
 
 end
@@ -133,9 +134,10 @@ def setMReachableNonemptyObserver : ReachableEffectObserver _root_.SetM Prop whe
     obtain ⟨a, ha, _⟩ := mem_bind_iff.mp hb
     exact Or.inl ⟨a, ha⟩
   reachable_meet_lower x f h := by
-    -- h : x.run.Nonempty ∧ ∀ (a : {a // a ∈ x.run}), (f a.1).run.Nonempty
+    -- h : x.run.Nonempty ∧ ⨅ (a : {a // a ∈ x.run}), (f a.1).run.Nonempty
     obtain ⟨⟨a, ha⟩, hall⟩ := h
-    obtain ⟨b, hb⟩ := hall ⟨a, ha⟩
+    obtain ⟨b, hb⟩ :=
+      iInf_le (fun a : {a // a ∈ x.run} => (f a.1).run.Nonempty) ⟨a, ha⟩ hall
     exact ⟨b, mem_bind_iff.mpr ⟨a, ha, hb⟩⟩
 
 /-- The reachable observer yields the ordinary observer by index restriction
@@ -369,7 +371,7 @@ def sumSetMExtendedInterLowerObserver (I : Type u) :
     obtain ⟨a₀, ha₀⟩ := hne
     rw [SumSetM.mem_bind_iff']
     simp only [SumSetM.normals, SumSetM.rights, Set.mem_ofPred_eq]
-    rcases Set.mem_union.mp hb with hb | hb
+    rcases hb with hb | hb
     · -- b ∈ ⋂ a ∈ {a | Sum.inl a ∈ x}, extVals(f a): pick a₀
       exact Or.inl ⟨a₀, ha₀, Set.biInter_subset_of_mem ha₀ hb⟩
     · -- b ∈ Sum.inr '' {i | Sum.inr i ∈ x}
