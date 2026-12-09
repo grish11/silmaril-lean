@@ -18,7 +18,7 @@ open Silmaril.Languages.Starlark.Frontend.Module (runUtf8)
   | _ => false
 
 /-- Export individual scalar member bytes observed from the new heap cells.
-Set values themselves still have no checked text renderer. -/
+This fixture does not render the set value itself. -/
 public def main (args : List String) : IO Unit := do
   let [root] := args | throw (IO.userError "expected fixture directory")
   let dir : System.FilePath := root

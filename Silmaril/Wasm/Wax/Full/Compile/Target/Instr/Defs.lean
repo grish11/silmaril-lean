@@ -212,6 +212,13 @@ structure Spelling where
   Alias : Type
   Const : Type
   V128 : Type
+  /-- The condition of an unresolved `(@if …)` (conditional compilation). The binary
+  instance has none (`Empty`): conditionals are resolved before binary output, as
+  upstream requires (`Conditional_in_binary`). -/
+  Cond : Type
+  /-- A witness that text-only syntax may occur: `Unit` in the text instance, `Empty` in
+  the binary one. It guards `Instr.sugar`. -/
+  TextOnly : Type
 
 /-- A binary scalar constant, as its bit pattern (upstream keeps `f32` as its raw
 `Int32` and `f64` as an OCaml float; the bit pattern is what both encode). -/
@@ -228,6 +235,8 @@ abbrev Spelling.binary : Spelling where
   Alias := Empty
   Const := BConst
   V128 := ByteArray
+  Cond := Empty
+  TextOnly := Empty
 
 /-- `blocktype`. -/
 inductive BlockType (R : Spelling) where
@@ -246,8 +255,20 @@ inductive OnClause (R : Spelling) where
   | onLabel (tag label : R.Idx)
   | onSwitch (tag : R.Idx)
 
-/-- `instr_desc`, without the WAT-only `Folded`, `String`, `Char` and `If_annotation`
-extensions (see the module documentation), plus the `hinted` wrapper. -/
+/-- The Wax-only instruction notations of upstream's text instance (`String`, `Char`):
+`(@string $t? "…" …)`, a string literal as an array of its bytes or UTF-16 code units,
+and `(@char "c")`, a character's code point. -/
+inductive Sugar (ι : Type) where
+  /-- `(@string $t? "…")`: `ty = none` is the default string type; `parts` are the
+  literal's byte strings, as written (concatenated). -/
+  | string (ty : Option ι) (parts : List (List UInt8))
+  /-- `(@char "c")`. -/
+  | char (c : Char)
+  deriving Repr, DecidableEq, Inhabited
+
+/-- `instr_desc`, without the WAT-only `Folded` layout node, plus the `hinted` wrapper.
+Upstream's `If_annotation` is `ifAnnotation`, and its `String` and `Char` are `sugar`; all
+three are text-only (`Spelling.binary` makes them uninhabited). -/
 inductive Instr (R : Spelling) where
   | block (label : R.Label) (typ : Option (BlockType R)) (body : List (Instr R))
   | loop (label : R.Label) (typ : Option (BlockType R)) (body : List (Instr R))
@@ -321,6 +342,15 @@ inductive Instr (R : Spelling) where
   | externConvertAny | anyConvertExtern
   /-- Advisory hints recorded at the wrapped instruction's opcode offset. -/
   | hinted (h : Hints R.Idx) (i : Instr R)
+  /-- An unresolved instruction-level conditional (upstream `If_annotation`, the text of a
+  statement-level `#[if]`): `(@if c (@then …) (@else …))`. Uninhabited in the binary
+  instance (`Spelling.binary.Cond = Empty`). -/
+  | ifAnnotation (c : R.Cond) (thenBody : List (Instr R)) (elseBody : Option (List (Instr R)))
+  /-- A Wax notation with its expansion (text only, `R.TextOnly`): Wax WAT prints `form`,
+  everything else — plain WAT, resolution, binary output — uses `expansion`, the
+  instructions upstream's `--desugar` and binary output produce for it (`i32.const …` and
+  `array.new_fixed` for a string, one `i32.const` for a character). -/
+  | sugar (w : R.TextOnly) (form : Sugar R.Idx) (expansion : List (Instr R))
 
 /-- Instructions of the binary instance. -/
 abbrev BInstr := Instr Spelling.binary

@@ -46,6 +46,17 @@ theorem Env.observe_iff {n : Nat} (η : Env n) (r : Matrix n) (a b : Fin n) :
       (η.active b = true ∧ η.visible b = true) ∧ r.Holds a b :=
   Proofs.observe_iff η r a b
 
+/-- The visibility mask affects diagnostic observations, not ordinary checks. -/
+theorem Program.evalChecks_visible {n : Nat} (p : Program) (η : Env n) (visible : Fin n → Bool) :
+    p.evalChecks { η with visible := visible } = p.evalChecks η :=
+  Proofs.evalChecks_visible p η visible
+
+/-- A successful report's labelled checks project to the ordinary checks;
+UB and output diagnostics do not enter those results. -/
+theorem Program.run_checks {n : Nat} (p : Program) (η : Env n) (r : Report n)
+    (h : p.run η = .ok r) : p.evalChecks η = .ok (r.checks.map Prod.snd) :=
+  Proofs.run_checks p η r h
+
 /-- Every vertex of a nonempty guarded path, not just its endpoints, is active. -/
 theorem Env.guarded_path_iff {n : Nat} (η : Env n) (r : Fin n → Fin n → Prop) (a b : Fin n) :
     Relation.TransGen (η.guarded r) a b ↔

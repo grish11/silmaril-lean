@@ -180,6 +180,40 @@ whereas the formula would give `⟦E₀⟧*`.
   follows by applying `pomsetFp_par` repeatedly; I have not stated it as a single
   Lean theorem. Components must be nonempty, as in Prop. 3.6.
 
+## The value in `τ(x̄)` (Prop. 3.15(3)/(4))
+
+`lastBufWrite Λ x` is the value of the last buffer write `x̄ := v` in `Λ`. If
+`τ(x̄) = w_{n+1}` for `(σ, τ) ∈ ⟦P⟧_Λ`, then `FP.buf_last` gives
+`lastBufWrite Λ x = some w`, or `lastBufWrite Λ x = none` and `σ(x̄) = w_{m+1}`. When
+`P` has no buffer write to `x`, the first case cannot occur
+(`lastBufWrite_eq_none`). This is (4) for a positive count, and (3)'s value
+statement. The paper's bound `n ≥ b` follows from the characteristic and is still
+open.
+
+## `n`-ary forms
+
+* **Prop. 3.6.** `FPR.seq_blocks` / `pomsetFp_blocks` take blocks `(Tᵢ, Λᵢ, Eᵢ)`.
+  The `Tᵢ` must be nonempty, ordered (`Tᵢ`-events precede `Tⱼ`-events for `i < j`)
+  and cover `S`, and the events of `Λᵢ` must lie in `Tᵢ`. The theorem gives
+  `⟦P↾S⟧_{E₀;Λ₁;E₁;⋯;Λₙ;Eₙ} = ⟦E₀⟧* ◁ ⟦P↾T₁⟧_{Λ₁} ◁ ⟦E₁⟧* ◁ ⋯`. `FPR.iff_fp` turns each
+  block into `FP (P↾Tᵢ)`. No `Λᵢ ∈ Γ(P↾Tᵢ)` is needed.
+* **Prop. 3.8.** `FPR.par_blocks` / `pomsetFp_parBlocks` take nonempty, pairwise
+  disjoint blocks with no `<_P` relation between them that cover `S`.
+  `parBlocks P Λ Ts` is `⟦P↾T₁⟧_{Λ↾T₁} ∥ ⋯ ∥ ⟦P↾Tₙ⟧_{Λ↾Tₙ}`, nested to the right.
+* **Cor. 3.7 for executions.** `FP.chain_iff` restates Cor. 3.7 with `chainFp` and
+  `chainEnv` from `Execution`. Its `⊇` half is `FP.of_chain` and its `⊆` half is
+  `FP.chain_inv` (`Silmaril.Semantics.SparcTso.FootprintChain.Thms`).
+
+## Buffer counts (Prop. 3.11)
+
+`bufWriteCount P x` (`b_x`) and `writeCount P x` (`g_x`) count events with
+`Nat.card`. A pomset with footsteps is finite, so the counts are the paper's.
+`FP.buf_count` states Prop. 3.11 as `σ[x̄] + b_x = τ[x̄] + g_x`, for
+`x̄ ∈ dom σ ∩ dom τ`; this avoids truncated subtraction in `τ[x̄] = σ[x̄] + b_x − g_x`.
+Its proof by induction on the derivation also proves `FP.buf_dom` (the domain
+part of Prop. 3.15(3)) and `FP.buf_sub`. None of these uses the characteristic
+or a `Γ` hypothesis. The `FPR` forms apply to sub-pomsets such as `⌊r⌋_P`.
+
 ## Coverage
 
 Numbers follow the v4 PDF, where definitions and results of §3 share one counter:
@@ -213,9 +247,12 @@ Status: **done** (checked, no `sorry`), **next**, **open**.
 | F13a | Prop. 3.6 for one component: `⟦P⟧_{E₀;Λ;E₁} = ⟦E₀⟧* ◁ ⟦P⟧_Λ ◁ ⟦E₁⟧*` | `pomsetFp_env_left`, `pomsetFp_env_right`, `pomsetFp_env`; `FP.mem` | done |
 | F13b | Prop. 3.6 along a proper cut, and for `P₁ · P₂` with nonempty operands and all environments | `FPR`, `FPR.iff_fp`, `FP.iff_fpr_top`, `FPR.cut`, `pomsetFp_cut`, `pomsetFp_concat`, `pomsetFp_concat_env`; `Iso.inducedSub`, `inducedNested`, `Slot.inLeft`/`inRight` | done |
 | F13c | Cor. 3.7: footprints of linear pomsets (`n ≥ 1`) | `linFp`, `linEnv`, `FPR.lin`, `pomsetFp_lin`, `PomsetFootprintExamples.flush_lin` | done |
+| F13e | Prop. 3.6 for `n ≥ 1` blocks; Prop. 3.8 for `n ≥ 1` blocks; Cor. 3.7 in the executions vocabulary | `blockFp`, `blockEnv`, `FPR.seq_blocks`, `pomsetFp_blocks`, `parBlocks`, `FPR.par_blocks`, `pomsetFp_parBlocks`, `FP.chain_inv`, `FP.chain_iff`, `chainFp_eq_linFp`, `chainEnv_eq`; `flush_blocks` | done |
 | F13d | Prop. 3.8: footprints decompose along parallel splits | `FPR.par_split`, `pomsetFp_par`, `pomsetFp_par_par`, `Slot.parLeftProj`/`parRightProj`, `PomsetFootprintExamples.skip_par_skip` | done |
 | F14a | Cor. 3.16: `τ↾Loc = β(Λ↾A_w)` for every footstep (no `Γ` hypothesis needed); the `Par` premise `τ₁ ⇑ τ₂` is derivable | `globalWrites`, `FP.final_glob`, `FP.final_eq_lookup`, `FP.compat_final`, `FP.par_of_zeta`, `globalWrites_parProj` | done |
-| F14 | Characteristic and differential; Props. 3.10, 3.11, Cor. 3.12, Lemma 3.13, Cor. 3.14, Prop. 3.15 | — | open |
+| F14b | Prop. 3.11 (buffer counts, no truncated subtraction); Prop. 3.15(3) buffer domain; `x̄ ∈ dom τ → x̄ ∈ dom σ` | `bufWriteCount`, `writeCount`, `FP.buf_count`, `FP.buf_dom`, `FP.buf_sub`, `FPR.buf_count`, `FPR.buf_dom`, `FPR.buf_sub`, `PomsetFootprintExamples.flush_counts` | done |
+| F14c | Prop. 3.15(3)/(4), value part: the value in `τ(x̄)` | `Act.bufWriteVal`, `Slot.bufWriteVal`, `lastBufWrite`, `FP.buf_last`, `FPR.buf_last`, `lastBufWrite_eq_none`, `flush_lastBuf` | done |
+| F14 | Characteristic and differential; Prop. 3.10, Cor. 3.12, Lemma 3.13, Cor. 3.14, Prop. 3.15 (1), (2) and the `n ≥ b` bounds | — | open |
 
 ## Notes and potential corrections
 

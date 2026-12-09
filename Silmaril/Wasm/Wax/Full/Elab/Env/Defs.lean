@@ -58,6 +58,10 @@ structure ModuleEnv where
   aliases : List (String × ValType) := []
   /-- `types`: each defined type with its subtype, recursion groups flattened. -/
   types : List (String × SubType) := []
+  /-- The recursion groups of `types`, as names in declaration order: each declared
+  `rec` group, and a singleton for every other type (synthesized ones included). Empty
+  when the producer of the environment does not record them. -/
+  recGroups : List (List String) := []
   functions : List (String × FuncSig) := []
   /-- Mutability and type. -/
   globals : List (String × Bool × ValType) := []
@@ -71,6 +75,14 @@ structure ModuleEnv where
   elems : List (String × RefType) := []
   /-- `datas`: the named data segments. -/
   datas : List String := []
+  /-- With owner scopes (`Lower.OwnerScopes`): the decisions of the run whose environment
+  this is, by conditional span (`none`: not reached, or no owner mode). -/
+  selection : Loc → Option Bool := fun _ => none
+  /-- With owner replay (`Config.replay`): the run whose environment this is. -/
+  run : Nat := 0
+  /-- With owner replay: whether this is the run whose elaboration is lowered (the run
+  owning the function's scope, replayed last). -/
+  replayFinal : Bool := true
   deriving Inhabited
 
 /-- A local: its cell and where it was declared. -/
@@ -103,6 +115,32 @@ structure State where
   /-- Whether the current point is reachable. After a branch, `return` or
   `unreachable` the stack is polymorphic, and the end-of-block stack check is skipped. -/
   reachable : Bool := true
+  /-- The cells of locals declared without an initializer at a non-defaultable type (a
+  non-null reference) and not yet assigned (`initialized_locals`). Assignments inside a
+  block do not outlive it, as in WebAssembly's local initialization. -/
+  uninit : List Cell := []
+  /-- The stack values the holes `_` of the current statement stand for, each with the
+  source location of its hole, in emission order (`with_holes`). -/
+  holes : List (Loc × Cell) := []
+  /-- The values a statement-level block with parameters took off the stack, for the
+  block to check against its parameter types. -/
+  blockArgs : Array Cell := #[]
+  /-- Whether the instruction being elaborated is a statement-level `dispatch` or `match`:
+  `seqWith` sets it on an inline statement (`Elab.inlineStatement`), and the `dispatch` or
+  `match` takes it at once (`Control.inlineBody`). It then continues from the stack its
+  statement took (`blockArgs`), and the values it leaves stay on that stack, as upstream
+  types it in statement position (`toplevel_instruction`). Anywhere else it is false. -/
+  inlineEntry : Bool := false
+  /-- The uninitialized locals at the end of the last statement sequence, before
+  `seqWith` restores them (a statement-level `#[if]` keeps what every branch
+  initialized). -/
+  seqUninit : List Cell := []
+  /-- With owner replay: the typed content of each statement-level branch, recorded by
+  the run that owns it, by the `#[if]` instruction's span and the side. -/
+  replayed : List ((Loc × Bool) × List TypedInstr) := []
+  /-- With owner replay: how many unselected sides an earlier-replayed run left without
+  their owner's recording (a placeholder; never lowered, never recorded inside). -/
+  unfilled : Nat := 0
   deriving Inhabited
 
 abbrev ElabM := ReaderT ModuleEnv (StateT State (Except Diag))

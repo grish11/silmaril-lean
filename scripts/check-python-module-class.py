@@ -17,7 +17,6 @@ PINS = {
     'testclasses2': 'f930551f38ee59233246077d541eac27e35a51912ea34ebb098d5541799ba5fa',
     'testclasses3': 'ad6cf9a0bbd4ac7a071acfc93435a72932bcde28a33bbc0ed4f5aca0920fb04b',
     'testclasses4': '61259bbf2649882d1df8756d3afad65cdab02b9b458c585c448bedebf41d80eb',
-    'testclasses7': '16bf1beb504c8c12b4883a9f3441b6684ad4ea69ac8501396aa1471f7893c4a2',
     'testclasses8': '0f0bfe5db21c9e8a12f48797a627d86ecfa959794469c1ea1612c531d82eb39b',
     'testclasses9': '7492f493143c479e04adb23eb6405b4d1be6af8d23f8ab519e3b14e497a98abb',
     'testbools8': '7c7c858aff9404e9d49fbb471abcec1c5f13956a59f0efe41050f3c4e473e758',
@@ -52,6 +51,7 @@ private def identity : ClassIdentity → Json
   | .type => toJson "type"
   | .int => toJson "int"
   | .list => toJson "list"
+  | .str => toJson "str"
   | .linked id => toJson id.address
 
 private def hierarchyView (hierarchy : ClassHierarchy) : Json :=
@@ -273,6 +273,16 @@ def oracle(source, mode, extra_cells=0):
     if mode == 'exec':
         return {'exec_normal': error is None}
     ids = {}
+    if mode == 'lexical_cell':
+        # A single checked class publishes after its real capture cell. Check
+        # the oracle's function/cell first, then project the two allocations.
+        cls, = [value for value in env.values() if type(value) is type]
+        method, = [value for value in vars(cls).values() if inspect.isfunction(value)]
+        assert method.__code__.co_freevars == ('__class__',)
+        cell, = method.__closure__
+        assert cell.cell_contents is cls
+        extra_cells += 1
+        ids[cls] = 1
     function_ids = {}
     roots = {object: 'object', type: 'type', int: 'int', list: 'list'}
 
@@ -434,8 +444,6 @@ def main():
         'testclasses1_B_prefix': ('stock', pins['testclasses1'].split('class C(', 1)[0]),
         'testclasses1_full': ('stock', pins['testclasses1']),
         'starred_list_display_excluded': ('reject:A', 'class A(*[object]): pass\n'),
-        **{f'testclasses{i}': (f'reject:{name}', pins[f'testclasses{i}'])
-           for i, name in [(3, 'C'), (7, 'A'), (8, 'A')]},
         **{f'testclasses3_line{n}': ('stock', hook_prefixes[n]) for n in (3, 4, 7, 10, 15, 16, 24)},
         'hooks_order_and_owner': ('stock', multi + '''HookAlias = M2
 class HookB(type):
@@ -585,7 +593,7 @@ class A:
   def f(self, a=x, b=5): return a
   x = 9
 '''),
-        'method_class_cell_cutoff': ('reject:A', 'class A:\n  def f(self): return __class__\n'),
+        'method_lexical_class_cell': ('lexical_cell', 'class A:\n  def f(self): return __class__\n'),
         'method_super_cell_cutoff': ('reject:A', 'class A:\n  def f(self): return super()\n'),
         'method_nested_closure_cutoff': ('reject:A', '''class A:
   def f(self):
@@ -807,7 +815,8 @@ class M2(type):
             assert observed == expected[label] == {'exec_normal': True}, observed
         else:
             assert observed == {runner: expected[label] for runner in ('ordinary', 'seeded')}, (label, observed, expected[label])
-    count = sum(mode in ('stock', 'no_name', 'no_builder', 'no_type', 'type_alias') for mode, _ in cases.values())
+    count = sum(mode in ('stock', 'no_name', 'no_builder', 'no_type', 'type_alias', 'lexical_cell')
+                for mode, _ in cases.values())
     cutoffs = sum(mode.startswith(('reject:', 'cutoff:', 'hookcutoff')) for mode, _ in cases.values())
     print(f'passed: {2 * count} Ordinary/Seeded observations, unchanged bounded exec, and {cutoffs} cutoffs')
     print(f'passed: {2 * len(bodies)} prepare and {len(new_rows)} raw new body runs with already-bound ordinary frames')

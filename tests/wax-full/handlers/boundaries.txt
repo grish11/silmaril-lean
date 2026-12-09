@@ -1,3 +1,1 @@
-fn a(x: i32) -> i32 { x; try (i32) -> i32 { _ + 1; } catch []; }
-fn a(k: i32) -> i32 { try { k; } catch { e0 => { 0; } }; }
 type ft1o = open fn(i32) -> i32; type ft1s : ft1o = fn(i32) -> i32; type k1o = cont ft1o; fn a(f: &ft1s) -> &k1o { k1o::new(f); }

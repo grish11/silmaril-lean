@@ -150,13 +150,28 @@ public def resolve (standards : Standards) (inputs : Registry) (root : ModuleId)
       inputs) root
   return ⟨registry⟩
 
+/-- A declaration of the module at the reserved Naturals ID. The resolver
+rejects a caller module under that ID, so this test is by binding identity:
+a caller's own `>` or a decoy module named `Naturals` is not a stub. Parsed
+Naturals bodies are tool stubs such as `a > b == a = b`, and no lowering may
+expand them as definitions. -/
+public def naturalsStub (id : BindingId) : Bool :=
+  if let .declared site := id then site.moduleId == Sequences.naturalsId else false
+
 private def bindPrimitive (profile : Profile) (id : BindingId) : Bool :=
   if let .declared site := id then
     -- Parsed Naturals bodies are tool stubs, and the unadmitted Sequences
     -- declarations are outside the profile. Neither expands.
-    site.moduleId == Sequences.naturalsId ||
+    naturalsStub id ||
       (site.moduleId == Sequences.sequencesId && !profile.admits id)
   else false
+
+/-- The lowering's primitive test in the profile: the parsed Naturals stubs and
+the profile's withheld Sequences declarations stay primitive applications, so
+they lower against `signature` or fail at their pinned IDs. Admitted
+Sequences declarations and caller operators expand from their bodies. -/
+public def Profile.keepsPrimitive (profile : Profile) (id : BindingId) : Bool :=
+  bindPrimitive profile id
 
 /-- Select a closed state expression with the ordinary collection lowering.
 The profile's admitted Sequences declarations expand from their pinned

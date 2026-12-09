@@ -15,14 +15,14 @@ private def leafNext (kind : StringRender) (value : Value) (rest : List RenderTa
   | .ok piece => .ok (rest, some piece)
   | .error _ => .error (.builtinType (.stringRender kind) value)
 
-private theorem leaf_eq {heap kind depth active value rest} (leaf : isRenderAggregate value = false) :
+private theorem leaf_eq {heap kind depth active value rest} (leaf : usesRenderPlan value = false) :
     renderTask heap kind (.visit depth active value) rest = leafNext kind value rest (renderFormat true value) := by
   cases value <;> first | rfl | cases leaf
 
 private theorem step_eq {heap kind task rest out} (ran : RenderSteps heap kind task rest out) :
     renderTask heap kind task rest = out := by
   cases ran with
-  | emit | endFields | first | next | endEntries | firstEntry | nextEntry | tupleDepth => rfl
+  | emit | endFields | first | next | endEntries | firstEntry | nextEntry | tupleDepth | setDepth | byteOrdinals | codepoints => rfl
   | cycle hit | dictCycle hit => simp [renderTask, hit]
   | listDepth miss | dictDepth miss => simp [renderTask, miss]
   | listMissing miss found | list miss found | dictMissing miss found | dict miss found =>
@@ -56,6 +56,14 @@ private theorem step_eq {heap kind task rest out} (ran : RenderSteps heap kind t
         | nil => exact (nonSingleton value rfl).elim
         | cons => rfl
     simp [renderTask, Heap.tupleFields, found, close]
+  | setMissing found | setMembers found => simp [renderTask, found]
+  | objectMissing found | moduleName found | hostLabel found => simp [renderTask, found, bind, Except.bind]
+  | setKind found wrong =>
+    rename_i cell
+    rcases cell with ⟨contents, frozen⟩
+    cases contents with
+    | set members => exact (wrong members rfl).elim
+    | _ => simp [renderTask, found]
   | leaf base read | excluded base read =>
     rw [leaf_eq base, (rendersFormat_iff ..).mp read]
     rfl
@@ -82,7 +90,7 @@ private theorem step_run (heap : Heap) (kind : StringRender) (task : RenderTask)
       · exact ⟨_, .nextEntry⟩
       · exact ⟨_, .firstEntry⟩
   | visit depth active value =>
-    have leaf (base : isRenderAggregate value = false) :
+    have leaf (base : usesRenderPlan value = false) :
         ∃ out, RenderSteps heap kind (.visit depth active value) rest out := by
       cases read : renderFormat true value with
       | ok => exact ⟨_, .leaf base ((rendersFormat_iff ..).mpr read)⟩
@@ -131,6 +139,27 @@ private theorem step_run (heap : Heap) (kind : StringRender) (task : RenderTask)
               | nil => exact ⟨_, .singleton found⟩
               | cons => exact ⟨_, .tuple (by simp) found⟩
           | _ => exact ⟨_, .tupleKind found (by simp)⟩
+    | set address =>
+      cases depth with
+      | zero => exact ⟨_, .setDepth⟩
+      | succ =>
+        cases found : heap[address]? with
+        | none => exact ⟨_, .setMissing found⟩
+        | some cell =>
+          rcases cell with ⟨contents, frozen⟩
+          cases contents with
+          | set => exact ⟨_, .setMembers found⟩
+          | _ => exact ⟨_, .setKind found (by simp)⟩
+    | moduleObj address =>
+      cases found : heap.objectData address with
+      | error => exact ⟨_, .objectMissing found⟩
+      | ok pair =>
+        obtain ⟨tag, members⟩ := pair
+        cases tag with
+        | module => exact ⟨_, .moduleName found⟩
+        | host => exact ⟨_, .hostLabel found⟩
+    | stringElemOrds => exact ⟨_, .byteOrdinals⟩
+    | stringCodepoints => exact ⟨_, .codepoints⟩
     | _ => exact leaf rfl
 
 theorem aggregateRuns_iff (heap : Heap) (kind : StringRender) (fuel : Nat) (tasks : List RenderTask)
@@ -139,10 +168,12 @@ theorem aggregateRuns_iff (heap : Heap) (kind : StringRender) (fuel : Nat) (task
   constructor
   · intro ran
     induction ran with
-    | done => simp [scanAggregate]
+    | done => simp [scanAggregate, scanRenderTasks]
     | exhausted => rfl
-    | fault step => simp [scanAggregate, step_eq step]
-    | more step _ ih => simp [scanAggregate, step_eq step, ih]
+    | fault step => simp [scanAggregate, scanRenderTasks, step_eq step]
+    | more step _ ih =>
+      simp only [scanAggregate] at ih
+      simp [scanAggregate, scanRenderTasks, step_eq step, ih]
   · intro eq
     induction fuel generalizing tasks reversed out with
     | zero =>
@@ -155,16 +186,28 @@ theorem aggregateRuns_iff (heap : Heap) (kind : StringRender) (fuel : Nat) (task
       | cons task rest =>
         have step := step_run heap kind task rest
         cases read : renderTask heap kind task rest with
-        | error error => exact (show .error error = out from by simpa [scanAggregate, read] using eq) ▸ .fault (read ▸ step)
+        | error error => exact (show .error error = out from by simpa [scanAggregate, scanRenderTasks, read] using eq) ▸ .fault (read ▸ step)
         | ok next =>
           rcases next with ⟨tasks, piece⟩
-          exact .more (read ▸ step) (ih _ _ _ (by simpa [scanAggregate, read] using eq))
+          exact .more (read ▸ step) (ih _ _ _ (by simpa [scanAggregate, scanRenderTasks, read] using eq))
 
 private theorem byteCount (pieces : List FormatPiece) :
     (pieces.map FormatPiece.size).sum = (pieces.flatMap FormatPiece.contents).length := by
   induction pieces with
   | nil => rfl
   | cons piece rest ih => simp [formatPiece_size_eq_length piece, ← ih]
+
+theorem setRuns_iff {heap : Heap} {kind : StringRender} {fuel depth : Nat} {active : List RenderAncestor}
+    {address : Address} {members : List Value} {frozen : Bool} {rest : List RenderTask}
+    {reversed : List FormatPiece} {out : Except Error (List FormatPiece)}
+    (live : heap[address]? = some ⟨.set members, frozen⟩) :
+    AggregateRuns heap kind (fuel + 1) (.visit (depth + 1) active (.set address) :: rest) reversed out ↔
+      AggregateRuns heap kind fuel (.fields depth active members true :: .emit (.bytes #[93, 41]) :: rest)
+        (.bytes #[115, 101, 116, 40, 91] :: reversed) out := by
+  rw [aggregateRuns_iff, aggregateRuns_iff]
+  have step := step_eq (RenderSteps.setMembers (kind := kind) (depth := depth) (active := active)
+    (rest := rest) live)
+  simp [scanAggregate, scanRenderTasks, step]
 
 private theorem packs_iff (pieces : List FormatPiece) (out : Except Error Value) :
     AggregatePacks pieces out ↔ packAggregate pieces = out := by
@@ -206,7 +249,7 @@ theorem heapStringRenders_iff (heap : Heap) (kind : StringRender) (value : Value
     | fault h ran => simp [stringRenderIn, h, (aggregateRuns_iff ..).mp ran, Except.bind]
     | packed h ran packed => simp [stringRenderIn, h, (aggregateRuns_iff ..).mp ran, Except.bind, (packs_iff ..).mp packed]
   · intro computed
-    cases shape : isRenderAggregate value with
+    cases shape : usesRenderPlan value with
     | false => exact .base shape ((stringRenders_iff ..).mpr (by simpa [stringRenderIn, shape] using computed))
     | true =>
       cases read : scanAggregate heap kind aggregateRenderWork [.visit aggregateRenderDepth [] value] [] with

@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Wasm.Wax.Desugar.Defs
+public import Silmaril.Wasm.Wax.Elab.Fuel.Defs
 public import Silmaril.Wasm.Modules
 public import Silmaril.Wasm.Text.ValuesExamplesLemmas
 
@@ -555,6 +556,19 @@ def value (fuel : Nat) (ctx : FCtx) (e : Instr) (exp : Option Wasm.ValType) :
   | .cast a (.signed k s strict) =>
     let dst := numKindType k
     let ext : Code := if k == .i64 then [.convert (.extend (sign s))] else []
+    -- `(e as i32) as i64_s` with `e : i64` is `i64.extend32_s` (`to_wasm.ml`, the fusion
+    -- before `default_cast`); an unsigned widening or an `i32` source falls through.
+    let fused ← match a, k, s with
+      | .cast inner (.val .i32), .i64, .signed =>
+        let saved ← get
+        let probe ← tryCatch (some <$> value fuel ctx inner none) (fun _ => pure none)
+        match probe with
+        | some (c, t) =>
+          if t == VT.i64 then pure (some (c ++ [Wasm.Instr.intUnOp .i64 (.extend .i32)]))
+          else do set saved; pure none
+        | none => do set saved; pure none
+      | _, _, _ => pure none
+    if let some c := fused then return (c, dst)
     match a with
     | .structGet r f =>
       let (cr, tr) ← value fuel ctx r none
@@ -682,7 +696,10 @@ def value (fuel : Nat) (ctx : FCtx) (e : Instr) (exp : Option Wasm.ValType) :
     | .ref src =>
       return (c ++ [.brOnCastFail (← idx d) src tgt], .ref ⟨src.nullable && tgt.nullable, tgt.heap⟩)
     | _ => fail "br_on_cast_fail applies to references"
-  | _ =>
+  -- Delegate only forms that `stmt` handles without sending the same node back.
+  | .call (.get _) _ | .tailCall .. | .nop | .unreachable | .set .. | .structSet ..
+  | .arraySet .. | .br .. | .brIf .. | .brTable .. | .brOnNonNull .. | .return_ ..
+  | .sequence .. | .block .. | .loop .. | .while_ .. | .if_ .. =>
     let (c, ts, poly) ← stmt fuel ctx e (exp.map ([·]))
     match ts with
     | [t] => return (c, t)
@@ -694,6 +711,8 @@ def value (fuel : Nat) (ctx : FCtx) (e : Instr) (exp : Option Wasm.ValType) :
         | some t => return (c, t)
         | none => fail "cannot infer the type of a diverging expression"
       else fail "this expression must produce exactly one value"
+  | .call .. => fail "unsupported: calls through references (call_ref) are outside the fragment"
+  | .let_ .. => fail "a let binding must occur in a statement list"
 
 /-- `e as t_s/_u` that is not a packed read. -/
 def castValue (fuel : Nat) (ctx : FCtx) (a : Instr) (dst : Wasm.ValType) (k : NumKind)
@@ -805,11 +824,11 @@ def stmt (fuel : Nat) (ctx : FCtx) (e : Instr) (exp : Option (List Wasm.ValType)
     let (c, i, _) ← callCode fuel ctx f args
     return (c ++ [.returnCall (← idx i)], [], true)
   | .call (.get f) args =>
-    if (ctx.vars.lookup f).isNone && (lookupIdx (← read).funcs f).isSome then
-      let (c, i, rs) ← callCode fuel ctx (.get f) args
-      return (c ++ [.call (← idx i)], rs, false)
-    let (c, t) ← value fuel ctx e (exp.bind List.head?)
-    return (c, [t], false)
+    -- `callCode` decides: a defined function is called directly; a local callee (`call_ref`)
+    -- is explicitly unsupported; any other name is unknown. (Handing the call to `value` here
+    -- would come straight back to `stmt`, until the fuel ran out.)
+    let (c, i, rs) ← callCode fuel ctx (.get f) args
+    return (c ++ [.call (← idx i)], rs, false)
   | .sequence items =>
     let exps : List (Option Wasm.ValType) := match exp with
       | some ts => if ts.length == items.length then ts.map some else items.map fun _ => none
@@ -1025,10 +1044,13 @@ def collectTypes (m : Module) : Except String (Array TypeEntry × List (String �
   let groups := m.filterMap fun
     | .types g => some g
     | _ => none
-  for n in groups.flatten.map (·.name) ++ aliases.map (·.1) do
+  let typeNames := groups.flatten.map (·.name)
+  let aliasNames := aliases.map (·.1)
+  for n in typeNames ++ aliasNames do
     if reservedTypeNames.contains n then
       throw s!"'{n}' is a reserved built-in type name."
-  let names : Array (String × Unit) := (groups.flatten.map fun d => (d.name, ())).toArray
+  checkTypeNames typeNames aliasNames
+  let names : Array (String × Unit) := (typeNames.map fun n => (n, ())).toArray
   let env0 : Env := { aliases := aliases, types := names.map fun (n, _) =>
     { name := n, sub := ⟨true, [], .struct []⟩, groupSize := 0, fieldNames := [] } }
   let mut out : Array TypeEntry := #[]
@@ -1054,6 +1076,31 @@ def collectTypes (m : Module) : Except String (Array TypeEntry × List (String �
           throw s!"The type '{sup.name}' is final and cannot be extended; declare it 'open'."
       | none => pure ()
   return (out, aliases)
+where
+  /-- Types and value-type aliases share one namespace, and each name is bound once
+  (`add_alias`/`add_type` of Wax `v0.3.0`). Upstream registers the aliases first, in source order,
+  then the types; the loops below keep that order:
+  * an alias whose name any type of the module bears is reported as a type, even when the alias
+    comes first; a repeated alias as an alias;
+  * a type (in any `rec` group, or earlier in the same one) named like an earlier type.
+
+  `collectTypes` runs this after its reserved-name sweep, which checks every type name and then
+  every alias name before any duplicate. So for a module with both a reserved name and a repeated
+  name, which diagnostic comes first is not guaranteed to match upstream's alias-first phases
+  (upstream checks each name for both, alias by alias, then type by type). Only the verdict is the
+  same. Functions and globals are another namespace. It is a `where` helper of `collectTypes`
+  rather than a `private` definition because `collectTypes` is exposed. -/
+  checkTypeNames (typeNames aliasNames : List String) : Except String Unit := do
+    let types : Std.HashSet String := Std.HashSet.ofList typeNames
+    let mut seenAliases : Std.HashSet String := {}
+    for n in aliasNames do
+      if types.contains n then throw s!"A type named '{n}' is already bound."
+      if seenAliases.contains n then throw s!"A type alias named '{n}' is already bound."
+      seenAliases := seenAliases.insert n
+    let mut seenTypes : Std.HashSet String := {}
+    for n in typeNames do
+      if seenTypes.contains n then throw s!"A type named '{n}' is already bound."
+      seenTypes := seenTypes.insert n
 
 /-- The recursion groups of the explicit types. -/
 def explicitRecTypes (m : Module) (types : Array TypeEntry) : List Wasm.RecType := Id.run do
@@ -1117,7 +1164,7 @@ def lowerCore (m : Module) : Except String Wasm.Module := do
         checkAttrs attrs ["export"]
         let exp ← ty.mapM valType
         let (code, t) ← withReader (fun e => { e with funcs := funcs, globals := globals })
-          (value 10000 {} init exp)
+          (value (instrFuel init) {} init exp)
         let t ← match exp with
           | some a => do expectSub t a; pure a
           | none => pure t
@@ -1143,7 +1190,7 @@ def lowerCore (m : Module) : Except String Wasm.Module := do
         set { st with locals := #[], numParams := ft.params.length }
         let ctx : FCtx := { vars := vars, labels := [⟨lbl, ft.results⟩], results := ft.results }
         let (code, ts, poly) ← withReader (fun e => { e with funcs := funcs, globals := globals })
-          (stmts 10000 ctx body (some ft.results))
+          (stmts (bodyFuel body) ctx body (some ft.results))
         if !poly then
           if ts.length != ft.results.length then
             fail s!"the function body leaves {ts.length} value(s) but {ft.results.length} are expected"

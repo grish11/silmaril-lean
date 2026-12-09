@@ -1,8 +1,11 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Attributes.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.SegmentAttrs.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.Typed.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.GC.Types.Defs
 public import Silmaril.Wasm.Wax.Full.Options.Defs
+public import Std.Data.HashSet
 
 @[expose] public section
 
@@ -16,12 +19,16 @@ quotes the reference compiler's message.
 
 * **Attributes:** only the names a field accepts (`Unknown annotation 'x'.`), and a guard
   only on `export` and `start`.
+  A `data` or `elem` field accepts none (`SegmentAttrs`).
 * **Compilation priorities:** `priority` within `u32`, not on an import; `optimization` or
   `run_once` only with a `priority`, and not both.
 * **Exports and start:** export names unique, at most one start function, and that
-  function of type `[] → []`.
+  function, defined or imported, of type `[] → []` (its inline signature, else its
+  referenced function type: `startArity`).
 * **Module annotations:** at most one `#![module]`, which must be a string; every
   `#![feature]` a known feature.
+* **Type and alias names:** one namespace, each name bound once, checked in upstream's
+  order (`checkTypeNames`).
 * **Types:** no type named after a built-in (`reserved_type_names`); `cont` over a
   function type only. A declaration with a supertype or a descriptor clause is reported
   as not implemented until the gc lane, which validates subtyping and descriptors, is
@@ -98,8 +105,156 @@ def checkMemory (a : AddrType) (l : Option Full.Limits) (page : Option Nat) (sha
     else if shared then throw "A shared memory must have a maximum size"
   else if shared then throw "A shared memory must have a maximum size"
 
+/-- Whether a value type mentions an exact reference (custom descriptors). -/
+def valUsesExact : ValType → Bool
+  | .ref ⟨_, .exact _⟩ => true
+  | _ => false
+
+def funcUsesExact (f : FuncType) : Bool :=
+  f.params.any (valUsesExact ·.desc.2) || f.results.any valUsesExact
+
+def importUsesExact (d : ImportDecl) : Bool := match d.kind with
+  | .func _ sign exact => exact || (sign.map funcUsesExact).getD false
+  | .global _ t => valUsesExact t
+  | _ => false
+
+/-- Whether a declaration's types use the custom-descriptors proposal: exact references
+or descriptor clauses. Instructions are checked by the gc lane. -/
+def usesCustomDescriptors (m : Module Loc) : Bool :=
+  m.any fun f => match f.desc with
+    | .type_ r => r.any fun x =>
+        let st := x.desc.2
+        st.descriptor.isSome || st.describes.isSome || match st.typ with
+          | .func ft => funcUsesExact ft
+          | .struct fs => fs.any fun fd => match fd.desc.2.typ with
+            | .value v => valUsesExact v
+            | _ => false
+          | .array fd => match fd.typ with
+            | .value v => valUsesExact v
+            | _ => false
+          | .cont _ => false
+    | .func _ _ sign _ _ => (sign.map funcUsesExact).getD false
+    | .global _ _ t _ _ => (t.map valUsesExact).getD false
+    | .import_ _ d => importUsesExact d.desc
+    | .importGroup _ ds => ds.any (importUsesExact ·.desc)
+    | _ => false
+
+/-- The custom-descriptors gate: a module that uses the proposal needs it enabled, and a
+module that declares it must not have it disabled on the command line. -/
+def checkFeatures (m : Module Loc) (declared : Bool) (cliOff : Bool) (enabled : Bool) :
+    Except String Unit := do
+  if declared && cliOff then
+    throw "This module requires the custom-descriptors feature, which is disabled on the command line"
+  if usesCustomDescriptors m && !enabled then
+    throw "This uses the custom-descriptors feature, which is not enabled"
+
+/-- `check_unique_param_names`: a parameter name used twice in one signature. -/
+def checkUniqueParams (sign : FuncType) : Except String Unit := do
+  let mut seen : List String := []
+  for p in sign.params do
+    if let some n := p.desc.1 then
+      if seen.contains n.desc then
+        throw s!"{n.loc.start}-{n.loc.stop}: Several parameters have the same name '{n.desc}'."
+      seen := n.desc :: seen
+
+/-- The signatures a module declares outside its type definitions: functions, imported
+functions and tags (where upstream's function typing checks them). The function types of
+type definitions are checked with their names, a `rec` group at a time
+(`checkTypeNames`), so they are not repeated here. -/
+def declaredSigs (m : Module Loc) : List FuncType :=
+  m.flatMap fun f => match f.desc with
+    | .func _ _ (some s) _ _ | .tag _ _ (some s) _ => [s]
+    | .import_ _ d => imp d.desc
+    | .importGroup _ ds => ds.flatMap (imp ·.desc)
+    | _ => []
+where
+  imp (d : ImportDecl) : List FuncType := match d.kind with
+    | .func _ (some s) _ | .tag _ (some s) => [s]
+    | _ => []
+
+/-- The parameter and result counts of a function as upstream's start check resolves its type
+(`start_function_signature`, for defined and imported functions alike). Only the counts
+matter, since the rule is `[] → []`:
+* an inline signature gives them, whether or not a type reference is also written: it is
+  what the function declares, and agrees with the reference whenever the module is valid (a
+  disagreement is rejected either way, so the verdict is kept in every output mode, and the
+  resolver's spelling-sensitive comparison is not repeated here);
+* otherwise the referenced function type gives them;
+* no signature at all is `fn()`.
+
+`none` when there is a reference but no inline signature, and the reference is not a
+declared function type (unbound, or another kind of type): that is reported by its own check,
+in every output mode, which this one must not pre-empt. With an inline signature the lowering
+does not look the reference up, so the inline arity is checked (rejecting a non-nullary one,
+as this check always has), and the verdict holds in WAT too. -/
+def startArity (types : List (String × SubType)) (typ : Option Ident) (sign : Option FuncType) :
+    Option (Nat × Nat) :=
+  let arity (s : FuncType) : Nat × Nat := (s.params.length, s.results.length)
+  match typ with
+  | none => some (arity (sign.getD ⟨[], []⟩))
+  | some t =>
+    match types.lookup t.desc with
+    | some { typ := .func ft, .. } => some (arity (sign.getD ft))
+    | _ => sign.map arity
+
+/-- `start_function_signature`: a `#[start]` function, defined or imported, has no
+parameters and no results. -/
+def checkStart (types : List (String × SubType)) (typ : Option Ident) (sign : Option FuncType) :
+    Except String Unit := do
+  if let some (ps, rs) := startArity types typ sign then
+    unless ps == 0 && rs == 0 do
+      throw "The start function must have no parameters and no results"
+
+/-- **Type and alias names** (`add_alias`, `add_type`): types and value-type aliases share
+one namespace, and a name is bound at most once in it. Upstream registers them in two
+phases, and this follows its order for the checks made here (names, and type definitions'
+parameter names), so among these the first error is the one it reports:
+1. **Aliases**, in source order: a reserved name, then a name some type of the module
+   bears ("A type named 'w' is already bound.", at the alias), then an earlier alias
+   ("A type alias named 'w' is already bound.", at the later one).
+2. **Types**, one `rec` group at a time: each member's name (reserved, then an earlier
+   type: "A type named 't' is already bound.", at the later one), then the members'
+   function signatures (`check_unique_param_names`).
+
+**Not modelled: errors inside an earlier type's definition.** Upstream resolves each group's
+definitions before registering the next group, so an invalid definition (an unbound type
+reference, say) in an earlier group is reported before a later group's repeated name.
+Type references are resolved later in this pipeline, so here the repeated name is reported
+first: the verdict is the same, the first message is not (`type t = fn(&nope); type t =
+fn();`).
+
+Only top-level fields are read: under conditionals this runs on each specialization
+(`Pipeline.checkConfigurations`, and `-D`), so names in disjoint branches never meet.
+Membership uses hash sets built in one pass, so the check is linear in the module. -/
+def checkTypeNames (m : Module Loc) : Except String Unit := do
+  let at_ (x : Ident) (msg : String) : String := s!"{x.loc.start}-{x.loc.stop}: {msg}"
+  let groups : List (List (Located (Ident × SubType))) :=
+    m.filterMap fun f => match f.desc with
+      | .type_ r => some r
+      | _ => none
+  let typeNames : Std.HashSet String :=
+    groups.foldl (fun acc r => r.foldl (fun acc x => acc.insert x.desc.1.desc) acc) {}
+  let mut aliases : Std.HashSet String := {}
+  for f in m do
+    if let .typeAlias n _ := f.desc then
+      if reservedTypeNames.contains n.desc then throw s!"'{n.desc}' is a reserved built-in type name."
+      if typeNames.contains n.desc then throw (at_ n s!"A type named '{n.desc}' is already bound.")
+      if aliases.contains n.desc then throw (at_ n s!"A type alias named '{n.desc}' is already bound.")
+      aliases := aliases.insert n.desc
+  let mut seen : Std.HashSet String := {}
+  for r in groups do
+    for x in r do
+      let n := x.desc.1
+      if reservedTypeNames.contains n.desc then throw s!"'{n.desc}' is a reserved built-in type name."
+      if seen.contains n.desc then throw (at_ n s!"A type named '{n.desc}' is already bound.")
+      seen := seen.insert n.desc
+    for x in r do
+      if let .func s := x.desc.2.typ then checkUniqueParams s
+
 /-- The syntactic module checks (everything but constant expressions). -/
 def checkModule (m : Module Loc) : Except String Unit := do
+  checkTypeNames m
+  for s in declaredSigs m do checkUniqueParams s
   let mut exportsSeen : List String := []
   let mut starts : List String := []
   let mut moduleNames := 0
@@ -115,11 +270,6 @@ def checkModule (m : Module Loc) : Except String Unit := do
       for x in r do
         if reservedTypeNames.contains x.desc.1.desc then
           throw s!"'{x.desc.1.desc}' is a reserved built-in type name."
-        -- Subtype and descriptor validity is the gc lane's type-section check. Until that
-        -- lane is wired, such a declaration is reported rather than emitted unchecked.
-        let st := x.desc.2
-        if st.supertype.isSome || st.descriptor.isSome || st.describes.isSome then
-          throw "declared subtyping and descriptor clauses are not implemented yet: their validity is checked by the gc lane (gc lane)"
         if let .cont k := x.desc.2.typ then
           match types.lookup k.desc with
           | some { typ := .func _, .. } => pure ()
@@ -136,15 +286,13 @@ def checkModule (m : Module Loc) : Except String Unit := do
           | some (.ok n) =>
             if (Full.Feature.ofName n).isNone then throw s!"Unknown feature '{n}'."
           | _ => throw "The feature annotation expects a string."
-    | .func n _ sign _ attrs =>
+    | .func n typ sign _ attrs =>
       checkAttrs (allowedAttrs f.desc) attrs
       checkPriority attrs
       exportsSeen := exportsSeen ++ (← exportOf n.desc attrs)
       if attrs.any (·.name == "start") then
         starts := starts ++ [n.desc]
-        let s := sign.getD ⟨[], []⟩
-        unless s.params.isEmpty && s.results.isEmpty do
-          throw "The start function must have no parameters and no results"
+        checkStart types typ sign
     | .global n _ _ _ attrs | .tag n _ _ attrs =>
       checkAttrs (allowedAttrs f.desc) attrs
       exportsSeen := exportsSeen ++ (← exportOf n.desc attrs)
@@ -159,13 +307,18 @@ def checkModule (m : Module Loc) : Except String Unit := do
       checkAttrs (importAttrs d.desc.kind) d.desc.attributes (isImport := true)
       exportsSeen := exportsSeen ++ (← exportOf d.desc.id.desc d.desc.attributes)
       if let .memory a l p sh := d.desc.kind then checkMemory a l p sh
-      if d.desc.attributes.any (·.name == "start") then starts := starts ++ [d.desc.id.desc]
+      if d.desc.attributes.any (·.name == "start") then
+        starts := starts ++ [d.desc.id.desc]
+        if let .func typ sign _ := d.desc.kind then checkStart types typ sign
     | .importGroup _ ds =>
       for d in ds do
         checkAttrs (importAttrs d.desc.kind) d.desc.attributes (isImport := true)
         exportsSeen := exportsSeen ++ (← exportOf d.desc.id.desc d.desc.attributes)
         if let .memory a l p sh := d.desc.kind then checkMemory a l p sh
-        if d.desc.attributes.any (·.name == "start") then starts := starts ++ [d.desc.id.desc]
+        if d.desc.attributes.any (·.name == "start") then
+          starts := starts ++ [d.desc.id.desc]
+          if let .func typ sign _ := d.desc.kind then checkStart types typ sign
+    | .data _ _ _ attrs | .elem _ _ _ _ attrs => SegmentAttrs.check attrs
     | _ => pure ()
   if moduleNames > 1 then throw "A module can have at most one name annotation."
   if starts.length > 1 then throw "A module can have at most one start function"
@@ -173,45 +326,88 @@ def checkModule (m : Module Loc) : Except String Unit := do
     | [] => none
     | x :: xs => if xs.contains x then some x else dup xs
   if let some x := dup exportsSeen then throw s!"There is already an export of name '{x}'"
+  -- The type section's rules (supertypes, finality, descriptor pairing), checked by the
+  -- gc lane on the declared recursion groups.
+  let groups := m.filterMap fun f => match f.desc with | .type_ r => some r | _ => none
+  if let some (_, msg) := GC.TypeTable.checkDefs (GC.TypeTable.ofRecTypes groups) then throw msg
 
-/-- `constant_instruction`: whether an initializer is a constant expression. `globals`
-gives each global's mutability; a name that is not a global is a function (`ref.func`). -/
-partial def constant (t : Typing) (globals : List (String × Bool)) (i : TypedInstr) :
-    Except String Unit := do
-  let required : Except String Unit := .error "Only constant expressions are allowed here."
-  let rec go (i : TypedInstr) : Except String Unit := do
-    match i.desc with
+namespace Constant
+
+/-- The rejection of a non-constant node. -/
+def required : Except String Unit := .error "Only constant expressions are allowed here."
+
+/-- The rejection of a read of a mutable global. -/
+def mutableRead : Except String Unit :=
+  .error "A constant expression may only read an immutable global."
+
+mutual
+
+/-- `constant_instruction` on one node (structural on the instruction). -/
+def go (t : Typing) (globals : List (String × Bool)) : TypedInstr → Except String Unit
+  | .mk d info h => goDesc t globals d info h
+
+/-- One node, given its description, annotation and hints. `t.valType?` reads the node
+`.mk d info h` itself. -/
+def goDesc (t : Typing) (globals : List (String × Bool)) :
+    InstrDesc Annot → Annot → Hints → Except String Unit
+  | d, info, h =>
+    match d with
     | .get x =>
       match globals.lookup x.desc with
-      | some true => .error "A constant expression may only read an immutable global."
+      | some true => mutableRead
       | _ => pure ()
     | .null | .structDefault _ | .int _ | .float _ | .char _ | .string .. => pure ()
-    | .arrayDefault _ len => go len
-    | .struct _ fs => for (n, v) in fs do
-        match v with
-        | some v => go v
-        | none => match globals.lookup n.desc with
-          | some true => .error "A constant expression may only read an immutable global."
-          | _ => pure ()
-    | .arrayFixed _ es => for e in es do go e
-    | .array _ a b => do go a; go b
-    | .contNew _ f => go f
+    | .arrayDefault _ len => go t globals len
+    | .struct _ fs => goFields t globals fs
+    | .arrayFixed _ es => goList t globals es
+    | .array _ a b => do go t globals a; go t globals b
+    | .contNew _ f => go t globals f
     | .binOp op a b =>
       match op.desc with
       | .add | .sub | .mul => do
-        go a; go b
-        match t.valType? i with
+        go t globals a; go t globals b
+        match t.valType? (.mk d info h) with
         | some .i32 | some .i64 => pure ()
         | _ => required
       | _ => required
-    | .cast v (.valtype (.ref _)) => go v
+    | .cast v (.valtype (.ref _)) => go t globals v
     | .unOp op v =>
       match op.desc, v.desc with
-      | .pos, _ => go v
+      | .pos, _ => go t globals v
       | .neg, .int _ | .neg, .float _ => pure ()
       | _, _ => required
     | .call ⟨.path ns _, _, _⟩ _ => if ns.desc == "v128" then pure () else required
+    -- A function used as a value (`ref.func`), as the calls lane records it.
+    | .path ns _ => if ns.desc == "<func>" then pure () else required
     | _ => required
-  go i
+
+/-- A struct's fields in order, stopping at the first error: a field with a value checks the
+value, a field without one (a shorthand) reads the name as a global. -/
+def goFields (t : Typing) (globals : List (String × Bool)) :
+    List (Ident × Option TypedInstr) → Except String Unit
+  | [] => pure ()
+  | (_, some v) :: fs => do go t globals v; goFields t globals fs
+  | (n, none) :: fs => do
+    match globals.lookup n.desc with
+    | some true => mutableRead
+    | _ => pure ()
+    goFields t globals fs
+
+/-- A list of nodes in order, stopping at the first error. -/
+def goList (t : Typing) (globals : List (String × Bool)) : List TypedInstr → Except String Unit
+  | [] => pure ()
+  | e :: es => do go t globals e; goList t globals es
+
+end
+
+end Constant
+
+/-- `constant_instruction`: whether an initializer is a constant expression. `globals`
+gives each global's mutability; a name that is not a global is a function (`ref.func`).
+The recursion is structural (`Constant.go`); struct fields and fixed-array elements are checked
+left to right, stopping at the first error. -/
+def constant (t : Typing) (globals : List (String × Bool)) (i : TypedInstr) :
+    Except String Unit :=
+  Constant.go t globals i
 
 end Silmaril.Wasm.Wax.Full.Lower.Check

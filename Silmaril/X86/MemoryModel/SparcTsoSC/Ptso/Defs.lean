@@ -9,7 +9,6 @@ public import Silmaril.X86.MemoryModel.SparcTsoSC.ProgramOrder.Defs
 * `immActs es`: the actions of the SC trace `es` with every write flushed right after
   it is buffered (`flushImm` without thread tags): `load ↦ x = v`,
   `store ↦ x̄ := v, x := v`, `fence ↦ δ`.
-* `LoopFree c`: commands without `while`, the fragment of the construction theorem.
 -/
 
 @[expose] public section
@@ -26,10 +25,5 @@ variable {Tid Addr Val : Type u}
 def immActs (es : List (Silmaril.Memory.Event Tid Addr Val)) : List (Act Addr Val) :=
   es.flatMap fun e => (flushImm e).map Prod.snd
 
-/-- Commands without `while`. -/
-def LoopFree : Cmd Addr Val → Prop
-  | .skip | .assign _ _ => True
-  | .seq c₁ c₂ | .par c₁ c₂ | .ite _ c₁ c₂ => LoopFree c₁ ∧ LoopFree c₂
-  | .whileDo _ _ => False
 
 end Silmaril.X86.MemoryModel.SparcTsoSC

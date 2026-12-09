@@ -112,7 +112,8 @@ A saturation pass would need, in this order:
    its own frame theorems. **That is new machinery, not a new instance of the sweep.** [The work
    store](pds-store.md) builds that machinery as a separate `FinTM2` — a mutable table of
    serialized edge records with a verified lookup and append-if-absent — and states exactly what
-   embedding it into this machine would still take.
+   embedding it into this machine would still take. [The preflight](pds-preflight.md) now
+   splices this machine's success halt into an arbitrary downstream machine.
 
 Side conditions a solver needs that are *not* in `Checker.valid` — that the saturation fixed
 point exists within the bound it runs to, and that the stack language it decides is the one the

@@ -146,3 +146,64 @@ intended = "accept"
 error = 'to_wasm.ml", line 223'
 covers = ["data-drop", "reference-crash"]
 note = "data.drop of a segment declared in a memory block: the reference fails an assertion (exit 125) on a valid program; a candidate should accept it, so this is an expected candidate disagreement."
+
+[[case]]
+file = "lane_fixture.wax"
+expect = "accept"
+covers = ["multi-memory", "memory64", "atomics", "bulk-memory", "table-ops", "simd-memory", "nonzero-indices"]
+note = "Every memory, table and segment used is at a nonzero index (four memories, three tables, two data and two element segments): scalar, narrow-cast, atomic and SIMD lane accesses with offset/align/lane immediates (memory64 offset 2^32, `_` and hex immediates), a store8 of a literal too large for i32, cross-memory and cross-table copy/init, drops, and a local shadowing a memory."
+
+[[case]]
+file = "reject_hint_on_load.wax"
+expect = "reject"
+error = "An instruction-frequency hint may only prefix a call or a control instruction."
+covers = ["hint-placement", "load-store"]
+note = "A #[freq] hint on a memory load is rejected (Validation.check_hints): a load is not a call or control instruction."
+
+[[case]]
+file = "reject_segment_attr_export.wax"
+expect = "reject"
+error = "The export annotation is not allowed here."
+covers = ["segment-attributes", "data-active"]
+note = "A data segment accepts no annotation (check_attributes): a known one is 'not allowed here' (issue #8272)."
+
+[[case]]
+file = "reject_segment_attr_value.wax"
+expect = "reject"
+error = "The priority annotation expects an integer in the u32 range."
+covers = ["segment-attributes", "data-active"]
+note = "A known annotation with a malformed value on a data segment: the value error is reported before the placement error."
+
+[[case]]
+file = "reject_segment_attr_unknown_guard.wax"
+expect = "reject"
+args = ["-D", "a=true"]
+error = "Unknown annotation 'foo'."
+covers = ["segment-attributes", "data-active", "conditional-guard"]
+note = "A guarded unknown annotation on a data segment is rejected as unknown, also with the guard's variable defined: specialization does not walk segments."
+
+[[case]]
+file = "data_active_nondefault_mem64.wax"
+expect = "accept"
+covers = ["data-active", "multi-memory", "memory64", "data-in-memory"]
+note = "Active data segments on a second memory and on an i64 memory, and a segment declared inside an i64 memory block (literal offsets). A separate passive segment is dropped by code, so the DataCount section is needed and the WAT check compares directly."
+
+[[case]]
+file = "data_offset_const_exprs.wax"
+expect = "accept"
+covers = ["data-active", "constant-offset", "extended-const", "memory64"]
+note = "Data offsets read an immutable global and an imported immutable global, and use extended-const arithmetic (+, -, *), on an i32 and an i64 memory. A separate passive segment is dropped by code, so the DataCount section is needed and the WAT check compares directly."
+
+[[case]]
+file = "reject_data_offset_i64_on_i32.wax"
+expect = "reject"
+error = "This expression has type 'i64' but is expected to have type 'i32'."
+covers = ["data-active", "offset-width"]
+note = "An i64 offset on an i32 memory is rejected (the offset has the memory's address type)."
+
+[[case]]
+file = "reject_data_offset_i32_on_i64.wax"
+expect = "reject"
+error = "This expression has type 'i32' but is expected to have type 'i64'."
+covers = ["data-active", "offset-width", "memory64"]
+note = "An i32 offset on an i64 memory is rejected."

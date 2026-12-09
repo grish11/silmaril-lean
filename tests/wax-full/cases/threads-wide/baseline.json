@@ -91,6 +91,10 @@
   "diagnostic": "This instruction expects 0 operand(s) but 1 was/were provided.",
   "exit": 128
  },
+ "reject_hint_on_fence.wax": {
+  "diagnostic": "An instruction-frequency hint may only prefix a call or a control instruction.",
+  "exit": 128
+ },
  "reject_shared_no_max.wax": {
   "diagnostic": "A shared memory must have a maximum size.",
   "exit": 128

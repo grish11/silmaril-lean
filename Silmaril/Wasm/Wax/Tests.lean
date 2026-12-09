@@ -115,6 +115,11 @@ def sameBinary (a b : String) : Bool :=
 #guard sameBinary "fn f(c: i32) -> i32 { if c => () { 1; } else { 2; } }"
   "fn f(c: i32) -> i32 { if c { 1; } else { 2; } }"
 #guard sameBinary "fn f() -> i32 { loop () { 4; } }" "fn f() -> i32 { loop { 4; } }"
+-- `(e as i32) as i64_s` with `e : i64` is `i64.extend32_s`, as upstream (not unsigned).
+#guard sameBinary "fn f(x: i64) -> i64 { (x as i32) as i64_s; }"
+  "fn f(x: i64) -> i64 { x.extend32_s(); }"
+#guard !sameBinary "fn f(x: i64) -> i64 { (x as i32) as i64_u; }"
+  "fn f(x: i64) -> i64 { x.extend32_s(); }"
 -- Not sugar: renaming locals, literal spelling, inferred annotations.
 #guard sameBinary "fn f(x: i32) -> i32 { x; }" "fn f(y: i32) -> i32 { y; }"
 #guard sameBinary "fn f() -> i32 { 16; }" "fn f() -> i32 { 0x10; }"
@@ -166,6 +171,69 @@ def sameBinary (a b : String) : Bool :=
 -- A packed field needs an explicit extension.
 #guard !compiles "type t = { b: i8 };\nfn f(p: &t) -> i32 { p.b; }"
 #guard compiles "type t = { b: i8 };\nfn f(p: &t) -> i32 { p.b as i32_s; }"
+
+/-! ### Types and aliases share one namespace, each name bound once
+
+The four sources are the `gc` corpus cases `reject_dup_type`, `reject_dup_alias`,
+`reject_dup_alias_type` and `reject_dup_rec_member` (#8456), each with the reference's
+diagnostic. -/
+
+#guard errorOf (compileString
+    "type point = { x: i32 };\ntype point = { x: i64 };\n#[export = \"f\"] fn f() {}") ==
+  "A type named 'point' is already bound."
+#guard errorOf (compileString "type word = i32;\ntype word = i64;\n#[export = \"f\"] fn f() {}") ==
+  "A type alias named 'word' is already bound."
+#guard errorOf (compileString
+    "type word = i32;\ntype word = fn() -> i32;\n#[export = \"f\"] fn f() {}") ==
+  "A type named 'word' is already bound."
+#guard errorOf (compileString
+    ("type node = fn();\nrec { type leaf = fn(); type node = fn() -> i32; }\n" ++
+      "#[export = \"f\"] fn f() {}")) ==
+  "A type named 'node' is already bound."
+-- The type comes first, and the clash is still reported as a type, at the alias.
+#guard errorOf (compileString "type word = fn() -> i32;\ntype word = i32;\nfn f() {}") ==
+  "A type named 'word' is already bound."
+-- Within one `rec` group.
+#guard errorOf (compileString "rec { type a = fn(); type a = fn() -> i32; }\nfn f() {}") ==
+  "A type named 'a' is already bound."
+-- Aliases are registered before types, so a repeated alias is reported first.
+#guard errorOf (compileString
+    "type t = fn();\ntype t = fn() -> i32;\ntype w = i32;\ntype w = i64;\nfn f() {}") ==
+  "A type alias named 'w' is already bound."
+-- Reserved names are still rejected first.
+#guard errorOf (compileString "type i32 = fn();\ntype i32 = fn();\nfn f() {}") ==
+  "'i32' is a reserved built-in type name."
+-- Controls: distinct names, in and across `rec` groups and aliases, are accepted.
+#guard compiles
+  "type point = { x: i32 };\ntype point2 = { x: i64 };\n#[export = \"f\"] fn f() {}"
+#guard compiles "type word = i32;\ntype dword = i64;\nfn f(a: word, b: dword) -> word { a; }"
+#guard compiles "type word = i32;\ntype wordfn = fn() -> i32;\nfn f() {}"
+#guard compiles "type node = fn();\nrec { type leaf = fn(); type tree = fn() -> i32; }\nfn f() {}"
+-- Functions and globals are another namespace.
+#guard compiles "type t = fn();\nfn t() {}"
+
+/-! ### Calls through references (`call_ref`) are outside the fragment
+
+A local (here a parameter) of function-reference type used as a callee is reported as
+unsupported, in statement position and as a `let` initializer, instead of exhausting the
+fuel ("too deeply nested"). The reference compiler accepts these (`call_ref`); the fragment's
+subset does not include them. -/
+
+def callRefMsg : String :=
+  "unsupported: calls through references (call_ref) are outside the fragment"
+
+#guard errorOf (compileString
+    "type ft = fn(i32) -> i32;\nfn run(g: &ft, a: i32) -> i32 { g(a) }") == callRefMsg
+#guard errorOf (compileString "type ft = fn() -> i32;\nfn run(g: &ft) -> i32 { g() }") ==
+  callRefMsg
+#guard errorOf (compileString
+    "type ft = fn(i32) -> i32;\nfn run(g: &ft, a: i32) -> i32 { let y = g(a); y + 1 }") ==
+  callRefMsg
+-- An unbound callee is unknown, not "too deeply nested".
+#guard errorOf (compileString "fn run() -> i32 { nosuch(1) }") == "unknown function 'nosuch'"
+-- Controls: direct calls of defined functions, in statement and `let` position.
+#guard compiles "fn inc(x: i32) -> i32 { x + 1 }\nfn run(a: i32) -> i32 { let y = inc(a); inc(y) }"
+#guard compiles "fn inc(x: i32) -> i32 { x + 1 }\nfn run(a: i32) -> i32 { inc(inc(a)) }"
 
 end
 

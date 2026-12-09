@@ -15,7 +15,8 @@ S-expression is a `WatDocument`, so the canonical renderer prints it without a f
 What the profile admits:
 * every value, reference and heap type; recursion groups, sub types and composite types whose
   lists fit in `u32`;
-* instructions: integer constants, variable and call instructions, branches (including
+* instructions: integer constants, float constants (every `f32`/`f64` bit pattern, including
+  signed zeros, infinities and NaN sign and payload), variable and call instructions, branches (including
   `br_table`, `br_on_null`, `br_on_cast`), typed and untyped `select`, references, `throw`,
   the GC struct, array and `i31` instructions, the scalar instructions without immediates
   (integer and float arithmetic, comparisons, conversions), `call_indirect` and
@@ -26,8 +27,6 @@ What the profile admits:
   above.
 
 What it excludes, and why:
-* float constants: the canonical spelling is checked against the float literal relation, and
-  completeness of that check for all bit patterns is not proved here;
 * memory, table, vector, lane, data and element instructions: not needed for the Wax Core
   fragment; each needs its own spelling lemmas;
 * names and data strings with bytes that are not printable ASCII (or `"`, `\`): the lexical
@@ -37,6 +36,40 @@ What it excludes, and why:
 namespace Silmaril.Wasm.Binaryen.Toolkit.Wat.Total
 
 open Silmaril Silmaril.Wasm
+
+/-- Numeric Core value types covered by the canonical type parser increment. -/
+inductive NumVal : ValType → Prop
+  | i32 : NumVal (.num (.int .i32))
+  | i64 : NumVal (.num (.int .i64))
+  | f32 : NumVal (.num (.float .f32))
+  | f64 : NumVal (.num (.float .f64))
+
+/-- A singleton final recursive group containing one function type. -/
+def numericType (ps rs : List ValType) : RecType :=
+  ⟨[⟨true, [], .func { params := ps, results := rs }⟩]⟩
+
+/-- The module whose only field is the singleton numeric function type `numericType ps rs`. -/
+def typeOnlyModule (ps rs : List ValType) : Wasm.Module where
+  types := [numericType ps rs]
+
+/-- A module containing exactly one memory field. -/
+def memoryOnlyModule (m : MemoryType) : Wasm.Module where
+  memories := [m]
+
+/-- A function with a numeric type use, no locals, and one `i32.const` instruction. -/
+def i32ConstFunction (type : TypeIdx) (b : BitVec IntType.i32.width) : Func :=
+  ⟨type, [], [.intConst .i32 b]⟩
+
+/-- The bounded singleton function-field family used by the production inverse. -/
+def I32ConstFunction (f : Func) : Prop :=
+  ∃ type b, f = i32ConstFunction type b
+
+/-- Type-only modules covered by the canonical syntax-tree read-back increment: numeric
+parameter and result lists (`NumVal`, per value type) whose lengths the text format writes as a
+`u32`. -/
+def NumericTypeOnly (m : Wasm.Module) : Prop :=
+  ∃ ps rs, (∀ t ∈ ps, NumVal t) ∧ (∀ t ∈ rs, NumVal t) ∧
+    ps.length < 2 ^ 32 ∧ rs.length < 2 ^ 32 ∧ m = typeOnlyModule ps rs
 
 /-- Lists whose length the text format writes as a `u32`. -/
 def U32Len {α : Type} (xs : List α) : Prop := xs.length < 2 ^ 32
@@ -98,6 +131,7 @@ inductive Nullary : Instr → Prop where
 inductive Leaf : Instr → Prop where
   | nullary {i : Instr} (h : Nullary i) : Leaf i
   | intConst (t : IntType) (b : BitVec t.width) : Leaf (.intConst t b)
+  | floatConst (t : FloatType) (b : BitVec t.width) : Leaf (.floatConst t b)
   | localGet (x : LocalIdx) : Leaf (.localGet x)
   | localSet (x : LocalIdx) : Leaf (.localSet x)
   | localTee (x : LocalIdx) : Leaf (.localTee x)

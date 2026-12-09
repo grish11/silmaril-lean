@@ -37,8 +37,9 @@ and join clauses ("by the definition of TSO pomsets for parallel compositions").
 
 The footprint facts behind axiom V are stated as `Task.lemma42`, `Task.lemma43` and
 `Task.readInitial`, and the existence of a flushed `ω` for finite `P_TSO` pomsets as
-`Task.ptsoFlushed`. `Task.readInitial` is proved (`Task.readInitial_holds`); the
-others are open, and the theorems that use them take them as hypotheses. See `Silmaril.Semantics.SparcTso.Soundness.Thms` and the tracker
+`Task.ptsoFlushed`. All four are proved (`Task.readInitial_holds`,
+`Task.ptsoFlushed_holds`, `Task.lemma42_holds`, `Task.lemma43_holds`), and Theorem 4.4
+(`soundness`, `soundness_ppo`) holds without hypotheses. See `Silmaril.Semantics.SparcTso.Soundness.Thms` and the tracker
 `docs/projects/sparc-tso-soundness.md`.
 -/
 
@@ -130,12 +131,18 @@ def lemma42 : Prop :=
     (∀ j : Fin Λ.length, j.val < hΛ.pos r → (Λ.get j).label.IsWriteTo x → j ≤ i) →
     v' = v
 
-/-- Lemma 4.3. Let `(σ,τ) ∈ ⟦P⟧^ζ_Λ`, let `r = (x=v)` be a read, and let
-`b = (x̄ := v')` be a `<_P`-maximal buffer write to `x` below `r`. If
-`r <_P ω(b)`, then `v = v'`. -/
+/-- Lemma 4.3, for a `ω` that flushes before joins. Let `(σ,τ) ∈ ⟦P⟧^ζ_Λ`, let
+`r = (x=v)` be a read, and let `b = (x̄ := v')` be a `<_P`-maximal buffer write to `x`
+below `r`. If `r <_P ω(b)`, then `v = v'`.
+
+The hypothesis `ω.JoinFlushed` is added to the printed statement. It makes `b` the
+greatest buffer write to `x` below `r`, which the paper's proof takes for granted
+("the maximal such `b'`"). Every `ω` of a finite `P_TSO` pomset satisfies it
+(`Lemma41.flush_lt_join`), so Theorem 4.4 is unaffected. Whether the printed
+statement holds without it for arbitrary pomsets is not settled here. -/
 def lemma43 : Prop :=
   ∀ (P : TPomset Loc Val) (ω : Balancing P) (Λ : List (Slot P)) (_ : Gamma P Λ)
-    (s : Footstep Loc Val), FP P Λ s → Zeta s.1 → Zeta s.2 →
+    (s : Footstep Loc Val), FP P Λ s → Zeta s.1 → Zeta s.2 → ω.JoinFlushed →
     ∀ (r : P.E) (x : Loc) (v : Val), P.label r = .read x v →
     ∀ (b : P.E) (v' : Val), P.label b = .bufWrite x v' → P.lt b r →
     (∀ b' v₁, P.label b' = .bufWrite x v₁ → P.lt b' r → ¬ P.lt b b') →
@@ -154,9 +161,7 @@ def readInitial : Prop :=
     (∀ b v₁, P.label b = .bufWrite x v₁ → ¬ P.lt b r) →
     s.1 (.glob x) = some v
 
-/-- Every finite `P ∈ P_TSO(p)` has a flushed `ω`. The existence of some `ω` is
-finite Lemma 4.1 (`Lemma41.wellBalanced_of_finite`); the flushing properties are
-open. -/
+/-- Every finite `P ∈ P_TSO(p)` has a flushed `ω` (proved: `Task.ptsoFlushed_holds`). -/
 def ptsoFlushed : Prop :=
   ∀ (p : Cmd Loc Val) (P : TPomset Loc Val), P ∈ p.ptso → Finite P.E →
     ∃ ω : Balancing P, ω.Flushed

@@ -152,6 +152,8 @@ theorem target_back_lt : ∀ (n : Nat) (t : Target.BInstr), sizeOf t < n →
       target_back_instrs l fun j hj => target_back_lt n j
         (by have := List.sizeOf_lt_of_mem hj; omega)
     cases t
+    case ifAnnotation c _ _ => exact (c : Empty).elim
+    case sugar w _ _ => exact (w : Empty).elim
     case block lb bt b =>
       cases lb
       simp only [toCoreInstr, bind_eq_ok, ok_eq_ok, toCoreBlockType_eq_ok] at h

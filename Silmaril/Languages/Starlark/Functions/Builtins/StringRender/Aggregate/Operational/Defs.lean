@@ -13,7 +13,7 @@ abbrev RenderNext := Except Error (List RenderTask × Option FormatPiece)
 
 /-- One independent observation of the ordered render plan. A suspended sibling
 retains its parent's ancestors. List elements and dictionary values extend
-that path; dictionary keys retain the incoming path. -/
+that path; dictionary keys, tuple elements and set members retain it. -/
 inductive RenderSteps (heap : Heap) (kind : StringRender) : RenderTask → List RenderTask → RenderNext → Prop where
   | emit {piece rest} : RenderSteps heap kind (.emit piece) rest (.ok (rest, some piece))
   | endFields {depth active first rest} :
@@ -77,10 +77,35 @@ inductive RenderSteps (heap : Heap) (kind : StringRender) : RenderTask → List 
       heap[address]? = some ⟨.tuple values key, frozen⟩ →
       RenderSteps heap kind (.visit (depth + 1) active (.tuple address)) rest
         (.ok (.fields depth active values true :: .emit (.byte 41) :: rest, some (.byte 40)))
-  | leaf {depth active value rest piece} : isRenderAggregate value = false →
+  | setDepth {active address rest} :
+      RenderSteps heap kind (.visit 0 active (.set address)) rest (.error .renderDepthLimit)
+  | setMissing {depth active address rest} : heap[address]? = none →
+      RenderSteps heap kind (.visit (depth + 1) active (.set address)) rest (.error (.danglingAddress address))
+  | setKind {depth active address rest cell} : heap[address]? = some cell →
+      (∀ members, cell.contents ≠ .set members) →
+      RenderSteps heap kind (.visit (depth + 1) active (.set address)) rest (.error (.wrongCellKind address))
+  | setMembers {depth active address rest members frozen} : heap[address]? = some ⟨.set members, frozen⟩ →
+      RenderSteps heap kind (.visit (depth + 1) active (.set address)) rest
+        (.ok (.fields depth active members true :: .emit (.bytes #[93, 41]) :: rest,
+          some (.bytes #[115, 101, 116, 40, 91])))
+  | objectMissing {depth active address rest error} : heap.objectData address = .error error →
+      RenderSteps heap kind (.visit depth active (.moduleObj address)) rest (.error error)
+  | moduleName {depth active address rest name members} : heap.objectData address = .ok (.module name, members) →
+      RenderSteps heap kind (.visit depth active (.moduleObj address)) rest
+        (.ok (.emit (.quoted name) :: .emit (.byte 62) :: rest, some (.bytes "<module ".toUTF8.data)))
+  | hostLabel {depth active address rest host members} : heap.objectData address = .ok (.host host, members) →
+      RenderSteps heap kind (.visit depth active (.moduleObj address)) rest
+        (.ok (rest, some (.bytes host.name.toUTF8.data)))
+  | byteOrdinals {depth active bytes rest} :
+      RenderSteps heap kind (.visit depth active (.stringElemOrds bytes)) rest
+        (.ok (.emit (.bytes ".elem_ords()".toUTF8.data) :: rest, some (.quoted bytes)))
+  | codepoints {depth active ordinal bytes rest} :
+      RenderSteps heap kind (.visit depth active (.stringCodepoints ordinal bytes)) rest
+        (.ok (.emit (.bytes (codepointSuffix ordinal)) :: rest, some (.quoted bytes)))
+  | leaf {depth active value rest piece} : usesRenderPlan value = false →
       RendersFormat true value (.ok piece) →
       RenderSteps heap kind (.visit depth active value) rest (.ok (rest, some piece))
-  | excluded {depth active value rest error} : isRenderAggregate value = false →
+  | excluded {depth active value rest error} : usesRenderPlan value = false →
       RendersFormat true value (.error error) →
       RenderSteps heap kind (.visit depth active value) rest (.error (.builtinType (.stringRender kind) value))
 
@@ -106,12 +131,12 @@ inductive AggregatePacks (pieces : List FormatPiece) : Except Error Lists.Value 
       AggregatePacks pieces (.error (.sequenceSizeLimit (pieces.flatMap FormatPiece.contents).length))
 
 inductive HeapStringRenders (heap : Heap) (kind : StringRender) : Lists.Value → Except Error Lists.Value → Prop where
-  | base {value out} : isRenderAggregate value = false → StringRenders kind value out →
+  | base {value out} : usesRenderPlan value = false → StringRenders kind value out →
       HeapStringRenders heap kind value out
-  | fault {value error} : isRenderAggregate value = true →
+  | fault {value error} : usesRenderPlan value = true →
       AggregateRuns heap kind aggregateRenderWork [.visit aggregateRenderDepth [] value] [] (.error error) →
       HeapStringRenders heap kind value (.error error)
-  | packed {value pieces out} : isRenderAggregate value = true →
+  | packed {value pieces out} : usesRenderPlan value = true →
       AggregateRuns heap kind aggregateRenderWork [.visit aggregateRenderDepth [] value] [] (.ok pieces) →
       AggregatePacks pieces out → HeapStringRenders heap kind value out
 

@@ -70,16 +70,19 @@ inductive Error where
   | reservedName
   deriving DecidableEq, Repr
 
-abbrev Bindings (n : Nat) := List (Name × Matrix n)
+abbrev BindingsOf (α : Type) := List (Name × α)
+abbrev Bindings (n : Nat) := BindingsOf (Matrix n)
 
-def Bindings.require {n : Nat} (bindings : Bindings n) (name : Name) :
-    Except Error (Matrix n) :=
+def BindingsOf.require {α : Type} (bindings : BindingsOf α) (name : Name) : Except Error α :=
   match bindings.lookup name with
   | some r => .ok r
   | none => .error (.unknownName name)
 
-def SimpleExpr.resolve {n : Nat} (bindings : Bindings n) :
-    SimpleExpr Name → Except Error (SimpleExpr (Matrix n))
+def Bindings.require {n : Nat} (bindings : Bindings n) (name : Name) : Except Error (Matrix n) :=
+  BindingsOf.require bindings name
+
+def SimpleExpr.resolve {α : Type} (bindings : BindingsOf α) :
+    SimpleExpr Name → Except Error (SimpleExpr α)
   | .prim p => pure (.prim p)
   | .ref name => return .ref (← bindings.require name)
   | .inv e => return .inv (← e.resolve bindings)
@@ -91,23 +94,48 @@ def SimpleExpr.resolve {n : Nat} (bindings : Bindings n) :
   | .prod l r => pure (.prod l r)
   | .optional e => return .optional (← e.resolve bindings)
 
-def Expr.resolve {n : Nat} (e : Expr Name) (bindings : Bindings n) :
-    Except Error (Expr (Matrix n)) := do
+def Expr.resolve {α : Type} (e : Expr Name) (bindings : BindingsOf α) :
+    Except Error (Expr α) := do
   match e with
   | .simple e => return .simple (← e.resolve bindings)
   | .plus e => return .plus (← e.resolve bindings)
   | .star e => return .star (← e.resolve bindings)
 
-/-- Evaluate declarations in dependency order. Forward references and explicit
+def Binding.extend {α : Type} (interpret : Expr α → α) (bindings : BindingsOf α)
+    (b : Binding) : Except Error (BindingsOf α) := do
+  if b.name == .ordinary "__bmc_hb" then throw .reservedName
+  if (bindings.lookup b.name).isSome then throw (.duplicateBinding b.name)
+  let body ← b.body.resolve bindings
+  return (b.name, interpret body) :: bindings
+
+/-- Interpret declarations in dependency order. Forward references and explicit
 recursive lets are outside this executable fragment. -/
-def Program.evalBindings {n : Nat} (p : Program) (η : Env n) : Except Error (Bindings n) := do
-  let bindings ← p.bindings.foldlM (init := []) fun bindings b => do
-    if b.name == .ordinary "__bmc_hb" then throw .reservedName
-    if (bindings.lookup b.name).isSome then throw (.duplicateBinding b.name)
-    let body ← b.body.resolve bindings
-    return (b.name, body.evalBinding η id) :: bindings
+def Program.bindWith {α : Type} (p : Program) (interpret : Expr α → α) :
+    Except Error (BindingsOf α) := do
+  let bindings ← p.bindings.foldlM (Binding.extend interpret) []
   if (bindings.lookup .hb).isNone then throw .missingHb
   return bindings
+
+/-- Evaluate declarations using the finite Boolean CAT semantics. -/
+def Program.evalBindings {n : Nat} (p : Program) (η : Env n) : Except Error (Bindings n) :=
+  p.bindWith fun body => body.evalBinding η id
+
+def Constraint.checkWith {α β : Type} (c : Constraint) (bindings : BindingsOf α)
+    (check : CheckKind → SimpleExpr α → β) : Except Error β := do
+  let body ← c.body.resolve bindings
+  return check c.kind body
+
+def Env.evalCheck {n : Nat} (η : Env n) (k : CheckKind) (e : SimpleExpr (Matrix n)) : Bool :=
+  k.test ((e.eval η id).guard η.active)
+
+/-- Interpret ordinary checks only; diagnostic names are not resolved here. -/
+def Program.checkWith {α β : Type} (p : Program) (interpret : Expr α → α)
+    (check : CheckKind → SimpleExpr α → β) : Except Error (List β) := do
+  let bindings ← p.bindWith interpret
+  p.constraints.mapM fun c => c.checkWith bindings check
+
+def Program.evalChecks {n : Nat} (p : Program) (η : Env n) : Except Error (List Bool) :=
+  p.checkWith (fun e => e.evalBinding η id) η.evalCheck
 
 structure Report (n : Nat) where
   checks : List (Option String × Bool)
@@ -124,15 +152,13 @@ def Env.observe {n : Nat} (η : Env n) (r : Matrix n) : List (Fin n × Fin n) :=
   let events := (vertices n).filter fun a => η.active a && η.visible a
   events.flatMap fun a => (events.filter (r a)).map fun b => (a, b)
 
-/-- Run ordinary checks independently of UB extraction and diagnostic outputs.
-Each acyclicity check is independent: upstream creates a fresh clock even if
-its label is reused. -/
-def Program.run {n : Nat} (p : Program) (η : Env n) : Except Error (Report n) := do
-  let bindings ← p.evalBindings η
+/-- Collect the ordered report from resolved bindings and a check evaluator.
+Diagnostics use the same active-and-visible observation as the reference run. -/
+def Program.reportWith {n : Nat} (p : Program) (η : Env n) (bindings : Bindings n)
+    (check : CheckKind → SimpleExpr (Matrix n) → Bool) : Except Error (Report n) := do
   let hb ← bindings.require .hb
   let checks ← p.constraints.mapM fun c => do
-    let body ← c.body.resolve bindings
-    return (c.label, c.kind.test ((body.eval η id).guard η.active))
+    return (c.label, ← c.checkWith bindings check)
   let ub ← p.undefinedUnlessEmpty.mapM fun name => do
     let r ← bindings.require (.ordinary name)
     return (name, η.observe r)
@@ -142,5 +168,12 @@ def Program.run {n : Nat} (p : Program) (η : Env n) : Except Error (Report n) :
       | .ref name => bindings.require name
     return (output, η.observe r)
   return { checks, ub, outputs, hb }
+
+/-- Run ordinary checks independently of UB extraction and diagnostic outputs.
+Each acyclicity check is independent: upstream creates a fresh clock even if
+its label is reused. -/
+def Program.run {n : Nat} (p : Program) (η : Env n) : Except Error (Report n) := do
+  let bindings ← p.evalBindings η
+  p.reportWith η bindings η.evalCheck
 
 end Silmaril.Cerberus.Bmc.Cat

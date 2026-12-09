@@ -192,11 +192,157 @@ def fnE (n : String) (attrs : List Attribute) (ps : List (String × ValType) := 
 #guard rejectsWith [fnE "g" [] [] [.i32], fld (.global (id "k") false (some .i32) (e (.call (get "g") [])) [])]
   "0-0: Only constant expressions are allowed here."
 
--- An unsupported field is reported, not dropped; a type error names its location.
-#guard ((lowerModule (demo ++ [fld (.data none .passive [] [])])).toOption).isNone
+-- A conditional field lowers to `moduleIf`; one whose branches declare a name
+-- differently is reported, not dropped. A type error names its location.
+#guard match lowerModule (demo ++ [fld (.conditional (.var ⟨"d", l⟩) ⟨[], l⟩ none)]) with
+  | .ok m => m.fields.any fun | .moduleIf (.var "d") [] none => true | _ => false
+  | .error _ => false
+-- An alias declared differently per branch: each branch keeps its own.
+#guard match lowerModule [fld (.conditional (.var ⟨"d", l⟩)
+    ⟨[fld (.typeAlias (id "w") .i64)], l⟩ (some ⟨[fld (.typeAlias (id "w") .i32)], l⟩))] with
+  | .ok m => m.fields.any fun
+    | .moduleIf (.var "d") [.typeAlias "w" .i64] (some [.typeAlias "w" .i32]) => true
+    | _ => false
+  | .error _ => false
 #guard match lowerModule [fld (.func (id "f") none (some (sig [] [.i32])) (none, [flt "1.5"]) [])] with
   | .error m => m.endsWith "type mismatch"
   | .ok _ => false
+
+/-! ### Splices, the type-section check, and the reference's hash order -/
+
+def fieldT (n : String) (t : ValType) : Located (Ident × FieldType) := ⟨(id n, ⟨false, .value t⟩), l⟩
+def tyDef (n : String) (st : SubType) : Located (ModuleField Loc) := fld (.type_ [⟨(id n, st), l⟩])
+def structT (fs : List (Located (Ident × FieldType))) (sup : Option String := none) (final := true) : SubType :=
+  ⟨.struct fs, sup.map id, final, none, none⟩
+
+/-- `gc/subtyping`: `type square : shape = open { .., side: f64 }` inherits `kind`. -/
+def spliced : Module Loc :=
+  [tyDef "shape" (structT [fieldT "kind" .i32] (final := false)),
+   tyDef "square" (structT [spliceField l, fieldT "side" .f64] "shape")]
+
+#guard match expandSplices spliced with
+  | .ok [_, ⟨.type_ [⟨(_, { typ := .struct fs, .. }), _⟩], _⟩] => fs.map (·.desc.1.desc) == ["kind", "side"]
+  | _ => false
+#guard (lowerModule spliced).toOption.isSome
+def rejectsMentioning (m : Module Loc) (part : String) : Bool :=
+  match lowerModule m with
+  | .error e => (e.splitOn part).length > 1
+  | .ok _ => false
+
+#guard rejectsMentioning [tyDef "t" (structT [spliceField l])] "requires a supertype"
+
+-- A final supertype, or a subtype that drops a field, is rejected by the type-section check.
+#guard rejectsWith [tyDef "a" (structT [fieldT "x" .i32]), tyDef "b" (structT [fieldT "x" .i32] "a")]
+  "The type 'a' is final and cannot be extended; declare it 'open'."
+#guard rejectsWith [tyDef "a" (structT [fieldT "x" .i32] (final := false)), tyDef "b" (structT [] "a")]
+  "This type is not a valid subtype of 'a'."
+
+-- `custom-descriptors/exact-imports`: the reference emits `(elem declare func $g $k $h)`.
+#guard HashOrder.foldOrder ["g", "h", "k"] == ["g", "k", "h"]
+
+/-! ### Memories, data and element segments, tables -/
+
+def run8 (vs : List String) : DataElem := .run (.packed .i8) (vs.map (⟨·, l⟩))
+
+-- `memory m { 70000: "ab" }` derives two 64 KiB pages; the data follows the memory.
+#guard match lowerModule [fld (.memory (id "m") .i32 none none false
+    [⟨some (id "d"), int "70000", [.string [97, 98]]⟩] [])] with
+  | .ok { fields := [.memory _ lim none [], .data (some "d") [.str b] (.active (.id "m") [_])], .. } =>
+    lim.min == 2 && b.toList == [97, 98]
+  | _ => false
+#guard deriveMinPages none [(some "0", [.string [0]])] == 1
+#guard deriveMinPages (some 0) [(some "0x10", [run8 ["1", "2"]])] == 18
+
+-- Data runs are range-checked like the reference's `Misc.is_int8`.
+#guard rejectsMentioning [fld (.memory (id "m") .i32 none none false [] []),
+  fld (.data none (.active (id "m") (int "0")) [run8 ["256"]] [])] "out of range for the data run's element type i8"
+#guard rejectsMentioning [fld (.data none (.active (id "nope") (int "0")) [] [])] "The memory 'nope' is not bound."
+
+def funcRef : RefType := ⟨true, .func⟩
+def externRef : RefType := ⟨true, .extern⟩
+
+-- A non-nullable table needs an initializer; an element segment must fit its table.
+#guard rejectsWith [fld (.table (id "t") .i32 ⟨false, .func⟩ (some (1, none)) none [])]
+  "A table with a non-nullable element type must have an initializer."
+#guard rejectsMentioning [fld (.table (id "t") .i32 funcRef (some (1, none)) none []),
+  fld (.elem (id "e") externRef (.active (id "t") (int "0")) [e .null] [])]
+  "the element segment's type is not a subtype of the table element type"
+
+-- A function referenced by an element segment is not declared again: `elem_declare`
+-- lists the functions referenced only inside function bodies.
+#guard match lowerModule [fnE "f" [], fnE "g" [],
+    fld (.func (id "h") none (some (sig [] [])) (none, [e (.let_ [(none, none)] (some (get "f"))), e (.let_ [(none, none)] (some (get "g")))]) []),
+    fld (.table (id "t") .i32 funcRef (some (2, none)) none []),
+    fld (.elem (id "e") funcRef (.active (id "t") (int "0")) [get "f"] [])] with
+  | .ok m => m.fields.any fun
+      | .elem none _ [[.refFunc (.id "g")]] .declare => true
+      | _ => false
+  | .error _ => false
+
+/-! ### Trailing values in check position (`block_contents`)
+
+A function's or block's trailing construction takes the single result type as its
+expected type, so `fn g() -> &wide { "abc"; }` builds a `wide` array, here directly
+and through a nested block with omitted results. -/
+
+def wideT : Located (ModuleField Loc) :=
+  fld (.type_ [⟨(id "wide", ⟨.array ⟨true, .packed .i16⟩, none, true, none, none⟩), l⟩])
+def wideRef : ValType := .ref ⟨false, .type_ (id "wide")⟩
+def strE : Instr Loc := .mk (.string none [97, 98, 99]) l {}
+
+def buildsWide (body : List (Instr Loc)) : Bool :=
+  match lowerModule [wideT, fld (.func (id "g") none (some (sig [] [wideRef])) (none, body) [])] with
+  | .ok m => m.fields.any fun
+    | .func _ _ _ code _ _ => (preorderList code).any fun | .arrayNewFixed (.id "wide") 3 => true | _ => false
+    | _ => false
+  | .error _ => false
+
+#guard buildsWide [strE]
+#guard buildsWide [e (.block none ⟨[], []⟩ ⟨[strE], l⟩)]
+-- Not trailing: a string bound without a type is the default string, a mismatch here.
+#guard !buildsWide [e (.let_ [(some (id "s"), none)] (some strE)), get "s"]
+
+/-! ### Exact references to defined functions (custom descriptors) -/
+
+-- `fn g() -> &!ft { id; }` where `id` has an inline signature equal to `ft`: the
+-- reference to a defined function is exact when custom descriptors are enabled.
+def ftDef : Located (ModuleField Loc) :=
+  fld (.type_ [⟨(id "ft", ⟨.func (sig [("x", .i32)] [.i32]), none, true, none, none⟩), l⟩])
+def exactG : Module Loc :=
+  [ftDef, fld (.func (id "id") none (some (sig [("x", .i32)] [.i32])) (none, [get "x"]) []),
+   fld (.func (id "g") none (some (sig [] [.ref ⟨false, .exact (id "ft")⟩])) (none, [get "id"]) [])]
+#guard (lowerModule exactG { features := [(.customDescriptors, true)] }).toOption.isSome
+#guard (lowerModule exactG).toOption.isNone
+/-! ### Recursion groups reach the gc lane
+
+`rec { type u = {}; type v = {}; }` is one group, so `u` is not equal to a lone
+`type w = {};`: a `&u` is not a `&w`. Reconstructing groups from the flat list would
+split the group and identify them. -/
+
+def emptyS : SubType := ⟨.struct [], none, true, none, none⟩
+def recUV : Located (ModuleField Loc) := fld (.type_ [⟨(id "u", emptyS), l⟩, ⟨(id "v", emptyS), l⟩])
+def refT (n : String) : ValType := .ref ⟨false, .type_ (id n)⟩
+def passU (r : String) : Module Loc :=
+  [recUV, fld (.type_ [⟨(id "w", emptyS), l⟩]),
+   fld (.func (id "f") none (some (sig [("x", refT "u")] [refT r])) (none, [get "x"]) [])]
+#guard (lowerModule (passU "u")).toOption.isSome
+#guard (lowerModule (passU "w")).toOption.isNone
+#guard match collectEnv (passU "u") with
+  | .ok (_, env) => env.recGroups.take 2 == [["u", "v"], ["w"]]
+  | .error _ => false
+
+/-! ### Repeated parameter names (`check_unique_param_names`)
+
+`fn f(x: i32, x: i32) -> i32 { x }` is rejected by `wax` v0.3.0 with "Several parameters
+have the same name 'x'", not lowered (#8013). -/
+
+#guard rejectsMentioning [fnE "f" [] [("x", .i32), ("x", .i32)] [.i32]]
+  "Several parameters have the same name 'x'."
+#guard rejectsMentioning [fnE "f" [] [("x", .i32), ("y", .i32), ("x", .i64)] [.i32]]
+  "Several parameters have the same name 'x'."
+#guard (lowerModule [fnE "f" [] [("x_1", .i32), ("x", .i32)] [.i32]]).toOption.isSome
+#guard rejectsMentioning [fld (.type_ [⟨(id "ft", ⟨.func (sig [("a", .i32), ("a", .i32)] []), none, true, none, none⟩), l⟩])]
+  "Several parameters have the same name 'a'."
 
 end
 

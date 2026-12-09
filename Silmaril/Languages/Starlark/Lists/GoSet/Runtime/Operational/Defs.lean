@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Operational.Defs
 
 @[expose] public section
 
@@ -32,18 +33,6 @@ inductive Projects (heap : Heap) : Option Value → Except Error (List Value) �
   | items {kind : SourceKind} {address} {cell : Cell} {values} : heap[address]? = some cell → HasItems kind cell.contents values →
       Projects heap (some (kind.operand address)) (.ok values)
 
-inductive Unhashable : Value → Prop where
-  | list {address} : Unhashable (.list address)
-  | dict {address} : Unhashable (.dict address)
-  | set {address} : Unhashable (.set address)
-  | range {span} : Unhashable (.range span)
-
-inductive ChecksKey : Value → Except Error Unit → Prop where
-  | scalar {value} : ChecksKey (.scalar value) (.ok ())
-  | unhashable {key} : Unhashable key → ChecksKey key (.error (.unhashableKey key))
-  | excluded {key} : (∀ value, key ≠ .scalar value) → ¬Unhashable key →
-      ChecksKey key (.error (.setKeyProfile key))
-
 /-- Fuel is charged on reaching a nonempty spine, before checking the next
 key; no storage from a failed prefix is published. -/
 inductive Collects (heap : Heap) : Nat → List Value → Storage → Except Error Storage → Prop where
@@ -56,11 +45,23 @@ inductive Collects (heap : Heap) : Nat → List Value → Storage → Except Err
   | next {key storage after fuel tail out} : ChecksKey key (.ok ()) → Inserts heap storage key none (.ok after) →
       Collects heap fuel tail after out → Collects heap (fuel + 1) (key :: tail) storage out
 
+inductive CollectsConstructor (heap : Heap) : Nat → List Value → Storage → Except Error Storage → Prop where
+  | done {fuel storage} : CollectsConstructor heap fuel [] storage (.ok storage)
+  | work {key tail storage} : CollectsConstructor heap 0 (key :: tail) storage (.error .setWorkLimit)
+  | fault {fuel key tail storage error} : insertConstructor heap storage key = .error error →
+      CollectsConstructor heap (fuel + 1) (key :: tail) storage (.error error)
+  | next {fuel key tail storage after out} : insertConstructor heap storage key = .ok after →
+      CollectsConstructor heap fuel tail after out → CollectsConstructor heap (fuel + 1) (key :: tail) storage out
+
+inductive Builds (state : State) (values : List Value) : Except Error Storage → Prop where
+  | scalar {out} : state.boundSearchIdentity = false → Collects state.heap inputLimit values empty out → Builds state values out
+  | methods {out} : state.boundSearchIdentity = true → CollectsConstructor state.heap inputLimit values empty out → Builds state values out
+
 inductive Allocates (state : State) (operand : Option Value) : Outcome Value → Prop where
   | projectionFault {error} : Projects state.heap operand (.error error) → Allocates state operand (.error error state)
   | memberFault {values error} : Projects state.heap operand (.ok values) →
-      Collects state.heap inputLimit values empty (.error error) → Allocates state operand (.error error state)
-  | fresh {values storage} : Projects state.heap operand (.ok values) → Collects state.heap inputLimit values empty (.ok storage) →
+      Builds state values (.error error) → Allocates state operand (.error error state)
+  | fresh {values storage} : Projects state.heap operand (.ok values) → Builds state values (.ok storage) →
       Allocates state operand (.ok (.set state.heap.size)
         { state with heap := state.heap.push ⟨.set storage.elements, false⟩ })
 
@@ -70,12 +71,6 @@ inductive FromPrepared : Outcome (Option Value) → Outcome Value → Prop where
   | failed {error state} : FromPrepared (.error error state) (.error error state)
   | ready {operand state out} : Allocates state operand out → FromPrepared (.ok operand state) out
 
-inductive Observes (heap : Heap) (address : Address) : Except Error (List Value × Bool) → Prop where
-  | missing : heap[address]? = none → Observes heap address (.error (.danglingAddress address))
-  | wrong {cell : Cell} : heap[address]? = some cell → (∀ values, cell.contents ≠ .set values) →
-      Observes heap address (.error (.wrongCellKind address))
-  | live {values frozen} : heap[address]? = some ⟨.set values, frozen⟩ → Observes heap address (.ok (values, frozen))
-
 inductive Guards (state : State) (address : Address) : Outcome Unit → Prop where
   | fault {error} : Observes state.heap address (.error error) → Guards state address (.error error state)
   | frozen {values} : Observes state.heap address (.ok (values, true)) → Guards state address (.error (.frozen address) state)
@@ -83,5 +78,18 @@ inductive Guards (state : State) (address : Address) : Outcome Unit → Prop whe
       Guards state address (.error (.activeIteration address) state)
   | ready {values} : Observes state.heap address (.ok (values, false)) → address ∉ state.iterators →
       Guards state address (.ok () state)
+
+/-- A plan runs only for a typed, mutable receiver and describes an ordered
+replacement, a no-op, or a fault. Only replacement writes the reached heap. -/
+inductive EditsMembers (state : State) (address : Address)
+    (plans : List Value → Except Error (Option (List Value)) → Prop) : Outcome Value → Prop where
+  | guarded {error} : Guards state address (.error error state) → EditsMembers state address plans (.error error state)
+  | fault {members error} : Observes state.heap address (.ok (members, false)) → address ∉ state.iterators →
+      plans members (.error error) → EditsMembers state address plans (.error error state)
+  | unchanged {members} : Observes state.heap address (.ok (members, false)) → address ∉ state.iterators →
+      plans members (.ok none) → EditsMembers state address plans (.ok (.scalar .none) state)
+  | replace {members next} : Observes state.heap address (.ok (members, false)) → address ∉ state.iterators →
+      plans members (.ok (some next)) → EditsMembers state address plans
+        (.ok (.scalar .none) { state with heap := state.heap.setIfInBounds address ⟨.set next, false⟩ })
 
 end Silmaril.Languages.Starlark.Lists.GoSet.Runtime

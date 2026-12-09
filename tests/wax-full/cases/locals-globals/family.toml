@@ -152,3 +152,76 @@ intended = "reject"
 error = 'Invalid_argument("option is None")'
 covers = ["let", "reference-crash"]
 note = "let x; with neither type nor initializer: the reference exits 125 with an internal error where a type error is due; a candidate must reject it."
+
+[[case]]
+file = "assign_holes.wax"
+expect = "accept"
+covers = ["holes", "assign", "compound-assign", "global-assign"]
+note = "Holes in plain assignments (bare, ascribed, first operand of the value) take earlier values; hole-free compound assignments to a local and a global."
+
+[[case]]
+file = "reject_compound_hole.wax"
+expect = "reject"
+error = "occurs before a hole"
+covers = ["holes", "compound-assign"]
+note = "`x -= _`: the compound assignment reads `x` before the hole, so the hole would take the value below it; rejected at `x`."
+
+[[case]]
+file = "reject_compound_hole_global.wax"
+expect = "reject"
+error = "occurs before a hole"
+covers = ["holes", "compound-assign", "global-assign"]
+note = "`g -= _` on a mutable global: rejected at `g` like the local form."
+
+[[case]]
+file = "reject_compound_hole_nested.wax"
+expect = "reject"
+error = "occurs before a hole"
+covers = ["holes", "compound-assign"]
+note = "`x *= _ + 1`: a hole nested in the right-hand side is below the target's read."
+
+[[case]]
+file = "reject_compound_hole_ascribed.wax"
+expect = "reject"
+error = "occurs before a hole"
+covers = ["holes", "compound-assign", "type-ascription"]
+note = "`x <<= (_ : i32)`: an ascribed hole is rejected like a bare one."
+
+[[case]]
+file = "compound_hole_block.wax"
+expect = "accept"
+covers = ["holes", "compound-assign", "block"]
+note = "A compound assignment whose right-hand side is a block with its own holes: they take the block's own values, so the target read before the block does not make them out of order."
+
+[[case]]
+file = "call_callee_after_args.wax"
+expect = "accept"
+covers = ["non-null", "local-init", "call-ref", "assign-tee"]
+note = "A call_ref callee reads a local its argument tees (direct and nested call): the callee is emitted after the arguments."
+
+[[case]]
+file = "reject_call_callee_write.wax"
+expect = "reject"
+error = "has not been initialized"
+covers = ["non-null", "local-init", "call-ref", "assign-tee"]
+note = "A tee in the callee is not visible to the arguments, which run first."
+
+[[case]]
+file = "reject_call_arg_order.wax"
+expect = "reject"
+error = "has not been initialized"
+covers = ["non-null", "local-init", "call-ref"]
+note = "An argument cannot read a local a later argument initializes."
+
+[[case]]
+file = "call_indirect_index_after_args.wax"
+expect = "accept"
+covers = ["non-null", "local-init", "call-indirect", "assign-tee"]
+note = "A call_indirect table index reads a local its argument tees: the index is emitted after the arguments."
+
+[[case]]
+file = "reject_call_indirect_index_write.wax"
+expect = "reject"
+error = "has not been initialized"
+covers = ["non-null", "local-init", "call-indirect", "assign-tee"]
+note = "A tee in the table index is not visible to the arguments, which run first."

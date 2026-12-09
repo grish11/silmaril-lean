@@ -33,7 +33,7 @@ def aggregateFieldError (quoted : Bool) : Error → Error
 /-- Spend the same depth and task allowance as a stock call, starting a new
 active path. No output-size or quote-input check is done at field entry. -/
 def renderFragment (heap : Heap) (quoted : Bool) (value : Lists.Value) : Except Error FormatFragment :=
-  if isRenderAggregate value then
+  if usesRenderPlan value then
     ((scanAggregate heap .repr aggregateRenderWork [.visit aggregateRenderDepth [] value] []).mapError
       (aggregateFieldError quoted)).map FormatFragment.aggregate
   else (renderFormat quoted value).map FormatFragment.piece

@@ -50,7 +50,8 @@ Fix one `Unspecified` function of the operation and operands across
 valuations and steps. It is used for unsupported operand shapes in the
 numeric slice and for nonpositive modulus divisors. It is independent of
 `CHOOSE`'s no-witness policy. [Exact decimals](tla-exact-decimals.md)
-add the real kind and real division. This slice does not model all of
+add the real kind, real division and the `infinity` kind of the designated
+ProtoReals `Infinity`. This slice does not model all of
 ProtoReals or claim that the book leaves all of these inputs unconstrained in every
 module. [Functions and derived collections](tla-functions.md) use this
 same carrier and policy. Native source resolution and prime are separate

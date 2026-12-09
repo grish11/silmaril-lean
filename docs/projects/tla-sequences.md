@@ -58,6 +58,61 @@ this profile.
 [Checked adapter](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/SelectSeq/Defs.lean) ·
 [Native parsed fixtures and axiom audit](../../tests/semantics/tla-sequence-source/SelectSeq.lean)
 
+### Naturals tool stubs in the direct adapter
+
+The pinned Naturals file is a set of tool stubs: `a > b == a = b`,
+`a + b == {a, b}`, `Nat == { }`. The direct adapter's signature is empty, so it
+cannot interpret them. Before this change it expanded their bodies, so
+`SelectSeq(<<10, 25, 30>>, LAMBDA e : e > 25)` lowered its actual to `e = 25`
+and had value `<<25>>`. TLC gives `<<30>>`.
+
+`check` now lowers through the shared call core with the primitive test
+`Slices.naturalsStub`: every declaration at the reserved Naturals ID stays a
+primitive application. With no signature entry, the first one reached fails
+with `Diagnostic.toolStub` at its pinned ID. This holds in the operand and the
+actual, whether the stub is reached directly, through a caller operator such as
+`Big(e) == e > 25`, or through an expanded Sequences body. `Tail`'s bound
+reaches `Nat` through `Len`, and `Append` reaches the stubs through `\o`. An
+unnamed `INSTANCE Naturals` resolves to the same IDs and is rejected the same
+way. A qualified `N!>` stays an unsupported qualified reference, as before.
+
+The test is by binding identity, not by spelling. The resolver rejects a
+caller module under the reserved ID, and the caller attests that the module at
+that ID is the pinned file. So a caller's own `a > b == a = b`, in a module that
+does not extend Naturals, or a decoy module named `Naturals` under another ID,
+is a caller definition and still expands from its body.
+
+Compatibility: a call whose operand and actual reach no Naturals declaration
+lowers to the same terms as before. Examples are equality tests over literals,
+caller variables and captured LET definitions, and the pinned `Head`, whose
+body is `s[1]`. The four native fixtures and their equations are unchanged.
+Calls that reached a stub were accepted before with stub semantics and are now
+rejected. Migrate them to `checkMixed`, which interprets the admitted stubs
+(`Nat`, `+`, `-`, `<`, `>`, `\leq`, `..`) as Naturals primitives and rejects the
+others, such as `*`, at their pinned IDs.
+
+| Definition in `SelectSeqStubs` | Pinned TLC | `check` | `checkMixed` |
+| --- | --- | --- | --- |
+| `Equal == SelectSeq(<<10, 25, 30, 25>>, LAMBDA e : e = 25)` | `<<25, 25>>` | accepted, `e = 25` | accepted |
+| `Headed == SelectSeq(<<10, 25>>, LAMBDA e : e = Head(<<25>>))` | `<<25>>` | accepted | accepted |
+| `Direct == SelectSeq(<<10, 25, 30>>, LAMBDA e : e > 25)` | `<<30>>`, not `<<25>>` | `toolStub` at `>` (unit 6) | `<<30>>`, proved |
+| `Named == SelectSeq(<<10, 25, 30>>, Big)` with `Big(e) == e > 25` | `<<30>>` | `toolStub` at `>` | accepted |
+| `Sum == SelectSeq(<<10 + 15, 30>>, LAMBDA e : e = 25)` | `<<25>>` | `toolStub` at `+` (unit 1) | accepted |
+| `Through == SelectSeq(Tail(<<10, 25>>), LAMBDA e : e = 25)` | `<<25>>` | `toolStub` at `Nat` (unit 0) | accepted |
+| `Product == SelectSeq(<<10, 25>>, LAMBDA e : e * 1 = 25)` | `<<25>>` | `toolStub` at `*` (unit 3) | rejected at `*` |
+| `Own` in `SelectSeqOwnGt`, with its own `a > b == a = b` | `<<25>>` | accepted, `e = 25` | — |
+
+The Lean module proves `Direct`'s mixed value `<<30>>` and that it differs from
+the stub reading `<<25>>`, and it audits the transitive axioms of `check` and
+both results. The reference script has SANY accept both fixtures and reject
+redeclaring `>` while extending Naturals, and has TLC check every value in the
+table, including `Direct # <<25>>`.
+[Stub fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Fixtures/SelectSeqStubs.tla) ·
+[Caller `>` fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Fixtures/SelectSeqOwnGt.tla) ·
+[Lean controls](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/SelectSeqTests.lean) ·
+[Pins and oracle](../../scripts/tla-sequence-slices/check.py) ·
+[Pinned Naturals](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/StandardModules/Naturals.tla)
+
 ## Concatenation and SubSeq
 
 The pinned bodies are:
@@ -164,7 +219,7 @@ equations above and the state split from `x = <<1, 2>>`.
 | `n > Len(s)` with `m ≤ n`, e.g. `SubSeq(S, 3, 4)` | Length 2. `s[4]` is unspecified. | Position 1 is `30` and position 2 is `numeric .apply [S, 4]`. | Error: the third argument must be in the domain of the first. |
 | Non-sequence operand of `\o`, e.g. `S \o TRUE` | `Len(TRUE)` is an unspecified choice, so the result is unspecified. | Goes through the body's own `DOMAIN`, choice, `+`, `..` and constructor policies. With policies whose results are not integers or sets, it is `collection (.function (numeric .interval [1, numeric .add [3, noWitness]]))`. | Error: `t \o s` when s is not a sequence. |
 | Non-integer `m` or `n` | Unspecified arithmetic. | The fixed numeric policy, through `eval_subSeqTerm`'s integer premises. Not separately tested. | Error per the pinned override: the argument should be a natural number. Not tested. |
-| Strings | `"ab" \o "c"` is a character sequence. | Not covered: the `STRING`/character model is separate work. | TLC concatenates and slices its string values. Not tested. |
+| Strings | `"ab" \o "c"` is a character sequence. | Not in this profile. The opt-in [`StringSequences` profile](tla-strings.md#sequence-operators-on-strings) adds `STRING` to it and proves `Len`, `\o` and `SubSeq` on string literals. | TLC concatenates and slices its string values. It rejects mixed string and tuple operands, and its `Len` counts UTF-16 code units. [Compared](tla-strings.md#sequence-operators-on-strings) |
 
 The out-of-domain results are statements about the fixed tagged policies,
 not about any particular value the reference assigns. The TLC rejections are
@@ -307,12 +362,89 @@ ones, from `x = <<1, 2>>, y = 3` while `Next` appends `y` up to length 4, and
 rejects both empty-operand definitions.
 
 The compositions are proved per fixture. There is no general theorem about
-the lowering function. `SelectSeq` does not compose with this profile: its
-pinned body is a recursive function definition, and the direct adapter lowers
-its operand without the Naturals stubs that the slice bodies call. Strings,
-richer INSTANCE forms and closed-form `Append` values on non-sequence
+the lowering function. `SelectSeq` stays withheld inside lowered expressions:
+its pinned body is a recursive function definition. A checked endpoint call
+composes it with this profile, as described in the next section. Strings
+in this profile, richer INSTANCE forms and closed-form `Append` values on non-sequence
 operands are not covered.
 [Lean equations and audit](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/MixedTests.lean) ·
+[Pins and oracle](../../scripts/tla-sequence-slices/check.py)
+
+### Mixed SelectSeq calls
+
+`SelectSeq.checkMixed` takes a registry from `Slices.resolve` and a root
+definition. It makes the same checks as the direct adapter: the result,
+under ordinary `LET` definitions, is an unqualified call resolved to the pinned
+declaration at unit 8. The actual is a unary `LAMBDA` or a bare operator name.
+The definition is closed and at most state level. The operand and actual are
+then lowered with `Slices.signature` and `Profile.mixed.keepsPrimitive`, the
+signature and resolver that `Checked.lowerState` uses in the mixed profile.
+Lowering goes through checked INSTANCE replay, so `Len`, `\o`, `Append`,
+`Head`, `Tail` and `SubSeq` expand from their pinned bodies, including
+qualified calls. The Naturals stubs stay primitives at their parsed IDs.
+`Seq`, a nested `SelectSeq` and unadmitted stubs such as `*` fail at their
+pinned IDs. The value is `Value.selectSeq` of the operand and the actual
+applied to a fresh element slot, as in `CheckedCall.eval`. Both `lowerState`
+profiles are unchanged. Their primitive test now calls the shared
+`Slices.naturalsStub` for its Naturals part. The direct adapter rejects the
+stubs instead of expanding them; see
+[Naturals tool stubs](#naturals-tool-stubs-in-the-direct-adapter).
+[Checked call](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/SelectSeq/Defs.lean)
+
+| Law | Statement |
+| --- | --- |
+| `MixedCall.eval_eq_reference` | On a sequence operand whose actual agrees with a Boolean test on its entries, the call is the pinned recurrence `selectSeqPrefix`. |
+| `MixedCall.eval_of_denotes` | The same, with the operand given by `Slices.Denotes`, so the `\o`, `SubSeq`, `Append`, `Head` and `Tail` equations supply it. The result keeps the passing entries in order. |
+| `MixedCall.eval_of_nonsequence`, `MixedCall.eval_of_nonboolean` | An operand that is not a sequence, or a non-Boolean test result at any entry, gives `none`. |
+
+[Laws](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/SelectSeq/Thms.lean)
+
+The [SelectSeq fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Fixtures/SelectSeqSource.tla)
+extends Naturals and Sequences, declares `Q == INSTANCE Sequences`, and
+reuses `S` and `T`. The test module checks the calls from the parsed fixture
+and proves the following over arbitrary tagged policies and valuations.
+
+- `SelectSeq(SubSeq(S \o T, 2, 4), LAMBDA e : e > 25) = <<30, 40>>`,
+  `SelectSeq(Append(S, 40), Big) = <<30, 40>>` with `Big(e) == e > 25`, and
+  `LET Bound == Head(S) IN SelectSeq(Tail(S \o T), LAMBDA e : Bound + 15 < e) = <<30, 40, 50>>`.
+  The predicates call the Naturals `>`, `<` and `+` primitives.
+- `SelectSeq(Q!SubSeq(Q!\o(S, T), 2, 4), LAMBDA e : e > 25)` lowers by `rfl`
+  to the same operand, element slot and predicate as the unqualified call.
+- For state variables `x` and `y`: `SelectSeq(Append(x, y), LAMBDA e : e # y)`
+  keeps the entries of `x` other than `y` whenever `x` is a sequence.
+  `SelectSeq(SubSeq(x, 2, Len(x)), LAMBDA e : e # Head(x))` keeps the entries
+  after the first that differ from it whenever `x` is a nonempty sequence.
+- With `x = << >>` the same `Window` call is `<< >>`, as is
+  `SelectSeq(SubSeq(<< >>, 2, Len(<< >>)), LAMBDA e : e # Head(<< >>))`. The
+  predicate's `Head(<< >>)` is outside `Head`'s domain but is never applied.
+- `SelectSeq(Head(S), LAMBDA e : TRUE)` has the non-sequence operand `10`, and
+  `SelectSeq(S, LAMBDA e : e + 1)` has a non-Boolean test. Both are `none`.
+- Both `lowerState` profiles still reject the fixture's `SelectSeq` at its
+  pinned ID. On the same call, the direct adapter lowers `e > 25` from the
+  stub to `e = 25`, while the mixed call keeps the Naturals `>`.
+- A module named `Sequences` under another identity, or a root declaration
+  named `SelectSeq`, reports a wrong origin. A nested `SelectSeq`, `Seq` in
+  the operand and `*` in the predicate fail at their pinned IDs. A decimal
+  literal in the predicate is unsupported, and a primed predicate is not
+  closed state level. `Tail(SelectSeq(...))` is not an endpoint call. An
+  expression in the operator slot, a binary actual and a one-argument call fail
+  resolution.
+
+The axiom audit covers these results and laws: only `propext`,
+`Classical.choice` and `Quot.sound` appear. The reference check has pinned
+SANY accept the fixture and reject the three malformed calls. TLC checks the
+constant values above, `QualifiedSelect = SliceSelect`,
+`Dropped = SelectSeq(x, LAMBDA e : e # y)` and
+`Window = SelectSeq(Tail(x), LAMBDA e : e # Head(x))` from `x = <<1, 2>>, y = 1`
+while `Next` appends `y` up to length 4. TLC rejects the non-sequence and
+non-Boolean calls.
+
+The claim is limited to a checked endpoint call: a closed, at most
+state-level definition whose result is one `SelectSeq` call. `SelectSeq`
+under another operator, nested or qualified `SelectSeq` calls, lowering of
+the recursive body, and general recursive-function or higher-order lowering
+are not covered.
+[Lean equations, controls and audit](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/SelectSeqTests.lean) ·
 [Pins and oracle](../../scripts/tla-sequence-slices/check.py)
 
 ## Library identity and source check
@@ -379,8 +511,10 @@ always modality. Induction uses the source square action, so an idle step
 needs equality of `q` alone. Weak fairness is interpreted as part of the
 source specification and the invariant proof needs only the initial and
 step conjuncts. Lean proves satisfaction of the denoted theorem under the
-premises above. The source proof steps, including `PROOF OMITTED`, are
-outside the check, as are queue liveness theorems. The sequence signature
+premises above. That proof is written in Lean over the denotation; the
+source proof tree is checked separately in
+[the QueueSafety proof tree](#queuesafety-proof-tree). Queue liveness
+theorems are outside the check. The sequence signature
 admits `Head`, which the queue does not call. Concatenation, `SubSeq` and
 recursion remain outside this signature profile; the first two have the
 [parsed-body profile](#concatenation-and-subseq).
@@ -404,6 +538,77 @@ project policy.
 It runs in `make check` with the library, sequence profile or DataElab
 temporal targets.
 [Gate](../../tests/semantics/tla-sequence-source/check.py) · [Axiom policy](../../policy.toml)
+
+### QueueSafety proof tree
+
+The same Lean fixture reads the original proof of `QueueSafety` with the
+opt-in [temporal invariant profile](tla-proof-front-end.md#temporal-invariant-certificates).
+The pinned tree is unchanged:
+
+```
+<1>1. Init => TypeOK                     OBVIOUS
+<1>2. TypeOK /\ [Next]_q => TypeOK'       PROOF OMITTED
+<1>3. QED BY <1>1, <1>2 DEF Spec
+```
+
+**Executable layer.** `TemporalInvariant.extract` finds `Spec` at unit 8,
+whose conjuncts are `Init`, `[][Next]_q` and one fairness conjunct. It checks
+that `<1>1` is `Init => TypeOK` and that `<1>2` is `TypeOK /\ [Next]_q => TypeOK'`
+with `Next` and subscript `q`, and that QED cites both steps and `DEF Spec`.
+It records the leaves `<1>1 OBVIOUS` and `<1>2 OMITTED`, so `<1>2` is
+unresolved. `Plan.project` keeps units 0–9, removes the proof from unit 9 and
+appends the two assertions as units 10 and 11. The resolver binds `Init`,
+`Next`, `TypeOK`, `Spec` and `q` there to the same declarations as in the
+statement. `lowerStatement` lowers unit 9 and `<1>1`, and the new
+`lowerActionStatement` lowers the action-level `<1>2`. The parts the steps
+share with the statement are compared after lowering and quoting.
+
+**Kernel layer.** The quoted statement and steps form a
+`TemporalInvariant.Decomposition`. Its equalities hold by `rfl`: `<1>1` is
+`init ⇒ invariant` and `<1>2` is
+`invariant ∧ [next]_observation ⇒ primed`, with the same predicates as in
+`Spec => []TypeOK`. The lowered statement is the `lowered.safety` denoted by
+the manual proof above (`original_statement`).
+
+- **Intact tree.** Its leaves are `[("1", OBVIOUS), ("2", OMITTED)]`, so it
+  has no `Certificate` (`original_not_admitted`).
+  `original_of_preservation` states what remains: the statement follows by
+  the generic rule from the `<1>2` obligation over the lowered predicates.
+  The `<1>1` evidence and the `TypeOK'` transport are supplied.
+- **Proof-complete variant.** The only change is the `<1>2` leaf, edited in
+  memory to `BY DEF TypeOK, Next, Enqueue, Dequeue`. Its `Certificate` has
+  `admitted := rfl`, and `certifiedQueueSafety` proves the same lowered
+  statement by `Certificate.sound` under the hypotheses of `queueSafety`.
+  - The `OBVIOUS` leaf's evidence reuses `init_establishes` and
+    `invariant_typeOK`.
+  - The `BY` leaf's evidence reuses `next_preserves`, plus the new
+    `typeOK_tuple`: a queue satisfying `TypeOK` is a tuple. `TypeOK'` is
+    `TypeOK` at the successor by `Iff.rfl`.
+  - The gate follows this file's declarations transitively and fails if
+    `certifiedQueueSafety` reaches `queueSafety` or `spec_entails_typeOK`.
+
+Supplied evidence proves the propositional reading of each admitted step
+over the lowered predicates. The profile does not check that `OBVIOUS` or
+`BY DEF …` would succeed in TLAPS.
+
+| Control | Layer | Expected verdict |
+| --- | --- | --- |
+| `<1>2` deleted, QED `BY <1>1 DEF Spec` | extraction | `missingPreservationStep` |
+| `<1>1` deleted | extraction | `missingInitialStep` |
+| `=> TypeOK` without prime | extraction | `preservationShape` |
+| `[Dequeue]_q` | extraction; lowering | `actionMismatch`; `<1>2 Next` differs |
+| `[Next]_Capacity` | extraction; lowering | `subscriptMismatch`; `<1>2 subscript` differs |
+| `Init /\ [Next]_q => TypeOK'` | extraction; lowering | `invariantMismatch`; `<1>2 TypeOK` differs |
+| `=> Init'` | extraction | `invariantMismatch` |
+| `<1>1. TypeOK => TypeOK` | extraction | `initialMismatch` |
+| QED without `DEF Spec`, without `<1>2`, or `OBVIOUS` | extraction | `qedDefinition`, `qedCitation` |
+| a second initial step | extraction | `extraStep` |
+| `<1>2` proved by a nested `<2>1. QED OBVIOUS` | leaf status | extracted, `<1>2` unresolved |
+| steps swapped | leaf status | extracted, `<1>2` unresolved |
+| `<1>2 OBVIOUS` | leaf status | extracted, admitted |
+
+The lowering controls substitute the edited `<1>2` assertion after
+extraction, so they test the lowered comparison without the name checks.
 
 ## WriteThroughCache enqueue actions
 

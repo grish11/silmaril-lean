@@ -70,6 +70,7 @@ def showI : TInstr → String
   | .f64PromoteF32 => "f64.promote_f32" | .unOp (.i64 (.extendS .w32)) => "i64.extend32_s"
   | .drop => "drop" | .unreachable => "unreachable" | .return => "return"
   | .br l => "br " ++ showIdx l | .brIf l => "br_if " ++ showIdx l
+  | .brTable ls d => "br_table" ++ String.join (ls.map (" " ++ showIdx ·)) ++ " " ++ showIdx d
   | .select none => "select"
   | .i64ExtendI32 .signed => "i64.extend_i32_s"
   | .binOp (.i32 (.gt .signed)) => "i32.gt_s"
@@ -292,8 +293,95 @@ def sqEnv : ModuleEnv := { functions := [("sq", ⟨[.f64], [.f64]⟩)] }
 #guard (compile "bad" [] [.i32] [let1 "x" (some .i64) (int "1"), get "x"]).startsWith "elab error"
 #guard (compile "bad" [] [] [int "1"]).startsWith "elab error"
 #guard (compile "bad" [] [.i32] [get "nope"]).startsWith "elab error"
--- An instruction of an unimplemented lane is reported with its lane.
-#guard compile "bad" [] [] [e (.structDefault none)] == "elab error: not elaborated yet: owned by the gc lane"
+-- Holes take the values earlier statements left, the first hole the deepest
+-- (`locals-globals/holes`: `a; b; _ - _;`).
+def hole : Instr Loc := e .hole
+#guard compile "f" [("a", .i32), ("b", .i32)] [.i32] [get "a", get "b", bin .sub hole hole] ==
+  "local.get $a local.get $b i32.sub"
+-- An instruction emitted before a hole would sit above its value.
+#guard compile "f" [("a", .i32), ("b", .i32)] [.i32] [get "a", bin .sub (get "b") hole] ==
+  "elab error: This expression occurs before a hole `_`."
+#guard compile "f" [] [.i32] [bin .add hole (int "1")] ==
+  "elab error: Expecting 1 value(s) from the stack, but there are 0."
+-- A compound assignment `x op= e` reads `x` before `e` (upstream types it as
+-- `BinOp (op, Get x, e)`), so a hole in `e` would take the value below that read
+-- (`x -= _` computing `_ - x`): rejected at the target, as the reference does
+-- (`locals-globals/reject_compound_hole*`). Nested and ascribed holes alike.
+#guard compile "f" [("x", .i32)] [.i32] [int "7", setOp "x" (some .sub) hole, get "x"] ==
+  "elab error: This expression occurs before a hole `_`."
+#guard compile "f" [("x", .i32)] [.i32] [int "7", setOp "x" (some .mul) (bin .add hole (int "1")), get "x"] ==
+  "elab error: This expression occurs before a hole `_`."
+#guard compile "f" [("x", .i32)] [.i32]
+    [int "7", setOp "x" (some .shl) (e (.cast hole (.ascribed .i32))), get "x"] ==
+  "elab error: This expression occurs before a hole `_`."
+-- Even with no value before it: the read is emitted before the hole either way.
+#guard compile "f" [("x", .i32)] [.i32] [setOp "x" (some .sub) hole, get "x"] ==
+  "elab error: This expression occurs before a hole `_`."
+-- The read is reported at the target identifier, before the hole's events.
+#guard Elab.beforeHole (e (.set ⟨"x", ⟨5, 6⟩⟩ (some ⟨.sub, l⟩) hole)) == some ⟨5, 6⟩
+#guard Elab.holeEvents (e (.set ⟨"x", ⟨5, 6⟩⟩ (some ⟨.sub, l⟩) hole)) ==
+  [(false, ⟨5, 6⟩), (true, l), (false, l)]
+-- A plain assignment reads nothing first: its hole is permissible, ascribed or not.
+#guard compile "f" [("x", .i32)] [.i32] [int "7", setOp "x" none hole, get "x"] ==
+  "i32.const 7 local.set $x local.get $x"
+#guard compile "f" [("x", .i32)] [.i32]
+    [int "7", setOp "x" none (e (.cast hole (.ascribed .i32))), get "x"] ==
+  "i32.const 7 local.set $x local.get $x"
+#guard compile "f" [("x", .i32)] [.i32] [int "7", setOp "x" none (bin .sub hole (get "x")), get "x"] ==
+  "i32.const 7 local.get $x i32.sub local.set $x local.get $x"
+-- A hole-free compound assignment is unchanged.
+#guard compile "f" [("x", .i32)] [.i32] [setOp "x" (some .sub) (int "5"), get "x"] ==
+  "local.get $x i32.const 5 i32.sub local.set $x local.get $x"
+-- Holes inside a block on the right-hand side are that block's own (`holeEvents` does not
+-- descend into it): they take values pushed inside it, so the target read before the block
+-- is not out of order (`locals-globals/compound_hole_block`, as the reference accepts).
+#guard compile "f" [("x", .i32)] [.i32]
+    [setOp "x" (some .add) (e (.block none ⟨[], [.i32]⟩ (body [int "1", bin .add hole (int "2")]))), get "x"] ==
+  "local.get $x block (result i32) i32.const 1 i32.const 2 i32.add end i32.add local.set $x local.get $x"
+-- After `unreachable` the stack is polymorphic: a hole takes a fresh value.
+#guard (compile "f" [] [.i32] [e .unreachable, bin .mul hole (int "2")]).startsWith "unreachable"
+-- A block with parameters takes them off the stack (`control/block_params`).
+-- (`showI` prints the block's type use as `(type …)` and `i32.mul` as `?`.)
+#guard compile "f" [("a", .i32), ("b", .i32)] [.i32]
+    [get "a", get "b", e (.block none ⟨[⟨(none, .i32), l⟩, ⟨(none, .i32), l⟩], [.i32]⟩ ⟨[bin .add hole hole], l⟩),
+     bin .mul hole (int "2")] ==
+  "local.get $a local.get $b block (type …) i32.add end i32.const 2 ?"
+
+-- `br_table` (`control/br_table`): the last label is the default; every target takes
+-- the same values, checked against the first declared target's arity.
+def blkL (n : String) (rs : List ValType) (b : List (Instr Loc)) : Instr Loc :=
+  e (.block (some (lab n)) ⟨[], rs⟩ (body b))
+#guard compile "t" [("i", .i32)] []
+    [blkL "c" [] [blkL "b" [] [blkL "a" [] [e (.brTable [lab "a", lab "b", lab "a", lab "c"] (get "i"))]]]] ==
+  "block $c block $b block $a local.get $i br_table $a $b $a $c end end end"
+#guard compile "t" [("i", .i32)] [.i32]
+    [blkL "v" [.i32] [blkL "w" [.f64] [e (.brTable [lab "v", lab "w"] (e (.sequence [int "5", get "i"])))], int "7"]] ==
+  "elab error: type mismatch"
+#guard compile "t" [("i", .i32)] [.i32]
+    [blkL "v" [.i32] [blkL "w" [.i32, .i32] [e (.brTable [lab "v", lab "w"] (e (.sequence [int "5", get "i"])))], int "7"]] ==
+  "elab error: This branch target expects 2 value(s), while branch target 'v' expects 1 value(s)."
+
+-- `dispatch` is the nested blocks of `lower_dispatch`: the first arm innermost, each
+-- block followed by the arm it names (`control/dispatch`).
+#guard compile "d" [("x", .i32)] []
+    [e (.dispatch (get "x") [lab "z", lab "o"] (lab "z") [(id "o", body []), (id "z", body [])])] ==
+  "block $z block $o local.get $x br_table $z $o $z end end"
+#guard (compile "d" [("x", .i32)] []
+    [e (.dispatch (get "x") [] (lab "z") [(id "z", body []), (id "z", body [])])]).startsWith
+  "elab error: The dispatch arm 'z' is defined twice."
+#guard (compile "d" [] [] [int "1", e (.dispatch hole [] (lab "z") [(id "z", body [])])]) ==
+  "elab error: A hole `_` cannot be used as a dispatch index."
+
+-- `match` labels (`fresh_match_labels`): `arm`, `arm_1`, …, `default`, bumped past those
+-- in use.
+#guard Control.freshMatchLabels [] 4 == ["arm", "arm_1", "arm_2", "arm_3", "default"]
+#guard Control.freshMatchLabels ["arm", "default"] 2 == ["arm1", "arm_1", "default1"]
+
+-- A statement-level `#[if]` left open is elaborated (each branch in turn) and lowered to
+-- `Instr.ifAnnotation`; branches leaving stacks of different heights are reported.
+#guard !(compile "c" [] [] [e (.ifAnnotation (.var ⟨"d", l⟩) (body [e .nop]) none)]).startsWith "elab error"
+#guard compile "c" [] [] [e (.ifAnnotation (.var ⟨"d", l⟩) (body [int "1"]) none)] ==
+  "elab error: not lowered yet: the branches of a conditional statement leave stacks of different heights (module lane)"
 
 end
 

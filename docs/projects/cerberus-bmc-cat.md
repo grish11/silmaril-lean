@@ -42,6 +42,8 @@ Boolean evaluation to Lean propositions, not to OCaml or Z3 executions.
 | `CatParser.set`, `simple_expr`, `expr`, `instruction`, `load_file` | Typed AST, not a text parser. Only lets take outer `+` or `*`; constraints take simple expressions. No set-valued lets, generic UB constraints, or CAT `flag` instruction. | Whitespace, name spelling, precedence and left/right association are not enforced in the AST. Constructed ASTs can represent trees beyond the concrete grammar. Reports are in supplied order, not the loader's reverse accumulation order. |
 | `runtime/bmc/rc11.cat` | [`RC11.program`](../../Silmaril/Cerberus/Bmc/Cat/RC11/Defs.lean) includes `coh`, `atomic1`, `atomic2`, `acyclic psc as sc`, `sb_rf`, `undefined_unless empty race as racy`, both outputs, and `let __bmc_hb = hb`. | Checked by compiling the pinned parser in isolation and comparing its parsed AST and loader-prepared bindings to the Lean transcription by definitional equality. This is a fixture check, not parser correctness. |
 
+[Latest active write for ordered one-slot executions](cerberus-bmc-ordered-slot.md) uses the existing local RC11 checks and the base witness checker. This is a semantic consequence of local acceptance with explicit order and footprint premises, not a new CAT transcription or an upstream parity result.
+
 **Why out-of-bound binding cells are false upstream.**
 [`not_related relation candidates contains`][not-related] filters the **second**
 argument with `fun p -> not (contains p relation)`. In
@@ -78,7 +80,19 @@ scripts/check-layout.sh
 Public theorem headers: [`Cat/Thms.lean`](../../Silmaril/Cerberus/Bmc/Cat/Thms.lean)
 and [`Cat/Closure/Thms.lean`](../../Silmaril/Cerberus/Bmc/Cat/Closure/Thms.lean).
 The executable entry is `Program.run RC11.program env`; `Program.evalBindings`
-can also expose the intermediate matrices for a future graph or SMT bridge.
+can also expose the intermediate matrices for downstream uses. The
+[CAT-to-SMT seam](cerberus-bmc-cat-smt.md) compiles the ordinary checks against
+this finite environment; it does not construct the environment from C.
+
+[`Cat/GuardedRecurrence/Thms.lean`](../../Silmaril/Cerberus/Bmc/Cat/GuardedRecurrence/Thms.lean)
+relates guarded left-step equations to this positive closure. For a fixed
+active target, it needs equations at the active sources and a checked strict
+rank on active step edges. Recursive calls advance the source rank; inactive
+pivots cannot carry arbitrary cells into the closure. The regression also
+shows why active equation coverage matters: an unconstrained active cell
+can create a spurious path even when the rank check passes. This finite lemma
+neither captures installed GenericModel equations nor checks a rank for an
+upstream run.
 
 [cat]: https://github.com/rems-project/cerberus/blob/b3e11ea334e95359907d4abf9194f0e7fedc6c6a/backend/bmc/bmc_cat.ml
 [conc]: https://github.com/rems-project/cerberus/blob/b3e11ea334e95359907d4abf9194f0e7fedc6c6a/backend/bmc/bmc_conc.ml

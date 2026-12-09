@@ -16,7 +16,7 @@ inductive RenderAncestor where
   deriving DecidableEq
 
 /-- A continuation carries the active ancestors, not a global visited set.
-Tuple descent does not extend that path. The final delimiter is its own task. -/
+Tuple and set descent do not extend that path. The final delimiter is its own task. -/
 inductive RenderTask where
   | visit (depth : Nat) (active : List RenderAncestor) (value : Lists.Value)
   | fields (depth : Nat) (active : List RenderAncestor) (values : List Lists.Value) (first : Bool)
@@ -33,6 +33,9 @@ def aggregateRenderWork : Nat := 4 * sequenceSizeLimit
 def tupleEnd : List Lists.Value → FormatPiece
   | [_] => .bytes #[44, 41]
   | _ => .byte 41
+
+def codepointSuffix (ordinal : Bool) : Array UInt8 :=
+  (if ordinal then ".codepoint_ords()" else ".codepoints()").toUTF8.data
 
 def renderTask (heap : Heap) (kind : StringRender) (task : RenderTask) (rest : List RenderTask) :
     Except Error (List RenderTask × Option FormatPiece) :=
@@ -77,6 +80,27 @@ def renderTask (heap : Heap) (kind : StringRender) (task : RenderTask) (rest : L
       | .error error => .error error
       | .ok values =>
         .ok (.fields depth active values true :: .emit (tupleEnd values) :: rest, some (.byte 40))
+  | .visit depth active (.set address) =>
+    match depth with
+    | 0 => .error .renderDepthLimit
+    | depth + 1 =>
+      match heap[address]? with
+      | none => .error (.danglingAddress address)
+      | some ⟨.set members, _⟩ =>
+        -- Use the stored representatives, not hash codes or bucket order.
+        .ok (.fields depth active members true :: .emit (.bytes #[93, 41]) :: rest,
+          some (.bytes #[115, 101, 116, 40, 91]))
+      | some _ => .error (.wrongCellKind address)
+  | .visit _ _ (.moduleObj address) => do
+    let (tag, _) ← heap.objectData address
+    match tag with
+    | .module name =>
+      .ok (.emit (.quoted name) :: .emit (.byte 62) :: rest, some (.bytes "<module ".toUTF8.data))
+    | .host kind => .ok (rest, some (.bytes kind.name.toUTF8.data))
+  | .visit _ _ (.stringElemOrds bytes) =>
+    .ok (.emit (.bytes ".elem_ords()".toUTF8.data) :: rest, some (.quoted bytes))
+  | .visit _ _ (.stringCodepoints ordinal bytes) =>
+    .ok (.emit (.bytes (codepointSuffix ordinal)) :: rest, some (.quoted bytes))
   | .visit _ _ value =>
     match renderFormat true value with
     | .ok piece => .ok (rest, some piece)
@@ -84,14 +108,16 @@ def renderTask (heap : Heap) (kind : StringRender) (task : RenderTask) (rest : L
 
 /-- Pure depth-first planning. The output fragments are accumulated in reverse;
 quoted leaves keep their input bytes until final size preflight. -/
-def scanAggregate (heap : Heap) (kind : StringRender) :
+def scanRenderTasks (step : RenderTask → List RenderTask → Except Error (List RenderTask × Option FormatPiece)) :
     Nat → List RenderTask → List FormatPiece → Except Error (List FormatPiece)
   | _, [], reversed => .ok reversed.reverse
   | 0, _ :: _, _ => .error .renderWorkLimit
   | fuel + 1, task :: rest, reversed =>
-    match renderTask heap kind task rest with
+    match step task rest with
     | .error error => .error error
-    | .ok (tasks, piece) => scanAggregate heap kind fuel tasks (piece.toList ++ reversed)
+    | .ok (tasks, piece) => scanRenderTasks step fuel tasks (piece.toList ++ reversed)
+
+def scanAggregate (heap : Heap) (kind : StringRender) := scanRenderTasks (renderTask heap kind)
 
 /-- Charge quoted input bytes on each occurrence, before decoding or measuring
 any quote. Repeated large strings cannot force unbounded quote preflight work. -/
@@ -105,13 +131,17 @@ def packAggregate (pieces : List FormatPiece) : Except Error Lists.Value :=
     return Lists.Value.ofStringBytes (pieces.flatMap FormatPiece.contents).toArray
 
 def isRenderAggregate : Lists.Value → Bool
-  | .list _ | .tuple _ | .dict _ => true
+  | .list _ | .tuple _ | .dict _ | .set _ => true
   | _ => false
+
+def usesRenderPlan : Lists.Value → Bool
+  | .moduleObj _ | .stringElemOrds _ | .stringCodepoints _ _ => true
+  | value => isRenderAggregate value
 
 /-- The stock call reads the heap reached by operand preparation. Both stock
 conversions quote strings inside containers, just as `repr` does. -/
 def stringRenderIn (heap : Heap) (kind : StringRender) (value : Lists.Value) : Except Error Lists.Value :=
-  if isRenderAggregate value then
+  if usesRenderPlan value then
     (scanAggregate heap kind aggregateRenderWork [.visit aggregateRenderDepth [] value] []).bind packAggregate
   else stringRenderQuery kind value
 

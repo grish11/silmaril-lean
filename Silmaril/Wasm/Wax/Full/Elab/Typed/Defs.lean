@@ -45,6 +45,10 @@ structure TypeInfo where
   /-- `struct_field_names`: the declared field names of a struct type, `..` splices
   expanded. -/
   structFields : String → Option (List String) := fun _ => none
+  /-- With owner scopes: the `remap` of the run owning each side of a statement-level
+  conditional (keyed by its span and side), under which that side is lowered, as its
+  owner run types it upstream. `none` keeps the enclosing `remap`. -/
+  sideRemap : Loc → Bool → Option (String → String) := fun _ _ => none
 
 /-- A store and the type information read with a typed tree. -/
 structure Typing where

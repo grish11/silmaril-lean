@@ -96,7 +96,7 @@ run_cmd Elab.Command.liftTermElabM do
         throwError "unexpected declaration identity or shape for {reprStr name} in {id}"
   unless RealSource.operatorAt (memberId realsId 0) == some (.inr .reals) &&
       RealSource.operatorAt (memberId realsId 1) == some (.inr .div) &&
-      RealSource.operatorAt (memberId realsId 2) == none do
+      RealSource.operatorAt (memberId realsId 2) == some (.inr .infinity) do
     throwError "unexpected Reals interpretation table"
   requireUses full unitId
   requireUses projected memberId
@@ -110,14 +110,13 @@ private def lowerFixture (index : Nat) : TermElabM (Except Endpoints.Diagnostic 
   let registry ← resolveGraph (← fixture) realImports RealSource.inputs
   return (RealSource.lowerState registry 32 (unitId root index)).map (·.term)
 
--- Infinity keeps its pinned identity but has no admitted interpretation.
+-- Infinity lowers to its pinned identity, the nullary Reals member 2.
 run_cmd Elab.Command.liftTermElabM do
   match ← lowerFixture 14 with
-  | .error (.lowering ⟨⟨home, path⟩, .missingPrimitive rejected⟩) =>
-    unless home == root && path == [.unit 14, .body] && rejected == memberId realsId 2 do
-      throwError "wrong Infinity diagnostic"
-  | result => throwError "expected Infinity to be rejected, got {reprStr (result.map (fun _ => ()))}"
-  logInfo "Infinity rejected at its call site"
+  | .ok (.external id 0 _ []) =>
+    unless id == memberId realsId 2 do throwError "wrong Infinity identity"
+  | result => throwError "expected Infinity to lower, got {reprStr (result.map (fun _ => ()))}"
+  logInfo "Infinity lowers to its attested identity"
 
 -- The integer profile keeps rejecting decimal literals.
 run_cmd Elab.Command.liftTermElabM do
@@ -292,6 +291,12 @@ theorem parsed_membership :
       Value.integer (Int.ofNat 7) from ⟨7, Value.real_intCast 7⟩), Booleans.ofProp_true]
     rfl
 
+/-- `Infinity` is the designated value outside `Real`
+(the `RealInfinity` gate checks its order). -/
+theorem parsed_infinity : eval policy valuation (by_elab emitReal 14) = Value.infinity := by
+  simp only [eval, DataElab.Term.eval, DataElab.Term.evalList,
+    external_real_apply _ (id := memberId realsId 2) (op := .infinity) rfl, infinity_apply]
+
 /-- A local `/` expands its own body; decimals keep the attested denotation. -/
 theorem parsed_lookalike :
     eval policy valuation (by_elab emitLookalike 1) = Value.decimal 1 ['2', '5'] ∧
@@ -308,7 +313,7 @@ run_cmd do
     ``parsed_one, ``parsed_quarter, ``parsed_trailing_zero, ``parsed_leading_zero,
     ``parsed_unequal, ``parsed_thousandth, ``parsed_exact_quotient, ``parsed_integral_decimal,
     ``parsed_fractional_dividend, ``parsed_division_policy, ``parsed_membership,
-    ``parsed_lookalike]
+    ``parsed_infinity, ``parsed_lookalike]
   for name in declarations do
     let axioms ← collectAxioms name
     unless axioms.all (· ∈ [``propext, ``Classical.choice, ``Quot.sound]) do

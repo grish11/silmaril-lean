@@ -63,11 +63,12 @@ def parseSpec (s : String) : Except String (Feature × Bool) :=
 
 end Feature
 
-/-- `Cond_specialize.value`: the value bound to a condition variable by `-D`. -/
+/-- `Cond_specialize.value`: the value bound to a condition variable by `-D`. A string value is
+the argument's bytes (an OCaml string; a command-line argument need not be UTF-8). -/
 inductive CondValue where
   | bool (b : Bool)
   | version (major minor patch : Nat)
-  | string (s : String)
+  | string (bytes : List UInt8)
   deriving DecidableEq, Repr, Inhabited
 
 /-- The language-affecting options of one `wax` invocation, in command-line order (later

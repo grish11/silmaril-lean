@@ -2,7 +2,7 @@ module
 
 public import Silmaril.X86.MemoryModel.SparcTsoFifoFootprint.Defs
 public import Silmaril.X86.MemoryModel.SparcTsoFifo.Thms
-import Silmaril.Proofs.X86.MemoryModel.SparcTsoFifoFootprint.Exec
+import Silmaril.Proofs.X86.MemoryModel.SparcTsoFifoFootprint.Par
 public import Silmaril.Semantics.SparcTso.Execution.Defs
 
 /-!
@@ -32,8 +32,21 @@ machine and the footprints of Kavanagh–Brookes (arXiv:1711.00931v4, §3.4). Pr
   explicit shared-read hypothesis `ReadsShared`. The FIFO discipline is derived
   (`Cmd.pt_bufSound`), not assumed. Checked instance: `x := 1` (`store_mem_exec`).
 
+* **Executions, top-level `∥`.** A two-thread machine run of an event order of
+  `P₁ ∥ P₂` (linear, nonempty components), with `P₁` on `t₁` and `P₂` on `t₂ ≠ t₁` and both
+  buffers empty at the start and at the end, is an execution of `P₁ ∥ P₂`
+  (`mem_exec_par_of_run`). Each thread's view is a footstep of its component under the
+  `Par` projection (`Slot.parLeftProj`/`parRightProj`): the other thread's global writes
+  are foreign writes on the shared memory, its other actions change nothing the thread
+  sees. Prop. 3.8 (`pomsetFp_par_par`) combines the two, and its side conditions are
+  proved, not assumed: `ζ` of the four states from the empty buffers, `σ₁ ⇑ σ₂` because
+  both requirements lie in the common initial state, `τ₁ ⇑ τ₂` because both effects lie in
+  the common final state. Checked instance: a read of `x = 0` between a buffered `x := 1`
+  and its flush (`Examples.par_mem_exec`).
+
 Assumptions and limits, stated in the hypotheses: one thread; empty buffers at both ends
-(as `Exec` requires); linear pomsets only (expressions with binary operators fork, so their
+(as `Exec` requires; for `∥`, the threads' buffers at fork and join); linear pomsets
+only, per component for `∥` (expressions with binary operators fork, so their
 pomsets are not chains); `ReadsShared` for reads that find nothing buffered. No converse
 from `Exec(P)` to machine runs is claimed: by `write_fpStep_not_threadStep` the compressed
 buffer state cannot justify one step by step.
@@ -43,7 +56,7 @@ public section
 
 namespace Silmaril.X86.MemoryModel.SparcTsoFifo
 
-open Silmaril.Semantics.SparcTso BState
+open Silmaril.Semantics Silmaril.Semantics.SparcTso BState
 open Silmaril.X86.MemoryModel.Tso (State Execution)
 
 universe u
@@ -121,5 +134,29 @@ theorem Examples.store_mem_exec :
       encodeOn Finset.univ (Function.update (fun _ => (0 : ℤ)) false 1) []) ∈
       Exec Examples.storePomset :=
   Proofs.X86.MemoryModel.SparcTsoFifoFootprint.store_mem_exec
+
+/-- **Two-thread runs are executions of `P₁ ∥ P₂`.** `τ` lists the events of `P₁ ∥ P₂`
+once and never before a predecessor; `P₁`, `P₂` are linear and nonempty; the machine runs
+`τ` with `P₁` on `t₁` and `P₂` on `t₂ ≠ t₁`, both buffers empty before and after. -/
+theorem mem_exec_par_of_run {Tid : Type u} {P₁ P₂ : TPomset Loc Val} [Nonempty P₁.E]
+    [Nonempty P₂.E] (h₁ : P₁.IsLinear) (h₂ : P₂.IsLinear) (τ : List (P₁.E ⊕ P₂.E))
+    (hnd : τ.Nodup) (hall : ∀ e, e ∈ τ)
+    (hpw : τ.Pairwise fun a b => ¬ (Pomset.par P₁ P₂).lt b a) {t₁ t₂ : Tid} (hne : t₁ ≠ t₂)
+    {s s' : State Tid Loc Val} (hs₁ : s.buffer t₁ = []) (hs₂ : s.buffer t₂ = [])
+    (hs₁' : s'.buffer t₁ = []) (hs₂' : s'.buffer t₂ = [])
+    (h : Execution TStep s (tagEvents t₁ t₂ τ) s') (D : Finset Loc)
+    (hD : ∀ e x, ((Pomset.par P₁ P₂).label e).loc = some x → x ∈ D) :
+    (encodeOn D s.memory [], encodeOn D s'.memory []) ∈ Exec (Pomset.par P₁ P₂) :=
+  Proofs.X86.MemoryModel.SparcTsoFifoFootprint.mem_exec_par_of_run h₁ h₂ τ hnd hall hpw hne
+    hs₁ hs₂ hs₁' hs₂' h D hD
+
+/-- `(x̄:=1 → x:=1) ∥ (x=0)`, run as `x̄:=1`, `x=0`, `x:=1` on two threads, executes from
+`x = 0` to `x = 1`: the read sees memory while the store is still buffered. -/
+theorem Examples.par_mem_exec :
+    (encodeOn Finset.univ (fun _ => 0) [],
+      encodeOn Finset.univ (Function.update (fun _ => (0 : ℕ)) false 1) []) ∈
+      Exec (Pomset.par (Pomset.ofList [.bufWrite false 1, .write false 1])
+        (Pomset.ofList [.read false 0])) :=
+  Proofs.X86.MemoryModel.SparcTsoFifoFootprint.ParExample.mem_exec
 
 end Silmaril.X86.MemoryModel.SparcTsoFifo

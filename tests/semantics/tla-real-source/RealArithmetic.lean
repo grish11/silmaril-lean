@@ -74,6 +74,11 @@ private def requireUses (registry : CheckedRegistry) (declaration : ModuleId →
   requireReference registry [.unit 34, .body, .operand 0] (naturals 4)
   requireReference registry [.unit 36, .body] (naturals 4)
   requireReference registry [.unit 39, .body] (naturals 4)
+  requireReference registry [.unit 40, .body, .operand 0] (naturals 11)
+  requireReference registry [.unit 40, .body, .operand 1] (naturals 11)
+  requireReference registry [.unit 41, .body, .operand 0] (naturals 11)
+  requireReference registry [.unit 44, .body, .operand 1] (naturals 11)
+  requireReference registry [.unit 47, .body] (naturals 11)
 
 /-- The attested members that the real profile routes to real operations. -/
 private def lifted : List (ModuleId × Nat × RealPrimitive) :=
@@ -81,7 +86,7 @@ private def lifted : List (ModuleId × Nat × RealPrimitive) :=
     (IntegerSource.naturalsId, 3, .mul), (IntegerSource.naturalsId, 5, .lt),
     (IntegerSource.naturalsId, 6, .gt), (IntegerSource.naturalsId, 7, .le),
     (IntegerSource.naturalsId, 8, .ge), (IntegerSource.naturalsId, 4, .pow),
-    (IntegerSource.integersId, 1, .neg)]
+    (IntegerSource.naturalsId, 11, .interval), (IntegerSource.integersId, 1, .neg)]
 
 -- Compare the complete resolved pinned modules with the signature projection,
 -- and check the interpretation table at every attested identity.
@@ -123,7 +128,7 @@ run_cmd Elab.Command.liftTermElabM do
   requireUses full unitId
   requireUses projected memberId
   let levels ← ofExcept ((Levels.check projected (RealSource.levels projected)).mapError reprStr)
-  for index in List.range 40 do
+  for index in List.range 49 do
     unless (levels.operatorAt (unitId root index)).map (·.result.floor) == some .constant do
       throwError "unexpected level for unit {index}"
   logInfo "Pinned declarations, real interpretation table, resolver uses and constant levels checked"
@@ -135,6 +140,7 @@ run_cmd Elab.Command.liftTermElabM do
 EXTENDS Naturals
 Sum == 1 + 2
 Power == 2 ^ 3
+Range == 1 .. 2
 ====
 "
   let foreignId : ModuleId := "foreign/Naturals"
@@ -159,7 +165,14 @@ Power == 2 ^ 3
     unless home == root && path == [.unit 1, .body] && rejected == pow do
       throwError "wrong missing-primitive diagnostic for ^"
   | result => throwError "expected an unadmitted foreign ^, got {reprStr (result.map (·.term))}"
-  logInfo "Foreign same-named + and ^ rejected by levels and at their exact call sites"
+  let range := memberId foreignId 11
+  requireReference registry [.unit 2, .body] range
+  match lowerDefinition registry RealSource.signature 32 (unitId root 2) with
+  | .error ⟨⟨home, path⟩, .missingPrimitive rejected⟩ =>
+    unless home == root && path == [.unit 2, .body] && rejected == range do
+      throwError "wrong missing-primitive diagnostic for .."
+  | result => throwError "expected an unadmitted foreign .., got {reprStr (result.map (·.term))}"
+  logInfo "Foreign same-named +, ^ and .. rejected by levels and at their exact call sites"
 
 -- The integer profile keeps rejecting real operands written as decimals.
 run_cmd Elab.Command.liftTermElabM do
@@ -169,10 +182,11 @@ EXTENDS Integers
 MixedSum == 0.5 + 1
 RealPower == 0.5 ^ 2
 IntegerReciprocal == 2 ^ (-1)
+FractionalInterval == 0.5 .. 2
 ====
 "
   let registry ← resolveGraph source [("Integers", IntegerSource.integersId)] IntegerSource.inputs
-  for index in [0, 1] do
+  for index in [0, 1, 3] do
     match IntegerSource.lowerState registry 32 (unitId root index) with
     | .error (.lowering ⟨⟨home, path⟩, .unsupported .literal⟩) =>
       unless home == root && path == [.unit index, .body, .operand 0] do
@@ -189,7 +203,7 @@ IntegerReciprocal == 2 ^ (-1)
       throwError "unexpected integer-profile identities"
     unless IntegerSource.operatorAt id == some .pow do throwError "integer ^ not routed to pow"
   | .error e => throwError "expected the integer profile to lower 2 ^ (-1): {reprStr e}"
-  logInfo "Integer profile rejects a decimal operand of + and ^ and lowers 2 ^ (-1) to its ^"
+  logInfo "Integer profile rejects a decimal operand of +, ^ and .. and lowers 2 ^ (-1) to its ^"
 
 -- Quote the actual lowered term for kernel-checked equations.
 private partial def quoteTerm (term : RealTerm) : TermElabM Lean.Expr := do
@@ -231,6 +245,8 @@ Sum == 0.5 + 0.5
 Less == 0.5 < 1
 a ^ b == 42
 Power == 0.5 ^ 2
+a .. b == 42
+Range == 0.5 .. 2
 ====
 "
 
@@ -275,11 +291,12 @@ macro "simpReal" : tactic =>
     external_real_apply _ (id := memberId IntegerSource.integersId 1) (op := .neg) rfl,
     external_integer_apply _ (id := memberId IntegerSource.integersId 0) (op := .integers) rfl,
     external_real_apply _ (id := memberId IntegerSource.naturalsId 4) (op := .pow) rfl,
-    external_integer_apply _ (id := memberId IntegerSource.naturalsId 11) (op := .interval) rfl,
+    external_real_apply _ (id := memberId IntegerSource.naturalsId 11) (op := .interval) rfl,
     div_apply, add_apply, sub_apply, mul_apply, neg_apply, le_apply, ge_apply, lt_apply,
-    gt_apply, pow_apply, Policy.integers_apply, Policy.interval_apply, integer_nat,
+    gt_apply, pow_apply, interval_apply, Policy.integers_apply, integer_nat,
+    Value.realInterval_real,
     Value.div_real, Value.realAdd_real, Value.realSub_real, Value.realMul_real,
-    Value.realNeg_real, Value.realLe_real, Value.realLt_real, Value.real_injective.eq_iff,
+    Value.realNeg_real, Value.extendedLe_real, Value.extendedLt_real, Value.real_injective.eq_iff,
     Nat.cast_ofNat])
 
 /-- Non-integral operands: `1.5 + 2.25 = 3.75`. -/
@@ -347,7 +364,8 @@ private theorem half_not_integral : ∀ n : ℤ, (n : ℝ) ≠ 5 / 10 := by
   omega
 
 /-- Wrong-kind operands reach the integer profile's fixed policy calls, with
-the original operands. -/
+the original operands. Neither operand of `{} \leq 0.5` is `Infinity`, so the
+extended order keeps the `.le` policy. -/
 theorem parsed_malformed :
     eval policy valuation (by_elab emitReal 15) =
         policy.numeric .add [Value.boolean true, Value.real (5 / 10)] ∧
@@ -359,8 +377,9 @@ theorem parsed_malformed :
   simpReal
   refine ⟨Value.realAdd_bad_left _ (Value.asReal_boolean _),
     Value.realNeg_bad _ (Value.asReal_set _),
-    Value.realLe_bad_left _ (Value.asReal_set _) (Value.real_ne_set _ _).symm,
-    Value.realLe_self _ _⟩
+    Value.extendedLe_bad _ (.inl (Value.asReal_set _)) (Value.real_ne_set _ _).symm
+      (fun h => absurd h (Value.set_ne_infinity _)) (fun h => absurd h (Value.real_ne_infinity _)),
+    Value.extendedLe_self _ _⟩
 
 private theorem real_int (n : ℤ) (r : ℝ) (h : (n : ℝ) = r) : Value.real.{0} r = Value.integer n := by
   rw [← h, Value.real_intCast]
@@ -370,18 +389,95 @@ private theorem realPow_real (p : Unspecified.{0}) (a b : ℝ) (n : ℕ) (hb : (
     (h : a ≠ 0 ∨ n ≠ 0) : Value.realPow p (Value.real a) (Value.real b) = Value.real (a ^ n) := by
   rw [real_int n b (by rw [← hb]; norm_cast), Value.realPow_real_natCast p a n h]
 
+/-- `a .. b` on real bounds is the integer interval `⌈a⌉ .. ⌊b⌋`. -/
+private theorem range_eq (a b : ℝ) (lo hi : ℤ) (hlo : ⌈a⌉ = lo) (hhi : ⌊b⌋ = hi) :
+    Value.set.{0} (SetData.realRange a b) = Value.set (SetData.intRange lo hi) := by
+  rw [SetData.realRange_eq_intRange, hlo, hhi]
+
+/-- `a .. b` is empty when `⌊b⌋ < ⌈a⌉`. -/
+private theorem range_empty (a b : ℝ) (lo hi : ℤ) (hlo : ⌈a⌉ = lo) (hhi : ⌊b⌋ = hi) (h : hi < lo) :
+    Value.set.{0} (SetData.realRange a b) = Value.set (SetData.enum []) :=
+  congrArg Value.set ((SetData.realRange_eq_empty_iff a b).mpr (hlo ▸ hhi ▸ h))
+
 /-- A non-integral base takes exact natural powers: `0.5 ^ 2` is `real (1/4)`.
-Intervals with a non-integral bound stay with the integer contract. -/
+`0.5 .. 2` is the set of integers `1 .. 2`. -/
 theorem parsed_power_and_interval :
     eval policy valuation (by_elab emitReal 19) = Value.real (1 / 4) ∧
-      eval policy valuation (by_elab emitReal 20) =
-        policy.numeric .interval [Value.real (5 / 10), Value.integer 2] := by
+      eval policy valuation (by_elab emitReal 20) = Value.set (SetData.intRange 1 2) := by
   simpReal
-  have h := Value.asInt_real_of_not_integral.{0} half_not_integral
   refine ⟨?_, ?_⟩
   · rw [realPow_real _ _ _ 2 (by norm_num) (by norm_num)]
     norm_num
-  · rw [real_int 2 2 (by norm_num), Value.interval, h]
+  · exact range_eq _ _ 1 2 (Int.ceil_eq_iff.mpr (by norm_num)) (Int.floor_eq_iff.mpr (by norm_num))
+
+/-- Real bounds: `0.5 .. 2.5 = 1 .. 2` (positive fractional bounds) and
+`-1.5 .. 0.5 = -1 .. 0` (a negative fractional bound). Both sides use the
+attested `..`. `1.0 .. 3.0 = 1 .. 3`: integral decimals are the tagged integers. -/
+theorem parsed_interval_bounds :
+    eval policy valuation (by_elab emitReal 40) = Value.boolean true ∧
+      eval policy valuation (by_elab emitReal 41) = Value.boolean true ∧
+      eval policy valuation (by_elab emitReal 46) = Value.boolean true := by
+  simpReal
+  refine ⟨?_, ?_, ?_⟩
+  · rw [range_eq _ _ 1 2 (Int.ceil_eq_iff.mpr (by norm_num)) (Int.floor_eq_iff.mpr (by norm_num)),
+      range_eq _ _ 1 2 (Int.ceil_eq_iff.mpr (by norm_num)) (Int.floor_eq_iff.mpr (by norm_num))]
+    exact ofProp_of rfl
+  · rw [range_eq _ _ (-1) 0 (Int.ceil_eq_iff.mpr (by norm_num)) (Int.floor_eq_iff.mpr (by norm_num)),
+      range_eq _ _ (-1) 0 (Int.ceil_eq_iff.mpr (by norm_num)) (Int.floor_eq_iff.mpr (by norm_num))]
+    exact ofProp_of rfl
+  · rw [range_eq _ _ 1 3 (Int.ceil_eq_iff.mpr (by norm_num)) (Int.floor_eq_iff.mpr (by norm_num)),
+      range_eq _ _ 1 3 (Int.ceil_eq_iff.mpr (by norm_num)) (Int.floor_eq_iff.mpr (by norm_num))]
+    exact ofProp_of rfl
+
+/-- Empty ranges: `0.25 .. 0.75 = {}` although `0.25 ≤ 0.75`, since no integer
+lies between the bounds, and `2 .. 1.5 = {}`. -/
+theorem parsed_interval_empty :
+    eval policy valuation (by_elab emitReal 42) = Value.boolean true ∧
+      eval policy valuation (by_elab emitReal 43) = Value.boolean true := by
+  simpReal
+  refine ⟨?_, ?_⟩
+  · rw [range_empty _ _ 1 0 (Int.ceil_eq_iff.mpr (by norm_num)) (Int.floor_eq_iff.mpr (by norm_num))
+      (by decide)]
+    exact ofProp_of rfl
+  · rw [range_empty _ _ 2 1 (Int.ceil_eq_iff.mpr (by norm_num)) (Int.floor_eq_iff.mpr (by norm_num))
+      (by decide)]
+    exact ofProp_of rfl
+
+/-- Membership: `1 \in 0.5 .. 1.5` holds, and `0.5 \in 0 .. 1.5` does not, since
+the range contains integers only. -/
+theorem parsed_interval_member :
+    eval policy valuation (by_elab emitReal 44) = Value.boolean true ∧
+      eval policy valuation (by_elab emitReal 45) = Value.boolean false := by
+  simpReal
+  refine ⟨?_, ?_⟩
+  · rw [real_int 1 _ (by norm_num), Value.mem_set, SetData.integer_mem_realRange]
+    exact ofProp_of (by norm_num)
+  · rw [Value.mem_set]
+    exact ofProp_of_not (SetData.real_not_mem_realRange half_not_integral _ _)
+
+/-- A bound that is not a real keeps the integer `..` policy on the original
+operands: `TRUE .. 2.5` and `0.5 .. {}`. -/
+theorem parsed_interval_policy :
+    eval policy valuation (by_elab emitReal 47) =
+        policy.numeric .interval [Value.boolean true, Value.real (25 / 10)] ∧
+      eval policy valuation (by_elab emitReal 48) =
+        policy.numeric .interval [Value.real (5 / 10), Value.set (SetData.enum [])] := by
+  simpReal
+  exact ⟨Value.realInterval_bad_left _ (Value.asReal_boolean _),
+    Value.realInterval_bad_right _ (Value.asReal_set _)⟩
+
+/-- The integer-only profile is unchanged at the attested `..`: `0.5 .. 2`
+keeps its fixed policy call there, while the real profile returns `1 .. 2`. -/
+theorem parsed_integer_profile_interval :
+    (IntegerSource.external policy (memberId IntegerSource.naturalsId 11) 2 (by decide)).apply
+        [Value.real (1 / 2), Value.integer 2] =
+      policy.numeric .interval [Value.real (1 / 2), Value.integer 2] ∧
+    (RealSource.external policy (memberId IntegerSource.naturalsId 11) 2 (by decide)).apply
+        [Value.real (1 / 2), Value.integer 2] = Value.set (SetData.intRange 1 2) := by
+  refine ⟨integer_external_interval_not_integral policy rfl _
+    (fun n h => half_not_integral n (by rw [h]; norm_num)) _, ?_⟩
+  rw [← Value.real_intCast 2, external_interval_real policy rfl _]
+  exact range_eq _ _ 1 2 (Int.ceil_eq_iff.mpr (by norm_num)) (Int.floor_eq_iff.mpr (by norm_num))
 
 /-- Exact results: `1.5 ^ 3 = 3.375`, `0.5 ^ 2.0 = 0.25` and
 `(-0.5) ^ 3 = -0.125`. A decimal exponent with zero fraction is the natural `2`. -/
@@ -495,12 +591,13 @@ theorem parsed_integer_profile_negative :
   rw [← Value.real_intCast 2, external_pow_nonzero policy rfl _ (by norm_num) (-1)]
   norm_num
 
-/-- Local `+`, `<` and `^` expand their own bodies, not the standard interpretation. -/
+/-- Local `+`, `<`, `^` and `..` expand their own bodies, not the standard interpretation. -/
 theorem parsed_lookalike :
     eval policy valuation (by_elab emitLookalike 2 0) = Value.integer 42 ∧
       eval policy valuation (by_elab emitLookalike 3 1) = Value.boolean false ∧
-      eval policy valuation (by_elab emitLookalike 5 4) = Value.integer 42 :=
-  ⟨rfl, rfl, rfl⟩
+      eval policy valuation (by_elab emitLookalike 5 4) = Value.integer 42 ∧
+      eval policy valuation (by_elab emitLookalike 7 6) = Value.integer 42 :=
+  ⟨rfl, rfl, rfl, rfl⟩
 
 open Lean in
 run_cmd do
@@ -513,7 +610,8 @@ run_cmd do
     ``Value.realLe_eq_le, ``Value.realLt_eq_lt, ``Value.realNeg_eq_intNeg,
     ``Value.realAdd_integer, ``Value.realSub_integer, ``Value.realMul_integer,
     ``Value.realNeg_integer, ``Value.realLe_integer, ``Value.realLt_integer,
-    ``Value.realLe_self, ``Value.realAdd_bad_left, ``Value.realAdd_bad_right,
+    ``Value.realLe_self, ``Value.extendedLe_real, ``Value.extendedLt_real,
+    ``Value.extendedLe_self, ``Value.extendedLe_bad, ``Value.realAdd_bad_left, ``Value.realAdd_bad_right,
     ``Value.realLe_bad_left, ``Value.realNeg_bad,
     ``parsed_sum, ``parsed_mixed_sum, ``parsed_integral_sum, ``parsed_difference,
     ``parsed_negation, ``parsed_product, ``parsed_mixed_product, ``parsed_integer_arithmetic,
@@ -534,7 +632,16 @@ run_cmd do
     ``parsed_order, ``parsed_sum_in_int, ``parsed_malformed, ``parsed_power_and_interval,
     ``parsed_power_exact, ``parsed_power_integral, ``parsed_power_zero, ``parsed_power_policy,
     ``parsed_power_negative, ``parsed_integer_profile_negative,
-    ``parsed_lookalike]
+    ``SetData.mem_realRange, ``SetData.integer_mem_realRange, ``SetData.real_not_mem_realRange,
+    ``SetData.realRange_eq_intRange, ``SetData.realRange_intCast, ``SetData.realRange_eq_empty_iff,
+    ``Value.realInterval_real, ``Value.realInterval_real_integer, ``Value.realInterval_integer_real,
+    ``Value.mem_realInterval_iff_realLe, ``Value.realInterval_eq_interval,
+    ``Value.realInterval_integer, ``Value.realInterval_not_integral_left,
+    ``Value.realInterval_not_integral_right, ``Value.realInterval_bad_left,
+    ``Value.realInterval_bad_right, ``RealSource.external_interval_real,
+    ``RealSource.integer_external_interval_not_integral, ``parsed_interval_bounds,
+    ``parsed_interval_empty, ``parsed_interval_member, ``parsed_interval_policy,
+    ``parsed_integer_profile_interval, ``parsed_lookalike]
   for name in declarations do
     let axioms ← collectAxioms name
     unless axioms.all (· ∈ [``propext, ``Classical.choice, ``Quot.sound]) do

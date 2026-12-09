@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.SparcTso.Footprint.Defs
+public import Mathlib.SetTheory.Cardinal.Finite
 
 /-!
 # SPARC TSO: footprints of pomsets
@@ -217,6 +218,54 @@ def Slot.parRightProj {P₁ P₂ : Pomset.{u} (Act Loc Val)} (x : Slot (Pomset.p
     | .write y v => some (.inr (y, v))
     | _ => none
   | .inr w => some (.inr w)
+
+/-! ## `n`-ary decompositions (Props. 3.6 and 3.8) -/
+
+/-- `⟦P↾T₁⟧_{Λ₁} ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦P↾Tₙ⟧_{Λₙ} ◁ ⟦Eₙ⟧*` for blocks `(Tᵢ, Λᵢ, Eᵢ)`. -/
+def blockFp (P : Pomset.{u} (Act Loc Val)) :
+    List ((P.E → Prop) × List (Slot P) × List (Loc × Val)) → Set (Footstep Loc Val)
+  | [] => unitFp
+  | (T, Λ, E) :: rest => seqFp (seqFp {t | FPR P T Λ t} (envFp E)) (blockFp P rest)
+
+/-- The environment `Λ₁;E₁;⋯;Λₙ;Eₙ` of blocks `(Tᵢ, Λᵢ, Eᵢ)`. -/
+def blockEnv {P : Pomset.{u} (Act Loc Val)} :
+    List ((P.E → Prop) × List (Slot P) × List (Loc × Val)) → List (Slot P)
+  | [] => []
+  | (_, Λ, E) :: rest => Λ ++ (E.map .inr ++ blockEnv rest)
+
+/-- `⟦P↾T₁⟧_{Λ↾T₁} ∥ ⋯ ∥ ⟦P↾Tₙ⟧_{Λ↾Tₙ}` (Prop. 3.8's operator, right-nested). -/
+def parBlocks (P : Pomset.{u} (Act Loc Val)) (Λ : List (Slot P)) :
+    List (P.E → Prop) → Set (Footstep Loc Val)
+  | [] => unitFp
+  | [T] => {t | FPR P T (Λ.filterMap (Slot.relProj T)) t}
+  | T :: T' :: rest =>
+    parFp {t | FPR P T (Λ.filterMap (Slot.relProj T)) t} (parBlocks P Λ (T' :: rest))
+
+/-! ## Write counts (Prop. 3.11) -/
+
+/-- The number `b_x` of buffer writes `x̄ := _` in `P`. -/
+noncomputable def bufWriteCount (P : Pomset.{u} (Act Loc Val)) (x : Loc) : ℕ :=
+  Nat.card {a : P.E // ∃ v, P.label a = .bufWrite x v}
+
+/-- The number `g_x` of global writes `x := _` in `P`. -/
+noncomputable def writeCount (P : Pomset.{u} (Act Loc Val)) (x : Loc) : ℕ :=
+  Nat.card {a : P.E // ∃ v, P.label a = .write x v}
+
+/-- The value of a buffer write `x̄ := v`, if the action is one. -/
+def Act.bufWriteVal (x : Loc) : Act Loc Val → Option Val
+  | .bufWrite y v => if y = x then some v else none
+  | _ => none
+
+/-- The value of a buffer write to `x` at a position, if any. -/
+def Slot.bufWriteVal {P : Pomset.{u} (Act Loc Val)} (x : Loc) :
+    Slot P → Option Val
+  | .inl e => (P.label e).bufWriteVal x
+  | .inr _ => none
+
+/-- The value of the last buffer write `x̄ := v` in `Λ`, if any. -/
+def lastBufWrite {P : Pomset.{u} (Act Loc Val)} (Λ : List (Slot P))
+    (x : Loc) : Option Val :=
+  (Λ.filterMap (Slot.bufWriteVal x)).getLast?
 
 /-! ## Linear pomsets (Cor. 3.7) -/
 

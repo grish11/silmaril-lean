@@ -82,7 +82,7 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 4a | `;` versus concatenation; `;` assoc/unit/congruence for finite and infinite operands | 3 | `seqOfFinite`, `seqOfInfinite`, `seqAssoc`, `seqEmpty`, `emptySeq`, `seqCongr` | done |
 | 5 | Finite height preserved by compositions | 2, 3 | `FiniteHeight.of_iso/par/concat/seq/induced/omegaSeq` | done |
 | 5a | ω-fold sequential composition (for `I^ω`), its one-step unfolding and congruence | 3 | `omegaConcat`, `omegaSeq`, `omegaSeqUnfold`, `omegaSeqCongr` | done |
-| 6 | Lists as linear pomsets; linearisations `Lin(P)` and their laws | 1 | `ofList`, `isLinear_ofList`, `IsLinearization`, `IsLinearization.{finite,of_iso,exists_label,eq_of_ofList,eq_of_single,split_concat,split_seq,split_par,of_list,concat_append,seq_append}`, `not_isLinearization_of_infinite` | done |
+| 6 | Lists as linear pomsets; linearisations `Lin(P)` and their laws | 1 | `ofList`, `isLinear_ofList`, `IsLinearization`, `IsLinearization.{finite,of_iso,exists_label,eq_of_ofList,eq_of_single,split_concat,split_seq,split_par,par_of_split,of_list,concat_append,seq_append}`, `not_isLinearization_of_infinite`, `isLinearization_par_iff` | done |
 | 7 | Actions `A_w`, `A_r`, `δ`, `A_b`; Def. 2.2 program order | 2 | `SparcTso.Act`, `Act.IsPo`, `ProgramOrder` | done |
 | 8 | Def. 2.3 TSO-consistency, axioms O, Va, Vb, Vc, L, S, F, J | 2, 7 | `AxO` … `AxJ`, `TsoConsistent`, `TsoConsistentSome` | done |
 | 9 | §2.2 example `(x:=2→x=2) ∥ (x:=3→x=3)` | 8 | `Example22.tso`, `tso_not_extends`, `lin_extends`, `lin_not_tso` | done |
@@ -100,7 +100,7 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 16b | §3.3.1 `while b do c ≡ if b then (c; while b do c) else skip`: holds up to `δ`-identification, fails up to isomorphism alone | 14, 15, 5a | `CmdEquivSkip.while_unfold`, `Cmd.pt_while_kequiv`, `not_cmdEquiv_while_false`, `Pomset.omegaSeqUnfold` | done |
 | 17 | §3.4 buffered states `Σ`, `≈`, footprints of actions, `◁`, `⟦Λ⟧*`, `ζ`, Prop. 3.8 `∥`, Prop. 3.9 ([footprint page](sparc-tso-footprints.md)) | 7 | `BState`, `BEntry`, `Act.footprint`, `seqFp`, `envFp`, `BState.Zeta`, `parFp`, `seqFp_assoc`, `mem_envFp_iff` | done |
 | 18 | Def. 3.4 footprint `⟦P⟧_Λ` (Act/Seq/Par), `Γ(P)` ([footprint page](sparc-tso-footprints.md)) | 6, 17 | `Gamma`, `FP`, `pomsetFp`, `pomsetFp_single` | done |
-| 19 | Props. 3.5, 3.6, 3.10, 3.11, 3.15, Cors. 3.7, 3.12, 3.14, 3.16, Lemma 3.13 (SP shape, decomposition, characteristic, differential, read-off values) ([footprint page](sparc-tso-footprints.md)) | 18 | `SP.of_pomsetFp_nonempty` (Prop. 3.5), `FP.iso_iff`, `pomsetFp_env`, `pomsetFp_cut`, `pomsetFp_concat_env` (Prop. 3.6), `pomsetFp_lin` (Cor. 3.7), `pomsetFp_par_par` (Prop. 3.8), `FP.final_glob` (Cor. 3.16) | partial (Props. 3.5, 3.6, 3.8, Cors. 3.7, 3.16 done; characteristic/differential open) |
+| 19 | Props. 3.5, 3.6, 3.10, 3.11, 3.15, Cors. 3.7, 3.12, 3.14, 3.16, Lemma 3.13 (SP shape, decomposition, characteristic, differential, read-off values) ([footprint page](sparc-tso-footprints.md)) | 18 | `SP.of_pomsetFp_nonempty` (Prop. 3.5), `FP.iso_iff`, `pomsetFp_env`, `pomsetFp_cut`, `pomsetFp_concat_env` (Prop. 3.6), `pomsetFp_lin` (Cor. 3.7), `pomsetFp_par_par`, `pomsetFp_parBlocks` (Prop. 3.8), `pomsetFp_blocks` (Prop. 3.6, `n`-ary), `FP.buf_count` (Prop. 3.11), `FP.final_glob` (Cor. 3.16) | partial (Props. 3.5, 3.6, 3.8, 3.11, Cors. 3.7, 3.16 done; characteristic, Cor. 3.12, Lemma 3.13, Cor. 3.14, Prop. 3.15 open) |
 | 20 | TSO executions `Exec(P)`, `Exec(p)`; IRIW, Dekker, Peterson ([execution page](sparc-tso-executions.md)) | 15, 18 | `zeroFp`, `Lin`, `Exec`, `Cmd.exec`, `Exec.buf_eq_zero`, `ExecutionExamples.dekker_exec` | done (defs, Dekker pomset); IRIW, Peterson blocked on row 19 |
 | 21 | §3.5 fences as a command | 15 | `FCmd`, `FCmd.ofCmd`, `FCmd.pb/pt/ptso`, `FCmd.ofCmd_pt`, `FCmd.pt_fence`, `FCmd.pt_seq_fence_buf`, `FCmd.assign_skip_buffered` | done |
 | 22 | §3.6 phased executions `P_E(σ)` (literal coinductive and sequence readings) over an abstract finite `Exec`; termination axiom; `π₂`; correction: the literal reading admits `ω·2` pomsets without finite height | 3, 5a | `TerminationAxiom`, `Phased.PhasedFrom`, `Phased.PhasedSeq`, `Phased.proj`, `Pomset.flatten`, `Pomset.ofStream`, `phasedFrom_of_phasedSeq`, `phasedFrom_omegaTwo`, `not_finiteHeight_omegaTwo` | done |
@@ -111,10 +111,10 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 23a | Lemma 4.1 **as printed** (every `P ∈ P_TSO(p)`, finite or infinite, has `ω`) | 15, 5a | Refuted: `Lemma41.exists_ptso_not_wellBalanced` (`x := v; while true do skip` has an infinite, non-well-balanced `P_TSO` pomset) | **false** |
 | 23b | Lemma 4.1 **corrected**: every *finite* `P ∈ P_TSO(p)` has `ω` (order isomorphism `A_b → A_w`, labels `x̄:=v ↦ x:=v`, `b < ω(b)`); with buffers, every finite `P_T_L` pomset ending with `L'` has a FIFO `BufPairing` | 15 | `Balancing`, `WellBalanced`, `BufPairing`, `Lemma41.wellBalanced_of_finite`, `Lemma41.finite_ptso`, `VExp/BExp/Cmd.bufPairing_of_finite`, `BufPairing.balancing`, `Balancing.toBufPairing`, `Balancing.equiv/label_equiv/lt_equiv/lt_equiv_iff`, `WellBalanced.of_iso` | done |
 | 23c | Uniqueness of `ω` for finite `P ∈ P_TSO(p)` (stated in the remark after Lemma 4.1) | 23b | `Lemma41.balancing_unique`; in v4's own words (any bijection `A_b → A_w` that is an order isomorphism, sends `x̄:=v` to `x:=v` and satisfies `b < ω(b)`): `IsOmegaV4`, `isOmegaV4_iff`, `Lemma41.exists_isOmegaV4`, `Lemma41.isOmegaV4_unique` | done |
-| 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` ([soundness page](sparc-tso-soundness.md)) | 8, 19, 23, 23a | `Balancing.candOrder`, `candOrder_axO/L/S/F/J/V`, `TsoConsistent.iso`; conditional `soundness_of`, `soundness_ppo_of` | partial: candidate order, axioms O/L/S done, F/J/V from stated hypotheses; Vc step proved (`Task.readInitial_holds`); Lemmas 4.2, 4.3 and the flushing properties of `ω` open, so Thm 4.4 is not done |
+| 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` ([soundness page](sparc-tso-soundness.md)) | 8, 19, 23, 23a | `Balancing.candOrder`, `candOrder_axO/L/S/F/J/V`, `TsoConsistent.iso`, `Task.readInitial_holds`, `Task.ptsoFlushed_holds`, `Task.lemma42_holds`, `Task.lemma43_holds` (Lemma 4.3 with `ω.JoinFlushed`), `soundness`, `soundness_ppo` | done (for finite `P' ∈ P_TSO(p)`; readings on the soundness page) |
 | 25 | `s(P,L)` (§4.2): printed generators, corrected generators, `U(s(P,L)) ≅ P`; printed form refuted by two checked witnesses | 8, 11, 23 | `Schedule.GenLit`, `Schedule.Gen`, `Schedule.SkipOp`, `Schedule.ident`, `Schedule.sched`, `Schedule.schedLt_irrefl`, `Schedule.schedLt_inl_iff`, `Schedule.unbuffer_sched`, `Schedule.LiteralSkip.literal_fails`, `Schedule.LiteralStore.literal_fails` | done (corrected) |
 | 25a | Lemma 4.5, corrected (rule 5 restricted, `SkipOp`, finite `P`, total `L`), with event identity | 25 | `Schedule.lemma_4_5`, `Schedule.lemma_4_5_lin` | done |
-| 25b | Lemma 4.6 `s(P,L) ∈ P_TSO(p)`: sequencing invariant at a sequential cut done; per-clause membership open | 13, 15, 25 | `Schedule.Early`, `Schedule.First`, `Schedule.first_lt`, `Schedule.sched_iso_concat`; statement `Schedule.Task.lemma46` | partial |
+| 25b | Lemma 4.6 `s(P,L) ∈ P_TSO(p)`: sequencing invariant, guards of `P_PO` and of `;`-cuts (generic cuts refuted), `ω` for `s(P,L)`, `;` clause as buffer-indexed membership done; windows and other clauses open | 13, 15, 23b, 25 | `Schedule.first_lt`, `sched_iso_concat`, `Cmd.ppo_guarded`, `seq_cutGuarded`, `LiteralSkip.not_cutGuarded`, `schedLt_inr_iff`, `schedBalancing`, `schedBufPairing`, `PtIn`, `ptIn_seq`, `sched_ptIn_seq`; statement `Task.lemma46` | partial |
 | 25c | Lemma 4.7 and Theorem 4.8 completeness of `T` (corrected: `SkipOp` orders), via the observable order shared with soundness | 18, 19, 24, 25b | `Schedule.Observed`; statements `Schedule.Task.lemma47` (`L₀ = []`), `Schedule.Task.completeSkipOp` | open |
 | 25d | Printed Theorem 4.8 refuted (checked, under the paper's well-balancedness assumption and the `ω` identification) | 24, 25 | `Schedule.skipOp_candOrder`, `Schedule.LiteralSkip.literal_thm48_fails` | done |
 | 25e | `SkipOp` preserved by extension, restriction and isomorphism; `δ`-normalisation of total TSO-consistent orders; completeness up to `δ` from 25c | 11, 25 | `Schedule.skipOp_mono`, `skipOp_induced`, `skipOp_iso`, `exists_skipOp`, `complete_mod_skip_of` | done (conditional on 25c for completeness) |
@@ -286,27 +286,53 @@ Import `Silmaril.Semantics.SparcTso.Schedule.Thms`.
   soundness's `Balancing.candOrder`, `Gamma.pos` and `isoOrder`, and the execution
   API's `Lin` and `zeroFp`, so both directions state `T(P)` with the same event
   identity.
-* **Sequencing invariant** (towards Lemma 4.6). Take a sequential cut `D` of `P`, where
-  every write outside `D` has a non-write predecessor outside `D`. This is expected
-  for `P_PO` pomsets, where that predecessor is the assigned expression, but it is not
-  yet checked. A write `w ∈ D` is early when `L` puts
-  it before every non-write outside `D`. Then `(0,p)` for `p ∈ D` and `(1,w)` for
-  early `w` lie below everything else (`first_lt`), and
-  `s(P,L) ≅ s(P,L)↾First ; s(P,L)↾¬First` (`sched_iso_concat`). The second part is the
-  buffer-indexed schedule of `P↾¬D`: it starts with the late writes of `D` buffered
+* **Sequencing invariant** (towards Lemma 4.6). Take a sequential cut `D` of `P` that
+  is guarded (`CutGuarded`): every write outside `D` has a non-write predecessor
+  outside `D`. A write `w ∈ D` is early when `L` puts it before every non-write
+  outside `D`. Then `(0,p)` for `p ∈ D` and `(1,w)` for early `w` lie below everything
+  else (`first_lt`), and `s(P,L) ≅ s(P,L)↾First ; s(P,L)↾¬First`
+  (`sched_iso_concat`). The second part starts with the late writes of `D` buffered
   and flushes them. The proof uses axioms S and J and the totality of `L`. A late
   write is comparable with all of `D`, by axiom J.
+* **Guards.**
+  * Every write of a `P_PO(c)` pomset has a non-write predecessor, from the expression
+    it assigns (`Cmd.ppo_guarded`). Expression pomsets are non-empty and write-free.
+  * The cut of `P₁;P₂` (`leftCut`) is sequential (`seq_leftCut`) and guarded when
+    `P₂` is (`seq_cutGuarded`).
+  * An arbitrary sequential cut of a `P_PO` pomset need not be guarded. The cut `{δ}`
+    of `δ → x := v ∈ P_PO(x := v)` is a checked counterexample
+    (`LiteralSkip.not_cutGuarded`). So the condition is stated for the cuts of the
+    `;` clause, not for semantic cuts.
+* **`ω` for `s(P,L)`.**
+  * `schedLt_inr_iff`: `(1,w) < (1,w') ↔ w <_P w'`. A path back from `(1,w)` must use
+    rule (iv) at some `(0,q)` above `w`. Axiom J rules out a flush incomparable with
+    `w`, and irreflexivity rules out one below it.
+  * `schedBalancing`: `(0,w) ↦ (1,w)` is an `ω`. `schedBufPairing` is the closed
+    pairing it gives in the merged `BufPairing` API (`Balancing.toBufPairing`).
+* **The `;` clause of Lemma 4.6, as membership.** `PtIn c β β' Q` says that `Q` is, up
+  to `Iso`, a pomset of `P_T_β(c)` ending in `β'`.
+  * `ptIn_seq`: finite `Q₁ ∈ P_T_β(c₁)` ending in `β₁`, and `Q₂ ∈ P_T_{β₁}(c₂)` ending
+    in `β₂`, give `Q₁·Q₂ ∈ P_T_β(c₁;c₂)` ending in `β₂`. This is the `P_B` clause of `;`
+    with empty flushes around it.
+  * `sched_ptIn_seq`: for `P = P₁;P₂` with `P₂ ∈ P_PO(c₂)`, membership of the two parts
+    of `s(P,L)` at `leftCut` gives `s(P,L) ∈ P_T_β(c₁;c₂)` ending in `β₂`.
 * **Open, with the missing lemmas.**
-  * Lemma 4.6 (`Task.lemma46`): by induction on `c`, show that each part of the cut
-    is a `P_T_β(c)` pomset. Here `β` is the late writes of earlier phrases in `L`
-    order (they are totally ordered by `P`, so FIFO order agrees with axiom S).
-    Missing: membership for the base clauses (flush points of `split`), `∥` (all
-    writes inside are early at the join, axiom J), and `if`/finite `while`, by
-    repeated cuts.
-  * For Theorem 4.8 from Lemmas 4.5–4.7: an `ω` for `s(P,L)`, `(0,w) ↦ (1,w)`. This
-    needs `(1,w) < (1,w') ↔ w <_P w'` (`schedLt_inr_iff`, missing). Also missing are
-    the transport of the Lemma 4.5 linearisation along `P' ≅ s(P,L)`, and the
-    computation of its `candOrder` as `T` from `lemma_4_5`.
+  * Lemma 4.6 (`Task.lemma46`) by induction on `c` needs an induction hypothesis about
+    windows of the global `s(P,L)`, not about `s(P₁,L↾P₁)`. The parts at a cut are
+    induced sub-pomsets of the whole schedule, and the second part also carries the
+    flushes of the late writes of the first. Missing:
+    * a window form of `first_lt`, so that a part can be cut again;
+    * the buffer handed over at a cut (the late writes in `L` order), and the fact
+      that it is the final buffer of the first part;
+    * membership of the base clauses (`skip`, `x := e`, whose flushes fall at the
+      `split` points around the phrase);
+    * `∥`: every write inside is early at the join, by axiom J, so the buffer is
+      empty at the join, as the fork/join clause requires;
+    * `if` and finite `while`, by repeated `;`-cuts.
+  * For Theorem 4.8 from Lemmas 4.5–4.7, `ω` for `s(P,L)` is now done. Missing: the
+    transport of the Lemma 4.5 linearisation along `P' ≅ s(P,L)`, and the
+    computation of its `candOrder` as `T` from `lemma_4_5`. `Lemma41.balancing_unique`
+    then identifies `schedBalancing` with the unique `ω` of `P'`.
   * Lemma 4.7 (`Task.lemma47`, `L₀ = []`; the paper's induction needs general `L₀`):
     the read-off facts of Props. 3.10–3.16 (row 19, owned by the footprint task),
     reusing `FP`, `zeroFp` and `FP.final_glob`.
@@ -381,7 +407,9 @@ open.
     `exists_exec_of_pt_iff` shows that condition is the only obstruction.
   * Fork and join. Every linearisation of a pomset of `P_T_L(c₁ ∥ c₂)` is the flush
     of `L` followed by an interleaving of linearisations of the two sides
-    (`par_pt_lin`, from the general `IsLinearization.split_par`). With the parent on
+    (`par_pt_lin`, from the general `IsLinearization.split_par`), and every such
+    interleaving arises (`par_pt_of_interleave`, from `IsLinearization.par_of_split`;
+    together `isLinearization_par_iff`). With the parent on
     thread `t` and the sides on fresh threads `t₁ ≠ t₂` with empty buffers, it runs
     under `ReadsShared` and all buffers end empty (`exec_par_pt`). The thread
     identities are the bridge's choice, since `P_B(c₁ ∥ c₂)` is the untagged
@@ -398,10 +426,11 @@ open.
     From empty buffers these `TStep` runs are exactly `SC.Step` executions and end
     with empty buffers (`exec_flatMap_flushImm_iff`). Deleting buffer writes leaves
     the program-order labels `eventAct` (`eraseBuf_flatMap_flushImm`).
-  * Immediate-flush `P_TSO` construction ([`SparcTsoSC.Ptso`][sc-ptso]). For a
-    command without `while`, every SC linearisation `es` of `P_PO(c)` gives some
-    `P ∈ P_TSO(c)` linearised by `immActs es`: each store becomes `x̄ := v`
-    immediately followed by `x := v` (`exists_ptso_lin`). `scRun_ptso` adds the
+  * Immediate-flush `P_TSO` construction ([`SparcTsoSC.Ptso`][sc-ptso]). For every
+    command (including `∥` and finite `while` unrollings), every SC linearisation `es`
+    of `P_PO(c)` gives some `P ∈ P_TSO(c)` linearised by `immActs es`: each store
+    becomes `x̄ := v` immediately followed by `x := v` (`exists_ptso_lin`). `I^ω`
+    has no SC linearisation, since SC linearisations are finite. `scRun_ptso` adds the
     erasure to `es.map eventAct` and the FIFO machine run. Membership in the §3.4
     `Exec` is not claimed, and that step must restrict the total heap to a finite
     domain.
@@ -410,8 +439,10 @@ open.
     `h →es→ h'` read off `P_PO(c)` gives `(encodeOn D h [], encodeOn D h' []) ∈
     c.exec` for every finite `D` containing its locations (`scRun_mem_exec`). It
     composes the immediate-flush witness, the FIFO bridge and
-    `mem_exec_of_ptso`. Parallel commands, non-chain pomsets and the converse are
-    open.
+    `mem_exec_of_ptso`. Top-level `c₁ ∥ c₂` with `SeqChain` components
+    ([`SparcTsoSC.ExecPar`][sc-exec-par], `scRun_par_mem_exec`) feeds a two-thread
+    immediately flushed run to `mem_exec_par_of_run` unchanged. Nested `∥`, non-chain
+    pomsets and the converse are open.
   * Scope. These results are operational soundness of the denotation: every
     linearisation of a `P_T` pomset is a run of the machine, subject to
     `ReadsShared`. The command-level converse is not claimed: that every machine
@@ -431,9 +462,17 @@ open.
     locations. A single-thread machine run from and to an empty buffer of a chain
     pomset's events is in `Exec(P)` (`mem_exec_of_threadRun`, via `Exec.of_chain`), and
     linear `P_TSO` pomsets of commands without `∥` execute under `ReadsShared`
-    (`mem_exec_of_ptso`; checked for `x := 1`, `store_mem_exec`). Open: non-linear
-    pomsets (expression fork/join, `∥`), and any converse from `Exec(P)` to machine
-    runs, which the compressed buffer state cannot justify stepwise.
+    (`mem_exec_of_ptso`; checked for `x := 1`, `store_mem_exec`).
+  * Executions, top-level `∥`. A two-thread machine run of an event order of
+    `P₁ ∥ P₂` (linear, nonempty components; buffers empty at fork and join) is in
+    `Exec(P₁ ∥ P₂)` (`mem_exec_par_of_run`). Each thread's view is a footstep under
+    the `Par` projection, with the other thread's global writes as foreign writes,
+    combined by Prop. 3.8 (`pomsetFp_par_par`). The `ζ` and consistency side
+    conditions are proved from shared memory and the empty buffers. Checked: a read
+    of `x = 0` between a buffered `x := 1` and its flush (`Examples.par_mem_exec`).
+    Open: non-linear components (expression fork/join), nested `∥`, the denotation
+    level (`(c₁ ∥ c₂).ptso` via `Exec.iso`), and any converse from `Exec(P)` to
+    machine runs, which the compressed buffer state cannot justify stepwise.
   * Not covered: fences (`FCmd` of §3.5 is not bridged), locked RMW and byte-granular `XState`,
     and infinite executions.
 * **Axiomatic x86-TSO.** `Silmaril.X86.MemoryModel.Axiomatic` uses `rf`/`co`
@@ -452,6 +491,7 @@ open.
 [sc-fifo]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Fifo/Thms.lean
 [sc-ptso]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Ptso/Thms.lean
 [sc-exec]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Exec/Thms.lean
+[sc-exec-par]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/ExecPar/Thms.lean
 [fifo-defs]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Defs.lean
 [fifo-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Thms.lean
 [fifo-fp-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifoFootprint/Thms.lean

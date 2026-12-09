@@ -26,13 +26,10 @@ class form.
   ranges over every order would therefore be validity. A genuine refinement
   class must fix or constrain the order.
 
-Not covered here: soundness of syntactic LetIter refinement
-(`LetIter.LocallyNameless.Refinement`) for these hom orders. Composition
-monotonicity is not enough. A proof would also need monotone whiskering in `C`
-(as in `Refinement.Models.OrderedPremonoidal`, for `extend`), monotone
-`caseWithContext` and monotone `contextualLoop` in its body. No lemma on main
-gives monotone iteration for `Iteration C`, and no theorem derives LetIter
-refinement soundness in ordered strong Elgot Freyd models.
+Composition monotonicity alone does not give soundness of syntactic LetIter
+refinement (`LetIter.LocallyNameless.Refinement`). That also needs monotone
+whiskering, copairing and iteration, the `Ordered.Laws` of
+`LetIter.Semantics.Categorical.Ordered`; see `denoteRegion_le_of_refinement`.
 -/
 
 public section

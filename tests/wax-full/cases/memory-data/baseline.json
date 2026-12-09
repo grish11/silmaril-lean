@@ -20,6 +20,23 @@
   "diagnostic": "internal error: File \"src/lib-conversion/to_wasm.ml\", line 223, characters 6-12: Assertion failed",
   "exit": 125
  },
+ "data_active_nondefault_mem64.wax": {
+  "core_bytes": 84,
+  "core_sha256": "babe0d70fee640da530d0a5e674e35e4d98379deaec5245c8cca8cc581aaf234",
+  "custom": [
+   [
+    "name",
+    "b848195f0919815eb9bf3691b7362f29409f1871b92a92d72dd2ff2b74e98281"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
  "data_active_passive.wax": {
   "core_bytes": 118,
   "core_sha256": "e37c7b9a9837cc750bc476a815fa40954c2da789de01ccb15699a83303126584",
@@ -27,6 +44,23 @@
    [
     "name",
     "66d10973bb1075add253f1fb9dcf12f9a45d8123e784a48807309a9966b608f9"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
+ "data_offset_const_exprs.wax": {
+  "core_bytes": 131,
+  "core_sha256": "08e333939e2bb7d1ec6013d3f7d162d840b95d28c2d537ca157d921a5edcdc42",
+  "custom": [
+   [
+    "name",
+    "f45ff6f05d12b640eee6b9d60599177ead7621de025db57552bc1304a9f9763d"
    ]
   ],
   "exit": 0,
@@ -78,6 +112,23 @@
    [
     "name",
     "7806c7158c57004b06829761a9dde0d92c10ccfe5e28af06c8f2fbe5b54a1ceb"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
+ "lane_fixture.wax": {
+  "core_bytes": 797,
+  "core_sha256": "5ac6e54eb27a19d0e45ffbd0970bdc3770e0383abd8e1ee3e48dd9a6adf7fa9e",
+  "custom": [
+   [
+    "name",
+    "d8cb2be1c5ff1470d1469d3324bb7b15f5fad410094b45c17b15f0928b169989"
    ]
   ],
   "exit": 0,
@@ -215,6 +266,18 @@
   "diagnostic": "The memory 'nomem' is not bound.",
   "exit": 128
  },
+ "reject_data_offset_i32_on_i64.wax": {
+  "diagnostic": "This expression has type 'i32' but is expected to have type 'i64'.",
+  "exit": 128
+ },
+ "reject_data_offset_i64_on_i32.wax": {
+  "diagnostic": "This expression has type 'i64' but is expected to have type 'i32'.",
+  "exit": 128
+ },
+ "reject_hint_on_load.wax": {
+  "diagnostic": "An instruction-frequency hint may only prefix a call or a control instruction.",
+  "exit": 128
+ },
  "reject_limits_order.wax": {
   "diagnostic": "The memory maximum size should be larger than the minimal size.",
   "exit": 128
@@ -237,6 +300,18 @@
  },
  "reject_run_out_of_range.wax": {
   "diagnostic": "This value is out of range for the data run's element type 'i8'.",
+  "exit": 128
+ },
+ "reject_segment_attr_export.wax": {
+  "diagnostic": "The export annotation is not allowed here.",
+  "exit": 128
+ },
+ "reject_segment_attr_unknown_guard.wax": {
+  "diagnostic": "Unknown annotation 'foo'.",
+  "exit": 128
+ },
+ "reject_segment_attr_value.wax": {
+  "diagnostic": "The priority annotation expects an integer in the u32 range.",
   "exit": 128
  },
  "reject_store_wrong_type.wax": {

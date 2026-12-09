@@ -4,6 +4,8 @@ import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
 import Silmaril.Wasm.Wax.Full.Compile.Lower.Calls.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Calls.Defs
+import Silmaril.Wasm.Wax.Full.Compile.Text.Resolve.Module.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Text.Resolve.Module.Defs
 
 /-! # Tests of the calls lane, end to end
 
@@ -79,14 +81,20 @@ def fnType (params : List ValType) (results : List ValType) : SubType :=
   { typ := .func ⟨params.map fun p => ⟨(none, p), l⟩, results⟩, supertype := none, final := true,
     descriptor := none, describes := none }
 
+/-- `{ x: i32 }`. -/
+def structX : SubType :=
+  { typ := .struct [⟨(id "x", { mutable := false, typ := .value .i32 }), l⟩], supertype := none,
+    final := true, descriptor := none, describes := none }
+
 def moduleEnv : ModuleEnv where
   types := [("ft", fnType [.i32] [.i32]), ("ft2", fnType [.i32] [.i32]),
     ("<func:id>", fnType [.i32] [.i32]), ("<func:id2>", fnType [.i32] [.i32]),
     ("k", { typ := .cont (id "ft"), supertype := none, final := true, descriptor := none,
-            describes := none })]
+            describes := none }),
+    ("q", structX), ("q2", structX)]
   functions := [("id", ftSig), ("id2", ftSig), ("named", ftSig),
     ("multi", ⟨[.i32, .i64], [.i32, .i64]⟩), ("none", ⟨[], []⟩), ("w", ⟨[], [.i64]⟩), ("apply", ⟨[ref "ft", .i32], [.i32]⟩),
-    ("apply2", ⟨[.ref ⟨true, .type_ (id "ft")⟩, .i32], [.i32]⟩)]
+    ("apply2", ⟨[.ref ⟨true, .type_ (id "ft")⟩, .i32], [.i32]⟩), ("fq", ⟨[ref "q2"], [.i32]⟩)]
   tables := [("t", .i32, ⟨true, .type_ (id "ft")⟩), ("u", .i32, ⟨true, .func⟩),
     ("s", .i32, ⟨true, .extern⟩), ("t64", .i64, ⟨true, .type_ (id "ft")⟩),
     ("t2", .i32, ⟨true, .type_ (id "ft2")⟩)]
@@ -124,6 +132,11 @@ def showUse : TTypeUse → String
       f.results.toList.map fun r => s!"(result {showTy r})")
   | _ => "?"
 partial def showI : TInstr → String
+  | .tableGet t => "table.get " ++ showIdx t
+  | .structNew t => "struct.new " ++ showIdx t
+  | .if _ bt th el =>
+    let r := match bt with | some (.valType t) => s!" (result {showTy t})" | _ => ""
+    s!"if{r} " ++ " ".intercalate (th.map showI) ++ " else " ++ " ".intercalate (el.map showI) ++ " end"
   | .localGet x => "local.get " ++ showIdx x
   | .localSet x => "local.set " ++ showIdx x
   | .const (.i32 s) => "i32.const " ++ s | .const (.i64 s) => "i64.const " ++ s
@@ -154,13 +167,13 @@ partial def showI : TInstr → String
 
 /-- Elaborate and lower one function with the given lanes; render its locals and body. -/
 def compileCfg (cfg : Config) (ll : List LowerLane) (params : List (String × ValType))
-    (results : List ValType) (body : List (Instr Loc)) : String :=
+    (results : List ValType) (body : List (Instr Loc)) (info : TypeInfo := {}) : String :=
   let ps := params.map fun (n, t) => (some (id n), t)
   let sign : FuncType := ⟨ps.map fun p => ⟨p, l⟩, results⟩
   match Elab.run moduleEnv (elabFuncWith cfg ps results body l) with
   | .error d => "elab error: " ++ d.message
   | .ok (typed, store) =>
-    match lowerFuncWith ll ⟨store, {}⟩ (id "f") none (some sign) typed [] with
+    match lowerFuncWith ll ⟨store, info⟩ (id "f") none (some sign) typed [] with
     | .ok (.func _ _ locals code _ _) =>
       " ".intercalate (locals.map (fun (n, t) => s!"(local ${n.getD "?"} {showTy t})")
         ++ code.map showI)
@@ -378,9 +391,9 @@ signature takes the first structurally equal type, or a new one. Reference binar
 | `g(7)`, `g: &ft2` | `$ft2` | `call_ref 1` |
 | `(u[i] as &fn(i64) -> i32)(7)` | `(param i64) (result i32)` | `call_indirect 0 (type 3)` (appended) |
 
-The lowering produces exactly the text type uses of the middle column. The binary
-column is pinned by `reference.sh`. A Lean check of the resolved indices needs the
-text resolver (T3), which is not on this stack yet.
+The lowering produces exactly the text type uses of the middle column; the section
+"Explicit type uses keep their binary index" below resolves them with the T3 resolver
+and checks the binary column.
 -/
 
 #guard compile [("i", .i32)] [.i32] [call (castTo (ref "ft2") (tabGet "u" (var "i"))) [int "7"]] ==
@@ -412,16 +425,16 @@ the minimal counterexample to an exact round trip through it: the bytes change f
 `table.get 0; call_ref 0` to `call_indirect 0 0`. The two differ only in their trap
 message on a null element.
 
-In this stack, `a` needs the locals lane's holes and the memory lane's `t[i]` as a
-value. Its lowering is pinned in `decompile.expected.wat`, and the check below records
-that it is not yet elaborated. The `call_indirect` spellings are checked here.
+`a` needs the core's holes and the memory lane's `t[i]` as a value, so it is checked
+with every registered lane, in the last section. Here, with only the control, methods
+and calls lanes, it is declined (`t[i]` as a value is the memory lane's).
 -/
 
 #guard compile [("i", .i32)] [.i32] [call (castTo (ref? "ft") (tabGet "t" (var "i"))) [int "7"]] ==
   "i32.const 7 local.get $i call_indirect $t (type $ft)"
 #guard compile [("i", .i32)] [.i32] [call (castTo (ref "ft") (tabGet "t" (var "i"))) [int "7"]] ==
   "i32.const 7 local.get $i call_indirect $t (type $ft)"
--- `7; t[i]; _(_);`: not elaborated yet (`t[i]` as a value, then holes).
+-- `7; t[i]; _(_);` without the memory lane: `t[i]` as a value is not elaborated.
 #guard (compile [("i", .i32)] [.i32] [int "7", tabGet "t" (var "i"), call (e .hole) [e .hole]]).startsWith
   "elab error: not elaborated yet"
 
@@ -591,6 +604,105 @@ def withGc := compileCfg { lanes := elabLanes, refs := widening, checked := [nul
 -- `apply2(null, 2)`: `null` is elaborated against the parameter `&?ft`.
 #guard withGc [] [.i32] [call (var "apply2") [e .null, int "2"]] ==
   "ref.null $ft i32.const 2 call $apply2"
+
+/-! ## Explicit type uses keep their binary index (T3 resolver)
+
+`tests/wax-full/calls/indices.wax`, lowered function by function with the registered
+lanes, assembled into a text module with its two types and two tables, and resolved to
+the binary instance (`Resolve.module_`, T3). `ft` and `ft2` are structurally equal
+(`fn(i32) -> i32`), each in its own recursion group.
+
+The `call_indirect`/`call_ref` immediates must equal the reference binary's
+(`indices.expected.binary.txt`, `wasm-tools print` after `strip -a`):
+
+| Function | Text type use | Binary |
+| --- | --- | --- |
+| `n1`: `(u[i] as &ft2)(7)` | `(type $ft2)` | `call_indirect 0 (type 1)` |
+| `n2`: `(u[i] as &fn(i32) -> i32)(7)` | inline | `call_indirect 0 (type 0)`: the first equal type |
+| `n3`: `t2[i](7)` | `(type $ft2)` | `call_indirect 1 (type 1)` |
+| `n4`: `g(7)`, `g: &ft2` | `$ft2` | `call_ref 1` |
+| `n5`: `(u[i] as &fn(i64) -> i32)(7)` | inline | `call_indirect 0 (type 3)`: appended after `n4`'s signature (type 2) |
+
+The named uses keep the index of the type they name even though an equal type comes
+first; this is `Resolve.typeUse_explicit` applied to the lowering's output.
+-/
+
+def ftDecl (name : String) : Text.ModuleField :=
+  .types #[(some name, { typ := .func ⟨#[(some "x", .i32)], #[.i32]⟩, supertype := none, final := true })]
+
+def idxEnv : ModuleEnv :=
+  { moduleEnv with
+    tables := [("u", .i32, ⟨true, .func⟩), ("t2", .i32, ⟨true, .type_ (id "ft2")⟩)] }
+
+/-- Elaborate and lower one function to a module field. -/
+def lowerFn (name : String) (params : List (String × ValType)) (results : List ValType)
+    (body : List (Instr Loc)) : Except String Text.ModuleField := do
+  let ps := params.map fun (n, t) => (some (id n), t)
+  let sign : FuncType := ⟨ps.map fun p => ⟨p, l⟩, results⟩
+  match Elab.run idxEnv (elabFuncWith { lanes := elabLanes } ps results body l) with
+  | .error d => .error d.message
+  | .ok (typed, store) => lowerFuncWith lowerLanes ⟨store, {}⟩ (id name) none (some sign) typed []
+
+def fns : List (Except String Text.ModuleField) :=
+  [ lowerFn "n1" [("i", .i32)] [.i32] [call (castTo (ref "ft2") (tabGet "u" (var "i"))) [int "7"]],
+    lowerFn "n2" [("i", .i32)] [.i32] [call (castFn [.i32] [.i32] (tabGet "u" (var "i"))) [int "7"]],
+    lowerFn "n3" [("i", .i32)] [.i32] [call (tabGet "t2" (var "i")) [int "7"]],
+    lowerFn "n4" [("g", ref "ft2")] [.i32] [call (var "g") [int "7"]],
+    lowerFn "n5" [("i", .i32)] [.i32] [call (castFn [.i64] [.i32] (tabGet "u" (var "i"))) [int "7"]] ]
+
+def textModule : Except String Text.Module := do
+  let fs ← fns.mapM (fun x => x)
+  return { fields := [ftDecl "ft", ftDecl "ft2",
+    .table (some "u") ⟨⟨4, none, .i32, none, false⟩, ⟨true, .func⟩⟩ .default [],
+    .table (some "t2") ⟨⟨4, none, .i32, none, false⟩, ⟨true, .type (.id "ft2")⟩⟩ .default []] ++ fs }
+
+/-- The call immediates of each resolved body, rendered as `wasm-tools` prints them. -/
+def callImmediates : Except String (List String) := do
+  let out ← Resolve.module_ {} (← textModule)
+  return out.payload.code.flatMap fun c => c.body.filterMap fun
+    | .callIndirect 0 t => some s!"call_indirect (type {t})"
+    | .callIndirect tab t => some s!"call_indirect {tab} (type {t})"
+    | .callRef t => some s!"call_ref {t}"
+    | _ => none
+
+-- `indices.expected.binary.txt`, line for line.
+#guard callImmediates == .ok
+  ["call_indirect (type 1)", "call_indirect (type 0)", "call_indirect 1 (type 1)", "call_ref 1",
+   "call_indirect (type 3)"]
+
+
+/-! ## With every registered lane (`Elab.configFor`, `Lower.lanes`)
+
+The registry's full configuration: memory, SIMD, gc (with its reference relation and
+check mode) and handlers before the calls lane. Each case matches wax v0.3.0
+(`calls.wax` and `decompile.wax`):
+
+```
+fn lit() -> i32 { fq({x: 1}); }                        // q and q2 are both { x: i32 }
+fn a(i: i32) -> i32 { 7; t[i]; _(_); }                  // decompile.wax
+fn ifbecome(c: i32) -> i32 { if c { become id(1); } else { become id(2); } }   // calls.wax
+```
+-/
+
+/-- The module's struct field names (`struct_field_names`), which the gc lowering reads. -/
+def fieldNames : TypeInfo := { structFields := fun n => if n == "q" || n == "q2" then some ["x"] else none }
+
+def full (params : List (String × ValType)) (results : List ValType) (body : List (Instr Loc)) :=
+  compileCfg (Elab.configFor funcRefs) Lower.lanes params results body fieldNames
+
+-- The struct literal argument takes the parameter's type (`typed_check`): `$q2`, not `$q`.
+#guard full [] [.i32] [call (var "fq") [e (.struct none [(id "x", some (int "1"))])]] ==
+  "i32.const 1 struct.new $q2 call $fq"
+-- The decompiler-facing shape: `table.get` + `call_ref`, no new local (holes).
+-- Holes are matched to stack values by their source location, as a parse gives them.
+#guard full [("i", .i32)] [.i32]
+    [int "7", tabGet "t" (var "i"), call (.mk .hole ⟨20, 21⟩ {}) [.mk .hole ⟨22, 23⟩ {}]] ==
+  "i32.const 7 local.get $i table.get $t call_ref $ft"
+-- Both branches end in `become`: the `if` takes the function's result type.
+#guard full [("c", .i32)] [.i32]
+    [e (.if_ none ⟨[], []⟩ (var "c") ⟨[become (var "id") [int "1"]], l⟩
+      (some ⟨[become (var "id") [int "2"]], l⟩))] ==
+  "local.get $c if (result i32) i32.const 1 return_call $id else i32.const 2 return_call $id end"
 
 end
 

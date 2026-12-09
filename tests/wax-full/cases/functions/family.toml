@@ -125,3 +125,94 @@ expect = "reject"
 covers = ["start"]
 error = "A module can have at most one start function"
 note = "Two #[start] functions are rejected."
+
+[[case]]
+file = "compact_imports_declared.wax"
+expect = "accept"
+covers = ["compact-import-section", "declared-feature"]
+note = "#![feature = \"compact-import-section\"] groups an import block of several items into one compact entry, as -X compact-import-section does (apply_declared_features)."
+
+[[case]]
+file = "reject_compact_imports_declared_off.wax"
+expect = "reject"
+args = ["-X", "compact-import-section=off"]
+error = "This module requires the compact-import-section feature, which is disabled on the command line"
+covers = ["compact-import-section", "declared-feature", "feature-conflict"]
+note = "A declared feature that the command line disables is an error (feature_conflict)."
+
+[[case]]
+file = "synth_reuse_alias.wax"
+expect = "accept"
+covers = ["fn-type", "ref-func", "global", "type-alias"]
+note = "Upstream's test/cram-tests/type-alias.t/reuse.wax (ocsigen/wax a7cd5b17), verbatim: the global's type reuses the declared `t = fn() -> word` (alias expanded), not a synthesized `<func:get>`."
+
+[[case]]
+file = "synth_reuse_plain.wax"
+expect = "accept"
+covers = ["fn-type", "ref-func", "global"]
+note = "Upstream's test/cram-tests/unused-types-lowered-names.t/inferred.wax (ocsigen/wax a7cd5b17), verbatim: `h`'s parameterless type reuses the declared `t = fn()`."
+
+[[case]]
+file = "synth_extra_param.wax"
+expect = "accept"
+covers = ["fn-type", "ref-func", "global"]
+note = "A function with a parameter never reuses a declared type (upstream's reuse key keeps each parameter's annotation): `<func:id>` is emitted as an extra type, referenced only by the global's type."
+
+[[case]]
+file = "synth_extra_global.wax"
+expect = "accept"
+covers = ["fn-type", "ref-func", "global", "type-alias"]
+note = "No declared type matches `fn() -> word`: `<func:get>`, referenced only by the global's type, is emitted as an extra type."
+
+[[case]]
+file = "synth_extra_order.wax"
+expect = "accept"
+covers = ["fn-type", "ref-func", "call-ref", "global"]
+note = "Six synthesized function types, some referred to only by globals' and locals' types, others first by call_ref: all emitted, in the reference's hash-table order."
+
+[[case]]
+file = "start_import.wax"
+expect = "accept"
+covers = ["start", "import"]
+note = "An imported nullary void function as the start function."
+
+[[case]]
+file = "start_typeref.wax"
+expect = "accept"
+covers = ["start", "import", "fn-type", "rec-group"]
+note = "A start function typed by a reference to a nullary void function type in a rec group."
+
+[[case]]
+file = "reject_start_import_param.wax"
+expect = "reject"
+error = "The start function must have no parameters and no results"
+covers = ["start", "import"]
+note = "An imported start function with a parameter is rejected."
+
+[[case]]
+file = "reject_start_import_result.wax"
+expect = "reject"
+error = "The start function must have no parameters and no results"
+covers = ["start", "import"]
+note = "An imported start function with a result is rejected."
+
+[[case]]
+file = "reject_start_import_group.wax"
+expect = "reject"
+error = "The start function must have no parameters and no results"
+covers = ["start", "import-block", "type-alias"]
+note = "A start function with an alias-typed parameter inside an import block is rejected."
+
+[[case]]
+file = "reject_start_typeref.wax"
+expect = "reject"
+error = "The start function must have no parameters and no results"
+covers = ["start", "import", "fn-type"]
+note = "An imported start function whose referenced type has a parameter is rejected."
+
+[[case]]
+file = "reject_start_typeref_result.wax"
+expect = "reject"
+error = "The start function must have no parameters and no results"
+covers = ["start", "fn-type"]
+note = "A defined start function whose referenced type has a result is rejected."

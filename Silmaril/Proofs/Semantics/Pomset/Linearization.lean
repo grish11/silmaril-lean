@@ -324,4 +324,136 @@ theorem lin_par {P Q : Pomset.{u} α} {Λ : List α} (h : (par P Q).IsLinearizat
       have := ho' j i (by rw [ha, hb]; exact hba)
       exact absurd hij (not_lt.mpr this.le)
 
+/-! ## Interleavings are linearisations of `P ∥ Q` -/
+
+/-- Fill the side tags of `τ` with the entries of `as` (left) and `bs` (right), in order. -/
+def fillSides {β γ δ ε : Type*} : List (β ⊕ γ) → List δ → List ε → List (δ ⊕ ε)
+  | .inl _ :: τ, a :: as, bs => .inl a :: fillSides τ as bs
+  | .inr _ :: τ, as, b :: bs => .inr b :: fillSides τ as bs
+  | _, _, _ => []
+
+theorem fillSides_left {β γ δ ε : Type*} :
+    ∀ (τ : List (β ⊕ γ)) (as : List δ) (bs : List ε),
+      (τ.filterMap Sum.getLeft?).length = as.length →
+      (τ.filterMap Sum.getRight?).length = bs.length →
+      (fillSides τ as bs).filterMap Sum.getLeft? = as ∧
+        (fillSides τ as bs).filterMap Sum.getRight? = bs ∧
+        (fillSides τ as bs).map (Sum.elim (fun _ => true) fun _ => false) =
+          τ.map (Sum.elim (fun _ => true) fun _ => false)
+  | [], as, bs, ha, hb => by
+      simp only [List.filterMap_nil, List.length_nil] at ha hb
+      rw [List.length_eq_zero_iff.mp ha.symm, List.length_eq_zero_iff.mp hb.symm]
+      simp [fillSides]
+  | .inl _ :: τ, [], bs, ha, _ => by simp at ha
+  | .inl _ :: τ, a :: as, bs, ha, hb => by
+      simp only [List.filterMap_cons, Sum.getLeft?_inl, Sum.getRight?_inl, List.length_cons,
+        Nat.add_right_cancel_iff] at ha hb
+      obtain ⟨h₁, h₂, h₃⟩ := fillSides_left τ as bs ha hb
+      simp only [fillSides, List.filterMap_cons, Sum.getLeft?_inl, Sum.getRight?_inl, List.map_cons,
+        Sum.elim_inl, h₁, h₂, h₃, and_self]
+  | .inr _ :: τ, as, [], _, hb => by simp at hb
+  | .inr _ :: τ, as, b :: bs, ha, hb => by
+      simp only [List.filterMap_cons, Sum.getLeft?_inr, Sum.getRight?_inr, List.length_cons,
+        Nat.add_right_cancel_iff] at ha hb
+      obtain ⟨h₁, h₂, h₃⟩ := fillSides_left τ as bs ha hb
+      simp only [fillSides, List.filterMap_cons, Sum.getLeft?_inr, Sum.getRight?_inr, List.map_cons,
+        Sum.elim_inr, h₁, h₂, h₃, and_self]
+
+/-- Labels of a filled interleaving. -/
+theorem fillSides_map {β δ ε : Type*} (f : δ → β) (g : ε → β) :
+    ∀ (τ : List (β ⊕ β)) (as : List δ) (bs : List ε),
+      τ.filterMap Sum.getLeft? = as.map f → τ.filterMap Sum.getRight? = bs.map g →
+      (fillSides τ as bs).map (Sum.elim f g) = τ.map (Sum.elim id id)
+  | [], as, bs, ha, hb => by simp [fillSides]
+  | .inl x :: τ, [], bs, ha, _ => by simp at ha
+  | .inl x :: τ, a :: as, bs, ha, hb => by
+      simp only [List.filterMap_cons, Sum.getLeft?_inl, Sum.getRight?_inl, List.map_cons,
+        List.cons.injEq] at ha hb
+      simp [fillSides, ha.1, fillSides_map f g τ as bs ha.2 hb]
+  | .inr x :: τ, as, [], _, hb => by simp at hb
+  | .inr x :: τ, as, b :: bs, ha, hb => by
+      simp only [List.filterMap_cons, Sum.getLeft?_inr, Sum.getRight?_inr, List.map_cons,
+        List.cons.injEq] at ha hb
+      simp [fillSides, hb.1, fillSides_map f g τ as bs ha hb.2]
+
+/-- A list of `Sum`s whose left and right projections are pairwise related is pairwise
+related on same-side pairs. -/
+theorem pairwise_of_sides {δ ε : Type*} {R : δ → δ → Prop} {S : ε → ε → Prop} :
+    ∀ (l : List (δ ⊕ ε)), (l.filterMap Sum.getLeft?).Pairwise R →
+      (l.filterMap Sum.getRight?).Pairwise S →
+      l.Pairwise fun x y => match x, y with
+        | .inl a, .inl b => R a b
+        | .inr a, .inr b => S a b
+        | _, _ => True
+  | [], _, _ => List.Pairwise.nil
+  | .inl a :: l, hl, hr => by
+      simp only [List.filterMap_cons, Sum.getLeft?_inl, List.pairwise_cons, Sum.getRight?_inl]
+        at hl hr
+      refine List.Pairwise.cons (fun y hy => ?_) (pairwise_of_sides l hl.2 hr)
+      cases y with
+      | inl b => exact hl.1 b (List.mem_filterMap.mpr ⟨_, hy, rfl⟩)
+      | inr b => trivial
+  | .inr a :: l, hl, hr => by
+      simp only [List.filterMap_cons, Sum.getRight?_inr, List.pairwise_cons, Sum.getLeft?_inr]
+        at hl hr
+      refine List.Pairwise.cons (fun y hy => ?_) (pairwise_of_sides l hl hr.2)
+      cases y with
+      | inl b => trivial
+      | inr b => exact hr.1 b (List.mem_filterMap.mpr ⟨_, hy, rfl⟩)
+
+/-- The events of a linearisation, in its order. -/
+theorem lin_events {P : Pomset.{u} α} {Λ : List α} (h : P.IsLinearization Λ) :
+    ∃ es : List P.E, es.map P.label = Λ ∧ es.Nodup ∧ (∀ e, e ∈ es) ∧
+      es.Pairwise fun a b => ¬ P.lt b a := by
+  obtain ⟨f, hl, ho⟩ := h
+  refine ⟨List.ofFn f, ?_, ?_, ?_, ?_⟩
+  · apply List.ext_get (by simp)
+    intro n h₁ h₂
+    simpa using hl ⟨n, h₂⟩
+  · exact List.nodup_ofFn.mpr f.injective
+  · intro e; rw [List.mem_ofFn]; exact ⟨f.symm e, by simp⟩
+  · rw [List.pairwise_ofFn]
+    intro i j hij hji
+    exact absurd (ho j i hji) (not_lt.mpr hij.le)
+
+/-- Conversely to `lin_par`: interleaving a linearisation of `P` with one of `Q` gives a
+linearisation of `P ∥ Q`. -/
+theorem par_of_split {P Q : Pomset.{u} α} (τ : List (α ⊕ α))
+    (hl : P.IsLinearization (τ.filterMap Sum.getLeft?))
+    (hr : Q.IsLinearization (τ.filterMap Sum.getRight?)) :
+    (par P Q).IsLinearization (τ.map (Sum.elim id id)) := by
+  obtain ⟨as, has, hnda, halla, hpwa⟩ := lin_events hl
+  obtain ⟨bs, hbs, hndb, hallb, hpwb⟩ := lin_events hr
+  have hlen₁ : (τ.filterMap Sum.getLeft?).length = as.length := by rw [← has]; simp
+  have hlen₂ : (τ.filterMap Sum.getRight?).length = bs.length := by rw [← hbs]; simp
+  obtain ⟨hL, hR, -⟩ := fillSides_left τ as bs hlen₁ hlen₂
+  let es : List (par P Q).E := fillSides τ as bs
+  have hlab : es.map (par P Q).label = τ.map (Sum.elim id id) :=
+    fillSides_map P.label Q.label τ as bs has.symm hbs.symm
+  rw [← hlab]
+  refine lin_of_list es ?_ (fun e => ?_) ?_
+  · have := pairwise_of_sides (R := (· ≠ ·)) (S := (· ≠ ·)) (fillSides τ as bs)
+      (by rw [hL]; exact hnda) (by rw [hR]; exact hndb)
+    refine this.imp fun {x y} h => ?_
+    rcases x with a | a <;> rcases y with b | b
+    · exact fun e => h (Sum.inl_injective e)
+    · exact Sum.inl_ne_inr
+    · exact Sum.inr_ne_inl
+    · exact fun e => h (Sum.inr_injective e)
+  · cases e with
+    | inl p =>
+        have : p ∈ (fillSides τ as bs).filterMap Sum.getLeft? := by rw [hL]; exact halla p
+        obtain ⟨x, hx, hx'⟩ := List.mem_filterMap.mp this
+        rw [Sum.getLeft?_eq_some_iff] at hx'
+        exact hx' ▸ hx
+    | inr q =>
+        have : q ∈ (fillSides τ as bs).filterMap Sum.getRight? := by rw [hR]; exact hallb q
+        obtain ⟨x, hx, hx'⟩ := List.mem_filterMap.mp this
+        rw [Sum.getRight?_eq_some_iff] at hx'
+        exact hx' ▸ hx
+  · have := pairwise_of_sides (R := fun a b => ¬ P.lt b a) (S := fun a b => ¬ Q.lt b a)
+      (fillSides τ as bs) (by rw [hL]; exact hpwa) (by rw [hR]; exact hpwb)
+    refine this.imp fun {x y} h => ?_
+    cases x <;> cases y <;> simp [par, parLt] at h ⊢ <;> exact h
+
 end Silmaril.Proofs.Semantics.Pomset.Linearization

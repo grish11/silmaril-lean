@@ -4,6 +4,7 @@ public import Silmaril.Wasm.Wax.Full.Elab.Body.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.Control.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.Methods.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.Calls.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.GC.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.Handlers.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.Memory.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.Simd.Defs
@@ -20,7 +21,7 @@ Order, as agreed on #7730:
 1. control;
 2. numeric methods;
 3. memory, then SIMD values;
-4. gc (array methods before struct-field calls);
+4. gc (array methods before struct-field calls; also the reference operations);
 5. handlers;
 6. calls, last.
 
@@ -31,17 +32,23 @@ reported with their owner (`laneOf`).
 
 namespace Silmaril.Wasm.Wax.Full.Elab
 
-def config : Config where
-  lanes := [Control.lane, Methods.lane, Memory.lane, Simd.lane, Handlers.lane, Calls.lane]
+/-- The configuration for one module.
+* `funcRefs` gives each function's reference type (name, declared or synthesized
+  `<func:f>` type name, exactness), so the calls lane can type a function used as a value.
+* `customDescriptors` is `-X custom-descriptors`.
+* The gc lane supplies the reference operations (`RefOps`: join, subtyping, `ref.eq`) and
+  its check mode. -/
+def configWith (funcRefs : List (String × String × Bool)) (customDescriptors : Bool := false) : Config where
+  lanes := [Control.lane, Methods.lane, Memory.lane, Simd.lane, GC.lane customDescriptors,
+    Handlers.laneWith (customDescriptors := customDescriptors), Calls.laneWith funcRefs]
+  refs := GC.refOps customDescriptors
+  checked := [Control.checked, GC.checkedMode customDescriptors, Handlers.checked]
+
+def config : Config := configWith []
 
 def lanes : List ElabLane := config.lanes
 
-/-- The configuration for one module: the calls lane knows each function's reference
-type (`funcRefs`: name, declared or synthesized `<func:f>` type name, exactness), so a
-function used as a value can be typed. -/
-def configFor (funcRefs : List (String × String × Bool)) : Config :=
-  { config with lanes := [Control.lane, Methods.lane, Memory.lane, Simd.lane, Handlers.lane,
-      Calls.laneWith funcRefs] }
+def configFor (funcRefs : List (String × String × Bool)) : Config := configWith funcRefs
 
 /-- Elaborate a function body with the registered lanes. -/
 def elabFunc (params : List (Option Ident × ValType)) (results : List ValType)

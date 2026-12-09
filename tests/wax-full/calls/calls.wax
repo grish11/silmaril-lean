@@ -38,3 +38,4 @@ type q = { x: i32 };
 type q2 = { x: i32 };
 fn fq(a: &q2) -> i32 { 0; }
 fn lit() -> i32 { fq({x: 1}); }
+fn ifbecome(c: i32) -> i32 { if c { become id(1); } else { become id(2); } }

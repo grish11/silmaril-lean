@@ -1,6 +1,9 @@
 module
 
 public import Silmaril.Languages.Python.Compile.Closure.Body.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LinkedOrder.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LinkedIndex.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ClassCell.Defs
 public import Silmaril.Languages.Python.Core.Closure.Executor.Defs
 
 /-! # Method-free module classes
@@ -32,11 +35,25 @@ private def assignment? (scope : Scope) (target : String) (source : Expr) :
       | _ => (Dictionary.atom? source).map .literal
     return (target, value)
 
+/-- A private, closed tuple display needs no materialized tuple or dynamic
+reads. Validate the entire display and all class-local targets before
+emitting the ordinary namespace stores, in source order. -/
+private def literalUnpack? (scope : Scope) (targets : List Source.Target) (values : List Expr) :
+    Option (Class.Assignments layout) := do
+  if targets.length != values.length || targets.length > 8 then none else
+    let names ← targets.mapM fun
+      | .name name => if !Class.reserved name && scope.access name == some .className then some name else none
+      | _ => none
+    let items ← values.mapM Dictionary.atom?
+    return names.zip (items.map Class.Read.literal)
+
 private def assignments? (scope : Scope) : List Stmt → Option (Class.Assignments layout)
   | [] => some []
   | .pass :: rest => assignments? scope rest
   | .assign target source :: rest | .assignTargets [.name target] source :: rest => do
     return (← assignment? scope target source) :: (← assignments? scope rest)
+  | .assignTargets [.tuple targets] (.tuple values) :: rest => do
+    return (← literalUnpack? scope targets values) ++ (← assignments? scope rest)
   | _ => none
 
 private abbrev BaseOperand := Core.Closure.Executor.Operand layout
@@ -66,9 +83,45 @@ def define? (scope child : Scope) (name : String) (bases : List Expr) (body : Li
           let ordered ← bases.mapM (base? scope)
           pure (ordered.map Class.BasePart.single, some (Executor.Operand.readGlobal requested))
       | _ => none
+    let fields : Class.Assignments layout ← match body with
+      | .expression (.text points) :: rest => do
+        guard (bases.isEmpty && keywords.isEmpty)
+        let doc ← Core.Text.ofPoints? points
+        pure (("__doc__", .literal (.text doc)) :: (← assignments? child rest))
+      | _ => assignments? child body
     let plan : Class.Plan layout BaseOperand :=
-      ⟨name, ordered, ← assignments? child body, none, metaclass, none, []⟩
+      ⟨name, ordered, fields, none, metaclass, none, []⟩
     return .defineClass (.local 0) plan (.storeGlobal name (.read (.local 0)) done)
+
+/-- Retain a literal Boolean in the ordering slot without broadening
+ordinary function returns. Receiver stores use the existing checked lowering. -/
+private def orderingBody? (scope : Scope) (receiver : String) :
+    List Stmt → Option (Compile.Closure.Body.Code (Compile.Closure.frameLayout scope))
+  | [.return_ (some (.boolean value))] => some (.ret (.boolean value))
+  | (statement@(.assignTargets [.attribute (.name name) _] (.integer _))) :: rest =>
+    if name == receiver then do
+      let store ← Compile.Closure.Body.mutation? scope true statement
+      return .mutate store (← orderingBody? scope receiver rest)
+    else none
+  | _ => none
+
+/-- Retain the returned value without validating it until after invocation.
+This does not broaden the ordinary function-body profile. -/
+private def indexBody? (scope : Scope) (receiver : String) :
+    List Stmt → Option (Compile.Closure.Body.Code (Compile.Closure.frameLayout scope))
+  | [.return_ (some (.boolean value))] => some (.ret (.boolean value))
+  | [.return_ (some .none_)] | [.return_ none] => some (.ret .none)
+  | [.return_ (some source)] => do
+    if let some number := integerLiteral? source then return .ret (.integer number)
+    let .name _ := source | none
+    let operand ← (Compile.Closure.Body.lowerExprWith scope true source).toOption
+    return .ret operand.val
+  | (statement@(.assignTargets [.attribute (.name name) _] (.integer _))) :: rest =>
+    if name == receiver then do
+      let store ← Compile.Closure.Body.mutation? scope true statement
+      return .mutate store (← indexBody? scope receiver rest)
+    else none
+  | _ => none
 
 /-- The single method is linked as ordinary function code. The class frame
 only supplies the temporary destination: there are no class-cell captures.
@@ -88,6 +141,10 @@ def defineMethod? (scope : Scope) (child : ScopeTree) (name : String)
         let source ← Compile.Closure.Body.classMethod? body
         if child.scope.access source.name != some .className then none else
           let isPrepare := source.name == "__prepare__"
+          -- Retain a checked own descriptor method in the stock class. This
+          -- publishes the actual function, without selecting or invoking a slot.
+          let ownDescriptor := (source.name == "__get__" || source.name == "__set__") &&
+            bases.isEmpty && source.parameters.length == 3
           let base : Option (Option (Compile.Closure.Body.Expr layout)) := match bases with
             | [] => if isPrepare then none else some none
             | [.name key] => if isPrepare || key == "object" then
@@ -96,20 +153,62 @@ def defineMethod? (scope : Scope) (child : ScopeTree) (name : String)
           let base ← base
           let (formals, keywords) ← if isPrepare then
               Compile.Closure.Body.hookFormals? 2 method.scope source.parameters
-            else if (Class.reserved source.name && source.name != "__init__") || source.parameters.isEmpty then
+            else if (Class.reserved source.name && source.name != "__init__" &&
+                !LinkedOrder.orderingName source.name && !LinkedIndex.slot source.name && !ownDescriptor) ||
+                source.parameters.isEmpty then
               none
             else
               ((Compile.Closure.Body.checkParameters method.scope source.parameters).toOption).map
                 fun checked => (checked.val, none)
           let before ← assignments? child.scope source.before
           let after ← assignments? child.scope source.after
-          let lowered ← (Compile.Closure.Body.lowerBodyWith method true 0 source.body).toOption
+          let lowered ← if LinkedOrder.orderingName source.name then do
+              let [receiver, _] := source.parameters | none
+              orderingBody? method.scope receiver.name source.body
+            else if LinkedIndex.slot source.name then do
+              let receiver :: _ := source.parameters | none
+              indexBody? method.scope receiver.name source.body
+            else
+              ((Compile.Closure.Body.lowerBodyWith method true 0 source.body).toOption).map Subtype.val
           let plan : Class.Plan layout (Compile.Closure.Body.Expr layout) :=
             ⟨name, base.toList.map .single, before, none, none, keywords, []⟩
           return .defineClassMethod (.local 0) plan after source.name method.scope.context.path methodLayout
-            formals (fun position => Fin.elim0 (empty ▸ position)) lowered.val
+            formals (fun position => Fin.elim0 (empty ▸ position)) lowered
             (.assignGlobal name (.read (.local 0)) (.ret .none))
       else none
+
+private def cellFields? (scope : Scope) : List Stmt → Option (Class.Assignments ClassCell.layout)
+  | [] => some []
+  | .pass :: rest => cellFields? scope rest
+  | .assignTargets [.name name] value :: rest | .assign name value :: rest => do
+    guard (scope.access name == some .className && (!Class.reserved name || name == "__class__"))
+    return (name, .literal (← Dictionary.atom? value)) :: (← cellFields? scope rest)
+  | _ => none
+
+/-- An explicit class-cell read is distinct from a class namespace binding
+of the same name. Admit only the direct class as lexical capture origin;
+no implicit `super`, capture writes, nested closures, or decorated methods. -/
+def defineClassCell? (scope : Scope) (child : ScopeTree) (name : String) (bases : List Expr)
+    (body : List Stmt) : Option ClassCell.SourcePlan := do
+  let _ ← globalReference? scope name
+  guard (!Class.reserved name && child.scope.context.kind == .class_ && bases.isEmpty && body.length ≤ 32)
+  let [method] := child.children | none
+  let source ← Compile.Closure.Body.classMethod? body
+  let context := method.scope.context
+  guard (context.kind == .function && context.path == child.scope.context.path ++ [0] &&
+    method.children.isEmpty && method.scope.captures == [⟨"__class__", child.scope.context.path⟩] &&
+    method.scope.access "__class__" == some (.free child.scope.context.path) &&
+    !(context.assigned.contains "__class__") && context.nonlocals.isEmpty &&
+    !(["__classcell__", "__classdict__", "super"].any fun key => (method.scope.access key).isSome) &&
+    !Class.reserved source.name && child.scope.access source.name == some .className && source.after.isEmpty)
+  let [_] := source.parameters | none
+  let fields ← cellFields? child.scope source.before
+  let formals ← (Compile.Closure.Body.checkParameters method.scope source.parameters).toOption
+  let code ← (Compile.Closure.Body.lowerBodyWith method true 0 source.body).toOption
+  let methodLayout := Compile.Closure.frameLayout method.scope
+  if one : methodLayout.captures = 1 then
+    return ⟨name, fields, source.name, context.path, methodLayout, one, formals.val, code.val⟩
+  else none
 
 structure HookBody where
   kind : HookKind
@@ -119,6 +218,9 @@ structure HookBody where
   keywordCollector : Option String
   body : Compile.Closure.Body.Code frameLayout
   after : Class.Assignments layout
+  keywordFormals : List String
+  intSubclass : Bool
+  metaclass : Bool
 
 structure HookClass where
   name : String
@@ -129,6 +231,7 @@ structure HookClass where
 inductive MethodCode where
   | ordinary (code : Compile.Closure.Body.Code layout)
   | hooks (code : HookClass)
+  | lexicalCell (plan : ClassCell.SourcePlan)
 
 private def hookShape? : String → Option (HookKind × Nat)
   | "__prepare__" => some (.prepare, 2)
@@ -144,7 +247,13 @@ private def hookBodies? (child : ScopeTree) (fuel index : Nat) (stmts : List Stm
     let fuel + 1 := fuel | none
     let source ← Compile.Closure.Body.classMethod? stmts
     let method ← child.children[index]?
-    let (kind, arity) ← hookShape? source.name
+    let (kind, metaclassArity) ← hookShape? source.name
+    let arity := match source.parameters.getLast?.map (·.kind) with
+      | some .varKeyword => source.parameters.length - 1
+      | _ => source.parameters.length
+    let metaclass := arity == metaclassArity
+    let intSubclass := kind != .prepare && arity > 0 && arity ≤ 5 && arity == source.parameters.length
+    if !metaclass && !intSubclass then none else
     let frameLayout := Compile.Closure.frameLayout method.scope
     if method.scope.context.path != child.scope.context.path ++ [index] ||
         method.scope.context.kind != .function || !method.children.isEmpty || frameLayout.captures != 0 ||
@@ -156,7 +265,12 @@ private def hookBodies? (child : ScopeTree) (fuel index : Nat) (stmts : List Stm
         let (formals, keywords) ← Compile.Closure.Body.hookFormals? arity method.scope source.parameters
         let body ← (Compile.Closure.Body.lowerBodyWith method true 0 source.body).toOption
         let (after, rest) ← hookBodies? child fuel (index + 1) source.after
-        return (before, ⟨kind, method.scope.context.path, frameLayout, formals, keywords, body.val, after⟩ :: rest)
+        let keywordFormals := (source.parameters.take arity).filterMap fun param =>
+          match param.kind with
+          | .positionalOrKeyword => some param.name
+          | _ => none
+        return (before, ⟨kind, method.scope.context.path, frameLayout, formals, keywords, body.val, after,
+          keywordFormals, intSubclass, metaclass⟩ :: rest)
 
 private def defineHooks? (scope : Scope) (child : ScopeTree) (name : String) (bases : List Expr)
     (body : List Stmt) : Option HookClass := do
@@ -165,13 +279,16 @@ private def defineHooks? (scope : Scope) (child : ScopeTree) (name : String) (ba
   let _ ← globalReference? scope base
   if Class.reserved name || child.scope.context.kind != .class_ || body.length > 32 then none else
     let (before, hooks) ← hookBodies? child 3 0 body
-    if hooks.isEmpty || !(decide ((hooks.map HookBody.kind).Nodup)) then none else
+    let kinds := hooks.map HookBody.kind
+    if hooks.isEmpty || !(decide kinds.Nodup) ||
+        !(hooks.all (·.metaclass) || (kinds.length == 2 && hooks.all (·.intSubclass))) then none else
       return ⟨name, .readGlobal base, before, hooks⟩
 
 def defineMethods? (scope : Scope) (child : ScopeTree) (name : String) (bases : List Expr)
     (body : List Stmt) : Option MethodCode :=
-  ((defineMethod? scope child name bases body).map .ordinary).orElse
-    (fun _ => (defineHooks? scope child name bases body).map .hooks)
+  ((defineMethod? scope child name bases body).map .ordinary).orElse fun _ =>
+    ((defineHooks? scope child name bases body).map .hooks).orElse fun _ =>
+      (defineClassCell? scope child name bases body).map .lexicalCell
 
 structure Use where
   code : Code
@@ -228,6 +345,18 @@ private def bindType? (scope : Scope) (target : String) (value : Expr) : Option 
   let call ← stockTypeCall? scope value
   return ⟨.storeGlobal target (.stockTypeCall call) done, some target⟩
 
+/-- Use the class frame's private result slot, never a source binding. The
+ordinary call must return before reading the field of that actual object;
+reading the class namespace directly would skip construction and faults. -/
+private def constructedFieldCheck? (scope : Scope) (classes : List String) (receiver field : String)
+    (expected : Expr) : Option Use := do
+  if !classes.contains receiver || Class.reserved field || field == "mro" then none else
+    let _ ← globalReference? scope receiver
+    let value ← Dictionary.atom? expected
+    let fieldRead : BaseOperand := .readAttribute (.slot (.local 0)) field
+    return ⟨.call (.local 0) (.readGlobal receiver) []
+      (.assert (.stockEquality false fieldRead (.literal (Value.ofTupleElement value))) done), none⟩
+
 /-- The syntactic candidate list is for admission only. Every observation
 checks the live receiver and resolves right-hand names in order. -/
 def use? (scope : Scope) (classes : List String) : Stmt → Option Use
@@ -259,6 +388,15 @@ def use? (scope : Scope) (classes : List String) : Stmt → Option Use
     if !classes.contains receiver || !observableField field then none else
       let _ ← globalReference? scope receiver
       return check (.noneField receiver field)
+  | .assert_ (.comparison (.call (.name "type") [.name actual]) [(.ne, .name expected)]) none
+  | .assert_ (.comparison (.callWith (.name "type") [(.positional, .name actual)]) [(.ne, .name expected)]) none => do
+    let callee ← typeRead? scope "type"
+    let actual ← typeRead? scope actual
+    let expected ← typeRead? scope expected
+    return ⟨.assert (.stockTypeNe callee actual expected) done, none⟩
+  | .assert_ (.comparison (.attribute (.call (.name receiver) []) field) [(.eq, expected)]) none
+  | .assert_ (.comparison (.attribute (.callWith (.name receiver) []) field) [(.eq, expected)]) none =>
+    constructedFieldCheck? scope classes receiver field expected
   | .assert_ (.comparison (.attribute (.name receiver) field) [(.eq, expected)]) none => do
     if !classes.contains receiver then none else
       let _ ← globalReference? scope receiver

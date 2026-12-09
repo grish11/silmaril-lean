@@ -32,3 +32,39 @@ canonical source suffix is introduced here.
 
 Frozen artifact SHA-256
 `13f8d9320f228e29eb41cfb72166bf5a8ba542f2b92da330d76d324e794a7b9b`.
+
+## Returning schedule boundary
+
+`WriteCopy.Example.final_bind_iff` inverts the concrete `Entry.Scheduled.Step`
+from the framed done pool. It identifies the only transition as the caller
+let/bind and proves its successor is `done`. `framed_done_return` consumes an
+arbitrary returning schedule at that pool, proving the schedule is exactly one
+slot-zero bind and the observed result is `.val [.integer 0]`.
+
+The nine-selection EmptyMain prologue remains a separate program-table
+certificate. Its installed `f` body is `Guarded.EmptyMain.callee`, which
+returns its argument after the protected store. The checked composite framed
+suffix uses `Program.denote table`, whose installed `f` body includes the
+write, public copy, EndCall and returned value. The two table entries are
+therefore not definitionally the same function, so the current artifacts do
+not support a sound end-to-end arbitrary-schedule theorem from EmptyMain
+without an explicit table-equivalence or a new combined client. This PR lands
+the reusable final-bind characterization at the exact handoff.
+
+## Combined empty-main table
+
+The `Example.Combined` client defines one installed table containing
+`Guarded.EmptyMain.main` under `main` and `WriteCopy.Example.function` under
+`f`. `Combined.prologue` and `Combined.reach_ready` replay the actual nine
+allocation, reference, InitCall, retag and discard selections under that one
+program. The proof uses only the `main` lookup. The `f` call is still the
+running expression at `ready`, so no `f` body is selected during the prefix.
+`Combined.f_lookup` proves the reached suffix lookup agrees with the checked
+WriteCopy table.
+
+The existing `framed_pointer_sequence` and `framed_pointer_physical_run` are
+parameterized over `Program.denote WriteCopy.Example.table` in their Iris
+world and step relation. Transferring them to `Combined.program` requires a
+lookup-indexed step relation lemma for every active suffix redex. This PR
+lands the combined prologue and exact lookup interface without claiming that
+transfer or the original EmptyMain program's adequacy.

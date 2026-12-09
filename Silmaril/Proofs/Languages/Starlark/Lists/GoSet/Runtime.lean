@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.GoSet.Thms
+import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Thms
 import Silmaril.Languages.Starlark.Lists.GoDictionary.Growth.Thms
 import Silmaril.Languages.Starlark.Lists.GoDictionary.Deletion.Thms
 
@@ -136,6 +137,41 @@ private theorem collects_run (heap : Heap) (fuel : Nat) (values : List Value) (s
           simpa [collect, check, step, bind, Except.bind, Except.mapError] using
             (Collects.next (check ▸ ck) ran (ih tail next (insert_valid valid step)))
 
+private theorem constructor_eq {heap : Heap} {fuel : Nat} {values : List Value} {storage : Storage}
+    {out : Except Error Storage} (ran : CollectsConstructor heap fuel values storage out) :
+    collectConstructor heap fuel values storage = out := by
+  induction ran with
+  | done => simp [collectConstructor]
+  | work => rfl
+  | fault step => simp [collectConstructor, step, bind, Except.bind]
+  | next step _ ih => simp [collectConstructor, step, bind, Except.bind, ih]
+
+private theorem constructor_run (heap : Heap) (fuel : Nat) (values : List Value) (storage : Storage) :
+    CollectsConstructor heap fuel values storage (collectConstructor heap fuel values storage) := by
+  induction fuel generalizing values storage with
+  | zero => cases values with
+    | nil => exact .done
+    | cons => exact .work
+  | succ fuel ih =>
+    cases values with
+    | nil => exact .done
+    | cons key tail =>
+      cases step : insertConstructor heap storage key with
+      | error => simpa [collectConstructor, step, bind, Except.bind] using (CollectsConstructor.fault step (fuel := fuel) (tail := tail))
+      | ok after => simpa [collectConstructor, step, bind, Except.bind] using (CollectsConstructor.next step (ih tail after))
+
+private theorem builds_eq {state : State} {values : List Value} {out : Except Error Storage}
+    (ran : Builds state values out) : constructorCollector state values = out := by
+  cases ran with
+  | scalar flag build => simp [constructorCollector, flag, collects_eq build (empty_valid state.heap)]
+  | methods flag build => simp [constructorCollector, flag, constructor_eq build]
+
+private theorem builds_run (state : State) (values : List Value) :
+    Builds state values (constructorCollector state values) := by
+  cases flag : state.boundSearchIdentity
+  · simpa [constructorCollector, flag] using (Builds.scalar flag (collects_run state.heap inputLimit values empty (empty_valid state.heap)))
+  · simpa [constructorCollector, flag] using (Builds.methods flag (constructor_run state.heap inputLimit values empty))
+
 theorem allocates_iff (state : State) (operand : Option Value) (out : Outcome Value) :
     Allocates state operand out ↔ Runtime.allocate operand state = out := by
   constructor
@@ -143,7 +179,7 @@ theorem allocates_iff (state : State) (operand : Option Value) (out : Outcome Va
     cases ran with
     | projectionFault read => simp [Runtime.allocate, projects_eq read, Except.bind]
     | memberFault read build | fresh read build =>
-      simp [Runtime.allocate, projects_eq read, collects_eq build (empty_valid state.heap), Except.bind]
+      simp [Runtime.allocate, projects_eq read, builds_eq build, Except.bind]
   · intro equal
     have read := projects_run state.heap operand
     cases projected : project state.heap operand with
@@ -151,8 +187,8 @@ theorem allocates_iff (state : State) (operand : Option Value) (out : Outcome Va
       exact (by simpa [Runtime.allocate, projected, Except.bind] using equal : .error error state = out) ▸
         Allocates.projectionFault (projected ▸ read)
     | ok values =>
-      have build := collects_run state.heap inputLimit values empty (empty_valid state.heap)
-      cases built : collect state.heap inputLimit values empty with
+      have build := builds_run state values
+      cases built : constructorCollector state values with
       | error error =>
         exact (by simpa [Runtime.allocate, projected, built, Except.bind] using equal : .error error state = out) ▸
           Allocates.memberFault (projected ▸ read) (built ▸ build)
@@ -161,43 +197,21 @@ theorem allocates_iff (state : State) (operand : Option Value) (out : Outcome Va
           simpa [Runtime.allocate, projected, built, Except.bind] using equal
         exact same ▸ Allocates.fresh (projected ▸ read) (built ▸ build)
 
-private theorem observes_eq {heap address out} (read : Observes heap address out) : readCell heap address = out := by
-  cases read with
-  | missing found | live found => simp [readCell, found]
-  | wrong found wrong =>
-    rename_i cell
-    rcases cell with ⟨contents, frozen⟩
-    cases contents with
-    | set values => exact (wrong values rfl).elim
-    | _ => simp [readCell, found]
-
-private theorem observes_run (heap : Heap) (address : Address) : Observes heap address (readCell heap address) := by
-  suffices ∃ out, Observes heap address out by
-    obtain ⟨_, ran⟩ := this
-    exact observes_eq ran ▸ ran
-  cases found : heap[address]? with
-  | none => exact ⟨_, .missing found⟩
-  | some cell =>
-    rcases cell with ⟨contents, frozen⟩
-    cases contents with
-    | set => exact ⟨_, .live found⟩
-    | _ => exact ⟨_, .wrong found (by simp)⟩
-
 theorem observes_iff (heap : Heap) (address : Address) (out : Except Error (List Value × Bool)) :
     Observes heap address out ↔ readCell heap address = out :=
-  ⟨observes_eq, fun equal => equal ▸ observes_run heap address⟩
+  snapshot_observes_iff heap address out
 
 theorem guards_iff (state : State) (address : Address) (out : Outcome Unit) :
     Guards state address out ↔ guardMutable address state = out := by
   have sound {out : Outcome Unit} (ran : Guards state address out) : guardMutable address state = out := by
     cases ran with
-    | fault obs | frozen obs => simp [guardMutable, observes_eq obs]
-    | active obs hit | ready obs hit => simp [guardMutable, observes_eq obs, hit]
+    | fault obs | frozen obs => simp [guardMutable, guardedMembers, (observes_iff ..).mp obs]
+    | active obs hit | ready obs hit => simp [guardMutable, guardedMembers, (observes_iff ..).mp obs, hit]
   refine ⟨sound, fun equal => ?_⟩
   suffices ∃ out, Guards state address out by
     obtain ⟨_, ran⟩ := this
     exact ((sound ran).symm.trans equal) ▸ ran
-  have read := observes_run state.heap address
+  have read := (observes_iff state.heap address _).mpr rfl
   cases found : readCell state.heap address with
   | error => exact ⟨_, .fault (found ▸ read)⟩
   | ok pair =>
@@ -208,5 +222,46 @@ theorem guards_iff (state : State) (address : Address) (out : Outcome Unit) :
       by_cases active : address ∈ state.iterators
       · exact ⟨_, .active (found ▸ read) active⟩
       · exact ⟨_, .ready (found ▸ read) active⟩
+
+private theorem guarded_error {state : State} {address : Address} {error : Error} :
+    Guards state address (.error error state) ↔
+      guardedMembers state.heap state.iterators address = .error error := by
+  rw [guards_iff, guardMutable]
+  cases guardedMembers state.heap state.iterators address <;> simp
+
+private theorem guarded_ready {state : State} {address : Address} {members : List Value}
+    (read : Observes state.heap address (.ok (members, false))) (inactive : address ∉ state.iterators) :
+    guardedMembers state.heap state.iterators address = .ok members := by
+  simp [guardedMembers, (observes_iff ..).mp read, inactive]
+
+theorem editsMembers_iff (state : State) (address : Address)
+    (plan : List Value → Except Error (Option (List Value)))
+    (plans : List Value → Except Error (Option (List Value)) → Prop)
+    (agree : ∀ members result, plans members result ↔ plan members = result) (out : Outcome Value) :
+    EditsMembers state address plans out ↔ editMembers address plan state = out := by
+  have sound {out} (h : EditsMembers state address plans out) : editMembers address plan state = out := by
+    cases h with
+    | guarded guard => simp [editMembers, guarded_error.mp guard, Except.bind]
+    | fault read inactive runs | unchanged read inactive runs | replace read inactive runs =>
+      simp [editMembers, guarded_ready read inactive, (agree ..).mp runs, Except.bind]
+  refine ⟨sound, fun equal => ?_⟩
+  suffices ∃ result, EditsMembers state address plans result by
+    obtain ⟨_, ran⟩ := this
+    exact ((sound ran).symm.trans equal) ▸ ran
+  cases read : readCell state.heap address with
+  | error error => exact ⟨_, .guarded (error := error) (guarded_error.mpr (by simp [guardedMembers, read]))⟩
+  | ok pair =>
+    rcases pair with ⟨members, _ | _⟩
+    · by_cases active : address ∈ state.iterators
+      · exact ⟨_, .guarded (error := .activeIteration address)
+          (guarded_error.mpr (by simp [guardedMembers, read, active]))⟩
+      · have observed := (observes_iff ..).mpr read
+        cases planned : plan members with
+        | error => exact ⟨_, .fault observed active ((agree ..).mpr planned)⟩
+        | ok next =>
+          cases next with
+          | none => exact ⟨_, .unchanged observed active ((agree ..).mpr planned)⟩
+          | some => exact ⟨_, .replace observed active ((agree ..).mpr planned)⟩
+    · exact ⟨_, .guarded (error := .frozen address) (guarded_error.mpr (by simp [guardedMembers, read]))⟩
 
 end Silmaril.Proofs.Languages.Starlark.Lists.GoSet.Runtime

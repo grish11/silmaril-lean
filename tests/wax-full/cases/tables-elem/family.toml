@@ -129,3 +129,43 @@ expect = "reject"
 covers = ["table-init", "type-error"]
 error = "The element type '&?extern' is not compatible with the expected element type '&?func'"
 note = "table.init of a funcref table from an externref segment is rejected."
+
+[[case]]
+file = "reject_segment_attr_start.wax"
+expect = "reject"
+error = "The start annotation is not allowed here."
+covers = ["segment-attributes", "elem-passive"]
+note = "An element segment accepts no annotation (check_attributes): #[start] is 'not allowed here' (issue #8272)."
+
+[[case]]
+file = "reject_segment_attr_export_guard.wax"
+expect = "reject"
+error = "The export annotation is not allowed here."
+covers = ["segment-attributes", "elem-active", "conditional-guard"]
+note = "A guarded export on an element segment: the attribute's error is reported, not the refusal to emit an open conditional."
+
+[[case]]
+file = "elem_active_nondefault_table64.wax"
+expect = "accept"
+covers = ["elem-active", "table64", "constant-offset"]
+note = "Active element segments on a second table and on an i64 table, with a literal offset and an extended-const offset reading an immutable i64 global."
+
+[[case]]
+file = "elem_items_const.wax"
+expect = "accept"
+covers = ["elem-active", "elem-items", "constant-items"]
+note = "Element items as constant expressions: null, function names, an imported function, struct and array allocations, i31 and extern conversions; the function table is not table 0."
+
+[[case]]
+file = "reject_elem_offset_i32_on_i64.wax"
+expect = "reject"
+error = "This expression has type 'i32' but is expected to have type 'i64'."
+covers = ["elem-active", "offset-width", "table64"]
+note = "An i32 offset on an i64 table is rejected (the offset has the table's address type)."
+
+[[case]]
+file = "reject_elem_offset_i64_on_i32.wax"
+expect = "reject"
+error = "This expression has type 'i64' but is expected to have type 'i32'."
+covers = ["elem-active", "offset-width"]
+note = "An i64 offset on an i32 table is rejected."

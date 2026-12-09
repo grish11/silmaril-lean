@@ -162,6 +162,14 @@ theorem decode?_eq_none_iff {b : ByteArray} :
   rw [Option.eq_none_iff_forall_ne_some]
   exact forall_congr' fun m => by rw [Ne, decode?_eq_some_iff']; tauto
 
+/-- **Writer interface.** For bytes any sound writer produced (`Encodes b m`), decoding returns
+`m` exactly within the locals limit, and fails otherwise. -/
+theorem decode?_of_encodes {b : ByteArray} {m : Wasm.Module} (h : Encodes b.data.toList m) :
+    (decode? b = some m ↔ WithinLocalsLimit m) ∧ (decode? b = none ↔ ¬ WithinLocalsLimit m) :=
+  ⟨⟨fun hd => decode?_withinLocalsLimit hd, decode?_complete h⟩, by
+    rw [decode?_eq_none_iff]
+    exact ⟨fun hn hl => hn m h hl, fun hn m' h' hl => hn (functional h' h ▸ hl)⟩⟩
+
 /-- **Output agreement, characterized through the grammar.** For inputs encoding modules
 within the limit, the decoder agrees on them exactly when they encode the same module. -/
 theorem decode?_eq_iff {b₁ b₂ : ByteArray} {m₁ m₂ : Wasm.Module}

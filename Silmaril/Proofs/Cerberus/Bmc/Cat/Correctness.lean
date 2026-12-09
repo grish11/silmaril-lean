@@ -90,4 +90,77 @@ theorem guarded_path_iff {n : Nat} (η : Env n) (r : Fin n → Fin n → Prop) (
     | @single y h => exact .single ⟨x.property, y.property, h⟩
     | @tail y z _ edge ih => exact ih.tail ⟨y.property, z.property, edge⟩
 
+private theorem set_visible {n : Nat} (η : Env n) (visible : Fin n → Bool) (e : SetExpr) (a : Fin n) :
+    e.eval { η with visible := visible } a = e.eval η a := by
+  induction e with
+  | base s => cases s <;> rfl
+  | _ => simp [SetExpr.eval, *]
+
+private theorem simple_visible {n : Nat} {α : Type} (η : Env n) (visible : Fin n → Bool)
+    (ref : α → Matrix n) (e : SimpleExpr α) :
+    e.eval { η with visible := visible } ref = e.eval η ref := by
+  induction e with
+  | prim r => cases r <;> rfl
+  | _ => simp [SimpleExpr.eval, set_visible, *]
+
+private theorem expr_visible {n : Nat} {α : Type} (η : Env n) (visible : Fin n → Bool)
+    (ref : α → Matrix n) (e : Expr α) :
+    e.eval { η with visible := visible } ref = e.eval η ref := by
+  cases e <;> simp [Expr.eval, simple_visible]
+
+private theorem binding_visible {n : Nat} {α : Type} (η : Env n) (visible : Fin n → Bool)
+    (ref : α → Matrix n) (e : Expr α) :
+    e.evalBinding { η with visible := visible } ref = e.evalBinding η ref := by
+  simp [Expr.evalBinding, set_visible, expr_visible]
+
+theorem evalChecks_visible {n : Nat} (p : Program) (η : Env n) (visible : Fin n → Bool) :
+    p.evalChecks { η with visible := visible } = p.evalChecks η := by
+  have hcheck : ({ η with visible := visible } : Env n).evalCheck = η.evalCheck := by
+    funext k e
+    simp [Env.evalCheck, simple_visible]
+  simp only [Program.evalChecks, binding_visible, hcheck]
+
+private theorem map_labelled_checks {n : Nat} (η : Env n) (bindings : Bindings n)
+    (cs : List Constraint) :
+    (cs.mapM (fun (c : Constraint) => do return (c.label, ← c.checkWith bindings η.evalCheck))).map
+        (List.map Prod.snd) = cs.mapM (fun c => c.checkWith bindings η.evalCheck) := by
+  induction cs with
+  | nil => rfl
+  | cons c cs ih =>
+    rw [List.mapM_cons, List.mapM_cons]
+    cases hc : c.checkWith bindings η.evalCheck with
+    | error _ => rfl
+    | ok b =>
+      change (do
+        let rest ← cs.mapM (fun (c : Constraint) => do return (c.label, ← c.checkWith bindings η.evalCheck))
+        pure ((c.label, b) :: rest)).map (List.map Prod.snd) =
+        (do let rest ← cs.mapM (fun (c : Constraint) => c.checkWith bindings η.evalCheck); pure (b :: rest))
+      rw [← ih]
+      cases cs.mapM (fun (c : Constraint) => do return (c.label, ← c.checkWith bindings η.evalCheck)) <;> rfl
+
+theorem run_checks {n : Nat} (p : Program) (η : Env n) (r : Report n)
+    (h : p.run η = .ok r) : p.evalChecks η = .ok (r.checks.map Prod.snd) := by
+  unfold Program.run at h
+  cases hb : p.evalBindings η with
+  | error e => rw [hb] at h; contradiction
+  | ok bindings =>
+    simp only [hb, bind, Except.bind, Program.reportWith] at h
+    cases hh : bindings.require .hb <;> simp only [hh] at h
+    case error => contradiction
+    case ok hbMat =>
+      split at h
+      · contradiction
+      · rename_i checks hchecks
+        split at h
+        · contradiction
+        · split at h
+          · contradiction
+          · cases h
+            change (p.evalBindings η >>= fun bs => p.constraints.mapM
+              (fun c => c.checkWith bs η.evalCheck)) = _
+            rw [hb]
+            change p.constraints.mapM (fun c => c.checkWith bindings η.evalCheck) = _
+            rw [← map_labelled_checks]
+            exact congrArg (Except.map (List.map Prod.snd)) hchecks
+
 end Silmaril.Cerberus.Bmc.Cat.Proofs

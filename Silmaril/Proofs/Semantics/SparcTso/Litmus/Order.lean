@@ -86,9 +86,9 @@ theorem envFp_glob {L : List (Loc × Val)} {s : Footstep Loc Val} (h : s ∈ env
 /-- A read `x=c` executed first after environment writes `E`, from an empty-buffer
 requirement, sees `c` as the last write to `x` in `E`, or, if `E` does not write `x`,
 requires `x : c` of the initial state. -/
-theorem read_env {x : Loc} {c : Val} {E : List (Loc × Val)} {S : Set (Footstep Loc Val)}
+theorem read_env_at {x : Loc} {c : Val} {E : List (Loc × Val)} {S : Set (Footstep Loc Val)}
     {s : Footstep Loc Val} (hs : s ∈ seqFp (envFp E) (seqFp (Act.read x c).footprint S))
-    (hz : Zeta s.1) :
+    (hz : ∀ e, s.1 (.buf x) = some e → e = .zero) :
     lastWrite E x = some c ∨ (lastWrite E x = none ∧ s.1 (.glob x) = some c) := by
   obtain ⟨e, he, t, ⟨r, hr, q, -, -, rfl⟩, ok, rfl⟩ := hs
   have eb := envFp_buf he x
@@ -111,8 +111,14 @@ theorem read_env {x : Loc} {c : Val} {E : List (Loc × Val)} {S : Set (Footstep 
           rw [← lastWrite_isSome] at this
           simp [hlw] at this
       simp [Footstep.seq, h1, eg, hlw, gl, bf]
-  · have := hz x (BEntry.mk c (k + 1)) (by simp [Footstep.seq, eb.1, eb.2, bf])
+  · have := hz (BEntry.mk c (k + 1)) (by simp [Footstep.seq, eb.1, eb.2, bf])
     cases this
+
+theorem read_env {x : Loc} {c : Val} {E : List (Loc × Val)} {S : Set (Footstep Loc Val)}
+    {s : Footstep Loc Val} (hs : s ∈ seqFp (envFp E) (seqFp (Act.read x c).footprint S))
+    (hz : Zeta s.1) :
+    lastWrite E x = some c ∨ (lastWrite E x = none ∧ s.1 (.glob x) = some c) :=
+  read_env_at hs (hz x)
 
 /-- The IRIW reader `y=b → x=c` cannot run from an empty-buffer requirement when the
 environment before it ends with `x := a` (`a ≠ c`) and nothing between the two reads
@@ -145,6 +151,63 @@ theorem iriw_reader {x y : Loc} (hxy : x ≠ y) {a b c : Val} (hac : a ≠ c)
       (by simp [g₀, hx])
       (by simp [Footstep.seq, hyx.1, hyx.2.2, e₁x, g₁, l₁, gl, bf])
     exact hac this
+  · have := hz x (BEntry.mk c (k + 1))
+      (by simp [Footstep.seq, b₀.1, b₀.2, hyx.2.1, hyx.2.2, b₁.1, b₁.2, bf])
+    cases this
+
+/-- The second read `x=c` of a reader `y=b → x=c` (`x ≠ y`), from an empty-buffer
+requirement, sees the last write to `x` in the environment before it, or requires
+`x : c` initially if that environment does not write `x`. -/
+theorem second_read {x y : Loc} (hxy : x ≠ y) {b c : Val} (E₀ E₁ E₂ : List (Loc × Val))
+    {s : Footstep Loc Val}
+    (hs : s ∈ seqFp (envFp E₀) (chainFp [(.read y b, E₁), (.read x c, E₂)]))
+    (hz : Zeta s.1) :
+    lastWrite (E₀ ++ E₁) x = some c ∨
+      (lastWrite (E₀ ++ E₁) x = none ∧ s.1 (.glob x) = some c) := by
+  simp only [chainFp] at hs
+  obtain ⟨s₀, h₀, t, ⟨X, ⟨ry, hry, e₁, he₁, -, rfl⟩, c', ⟨Y, ⟨rx, hrx, e₂, -, -, rfl⟩, u, hu,
+    -, rfl⟩, okX, rfl⟩, ok, rfl⟩ := hs
+  obtain rfl := unit_eq hu
+  have b₀ := envFp_buf h₀ x
+  have b₁ := envFp_buf he₁ x
+  obtain ⟨g₀, d₀⟩ := envFp_glob h₀ x
+  obtain ⟨g₁, d₁⟩ := envFp_glob he₁ x
+  have hyx : ry.1 (.glob x) = none ∧ ry.1 (.buf x) = none ∧ ry.2 = empty := by
+    rcases hry with rfl | ⟨k, rfl⟩ <;> simp [gl, bf, hxy]
+  rw [lastWrite_append]
+  rcases hrx with rfl | ⟨k, rfl⟩
+  · cases l₁ : lastWrite E₁ x with
+    | some v =>
+      left
+      have := compat_at okX (l := .glob x) (p := v) (q := c)
+        (by simp [Footstep.seq, hyx.2.2, g₁, l₁]) (by simp [Footstep.seq, gl, bf])
+      simp [this]
+    | none =>
+      have e₁x : e₁.1 (.glob x) = none := by
+        cases h : e₁.1 (.glob x) with
+        | none => rfl
+        | some _ =>
+          have := d₁.1 (by simp [h])
+          rw [← lastWrite_isSome, l₁] at this
+          cases this
+      cases l₀ : lastWrite E₀ x with
+      | some v =>
+        left
+        have := compat_at ok (l := .glob x) (p := v) (q := c)
+          (by simp [g₀, l₀])
+          (by simp [Footstep.seq, hyx.1, hyx.2.2, e₁x, g₁, l₁, gl, bf])
+        simp [this]
+      | none =>
+        right
+        have e₀x : s₀.1 (.glob x) = none := by
+          cases h : s₀.1 (.glob x) with
+          | none => rfl
+          | some _ =>
+            have := d₀.1 (by simp [h])
+            rw [← lastWrite_isSome, l₀] at this
+            cases this
+        refine ⟨rfl, ?_⟩
+        simp [Footstep.seq, e₀x, g₀, l₀, hyx.1, hyx.2.2, e₁x, g₁, l₁, gl, bf]
   · have := hz x (BEntry.mk c (k + 1))
       (by simp [Footstep.seq, b₀.1, b₀.2, hyx.2.1, hyx.2.2, b₁.1, b₁.2, bf])
     cases this

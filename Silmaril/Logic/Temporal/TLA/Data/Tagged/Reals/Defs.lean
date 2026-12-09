@@ -108,6 +108,21 @@ end Value
 noncomputable def SetData.reals : SetData.{u} :=
   ⟨ZFSet.range (fun r : ULift.{u} ℝ => (Value.real.{u} r.down).code)⟩
 
+/-- Naturals `a .. b == {i ∈ Int : (a ≤ i) ∧ (i ≤ b)}` (Fig. 18.6) for real
+bounds `a` and `b`. The members are the tagged integers between the bounds in
+the field order of `ℝ`; this is a set of integers, not an interval of reals. -/
+noncomputable def SetData.realRange (a b : ℝ) : SetData.{u} :=
+  integers.sep (fun v => ∃ n : ℤ, Value.integer n = v ∧ a ≤ n ∧ (n : ℝ) ≤ b)
+
+/-- Naturals `a .. b` on real bounds, integral or not. Fig. 18.6 defines it by
+comprehension over `Int` with the ProtoReals `\leq`, whose first CASE arm is
+the field order whenever both sides are reals. A bound that is not a real
+keeps the integer interval's policy call, with the same tag and arguments. -/
+noncomputable def Value.realInterval (policy : Unspecified.{u}) (x y : Value.{u}) : Value.{u} :=
+  match x.asReal, y.asReal with
+  | some a, some b => set (SetData.realRange a b)
+  | _, _ => policy .interval [x, y]
+
 namespace Decimal
 
 /-- The natural number written by a list of decimal digits, most significant first. -/

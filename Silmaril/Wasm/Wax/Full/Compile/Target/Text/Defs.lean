@@ -50,6 +50,29 @@ abbrev TFuncType := FuncType TIdx String
 /-- `typeuse = idx option * functype option`. -/
 abbrev TTypeUse := Option TIdx × Option TFuncType
 
+namespace Text
+
+/-- `cond`: the condition of a `(@if …)` annotation (kept, not evaluated). -/
+inductive CmpOp where
+  | eq | ne | lt | gt | le | ge
+  deriving Repr, DecidableEq, Inhabited
+
+inductive Cond where
+  | var (name : String)
+  /-- A string condition, as bytes: upstream conditions are OCaml strings, and a `\xNN`
+  escape can make them invalid UTF-8. -/
+  | string (bytes : List UInt8)
+  /-- A version, with OCaml `int` components: the reference compiler accepts a hex
+  component in `[2^62, 2^63)` and wraps it to a negative number. -/
+  | version (major minor patch : Int)
+  | and (cs : List Cond)
+  | or (cs : List Cond)
+  | not (c : Cond)
+  | cmp (op : CmpOp) (a b : Cond)
+  deriving Repr, Inhabited
+
+end Text
+
 /-- `Ast.Text`. -/
 abbrev Spelling.text : Spelling where
   Idx := TIdx
@@ -58,6 +81,8 @@ abbrev Spelling.text : Spelling where
   Alias := String
   Const := TConst
   V128 := TV128
+  Cond := Text.Cond
+  TextOnly := Unit
 
 /-- Instructions of the text instance. -/
 abbrev TInstr := Instr Spelling.text

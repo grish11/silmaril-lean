@@ -6,6 +6,7 @@ import Silmaril.Proofs.Semantics.SparcTso.Unbuffer.Recovery
 import Silmaril.Proofs.Semantics.SparcTso.Unbuffer.Counterexample
 import Silmaril.Proofs.Semantics.SparcTso.Unbuffer.Lemma41
 import Silmaril.Proofs.Semantics.SparcTso.Unbuffer.Omega
+import Silmaril.Proofs.Semantics.SparcTso.Unbuffer.Flushed
 
 /-!
 # SPARC TSO: recovering `P_PO` from `P_TSO` by `U`
@@ -169,6 +170,33 @@ theorem Lemma41.wellBalanced_of_finite {p : Cmd Loc Val} {P : TPomset Loc Val}
 theorem Lemma41.balancing_unique {p : Cmd Loc Val} {P : TPomset Loc Val} (h : P ∈ p.ptso)
     (hf : Finite P.E) (ω ω' : Balancing P) : ω.equiv = ω'.equiv :=
   Proofs.Semantics.SparcTso.Unbuffer.balancing_unique p h hf ω ω'
+
+/-! ### Flushing properties of `ω`
+
+Used by the soundness proof (Theorem 4.4, axioms F, J and Vb). Each holds for the
+pairing built by the induction on phrases (`Proofs.…Unbuffer.Flushed`, one invariant
+per property), hence for every `ω` by uniqueness. -/
+
+/-- Fork: a buffer write below two incomparable events is flushed below both. -/
+theorem Lemma41.flush_lt_fork {p : Cmd Loc Val} {P : TPomset Loc Val} (h : P ∈ p.ptso)
+    (hf : Finite P.E) (ω : Balancing P) (b : BufPairing.Ev P Act.IsBufWrite) (a₂ a₃ : P.E)
+    (h₂ : P.lt b.1 a₂) (h₃ : P.lt b.1 a₃) (hinc : P.Incomparable a₂ a₃) :
+    P.lt (ω.toIso.toEquiv b).1 a₂ ∧ P.lt (ω.toIso.toEquiv b).1 a₃ :=
+  Proofs.Semantics.SparcTso.Unbuffer.omega_forkFlushed h hf ω b a₂ a₃ h₂ h₃ hinc
+
+/-- Join: a buffer write incomparable with `a` is flushed below every event above both. -/
+theorem Lemma41.flush_lt_join {p : Cmd Loc Val} {P : TPomset Loc Val} (h : P ∈ p.ptso)
+    (hf : Finite P.E) (ω : Balancing P) (b : BufPairing.Ev P Act.IsBufWrite) (a c : P.E)
+    (hinc : P.Incomparable b.1 a) (hbc : P.lt b.1 c) (hac : P.lt a c) :
+    P.lt (ω.toIso.toEquiv b).1 c :=
+  Proofs.Semantics.SparcTso.Unbuffer.omega_joinFlushed h hf ω b a c hinc hbc hac
+
+/-- The flush of a buffer write is comparable with every event above the write. -/
+theorem Lemma41.flush_comparable {p : Cmd Loc Val} {P : TPomset Loc Val} (h : P ∈ p.ptso)
+    (hf : Finite P.E) (ω : Balancing P) (b : BufPairing.Ev P Act.IsBufWrite) (e : P.E)
+    (hbe : P.lt b.1 e) :
+    (ω.toIso.toEquiv b).1 = e ∨ P.lt (ω.toIso.toEquiv b).1 e ∨ P.lt e (ω.toIso.toEquiv b).1 :=
+  Proofs.Semantics.SparcTso.Unbuffer.omega_comparable h hf ω b e hbe
 
 /-- What §4's soundness and completeness proofs use about a finite `P ∈ P_TSO(p)`:
 it has an `ω`, and its underlying program order is a finite `P_PO(p)` pomset. -/

@@ -27,6 +27,20 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "conditional/dup_type_branch_off.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "conditional/dup_type_disjoint.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "conditional/export-guard.wax": {
   "custom": "ok",
   "faithful": "bytes",
@@ -146,6 +160,34 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "control/dispatch_stack_entry.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "control/dispatch_trailing_init.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "control/dispatch_trailing_let.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "control/dispatch_trailing_value.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "control/if_forms.wax": {
   "custom": "ok",
   "faithful": "bytes",
@@ -160,7 +202,28 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "control/match_default_let.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "control/match_trailing_value.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "control/multi_value_block.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "control/nested_trailing_let.wax": {
   "custom": "ok",
   "faithful": "bytes",
   "fixpoint": "ok",
@@ -188,12 +251,33 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "control/while_step_residual.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "control/while_step_scope.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "custom-descriptors/descriptor-casts.wax": {
   "custom": "ok",
   "faithful": "bytes",
   "fixpoint": "ok",
   "names": "ok",
   "roundtrip": "differs: section ids 10"
+ },
+ "custom-descriptors/descriptor-init.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
  },
  "custom-descriptors/descriptor-pair.wax": {
   "custom": "ok",
@@ -328,6 +412,13 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "functions/compact_imports_declared.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "functions/compact_imports_off.wax": {
   "custom": "ok",
   "faithful": "bytes",
@@ -384,6 +475,55 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "functions/start_import.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "functions/start_typeref.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "functions/synth_extra_global.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "lost 1 of 3: type/0='<func:get>'->'t'",
+  "roundtrip": "bytes"
+ },
+ "functions/synth_extra_order.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "differs",
+  "names": "lost 6 of 29: type/0='<func:d>'->'t', type/1='<func:g6>'->'t_2', type/2='<func:c>'->'t_3', type/3='<func:b>'->'t_4'",
+  "roundtrip": "differs: section ids 1,6,10"
+ },
+ "functions/synth_extra_param.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "differs",
+  "names": "lost 1 of 5: type/1='<func:id>'->'t'",
+  "roundtrip": "differs: section ids 1,6"
+ },
+ "functions/synth_reuse_alias.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "functions/synth_reuse_plain.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "functions/typed_ref_param.wax": {
   "custom": "ok",
   "faithful": "bytes",
@@ -420,6 +560,13 @@
   "roundtrip": "bytes"
  },
  "gc/i31.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "gc/match_null_first.wax": {
   "custom": "ok",
   "faithful": "bytes",
   "fixpoint": "ok",
@@ -727,6 +874,13 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "locals-globals/assign_holes.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "locals-globals/assign_tee.wax": {
   "custom": "ok",
   "faithful": "bytes",
@@ -734,7 +888,28 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "locals-globals/call_callee_after_args.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "locals-globals/call_indirect_index_after_args.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "locals-globals/compound_assign.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "locals-globals/compound_hole_block.wax": {
   "custom": "ok",
   "faithful": "bytes",
   "fixpoint": "ok",
@@ -804,7 +979,21 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "memory-data/data_active_nondefault_mem64.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "memory-data/data_active_passive.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "memory-data/data_offset_const_exprs.wax": {
   "custom": "ok",
   "faithful": "bytes",
   "fixpoint": "ok",
@@ -831,6 +1020,13 @@
   "fixpoint": "ok",
   "names": "ok",
   "roundtrip": "differs: section ids 7"
+ },
+ "memory-data/lane_fixture.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
  },
  "memory-data/load_store_widths.wax": {
   "custom": "ok",
@@ -972,7 +1168,21 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "simd/all_ops.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "simd/compare_select.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "simd/const_edges.wax": {
   "custom": "ok",
   "faithful": "bytes",
   "fixpoint": "ok",
@@ -1063,6 +1273,13 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "stack-switching/bind_init.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "stack-switching/cont_type.wax": {
   "custom": "ok",
   "faithful": "bytes",
@@ -1071,6 +1288,13 @@
   "roundtrip": "bytes"
  },
  "stack-switching/multi_result.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "stack-switching/receiver_init.wax": {
   "custom": "ok",
   "faithful": "bytes",
   "fixpoint": "ok",
@@ -1223,6 +1447,20 @@
   "fixpoint": "ok",
   "names": "ok",
   "roundtrip": "differs: section ids 10"
+ },
+ "tables-elem/elem_active_nondefault_table64.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "tables-elem/elem_items_const.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
  },
  "tables-elem/elem_segments.wax": {
   "custom": "ok",

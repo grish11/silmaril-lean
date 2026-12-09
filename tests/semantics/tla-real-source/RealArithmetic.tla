@@ -40,4 +40,13 @@ IntegralReciprocal == (-0.5) ^ (-3)
 ZeroNegative == 0.0 ^ (-2)
 NegativeFractional == 4 ^ (-0.5)
 IntegerReciprocal == 2 ^ (-1)
+PositiveInterval == 0.5 .. 2.5 = 1 .. 2
+NegativeInterval == -1.5 .. 0.5 = -1 .. 0
+EmptyFractional == 0.25 .. 0.75 = {}
+EmptyReversed == 2 .. 1.5 = {}
+IntervalMember == 1 \in 0.5 .. 1.5
+NonintegerMember == 0.5 \in 0 .. 1.5
+IntegralBounds == 1.0 .. 3.0 = 1 .. 3
+BadIntervalLeft == TRUE .. 2.5
+BadIntervalRight == 0.5 .. {}
 ====

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Check the Sequences `\\o`/`SubSeq` and mixed `Append`/`Head`/`Tail` source denotations and
-optionally the pinned Java tools."""
+"""Check the Sequences `\\o`/`SubSeq`, mixed `Append`/`Head`/`Tail` and mixed `SelectSeq` source
+denotations, the direct `SelectSeq` adapter's Naturals stub rejection, and optionally the
+pinned Java tools."""
 
 import argparse
 import os
@@ -71,6 +72,113 @@ MIXED_SHADOWS = {
     "ShadowHead": "Head(s) == s\n",
     "ShadowAppendLet": "Probe == LET Append(a, b) == a IN 1\n",
 }
+
+
+# Mixed SelectSeq calls in SelectSeqSource. TLC checks these invariants from
+# `x = <<1, 2>>, y = 1`; the Lean module proves the calls' values for the stated states.
+SELECT_INVARIANTS = {
+    "SliceSelectValue": "SliceSelect = <<30, 40>>",
+    "AppendSelectValue": "AppendSelect = <<30, 40>>",
+    "TailSelectValue": "TailSelect = <<30, 40, 50>>",
+    "QualifiedSelectValue": "QualifiedSelect = SliceSelect",
+    "EmptyWindowValue": "EmptyWindow = << >>",
+    "DroppedValue": "Dropped = SelectSeq(x, LAMBDA e : e # y)",
+    "WindowValue": "Window = SelectSeq(Tail(x), LAMBDA e : e # Head(x))",
+}
+# Outside the interpretation the Lean call is `none`; pinned TLC raises errors.
+SELECT_ERRORS = {
+    "NotSequence": "The first argument of SelectSeq should be a sequence",
+    "NonBoolean": "should be a boolean",
+}
+# Pinned SANY rejects these calls; the Lean resolver reports the matching
+# expected-operator, actual-arity and call-arity diagnostics.
+SELECT_REJECTIONS = {
+    "SelectExpressionActual": ("P == SelectSeq(<<1>>, <<TRUE>>)\n",
+                               "in a position an operator is required"),
+    "SelectBinaryActual": ("Two(a, b) == a = b\nP == SelectSeq(<<1>>, Two)\n",
+                           "Expected arity 1 but found operator of arity 2"),
+    "SelectArity": ("P == SelectSeq(<<1>>)\n", "The operator SelectSeq requires 2 arguments"),
+}
+
+
+# Pinned Naturals tool stubs and the empty-signature SelectSeq.check. TLC
+# interprets SelectSeqStubs from `x = 0`. The Lean adapter rejects Direct, Named,
+# Sum, Through and Product at their stubs rather than expanding them, so the
+# DirectNotStub reading `e = 25` never arises; it keeps Equal and Headed.
+STUB_INVARIANTS = {
+    "EqualValue": "Equal = <<25, 25>>",
+    "HeadedValue": "Headed = <<25>>",
+    "DirectValue": "Direct = <<30>>",
+    "DirectNotStub": "Direct # <<25>>",
+    "NamedValue": "Named = Direct",
+    "SumValue": "Sum = <<25>>",
+    "ThroughValue": "Through = <<25>>",
+    "ProductValue": "Product = <<25>>",
+}
+# A caller's own `>`, in a module that does not extend Naturals, is its own
+# definition in TLC as in the Lean adapter.
+OWN_GT_INVARIANTS = {"OwnValue": "Own = <<25>>"}
+# Extending Naturals, a module cannot redeclare `>`, so `>` there is always the
+# pinned operator.
+STUB_SHADOW = "a > b == a = b\n"
+
+
+def check_select_stubs(classes, jar, work):
+    for name in ("SelectSeqStubs", "SelectSeqOwnGt"):
+        result = sany(classes, work, name)
+        if result.returncode != 0 or f"Semantic processing of module {name}" not in result.stdout:
+            raise RuntimeError(f"Unexpected SANY result for {name}:\n{result.stdout}")
+    print("Pinned SANY accepted SelectSeqStubs and SelectSeqOwnGt", flush=True)
+    (work / "StubShadow.tla").write_text(
+        f"---- MODULE StubShadow ----\nEXTENDS Naturals, Sequences\n{STUB_SHADOW}====\n",
+        encoding="utf-8")
+    result = sany(classes, work, "StubShadow")
+    if result.returncode == 0 or "already defined or declared" not in result.stdout:
+        raise RuntimeError(f"SANY accepted StubShadow:\n{result.stdout}")
+    print("Pinned SANY rejected the redeclaration StubShadow", flush=True)
+    for base, invariants in (("SelectSeqStubs", STUB_INVARIANTS), ("SelectSeqOwnGt", OWN_GT_INVARIANTS)):
+        module = f"{base}Values"
+        (work / f"{module}.tla").write_text(
+            f"---- MODULE {module} ----\nEXTENDS {base}\n"
+            + "".join(f"{name} == {body}\n" for name, body in invariants.items()) + "====\n",
+            encoding="utf-8")
+        result = tlc(jar, work, module, tuple(invariants))
+        if result.returncode == 0 and "Model checking completed. No error has been found." in result.stdout:
+            print(f"Pinned TLC checked {base} " + ", ".join(invariants), flush=True)
+        else:
+            raise RuntimeError(f"Unexpected TLC result for {base}:\n{result.stdout}")
+
+
+def check_select_seq(classes, jar, work):
+    result = sany(classes, work, "SelectSeqSource")
+    if result.returncode != 0 or "Semantic processing of module SelectSeqSource" not in result.stdout:
+        raise RuntimeError(f"Unexpected SANY result for SelectSeqSource:\n{result.stdout}")
+    print("Pinned SANY accepted SelectSeqSource", flush=True)
+    for name, (body, message) in SELECT_REJECTIONS.items():
+        (work / f"{name}.tla").write_text(
+            f"---- MODULE {name} ----\nEXTENDS Naturals, Sequences\n{body}====\n", encoding="utf-8")
+        result = sany(classes, work, name)
+        if result.returncode == 0 or message not in result.stdout:
+            raise RuntimeError(f"SANY accepted {name}:\n{result.stdout}")
+    print("Pinned SANY rejected " + ", ".join(SELECT_REJECTIONS), flush=True)
+    (work / "SelectSeqValues.tla").write_text(
+        "---- MODULE SelectSeqValues ----\nEXTENDS SelectSeqSource\n"
+        + "".join(f"{name} == {body}\n" for name, body in SELECT_INVARIANTS.items()) + "====\n",
+        encoding="utf-8")
+    result = tlc(jar, work, "SelectSeqValues", tuple(SELECT_INVARIANTS))
+    if result.returncode == 0 and "Model checking completed. No error has been found." in result.stdout:
+        print("Pinned TLC checked SelectSeqSource " + ", ".join(SELECT_INVARIANTS), flush=True)
+    else:
+        raise RuntimeError(f"Unexpected TLC result for SelectSeqSource:\n{result.stdout}")
+    for name, message in SELECT_ERRORS.items():
+        module = f"Select{name}"
+        (work / f"{module}.tla").write_text(
+            f"---- MODULE {module} ----\nEXTENDS SelectSeqSource\n"
+            f"Probe == {name} = {name}\n====\n", encoding="utf-8")
+        result = tlc(jar, work, module, ("Probe",))
+        if result.returncode == 0 or message not in result.stdout:
+            raise RuntimeError(f"TLC accepted {name}:\n{result.stdout}")
+        print(f"Pinned TLC rejected {name} ({message})", flush=True)
 
 
 def check_mixed(classes, jar, work):
@@ -195,6 +303,8 @@ def check_reference(staging, work):
             raise RuntimeError(f"TLC accepted {name}:\n{result.stdout}")
         print(f"Pinned TLC rejected {name} ({message})", flush=True)
     check_mixed(classes, jar, work)
+    check_select_seq(classes, jar, work)
+    check_select_stubs(classes, jar, work)
 
 
 def main():
@@ -211,7 +321,8 @@ def main():
     if not args.no_build:
         subprocess.run(
             [lake, "build", "--wfail", "+Silmaril.Logic.Temporal.TLA.DataElab.Sequences.Slices.Tests",
-             "+Silmaril.Logic.Temporal.TLA.DataElab.Sequences.Slices.MixedTests"],
+             "+Silmaril.Logic.Temporal.TLA.DataElab.Sequences.Slices.MixedTests",
+             "+Silmaril.Logic.Temporal.TLA.DataElab.Sequences.Slices.SelectSeqTests"],
             cwd=ROOT, check=True,
         )
     if args.reference:
@@ -219,7 +330,8 @@ def main():
             work = Path(directory)
             for name in STANDARD:
                 shutil.copyfile(FIXTURES / "standard" / f"{name}.tla", work / f"{name}.tla")
-            for name in ("SlicesSource", "QualifiedSource", "MixedSource"):
+            for name in ("SlicesSource", "QualifiedSource", "MixedSource", "SelectSeqSource",
+                         "SelectSeqStubs", "SelectSeqOwnGt"):
                 shutil.copyfile(FIXTURES / f"{name}.tla", work / f"{name}.tla")
             check_reference(staging, work)
 

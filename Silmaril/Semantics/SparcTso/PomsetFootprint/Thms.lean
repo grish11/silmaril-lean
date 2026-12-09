@@ -10,6 +10,9 @@ import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.EnvRight
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Cut
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Lin
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Par
+import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.BufCount
+import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.BufLast
+import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Blocks
 public import Silmaril.Semantics.Pomset.Split.Thms
 import Mathlib.Tactic.FinCases
 public import Silmaril.Semantics.Pomset.Thms
@@ -48,6 +51,11 @@ Kavanagh–Brookes (arXiv:1711.00931v4) §3.4, Def. 3.4.
 * Prop. 3.8: a proper parallel split gives `⟦P⟧_Λ = ⟦P↾D⟧_{Λ₁} ∥ ⟦P↾¬D⟧_{Λ₂}`
   with the `Par` projections (`pomsetFp_par`), and for nonempty components
   `⟦P₁ ∥ P₂⟧_Λ = ⟦P₁⟧_{Λ₁} ∥ ⟦P₂⟧_{Λ₂}` (`pomsetFp_par_par`).
+* `n`-ary forms: Prop. 3.6 for ordered blocks (`FPR.seq_blocks`, `pomsetFp_blocks`)
+  and Prop. 3.8 for unrelated blocks (`FPR.par_blocks`, `pomsetFp_parBlocks`).
+* Buffer counts: `x̄ ∈ dom τ` iff `P` writes or buffer-writes `x` (`FP.buf_dom`,
+  Prop. 3.15(3)); `x̄ ∈ dom τ → x̄ ∈ dom σ` (`FP.buf_sub`); and Prop. 3.11,
+  `σ[x̄] + b_x = τ[x̄] + g_x` (`FP.buf_count`), each also for sub-pomsets (`FPR.*`).
 * Regressions: a buffered write and its flush, by `Seq`, and `δ ∥ δ`, by `Par`.
 
 Proofs are in `Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint`.
@@ -314,6 +322,127 @@ theorem pomsetFp_par_par (P₁ P₂ : Pomset.{u} (Act Loc Val)) [Nonempty P₁.E
       (pomsetFp P₂ (Λ.filterMap Slot.parRightProj)) :=
   Proofs.Semantics.SparcTso.PomsetFootprint.par_eq_par P₁ P₂ Λ
 
+/-- Prop. 3.15(3), domain part: `x̄ ∈ dom τ` iff `P` has a global write to `x` or a
+buffer write to `x̄`. -/
+theorem FP.buf_dom {P : Pomset.{u} (Act Loc Val)} {Λ : List (Slot P)} {s : Footstep Loc Val}
+    (h : FP P Λ s) (x : Loc) :
+    (s.2 (.buf x)).isSome ↔ ∃ a v, P.label a = .write x v ∨ P.label a = .bufWrite x v :=
+  (Proofs.Semantics.SparcTso.PomsetFootprint.fp_buf_facts h x).1
+
+/-- Buffer entries of the effect are required: `x̄ ∈ dom τ → x̄ ∈ dom σ`. -/
+theorem FP.buf_sub {P : Pomset.{u} (Act Loc Val)} {Λ : List (Slot P)} {s : Footstep Loc Val}
+    (h : FP P Λ s) (x : Loc) : (s.2 (.buf x)).isSome → (s.1 (.buf x)).isSome :=
+  (Proofs.Semantics.SparcTso.PomsetFootprint.fp_buf_facts h x).2.1
+
+/-- Prop. 3.11 without truncated subtraction: if `σ(x̄) = v_m` and `τ(x̄) = v'_n`, then
+`m + b_x = n + g_x`, i.e. `τ[x̄] = σ[x̄] + b_x − g_x`. -/
+theorem FP.buf_count {P : Pomset.{u} (Act Loc Val)} {Λ : List (Slot P)} {s : Footstep Loc Val}
+    (h : FP P Λ s) (x : Loc) {e e' : BEntry Val} (hσ : s.1 (.buf x) = some e)
+    (hτ : s.2 (.buf x) = some e') :
+    e.count + bufWriteCount P x = e'.count + writeCount P x :=
+  (Proofs.Semantics.SparcTso.PomsetFootprint.fp_buf_facts h x).2.2 e e' hσ hτ
+
+theorem FPR.buf_dom {P : Pomset.{u} (Act Loc Val)} {S : P.E → Prop} {Λ : List (Slot P)}
+    {s : Footstep Loc Val} (h : FPR P S Λ s) (x : Loc) :
+    (s.2 (.buf x)).isSome ↔ ∃ a v, S a ∧ (P.label a = .write x v ∨ P.label a = .bufWrite x v) := by
+  obtain ⟨Λ', -, f⟩ := Proofs.Semantics.SparcTso.PomsetFootprint.fpr_to_fp h
+  rw [f.buf_dom x]
+  exact ⟨fun ⟨a, v, hv⟩ => ⟨a.1, v, a.2, hv⟩, fun ⟨a, v, ha, hv⟩ => ⟨⟨a, ha⟩, v, hv⟩⟩
+
+theorem FPR.buf_sub {P : Pomset.{u} (Act Loc Val)} {S : P.E → Prop} {Λ : List (Slot P)}
+    {s : Footstep Loc Val} (h : FPR P S Λ s) (x : Loc) :
+    (s.2 (.buf x)).isSome → (s.1 (.buf x)).isSome := by
+  obtain ⟨Λ', -, f⟩ := Proofs.Semantics.SparcTso.PomsetFootprint.fpr_to_fp h
+  exact f.buf_sub x
+
+/-- Prop. 3.11 for the sub-pomset `P↾S`. -/
+theorem FPR.buf_count {P : Pomset.{u} (Act Loc Val)} {S : P.E → Prop} {Λ : List (Slot P)}
+    {s : Footstep Loc Val} (h : FPR P S Λ s) (x : Loc) {e e' : BEntry Val}
+    (hσ : s.1 (.buf x) = some e) (hτ : s.2 (.buf x) = some e') :
+    e.count + bufWriteCount (P.induced S) x = e'.count + writeCount (P.induced S) x := by
+  obtain ⟨Λ', -, f⟩ := Proofs.Semantics.SparcTso.PomsetFootprint.fpr_to_fp h
+  exact f.buf_count x hσ hτ
+
+/-- Prop. 3.6 for `n ≥ 1` blocks `(Tᵢ, Λᵢ, Eᵢ)` of `P↾S`: nonempty, ordered
+(`Tᵢ`-events precede `Tⱼ`-events for `i < j`), covering `S`, with `Λᵢ`'s events in `Tᵢ`:
+`⟦P↾S⟧_{E₀;Λ₁;E₁;⋯;Λₙ;Eₙ} = ⟦E₀⟧* ◁ ⟦P↾T₁⟧_{Λ₁} ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦P↾Tₙ⟧_{Λₙ} ◁ ⟦Eₙ⟧*`.
+Each block footprint is `FP (P↾Tᵢ)` by `FPR.iff_fp`. -/
+theorem FPR.seq_blocks {P : Pomset.{u} (Act Loc Val)}
+    (bs : List ((P.E → Prop) × List (Slot P) × List (Loc × Val))) (S : P.E → Prop)
+    (hne : bs ≠ []) (hnonempty : ∀ b ∈ bs, ∃ a, b.1 a)
+    (hord : (bs.map (·.1)).Pairwise fun T T' => ∀ a b, T a → T' b → P.lt a b)
+    (hS : ∀ a, S a ↔ ∃ b ∈ bs, b.1 a) (hev : ∀ b ∈ bs, ∀ a, .inl a ∈ b.2.1 → b.1 a)
+    (E₀ : List (Loc × Val)) (s : Footstep Loc Val) :
+    FPR P S (E₀.map .inr ++ blockEnv bs) s ↔ s ∈ seqFp (envFp E₀) (blockFp P bs) :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.fpr_blocks bs S hne hnonempty hord hS hev E₀ s
+
+/-- Prop. 3.6 for `n ≥ 1` ordered blocks covering all of `P`. -/
+theorem pomsetFp_blocks {P : Pomset.{u} (Act Loc Val)}
+    (bs : List ((P.E → Prop) × List (Slot P) × List (Loc × Val)))
+    (hne : bs ≠ []) (hnonempty : ∀ b ∈ bs, ∃ a, b.1 a)
+    (hord : (bs.map (·.1)).Pairwise fun T T' => ∀ a b, T a → T' b → P.lt a b)
+    (hall : ∀ a, ∃ b ∈ bs, b.1 a) (hev : ∀ b ∈ bs, ∀ a, .inl a ∈ b.2.1 → b.1 a)
+    (E₀ : List (Loc × Val)) :
+    pomsetFp P (E₀.map .inr ++ blockEnv bs) = seqFp (envFp E₀) (blockFp P bs) := by
+  ext s
+  change FP P _ s ↔ _
+  rw [FP.iff_fpr_top]
+  exact FPR.seq_blocks bs _ hne hnonempty hord (fun a => ⟨fun _ => hall a, fun _ => trivial⟩)
+    hev E₀ s
+
+/-- Prop. 3.8 for `n ≥ 1` blocks `Tᵢ` of `P↾S`: nonempty, pairwise disjoint and
+unrelated by `<_P`, covering `S`; `Λ`'s events lie in `S`:
+`⟦P↾S⟧_Λ = ⟦P↾T₁⟧_{Λ↾T₁} ∥ ⋯ ∥ ⟦P↾Tₙ⟧_{Λ↾Tₙ}`. -/
+theorem FPR.par_blocks {P : Pomset.{u} (Act Loc Val)} (Ts : List (P.E → Prop))
+    (S : P.E → Prop) (Λ : List (Slot P)) (hne : Ts ≠ []) (hnonempty : ∀ T ∈ Ts, ∃ a, T a)
+    (hpw : Ts.Pairwise fun T T' => ∀ a b, T a → T' b → a ≠ b ∧ ¬ P.lt a b ∧ ¬ P.lt b a)
+    (hS : ∀ a, S a ↔ ∃ T ∈ Ts, T a) (hΛ : ∀ a, .inl a ∈ Λ → S a) (s : Footstep Loc Val) :
+    FPR P S Λ s ↔ s ∈ parBlocks P Λ Ts :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.fpr_par_blocks Ts S Λ hne hnonempty hpw hS hΛ s
+
+/-- Prop. 3.8 for `n ≥ 1` unrelated blocks covering all of `P`. -/
+theorem pomsetFp_parBlocks {P : Pomset.{u} (Act Loc Val)} (Ts : List (P.E → Prop))
+    (Λ : List (Slot P)) (hne : Ts ≠ []) (hnonempty : ∀ T ∈ Ts, ∃ a, T a)
+    (hpw : Ts.Pairwise fun T T' => ∀ a b, T a → T' b → a ≠ b ∧ ¬ P.lt a b ∧ ¬ P.lt b a)
+    (hall : ∀ a, ∃ T ∈ Ts, T a) : pomsetFp P Λ = parBlocks P Λ Ts := by
+  ext s
+  change FP P _ s ↔ _
+  rw [FP.iff_fpr_top]
+  exact FPR.par_blocks Ts _ Λ hne hnonempty hpw (fun a => ⟨fun _ => hall a, fun _ => trivial⟩)
+    (fun _ _ => trivial) s
+
+/-- With no buffer write to `x` in `P`, `Λ` has none. -/
+theorem lastBufWrite_eq_none {P : Pomset.{u} (Act Loc Val)} (Λ : List (Slot P)) (x : Loc)
+    (h : ∀ a v, P.label a ≠ .bufWrite x v) : lastBufWrite Λ x = none :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.lastBufWrite_eq_none Λ x h
+
+theorem lastBufWrite_append {P : Pomset.{u} (Act Loc Val)} (A B : List (Slot P)) (x : Loc) :
+    lastBufWrite (A ++ B) x = (lastBufWrite B x).or (lastBufWrite A x) :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.lastBufWrite_append A B x
+
+theorem lastBufWrite_map_lift {P : Pomset.{u} (Act Loc Val)} (D : P.E → Prop)
+    (Λ : List (Slot (P.induced D))) (x : Loc) :
+    lastBufWrite (Λ.map (Slot.lift D)) x = lastBufWrite Λ x :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.lastBufWrite_map_lift D Λ x
+
+/-- Prop. 3.15(3)/(4), value part: if `τ(x̄) = w_{n+1}`, then `w` is the value of the
+last buffer write to `x` in `Λ`; if `Λ` has none, `σ(x̄) = w_{m+1}`. -/
+theorem FP.buf_last {P : Pomset.{u} (Act Loc Val)} {Λ : List (Slot P)} {s : Footstep Loc Val}
+    (h : FP P Λ s) (x : Loc) {w : Val} {n : ℕ} (hτ : s.2 (.buf x) = some (.succ w n)) :
+    lastBufWrite Λ x = some w ∨
+      (lastBufWrite Λ x = none ∧ ∃ m, s.1 (.buf x) = some (.succ w m)) :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.fp_buf_last h x hτ
+
+/-- `FP.buf_last` for the sub-pomset `P↾S`. -/
+theorem FPR.buf_last {P : Pomset.{u} (Act Loc Val)} {S : P.E → Prop} {Λ : List (Slot P)}
+    {s : Footstep Loc Val} (h : FPR P S Λ s) (x : Loc) {w : Val} {n : ℕ}
+    (hτ : s.2 (.buf x) = some (.succ w n)) :
+    lastBufWrite Λ x = some w ∨
+      (lastBufWrite Λ x = none ∧ ∃ m, s.1 (.buf x) = some (.succ w m)) := by
+  obtain ⟨Λ', rfl, f⟩ := Proofs.Semantics.SparcTso.PomsetFootprint.fpr_to_fp h
+  rw [lastBufWrite_map_lift]
+  exact f.buf_last x hτ
+
 namespace PomsetFootprintExamples
 
 /-- `[x̄:=1, x:=1] ∈ Γ(x̄:=1 → x:=1)`. -/
@@ -336,6 +465,39 @@ theorem flush_lin : pomsetFp flushPomset [.inl (0 : Fin 2), .inl (1 : Fin 2)] =
   pomsetFp_lin (P := flushPomset) [((0 : Fin 2), []), ((1 : Fin 2), [])]
     (List.cons_ne_nil _ _) (List.pairwise_pair.2 (show (0 : ℕ) < 1 by omega))
     (fun (a : Fin 2) => by fin_cases a <;> simp) []
+
+/-- Prop. 3.11 on `x̄:=1 → x:=1`: its footstep with empty buffers forces `b_x = g_x`. -/
+theorem flush_counts : bufWriteCount flushPomset () = writeCount flushPomset () := by
+  have := flush_mem.buf_count () (e := .zero) (e' := .zero) rfl rfl
+  simpa [BEntry.count] using this
+
+/-- Prop. 3.6 with two blocks on `x̄:=1 → x:=1`. -/
+theorem flush_blocks : pomsetFp flushPomset [.inl (0 : Fin 2), .inl (1 : Fin 2)] =
+    seqFp (envFp []) (blockFp flushPomset
+      [((· = (0 : Fin 2)), [.inl (0 : Fin 2)], []), ((· = (1 : Fin 2)), [.inl (1 : Fin 2)], [])]) := by
+  let bs : List ((flushPomset.E → Prop) × List (Slot flushPomset) × List (Unit × ℕ)) :=
+    [((· = (0 : Fin 2)), [.inl (0 : Fin 2)], []), ((· = (1 : Fin 2)), [.inl (1 : Fin 2)], [])]
+  have := pomsetFp_blocks (P := flushPomset) bs (List.cons_ne_nil _ _)
+    (by
+      intro b hb
+      rcases List.mem_pair.1 hb with rfl | rfl
+      · exact ⟨(0 : Fin 2), rfl⟩
+      · exact ⟨(1 : Fin 2), rfl⟩)
+    (List.pairwise_pair.2 fun a b (ha : a = (0 : Fin 2)) (hb : b = (1 : Fin 2)) => by
+      subst ha hb; show (0 : ℕ) < 1; omega)
+    (fun (a : Fin 2) => by
+      fin_cases a
+      · exact ⟨_, List.mem_cons_self, rfl⟩
+      · exact ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, rfl⟩)
+    (by
+      intro b hb a ha
+      rcases List.mem_pair.1 hb with rfl | rfl <;> simpa using ha) []
+  exact this
+
+/-- Prop. 3.15(3) on `x̄:=1 → x:=1` (one buffered then flushed write): the last buffer
+write in `[x̄:=1, x:=1]` has value `1`. -/
+theorem flush_lastBuf : lastBufWrite (P := flushPomset) [.inl (0 : Fin 2), .inl (1 : Fin 2)] () =
+    some 1 := rfl
 
 /-- Prop. 3.8 on `δ ∥ δ` under `[δ, δ]`: each component sees only its own `δ`. -/
 theorem skip_par_skip :

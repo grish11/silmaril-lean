@@ -88,7 +88,7 @@ globs = [
   "Silmaril.Calculi.*", "Silmaril.Cli.*", "Silmaril.Compile.+", "Silmaril.Computability.+",
   "Silmaril.Containers.+", "Silmaril.Jitawa.+", "Silmaril.Courses.+", "Silmaril.Papers.Calco2019.+", "Silmaril.Crypto.+", "Silmaril.Proofs.Crypto.+", "Silmaril.Data.+", "Silmaril.Elf.+", "Silmaril.Encoding.*",
   "Silmaril.Formats.+", "Silmaril.Foundations.+", "Silmaril.Games.+", "Silmaril.Sim.+", "Silmaril.Libc.+", "Silmaril.Logic.*", "Silmaril.LogicGraph.Nodes.+", "Silmaril.LogicGraph.Edges.+", "Silmaril.LogicGraph.Audit.+", "Silmaril.LogicGraph.Consequence.+",
-  "Silmaril.Languages.+", "Silmaril.Machine.+", "Silmaril.Numeric.+", "Silmaril.Parse.+", "Silmaril.Prelude.+", "Silmaril.ProofFormats.*", "Silmaril.Science.+",
+  "Silmaril.Languages.+", "Silmaril.Machine.+", "Silmaril.Numeric.+", "Silmaril.Parse.+", "Silmaril.Markup.+", "Silmaril.Proofs.Markup.+", "Silmaril.Prelude.+", "Silmaril.ProofFormats.*", "Silmaril.Science.+",
   "Silmaril.Raw.Libc.+",
   "Silmaril.Problems.+", "Silmaril.Process.+",
   # Project, except `Project.WasmComponents` and `Project.WasmP3Rust` (`SilmarilWasmProject` below).
@@ -107,7 +107,7 @@ globs = [
   "Silmaril.Proofs.Wasm.Examples.+", "Silmaril.Proofs.Wasm.Execution.+",
   "Silmaril.Proofs.Wasm.FX.+", "Silmaril.Proofs.Wasm.FnInst.+",
   "Silmaril.Proofs.Wasm.Game.+", "Silmaril.Proofs.Wasm.Interp.+", "Silmaril.Proofs.Wasm.Logic.+",
-  "Silmaril.Proofs.Wasm.Profiles.+", "Silmaril.Proofs.Wasm.Sublanguages.+", "Silmaril.Proofs.Wasm.SSA.+", "Silmaril.Proofs.Wasm.Spec.+", "Silmaril.Proofs.Wasm.Tools.+",
+  "Silmaril.Proofs.Wasm.Profiles.+", "Silmaril.Proofs.Wasm.Sublanguages.+", "Silmaril.Proofs.Wasm.SSA.+", "Silmaril.Proofs.Wasm.Spec.+", "Silmaril.Proofs.Wasm.Text.+", "Silmaril.Proofs.Wasm.Tools.+",
   "Silmaril.Proofs.Wasm.Verify.+", "Silmaril.Proofs.WasmSpec.+", "Silmaril.Proofs.X86.+",
   "Silmaril.Raw.Elf.+", "Silmaril.Raw.Formats.+", "Silmaril.Raw.Process.+", "Silmaril.Raw.Semantics.+",
   "Silmaril.Raw.Wasm.Auto.+", "Silmaril.Raw.Wasm.Auto2.+", "Silmaril.Raw.X86.+",
@@ -1012,9 +1012,19 @@ srcDir = "tools/arrow-ipc-zstd"
 root = "ArrowIpcZstdRead"
 
 [[lean_exe]]
+name = "wax-full-lean"
+srcDir = "tools/wax-full"
+root = "WaxFullLean"
+
+[[lean_exe]]
 name = "wax-lean"
 srcDir = "tools/wax"
 root = "WaxLean"
+
+[[lean_exe]]
+name = "wax-decompile"
+srcDir = "tools/wax-decompile"
+root = "WaxDecompile"
 
 [[lean_exe]]
 name = "messagepack-timestamp-regression"

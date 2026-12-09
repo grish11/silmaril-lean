@@ -15,6 +15,10 @@ namespace Silmaril.Logic.ACL2.Translated.Admission
 #print axioms Upstream.bindBook_checked
 #print axioms Upstream.bindBook_valid
 #print axioms Upstream.bindTerm_eval
-#print axioms Upstream.whenReturn_rejected
+#print axioms Upstream.integerLaw
+#print axioms Upstream.whenReturnTerm_eq
+#print axioms Upstream.whenReturnBook_checked
+#print axioms Upstream.whenReturnBook_valid
+#print axioms Upstream.whenReturnTerm_eval
 
 end Silmaril.Logic.ACL2.Translated.Admission

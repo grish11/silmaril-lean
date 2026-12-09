@@ -157,9 +157,11 @@ def ladder (core : LowerM (List TInstr)) :
     return [.block (some l.desc) (blockType remap (resultsOnly types)) inner] ++ code.flatten
 
 /-- `lower_trycatch`: the structured `try` as a `try_table` and a block ladder. -/
-def lowerTryCatch (label : Option Label) (typ : FuncType) (body : List TypedInstr)
+def lowerTryCatch (i : TypedInstr) (label : Option Label) (typ : FuncType) (body : List TypedInstr)
     (arms : List (TryCatchArm Annot)) : LowerM (List TInstr) := do
   let remap := (← read).info.remap
+  -- The declared result, or the one the typer inferred (`trycatch_inference`).
+  let bt ← blockTypeOf typ i
   let armBodies := arms.map fun | .mk _ _ _ b => b.desc
   let avoid := label.toList.map (·.desc) ++ labelsWithin (body ++ armBodies.flatten)
   let (armNames, joinName) ← match freshTryLabels (avoid ++ (← get).labels) arms.length with
@@ -175,10 +177,10 @@ def lowerTryCatch (label : Option Label) (typ : FuncType) (body : List TypedInst
   let core : LowerM (List TInstr) := do
     let lbl ← labelFn
     let tbody ← lowerBody h none body
-    return [.tryTable none (blockType remap typ) (catches.map (lowerCatch remap lbl)) tbody,
+    return [.tryTable none bt (catches.map (lowerCatch remap lbl)) tbody,
       .br (lbl join)]
   let inner ← inside (some join.desc) (ladder h core (arms.zip armLabels).reverse)
-  return [.block (some join.desc) (blockType remap typ) inner]
+  return [.block (some join.desc) bt inner]
 
 /-- The handlers lane of the lowering: `some` for the instructions it owns. -/
 def lower? (i : TypedInstr) : Option (LowerM (List TInstr)) :=
@@ -195,7 +197,7 @@ def lower? (i : TypedInstr) : Option (LowerM (List TInstr)) :=
     let catches' ← catches.mapM fun (t, b) => do return (index remap t, ← lowerBody h label b.desc)
     let catchAll' ← catchAll.mapM fun b => lowerBody h label b.desc
     return [.try (label.map (·.desc)) (← blockTypeOf typ i) body catches' catchAll']
-  | .tryCatch label typ blk arms => some (lowerTryCatch h label typ blk.desc arms)
+  | .tryCatch label typ blk arms => some (lowerTryCatch h i label typ blk.desc arms)
   | .throw tag args => some do
     return (← lowerOps h args) ++ [.throw (index (← read).info.remap tag)]
   | .throwRef v => some do return (← h.lowerInstr v) ++ [.throwRef]

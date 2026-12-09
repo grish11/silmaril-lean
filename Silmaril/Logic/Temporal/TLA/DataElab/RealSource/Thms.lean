@@ -44,6 +44,12 @@ theorem external_real_apply {id : BindingId} {op : RealPrimitive} {arity : Nat}
 
 theorem operatorAt_div : operatorAt divId = some (.inr .div) := by decide
 
+@[simp] theorem infinity_apply :
+    (RealPrimitive.interpret policy .infinity).apply [] = Value.infinity := rfl
+
+/-- `Infinity` is admitted at the pinned Reals member 2 only. -/
+theorem operatorAt_infinity : operatorAt infinityId = some (.inr .infinity) := by decide
+
 @[simp] theorem add_apply (x y : Value.{u}) :
     (RealPrimitive.interpret policy .add).apply [x, y] = Value.realAdd policy.numeric x y := rfl
 
@@ -57,19 +63,23 @@ theorem operatorAt_div : operatorAt divId = some (.inr .div) := by decide
     (RealPrimitive.interpret policy .neg).apply [x] = Value.realNeg policy.numeric x := rfl
 
 @[simp] theorem le_apply (x y : Value.{u}) :
-    (RealPrimitive.interpret policy .le).apply [x, y] = Value.realLe policy.numeric x y := rfl
+    (RealPrimitive.interpret policy .le).apply [x, y] = Value.extendedLe policy.numeric x y := rfl
 
 @[simp] theorem ge_apply (x y : Value.{u}) :
-    (RealPrimitive.interpret policy .ge).apply [x, y] = Value.realLe policy.numeric y x := rfl
+    (RealPrimitive.interpret policy .ge).apply [x, y] = Value.extendedLe policy.numeric y x := rfl
 
 @[simp] theorem lt_apply (x y : Value.{u}) :
-    (RealPrimitive.interpret policy .lt).apply [x, y] = Value.realLt policy.numeric x y := rfl
+    (RealPrimitive.interpret policy .lt).apply [x, y] = Value.extendedLt policy.numeric x y := rfl
 
 @[simp] theorem gt_apply (x y : Value.{u}) :
-    (RealPrimitive.interpret policy .gt).apply [x, y] = Value.realLt policy.numeric y x := rfl
+    (RealPrimitive.interpret policy .gt).apply [x, y] = Value.extendedLt policy.numeric y x := rfl
 
 @[simp] theorem pow_apply (x y : Value.{u}) :
     (RealPrimitive.interpret policy .pow).apply [x, y] = Value.realPow policy.numeric x y := rfl
+
+@[simp] theorem interval_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .interval).apply [x, y] =
+      Value.realInterval policy.numeric x y := rfl
 
 /-- Outside the pinned Reals module, the table is the integer profile's table
 with the ordered-field operators routed to their real interpretations. -/
@@ -80,18 +90,43 @@ theorem operatorAt_of_integer {id : BindingId} {op : NumericPrimitive}
 /-- Integer conservativity of the whole profile. At every attested Naturals or
 Integers identity, including `^`, the real profile returns the integer
 profile's value on arguments that are each a tagged integer or not a real,
-except that at `^` a nonzero base with a negative exponent is now interpreted
-(`external_pow_nonzero`). In particular a non-real operand reaches the same fixed
-policy call. -/
+other than `Infinity`, except that at `^` a nonzero base with a negative
+exponent is now interpreted (`external_pow_nonzero`). This includes `..` on
+integer bounds. In particular a non-real operand reaches the same fixed policy
+call. `Infinity` is excluded because the order operators interpret it against
+a real (`external_le_infinity`). -/
 theorem external_conservative {id : BindingId} {arity : Nat}
     (admitted : signature id = some arity)
     (admitted' : IntegerSource.signature id = some arity) (args : List Value.{u})
     (integral : ∀ x ∈ args, ∀ a, x.asReal = some a → x.asInt.isSome)
+    (finite : Value.infinity ∉ args)
     (nonneg : IntegerSource.operatorAt id = some .pow →
       ∀ x (b : ℤ) a, args = [x, Value.integer b] → b < 0 → x.asReal = some a → a = 0) :
     (external policy id arity admitted).apply args =
       (IntegerSource.external policy id arity admitted').apply args :=
-  Proofs.external_conservative policy admitted admitted' args integral nonneg
+  Proofs.external_conservative policy admitted admitted' args integral finite nonneg
+
+/-- At the attested `\leq` identity, a real is below `Infinity` and
+`Infinity` is not below a real (Fig. 18.5b). -/
+theorem external_le_infinity {id : BindingId} (found : IntegerSource.operatorAt id = some .le)
+    (admitted : signature id = some 2) (a : ℝ) :
+    (external policy id 2 admitted).apply [Value.real a, Value.infinity] = Value.boolean true ∧
+      (external policy id 2 admitted).apply [Value.infinity, Value.real a] =
+        Value.boolean false := by
+  have found' : operatorAt id = some (.inr .le) := by rw [operatorAt_of_integer found]; rfl
+  rw [external_real_apply policy found', external_real_apply policy found', le_apply, le_apply,
+    Value.extendedLe_real_infinity, Value.extendedLe_infinity_real]
+  exact ⟨rfl, rfl⟩
+
+/-- The integer-only profile is unchanged: its `\leq` calls the fixed policy
+on an integer and `Infinity`, where the real profile returns `TRUE`. -/
+theorem integer_external_le_infinity {id : BindingId} (found : IntegerSource.operatorAt id = some .le)
+    (admitted : IntegerSource.signature id = some 2) (n : ℤ) :
+    (IntegerSource.external policy id 2 admitted).apply [Value.integer n, Value.infinity] =
+      policy.numeric .le [Value.integer n, Value.infinity] := by
+  refine (policy.external_apply _ found admitted [Value.integer n, Value.infinity]).trans ?_
+  rw [Policy.le_apply]
+  exact Value.le_integer_infinity _ n
 
 /-- At the attested `^` identity, a nonzero real base takes every integer
 exponent to the real `a ^ b`. At a negative exponent this is the one slice
@@ -112,6 +147,28 @@ theorem integer_external_pow_neg {id : BindingId} (found : IntegerSource.operato
   refine (policy.external_apply _ found admitted [x, Value.integer b]).trans ?_
   rw [Policy.pow_apply]
   cases hx : x.asInt <;> simp [Value.pow, hx, not_le.mpr hb]
+
+/-- At the attested `..` identity, two real bounds give the integers between
+them, `{n ∈ Int : a ≤ n ∧ n ≤ b}` (Fig. 18.6). -/
+theorem external_interval_real {id : BindingId}
+    (found : IntegerSource.operatorAt id = some .interval)
+    (admitted : signature id = some 2) (a b : ℝ) :
+    (external policy id 2 admitted).apply [Value.real a, Value.real b] =
+      Value.set (SetData.realRange a b) := by
+  rw [external_real_apply policy (by rw [operatorAt_of_integer found]; rfl), interval_apply,
+    Value.realInterval_real]
+
+/-- The integer-only profile is unchanged: its `..` calls the fixed policy at a
+non-integral left bound, where the real profile gives a set of integers. -/
+theorem integer_external_interval_not_integral {id : BindingId}
+    (found : IntegerSource.operatorAt id = some .interval)
+    (admitted : IntegerSource.signature id = some 2) {r : ℝ} (hr : ∀ n : ℤ, (n : ℝ) ≠ r)
+    (y : Value.{u}) :
+    (IntegerSource.external policy id 2 admitted).apply [Value.real r, y] =
+      policy.numeric .interval [Value.real r, y] := by
+  refine (policy.external_apply _ found admitted [Value.real r, y]).trans ?_
+  rw [Policy.interval_apply]
+  simp [Value.interval, Value.asInt_real_of_not_integral hr]
 
 theorem decimalTerm?_isSome {whole : Nat} {digits : List Char} :
     (decimalTerm? whole digits).isSome ↔ Data.Tagged.Decimal.valid digits := by

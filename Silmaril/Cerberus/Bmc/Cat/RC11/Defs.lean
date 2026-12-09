@@ -60,4 +60,33 @@ def program : Program :=
     undefinedUnlessEmpty := ["race"],
     outputs := [.prim .addr, .prim .data] }
 
+variable {n : Nat}
+
+/-- Look up a named matrix in the actual pinned evaluator. The default only
+makes this projection total; the proof of `readChecks` resolves its names
+against `program` itself. -/
+def matrix (η : Env n) (name : String) : Matrix n :=
+  (((program.evalBindings η).toOption.bind fun b => b.lookup (.ordinary name))).getD (fun _ _ => false)
+
+/-- Resolved ordinary ECO expression before the outer endpoint restriction. -/
+def ecoBody (η : Env n) : SimpleExpr (Matrix n) :=
+  let rf : SimpleExpr (Matrix n) := .prim .rf
+  let mo := SimpleExpr.ref (matrix η "mo")
+  let fr := SimpleExpr.ref (matrix η "fr")
+  .union rf (.union mo (.union fr (.union (.seq mo rf) (.seq fr rf))))
+
+/-- The distinguished export binding, not the ordinary CAT name `hb`. -/
+def exportedHb (η : Env n) : Matrix n :=
+  ((program.evalBindings η).toOption.bind fun b => b.lookup .hb).getD (fun _ _ => false)
+
+def coherence (η : Env n) : Matrix n :=
+  ((SimpleExpr.seq (.ref (matrix η "hb")) (.ref (matrix η "eco"))).eval η id).guard η.active
+
+def sbRf (η : Env n) : Matrix n :=
+  ((SimpleExpr.union (.ref (matrix η "sb")) (.prim .rf)).eval η id).guard η.active
+
+structure ReadChecks (η : Env n) : Prop where
+  coh : ∀ a, ¬ (coherence η).Holds a a
+  noThinAir : ∀ a, ¬ Relation.TransGen (sbRf η).Holds a a
+
 end Silmaril.Cerberus.Bmc.Cat.RC11
