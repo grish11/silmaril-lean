@@ -1,5 +1,6 @@
 """Single-connection sqlite_lean fixtures. See COVERAGE.md for the profile boundaries."""
 import argparse
+import copy
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -295,6 +296,91 @@ def session(db, steps, cwd):
     return differences
 
 
+def mutated(value):
+    if isinstance(value, bool):
+        return not value
+    if isinstance(value, int):
+        return value + 1 if value < 2**63 - 1 else value - 1
+    if isinstance(value, float):
+        return value + 1.0
+    if isinstance(value, str):
+        return value + "-mutated"
+    if isinstance(value, bytes):
+        return value + b"\x00"
+    if value is None:
+        return "mutated-null"
+    raise AssertionError(f"no mutation for {value!r}")
+
+
+def with_first_row_mutated(case):
+    changed = copy.deepcopy(case)
+    for _, obs in changed.steps:
+        if isinstance(obs, Rows) and obs.values and obs.values[0]:
+            obs.values[0][0] = mutated(obs.values[0][0])
+            return changed
+    raise AssertionError(f"no row observation to mutate in {case.name}")
+
+
+def with_reopen_row_mutated(case):
+    changed = copy.deepcopy(case)
+    rows = changed.reopen[1]
+    if not rows.values or not rows.values[0]:
+        raise AssertionError(f"no reopen row to mutate in {case.name}")
+    rows.values[0][0] = mutated(rows.values[0][0])
+    return changed
+
+
+def with_first_event_mutated(case):
+    changed = copy.deepcopy(case)
+    for index, (sql, obs) in enumerate(changed.steps):
+        if isinstance(obs, Rows) and obs.values and obs.values[0]:
+            obs.values[0][0] = mutated(obs.values[0][0])
+            return changed
+        if isinstance(obs, Error):
+            obs.sqlite = mutated(obs.sqlite)
+            obs.profile_error = mutated(obs.profile_error)
+            return changed
+        if isinstance(obs, str):
+            changed.steps[index] = (sql, mutated(obs))
+            return changed
+        if isinstance(obs, int):
+            changed.steps[index] = (sql, mutated(obs))
+            return changed
+    raise AssertionError(f"no event observation to mutate in {case.name}")
+
+
+def expect_assertion(label, thunk):
+    try:
+        thunk()
+    except AssertionError:
+        print(f"CONTROL {label} failed as expected")
+        return
+    raise AssertionError(f"mutation control did not fail: {label}")
+
+
+def run_mutation_controls(native, directory, profile, required):
+    oracle_case = with_first_row_mutated(next(case for case in CASES if case.name == "typed-ddl"))
+    expect_assertion("oracle row mutation", lambda: oracle_script(
+        native, directory / "mutation-oracle.db", oracle_case))
+
+    work = directory / "mutation-lean"
+    work.mkdir(exist_ok=True)
+    if profile == "reader":
+        case = next(case for case in CASES if case.name == "statement-abort")
+        db = directory / "mutation-reader.db"
+        oracle_script(native, db, case)
+        expect_assertion("reader reopen mutation", lambda: check_reader(
+            native, db, with_reopen_row_mutated(case)))
+        return
+
+    if required:
+        case = with_first_event_mutated(next(case for case in CASES if case.name in required))
+        db = str(work / f"mutation-{profile}.db") if profile == "file" else ":memory:"
+        setup = [(check.SCHEMA + ";", "schema")] if profile != "file" and case.sample else []
+        expect_assertion(f"{profile} session event mutation", lambda: session(
+            db, setup + case.steps, work))
+
+
 FILE_CASES = {"statement-abort", "rollback-and-eof"}
 MEMORY_CASES = {"typed-ddl", "fresh-table", "quoted-any", "constraint-priority"}
 PROFILES = {
@@ -311,6 +397,8 @@ def main():
     parser.add_argument("--profile", choices=PROFILES, default="reader")
     parser.add_argument("--allow-known-differences", action="store_true",
                         help="report known diagnostic differences without a failing exit status")
+    parser.add_argument("--mutation-control", action="store_true",
+                        help="also perturb expected observations and require the runner to fail")
     args = parser.parse_args()
     if not __debug__:
         parser.error("run without -O to enable the assertions")
@@ -356,6 +444,8 @@ def main():
                         print(f"DIFF {args.profile} {case.name} {message}")
                 else:
                     print(f"PASS {args.profile} {case.name} script")
+        if args.mutation_control:
+            run_mutation_controls(native, directory, args.profile, required)
     if found_difference and not args.allow_known_differences:
         raise SystemExit(1)
 

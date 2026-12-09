@@ -39,6 +39,21 @@ files. The [matrix runner](check_matrix.py) also executes the SQL scripts
 in SQLite, including statements that fail. Each engine is checked against
 the same fixture observations on its own database.
 
+The runner also has an opt-in mutation control. `--mutation-control` first
+runs the ordinary profile, then perturbs one expected SQLite row observation
+and one reader or session observation. The control passes only when those
+intentional mutations make the runner fail. It is a guard for the harness,
+not additional SQLite feature coverage.
+
+The newer file-session and refusal checks belong to the runtime integration
+branch, not this matrix branch. At #10099 commit
+[`ccda308659`](https://github.com/hiloopai/silmaril-lean/commit/ccda308659d8a455ca5f65d3bc4526e43516e4ad),
+`tests/formats/sqlite-shell/check_file.py` covers fresh and existing file
+publication, refusal before file access, unchanged files on rejected input,
+sidecar and oversize-leaf refusals, read-only sources, injected create/rename
+failures, and reopened readback. This matrix does not restate those results
+or make new claims for file mode beyond the #9640 fixed-table profile above.
+
 ## Fixture matrix
 
 `ORACLE` means upstream SQLite matched the fixture. `PASS` identifies the
@@ -142,6 +157,7 @@ Run from the repository root with the runner present.
 lake build --wfail sqlite_lean +Silmaril.Cli.Spec.LeanSqliteShell.Thms
 python3 -I tests/formats/sqlite-shell/check.py
 python3 -IB tests/formats/sqlite-shell/check_matrix.py
+python3 -IB tests/formats/sqlite-shell/check_matrix.py --mutation-control
 lake build --wfail sqlite_image_lean sqlite_write_profile_tests
 python3 -I tests/formats/sqlite-shell/check.py --writer
 ```
