@@ -162,4 +162,39 @@ theorem external_outcomes :
     (result true).reason? = some (.exit 30) ∧ (result true).state.world.shared = 20 := by
   decide +kernel
 
+/-- Handwritten streams. Load 0x100000002 in R3, copy to R0, exit. -/
+def little : List Byte := [
+  0x18, 0x03, 0, 0, 2, 0, 0, 0,  0, 0, 0, 0, 1, 0, 0, 0,
+  0xbf, 0x30, 0, 0, 0, 0, 0, 0,  0x95, 0, 0, 0, 0, 0, 0, 0]
+
+def big : List Byte := [
+  0x18, 0x30, 0, 0, 0, 0, 0, 2,  0, 0, 0, 0, 0, 0, 0, 1,
+  0xbf, 0x03, 0, 0, 0, 0, 0, 0,  0x95, 0, 0, 0, 0, 0, 0, 0]
+
+theorem byte_order :
+    (runBytes {} .rfc9669 .disabled little noCalls 3 start).reason? =
+      some (.exit 0x100000002) ∧
+    (runBytes { host := .big } .rfc9669 .disabled big noCalls 3 start).reason? =
+      some (.exit 0x100000002) := by decide +kernel
+
+theorem malformed :
+    (runBytes {} .rfc9669 .all (little.take 8) noCalls 0 start).reason? =
+      some (.fault (.rejected .encoding)) ∧
+    (runBytes {} .rfc9669 .all (little ++ [0]) noCalls 3 start).reason? =
+      some (.fault (.rejected .encoding)) ∧
+    (runBytes {} .rfc9669 .disabled (little ++ [0x85,0,0,0,1,0,0,0]) noCalls 3 start).reason? =
+      some (.fault (.rejected .encoding)) := by decide +kernel
+
+def moduleCall : List Byte := [0x85,0x20,2,0,11,0,0,0, 0x95,0,0,0,0,0,0,0]
+
+def moduleDriver : Driver Imm KfuncId Nat := fun _ req =>
+  match req.target with
+  | .inr id => .returned (id.btfId.setWidth 64 + id.moduleIndex.setWidth 64) req.world
+  | .inl _ => .fail (.rejected .external)
+
+theorem module_profiles :
+    (runBytes {} .linux618 .all moduleCall moduleDriver 2 start).reason? = some (.exit 13) ∧
+    (runBytes {} .rfc9669 .all moduleCall moduleDriver 2 start).reason? =
+      some (.fault (.rejected .encoding)) := by decide +kernel
+
 end Silmaril.Machine.BPF.Extended.Tests

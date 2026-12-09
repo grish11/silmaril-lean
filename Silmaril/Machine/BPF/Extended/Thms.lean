@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Machine.BPF.Extended.Defs
+import Silmaril.Machine.BPF.ISA.Thms
+import Silmaril.Proofs.Machine.BPF.Extended.Bindings
 import Silmaril.Proofs.Machine.BPF.Extended.Core
 import Silmaril.Proofs.Machine.BPF.Extended.Execution
 
@@ -116,5 +118,60 @@ theorem run_stop_add {d : Driver H K σ} {why : Stop} {t : State σ}
     (h : run cfg p d n s = .stop why t) (k : Nat) :
     run cfg p d (n + k) s = .stop why t :=
   Proofs.Machine.BPF.Extended.run_stop_add h k
+
+/-! ### Identifier substitution and bytecode agreement -/
+
+variable {H' K' : Type}
+
+theorem fetch_map (h : H → H') (k : K → K') (pc : Int) :
+    fetch (p.map (Insn.map h k)) pc = (fetch p pc).map (Insn.map h k) :=
+  Proofs.Machine.BPF.Extended.fetch_map h k pc
+
+theorem step_map (h : H → H') (k : K → K') (choose : Oracle H' K' σ) (s : State σ) :
+    step cfg (p.map (Insn.map h k)) choose s =
+      step cfg p (fun req => choose (req.map h k)) s :=
+  Proofs.Machine.BPF.Extended.step_map h k choose s
+
+theorem Step_map (h : H → H') (k : K → K') (env : Environment H' K' σ)
+    (s : State σ) (r : StepResult σ) :
+    Step cfg (p.map (Insn.map h k)) env s r ↔ Step cfg p (env.pull h k) s r :=
+  Proofs.Machine.BPF.Extended.Step_map h k env s r
+
+theorem run_map (h : H → H') (k : K → K') (d : Driver H' K' σ) (n : Nat) (s : State σ) :
+    run cfg (p.map (Insn.map h k)) d n s = run cfg p (d.pull h k) n s :=
+  Proofs.Machine.BPF.Extended.run_map h k d n s
+
+theorem Run_map (h : H → H') (k : K → K') (env : Environment H' K' σ)
+    (n : Nat) (s : State σ) (r : RunResult σ) :
+    Run cfg (p.map (Insn.map h k)) env n s r ↔ Run cfg p (env.pull h k) n s r :=
+  Proofs.Machine.BPF.Extended.Run_map h k env n s r
+
+variable {profile : Profile} {features : Features} {bs : List Byte} {is : List Concrete}
+
+theorem runBytes_rejected (bad : fromBytes cfg.host profile features bs = none)
+    (d : Driver Imm KfuncId σ) :
+    runBytes cfg profile features bs d n s = .stop (.fault (.rejected .encoding)) s := by
+  simp [runBytes, bad]
+
+theorem runBytes_encode (ok : is.all (wellFormed profile features))
+    (d : Driver Imm KfuncId σ) :
+    runBytes cfg profile features (toBytes cfg.host is) d n s = run cfg is d n s := by
+  rw [runBytes, (fromBytes_iff ..).mpr ⟨ok, rfl⟩]
+
+theorem RunBytes_encode (ok : is.all (wellFormed profile features))
+    (env : Environment Imm KfuncId σ) (r : RunResult σ) :
+    RunBytes cfg profile features (toBytes cfg.host is) env n s r ↔ Run cfg is env n s r := by
+  rw [RunBytes, (fromBytes_iff ..).mpr ⟨ok, rfl⟩]
+
+theorem runBytes_bind (h : H → Imm) (k : K → KfuncId)
+    (ok : (p.map (Insn.map h k)).all (wellFormed profile features)) (d : Driver Imm KfuncId σ) :
+    runBytes cfg profile features (toBytes cfg.host (p.map (Insn.map h k))) d n s =
+      run cfg p (d.pull h k) n s := by rw [runBytes_encode ok, run_map]
+
+theorem RunBytes_bind (h : H → Imm) (k : K → KfuncId)
+    (ok : (p.map (Insn.map h k)).all (wellFormed profile features))
+    (env : Environment Imm KfuncId σ) (r : RunResult σ) :
+    RunBytes cfg profile features (toBytes cfg.host (p.map (Insn.map h k))) env n s r ↔
+      Run cfg p (env.pull h k) n s r := by rw [RunBytes_encode ok, Run_map]
 
 end Silmaril.Machine.BPF.Extended
