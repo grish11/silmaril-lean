@@ -13,6 +13,7 @@ def denote {α : Type} : Code α → Meaning α
   | .scalar value => pure (.scalar value)
   | .builtin id => pure (.builtin id)
   | .string text => pure (.string text)
+  | .bytes payload => pure (.bytes payload)
   | .read ref => fun state => state.read ref
   | .list elements => do
     allocate (← denote elements)
@@ -38,6 +39,7 @@ def denote {α : Type} : Code α → Meaning α
     let a ← denote left
     let b ← denote right
     Comparison.apply op a b
+  | .scalarOp op operands => denote operands >>= op.apply
   | .append receiver argument => do
     match ← denote receiver with
     | .list address => appendAt address (← denote argument)

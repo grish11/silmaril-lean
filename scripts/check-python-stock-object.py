@@ -20,7 +20,7 @@ open Compile.ModuleEntry.Functions.Run
 open Core.Module.SeededCall
 
 private def startingHeap : Core.Closure.Heap :=
-  ⟨1, fun address => if address == 0 then some (.int 37) else none⟩
+  ⟨1, fun address => if address == 0 then some (.int 37) else none, [], []⟩
 
 private def withStock (space : Namespace) (supply : Bool) : Namespace :=
   if supply then Seeded.stockObjectSeed space else space
@@ -193,7 +193,9 @@ def pin_cases(upstream):
 
     yield "".join(lines[:4]), "#guard (compile pythonSource).isOk"
     yield "".join(lines[:5]), "#guard (compile pythonSource).isOk"
-    yield source, "#guard !(compile pythonSource).isOk"
+    yield source, """#guard stockRun pythonSource false (.raised (.nameError "object"))
+  (.error (.raised (.runtime (.nameError "object")))) 0 []
+  [("test_object_class", .error (.raised (.runtime (.nameError "object"))))]"""
     yield prefix, """#guard stockRun pythonSource false (.raised (.nameError "object"))
   (.error (.raised (.runtime (.nameError "object")))) 0 []
   [("test_object_class", .error (.raised (.runtime (.nameError "object"))))]

@@ -8,6 +8,15 @@ public import Silmaril.Languages.Python.Core.Defs
 
 namespace Silmaril.Languages.Python.Core.Module
 
+/-- A negative index counts once from the end of the sequence. -/
+def sequenceOffset? (length : Nat) (index : Int) : Option Nat :=
+  let offset := if index < 0 then (length : Int) + index else index
+  if 0 ≤ offset && offset < (length : Int) then some offset.toNat else none
+
+def sequenceItem? {α : Type} (values : List α) (index : Int) : Option α := do
+  let offset ← sequenceOffset? values.length index
+  values[offset]?
+
 open Semantics.Operational
 
 /-- Lowering supplies the normalized spelling selected by source resolution. -/
@@ -40,9 +49,13 @@ def Value.truth : Value → Bool
   | .none => false
 
 /-- Look up the newest equal entry in a checked dictionary display. -/
+def dictionaryLookup {Key Item : Type} (same : Key → Key → Bool)
+    (entries : List (Key × Item)) (key : Key) : Option Item :=
+  (entries.reverse.find? fun entry => same entry.1 key).map Prod.snd
+
 def dictionaryGet {Key Item : Type} (same : Key → Key → Bool)
     (entries : List (Key × Item)) (key : Key) (fallback : Item) : Item :=
-  ((entries.reverse.find? fun entry => same entry.1 key).map Prod.snd).getD fallback
+  (dictionaryLookup same entries key).getD fallback
 
 def scalarDictionaryGet (entries : List (Value × Value)) (key fallback : Value) : Value :=
   dictionaryGet Value.equal entries key fallback

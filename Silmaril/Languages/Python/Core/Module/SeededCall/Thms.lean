@@ -119,6 +119,15 @@ theorem invoke_stockBool {value : Value} {result : Bool} (checked : value.stockB
   apply invoke_iff.mpr
   simpa [Request.decode, checked] using (Executes.truthConversion (arity := 1) result)
 
+theorem invoke_assertIn_text {needle haystack : Core.Text} (contained : needle.points <:+: haystack.points) :
+    invoke (.helper .assertIn) [.text needle, .text haystack] = .ok .none :=
+  invoke_iff.mpr (.textContained needle haystack contained)
+
+theorem invoke_assertIn_missing {needle haystack : Core.Text} (absent : ¬ needle.points <:+: haystack.points) :
+    invoke (.helper .assertIn) [.text needle, .text haystack] =
+      .error (.raised (.runtime (.raisedInstance (.assertionTextPair needle haystack)))) :=
+  invoke_iff.mpr (.textNotContained needle haystack absent)
+
 theorem invoke_assertEqual_text (left right : Core.Text) :
     invoke (.helper .assertEqual) [.text left, .text right] =
       if left = right then .ok .none else .error (.raised (.assertionError (.textPair left right))) := by
@@ -181,6 +190,12 @@ theorem invoke_isinstance_int_float (value : Int) :
 theorem invoke_isinstance_bool_float (value : Bool) :
     invoke (.builtin .isinstance) [.bool value, .builtin .float] = .ok (.bool false) :=
   invoke_iff.mpr (.isinstance .boolOrIntAgainstFloat)
+
+theorem resolveCall_calleeError {slots : Nat} {space : Namespace} {locals : Locals slots}
+    {callee : Operand slots} {operands : List (Operand slots)} {error : Failure}
+    (failed : callee.eval space locals = .error error) :
+    resolveCall space locals callee operands = .error error := by
+  simp [resolveCall, Except.bind, failed]
 
 theorem resolveCall_firstOperandError {slots : Nat} {space : Namespace} {locals : Locals slots}
     {callee operand : Operand slots} {tail : List (Operand slots)} {function : Value} {error : Failure}

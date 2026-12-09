@@ -64,16 +64,18 @@ theorem appendExpansion_reference (dictionary added : DictionaryValues) (indices
   apply Array.ext'
   simp
 
-private theorem values_wire {limits : Delta.Limits} {input : KBytes} {bodyStart : Nat}
+theorem values_wire {limits : Delta.Limits} {input : KBytes} {bodyStart : Nat}
     {message : BatchMessage} {current work : Nat} {entries : DictionaryValues}
     (wf : input.wf = true)
     (success : readValues limits input bodyStart message current work = .ok entries) :
     ValuesWire limits input bodyStart message current work entries := by
   unfold readValues at success
-  dsimp only at success
-  split at success
+  obtain ⟨_, budget, success⟩ := bind_ok success
+  unfold checkValueBudget at budget
+  dsimp only at budget
+  split at budget
   · contradiction
-  split at success
+  split at budget
   · contradiction
   obtain ⟨column, decoded, success⟩ := bind_ok success
   cases success

@@ -24,12 +24,13 @@ open Compile.ModuleEntry.Functions.Run
 open Core.Module.SeededCall
 
 private def inputHeap : Core.Closure.Heap :=
-  ⟨1, fun address => if address == 0 then some (.int 37) else none⟩
+  ⟨1, fun address => if address == 0 then some (.int 37) else none, [], []⟩
 
 private def checkHeap (heap : Core.Closure.Heap) (last : Int) : Bool :=
-  heap.next == 2 &&
+  heap.next == 3 &&
   (heap.contents 0).map Seeded.seededValue == some (.int 37) &&
-  (heap.contents 1).map Seeded.seededValue == some (.int last)
+  (heap.contents 1).map Seeded.seededValue == some (.int last) &&
+  heap.closureCells? ⟨2⟩ == some [⟨1⟩]
 
 private def reaches (source : Source.Module) (ordinary : Completion)
     (seeded : Except Seeded.ModuleFailure Unit) (callResult : Result) (last : Int)
@@ -177,9 +178,7 @@ def pin_cases(upstream):
         status, _, _ = cpython(prefix + "\ntest_object_class()\n", seed={"object": object, **seed},
                                preamble=global_seed)
         assert status == (None if seed else ("missing", "___assertEqual"))
-    yield source, """#guard match compile pythonSource with
-  | .error (.source (.functionBody .bodyShape)) => true
-  | _ => false"""
+    yield source, "#guard (compile pythonSource).isOk"
     yield prefix, "#guard (compile pythonSource).isOk"
     yield "".join(lines[:3]), "#guard (compile pythonSource).isOk"
 

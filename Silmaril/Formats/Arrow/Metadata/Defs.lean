@@ -554,12 +554,26 @@ private def readBufferAt (bytes : KBytes) (first index : Nat) : Except Error Buf
   let pos := first + 16 * index
   return ⟨← natural64 bytes pos, ← natural64 bytes (pos + 8)⟩
 
-private def batch (limits : Limits) (bytes : KBytes) (value : Table) :
+private def bodyCompression (bytes : KBytes) (value : Table) : Except Error (Option Table) := do
+  let compression ← (← reference bytes value 3).mapM (table bytes)
+  if let some table := compression then tableShape table 2
+  return compression
+
+private def checkBufferCodec (codec : Nat) (bytes : KBytes) (value : Table) : Except Error Unit := do
+  let some compression ← bodyCompression bytes value | throw (.unsupported .compression)
+  -- Values omitted by the serializer default to LZ4_FRAME and BUFFER.
+  if (← scalar bytes compression 0 1) ≠ codec || (← scalar bytes compression 1 1) ≠ 0 then
+    throw (.unsupported .compression)
+
+private def batch (limits : Limits) (bytes : KBytes) (value : Table)
+    (codec : Option Nat := none) :
     Except Error RecordBatch := do
   let vectors ← batchVectors limits bytes value
   if vectors.nodeCount > limits.fields || vectors.bufferCount > 3 * limits.fields then
     throw (.limit .fields)
-  noTable bytes value 3 .compression
+  match codec with
+  | none => noTable bytes value 3 .compression
+  | some expected => checkBufferCodec expected bytes value
   emptyVector bytes value 4 8 8 .variadicBuffers
   let nodes ← (List.range vectors.nodeCount).mapM (readNodeAt bytes vectors.nodeFirst)
   let buffers ← (List.range vectors.bufferCount).mapM (readBufferAt bytes vectors.bufferFirst)
@@ -581,6 +595,16 @@ private def messageParts (limits : Limits) (bytes : KBytes) :
   emptyVector bytes value 4 4 4 .customMetadata
   return (tag, payload, bodyLength)
 
+private def compressionFeature (bytes : KBytes) (value : Table) : Except Arrow.Error Bool := do
+  let (first, count) ← vector bytes value 3 8 8
+  if count = 0 then return false
+  if count ≠ 1 || (← uint bytes first 8) ≠ 2 then throw (.unsupported .schemaFeatures)
+  return true
+
+private def compressionFeatures (bytes : KBytes) (value : Table) : Except Arrow.Error Unit :=
+  (compressionFeature bytes value).map fun _ => ()
+
+
 namespace Dictionary
 
 /-- One dictionary-encoded Utf8 field with signed Int32 indices. -/
@@ -590,6 +614,21 @@ public structure Field where
   id : Int
   ordered : Bool
   deriving DecidableEq, Repr
+
+/-- The logical field types admitted by the mixed dictionary stream profile. -/
+public inductive MixedField where
+  | int32 (name : String) (nullable : Bool)
+  | dictionary (field : Dictionary.Field)
+  deriving DecidableEq, Repr
+
+public def MixedField.dictionary? : MixedField → Option Dictionary.Field
+  | .int32 .. => none
+  | .dictionary field => some field
+
+/-- Both routes use physical signed Int32 slots in record bodies. -/
+@[expose] public def MixedField.physical : MixedField → Arrow.Field
+  | .int32 name nullable => ⟨name, nullable, .int32⟩
+  | .dictionary field => ⟨field.name, field.nullable, .int32⟩
 
 public inductive BatchKind where
   | dictionary (id : Int) (delta : Bool)
@@ -602,37 +641,83 @@ public structure BatchMessage where
   bodyLength : Nat
   deriving DecidableEq, Repr
 
+/-- The narrow file profile has exactly one dictionary block. -/
+public structure FileFooter where
+  field : Field
+  dictionary : FileBlock
+  records : List FileBlock
+  deriving DecidableEq, Repr
+
+/-- One base descriptor followed by the delta descriptors in footer order. -/
+public structure DeltaFileFooter where
+  field : Field
+  base : FileBlock
+  deltas : List FileBlock
+  records : List FileBlock
+  deriving DecidableEq, Repr
+
+/-- A flat dictionary schema and its independent footer block vectors. -/
+public structure ManyFileFooter where
+  fields : List Field
+  dictionaries : List FileBlock
+  records : List FileBlock
+  deriving DecidableEq, Repr
+
 private def signedId (bytes : KBytes) (value : Table) : Except Error Int := do
   let word ← scalar bytes value 0 8
   return if word < 2^63 then Int.ofNat word else (Int.ofNat word) - 2^64
 
-private def dictionaryField (bytes : KBytes) (pos : Nat) : Except Error Field := do
+private def dictionaryFieldOf {α β : Type} (bytes : KBytes) (pos : Nat)
+    (valueType : Nat → KBytes → Table → Except Error β) (indexType : Table → Except Error α)
+    (defaultIndex : α) : Except Error (Field × β × α) := do
   let value ← table bytes pos
   tableShape value 7
   let name ← string bytes value 0
   let nullable ← bool bytes value 1
   let tag ← scalar bytes value 2 1
-  if tag ≠ 5 then throw (.unsupported (.fieldType tag))
-  let payload ← table bytes (← require (← reference bytes value 3))
-  tableShape payload 0
+  let kind ← valueType tag bytes value
   let some dictPos ← reference bytes value 4 | throw (.unsupported .dictionary)
   let dict ← table bytes dictPos
   tableShape dict 4
   let id ← signedId bytes dict
-  if let some indexPos ← reference bytes dict 1 then
-    checkSignedInteger bytes (← table bytes indexPos) 32
+  let index ← match ← reference bytes dict 1 with
+    | none => pure defaultIndex
+    | some indexPos => indexType (← table bytes indexPos)
   let ordered ← bool bytes dict 2
   if (← scalar bytes dict 3 2) ≠ 0 then throw (.unsupported .dictionary)
   emptyVector bytes value 5 4 4 .nested
   emptyVector bytes value 6 4 4 .customMetadata
-  return ⟨name, nullable, id, ordered⟩
+  return (⟨name, nullable, id, ordered⟩, kind, index)
 
-private def dictionaryFeatures (replacement : Bool) (bytes : KBytes) (payload : Table) :
-    Except Error Unit := do
+private def dictionaryFieldWith {α : Type} (bytes : KBytes) (pos : Nat)
+    (indexType : Table → Except Error α) (defaultIndex : α) : Except Error (Field × α) :=
+  (dictionaryFieldOf bytes pos (fun tag bytes value => do
+    if tag ≠ 5 then throw (.unsupported (.fieldType tag))
+    tableShape (← table bytes (← require (← reference bytes value 3))) 0)
+    indexType defaultIndex).map fun (field, _, index) => (field, index)
+
+private def dictionaryField (bytes : KBytes) (pos : Nat) : Except Error Field :=
+  (dictionaryFieldWith bytes pos (fun index => checkSignedInteger bytes index 32) ()).map Prod.fst
+
+private def replacementFeature (replacement : Bool) (bytes : KBytes) (payload : Table) :
+    Except Error Bool := do
   let (first, count) ← vector bytes payload 3 8 8
-  if count = 0 then return ()
+  if count = 0 then return false
   if !replacement || count ≠ 1 || (← uint bytes first 8) ≠ 1 then
     throw (.unsupported .schemaFeatures)
+  return true
+
+private def dictionaryFeatures (replacement : Bool) (bytes : KBytes) (payload : Table) :
+    Except Error Unit :=
+  (replacementFeature replacement bytes payload).map fun _ => ()
+
+private def dictionarySchema (replacement : Bool) (limits : Limits) (bytes : KBytes)
+    (payload : Table) : Except Error Field := do
+  let (_, first, count) ← schemaFields limits bytes payload
+    (fun endian => if endian = 0 then .ok () else .error (.unsupported (.endianness endian)))
+    (fun () => dictionaryFeatures replacement bytes payload)
+  if count ≠ 1 then throw (.unsupported .dictionary)
+  dictionaryField bytes (← target bytes first)
 
 /-- Read one bodyless V5 dictionary Schema. The replacement stream profile
 also admits the DICTIONARY_REPLACEMENT feature declaration. -/
@@ -640,19 +725,291 @@ public def readSchemaFor (replacement : Bool) (limits : Limits) (bytes : KBytes)
   let (tag, payload, bodyLength) ← messageParts limits bytes
   if tag ≠ 1 then throw (.unsupported (.messageKind tag))
   if bodyLength ≠ 0 then throw (.malformed .bodyLength)
-  let (_, first, count) ← schemaFields limits bytes payload
-    (fun endian => if endian = 0 then .ok () else .error (.unsupported (.endianness endian)))
-    (fun () => dictionaryFeatures replacement bytes payload)
-  if count ≠ 1 then throw (.unsupported .dictionary)
-  dictionaryField bytes (← target bytes first)
+  dictionarySchema replacement limits bytes payload
 
 /-- Read a bodyless V5 Schema declaring exactly one dictionary-encoded field. -/
 @[expose] public def readSchema (limits : Limits) (bytes : KBytes) : Except Error Field :=
   readSchemaFor false limits bytes
 
-/-- Decode the original RecordBatch table in either message kind, with the
-same no-compression and descriptor checks as the flat reader. -/
-public def readBatchMessage (limits : Limits) (bytes : KBytes) : Except Error BatchMessage := do
+/-- A bodyless V5 Schema with two flat dictionary fields in field order.
+The stream reader checks that the IDs are distinct before routing frames. -/
+public def readTwoFieldSchema (limits : Limits) (bytes : KBytes) :
+    Except Error (Field × Field) := do
+  let (tag, payload, bodyLength) ← messageParts limits bytes
+  if tag ≠ 1 then throw (.unsupported (.messageKind tag))
+  if bodyLength ≠ 0 then throw (.malformed .bodyLength)
+  let (_, first, count) ← schemaFields limits bytes payload
+    (fun endian => if endian = 0 then .ok () else .error (.unsupported (.endianness endian)))
+    (fun () => dictionaryFeatures false bytes payload)
+  if count ≠ 2 then throw (.unsupported .dictionary)
+  return (← dictionaryField bytes (← target bytes first),
+    ← dictionaryField bytes (← target bytes (first + 4)))
+
+private def dictionaryFields (replacement : Bool) (limits : Limits) (bytes : KBytes) (payload : Table) :
+    Except Error (Bool × List Field) := do
+  let (_, first, count) ← schemaFields limits bytes payload
+    (fun endian => if endian = 0 then .ok () else .error (.unsupported (.endianness endian)))
+    (fun () => .ok ())
+  let advertised ← replacementFeature replacement bytes payload
+  if count = 0 then throw (.unsupported .dictionary)
+  let fields ← (List.range count).mapM fun index => do
+    dictionaryField bytes (← target bytes (first + 4 * index))
+  return (advertised, fields)
+
+/-- Parse ordered dictionary fields and report whether the supported
+replacement feature was advertised. -/
+public def readDictionaryFieldsFor (replacement : Bool) (limits : Limits) (bytes : KBytes) :
+    Except Error (Bool × List Field) := do
+  let (tag, payload, bodyLength) ← messageParts limits bytes
+  if tag ≠ 1 then throw (.unsupported (.messageKind tag))
+  if bodyLength ≠ 0 then throw (.malformed .bodyLength)
+  dictionaryFields replacement limits bytes payload
+
+/-- A bodyless V5 Schema declaring a bounded, nonempty list of flat
+dictionary-encoded fields. ID distinctness is checked by the stream profile. -/
+public def readDictionaryFields (limits : Limits) (bytes : KBytes) :
+    Except Error (List Field) :=
+  (readDictionaryFieldsFor false limits bytes).map Prod.snd
+
+/-- A flat primitive value field or a Utf8 dictionary with signed Int32 indices. -/
+public inductive MixedFlatField where
+  | plain (field : Arrow.Field)
+  | dictionary (field : Dictionary.Field)
+  deriving DecidableEq, Repr
+
+public def MixedFlatField.dictionary? : MixedFlatField → Option Dictionary.Field
+  | .plain _ => none
+  | .dictionary field => some field
+
+@[expose] public def MixedFlatField.physical : MixedFlatField → Arrow.Field
+  | .plain field => field
+  | .dictionary field => ⟨field.name, field.nullable, .int32⟩
+
+private def mixedFieldWith {α β : Type} (bytes : KBytes) (pos : Nat)
+    (plainType : Nat → Table → Except Error α) (plain : String → Bool → α → β)
+    (dictionary : Nat → Except Error β) : Except Error β := do
+  if (← reference bytes (← table bytes pos) 4).isSome then
+    dictionary pos
+  else
+    fieldWith bytes pos plainType plain
+
+private def mixedSchemaUsing {α β : Type} (limits : Limits) (bytes : KBytes)
+    (payload : Table) (parseField : Nat → Except Error β) (dictionary? : β → Option Field)
+    (requirePlain : Bool) (features : Except Error α) : Except Error (α × List β) := do
+  let (_, first, count) ← schemaFields limits bytes payload
+    (fun endian => if endian = 0 then .ok () else .error (.unsupported (.endianness endian)))
+    (fun () => .ok ())
+  let advertised ← features
+  let fields ← (List.range count).mapM fun index => do parseField (← target bytes (first + 4 * index))
+  let dictionaries := fields.filterMap dictionary?
+  if dictionaries.isEmpty || (requirePlain && dictionaries.length == fields.length) then
+    throw (.unsupported .dictionary)
+  return (advertised, fields)
+
+private def mixedSchemaFor {β : Type} (replacement : Bool) (limits : Limits) (bytes : KBytes)
+    (payload : Table) (parseField : Nat → Except Error β) (dictionary? : β → Option Field)
+    (requirePlain : Bool) (compressed : Bool := false) : Except Error (Bool × List β) :=
+  mixedSchemaUsing limits bytes payload parseField dictionary? requirePlain
+    (if compressed then compressionFeature bytes payload else replacementFeature replacement bytes payload)
+
+private def mixedSchemaWith {β : Type} (limits : Limits) (bytes : KBytes) (payload : Table)
+    (parseField : Nat → Except Error β) (dictionary? : β → Option Field)
+    (requirePlain : Bool := true) : Except Error (List β) :=
+  (mixedSchemaFor false limits bytes payload parseField dictionary? requirePlain).map Prod.snd
+
+private def readMixedFieldsWith {β : Type} (limits : Limits) (bytes : KBytes)
+    (parseField : Nat → Except Error β) (dictionary? : β → Option Field)
+    (requirePlain : Bool := true) : Except Error (List β) := do
+  let (tag, payload, bodyLength) ← messageParts limits bytes
+  if tag ≠ 1 then throw (.unsupported (.messageKind tag))
+  if bodyLength ≠ 0 then throw (.malformed .bodyLength)
+  mixedSchemaWith limits bytes payload parseField dictionary? requirePlain
+
+/-- Read a bodyless V5 Schema containing both flat dictionary Utf8 fields
+and ordinary signed Int32 fields, in their original order. -/
+public def readMixedFields (limits : Limits) (bytes : KBytes) : Except Error (List MixedField) :=
+  readMixedFieldsWith limits bytes (fun pos =>
+    mixedFieldWith bytes pos (fun tag payload =>
+      if tag = 2 then checkSignedInteger bytes payload 32 else .error (.unsupported (.fieldType tag)))
+      (fun name nullable _ => .int32 name nullable) (fun pos => (dictionaryField bytes pos).map .dictionary))
+    MixedField.dictionary?
+
+private def mixedFlatField (bytes : KBytes) (pos : Nat) : Except Error MixedFlatField :=
+  mixedFieldWith bytes pos (primitiveFieldType bytes) (fun name nullable kind => .plain ⟨name, nullable, kind⟩)
+    (fun pos => (dictionaryField bytes pos).map .dictionary)
+
+/-- Read both flat primitive value fields and dictionary fields in schema order. -/
+public def readMixedFlatFields (limits : Limits) (bytes : KBytes) : Except Error (List MixedFlatField) :=
+  readMixedFieldsWith limits bytes (mixedFlatField bytes) MixedFlatField.dictionary?
+
+public inductive IndexWidth where
+  | i8 | i16 | i32 | i64
+  deriving DecidableEq, Repr
+
+@[expose] public def IndexWidth.bytes : IndexWidth → Nat
+  | .i8 => 1
+  | .i16 => 2
+  | .i32 => 4
+  | .i64 => 8
+
+public inductive SignedMixedField where
+  | plain (field : Arrow.Field)
+  | dictionary (field : Dictionary.Field) (width : IndexWidth)
+  deriving DecidableEq, Repr
+
+public def SignedMixedField.dictionary? : SignedMixedField → Option Dictionary.Field
+  | .plain _ => none
+  | .dictionary field _ => some field
+
+public structure DictionaryIndexType where
+  width : IndexWidth
+  signed : Bool
+  deriving DecidableEq, Repr
+
+public inductive IntegerMixedField where
+  | plain (field : Arrow.Field)
+  | dictionary (field : Dictionary.Field) (indexType : DictionaryIndexType)
+  deriving DecidableEq, Repr
+
+public def IntegerMixedField.dictionary? : IntegerMixedField → Option Dictionary.Field
+  | .plain _ => none
+  | .dictionary field _ => some field
+
+private def dictionaryIndexType (bytes : KBytes) (payload : Table) : Except Error DictionaryIndexType := do
+  tableShape payload 2
+  let width ← scalar bytes payload 0 4
+  let signed ← bool bytes payload 1
+  let index ← match width with
+    | 8 => pure .i8
+    | 16 => pure .i16
+    | 32 => pure .i32
+    | 64 => pure .i64
+    | _ => throw (.malformed .flatbuffer)
+  return ⟨index, signed⟩
+
+private def signedIndexWidth (bytes : KBytes) (payload : Table) : Except Error IndexWidth := do
+  let index ← dictionaryIndexType bytes payload
+  if !index.signed then throw (.unsupported .fieldInteger)
+  return index.width
+
+private def signedMixedField (bytes : KBytes) (pos : Nat) : Except Error SignedMixedField :=
+  mixedFieldWith bytes pos (primitiveFieldType bytes) (fun name nullable kind => .plain ⟨name, nullable, kind⟩)
+    (fun pos => (dictionaryFieldWith bytes pos (signedIndexWidth bytes) .i32).map
+      fun (field, width) => .dictionary field width)
+
+/-- Read a mixed little-endian V5 Schema with per-field signed dictionary
+indices. An omitted Arrow index type defaults to signed Int32. -/
+public def readSignedMixedFields (limits : Limits) (bytes : KBytes) :
+    Except Error (List SignedMixedField) :=
+  readMixedFieldsWith limits bytes (signedMixedField bytes) SignedMixedField.dictionary?
+
+private def integerMixedField (bytes : KBytes) (pos : Nat) : Except Error IntegerMixedField :=
+  mixedFieldWith bytes pos (primitiveFieldType bytes) (fun name nullable kind => .plain ⟨name, nullable, kind⟩)
+    (fun pos => (dictionaryFieldWith bytes pos (dictionaryIndexType bytes) ⟨.i32, true⟩).map
+      fun (field, index) => .dictionary field index)
+
+/-- Read mixed flat fields with per-field signedness and width. An omitted
+dictionary index type defaults to signed Int32. -/
+public def readIntegerMixedFields (limits : Limits) (bytes : KBytes) :
+    Except Error (List IntegerMixedField) :=
+  readMixedFieldsWith limits bytes (integerMixedField bytes) IntegerMixedField.dictionary?
+
+/-- A flat field with its dictionary value type independent of the index type. -/
+public inductive MixedValueField where
+  | plain (field : Arrow.Field)
+  | dictionary (field : Dictionary.Field) (valueType : Arrow.FieldType) (indexType : DictionaryIndexType)
+  deriving DecidableEq, Repr
+
+public def MixedValueField.dictionary? : MixedValueField → Option Dictionary.Field
+  | .plain _ => none
+  | .dictionary field .. => some field
+
+private def mixedValueField (bytes : KBytes) (pos : Nat) : Except Error MixedValueField :=
+  mixedFieldWith bytes pos (primitiveFieldType bytes) (fun name nullable kind => .plain ⟨name, nullable, kind⟩)
+    (fun pos => (dictionaryFieldOf bytes pos (fun tag bytes value => do
+      primitiveFieldType bytes tag (← table bytes (← require (← reference bytes value 3))))
+      (dictionaryIndexType bytes) ⟨.i32, true⟩).map fun (field, kind, index) => .dictionary field kind index)
+
+private def readMixedValueFieldsWith (replacement compressed : Bool) (limits : Limits) (bytes : KBytes) :
+    Except Error (Bool × List MixedValueField) := do
+  let (tag, payload, bodyLength) ← messageParts limits bytes
+  if tag ≠ 1 then throw (.unsupported (.messageKind tag))
+  if bodyLength ≠ 0 then throw (.malformed .bodyLength)
+  mixedSchemaFor replacement limits bytes payload (mixedValueField bytes)
+    MixedValueField.dictionary? false compressed
+
+/-- The opted-in typed replacement stream also admits the singleton
+DICTIONARY_REPLACEMENT Schema feature. -/
+public def readMixedValueFieldsFor (replacement : Bool) :=
+  readMixedValueFieldsWith replacement false
+
+private def mixedCompressedReplacementFeatures (bytes : KBytes) (payload : Table) :
+    Except Error (Bool × Bool) := do
+  let (first, count) ← vector bytes payload 3 8 8
+  match count with
+  | 0 => return (false, false)
+  | 1 =>
+    match ← uint bytes first 8 with
+    | 1 => return (true, false)
+    | 2 => return (false, true)
+    | _ => throw (.unsupported .schemaFeatures)
+  | 2 =>
+    let a ← uint bytes first 8
+    let b ← uint bytes (first + 8) 8
+    if (a = 1 ∧ b = 2) ∨ (a = 2 ∧ b = 1) then return (true, true)
+    else throw (.unsupported .schemaFeatures)
+  | _ => throw (.unsupported .schemaFeatures)
+
+/-- Read the bodyless V5 schema for the flat Utf8/Int32 dictionary-value profile. -/
+public def readMixedValueFields (limits : Limits) (bytes : KBytes) :
+    Except Error (List MixedValueField) :=
+  readMixedFieldsWith limits bytes (mixedValueField bytes) MixedValueField.dictionary? false
+
+/-- The normalized compression feature and fields shared by LZ4 stream and file schemas. -/
+public def readMixedValueLz4Schema := readMixedValueFieldsWith false true
+
+public abbrev readMixedValueCompressedSchema := readMixedValueLz4Schema
+
+/-- The compressed typed streams accept absent features or COMPRESSED_BODY. -/
+public def readMixedValueCompressedFields (limits : Limits) (bytes : KBytes) :
+    Except Error (List MixedValueField) :=
+  (readMixedValueCompressedSchema limits bytes).map Prod.snd
+
+public def readMixedValueLz4Fields := readMixedValueCompressedFields
+
+public structure MixedFileFooter where
+  fields : List MixedFlatField
+  dictionaries : List FileBlock
+  records : List FileBlock
+  deriving DecidableEq, Repr
+
+public structure SignedMixedFileFooter where
+  fields : List SignedMixedField
+  dictionaries : List FileBlock
+  records : List FileBlock
+  deriving DecidableEq, Repr
+
+public structure IntegerMixedFileFooter where
+  fields : List IntegerMixedField
+  dictionaries : List FileBlock
+  records : List FileBlock
+  deriving DecidableEq, Repr
+
+public structure MixedValueFileFooter where
+  fields : List MixedValueField
+  dictionaries : List FileBlock
+  records : List FileBlock
+  deriving DecidableEq, Repr
+
+public structure Lz4MixedValueFileFooter where
+  compressedBody : Bool
+  fields : List MixedValueField
+  dictionaries : List FileBlock
+  records : List FileBlock
+  deriving DecidableEq, Repr
+
+private def readBatchMessageFor (codec : Option Nat) (limits : Limits) (bytes : KBytes) :
+    Except Error BatchMessage := do
   let (tag, payload, bodyLength) ← messageParts limits bytes
   match tag with
   | 2 =>
@@ -660,10 +1017,19 @@ public def readBatchMessage (limits : Limits) (bytes : KBytes) : Except Error Ba
     let id ← signedId bytes payload
     let delta ← bool bytes payload 2
     let data ← table bytes (← require (← reference bytes payload 1))
-    return ⟨.dictionary id delta, ← batch limits bytes data, bodyLength⟩
-  | 3 => return ⟨.record, ← batch limits bytes payload, bodyLength⟩
+    return ⟨.dictionary id delta, ← batch limits bytes data codec, bodyLength⟩
+  | 3 => return ⟨.record, ← batch limits bytes payload codec, bodyLength⟩
   | 1 => throw (.malformed .schemaOrder)
   | _ => throw (.unsupported (.messageKind tag))
+
+/-- Decode the original RecordBatch table in either kind without compression. -/
+public def readBatchMessage := readBatchMessageFor none
+
+/-- Decode a RecordBatch or nested dictionary batch using BUFFER/LZ4_FRAME. -/
+public def readLz4BatchMessage := readBatchMessageFor (some 0)
+
+/-- Decode a RecordBatch or nested dictionary batch using BUFFER/ZSTD. -/
+public def readZstdBatchMessage := readBatchMessageFor (some 1)
 
 end Dictionary
 
@@ -682,11 +1048,6 @@ public inductive MetadataError where
   | nodeCount (expected actual : Nat)
   | descriptorCount (expected actual : Nat)
   deriving DecidableEq, Repr
-
-private def compressionFeatures (bytes : KBytes) (value : Table) : Except Arrow.Error Unit := do
-  let (first, count) ← vector bytes value 3 8 8
-  if count = 0 then return ()
-  if count ≠ 1 || (← uint bytes first 8) ≠ 2 then throw (.unsupported .schemaFeatures)
 
 /-- Refuse oversized compressed-profile metadata before validating the byte tree. -/
 private def compressedMessageParts (limits : Limits) (bytes : KBytes) :
@@ -714,10 +1075,9 @@ public def readSchema (limits : Limits) (bytes : KBytes) : Except Arrow.Error (L
 /-- Count bytes of the field-name spans before allocating strings. Count a
 shared span each time a field references it. The schema reader diagnoses invalid
 entries. They cannot materialize a name without a successful span check. -/
-public def schemaNameBytes (limits : Limits) (bytes : KBytes) : Except Arrow.Error Nat := do
-  let payload ← primitiveSchema limits bytes
-  let (_, first, count) ← schemaFields limits bytes payload littleEndian
-    (fun () => compressionFeatures bytes payload)
+private def schemaNameBytesAt (limits : Limits) (bytes : KBytes) (payload : Table)
+    (features : Unit → Except Arrow.Error Unit) : Except Arrow.Error Nat := do
+  let (_, first, count) ← schemaFields limits bytes payload littleEndian features
   let mut total := 0
   for index in [0:count] do
     let size : Except Arrow.Error Nat := do
@@ -727,19 +1087,30 @@ public def schemaNameBytes (limits : Limits) (bytes : KBytes) : Except Arrow.Err
     if let .ok size := size then total := total + size
   return total
 
-private def checkCompression (bytes : KBytes) (value : Table) : Except MetadataError Unit := do
-  let some pos ← (reference bytes value 3).mapError .metadata | throw .missingCompression
-  let compression ← (table bytes pos).mapError .metadata
-  (tableShape compression 2).mapError .metadata
+public def schemaNameBytes (limits : Limits) (bytes : KBytes) : Except Arrow.Error Nat := do
+  let payload ← primitiveSchema limits bytes
+  schemaNameBytesAt limits bytes payload (fun () => compressionFeatures bytes payload)
+
+/-- Bounded typed schema for compressed replacement streams. The two
+supported features are independent and each may occur once. -/
+public def readMixedValueReplacementSchema (nameCap : Nat) (limits : Limits) (bytes : KBytes) :
+    Except Arrow.Error ((Bool × Bool) × List Dictionary.MixedValueField) := do
+  let payload ← primitiveSchema limits bytes
+  let features ← Dictionary.mixedCompressedReplacementFeatures bytes payload
+  let nameBytes ← schemaNameBytesAt limits bytes payload (fun () => .ok ())
+  if nameCap < nameBytes then throw (.limit .metadataBytes)
+  Dictionary.mixedSchemaUsing limits bytes payload (Dictionary.mixedValueField bytes)
+    Dictionary.MixedValueField.dictionary? false (.ok features)
+
+private def checkCompression (expectedCodec : Nat) (bytes : KBytes) (value : Table) : Except MetadataError Unit := do
+  let some compression ← (bodyCompression bytes value).mapError .metadata | throw .missingCompression
   -- Message.fbs defaults an omitted codec to LZ4_FRAME and method to BUFFER.
   let codec ← (scalar bytes compression 0 1).mapError .metadata
-  if codec ≠ 1 then throw (.unsupportedCodec codec)
+  if codec ≠ expectedCodec then throw (.unsupportedCodec codec)
   let method ← (scalar bytes compression 1 1).mapError .metadata
   if method ≠ 0 then throw (.unsupportedMethod method)
 
-/-- Read the original nodes and wire descriptors of a V5 BUFFER/ZSTD batch.
-Cardinality is checked before enumerating either vector. -/
-public def readMetadata (limits : Limits) (fields : List Field) (bytes : KBytes) :
+private def readMetadataFor (codec : Nat) (limits : Limits) (fields : List Field) (bytes : KBytes) :
     Except MetadataError Metadata := do
   let (tag, payload, bodyLength) ← (compressedMessageParts limits bytes).mapError .metadata
   if tag ≠ 3 then throw (.metadata (.unsupported (.messageKind tag)))
@@ -747,7 +1118,7 @@ public def readMetadata (limits : Limits) (fields : List Field) (bytes : KBytes)
   if fields.length > limits.fields || vectors.nodeCount > limits.fields then
     throw (.metadata (.limit .fields))
   if vectors.nodeCount ≠ fields.length then throw (.nodeCount fields.length vectors.nodeCount)
-  checkCompression bytes payload
+  checkCompression codec bytes payload
   (emptyVector bytes payload 4 8 8 .variadicBuffers).mapError .metadata
   let expected := (fields.map fun field => match field.type with
     | .int32 => 2
@@ -756,6 +1127,38 @@ public def readMetadata (limits : Limits) (fields : List Field) (bytes : KBytes)
   let nodes ← ((List.range vectors.nodeCount).mapM (readNodeAt bytes vectors.nodeFirst)).mapError .metadata
   let buffers ← ((List.range vectors.bufferCount).mapM (readBufferAt bytes vectors.bufferFirst)).mapError .metadata
   return ⟨⟨vectors.rowCount, nodes, buffers⟩, bodyLength⟩
+
+/-- Read the original nodes and descriptors of a flat V5 BUFFER/ZSTD record. -/
+public def readMetadata (limits : Limits) (fields : List Field) (bytes : KBytes) :
+    Except MetadataError Metadata :=
+  readMetadataFor 1 limits fields bytes
+
+/-- Read the original nodes and descriptors of a flat V5 BUFFER/LZ4_FRAME record. -/
+public def readLz4Metadata (limits : Limits) (fields : List Field) (bytes : KBytes) :
+    Except MetadataError Metadata :=
+  readMetadataFor 0 limits fields bytes
+
+/-- Read the original nodes and descriptors of a flat V5 BUFFER record whose
+`BodyCompression.codec` is `codec`. Ids 0 and 1 give `readLz4Metadata` and
+`readMetadata`. -/
+public def readMetadataWith (codec : Nat) (limits : Limits) (fields : List Field)
+    (bytes : KBytes) : Except MetadataError Metadata :=
+  readMetadataFor codec limits fields bytes
+
+/-- The body codec named by a RecordBatch message: `none` when its
+`compression` slot (field 3) is absent, otherwise the `codec` id of that
+table. Message.fbs defaults an omitted codec to LZ4_FRAME (0) and an omitted
+method to BUFFER (0); other methods are rejected. The id is not checked
+against any collection here. -/
+public def readBodyCodec (limits : Limits) (bytes : KBytes) :
+    Except MetadataError (Option Nat) := do
+  let (tag, payload, _) ← (compressedMessageParts limits bytes).mapError .metadata
+  if tag ≠ 3 then throw (.metadata (.unsupported (.messageKind tag)))
+  let some compression ← (bodyCompression bytes payload).mapError .metadata | return none
+  let codec ← (scalar bytes compression 0 1).mapError .metadata
+  let method ← (scalar bytes compression 1 1).mapError .metadata
+  if method ≠ 0 then throw (.unsupportedMethod method)
+  return some codec
 
 end BodyCompression
 
@@ -1186,28 +1589,162 @@ public def readMessage (limits : Limits) (bytes : KBytes) : Except Error Message
     | _ => throw (.unsupported (.messageKind tag))
   return ⟨header, bodyLength⟩
 
-private def fileFooterWith {α : Type} (limits : Limits) (bytes : KBytes)
-    (readSchemaTable : Table → Except Error α) : Except Error (α × List FileBlock) := do
+private def fileFooterTable (limits : Limits) (bytes : KBytes) : Except Error Table := do
   if !bytes.wf then throw (.malformed .source)
   if bytes.len > limits.metadataBytes then throw (.limit .metadataBytes)
   let value ← table bytes (← target bytes 0)
   tableShape value 5
   let version ← scalar bytes value 0 2
   if version ≠ 4 then throw (.unsupported (.metadataVersion version))
+  return value
+
+private def readFileBlock (bytes : KBytes) (pos : Nat) : Except Error FileBlock := do
+  let offset ← natural64 bytes pos
+  let metadataLength ← uint bytes (pos + 8) 4
+  check (metadataLength < 2^31)
+  let bodyLength ← natural64 bytes (pos + 16)
+  return ⟨offset, metadataLength, bodyLength⟩
+
+private def fileRecordBlocks (limits : Limits) (bytes : KBytes) (value : Table) :
+    Except Error (List FileBlock) := do
+  let (first, count) ← vector bytes value 3 24 8
+  if count > limits.batches then throw (.limit .batches)
+  (List.range count).mapM fun index => readFileBlock bytes (first + 24 * index)
+
+private def fileFooterWith {α : Type} (limits : Limits) (bytes : KBytes)
+    (readSchemaTable : Table → Except Error α) : Except Error (α × List FileBlock) := do
+  let value ← fileFooterTable limits bytes
   emptyVector bytes value 2 24 8 .dictionary
   emptyVector bytes value 4 4 4 .customMetadata
   let schemaTable ← table bytes (← require (← reference bytes value 1))
   let observed ← readSchemaTable schemaTable
-  let (first, count) ← vector bytes value 3 24 8
-  if count > limits.batches then throw (.limit .batches)
-  let blocks ← (List.range count).mapM fun index => do
-    let pos := first + 24 * index
-    let offset ← natural64 bytes pos
-    let metadataLength ← uint bytes (pos + 8) 4
-    check (metadataLength < 2^31)
-    let bodyLength ← natural64 bytes (pos + 16)
-    pure (FileBlock.mk offset metadataLength bodyLength)
-  return (observed, blocks)
+  return (observed, ← fileRecordBlocks limits bytes value)
+
+/-- Decode both Block vectors from a V5 footer with one dictionary descriptor. -/
+public def Dictionary.readFileFooter (limits : Limits) (bytes : KBytes) :
+    Except Error Dictionary.FileFooter := do
+  let value ← fileFooterTable limits bytes
+  let (first, count) ← vector bytes value 2 24 8
+  if count ≠ 1 then throw (.unsupported .dictionary)
+  emptyVector bytes value 4 4 4 .customMetadata
+  let schemaTable ← table bytes (← require (← reference bytes value 1))
+  let field ← Dictionary.dictionarySchema false limits bytes schemaTable
+  return ⟨field, ← readFileBlock bytes first, ← fileRecordBlocks limits bytes value⟩
+
+private def dictionaryFileFooterWith {α : Type} (limits : Limits) (extra : Nat) (bytes : KBytes)
+    (readSchema : Table → Except Error α) : Except Error (α × List FileBlock × List FileBlock) := do
+  let value ← fileFooterTable limits bytes
+  let (first, count) ← vector bytes value 2 24 8
+  if count > limits.fields + extra then throw (.limit .fields)
+  emptyVector bytes value 4 4 4 .customMetadata
+  let schemaTable ← table bytes (← require (← reference bytes value 1))
+  let fields ← readSchema schemaTable
+  let dictionaries ← (List.range count).mapM fun i => readFileBlock bytes (first + 24 * i)
+  return (fields, dictionaries, ← fileRecordBlocks limits bytes value)
+
+/-- Decode bounded vectors of dictionary and record blocks in footer order.
+The indexed reader checks that each schema ID has exactly one full base. -/
+public def Dictionary.readManyFileFooterWith (limits : Limits) (extra : Nat) (bytes : KBytes) :
+    Except Error Dictionary.ManyFileFooter := do
+  let (fields, dictionaries, records) ← dictionaryFileFooterWith limits extra bytes
+    (fun schemaTable => (Dictionary.dictionaryFields false limits bytes schemaTable).map Prod.snd)
+  return ⟨fields, dictionaries, records⟩
+
+public def Dictionary.readManyFileFooter (limits : Limits) (bytes : KBytes) :
+    Except Error Dictionary.ManyFileFooter :=
+  Dictionary.readManyFileFooterWith limits 0 bytes
+
+/-- Decode the mixed primitive and dictionary schema and both footer vectors. -/
+public def Dictionary.readMixedFileFooter (limits : Limits) (bytes : KBytes) :
+    Except Error Dictionary.MixedFileFooter := do
+  let (fields, dictionaries, records) ← dictionaryFileFooterWith limits 0 bytes
+    (fun schemaTable => Dictionary.mixedSchemaWith limits bytes schemaTable
+      (Dictionary.mixedFlatField bytes) Dictionary.MixedFlatField.dictionary?)
+  return ⟨fields, dictionaries, records⟩
+
+/-- Decode the mixed signed-width schema and both vectors in footer order. -/
+public def Dictionary.readSignedMixedFileFooter (limits : Limits) (bytes : KBytes) :
+    Except Error Dictionary.SignedMixedFileFooter := do
+  let (fields, dictionaries, records) ← dictionaryFileFooterWith limits 0 bytes
+    (fun schemaTable => Dictionary.mixedSchemaWith limits bytes schemaTable
+      (Dictionary.signedMixedField bytes) Dictionary.SignedMixedField.dictionary?)
+  return ⟨fields, dictionaries, records⟩
+
+/-- Decode a mixed per-field signedness schema and both vectors in footer order. -/
+public def Dictionary.readIntegerMixedFileFooter (limits : Limits) (bytes : KBytes) :
+    Except Error Dictionary.IntegerMixedFileFooter := do
+  let (fields, dictionaries, records) ← dictionaryFileFooterWith limits 0 bytes
+    (fun schemaTable => Dictionary.mixedSchemaWith limits bytes schemaTable
+      (Dictionary.integerMixedField bytes) Dictionary.IntegerMixedField.dictionary?)
+  return ⟨fields, dictionaries, records⟩
+
+/-- Decode the flat mixed-value schema and both original block vectors.
+The extra allowance bounds additional dictionary descriptors before reading them. -/
+public def Dictionary.readMixedValueFileFooterWith (limits : Limits) (extra : Nat) (bytes : KBytes) :
+    Except Error Dictionary.MixedValueFileFooter := do
+  let (fields, dictionaries, records) ← dictionaryFileFooterWith limits extra bytes
+    (fun schemaTable => Dictionary.mixedSchemaWith limits bytes schemaTable
+      (Dictionary.mixedValueField bytes) Dictionary.MixedValueField.dictionary? false)
+  return ⟨fields, dictionaries, records⟩
+
+public def Dictionary.readMixedValueFileFooter (limits : Limits) (bytes : KBytes) :
+    Except Error Dictionary.MixedValueFileFooter :=
+  Dictionary.readMixedValueFileFooterWith limits 0 bytes
+
+private def readCompressedMixedValueFileFooter (limits : Limits) (nameCap : Option Nat) (extra : Nat)
+    (bytes : KBytes) :
+    Except Error Dictionary.Lz4MixedValueFileFooter := do
+  let ((compressed, fields), dictionaries, records) ← dictionaryFileFooterWith limits extra bytes
+    (fun schemaTable => do
+      if let some cap := nameCap then
+        let charge ← BodyCompression.schemaNameBytesAt limits bytes schemaTable
+          (fun () => compressionFeatures bytes schemaTable)
+        if cap < charge then throw (.limit .metadataBytes)
+      Dictionary.mixedSchemaFor false limits bytes schemaTable
+        (Dictionary.mixedValueField bytes) Dictionary.MixedValueField.dictionary? false true)
+  return ⟨compressed, fields, dictionaries, records⟩
+
+/-- Bound the LZ4 dictionary footer vector including append descriptors. -/
+public def Dictionary.readLz4MixedValueFileFooterWith (limits : Limits) (extra : Nat)
+    (bytes : KBytes) : Except Error Dictionary.Lz4MixedValueFileFooter :=
+  readCompressedMixedValueFileFooter limits none extra bytes
+
+/-- Read a typed LZ4 file footer with the same feature policy as its opening Schema. -/
+public def Dictionary.readLz4MixedValueFileFooter (limits : Limits) (bytes : KBytes) :
+    Except Error Dictionary.Lz4MixedValueFileFooter :=
+  Dictionary.readLz4MixedValueFileFooterWith limits 0 bytes
+
+/-- A normalized compressed footer with a bounded allowance for dictionary updates. -/
+public def Dictionary.readZstdMixedValueFileFooterWith (nameCap : Nat) (limits : Limits) (extra : Nat)
+    (bytes : KBytes) : Except Error Dictionary.Lz4MixedValueFileFooter :=
+  readCompressedMixedValueFileFooter limits (some nameCap) extra bytes
+
+/-- The same normalized compressed footer, with a name-byte cap checked
+before materializing the ZSTD profile's typed fields. -/
+public def Dictionary.readZstdMixedValueFileFooter (nameCap : Nat) (limits : Limits) (bytes : KBytes) :
+    Except Error Dictionary.Lz4MixedValueFileFooter :=
+  Dictionary.readZstdMixedValueFileFooterWith nameCap limits 0 bytes
+
+/-- Read the dictionary vector in footer order, bounding the number of deltas
+before reading their descriptors. -/
+public def Dictionary.readDeltaFileFooter (limits : Limits) (maxDeltas : Nat) (bytes : KBytes) :
+    Except Error Dictionary.DeltaFileFooter := do
+  let value ← fileFooterTable limits bytes
+  let (first, count) ← vector bytes value 2 24 8
+  if count = 0 then throw (.unsupported .dictionary)
+  if count - 1 > maxDeltas then throw (.limit .batches)
+  emptyVector bytes value 4 4 4 .customMetadata
+  let schemaTable ← table bytes (← require (← reference bytes value 1))
+  let field ← Dictionary.dictionarySchema false limits bytes schemaTable
+  let base ← readFileBlock bytes first
+  let deltas ← (List.range (count - 1)).mapM fun i => readFileBlock bytes (first + 24 * (i + 1))
+  return ⟨field, base, deltas, ← fileRecordBlocks limits bytes value⟩
+
+/-- Decode a dictionary Schema footer with an empty dictionary block vector.
+The caller checks whether the record vector requires a dictionary base. -/
+public def Dictionary.readFileFooterWithoutBase (limits : Limits) (bytes : KBytes) :
+    Except Error (Dictionary.Field × List FileBlock) :=
+  fileFooterWith limits bytes (Dictionary.dictionarySchema false limits bytes)
 
 /-- Decode an Arrow V5 File.fbs footer for the primitive profile. -/
 public def readFileFooter (limits : Limits) (bytes : KBytes) : Except Error FileFooter := do

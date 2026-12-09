@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Heterogeneous.Discovery.Defs
+import Silmaril.Formats.Hive.Manifest.Pruning.Defs
 
 /-! Checked file omission for one immutable heterogeneous discovery result. -/
 
@@ -16,20 +17,12 @@ variable {schema : Schema} {options : PartitionPath.Options} {admission : Invent
 variable {limits : Parquet.FlatProjection.Events.Limits} {maxCheckGroups : Nat}
 variable {bytes : String → Bytes} {listing : List String}
 
-/-- Check decoder success one original group at a time and discard its batch. -/
-private def groupsFinish (physical : Parquet.FlatProjection.Events.Checked)
-    (limits : Parquet.FlatProjection.Events.Limits) (groups : List Nat) : Bool :=
-  groups.all fun group =>
-    match physical.readGroup limits group with
-    | .ok _ => true
-    | .error _ => false
-
 private def certify (limits : Parquet.FlatProjection.Events.Limits) (maxCheckGroups : Nat) :
     Except FileError (BoundFile schema) → Bool
   | .error _ => false
   | .ok bound =>
     decide (bound.physical.snapshot.groupCount ≤ maxCheckGroups) &&
-      groupsFinish bound.physical limits bound.physical.indices
+      Parquet.Reader.groupsFinish (bound.physical.readGroup limits) bound.physical.indices
 
 private structure Captured (schema : Schema) (options : PartitionPath.Options)
     (limits : Parquet.FlatProjection.Events.Limits) (maxCheckGroups : Nat) (bytes : String → Bytes) where
@@ -75,8 +68,7 @@ private def Captured.trace (file : Captured schema options limits maxCheckGroups
   match file.result with
   | .error cause => ⟨[], .readError (.file file.tagged.2 file.tagged.1.path cause)⟩
   | .ok bound =>
-    if file.eof && (decision bound.partition.cells == some false &&
-        predicate bound.partition.cells == some false) then
+    if canSkipWithEOF file.eof (decision bound.partition.cells) (predicate bound.partition.cells) then
       ⟨[], .eos⟩
     else extend file.tagged bound.partition.cells (bound.trace limits)
 

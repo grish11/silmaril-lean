@@ -24,6 +24,17 @@ theorem Session.unbind_other (session : Session) {name query : GlobalName} (diff
     (session.unbindGlobal name).globals query = session.globals query := by
   simp [Session.unbindGlobal, different]
 
+theorem Session.deleteGlobal_missing (session : Session) (name : GlobalName)
+    (missing : session.hasGlobal name = false) :
+    session.deleteGlobal name = .error (.nameError name) := by
+  simp [Session.deleteGlobal, missing]
+
+theorem Session.deleteGlobal_fallback (session reached : Session) (name : GlobalName)
+    (deleted : session.deleteGlobal name = .ok reached) :
+    reached.globals name = session.moduleGlobals.bind
+      (fun space => (space.fallback session.heap.clearGlobalWrites name).toOption.getD none) :=
+  Proofs.Languages.Python.Core.Module.Functions.deleteGlobal_fallback session reached name deleted
+
 theorem Session.publish_iff {session updated : Session} {table : Executor.CodeTable} {name : GlobalName}
     {function : TopFunction} : session.publish table name function = .ok updated ↔
       (∃ definition, Dispatch.Resolves table function.ref definition) ∧
@@ -42,19 +53,20 @@ theorem Invocation.run_globals (invocation : Invocation) (table : Executor.CodeT
     (invocation.runPrefix table fuel).2.globals = invocation.globals := rfl
 
 theorem Invocation.run_path (invocation : Invocation) (table : Executor.CodeTable) (fuel : Nat) :
-    (Executor.labelledIn table invocation.globals).Path invocation.state
+    (Executor.labelledWith table invocation.globals invocation.classBuilder).Path invocation.state
       (invocation.runPrefix table fuel).1 (invocation.runPrefix table fuel).2.state :=
-  Executor.runIn_path table invocation.globals fuel invocation.state
+  Executor.runWith_path table invocation.globals invocation.classBuilder fuel invocation.state
 
 theorem Invocation.finish_iff {invocation : Invocation} {observation : Observation} :
     invocation.finish? = some observation ↔
-      Settles invocation.globals invocation.lists invocation.destination invocation.state observation :=
+      Settles invocation.globals invocation.lists invocation.classBuilder invocation.moduleGlobals
+        invocation.destination invocation.state observation :=
   Proofs.Languages.Python.Core.Module.Functions.finish_iff
 
 theorem Invocation.finish_lists {invocation : Invocation} {observation : Observation}
     (finished : invocation.finish? = some observation) :
     observation.residual.lists = invocation.lists := by
-  obtain ⟨globals, destination, state, lists⟩ := invocation
+  obtain ⟨globals, destination, state, lists, builder⟩ := invocation
   cases Invocation.finish_iff.mp finished <;> rfl
 
 end Silmaril.Languages.Python.Core.Module.Functions

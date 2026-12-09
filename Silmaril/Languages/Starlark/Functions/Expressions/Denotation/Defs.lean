@@ -1,6 +1,9 @@
 module
 
 public import Silmaril.Languages.Starlark.Functions.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Key.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Catch.RecursiveCall.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.CallableRender.Defs
 
 @[expose] public section
 
@@ -14,17 +17,46 @@ abbrev ClosureMeaning (available : List DeclarationId) := Prepared available →
 
 /-- Interpret a prepared closure by the supplied body denotation. Restore the
 caller bindings on both exits and retain the state left by the callee. -/
-def denoteDispatchWith (program : Program) (available : List DeclarationId)
-    (bodyMeaning : ClosureMeaning available)
+def denoteDispatchUsing (program : Program) (available : List DeclarationId)
+    (bodyMeaning : ClosureMeaning available) (builtin : Lists.Builtin → Actual → Meaning Lists.Value)
     (callee : Lists.Value) (actual : Actual) : Meaning Lists.Value :=
   fun caller =>
     match prepareExpanded program available actual callee caller with
     | .error error next => .error error next
-    | .ok (.builtin id args) next => Builtins.invoke id args next
+    | .ok (.builtin id args) next => builtin id args next
     | .ok (.closure plan) next =>
       match bodyMeaning plan next with
       | .ok flow final => .ok (callValue flow) (restoreCaller caller final)
       | .error error final => .error error (restoreCaller caller final)
+
+/-- Dispatch a unary positional callback through ordinary preparation and
+caller restoration. A builtin reached directly here cannot itself receive a
+key argument; calls made by a user closure still use full dispatch. -/
+def denoteUnary (program : Program) (available : List DeclarationId)
+    (bodyMeaning : ClosureMeaning available) (callee item : Lists.Value) : Meaning Lists.Value :=
+  denoteDispatchUsing program available bodyMeaning (Builtins.CallableRender.invoke program) callee ⟨[item], []⟩
+
+/-- Zero-argument application uses ordinary checked preparation. A directly
+reached builtin has no actuals for its own callback parameter. Calls inside
+a reached closure still use full dispatch with the smaller available set. -/
+def denoteNullary (program : Program) (available : List DeclarationId)
+    (bodyMeaning : ClosureMeaning available) (callee : Lists.Value) : Meaning Lists.Value :=
+  denoteDispatchUsing program available bodyMeaning (Builtins.CallableRender.invoke program) callee ⟨[], []⟩
+
+def denoteBuiltinWith (program : Program) (available : List DeclarationId)
+    (bodyMeaning : ClosureMeaning available) (id : Lists.Builtin) (actual : Actual) : Meaning Lists.Value :=
+  if id = .host .catchError then
+    Builtins.Catch.runWith (Builtins.Catch.linkedErrorBytes? program) (denoteNullary program available bodyMeaning) actual else
+  match Builtins.keyedSortArgs id actual with
+  | none =>
+    match Builtins.keyedExtremumArgs id actual with
+    | none => Builtins.CallableRender.invoke program id actual
+    | some (kind, input, key) => Builtins.extremumAt kind (denoteUnary program available bodyMeaning key) input
+  | some (source, key, reverse) => Builtins.sortedKeyAt (denoteUnary program available bodyMeaning key) source reverse
+
+def denoteDispatchWith (program : Program) (available : List DeclarationId)
+    (bodyMeaning : ClosureMeaning available) (callee : Lists.Value) (actual : Actual) : Meaning Lists.Value :=
+  denoteDispatchUsing program available bodyMeaning (denoteBuiltinWith program available bodyMeaning) callee actual
 
 /-- Apply an evaluated callee and operands, with expansion before dispatch. -/
 def denoteApplicationWith (program : Program) (available : List DeclarationId)
@@ -87,6 +119,14 @@ def denoteExprWith (program : Program) (available : List DeclarationId)
     let value ← denoteExprWith program available bodyMeaning left
     let flag ← truth value
     if (if op = .and then flag else !flag) then denoteExprWith program available bodyMeaning right else pure value
+  | .compare op left right => fun state =>
+    Outcome.resume (denoteExprWith program available bodyMeaning left state) fun lhs next =>
+      Outcome.resume (denoteExprWith program available bodyMeaning right next) (Lists.Comparison.apply op lhs)
+  | .scalarOp op operands => fun state =>
+    let values := operands.attach.mapM fun operand => do
+      have := List.sizeOf_lt_of_mem operand.property
+      denoteExprWith program available bodyMeaning operand.val
+    Outcome.resume (values state) op.apply
 termination_by expression => sizeOf expression
 decreasing_by all_goals first | assumption | (simp_wf; omega)
 

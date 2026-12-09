@@ -6,6 +6,8 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Thms
 public import Silmaril.Languages.Starlark.Functions.Expressions.Thms
 public import Silmaril.Languages.Starlark.Lists.Thms
 public import Silmaril.Languages.Starlark.Lists.Iteration.Thms
+import Silmaril.Languages.Starlark.Functions.NamedAugment.Thms
+import Silmaril.Languages.Starlark.Functions.IndexedAugment.Thms
 
 public section
 
@@ -15,7 +17,7 @@ open Silmaril.Languages.Starlark (Binding)
 open Silmaril.Languages.Starlark.Functions
 open Silmaril.Languages.Starlark.Lists
 open Silmaril.Languages.Starlark.Lists.Iteration
-  (Flow Runs Cursor LoopTarget runs_iff_denoteSuite truth acquireIterator enterIterator denoteCursor denoteForIn
+  (Flow Runs SequentialCursor LoopTarget runs_iff_denoteSuite truth acquireForIn enterIterator denoteCursor denoteForIn
     cursor_eq_of_runs cursor_runs_denote bindTarget bindsTarget_iff_bindTarget)
 
 private theorem branch_apply (program : Program) (available : List DeclarationId)
@@ -54,10 +56,19 @@ theorem denote_eq_of_exec {program : Program} {available : List DeclarationId} {
     cases signal with
     | returned value => exact False.elim (other value rfl)
     | next | breakLoop | continueLoop => simp only [denoteBody, evaluated, completeTargetAssignment]
+  case augmentIndexExpr _ _ read _ finished selected indexed evaluated =>
+    simpa only [denoteBody, selected, indexed, read, Outcome.resume, evaluated] using
+      (finishesIndexAugment_iff ..).mp finished
+  case augmentSavedIndex read finished =>
+    simpa only [denoteBody, finishSavedIndexAugment, read] using (finishesIndexAugment_iff ..).mp finished
+  case augmentSavedIndexReadError read => simp only [denoteBody, finishSavedIndexAugment, read]
+  case augmentNameExpr read _ finished evaluated =>
+    simpa only [denoteBody, read, Outcome.resume, evaluated] using (finishesNameAugment_iff ..).mp finished
+  case callBuiltin evaluated prepared _ invoked ih =>
+    simp only [denoteBody, (eval_iff_denote _ _ _).mp evaluated, prepared, Lowering.builtin_eq ih invoked]
   all_goals
     (try have evaluated := (eval_iff_denote _ _ _).mp (by assumption)) <;>
     (try have total := (runs_iff_denoteSuite _ _ _).mp (by assumption)) <;>
-    (try have invoked := (Builtins.invokes_iff_invoke _ _ _ _).mp (by assumption)) <;>
     simp_all [denoteBody, denoteForIn, Outcome.resume]
   case seqStop signal _ _ _ =>
     cases signal <;> simp_all <;> rfl
@@ -70,7 +81,7 @@ theorem denote_eq_of_exec {program : Program} {available : List DeclarationId} {
 
 private theorem exec_cursor (program : Program) (available : List DeclarationId) (target : LoopTarget)
     (body : Body) (meaning : Meaning Flow)
-    (runBody : ∀ s, Exec program available s body (meaning s)) (cursor : Cursor)
+    (runBody : ∀ s, Exec program available s body (meaning s)) (cursor : SequentialCursor)
     (state : State) :
     ExecCursor program available target body cursor state (denoteCursor target meaning cursor state) :=
   .runs (bodyRuns := fun s out => meaning s = out) (fun s _ eq => eq ▸ runBody s)
@@ -136,7 +147,7 @@ theorem exec_denote (program : Program) (available : List DeclarationId) (body :
       (Outcome.resume (evalExpr rhs state) fun value next =>
         Outcome.resume (evalExpr receiver next) fun target next =>
           Outcome.resume (evalExpr subscript next) fun index next =>
-            Outcome.resume (writeIndex target index value next) fun _ => pure .next)
+            Outcome.resume (writePlainIndex target index value next) fun _ => pure .next)
     have rhsRun := exprRun rhs state
     cases evaluated : evalExpr rhs state with
     | error error next => exact .setIndexExprRhsError (evaluated ▸ rhsRun)
@@ -146,28 +157,58 @@ theorem exec_denote (program : Program) (available : List DeclarationId) (body :
       cases selected : evalExpr receiver next with
       | error error last => exact .setIndexExprReceiverError (evaluated ▸ rhsRun) (selected ▸ receiverRun)
       | ok target last => exact .setIndexExpr (evaluated ▸ rhsRun) (selected ▸ receiverRun) (exprRun subscript last)
-  | addIndexExpr receiver subscript rhs =>
+  | setFieldExpr site receiver rhs =>
     rw [denoteBody]
-    change Exec program available state (.addIndexExpr receiver subscript rhs)
+    change Exec program available state (.setFieldExpr site receiver rhs)
+      (Outcome.resume (evalExpr rhs state) fun value next =>
+        Outcome.resume (evalExpr receiver next) fun target next =>
+          Outcome.resume (Builtins.HostObject.Store.write target site.name value next) fun () => pure .next)
+    have rhsRun := exprRun rhs state
+    cases evaluated : evalExpr rhs state with
+    | error error next => exact .setFieldExprRhsError (evaluated ▸ rhsRun)
+    | ok value next =>
+      simp only [Outcome.resume]
+      have receiverRun := exprRun receiver next
+      cases selected : evalExpr receiver next with
+      | error error last => exact .setFieldExprReceiverError (evaluated ▸ rhsRun) (selected ▸ receiverRun)
+      | ok target last => exact .setFieldExpr (evaluated ▸ rhsRun) (selected ▸ receiverRun)
+  | augmentIndexExpr op receiver subscript rhs =>
+    rw [denoteBody]
+    change Exec program available state (.augmentIndexExpr op receiver subscript rhs)
       (Outcome.resume (evalExpr receiver state) fun target next =>
         Outcome.resume (evalExpr subscript next) fun index next =>
           Outcome.resume (readIndex target index next) fun previous next =>
-            Outcome.resume (evalExpr rhs next) fun value next =>
-              Outcome.resume (fromExcept (applyIntegerAdd previous value) next) fun sum next =>
-                Outcome.resume (writeIndex target index sum next) fun _ => pure .next)
+            finishIndexAugment target index op previous (evalExpr rhs next))
     have receiverRun := exprRun receiver state
     cases selected : evalExpr receiver state with
-    | error error next => exact .addIndexExprReceiverError (selected ▸ receiverRun)
+    | error error next => exact .augmentIndexExprReceiverError (selected ▸ receiverRun)
     | ok target next =>
       simp only [Outcome.resume]
       have subscriptRun := exprRun subscript next
       cases indexed : evalExpr subscript next with
-      | error error last => exact .addIndexExprSubscriptError (selected ▸ receiverRun) (indexed ▸ subscriptRun)
+      | error error last => exact .augmentIndexExprSubscriptError (selected ▸ receiverRun) (indexed ▸ subscriptRun)
       | ok index last =>
         dsimp only
         cases read : readIndex target index last with
-        | error error stopped => exact .addIndexExprReadError (selected ▸ receiverRun) (indexed ▸ subscriptRun) read
-        | ok previous ready => exact .addIndexExpr (selected ▸ receiverRun) (indexed ▸ subscriptRun) read (exprRun rhs ready)
+        | error error stopped => exact .augmentIndexExprReadError (selected ▸ receiverRun) (indexed ▸ subscriptRun) read
+        | ok previous ready =>
+          exact .augmentIndexExpr (selected ▸ receiverRun) (indexed ▸ subscriptRun) read
+            (exprRun rhs ready) ((finishesIndexAugment_iff ..).mpr rfl)
+  | augmentSavedIndex op receiver subscript previous rhs =>
+    rw [denoteBody, finishSavedIndexAugment]
+    cases read : savedIndexOperands state receiver subscript previous rhs with
+    | error error => exact .augmentSavedIndexReadError read
+    | ok saved =>
+      obtain ⟨target, index, old, value⟩ := saved
+      exact .augmentSavedIndex read ((finishesIndexAugment_iff ..).mpr rfl)
+  | augmentNameExpr op target rhs named =>
+    rw [denoteBody]
+    change Exec program available state (.augmentNameExpr op target rhs named)
+      (Outcome.resume (state.read (.bound target)) fun previous next =>
+        finishNameAugment named op target previous (evalExpr rhs next))
+    cases read : state.read (.bound target) with
+    | error error stopped => exact .augmentNameExprReadError read
+    | ok previous ready => exact .augmentNameExpr read (exprRun rhs ready) ((finishesNameAugment_iff ..).mpr rfl)
   | assignIntegerAdd target left right =>
     rw [denoteBody]
     exact .assignIntegerAdd
@@ -213,7 +254,7 @@ theorem exec_denote (program : Program) (available : List DeclarationId) (body :
     rw [denoteBody]
     unfold denoteForIn
     have evaluated := (eval_iff_denote iterable state _).mpr rfl
-    cases h : Outcome.resume (denote iterable state) acquireIterator with
+    cases h : Outcome.resume (denote iterable state) acquireForIn with
     | error error next => exact .forError evaluated h
     | ok source next =>
       obtain ⟨guard, cursor⟩ := source
@@ -225,7 +266,7 @@ theorem exec_denote (program : Program) (available : List DeclarationId) (body :
       (denoteForIn target (denoteBody program available body)
         (Lowering.denoteExprWith program available execute iterable state))
     unfold denoteForIn
-    cases h : Outcome.resume (Lowering.denoteExprWith program available execute iterable state) acquireIterator with
+    cases h : Outcome.resume (Lowering.denoteExprWith program available execute iterable state) acquireForIn with
     | error error next => exact .forInExprError (exprRun iterable state) h
     | ok source next =>
       obtain ⟨guard, cursor⟩ := source
@@ -252,12 +293,28 @@ theorem exec_denote (program : Program) (available : List DeclarationId) (body :
       | closure plan =>
         exact .call evaluated h (exec_denote program (withoutDeclaration available plan.id) plan.body next)
       | builtin id actual =>
-        exact .callBuiltin evaluated h ((Builtins.invokes_iff_invoke _ _ _ _).mpr rfl)
+        exact .callBuiltin evaluated h callRun (Lowering.builtin_denote (calls := calls) (fun _ _ => rfl) next id actual)
 termination_by (available.length, sizeOf body)
 decreasing_by
   all_goals first
     | apply Prod.Lex.right <;> simp_wf <;> omega
     | apply Prod.Lex.left
       exact List.length_filter_lt_length_iff_exists.mpr ⟨plan.id, plan.permitted, by simp⟩
+
+theorem execExpr_iff_denoteExpr (program : Program) (available : List DeclarationId)
+    (expression : Lowering.Expr) (state : State) (out : Outcome Silmaril.Languages.Starlark.Lists.Value) :
+    ExecExpr program available state expression out ↔
+      Lowering.denoteExprWith program available
+        (fun plan => denoteBody program (withoutDeclaration available plan.id) plan.body) expression state = out := by
+  let execute (plan : Prepared available) :=
+    denoteBody program (withoutDeclaration available plan.id) plan.body
+  constructor
+  · rintro ⟨calls, ran⟩
+    exact Lowering.denoteExprWith_eq_of_evaluates (fun _ _ _ call => denote_eq_of_exec (calls _ _ _ call)) ran
+  · intro eq
+    exact eq ▸ ExecExpr.evaluates (calls := fun plan next result => execute plan next = result)
+      (fun plan next result run => run ▸ exec_denote program (withoutDeclaration available plan.id) plan.body next)
+      (Lowering.evaluatesWith_denote program available _ execute
+        (fun _ _ => rfl) (Lowering.admits_all_atoms expression) state)
 
 end Silmaril.Proofs.Languages.Starlark.Functions

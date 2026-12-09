@@ -39,7 +39,7 @@ private theorem reboundBack {i : Nat} {s t u s' : State} (same : StateMatch 0 s 
 private theorem reboundThrough {start : Nat} {u t v : State}
     (keep : ∀ b, ¬ Scratch start b → t.bindings b = v.bindings b) :
     StateMatch start (rebind u t.bindings) (rebind u v.bindings) :=
-  ⟨rfl, rfl, rfl, keep⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, keep⟩
 
 private theorem seq_eq (program : Program) (available : List DeclarationId)
     (first rest : Body) (state : State) :
@@ -388,6 +388,21 @@ private theorem simIndex {program : Program} {available : List DeclarationId}
   obtain ⟨readSubscript, _⟩ := saved_head rest free
   simp only [denote, bind, EStateM.bind, readReceiver, readSubscript]
 
+private theorem simCompare {program : Program} {available : List DeclarationId}
+    {s u : State} {op : ComparisonOp} {left right : SourceExpr} {lhs rhs : Value}
+    (ih : SimulatesMany program available s [left, right] (.ok [lhs, rhs] u)) :
+    Simulates program available s (.compare op left right) (Comparison.apply op lhs rhs u) := by
+  refine simCollection ih (comparisonAction op lhs rhs)
+    (fun start _ => .compare op (scratchRead start) (scratchRead ((emit left (temporary start)).run (start + 1)).2))
+    (fun start target => emit_compare op left right target start) ?_
+  intro start w free
+  dsimp only
+  intro saved
+  simp only [stages_cons, List.map_cons] at saved
+  obtain ⟨readLeft, rest⟩ := saved_head saved free
+  obtain ⟨readRight, _⟩ := saved_head rest free
+  simp only [denote, bind, EStateM.bind, readLeft, readRight]
+
 private theorem simSlice {program : Program} {available : List DeclarationId}
     {s : State} {receiver start stop stride : SourceExpr} {out : Outcome (List Value)}
     (ih : SimulatesMany program available s [receiver, start, stop, stride] out) :
@@ -398,6 +413,21 @@ private theorem simSlice {program : Program} {available : List DeclarationId}
     change Simulates program available s (.slice receiver start stop stride) (readSliceOperands values state)
     refine simCollection ih (sliceAction values) (fun _ reads => .slice (operandList reads))
       (fun base target => emit_slice receiver start stop stride target base) ?_
+    intro base w free
+    dsimp only
+    intro saved
+    simp only [denote, bind, EStateM.bind, saved_read saved free]
+
+private theorem simScalarOp {program : Program} {available : List DeclarationId}
+    {s : State} {op : ScalarOp} {operands : List SourceExpr} {out : Outcome (List Value)}
+    (ih : SimulatesMany program available s operands out) :
+    Simulates program available s (.scalarOp op operands) (Outcome.resume out op.apply) := by
+  cases out with
+  | error => exact simCollectionError ih (fun base target => ⟨_, emit_scalarOp op operands target base⟩)
+  | ok values state =>
+    change Simulates program available s (.scalarOp op operands) (op.apply values state)
+    refine simCollection ih (scalarOpAction op values) (fun _ reads => .scalarOp op (operandList reads))
+      (fun base target => emit_scalarOp op operands target base) ?_
     intro base w free
     dsimp only
     intro saved
@@ -767,7 +797,20 @@ private theorem simulates {program : Program} {available : List DeclarationId}
   | @indexReceiverError _ _ receiver subscript _ _ ih =>
     exact simCollectionError (simManyHeadError ih)
       (fun start target => ⟨_, emit_index receiver subscript target start⟩)
+  | @compare _ _ op left right _ out _ _ leftIH rightIH =>
+    cases out with
+    | error error final =>
+      exact simCollectionError (simManyTail leftIH (simManyHeadError rightIH))
+        (fun start target => ⟨_, emit_compare op left right target start⟩)
+    | ok value final =>
+      exact simCompare (simManyTail leftIH (simManyTail rightIH (simManyNil _ _ final)))
+  | @compareLeftError _ _ op left right _ _ ih =>
+    exact simCollectionError (simManyHeadError ih)
+      (fun start target => ⟨_, emit_compare op left right target start⟩)
   | slice _ ih => exact simSlice ih
+  | scalarOp _ applied ih =>
+    rw [← (ScalarOp.runs_iff_apply ..).mp applied]
+    exact simScalarOp ih
   | call _ applied ih => exact simCall ih applied
   | callError _ ih => exact simCallError ih
   | branch _ checked _ test selected => exact simBranch test checked selected
@@ -800,7 +843,7 @@ theorem preserves {program : Program} {available : List DeclarationId} {state : 
         denoteBody program available (lower expression destination start).code state = .error error targetState ∧
         StateMatch 0 s targetState := by
   have ih := simulates ran
-  have related : StateMatch 0 state state := ⟨rfl, rfl, rfl, fun _ _ => rfl⟩
+  have related : StateMatch 0 state state := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
   have h := ih.2 start destination state related free (visible ∘ scratch_mono (Nat.zero_le _))
   cases out with
   | ok value s =>
@@ -828,7 +871,7 @@ theorem stage_preserves {program : Program} {available : List DeclarationId} {st
     | .error error s => ∃ final, denoteBody program available code state = .error error final ∧
         StateMatch 0 s final := by
   have semantics := simulates ran
-  have same : StateMatch 0 state state := ⟨rfl, rfl, rfl, fun _ _ => rfl⟩
+  have same : StateMatch 0 state state := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
   cases out with
   | ok value s =>
     obtain ⟨final, evaluated, related, stored⟩ := save_ok semantics start same free
@@ -844,6 +887,13 @@ private theorem restoreStage {caller source lowered : State}
     restoreCaller caller lowered = source := by
   have heap := matched.heap.symm
   have iterators := matched.iterators.symm
+  have reports := matched.reports.symm
+  have printTrace := matched.printTrace.symm
+  have callableRender := matched.callableRender.symm
+  have frozenListIndexDiagnostic := matched.frozenListIndexDiagnostic.symm
+  have recursiveCallDiagnostic := matched.recursiveCallDiagnostic.symm
+  have boundSearchIdentity := matched.boundSearchIdentity.symm
+  have setCardinality := matched.setCardinality.symm
   have ⟨bindings, slots⟩ := scope
   cases caller
   cases source

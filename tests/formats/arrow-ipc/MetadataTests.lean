@@ -2,12 +2,91 @@ module
 
 import Silmaril.Data.IncludeBytes
 import Silmaril.Formats.Arrow.Body.Defs
+import Silmaril.Formats.Arrow.BodyCompression.Lz4Frame.Tests
+import Silmaril.Formats.Arrow.BodyCompression.Lz4Frame.Multi.Stream.Tests
+import Silmaril.Formats.Arrow.BodyCompression.Lz4Frame.Multi.Writer.Tests
+import Silmaril.Formats.Compression.Lz4Frame.Multi.Tests
+import Silmaril.Formats.Arrow.BodyCompression.Lz4Frame.Writer.Tests
+import Silmaril.Formats.Arrow.BodyCompression.Zstd.Writer.Tests
 import Silmaril.Formats.Arrow.StreamWriter.Defs
+import Silmaril.Formats.Arrow.RowTake.Tests
+import Silmaril.Formats.Arrow.StreamConcat.Tests
 import Silmaril.Formats.Arrow.FileWriter.Defs
 import Lean.Data.Json.FromToJson.Basic
 import Silmaril.Formats.Arrow.Dictionary.Stream.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Two.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Many.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Signed.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Integer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Lz4.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Lz4.Linked.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Zstd.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Zstd.Delta.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Zstd.Replacement.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Lz4.Delta.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Lz4.Linked.Delta.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Lz4.Replacement.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Lz4.Linked.Replacement.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Lz4.Delta.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Lz4.Replacement.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Zstd.Delta.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Zstd.Replacement.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Lz4.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Zstd.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Delta.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Replacement.Tests
+import Silmaril.Formats.Parquet.FlatProjection.Events.Logical.Tests
+import Silmaril.Formats.Parquet.ColumnIndex.Signed.Pruning.Tests
+import Silmaril.Formats.Parquet.FlatProjection.Events.RowWindow.Tests
+import Silmaril.Formats.Parquet.Timestamp.FromIpc.Ordered.Gzip.Tests
+import Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Heterogeneous.MixedQuery.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Replacement.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Delta.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Values.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Integer.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Signed.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Utf8.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Utf8.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Many.Delta.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Many.Delta.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Many.Replacement.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Many.Replacement.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Many.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Mixed.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Two.Writer.Tests
 import Silmaril.Formats.Arrow.Dictionary.Stream.Delta.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Delta.Writer.Tests
 import Silmaril.Formats.Arrow.Dictionary.Stream.Replacement.Tests
+import Silmaril.Formats.Arrow.Dictionary.Stream.Replacement.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Many.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Signed.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Integer.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Lz4.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Lz4.Linked.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Zstd.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Zstd.Delta.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Lz4.Delta.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Lz4.Linked.Delta.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Lz4.Delta.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Zstd.Delta.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Lz4.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Zstd.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Delta.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Delta.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Values.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Integer.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Signed.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Mixed.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Many.Delta.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Many.Delta.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Many.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Writer.Tests
+import Silmaril.Formats.Arrow.Dictionary.File.Delta.Writer.Tests
 
 open Silmaril Silmaril.Formats.Arrow
 
@@ -274,7 +353,7 @@ private def fileFixtures : List (String × ByteArray) :=
    ("file-schema-only.arrow", include_bytes "file-schema-only.arrow"),
    ("file-zero-columns.arrow", include_bytes "file-zero-columns.arrow"),
    ("file-dictionary.arrow", include_bytes "file-dictionary.arrow"),
-   ("file-int64.arrow", include_bytes "file-int64.arrow")]
+   ("file-int64.arrow", include_bytes "file-int64.arrow")] ++ Dictionary.File.Tests.fixtures
 
 private def fileFixture (name : String) : IO ByteArray :=
   match fileFixtures.lookup name with
@@ -367,13 +446,15 @@ private def fileRegressions : IO Unit := do
   IO.println "Arrow IPC V5 file: footer ranges, indexed observations, errors and budgets passed"
 
 public def main (args : List String) : IO Unit := do
+  if let ["--check-lz4-multi", folder] := args then
+    return ← BodyCompression.Lz4Frame.Multi.Stream.Tests.checkDirectory folder
   let (bodyDirectory, streamDirectory, fileDirectory) ← match args with
     | [] => pure (none, none, none)
     | ["--write-body-fixtures", output] => pure (some (System.FilePath.mk output), none, none)
     | ["--write-stream-fixtures", output] => pure (none, some (System.FilePath.mk output), none)
     | ["--write-file-fixtures", output] => pure (none, none, some (System.FilePath.mk output))
     | _ => throw (IO.userError
-        "usage: arrow_ipc_metadata_tests [--write-body-fixtures|--write-stream-fixtures|--write-file-fixtures DIR]")
+        "usage: arrow_ipc_metadata_tests [--write-body-fixtures|--write-stream-fixtures|--write-file-fixtures|--check-lz4-multi DIR]")
   let bytes ← IO.FS.readBinFile "tests/formats/arrow-ipc/nullable-int32-utf8.arrows"
   check "fixture length" (bytes.size == 1128)
   let input := packed bytes
@@ -424,11 +505,91 @@ public def main (args : List String) : IO Unit := do
   check "schema-only stream" (zeroBatches.fields == schema && zeroBatches.batches.isEmpty)
   IO.println "Arrow IPC V5 metadata: 1129 split points, 1128 truncations, and malformed, unsupported and limit cases passed"
   bodyRegressions bytes
+  RowTake.Tests.run input streamDirectory
+  let concatRight := include_bytes "stream-concat-right.arrows"
+  StreamConcat.Tests.run input (packed concatRight) streamDirectory
+  BodyCompression.Lz4Frame.Tests.run
+  BodyCompression.Lz4Frame.Multi.Stream.Tests.run
+  BodyCompression.Lz4Frame.Multi.Writer.Tests.run streamDirectory
+  Silmaril.Formats.Compression.Lz4Frame.Multi.Tests.run
+  BodyCompression.Lz4Frame.Writer.Tests.run streamDirectory
+  BodyCompression.Zstd.Writer.Tests.run streamDirectory
   IO.println "Arrow IPC V5 body: ordered PyArrow rows across 1129 split points and malformed-body and budget cases passed"
   PhysicalWriterTests.run bodyDirectory
   PhysicalWriterTests.runStreams streamDirectory
   fileRegressions
   PhysicalWriterTests.runFiles fileDirectory
   Dictionary.Stream.Tests.run
+  Dictionary.Stream.Two.Tests.run
+  Dictionary.Stream.Many.Tests.run
+  Dictionary.Stream.Mixed.Tests.run
+  Dictionary.Stream.Mixed.Signed.Tests.run
+  Dictionary.Stream.Mixed.Integer.Tests.run
+  Dictionary.Stream.Mixed.Values.Tests.run
+  Dictionary.Stream.Mixed.Values.Lz4.Tests.run
+  Dictionary.Stream.Mixed.Values.Lz4.Linked.Tests.run
+  Dictionary.Stream.Mixed.Values.Zstd.Tests.run
+  Dictionary.Stream.Mixed.Values.Zstd.Delta.Tests.run
+  Dictionary.Stream.Mixed.Values.Zstd.Replacement.Tests.run
+  Dictionary.Stream.Mixed.Values.Lz4.Delta.Tests.run
+  Dictionary.Stream.Mixed.Values.Lz4.Linked.Delta.Tests.run
+  Dictionary.Stream.Mixed.Values.Lz4.Replacement.Tests.run
+  Dictionary.Stream.Mixed.Values.Lz4.Linked.Replacement.Tests.run
+  Dictionary.Stream.Mixed.Values.Lz4.Delta.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Mixed.Values.Lz4.Replacement.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Mixed.Values.Zstd.Delta.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Mixed.Values.Zstd.Replacement.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Mixed.Values.Lz4.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Mixed.Values.Zstd.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Mixed.Values.Delta.Tests.run
+  Dictionary.Stream.Mixed.Values.Replacement.Tests.run
+  Silmaril.Formats.Parquet.FlatProjection.Events.Logical.Tests.run
+  Silmaril.Formats.Parquet.ColumnIndex.Signed.Pruning.Tests.run
+  Silmaril.Formats.Parquet.FlatProjection.Events.RowWindow.Tests.run
+  Silmaril.Formats.Parquet.Timestamp.FromIpc.Ordered.Gzip.Tests.run
+  Silmaril.Formats.Hive.Manifest.MixedQuery.Tests.run
+  Dictionary.Stream.Mixed.Values.Replacement.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Mixed.Values.Delta.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Mixed.Integer.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Mixed.Values.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Mixed.Signed.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Mixed.Utf8.Tests.run
+  Dictionary.Stream.Mixed.Utf8.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Many.Delta.Tests.run
+  Dictionary.Stream.Many.Delta.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Many.Replacement.Tests.run
+  Dictionary.Stream.Many.Replacement.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Many.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Mixed.Writer.Tests.run streamDirectory
+  Dictionary.Stream.Two.Writer.Tests.run streamDirectory
   Dictionary.Stream.Delta.Tests.run
+  Dictionary.Stream.Delta.Writer.Tests.run streamDirectory
   Dictionary.Stream.Replacement.Tests.run
+  Dictionary.Stream.Replacement.Writer.Tests.run streamDirectory
+  Dictionary.File.Tests.run
+  Dictionary.File.Many.Tests.run
+  Dictionary.File.Mixed.Tests.run
+  Dictionary.File.Mixed.Signed.Tests.run
+  Dictionary.File.Mixed.Integer.Tests.run
+  Dictionary.File.Mixed.Values.Tests.run
+  Dictionary.File.Mixed.Values.Lz4.Tests.run
+  Dictionary.File.Mixed.Values.Lz4.Linked.Tests.run
+  Dictionary.File.Mixed.Values.Zstd.Tests.run
+  Dictionary.File.Mixed.Values.Zstd.Delta.Tests.run
+  Dictionary.File.Mixed.Values.Lz4.Delta.Tests.run
+  Dictionary.File.Mixed.Values.Lz4.Linked.Delta.Tests.run
+  Dictionary.File.Mixed.Values.Lz4.Delta.Writer.Tests.run fileDirectory
+  Dictionary.File.Mixed.Values.Zstd.Delta.Writer.Tests.run fileDirectory
+  Dictionary.File.Mixed.Values.Lz4.Writer.Tests.run fileDirectory
+  Dictionary.File.Mixed.Values.Zstd.Writer.Tests.run fileDirectory
+  Dictionary.File.Mixed.Values.Delta.Tests.run
+  Dictionary.File.Mixed.Values.Delta.Writer.Tests.run fileDirectory
+  Dictionary.File.Mixed.Values.Writer.Tests.run fileDirectory
+  Dictionary.File.Mixed.Integer.Writer.Tests.run fileDirectory
+  Dictionary.File.Mixed.Signed.Writer.Tests.run fileDirectory
+  Dictionary.File.Mixed.Writer.Tests.run fileDirectory
+  Dictionary.File.Many.Delta.Tests.run
+  Dictionary.File.Many.Delta.Writer.Tests.run fileDirectory
+  Dictionary.File.Many.Writer.Tests.run fileDirectory
+  Dictionary.File.Writer.Tests.run fileDirectory
+  Dictionary.File.Delta.Writer.Tests.run fileDirectory

@@ -4,8 +4,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.starlark.net/starlark"
@@ -25,14 +27,20 @@ type fixture struct {
 }
 
 type moduleControl struct {
-	Phase  string
-	Want   string
-	Events string
+	StringLoads map[string]map[string]string
+	Phase       string
+	Want        string
+	FloatBits   string
+	Events      string
+	Bindings    map[string]*string
+	Store       *storeControl
 }
 
 type loaderControl struct {
 	Phase     string
 	Want      string
+	Events    string
+	FloatBits string
 	Sources   map[string]string
 	Requests  []string
 	Preload   string
@@ -42,6 +50,165 @@ type loaderControl struct {
 	Tuple     *tupleControl
 	Published []string
 	Prints    []string
+	Store     *storeControl
+}
+
+type storeControl struct {
+	Trace      string
+	Contents   string
+	Released   bool
+	ValueAlias bool
+	Numeric    bool
+}
+
+func floatEncoding(f starlark.Float) string {
+	if math.IsNaN(float64(f)) {
+		return "nan"
+	}
+	return strconv.FormatUint(math.Float64bits(float64(f)), 10)
+}
+
+func numericStoreItem(value starlark.Value) (string, error) {
+	switch value := value.(type) {
+	case starlark.Int:
+		return value.String(), nil
+	case starlark.Float:
+		return "float(" + floatEncoding(value) + ")", nil
+	default:
+		return "", fmt.Errorf("want a numeric store item, got %v", value)
+	}
+}
+
+func numericStoreContents(target starlark.Value) (string, error) {
+	switch target := target.(type) {
+	case *starlark.List:
+		items := make([]string, 0, target.Len())
+		for i := 0; i < target.Len(); i++ {
+			item, err := numericStoreItem(target.Index(i))
+			if err != nil {
+				return "", err
+			}
+			items = append(items, item)
+		}
+		return "[" + strings.Join(items, ", ") + "]", nil
+	case *starlark.Dict:
+		items := make([]string, 0, target.Len())
+		for _, entry := range target.Items() {
+			item, err := numericStoreItem(entry[1])
+			if err != nil {
+				return "", err
+			}
+			items = append(items, entry[0].String()+": "+item)
+		}
+		return "{" + strings.Join(items, ", ") + "}", nil
+	default:
+		return "", fmt.Errorf("want a list or dictionary store, got %v", target)
+	}
+}
+
+func checkReachedStore(globals starlark.StringDict, thread *starlark.Thread, control *storeControl) error {
+	if control == nil {
+		return nil
+	}
+	events, ok := globals["events"].(*starlark.List)
+	if !ok || events.String() != control.Trace || thread.CallStackDepth() != 0 {
+		return fmt.Errorf("want events %s and an empty call stack, got %v at depth %d",
+			control.Trace, globals["events"], thread.CallStackDepth())
+	}
+	target := globals["target"]
+	switch target.(type) {
+	case *starlark.List, *starlark.Dict:
+	default:
+		return fmt.Errorf("want a reached store container, got %v", target)
+	}
+	if target != globals["alias"] {
+		return fmt.Errorf("want target and alias to share a container, got %v and %v", target, globals["alias"])
+	}
+	var contents string
+	if control.Numeric {
+		var err error
+		contents, err = numericStoreContents(target)
+		if err != nil {
+			return err
+		}
+	} else {
+		contents = target.String()
+	}
+	if contents != control.Contents {
+		return fmt.Errorf("want reached store %s, got %s", control.Contents, contents)
+	}
+	var value *starlark.List
+	if control.ValueAlias {
+		var item starlark.Value
+		switch target := target.(type) {
+		case *starlark.List:
+			if target.Len() == 1 {
+				item = target.Index(0)
+			}
+		case *starlark.Dict:
+			if target.Len() == 1 {
+				item = target.Items()[0][1]
+			}
+		}
+		value, ok = item.(*starlark.List)
+		if !ok || value != globals["value"] {
+			return fmt.Errorf("want the target's value to alias %v, got %v", globals["value"], item)
+		}
+	}
+	if control.Released {
+		var err error
+		switch target := target.(type) {
+		case *starlark.List:
+			err = target.Append(starlark.None)
+		case *starlark.Dict:
+			err = target.SetKey(starlark.String("probe"), starlark.None)
+		}
+		if err != nil {
+			return fmt.Errorf("store left an iterator guard active: %w", err)
+		}
+		if value != nil {
+			if err := value.Append(starlark.None); err != nil {
+				return fmt.Errorf("store left a list value's iterator guard active: %w", err)
+			}
+		}
+	}
+	return nil
+}
+
+func checkFloatOut(value starlark.Value, want string) error {
+	f, ok := value.(starlark.Float)
+	if !ok {
+		return fmt.Errorf("want float out, got %v", value)
+	}
+	if bits := floatEncoding(f); bits != want {
+		return fmt.Errorf("want float out encoding %s, got %s", want, bits)
+	}
+	return nil
+}
+
+func checkStorePublication(globals starlark.StringDict, want, floatBits string) error {
+	if floatBits != "" {
+		if err := checkFloatOut(globals["out"], floatBits); err != nil {
+			return err
+		}
+	} else if !isInteger(globals["out"], want) {
+		return fmt.Errorf("want out = %s, got %v", want, globals["out"])
+	}
+	return checkFrozenStore(globals)
+}
+
+func checkFrozenStore(globals starlark.StringDict) error {
+	var err error
+	switch target := globals["target"].(type) {
+	case *starlark.List:
+		err = target.Append(starlark.None)
+	case *starlark.Dict:
+		err = target.SetKey(starlark.String("probe"), starlark.None)
+	}
+	if err == nil || !strings.Contains(err.Error(), "frozen") {
+		return fmt.Errorf("want the published target to reject mutation as frozen, got %v", err)
+	}
+	return nil
 }
 
 type tupleControl struct {
@@ -198,6 +365,17 @@ func displayNodes(display syntax.Node, elements []syntax.Expr) []syntax.Node {
 	return nodes
 }
 
+func checkEvents(globals starlark.StringDict, want string) error {
+	if want == "" {
+		return nil
+	}
+	events, ok := globals["events"].(*starlark.List)
+	if !ok || events.String() != want {
+		return fmt.Errorf("want events %s, got %v", want, globals["events"])
+	}
+	return nil
+}
+
 func checkModule(file *syntax.File, control moduleControl) error {
 	program, err := starlark.FileProgram(file, func(string) bool { return false })
 	if control.Phase == "validation" {
@@ -210,11 +388,35 @@ func checkModule(file *syntax.File, control moduleControl) error {
 		return fmt.Errorf("unexpected validation error: %w", err)
 	}
 
-	globals, err := program.Init(new(starlark.Thread), nil)
-	if control.Events != "" {
-		events, ok := globals["events"].(*starlark.List)
-		if !ok || events.String() != control.Events {
-			return fmt.Errorf("want events %s, got %v", control.Events, globals["events"])
+	thread := new(starlark.Thread)
+	if len(control.StringLoads) > 0 {
+		thread.Load = func(_ *starlark.Thread, label string) (starlark.StringDict, error) {
+			entries, ok := control.StringLoads[label]
+			if !ok {
+				return nil, fmt.Errorf("unexpected string input label %q", label)
+			}
+			bindings := make(starlark.StringDict, len(entries))
+			for name, value := range entries {
+				bindings[name] = starlark.String(value)
+			}
+			return bindings, nil
+		}
+	}
+	globals, err := program.Init(thread, nil)
+	if err := checkReachedStore(globals, thread, control.Store); err != nil {
+		return err
+	}
+	if err := checkEvents(globals, control.Events); err != nil {
+		return err
+	}
+	for name, want := range control.Bindings {
+		value := globals[name]
+		if want == nil {
+			if value != nil {
+				return fmt.Errorf("want %s unbound, got %v", name, value)
+			}
+		} else if value == nil || value.String() != *want {
+			return fmt.Errorf("want %s bound to %s, got %v", name, *want, value)
 		}
 	}
 	if control.Phase == "runtime" {
@@ -231,6 +433,12 @@ func checkModule(file *syntax.File, control moduleControl) error {
 		return fmt.Errorf("unexpected runtime error: %w", err)
 	}
 	globals.Freeze()
+	if control.Store != nil {
+		return checkStorePublication(globals, control.Want, control.FloatBits)
+	}
+	if control.FloatBits != "" {
+		return checkFloatOut(globals["out"], control.FloatBits)
+	}
 	if !isInteger(globals["out"], control.Want) {
 		return fmt.Errorf("want out to be integer %s, got %v", control.Want, globals["out"])
 	}
@@ -285,7 +493,14 @@ func checkLoader(file *syntax.File, parseError error, control loaderControl) err
 			return fmt.Errorf("preload %q: %w", control.Preload, err)
 		}
 	}
-	globals, err := program.Init(&starlark.Thread{Load: load, Print: print}, nil)
+	thread := &starlark.Thread{Load: load, Print: print}
+	globals, err := program.Init(thread, nil)
+	if err := checkReachedStore(globals, thread, control.Store); err != nil {
+		return err
+	}
+	if err := checkEvents(globals, control.Events); err != nil {
+		return err
+	}
 	if !slices.Equal(requested, control.Requests) {
 		return fmt.Errorf("want load order %v, got %v", control.Requests, requested)
 	}
@@ -311,6 +526,9 @@ func checkLoader(file *syntax.File, parseError error, control loaderControl) err
 		return fmt.Errorf("unexpected runtime error: %w", err)
 	}
 	globals.Freeze()
+	if control.Store != nil {
+		return checkStorePublication(globals, control.Want, control.FloatBits)
+	}
 	wantCount := 1
 	if control.Wrapper != "" {
 		wantCount++

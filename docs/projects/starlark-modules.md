@@ -62,7 +62,7 @@ declaration table and remove the active declaration on descent.
 `Modules.Resolve.resolve` takes normalized source commands and returns a
 checked `Modules.Source` and linked declaration table. Module commands cover
 single-name and [nested name-pattern assignment][pattern-assignment], [simple subscript assignment][subscript-assignment],
-[integer subscript `+=`][augmented-subscript], expression statements, `def` and
+[checked indexed augmentation][augmented-subscript], expression statements, `def` and
 named `load` imports. Function bodies add nested `def`, sequencing, `if`, `pass` and
 `return`, as well as `for` loops with `break` and `continue`.
 Signatures represent the positional, keyword-only, `*args` and
@@ -132,7 +132,9 @@ body or nested definitions need. A definition passes those slots through any
 intervening function. The evaluator runs defaults when it executes the
 definition command and installs the closure only after they succeed.
 `SourceParameter.defaultExpr` accepts the normalized `CompExpr` grammar.
-An ordinary quoted `SourceExpr` coerces to a plain expression.
+An ordinary quoted `SourceExpr` coerces to a plain expression. The
+[UTF-8 module frontend](starlark-frontend.md#indented-nested-function-definitions)
+now emits the same lexical definition for indented nested `def` suites.
 [Name binding in the pinned spec][names] · [Resolver](../../Silmaril/Languages/Starlark/Modules/Resolve/Defs.lean) · [Comprehension defaults](starlark-functions.md#comprehensions-in-parameter-defaults)
 
 ```lean
@@ -170,14 +172,26 @@ state. This correspondence shares the elaborator and starts at a normalized
 AST with legal identifier spellings. A separate
 [mixed assignment theorem](starlark-functions.md#mixed-name-and-subscript-targets)
 relates accepted targets and a bounded RHS to independent lexical rules.
+[UTF-8 mixed assignments](starlark-frontend.md#mixed-name-and-subscript-destructuring)
+use the same checked elaboration and pattern body.
 The block collection theorem below supplies that environment and write
 scope for its admitted forms. A separate theorem covers capture selection
 and installation along a bounded nested function chain. Whole-module
 elaboration against independent source rules and text parsing remain open.
 Lambdas, general comprehension expression
-positions, field leaves, store leaves in loop and comprehension targets,
+positions, field leaves,
 and other augmented assignment forms remain outside this source fragment.
+Checked `Statement.forInMixed` decodes name and subscript leaves,
+collects only names in the function layout, and resolves the iterable,
+store operands and suite against it.
+[UTF-8 function loops](starlark-frontend.md#mixed-subscript-targets)
+The recursive comprehension forms accept subscript leaves and preserve the
+lexical scope and tracked reads of their target operands.
+[UTF-8 generator targets](starlark-frontend.md#subscript-stores-in-comprehension-generators)
 The pinned Starlark spec rejects slice assignment targets.
+[UTF-8 indexed initialization](starlark-frontend.md#module-level-indexed-stores) uses
+the existing normalized simple and augmented indexed commands. These operands
+read the collected block and add no declarations.
 [Theorem header](../../Silmaril/Languages/Starlark/Modules/Resolve/Thms.lean) · [Lean source fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/Checks.lean)
 
 Pinned Starlark-Go checks cover static and dynamic name errors, captures,
@@ -1622,7 +1636,7 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [source-expressions]: starlark-functions.md#resolving-a-normalized-expression
 [subscript-assignment]: starlark-functions.md#simple-subscript-assignment
 [pattern-assignment]: starlark-functions.md#standalone-pattern-assignment
-[augmented-subscript]: starlark-functions.md#integer-augmented-subscript-assignment
+[augmented-subscript]: starlark-functions.md#indexed-augmented-subscript-assignment
 [names]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#name-binding-and-variables
 [loops]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#for-statements
 [go]: https://github.com/google/starlark-go/tree/4f4267fb140d1e8b91c9bce55cee2f809e8840dd

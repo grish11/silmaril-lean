@@ -6,6 +6,7 @@ import all Silmaril.Languages.Starlark.Frontend.Lexer.Defs
 import all Silmaril.Languages.Starlark.Denotation.Defs
 import all Silmaril.Languages.Starlark.Resolve.Defs
 meta import Silmaril.Languages.Starlark.Defs
+meta import Silmaril.Languages.Starlark.IntegerText.Defs
 
 namespace Silmaril.Languages.Starlark.Frontend
 
@@ -78,9 +79,12 @@ public def fixtures : List Fixture := [
   outside "call" "x = f(2)" .call,
   outside "subscript" "x = a[2]" .subscript,
   outside "attribute" "x = a.field" .attribute,
-  outside "shift" "x = 1 << 2" .operator,
+  accept "shift" "x = 1 << 2",
+  accept "bitwise" "x = ~1 & 2 ^ 3 | 4",
   outside "membership" "x = 1 not in a" .operator,
-  outside "float" "x = .25e+2" .floatLiteral,
+  accept "float" "x = .25e+2",
+  accept "float-uppercase-exponent" "x = 2.E-1",
+  reject "float-overflow" "x = 1e309" .invalidFloat,
   outside "quoted" "x = rb'''雪\n# still part of the literal'''" .quotedLiteral,
   accept "explicit-join-lf" "x = 1 + \\\n  2",
   accept "explicit-join-crlf" "x = 1 + \\\r\n\t2\r\n",

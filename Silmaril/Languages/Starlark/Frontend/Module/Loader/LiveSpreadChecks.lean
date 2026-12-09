@@ -221,7 +221,8 @@ private def checkedGraph (overlap : Bool) {producer middle consumer : ResolvedMo
       · funext name
         by_cases same : name = "relay" <;>
           simp [exports, wrapper, loaded, middlePlan, trackSuite, Step.advance,
-            initial, track, relay, same] <;> rfl
+            initial, track, relay, same]
+        rfl
   · refine .ordered (finalEnv := some (initial "bound" wrapper)) (topPlan overlap) top throughMiddle
       (fun _ _ found => found) rfl ?_ ?_
     · exact .load (dependency := 1) (by decide) rfl (.found wrapper rfl (.done _))
@@ -249,7 +250,7 @@ private theorem parsedCommands (overlap : Bool) :
       parseUtf8 (forwardingConsumer overlap).toUTF8 = .ok consumer ∧ consumer.toCommands = (topPlan overlap).commands := by
   refine ⟨exampleParsed spreadProducer, exampleParsed (forwardingText overlap),
     exampleParsed (forwardingConsumer overlap), ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals cases overlap <;> first | rfl | cbv
+  all_goals cases overlap <;> cbv
 
 private def exampleResolved (commands : List Modules.Resolve.Command) (seed : Functions.Program) : ResolvedModule :=
   (resolve commands seed).toOption.getD ⟨#[], { globals := [], commands := [] }⟩
@@ -275,11 +276,14 @@ private theorem checkedIntake (overlap : Bool) :
       graph.linked.program = prepared.program ∧ prepared.manifest.size = 3 := by
   obtain ⟨producerText, middleText, consumerText, parsedP, commandsP, parsedM, commandsM, parsedT, commandsT⟩ := parsedCommands overlap
   obtain ⟨producer, middle, consumer, base, mid, top⟩ := resolvedCommands overlap
-  let prepared : Prepared := ⟨consumer.program, manifest producer middle consumer, #[producerText, middleText, consumerText]⟩
+  let prepared : Prepared := ⟨consumer.program, manifest producer middle consumer, #[producerText, middleText, consumerText], []⟩
   refine ⟨prepared, producer.program, checkedGraph overlap base mid top, ?_, rfl, rfl⟩
   simp only [String.toUTF8] at parsedP parsedM parsedT
-  simp [prepare, prepared, textGraph, manifest, parsedP, parsedM, parsedT, commandsP, commandsM, commandsT,
-    base, mid, top, Except.mapError, bind, Except.bind, pure, Except.pure]
+  change parseUtf8With .legacy spreadProducer.toByteArray = _ at parsedP
+  change parseUtf8With .legacy (forwardingText overlap).toByteArray = _ at parsedM
+  change parseUtf8With .legacy (forwardingConsumer overlap).toByteArray = _ at parsedT
+  simp [prepare, prepareWith, prepareUsing, prepared, textGraph, manifest, parsedP, parsedM, parsedT, commandsP,
+    commandsM, commandsT, base, mid, top, Except.mapError, bind, Except.bind, pure, Except.pure]
 
 example (overlap : Bool) (caller : Lists.State) (history : List Nat) (bounded : ∀ id ∈ history, id < 3) :
     ∃ (prepared : Prepared) (origin : Functions.Program) (graph : Chain.Graph origin prepared.manifest),
@@ -335,7 +339,7 @@ private def observes (prepared : Prepared) (expected : LiveSpreadObservation)
     return final.cache.map Prod.fst == [1, 0] && retained start final &&
       cell "out" == some ⟨.binding none, false⟩ && cell "marker" == some ⟨.binding none, false⟩ &&
       (match expected with
-      | .overlap => error == .multipleArgumentValues "other" &&
+      | .overlap => error == .namedDuplicateArgument "take" "other" &&
           residual == ⟨.list [int 88], false⟩ :: collectorCells item ++ [⟨.list [int 71], false⟩]
       | .mappingFirst => error == .invalidStarStar &&
           residual == [⟨.list [int 88], false⟩, ⟨.list [int 71], false⟩]

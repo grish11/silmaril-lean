@@ -25,8 +25,11 @@ public inductive Observation where
   | requiredAfterDefault (name : String)
   | uninitializedGlobal (name : String)
   | uninitializedLocal (name : String)
+  | bindingCollision (name : String)
   | invalidStar | invalidStarStar
   | notIterable | integerHasNoLength
+  | unpackArity (expected supplied : Nat)
+  | unpackInteger
   | loopControlOutside (keyword : String)
   deriving DecidableEq
 
@@ -78,15 +81,20 @@ private def observe (source : String) : Option Observation :=
     match published.exports.lookup "out" with
     | some (.scalar (.int value)) => some (.exportedInt value)
     | _ => none
+  | .ok (.error (.runtime (.namedMissingArguments _ [name])) _)
   | .ok (.error (.runtime (.missingArguments [name])) _) => some (.missingArgument name)
   | .ok (.error (.runtime .invalidStar) _) => some .invalidStar
   | .ok (.error (.runtime .invalidStarStar) _) => some .invalidStarStar
   | .ok (.error (.runtime .notIterable) _) => some .notIterable
+  | .ok (.error (.runtime (.unpackArity expected supplied)) _) => some (.unpackArity expected supplied)
+  | .ok (.error (.runtime (.unpackTarget (.scalar (.int _)))) _) => some .unpackInteger
   | .ok (.error (.runtime (.builtinType .len (.scalar (.int _)))) _) => some .integerHasNoLength
+  | .ok (.error (.runtime (.namedDuplicateArgument _ name)) _)
   | .ok (.error (.runtime (.multipleArgumentValues name)) _) => some (.multipleValues name)
   | .ok (.error (.runtime (.duplicateKey (.string key))) _) => some (.duplicateKey key)
   | .ok (.error (.runtime (.uninitialized ⟨.global, name⟩)) _) => some (.uninitializedGlobal name)
   | .ok (.error (.runtime (.uninitialized ⟨.local, name⟩)) _) => some (.uninitializedLocal name)
+  | .error (.validation (.validation (.bindingCollision name))) => some (.bindingCollision name)
   | .error (.validation (.validation (.syntax .breakOutsideLoop))) => some (.loopControlOutside "break")
   | .error (.validation (.validation (.syntax .continueOutsideLoop))) => some (.loopControlOutside "continue")
   | .error (.validation (.validation (.syntax (.duplicateExplicitKeyword name)))) =>
@@ -144,8 +152,7 @@ private def frontendDiagnostic (source : String) : Option Diagnostic :=
   | .error (.frontend diagnostic) => some diagnostic
   | _ => none
 
-example : frontendDiagnostic "out = f(1 + 2)" =
-    some ⟨.unsupported .operator, ⟨⟨8, 1, 9⟩, ⟨13, 1, 14⟩⟩⟩ := by decide +kernel
+example : frontendDiagnostic "out = f(1 / 2)" = none := by decide +kernel
 
 example : frontendDiagnostic "out = f(x=7, 8)" =
     some ⟨.callOrder .positionalAfterNamed, ⟨⟨13, 1, 14⟩, ⟨14, 1, 15⟩⟩⟩ := by decide +kernel

@@ -49,11 +49,51 @@ private def outcome (source : String) (inputs : List Value) (state : RustBelt.St
   | .error fault => return .inl fault
   | .ok replay => return .inr replay
 
+private def sourceDiagnostic (source : String) (inputs : List Value) (imports : List Binding) :
+    Option SourceError :=
+  match checked source inputs imports with
+  | some (.error diagnostic) => some diagnostic
+  | _ => none
+
 private def rejected (source : String) (inputs : List Value) (imports : List Binding := bindings) :
     Option ErrorCode :=
-  match checked source inputs imports with
-  | some (.error diagnostic) => some diagnostic.code
-  | _ => none
+  (sourceDiagnostic source inputs imports).map SourceError.code
+
+#guard (["let _ = 0;", "let C(Some(x), _) = 0;"] : List String).all fun stmt =>
+  sourceDiagnostic ("fn f(){" ++ stmt ++ "}") [] [] ==
+    some ⟨⟨7, 7 + stmt.utf8ByteSize⟩, .unsupportedStatement⟩
+
+#guard sourceDiagnostic "fn f(){unsafe extern {}}" [] [] ==
+  some ⟨⟨7, 23⟩, .unsupportedStatement⟩
+
+#guard sourceDiagnostic "fn f(x:&i32){&raw const x}" [.sharedRef 0] [] =
+  some ⟨⟨13, 25⟩, .unsupportedRawBorrow⟩
+
+#guard sourceDiagnostic "fn f(x:&i32){(&raw mut x)();}" [.sharedRef 0] [] =
+  some ⟨⟨14, 24⟩, .unsupportedRawBorrow⟩
+
+#guard sourceDiagnostic (wrappers ++ "fn f(x:&i32){read_word(&raw const x);}") [.sharedRef 0] bindings =
+  some ⟨⟨154, 166⟩, .unsupportedRawBorrow⟩
+
+#guard (["0b1", "0o7", "0xF", "1e2"] : List String).all fun spelling =>
+  let beforeLiteral := wrappers ++ "fn f(c:&Cell<i32>){put(c,("
+  let start := beforeLiteral.utf8ByteSize
+  sourceDiagnostic (beforeLiteral ++ spelling ++ "));}") [.cellRef 0] bindings ==
+    some ⟨⟨start, start + spelling.utf8ByteSize⟩, .unsupportedNumericLiteral⟩
+
+#guard sourceDiagnostic "fn f(){(0o7)();}" [] [] =
+  some ⟨⟨8, 11⟩, .unsupportedNumericLiteral⟩
+
+#guard sourceDiagnostic "fn f(){1e2}" [] [] =
+  some ⟨⟨7, 10⟩, .unsupportedNumericLiteral⟩
+
+#guard (["loop {}", "'r#λ: loop {}", "break 'missing 1", "continue 'missing",
+    "while p {}", "while let Some(x) = y {}", "for x in r#in {}",
+    "for _ in xs {}", "for mut x in xs {}", "for C(Some(x), _) in xs {}",
+    "break", "break 1", "continue"] : List String).all
+    fun expr =>
+      sourceDiagnostic ("fn f(){" ++ expr ++ "}") [] [] ==
+        some ⟨⟨7, 7 + expr.utf8ByteSize⟩, .unsupportedControlFlow⟩
 
 #guard actions aliasSource aliasInputs =
     some [⟨2, .get⟩, ⟨0, .set 20⟩, ⟨1, .read⟩, ⟨2, .get⟩]
@@ -115,6 +155,10 @@ private def rejected (source : String) (inputs : List Value) (imports : List Bin
 #guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { put(c, 20); }") [.sharedRef 1] =
     some .wrongEntryType
 
+-- Every written lifetime remains outside the closed Cell type interpretation.
+#guard ["'a", "'_", "'static", "'λ", "'r#gen", "'r#static"].all fun lifetime =>
+  rejected ("fn test(c: &" ++ lifetime ++ " Cell<i32>) {}") [.cellRef 0] == some .wrongEntryType
+
 #guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { put(c, 20); }") [] =
     some .wrongEntryArity
 
@@ -126,6 +170,8 @@ private def rejected (source : String) (inputs : List Value) (imports : List Bin
 
 #guard rejected (wrappers ++ "fn test<T>(c: &Cell<i32>) { put(c, 20); }") [.cellRef 0] =
     some .unsupportedEntry
+
+#guard (checked "struct S<T> {} fn test() {}" [] []).isNone
 
 -- The v1 parser rejects duplicate parameter names; `openEntry` also guards hand-built ASTs.
 #guard
@@ -148,6 +194,34 @@ private def rejected (source : String) (inputs : List Value) (imports : List Bin
 
 #guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { peek::<i32>(c); }") [.cellRef 0] =
     some .unexpectedTypeArguments
+
+#guard rejected (wrappers ++ "fn test(c: &Cell<i32>) -> i32 { (::peek)(c) }") [.cellRef 0] =
+    some .unsupportedPath
+
+#guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { put(self::c, 20); }") [.cellRef 0] =
+    some .unsupportedPath
+
+#guard rejected "fn test(c: &::Cell<i32>) {}" [.cellRef 0] = some .wrongEntryType
+
+#guard rejected "fn test() -> Self {}" [] = some .unsupportedEntry
+
+-- Shared syntax accepts these types, while the closed Cell signatures retain their cases.
+#guard (lowered "fn test(x: i32) -> () {}" [.word 0]).isSome
+
+#guard ["(i32)", "(i32,)", "[i32]", "[i32; 1]", "*const i32", "*mut i32",
+    "&(i32)", "&Cell<(i32)>", "<T as Tr>::Word"].all fun ty =>
+  rejected ("fn test(x: " ++ ty ++ ") {}") [.word 0] == some .wrongEntryType
+
+#guard rejected "fn test() -> (()) {}" [] = some .unsupportedEntry
+
+#guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { (<T as Tr>::put)(c, 20); }") [.cellRef 0] =
+  some .unsupportedPath
+
+#guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { put(c, <T>::WORD); }") [.cellRef 0] =
+  some .unsupportedPath
+
+#guard rejected ("fn peek(c: &Cell<(i32)>) -> i32 {} " ++
+    "fn test(c: &Cell<i32>) -> i32 { peek(c) }") [.cellRef 0] = some .wrongImportSignature
 
 #guard rejected (wrappers ++ "fn test(put: &Cell<i32>) { put(put, 20); }") [.cellRef 0] =
     some .shadowedImport

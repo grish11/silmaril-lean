@@ -87,10 +87,10 @@ def matches_spec(actual, spec):
             and (spec["replacement"] or len(set(actual)) == len(actual)))
 
 
-def check_model(cases, path, reference, expected_encodings):
+def check_model(cases, path, reference, expected_encodings, client_type=Client):
     seen_encodings = set()
     with connect(path) as connection:
-        client = Client(connection)
+        client = client_type(connection)
         info = bytes(client.request(b"INFO", b"server")["bulk"]).splitlines()
         assert f"redis_version:{reference['release']}".encode() in info
         assert b"redis_mode:standalone" in info and b"arch_bits:64" in info
@@ -109,8 +109,10 @@ def check_model(cases, path, reference, expected_encodings):
                     wanted = [(bytes(field), bytes(value)) for field, value in expected["hash"]]
                     assert Counter(actual) == Counter(wanted), (index, argv, key, actual, wanted)
                 else:
-                    actual = client.lookup(key)
-                    assert actual == expected, (index, argv, key, actual, expected)
+                    try:
+                        client.check_value(key, expected)
+                    except AssertionError as error:
+                        raise AssertionError(f"store mismatch after step {index}: {argv!r}") from error
     assert seen_encodings == expected_encodings, seen_encodings
 
 

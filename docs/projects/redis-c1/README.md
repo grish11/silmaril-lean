@@ -17,6 +17,189 @@ documentation, image and module identities are in [reference.json](reference.jso
   implementation batches. `server`, `docs` and `modules` paths are relative to
   the repositories and commits in [reference.json](reference.json). The ledger
   gives the criteria for claiming coverage of a named profile.
+- The [experimental blocking-list scheduler](blocking-lists.md) covers a
+  scoped set of list-pop, producer, cancellation and timeout traces. Its
+  [coverage shard](blocking-lists.toml) records the admitted forms and exclusions.
+- [Standalone direct-channel Pub/Sub](pubsub.md) describes the experimental
+  decoded RESP2/RESP3 model, its proof boundary and pinned multi-client probe.
+  [Coverage shard](pubsub-coverage.toml)
+- [Standalone pattern Pub/Sub](pattern-pubsub.md) extends the direct profile
+  with decoded pattern subscriptions, a pinned byte-glob subset and delivery
+  counting across both kinds. [Coverage shard](pattern-pubsub-coverage.toml)
+- [Experimental hash-field deadlines](experimental/hash-field-deadlines.md)
+  covers the decoded deadline family for one listpack hash.
+- [Experimental counted hash commands with field deadlines](experimental/counted-hash-deadlines.md)
+  covers HGETEX PERSIST/PXAT and HSETEX KEEPTTL/PXAT on listpack hashes.
+  [Evidence shard](experimental/counted-hash-deadlines.toml)
+- [Experimental atomic EVAL effects](experimental/atomic-script.md) links the
+  decoded Lean model and the pinned standalone source and runtime checks.
+- [Experimental stable-slot Cluster routing](experimental/stable-cluster.md)
+  covers the decoded five-command core on a fixed owner map, with proofs
+  and three-primary routing probes.
+- [Experimental single-slot migration](experimental/slot-migration.md)
+  extends that core with ASK, one-shot ASKING and TRYAGAIN during a legacy
+  slot migration.
+- [Experimental typed admissible histories](experimental/admissible-histories.md)
+  connect completed client histories to exact serial replies and ending stores.
+  [Evidence shard](experimental/admissible-histories.toml)
+- [Experimental binary string wire histories](experimental/wire-string-histories.md)
+  replay framed string, list, hash, and set operations on one typed store.
+  [Evidence shard](experimental/wire-string-histories.toml)
+- [Experimental clean framed EXEC with strings](experimental/wire-string-exec.md)
+  replays the mixed framed router's commands as singletons and clean EXEC batches.
+  [Evidence shard](experimental/wire-string-exec.toml)
+- [Experimental clean typed EXEC](experimental/typed-exec.md) runs admitted
+  transaction FIFOs as whole actions in completed histories.
+  [Evidence shard](experimental/typed-exec.toml)
+- The experimental typed choice-trace VM replays completed HGETALL and counted SPOP calls
+  with explicit reply-order and sampling witnesses. [Profile](experimental/typed-choice-trace.md) ·
+  [Evidence shard](experimental/typed-choice-trace.toml)
+- **[Experimental Stage B1 clocked data store and key expiry](experimental/clocked-store.md)**
+  ([PR #6803](https://github.com/hiloopai/silmaril-lean/pull/6803), merged) lifts key
+  deadlines onto all seven `Data.Value` constructors with retained vs. logical
+  state, explicit clamped advances, reply-free active samples, the nine expiry
+  forms, an admitted typed data-handler subset, and a one-way bridge from legacy
+  `Lifetime.Database`.
+- **[Experimental Stage B2 clocked wire argv, unbatched replay, and clean EXEC](experimental/clocked-replay.md)**
+  (runtime controls
+  [PR #6809](https://github.com/hiloopai/silmaril-lean/pull/6809),
+  [B2A #6810](https://github.com/hiloopai/silmaril-lean/pull/6810), and
+  [B2B #6813](https://github.com/hiloopai/silmaril-lean/pull/6813), all merged
+  on `main`)
+  adds byte argv decoding (`ClockedArgv`, 22 names including `SUBSTR` mapped to
+  `GETRANGE`), unbatched clocked histories (`WireHistory.Clocked`), an 8-form
+  persistent `Foundation` projection (excluding `SUBSTR`), and clean
+  `MULTI`/`EXEC` FIFO replay sharing one outer snapshot (`WireExec.Clocked`).
+- **[Experimental Stage B3 multi-database clocked sessions and framed clean EXEC](experimental/clocked-session.md)**
+  ([B3A #6822](https://github.com/hiloopai/silmaril-lean/pull/6822) and
+  [B3B #6825](https://github.com/hiloopai/silmaril-lean/pull/6825), both merged
+  on `main`)
+  adds multi-DB standalone-primary clocked sessions (`ClockedSession`) with one
+  global millisecond snapshot, connection-local `SELECT`, explicit `(db, key)`
+  samples, exact DB0 B2A/B2B and persistent legacy `Session` overlaps
+  (`ClockedSession.Overlap`), and bounded framed replay with clean
+  `MULTI`/`EXEC` (`ClockedSession.Wire`).
+- **[Experimental Stage B4 reusable clocked multi-database transactions](experimental/clocked-transaction.md)**
+  ([PR #6837](https://github.com/hiloopai/silmaril-lean/pull/6837), merged on
+  `main`)
+  adds repeated per-client `MULTI`/`EXEC`/`DISCARD`/dirty-abort lifecycles over
+  `ClockedSession.Server`, separating bounded frame/argv exclusions from
+  dispatch rejections, bad-arity `EXEC` immediate precedence, and admitted
+  handler errors, with exact B3 clean (`5 ≤ limits.maxBulkLen`) and fixed-clock
+  persistent legacy `SessionTransaction` overlaps (`ClockedTransaction`,
+  `ClockedTransaction.Wire`, `ClockedTransaction.Overlap`).
+- **[Experimental clocked replay for generated `XADD`: standalone, wire profile, typed clean `EXEC`, wire clean `EXEC`, mixed standalone, and typed mixed clean `EXEC`](experimental/stream-clocked-replay.md)**
+  ([PR #7932](https://github.com/hiloopai/silmaril-lean/pull/7932), merged on
+  `main` at `79b449c6449684d5c9713b4b73f28e871daecce7`; wire profile
+  [PR #8008](https://github.com/hiloopai/silmaril-lean/pull/8008), merged on
+  `main` at `4f0717e5d1259afcf1c8b726eb7ab0eff02fa123`; typed clean-`EXEC`
+  shared-snapshot replay
+  [PR #8044](https://github.com/hiloopai/silmaril-lean/pull/8044), merged on
+  `main` at `3065e70a3b3a5c5e1282f7f6070121d142251974`; wire clean-`EXEC`
+  generated-`XADD` replay
+  [PR #8982](https://github.com/hiloopai/silmaril-lean/pull/8982), merged on
+  `main` at `20e5046803468133dfa875379224924e3d7cf151`; mixed standalone wire
+  replay
+  [PR #9039](https://github.com/hiloopai/silmaril-lean/pull/9039), merged on
+  `main` at `af6b3df64a99fe3ff6aa8f42a955ea0af69ae5aa`; typed mixed clean-`EXEC`
+  batch
+  [PR #9710](https://github.com/hiloopai/silmaril-lean/pull/9710), merged on
+  `main` at `731859fe742658ab16dba2f983802c61c532e660`)
+  adds the `semantic-only` execution-order typed snapshot trace layer
+  (`Data.Stream.Generated.ClockedReplay`, `replayTrace_iff`, bare-`*`
+  backward-clock compensation, `<ms>-*`/explicit time erasure), the
+  independently named generated-`XADD`-only serial prefix wire profile
+  (`StreamArgv.ClockedGenerated`, `wireReplay_spec`) for
+  `XADD key [NOMKSTREAM] (* | <ms>-*) field value ...` over RESP2 and inline
+  frames with one explicit time per execution, typed clean-`EXEC`
+  shared-snapshot replay (`Data.Stream.Generated.ClockedExec`,
+  `execBatch_iff`, `execResult_iff_atomicWith`, `originIndex_eq`,
+  `clockInsensitive_batch`) for nonempty generated-`XADD` FIFOs sharing one
+  outer execution-unit snapshot, a narrow wire clean-`EXEC` prefix replay
+  profile (`Data.Stream.Generated.ClockedExec.Wire`, `wireExecReplay_iff`,
+  `wireExec_atomicWith`, `wireExec_fifoOrigin`) for bare `MULTI`, a positive
+  supplied count `n` of generated `XADD` frames, and bare `EXEC` across both
+  inline and RESP2 encodings with one explicit shared snapshot, exact suffix
+  retention, and inner slot replies only, a mixed standalone wire replay
+  profile (`Data.Stream.Generated.ClockedReplay.Mixed`, `classifyArgv`,
+  `decode_disjoint`, `listReplay_iff`, `listReplay_agrees`,
+  `wireReplay_forward`) combining clocked generated `XADD` with clock-free base
+  `WireHistory` commands (lists, hashes, sets) on a shared `Data.Store` with
+  argv-byte routing, a timestamp-only external schedule (ignored by legacy
+  commands), exact reply/store/suffix outputs, unconditional `iff` on generated
+  `XADD` + list commands, soundness-only `wireReplay_forward` for executable
+  deterministic legacy outcomes (not complete across choice-bearing hash/set
+  operations), and kernel witnesses without a dedicated pinned Redis 8.12.0
+  runtime probe, and a typed nonempty mixed clean-`EXEC` FIFO batch layer
+  (`Data.Stream.Generated.ClockedReplay.Mixed.Exec`, `mixedExecBatch_iff`,
+  `atomicWith_iff_mixedExecBatch`, `clockFree_insensitive`,
+  `listReplay_of_framed`) over clocked generated `XADD` and nonblocking list
+  slots sharing one supplied `UInt64` snapshot on a common `Data.Store` (with
+  `WRONGTYPE` preserved without dropping later slots, list-only clock
+  insensitivity, a structural `FramedSlots` bridge to standalone `listReplay`
+  at a repeated timestamp with untouched suffix, and kernel witnesses with
+  pinned source reading only and no dedicated runtime probe); wire mixed
+  `MULTI`/`EXEC` envelope parsing (PR #9710 is typed-only), full command
+  parsing or coverage, dirty queues, `WATCH`, `DISCARD`, general transaction
+  dispatch (and transactions altogether in the mixed standalone profile),
+  nondeterministic hash/set slots in mixed `EXEC`, multi-client concurrency,
+  wire reply envelope encoding (`+OK`/`+QUEUED`/`*N\r\n`), key-expiry
+  integration, full client scheduling, raw Redis time-trace extraction, and
+  bare-`*` admission in `StreamArgv`/`WireHistory.Streams`/`WireExec.Streams`
+  remain outside these tranches.
+  [Semantic evidence](experimental/stream-clocked-replay.toml) ·
+  [Wire evidence](experimental/stream-clocked-wire.toml) ·
+  [Typed EXEC evidence](experimental/stream-clocked-exec.toml) ·
+  [Wire EXEC evidence](experimental/stream-clocked-exec-wire.toml) ·
+  [Mixed standalone evidence](experimental/stream-clocked-replay-mixed.toml) ·
+  [Mixed typed EXEC evidence](experimental/mixed-exec-batch.toml)
+- **[Final coverage reconciliation (post-#6615 / #6647 / #6792)](reconciliation.md)**
+  reconciles this pinned `8.12.0` baseline against `main` (`13a1241e2a`; last
+  Redis merge `#6792` at `a463eb1677`), separating formal models (**150 / 468**,
+  including standalone `#6783` `PFCOUNT`/`PFMERGE`, plus `#6788` HLL histogram
+  and `#6791` generated `XADD` IDs), raw argv parsers (**125** = **113** wired
+  + **12** unwired), wire framing/drivers, typed histories/clean `EXEC`
+  (**111** unbatched / **113** clean `EXEC` incl. `MULTI`/`EXEC` across all 14
+  sequential shards via `WireHistory.SortedAdd`/`WireExec.SortedAdd`), runnable
+  VMs, finite empirical checks, unproved C refinement (**0 / 150**), and the
+  clocked `Data.Store` key-expiry + session staging (Stage B1 now in
+  [experimental/clocked-store.md](experimental/clocked-store.md)).
+- [Experimental architecture, composition, and coverage guide](experimental/architecture-and-coverage.md)
+  traces binary framing through typed handlers to client histories and compares
+  consistency and composition boundaries (historical snapshot at `a5d72da9e`;
+  use [reconciliation.md](reconciliation.md) for current counts and slices).
+- [Experimental framed argv grammars](experimental/string-argv.md):
+  [list-argv](experimental/list-argv.md), [hash-argv](experimental/hash-argv.md),
+  [set-argv](experimental/set-argv.md), and [string-argv](experimental/string-argv.md)
+  (19 binary string forms); composed in
+  [mixed wire histories](experimental/wire-admissible-histories.md),
+  [binary string wire histories](experimental/wire-string-histories.md),
+  [clean framed EXEC](experimental/wire-exec.md),
+  [clean framed EXEC with strings](experimental/wire-string-exec.md),
+  [foundation wire replay](experimental/wire-foundation.md),
+  [keyspace wire replay](experimental/wire-keyspace.md),
+  [dense bitmap wire replay](experimental/wire-bitmaps.md),
+  [BITPOS and BITOP wire replay](experimental/wire-bitmaps-extended.md),
+  [sorted-set wire replay](experimental/wire-sorted-sets.md),
+  [bounded stream wire replay (explicit IDs, exact XTRIM, trimmed XADD, bare and both-order NOMKSTREAM, plus separately named generated-aware `<ms>-*` profile)](experimental/wire-streams.md),
+  [sparse-array wire replay](experimental/wire-arrays.md),
+  [cumulative hash wire replay](experimental/wire-hashes.md),
+  [packed-bitfield wire replay](experimental/wire-packed-bitfields.md),
+  [bounded PFADD wire replay](experimental/wire-hyperloglog.md),
+  [bounded LCS wire replay](experimental/wire-lcs.md),
+  [sorted-set score reads](experimental/wire-sorted-scores.md),
+  [exact ZCOUNT replay](experimental/wire-sorted-count.md), and
+  [exact integer ZADD replay](experimental/wire-sorted-add.md).
+- Sequential `Data.Store` binding shards (14 reconciled by
+  [reconcile_sequential.py](experimental/reconcile_sequential.py)):
+  [foundation](data-bindings.toml), [strings](data-bindings-strings.toml),
+  [lists](data-bindings-lists.toml), [hash](data-bindings-hash.toml),
+  [counted hash](data-bindings-hash-counted.toml), [sets](data-bindings-sets.toml),
+  [sorted sets](sorted-set-bindings.toml), [sparse arrays](data-bindings-arrays.toml),
+  [streams](data-bindings-streams.toml), [keyspace](data-bindings-keyspace.toml),
+  [dense bitmaps](data-bindings-bitmaps.toml),
+  [packed bitfields](data-bindings-packed-bitfields.toml),
+  [LCS](lcs.md), and [HyperLogLog](data-bindings-hyperloglog.toml).
 
 ## Inventory scope
 
@@ -50,9 +233,9 @@ such as `CLUSTER MIGRATION STATUS` within their registry entry.
 - **Deployment modes.** Sentinel has 22 entries absent from server modes.
   The two core registry sets for standalone and cluster are identical.
   Cluster admissibility, replication roles, loading, ACLs and protected
-  commands are runtime guards. The cluster probes boot a single node without
-  peers or slots. Replication, failover, routing, persistence and event traces
-  are obligations in the coverage ledger. [Command dispatch][dispatch] · [Cluster routing][cluster]
+  commands are runtime guards. The inventory probes boot a single Cluster node
+  without peers or slots. The coverage ledger records the remaining obligations
+  for replication, failover, routing, persistence and event traces. [Command dispatch][dispatch] · [Cluster routing][cluster]
 
 Rows use lowercase names with `|` for registered subcommands.
 `reported_name` preserves differing `COMMAND INFO` spelling. A row's
@@ -99,6 +282,24 @@ shipped libraries. Cluster requires a temporary loopback-only bus port.
 The probe acknowledges that local bus boundary with
 `cluster-bus-port-protected-mode no`. Each profile starts from a fresh directory.
 
+## Experimental timed WATCH
+
+The standalone decoded profile combines the five core data commands, key
+lifetime, per-DB sessions and watched transactions. A caught expiry at EXEC
+preflight leaves the retained key in place. Active and passive cleanup can
+remove the key and send separate WATCH signals. The Lean fixtures exercise
+lookup and active expiry at exact deadline equality using supplied timestamps,
+and the runtime probe tests the fixed EXEC snapshot with a queued delay.
+[Coverage, cases and exclusions](experimental/timed-watch.toml) ·
+[Pinned WATCH implementation][multi] · [Pinned expiry implementation][expire]
+
+Run from the repository root with the pinned checkout and Docker available.
+
+```sh
+lake build --wfail +Silmaril.Servers.Redis.SessionTransaction.TimedWatch.Checks
+python3 -B docs/projects/redis-c1/experimental/check_timed_watch.py --source /tmp/redis-8.12.0
+```
+
 [release]: https://github.com/redis/redis/releases/tag/8.12.0
 [server]: https://github.com/redis/redis/tree/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2
 [docs]: https://github.com/redis/docs/tree/6a3fc1a8cfd79f58a63859f1823da66946b8b74f/content
@@ -112,3 +313,5 @@ The probe acknowledges that local bus boundary with
 [cluster]: https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/cluster.c
 [image]: https://github.com/redis/docker-library-redis/blob/e41cf8112292226a063b81737c5478952488da76/debian/Dockerfile
 [tarball]: https://github.com/redis/redis/releases/download/8.12.0/redis-full-8.12.0.tar.gz
+[multi]: https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/multi.c
+[expire]: https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/expire.c

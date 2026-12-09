@@ -1,12 +1,20 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.Lifetime.Defs
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Accessors
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.BorrowCreation
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Entries
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Inclusion
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Nested
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.OrderedDeath
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Rebor
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Reborrow
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.RecursiveEntries
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Registration
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Registry
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Splitting
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Tokens
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Unnest
 
 public section
 
@@ -394,6 +402,186 @@ theorem recursive_lifetime_create (γa γ : GName) (E : CoPset) (hE : ↑lftN �
       □ (lft_tok γa 1 ({a} : Lft) ={↑lftN}[∅]▷=∗ lft_dead γa ({a} : Lft)) :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.recursive_lifetime_create γa γ E hE
 
+/-- Register any intersection in the recursive management body, preserving the
+delayed entry family at the returned atomic phase (`model/faking.v:12–79`). -/
+theorem ilft_create (γa γ : GName) (A : AtomicMapF Bool) (I : IntersectionMap) (κ : Lft) :
+    ⊢ own_atomic (GF := GF) γa (● to_atomic_map A) -∗ own_intersections γ I -∗
+      ▷ intersection_entries (recursive_lifetime_entry γa γ A) I ==∗
+      ∃ (A' : AtomicMapF Bool) (I' : IntersectionMap) (n : IntersectionNames),
+        ⌜Std.PartialMap.get? I' κ = some n⌝ ∗ intersection_registered γ κ n ∗
+        own_atomic γa (● to_atomic_map A') ∗ own_intersections γ I' ∗
+        ▷ intersection_entries (recursive_lifetime_entry γa γ A') I' :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.ilft_create γa γ A I κ
+
+/-- Open the combined management invariant, register the intersection and
+restore the caller's mask with a persistent registration fragment. -/
+theorem recursive_lifetime_register (γa γ : GName) (κ : Lft) (E : CoPset)
+    (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx (GF := GF) γa γ ={E}=∗
+      ∃ n, intersection_registered γ κ n :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.recursive_lifetime_register γa γ κ E hE
+
+/-- Allocate a borrow at the exact registry key and return its one-shot
+inheritance accessor (`model/borrow.v:13–68`). -/
+theorem raw_bor_create (γa γ : GName) (κ : Lft) (P : IProp GF) (E : CoPset)
+    (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ ▷ P ={E}=∗
+      raw_bor γ κ P ∗ (lft_dead γa κ ={E}=∗ ▷ P) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.raw_bor_create γa γ κ P E hE
+
+/-- Create a borrow and recover its delayed payload upon lifetime death
+(`model/borrow.v:70–76`). -/
+theorem bor_create (γa γ : GName) (κ : Lft) (P : IProp GF) (E : CoPset)
+    (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ ▷ P ={E}=∗
+      bor γa γ κ P ∗ (lft_dead γa κ ={E}=∗ ▷ P) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_create γa γ κ P E hE
+
+/-- A registered dead lifetime can supply an empty ordinary slice for any
+payload (`model/faking.v:95–118`). -/
+theorem bor_fake (γa γ : GName) (κ : Lft) (P : IProp GF) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ lft_dead γa κ ={E}=∗ bor γa γ κ P :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_fake γa γ κ P E hE
+
+/-- Token-free ordinary replacement (`model/accessors.v:215–264`).
+The live branch closes management with a fresh replacement slice and a
+delayed empty-mask obligation back to the original payload. -/
+theorem bor_acc_atomic_strong (γa γ : GName) (κ : Lft) (P : IProp GF) (E : CoPset)
+    (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P ={E,E \ ↑lftN}=∗
+      (∃ backing : Lft, lft_incl γa κ backing ∗ ▷ P ∗
+        (∀ Q : IProp GF, ▷ (▷ Q -∗ lft_dead γa backing ={∅}=∗ ▷ P) -∗
+          ▷ Q ={E \ ↑lftN,E}=∗ bor γa γ backing Q)) ∨
+      (lft_dead γa κ ∗ |={E \ ↑lftN,E}=> True) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_acc_atomic_strong γa γ κ P E hE
+
+/-- Open an exclusive borrow with a fractional lifetime token. Its close
+wand stores the delayed replacement and its delayed empty-mask death
+obligation, returns the replacement borrow and recovers the caller's original
+fraction (`model/accessors.v:149–213`). -/
+theorem bor_acc_strong (γa γ : GName) (κ : Lft) (P : IProp GF) (q : Qp)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P -∗ lft_tok γa q κ ={E}=∗
+      ∃ κ' : Lft, lft_incl γa κ κ' ∗ ▷ P ∗
+        (∀ Q : IProp GF, ▷ (▷ Q -∗ lft_dead γa κ' ={∅}=∗ ▷ P) -∗
+          ▷ Q ={E}=∗ bor γa γ κ' Q ∗ lft_tok γa q κ) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_acc_strong γa γ κ P q E hE
+
+omit [ElemG GF (constOF (Auth Nat))] [ElemG GF (constOF (Auth InheritanceGhost))] in
+/-- Shorten a borrow by composing the inclusion to its existing raw slice
+(`lifetime_sig.v:103`). -/
+theorem bor_shorten (γa γ : GName) (κ κ' : Lft) (P : IProp GF) :
+    ⊢ lft_incl γa κ κ' -∗ bor γa γ κ' P -∗ bor γa γ κ P :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_shorten γa γ κ κ' P
+
+/-- Replace the payload using a delayed empty-mask update back to the original
+payload. Close at the caller's lifetime, fraction and mask (`lifetime.v:55–65`). -/
+theorem bor_acc_cons (γa γ : GName) (κ : Lft) (P : IProp GF) (q : Qp)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P -∗ lft_tok γa q κ ={E}=∗
+      ▷ P ∗ (∀ Q : IProp GF, ▷ (▷ Q ={∅}=∗ ▷ P) -∗
+        ▷ Q ={E}=∗ bor γa γ κ Q ∗ lft_tok γa q κ) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_acc_cons γa γ κ P q E hE
+
+/-- Open and close an ordinary borrow with the same delayed payload,
+recovering the caller's original token and mask (`lifetime.v:67–74`). -/
+theorem bor_acc (γa γ : GName) (κ : Lft) (P : IProp GF) (q : Qp)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P -∗ lft_tok γa q κ ={E}=∗
+      ▷ P ∗ (▷ P ={E}=∗ bor γa γ κ P ∗ lft_tok γa q κ) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_acc γa γ κ P q E hE
+
+/-- Read a persistent payload and close with the same delayed proposition,
+returning the caller's fraction and mask (`lifetime.v:132–139`). -/
+theorem bor_persistent_tok (γa γ : GName) (κ : Lft) (P : IProp GF) [Persistent P] (q : Qp)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P -∗ lft_tok γa q κ ={E}=∗
+      ▷ P ∗ lft_tok γa q κ :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_persistent_tok γa γ κ P q E hE
+
+/-- Unnest an indexed borrow through the management invariant
+(`model/reborrow.v:101–146`). `hstrict` is proper submultiset inclusion. -/
+theorem raw_idx_bor_unnest (γa γ : GName) (κ target : Lft) (i : SliceName) (P : IProp GF)
+    (E : CoPset) (hE : ↑lftN ⊆ E) (hstrict : lft_strict κ target) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ slice borN i P -∗
+      raw_bor γ target (indexed_borrow_own γ κ i 1 .stored) ={E}=∗ raw_bor γ target P :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.raw_idx_bor_unnest γa γ κ target i P E hE hstrict
+
+/-- Move the raw borrow to a larger multiset key, reusing it when the keys agree
+(`model/reborrow.v:148–159`). -/
+theorem raw_bor_shorten (γa γ : GName) (κ κ' : Lft) (P : IProp GF)
+    (E : CoPset) (hE : ↑lftN ⊆ E) (hsub : κ ⊆ κ') :
+    ⊢ recursive_lifetime_ctx γa γ -∗ raw_bor γ κ P ={E}=∗ raw_bor γ κ' P :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.raw_bor_shorten γa γ κ κ' P E hE hsub
+
+instance idx_bor_persistent (γa : GName) (κ backing : Lft) (i : SliceName) (P : IProp GF) :
+    Persistent (idx_bor γa κ backing i P) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.idx_bor_persistent γa κ backing i P
+
+omit [ElemG GF (constOF (Auth Nat))] [ElemG GF (constOF (Auth InheritanceGhost))] in
+/-- Factor an ordinary borrow into its persistent descriptor and exclusive
+stored index (`model/primitive.v:400–402`). -/
+theorem bor_unfold_idx (γa γ : GName) (κ : Lft) (P : IProp GF) :
+    bor γa γ κ P ⊣⊢ ∃ (backing : Lft) (i : SliceName),
+      idx_bor γa κ backing i P ∗ indexed_borrow_own γ backing i 1 .stored :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_unfold_idx γa γ κ P
+
+/-- Frozen `idx_bor_acc` (`model/accessors.v:69–109`). Open the full
+slice in the registry and close the management invariant before returning
+the payload. The closing wand restores the same index and input token. -/
+theorem idx_bor_acc (γa γ : GName) (κ backing : Lft) (i : SliceName)
+    (P : IProp GF) (q : Qp) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ idx_bor γa κ backing i P -∗
+      indexed_borrow_own γ backing i 1 .stored -∗ lft_tok γa q κ ={E}=∗
+      ▷ P ∗ (▷ P ={E}=∗ indexed_borrow_own γ backing i 1 .stored ∗ lft_tok γa q κ) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.idx_bor_acc γa γ κ backing i P q E hE
+
+/-- Unnest a borrow of an exclusive index at arbitrary backing keys
+(`model/reborrow.v:161–182`). -/
+theorem idx_bor_unnest (γa γ : GName) (κ κ' backing : Lft) (i : SliceName) (P : IProp GF)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ idx_bor γa κ backing i P -∗
+      bor γa γ κ' (indexed_borrow_own γ backing i 1 .stored) ={E}=∗
+      bor γa γ (lft_intersect κ κ') P :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.idx_bor_unnest γa γ κ κ' backing i P E hE
+
+/-- Unnest an ordinary borrow with one logical step at the caller's mask
+(`lifetime.v:169–180`). -/
+theorem bor_unnest (γa γ : GName) (κ κ' : Lft) (P : IProp GF)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ' (bor γa γ κ P) ={E}[E]▷=∗
+      bor γa γ (lft_intersect κ κ') P :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_unnest γa γ κ κ' P E hE
+
+/-- Split a borrow of a separating conjunction into two borrows at the same
+public lifetime (`model/borrow_sep.v:13–73`). -/
+theorem bor_sep (γa γ : GName) (κ : Lft) (P Q : IProp GF) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ iprop(P ∗ Q) ={E}=∗
+      bor γa γ κ P ∗ bor γa γ κ Q :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_sep γa γ κ P Q E hE
+
+/-- Combine two ordinary borrows at the same public lifetime by moving their
+slices to the intersection of their backing keys (`model/borrow_sep.v:75–140`). -/
+theorem bor_combine (γa γ : GName) (κ : Lft) (P Q : IProp GF) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P -∗ bor γa γ κ Q ={E}=∗
+      bor γa γ κ iprop(P ∗ Q) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_combine γa γ κ P Q E hE
+
+/-- Extract the witness from a borrow of an existential (`lifetime.v:76–85`).
+Inhabitedness supplies a witness when the backing lifetime is dead. -/
+theorem bor_exists {α : Type} [Inhabited α] (γa γ : GName) (κ : Lft) (Φ : α → IProp GF)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ iprop(∃ x, Φ x) ={E}=∗
+      ∃ x, bor γa γ κ (Φ x) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_exists γa γ κ Φ E hE
+
+/-- Reborrow at an included lifetime and recover the original borrow upon
+the included lifetime's death (`lifetime.v:156–167`). -/
+theorem rebor (γa γ : GName) (κ κ' : Lft) (P : IProp GF) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ lft_incl γa κ' κ -∗ bor γa γ κ P ={E}=∗
+      bor γa γ κ' P ∗ (lft_dead γa κ' ={E}=∗ bor γa γ κ P) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.rebor γa γ κ κ' P E hE
+
 end Entry
 
 variable {GF : BundledGFunctors} [ElemG GF (constOF (Auth AtomicMap))]
@@ -436,7 +624,63 @@ theorem lft_tok_static (γ : GName) (q : Qp) : ⊢ lft_tok γ q static :=
 theorem lft_dead_static (γ : GName) : ⊢ lft_dead γ static -∗ False :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.lft_dead_static γ
 
+/-- Lend a common fraction on the intersection and recover both original
+fractions (`model/primitive.v:354–361`). -/
+theorem lft_intersect_acc (γa : GName) (κ κ' : Lft) (q q' : Qp) :
+    ⊢ lft_tok (GF := GF) γa q κ -∗ lft_tok γa q' κ' -∗
+      ∃ p : Qp, lft_tok γa p (lft_intersect κ κ') ∗
+        (lft_tok γa p (lft_intersect κ κ') -∗ lft_tok γa q κ ∗ lft_tok γa q' κ') :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_intersect_acc γa κ κ' q q'
+
 variable {hlc : HasLC} [InvGS_gen hlc GF]
+
+theorem lft_intersect_incl_l (γa : GName) (κ κ' : Lft) :
+    ⊢ lft_incl (GF := GF) γa (lft_intersect κ κ') κ :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_intersect_incl_l γa κ κ'
+
+/-- Combine the two independent token loans and their recovery wands for the
+intersection (`model/primitive.v:363–376`). -/
+theorem lft_incl_glb (γa : GName) (κ κ' κ'' : Lft) :
+    ⊢ lft_incl (GF := GF) γa κ κ' -∗ lft_incl γa κ κ'' -∗
+      lft_incl γa κ (lft_intersect κ' κ'') :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_incl_glb γa κ κ' κ''
+
+theorem lft_intersect_incl_r (γa : GName) (κ κ' : Lft) :
+    ⊢ lft_incl (GF := GF) γa (lft_intersect κ κ') κ' :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_intersect_incl_r γa κ κ'
+
+/-- Apply both inclusions to the intersection (`model/primitive.v:376–382`). -/
+theorem lft_intersect_mono (γa : GName) (κ₁ κ₁' κ₂ κ₂' : Lft) :
+    ⊢ lft_incl (GF := GF) γa κ₁ κ₁' -∗ lft_incl γa κ₂ κ₂' -∗
+      lft_incl γa (lft_intersect κ₁ κ₂) (lft_intersect κ₁' κ₂') :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_intersect_mono γa κ₁ κ₁' κ₂ κ₂'
+
+instance lft_incl_persistent (γa : GName) (κ κ' : Lft) :
+    Persistent (lft_incl (GF := GF) γa κ κ') :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_incl_persistent γa κ κ'
+
+theorem lft_incl_refl (γa : GName) (κ : Lft) : ⊢ lft_incl (GF := GF) γa κ κ :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_incl_refl γa κ
+
+/-- Lend a fraction at the included lifetime and recover the original token
+when it is returned (`model/primitive.v:308–316`). -/
+theorem lft_incl_acc (γa : GName) (κ κ' : Lft) (q : Qp) (E : CoPset)
+    (hE : ↑lftN ⊆ E) :
+    ⊢ lft_incl γa κ κ' -∗ lft_tok γa q κ ={E}=∗ ∃ q' : Qp,
+      lft_tok γa q' κ' ∗ (lft_tok γa q' κ' ={E}=∗ lft_tok γa q κ) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_incl_acc γa κ κ' q E hE
+
+/-- Transport a dead witness against the direction of lifetime inclusion
+(`lifetime_sig.v:147`). -/
+theorem lft_incl_dead (γa : GName) (κ κ' : Lft) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ lft_incl γa κ κ' -∗ lft_dead γa κ' ={E}=∗ lft_dead γa κ :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_incl_dead γa κ κ' E hE
+
+/-- Compose the token loans and recoveries and the reverse transport of
+death witnesses (`lifetime_sig.v:141`). -/
+theorem lft_incl_trans (γa : GName) (κ κ' κ'' : Lft) :
+    ⊢ lft_incl (GF := GF) γa κ κ' -∗ lft_incl γa κ' κ'' -∗ lft_incl γa κ κ'' :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_incl_trans γa κ κ' κ''
 
 instance atomic_ctx_persistent (γ : GName) : Persistent (atomic_ctx (GF := GF) γ) :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.atomic_ctx_persistent γ

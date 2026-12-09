@@ -34,7 +34,11 @@ private theorem operand_map {n : Nat} (ns : Names V n) (a : Op V F) :
     simp only [operand, Op.mapOp]
     rw [value_map f ns a]
     simp only [Option.map_map, Function.comp_def, LetCase.LocallyNameless.Tm.mapInstr]
-  | inl | inr | abort => rfl
+  | inl a | inr a =>
+    simp only [operand, Op.mapOp]
+    rw [value_map f ns a]
+    simp only [Option.map_map, Function.comp_def, LetCase.LocallyNameless.Tm.mapInstr]
+  | abort => rfl
 
 variable [DecidableEq V] {labels : Nat} (idx : K → Option (Fin labels))
 
@@ -77,7 +81,7 @@ private theorem tabulate_map {A : Type u} {B : Type v} (map : A → B) (n : Nat)
 variable [DecidableEq K]
 
 omit [DecidableEq V] in
-private theorem labelIndex_map (bs : List (K × Block V K F)) (exits : List K) (k : K) :
+theorem labelIndex_map (bs : List (K × Block V K F)) (exits : List K) (k : K) :
     labelIndex (bs.map (fun b => (b.1, b.2.mapOp f))) exits k =
       (labelIndex bs exits k).map
         (Fin.cast (congrArg (· + exits.length) (List.length_map ..).symm)) := by

@@ -112,14 +112,18 @@ def expandFrom (dictionary : Array (Option String)) (indices : Indices) (row : N
     Except Error (List (Option String)) :=
   (indices.zipIdx row).mapM fun (index, row) => expandCell dictionary row index
 
+def readColumnUsing {α : Type} (bytes : α → KBytes) (kind : Arrow.FieldType)
+    (nodes : List FieldNode) (descriptors : List α) : Except Error Column := do
+  let [node] := nodes | throw (.body (.malformed .batchLayout))
+  let some (buffers, []) := Body.nextColumnUsing bytes kind descriptors
+    | throw (.body (.malformed .batchLayout))
+  (Body.readColumn node buffers).mapError .column
+
 def readColumn (limits : Limits) (input : KBytes) (offset : Nat) (message : BatchMessage)
     (field : Arrow.Field) : Except Error Column := do
   let body ← (readBody limits.ipc input offset message.bodyLength).mapError .body
   let frame ← (validateBatch [field] message.metadata body).mapError .body
-  let [node] := frame.metadata.nodes | throw (.body (.malformed .batchLayout))
-  let some (buffers, []) := Body.nextColumn frame.body field.type frame.metadata.buffers
-    | throw (.body (.malformed .batchLayout))
-  (Body.readColumn node buffers).mapError .column
+  readColumnUsing (Body.sliceBuffer frame.body) field.type frame.metadata.nodes frame.metadata.buffers
 
 def valueField : Arrow.Field := ⟨"", true, .utf8⟩
 
@@ -144,13 +148,16 @@ def readRecord (limits : Limits) (input : KBytes) (offset : Nat) (field : Field)
     let indices := (← readColumn limits input offset message (indexField field)).map int32?
     return ⟨indices, ← expandFrom dictionary indices 0⟩
 
-def readNext (limits : Limits) (input : KBytes) (offset : Nat) :
+def readNextUsing (parse : Arrow.Limits → KBytes → Except Arrow.Error BatchMessage)
+    (limits : Limits) (input : KBytes) (offset : Nat) :
     Except Error (Option (Nat × BatchMessage)) := do
   match ← (readEnvelope limits.ipc input offset).mapError .envelope with
   | .eos => return none
   | .metadata size =>
-    let message ← (readBatchMessage limits.ipc (input.slice (offset + 8) size)).mapError .metadata
+    let message ← (parse limits.ipc (input.slice (offset + 8) size)).mapError .metadata
     return some (size, message)
+
+def readNext := readNextUsing readBatchMessage
 
 def finish (input : KBytes) (ordinal offset : Nat) : Termination :=
   if offset + 8 = input.len then .eos offset else .failed ordinal offset .trailingBytes
@@ -194,15 +201,19 @@ def readAfterSchema (limits : Limits) (input : KBytes) (field : Field) (offset :
           1 (bodyStart + message.bodyLength) limits.totalRows)
   ⟨field, suffix.1, suffix.2.1, suffix.2.2⟩
 
-def openSchemaFor (replacement : Bool) (limits : Limits) (input : KBytes) :
-    Except OpenError (Nat × Field) :=
+def openWith {α : Type} (schema : Arrow.Limits → KBytes → Except Arrow.Error α)
+    (limits : Limits) (input : KBytes) : Except OpenError (Nat × α) :=
   if input.len > limits.wireBytes then .error .wireLimit
   else if !Internal.boundedSource 32 input then .error .sourceRepresentation
   else do
     let .metadata size ← (readEnvelope limits.ipc input 0).mapError .envelope
       | .error (.envelope (.malformed .schemaOrder))
-    let field ← (readSchemaFor replacement limits.ipc (input.slice 8 size)).mapError .schema
+    let field ← (schema limits.ipc (input.slice 8 size)).mapError .schema
     return (size, field)
+
+def openSchemaFor (replacement : Bool) (limits : Limits) (input : KBytes) :
+    Except OpenError (Nat × Field) :=
+  openWith (readSchemaFor replacement) limits input
 
 def openSchema (limits : Limits) (input : KBytes) : Except OpenError (Nat × Field) :=
   openSchemaFor false limits input
@@ -225,6 +236,14 @@ structure SchemaWire (limits : Limits) (input : KBytes) (size : Nat) (field : Fi
   metadata : readSchemaFor replacement limits.ipc (input.slice 8 size) = .ok field
 
 /-- An original metadata envelope and its typed message. -/
+structure MessageWireUsing (parse : Arrow.Limits → KBytes → Except Arrow.Error BatchMessage)
+    (limits : Limits) (input : KBytes) (offset size : Nat)
+    (message : BatchMessage) : Prop where
+  envelope : EnvelopeWire limits.ipc input.toList offset (.metadata size)
+  metadataBytes : (input.slice (offset + 8) size).toList =
+    (input.toList.drop (offset + 8)).take size
+  metadata : parse limits.ipc (input.slice (offset + 8) size) = .ok message
+
 structure MessageWire (limits : Limits) (input : KBytes) (offset size : Nat)
     (message : BatchMessage) : Prop where
   envelope : EnvelopeWire limits.ipc input.toList offset (.metadata size)

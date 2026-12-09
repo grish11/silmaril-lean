@@ -26,13 +26,18 @@ inductive TopCode where
   | assignCompExpr (name : String) (expr : Comprehensions.Expression)
   | setIndexExpr (receiver subscript rhs : Lowering.Expr)
   | setIndexCompExpr (receiver subscript rhs : Comprehensions.Expression)
-  | addIndexExpr (receiver subscript rhs : Lowering.Expr)
+  | setField (site : Resolve.FieldAssignmentSite) (receiver rhs : Comprehensions.Expression)
+  | augmentIndexExpr (op : AugmentedOp) (receiver subscript rhs : Lowering.Expr)
   | addIndexCompExpr (receiver subscript rhs : Comprehensions.Expression)
   | evalExpr (value : Lowering.Expr)
   | define (name : String) (id : DeclarationId)
   | defineWithDefaults (name : String) (id : DeclarationId)
       (defaults : List (Binding × Comprehensions.Expression))
   | call (target : Option Binding) (callee : Lists.Expr) (arguments : Arguments)
+  | evalCompExpr (value : Comprehensions.Expression)
+  | augmentIndexCompExpr (op : AugmentedOp) (receiver subscript rhs : Comprehensions.Expression)
+
+abbrev TopCode.addIndexExpr := TopCode.augmentIndexExpr .add
 
 def TopCode.body : TopCode → Body
   | .atomic code => .total (.atomic code)
@@ -46,7 +51,8 @@ def TopCode.body : TopCode → Body
   | .setIndexExpr receiver subscript rhs => .setIndexExpr receiver subscript rhs
   | .setIndexCompExpr receiver subscript rhs =>
     Comprehensions.setIndexCode receiver subscript rhs Comprehensions.directStages
-  | .addIndexExpr receiver subscript rhs => .addIndexExpr receiver subscript rhs
+  | .setField site receiver rhs => Comprehensions.setFieldCode site receiver rhs Comprehensions.directStages
+  | .augmentIndexExpr op receiver subscript rhs => .augmentIndexExpr op receiver subscript rhs
   | .addIndexCompExpr receiver subscript rhs =>
     Comprehensions.addIndexCode receiver subscript rhs Comprehensions.directStages
   | .evalExpr value => .evalExpr value
@@ -54,6 +60,9 @@ def TopCode.body : TopCode → Body
   | .defineWithDefaults name id defaults =>
     Comprehensions.definitionWithDefaults Comprehensions.directStages (globalSlot name) id defaults
   | .call target callee arguments => .call target callee arguments
+  | .evalCompExpr value => value.evalCode Comprehensions.directStages
+  | .augmentIndexCompExpr op receiver subscript rhs =>
+    Comprehensions.augmentIndexCode op receiver subscript rhs Comprehensions.directStages
 
 structure Import where
   exportedName : String

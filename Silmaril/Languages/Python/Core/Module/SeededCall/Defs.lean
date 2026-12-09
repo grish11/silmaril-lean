@@ -44,6 +44,7 @@ def Raised.classify : Raised → ExceptionClass
 
 def Raised.handlerInstance? : Raised → Option Core.Closure.ExceptionInstance
   | .assertionError .empty => some (.empty .assertionError)
+  | .assertionError (.numericPair left right) => some (.assertionNumericPair left right)
   | .runtime error => error.handlerInstance?
   | .assertionError _ => none
 
@@ -51,6 +52,9 @@ inductive Helper where
   | assertEqual
   | assertTrue
   | assertFalse
+  | assertFail
+  | assertIn
+  | assertNotIn
   | assertIs
   | assertIsNot
   | assertRaises (onReturn : AssertionArgument)
@@ -62,42 +66,98 @@ inductive Builtin where
   | float
   | callable
   | len
+  | eval
+  | exec
+  | super
+  | range
+  | print
+  | bytes
+  | generatorType
+  | builtinFunctionType
+  | tracebackType | codeType | frameType | functionType | methodType | cellType
+  | slice
   | ord
   | list
+  | dict
+  | set
   | tuple
   | isinstance
+  | issubclass
   | str
   | hasattr
+  | buildClass
+  /-- Explicit provisioning only; not part of a stock namespace recipe. -/
+  | classMethod
+  | iterator (operation : Core.Closure.IteratorOperation)
   deriving DecidableEq, Repr
 
 inductive Value where
+  | localModule (value : Core.Closure.LocalModule)
   | int (value : Int)
   | bool (value : Bool)
   | float64 (value : Silmaril.Numeric.Ieee754.F64.Finite)
   | text (value : Core.Text)
+  | bytes (contents : List UInt8)
   | none
   | listObject (object : Core.Module.ListObject)
+  | flatList (object : Core.Closure.FlatList)
+  | nestedListData (origin : Core.Closure.FlatList) (contents : List Core.Closure.ListMember)
+  | dictionaryView (identity : Core.Closure.CellId)
+  | dictionaryViewData (kind : Core.Module.Dictionary.ViewKind) (receiver : Core.Module.Dictionary.Object)
+  | stockSet (identity : Core.Closure.CellId)
+  | stockSetData (members : List Core.Module.StockSet.Member)
   | returnedTuple (items : List Core.Module.TupleDispatch.Element)
+  | functionTuple (first : Core.Closure.Function) (rest : List Core.Closure.Function)
   | tupleObject (object : Core.Module.TupleDispatch.Object)
+  | collectedTuple (object : Core.Closure.CollectedTuple)
+  | listPairTuple (object : Core.Closure.ListPairTuple)
+  | assertionTuple (object : Core.Closure.AssertionTuple)
+  | closureTuple (identity : Core.Closure.CellId)
+  | closureCell (identity : Core.Closure.CellId)
+  | closureTupleData (cells : List Core.Closure.CellId)
   | dictionary (object : Core.Module.Dictionary.Object)
   | dictionaryData (entries : List Core.Module.Dictionary.Entry)
+  | namespaceDictionaryData (entries : List Core.Module.Dictionary.NamespaceEntry)
+  | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Module.Dictionary.Atom)
   | stockObjectClass
   | stockTypeClass
   | stockObject (identity : Core.Closure.CellId)
+  | linkedClass (value : Core.Closure.LinkedClass)
+  | linkedInstance (value : Core.Closure.LinkedInstance)
+  | boundMethod (value : Core.Closure.BoundMethod)
+  | classMethod (value : Core.Closure.ClassMethod)
+  | classMethodAccess (value : Core.Closure.ClassMethodAccess)
+  | tupleIterator (identity : Core.Closure.CellId)
+  | listIterator (identity : Core.Closure.CellId)
+  | rangeRef (kind : Core.Closure.Iterator.RangeKind) (identity : Core.Closure.CellId)
+  | rangeState (kind : Core.Closure.Iterator.RangeKind) (cursor : Core.Closure.Iterator.RangeCursor)
+  | liveIterator (identity : Core.Closure.CellId)
+  | liveIteratorData (cursor : Core.Closure.LiveIteratorCursor)
+  | listIteratorData (cursor : Core.Closure.ListIteratorCursor)
+  | boundIteratorNext (receiver : Core.Closure.CellId)
+  | boundDictionary (method : Core.Module.Dictionary.Method) (receiver : Dictionary.Object)
+  | tupleIteratorData (remaining : List Core.Module.TupleDispatch.Element)
+  | linkedInstanceData (instanceValue : Core.Closure.LinkedInstance) (dictionary : Option Dictionary.Object)
   | exceptionClass (kind : ExceptionClass)
+  | exceptionTypeTuple (classes : List ExceptionClass)
   | exceptionInstance (value : Core.Closure.ExceptionInstance)
   | helper (descriptor : Helper)
   | builtin (descriptor : Builtin)
   | function (closure : Core.Closure.Function)
+  | generatorFunction (definition : Core.Closure.Generator.Definition)
   deriving DecidableEq, Repr
 
 def Value.scalar? : Value → Option Core.Module.Value
   | .int value => some (.int value)
   | .bool value => some (.bool value)
   | .none => some .none
-  | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .function _ | .listObject _
-  | .returnedTuple _ | .tupleObject _ | .dictionary _ | .dictionaryData _
-  | .stockObjectClass | .stockTypeClass | .stockObject _ => Option.none
+  | .generatorFunction _ | .classMethod _ | .classMethodAccess _
+  | .localModule _ | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .exceptionInstance _ | .helper _ | .builtin _ | .function _ | .listObject _ | .flatList _ | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
+  | .closureTuple _ | .closureCell _ | .closureTupleData _
+  | .returnedTuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .assertionTuple _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData ..
+  | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .boundIteratorNext _ | .boundDictionary ..
+  | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _
+  | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
   | .int value => .int value
@@ -115,13 +175,13 @@ def Value.dictionaryRead : Value → Core.Module.Dictionary.ReadValue
 def Value.ofTupleElement : Core.Module.TupleDispatch.Element → Value
   | .scalar value => Value.ofScalar value
   | .text value => .text value
+  | .intTuple Option.none values => .returnedTuple (values.map Core.Module.TupleDispatch.Element.int)
+  | .intTuple (some address) values => .tupleObject ⟨some address, values.map Core.Module.TupleDispatch.Element.int⟩
 
 def Value.stockStr? : Value → Option Core.Text
-  | .int value => Core.Text.decimal? value
-  | .bool value => some (Core.Text.ofString (if value then "True" else "False"))
   | .text value => some value
-  | .none => some (Core.Text.ofString "None")
-  | _ => Option.none
+  | .exceptionInstance value => value.stockStr?
+  | value => value.scalar?.bind (Core.Closure.Value.stockStr? ∘ Core.Closure.Value.ofScalar)
 
 def Value.stockBool? : Value → Option Bool
   | .text value => some value.truth
@@ -136,11 +196,11 @@ abbrev Result := Except Failure Value
 /-- Read both exact payloads from the reached heap. An invalid handle
 cannot supply a value for a checked helper call. -/
 def assertDictionaryEqual (heap : Core.Closure.Heap) (left right : Core.Module.Dictionary.Object) : Result :=
-  match heap.dictionaryEntries? left, heap.dictionaryEntries? right with
-  | some lhs, some rhs =>
-    if Core.Module.Dictionary.equalContents lhs rhs then .ok .none
-    else .error (.raised (.assertionError (.dictionaryPair lhs rhs)))
-  | _, _ => .error .unsupported
+  match heap.compareDictionaries left right with
+  | .ok () => .ok .none
+  | .error (.defined (.unequalDictionaries lhs rhs)) =>
+    .error (.raised (.assertionError (.dictionaryPair lhs rhs)))
+  | .error _ => .error .unsupported
 
 abbrev Bindings := List (String × Value)
 
@@ -265,7 +325,7 @@ def CallableProbe.result : CallableProbe → Bool
   | .len => true
   | .integer => false
 
-/-- Exact Boolean, integer, and finite float values against the stock numeric classes. -/
+/-- Closed instance probes against stock builtin types. -/
 inductive InstanceProbe where
   | boolAgainstBool
   | boolAgainstInt
@@ -274,16 +334,19 @@ inductive InstanceProbe where
   | floatAgainstFloat
   | floatAgainstBoolOrInt
   | boolOrIntAgainstFloat
+  | exceptionAgainstStr
 
 def InstanceProbe.result : InstanceProbe → Bool
   | .boolAgainstBool | .boolAgainstInt | .intAgainstInt | .floatAgainstFloat => true
-  | .intAgainstBool | .floatAgainstBoolOrInt | .boolOrIntAgainstFloat => false
+  | .intAgainstBool | .floatAgainstBoolOrInt | .boolOrIntAgainstFloat | .exceptionAgainstStr => false
 
 /-- Decoding identifies the admitted typed call shapes. In particular,
 calling an exception class would construct an object outside this profile. -/
 inductive Request (arity : Nat) where
   | assertBoolean (value : Bool)
   | assertFalseBoolean (value : Bool)
+  | assertFail (message : Core.Text)
+  | assertIn (needle haystack : Core.Text)
   | assertTuple (nonempty : Bool)
   | assertList (object : Core.Module.ListObject)
   | compare (left right : Int)
@@ -310,6 +373,8 @@ def Request.decode (callee : Value) (arguments : List Value) : Request arguments
   match callee, arguments with
   | .helper .assertTrue, [.bool result] => .assertBoolean result
   | .helper .assertFalse, [.bool result] => .assertFalseBoolean result
+  | .helper .assertFail, [] => .assertFail (Core.Text.ofString "")
+  | .helper .assertFail, [.text message] => .assertFail message
   | .helper .assertTrue, [.listObject object] => .assertList object
   | .helper .assertTrue, [.returnedTuple items]
   | .helper .assertTrue, [.tupleObject ⟨_, items⟩] => .assertTuple (!items.isEmpty)
@@ -323,6 +388,7 @@ def Request.decode (callee : Value) (arguments : List Value) : Request arguments
   | .helper .assertEqual, [.tupleObject left, .returnedTuple right] => .compareTuple left.contents right
   | .helper .assertEqual, [.returnedTuple left, .tupleObject right] => .compareTuple left right.contents
   | .helper .assertEqual, [.tupleObject left, .tupleObject right] => .compareTuple left.contents right.contents
+  | .helper .assertIn, [.text needle, .text haystack] => .assertIn needle haystack
   | .builtin .str, [] => .textConversion (Core.Text.ofString "")
   | .builtin .str, [value] => (value.stockStr?).elim .unsupported .textConversion
   | .builtin .bool, [] => .truthConversion false
@@ -340,6 +406,7 @@ def Request.decode (callee : Value) (arguments : List Value) : Request arguments
   | .builtin .isinstance, [.float64 _, .builtin .int] => .isinstance .floatAgainstBoolOrInt
   | .builtin .isinstance, [.bool _, .builtin .float]
   | .builtin .isinstance, [.int _, .builtin .float] => .isinstance .boolOrIntAgainstFloat
+  | .builtin .isinstance, [.exceptionInstance _, .builtin .str] => .isinstance .exceptionAgainstStr
   | .helper .assertIs, [.bool left, .bool right] => .boolIdentity left right
   | .helper .assertIs, [.none, .none] => .assertBoolean true
   | .helper .assertIsNot, [.int _, .bool _] | .helper .assertIsNot, [.bool _, .int _] => .distinctIntBool
@@ -347,9 +414,10 @@ def Request.decode (callee : Value) (arguments : List Value) : Request arguments
     .expect ⟨expected, onReturn⟩ callback arguments (by simp only [List.length_cons]; omega)
   | .builtin .tuple, [.returnedTuple items] => .copyTuple items
   | .builtin .tuple, [.tupleObject object] => .copyTupleObject object
-  | .none, _ | .int _, _ | .bool _, _ | .float64 _, _ | .text _, _ | .listObject _, _ | .returnedTuple _, _
-  | .tupleObject _, _ | .exceptionInstance _, _ | .dictionary _, _ | .dictionaryData _, _
-  | .stockObject _, _ => .nonCallable
+  | .none, _ | .int _, _ | .bool _, _ | .float64 _, _ | .text _, _ | .bytes _, _ | .listObject _, _ | .flatList _, _ | .nestedListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .returnedTuple _, _ | .functionTuple .., _
+  | .closureTuple _, _ | .closureCell _, _ | .closureTupleData _, _
+  | .tupleObject _, _ | .collectedTuple _, _ | .listPairTuple _, _ | .assertionTuple _, _ | .exceptionInstance _, _ | .dictionary _, _ | .dictionaryData _, _ | .namespaceDictionaryData _, _ | .linkedInstanceData .., _
+  | .stockObject _, _ | .tupleIterator _, _ | .listIterator _, _ | .tupleIteratorData _, _ | .listIteratorData _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .rangeRef .., _ | .rangeState .., _ | .liveIterator _, _ | .liveIteratorData _, _ => .nonCallable
   | _, _ => .unsupported
 
 /-- Invoking an expectation calls the supplied closed callable using the
@@ -362,6 +430,9 @@ def invoke (callee : Value) (arguments : List Value) : Result :=
   | .assertFalseBoolean value =>
     (Core.Closure.assertBoolean false value).map (fun _ => Value.none) |>.mapError
       (fun _ => .raised (.assertionError (.boolean value)))
+  | .assertFail message => .error (.raised (.runtime (Core.Closure.assertFailError message)))
+  | .assertIn needle haystack =>
+    (Core.Closure.assertTextContains needle haystack).map (fun _ => Value.none) |>.mapError (.raised ∘ .runtime)
   | .assertTuple true => .ok .none
   | .assertTuple false => .error (.raised (.assertionError .emptyTuple))
   | .assertList object =>
@@ -403,6 +474,14 @@ inductive Executes : {arity : Nat} → Request arity → Result → Prop where
   | falseAsserted {arity : Nat} : Executes (arity := arity) (.assertFalseBoolean false) (.ok .none)
   | falseAssertionFailed {arity : Nat} :
       Executes (arity := arity) (.assertFalseBoolean true) (.error (.raised (.assertionError (.boolean true))))
+  | failAsserted {arity : Nat} (message : Core.Text) :
+      Executes (arity := arity) (.assertFail message)
+        (.error (.raised (.runtime (Core.Closure.assertFailError message))))
+  | textContained {arity : Nat} (needle haystack : Core.Text) (contained : needle.points <:+: haystack.points) :
+      Executes (arity := arity) (.assertIn needle haystack) (.ok .none)
+  | textNotContained {arity : Nat} (needle haystack : Core.Text) (absent : ¬ needle.points <:+: haystack.points) :
+      Executes (arity := arity) (.assertIn needle haystack)
+        (.error (.raised (.runtime (.raisedInstance (.assertionTextPair needle haystack)))))
   | tupleAsserted {arity : Nat} : Executes (arity := arity) (.assertTuple true) (.ok .none)
   | tupleAssertionFailed {arity : Nat} :
       Executes (arity := arity) (.assertTuple false) (.error (.raised (.assertionError .emptyTuple)))

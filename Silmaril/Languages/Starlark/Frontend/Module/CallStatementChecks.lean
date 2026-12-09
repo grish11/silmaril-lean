@@ -46,7 +46,7 @@ private def values (elements : List Int) : List (List Lists.Value) :=
 
 private def effectsBeforeFailure (source : String) : Bool :=
   match runUtf8 source.toUTF8 with
-  | .ok (.error (.runtime (.missingArguments ["required"])) state) =>
+  | .ok (.error (.runtime (.namedMissingArguments _ ["required"])) state) =>
     decide (listValues state = values [1, 2, 1]) &&
       !state.heap.any (fun cell =>
         match cell.contents with
@@ -93,8 +93,7 @@ example : expressionSpans = some [
       (⟨⟨39, 4, 3⟩, ⟨45, 4, 9⟩⟩, ⟨⟨39, 4, 3⟩, ⟨42, 4, 6⟩⟩, [⟨⟨43, 4, 7⟩, ⟨44, 4, 8⟩⟩]),
       (⟨⟨39, 4, 3⟩, ⟨42, 4, 6⟩⟩, ⟨⟨39, 4, 3⟩, ⟨40, 4, 4⟩⟩, [])])] := by decide +kernel
 
-example : frontendDiagnostic "def relay(f):\n  f() + 0\n  return 7" =
-    some ⟨.unsupported .operator, ⟨⟨20, 2, 7⟩, ⟨21, 2, 8⟩⟩⟩ := by decide +kernel
+example : frontendDiagnostic "def relay(f):\n  f() / 0\n  return 7" = none := by decide +kernel
 
 private def standaloneDiagnostic : Option Diagnostic :=
   match parseFunctionUtf8 "def relay(f):\n  f()\n  return 7".toUTF8 with

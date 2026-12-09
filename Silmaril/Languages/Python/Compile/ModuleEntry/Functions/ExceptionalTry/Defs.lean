@@ -18,6 +18,14 @@ structure Plan (action : Type) where
   otherwise : List action
   cleanup : List action
 
+def Plan.mapM {m : Type → Type} [Monad m] {source target : Type}
+    (lower : source → m target) (plan : Plan source) : m (Plan target) := do
+  let body ← plan.body.mapM lower
+  let handlers ← plan.handlers.mapM fun
+    | .named name actions target => return .named name (← actions.mapM lower) target
+    | .bare actions => return .bare (← actions.mapM lower)
+  return ⟨body, handlers, ← plan.otherwise.mapM lower, ← plan.cleanup.mapM lower⟩
+
 structure SelectedArm (action : Type) where
   body : List action
   target : Option String
@@ -40,6 +48,17 @@ def runSuite {state failure action : Type} (step : state → action → Except f
     match step state action with
     | .ok reached => runSuite step reached rest
     | .error error => ⟨state, .error error⟩
+
+/-- Calls can change the state before failing. Advance from that reached
+state only after a successful action. -/
+def runReachedSuite {state failure action : Type} (step : state → action → Outcome state failure) :
+    state → List action → Outcome state failure
+  | before, [] => ⟨before, .ok ()⟩
+  | before, action :: rest =>
+    let reached := step before action
+    match reached.completion with
+    | .ok () => runReachedSuite step reached.reached rest
+    | .error _ => reached
 
 def Outcome.canEnterCleanup {state failure : Type} (outcome : Outcome state failure)
     (isPythonError : failure → Bool) : Bool :=
@@ -82,19 +101,23 @@ def runHandler {state failure action : Type} (suite : state → List action → 
       let handled := suite bound selected.body
       { handled with reached := operations.unbind handled.reached name }
 
-def afterBody {state failure action : Type} (suite : state → List action → Outcome state failure)
+def afterBodyWith {state failure action : Type}
+    (suite : Option failure → state → List action → Outcome state failure)
     (isPythonError : failure → Bool) (operations : HandlerOperations state failure)
     (body : Outcome state failure) (handlers : List (Arm action))
     (otherwise : List action) : Outcome state failure :=
   match body.completion with
-  | .ok () => suite body.reached otherwise
+  | .ok () => suite none body.reached otherwise
   | .error failure =>
     if isPythonError failure then
       match selectHandler operations.testClass body.reached failure handlers with
-      | .ok (some arm) => runHandler suite operations body.reached failure arm
+      | .ok (some arm) => runHandler (suite (some failure)) operations body.reached failure arm
       | .ok none => body
       | .error error => ⟨body.reached, .error error⟩
     else body
+
+abbrev afterBody {state failure action : Type} (suite : state → List action → Outcome state failure) :=
+  afterBodyWith (fun _ => suite)
 
 def runCleanup {state failure action : Type} (suite : state → List action → Outcome state failure)
     (isPythonError : failure → Bool) (pending : Outcome state failure)
@@ -215,6 +238,15 @@ def RaiseName.error {scope : Scope} {Value : Type} (operand : RaiseName scope)
     (lookup : Name → Option Value) (classify : Value → RaiseValue) : RuntimeError :=
   (lookup operand.name).elim (.nameError operand.name) (fun value => (classify value).normalize)
 
+/-- An explicit raise can change an instance's existing context. The checked
+module path does not re-chain a witnessed object. Bare reraise uses the
+pending failure unchanged. -/
+def RaiseName.checkedError {scope : Scope} {Value : Type} (operand : RaiseName scope)
+    (lookup : Name → Option Value) (classify : Value → RaiseValue) : Option RuntimeError :=
+  match operand.error lookup classify with
+  | .raisedInstance (.unchainedStopIteration _) => none
+  | error => some error
+
 inductive RaiseArguments where
   | empty
   | one (text : Option Core.Text)
@@ -248,11 +280,28 @@ def RaiseCall.error {scope : Scope} {Value : Type} (call : RaiseCall scope)
     | .error error => some error
     | .ok arguments => (classify callee).construct arguments
 
+/-- Read the exact stock class of a reached exception instance, then compare
+it with a live stock exception class. No attribute or rich-comparison fallback. -/
+structure ExceptionClassTest (scope : Scope) where
+  receiver : Name
+  expected : Name
+  receiverRef : GlobalReference scope receiver
+  expectedRef : GlobalReference scope expected
+
+def ExceptionClassTest.evaluate {scope : Scope} {value failure : Type}
+    (test : ExceptionClassTest scope) (read : Name → Except failure value)
+    (instanceClass stockClass : value → Option Core.Closure.ExceptionClass) (outside : failure) : Except failure Bool := do
+  let some actual := instanceClass (← read test.receiver) | throw outside
+  let some expected := stockClass (← read test.expected) | throw outside
+  return actual == expected
+
 inductive Step (scope : Scope) where
   | scalar (action : Action scope)
   | raiseName (operand : RaiseName scope)
   | raiseCall (call : RaiseCall scope)
   | raiseInactive
+  | deleteName (name : Name) (reference : GlobalReference scope name)
+  | assertExceptionClass (test : ExceptionClassTest scope)
 
 /-- Only the protected suite of a module-level try starts without an
 active exception in this standalone module profile. -/
@@ -272,10 +321,27 @@ inductive Suite (scope : Scope) (allowInactiveRaise : Bool) : List Stmt → List
   | raiseInactive {source rest tail} (form : source = .raise_ none none)
       (inactive : allowInactiveRaise = true) (remaining : Suite scope allowInactiveRaise rest tail) :
       Suite scope allowInactiveRaise (source :: rest) (.raiseInactive :: tail)
+  | deleteName {name rest tail} (reference : GlobalReference scope name)
+      (remaining : Suite scope allowInactiveRaise rest tail) :
+      Suite scope allowInactiveRaise (.deleteTargets [.name name] :: rest) (.deleteName name reference :: tail)
+  | assertExceptionClass {test rest tail} (remaining : Suite scope allowInactiveRaise rest tail) :
+      Suite scope allowInactiveRaise
+        (.assert_ (.comparison (.attribute (.name test.receiver) "__class__") [(.eq, .name test.expected)]) none :: rest)
+        (.assertExceptionClass test :: tail)
 
 def suite? (scope : Scope) (allowInactiveRaise : Bool) :
     (source : List Stmt) → Option {actions // Suite scope allowInactiveRaise source actions}
   | [] => some ⟨[], .nil⟩
+  | .deleteTargets [.name name] :: rest => do
+    let reference ← globalReference? scope name
+    let tail ← suite? scope allowInactiveRaise rest
+    return ⟨.deleteName name reference :: tail.val, .deleteName reference tail.property⟩
+  | .assert_ (.comparison (.attribute (.name receiver) "__class__") [(.eq, .name expected)]) none :: rest => do
+    let receiverRef ← globalReference? scope receiver
+    let expectedRef ← globalReference? scope expected
+    let tail ← suite? scope allowInactiveRaise rest
+    let test : ExceptionClassTest scope := ⟨receiver, expected, receiverRef, expectedRef⟩
+    return ⟨.assertExceptionClass test :: tail.val, .assertExceptionClass (test := test) tail.property⟩
   | statement :: rest => do
     let tail ← suite? scope allowInactiveRaise rest
     if allowed : scalarStatement statement = true then
@@ -303,34 +369,42 @@ def handlerTarget? (scope : Scope) : (target : Option Name) → Option (PLift (H
   | none => some ⟨.absent⟩
   | some name => (globalReference? scope name).map fun reference => ⟨.present reference⟩
 
-inductive Handlers (scope : Scope) : List ExceptHandler → List (Arm (Step scope)) → Prop where
-  | nil : Handlers scope [] []
-  | bare {source actions} (present : source.isEmpty = false)
-      (translated : Suite scope false source actions) :
-      Handlers scope [⟨none, none, source⟩] [.bare actions]
+inductive SuiteHandlers (scope : Scope) {action : Type} (suite : List Stmt → List action → Prop) :
+    List ExceptHandler → List (Arm action) → Prop where
+  | nil : SuiteHandlers scope suite [] []
+  | bare {source actions} (present : source.isEmpty = false) (translated : suite source actions) :
+      SuiteHandlers scope suite [⟨none, none, source⟩] [.bare actions]
   | named {name target source actions rest arms} (reference : GlobalReference scope name)
       (targetCode : HandlerTarget scope target)
-      (present : source.isEmpty = false) (translated : Suite scope false source actions)
-      (remaining : Handlers scope rest arms) :
-      Handlers scope (⟨some (.name name), target, source⟩ :: rest) (.named name actions target :: arms)
+      (present : source.isEmpty = false) (translated : suite source actions)
+      (remaining : SuiteHandlers scope suite rest arms) :
+      SuiteHandlers scope suite (⟨some (.name name), target, source⟩ :: rest) (.named name actions target :: arms)
 
-def handlers? (scope : Scope) :
-    (source : List ExceptHandler) → Option {arms // Handlers scope source arms}
-  | [] => some ⟨[], .nil⟩
-  | [⟨none, none, source⟩] =>
-    if present : source.isEmpty = false then
-      (suite? scope false source).map fun checked => ⟨[.bare checked.val], .bare present checked.property⟩
-    else none
-  | ⟨some (.name name), target, source⟩ :: rest => do
-    if present : source.isEmpty = false then
-      let reference ← globalReference? scope name
-      let targetCode ← handlerTarget? scope target
-      let checked ← suite? scope false source
-      let tail ← handlers? scope rest
-      return ⟨.named name checked.val target :: tail.val,
-        .named reference targetCode.down present checked.property tail.property⟩
-    else none
-  | _ => none
+def handlersWith? (scope : Scope) {action : Type} {suite : List Stmt → List action → Prop}
+    (lower : (source : List Stmt) → Option {actions // suite source actions}) :
+    (source : List ExceptHandler) → Option {arms // SuiteHandlers scope suite source arms} :=
+  let rec check : (source : List ExceptHandler) → Option {arms // SuiteHandlers scope suite source arms}
+    | [] => some ⟨[], .nil⟩
+    | [⟨none, none, source⟩] =>
+      if present : source.isEmpty = false then
+        (lower source).map fun checked => ⟨[.bare checked.val], .bare present checked.property⟩
+      else none
+    | ⟨some (.name name), target, source⟩ :: rest => do
+      if present : source.isEmpty = false then
+        let reference ← globalReference? scope name
+        let targetCode ← handlerTarget? scope target
+        let checked ← lower source
+        let tail ← check rest
+        return ⟨.named name checked.val target :: tail.val,
+          .named reference targetCode.down present checked.property tail.property⟩
+      else none
+    | _ => none
+  check
+
+abbrev Handlers (scope : Scope) := SuiteHandlers scope (Suite scope false)
+
+def handlers? (scope : Scope) (source : List ExceptHandler) : Option {arms // Handlers scope source arms} :=
+  handlersWith? scope (suite? scope false) source
 
 /-- An unconditional named raise uses the same reached-state transfer with no
 handler, else suite, or cleanup. -/

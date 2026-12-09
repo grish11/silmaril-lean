@@ -50,6 +50,13 @@ theorem mapsto_agree [LRustG GF] (l : Location) (p q : Qp) (v w : Value) :
     mapsto (GF := GF) l p v ∗ mapsto l q w ⊢ ⌜v = w⌝ :=
   Proofs.Semantics.Rust.RustBelt.CPS.Heap.mapsto_agree l p q v w
 
+/-- Split and rejoin a points-to vector at the end of its prefix, as in frozen
+[`heap_mapsto_vec_app`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/heap.v#L152-157). -/
+theorem mapstoVec_append [LRustG GF] (l : Location) (q : Qp) (vs ws : List Value) :
+    mapstoVec (GF := GF) l q (vs ++ ws) ⊣⊢
+      mapstoVec l q vs ∗ mapstoVec (l.shift vs.length) q ws :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Heap.mapstoVec_append l q vs ws
+
 /-- Coincident vectors of equal length agree and rejoin at the sum of their fractions. -/
 theorem mapstoVec_op [LRustG GF] (l : Location) (p q : Qp) {vs ws : List Value}
     (length_eq : vs.length = ws.length) :
@@ -73,6 +80,12 @@ theorem heap_alloc [LRustG GF] {heap : Heap} {l : Location} {n : Nat}
     heapCtx (GF := GF) heap ==∗ heapCtx (heap.initMem l n) ∗
       freeable l 1 n ∗ mapstoVec l 1 (List.replicate n (.lit .poison)) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Heap.heap_alloc positive fresh
+
+/-- Split and rejoin adjacent ranges of the same allocation with additive freeability fractions. -/
+theorem freeable_append [LRustG GF] (l : Location) (q r : Qp) (m n : Nat) :
+    freeable (GF := GF) l (q + r) (m + n) ⊣⊢
+      freeable l q m ∗ freeable (l.shift m) r n :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Heap.freeable_append l q r m n
 
 /-- Whole-block ownership and full idle cells justify the exact-range guard
 and remove the cells and the freeability entry together. -/

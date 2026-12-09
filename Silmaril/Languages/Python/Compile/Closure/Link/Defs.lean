@@ -105,6 +105,9 @@ def linkBody {layout : Layout} (first : Nat) (tree : ScopeTree) : Body.Code layo
   | .assert test rest =>
     let tail := linkBody first tree rest
     ⟨.assert test tail.code, tail.children⟩
+  | .assertCallEqual callee expected rest =>
+    let tail := linkBody first tree rest
+    ⟨.assertCallEqual callee expected tail.code, tail.children⟩
   | .assertFreeVars receiver needle expected rest =>
     let tail := linkBody first tree rest
     ⟨.assertFreeVars receiver needle expected tail.code, tail.children⟩
@@ -117,9 +120,38 @@ def linkBody {layout : Layout} (first : Nat) (tree : ScopeTree) : Body.Code layo
   | .discardCall callee arguments rest =>
     let tail := linkBody first tree rest
     ⟨.discardCall callee arguments tail.code, tail.children⟩
+  | .defineClass destination plan rest =>
+    let tail := linkBody first tree rest
+    ⟨.defineClass destination plan none tail.code, tail.children⟩
+  | .defineClassMethod destination plan after name path methodLayout parameters captures body rest =>
+    let nested := linkBody (first + 1) tree body
+    let tail := linkBody (first + 1 + nested.children.length) tree rest
+    let entry : Entry Code := ⟨methodLayout, { parameters, body := nested.code }⟩
+    let ref : CodeRef := ⟨first, methodLayout⟩
+    let linked := { plan with method := some (⟨name, ref, captures⟩, after) }
+    let block := (((Block.mk path entry).withFreeVars tree).withCellVars tree).withCodeNames tree
+    ⟨.defineClass destination linked (some (path, ref)) tail.code, block :: (nested.children ++ tail.children)⟩
+  | .mutate mutation rest =>
+    let tail := linkBody first tree rest
+    ⟨.mutate mutation tail.code, tail.children⟩
   | .tryExcept plan rest =>
     let tail := linkBody first tree rest
     ⟨.tryExcept plan tail.code, tail.children⟩
+  | .tryFinally body cleanup rest =>
+    let tail := linkBody first tree rest
+    ⟨.tryFinally body cleanup tail.code, tail.children⟩
+  | .tryBareElse body handler otherwise rest =>
+    let tail := linkBody first tree rest
+    ⟨.tryBareElse body handler otherwise tail.code, tail.children⟩
+  | .tryClass destination classPlan plan rest =>
+    let tail := linkBody first tree rest
+    ⟨.tryClass destination classPlan plan tail.code, tail.children⟩
+  | .tryCall callee plan rest =>
+    let tail := linkBody first tree rest
+    ⟨.tryCall callee plan tail.code, tail.children⟩
+  | .assignGlobal name value rest =>
+    let tail := linkBody first tree rest
+    ⟨.assignGlobal name value tail.code, tail.children⟩
   | .assign slot value rest =>
     let tail := linkBody first tree rest
     ⟨.assign slot value tail.code, tail.children⟩

@@ -134,6 +134,12 @@ TEMPLATES["decompiled-word-block"] = {
     # WordC.checked_output_c0 for the block's rax
     "decompilation": lambda v, k, line, source=None: decompiled_block(v, source),
 }
+TEMPLATES["compact-layout-member"] = {
+    "core_elaboration": lambda v, k, line: core_equality(v["fixture"]),
+    "layout_projection": lambda v, k, line: (
+        f"{v['fixture']}.memberArtifact {v['fixture']}.ail = "
+        f".ok ({v['fixture']}.memberText, {v['fixture']}.originsText)"),
+}
 INPUT_REGS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
 
 
@@ -281,13 +287,14 @@ ROW_SHAPES = {
 # Machine-dependent obligations need this target byte binding. An Ail/Core equality does not.
 BINDING = {"c-function-x86": "artifact"}
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_']*(\.[A-Za-z_][A-Za-z0-9_']*)*$")
-ARTIFACT_STAGE_KINDS = ("core_elaboration", "target_core_elaboration", "compact_projection")
+ARTIFACT_STAGE_KINDS = ("core_elaboration", "target_core_elaboration", "compact_projection", "layout_projection")
 KINDS = ("translation", "mapping", "edge", "refinement", "abi", "point", "elaboration", "decompilation",
          "decoding", "c2c_refines", "c2c_equivalent", "typing", "operand_types",
          "nonvacuity", "nonvacuity_canonical", "nonvacuity_universal", "artifact", *ARTIFACT_STAGE_KINDS)
 FAMILY_VARS = {"c-function-x86": ("fn", "ail", "cname", "isa", "comorphism", "target_value", "listing"),
                "c-to-c": ("source_fn", "target_fn"), "c-additive": ("t1", "t2"),
-               "decompiled-word-block": ("name", "bytes", "n", "inputs")}
+               "decompiled-word-block": ("name", "bytes", "n", "inputs"),
+               "compact-layout-member": ("fixture",)}
 
 
 class Rejected(Exception):
@@ -318,6 +325,8 @@ def frontend_models(family: str, vars_: dict) -> dict[str, str]:
         return {"source": vars_["ail"].rsplit(".", 1)[0]}
     if family == "c-to-c":
         return {side: vars_[f"{side}_fn"].rsplit(".", 1)[0] for side in ("source", "target")}
+    if family == "compact-layout-member":
+        return {"source": vars_["fixture"]}
     return {}
 
 
@@ -343,6 +352,14 @@ def frontend_stages(family: str, vars_: dict) -> list[dict]:
                        "origin_table": "compact_origins", "obligation": "compact_projection",
                        "evidence": "Kernel projection equality, including preorder source origins. "
                                    "Expression evaluation is related to C0; this is not a general Core simulation."})
+    if family == "compact-layout-member":
+        fixture = vars_["fixture"]
+        stages.append({"side": "target", "name": "Typed Ail → compact layout", "trust": "verified",
+                       "input": "ail", "output": "target", "model": f"{fixture}.memberArtifact",
+                       "input_decl": f"{fixture}.ail", "output_decl": f"{fixture}.memberText",
+                       "origin_table": "layout_origins", "obligation": "layout_projection",
+                       "evidence": "Kernel equality of the exact projected tree and origins. "
+                                   "The seeded C2/Core runs are separate concrete checks."})
     return stages
 
 
@@ -352,6 +369,10 @@ def model_bindings(family: str, vars_: dict) -> dict[str, str]:
         prefix = "target_" if side == "target" else ""
         bound.update({side: f"{namespace}.cText", prefix + "ail": f"{PROBE}.ailText {namespace}.ail",
                       prefix + "core": f"{PROBE}.document {namespace}.core"})
+    if family == "compact-layout-member":
+        fixture = vars_["fixture"]
+        bound["ail"] += f" ++ {lean_str(chr(10))}"
+        bound.update(target=f"{fixture}.memberText", layout_origins=f"{fixture}.originsText")
     if family == "c-function-x86":
         listing = vars_["listing"]
         bound["decoded"] = f"{PROBE}.listingText {listing} {lean_str(listing)}"
@@ -1084,7 +1105,7 @@ def problem_list(db) -> list[dict]:
 
 LINKS = {
     "repo": "https://github.com/hiloopai/silmaril-lean",
-    "explorer": "https://hiloopai.github.io/silmaril-lean/",
+    "explorer": "https://silmaril.autoresearch.inc/",
     "routes": {"problem": "#/problem/{}", "artifact": "#/artifact/{}", "source": "#/source/{}"},
 }
 # Lean source directories of the libraries whose modules hold evidence (lakefile.toml).
@@ -1336,7 +1357,7 @@ def serve(db_path: str, host: str, port: int, viewer: str = LINKS["explorer"]) -
 
 def ingest_project(db: sqlite3.Connection, project: pathlib.Path) -> int:
     """Read the statuses of the obligations' rows from a `sil project` database (`sil project
-    sqlite`, the database the Pages explorer publishes). A row counts only when it is an instance
+    sqlite`, the database the published explorer opens). A row counts only when it is an instance
     of the obligation kind's shape (`ROW_SHAPES`) with the manifest's arguments, its status is
     THM at tier `kernel`, and its solving theorem's axioms are the standard ones."""
     uri = project.resolve().as_uri() + "?mode=ro"
