@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Machine.Page.Quotient
 public import Silmaril.Machine.Page.Normalize
-public import Silmaril.Proofs.Machine.Page.QuotientNormalize
+import Silmaril.Proofs.Machine.Page.QuotientNormalize
 
 /-! # Bridge: `Page.Equiv` ↔ `normalize` and `PageQ h ≃ CanonicalPage h`
 
@@ -90,7 +90,11 @@ is equivalent to the subtype of canonically-normal pages.
 Forward: `Quotient.lift CanonicalPage.fromRaw`.
 Backward: embed a canonical page as a quotient class.
 Inverse proofs use `equiv_iff_normalize_eq` and idempotency of `normalize`. -/
-def pageQEquivCanonical (h : Nat) : PageQ h ≃ CanonicalPage h :=
-  Silmaril.Proofs.Machine.Page.Bridge.pageQEquivCanonical h
+def pageQEquivCanonical (h : Nat) : PageQ h ≃ CanonicalPage h where
+  toFun := Quotient.lift CanonicalPage.fromRaw (fun p q heq =>
+    Subtype.ext ((equiv_iff_normalize_eq p q).mp heq))
+  invFun cp := Quotient.mk (pageSetoid h) cp.val
+  left_inv := by exact (Silmaril.Proofs.Machine.Page.Bridge.pageQEquivCanonical h).left_inv
+  right_inv := by exact (Silmaril.Proofs.Machine.Page.Bridge.pageQEquivCanonical h).right_inv
 
 end Silmaril.Machine.Page

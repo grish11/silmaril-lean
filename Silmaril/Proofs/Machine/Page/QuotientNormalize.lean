@@ -24,7 +24,8 @@ the same construction as `pageQEquivPageVal` in `Silmaril.Proofs.Machine.Page.Qu
 
 namespace Silmaril.Proofs.Machine.Page.Bridge
 
-open Silmaril.Machine.Page Silmaril.Machine (CanonicalPage)
+open Silmaril.Machine.Page
+open Silmaril.Machine (CanonicalPage)
 
 /-- `Page.Equiv p q` holds iff `normalize p = normalize q`.
 
