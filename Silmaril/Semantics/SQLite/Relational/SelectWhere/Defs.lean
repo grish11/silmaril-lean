@@ -103,10 +103,11 @@ def realOneBits : UInt64 := 0x3ff0000000000000
 /-- The REAL bit patterns SQLite treats as numeric zero in the checked fixture profile. -/
 def realZeroBits : List UInt64 := [0x0000000000000000, 0x8000000000000000]
 
-/-- Narrow Boolean interpretation used by the checked reference profile. Text
-truthiness is admitted only for the pinned numeric text literals exercised by
-this slice; other text/blob cases are unsupported rather than exposed as false
-SQLite answers. -/
+/-- Narrow Boolean interpretation used by the checked reference profile. REAL
+values already exclude raw NaN bits (`SqlValue.ofRealBits` maps SQLite input NaN
+to SQL NULL). Text truthiness is admitted only for the pinned numeric UTF-8 text
+literals exercised by this slice; other text/blob cases are unsupported rather
+than exposed as false SQLite answers. -/
 def checkedTruthOfValue : SqlValue → Except EvalError SqlTruth
   | .null => .ok .isUnknown
   | .integer 0 => .ok .isFalse
@@ -118,16 +119,32 @@ def checkedTruthOfValue : SqlValue → Except EvalError SqlTruth
       else .error (.truthUnsupported value)
   | value@(.blob _) => .error (.truthUnsupported value)
 
+/-- Text equality admitted by the checked reference profile: canonical UTF-8
+inputs compared bytewise, with no affinity or collation modeling. Other text
+encodings and invalid UTF-8 are unsupported rather than treated as unequal. -/
+def checkedTextEqual (left right : Text) : Option SqlTruth :=
+  match left, right with
+  | ⟨.utf8, leftBytes⟩, ⟨.utf8, rightBytes⟩ =>
+      match String.fromUTF8? leftBytes, String.fromUTF8? rightBytes with
+      | some _, some _ => some (if leftBytes == rightBytes then .isTrue else .isFalse)
+      | _, _ => none
+  | _, _ => none
+
 /-- Narrow equality for the checked reference profile. It covers the typed
 cases used by the standalone SELECT fixtures plus the pinned `1 = 1.0` and
-`1 = '1'` regressions. Other profile-sensitive comparisons are unsupported. -/
+`1 = '1'` regressions. Text/text comparison is only canonical UTF-8 bytewise
+comparison, with no affinity/collation; other profile-sensitive comparisons are
+unsupported. -/
 def checkedEqual : SqlValue → SqlValue → Except EvalError SqlTruth
   | .null, _ | _, .null => .ok .isUnknown
   | .integer left, .integer right => .ok (if left == right then .isTrue else .isFalse)
   | .integer 1, .real real | .real real, .integer 1 =>
       .ok (if real.bits == realOneBits then .isTrue else .isFalse)
   | .integer _, .text _ | .text _, .integer _ => .ok .isFalse
-  | .text left, .text right => .ok (if left == right then .isTrue else .isFalse)
+  | left@(.text leftText), right@(.text rightText) =>
+      match checkedTextEqual leftText rightText with
+      | some truth => .ok truth
+      | none => .error (.equalUnsupported left right)
   | .blob left, .blob right => .ok (if left == right then .isTrue else .isFalse)
   | left, right => .error (.equalUnsupported left right)
 
@@ -152,7 +169,9 @@ structure StableMeanings where
 /-- Checked fixture/reference scalar profile for this first fragment. It is
 pinned against selected SQLite 3.54.1 observations but deliberately narrow:
 unsupported profile-sensitive cases return `EvalError` rather than false SQLite
-answers. -/
+answers. REAL values are the repository `SqlValue.real` values (hence non-NaN),
+and admitted text equality is canonical UTF-8 bytewise comparison without
+affinity/collation/input-conversion semantics. -/
 def checkedReferenceProfile : FunctionMeanings where
   truthOfValue := checkedTruthOfValue
   equal := checkedEqual

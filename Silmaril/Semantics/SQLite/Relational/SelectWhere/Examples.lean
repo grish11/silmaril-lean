@@ -23,6 +23,8 @@ private abbrev nul : SqlValue := .null
 private abbrev realBits (bits : UInt64) : SqlValue := SqlValue.ofRealBits bits
 private abbrev realOne : SqlValue := realBits realOneBits
 private abbrev realOnePointFive : SqlValue := realBits 0x3ff8000000000000
+private abbrev txtUtf16LEBytes (s : String) : SqlValue := .text ⟨.utf16le, s.toUTF8⟩
+private abbrev invalidUtf8Text : SqlValue := .text ⟨.utf8, ⟨#[0xff]⟩⟩
 
 private abbrev c0_3 : Fin 3 := ⟨0, by decide⟩
 private abbrev c1_3 : Fin 3 := ⟨1, by decide⟩
@@ -74,6 +76,10 @@ example : Full.success (.prefix ["ty"] [[txt "integer"]]) = none := rfl
 /-- A zero-row success is distinct from a one-row success containing SQL NULL. -/
 example : Answer.ofRows ["x"] [] ≠ Answer.ofRows ["x"] [[nul]] :=
   zeroRows_ne_oneNullRow ["x"]
+
+/-- Raw NaN REAL input is outside this reference profile as a REAL: SQLite-style
+input normalization maps it to SQL NULL before it can reach `SqlValue.real`. -/
+example : SqlValue.ofRealBits 0x7ff8000000000000 = nul := by decide
 
 /-- Pinned scalar edge case: `SELECT 1 = 1.0, 1 = '1', typeof(1.0)`. -/
 private def scalarEdgeQuery : Select1 0 where
@@ -132,6 +138,25 @@ example : evalSelect1 checkedReferenceProfile unsupportedTextTruthQuery [[]] =
 
 example : Full.success (Result.toFull (evalSelect1 checkedReferenceProfile unsupportedTextTruthQuery [[]])) =
     none := rfl
+
+/-- Text/text equality is admitted only for canonical UTF-8 bytewise comparison;
+encoding-mismatched text is not exposed as an unequal SQLite answer. -/
+private def unsupportedTextEncodingEqualQuery : Select1 0 where
+  labels := ["x"]
+  projection := [.eq (.lit (txt "a")) (.lit (txtUtf16LEBytes "a"))]
+  predicate := .lit (int 1)
+
+example : evalSelect1 checkedReferenceProfile unsupportedTextEncodingEqualQuery [[]] =
+    .error (.equalUnsupported (txt "a") (txtUtf16LEBytes "a")) := rfl
+
+/-- Invalid UTF-8 text comparison is likewise outside the reference input domain. -/
+private def unsupportedInvalidUtf8EqualQuery : Select1 0 where
+  labels := ["x"]
+  projection := [.eq (.lit invalidUtf8Text) (.lit invalidUtf8Text)]
+  predicate := .lit (int 1)
+
+example : evalSelect1 checkedReferenceProfile unsupportedInvalidUtf8EqualQuery [[]] =
+    .error (.equalUnsupported invalidUtf8Text invalidUtf8Text) := rfl
 
 private abbrev l0 : Fin 1 := ⟨0, by decide⟩
 private abbrev r0 : Fin 2 := ⟨0, by decide⟩
