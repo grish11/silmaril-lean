@@ -62,4 +62,14 @@ theorem verify_sound (h : verify p = true) (e : Env) :
     ∃ v, run p e p.size {} = .halt v ∧ eval p e = .halt v :=
   Proofs.Machine.BPF.Classic.verify_sound h e
 
+/-- The checked bytecode entry point supplies the premise of `verify_sound`. -/
+theorem checkBytes_iff {order : ISA.Endian} {bytes : List ISA.Byte} :
+    checkBytes order bytes = some p ↔ decodeBytes order bytes = some p ∧ verify p = true := by
+  simp [checkBytes]
+
+theorem checkBytes_sound {order : ISA.Endian} {bytes : List ISA.Byte}
+    (h : checkBytes order bytes = some p) (e : Env) :
+    ∃ v, run p e p.size {} = .halt v ∧ eval p e = .halt v :=
+  verify_sound (checkBytes_iff.mp h).2 e
+
 end Silmaril.Machine.BPF.Classic

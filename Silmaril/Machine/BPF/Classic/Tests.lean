@@ -102,4 +102,45 @@ theorem all_selectors :
       [0x86dd, 3, 7, 25, 19, 9, 10, 8, 11, 2, 21, 12, 1, 13, 14, 0x8100].map
         (fun (v : Word) => Outcome.halt (.ret v)) := by decide +kernel
 
+/-- Little-endian sock_filter records. Select EtherType IPv4 and the
+first transport halfword 443, using the IPv4 header length. This vector
+exercises addressing only. It does not validate the packet as IPv4 or TCP. -/
+def frameFilter : List ISA.Byte :=
+  [0x28, 0, 0, 0, 12, 0, 0, 0,        -- LDH [12]
+   0x15, 0, 0, 4, 0, 8, 0, 0,         -- JEQ 0x0800
+   0xb1, 0, 0, 0, 14, 0, 0, 0,        -- LDX MSH [14]
+   0x48, 0, 0, 0, 14, 0, 0, 0,        -- LDH [X + 14]
+   0x15, 0, 0, 1, 0xbb, 1, 0, 0,      -- JEQ 443
+   0x06, 0, 0, 0, 96, 0, 0, 0,        -- RET 96
+   0x06, 0, 0, 0, 0, 0, 0, 0]         -- RET 0
+
+def frame (payload : List ISA.Byte) : Env :=
+  { packet := (List.replicate 12 0 ++ [8, 0, 0x45] ++ List.replicate 19 0 ++ payload).toArray }
+
+def checked (order : ISA.Endian) (bs : List ISA.Byte) (e : Env) : Option Outcome :=
+  (checkBytes order bs).map (fun p => eval p e)
+
+theorem bytecode_accept :
+    checked .little frameFilter (frame [1, 0xbb]) = some (.halt (.ret 96)) := by decide +kernel
+
+theorem bytecode_reject :
+    checked .little frameFilter (frame [0, 80]) = some (.halt (.ret 0)) := by decide +kernel
+
+theorem bytecode_short :
+    checked .little frameFilter (frame [1]) = some (.halt (.drop .packet)) := by decide +kernel
+
+/-- In a big-endian RET K, nonzero JT and JF are unused. -/
+def looseReturn : List ISA.Byte := [0, 6, 1, 2, 0x80, 0, 0, 1]
+
+theorem bytecode_host_order :
+    ISA.Classic.fromBytes .big looseReturn = none ∧
+    checked .big looseReturn {} = some (.halt (.ret 0x80000001)) ∧
+    checked .little looseReturn {} = none := by decide +kernel
+
+theorem malformed_bytecode :
+    checked .little [6, 0, 0, 0, 7, 0, 0] {} = none ∧
+    checked .little [6, 1, 0, 0, 7, 0, 0, 0] {} = none ∧
+    checked .little [0x60, 0, 0, 0, 0, 0, 0, 0, 0x16, 0, 0, 0, 0, 0, 0, 0] {} = none := by
+  decide +kernel
+
 end Silmaril.Machine.BPF.Classic.Tests

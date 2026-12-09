@@ -115,6 +115,9 @@ def byteAt (e : Env) (i : Int) : Option Byte :=
   else if i + e.headroom.size ≥ 0 then e.headroom[(i + e.headroom.size).toNat]?
   else none
 
+@[simp] theorem byteAt_nat (e : Env) (i : Nat) : byteAt e i = e.packet[i]? := by
+  simp [byteAt]
+
 /-- Read in network order, allowing header-relative loads to straddle offset zero. -/
 def readBE (e : Env) (i : Int) (acc : Word) : Nat → Option Word
   | 0 => some acc

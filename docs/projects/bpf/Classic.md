@@ -13,6 +13,13 @@ In `Silmaril.Machine.BPF.Classic`, `Program` is an array of
 `State.pc`, and `run p e fuel s` counts instructions including the last one.
 `eval p e` starts at PC 0 with A and X zero and all 16 scratch cells unwritten.
 
+For bytecode, `decodeBytes order bytes` reads eight-byte records using the
+selected host byte order and `ISA.Classic.decodeLoose`. It rejects partial
+records and unknown opcodes and ignores unused fields. The strict
+`ISA.Classic.fromBytes` additionally requires canonical unused fields.
+`checkBytes` returns a program only if decoding and verification succeed.
+This rejection is separate from the outcomes of running a decoded program.
+
 | Outcome | Meaning |
 | --- | --- |
 | `halt (ret v)` | A return value, including an explicit zero |
@@ -72,6 +79,8 @@ Import [Classic.Thms](../../../Silmaril/Machine/BPF/Classic/Thms.lean).
 - `verify_sound` proves for **every** environment that `run` with exactly
   `p.size` fuel and `eval` give the same defined halt. A runtime drop is
   permitted. `packetLoad_bounds` bounds the entire byte range on success.
+- `checkBytes_iff` and `checkBytes_sound` extend the checked entry and
+  termination guarantees to byte streams.
 - `step_forward` and `eval_ne_exhausted` hold even without verification.
   The extra unit of fuel in `eval` lets an unchecked program report a bad PC
   on falling off the end.
@@ -92,7 +101,10 @@ lake build --wfail +Silmaril.Machine.BPF.Classic.Thms +Silmaril.Machine.BPF.Clas
 [Tests](../../../Silmaril/Machine/BPF/Classic/Tests.lean) contains kernel-checked
 computations for both arms of a scratch join, rejected operands and targets,
 dead code, arithmetic, unsigned comparisons, packet boundaries, MSH, and
-all ancillary selectors. No test requires a running kernel filter.
+all ancillary selectors. Literal byte streams exercise both host byte
+orders, unused fields, malformed records, and a frame filter with three
+outcomes (return 96, return 0, or an early drop on a short read).
+No test requires a running kernel filter.
 
 ## Pinned public references
 
