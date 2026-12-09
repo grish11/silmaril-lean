@@ -59,6 +59,17 @@ example : evalSelectN sqlite3541Profile (lift1N singleQuery) (singleRows.map fun
     evalSelect1 sqlite3541Profile singleQuery singleRows :=
   eval_lift1N sqlite3541Profile singleQuery singleRows
 
+/-- A completed success is observable as an answer. -/
+example : Full.success (Result.toFull (evalSelect1 sqlite3541Profile singleQuery singleRows)) =
+    some (Answer.ofRows ["ty", "b0", "clen"] singleExpectedRows) := rfl
+
+/-- A prefix is not a completed success. -/
+example : Full.success (.prefix ["ty"] [[txt "integer"]]) = none := rfl
+
+/-- A zero-row success is distinct from a one-row success containing SQL NULL. -/
+example : Answer.ofRows ["x"] [] ≠ Answer.ofRows ["x"] [[nul]] :=
+  zeroRows_ne_oneNullRow ["x"]
+
 private abbrev l0 : Fin 1 := ⟨0, by decide⟩
 private abbrev r0 : Fin 2 := ⟨0, by decide⟩
 private abbrev r1 : Fin 2 := ⟨1, by decide⟩

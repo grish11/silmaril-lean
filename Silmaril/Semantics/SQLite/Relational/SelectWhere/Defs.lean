@@ -14,9 +14,25 @@ labels and input rows; this module evaluates that already-resolved footprint.
 
 The supported fragment has typed single-table references, typed qualified
 references for a general FROM footprint, a two-table surface, SQL NULL and
-three-valued filtering, duplicate-preserving bag answers, and scalar behavior
-parameterized by a `FunctionMeanings` record.  A fixed SQLite-3.54.1-informed
-profile is provided for `typeof/1`, lazy `ifnull/2`, and partial `length/1`.
+three-valued filtering, ordered column labels (including duplicates),
+duplicate-preserving bag rows when no ordering theorem fixes a sequence, and
+scalar behavior parameterized by a `FunctionMeanings` record. A fixed
+SQLite-3.54.1-informed profile is provided for `typeof/1`, lazy `ifnull/2`,
+and partial `length/1`.
+
+Observation boundary: `Full.success` returns an `Answer` only for a completed
+success. Rejections, defined errors, prefixes and aborts return `none`; UB is a
+separate layer, not a `Full` case. Thus zero result rows and one row containing
+SQL NULL are distinct successful answers, while non-success observations do not
+masquerade as empty answers.
+
+Logical-catalog lifting boundary: commit
+`3759c4258554b93fd183c99a288abcbbd0eeafd7` (`SqliteSession.LogicalCatalog`)
+records the finite-data checkpoint for proofs coming from bytes:
+`ImmutableSnapshot.ofBytes`, `readTable`, `materialize`, and a `rootRows`
+witness. This module does not import that tool module; a resolver supplies those
+success hypotheses through `LogicalCatalogAdequacy` / `ResolverFootprint` before
+using the commuting diagrams below.
 -/
 
 @[expose] public section
@@ -206,6 +222,45 @@ def Answer.ofRows (labels : List String) (rows : List (List SqlValue)) : Answer 
 
 abbrev Result := Except EvalError Answer
 
+/-- Full observations at this layer. UB is intentionally separate: there is no
+UB constructor here. -/
+inductive Full where
+  | completed (answer : Answer)
+  | rejected (reason : String)
+  | error (error : EvalError)
+  | prefix (labels : List String) (rows : List (List SqlValue))
+  | abort (reason : String)
+  deriving DecidableEq
+
+namespace Full
+
+/-- Successful completed observations expose their whole answer. Everything
+else returns `none`; in particular, failure is not confused with an empty
+successful answer. -/
+def success : Full → Option Answer
+  | .completed answer => some answer
+  | .rejected _ => none
+  | .error _ => none
+  | .prefix _ _ => none
+  | .abort _ => none
+
+end Full
+
+/-- View the total evaluator result as a full observation. -/
+def Result.toFull : Result → Full
+  | .ok answer => .completed answer
+  | .error error => .error error
+
+/-- Logical-catalog success evidence needed to lift parsed bytes into a
+resolved footprint. These fields correspond to the checkpoint documented in
+`tests/formats/sqlite-immutable/README.md` at commit
+`3759c4258554b93fd183c99a288abcbbd0eeafd7`. -/
+structure LogicalCatalogAdequacy where
+  ofBytesSuccess : Prop
+  readTableSuccess : Prop
+  materializeSuccess : Prop
+  rootRowsWitness : Prop
+
 structure Select1 (width : Nat) where
   labels : List String
   projection : List (Expr (Fin width))
@@ -279,6 +334,9 @@ lift parsed SQLite bytes or a parsed database into these typed rows. -/
 structure ResolverFootprint where
   query : SelectN
   inputRows : List (List (List SqlValue))
+  /-- Optional logical-catalog evidence when this footprint comes from parsed
+  SQLite bytes through `SqliteSession.LogicalCatalog`. -/
+  logicalCatalog : Option LogicalCatalogAdequacy := none
   adequate : Prop := True
 
 /-- Ordered extensions (`ORDER BY`, windows and `LIMIT`) require a separate

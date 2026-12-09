@@ -17,6 +17,39 @@ namespace Silmaril.SQLite.Relational.SelectWhere
 
 open Silmaril.SQLite.Relational (SqlValue)
 
+section Observations
+
+@[simp] theorem Full.success_completed (answer : Answer) :
+    Full.success (.completed answer) = some answer := rfl
+
+@[simp] theorem Full.success_rejected (reason : String) :
+    Full.success (.rejected reason) = none := rfl
+
+@[simp] theorem Full.success_error (error : EvalError) :
+    Full.success (.error error) = none := rfl
+
+@[simp] theorem Full.success_prefix (labels : List String) (rows : List (List SqlValue)) :
+    Full.success (.prefix labels rows) = none := rfl
+
+@[simp] theorem Full.success_abort (reason : String) :
+    Full.success (.abort reason) = none := rfl
+
+@[simp] theorem result_success_ok (answer : Answer) :
+    Full.success (Result.toFull (.ok answer)) = some answer := rfl
+
+@[simp] theorem result_success_error (error : EvalError) :
+    Full.success (Result.toFull (.error error)) = none := rfl
+
+/-- Empty successful rows and a single successful row containing SQL NULL are
+different observations. -/
+theorem zeroRows_ne_oneNullRow (labels : List String) :
+    Answer.ofRows labels [] ≠ Answer.ofRows labels [[SqlValue.null]] := by
+  intro h
+  have hcard := congrArg Multiset.card (congrArg Answer.rows h)
+  simp [Answer.ofRows] at hcard
+
+end Observations
+
 namespace Expr
 
 variable {Ref Ref' : Type}
@@ -61,17 +94,17 @@ theorem lookupQualified_ref1N (row : List SqlValue) (col : Fin width) :
 
 theorem lookupQualified_ref2N_left (leftRow rightRow : List SqlValue) (col : Fin leftWidth) :
     lookupQualified [leftRow, rightRow] [leftWidth, rightWidth] (ref2N (.inl col)) =
-      lookupTwo leftRow rightRow (.inl col) := by
+      lookupTwo (leftWidth := leftWidth) (rightWidth := rightWidth) leftRow rightRow (.inl col) := by
   simp [lookupQualified, lookupTwo, ref2N]
 
 theorem lookupQualified_ref2N_right (leftRow rightRow : List SqlValue) (col : Fin rightWidth) :
     lookupQualified [leftRow, rightRow] [leftWidth, rightWidth] (ref2N (.inr col)) =
-      lookupTwo leftRow rightRow (.inr col) := by
+      lookupTwo (leftWidth := leftWidth) (rightWidth := rightWidth) leftRow rightRow (.inr col) := by
   simp [lookupQualified, lookupTwo, ref2N]
 
 theorem lookupQualified_ref2N (leftRow rightRow : List SqlValue) :
     lookupQualified [leftRow, rightRow] [leftWidth, rightWidth] ∘ ref2N =
-      lookupTwo leftRow rightRow := by
+      lookupTwo (leftWidth := leftWidth) (rightWidth := rightWidth) leftRow rightRow := by
   funext ref
   cases ref with
   | inl col => exact lookupQualified_ref2N_left leftRow rightRow col
@@ -108,11 +141,16 @@ theorem eval_lift1N {width : Nat} (meanings : FunctionMeanings)
   unfold evalSelectN evalSelect1 lift1N
   simp only [List.map_map]
   rw [evalEnvs_mapRef]
-  congr 1
-  apply List.map_congr_left
-  intro row _
-  funext col
-  exact lookupQualified_ref1N row col
+  have hlookups :
+      List.map (fun lookup => lookup ∘ ref1N)
+          (List.map (((fun productRow => lookupQualified productRow [width]) ∘ fun row => [row])) table) =
+        List.map (fun row => lookupSingle row) table := by
+    simp only [List.map_map]
+    apply List.map_congr_left
+    intro row _
+    funext col
+    exact lookupQualified_ref1N row col
+  rw [hlookups]
 
 /-- **Two-table commuting diagram.** The direct two-table evaluator and the
 general footprint evaluator agree after `lift2N` and the two-table product
@@ -125,12 +163,18 @@ theorem eval_lift2N {leftWidth rightWidth : Nat} (meanings : FunctionMeanings)
   unfold evalSelectN evalSelect2 lift2N productRows2
   simp only [List.map_map]
   rw [evalEnvs_mapRef]
-  congr 1
-  apply List.map_congr_left
-  intro pair _
-  funext ref
-  exact congrFun (lookupQualified_ref2N (leftWidth := leftWidth) (rightWidth := rightWidth)
-    pair.1 pair.2) ref
+  have hlookups :
+      List.map (fun lookup => lookup ∘ ref2N)
+          (List.map (((fun productRow => lookupQualified productRow [leftWidth, rightWidth]) ∘
+            fun pair => [pair.1, pair.2])) (left.product right)) =
+        List.map (fun pair => lookupTwo pair.1 pair.2) (left.product right) := by
+    simp only [List.map_map]
+    apply List.map_congr_left
+    intro pair _
+    funext ref
+    exact congrFun (lookupQualified_ref2N (leftWidth := leftWidth) (rightWidth := rightWidth)
+      pair.1 pair.2) ref
+  rw [hlookups]
 
 end Diagrams
 
