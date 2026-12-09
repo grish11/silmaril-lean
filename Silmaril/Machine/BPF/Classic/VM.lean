@@ -110,13 +110,16 @@ def resolveOffset (e : Env) (k : Word) : Option Int :=
   else if i ≥ -0x200000 then e.macOffset.map (· + (i + 0x200000))
   else none
 
+def byteAt (e : Env) (i : Int) : Option Byte :=
+  if i ≥ 0 then e.packet[i.toNat]?
+  else if i + e.headroom.size ≥ 0 then e.headroom[(i + e.headroom.size).toNat]?
+  else none
+
 /-- Read in network order, allowing header-relative loads to straddle offset zero. -/
 def readBE (e : Env) (i : Int) (acc : Word) : Nat → Option Word
   | 0 => some acc
   | n + 1 => do
-    let b ← if i ≥ 0 then e.packet[i.toNat]?
-      else if i + e.headroom.size ≥ 0 then e.headroom[(i + e.headroom.size).toNat]?
-      else none
+    let b ← byteAt e i
     readBE e (i + 1) ((acc <<< 8) ||| b.setWidth 32) n
 
 def packetLoad (e : Env) (size : SmallSize) (k : Word) : Except Halt Word :=
@@ -252,5 +255,10 @@ def run (p : Program) (e : Env) : Nat → State → Outcome
 /-- The extra fetch allows an unchecked program to diagnose falling off the end. -/
 def eval (p : Program) (e : Env) : Outcome :=
   run p e (p.size + 1) {}
+
+/-- Finite defined execution. The count includes the final halt, which may be a drop. -/
+inductive Executes (p : Program) (e : Env) : State → Nat → Halt → Prop where
+  | stop {s h} : step p e s = .halt h → Executes p e s 1 h
+  | more {s t n h} : step p e s = .next t → Executes p e t n h → Executes p e s (n + 1) h
 
 end Silmaril.Machine.BPF.Classic
