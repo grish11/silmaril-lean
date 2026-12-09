@@ -56,7 +56,7 @@ def run(work):
         (directory / "new").write_bytes(new)
         cases[directory] = (status, source, current, key, new, page)
 
-    # Distinct extrema force nine-byte varints. Duplicate values on other rows
+    # Both signed extrema force nine-byte varints. Duplicate values on other rows
     # ensure a payload search alone cannot identify the row.
     for page, key, size in [(512, MIN, 8), (4096, MAX, 57), (512, -1, 473),
                             (512, 0, 474), (512, MAX, 1051), (1024, -99, 3200),
@@ -72,6 +72,11 @@ def run(work):
     case("multi-overflow", "accepted", key=-81,
          rows=many + "; INSERT INTO t VALUES(-81,zeroblob(1900))",
          old=bytes(1900), new=b"\xa5" * 1900)
+    pattern = bytes(i % 251 for i in range(1803))
+    patterned = f"INSERT INTO t VALUES(7,x'{pattern.hex()}')"
+    case("pattern", "accepted", rows=patterned, old=pattern,
+         new=bytes(b ^ 0xff for b in pattern))
+    case("last-byte", rows=patterned, old=pattern[:-1] + b"x", new=bytes(len(pattern)))
     case("stale", "stale", stale=True)
     case("missing", key=-7)
     case("wrong-value", old=b"x" * 8)
@@ -91,6 +96,8 @@ def run(work):
     case("without-rowid", ddl=DDL + " WITHOUT ROWID")
     case("text", rows="INSERT INTO t VALUES(7,'abcdefgh')")
     case("late-type", rows=SMALL + "; INSERT INTO t VALUES(8,42)")
+    case("deep-tree", rows=many.replace("-80", "-2000").replace("<80", "<2000"),
+         key=0, old=bytes(32), new=b"z" * 32)
     case("wal", extra="PRAGMA journal_mode=WAL")
     case("trailing", mutate=lambda b: b.extend(bytes(512)))
     case("big-page", page=8192)
@@ -104,6 +111,16 @@ def run(work):
          mutate=corrupt_link)
     case("target-cycle", rows="INSERT INTO t VALUES(7,zeroblob(1900))",
          old=bytes(1900), new=b"\xa5" * 1900, mutate=corrupt_link)
+
+    def share_chain(data):
+        # With 1600-byte blobs both cells fit on page 2 and spill. Redirect
+        # the second cell's link to the first chain, keeping both blobs equal.
+        cells = [int.from_bytes(data[i:i+2], "big") + 512 for i in (520, 522)]
+        check(cells[0] > cells[1] > 524, "expected two packed cells")
+        data[cells[0]-4:cells[0]] = data[1020:1024]
+
+    case("shared-chain", rows="INSERT INTO t VALUES(7,zeroblob(1600)),(8,zeroblob(1600))",
+         old=bytes(1600), new=b"z" * 1600, mutate=share_chain)
 
     output = subprocess.run(["lake", "env", "lean", "-DautoImplicit=false",
                              "-DwarningAsError=true", "--run", HERE / "Check.lean", *cases],
@@ -124,12 +141,15 @@ def run(work):
             check(sql(db, "PRAGMA integrity_check", True) == "ok\n", directory.name)
         check(sql(candidate, query, True) == sql(reference, query, True), directory.name)
         actual = candidate.read_bytes()
+        # SQLite also advances page one's file change counter. The pure
+        # candidate must preserve that entire page and match all others.
+        check(actual[page:] == reference.read_bytes()[page:], directory.name)
         check(len(actual) == len(source) and actual[:page] == source[:page], directory.name)
         # Every changed byte is necessary to obtain the verified new value.
         # Any extra edit, even to slack space on a touched page, fails.
-        changes = [(a, b) for a, b in zip(source, actual) if a != b]
-        check(changes == [(0, 0xa5)] * len(new), directory.name)
-        print(directory.name, len(changes), "bytes changed")
+        changes = sum(a != b for a, b in zip(source, actual))
+        check(changes == len(new), directory.name)
+        print(directory.name, changes, "bytes changed")
     print(f"{len(cases)} cases passed")
 
 
