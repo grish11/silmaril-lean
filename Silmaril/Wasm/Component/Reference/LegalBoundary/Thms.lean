@@ -81,6 +81,11 @@ legal injections, those of `CfgLegalOwner.legal_injection_of` (`Linked2.Adequate
   REF names but no machine rule produces).
 * An interface in which a raw Core exception crosses a component boundary (an `ssig` with an
   exception answer) is a different interface, not a failure of this one.
+* The threading of items 2–3 through the session-level reference observations (finished
+  outcomes, quiet divergences and productive runs of `Linked2`, `LinkedG` and `HLinked2`) is not
+  here: it is `LegalBoundaryRuns` (`stepTwin_throw_trap`, `rest_throw_iff_trap`,
+  `sessCalls_through_trap`, `sessDiv_through_trap`, `sessRun_through_trap`, and no infinite rest
+  from either configuration).
 -/
 
 public section
@@ -214,7 +219,7 @@ store and host state. -/
 theorem calls_outcome_throw {tr : List (Label (core3P P) σ)} {c : CallId} {out : CallOutcome}
     (h : Steps prof hr dispatch (coreCfg m th (.active f (throwing a)) k segs rest) tr m')
     (hout : out.Holds hr c m') :
-    out = .trap ∧ m'.store.core = m.store.core ∧ m'.host = m.host :=
+    out = .trap ∧ m'.core = m.core ∧ m'.host = m.host :=
   Silmaril.Proofs.Wasm.Component.Reference.LegalBoundary.calls_outcome_of_status_trap
     (m := coreCfg m th (.active f (throwing a)) k segs rest) rfl (core3P_status_throw a) h hout
 
@@ -227,7 +232,7 @@ theorem sessStep_throw {h : Host (core3P P) σ} {m₀ : Config (core3P P) σ} {n
     (hev : ∀ ev, Label.host ev ∈ tr → CallHostEvent ⟨n⟩ ev)
     (hint : ∀ msg, Label.trap (.internal msg) ∉ tr) :
     SessStep prof h m₀ n g args none (resumeCfg m₀ (trapCfg m)) ∧
-      (resumeCfg m₀ (trapCfg m)).store.core = m.store.core ∧
+      (resumeCfg m₀ (trapCfg m)).core = m.core ∧
       (resumeCfg m₀ (trapCfg m)).host = m.host :=
   Silmaril.Proofs.Wasm.Component.Reference.LegalBoundary.sessStep_trap_of_status_trap
     (m := coreCfg m th (.active f (throwing a)) k segs rest) h₁ hev hint rfl

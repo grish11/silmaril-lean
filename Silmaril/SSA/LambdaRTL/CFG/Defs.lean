@@ -21,7 +21,8 @@ Semantics of SSA*, §2.1 (Fig. "Grammar for 3-address code"):
 part of the block list *after* the current block, and a label that is not found there is an
 **exit** of the graph (the same convention as a λRTL region's free labels). This makes `jump`
 structurally recursive on the block list (no fuel, no well-founded order on labels), and a
-backward jump is not a loop but an exit. Loops are a later stage (`docs/projects/ssa.md`).
+backward jump is an exit. `Silmaril.SSA.LambdaRTL.CFG.Cyclic.Defs` gives full-table lookup
+and iteration on the same syntax.
 
 **Flattening.** `flatten : Region V L F → CFG V (L ⊕ Path) F` erases the dominator tree into
 labelled blocks. Block labels are tree paths `Path = List Bool` (cf. the structural block
@@ -49,7 +50,7 @@ deriving instance DecidableEq for Op
 
 namespace CFG
 
-universe v w
+universe v w u
 
 /-- Terminators `τ ::= br k v | case o {x ⇒ τ} {y ⇒ τ'}`. -/
 inductive Term (V : Type w) (K : Type w) (F : Type v) : Type (max v w)
@@ -120,6 +121,14 @@ def Block.relabel (π : K → K') (b : Block V K F) : Block V K' F :=
 /-- Relabelling of a CFG (block labels and jump targets). -/
 def _root_.Silmaril.SSA.LambdaRTL.CFG.relabel (π : K → K') (g : CFG V K F) : CFG V K' F :=
   ⟨g.entry.relabel π, g.blocks.map fun kb => (π kb.1, kb.2.relabel π)⟩
+
+/-- Check that relabelling preserves all target-to-block comparisons.
+Each comparison covers both hits and misses in every forward suffix.
+Distinct exit-only labels may receive the same name. -/
+def _root_.Silmaril.SSA.LambdaRTL.CFG.relabelLookupCheck [DecidableEq K] [DecidableEq K']
+    (graph : CFG V K F) (rename : K → K') : Bool :=
+  graph.labels.all fun target =>
+    graph.blocks.all fun block => decide (rename target = rename block.1 → target = block.1)
 
 /-- Renaming instruction symbols in a terminator. -/
 def Term.mapOp (h : F → F') : Term V K F → Term V K F'
@@ -228,9 +237,9 @@ end Flatten
 
 /-! ### Store semantics -/
 
-section Semantics
+section Exec
 
-variable {V K : Type w} {F : Type v} {M : Type w → Type w} {α : Type w} [Monad M]
+variable {V K : Type w} {F : Type v} {M : Type w → Type u} {α : Type w} [Monad M]
   [DecidableEq V]
 
 /-- Execution of a terminator; jumps are handed to the continuation `j`. -/
@@ -249,7 +258,12 @@ def Body.exec (m : Model F M α) {R : Type w} (j : K → α → (V → α) → M
       β.exec m j (upd (upd σ x p.1) y p.2)
   | .term τ, σ => τ.exec m j σ
 
-variable [DecidableEq K]
+end Exec
+
+section Semantics
+
+variable {V K : Type w} {F : Type v} {M : Type w → Type w} {α : Type w}
+  [Monad M] [DecidableEq V] [DecidableEq K]
 
 /-- A jump `br k a` into a block list: the first block labelled `k` assigns its parameter and
 runs, resolving its own jumps in the *rest* of the list; an unknown label is an exit. -/

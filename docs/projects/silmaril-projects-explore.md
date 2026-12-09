@@ -1,8 +1,8 @@
 # Exploring a project database
 
-`sil project explore` writes one static page, `.lake/silmaril/explore.html`, that opens a silmaril
-project's database in the browser. It complements [silmaril-projects.md](silmaril-projects.md), which
-describes the database itself (`sil project sqlite`).
+`sil project explore` writes a static site, `.lake/silmaril/explore.html` and the files next to it,
+that opens a silmaril project's database in the browser. It complements
+[silmaril-projects.md](silmaril-projects.md), which describes the database itself (`sil project sqlite`).
 
 ```
 sil project sqlite [--httpvfs [--page-size 4096]]   # writes .lake/silmaril/project.sql and .lake/silmaril/project.sqlite (with its indexes)
@@ -11,7 +11,22 @@ sil project explore [--dir .] [--db .lake/silmaril/project.sqlite] [--out .lake/
 ```
 
 The page holds no data. Project databases can grow large, so the page never embeds the database
-or its SQL text; it opens a separate `.sqlite` file. The page is about 160 kB.
+or its SQL text; it opens a separate `.sqlite` file. Everything the page loads is written next to it,
+so it makes no request to another origin (the one exception is the optional Lean source view, which
+reads a declaration's file from `raw.githubusercontent.com` at the pinned commit, below):
+
+| path | what it is |
+|---|---|
+| `explore.html` (`index.html` on the published site) | the page: about 3 kB, the shell's skeleton and what `explore` knew about the database |
+| `explore-assets/app.js`, `app.css` | the app shell (`tools/silmaril-project/explore-app`, below); it uses the system's fonts and loads none |
+| `explore-assets/legacy.js` | the view runtime, bundled from the files of `explore/` |
+| `explore-assets/vendor/…` | the pinned sql.js, sql.js-httpvfs, cytoscape, dagre and cytoscape-dagre ([vendor/README.md](../../tools/silmaril-project/src/project/explore/vendor/README.md)) |
+| `data/` | the published collections of the default database ([DATA_CONTRACT.md](../../tools/silmaril-project/src/project/explore/DATA_CONTRACT.md): the manifest of views with their counts, and first-viewport collections) |
+| `explore-data/` | the exact first-rendering results and the full problem index for the default database (below), and the source links' module map |
+| `explore-sw.js`, `explore-mermaid.js` | the range cache and the Mermaid bundle |
+
+`explore-assets/` and `explore-data/` belong to `sil project explore`, which replaces them on every
+run; like `_docs/`, a directory of either name that it did not make is refused and left alone.
 
 ## How the page finds the database
 
@@ -32,6 +47,105 @@ The header shows how many bytes have been read so far and a compact source butto
 dialog with the source, how it is read, the schema version and the transfer counts, and with a file
 picker and a URL field to open another database.
 
+## The shell, its data and its speed
+
+The page is an app shell (Preact, `@preact/signals`, TypeScript, Tailwind CSS, built by Vite) around
+the view runtime. The shell owns the chrome and the routing: a grouped sidebar (a drawer on narrow
+screens), breadcrumbs, the command palette (⌘K, Ctrl+K or `/`: every view, every problem, the
+registries, the tables, the docs and a few actions), the theme menu, and `#main`, where each route
+renders. Summary, Browse, Problems, the status codes and the SQL console are the shell's
+own views; every other view is the runtime's (`views/*.js`, registered as before) and renders into
+the same place, so a view another task registers needs nothing from the shell.
+
+**Its look** is the Hiloop workspace design that otto and the staff console (admin.hiloop) share
+(hiloopai/hiloop `libs/ts/ui/src/workspace-theme.css`, `apps/admin/src/styles.css` and
+`apps/admin/src/ui.tsx`): the same warm neutral tokens (canvas, surface, popover, sunken, hover,
+selected, line, ink; link, good, warning and critical with their soft tints), each one value with its
+light and dark pair by `light-dark()`, the system sans and mono fonts, and the console's grammar:
+a page title over its description, sections whose headings sit over a fine rule with their tables on
+the page itself (quiet small column headings, compact rows), figures with their labels above them,
+thin meters, soft rounded status badges, flat tinted notices, monochrome primary buttons, and
+popovers (the palette, menus, dialogs) one step above the page. The sidebar carries autoresearch's
+mark beside the project's name, and the page's icon is autoresearch's favicon (inline, so no
+request). The theme is the viewer's `prefers-color-scheme` unless the theme menu picks Light or Dark
+(kept in `localStorage`); a script in the page's head applies it before the first paint, so a chosen
+theme never flashes the other, and the browser's `theme-color` follows it. The runtime's own view
+styles (`views/*.js`) are redrawn in the same tokens, so every view reads the same in both themes.
+
+**Names in tables.** A problem's or a namespace's name in the Summary and Browse tables wraps
+between its segments, after a `.`, `/`, `_` or `:` (`ui/ident.tsx` puts a soft break there), and
+never inside one unless a single segment is wider than its column; its text, its copy and its
+accessible name stay the whole name. A title column keeps a floor of 8rem (and about two fifths of
+the Summary's table), so a narrow screen wraps the name over more lines rather than squeezing the
+title to a few letters a line, and neither table scrolls sideways.
+
+**Precomputed data.** `sil project explore` has the whole database in front of it, so it answers
+what the first views would otherwise read over HTTP (`explore_data.rs`):
+
+- `bootstrap.json`: the database's identity (size, SHA-256, its 100-byte SQLite header), its tables
+  and views with their columns and row counts, its indexes, the project and meta rows, and the name
+  lists of the small registries;
+- `problems.json`: every problem, columnar, with exactly what the status semantics read and the
+  title, module and detachment the lists show (16,488 problems: 30 kB gzipped);
+- `q/<view>.json`: the results of the statements each view runs on its first rendering, listed in
+  `explore/hot-queries.json`. `tests/explore/record-hot-queries.mjs SITE_DIR` records that list from
+  the page; it holds statements only, which `explore` runs on the database it writes the page for
+  (statements for tables a database lacks are skipped), and each result is what SQLite returns for
+  that statement on those bytes.
+
+The navigation lists the views the collection manifest (`data/bootstrap.json`, DATA_CONTRACT.md)
+says have records, with their counts, so a project without Wasm, ELF or WAST files shows none of
+those views; another database (a `?db=` URL, a chosen file) is read for its tables instead.
+
+The page uses `explore-data/` only for the file it describes: it reads the served file's length and
+first 100 bytes (the Range request that opens it, made in parallel with `bootstrap.json`) and
+compares them. For any other
+file (a `?db=` URL, a chosen file, a rebuilt database) every view reads SQLite as before, and
+`?data=off` turns the data off. On silmaril's own 880 MB database the first view is drawn in about
+0.3 s from a cold browser, before SQLite has opened, where the earlier page read 19 MB in 293 range
+requests first.
+
+**Queries.** Every statement goes through one layer (`explore-app/src/data/query.ts`) that keeps the
+results of the open snapshot in memory (a lazily read database never changes under the page), so a
+view, tab, filter or page seen before is answered at once; answers from `explore-data/` first; and
+queues statements for the single SQLite worker, dropping those whose route was superseded before
+their turn, so rapid navigation and typing never pile up stale work. Views keep showing their previous
+content while the next loads, and filters, searches, sorting and pages are in the URL.
+
+**Prefetching.** A link that is hovered or focused gets its data ready (precomputed results, or a
+background rendering of the views whose rendering only reads), and once the page is idle the listed
+views' precomputed results and the small files the Wasm, ELF, compiler and container views read are
+fetched.
+
+**Building the shell.** `npm ci && npm run build` in `tools/silmaril-project/explore-app` writes
+`dist/` (committed); `explore.rs` embeds it, so `cargo build` and `sil project explore` need no Node.
+`app.js` is a classic script (not a module), so a page opened from a file still loads it and offers
+the file picker. The build is deterministic: rebuilding from `package-lock.json` reproduces `dist/`
+byte for byte (`npm run verify` checks it; CI runs it and fails if `dist/` differs).
+
+**Performance and walkthrough gates.** `tests/explore/perf.mjs SITE_DIR [OUT_DIR]` serves the site
+with a round trip on every request (`pages_server.py --latency-ms 30`), loads it in a fresh
+Chromium, then times every view in the navigation (first visit and again), the interactions people
+repeat (search, status filter, sort, paging, a SQL query, the palette), drill-downs and Back/Forward.
+Each must settle within 300 ms (the cold first view within 1 s; WAST, whose report is a 9 MB file,
+within 1.5 s), with no console or page error, no failed or 4xx/5xx request and no request to another
+origin; it writes `perf.json` and `perf.md`. A measurement over budget is measured again in a second
+fresh browser, and only one that is over budget both times fails the gate (CI runners share their
+CPUs); `COLOR_SCHEME=dark` runs it in the dark theme. `tests/explore/walkthrough.mjs SITE_DIR
+[SHOTS_DIR]` opens every view at 1440, 1280, 768 and 390 px wide (two sizes in each theme; no error,
+nothing wider than the screen) and checks the palette, the theme menu, the drawer, the SQL console and
+Back/Forward. `tests/explore/theme.mjs SITE_DIR [SHOTS_DIR]` checks the design in both themes: the
+first frame is drawn in the right theme (the viewer's, or a stored choice over it) and never changes
+after; the workspace tokens are on screen (canvas, sidebar, header, selected row, ink, the mark) with
+the system fonts and no font file; the theme menu applies a choice at once, keeps it across a reload
+and returns to the viewer's preference; the problem graph is drawn in the tokens of the theme on
+screen, with no filter over its canvas, and the theme menu restyles the same graph in place; and
+every text of every view in the navigation, a problem page, the command palette, the SQL console
+and the narrow-screen drawer meets the WCAG AA contrast (4.5:1, 3:1 for large text) against what is
+behind it, in light and in dark. The three run in the Explorer workflow
+(`.github/workflows/pages.yml`) on the site it builds, before it publishes (the `experience`
+browser-test group).
+
 ## Graph, evidence and sources
 
 **The graph** does not draw every problem by default. Below each parent, leaves (problems with no
@@ -40,7 +154,19 @@ its problems in the side panel, and **Expand** draws them one by one (for that p
 problem** draws all of them. Problems that need attention (an unexplained failure, an unmet
 expectation), the focus and the root are never stacked. The count line says how many problems
 the neighbourhood has, how many are drawn and how many are in stacks. Nodes are neutral, and are
-marked red for an unexplained failure, dashed for an unmet expectation and grey for deprecated.
+marked red when they need attention (a status contrary to the expected one, or a genuine error),
+grey when deprecated and with a dashed border when detached.
+
+The graph is drawn in the workspace tokens of the theme on screen (`problemGraphStyle` in
+`views/graph.js` resolves them from the page, with its system font), so its canvas is never
+inverted for the dark theme, and a change of theme restyles the graph already drawn in place.
+A box is the surface with ink text, a group a link-tinted box with its title (cut at a word to
+fit) and the holds / fails / unknown tally of its children, and a label wraps between the segments
+of a name, as the tables' names do. The legend, a disclosure (open on wide screens, closed on
+phones), shows each mark as a swatch in the same tokens: group, stack, root, focus, detached,
+needs attention, and the proved, refutation and instance edges. When a level is too wide for
+**Fit** to be readable, the graph opens on the focus at a size its labels read at, with the focus's
+parents and children from the top of the canvas when they fit.
 
 **Evidence.** A problem's page says what its summary status rests on. These are the statuses with
 that code and how each was obtained: an answer or a solving theorem (with its axioms and tier), a
@@ -53,7 +179,7 @@ modules at that commit. **view** fetches the file from `raw.githubusercontent.co
 and shows the lines where a text search finds the declaration, escaped. The dialog says that the
 line was found by a text search. That the declaration was kernel-checked is what the database's
 tier says, not the source view. `make pages PAGES_SOURCE_REV=<commit>` passes the repository and
-that commit (the Pages workflow passes the pushed commit). The commit is never guessed from a
+that commit (the Explorer workflow passes the pushed commit). The commit is never guessed from a
 checkout, whose HEAD may be one GitHub does not have.
 Without these options the page has no source links.
 
@@ -70,16 +196,63 @@ highlighting.
 
 ## The published explorer
 
-`.github/workflows/pages.yml` publishes silmaril's own project at
-<https://hiloopai.github.io/silmaril-lean/>. It runs on every push to `main` (and by hand), and
-builds on hiloop's prove service (`make pages`). It is not a `workflow_run` of CI, because the prove
-service refuses OIDC tokens of `workflow_run` events. The worker restores main's build from the
-shared Lake pool and runs `sil project dump`, `check`,
-`sqlite --httpvfs` and `explore --db _site/project.sqlite --out _site/index.html`, and deploys
-`_site` to GitHub Pages (repository setting: Pages source "GitHub Actions"). The site holds only
-what the public repository already contains. GitHub Pages answers Range requests with the
-identity bytes, so the page reads the database lazily (see below for why it ignores `HEAD`), and
-the deploy job checks a Range request on the deployed file.
+`.github/workflows/pages.yml` ("Explorer on Hosted CAS") publishes silmaril's own project to
+Hosted CAS: <https://silmaril.autoresearch.inc/> (production) and
+<https://silmaril.staging.hiloop.ai/> (staging). GitHub Pages no longer serves it. The workflow
+runs on every push to `main` (and by hand: a dispatched run builds and tests its site without
+publishing it), and builds on hiloop's prove service (`make pages`). It is not a `workflow_run`
+of CI, because the prove service refuses OIDC tokens of `workflow_run` events. Its file name and
+path are fixed: hiloop authz (`services/authz/src/github.rs`, `release_publisher`) admits the
+Hosted CAS publish tokens only for a `push` to `main` from
+`hiloopai/silmaril-lean/.github/workflows/pages.yml@refs/heads/main`.
+
+The worker restores main's build from the shared Lake pool and runs `sil project dump`, `check`,
+`sqlite --httpvfs` and `explore --db _site/project.sqlite --out _site/index.html`, then the
+runner's exact-revision checkout runs a final `sil project explore` pass so `_site/_docs/` and
+`_site/index.html` carry the pushed commit's tracked `docs/` tree (which the prove worker's
+Lake-only checkout omits). The browser tests (below) run on that `_site`; then, for each
+environment, `silmaril-project cas pack-site` packs it as a `vc.hiloop.site.v1` record and
+`silmaril-project cas publish-site --cas-current` uploads the verified closure, moves the
+namespace's `refs/site` to the record by compare-and-swap, and reads the ref back: it must name the
+record's raw BLAKE3 CID (`silmaril-project cas ref-cid <site CID>` prints it; `--no-verify` skips
+the read-back). The site holds only what the public repository already contains.
+
+The gateway serves the current release at the site's paths and every release, immutably, under
+`/_cas/releases/<release>/`; each response names them in `x-cas-release` and
+`x-cas-release-root`. The page pins its database reads to the release it was loaded from (see
+"Versions and caching" below), and the range cache keeps no copies of immutable release URLs.
+`tests/explore/cas-smoke.sh` checks each publication: the published release is the one served;
+the page, its assets, data, docs and compiler payloads answer; the release root is `immutable`;
+and the database answers a Range request with 206, a `Content-Range` total and the SQLite header,
+both at `/project.sqlite` and under the release root.
+
+The page can be written under any name: `--out SITE/explore.html` (beside a site's own
+`index.html`) puts `explore-assets/`, `explore-data/`, `data/`, `explore-sw.js`,
+`explore-mermaid.js` and `_docs/` next to it, exactly as for `index.html`, and every URL the page
+uses is relative to it, so the same files work from a host's root, a subdirectory or a Hosted CAS
+release. `tests/explore/entry.mjs BINARY` checks both names, at the root and in a subdirectory,
+served as Hosted CAS serves a release (`pages_server.py --release-root`).
+For a host landing page, pass `--home-href ./` or another relative path or HTTPS URL to add
+a header link. The link label defaults to `Home` and can be set with `--home-label`. It is a quiet
+control at the head of the breadcrumbs, with the icon buttons' height, radius and hover in the
+muted ink, divided from them by a fine rule, and it keeps its label as the header narrows: first
+the search button drops its label (at 1280 px or less), then the compact brand drops its name and
+Help its label (below 1024 px), then the breadcrumbs and the rule give way and the link's label is
+held to 8.5rem (at 720 px or less), while the source chip shortens with an ellipsis throughout.
+`tests/explore/entry.mjs` checks the control and that the header fits with no label cut short at
+1280, 768 and 375 px.
+
+When the project directory contains `docs/`, `sil project explore` packages the tracked
+Markdown guides and content-validated local raster image assets (`.png`, `.jpg`/`.jpeg`, `.gif`,
+`.webp`) from `docs/` into `_docs/` next to
+the output page (and writes `explore-mermaid.js`, a local pinned Mermaid 11.17.2 bundle loaded
+on demand with no runtime CDN dependency) and links **Project documentation** on the Summary
+page to the inline `#/docs/…` view (with a secondary link to the file on GitHub at the
+configured source commit when the source repository is `hiloopai/silmaril-lean`). The
+`#/docs/<path>` view renders standards Markdown (headings, GitHub-compatible anchors,
+reference-style links, tables, code blocks) and strict Mermaid flowcharts inline, resolves
+relative cross-doc links and section fragments inside the explorer, and resolves repository
+source links at the pinned revision.
 
 To view a local build instead:
 
@@ -100,45 +273,67 @@ npx http-server -p 8080 .lake/silmaril   # in the project directory
 
 `http-server` supports Range requests but sends a weak ETag, and `python3 -m http.server` does
 not support Range requests, so with either the page reads the whole database (see below).
-GitHub Pages, and `tests/explore/pages_server.py`, allow lazy reads.
+Hosted CAS, and `tests/explore/pages_server.py`, allow lazy reads.
 
 ### Lazy loading (HTTP Range)
 
 The page first requests the 100-byte SQLite header with `Range: bytes=0-99` (never from the cache).
 
 - **206 Partial Content, identity bytes, `Content-Range: bytes 0-99/<length>` and a strong
-  `ETag`:** the page opens
-  the database with [sql.js-httpvfs](https://github.com/phiresky/sql.js-httpvfs). SQLite runs in
-  a web worker and reads one page at a time with HTTP Range requests, so the browser downloads
-  only the pages that the queries touch. The chunk size is the database's page size (read from
-  the header).
-- **Anything else** (200, a compressed body, no length, no ETag or only a weak one or only
-  `Last-Modified`): the page downloads the whole file in one response and opens it in plain sql.js.
-  One response is one file, so this is one snapshot whatever the server's validators. A file
-  larger than 256 MB is not read whole by default: the page says why lazy reading is not possible
-  and offers **Read it whole anyway** (and the file picker). The header says why it read the file
-  whole. `?load=full` forces this path. When the page was generated next to
-  this database, a whole download is checked against the SHA-256 written into the page
-  (`SHA-256 verified` in the header).
+  `ETag`.** SQLite runs in a worker using [sql.js-httpvfs](https://github.com/phiresky/sql.js-httpvfs).
+  Each miss requests one aligned chunk. This bounds the bytes fetched for
+  sparse requests such as the corpus landing page.
+- **Other responses.** When lazy loading is unavailable, plain sql.js opens the database
+  from a single full response. The fallback caps downloads at 256 MiB unless the reader
+  chooses **Read it whole anyway** or uses `?load=full`. When the page was generated next to the
+  database, it checks the SHA-256 of the downloaded bytes and reports the result.
 
-**The file length comes from the probe**, not from a `HEAD` request. GitHub Pages compresses
-`HEAD` and whole-file responses (`Content-Encoding: gzip`, with the compressed length), which made
-the library's own length check fail ("Length of the file not known"), while it answers Range
-requests with the identity bytes and the true length in `Content-Range`. The page passes that
-length to sql.js-httpvfs (its single-chunk mode).
+**The GET probe supplies length and identity.** The pinned VFS adapter uses the validated
+`Content-Range` length directly and skips the worker's synchronous HEAD. A static host can
+serve compressed representation metadata on HEAD, while the probe describes the raw file.
+An in-database UUID is available only after a read and cannot attest to the remaining ranges.
+A source commit identifies bytes only when all build inputs are pinned and the artifact URL
+serves immutable bytes, as a Hosted CAS release root does. At a mutable URL the strong ETag is
+checked on every read.
 
-**Versions and caching.** Every range URL carries a version tag, `?v=<strong ETag>-<length>&part=0`, taken from the probe. Pages of two versions of the database
-therefore never mix, whatever the HTTP caches hold. A service worker, `explore-sw.js`, which
-`sil project explore` writes next to the page, keeps the pages read across reloads in the browser's
-Cache Storage, keyed by path, version and range. When a new version of a file is read, it drops the
-entries of the other versions. `?cache=off` skips it. Within one visit, sql.js-httpvfs caches pages
-in memory either way. `tools/silmaril-project/tests/explore/range_cache.mjs` checks all of this in
-Chromium against `pages_server.py`, a server that compresses like GitHub Pages:
+**Versions and caching.** Tagged range requests carry the strong ETag and length.
+`explore-sw.js` caches exact ranges in Cache Storage by source URL, version and range. It
+keeps the original strong validator when it reconstructs a cached 206. When it caches a new
+version of a source, it drops previous versions. The initial 100-byte probe always goes to
+the server. `?cache=off` skips registration, so use a fresh browser context or block service
+workers to compare without an existing controller. The VFS caches blocks in memory during
+the visit. For cross-origin databases, the server must expose `Content-Range`, `ETag`, and
+`Content-Encoding` via CORS.
 
-- the first load is lazy and partial;
-- a reload transfers nothing;
-- a new version is fetched again under a new tag;
-- `?load=full` downloads the whole file and verifies its hash.
+**Demand reads.** Explorer uses one SQLite page per request unless configured.
+The published Explorer is generated with `explore --vfs-chunk 65536` for its default
+database. Direct Corpus links use single-page reads to limit bandwidth. Tab
+switches retain the chunk size chosen when the database opened. Pass a
+page-aligned byte count up to 4 MiB to override the setting in
+the browser, for example `?vfs-chunk=1048576` for 1 MiB. The loader reduces the block size for
+databases that would otherwise fit in one block, down to one SQLite page, and trims the
+last block at EOF. `?vfs-chunk=page` and invalid choices use one SQLite page.
+The worker fetches only on demand. Changing this setting leaves the physical SQLite page
+size intact.
+
+To inspect reads, open with `?vfs-profile=1`, then use the browser console:
+
+```js
+const trace = await window.explore.vfsProfile();
+console.table(trace.events.filter(event => event.type === "fetch"));
+```
+
+Each call drains the worker's trace of up to 8192 events. `dropped` reports additional
+events since the previous drain. A `read` event is a SQLite request for bytes. A `fetch`
+event records the requested block, returned range, status, acceptance, byte count and
+duration. Byte offsets are zero-based with exclusive ends. Page numbers are one-based
+and inclusive. Times are milliseconds relative to the worker's `timeOrigin`.
+`cache-storage` marks an explorer service worker hit. `http` is the HTTP path, which can
+include browser and CDN caches. The trace starts with the worker and excludes the initial
+probe. Profiling is local and off by default.
+
+`tests/explore/range_cache.mjs` exercises default partial reads without HEAD, chunk overrides,
+EOF, profiling, warm cache, and replacements in Chromium against `pages_server.py`.
 
 ### One snapshot per open database
 
@@ -200,21 +395,20 @@ queried with `sqlite3`:
 
 - edges by parent, child and kind; `summary(verdict, summary)`; `problems(detached, name)`;
   `objects(kind)` (a narrow index for counts by kind);
-- reverse lookups by problem, value, CID and format (`answers(problem)`,
+- reverse lookups by declaration, problem, value, CID and format (`problems(decl, name)`, `answers(problem)`,
   `problem_inputs(value)`, `value_sources(cid)`, `formats(base)` and so on).
 
 `write_db` checks that the built file has exactly these indexes. They make the file about 30%
 larger (9.97 MB instead of 7.52 MB on the large project measured below).
 
-`--httpvfs` only tunes the file: `PRAGMA page_size` (`--page-size`, 4096 by default) and
-`journal_mode = DELETE`, then `VACUUM`. The SQL text, the logical dump and the indexes do not
-change. sql.js-httpvfs recommends `PRAGMA page_size = 1024`. Smaller pages read fewer bytes but
-need more requests; see the measurements below.
+`--httpvfs` tunes the file using `PRAGMA page_size` (`--page-size`, 4096 by default),
+`journal_mode = DELETE`, and `VACUUM`. It also runs `ANALYZE edges` so SQLite can
+estimate how many rows match an edge kind and choose selective indexes for registry joins.
+The browser chooses its transport block size when it opens the file.
 
-sql.js-httpvfs can also split a database into fixed-size chunk files (`serverMode: "chunked"`),
-for hosts that limit file sizes or do not support Range. `sil project` does not write chunks: a server
-with Range support is enough for local and internal use, and without Range the page falls back to
-a whole download.
+sql.js-httpvfs supports fixed-size server files through `serverMode: "chunked"`.
+The explorer describes a single server file and requests byte ranges within it.
+Hosts without Range use the bounded whole-file fallback.
 
 ### Bounded queries
 
@@ -239,7 +433,8 @@ The database of a large project (3,550 problems, 6,322 edges) was built by `sil 
 served from `127.0.0.1` by a small Range-capable server. The *no indexes* row is the same file
 with every index dropped and `VACUUM`ed, for comparison. Headless Chrome loaded the summary and
 then visited the root graph, the problem list, one problem page and a second graph. These are the
-bytes of the database read (the page itself and the CDN scripts are not counted):
+database bytes read with the earlier page-sized VFS and its sequential read-ahead. The
+table excludes HTML and CDN assets.
 
 | database | mode | after the summary | after all five views |
 |---|---|---|---|
@@ -283,39 +478,53 @@ requests add latency.
   - a value's sources (CID, format, obligation and its verdict) and the problems over it;
   - a format's laws, families, derived formats and values;
   - an artifact's paths, tool facts, and the values and problems that read it.
+- **WAST:** the commands of the spec test suite slice of [wasm-wast.md](wasm-wast.md), one row
+  per command: the input, the expected outcome, the interpreter's observation, the claim (row
+  and strength), its answer in the open database, the reason a command is unsupported or
+  undetermined (with counts) and the oracle's result. It reads `wast/report.json` and
+  `wast/oracle.json` next to the page (`python3 -I tools/wasm-wast/gen.py site DIR`).
 - **SQL:** a free-form query box with example queries. Results link every cell that names a
   known problem, value, format or artifact.
 
 ## Pinned scripts
 
-The page loads these exact versions, each checked against an SRI hash. The worker and the WASM
-files are fetched with `fetch(…, {integrity})` and run from `blob:` URLs, because a web worker
-must have the page's origin.
+The page loads these exact versions from `explore-assets/vendor/`, each checked against an SRI hash
+(the hashes the page used to pin them on the CDNs; the files are byte-identical). The worker and the
+WASM files are fetched with `fetch(…, {integrity})`. The VFS worker is adapted after integrity
+verification and runs with its WASM from `blob:` URLs. Review the exact-match adapter
+against the upstream source when changing the VFS version. The SQL and graph libraries load when a
+view needs them, not with the page.
 
-| library | version | from | files |
-|---|---|---|---|
-| sql.js-httpvfs | 0.8.12 | jsdelivr | `index.js`, `sqlite.worker.js`, `sql-wasm.wasm` |
-| sql.js | 1.12.0 | cdnjs | `sql-wasm.js`, `sql-wasm.wasm` |
-| cytoscape | 3.30.2 | cdnjs | |
-| dagre | 0.8.5 | cdnjs | |
-| cytoscape-dagre | 2.5.0 | jsdelivr | |
+| library | version | files |
+|---|---|---|
+| sql.js-httpvfs | 0.8.12 | `index.js`, `sqlite.worker.js`, `sql-wasm.wasm` |
+| sql.js | 1.12.0 | `sql-wasm.js`, `sql-wasm.wasm` (and `sql-wasm.wasm.js`, the same bytes for a page opened from a file) |
+| cytoscape | 3.30.2 | `cytoscape.min.js` |
+| dagre | 0.8.5 | `dagre.min.js` |
+| cytoscape-dagre | 2.5.0 | `cytoscape-dagre.js` |
 
-cdnjs does not carry sql.js-httpvfs. Its jsdelivr files are byte-identical to the npm tarball.
-
-The template is `tools/silmaril-project/src/project/explore.html` (the shell and its styles).
-`explore.rs` fills in the title and the database URLs, and bundles the script from the files of
-`explore/` in the order of its `SCRIPTS` list into one `<script>`:
+The template is `tools/silmaril-project/src/project/explore.html`. `explore.rs` fills in the title and
+the database URLs, and bundles the view runtime (`explore-assets/legacy.js`) from the files of
+`explore/` in the order of its `SCRIPTS` list:
 
 | file | what it holds |
 |---|---|
 | `core.js` | constants, page state, small helpers |
 | `ui.js` | shared components: links, status badges, the dialog, the byte viewer and WAT highlighting |
 | `table.js` | tables and definition lists that link the names they show |
+| `vfs-transport.js` | HTTP probe, snapshot guard and service worker registration |
+| `vfs.js` | demand block policy, pinned worker adapter and opt-in trace |
 | `db.js` | opening a database (lazy, whole, local file) and the source button and dialog |
-| `router.js` | the view registry, routing and the per-route context |
+| `schema.js` | decoders for stored JSON values, with missing and malformed input represented explicitly |
+| `data.js` | bounded SQLite queries and row adapters shared by answer and formal views |
+| `axioms.js` | dependency profiles, chips and accessible details |
+| `view-registry.js` | route IDs, renderers and parent tabs |
+| `navigation.js` | the runtime's view groups (the shell draws the navigation) |
+| `router.js` | per-route query context, `renderView` (the shell routes) and the `Explorer` API |
 | `graphs.js` | dominators and dominator trees shared by graph views |
+| `docs.js` | sanitized Markdown and strict Mermaid SVG renderer for packaged project guides |
 | `views/*.js` | the views, each registering itself |
-| `main.js` | the `Explorer` API object, and the start |
+| `main.js` | the bridge to the shell (`window.ExploreLegacy`) |
 
 ### Views
 
@@ -326,7 +535,7 @@ A view is a route `#/<id>/<arg>`. A file in `explore/views/` registers its views
 Explorer.registerView({
   id: "languages",          // the route: #/languages/<arg>; [a-z][a-z0-9-]*, unique
   title: "Languages",       // shown in the navigation
-  nav: 75,                  // position in the navigation; omit for detail views
+  nav: 75,                  // include in navigation; orders views under More
   tab: "languages",         // the navigation entry to highlight (default: id)
   async render(arg, ctx) {  // HTML, or { html, init, dispose }
     const rows = await ctx.q("SELECT name FROM problems ORDER BY name LIMIT 20");
@@ -334,6 +543,29 @@ Explorer.registerView({
   },
 });
 ```
+
+The shell groups the navigation (`explore-app/src/nav.ts`: Overview, Problems & proofs, Logic &
+models, Programs & binaries, Project data) and lists a view only when the database has its tables,
+or, for the views that read files next to the page, when the collection manifest lists records.
+A registered top-level route outside the listed groups appears under More. A detail route
+highlights its `tab` and keeps its own hash. Narrow screens open the same navigation with the
+**Browse views** button.
+
+### Axiom profiles
+
+The **Lean standard** chip means the recorded dependency list is a nonempty subset of the
+project checker's standard axioms. **None** means the exporter recorded an empty dependency
+list. **Unaudited** means dependency data is missing or unreadable. **Outside profile** means
+one or more named dependencies are outside the standard set. A file with both outside
+dependencies and incomplete data shows both. The ELF **kernel ✓** chip additionally requires
+the exporter's checked status and a complete in-profile list. Focus, hover, or tap a chip to
+read the exact names and their classifications. Escape dismisses the details.
+
+The profile describes axiom dependencies. A future decision-procedure display can use a
+separate, explicit evidence field to identify the checker, its trust basis and what it checked.
+The axiom classifier continues to use the recorded names and the checker's standard list.
+
+### Route context
 
 `ctx` belongs to one rendering of one route over one database: `ctx.q`, `ctx.tq` (empty when a
 table is missing), `ctx.first` and `ctx.exec` query it, `ctx.alive()` says whether it is still
@@ -343,7 +575,7 @@ ignores it), so a slow query can never write into the current page.
 
 `Explorer.ui` holds the shared components: `esc`, `href`, `link`, `table(rows, cols, opts)`
 (opts: `hints`, `render` for computed columns, `badges`, `nowrap`, `label`, `limit`), `tableOf`,
-`dl`, `statusBadge(nameOrStatus)` and `statusInfo`, `dialog({ title, body, actions })` (a modal
+`dl`, `axiomChip(recordedDependencies)`, `statusBadge(nameOrStatus)` and `statusInfo`, `dialog({ title, body, actions })` (a modal
 `<dialog>`), `viewer(bytes, { name, total, lang, limit })` (bounded text/hex/WAT views;
 `Explorer.registerViewer` adds views), `highlightWat` and `hexDump`. Everything they show is
 escaped.
@@ -414,8 +646,8 @@ a language with `Explorer.ui.href("languages", key)`.
 
 ## Limitations
 
-- The page needs network access to the CDNs. It does not work offline unless the browser has
-  already cached the scripts.
+- The Lean source view reads the declaration's file from `raw.githubusercontent.com` at the pinned
+  commit; everything else the page loads is next to it.
 - sql.js-httpvfs opens one database per worker. When a file is opened afterwards, the old
   worker stays until the page is closed.
 - A lazily read database stays on the version it was opened at. When the file on the server is

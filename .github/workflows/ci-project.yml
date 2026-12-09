@@ -42,9 +42,24 @@ jobs:
               sys.exit("the `project` paths filter misses registry paths: " + ", ".join(missed))
           print(f"{len(paths)} registry paths covered by {len(globs)} globs")
           PY
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      # The Explorer shell (tools/silmaril-project/explore-app, Preact + Vite): type-check it,
+      # rebuild it from package-lock.json and check that the committed dist/, which explore.rs
+      # embeds, is exactly what the sources build (the build is deterministic).
+      - name: Check the Explorer app build
+        working-directory: tools/silmaril-project/explore-app
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          npm run build
+          git diff --exit-code -- dist
       # The explorer's pure modules (status semantics, Lean tokenizer): Node unit tests, no browser.
       - name: Explorer unit tests
-        run: node --test tools/silmaril-project/tests/explore/*.test.mjs
+        run: |
+          node --test tools/silmaril-project/tests/explore/*.test.mjs
+          python3 -m unittest discover -s tools/silmaril-project/tests/explore -p '*_test.py'
       - name: Install Rust
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
@@ -65,19 +80,86 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pw"
           cd "$RUNNER_TEMP/pw"
           npm install --no-save --no-audit --no-fund playwright-core@1.64.1
-          npx playwright-core install --with-deps chromium
+          # ubuntu-24.04 provides Chromium's native libraries; install the pinned browser.
+          # The browser launch and full suites still validate the actual runner environment.
+          npx playwright-core install chromium
       - name: Build the real corpus database and check browser navigation
         env:
           PLAYWRIGHT_CORE: ${{ runner.temp }}/pw/node_modules/playwright-core/index.mjs
         run: |
           mkdir -p "$RUNNER_TEMP/corpus-site"
           python3 scripts/corpus/database.py --output "$RUNNER_TEMP/corpus-site/project.sqlite"
+          build/bin/silmaril-project explore --db "$RUNNER_TEMP/corpus-site/project.sqlite" --out "$RUNNER_TEMP/corpus-site/index.html"
+          node tools/silmaril-project/tests/explore/corpus.mjs "$RUNNER_TEMP/corpus-site"
+
+      - name: Check Explorer navigation and axiom profiles on desktop and mobile
+        env:
+          PLAYWRIGHT_CORE: ${{ runner.temp }}/pw/node_modules/playwright-core/index.mjs
+        run: node tools/silmaril-project/tests/explore/profiles.mjs build/bin/silmaril-project "$RUNNER_TEMP/explorer-profiles"
+
+      # `--out SITE/index.html` and `--out SITE/explore.html` (beside a site's own landing page, at
+      # the root and in a subdirectory), served as Hosted CAS serves a release.
+      - name: Check the Explorer under any page name, as a Hosted CAS release
+        env:
+          PLAYWRIGHT_CORE: ${{ runner.temp }}/pw/node_modules/playwright-core/index.mjs
+        run: node tools/silmaril-project/tests/explore/entry.mjs build/bin/silmaril-project "$RUNNER_TEMP/explorer-entry"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: explorer-profiles
+          path: ${{ runner.temp }}/explorer-profiles
+          if-no-files-found: ignore
+
+  compiler:
+    # Both required jobs retain their ten-minute limit; the reusable workflow
+    # succeeds only when registry AND compiler succeed. No browser is skipped.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RUST_TOOLCHAIN: 1.98.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      - name: Restore the Cargo cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            tools/silmaril-project/target
+          key: cargo-release-v1-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('tools/silmaril-project/Cargo.lock', 'tools/silmaril-project/src/**') }}
+          restore-keys: cargo-release-v1-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+      - name: Build the explorer tool
+        run: make project-tool
+      - name: Install Chromium for corpus navigation checks
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw"
+          cd "$RUNNER_TEMP/pw"
+          npm install --no-save --no-audit --no-fund playwright-core@1.64.1
+          # ubuntu-24.04 provides Chromium's native libraries; install the pinned browser.
+          # The browser launch and full suites still validate the actual runner environment.
+          npx playwright-core install chromium
+      - name: Build the combined public corpus and project schema
+        run: |
+          mkdir -p "$RUNNER_TEMP/corpus-site"
           python3 - "$RUNNER_TEMP/base.sqlite" <<'PY'
           import sqlite3, sys
           c = sqlite3.connect(sys.argv[1])
           c.executescript(open('tools/silmaril-project/tests/project/no-manifest/project.sql').read())
           c.close()
           PY
-          python3 scripts/corpus/database.py --base "$RUNNER_TEMP/base.sqlite" --output "$RUNNER_TEMP/corpus-site/combined.sqlite"
+          python3 scripts/corpus/database.py --base "$RUNNER_TEMP/base.sqlite" --output "$RUNNER_TEMP/corpus-site/project.sqlite"
+      - name: Export and check actual corpus compiler bindings
+        env:
+          PLAYWRIGHT_CORE: ${{ runner.temp }}/pw/node_modules/playwright-core/index.mjs
+        run: |
+          # Actual combined public schema; no fixture proof evidence is manufactured. The page is
+          # written last: it lists the views whose files (here compiler/) are next to it.
+          python3 tools/compiler-explorer/pages.py --project "$RUNNER_TEMP/corpus-site/project.sqlite" --out "$RUNNER_TEMP/corpus-site/compiler"
           build/bin/silmaril-project explore --db "$RUNNER_TEMP/corpus-site/project.sqlite" --out "$RUNNER_TEMP/corpus-site/index.html"
-          node tools/silmaril-project/tests/explore/corpus.mjs "$RUNNER_TEMP/corpus-site"
+          node tools/silmaril-project/tests/explore/compiler.mjs "$RUNNER_TEMP/corpus-site" "$RUNNER_TEMP/compiler-shots"

@@ -50,8 +50,8 @@ try {
     `FOL: soundness of checked proof trees for ℕ and for every structure (an inclusion), consistency of consequence and of the order theory, a model (${t[0][3]}, ${t[0][4]}, ${t[0][5]}, ${t[0][6]})`);
   check(/✓ 2/.test(t[0][8]) && /\/ 5/.test(t[0][8]), `FOL: 2 accepted proofs of 5 registered (${t[0][8]})`);
   check(/silmaril\.fol\.formula/.test(t[0][1]) && /silmaril\.arithmetic\.formula/.test(t[1][1]) && /\+4/.test(t[1][1]), "default presentations; PA with its words presentation and its judgment and proof formats");
-  check(/proved \(1\)/.test(t[3][3]) && /proved \(2\)/.test(t[3][4]) && /silmaril\.hol-light\.prop/.test(t[3][1]),
-    `HOL: soundness for the standard interpretation, consistency pure and classical, the proposition presentation (${t[3][1]}, ${t[3][3]}, ${t[3][4]})`);
+  check(/proved \(2\)/.test(t[3][3]) && /proved \(3\)/.test(t[3][4]) && /silmaril\.hol-light\.prop/.test(t[3][1]) && t[3][7] === "5",
+    `HOL: soundness for the standard interpretation and for models of a user theory, consistency pure, classical and of the user theory, five problems (${t[3][1]}, ${t[3][3]}, ${t[3][4]}, ${t[3][7]})`);
   check(/proved \(4\)/.test(t[4][5]), `MLTT: four consistency (nontriviality) results, bounded extensional and intensional (${t[4][5]})`);
   check(/proved \(3\)/.test(t[4][3]) && /proved \(3\)/.test(t[4][4]) && t[4][7] === "1",
     `MLTT: soundness for finite ZFSet towers at 1, 2, 3 universe levels; ⊢ 0 : 𝟘 not derivable at each; one problem (${t[4][3]}, ${t[4][4]}, ${t[4][7]})`);
@@ -63,7 +63,9 @@ try {
   check(props.length === 16, `second order: 16 properties (${props.length})`);
   check(props.filter((r) => r[1] === "soundness").every((r) => /SoundFor/.test(r[3])) &&
     props.filter((r) => r[1] === "consistency").every((r) => /ConsistentWrt/.test(r[3])), "each statement has its role's shape");
-  check(props.every((r) => /standard axioms only/.test(r[4])), "standard axioms only");
+  const profiles = await p.locator("#fr-properties .axiom-chip").allTextContents();
+  check(profiles.length === props.length && profiles.every((label) => ["Lean standard", "None"].includes(label)),
+    "each property has a recorded Lean standard or empty axiom profile");
   check(/full/.test(await p.textContent("main")) && /henkin/.test(await p.textContent("main")), "both interpretations, full and Henkin, are listed");
   const pbs = await rows("#fr-problems");
   check(pbs.length === 2 && pbs.some((r) => /exists-set X/.test(r[1])), `the second-order problems, with their S-expressions (${pbs.length})`);
@@ -100,6 +102,12 @@ try {
   const mc = await p.textContent(".fr-claims");
   check(/bounded_zero_derived/.test(mc) && /bounded_zero_true/.test(mc) && /boundedTowers/.test(mc), "derived by the bounded rules and true in every tower");
 
+  // a HOL problem over a user signature: c, from its axiom, true in the model c ↦ true
+  await open("/formal-problem/" + encodeURIComponent("logic.formal.hol.coin.c"), "#fr-sexp");
+  check((await p.textContent("#fr-sexp")).trim() === "( const 0 )", "the user constant c as an S-expression");
+  const uc = await p.textContent(".fr-claims");
+  check(/cProp_derived/.test(uc) && /cProp_true/.test(uc) && /pointsOf/.test(uc), "derived from the theory c and true at a model of it");
+
   // a property and a presentation
   await open("/formal-property/" + encodeURIComponent("logic.formal.z2.consistency"), "main h2");
   const pp = await p.textContent("main");
@@ -129,8 +137,8 @@ try {
   check(dr.length === 7 && dr.filter((r) => /✗ rejected/.test(r[2])).length === 4 && dr.filter((r) => /✓ accepted/.test(r[2])).length === 4,
     `seven derivations: four accepted by some checker, four with a rejection (${dr.map((r) => r[2].slice(0, 30))})`);
   await open("/derivation-system/" + encodeURIComponent("logic.formal.pa.nd"), "#fr-dsys-claims");
-  const dc = await p.textContent("#fr-dsys-claims");
-  check(/LocallySound/.test(dc) && /treeDerives \S*Theory\.pa = \S*paDerives/.test(dc) && /standard axioms only/.test(dc), "the PA derivation system: local soundness and agreement with paDerives, as statements");
+  const dc = await p.innerText("#fr-dsys-claims");
+  check(/LocallySound/.test(dc) && /treeDerives \S*Theory\.pa = \S*paDerives/.test(dc) && /Lean standard|None/.test(dc), "the PA derivation system: local soundness and agreement with paDerives, as statements");
   await open("/derivation/" + encodeURIComponent("logic.formal.pa.proof.zero_add"), "#fr-tree");
   const vs = await p.textContent("#fr-verdicts");
   check(/accepted by checkTree Theory\.pa/.test(vs) && /rejected by checkTree Theory\.q at check/.test(vs), `∀x. 0 + x = x: PA accepts, Q rejects at the check (${vs.slice(0, 120)})`);

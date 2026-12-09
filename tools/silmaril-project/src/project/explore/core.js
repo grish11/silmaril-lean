@@ -1,18 +1,24 @@
 // The page holds no data. It opens a SQLite file, in this order: `?db=<url>`, the URLs written by
 // `sil project explore` (relative to the page), a file picker or drop. Over http(s) it reads the
-// file lazily with sql.js-httpvfs (HTTP Range requests, one SQLite page at a time) when the server
+// file lazily with sql.js-httpvfs (HTTP Range requests for page-aligned blocks) when the server
 // answers a Range request with 206, and otherwise downloads the whole file into sql.js.
 // `?load=full` forces the whole download.
-const SQLJS = "https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.12.0/";
+const SQLJS = "explore-assets/vendor/sql.js/";   // sql.js 1.12.0, vendored (explore/vendor/README.md)
 const SQLJS_WASM_SRI = "sha384-R/MwdqDq6/VfWyY+p8u2RAFr+3gVOgzxeJqDeDxCnpQaVqOc9tEFLu4wdQfoDpb5";
-const HTTPVFS = "https://cdn.jsdelivr.net/npm/sql.js-httpvfs@0.8.12/dist/";
+const HTTPVFS = "explore-assets/vendor/sql.js-httpvfs/";   // sql.js-httpvfs 0.8.12, vendored
 const HTTPVFS_WORKER_SRI = "sha384-BrR3wW39f7nMD+hl+U8cK/5koOrbeue14Qauqf765b5XI6FVLJ4X9MXtcJQwNLAf";
 const HTTPVFS_WASM_SRI = "sha384-CwaF51S8nw9DzEnqyuX2TtKOMgGc+3pdu8lNwsR0A95D6qEFmY6iEyTn4d4PiHGK";
 const SCHEMA = "silmaril.project-db.v0.1";
 const PARAMS = new URLSearchParams(location.search);
-const DB_URLS = JSON.parse(document.getElementById("db-urls").textContent);
+const DB_CONFIG = document.getElementById("db-urls");
+const DB_URLS = JSON.parse(DB_CONFIG.textContent);
 // The size and SHA-256 of the default database when the page was generated (or null).
 const DB_META = JSON.parse(document.getElementById("db-meta").textContent || "null");
+// Optional project metadata from silmaril.toml and packaged docs when the page was generated (or null).
+const PROJECT_META = (() => {
+  const el = document.getElementById("project-meta");
+  try { return el ? JSON.parse(el.textContent || "null") : null; } catch { return null; }
+})();
 let be = null, cy = null;   // the open database (a backend, see below) and the project graph
 let tables = new Set();     // tables and views of the open database
 let indexes = new Set();    // its indexes (`schema::INDEXES` in the checker)

@@ -1,11 +1,21 @@
-"""A static server that behaves like GitHub Pages for the explorer's database (checked against
-https://hiloopai.github.io/silmaril-lean/ on 2026-11-13):
+"""A static server for the explorer's tests, with the behaviours of the static hosts it must work
+on (a generic static host: gzip bodies without Range, strong ETags on ranges; Hosted CAS with
+`--release-root`):
 
 * a request that accepts gzip and has no Range gets a gzip body (and a HEAD the gzip length),
   with a weak ETag; this is what hid the file length from sql.js-httpvfs;
 * a Range request gets the identity bytes, `206` and `Content-Range: bytes a-b/<length>`, with a
   strong ETag `"<mtime>-<length>"`;
 * `Cache-Control: max-age=600` everywhere, and query strings are ignored.
+
+`--release-root NAME` serves the site as the Hosted CAS gateway serves a published release (as
+https://silmaril.autoresearch.inc/ does): every response at the mutable site paths carries
+`x-cas-release: NAME` and `x-cas-release-root: /_cas/releases/NAME/` with `Cache-Control: public,
+no-cache`, and the same files are served, immutable (`Cache-Control: public, max-age=31536000,
+immutable`), under `/_cas/releases/NAME/`; any other release is 404.
+
+`--latency-ms N` delays every response by N milliseconds (a network round trip, for the
+performance test; perf.mjs).
 
 `--validators` changes what names the file's version: `strong` (the above, the default), `weak`
 (a weak ETag and Last-Modified), `lastmod` (Last-Modified only, one-second resolution) or `none`,
@@ -22,6 +32,7 @@ import gzip
 import http.server
 import json
 import os
+import time
 import urllib.parse
 
 
@@ -31,6 +42,8 @@ def main():
     ap.add_argument("--port", type=int, default=8766)
     ap.add_argument("--log", required=True)
     ap.add_argument("--validators", choices=["strong", "weak", "lastmod", "none"], default="strong")
+    ap.add_argument("--latency-ms", type=float, default=0, help="delay before each HTTP response")
+    ap.add_argument("--release-root", help="serve as a Hosted CAS release with this name")
     args = ap.parse_args()
     root = os.path.realpath(args.root)
 
@@ -48,6 +61,9 @@ def main():
                     refreshed["/" + os.path.relpath(candidate, root).replace(os.sep, "/")] = resolved
         files = refreshed
     refresh_files()
+    # Static Pages serves an already encoded representation. Reuse it for HEAD
+    # and GET until the file changes; ctime also detects writes that restore mtime.
+    gzip_bodies = {}
 
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -61,8 +77,16 @@ def main():
                                     "bytes": n}) + "\n")
 
         def serve(self, head):
+            if args.latency_ms:
+                time.sleep(args.latency_ms / 1000)
             u = urllib.parse.urlsplit(self.path)
             key = urllib.parse.unquote(u.path)
+            pinned = False
+            if args.release_root and key.startswith("/_cas/releases/"):
+                prefix = "/_cas/releases/" + args.release_root + "/"
+                if not key.startswith(prefix):
+                    self.send_response(404); self.end_headers(); self.record(404, 0); return
+                key, pinned = "/" + key[len(prefix):], True
             if key.endswith("/"):
                 key += "index.html"
             p = files.get(key)
@@ -71,9 +95,9 @@ def main():
                 p = files.get(key)
             if p is None:
                 self.send_response(404); self.end_headers(); self.record(404, 0); return
-            data = open(p, "rb").read()
             st = os.stat(p)
-            tag = '"%x-%x"' % (int(st.st_mtime), len(data))
+            length = st.st_size
+            tag = '"%x-%x"' % (int(st.st_mtime), length)
             lastmod = email.utils.formatdate(int(st.st_mtime), usegmt=True)
 
             def validators(etag):
@@ -86,28 +110,47 @@ def main():
             ctype = ("text/html; charset=utf-8" if p.endswith(".html") else
                      "text/javascript" if p.endswith(".js") else
                      "text/css" if p.endswith(".css") else
-                     "application/json" if p.endswith(".json") else "application/octet-stream")
+                     "application/json" if p.endswith(".json") else
+                     "text/markdown; charset=utf-8" if p.endswith(".md") else
+                     "image/svg+xml" if p.endswith(".svg") else
+                     "image/png" if p.endswith(".png") else
+                     "application/octet-stream")
             rng = self.headers.get("Range")
             gz = "gzip" in (self.headers.get("Accept-Encoding") or "")
             if rng and rng.startswith("bytes="):
                 a, _, b = rng[6:].partition("-")
-                a = int(a); b = min(int(b) if b else len(data) - 1, len(data) - 1)
-                body = data[a:b + 1]
+                a = int(a); b = min(int(b) if b else length - 1, length - 1)
+                with open(p, "rb") as stream:
+                    stream.seek(a)
+                    body = stream.read(max(0, b - a + 1))
                 self.send_response(206)
-                self.send_header("Content-Range", "bytes %d-%d/%d" % (a, b, len(data)))
+                self.send_header("Content-Range", "bytes %d-%d/%d" % (a, b, length))
                 validators(tag)
             elif gz:
-                body = gzip.compress(data)
+                version = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+                cached = gzip_bodies.get(p)
+                if cached is None or cached[0] != version:
+                    with open(p, "rb") as stream:
+                        cached = (version, gzip.compress(stream.read()))
+                    gzip_bodies[p] = cached
+                body = cached[1]
                 self.send_response(200)
                 self.send_header("Content-Encoding", "gzip")
                 validators("W/" + tag)
             else:
-                body = data
+                with open(p, "rb") as stream:
+                    body = stream.read()
                 self.send_response(200)
                 validators(tag)
             self.send_header("Content-Type", ctype)
             self.send_header("Accept-Ranges", "bytes")
-            self.send_header("Cache-Control", "max-age=600")
+            if args.release_root:
+                self.send_header("x-cas-release", args.release_root)
+                self.send_header("x-cas-release-root", "/_cas/releases/" + args.release_root + "/")
+                self.send_header("Cache-Control", "public, max-age=31536000, immutable" if pinned
+                                 else "public, no-cache")
+            else:
+                self.send_header("Cache-Control", "max-age=600")
             self.send_header("Vary", "Accept-Encoding")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()

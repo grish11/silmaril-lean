@@ -1,108 +1,99 @@
 #!/usr/bin/env python3
-"""Choose the Lake targets that `lean / check on prove` sends to the prove client.
+"""Transport ordered Lake targets to prove and optionally run their CI checks.
 
-A pull request builds the targets `make -s scope BASE=HEAD^1` narrows from the full list
-(`make -s scope`, the list main pushes build). The prove client passes
-`CHECK_TARGETS=<targets>` as one argv element, and its `RunRequest` rejects an element of more
-than 4096 characters (silmaril-lean#752). When the narrowed list would come within HEADROOM of that
-limit, this falls back to the full list, which covers every narrowed target: a `+Module` target is
-covered by a library of the full list whose globs or roots match the module, and any other target
-must be in the full list. It never truncates or drops targets: if the full list is too long, or a
-narrowed target is not covered, it fails.
-
-Usage: ci-targets.py --scoped TARGETS --full TARGETS [--lakefile lakefile.toml]
-Prints the chosen targets on stdout and the reason on stderr.
+RunRequest caps each argument at 4096 characters (silmaril-lean#752).
+Keep target boundaries and order so the worker can reconstruct CHECK_TARGETS.
 """
 
 import argparse
 import sys
-import tomllib
-from pathlib import Path
 
 LIMIT = 4096
-HEADROOM = 256
-PREFIX = "CHECK_TARGETS="
+HDD_KERNEL_TARGET = "+Silmaril.Machine.HDD.Thms"
+PROVE_CHECK_MAKEFILE = "check: private override CHECK_BUILD_TARGETS :=\n"
+PROVE_CHECK_COMMAND = """set -e
+jobs=$1; shift
+make -f Makefile -f - check "CHECK_TARGETS=$*" "CHECK_JOBS=$jobs" <<'MAKE'
+""" + PROVE_CHECK_MAKEFILE + "MAKE\n"
+PROVE_CHECK_COMMAND += "lake env python3 tests/tools/lean-hdd/test_lean_hdd.py --kernel\n"
 
 
-class TargetError(Exception):
-    pass
+def chunks(targets, limit=LIMIT):
+    chunk = []
+    size = 0
+    for target in targets:
+        width = len(target.encode("utf-8"))
+        if width > limit:
+            raise ValueError(f"target exceeds the {limit}-byte argument limit: {target!r}")
+        if chunk and size + 1 + width > limit:
+            yield " ".join(chunk)
+            chunk = []
+            size = 0
+        size += bool(chunk) + width
+        chunk.append(target)
+    if chunk:
+        yield " ".join(chunk)
 
 
-def encoded_length(targets):
-    """Length of the argv element the prove client receives, in characters and UTF-8 bytes."""
-    element = PREFIX + " ".join(targets)
-    return max(len(element), len(element.encode("utf-8")))
+def run_prove_checks(targets, jobs):
+    if not targets:
+        raise ValueError("an empty scope must use the source-only make check")
+    parts = list(chunks(targets))
+    # The HDD kernel check runs after every nonempty scope and imports this module
+    # from generated sources. Provision it without expanding the make check scope.
+    build_targets = tuple(targets)
+    if HDD_KERNEL_TARGET not in build_targets:
+        build_targets += (HDD_KERNEL_TARGET,)
+    from hiloop_common.prove import client
 
+    submit_job = client.submit_job
 
-def fits(targets, limit=LIMIT, headroom=HEADROOM):
-    return encoded_length(targets) <= limit - headroom
+    def submit(session, submission, wait=client.WAIT_SECONDS):
+        if not isinstance(submission.request, client.RunRequest):
+            return submit_job(session, submission, wait)
 
+        # The pinned client retries the whole chain on JobLostError. Stop a retry
+        # on the transport boundary, before it can POST checks to a new session.
+        opened, prefix = session.opened, session.prefix
 
-def glob_matches(glob, module):
-    if glob.endswith(".+"):
-        return module.startswith(glob[:-1])
-    if glob.endswith(".*"):
-        return module == glob[:-2] or module.startswith(glob[:-1])
-    return module == glob
+        def require_built_session(_request):
+            if session.opened != opened or session.prefix != prefix:
+                raise client.JobLostError(prefix)
 
+        hooks = session.client.event_hooks["request"]
+        hooks.append(require_built_session)
+        try:
+            return submit_job(session, submission, wait)
+        finally:
+            hooks.remove(require_built_session)
 
-def library_modules(lakefile):
-    """Map each `lean_lib` name to its module patterns (globs, else roots, else its name)."""
-    with open(lakefile, "rb") as f:
-        data = tomllib.load(f)
-    libs = {}
-    for lib in data.get("lean_lib", []):
-        roots = lib.get("roots") or [lib["name"]]
-        libs[lib["name"]] = list(lib.get("globs") or []) + list(roots)
-    return libs
-
-
-def uncovered(scoped, full, libs):
-    """The narrowed targets that no target of the full list covers."""
-    full_set = set(full)
-    missing = []
-    for t in scoped:
-        if t.startswith("+"):
-            module = t[1:]
-            if not any(glob_matches(g, module)
-                       for name in full if name in libs for g in libs[name]):
-                missing.append(t)
-        elif t not in full_set:
-            missing.append(t)
-    return missing
-
-
-def choose(scoped, full, libs, limit=LIMIT, headroom=HEADROOM):
-    """Return (targets, reason)."""
-    if fits(scoped, limit, headroom):
-        return scoped, f"scoped targets ({encoded_length(scoped)} characters)"
-    missing = uncovered(scoped, full, libs)
-    if missing:
-        raise TargetError("the full target list does not cover the scoped targets "
-                          + " ".join(missing) + "; not falling back")
-    if not fits(full, limit, headroom):
-        raise TargetError(f"the full target list is {encoded_length(full)} characters, over "
-                          f"{limit} - {headroom}; it needs a non-argv transport")
-    return full, (f"scoped targets are {encoded_length(scoped)} characters, over {limit} - "
-                  f"{headroom} (silmaril-lean#752); building the full list main pushes build, "
-                  f"which covers all {len(scoped)} scoped targets")
-
-
-def main(argv=None):
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--scoped", required=True)
-    ap.add_argument("--full", required=True)
-    ap.add_argument("--lakefile", default=str(Path(__file__).resolve().parent.parent / "lakefile.toml"))
-    args = ap.parse_args(argv)
+    client.submit_job = submit
     try:
-        targets, reason = choose(args.scoped.split(), args.full.split(),
-                                 library_modules(args.lakefile))
-    except TargetError as e:
-        print(f"ci-targets: {e}", file=sys.stderr)
-        return 1
-    print(f"ci-targets: {reason}", file=sys.stderr)
-    print(" ".join(targets))
-    return 0
+        client.run(
+            "bash", "-c", PROVE_CHECK_COMMAND, "check", str(jobs), *parts,
+            build=build_targets,
+            out=("build/wasm-checks.json",) if "wasm-opt" in targets else (),
+        )
+    finally:
+        client.submit_job = submit_job
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("targets", help="space-separated targets from make scope")
+    parser.add_argument("--prove-check-jobs", type=int, choices=(2, 3, 4),
+                        help="build and check these targets on prove with this many check slots")
+    args = parser.parse_args()
+    targets = args.targets.split()
+    try:
+        if args.prove_check_jobs is not None:
+            run_prove_checks(targets, args.prove_check_jobs)
+            return
+        parts = list(chunks(targets))
+    except ValueError as error:
+        parser.error(str(error))
+    for part in parts:
+        print(part)
 
 
 if __name__ == "__main__":

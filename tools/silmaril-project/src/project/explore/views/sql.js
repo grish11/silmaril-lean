@@ -19,6 +19,10 @@ const TABLE_DOCS = {
   value_sources: "The sources of each value: a CID read under a format, and the problem that it parses.",
   specs: "Specs: predicates over a model class and a format.",
   models: "Model classes.",
+  ir_families: "Named families of intermediate representations.",
+  ir_syntax_kinds: "Project-authored classifications of IR syntax.",
+  ir_subsets: "Typed program families, with their IR family and syntax kind.",
+  ir_models: "Semantic declarations over a typed IR subset, with their reading and optional institution.",
   rooms: "Rooms: sentences, a category of models and satisfaction (an institution at one signature), or a family of rooms (arity, params); the institution and signature it is a fiber of, when Lean found one.",
   institutions: "Institutions (logic-graph nodes): the Lean declaration of type Inst (or a family, arity > 0), its printed type and universe parameters, provenance, and how it relates to a logic of the pinned Hets logic graph.",
   comorphisms: "Institution comorphisms (logic translations) src → dst between registered institutions, found by Lean from the type Inst.CoHom src dst: sentences forwards, models backwards.",
@@ -82,29 +86,32 @@ const TABLE_DOCS = {
   spec_bugs: "View: the `spec_bug` findings and how their problems are deprecated.",
   unclassified_failures: "View: failing problems that are neither deprecated nor classified.",
 };
-async function schemaPage() {
+async function schemaPage(name) {
+  if (name) return schemaObject(name);
   const objs = await q("SELECT name, type FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name");
   let h = "<h2>Schema</h2>" + sqlTabs("schema") +
-    '<p class="muted">Read from this database (<code>pragma_table_info</code>, <code>pragma_index_list</code>); the notes are the page\'s.</p>';
-  // No row counts: counting would read whole tables, which a lazily read database avoids.
+    '<p class="muted">Select a table or view to see its columns and indexes.</p>';
   h += '<div class="tablebox"><table><thead><tr><th>table</th><th>kind</th><th>note</th></tr></thead><tbody>';
   for (const o of objs) {
-    h += `<tr><td><a href="#schema-${esc(o.name)}" onclick="document.getElementById('schema-${esc(o.name)}').scrollIntoView();return false">${esc(o.name)}</a></td>` +
+    h += `<tr><td><a href="#/schema/${encodeURIComponent(o.name)}">${esc(o.name)}</a></td>` +
       `<td>${esc(o.type)}</td><td>${esc(TABLE_DOCS[o.name] || "")}</td></tr>`;
   }
-  h += "</tbody></table></div>";
-  for (const o of objs) {
-    const cols = await q(`SELECT name, type, "notnull" AS nn, pk FROM pragma_table_info(?)`, [o.name]);
-    const idx = o.type === "table" ? await q(`SELECT name, "unique" AS uq, origin FROM pragma_index_list(?)`, [o.name]) : [];
-    h += `<h2 id="schema-${esc(o.name)}"><code>${esc(o.name)}</code> <span class="muted">${esc(o.type)}</span></h2>`;
-    if (TABLE_DOCS[o.name]) h += `<p>${esc(TABLE_DOCS[o.name])}</p>`;
-    h += await table(cols.map((c) => ({ column: c.name, type: c.type || "", "not null": c.nn ? "yes" : "", key: c.pk ? "primary " + c.pk : "" })),
-      ["column", "type", "not null", "key"], { hints: { column: "" } });
-    for (const i of idx) {
-      const ic = await q("SELECT name FROM pragma_index_info(?) ORDER BY seqno", [i.name]);
-      h += `<p class="muted">${i.origin === "pk" ? "primary key" : i.uq ? "unique" : "index"} <code>${esc(i.name)}</code>(${ic.map((c) => esc(c.name)).join(", ")})</p>`;
-    }
-    h += `<p><a href="#/sql/${encodeURIComponent(`SELECT * FROM ${o.name} LIMIT 50;`)}">query it</a></p>`;
+  return h + "</tbody></table></div>";
+}
+async function schemaObject(name) {
+  const [object] = await q("SELECT name, type FROM sqlite_master WHERE name = ? AND type IN ('table','view')", [name]);
+  if (!object) return `<p class="err">No table or view named ${esc(name)}.</p>`;
+  const cols = await q(`SELECT name, type, "notnull" AS nn, pk FROM pragma_table_info(?)`, [name]);
+  const indexes = object.type === "table" ? await q(`SELECT name, "unique" AS uq, origin FROM pragma_index_list(?)`, [name]) : [];
+  const quoted = '"' + name.replaceAll('"', '""') + '"';
+  let h = `<p><a href="#/schema">Schema</a></p><h2><code>${esc(name)}</code> <span class="muted">${esc(object.type)}</span></h2>` +
+    `<p><a href="#/sql/${encodeURIComponent(`SELECT * FROM ${quoted} LIMIT 50;`)}">query it</a></p>`;
+  if (Object.hasOwn(TABLE_DOCS, name)) h += `<p>${esc(TABLE_DOCS[name])}</p>`;
+  h += await table(cols.map((c) => ({ column: c.name, type: c.type || "", "not null": c.nn ? "yes" : "", key: c.pk ? "primary " + c.pk : "" })),
+    ["column", "type", "not null", "key"], { hints: { column: "" } });
+  for (const i of indexes) {
+    const columns = await q("SELECT name FROM pragma_index_info(?) ORDER BY seqno", [i.name]);
+    h += `<p class="muted">${i.origin === "pk" ? "primary key" : i.uq ? "unique" : "index"} <code>${esc(i.name)}</code>(${columns.map((c) => esc(c.name)).join(", ")})</p>`;
   }
   return h;
 }
@@ -152,46 +159,5 @@ Schema lists every table, its columns, keys and indexes.</li>
 </ul></div>`;
 }
 
-const EXAMPLES = {
-  "tables": "SELECT name, type FROM sqlite_master WHERE type IN ('table','view') ORDER BY name;",
-  "problems with their verdict": "SELECT p.name, p.kind, s.summary, s.verdict FROM problems p LEFT JOIN summary s ON s.problem = p.name ORDER BY s.verdict, p.name LIMIT 200;",
-  "statuses by SZS code": "SELECT st.status, z.verdict AS szs_verdict, count(*) AS n FROM statuses st LEFT JOIN szs z ON z.code = st.status GROUP BY 1, 2;",
-  "proved edges": "SELECT parent, child, kind, via FROM edges WHERE via IS NOT NULL LIMIT 200;",
-  "axioms used by answers": "SELECT axiom, count(*) AS answers FROM answer_axioms GROUP BY axiom ORDER BY 2 DESC;",
-  "values and their files": "SELECT v.name, s.format, s.cid, ap.path FROM value_defs v JOIN value_sources s ON s.value = v.name JOIN artifacts a ON a.cid = s.cid LEFT JOIN artifact_paths ap ON ap.artifact = a.sid LIMIT 200;",
-};
-let lastSql = EXAMPLES["tables"];
-function sqlPage(arg) {
-  if (arg) lastSql = arg;
-  const html = '<h2>SQL</h2>' + sqlTabs("sql") + '<div class="controls"><select id="ex"><option value="">examples…</option>' +
-    Object.keys(EXAMPLES).map((k) => `<option>${esc(k)}</option>`).join("") +
-    '</select><button id="run">Run (Ctrl+Enter)</button><span class="muted">results link known names. ' +
-    "Over HTTP the database is read lazily: a query reads only the pages it touches, so prefer a LIMIT and indexed columns.</span></div>" +
-    '<textarea id="sqltext" spellcheck="false"></textarea><div id="sqlout"></div>';
-  const init = async () => {
-    const ta = $("#sqltext"); ta.value = lastSql;
-    const run = async () => {
-      lastSql = ta.value;
-      $("#sqlout").innerHTML = '<p class="muted">running…</p>';
-      try {
-        const res = await dbExec(ta.value);
-        let h = "";
-        for (const r of res) h += `<p class="muted">${r.values.length} rows</p>` +
-          await table(r.values.map((row) => Object.fromEntries(r.columns.map((c, i) => [c, row[i]]))), r.columns, { all: true });
-        $("#sqlout").innerHTML = h || '<p class="muted">no result set</p>';
-      } catch (e) { $("#sqlout").innerHTML = `<p class="err">${esc(e.message || e)}</p>`; }
-      updateStats();
-    };
-    $("#run").addEventListener("click", run);
-    ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } });
-    $("#ex").addEventListener("change", (e) => { if (EXAMPLES[e.target.value]) { ta.value = EXAMPLES[e.target.value]; run(); } });
-    await run();
-  };
-  return { html, init };
-}
-
-// ---------- graph ----------
-
-registerView({ id: "sql", title: "SQL", nav: 90, render: sqlPage });
 registerView({ id: "schema", title: "Schema", tab: "sql", render: schemaPage });
 registerView({ id: "about", title: "About", tab: "sql", render: aboutPage });

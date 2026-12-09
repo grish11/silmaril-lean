@@ -52,7 +52,13 @@ children = ["silmaril.selftest.truth", "silmaril.selftest.small", "silmaril.self
   "silmaril.compiles_to.all", "silmaril.compiler_explorer.all", "silmaril.selftest.languages",
   "formats.examples",
   "formats.catalogue", "silmaril.selftest.consequence", "silmaril.selftest.wasm_acceptors",
-  "silmaril.elf.cli", "containers"]
+  "silmaril.elf.cli", "silmaril.component_tests", "containers", "calculi.per_constraints.examples",
+  "silmaril.selftest.halting", "silmaril.selftest.beeping", "silmaril.wasm_wast"]
+
+[[group]]
+name = "calculi.per_constraints.examples"
+title = "PER constraints: Boolean separation and conflict examples"
+children = ["calculi.per_constraints.separation", "calculi.per_constraints.conflict"]
 
 # The container shapes and the instances over the minimal machine (docs/projects/containers.md).
 [[group]]
@@ -66,7 +72,17 @@ children = ["silmaril.shapes.containers.vpre", "silmaril.shapes.containers.wlp",
   "containers.mini.thread_spawn_wlp_assume_no_ub", "containers.mini.tcp_then_thread_wlp_enforce",
   "containers.mini.no_ub_check_sound", "containers.mini.restrict_preserves_ub",
   "containers.monitor_correct_stdio", "containers.mini.vsys_sound_raw",
-  "containers.mini.raw_sound_vsys", "containers.mini.check_sound_vsys", "containers.noop.oci_wp"]
+  "containers.mini.raw_sound_vsys", "containers.mini.check_sound_vsys", "containers.noop.oci_wp",
+  "containers.http_once.oci_wp", "containers.http_serve.oci_wlp", "containers.examples"]
+
+# The worked examples, in the order of docs/projects/containers-examples.md and the explorer's
+# Containers tab.
+[[group]]
+name = "containers.examples"
+title = "Containers: worked examples (experimental)"
+children = ["containers.noop.oci_wp", "containers.http_serve.oci_wlp", "containers.examples.crash_wlp",
+  "containers.examples.crash_wp",
+  "containers.mini.thread_spawn_wlp", "containers.examples.http", "containers.examples.vsock"]
 
 [[group]]
 name = "silmaril.selftest.formats"
@@ -90,6 +106,8 @@ children = ["silmaril.shapes.format.parses", "silmaril.shapes.format.agree",
   "silmaril.shapes.c.compiles_to.builds", "silmaril.shapes.c.compiles_to.point",
   "silmaril.shapes.c.compiles_to.segment", "silmaril.shapes.c.compiles_to.segment_from_c",
   "silmaril.shapes.c.compiles_to.canonical_entry",
+  "silmaril.shapes.c.translates.canonical_refines",
+  "silmaril.shapes.c.translates.canonical_equivalent",
   "silmaril.shapes.compiler_explorer.c.translation", "silmaril.shapes.compiler_explorer.c.nonvacuous",
   "silmaril.shapes.compiler_explorer.c.edge", "silmaril.shapes.compiler_explorer.c.mapping",
   "silmaril.shapes.compiler_explorer.c.refines_location",
@@ -99,7 +117,18 @@ children = ["silmaril.shapes.format.parses", "silmaril.shapes.format.agree",
   "silmaril.shapes.machine.json.bisimilar", "silmaril.shapes.machine.json.simulates",
   "silmaril.shapes.machine.accepts", "silmaril.shapes.machine.nonempty",
   "silmaril.shapes.machine.json.accepts", "silmaril.shapes.wasm.fn_spec",
-  "silmaril.shapes.wasm.returns", "silmaril.shapes.graph.dominates",
+  "silmaril.shapes.wasm.returns", "silmaril.shapes.wasm.wast.returns",
+  "silmaril.shapes.wasm.wast.returns_only", "silmaril.shapes.wasm.wast.traps",
+  "silmaril.shapes.wasm.wast.traps_only", "silmaril.shapes.wasm.wast.validator_rejects",
+  "silmaril.shapes.wasm.wast.decoder_rejects", "silmaril.shapes.wasm.wast.returns_allowed_exists",
+  "silmaril.shapes.wasm.wast.returns_allowed_all", "silmaril.shapes.wasm.wast.traps_all",
+  "silmaril.shapes.wasm.wast.terminates_all", "silmaril.shapes.wasm.wast.link.returns_only",
+  "silmaril.shapes.wasm.wast.link.traps_only", "silmaril.shapes.wasm.wast.link.unlinkable",
+  "silmaril.shapes.wasm.wast.link.uninstantiable", "silmaril.shapes.wasm.wast.host.returns_only",
+  "silmaril.shapes.wasm.wast.host.returns_matching", "silmaril.shapes.wasm.wast.host.traps_only",
+  "silmaril.shapes.wasm.wast.host.unlinkable",
+  "silmaril.shapes.wasm.wast.host.uninstantiable", "silmaril.shapes.wasm.wast.host.log_is",
+  "silmaril.shapes.graph.dominates",
   "silmaril.shapes.graph.dom_tree_exact", "silmaril.shapes.graph.dom_tree_sound",
   "silmaril.shapes.graph.region_tree_valid"]
 
