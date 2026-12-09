@@ -105,24 +105,30 @@ example : evalSelectN sqlite3541Profile (lift2N twoTableQuery) (productRows2 lef
     evalSelect2 sqlite3541Profile twoTableQuery leftRows rightRows :=
   eval_lift2N sqlite3541Profile twoTableQuery leftRows rightRows
 
-/-- A pinned, standard-informed oracle record for future parser/catalog wiring. -/
+/-- A pinned, standard-informed oracle record for future parser/catalog wiring.
+`observedRows` records one CLI sequence; `answer` is the semantic observation.
+For unordered SELECTs, use `answer.rows`, not `observedRows`, in the theorem. -/
 structure PinnedOracle where
   sqliteVersion : String
   sql : String
-  expectedRows : List (List SqlValue)
+  observedRows : List (List SqlValue)
+  answer : Answer
 
 /-- SQLite 3.54.1 oracle for `singleQuery`, with `.mode quote`-style row data
 transcribed into semantic values. -/
 def pinnedOracle3541Single : PinnedOracle where
   sqliteVersion := "3.54.1"
   sql := "CREATE TABLE t(a,b,c); INSERT INTO t VALUES (1,NULL,'abc'),(2,NULL,'xyz'),(2,99,'qq'); SELECT typeof(a), ifnull(b,7), length(c) FROM t WHERE a=2;"
-  expectedRows := singleExpectedRows
+  observedRows := singleExpectedRows
+  answer := Answer.ofRows ["ty", "b0", "clen"] singleExpectedRows
 
-/-- SQLite 3.54.1 oracle for the two-table duplicate example.  No ORDER BY is
-claimed; the checked result above observes the duplicate-preserving bag. -/
+/-- SQLite 3.54.1 oracle for the two-table duplicate example. No ORDER BY is
+claimed; `observedRows` is the sequence produced by the hash-checked 3.54.1 CLI
+in this fixture, while `answer` is the duplicate-preserving bag. -/
 def pinnedOracle3541TwoTable : PinnedOracle where
   sqliteVersion := "3.54.1"
   sql := "CREATE TABLE l(id); CREATE TABLE r(id,name); INSERT INTO l VALUES (1),(2),(2); INSERT INTO r VALUES (2,'two'),(3,'three'),(2,'deux'); SELECT l.id, r.name FROM l, r WHERE l.id=r.id;"
-  expectedRows := twoTableExpectedRows
+  observedRows := [[int 2, txt "deux"], [int 2, txt "two"], [int 2, txt "deux"], [int 2, txt "two"]]
+  answer := Answer.ofRows ["id", "name"] twoTableExpectedRows
 
 end Silmaril.SQLite.Relational.SelectWhere.Examples
