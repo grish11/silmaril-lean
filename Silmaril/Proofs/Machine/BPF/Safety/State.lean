@@ -50,6 +50,7 @@ theorem packet (h : Covers a s) (v : Word) :
   rcases hr with rfl | ⟨old, kept⟩
   · exact ⟨v, rfl⟩
   have nz : r ≠ 0 := by intro e; subst r; contradiction
-  simpa only [Registers.get, Registers.returned, ite_eq_right nz, ite_eq_right (show ¬ r.toNat ≤ 5 by omega)] using h.ready r old
+  simpa only [Registers.get, Registers.returned, ite_eq_right nz,
+    ite_eq_right (show ¬ r.toNat ≤ 5 by omega)] using h.ready r old
 
 end Silmaril.Proofs.Machine.BPF.Safety

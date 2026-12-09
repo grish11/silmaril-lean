@@ -74,6 +74,13 @@ theorem runBytes_noFault (ok : checkBytes cfg.host profile features fuel bs = tr
   simp only [runBytes, dec]
   exact run_noFault (check_sound fuel p yes) d world ctx n reason t
 
+theorem checkRankedBytes_sound (ok : checkRankedBytes order profile features fuel rank bs = true) :
+    ∃ p, fromBytes order profile features bs = some p ∧
+      p.all (wellFormed profile features) ∧ toBytes order p = bs ∧ FaultFree p := by
+  obtain ⟨p, dec, yes⟩ := (Verifier.translated_accepts _ _ _).mp ok
+  obtain ⟨valid, enc⟩ := (fromBytes_iff ..).mp dec
+  exact ⟨p, dec, valid, enc, checkRanked_sound yes⟩
+
 theorem checkRankedBytes_exits (ok : checkRankedBytes cfg.host profile features fuel rank bs = true)
     (d : Driver Imm KfuncId σ) (world : World σ) (ctx : Word) :
     ∃ n w t, runBytes cfg profile features bs d n (initial world ctx) = .stop (.exit w) t := by
