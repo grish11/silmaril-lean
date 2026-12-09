@@ -228,7 +228,7 @@ def check_refusals(directory):
         "INSERT INTO t VALUES (9223372036854775808, NULL)",
         "INSERT INTO t VALUES (1, NULL) trailing", "INSERT INTO t(x, x) VALUES (1, 2)",
         "SELECT missing FROM t", "UPDATE t SET x=3 WHERE x=1", "DELETE FROM t",
-        "BEGIN", "ATTACH 'file.db' AS other", "PRAGMA journal_mode=WAL",
+        "BEGIN IMMEDIATE EXCLUSIVE", "ATTACH 'file.db' AS other", "PRAGMA journal_mode=WAL",
     ]
     lines = session(directory, "CREATE TABLE t(x INTEGER, b BLOB) STRICT;" +
                     ";".join(bad) + "; INSERT INTO t VALUES (1, NULL); SELECT * FROM t",
@@ -241,10 +241,23 @@ def check_refusals(directory):
     assert not (directory / "file.db").exists()
 
 
+def check_framing(directory):
+    lines = session(directory, "\ufeffBEGIN; CREATE TABLE t(v TEXT); ROLLBACK;"
+                    "CREATE TABLE t(v TEXT); INSERT INTO t VALUES ('\ufeff;λ'); SELECT * FROM t;",
+                    "ok ok ok ok changed rows")
+    assert lines[0]["sql"] == "BEGIN;" and lines[-1]["detail"]["rows"] == [["\ufeff;λ"]]
+    lines = session(directory, "\ufeff/* ; */ EXPLAIN QUERY PLAN CREATE TEMPORARY TRIGGER tr "
+                    "AFTER INSERT ON t BEGIN SELECT 1; DELETE FROM t WHERE rowid=1; END;", "error")
+    assert lines[0]["detail"] == "triggers are unsupported, batch stopped"
+    session(directory, "\ufeff", "")
+
+
 def check_entry(directory):
     assert b":memory:" in run(directory, "--help").stdout
     assert run(directory).returncode == 2
-    for script in (b"\xff", b"CREATE TABLE t(v TEXT);\x00"):
+    for script in (b"\xff", b"CREATE TABLE t(v TEXT);\x00",
+                   ("\ufeff\ufeffBEGIN; CREATE TABLE t(v TEXT);").encode(),
+                   ("CREATE TABLE t(v TEXT); \ufeffBEGIN;").encode()):
         result = run(directory, ":memory:", script=script)
         assert result.returncode == 1 and not result.stdout and result.stderr, result
     old = directory / "existing.sqlite"
@@ -265,5 +278,6 @@ if __name__ == "__main__":
         check_atomicity(directory)
         check_insert_priority(directory)
         check_refusals(directory)
+        check_framing(directory)
         check_entry(directory)
     print("Native in-memory catalog, typed CRUD, atomic errors and file refusals passed.")

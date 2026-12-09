@@ -30,15 +30,32 @@ INSERT INTO name [(column, …)] VALUES (literal, …) [, (literal, …) …]
 SELECT (* | column, …) FROM name [WHERE key = integer] [ORDER BY key [ASC | DESC]]
 UPDATE name SET column = literal WHERE key = integer
 DELETE FROM name WHERE key = integer
+BEGIN [DEFERRED | IMMEDIATE | EXCLUSIVE] [TRANSACTION]
+(COMMIT | END) [TRANSACTION]
+ROLLBACK [TRANSACTION] [TO [SAVEPOINT] name]
+SAVEPOINT name
+RELEASE [SAVEPOINT] name
 ```
 
 Separate statements with semicolons. The last semicolon is optional.
-The [batch reader](../../tools/sqlite-lean/SqliteSession/Input.lean) ignores
+The [batch reader](../../tools/sqlite-lean/SqliteCreate/Session/Input.lean) ignores
 empty statements and accepts `--` and `/* … */` comments. Names are ASCII
 case-insensitive. Bare names match `[A-Za-z_][A-Za-z_0-9]*`. Use double
 quotes for keywords or other names and single quotes for text. Double the
 enclosing quote to escape it. Semicolons within quotes or comments are
-literal. Input with NUL or invalid UTF-8 is rejected before execution.
+literal.
+
+The session checks the entire script before executing any frame. One UTF-8 byte-order mark (`EF BB BF`) at byte zero
+is removed, including from the SQL echoed in JSON. Inside quotes or comments
+U+FEFF is ordinary data. Any other unquoted BOM, invalid UTF-8 or NUL rejects
+the whole batch with exit 1, a diagnostic on stderr and no JSON.
+
+Outside quotes and comments the framer accepts printable ASCII and SQL
+whitespace (space, tab, newline, carriage return and form feed). It rejects
+vertical tab, unquoted parameter prefixes (`$`, `:`, `@`, `#`), a semicolon
+inside parentheses and a bare `/*` at EOF. These restrictions prevent
+ambiguous token boundaries from exposing executable fragments. The shared
+`SqliteSession.frames` returns an error or an array ending at the first trigger header or EOF.
 
 - Types are `INTEGER`, `REAL`, `TEXT` and `BLOB`. `ANY` requires `STRICT`.
   Literals are NULL, signed 64-bit decimal integers, finite decimal REALs,
@@ -56,8 +73,45 @@ literal. Input with NUL or invalid UTF-8 is rejected before execution.
   allocates 1 for an empty table or the largest rowid plus 1. Duplicate
   keys, allocation past the signed maximum, rowid changes and columns that
   shadow rowid names are refused. Scans default to ascending rowid.
-- There are no explicit transactions, savepoints, indexes, joins, expressions,
-  schema queries, file reopen, ATTACH/DETACH, WAL, locking or VFS selection.
+- Indexes, joins, expressions, schema queries, file reopen, ATTACH/DETACH,
+  WAL, locking and VFS selection are outside this profile.
+
+### Transactions and savepoints
+
+The [session stack](../../Silmaril/Machine/SQLite/Session/Savepoint/Defs.lean)
+holds snapshots of the entire catalog and row store. Reads see pending
+edits. Rollback restores dropped tables and removes newly created ones.
+The connection keeps root allocation monotone across rollbacks.
+All BEGIN modes have identical behavior on this single connection.
+Transaction labels after `TRANSACTION` are unsupported.
+
+Savepoint names also accept single quotes, backticks, brackets, empty quoted
+names and SQLite's keyword fallback in name position. The newest matching
+name shadows older ones. `ROLLBACK TO` removes descendants and keeps the
+target. `RELEASE` removes the target and its descendants, retaining their
+writes. Releasing the savepoint that opened the transaction commits it.
+Releasing the last mark inside BEGIN leaves the transaction open.
+Closing the session discards unfinished work without an extra output line.
+See [SQLite's savepoint rules](https://sqlite.org/lang_savepoint.html).
+
+```sql
+BEGIN;
+CREATE TABLE t(v INTEGER);
+INSERT INTO t VALUES (1);
+SAVEPOINT "edit;1";
+DROP TABLE t;
+ROLLBACK TO "edit;1";
+RELEASE "edit;1";
+SELECT * FROM t;
+COMMIT;
+```
+
+The last two lines of output are
+
+```json
+{"sql":"SELECT * FROM t;","kind":"rows","detail":{"columns":["v"],"rows":[[1]]}}
+{"sql":"COMMIT;","kind":"ok","detail":"transaction"}
+```
 
 ### Results and errors
 
@@ -65,19 +119,20 @@ Each statement emits one JSON line with `sql`, `kind` and `detail`.
 
 | Kind | Detail |
 | --- | --- |
-| `ok` | `"schema"` for CREATE or DROP |
+| `ok` | `"schema"` for CREATE or DROP, `"transaction"` for a transaction or savepoint control |
 | `changed` | Decimal count as a string, including `"0"` for an absent key |
 | `rows` | Ordered `columns` and `rows`. Cells are JSON null, integer, floating-point number, string or `{"blob":"00FF"}`. |
 | `error` | Diagnostic string |
 
-The [execution function](../../tools/sqlite-lean/SqliteSession/Database.lean)
+The [execution function](../../tools/sqlite-lean/SqliteCreate/Session/Database.lean)
 binds names in the writable VM's catalog and applies
 [`Session.WriteAdapter`](../../Silmaril/Machine/SQLite/Session/WriteAdapter/Defs.lean)
 operations directly to its logical store. It does not compile SQL to bytecode.
 The driver buffers the batch and uses ordered lists of rows, so this profile
 is intended for small scripts.
 Only successful statements publish a new database. Failure in any row of an
-INSERT discards the entire insert. The driver continues after errors, reports
+INSERT discards the entire insert and preserves earlier work and savepoints
+in the enclosing transaction. The driver continues after errors, reports
 a summary on stderr and exits 1. An unsupported CREATE TRIGGER stops the
 batch to avoid executing fragments of the trigger body.
 
@@ -155,10 +210,13 @@ the C VDBE, or SQLite's storage implementation.
 
 ```sh
 make check CHECK_TARGETS=sqlite_lean
+python3 -I tests/formats/sqlite-shell/check_transactions.py
 ```
 
 The [session tests](../../tests/formats/sqlite-shell/check_memory.py) exercise
-typed rows, table isolation, statement errors and file refusal. The file
+typed rows, table isolation, statement errors and file refusal. The standalone
+[transaction test](../../tests/formats/sqlite-shell/check_transactions.py)
+compares the native session's output against the pinned SQLite library. The file
 regression compares native-created and Lean-created images with the
 actual Lean shell and pinned SQLite 3.54.1. It checks typed rows, page
 metadata and `integrity_check`, including an exact-fit mixed-width leaf.
