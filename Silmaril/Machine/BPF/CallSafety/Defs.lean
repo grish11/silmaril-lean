@@ -138,7 +138,19 @@ def specialize (a : Facts) : Core → Option (List Facts)
   | .loadSigned size dst src off => a.load (small size) dst src off
   | _ => none
 
-/-- Fall back to the base analyzer, conservatively forgetting value refinements. -/
+/-- Preserve facts about untouched registers across scalar operations, jumps and
+stack accesses. Packet instructions conservatively invalidate all tags. -/
+def retains (i : Core) (r : Reg) : Bool :=
+  match i with
+  | .alu _ _ dst _ | .neg _ dst | .swap _ _ dst | .movsx _ _ dst _
+  | .load _ dst _ _ | .loadSigned _ dst _ _ => r != dst
+  | .ja .. | .ja32 .. | .jump .. | .store .. => true
+  | _ => false
+
+def Facts.inheritTags (a : Facts) (i : Core) (b : Safety.Facts) : Facts :=
+  ⟨b, a.tags.filter fun t => retains i t.1⟩
+
+/-- All remaining instruction checks belong to the base analyzer. -/
 def transfer (policy : Policy H K) (p : Program H K) : Verifier.Transfer Facts := fun a =>
   match fetch p a.base.pc with
   | some (.helper h) => a.call policy (.inl h)
@@ -146,7 +158,7 @@ def transfer (policy : Policy H K) (p : Program H K) : Verifier.Transfer Facts :
   | some (.core i) =>
     match specialize a i with
     | some bs => some bs
-    | none => (Safety.analyze a.base i).map (List.map fun b => ⟨b, []⟩)
+    | none => (Safety.analyze a.base i).map (List.map (a.inheritTags i))
   | none => none
 
 def check (policy : Policy H K) (fuel : Nat) : Verifier.Checker (Program H K) :=

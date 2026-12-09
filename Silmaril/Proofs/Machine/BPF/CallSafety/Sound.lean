@@ -6,6 +6,7 @@ import Silmaril.Machine.BPF.Safety.Thms
 import Silmaril.Proofs.Machine.BPF.CallSafety.State
 import Silmaril.Proofs.Machine.BPF.CallSafety.Core
 import Silmaril.Proofs.Machine.BPF.CallSafety.Calls
+import Silmaril.Proofs.Machine.BPF.CallSafety.Retention
 
 public section
 namespace Silmaril.Proofs.Machine.BPF.CallSafety
@@ -51,7 +52,8 @@ theorem models (hc : Contract policy env) :
         refine ⟨⟨noCall, fun e t bad => (good e t bad).elim⟩, ?_⟩
         intro t step
         obtain ⟨b, hb, covered⟩ := follow t step
-        exact ⟨⟨b, []⟩, List.mem_map.mpr ⟨b, hb, rfl⟩, covered, by simp⟩
+        exact ⟨a.inheritTags i b, List.mem_map.mpr ⟨b, hb, rfl⟩,
+          inheritTags h covered ((step_core e _).mp step).symm⟩
 
 theorem failure (safe : Verifier.Safe (system policy cfg p env))
     {n : Nat} {s : State σ} {r : RunResult σ}
