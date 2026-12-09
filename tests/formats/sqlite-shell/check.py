@@ -321,6 +321,7 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         memory_directory = Path(temp)
         check_memory.check_tables(memory_directory)
+        check_memory.check_non_strict_affinity(memory_directory)
         check_memory.check_atomicity(memory_directory)
         check_memory.check_insert_priority(memory_directory)
         check_memory.check_refusals(memory_directory)

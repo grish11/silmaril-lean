@@ -100,18 +100,29 @@ private def group {α : Type} (p : Parser α) : Parser (List α) :=
 
 private def column : Parser Column := do
   let name ← identifier
-  let kind ← match (← word).toLower with
-    | "integer" => pure Kind.integer
-    | "real" => pure Kind.real
-    | "text" => pure Kind.text
-    | "blob" => pure Kind.blob
-    | "any" => pure Kind.any
-    | _ => fail "unsupported column type"
-  let primary ← accept "primary"
-  if primary then kw "key"
-  let notNull ← accept "not"
-  if notNull then kw "null"
-  return ⟨name, kind, primary, notNull⟩
+  let first ← optional word
+  let (declared, sawPrimary, sawNot) ← match first with
+    | none => pure (none, false, false)
+    | some text =>
+      match text.toLower with
+      | "primary" => pure (none, true, false)
+      | "not" => pure (none, false, true)
+      | _ => pure (some text, false, false)
+  let primary ← if sawPrimary then
+      kw "key"
+      pure true
+    else do
+      let primary ← accept "primary"
+      if primary then kw "key"
+      pure primary
+  let notNull ← if sawNot then
+      kw "null"
+      pure true
+    else do
+      let notNull ← accept "not"
+      if notNull then kw "null"
+      pure notNull
+  return ⟨name, declared, primary, notNull⟩
 
 private def number : Parser Value := do
   let negative ← (skipChar '-' *> pure true) <|> (skipChar '+' *> pure false) <|> pure false

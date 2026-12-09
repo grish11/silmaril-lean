@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Machine.SQLite.Session.WriteAdapter.Defs
+import Silmaril.Semantics.SQLite.Relational.Affinity.Defs
 
 /-! The shell binds names to the writable VDBE's logical tables. A statement
 returns a new snapshot only on success. No file or VM instruction is involved. -/
@@ -12,13 +13,10 @@ open Silmaril.Formats.Sqlite (Value)
 open Silmaril.Machine.SQLite.VirtualMachine.Writable
 open Silmaril.Machine.SQLite.Session.WriteAdapter
 
-inductive Kind where
-  | integer | real | text | blob | any
-  deriving BEq
-
 structure Column where
   name : String
-  kind : Kind
+  /-- Parsed declared type name. `none` is SQLite's omitted-type declaration. -/
+  declared : Option String
   primary : Bool
   notNull : Bool
 
@@ -89,15 +87,66 @@ private def Table.checkKey (t : Table) (name : String) : Except String Unit := d
 private def checkNotNull (t : Table) (c : Column) (v : Value) : Except String Unit := do
   if c.notNull && v == .null then throw s!"NOT NULL constraint failed: {t.name}.{c.name}"
 
-/-- Conservative admission. Numeric strings and other affinity conversions
-are outside the shell profile. Non-STRICT BLOB has no affinity. -/
-private def admitType (t : Table) (c : Column) (v : Value) : Except String Value :=
-  match c.kind, v with
+private def Column.strictType? (c : Column) : Option Silmaril.SQLite.Relational.StrictType :=
+  Silmaril.SQLite.Relational.StrictType.ofDeclaredType c.declared
+
+private def Column.affinity (c : Column) : Silmaril.SQLite.Relational.Affinity :=
+  Silmaril.SQLite.Relational.Affinity.ofDeclaredType c.declared
+
+private def Column.isRowidAlias (c : Column) : Bool :=
+  c.declared.any (same · "integer")
+
+private def strictTypeName : Silmaril.SQLite.Relational.StrictType → String
+  | .int | .integer => "INTEGER"
+  | .real => "REAL"
+  | .text => "TEXT"
+  | .blob => "BLOB"
+  | .any => "ANY"
+
+private def toRelValue : Value → Silmaril.SQLite.Relational.SqlValue
+  | .null => .null
+  | .integer i => .integer i
+  | .real bits => .ofRealBits bits
+  | .text s => .text (.utf8 s)
+  | .blob bytes => .blob bytes.data
+
+private def fromRelValue : Silmaril.SQLite.Relational.SqlValue → Except String Value
+  | .null => .ok .null
+  | .integer i => .ok (.integer i)
+  | .real r => .ok (.real r.bits)
+  | .text t => do
+      unless t.encoding == .utf8 do throw "unsupported non-UTF-8 text affinity result"
+      let some s := String.fromUTF8? t.bytes | throw "unsupported invalid UTF-8 text affinity result"
+      return .text s
+  | .blob bytes => .ok (.blob ⟨bytes⟩)
+
+private def affinityError (c : Column) : Silmaril.SQLite.Relational.AffinityError → String
+  | .unsupported conversion => s!"unsupported affinity conversion {reprStr conversion}: {c.name}"
+  | .datatype expected _ => s!"expected {strictTypeName expected}: {c.name}"
+
+private def admitStrict (c : Column) (v : Value) : Except String Value := do
+  let some ty := c.strictType? | throw s!"unsupported STRICT column type: {c.name}"
+  match ty, v with
   | _, .null => .ok v
+  | .any, _ => .ok v
   | .real, .integer i => .ok (.real i.toInt.toFloat.toBits)
-  | .integer, .integer _ | .real, .real _ | .text, .text _ | .blob, .blob _ | .any, _ => .ok v
-  | .blob, _ => if t.strict then .error s!"expected BLOB: {c.name}" else .ok v
-  | _, _ => .error s!"unsupported type conversion: {c.name}"
+  | .int, .integer _ => .ok v
+  | .integer, .integer _ => .ok v
+  | .real, .real _ => .ok v
+  | .text, .text _ => .ok v
+  | .blob, .blob _ => .ok v
+  | _, _ => .error s!"expected {strictTypeName ty}: {c.name}"
+
+/-- Apply SQLite column affinity at the memory write boundary. The STRICT path
+keeps the existing shell profile, while ordinary tables use the shared bounded
+affinity model. Unsupported conversions are named errors rather than guesses. -/
+private def admitType (t : Table) (c : Column) (v : Value) : Except String Value := do
+  if t.strict then
+    admitStrict c v
+  else
+    let converted ← (Silmaril.SQLite.Relational.ColumnType.ordinary c.affinity).apply (toRelValue v)
+      |>.mapError (affinityError c)
+    fromRelValue converted
 
 private def applyWrite (store : Store) (edit : StateM Store (Except WriteFault Unit)) :
     Except String Store := do
@@ -116,6 +165,13 @@ private def insertRow (t : Table) (id : TableId) (indices : List Nat)
     (List.replicate t.columns.length Value.null)
   let rows ← readAll store id
   let primary := t.columns.findIdx? (·.primary)
+  let row ← match primary with
+    | some i =>
+        if t.strict then pure row else
+          match t.columns[i]?, row[i]? with
+          | some c, some v => pure (row.set i (← admitType t c v))
+          | _, _ => pure row
+    | none => pure row
   let key ← match primary.bind (row[·]?) with
     | some (.integer i) => pure i.toInt
     | some .null | none => pure rows.nextRowid
@@ -168,9 +224,10 @@ def execute (db : Database) : Statement → Except String (Database × Result)
     if columns.any (fun c => ["rowid", "_rowid_", "oid"].contains c.name.toLower) then
       throw "shadowing rowid is unsupported"
     if (columns.filter (·.primary)).length > 1 then throw "multiple primary keys"
-    if columns.any (fun c => c.primary && c.kind != .integer) then
+    if columns.any (fun c => c.primary && !c.isRowidAlias) then
       throw "only INTEGER PRIMARY KEY is supported"
-    if !strict && columns.any (·.kind == .any) then throw "ANY requires STRICT"
+    if strict && columns.any (fun c => c.strictType?.isNone) then
+      throw "unsupported STRICT column type"
     let t : Table := ⟨name, db.nextRoot, columns, strict⟩
     let next := { db with tables := t :: db.tables, nextRoot := db.nextRoot + 1 }
     let (_, id) ← next.table name
