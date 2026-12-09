@@ -1,11 +1,48 @@
 module
 
 import Silmaril.Semantics.SQLite.ReadOnly.Thms
+import Silmaril.Semantics.Relational.Query.Defs
 
 namespace Silmaril.SQLite.ReadOnly.Checks
 
 open Fixed
 open Silmaril.SQLite.Relational (SqlValue)
+
+-- Check the observation boundary using only the existing relational API.
+section
+open Silmaril.Relational (QueryRel StreamResult ResultRows)
+
+variable {F AST Inputs Full Answer : Type*}
+    (run : QueryRel F (AST × Inputs) Full) (view : Full → Option Answer)
+
+example (f : F) (ast : AST) (inputs : Inputs) (r : Answer) :
+    projectSuccess run view f (ast, inputs) r ↔
+      run.observe view f (ast, inputs) (some r) := Iff.rfl
+
+example (policy : Relation F (AST × Inputs) Answer) :
+    QueryRel.Refines (guarded (projectSuccess run view) policy) (projectSuccess run view) :=
+  fun h => guarded_subset h
+
+example {a b : QueryRel F (AST × Inputs) Answer} (h : Included a b) : a ≤ b :=
+  fun _ _ _ seen => h seen
+
+-- Example for a drained stream with labels as final metadata and no order
+-- guarantee. A failed drain may have already emitted rows.
+def bagView {Row Error : Type*} (out : StreamResult Row Error (List String)) :
+    Option (List String × ResultRows Row) :=
+  match out.status with
+  | .ok () => some (out.final, .bagOfList out.rows)
+  | .error _ => none
+
+example {Row : Type*} (a b : Row) :
+    bagView (Error := Unit) ⟨[a, b, a], .ok (), ["x", "y", "x"]⟩ =
+      some (["x", "y", "x"], .bagOfList [b, a, a]) :=
+  congrArg (fun rows => some (["x", "y", "x"], ResultRows.bag rows))
+    (Multiset.coe_eq_coe.mpr (List.Perm.swap b a [a]))
+
+example {Row : Type*} (a : Row) : bagView ⟨[a], .error (), ["x", "y", "x"]⟩ = none := rfl
+
+end
 
 -- Only the complete result of this run can be observed as a success.
 def observe (o : Outcome (List Nat) (List Nat)) : Relation Unit Unit (List Nat) :=

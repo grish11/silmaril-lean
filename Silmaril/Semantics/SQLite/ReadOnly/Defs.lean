@@ -26,6 +26,12 @@ def inter (a b : Relation F Q R) : Relation F Q R :=
 /-- A guard can remove answers. Supplying it alone never constructs one. -/
 def guarded (sql guard : Relation F Q R) : Relation F Q R := inter sql guard
 
+/-- Select completed successes from a richer observation relation. The adapter
+must return `none` for all failures and prefixes. It chooses the observation
+of a whole answer, including labels, multiplicity and any guaranteed order. -/
+def projectSuccess (run : Relation F Q K) (view : K → Option R) : Relation F Q R :=
+  fun f q r => ∃ out, run f q out ∧ view out = some r
+
 /-- Terminal observations and incomplete output are separate. -/
 inductive Outcome (R : Type w) (Prefix : Type x) where
   | done (answer : R)

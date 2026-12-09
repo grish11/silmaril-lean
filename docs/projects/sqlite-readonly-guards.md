@@ -40,6 +40,24 @@ the same snapshot, query and result.
   whole answer. It must also establish that resolution covers every call
   and effect, even when the answer alone cannot reveal an omitted effect.
 
+## Observation interface
+
+The [compatibility examples](../../Silmaril/Semantics/SQLite/ReadOnly/Checks.lean)
+use the existing [QueryRel](../../Silmaril/Semantics/Relational/Query/Defs.lean)
+directly. For `run : QueryRel F (AST × Inputs) Full`, supply
+`view : Full → Option Answer`. Then `projectSuccess run view f (ast, inputs) r`
+is exactly `run.observe view f (ast, inputs) (some r)`. This keeps the full
+outcome relation available for separate error or safety reasoning. Map parse
+failures, SQL and I/O errors, rejections, prefixes and aborts to `none`.
+A successful empty answer still maps to `some`. Guard inclusion gives both
+`QueryRel.Refines` and the pointwise order on these successful observations.
+
+Keep column labels in order, including duplicates. With no sufficient
+ordering contract, use a row multiset to preserve multiplicity and forget
+permutations. Compare lists only when the contract fixes the relevant order,
+including ties. The example uses [StreamResult and ResultRows](../../Silmaril/Semantics/Relational/Query/Result.lean)
+and requires no particular SELECT syntax or evaluator.
+
 Use `completed` only for runs whose `.done` means the entire operation
 succeeded. In SQLite, drain [sqlite3_step](https://www.sqlite.org/c3ref/step.html)
 through SQLITE_DONE. Rejection, a row prefix, cancellation and errors supply

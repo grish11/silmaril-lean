@@ -10,6 +10,11 @@ universe u v w x y
 variable {F : Type u} {Q : Type v} {R : Type w} {K : Type x} {M : Type y}
 variable {sql sql' a b : Relation F Q R}
 
+theorem projectSuccess_mono {run run' : Relation F Q K} {view : K → Option R}
+    (h : Included run run') :
+    Included (projectSuccess run view) (projectSuccess run' view) :=
+  fun _ _ _ ⟨out, seen, ok⟩ => ⟨out, h seen, ok⟩
+
 theorem guarded_subset : Included (guarded sql a) sql := fun _ _ _ h => h.1
 
 theorem guarded_mono (hs : Included sql sql') (hg : Included a b) :
