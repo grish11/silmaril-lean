@@ -1,19 +1,27 @@
 # AArch64 native differential vectors
 
-What a real arm64 CPU did with 301 single A64 instructions, each run from a chosen start
-state by the harness in `tools/aarch64-difftest/` (its README has the case and vector
-formats and the result rule). Lean replays every line against the model's `step` in
-`Silmaril.Machine.AArch64.Difftest`. The file is evidence for tests, not a proof, and
-introduces no Lean axiom.
+What a real arm64 CPU did with 301 single A64 instructions, and with the three fixture
+functions run whole, each from a chosen start state, by the harness in
+`tools/aarch64-difftest/` (its README has the case, run and vector formats and the result
+rules). Lean replays every line: the cases against the model's `step` in
+`Silmaril.Machine.AArch64.Difftest`, the runs against `step` repeated until the function
+returns or stops in `Silmaril.Machine.AArch64.Difftest.Runs`. The files are evidence for
+tests, not proofs, and introduce no Lean axiom.
 
 | File | Origin | SHA-256 |
 | --- | --- | --- |
-| `vectors.native.txt` | the harness run natively once, unedited | `04bd71d21ecb0e1fa24f2263035af924ddc1ab7d896047680af6ccfc3ca24b79` |
+| `fixtures.native.txt` | the harness run natively once with `--runs`, unedited: 34 runs of `tools/aarch64-difftest/runs.txt` | `36c29d6f140b84de7f1ce87844178673b5195a240e5d16ca7bf576592a4f53a5` |
+| `vectors.native.txt` | the harness run natively once, unedited: 301 cases of `tools/aarch64-difftest/cases.txt` | `175edf37e1b0fe134919fd2651542e487491a2b8f3dc1f2c6e4873d5f20f6eb2` |
 
 ## The run
 
+Both files come from one harness binary, run twice in the same session: once for the cases,
+once with `--runs`. The 301 case lines are byte-identical to those of the previous recording
+(harness sha256 `253ca9455412580cc4fbbb79c1e3570c86f3e308f51f8a45ea32ab5a152806e4`); only
+the header's sha256 lines of `driver.c`, `gen.py` and the harness changed.
+
 Recorded on 2026-12-08. The machine, macOS, VM and `dmesg` rows are as reported by the
-person who ran it; the kernel, page size and `MIDR_EL1` are in the file's header.
+person who ran it; the kernel, page size and `MIDR_EL1` are in the files' headers.
 
 | | |
 | --- | --- |
@@ -22,11 +30,12 @@ person who ran it; the kernel, page size and `MIDR_EL1` are in the file's header
 | Kernel | `Linux 6.8.0-117-generic #117-Ubuntu SMP PREEMPT_DYNAMIC` aarch64, 4 KiB pages; all CPUs started at EL1 (`dmesg`), so EL0 runs in the EL1&0 regime |
 | Container | `debian:trixie-slim`, `--platform linux/arm64` |
 | `MIDR_EL1` | `0x00000000610f0000`: implementer `0x61` (Apple), part number 0, the value the hypervisor gives the VM |
-| Harness | sha256 `253ca9455412580cc4fbbb79c1e3570c86f3e308f51f8a45ea32ab5a152806e4`, static, built by `run.sh build` with the pinned corpus toolchain (gcc 14.2.0, binutils 2.44, glibc 2.41) |
+| Harness | sha256 `ea7439f2858c36b51c3ae693c7570ac6e8032792dc3c93705e48525add539c08`, static, built by `run.sh build` with the pinned corpus toolchain (gcc 14.2.0, binutils 2.44, glibc 2.41) |
 
-The file's header records the toolchain, the sha256 of `cases.txt`, `driver.c`, `gen.py`
-and the harness, the kernel, the CPU, the page size, the layout and the start-up
-self-check (`ok`).
+Each file's header records the toolchain, the sha256 of the sources it was made from
+(`cases.txt`, `driver.c` and `gen.py` for the cases; `runs.txt`,
+`fixtures/pinned/words.txt`, `driver.c` and `gen.py` for the runs) and of the harness, the
+kernel, the CPU, the page size, the layout and the start-up self-check (`ok`).
 
 ## Repeating it
 
@@ -44,32 +53,74 @@ container on an Apple-silicon Mac:
 ```sh
 docker run --rm --platform linux/arm64 -v "$PWD:/w" -w /w debian:trixie-slim \
   sh native.sh ./harness > vectors.native.txt
+docker run --rm --platform linux/arm64 -v "$PWD:/w" -w /w debian:trixie-slim \
+  sh native.sh ./harness --runs > fixtures.native.txt
 ```
 
 Then, back in the repository:
 
 ```sh
-bash tools/aarch64-difftest/run.sh check-smoke vectors.native.txt   # ok 301 cases
+bash tools/aarch64-difftest/run.sh check-smoke vectors.native.txt    # ok 301 cases
+bash tools/aarch64-difftest/run.sh check-smoke fixtures.native.txt   # ok 34 runs
 ```
 
-A new file replaces this one together with `SHA256SUMS`, `rawSha256` and the expected
-verdicts in `Silmaril/Machine/AArch64/Difftest/Defs.lean`, and the header pins in its
-`Checks.lean`.
+New files replace these together with `SHA256SUMS` (two lines, as
+`sha256sum fixtures.native.txt vectors.native.txt` prints them, with the paths from the
+repository root) and the `rawSha256` pins: in
+`Silmaril/Machine/AArch64/Difftest/Defs.lean` for the cases, with the expected verdicts
+there and the header pins in its `Checks.lean`; in
+`Silmaril/Machine/AArch64/Difftest/Runs/Defs.lean` for the runs, with `explainedRuns` there.
 
 ## Checks
 
 ```sh
-bash tools/aarch64-difftest/check-vectors.sh                  # sha256, and the header's source pins
-lake build --wfail +Silmaril.Machine.AArch64.Difftest.Checks  # the replay (#guard)
+bash tools/aarch64-difftest/check-vectors.sh                       # sha256s, the headers' source pins
+lake build --wfail +Silmaril.Machine.AArch64.Difftest.Checks       # the replay of the cases
+lake build --wfail +Silmaril.Machine.AArch64.Difftest.Runs.Checks  # the replay of the runs
 ```
 
-`make check` runs both (the AArch64 line of `check-integrations-operational`). Lake does not
-rebuild a module when a file it reads with `include_str` changes: `check-vectors.sh` makes the
-`rawSha256` pin in `Defs.lean` follow the file, so a new file forces the replay to run again.
-`check-vectors.sh` fails when `cases.txt`, `driver.c` or `gen.py` no longer have the sha256
-this file's header records: the vectors then no longer describe the harness in the tree.
+`make check` runs all three (the AArch64 line of `check-integrations-operational`). Lake does
+not rebuild a module when a file it reads with `include_str` changes: `check-vectors.sh` makes
+the `rawSha256` pins follow the files, so a new file forces its replay to run again.
+`check-vectors.sh` fails when a source no longer has the sha256 a file's header records: the
+file then no longer describes the harness in the tree.
 
-## Results
+## Results of the runs
+
+The replay's guard asks for, and the native file gives:
+
+| Verdict | Runs |
+| --- | --- |
+| agree | 34 |
+| no claim (Lean stops with `unsupported`) | 0 |
+| differ | 0 |
+| harness rule broken | 0 |
+| `expect` line of `runs.txt` not held | 0 |
+
+| Fixture | Runs | Result |
+| --- | --- | --- |
+| `sat_add_u32` | 8 | returned: X0 and NZCV as `expect` says |
+| `clamp_i32` | 12 | returned: X0 and NZCV as `expect` says |
+| `strlen` | 10 | returned: X0 as `expect` says, NZCV unchanged |
+| `strlen` | 4 (`strlen-fault-*`) | SIGSEGV at the LDRB, EC `0x24`, `addr=` the byte it reads |
+
+A `returned` run agrees when Lean's run reaches the start X30 with the same X0–X30, SP, PC,
+NZCV and memory. A `fault` run agrees when Lean's run stops with `dataFault` at the same PC,
+with the same registers except those the LDRB writes (its target, and the base it writes
+back), the same memory, and `addr=` the address the LDRB reads, computed from the A64 ISA
+XML's Operation section, not by the model.
+
+What the runs do not show: they are one CPU and chosen inputs. Through `strlen` one cannot
+see whether LDRB zero-extends or sign-extends a byte: every loaded byte is only tested
+against zero (`strlen-high-bytes` has bytes from `0x80` only as "not zero"), and no loaded
+byte stays in a compared register. W1's byte is overwritten by `mov x1, x0`; W2 ends as the
+terminating 0 in a returned run, and in a fault run W2 is the faulting LDRB's target, which
+is not compared. Nor can one see whether CBZ tests W or X: the upper bits of W1 are always
+zero after LDRB, or a post-index LDRB: `strlen` has none. The single-instruction cases cover
+the first and the last (the `ldrb-*` cases load bytes from `0xc0`, and `ldrb-post`). The
+fixtures run at `0x70000000`, not at the theorems' `0x1000`.
+
+## Results of the cases
 
 | Verdict | Lines |
 | --- | --- |

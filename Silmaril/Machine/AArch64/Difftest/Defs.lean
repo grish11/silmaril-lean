@@ -93,7 +93,7 @@ def raw : String := include_str "../../../../data/aarch64/difftest/vectors.nativ
 `include_str` changes, so a new vector file must come with a new value here, which rebuilds
 this module and its checks; `tools/aarch64-difftest/check-vectors.sh` fails unless this value,
 `data/aarch64/difftest/SHA256SUMS` and the file agree. -/
-def rawSha256 : String := "04bd71d21ecb0e1fa24f2263035af924ddc1ab7d896047680af6ccfc3ca24b79"
+def rawSha256 : String := "175edf37e1b0fe134919fd2651542e487491a2b8f3dc1f2c6e4873d5f20f6eb2"
 
 /-- The case file the harness was built from. -/
 def casesRaw : String := include_str "../../../../tools/aarch64-difftest/cases.txt"

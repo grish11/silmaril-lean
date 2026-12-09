@@ -1,13 +1,14 @@
 /*
- * The AArch64 differential harness (untrusted tooling): run single A64 instructions on the CPU
- * it runs on (or on qemu-aarch64) and print one line per case: the start state and what
- * happened, as the vector file format of README.md.
+ * The AArch64 differential harness (untrusted tooling): run single A64 instructions, or whole
+ * fixture functions, on the CPU it runs on (or on qemu-aarch64) and print one line per case or
+ * run: the start state and what happened, as the vector file formats of README.md.
  *
  * Built by gen.py, which writes `cases.h` (the cases of cases.txt as a C table and the build
- * header strings) next to this file:
+ * header strings) and `runs.h` (the runs of runs.txt, with the fixture words of
+ * fixtures/pinned/words.txt) next to this file:
  *
  *   aarch64-linux-gnu-gcc -O2 -static -Wall -Wextra -Werror -o harness driver.c
- *   harness --oracle <string> --harness-sha256 <64 hex>
+ *   harness [--runs] --oracle <string> --harness-sha256 <64 hex>
  *
  * How one case runs. A forked child maps a code page at a fixed address, fills it with the
  * stop word `brk #0xd1ff` and puts the word under test at its start, maps the data pages of
@@ -20,6 +21,13 @@
  * the address of the breakpoint instruction", D2.7.3.2, p. D2-7295). A branch back to the
  * start PC runs the instruction again. The handler writes the line with write(2) and its own
  * formatting; nothing in a signal handler uses stdio.
+ *
+ * A run (`--runs`) is set up the same way, with the words of a fixture function at the start
+ * of the code page and X30 (the return address) at a stop word after them. The run has
+ * returned when it stops with SIGTRAP at the start X30; a signal at the address of one of the
+ * fixture's words is a fault of that instruction (for synchronous exceptions other than
+ * exception generating instructions, the preferred exception return address is that of the
+ * instruction that generates the exception: R_QYCWH, D1.4.1.5, p. D1-7216).
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -52,12 +60,15 @@ enum { P_NONE = 0, P_R = PROT_READ, P_RW = PROT_READ | PROT_WRITE,
 struct page_in {
   int mapped;
   int perm;
-  const char *hex; /* the first bytes of the page; the rest is zero */
+  unsigned off;    /* the offset of the first listed byte in the page (0 for a case) */
+  const char *hex; /* the listed bytes, at `off`; the rest of the page is zero */
 };
 
 struct tcase {
   const char *id;
-  uint32_t word;
+  const char *fixture;   /* a run: the fixture's name; a case: 0 */
+  const uint32_t *words; /* the words at the start of the code page; a case has one */
+  unsigned nwords;
   uint64_t pc, sp;
   unsigned nzcv;
   uint64_t x[31];
@@ -66,6 +77,7 @@ struct tcase {
 };
 
 #include "cases.h"
+#include "runs.h"
 
 /* ---- Output without stdio (also used in the signal handlers) ---------------------------- */
 
@@ -160,10 +172,11 @@ static size_t listed(const struct page_in *p) {
   return n / 2;
 }
 
-/* The initial value of byte `off` of a data page with `n` listed bytes: the listed bytes,
-   then zeros. */
+/* The initial value of byte `off` of a data page with `n` listed bytes: the listed bytes from
+   offset p->off, zeros elsewhere. */
 static unsigned init_byte(const struct page_in *p, size_t n, size_t off) {
-  if (off >= n) return 0;
+  if (off < p->off || off - p->off >= n) return 0;
+  off -= p->off;
   return (unsigned)(hexval(p->hex[2 * off]) * 16 + hexval(p->hex[2 * off + 1]));
 }
 
@@ -173,8 +186,18 @@ static const struct tcase *cur;
 
 static void put_in(const struct tcase *c) {
   put(c->id);
-  put(" in word=");
-  puthex(c->word, 8);
+  if (c->fixture) {
+    put(" in fixture=");
+    put(c->fixture);
+    put(" words=");
+    for (unsigned i = 0; i < c->nwords; i++) {
+      if (i) put(",");
+      puthex(c->words[i], 8);
+    }
+  } else {
+    put(" in word=");
+    puthex(c->words[0], 8);
+  }
   put(" pc=");
   puthex(c->pc, 16);
   put(" sp=");
@@ -197,6 +220,10 @@ static void put_in(const struct tcase *c) {
     putdec(i);
     put(":");
     put(perm_str(c->page[i].perm));
+    if (c->page[i].off) {
+      put("@");
+      puthex(c->page[i].off, 4);
+    }
     put(":");
     put(c->page[i].hex);
     any = 1;
@@ -272,6 +299,30 @@ static void on_launch(int sig, siginfo_t *si, void *ctx) {
   sigemptyset(&uc->uc_sigmask); /* no stop signal is blocked while the case runs */
 }
 
+/* The `fault` result: the signal came at the PC of the instruction that trapped or faulted. */
+static void put_fault(int sig, const siginfo_t *si, const ucontext_t *uc, int fetch_ok) {
+  uint64_t esr = 0;
+  put("fault ");
+  put(sig_name(sig));
+  put(" code=");
+  put_code(sig, si->si_code);
+  put(" addr=");
+  puthex((uint64_t)(uintptr_t)si->si_addr, 16);
+  put(" esr=");
+  if (find_esr(uc, &esr)) puthex(esr, 16);
+  else put("none");
+  put(fetch_ok ? " fetch=ok" : " fetch=bad");
+  put_state(&uc->uc_mcontext);
+  put_mem(cur);
+}
+
+static void put_unexpected(int sig, uint64_t pc) {
+  put("error unexpected-stop ");
+  put(sig_name(sig));
+  put(" pc=");
+  puthex(pc, 16);
+}
+
 /* The first SIGTRAP, SIGSEGV, SIGBUS, SIGILL or SIGALRM after the launch ends the case. */
 static void on_stop(int sig, siginfo_t *si, void *ctx) {
   ucontext_t *uc = ctx;
@@ -287,27 +338,29 @@ static void on_stop(int sig, siginfo_t *si, void *ctx) {
   put(" out ");
   int in_code = pc >= CODE_BASE && pc < CODE_BASE + PAGE_BYTES;
   int in_window = pc >= WIN_LO && pc < WIN_HI;
-  uint32_t word_at_pc = pc == CODE_BASE ? cur->word : STOP_WORD; /* the layout of the page */
+  int fetch_ok = (pc & 3) == 0 && in_code && cur->code == P_RX;
+  /* A 4-aligned PC that holds one of the words of the case or run (the layout of the page). */
+  int at_word = (pc & 3) == 0 && pc >= CODE_BASE && pc - CODE_BASE < 4ULL * cur->nwords;
+  uint32_t word_at_pc = pc == CODE_BASE ? cur->words[0] : STOP_WORD; /* for a case */
   if (!readable) {
     put("error mprotect-read");
   } else if (sig == SIGALRM) {
     put("timeout pc=");
     puthex(pc, 16);
+  } else if (cur->fixture) {
+    /* A run: a fault at a fixture word, or the return to the stop word at the start X30. */
+    if (at_word) {
+      put_fault(sig, si, uc, fetch_ok);
+    } else if (sig == SIGTRAP && pc == cur->x[30] && (pc & 3) == 0 && in_code) {
+      put("returned stop=");
+      put(sig_name(sig));
+      put_state(m);
+      put_mem(cur);
+    } else {
+      put_unexpected(sig, pc);
+    }
   } else if (pc == cur->pc) {
-    uint64_t esr = 0;
-    int fetch_ok = (pc & 3) == 0 && in_code && cur->code == P_RX;
-    put("fault ");
-    put(sig_name(sig));
-    put(" code=");
-    put_code(sig, si->si_code);
-    put(" addr=");
-    puthex(addr, 16);
-    put(" esr=");
-    if (find_esr(uc, &esr)) puthex(esr, 16);
-    else put("none");
-    put(fetch_ok ? " fetch=ok" : " fetch=bad");
-    put_state(m);
-    put_mem(cur);
+    put_fault(sig, si, uc, fetch_ok);
   } else if ((sig == SIGTRAP && (pc & 3) == 0 && in_code && word_at_pc == STOP_WORD) ||
              ((sig == SIGSEGV || sig == SIGBUS) && addr == pc && ((pc & 3) != 0 || in_window))) {
     put("retired stop=");
@@ -315,10 +368,7 @@ static void on_stop(int sig, siginfo_t *si, void *ctx) {
     put_state(m);
     put_mem(cur);
   } else {
-    put("error unexpected-stop ");
-    put(sig_name(sig));
-    put(" pc=");
-    puthex(pc, 16);
+    put_unexpected(sig, pc);
   }
   put("\n");
   flush_out();
@@ -368,21 +418,22 @@ static void child_run(const struct tcase *c) {
   }
   munmap(w, WIN_HI - WIN_LO);
 
-  /* 1. The code page: stop words, the case word at offset 0. */
+  /* 1. The code page: stop words, the words of the case or run from offset 0. */
   if (map_at(CODE_BASE, PROT_READ | PROT_WRITE)) child_error(c, "mmap-code");
   uint32_t *code = (uint32_t *)(uintptr_t)CODE_BASE;
   for (size_t i = 0; i < PAGE_BYTES / 4; i++) code[i] = STOP_WORD;
-  code[0] = c->word;
+  for (unsigned i = 0; i < c->nwords; i++) code[i] = c->words[i];
   __builtin___clear_cache((char *)code, (char *)code + PAGE_BYTES);
   if (mprotect(code, PAGE_BYTES, c->code)) child_error(c, "mprotect-code");
 
-  /* 2. The data pages: the listed bytes, then zeros. */
+  /* 2. The data pages: the listed bytes at their offset, zeros elsewhere. */
   for (int i = 0; i < NPAGES; i++) {
     if (!c->page[i].mapped) continue;
     if (map_at(DATA_BASE(i), PROT_READ | PROT_WRITE)) child_error(c, map_err[i]);
     unsigned char *p = (unsigned char *)(uintptr_t)DATA_BASE(i);
     size_t n = listed(&c->page[i]);
-    for (size_t k = 0; k < n; k++) p[k] = (unsigned char)init_byte(&c->page[i], n, k);
+    for (size_t k = 0; k < n; k++)
+      p[c->page[i].off + k] = (unsigned char)init_byte(&c->page[i], n, c->page[i].off + k);
     if (mprotect(p, PAGE_BYTES, c->page[i].perm)) child_error(c, prot_err[i]);
   }
 
@@ -482,11 +533,12 @@ static int out_kind(const char *line, const char *kind) {
   return out && strncmp(out + 5, kind, strlen(kind)) == 0;
 }
 
-static struct tcase default_case(const char *id, uint32_t word) {
+static struct tcase default_case(const char *id, const uint32_t *word) {
   struct tcase t;
   memset(&t, 0, sizeof t);
   t.id = id;
-  t.word = word;
+  t.words = word;
+  t.nwords = 1;
   t.pc = CODE_BASE;
   t.sp = DEFAULT_SP;
   t.code = P_RX;
@@ -499,7 +551,8 @@ static struct tcase default_case(const char *id, uint32_t word) {
 static int self_check(char *what, size_t n) {
   /* (1) NZCV written through the frame is what `mrs x0, nzcv` reads (C5.2.11, p. C5-999). */
   for (unsigned v = 0; v < 16; v++) {
-    struct tcase t = default_case("self-check-nzcv", 0xd53b4200u);
+    static const uint32_t mrs = 0xd53b4200u; /* mrs x0, nzcv */
+    struct tcase t = default_case("self-check-nzcv", &mrs);
     t.nzcv = v;
     char *line = run_case(&t);
     int ok = 1;
@@ -513,7 +566,8 @@ static int self_check(char *what, size_t n) {
   }
   /* (2) NOP with every default: only the PC changes, by 4. */
   {
-    struct tcase t = default_case("self-check-nop", 0xd503201fu);
+    static const uint32_t nop = 0xd503201fu;
+    struct tcase t = default_case("self-check-nop", &nop);
     char *line = run_case(&t);
     int ok = 1, pass = out_kind(line, "retired ");
     pass = pass && out_field(line, "pc", &ok) == CODE_BASE + 4;
@@ -532,7 +586,8 @@ static int self_check(char *what, size_t n) {
   }
   /* (3) A store to a read-only page faults with SEGV_ACCERR at the address of the store. */
   {
-    struct tcase t = default_case("self-check-store", 0xf9000001u); /* str x1, [x0] */
+    static const uint32_t str = 0xf9000001u; /* str x1, [x0] */
+    struct tcase t = default_case("self-check-store", &str);
     t.x[0] = DATA_BASE(0);
     t.page[0].mapped = 1;
     t.page[0].perm = P_R;
@@ -553,17 +608,24 @@ static int self_check(char *what, size_t n) {
 }
 
 static void usage(void) {
-  fprintf(stderr, "usage: harness --oracle <string> --harness-sha256 <64 hex>\n");
+  fprintf(stderr, "usage: harness [--runs] --oracle <string> --harness-sha256 <64 hex>\n");
   exit(2);
 }
 
 int main(int argc, char **argv) {
   const char *oracle = 0, *hsha = 0;
-  if (argc != 5) usage();
-  for (int i = 1; i < argc; i += 2) {
+  int runs = 0;
+  for (int i = 1; i < argc;) {
+    if (strcmp(argv[i], "--runs") == 0 && !runs) {
+      runs = 1;
+      i++;
+      continue;
+    }
+    if (i + 1 >= argc) usage();
     if (strcmp(argv[i], "--oracle") == 0 && !oracle) oracle = argv[i + 1];
     else if (strcmp(argv[i], "--harness-sha256") == 0 && !hsha) hsha = argv[i + 1];
     else usage();
+    i += 2;
   }
   if (!oracle || !hsha || !*oracle || strlen(hsha) != 64 ||
       strspn(hsha, "0123456789abcdef") != 64)
@@ -582,13 +644,23 @@ int main(int argc, char **argv) {
     fclose(f);
   }
 
-  printf("# AArch64 differential vectors. Generated by tools/aarch64-difftest; do not edit.\n");
-  printf("# format: 1\n");
+  if (runs) {
+    printf("# AArch64 fixture run vectors. Generated by tools/aarch64-difftest; do not edit.\n");
+    printf("# format: runs-1\n");
+  } else {
+    printf("# AArch64 differential vectors. Generated by tools/aarch64-difftest; do not edit.\n");
+    printf("# format: 1\n");
+  }
   printf("# compiler: %s\n", H_COMPILER);
   printf("# assembler: %s\n", H_ASSEMBLER);
   printf("# libc: %s\n", H_LIBC);
   printf("# build: %s\n", H_BUILD);
-  printf("# sha256 cases.txt: %s\n", H_SHA_CASES);
+  if (runs) {
+    printf("# sha256 runs.txt: %s\n", H_SHA_RUNS);
+    printf("# sha256 fixtures/pinned/words.txt: %s\n", H_SHA_WORDS);
+  } else {
+    printf("# sha256 cases.txt: %s\n", H_SHA_CASES);
+  }
   printf("# sha256 driver.c: %s\n", H_SHA_DRIVER);
   printf("# sha256 gen.py: %s\n", H_SHA_GEN);
   printf("# sha256 harness: %s\n", hsha);
@@ -596,7 +668,8 @@ int main(int argc, char **argv) {
   printf("# kernel: %s %s %s %s\n", u.sysname, u.release, u.version, u.machine);
   printf("# cpu: %s\n", cpu);
   printf("# page-size: %ld\n", sysconf(_SC_PAGESIZE));
-  printf("# layout: code %016llx size %llx fill %08x word-at 0", CODE_BASE, PAGE_BYTES, STOP_WORD);
+  printf("# layout: code %016llx size %llx fill %08x %s 0", CODE_BASE, PAGE_BYTES, STOP_WORD,
+         runs ? "words-at" : "word-at");
   for (int i = 0; i < NPAGES; i++)
     printf("; d%d %016llx size %llx", i, (unsigned long long)DATA_BASE(i), PAGE_BYTES);
   printf("; page bytes after the listed ones 00; window %016llx-%016llx otherwise unmapped\n",
@@ -609,9 +682,11 @@ int main(int argc, char **argv) {
     return 1;
   }
   printf("# self-check: ok (16 nzcv, nop, read-only store)\n");
-  printf("# cases: %d\n", N_CASES);
-  for (int i = 0; i < N_CASES; i++) {
-    char *line = run_case(&CASES[i]);
+  const struct tcase *table = runs ? RUNS : CASES;
+  int n = runs ? N_RUNS : N_CASES;
+  printf("# %s: %d\n", runs ? "runs" : "cases", n);
+  for (int i = 0; i < n; i++) {
+    char *line = run_case(&table[i]);
     fputs(line, stdout);
     free(line);
   }

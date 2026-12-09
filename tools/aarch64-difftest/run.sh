@@ -2,15 +2,16 @@
 # The AArch64 differential harness (untrusted tooling): build it and run it under qemu.
 #
 #   tools/aarch64-difftest/run.sh build OUTDIR       # write OUTDIR/harness and harness.sha256
-#   tools/aarch64-difftest/run.sh qemu               # build, run under qemu-aarch64, print vectors
-#   tools/aarch64-difftest/run.sh check-smoke FILE   # check a vector file against cases.txt
+#   tools/aarch64-difftest/run.sh qemu [--runs]      # build, run under qemu-aarch64, print vectors
+#   tools/aarch64-difftest/run.sh check-smoke FILE   # check a vector file (cases or runs)
 #
 # Everything runs in the corpus toolchain image (corpus/toolchain/image.sh builds it; it is
 # never pulled), with no network and the sources of this directory mounted read-only.
 # `build` runs as the caller's user and writes only OUTDIR. `qemu` builds in the container's
-# /tmp (build messages on stderr) and prints the vector file on stdout; its exit status is the
-# harness's. On an arm64 Linux machine, run a built harness with native.sh. README.md has the
-# formats.
+# /tmp (build messages on stderr) and prints the vector file on stdout (the cases, or with
+# `--runs` the fixture runs); its exit status is the harness's. `check-smoke` reads the file's
+# `# format:` line and checks it against cases.txt, or runs.txt and fixtures/pinned/words.txt.
+# On an arm64 Linux machine, run a built harness with native.sh. README.md has the formats.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 IMAGE=silmaril-corpus-toolchain:trixie-20251103
@@ -51,16 +52,21 @@ case "${1:-}" in
       python3 -I /src/gen.py build --src /src --out /out
     ;;
   qemu)
-    [ $# -eq 1 ] || usage
+    mode=()
+    if [ $# -eq 2 ] && [ "$2" = --runs ]; then
+      mode=(--runs)
+    elif [ $# -ne 1 ]; then
+      usage
+    fi
     dock "$IMAGE" bash -c '
       set -euo pipefail
       python3 -I /src/gen.py build --src /src --out /tmp/harness-out >&2
       cd /tmp/harness-out
       qv=$(qemu-aarch64 --version | head -n1)
       pv=$(dpkg-query -W -f "\${Version}" qemu-user)
-      exec qemu-aarch64 ./harness --oracle "$qv [qemu-user $pv]" \
+      exec qemu-aarch64 ./harness "$@" --oracle "$qv [qemu-user $pv]" \
         --harness-sha256 "$(cut -d" " -f1 harness.sha256)"
-    '
+    ' bash ${mode[@]+"${mode[@]}"}
     ;;
   check-smoke)
     [ $# -eq 2 ] || usage
@@ -68,7 +74,8 @@ case "${1:-}" in
     FILE=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
     mountable "$FILE"
     dock -v "$FILE:/vectors.txt:ro" "$IMAGE" \
-      python3 -I /src/gen.py check-smoke /vectors.txt --cases /src/cases.txt
+      python3 -I /src/gen.py check-smoke /vectors.txt --cases /src/cases.txt \
+        --runs /src/runs.txt --words /src/fixtures/pinned/words.txt
     ;;
   *)
     usage

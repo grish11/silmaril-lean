@@ -5,9 +5,9 @@
 # libc: [libc6-dev-arm64-cross 2.41-11cross1], linked -static
 # build: aarch64-linux-gnu-gcc -O2 -static -Wall -Wextra -Werror
 # sha256 cases.txt: 1b60591226bdfd01b92aa56b4705b71b51e136106054c7eddab05a993a3a2e70
-# sha256 driver.c: a537ee825e9cc55b9a18893c11018e97d8d5bae636c0ee3132dadfacc9222da1
-# sha256 gen.py: a389de4f3367df3a83fc3af8dda14676943f6bea11224f14f07906b2183a404f
-# sha256 harness: 253ca9455412580cc4fbbb79c1e3570c86f3e308f51f8a45ea32ab5a152806e4
+# sha256 driver.c: efd27d6971faf96f075df0183188bc3f7b7bc233cbf75baafa8dac3ba34f305e
+# sha256 gen.py: fbe4892dbb09090322a8f4f8a44e3471503ed15ce4d83efd9fab38d262813986
+# sha256 harness: ea7439f2858c36b51c3ae693c7570ac6e8032792dc3c93705e48525add539c08
 # oracle: native
 # kernel: Linux 6.8.0-117-generic #117-Ubuntu SMP PREEMPT_DYNAMIC Thu May  7 17:26:37 UTC 2026 aarch64
 # cpu: 0x00000000610f0000

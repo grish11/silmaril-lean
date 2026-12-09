@@ -4,17 +4,21 @@ Untrusted tooling for the differential check of the AArch64 model
 (`Silmaril/Machine/AArch64`): run single A64 instructions on a real arm64 CPU, or on
 `qemu-aarch64`, from a chosen start state, and record what happened as a *vector file*:
 X0–X30, SP, PC, NZCV, the changed memory bytes, and whether the instruction retired,
-faulted or hung. The native vectors in `data/aarch64/difftest/` are replayed in Lean
-against the model's `step` (`Silmaril/Machine/AArch64/Difftest`), `check-vectors.sh` checks
-their sha256 and the sources their header pins, and `make check` runs both. The library
-imports nothing from here; it reads `cases.txt` for the case ids.
+faulted or hung. The same harness also runs the three fixture functions (`sat_add_u32`,
+`clamp_i32`, `strlen`) whole, from their first word until they return or fault, and records
+those *runs* in a second file. The native vectors in `data/aarch64/difftest/` are replayed in
+Lean against the model's `step` (`Silmaril/Machine/AArch64/Difftest`), `check-vectors.sh`
+checks their sha256 and the sources their header pins, and `make check` runs both. The
+library imports nothing from here; it reads `cases.txt` for the ids, and `runs.txt` for the ids and the `expect` lines.
 
 | File | Role |
 |---|---|
 | `cases.txt` | the cases: one instruction each, with its start state |
-| `driver.c` | the static harness: runs every case in a forked child, prints the vector file |
-| `gen.py` | `build` (check and assemble the cases, compile the harness) and `check-smoke` |
-| `run.sh` | Docker wrapper: `build`, `qemu`, `check-smoke` |
+| `runs.txt` | the runs: one fixture function each, with its start state and expected result |
+| `fixtures/pinned/words.txt` | the fixture words (gcc 14.2.0, binutils 2.44), read by `gen.py` |
+| `driver.c` | the static harness: runs every case (or run) in a forked child, prints the vectors |
+| `gen.py` | `build` (check cases and runs, assemble the cases, compile) and `check-smoke` |
+| `run.sh` | Docker wrapper: `build`, `qemu [--runs]`, `check-smoke` |
 | `native.sh` | runs a built harness natively on an arm64 Linux machine |
 | `check-vectors.sh` | the native vectors' sha256, and their header's pins of these sources |
 
@@ -25,22 +29,31 @@ Everything that builds runs in the corpus toolchain image
 pulled), with no network and these sources mounted read-only:
 
 ```
-bash tools/aarch64-difftest/run.sh qemu > vectors.qemu.txt       # build, run under qemu
-bash tools/aarch64-difftest/run.sh check-smoke vectors.qemu.txt  # prints ok <n> cases
-bash tools/aarch64-difftest/run.sh build OUTDIR                  # OUTDIR/harness and .sha256
+bash tools/aarch64-difftest/run.sh qemu > vectors.qemu.txt         # build, run under qemu
+bash tools/aarch64-difftest/run.sh qemu --runs > fixtures.qemu.txt # the same, the runs
+bash tools/aarch64-difftest/run.sh check-smoke vectors.qemu.txt    # prints ok <n> cases
+bash tools/aarch64-difftest/run.sh check-smoke fixtures.qemu.txt   # prints ok <n> runs
+bash tools/aarch64-difftest/run.sh build OUTDIR                    # OUTDIR/harness and .sha256
 ```
+
+`check-smoke` tells the two kinds of file apart by their `# format:` line (`1` for cases,
+`runs-1` for runs) and checks a case file against `cases.txt`, a run file against `runs.txt`
+and the fixture listing.
 
 The harness is a static arm64 Linux binary, and the same sources give the same bytes. On an
-arm64 Linux machine (for example a VM or a container on an Apple-silicon Mac), copy `harness`
-and `native.sh` there and run
+arm64 Linux machine, copy `harness` and `native.sh` there, make both executable (a copy may
+drop the bit), and run them. On an Apple-silicon Mac, in a container of the Colima VM:
 
 ```
-sh native.sh ./harness > vectors.native.txt
+docker run --rm --platform linux/arm64 -v "$PWD:/w" -w /w debian:trixie-slim \
+  sh native.sh ./harness > vectors.native.txt
+docker run --rm --platform linux/arm64 -v "$PWD:/w" -w /w debian:trixie-slim \
+  sh native.sh ./harness --runs > fixtures.native.txt
 ```
 
-`native.sh` passes the binary's sha256 and `--oracle native`; the harness itself is
-`harness --oracle <string> --harness-sha256 <64 hex>`. The qemu run is a smoke test of the
-tool; the native run is the oracle.
+`native.sh HARNESS [--runs]` passes the binary's sha256, `--oracle native` and `--runs`
+when given; the harness itself is `harness [--runs] --oracle <string> --harness-sha256
+<64 hex>`. The qemu run is a smoke test of the tool; the native run is the oracle.
 
 ## Case format (`cases.txt`)
 
@@ -76,8 +89,8 @@ to `d3` at `0x70010000`, `0x70020000`, `0x70030000`, `0x70040000`, each 64 KiB (
 and 64K page kernels all work). The code page holds the case word at offset 0 and the stop
 word `brk #0xd1ff` (`d43a3fe0`) everywhere else; a data page holds the listed bytes, then
 zeros. The window `[0x6ff00000, 0x70100000)` holds these pages and nothing else (checked
-for every case). Registers not named are `0x003c3c3c00000000 + n`; SP is `0x70080000`
-(16-aligned, not mapped); NZCV is `0000`.
+for every case). Registers not named are `0x003c3c3c00000000 + n` (in a run, X30 is
+`@code+0x100`); SP is `0x70080000` (16-aligned, not mapped); NZCV is `0000`.
 
 ## Vector file format
 
@@ -147,6 +160,90 @@ runs the instruction. The first SIGTRAP, SIGSEGV, SIGBUS, SIGILL or SIGALRM (2 s
 Lean `unsupported` is never counted as SIGILL: the model leaves out many words that a CPU
 runs (SIMD, ADDS immediate, …), and their lines say `retired`.
 
+## Run format (`runs.txt`)
+
+A run is a block from `run <id>` to `end`, in the style of `cases.txt`. For example:
+
+```
+run strlen-cross-pages
+  fixture strlen
+  x0 @d0+0xfffc
+  page d0 rw- @fffc 61626364
+  page d1 rw- 656600
+  expect returned x0=0000000000000006
+end
+```
+
+`fixture <name>` names a function of `fixtures/pinned/words.txt`; `gen.py` reads its words
+from there (they are never typed again). The optional lines are `x0`…`x30`, `sp`, `nzcv` as
+for a case, and `page <d0..d3> <perm> [@<off>] [<hex>]`: the listed bytes (at most 256)
+start at offset `<off>` of the page, 1 to 4 lower-case hex digits, default 0; the rest of the
+page is zero. There is no `asm`, `word`, `pc`, `code`, `allow-warning` or `tagged` line: the
+PC is always `0x70000000`, where the fixture's words start, and the code page is always
+`r-x`, with the stop word everywhere after the words. The defaults are those of a case,
+except **X30, the return address, which is `@code+0x100`**: a stop word after the words of
+every fixture. Every run has an `expect` line:
+
+```
+expect returned x0=<16 hex> [nzcv=<1 hex>]
+expect fault <SIGSEGV|SIGBUS|SIGILL|SIGTRAP> pc=<16 hex> addr=<16 hex>
+```
+
+`gen.py` rejects a run whose fixture is not in the listing, whose start X30 is not 4-aligned,
+in the code page and after the fixture's words (so the word there is a stop word), or whose
+start SP is on the signal stack, and an offset with no listed bytes or listed bytes past the
+end of the page.
+
+## Run vector file format
+
+The header has the first line `# AArch64 fixture run vectors. Generated by
+tools/aarch64-difftest; do not edit.` and the keys format (`runs-1`), compiler, assembler,
+libc, build, `sha256 runs.txt`, `sha256 fixtures/pinned/words.txt`, `sha256 driver.c`,
+`sha256 gen.py`, `sha256 harness`, oracle, kernel, cpu, page-size, layout (as for cases, with
+`words-at 0` in place of `word-at 0`), self-check (the same checks run first) and runs. Then
+one line per run, in the order of `runs.txt`:
+
+```
+<id> in fixture=<name> words=<8>,<8>,… pc=<16> sp=<16> nzcv=<1> x0=<16> … x30=<16> code=r-x
+     pages=<list> out <result>                                                   (one line)
+```
+
+A page is `d<i>:<perm>:<hex>`, or `d<i>:<perm>@<off>:<hex>` with a 4-digit offset when it is
+not 0. `<result>` is one of
+
+```
+returned stop=SIGTRAP pc=<16> sp=<16> nzcv=<1> x0=<16> … x30=<16> mem=<changes>
+fault <SIG> code=<si_code> addr=<16> esr=<16|none> fetch=ok pc=<16> sp=<16> nzcv=<1>
+      x0=<16> … x30=<16> mem=<changes>        (one line)
+timeout pc=<16>
+```
+
+with `mem=`, `crash` and `error` lines as for cases.
+
+## The run result rule
+
+The child starts the run as it starts a case, at `0x70000000`. The first SIGTRAP, SIGSEGV,
+SIGBUS, SIGILL or SIGALRM (2 s) ends it:
+
+* **returned**: SIGTRAP at a PC equal to the start X30, which holds a stop word: the
+  fixture's RET went there.
+* **fault**: the signal came at a 4-aligned PC inside `[0x70000000, 0x70000000 + 4·n)` for
+  a fixture of n words: that instruction trapped or faulted ("For synchronous exceptions
+  other than exception generating instructions, the preferred exception return address is
+  the address of the instruction that generates the exception", R_QYCWH, D1.4.1.5,
+  p. D1-7216; for a BRK, D2.7.3.2 as above). `addr=` is `si_addr`, which Linux takes from
+  FAR_EL1, the "Faulting Virtual Address" of a Data Abort (D24.2.47, from p. D24-8852). The
+  code is `r-x`, so the fetch of a fixture word never faults (`fetch=ok`).
+* **timeout**: SIGALRM.
+* anything else, including a stop word other than the start X30 and a fetch fault outside
+  the fixture's words, is an `error unexpected-stop` line; a run never "retires".
+
+`check-smoke` fails on a `timeout`, `error` or `crash` line, on a `returned` line whose PC is
+not the start X30, on a `fault` line whose PC is not one of the fixture's words, and unless
+the line holds the run's `expect` (x0 and nzcv if given; the fault's signal, pc and addr).
+Unlike a case, a fault line's registers are not checked against the start state: the
+instructions before the faulting one ran.
+
 ## Linux settings relied on
 
 * `SCTLR_EL1.A = 0`: "An unaligned access is performed" (B2.8.2.1.1, p. B2-312;
@@ -160,8 +257,9 @@ runs (SIMD, ADDS immediate, …), and their lines say `retired`.
 
 * qemu-user does not check SP alignment: `ldr-sp-misaligned` and the like retire under qemu
   and give SIGBUS on a CPU (`expect qemu:retired native:SIGBUS`).
-* qemu gives no ESR record (`esr=none`); a native run gives the ESR, and its EC tells a fetch
-  (0x20, 0x22) from a data fault (0x24) and an SP alignment fault (0x26).
+* qemu gives no ESR record (`esr=none`, also on the fault runs); a native run gives the ESR,
+  and its EC tells a fetch (0x20, 0x22) from a data fault (0x24) and an SP alignment fault
+  (0x26).
 * `ldr-tagged` and `ret-tagged`: the CPU ignores the top byte (TBI0), the model does not
   (it says `dataFault`, or a tagged PC).
 * SIMD and the other words the model leaves `unsupported` run on a CPU.
@@ -184,8 +282,9 @@ model claims nothing about the state after a fault.
 
 A well-formed Lean memory for a case needs every byte of every mapped 64 KiB page backed:
 the code page with the case word at offset 0 and the stop word everywhere else, each data
-page with its listed bytes and then zeros. `Litmus.regions` uses a 4-byte code region and
-must not be reused as is.
+page with its listed bytes and then zeros. For a run, the code page holds the fixture's words
+from offset 0, and a data page its listed bytes at their offset, zeros elsewhere.
+`Litmus.regions` uses a 4-byte code region and must not be reused as is.
 
 ## Credits
 

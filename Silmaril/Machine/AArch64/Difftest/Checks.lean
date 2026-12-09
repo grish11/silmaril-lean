@@ -20,7 +20,7 @@ the replay assumes. -/
 #guard ((header raw).lookup "self-check").any (·.startsWith "ok")
 #guard (header raw).lookup "cases" = some "301"
 #guard (header raw).lookup "sha256 harness" =
-  some "253ca9455412580cc4fbbb79c1e3570c86f3e308f51f8a45ea32ab5a152806e4"
+  some "ea7439f2858c36b51c3ae693c7570ac6e8032792dc3c93705e48525add539c08"
 -- MIDR_EL1, whose bits 31:24 are the implementer (Arm ARM D24.2.136): 0x61, which Linux names
 -- `ARM_CPU_IMP_APPLE` (arch/arm64/include/asm/cputype.h); the Arm ARM's table omits it. The
 -- prefix also pins the variant, bits 23:20, as 0.
