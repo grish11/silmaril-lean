@@ -23,6 +23,7 @@ public import Silmaril.Machine.BPF.Portable.Defs
 public import Silmaril.Machine.BPF.Programs.Defs
 public import Silmaril.Machine.BPF.Safety.Defs
 public import Silmaril.Machine.BPF.Semantics.Defs
+public import Silmaril.Machine.BPF.SocketBridge.Defs
 public import Silmaril.Machine.BPF.SpecialMaps.Defs
 public import Silmaril.Machine.BPF.Syscall.Defs
 public import Silmaril.Machine.BPF.Tail.Defs

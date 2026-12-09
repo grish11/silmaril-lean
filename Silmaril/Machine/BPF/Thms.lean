@@ -23,6 +23,7 @@ public import Silmaril.Machine.BPF.Portable.Thms
 public import Silmaril.Machine.BPF.Programs.Thms
 public import Silmaril.Machine.BPF.Safety.Thms
 public import Silmaril.Machine.BPF.Semantics.Thms
+public import Silmaril.Machine.BPF.SocketBridge.Thms
 public import Silmaril.Machine.BPF.SpecialMaps.Thms
 public import Silmaril.Machine.BPF.Syscall.Thms
 public import Silmaril.Machine.BPF.Tail.Thms

@@ -72,7 +72,7 @@ program is a separate obligation.
 | Question | Topics and representative results |
 | --- | --- |
 | What do the bytes mean? | [ISA](ISA.md) gives canonical records, slots and both byte orders. [Classic](Classic.md) proves `Classic.checkBytes_sound`. [Extended](Extended.md) connects byte and typed execution with `Extended.runBytes_encode`. [Linux](Linux.md) embeds the base VM and adds acquire/release, arena casts and `may_goto`. |
-| How much classic BPF translates? | [Translation](Translation.md) covers a restricted packet profile without calls. [PlatformTranslation](PlatformTranslation.md) covers every classic-verified filter with a specified reader. `PlatformTranslation.agrees_with_core` compares their verdicts on the common domain. |
+| How much classic BPF translates? | [Translation](Translation.md) covers a restricted packet profile without calls. [PlatformTranslation](PlatformTranslation.md) covers every classic-verified filter with a specified reader. `PlatformTranslation.agrees_with_core` compares their verdicts on the common domain. [SocketBridge](SocketBridge.md) adapts filters without packet loads to the socket host. |
 | What does acceptance guarantee? | [Verifier](Verifier.md) defines the acceptance order and certificate checks. [Safety](Safety.md) instantiates them on Extended. [Comparison](Comparison.md) proves `Comparison.pruneBytes_exact` relative to a forward checker and `Comparison.check_incomplete` for semantic safety. [CallSafety](CallSafety.md) checks calls and bounded reads under an environment contract. |
 | What changes with more threads? | [Model](Model.md) orders sets of behaviors. [Semantics](Semantics.md) connects both VMs to profiles and models shared-world scheduling. [Isolation](Isolation.md) separates thread stacks. `Isolation.concurrent_sound` covers every interleaving of Safety-checked threads. |
 | How does a program interact with its hook? | [Programs](Programs.md) describes contexts, permissions and verdicts. `Programs.has_hook` covers all 32 concrete program types. [Host](Host.md) monitors VM steps. `Host.runBytes_sound` relates successful runs to a permitted invocation. [Tail](Tail.md) models program-array transfer with `Tail.invoke_bound`. |
@@ -120,12 +120,18 @@ alone (`Core.section_preserves`) says nothing about arbitrary program results.
 
 Other interfaces have boundaries that matter for composition.
 
-* Both classic compilers expect the **packet length** in R1 at
-  `Translation.entry`. Host supplies a **context pointer** in R1.
-  `PlatformTranslation.HostContract` allows terminating read replies
-  that Host cannot supply. Safety rejects reachable calls and ordinary
-  memory loads through R1. Matching ISA profiles cannot resolve these
-  differences.
+* Both classic compilers expect the low 32 bits of **packet length** in
+  R1 at `Translation.entry`. Host supplies a **context pointer** in R1
+  and disables legacy packet loads. `PlatformTranslation.HostContract`
+  requires terminating replies on failed reads that Host cannot supply.
+  Safety rejects reachable calls and ordinary memory loads through R1.
+* `SocketBridge.runBytes_correct` bridges the entry conventions for
+  classic-verified filters without ABS, IND or MSH. It prefixes a load
+  of `__sk_buff.len` from the modeled context, initialized with the
+  classic length word. The host records one read and returns drop or
+  capture according to the classic verdict. The prefix is outside
+  Safety's accepted fragment. The packet-reading Demo above is outside
+  SocketBridge's domain.
 * CallSafety excludes undefined behavior under its contract but permits
   specified external failures. `CallSafety.lookupBytes_noFault` discharges
   that contract for a ready, fixed map with the key as input. General

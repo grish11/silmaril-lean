@@ -19,6 +19,7 @@ import Silmaril.Machine.BPF.PlatformTranslation.Tests
 import Silmaril.Machine.BPF.Portable.Checks
 import Silmaril.Machine.BPF.Programs.Checks
 import Silmaril.Machine.BPF.Safety.Tests
+import Silmaril.Machine.BPF.SocketBridge.Tests
 import Silmaril.Machine.BPF.SpecialMaps.Tests
 import Silmaril.Machine.BPF.Syscall.Tests
 import Silmaril.Machine.BPF.Tail.Tests
