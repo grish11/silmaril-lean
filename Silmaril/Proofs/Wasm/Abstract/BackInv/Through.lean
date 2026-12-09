@@ -8,20 +8,15 @@ import Silmaril.Wasm.Interp.Thms
 # Divergence passes through host-free steps, for every invariant with closed-valid principal
 types (proofs)
 
-`HostCall.diverges_through` proves, for `Sim.ContextTyped` configurations in the deterministic
-profile, that a divergent run passes through every host-free step: host-free steps join within
-one step, and every other successor than the interpreter's shrinks the code
-(`Silmaril.Wasm.Interp.step?_lag_at`). The proof reads only two things of typing: the
-interpreter's exactness at the configuration's store, which holds as soon as the store's
-principal types are closed-valid (`StoreTy`; `SingleThreaded.Exec.interpHead_exact_of_ty`, of
-which `interpHead_exact` at `StoreOk` is the corollary), and the cast side conditions of the
-code (`DeepAll IHeadInv`). Here it is proved for every invariant `I` kept by host-free steps
-whose configurations have a store with closed-valid principal types and the cast side
-conditions (`diverges_through_of`).
+`HostCall.diverges_through` shows that a divergent run from a `Sim.ContextTyped` configuration
+in the deterministic profile passes through every host-free step. Host-free steps join within
+one step, and any successor different from the interpreter's shrinks the code
+(`Silmaril.Wasm.Interp.step?_lag_at`).
 
-* `diverges_through_of`;
-* `storeTy_of_storeOk`, `storeTy_deepAll_of_ctx`: `Sim.ContextTyped` configurations satisfy the
-  hypotheses.
+`diverges_through_of` extends this result to any invariant preserved by host-free steps that
+implies `StoreTy` for the store and `DeepAll IHeadInv` for the code. Together these facts
+allow us to apply `SingleThreaded.Exec.interpHead_exact_of_ty` and `interpHead_complete_of_ty`.
+`storeTy_of_storeOk` and `storeTy_deepAll_of_ctx` recover the hypotheses for typed configurations.
 -/
 
 @[expose] public section

@@ -99,58 +99,21 @@ theorem refType?_ok {s : Store H} :
         · simp at h
       · simp at h
 
-/-- `refType?` is closed-valid as soon as the store's principal types (`Ref.type?`) are. -/
+/-- The type computed by `refType?` is valid whenever the store's principal types are. -/
 theorem refType?_typeOk_of_ty {s : Store H}
     (hs : ∀ (r : Ref) (rt₀ : CRefType), Ref.type? s r = some rt₀ → TyOk {} rt₀) :
-    ∀ {r : Ref} {rt : CRefType}, refType? s r = some rt → TyOk {} rt
-  | .null, _, h => by cases h; exact .ref .bot
-  | .i31 b, _, h => by cases h; exact .ref (.abs _)
-  | .struct a, _, h => hs (.struct a) _ h
-  | .array a, _, h => hs (.array a) _ h
-  | .func a, _, h => hs (.func a) _ h
-  | .exn a, _, h => by
-    simp only [refType?, Option.map_eq_some_iff] at h
-    obtain ⟨ei, h, rfl⟩ := h; exact .ref (.abs _)
-  | .host a, _, h => by cases h; exact .ref (.abs _)
-  | .extern r, rt, h => by
-    simp only [refType?] at h
-    split at h
-    · simp at h
-    · split at h
-      · split at h
-        · cases h; exact .ref (.abs _)
-        · simp at h
-      · simp at h
+    ∀ {r : Ref} {rt : CRefType}, refType? s r = some rt → TyOk {} rt := by
+  intro r rt h
+  obtain ⟨rt₀, e, rfl | ⟨hok, -⟩, -⟩ := (refType?_ok h).principal
+  · exact hs r _ e
+  · exact hok
 
 theorem refType?_typeOk {s : Store H} (hs : StoreOk s) :
-    ∀ {r : Ref} {rt : CRefType}, refType? s r = some rt → TyOk {} rt
-  | .null, _, h => by cases h; exact .ref .bot
-  | .i31 b, _, h => by cases h; exact .ref (.abs _)
-  | .struct a, _, h => by
-    simp only [refType?, Option.map_eq_some_iff] at h
-    obtain ⟨si, h, rfl⟩ := h; exact .ref (.use (.dt (hs.struct_closed h)))
-  | .array a, _, h => by
-    simp only [refType?, Option.map_eq_some_iff] at h
-    obtain ⟨ai, h, rfl⟩ := h; exact .ref (.use (.dt (hs.array_closed h)))
-  | .func a, _, h => by
-    simp only [refType?, Option.map_eq_some_iff] at h
-    obtain ⟨fi, h, rfl⟩ := h; exact .ref (.use (.dt (hs.func_closed h)))
-  | .exn a, _, h => by
-    simp only [refType?, Option.map_eq_some_iff] at h
-    obtain ⟨ei, h, rfl⟩ := h; exact .ref (.abs _)
-  | .host a, _, h => by cases h; exact .ref (.abs _)
-  | .extern r, rt, h => by
-    simp only [refType?] at h
-    split at h
-    · simp at h
-    · split at h
-      · split at h
-        · cases h; exact .ref (.abs _)
-        · simp at h
-      · simp at h
+    ∀ {r : Ref} {rt : CRefType}, refType? s r = some rt → TyOk {} rt :=
+  fun h => (refType?_ok h).tyOk_empty hs
 
-/-- `refType?` agrees with `Ref.type?` on typable references (at closed-valid principal
-types). -/
+/-- When principal types are valid in the empty context, `refType?` agrees with `Ref.type?`
+on typable references. -/
 theorem refType?_of_refOk_of_ty {s : Store H}
     (hs : ∀ (r : Ref) (rt₀ : CRefType), Ref.type? s r = some rt₀ → TyOk {} rt₀) :
     ∀ {r : Ref} {rt : CRefType}, RefOk s r rt → refType? s r = Ref.type? s r
@@ -177,22 +140,19 @@ theorem refType?_of_refOk_of_ty {s : Store H}
 
 /-- In a typed store, principal types (`Ref.type?`) are closed-valid. -/
 theorem type?_typeOk_of_storeOk {s : Store H} (hs : StoreOk s) :
-    ∀ (r : Ref) (rt₀ : CRefType), Ref.type? s r = some rt₀ → TyOk {} rt₀
-  | .extern _, _, h => by cases h; exact .ref (.abs _)
-  | .null, _, h => refType?_typeOk hs (r := .null) h
-  | .i31 b, _, h => refType?_typeOk hs (r := .i31 b) h
-  | .struct a, _, h => refType?_typeOk hs (r := .struct a) h
-  | .array a, _, h => refType?_typeOk hs (r := .array a) h
-  | .func a, _, h => refType?_typeOk hs (r := .func a) h
-  | .exn a, _, h => refType?_typeOk hs (r := .exn a) h
-  | .host a, _, h => refType?_typeOk hs (r := .host a) h
+    ∀ (r : Ref) (rt₀ : CRefType), Ref.type? s r = some rt₀ → TyOk {} rt₀ := by
+  intro r rt h
+  cases r with
+  | extern _ => cases h; exact .ref (.abs _)
+  | _ => exact (RefOk.of_type? h (by intro _ e; cases e)).tyOk_empty hs
 
 /-- Under a typed store, `refType?` agrees with `Ref.type?` on typable references. -/
 theorem refType?_of_refOk {s : Store H} (hs : StoreOk s) :
     ∀ {r : Ref} {rt : CRefType}, RefOk s r rt → refType? s r = Ref.type? s r :=
   refType?_of_refOk_of_ty (type?_typeOk_of_storeOk hs)
 
-/-- Principal typing at closed-valid principal types. -/
+/-- When principal types are valid in the empty context, every reference typing is valid
+there and is a supertype of the type computed by `refType?`. -/
 theorem RefOk.principal'_of_ty {s : Store H}
     (hs : ∀ (r : Ref) (rt₀ : CRefType), Ref.type? s r = some rt₀ → TyOk {} rt₀)
     {r : Ref} {rt : CRefType} (h : RefOk s r rt) :
@@ -218,7 +178,7 @@ theorem refOk?_sound {s : Store H} {r : Ref} {rt : CRefType} (h : refOk? s r rt 
     exact .sub (refType?_ok e) (TyOk.check_sound h.1) (Sub.check_sound h.2)
   · simp at h
 
-/-- Completeness of `refOk?` needs of the store only that principal types are closed-valid. -/
+/-- `refOk?` is complete when principal types are valid in the empty context. -/
 theorem refOk?_complete_of_ty {s : Store H}
     (hs : ∀ (r : Ref) (rt₀ : CRefType), Ref.type? s r = some rt₀ → TyOk {} rt₀)
     {r : Ref} {rt : CRefType} (h : RefOk s r rt) : refOk? s r rt = true := by
@@ -240,7 +200,7 @@ theorem refOk?_iff_of_ty {s : Store H}
 
 theorem refOk?_iff {s : Store H} (hs : StoreOk s) {r : Ref} {rt : CRefType} :
     refOk? s r rt = true ↔ RefOk s r rt :=
-  ⟨refOk?_sound, refOk?_complete hs⟩
+  refOk?_iff_of_ty (type?_typeOk_of_storeOk hs)
 
 theorem valOk?_sound {s : Store H} {v : Val} {t : CValType} (h : valOk? s v t = true) :
     ValOk s v t := by

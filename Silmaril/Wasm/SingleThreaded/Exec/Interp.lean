@@ -24,9 +24,9 @@ imported together). `stepI o := step? (interpHead o)` is the interpreter step.
 
 * `stepI_sound`, `stepI_complete`: hypothesis-free apart from `StoreOk` and
   `DeepAll IHeadInv` (the cast-target side conditions).
-* `interpHead_exact`: at a valid store, the head step returns every non-context
-  head step exactly (`interpHead_exact_of_ty`: already when the store's principal
-  types are closed-valid, all it reads of `StoreOk`).
+* `interpHead_exact_of_ty` gives the exact result of every non-context head step
+  under `IHeadInv` when the store's principal types are valid in the empty
+  context. `interpHead_exact` specializes this result to `StoreOk`.
 * `runI o := run? (interpHead o)`; `runI_steps`, `runI_stopped_no_step`,
   `runI_complete` under a configuration invariant `I` (`InterpInv`) that implies
   `StoreOk` and `DeepAll IHeadInv` and is preserved by reduction. `typedInv`
@@ -384,8 +384,8 @@ theorem controlStep?_nest {o : GrowOracle} {s : Store H} {f : Frame} {vs : List 
     (hn : Adm.IsNest e) : controlStep? refOk? o s f vs e = none := by
   cases e <;> simp_all [Adm.IsNest, controlStep?, Admin.isCallRef]
 
-/-- **Exactness** of the head step at a store whose principal types are closed-valid (the
-per-store form of `HeadExact`; all it reads of `StoreOk`). -/
+/-- **Exactness** of the head step when the store's principal types are valid in the
+empty context. -/
 theorem interpHead_exact_of_ty
     (hs : ∀ (r : Ref) (rt₀ : CRefType), Ref.type? s r = some rt₀ → TyOk {} rt₀) :
     ∀ f vs args e c, IHeadInv f e → Head (profile o) s f args e c → (∃ q, vs = q ++ args) →

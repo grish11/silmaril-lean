@@ -86,7 +86,7 @@ theorem refOk?_sound {s : Store H} {r : Ref} {rt : CRefType} (hrt : TyOk {} rt) 
       refine (RefOk.iff_principal s _ rt hrt).mpr ⟨rt₀, e, Sub.check_sound (by simpa using h), ?_⟩
       intro r' e'; cases e'
 
-/-- Completeness of `refOk?` needs of the store only that principal types are closed-valid. -/
+/-- For valid targets, `refOk?` is complete when principal types are valid in the empty context. -/
 theorem refOk?_complete_of_ty {s : Store H} {r : Ref} {rt : CRefType}
     (hs : ∀ (r : Ref) (rt₀ : CRefType), Ref.type? s r = some rt₀ → TyOk {} rt₀)
     (hrt : TyOk {} rt) : RefOk s r rt → refOk? s r rt = true := by
@@ -116,7 +116,7 @@ theorem refOk?_iff_of_ty {s : Store H}
 
 theorem refOk?_iff {s : Store H} (hs : StoreOk s) :
     ∀ r rt, TyOk {} rt → (refOk? s r rt = true ↔ RefOk s r rt) :=
-  fun _ _ hrt => ⟨refOk?_sound hrt, refOk?_complete hs hrt⟩
+  refOk?_iff_of_ty (fun _ _ e => Ref.type?_tyOk hs e)
 
 /-! ## The reference family -/
 
