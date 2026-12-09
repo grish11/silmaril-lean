@@ -79,9 +79,17 @@ theorem callback_exit (i : UInt64) :
     (callbackRun i).reason? = some (.exit (stopAtTwo i).code.toBitVec) :=
   Proofs.Machine.BPF.LoopBridge.callback_exit i
 
+theorem callback_entry (i : UInt64) :
+    execute helperConfig .linux618 helperProgram noCalls 4 (callbackStart i) = callbackRun i :=
+  Proofs.Machine.BPF.LoopBridge.callback_entry i
+
 theorem vmCallback_spec (i : UInt64) (log : List UInt64) :
     vmCallback i log = (stopAtTwo i, i :: log) :=
   Proofs.Machine.BPF.LoopBridge.vmCallback_spec i log
+
+theorem callback_count (n : UInt32) (log : List UInt64) :
+    Loops.bpfLoop n 0 vmCallback log = callbackReply n log :=
+  Proofs.Machine.BPF.LoopBridge.callback_count n log
 
 theorem helper_bytes (w : World σ) (n : Word) (f : Loops.Body UInt64 σ) :
     let s := initial w n
@@ -89,6 +97,13 @@ theorem helper_bytes (w : World σ) (n : Word) (f : Loops.Body UInt64 σ) :
     execute helperConfig .linux618 helperProgram (loopDriver f) 5 s =
       .stop (.exit (BitVec.ofInt 64 r.rc)) (helperEnd s r) :=
   Proofs.Machine.BPF.LoopBridge.helper_bytes w n f
+
+theorem callback_bytes (w : World (List UInt64)) (n : Word) :
+    let s := initial w n
+    let r := callbackReply (UInt32.ofNat n.toNat) w.shared
+    execute helperConfig .linux618 helperProgram (loopDriver vmCallback) 5 s =
+      .stop (.exit (BitVec.ofInt 64 r.rc)) (helperEnd s r) :=
+  Proofs.Machine.BPF.LoopBridge.callback_bytes w n
 
 theorem helper_contract (w : World σ) (n : Word) (f : Loops.Body UInt64 σ) (t : RunResult σ) :
     let s := initial w n

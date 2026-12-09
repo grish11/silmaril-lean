@@ -30,11 +30,30 @@ theorem callback_exit (i : UInt64) :
   · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]
     rfl
 
+theorem callback_entry (i : UInt64) :
+    execute helperConfig .linux618 helperProgram noCalls 4 (callbackStart i) = callbackRun i := by
+  rw [execute, runBytes_encode helper_valid]
+  rfl
+
 theorem vmCallback_spec (i : UInt64) (log : List UInt64) :
     vmCallback i log = (stopAtTwo i, i :: log) := by
   unfold vmCallback
   rw [callback_exit]
   cases stopAtTwo i <;> rfl
+
+theorem callback_count (n : UInt32) (log : List UInt64) :
+    Loops.bpfLoop n 0 vmCallback log = callbackReply n log := by
+  simp only [Loops.bpfLoop, ne_eq, not_true_eq_false, ↓reduceIte, callbackReply]
+  split
+  · rfl
+  generalize n.toNat = k
+  match k with
+  | 0 => rfl
+  | 1 => rfl
+  | 2 => rfl
+  | j + 3 =>
+    rw [Nat.min_eq_right (by omega : 3 ≤ j + 3)]
+    rfl
 
 private theorem returned_put (rs : Registers) (j : Reg) (hj : j.toNat ≤ 5) (x v : Word) :
     (rs.put j x).returned v = rs.returned v := by
@@ -58,6 +77,14 @@ theorem helper_bytes (w : World σ) (n : Word) (f : Loops.Body UInt64 σ) :
     { helperEnd s r with regs := (((s.regs.put 2 callbackToken).put 3 0).put 4 0).returned v } = _
   rw [returned_put _ 4 (by decide), returned_put _ 3 (by decide), returned_put _ 2 (by decide)]
   rfl
+
+theorem callback_bytes (w : World (List UInt64)) (n : Word) :
+    let s := initial w n
+    let r := callbackReply (UInt32.ofNat n.toNat) w.shared
+    execute helperConfig .linux618 helperProgram (loopDriver vmCallback) 5 s =
+      .stop (.exit (BitVec.ofInt 64 r.rc)) (helperEnd s r) := by
+  dsimp only
+  rw [helper_bytes, callback_count]
 
 private theorem chosen_step {cfg : Config} {p : List Concrete} {s : State σ}
     {f : Loops.Body UInt64 σ} {t : StepResult σ}

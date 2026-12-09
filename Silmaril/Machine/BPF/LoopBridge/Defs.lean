@@ -95,6 +95,13 @@ the environment. The VM callback itself is pure. -/
 def vmCallback (i : UInt64) (log : List UInt64) : Loops.Control × List UInt64 :=
   (if (callbackRun i).reason? = some (.exit 1) then .stop else .more, i :: log)
 
+/-- Closed-form observation for the index-2 callback at flags zero. -/
+def callbackReply (n : UInt32) (log : List UInt64) : Loops.Reply (List UInt64) :=
+  if n.toNat > Loops.maxLoops then ⟨-7, log⟩
+  else
+    let visits := min n.toNat 3
+    ⟨visits, ([0, 1, 2].take visits).reverse ++ log⟩
+
 /-- Expected state at EXIT after the helper's caller-saved register clobbers. -/
 def helperEnd (s : State σ) (r : Loops.Reply σ) : State σ :=
   { s with pc := 5, regs := s.regs.returned (BitVec.ofInt 64 r.rc),
