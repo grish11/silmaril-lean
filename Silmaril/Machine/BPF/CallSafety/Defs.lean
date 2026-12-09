@@ -60,16 +60,17 @@ def Contract (policy : Policy H K) (env : Environment H K σ) : Prop :=
     sig.accepts req → sig.allows req reply
 
 /-- A fault must be attributable to an explicit permitted external rejection. -/
-def ExternalFailure (cfg : Config) (p : Program H K) (env : Environment H K σ)
+def ExternalFailure (policy : Policy H K) (cfg : Config) (p : Program H K) (env : Environment H K σ)
     (e : Fault) (t : State σ) : Prop :=
-  e = .rejected .external ∧ ∃ req, dispatch cfg p t = .call req ∧ env req (.fail e)
+  e = .rejected .external ∧
+    ∃ req, dispatch cfg p t = .call req ∧ Permitted policy req ∧ env req (.fail e)
 
 def system (policy : Policy H K) (cfg : Config) (p : Program H K)
     (env : Environment H K σ) : Verifier.System (State σ) where
   initial s := ∃ w ctx, policy.context.holds w.memory ctx ∧ s = initial w ctx
   step s t := Step cfg p env s (.next t)
   good s := (∀ req, dispatch cfg p s = .call req → Permitted policy req) ∧
-    ∀ e t, Step cfg p env s (.stop (.fault e) t) → ExternalFailure cfg p env e t
+    ∀ e t, Step cfg p env s (.stop (.fault e) t) → ExternalFailure policy cfg p env e t
 
 structure Facts where
   base : Safety.Facts
