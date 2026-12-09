@@ -64,4 +64,12 @@ def HostContract (reader : H) (e : Classic.Env) (d : Extended.Driver H K σ) : P
 def host (e : Classic.Env) : Extended.Driver Unit Empty σ :=
   fun _ req => reply e req.args req.world
 
+/-- Reference driver after relocation. Other identifiers retain their
+original interpretation. -/
+def install [DecidableEq H] (reader : H) (e : Classic.Env) (fallback : Extended.Driver H K σ) :
+    Extended.Driver H K σ := fun n req =>
+  match req.target with
+  | .inl id => if id = reader then reply e req.args req.world else fallback n req
+  | .inr _ => fallback n req
+
 end Silmaril.Machine.BPF.PlatformTranslation
