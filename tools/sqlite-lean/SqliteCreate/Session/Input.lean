@@ -1,6 +1,7 @@
 module
 
 public import SqliteCreate.Session.Database
+public import Silmaril.Machine.SQLite.Session.Savepoint.Defs
 import Std.Internal.Parsec.String
 import Silmaril.Machine.SQLite.Tokenizer.Defs
 import Silmaril.Formats.Csv.Typed.Codecs.Hex.Defs
@@ -10,6 +11,8 @@ Every parser consumes an entire frame before the driver executes it. -/
 
 namespace SqliteSession
 
+open Silmaril.Machine.SQLite.Session.Savepoint (Control)
+open Silmaril.Formats.Sqlite.Sql.Transactions.Lemon (TransactionMode)
 open Silmaril.Machine.SQLite.Tokenizer (isSpace isWordStart isWordContinue)
 open Silmaril.Formats.Sqlite (Value)
 open Silmaril.Formats.Sqlite.Shell (signed64?)
@@ -27,24 +30,36 @@ private inductive Mode where
 private def finish (frames : Array Frame) (sql body : String) : Array Frame :=
   if body.toList.all isSpace then frames else frames.push ⟨sql.trimAscii.toString, body⟩
 
-private def scan (frames : Array Frame) (sql body : String) : Mode → List Char → Array Frame
-  | _, [] => finish frames sql body
-  | .line, c :: cs => scan frames (sql.push c) body (if c == '\n' then .plain else .line) cs
-  | .block, '*' :: '/' :: rest => scan frames (sql ++ "*/") body .plain rest
-  | .block, c :: cs => scan frames (sql.push c) body .block cs
+private def scan (frames : Array Frame) (sql body : String) (depth : Nat) :
+    Mode → List Char → Except String (Array Frame)
+  | _, [] => .ok (finish frames sql body)
+  | .line, c :: cs =>
+    scan frames (sql.push c) body depth (if c == '\n' then .plain else .line) cs
+  | .block, '*' :: '/' :: rest => scan frames (sql ++ "*/") body depth .plain rest
+  | .block, c :: cs => scan frames (sql.push c) body depth .block cs
   | .quote q, c :: cs =>
     -- A doubled delimiter leaves and immediately re-enters quoted mode.
-    scan frames (sql.push c) (body.push c) (if c == q then .plain else .quote q) cs
-  | .plain, ';' :: cs => scan (finish frames (sql.push ';') body) "" "" .plain cs
-  | .plain, '-' :: '-' :: rest => scan frames (sql ++ "--") (body.push ' ') .line rest
-  | .plain, '/' :: '*' :: rest => scan frames (sql ++ "/*") (body.push ' ') .block rest
+    scan frames (sql.push c) (body.push c) depth (if c == q then .plain else .quote q) cs
+  | .plain, ';' :: cs =>
+    if depth != 0 then .error "semicolon inside parentheses"
+    else scan (finish frames (sql.push ';') body) "" "" 0 .plain cs
+  | .plain, '-' :: '-' :: rest => scan frames (sql ++ "--") (body.push ' ') depth .line rest
+  | .plain, '/' :: '*' :: rest =>
+    if rest.isEmpty then .error "incomplete SQL comment"
+    else scan frames (sql ++ "/*") (body.push ' ') depth .block rest
   | .plain, c :: cs =>
-    let next := if c == '[' then Mode.quote ']' else
-      if ['\'', '"', '`'].contains c then Mode.quote c else Mode.plain
-    scan frames (sql.push c) (body.push c) next cs
-
-public def frames (input : String) : Array Frame :=
-  scan #[] "" "" .plain input.toList
+    -- SQLite can consume U+FEFF or vertical tab as layout in some
+    -- positions. Never let a lexical mismatch hide BEGIN or CREATE TRIGGER.
+    if c == '\uFEFF' then .error "unexpected BOM in SQL input"
+    else if !isSpace c && (c < ' ' || c > '~') then
+      .error "unsupported unquoted character in SQL input"
+    -- SQLite named parameters can enclose semicolons and quote characters.
+    else if ['$', ':', '@', '#'].contains c then .error "unsupported SQL parameter syntax"
+    else
+      let next := if c == '[' then Mode.quote ']' else
+        if ['\'', '"', '`'].contains c then Mode.quote c else Mode.plain
+      let depth := if c == '(' then depth + 1 else if c == ')' then depth - 1 else depth
+      scan frames (sql.push c) (body.push c) depth next cs
 
 private def spaces : Parser Unit := discard (many (satisfy isSpace))
 private def symbol (c : Char) : Parser Unit := skipChar c *> spaces
@@ -67,20 +82,25 @@ private def quoted (q : Char) : Parser String := do
   symbol q
   return text
 
--- Reserve the pinned SQLite 3.54.1 keyword list even in contexts where
--- SQLite permits fallback to an identifier. Double quotes disambiguate.
-private def keywords : List String := (
-  "abort action add after all alter always analyze and as asc attach autoincrement before begin " ++
-  "between by cascade case cast check collate column commit conflict constraint create cross " ++
-  "current current_date current_time current_timestamp database default deferrable deferred " ++
-  "delete desc detach distinct do drop each else end escape except exclude exclusive exists " ++
-  "explain fail filter first following for foreign from full generated glob group groups having " ++
-  "if ignore immediate in index indexed initially inner insert instead intersect into is isnull " ++
-  "join key last left like limit match materialized natural no not nothing notnull null nulls of " ++
-  "offset on or order others outer over partition plan pragma preceding primary query raise range " ++
-  "recursive references regexp reindex release rename replace restrict returning right rollback " ++
-  "row rows savepoint select set table temp temporary then ties to transaction trigger unbounded " ++
-  "union unique update using vacuum values view virtual when where window with without ").splitOn " "
+-- Partition the pinned 3.54.1 keywords by whether they can stand for
+-- Lemon's `nm` at a savepoint (including JOIN_KW and ID fallback). Keep
+-- the stricter table and column name policy for the rest of the shell.
+private def reserved : List String := (
+  "add all alter and as autoincrement between case check collate commit constraint create " ++
+  "default deferrable delete distinct drop else escape except exists foreign from group " ++
+  "having in index insert intersect into is isnull join limit not nothing notnull null on " ++
+  "or order primary references returning select set table then to transaction union unique " ++
+  "update using values when where").splitOn " "
+
+private def keywords : List String := reserved ++ (
+  "abort action after always analyze asc attach before begin by cascade cast column conflict " ++
+  "cross current current_date current_time current_timestamp database deferred desc detach do " ++
+  "each end exclude exclusive explain fail filter first following for full generated glob " ++
+  "groups if ignore immediate indexed initially inner instead key last left like match " ++
+  "materialized natural no nulls of offset others outer over partition plan pragma preceding " ++
+  "query raise range recursive regexp reindex release rename replace restrict right rollback " ++
+  "row rows savepoint temp temporary ties trigger unbounded vacuum view virtual window with " ++
+  "without").splitOn " "
 
 private def identifier : Parser String := do
   if (← peek?) == some '"' then
@@ -167,8 +187,8 @@ private def ordering : Parser (String × Bool) := do
   unless desc do discard (accept "asc")
   return (name, desc)
 
-private def statement : Parser Statement := do
-  match (← word).toLower with
+private def statement (verb : String) : Parser Statement := do
+  match verb with
   | "create" =>
     kw "table"
     return .create (← identifier) (← group column) (← accept "strict")
@@ -197,7 +217,59 @@ private def statement : Parser Statement := do
   | _ => fail "unsupported statement"
 
 public def Frame.parse (f : Frame) : Except String Statement :=
-  (spaces *> statement <* eof).run f.body
+  (spaces *> (word >>= fun verb => statement verb.toLower) <* eof).run f.body
+
+-- SQLite accepts strings, identifiers and even empty quoted savepoint
+-- names. Brackets end at the first closing bracket.
+private def savepointName : Parser String := do
+  match ← peek? with
+  | some '"' => quoted '"'
+  | some '\'' => quoted '\''
+  | some '`' => quoted '`'
+  | some '[' => skipChar '[' *> manyChars (satisfy (· != ']')) <* symbol ']'
+  | _ =>
+    let name ← word
+    if reserved.contains name.toLower then fail s!"quote keyword used as a name: {name}"
+    return name
+
+private def beginMode : Parser TransactionMode := do
+  if ← accept "immediate" then return .immediate
+  if ← accept "exclusive" then return .exclusive
+  discard (accept "deferred")
+  return .deferred
+
+private def target : Parser String := discard (accept "savepoint") *> savepointName
+
+private def sessionVerb : Parser String := spaces *> (String.toLower <$> word)
+
+/-- Recognize an opener even when its arguments fail to parse. Use the
+same whole, unquoted first word and comment-stripped body as dispatch. -/
+public def Frame.startsWithOpener (f : Frame) : Bool :=
+  match sessionVerb.run f.body with
+  | .ok "begin" | .ok "savepoint" => true
+  | _ => false
+
+-- Dispatch on the first word only. A malformed control never falls back
+-- to an ordinary statement, and eof is required before either can execute.
+private def sessionStatement : Parser (Control ⊕ Statement) := do
+  match ← sessionVerb with
+  | "begin" =>
+    let mode ← beginMode
+    discard (accept "transaction")
+    return .inl (.transaction (.begin mode))
+  | "commit" | "end" =>
+    discard (accept "transaction")
+    return .inl (.transaction .commit)
+  | "rollback" =>
+    discard (accept "transaction")
+    if ← accept "to" then return .inl (.rollbackTo (← target))
+    return .inl (.transaction .rollback)
+  | "savepoint" => return .inl (.savepoint (← savepointName))
+  | "release" => return .inl (.release (← target))
+  | verb => return .inr (← statement verb)
+
+public def Frame.parseSession (f : Frame) : Except String (Control ⊕ Statement) :=
+  (sessionStatement <* eof).run f.body
 
 -- An unsupported trigger body can contain complete DML statements between
 -- semicolons. Stop the batch rather than executing those fragments.
@@ -211,5 +283,18 @@ private def triggerStart : Parser Unit := do
 
 public def Frame.startsTrigger (f : Frame) : Bool :=
   (triggerStart.run f.body).isOk
+
+/-- Strip one UTF-8 signature at byte zero. Reject ambiguous framing for the
+entire script before exposing any statement. Quoted text and comments keep
+their spelling, including any literal U+FEFF. A trigger header is the
+last frame returned, so no consumer can dispatch its body fragments. -/
+public def frames (input : String) : Except String (Array Frame) := do
+  if input.contains '\x00' then throw "NUL in SQL input"
+  let chars := input.toList
+  let chars := if chars.head? == some '\uFEFF' then chars.tail else chars
+  let batch ← scan #[] "" "" 0 .plain chars
+  match batch.findIdx? Frame.startsTrigger with
+  | some i => return batch.extract 0 (i + 1)
+  | none => return batch
 
 end SqliteSession
