@@ -1147,12 +1147,28 @@ Quot.sound]
 #print axioms outcomeSepUnsupported_passes
 
 /--
+info: 'Silmaril.Machine.AArch64.outcomeSep_passes' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms outcomeSep_passes
+
+/--
 info: 'Silmaril.Machine.AArch64.Image.wellFormed_iff' depends on axioms: [propext,
 Classical.choice,
 Quot.sound]
 -/
 #guard_msgs in
 #print axioms Image.wellFormed_iff
+
+/--
+info: 'Silmaril.Machine.AArch64.fetchWord_installWords' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms fetchWord_installWords
 
 /--
 info: 'Silmaril.Machine.AArch64.satAddU32_decodes' depends on axioms: [propext,
@@ -1291,6 +1307,30 @@ Quot.sound]
 #print axioms subsCarryPolarityBorrow_passes
 
 /--
+info: 'Silmaril.Machine.AArch64.addWithCarry_eq_spec' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms addWithCarry_eq_spec
+
+/--
+info: 'Silmaril.Machine.AArch64.addWithCarry_eq_spec_64' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms addWithCarry_eq_spec_64
+
+/--
+info: 'Silmaril.Machine.AArch64.condHolds_eq_spec' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms condHolds_eq_spec
+
+/--
 info: 'Silmaril.Machine.AArch64.branchOffset_eq_spec' depends on axioms: [propext,
 Classical.choice,
 Quot.sound]
@@ -1307,12 +1347,28 @@ Quot.sound]
 #print axioms Strlen.returns
 
 /--
+info: 'Silmaril.Machine.AArch64.Strlen.returns_string' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms Strlen.returns_string
+
+/--
 info: 'Silmaril.Machine.AArch64.Strlen.faults' depends on axioms: [propext,
 Classical.choice,
 Quot.sound]
 -/
 #guard_msgs in
 #print axioms Strlen.faults
+
+/--
+info: 'Silmaril.Machine.AArch64.strlen_decodes' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms strlen_decodes
 
 /-- info: 'Silmaril.Machine.AArch64.moveWideValue_eq_spec' depends on axioms: [propext] -/
 #guard_msgs in

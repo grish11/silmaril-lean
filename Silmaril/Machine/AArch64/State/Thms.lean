@@ -13,7 +13,8 @@ import Silmaril.Proofs.Machine.AArch64.State.Registers
 * **W zero-extension.** `readX_writeX_w32` (for R0–R30, `n ≠ 31`): after a 32-bit write,
   the 64-bit register is the value zero-extended. `writeX_w32_high` (every `n`): bits 63:32
   are zero afterwards. `readX_w32`: a 32-bit read is the low 32 bits of the 64-bit
-  register. The same holds for the stack pointer (`readSP_writeSP_w32`, `writeSP_w32_high`). (Arm ARM C1.2.6.1: "the upper 32 bits are
+  register. The same holds for the stack pointer (`readSP_writeSP_w32`, `writeSP_w32_high`).
+  (Arm ARM C1.2.6.1: "the upper 32 bits are
   ignored on a read and cleared to zero on a write".)
 * **SP and ZR accessors differ only at 31.** `readXSP_of_ne`, `writeXSP_of_ne`: for
   `n ≠ 31` they are `readX`, `writeX`. `readXSP_31`, `writeXSP_31`: at 31 they are
