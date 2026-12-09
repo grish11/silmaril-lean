@@ -40,8 +40,8 @@ def run(work):
         directory = work / name
         directory.mkdir()
         db = directory / "input"
+        # SQLite builds fresh fixtures. Only Lean sees subsequent mutations.
         sql(db, f"PRAGMA page_size={page}; {ddl}; {rows}; {extra}")
-        check(sql(db, "PRAGMA integrity_check", True) == "ok\n", name)
         if mutate:
             data = bytearray(db.read_bytes())
             mutate(data)
@@ -133,6 +133,8 @@ def run(work):
         if status != "accepted":
             check(not candidate.exists(), directory.name)
             continue
+        # Run the oracle only after both expected and observed admission.
+        check(sql(directory / "input", "PRAGMA integrity_check", True) == "ok\n", directory.name)
         reference = directory / "reference"
         reference.write_bytes(source)
         sql(reference, f"UPDATE t SET v=x'{new.hex()}' WHERE id={key}")

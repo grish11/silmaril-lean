@@ -47,9 +47,10 @@ python3 tests/formats/sqlite-row-update/check.py
 
 The test builds the Lean modules with warnings fatal and verifies the
 [SHA-256 pins](../../../../../corpus/elf/sqlite/x86_64/SHA256SUMS) of the
-SQLite 3.54.1 shell and library. Separate processes create the original,
-apply SQL UPDATE to a reference copy, and reopen each result for all rows
-and `PRAGMA integrity_check`. For these fixtures every page after page one
+SQLite 3.54.1 shell and library. SQLite creates the initial fixtures.
+Only expected successes accepted by Lean go to the oracle. Separate processes
+check the input, apply SQL UPDATE to a reference copy, and reopen each result
+for all rows and `PRAGMA integrity_check`. For these fixtures every page after page one
 must match the reference exactly. The candidate keeps the original page one
 and must differ at exactly as many positions as the field has changed bytes.
 Refusals must leave both inputs unchanged and produce no file.
