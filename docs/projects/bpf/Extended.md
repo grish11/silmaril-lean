@@ -75,8 +75,9 @@ or isolation between adjacent mapped spans.
 **External effects.** `Request H K σ` separates helper and kfunc targets
 with `Sum H K` and supplies five optional arguments and the current world.
 A returned reply supplies R0 and replaces the whole world, invalidating
-R1–R5 while preserving R6–R10 and the caller stack. Other replies terminate
-the invocation with a value and world, or report a fault. An environment
+R1–R5 while preserving R6–R10 and caller-frame metadata. Caller stack
+bytes may change in the replacement world. Other replies terminate the
+invocation with a value and world, or report a fault. An environment
 is an arbitrary predicate on requests and replies. It must impose any
 required argument, frame-memory, map and resource invariants. An empty
 reply set has no transition. Explicit failure requires a permitted failure
