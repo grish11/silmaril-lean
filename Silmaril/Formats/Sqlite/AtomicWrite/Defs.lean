@@ -102,4 +102,20 @@ def sample : Model WriteProfile.Snapshot WriteProfile.Edit Nat WriteProfile.Erro
 def readRow (file : Bytes) (key : Int) : Option (Option (List Value)) :=
   (TableLeaf.open? file).map fun table => table.get key
 
+/-! ### Intended read-only integration
+
+A separate adapter can import `Silmaril.Semantics.SQLite.Relational.Observation.Thms`
+and open `Silmaril.SQLite.Relational`. For `fileRead : Ext Bytes Q R`,
+`dbRead : Ext DB Q' R` and `resolve : Q → Q'`, use the common domain
+`P := {x : Bytes × DB // m.represents x.1 x.2}`. This avoids choosing a
+canonical snapshot or assigning a default to a failed parse.
+
+For `x : P` with `p.Ready x.val.1`, `q` satisfying `family q` and every `r`, prove
+`Ext.reindex (fun y : P => y.val.1) id fileRead x q r ↔
+ Ext.reindex (fun y : P => y.val.2) resolve dbRead x q r`.
+Apply this law to the input pair and the output pair from `Success.simulate`
+to compare reads across an edit. For `DefiniteAbort`, use the same database on both
+sides via `unchanged` to derive `Ext.FileEquiv fileRead family pre post`
+for the chosen read family. -/
+
 end Silmaril.Formats.Sqlite.AtomicWrite
