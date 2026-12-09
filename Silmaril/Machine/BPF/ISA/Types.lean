@@ -158,6 +158,8 @@ inductive Insn (H K : Type) where
 abbrev Concrete := Insn Imm KfuncId
 abbrev NoExternal := Insn Empty Empty
 
+variable {H H' K K' : Type}
+
 def Insn.map (h : H → H') (k : K → K') : Insn H K → Insn H' K'
   | .core i => .core i
   | .helper id => .helper (h id)
