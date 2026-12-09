@@ -8,11 +8,25 @@ namespace Silmaril.Proofs.Machine.BPF.Translation
 open Silmaril.Machine.BPF Silmaril.Machine.BPF.Translation
 open Silmaril.Machine.BPF.Extended
 
+-- Explicit equations avoid generating a second set of named recursion
+-- equations in a proof closure that also includes Classic.Thms.
+private theorem read_zero (e : Classic.Env) (i : Int) (acc : ISA.Imm) :
+    Classic.readBE e i acc 0 = some acc := rfl
+
+private theorem read_next (e : Classic.Env) (i : Int) (acc : ISA.Imm) (n : Nat)
+    (hi : i ≥ 0) :
+    Classic.readBE e i acc (n + 1) =
+      e.packet[i.toNat]?.bind (fun b => Classic.readBE e (i + 1)
+        ((acc <<< 8) ||| b.setWidth 32) n) := by
+  change (if i ≥ 0 then e.packet[i.toNat]? else _).bind _ = _
+  rw [ite_eq_left hi]
+
 private theorem read_succ (e : Classic.Env) (i n : Nat) (acc : ISA.Imm) :
     Classic.readBE e ↑i acc (n + 1) =
       e.packet[i]?.bind (fun b => Classic.readBE e ↑(i + 1)
         ((acc <<< 8) ||| b.setWidth 32) n) := by
-  simp [Classic.readBE]
+  rw [read_next _ _ _ _ (by omega)]
+  simp
 
 private theorem read_agree (e : Classic.Env) (size : ISA.SmallSize) (k : Nat) :
     readWord .big (bytes (small size)) (fun i => e.packet.toList[k+i]?) =
@@ -22,7 +36,7 @@ private theorem read_agree (e : Classic.Env) (size : ISA.SmallSize) (k : Nat) :
       show List.range 1 = [0] from rfl, show List.range 2 = [0,1] from rfl,
       show List.range 4 = [0,1,2,3] from rfl, List.foldlM_cons, List.foldlM_nil,
       Array.getElem?_toList, Nat.add_zero, Nat.add_assoc, Nat.reduceAdd]
-  all_goals cases e.packet[k]? <;> simp [lane, Classic.readBE, widen]
+  all_goals cases e.packet[k]? <;> simp [lane, read_zero, widen]
 
   all_goals cases e.packet[k+1]? <;> simp [widen]
   case w.some.some =>
@@ -40,7 +54,7 @@ private theorem read_agree (e : Classic.Env) (size : ISA.SmallSize) (k : Nat) :
 private theorem read_past (e : Classic.Env) (i : Int) (hi : i ≥ e.packet.size)
     (size : ISA.SmallSize) : Classic.readBE e i 0 (Classic.width size) = none := by
   have h : e.packet[i.toNat]? = none := by simp [show i.toNat ≥ e.packet.size by omega]
-  cases size <;> simp [Classic.width, Classic.readBE, show i ≥ 0 by omega, h]
+  cases size <;> simp [Classic.width, read_next, show i ≥ 0 by omega, h]
 
 theorem packet_agree (e : Classic.Env) (size : ISA.SmallSize) (k : ISA.Imm)
     (h : k.toInt ≥ 0 ∨ Flat e) :
