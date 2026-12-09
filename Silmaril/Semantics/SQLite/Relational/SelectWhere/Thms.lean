@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.SQLite.Relational.SelectWhere.Defs
+public import Silmaril.Semantics.SQLite.Relational.Observation.Thms
 
 /-!
 # Commuting diagrams for the executable SELECT-WHERE fragment
@@ -16,14 +17,15 @@ byte/catalog adequacy.
 namespace Silmaril.SQLite.Relational.SelectWhere
 
 open Silmaril.SQLite.Relational (SqlValue)
+open Silmaril.Relational (ResultRows)
 
 section Observations
 
-@[simp] theorem Full.success_completed (answer : Answer) :
-    Full.success (.completed answer) = some answer := rfl
+@[simp] theorem Full.success_done (answer : Answer) :
+    Full.success (.done answer) = some answer := rfl
 
-@[simp] theorem Full.success_rejected (reason : String) :
-    Full.success (.rejected reason) = none := rfl
+@[simp] theorem Full.success_reject (reason : String) :
+    Full.success (.reject reason) = none := rfl
 
 @[simp] theorem Full.success_error (error : EvalError) :
     Full.success (.error error) = none := rfl
@@ -45,8 +47,10 @@ different observations. -/
 theorem zeroRows_ne_oneNullRow (labels : List String) :
     Answer.ofRows labels [] ≠ Answer.ofRows labels [[SqlValue.null]] := by
   intro h
-  have hcard := congrArg Multiset.card (congrArg Answer.rows h)
-  simp [Answer.ofRows] at hcard
+  have hcard := congrArg (fun rows => match rows with
+    | Silmaril.Relational.ResultRows.bag rows => rows.card
+    | _ => 0) (congrArg Answer.rows h)
+  simp [Answer.ofRows, Answer.rows] at hcard
 
 end Observations
 

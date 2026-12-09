@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.SQLite.Relational.Value.Defs
+public import Silmaril.Semantics.SQLite.Relational.Observation.Defs
 public import Silmaril.Semantics.Relational.Query.Result
 public import Mathlib.Data.Multiset.Defs
 
@@ -20,10 +21,10 @@ scalar behavior parameterized by a `FunctionMeanings` record. A fixed
 SQLite-3.54.1-informed profile is provided for `typeof/1`, lazy `ifnull/2`,
 and partial `length/1`.
 
-Observation boundary: `Full.success` returns an `Answer` only for a completed
-success. Rejections, defined errors, prefixes and aborts return `none`; UB is a
-separate layer, not a `Full` case. Thus zero result rows and one row containing
-SQL NULL are distinct successful answers, while non-success observations do not
+Observation boundary: `Full.success` returns an `Answer` only for `.done a`.
+Rejects, defined errors, prefixes and aborts return `none`; UB is a separate
+layer, not a `Full` case. Thus zero result rows and one row containing SQL NULL
+are distinct successful answers, while non-success observations do not
 masquerade as empty answers.
 
 Logical-catalog lifting boundary: commit
@@ -40,6 +41,7 @@ using the commuting diagrams below.
 namespace Silmaril.SQLite.Relational.SelectWhere
 
 open Silmaril.SQLite.Relational (SqlValue StorageClass Text)
+open Silmaril.Relational (ResultRows)
 
 inductive SqlTruth where
   | isTrue | isFalse | isUnknown
@@ -212,25 +214,35 @@ def lookupTwo {leftWidth rightWidth : Nat} (leftRow rightRow : List SqlValue) :
   | .inl ref => leftRow.getD ref.val .null
   | .inr ref => rightRow.getD ref.val .null
 
-structure Answer where
-  labels : List String
-  rows : Multiset (List SqlValue)
-  deriving DecidableEq
+/-- Successful SELECT answer: ordered column labels (including duplicates) and
+row observations. Use `.bag` unless a separate ordering theorem fixes a
+sequence including ties. -/
+abbrev Answer := List String × ResultRows (List SqlValue)
 
-def Answer.ofRows (labels : List String) (rows : List (List SqlValue)) : Answer :=
-  ⟨labels, (rows : Multiset (List SqlValue))⟩
+namespace Answer
+
+def labels (answer : Answer) : List String := answer.1
+
+def rows (answer : Answer) : ResultRows (List SqlValue) := answer.2
+
+def ofRows (labels : List String) (rows : List (List SqlValue)) : Answer :=
+  (labels, .bag (rows : Multiset (List SqlValue)))
+
+def ofOrderedRows (labels : List String) (rows : List (List SqlValue)) : Answer :=
+  (labels, .ordered rows)
+
+end Answer
 
 abbrev Result := Except EvalError Answer
 
 /-- Full observations at this layer. UB is intentionally separate: there is no
 UB constructor here. -/
 inductive Full where
-  | completed (answer : Answer)
-  | rejected (reason : String)
+  | done (answer : Answer)
+  | reject (reason : String)
   | error (error : EvalError)
   | prefix (labels : List String) (rows : List (List SqlValue))
   | abort (reason : String)
-  deriving DecidableEq
 
 namespace Full
 
@@ -238,8 +250,8 @@ namespace Full
 else returns `none`; in particular, failure is not confused with an empty
 successful answer. -/
 def success : Full → Option Answer
-  | .completed answer => some answer
-  | .rejected _ => none
+  | .done answer => some answer
+  | .reject _ => none
   | .error _ => none
   | .prefix _ _ => none
   | .abort _ => none
@@ -248,18 +260,53 @@ end Full
 
 /-- View the total evaluator result as a full observation. -/
 def Result.toFull : Result → Full
-  | .ok answer => .completed answer
+  | .ok answer => .done answer
   | .error error => .error error
 
 /-- Logical-catalog success evidence needed to lift parsed bytes into a
 resolved footprint. These fields correspond to the checkpoint documented in
 `tests/formats/sqlite-immutable/README.md` at commit
-`3759c4258554b93fd183c99a288abcbbd0eeafd7`. -/
+`3759c4258554b93fd183c99a288abcbbd0eeafd7`. Catalog success alone is not a
+SELECT completion theorem. -/
 structure LogicalCatalogAdequacy where
   ofBytesSuccess : Prop
   readTableSuccess : Prop
   materializeSuccess : Prop
   rootRowsWitness : Prop
+
+/-- A resolved scalar meaning is keyed by name and arity; integration proofs
+must preserve every key the query can call. -/
+structure FunctionKey where
+  name : String
+  arity : Nat
+  deriving DecidableEq
+
+/-- Integration contract for moving from parsed AST + bindings to this local
+evaluator. It records the obligations that are deliberately outside the
+standalone commuting proof: fixed bindings, complete resolved function footprint,
+evaluator locality, preserved meanings, and actual SELECT completion. -/
+structure ResolvedFootprint where
+  bindingsFixed : Prop
+  functions : List FunctionKey
+  functionsComplete : Prop
+  evaluatorLocal : Prop
+  preservedMeanings : Prop
+  selectCompleted : Prop
+
+/-- The observation extension used by read-only SQLite SELECT proofs. The file
+snapshot stays in `F`; queries are `AST × Inputs`. -/
+abbrev SelectExt (F AST Inputs : Type*) := Ext F (AST × Inputs) Answer
+
+/-- Admitted parser query translation for `Q = AST × Inputs`. -/
+def admittedTranslation {Raw AST Inputs : Type*} (parse : Raw → Option AST) :
+    Ext.Admitted parse × Inputs → AST × Inputs :=
+  Prod.map (Ext.parsed parse) id
+
+/-- Pull a parsed-AST observation relation back to admitted raw syntax while
+keeping bindings/inputs fixed. -/
+def admitted {F Raw AST Inputs : Type*} (parse : Raw → Option AST)
+    (sem : SelectExt F AST Inputs) : Ext F (Ext.Admitted parse × Inputs) Answer :=
+  Ext.reindex id (admittedTranslation parse) sem
 
 structure Select1 (width : Nat) where
   labels : List String
@@ -334,6 +381,8 @@ lift parsed SQLite bytes or a parsed database into these typed rows. -/
 structure ResolverFootprint where
   query : SelectN
   inputRows : List (List (List SqlValue))
+  /-- Complete resolved local-evaluator footprint for this SELECT. -/
+  resolved : ResolvedFootprint
   /-- Optional logical-catalog evidence when this footprint comes from parsed
   SQLite bytes through `SqliteSession.LogicalCatalog`. -/
   logicalCatalog : Option LogicalCatalogAdequacy := none
