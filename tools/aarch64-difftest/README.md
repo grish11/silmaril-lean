@@ -4,8 +4,10 @@ Untrusted tooling for the differential check of the AArch64 model
 (`Silmaril/Machine/AArch64`): run single A64 instructions on a real arm64 CPU, or on
 `qemu-aarch64`, from a chosen start state, and record what happened as a *vector file*:
 X0–X30, SP, PC, NZCV, the changed memory bytes, and whether the instruction retired,
-faulted or hung. Replaying the vectors in Lean, and comparing them with the model's
-`step`, is a later step. Nothing here is imported by the library or run by `make check`.
+faulted or hung. The native vectors in `data/aarch64/difftest/` are replayed in Lean
+against the model's `step` (`Silmaril/Machine/AArch64/Difftest`), `check-vectors.sh` checks
+their sha256 and the sources their header pins, and `make check` runs both. The library
+imports nothing from here; it reads `cases.txt` for the case ids.
 
 | File | Role |
 |---|---|
@@ -14,6 +16,7 @@ faulted or hung. Replaying the vectors in Lean, and comparing them with the mode
 | `gen.py` | `build` (check and assemble the cases, compile the harness) and `check-smoke` |
 | `run.sh` | Docker wrapper: `build`, `qemu`, `check-smoke` |
 | `native.sh` | runs a built harness natively on an arm64 Linux machine |
+| `check-vectors.sh` | the native vectors' sha256, and their header's pins of these sources |
 
 ## Running
 
