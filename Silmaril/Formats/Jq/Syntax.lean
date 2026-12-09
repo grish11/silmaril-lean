@@ -62,12 +62,37 @@ private meta def quoteBinOp : BinOp → Lean.Expr
   | .add => Lean.mkConst ``BinOp.add
   | .sub => Lean.mkConst ``BinOp.sub
   | .mul => Lean.mkConst ``BinOp.mul
+  | .div => Lean.mkConst ``BinOp.div
+  | .mod => Lean.mkConst ``BinOp.mod
 
 private meta def jqExprTy : Lean.Expr :=
   Lean.mkConst ``Silmaril.Formats.Jq.Expr
 
 private meta def jqObjEntryTy : Lean.Expr :=
   Lean.mkApp (Lean.mkConst ``ObjEntry) jqExprTy
+
+private meta def jqPatternTy : Lean.Expr :=
+  Lean.mkApp (Lean.mkConst ``Pattern) jqExprTy
+
+private meta def jqPatObjEntryTy : Lean.Expr :=
+  Lean.mkApp2 (Lean.mkConst ``PatObjEntry) jqExprTy jqPatternTy
+
+private meta def jqParamTy : Lean.Expr :=
+  Lean.mkConst ``Param
+
+private meta def quoteParam : Param → Lean.Expr
+  | .filter name => Lean.mkApp (Lean.mkConst ``Param.filter) (Lean.toExpr name)
+  | .val name => Lean.mkApp (Lean.mkConst ``Param.val) (Lean.toExpr name)
+
+private meta def quoteAssignOp : AssignOp → Lean.Expr
+  | .pipe => Lean.mkConst ``AssignOp.pipe
+  | .set => Lean.mkConst ``AssignOp.set
+  | .add => Lean.mkConst ``AssignOp.add
+  | .sub => Lean.mkConst ``AssignOp.sub
+  | .mul => Lean.mkConst ``AssignOp.mul
+  | .div => Lean.mkConst ``AssignOp.div
+  | .mod => Lean.mkConst ``AssignOp.mod
+  | .definedOr => Lean.mkConst ``AssignOp.definedOr
 
 private meta partial def quoteExpr : Silmaril.Formats.Jq.Expr → Lean.Expr
   | .identity => Lean.mkConst ``Silmaril.Formats.Jq.Expr.identity
@@ -115,6 +140,27 @@ private meta partial def quoteExpr : Silmaril.Formats.Jq.Expr → Lean.Expr
     Lean.mkApp (Lean.mkConst ``Silmaril.Formats.Jq.Expr.select) (quoteExpr pred)
   | .var name =>
     Lean.mkApp (Lean.mkConst ``Silmaril.Formats.Jq.Expr.var) (Lean.toExpr name)
+  | .bind val pats body =>
+    Lean.mkApp3 (Lean.mkConst ``Silmaril.Formats.Jq.Expr.bind)
+      (quoteExpr val) (quoteList jqPatternTy quotePattern pats) (quoteExpr body)
+  | .reduce source pats init update =>
+    Lean.mkApp4 (Lean.mkConst ``Silmaril.Formats.Jq.Expr.reduce)
+      (quoteExpr source) (quoteList jqPatternTy quotePattern pats)
+      (quoteExpr init) (quoteExpr update)
+  | .foreach source pats init update extract =>
+    Lean.mkApp5 (Lean.mkConst ``Silmaril.Formats.Jq.Expr.foreach)
+      (quoteExpr source) (quoteList jqPatternTy quotePattern pats)
+      (quoteExpr init) (quoteExpr update) (quoteOption jqExprTy quoteExpr extract)
+  | .defFunc name params body rest =>
+    Lean.mkApp4 (Lean.mkConst ``Silmaril.Formats.Jq.Expr.defFunc)
+      (Lean.toExpr name) (quoteList jqParamTy quoteParam params) (quoteExpr body) (quoteExpr rest)
+  | .update op lhs rhs =>
+    Lean.mkApp3 (Lean.mkConst ``Silmaril.Formats.Jq.Expr.update)
+      (quoteAssignOp op) (quoteExpr lhs) (quoteExpr rhs)
+  | .label name body =>
+    Lean.mkApp2 (Lean.mkConst ``Silmaril.Formats.Jq.Expr.label) (Lean.toExpr name) (quoteExpr body)
+  | .breakLabel name =>
+    Lean.mkApp (Lean.mkConst ``Silmaril.Formats.Jq.Expr.breakLabel) (Lean.toExpr name)
   | .builtin name args =>
     Lean.mkApp2 (Lean.mkConst ``Silmaril.Formats.Jq.Expr.builtin)
       (Lean.toExpr name) (quoteList jqExprTy quoteExpr args)
@@ -124,6 +170,23 @@ where
     | .expr k => Lean.mkApp2 (Lean.mkConst ``ObjKey.expr) jqExprTy (quoteExpr k)
   quoteObjEntry (e : ObjEntry Silmaril.Formats.Jq.Expr) : Lean.Expr :=
     Lean.mkApp3 (Lean.mkConst ``ObjEntry.mk) jqExprTy (quoteObjKey e.key) (quoteExpr e.val)
+  quotePatObjKey : PatObjKey Silmaril.Formats.Jq.Expr → Lean.Expr
+    | .lit name => Lean.mkApp2 (Lean.mkConst ``PatObjKey.lit) jqExprTy (Lean.toExpr name)
+    | .expr k => Lean.mkApp2 (Lean.mkConst ``PatObjKey.expr) jqExprTy (quoteExpr k)
+  quotePatObjEntry : PatObjEntry Silmaril.Formats.Jq.Expr (Pattern Silmaril.Formats.Jq.Expr) → Lean.Expr
+    | .field k p =>
+      Lean.mkApp4 (Lean.mkConst ``PatObjEntry.field) jqExprTy jqPatternTy
+        (quotePatObjKey k) (quotePattern p)
+    | .bindVar name p? =>
+      Lean.mkApp4 (Lean.mkConst ``PatObjEntry.bindVar) jqExprTy jqPatternTy
+        (Lean.toExpr name) (quoteOption jqPatternTy quotePattern p?)
+  quotePattern : Pattern Silmaril.Formats.Jq.Expr → Lean.Expr
+    | .var name => Lean.mkApp2 (Lean.mkConst ``Pattern.var) jqExprTy (Lean.toExpr name)
+    | .array ps =>
+      Lean.mkApp2 (Lean.mkConst ``Pattern.array) jqExprTy (quoteList jqPatternTy quotePattern ps)
+    | .object es =>
+      Lean.mkApp2 (Lean.mkConst ``Pattern.object) jqExprTy
+        (quoteList jqPatObjEntryTy quotePatObjEntry es)
 
 private meta def quoteCompiled (c : Compiled) : Lean.Expr :=
   Lean.mkApp2 (Lean.mkConst ``Compiled.mk) (Lean.toExpr c.source) (quoteExpr c.expr)

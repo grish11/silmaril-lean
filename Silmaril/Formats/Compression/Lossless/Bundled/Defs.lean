@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Formats.Compression.Lossless.Core.Defs
 public import Silmaril.Formats.Compression.Lossless.Rel.Thms
 public import Silmaril.Formats.Compression.Lossless.Reindex.Thms
 
@@ -31,19 +32,9 @@ namespace Silmaril.Formats.Compression
 
 universe u v
 
-/-- A lawful lossless code: stored bytes related to the plaintexts they denote,
-at most one plaintext per stored form. -/
-structure Lossless (α : Type u) where
-  rel : Lossless.Rel α
-  lawful : rel.Lawful
-
 namespace Lossless
 
 variable {α : Type u} {β : Type v}
-
-/-- Codes are determined by their relations. -/
-@[ext] theorem ext {L M : Lossless α} (h : L.rel = M.rel) : L = M := by
-  cases L; cases M; cases h; rfl
 
 /-- A relation below a lawful code is a lawful code. -/
 def ofLe (L : Lossless α) (R : Rel α) (le : R ≤ L.rel) : Lossless α := ⟨R, lawful_of_le le L.lawful⟩
@@ -57,9 +48,6 @@ def inf (L : Lossless α) (R : Rel α) : Lossless α := ⟨L.rel ⊓ R, inf_lawf
 /-- The join of two compatible codes. -/
 def sup (L M : Lossless α) (compatible : L.rel.Compatible M.rel) : Lossless α :=
   ⟨L.rel ⊔ M.rel, (sup_lawful_iff (R := L.rel) (S := M.rel) L.lawful M.lawful).mpr compatible⟩
-
-/-- Push a code forward along any plaintext map. -/
-def push (f : α → β) (L : Lossless α) : Lossless β := ⟨Rel.push f L.rel, Rel.push_lawful (R := L.rel) f L.lawful⟩
 
 instance : PartialOrder (Lossless α) where
   le L M := L.rel ≤ M.rel

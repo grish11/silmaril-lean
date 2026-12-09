@@ -293,13 +293,14 @@ theorem prepare_exact {parent : LexicalBlock} {formals : List PlainKeywordParame
     binding_exact site.declaration.signature binding
   cases result with
   | error error =>
-    simp only [prepareExpanded, bind, EStateM.bind, loaded, found, permitted, dite_true, Declaration.bind, Except.mapError, boundExact, fromExcept]
+    simp only [prepareExpanded, bind, EStateM.bind, loaded, found, activationPermit_of_mem _ permitted,
+      Declaration.bind, Except.mapError, boundExact, fromExcept, pure, EStateM.pure]
     rfl
   | ok bound =>
     obtain ⟨assigned, packed, packing, kept, bindings, exactPack⟩ := packs_total site.declaration.signature state bound
     refine ⟨assigned, packed, packing, kept, bindings, ?_⟩
-    simp only [prepareExpanded, bind, EStateM.bind, loaded, found, permitted, dite_true, Declaration.bind, Except.mapError, boundExact, fromExcept,
-      pure, EStateM.pure, exactPack]
+    simp only [prepareExpanded, bind, EStateM.bind, loaded, found, activationPermit_of_mem _ permitted,
+      Declaration.bind, Except.mapError, boundExact, fromExcept, pure, EStateM.pure, exactPack]
 
 
 end Silmaril.Proofs.Languages.Starlark.Modules.Resolve.Capture.Trace.Defaults.Nested.Sequence.Recursive.Call.Named

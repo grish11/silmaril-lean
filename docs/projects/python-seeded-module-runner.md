@@ -271,6 +271,46 @@ checks the unchanged `testfuncfinally2.py` and `testfuncfinally3.py`,
 their physical prefixes, and reached state and frame controls against
 CPython 3.13.5.
 
+## Single-name deletion in a checked module `try`
+
+The exceptional-suite checker accepts `del name` for one resolved module
+binding. It uses the same deletion operation as top-level `del`: it does
+not consult builtins to decide whether a binding exists. A reached miss
+raises `NameError` before the next statement. The surrounding `try` still
+owns handler cleanup, `else`, and `finally`; deleting a handler target
+explicitly does not cancel its implicit removal on arm exit. Ordinary
+handler cleanup exposes an existing builtin of the same name after
+removing the module binding; an already deleted target is harmless.
+Attribute, item and multiple-target deletion are not added by this rule.
+
+The unchanged whole `testtry15.py` completes under the existing stock
+module supplies: `raise TypeError` reaches its handler, which deletes `e`,
+and the module finishes with `e` absent. The empty, legacy, and narrow
+recipes still deliver the missing `TypeError` lookup. The module provider
+is the same in the stock projection and split-provider runs; there is no
+entered child frame in this pin. Run the
+[CPython differential](../../scripts/check-python-try-delete-name.py) with
+`--corpus /path/to/pinned/rigorous --output /path/to/evidence.json`.
+
+## Exact stock exception-class assertions in a module `try`
+
+A checked suite can assert `caught.__class__ == expected` without a
+message, where both names resolve in the module. The runner reads the
+receiver first and takes the exact class of the reached stock exception
+instance, not the handler's filter. It then reads the expected name and
+compares two classified stock classes. Either lookup can deliver a
+`NameError`. An unclassified receiver or expected value gives a model
+refusal, not an inferred attribute error or a false comparison. No
+context or cause chains, custom descriptors, or rich comparisons are
+added by this rule.
+
+The unchanged `testtry4.py` (`raise Exception`) and `testtry5.py`
+(`raise Exception()`) complete with the existing broad stock module
+supplies. Empty, legacy and narrow recipes still miss `Exception`
+before entering the handler. The [`CPython comparison`](../../scripts/check-python-exception-class-test.py)
+checks both whole inputs, the exact subclass of a caught instance,
+lookup order, and the reached namespace through handler cleanup.
+
 ## Linked return in a bare handler’s `else`
 
 For a single bare arm and a straight-line `else` containing a return,

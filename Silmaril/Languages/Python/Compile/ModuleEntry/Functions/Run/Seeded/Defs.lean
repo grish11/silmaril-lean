@@ -3208,12 +3208,28 @@ def raiseText? : Value → Option Core.Text
   | .text text => some text
   | _ => none
 
+/-- Delete a module binding without consulting the builtin provider. -/
+def deleteModuleName (space : Namespace) (name : String) : Except ModuleFailure Namespace :=
+  if (Core.Module.SeededCall.lookupBinding space.moduleGlobals name).isSome then
+    .ok (space.unbindGlobal name)
+  else .error (.raised (.runtime (.nameError name)))
+
 def exceptionalStep {scope : Scope} (heap : Heap) (space : Namespace) : ExceptionalTry.Step scope → Except ModuleFailure Namespace
   | .scalar action => scalarStep space action heap
   | .raiseName operand => .error ((operand.checkedError space.lookupGlobal raiseValue).elim .unsupported (.raised ∘ .runtime))
   | .raiseCall call =>
     .error ((call.error space.lookupGlobal raiseValue raiseText?).elim .unsupported (.raised ∘ .runtime))
   | .raiseInactive => .error (.raised (.runtime .noActiveException))
+  | .deleteName name _ => deleteModuleName space name
+  | .assertExceptionClass test =>
+    let read name := (space.lookupGlobal name).elim
+      (.error (ModuleFailure.raised (.runtime (.nameError name)))) Except.ok
+    match test.evaluate read
+        (fun | .exceptionInstance value => some value.classify | _ => none)
+        (fun | .exceptionClass kind => some kind | _ => none) .unsupported with
+    | .ok true => .ok space
+    | .ok false => .error (.raised (.assertionError .empty))
+    | .error error => .error error
 
 def handlerClass : Value → ExceptionalTry.HandlerClass
   | .exceptionClass kind => .stock kind
@@ -4633,11 +4649,9 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .keywordTuple site => unselectedKeywordEffect space context site
   | .deleteGlobal name =>
     let live := applyGlobalWrites space context.heap
-    if (Core.Module.SeededCall.lookupBinding live.moduleGlobals name).isSome then
-      let remaining := live.moduleGlobals.filter fun (key, _) => key != name
-      ({ binding := .ok none, calls := [], reachedGlobals := some remaining }, context.heap.clearGlobalWrites)
-    else
-      (⟨.error (.raised (.runtime (.nameError name))), [], some live.moduleGlobals⟩, context.heap.clearGlobalWrites)
+    match deleteModuleName live name with
+    | .ok remaining => (⟨.ok none, [], some remaining.moduleGlobals⟩, context.heap.clearGlobalWrites)
+    | .error error => (⟨.error error, [], some live.moduleGlobals⟩, context.heap.clearGlobalWrites)
   | .bindLiveName destination source =>
     let live := applyGlobalWrites space context.heap
     let value := (readIndexedReceiver live context source).bind fun value =>

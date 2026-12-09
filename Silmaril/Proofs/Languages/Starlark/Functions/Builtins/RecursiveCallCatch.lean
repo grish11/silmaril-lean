@@ -15,9 +15,11 @@ theorem prepare_reentry (program : Program) (available : List DeclarationId) (ac
     (state : State) (address : Address) (closure : Closure) (declaration : Declaration)
     (cell : getClosure address state = .ok closure state)
     (linked : program[closure.declaration]? = some declaration)
-    (denied : closure.declaration ∉ available) :
+    (denied : closure.declaration ∉ available)
+    (unmarked : program.size + closure.declaration ∉ available) :
     prepareExpanded program available actual (.function address) state = .error (.recursiveCall closure.declaration) state := by
-  simp [prepareExpanded, bind, EStateM.bind, cell, linked, denied] <;> rfl
+  simp [prepareExpanded, activationPermit, bind, EStateM.bind, cell, linked, denied, unmarked, fromExcept]
+  rfl
 
 theorem observe_default (program : Program) (state : State) (disabled : state.recursiveCallDiagnostic = false) :
     linkedErrorBytes? program state = errorBytes? := by

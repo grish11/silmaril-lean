@@ -145,8 +145,12 @@ def activate (state : State) (declaration : Declaration) (captures : List Captur
   arguments.foldl (fun next (binding, value) =>
     next.write binding value) frame
 
+/-- `id` is the invocation permit consumed by the body continuation. In the
+ordinary profile that permit is the linked declaration ID. The recursive
+profile uses separate permits; neither a permit nor its consumption changes
+the closure's linked declaration or its captures. -/
 structure Prepared (available : List DeclarationId) where
-  id : DeclarationId
+  id : Nat
   permitted : id ∈ available
   body : Body
 
@@ -163,6 +167,22 @@ def prepareBuiltin {available : List DeclarationId} (actual : Actual) : Builtin 
     else .error (if state.heap[address]?.isNone then .danglingAddress address else .wrongCellKind address) state
   | id => pure (.builtin id actual)
 
+/-- On a table of size `size`, declaration marks occupy `[size, 2*size)`;
+recursive activation permits occupy the interval starting at `2*size`.
+Only an in-bounds, marked declaration can take a recursive permit. -/
+def activationPermit (size : Nat) (available : List DeclarationId) (code : DeclarationId) :
+    Except Error {permit : Nat // permit ∈ available} :=
+  if h : code ∈ available then .ok ⟨code, h⟩
+  else if code < size && available.contains (size + code) then
+    match found : available.find? (fun permit => 2 * size ≤ permit) with
+    | some permit => .ok ⟨permit, List.mem_of_find?_eq_some found⟩
+    | none => .error (.recursiveActivationLimit code)
+  else .error (.recursiveCall code)
+
+@[simp] theorem activationPermit_of_mem (size : Nat) {available : List DeclarationId}
+    {code : DeclarationId} (h : code ∈ available) : activationPermit size available code = .ok ⟨code, h⟩ := by
+  simp [activationPermit, h]
+
 def prepareExpanded (program : Program) (available : List DeclarationId) (actual : Actual) :
     Lists.Value → Meaning (CallPlan available)
   | .builtin id => prepareBuiltin actual id
@@ -170,14 +190,13 @@ def prepareExpanded (program : Program) (available : List DeclarationId) (actual
     let closure ← getClosure address
     match program[closure.declaration]? with
     | none => throw (.unknownDeclaration closure.declaration)
-    | some declaration =>
-      if h : closure.declaration ∈ available then do
-        let bound ← fromExcept (declaration.bind closure.defaults actual)
-        let assigned ← packArgs declaration.signature bound
-        fun state =>
-          .ok (.closure ⟨closure.declaration, h, declaration.body⟩)
-            (activate state declaration closure.captures assigned)
-      else throw (.recursiveCall closure.declaration)
+    | some declaration => do
+      let permit ← fromExcept (activationPermit program.size available closure.declaration)
+      let bound ← fromExcept (declaration.bind closure.defaults actual)
+      let assigned ← packArgs declaration.signature bound
+      fun state =>
+        .ok (.closure ⟨permit.val, permit.property, declaration.body⟩)
+          (activate state declaration closure.captures assigned)
   | _ => throw .notCallable
 
 /-- Expand evaluated operands before callability, then check re-entry before binding. -/
