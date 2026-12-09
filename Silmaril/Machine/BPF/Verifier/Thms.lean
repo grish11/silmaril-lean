@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Machine.BPF.Verifier.Defs
 import Silmaril.Proofs.Machine.BPF.Verifier.Safety
+import Silmaril.Proofs.Machine.BPF.Verifier.Fragment
 
 public section
 
@@ -26,6 +27,13 @@ theorem union_le_iff (family : Pred (Pred P)) (b : Pred P) :
 theorem le_intersection_iff (a : Pred P) (family : Pred (Pred P)) :
     Included a (intersection family) ↔ ∀ b, family b → Included a b :=
   ⟨fun h b hb p hp => h p hp b hb, fun h p hp b hb => h b hb p hp⟩
+
+theorem union_eq_sup (family : Pred (Pred P)) : union family = CompleteLattice.sup family :=
+  is_sup_unique (union_le_iff family) (CompleteLattice.sup_spec family)
+
+theorem intersection_eq_inf (family : Pred (Pred P)) : intersection family = inf family :=
+  PartialOrder.rel_antisymm (le_inf (fun b hb _ hp => hp b hb))
+    ((le_intersection_iff _ family).mpr (fun _ h => inf_le h))
 
 theorem exact_iff (check : Checker P) (spec : Pred P) :
     Sound check spec ∧ Complete check spec ↔ accepts check = spec :=
@@ -91,4 +99,34 @@ theorem checkCert_sound {S : Type u} {A : Type v} [DecidableEq A] {sys : System 
     (model : Models sys covers entry transfer) (accepted : checkCert entry transfer cert = true) :
     Safe sys := Proofs.Machine.BPF.Verifier.checkCert_sound model accepted
 
+theorem verify_sound {S : Type u} {A : Type v} [DecidableEq A] {sys : System S}
+    {covers : A → S → Prop} {entry : A} {transfer : Transfer A} {fuel : Nat}
+    (model : Models sys covers entry transfer) (accepted : verify entry transfer fuel = true) :
+    Safe sys := checkCert_sound model accepted
+
+/-- A strict rank on every abstract edge also rules out infinite concrete executions. -/
+theorem ranked_sound {S : Type u} {A : Type v} [DecidableEq A] {sys : System S}
+    {covers : A → S → Prop} {entry : A} {transfer : Transfer A} {cert : List A}
+    (model : Models sys covers entry transfer) {rank : A → Nat}
+    (accepted : checkCert entry (ranked rank transfer) cert = true) :
+    Safe sys ∧ Terminates sys := Proofs.Machine.BPF.Verifier.ranked_sound model accepted
+
+namespace Fragment
+
+theorem models (p : Program) : Models (system p) Covers entry (transfer p) :=
+  Proofs.Machine.BPF.Verifier.Fragment.models p
+
+theorem certificate_sound {p : Program} {cert : List Shape}
+    (accepted : checkCert entry (transfer p) cert = true) : Safe (system p) :=
+  checkCert_sound (models p) accepted
+
+/-- For every input word, execution at each reachable state continues or halts without fault. -/
+theorem check_sound (fuel : Nat) : Sound (check fuel) (fun p => Safe (system p)) :=
+  fun p h => verify_sound (models p) h
+
+theorem checkRanked_sound (fuel : Nat) (rank : Shape → Nat) :
+    Sound (checkRanked fuel rank) (fun p => Safe (system p) ∧ Terminates (system p)) :=
+  fun p h => ranked_sound (models p) h
+
+end Fragment
 end Silmaril.Machine.BPF.Verifier
