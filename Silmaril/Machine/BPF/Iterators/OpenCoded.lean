@@ -20,6 +20,7 @@ inductive Family where
 /-- Selected build switches. Registration, BTF and a compatible program are assumed. -/
 structure Config where
   bpfSyscall : Bool := true
+  bpfEvents : Bool := true
   cgroups : Bool := false
   schedClassExt : Bool := false
   dmaSharedBuffer : Bool := false
@@ -34,7 +35,7 @@ def Family.enabled (f : Family) (c : Config) : Bool :=
     | _ => true
 
 inductive Site where
-  | lsm | traceIter | tracing | structOps | syscall | other
+  | lsm | traceIter | tracing | tracepoint | perfEvent | structOps | syscall | other
   deriving DecidableEq, Repr
 
 /-- Facts about the enclosing scope. RCU protection must survive across calls.
@@ -48,9 +49,9 @@ structure Context where
 def Family.contextOK (f : Family) (c : Context) : Bool :=
   match f with
   | .task | .css => c.rcu
-  | .scxDsq => c.rcu && [.structOps, .tracing, .traceIter, .syscall].contains c.site
+  | .scxDsq => c.rcu && c.site != .other
   | .cssTask => c.site == .lsm || c.site == .traceIter || c.sleepable
-  | .kmemCache | .dmabuf => c.sleepable && c.maySleep
+  | .kmemCache | .dmabuf => c.sleepable && !c.rcu && c.maySleep
   | _ => true
 
 /-- In these implementations a NULL position is also the starting position. -/
@@ -107,6 +108,12 @@ def Snapshot.pull (it : Snapshot α) : Next (Position α) α := fun q =>
   let (x, rest) := it.next q
   x.map fun v => (v, rest)
 
+/-- A caller-supplied change to the unvisited suffix between yields.
+This abstracts interference without assuming a consistent snapshot. -/
+def Snapshot.changing (it : Snapshot α) (update : α → Cursor α → Cursor α) :
+    Next (Position α) α := fun q =>
+  (it.pull q).map fun (x, pos) => (x, { pos with rest := update x pos.rest })
+
 /-- Cleanup due on destruction, including break before NULL. -/
 def Snapshot.destroy (it : Snapshot α) (slot : Slot (Position α)) :
     Option ((Lease × Option (Hold × α)) × Slot (Position α)) :=
@@ -135,6 +142,12 @@ def bitsNew (words : Array UInt64) (present sizeOK allocated : Bool)
   else if copyRc ≠ 0 then .error .bits (if heap then copyRc else -14)
   else { family := .bits, created := Loops.bitsNew words
          lease := if heap then .bitStorage else .none }
+
+/-- Non-per-CPU allocator limit and the CONFIG_BPF_EVENTS probe-read fallback. -/
+def bitsConfigured (cfg : Config) (nodeBytes : Nat) (words : Array UInt64)
+    (present allocated : Bool) (copyRc : Int) : Snapshot Nat :=
+  bitsNew words present (8 * words.size + nodeBytes ≤ 4096) allocated
+    (if cfg.bpfEvents then copyRc else -14)
 
 structure Vma where
   start : UInt64

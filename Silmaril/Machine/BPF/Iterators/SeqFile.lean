@@ -24,7 +24,7 @@ structure SeqConfig extends Config where
   procFs : Bool := false
   inet : Bool := false
   unix : Bool := false
-  ipv6 : Bool := false
+  ipv6Builtin : Bool := false
 
 def Target.enabled (t : Target) (c : SeqConfig) : Bool :=
   c.bpfSyscall && match t with
@@ -34,7 +34,7 @@ def Target.enabled (t : Target) (c : SeqConfig) : Bool :=
     | .sockmap | .bpfSkStorageMap => c.net
     | .tcp | .udp => c.net && c.procFs && c.inet
     | .unix => c.net && c.procFs && c.unix
-    | .ipv6Route => c.net && c.procFs && c.inet && c.ipv6
+    | .ipv6Route => c.net && c.procFs && c.inet && c.ipv6Builtin
     | .netlink => c.net && c.procFs
     | _ => true
 
