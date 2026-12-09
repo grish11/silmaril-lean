@@ -88,6 +88,16 @@ documentation, image and module identities are in [reference.json](reference.jso
   handler errors, with exact B3 clean (`5 ≤ limits.maxBulkLen`) and fixed-clock
   persistent legacy `SessionTransaction` overlaps (`ClockedTransaction`,
   `ClockedTransaction.Wire`, `ClockedTransaction.Overlap`).
+- **[Experimental clocked multi-database WATCH, effects, and framed replay](experimental/clocked-watch.md)**
+  ([tranche 1 #6843](https://github.com/hiloopai/silmaril-lean/pull/6843),
+  [tranche 2 #6848](https://github.com/hiloopai/silmaril-lean/pull/6848), and
+  [tranche 3 #6851](https://github.com/hiloopai/silmaril-lean/pull/6851) merged on `main`)
+  adds ordered `(db, key)` handler/sample touch effects
+  (`ClockedTransaction.Effects`), the typed multi-DB `WATCH`/`UNWATCH`
+  lifecycle with exact B4 and persistent legacy overlaps
+  (`ClockedTransaction.Watch`, `Watch.Overlap`), and bounded framed replay with
+  slot-origin proofs and complete RESP2 byte checking
+  (`ClockedTransaction.Watch.Wire`, `Wire.Overlap`, `Wire.Resp2`).
 - **[Experimental clocked replay for generated `XADD`: standalone, wire profile, typed clean `EXEC`, wire clean `EXEC`, mixed standalone, and typed mixed clean `EXEC`](experimental/stream-clocked-replay.md)**
   ([PR #7932](https://github.com/hiloopai/silmaril-lean/pull/7932), merged on
   `main` at `79b449c6449684d5c9713b4b73f28e871daecce7`; wire profile
