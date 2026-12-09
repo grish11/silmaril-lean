@@ -55,19 +55,13 @@ failures, and reopened readback. This matrix does not restate those results
 or make new claims for file mode beyond the #9640 fixed-table profile above.
 
 Ordinary-file read work is tracked separately and is not native CLI coverage
-here. The first catalog adapter draft,
-[#10178](https://github.com/hiloopai/silmaril-lean/pull/10178) at
-[`ef8c6e64`](https://github.com/hiloopai/silmaril-lean/commit/ef8c6e64c070776ade9167afc3c0305d51d5ef0f),
-adds a pure `SqliteSession.ImmutableSnapshot` path and its first strict module
-build. Physical rowid-table integration and pinned ordinary-DDL/oracle checks
-remain pending in [#10177](https://github.com/hiloopai/silmaril-lean/pull/10177)
-and follow-ups. The active #10177 handoff (`03670148`) keeps the same cursor
-contract and makes no API change. An opt-in ordinary read-only CLI binding is
-owned separately (`f06a7f14`) as a stacked patch; it reuses the #10178/#10177
-adapters and fixtures, does not edit the evaluator, write code or existing
-defaults, and does not block those PRs. Successor end-to-end file-query fixtures
-should reuse those adapters or their generators once available, and should not
-be reported as passing Lean or CLI cases until the comparison actually runs.
+here. The authoritative adapter verification is in
+[#10178](https://github.com/hiloopai/silmaril-lean/pull/10178): 39
+adapter-level SQLite 3.54.1 SELECT comparisons passed across clean ordinary
+images, without new CLI routing. This matrix stays limited to runnable shell
+oracle coverage. Successor end-to-end CLI checks should reuse those fixtures
+and should not be reported as passing Lean or CLI cases until the comparison
+actually runs.
 
 ## Fixture matrix
 
