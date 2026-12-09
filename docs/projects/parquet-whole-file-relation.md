@@ -580,3 +580,32 @@ lifts the optional chunk relation to bytes.
 - **Not claimed.** `read_sound` stays at the framing level: a successful read
   does not imply `ChunkBytes`. Binding the required chunk relation of #9977 is
   the remaining follow-up.
+
+#### Converse along frame chains and optional chunks
+
+- **Admission.**
+  - `Page.HeaderWire.WindowAdmitted limits source chunk cursor`: the exact
+    parser window `fileBytes source cursor (headerWindowStop …)` reaches no
+    unsupported Compact field type.
+  - `FramesAdmitted` applies it at every frame's header cursor.
+  - Neither mentions `ChunkFrames`, `HeaderV2Wire` or `ChunkBytes`.
+- **`chunkFrames_of_readChunk`.** Suppose `Page.readChunk` returns frames, all
+  V2 data pages, whose windows are admitted. Then the frames satisfy
+  `ChunkFrames`. The proof reuses `readPage_exactPrefix`, `readChunk_chain` and
+  `readHeaderPrefix_converse`.
+- **Optional chunks** (`Optional/Chunk/Bytes/Converse`). The assumptions differ
+  by direction:
+  - `read_sound_bytes`: a successful read plus `HeadersAdmitted` (the windows at
+    the frames `Page.readChunk` returns) gives `ChunkBytes`. No decoder contract
+    is needed.
+  - `read_complete_bytes` (from #10050): `ChunkBytes` plus a decoder
+    `CompleteOn` contract and `PagesAdmit` gives a successful read. No window
+    admission is needed.
+  - `read_iff_bytes`: under all three assumptions, the reader returns the slots
+    exactly when `ChunkBytes` holds.
+- **Examples.**
+  - The serialized two-page optional chunk: `ChunkBytes` is recovered from the
+    reader's result.
+  - The same chunk with an `i8` field inside a first-page `statistics` struct.
+    Kernel evaluation shows both readers accept it, but `HeadersAdmitted` is
+    proved false for it.
