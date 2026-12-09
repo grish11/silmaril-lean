@@ -17,9 +17,10 @@ The supported fragment has typed single-table references, typed qualified
 references for a general FROM footprint, a two-table surface, SQL NULL and
 three-valued filtering, ordered column labels (including duplicates),
 duplicate-preserving bag rows when no ordering theorem fixes a sequence, and
-scalar behavior parameterized by a `FunctionMeanings` record. A fixed
-SQLite-3.54.1-informed profile is provided for `typeof/1`, lazy `ifnull/2`,
-and partial `length/1`.
+scalar behavior parameterized by a `FunctionMeanings` record. A checked
+fixture/reference profile is provided for a narrow set of `typeof/1`, lazy
+`ifnull/2`, `length/1`, equality and truthiness cases; it is not a global
+SQLite fidelity claim.
 
 Observation boundary: `Full.success` returns an `Answer` only for `.done a`.
 Rejects, defined errors, prefixes and aborts return `none`; UB is a separate
@@ -74,14 +75,16 @@ end SqlTruth
 /-- Errors of the checked evaluator. They are semantic failures of this
 fragment, not native SQLite process exits. -/
 inductive EvalError where
-  | lengthUnsupported (storage : StorageClass)
-  deriving DecidableEq, Repr
+  | truthUnsupported (value : SqlValue)
+  | equalUnsupported (left right : SqlValue)
+  | lengthUnsupported (value : SqlValue)
+  deriving DecidableEq
 
 /-- Parameterized meanings for the scalar operations used by this fragment.
 `ifnull2` receives its second operand as a thunk, so profiles can be lazy. -/
 structure FunctionMeanings where
-  truthOfValue : SqlValue → SqlTruth
-  equal : SqlValue → SqlValue → SqlTruth
+  truthOfValue : SqlValue → Except EvalError SqlTruth
+  equal : SqlValue → SqlValue → Except EvalError SqlTruth
   typeof1 : SqlValue → SqlValue
   ifnull2 : SqlValue → (Unit → Except EvalError SqlValue) → Except EvalError SqlValue
   length1 : SqlValue → Except EvalError SqlValue
@@ -94,22 +97,51 @@ def typeofName : SqlValue → String
   | .text _ => "text"
   | .blob _ => "blob"
 
-/-- Boolean interpretation used by the fixed checked profile. -/
-def sqliteTruthOfValue : SqlValue → SqlTruth
-  | .null => .isUnknown
-  | .integer 0 => .isFalse
-  | .integer _ => .isTrue
-  | .real _ | .text _ | .blob _ => .isFalse
+/-- The REAL bit pattern for `1.0`, used only by the checked fixture profile. -/
+def realOneBits : UInt64 := 0x3ff0000000000000
 
-def sqliteEqual (left right : SqlValue) : SqlTruth :=
-  if left == .null || right == .null then .isUnknown
-  else if left == right then .isTrue else .isFalse
+/-- The REAL bit patterns SQLite treats as numeric zero in the checked fixture profile. -/
+def realZeroBits : List UInt64 := [0x0000000000000000, 0x8000000000000000]
 
-def sqliteLength1 : SqlValue → Except EvalError SqlValue
+/-- Narrow Boolean interpretation used by the checked reference profile. Text
+truthiness is admitted only for the pinned numeric text literals exercised by
+this slice; other text/blob cases are unsupported rather than exposed as false
+SQLite answers. -/
+def checkedTruthOfValue : SqlValue → Except EvalError SqlTruth
+  | .null => .ok .isUnknown
+  | .integer 0 => .ok .isFalse
+  | .integer _ => .ok .isTrue
+  | .real real => .ok (if real.bits ∈ realZeroBits then .isFalse else .isTrue)
+  | value@(.text text) =>
+      if text == Text.utf8 "0" then .ok .isFalse
+      else if text == Text.utf8 "1" then .ok .isTrue
+      else .error (.truthUnsupported value)
+  | value@(.blob _) => .error (.truthUnsupported value)
+
+/-- Narrow equality for the checked reference profile. It covers the typed
+cases used by the standalone SELECT fixtures plus the pinned `1 = 1.0` and
+`1 = '1'` regressions. Other profile-sensitive comparisons are unsupported. -/
+def checkedEqual : SqlValue → SqlValue → Except EvalError SqlTruth
+  | .null, _ | _, .null => .ok .isUnknown
+  | .integer left, .integer right => .ok (if left == right then .isTrue else .isFalse)
+  | .integer 1, .real real | .real real, .integer 1 =>
+      .ok (if real.bits == realOneBits then .isTrue else .isFalse)
+  | .integer _, .text _ | .text _, .integer _ => .ok .isFalse
+  | .text left, .text right => .ok (if left == right then .isTrue else .isFalse)
+  | .blob left, .blob right => .ok (if left == right then .isTrue else .isFalse)
+  | left, right => .error (.equalUnsupported left right)
+
+/-- Narrow `length/1`: NULL, BLOB byte length, and well-formed UTF-8 text
+character count before the first NUL. Invalid UTF-8, UTF-16 and numeric
+formatting are outside this profile. -/
+def checkedLength1 : SqlValue → Except EvalError SqlValue
   | .null => .ok .null
-  | .text text => .ok (.integer (Int64.ofInt (Int.ofNat text.bytes.size)))
   | .blob bytes => .ok (.integer (Int64.ofInt (Int.ofNat bytes.size)))
-  | value => .error (.lengthUnsupported value.storageClass)
+  | value@(.text ⟨.utf8, bytes⟩) =>
+      match String.fromUTF8? bytes with
+      | some string => .ok (.integer (Int64.ofInt (Int.ofNat (string.toList.takeWhile (· != '\x00')).length)))
+      | none => .error (.lengthUnsupported value)
+  | value => .error (.lengthUnsupported value)
 
 /-- A named meanings package plus the stability obligation a resolver/runtime
 adapter must discharge when it reuses meanings across both sides of a diagram. -/
@@ -117,14 +149,16 @@ structure StableMeanings where
   meanings : FunctionMeanings
   stable : Prop := True
 
-/-- The project-defined SQLite-3.54.1-informed scalar profile for this first
-fragment: `typeof/1`, lazy `ifnull/2`, and partial `length/1`. -/
-def sqlite3541Profile : FunctionMeanings where
-  truthOfValue := sqliteTruthOfValue
-  equal := sqliteEqual
+/-- Checked fixture/reference scalar profile for this first fragment. It is
+pinned against selected SQLite 3.54.1 observations but deliberately narrow:
+unsupported profile-sensitive cases return `EvalError` rather than false SQLite
+answers. -/
+def checkedReferenceProfile : FunctionMeanings where
+  truthOfValue := checkedTruthOfValue
+  equal := checkedEqual
   typeof1 := fun value => .text (Text.utf8 (typeofName value))
   ifnull2 := fun first second => if first == .null then second () else .ok first
-  length1 := sqliteLength1
+  length1 := checkedLength1
 
 inductive Expr (Ref : Type) where
   | lit (value : SqlValue)
@@ -159,18 +193,24 @@ def eval (meanings : FunctionMeanings) (lookup : Ref → SqlValue) :
   | .eq left right => do
       let leftValue ← left.eval meanings lookup
       let rightValue ← right.eval meanings lookup
-      return (meanings.equal leftValue rightValue).toSqlValue
+      let truth ← meanings.equal leftValue rightValue
+      return truth.toSqlValue
   | .not inner => do
       let value ← inner.eval meanings lookup
-      return (meanings.truthOfValue value).not.toSqlValue
+      let truth ← meanings.truthOfValue value
+      return truth.not.toSqlValue
   | .and left right => do
       let leftValue ← left.eval meanings lookup
       let rightValue ← right.eval meanings lookup
-      return ((meanings.truthOfValue leftValue).and (meanings.truthOfValue rightValue)).toSqlValue
+      let leftTruth ← meanings.truthOfValue leftValue
+      let rightTruth ← meanings.truthOfValue rightValue
+      return (leftTruth.and rightTruth).toSqlValue
   | .or left right => do
       let leftValue ← left.eval meanings lookup
       let rightValue ← right.eval meanings lookup
-      return ((meanings.truthOfValue leftValue).or (meanings.truthOfValue rightValue)).toSqlValue
+      let leftTruth ← meanings.truthOfValue leftValue
+      let rightTruth ← meanings.truthOfValue rightValue
+      return (leftTruth.or rightTruth).toSqlValue
   | .typeof1 arg => do
       let value ← arg.eval meanings lookup
       return meanings.typeof1 value
@@ -350,7 +390,8 @@ def evalEnvs {Ref : Type} (meanings : FunctionMeanings)
   | lookup :: rest => do
       let keep ← predicate.eval meanings lookup
       let tail ← evalEnvs meanings projection predicate rest
-      if meanings.truthOfValue keep = .isTrue then
+      let truth ← meanings.truthOfValue keep
+      if truth = .isTrue then
         let row ← evalProjection meanings lookup projection
         return row :: tail
       else
