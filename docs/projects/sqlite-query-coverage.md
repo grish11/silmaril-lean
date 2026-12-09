@@ -16,9 +16,9 @@ PR #9640 (`feat/sqlite-session-persistence`) adds a `session` subcommand to
 state (INSERT/UPDATE/DELETE with BEGIN/COMMIT/ROLLBACK), persists to a
 standard 1024-byte SQLite image on each autocommit edit or explicit COMMIT,
 and verifies file I/O round-trip on every write. **Not merged; not shipped.**
-Its additional statement forms (INSERT, UPDATE, DELETE, BEGIN, COMMIT,
-ROLLBACK) are documented separately below as "(#9640, draft)" and must not be
-treated as main-branch coverage. Its checks are native persisted-image
+That proposal claims the same command as the [packed file session](sqlite-shell.md#packed-file-sessions).
+The shipped session never selects its implicit sample or fixed SELECT parser.
+The rows marked "(#9640, draft)" describe only that proposal. Its checks are native persisted-image
 integrity checks (the writer output passes `sqlite3` `integrity_check`) and
 per-statement differential assertions; these are distinct mechanisms.
 
@@ -35,6 +35,7 @@ per-statement differential assertions; these are distinct mechanisms.
 | **CREATE TABLE** (executable shell) | tools/sqlite-lean | [`SqliteCreate.lean`](../../tools/sqlite-lean/SqliteCreate.lean), [`Shell/Defs.lean`](../../Silmaril/Formats/Sqlite/Shell/Defs.lean) | `sqlite_lean create` **T** (3.54.1 `integrity_check` passes) | Creates the fixed `sample` table only. Not a general DDL engine. |
 | **CREATE / DROP TABLE, INSERT, SELECT, UPDATE, DELETE** (in memory) | tools/sqlite-lean | [Session driver](../../tools/sqlite-lean/SqliteCreate/Session.lean) | [Process checks](../../tests/formats/sqlite-shell/check_memory.py) **T** | [Typed rowid tables](sqlite-shell.md#accepted-sql) in one ephemeral database. |
 | **Transactions and savepoints** (in memory) | tools/sqlite-lean, Machine.SQLite.Session.Savepoint | [Session driver](../../tools/sqlite-lean/SqliteCreate/Session.lean), [stack theorems](../../Silmaril/Machine/SQLite/Session/Savepoint/Thms.lean) | [Oracle checks](../../tests/formats/sqlite-shell/check_transactions.py) **T** | [BEGIN, COMMIT/END, ROLLBACK, SAVEPOINT, ROLLBACK TO, RELEASE](sqlite-shell.md#transactions-and-savepoints) cover schema and rows. No file publication or locking. |
+| **Packed file sessions** | tools/sqlite-lean, Formats.Sqlite.File.LeafCatalog | [Snapshot adapter](../../tools/sqlite-lean/SqliteCreate/Session/LeafSnapshot.lean), [file boundary](../../tools/sqlite-lean/SqliteCreate/Session/SnapshotFile.lean) | [File checks](../../tests/formats/sqlite-shell/check_file.py) **T** | [Typed CRUD, transactions and reopen](sqlite-shell.md#packed-file-sessions) for one exclusively owned STRICT packed 512-byte leaf catalog on Linux. |
 | **Transaction syntax** (Lemon grammar) | Formats.Sqlite.Sql.Transactions.Lemon | [`Sql/Transactions/Lemon/Defs.lean`](../../Silmaril/Formats/Sqlite/Sql/Transactions/Lemon/Defs.lean), [`Language/Defs.lean`](../../Silmaril/Formats/Sqlite/Sql/Transactions/Lemon/Language/Defs.lean), [`Correspondence/Thms.lean`](../../Silmaril/Formats/Sqlite/Sql/Transactions/Lemon/Correspondence/Thms.lean) | `Correspondence.transactionAgreement` **P** | BEGIN/COMMIT/ROLLBACK/SAVEPOINT/RELEASE syntax recognized by the upstream Lemon push parser. Grammar agreement proved. No execution semantics. |
 
 ### 1b. In-progress (draft #9640, not merged)
@@ -51,7 +52,7 @@ per-statement differential assertions; these are distinct mechanisms.
 | Statement family | Notes |
 | --- | --- |
 | General SELECT (joins, subqueries, CTEs, UNION, INTERSECT, EXCEPT) | Shell scans and point reads address one table per statement. |
-| INSERT / UPDATE / DELETE (general) | The in-memory shell admits literal inserts and keyed edits. #9640 adds the fixed-table file profile. |
+| INSERT / UPDATE / DELETE (general) | Sessions admit literal inserts and keyed edits in memory or in the packed file profile. |
 | CREATE TABLE (general DDL, CHECK, DEFAULT, GENERATED, WITHOUT ROWID) | The in-memory shell admits a subset of typed rowid tables, including STRICT. |
 | CREATE INDEX / DROP INDEX | No model. Index b-tree format is partially modeled in Integrity only (leaf type 10). |
 | CREATE VIEW / DROP VIEW / CREATE TRIGGER / DROP TRIGGER | No model. |

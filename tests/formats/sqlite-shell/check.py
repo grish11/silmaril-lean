@@ -325,6 +325,7 @@ def main():
         check_memory.check_atomicity(memory_directory)
         check_memory.check_insert_priority(memory_directory)
         check_memory.check_refusals(memory_directory)
+        check_memory.check_framing(memory_directory)
         check_memory.check_entry(memory_directory)
     print(f"SQLite 3.54.1 and the Lean executable agreed on {len(queries)} typed SELECTs.")
     print("Framework help, argv/stdin queries, schema, exit statuses and canonical create passed.")
@@ -386,3 +387,5 @@ if __name__ == "__main__":
     else:
         assert not sys.argv[1:]
         main()
+        for suite in ("check_transactions.py", "check_file.py"):
+            subprocess.run([sys.executable, "-I", Path(__file__).with_name(suite)], check=True)
