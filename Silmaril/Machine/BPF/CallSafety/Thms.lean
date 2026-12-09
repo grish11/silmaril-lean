@@ -1,10 +1,12 @@
 module
 
 public import Silmaril.Machine.BPF.CallSafety.Defs
+public import Silmaril.Machine.BPF.CallSafety.Lookup
 import Silmaril.Machine.BPF.Extended.Thms
 import Silmaril.Machine.BPF.Verifier.Thms
 import Silmaril.Proofs.Machine.BPF.CallSafety.Memory
 import Silmaril.Proofs.Machine.BPF.CallSafety.Sound
+import Silmaril.Proofs.Machine.BPF.CallSafety.Lookup
 
 public section
 namespace Silmaril.Machine.BPF.CallSafety
@@ -67,5 +69,52 @@ theorem RunBytes_noUB {env : Environment Imm KfuncId σ} (hc : Contract calls en
   obtain ⟨p, dec, yes⟩ := checkBytes_iff.mp ok
   simp only [RunBytes, dec]
   exact Run_noUB hc yes input e
+
+/-! ## MapBridge lookup -/
+
+variable {m : Maps.State} {cpu : Nat} {req : MapBridge.Request}
+    {prog : Program Imm KfuncId} {world : MapBridge.World}
+
+theorem lookup_returns (ready : lookupReady m cpu) (same : req.world.shared = m)
+    (permitted : Permitted (lookupPolicy m) req) :
+    ∃ v w, MapBridge.oracle cpu req = .returned v w ∧ w.shared = m ∧
+      (lookupSig m).allows req (.returned v w) :=
+  Proofs.Machine.BPF.CallSafety.lookup_returns ready same permitted
+
+theorem lookup_contract (ready : lookupReady m cpu) :
+    Contract (lookupPolicy m) (lookupEnv m cpu) :=
+  Proofs.Machine.BPF.CallSafety.lookup_contract ready
+
+theorem lookup_follows (ready : lookupReady world.shared cpu)
+    (ok : check (lookupPolicy world.shared) fuel prog = true)
+    (input : Region world.memory ctx world.shared.spec.keySize.toNat) :
+    Follows cfg prog (lookupEnv world.shared cpu) (MapBridge.driver cpu) n (initial world ctx) :=
+  Proofs.Machine.BPF.CallSafety.lookup_follows ready (check_sound (lookup_contract ready) ok)
+    n _ (.start ⟨world, ctx, input, rfl⟩) rfl
+
+/-- All accepted programs using this binding are fault-free under the actual MapBridge driver. -/
+theorem lookup_noFault (ready : lookupReady world.shared cpu)
+    (ok : check (lookupPolicy world.shared) fuel prog = true)
+    (input : Region world.memory ctx world.shared.spec.keySize.toNat) (e : Fault)
+    (out : State Maps.State) :
+    run cfg prog (MapBridge.driver cpu) n (initial world ctx) ≠ .stop (.fault e) out := by
+  intro eq
+  have path := eq ▸ run_sound _ (lookup_follows ready ok input)
+  exact Proofs.Machine.BPF.CallSafety.lookup_noFailure ready (Run_failure (lookup_contract ready) ok input path)
+
+theorem lookupBytes_noFault (ready : lookupReady world.shared cpu)
+    (ok : checkBytes (lookupPolicy world.shared) cfg.host profile features fuel bs = true)
+    (input : Region world.memory ctx world.shared.spec.keySize.toNat) (e : Fault)
+    (out : State Maps.State) :
+    runBytes cfg profile features bs (MapBridge.driver cpu) n (initial world ctx) ≠
+      .stop (.fault e) out := by
+  obtain ⟨prog, dec, yes⟩ := checkBytes_iff.mp ok
+  simp only [runBytes, dec]
+  exact lookup_noFault ready yes input e out
+
+theorem lookupWord_accepts (key : m.spec.keySize.toNat = 4) (value : m.width = 4) :
+    check (lookupPolicy m) 7 lookupWord = true := by
+  simp only [lookupPolicy, lookupSig, key, value]
+  decide +kernel
 
 end Silmaril.Machine.BPF.CallSafety
