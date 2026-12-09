@@ -16,7 +16,7 @@ post-index, the last two with writeback of the new address to the base register)
 - An X register is 64 bits; a W register is its low 32 bits, and a W write clears bits 63:32.
 - Register 31 is SP as the base of a load or store and in ADD (immediate); everywhere else it
   is the zero register, which reads as 0 and ignores writes.
-- An alias decodes to the instruction it names: `cmp w0, w1` is SUBS into the zero register.
+- An alias decodes to the instruction it stands for: `cmp w0, w1` is SUBS into the zero register.
 
 ## Modules
 
@@ -37,7 +37,7 @@ to [`regions.toml`](../../regions.toml): `Process` depends on `Machine`, not the
 |---|---|
 | `retired next` | the instruction completed; `next` is the state after it |
 | `trapped imm` | a BRK instruction with immediate `imm` |
-| `fetchFault` | the PC is misaligned, or the 4 bytes at the PC are not executable |
+| `fetchFault` | the PC is misaligned, or one of the 4 bytes there is not executable or not stored |
 | `dataFault` | a load (LDRB, LDR) or a store (STR) failed |
 | `unsupported word` | the model makes no claim about this step; `word` is the fetched word |
 
@@ -50,7 +50,7 @@ load or store Arm can leave registers or memory UNKNOWN (R_TNVSL, Arm ARM D1.4.1
 **Assumed**: settings the model takes as given; where one does not hold, the model is wrong.
 Three are bits the operating system sets in system registers (E0E, A and TBI below).
 - No stage 2 translation, no debug events, no interrupts, `PSTATE.IL = 0`.
-- Little-endian data: `SCTLR_EL1.E0E = 0` (B2.9.3, p. B2-316).
+- Little-endian data: `SCTLR_EL1.E0E = 0` (B2.9.3, p. B2-316; D24.2.174, p. D24-9706).
 - Unaligned LDR and STR are performed: `SCTLR_EL1.A = 0`, Normal memory (B2.8.2.1.1, p. B2-312).
 - Address tagging is off: all 64 bits of an address count (`TBI0 = TBI1 = 0`, D8.8, p. D8-7810).
 - The read, write and execute bits of a memory area are taken as given (no page tables).
@@ -60,15 +60,17 @@ Three are bits the operating system sets in system registers (E0E, A and TBI bel
   a hint other than NOP, and a load or store with writeback whose base is also its data
   register (other than register 31), which Arm leaves open (CONSTRAINED UNPREDICTABLE); the
   header of [`Decode/Defs.lean`](../../Silmaril/Machine/AArch64/Decode/Defs.lean) lists all;
-- the PC is `0xFFFF_FFFF_FFFF_FFFC`, where `PC + 4` would overflow and Arm says the PC
-  "becomes UNKNOWN" (D7.2.1, p. D7-7640);
+- a word is fetched at PC `0xFFFF_FFFF_FFFF_FFFC`, where `PC + 4` would overflow and Arm
+  says the PC "becomes UNKNOWN" (D7.2.1, p. D7-7640);
 - a load or store has SP as base and SP is not a multiple of 16: whether it faults depends on
   `SCTLR_EL1.SA0` (D1.4.10.2, p. D1-7259).
 
 **Chosen**: where Arm separates two cases, or allows more than one result, the model picks one.
-- A misaligned PC and a failed fetch are both `fetchFault` (Arm: two exceptions, D1.4.10.1,
-  p. D1-7258).
-- A 4- or 8-byte access that would pass address `2^64` is `dataFault` (K1.2.9, p. K1-16818).
+- A misaligned PC and a failed fetch are both `fetchFault` (Arm: a PC alignment fault,
+  D1.4.10.1, p. D1-7258, and an Instruction Abort, D1.4.5.6, pp. D1-7230 to D1-7231).
+- A 4- or 8-byte access that would pass address `2^64` is `dataFault` (K1.2.9, p. K1-16818;
+  from `load_eq_none_of_span_past_limit`, `store_eq_none_of_span_past_limit` and
+  `Step.eq_dataFault_of_accessFails`).
 
 ## What is proved, and what is not
 
