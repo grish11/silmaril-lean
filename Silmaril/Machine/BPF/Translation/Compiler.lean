@@ -9,6 +9,8 @@ R9 preserves the supplied packet length. The target uses only single-slot core i
 namespace Silmaril.Machine.BPF.Translation
 open ISA
 
+variable {H K : Type}
+
 def register : ISA.Classic.Register → Reg
   | .a => 0
   | .x => 7

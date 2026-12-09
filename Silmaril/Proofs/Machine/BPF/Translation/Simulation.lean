@@ -8,6 +8,8 @@ namespace Silmaril.Proofs.Machine.BPF.Translation
 open Silmaril.Machine.BPF Silmaril.Machine.BPF.Translation
 open Silmaril.Machine.BPF.Extended
 
+variable {α β σ : Type}
+
 /-- Invariant at source instruction boundaries. R8 and caller-saved registers
 are deliberately unconstrained. -/
 def Data (cfg : Config) (e : Classic.Env) (s : Classic.State) (t : State σ) : Prop :=

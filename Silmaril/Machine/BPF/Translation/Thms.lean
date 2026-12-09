@@ -7,6 +7,8 @@ import Silmaril.Proofs.Machine.BPF.Translation.Checked
 public section
 namespace Silmaril.Machine.BPF.Translation
 
+variable {H H' K K' σ : Type}
+
 /-- Embedding the emitted instructions commutes with arbitrary identifier maps. -/
 theorem emit_map (p : List ISA.Classic.Insn) (f : H → H') (g : K → K') :
     (emit p).map (ISA.Extended.Insn.map f g) = emit p := by
@@ -29,7 +31,7 @@ theorem flat_profile (p : List ISA.Classic.Insn) (packet : Array ISA.Byte) :
 
 /-- Every halting classic run is simulated at socket-verdict level,
 even when unreachable source instructions would fail the classic checker. -/
-theorem emit_correct {p : List ISA.Classic.Insn} {e : Classic.Env} {h : Classic.Halt}
+theorem emit_correct {n : Nat} {p : List ISA.Classic.Insn} {e : Classic.Env} {h : Classic.Halt}
     (size : p.length ≤ 4096) (ok : p.all supported) (profile : PacketProfile p e)
     (src : Classic.run p.toArray e n {} = .halt h)
     (cfg : Extended.Config) (driver : Extended.Driver H K σ) (w : Extended.World σ) (fuel : Nat)

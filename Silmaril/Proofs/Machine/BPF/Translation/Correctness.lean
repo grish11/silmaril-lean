@@ -7,6 +7,8 @@ namespace Silmaril.Proofs.Machine.BPF.Translation
 open Silmaril.Machine.BPF Silmaril.Machine.BPF.Translation
 open Silmaril.Machine.BPF.Extended
 
+variable {H K σ : Type}
+
 private theorem body {p : List ISA.Classic.Insn} {e : Classic.Env} {cfg : Config}
     (size : p.length ≤ 4096) (ok : p.all supported) (profile : PacketProfile p e)
     (n : Nat) {s : Classic.State} {t : State σ} {h : Classic.Halt}
@@ -62,7 +64,7 @@ private theorem body {p : List ISA.Classic.Insn} {e : Classic.Env} {cfg : Config
       intro fuel hf driver
       exact visits_run loc cont steps fuel (by omega) driver
 
-theorem emit_correct {p : List ISA.Classic.Insn} {e : Classic.Env} {h : Classic.Halt}
+theorem emit_correct {n : Nat} {p : List ISA.Classic.Insn} {e : Classic.Env} {h : Classic.Halt}
     (size : p.length ≤ 4096) (ok : p.all supported) (profile : PacketProfile p e)
     (src : Classic.run p.toArray e n {} = .halt h)
     (cfg : Config) (driver : Driver H K σ) (w : World σ) (fuel : Nat)

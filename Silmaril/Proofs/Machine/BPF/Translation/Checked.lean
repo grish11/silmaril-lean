@@ -10,6 +10,8 @@ namespace Silmaril.Proofs.Machine.BPF.Translation
 open Silmaril.Machine.BPF Silmaril.Machine.BPF.Translation
 open ISA.Extended
 
+variable {H K σ : Type}
+
 theorem compile_correct {p : List ISA.Classic.Insn} {q : List (Insn H K)}
     (compiled : compile p = some q) (e : Classic.Env) (profile : PacketProfile p e)
     (cfg : Extended.Config) (driver : Extended.Driver H K σ) (w : Extended.World σ)

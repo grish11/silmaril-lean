@@ -10,6 +10,8 @@ open Silmaril.Machine.BPF Silmaril.Machine.BPF.Translation
 open Silmaril.Machine.BPF.Extended
 open ISA.Extended (Core)
 
+variable {H K σ : Type}
+
 def Single (i : Core) : Prop := (ISA.Extended.Insn.core i : ISA.Extended.NoExternal).slots = 1
 
 theorem lower_single (d : Nat → Nat) (i : ISA.Classic.Insn) :
@@ -72,7 +74,8 @@ def Finishes (cfg : Config) (q : Program H K) (v : Word) (bound : Nat) :
   | .stop why _ => why = .exit v
   | .next t => ∀ fuel, bound ≤ fuel → ∀ driver, (run cfg q driver fuel t).reason? = some (.exit v)
 
-theorem visits_run {q : Program H K} {post : StepResult σ → Prop}
+theorem visits_run {cfg : Config} {base : Int} {b : List Core} {ns : List Nat}
+    {r : StepResult σ} {v : Word} {k : Nat} {q : Program H K} {post : StepResult σ → Prop}
     (loc : Located q base b) (done : ∀ r, post r → Finishes cfg q v k r)
     (path : Visits cfg base b post ns r) : Finishes cfg q v (ns.length + k) r := by
   induction ns generalizing r with

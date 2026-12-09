@@ -9,6 +9,8 @@ namespace Silmaril.Proofs.Machine.BPF.Translation
 open Silmaril.Machine.BPF Silmaril.Machine.BPF.Translation
 open Silmaril.Machine.BPF.Extended
 
+variable {σ : Type}
+
 def widen (v : ISA.Imm) : Word := v.setWidth 64
 
 def addr (k : ISA.Imm) : Word := framePointer 0 + (scratchOffset k).signExtend 64

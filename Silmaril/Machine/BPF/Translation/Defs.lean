@@ -8,6 +8,8 @@ byte orders. Decoding the source is strict, including reserved fields. -/
 @[expose] public section
 namespace Silmaril.Machine.BPF.Translation
 
+variable {H K : Type}
+
 def accepts (p : List ISA.Classic.Insn) : Bool :=
   Classic.verify p.toArray && p.all supported
 

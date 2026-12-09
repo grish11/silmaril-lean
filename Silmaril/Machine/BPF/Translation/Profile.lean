@@ -7,6 +7,8 @@ public import Silmaril.Machine.BPF.Translation.Compiler
 @[expose] public section
 namespace Silmaril.Machine.BPF.Translation
 
+variable {σ : Type}
+
 /-- Exclude ancillary selectors and header-relative constant loads. -/
 def supported : ISA.Classic.Insn → Bool
   | .loadAbs _ k => k.toInt ≥ 0 && (Classic.ancillary? k).isNone
