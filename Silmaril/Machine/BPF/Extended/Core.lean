@@ -34,7 +34,7 @@ def atomic (cfg : Config) (w : Width) (op : Atomic) (base src : Reg) (off : Off)
   let size := match w with | .w32 => Size.w | .w64 => Size.dw
   let addr ← address s.regs base off
   let value ← s.regs.get src
-  let expected ← if op = .cmpxchg then s.regs.get 0 else pure 0
+  let expected ← (if op = .cmpxchg then s.regs.get 0 else pure 0)
   let old ← s.world.memory.load cfg.host true size addr
   let (replacement, dst) := atomicUpdate w op src old value expected
   let mem ← s.world.memory.store cfg.host true size addr replacement
@@ -56,7 +56,7 @@ def execCore (cfg : Config) (i : Core) (s : State σ) : Check (StepResult σ) :=
   let next := { s with pc := s.pc + 1 }
   match i with
   | .alu w op dst src =>
-    let x ← if op = .mov then pure 0 else s.regs.get dst
+    let x ← (if op = .mov then pure 0 else s.regs.get dst)
     let y ← s.regs.source src
     return .next (← next.write dst (alu w op x y))
   | .neg w dst =>

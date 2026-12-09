@@ -72,6 +72,9 @@ inductive StepResult (σ : Type) where
   | next (s : State σ)
   | stop (reason : Stop) (s : State σ)
 
+def StepResult.state : StepResult σ → State σ
+  | .next s | .stop _ s => s
+
 inductive RunResult (σ : Type) where
   | exhausted (s : State σ)
   | stop (reason : Stop) (s : State σ)
