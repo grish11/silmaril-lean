@@ -98,7 +98,7 @@ def mapsSection (g : BTF.Graph) : Option (Nat × List BTF.VarInfo) :=
 /-- Check the graph, section contents and resolved extents before interpreting
 the declarations. Reject nonzero initializers and ambiguous symbol names. -/
 def fromGraph (g : BTF.Graph) (data : Bytes) (symbols : Symbols) : Option (List Binding) := do
-  guard (g.wireFits && g.valid ⟨8, true⟩ && data.all (· == 0))
+  guard (g.valid ⟨8, true⟩ && data.all (· == 0))
   let (size, vs) ← mapsSection g
   guard (size == 0 || size == data.length)
   let vars ← if size == 0 then vs.mapM (relocate g symbols) else some vs
