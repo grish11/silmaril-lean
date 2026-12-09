@@ -1,8 +1,6 @@
 """Compare the compiled :memory: transaction adapter to pinned SQLite 3.54.1."""
-import json
-import os
+import ctypes as C
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 
@@ -60,40 +58,92 @@ SCRIPTS = [
 ]
 
 
-def oracle_results(scripts):
-    import sqlite3
+def pinned_library(directory):
+    # A standalone Python build may link its own SQLite statically. Use
+    # the same checked shared object for statements and keyword enumeration.
+    check.oracle(directory)
+    lib = C.CDLL(str(check.CORPUS / "libsqlite3.so"))
+    ptr, text, integer = C.c_void_p, C.c_char_p, C.c_int
 
-    assert sqlite3.sqlite_version == "3.54.1"
-    for script in scripts:
-        db = sqlite3.connect(":memory:", isolation_level=None)
-        results = []
-        for sql in script:
-            try:
-                cursor = db.execute(sql)
-                if cursor.description is not None:
-                    kind, detail = "rows", {"columns": [c[0] for c in cursor.description],
-                                            "rows": cursor.fetchall()}
-                elif cursor.rowcount >= 0:
-                    kind, detail = "changed", str(cursor.rowcount)
+    def bind(name, result, *args):
+        fn = getattr(lib, "sqlite3_" + name)
+        fn.restype = result
+        fn.argtypes = args
+
+    bind("libversion", text)
+    bind("open", integer, text, C.POINTER(ptr))
+    bind("close", integer, ptr)
+    bind("prepare_v2", integer, ptr, text, integer, C.POINTER(ptr), C.POINTER(text))
+    bind("step", integer, ptr)
+    bind("finalize", integer, ptr)
+    bind("errmsg", text, ptr)
+    bind("changes", integer, ptr)
+    bind("column_count", integer, ptr)
+    bind("column_name", text, ptr, integer)
+    bind("column_type", integer, ptr, integer)
+    bind("column_int64", C.c_int64, ptr, integer)
+    bind("column_text", text, ptr, integer)
+    bind("keyword_count", integer)
+    bind("keyword_name", integer, integer, C.POINTER(text), C.POINTER(integer))
+    assert lib.sqlite3_libversion() == b"3.54.1"
+    return lib
+
+
+def oracle_frame(lib, db, sql):
+    stmt, tail = C.c_void_p(), C.c_char_p()
+    encoded = sql.encode()
+    if lib.sqlite3_prepare_v2(db, encoded, -1, C.byref(stmt), C.byref(tail)):
+        return "error", lib.sqlite3_errmsg(db).decode()
+    try:
+        assert stmt and not tail.value, sql
+        columns = [lib.sqlite3_column_name(stmt, i).decode()
+                   for i in range(lib.sqlite3_column_count(stmt))]
+        rows = []
+        while (status := lib.sqlite3_step(stmt)) == 100:  # SQLITE_ROW
+            row = []
+            for i in range(len(columns)):
+                kind = lib.sqlite3_column_type(stmt, i)
+                if kind == 1:  # SQLITE_INTEGER
+                    row.append(lib.sqlite3_column_int64(stmt, i))
+                elif kind == 3:  # SQLITE_TEXT (NUL-free in these fixtures)
+                    row.append(lib.sqlite3_column_text(stmt, i).decode())
                 else:
-                    kind = "ok"
-                    detail = "schema" if sql.startswith(("CREATE", "DROP")) else "transaction"
-            except sqlite3.Error as error:
-                kind, detail = "error", str(error)
-            results.append({"sql": sql, "kind": kind, "detail": detail})
-        db.close()
+                    raise AssertionError((sql, kind))
+            rows.append(row)
+        if status != 101:  # SQLITE_DONE
+            return "error", lib.sqlite3_errmsg(db).decode()
+        if columns:
+            return "rows", {"columns": columns, "rows": rows}
+        if sql.startswith(("INSERT", "UPDATE", "DELETE")):
+            return "changed", str(lib.sqlite3_changes(db))
+        return "ok", "schema" if sql.startswith(("CREATE", "DROP")) else "transaction"
+    finally:
+        lib.sqlite3_finalize(stmt)
+
+
+def oracle_results(lib, scripts):
+    for script in scripts:
+        db = C.c_void_p()
+        status = lib.sqlite3_open(b":memory:", C.byref(db))
+        try:
+            assert status == 0
+            results = []
+            for sql in script:
+                kind, detail = oracle_frame(lib, db, sql)
+                results.append({"sql": sql, "kind": kind, "detail": detail})
+        finally:
+            status = lib.sqlite3_close(db)
+            assert status == 0
         yield results
 
 
-def keyword_cases():
+def keyword_cases(lib):
     # Enumerate the oracle's keywords independently of the Lean parser.
-    import ctypes
-
-    lib = ctypes.CDLL("libsqlite3.so.0")
-    word, size = ctypes.c_char_p(), ctypes.c_int()
+    word, size = C.c_char_p(), C.c_int()
     for index in range(lib.sqlite3_keyword_count()):
-        assert lib.sqlite3_keyword_name(index, ctypes.byref(word), ctypes.byref(size)) == 0
-        name = ctypes.string_at(word, size.value).decode("ascii")
+        status = lib.sqlite3_keyword_name(index, C.byref(word), C.byref(size))
+        assert status == 0
+        name = C.string_at(word, size.value).decode("ascii")
         yield [f"SAVEPOINT {name};", f"ROLLBACK TO SAVEPOINT {name};", f"RELEASE SAVEPOINT {name};"]
 
 
@@ -129,14 +179,9 @@ def check_rejections(directory):
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        check.oracle(directory)
-        # Load the pinned shared library only in the oracle process. The
-        # sqlite_lean process runs with its ordinary environment.
-        oracle = subprocess.run(
-            [sys.executable, "-I", __file__, "--oracle"],
-            env=os.environ | {"LD_LIBRARY_PATH": tmp}, check=True,
-            text=True, capture_output=True, timeout=20)
-        expected, keywords = json.loads(oracle.stdout)
+        lib = pinned_library(directory)
+        expected = list(oracle_results(lib, SCRIPTS))
+        keywords = list(oracle_results(lib, keyword_cases(lib)))
         assert len(expected) == len(SCRIPTS)
         for script, results in zip(SCRIPTS, expected):
             kinds = " ".join(r["kind"] for r in results)
@@ -149,7 +194,4 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--oracle"]:
-        print(json.dumps([list(oracle_results(SCRIPTS)), list(oracle_results(keyword_cases()))]))
-    else:
-        main()
+    main()
