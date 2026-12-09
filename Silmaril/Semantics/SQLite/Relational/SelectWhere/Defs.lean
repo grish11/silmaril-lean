@@ -1,0 +1,290 @@
+module
+
+public import Silmaril.Semantics.SQLite.Relational.Value.Defs
+public import Silmaril.Semantics.Relational.Query.Result
+public import Mathlib.Data.Multiset.Defs
+
+/-!
+# SELECT-WHERE commuting-diagram core
+
+This module owns a small executable SQLite `SELECT … WHERE …` fragment used to
+state reusable commuting diagrams. It is intentionally above the catalog,
+pager and runtime layers: a resolver supplies scoped column references, ordered
+labels and input rows; this module evaluates that already-resolved footprint.
+
+The supported fragment has typed single-table references, typed qualified
+references for a general FROM footprint, a two-table surface, SQL NULL and
+three-valued filtering, duplicate-preserving bag answers, and scalar behavior
+parameterized by a `FunctionMeanings` record.  A fixed SQLite-3.54.1-informed
+profile is provided for `typeof/1`, lazy `ifnull/2`, and partial `length/1`.
+-/
+
+@[expose] public section
+
+namespace Silmaril.SQLite.Relational.SelectWhere
+
+open Silmaril.SQLite.Relational (SqlValue StorageClass Text)
+
+inductive SqlTruth where
+  | isTrue | isFalse | isUnknown
+  deriving DecidableEq, Repr
+
+namespace SqlTruth
+
+def not : SqlTruth → SqlTruth
+  | .isTrue => .isFalse
+  | .isFalse => .isTrue
+  | .isUnknown => .isUnknown
+
+def and : SqlTruth → SqlTruth → SqlTruth
+  | .isFalse, _ | _, .isFalse => .isFalse
+  | .isUnknown, _ | _, .isUnknown => .isUnknown
+  | .isTrue, .isTrue => .isTrue
+
+def or : SqlTruth → SqlTruth → SqlTruth
+  | .isTrue, _ | _, .isTrue => .isTrue
+  | .isUnknown, _ | _, .isUnknown => .isUnknown
+  | .isFalse, .isFalse => .isFalse
+
+def toSqlValue : SqlTruth → SqlValue
+  | .isTrue => .integer 1
+  | .isFalse => .integer 0
+  | .isUnknown => .null
+
+end SqlTruth
+
+/-- Errors of the checked evaluator. They are semantic failures of this
+fragment, not native SQLite process exits. -/
+inductive EvalError where
+  | lengthUnsupported (storage : StorageClass)
+  deriving DecidableEq, Repr
+
+/-- Parameterized meanings for the scalar operations used by this fragment.
+`ifnull2` receives its second operand as a thunk, so profiles can be lazy. -/
+structure FunctionMeanings where
+  truthOfValue : SqlValue → SqlTruth
+  equal : SqlValue → SqlValue → SqlTruth
+  typeof1 : SqlValue → SqlValue
+  ifnull2 : SqlValue → (Unit → Except EvalError SqlValue) → Except EvalError SqlValue
+  length1 : SqlValue → Except EvalError SqlValue
+
+/-- SQLite storage-class spelling returned by `typeof/1` in the fixed profile. -/
+def typeofName : SqlValue → String
+  | .null => "null"
+  | .integer _ => "integer"
+  | .real _ => "real"
+  | .text _ => "text"
+  | .blob _ => "blob"
+
+/-- Boolean interpretation used by the fixed checked profile. -/
+def sqliteTruthOfValue : SqlValue → SqlTruth
+  | .null => .isUnknown
+  | .integer 0 => .isFalse
+  | .integer _ => .isTrue
+  | .real _ | .text _ | .blob _ => .isFalse
+
+def sqliteEqual (left right : SqlValue) : SqlTruth :=
+  if left == .null || right == .null then .isUnknown
+  else if left == right then .isTrue else .isFalse
+
+def sqliteLength1 : SqlValue → Except EvalError SqlValue
+  | .null => .ok .null
+  | .text text => .ok (.integer (Int64.ofInt (Int.ofNat text.bytes.size)))
+  | .blob bytes => .ok (.integer (Int64.ofInt (Int.ofNat bytes.size)))
+  | value => .error (.lengthUnsupported value.storageClass)
+
+/-- A named meanings package plus the stability obligation a resolver/runtime
+adapter must discharge when it reuses meanings across both sides of a diagram. -/
+structure StableMeanings where
+  meanings : FunctionMeanings
+  stable : Prop := True
+
+/-- The project-defined SQLite-3.54.1-informed scalar profile for this first
+fragment: `typeof/1`, lazy `ifnull/2`, and partial `length/1`. -/
+def sqlite3541Profile : FunctionMeanings where
+  truthOfValue := sqliteTruthOfValue
+  equal := sqliteEqual
+  typeof1 := fun value => .text (Text.utf8 (typeofName value))
+  ifnull2 := fun first second => if first == .null then second () else .ok first
+  length1 := sqliteLength1
+
+inductive Expr (Ref : Type) where
+  | lit (value : SqlValue)
+  | col (ref : Ref)
+  | eq (left right : Expr Ref)
+  | not (inner : Expr Ref)
+  | and (left right : Expr Ref)
+  | or (left right : Expr Ref)
+  | typeof1 (arg : Expr Ref)
+  | ifnull2 (first second : Expr Ref)
+  | length1 (arg : Expr Ref)
+
+namespace Expr
+
+variable {Ref Ref' : Type}
+
+def mapRef (f : Ref → Ref') : Expr Ref → Expr Ref'
+  | .lit value => .lit value
+  | .col ref => .col (f ref)
+  | .eq left right => .eq (left.mapRef f) (right.mapRef f)
+  | .not inner => .not (inner.mapRef f)
+  | .and left right => .and (left.mapRef f) (right.mapRef f)
+  | .or left right => .or (left.mapRef f) (right.mapRef f)
+  | .typeof1 arg => .typeof1 (arg.mapRef f)
+  | .ifnull2 first second => .ifnull2 (first.mapRef f) (second.mapRef f)
+  | .length1 arg => .length1 (arg.mapRef f)
+
+def eval (meanings : FunctionMeanings) (lookup : Ref → SqlValue) :
+    Expr Ref → Except EvalError SqlValue
+  | .lit value => .ok value
+  | .col ref => .ok (lookup ref)
+  | .eq left right => do
+      let leftValue ← left.eval meanings lookup
+      let rightValue ← right.eval meanings lookup
+      return (meanings.equal leftValue rightValue).toSqlValue
+  | .not inner => do
+      let value ← inner.eval meanings lookup
+      return (meanings.truthOfValue value).not.toSqlValue
+  | .and left right => do
+      let leftValue ← left.eval meanings lookup
+      let rightValue ← right.eval meanings lookup
+      return ((meanings.truthOfValue leftValue).and (meanings.truthOfValue rightValue)).toSqlValue
+  | .or left right => do
+      let leftValue ← left.eval meanings lookup
+      let rightValue ← right.eval meanings lookup
+      return ((meanings.truthOfValue leftValue).or (meanings.truthOfValue rightValue)).toSqlValue
+  | .typeof1 arg => do
+      let value ← arg.eval meanings lookup
+      return meanings.typeof1 value
+  | .ifnull2 first second => do
+      let firstValue ← first.eval meanings lookup
+      meanings.ifnull2 firstValue (fun _ => second.eval meanings lookup)
+  | .length1 arg => do
+      let value ← arg.eval meanings lookup
+      meanings.length1 value
+
+end Expr
+
+/-- Projection evaluation keeps output columns ordered. -/
+def evalProjection {Ref : Type} (meanings : FunctionMeanings) (lookup : Ref → SqlValue) :
+    List (Expr Ref) → Except EvalError (List SqlValue)
+  | [] => .ok []
+  | expr :: rest => do
+      let value ← expr.eval meanings lookup
+      let values ← evalProjection meanings lookup rest
+      return value :: values
+
+structure QualifiedRef (sizes : List Nat) where
+  tableIndex : Fin sizes.length
+  columnIndex : Fin (sizes.get tableIndex)
+
+/-- Qualified lookup into a resolved product row. `.null` is a malformed-footprint
+fallback; catalog adequacy makes it unreachable. -/
+def lookupQualified (productRow : List (List SqlValue)) (sizes : List Nat)
+    (ref : QualifiedRef sizes) : SqlValue :=
+  match productRow[ref.tableIndex.val]? with
+  | some row => row.getD ref.columnIndex.val .null
+  | none => .null
+
+def lookupSingle {width : Nat} (row : List SqlValue) (ref : Fin width) : SqlValue :=
+  row.getD ref.val .null
+
+abbrev TwoRef (leftWidth rightWidth : Nat) := Fin leftWidth ⊕ Fin rightWidth
+
+def lookupTwo {leftWidth rightWidth : Nat} (leftRow rightRow : List SqlValue) :
+    TwoRef leftWidth rightWidth → SqlValue
+  | .inl ref => leftRow.getD ref.val .null
+  | .inr ref => rightRow.getD ref.val .null
+
+structure Answer where
+  labels : List String
+  rows : Multiset (List SqlValue)
+  deriving DecidableEq
+
+def Answer.ofRows (labels : List String) (rows : List (List SqlValue)) : Answer :=
+  ⟨labels, (rows : Multiset (List SqlValue))⟩
+
+abbrev Result := Except EvalError Answer
+
+structure Select1 (width : Nat) where
+  labels : List String
+  projection : List (Expr (Fin width))
+  predicate : Expr (Fin width)
+
+structure SelectN where
+  sizes : List Nat
+  labels : List String
+  projection : List (Expr (QualifiedRef sizes))
+  predicate : Expr (QualifiedRef sizes)
+
+structure Select2 (leftWidth rightWidth : Nat) where
+  labels : List String
+  projection : List (Expr (TwoRef leftWidth rightWidth))
+  predicate : Expr (TwoRef leftWidth rightWidth)
+
+def ref1N {width : Nat} (col : Fin width) : QualifiedRef [width] :=
+  { tableIndex := ⟨0, Nat.zero_lt_one⟩, columnIndex := col }
+
+def ref2N {leftWidth rightWidth : Nat} : TwoRef leftWidth rightWidth → QualifiedRef [leftWidth, rightWidth]
+  | .inl col => { tableIndex := ⟨0, by simp⟩, columnIndex := col }
+  | .inr col => { tableIndex := ⟨1, by simp⟩, columnIndex := col }
+
+def lift1N {width : Nat} (q : Select1 width) : SelectN where
+  sizes := [width]
+  labels := q.labels
+  projection := q.projection.map (Expr.mapRef ref1N)
+  predicate := q.predicate.mapRef ref1N
+
+def lift2N {leftWidth rightWidth : Nat} (q : Select2 leftWidth rightWidth) : SelectN where
+  sizes := [leftWidth, rightWidth]
+  labels := q.labels
+  projection := q.projection.map (Expr.mapRef ref2N)
+  predicate := q.predicate.mapRef ref2N
+
+def evalEnvs {Ref : Type} (meanings : FunctionMeanings)
+    (projection : List (Expr Ref)) (predicate : Expr Ref) :
+    List (Ref → SqlValue) → Except EvalError (List (List SqlValue))
+  | [] => .ok []
+  | lookup :: rest => do
+      let keep ← predicate.eval meanings lookup
+      let tail ← evalEnvs meanings projection predicate rest
+      if meanings.truthOfValue keep = .isTrue then
+        let row ← evalProjection meanings lookup projection
+        return row :: tail
+      else
+        return tail
+
+def evalSelect1 {width : Nat} (meanings : FunctionMeanings)
+    (q : Select1 width) (table : List (List SqlValue)) : Result := do
+  let rows ← evalEnvs meanings q.projection q.predicate (table.map fun row => lookupSingle row)
+  return Answer.ofRows q.labels rows
+
+def evalSelectN (meanings : FunctionMeanings)
+    (q : SelectN) (inputRows : List (List (List SqlValue))) : Result := do
+  let rows ← evalEnvs meanings q.projection q.predicate
+    (inputRows.map fun productRow => lookupQualified productRow q.sizes)
+  return Answer.ofRows q.labels rows
+
+def productRows2 (left right : List (List SqlValue)) : List (List (List SqlValue)) :=
+  (left.product right).map fun pair => [pair.1, pair.2]
+
+def evalSelect2 {leftWidth rightWidth : Nat} (meanings : FunctionMeanings)
+    (q : Select2 leftWidth rightWidth) (left right : List (List SqlValue)) : Result := do
+  let rows ← evalEnvs meanings q.projection q.predicate
+    ((left.product right).map fun pair => lookupTwo pair.1 pair.2)
+  return Answer.ofRows q.labels rows
+
+/-- Resolver output consumed by this layer. `adequate` is the hook needed to
+lift parsed SQLite bytes or a parsed database into these typed rows. -/
+structure ResolverFootprint where
+  query : SelectN
+  inputRows : List (List (List SqlValue))
+  adequate : Prop := True
+
+/-- Ordered extensions (`ORDER BY`, windows and `LIMIT`) require a separate
+ordered-row result and are not discharged by the bag theorems here. -/
+inductive OrderedCase where
+  | orderBy | window | limit
+  deriving DecidableEq, Repr
+
+end Silmaril.SQLite.Relational.SelectWhere
