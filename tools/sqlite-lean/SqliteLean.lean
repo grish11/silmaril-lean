@@ -4,7 +4,7 @@ import Lean.Data.Json
 import Silmaril.Cli.Spec.LeanSqliteShell.Defs
 import Silmaril.Formats.Sqlite.Shell.Defs
 import SqliteCreate
-import SqliteSession
+import SqliteCreate.Session
 
 open Silmaril.Formats.Sqlite
 open Silmaril.Cli.Spec.LeanSqliteShell

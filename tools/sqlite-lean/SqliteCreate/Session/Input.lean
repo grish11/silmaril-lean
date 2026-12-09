@@ -1,6 +1,6 @@
 module
 
-public import SqliteSession.Database
+public import SqliteCreate.Session.Database
 import Std.Internal.Parsec.String
 import Silmaril.Machine.SQLite.Tokenizer.Defs
 import Silmaril.Formats.Csv.Typed.Codecs.Hex.Defs

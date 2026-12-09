@@ -3,7 +3,7 @@ module
 import Lean.Data.Json
 import Silmaril.Formats.Csv.Typed.Codecs.Hex.Defs
 import Silmaril.Numeric.Ieee754.Decimal
-import SqliteSession.Input
+import SqliteCreate.Session.Input
 
 namespace SqliteSession
 

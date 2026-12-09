@@ -952,10 +952,6 @@ srcDir = "tests/formats/sqlite-projection-parquet"
 root = "SqliteProjectionParquet"
 
 [[lean_lib]]
-name = "SqliteSession"
-srcDir = "tools/sqlite-lean"
-
-[[lean_lib]]
 name = "SqliteCreate"
 srcDir = "tools/sqlite-lean"
 
