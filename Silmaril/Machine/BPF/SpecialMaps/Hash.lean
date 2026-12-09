@@ -100,6 +100,20 @@ def frame (resolve : Resolve) (ip : UInt64) : Bytes :=
 def bucketId (s : Spec) (hash : UInt32) : UInt32 :=
   (hash.toNat % pow2Ceil s.maxEntries.toNat).toUInt32
 
+/-- A build-ID comparison needs a spare bucket even for an exact hit. -/
+def record (s : Spec) (xs : Table Bucket) (h : UInt32) (data : Bytes)
+    (flags : UInt64) : Result (Table Bucket × UInt32) :=
+  let id := bucketId s h
+  let old := Table.get xs (u32 id)
+  let full := xs.length ≥ s.maxEntries.toNat
+  let bucket : Bucket := ⟨h,data⟩
+  if old.map Bucket.hash == some h && flags &&& 512 != 0 then .ok (xs,id)
+  else if s.flags == 32 && full then .error .noMem
+  else if old == some bucket then .ok (xs,id)
+  else if old.isSome && flags &&& 1024 == 0 then .error (.common .exists)
+  else if full then .error .noMem
+  else .ok (Table.put xs (u32 id) bucket,id)
+
 /-- GET_STACKID on externally collected chains (already sysctl-bounded).
 Shared pool capacity is distinct from the rounded bucket count. -/
 def getId (s : Spec) (xs : Table Bucket) (kernel user : List UInt64)
@@ -112,18 +126,9 @@ def getId (s : Spec) (xs : Table Bucket) (kernel user : List UInt64)
   if ips.isEmpty then throw (.common .fault)
   let raw := ips.flatMap u64
   let h := Jenkins.hash raw 0
-  let id := bucketId s h
-  let old := Table.get xs (u32 id)
-  if old.map Bucket.hash == some h && flags &&& 512 != 0 then return (xs,id)
-  let full := xs.length ≥ s.maxEntries.toNat
-  if build && full then throw .noMem
   let data := if build then ips.flatMap (frame (if isUser then resolve else fun _ => none))
     else raw
-  let bucket : Bucket := ⟨h,data⟩
-  if old == some bucket then return (xs,id)
-  if old.isSome && flags &&& 1024 == 0 then throw (.common .exists)
-  if full then throw .noMem
-  return (Table.put xs (u32 id) bucket,id)
+  record s xs h data flags
 
 def extract (s : Spec) (xs : Table Bucket) (k : Bytes) : Option Bytes := do
   let b ← Table.get xs k

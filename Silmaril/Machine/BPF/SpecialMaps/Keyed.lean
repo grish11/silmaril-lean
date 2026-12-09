@@ -38,6 +38,23 @@ def updateBuffer (m : Maps.State) (k v : Bytes) (flags : UInt64) : Maps.Result M
   if v.length != m.bufferSize then .error .outside
   else insert m k (if m.spec.perCpu then Maps.unpack m.width m.cpus v else [v]) flags
 
+/-- Alternative userspace update at the node-allocation boundary. Supply
+the actual reclaimed keys on a successful pop, or none for ENOMEM without
+reclamation. A valid pop leaves space for the temporary node. Per-CPU EXIST
+updates in place. Return the residual table even on a presence error. -/
+def reclaimUpdate (m : Maps.State) (k v : Bytes) (flags : UInt64)
+    (victims : Option (List Bytes)) : Maps.State × Option Error := Id.run do
+  if !m.spec.isHash || !m.validKey k || v.length != m.bufferSize then
+    return (m,some (.common .outside))
+  if flags > 2 then return (m,some (.common .invalid))
+  let inPlace := m.spec.perCpu && flags == 2
+  let some keys := (if inPlace then some [] else victims) | return (m,some .noMem)
+  let rest := { m with table := keys.foldl Table.remove m.table }
+  if !inPlace && rest.table.length ≥ rest.capacity then return (m,some (.common .outside))
+  match rest.updateBuffer k v flags with
+  | .ok next => return (next,none)
+  | .error e => return (rest,some (.common e))
+
 def helper (m : Maps.State) (cpu : Nat) (h : Maps.Helper) :
     Maps.Result (Maps.State × Maps.HelperReply) := do
   if cpu >= m.cpus then throw .outside
@@ -54,6 +71,13 @@ def helper (m : Maps.State) (cpu : Nat) (h : Maps.Helper) :
   | _ => throw .outside
 
 end Lru
+
+/-- Least stored entry strictly after the current one in a total order.
+Supply none to restart at the first entry. -/
+def orderedNext {α : Type} (le : α → α → Bool) (xs : List α) (current : Option α) :
+    Option α :=
+  xs.foldl (fun best x =>
+    if current.any (le x) || best.any (fun y => le y x) then best else some x) none
 
 namespace Trie
 
@@ -112,9 +136,8 @@ def before : Path → Path → Bool
   | a :: as, b :: bs => if a == b then before as bs else !a
 
 def next (s : Spec) (xs : List Entry) (current : Option Bytes) : Option Bytes :=
-  let ordered := xs.mergeSort fun a b => before a.path b.path
-  let i := (current.bind (decode s)).bind fun p => (ordered.map Entry.path).idxOf? p
-  (ordered[(i.map (· + 1)).getD 0]?).map Entry.key
+  let entry := (current.bind (decode s)).bind fun p => xs.find? (·.path == p)
+  (orderedNext (fun a b => before a.path b.path) xs entry).map Entry.key
 
 end Trie
 

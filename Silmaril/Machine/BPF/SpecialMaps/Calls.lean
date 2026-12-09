@@ -138,8 +138,10 @@ def State.nextKey (m : State) (current : Option Bytes) : Result Bytes :=
   match m.body with
   | .lru h => fromMaps (h.nextKey current)
   | .trie xs => found (Trie.next m.spec xs current)
-  | .trace xs => nextIn ((xs.map Prod.fst).mergeSort fun a b =>
-      Maps.unsigned a ≤ Maps.unsigned b) current
+  | .trace xs =>
+    let keys := xs.map Prod.fst
+    found (orderedNext (fun a b => Maps.unsigned a ≤ Maps.unsigned b)
+      keys (current.filter keys.contains))
   | .refs xs =>
     if Refs.hashed m.spec.kind then nextIn (xs.map Prod.fst) current
     else fromMaps (indices.nextKey current)

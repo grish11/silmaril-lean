@@ -50,6 +50,14 @@ def Buffer.limit (b : Buffer) : Nat :=
 
 def Buffer.offset (b : Buffer) (ticket : Nat) : Nat := ticket % b.capacity
 
+/-- Records cover a contiguous interval in reservation order. -/
+def Chain (start : Nat) : List Record → Nat → Prop
+  | [], last => start = last
+  | r :: rs, last => r.ticket = start ∧ Chain (start + extent r.size) rs last
+
+def Buffer.Valid (b : Buffer) : Prop :=
+  Chain b.consumer b.records b.producer ∧ b.used ≤ b.limit
+
 def query (b : Buffer) (flags : UInt64) : Nat :=
   match flags.toNat with
   | 0 => b.used
