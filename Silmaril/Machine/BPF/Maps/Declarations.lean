@@ -3,7 +3,7 @@ module
 public import Init
 
 /-! Linux v6.18 map kinds and two independent object-file declaration profiles.
-See `docs/projects/bpf/maps.md` for the boundary with ELF and BTF. -/
+See `docs/projects/bpf/Maps.md` for the boundary with ELF and BTF. -/
 
 @[expose] public section
 
@@ -163,6 +163,12 @@ def typedMembers (s : Spec) (keyId valueId : UInt32) : List Member :=
   [⟨"type", uint s.kind.code⟩, ⟨"max_entries", uint s.maxEntries⟩,
    ⟨"map_flags", uint s.flags⟩, ⟨"key", typed keyId s.keySize⟩,
    ⟨"value", typed valueId s.valueSize⟩]
+
+/-- Size-only form. Scalar parameters are encoded in array lengths. -/
+def sizedMembers (s : Spec) : List Member :=
+  [⟨"type", uint s.kind.code⟩, ⟨"key_size", uint s.keySize⟩,
+   ⟨"value_size", uint s.valueSize⟩, ⟨"max_entries", uint s.maxEntries⟩,
+   ⟨"map_flags", uint s.flags⟩]
 
 end Btf
 end Silmaril.Machine.BPF.Maps
