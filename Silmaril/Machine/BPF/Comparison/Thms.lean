@@ -6,6 +6,7 @@ import Silmaril.Machine.BPF.Safety.Thms
 import Silmaril.Proofs.Machine.BPF.Comparison.Prune
 import Silmaril.Proofs.Machine.BPF.Comparison.Work
 import Silmaril.Proofs.Machine.BPF.Comparison.Strict
+import Silmaril.Proofs.Machine.BPF.Comparison.Bound
 
 public section
 namespace Silmaril.Machine.BPF.Comparison
@@ -48,6 +49,14 @@ theorem pruneCheck_eq_workCheck (entry : A) (step : Transfer A) (pool : List A) 
     pruneCheck entry step pool = workCheck entry step pool :=
   Bool.eq_iff_iff.mpr (pruneCheck_iff.trans workCheck_iff.symm)
 
+/-- The pool requirement is essential when comparing against unrestricted search. -/
+theorem pruneCheck_iff_verify {n : Nat} (enough : budget step pool ≤ n) :
+    pruneCheck entry step pool = true ↔
+      verify entry step n = true ∧ explore step n [entry] [] ⊆ pool :=
+  ⟨fun ok => let ⟨c, sub, yes⟩ := pruneCheck_iff.mp ok
+             ⟨verify_of_within ⟨c, sub, yes⟩ enough, fun _ h => sub (explored_subset yes n h)⟩,
+   fun ⟨yes, sub⟩ => pruneCheck_iff.mpr ⟨_, sub, yes⟩⟩
+
 theorem pruneCheck_mono {larger : List A} (sub : pool ⊆ larger) (ok : pruneCheck entry step pool) :
     pruneCheck entry step larger :=
   let ⟨cert, inside, valid⟩ := pruneCheck_iff.mp ok
@@ -58,6 +67,21 @@ theorem pruneCheck_mono {larger : List A} (sub : pool ⊆ larger) (ok : pruneChe
 open Extended ISA ISA.Extended
 variable {H K : Type} {p : Program H K} {m n : Nat}
     {order : Endian} {profile : Profile} {features : Features} {bs : List Byte}
+
+theorem budget_bound (p : Program H K) (pool : List Safety.Facts) :
+    budget (Safety.transfer p) pool ≤ 1 + 2 * pool.length :=
+  Proofs.Machine.BPF.Comparison.budget_bound p pool
+
+theorem check_of_certificate {cert : List Safety.Facts}
+    (ok : checkCert Safety.entry (Safety.transfer p) cert) (enough : 1 + 2 * cert.length ≤ n) :
+    Safety.check n p :=
+  verify_of_within ⟨cert, fun _ h => h, ok⟩ (Nat.le_trans (budget_bound p cert) enough)
+
+theorem checkBytes_of_certificate {p : List Concrete} {cert : List Safety.Facts}
+    (dec : fromBytes order profile features bs = some p)
+    (ok : checkCert Safety.entry (Safety.transfer p) cert) (enough : 1 + 2 * cert.length ≤ n) :
+    Safety.checkBytes order profile features n bs :=
+  Safety.checkBytes_iff.mpr ⟨p, dec, check_of_certificate ok enough⟩
 
 theorem check_exists_iff :
     (∃ n, Safety.check n p = true) ↔ ∃ cert, checkCert Safety.entry (Safety.transfer p) cert :=
@@ -107,6 +131,15 @@ theorem pruneProgram_sound (pool : Producer H K) : Sound (pruneProgram pool) Saf
   fun _ ok =>
     let ⟨_, _, valid⟩ := pruneCheck_iff.mp ok
     Safety.certificate_sound valid
+
+/-- Successful candidate elimination gives a budget for the original bytecode checker. -/
+theorem checkBytes_of_prune {pool : Producer Imm KfuncId}
+    (ok : pruneBytes order profile features pool bs) :
+    ∃ p, fromBytes order profile features bs = some p ∧
+      Safety.checkBytes order profile features (budget (Safety.transfer p) (pool p)) bs := by
+  obtain ⟨p, dec, yes⟩ := (translated_accepts _ _ _).mp ok
+  have accepted := verify_of_within (pruneCheck_iff.mp yes) (Nat.le_refl _)
+  exact ⟨p, dec, Safety.checkBytes_iff.mpr ⟨p, dec, accepted⟩⟩
 
 /-! ## Strictness relative to VM fault freedom -/
 
