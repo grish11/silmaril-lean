@@ -1,10 +1,10 @@
 # Memory representations behind laws (`Silmaril.Wasm.Execution.MemRep`)
 
-This is step 1 of running Core on a scalable memory: a law-governed interface with two lawful
-instances.
+Core and the component engine can run over either of two memory representations.
 
-* **`MemRep R`** provides the operations Core performs on a memory: `size`, `load`, `store`,
-  `readBytes`, `writeBytes`, `grow?` and `zeros`, plus `toBytes : R → ByteArray`.
+* **`MemRep R`** provides `size`, `load`, `store`, `readBytes`, `writeBytes`, `grow?`,
+  `extend` and `zeros`, plus `toBytes : R → ByteArray`. `grow?` checks page bounds,
+  while `extend` appends a given number of zero bytes without checking limits.
 * **`LawfulMemRep R`** says each operation equals the `ByteArray` specification
   (`Memory.load`, `Memory.store`, …) through `toBytes`.
 * **`ByteArray`** is the specification itself. Its laws hold by `rfl` or `Option.map_id'`.
@@ -13,11 +13,33 @@ instances.
   * Stores and bulk writes are the path-copying `KBytes.write` from `Prelude.Bytes.Write`,
     which rewrites only the touched leaves.
   * `zeros` and `grow?` use canonical 4 KiB zero leaves.
-  * Its laws are proved from the existing `KBytes` theorems: `readLE_eq`, `toList_write`,
-    `unpack_leVal` and `toList_zerosCanon`. Two new digit lemmas tie them to Core:
-    `decodeLE_eq` and `encodeLE_toList`.
+  * Its laws use `KBytes.readLE_eq`, `toList_slice`, `toList_write`, `unpack_leVal`
+    and `toList_zerosCanon`. The digit lemmas `decodeLE_eq` and `encodeLE_toList`
+    relate the little-endian encodings to Core.
   * The KernelEval benchmarks (#133, `KPath`) measured this representation and its writes in
     the kernel.
+
+## Bulk reads
+
+`KMem.readBytes` checks `offset + count ≤ size` and converts only the
+requested `KBytes.slice` to a `ByteArray`. The existing `KMem.readBytes_eq`
+law proves the same byte order and bounds failures as `Memory.readBytes`,
+including the empty read at the end of memory. The
+[kernel examples](../../Silmaril/Wasm/Execution/MemRep/Examples.lean) cross
+two 4 KiB leaves and the boundary between a 1 MiB tree and its two-byte
+extension. They also check zero-length reads, a one-byte overrun and write bounds.
+
+On an x86-64 sandbox using Lean's `--run` interpreter, a 64-byte read across
+two leaves in a 1 MiB tree took about 31 µs with slicing and 308 ms with
+whole-tree materialization. These are median per-read times across five
+batches of eight reads, with 64 patterned bytes at each end of every leaf.
+Reading a whole 64 KiB tree took about 18 ms in either version. These
+timings measure isolated reads in the interpreter. Engine-level and native
+performance depend on the workload.
+
+```sh
+lake build --wfail +Silmaril.Wasm.Execution.MemRep.Examples
+```
 
 ## Kernel measurement
 
@@ -90,7 +112,7 @@ The check stores at 64 scattered addresses of a 1 MiB memory, then loads one bac
   Callouts and resumption are the same on `s` and `s.toBytes` (`statusC_toBytes`,
   `resume_toBytes`), so this layer needs no representation-level host interface. Host
   *functions* acting on memory (the component engine's `memRead?`/`memWrite?` used by the
-  canonical ABI) are engine fields. They are still at `ByteArray`; see below.
+  canonical ABI) use the generic store accessors described below.
 
 ### Kernel measurement (whole interpreter)
 
@@ -215,8 +237,8 @@ use `core3 neverFail`. This step proves a REF-level simulation and discharges it
   `allocCoreHost` and `instantiateCore` read through `readCore`; `writeMem`, `allocCoreHost` and
   `instantiateCore` check through `readCore` and then update through the core operation, which
   mirrors the former `get`-then-`modify` structure (and `confine`'s treatment of it). `writeMemSt`,
-  `setCoreSt` and `allocHostSt` are gone; `coreImportsWith?` is `coreImportsFor?` over an
-  extern-type query. Invariant lemmas that assumed memory writes preserve a `CStore` invariant
+  `setCoreSt` and `allocHostSt` are gone. `coreImportsFor?` takes the core store and
+  `coreImportsWith?` takes an extern-type query. Invariant lemmas that assumed memory writes preserve a `CStore` invariant
   lost that hypothesis (`P.Inv.writeMem`, `storeString`, `StorePres`, …): memory writes no
   longer touch `CStore`.
 * **The relation** (`Reference/Machine/Transfer/Defs.lean`), for `S : E.StoreSim I`:
