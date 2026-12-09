@@ -52,6 +52,34 @@ failures, SQL and I/O errors, rejections, prefixes and aborts to `none`.
 A successful empty answer still maps to `some`. Guard inclusion gives both
 `QueryRel.Refines` and the pointwise order on these successful observations.
 
+### Intended integration with the observation foundation
+
+The policy builds independently. Once the observation header is available,
+`Silmaril.SQLite.Relational.Ext F Q R` accepts these relations directly.
+Reindex the run and its policy along the same maps from new representations
+to old ones. Success projection commutes with this change of inputs.
+
+```lean
+module
+
+import Silmaril.Semantics.SQLite.Relational.Observation.Thms
+import Silmaril.Semantics.SQLite.ReadOnly.Thms
+
+open Silmaril.SQLite.Relational (Ext)
+open Silmaril.SQLite.ReadOnly (guarded projectSuccess)
+
+example {F F' Q Q' Full Answer : Type*} (file : F' → F) (query : Q' → Q)
+    (run : Ext F Q Full) (view : Full → Option Answer) (policy : Ext F Q Answer) :
+    Ext.reindex file query (guarded (projectSuccess run view) policy) =
+      guarded (projectSuccess (Ext.reindex file query run) view)
+        (Ext.reindex file query policy) := rfl
+```
+
+For admitted SQL and bindings, use `query := Prod.map (Ext.parsed parse) id`.
+The independent check expands this definition with a total map on admitted
+inputs. A byte-length policy on raw SQL must be checked on the original
+source if parsing loses that information.
+
 Keep column labels in order, including duplicates. With no sufficient
 ordering contract, use a row multiset to preserve multiplicity and forget
 permutations. Compare lists only when the contract fixes the relevant order,

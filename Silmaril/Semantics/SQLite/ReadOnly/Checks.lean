@@ -26,6 +26,16 @@ example (policy : Relation F (AST × Inputs) Answer) :
 example {a b : QueryRel F (AST × Inputs) Answer} (h : Included a b) : a ≤ b :=
   fun _ _ _ seen => h seen
 
+-- Intended integration with Silmaril.Semantics.SQLite.Relational.Observation.Thms.
+-- These lambdas unfold Ext.reindex file (Prod.map parse id) on admitted
+-- source inputs. Reindex both the run and its policy, retaining the bindings.
+example {F' Source : Type*} (file : F' → F) (parse : Source → AST)
+    (policy : Relation F (AST × Inputs) Answer) :
+    (fun (f : F') (q : Source × Inputs) =>
+      guarded (projectSuccess run view) policy (file f) (Prod.map parse id q)) =
+    guarded (projectSuccess (fun f q => run (file f) (Prod.map parse id q)) view)
+      (fun f q => policy (file f) (Prod.map parse id q)) := rfl
+
 -- Example for a drained stream with labels as final metadata and no order
 -- guarantee. A failed drain may have already emitted rows.
 def bagView {Row Error : Type*} (out : StreamResult Row Error (List String)) :
