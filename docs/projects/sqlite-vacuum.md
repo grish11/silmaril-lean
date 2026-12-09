@@ -124,8 +124,10 @@ A source database is admitted only when all of the following hold:
   roots, accounts for every non-schema page exactly once;
 - page size is whatever the parsed file header admits, but every b-tree in the
   supported observation is a single table-leaf page with no overflow;
-- `sqlite_schema` contains only ordinary table rows; no indexes, views,
-  triggers, virtual tables, system tables, or `WITHOUT ROWID` tables;
+- `sqlite_schema` contains only ordinary table rows, or is the empty catalog of
+  a previously populated rollback database whose now-free pages are accounted for
+  by the freelist; no indexes, views, triggers, virtual tables, system tables,
+  or `WITHOUT ROWID` tables;
 - table-leaf cells decode as UTF-8 records using the existing record decoder,
   have non-overlapping local payloads, and appear in strictly increasing rowid
   order.
@@ -135,16 +137,22 @@ and payload bytes, drops all admitted freelist pages, and remaps table roots to
 the dense sequence `2..N`. The schema rows are re-encoded with the remapped root
 pages. It preserves explicit rowids, table names, SQL text, decoded storage
 classes and table observations at the normalized boundary checked by
-`Supported.observation`. It does not claim byte equality with SQLite output. On
-a no-freelist input, any changed bytes demonstrate page-layout/free-space
-repacking inside the same page count, not file-page-count compaction; file page
-count decreases only when admitted freelist pages are present and dropped.
+`Supported.observation`. This is a logical comparison, not upstream physical
+metadata parity: schema cookies, change counters, sqlite version-valid fields,
+file bytes, and physical `sqlite_schema` rowids after dropped schema rows are
+not claimed to match SQLite. On a no-freelist input, any changed bytes
+demonstrate page-layout/free-space repacking inside the same page count, not
+file-page-count compaction; file page count decreases only when admitted
+freelist pages are present and dropped.
 
 ## Explicit gaps
 
 The implementation refuses rather than silently falling back for:
 
 - in-place publication (saved on a separate unmerged branch for later work);
+- zero-byte SQLite empty databases and newly initialized schemaless databases;
+  support for empty sources is planned as a separate profile widening alongside
+  larger-file support;
 - crash-durable replacement, locking and concurrent-writer publication;
 - malformed freelists or files where roots plus freelist pages do not account for
   every non-schema page exactly once;
@@ -175,9 +183,13 @@ logical boundary and checks:
   `INTO` and pinned SQLite `VACUUM INTO` must agree on rows/schema,
   `page_count`, and `freelist_count`, and the Lean output must reduce page count
   and clear the freelist;
-- refusal of non-empty overwrite, empty-existing without the explicit flag,
-  symlink/hardlink empty destinations, direct and symlink source/destination
-  aliases, unsupported in-place mode, indexed sources, malformed freelist
-  accounting, auto-vacuum databases, and source sidecars;
+- a previously populated empty catalog (`CREATE TABLE` then `DROP TABLE`) is
+  supported and compacted, distinct from refused zero-byte and newly initialized
+  schemaless sources;
+- refusal of zero-byte and newly initialized schemaless sources, non-empty
+  overwrite, empty-existing without the explicit flag, symlink/hardlink empty
+  destinations, direct and symlink source/destination aliases, unsupported
+  in-place mode, indexed sources, malformed freelist accounting, auto-vacuum
+  databases, and source sidecars;
 - no-mutation checks for unsupported indexed and sidecar source failures;
 - the explicit empty-existing destination path with `--allow-empty-existing`.

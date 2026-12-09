@@ -47,6 +47,44 @@ SELECT id, typeof(n), quote(n), typeof(txt), quote(txt), typeof(blob), quote(blo
 SQL
 }
 
+observe_empty_catalog() {
+  local db=$1
+  "$shell" -batch -readonly "$db" <<'SQL'
+.mode quote
+PRAGMA integrity_check;
+PRAGMA page_size;
+PRAGMA page_count;
+PRAGMA auto_vacuum;
+PRAGMA freelist_count;
+SELECT type,name,tbl_name,rootpage,sql FROM sqlite_schema ORDER BY rowid;
+SQL
+}
+
+zero="$scratch/zero.db"
+: > "$zero"
+zero_hash=$(sha256sum "$zero" | awk '{print $1}')
+if "$lean_exe" into "$zero" "$scratch/zero-out.db" >"$scratch/zero.out" 2>"$scratch/zero.err"; then
+  echo "zero-byte empty source unexpectedly succeeded" >&2
+  exit 1
+fi
+[[ "$zero_hash" == "$(sha256sum "$zero" | awk '{print $1}')" ]] || { echo "zero-byte source refusal mutated source" >&2; exit 1; }
+[[ ! -e "$scratch/zero-out.db" ]] || { echo "zero-byte source refusal created destination" >&2; exit 1; }
+grep -q "malformed" "$scratch/zero.err"
+
+schemaless="$scratch/schemaless.db"
+"$shell" "$schemaless" >/dev/null <<'SQL'
+PRAGMA page_size=512;
+PRAGMA user_version=1;
+SQL
+schemaless_hash=$(sha256sum "$schemaless" | awk '{print $1}')
+if "$lean_exe" into "$schemaless" "$scratch/schemaless-out.db" >"$scratch/schemaless.out" 2>"$scratch/schemaless.err"; then
+  echo "newly initialized schemaless source unexpectedly succeeded" >&2
+  exit 1
+fi
+[[ "$schemaless_hash" == "$(sha256sum "$schemaless" | awk '{print $1}')" ]] || { echo "schemaless source refusal mutated source" >&2; exit 1; }
+[[ ! -e "$scratch/schemaless-out.db" ]] || { echo "schemaless source refusal created destination" >&2; exit 1; }
+grep -Eq "UTF-8|schema format|unsupported" "$scratch/schemaless.err"
+
 before_hash=$(sha256sum "$src" | awk '{print $1}')
 observe "$src" > "$scratch/source-before.obs"
 printf 'source_sha256_before=%s\n' "$before_hash" > "$scratch/source-hashes.txt"
@@ -90,6 +128,24 @@ freelist_lean_pages=$("$shell" -batch -readonly "$freelist_lean" 'PRAGMA page_co
 freelist_lean_free=$("$shell" -batch -readonly "$freelist_lean" 'PRAGMA freelist_count;')
 [[ "$freelist_lean_pages" -lt "$freelist_source_pages" ]] || { echo "Lean freelist fixture was not compacted" >&2; exit 1; }
 [[ "$freelist_lean_free" == "0" ]] || { echo "Lean output retained freelist pages" >&2; exit 1; }
+
+empty_catalog_src="$scratch/empty-catalog-source.db"
+empty_catalog_lean="$scratch/empty-catalog-lean.db"
+empty_catalog_native="$scratch/empty-catalog-native.db"
+"$shell" "$empty_catalog_src" >/dev/null <<'SQL'
+PRAGMA page_size=512;
+CREATE TABLE t(id INTEGER PRIMARY KEY);
+DROP TABLE t;
+SQL
+empty_catalog_pages=$("$shell" -batch -readonly "$empty_catalog_src" 'PRAGMA page_count;')
+empty_catalog_free=$("$shell" -batch -readonly "$empty_catalog_src" 'PRAGMA freelist_count;')
+[[ "$empty_catalog_pages" -gt 1 ]] || { echo "previously populated empty catalog did not retain a free page" >&2; exit 1; }
+[[ "$empty_catalog_free" -gt 0 ]] || { echo "previously populated empty catalog did not expose freelist" >&2; exit 1; }
+"$lean_exe" into "$empty_catalog_src" "$empty_catalog_lean" >/dev/null
+"$shell" "$empty_catalog_src" "VACUUM INTO '$empty_catalog_native';"
+observe_empty_catalog "$empty_catalog_lean" > "$scratch/empty-catalog-lean.obs"
+observe_empty_catalog "$empty_catalog_native" > "$scratch/empty-catalog-native.obs"
+diff -u "$scratch/empty-catalog-native.obs" "$scratch/empty-catalog-lean.obs"
 
 corrupt_freelist="$scratch/corrupt-freelist.db"
 cp "$freelist_src" "$corrupt_freelist"
