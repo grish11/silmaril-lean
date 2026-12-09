@@ -54,6 +54,17 @@ sidecar and oversize-leaf refusals, read-only sources, injected create/rename
 failures, and reopened readback. This matrix does not restate those results
 or make new claims for file mode beyond the #9640 fixed-table profile above.
 
+Ordinary-file read work is tracked separately and is not native CLI coverage
+here. The first catalog adapter draft,
+[#10178](https://github.com/hiloopai/silmaril-lean/pull/10178) at
+[`ef8c6e64`](https://github.com/hiloopai/silmaril-lean/commit/ef8c6e64c070776ade9167afc3c0305d51d5ef0f),
+adds a pure `SqliteSession.ImmutableSnapshot` path and its first strict module
+build. Physical rowid-table integration and pinned ordinary-DDL/oracle checks
+remain pending in [#10177](https://github.com/hiloopai/silmaril-lean/pull/10177)
+and follow-ups. Successor end-to-end file-query fixtures should reuse those
+adapters or their generators once available, and should not be reported as
+passing Lean or CLI cases until the comparison actually runs.
+
 ## Fixture matrix
 
 `ORACLE` means upstream SQLite matched the fixture. `PASS` identifies the
