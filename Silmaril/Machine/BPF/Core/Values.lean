@@ -54,13 +54,14 @@ structure Window where
   deriving DecidableEq, Repr
 
 /-- Choose the first aligned power-of-two read that covers the bitfield. -/
-def bitWindow (offset bits base : Nat) : Result Window := do
-  if bits == 0 || ![1, 2, 4, 8].contains base then throw .badBitfield
-  for sz in [1, 2, 4, 8] do
-    let start := offset / (8 * sz) * sz
-    if base ≤ sz && offset + bits ≤ 8 * (start + sz) then
-      return ⟨start, sz, bits⟩
-  throw .badBitfield
+def bitWindow (offset bits base : Nat) : Result Window :=
+  if bits == 0 || ![1, 2, 4, 8].contains base then .error .badBitfield
+  else
+    let start := fun sz => offset / (8 * sz) * sz
+    let covers := fun sz => decide (base ≤ sz ∧ offset + bits ≤ 8 * (start sz + sz))
+    match [1, 2, 4, 8].find? covers with
+    | none => .error .badBitfield
+    | some sz => .ok ⟨start sz, sz, bits⟩
 
 inductive Resize where
   | pointer | unsignedInt | other
