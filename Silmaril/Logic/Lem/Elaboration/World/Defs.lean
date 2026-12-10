@@ -120,6 +120,8 @@ structure World where
   types : TypeModel := TypeModel.unit
   runtime : @Model types frag := @model types
   bodyAt : (k : Key) → Option (SavedBody runtime lookup k) := fun _ => none
+  /-- Preferred certified expansion. The frame always retains the original body. -/
+  inlineAt : (k : Key) → Option (SavedBody runtime lookup k) := bodyAt
   rules : Option Rules := none
   notes : List (NoteType rules) := []
   dataLaw : rules.isSome → @Model.reduct types _ _ data runtime = @Data.model types :=
@@ -131,6 +133,11 @@ structure World where
 
 def World.frame (w : World) : Frame :=
   ⟨w.frag, w.data, w.lists, w.lookup, w.types, w.runtime, w.bodyAt, NoteType w.rules, w.notes⟩
+
+/-- Change expansion at exactly one canonical key. The symbol, runtime,
+original definition and metadata are untouched. -/
+def World.replace (w : World) (k : Key) (b : SavedBody w.runtime w.lookup k) : World :=
+  {w with inlineAt := fun x => if h : k = x then some (h ▸ b) else w.inlineAt x}
 
 /-- Read the newest notes first. Metadata confers no source visibility. -/
 def World.notesFor (w : World) {r} (hr : w.rules = some r) : List r.Note :=
@@ -182,6 +189,18 @@ def World.start (r : Rules) (D : TypeModel) : World where
   runtime := @Model.sum D _ _ (@World.initial.model D) (r.basis D).implementation
   basis _ h := (Option.some.inj h) ▸ ⟨Hom.right, (r.basis D).correct⟩
 
+def World.extendAt (w : World) (k : Key) (s : Scheme) (t : Body w.frag s)
+    (saved : (x : Key) → Option (SavedBody w.runtime w.lookup x)) (x : Key) :
+    Option (SavedBody (@Definitions.extend w.types _ _ (define t) w.runtime)
+      (fun y => if y = k then some ⟨s, .inr .fresh⟩ else (w.lookup y).map (Entry.map Hom.left)) x) :=
+  letI := w.types
+  if h : x = k then
+    some ⟨s, .inr .fresh, by simp [h], t.map Hom.left, by
+      intro δ
+      simp only [Term.value, Term.eval_map]
+      rfl⟩
+  else (saved x).map fun b => b.map ⟨Hom.left, rfl⟩ (by simp [h, b.found, Entry.map])
+
 def World.extend (w : World) (k : Key) (s : Scheme) (t : Body w.frag s) : World where
   frag := w.frag.sum (single s)
   data := w.data.comp Hom.left
@@ -190,14 +209,8 @@ def World.extend (w : World) (k : Key) (s : Scheme) (t : Body w.frag s) : World 
   model := fun [_] => (define t).extend w.model
   types := w.types
   runtime := @Definitions.extend w.types _ _ (define t) w.runtime
-  bodyAt x :=
-    letI := w.types
-    if h : x = k then
-      some ⟨s, .inr .fresh, by simp [h], t.map Hom.left, by
-        intro δ
-        simp only [Term.value, Term.eval_map]
-        rfl⟩
-    else (w.bodyAt x).map fun b => b.map ⟨Hom.left, rfl⟩ (by simp [h, b.found, Entry.map])
+  bodyAt := w.extendAt k s t w.bodyAt
+  inlineAt := w.extendAt k s t w.inlineAt
   rules := w.rules
   notes := w.notes
   listsLaw := w.listsLaw
@@ -221,6 +234,17 @@ structure Primitives (w : World) where
   Evaluation of adapted sources uses the designated implementation. -/
   abstractModel : [TypeModel] → Model frag
 
+def World.installAt (w : World) (p : Primitives w)
+    (saved : (x : Key) → Option (SavedBody w.runtime w.lookup x)) (x : Key) :
+    Option (SavedBody (@Model.sum w.types _ _ w.runtime p.implementation)
+      (fun y => match p.names y with
+        | some c => some (c.map Hom.right)
+        | none => (w.lookup y).map (Entry.map Hom.left)) x) :=
+  letI := w.types
+  if h : p.names x = none then
+    (saved x).map fun b => b.map ⟨Hom.left, rfl⟩ (by simp [h, b.found, Entry.map])
+  else none
+
 def World.install (w : World) (p : Primitives w) : World where
   frag := w.frag.sum p.frag
   data := w.data.comp Hom.left
@@ -231,11 +255,8 @@ def World.install (w : World) (p : Primitives w) : World where
   model := fun [_] => w.model.sum p.abstractModel
   types := w.types
   runtime := @Model.sum w.types _ _ w.runtime p.implementation
-  bodyAt x :=
-    letI := w.types
-    if h : p.names x = none then
-      (w.bodyAt x).map fun b => b.map ⟨Hom.left, rfl⟩ (by simp [h, b.found, Entry.map])
-    else none
+  bodyAt := w.installAt p w.bodyAt
+  inlineAt := w.installAt p w.inlineAt
   rules := w.rules
   notes := w.notes
   listsLaw := w.listsLaw
@@ -248,6 +269,7 @@ def World.install (w : World) (p : Primitives w) : World where
 inductive Extension : World → World → Type 1 where
   | id (w : World) : Extension w w
   | note (w : World) (n : NoteType w.rules) : Extension w (w.prepend n)
+  | replace (w : World) (k : Key) (b : SavedBody w.runtime w.lookup k) : Extension w (w.replace k b)
   | add (w : World) (k : Key) (s : Scheme) (t : Body w.frag s)
       (fresh : w.lookup k = none) : Extension w (w.extend k s t)
   | install (w : World) (p : Primitives w) (enabled : w.rules.isSome) :
@@ -255,18 +277,24 @@ inductive Extension : World → World → Type 1 where
   | comp {u v w} : Extension u v → Extension v w → Extension u w
 
 def Extension.hom {u v : World} : Extension u v → Hom u.frag v.frag
-  | .id _ | .note .. => Hom.id _
+  | .id _ | .note .. | .replace .. => Hom.id _
   | .add .. | .install .. => Hom.left
   | .comp e f => e.hom.comp f.hom
 
+/-- An alternate expansion is stable until the next replacement at its own key. -/
+def Extension.replaced {w v : World} : Extension w v → List Key
+  | .replace _ k _ => [k]
+  | .comp f g => f.replaced ++ g.replaced
+  | _ => []
+
 theorem Extension.rules_eq {w v : World} (f : Extension w v) : v.rules = w.rules := by
   induction f with
-  | id | note | add | install => rfl
+  | id | note | replace | add | install => rfl
   | comp _ _ h g => exact g.trans h
 
 theorem Extension.types_eq {w v : World} (f : Extension w v) : v.types = w.types := by
   induction f with
-  | id | note | add | install => rfl
+  | id | note | replace | add | install => rfl
   | comp _ _ h g => exact g.trans h
 
 /-- A proposal for one declaration, checked against the policy from the

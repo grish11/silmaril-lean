@@ -60,6 +60,14 @@ structure Hooks (policy : Option Rules) (types : TypeModel) where
   expression : (w : World) → w.rules = policy → w.types = types → ExpressionHook w :=
     fun _ _ _ _ _ _ _ _ _ _ => none
 
+/-- Recover the direct rule for a job for which the policy has no step rule. -/
+theorem CheckedInstallation.direct {w s d p r} (i : CheckedInstallation w s d p)
+    (hr : w.rules = some r) (noStep : ∀ cs, ¬ r.declarationStep w.frame s d p i.world.frame cs) :
+    r.declaration w.frame s d p i.world.frame := by
+  obtain ⟨q, h, rule⟩ := i.justified
+  cases Option.some.inj (h.symm.trans hr)
+  exact rule.elim id (fun ⟨cs, step, _⟩ => (noStep cs step).elim)
+
 /-- Within a hook try the premise-bearing installer first. Across
 components the declared left-to-right precedence applies to both kinds. -/
 def Hooks.runInstall {r D} (h : Hooks r D) (w : World) (hr : w.rules = r) (hd : w.types = D)
@@ -96,7 +104,6 @@ def Rules.union (a b : Rules) (_ : a.target = b.target) : Rules where
   step w ns ps ls Γ e t term cs :=
     a.step w ns ps ls Γ e t term cs ∨ b.step w ns ps ls Γ e t term cs
   declaration w s d p v := a.declaration w s d p v ∨ b.declaration w s d p v
-
   declarationStep w s d p v cs := a.declarationStep w s d p v cs ∨ b.declarationStep w s d p v cs
 
 def Rules.Included (a b : Rules) : Prop :=
@@ -169,6 +176,20 @@ def note (f : Component a b D) {w : World} (h : w.rules = some b) (n : a.Note) :
   w.noteOf h (f.notes.put n)
 
 end Component
+
+/-- A component sees its own newly prepended payload at the head. -/
+theorem Component.read_note {a b D} {w : World} (f : Component a b D) (hr : w.rules = some b) (n : a.Note) :
+    f.readNotes (w := w.prepend (f.note hr n)) hr = n :: f.readNotes hr := by
+  change ((cast (congrArg NoteType hr) (cast (congrArg NoteType hr.symm) (f.notes.put n)) ::
+    w.notesFor hr).filterMap f.notes.get?) = n :: (w.notesFor hr).filterMap f.notes.get?
+  erw [cast_cast, cast_eq, List.filterMap_cons, f.notes.recover]
+
+/-- Every component retains all earlier payloads in order. -/
+theorem Component.read_suffix {a b D w v} (f : Component a b D)
+    (e : Extension w v) (hr : w.rules = some b) :
+    ∃ ns, f.readNotes (e.rules_eq.trans hr) = ns ++ f.readNotes hr := by
+  obtain ⟨ns, h⟩ := e.notes_suffix hr
+  exact ⟨ns.filterMap f.notes.get?, by simp [Component.readNotes, h]⟩
 
 abbrev Adapter (a : Rules) (D : TypeModel) :=
   (r : Rules) → Component a r D → Hooks (some r) D

@@ -234,6 +234,8 @@ predecessor world. This last premise is separate from the policy, so the
 rule cannot use its own successor to justify its children.
 `Hooks.runInstall` tries the step installer and then the direct installer
 within a component. Component precedence still applies to both.
+Proofs about an installation can use `i.direct hr (fun _ h => h)`
+when the known policy retains the default (impossible) step rule.
 
 Set `Rules.Note` to a payload type defined by the adapter. Construct
 `Extension.note w (part.note hr payload)` to prepend an entry without
@@ -248,6 +250,8 @@ before using a note or publishing an alias. A note never grants visibility.
 signature. `World.saves` identifies a new expansion and `Extension.body`
 preserves it up to the symbol map. `Extension.notes_suffix` proves that
 subsequent installations retain every old entry in order.
+`Component.read_note` and `Component.read_suffix` give the corresponding
+laws after projection to one component.
 
 ### What the proofs require
 

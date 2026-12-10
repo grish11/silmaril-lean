@@ -34,6 +34,7 @@ def Extension.moveKey (e : Extension w v) (ids : w.Identities) (s : Scheme) (c :
 def Extension.trackKeys {w v : World} : Extension w v → w.Identities → v.Identities
   | .id _, ids => ids
   | .note _ _, ids => ids
+  | .replace _ _ _, ids => ids
   | .comp f g, ids => g.trackKeys (f.trackKeys ids)
   | .add w k s t fresh, ids =>
       fun

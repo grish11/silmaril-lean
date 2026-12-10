@@ -50,4 +50,15 @@ theorem Extension.body {k : Key} (f : Extension w v) (b : SavedBody w.runtime w.
     ∃ c, v.bodyAt k = some c ∧ c.expansion = b.expansion.map f.hom :=
   Proofs.body f b h
 
+theorem World.replace_frame (w : World) (k : Key) (b : SavedBody w.runtime w.lookup k) :
+    (w.replace k b).frame = w.frame := rfl
+
+theorem World.replace_at (w : World) (k : Key) (b : SavedBody w.runtime w.lookup k) :
+    (w.replace k b).inlineAt k = some b := by simp only [World.replace, dite_true]; rfl
+
+theorem Extension.inlineAt {k : Key} (f : Extension w v) (b : SavedBody w.runtime w.lookup k)
+    (h : w.inlineAt k = some b) (safe : k ∉ f.replaced) :
+    ∃ c, v.inlineAt k = some c ∧ c.expansion = b.expansion.map f.hom :=
+  Proofs.alternate f b h safe
+
 end Silmaril.Logic.Lem.Elaboration
