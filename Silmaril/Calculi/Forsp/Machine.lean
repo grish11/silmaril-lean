@@ -93,4 +93,10 @@ def runM (rules : Rules S W) (h : HandlerM m S D P E K W) :
     | .done st => pure (.done st)
     | .error e st => pure (.error e st)
 
+/-- Use additional fuel only for suspended computations. -/
+def continueM (rules : Rules S W) (h : HandlerM m S D P E K W)
+    (fuel : Nat) : Result S D P E K W → m (Result S D P E K W)
+  | .more c => runM rules h fuel c
+  | r => pure r
+
 end Silmaril.Calculi.Forsp

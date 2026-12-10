@@ -5,6 +5,8 @@ public import Silmaril.Calculi.Forsp.Machine
 public import Silmaril.Calculi.Forsp.Storage
 public import Silmaril.Calculi.Forsp.Reference
 public import Silmaril.Calculi.Forsp.Effects
+public import Silmaril.Calculi.Forsp.Interaction
+import Silmaril.Proofs.Calculi.Forsp.Interaction
 import Silmaril.Proofs.Calculi.Forsp.Effects
 import Silmaril.Proofs.Calculi.Forsp.Storage
 import Silmaril.Proofs.Calculi.Forsp.Dispatch
@@ -84,6 +86,31 @@ theorem run_add {E K : Type} [EnvOps S (Obj S D P) E] [StackOps (Obj S D P) K]
       | r => r :=
   Proofs.runAdd rules h i j c
 
+/-! ## Running via primitive requests -/
+
+section
+variable {E K : Type} [EnvOps S (Obj S D P) E] [StackOps (Obj S D P) K]
+variable {M : Type → Type} [Monad M] [LawfulMonad M]
+
+theorem runM_id (rules : Rules S W) (f : Handler S D P E K W)
+    (fuel : Nat) (cfg : Config S D P E K W) :
+    Id.run (runM rules f fuel cfg) = run rules f fuel cfg :=
+  Proofs.runId rules f fuel cfg
+
+/-- Splitting fuel does not duplicate effects, including on failure. -/
+theorem runM_add (rules : Rules S W) (h : HandlerM M S D P E K W)
+    (i j : Nat) (cfg : Config S D P E K W) :
+    runM rules h (i + j) cfg = (runM rules h i cfg >>= continueM rules h j) :=
+  Proofs.runMAdd rules h i j cfg
+
+/-- The two monadic execution strategies agree even without storage laws. -/
+theorem runInteraction_eq_runM (rules : Rules S W) (h : HandlerM M S D P E K W)
+    (fuel : Nat) (cfg : Config S D P E K W) :
+    runInteraction rules h fuel cfg = runM rules h fuel cfg :=
+  Proofs.interactionRun rules h fuel (.more cfg)
+
+end
+
 /-! ## Storage refinement -/
 
 instance {V : Type} : LawfulEnv S V (Array (S × V)) := Proofs.arrayEnv
@@ -151,5 +178,11 @@ theorem runM_iff (impl : ImplementsM rules handler world target spec)
     Within target spec fuel (cfg.view (world s)) out ↔
       ∃ u t, observes (runM rules handler fuel cfg) s u t ∧ u.view (world t) = out :=
   Proofs.runMIff impl fuel cfg s out
+
+theorem runInteraction_iff [LawfulMonad M] (impl : ImplementsM rules handler world target spec)
+    (fuel : Nat) (cfg : Config S D P E K W) (s : H) (out : ListResult S D P X) :
+    Within target spec fuel (cfg.view (world s)) out ↔
+      ∃ u t, observes (runInteraction rules handler fuel cfg) s u t ∧ u.view (world t) = out := by
+  rw [runInteraction_eq_runM, runM_iff impl]
 
 end Silmaril.Calculi.Forsp
