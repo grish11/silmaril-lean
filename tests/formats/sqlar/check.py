@@ -53,6 +53,8 @@ def other(db):
 
 def fixture():
     Path("folder").mkdir(mode=0o750)
+    # A setgid temporary parent passes that bit to mkdir even with umask 022.
+    Path("folder").chmod(0o750)
     for name, data in [("binary", BINARY), ("empty", b""), ("zip", BIG), ("Ω 🐾", b"utf8")]:
         f = Path("folder", name)
         f.write_bytes(data)
