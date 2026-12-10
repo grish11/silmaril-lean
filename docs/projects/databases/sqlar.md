@@ -168,8 +168,10 @@ freshness. `plan_safe` and `installable_link` constrain the origin of writes
 and their link targets. Both [CLI grammars](../../../Silmaril/Cli/Spec/Sqlar/Thms.lean)
 are well formed.
 
-The kernel checks these functional claims. Interpreter refinement, request
-translation, serialization, glob equivalence to SQLite, Python, SQLite,
+The [CLI acceptance and replay contract](sqlar-cli.md) covers request
+translation for both grammars, listing and transaction readback for
+removal. Further interpreter refinement, serialization, glob equivalence
+to SQLite, Python, SQLite,
 zlib resource bounds, the compiler/runtime and OS calls remain trusted or
 tested. The repository's general SQLite reader and restricted writer do
 not currently supply this mixed-table transactional adapter. The existing
@@ -195,4 +197,4 @@ after edits, cross-extract, and test malformed rows, paths and process outcomes.
 ZIP, append VFS, encryption prompts, the unsqlar executable alias, SQL/debug
 traces and SQLite option abbreviations are unsupported. The
 [native listing contract](sqlar-native.md#refinement-boundaries) describes
-the remaining cursor, request translation and effect interpreter obligations.
+the remaining cursor and effect interpreter obligations.
