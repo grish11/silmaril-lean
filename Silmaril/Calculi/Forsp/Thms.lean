@@ -2,6 +2,9 @@ module
 
 public import Silmaril.Calculi.Forsp.Spec
 public import Silmaril.Calculi.Forsp.Machine
+public import Silmaril.Calculi.Forsp.Storage
+public import Silmaril.Calculi.Forsp.Reference
+import Silmaril.Proofs.Calculi.Forsp.Storage
 import Silmaril.Proofs.Calculi.Forsp.Dispatch
 import Silmaril.Proofs.Calculi.Forsp.Execution
 import Silmaril.Proofs.Calculi.Forsp.Prefixes
@@ -78,5 +81,43 @@ theorem run_add {E K : Type} [EnvOps S (Obj S D P) E] [StackOps (Obj S D P) K]
       | .more c' => run rules h j c'
       | r => r :=
   Proofs.runAdd rules h i j c
+
+/-! ## Storage refinement -/
+
+instance {V : Type} : LawfulEnv S V (Array (S × V)) := Proofs.arrayEnv
+instance {V : Type} : LawfulStack V (Array V) := Proofs.arrayStack
+
+theorem runArray_eq_run (rules : Rules S W) (f : ListHandler S D P W)
+    (n : Nat) (c : ListConfig S D P W) :
+    runArray rules f n c = run rules f n c :=
+  Proofs.arrayRun rules f n c
+
+variable {E K : Type} [EnvOps S (Obj S D P) E] [StackOps (Obj S D P) K]
+variable [LawfulEnv S (Obj S D P) E] [LawfulStack (Obj S D P) K] {h : Handler S D P E K W}
+
+theorem Store.view_load (st : ListStore S D P W) : (st.load : Store E K W).view id = st :=
+  Proofs.storeLoad st
+
+theorem Config.view_load (c : ListConfig S D P W) :
+    (c.load : Config S D P E K W).view id = c :=
+  Proofs.configLoad c
+
+theorem adapt_implements (f : ListHandler S D P W) :
+    Implements (adapt f : Handler S D P E K W) f :=
+  Proofs.adaptImplements f
+
+theorem step_view (impl : Implements h f) (cfg : Config S D P E K W) :
+    (step rules h cfg).view id = step rules f (cfg.view id) :=
+  Proofs.stepView impl cfg
+
+theorem run_view (impl : Implements h f) (fuel : Nat) (cfg : Config S D P E K W) :
+    (run rules h fuel cfg).view id = run rules f fuel (cfg.view id) :=
+  Proofs.runView impl fuel cfg
+
+/-- Refinement and reflection of the list specification for every lawful
+storage implementation, including at the exact suspension point. -/
+theorem run_view_iff (impl : Implements h f) (cfg : Config S D P E K W) :
+    Within rules (graph f) n (cfg.view id) r ↔ (run rules h n cfg).view id = r := by
+  rw [run_view impl, run_iff]
 
 end Silmaril.Calculi.Forsp
