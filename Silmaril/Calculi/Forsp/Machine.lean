@@ -39,6 +39,14 @@ def map (d : Dispatch A) (out : A.Result → B.Result) (op : A.P → B.P)
     (rest : A.Value → B.Value) (p : A.P) (k : A.Value) :
     map (.request p k) out op rest = .request (op p) (rest k) := rfl
 
+@[simp] theorem map_id (d : Dispatch A) : d.map id id id = d := by cases d <;> rfl
+
+theorem map_comp {C : Carriers} (d : Dispatch A)
+    (f : A.Result → B.Result) (g : A.P → B.P) (h : A.Value → B.Value)
+    (f' : B.Result → C.Result) (g' : B.P → C.P) (h' : B.Value → C.Value) :
+    (d.map f g h).map f' g' h' = d.map (f' ∘ f) (g' ∘ g) (h' ∘ h) := by
+  cases d <;> rfl
+
 /-- Adapter for clients with a sum-based interface. -/
 def toSum : Dispatch A → A.Result ⊕ (A.P × A.Value)
   | .transition u => .inl u

@@ -11,26 +11,17 @@ variable {r : Rules S W} {t : Rules S' W'} {a : PrimSpec S D P W} {b : PrimSpec 
 variable {f : Map S D P W S' D' P' W'}
 variable {c : ListConfig S D P W} {u : ListResult S D P W} {v : ListResult S' D' P' W'}
 
-private theorem localStep {z : ListResult S D P W}
-    (d : dispatch r c = .transition z) : Step r a c u ↔ z = u := by
-  rw [step_dispatch_iff, d]
-
-private theorem requestStep {p : P} {rest : Obj S D P}
-    (d : dispatch r c = .request p rest) :
-    Step r a c u ↔ ∃ z, a p c.store z ∧ resume rest c.kont z = u := by
-  rw [step_dispatch_iff, d]
-
 theorem stepMap (hr : f.Respects r t) (hp : f.Preserves a b) (hu : Step r a c u) :
     Step t b (f.config c) (f.result u) := by
   have d' := dispatchMap hr c
   cases d : dispatch r c with
   | transition z =>
     rw [d, Dispatch.map_transition] at d'
-    exact (localStep d').mpr (congrArg f.result ((localStep d).mp hu))
+    exact (step_transition_iff d').mpr (congrArg f.result ((step_transition_iff d).mp hu))
   | request p rest =>
     rw [d, Dispatch.map_request] at d'
-    obtain ⟨z, hz, rfl⟩ := (requestStep d).mp hu
-    exact (requestStep d').mpr ⟨_, hp _ _ _ hz, resumeMap f rest c.kont z⟩
+    obtain ⟨z, hz, rfl⟩ := (step_request_iff d).mp hu
+    exact (step_request_iff d').mpr ⟨_, hp _ _ _ hz, resumeMap f rest c.kont z⟩
 
 theorem stepLift (hr : f.Respects r t) (hl : f.Lifts a b) (hv : Step t b (f.config c) v) :
     ∃ u, Step r a c u ∧ f.result u = v := by
@@ -38,12 +29,12 @@ theorem stepLift (hr : f.Respects r t) (hl : f.Lifts a b) (hv : Step t b (f.conf
   cases d : dispatch r c with
   | transition z =>
     rw [d, Dispatch.map_transition] at d'
-    exact ⟨z, (localStep d).mpr rfl, (localStep d').mp hv⟩
+    exact ⟨z, (step_transition_iff d).mpr rfl, (step_transition_iff d').mp hv⟩
   | request p rest =>
     rw [d, Dispatch.map_request] at d'
-    obtain ⟨y, hy, rfl⟩ := (requestStep d').mp hv
+    obtain ⟨y, hy, rfl⟩ := (step_request_iff d').mp hv
     obtain ⟨x, hx, rfl⟩ := hl _ _ _ hy
-    exact ⟨_, (requestStep d).mpr ⟨x, hx, rfl⟩, (resumeMap f rest c.kont x).symm⟩
+    exact ⟨_, (step_request_iff d).mpr ⟨x, hx, rfl⟩, (resumeMap f rest c.kont x).symm⟩
 
 variable {n : Nat}
 
