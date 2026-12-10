@@ -4,6 +4,8 @@ public import Silmaril.Calculi.Forsp.Spec
 public import Silmaril.Calculi.Forsp.Machine
 public import Silmaril.Calculi.Forsp.Storage
 public import Silmaril.Calculi.Forsp.Reference
+public import Silmaril.Calculi.Forsp.Effects
+import Silmaril.Proofs.Calculi.Forsp.Effects
 import Silmaril.Proofs.Calculi.Forsp.Storage
 import Silmaril.Proofs.Calculi.Forsp.Dispatch
 import Silmaril.Proofs.Calculi.Forsp.Execution
@@ -119,5 +121,35 @@ storage implementation, including at the exact suspension point. -/
 theorem run_view_iff (impl : Implements h f) (cfg : Config S D P E K W) :
     Within rules (graph f) n (cfg.view id) r ↔ (run rules h n cfg).view id = r := by
   rw [run_view impl, run_iff]
+
+/-! ## Monadic observations -/
+
+instance {H : Type} : LawfulObservation (StateM H) H := Proofs.lawfulState
+instance : LawfulObservation Option Unit := Proofs.lawfulOption
+instance : LawfulObservation Id Unit := Proofs.lawfulId
+
+variable {M : Type → Type} {H X : Type} [Monad M] [Observation M H] [LawfulObservation M H]
+variable {handler : HandlerM M S D P E K W} {world : H → W → X}
+variable {target : Rules S X} {spec : PrimSpec S D P X}
+
+omit [Monad M] [LawfulObservation M H] in
+theorem graphM_implements (rules : Rules S W)
+    (handler : HandlerM M S D P (Env S D P) (Stack S D P) W) :
+    ImplementsM rules handler (fun (s : H) w => (w, s)) (rules.withState H) (graphM handler) :=
+  ⟨rfl, fun _ _ => rfl, fun _ _ _ _ => Iff.rfl⟩
+
+theorem stepM_iff (impl : ImplementsM rules handler world target spec)
+    (cfg : Config S D P E K W) (s : H) (out : ListResult S D P X) :
+    Step target spec (cfg.view (world s)) out ↔
+      ∃ u t, observes (stepM rules handler cfg) s u t ∧ u.view (world t) = out :=
+  Proofs.stepMIff impl cfg s out
+
+/-- The set of observable results is exactly the set of budgeted executions.
+The intermediate external states must agree across successive primitive calls. -/
+theorem runM_iff (impl : ImplementsM rules handler world target spec)
+    (fuel : Nat) (cfg : Config S D P E K W) (s : H) (out : ListResult S D P X) :
+    Within target spec fuel (cfg.view (world s)) out ↔
+      ∃ u t, observes (runM rules handler fuel cfg) s u t ∧ u.view (world t) = out :=
+  Proofs.runMIff impl fuel cfg s out
 
 end Silmaril.Calculi.Forsp
