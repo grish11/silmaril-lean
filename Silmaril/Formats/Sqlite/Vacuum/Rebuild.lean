@@ -49,6 +49,7 @@ def normalizedHeader (db : Supported) : List UInt8 :=
   let header := writeAt 28 4 (db.pages.length + 1) header
   let header := writeAt 32 4 0 header
   let header := writeAt 36 4 0 header
+  let header := writeAt 40 4 (db.image.header.schemaCookie + 1) header
   let header := writeAt 92 4 db.image.header.changeCounter header
   header
 

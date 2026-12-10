@@ -138,7 +138,7 @@ the dense sequence `2..N`. The schema rows are re-encoded with the remapped root
 pages. It preserves explicit rowids, table names, SQL text, decoded storage
 classes and table observations at the normalized boundary checked by
 `Supported.observation`. This is a logical comparison, not upstream physical
-metadata parity: schema cookies, change counters, sqlite version-valid fields,
+metadata parity. The schema cookie increments modulo 2^32. Change counters, sqlite version-valid fields,
 file bytes, and physical `sqlite_schema` rowids after dropped schema rows are
 not claimed to match SQLite. On a no-freelist input, any changed bytes
 demonstrate page-layout/free-space repacking inside the same page count, not
@@ -149,7 +149,7 @@ freelist pages are present and dropped.
 
 The implementation refuses rather than silently falling back for:
 
-- in-place publication (saved on a separate unmerged branch for later work);
+- in-place publication;
 - zero-byte SQLite empty databases and newly initialized schemaless databases;
   support for empty sources is planned as a separate profile widening alongside
   larger-file support;
@@ -193,3 +193,8 @@ logical boundary and checks:
   databases, and source sidecars;
 - no-mutation checks for unsupported indexed and sidecar source failures;
 - the explicit empty-existing destination path with `--allow-empty-existing`.
+
+Use an immutable input and an exclusively controlled destination directory.
+The driver checks for sidecars and rechecks emptiness on an opened handle.
+It does not provide a pager transaction, exclude path races, or guarantee
+a complete destination after an I/O failure.

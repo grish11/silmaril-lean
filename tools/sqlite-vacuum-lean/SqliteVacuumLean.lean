@@ -45,6 +45,15 @@ private def sameExistingFile (source dest : System.FilePath) : IO Bool := do
 
 private def admitDestination (source dest : System.FilePath) (allowEmptyExisting : Bool) : IO Unit := do
   rejectUri dest.toString
+  rejectSidecars dest
+  -- Keep the source and its sidecar namespace untouched, including through
+  -- aliases of the containing directory.
+  let canonical ← IO.FS.realPath source
+  let dir ← IO.FS.realPath (dest.parent.getD ".")
+  let target := dir / dest.fileName.getD ""
+  for suffix in ["-journal", "-wal", "-shm"] do
+    if target.toString == canonical.toString ++ suffix then
+      throw (IO.userError "destination would create a source sidecar")
   if ← sameExistingFile source dest then
     throw (IO.userError "destination aliases source")
   if ← dest.pathExists then
@@ -62,7 +71,9 @@ private def writeDestination (dest : System.FilePath) (bytes : Bytes) (allowEmpt
   if ← dest.pathExists then
     unless allowEmptyExisting do
       throw (IO.userError "destination appeared before create; refusing to overwrite")
-    IO.FS.withFile dest .write fun handle => do
+    IO.FS.withFile dest .readWrite fun handle => do
+      unless (← handle.read 1).size == 0 do
+        throw (IO.userError "destination is no longer empty")
       handle.write bytes.data
       handle.flush
   else
