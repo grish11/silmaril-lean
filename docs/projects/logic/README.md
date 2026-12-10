@@ -49,6 +49,8 @@ For a model of strategies and effects, see [game semantics](games.md).
   Pos-enriched soundness, and a certified noninvertible interchange.
 - **[Lem source language](lem-surface.md)** — File parser, untyped syntax,
   source imports and grammar coverage against the upstream parser.
+- **[Recursive Lem functions](lem-recursion.md)** — Mutual and nested
+  calls, structural termination checking and validity of lowered HOL equations.
 - **[Lem expressions](lem-core.md)** — Linked terms, checked type recovery,
   Lean denotation and assertion soundness via sorted internal HOL.
 - **[Lem inductive relations](lem-indreln.md)** — Positive mutual rules,
