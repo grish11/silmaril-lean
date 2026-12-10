@@ -72,6 +72,11 @@ structure Cursor where
   private leafDepth : Option Nat
   private cells : List Cell
 
+/-- Pages claimed for this scan, including overflow and pending children.
+Use the cursor at successful EOF for a completed scan. This exposes no
+claim about other roots or the roles of individual pages. -/
+def Cursor.claimedPages (cursor : Cursor) : List Nat := cursor.pages.toList
+
 private def claim (image : File.Image) (limits : Limits) (pages : Std.TreeSet Nat)
     (number : Nat) : Except Error (Std.TreeSet Nat) := do
   if number == 0 || number > image.pageCount || number == image.header.lockPage ||
