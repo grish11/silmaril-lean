@@ -102,6 +102,29 @@ observe "$lean_out" > "$scratch/lean.obs"
 diff -u "$scratch/source-before.obs" "$scratch/native.obs"
 diff -u "$scratch/native.obs" "$scratch/lean.obs"
 
+multi_src="$scratch/multipage-source.db"
+multi_lean="$scratch/multipage-lean.db"
+multi_native="$scratch/multipage-native.db"
+"$shell" "$multi_src" >/dev/null <<'SQL'
+PRAGMA page_size=512;
+PRAGMA journal_mode=DELETE;
+CREATE TABLE t(id INTEGER PRIMARY KEY, n INTEGER, txt TEXT, blob BLOB, r REAL, z);
+WITH RECURSIVE c(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM c WHERE i < 120)
+INSERT INTO t
+SELECT i, i * 10, printf('row-%03d-%060d', i, i), CAST(printf('blob-%03d', i) AS BLOB), i * 1.25,
+       CASE WHEN i % 10 = 0 THEN NULL ELSE 'z' || i END
+FROM c;
+SQL
+multi_pages=$("$shell" -batch -readonly "$multi_src" 'PRAGMA page_count;')
+multi_free=$("$shell" -batch -readonly "$multi_src" 'PRAGMA freelist_count;')
+[[ "$multi_pages" -gt 2 ]] || { echo "multi-page rowid fixture did not grow past one table leaf" >&2; exit 1; }
+[[ "$multi_free" == "0" ]] || { echo "multi-page rowid fixture unexpectedly has freelist pages" >&2; exit 1; }
+"$lean_exe" into "$multi_src" "$multi_lean" >/dev/null
+"$shell" "$multi_src" "VACUUM INTO '$multi_native';"
+observe "$multi_lean" > "$scratch/multipage-lean.obs"
+observe "$multi_native" > "$scratch/multipage-native.obs"
+diff -u "$scratch/multipage-native.obs" "$scratch/multipage-lean.obs"
+
 freelist_src="$scratch/freelist-source.db"
 freelist_lean="$scratch/freelist-lean.db"
 freelist_native="$scratch/freelist-native.db"
