@@ -51,14 +51,14 @@ partial def scanRows (fuel : Nat) (cursor : BTree.Rowid.Cursor) : Except Error (
   match fuel with
   | 0 => throw (.unsupported "rowid table scan exceeded row budget")
   | fuel + 1 =>
-      let (row?, next) ← mapRowid cursor.nextWithCursor
+      let (row?, next) ← mapRowid cursor.nextRawWithCursor
       match row? with
       | none => pure ([], next)
-      | some (rowid, record) =>
-          let values ← fromOption (.unsupported s!"row {rowid} has values outside UTF-8 record decoding")
-            (record.values? .utf8)
+      | some row =>
+          let values ← fromOption (.unsupported s!"row {row.rowid} has values outside UTF-8 record decoding")
+            (row.record.values? .utf8)
           let (rest, done) ← scanRows fuel next
-          pure ({ rowid, payload := record.source.materialize, values := values.toList } :: rest, done)
+          pure ({ rowid := row.rowid, payload := row.payload, values := values.toList } :: rest, done)
 
 def readRowidTable (image : File.Image) (root : Nat) : Except Error Table := do
   let limits : BTree.Rowid.Limits := {
