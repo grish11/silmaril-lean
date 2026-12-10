@@ -222,6 +222,23 @@ theorem compile_pure (address? : MemIdx → Option AddrType) {is : Expr} {ts us 
       · cases he
     simp [compile?, he', ih hr]
 
+theorem compile_roundtrip {address? : MemIdx → Option AddrType} {is : Expr}
+    {ts us : List IntType} {os : List Obj} (h : compile? address? is ts = some (os, us)) :
+    os.mapM instruction? = some is := by
+  induction is generalizing ts os with
+  | nil => cases h; rfl
+  | cons i is ih =>
+    simp [compile?, Option.bind_eq_some_iff] at h
+    obtain ⟨o, vs, he, rest, hr, rfl⟩ := h
+    have ho : instruction? o = some i := by
+      unfold emit? at he
+      split at he
+      · cases he; rfl
+      · simp at he; rw [← he.2.1]; rfl
+      · simp at he; rw [← he.2.1]; rfl
+      · cases he
+    simp [List.mapM_cons, ho, ih hr]
+
 private theorem result_eq {env : Env} {r s : Outcome}
     (h : targetResult w env r = targetResult w env s) :
     sourceResult w r = sourceResult w s := by

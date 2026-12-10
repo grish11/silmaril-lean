@@ -79,6 +79,13 @@ def compile? (address? : MemIdx → Option AddrType) :
       let (os, vs) ← compile? address? is us
       return (o :: os, vs)
 
+/-- Recover the raw instruction from an emitted object, including load immediates. -/
+def instruction? : Obj → Option Instr
+  | .data x => some (.intConst x.type x.bits)
+  | .sym (some (.bin t op)) => some (.intBinOp t op)
+  | .sym (some (.load t mem arg)) => some (.intLoad t none mem arg)
+  | _ => none
+
 inductive Trap where
   | int (reason : Numerics.IntTrap)
   | outOfBounds

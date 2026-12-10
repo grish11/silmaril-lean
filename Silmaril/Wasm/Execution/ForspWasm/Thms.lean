@@ -14,6 +14,13 @@ open Silmaril.Calculi
 
 variable {H : Type} {w : World H} {P : Numerics.Profile}
 
+/-- Emitted code uniquely determines the original instruction sequence, even
+without the initial stack types or the memory context. -/
+theorem compile_roundtrip {address? : MemIdx → Option AddrType} {is : Expr}
+    {ts us : List IntType} {os : List Obj} (h : compile? address? is ts = some (os, us)) :
+    os.mapM instruction? = some is :=
+  Proofs.compile_roundtrip h
+
 /-- Compiling without any memories selects the pure fragment. Such a
 compilation succeeds unchanged for every memory context. -/
 theorem compile_pure (address? : MemIdx → Option AddrType) {is : Expr} {ts us : List IntType}
