@@ -22,13 +22,16 @@ permissions:
 env:
   # These paths use source gates, the dedicated SQLite replay, the named
   # bag's standalone check, or explicit per-benchmark target injection below.
-  # Lake does not consume them as module inputs.
+  # Lake does not consume them as module inputs. The SQLite replay's workflow and
+  # tool are checked by its pull request `checks` job (Python and Git) and its
+  # nightly or manual `strict` replay, not by a pull request Lean build.
   # Only benchmark directories with an explicit target injection below are
   # excluded (json-kernel-bench, blake3-chunk-perf, blake3-paged-packed); all
   # other benchmark directories retain the original full-scope fallback on change.
   # The path-scoped json-partition.yml generator job owns its workflow, tool and tests; it
   # also runs when either checked-in generated Lean example changes. Those two Lean modules
-  # stay in Lake scope.
+  # stay in Lake scope. life-universality.yml is the nightly cold Life build; `make check`
+  # runs the Life audit warm.
   SCOPE_WORKFLOW_EXCLUSIONS: >-
     scope: SCOPE_EXCLUDE += ".github/workflows/ci-lean.yml"
     ".github/workflows/sqlite-replay-ledger.yml" "tools/sqlite-replay-ledger/**"
@@ -39,6 +42,7 @@ env:
     ".github/workflows/json-partition.yml" "tools/json-partition/**"
     "tests/tools/json-partition/**"
     ".github/workflows/jq-oracle.yml" "tests/jq/**"
+    ".github/workflows/life-universality.yml"
   # These inputs run through the explicit Python integration target selection
   # and have no Lake module dependencies of their own.
   PYTHON_SOURCE_CHECK_INPUTS: >-
@@ -140,8 +144,8 @@ env:
     scripts/check-python-class-literal-unpack.py
     scripts/check-python-protected-name-augment.py
     scripts/replay-python-legacy.py
-    docs/projects/python-source-module-entry.md
-    docs/projects/python-seeded-module-runner.md
+    docs/projects/compilers/python-source-module-entry.md
+    docs/projects/compilers/python-seeded-module-runner.md
   PYTHON_SOURCE_TARGETS: >-
     +Silmaril.Languages.Python.Source.Scope.Thms
     +Silmaril.Languages.Python.Compile.Closed.Thms

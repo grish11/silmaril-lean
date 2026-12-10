@@ -31,7 +31,7 @@ library:
 CERBERUS_TARGETS := CerberusTests cerb-lean ail-lean core-lean core-elab cfront \
 	ci_cerberus_genuine_oracle ci_cerberus_elaboration_oracle ci_cerberus_integer_cast \
 	ci_cerberus_parameter_call ci_cjson_array_size_context ci_cjson_array_item_context ci_cjson_array_item_machine
-# The C compiler's executables (docs/projects/ccomp.md).
+# The C compiler's executables (docs/projects/compilers/ccomp.md).
 CCOMP_TARGETS := ccomp ccomp-legacy ccomp-verified csem decompile
 CHECK_TARGETS ?= sqlite_file_format_compatibility sqlite_lean sqlite_image_lean sqlite_vacuum_lean Silmaril SilmarilSpecTec SilmarilSpecTecMeta SilmarilWasiWit SilmarilWasmProject SilmarilLogicGraphData ProjectSelfTest wasm-pages elf-pages sqlelf-pages wasm-region-map $(WASM_TOOLS) wasm-shell-lean $(CERBERUS_TARGETS) SysVTvExample CompilesToExamples cexplorer-export $(CCOMP_TARGETS)
 MULTIPART_JSONL_TARGETS := MultipartJsonlPages MultipartJsonlConcordance \
@@ -143,7 +143,7 @@ SCOPE_EXCLUDE := 'docs/**' '**/*.md' 'scripts/**' 'apps/**' 'problems/**' 'specs
 # Inputs of standalone check recipes that no Lake target reads. A change to them selects
 # every target, so the recipe that consumes them runs.
 SCOPE_FULL := tests/formats/sqlite-split-leaf corpus/elf/sqlite/x86_64 \
-	scripts/multipart-jsonl tools/multipart-jsonl
+	scripts/multipart-jsonl tools/multipart-jsonl tests/automata/life-universality
 
 # Print CHECK_TARGETS, narrowed to what the change from BASE can affect when BASE is set.
 scope:
@@ -611,6 +611,7 @@ check-runtime-rvsdg:
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Isomorphism.Tail.Prefix.% +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Tail.Prefix.% +Silmaril.Proofs.SSA.RVSDG.Interprocedural.Runtime.Isomorphism.Tail.Prefix.% +Silmaril.Proofs.SSA.RVSDG.Interprocedural.Runtime.Recursive.Tail.Prefix.% +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.TailCall.% +Silmaril.Proofs.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.TailCall.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Isomorphism.Tail.Prefix.Thms +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.TailCall.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGRecursivePrimitivePrefix.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.% +Silmaril.Proofs.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.Descent.ThetaReach.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGRecursiveContinuations.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.Descent.% +Silmaril.Proofs.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.Descent.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.Descent.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGRecursiveDescent.lean)
+	$(if $(filter Silmaril +Silmaril.Automata.CA.% +Silmaril.Proofs.Automata.CA.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.Automata.CA.Life.Universality.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/automata/life-universality/Audit.lean)
 
 .PHONY: acl2-package-source-check
 acl2-package-source-check:
@@ -865,7 +866,7 @@ multipart-jsonl-replay:
 	LAKE="$(LAKE)" $(PYTHON) -I scripts/multipart-jsonl/check.py
 	LAKE="$(LAKE)" $(PYTHON) -I scripts/multipart-jsonl/check-emitter.py
 
-# The ELF reader's pinned files, generated modules and explorer data (docs/projects/elf-reader.md).
+# The ELF reader's pinned files, generated modules and explorer data (docs/projects/systems/elf-reader.md).
 ELF_PINNED := $(foreach n,HelloGcc HelloClang Sha256sum ZlibChecksums ZlibLibz GlibcLibm GlibcLibc,\
 	Silmaril.Elf.Staged.Pinned.$(n).Thms Silmaril.Elf.Staged.Pinned.$(n).Functions)
 ELF_REGION_PROOFS := Silmaril.Elf.Staged.Pinned.HelloGcc.Regions.Examples.Thms \
@@ -1028,7 +1029,7 @@ pages: project-tool
 	cp tools/wasm-acceptor-harness/report.json "$(PAGES_DIR)/acceptor-runs.json"
 	# The WAST tab reads the committed spec-suite report and oracle results.
 	$(PYTHON) -I tools/wasm-wast/gen.py site "$(PAGES_DIR)"
-	# The Containers tab reads the descriptions of the worked examples (docs/projects/containers-examples.md).
+	# The Containers tab reads the descriptions of the worked examples (docs/projects/systems/containers-examples.md).
 	lake build --wfail Silmaril.Containers.Noop.Thms Silmaril.Containers.Fixtures.Thms Silmaril.Containers.Mini.Thms Silmaril.Containers.Http.Thms Silmaril.Containers.HttpServe.Thms
 	lake env lean --run examples/containers/Examples.lean --json "$(PAGES_DIR)/containers-examples.json"
 	# The ELF pages read the checked theorem modules of the pinned files (tools/elf-pages).

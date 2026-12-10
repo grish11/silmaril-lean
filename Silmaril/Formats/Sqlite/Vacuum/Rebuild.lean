@@ -51,6 +51,7 @@ def normalizedHeader (db : Supported) (pageCount : Nat) : List UInt8 :=
   let header := writeAt 28 4 pageCount header
   let header := writeAt 32 4 0 header
   let header := writeAt 36 4 0 header
+  let header := writeAt 40 4 (db.image.header.schemaCookie + 1) header
   let header := writeAt 92 4 db.image.header.changeCounter header
   header
 

@@ -2,7 +2,8 @@ module
 
 public import SqliteCreate.Session.Database
 public import Silmaril.Machine.SQLite.Session.Savepoint.Defs
-import Std.Internal.Parsec.String
+public import Std.Internal.Parsec.String
+public import SqliteCreate.Session.Identifier
 import Silmaril.Machine.SQLite.Tokenizer.Defs
 import Silmaril.Formats.Csv.Typed.Codecs.Hex.Defs
 
@@ -61,61 +62,15 @@ private def scan (frames : Array Frame) (sql body : String) (depth : Nat) :
       let depth := if c == '(' then depth + 1 else if c == ')' then depth - 1 else depth
       scan frames (sql.push c) (body.push c) depth next cs
 
-private def spaces : Parser Unit := discard (many (satisfy isSpace))
-private def symbol (c : Char) : Parser Unit := skipChar c *> spaces
+open Lex
 
-private def word : Parser String := do
-  let first ← satisfy isWordStart
-  let rest ← manyChars (satisfy isWordContinue)
-  spaces
-  return String.singleton first ++ rest
+private def identifier : Parser String := Identifier.ordinary
 
-private def kw (name : String) : Parser Unit := attempt do
-  unless (← word).toLower == name do fail s!"expected {name}"
-
-private def accept (name : String) : Parser Bool :=
-  (kw name *> pure true) <|> pure false
-
-private def quoted (q : Char) : Parser String := do
-  skipChar q
-  let text ← manyChars (attempt (skipChar q *> pchar q) <|> satisfy (· != q))
-  symbol q
-  return text
-
--- Partition the pinned 3.54.1 keywords by whether they can stand for
--- Lemon's `nm` at a savepoint (including JOIN_KW and ID fallback). Keep
--- the stricter table and column name policy for the rest of the shell.
-private def reserved : List String := (
-  "add all alter and as autoincrement between case check collate commit constraint create " ++
-  "default deferrable delete distinct drop else escape except exists foreign from group " ++
-  "having in index insert intersect into is isnull join limit not nothing notnull null on " ++
-  "or order primary references returning select set table then to transaction union unique " ++
-  "update using values when where").splitOn " "
-
-private def keywords : List String := reserved ++ (
-  "abort action after always analyze asc attach before begin by cascade cast column conflict " ++
-  "cross current current_date current_time current_timestamp database deferred desc detach do " ++
-  "each end exclude exclusive explain fail filter first following for full generated glob " ++
-  "groups if ignore immediate indexed initially inner instead key last left like match " ++
-  "materialized natural no nulls of offset others outer over partition plan pragma preceding " ++
-  "query raise range recursive regexp reindex release rename replace restrict right rollback " ++
-  "row rows savepoint temp temporary ties trigger unbounded vacuum view virtual window with " ++
-  "without").splitOn " "
-
-private def identifier : Parser String := do
-  if (← peek?) == some '"' then
-    let name ← quoted '"'
-    if name.isEmpty then fail "empty identifier"
-    return name
-  let name ← word
-  if keywords.contains name.toLower then fail s!"quote keyword used as a name: {name}"
-  return name
-
-private def commaList {α : Type} (p : Parser α) : Parser (List α) := do
+public def Lex.commaList {α : Type} (p : Parser α) : Parser (List α) := do
   let first ← p
   return first :: (← many (symbol ',' *> p)).toList
 
-private def group {α : Type} (p : Parser α) : Parser (List α) :=
+public def Lex.group {α : Type} (p : Parser α) : Parser (List α) :=
   symbol '(' *> commaList p <* symbol ')'
 
 private def column : Parser Column := do
@@ -160,7 +115,7 @@ private def number : Parser Value := do
   if !f.isFinite then fail "nonfinite REAL"
   return .real (if negative && f != 0.0 then -f else f).toBits
 
-private def literal : Parser Value := do
+public def Lex.literal : Parser Value := do
   match ← peek? with
   | some '\'' => return .text (← quoted '\'')
   | some 'x' | some 'X' =>
@@ -221,16 +176,7 @@ public def Frame.parse (f : Frame) : Except String Statement :=
 
 -- SQLite accepts strings, identifiers and even empty quoted savepoint
 -- names. Brackets end at the first closing bracket.
-private def savepointName : Parser String := do
-  match ← peek? with
-  | some '"' => quoted '"'
-  | some '\'' => quoted '\''
-  | some '`' => quoted '`'
-  | some '[' => skipChar '[' *> manyChars (satisfy (· != ']')) <* symbol ']'
-  | _ =>
-    let name ← word
-    if reserved.contains name.toLower then fail s!"quote keyword used as a name: {name}"
-    return name
+private def savepointName : Parser String := Identifier.savepoint
 
 private def beginMode : Parser TransactionMode := do
   if ← accept "immediate" then return .immediate

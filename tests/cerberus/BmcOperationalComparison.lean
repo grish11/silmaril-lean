@@ -1,5 +1,7 @@
 module
 
+meta import Silmaril.Cerberus.Bmc.GlobalScalarInit.TypedBranch.Skeleton.Admission.SharedAlgebra.PnviSeven.Thms
+meta import Silmaril.Cerberus.Bmc.GlobalScalarInit.TypedBranch.Skeleton.Admission.SharedAlgebra.BindTail.Thms
 meta import Silmaril.Cerberus.Bmc.GlobalScalarInit.TypedBranch.Skeleton.Admission.SharedAlgebra.CommonRest.Thms
 meta import Silmaril.Cerberus.Bmc.GlobalScalarInit.TypedBranch.Skeleton.Admission.SharedAlgebra.TargetImpl.Thms
 meta import Silmaril.Cerberus.Bmc.GlobalScalarInit.TypedBranch.Skeleton.Admission.SharedAlgebra.DependencyGrid.Thms
@@ -142,6 +144,60 @@ private meta def checkBindSupportControls (a : Algebra) (src : Admission.Inputs)
     throw (IO.userError "duplicated ordinal 99 accepted an unequal prefix tree")
 
 open Admission.SharedAlgebra in
+private meta def checkPnviSeven {tc : TypedBranch.Capture} {o : Observations} {first : Nat}
+    {u : TypedBranch.Skeleton.Upstream} {es : List TypedBranch.Skeleton.Emission}
+    {k : TypedBranch.Skeleton.Certificate tc o first u es} {d : Dependencies.Capture}
+    (a : Algebra) (src : Admission.Inputs) (p : CommonWindow.Prior) (en : Enumerator.Capture)
+    (it : Enumerator.Iteration) (old : BindTail.Holds a k d src p en it) : IO Unit := do
+  let some m := en.pnvi | throw (IO.userError "missing PNVI metadata")
+  let some base := PnviSeven.baseIndex a | throw (IO.userError "missing named base denotation")
+  let extended := PnviSeven.apply a base m
+  if prior : (PnviSeven.indexed src p en it && PnviSeven.replays extended src p en) = true then
+    if pk : PnviSeven.check a k.bindings p en it base m = true then
+      have h := Bool.and_eq_true_iff.mp prior
+      have _joint := PnviSeven.joint old h.1 h.2 pk
+      let wire := TypedBranch.GuardBinding.Semantics.Decision.wireName
+      let wrong : Algebra := fun op name sort args =>
+        if op == "uninterpreted" && name == wire PnviSeven.multiplierName && sort == .int && args.isEmpty
+        then some (.int 0) else extended op name sort args
+      let some align := m.roots[4]? | throw (IO.userError "missing trailer alignment")
+      let some positive := m.roots[5]? | throw (IO.userError "missing trailer positivity")
+      let some pattern := (PnviSeven.formulas m)[4]? | throw (IO.userError "missing alignment pattern")
+      unless PnviSeven.witness base m == 20540 &&
+          ExactRf.Semantics.evalWith wrong en.ast 56 align.term == some (.bool false) &&
+          ExactRf.Semantics.evalWith wrong en.ast 56 positive.term == some (.bool false) &&
+          ExactRf.Semantics.evalWith extended en.ast 56 positive.term == some (.bool true) &&
+          !PnviSeven.attached p en it 1312 {align with term := positive.term} pattern &&
+          !PnviSeven.check a k.bindings p en it (base+4) m &&
+          !PnviSeven.checkMetadata k.bindings p en {m with allocation := 2} do
+        throw (IO.userError "PNVI witness, distinct true root, or metadata controls")
+    else throw (IO.userError "seven exact PNVI roots or metadata")
+  else throw (IO.userError "PNVI ordinal inventory or earlier roots/return")
+
+open Admission.SharedAlgebra in
+private meta def checkBindTail {tc : TypedBranch.Capture} {o : Observations} {first : Nat}
+    {u : TypedBranch.Skeleton.Upstream} {es : List TypedBranch.Skeleton.Emission}
+    {k : TypedBranch.Skeleton.Certificate tc o first u es} {d : Dependencies.Capture}
+    (a : Algebra) (src : Admission.Inputs) (p : CommonWindow.Prior) (en : Enumerator.Capture)
+    (it : Enumerator.Iteration) (old : CommonRest.Holds a k d src p en it) : IO Unit := do
+  if bi : BindTail.indexed src p it = true then
+    if bk : BindTail.check a p en it = true then
+      have joint := BindTail.joint old bi bk
+      let literal := ((BindTail.ordinals.zip en.bindTail).filter (BindTail.literalOrdinals.contains ∘ Prod.fst)).map Prod.snd
+      unless literal.length == 10 && (literal.map Enumerator.Referent.identity).eraseDups.length == 1 &&
+          !BindTail.check a p {en with bindTail := en.bindTail.drop 1} it do
+        throw (IO.userError "literal true occurrence was lost or confused with AST identity")
+      let some other := Admission.atSlot p.scalar 107 | throw (IO.userError "missing alternate BindLet")
+      let mutated := {p with scalar := {p.scalar with slots := p.scalar.slots.map fun q =>
+        if q.index == 102 then {q with term := other.term} else q}}
+      unless ExactRf.Semantics.evalWith a p.scalar.ast 56 other.term == some (.bool true) &&
+          !BindTail.check a mutated en it do
+        throw (IO.userError "BindLet tail accepted a different true AST at the original slot")
+      checkPnviSeven a src p en it joint
+    else throw (IO.userError "remaining BindLet typed roots or denotation")
+  else throw (IO.userError "remaining BindLet ordinal inventory")
+
+open Admission.SharedAlgebra in
 private meta def checkCommonRest {tc : TypedBranch.Capture} {o : Observations} {first : Nat}
     {u : TypedBranch.Skeleton.Upstream} {es : List TypedBranch.Skeleton.Emission}
     {k : TypedBranch.Skeleton.Certificate tc o first u es} {d : Dependencies.Capture}
@@ -150,7 +206,7 @@ private meta def checkCommonRest {tc : TypedBranch.Capture} {o : Observations} {
   let supplemented := CommonRest.apply a u k.bindings
   if ci : CommonRest.indexed src p it = true then
     if ck : CommonRest.check supplemented u k.bindings en it = true then
-      have _joint := CommonRest.joint old ci ck
+      have joint := CommonRest.joint old ci ck
       let wire := TypedBranch.GuardBinding.Semantics.Decision.wireName
       unless (a "constructor" (wire "NA") Projected.memOrder []).isNone do
         throw (IO.userError "NA constructor shadowed a prior value")
@@ -171,6 +227,7 @@ private meta def checkCommonRest {tc : TypedBranch.Capture} {o : Observations} {
       unless !CommonRest.check supplemented u k.bindings.tail en it &&
           !CommonRest.check supplemented u k.bindings {en with commonRest := en.commonRest.dropLast} it do
         throw (IO.userError "Common grid accepted a missing rooted action or occurrence")
+      checkBindTail supplemented src p en it joint
     else throw (IO.userError "remaining Common typed roots or denotation")
   else throw (IO.userError "remaining Common ordinal inventory")
 
@@ -777,8 +834,8 @@ private meta def checkCapturedChain {c : TypedBranch.Capture} {file : Core.Dynam
     throw (IO.userError "captured chain: operand lookup, missing registration or registration collision")
   let some k := TypedBranch.Prefixed.Chain.Generic.Receipt.checkStatic g u es |
     throw (IO.userError "captured chain: static receipt")
-  let some en := Enumerator.decode (← fixture "common-rest-enumerator") |
-    throw (IO.userError "remaining Common enumerator")
+  let some en := Enumerator.decode (← fixture "pnvi-seven-enumerator") |
+    throw (IO.userError "PNVI seven enumerator")
   let some cat := CatSource.decode (← fixture "cat-source") | throw (IO.userError "CAT source")
   let some deps := Dependencies.decode (← fixture "dependencies") | throw (IO.userError "dependencies")
   let sample := fun p => TypedBranch.Prefixed.Chain.Generic.Receipt.checkSample k p en cat deps 0

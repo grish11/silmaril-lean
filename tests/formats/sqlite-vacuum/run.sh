@@ -4,9 +4,9 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 cd "$ROOT"
 
-scratch=${TMPDIR:-/tmp}/silmaril-sqlite-vacuum-$$
+scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-mkdir -p "$scratch"
+
 
 amalg="$ROOT/corpus/sqlite/upstream/sqlite-amalgamation-3540100"
 shell="$scratch/sqlite3"
@@ -43,7 +43,7 @@ PRAGMA page_count;
 PRAGMA auto_vacuum;
 PRAGMA freelist_count;
 SELECT type,name,tbl_name,rootpage,sql FROM sqlite_schema ORDER BY rowid;
-SELECT id, typeof(n), quote(n), typeof(txt), quote(txt), typeof(blob), quote(blob), typeof(r), quote(r), typeof(z), quote(z) FROM t ORDER BY id;
+SELECT id, typeof(n), quote(n), typeof(txt), hex(txt), typeof(blob), quote(blob), typeof(r), quote(r), typeof(z), quote(z) FROM t ORDER BY id;
 SQL
 }
 
@@ -128,6 +128,14 @@ observe "$native_out" > "$scratch/native.obs"
 observe "$lean_out" > "$scratch/lean.obs"
 diff -u "$scratch/source-before.obs" "$scratch/native.obs"
 diff -u "$scratch/native.obs" "$scratch/lean.obs"
+[[ $("$shell" -readonly "$lean_out" "pragma integrity_check") == ok ]]
+[[ $("$shell" -readonly "$lean_out" "pragma schema_version") == \
+   $("$shell" -readonly "$native_out" "pragma schema_version") ]]
+if "$lean_exe" into "$src" "$src-wal"; then exit 1; fi
+[[ ! -e "$src-wal" ]]
+touch "$scratch/stale.db-journal"
+if "$lean_exe" into "$src" "$scratch/stale.db"; then exit 1; fi
+[[ ! -e "$scratch/stale.db" ]]
 
 multi_src="$scratch/multipage-source.db"
 multi_lean="$scratch/multipage-lean.db"
