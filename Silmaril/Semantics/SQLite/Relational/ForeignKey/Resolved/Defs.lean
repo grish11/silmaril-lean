@@ -78,8 +78,9 @@ def lookup? (s : Schema L) (source : TableSchema Affinity E) (childName : String
 
 /-- The existing store declarations have explicit parent names. The slot
 indexes that list and does not purport to compute a PRAGMA diagnostic id. -/
-def fromCatalog? (s : Schema L) (source : TableSchema Affinity E) (name : String) (slot : Nat) :
+def fromCatalog? (s : Schema L) (catalog : Catalog Affinity E) (name : String) (slot : Nat) :
     Option (Bound L) := do
+  let source ← catalog.tables name
   let fk ← source.foreignKeys[slot]?
   lookup? s source name fk.child fk.parentTable (some fk.parentColumns)
 

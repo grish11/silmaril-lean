@@ -3,10 +3,12 @@
 Build with `lake --wfail build +Silmaril.Semantics.SQLite.Relational.ForeignKey.Resolved.Examples`.
 
 In `Silmaril.SQLite.Relational.ForeignKey.Binding`, `fromCatalog?` reads an
-explicit declaration from `TableSchema.foreignKeys`. `lookup?` also accepts
-an omitted parent list. Both consume the [resolved schema](../../Schema/Resolved/Thms.lean).
-Supply the actual source table name. The bridge resolves names within that
-database using `nameKey`. It never casts a column index by equality of widths.
+explicit declaration from `TableSchema.foreignKeys` at a D2 catalog table
+name and FK slot. Supply both catalogs for the same database, using the
+D2 catalog's exact table key. The bridge resolves names in the
+[resolved schema](../../Schema/Resolved/Thms.lean) using `nameKey`.
+The lower-level `lookup?` also accepts an omitted parent list. Its caller
+must associate the supplied source schema with the child table name.
 
 `table_name` and `table_wf` justify a successful table lookup in a
 well-formed schema. `bind_iff` characterizes the returned pairs by ordered
@@ -14,6 +16,21 @@ child names, the parent key and its collations, equal arity and distinct
 parent positions. `parent_iff` includes primary keys with no secondary tree,
 created unique indexes and constraint indexes. Hidden rowid spellings cannot
 stand in for a declared name.
+
+`catalog_binding` connects a successful binding to the D2 table lookup,
+FK slot, both resolved table lookups, ordered child names and parent target.
+On the shared explicit domain, `common_parent` proves that the resolved
+table has the requested name and that the returned parent positions name
+the same columns, in FK order, as D2's `ForeignKey.resolveParent`. The
+example resolves D2 positions [0, 1] to [1, 0] and rejects a renamed
+table or missing column. Acceptance in one resolver does not imply
+acceptance in the other.
+
+`candidate_origin` distinguishes a primary key from an index witness
+and uses `Table.candidate_unconditional` for uniqueness and absence of
+a partial predicate. Collation and permutation checks still apply to
+explicit references. No total projection to `TableSchema` is assumed.
+Resolved tables may contain generated-column chains outside D2's model.
 
 Use `Bound.pairs` as comparison components. The getters for the two row
 types take positions in their respective **resolved** tables. A store in a
