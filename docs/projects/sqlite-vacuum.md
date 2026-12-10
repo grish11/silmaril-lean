@@ -138,15 +138,17 @@ A source database is admitted only when all of the following hold:
 
 Within this slice the rebuild packs each admitted rowid table from decoded rowid
 and payload bytes, drops all admitted freelist pages, and remaps table roots to
-a compact planned page allocation starting at page 2. Multi-page tables may use
-an interior root, so user-table root pages are compact but not necessarily the
-simple dense sequence `2..N` once earlier tables have child pages. The schema
-rows are re-encoded with the remapped root pages. It preserves explicit rowids,
-table names, SQL text, decoded storage classes and table observations at the
-normalized boundary checked by `Supported.observation`. This is a logical
-comparison, not upstream physical metadata parity: schema cookies, change
-counters, sqlite version-valid fields, file bytes, and physical `sqlite_schema`
-rowids after dropped schema rows are not claimed to match SQLite. On a
+a compact planned page allocation starting at page 2. Multi-page tables and a
+multi-page `sqlite_schema` may use interior roots, so root pages are compact but
+not claimed to be byte-for-byte or rootpage-identical to SQLite's allocator. The
+schema rows are re-encoded with the remapped root pages using the source page's
+local payload limit. It preserves exact raw record payload bytes from the cursor
+traversal for user table cells, explicit rowids, table names, SQL text, decoded
+storage classes and table observations at the normalized boundary checked by
+`Supported.observation`. This is a logical comparison, not upstream physical
+metadata parity: schema cookies, change counters, sqlite version-valid fields,
+file bytes, physical `sqlite_schema` rowids after dropped schema rows, and
+native SQLite rootpage allocation choices are not claimed to match SQLite. On a
 no-freelist input, any changed bytes demonstrate page-layout/free-space
 repacking inside the same page count, not file-page-count compaction; file page
 count decreases only when admitted freelist pages are present and dropped.
@@ -217,6 +219,14 @@ logical boundary and checks:
 - an ordinary multi-page rowid table fixture: the source has more than one table
   page, Lean `INTO` rebuilds it through the shared rowid reader/writer path, and
   pinned SQLite `VACUUM INTO` agrees on the logical/page-count observation;
+- signed boundary rowids (`minInt64`, negative, zero and `maxInt64`) survive the
+  read/rebuild path and match pinned SQLite at the logical boundary;
+- a 40-table fixture forces `sqlite_schema` to become a multi-page rowid tree;
+  the regression compares schema type/name/table/SQL and page counts without
+  claiming native rootpage identity;
+- a 4096-byte-page fixture with schema SQL text longer than 978 bytes checks the
+  schema writer uses the actual page-local payload limit rather than the legacy
+  512-byte helper cap;
 - a genuine freelist compaction fixture (`DROP TABLE` leaves a free page): Lean
   `INTO` and pinned SQLite `VACUUM INTO` must agree on rows/schema,
   `page_count`, and `freelist_count`, and the Lean output must reduce page count

@@ -40,9 +40,9 @@ def planTables (pageSize next : Nat) : List Table → Except Error (List Planned
       let (planned, next) ← planTables pageSize plan.next rest
       pure ({ table, root := plan.root, plan } :: planned, next)
 
-def compactSchemaCell (row : SchemaRow) (rootPage : Nat) : Except Error BTree.Rowid.Write.Cell := do
+def compactSchemaCell (pageSize : Nat) (row : SchemaRow) (rootPage : Nat) : Except Error BTree.Rowid.Write.Cell := do
   let payload ← fromOption (.unsupported s!"schema row too large after root remap: {row.name}")
-    (Record.Write.local? [.text row.type, .text row.name, .text row.tableName,
+    (Record.Write.localWithLimit? (pageSize - 35) [.text row.type, .text row.name, .text row.tableName,
       .integer (Int64.ofInt rootPage), .text row.sql])
   pure { key := row.rowid, payload := Bytes.ofList payload }
 
@@ -79,7 +79,7 @@ def materializePages (pageCount : Nat) (pages : List BTree.Rowid.Write.Page) : E
 def encodeSupported (db : Supported) : Except Error Bytes := do
   let pageSize := db.image.header.pageSize
   let (tables, afterTables) ← plannedTables db
-  let schemaCells ← (db.schemaRows.zip tables).mapM fun (row, table) => compactSchemaCell row table.root
+  let schemaCells ← (db.schemaRows.zip tables).mapM fun (row, table) => compactSchemaCell pageSize row table.root
   /- First plan with a same-length placeholder header to discover whether the
      sqlite_schema tree needs child pages after the table plans. -/
   let schemaProbe ← mapWriter (BTree.Rowid.Write.encode pageSize 1 afterTables (List.replicate 100 0) schemaCells)

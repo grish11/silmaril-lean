@@ -60,6 +60,33 @@ SELECT type,name,tbl_name,rootpage,sql FROM sqlite_schema ORDER BY rowid;
 SQL
 }
 
+observe_schema_without_roots() {
+  local db=$1
+  "$shell" -batch -readonly "$db" <<'SQL'
+.mode quote
+PRAGMA integrity_check;
+PRAGMA page_size;
+PRAGMA page_count;
+PRAGMA auto_vacuum;
+PRAGMA freelist_count;
+SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY name;
+SQL
+}
+
+observe_signed_rowids() {
+  local db=$1
+  "$shell" -batch -readonly "$db" <<'SQL'
+.mode quote
+PRAGMA integrity_check;
+PRAGMA page_size;
+PRAGMA page_count;
+PRAGMA auto_vacuum;
+PRAGMA freelist_count;
+SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY name;
+SELECT id, typeof(v), quote(v) FROM t ORDER BY id;
+SQL
+}
+
 zero="$scratch/zero.db"
 : > "$zero"
 zero_hash=$(sha256sum "$zero" | awk '{print $1}')
@@ -124,6 +151,61 @@ multi_free=$("$shell" -batch -readonly "$multi_src" 'PRAGMA freelist_count;')
 observe "$multi_lean" > "$scratch/multipage-lean.obs"
 observe "$multi_native" > "$scratch/multipage-native.obs"
 diff -u "$scratch/multipage-native.obs" "$scratch/multipage-lean.obs"
+
+signed_src="$scratch/signed-rowids-source.db"
+signed_lean="$scratch/signed-rowids-lean.db"
+signed_native="$scratch/signed-rowids-native.db"
+"$shell" "$signed_src" >/dev/null <<'SQL'
+PRAGMA page_size=512;
+CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT);
+INSERT INTO t VALUES (-9223372036854775807 - 1, 'min');
+INSERT INTO t VALUES (-1, 'negative');
+INSERT INTO t VALUES (0, 'zero');
+INSERT INTO t VALUES (9223372036854775807, 'max');
+SQL
+"$lean_exe" into "$signed_src" "$signed_lean" >/dev/null
+"$shell" "$signed_src" "VACUUM INTO '$signed_native';"
+observe_signed_rowids "$signed_lean" > "$scratch/signed-rowids-lean.obs"
+observe_signed_rowids "$signed_native" > "$scratch/signed-rowids-native.obs"
+diff -u "$scratch/signed-rowids-native.obs" "$scratch/signed-rowids-lean.obs"
+
+many_schema_src="$scratch/many-schema-source.db"
+many_schema_lean="$scratch/many-schema-lean.db"
+many_schema_native="$scratch/many-schema-native.db"
+many_schema_sql="$scratch/many-schema.sql"
+printf 'PRAGMA page_size=512;\n' > "$many_schema_sql"
+for i in $(seq 1 40); do
+  printf 'CREATE TABLE t%02d(id INTEGER PRIMARY KEY, v BLOB);\n' "$i" >> "$many_schema_sql"
+done
+"$shell" "$many_schema_src" < "$many_schema_sql" >/dev/null
+python3 - "$many_schema_src" <<'PY'
+import sys
+b = open(sys.argv[1], 'rb').read()
+if len(b) <= 100 or b[100] != 5:
+    raise SystemExit('sqlite_schema root is not an interior table page')
+PY
+"$lean_exe" into "$many_schema_src" "$many_schema_lean" >/dev/null
+"$shell" "$many_schema_src" "VACUUM INTO '$many_schema_native';"
+observe_schema_without_roots "$many_schema_lean" > "$scratch/many-schema-lean.obs"
+observe_schema_without_roots "$many_schema_native" > "$scratch/many-schema-native.obs"
+diff -u "$scratch/many-schema-native.obs" "$scratch/many-schema-lean.obs"
+
+long_schema_src="$scratch/long-schema-source.db"
+long_schema_lean="$scratch/long-schema-lean.db"
+long_schema_native="$scratch/long-schema-native.db"
+long_sql='PRAGMA page_size=4096; CREATE TABLE t(id INTEGER PRIMARY KEY'
+for i in $(seq 1 120); do
+  long_sql="$long_sql, c$i BLOB"
+done
+long_sql="$long_sql);"
+printf '%s\n' "$long_sql" | "$shell" "$long_schema_src" >/dev/null
+long_schema_sql_length=$("$shell" -batch -readonly "$long_schema_src" "SELECT length(sql) FROM sqlite_schema WHERE name = 't';")
+[[ "$long_schema_sql_length" -gt 978 ]] || { echo "long schema fixture SQL text was too short" >&2; exit 1; }
+"$lean_exe" into "$long_schema_src" "$long_schema_lean" >/dev/null
+"$shell" "$long_schema_src" "VACUUM INTO '$long_schema_native';"
+observe_schema_without_roots "$long_schema_lean" > "$scratch/long-schema-lean.obs"
+observe_schema_without_roots "$long_schema_native" > "$scratch/long-schema-native.obs"
+diff -u "$scratch/long-schema-native.obs" "$scratch/long-schema-lean.obs"
 
 freelist_src="$scratch/freelist-source.db"
 freelist_lean="$scratch/freelist-lean.db"
