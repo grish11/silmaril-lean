@@ -54,8 +54,8 @@ theorem Runs.returnTo {st : ListStore S D P W} (h : Runs rules rel n c (.done st
 /-- Read a local transition or take exactly one permitted primitive reply. -/
 theorem step_dispatch_iff : Step rules rel c r ↔
     match dispatch rules c with
-    | .inl u => u = r
-    | .inr (p, rest) => ∃ a, rel p c.store a ∧ resume rest c.kont a = r :=
+    | .transition u => u = r
+    | .request p rest => ∃ a, rel p c.store a ∧ resume rest c.kont a = r :=
   ⟨Proofs.allowed, Proofs.ofAllowed⟩
 
 theorem within_zero : Within rules rel 0 c r ↔ .more c = r :=
