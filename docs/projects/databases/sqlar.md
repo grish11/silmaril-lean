@@ -170,7 +170,8 @@ are well formed.
 
 The [CLI acceptance and replay contract](sqlar-cli.md) covers request
 translation for both grammars, listing and transaction readback for
-removal. Further interpreter refinement, serialization, glob equivalence
+removal, insert, update and the logical edit in create. Further interpreter
+refinement, serialization, glob equivalence
 to SQLite, Python, SQLite,
 zlib resource bounds, the compiler/runtime and OS calls remain trusted or
 tested. The repository's general SQLite reader and restricted writer do
