@@ -10,6 +10,7 @@ import sys
 import tempfile
 import zlib
 
+SELECT_ROWS = "SELECT name,mode,mtime,sz,data FROM main.sqlar ORDER BY name"
 SCHEMA = "CREATE TABLE sqlar(name TEXT PRIMARY KEY, mode INT, mtime INT, sz INT, data BLOB)"
 MAX_BYTES = 16 * 1024 * 1024
 DIR = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
@@ -204,7 +205,7 @@ def interpret(req):
         db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_BYTES + 8192)
         require(db.execute("PRAGMA integrity_check(1)").fetchone() == ("ok",),
                 "SQLite integrity check failed")
-        rows = db.execute("SELECT name,mode,mtime,sz,data FROM main.sqlar ORDER BY name") if exists else []
+        rows = db.execute(SELECT_ROWS) if exists else []
         old = snapshot(rows, False, False)
         with directory(req["root"]) as root:
             sources = (r for n in req["sources"] for r in scan(root, n, original))
@@ -212,6 +213,9 @@ def interpret(req):
         sys.stdout.buffer.flush()
         # No SQL writes or filesystem creation before the checked plan arrives.
         effects = json.loads(sys.stdin.buffer.readline())
+        confirm = edit and not adds
+        if confirm:
+            require(not effects["put"] and not effects["write"], "unexpected removal effects")
         if edit:
             if not exists:
                 db.execute(SCHEMA)
@@ -220,6 +224,10 @@ def interpret(req):
                 mode, mtime, size, raw, candidate = disk[name]
                 db.execute("INSERT OR REPLACE INTO main.sqlar VALUES(?,?,?,?,?)",
                            (name, mode, mtime, size, candidate if packed else raw))
+        if confirm:
+            snapshot(db.execute(SELECT_ROWS), False, False)
+            sys.stdout.buffer.flush()
+            require(sys.stdin.buffer.readline() == b"commit\n", "removal not authorized")
         db.execute("COMMIT")
         if edit and not original:
             with tempfile.NamedTemporaryFile(dir=path.parent) as f:

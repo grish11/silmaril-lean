@@ -1,6 +1,7 @@
 """Black-box contract tests. No imports from the adapter or generated expectations."""
 import contextlib
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -13,6 +14,7 @@ import zlib
 LEAN = Path(".lake/build/bin/sqlar-lean").resolve()
 SQLITE = Path(sys.argv[1]).resolve()
 SQLAR = Path(sys.argv[2]).resolve() if len(sys.argv) == 3 else None
+ADAPTER = Path("tools/sqlar-lean/adapter.py").resolve()
 COUNT = 0
 MTIME = 1700000000
 BINARY = b"\xff\0\x80\r\n"
@@ -183,6 +185,81 @@ def native_matrix():
     run(SQLITE, "no-sqlar", "CREATE TABLE unrelated(x)")
     native("--native", "-l", "no-sqlar", status=1)
     run(SQLITE, "no-sqlar", ".ar -t", status=1)
+
+
+def replay_matrix():
+    """Exercise both front ends and both sides of the removal handshake."""
+    global COUNT
+    db = "replay.db"
+    shutil.copyfile("mixed.db", db)
+    shutil.copyfile(db, "compare.db")
+    initial, extras = rows(db), other(db)
+    for args in [("-nd", db, "*"), ("--native", "-d", db, "*"),
+                 ("ar", "-rtf", db, "folder"), ("ar", "-rnf", db)]:
+        cli(*args, status=2, env=dict(os.environ, PATH="/dev/null"))
+    for tool_args, shell_args in [
+            (["ar", "rf", db, "folder/", "absent"], ".ar -r folder/ absent"),
+            (["ar", "-rgf", db, "abs*"], ".ar -rg abs*")]:
+        cli(*tool_args, status=1)
+        run(SQLITE, "compare.db", shell_args, status=1)
+    assert cli("ar", "rgnf", db, "*/[ez]*") == "DELETE folder/empty\nDELETE folder/zip\n"
+    run(SQLITE, "compare.db", ".ar -rgn */[ez]*")
+    assert rows(db) == rows("compare.db") == initial
+    assert cli("-d", db, "abs*") == ""
+    if SQLAR:
+        assert run(SQLAR, "-d", "compare.db", "abs*") == ""
+        assert cli("-dv", db, "*/Ω*", "*/empty") == run(
+            SQLAR, "-dv", "compare.db", "*/Ω*", "*/empty")
+        assert rows(db) == rows("compare.db")
+    assert cli("ar", "-rgvf", db, "*/b*") == run(SQLITE, "compare.db", ".ar -rgv */b*") == ""
+    assert rows(db) == rows("compare.db") and other(db) == other("compare.db") == extras
+    assert cli("ar", "rf", db, "folder/") == run(SQLITE, "compare.db", ".ar -r folder/") == ""
+    assert rows(db) == rows("compare.db") == [] and other(db) == extras
+
+    # Feed the real adapter deletion keys but withhold commit authorization.
+    shutil.copyfile("mixed.db", db)
+    req = dict(archive=db, root=".", adds=False, edit=True, compress=True, sources=[])
+    packet = dict(erase=["folder/binary", "folder/empty"], put=[], write=[])
+    for reply in (b"", b"abort\n", b"commit"):
+        data = (json.dumps(req) + "\n" + json.dumps(packet) + "\n").encode() + reply
+        p = subprocess.run([sys.executable, "-I", ADAPTER], input=data, capture_output=True, timeout=30)
+        assert p.returncode == 1 and b"removal not authorized" in p.stderr
+        assert rows(db) == initial and other(db) == extras
+        assert not Path(db + "-journal").exists()
+        COUNT += 1
+
+    # Substitute a test peer that changes one byte of an otherwise valid
+    # survivor. Even a successful exit by the peer cannot authorize stdout.
+    Path("peer").mkdir()
+    peer = Path("peer/python3")
+    peer.write_text("#!" + sys.executable + "\n" + r"""
+import json, sys
+def row(name, byte):
+    print(json.dumps(dict(name=name, mode=33152, mtime=0, size=1, tag="blob",
+                          target=None, raw=1, packed=1)), flush=True)
+    sys.stdout.buffer.write(byte * 2)
+    sys.stdout.buffer.flush()
+assert json.loads(input())["edit"]
+row("a", b"x")
+row("b", b"y")
+print("null\nnull", flush=True)
+assert json.loads(input()) == dict(erase=["a"], put=[], write=[])
+row("b", b"z")
+print("null", flush=True)
+with open("received", "w") as f:
+    f.write(input())
+""")
+    peer.chmod(0o700)
+    cli("-d", db, "a", status=1, env=dict(os.environ, PATH=str(peer.resolve().parent)))
+    assert Path("received").read_text() == "abort"
+
+    # A failing stdout occurs after commit. The status cannot imply rollback.
+    with open("/dev/full", "wb") as full:
+        p = subprocess.run([LEAN, "-d", db, "folder/binary"], stdout=full,
+                           stderr=subprocess.PIPE, timeout=30)
+    assert p.returncode == 1 and p.stderr
+    assert rows(db) == [r for r in initial if r[0] != "folder/binary"] and other(db) == extras
+    COUNT += 1
 
 
 def operation_matrix():
@@ -383,6 +460,7 @@ with tempfile.TemporaryDirectory() as tmp:
     os.umask(0o022)
     fixture()
     native_matrix()
+    replay_matrix()
     operation_matrix()
     refusals()
     malformed()
