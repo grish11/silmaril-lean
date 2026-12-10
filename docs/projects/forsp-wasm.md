@@ -49,6 +49,7 @@ Both integer widths and every [integer binary operator](../../Silmaril/Wasm/Nume
 are supported. Each instruction pushes one word on success. A word contains an
 `IntType` and a `BitVec` of exactly that width. Signedness belongs to the
 operator. The handler calls `Numerics.intBinOp` with the left operand first.
+`binary_correct` relates this call to a `Core.NumericStep` in that order.
 For example, adding 1 to 0xffffffff gives zero at i32 and 0x100000000 at i64.
 
 `compile?` checks the whole `Wasm.Expr` against a top-first input type list.
@@ -62,8 +63,11 @@ The target uses a **custom primitive profile**. `none` is the reserved quote
 name. Each primitive `p` has its own name `some p`. `install` prepends
 bindings to an arbitrary base environment so that a conflicting base binding
 cannot intercept a compiled operation. Forsp resolves the symbol and then
-applies its primitive. The theorem concerns this installed environment.
-There is no claim about executing the code in the unextended C interpreter.
+applies its primitive. The reference C interpreter's `prim_sub` also pops
+the right operand first, but its numeric payload is a signed `int64_t`.
+The bridge supplies Wasm's widths, modular arithmetic and trap behavior
+through the handler. The proof concerns this profile and installed
+environment. It makes no claim about executing the code in the C interpreter.
 
 ## Proofs and observations
 
@@ -104,6 +108,12 @@ stack value. The frame maps the instruction's memory index to a store
 address, so two module indices may designate the same memory. Only the
 address type is needed to compile. The handler looks up the bytes when it runs.
 
+An ordinary Forsp data value could hold an immutable byte snapshot. Passing
+it on the stack would add an operand to each load. With writes, a duplicated
+value or captured binding could retain stale bytes. Keeping memory in the
+world preserves the Wasm stack effect and gives aliases a single location
+for future updates.
+
 `load_correct` pairs the handler's reply with a
 [Core.MemoryStep](../../Silmaril/Wasm/Execution/Core/Step/Memory.lean) for
 any successful lookup, address, offset and result width. Address width and
@@ -115,14 +125,16 @@ the last valid window visible. They do not model module instantiation.
 
 **Possible extensions.** Stores would update the resolved memory in the world
 so all aliases see the write. Growth would also need the profile's resource
-policy. Tables would hold typed references in the shared store, with indices,
-null checks and bounds checks kept distinct from reference identity.
-For mutable GC structs and arrays, stack values could carry tagged store
-addresses. Fields and dynamic types would live in the world. Copying a Forsp
-pair tree in place of a reference would lose shared updates and could not
-represent cyclic objects directly. A moving collector would need a relation
-preserving identity across relocation, including references in captured
-environments. Packed loads, mutation, growth, tables and GC are unimplemented.
+policy. Tables would hold typed references in the shared store. An indirect
+call would need a bounds check on the entry index, a non-null function
+reference and a compatible dynamic function type. An `i31` reference could
+be an immediate value. For mutable GC structs and arrays, stack values could
+carry tagged store addresses. Fields and dynamic types would live in the
+world. Copying a Forsp pair tree in place of a reference would lose shared
+updates and could not represent cyclic objects directly. A moving collector
+would need a relation preserving identity across relocation, including
+references in captured environments. Packed loads, mutation, growth,
+tables and GC are unimplemented.
 
 ## References
 
