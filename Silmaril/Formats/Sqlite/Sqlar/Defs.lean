@@ -127,20 +127,43 @@ structure Request where
   verbose : Bool
   dryrun : Bool
 
-/-- One DP row records matches against all prefixes of the name. -/
+/-- SQLite counts the low endpoint as a literal even in a reversed range. -/
+def inRanges (c : Char) : List Char → Bool
+  | lo :: '-' :: hi :: rest => c == lo || (lo ≤ c && c ≤ hi) || inRanges c rest
+  | x :: rest => c == x || inRanges c rest
+  | [] => false
+
+/-- Consume a bracket expression after its opening bracket. A leading ] is literal. -/
+def bracket (pat : List Char) : Option ((Char → Bool) × List Char) := do
+  let invert := pat.head? == some '^'
+  let pat := if invert then pat.drop 1 else pat
+  let close := pat.head? == some ']'
+  let pat := if close then pat.drop 1 else pat
+  let body := pat.takeWhile (· != ']')
+  let _ :: rest := pat.drop body.length | none
+  return (fun c => ((close && c == ']') || inRanges c body) != invert, rest)
+
+/-- One dynamic programming row records matches against all prefixes of the name.
+Every step consumes at least one pattern character. -/
 def globMatch (pattern name : String) : Bool := Id.run do
   let chars := name.toList.toArray
+  let mut pat := pattern.toList
   let mut prev := (Array.replicate (chars.size + 1) false).set! 0 true
-  for p in pattern.toList do
+  for _ in [:pat.length] do
+    let p :: tail := pat | break
+    let some (test, rest) := if p == '[' then bracket tail
+      else some (fun c => p == '?' || p == c, tail) | return false
+    pat := rest
     let mut next := #[p == '*' && prev[0]!]
     for i in [:chars.size] do
       next := next.push (if p == '*' then next[i]! || prev[i+1]!
-        else prev[i]! && (p == '?' || p == chars[i]!))
+        else prev[i]! && test chars[i]!)
     prev := next
   return prev[chars.size]!
 
 def direct (q : Request) (p name : String) : Bool :=
-  if q.glob && (p.contains '*' || p.contains '?') then globMatch p name else p == name
+  if q.glob && (p.contains '*' || p.contains '?' || p.contains '[') then
+    globMatch p name else p == name
 
 /-- The shell uses strlen(pattern)+1 as a SQLite substr character count. -/
 def selected (q : Request) (m : Member) : Bool :=
@@ -185,14 +208,27 @@ def extracted (q : Request) (a : Archive) : Archive :=
 def footprint (a : Archive) (name : String) : Bool :=
   a.any fun m => name == m.name || m.name.startsWith (name ++ "/")
 
-abbrev Vfs := String → Option Content
+/-- Implicit directories have no specified mtime. Symlink permissions are host-defined. -/
+structure Node where
+  content : Content
+  permissions : Option Nat
+  mtime : Option Int
+
+def Member.node (m : Member) : Node :=
+  let perms := match m.content with
+    | .link _ => none
+    | _ => some (m.row.mode % 512)
+  ⟨m.content, perms, some m.row.mtime⟩
+
+abbrev Vfs := String → Option Node
 
 def Fresh (fs : Vfs) (a : Archive) : Prop :=
   ∀ name, footprint a name → fs name = none
 
-def install (fs : Vfs) (a : Archive) (name : String) : Option Content :=
+def install (fs : Vfs) (a : Archive) (name : String) : Option Node :=
   if footprint a name then
-    some (((a.find? fun m => m.name == name).map Member.content).getD .directory)
+    some (((a.find? fun m => m.name == name).map Member.node).getD
+      ⟨.directory, some 448, none⟩)
   else fs name
 
 end Silmaril.Formats.Sqlite.Sqlar

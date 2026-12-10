@@ -81,7 +81,7 @@ private def snapshot (pipe : IO.FS.Handle) (disk compress : Bool) : IO Archive :
   return rows.reverse
 
 private def effects (p : Plan) : Json :=
-  let puts := p.edit.put.map fun m => (m.name, storedSize m < m.row.sz.toNat |> decide)
+  let puts := p.edit.put.map fun m => (m.name, usePacked m)
   Json.mkObj [("erase", toJson p.edit.erase), ("put", toJson puts),
     ("write", toJson (p.write.map Member.name))]
 
@@ -123,7 +123,7 @@ public def main (argv : List String) : IO UInt32 := do
     unless (String.fromUTF8? (← IO.FS.readBinFile "/proc/self/cmdline")).isSome do
       throw (IO.userError "expected UTF-8 arguments")
     match argv with
-    | "ar" :: args => Silmaril.Cli.Spec.Sqlar.shell.main (run true) args
+    | "ar" :: args => Silmaril.Cli.Spec.Sqlar.shell.main (run true) (Silmaril.Cli.Spec.Sqlar.normalize args)
     | args => Silmaril.Cli.Spec.Sqlar.standalone.main (run false) args
   catch err =>
     IO.eprintln s!"sqlar-lean: {err}"

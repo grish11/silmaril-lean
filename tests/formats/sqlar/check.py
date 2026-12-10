@@ -88,14 +88,24 @@ def fixture():
 def operation_matrix():
     initial = rows("mine.db")
     extras = other("mine.db")
+    assert cli("ar", "tf", "mine.db") == cli("-l", "mine.db")
+    assert cli("ar", "cnfC", "new", ".", "folder/binary") == "PUT folder/binary\n"
     assert ar("t", "folder/") == cli("-l", "mine.db")
     assert cli("-l", "mine.db", "folder") == "folder\n"
     assert cli("-l", "mine.db", "absent") == ""
+    for pattern in ("*/[b-z]*", "*/[^z]*", "*/[Ω]*", "*/*?", "*/[]b]i*", "*/**"):
+        actual = ar("tg", pattern).splitlines()
+        assert actual == sorted(run(SQLITE, "mine.db", ".ar -tg " + pattern).splitlines())
+        if SQLAR:
+            assert actual == run(SQLAR, "-l", "mine.db", pattern).splitlines()
+    assert cli("-l", "mine.db", "*[bad") == ""
     assert ar("tg", "*/b?na*y") == "folder/binary\n"
     assert ar("t", "folder/Ω 🐾") == "folder/Ω 🐾\n"
     ar("t", "absent", status=1)
     ar("r", "folder", "absent", status=1)
     assert rows("mine.db") == initial
+    assert ar("tn") == ar("t")
+    assert ar("un", "folder") == ""
     assert ar("xn", "folder/binary") == "EXTRACT folder/binary\n"
     Path("dst").mkdir()
     assert ar("xv", "-C", "dst") == cli("-l", "mine.db")
@@ -133,6 +143,11 @@ def operation_matrix():
     assert other("mine.db") == extras
     cli("ar", "--create", "--file", "mine.db", "--directory", "dst", "folder")
     assert rows("mine.db") == initial and other("mine.db") == extras
+    Path("by_sqlite").mkdir()
+    run(SQLITE, "mine.db", ".ar -x -C by_sqlite")
+    assert Path("by_sqlite/folder/zip").read_bytes() == BIG
+    assert Path("by_sqlite/folder/empty").read_bytes() == b""
+    assert os.readlink("by_sqlite/folder/link") == "binary"
     ar("c")
     assert not rows("mine.db") and other("mine.db") == extras
     sql("mine.db", "DROP TABLE sqlar")
@@ -152,7 +167,7 @@ def refusals():
     cli("-l", "missing", status=1)
     cli("missing", "folder", "no-file", status=1)
     cli("missing", "../folder", status=1)
-    cli("missing", b"\xff", status=1)
+    cli("-l", "pure.db", b"\xff", status=1)
     os.mkfifo("fifo")
     cli("missing", "fifo", status=1)
     assert not Path("missing").exists()
@@ -188,6 +203,10 @@ def refusals():
     ar("r", "folder/binary", status=1)
     sql("mine.db", "DROP TRIGGER bad")
     assert other("mine.db") == extras and rows("mine.db") == old
+    sql("mine.db", "CREATE TABLE refs(n TEXT REFERENCES sqlar(name) ON DELETE CASCADE)")
+    sql("mine.db", "INSERT INTO refs VALUES('folder/binary')")
+    ar("r", "folder/binary", status=1)
+    assert rows("mine.db") == old and sql("mine.db", "SELECT n FROM refs") == [("folder/binary",)]
     Path("mine.db-journal").symlink_to("absent")
     ar("t", status=1)
     Path("mine.db-journal").unlink()
@@ -219,6 +238,11 @@ def malformed():
     sql(db, "INSERT INTO sqlar VALUES('a',41471,0,-1,'b'),('a/x',33152,0,0,X'')")
     cli("-l", db, status=1)
     assert not list(Path("sandbox").iterdir())
+    sql(db, "DELETE FROM sqlar")
+    sql(db, "INSERT INTO sqlar VALUES('plain',?,0,?,?)", reg | 0o6000, len(compressed), compressed)
+    cli("-xC", "sandbox", db)
+    assert Path("sandbox/plain").read_bytes() == compressed
+    assert Path("sandbox/plain").stat().st_mode == reg
     sql(db, "DROP TABLE sqlar")
     sql(db, SCHEMA.replace("PRIMARY KEY", "PRIMARY KEY COLLATE NOCASE"))
     cli("-l", db, status=1)
@@ -232,16 +256,20 @@ def standalone():
         actual = cli(flags, "ours.db", "folder")
         assert sorted(actual.splitlines()) == sorted(expected.splitlines())
         assert rows("up.db") == rows("ours.db")
+        assert cli("-lv", "up.db") == run(SQLAR, "-lv", "ours.db")
         for args in [("-lv",), ("-l",), ("-dv",)]:
             assert cli(*args, "up.db", "*/?ip") == run(SQLAR, *args, "ours.db", "*/?ip")
         assert rows("up.db") == rows("ours.db")
     # Cross-read archives produced by the other tool.
     Path("byref").mkdir()
     Path("bylean").mkdir()
+    cli("ours.db", "folder/zip")
+    run(SQLAR, "up.db", "folder/zip")
     run(SQLAR, "-x", "../ours.db", cwd="byref")
     cli("-xC", "bylean", "up.db")
     for root in ("byref", "bylean"):
         assert Path(root, "folder/binary").read_bytes() == BINARY
+        assert Path(root, "folder/zip").read_bytes() == BIG
         assert os.readlink(Path(root, "folder/link")) == "binary"
 
 

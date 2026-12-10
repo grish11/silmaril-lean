@@ -176,6 +176,8 @@ def install(root, names, cache, reserved):
 
 
 def interpret(req):
+    os.umask(0o077)
+    require(os.path.basename(req["archive"]) not in ("", ".", ".."), "expected archive filename")
     path = Path(req["archive"]).absolute()
     adds, edit = req["adds"], req["edit"]
     reserved = [path.name + suffix for suffix in ("-wal", "-shm", "-journal")]
@@ -193,6 +195,12 @@ def interpret(req):
         db.execute("PRAGMA foreign_keys=OFF")
         db.execute("BEGIN IMMEDIATE" if edit else "BEGIN")
         exists = check_schema(db, adds)
+        if edit:
+            dependent = db.execute("""
+                SELECT 1 FROM main.sqlite_schema AS s, pragma_foreign_key_list(s.name) AS fk
+                WHERE s.type='table' AND fk."table"='sqlar' COLLATE NOCASE LIMIT 1
+            """).fetchone()
+            require(dependent is None, "foreign key references sqlar")
         db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_BYTES + 8192)
         require(db.execute("PRAGMA integrity_check(1)").fetchone() == ("ok",),
                 "SQLite integrity check failed")

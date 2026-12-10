@@ -22,7 +22,7 @@ def standalone : Command := Command.withHelp {
     flag "list" ["l"] "List members",
     flag "delete" ["d"] "Delete matching members",
     flag "no-compress" ["n"] "Store new data uncompressed"]
-  pos := [arg "archive" .path, arg "names" .str .many "Paths to add or patterns (* and ?)"]
+  pos := [arg "archive" .path, arg "names" .str .many "Paths to add or SQLite glob patterns"]
 }
 
 /-- SQLite's .archive dialect. There is no current connection, so -f is required. -/
@@ -37,9 +37,25 @@ def shell : Command := Command.withHelp {
     flag "update" ["u"] "Skip matching mode and modification time",
     flag "remove" ["r"] "Remove named members and descendants",
     flag "list" ["t"] "List members",
-    flag "glob" ["g"] "Match * and ? in member selectors",
+    flag "glob" ["g"] "Use SQLite glob patterns for member selectors",
     flag "dryrun" ["n"] "Print planned effects without applying them"]
   pos := [arg "names" .str .many]
 }
+
+/-- SQLite also accepts tar-style bundles such as cvfC ARCHIVE DIR operand.
+Only the first word is a bundle, with one subsequent word per valued option. -/
+def traditional : List Char → List String → List String
+  | [], rest => "--" :: rest
+  | c :: cs, rest =>
+    let flag := "-" ++ String.singleton c
+    if c == 'f' || c == 'C' then
+      match rest with
+      | [] => [flag]
+      | value :: vs => flag :: value :: traditional cs vs
+    else flag :: traditional cs rest
+
+def normalize : List String → List String
+  | [] => []
+  | x :: xs => if x.startsWith "-" then x :: xs else traditional x.toList xs
 
 end Silmaril.Cli.Spec.Sqlar

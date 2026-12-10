@@ -21,6 +21,9 @@ def storedSize (m : Member) : Nat :=
   | .text t => t.length
   | .blob b => b.size
 
+/-- Interpreter selector for the cached source payload. -/
+def usePacked (m : Member) : Bool := storedSize m < m.row.sz.toNat
+
 def listing (q : Request) (m : Member) : String := Id.run do
   if !q.verbose then return m.name
   let jd := DateTime.unixEpoch + m.row.mtime * 1000
@@ -67,8 +70,7 @@ def preview (q : Request) (p : Plan) : Plan :=
 def selectorsOK (q : Request) (a : Archive) : Bool :=
   (q.op != .remove || !q.names.isEmpty) &&
   (q.op.adds || q.names.all fun p =>
-    relative p && (!q.glob || !p.contains '[') &&
-    (!q.shell || a.any fun m => direct q p m.name))
+    relative p && (!q.shell || a.any fun m => direct q p m.name))
 
 def plan (q : Request) (a disk : Archive) : Except String Plan :=
   if ¬Tree a ∨ ¬Tree disk then .error "invalid archive or source tree" else
