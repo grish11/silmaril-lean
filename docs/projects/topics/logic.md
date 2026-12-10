@@ -43,6 +43,8 @@ For a model of strategies and effects, see [game semantics](../games.md).
   and the calculus of inductive constructions, as institutions.
 - **[Duoidal calculus](../duoidal-calculus.md)** — Typed equations and directed refinement,
   Pos-enriched soundness, and a certified noninvertible interchange.
+- **[Lem source language](../logic/lem-surface.md)** — File parser, untyped syntax,
+  source imports and grammar coverage against the upstream parser.
 - **[Lem expressions](../logic/lem-core.md)** — Linked terms, checked type recovery,
   Lean denotation and assertion soundness via sorted internal HOL.
 - **[Abstraction Logic](../abstraction-logic.md)** — Shaped binders and schematic substitution,
