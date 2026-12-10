@@ -93,6 +93,10 @@ inductive Runs : Nat → ListConfig S D P W → ListResult S D P W → Prop wher
   | step {n c c' r} (h : Step rules rel c (.more c')) (hs : Runs n c' r) :
       Runs (n + 1) c r
 
+/-- A run bounded by fuel may stop early only at a final observation. -/
+def Within (fuel : Nat) (c : ListConfig S D P W) (r : ListResult S D P W) : Prop :=
+  ∃ n, n ≤ fuel ∧ Runs rules rel n c r ∧ (n = fuel ∨ r.terminal)
+
 /-- A partial primitive relation may offer no reply. Machine errors instead
 have an explicit final transition and are observable results. -/
 def Stuck (c : ListConfig S D P W) : Prop :=
