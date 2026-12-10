@@ -196,14 +196,14 @@ private def payload (c : Cursor) (cell : Cell) : Except Error (File.View × Curs
   let mut bytes := cell.head.materialize.data
   for _ in [:count] do
     pages ← claim c.image c.limits pages link
-    chainPages := chainPages ++ [link]
+    chainPages := link :: chainPages
     let some page := c.image.usablePage? link | throw (.pageReference link)
     let some next := page.be? 0 4 | throw (.overflow cell.key)
     let take := min (usable - 4) (cell.size - bytes.size)
     bytes := page.source.data.copySlice (page.start + 4) bytes bytes.size take false
     link := next
   if link != 0 || bytes.size != cell.size then throw (.overflow cell.key)
-  return (File.View.ofBytes ⟨bytes⟩, { c with pages }, chainPages)
+  return (File.View.ofBytes ⟨bytes⟩, { c with pages }, chainPages.reverse)
 
 /-- A rowid-table row as read by the cursor: the signed rowid, the exact record
 payload bytes copied from the cell/overflow traversal, and the parsed record
