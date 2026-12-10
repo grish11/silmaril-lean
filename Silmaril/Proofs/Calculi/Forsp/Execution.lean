@@ -89,4 +89,56 @@ theorem divergesIff : Diverges rules (graph f) c ↔
     cases hs : step rules f (path i) <;> simp [run, hs] at h'
     exact congrArg Result.more h'
 
+private theorem divergesOfUnbounded
+    (h : ∀ i, ∃ j d, i ≤ j ∧ Runs rules (graph f) j c (.more d)) :
+    Diverges rules (graph f) c := by
+  apply divergesIff.mpr
+  intro i
+  obtain ⟨j, d, hij, hd⟩ := h i
+  have hj := moreIff.mp hd
+  rw [← Nat.add_sub_of_le hij, runAdd] at hj
+  cases hi : run rules f i c with
+  | more d => exact ⟨d, rfl⟩
+  | done | error => simp [hi] at hj
+
+theorem divergesSave (hc : Diverges rules rel c) (frames : List (Obj S D P × Env S D P)) :
+    Diverges rules rel (c.save frames) := by
+  obtain ⟨path, rfl, hs⟩ := hc
+  exact ⟨fun i => (path i).save frames, rfl, fun i => stepSave (hs i) frames⟩
+
+theorem divergesAfter {d : ListConfig S D P W}
+    (h : Runs rules (graph f) n c (.more d)) (hd : Diverges rules (graph f) d) :
+    Diverges rules (graph f) c := by
+  apply divergesOfUnbounded
+  intro i
+  obtain ⟨e, he⟩ := divergesIff.mp hd i
+  exact ⟨n + i, e, Nat.le_add_left .., append h (moreIff.mpr he)⟩
+
+theorem divergesLoop {frames : List (Obj S D P × Env S D P)}
+    (hn : 0 < n) (h : Runs rules (graph f) n c (.more (c.save frames))) :
+    Diverges rules (graph f) c := by
+  apply divergesOfUnbounded
+  intro i
+  induction i with
+  | zero => exact ⟨0, c, Nat.le_refl _, .zero⟩
+  | succ i ih =>
+    obtain ⟨j, d, hij, hd⟩ := ih
+    exact ⟨n + j, d.save frames, by omega, append h (runsSave hd frames)⟩
+
+theorem terminalUnique {i : Nat} {u : ListResult S D P W}
+    (h : Runs rules (graph f) n c r) (hr : r.terminal)
+    (h' : Runs rules (graph f) i c u) (hu : u.terminal) : n = i ∧ r = u := by
+  induction h generalizing i u with
+  | zero => contradiction
+  | done hs | error hs | step hs _ _ =>
+    cases h' <;> grind [stepIff, Result.terminal]
+
+theorem noTerminal (h : Diverges rules (graph f) c) (hr : r.terminal) :
+    ¬ Runs rules (graph f) n c r := by
+  intro runs
+  obtain ⟨d, hd⟩ := divergesIff.mp h n
+  rw [terminalIff hr |>.mp ⟨n, Nat.le_refl _, runs⟩] at hd
+  cases hd
+  exact hr
+
 end Silmaril.Calculi.Forsp.Proofs

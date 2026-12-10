@@ -74,4 +74,23 @@ theorem stepIff {f : ListHandler S D P W} :
   | inl => rfl
   | inr req => cases req; simp [Allowed, graph]
 
+theorem stuckIff : Stuck rules rel c ↔
+    ∃ p rest, c.ctrl = .force (.prim p) rest ∧ ¬ ∃ a, rel p c.store a := by
+  constructor
+  · intro hc
+    cases hd : dispatch rules c with
+    | inl u => exact False.elim (hc ⟨u, ofAllowed (by rw [hd]; rfl)⟩)
+    | inr req =>
+      obtain ⟨p, rest⟩ := req
+      refine ⟨p, rest, ?_, ?_⟩
+      · unfold dispatch at hd
+        grind
+      · rintro ⟨a, ha⟩
+        exact hc ⟨_, ofAllowed (by rw [hd]; exact ⟨a, ha, rfl⟩)⟩
+  · rintro ⟨p, rest, he, hn⟩ ⟨r, hr⟩
+    have h := allowed hr
+    simp only [dispatch, he, Allowed] at h
+    obtain ⟨a, ha, _⟩ := h
+    exact hn ⟨a, ha⟩
+
 end Silmaril.Calculi.Forsp.Proofs

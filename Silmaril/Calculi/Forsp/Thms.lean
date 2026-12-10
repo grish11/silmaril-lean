@@ -3,9 +3,10 @@ module
 public import Silmaril.Calculi.Forsp.Spec
 public import Silmaril.Calculi.Forsp.Machine
 public import Silmaril.Calculi.Forsp.Storage
-public import Silmaril.Calculi.Forsp.Reference
+public import Silmaril.Calculi.Forsp.Examples
 public import Silmaril.Calculi.Forsp.Effects
 public import Silmaril.Calculi.Forsp.Interaction
+import Silmaril.Proofs.Calculi.Forsp.Examples
 import Silmaril.Proofs.Calculi.Forsp.Interaction
 import Silmaril.Proofs.Calculi.Forsp.Effects
 import Silmaril.Proofs.Calculi.Forsp.Storage
@@ -59,6 +60,12 @@ theorem Step.deterministic {r' : ListResult S D P W}
     (h : Step rules (graph f) c r) (h' : Step rules (graph f) c r') : r = r' :=
   (step_iff.mp h).symm.trans (step_iff.mp h')
 
+/-- Partiality of a primitive is the only source of stuck configurations.
+An unbound symbol or malformed computation instead takes an error step. -/
+theorem stuck_iff : Stuck rules rel c ↔
+    ∃ p rest, c.ctrl = .force (.prim p) rest ∧ ¬ ∃ a, rel p c.store a :=
+  Proofs.stuckIff
+
 theorem not_stuck : ¬ Stuck rules (graph f) c :=
   fun h => h ⟨_, step_iff.mpr rfl⟩
 
@@ -77,6 +84,29 @@ theorem run_terminal_iff (hr : r.terminal) :
 characterizes an infinite execution for a total deterministic handler. -/
 theorem diverges_iff : Diverges rules (graph f) c ↔ ∀ n, ∃ d, run rules f n c = .more d :=
   Proofs.divergesIff
+
+theorem Runs.terminal_unique {u : ListResult S D P W}
+    (h : Runs rules (graph f) n c r) (hr : r.terminal)
+    (h' : Runs rules (graph f) m c u) (hu : u.terminal) : n = m ∧ r = u :=
+  Proofs.terminalUnique h hr h' hu
+
+theorem Diverges.no_terminal (h : Diverges rules (graph f) c) (hr : r.terminal) :
+    ¬ Runs rules (graph f) n c r :=
+  Proofs.noTerminal h hr
+
+theorem Diverges.save (h : Diverges rules rel c) (frames : List (Obj S D P × Env S D P)) :
+    Diverges rules rel (c.save frames) :=
+  Proofs.divergesSave h frames
+
+theorem Runs.diverges (h : Runs rules (graph f) n c (.more c'))
+    (hd : Diverges rules (graph f) c') : Diverges rules (graph f) c :=
+  Proofs.divergesAfter h hd
+
+/-- A repeatable, nonempty prefix may grow the continuation on each cycle. -/
+theorem Runs.diverges_of_loop {frames : List (Obj S D P × Env S D P)}
+    (h : Runs rules (graph f) n c (.more (c.save frames))) (hn : 0 < n) :
+    Diverges rules (graph f) c :=
+  Proofs.divergesLoop hn h
 
 /-- Resume a suspended run or retain a terminal result. No storage laws needed. -/
 theorem run_add {E K : Type} [EnvOps S (Obj S D P) E] [StackOps (Obj S D P) K]
@@ -110,6 +140,19 @@ theorem runInteraction_eq_runM (rules : Rules S W) (h : HandlerM M S D P E K W)
   Proofs.interactionRun rules h fuel (.more cfg)
 
 end
+
+/-! ## Reference executions -/
+
+theorem Examples.omega_diverges :
+    Diverges Reference.rules (graph Reference.handler) (Reference.start Examples.omega) :=
+  Proofs.omegaDiverges
+
+/-- Kernel-checked execution of the user-defined conditional and fixed point. -/
+theorem Examples.factorial_five :
+    ∃ st, Runs Reference.rules (graph Reference.handler) 607
+      (Reference.start (Examples.factorial 5)) (.done st) ∧
+      st.stack = [] ∧ st.world.output = [.data 120] :=
+  Proofs.factorialFive
 
 /-! ## Storage refinement -/
 
