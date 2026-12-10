@@ -32,6 +32,17 @@ theorem column_iff (t : Table L) (wf : t.WF) (name : String) (i : Fin t.width) :
     column? t name = some i ↔ nameKey (t.column i).name = nameKey name :=
   Proofs.SQLite.Relational.ForeignKey.Binding.column_iff t wf name i
 
+/-- Explicit index scan after name resolution. Distinct *index* positions
+are required: SQLite's inner loop does not mark requested names as used. -/
+theorem eligible_iff_scan (t : Table L) (wf : t.WF) (key : Resolved.ColumnKey t.width)
+    (wanted : List (Fin t.width)) (names : List String)
+    (named : Named t wanted names) (distinct : key.positions.columns.Nodup) :
+    eligible t key wanted = true ↔
+      key.positions.columns.length = names.length ∧
+      (∀ i ∈ key.positions.columns, nameKey (t.column i).name ∈ names.map nameKey) ∧
+      (∀ k ∈ key.columns, nameKey k.collation = nameKey (t.collation k.value)) :=
+  Proofs.SQLite.Relational.ForeignKey.Binding.eligible_iff_scan t wf key wanted names named distinct
+
 theorem parent_iff (t : Table L) (wf : t.WF) (names : Option (Key String))
     (terms : List (Ordered (Fin t.width))) :
     parentTerms? t names = some terms ↔ ParentTarget t names terms :=

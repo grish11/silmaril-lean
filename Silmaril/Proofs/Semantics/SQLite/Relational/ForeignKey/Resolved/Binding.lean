@@ -31,6 +31,32 @@ private theorem columns_iff (t : Table L) (wf : t.WF) (names : List String)
   | cons n ns ih =>
     cases ids <;> simp [List.mapM_cons, Option.bind_eq_some_iff, column_iff t wf, ih]
 
+/-- Explicit index scan after name resolution. Distinct *index* positions
+are required: SQLite's inner loop does not mark requested names as used. -/
+theorem eligible_iff_scan (t : Table L) (wf : t.WF) (key : Resolved.ColumnKey t.width)
+    (wanted : List (Fin t.width)) (names : List String)
+    (named : Named t wanted names) (distinct : key.positions.columns.Nodup) :
+    eligible t key wanted = true ↔
+      key.positions.columns.length = names.length ∧
+      (∀ i ∈ key.positions.columns, nameKey (t.column i).name ∈ names.map nameKey) ∧
+      (∀ k ∈ key.columns, nameKey k.collation = nameKey (t.collation k.value)) := by
+  have arity : wanted.length = names.length := by
+    simpa using congrArg List.length named
+  have member (i : Fin t.width) :
+      nameKey (t.column i).name ∈ names.map nameKey ↔ i ∈ wanted := by
+    rw [← named, List.mem_map]
+    constructor
+    · rintro ⟨j, hj, eq⟩
+      exact wf.names eq ▸ hj
+    · exact fun h => ⟨i, h, rfl⟩
+  simp only [eligible, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq,
+    member, ← arity]
+  constructor
+  · rintro ⟨perm, coll⟩
+    exact ⟨perm.length_eq, perm.subset, coll⟩
+  · rintro ⟨len, incl, coll⟩
+    exact ⟨(List.subperm_of_subset distinct incl).perm_of_length_le len.ge, coll⟩
+
 theorem parent_iff (t : Table L) (wf : t.WF) (names : Option (Key String))
     (terms : List (Ordered (Fin t.width))) :
     parentTerms? t names = some terms ↔ ParentTarget t names terms := by

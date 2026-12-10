@@ -23,6 +23,41 @@ passes the parent type and effective lookup collation to the scalar
 comparison. It can return a partial result. Timing, actions, diagnostic IDs,
 row identity and aggregate checks stay with the consumer.
 
+## Scope of the index scan proof
+
+The pinned [sqlite3FkLocateIndex](../../../../../../corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.c#L138049-L138116)
+has three paths.
+
+* Lines 138049–138062 accept a one-column rowid alias by omission or
+  declared name. Lines 138070–138085 select a primary index in order for
+  other implicit references. The adapter takes these cases from
+  `primaryKey?`, including a clustered key without a separate index.
+* Lines 138070–138071 require matching arity, uniqueness and no partial
+  predicate. Lines 138093–138105 exclude expression terms and check
+  effective against declared collations, with BINARY as the default.
+* Lines 138107–138116 search the requested names for each index column.
+  The resulting child mapping is in index order. The adapter keeps pairs
+  in FK order. Including an indexed rowid PK twice in `candidates` does
+  not affect the existence test.
+
+`eligible_iff_scan` equates the adapter's permutation and collation test
+with these arity, folded-name membership and collation conditions for a
+single column-only candidate. It assumes a well-formed table, resolved
+names and distinct **candidate** positions. It does not verify C execution
+or the index chosen when multiple candidates qualify.
+
+Distinct candidate positions matter. SQLite restarts the search at the
+first requested name for every term. In 3.54.1 this control prepares
+successfully, although the adapter rejects the repeated index terms.
+
+```sql
+PRAGMA foreign_keys=ON;
+CREATE TABLE p(a,b);
+CREATE UNIQUE INDEX k ON p(a,a);
+CREATE TABLE c(x,y,FOREIGN KEY(x,y) REFERENCES p(a,b));
+EXPLAIN INSERT INTO c VALUES(NULL,NULL);
+```
+
 ## Collation control
 
 With [SQLite 3.54.1](https://sqlite.org/2026/sqlite-amalgamation-3540100.zip),

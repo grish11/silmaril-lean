@@ -51,4 +51,7 @@ example : parentTerms? override none = some [⟨0, "nocase", .asc⟩] := rfl
 #guard (parentTerms? { override with uniqueKeys := [⟨1, ⟨⟨0, "binary", .desc⟩, []⟩⟩] }
   (some ⟨"b", []⟩)).isSome
 
+-- Two copies of the first column cover only one of the requested positions.
+#guard !(eligible parent ⟨⟨0, "binary", .asc⟩, [⟨0, "binary", .asc⟩]⟩ [0, 1])
+
 end Silmaril.SQLite.Relational.ForeignKey.Binding
