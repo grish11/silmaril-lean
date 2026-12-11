@@ -8,7 +8,7 @@ composes with [native listing](sqlar-native.md) and models
 [ordered extraction of flat regular files](#ordered-extraction-and-completion),
 [one explicit directory with direct regular children](#one-explicit-directory),
 [implicit parents in regular trees](#implicit-parents-in-regular-trees)
-and [one symbolic link with selected directories](#one-link-with-selected-directories)
+and [ordered symbolic links with selected directories](#ordered-symbolic-links)
 under a host contract.
 General extraction, database publication and the host interpreter remain
 outside the proof. There is no native writer.
@@ -37,6 +37,7 @@ and [archive laws](../../../Silmaril/Formats/Sqlite/Sqlar/Thms.lean).
 | Directory metadata | `DirLoop.interrupted` gives the filesystem when reverse finalization stops at any selected directory. `completion` relates that state to the interpreter reply and stdout. |
 | One symbolic link | `OneLink.planned` derives the distinct regular target and link-last order. `replay` gives the exact link node and preserves the installed target through every modeled link stage. |
 | One link with selected directories | `MixedLink.handoff` establishes the input to reverse finalization. `link_failure`, `interrupted` and `success` distinguish the resulting filesystems. |
+| Any admitted number of links | `LinkLoop.planned` and `selected_links` derive the order from accepted arguments, decoded frames and the live plan. `interrupted` covers any first link stop. `handoff`, `directory_stop`, `success` and `completion` compose with directory metadata and CLI output. |
 
 Argument acceptance is relative to the repository grammar and normalization.
 Full equivalence to SQLite argument spellings and glob behavior is open.
@@ -569,6 +570,61 @@ the directory loop is outside the three modeled link stages.
 The mixed theorem also excludes earlier mkdir or file failures,
 multiple links, hostile races, publication and durability.
 
+## Ordered symbolic links
+
+The [link loop](../../../Silmaril/Apps/Sqlar/LinkLoop.lean) starts after
+successful preflight, mkdir and all non-link iterations, including
+opening and closing the parent of each selected directory row.
+It reuses the private, stable host, path spelling, cache, freshness
+and non-following metadata premises above. Neither the interpreter
+nor its wire protocol changes.
+
+`LinkLoop.planned` starts with accepted live extraction arguments,
+the initial archive frames, admission and the plan with no sources.
+The packet and verbose lines follow the selection in snapshot order.
+The adapter sorts the packet stably by whether cached data is text.
+Removing the directory iterations leaves the regular keys followed by
+the link keys, each in snapshot order. `selected_links` identifies the
+latter with the ordered selection of link members. Each link points
+directly to a selected regular file at a different key. Several
+links may share that file. No link can be an archive ancestor.
+
+`initial` derives a state with all links absent, regular nodes complete
+and created directories private. For any split of the actual link list
+into predecessors, current key and suffix, `interrupted` proves the
+completed prefix followed by exactly one `OneLink.place` step. The
+predecessors have their planned nodes, the suffix remains absent and
+all non-link keys retain their state. This includes every regular
+target, with its bytes, permissions and mtime. All directories remain
+at 0700 with unspecified mtime.
+
+| First stop at the current key | Visible link node |
+|---|---|
+| Creation refused | Absent |
+| Non-following timestamp setting or readback failed | Exact target text, mtime unconfirmed |
+| Parent descriptor close failed after readback | Exact target text and confirmed archived mtime |
+
+The stop must name a key in the loop. It is a host observation, with
+no per-key acknowledgement. A stop with progress `.installed` still
+skips **all** directory finalization, even at the last link. Link
+permissions remain unspecified.
+
+On return, `handoff` establishes `MixedLink.pending` for the next
+phase. The same nodes can be present after a final close error.
+`directory_stop` applies the existing reverse metadata prefix
+law and preserves every installed link and file. `no_links` and
+`singleton` recover the earlier runs on their common stages.
+`completion` derives the layout from the accepted call and archive
+frames. Completed effects agree with `install fs p.write` at every
+key even if completion or stdout subsequently fails. Under faithful
+completion, an effect stop gives exit 1 with empty normal stdout.
+Exit 0 gives the full planned stdout and filesystem. A caught output
+failure can leave any byte prefix, as in `FlatFiles.completion`.
+
+The results exclude earlier mkdir or file failures, hostile resolution
+races, publication and crash durability. They do not prove that Python
+or the OS implements the modeled steps.
+
 ## Evidence and remaining work
 
 ```sh
@@ -648,6 +704,15 @@ errors on the link and second directory. All cases check target
 and sibling bytes, modes and mtimes, visible directory and link
 state, process status, output and unrelated tables.
 
-A next step is to cover a later regular file failure in a mixed
-plan, before the link and directory phases start.
+The three-link variant reverses and repeats selectors. The order is
+`d/0`, `d/a`, `d/b`, all targeting `i/u/file`. It exercises real
+timestamp readback errors on the middle link and second directory.
+It injects a refusal before middle-link creation, an exception
+**after a successful parent close** at that link, a directory chmod
+refusal and a trailing byte after full installation. Each case checks
+the entire path set, confirmed metadata, bytes, process output and
+unrelated tables. These are Lean CLI cases in the pinned suite.
+
+A remaining gap is a later regular file failure in a mixed plan,
+including a stop while visiting a directory row between files.
 SQL, Python, OS calls, compilation and runtime behavior remain trusted.

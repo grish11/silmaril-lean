@@ -12,18 +12,23 @@ namespace Silmaril.Proofs.Apps.Sqlar.MixedLink
 open Silmaril.Formats.Sqlite.Sqlar Silmaril.Apps.Sqlar Silmaril.Apps.Sqlar.MixedLink
 open Silmaril.Apps.Sqlar.OneDir (phases privateDir metadata Finalize)
 
-private theorem binding {old : Cache} {ms : Archive} {m : Member} {t : String}
-    (h : Ready old ms m t (phases old (ms.map Member.name)))
+theorem binding {old : Cache} {ms : Archive}
+    (cached : ∀ n ∈ ms, ∃ packed, old n.name = some ⟨n.row.mode, n.row.mtime, n.content, packed⟩)
+    (selectedDir : ∀ n ∈ ms, n.name ∈ (phases old (ms.map Member.name)).finalize ↔
+      n.content = .directory)
     {k : String} (hit : k ∈ (phases old (ms.map Member.name)).finalize) :
     ∃ d ∈ ms, d.name = k ∧ d.content = .directory ∧
       ∃ packed, old k = some ⟨d.row.mode, d.row.mtime, .directory, packed⟩ := by
   obtain ⟨d, hd, rfl⟩ := List.mem_map.mp ((Parents.finish_iff _ _ _).mp hit).2
-  have dir := (h.selected d hd).mp hit
-  exact ⟨d, hd, rfl, dir, by simpa [dir] using h.cached d hd⟩
+  have dir := (selectedDir d hd).mp hit
+  exact ⟨d, hd, rfl, dir, by simpa [dir] using cached d hd⟩
 
 /-- One completed directory step at each selected key suffices for install. -/
-private theorem target {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m : Member} {t : String}
-    (hp : plan q a disk = .ok p) (h : Ready old p.write m t (phases old (p.write.map Member.name)))
+theorem target {old : Cache} {q : Request} {a disk : Archive} {p : Plan}
+    (hp : plan q a disk = .ok p)
+    (cached : ∀ n ∈ p.write, ∃ packed, old n.name = some ⟨n.row.mode, n.row.mtime, n.content, packed⟩)
+    (selectedDir : ∀ n ∈ p.write, n.name ∈ (phases old (p.write.map Member.name)).finalize ↔
+      n.content = .directory)
     (fs : Vfs) (x : String) :
     let l := phases old (p.write.map Member.name)
     let w := pending fs p.write l
@@ -31,7 +36,7 @@ private theorem target {old : Cache} {q : Request} {a disk : Archive} {p : Plan}
   dsimp only
   split
   · rename_i hit
-    obtain ⟨d, hd, rfl, dir, _, dc⟩ := binding h hit
+    obtain ⟨d, hd, rfl, dir, _, dc⟩ := binding cached selectedDir hit
     have mask : d.row.mode &&& 511 = d.row.mode % 512 := Nat.and_two_pow_sub_one_eq_mod _ 9
     simp [install_member hp fs hd, pending, hit, metadata, dc, privateDir, OneFile.step, Member.node, dir, mask]
   · rename_i miss
@@ -81,7 +86,7 @@ theorem success {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m : M
   simp only [run, free, ↓reduceIte, w, DirLoop.all]
   funext x
   rw [Parents.finished _ _ h.once.2.2]
-  exact (target hp h fs x).symm
+  exact (target hp h.cached h.selected fs x).symm
 
 theorem interrupted {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m : Member} {t : String}
     (hp : plan q a disk = .ok p) (h : Ready old p.write m t (phases old (p.write.map Member.name)))
@@ -100,11 +105,11 @@ theorem interrupted {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m
     (∃ n ∈ p.write, n.isFile ∧ n.name = targetName m.name t ∧
       result n.name = w n.name ∧ result n.name = some n.node) := by
   have w := (OneLink.handoff hp h fs reserved fresh free .installed).2.2.2.2 rfl
-  obtain ⟨d, hd, eq, dir, _, dc⟩ := binding h (k := k) (by simp [split])
+  obtain ⟨d, hd, eq, dir, _, dc⟩ := binding h.cached h.selected (k := k) (by simp [split])
   have start (x) (hit : x ∈ (phases old (p.write.map Member.name)).finalize) :
       pending fs p.write (phases old (p.write.map Member.name)) x = some privateDir := by simp [pending, hit]
   obtain ⟨done, atKey, later, other⟩ :=
-    DirLoop.prefix_result s split h.once.2.2 dir dc start (target hp h fs)
+    DirLoop.prefix_result s split h.once.2.2 dir dc start (target hp h.cached h.selected fs)
   simp only [run, free, ↓reduceIte, w]
   refine ⟨done, ⟨d, hd, eq, dir, atKey⟩, later, other, ?_, ?_⟩
   · have skip : m.name ∉ (phases old (p.write.map Member.name)).finalize := by

@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Apps.Sqlar.MixedLink
+public import Silmaril.Apps.Sqlar.LinkLoop
 public import Silmaril.Formats.Sqlite.Sqlar.Native.Image
 import Silmaril.Formats.Sqlite.Sqlar.Native.Thms
 import Silmaril.Formats.Sqlite.Sqlar.Thms
@@ -15,6 +15,7 @@ import Silmaril.Proofs.Apps.Sqlar.Parents
 import Silmaril.Proofs.Apps.Sqlar.DirLoop
 import Silmaril.Proofs.Apps.Sqlar.OneLink
 import Silmaril.Proofs.Apps.Sqlar.MixedLink
+import Silmaril.Proofs.Apps.Sqlar.LinkLoop
 
 public section
 namespace Silmaril.Apps.Sqlar
@@ -747,4 +748,117 @@ theorem completion {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m 
   Proofs.Apps.Sqlar.MixedLink.completion hp h fs reserved fresh free s stop reply err faithful
 
 end MixedLink
+
+/-! ## Ordered symbolic links after successful mkdir and non-link iterations -/
+
+namespace LinkLoop
+open OneDir (phases privateDir Finalize)
+open OneLink (place Progress)
+open MixedLink (pending)
+
+theorem planned {argv : List String} {c : Call} {head body : ByteArray} {frames : List Frames.Frame}
+    {a : Archive} {p : Plan} (args : Accepted argv c)
+    (dec : Frames.decode? head body = some frames) (adm : frames.mapM Frames.Frame.archived = .ok a)
+    (hp : plan c.q a [] = .ok p) (op : c.q.op = .extract) (live : ¬c.q.dryrun)
+    (paths : ∀ n ∈ a.filter (selected c.q), Parents.Spelling n.name) :
+    let old := Frames.cache frames
+    let keys := p.write.map Member.name
+    ¬c.native ∧ ¬c.input.edit ∧ c.input.sources = [] ∧
+    p.write = a.filter (selected c.q) ∧ p.edit = {} ∧ effects p = packet [] [] keys ∧
+    p.lines = (if c.q.verbose then keys else []) ∧
+    (∀ m ∈ p.write, ∀ t, m.content = .link t → ∀ n ∈ a, ¬n.name.startsWith (m.name ++ "/")) ∧
+    Ready old p.write (phases old keys) :=
+  Proofs.Apps.Sqlar.LinkLoop.planned args dec adm hp op live paths
+
+theorem selected_links {old : Cache} {ms : Archive} {l : OneDir.Phases} (h : Ready old ms l) :
+    links old (ms.map Member.name) = (ms.filter fun m => m.content matches .link _).map Member.name :=
+  Proofs.Apps.Sqlar.LinkLoop.selected_links h
+
+theorem stop_at (old : Cache) (fs : Vfs) (before after : List String) (k : String) (s : Progress)
+    (first : k ∉ before) :
+    loop old (some (k, s)) (before ++ k :: after) fs = place old (loop old none before fs) k s :=
+  Proofs.Apps.Sqlar.LinkLoop.stop_at old fs before after k s first
+
+theorem initial {old : Cache} {q : Request} {a disk : Archive} {p : Plan}
+    (hp : plan q a disk = .ok p) (h : Ready old p.write (phases old (p.write.map Member.name)))
+    (fs : Vfs) (fresh : Fresh fs p.write) (x : String) :
+    let keys := p.write.map Member.name
+    prior old fs keys x = if x ∈ links old keys then none else pending fs p.write (phases old keys) x :=
+  Proofs.Apps.Sqlar.LinkLoop.initial hp h fs fresh x
+
+theorem interrupted {old : Cache} {q : Request} {a disk : Archive} {p : Plan}
+    (hp : plan q a disk = .ok p) (h : Ready old p.write (phases old (p.write.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
+    (free : FlatFiles.free fs reserved (phases old (p.write.map Member.name)).top)
+    {before after : List String} {k : String} (s : Progress) (dirs : Option (String × Finalize))
+    (split : links old (p.write.map Member.name) = before ++ k :: after) :
+    let keys := p.write.map Member.name
+    let w := prior old fs keys
+    let result := run old fs reserved keys (some (k, s)) dirs
+    result = place old (loop old none before w) k s ∧
+    (∀ x ∈ before, result x = install fs p.write x) ∧
+    (∃ m ∈ p.write, ∃ t, m.name = k ∧ m.content = .link t ∧ result k = visible m t s) ∧
+    (∀ x ∈ after, result x = none) ∧
+    (∀ x, x ∉ links old keys → result x = w x) ∧
+    (∀ n ∈ p.write, n.isFile → result n.name = w n.name ∧ result n.name = some n.node) ∧
+    (∀ x ∈ (phases old keys).mkdir, result x = some privateDir) :=
+  Proofs.Apps.Sqlar.LinkLoop.interrupted hp h fs reserved fresh free s dirs split
+
+theorem handoff {old : Cache} {q : Request} {a disk : Archive} {p : Plan}
+    (hp : plan q a disk = .ok p) (h : Ready old p.write (phases old (p.write.map Member.name)))
+    (fs : Vfs) (fresh : Fresh fs p.write) :
+    let keys := p.write.map Member.name
+    loop old none (links old keys) (prior old fs keys) = pending fs p.write (phases old keys) :=
+  Proofs.Apps.Sqlar.LinkLoop.handoff hp h fs fresh
+
+theorem directory_stop {old : Cache} {q : Request} {a disk : Archive} {p : Plan}
+    (hp : plan q a disk = .ok p) (h : Ready old p.write (phases old (p.write.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
+    (free : FlatFiles.free fs reserved (phases old (p.write.map Member.name)).top)
+    {before after : List String} {k : String} (s : Finalize)
+    (split : (phases old (p.write.map Member.name)).finalize = before ++ k :: after) :
+    let keys := p.write.map Member.name
+    let w := loop old none (links old keys) (prior old fs keys)
+    let result := run old fs reserved keys none (some (k, s))
+    (∀ x ∈ before, result x = install fs p.write x) ∧
+    (∃ d ∈ p.write, d.name = k ∧ d.content = .directory ∧ result k = some (DirLoop.visible d s)) ∧
+    (∀ x ∈ after, result x = w x ∧ result x = some privateDir) ∧
+    (∀ x, x ∉ (phases old keys).finalize → result x = w x ∧ result x = install fs p.write x) :=
+  Proofs.Apps.Sqlar.LinkLoop.directory_stop hp h fs reserved fresh free s split
+
+theorem success {old : Cache} {q : Request} {a disk : Archive} {p : Plan}
+    (hp : plan q a disk = .ok p) (h : Ready old p.write (phases old (p.write.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
+    (free : FlatFiles.free fs reserved (phases old (p.write.map Member.name)).top) :
+    run old fs reserved (p.write.map Member.name) none none = install fs p.write :=
+  Proofs.Apps.Sqlar.LinkLoop.success hp h fs reserved fresh free
+
+theorem completion {argv : List String} {c : Call} {head body : ByteArray} {frames : List Frames.Frame}
+    {a : Archive} {p : Plan} (args : Accepted argv c)
+    (dec : Frames.decode? head body = some frames) (adm : frames.mapM Frames.Frame.archived = .ok a)
+    (hp : plan c.q a [] = .ok p) (op : c.q.op = .extract) (live : ¬c.q.dryrun)
+    (paths : ∀ n ∈ a.filter (selected c.q), Parents.Spelling n.name)
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
+    (free : FlatFiles.free fs reserved (phases (Frames.cache frames) (p.write.map Member.name)).top)
+    (stop : Option (String × Progress)) (dirs : Option (String × Finalize))
+    (reply : Option UInt32) (err : Option Nat) (faithful : reply = some 0 → stop = none ∧ dirs = none) :
+    let state := run (Frames.cache frames) fs reserved (p.write.map Member.name) stop dirs
+    let r := FlatFiles.report state p reply err
+    r.fs = state ∧ (stop ≠ none ∨ dirs ≠ none → r.status = 1 ∧ r.out = .empty) ∧
+    (stop = none → dirs = none → r.fs = install fs p.write) ∧
+    (r.status = 0 → r.fs = install fs p.write ∧ r.out = stdout p) :=
+  Proofs.Apps.Sqlar.LinkLoop.completion args dec adm hp op live paths fs reserved fresh free stop dirs reply err faithful
+
+theorem no_links (old : Cache) (fs : Vfs) (reserved keys : List String)
+    (empty : links old keys = []) (dirs : Option (String × Finalize)) :
+    run old fs reserved keys none dirs = DirLoop.run old fs reserved keys dirs :=
+  Proofs.Apps.Sqlar.LinkLoop.no_links old fs reserved keys empty dirs
+
+theorem singleton (old : Cache) (fs : Vfs) (reserved keys : List String)
+    {k : String} (one : links old keys = [k]) (s : Progress) (dirs : Option (String × Finalize)) :
+    let stop := match s with | .installed => none | _ => some (k, s)
+    run old fs reserved keys stop dirs = MixedLink.run old fs reserved keys s dirs :=
+  Proofs.Apps.Sqlar.LinkLoop.singleton old fs reserved keys one s dirs
+
+end LinkLoop
 end Silmaril.Apps.Sqlar

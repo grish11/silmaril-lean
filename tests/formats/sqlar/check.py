@@ -797,21 +797,24 @@ def implicit_parents():
     assert rows(db) == initial and other(db) == extras
 
 
+def adapter_hook(code):
+    Path("inject.py").write_text(code + '\nexec(compile(sys.argv[1], "<adapter>", "exec"), {"__name__": "__main__"})\n')
+    shim = Path("shim/python3")
+    shim.parent.mkdir(exist_ok=True)
+    shim.write_text('#!/bin/sh\n[ "$#" -eq 6 ] && [ "$5" = "-c" ] || exit 2\n'
+                    'exec "$REAL_PYTHON" "$1" "$2" "$3" "$4" inject.py "$6"\n')
+    shim.chmod(0o700)
+    return dict(os.environ, PATH=str(shim.parent.resolve()), REAL_PYTHON=sys.executable)
+
+
 def refusal_hook(predicate, message):
     """Inject a pre-syscall refusal in the embedded adapter on its usual pipes."""
-    Path("refuse.py").write_text(f"""import os, stat, sys
+    return adapter_hook(f"""import os, stat, sys
 def observe(event, args):
     if {predicate}:
         raise PermissionError({message!r})
 sys.addaudithook(observe)
-exec(compile(sys.argv[1], "<adapter>", "exec"), {{"__name__": "__main__"}})
 """)
-    shim = Path("shim/python3")
-    shim.parent.mkdir(exist_ok=True)
-    shim.write_text('#!/bin/sh\n[ "$#" -eq 6 ] && [ "$5" = "-c" ] || exit 2\n'
-                    'exec "$REAL_PYTHON" "$1" "$2" "$3" "$4" refuse.py "$6"\n')
-    shim.chmod(0o700)
-    return dict(os.environ, PATH=str(shim.parent.resolve()), REAL_PYTHON=sys.executable)
 
 
 def finalization_prefix():
@@ -949,7 +952,27 @@ def one_link():
     assert rows(db) == initial and other(db) == extras
 
 
-def mixed_link():
+def link_close_hook():
+    # Raise after the real close following the second link's timestamp readback.
+    return adapter_hook("""import os, sys
+parent = None
+def observe(event, args):
+    global parent
+    if event == 'os.symlink' and args[1] == 'a':
+        parent = args[2]
+close = os.close
+def fail(fd):
+    global parent
+    close(fd)
+    if fd == parent:
+        parent = None
+        raise OSError('injected close')
+sys.addaudithook(observe)
+os.close = fail
+""")
+
+
+def mixed_link(multiple=False):
     global COUNT
     db = "tree.db"
     shutil.copyfile("../mixed.db", db)
@@ -962,29 +985,46 @@ def mixed_link():
                 ("d/i/u", 0o40751, 678, 0, None),
                 ("d/z", 0o40755, 789, 0, None)]:
         sql(db, "INSERT INTO sqlar VALUES(?,?,?,?,?)", *row)
+    # Insert out of order. All three links share the same compressed target.
+    if multiple:
+        for leaf, stamp in [("b", 333), ("0", 111)]:
+            sql(db, "INSERT INTO sqlar VALUES(?,?,?,?,?)", "d/" + leaf, 0o120400, stamp, -1, "i/u/file")
     initial, extras = rows(db), other(db)
     expected = b"d\nd/a\nd/i/u\nd/i/u/file\nd/z\nd/z/raw\n"
-    inject = {"create": 'event == "os.symlink"',
+    selectors = ["d"]
+    cases = ["ok", "create", "link-time", "chmod", "dir-time"]
+    if multiple:
+        selectors = ["d/b", "d/a", "d/0", "d/a", "d"]
+        expected = b"d\nd/0\nd/a\nd/b\nd/i/u\nd/i/u/file\nd/z\nd/z/raw\n"
+        cases += ["close", "trailing"]
+    inject = {"create": 'event == "os.symlink" and args[1] == "a"',
               "chmod": 'event == "os.chmod" and args[1] == 0o751 and stat.S_ISDIR(os.fstat(args[0]).st_mode)'}
     mtime = {"link-time": ("d/a", 222), "dir-time": ("d/i/u", 678)}
-    for case in ("ok", "create", "link-time", "chmod", "dir-time"):
+    for case in cases:
         root = Path(case)
         root.mkdir()
         root.chmod(0o700)
         env = refusal_hook(inject[case], "injected " + case) if case in inject else None
+        if case == "close":
+            env = link_close_hook()
+        if case == "trailing":
+            env = adapter_hook("import atexit, sys\natexit.register(lambda: sys.stdout.buffer.write(b'x'))")
         if case in mtime:
             name, stamp = mtime[case]
             sql(db, "UPDATE sqlar SET mtime=? WHERE name=?", 2**63 - 1, name)
-        p = subprocess.run([LEAN, "ar", "-xvf", db, "-C", root, "d"], env=env,
+        p = subprocess.run([LEAN, "ar", "-xvf", db, "-C", root, *selectors], env=env,
                            capture_output=True, timeout=30)
         COUNT += 1
         if case == "ok":
             assert p.returncode == 0 and p.stdout == expected and not p.stderr
         else:
             assert p.returncode == 1 and not p.stdout and p.stderr
-            if case in inject:
+            if case in inject or case == "close":
                 assert ("injected " + case).encode() in p.stderr
+            if case == "trailing":
+                assert b"unexpected trailing interpreter output" in p.stderr
         if case in mtime:
+            assert b"mtime outside filesystem range" in p.stderr
             sql(db, "UPDATE sqlar SET mtime=? WHERE name=?", stamp, name)
 
         def node(key, mode, t=None):
@@ -996,20 +1036,23 @@ def mixed_link():
         node("d/i/u/file", 0o100640, 123)
         node("d/z/raw", 0o100600, 124)
         assert (root / "d/i/u/file").read_bytes() == BIG and (root / "d/z/raw").read_bytes() == BINARY
-        link = root / "d/a"
-        if case == "create":
-            assert not os.path.lexists(link)
-        else:
-            assert os.readlink(link) == "i/u/file"
-            if case != "link-time":
-                assert link.lstat().st_mtime_ns == 222 * 10**9
+        interrupted = case in ("create", "link-time", "close")
+        complete = case in ("ok", "trailing")
+        present = {"d", "d/i", "d/i/u", "d/i/u/file", "d/z", "d/z/raw"}
+        links = [("0", 111), ("a", 222), ("b", 333)] if multiple else [("a", 222)]
+        for leaf, t in links:
+            if (leaf == "a" and case == "create") or (leaf == "b" and interrupted):
+                continue
+            key = "d/" + leaf
+            present.add(key)
+            assert os.readlink(root / key) == "i/u/file"
+            if leaf != "a" or case != "link-time":
+                assert (root / key).lstat().st_mtime_ns == t * 10**9
+        assert {str(f.relative_to(root)) for f in root.rglob("*")} == present
         node("d/i", 0o40700)
-        if case in ("create", "link-time"):
-            node("d/z", 0o40700)
-        else:
-            node("d/z", 0o40755, 789)
-        node("d/i/u", 0o40751 if case in ("ok", "dir-time") else 0o40700, 678 if case == "ok" else None)
-        node("d", 0o40750 if case == "ok" else 0o40700, 456 if case == "ok" else None)
+        node("d/z", 0o40700 if interrupted else 0o40755, None if interrupted else 789)
+        node("d/i/u", 0o40751 if complete or case == "dir-time" else 0o40700, 678 if complete else None)
+        node("d", 0o40750 if complete else 0o40700, 456 if complete else None)
         assert rows(db) == initial and other(db) == extras
 
 
@@ -1163,6 +1206,9 @@ with tempfile.TemporaryDirectory() as tmp:
     Path("mixed-link").mkdir()
     with contextlib.chdir("mixed-link"):
         mixed_link()
+    Path("link-loop").mkdir()
+    with contextlib.chdir("link-loop"):
+        mixed_link(multiple=True)
     refusals()
     malformed()
     if SQLAR:
