@@ -40,6 +40,57 @@ positions. The structural input has no representation of extra constraints,
 AUTOINCREMENT, conflict policies, defaults, expressions or generated columns.
 A source adapter must refuse these before constructing this fragment.
 
+## Checking the original table declaration
+
+```lean
+checkTable (fmt : Nat) (row : Integrity.SchemaRow) (cols : InlinePrimary.Columns)
+    (tree : TreeKind) (terms : Key (Ordered String)) :
+    Except TableStop (TableCheck fmt row cols tree terms)
+```
+
+Keep the original row. Supply columns, tree kind and named terms as
+**untrusted hints**. For example, for columns a, v, b, a clustered
+`PRIMARY KEY("B" DESC, "A")` has tree `.index` and terms
+`⟨⟨"B", "binary", .desc⟩, [⟨"A", "binary", .asc⟩]⟩`.
+An identifier hint must match the source spelling exactly. Only the
+later column lookup folds it. There is no search for candidate DDL.
+
+| For a successful result e | Guarantee |
+|---|---|
+| `e.owner` | Table row with matching tbl_name and name, numeric root above 1 |
+| `e.identity` | `String.ofList e.trace.chars = row.sql` |
+| `e.covers` | `Source.Covers false (Source.atoms row.name cols tree terms) row.sql.toList` |
+| `e.resolves` | `resolve fmt row.name cols (.onTable tree terms) = .ok e.resolution` |
+| `e.resolution.terms`, `e.resolution.wf L` | Ordered name binding and well-formed table as above |
+| `e.selected` | The checker returns e for these inputs |
+
+The [source checker](Source/Defs.lean) takes character slices from
+row.sql. Width hints alone carry no evidence. Each slot must match
+its expected spelling. The trace keeps raw lexemes, gaps and trailing
+whitespace, including the distinction between omitted and explicit ASC.
+The inductive `Covers` relation accounts for every character and requires
+a separator between adjacent words or names. This prevents splitting
+`PRIMARYKEY` into two keywords. The terminal rule accepts only whitespace.
+
+The accepted form has CREATE TABLE, the declared columns, one final
+PRIMARY KEY list, then STRICT and optionally `, WITHOUT ROWID`.
+Each column uses one of the six STRICT types and optionally NOT NULL.
+Terms have optional ASC or DESC. Keywords and type names may vary in
+ASCII case. Spaces, tabs, CR and LF are supported. Names use the
+[simple identifier and type vocabulary](../../File/LeafCatalog/Defs.lean),
+either double-quoted or bare. Bare names exclude the
+[pinned SQLite keywords](../../Sql/Keywords/Defs.lean).
+There is no syntax for COLLATE, ON CONFLICT, comments, a semicolon,
+escaped names, additional constraints or reordered table options.
+
+`TableStop.owner` reports an invalid catalog header. `.source` reports
+a mismatch or unsupported spelling. `.structural why` preserves the
+resolver's refusals, including duplicate terms and forged collation
+metadata. `CatalogEvidence.tableKey e` records both checks.
+`CatalogEvidence.table_iff` characterizes evidence by checker success
+for exactly these inputs. `CatalogEvidence.resolves` works for either
+declaration form.
+
 ## SQLite 3.54.1 controls
 
 The six files have columns `a INTEGER, v TEXT, b INT` at positions
@@ -70,10 +121,13 @@ rules 39 and 68 (lines 184713 and 184795) pass different sort-order
 arguments to sqlite3AddPrimaryKey (128677–128745). The table form passes
 zero and retains the term's flags in the list. Clustered conversion
 (129250–129298) restores the direction and can remove redundant terms.
-A seventh file demonstrates this normalization. The resolver deliberately
-refuses that case. SQLite also rejects an unknown name.
+Three more files check a repeated clustered term, a different owner
+with mixed spelling and reversed terms (0 ASC, 2 DESC), and an alias
+with ON CONFLICT REPLACE. The resolver refuses the repeated position.
+The conflict policy leaves table_xinfo and index_list unchanged but
+fails the source check. SQLite also rejects an unknown name.
 
-## Source evidence and the next adapter
+## Parser and evidence boundaries
 
 * The [point-read tokenizer](../../../../Machine/SQLite/Tokenizer/Defs.lean)
   folds words and lacks DDL punctuation. The session
@@ -83,7 +137,9 @@ refuses that case. SQLite also rejects an unknown name.
   has no ordered table constraint or storage choice.
 * [ImmutableSchema.parse](../../../../../tools/sqlite-lean/SqliteCreate/Session/ImmutableSchema.lean)
   omits inline sort direction from the returned layout and refuses the
-  table constraints and clustered forms tested here.
+  table constraints and clustered forms tested here. Even its private
+  column parser discards UNIQUE and AUTOINCREMENT. Reusing that result
+  would leave unsupported modifiers unaccounted for.
 * The [pinned Lemon grammar](../../Grammar/Lemon/Pinned/Input.lean)
   distinguishes the two forms. Its productions alone do not relate
   a complete stored SQL string to a Lean declaration.
@@ -96,21 +152,24 @@ Keep the original `Integrity.SchemaRow` even on refusal.
 `CatalogEvidence.inline_sql` proves SQL equality, and
 `inline_table e L` proves `(ofInline e).table L = e.table L`.
 
-`no_table_evidence` proves the current evidence type cannot certify
-table-level SQL. The controls supply those clauses independently.
-A future adapter should add a witness of complete parsing of row.sql,
-including owner, columns, options and ordered terms, and replace that
-negative theorem. It can then call the same resolver. DDL changes
-require fresh evidence. No catalog, runtime or image admission changes.
+The table checker certifies the bounded token relation for the given
+hints. It does not discover declarations, prove uniqueness across
+different hints, establish equivalence with SQLite's parser or prove
+that the row and format came from a particular image. A future DDL
+adapter can suggest hints while retaining the original stored SQL.
+DDL changes require fresh evidence. The session parser, runtime and
+image admission are unchanged.
 
 ## Reproduce
 
 The [stock driver](../../../../../tests/formats/sqlite-primary-declaration/check.py)
 checks the source ID, reopens the files and compares catalog and PRAGMA
 results. The [Lean driver](../../../../../tests/formats/sqlite-primary-declaration/Check.lean)
-checks the structural results, inline bridge and source refusals.
-Kernel examples exercise the old format, ambiguous column declarations,
-unknown and repeated references and a nonbinary term.
+reads the first catalog row in each file with the shared rowid cursor
+and checks the resulting layouts. Edits change terms, direction, owner,
+columns, storage and suffixes. Kernel examples establish a positive
+DESC alias witness and exclude ASC evidence for the same SQL. They
+also exercise token boundaries and structural refusals.
 
 ```sh
 set -eu

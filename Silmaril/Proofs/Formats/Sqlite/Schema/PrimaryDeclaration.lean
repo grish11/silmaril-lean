@@ -84,4 +84,40 @@ theorem inline_table {row} (e : InlinePrimary.Elaboration fmt row cols) :
       ofInline, InlinePrimary.Inline.key, InlinePrimary.Inline.layout]
   simp only [Resolution.table, InlinePrimary.Elaboration.table, same]
 
+open Silmaril.Formats.Sqlite.Schema.PrimaryDeclaration.Source
+
+theorem capture_chars (xs : List Atom) (input : List Char) :
+    (capture xs input).chars = input := by
+  induction xs generalizing input with
+  | nil => rfl
+  | cons _ _ ih =>
+    simp only [capture, Trace.chars, ih, List.take_append_drop,
+      List.takeWhile_append_dropWhile]
+
+theorem covers {tr : Trace} {prev : Bool} {xs : List Atom} (h : tr.fits prev xs = true) :
+    Covers prev xs tr.chars := by
+  induction tr generalizing prev xs with
+  | endOfInput tail =>
+    cases xs with
+    | nil => exact .done h
+    | cons => cases h
+  | step gap raw rest ih =>
+    cases xs with
+    | nil => cases h
+    | cons a more =>
+      simp only [Trace.fits, Bool.and_eq_true] at h
+      obtain ⟨⟨⟨hg, ha⟩, sep⟩, hs⟩ := h
+      refine .step hg ha ?_ (ih hs)
+      intro hp hw hr he
+      simp [hp, hw, he, hr] at sep
+
+theorem table_selected {row tree terms} (e : TableCheck fmt row cols tree terms) :
+    checkTable fmt row cols tree terms = .ok e := by
+  unfold checkTable
+  rw [dite_eq_left e.owner]
+  dsimp only
+  obtain ⟨_, tr, cap, ok, r⟩ := e
+  subst tr
+  rw [dite_eq_left ok, selected r]
+
 end Silmaril.Proofs.Formats.Sqlite.Schema.PrimaryDeclaration

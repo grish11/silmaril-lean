@@ -1,4 +1,4 @@
-"""Compare structured primary declarations with stock SQLite 3.54.1."""
+"""Check primary declarations against the reopened SQLite 3.54.1 catalog."""
 import os
 from pathlib import Path
 import subprocess
@@ -54,6 +54,22 @@ def check(shell, folder):
          f"CREATE TABLE t({FIELDS}, PRIMARY KEY(z)) STRICT"],
         text=True, capture_output=True)
     assert unknown.returncode != 0 and "no such column: z" in unknown.stderr
+
+    ddl = ("CREATE TABLE Other(a InTeGeR, v text not null, b INT,\n"
+           " pRiMaRy\tKeY(a AsC,b dEsC)) strict, without rowid")
+    sql("other", ddl, True)
+    assert sql("other", "select sql from sqlite_schema") == ddl.splitlines()
+    assert sql("other", "pragma table_xinfo(Other)") == [
+        "0|a|INTEGER|1||1|0", "1|v|TEXT|1||0|0", "2|b|INT|1||2|0"]
+    assert sql("other", "pragma index_xinfo(Other)") == [
+        "0|0|a|0|BINARY|1", "1|2|b|1|BINARY|1", "2|1|v|0|BINARY|0"]
+
+    # Same alias metadata, different conflict policy. It must fail the source check.
+    ddl = f'CREATE TABLE "t"({CLAUSES["single"]} ON CONFLICT REPLACE) STRICT'
+    sql("conflict", ddl, True)
+    assert sql("conflict", "select sql from sqlite_schema") == [ddl]
+    for pragma in ["table_xinfo(t)", "index_list(t)"]:
+        assert sql("conflict", "pragma " + pragma) == sql("single-0", "pragma " + pragma)
 
     # SQLite removes the repeated clustered term. The structural checker stops.
     sql("repeated", f"create table t({FIELDS}, primary key(b DESC,B,a)) strict, without rowid", True)

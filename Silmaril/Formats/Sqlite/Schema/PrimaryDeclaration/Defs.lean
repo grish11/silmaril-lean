@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Formats.Sqlite.Schema.InlinePrimary.Defs
+public import Silmaril.Formats.Sqlite.Schema.PrimaryDeclaration.Source.Defs
 
 /-! Structural elaboration of one primary declaration. Catalog provenance is
 a separate obligation indexed by the exact stored row. -/
@@ -101,12 +101,41 @@ def layout : Layout cols.length :=
 
 end Resolution
 
-/-- No constructor accepts a guessed declaration paired with SQL. The
-existing exact inline checker is currently the sole source of evidence. -/
+/-- Source evidence for one table constraint. Terms and columns are
+untrusted hints until both token and structural checks succeed. -/
+structure TableCheck (fmt : Nat) (row : Integrity.SchemaRow) (cols : Columns)
+    (tree : TreeKind) (terms : Key (Ordered String)) where
+  owner : row.type = "table" ∧ row.tableName = row.name ∧ 1 < row.rootPage
+  trace : Source.Trace
+  captured : trace = Source.capture (Source.atoms row.name cols tree terms) row.sql.toList
+  matched : trace.fits false (Source.atoms row.name cols tree terms) = true
+  resolution : Resolution fmt row.name cols (.onTable tree terms)
+
+inductive TableStop where
+  | owner | source | structural (why : Stop)
+  deriving DecidableEq, Repr
+
+/-- Check the complete stored SQL without framing, normalizing or executing it. -/
+def checkTable (fmt : Nat) (row : Integrity.SchemaRow) (cols : Columns)
+    (tree : TreeKind) (terms : Key (Ordered String)) :
+    Except TableStop (TableCheck fmt row cols tree terms) :=
+  if ho : row.type = "table" ∧ row.tableName = row.name ∧ 1 < row.rootPage then
+    let expected := Source.atoms row.name cols tree terms
+    let trace := Source.capture expected row.sql.toList
+    if ht : trace.fits false expected = true then
+      match resolve fmt row.name cols (.onTable tree terms) with
+      | .ok r => .ok ⟨ho, trace, rfl, ht, r⟩
+      | .error why => .error (.structural why)
+    else .error .source
+  else .error .owner
+
+/-- Evidence is indexed by the original row, including its SQL. -/
 inductive CatalogEvidence (fmt : Nat) (row : Integrity.SchemaRow) (cols : Columns) :
     Clause cols.length → Prop where
   | inlineKey (e : InlinePrimary.Elaboration fmt row cols) :
       CatalogEvidence fmt row cols (.onColumn e.primary)
+  | tableKey {tree terms} (e : TableCheck fmt row cols tree terms) :
+      CatalogEvidence fmt row cols (.onTable tree terms)
 
 def ofInline {row : Integrity.SchemaRow} (e : InlinePrimary.Elaboration fmt row cols) :
     Resolution fmt row.name cols (.onColumn e.primary) where
