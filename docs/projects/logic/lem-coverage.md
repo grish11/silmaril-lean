@@ -354,7 +354,9 @@ For a diagnostic run, `Whole.reportLinked d` continues after declines.
 Filter with `fun row => !row.accepted`. The [report][whole-report]
 contains the filename, zero-based file and job indices, the exact job
 and its declaration or expression span. `report_jobs` preserves the
-job list. `reportLinked_all` equates acceptance of every row with
+job list. `report_nodup` proves that each pair of file and job indices
+occurs at most once, even when several components accept it.
+`reportLinked_all` equates acceptance of every row with
 success of `readLinked?`. Inactive slots and other declarations without
 jobs remain in the file syntax. They do not contribute rows.
 A compiled report measures only the input and reader settings used.
@@ -386,9 +388,14 @@ an explicit foreign assignment and a later success after a decline.
 | [Recursive values](../../../Silmaril/Logic/Lem/Recursion/Source/Written/Curried/Read.lean) | Check eligible curried and simultaneous jobs. The law distinguishes ranked, ordered and interpreted bodies. A partial solution does not license unconditional total equations. |
 | [Positive relations](../../../Silmaril/Logic/Lem/Indreln/Source/Coverage/Thms.lean) | Each rule premise followed by its head arguments in source order, the predicate and generated exports. Mapped callbacks use the separate extended policy. |
 | [Directives and templates](../../../Silmaril/Logic/Lem/Directives/Linker/Whole/Thms.lean) | Check the exact addition, replacement or unchanged frame, publication and operand terms. Interpret only supported tokens. Sorts and format slots retain presentation obligations. A separate format policy needs its own component. |
+| [Pattern families](../../../Silmaril/Logic/Lem/Pattern/Source/Whole/Families/Thms.lean) | Check the registered empty and cons string patterns or empty and singleton set patterns, their preceding bindings and the identity transition. The byte cases are exhaustive. A larger set misses both patterns. The registration supplies no equation for the named eliminator. |
+| [Library directives](../../../Silmaril/Logic/Lem/Directives/Linker/Whole/LibrarySites/Thms.lean) | Check supported machine-word type tokens against the prepared carriers. Module renames, warnings for unavailable operations and termination requests preserve the world. A request supplies no termination proof. |
 | [Field directives](../../../Silmaril/Logic/Lem/Directives/Linker/Field/Whole/Check.lean) | Check the selector and original operand. A quoted backend literal needs an explicit assignment to a preceding symbol at the required type. The directive does not redefine the selector. |
+| [Collection specifications](../../../Silmaril/Logic/Lem/Library/Collections/Installation/Thms.lean) | Check the supplied operation, ordered class profile, exact wrapper and note. For an eligible missing operation the reader checks the unavailable publication and absence of an implementation. |
 | [Number and string specifications](../../../Silmaril/Logic/Lem/Library/Numbers/Installation/Thms.lean) | Check a monomorphic catalogue header and saved wrapper against a unique incoming slot. Its reference value depends on that slot's interpretation. |
 | [Pending class specifications](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/Specification.lean) | Check the original constraints, publication and metadata step. This reserves a scheme without assigning a value. A completed link discharges the reservation. |
+| [Inactive siblings](../../../Silmaril/Logic/Lem/Elaboration/Unavailable/Inactive/Whole.lean) | Type the selected header, check the publication and the unselected sibling, and require a vacant key and an identity extension. In a separated build the unavailable name has no value or numeric family. |
+| [List constructor](../../../Silmaril/Logic/Lem/Library/Lists/Installation/Thms.lean) | Check the original polymorphic `List.(::)` specification and a single fresh definition using exactly the incoming cons slot. |
 | [Boolean definitions](../../../Silmaril/Logic/Lem/Library/Boolean/Installation/Thms.lean) | Check the original ordered truth table or the two lexical calls in xor and the exact saved definition. The export law uses the data basis. The xor source law uses the imported negation and equivalence. |
 | [Scalar wrappers and unique description][whole-spec] | Check the imported scalar operation and saved template, or the selected `Function_extra.THE` specification, allocated `Maybe` layout and absence of a definition. The default description law fixes fresh primitives with `freshReference`. The example opts into the noncomputable mathematical profile. |
 
@@ -419,12 +426,15 @@ let R := B.readerWith p inc fuel hooks
 R.readBuild? b rfl rfl
 ```
 
-The component checks pending class headers, the monomorphic catalogue,
-Boolean definitions, qualified values, pattern projections and templates
-against the issued steps. It can decline a shadowed job. It doesn't
-automatically inherit every Standard installer. To add an installer
-at `r`, use `B.union (Whole.Bundle.ofInstall extra)`. The expression
-reader still checks each proposed operand against the issued Core term.
+The component checks pending and inactive headers, catalogue, list and
+collection specifications, scalar wrappers, classes, instances, qualified
+and Boolean definitions, pattern projections, library directives and
+templates, including plain bindings of ASCII aliases. Class operands use
+the supplied hooks in their preceding worlds. A different publication,
+body or transition can cause a decline even if the larger policy
+reuses the same symbols. To add an installer at `r`, use
+`B.union (Whole.Bundle.ofInstall extra)`. The expression reader
+checks each proposed operand against the issued Core term.
 
 [`B.withAllocations p back`][whole-supplement] adds datatype groups
 outside `Num` and `Machine_word` and size-indexed numeric jobs.
@@ -438,14 +448,41 @@ The [kernel test][whole-supplement-tests] compares the two reports on
 the same link. The backward law leaves the ordered function `arb`
 unconstrained. Checking a recursive operand still requires the
 [recursive installer](../../../Silmaril/Logic/Lem/Recursion/Unfold/Written/Read.lean).
+[Its input reader](../../../Silmaril/Logic/Lem/Recursion/Unfold/Written/Inputs/Read.lean)
+uses `Governed r` for the actual policy and `Development.pinned`
+for primitive batches. It can decline steps for which only the
+syntactic checks succeed.
+
+Collection wrappers must use the slot in the specified component.
+For the HOL4 ordered alternative add
+`B.union (Library.Collections.Installation.ordered p arb orderedInc)`.
+Here `orderedInc` includes the **ordered** policy in the actual one.
+The base component alone cannot identify this copy of the input.
+The [collection tests](../../../Silmaril/Logic/Lem/Library/Collections/Installation/Tests.lean)
+distinguish two operations of identical scheme and check dictionary order.
+
+For unique description use `B.withDescription p desc` with
+[`desc : Standard.Denotation.Whole.PreservesDescription p.rules r`][whole-input].
+This law delegates the selected publication of `Function_extra.THE`
+to Standard. Its reader fixes the fresh primitive with `freshReference`.
+The [test][whole-standard-tests] reads the same two jobs with only
+allocation inversion and then with this extra check.
 
 `PreservesHeaders` also covers all specifications and plain bindings.
-`B.withHeaders p back` uses its allocation consequence.
+`B.withHeaders p back` uses both `back.allocations` and `back.description`.
 [`Bundle.nominal p want`, `Bundle.mapped p level` and
 `Bundle.mappedNominal p level want`][whole-supplement] add direct or
 mapped relations and, where selected, original nominal recursive bodies.
-Give `readerWith` the corresponding component and hooks. A residual
-without the written recursive RHS is insufficient.
+They also establish the [field premise law](../../../Silmaril/Logic/Lem/Directives/Linker/Field/Whole/Supplement.lean)
+for their precise rule order. For a different policy, `Bundle.fieldsWith p own assign`
+needs this law and any backend assignment. Give `readerWith` the
+corresponding component and hooks. A residual without the written
+recursive RHS is insufficient.
+
+The [mixed test][whole-supplement-tests] reads every job of a record,
+class and instance, a qualified tuple argument, a termination request
+and a field directive under Standard and the mapped/nominal rules.
+The HOL-only definition is absent in the Isabelle selection.
 
 For opt-in refutable patterns and do actions use
 [`Pattern.Source.Completion.Scoped.reader`](../../../Silmaril/Logic/Lem/Pattern/Source/Completion/Whole.lean)
@@ -471,6 +508,17 @@ requires its local interpretation laws. `Justified.joint` gives joint
 existence under model expansiveness, a bijective source reduct and
 an admitted initial model. Uniqueness there concerns the input table.
 Finite compiler replays do not establish these hypotheses.
+
+For example, the [list import test](../../../Silmaril/Logic/Lem/Library/Lists/Installation/Tests.lean)
+reads the [original signature and ASCII alias](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/list.lem#L34-L36)
+and a client of `List.cons` on both selections. `Binding.bijective`
+gives unique expansion across this single definition for every incoming
+model. For a scheduled binding and a target model solving the compiled
+history, `target_iff` identifies exactly when the export is Lean's
+`List.cons` at every pointed type. The incoming cons slot must have
+that interpretation in the lexical reduct. The other list slots can
+vary. `designated` discharges the cons condition in a linked runtime
+with active rules.
 
 [The two-file example][whole-ex] checks both Standard selections. One
 nested datatype installs a fresh primitive batch, two ordinary definitions
