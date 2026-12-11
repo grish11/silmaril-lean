@@ -12,6 +12,7 @@ import Silmaril.Proofs.Apps.Sqlar.OneFile
 import Silmaril.Proofs.Apps.Sqlar.FlatFiles
 import Silmaril.Proofs.Apps.Sqlar.OneDir
 import Silmaril.Proofs.Apps.Sqlar.Parents
+import Silmaril.Proofs.Apps.Sqlar.Spelling
 import Silmaril.Proofs.Apps.Sqlar.DirLoop
 import Silmaril.Proofs.Apps.Sqlar.OneLink
 import Silmaril.Proofs.Apps.Sqlar.MixedLink
@@ -480,6 +481,12 @@ end OneDir
 
 namespace Parents
 open OneDir
+
+/-- The legacy slash splitter recovers the exact admitted name from a
+nonempty list of slash-free components. Admission excludes empty and dot components. -/
+theorem admitted_spelling {name : String} (h : relative name) :
+    Spelling name ∧ ∀ c ∈ name.splitOn "/", c ≠ "" ∧ c ≠ "." ∧ c ≠ ".." :=
+  Proofs.Apps.Sqlar.Parents.admitted_spelling h
 
 theorem parent_iff {name : String} (h : Spelling name) (k : String) :
     k ∈ parents (name.splitOn "/") ↔ name.startsWith (k ++ "/") :=
@@ -1093,6 +1100,27 @@ theorem replay {argv : List String} {c : Call} {head body : ByteArray} {frames :
     (reply = some 0 → child = some 0 ∧ free ∧ s = {}) ∧
     r = Extraction.expected old fs p outcome ∧ (r.status = 0 ↔ outcome = .success) :=
   Proofs.Apps.Sqlar.Receipt.replay args dec adm hp op live paths fs reserved s wire child err
+
+/-- Each selected member carries name admission. All filesystem, receipt
+and process observations and premises are the same as in `replay`. -/
+theorem replay_admitted {argv : List String} {c : Call} {head body : ByteArray} {frames : List Frames.Frame}
+    {a : Archive} {p : Plan} (args : Accepted argv c)
+    (dec : Frames.decode? head body = some frames) (adm : frames.mapM Frames.Frame.archived = .ok a)
+    (hp : plan c.q a [] = .ok p) (op : c.q.op = .extract) (live : ¬c.q.dryrun)
+    (fs : Vfs) (reserved : List String) (s : Extraction.Stops)
+    (wire : ByteArray) (child : Option UInt32) (err : Option Nat) :
+    let old := Frames.cache frames
+    let keys := p.write.map Member.name
+    let free := FlatFiles.free fs reserved (OneDir.phases old keys).top
+    let reply := gate frames p wire child
+    let outcome := Extraction.first free s reply err
+    let r := Extraction.run old fs reserved p s reply err
+    (free → Fresh fs p.write) → Extraction.Valid old keys outcome →
+    (reply = some 0 → ¬p.write.isEmpty → Honest (names frames) wire fs reserved s) →
+    (reply = some 0 → child = some 0 ∧ free ∧ s = {}) ∧
+    r = Extraction.expected old fs p outcome ∧ (r.status = 0 ↔ outcome = .success) :=
+  replay args dec adm hp op live (fun m _ => (Parents.admitted_spelling m.valid.1).1)
+    fs reserved s wire child err
 
 end Receipt
 

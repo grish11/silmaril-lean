@@ -384,10 +384,13 @@ successful live extraction, `Parents.planned` identifies the write list
 with the filtered archive and proves the
 [layout](../../../Silmaril/Apps/Sqlar/Parents.lean) from the decoded
 cache. Every selected member must be a directory or regular file.
-The additional `Spelling` premise says that the legacy splitter gives
-a nonempty list of slash-free components which reconstruct the original
-key when joined. Member admission separately checks safe components.
-This spelling premise adds no executable admission check.
+[`Parents.admitted_spelling`](../../../Silmaril/Apps/Sqlar/Thms.lean#L487)
+derives `Spelling` from the existing `relative` check in every member.
+The [proof](../../../Silmaril/Proofs/Apps/Sqlar/Spelling.lean)
+splits the character list into slash-free pieces that rejoin exactly.
+The [legacy splitter inverse](../../../Silmaril/Formats/Hive/PartitionPath/Thms.lean#L48)
+identifies these pieces with `name.splitOn "/"`. The list is always
+nonempty. Admission also rules out empty, `.` and `..` components.
 
 For any such spelling, `parent_iff` proves that the adapter model's joins
 of proper initial segments are exactly the literal slash prefixes tested
@@ -744,7 +747,7 @@ The [pure composition](../../../Silmaril/Apps/Sqlar/Handoff.lean)
 envelope/body pairs. It forgets error messages. The live driver still
 calls the constituent functions, with IO and early refusals between them.
 
-For extraction, [`prepare_iff`](../../../Silmaril/Apps/Sqlar/Thms.lean#L1101-L1135)
+For extraction, [`prepare_iff`](../../../Silmaril/Apps/Sqlar/Thms.lean#L1133-L1163)
 derives the empty source result and the exact decode, admission and
 plan equalities used by `Receipt.replay`. For a live plan, `planned`
 accounts for both complete snapshots. The ordered archive retains
@@ -781,7 +784,7 @@ admission or transport requirements.
 
 ## Extraction from an accepted packet
 
-[`Extraction.replay`](../../../Silmaril/Apps/Sqlar/Thms.lean#L1023)
+[`Extraction.replay`](../../../Silmaril/Apps/Sqlar/Thms.lean#L1038)
 equates the [composed run](../../../Silmaril/Apps/Sqlar/Extraction.lean)
 with `expected` at the outcome computed by `first`. Equality covers
 the whole modeled VFS, exit status and normal stdout bytes. Status
@@ -789,7 +792,7 @@ zero is equivalent to the success outcome under the premises below.
 
 The theorem assumes accepted live extraction arguments, successful
 decoding and admission of the initial frames, an empty source list,
-a successful plan and the existing spelling premise. It derives
+a successful plan and spelling, now implied by member validity. It derives
 the selected rows and exact packet with no SQL edits. For the
 [interpreter](../../../tools/sqlar-lean/adapter.py#L233-L260), the
 start boundary assumes faithful delivery, successful read-transaction
@@ -888,6 +891,12 @@ first stop to derive passing preflight and no stop for a gated zero.
 It then applies `Extraction.replay`. Empty schedules need no record
 or honesty premise. Failure carries no checked progress information.
 
+[`Receipt.replay_admitted`](../../../Silmaril/Apps/Sqlar/Thms.lean#L1106)
+supplies `paths` to `Receipt.replay` from each selected member's
+validity proof. It retains the freshness, first-stop validity and
+honest-reporting premises and the same VFS, status and stdout
+conclusions. Host agreement on name resolution remains a premise.
+
 The proof concerns the pure checker used by the executable and the
 modeled reply. It does not verify Python or the IO wrapper. A fabricated
 matching record could pass. Faithful SQL values, retained cache, packet
@@ -900,9 +909,14 @@ no filesystem scan, path-race, publication or durability guarantee.
 ```sh
 make check CHECK_TARGETS='sqlar-lean +Silmaril.Cli.Spec.Sqlar.Thms +Silmaril.Formats.Sqlite.Sqlar.Thms +Silmaril.Formats.Sqlite.Sqlar.Native.Thms +Silmaril.Apps.Sqlar.Thms'
 bash tests/formats/sqlar/reference.sh --standalone
+lake env lean -DwarningAsError=true tests/formats/sqlar/Spelling.lean
 lake env leanchecker --fresh Silmaril.Apps.Sqlar.Thms
 lake env leanchecker --fresh Silmaril.Cli.Spec.Sqlar.Thms
 ```
+
+The [name proofs](../../../tests/formats/sqlar/Spelling.lean) check
+admission of a 64-component Unicode directory, refusal at 65 and
+refusal of empty or dot components at any position in a joined path.
 
 The [matrix](../../../tests/formats/sqlar/check.py) compares mixed-table
 archives with the [pinned references](../../../tests/formats/sqlar/reference.sh).
