@@ -75,9 +75,41 @@ theorem CatalogEvidence.inline_sql {p : InlinePrimary.Inline cols.length}
     (h : CatalogEvidence fmt row cols (.onColumn p)) : p.sql row.name cols = row.sql := by
   cases h with | inlineKey e => exact (e.source_iff _).mpr rfl
 
-/-- Until a complete source witness is added, table constraints have
-structural elaboration only. -/
-theorem no_table_evidence {kind terms} :
-    ¬ CatalogEvidence fmt row cols (.onTable kind terms) := by intro h; cases h
+namespace TableCheck
+
+variable {tree : TreeKind} {terms : Silmaril.SQLite.Relational.Key (Ordered String)}
+  (e : TableCheck fmt row cols tree terms)
+
+/-- All lexemes and whitespace reconstruct the untouched SQL exactly. -/
+theorem identity : String.ofList e.trace.chars = row.sql := by
+  rw [e.captured, Proofs.Formats.Sqlite.Schema.PrimaryDeclaration.capture_chars, String.ofList_toList]
+
+include e in
+/-- Every slot is accounted for in order. No unconsumed SQL suffix. -/
+theorem covers : Source.Covers false (Source.atoms row.name cols tree terms) row.sql.toList := by
+  have h := Proofs.Formats.Sqlite.Schema.PrimaryDeclaration.covers e.matched
+  rwa [e.captured, Proofs.Formats.Sqlite.Schema.PrimaryDeclaration.capture_chars] at h
+
+theorem resolves : resolve fmt row.name cols (.onTable tree terms) = .ok e.resolution :=
+  e.resolution.selected
+
+theorem selected : checkTable fmt row cols tree terms = .ok e :=
+  Proofs.Formats.Sqlite.Schema.PrimaryDeclaration.table_selected e
+
+end TableCheck
+
+/-- Refusal precludes catalog evidence for the same inputs. -/
+theorem CatalogEvidence.table_iff {tree terms} :
+    CatalogEvidence fmt row cols (.onTable tree terms) ↔
+      ∃ e, checkTable fmt row cols tree terms = .ok e := by
+  constructor
+  · intro h; cases h with | tableKey e => exact ⟨e, e.selected⟩
+  · rintro ⟨e, _⟩; exact .tableKey e
+
+theorem CatalogEvidence.resolves (h : CatalogEvidence fmt row cols c) :
+    ∃ r, resolve fmt row.name cols c = .ok r := by
+  cases h with
+  | inlineKey e => exact ⟨ofInline e, (ofInline e).selected⟩
+  | tableKey e => exact ⟨e.resolution, e.resolves⟩
 
 end Silmaril.Formats.Sqlite.Schema.PrimaryDeclaration
