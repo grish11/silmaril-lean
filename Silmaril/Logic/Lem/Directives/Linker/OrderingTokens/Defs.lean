@@ -16,7 +16,9 @@ open Core Elaboration
 
 def head : TypeCtor := ⟨["Basic_classes"], "ordering", 0, 0⟩
 def key : Key := head.modulePath ++ [head.name]
-abbrev sig : Signature := ⟨[], .named head Fin.elim0 Fin.elim0⟩
+/-- Use the constructor scheme's size anchor and parameter vector so
+an installed replacement specializes under a nominal binder. -/
+abbrev sig : Signature := ⟨[], .named head Datatype.Adapter.anchor Ty.param⟩
 
 def name : Ordering → String
   | .lt => "LT"
@@ -59,12 +61,9 @@ inductive ValueSite (t : Surface.Target) (s : Scope) : Surface.DeclNode → Orde
 
 variable {F : Fragment}
 
-def ref (c : F.Const sig.scheme) : Ref F 0 := ⟨sig.scheme, c, Fin.elim0⟩
+def ref (c : F.Const sig.scheme) : Ref F 0 := ⟨sig.scheme, c, Ty.param⟩
 
-theorem ref_type (c : F.Const sig.scheme) : (ref c).type = sig.result := by
-  unfold ref Ref.type sig Signature.scheme Ty.subst
-  congr 1
-  exact funext fun i => i.elim0
+theorem ref_type (c : F.Const sig.scheme) : (ref c).type = sig.result := rfl
 
 def body (c : F.Const sig.scheme) : Body F sig.scheme := (ref c).term (ref_type c)
 
@@ -125,7 +124,7 @@ def propose (t : Surface.Target) (s : Scope) :
         if free : locked t s.visible p k = false then
           have atKey : Address s.visible .function p k := ok.2.2.1 ▸ addr
           let site := ValueSite.mk (l := l) ok.1 ok.2.1 atKey ok.2.2.2 free
-          let plan := TemplateAt.replacement (xs := []) (e := ⟨l, .backend (token o)⟩) ok.1 atKey rfl free
+          let plan := TemplateAt.replacement (xs := []) (e := ⟨l, .backend (token o)⟩) ok.1 atKey List.nodup_nil free
           return ⟨k, h.symm ▸ .val o l site (.template plan)⟩
         else reject l "duplicate ordering representation"
       else reject l s!"HOL {text} requires the Basic_classes.{name o} constructor"

@@ -11,8 +11,19 @@ import Silmaril.Logic.Lem.ToIsabelle.Examples
 import Silmaril.Logic.Lem.ToIsabelle.Parsed.Thms
 import Silmaril.Logic.Lem.ToIsabelle.ParsedRelation.Thms
 import Silmaril.Logic.Lem.ToIsabelle.Groups
-import Silmaril.Logic.Lem.ToIsabelle.Maybe.Parsed
+import Silmaril.Logic.Lem.ToIsabelle.Maybe.Thms
+import Silmaril.Logic.Lem.ToIsabelle.Basic.Order
+meta import Silmaril.Logic.Lem.ToIsabelle.Basic.Order
+import Silmaril.Logic.Lem.ToIsabelle.Variant.Regular.Linked
+meta import Silmaril.Logic.Lem.ToIsabelle.Variant.Regular.Linked
+import Silmaril.Logic.Lem.ToIsabelle.Variant.Ground.Readback
+import Silmaril.Logic.Lem.ToIsabelle.Variant.Ground.Matches
+import Silmaril.Logic.Lem.ToIsabelle.Variant.Ground.Refusals
+import Silmaril.Logic.Lem.ToIsabelle.Variant.Ground.Instances
+import Silmaril.Logic.Lem.ToIsabelle.Variant.Indexed.Uniform.Equivalence
 import Silmaril.Logic.Lem.ToIsabelle.Maps
+import Silmaril.Logic.Lem.ToIsabelle.Tuple.Example
+meta import Silmaril.Logic.Lem.ToIsabelle.Tuple.Example
 import all Silmaril.Logic.Lem.Shallow.Standard
 meta import Silmaril.Logic.Lem.ToIsabelle.Basic.Congruence
 meta import Silmaril.Logic.Lem.ToIsabelle.Basic.Extensionality
@@ -95,6 +106,41 @@ example (q : (D : Core.TypeModel) → Standard.Predicates D) : resolves q = true
 
 end Basic
 
+namespace Tuple
+open Standard.VerifiedTargets
+
+private def firstOnly {ss} (p : Standard.Linked .isabelle ss) : Bool :=
+  (check? p .fst).isSome && (check? p .snd).isNone
+
+#guard firstOnly Example.corpus
+
+#guard (Emitted.read (table (Example.instances ++ Example.instances)) Example.header .bool Example.fields).isNone
+
+#guard
+  let short := Example.fields.map (fun s => if s == "prod.fst" then "fst" else s)
+  (Emitted.read (table Example.instances) Example.header .bool short).isNone
+
+end Tuple
+
+private def variants (order opt : String) : Option (Bool × Bool) := do
+  let .ok p := Standard.linkSources .isabelle [("basic_classes.lem", "type ordering = " ++ order),
+    ("maybe.lem", "type maybe 'a = " ++ opt)] | none
+  return ((Variant.exports? p Basic.Order.schema).isSome, (Variant.exports? p Library.Structural.Maybe.schema).isSome)
+
+#guard variants "LT | EQ | GT" "Nothing | Just of 'a" == some (true, true)
+#guard variants "LT | GT | EQ" "Nothing | Just of 'a" == some (false, true)
+#guard variants "LT | EQ | GT" "Nothing | Just of bool" == some (true, false)
+
+-- A joint declaration is still visible at its lexical path after a module closes.
+#guard
+  let src := "module Inner = struct type a = A of b and b = B | Next of a end"
+  match Standard.linkSources .isabelle [("nest.lem", src)] with
+  | .error _ => false
+  | .ok d =>
+    d.prepared.groups.families.any fun f =>
+      f.schema.header.modulePath == ["Nest", "Inner"] &&
+      (Variant.Regular.simultaneous? d (fun _ => f.schema)).isSome
+
 open Isabelle.HOL
 
 run_elab do
@@ -143,11 +189,118 @@ run_elab do
     ``Basic.Inline.residual, ``Basic.Inline.denote, ``Basic.Inline.valid_iff, ``Basic.Inline.compare,
     ``Basic.structural?, ``Basic.Inline.named, ``Basic.Inline.of_proof,
     ``Basic.Functions.noSlots, ``Basic.Functions.emitted_native, ``Basic.Functions.native_value,
+    ``Tuple.agrees_eq, ``Tuple.agrees_pair, ``Tuple.agrees_of_body, ``Tuple.check?, ``Tuple.imports?,
+    ``Tuple.Op.Agrees.instance_eq, ``Tuple.Imports.reduct, ``Tuple.Imports.encodes,
+    ``Tuple.pair_iff, ``Tuple.fst_eq, ``Tuple.snd_eq, ``Tuple.curry_eq, ``Tuple.uncurry_eq,
+    ``Tuple.Law.native_holds, ``Tuple.Law.qualified_iff, ``Tuple.compareLaw?, ``Tuple.Match.proved,
+    ``Tuple.Match.iff, ``Tuple.Match.represented_iff, ``Tuple.represent, ``Tuple.value_eq,
+    ``Tuple.Imports.native_value, ``Tuple.claim_iff,
+    ``Tuple.Example.linked, ``Tuple.Example.realized, ``Tuple.Example.emitted, ``Tuple.Example.result,
+    ``Tuple.Example.outcomes, ``Tuple.Example.decoded, ``Tuple.Example.client?, ``Tuple.Example.transferred,
     ``Basic.Example.extTest_compare, ``Basic.Example.counter_invalid,
     ``Isabelle.HOL.Native.Optional.rep_injective, ``Isabelle.HOL.Native.Optional.cases_rep, ``Isabelle.HOL.Native.Optional.cases_map,
     ``Isabelle.HOL.Native.Optional.cases_bind, ``Isabelle.HOL.Native.Optional.selector_some, ``Isabelle.HOL.Native.Optional.theOpt_rep,
     ``Maybe.nothing_eval, ``Maybe.just_eval, ``Maybe.case_eval, ``Maybe.installed_eval, ``Maybe.extra_witness,
     ``Maybe.Parsed.cases_eval, ``Maybe.Parsed.isNothing_eval, ``Maybe.Parsed.isJust_eval,
+    ``Isabelle.HOL.Native.Optional.domainQuote, ``Isabelle.HOL.Native.Optional.domain_iff,
+    ``Isabelle.HOL.Native.Optional.all_eq, ``Isabelle.HOL.Native.Optional.ex_eq,
+    ``every_eq, ``someWhere_eq, ``Basic.comparator_iff,
+    ``Variant.Regular.ofDeclared, ``Variant.Regular.simultaneous?,
+    ``Variant.Regular.relabel_refl, ``Variant.Regular.relabel_trans,
+    ``Variant.Regular.make, ``Variant.Regular.split, ``Variant.Regular.cases_hit, ``Variant.Regular.cases_curried,
+    ``Variant.Regular.elim_iff, ``Variant.Regular.fold, ``Variant.Regular.nativeLeaves,
+    ``Variant.Regular.operation, ``Variant.Regular.requested, ``Variant.Regular.sized,
+    ``Variant.Regular.holds_iff, ``Variant.Regular.judgment_iff, ``Variant.Regular.linked_iff,
+    ``Datatype.Indexed.Coordinates.representable_iff, ``Datatype.Indexed.Coordinates.fold_injective,
+    ``Datatype.Indexed.Coordinates.canonical, ``Datatype.Indexed.Coordinates.cases_hit,
+    ``Datatype.Indexed.Coordinates.cases_curried, ``Datatype.Indexed.Coordinates.model_eq_iff,
+    ``Variant.Indexed.exports?, ``Variant.Indexed.representable_iff, ``Variant.Indexed.operation,
+    ``Variant.Indexed.requested, ``Variant.Indexed.sized, ``Variant.selection_equation,
+    ``Variant.Indexed.holds_iff, ``Variant.Indexed.view_judgment_iff, ``Variant.Indexed.linked_iff,
+    ``Variant.Indexed.Example.linked, ``Variant.Indexed.Example.argument_eq, ``Variant.Indexed.Example.ground,
+    ``Variant.Indexed.Example.equation, ``Variant.Indexed.Example.judgments, ``Variant.Indexed.Example.assertions,
+    ``Datatype.Indexed.Ground.resolve, ``Datatype.Indexed.Ground.specialize, ``Datatype.Indexed.Ground.Fields.name,
+    ``Datatype.Indexed.Ground.Checked.retains, ``Datatype.Indexed.Ground.bijective, ``Datatype.Indexed.Ground.member,
+    ``Datatype.Indexed.Ground.back_make, ``Datatype.Indexed.Ground.split, ``Datatype.Indexed.Ground.test,
+    ``Datatype.Indexed.Ground.select, ``Datatype.Indexed.Ground.model_eq,
+    ``Variant.Ground.exports?, ``Variant.Ground.published, ``Variant.Ground.constructors, ``Variant.Ground.installed,
+    ``Variant.Ground.reduct, ``Variant.Ground.judgment_iff, ``Variant.Ground.linked_iff,
+    ``Variant.Ground.Example.exact_request, ``Variant.Ground.Example.generated, ``Variant.Ground.Example.linked,
+    ``Variant.Ground.Example.exports, ``Variant.Ground.Example.same, ``Variant.Ground.Example.judgments,
+    ``Variant.Ground.Example.open_rejected, ``Variant.Ground.Example.mismatch_rejected,
+    ``Variant.Ground.Example.hit_holds, ``Variant.Ground.Example.equation, ``Variant.Ground.Example.read_returned,
+    ``Datatype.Indexed.Ground.Client.Program.checked, ``Datatype.Indexed.Ground.Client.Program.lam,
+    ``Datatype.Indexed.Ground.Client.Program.app, ``Datatype.Indexed.Ground.Client.Program.pair,
+    ``Datatype.Indexed.Ground.Client.Program.fst, ``Datatype.Indexed.Ground.Client.Program.snd,
+    ``Datatype.Indexed.Ground.Client.Program.cons, ``Datatype.Indexed.Ground.Client.Program.nil,
+    ``Datatype.Indexed.Ground.Client.Program.branch, ``Datatype.Indexed.Ground.Client.Program.all,
+    ``Datatype.Indexed.Ground.Client.Program.equal, ``Datatype.Indexed.Ground.Client.Program.holds_iff,
+    ``Datatype.Indexed.Ground.Client.object_types,
+    ``Datatype.Indexed.Ground.Client.field_eq, ``Datatype.Indexed.Ground.Client.routed_eq,
+    ``Datatype.Indexed.Ground.Client.make, ``Datatype.Indexed.Ground.Client.test,
+    ``Datatype.Indexed.Ground.Client.caseField, ``Datatype.Indexed.Ground.Client.make_eval,
+    ``Datatype.Indexed.Ground.Client.tag_build, ``Datatype.Indexed.Ground.Client.case_eval,
+    ``Standard.Variant.Indexed.Ground.original_key, ``Standard.Variant.Indexed.Ground.publication_key,
+    ``Standard.Variant.Indexed.Ground.original_instance, ``Standard.Variant.Indexed.Ground.specialized_key,
+    ``Standard.Variant.Indexed.Ground.named,
+    ``Variant.Ground.client_iff, ``Variant.Ground.client_equation_iff,
+    ``Variant.Ground.Example.miss_false,
+    ``Variant.Ground.Example.Programs.read_bud, ``Variant.Ground.Example.Programs.read_back,
+    ``Variant.Ground.Example.Programs.hit_true, ``Variant.Ground.Example.Programs.miss_false,
+    ``Variant.Ground.Example.Programs.source_readback, ``Variant.Ground.Example.Programs.target_readback,
+    ``Variant.Ground.Example.Programs.higherOrder, ``Variant.Ground.Example.Programs.claim_readback,
+    ``Variant.Ground.Example.Programs.parsed_iff,
+    ``Datatype.Indexed.Ground.Client.Names.plan_maps, ``Datatype.Indexed.Ground.Client.translate?,
+    ``Datatype.Indexed.Ground.Client.Translation.checked, ``Datatype.Indexed.Ground.Client.Elaborates.program,
+    ``Datatype.Indexed.Ground.Client.Generated.elaborates, ``Datatype.Indexed.Ground.Client.checkSaved?,
+    ``Datatype.Indexed.Ground.Client.checkSaved?_generated, ``Datatype.Indexed.Ground.Client.Certificate.program,
+    ``Datatype.Indexed.Ground.Client.Certificate.symbols, ``Datatype.Indexed.Ground.Client.Certificate.binding,
+    ``Datatype.Indexed.Ground.Client.Binding.pair, ``Datatype.Indexed.Ground.Client.Binding.cons,
+    ``Datatype.Indexed.Ground.Client.Binding.nil, ``Datatype.Indexed.Ground.Client.Binding.cond,
+    ``Datatype.Indexed.Ground.Client.constructor_back, ``Datatype.Indexed.Ground.Client.ctor,
+    ``Standard.Variant.Indexed.Ground.binding, ``Standard.Variant.Indexed.Ground.identifyAdapter?,
+    ``Standard.Variant.Indexed.Ground.adapter_eq, ``Variant.Ground.saved_value, ``Variant.Ground.Example.Saved.linked,
+    ``Variant.Ground.Example.Saved.accepted, ``Variant.Ground.Example.Saved.bud_generated,
+    ``Variant.Ground.Example.Saved.plant_generated, ``Variant.Ground.Example.Saved.garden_distinct,
+    ``Variant.Ground.Example.Saved.garden_false,
+    ``Variant.Ground.Example.Saved.plant_eq, ``Variant.Ground.Example.Saved.wrong_channel,
+    ``Variant.Ground.Example.Saved.wrong_type, ``Variant.Ground.Example.Saved.crossed_rejected,
+    ``Variant.Ground.Example.Saved.reader_rejected, ``Variant.Ground.Example.Saved.unsupported,
+    ``Datatype.Indexed.Ground.Client.checkSavedWith?_generated, ``Datatype.Indexed.Ground.Client.Guard.step?,
+    ``Datatype.Indexed.Ground.Client.Guard.Rules.translate?, ``Datatype.Indexed.Ground.Client.Guard.Selector.payload,
+    ``Datatype.Indexed.Ground.Client.Binding.tag, ``Datatype.Indexed.Ground.Client.Binding.fst,
+    ``Datatype.Indexed.Ground.Client.Binding.snd, ``Datatype.Indexed.Ground.Client.SavedInstance.eval_body,
+    ``Datatype.Indexed.Ground.Client.checkInstance?, ``Datatype.Indexed.Ground.Client.InstanceCertificate.program,
+    ``Datatype.Indexed.Ground.Client.InstanceCertificate.symbols, ``Datatype.Indexed.Ground.Client.InstanceCertificate.binding,
+    ``Standard.Variant.Indexed.Ground.tagBinding, ``Standard.Variant.Indexed.Ground.payloadBinding,
+    ``Variant.Ground.client_value, ``Variant.Ground.claim_run_iff,
+    ``Variant.Ground.Example.Saved.reader_accepted, ``Variant.Ground.Example.Saved.read_generated,
+    ``Variant.Ground.Example.Saved.read_eq, ``Variant.Ground.Example.Saved.claim_generated,
+    ``Variant.Ground.Example.Saved.claim_iff, ``Variant.Ground.Example.Saved.assertions,
+    ``Variant.Ground.Example.Saved.missing_guard, ``Variant.Ground.Example.Saved.probe_typed,
+    ``Variant.Ground.Example.Saved.exact_guard,
+    ``Variant.Ground.Example.Sprout.linked, ``Variant.Ground.Example.Sprout.accepted,
+    ``Variant.Ground.Example.Sprout.rejected, ``Variant.Ground.Example.Sprout.got_generated,
+    ``Variant.Ground.Example.Sprout.got_iff, ``Variant.Ground.Example.Sprout.got_true,
+    ``Variant.Ground.Example.Sprout.got,
+    ``Datatype.Indexed.Coordinates.fold_injective_of, ``Datatype.Indexed.Coordinates.probe_fold,
+    ``Datatype.Indexed.Coordinates.image_preserves, ``Datatype.Indexed.Coordinates.image_read,
+    ``Datatype.Indexed.Coordinates.forall_image, ``Datatype.Indexed.Coordinates.exists_image,
+    ``Datatype.Indexed.Coordinates.unrestricted_iff, ``Variant.Indexed.image_judgment_iff,
+    ``Variant.Indexed.Uniform.Layer.guarded_map, ``Variant.Indexed.Uniform.client_text,
+    ``Variant.Indexed.Uniform.declarations, ``Variant.Indexed.Uniform.linked, ``Variant.Indexed.Uniform.nominal,
+    ``Variant.Indexed.Uniform.Source.at_width, ``Variant.Indexed.Uniform.Source.child_width,
+    ``Variant.Indexed.Uniform.Source.child_type, ``Variant.Indexed.Uniform.Source.returns_fixed,
+    ``Variant.Indexed.Uniform.knotMap, ``Variant.Indexed.Uniform.vineMap, ``Variant.Indexed.Uniform.guard_eq,
+    ``Variant.Indexed.Uniform.match_eq, ``Variant.Indexed.Uniform.tagged_injective,
+    ``Variant.Indexed.Uniform.tagged_image, ``Variant.Indexed.Uniform.tagged_not_onto,
+    ``Variant.Indexed.Uniform.realize, ``Variant.Indexed.Uniform.realize_grow, ``Variant.Indexed.Uniform.realize_fetch,
+    ``Variant.Indexed.Uniform.grow_eq, ``Variant.Indexed.Uniform.fetch_eq, ``Variant.Indexed.Uniform.forall_fetch,
+    ``Variant.Indexed.Uniform.fetch_leaf, ``Variant.Indexed.Uniform.fetch_back, ``Variant.Indexed.Uniform.equations,
+    ``Variant.exports?, ``Variant.Exported.atSymbol, ``Variant.slot_iff,
+    ``Basic.Order.coordinates, ``Basic.Order.installed, ``Basic.Order.encoded, ``Basic.Order.elim_iff, ``Basic.Order.cases_eq,
+    ``Maybe.embed_eq, ``Maybe.constructors_iff, ``Maybe.elim_iff, ``Maybe.match_eq, ``Maybe.encoded_none, ``Maybe.encoded_some,
+    ``Maybe.Parsed.repr_eq, ``Maybe.Parsed.case_option, ``Maybe.Parsed.map_option, ``Maybe.Parsed.bind, ``Maybe.Parsed.equality_iff,
     ``Maps.table_injective, ``Maps.lookup_eval, ``Maps.union_eval]
   for name in checked do
     for ax in ← Lean.collectAxioms name do

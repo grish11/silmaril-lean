@@ -17,13 +17,60 @@ private def privateUse := "let {hol} flag = true assert {hol} p : flag"
 private def early := "val flag : bool let {hol} flag = true assert p : flag let {isabelle} flag = false"
 private def shadow := "module A = struct let flag = true end open A let {hol} flag = false assert p : flag"
 private def conflict := "let {hol} flag = true let {isabelle} flag x = x"
+
+-- A rejected pair of inferred signatures can still share all type carriers.
+open scoped Shallow
+private def splitBatch := lem_files% ["split.lem" => "let {hol} f = true let {isabelle} f x = x"]
+private def splitH := lem_standard% splitBatch .hol
+private def splitI := lem_standard% splitBatch .isabelle
+
+example : (compare splitH splitI false).isOk = false := by decide +kernel
+
+example : (world splitH).types = (world splitI).types :=
+  linked_types_eq (splitBatch.standard_ok _) (splitBatch.standard_ok _) (by lem_rfl)
+
+example : (inspectCoverage splitH splitI).isOk = false := by lem_rfl
+
+private def gaps := lem_files% ["branch.lem" => "val flag : bool
+let {hol;isabelle} flag = true
+let {ocaml} flag = false
+assert ok : flag"]
+private def gapsH := lem_standard% gaps .hol
+private def gapsI := lem_standard% gaps .isabelle
+private def inspected := (Shallow.success (inspectCoverage gapsH gapsI true) (by lem_rfl)).val
+private theorem gap : inspected.val.map (fun p => p.2.span.start.line) = [3] := by lem_rfl
+
+example : ¬(compare gapsH gapsI true).isOk := by
+  intro ok
+  have e := inspected.property.1.trans ((inspection_strict _ _ _).mp ok).2
+  have line := gap
+  rw [e] at line
+  cases line
+
 private def overlap := "val flag : bool let {hol;ocaml} flag = true let {isabelle;ocaml} flag = false"
 private def locked := "val flag : bool
   let inline {hol;ocaml} flag = true let inline {isabelle;ocaml} flag = false"
 private def unseen := "let inline {ocaml} flag = z"
 private def omitted := "let {ocaml} y = z"
+open scoped Shallow in
+private def numBatch := lem_files% ["num.lem" => "val natPow : nat -> nat -> nat
+  let {ocaml} natPow x n = x
+  declare hol target_rep function natPow = infix `**`
+  declare isabelle target_rep function natPow = infix `^`"]
+private def powerText := (fun {text} (_ : Shallow.Parsed [("num.lem", text)]) => text) numBatch
+private def power (rhs : String) : Sources :=
+  [("num.lem", powerText.replace "n = x" ("n = " ++ rhs) ++ "\nlet later x = x")]
+
 private def sharedTuple := "val x : bool * bool * bool let {hol;isabelle} x = (true, true, false)"
 private def tuple := "let {hol} x = (true, true, false) let {isabelle} x = (true, (true, false))"
+open scoped Shallow in
+private def tripleBatch := lem_files% ["sample.lem" => "val flags : list (bool * bool * bool)
+  let {hol} flags = [(true, true, true)]
+  let {isabelle} flags = [(true, false, true)]"]
+private def triples := (fun {text} (_ : Shallow.Parsed [("sample.lem", text)]) => text) tripleBatch
+private def mixed := triples.replace "(true, false, true)" "(true, (false, true))"
+private def nestedPairs :=
+  (mixed.replace "(true, true, true)" "(true, (true, true))").replace "bool * bool * bool" "bool * (bool * bool)"
 private def aliasChoice (target : String) :=
   "val (++) [`append`] : bool -> bool -> bool
    let inline {hol;ocaml} append x y = x
@@ -102,13 +149,23 @@ private def dispatch (lists triple : Bool) : Sources :=
     " val flag : bool let {hol} flag = tag " ++ arg "(true, true, true)" ++
     " let {isabelle} flag = tag " ++ arg "(true, (true, true))" ++ " assert probe : flag")]
 
+-- The hidden instance can come immediately before or after the client.
+-- With the two suppliers reversed Left is the final choice as well.
+private def orders : List (Sources × Bool × Bool) :=
+  match Examples.hiddenSources with
+  | [b, l, c, r] =>
+    let both := (c.1, c.2.replace "import Left" "import Left Right")
+    [([b, l, c, r], true, false), ([b, l, r, c], false, false),
+     ([b, r, l, c], true, true), ([b, l, r, both], false, false)]
+  | _ => []
+
 /-- Run each batch through one simultaneous upstream `-hol -isa` invocation.
 An empty diagnostic means that the reference must accept the input. -/
 public def cases : List (Sources × String) := [
   (Examples.sources, ""), (modules, ""), (sample fresh, ""), (sample privateUse, ""), (sample unused, ""),
   (sample (aliasChoice "isabelle"), ""), (sample viaAlias, ""), (sample spellings, ""),
   (sample (override "true"), ""), (sample (override "false"), ""),
-  (Examples.shared, ""),
+  (Examples.shared, ""), (Examples.keptSources, ""), (Examples.agreeSources, ""),
   (dispatch false true, ""), (dispatch true true, ""),
   (dispatch false false, "unsatisfied type class constraint"),
   (dispatch true false, "unsatisfied type class constraint"),
@@ -121,12 +178,16 @@ public def cases : List (Sources × String) := [
   (sample early, "unbound variable for targets {isabelle}"),
   (sample shadow, "unbound variable for targets {isabelle}"),
   (sample omitted, "unbound variable: z"),
+  (power "x", ""), (power "true", "type mismatch: applying val specification"),
+  (power "later x", "unbound variable: later"), (power "natPow x n", ""),
   (sample locked, "ocaml target representation"),
   (sample unseen, "unbound variable: z"),
   (sample overlap, "already defined for targets: ocaml"),
   (sample (aliasChoice "isabelle;ocaml"), "already defined for targets: ocaml"),
   (sample conflict, "type mismatch: applying val specification"),
+  (sample triples, ""), (sample nestedPairs, ""), (sample mixed, "type mismatch: applying val specification"),
   (sample sharedTuple, ""), (sample tuple, "type mismatch: applying val specification")] ++
+  (orders.map fun (ss, _, _) => (ss, "")) ++
   rewrites.map fun input => (sample input, "ocaml target representation")
 
 private def values (ss : Sources) : Option (List Bool × List Bool) :=
@@ -137,6 +198,8 @@ private def rejects (src reason : String) (manual := false) : Bool :=
   match linkSources (sample src) manual with
   | .error d => d.span.start.file == "sample.lem" && d.message.contains reason
   | .ok _ => false
+
+#guard values Examples.agreeSources == some ([true, true], [true, false])
 
 -- All of these would pass a pair of separate checks.
 #guard (rewrites ++ [beforeLet "hol;ocaml", conflict, overlap, locked, unseen, omitted, tuple,
@@ -232,6 +295,41 @@ private def sameDictionary : Bool := Id.run do
     | _ => false
   | _ => false
 
+private def checkOrder (ss : Sources) (early late : Bool) : Bool := Id.run do
+  let .ok d := linkSources ss true | return false
+  let k := ["Client", "answer"]
+  let .ok h := replay d.hol k | return false
+  let .ok i := replay d.isa k | return false
+  let checked := match d.checkFinal k with
+    | .ok _ => early == late
+    | .error e => early != late && e.span.start.file == "client.lem" &&
+        e.message.contains "HOL4" && e.message.contains "final instance table"
+  let names := ss.map Prod.fst
+  return d.hol.development.order.map (·.filename) == names &&
+    d.isa.development.order.map (·.filename) == names &&
+    checked && observations d.hol == [(["Client", "test"], early)] &&
+    observations d.isa == observations d.hol && h.boolean? == some late && i.boolean? == some late &&
+    h.check.isOk == (early == late) && i.check.isOk == (early == late)
+
+#guard orders.length == 4 && orders.all fun (ss, a, b) => checkOrder ss a b
+
+-- Lexical lookup of a secondary name, different bodies and different
+-- results. Both definitions still agree with their own final translations.
+#guard match linkSources positive true with
+  | .ok d => (d.checkFinal ["Positive", "pick"]).isOk && !(d.checkFinal ["Positive", "absent"]).isOk
+  | .error _ => false
+
+-- Equal concrete answers are insufficient when the factory symbols differ.
+#guard match linkSources (Examples.hiddenSources.map fun (f, text) => (f, text.replace "= false end" "= true end")) true with
+  | .ok d => (replay d.hol ["Client", "answer"]).toOption.bind Replay.boolean? == some true &&
+      !(d.checkFinal ["Client", "answer"]).isOk
+  | .error _ => false
+
+-- An ordinary definition without a class installation is outside the replay.
+#guard match linkSources Examples.sources true with
+  | .ok d => !(d.checkFinal ["Branch", "flag"]).isOk
+  | .error _ => false
+
 private def qualifiedFamily := sample "
   class (Test 'a) val test : 'a -> bool end
   instance (Test bool) let test b = b end
@@ -298,6 +396,91 @@ private def mismatch (src reason : String) : Bool := Id.run do
 -- Erased ambiguity is recursive in the profile, including inside a list.
 #guard rejects "let {hol} x = [(true, true, true)]
   let {isabelle} x = [(true, (true, true))]" "tuple arity"
+
+private def shape (text : String) : Option Elaboration.Shape.Binding :=
+  match linkSources (sample text) true with
+  | .error _ => none
+  | .ok d => (groupedPair? d.hol d.isa ["Sample", "flags"]).map Subtype.val
+
+-- Distinguish source types even when the installed Core schemes are identical.
+#guard match shape triples, shape nestedPairs with
+  | some x, some y =>
+    decide (x.scheme = y.scheme) && decide (x ≠ y) &&
+    decide (x.key.val = .list (TupleShape.tuple [.bool, .bool, .bool])) &&
+    decide (y.key.val = .list (.prod .bool (.prod .bool .bool)))
+  | _, _ => false
+#guard rejects mixed "Isabelle/HOL: tuple arity mismatch" true
+
+-- Neither prover selects the OCaml body. Without the extra recheck
+-- both wrong types and forward references would go unnoticed.
+#guard [("true", "type mismatch"), ("later x", "unbound value \"later\""),
+    ("natPow x n", "unbound value \"natPow\"")].all fun (rhs, diagnostic) =>
+  let batch := power rhs
+  (Standard.linkSources .hol batch).isOk && (Standard.linkSources .isabelle batch).isOk &&
+    match linkSources batch true with
+    | .ok _ => false
+    | .error e => e.message.contains diagnostic && e.span.start.line == 2
+
+-- Even an unrelated declaration separates the body from the val.
+-- The diagnostic points at the inactive occurrence.
+#guard
+  let batch := [("num.lem", powerText.replace "let {ocaml}" "let separate = true\n  let {ocaml}")]
+  (Standard.linkSources .hol batch).isOk && (Standard.linkSources .isabelle batch).isOk &&
+    match linkSources batch true with
+    | .ok _ => false
+    | .error e => e.message.contains "immediately preceding live val" && e.span.start.line == 3
+
+-- The two selected powers remain unchanged even when the well-typed
+-- excluded alternative deliberately computes something different.
+namespace Other
+open scoped Shallow
+set_option maxRecDepth 32768
+
+private def ss := [("num.lem", powerText)]
+private def h : Standard.Linked .hol ss := lem_standard% numBatch .hol
+private def i : Standard.Linked .isabelle ss := lem_standard% numBatch .isabelle
+private def d : Linked ss true :=
+  ⟨h, i, (Shallow.success (compare h i true) (by lem_rfl)).val.down⟩
+
+private abbrev powSig : Core.Scheme := ⟨0, .arr .nat (.arr .nat .nat)⟩
+
+private def answers {t ss k l rhs} {b : Standard.Linked t ss} (a : OtherBody b k l rhs) :
+    Option (Nat × Nat) := do
+  let installed ← Shallow.value? b.development k powSig
+  if eq : a.sig.scheme = powSig then
+    let term : Elaboration.Body a.site.before.frag powSig := eq ▸ a.checked.term
+    let eval : Nat → Nat → Nat := @Core.Term.value _ a.site.before.types _ _ a.site.before.runtime term Fin.elim0
+    let run : Nat → Nat → Nat := installed.apply Fin.elim0
+    return (eval 2 3, run 2 3)
+  else none
+
+private def pairs : List ((Nat × Nat) × (Nat × Nat)) := d.inactive.filterMap fun (path, decl) => do
+  let .value (.plain _ b) := decl.val | none
+  let (x, rhs) ← Elaboration.bindingRhs b
+  let some p := otherPair? d.hol d.isa (path ++ [x.val]) decl.span rhs | none
+  guard ((p.val.1.power? (.inl rfl)).isSome && (p.val.2.power? (.inr rfl)).isSome)
+  return (← answers p.val.1, ← answers p.val.2)
+
+example : linkSources ss true = .ok d ∧ pairs = [((2, 8), (2, 8))] :=
+  ⟨(linkSources_iff d).mpr ⟨numBatch.standard_ok _, numBatch.standard_ok _⟩, by lem_rfl⟩
+
+end Other
+
+namespace Triples
+open scoped Shallow
+set_option maxRecDepth 8192
+
+private def h : Standard.Linked .hol (sample triples) := lem_standard% tripleBatch .hol
+private def i : Standard.Linked .isabelle (sample triples) := lem_standard% tripleBatch .isabelle
+private def d : Linked (sample triples) true :=
+  ⟨h, i, (Shallow.success (compare h i true) (by decide +kernel)).val.down⟩
+private def pair := (groupedPair? d.hol d.isa ["Sample", "flags"]).get (by decide +kernel)
+
+example : linkSources (sample triples) true = .ok d ∧
+    pair.val.key.val = .list (TupleShape.tuple [.bool, .bool, .bool]) :=
+  ⟨(linkSources_iff d).mpr ⟨tripleBatch.standard_ok _, tripleBatch.standard_ok _⟩, by decide +kernel⟩
+
+end Triples
 
 -- Check a quantified client without executing any universal predicate.
 namespace Logical
