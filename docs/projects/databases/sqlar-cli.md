@@ -12,7 +12,7 @@ and mixed trees with [ordered directory creation](#ordered-directory-creation),
 [non-link member visits](#non-link-member-visits) and
 [symbolic links](#ordered-symbolic-links)
 under a host contract. [Extraction replay](#extraction-from-an-accepted-packet)
-composes those phases into one conditional result. Database publication
+composes those phases with a [checked completion record](#extraction-completion-record). Database publication
 and the host interpreter remain outside the proof. There is no native writer.
 
 ## Checked boundary
@@ -43,6 +43,7 @@ and [archive laws](../../../Silmaril/Formats/Sqlite/Sqlar/Thms.lean).
 | Directory creation in the same mixed plan | `MkdirLoop.layout` and `parents_before` identify the ordered footprint. `interrupted` and `stopped` give the first stop and bypass all later phases. `handoff` gives the existing pre-file state. |
 | Mixed visits after mkdir | `MemberLoop.planned` keeps selected directories in the ordered visit list. `interrupted` and `stopped` give the first failure and bypass links and finalization. `handoff` yields `LinkLoop.prior`. |
 | Complete mixed replay | `Extraction.replay` gives the selection, write packet and exact modeled filesystem, status and stdout for the first reached stop or success. |
+| Extraction completion record | `Receipt.check_iff` and `extent_bound` characterize the bytes and maximum read. `gate_iff` characterizes authorization. `replay` derives the clean-reply premise of `Extraction.replay` under truthful per-key reporting. |
 
 Argument acceptance is relative to the repository grammar and normalization.
 Full equivalence to SQLite argument spellings and glob behavior is open.
@@ -280,18 +281,17 @@ preflight or before the first create leaves all targets unchanged.
 
 `FlatFiles.completion` uses the same `completedOutput?` and `stdout`
 as the [driver](../../../tools/sqlar-lean/SqlarLean.lean). A reply of
-`some code` represents clean pipe EOF followed by a successful wait.
-`none` includes trailing data and read or wait errors. The interpreter
-must report an install failure by a nonzero exit or missing reply.
-Clean exit zero is trusted to mean that preflight and every iteration
-completed. The driver has no filesystem readback or per-file reply.
+`some code` represents a matching [completion record](#extraction-completion-record)
+for nonempty writes, clean pipe EOF and a successful wait. `none`
+includes rejected records, trailing data and read or wait errors.
+Truthful records and host operations remain premises.
 
 | Event | Filesystem | CLI status | Normal stdout |
 |---|---|---|---|
 | Install failure | As far as the failed iteration | 1 | Empty |
 | Missing completion or nonzero child exit after all installs | Every file remains installed | 1 | Empty |
-| Clean child exit, caught stdout write or flush error | Every file remains installed | 1 | Any byte prefix, possibly ending inside a UTF-8 character |
-| Clean child exit and successful stdout flush | Every file remains installed | 0 | All planned bytes |
+| Accepted completion, caught stdout write or flush error | Every file remains installed | 1 | Any byte prefix, possibly ending inside a UTF-8 character |
+| Accepted completion and successful stdout flush | Every file remains installed | 0 | All planned bytes |
 
 `finished` preserves the installed nodes for **any** eventual reply
 and output outcome, including for a singleton. `success` proves that
@@ -386,7 +386,7 @@ cache. Every selected member must be a directory or regular file.
 The additional `Spelling` premise says that the legacy splitter gives
 a nonempty list of slash-free components which reconstruct the original
 key when joined. Member admission separately checks safe components.
-The interpreter and executable admission are unchanged.
+This spelling premise adds no executable admission check.
 
 For any such spelling, `parent_iff` proves that the adapter model's joins
 of proper initial segments are exactly the literal slash prefixes tested
@@ -433,8 +433,8 @@ It uses the reverse name list in `OneDir.phases`. The
 [adapter](../../../tools/sqlar-lean/adapter.py) reopens each directory,
 calls `fchmod`, sets its timestamp, checks it with `fstat` and closes
 the descriptor. An exception stops the loop. The host supplies the
-failing name and progress as a model observation. The CLI has no
-per-directory acknowledgement.
+failing name and progress as a model observation. The CLI receives no
+record of partial progress.
 
 `DirLoop.stop_at` reduces replay on `before ++ key :: after` to the
 completed fold over `before` and one metadata step at `key`.
@@ -579,7 +579,7 @@ multiple links, hostile races, publication and durability.
 
 The [mkdir model](../../../Silmaril/Apps/Sqlar/MkdirLoop.lean) uses
 the same layout as `LinkLoop.planned`. The
-[adapter](../../../tools/sqlar-lean/adapter.py#L138-L164) collects
+[adapter](../../../tools/sqlar-lean/adapter.py#L138-L181) collects
 all proper parents of the selected keys and the selected directories
 themselves. It checks every top-level name before the first mkdir.
 `MkdirLoop.blocked` gives the initial state on blocked preflight.
@@ -626,7 +626,7 @@ not cover failures in the subsequent mixed member loop.
 ## Non-link member visits
 
 After all mkdir iterations return, the
-[adapter](../../../tools/sqlar-lean/adapter.py#L161-L178) visits the
+[adapter](../../../tools/sqlar-lean/adapter.py#L178-L197) visits the
 write packet in stable order by whether the cached data is text.
 `MemberLoop.planned` starts with the accepted arguments, archive
 frames and live plan. It derives a duplicate-free initial segment
@@ -676,8 +676,8 @@ On return, `handoff` composes with `MkdirLoop.run` and gives
 exactly `LinkLoop.prior`. Only a **completed** fold can omit the
 directory visits without losing possible stops. The same
 [filesystem premises](#filesystem-premises) apply. The host supplies
-the first stopping key and progress. There is no new per-key reply,
-admission check or interpreter trace.
+the first stopping key and progress. The completion record
+contains no failure details.
 
 ## Ordered symbolic links
 
@@ -685,8 +685,7 @@ The [link loop](../../../Silmaril/Apps/Sqlar/LinkLoop.lean) starts after
 successful preflight, mkdir and all non-link iterations, including
 opening and closing the parent of each selected directory row.
 It reuses the private, stable host, path spelling, cache, freshness
-and non-following metadata premises above. Neither the interpreter
-nor its wire protocol changes.
+and non-following metadata premises above. There is no separate link protocol.
 
 `LinkLoop.planned` starts with accepted live extraction arguments,
 the initial archive frames, admission and the plan with no sources.
@@ -714,7 +713,7 @@ at 0700 with unspecified mtime.
 | Parent descriptor close failed after readback | Exact target text and confirmed archived mtime |
 
 The stop must name a key in the loop. It is a host observation, with
-no per-key acknowledgement. A stop with progress `.installed` still
+no record of the failed visit. A stop with progress `.installed` still
 skips **all** directory finalization, even at the last link. Link
 permissions remain unspecified.
 
@@ -746,7 +745,7 @@ The theorem assumes accepted live extraction arguments, successful
 decoding and admission of the initial frames, an empty source list,
 a successful plan and the existing spelling premise. It derives
 the selected rows and exact packet with no SQL edits. For the
-[interpreter](../../../tools/sqlar-lean/adapter.py#L210-L237), the
+[interpreter](../../../tools/sqlar-lean/adapter.py#L233-L260), the
 start boundary assumes faithful delivery, successful read-transaction
 completion and entry to top-level preflight. An empty write packet
 skips installation and has empty phase lists. Usage, decode and
@@ -779,17 +778,76 @@ A close error can leave a full node while preventing the next phase.
 Implicit directories are never finalized. Unspecified fields remain
 unobserved as in the individual phase contracts.
 
-The [driver](../../../tools/sqlar-lean/SqlarLean.lean#L37-L68) emits
-normal stdout only after clean pipe EOF and a zero child exit.
-**The theorem assumes** that such a reply implies passing preflight
-and no installation stop. The converse is unnecessary. A lost reply,
-trailing byte, or error closing the root after the last effect can
-leave a complete installation. A missing reply alone cannot establish
-that installation finished. The first phase is identified from the
-host observations, never from status or the visible tree alone.
-There is no filesystem readback or per-key acknowledgement. The
-private-host premises still apply. No path-race, publication or
-durability result follows.
+`Extraction.replay` requires that a clean zero reply implies passing
+preflight and no installation stop. The following refinement derives
+this implication from checked bytes and a host contract for each
+reported key. The converse is unnecessary. A lost reply, trailing
+byte or error closing the root can leave a complete installation.
+The first stopping phase still comes from host observations.
+
+## Extraction completion record
+
+The [driver](../../../tools/sqlar-lean/SqlarLean.lean#L41-L77) retains
+the initial frames. For nonempty `p.write`, even in quiet mode, it reads
+exactly the [schedule's extent](../../../Silmaril/Apps/Sqlar/Receipt.lean)
+from the helper's stdout, checks the record, requires EOF, then waits
+for exit zero before emitting the existing planned bytes. Missing,
+invalid or trailing data and nonzero exit give status 1, a diagnostic
+and empty normal stdout. A subsequent stdout error can expose a prefix.
+Empty selections, previews, listing, edits and snapshot admission keep
+their existing protocols. The embedded helper and driver build together.
+
+The [helper](../../../tools/sqlar-lean/adapter.py#L138-L201) buffers the
+passing preflight keys, then appends each visit **after** the iteration
+and its descriptor closes return. Only after successful destination-root
+close does it append the terminator and write the record. A close error
+can leave a complete node without a returned visit.
+
+| Field | Exact encoding |
+|---|---|
+| Header | Four ASCII bytes `SXI1` |
+| Visits | One four-byte entry for each expected visit, without a peer-supplied count or size |
+| Entry | Phase byte, unsigned big-endian 16-bit zero-based initial snapshot row index, one depth byte |
+| Terminator | One zero byte |
+
+Depth zero means the whole indexed name. Only tags 1 and 2 permit a
+positive depth, strictly less than the component count. It denotes
+that many initial slash-separated components. Several rows can
+reference the same shared parent. Equality is on the decoded key.
+Unknown tags, invalid indices and invalid depths fail.
+
+| Tag | Required keys |
+|---|---|
+| 1 | All passing top names, sorted for transmission. The checks themselves run in set order. |
+| 2 | Distinct implicit and explicit mkdir keys, ascending |
+| 3 | All selected non-link members in packet order, including directory-only visits |
+| 4 | Selected links in packet order |
+| 5 | Selected directories in reverse lexical order |
+
+`Receipt.check_iff` proves that the exact extent, header, terminator
+and phase/key at **every** position characterize acceptance.
+`extent_bound` proves a bound of `5 + 268 × selected rows` bytes.
+Each selected row contributes at most 64 directories, one top name,
+one member or link and one finalization. For 1,024 rows this bounds
+the record by 274,437 bytes, plus a one-byte EOF probe. The bound
+covers the wire read. Schedule construction can materialize many
+prefixes and list deduplication can take quadratic time.
+
+`Receipt.gate_iff` requires a matching record for a nonempty plan
+and clean zero completion. It needs no honesty premise. For the
+filesystem inference, `Receipt.Honest` requires that every decoded
+preflight key actually passed and that no reported phase/key is a
+stopping visit. `Receipt.replay` uses coverage and validity of the
+first stop to derive passing preflight and no stop for a gated zero.
+It then applies `Extraction.replay`. Empty schedules need no record
+or honesty premise. Failure carries no checked progress information.
+
+The proof concerns the pure checker used by the executable and the
+modeled reply. It does not verify Python or the IO wrapper. A fabricated
+matching record could pass. Faithful SQL values, retained cache, packet
+delivery, recording after actual returns and root close, and filesystem
+operations under the private-host premises remain trusted. This adds
+no filesystem scan, path-race, publication or durability guarantee.
 
 ## Evidence and remaining work
 
@@ -893,6 +951,17 @@ The suite also injects a directory parent-open error, exclusive
 create, descriptor wrapping and chmod refusals, and exceptions
 after successful file or parent close. The last parent-close case
 leaves all files complete. Every stop skips links and finalization.
+
+The completion tests use identical six-row shell archives with and
+without indexed `notes` and a `WITHOUT ROWID` table with a 12,000-byte
+BLOB. Injecting exit zero before link creation must leave four exact
+files, the directory at 0700, no link, status 1 and empty stdout.
+Exiting during the last close or corrupting the returned bytes leaves
+the complete tree. The tests pin the ordinary record, vary framing,
+references and order, and inject a nonzero exit after a valid record.
+They compare the logical schema and rows across each invocation.
+SQLite's integrity check can read unrelated pages. These checks make
+no whole-file byte equality claim.
 
 The remaining gap between the composed result and live execution is
 the fidelity of the host observations and operations. SQL, Python,

@@ -1,33 +1,32 @@
 module
 
 import Lean.Data.Json
-import Silmaril.Apps.Sqlar.Frames
+import Silmaril.Apps.Sqlar.Receipt
 import Silmaril.Formats.Sqlite.Sqlar.Native.Image
 
 open Silmaril.Formats.Sqlite.Sqlar
 open Silmaril.Apps.Sqlar
 open Lean (Json toJson)
 
-private def readBytes (pipe : IO.FS.Handle) (size : Nat) : IO ByteArray := do
+private def readBytes (pipe : IO.FS.Handle) (size : Nat) (kind := "payload") : IO ByteArray := do
   let mut buf := ByteArray.empty
   while buf.size < size do
     let chunk ← pipe.read (size - buf.size).toUSize
-    if chunk.isEmpty then throw (IO.userError "truncated payload")
+    if chunk.isEmpty then throw (IO.userError s!"truncated {kind}")
     buf := buf ++ chunk
   return buf
 
-private def snapshot (pipe : IO.FS.Handle) (sources : Option Input := none) : IO Archive := do
+private def snapshot (pipe : IO.FS.Handle) : IO (ByteArray × ByteArray) := do
   let head ← readBytes pipe 8
   let some (_, size) := Frames.envelope? head
     | throw (IO.userError "invalid snapshot envelope")
-  let body ← readBytes pipe size
-  if let some input := sources then
-    let some disk := Frames.sources? input head body
-      | throw (IO.userError "invalid source snapshot")
-    return disk
+  return (head, ← readBytes pipe size)
+
+private def archiveSnapshot (pipe : IO.FS.Handle) : IO (List Frames.Frame × Archive) := do
+  let (head, body) ← snapshot pipe
   let some rows := Frames.decode? head body
     | throw (IO.userError "invalid archive snapshot")
-  IO.ofExcept (rows.mapM Frames.Frame.archived)
+  return (rows, ← IO.ofExcept (rows.mapM Frames.Frame.archived))
 
 private def send (pipe : IO.FS.Handle) (j : Json) : IO Unit := do
   pipe.putStrLn j.compress
@@ -46,18 +45,25 @@ private def execute (q : Request) (input : Input) : IO UInt32 := do
     stdin := .piped, stdout := .piped }
   let p ← try
     send child.stdin (toJson input)
-    let a ← snapshot child.stdout
-    let disk ← snapshot child.stdout (some input)
+    let (frames, a) ← archiveSnapshot child.stdout
+    let (head, body) ← snapshot child.stdout
+    let some disk := Frames.sources? input head body
+      | throw (IO.userError "invalid source snapshot")
     let p ← IO.ofExcept (plan q a disk)
     send child.stdin (effects p)
     if input.confirm then
-      let seen ← snapshot child.stdout
+      let (_, seen) ← archiveSnapshot child.stdout
       let reply := answer a p seen
       child.stdin.putStrLn reply
       child.stdin.flush
       if reply != "commit" then
         discard child.wait
         throw (IO.userError "edit readback mismatch")
+    unless p.write.isEmpty do
+      let visits := Receipt.schedule (Frames.cache frames) (p.write.map Member.name)
+      let record ← readBytes child.stdout (Receipt.extent visits) "extraction completion record"
+      unless Receipt.check (Receipt.names frames) visits record do
+        throw (IO.userError "invalid extraction completion record")
     unless (← child.stdout.read 1).isEmpty do
       throw (IO.userError "unexpected trailing interpreter output")
     pure p

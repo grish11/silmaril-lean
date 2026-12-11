@@ -817,6 +817,116 @@ sys.addaudithook(observe)
 """)
 
 
+def completion_record():
+    """The same SQLAR projection with and without unrelated tables.
+    All faults are injected into the embedded helper on its ordinary pipes.
+    """
+    global COUNT
+    # Snapshot: folder, binary, empty, link, zip, Ω 🐾. Link visits
+    # follow all non-links. Directory-only member visits count too.
+    tokens = [(1, 0), (2, 0), (3, 0), (3, 1), (3, 2), (3, 4), (3, 5), (4, 3), (5, 0)]
+    record = b"SXI1" + b"".join(bytes([tag, 0, i, 0]) for tag, i in tokens) + b"\0"
+    edits = {
+        "ok": record, "missing": b"", "quiet-missing": b"", "version": b"SXI2" + record[4:],
+        "tag": record[:4] + b"\xff" + record[5:],
+        "index": record[:5] + b"\xff\xff" + record[7:],
+        "depth": record[:7] + b"\x01" + record[8:],
+        "member-prefix": record[:12] + bytes([3, 0, 1, 1]) + record[16:],
+        "reordered": record[:16] + record[20:24] + record[16:20] + record[24:],
+        "duplicate": record[:20] + record[16:20] + record[24:],
+        "truncated": record[:-3], "terminal": record[:-1] + b"x",
+        "extra": record + record, "nonzero": record,
+    }
+    for db in ("../pure.db", "../mixed.db"):
+        def logical():
+            schema = sql(db, "SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY name")
+            return rows(db), schema, other(db) if db == "../mixed.db" else None
+
+        initial = logical()
+        names = [r[0] for r in initial[0]]
+        verbose = "".join(k + "\n" for k in names).encode()
+        for case in ["early-zero", "refusal", "root-close", *edits]:
+            root = Path(Path(db).stem + "-" + case)
+            root.mkdir(mode=0o700)
+            root.chmod(0o700)
+            if case in ("early-zero", "refusal"):
+                failure = "sys.exit(0)" if case == "early-zero" else "raise PermissionError('injected')"
+                env = adapter_hook(f"""import sys
+def hook(event, args):
+    if event == 'os.symlink' and args[1] == 'link':
+        {failure}
+sys.addaudithook(hook)
+""")
+            elif case == "root-close":
+                # Exit zero just after the real close of the installation
+                # root. Even a complete visible tree cannot authorize stdout.
+                env = adapter_hook(f"""import os, sys
+close = os.close
+def stop(fd):
+    root = os.path.samestat(os.fstat(fd), os.stat({str(root)!r}))
+    close(fd)
+    if root and os.path.isdir({str(root / "folder")!r}) and os.stat({str(root / "folder")!r}).st_mode == 0o40750:
+        sys.exit(0)
+os.close = stop
+""")
+            else:
+                # Pin actual bytes before replacing only the final record.
+                # The marker also prevents a missing helper write from
+                # accidentally passing a negative test.
+                env = adapter_hook(f"""import sys
+write = sys.stdout.buffer.write
+def send(data):
+    if data == {record!r}:
+        open('sent', 'xb').close()
+        write({edits[case]!r})
+        if {case == 'nonzero'}:
+            sys.stdout.buffer.flush()
+            sys.exit(7)
+        return len(data)
+    return write(data)
+sys.stdout.buffer.write = send
+""")
+            flags = "-xf" if case == "quiet-missing" else "-xvf"
+            p = subprocess.run([LEAN, "ar", flags, db, "-C", root, "folder"],
+                               capture_output=True, env=env, timeout=30)
+            COUNT += 1
+            if case in edits:
+                Path("sent").unlink()
+            if case == "ok":
+                assert p.returncode == 0 and p.stdout == verbose and not p.stderr
+            else:
+                reason = (b"effect interpreter failed" if case == "nonzero" else
+                          b"unexpected trailing" if case == "extra" else b"extraction completion record")
+                assert p.returncode == 1 and not p.stdout and reason in p.stderr, (case, p)
+            full = case not in ("early-zero", "refusal")
+            assert sorted(str(f.relative_to(root)) for f in root.rglob("*")) == [
+                k for k in names if full or k != "folder/link"]
+            for name, data in [("binary", BINARY), ("empty", b""), ("zip", BIG), ("Ω 🐾", b"utf8")]:
+                f = root / "folder" / name
+                assert f.lstat().st_mode == 0o100640 and f.lstat().st_mtime_ns == MTIME * 10**9
+                assert f.read_bytes() == data
+            assert (root / "folder").lstat().st_mode == (0o40750 if full else 0o40700)
+            if full:
+                assert os.readlink(root / "folder/link") == "binary"
+                for key in ("folder/link", "folder"):
+                    assert (root / key).lstat().st_mtime_ns == MTIME * 10**9
+            assert logical() == initial
+
+    sql("bounds.db", SCHEMA)
+    Path("bounds").mkdir()
+    assert cli("ar", "-xvf", "bounds.db", "-C", "bounds") == ""
+    # Full 64-component names, indices above 255, >1024 implicit
+    # mkdir visits. Quiet extraction still needs the complete receipt.
+    keys = [f"t{i}/" + "p/" * 62 + "f" for i in range(17)]
+    with contextlib.closing(sqlite3.connect("bounds.db")) as conn, conn:
+        conn.executemany("INSERT INTO sqlar VALUES(?,33152,1,0,X'')",
+                         [(f"skip{i}",) for i in range(256)] + [(k,) for k in keys])
+    assert cli("-xC", "bounds", "bounds.db", "no-match") == ""
+    assert not os.listdir("bounds")
+    assert cli("-xC", "bounds", "bounds.db", "t*") == ""
+    assert len(os.listdir("bounds")) == 17 and all(Path("bounds", k).is_file() for k in keys)
+
+
 def finalization_prefix():
     global COUNT
     db = "tree.db"
@@ -980,6 +1090,7 @@ def mkdir_prefix(db, selectors):
     for case, count in [("occupied", 0), ("mkdir", 2), ("parent-close", 3), ("last-close", 4)]:
         root = Path(case)
         root.mkdir(mode=0o700)
+        root.chmod(0o700)
         if case == "occupied":
             (root / "d").write_bytes(BINARY)
             env, reason = None, b"destination already exists"
@@ -1041,6 +1152,7 @@ os.close = wrap
     for case in [*refuse, "file-close", "end-close", "write", "readback"]:
         root = Path(case)
         root.mkdir(mode=0o700)
+        root.chmod(0o700)
         env = refusal_hook(refuse[case], "injected " + case) if case in refuse else None
         if case in ("file-close", "end-close"):
             env = adapter_hook(file_close if case == "file-close" else parent_close)
@@ -1292,6 +1404,9 @@ with tempfile.TemporaryDirectory() as tmp:
     os.chdir(tmp)
     os.umask(0o022)
     fixture()
+    Path("receipt").mkdir()
+    with contextlib.chdir("receipt"):
+        completion_record()
     native_matrix()
     replay_matrix()
     put_matrix()
