@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Logic.Lem.Recursion.Ranked.Check
 public import Silmaril.Logic.Lem.Recursion.Ranked.Source
+public import Silmaril.Logic.Lem.Recursion.Source.Symbols
 
 /-! # Check the original expressions before ranking and installing a tail call -/
 
@@ -71,6 +72,7 @@ def primitives : Elaboration.Primitives w :=
   letI := w.types
   let N := (o.arms.expand w.runtime r).reduct Hom.right
   { frag := o.signature.fragment, names := o.names
+    symbolEq := o.signature.symbolEq
     fresh := fun _ _ h => (o.named h).symm ▸ o.fresh
     unique := fun _ _ _ h k => (o.named h).trans (o.named k).symm
     reference := N, implementation := N, correct := rfl
@@ -80,6 +82,20 @@ theorem admitted : Admitted o.toPlan (w.install (o.primitives r)).frame :=
   letI := w.types
   ⟨o.arms.total w.runtime r, congrArg o.output
     (o.arms.group.extendWF_eq w.runtime (fun δ => (r δ).order) (fun δ => (r δ).checked) _)⟩
+
+/-- If the entire guard is certified, compute with decidable equality
+of the natural rank. In both cases the batch equals the reference batch. -/
+def checkedPrimitives (q : Checked o.arms) : {u : Elaboration.Primitives w // u = o.primitives q.ranks} :=
+  letI := w.types
+  let u := o.primitives q.ranks
+  match q.zero? with
+  | none => ⟨u, rfl⟩
+  | some ⟨ok⟩ =>
+    let v := Arms.zeroTable q.ranks ok
+    have eq : v = u.implementation := Arms.zeroTable_eq q.ranks ok
+    ⟨{u with implementation := v, correct := eq.trans u.correct}, by
+      generalize hv : v = t at eq ⊢
+      cases eq; rfl⟩
 
 end Origin
 
@@ -91,11 +107,14 @@ def install {t rules ts} (w : World) (hr : w.rules = some rules) (s : Scope) (d 
     Check (Elaboration.CheckedInstallation w s d p) :=
   (elaborateWith w s go b).bind fun o =>
     have on : w.rules.isSome := by simp [hr]
-    match check o.arms on with
+    match compile o.arms on with
     | none => reject b.body.span "cannot certify decreasing division in this interpretation"
-    | some r =>
-      let f := Elaboration.Extension.install w (o.primitives r) on
+    | some q =>
+      let batch := o.checkedPrimitives q
+      let f := Elaboration.Extension.install w batch.val on
+      have admitted : Admitted o.toPlan (w.install batch.val).frame := by
+        rw [batch.property]; exact o.admitted q.ranks
       .ok (Elaboration.Installation.step f hr o.premises (inc _ _ (by
-        unfold Step; rw [src]; exact ⟨b, o.toPlan, rfl, sel, pub, rfl, o.admitted r⟩)) o.checked)
+        unfold Step; rw [src]; exact ⟨b, o.toPlan, rfl, sel, pub, rfl, admitted⟩)) o.checked)
 
 end Silmaril.Logic.Lem.Recursion.Ranked
