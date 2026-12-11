@@ -175,9 +175,9 @@ are well formed.
 The [CLI acceptance and replay contract](sqlar-cli.md) covers request
 translation for both grammars, listing and transaction readback for
 removal, insert, update and the logical edit in create. For
-[one selected regular file](sqlar-cli.md#one-regular-file) with a single
-name component it also relates extraction to ordered effects under
-explicit filesystem assumptions. Full interpreter refinement and glob
+[selected regular files with single-component names](sqlar-cli.md#ordered-extraction-and-completion)
+it relates ordered installation, partial failures and CLI completion
+under explicit filesystem assumptions. Full interpreter refinement and glob
 equivalence to SQLite remain open. Serialization, Python, SQLite, zlib
 resource bounds, the compiler/runtime and OS calls remain trusted or
 tested. The repository's general SQLite reader and restricted writer do

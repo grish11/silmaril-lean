@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import resource
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -547,6 +548,83 @@ def one_file():
     assert other(db) == extras
 
 
+def flat_prefix():
+    global COUNT
+    db = "prefix.db"
+    shutil.copyfile("../mixed.db", db)
+    # Neither insertion nor operand order is snapshot order. Overlapping
+    # selectors still emit each key once. Unselected links stay in the archive.
+    records = {"z": b"last", "c": BIG, "a": BINARY, "b": b"", "out-Ω": b"end"}
+    for k, data in records.items():
+        sql(db, "INSERT INTO sqlar VALUES(?,?,?,?,?)", k, 0o100640, MTIME, len(data),
+            zlib.compress(data) if k == "c" else data)
+    initial, extras = rows(db), other(db)
+    args = ["z", "c", "a", "b", "b"]
+
+    def installed(root, keys):
+        for k in keys:
+            path = Path(root, k)
+            assert path.lstat().st_mode == 0o100640 and path.stat().st_mtime_ns == MTIME * 10**9
+            assert path.read_bytes() == records[k]
+
+    for root in ("all", "all-ref", "blocked", "cut", "time", "exit", "trailing", "print"):
+        Path(root).mkdir()
+    assert cli("ar", "-xvf", db, "-C", "all", *args) == "a\nb\nc\nz\n"
+    run(SQLITE, db, ".ar -x -C all-ref z c a b")
+    for root in ("all", "all-ref"):
+        assert sorted(os.listdir(root)) == list("abcz")
+        installed(root, "abcz")
+
+    # Occupancy at the last key blocks the whole batch before creation.
+    Path("blocked/z").write_bytes(b"untouched")
+    cli("ar", "-xvf", db, "-C", "blocked", *args, status=1)
+    assert os.listdir("blocked") == ["z"] and Path("blocked/z").read_bytes() == b"untouched"
+
+    p = subprocess.run([LEAN, "ar", "-xvf", db, "-C", "cut", *args], capture_output=True,
+                       timeout=30, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (713, 713)))
+    assert p.returncode == 1 and p.stderr and not p.stdout
+    COUNT += 1
+    assert sorted(os.listdir("cut")) == list("abc")
+    installed("cut", "ab")
+    assert Path("cut/c").read_bytes() == BIG[:713] and Path("cut/c").stat().st_mode == 0o100600
+    sql(db, "UPDATE sqlar SET mtime=? WHERE name='c'", 2**63 - 1)
+    cli("ar", "-xvf", db, "-C", "time", *args, status=1)
+    assert sorted(os.listdir("time")) == list("abc")
+    installed("time", "ab")
+    assert Path("time/c").read_bytes() == BIG and Path("time/c").stat().st_mode == 0o100640
+    sql(db, "UPDATE sqlar SET mtime=? WHERE name='c'", MTIME)
+
+    # A wrapper forwards both pipes to the actual embedded adapter. Only
+    # after it finishes successfully, inject a bad exit or trailing byte.
+    shim = Path("late/python3")
+    shim.parent.mkdir()
+    shim.write_text('#!/bin/sh\n"$REAL_PYTHON" "$@" || exit $?\n'
+                    'if [ "$FAULT" = exit ]; then exit 7; fi\nprintf x\n')
+    shim.chmod(0o700)
+    for fault, keys, reason in [("exit", ["a"], b"effect interpreter failed"),
+                                ("trailing", args, b"unexpected trailing interpreter output")]:
+        env = dict(os.environ, PATH=str(shim.parent.resolve()), REAL_PYTHON=sys.executable, FAULT=fault)
+        p = subprocess.run([LEAN, "ar", "-xvf", db, "-C", fault, *keys],
+                           capture_output=True, env=env, timeout=30)
+        assert p.returncode == 1 and reason in p.stderr and not p.stdout
+        COUNT += 1
+        installed(fault, keys)
+
+    # The file fits. The UTF-8 verbose line does not. Force a caught stdout
+    # error halfway through Ω, without relying on an external output device.
+    def output_limit():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (5, 5))
+
+    with open("prefix.stdout", "wb") as sink:
+        p = subprocess.run([LEAN, "-xvC", "print", db, "out-Ω"], stdout=sink, stderr=subprocess.PIPE,
+                           timeout=30, preexec_fn=output_limit)
+    assert p.returncode == 1 and p.stderr and Path("prefix.stdout").read_bytes() == b"out-\xce"
+    COUNT += 1
+    installed("print", ["out-Ω"])
+    assert rows(db) == initial and other(db) == extras
+
+
 def refusals():
     assert "no-compress" in cli("--help") and "dryrun" in cli("ar", "-h")
     for args in [[], ["-e", "a"], ["-ee", "a"], ["ar", "-a", "a"], ["ar", "-x"],
@@ -679,6 +757,9 @@ with tempfile.TemporaryDirectory() as tmp:
     framed_sources()
     operation_matrix()
     one_file()
+    Path("prefix").mkdir()
+    with contextlib.chdir("prefix"):
+        flat_prefix()
     refusals()
     malformed()
     if SQLAR:

@@ -5,7 +5,8 @@ The [executable](../../../tools/sqlar-lean/SqlarLean.lean) uses one
 [archive operations](sqlar.md#operation-and-option-matrix). Replay covers
 listing, removal, insert, update and the logical edit in create. It also
 composes with [native listing](sqlar-native.md) and models
-[one regular-file extraction](#one-regular-file) under a host contract.
+[ordered extraction of flat regular files](#ordered-extraction-and-completion)
+under a host contract.
 General extraction, database publication and the host interpreter remain
 outside the proof. There is no native writer.
 
@@ -27,6 +28,7 @@ and [archive laws](../../../Silmaril/Formats/Sqlite/Sqlar/Thms.lean).
 | Authorization | `commit_iff` characterizes the exact expected readback. For an ordered input and successful plan, `ordered_commit_iff` accepts precisely a name-ordered permutation of the planned members. `accepted_put_commit` gives unique keys and exact membership. `put_key` and `update_skip` identify the only member at a replaced key and preserve the old member at a skipped key. |
 | Host outcomes | `authorized_outcome` gives the old or expected SQLAR rows, the assumed unrelated-table frame and stdout under the contract below. `atomic_outcome` and `output_failure` also specialize the model to list and remove. |
 | One-file extraction | `OneFile.file_replay` connects the actual write key and initial archive frames to ordered file effects and the resulting node for each modeled stage. |
+| Flat regular files | `FlatFiles.planned` establishes distinct keys and install order. `preflight`, `interrupted` and `finished` give the visible effects. `completion` and `success` connect them to exit status and stdout. |
 
 Argument acceptance is relative to the repository grammar and normalization.
 Full equivalence to SQLite argument spellings and glob behavior is open.
@@ -224,9 +226,68 @@ mode 0600 under umask 077 without ACL interference, sequential prefix
 writes on the new descriptor, and all-or-nothing chmod. Time setting
 and readback must faithfully report the timestamp at completion.
 The theorem is conditional on the reported progress and these host
-semantics. It does not prove syscall behavior, liveness, absence of
-resolution races, parent directory metadata, multi-file or link
-extraction, publication or durability.
+semantics. Syscall behavior, liveness, resolution races, parent directory
+metadata, directory and link extraction, publication and durability remain
+outside the proof.
+
+## Ordered extraction and completion
+
+The [batch model](../../../Silmaril/Apps/Sqlar/FlatFiles.lean) covers
+a successful live extraction plan in which **every selected member**
+is a regular file with a single-component name. The archive may contain
+unselected links, directories and unrelated tables. The same filesystem
+premises apply to every selected key. Admission is unchanged.
+
+`FlatFiles.planned` derives `Ready` from the real archive frame decoder,
+admission and planner. The write list filters the archive in snapshot
+order (`ORDER BY name` in the SQL adapter). Repeating or reordering
+selectors cannot dictate install order. The archive tree supplies distinct
+keys. The packet carries those keys in order and has empty SQL edits.
+Each cached regular file has the exact decoded content, mode and mtime.
+
+Python sorts the write list stably by whether the cached data is text.
+The model uses a stable partition on that Boolean. Every selected sort
+key is false, so the original packet order survives. Flat regular files
+need no directory creation or finalization. The adapter's unordered
+top-level occupancy and reservation checks finish **before any create**.
+An occupied or reserved last key therefore blocks even the first file.
+
+After preflight the model iterates the ordered keys, reusing the
+one-file trace and effects. A visit records an attempted key and its
+visible progress. These visits are proof observations, never wire
+messages. A stop must name the first failed iteration in the selection.
+`interrupted` proves the exact visited prefix for any split into
+predecessors, current member and suffix. Every predecessor retains its
+installed node. Only the current key may have partial effects, as in
+the table above. A failed close can leave that key fully installed.
+No suffix key is visited. Other keys remain unchanged. Failure during
+preflight or before the first create leaves all targets unchanged.
+
+### CLI completion
+
+`FlatFiles.completion` uses the same `completedOutput?` and `stdout`
+as the [driver](../../../tools/sqlar-lean/SqlarLean.lean). A reply of
+`some code` represents clean pipe EOF followed by a successful wait.
+`none` includes trailing data and read or wait errors. The interpreter
+must report an install failure by a nonzero exit or missing reply.
+Clean exit zero is trusted to mean that preflight and every iteration
+completed. The driver has no filesystem readback or per-file reply.
+
+| Event | Filesystem | CLI status | Normal stdout |
+|---|---|---|---|
+| Install failure | As far as the failed iteration | 1 | Empty |
+| Missing completion or nonzero child exit after all installs | Every file remains installed | 1 | Empty |
+| Clean child exit, caught stdout write or flush error | Every file remains installed | 1 | Any byte prefix, possibly ending inside a UTF-8 character |
+| Clean child exit and successful stdout flush | Every file remains installed | 0 | All planned bytes |
+
+`finished` preserves the installed nodes for **any** eventual reply
+and output outcome, including for a singleton. `success` proves that
+status zero implies agreement with the functional install at every
+selected key and exact planned stdout under the completion premise.
+Status 1 alone cannot identify the last installed file. The observation
+assumes stdout and stderr do not alias the destination files, caught
+errors are reported faithfully and completion has no further filesystem
+effects. Signals, concurrent changes and crashes are outside the model.
 
 ## Evidence and remaining work
 
@@ -257,6 +318,13 @@ Only Lean receives unsafe names and existing targets in these tests.
 A child file-size limit exercises a partial write. An unrepresentable
 timestamp exercises failure after chmod.
 
-A small next step is to compose the one-file result with interpreter
-completion and stdout, preserving the installed node on late failure.
+Batch tests reverse and repeat selectors, block a later target at
+preflight and fail during a later write and timestamp update. A wrapper
+injects a nonzero exit or a trailing byte after the actual adapter
+finishes. A separate file-size limit truncates verbose stdout after
+installation. All output files are confined to disposable directories.
+
+A next step is to model one implicit parent directory before a regular
+file, including a failure leaving only the directory. That needs a
+separate parent-creation phase and stable directory resolution premises.
 SQL, Python, OS calls, compilation and runtime behavior remain trusted.

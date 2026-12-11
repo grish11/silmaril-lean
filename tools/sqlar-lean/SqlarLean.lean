@@ -33,9 +33,9 @@ private def send (pipe : IO.FS.Handle) (j : Json) : IO Unit := do
   pipe.putStrLn j.compress
   pipe.flush
 
-private def emit (p : Plan) : IO UInt32 := do
+private def emit (bytes : ByteArray) : IO UInt32 := do
   let out ← IO.getStdout
-  out.write (stdout p)
+  out.write bytes
   out.flush
   return 0
 
@@ -66,8 +66,9 @@ private def execute (q : Request) (input : Input) : IO UInt32 := do
       child.kill
       discard child.wait
     throw err
-  if (← child.wait) != 0 then throw (IO.userError "effect interpreter failed")
-  emit p
+  let some bytes := completedOutput? p (← child.wait)
+    | throw (IO.userError "effect interpreter failed")
+  emit bytes
 
 private def rejectSidecars (archive : String) : IO Unit := do
   for suffix in ["-journal", "-wal", "-shm"] do
@@ -93,7 +94,7 @@ private def nativeList (q : Request) (archive : String) : IO UInt32 := do
   let some a := Native.read? ⟨bytes⟩
     | throw (IO.userError "invalid or unsupported native SQLAR image")
   let p ← IO.ofExcept (plan q a [])
-  emit p
+  emit (stdout p)
 
 public def main (argv : List String) : IO UInt32 := do
   try

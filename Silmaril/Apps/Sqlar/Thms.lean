@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Apps.Sqlar.OneFile
+public import Silmaril.Apps.Sqlar.FlatFiles
 public import Silmaril.Formats.Sqlite.Sqlar.Native.Image
 import Silmaril.Formats.Sqlite.Sqlar.Native.Thms
 import Silmaril.Formats.Sqlite.Sqlar.Thms
@@ -9,6 +9,7 @@ import Silmaril.Proofs.Apps.Sqlar.Replay
 import Silmaril.Proofs.Apps.Sqlar.Put
 import Silmaril.Proofs.Apps.Sqlar.Frames
 import Silmaril.Proofs.Apps.Sqlar.OneFile
+import Silmaril.Proofs.Apps.Sqlar.FlatFiles
 
 public section
 namespace Silmaril.Apps.Sqlar
@@ -334,4 +335,71 @@ theorem file_replay {head body bytes : ByteArray} {frames : List Frames.Frame}
   Proofs.Apps.Sqlar.OneFile.file_replay dec adm hp one file flat fs reserved fresh allowed stage
 
 end OneFile
+
+/-! ## Extraction order, partial effects and CLI completion -/
+
+namespace FlatFiles
+open OneFile
+
+theorem completion (fs : Vfs) (p : Plan) (reply : Option UInt32) (err : Option Nat) :
+    let r := report fs p reply err
+    r.fs = fs ∧ (r.status = 0 ↔ reply = some 0 ∧ err = none) ∧
+    (reply ≠ some 0 → r.status = 1 ∧ r.out = .empty) ∧
+    (reply = some 0 → match err with
+      | none => r.out = stdout p
+      | some n => r.status = 1 ∧ r.out = (stdout p).extract 0 n) :=
+  Proofs.Apps.Sqlar.FlatFiles.completion fs p reply err
+
+theorem planned {c : Call} {head body : ByteArray} {frames : List Frames.Frame}
+    {a disk : Archive} {p : Plan} (dec : Frames.decode? head body = some frames)
+    (adm : frames.mapM Frames.Frame.archived = .ok a) (hp : plan c.q a disk = .ok p)
+    (op : c.q.op = .extract) (live : ¬c.q.dryrun) (files : regular p.write) :
+    ¬c.input.edit ∧ c.input.sources = [] ∧ p.edit = {} ∧ p.write = a.filter (selected c.q) ∧
+    p.lines = (if c.q.verbose then p.write.map Member.name else []) ∧
+    Ready (Frames.cache frames) p :=
+  Proofs.Apps.Sqlar.FlatFiles.planned dec adm hp op live files
+
+theorem preflight {old : Cache} {fs : Vfs} {reserved : List String} {p : Plan}
+    {m : Member} (hm : m ∈ p.write) (bad : fs m.name ≠ none ∨ m.name ∈ reserved)
+    (stop : Option Visit) {reply : Option UInt32} (failed : reply ≠ some 0) :
+    let log := schedule old fs reserved p stop
+    log = [] ∧ report (run old reserved fs log) p reply none = ⟨fs, .empty, 1⟩ :=
+  Proofs.Apps.Sqlar.FlatFiles.preflight hm bad stop failed
+
+theorem finished {old : Cache} {fs : Vfs} {reserved : List String} {p : Plan}
+    (ready : Ready old p) (ok : free fs reserved (p.write.map Member.name))
+    (reply : Option UInt32) (err : Option Nat) :
+    let log := schedule old fs reserved p none
+    let r := report (run old reserved fs log) p reply err
+    log = installed p.write ∧ (∀ m ∈ p.write, r.fs m.name = some m.node) ∧
+      (∀ k, k ∉ p.write.map Member.name → r.fs k = fs k) :=
+  Proofs.Apps.Sqlar.FlatFiles.finished ready ok reply err
+
+theorem interrupted {old : Cache} {fs : Vfs} {reserved : List String} {p : Plan}
+    (ready : Ready old p) (ok : free fs reserved (p.write.map Member.name))
+    {pre post : Archive} {m : Member} {b : ByteArray} (cut : p.write = pre ++ m :: post)
+    (file : m.content = .file b) (s : Progress) {reply : Option UInt32} (failed : reply ≠ some 0) :
+    let log := schedule old fs reserved p (some (m.name, s))
+    let r := report (run old reserved fs log) p reply none
+    log = installed pre ++ [(m.name, s)] ∧ r.status = 1 ∧ r.out = .empty ∧
+      (∀ x ∈ pre, r.fs x.name = some x.node) ∧ r.fs m.name = visible m b s ∧
+      (∀ x ∈ post, x.name ∉ log.map Prod.fst ∧ r.fs x.name = fs x.name) ∧
+      (∀ k, k ∉ log.map Prod.fst → r.fs k = fs k) :=
+  Proofs.Apps.Sqlar.FlatFiles.interrupted ready ok cut file s failed
+
+theorem success {c : Call} {head body : ByteArray} {frames : List Frames.Frame}
+    {a disk : Archive} {p : Plan} (dec : Frames.decode? head body = some frames)
+    (adm : frames.mapM Frames.Frame.archived = .ok a) (hp : plan c.q a disk = .ok p)
+    (op : c.q.op = .extract) (live : ¬c.q.dryrun) (files : regular p.write)
+    (fs : Vfs) (reserved : List String) (stop : Option Visit)
+    (reply : Option UInt32) (err : Option Nat)
+    (faithful : reply = some 0 → free fs reserved (p.write.map Member.name) ∧ stop = none) :
+    let old := Frames.cache frames
+    let log := schedule old fs reserved p stop
+    let r := report (run old reserved fs log) p reply err
+    r.status = 0 → log = installed p.write ∧ r.out = stdout p ∧
+      ∀ m ∈ p.write, r.fs m.name = install fs p.write m.name :=
+  Proofs.Apps.Sqlar.FlatFiles.success dec adm hp op live files fs reserved stop reply err faithful
+
+end FlatFiles
 end Silmaril.Apps.Sqlar
