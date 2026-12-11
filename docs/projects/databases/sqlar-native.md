@@ -98,20 +98,9 @@ file semantics remains a separate obligation. A shared B-tree Wire model
 can refine `Scanned` by proving complete traversal and page claims against
 its tree and overflow relation. It need not change the SQLAR projection.
 
-The [driver](../../../tools/sqlar-lean/SqlarLean.lean) also has two narrower
-refinement opportunities.
-
-1. Move the conversion from `Cli.Matches` to a typed request out of the
-   driver. Prove that either grammar selects at most one operation, that
-   native success implies list, and that the two meanings of `-n` reach
-   the intended request. Grammar well-formedness alone does not prove
-   this translation.
-2. Specify a trace from requests and snapshots to stdout, stderr, exit
-   status and host actions. For edits, prove that replaying the serialized
-   keys and compression choices against the retained snapshot implements
-   `Edit.apply`, with rollback before commit. For extraction, relate
-   descriptor-relative exclusive creations and metadata updates to
-   `install` under freshness, including partial failures.
+The [CLI acceptance and replay results](sqlar-cli.md) connect the
+accepted command to this listing and specify the host assumptions for
+removal. Put replay and filesystem extraction remain separate obligations.
 
 Native listing removes runtime SQLite, Python and libz from the read path.
 The other operations still rely on the existing interpreter. Actual file
