@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Apps.Sqlar.OneDir
+public import Silmaril.Apps.Sqlar.Parents
 public import Silmaril.Formats.Sqlite.Sqlar.Native.Image
 import Silmaril.Formats.Sqlite.Sqlar.Native.Thms
 import Silmaril.Formats.Sqlite.Sqlar.Thms
@@ -11,6 +11,7 @@ import Silmaril.Proofs.Apps.Sqlar.Frames
 import Silmaril.Proofs.Apps.Sqlar.OneFile
 import Silmaril.Proofs.Apps.Sqlar.FlatFiles
 import Silmaril.Proofs.Apps.Sqlar.OneDir
+import Silmaril.Proofs.Apps.Sqlar.Parents
 
 public section
 namespace Silmaril.Apps.Sqlar
@@ -459,4 +460,67 @@ theorem success {head body : ByteArray} {frames : List Frames.Frame} {q : Reques
   Proofs.Apps.Sqlar.OneDir.success dec adm hp op live pick profile fs reserved fresh allowed
 
 end OneDir
+
+/-! ## Implicit parents of selected directories and regular files -/
+
+namespace Parents
+open OneDir
+
+theorem parent_iff {name : String} (h : Spelling name) (k : String) :
+    k ∈ parents (name.splitOn "/") ↔ name.startsWith (k ++ "/") :=
+  Proofs.Apps.Sqlar.Parents.parent_iff h k
+
+theorem planned {head body : ByteArray} {frames : List Frames.Frame} {q : Request}
+    {a disk : Archive} {p : Plan}
+    (dec : Frames.decode? head body = some frames) (adm : frames.mapM Frames.Frame.archived = .ok a)
+    (hp : plan q a disk = .ok p) (op : q.op = .extract) (live : ¬q.dryrun)
+    (regular : Regular (a.filter (selected q))) :
+    let old := Frames.cache frames
+    let keys := p.write.map Member.name
+    p.write = a.filter (selected q) ∧ p.edit = {} ∧ effects p = packet [] [] keys ∧
+      Layout old p.write (phases old keys) :=
+  Proofs.Apps.Sqlar.Parents.planned dec adm hp op live regular
+
+theorem order (old : Cache) (keys : List String) :
+    let l := phases old keys
+    l.mkdir.Pairwise (fun x y => x ≤ y ∧ ¬x.startsWith (y ++ "/")) ∧
+    l.finalize.Pairwise (fun x y => y ≤ x ∧ ¬y.startsWith (x ++ "/")) :=
+  Proofs.Apps.Sqlar.Parents.order old keys
+
+theorem preflight {old : Cache} {ms : Archive}
+    (h : Layout old ms (phases old (ms.map Member.name))) (fs : Vfs) (reserved : List String) :
+    let free := FlatFiles.free fs reserved (phases old (ms.map Member.name)).top
+    (free ↔ ∀ k, footprint ms k → '/' ∉ k.toList → fs k = none ∧ k ∉ reserved) ∧
+      (¬free → ∀ s, run old fs reserved (ms.map Member.name) s = fs) :=
+  Proofs.Apps.Sqlar.Parents.preflight h fs reserved
+
+theorem implicit_iff {old : Cache} {ms : Archive}
+    (h : Layout old ms (phases old (ms.map Member.name))) (k : String) :
+    let l := phases old (ms.map Member.name)
+    k ∈ l.mkdir ∧ k ∉ l.finalize ↔ footprint ms k ∧ k ∉ ms.map Member.name :=
+  Proofs.Apps.Sqlar.Parents.implicit_iff h k
+
+theorem success {old : Cache} {q : Request} {a disk : Archive} {p : Plan}
+    (hp : plan q a disk = .ok p) (h : Layout old p.write (phases old (p.write.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
+    (free : FlatFiles.free fs reserved (phases old (p.write.map Member.name)).top) :
+    let result := run old fs reserved (p.write.map Member.name) (.finalize .installed)
+    result = install fs p.write ∧
+      (∀ k, footprint p.write k → k ∉ p.write.map Member.name → result k = some privateDir) :=
+  Proofs.Apps.Sqlar.Parents.success hp h fs reserved fresh free
+
+theorem first_write_error {old : Cache} {ms : Archive}
+    (h : Layout old ms (phases old (ms.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs ms)
+    (free : FlatFiles.free fs reserved (phases old (ms.map Member.name)).top)
+    {m : Member} {rest : Archive} {b : ByteArray}
+    (first : ms.filter Member.isFile = m :: rest) (content : m.content = .file b) (n : Nat) :
+    let l := phases old (ms.map Member.name)
+    let result := run old fs reserved (ms.map Member.name) (.firstWriteError n)
+    result m.name = some ⟨.file (b.extract 0 n), some 384, none⟩ ∧
+    (∀ k ∈ l.mkdir, result k = some privateDir) ∧
+    (∀ k, k ∉ l.mkdir → k ≠ m.name → result k = fs k) :=
+  Proofs.Apps.Sqlar.Parents.first_write_error h fs reserved fresh free first content n
+
+end Parents
 end Silmaril.Apps.Sqlar

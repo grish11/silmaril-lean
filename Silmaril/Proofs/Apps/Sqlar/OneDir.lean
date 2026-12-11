@@ -10,7 +10,7 @@ public section
 namespace Silmaril.Proofs.Apps.Sqlar.OneDir
 open Silmaril.Formats.Sqlite.Sqlar Silmaril.Apps.Sqlar Silmaril.Apps.Sqlar.OneDir
 
-private theorem directory_cache {head body : ByteArray} {frames : List Frames.Frame}
+theorem directory_cache {head body : ByteArray} {frames : List Frames.Frame}
     {a : Archive} {d : Member} (dec : Frames.decode? head body = some frames)
     (adm : frames.mapM Frames.Frame.archived = .ok a) (mem : d ∈ a)
     (dir : d.content = .directory) :
@@ -101,7 +101,7 @@ theorem planned {head body : ByteArray} {frames : List Frames.Frame} {q : Reques
   · rw [← pick]
     exact (List.filter_sublist.map Member.name).nodup (tree_keys tree)
 
-private theorem off_file (old : Cache) (s : OneFile.Progress) (fs : Vfs)
+theorem off_file (old : Cache) (s : OneFile.Progress) (fs : Vfs)
     {n k : String} (ne : n ≠ k) : file old s fs k n = fs n := by
   cases h : old k with
   | none => simp [file, h]
@@ -109,7 +109,7 @@ private theorem off_file (old : Cache) (s : OneFile.Progress) (fs : Vfs)
     obtain ⟨mode, time, content, packed⟩ := src
     cases content <;> simp [file, h, OneFile.applyAt, ne]
 
-private theorem outside (old : Cache) (fs : Vfs) (ks : List String) {k : String}
+theorem outside (old : Cache) (fs : Vfs) (ks : List String) {k : String}
     (h : k ∉ ks) : ks.foldl (file old .installed) fs k = fs k := by
   induction ks generalizing fs with
   | nil => rfl
@@ -117,7 +117,7 @@ private theorem outside (old : Cache) (fs : Vfs) (ks : List String) {k : String}
     simp only [List.mem_cons, not_or] at h
     rw [List.foldl_cons, ih _ h.2, off_file _ _ _ h.1]
 
-private theorem wrote {old : Cache} {m : Member} {bytes packed : ByteArray}
+theorem wrote {old : Cache} {m : Member} {bytes packed : ByteArray}
     (content : m.content = .file bytes)
     (bound : old m.name = some ⟨m.row.mode, m.row.mtime, .file bytes, packed⟩)
     (ks : List String) (unique : ks.Nodup) (mem : m.name ∈ ks) (fs : Vfs)

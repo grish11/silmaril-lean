@@ -5,8 +5,9 @@ The [executable](../../../tools/sqlar-lean/SqlarLean.lean) uses one
 [archive operations](sqlar.md#operation-and-option-matrix). Replay covers
 listing, removal, insert, update and the logical edit in create. It also
 composes with [native listing](sqlar-native.md) and models
-[ordered extraction of flat regular files](#ordered-extraction-and-completion)
-and [one explicit directory with direct regular children](#one-explicit-directory)
+[ordered extraction of flat regular files](#ordered-extraction-and-completion),
+[one explicit directory with direct regular children](#one-explicit-directory)
+and [implicit parents in regular trees](#implicit-parents-in-regular-trees)
 under a host contract.
 General extraction, database publication and the host interpreter remain
 outside the proof. There is no native writer.
@@ -31,6 +32,7 @@ and [archive laws](../../../Silmaril/Formats/Sqlite/Sqlar/Thms.lean).
 | One-file extraction | `OneFile.file_replay` connects the actual write key and initial archive frames to ordered file effects and the resulting node for each modeled stage. |
 | Flat regular files | `FlatFiles.planned` establishes distinct keys and install order. `preflight`, `interrupted` and `finished` give the visible effects. `completion` and `success` connect them to exit status and stdout. |
 | One explicit directory | `OneDir.planned` derives the directory and file phases from the packet. `success` proves equality with the functional filesystem. `refusal`, `first_write_error` and `finalized` describe specific stopping points. |
+| Regular trees | `Parents.planned` derives the partition of the footprint into files and directories. `implicit_iff` identifies the directories that skip metadata. `order`, `preflight`, `success` and `first_write_error` cover the existing phases at the indicated stopping points. |
 
 Argument acceptance is relative to the repository grammar and normalization.
 Full equivalence to SQLite argument spellings and glob behavior is open.
@@ -363,6 +365,70 @@ child nodes. The observation excludes access through a directory after
 restrictive permissions have been applied. Nested directories and links
 are outside this profile.
 
+## Implicit parents in regular trees
+
+The [parent lemmas](../../../Silmaril/Apps/Sqlar/Thms.lean) use the same
+decoder, planner, packet, `OneDir.phases` and `OneDir.run`. For a
+successful live extraction, `Parents.planned` identifies the write list
+with the filtered archive and proves the
+[layout](../../../Silmaril/Apps/Sqlar/Parents.lean) from the decoded
+cache. Every selected member must be a directory or regular file.
+The additional `Spelling` premise says that the legacy splitter gives
+a nonempty list of slash-free components which reconstruct the original
+key when joined. Member admission separately checks safe components.
+The interpreter and executable admission are unchanged.
+
+For any such spelling, `parent_iff` proves that the adapter model's joins
+of proper initial segments are exactly the literal slash prefixes tested
+by `footprint`. The archive tree rule excludes a selected file at any
+such prefix. This gives the following laws, independent of insertion
+order and of how many siblings contribute the same parent.
+
+| Phase | Keys and order |
+|---|---|
+| Preflight | Exactly the slash-free keys in the footprint. Check occupancy and sidecar reservation for all of them before creation. No preflight order is assumed. |
+| mkdir | Exactly the footprint minus selected files, each once in ascending name order. An ancestor precedes its descendants. |
+| File installation | The selected regular files in snapshot order, each once. Directory iterations do no write. |
+| Finalization | Exactly the selected directory rows, each once in reverse name order. A selected descendant precedes its selected ancestors. |
+
+The planner chooses keys and sends no reservation list. Python derives
+the names in `Parents.sidecars` from the archive basename. For example,
+selecting `tree.db-wal/x` from `tree.db` blocks the **whole** batch,
+even without a row named `tree.db-wal`. Selecting `d/tree.db-wal/x`
+checks `d` at preflight. A row for an unselected parent supplies no
+metadata, even when present in the cache. `implicit_iff` identifies
+the mkdir keys skipped during finalization with the footprint outside
+the selected names.
+
+Given the derived layout, a fresh footprint and successful preflight,
+`success` proves that the completed filesystem equals `install fs p.write`.
+Each implicit parent stays at 0700 with unspecified mtime. On a
+`first_write_error`, **all** directories have already been created
+at 0700, including parents of later files. Only the first file can
+have a byte prefix at 0600. All keys outside that file and the
+directory set retain their prior values.
+
+The same private, stable host and completion premises apply. In
+particular, Unicode spelling, splitting and ordering must agree
+between the host and the model. Basename resolution, directory
+operations and the fidelity of the SQL snapshot remain trusted.
+The proof assumes a fresh footprint separately from the top-level
+check. It does not derive descendant vacancy from a stat call.
+
+### Limit at a failed directory finalization
+
+With both `d` and `d/tree.db-wal` selected, an out-of-range inner
+mtime stops the adapter after the inner chmod. The children remain
+installed and the outer mode is still 0700. Applying the existing
+`OneDir.run` stage `.finalize .timeError` to both explicit rows
+would also chmod the outer directory to 0750. That stage describes
+one directory's progress and applies it uniformly. The new replay
+theorems use only completed finalization and first-file write failure
+after preflight. A failed mkdir, later file failure or interrupted
+multi-directory finalization requires a separate stopping point.
+Links, hostile resolution races, publication and durability remain
+outside this result.
+
 ## Evidence and remaining work
 
 ```sh
@@ -409,6 +475,14 @@ restore the directory mtime in both cases.
 Lean also tests child-only selection, a partial first write and an
 unrepresentable directory timestamp after all children are installed.
 
-A small next step is to prove the child-only selection result for one
-implicit parent, including the absence of directory finalization.
+The nested cases select neither, either or both cached directories,
+including an unrepresentable timestamp on an unselected directory.
+Under the test umask 022, the pinned shell and standalone tool create
+implicit parents at 0755. Lean uses 0700 as specified. The cases also
+check a reserved implicit top, a 713-byte partial write with an empty
+later parent and the interrupted inner finalization above.
+
+The next small step is to replay a successful prefix of the reverse
+finalization list, followed by one failing directory and an untouched
+suffix, with the file phase already complete.
 SQL, Python, OS calls, compilation and runtime behavior remain trusted.

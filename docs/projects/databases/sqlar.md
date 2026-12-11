@@ -176,6 +176,11 @@ removal, insert, update and the logical edit in create. For
 it relates ordered installation, partial failures and CLI completion
 under explicit filesystem assumptions. A [one-directory profile](sqlar-cli.md#one-explicit-directory)
 also covers creation, regular children and final directory metadata.
+For [regular trees](sqlar-cli.md#implicit-parents-in-regular-trees),
+the proof relates shared parents, preflight, ordered creation and
+finalization to the functional footprint. It covers completed
+installation and a first-file write failure. Interrupted finalization
+of several explicit directories remains open.
 Full interpreter refinement and glob
 equivalence to SQLite remain open. Serialization, Python, SQLite, zlib
 resource bounds, the compiler/runtime and OS calls remain trusted or
