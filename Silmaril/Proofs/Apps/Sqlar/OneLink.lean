@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Apps.Sqlar.MixedLink
+public import Silmaril.Apps.Sqlar.LinkLoop
 import Silmaril.Formats.Sqlite.Sqlar.Thms
 import Silmaril.Proofs.Apps.Sqlar.Frames
 import Silmaril.Proofs.Apps.Sqlar.OneFile
@@ -73,53 +73,58 @@ private theorem only (ks : List String) (unique : ks.Nodup) (k : String)
       have other := (mem y).mp (by simp)
       simp [eq, other] at unique
 
-theorem mixed_planned {head body : ByteArray} {frames : List Frames.Frame} {q : Request}
-    {a disk : Archive} {p : Plan} {m : Member} {t : String}
+theorem partition (old : Cache) (ks : List String) :
+    (phases old ks).files = LinkLoop.regular old ks ++ LinkLoop.links old ks := by
+  unfold phases FlatFiles.order
+  simp only [List.filter_append, List.filter_filter, LinkLoop.regular, LinkLoop.links]
+  congr 1
+  apply List.filter_congr
+  intro k _
+  cases h : old k with
+  | none => simp [isDir, FlatFiles.linkKey, h]
+  | some src =>
+    obtain ⟨mode, time, content, packed⟩ := src
+    cases content <;> simp [isDir, FlatFiles.linkKey, h]
+
+theorem loop_planned {head body : ByteArray} {frames : List Frames.Frame} {q : Request}
+    {a disk : Archive} {p : Plan}
     (dec : Frames.decode? head body = some frames) (adm : frames.mapM Frames.Frame.archived = .ok a)
     (hp : plan q a disk = .ok p) (op : q.op = .extract) (live : ¬q.dryrun)
-    (profile : MixedLink.Profile (a.filter (selected q)) m t) :
+    (paths : ∀ n ∈ a.filter (selected q), Parents.Spelling n.name) :
     let old := Frames.cache frames
     let keys := p.write.map Member.name
     p.write = a.filter (selected q) ∧ p.edit = {} ∧ effects p = packet [] [] keys ∧
-    (∀ n ∈ a, ¬n.name.startsWith (m.name ++ "/")) ∧ MixedLink.Ready old p.write m t (phases old keys) := by
+    p.lines = (if q.verbose then keys else []) ∧
+    (∀ m ∈ p.write, ∀ t, m.content = .link t → ∀ n ∈ a, ¬n.name.startsWith (m.name ++ "/")) ∧
+    LinkLoop.Ready old p.write (phases old keys) := by
   obtain ⟨tree, _, _, _, _, eq⟩ := (plan_iff ..).mp hp
   have write : p.write = a.filter (selected q) := by simp [eq, live, proposal, op, extracted]
   have edit : p.edit = {} := by simp [eq, live, proposal, op, edits]
-  rw [← write] at profile
+  rw [← write] at paths
   let old := Frames.cache frames
   let ks := p.write.map Member.name
   let l := phases old ks
   have sub : p.write.Sublist a := write ▸ List.filter_sublist
   have unique := (sub.map Member.name).nodup (tree_keys tree)
-  have link := profile.2.1
-  have paths := profile.2.2
-  have noParent (y) (hy : y ∈ a) : ¬y.name.startsWith (m.name ++ "/") := by
-    intro bad
-    have dir := Parents.ancestor_dir tree (sub.subset profile.1) hy bad
+  refine ⟨write, edit, by simp [effects, edit, instructions], by simp [eq, live, proposal, op], ?_, ?_⟩
+  · intro m hm t link n hn bad
+    have dir := Parents.ancestor_dir tree (sub.subset hm) hn bad
     simp [link] at dir
-  refine ⟨write, edit, by simp [effects, edit, instructions], noParent, ?_⟩
   have cached : ∀ n ∈ p.write, ∃ packed, old n.name = some ⟨n.row.mode, n.row.mtime, n.content, packed⟩ := by
     intro n hn
-    rcases (paths n hn).2 with rfl | dir | ⟨b, file⟩
-    · obtain ⟨_, _, f, _, _, _, _, _, _, bind⟩ := link_frame dec adm (sub.subset hn) link
-      rw [link]
+    cases hc : n.content with
+    | link t =>
+      obtain ⟨_, _, f, _, _, _, _, _, _, bind⟩ := link_frame dec adm (sub.subset hn) hc
       exact ⟨f.packed, bind⟩
-    · rw [dir]
-      exact OneDir.directory_cache dec adm (sub.subset hn) dir
-    · obtain ⟨_, _, f, _, _, _, _, bind, _⟩ := OneFile.file_frame dec adm (sub.subset hn) file
-      rw [file]
+    | directory => exact OneDir.directory_cache dec adm (sub.subset hn) hc
+    | file b =>
+      obtain ⟨_, _, f, _, _, _, _, bind, _⟩ := OneFile.file_frame dec adm (sub.subset hn) hc
       exact ⟨f.packed, bind⟩
   have tags (n) (hn : n ∈ p.write) :
       (isDir old n.name ↔ n.content = .directory) ∧
       (!isDir old n.name && !FlatFiles.linkKey old n.name) = n.isFile := by
     obtain ⟨_, bind⟩ := cached n hn
     cases hc : n.content <;> simp [isDir, FlatFiles.linkKey, Member.isFile, bind, hc]
-  obtain ⟨_, bind⟩ := cached m profile.1
-  have text : FlatFiles.linkKey old m.name := by simp [FlatFiles.linkKey, bind, link]
-  have distinct (n) (hn : n ∈ p.write) (tag : n.isFile) : n.name ≠ m.name := by
-    have blob := (tags n hn).2
-    intro same
-    simp [same, text, tag] at blob
   have dirs (k) : k ∈ l.mkdir ↔ footprint p.write k ∧ (k ∉ ks ∨ k ∈ l.finalize) := by
     have done : k ∈ l.finalize ↔ k ∈ l.mkdir ∧ k ∈ ks := Parents.finish_iff old ks k
     have make := Parents.make_iff old ks k
@@ -129,49 +134,35 @@ theorem mixed_planned {head body : ByteArray} {frames : List Frames.Frame} {q : 
       refine ⟨?_, by grind⟩
       rcases make.mp mk with ⟨x, hx, parent⟩ | ⟨hk, _⟩
       · obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hx
-        exact ⟨n, hn, .inr ((Parents.parent_iff (paths n hn).1 k).mp parent)⟩
+        exact ⟨n, hn, .inr ((Parents.parent_iff (paths n hn) k).mp parent)⟩
       · obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hk
         exact ⟨n, hn, .inl rfl⟩
     · rintro ⟨hit, absent | final⟩
       · obtain ⟨n, hn, rfl | pref⟩ := hit
         · exact False.elim (absent (List.mem_map.mpr ⟨n, hn, rfl⟩))
         · exact make.mpr (.inl ⟨n.name, List.mem_map.mpr ⟨n, hn, rfl⟩,
-            (Parents.parent_iff (paths n hn).1 _).mpr pref⟩)
+            (Parents.parent_iff (paths n hn) _).mpr pref⟩)
       · exact (done.mp final).1
-  have last : ks.filter (FlatFiles.linkKey old) = [m.name] := by
-    apply only _ (List.filter_sublist.nodup unique)
-    intro x
-    constructor
-    · intro hit
-      obtain ⟨hk, ht⟩ := List.mem_filter.mp hit
-      obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hk
-      obtain ⟨_, src⟩ := cached n hn
-      rcases (paths n hn).2 with rfl | dir | ⟨_, file⟩
-      · rfl
-      · simp [FlatFiles.linkKey, src, dir] at ht
-      · simp [FlatFiles.linkKey, src, file] at ht
-    · rintro rfl
-      exact List.mem_filter.mpr ⟨List.mem_map.mpr ⟨m, profile.1, rfl⟩, text⟩
   have files : ks.filter (fun x => !isDir old x && !FlatFiles.linkKey old x) =
       (p.write.filter Member.isFile).map Member.name := by
     rw [show ks = p.write.map Member.name from rfl, List.filter_map]
     congr 1
     exact List.filter_congr fun n hn => (tags n hn).2
-  have order : l.files = (p.write.filter Member.isFile).map Member.name ++ [m.name] := by
-    change (FlatFiles.order old ks).filter _ = _
-    rw [FlatFiles.order, last, List.filter_append, List.filter_filter, files]
-    simp [isDir, bind, link]
-  change MixedLink.Ready old p.write m t l
-  refine ⟨profile, cached, ?_, Parents.top_keys _ _ (fun n hn => (paths n hn).1), dirs, order, ?_, ?_⟩
-  · obtain ⟨safe, n, hn, tag, name⟩ := installable_link _ m t ((plan_safe hp).2 m profile.1).2.2.2 link
-    exact ⟨safe, n, hn, tag, name, distinct n hn tag⟩
+  change LinkLoop.Ready old p.write l
+  refine ⟨cached, ?_, Parents.top_keys _ _ paths, dirs, files, partition old ks, ?_, ?_⟩
+  · intro m hm t link
+    obtain ⟨safe, n, hn, tag, name⟩ := installable_link _ m t ((plan_safe hp).2 m hm).2.2.2 link
+    refine ⟨safe, n, hn, tag, name, ?_⟩
+    obtain ⟨_, bind⟩ := cached m hm
+    have blob := (tags n hn).2
+    intro same
+    simp [same, FlatFiles.linkKey, bind, link, tag] at blob
   · have once : l.mkdir.Nodup := (List.mergeSort_perm _ _).nodup_iff.mpr (Parents.dedup _)
     refine ⟨once, ?_, (List.reverse_perm _).nodup_iff.mpr (List.filter_sublist.nodup once)⟩
-    rw [order, List.nodup_append]
-    refine ⟨(List.filter_sublist.map Member.name).nodup unique, by simp, ?_⟩
-    simp
-    rintro _ x hx tag rfl
-    exact distinct x hx tag
+    rw [show l.files = _ from partition old ks, List.nodup_append]
+    refine ⟨List.filter_sublist.nodup unique, List.filter_sublist.nodup unique, ?_⟩
+    simp [LinkLoop.regular, LinkLoop.links]
+    grind
   · intro n hn
     have key : n.name ∈ ks := List.mem_map.mpr ⟨n, hn, rfl⟩
     rw [show n.name ∈ l.finalize ↔ _ from Parents.finish_iff old ks _, Parents.make_iff]
@@ -179,9 +170,50 @@ theorem mixed_planned {head body : ByteArray} {frames : List Frames.Frame} {q : 
     · rintro ⟨(⟨x, hx, parent⟩ | ⟨_, dir⟩), _⟩
       · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
         exact Parents.ancestor_dir tree (sub.subset hn) (sub.subset hy)
-          ((Parents.parent_iff (paths y hy).1 _).mp parent)
+          ((Parents.parent_iff (paths y hy) _).mp parent)
       · exact (tags n hn).1.mp dir
     · exact fun dir => ⟨.inr ⟨key, (tags n hn).1.mpr dir⟩, key⟩
+
+private theorem sole {old : Cache} {ms : Archive} {m : Member} {t : String}
+    (profile : MixedLink.Profile ms m t)
+    (cached : ∀ n ∈ ms, ∃ packed, old n.name = some ⟨n.row.mode, n.row.mtime, n.content, packed⟩)
+    (x : String) : x ∈ LinkLoop.links old (ms.map Member.name) ↔ x = m.name := by
+  constructor
+  · intro hit
+    obtain ⟨hk, ht⟩ := List.mem_filter.mp hit
+    obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hk
+    obtain ⟨_, src⟩ := cached n hn
+    rcases (profile.2.2 n hn).2 with rfl | dir | ⟨_, file⟩
+    · rfl
+    · simp [FlatFiles.linkKey, src, dir] at ht
+    · simp [FlatFiles.linkKey, src, file] at ht
+  · rintro rfl
+    obtain ⟨_, bind⟩ := cached m profile.1
+    exact List.mem_filter.mpr ⟨List.mem_map.mpr ⟨m, profile.1, rfl⟩,
+      by simp [FlatFiles.linkKey, bind, profile.2.1]⟩
+
+theorem mixed_planned {head body : ByteArray} {frames : List Frames.Frame} {q : Request}
+    {a disk : Archive} {p : Plan} {m : Member} {t : String}
+    (dec : Frames.decode? head body = some frames) (adm : frames.mapM Frames.Frame.archived = .ok a)
+    (hp : plan q a disk = .ok p) (op : q.op = .extract) (live : ¬q.dryrun)
+    (profile : MixedLink.Profile (a.filter (selected q)) m t) :
+    let old := Frames.cache frames
+    let keys := p.write.map Member.name
+    p.write = a.filter (selected q) ∧ p.edit = {} ∧ effects p = packet [] [] keys ∧
+    (∀ n ∈ a, ¬n.name.startsWith (m.name ++ "/")) ∧ MixedLink.Ready old p.write m t (phases old keys) := by
+  obtain ⟨write, edit, packetEq, _, parent, h⟩ :=
+    loop_planned dec adm hp op live (fun n hn => (profile.2.2 n hn).1)
+  rw [← write] at profile
+  let old := Frames.cache frames
+  let ks := p.write.map Member.name
+  have last : LinkLoop.links old ks = [m.name] := by
+    have unique := h.once.2.1
+    rw [h.order, List.nodup_append] at unique
+    apply only _ unique.2.1
+    exact sole profile h.cached
+  exact ⟨write, edit, packetEq, parent m profile.1 t profile.2.1,
+    profile, h.cached, h.target m profile.1 t profile.2.1, h.top, h.mkdir,
+    by rw [h.order, h.files, last], h.once, h.selected⟩
 
 private theorem widen {ms : Archive} {m : Member} {t : String} (h : Profile ms m t) :
     MixedLink.Profile ms m t :=
@@ -224,6 +256,70 @@ theorem exclusive (old : Cache) (fs : Vfs) (k : String) (s : Progress)
     obtain ⟨mode, time, content, packed⟩ := src
     cases content <;> simp [place, h, existsAt]
 
+/-- Status of every key after mkdir and the regular file fold, before any link. -/
+theorem staged {old : Cache} {q : Request} {a disk : Archive} {p : Plan}
+    (hp : plan q a disk = .ok p) (fs : Vfs) (fresh : Fresh fs p.write)
+    (cached : ∀ n ∈ p.write, ∃ packed, old n.name = some ⟨n.row.mode, n.row.mtime, n.content, packed⟩)
+    (mkdir : ∀ k, k ∈ (phases old (p.write.map Member.name)).mkdir ↔
+      footprint p.write k ∧ (k ∉ p.write.map Member.name ∨ k ∈ (phases old (p.write.map Member.name)).finalize))
+    (selectedDir : ∀ n ∈ p.write, n.name ∈ (phases old (p.write.map Member.name)).finalize ↔
+      n.content = .directory)
+    (unique : ((p.write.filter Member.isFile).map Member.name).Nodup) (x : String) :
+    let keys := p.write.map Member.name
+    let l := phases old keys
+    let files := (p.write.filter Member.isFile).map Member.name
+    let w := files.foldl (OneDir.file old .installed) (l.mkdir.foldl OneDir.mkdir fs)
+    w x = if x ∈ LinkLoop.links old keys then none else MixedLink.pending fs p.write l x := by
+  let keys := p.write.map Member.name
+  let l := phases old keys
+  let files := (p.write.filter Member.isFile).map Member.name
+  let created := l.mkdir.foldl OneDir.mkdir fs
+  change files.foldl _ created x = if x ∈ LinkLoop.links old keys then none else MixedLink.pending fs p.write l x
+  have vacancy (n) (hn : n ∈ p.write) (skipFinal : n.name ∉ l.finalize) : created n.name = none := by
+    have empty : fs n.name = none := fresh _ (List.any_eq_true.mpr ⟨n, hn, by simp⟩)
+    have skip : n.name ∉ l.mkdir :=
+      fun hit => ((mkdir _).mp hit).2.elim (fun no => no (List.mem_map.mpr ⟨n, hn, rfl⟩)) skipFinal
+    simp [created, Parents.made, skip, empty]
+  by_cases hit : x ∈ keys
+  · obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hit
+    obtain ⟨_, src⟩ := cached n hn
+    have dir : n.name ∈ l.finalize ↔ n.content = .directory := selectedDir n hn
+    have member : n.name ∈ files ↔ n.isFile := by
+      constructor
+      · intro mem
+        obtain ⟨y, hy, eq⟩ := List.mem_map.mp mem
+        obtain ⟨hy, tag⟩ := List.mem_filter.mp hy
+        obtain ⟨_, bind⟩ := cached y hy
+        rw [eq, src] at bind
+        have same : n.content = y.content := congrArg Source.content (Option.some.inj bind)
+        simpa [Member.isFile, same] using tag
+      · exact fun tag => List.mem_map.mpr ⟨n, List.mem_filter.mpr ⟨hn, tag⟩, rfl⟩
+    cases hc : n.content with
+    | directory =>
+      have mk : n.name ∈ l.mkdir := ((Parents.finish_iff old keys _).mp (dir.mpr hc)).1
+      have empty := fresh _ ((mkdir _).mp mk).1
+      rw [OneDir.outside _ _ _ (by simp [member, Member.isFile, hc])]
+      simp [LinkLoop.links, FlatFiles.linkKey, src, hc, MixedLink.pending, dir, created, Parents.made, mk, empty]
+    | link t =>
+      rw [OneDir.outside _ _ _ (by simp [member, Member.isFile, hc]), vacancy n hn (by simp [dir, hc])]
+      simp [LinkLoop.links, hit, FlatFiles.linkKey, src, hc]
+    | file b =>
+      rw [hc] at src
+      have mem : n.name ∈ files := member.mpr (by simp [Member.isFile, hc])
+      rw [OneDir.wrote hc src _ unique mem _ (vacancy n hn (by simp [dir, hc]))]
+      simp [LinkLoop.links, FlatFiles.linkKey, src, MixedLink.pending, dir, hc, install_member hp fs hn]
+  · have skip : x ∉ files := fun hk => hit ((List.filter_sublist.map Member.name).subset hk)
+    have final : x ∉ l.finalize := fun hk => hit ((Parents.finish_iff old keys x).mp hk).2
+    have miss : (p.write.find? fun n => n.name == x) = none := by
+      simpa [List.find?_eq_none, keys] using hit
+    rw [OneDir.outside _ _ _ skip]
+    simp only [LinkLoop.links, List.mem_filter, hit, false_and, ↓reduceIte, MixedLink.pending, final]
+    by_cases reach : footprint p.write x
+    · have mk : x ∈ l.mkdir := (mkdir x).mpr ⟨reach, .inl hit⟩
+      simp [install, reach, miss, created, Parents.made, mk, fresh _ reach, OneDir.privateDir]
+    · have no : x ∉ l.mkdir := fun hk => reach ((mkdir x).mp hk).1
+      simp [install, reach, created, Parents.made, no]
+
 theorem handoff {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m : Member} {t : String}
     (hp : plan q a disk = .ok p) (h : MixedLink.Ready old p.write m t (phases old (p.write.map Member.name)))
     (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
@@ -255,14 +351,13 @@ theorem handoff {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m : M
   have notFinal (n) (hn : n ∈ p.write) (nd : n.content ≠ .directory) : n.name ∉ l.finalize :=
     fun hit => nd ((h.selected n hn).mp hit)
   have skipLink := notFinal m h.profile.1 (by simp [h.profile.2.1])
-  have vacancy (n) (hn : n ∈ p.write) (skipFinal : n.name ∉ l.finalize) : created n.name = none := by
-    have empty : fs n.name = none := fresh _ (List.any_eq_true.mpr ⟨n, hn, by simp⟩)
-    have skip : n.name ∉ l.mkdir :=
-      fun hit => ((h.mkdir _).mp hit).2.elim (fun no => no (List.mem_map.mpr ⟨n, hn, rfl⟩)) skipFinal
-    simp [created, Parents.made, skip, empty]
-  have start : w m.name = none := by
-    have skip : m.name ∉ files := by grind
-    rw [wrote, OneDir.outside _ _ _ skip, vacancy _ h.profile.1 skipLink]
+  have last (x) : x ∈ LinkLoop.links old keys ↔ x = m.name := sole h.profile h.cached x
+  have atKey (x) : w x = if x = m.name then none else MixedLink.pending fs p.write l x := by
+    rw [wrote]
+    have start := staged hp fs fresh h.cached h.mkdir h.selected unique.1 x
+    change files.foldl _ created x = if x ∈ LinkLoop.links old keys then none else _ at start
+    simpa only [last] using start
+  have start : w m.name = none := by simp [atKey]
   have effect : result = place old w m.name s := by
     unfold result run
     change FlatFiles.free fs reserved (phases old keys).top at free
@@ -274,39 +369,7 @@ theorem handoff {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m : M
   rw [link] at bind
   have off (x) (ne : x ≠ m.name) : result x = w x ∧ result x = MixedLink.pending fs p.write l x := by
     have stay : result x = w x := by simp [effect, place, bind, ne]
-    refine ⟨stay, stay.trans ?_⟩
-    unfold MixedLink.pending
-    by_cases final : x ∈ l.finalize
-    · have mk : x ∈ l.mkdir := ((Parents.finish_iff old keys x).mp final).1
-      have reach := ((h.mkdir _).mp mk).1
-      have skip : x ∉ files := by
-        intro hk
-        obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hk
-        obtain ⟨hn, tag⟩ := List.mem_filter.mp hn
-        simp [Member.isFile, (h.selected n hn).mp final] at tag
-      rw [ite_eq_left final, wrote, OneDir.outside _ _ _ skip]
-      simp [created, Parents.made, mk, fresh _ reach]
-    rw [ite_eq_right final]
-    by_cases hit : x ∈ keys
-    · obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hit
-      obtain same | dir | ⟨b, hc⟩ := (h.profile.2.2 n hn).2
-      · exact False.elim (ne (congrArg Member.name same))
-      · exact False.elim (final ((h.selected n hn).mpr dir))
-      have member : n.name ∈ files :=
-        List.mem_map.mpr ⟨n, List.mem_filter.mpr ⟨hn, by simp [Member.isFile, hc]⟩, rfl⟩
-      obtain ⟨_, src⟩ := h.cached n hn
-      rw [hc] at src
-      rw [wrote, install_member hp fs hn]
-      exact OneDir.wrote hc src _ unique.1 member _ (vacancy n hn final)
-    · have skip : x ∉ files := fun hk => hit ((List.filter_sublist.map Member.name).subset hk)
-      have miss : (p.write.find? fun n => n.name == x) = none := by
-        simpa [List.find?_eq_none, keys] using hit
-      rw [wrote, OneDir.outside _ _ _ skip]
-      by_cases reach : footprint p.write x
-      · have mk := (h.mkdir x).mpr ⟨reach, .inl hit⟩
-        simp [install, reach, miss, created, Parents.made, mk, fresh _ reach, OneDir.privateDir]
-      · have no : x ∉ l.mkdir := fun hk => reach ((h.mkdir x).mp hk).1
-        simp [install, reach, created, Parents.made, no]
+    exact ⟨stay, by rw [stay, atKey, ite_eq_right ne]⟩
   refine ⟨start, ?_, off, ?_, ?_⟩
   · change result m.name = _
     rw [effect]
