@@ -63,6 +63,14 @@ private theorem outside (old : Cache) (reserved : List String) (fs : Vfs) (log :
     rw [ih _ absent.2]
     simp [applyAt, absent.1]
 
+/-- After key resolution and exclusive creation checks, the visible
+effects depend only on the admitted bytes, metadata and progress. -/
+theorem at_fresh {m : Member} {b : ByteArray} (file : m.content = .file b) (s : Progress)
+    {fs : Vfs} (fresh : fs m.name = none) :
+    applyAt fs m.name (steps b m.row.mode m.row.mtime s) m.name = visible m b s := by
+  have mask : m.row.mode &&& 511 = m.row.mode % 512 := Nat.and_two_pow_sub_one_eq_mod _ 9
+  cases s <;> simp [applyAt, fresh, steps, step, visible, mask, Member.node, file]
+
 private theorem at_visit {old : Cache} {p : Plan} (ready : Ready old p) {m : Member}
     (hm : m ∈ p.write) {b : ByteArray} (file : m.content = .file b) (s : Progress)
     {fs : Vfs} {reserved : List String} (fresh : fs m.name = none) (ok : m.name ∉ reserved)
@@ -78,9 +86,7 @@ private theorem at_visit {old : Cache} {p : Plan} (ready : Ready old p) {m : Mem
       obtain ⟨flat, data, _, content, bound⟩ := ready.files m hm
       have : data = b := Content.file.inj (content.symm.trans file)
       have safe := member_component m m.name (by rw [flat]; simp)
-      have mask : m.row.mode &&& 511 = m.row.mode % 512 := Nat.and_two_pow_sub_one_eq_mod _ 9
-      cases s <;> simp [trace, applyAt, flat, safe, fresh, ok, bound, this,
-        steps, step, visible, mask, Member.node, file]
+      simpa [trace, flat, safe, fresh, ok, bound, this] using at_fresh file s fresh
     · have ne : m.name ≠ v.1 := fun eq => other (List.mem_map.mpr ⟨_, mem, eq⟩)
       exact ih (by simp [applyAt, ne, fresh]) tail mem
 
