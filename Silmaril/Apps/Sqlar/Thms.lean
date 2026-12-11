@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Apps.Sqlar.DirLoop
+public import Silmaril.Apps.Sqlar.OneLink
 public import Silmaril.Formats.Sqlite.Sqlar.Native.Image
 import Silmaril.Formats.Sqlite.Sqlar.Native.Thms
 import Silmaril.Formats.Sqlite.Sqlar.Thms
@@ -13,6 +13,7 @@ import Silmaril.Proofs.Apps.Sqlar.FlatFiles
 import Silmaril.Proofs.Apps.Sqlar.OneDir
 import Silmaril.Proofs.Apps.Sqlar.Parents
 import Silmaril.Proofs.Apps.Sqlar.DirLoop
+import Silmaril.Proofs.Apps.Sqlar.OneLink
 
 public section
 namespace Silmaril.Apps.Sqlar
@@ -578,4 +579,81 @@ theorem completion {old : Cache} {q : Request} {a disk : Archive} {p : Plan}
   Proofs.Apps.Sqlar.DirLoop.completion hp h fs reserved fresh free stop reply err faithful
 
 end DirLoop
+
+/-! ## One symbolic link to a selected regular file -/
+
+namespace OneLink
+open OneDir (phases)
+
+theorem link_frame {head body : ByteArray} {frames : List Frames.Frame}
+    {a : Archive} {m : Member} {t : String} (dec : Frames.decode? head body = some frames)
+    (adm : frames.mapM Frames.Frame.archived = .ok a) (hm : m ∈ a) (link : m.content = .link t) :
+    ∃ lo hi f, Frames.Span body lo f hi ∧ f.h.tag = "text" ∧ f.h.target = some t ∧
+      f.h.raw = 0 ∧ f.h.packed = 0 ∧ m.row = ⟨f.name, f.h.mode, f.h.mtime, -1, .text t⟩ ∧
+      Frames.cache frames m.name = some ⟨m.row.mode, m.row.mtime, .link t, f.packed⟩ :=
+  Proofs.Apps.Sqlar.OneLink.link_frame dec adm hm link
+
+theorem parent_refusal {q : Request} {a disk : Archive} {m n : Member} {t : String}
+    (hm : m ∈ a) (hn : n ∈ a) (link : m.content = .link t)
+    (child : n.name.startsWith (m.name ++ "/")) :
+    plan q a disk = .error "invalid archive or source tree" :=
+  Proofs.Apps.Sqlar.OneLink.parent_refusal hm hn link child
+
+theorem unsafe_target {q : Request} {a disk : Archive} {m : Member} {t : String}
+    (op : q.op = .extract) (hm : m ∈ a.filter (selected q)) (link : m.content = .link t)
+    (bad : ¬relative t ∨ ¬∃ n ∈ a.filter (selected q), n.isFile ∧ n.name = targetName m.name t) :
+    ∃ err, plan q a disk = .error err :=
+  Proofs.Apps.Sqlar.OneLink.unsafe_target op hm link bad
+
+theorem planned {head body : ByteArray} {frames : List Frames.Frame} {q : Request}
+    {a disk : Archive} {p : Plan} {m : Member} {t : String}
+    (dec : Frames.decode? head body = some frames) (adm : frames.mapM Frames.Frame.archived = .ok a)
+    (hp : plan q a disk = .ok p) (op : q.op = .extract) (live : ¬q.dryrun)
+    (profile : Profile (a.filter (selected q)) m t) :
+    let old := Frames.cache frames
+    let keys := p.write.map Member.name
+    p.write = a.filter (selected q) ∧ p.edit = {} ∧ effects p = packet [] [] keys ∧
+    (∀ n ∈ a, ¬n.name.startsWith (m.name ++ "/")) ∧ Ready old p.write m t (phases old keys) :=
+  Proofs.Apps.Sqlar.OneLink.planned dec adm hp op live profile
+
+theorem refusal (old : Cache) (fs : Vfs) (reserved keys : List String) (s : Progress)
+    (blocked : ¬FlatFiles.free fs reserved (phases old keys).top) :
+    run old fs reserved keys s = fs :=
+  Proofs.Apps.Sqlar.OneLink.refusal old fs reserved keys s blocked
+
+theorem exclusive (old : Cache) (fs : Vfs) (k : String) (s : Progress)
+    (existsAt : fs k ≠ none) : place old fs k s = fs :=
+  Proofs.Apps.Sqlar.OneLink.exclusive old fs k s existsAt
+
+theorem replay {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m : Member} {t : String}
+    (hp : plan q a disk = .ok p) (h : Ready old p.write m t (phases old (p.write.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
+    (free : FlatFiles.free fs reserved (phases old (p.write.map Member.name)).top) (s : Progress) :
+    let w := prior old fs (phases old (p.write.map Member.name))
+    let result := run old fs reserved (p.write.map Member.name) s
+    w m.name = none ∧
+    (result m.name = match s with
+      | .createError => none
+      | .timeError => some ⟨.link t, none, none⟩
+      | .installed => some m.node) ∧
+    (∀ x, x ≠ m.name → result x = w x ∧ result x = install fs p.write x) ∧
+    (∃ n ∈ p.write, n.isFile ∧ n.name = targetName m.name t ∧
+      w n.name = some n.node ∧ result n.name = w n.name) ∧
+    (s = .installed → result = install fs p.write) :=
+  Proofs.Apps.Sqlar.OneLink.replay hp h fs reserved fresh free s
+
+theorem completion {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m : Member} {t : String}
+    (hp : plan q a disk = .ok p) (h : Ready old p.write m t (phases old (p.write.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
+    (free : FlatFiles.free fs reserved (phases old (p.write.map Member.name)).top)
+    (s : Progress) (reply : Option UInt32) (err : Option Nat)
+    (faithful : reply = some 0 → s = .installed) :
+    let state := run old fs reserved (p.write.map Member.name) s
+    let r := FlatFiles.report state p reply err
+    r.fs = state ∧ (s ≠ .installed → r.status = 1 ∧ r.out = .empty) ∧
+    (s = .installed → r.fs = install fs p.write) ∧
+    (r.status = 0 → r.fs = install fs p.write ∧ r.out = stdout p) :=
+  Proofs.Apps.Sqlar.OneLink.completion hp h fs reserved fresh free s reply err faithful
+
+end OneLink
 end Silmaril.Apps.Sqlar

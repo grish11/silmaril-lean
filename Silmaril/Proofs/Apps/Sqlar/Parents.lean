@@ -90,7 +90,7 @@ private theorem top_iff {name : String} (h : Spelling name) (k : String) :
         · rfl
         · simp at no
 
-private theorem dedup (xs : List String) : xs.eraseDups.Nodup := by
+theorem dedup (xs : List String) : xs.eraseDups.Nodup := by
   cases xs with
   | nil => simp
   | cons x rest =>
@@ -99,7 +99,7 @@ private theorem dedup (xs : List String) : xs.eraseDups.Nodup := by
 termination_by xs.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
-private theorem ancestor_dir {a : Archive} (tree : Tree a) {m n : Member}
+theorem ancestor_dir {a : Archive} (tree : Tree a) {m n : Member}
     (hm : m ∈ a) (hn : n ∈ a) (h : n.name.startsWith (m.name ++ "/")) :
     m.content = .directory := by
   let R := fun x y : Member => y.name.startsWith (x.name ++ "/") → x.content = .directory
@@ -117,16 +117,27 @@ private theorem ancestor_dir {a : Archive} (tree : Tree a) {m n : Member}
   exact List.Pairwise.forall_of_forall_of_flip self (both.imp fun h => h.1)
     (both.imp fun h => h.2) hm hn h
 
-private theorem make_iff (old : Cache) (ks : List String) (k : String) :
+theorem make_iff (old : Cache) (ks : List String) (k : String) :
     k ∈ (phases old ks).mkdir ↔
       (∃ x ∈ ks, k ∈ parents (x.splitOn "/")) ∨ (k ∈ ks ∧ isDir old k) := by
   simp only [phases, List.mem_mergeSort, List.mem_eraseDups, List.mem_flatMap,
     List.mem_append]
   grind
 
-private theorem finish_iff (old : Cache) (ks : List String) (k : String) :
+theorem finish_iff (old : Cache) (ks : List String) (k : String) :
     k ∈ (phases old ks).finalize ↔ k ∈ (phases old ks).mkdir ∧ k ∈ ks := by
   simp [phases]
+
+theorem top_keys (old : Cache) (ms : Archive) (paths : ∀ m ∈ ms, Spelling m.name) (k : String) :
+    k ∈ (phases old (ms.map Member.name)).top ↔ footprint ms k ∧ '/' ∉ k.toList := by
+  simp only [phases, List.map_map, Function.comp_def, List.mem_eraseDups, List.mem_map,
+    footprint, List.any_eq_true, Bool.or_eq_true, beq_iff_eq]
+  constructor
+  · rintro ⟨m, hm, hit⟩
+    obtain ⟨reach, flat⟩ := (top_iff (paths m hm) k).mp hit
+    exact ⟨⟨m, hm, reach⟩, flat⟩
+  · rintro ⟨⟨m, hm, reach⟩, flat⟩
+    exact ⟨m, hm, (top_iff (paths m hm) k).mpr ⟨reach, flat⟩⟩
 
 private theorem layout {ms a : Archive} {old : Cache}
     (tree : Tree a) (sub : ms.Sublist a) (regular : Regular ms)
@@ -169,15 +180,7 @@ private theorem layout {ms a : Archive} {old : Cache}
       · exact .inl ⟨m.name, List.mem_map.mpr ⟨m, hm, rfl⟩, (parent_iff (regular m hm).1 _).mpr pref⟩
   change Layout old ms l
   refine ⟨cached, ?_, ?_, inDir, ?_, ?_⟩
-  · intro k
-    simp only [l, phases, ks, List.map_map, Function.comp_def, List.mem_eraseDups, List.mem_map,
-      footprint, List.any_eq_true, Bool.or_eq_true, beq_iff_eq]
-    constructor
-    · rintro ⟨m, hm, hit⟩
-      obtain ⟨reach, flat⟩ := (top_iff (regular m hm).1 k).mp hit
-      exact ⟨⟨m, hm, reach⟩, flat⟩
-    · rintro ⟨⟨m, hm, reach⟩, flat⟩
-      exact ⟨m, hm, (top_iff (regular m hm).1 k).mpr ⟨reach, flat⟩⟩
+  · exact top_keys old ms (fun m hm => (regular m hm).1)
   · rw [fileKeys, show ks = ms.map Member.name from rfl, List.filter_map]
     congr 1
     apply List.filter_congr
@@ -231,7 +234,7 @@ theorem preflight {old : Cache} {ms : Archive}
   · intro bad s
     simp [run, bad]
 
-private theorem made (ks : List String) (fs : Vfs) (k : String) :
+theorem made (ks : List String) (fs : Vfs) (k : String) :
     ks.foldl mkdir fs k = if k ∈ ks ∧ fs k = none then some privateDir else fs k := by
   induction ks generalizing fs with
   | nil => simp
