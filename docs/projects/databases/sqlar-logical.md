@@ -258,6 +258,34 @@ Check completed candidates against the reference with `checkWith`. Keep
 backend refusals separate from logical rejections and host failures. Lifetime
 validity remains a separate premise for interpreting any proposed write.
 
+## Comparing successful commands
+
+The optional [profile theorems](../../../Silmaril/Formats/Sqlite/Sqlar/Logical/Profiles.lean)
+use the shared [Recognizer.Profile](../../../Silmaril/Prelude/Recognizer/Defs.lean).
+Fix a consistent world `w`. The envelope `Successes unlimited w` relates each
+request to its specified successful value, if any. A profile's `.val` is a
+subrelation of this envelope. Order is pointwise inclusion.
+
+- `specProfile l w` collects successes under the caps `l`. Relaxing caps or
+  extending facts to another consistent world preserves successes.
+- `runProfile l sound sub` collects successful executions of a sound backend
+  with observer facts included in `w.has`. It lies below `specProfile l w`.
+  A correct backend and exact observer agreement give equality.
+- `Recognizer.Profile.project f` retains an existential full value.
+  By `runProfile_project_iff`, a projected match suffices to recover a
+  candidate already known to satisfy the uncapped spec. For example, matching
+  names alone cannot validate arbitrary extracted bytes or permissions.
+
+These comparisons exclude errors and refusals. Use the full result checker
+for diagnostics and unverified candidates. The optional
+[byte-source adapter](../../../Silmaril/Formats/Sqlite/Sqlar/CheckedSource/README.md)
+uses the same existential projection to expose a complete archive.
+
+```sh
+make check CHECK_TARGETS='+Silmaril.Formats.Sqlite.Sqlar.Logical.Profiles +Silmaril.Formats.Sqlite.Sqlar.Logical.ProfileChecks'
+lake env leanchecker --fresh Silmaril.Formats.Sqlite.Sqlar.Logical.Profiles
+```
+
 ## Commuting squares
 
 The [stateless theorems](../../../Silmaril/Formats/Sqlite/Sqlar/Logical/Thms.lean)

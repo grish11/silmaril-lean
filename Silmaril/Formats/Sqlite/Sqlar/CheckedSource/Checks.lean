@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Formats.Sqlite.Sqlar.CheckedSource.Thms
+meta import Silmaril.Formats.Sqlite.File.PageRead.Defs
 meta import Silmaril.Data.IncludeBytes
 meta import Silmaril.Formats.Sqlite.Sqlar.CheckedSource.Defs
 meta import Silmaril.Formats.Sqlite.Sqlar.Logical.Eval
@@ -24,6 +25,12 @@ private def extract : Request := ⟨.extract, false, ["a"], true, false, false�
 #guard (candidate 2).any fun a => a.archive.overflowClaims.flatMap (·.pages) == [4]
 #guard (candidate 2).bind (rows? source) == some [large, small]
 #guard (candidate 2).bind (rows? source.data.toList) == some [large, small]
+
+-- The shared view adapter exposes just its visible extent.
+private def view := File.View.ofBytes ⟨source⟩
+#guard (candidate 2).bind (rows? view) == some [large, small]
+#guard (view.sub? 0 (source.size - 1)).any fun part =>
+  (candidate 2).any fun a => (observe? part a).isNone
 
 private def observed := (candidate 2).bind (observe? source)
 #guard observed.any fun o =>
@@ -59,6 +66,7 @@ private instance : PageRead.Extent Hole where
 #print axioms Represents.ordered
 #print axioms Represents.record_replay
 #print axioms observe_iff
+#print axioms observe_graph
 #print axioms observe_transfer
 #print axioms observe_facts
 #print axioms observe_sound
