@@ -21,12 +21,50 @@ and [archive laws](../../../Silmaril/Formats/Sqlite/Sqlar/Thms.lean).
 | List and remove | `accepted_plan` requires `Tree` and `selectorsOK`. `native_output` connects listing to the cursor projection. `slice_replay` gives the exact JSON effects, sequential deletion and UTF-8 stdout. `accepted_commit` identifies the unselected survivors for this slice. |
 | Insert, update and create | `adds_input` gives source operands, compression and the live gate. Given admitted members, `adds_ready` requires exactly three valid trees, the old archive, sources and proposed result. `duplicate_refusal` covers repeated keys in either input. `adds_plan` gives the edit, JSON effects, empty extraction list and output lines. |
 | Preview | `preview_replay` gives an empty packet, no edit or confirmation and unchanged rows for any cache. The same tree checks apply to the proposed result. |
+| Source bytes | `Frames.sources_sound` constructs the `Cached` relation from an accepted operand-ordered snapshot. `Frames.put_span` locates each put in the input bytes. `Frames.sources_replay` gives the effect packet, exact bindings and resulting rows without a separate `Cached` premise. |
 | SQL bindings | `source_binding` connects admission to the five fields for each key and packed/raw choice. Under `Cached`, `put_replay` resolves every instruction and proves sequential deletes and replacements agree exactly with `Edit.apply` before ordering. |
 | Authorization | `commit_iff` characterizes the exact expected readback. For an ordered input and successful plan, `ordered_commit_iff` accepts precisely a name-ordered permutation of the planned members. `accepted_put_commit` gives unique keys and exact membership. `put_key` and `update_skip` identify the only member at a replaced key and preserve the old member at a skipped key. |
 | Host outcomes | `authorized_outcome` gives the old or expected SQLAR rows, the assumed unrelated-table frame and stdout under the contract below. `atomic_outcome` and `output_failure` also specialize the model to list and remove. |
 
 Argument acceptance is relative to the repository grammar and normalization.
 Full equivalence to SQLite argument spellings and glob behavior is open.
+
+## Snapshot format and admissibility
+
+The [pure decoder](../../../Silmaril/Apps/Sqlar/Frames.lean) is the one
+called by the driver. The initial archive, sources and edit readback
+each use the same private framing. The adapter buffers one snapshot
+before emission. The driver reads an eight-byte envelope, checks its
+bounds and then reads exactly the declared body. This replaces the
+former JSON null terminator. Effect JSON and the commit reply are unchanged.
+
+| Part | Encoding and checks |
+|---|---|
+| Envelope | Two unsigned big-endian 32-bit integers, frame count then body length. At most 1,024 frames and 64 MiB per body. An empty snapshot has eight zero bytes. |
+| Header | At most 32,768 bytes before LF. The UTF-8 line must parse as a `Header` and equal its exact compact JSON re-encoding. All eight keys are required, in lexical order. This excludes extra or repeated JSON keys and noncanonical escapes. |
+| Payload | Exactly `raw` bytes followed by exactly `packed` bytes, with no delimiter or escaping. LF and NUL are ordinary payload bytes. The raw lengths sum to at most 16 MiB. The final frame ends exactly at the end of the body. |
+| Shape | A blob has no target and `size = raw`. A directory has tag `null`, no target and size 0. A link has tag `text`, a string target and size −1. Directories and links have zero raw and packed lengths. Names are unique throughout the snapshot. |
+| Source admission | One contiguous block per requested operand, in order. Its first frame names that operand. Only a directory can be followed by descendants with that name and a slash as prefix. Each frame must pass `fromDisk`. The planner additionally checks tree compatibility. |
+
+`Frames.decode_sound` proves that the decoded list partitions the whole
+body in wire order. Each span fixes the canonical header bytes, LF, raw
+and packed slices. `span_sizes` gives their actual lengths and strict
+progress. `changed_extent` excludes any shorter or longer body with
+the same accepted envelope. A missing frame, extra frame beyond the
+count, incomplete payload or leftover byte within the body precludes
+this partition. `sources_sound` gives ordered equality of the individual
+admissions with the source members and an unambiguous lookup by name.
+`frame_binding` also checks the header size against the planned row.
+The archive and readback paths use `admit` on the stored fields.
+
+These are soundness results for accepted bytes. They do not prove a
+round trip for the Python encoder or correctness of the Lean JSON
+library against an independent JSON specification. Failure during source
+decoding precedes the effect packet. EOF during a read is an error.
+Bytes *outside* the declared body belong to the next protocol phase.
+Unexpected output after the last phase fails the command before stdout,
+possibly **after authorization or filesystem effects**. The protocol
+assumes a responsive peer and correct phase boundaries.
 
 ## One protocol for all live edits
 
@@ -78,14 +116,18 @@ still apply. The following assumptions connect replay to I/O.
   frames and the reply. Both archive snapshots reflect actual storage
   classes and values in the same isolated transaction. The interpreter
   honors the gate and performs no further writes before committing.
-- The scan enumerates exactly the requested stable sources, with accurate
-  metadata and contents. `Cached` requires the binding lookup to retain
-  the inputs to each successful `fromDisk`. File size equals the raw byte
-  count. Lean checks chosen compressed bytes against raw bytes with its
-  zlib decoder. Python's scanner, compressor and framing are trusted for
-  faithful delivery and resource behavior. The readback guarantee relative
-  to the admitted plan is independent of cache fidelity and correct SQL
-  execution. A misreported source could still yield a wrong plan.
+- Source enumeration must be complete and truthful. The block check
+  cannot detect a fabricated or omitted descendant of an operand
+  directory or certify sibling order, file identity, metadata or raw
+  contents. Stable paths and faithful filesystem reads remain premises.
+- Python must retain the same values it transmits when binding SQL. The
+  proof constructs a logical cache from the received bytes. It cannot
+  inspect the Python dictionary. The readback guarantee relative to the
+  admitted plan is independent of cache fidelity and correct SQL execution.
+- Lean checks chosen compressed bytes against the received raw bytes
+  with its zlib decoder. An unused candidate need not decode. Neither
+  optimal compression nor a resource bound on inflate, JSON parsing or
+  total process memory follows from the snapshot limits.
 - The sole SQLAR key uses binary equality and ordering on UTF-8 names.
   SQLite supplies isolation, atomic commit and rollback. For unrelated
   ordinary tables assume that opening, schema checks, DDL, DML and commit
@@ -104,7 +146,7 @@ still apply. The following assumptions connect replay to I/O.
 |---|---|---|---|
 | Help or usage refusal | 0 or 2 | Unchanged | Help only |
 | Snapshot, planning or readback failure before authorization | 1 | Unchanged after rollback | Empty |
-| Uncertain delivery of authorization, COMMIT error or lost completion | 1 | Old or fully committed | Empty |
+| Uncertain delivery of authorization, COMMIT error, trailing peer output or lost completion | 1 | Old or fully committed | Empty |
 | Output failure after successful interpreter exit | 1 | Fully committed for live edits | Possibly a prefix |
 | Successful completion | 0 | Planned result | All planned bytes |
 
@@ -134,10 +176,16 @@ to stderr), update skips, replacements and previews. The shell accepts
 some repeated sources and a trigger that deletes unrelated rows without
 changing SQLAR. Lean refuses those inputs. Test peers alter valid encoded
 bytes, metadata, order or membership. The real interpreter is tested
-with missing authorization and a failing stdout after commit.
+with missing authorization and a failing stdout after commit. The
+[independent peer](../../../tests/formats/sqlar/peer.py) also corrupts
+envelopes, JSON, frame lengths, operand order and payloads. Process
+tests check the refusal stage, status and output channels.
 
-A next step is to move source header and byte-frame decoding into a pure
-function and prove that successful decoding builds the cache relation.
-This would narrow the pipe and source premises. Filesystem extraction
-needs its own trace of exclusive creation and partial effects. SQL,
+The smallest extraction step is one selected regular file with a
+single-component name. Resolve the existing `write` key against the
+initial snapshot, then model exclusive creation, writing its decoded
+bytes and setting mode and mtime. Under a fresh destination and faithful
+operations, relate success to `Member.node` and failures to prefixes
+of those effects. Path resolution, directory and link creation,
+publication and durability would remain outside that result. SQL,
 Python, OS calls, compilation and runtime behavior remain trusted.

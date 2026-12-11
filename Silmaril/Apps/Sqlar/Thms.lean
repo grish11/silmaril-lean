@@ -1,12 +1,13 @@
 module
 
-public import Silmaril.Apps.Sqlar.Replay
+public import Silmaril.Apps.Sqlar.Frames
 public import Silmaril.Formats.Sqlite.Sqlar.Native.Image
 import Silmaril.Formats.Sqlite.Sqlar.Native.Thms
 import Silmaril.Formats.Sqlite.Sqlar.Thms
 import Silmaril.Proofs.Apps.Sqlar.Front
 import Silmaril.Proofs.Apps.Sqlar.Replay
 import Silmaril.Proofs.Apps.Sqlar.Put
+import Silmaril.Proofs.Apps.Sqlar.Frames
 
 public section
 namespace Silmaril.Apps.Sqlar
@@ -210,4 +211,62 @@ theorem authorized_outcome {Extra : Type} (db : Database Extra) (stage : Stage)
     (∀ n, stage = .outputError n → o.rows = result ∧ o.out = (stdout p).extract 0 n) :=
   Proofs.Apps.Sqlar.authorized_outcome db stage ack
 
+/-! ## From the bounded snapshot bytes to the source cache -/
+
+namespace Frames
+
+theorem decode_sound {head body : ByteArray} {fs : List Frame}
+    (h : decode? head body = some fs) : Snapshot head body fs :=
+  Proofs.Apps.Sqlar.Frames.decode_sound h
+
+theorem changed_extent {head body other : ByteArray} {fs : List Frame}
+    (ok : decode? head body = some fs) (diff : other.size ≠ body.size) :
+    decode? head other = none :=
+  Proofs.Apps.Sqlar.Frames.changed_extent ok diff
+
+theorem spans_member {b : ByteArray} {pos : Nat} {fs : List Frame} {f : Frame}
+    (hs : Spans b pos fs) (hf : f ∈ fs) : ∃ lo hi, Span b lo f hi :=
+  Proofs.Apps.Sqlar.Frames.spans_member hs hf
+
+theorem span_sizes {b : ByteArray} {pos stop : Nat} {f : Frame}
+    (h : Span b pos f stop) :
+    pos < stop ∧ stop ≤ b.size ∧ f.raw.size = f.h.raw ∧ f.packed.size = f.h.packed :=
+  Proofs.Apps.Sqlar.Frames.span_sizes h
+
+theorem frame_binding {b : ByteArray} {lo hi : Nat} {f : Frame} {compress : Bool} {m : Member}
+    (hs : Span b lo f hi) (hm : f.disk compress = .ok m) :
+    m.content = f.source.content ∧ m.row = f.source.bindRow f.name (usePacked m) ∧
+    m.row.sz = f.h.size :=
+  Proofs.Apps.Sqlar.Frames.frame_binding hs hm
+
+theorem lookup {fs : List Frame} {f : Frame} (hf : f ∈ fs)
+    (unique : (fs.map Frame.name).Nodup) : cache fs f.name = some f.source :=
+  Proofs.Apps.Sqlar.Frames.lookup hf unique
+
+theorem sources_sound {i : Input} {head body : ByteArray} {disk : Archive}
+    (h : sources? i head body = some disk) :
+    ∃ fs, decode? head body = some fs ∧ Snapshot head body fs ∧ Blocks i.sources fs ∧
+      fs.map (Frame.disk i.compress) = disk.map Except.ok ∧
+      fs.map Frame.name = disk.map Member.name ∧ Cached (cache fs) i.compress disk :=
+  Proofs.Apps.Sqlar.Frames.sources_sound h
+
+theorem put_span {i : Input} {q : Request} {a disk : Archive} {head body : ByteArray}
+    {p : Plan} {m : Member} (src : sources? i head body = some disk)
+    (hp : plan q a disk = .ok p) (hm : m ∈ p.edit.put) :
+    ∃ lo hi f, Span body lo f hi ∧ m.name = f.name ∧ m.row.sz = f.h.size ∧
+      m.content = f.source.content ∧ m.row = f.source.bindRow f.name (usePacked m) :=
+  Proofs.Apps.Sqlar.Frames.put_span src hp hm
+
+theorem sources_replay {c : Call} {a disk : Archive} {head body : ByteArray} {p : Plan}
+    (op : c.q.op.adds) (src : sources? c.input head body = some disk)
+    (hp : plan c.q a disk = .ok p) :
+    ∃ fs, decode? head body = some fs ∧ Snapshot head body fs ∧
+      fs.map Frame.name = disk.map Member.name ∧
+      effects p = packet p.edit.erase (instructions p.edit.put) [] ∧
+      bindings (cache fs) (instructions p.edit.put) = some (p.edit.put.map Member.row) ∧
+      replay (cache fs) p.edit.erase (instructions p.edit.put) (a.map Member.row) =
+        some ((p.edit.apply a).map Member.row) :=
+  Proofs.Apps.Sqlar.Frames.sources_replay op src hp
+
+end Frames
 end Silmaril.Apps.Sqlar
