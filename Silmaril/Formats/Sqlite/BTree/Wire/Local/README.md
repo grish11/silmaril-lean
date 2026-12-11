@@ -27,6 +27,18 @@ views. `readImage_iff` gives the adapter to the image reader used by
 to its backing bytes. `Page.freeblocks_layout` exposes the byte links,
 bounds and ordering proved by `File.Freeblocks`.
 
+## Optional fragment profile
+
+[Space/Defs.lean](Space/Defs.lean) computes the positions of individual
+fragments. Opt in to `Page.DocumentedSpace` for the additional §1.6
+requirements on their lengths and the position of the first freeblock.
+`Page.space_partition` and `Page.space_nodup` give unique coverage of each
+byte of the content area by a cell, freeblock or fragment. This extra pass
+sorts the extents and checks the partition with `File.Freeblocks.covers`.
+It is independent of admission. Two stock SQLite fixtures pass the aggregate
+check but fail this profile. Run
+`lake --wfail build +Silmaril.Formats.Sqlite.BTree.Wire.Local.Space.Checks`.
+
 ## Scope
 
 Only the header's page size, one-byte reserve and auto-vacuum flag
