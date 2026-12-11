@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Apps.Sqlar.Extraction
+public import Silmaril.Apps.Sqlar.Receipt
 public import Silmaril.Formats.Sqlite.Sqlar.Native.Image
 import Silmaril.Formats.Sqlite.Sqlar.Native.Thms
 import Silmaril.Formats.Sqlite.Sqlar.Thms
@@ -19,6 +19,7 @@ import Silmaril.Proofs.Apps.Sqlar.LinkLoop
 import Silmaril.Proofs.Apps.Sqlar.MkdirLoop
 import Silmaril.Proofs.Apps.Sqlar.MemberLoop
 import Silmaril.Proofs.Apps.Sqlar.Extraction
+import Silmaril.Proofs.Apps.Sqlar.Receipt
 
 public section
 namespace Silmaril.Apps.Sqlar
@@ -1044,4 +1045,53 @@ theorem replay {argv : List String} {c : Call} {head body : ByteArray} {frames :
   Proofs.Apps.Sqlar.Extraction.replay args dec adm hp op live paths fs reserved s reply err
 
 end Extraction
+
+/-! ## Bounded extraction completion record -/
+
+namespace Receipt
+
+/-- All bytes are accounted for. Each position decodes to precisely
+the phase and key at that position of the required schedule. -/
+theorem check_iff (rows : Array String) (vs : List Visit) (wire : ByteArray) :
+    check rows vs wire ↔ wire.size = extent vs ∧ wire.extract 0 4 = "SXI1".toUTF8 ∧
+      wire[wire.size - 1]? = some 0 ∧
+      ∀ i v, vs[i]? = some v → visit? rows wire i = some v :=
+  Proofs.Apps.Sqlar.Receipt.check_iff rows vs wire
+
+/-- At most 64 contributed directories, one top, one member or link
+and one finalization per selected row. No bound depends on peer bytes. -/
+theorem extent_bound (old : Cache) (ms : Archive) :
+    extent (schedule old (ms.map Member.name)) ≤ 5 + 268 * ms.length :=
+  Proofs.Apps.Sqlar.Receipt.extent_bound old ms
+
+/-- For a nonempty selection even clean EOF and exit zero require
+a matching record. No honesty premise is needed for this check. -/
+theorem gate_iff (frames : List Frames.Frame) (p : Plan) (wire : ByteArray)
+    (child : Option UInt32) :
+    gate frames p wire child = some 0 ↔ child = some 0 ∧
+      (p.write = [] ∨ check (names frames) (schedule (Frames.cache frames) (p.write.map Member.name)) wire) :=
+  Proofs.Apps.Sqlar.Receipt.gate_iff frames p wire child
+
+/-- Derive the clean-completion premise of Extraction.replay from
+the checked record and truthful per-key returns. Empty plans skip it. -/
+theorem replay {argv : List String} {c : Call} {head body : ByteArray} {frames : List Frames.Frame}
+    {a : Archive} {p : Plan} (args : Accepted argv c)
+    (dec : Frames.decode? head body = some frames) (adm : frames.mapM Frames.Frame.archived = .ok a)
+    (hp : plan c.q a [] = .ok p) (op : c.q.op = .extract) (live : ¬c.q.dryrun)
+    (paths : ∀ n ∈ a.filter (selected c.q), Parents.Spelling n.name)
+    (fs : Vfs) (reserved : List String) (s : Extraction.Stops)
+    (wire : ByteArray) (child : Option UInt32) (err : Option Nat) :
+    let old := Frames.cache frames
+    let keys := p.write.map Member.name
+    let free := FlatFiles.free fs reserved (OneDir.phases old keys).top
+    let reply := gate frames p wire child
+    let outcome := Extraction.first free s reply err
+    let r := Extraction.run old fs reserved p s reply err
+    (free → Fresh fs p.write) → Extraction.Valid old keys outcome →
+    (reply = some 0 → ¬p.write.isEmpty → Honest (names frames) wire fs reserved s) →
+    (reply = some 0 → child = some 0 ∧ free ∧ s = {}) ∧
+    r = Extraction.expected old fs p outcome ∧ (r.status = 0 ↔ outcome = .success) :=
+  Proofs.Apps.Sqlar.Receipt.replay args dec adm hp op live paths fs reserved s wire child err
+
+end Receipt
 end Silmaril.Apps.Sqlar

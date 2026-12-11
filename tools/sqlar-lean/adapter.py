@@ -138,26 +138,43 @@ def metadata(fd, mode, mtime):
 def install(root, names, cache, reserved):
     dirs = set()
     top = set()
+    # Snapshot insertion order is the wire dictionary. A path without a
+    # row uses a proper prefix of the first selected descendant.
+    refs = {k: i.to_bytes(2, "big") + b"\0" for i, k in enumerate(cache)}
     for name in names:
         parts = name.split("/")
         require(all(p not in ("", ".", "..") for p in parts), "unsafe member")
         top.add(parts[0])
-        dirs.update("/".join(parts[:i]) for i in range(1, len(parts)))
+        for i in range(1, len(parts)):
+            parent = "/".join(parts[:i])
+            dirs.add(parent)
+            refs.setdefault(parent, refs[name][:2] + bytes([i]))
         if cache[name][3] is None:
             dirs.add(name)
+    record = bytearray(b"SXI1")
+
+    def returned(tag, key):
+        record.append(tag)
+        record.extend(refs[key])
+
     with directory(root) as base:
         # A fresh top-level name implies freshness of every descendant.
+        passed = []
         for name in top:
             require(name not in reserved, "reserved archive filename")
             try:
                 os.stat(name, dir_fd=base, follow_symlinks=False)
             except FileNotFoundError:
+                passed.append(name)
                 continue
             raise ValueError("destination already exists")
+        for name in sorted(passed):
+            returned(1, name)
         for name in sorted(dirs):
             parent, leaf = os.path.split(name)
             with directory(parent, base) as fd:
                 os.mkdir(leaf, 0o700, dir_fd=fd)
+            returned(2, name)
         for name in sorted(names, key=lambda n: isinstance(cache[n][3], str)):
             mode, mtime, _, data, _ = cache[name]
             parent, leaf = os.path.split(name)
@@ -173,9 +190,15 @@ def install(root, names, cache, reserved):
                     os.utime(leaf, ns=(mtime * 10**9,) * 2, dir_fd=fd, follow_symlinks=False)
                     st = os.stat(leaf, dir_fd=fd, follow_symlinks=False)
                     require(st.st_mtime_ns == mtime * 10**9, "link mtime outside filesystem range")
+            returned(4 if isinstance(data, str) else 3, name)
         for name in sorted(dirs.intersection(names), reverse=True):
             with directory(name, base) as fd:
                 metadata(fd, *cache[name][:2])
+            returned(5, name)
+    # No success bytes may escape before the destination root closes.
+    record.append(0)
+    sys.stdout.buffer.write(record)
+    sys.stdout.buffer.flush()
 
 
 def interpret(req):
