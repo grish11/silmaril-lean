@@ -203,6 +203,10 @@ For the same mixed plans, [directory creation](sqlar-cli.md#ordered-directory-cr
 covers any first mkdir stop. A refusal leaves only the completed
 prefix. An error after creation also leaves the current directory.
 Both bypass file and link installation and directory finalization.
+After successful mkdir, [non-link visits](sqlar-cli.md#non-link-member-visits)
+include selected directory rows. A stop preserves earlier files and
+private directories, leaves later files absent and skips links and
+finalization. Successful visits yield the existing pre-link state.
 Full interpreter refinement and glob
 equivalence to SQLite remain open. Serialization, Python, SQLite, zlib
 resource bounds, the compiler/runtime and OS calls remain trusted or
