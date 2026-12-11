@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Formats.Sqlite.Sqlar.Logical.Thms
+meta import Silmaril.Formats.Sqlite.Sqlar.Logical.Indexed
 meta import Silmaril.Formats.Sqlite.Sqlar.Logical.Eval
 
 /-! Complete expected values for an ordinary archive, plus admission boundaries. -/
@@ -74,6 +75,22 @@ example (a b : World) (p : String) (n : Node)
     (free : a.has (.vacant (top p))) (found : b.has (.present p n)) :
     ¬(a.has.union b.has).Consistent :=
   fun h => h.vacant _ (.inl free) (.inr ⟨p, n, .inr found, rfl⟩)
+
+-- Restricting an actual singleton snapshot discards known vacancy.
+example (r : Row) :
+    (facts (ArchiveOnly.mk (single r))).Subset (singleWorld r).has ∧
+      ¬(singleWorld r).has.Subset (facts (ArchiveOnly.mk (single r))) :=
+  archiveOnly_strict (single r) (r := top r.name) (by simp [observations_facts, single])
+
+-- The profile's preflight guard makes the same input bound in the backend sufficient.
+example : Backend.Correct (Capped.mk Reference.leanZlib 16384) nativeListing :=
+  capped_correct (reference_correct nativeListing) _ (by simp [Fits, nativeListing])
+
+-- Both replacements can be made together.
+example {β : Type} [Backend β] (l : Limits) (q : Request) (o : Observations)
+    (b : β) (ok : Backend.Correct b l) :
+    evalUsing b l q (Indexed.ofSnapshot o) = .ok (eval l q o) := by
+  rw [evalUsing_correct ok, indexed_eval (snapshot_adequate o)]
 
 meta section
 
@@ -184,6 +201,48 @@ private def longRow := { empty with name := longName }
 #guard check supported (request .extract) { archive := [{ link with data := .text longName }] }
   (.error .limit)
 
+-- Indexed lookup with a certified count, no count, a hole and a certified empty archive.
+private def slots : Indexed :=
+  { completeCount? := some 2
+    member? := fun j => if j = 0 then some note else if j = 1 then some empty else none }
+
+#guard checkWith supported listAll slots (.ok (.listed [empty, note]))
+#guard checkWith supported listAll { slots with completeCount? := none }
+  (.error .insufficientObservations)
+#guard checkWith supported one { slots with member? := fun j => if j = 1 then some empty else none }
+  (.error .insufficientObservations)
+#guard checkWith supported listAll { slots with completeCount? := some 0, member? := fun _ => none }
+  (.ok (.listed []))
+#guard checkWith supported listAll { slots with member? := fun _ => some empty } (.error .conflict)
+
+private def indexed := Indexed.ofSnapshot fresh
+#guard checkWith supported (request .extract) indexed (.ok (.extracted names writes))
+#guard checkWith supported (request .extract) (ArchiveOnly.mk indexed) (.error .insufficientObservations)
+#guard checkWith supported one (ArchiveOnly.mk indexed) (.ok (.listed [empty]))
+
+-- The 17-byte zlib stream expands to 48 bytes. Refusal and profile rejection differ.
+private def limited (k : Nat) := Capped.mk Reference.leanZlib k
+
+#guard evalUsing Reference.leanZlib supported (request .extract) indexed = .ok (.ok (.extracted names writes))
+#guard evalUsing (limited 17) supported (request .extract) indexed = .ok (.ok (.extracted names writes))
+#guard evalUsing (limited 16) supported (request .extract) indexed = .error .limit
+#guard evalUsing (limited 16) (cap .packedBytes 16) (request .extract) indexed = .ok (.error .limit)
+-- Even unselected members must pass admission. Raw BLOBs never need inflation.
+#guard evalUsing (limited 16) supported one indexed = .error .limit
+#guard evalUsing (limited 0) supported listAll slots = .ok (.ok (.listed [empty, note]))
+#guard evalUsing (limited 17) supported listAll (Indexed.ofSnapshot { archive := [{ greeting with sz := 47 }] }) =
+  .ok (.error .invalidMember)
+
+#print axioms indexed_complete
+#print axioms indexed_facts
+#print axioms indexed_evalUsing
+#print axioms archiveOnly_strict
+#print axioms reference_correct
+#print axioms capped_correct
+#print axioms evalUsing_sound
+#print axioms evalUsing_subobserver
+#print axioms evalUsing_preserves
+#print axioms evalUsing_iff
 #print axioms evalWith_iff
 #print axioms checkWith_iff
 #print axioms subobserver_sound

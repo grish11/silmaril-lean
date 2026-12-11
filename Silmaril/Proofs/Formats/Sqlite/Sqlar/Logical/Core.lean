@@ -92,7 +92,7 @@ private theorem perform_eq {q : Request} {o : α} {rows : List Row} {es : List E
 
 private theorem eval_rules (l : Limits) (q : Request) (o : α) :
     Rules l q (facts o) (evalWith l q o) := by
-  unfold evalWith
+  unfold evalWith preflight finish
   cases ha : q.op.adds
   · cases hx : Observer.completeArchive? o with
     | none =>
@@ -123,32 +123,32 @@ private theorem eval_rules (l : Limits) (q : Request) (o : α) :
 private theorem rules_eq {l : Limits} {q : Request} {o : α} {out : Result}
     (h : Rules l q (facts o) out) : evalWith l q o = out := by
   cases h with
-  | unsupported ha => simp [evalWith, ha]
+  | unsupported ha => simp [evalWith, preflight, ha]
   | missing ha hn =>
     have hx : Observer.completeArchive? o = none := by
       cases he : Observer.completeArchive? o with
       | none => rfl
       | some xs => exact (hn ⟨xs, he⟩).elim
-    simp [evalWith, ha, hx]
+    simp [evalWith, preflight, ha, hx]
   | limit ha hx hb =>
     simp only [facts] at hx
-    simp [evalWith, ha, hx, hb]
+    simp [evalWith, preflight, ha, hx, hb]
   | @invalidMember xs ha hx hb hn =>
     have hr : readRows (xs.mergeSort byName) = none := by
       cases he : readRows _ with
       | none => rfl
       | some es => exact (hn ⟨es, (readRows_iff ..).mp he⟩).elim
     simp only [facts] at hx
-    simp [evalWith, ha, hx, hb, hr]
+    simp [evalWith, preflight, finish, ha, hx, hb, hr]
   | conflict ha hx hb he hc =>
     simp only [facts] at hx
-    simp [evalWith, ha, hx, hb, (readRows_iff ..).mpr he, hc]
+    simp [evalWith, preflight, finish, ha, hx, hb, (readRows_iff ..).mpr he, hc]
   | badSelector ha hx hb he hc hs =>
     simp only [facts] at hx
-    simp [evalWith, ha, hx, hb, (readRows_iff ..).mpr he, hc, hs]
+    simp [evalWith, preflight, finish, ha, hx, hb, (readRows_iff ..).mpr he, hc, hs]
   | accepted ha hx hb he hc hs hp =>
     simp only [facts] at hx
-    simp [evalWith, ha, hx, hb, (readRows_iff ..).mpr he, hc, hs, perform_eq hp]
+    simp [evalWith, preflight, finish, ha, hx, hb, (readRows_iff ..).mpr he, hc, hs, perform_eq hp]
 
 theorem rules_iff (l : Limits) (q : Request) (o : α) (out : Result) :
     evalWith l q o = out ↔ Rules l q (facts o) out :=
@@ -159,7 +159,7 @@ theorem archive_suffices {β : Type} [Observer β] (l : Limits) (q : Request) {a
     (skip : q.op ≠ .extract ∨ q.dryrun = true) : evalWith l q a = evalWith l q b := by
   have same_action (rs : List Row) (es : List Entry) : perform q a rs es = perform q b rs es := by
     cases ho : q.op <;> simp_all [perform]
-  simp only [evalWith, same, same_action]
+  simp only [evalWith, preflight, finish, same, same_action]
 
 theorem extract_vacant {l : Limits} {q : Request} {w : World} {names : List String}
     {writes : Filesystem} (h : Spec l q w (.ok (.extracted names writes)))

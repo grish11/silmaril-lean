@@ -2,6 +2,7 @@ module
 
 public import Batteries.Data.Except
 public import Silmaril.Formats.Sqlite.Sqlar.Logical.Observer
+public import Silmaril.Formats.Sqlite.Sqlar.Logical.Backend
 
 /-! Pure reference implementation. Inflation is post-checked for exact size.
 Only use trusted inputs or independently bound the decoder's resource use. -/
@@ -46,20 +47,27 @@ def perform (q : Request) (o : α) (rows : List Row) (chosen : List Entry) : Res
     else .ok (.extracted names (chosen.map Entry.pathNode))
   | _ => .error .unsupported
 
-def evalWith (l : Limits) (q : Request) (o : α) : Result :=
+/-- Check logical limits before invoking any payload implementation. -/
+def preflight (l : Limits) (q : Request) (o : α) : Except Error (List Row) :=
   if q.op.adds then .error .unsupported
   else match Observer.completeArchive? o with
   | none => .error .insufficientObservations
-  | some xs =>
-    if ¬WithinRows l q xs then .error .limit
-    else
-      let rows := xs.mergeSort byName
-      match readRows rows with
-      | none => .error .invalidMember
-      | some es =>
-        if ¬xs.Pairwise (fun r s => coexist r s = true) then .error .conflict
-        else if !(selectorsValid q xs) then .error .badSelector
-        else perform q o rows (es.filter fun e => picks q e.row)
+  | some xs => if ¬WithinRows l q xs then .error .limit else .ok xs
+
+def finish (q : Request) (o : α) (xs rows : List Row) (entries : Option (List Entry)) : Result :=
+  match entries with
+  | none => .error .invalidMember
+  | some es =>
+    if ¬xs.Pairwise (fun r s => coexist r s = true) then .error .conflict
+    else if !(selectorsValid q xs) then .error .badSelector
+    else perform q o rows (es.filter fun e => picks q e.row)
+
+def evalWith (l : Limits) (q : Request) (o : α) : Result :=
+  match preflight l q o with
+  | .error err => .error err
+  | .ok xs =>
+    let rows := xs.mergeSort byName
+    finish q o xs rows (readRows rows)
 
 def checkWith (l : Limits) (q : Request) (o : α) (out : Result) : Bool :=
   decide (evalWith l q o = out)
@@ -69,5 +77,28 @@ def eval (l : Limits) (q : Request) (o : Observations) : Result := evalWith l q 
 
 def check (l : Limits) (q : Request) (o : Observations) (out : Result) : Bool :=
   checkWith l q o out
+
+variable {β : Type} [Backend β]
+
+def decodeUsing (b : β) (r : Row) : Except Refusal (Option Content) :=
+  match packed? r with
+  | none => .ok (decode r.sz r.data)
+  | some p => (Backend.inflate b p).map (Option.map Content.file)
+
+def readUsing (b : β) : List Row → Except Refusal (Option (List Entry))
+  | [] => .ok (some [])
+  | r :: rs => do
+    if !shape r then return none
+    let some c ← decodeUsing b r | return none
+    let some es ← readUsing b rs | return none
+    return some (⟨r, c⟩ :: es)
+
+/-- Outer errors mean no decision. Inner errors are logical command outcomes. -/
+def evalUsing (b : β) (l : Limits) (q : Request) (o : α) : Except Refusal Result :=
+  match preflight l q o with
+  | .error err => .ok (.error err)
+  | .ok xs =>
+    let rows := xs.mergeSort byName
+    (readUsing b rows).map (finish q o xs rows)
 
 end Silmaril.Formats.Sqlite.Sqlar.Logical

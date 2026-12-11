@@ -2,6 +2,9 @@ module
 
 public import Silmaril.Formats.Sqlite.Sqlar.Logical.Spec
 public import Silmaril.Formats.Sqlite.Sqlar.Logical.Eval
+public import Silmaril.Formats.Sqlite.Sqlar.Logical.Indexed
+import Silmaril.Proofs.Formats.Sqlite.Sqlar.Logical.Backend
+import Silmaril.Proofs.Formats.Sqlite.Sqlar.Logical.Indexed
 import Silmaril.Proofs.Formats.Sqlite.Sqlar.Logical.Core
 import Silmaril.Proofs.Formats.Sqlite.Sqlar.Logical.World
 
@@ -170,5 +173,108 @@ theorem picks_eq_selected (q : Request) (m : Member) :
 
 theorem pathNode_eq_member (m : Member) :
     Entry.pathNode ⟨m.row, m.content⟩ = (m.name, m.node) := rfl
+
+/-! ### Algorithm contracts and command refinement -/
+
+variable {γ : Type} [Backend γ]
+
+theorem inflateRef_iff (p : Packed) (a : Option ByteArray) :
+    inflateRef p = a ↔ Verdict p a :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.inflateRef_iff p a
+
+theorem reference_correct (l : Limits) : Backend.Correct Reference.leanZlib l :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.reference_correct l
+
+theorem capped_sound {b : γ} (h : Backend.Sound b) (k : Nat) : Backend.Sound (Capped.mk b k) :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.capped_sound h k
+
+theorem capped_correct {b : γ} {l : Limits} (h : Backend.Correct b l) (k : Nat)
+    (cap : ∀ n, Fits l .packedBytes n → n ≤ k) : Backend.Correct (Capped.mk b k) l :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.capped_correct h k cap
+
+theorem inflate_iff {b : γ} {l : Limits} (h : Backend.Correct b l) (p : Packed)
+    (fits : Fits l .packedBytes p.stored.size) (a : Option ByteArray) :
+    Backend.inflate b p = .ok a ↔ Verdict p a := by
+  obtain ⟨ans, done⟩ := h.complete p fits
+  have same := (inflateRef_iff p ans).mpr (h.sound p ans done)
+  simp only [done, Except.ok.injEq, ← same, inflateRef_iff]
+
+/-- A refusal can only originate at a specific shorter BLOB after preflight. -/
+theorem evalUsing_refines {b : γ} (sound : Backend.Sound b) (l : Limits) (q : Request) (o : α) :
+    evalUsing b l q o = .ok (evalWith l q o) ∨
+      ∃ why xs r p, evalUsing b l q o = .error why ∧ preflight l q o = .ok xs ∧
+        r ∈ xs ∧ packed? r = some p ∧ Backend.inflate b p = .error why :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.evalUsing_refines sound l q o
+
+/-- A completed decision includes any logical error. Refusals make no such claim. -/
+theorem evalUsing_sound {b : γ} {l : Limits} {q : Request} {o : α} {w : World} {out : Result}
+    (sound : Backend.Sound b) (agree : Lawful o w) (done : evalUsing b l q o = .ok out) :
+    Spec l q w out :=
+  (evalWith_iff l q agree out).mp (Proofs.Formats.Sqlite.Sqlar.Logical.evalUsing_agrees sound done)
+
+theorem evalUsing_subobserver {b : γ} {l : Limits} {q : Request} {o : α} {w : World} {v : Value}
+    (sound : Backend.Sound b) (sub : (facts o).Subset w.has)
+    (ok : evalUsing b l q o = .ok (.ok v)) : Spec l q w (.ok v) :=
+  subobserver_sound sub (Proofs.Formats.Sqlite.Sqlar.Logical.evalUsing_agrees sound ok)
+
+/-- Coverage of this invocation suffices even if the backend refuses on other archives. -/
+theorem evalUsing_of_handles {b : γ} (sound : Backend.Sound b) (l : Limits)
+    (q : Request) (o : α) (cover : ∀ xs, preflight l q o = .ok xs → Backend.Handles b xs) :
+    evalUsing b l q o = .ok (evalWith l q o) :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.evalUsing_of_handles sound l q o cover
+
+/-- A partial implementation realizes this specified success if it handles
+the packed members of the admitted archive. -/
+theorem evalUsing_preserves {b : γ} {l : Limits} {q : Request} {o : α} {w : World} {v : Value}
+    (sound : Backend.Sound b) (agree : Lawful o w)
+    (cover : ∀ xs, preflight l q o = .ok xs → Backend.Handles b xs)
+    (ok : Spec l q w (.ok v)) : evalUsing b l q o = .ok (.ok v) := by
+  rw [evalUsing_of_handles sound l q o cover, (evalWith_iff l q agree _).mpr ok]
+
+theorem evalUsing_correct {b : γ} {l : Limits} (h : Backend.Correct b l)
+    (q : Request) (o : α) : evalUsing b l q o = .ok (evalWith l q o) :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.evalUsing_correct h q o
+
+theorem evalUsing_iff {b : γ} {l : Limits} (h : Backend.Correct b l) (q : Request)
+    {o : α} {w : World} (agree : Lawful o w) (out : Result) :
+    evalUsing b l q o = .ok out ↔ Spec l q w out := by
+  rw [evalUsing_correct h, Except.ok.injEq, evalWith_iff l q agree]
+
+/-! ### Observation granularity -/
+
+theorem indexed_complete (i : Indexed) (xs : List Row) :
+    facts i (.complete xs) ↔ i.completeCount? = some xs.length ∧
+      ∀ j < xs.length, i.member? j = xs[j]? :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.indexed_complete i xs
+
+theorem snapshot_adequate (o : Observations) : (Indexed.ofSnapshot o).Adequate o :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.snapshot_adequate o
+
+theorem indexed_facts {i : Indexed} {o : Observations} (h : i.Adequate o) :
+    (facts i).Equiv (facts o) :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.indexed_facts h
+
+/-- Even a backend-local refusal is preserved when the same backend sees identical inputs. -/
+theorem indexed_evalUsing (b : γ) {i : Indexed} {o : Observations} (h : i.Adequate o)
+    (l : Limits) (q : Request) : evalUsing b l q i = evalUsing b l q o :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.indexed_evalUsing b h l q
+
+theorem indexed_eval {i : Indexed} {o : Observations} (h : i.Adequate o)
+    (l : Limits) (q : Request) : evalWith l q i = eval l q o := by
+  have same := indexed_evalUsing Reference.leanZlib h l q
+  simpa [eval, evalUsing_correct (reference_correct l)] using same
+
+theorem archiveOnly_sub (o : α) : (facts (ArchiveOnly.mk o)).Subset (facts o) :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.archiveOnly_sub o
+
+theorem archiveOnly_strict (o : α) {r : String} (known : facts o (.vacant r)) :
+    (facts (ArchiveOnly.mk o)).Subset (facts o) ∧
+      ¬(facts o).Subset (facts (ArchiveOnly.mk o)) :=
+  ⟨archiveOnly_sub o, fun reverse => Bool.noConfusion (reverse _ known)⟩
+
+theorem archiveOnly_eval (l : Limits) (q : Request) (o : α)
+    (skip : q.op ≠ .extract ∨ q.dryrun = true) :
+    evalWith l q (ArchiveOnly.mk o) = evalWith l q o :=
+  archive_suffices l q rfl skip
 
 end Silmaril.Formats.Sqlite.Sqlar.Logical

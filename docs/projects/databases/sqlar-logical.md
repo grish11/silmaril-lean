@@ -82,6 +82,40 @@ consistent. Arbitrary worlds can conflict. One may assert vacancy of
 bound. `Facts.compatible_iff` characterizes existence of such a bound.
 `World.join` requires a proof that the union is consistent.
 
+### From member reads to a whole archive
+
+The [indexed adapter](../../../Silmaril/Formats/Sqlite/Sqlar/Logical/Indexed.lean)
+takes `completeCount? : Option Nat` and `member? : Nat → Option Row`.
+A count of `some n` asserts that slots `[0,n)` exhaust the logical sequence.
+Ordinals retain the original ordering and even duplicate names for validation.
+They have no connection to SQLite rowids. The adapter requests each slot in
+order and stops at the first missing answer. It returns a complete empty
+archive for `some 0`. With no count or a missing slot, it makes no complete
+archive assertion. This implementation materializes the rows before checking
+the SQLAR profile. It provides no streaming or allocation guarantee.
+
+`indexed_complete` proves the precise interpretation.
+
+```lean
+facts i (.complete xs) ↔ i.completeCount? = some xs.length ∧
+  ∀ j < xs.length, i.member? j = xs[j]?
+```
+
+Truth of the exhaustiveness claim is a premise. The adapter cannot infer
+it by reading until a lookup fails. `Indexed.Adequate i o` requires count
+and slot agreement with the snapshot `o` and the same three destination
+evidence lists. Out-of-range answers are irrelevant. `snapshot_adequate`
+proves that `Indexed.ofSnapshot o`, backed by an array, meets this premise.
+`indexed_facts` gives pointwise equivalence. `indexed_eval` and
+`indexed_evalUsing` preserve the entire result, including refusals when
+using the same backend.
+
+`ArchiveOnly.mk o` hides the destination evidence of any provider.
+`archiveOnly_sub` proves inclusion, and `archiveOnly_strict` proves
+strict inclusion when the original provider knew a vacant root.
+`archiveOnly_eval` preserves list, remove and previews. Full extraction
+may become insufficiently observed after this restriction.
+
 ## Evidence for one invocation
 
 List, remove and previews need only the complete logical archive, including
@@ -168,6 +202,62 @@ full expansion before rejection. Use trusted fixtures or independently bound
 execution when testing untrusted inputs. No profile guarantees bounded memory
 or time.
 
+## Algorithm implementations
+
+The [backend dictionary](../../../Silmaril/Formats/Sqlite/Sqlar/Logical/Backend.lean)
+is independent of observers. Its only operation is inflation during row
+admission. There are no backend calls in `Action` or `perform`. List and
+remove keep their original semantics, including validation of unselected
+rows. The algorithm does not supply facts about an archive or filesystem.
+
+```lean
+Backend.inflate {β : Type} [Backend β] :
+  β → Packed → Except Refusal (Option ByteArray)
+
+evalUsing {α : Type} [Observer α] {β : Type} [Backend β] :
+  β → Limits → Request → α → Except Refusal Result
+```
+
+`Packed` carries stored bytes, the expected decoded length and a proof
+that the stored bytes are shorter. `Inflates p raw` requires exact length
+and the SQLAR `fileData` relation. The raw equality case is impossible
+for a shorter BLOB. This leaves the library zlib relation described above.
+`inflateRef_iff` proves that the reference implementation decides this
+contract, including malformed input.
+
+| Primitive answer | Obligation of a sound backend |
+|---|---|
+| `.ok (some raw)` | `Inflates p raw` holds. |
+| `.ok none` | No bytes satisfy `Inflates p`. The member is invalid. |
+| `.error why` | No decision. Refusal reasons are `unsupported`, `limit` and `failed`. |
+
+`Backend.Sound b` requires every completed verdict to be true.
+`Backend.Correct b l` includes soundness and total decisions for every
+shorter BLOB whose stored size fits `l .packedBytes`. The domain includes
+malformed streams. No completeness requirement applies outside it.
+`inflate_iff` gives both directions for every verdict in this domain.
+
+`Reference.leanZlib` is correct for every profile. `Capped.mk b k`
+refuses stored inputs larger than `k`, preserving soundness. It is correct
+if `b` is correct and the profile admits no larger packed input. For example,
+the 17-byte fixture expands to 48 bytes. A backend cap of 17 admits it.
+A cap of 16 with the supported profile returns outer `.error .limit`.
+A logical packed-byte cap of 16 returns `.ok (.error .limit)` before
+inflation. Declaring 47 bytes with sufficient caps returns
+`.ok (.error .invalidMember)`. The wrapper limits input size only.
+
+| Command theorem | Premise and conclusion |
+|---|---|
+| `evalUsing_refines` | Soundness gives the reference result or identifies a member and packed request refused by the backend. |
+| `evalUsing_sound` | With soundness and `Lawful o w`, any completed result satisfies `Spec l q w`, including a logical error. |
+| `evalUsing_subobserver` | With soundness and fact inclusion in `w`, a successful value satisfies the specification. |
+| `evalUsing_preserves` | A sound backend with exact observer agreement realizes a specified success if it handles all packed rows in this invocation's admitted archive. It may refuse elsewhere. |
+| `evalUsing_correct` / `evalUsing_iff` | Profile correctness gives exact comparison with `evalWith` and, with lawful observations, both directions of correspondence with `Spec`. |
+
+Check completed candidates against the reference with `checkWith`. Keep
+backend refusals separate from logical rejections and host failures. Lifetime
+validity remains a separate premise for interpreting any proposed write.
+
 ## Verification and implementation search
 
 Use the pinned repository toolchain from the root.
@@ -224,27 +314,31 @@ and checker. For every `l q o w` with `Lawful o w`, require
 `checkWith l q o`, which recomputes the reference result. Keep timeouts,
 crashes and host errors separate. The
 [fixtures](../../../Silmaril/Formats/Sqlite/Sqlar/Logical/Checks.lean)
-exercise two providers, including a partial archive, explicit vacancy,
-missing evidence and conflicting worlds. Fixture agreement alone is insufficient.
+exercise the snapshot, indexed reads, the archive-only restriction and a
+partial test provider, with reference and capped inflation. Fixture agreement
+alone is insufficient.
 
 ## Possible extensions
 
-These interfaces and laws are design sketches only.
+The stateless projection and restriction laws above are implemented. Further
+steps, in dependency order, are design sketches only.
 
-- Typed `ReadRange path offset count` and metadata queries could return
-  unknown, explicit absence or a value. Overlapping reads must agree
-  byte for byte. A known file size determines the readable length
-  `min count (size - offset)` with natural subtraction. Reads reaching
-  EOF must agree with that size. An empty zero-length request alone does
-  not establish EOF. Short or partial reads without EOF evidence remain
-  incomplete. Metadata and all ranges must describe the same file.
-- A state transformer could return an answer, updated cache and a trace of
-  typed queries and answers. Each transition would preserve a relation to
-  the same world. Trace concatenation would follow program composition.
-  Erasing cache and trace should recover the pure outcome under exact
-  agreement, or validate successful proposals given sufficient facts.
-- An effectful VFS could interpret queries in a monad or interaction tree
-  (ITree). A simulation would relate each answered effect to a valid
-  observation at that step, and prove that successful executions project
-  to the pure relation. Host failures, mutation, races and applying writes
-  would require separate assumptions and transition rules.
+1. Typed `ReadRange path offset count` and metadata queries could return
+   unknown, explicit absence or a value. Overlapping reads must agree
+   byte for byte. A known file size determines the readable length
+   `min count (size - offset)` with natural subtraction. Reads reaching
+   EOF must agree with that size. An empty zero-length request alone does
+   not establish EOF. Short or partial reads without EOF evidence remain
+   incomplete. Metadata and all ranges must describe the same file.
+   Prove that complete coverage reconstructs the member returned by the
+   indexed adapter before using ranges in admission.
+2. A state transformer could return an answer, updated cache and a trace of
+   typed queries and answers. Each transition would preserve a relation to
+   the same world. Trace concatenation would follow program composition.
+   Erasing cache and trace should recover the pure outcome under exact
+   agreement, or validate successful proposals given sufficient facts.
+3. An effectful VFS could interpret queries in a monad or interaction tree
+   (ITree). A simulation would relate each answered effect to a valid
+   observation at that step, and prove that successful executions project
+   to the pure relation. Host failures, mutation, races and applying writes
+   would require separate assumptions and transition rules.
