@@ -98,19 +98,29 @@ private theorem persists {old : Cache} {fs : Vfs} {reserved : List String} {p : 
   obtain ⟨fresh, allow⟩ := available ok hm
   exact at_visit ready hm file _ fresh allow uniq hit
 
+theorem visits_full {α : Type} (full : α) (ks : List String) :
+    visitsUntil full ks none = ks.map (fun k => (k, full)) := by
+  induction ks <;> simp_all [visitsUntil]
+
+theorem visits_prefix {α : Type} (full s : α) (before after : List String) (k : String)
+    (first : k ∉ before) :
+    visitsUntil full (before ++ k :: after) (some (k, s)) =
+      before.map (fun x => (x, full)) ++ [(k, s)] := by
+  induction before with
+  | nil => simp [visitsUntil]
+  | cons x xs ih =>
+    simp only [List.mem_cons, not_or] at first
+    simp only [List.cons_append, List.map_cons, visitsUntil, ite_eq_right first.1, ih first.2]
+
 private theorem visits_all (ms : Archive) : visits (ms.map Member.name) none = installed ms := by
-  induction ms <;> simp_all [visits, installed]
+  simp [visits, visits_full, installed, Function.comp_def]
 
 private theorem visits_cut (pre post : Archive) (m : Member) (s : Progress)
     (fresh : m.name ∉ pre.map Member.name) :
     visits ((pre ++ m :: post).map Member.name) (some (m.name, s)) =
       installed pre ++ [(m.name, s)] := by
-  induction pre with
-  | nil => simp [visits, installed]
-  | cons x xs ih =>
-    simp only [List.map_cons, List.mem_cons, not_or] at fresh
-    simp only [List.cons_append, List.map_cons, visits, ite_eq_right fresh.1, ih fresh.2]
-    rfl
+  rw [visits, List.map_append, List.map_cons, visits_prefix _ _ _ _ _ fresh]
+  simp [installed, Function.comp_def]
 
 private theorem log_keys (ms : Archive) : (installed ms).map Prod.fst = ms.map Member.name := by
   simp [installed, Function.comp_def]
