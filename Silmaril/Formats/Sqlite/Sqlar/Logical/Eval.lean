@@ -28,34 +28,36 @@ def readRows : List Row → Option (List Entry)
     let es ← readRows rs
     return ⟨r, c⟩ :: es
 
-def perform (i : Input) (rows : List Row) (chosen : List Entry) : Result :=
+def perform (q : Request) (o : Observations) (rows : List Row) (chosen : List Entry) : Result :=
   let names := chosen.map fun e => e.row.name
-  match i.cmd.op with
+  match q.op with
   | .list => .ok (.listed (chosen.map Entry.row))
   | .remove =>
-    if i.cmd.dryrun then .ok (.preview names)
-    else .ok (.removed (chosen.map Entry.row) (rows.filter fun r => !picks i.cmd r))
+    if q.dryrun then .ok (.preview names)
+    else .ok (.removed (chosen.map Entry.row) (rows.filter fun r => !picks q r))
   | .extract =>
     if !(chosen.all (safeLink chosen)) then .error .unsafeLink
-    else if i.cmd.dryrun then .ok (.preview names)
-    else if !(chosen.all (freshRoot i)) then .error .occupied
-    else .ok (.extracted names (i.fs ++ chosen.map Entry.pathNode))
+    else if q.dryrun then .ok (.preview names)
+    else if chosen.any (occupiedRoot o) then .error .occupied
+    else if !(chosen.all fun e => o.vacant.contains (top e.row.name)) then
+      .error .insufficientObservations
+    else .ok (.extracted names (chosen.map Entry.pathNode))
   | _ => .error .unsupported
 
-def eval (l : Limits) (i : Input) : Result :=
-  if i.cmd.op.adds then .error .unsupported
-  else if ¬Within l i then .error .limit
+def eval (l : Limits) (q : Request) (o : Observations) : Result :=
+  if q.op.adds then .error .unsupported
+  else if ¬Within l q o then .error .limit
   else
-    let rows := i.archive.mergeSort byName
+    let rows := o.archive.mergeSort byName
     match readRows rows with
     | none => .error .invalidMember
     | some es =>
-      if ¬i.archive.Pairwise (fun r s => coexist r s = true) then .error .conflict
-      else if !(selectorsValid i) then .error .badSelector
-      else perform i rows (es.filter fun e => picks i.cmd e.row)
+      if ¬o.archive.Pairwise (fun r s => coexist r s = true) then .error .conflict
+      else if !(selectorsValid q o) then .error .badSelector
+      else perform q o rows (es.filter fun e => picks q e.row)
 
 /-- Check an entire proposed result, including the new state or exact error. -/
-def check (l : Limits) (i : Input) (out : Result) : Bool :=
-  decide (eval l i = out)
+def check (l : Limits) (q : Request) (o : Observations) (out : Result) : Bool :=
+  decide (eval l q o = out)
 
 end Silmaril.Formats.Sqlite.Sqlar.Logical

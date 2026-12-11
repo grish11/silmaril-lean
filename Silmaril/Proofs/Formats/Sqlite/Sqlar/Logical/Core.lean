@@ -54,35 +54,40 @@ theorem readRows_iff (rs : List Row) (es : List Entry) :
       | cons hs hc hr =>
         simp [readRows, guard, hs, (decode_iff ..).mpr hc, (ih _).mpr hr]
 
-private theorem perform_spec (i : Input) (rows : List Row) (es : List Entry)
-    (h : i.cmd.op.adds = false) : Action i rows es (perform i rows es) := by
-  cases ho : i.cmd.op <;> simp [ho, Op.adds] at h
+private theorem perform_spec (q : Request) (o : Observations) (rows : List Row) (es : List Entry)
+    (h : q.op.adds = false) : Action q o rows es (perform q o rows es) := by
+  cases ho : q.op <;> simp [ho, Op.adds] at h
   · simp [perform, ho]
     exact .list ho
   · cases hl : es.all (safeLink es)
     · simp [perform, ho, hl]
       exact .unsafeLink ho (by simpa using hl)
     · have links := List.all_eq_true.mp hl
-      cases hd : i.cmd.dryrun
-      · cases hf : es.all (freshRoot i) <;> simp [perform, ho, hl, hd, hf]
-        · exact .occupied ho links hd (by simpa using hf)
-        · exact .extract ho links hd (List.all_eq_true.mp hf)
+      cases hd : q.dryrun
+      · cases hf : es.any (occupiedRoot o)
+        · have clear : ∀ e ∈ es, occupiedRoot o e = false := by simpa using hf
+          cases hv : es.all (fun e => o.vacant.contains (top e.row.name)) <;>
+            simp [perform, ho, hl, hd, hf, hv, -List.contains_eq_mem]
+          · exact .insufficient ho links hd clear (by simpa using hv)
+          · exact .extract ho links hd clear (by simpa using hv)
+        · simp [perform, ho, hl, hd, hf]
+          exact .occupied ho links hd (List.any_eq_true.mp hf)
       · simp [perform, ho, hl, hd]
         exact .previewExtract ho links hd
-  · cases hd : i.cmd.dryrun <;> simp [perform, ho, hd]
+  · cases hd : q.dryrun <;> simp [perform, ho, hd]
     · exact .remove ho hd
     · exact .previewRemove ho hd
 
-private theorem perform_eq {i : Input} {rows : List Row} {es : List Entry} {out : Result}
-    (h : Action i rows es out) : perform i rows es = out := by
+private theorem perform_eq {q : Request} {o : Observations} {rows : List Row} {es : List Entry} {out : Result}
+    (h : Action q o rows es out) : perform q o rows es = out := by
   cases h <;> simp_all [perform]
-  grind
+  all_goals grind
 
-private theorem eval_spec (l : Limits) (i : Input) : Spec l i (eval l i) := by
+private theorem eval_spec (l : Limits) (q : Request) (o : Observations) : Spec l q o (eval l q o) := by
   unfold eval
-  cases ha : i.cmd.op.adds
-  · by_cases hb : Within l i
-    · cases hr : readRows (i.archive.mergeSort byName) with
+  cases ha : q.op.adds
+  · by_cases hb : Within l q o
+    · cases hr : readRows (o.archive.mergeSort byName) with
       | none =>
         simp [hb, hr]
         apply Spec.invalidMember ha hb
@@ -91,10 +96,10 @@ private theorem eval_spec (l : Limits) (i : Input) : Spec l i (eval l i) := by
         cases hr
       | some es =>
         have he := (readRows_iff ..).mp hr
-        by_cases hc : i.archive.Pairwise (fun r s => coexist r s = true)
-        · cases hs : selectorsValid i <;> simp [hb, hr, hc]
+        by_cases hc : o.archive.Pairwise (fun r s => coexist r s = true)
+        · cases hs : selectorsValid q o <;> simp [hb, hr, hc]
           · exact .badSelector ha hb he hc hs
-          · exact .accepted ha hb he hc hs (perform_spec _ _ _ ha)
+          · exact .accepted ha hb he hc hs (perform_spec _ _ _ _ ha)
         · simp [hb, hr, hc]
           exact .conflict ha hb he hc
     · simp [hb]
@@ -102,13 +107,13 @@ private theorem eval_spec (l : Limits) (i : Input) : Spec l i (eval l i) := by
   · simp
     exact .unsupported ha
 
-private theorem spec_eq {l : Limits} {i : Input} {out : Result}
-    (h : Spec l i out) : eval l i = out := by
+private theorem spec_eq {l : Limits} {q : Request} {o : Observations} {out : Result}
+    (h : Spec l q o out) : eval l q o = out := by
   cases h with
   | unsupported ha => simp [eval, ha]
   | limit ha hb => simp [eval, ha, hb]
   | invalidMember ha hb hn =>
-    have hr : readRows (i.archive.mergeSort byName) = none := by
+    have hr : readRows (o.archive.mergeSort byName) = none := by
       cases he : readRows _ with
       | none => rfl
       | some es => exact (hn ⟨es, (readRows_iff ..).mp he⟩).elim
@@ -118,12 +123,32 @@ private theorem spec_eq {l : Limits} {i : Input} {out : Result}
   | accepted ha hb he hc hs hp =>
     simp [eval, ha, hb, (readRows_iff ..).mpr he, hc, hs, perform_eq hp]
 
-theorem eval_iff (l : Limits) (i : Input) (out : Result) :
-    eval l i = out ↔ Spec l i out :=
-  ⟨fun h => h ▸ eval_spec l i, spec_eq⟩
+theorem eval_iff (l : Limits) (q : Request) (o : Observations) (out : Result) :
+    eval l q o = out ↔ Spec l q o out :=
+  ⟨fun h => h ▸ eval_spec l q o, spec_eq⟩
 
-theorem limit_iff (l : Limits) (i : Input) :
-    Spec l i (.error .limit) ↔ i.cmd.op.adds = false ∧ ¬Within l i := by
+theorem archive_suffices (l : Limits) (q : Request) {a b : Observations}
+    (same : a.archive = b.archive) (skip : q.op ≠ .extract ∨ q.dryrun = true) :
+    eval l q a = eval l q b := by
+  have same_action (rs : List Row) (es : List Entry) : perform q a rs es = perform q b rs es := by
+    cases ho : q.op <;> simp_all [perform]
+  simp only [eval, Within, selectorsValid, same, same_action]
+  rfl
+
+theorem extract_vacant {l : Limits} {q : Request} {o : Observations} {names : List String}
+    {writes : Filesystem} (h : Spec l q o (.ok (.extracted names writes)))
+    {p : String} {n : Node} (hp : (p, n) ∈ writes) : top p ∈ o.vacant := by
+  cases h with
+  | accepted _ _ _ _ _ action =>
+    cases action with
+    | extract _ _ _ _ vacant =>
+      obtain ⟨e, he, eq⟩ := List.mem_map.mp hp
+      have name : e.row.name = p := congrArg Prod.fst eq
+      rw [← name]
+      exact vacant e he
+
+theorem limit_iff (l : Limits) (q : Request) (o : Observations) :
+    Spec l q o (.error .limit) ↔ q.op.adds = false ∧ ¬Within l q o := by
   constructor
   · intro h
     cases h with
@@ -135,8 +160,8 @@ private theorem path_mono {l k : Limits} (h : Relaxes l k) {s : String}
     (p : PathFits l s) : PathFits k s :=
   ⟨h _ _ p.1, h _ _ p.2.1, fun t ht => h _ _ (p.2.2 t ht)⟩
 
-theorem within_mono {l k : Limits} (h : Relaxes l k) {i : Input}
-    (p : Within l i) : Within k i := by
+theorem within_mono {l k : Limits} (h : Relaxes l k) {q : Request} {o : Observations}
+    (p : Within l q o) : Within k q o := by
   obtain ⟨count, size, names, rows⟩ := p
   refine ⟨h _ _ count, h _ _ size, fun s hs => path_mono h (names s hs), ?_⟩
   intro r hr
@@ -152,8 +177,8 @@ theorem within_mono {l k : Limits} (h : Relaxes l k) {i : Input}
     simp only [hd] at payload
     exact fun hb => h _ _ (payload hb)
 
-theorem spec_relax {l k : Limits} {i : Input} {out : Result}
-    (h : Relaxes l k) (s : Spec l i out) (hn : out ≠ .error .limit) : Spec k i out := by
+theorem spec_relax {l k : Limits} {q : Request} {o : Observations} {out : Result}
+    (h : Relaxes l k) (s : Spec l q o out) (hn : out ≠ .error .limit) : Spec k q o out := by
   cases s with
   | unsupported ha => exact .unsupported ha
   | limit => exact (hn rfl).elim
@@ -187,8 +212,8 @@ private theorem declared_le_total {rs : List Row} {r : Row} (h : r ∈ rs) :
     · have := ih ht
       omega
 
-theorem supported_member_iff {i : Input} (bounds : Within supported i) {r : Row}
-    (mem : r ∈ i.archive) (c : Content) : shape r ∧ Payload r.sz r.data c ↔ Valid r c := by
+theorem supported_member_iff {q : Request} {o : Observations} (bounds : Within supported q o) {r : Row}
+    (mem : r ∈ o.archive) (c : Content) : shape r ∧ Payload r.sz r.data c ↔ Valid r c := by
   obtain ⟨hn, hd⟩ := bounds.2.2.2 r mem
   refine ⟨fun h => supported_row hn hd h.1 h.2, ?_⟩
   rintro ⟨path, lo, hi, rep⟩

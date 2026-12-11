@@ -10,27 +10,44 @@ namespace Silmaril.Formats.Sqlite.Sqlar.Logical
 
 deriving instance DecidableEq for Node
 
-/-- A finite, root-relative tree. Omitted proper ancestors denote private directories. -/
+/-- A finite tree of proposed writes. Omitted proper ancestors denote private directories. -/
 abbrev Filesystem := List (String × Node)
 
-def lookup (fs : Filesystem) (name : String) : Option Node :=
+def lookupWrite (fs : Filesystem) (name : String) : Option Node :=
   match fs.find? (fun p => p.1 == name) with
   | some p => some p.2
   | none => if fs.any (fun p => p.1.startsWith (name ++ "/"))
       then some ⟨.directory, some 448, none⟩ else none
 
-/-- `cmd` is normalized. The root is the source or destination as appropriate.
-Reserved names are top-level destination components supplied by the caller. -/
-structure Input where
-  cmd : Request
+/-- A complete logical archive and partial evidence about the initial filesystem.
+A vacant root is explicitly absent and unreserved. Omission conveys no information. -/
+structure Observations where
   archive : List Row
-  fs : Filesystem := []
+  present : List (String × Node) := []
+  vacant : List String := []
   reserved : List String := []
 
-/-- Fields absent from a result are unchanged. Rows retain all five SQL values. -/
+def top (name : String) : String := (name.splitOn "/").headD ""
+
+/-- A logical input view at one instant, used only to state the validity assumption. -/
+structure View where
+  archive : List Row
+  fs : Vfs
+  reserved : String → Bool
+
+/-- Each supplied fact holds throughout a nonempty invocation. The root closure
+condition lets a single negative lookup cover the whole subtree. -/
+structure Stable {steps : Nat} (o : Observations) (v : Fin (steps + 1) → View) : Prop where
+  archive : ∀ t, (v t).archive = o.archive
+  present : ∀ t p n, (p, n) ∈ o.present → (v t).fs p = some n
+  vacant : ∀ t r, r ∈ o.vacant → (v t).fs r = none ∧ (v t).reserved r = false
+  reserved : ∀ t r, r ∈ o.reserved → (v t).reserved r = true
+  roots : ∀ t p, (v t).fs (top p) = none → (v t).fs p = none
+
+/-- These proposals never modify the input view. Rows retain all five SQL values. -/
 inductive Value where
   | listed (rows : List Row)
-  | extracted (names : List String) (fs : Filesystem)
+  | extracted (names : List String) (writes : Filesystem)
   | removed (deleted remaining : List Row)
   | preview (names : List String)
   deriving DecidableEq
@@ -43,6 +60,7 @@ inductive Error where
   | badSelector
   | unsafeLink
   | occupied
+  | insufficientObservations
   deriving DecidableEq, Repr
 
 /-- Host failures belong outside this pure result. -/
@@ -77,10 +95,10 @@ def coexist (r s : Row) : Bool :=
   (r.data == .null || !s.name.startsWith (r.name ++ "/")) &&
   (s.data == .null || !r.name.startsWith (s.name ++ "/"))
 
-def selectorsValid (i : Input) : Bool :=
-  (i.cmd.op != .remove || !i.cmd.names.isEmpty) &&
-  i.cmd.names.all fun p =>
-    safePath p && (!i.cmd.shell || i.archive.any fun r => direct i.cmd p r.name)
+def selectorsValid (q : Request) (o : Observations) : Bool :=
+  (q.op != .remove || !q.names.isEmpty) &&
+  q.names.all fun p =>
+    safePath p && (!q.shell || o.archive.any fun r => direct q p r.name)
 
 /-- Includes the shell's byte-counted prefix rule on text. -/
 def picks (q : Request) (r : Row) : Bool :=
@@ -94,9 +112,10 @@ def safeLink (chosen : List Entry) (e : Entry) : Bool :=
       f.row.mode / 4096 == 8 && f.row.name == targetName e.row.name t
   | _ => true
 
-def freshRoot (i : Input) (e : Entry) : Bool :=
-  let top := (e.row.name.splitOn "/").headD ""
-  !i.reserved.contains top && (lookup i.fs top).isNone
+/-- Positive evidence anywhere under a root blocks extraction there. -/
+def occupiedRoot (o : Observations) (e : Entry) : Bool :=
+  let r := top e.row.name
+  o.reserved.contains r || o.present.any (fun p => top p.1 == r)
 
 inductive Resource where
   | members | decodedBytes | packedBytes | pathBytes | depth | componentBytes
@@ -146,11 +165,11 @@ instance (l : Limits) (q : Request) (r : Row) : Decidable (PayloadFits l q r) :=
   split <;> infer_instance
 
 /-- Charge every declared positive size before inflation, including unselected members. -/
-def Within (l : Limits) (i : Input) : Prop :=
-  Fits l .members i.archive.length ∧
-  Fits l .decodedBytes (i.archive.map fun r => r.sz.toNat).sum ∧
-  (∀ p ∈ i.cmd.names, PathFits l p) ∧
-  ∀ r ∈ i.archive, PathFits l r.name ∧ PayloadFits l i.cmd r
+def Within (l : Limits) (q : Request) (o : Observations) : Prop :=
+  Fits l .members o.archive.length ∧
+  Fits l .decodedBytes (o.archive.map fun r => r.sz.toNat).sum ∧
+  (∀ p ∈ q.names, PathFits l p) ∧
+  ∀ r ∈ o.archive, PathFits l r.name ∧ PayloadFits l q r
   deriving Decidable
 
 end Silmaril.Formats.Sqlite.Sqlar.Logical
