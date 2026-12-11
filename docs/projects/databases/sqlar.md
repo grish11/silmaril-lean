@@ -187,6 +187,10 @@ and after chmod and preserves completed predecessors across CLI errors.
 implicit parents with regular files. The proof relates its cached text
 to the installed node and preserves its distinct selected regular
 target, including when link creation or timestamp readback fails.
+[Mixed plans](sqlar-cli.md#one-link-with-selected-directories) also
+cover selected directories. A link error skips their finalization.
+A later directory error preserves the installed link and target.
+Completed replay agrees with the functional filesystem at every key.
 Full interpreter refinement and glob
 equivalence to SQLite remain open. Serialization, Python, SQLite, zlib
 resource bounds, the compiler/runtime and OS calls remain trusted or

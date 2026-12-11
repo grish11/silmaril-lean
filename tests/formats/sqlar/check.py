@@ -807,7 +807,7 @@ sys.addaudithook(observe)
 exec(compile(sys.argv[1], "<adapter>", "exec"), {{"__name__": "__main__"}})
 """)
     shim = Path("shim/python3")
-    shim.parent.mkdir()
+    shim.parent.mkdir(exist_ok=True)
     shim.write_text('#!/bin/sh\n[ "$#" -eq 6 ] && [ "$5" = "-c" ] || exit 2\n'
                     'exec "$REAL_PYTHON" "$1" "$2" "$3" "$4" refuse.py "$6"\n')
     shim.chmod(0o700)
@@ -947,6 +947,70 @@ def one_link():
     assert Path("file", key).read_bytes() == BIG and not os.path.lexists("file/d/a")
     sql(db, "UPDATE sqlar SET mtime=789 WHERE name='z'")
     assert rows(db) == initial and other(db) == extras
+
+
+def mixed_link():
+    global COUNT
+    db = "tree.db"
+    shutil.copyfile("../mixed.db", db)
+    # d/i is implicit. The link sorts before its target in the packet.
+    # Finalization visits d/z, d/i/u, d, in that order.
+    for row in [("d/a", 0o120400, 222, -1, "i/u/file"),
+                ("d/i/u/file", 0o100640, 123, len(BIG), zlib.compress(BIG)),
+                ("d/z/raw", 0o100600, 124, len(BINARY), BINARY),
+                ("d", 0o40750, 456, 0, None),
+                ("d/i/u", 0o40751, 678, 0, None),
+                ("d/z", 0o40755, 789, 0, None)]:
+        sql(db, "INSERT INTO sqlar VALUES(?,?,?,?,?)", *row)
+    initial, extras = rows(db), other(db)
+    expected = b"d\nd/a\nd/i/u\nd/i/u/file\nd/z\nd/z/raw\n"
+    inject = {"create": 'event == "os.symlink"',
+              "chmod": 'event == "os.chmod" and args[1] == 0o751 and stat.S_ISDIR(os.fstat(args[0]).st_mode)'}
+    mtime = {"link-time": ("d/a", 222), "dir-time": ("d/i/u", 678)}
+    for case in ("ok", "create", "link-time", "chmod", "dir-time"):
+        root = Path(case)
+        root.mkdir()
+        root.chmod(0o700)
+        env = refusal_hook(inject[case], "injected " + case) if case in inject else None
+        if case in mtime:
+            name, stamp = mtime[case]
+            sql(db, "UPDATE sqlar SET mtime=? WHERE name=?", 2**63 - 1, name)
+        p = subprocess.run([LEAN, "ar", "-xvf", db, "-C", root, "d"], env=env,
+                           capture_output=True, timeout=30)
+        COUNT += 1
+        if case == "ok":
+            assert p.returncode == 0 and p.stdout == expected and not p.stderr
+        else:
+            assert p.returncode == 1 and not p.stdout and p.stderr
+            if case in inject:
+                assert ("injected " + case).encode() in p.stderr
+        if case in mtime:
+            sql(db, "UPDATE sqlar SET mtime=? WHERE name=?", stamp, name)
+
+        def node(key, mode, t=None):
+            st = (root / key).lstat()
+            assert st.st_mode == mode
+            if t is not None:
+                assert st.st_mtime_ns == t * 10**9
+
+        node("d/i/u/file", 0o100640, 123)
+        node("d/z/raw", 0o100600, 124)
+        assert (root / "d/i/u/file").read_bytes() == BIG and (root / "d/z/raw").read_bytes() == BINARY
+        link = root / "d/a"
+        if case == "create":
+            assert not os.path.lexists(link)
+        else:
+            assert os.readlink(link) == "i/u/file"
+            if case != "link-time":
+                assert link.lstat().st_mtime_ns == 222 * 10**9
+        node("d/i", 0o40700)
+        if case in ("create", "link-time"):
+            node("d/z", 0o40700)
+        else:
+            node("d/z", 0o40755, 789)
+        node("d/i/u", 0o40751 if case in ("ok", "dir-time") else 0o40700, 678 if case == "ok" else None)
+        node("d", 0o40750 if case == "ok" else 0o40700, 456 if case == "ok" else None)
+        assert rows(db) == initial and other(db) == extras
 
 
 def refusals():
@@ -1096,6 +1160,9 @@ with tempfile.TemporaryDirectory() as tmp:
     Path("one-link").mkdir()
     with contextlib.chdir("one-link"):
         one_link()
+    Path("mixed-link").mkdir()
+    with contextlib.chdir("mixed-link"):
+        mixed_link()
     refusals()
     malformed()
     if SQLAR:

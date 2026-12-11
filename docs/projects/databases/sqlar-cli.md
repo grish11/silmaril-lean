@@ -8,7 +8,7 @@ composes with [native listing](sqlar-native.md) and models
 [ordered extraction of flat regular files](#ordered-extraction-and-completion),
 [one explicit directory with direct regular children](#one-explicit-directory),
 [implicit parents in regular trees](#implicit-parents-in-regular-trees)
-and [one symbolic link to a selected file](#one-symbolic-link)
+and [one symbolic link with selected directories](#one-link-with-selected-directories)
 under a host contract.
 General extraction, database publication and the host interpreter remain
 outside the proof. There is no native writer.
@@ -36,6 +36,7 @@ and [archive laws](../../../Silmaril/Formats/Sqlite/Sqlar/Thms.lean).
 | Regular trees | `Parents.planned` derives the partition of the footprint into files and directories. `implicit_iff` identifies the directories that skip metadata. `order`, `preflight`, `success` and `first_write_error` cover the existing phases at the indicated stopping points. |
 | Directory metadata | `DirLoop.interrupted` gives the filesystem when reverse finalization stops at any selected directory. `completion` relates that state to the interpreter reply and stdout. |
 | One symbolic link | `OneLink.planned` derives the distinct regular target and link-last order. `replay` gives the exact link node and preserves the installed target through every modeled link stage. |
+| One link with selected directories | `MixedLink.handoff` establishes the input to reverse finalization. `link_failure`, `interrupted` and `success` distinguish the resulting filesystems. |
 
 Argument acceptance is relative to the repository grammar and normalization.
 Full equivalence to SQLite argument spellings and glob behavior is open.
@@ -531,6 +532,43 @@ equality of content, permissions and mtime at its modeled key.
 Access times, kernel name resolution, hostile races, publication and
 durability are outside the result. Progress is a host observation.
 
+### One link with selected directories
+
+The [mixed profile](../../../Silmaril/Apps/Sqlar/MixedLink.lean)
+also permits selected directory rows. It uses the same path, cache,
+freshness and host premises as the one-link and directory results.
+`MixedLink.planned` derives the phase lists from the decoded archive
+and live plan. Shared parents are created once, the link is last
+among non-directory writes and only selected directories are
+finalized. `Parents.order` applies to the same lists. The previous
+`OneLink.planned` and `replay` specialize the mixed proofs to an
+empty finalization list.
+
+After preflight, mkdir and successful regular file installation,
+`handoff` gives the state at the end of the link step. On link
+success this is `pending`, the functional install with every key
+on the finalization list still at 0700 with unspecified mtime.
+On link creation or timestamp failure, `link_failure` bypasses
+the entire directory loop. The target retains its full node and
+all created directories remain private.
+
+`interrupted` applies the same directory prefix law as
+`DirLoop.interrupted` to the state established by link success.
+Every completed predecessor agrees with the functional install.
+The current directory has the stage-specific `DirLoop.visible`
+node. The suffix stays private. Every key outside the loop retains
+its state at entry, including the link with confirmed mtime, the
+regular target and all implicit parents. `success` proves equality
+with `install fs p.write` at every key. `completion` uses the
+existing report function and faithful reply premise for both phases.
+The interpreter sends no intermediate acknowledgement.
+
+Here link success means the whole link iteration returned. An error
+closing its parent descriptor after link readback but before entering
+the directory loop is outside the three modeled link stages.
+The mixed theorem also excludes earlier mkdir or file failures,
+multiple links, hostile races, publication and durability.
+
 ## Evidence and remaining work
 
 ```sh
@@ -602,6 +640,14 @@ an occupied dangling top-level entry, an injected link creation
 refusal and real timestamp errors on the link or final regular file.
 The file failure prevents link creation and is tested only here.
 
-A next step is to compose the one-link result with explicit directory
-finalization after the link's timestamp has been confirmed.
+The mixed regression selects `d/a` pointing to `i/u/file` and the
+directories `d/z`, `d/i/u`, `d` in reverse finalization order.
+`d/i` is implicit. Audit hooks inject link creation and second
+directory chmod refusals. Out-of-range timestamps exercise real
+errors on the link and second directory. All cases check target
+and sibling bytes, modes and mtimes, visible directory and link
+state, process status, output and unrelated tables.
+
+A next step is to cover a later regular file failure in a mixed
+plan, before the link and directory phases start.
 SQL, Python, OS calls, compilation and runtime behavior remain trusted.

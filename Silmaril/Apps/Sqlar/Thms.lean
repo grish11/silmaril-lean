@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Apps.Sqlar.OneLink
+public import Silmaril.Apps.Sqlar.MixedLink
 public import Silmaril.Formats.Sqlite.Sqlar.Native.Image
 import Silmaril.Formats.Sqlite.Sqlar.Native.Thms
 import Silmaril.Formats.Sqlite.Sqlar.Thms
@@ -14,6 +14,7 @@ import Silmaril.Proofs.Apps.Sqlar.OneDir
 import Silmaril.Proofs.Apps.Sqlar.Parents
 import Silmaril.Proofs.Apps.Sqlar.DirLoop
 import Silmaril.Proofs.Apps.Sqlar.OneLink
+import Silmaril.Proofs.Apps.Sqlar.MixedLink
 
 public section
 namespace Silmaril.Apps.Sqlar
@@ -656,4 +657,94 @@ theorem completion {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m 
   Proofs.Apps.Sqlar.OneLink.completion hp h fs reserved fresh free s reply err faithful
 
 end OneLink
+
+/-! ## One symbolic link followed by selected directory metadata -/
+
+namespace MixedLink
+open OneDir (phases privateDir Finalize)
+
+theorem planned {head body : ByteArray} {frames : List Frames.Frame} {q : Request}
+    {a disk : Archive} {p : Plan} {m : Member} {t : String}
+    (dec : Frames.decode? head body = some frames) (adm : frames.mapM Frames.Frame.archived = .ok a)
+    (hp : plan q a disk = .ok p) (op : q.op = .extract) (live : ¬q.dryrun)
+    (profile : Profile (a.filter (selected q)) m t) :
+    let old := Frames.cache frames
+    let keys := p.write.map Member.name
+    p.write = a.filter (selected q) ∧ p.edit = {} ∧ effects p = packet [] [] keys ∧
+    (∀ n ∈ a, ¬n.name.startsWith (m.name ++ "/")) ∧ Ready old p.write m t (phases old keys) :=
+  Proofs.Apps.Sqlar.OneLink.mixed_planned dec adm hp op live profile
+
+theorem handoff {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m : Member} {t : String}
+    (hp : plan q a disk = .ok p) (h : Ready old p.write m t (phases old (p.write.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
+    (free : FlatFiles.free fs reserved (phases old (p.write.map Member.name)).top) (s : OneLink.Progress) :
+    let l := phases old (p.write.map Member.name)
+    let w := OneLink.prior old fs l
+    let result := OneLink.run old fs reserved (p.write.map Member.name) s
+    w m.name = none ∧
+    (result m.name = match s with
+      | .createError => none
+      | .timeError => some ⟨.link t, none, none⟩
+      | .installed => some m.node) ∧
+    (∀ x, x ≠ m.name → result x = w x ∧ result x = pending fs p.write l x) ∧
+    (∃ n ∈ p.write, n.isFile ∧ n.name = targetName m.name t ∧
+      w n.name = some n.node ∧ result n.name = w n.name) ∧
+    (s = .installed → result = pending fs p.write l) :=
+  Proofs.Apps.Sqlar.OneLink.handoff hp h fs reserved fresh free s
+
+theorem refusal (old : Cache) (fs : Vfs) (reserved keys : List String) (s : OneLink.Progress)
+    (stop : Option (String × Finalize)) (blocked : ¬FlatFiles.free fs reserved (phases old keys).top) :
+    run old fs reserved keys s stop = fs :=
+  Proofs.Apps.Sqlar.MixedLink.refusal old fs reserved keys s stop blocked
+
+theorem link_failure {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m : Member} {t : String}
+    (hp : plan q a disk = .ok p) (h : Ready old p.write m t (phases old (p.write.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
+    (free : FlatFiles.free fs reserved (phases old (p.write.map Member.name)).top)
+    (s : OneLink.Progress) (failed : s ≠ .installed) (stop : Option (String × Finalize)) :
+    let l := phases old (p.write.map Member.name)
+    let result := run old fs reserved (p.write.map Member.name) s stop
+    result = OneLink.run old fs reserved (p.write.map Member.name) s ∧
+    (∀ x ∈ l.mkdir, result x = some privateDir) :=
+  Proofs.Apps.Sqlar.MixedLink.link_failure hp h fs reserved fresh free s failed stop
+
+theorem interrupted {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m : Member} {t : String}
+    (hp : plan q a disk = .ok p) (h : Ready old p.write m t (phases old (p.write.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
+    (free : FlatFiles.free fs reserved (phases old (p.write.map Member.name)).top)
+    {before after : List String} {k : String} (s : Finalize)
+    (split : (phases old (p.write.map Member.name)).finalize = before ++ k :: after) :
+    let keys := p.write.map Member.name
+    let w := OneLink.run old fs reserved keys .installed
+    let result := run old fs reserved keys .installed (some (k, s))
+    (∀ x ∈ before, result x = install fs p.write x) ∧
+    (∃ d ∈ p.write, d.name = k ∧ d.content = .directory ∧ result k = some (DirLoop.visible d s)) ∧
+    (∀ x ∈ after, result x = w x ∧ result x = some privateDir) ∧
+    (∀ x, x ∉ (phases old keys).finalize → result x = w x ∧ result x = install fs p.write x) ∧
+    (result m.name = w m.name ∧ result m.name = some m.node) ∧
+    (∃ n ∈ p.write, n.isFile ∧ n.name = targetName m.name t ∧
+      result n.name = w n.name ∧ result n.name = some n.node) :=
+  Proofs.Apps.Sqlar.MixedLink.interrupted hp h fs reserved fresh free s split
+
+theorem success {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m : Member} {t : String}
+    (hp : plan q a disk = .ok p) (h : Ready old p.write m t (phases old (p.write.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
+    (free : FlatFiles.free fs reserved (phases old (p.write.map Member.name)).top) :
+    run old fs reserved (p.write.map Member.name) .installed none = install fs p.write :=
+  Proofs.Apps.Sqlar.MixedLink.success hp h fs reserved fresh free
+
+theorem completion {old : Cache} {q : Request} {a disk : Archive} {p : Plan} {m : Member} {t : String}
+    (hp : plan q a disk = .ok p) (h : Ready old p.write m t (phases old (p.write.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
+    (free : FlatFiles.free fs reserved (phases old (p.write.map Member.name)).top)
+    (s : OneLink.Progress) (stop : Option (String × Finalize)) (reply : Option UInt32) (err : Option Nat)
+    (faithful : reply = some 0 → s = .installed ∧ stop = none) :
+    let state := run old fs reserved (p.write.map Member.name) s stop
+    let r := FlatFiles.report state p reply err
+    r.fs = state ∧ (s ≠ .installed ∨ stop ≠ none → r.status = 1 ∧ r.out = .empty) ∧
+    (s = .installed → stop = none → r.fs = install fs p.write) ∧
+    (r.status = 0 → r.fs = install fs p.write ∧ r.out = stdout p) :=
+  Proofs.Apps.Sqlar.MixedLink.completion hp h fs reserved fresh free s stop reply err faithful
+
+end MixedLink
 end Silmaril.Apps.Sqlar
