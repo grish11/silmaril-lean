@@ -6,8 +6,9 @@ The [executable](../../../tools/sqlar-lean/SqlarLean.lean) uses one
 listing, removal, insert, update and the logical edit in create. It also
 composes with [native listing](sqlar-native.md) and models
 [ordered extraction of flat regular files](#ordered-extraction-and-completion),
-[one explicit directory with direct regular children](#one-explicit-directory)
-and [implicit parents in regular trees](#implicit-parents-in-regular-trees)
+[one explicit directory with direct regular children](#one-explicit-directory),
+[implicit parents in regular trees](#implicit-parents-in-regular-trees)
+and [one symbolic link to a selected file](#one-symbolic-link)
 under a host contract.
 General extraction, database publication and the host interpreter remain
 outside the proof. There is no native writer.
@@ -34,6 +35,7 @@ and [archive laws](../../../Silmaril/Formats/Sqlite/Sqlar/Thms.lean).
 | One explicit directory | `OneDir.planned` derives the directory and file phases from the packet. `success` proves equality with the functional filesystem. `refusal`, `first_write_error` and `finalized` describe specific stopping points. |
 | Regular trees | `Parents.planned` derives the partition of the footprint into files and directories. `implicit_iff` identifies the directories that skip metadata. `order`, `preflight`, `success` and `first_write_error` cover the existing phases at the indicated stopping points. |
 | Directory metadata | `DirLoop.interrupted` gives the filesystem when reverse finalization stops at any selected directory. `completion` relates that state to the interpreter reply and stdout. |
+| One symbolic link | `OneLink.planned` derives the distinct regular target and link-last order. `replay` gives the exact link node and preserves the installed target through every modeled link stage. |
 
 Argument acceptance is relative to the repository grammar and normalization.
 Full equivalence to SQLite argument spellings and glob behavior is open.
@@ -232,7 +234,7 @@ writes on the new descriptor, and all-or-nothing chmod. Time setting
 and readback must faithfully report the timestamp at completion.
 The theorem is conditional on the reported progress and these host
 semantics. Syscall behavior, liveness, resolution races, destination-root
-metadata, link extraction, publication and durability remain outside the proof.
+metadata, publication and durability remain outside the proof.
 
 ## Ordered extraction and completion
 
@@ -465,6 +467,70 @@ Failures during mkdir or a later file write in a nested tree remain
 outside this theorem, as do links, hostile resolution races,
 publication and durability.
 
+## One symbolic link
+
+The [link profile](../../../Silmaril/Apps/Sqlar/OneLink.lean) selects
+exactly one symbolic link and regular files with the same `Spelling`
+premise as the parent lemmas. Nested names and implicit directories are
+allowed. No explicit directory is selected. This bounds the theorem
+without changing executable admission.
+
+`link_frame` finds the canonical header in the accepted snapshot.
+The tag is `text`, the size is −1, both payload lengths are zero and
+the header, member and cache contain the same target string. Member
+admission requires a nonempty printable target of at most 4095 UTF-8
+bytes. Extraction also requires `relative target`, using the same
+component checks as member names. The planner joins the link's parent
+components with the literal target and requires a selected regular
+file at that key. For example, `d/a` with target `sub/b` requires
+`d/sub/b`. The stored link text remains `sub/b`.
+
+`unsafe_target` gives a planner error even for a preview if either
+target condition fails. `parent_refusal` rules out a link with any
+descendant in the archive, independently of selection. Together
+these checks exclude using the link as a parent or following a chain
+of archive links to find a target.
+
+`planned` derives the live write packet, cache bindings and phase
+lists. Preflight covers all top-level components. The mkdir set is
+exactly the implicit parents, each created once at 0700. Python
+stably sorts by whether cached data is text. The regular files come
+first in snapshot order and the link comes last, regardless of its
+position in the packet or verbose output. The finalization list is
+empty. `prior` uses the existing mkdir and file folds up to this
+last iteration.
+
+| Stage | Visible state |
+|---|---|
+| Planner refusal or blocked preflight | No creation |
+| Link creation refused after the file phase | Files and implicit parents persist. The fresh link key stays absent. |
+| Link created, timestamp setting or readback failed | Exact link text persists with unspecified mtime |
+| Successful readback | Exact link text and archived mtime. Link permissions are unspecified. |
+
+The [adapter](../../../tools/sqlar-lean/adapter.py) calls
+`os.symlink(target, leaf, dir_fd=parent)` without unlinking an
+existing entry. `exclusive` models refusal to replace any occupied
+key. Both `utime` and `stat` use `follow_symlinks=False` relative
+to the parent descriptor. There is no link chmod. The CLI does not
+read back the link text or the target's bytes after creation.
+
+After all regular files succeed, `replay` proves that the distinct
+target already has its full planned node and retains it at every
+link stage. All other keys outside the link agree with the functional
+install. Successful link metadata gives equality of the entire modeled
+filesystem with `install fs p.write`. `completion` uses the same
+interpreter reply and stdout contract. Under faithful completion, a
+failed link step exits 1 with empty normal stdout. A later failure can
+leave the whole tree installed.
+
+In addition to the existing fresh, private, stable destination and
+cache premises, assume faithful UTF-8 transport and path resolution,
+atomic non-replacing symlink creation and genuinely non-following
+metadata operations on the same link. Target preservation means
+equality of content, permissions and mtime at its modeled key.
+Access times, kernel name resolution, hostile races, publication and
+durability are outside the result. Progress is a host observation.
+
 ## Evidence and remaining work
 
 ```sh
@@ -525,6 +591,17 @@ the current chmod. A stdout limit truncates the listing after full
 finalization. Both files and the implicit `d/i` survive all three
 failures. Post-readback close failure is modeled only.
 
-The next small step is to extend the file-prefix result to nested
-regular files after mkdir and before any directory finalization.
+The link fixture places a link before a compressed target in a nested
+directory. Both the [shell](../../../corpus/sqlite/upstream/sqlite-amalgamation-3540100/shell.c#L10503)
+and [standalone extractor](https://sqlite.org/sqlar/file/sqlar.c?ci=4824e7389653a46fb628922182d732cf935a1c82)
+preserve the target text but skip link mtime restoration on Linux.
+The shell's verbose list omits the link. Both create a dangling
+link when only that row is selected.
+Lean refuses this selection. Tests also cover a link used as a parent,
+an occupied dangling top-level entry, an injected link creation
+refusal and real timestamp errors on the link or final regular file.
+The file failure prevents link creation and is tested only here.
+
+A next step is to compose the one-link result with explicit directory
+finalization after the link's timestamp has been confirmed.
 SQL, Python, OS calls, compilation and runtime behavior remain trusted.

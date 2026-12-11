@@ -187,6 +187,10 @@ installation, a first-file write failure and
 [interrupted directory finalization](sqlar-cli.md#interrupted-directory-finalization)
 after all files are installed. The latter distinguishes failure before
 and after chmod and preserves completed predecessors across CLI errors.
+[One selected symbolic link](sqlar-cli.md#one-symbolic-link) may share
+implicit parents with regular files. The proof relates its cached text
+to the installed node and preserves its distinct selected regular
+target, including when link creation or timestamp readback fails.
 Full interpreter refinement and glob
 equivalence to SQLite remain open. Serialization, Python, SQLite, zlib
 resource bounds, the compiler/runtime and OS calls remain trusted or

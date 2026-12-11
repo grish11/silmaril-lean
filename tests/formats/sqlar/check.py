@@ -797,6 +797,23 @@ def implicit_parents():
     assert rows(db) == initial and other(db) == extras
 
 
+def refusal_hook(predicate, message):
+    """Inject a pre-syscall refusal in the embedded adapter on its usual pipes."""
+    Path("refuse.py").write_text(f"""import os, stat, sys
+def observe(event, args):
+    if {predicate}:
+        raise PermissionError({message!r})
+sys.addaudithook(observe)
+exec(compile(sys.argv[1], "<adapter>", "exec"), {{"__name__": "__main__"}})
+""")
+    shim = Path("shim/python3")
+    shim.parent.mkdir()
+    shim.write_text('#!/bin/sh\n[ "$#" -eq 6 ] && [ "$5" = "-c" ] || exit 2\n'
+                    'exec "$REAL_PYTHON" "$1" "$2" "$3" "$4" refuse.py "$6"\n')
+    shim.chmod(0o700)
+    return dict(os.environ, PATH=str(shim.parent.resolve()), REAL_PYTHON=sys.executable)
+
+
 def finalization_prefix():
     global COUNT
     db = "tree.db"
@@ -838,20 +855,8 @@ def finalization_prefix():
     sql(db, "UPDATE sqlar SET mtime=678 WHERE name='d/i/u'")
 
     # Inject a refusal before fchmod on the uniquely identified directory.
-    # The real embedded interpreter still runs under the CLI on its usual pipes.
-    Path("refuse.py").write_text("""import os, stat, sys
-def observe(event, args):
-    if event == "os.chmod" and args[1] == 0o751 and stat.S_ISDIR(os.fstat(args[0]).st_mode):
-        raise PermissionError("injected directory chmod refusal")
-sys.addaudithook(observe)
-exec(compile(sys.argv[1], "<adapter>", "exec"), {"__name__": "__main__"})
-""")
-    shim = Path("shim/python3")
-    shim.parent.mkdir()
-    shim.write_text('#!/bin/sh\n[ "$#" -eq 6 ] && [ "$5" = "-c" ] || exit 2\n'
-                    'exec "$REAL_PYTHON" "$1" "$2" "$3" "$4" refuse.py "$6"\n')
-    shim.chmod(0o700)
-    env = dict(os.environ, PATH=str(shim.parent.resolve()), REAL_PYTHON=sys.executable)
+    env = refusal_hook('event == "os.chmod" and args[1] == 0o751 and stat.S_ISDIR(os.fstat(args[0]).st_mode)',
+                       "injected directory chmod refusal")
     p = subprocess.run([LEAN, *args("chmod")], env=env, capture_output=True, timeout=30)
     assert p.returncode == 1 and b"injected directory chmod refusal" in p.stderr and not p.stdout
     COUNT += 1
@@ -868,6 +873,79 @@ exec(compile(sys.argv[1], "<adapter>", "exec"), {"__name__": "__main__"})
     assert p.returncode == 1 and p.stderr and Path("stdout").read_bytes() == expected.encode()[:8]
     COUNT += 1
     check("output", True)
+    assert rows(db) == initial and other(db) == extras
+
+
+def one_link():
+    global COUNT
+    db = "links.db"
+    shutil.copyfile("../mixed.db", db)
+    sql(db, "DELETE FROM sqlar")
+    target = 'sub/Ω"file'
+    key = "d/" + target
+    # Link sorts first. Its mode and timestamp differ from the target's.
+    for row in [("d/a", 0o120400, 456, -1, target),
+                (key, 0o100640, 123, len(BIG), zlib.compress(BIG)),
+                ("z", 0o100600, 789, len(BINARY), BINARY)]:
+        sql(db, "INSERT INTO sqlar VALUES(?,?,?,?,?)", *row)
+    initial, extras = rows(db), other(db)
+    for root in ("ok", "ref", "stand", "no", "ref-only", "stand-only", "occupied", "create", "time", "file"):
+        Path(root).mkdir()
+        Path(root).chmod(0o700)
+
+    def files(root):
+        for name, data, mode, t in [(key, BIG, 0o100640, 123), ("z", BINARY, 0o100600, 789)]:
+            f = Path(root, name)
+            assert f.lstat().st_mode == mode and f.read_bytes() == data
+            if root != "stand":
+                assert f.lstat().st_mtime_ns == t * 10**9
+
+    def link(root):
+        f = Path(root, "d/a")
+        assert f.is_symlink() and os.readlink(os.fsencode(f)) == target.encode()
+        return f
+
+    assert cli("ar", "-xvf", db, "-C", "ok", "z", key, "d/a", "d/a") == f"d/a\n{key}\nz\n"
+    assert run(SQLITE, "../" + db, ".ar -xv", cwd="ref") == f"{key}\nz\n"
+    if SQLAR:
+        assert run(SQLAR, "-xv", "../" + db, cwd="stand") == f"d/a\n{key}\nz\n"
+    for root in ["ok", "ref"] + (["stand"] if SQLAR else []):
+        files(root)
+        assert (link(root).lstat().st_mtime_ns == 456 * 10**9) == (root == "ok")
+    assert Path("ok/d").stat().st_mode == Path("ok/d/sub").stat().st_mode == 0o40700
+
+    # Only the safe, relative, child-only case goes to the references.
+    cli("-xC", "no", db, "d/a", status=1)
+    cli("ar", "-xnf", db, "-C", "no", "d/a", status=1)
+    run(SQLITE, "../" + db, ".ar -x d/a", cwd="ref-only")
+    assert not link("ref-only").exists()
+    if SQLAR:
+        run(SQLAR, "-x", "../" + db, "d/a", cwd="stand-only")
+        assert not link("stand-only").exists()
+    sql(db, "INSERT INTO sqlar VALUES('d/a/child',33152,1,0,X'')")
+    cli("-xC", "no", db, "z", status=1)
+    sql(db, "DELETE FROM sqlar WHERE name='d/a/child'")
+    assert not os.listdir("no")
+    Path("occupied/d").symlink_to("absent")
+    cli("-xC", "occupied", db, status=1)
+    assert os.listdir("occupied") == ["d"] and os.readlink("occupied/d") == "absent"
+
+    env = refusal_hook('event == "os.symlink"', "injected link creation refusal")
+    p = subprocess.run([LEAN, "-xvC", "create", db], env=env, capture_output=True, timeout=30)
+    assert p.returncode == 1 and b"injected link creation refusal" in p.stderr and not p.stdout
+    COUNT += 1
+    files("create")
+    assert not os.path.lexists("create/d/a")
+    sql(db, "UPDATE sqlar SET mtime=? WHERE name='d/a'", 2**63 - 1)
+    cli("-xvC", "time", db, status=1)
+    link("time")
+    files("time")
+    sql(db, "UPDATE sqlar SET mtime=456 WHERE name='d/a'")
+    # Even failure on the last regular file prevents any link creation.
+    sql(db, "UPDATE sqlar SET mtime=? WHERE name='z'", 2**63 - 1)
+    cli("-xvC", "file", db, status=1)
+    assert Path("file", key).read_bytes() == BIG and not os.path.lexists("file/d/a")
+    sql(db, "UPDATE sqlar SET mtime=789 WHERE name='z'")
     assert rows(db) == initial and other(db) == extras
 
 
@@ -1015,6 +1093,9 @@ with tempfile.TemporaryDirectory() as tmp:
     Path("finalization").mkdir()
     with contextlib.chdir("finalization"):
         finalization_prefix()
+    Path("one-link").mkdir()
+    with contextlib.chdir("one-link"):
+        one_link()
     refusals()
     malformed()
     if SQLAR:
