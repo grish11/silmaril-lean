@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Logic.Lem.Surface.Defs
+import Silmaril.Logic.Lem.Surface.Lexer.Defs
 meta import Silmaril.Logic.Lem.Surface.Defs
 meta import Silmaril.Logic.Lem.Surface.Lexer.Defs
 
@@ -22,6 +23,7 @@ public def positive : List String := [
   "type t = <| fld : _; |> and s = (t * t) -> _",
   "val f [`fun`] : forall 'a ''n. M.C 'a, D ''n; ''n >= 1, 2 * ''n = 8 => vec 'a (''n + 1)",
   "val v : forall ''n . (''n + 1) = 32 => vec ''n",
+  "val a : forall 't . M.C 't val b : forall 't . M.C 't => M.C 't",
   "class inline (C ''n) val {hol} (>=+) [`cmp`] : v ''n end",
   "default_instance (C (1 + 2)) let f = 0 end",
   "instance forall 'a . M.C 'a => (C (list 'a)) let f x = x end",
@@ -36,6 +38,7 @@ public def positive : List String := [
   "lemma p : forall x (y IN s). exists z. x --> y || z && true",
   "assert {} p : true theorem non_exec p : false",
   "indreln [r : t;] and [s : t; f : t; g : u] c : forall (x:t) y. true ==> r x y",
+  "indreln [r : forall 'a . C 'a] rr : forall (x:t) y. f x = y ==> r (f x) y and ss : forall. true ==> r",
   "indreln [r : t witness type W; check ok; f : t] c : forall. true ==> r",
   "declare set_flag a = b declare {hol} rename module = A",
   "declare rename module A = B declare ascii_rep type T = `T`",
@@ -44,6 +47,7 @@ public def positive : List String := [
   "declare hol target_rep field f = infix left_assoc 5 `+`",
   "declare hol target_rep function g = infix non_assoc 6 `=`",
   "declare hol target_rep function f = infix right_assoc 4611686018427387903 `x`",
+  "module A = struct declare hol target_rep function M.f x = let y = x in y let z = f 0 end",
   "declare hol target_rep function h = ;; let y = y",
   "declare ocaml target_rep function f x = special \"fmt %e\" (g x)",
   "let f = ( * ) ( ** ) (+) (>=+) (IN) (MEM) (union) (div) (lsl)",
@@ -69,6 +73,7 @@ public def negative : List String := [
   "let {lean} f = x", "let rec f = x", "let f = x and g = y", "let _ = let rec f x = x in f",
   "type t = |", "type t = A of u -> v", "type t = <| |>", "val v : ''n",
   "val v : forall 'a . C 'a, => t", "val v : forall ''n . ''n < 2 => vec ''n",
+  "instance forall ''n . D ''n => (C ''n) let x = 0 end", "val v : forall 'a . C 'a; => 'a",
   "class (C 'a) end", "instance (C t) end", "instance forall 'a. D t => (C 'a) let x = 0 end",
   "let inline lem_transform f = 0", "let lem_transform inline f = 0",
   "let (x as : y) = y", "let (x as , y) = x", "let (x as :, y) = x",
@@ -86,8 +91,12 @@ public def negative : List String := [
   "let x = #'ab'", "let x = `a\nb`", "let x = #0\n", "let x = 1\r\n",
   "# 4611686018427387904\nlet x = 1", "let x = \"\\999\"",
   "declare hol target_rep function f = infix left_assoc 4611686018427387904 `x`",
+  "indreln [r : forall 'a . C 'a;] rr : forall. true ==> r",
+  "indreln [r : t; f : u;] rr : forall. true ==> r",
   "indreln [r : t]", "indreln [r : t check k;] r0 : forall. true ==> r",
   "declare hol target_rep function f = let g x = x", "declare {hol} target_rep type t = u",
+  "declare hol target_rep function f (+) = true",
+  "declare hol target_rep field f = infix left_assoc 0x1 `+`",
   "declare coq target_rep module M = `m`", "declare rename f = g", "lemma p = false"
 ]
 
@@ -166,5 +175,30 @@ private def locations : Bool := Id.run do
     diag.message == "expected a type, found end of file"
 
 #guard locations
+
+-- After a preprocessor directive, columns count UTF-8 bytes from the
+-- physical line start. Even discarded splice indentation occupies columns.
+private def splicedLocations : Bool := Id.run do
+  let .ok ts := Lexer.tokenize "" "#0 \"源\"\n\"λ\\\n \tμ\" x" | return false
+  let [s,x,e] := ts.toList | return false
+  return s.kind == .literal (.str "λμ" "λμ") && s.gap == .adjacent &&
+    s.span == ⟨⟨"源",9,0,1⟩,⟨"源",19,1,6⟩⟩ && x.gap == .space &&
+    x.span.start == ⟨"源",20,1,7⟩ && e.span.stop == ⟨"源",21,1,8⟩
+
+#guard splicedLocations
+
+private def faultAt (source message : String) (lo hi : Nat) : Bool :=
+  match parseFile source with
+  | .ok _ => false
+  | .error d => d.span.start.offset == lo && d.span.stop.offset == hi && d.message == message
+
+#guard faultAt ";; (*😀(*λ*)" "unterminated comment" 3 15
+#guard faultAt "`λ\n" "unterminated backend name" 0 3
+#guard faultAt "\"λ" "unterminated string literal" 0 3
+#guard faultAt "\"😀\\q\"" "invalid string escape" 5 6
+#guard faultAt "\"λ\\256\"" "string escape exceeds 255" 3 7
+#guard faultAt "\"λ\\xFF\"" "string literal is not valid UTF-8" 0 8
+#guard faultAt " #4611686018427387904\n" "line directive number exceeds the OCaml int range" 1 2
+#guard faultAt ";; 😀" s!"invalid Lem token starting with {repr '😀'}" 3 7
 
 end Silmaril.Logic.Lem.Surface.Tests
