@@ -33,6 +33,7 @@ and [archive laws](../../../Silmaril/Formats/Sqlite/Sqlar/Thms.lean).
 | Flat regular files | `FlatFiles.planned` establishes distinct keys and install order. `preflight`, `interrupted` and `finished` give the visible effects. `completion` and `success` connect them to exit status and stdout. |
 | One explicit directory | `OneDir.planned` derives the directory and file phases from the packet. `success` proves equality with the functional filesystem. `refusal`, `first_write_error` and `finalized` describe specific stopping points. |
 | Regular trees | `Parents.planned` derives the partition of the footprint into files and directories. `implicit_iff` identifies the directories that skip metadata. `order`, `preflight`, `success` and `first_write_error` cover the existing phases at the indicated stopping points. |
+| Directory metadata | `DirLoop.interrupted` gives the filesystem when reverse finalization stops at any selected directory. `completion` relates that state to the interpreter reply and stdout. |
 
 Argument acceptance is relative to the repository grammar and normalization.
 Full equivalence to SQLite argument spellings and glob behavior is open.
@@ -415,19 +416,54 @@ operations and the fidelity of the SQL snapshot remain trusted.
 The proof assumes a fresh footprint separately from the top-level
 check. It does not derive descendant vacancy from a stat call.
 
-### Limit at a failed directory finalization
+### Interrupted directory finalization
 
-With both `d` and `d/tree.db-wal` selected, an out-of-range inner
-mtime stops the adapter after the inner chmod. The children remain
-installed and the outer mode is still 0700. Applying the existing
-`OneDir.run` stage `.finalize .timeError` to both explicit rows
-would also chmod the outer directory to 0750. That stage describes
-one directory's progress and applies it uniformly. The new replay
-theorems use only completed finalization and first-file write failure
-after preflight. A failed mkdir, later file failure or interrupted
-multi-directory finalization requires a separate stopping point.
-Links, hostile resolution races, publication and durability remain
-outside this result.
+The [metadata loop](../../../Silmaril/Apps/Sqlar/DirLoop.lean) starts
+after preflight, all mkdir operations and the entire file phase succeed.
+It uses the reverse name list in `OneDir.phases`. The
+[adapter](../../../tools/sqlar-lean/adapter.py) reopens each directory,
+calls `fchmod`, sets its timestamp, checks it with `fstat` and closes
+the descriptor. An exception stops the loop. The host supplies the
+failing name and progress as a model observation. The CLI has no
+per-directory acknowledgement.
+
+`DirLoop.stop_at` reduces replay on `before ++ key :: after` to the
+completed fold over `before` and one metadata step at `key`.
+`interrupted` requires this split of the **actual** finalization list.
+The layout from `Parents.planned` supplies uniqueness, membership
+and the current directory's cache binding. Under the same freshness
+and host premises, the result has the following properties.
+
+| Keys or stopping point | Modeled result |
+|---|---|
+| Completed predecessors | Full planned directory nodes, including mtime |
+| Current directory, chmod refused | 0700, mtime unspecified |
+| Current directory, timestamp setting or readback failed | Archived low nine permission bits, mtime unspecified |
+| Current directory, error after successful readback | Full planned node |
+| Remaining selected directories | Unchanged from the end of the file phase, at 0700 |
+| Implicit parents | Never finalized, at 0700 with unspecified mtime |
+| Files and all other keys outside the loop | Unchanged from the end of the file phase and equal to the functional install |
+
+Assume an all-or-nothing chmod, faithful timestamp readback and
+stable resolution of each descriptor to its distinct key. An
+unspecified mtime can include a host value changed or clamped before
+readback failed. The model observes file nodes independently of access
+through the final directory permissions.
+
+`uninterrupted` agrees with the completed `OneDir.run` for any
+finalization list. `singleton` also agrees at a failed step when
+there is just one explicit directory. Applying a uniform failure
+stage to several rows would incorrectly update the suffix.
+
+`DirLoop.completion` uses `FlatFiles.report` and assumes a clean
+zero reply rules out an interrupted install. An interruption or
+missing/nonzero reply gives status 1 and empty normal stdout.
+After full installation, a caught stdout error can instead leave
+a byte prefix. Neither path changes the installed state. A status
+of 1 does not identify the failed phase, directory or syscall.
+Failures during mkdir or a later file write in a nested tree remain
+outside this theorem, as do links, hostile resolution races,
+publication and durability.
 
 ## Evidence and remaining work
 
@@ -482,7 +518,13 @@ implicit parents at 0755. Lean uses 0700 as specified. The cases also
 check a reserved implicit top, a 713-byte partial write with an empty
 later parent and the interrupted inner finalization above.
 
-The next small step is to replay a successful prefix of the reverse
-finalization list, followed by one failing directory and an untouched
-suffix, with the file phase already complete.
+In a second fixture the reverse order is `d/z`, `d/i/u`, `d`.
+An out-of-range mtime at `d/i/u` leaves `d/z` complete and `d`
+private. A Python audit hook separately injects a refusal just before
+the current chmod. A stdout limit truncates the listing after full
+finalization. Both files and the implicit `d/i` survive all three
+failures. Post-readback close failure is modeled only.
+
+The next small step is to extend the file-prefix result to nested
+regular files after mkdir and before any directory finalization.
 SQL, Python, OS calls, compilation and runtime behavior remain trusted.

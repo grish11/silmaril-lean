@@ -183,8 +183,10 @@ also covers creation, regular children and final directory metadata.
 For [regular trees](sqlar-cli.md#implicit-parents-in-regular-trees),
 the proof relates shared parents, preflight, ordered creation and
 finalization to the functional footprint. It covers completed
-installation and a first-file write failure. Interrupted finalization
-of several explicit directories remains open.
+installation, a first-file write failure and
+[interrupted directory finalization](sqlar-cli.md#interrupted-directory-finalization)
+after all files are installed. The latter distinguishes failure before
+and after chmod and preserves completed predecessors across CLI errors.
 Full interpreter refinement and glob
 equivalence to SQLite remain open. Serialization, Python, SQLite, zlib
 resource bounds, the compiler/runtime and OS calls remain trusted or
