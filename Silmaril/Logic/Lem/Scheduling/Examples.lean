@@ -6,15 +6,13 @@ meta import Silmaril.Logic.Lem.Standard.Defs
 /-! # Reordering a checked batch and observing incompatible instance priorities -/
 
 namespace Silmaril.Logic.Lem.Elaboration.Scheduling
-open Indreln.Source.Adapter (Layouts)
 
 -- Resubmitting the checked order reproduces the complete development.
 example {t xs} {d : Σ p : Standard.Prepared t, DevelopmentWith p.rules p.types xs}
-    (ok : Standard.linkFiles t xs = .ok d)
-    (same : Layouts.prepare t d.2.order = Layouts.prepare t xs) :
+    (ok : Standard.linkFiles t xs = .ok d) :
     Standard.linkFiles t d.2.order = .ok ⟨d.1, Build.reindex d.2.perm.symm d.2⟩ := by
   have s := Standard.linkFiles_schedule ok
-  rw [Standard.linkFiles_eq_of_schedule (.of_ordered s.ordered) s same, ok]
+  rw [Standard.linkFiles_eq_of_schedule (.of_ordered s.ordered) s, ok]
   rfl
 
 -- Executable regressions on parsed source. Measure the same qualified
@@ -29,15 +27,15 @@ private def test (t : Surface.Target) (ss : Sources) : Option Bool :=
   | .error _ => none
   | .ok d => (d.development.claim? ["Client", "test"]).map Claim.run
 
--- Both sibling orders are legal. The most recent visible instance wins.
+-- Both sibling orders are legal. The most recent preceding instance wins.
 #guard [Surface.Target.hol, .isabelle].all fun t =>
   test t [base, left, right, client] == some false &&
   test t [base, right, left, client] == some true &&
   test t [base, client, right, left] == some false
 
--- A hidden sibling supplies no dictionary in this client.
+-- Right precedes the call even though the client only imports Left.
 #guard [Surface.Target.hol, .isabelle].all fun t =>
-  test t [base, left, right, ("client.lem", "import Left assert test : Base.flag true")] == some true
+  test t [base, left, right, ("client.lem", "import Left assert test : Base.flag true")] == some false
 
 -- With a blocked head the smallest missing name takes priority over
 -- both input order and the order of the import group.

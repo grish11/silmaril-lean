@@ -2,7 +2,8 @@ module
 
 public import Silmaril.Logic.Lem.Standard.Carriers
 public import Silmaril.Logic.Lem.Classes.Adapter.Dispatch
-public import Silmaril.Logic.Lem.Directives.Linker.Hooks
+public import Silmaril.Logic.Lem.Directives.Linker.Field.Hooks
+public import Silmaril.Logic.Lem.Directives.Linker.Fallback.Defs
 public import Silmaril.Logic.Lem.Directives.Linker.Combinators
 public import Silmaril.Logic.Lem.Directives.Linker.BooleanTokens
 public import Silmaril.Logic.Lem.Directives.Linker.OrderingTokens.Defs
@@ -11,9 +12,11 @@ public import Silmaril.Logic.Lem.Library.Basic.Defs
 public import Silmaril.Logic.Lem.Library.Lists.Defs
 public import Silmaril.Logic.Lem.Library.Numbers.Sites.Defs
 public import Silmaril.Logic.Lem.Library.Structural.Adapter
+public import Silmaril.Logic.Lem.Library.Structural.Logical
 public import Silmaril.Logic.Lem.Library.Collections.Unavailable.Defs
-public import Silmaril.Logic.Lem.Elaboration.Unavailable.Defs
+public import Silmaril.Logic.Lem.Elaboration.Unavailable.Inactive
 public import Silmaril.Logic.Lem.Library.Collections.Catalog.Executable
+public import Silmaril.Logic.Lem.Library.Collections.Unavailable.Extrema
 public import Silmaril.Logic.Lem.Numeric.Adapter.Constrained.Import
 
 /-! # Shared carriers and precedence of typed replacements over printer metadata -/
@@ -35,12 +38,24 @@ def atCarriers {D E : TypeModel} {a : Rules} (f : Adapter a D) (h : D = E) :
       install w hr hd := k.install w hr (hd.trans h.symm)
       installStep w hr hd := k.installStep w hr (hd.trans h.symm)
       propose w hr hd := k.propose w hr (hd.trans h.symm)
+      installKeys w hr hd := k.installKeys w hr (hd.trans h.symm)
+      expressionGroup w hr hd := k.expressionGroup w hr (hd.trans h.symm)
+      expressionKeys w hr hd := k.expressionKeys w hr (hd.trans h.symm)
       expression w hr hd := k.expression w hr (hd.trans h.symm) }
+  ⟨g, by cases h; rfl⟩
+
+/-- The scalar symbol map reduces in both the installer and the
+expression hook even when carrier equality is extensional. -/
+def scalarAdapter {base D : TypeModel} (h : Library.Scalar.types base = D) :
+    {g : Adapter (Library.Adapter.rules t base) D //
+      g = cast (congrArg (Adapter (Library.Adapter.rules t base)) h) (Library.Adapter.adapter t base)} :=
+  let g : Adapter (Library.Adapter.rules t base) D := fun _ i =>
+    Library.Adapter.hooksUsing i.rules h (fun _ hr hd => Library.Adapter.importsAt h i hr hd)
   ⟨g, by cases h; rfl⟩
 
 def Prepared.library (p : Prepared t) :
     {a : Adapter (Library.Adapter.rules t p.types) p.types // a = Library.Adapter.adapterAt t p.scalars} :=
-  atCarriers (Library.Adapter.adapter t p.types) p.scalars.eq_types
+  scalarAdapter p.scalars.eq_types
 
 /-- HOL4 leaves signed division at zero unspecified. Pin one admissible
 completion, with quotient zero and remainder equal to the dividend. -/
@@ -51,10 +66,7 @@ without normalizing the whole type interpretation. -/
 def numberAt {D E : TypeModel} (h : D = E) (e : Library.Numbers.Op D) : Library.Numbers.Op E :=
   let v := cast (congrArg (fun T => @Val 0 T Fin.elim0 e.ty) h) e.value
   let obs : Observation ⟨0, e.ty⟩ (Library.Numbers.atEnv v) :=
-    match e.known.observation with
-    | .opaque => .opaque
-    | .definition k => .definition k
-    | .quotient a sig carrier law => .quotient a sig (by cases h; exact carrier) (by cases h; exact law)
+    Observation.transport h (by cases h; rfl) e.known.observation
   @Library.Numbers.Op.mk E e.owner e.name e.ty v ⟨obs⟩
 
 theorem numberAt_eq {D E : TypeModel} (h : D = E) (e : Library.Numbers.Op D) :
@@ -110,7 +122,7 @@ def Prepared.wordRules (p : Prepared t) := Library.Word.rules p.backend (wordPro
 
 def Prepared.wordAdapter (p : Prepared t) :
     {a : Adapter p.wordRules p.types // a = Library.Word.adapterAt p.backend _ p.machine} :=
-  atCarriers (Library.Word.adapter p.backend (wordProfile p.size) p.types) p.machine.eq_types
+  ⟨Library.Word.adapterOn p.backend p.machine.eq_types, Library.Word.adapterOn_eq p.machine.eq_types⟩
 
 /-- Never give mword a width by guessing. Fixed Word operations do not
 require the Machine_word file or a phantom type. -/
@@ -123,12 +135,16 @@ def Prepared.wordDispatch (p : Prepared t) : Adapter p.wordRules p.types :=
           return reject d.span "Machine_word requires a declared positive width"
         return result }
 
+theorem Prepared.carriers (p : Prepared t) : Library.Collections.Carriers p.types :=
+  ⟨p.sets, p.maps⟩
+
 def Prepared.collections (p : Prepared t) : Library.Collections.Supply p.types :=
-  Library.Collections.Carriers.executable ⟨p.sets, p.maps⟩ t p.results?
+  Library.Collections.Supply.supplement (p.carriers.executable t p.results?) fun o =>
+    p.collections?.bind fun m => (m.supply p.types p.carriers p.results?).val o
 
 def Prepared.numeric (p : Prepared t) :
     {a : Adapter (Numeric.Adapter.rules t p.types) p.types // a = Numeric.Adapter.adapterAt t p.types p.vectors} :=
-  atCarriers (Numeric.Adapter.adapter t p.types) p.vectors
+  ⟨Numeric.Adapter.adapterUsing p.vectors, Numeric.Adapter.adapterUsing_eq p.vectors⟩
 
 /-- Require dictionary translation for every free overloaded reference,
 even in clients of the ordinary expression adapter on its own. -/
@@ -141,6 +157,9 @@ def Prepared.numericDispatch (p : Prepared t) : Adapter (Numeric.Adapter.rules t
           unless (bindingRhs b).any (fun (_, rhs) =>
               !Numeric.Adapter.Constrained.uses s.visible (4 * d.span.stop.offset + 1) [] rhs.val) do
             return reject d.span "overload or unsupported syntax in a symbolic numeric definition"
+        if let .directive (.termRep _ .function _ xs (.replacement e)) := d.val then
+          if Numeric.Adapter.Constrained.uses s.visible (4 * d.span.stop.offset + 1) (xs.map (·.val)) e.val then
+            return reject d.span "overload in a symbolic numeric representation"
         return proposal }
 
 /-- Only a backend head applied to its declared formals may be left as a
@@ -166,17 +185,39 @@ def libraryPrinter (xs : List Surface.Name) (rhs : Surface.TermRep) : Bool :=
 
 /-- A protected qualified head can only be introduced as its exact opaque
 type. The default model of an unallocated head is never a source import. -/
-def allowedType (size : Option Width) (owner : Key) (x : Surface.TypeDef) : Bool :=
+def allowedType (size : WordSelection) (owner : Key) (x : Surface.TypeDef) : Bool :=
   match (fixed ++ widthHeads size).find? (fun c => c.modulePath == owner && c.name == x.name.val) with
   | none => !(x.body matches .opaque) && !(owner == ["Machine_word"] && (declaredWidth? x.name.val).isSome)
   | some c => (x.body matches .opaque) && x.nameSection.isNone &&
     (Datatype.Source.profile x.params).head owner x.name.val == c
 
+/-- A certified Cmm carrier is reserved for a single opaque declaration.
+On HOL it must be followed by one selected substitution. The carrier
+adapter checks its typed operands in that site's actual namespace. -/
+def Prepared.allowsType (p : Prepared t) (s : Scope) (ds : List Surface.TypeDef) (x : Surface.TypeDef) : Bool :=
+  match Abstract.replacement? (s.key x.name.val) with
+  | none => allowedType p.size s.path x
+  | some (rhs, _) =>
+    ds.length == 1 && (x.body matches .opaque) && x.params.isEmpty && x.nameSection.isNone &&
+      s.visible.typeAt [rhs] == some (Abstract.head rhs) &&
+      p.abstracts.any (fun b => b.head == Abstract.head x.name.val) &&
+      (Directives.Linker.Carriers.candidates t x.name.val s.remaining.tail).length == (if t == .hol then 1 else 0)
+
 /-- Check the canonical subject across different printer policies and
 typed replacements, including when a later site uses an ASCII alias. -/
 def protectSites {r D} (hooks : Hooks (some r) D) : Hooks (some r) D :=
   { hooks with plan := fun target s d =>
-      if let .directive (.termRep _ .function id ..) := d.val then
+      if let .directive (.typeRep _ id ..) := d.val then
+        if let some c := s.visible.typeAt (components id) then
+          let k := c.modulePath ++ [c.name]
+          let previous := (Directives.Linker.sources s.visible id k).any fun n =>
+            (n matches .directive (.typeRep ..)) && active target n
+          if active target d.val && (Abstract.replacement? k).isSome &&
+              (target != .hol || s.path != c.modulePath || previous) then
+            some (reject d.span "unexpected or repeated abstract type representation")
+          else hooks.plan target s d
+        else hooks.plan target s d
+      else if let .directive (.termRep _ .function id ..) := d.val then
         if let .ok k := s.visible.resolve d.span (components id) then
           let previous := k.val.dropLast ++ ["target_rep " ++ k.val.getLastD ""]
           if active target d.val &&
@@ -191,7 +232,7 @@ def Prepared.libraryDispatch (p : Prepared t) : Adapter (Library.Adapter.rules t
     let hooks := p.library.val r i
     { hooks with plan := fun target s d => do
         if let .types ds := d.val then
-          if let some x := ds.find? (fun x => !allowedType p.size s.path x) then
+          if let some x := ds.find? (fun x => !p.allowsType s ds x) then
             return reject x.name.span "unknown opaque type or invalid library type declaration"
         let proposal ← hooks.plan target s d
         if let .directive (.termRep _ .function id xs rhs) := d.val then
@@ -215,12 +256,14 @@ def Prepared.Printer (a : Prepared t) (w : Frame) (s : Scope) (d : Surface.Decl)
   Library.Adapter.Declaration t a.types w s d p w ∨ Library.Lists.Records t w s d.val p ∨
     a.wordRules.declaration w s d p w ∨ Library.Basic.Declaration t w s d.val p w ∨
     (Library.Structural.rules t).declaration w s d p w ∨ Library.Numbers.Sites.Records a.numbers w s d.val p ∨
-    Library.Collections.Declaration a.collections t w s d p w
+    Library.Collections.Declaration a.collections t w s d p w ∨
+    Library.Collections.Unavailable.Extrema t w s d.val p ∨
+    ∃ cs, Directives.Linker.Field.Step a.groups t w s d.val p w cs
 
 /-- These sites retain the original text. Their backend meaning requires
 independent validation before using it in place of a compiled Core symbol. -/
 def foreignSite : Job → Bool
-  | .install _ ⟨_, .backendModules ..⟩ _ => true
+  | .install _ ⟨_, .backendModules ..⟩ _ | .install _ ⟨_, .directive (.termRep _ .field ..)⟩ _ => true
   | .install _ ⟨_, .directive (.termRep ..)⟩ p
   | .install _ ⟨_, .directive (.typeRep ..)⟩ p
   | .install _ ⟨_, .directive (.sorts ..)⟩ p => !p.metadata.isEmpty
@@ -229,9 +272,12 @@ def foreignSite : Job → Bool
 /-- A symbol requires a supplied model. The fragment's shape is independent
 of the check that produced it, so inspecting its type cannot replay a link. -/
 def predicateBasis {D : TypeModel} (q : Option (Predicates D)) : (T : TypeModel) → Basis T :=
-  Basis.onWith (F := ⟨fun s => {_c : Indreln.Compile.Quantifier s // q.isSome}⟩)
+  let basis := Basis.onWith (F := ⟨fun s => {_c : Indreln.Compile.Quantifier s // q.isSome}⟩)
     (fun s c => (q.get c.property).val s c.val)
     (fun s x y => (Indreln.Compile.quantifierEq s x.val y.val).map fun eq => ⟨Subtype.ext eq.down⟩)
+  fun T => { basis T with
+    observe := fun _ ⟨⟨op, ok⟩, eq⟩ =>
+      .universal (by cases eq; cases op; exact heq_of_eq (congrFun (congrFun (q.get ok).property _) .all)) }
 
 def predicateMap {D : TypeModel} (q : Option (Predicates D)) :
     Option (@Sugar.Full D _ (predicateBasis q D).reference) :=
@@ -242,28 +288,43 @@ def predicateMap {D : TypeModel} (q : Option (Predicates D)) :
 def Prepared.basicRules (p : Prepared t) :=
   { Library.Basic.rules t with basis := predicateBasis p.predicates? }
 
+def structuralRules (t : Surface.Target) (plan : Option Datatype.Adapter.Prepared := none) :=
+  (Library.Structural.rules t).union (Library.Structural.Description.rulesFor t plan) rfl
+
+def Prepared.structural (p : Prepared t) : Adapter (structuralRules t (some p.groups)) p.types :=
+  let description : Adapter (Library.Structural.Description.rulesFor t (some p.groups)) p.types :=
+    match p.description? with
+    | none => fun _ _ => {}
+    | some op => Library.Structural.Description.adapterAtPlan t p.groups op
+  (Library.Structural.adapter t p.groups).combine description rfl
+
 def Prepared.printerRules (p : Prepared t) :=
-  (Library.Numbers.Sites.rules p.numbers).union (p.basicRules.union (Library.Structural.rules t) rfl) rfl
+  (Library.Numbers.Sites.rules p.numbers).union (p.basicRules.union (structuralRules t (some p.groups)) rfl) rfl
 
 def Prepared.libraryRules (p : Prepared t) :=
   (p.printerRules.union p.wordRules p.selected.symm).union (Library.Collections.rules p.collections t) rfl
 
 def unavailableRules (t : Surface.Target) :=
-  (Unavailable.rules t).union (Library.Collections.Unavailable.rules t) rfl
+  (Directives.Linker.Fallback.rules t).union ((Unavailable.Inactive.rules t).union (Library.Collections.Unavailable.extendedRules t) rfl) rfl
+
+def siteRules (t : Surface.Target) :=
+  (Directives.Linker.Carriers.rules t).union (unavailableRules t) rfl
 
 def Prepared.catalogues (p : Prepared t) :=
-  (unavailableRules t).union p.libraryRules rfl
+  (siteRules t).union p.libraryRules rfl
 
-/-- External catalogues own neither value bindings nor expression nodes.
+/-- External catalogues own neither plain bindings nor expression nodes.
 This presentation keeps those judgments stable as catalogues grow. -/
 abbrev Prepared.externalRules (p : Prepared t) : Rules :=
   { p.libraryRules with
     Note := p.catalogues.Note
+    claimScheme := p.catalogues.claimScheme
+    familyInputs := p.catalogues.familyInputs
     expression := p.numberRules.expression
     step := p.numberRules.step
     declarationStep := fun _ _ _ _ _ _ => False
     declaration w s d pub v :=
-      if d.val matches .value .. then False else p.catalogues.declaration w s d pub v }
+      if d.val matches .value (.plain ..) then False else p.catalogues.declaration w s d pub v }
 
 /-- Imports and qualified calls share a stable boundary with structural
 syntax. Only a free global or a named family can originate here. -/
