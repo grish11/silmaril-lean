@@ -149,7 +149,8 @@ untrusted archives. Source trees must also remain stable during the scan.
 3. It creates private directories, then files with `O_EXCL | O_NOFOLLOW`,
    then symlinks. It sets file and explicit directory permissions to the low
    nine bits, restores mtimes without following links and finalizes directories
-   deepest first. Implicit directories have mode 0700. The destination root's
+   in reverse name order so descendants precede their ancestors.
+   Implicit directories have mode 0700. The destination root's
    own timestamps, access times, ownership, ACLs and special permission bits
    are outside the observation.
 
@@ -173,7 +174,9 @@ translation for both grammars, listing and transaction readback for
 removal, insert, update and the logical edit in create. For
 [selected regular files with single-component names](sqlar-cli.md#ordered-extraction-and-completion)
 it relates ordered installation, partial failures and CLI completion
-under explicit filesystem assumptions. Full interpreter refinement and glob
+under explicit filesystem assumptions. A [one-directory profile](sqlar-cli.md#one-explicit-directory)
+also covers creation, regular children and final directory metadata.
+Full interpreter refinement and glob
 equivalence to SQLite remain open. Serialization, Python, SQLite, zlib
 resource bounds, the compiler/runtime and OS calls remain trusted or
 tested. The repository's general SQLite reader and restricted writer do
