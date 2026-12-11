@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Prelude.Recognizer.Defs
 public import Silmaril.Formats.Sqlite.Sqlar.CheckedSource.Defs
 public import Silmaril.Formats.Sqlite.Record.Stream.Defs
 public import Silmaril.Formats.Sqlite.Sqlar.Logical.Thms
@@ -41,6 +42,13 @@ theorem observe_iff (src : α) (a : Trees) (o : Logical.Observations) :
     observe? src a = some o ↔
       ∃ rows, Represents src a rows ∧ ({ archive := rows } : Logical.Observations) = o := by
   simp only [observe?, Option.map_eq_some_iff, rows_iff]
+
+/-- Project the entire ordered row witness into an archive-only observation. -/
+theorem observe_graph (src : α) :
+    Recognizer.graph (observe? src) =
+      Recognizer.project (fun rows => ({ archive := rows } : Logical.Observations))
+        (Represents src) :=
+  funext fun a => funext fun o => propext (observe_iff src a o)
 
 /-- A successful read can be replayed on any representation of the same
 extent that preserves positive byte evidence inside it. -/

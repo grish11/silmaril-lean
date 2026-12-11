@@ -14,7 +14,10 @@ observe?   : α → Trees → Option Logical.Observations
 ```
 
 1. [PageRead.readExact?](../../../../Prelude/Pages/Read/Defs.lean) reads every
-   byte in the declared extent. A hole anywhere prevents projection.
+   byte in the declared extent. A hole anywhere prevents projection. Import
+   [File.PageRead.Defs](../../File/PageRead/Defs.lean) for the SQLite view
+   instances. [View.readExact?_prefix](../../File/PageRead/Thms.lean) identifies
+   that read with the sequence of visible bytes from offset zero.
 2. [Rooted.checkImage](../../BTree/Rooted/Image/Defs.lean) replays both trees
    and their spills on the same UTF-8 image. The [catalog projection](../../Schema/Catalog/Assembly/Defs.lean)
    at root 1 preserves NULL SQL for automatic indexes.
@@ -37,6 +40,8 @@ of that row. `observe_transfer` preserves successful projection across source
 types at equal extent when every known byte in the extent is preserved.
 Missing reads can become successful.
 
+At fixed source, `observe_graph` identifies the reader's graph with
+`Recognizer.project` of `Represents` from ordered rows to observations.
 By `observe_facts`, the only fact produced is `.complete rows`.
 `observe_sound` transfers a successful logical execution to any consistent
 world with that fact, for any sound algorithm backend. Listing requires no
