@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Apps.Sqlar.Parents
+public import Silmaril.Apps.Sqlar.DirLoop
 public import Silmaril.Formats.Sqlite.Sqlar.Native.Image
 import Silmaril.Formats.Sqlite.Sqlar.Native.Thms
 import Silmaril.Formats.Sqlite.Sqlar.Thms
@@ -12,6 +12,7 @@ import Silmaril.Proofs.Apps.Sqlar.OneFile
 import Silmaril.Proofs.Apps.Sqlar.FlatFiles
 import Silmaril.Proofs.Apps.Sqlar.OneDir
 import Silmaril.Proofs.Apps.Sqlar.Parents
+import Silmaril.Proofs.Apps.Sqlar.DirLoop
 
 public section
 namespace Silmaril.Apps.Sqlar
@@ -523,4 +524,58 @@ theorem first_write_error {old : Cache} {ms : Archive}
   Proofs.Apps.Sqlar.Parents.first_write_error h fs reserved fresh free first content n
 
 end Parents
+
+/-! ## Reverse-order directory finalization and CLI completion -/
+
+namespace DirLoop
+open OneDir (phases metadata Finalize privateDir)
+
+theorem uninterrupted (old : Cache) (fs : Vfs) (reserved keys : List String) :
+    run old fs reserved keys none = OneDir.run old fs reserved keys (.finalize .installed) :=
+  Proofs.Apps.Sqlar.DirLoop.uninterrupted old fs reserved keys
+
+theorem singleton (old : Cache) (fs : Vfs) (reserved keys : List String) (s : Finalize)
+    {k : String} (one : (phases old keys).finalize = [k]) :
+    run old fs reserved keys (some (k, s)) = OneDir.run old fs reserved keys (.finalize s) :=
+  Proofs.Apps.Sqlar.DirLoop.singleton old fs reserved keys s one
+
+theorem stop_at (old : Cache) (fs : Vfs) (before after : List String) (k : String) (s : Finalize)
+    (first : k ∉ before) :
+    loop old (some (k, s)) (before ++ k :: after) fs =
+      metadata old s (before.foldl (metadata old .installed) fs) k :=
+  Proofs.Apps.Sqlar.DirLoop.stop_at old fs before after k s first
+
+theorem interrupted {old : Cache} {q : Request} {a disk : Archive} {p : Plan}
+    (hp : plan q a disk = .ok p) (h : Parents.Layout old p.write (phases old (p.write.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
+    (free : FlatFiles.free fs reserved (phases old (p.write.map Member.name)).top)
+    {before after : List String} {k : String} (s : Finalize)
+    (split : (phases old (p.write.map Member.name)).finalize = before ++ k :: after) :
+    let l := phases old (p.write.map Member.name)
+    let result := run old fs reserved (p.write.map Member.name) (some (k, s))
+    (∀ x ∈ before, result x = install fs p.write x) ∧
+    (∃ d ∈ p.write, d.name = k ∧ d.content = .directory ∧ result k = some (visible d s)) ∧
+    (∀ x ∈ after, result x = written old fs l x ∧ result x = some privateDir) ∧
+    (∀ x, x ∉ l.finalize → result x = written old fs l x ∧ result x = install fs p.write x) ∧
+    (∀ x, footprint p.write x → x ∉ p.write.map Member.name → result x = some privateDir) ∧
+    (∀ m ∈ p.write, m.isFile → result m.name = some m.node) :=
+  Proofs.Apps.Sqlar.DirLoop.interrupted hp h fs reserved fresh free s split
+
+theorem completion {old : Cache} {q : Request} {a disk : Archive} {p : Plan}
+    (hp : plan q a disk = .ok p) (h : Parents.Layout old p.write (phases old (p.write.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
+    (free : FlatFiles.free fs reserved (phases old (p.write.map Member.name)).top)
+    (stop : Option (String × Finalize)) (reply : Option UInt32) (err : Option Nat)
+    (faithful : reply = some 0 → stop = none) :
+    let state := run old fs reserved (p.write.map Member.name) stop
+    let r := FlatFiles.report state p reply err
+    r.fs = state ∧
+    (stop ≠ none ∨ reply ≠ some 0 → r.status = 1 ∧ r.out = .empty) ∧
+    (stop = none → r.fs = install fs p.write) ∧
+    (r.status = 0 → r.fs = install fs p.write ∧ r.out = stdout p) ∧
+    (∀ n, reply = some 0 → err = some n →
+      r.fs = install fs p.write ∧ r.status = 1 ∧ r.out = (stdout p).extract 0 n) :=
+  Proofs.Apps.Sqlar.DirLoop.completion hp h fs reserved fresh free stop reply err faithful
+
+end DirLoop
 end Silmaril.Apps.Sqlar

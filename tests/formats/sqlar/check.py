@@ -797,6 +797,80 @@ def implicit_parents():
     assert rows(db) == initial and other(db) == extras
 
 
+def finalization_prefix():
+    global COUNT
+    db = "tree.db"
+    shutil.copyfile("../mixed.db", db)
+    # Reverse lexical order is d/z, d/i/u, d. The deeper d/i/u
+    # comes second. There is no row for d/i.
+    for row in [("d/i/u/b", 0o100640, 123, len(BINARY), BINARY),
+                ("d", 0o40750, 456, 0, None),
+                ("d/z/a", 0o100644, 124, 0, b""),
+                ("d/z", 0o40755, 789, 0, None),
+                ("d/i/u", 0o40751, 678, 0, None)]:
+        sql(db, "INSERT INTO sqlar VALUES(?,?,?,?,?)", *row)
+    initial, extras = rows(db), other(db)
+    for root in ("ok", "mtime", "chmod", "output"):
+        Path(root).mkdir()
+        Path(root).chmod(0o700)
+    expected = "d\nd/i/u\nd/i/u/b\nd/z\nd/z/a\n"
+
+    def args(root):
+        return ["ar", "-xvf", db, "-C", root, "d"]
+
+    def check(root, done):
+        for k, data, mode, t in [("d/i/u/b", BINARY, 0o100640, 123), ("d/z/a", b"", 0o100644, 124)]:
+            f = Path(root, k)
+            assert f.read_bytes() == data and f.stat().st_mode == mode and f.stat().st_mtime_ns == t * 10**9
+        for k, mode, t in [("d/z", 0o755, 789), ("d/i", 0o700, None),
+                           ("d/i/u", 0o700 if root == "chmod" else 0o751, 678 if done else None),
+                           ("d", 0o750 if done else 0o700, 456 if done else None)]:
+            st = Path(root, k).stat()
+            assert st.st_mode == 0o40000 + mode
+            if t is not None:
+                assert st.st_mtime_ns == t * 10**9
+
+    assert cli(*args("ok")) == expected
+    check("ok", True)
+    sql(db, "UPDATE sqlar SET mtime=? WHERE name='d/i/u'", 2**63 - 1)
+    cli(*args("mtime"), status=1)
+    check("mtime", False)
+    sql(db, "UPDATE sqlar SET mtime=678 WHERE name='d/i/u'")
+
+    # Inject a refusal before fchmod on the uniquely identified directory.
+    # The real embedded interpreter still runs under the CLI on its usual pipes.
+    Path("refuse.py").write_text("""import os, stat, sys
+def observe(event, args):
+    if event == "os.chmod" and args[1] == 0o751 and stat.S_ISDIR(os.fstat(args[0]).st_mode):
+        raise PermissionError("injected directory chmod refusal")
+sys.addaudithook(observe)
+exec(compile(sys.argv[1], "<adapter>", "exec"), {"__name__": "__main__"})
+""")
+    shim = Path("shim/python3")
+    shim.parent.mkdir()
+    shim.write_text('#!/bin/sh\n[ "$#" -eq 6 ] && [ "$5" = "-c" ] || exit 2\n'
+                    'exec "$REAL_PYTHON" "$1" "$2" "$3" "$4" refuse.py "$6"\n')
+    shim.chmod(0o700)
+    env = dict(os.environ, PATH=str(shim.parent.resolve()), REAL_PYTHON=sys.executable)
+    p = subprocess.run([LEAN, *args("chmod")], env=env, capture_output=True, timeout=30)
+    assert p.returncode == 1 and b"injected directory chmod refusal" in p.stderr and not p.stdout
+    COUNT += 1
+    check("chmod", False)
+
+    # Only verbose output exceeds this limit. All directories are finalized.
+    def output_limit():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (8, 8))
+
+    with open("stdout", "wb") as sink:
+        p = subprocess.run([LEAN, *args("output")], stdout=sink, stderr=subprocess.PIPE,
+                           timeout=30, preexec_fn=output_limit)
+    assert p.returncode == 1 and p.stderr and Path("stdout").read_bytes() == expected.encode()[:8]
+    COUNT += 1
+    check("output", True)
+    assert rows(db) == initial and other(db) == extras
+
+
 def refusals():
     assert "no-compress" in cli("--help") and "dryrun" in cli("ar", "-h")
     for args in [[], ["-e", "a"], ["-ee", "a"], ["ar", "-a", "a"], ["ar", "-x"],
@@ -938,6 +1012,9 @@ with tempfile.TemporaryDirectory() as tmp:
     Path("parents").mkdir()
     with contextlib.chdir("parents"):
         implicit_parents()
+    Path("finalization").mkdir()
+    with contextlib.chdir("finalization"):
+        finalization_prefix()
     refusals()
     malformed()
     if SQLAR:

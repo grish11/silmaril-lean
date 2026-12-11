@@ -250,7 +250,7 @@ private theorem off_metadata (old : Cache) (fs : Vfs) {k x : String} (ne : k ≠
     obtain ⟨mode, time, content, packed⟩ := src
     cases content <;> simp [metadata, h, ne]
 
-private theorem finished (old : Cache) (ks : List String) (unique : ks.Nodup) (fs : Vfs) (k : String) :
+theorem finished (old : Cache) (ks : List String) (unique : ks.Nodup) (fs : Vfs) (k : String) :
     ks.foldl (metadata old .installed) fs k =
       if k ∈ ks then metadata old .installed fs k k else fs k := by
   induction ks generalizing fs with
@@ -291,6 +291,13 @@ theorem implicit_iff {old : Cache} {ms : Archive}
     exact List.mem_map.mpr ⟨m, hm, eq⟩
   grind
 
+theorem pending {old : Cache} {ms : Archive} {fs : Vfs} {l : Phases}
+    (h : Layout old ms l) (fresh : Fresh fs ms) {k : String} (mk : k ∈ l.mkdir) :
+    l.files.foldl (file old .installed) (l.mkdir.foldl mkdir fs) k = some privateDir := by
+  obtain ⟨reach, no⟩ := (h.mkdir k).mp mk
+  rw [OneDir.outside _ _ _ no]
+  simp [made, mk, fresh k reach]
+
 theorem success {old : Cache} {q : Request} {a disk : Archive} {p : Plan}
     (hp : plan q a disk = .ok p) (h : Layout old p.write (phases old (p.write.map Member.name)))
     (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
@@ -310,10 +317,7 @@ theorem success {old : Cache} {q : Request} {a disk : Archive} {p : Plan}
     change FlatFiles.free fs reserved (phases old keys).top at free
     simp only [free, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     exact finished _ _ h.once.2.2 _ _
-  have pending (k) (mk : k ∈ l.mkdir) : written k = some privateDir := by
-    obtain ⟨reach, no⟩ := (h.mkdir k).mp mk
-    rw [show written k = created k from OneDir.outside _ _ _ no]
-    simp [created, made, mk, fresh k reach]
+  have pending (k) (mk : k ∈ l.mkdir) : written k = some privateDir := pending h fresh mk
   have implicitDir (k) (reach : footprint p.write k) (absent : k ∉ keys) :
       result k = some privateDir := by
     obtain ⟨mk, skip⟩ := (implicit_iff h k).mpr ⟨reach, absent⟩
