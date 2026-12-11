@@ -2,6 +2,7 @@ module
 
 import all Silmaril.Logic.Lem.Shallow.Standard
 import all Silmaril.Logic.Lem.Datatype.Adapter.Defs
+import all Silmaril.Logic.Lem.Datatype.Source.Types.Check
 import all Silmaril.Logic.Lem.Datatype.Adapter.Expression.Record
 import all Silmaril.Logic.Lem.Datatype.Adapter.Expression.Infer
 import Silmaril.Logic.Lem.Pattern.Linker.Keys.Results.Thms
@@ -511,8 +512,8 @@ public def passes := [Surface.Target.hol, .isabelle].all fun t =>
   let lhs := bridge.replace "let part = match fixed with <| M.pos = p |> -> p end" "let <| M.pos = part |> = fixed"
   (Imports.compare producer lhs probes t).toOption == some true
 
--- The length-indexed resolver supplies concrete payload types. It
--- cannot recover erased boundaries in a single ambiguous argument.
+-- Three curried arguments and one flat triple have distinct source
+-- arities even when the numeric parameter is phantom.
 private def sized (t : Surface.Target) (decl pattern : String) :=
   Standard.linkSources t [("sizes.lem", "type t ''n = " ++ decl ++
     " val f : t 1 -> bool let f x = match x with " ++ pattern ++ " -> b end")]
@@ -520,12 +521,14 @@ private def sized (t : Surface.Target) (decl pattern : String) :=
 #guard [Surface.Target.hol, .isabelle].all fun t =>
   (sized t "<| pos : bool * bool |>" "<| pos = (b,_) |>").isOk &&
   (sized t "Item of (bool * bool)" "Item (b,_)").isOk &&
+  (sized t "<| pos : bool * bool * bool |>" "<| pos = (b,_,_) |>").isOk &&
+  (sized t "Item of (bool * bool * bool)" "Item (b,_,_)").isOk &&
   (sized t "Three of bool * bool * bool" "Three b _ _").isOk &&
   [("<| pos : bool * bool * bool |>", "<| pos = (b,(_,_)) |>"),
    ("Item of (bool * bool * bool)", "Item (b,(_,_))")].all fun (d, p) =>
     match sized t d p with
     | .ok _ => false
-    | .error e => e.message == "unknown source grouping for pattern payload"
+    | .error e => e.message == "conflicting tuple grouping on pattern input"
 
 private def sources := lem_files% [
   "base.lem" => "type cell = <| pos : bool * bool * bool |>",
@@ -537,8 +540,12 @@ private def path : Surface.Path := ⟨⟨default, "Base"⟩, [⟨default, "pos"�
 private def cell : Core.TypeCtor := ⟨["Base"], "cell", 0, 0⟩
 private def record : Core.Ty 0 := .named cell Fin.elim0 Core.Ty.param
 private def flat : Core.Ty 0 := TupleShape.tuple [.bool, .bool, .bool]
-private def pos : TupleShape.Key (TupleShape.lower (.arr record flat)) :=
-  ⟨.arr record flat, by decide +kernel, rfl⟩
+private def scheme : Numeric.Ty 0 0 :=
+  .arr (.named cell Core.NumExpr.var Numeric.Ty.param) (TupleShape.Symbolic.tuple [.bool,.bool,.bool])
+private def pos : TupleShape.Key ((TupleShape.Symbolic.lower scheme).erase Fin.elim0) :=
+  TupleShape.Symbolic.Key.erase ⟨scheme, by decide +kernel, rfl⟩ Fin.elim0
+
+private theorem original : pos.val = .arr record flat := by decide +kernel
 
 private theorem declared :
     (publicNames result.development.exports).HasSelector path ⟨⟨0, _⟩, pos⟩ := by
@@ -550,7 +557,7 @@ private theorem declared :
 private theorem selected (b : Core.Ty 0) :
     Keys.Selects (publicNames result.development.exports) path record b ↔ b = flat := by
   have h := Keys.Selects.instantiated_iff (c := cell) (sizes := Fin.elim0)
-    (τ := Core.Ty.param) (item := flat) (b := b) declared rfl
+    (τ := Core.Ty.param) (item := flat) (b := b) declared original
   simpa [record, cell, Core.Ty.subst_id] using h
 
 private def conflict := lem_files% ["cell.lem" => "
@@ -581,5 +588,145 @@ private theorem rejects_update_value :
     diagnostic updateRhs.val = some "unknown or conflicting source grouping for record fields" := by lem_rfl
 
 end Members
+
+namespace Indexed
+
+-- The alias reverses the two lengths. Core stores all three outer
+-- components as a pair ending in a pair. The middle slot is a pair too.
+public def producer := "
+  type bitmark ''w = <| flag : bool |>
+  type row ''r 'a ''s = bitmark ''s * 'a * bitmark (''r + 1)
+  type cell ''m 'a ''n = <| item : row ''n 'a ''m |>
+  type pack ''n 'a = Empty | Pack of (row ''n 'a 1)
+  val flag1 : bitmark 1
+  let flag1 = <| flag = true |>
+  val flag3 : bitmark 3
+  let flag3 = <| flag = false |>
+  val r : cell 1 (bool * bool) 2
+  let r = <| item = (flag1,(true,false),flag3) |>
+  val flat : cell 1 (bool * bool * bool) 2
+  let flat = <| item = (flag1,(false,true,false),flag3) |>
+  val nested : cell 1 (bool * (bool * bool)) 2
+  let nested = <| item = (flag1,(false,(true,false)),flag3) |>
+  val vacant : pack 1 (bool * bool)
+  let vacant = Empty"
+
+public def bridge := "import Start
+  module A = Start
+  include A
+  let <| A.item = projected |> = r"
+
+public def probes : List (String × String) := [
+  ("match r with <| A.item = (_,(b,_),_) |> -> b end",
+   "match r with <| A.item = (_,((b,_),_)) |> -> b end"),
+  ("match flat with <| item = (_,(_,b,_),_) |> -> b end",
+   "match flat with <| item = (_,(_,(b,_)),_) |> -> b end"),
+  ("match nested with <| item = (_,(_,(b,_)),_) |> -> b end",
+   "match nested with <| item = (_,(_,b,_),_) |> -> b end"),
+  ("match projected with (<| flag = b |>,_,_) -> b end",
+   "match projected with (<| flag = b |>,(_,_)) -> b end"),
+  ("let <| item = (_,p,_) |> = r in match p with (b,_) -> b end",
+   "let <| item = (_,(p,_)) |> = r in match p with (b,_) -> b end"),
+  ("match r with <| item = ((a:bitmark 1),(b,_),(c:bitmark 3)) |> -> b end",
+   "match r with <| item = ((a:bitmark 1),((b,_),(c:bitmark 3))) |> -> b end"),
+  ("match vacant with Empty -> true | A.Pack (<| flag = b |>,_,_) -> b end",
+   "match vacant with Empty -> true | A.Pack (<| flag = b |>,(_,_)) -> b end"),
+  ("match vacant with Empty -> true | A.Pack p -> match p with (_,(b,_),_) -> b end end",
+   "match vacant with Empty -> true | A.Pack p -> match p with (_,((b,_),_)) -> b end end")]
+
+public def swapped := Imports.client
+  ["match r with <| item = ((x:bitmark 3),(b,_),(z:bitmark 1)) |> -> b end"]
+
+public def passes := [Surface.Target.hol, .isabelle].all fun t =>
+  (Imports.compare producer bridge probes t).toOption == some true &&
+  match Standard.linkSources t [("start.lem", producer), ("bridge.lem", bridge), ("use.lem", swapped)] with
+  | .ok _ => false
+  | .error e => e.span.start.file == "use.lem" && e.message == "pattern annotation mismatch"
+
+#guard passes
+
+-- The last field must project across every preceding slot. Keep the
+-- standalone pattern test independent of record construction.
+private def wide (pat : String) : String :=
+  let names := (List.range 32).map fun i => "f" ++ toString i
+  let fields := String.intercalate "; " (names.map (· ++ " : bool"))
+  let pats := String.intercalate "; " (names.map (· ++ " = _"))
+  "type r ''n = <| " ++ fields ++ "; last : bool * bool * bool |>\n" ++
+    "val take : r 2 -> bool\nlet take x = match x with <| " ++ pats ++
+    "; last = y |> -> match y with " ++ pat ++ " -> b end end"
+
+#guard [Surface.Target.hol, .isabelle].all fun t =>
+  (Standard.linkSources t [("wide.lem", wide "(_,b,_)")]).isOk &&
+  match Standard.linkSources t [("wide.lem", wide "(_,(b,_))")] with
+  | .ok _ => false
+  | .error e => e.message == "conflicting tuple grouping on pattern input"
+
+-- Resolving a partial record may omit unmentioned declarations, but
+-- never skips a written wildcard or forgets the identity behind an alias.
+private def pair := lem_files% ["base.lem" => "type t ''n = <| left : bool; right : bool |>"]
+private def missing := lem_files% ["use.lem" =>
+  "import Base val f : Base.t 2 -> bool
+   let f x = match x with <| Base.left = _; Base.other = _ |> -> true end"]
+private def duplicate := lem_files% ["use.lem" =>
+  "import Base module A = Base val f : A.t 2 -> bool
+   let f x = match x with <| A.left = _; Base.left = _ |> -> true end"]
+private def nonlinear := lem_files% ["use.lem" =>
+  "import Base val f : Base.t 2 -> bool
+   let f x = match x with <| Base.right = b; Base.left = b |> -> b end"]
+
+private theorem rejects_missing :
+    diagnostic (pair.val ++ missing.val) = some "unknown field for this type" := by lem_rfl
+
+private theorem rejects_alias :
+    diagnostic (pair.val ++ duplicate.val) = some "duplicate record field" := by lem_rfl
+
+private theorem rejects_nonlinear :
+    diagnostic (pair.val ++ nonlinear.val) = some "duplicate pattern binding" := by lem_rfl
+
+-- One imported schema determines the entire family of grouped
+-- projections, including lengths never mentioned by a consumer.
+private def files := lem_files% [
+  "base.lem" => "type t ''n 'a = <| data : bool * 'a * bool |>
+    type u 'a ''k = Make of (bool * 'a * bool)",
+  "use.lem" => "import Base module A = Base include A"]
+private def result := lem_standard% files .hol
+private def imports := publicNames result.development.exports
+private def host := (imports.modules.lookup "Use").getD (.mk [] [] [])
+private def path : Surface.Path := ⟨⟨default, "Use"⟩, [⟨default, "data"⟩]⟩
+private def head : Core.TypeCtor := ⟨["Base"], "t", 1, 1⟩
+private def item : Numeric.Ty 1 1 := TupleShape.Symbolic.tuple
+  [.bool, .param 0, .bool]
+private def field : Shape.IndexedMember := Datatype.Adapter.Member.freeze head
+  (.arr (.named head Core.NumExpr.var Numeric.Ty.param) item) (by decide +kernel)
+
+private theorem carried : host.symbols.indexedFields.lookup ["Base","data"] = some field := by decide +kernel
+
+private theorem grouped {n} (ν : Numeric.Assignment 1) (τ : Fin 1 → Core.Ty n) (b : Core.Ty n) :
+    Keys.Selects imports path (.named head ν τ) b ↔
+      (∀ i, TupleShape.Valid (τ i)) ∧ b = (item.erase ν).subst τ :=
+  Keys.Selects.indexed_iff (x := field) (by decide +kernel) (.child (by lem_rfl) (.here host))
+    (by decide +kernel) carried rfl ν τ b
+
+private def ctor : Surface.Path := ⟨⟨default, "Use"⟩, [⟨default, "Make"⟩]⟩
+private def variant : Core.TypeCtor := ⟨["Base"], "u", 1, 1⟩
+private def make : Shape.IndexedMember := Datatype.Adapter.Member.freeze variant
+  (.arr item (.named variant Core.NumExpr.var Numeric.Ty.param)) (by decide +kernel)
+private def w := result.development.world
+
+private theorem ctorFamily : (w.familyAt ["Base","Make"]).map Numeric.Family.profile =
+    some ⟨1, 1, ⟨[], make.body⟩⟩ := by decide +kernel
+
+private theorem ctorKnown {n} (ν : Numeric.Assignment 1) (τ : Fin 1 → Core.Ty n) :
+    Keys.ConstructorScheme w imports ctor (.named variant ν τ) (make.specialize ν) := by
+  obtain ⟨g, hg, eq⟩ := Option.map_eq_some_iff.mp ctorFamily
+  exact .indexed (k := ["Base","Make"]) (b := make) (by decide +kernel) (by lem_rfl)
+    (.child (by lem_rfl) (.here host)) (by decide +kernel) hg eq ⟨ν, τ, rfl, rfl⟩
+
+private theorem argument {n} (ν : Numeric.Assignment 1) (τ : Fin 1 → Core.Ty n) (ds : List (Core.Ty n)) :
+    Keys.Domains w imports ctor (.named variant ν τ) ds ↔
+      (∀ i, TupleShape.Valid (τ i)) ∧ ds = [(item.erase ν).subst τ] :=
+  Keys.Domains.indexed_iff (x := make) (items := [item]) rfl ν τ (ctorKnown ν τ) ds
+
+end Indexed
 
 end Silmaril.Logic.Lem.Pattern.Linker.Keys.Results.Tests
