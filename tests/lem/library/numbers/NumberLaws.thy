@@ -2,8 +2,42 @@ theory NumberLaws
   imports Lem_num_extra
 begin
 
+lemma negative_root:
+  assumes "0 \<le> (k :: int)" "k ^ 2 < n" "n \<le> (k + 1) ^ 2"
+  shows "integerSqrt (-n) = -k - 1"
+proof -
+  have lo: "real_of_int k < sqrt (real_of_int n)"
+    by (rule real_less_rsqrt) (use assms in \<open>auto simp flip: of_int_power\<close>)
+  have hi: "sqrt (real_of_int n) \<le> real_of_int (k + 1)"
+    by (rule real_le_lsqrt) (use assms in \<open>auto simp flip: of_int_power of_int_add\<close>)
+  show ?thesis
+    unfolding integerSqrt_def
+    by (rule floor_unique) (use lo hi in \<open>simp_all add: real_sqrt_minus\<close>)
+qed
+
+lemma different_roots: "integerSqrt (-1) \<noteq> integerSqrt (-2)"
+  using negative_root[of 0 1] negative_root[of 1 2] by simp
+
+lemma nonnegative_root:
+  assumes "0 \<le> (k :: int)" "k ^ 2 \<le> n" "n < (k + 1) ^ 2"
+  shows "integerSqrt n = k"
+proof -
+  have lo: "real_of_int k \<le> sqrt (real_of_int n)"
+    by (rule real_le_rsqrt) (use assms in \<open>auto simp flip: of_int_power\<close>)
+  have hi: "sqrt (real_of_int n) < real_of_int (k + 1)"
+    by (rule real_less_lsqrt) (use assms in \<open>auto simp flip: of_int_power of_int_add\<close>)
+  show ?thesis
+    unfolding integerSqrt_def by (rule floor_unique) (use lo hi in simp_all)
+qed
+
 declare rationalPowInteger.simps [simp del]
 declare realPowInteger.simps [simp del]
+
+lemma rational_projections:
+  "0 < snd (quotient_of r)"
+  "coprime (fst (quotient_of r)) (snd (quotient_of r))"
+  "Fract (fst (quotient_of r)) (snd (quotient_of r)) = r"
+  by (rule quotient_of_denom_pos', rule quotient_of_coprime[where r = r], simp_all)
 
 lemma rational_power:
   "rationalPowInteger b (int n) = b ^ n \<and>
@@ -58,6 +92,20 @@ lemma binary_power: "gen_pow (1 :: 'a::monoid_mult) (*) b n = b ^ n"
 lemma word_power: "(b :: 'a::len word) ^ n = of_nat (unat b ^ n)"
   by simp
 
+lemma signed_cast:
+  "(scast w :: 'b::len word) = word_of_int (sint (w :: 'a::len word))"
+  by (rule scast_eq)
+
+lemma word_abs:
+  "int32Abs x = word_of_int (abs (sint x))"
+  "int64Abs y = word_of_int (abs (sint y))"
+  by (simp_all add: int32Abs_def int64Abs_def word_sle_eq abs_if less_le_not_le)
+
+lemma minimum_abs:
+  "sint (scast (int32Abs (-2147483648)) :: 64 word) = -2147483648 \<and>
+   sint (int64Abs (scast (-2147483648 :: 32 word))) = 2147483648"
+  by (simp add: signed_cast word_abs)
+
 lemma digit:
   "integerOfChar c =
    (if 48 \<le> (of_char c :: int) \<and> (of_char c :: int) \<le> 57 then of_char c - 48
@@ -81,8 +129,10 @@ lemma malformed:
   by (simp add: integerOfString_def integerOfChar_def; presburger)
 
 ML \<open>
-  val laws = @{thms rational_power real_power binary_power word_power
-                     digit helper signed_decimal malformed}
+  val laws = @{thms rational_projections rational_power real_power binary_power word_power
+                     signed_cast word_abs minimum_abs
+                     digit helper signed_decimal malformed
+                     nonnegative_root negative_root different_roots}
   val _ = if forall (null o Thm.hyps_of) laws andalso null (Thm_Deps.all_oracles laws)
           then () else error "hypothesis or oracle in number laws"
 \<close>
