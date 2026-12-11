@@ -199,6 +199,10 @@ any admitted link count and shared regular targets after all non-link
 iterations return. Even a fully installed link can stop the loop on
 parent close, leaving later links absent and directories private.
 Completed replay agrees with the functional filesystem at every key.
+For the same mixed plans, [directory creation](sqlar-cli.md#ordered-directory-creation)
+covers any first mkdir stop. A refusal leaves only the completed
+prefix. An error after creation also leaves the current directory.
+Both bypass file and link installation and directory finalization.
 Full interpreter refinement and glob
 equivalence to SQLite remain open. Serialization, Python, SQLite, zlib
 resource bounds, the compiler/runtime and OS calls remain trusted or

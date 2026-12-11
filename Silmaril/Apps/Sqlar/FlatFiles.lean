@@ -48,15 +48,18 @@ structure Ready (old : Cache) (p : Plan) : Prop where
 
 abbrev Visit := String × Progress
 
-/-- The host identifies the first failed iteration and its visible progress.
-An installed file can still fail on close. -/
-def visits : List String → Option Visit → List Visit
+/-- Visit predecessors at full progress and the first stopping key at the
+supplied progress. This ordering rule is shared with directory creation. -/
+def visitsUntil {α : Type} (full : α) : List String → Option (String × α) → List (String × α)
   | [], _ => []
   | k :: ks, stop =>
     match stop with
     | some (name, stage) =>
-      if name = k then [(k, stage)] else (k, .installed) :: visits ks stop
-    | none => (k, .installed) :: visits ks none
+      if name = k then [(k, stage)] else (k, full) :: visitsUntil full ks stop
+    | none => (k, full) :: visitsUntil full ks none
+
+/-- An installed file can still fail on close. -/
+def visits : List String → Option Visit → List Visit := visitsUntil .installed
 
 def schedule (old : Cache) (fs : Vfs) (reserved : List String) (p : Plan)
     (stop : Option Visit) : List Visit :=

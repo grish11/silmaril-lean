@@ -952,13 +952,13 @@ def one_link():
     assert rows(db) == initial and other(db) == extras
 
 
-def link_close_hook():
-    # Raise after the real close following the second link's timestamp readback.
-    return adapter_hook("""import os, sys
+def parent_close_hook(event_name, leaf):
+    # Inject an exception after the real close following mkdir or link readback.
+    return adapter_hook(f"""import os, sys
 parent = None
 def observe(event, args):
     global parent
-    if event == 'os.symlink' and args[1] == 'a':
+    if event == {event_name!r} and args[0 if event == 'os.mkdir' else 1] == {leaf!r}:
         parent = args[2]
 close = os.close
 def fail(fd):
@@ -970,6 +970,37 @@ def fail(fd):
 sys.addaudithook(observe)
 os.close = fail
 """)
+
+
+def mkdir_prefix(db, selectors):
+    global COUNT
+    initial, extras = rows(db), other(db)
+    # Every selected row shares d. Both d/i/u and its child contribute d/i.
+    dirs = ["d", "d/i", "d/i/u", "d/z"]
+    for case, count in [("occupied", 0), ("mkdir", 2), ("parent-close", 3), ("last-close", 4)]:
+        root = Path(case)
+        root.mkdir(mode=0o700)
+        root.chmod(0o700)
+        if case == "occupied":
+            (root / "d").write_bytes(BINARY)
+            env, reason = None, b"destination already exists"
+        elif case == "mkdir":
+            env = refusal_hook('event == "os.mkdir" and args[0] == "u"', "injected mkdir")
+            reason = b"injected mkdir"
+        else:
+            env = parent_close_hook("os.mkdir", "u" if case == "parent-close" else "z")
+            reason = b"injected close"
+        p = subprocess.run([LEAN, "ar", "-xvf", db, "-C", root, *selectors], env=env,
+                           capture_output=True, timeout=30)
+        COUNT += 1
+        assert p.returncode == 1 and reason in p.stderr and not p.stdout
+        if case == "occupied":
+            assert os.listdir(root) == ["d"] and (root / "d").read_bytes() == BINARY
+        else:
+            assert {str(f.relative_to(root)) for f in root.rglob("*")} == set(dirs[:count])
+            for key in dirs[:count]:
+                assert (root / key).lstat().st_mode == 0o40700
+        assert rows(db) == initial and other(db) == extras
 
 
 def mixed_link(multiple=False):
@@ -997,6 +1028,7 @@ def mixed_link(multiple=False):
         selectors = ["d/b", "d/a", "d/0", "d/a", "d"]
         expected = b"d\nd/0\nd/a\nd/b\nd/i/u\nd/i/u/file\nd/z\nd/z/raw\n"
         cases += ["close", "trailing"]
+        mkdir_prefix(db, selectors)
     inject = {"create": 'event == "os.symlink" and args[1] == "a"',
               "chmod": 'event == "os.chmod" and args[1] == 0o751 and stat.S_ISDIR(os.fstat(args[0]).st_mode)'}
     mtime = {"link-time": ("d/a", 222), "dir-time": ("d/i/u", 678)}
@@ -1006,7 +1038,7 @@ def mixed_link(multiple=False):
         root.chmod(0o700)
         env = refusal_hook(inject[case], "injected " + case) if case in inject else None
         if case == "close":
-            env = link_close_hook()
+            env = parent_close_hook("os.symlink", "a")
         if case == "trailing":
             env = adapter_hook("import atexit, sys\natexit.register(lambda: sys.stdout.buffer.write(b'x'))")
         if case in mtime:

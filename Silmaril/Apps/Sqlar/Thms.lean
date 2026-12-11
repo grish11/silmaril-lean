@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Apps.Sqlar.LinkLoop
+public import Silmaril.Apps.Sqlar.MkdirLoop
 public import Silmaril.Formats.Sqlite.Sqlar.Native.Image
 import Silmaril.Formats.Sqlite.Sqlar.Native.Thms
 import Silmaril.Formats.Sqlite.Sqlar.Thms
@@ -16,6 +16,7 @@ import Silmaril.Proofs.Apps.Sqlar.DirLoop
 import Silmaril.Proofs.Apps.Sqlar.OneLink
 import Silmaril.Proofs.Apps.Sqlar.MixedLink
 import Silmaril.Proofs.Apps.Sqlar.LinkLoop
+import Silmaril.Proofs.Apps.Sqlar.MkdirLoop
 
 public section
 namespace Silmaril.Apps.Sqlar
@@ -346,6 +347,12 @@ end OneFile
 
 namespace FlatFiles
 open OneFile
+
+theorem visits_prefix {α : Type} (full s : α) (before after : List String) (k : String)
+    (first : k ∉ before) :
+    visitsUntil full (before ++ k :: after) (some (k, s)) =
+      before.map (fun x => (x, full)) ++ [(k, s)] :=
+  Proofs.Apps.Sqlar.FlatFiles.visits_prefix full s before after k first
 
 theorem completion (fs : Vfs) (p : Plan) (reply : Option UInt32) (err : Option Nat) :
     let r := report fs p reply err
@@ -861,4 +868,75 @@ theorem singleton (old : Cache) (fs : Vfs) (reserved keys : List String)
   Proofs.Apps.Sqlar.LinkLoop.singleton old fs reserved keys one s dirs
 
 end LinkLoop
+
+/-! ## Ordered directory creation before any member installation -/
+
+namespace MkdirLoop
+open OneDir (phases mkdir privateDir)
+
+theorem blocked (old : Cache) (fs : Vfs) (reserved keys : List String)
+    (stop : Option (String × Progress)) (bad : ¬FlatFiles.free fs reserved (phases old keys).top) :
+    run old fs reserved keys stop = .error fs := by simp [run, bad]
+
+theorem layout {old : Cache} {ms : Archive}
+    (h : LinkLoop.Ready old ms (phases old (ms.map Member.name))) :
+    let dirs := (phases old (ms.map Member.name)).mkdir
+    dirs.Nodup ∧ dirs.Pairwise (fun x y => x ≤ y ∧ ¬x.startsWith (y ++ "/")) ∧
+    (∀ k, k ∈ dirs ↔ footprint ms k ∧ ∀ m ∈ ms, m.name = k → m.content = .directory) :=
+  Proofs.Apps.Sqlar.MkdirLoop.layout h
+
+theorem parents_before {old : Cache} {ms : Archive}
+    (h : LinkLoop.Ready old ms (phases old (ms.map Member.name)))
+    (paths : ∀ m ∈ ms, Parents.Spelling m.name)
+    {before after : List String} {k x : String}
+    (split : (phases old (ms.map Member.name)).mkdir = before ++ k :: after)
+    (parent : k.startsWith (x ++ "/")) : x ∈ before :=
+  Proofs.Apps.Sqlar.MkdirLoop.parents_before h paths split parent
+
+theorem interrupted {old : Cache} {ms : Archive}
+    (h : LinkLoop.Ready old ms (phases old (ms.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs ms)
+    (free : FlatFiles.free fs reserved (phases old (ms.map Member.name)).top)
+    {before after : List String} {k : String} (s : Progress)
+    (split : (phases old (ms.map Member.name)).mkdir = before ++ k :: after) :
+    let keys := ms.map Member.name
+    let partialFs := step (before.foldl mkdir fs) (k, s)
+    run old fs reserved keys (some (k, s)) = .error partialFs ∧
+    (∀ x ∈ before, partialFs x = some privateDir) ∧
+    (partialFs k = match s with | .beforeCreate => none | .created => some privateDir) ∧
+    (∀ x ∈ after, partialFs x = none) ∧
+    (∀ x, x ∉ (phases old keys).mkdir → partialFs x = fs x) ∧
+    (∀ m ∈ ms, m.content ≠ .directory → partialFs m.name = none) :=
+  Proofs.Apps.Sqlar.MkdirLoop.interrupted h fs reserved fresh free s split
+
+theorem stopped {argv : List String} {c : Call} {head body : ByteArray} {frames : List Frames.Frame}
+    {a : Archive} {p : Plan} (args : Accepted argv c)
+    (dec : Frames.decode? head body = some frames) (adm : frames.mapM Frames.Frame.archived = .ok a)
+    (hp : plan c.q a [] = .ok p) (op : c.q.op = .extract) (live : ¬c.q.dryrun)
+    (paths : ∀ n ∈ a.filter (selected c.q), Parents.Spelling n.name)
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs p.write)
+    (free : FlatFiles.free fs reserved (phases (Frames.cache frames) (p.write.map Member.name)).top)
+    {before after : List String} {k : String} (s : Progress)
+    (split : (phases (Frames.cache frames) (p.write.map Member.name)).mkdir = before ++ k :: after)
+    {reply : Option UInt32} (failed : reply ≠ some 0) (next : Vfs → Except Vfs Vfs) :
+    let keys := p.write.map Member.name
+    let partialFs := step (before.foldl mkdir fs) (k, s)
+    (∀ x, k.startsWith (x ++ "/") → x ∈ before) ∧
+    (run (Frames.cache frames) fs reserved keys (some (k, s))).bind next = .error partialFs ∧
+    FlatFiles.report partialFs p reply none = ⟨partialFs, .empty, 1⟩ :=
+  Proofs.Apps.Sqlar.MkdirLoop.stopped args dec adm hp op live paths fs reserved fresh free s split failed next
+
+theorem handoff {old : Cache} {ms : Archive}
+    (h : LinkLoop.Ready old ms (phases old (ms.map Member.name)))
+    (fs : Vfs) (reserved : List String) (fresh : Fresh fs ms)
+    (free : FlatFiles.free fs reserved (phases old (ms.map Member.name)).top) :
+    let keys := ms.map Member.name
+    let dirs := (phases old keys).mkdir
+    let made := dirs.foldl mkdir fs
+    run old fs reserved keys none = .ok made ∧
+    (∀ x, made x = if x ∈ dirs then some privateDir else fs x) ∧
+    (LinkLoop.regular old keys).foldl (OneDir.file old .installed) made = LinkLoop.prior old fs keys :=
+  Proofs.Apps.Sqlar.MkdirLoop.handoff h fs reserved fresh free
+
+end MkdirLoop
 end Silmaril.Apps.Sqlar
