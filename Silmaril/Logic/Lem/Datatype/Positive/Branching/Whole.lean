@@ -11,7 +11,7 @@ import Silmaril.Proofs.Logic.Lem.Datatype.Positive.Branching.Link
 @[expose] public section
 namespace Silmaril.Logic.Lem.Datatype.Positive.Branching.Prepared
 open Elaboration Reconstruction.Whole
-variable {P : Prepared} {t : Surface.Target}
+variable {C : Description} [Labels.Carriers C] [Labels.View C] {P : Prepared C} {t : Surface.Target}
 
 /-- Recover all tagged constructors at their actual qualified names
 after any later definitions or installations. -/
@@ -37,7 +37,7 @@ def source : Reconstruction.Whole.Profile := ⟨(P.reading t).Form, P.contract�
 
 def alignment : Alignment (P.source t) := ⟨(P.reading t).code, (P.reading t).ready, P.law⟩
 
-def reader (fuel := 128) : ReaderAt (P.alignment t) (some (P.policy t)) P.types where
+def reader [Reader C] [DecidableEq (Schema C)] (fuel := 128) : ReaderAt (P.alignment t) (some (P.policy t)) P.types where
   expression w hr hd ns ps := Reconstruction.Expression.Read.read w ns _ _
     ((P.reading t).propose w ns ps (P.withPatterns t).hooks hr hd fuel).step fuel
   install {_ _ d _} hr _ job := match d, job with
@@ -56,5 +56,15 @@ actual origin of each goal, independently of whether it holds. -/
 theorem realized : u.Realized (Development.runtime u.claim.origin) (direct b u) := by
   have hr : u.claim.origin.rules.isSome := by rw [← u.claim.extension.rules_eq, b.files.extension.rules_eq]; rfl
   exact ⟨u.claim.origin.dataLaw hr, u.claim.origin.listsLaw hr, (P.reading t).realizes _ _ _⟩
+
+/-- Use this with `Development.hol_entails`, `hol4_entails` or
+`isabelle_entails`. Each premise uses its own original scope. -/
+theorem entails_iff (ps : Set (GoalTree (P.alignment t) b.world)) :
+    (Development.plain.room (Development.adapted b)).Entails ((fun x => x.claim.sentence) '' ps) u.claim.sentence ↔
+      ((∀ x ∈ ps, x.Holds (Development.runtime x.claim.origin) (direct b x)) →
+        u.Holds (Development.runtime u.claim.origin) (direct b u)) := by
+  have eq (x : GoalTree (P.alignment t) b.world) :=
+    (Development.obligation_origin x.claim).trans (x.origin_iff _ _ (realized b x))
+  simpa only [eq] using Proofs.pinned b (fun x => x.claim.sentence) ps u
 
 end Silmaril.Logic.Lem.Datatype.Positive.Branching.Prepared
