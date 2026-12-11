@@ -207,6 +207,10 @@ After successful mkdir, [non-link visits](sqlar-cli.md#non-link-member-visits)
 include selected directory rows. A stop preserves earlier files and
 private directories, leaves later files absent and skips links and
 finalization. Successful visits yield the existing pre-link state.
+[Extraction replay](sqlar-cli.md#extraction-from-an-accepted-packet)
+composes these phases with preflight and output. It gives the full
+modeled result from the first observed stop or successful completion.
+Clean interpreter exit is assumed to rule out an installation stop.
 Full interpreter refinement and glob
 equivalence to SQLite remain open. Serialization, Python, SQLite, zlib
 resource bounds, the compiler/runtime and OS calls remain trusted or
