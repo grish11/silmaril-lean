@@ -161,12 +161,13 @@ echo "Three simultaneous bindings agree through the standard file linker."
 
 # Replay selected declarations with the complete Bool file. Check the same
 # assertions against the complete OCaml library and its own instances.
-lake build --wfail +Silmaril.Logic.Lem.Pattern.Linker.TupleTests
-for client in PatternTuples PatternComparisons PatternOffsets; do
+lake build --wfail +Silmaril.Logic.Lem.Pattern.Linker.TupleTests +Silmaril.Logic.Lem.Pattern.Linker.Keys.Tests \
+  +Silmaril.Logic.Lem.Pattern.Linker.Keys.Results.Tests
+for client in PatternTuples PatternComparisons PatternOffsets PatternKeys PatternConstructors; do
   mkdir "$work/$client"
   lake env lean -DautoImplicit=false -DwarningAsError=true --run "tests/lem/$client.lean" "$lem/library"
   emit=(--client)
-  if [[ $client == PatternOffsets ]]; then emit+=("$lem/library"); fi
+  if [[ $client == PatternOffsets || $client == PatternConstructors ]]; then emit+=("$lem/library"); fi
   lake env lean -DautoImplicit=false -DwarningAsError=true --run "tests/lem/$client.lean" "${emit[@]}" \
     >"$work/$client/use.lem"
   (
@@ -183,8 +184,30 @@ for client in PatternTuples PatternComparisons PatternOffsets; do
   )
 done
 
+# The original test_const2 is partial. Lem warns, and execution on
+# precisely the omitted constructor raises Match_failure.
+lake env lean -DautoImplicit=false -DwarningAsError=true --run tests/lem/PatternConstructors.lean \
+  --partial "$lem/library" >"$work/part.lem"
+(
+  cd "$work"
+  LEMLIB="$lem/library" "$lem/bin/lem" -hol -isa -ocaml part.lem >diagnostic 2>&1
+  grep -Fq "missing patterns 'Part.CC3 Part.CC1'" diagnostic
+  cat >miss.ml <<'ML'
+let () =
+  match Part.test_const2 (Part.CC3 Part.CC1) with
+  | exception Match_failure _ -> print_endline "The original nested case misses CC3 CC1."
+  | _ -> failwith "the original partial match returned a value"
+ML
+  lib="$lem/ocaml-lib/_build_zarith"
+  ocamlfind ocamlopt -package zarith -linkpkg -I "$lib" -I "$lib/num_impl_zarith" \
+    "$lib/extract.cmxa" part.ml miss.ml -o miss
+  ./miss
+)
+
 # Check that each negative example parsed and failed during type checking.
-lake env lean -DautoImplicit=false -DwarningAsError=true --run tests/lem/PatternTuples.lean --conflicts "$work"
+for client in PatternTuples PatternKeys; do
+  lake env lean -DautoImplicit=false -DwarningAsError=true --run "tests/lem/$client.lean" --conflicts "$work"
+done
 (
   cd "$work"
   for file in conflict*.lem; do
@@ -196,3 +219,125 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run tests/lem/Pattern
   done
 )
 echo "The pinned type checker rejected all conflicting tuple patterns."
+
+# Keep the import boundary. The client refers to both bare and qualified
+# constructors and selects different instances for the same Core carrier.
+mkdir "$work/results"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run tests/lem/PatternKeys.lean --results "$work/results"
+(
+  cd "$work/results"
+  export LEMLIB="$lem/library"
+  # Vector concatenation syntax is checked separately from the OCaml replay.
+  "$lem/bin/lem" -wl ign defs.lem vectors.lem
+  diff -u <(sed -n '27,30p' "$lem/tests/backends/pats-demo.lem") <(sed -n '2,5p' use.lem)
+  "$lem/bin/lem" -ocaml -hol -isa -wl ign -auxiliary_level all defs.lem use.lem
+  test -s useAuxiliaryScript.sml && test -s UseAuxiliary.thy
+  ocamlc -o compare defs.ml use.ml useAuxiliary.ml
+  ./compare >results
+  awk '$1 == "assert" {print $2 ": ok"}' use.lem >expected
+  diff -u expected results
+  for file in conflict*.lem; do
+    if "$lem/bin/lem" -hol -isa defs.lem "$file" >diagnostic 2>&1; then
+      echo "Lem unexpectedly accepted $file" >&2
+      exit 1
+    fi
+    grep -q 'Type error: type mismatch' diagnostic
+  done
+  echo "All $(wc -l <expected) imported result probes agree with pinned OCaml. Lem rejected every result conflict."
+)
+
+# Retain the alias and include in a separate file. Compare the accepted
+# programs by execution and each incompatible grouping by type checking.
+for suite in inferred members lexical; do
+  mkdir "$work/$suite"
+  lake env lean -DautoImplicit=false -DwarningAsError=true --run tests/lem/PatternKeys.lean "--$suite" "$work/$suite"
+  (
+    cd "$work/$suite"
+    export LEMLIB="$lem/library"
+    "$lem/bin/lem" -ocaml -hol -isa -wl ign -auxiliary_level all start.lem bridge.lem use.lem
+    test -s useAuxiliaryScript.sml && test -s UseAuxiliary.thy
+    if [[ $suite == lexical ]]; then
+      "$lem/bin/lem" -wl ign start.lem pick.lem
+      sed 's/open import Start/open import Mixed/' pick.lem > bad.lem
+      if "$lem/bin/lem" -wl ign mixed.lem bad.lem >diagnostic 2>&1; then
+        echo "Lem unexpectedly accepted conflicting projected domains" >&2
+        exit 1
+      fi
+      grep -q 'Type error: type mismatch' diagnostic
+    fi
+    ocamlc -o compare start.ml bridge.ml use.ml useAuxiliary.ml
+    ./compare >results
+    awk '$1 == "assert" {print $2 ": ok"}' use.lem >expected
+    diff -u expected results
+    for file in conflict*.lem; do
+      if "$lem/bin/lem" -hol -isa start.lem bridge.lem "$file" >diagnostic 2>&1; then
+        echo "Lem unexpectedly accepted $file" >&2
+        exit 1
+      fi
+      grep -q 'Type error: type mismatch' diagnostic
+    done
+    echo "All $(wc -l <expected) reexported $suite probes agree with pinned OCaml. Lem rejected each paired conflict."
+  )
+done
+
+# The pinned backends cannot emit this interleaved numeric profile
+# portably. Compare source acceptance and rejection with the front end.
+mkdir "$work/indexed"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run tests/lem/PatternKeys.lean --indexed "$work/indexed"
+(
+  cd "$work/indexed"
+  export LEMLIB="$lem/library"
+  "$lem/bin/lem" -wl ign start.lem bridge.lem use.lem
+  for file in conflict*.lem; do
+    if "$lem/bin/lem" -wl ign start.lem bridge.lem "$file" >diagnostic 2>&1; then
+      echo "Lem unexpectedly accepted indexed $file" >&2
+      exit 1
+    fi
+    grep -q 'Type error: type mismatch' diagnostic
+  done
+  if "$lem/bin/lem" -wl ign start.lem bridge.lem swapped.lem >diagnostic 2>&1; then
+    echo "Lem unexpectedly accepted the swapped field sizes" >&2
+    exit 1
+  fi
+  grep -q 'Type error: Constraints.*inconsistent' diagnostic
+  echo "Both Standard targets and pinned Lem agree on indexed field and constructor grouping."
+)
+
+# The original Num imports supply the dictionaries. Compare the two
+# Standard selections to compiled OCaml, and inspect the prover printers.
+lake build --wfail +Silmaril.Logic.Lem.Pattern.Number.Examples.Thms
+mkdir -p "$work/tests/lem/library/numbers" "$work/offset"
+lake env lean -DwarningAsError=true -o "$work/tests/lem/library/numbers/Logical.olean" \
+  tests/lem/library/numbers/Logical.lean
+LEAN_PATH="$work:${LEAN_PATH:-}" lake env lean -DwarningAsError=true --run \
+  tests/lem/NumberOffsets.lean "$lem/library" "$work/offset"
+(
+  cd "$work/offset"
+  LEMLIB="$lem/library" "$lem/bin/lem" -hol -isa -ocaml -wl ign offset.lem
+  for pair in '7 v' '8 y0'; do
+    read -r k x <<< "$pair"
+    grep -Fq "((n2w $k) : word32) <= $x" offsetScript.sml
+    grep -Fq "word_sub $x (((n2w $k) : word32))" offsetScript.sml
+    grep -Fq "word_sle (((word_of_int $k) :: 32 word)) $x" Offset.thy
+    grep -Fq "$x - ((word_of_int $k) :: 32 word)" Offset.thy
+  done
+  grep -Fq '(SUC x)' offsetScript.sml
+  grep -Fq '(Suc x)' Offset.thy
+  cat >observe.ml <<'ML'
+open Offset
+let show x =
+  Printf.printf "%ld %ld %ld %ld %ld\n" x (priority x) (nested (x,false)) (nested (x,true)) (zero x)
+let () =
+  List.iter show [Int32.min_int; -1l; Int32.max_int];
+  for i = 0 to 31 do show (Int32.of_int i) done;
+  (* At +1 the OCaml printer excludes only zero, admitting negative inputs. *)
+  assert (small (-1l) = -2l)
+ML
+  lib="$lem/ocaml-lib/_build_zarith"
+  ocamlfind ocamlopt -package zarith -linkpkg -I "$lib" -I "$lib/num_impl_zarith" \
+    "$lib/extract.cmxa" offset.ml observe.ml -o compare
+  ./compare >ocaml
+  diff -u ocaml hol
+  diff -u ocaml isa
+  echo "Both Num selections and OCaml agree on 35 signed inputs. The +1 negative control differs."
+)

@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Logic.Lem.Indreln.Compile.Quantifier
 public import Silmaril.Logic.Lem.Indreln.Defs
 public import Silmaril.Logic.Lem.Indreln.Binders.Defs
 public import Silmaril.Logic.Lem.Core.Library.Defs
@@ -38,14 +39,7 @@ def declarations (σ : Signature n m) : Fragment := ⟨Symbol σ⟩
 
 namespace Compile
 
-inductive Quantifier : Scheme → Type where
-  | all : Quantifier ⟨1, .arr (.arr (.param 0) .bool) .bool⟩
-
 abbrev language (F : Fragment) : Fragment := F.sum (Data.fragment.sum ⟨Quantifier⟩)
-
-open Classical in
-noncomputable def quantifierModel : Model ⟨Quantifier⟩
-  | _, .all, _ => fun f => decide (∀ x, f x = true)
 
 noncomputable def model (M : Model F) : Model (language F) :=
   M.sum (Data.model.sum quantifierModel)
@@ -84,8 +78,12 @@ def clauses (p : Ren (predicateTypes σ) Δ) : List (Rule F σ) → Formula F Δ
   | [] => .bool true
   | r :: rs => cond (clause p r) (clauses p rs) (.bool false)
 
-/-- The closed Core term for the ith member of the block. -/
-def declaration (B : Block F σ) (i : Fin m) :
+/-- A test for closedness in any enclosing context. -/
+abbrev Test (F : Fragment) (σ : Signature n m) :=
+  ∀ {d} {Γ : Ctx n d}, Ren (predicateTypes σ) Γ → Formula F Γ
+
+/-- Membership in every family satisfying the test. -/
+def intersection (test : Test F σ) (i : Fin m) :
     Term (language F) (Fin.elim0 : Ctx n 0) (predicateTypes σ i) :=
   let ts := (σ i).types
   let ps := predicateTypes σ
@@ -93,7 +91,12 @@ def declaration (B : Block F σ) (i : Fin m) :
   let preds := inner ctx ps
   let args := (inner Fin.elim0 ts).comp (outer ctx ps)
   let conclusion := Term.apps (as := ts) (preds.var i) args.var
-  lams ts (alls ps (cond (clauses preds B.rules) conclusion (.bool true)))
+  lams ts (alls ps (cond (test preds) conclusion (.bool true)))
+
+/-- The closed Core term for the ith member of the block. -/
+def declaration (B : Block F σ) (i : Fin m) :
+    Term (language F) (Fin.elim0 : Ctx n 0) (predicateTypes σ i) :=
+  intersection (fun p => clauses p B.rules) i
 
 /-- Instantiate a generated predicate at an open call over the earlier fragment. -/
 def query (B : Block F σ) (a : Atom F σ Γ) : Formula F Γ :=

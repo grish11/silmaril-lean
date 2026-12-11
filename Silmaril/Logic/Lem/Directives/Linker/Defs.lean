@@ -31,7 +31,7 @@ def renameFree (t : Surface.Target) (s : Scope) (d : Surface.DeclNode) (sym : Su
 /-- Administrative jobs and checked type representations must preserve the frame. -/
 inductive Preserves (t : Surface.Target) (w : Frame) (s : Scope) (d : Surface.Decl) :
     Publication → Frame → Prop where
-  | spec {x y sig} : Plans t s d.val (.spec x y sig) → Preserves t w s d (specPub x y sig) w
+  | spec {x y sig shape} : Plans t s d.val (.spec x y sig shape) → Preserves t w s d (specPub x y sig shape) w
   | typeRep {k} : Plans t s d.val (.typeRep k) → Preserves t w s d (annotateKey k) w
   | ignore : Plans t s d.val .ignore → Preserves t w s d {} w
   | metadata {sym op} : Plans t s d.val (.admin sym op) → known w s sym →
@@ -93,6 +93,17 @@ def Realized (t : Surface.Target) (s : Scope) (d : Surface.DeclNode) (p : Public
     ∃ (sig : Signature) (b : Body v.frag sig.scheme),
       count ≤ arity sig.result ∧ Lowers v s.visible sig.params [] Fin.elim0 rhs.val sig.result b.erase ∧
       Denotes v.frame v.frame k sig b
+
+/-- The originally selected expression defines the promised scheme.
+No equality with the other selection or foreign token is required. -/
+def DefinesPromise (t dst : Surface.Target) (s : Scope) (x : String) (id : Surface.Path)
+    (xs : List Surface.Name) (e : Surface.Expr) (v : World) : Prop :=
+  (t == dst) ∧ Address s.visible .function id (s.key x) ∧
+    distinct (xs.map variablePattern) ∧ locked t s.visible id (s.key x) = false ∧
+    Inactive.Replacement.quoted e = false ∧ ∃ sig, PlainPromise s x sig ∧ xs.length ≤ arity sig.result ∧
+      ∃ b : Body v.frag sig.scheme,
+        Lowers v s.visible sig.params [] Fin.elim0 (curry (xs.map variablePattern) e).val sig.result b.erase ∧
+        Denotes v.frame v.frame (s.key x) sig b
 
 def rules (t : Surface.Target) : Rules where
   target := t
