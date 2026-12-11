@@ -288,7 +288,7 @@ a strict evaluation strategy.
 
 This rule covers ordinary type parameters. A cycle calling back on
 `list 'a` in place of `'a` can fail the pin's occurs check. Mixed
-symbolic lengths need separate profile and source evidence. Even when
+symbolic lengths use [separate profile and source evidence](#symbolic-lengths-and-classes-in-a-recursive-group). Even when
 Isabelle emission succeeds, the pin can [decline numeric recursion](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/def_trans.ml#L553-L561)
 for HOL4 and OCaml. Neither case follows from permuting public parameters.
 
@@ -326,6 +326,133 @@ that the resulting tables come from one public model.
 The [regression](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Family/Tests.lean)
 uses the original Routes installation and the Swap projection.
 
+### Symbolic lengths and classes in a recursive group
+
+Import [`Mutual.Sized.Written`](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Written.lean)
+for an opt-in, proof-supplied rule. In the [two source files](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Tick/Defs.lean)
+the signatures quantify `'a` and `''n >= 1`. The left member takes
+`Has 'a, C ''n` and the right takes `C ''n, Has 'a`. The first body
+uses the other function as a value.
+
+```lem
+let rec tickleft b x xs = if b then keep x else let next = tickright in next true x xs
+and tickright b x xs = if b then test xs else tickleft true x xs
+```
+
+* [`readRow` and `Origin`](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Source.lean)
+  use the original bindings, frozen specifications and
+  [mixed numeric judgments](lem-numeric.md#mixed-type-and-length-predicates).
+  Each name has one local arrow. The type and length parameter lists,
+  ranges and set of predicates are common. Each signature includes a
+  length predicate. A route matches the class key, parameter kind,
+  index and symbolic dictionary type. `pick_self` and `pick_comp`
+  prove that crossings preserve the selected slot. The rule allows
+  different arrows and dictionary orders, including higher-order results.
+* [`Origin.reading` and `targets_source_iff`](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Meaning.lean)
+  recover the exact operand below each header. The trees are fixed
+  before choosing any solutions. At the prepared vector carriers,
+  assume standard data and vectors and the numeric payload laws for
+  the incoming model. Then both induced families of closed equations
+  hold iff the source equations hold for every admitted width tuple,
+  type assignment and dictionary value. The simultaneous ground HOL4
+  realization in `ClosedTargets` requires a separated library and
+  injective naming.
+* [`Header.tables`](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Thms.lean)
+  gives a bijection from public models to families of local tables.
+  Every member exports all rigid parameters, so no projection loses
+  an assignment. The symbols distinguish widths even at equal erased
+  types. [`Program`](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Install.lean)
+  requires unique total solutions at every assignment for the runtime
+  and generic interpretations. `Origin.source_iff` characterizes the
+  runtime table. `Written.issued` gives the matching whole-source
+  installation. `linked` and `linked_targets` preserve the table,
+  canonical keys and equations through subsequent extensions.
+
+Two unfoldings of the [checked functional](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Tick/Thms.lean)
+determine both functions. An [importing client](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Tick/Tests.lean)
+uses a module alias and the ASCII spelling of `tickleft`.
+[`Tick.canonical` and `result_at`](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Tick/File.lean)
+identify its key and give its value at arbitrary dictionaries and
+inputs. Inside the group the pin requires the primary name.
+Replacing both recursive `true` arguments with `b` preserves typing.
+`loop_source`, `different_models` and `no_program` exhibit two
+solutions disagreeing at `false` and exclude unique publication.
+The pinned compiler emits both groups with
+`-isa -wl err -auxiliary_level none`. Its HOL4 and OCaml backends
+[decline numeric recursion](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/def_trans.ml#L553-L561).
+Emission establishes neither prover acceptance nor termination.
+Standard does not infer these proofs. Groups that project out
+lengths or have different ranges or predicate sets need further evidence.
+
+```sh
+T=Silmaril.Logic.Lem.Recursion.HigherOrder.Mutual.Sized.Tick.Tests
+lake build --wfail "+$T"
+lake env leanchecker --fresh "$T"
+```
+
+#### Ordered clauses with symbolic lengths or class predicates
+
+The [four-clause file](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Ordered/Probe/Defs.lean)
+uses the same two signatures. The order matters even at `true`, where
+both clauses of each member match.
+
+```lem
+let rec tickleft true x _ : bool = keep x
+and tickright true _ xs = test (xs : vector bool ''n)
+and tickleft _ x xs = tickright true x xs
+and tickright _ x xs = tickleft true x xs
+```
+
+Use `Sized.Ordered` under the same `Sized.rules` policy. It shares
+the occurrence order and [decision code](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Clauses/Body.lean)
+with [ordinary curried groups](lem-supplied-clauses.md).
+
+1. Reserve each original `val`, including any ASCII alias. For a type-only
+   predicate list or no predicates, `Ordered.reserve` opts into family
+   publication at that job. Use `Header.bare` for an empty prefix.
+   [`checkSigned` and `readRHS`](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Ordered/Read.lean)
+   check the frozen scheme and symbolic body. A sample guides inference.
+2. Supply a [matrix](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Ordered/Defs.lean).
+   Split the symbolic arrow at each member's written arity. At **every**
+   admitted width tuple the pattern locals in scope must equal the
+   specialized binders followed by peers and hidden inputs. Supply
+   exhaustiveness or explicit inclusion of `Pattern.Partial.Parameter.rules`
+   for the chosen profile. Only the latter permits the carrier's point
+   on a miss. `Ordered.issued` recovers all original operand trees in
+   file order, even for shadowed rows. `Matrix.original_code` recovers
+   the exact specialized RHS. `Header.allocation` bijects width/member
+   pairs with fresh symbols, even when the erased schemes coincide.
+3. [`unfolds_iff`](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Ordered/Thms.lean)
+   identifies one compiled step on arbitrary peers with the first matching
+   source RHS, under the matrix's pattern, data and list laws and
+   faithful runtime vectors. `portable` characterizes the induced target
+   equations when the old reduct is the lexical runtime. Publication
+   requires the same runtime and generic uniqueness proofs as above.
+   [`single_iff`, `Program.transfer` and `ofStructural`](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Ordered/Transfer.lean)
+   let you reuse an equivalent open functional or a separately checked
+   demand group. The parameter, range and predicate sharing requirements
+   still apply. Standard inference is unchanged.
+
+[`Probe.results` and `priority`](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Ordered/Probe/File.lean)
+give the exported answers for arbitrary types, widths and dictionaries
+and distinguish the first row from the wildcard. The
+[importing client](../../../Silmaril/Logic/Lem/Recursion/HigherOrder/Mutual/Sized/Ordered/Tests.lean)
+observes `[false, true, true, false]` at width two. Changing the annotation
+to `vector bool 1` fails even though the sample has width one.
+The [pinned replay](../../../tests/lem/recursion/ordered.py) checks
+Isabelle signatures, row order, dictionary arguments and rejection of the control.
+For the type-only and size-only groups in `smaller.lem`, the Lean test
+checks reservations only. HOL4 and OCaml decline the
+combined group. The replay runs no native prover and gives no termination
+or printer correctness guarantee.
+
+```sh
+T=Silmaril.Logic.Lem.Recursion.HigherOrder.Mutual.Sized.Ordered.Tests
+lake build --wfail "+$T"
+lake env leanchecker --fresh "$T"
+PYTHONPATH=tests/lem python3 -B -m recursion.ordered
+```
+
 ### Original bodies of simultaneous groups
 
 Use [`Recursion.Source.Written.Whole`](../../../Silmaril/Logic/Lem/Recursion/Source/Written/Whole.lean)
@@ -347,8 +474,9 @@ occurrences. Each operand has one context with the group's shared
 type parameters. Result annotations are checked separately so the
 tree starts at the written expression.
 `Inputs` justifies the simultaneous scope, including any private
-signatures for natural patterns. The reference rule checks lexical
-resolution, absence of local shadowing, and the exact imported symbol
+signatures for [fresh list members](#fresh-mutual-list-names) or
+natural patterns. The reference rule checks lexical resolution,
+absence of local shadowing, and the exact imported symbol
 or fresh slot with all type arguments. The list match rule checks its
 scrutinee and original pattern order and retains both arms as children.
 An outer match has a declaration rule. The restricted expression checker
@@ -1028,15 +1156,70 @@ the same solution under the checked decrease. The separate
 [higher-order source rule](#passing-the-recursive-function-as-an-argument)
 allows an escaping recursive value with a proof of dependence.
 
-The list rule needs the signatures, identical parameter order and names,
-the clause shapes below and the combined decrease check. It does not
-infer a simultaneous scheme, reorder variables, insert class dictionaries
-or implement polymorphic recursion at changing types.
+The group needs identical parameter order and names, the clause shapes
+below and a successful combined decrease check. For class prefixes and
+permutations see [qualified groups](lem-mutual-classes.md).
+Recursive calls at changing type arguments are outside the list rule.
+
+### Fresh mutual list names
+
+The preceding `val` declarations in the parity example are optional.
+[Pinned Lem](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L1830-L1855)
+allocates one local type per distinct name and equates the types of
+all its clauses before applying specifications.
+The [Lean checker](../../../Silmaril/Logic/Lem/Recursion/Source/Unsigned/Check.lean)
+separates two operations.
+
+* `Unsigned.propose` runs by default for a mutual list job with
+  missing signatures. It collects constraints across the clauses
+  and any pending signatures, then uses the existing unifier.
+  A list pattern constrains the domain. An unconstrained helper
+  argument alone gives no reason to choose a list.
+* `Unsigned.check w s fuel span bs ps adds` checks a particular
+  typing. Supply pairs of names and signatures for **exactly** the
+  missing members in first-occurrence order. To use them in a file,
+  pass [`Unsigned.hooks p supply`](../../../Silmaril/Logic/Lem/Recursion/Source/Unsigned/Standard.lean)
+  to `Parsed.link` or `Elaboration.linkFilesWith` at `p.rules` and
+  `p.types`. The supply sees the original scope and declaration.
+  `none` leaves the default in place. A bad explicit proposal fails.
+
+Both paths recheck the original clauses, annotations, calls and rank.
+The [private scope](../../../Silmaril/Logic/Lem/Recursion/Source/Unsigned/Defs.lean)
+preserves preceding signatures and visible bindings. Fresh names must
+be available and unshadowed, with all type parameters recoverable and
+unambiguous tuple grouping. Publication uses the original keys and
+adds no source declarations. Success gives a typing and unique solution
+at that typing. It does not establish principal types or complete inference.
+
+[`Written.named_targets_iff`](../../../Silmaril/Logic/Lem/Recursion/Source/Written/Thms.lean)
+finds each public symbol after any subsequent extension. If the old
+reduct of a final interpretation has standard data and lists, the
+written equations hold for every clause, type assignment and local
+environment iff the simultaneous table is the ranked expansion of
+that reduct. The same criterion characterizes `GroupTargets` in
+internal HOL, Isabelle/HOL and HOL4. HOL4 realization requires a
+separated type library and injective names. `Accepted.portable`
+supplies the expansion for models admitted by the group's solution
+contract and the subsequent installations.
+
+The [tests](../../../Silmaril/Logic/Lem/Recursion/Source/Unsigned/Tests.lean)
+prove the imported parity claims under both selections using interleaved
+clauses. They also supply the scheme
+`forall 'a. list ('a -> 'a) -> 'a -> 'a` for an annotated group that
+the default proposal declines. The [optional replay](../../../tests/lem/recursion/unsigned.py)
+checks the exact emitted definitions and client claim files at the pin.
+It does not execute prover scripts. In particular the HOL4 auxiliary
+termination script contains a placeholder.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Recursion.Source.Unsigned.Tests
+PYTHONPATH=tests/lem python3 -B -m recursion.unsigned
+```
 
 ### Monomorphic groups
 
-In the monomorphic case of the [group checker][sourcecheck], every fresh
-name has a visible, preceding arrow signature with no parameters. Each
+In the monomorphic case of the [group checker][sourcecheck], every
+name has an arrow signature with no parameters in the simultaneous scope. Each
 has a single list argument. Use two clauses or one binding with an immediate match
 on its argument. In either spelling, each member needs one nil and
 one cons in either order. A helper can instead bind the whole argument

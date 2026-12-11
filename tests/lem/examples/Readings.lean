@@ -5,6 +5,7 @@ public import tests.lem.standard.Report
 public import Silmaril.Logic.Lem.Library.Whole.Supplied
 public import Silmaril.Logic.Lem.Library.Word.Installation.Bitwise
 public import Silmaril.Logic.Lem.Directives.Cmm.Whole.Read
+import Silmaril.Logic.Lem.Directives.Cmm.Whole.Thms
 public import Silmaril.Logic.Lem.Classes.Reconstruction.Whole.Scoped
 public import Silmaril.Logic.Lem.Sugar.Source.Meaning.Signed.Thms
 public import Silmaril.Logic.Lem.Pattern.Source.Completion.Listed
@@ -12,6 +13,7 @@ public import Silmaril.Logic.Lem.Elaboration.Unavailable.Signatures.Whole
 public import Silmaril.Logic.Lem.Recursion.Nominal.Mutual.Whole.Inputs.Read
 public import Silmaril.Logic.Lem.Recursion.Nominal.Single.Read
 public import Silmaril.Logic.Lem.Recursion.Unfold.Written.Local.Nominal
+public import Silmaril.Logic.Lem.Recursion.Spine.Clauses.Written.Read
 public import Silmaril.Logic.Lem.Recursion.Spine.Search.Written.Read
 public import Silmaril.Logic.Lem.Indreln.Source.Separate.Standard
 public import Silmaril.Logic.Lem.Indreln.Source.Chain.Nominal
@@ -29,20 +31,6 @@ open Recursion.Unfold.Written (Governed)
 open Recursion.Unfold.Written.Local (Selector)
 open Lean (Json toJson)
 variable {t : Surface.Target} {a r : Rules}
-
--- The HOL4 ordered symbol belongs to the supplement. Its inclusion
--- must traverse the outer example rules as well as any list supply.
-section
-attribute [local irreducible] Lem.Standard.Prepared.rules Library.Collections.Ordered.policy
-private def addOrdered {q : Lem.Standard.Prepared t} :
-    Supplied q a → Component a r q.types → Bundle (some r) q.types → Bundle (some r) q.types
-  | .standard _, _, B | .unfoldr _, _, B => B
-  | .ordered v arb, j, B => B.union (Library.Collections.Installation.ordered v arb j)
-  | .overOrdered v arb, j, B =>
-    let i := Component.right (a := Library.Lists.Unfoldr.rules .hol)
-      (b := Library.Collections.Ordered.policy v arb) (D := v.types) (by rfl')
-    B.union (Library.Collections.Installation.ordered v arb (i.trans j))
-end
 
 variable (p : Lem.Standard.Prepared t)
 
@@ -166,16 +154,6 @@ private theorem traversal (eq : t = r.target) :
   rintro _ _ ⟨_, d⟩ _ _ form ((⟨⟨_, _, site, _⟩, _⟩ | direct) | ⟨cs, no | std⟩)
   · cases site; cases form
   · exact .inl direct
-  · exact no.elim
-  · exact .inr ⟨cs, std⟩
-
-private theorem printers (q : Lem.Standard.Prepared .hol) :
-    PreservesHeaders q.rules (Lem.Standard.Cmm.printers q) := by
-  rintro _ _ ⟨_, d⟩ _ _ form ((⟨_, site, _⟩ | ⟨_, _, site, _⟩ | direct) | ⟨cs, no | no | std⟩)
-  · cases site; cases form
-  · cases site; cases form
-  · exact .inl direct
-  · exact no.elim
   · exact no.elim
   · exact .inr ⟨cs, std⟩
 
@@ -312,8 +290,10 @@ private def cmm (root : Surface.File) (ss : Sources) : Json :=
   | .hol, q =>
     let i := (Lem.Standard.Cmm.standardPart q).trans (Pattern.Partial.Parameter.component q.patterns _ _)
     let h := (Lem.Standard.Cmm.Parameters.hol q).hooks
-    let back := (printers q).trans (traversal q (r := Lem.Standard.Cmm.printers q) rfl)
-    let headers := headerBundle q i h (back.trans (parameters q.patterns _))
+    let back := (traversal q (r := Lem.Standard.Cmm.printers q) rfl).trans (parameters q.patterns _)
+    let headers := Library.Whole.bundleWith q i h
+      ((Directives.Cmm.Whole.printerAllocations q).trans back.allocations)
+      ((Directives.Cmm.Whole.printerDescription q).trans back.description)
     let common := (Bundle.ofInstall (Directives.Cmm.Whole.reader q i)).union headers
     let a := (Lem.Standard.Cmm.traversalPart q).trans (Pattern.Partial.Parameter.component q.patterns _ _)
     let sel := (traversalSelector q).union (.global (cmmBase q)) rfl
@@ -366,7 +346,10 @@ private def light (q : Separate.Prepared t) (root : Surface.File) (ss : Sources)
     Indreln.Source.Adapter.OwnsRelations.predicate.union
       (Indreln.Source.Adapter.OwnsRelations.collect.union (Mutual.Written.ownsRelations.union p.ownsRelations rfl) rfl) rfl
   let relations := Bundle.ofReader (Separate.Coverage.combined own level q.codec) p.types
-  let bodies := (nominal.union single).union ordinary
+  -- Several ordered clauses can define a single function on a trailing
+  -- list. Recover each written RHS at the actual pre-installation world.
+  let ordered := Recursion.Spine.Clauses.Written.bundle p last hooks
+  let bodies := ((nominal.union single).union ordinary).union ordered
   check p root ss last hooks ((common.union bodies).union relations)
 
 private def ppcParts (paths : List String) :
@@ -413,7 +396,7 @@ def audit (target : Surface.Target) (ss : Sources) (fields : List (String × Sur
         let parts := ppcParts q paths
         let j := (Pattern.Partial.component c.prepared.patterns c.rules c.prepared.types).trans parts.1
         let base := Library.Whole.bundleWith c.prepared i h back.1 back.2
-        let collections := addOrdered (supplies q (Supplements.extras target paths)) j base
+        let collections := (supplies q (Supplements.extras target paths)).withOrderedOver j base
         let reserved := Bundle.ofInstall (Library.Word.Installation.Bitwise.unavailable c.prepared i)
         let types := Bundle.ofInstall (Unavailable.Signatures.Whole.install (r := PPC.policies paths q)
           (D := c.prepared.types) ["MachineDefTypes"])

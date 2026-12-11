@@ -153,6 +153,10 @@ untrusted archives. Source trees must also remain stable during the scan.
    own timestamps, access times, ownership, ACLs and special permission bits
    are outside the observation.
 
+For an implicit directory, 0700 describes the low nine permission bits
+(`(st_mode & 0o777) == 0o700`). On Linux the directory can also inherit
+the setgid bit from its parent.
+
 Archive validation and collision checks precede creation. Later failures
 such as disk exhaustion or an unrepresentable mtime can leave newly created
 paths. Extraction has no rollback or crash-durability guarantee.
