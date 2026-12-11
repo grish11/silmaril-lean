@@ -109,6 +109,24 @@ private theorem qualified_iff (a : Origin d k) (v : Term a.site.before.frag a.q.
   erw [at_iff a.lookup (saved.map a.site.suffix) N, ← Term.map_comp, mapped]
   exact abstract_iff (N.reduct a.site.through.hom) v _
 
+private theorem carry {w v : World} (e : Extension w v) {r D} (hr : w.rules = some r) (hd : w.types = D) :
+    letI := D
+    (v.includes (e.rules_eq.trans hr) (e.types_eq.trans hd)).hom = (w.includes hr hd).hom.comp e.hom := by
+  induction e with
+  | id | add | install | replace | note => cases hd; rfl
+  | comp a b ih jh =>
+    rw [jh (a.rules_eq.trans hr) (a.types_eq.trans hd), ih hr hd]
+    rfl
+
+public theorem libraryAlong_hom (p : Prepared t) {w : World} (e : Extension (World.start p.rules p.types) w) :
+    letI := Library.Scalar.types p.types
+    (libraryHere p e.rules_eq e.types_eq).hom = (libraryImports p).comp e.hom := by
+  let _ := Library.Scalar.types p.types
+  unfold libraryImports libraryAt libraryHere
+  dsimp only [includeThrough]
+  erw [carry e rfl p.scalars.eq_types.symm]
+  rfl
+
 public theorem library_basis (p : Prepared t) :
     (Development.runtime (World.start p.rules p.types)).reduct (libraryImports p) =
       ⟨_, Library.Adapter.model p.types⟩ := by
@@ -123,7 +141,7 @@ public theorem library_basis (p : Prepared t) :
 
 open Library.Adapter (Symbol fragment)
 
-private theorem body_slot {D : TypeModel} (M : @Model D fragment) (e : Symbol) :
+public theorem body_slot {D : TypeModel} (M : @Model D fragment) (e : Symbol) :
     letI := D
     e.body.value M = M _ (catalogueSlot e) := by
   let _ := D

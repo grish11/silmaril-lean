@@ -929,10 +929,119 @@ does not supply a source certificate for every adapter or a law for every
 form. In particular, opaque installations still use `Cut.primitive_iff`.
 The theorems do not certify native printer output or a prover run.
 
+### When every installation has a source contract
+
+[Whole reconstruction](lem-coverage.md#typing-every-selected-source-site)
+accounts for the original declarations, their ordered operands and the
+instances of each operand. An installer can emit several equations or
+none. Counting definition keys alone misses such declarations.
+
+Use [`Standard.Denotation.Whole`][whole-laws] to check the semantics
+of the same installation trees in varying models.
+
+1. Give the Whole contract an independent [`Meaning`][whole-defs].
+   It receives the authorized plan, every typed operand tree and a
+   candidate interpretation immediately after that job. Restrict along
+   the job's own map to read the preceding globals.
+2. Prove `inputLaw P R` for the chosen evidence. This checks the
+   initial and fresh primitive slots of the job and recomputes its
+   definitions before each policy check. `input_iff` quantifies over
+   all starting contracts. For one fixed link, `site_iff` is exact on
+   the prefix-admitted inputs whose reconstruction can still pass the
+   suffix. `site_admitted` works without certificates for the other jobs.
+3. Match the batch with `withInputLaw A R P` and apply `matched`.
+   Alternatively, use `aligned` if every installation accepted by
+   `A` satisfies the law. `Meaning.union` requires both meanings where
+   two contracts authorize the same plan. They see the same trees and model.
+4. Apply `Justified.target` to a target model solving the history
+   equations with permitted inputs. Every scheduled installation has
+   a justified reading, and every source clause with its local laws
+   holds in the same reduct. [Source claims][whole-claims] still require
+   truth proofs.
+
+Existence is separate. Given an **admitted initial model**, bijective
+reduct gives exactly one permitted table of initial and installed inputs
+(`assignment`). Model expansiveness then gives a target model realizing
+the whole table and all the installation laws together (`Justified.joint`).
+Target models can differ above that table. For `freshReference`
+it suffices that every admitted input has the prepared carriers. With
+`pinned`, a primitive batch limits the old input to the designated
+runtime. A job consisting only of definitions does not impose this pin.
+
+| Installation | Evidence and supply law |
+| --- | --- |
+| Datatype | Reuse `Reconstruction.Whole.Datatypes.law`. With a primitive batch, `named_datatype` transports every constructor injection for regular unsized allocations whose constructor keys are fresh and have no saved definition. `pinned_datatype` also covers sized and indexed allocations when the batch is pinned. |
+| `Function_extra.THE` | `description_covered` uses `Linked.descriptionAt`, the exact Maybe allocation, publication and absence of an original definition. `ReferenceAt P Description.key` suffices for `description_at`. Both default primitive policies preserve this slot. `Description.spec` and `missing` characterize the result at every assignment. |
+| Catalogue wrapper | `wrapper_covered` reflects a `Catalogue` and its publication to the lexical site. Under any policy, `wrapper_valid` identifies the exported value with the incoming slot. Its independent specification holds exactly when that slot realizes the named operation. `libraryAlong_hom` identifies the same slot after earlier installations. |
+| Qualified value | `qualified_iff` reduces the input law under any primitive policy to the [class contract](lem-classes.md#checking-a-whole-installation) for the chosen trees. Given standard data and lists in the preceding model, `qualifiedMeaning` gives the new symbol's equation at every type and dictionary assignment and the written body's equation in every lexical environment. |
+
+For a Standard plan `p`, pass the [value callback][whole-read] to
+the [prepared expression reader](lem-expression-reader.md#whole-developments).
+
+```lean
+let reader := Reconstruction.Expression.Read.Combined.Guarded.reader p
+  (Standard.Denotation.Whole.valueReader p (Standard.Denotation.Whole.fresh_at _))
+```
+
+On success, `reader.covers` gives a batch matching the input law.
+Use `aligned` with the identity implication for installations.
+`descriptionReader`, `wrapperReader` and `qualifiedReader` also work
+separately. `unionReader` uses Whole's first successful reader.
+On a plan authorized by both contracts, it requires that either input
+law entail the other for the chosen trees. Both specification laws are
+valid. Specifications and qualified definitions are disjoint by operand
+count.
+
+Extend the reader with `reader.union ((Reconstruction.Whole.Datatypes.reader
+p).atTypes p.types).install` to check datatype jobs as well.
+This callback supplies the designated-runtime law. Apply
+`named_datatype` or `pinned_datatype` for the candidate model.
+The scalar wrapper comparator can cross a type transport that blocks
+kernel reduction. In that case check the stored syntax directly and
+use `wrapper_covered`.
+
+The [kernel regression][whole-tests] links `Maybe` and resumes with
+`Num` and `Function_extra`. It matches the entire three-file batch.
+HOL4 and Isabelle/HOL each admit models above two different inputs.
+Both satisfy unique description. Switching just the addition slot to
+subtraction falsifies the catalogue specification while preserving
+every compiled equation. Full pinning cannot cover both inputs.
+A second check recovers a two-dictionary body before an inline
+replacement. The executable regression combines a scalar wrapper,
+a datatype, a definition and a pattern match in an assertion.
+
+These callbacks leave other supply laws to their subject contracts.
+
+- Arbitrary foreign implementations and printer tokens need independent
+  specifications. Varying indexed families need an operator law at all sizes.
+- For [simultaneous recursion](lem-recursion.md#original-bodies-of-simultaneous-groups),
+  `Written.assignment_iff` uses the checked rows, standard data and lists
+  and totality at the preceding model. `Cut.recursive_iff` tests the
+  recomputed table on every input that can pass the suffix. Freezing
+  a table computed from different imports can violate those equations.
+  [Nominal groups](lem-datatypes.md#complete-recursive-operands-and-primitive-assignments)
+  and [inductive relations](lem-indreln.md#whole-declaration-coverage)
+  have their own assignment theorems.
+- The qualified callback supports ordinary terms and the separate and
+  grouped class rules. Use `Classes.Reconstruction.Whole.Lexical.install`
+  for structured formals and inline expansions. Apply `qualifiedWith_iff`
+  to its matching law. The client supplies independent meanings for the
+  added forms and proves `Realizes` on the preceding globals. This
+  obligation excludes the new symbol. `Lexical.realizes` discharges it
+  at the designated runtime. [Instance methods][class-declarations]
+  have a separate certificate.
+
+[class-declarations]: ../../../Silmaril/Logic/Lem/Classes/Reconstruction/Declarations/Thms.lean
+[whole-laws]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/Thms.lean
+[whole-read]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/Read.lean
+[whole-defs]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/Defs.lean
+[whole-claims]: ../../../Silmaril/Logic/Lem/Reconstruction/Whole/Meaning.lean
+[whole-tests]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/Tests.lean
+
 ## Reproduce the checks
 
 ```sh
-make check CHECK_TARGETS='+Silmaril.Logic.Lem.Standard +Silmaril.Logic.Lem.Standard.Tests +Silmaril.Logic.Lem.Standard.Abstract.Tests +Silmaril.Logic.Lem.Standard.TheSpec.Tests +Silmaril.Logic.Lem.Standard.GenericCompare.Tests +Silmaril.Logic.Lem.Standard.Examples.Thms +Silmaril.Logic.Lem.Standard.Denotation.Tests +Silmaril.Logic.Lem.Standard.Denotation.RecursiveTests +Silmaril.Logic.Lem.Standard.Denotation.Source.Tests'
+make check CHECK_TARGETS='+Silmaril.Logic.Lem.Standard +Silmaril.Logic.Lem.Standard.Tests +Silmaril.Logic.Lem.Standard.Abstract.Tests +Silmaril.Logic.Lem.Standard.TheSpec.Tests +Silmaril.Logic.Lem.Standard.GenericCompare.Tests +Silmaril.Logic.Lem.Standard.Examples.Thms +Silmaril.Logic.Lem.Standard.Denotation.Tests +Silmaril.Logic.Lem.Standard.Denotation.RecursiveTests +Silmaril.Logic.Lem.Standard.Denotation.Source.Tests +Silmaril.Logic.Lem.Standard.Denotation.Whole.Tests'
 ```
 
 The [mixed regressions][tests] exercise both targets, fresh and incremental
