@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import resource
 import shutil
 import sqlite3
 import subprocess
@@ -470,6 +471,82 @@ def operation_matrix():
     assert Path("implicit/folder/binary").read_bytes() == BINARY
 
 
+def one_file():
+    global COUNT
+    # All paths, including would-be traversal destinations, are under the
+    # suite's disposable directory. Only fresh, safe keys go to references.
+    db = "flat.db"
+    shutil.copyfile("mixed.db", db)
+    examples = [("raw", BINARY, BINARY), ("packed", BIG, zlib.compress(BIG)), ("zero", b"", b"")]
+    for key, data, stored in examples:
+        sql(db, "INSERT INTO sqlar VALUES(?,?,?,?,?)", key, 0o100754, MTIME, len(data), stored)
+    initial, extras = rows(db), other(db)
+    for name in ("flat", "flat-ref", "flat-standalone", "errors"):
+        Path(name).mkdir()
+    for key, data, _ in examples:
+        assert cli("ar", "-xnf", db, "-C", "flat", key) == f"EXTRACT {key}\n"
+        assert not Path("flat", key).exists()
+        out = cli("ar", "-xvf", db, "-C", "flat", key)
+        assert out == key + "\n"
+        assert run(SQLITE, db, f".ar -xv -C flat-ref {key}") == "flat-ref/" + out
+        for root in ("flat", "flat-ref"):
+            f = Path(root, key)
+            assert f.read_bytes() == data and f.lstat().st_mode == 0o100754
+            assert f.stat().st_mtime_ns == MTIME * 10**9
+        if SQLAR:
+            assert run(SQLAR, "-xv", "../" + db, key, cwd="flat-standalone") == out
+            f = Path("flat-standalone", key)
+            # This pinned standalone write_file sets mode but ignores mtime.
+            assert f.read_bytes() == data and f.lstat().st_mode == 0o100754
+    assert sorted(p.name for p in Path("flat").iterdir()) == ["packed", "raw", "zero"]
+
+    dst = Path("errors/raw")
+    dst.write_bytes(b"keep")
+    dst.chmod(0o640)
+    os.utime(dst, (MTIME - 1, MTIME - 1))
+    cli("-xvC", "errors", db, "raw", status=1)
+    assert dst.read_bytes() == b"keep" and dst.stat().st_mode == 0o100640
+    assert dst.stat().st_mtime_ns == (MTIME - 1) * 10**9
+    dst.unlink()
+    dst.mkdir()
+    cli("-xvC", "errors", db, "raw", status=1)
+    dst.rmdir()
+    for target in ("../flat/raw", "../never-created"):
+        dst.symlink_to(target)
+        cli("-xvC", "errors", db, "raw", status=1)
+        assert os.readlink(dst) == target
+        dst.unlink()
+    assert Path("flat/raw").read_bytes() == BINARY and not Path("never-created").exists()
+    assert rows(db) == initial and other(db) == extras
+
+    for key in ("..", "../escaped", str(Path("escaped").resolve()), "a\\b", "C:leaf"):
+        sql(db, "INSERT INTO sqlar VALUES(?,33152,0,0,X'')", key)
+        # Even an unselected unsafe member invalidates the entire snapshot.
+        cli("-xvC", "errors", db, "raw", status=1)
+        sql(db, "DELETE FROM sqlar WHERE name=?", key)
+    sql(db, "INSERT INTO sqlar VALUES('flat.db-wal',33152,0,0,X'')")
+    cli("-xvC", "errors", db, "flat.db-wal", status=1)
+    assert not list(Path("errors").iterdir()) and not Path("escaped").exists()
+
+    # Limit only the child and its interpreter. A real Linux write/flush
+    # error leaves decoded bytes on disk before either metadata operation.
+    p = subprocess.run([LEAN, "-xvC", "errors", db, "packed"], capture_output=True, timeout=30,
+                       preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (713, 713)))
+    assert p.returncode == 1 and p.stderr and not p.stdout
+    COUNT += 1
+    partial = Path("errors/packed")
+    assert partial.read_bytes() == BIG[:713] and partial.stat().st_mode == 0o100600
+    cli("-xvC", "errors", db, "packed", status=1)
+    assert partial.read_bytes() == BIG[:713]
+
+    # Valid SQLAR seconds beyond the destination's range. Failure follows
+    # the full write and chmod, whether utime raises or readback disagrees.
+    sql(db, "UPDATE sqlar SET mode=?,mtime=? WHERE name='raw'", 0o106640, 2**63 - 1)
+    cli("-xvC", "errors", db, "raw", status=1)
+    assert dst.read_bytes() == BINARY and dst.stat().st_mode == 0o100640
+    assert other(db) == extras
+
+
 def refusals():
     assert "no-compress" in cli("--help") and "dryrun" in cli("ar", "-h")
     for args in [[], ["-e", "a"], ["-ee", "a"], ["ar", "-a", "a"], ["ar", "-x"],
@@ -501,7 +578,7 @@ def refusals():
     cli("-xC", "sandbox", "pure.db", "folder/link", status=1)
     cli("-xC", "dst", "pure.db", status=1)
     assert Path("dst/folder/binary").read_bytes() == BINARY
-    for target in ("../outside", "/abs", "a/../b", "dangling", "link"):
+    for target in ("../outside", str(Path("outside").resolve()), "a/../b", "dangling", "link"):
         sql("pure.db", "UPDATE sqlar SET data=? WHERE sz=-1", target)
         cli("-l", "pure.db")
         cli("-xC", "sandbox", "pure.db", status=1)
@@ -530,7 +607,7 @@ def malformed():
     reg = 0o100600
     compressed = zlib.compress(bytes(120))
     invalid = [(n, reg, 0, 0, b"") for n in
-               (None, b"a", "", ".", "..", "/root", "a/..", "a//b", "a/", "a/./b",
+               (None, b"a", "", ".", "..", str(Path("escaped").resolve()), "a/..", "a//b", "a/", "a/./b",
                 "a/../b", "nul\0name", "C:a", "a\\b", "line\nbreak", "x" * 256)]
     invalid += [("bad", mode, t, size, data) for mode, t, size, data in [
         (reg, None, 0, b""), (reg, 1.5, 0, b""), (-1, 0, 0, b""), (0, 0, 0, None),
@@ -601,6 +678,7 @@ with tempfile.TemporaryDirectory() as tmp:
     source_peer()
     framed_sources()
     operation_matrix()
+    one_file()
     refusals()
     malformed()
     if SQLAR:

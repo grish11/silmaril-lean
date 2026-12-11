@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Apps.Sqlar.Frames
+public import Silmaril.Apps.Sqlar.OneFile
 public import Silmaril.Formats.Sqlite.Sqlar.Native.Image
 import Silmaril.Formats.Sqlite.Sqlar.Native.Thms
 import Silmaril.Formats.Sqlite.Sqlar.Thms
@@ -8,6 +8,7 @@ import Silmaril.Proofs.Apps.Sqlar.Front
 import Silmaril.Proofs.Apps.Sqlar.Replay
 import Silmaril.Proofs.Apps.Sqlar.Put
 import Silmaril.Proofs.Apps.Sqlar.Frames
+import Silmaril.Proofs.Apps.Sqlar.OneFile
 
 public section
 namespace Silmaril.Apps.Sqlar
@@ -269,4 +270,68 @@ theorem sources_replay {c : Call} {a disk : Archive} {head body : ByteArray} {p 
   Proofs.Apps.Sqlar.Frames.sources_replay op src hp
 
 end Frames
+
+/-! ## One regular file under the exclusive-create host contract -/
+
+namespace OneFile
+
+theorem unsafe_frame {frames : List Frames.Frame} {f : Frames.Frame}
+    (hf : f ∈ frames) (unsafeName : ¬relative f.name) :
+    ∃ err, frames.mapM Frames.Frame.archived = .error err :=
+  Proofs.Apps.Sqlar.OneFile.unsafe_frame hf unsafeName
+
+theorem file_frame {head body bytes : ByteArray} {frames : List Frames.Frame} {a : Archive}
+    {m : Member} (dec : Frames.decode? head body = some frames)
+    (adm : frames.mapM Frames.Frame.archived = .ok a) (hm : m ∈ a)
+    (file : m.content = .file bytes) :
+    ∃ lo hi f, Frames.Span body lo f hi ∧ f.name = m.name ∧ f.raw = bytes ∧
+      m.row = ⟨f.name, f.h.mode, f.h.mtime, f.h.size, .blob f.packed⟩ ∧
+      Frames.cache frames m.name = some ⟨m.row.mode, m.row.mtime, .file bytes, f.packed⟩ ∧
+      (if usePacked m then Silmaril.Formats.Compression.zlibDecompress f.packed
+        else some f.packed) = some bytes :=
+  Proofs.Apps.Sqlar.OneFile.file_frame dec adm hm file
+
+theorem one_iff {q : Request} {a disk : Archive} {p : Plan} {m : Member}
+    (hp : plan q a disk = .ok p) :
+    p.write = [m] ↔ q.op = .extract ∧ ¬q.dryrun ∧ a.filter (selected q) = [m] :=
+  Proofs.Apps.Sqlar.OneFile.one_iff hp
+
+theorem write_key {c : Call} {a disk : Archive} {p : Plan} {m : Member}
+    (hp : plan c.q a disk = .ok p) (one : p.write = [m]) :
+    c.q.op = .extract ∧ ¬c.q.dryrun ∧ ¬c.input.edit ∧ c.input.sources = [] ∧
+    m ∈ a ∧ selected c.q m ∧ p.edit = {} ∧ effects p = packet [] [] [m.name] ∧
+    p.lines = (if c.q.verbose then [m.name] else []) :=
+  Proofs.Apps.Sqlar.OneFile.write_key hp one
+
+/-- Exclusive creation cannot install any effects on an occupied key. -/
+theorem exclusive (fs : Vfs) (k : String) (events : List Effect) (occupied : fs k ≠ none) :
+    applyAt fs k events = fs := by
+  funext n
+  simp [applyAt, occupied]
+
+theorem refusal (old : Cache) (fs : Vfs) (reserved : List String) (k : String)
+    (stage : Progress) (bad : ¬component k ∨ k ∈ reserved ∨ fs k ≠ none ∨ stage = .beforeCreate) :
+    trace old fs reserved k stage = [] ∧ applyAt fs k (trace old fs reserved k stage) = fs :=
+  Proofs.Apps.Sqlar.OneFile.refusal old fs reserved k stage bad
+
+theorem file_replay {head body bytes : ByteArray} {frames : List Frames.Frame}
+    {c : Call} {a disk : Archive} {p : Plan} {m : Member}
+    (dec : Frames.decode? head body = some frames) (adm : frames.mapM Frames.Frame.archived = .ok a)
+    (hp : plan c.q a disk = .ok p) (one : p.write = [m]) (file : m.content = .file bytes)
+    (flat : Flat m.name) (fs : Vfs) (reserved : List String)
+    (fresh : fs m.name = none) (allowed : m.name ∉ reserved) (stage : Progress) :
+    let events := trace (Frames.cache frames) fs reserved m.name stage
+    let result := applyAt fs m.name events
+    component m.name ∧ effects p = packet [] [] [m.name] ∧
+    events = steps bytes m.row.mode m.row.mtime stage ∧
+    (∀ n, n ≠ m.name → result n = fs n) ∧
+    match stage with
+    | .beforeCreate => result = fs
+    | .writeError n => result m.name = some ⟨.file (bytes.extract 0 n), some 384, none⟩
+    | .chmodError => result m.name = some ⟨.file bytes, some 384, none⟩
+    | .timeError => result m.name = some ⟨.file bytes, some (m.row.mode % 512), none⟩
+    | .installed => result m.name = some m.node ∧ result m.name = install fs p.write m.name :=
+  Proofs.Apps.Sqlar.OneFile.file_replay dec adm hp one file flat fs reserved fresh allowed stage
+
+end OneFile
 end Silmaril.Apps.Sqlar
