@@ -43,7 +43,7 @@ private def execute (q : Request) (input : Input) : IO UInt32 := do
   let child ← IO.Process.spawn {
     cmd := "python3", args := #["-I", "-S", "-X", "utf8", "-c", include_str "adapter.py"],
     stdin := .piped, stdout := .piped }
-  let p ← try
+  let exchange : IO (Option Plan) := do
     send child.stdin (toJson input)
     let (frames, a) ← archiveSnapshot child.stdout
     let (head, body) ← snapshot child.stdout
@@ -57,8 +57,7 @@ private def execute (q : Request) (input : Input) : IO UInt32 := do
       child.stdin.putStrLn reply
       child.stdin.flush
       if reply != "commit" then
-        discard child.wait
-        throw (IO.userError "edit readback mismatch")
+        return none
     unless p.write.isEmpty do
       let visits := Receipt.schedule (Frames.cache frames) (p.write.map Member.name)
       let record ← readBytes child.stdout (Receipt.extent visits) "extraction completion record"
@@ -66,13 +65,18 @@ private def execute (q : Request) (input : Input) : IO UInt32 := do
         throw (IO.userError "invalid extraction completion record")
     unless (← child.stdout.read 1).isEmpty do
       throw (IO.userError "unexpected trailing interpreter output")
-    pure p
+    return some p
+  let result ← try exchange
   catch err =>
     if (← child.tryWait).isNone then
       child.kill
       discard child.wait
     throw err
-  let some bytes := completedOutput? p (← child.wait)
+  -- After a flushed abort, let the helper close its uncommitted SQLite
+  -- connection and exit. Only this wait reaps a completed exchange.
+  let code ← child.wait
+  let some p := result | throw (IO.userError "edit readback mismatch")
+  let some bytes := completedOutput? p code
     | throw (IO.userError "effect interpreter failed")
   emit bytes
 
