@@ -1002,6 +1002,86 @@ def mkdir_prefix(db, selectors):
         assert rows(db) == initial and other(db) == extras
 
 
+def member_prefix(original, selectors):
+    global COUNT
+    db = "members.db"
+    shutil.copyfile(original, db)
+    data, limit = BIG * 2, len(BIG) + 713
+    sql(db, "INSERT INTO sqlar VALUES(?,?,?,?,?)", "d/z/big", 0o100641, 321, len(data), zlib.compress(data))
+    dirs = {"d", "d/i", "d/i/u", "d/z"}
+    # The first parent opened after d/i/u/file belongs to the selected d/z row.
+    refuse = {
+        "dir-open": 'event == "open" and args[0] == "." and os.path.exists("dir-open/d/i/u/file")',
+        "exclusive": 'event == "open" and args[0] == "big" and args[2] & os.O_EXCL',
+        "fdopen": 'event == "open" and isinstance(args[0], int) and '
+                  'os.readlink(f"/proc/self/fd/{args[0]}").endswith("/d/z/big")',
+        "file-chmod": 'event == "os.chmod" and args[1] == 0o641',
+    }
+    # Inject after the real close, following successful metadata readback.
+    file_close = """import contextlib, os, sys
+fdopen = os.fdopen
+@contextlib.contextmanager
+def wrap(fd, *args):
+    current = os.readlink(f"/proc/self/fd/{fd}").endswith("/d/z/big")
+    with fdopen(fd, *args) as f:
+        yield f
+    if current:
+        raise OSError("injected file-close")
+os.fdopen = wrap
+"""
+    parent_close = """import os, sys
+close = os.close
+def wrap(fd):
+    current = os.readlink(f"/proc/self/fd/{fd}").endswith("/d/z") and os.path.exists("end-close/d/z/raw")
+    close(fd)
+    if current:
+        raise OSError("injected end-close")
+os.close = wrap
+"""
+    for case in [*refuse, "file-close", "end-close", "write", "readback"]:
+        root = Path(case)
+        root.mkdir(mode=0o700)
+        env = refusal_hook(refuse[case], "injected " + case) if case in refuse else None
+        if case in ("file-close", "end-close"):
+            env = adapter_hook(file_close if case == "file-close" else parent_close)
+        if case == "readback":
+            sql(db, "UPDATE sqlar SET mtime=? WHERE name='d/z/big'", 2**63 - 1)
+        initial, extras = rows(db), other(db)
+
+        def size_limit():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+        p = subprocess.run([LEAN, "ar", "-xvf", db, "-C", root, *selectors], env=env,
+                           capture_output=True, timeout=30, preexec_fn=size_limit if case == "write" else None)
+        COUNT += 1
+        assert p.returncode == 1 and p.stderr and not p.stdout
+        if env:
+            assert ("injected " + case).encode() in p.stderr
+        if case == "readback":
+            assert b"mtime outside filesystem range" in p.stderr
+        present = set(dirs)
+        for key in dirs:
+            assert (root / key).lstat().st_mode == 0o40700
+
+        def file(key, content, mode, stamp=None):
+            present.add(key)
+            st = (root / key).lstat()
+            assert st.st_mode == mode and (root / key).read_bytes() == content
+            if stamp is not None:
+                assert st.st_mtime_ns == stamp * 10**9
+
+        file("d/i/u/file", BIG, 0o100640, 123)
+        if case in ("fdopen", "write", "file-chmod"):
+            n = {"fdopen": 0, "write": limit, "file-chmod": len(data)}[case]
+            file("d/z/big", data[:n], 0o100600)
+        if case in ("readback", "file-close", "end-close"):
+            file("d/z/big", data, 0o100641, None if case == "readback" else 321)
+        if case == "end-close":
+            file("d/z/raw", BINARY, 0o100600, 124)
+        assert {str(f.relative_to(root)) for f in root.rglob("*")} == present
+        assert rows(db) == initial and other(db) == extras
+
+
 def mixed_link(multiple=False):
     global COUNT
     db = "tree.db"
@@ -1028,6 +1108,7 @@ def mixed_link(multiple=False):
         expected = b"d\nd/0\nd/a\nd/b\nd/i/u\nd/i/u/file\nd/z\nd/z/raw\n"
         cases += ["close", "trailing"]
         mkdir_prefix(db, selectors)
+        member_prefix(db, selectors)
     inject = {"create": 'event == "os.symlink" and args[1] == "a"',
               "chmod": 'event == "os.chmod" and args[1] == 0o751 and stat.S_ISDIR(os.fstat(args[0]).st_mode)'}
     mtime = {"link-time": ("d/a", 222), "dir-time": ("d/i/u", 678)}

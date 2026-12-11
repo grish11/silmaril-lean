@@ -8,8 +8,9 @@ composes with [native listing](sqlar-native.md) and models
 [ordered extraction of flat regular files](#ordered-extraction-and-completion),
 [one explicit directory with direct regular children](#one-explicit-directory),
 [implicit parents in regular trees](#implicit-parents-in-regular-trees)
-and mixed trees with [ordered directory creation](#ordered-directory-creation)
-and [symbolic links](#ordered-symbolic-links)
+and mixed trees with [ordered directory creation](#ordered-directory-creation),
+[non-link member visits](#non-link-member-visits) and
+[symbolic links](#ordered-symbolic-links)
 under a host contract.
 General extraction, database publication and the host interpreter remain
 outside the proof. There is no native writer.
@@ -40,6 +41,7 @@ and [archive laws](../../../Silmaril/Formats/Sqlite/Sqlar/Thms.lean).
 | One link with selected directories | `MixedLink.handoff` establishes the input to reverse finalization. `link_failure`, `interrupted` and `success` distinguish the resulting filesystems. |
 | Any admitted number of links | `LinkLoop.planned` and `selected_links` derive the order from accepted arguments, decoded frames and the live plan. `interrupted` covers any first link stop. `handoff`, `directory_stop`, `success` and `completion` compose with directory metadata and CLI output. |
 | Directory creation in the same mixed plan | `MkdirLoop.layout` and `parents_before` identify the ordered footprint. `interrupted` and `stopped` give the first stop and bypass all later phases. `handoff` gives the existing pre-file state. |
+| Mixed visits after mkdir | `MemberLoop.planned` keeps selected directories in the ordered visit list. `interrupted` and `stopped` give the first failure and bypass links and finalization. `handoff` yields `LinkLoop.prior`. |
 
 Argument acceptance is relative to the repository grammar and normalization.
 Full equivalence to SQLite argument spellings and glob behavior is open.
@@ -620,6 +622,62 @@ changes outside the modeled fields, path resolution, races,
 publication and durability are outside the proof. This slice does
 not cover failures in the subsequent mixed member loop.
 
+## Non-link member visits
+
+After all mkdir iterations return, the
+[adapter](../../../tools/sqlar-lean/adapter.py#L161-L178) visits the
+write packet in stable order by whether the cached data is text.
+`MemberLoop.planned` starts with the accepted arguments, archive
+frames and live plan. It derives a duplicate-free initial segment
+containing **both** selected directories and regular files in
+snapshot order. Only links follow it. Repeating or reversing
+selectors leaves that order unchanged for the same selection.
+
+A selected directory row opens and closes its **parent**. Its NULL
+data takes neither write branch. `directory_visit` proves the
+iteration leaves the modeled filesystem unchanged. An implicit
+parent has no selected row. A descriptor error at a selected row
+can stop the loop between files.
+
+The [model](../../../Silmaril/Apps/Sqlar/MemberLoop.lean) reuses
+`FlatFiles.visits_prefix` and `OneFile.steps`. The shared per-file
+law requires a vacant key and admitted file contents. Here vacancy
+follows from the fresh footprint, mkdir layout and distinct visits.
+The single-component guard in `OneFile.trace` applies only to the
+flat model. The mixed model uses the existing `OneDir.file` step.
+
+For a first stop at a regular file, `Fault.progress` selects the
+corresponding `FlatFiles.visible` node.
+
+| First failure | Current regular file |
+|---|---|
+| Parent lookup or exclusive create refused | Absent |
+| Wrapping the newly opened descriptor with `fdopen` failed | Empty at 0600 |
+| Write, short-write check or flush failed | Visible prefix of decoded bytes at 0600 |
+| Chmod refused after flush | Complete bytes at 0600 |
+| Timestamp setting or readback failed | Complete bytes and archived low nine permission bits |
+| File or parent close failed after successful readback | Complete planned node including mtime |
+
+Only the last row confirms mtime. The host supplies the visible
+prefix length after any buffered cleanup. A secondary close error
+during unwinding does not imply that metadata succeeded. At a
+directory row only parent lookup and close apply.
+
+`interrupted` handles any split of the actual list into completed
+visits, the current key and the suffix. It preserves every earlier
+file node. All later files and all links are absent. All directories,
+including those for unvisited files, remain at 0700 with unspecified
+mtime. `stopped` carries the error past any continuation, even if
+the current file is complete. Links and finalization are skipped.
+A missing or nonzero reply gives exit 1 and empty normal stdout.
+
+On return, `handoff` composes with `MkdirLoop.run` and gives
+exactly `LinkLoop.prior`. Only a **completed** fold can omit the
+directory visits without losing possible stops. The same
+[filesystem premises](#filesystem-premises) apply. The host supplies
+the first stopping key and progress. There is no new per-key reply,
+admission check or interpreter trace.
+
 ## Ordered symbolic links
 
 The [link loop](../../../Silmaril/Apps/Sqlar/LinkLoop.lean) starts after
@@ -744,7 +802,7 @@ link when only that row is selected.
 Lean refuses this selection. Tests also cover a link used as a parent,
 an occupied dangling top-level entry, an injected link creation
 refusal and real timestamp errors on the link or final regular file.
-The file failure prevents link creation and is tested only here.
+The file failure prevents link creation, as in `MemberLoop.stopped`.
 
 The mixed regression selects `d/a` pointing to `i/u/file` and the
 directories `d/z`, `d/i/u`, `d` in reverse finalization order.
@@ -770,6 +828,14 @@ parent closes at `d/i/u` and `d/z`. They check exactly two, three
 and four private directories respectively, no other nodes, exit 1,
 empty stdout, diagnostics and unchanged logical database contents.
 
-A remaining gap is a later regular file failure in a mixed plan,
-including a stop while visiting a directory row between files.
+Adding a compressed `d/z/big` places the selected `d/z` row between
+the first two files. A Linux file-size limit leaves 17,097 of 32,768
+bytes at 0600. An out-of-range mtime fails readback after chmod.
+The suite also injects a directory parent-open error, exclusive
+create, descriptor wrapping and chmod refusals, and exceptions
+after successful file or parent close. The last parent-close case
+leaves all files complete. Every stop skips links and finalization.
+
+The phase laws describe the indicated host observations. A unified
+statement for the first failure across all phases remains open.
 SQL, Python, OS calls, compilation and runtime behavior remain trusted.
