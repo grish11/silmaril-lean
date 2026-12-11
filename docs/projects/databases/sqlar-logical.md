@@ -54,8 +54,8 @@ assertions through `facts o`. No method returns a new provider or performs IO.
 
 A false flag, a missing pair or `none` makes no assertion. **Unknown is
 distinct from an observed negative lookup.** A provider with only an archive
-prefix cannot advertise that prefix as complete. This slice has no queries
-for individual archive rows or directory completeness. The `Observations`
+prefix cannot advertise that prefix as complete. The world has no facts
+for individual archive slots or directory completeness. The `Observations`
 instance always supplies its mandatory `archive` as complete and projects
 its three evidence lists by membership. `observations_facts` identifies
 this projection for every fact.
@@ -258,6 +258,35 @@ Check completed candidates against the reference with `checkWith`. Keep
 backend refusals separate from logical rejections and host failures. Lifetime
 validity remains a separate premise for interpreting any proposed write.
 
+## Commuting squares
+
+The [stateless theorems](../../../Silmaril/Formats/Sqlite/Sqlar/Logical/Thms.lean)
+justify the following square. Read across to execute the command or apply
+the relation. Read down to relate the inputs and project a successful run.
+
+```text
+(l, q, o, b) -------- evalUsing b l q o --------> .ok (.ok v)
+     |                                                |
+     | facts o included in w.has                      | keep the logical
+     | Backend.Sound b                                | result
+     v                                                v
+ (l, q, w) ------------- Spec l q w ------------->  .ok v
+```
+
+The two interfaces have distinct obligations in the same simulation.
+
+| Interface | Concrete step | Abstract obligation |
+|---|---|---|
+| `Observer` | Read archive slots or destination evidence. | Project assertions through `facts` into the consistent world `w`. For slots, `indexed_complete` requires an exhaustive count and every member. |
+| `Backend` | Run `Backend.inflate b p` during admission. | Each completed `.ok a` satisfies `Verdict p a`. This justifies a payload decision without adding an observation to `w`. |
+
+`evalUsing_subobserver` gives the forward implication shown. With
+`Lawful o w`, `evalUsing_sound` also covers completed logical errors.
+For the reverse implication on a specified success, `evalUsing_preserves`
+additionally requires coverage of this invocation's packed members.
+`Backend.Correct b l` and `Lawful o w` give the full equivalence
+`evalUsing_iff`. An outer refusal has no downward arrow to a logical result.
+
 ## Verification and implementation search
 
 Use the pinned repository toolchain from the root.
@@ -332,13 +361,51 @@ steps, in dependency order, are design sketches only.
    incomplete. Metadata and all ranges must describe the same file.
    Prove that complete coverage reconstructs the member returned by the
    indexed adapter before using ranges in admission.
-2. A state transformer could return an answer, updated cache and a trace of
-   typed queries and answers. Each transition would preserve a relation to
-   the same world. Trace concatenation would follow program composition.
-   Erasing cache and trace should recover the pure outcome under exact
-   agreement, or validate successful proposals given sufficient facts.
-3. An effectful VFS could interpret queries in a monad or interaction tree
-   (ITree). A simulation would relate each answered effect to a valid
-   observation at that step, and prove that successful executions project
-   to the pure relation. Host failures, mutation, races and applying writes
-   would require separate assumptions and transition rules.
+2. Lift either pure method `f` to state by `fun x s => (f x, s)`.
+   The state stays unchanged. Projecting the answer recovers `f x` for any `s`.
+   Instrument calls with a trace of typed requests and answers, concatenated
+   in execution order. A cache could reuse slot reads or memoize inflation
+   by stored bytes and expected size.
+3. Lift a pure method into a lawful monad by `fun x => pure (f x)`, or
+   lift a state transition `step` by `fun x s => pure (step x s)`.
+   These embeddings preserve the answer, including any refusal. An
+   effectful VFS or interaction tree (ITree) needs its own handler proof.
+
+### Proposed simulation laws
+
+The same squares would apply when the observer, the backend or both use
+state or effects. The vertical arrows below are proof obligations.
+
+```text
+program + handler -------- interpret ----------> successful execution
+       |                                                  |
+       | relate initial states                            | match answers
+       | and handler steps                                | and trace
+       v                                                  v
+program + state s0 --------- run --------------> (.ok (.ok v), s1, trace)
+       |                                                  |
+       | initial invariant I(w, s0)                       | validate trace,
+       |                                                  | erase cache/trace
+       v                                                  v
+   (l, q, w) ------------- Spec l q w ----------------> .ok v
+```
+
+For the state square, start with `I(w, s0)` and prove that each step
+preserves it. Every observation asserted by the trace must belong to
+`w.has`. Missing answers cannot establish vacancy or completeness.
+Every completed backend answer must satisfy its primitive relation.
+Cache hits need the same justification as fresh answers. After composing
+these steps, hiding the final cache and trace should preserve the successful
+value, including proposed writes. To recover every intended result, also
+require exact observation agreement or sufficient evidence for that result,
+backend coverage and termination.
+
+For the handler square, prove that each handled effect simulates the
+corresponding state transition, with a matching trace and stable observations
+throughout the run (`Stable w.has views` in the current lifetime model).
+To lift a specified success back to execution, the handler must also be
+able to realize the required steps and finish without a host failure.
+Logical errors and refusals retain their distinct cases. Host failures,
+partial writes, races and divergence require separate outcomes or explicit
+exclusion hypotheses. There is no general inverse from arbitrary effects to
+a pure answer. Totality of `Spec` does not imply termination of a handler.
