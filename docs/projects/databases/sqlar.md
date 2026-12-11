@@ -190,6 +190,10 @@ target, including when link creation or timestamp readback fails.
 [Mixed plans](sqlar-cli.md#one-link-with-selected-directories) also
 cover selected directories. A link error skips their finalization.
 A later directory error preserves the installed link and target.
+The [ordered link loop](sqlar-cli.md#ordered-symbolic-links) covers
+any admitted link count and shared regular targets after all non-link
+iterations return. Even a fully installed link can stop the loop on
+parent close, leaving later links absent and directories private.
 Completed replay agrees with the functional filesystem at every key.
 Full interpreter refinement and glob
 equivalence to SQLite remain open. Serialization, Python, SQLite, zlib
