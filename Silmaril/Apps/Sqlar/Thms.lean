@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Apps.Sqlar.MemberLoop
+public import Silmaril.Apps.Sqlar.Extraction
 public import Silmaril.Formats.Sqlite.Sqlar.Native.Image
 import Silmaril.Formats.Sqlite.Sqlar.Native.Thms
 import Silmaril.Formats.Sqlite.Sqlar.Thms
@@ -18,6 +18,7 @@ import Silmaril.Proofs.Apps.Sqlar.MixedLink
 import Silmaril.Proofs.Apps.Sqlar.LinkLoop
 import Silmaril.Proofs.Apps.Sqlar.MkdirLoop
 import Silmaril.Proofs.Apps.Sqlar.MemberLoop
+import Silmaril.Proofs.Apps.Sqlar.Extraction
 
 public section
 namespace Silmaril.Apps.Sqlar
@@ -1017,4 +1018,30 @@ theorem handoff {old : Cache} {ms : Archive}
   Proofs.Apps.Sqlar.MemberLoop.handoff h fs reserved fresh free
 
 end MemberLoop
+
+/-! ## Extraction from an accepted packet through CLI reporting -/
+
+namespace Extraction
+open OneDir (phases)
+
+/-- The host supplies progress in reached loops. Clean completion must
+rule out every install stop. Nonzero status alone cannot locate a stop. -/
+theorem replay {argv : List String} {c : Call} {head body : ByteArray} {frames : List Frames.Frame}
+    {a : Archive} {p : Plan} (args : Accepted argv c)
+    (dec : Frames.decode? head body = some frames) (adm : frames.mapM Frames.Frame.archived = .ok a)
+    (hp : plan c.q a [] = .ok p) (op : c.q.op = .extract) (live : ¬c.q.dryrun)
+    (paths : ∀ n ∈ a.filter (selected c.q), Parents.Spelling n.name)
+    (fs : Vfs) (reserved : List String) (s : Stops) (reply : Option UInt32) (err : Option Nat) :
+    let old := Frames.cache frames
+    let keys := p.write.map Member.name
+    let free := FlatFiles.free fs reserved (phases old keys).top
+    let outcome := first free s reply err
+    let r := run old fs reserved p s reply err
+    (free → Fresh fs p.write) → Valid old keys outcome →
+    (reply = some 0 → free ∧ s = {}) →
+    p.write = a.filter (selected c.q) ∧ effects p = packet [] [] keys ∧
+    r = expected old fs p outcome ∧ (r.status = 0 ↔ outcome = .success) :=
+  Proofs.Apps.Sqlar.Extraction.replay args dec adm hp op live paths fs reserved s reply err
+
+end Extraction
 end Silmaril.Apps.Sqlar

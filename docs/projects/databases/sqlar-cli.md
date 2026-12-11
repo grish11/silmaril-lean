@@ -11,9 +11,9 @@ composes with [native listing](sqlar-native.md) and models
 and mixed trees with [ordered directory creation](#ordered-directory-creation),
 [non-link member visits](#non-link-member-visits) and
 [symbolic links](#ordered-symbolic-links)
-under a host contract.
-General extraction, database publication and the host interpreter remain
-outside the proof. There is no native writer.
+under a host contract. [Extraction replay](#extraction-from-an-accepted-packet)
+composes those phases into one conditional result. Database publication
+and the host interpreter remain outside the proof. There is no native writer.
 
 ## Checked boundary
 
@@ -42,6 +42,7 @@ and [archive laws](../../../Silmaril/Formats/Sqlite/Sqlar/Thms.lean).
 | Any admitted number of links | `LinkLoop.planned` and `selected_links` derive the order from accepted arguments, decoded frames and the live plan. `interrupted` covers any first link stop. `handoff`, `directory_stop`, `success` and `completion` compose with directory metadata and CLI output. |
 | Directory creation in the same mixed plan | `MkdirLoop.layout` and `parents_before` identify the ordered footprint. `interrupted` and `stopped` give the first stop and bypass all later phases. `handoff` gives the existing pre-file state. |
 | Mixed visits after mkdir | `MemberLoop.planned` keeps selected directories in the ordered visit list. `interrupted` and `stopped` give the first failure and bypass links and finalization. `handoff` yields `LinkLoop.prior`. |
+| Complete mixed replay | `Extraction.replay` gives the selection, write packet and exact modeled filesystem, status and stdout for the first reached stop or success. |
 
 Argument acceptance is relative to the repository grammar and normalization.
 Full equivalence to SQLite argument spellings and glob behavior is open.
@@ -733,6 +734,63 @@ The results exclude earlier mkdir or file failures, hostile resolution
 races, publication and crash durability. They do not prove that Python
 or the OS implements the modeled steps.
 
+## Extraction from an accepted packet
+
+[`Extraction.replay`](../../../Silmaril/Apps/Sqlar/Thms.lean#L1023)
+equates the [composed run](../../../Silmaril/Apps/Sqlar/Extraction.lean)
+with `expected` at the outcome computed by `first`. Equality covers
+the whole modeled VFS, exit status and normal stdout bytes. Status
+zero is equivalent to the success outcome under the premises below.
+
+The theorem assumes accepted live extraction arguments, successful
+decoding and admission of the initial frames, an empty source list,
+a successful plan and the existing spelling premise. It derives
+the selected rows and exact packet with no SQL edits. For the
+[interpreter](../../../tools/sqlar-lean/adapter.py#L210-L237), the
+start boundary assumes faithful delivery, successful read-transaction
+completion and entry to top-level preflight. An empty write packet
+skips installation and has empty phase lists. Usage, decode and
+planning refusals occur earlier. A transaction, root-open or stat
+error before preflight can finish is outside this theorem.
+
+The modeled preflight checks existing and reserved top-level names.
+A blocked check needs no freshness premise. A passing check **requires**
+a fresh footprint. Each reached loop must either return or have a
+host-observed first stopping key and progress. `Valid` requires that
+key in the actual phase list and restricts a selected-directory
+member fault to parent open or close. Later observations are ignored.
+
+| First outcome | Modeled filesystem | Exit and normal stdout |
+|---|---|---|
+| Blocked preflight | Original VFS | 1, empty |
+| Mkdir | Completed private directories and the indicated current step | 1, empty |
+| Non-link member | All mkdir effects, completed member prefix and current file or directory visit | 1, empty |
+| Link | Complete regular files, private directories, completed link prefix and current link step | 1, empty |
+| Directory finalization | All files and links installed, completed reverse metadata prefix and current directory step | 1, empty |
+| Missing or nonzero completion after all effects | Full functional install | 1, empty |
+| Caught stdout write or flush error after clean zero | Full functional install | 1, indicated byte prefix |
+| Success | Full functional install | 0, exact planned stdout |
+
+For a key stop, `before` computes the strict prefix from the phase
+list. The proof uses the mkdir and member error results, the member
+handoff to `LinkLoop.prior`, the link prefix and handoff to
+`MixedLink.pending`, and the directory prefix and success laws.
+A close error can leave a full node while preventing the next phase.
+Implicit directories are never finalized. Unspecified fields remain
+unobserved as in the individual phase contracts.
+
+The [driver](../../../tools/sqlar-lean/SqlarLean.lean#L37-L68) emits
+normal stdout only after clean pipe EOF and a zero child exit.
+**The theorem assumes** that such a reply implies passing preflight
+and no installation stop. The converse is unnecessary. A lost reply,
+trailing byte, or error closing the root after the last effect can
+leave a complete installation. A missing reply alone cannot establish
+that installation finished. The first phase is identified from the
+host observations, never from status or the visible tree alone.
+There is no filesystem readback or per-key acknowledgement. The
+private-host premises still apply. No path-race, publication or
+durability result follows.
+
 ## Evidence and remaining work
 
 ```sh
@@ -836,6 +894,6 @@ create, descriptor wrapping and chmod refusals, and exceptions
 after successful file or parent close. The last parent-close case
 leaves all files complete. Every stop skips links and finalization.
 
-The phase laws describe the indicated host observations. A unified
-statement for the first failure across all phases remains open.
-SQL, Python, OS calls, compilation and runtime behavior remain trusted.
+The remaining gap between the composed result and live execution is
+the fidelity of the host observations and operations. SQL, Python,
+OS calls, compilation and runtime behavior remain trusted.
