@@ -165,7 +165,7 @@ def install(root, names, cache, reserved):
                 if isinstance(data, bytes):
                     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
                     with os.fdopen(os.open(leaf, flags, 0o600, dir_fd=fd), "wb") as f:
-                        f.write(data)
+                        require(f.write(data) == len(data), "short file write")
                         f.flush()
                         metadata(f.fileno(), mode, mtime)
                 elif isinstance(data, str):

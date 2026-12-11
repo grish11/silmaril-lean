@@ -1,12 +1,13 @@
-# SQLAR command acceptance and transaction replay
+# SQLAR command acceptance and effect replay
 
 The [executable](../../../tools/sqlar-lean/SqlarLean.lean) uses one
 [pure front end](../../../Silmaril/Apps/Sqlar/Defs.lean) for all six
 [archive operations](sqlar.md#operation-and-option-matrix). Replay covers
 listing, removal, insert, update and the logical edit in create. It also
-composes with [native listing](sqlar-native.md). Database publication,
-filesystem extraction and the host interpreter remain outside the proof.
-There is no native writer.
+composes with [native listing](sqlar-native.md) and models
+[one regular-file extraction](#one-regular-file) under a host contract.
+General extraction, database publication and the host interpreter remain
+outside the proof. There is no native writer.
 
 ## Checked boundary
 
@@ -25,6 +26,7 @@ and [archive laws](../../../Silmaril/Formats/Sqlite/Sqlar/Thms.lean).
 | SQL bindings | `source_binding` connects admission to the five fields for each key and packed/raw choice. Under `Cached`, `put_replay` resolves every instruction and proves sequential deletes and replacements agree exactly with `Edit.apply` before ordering. |
 | Authorization | `commit_iff` characterizes the exact expected readback. For an ordered input and successful plan, `ordered_commit_iff` accepts precisely a name-ordered permutation of the planned members. `accepted_put_commit` gives unique keys and exact membership. `put_key` and `update_skip` identify the only member at a replaced key and preserve the old member at a skipped key. |
 | Host outcomes | `authorized_outcome` gives the old or expected SQLAR rows, the assumed unrelated-table frame and stdout under the contract below. `atomic_outcome` and `output_failure` also specialize the model to list and remove. |
+| One-file extraction | `OneFile.file_replay` connects the actual write key and initial archive frames to ordered file effects and the resulting node for each modeled stage. |
 
 Argument acceptance is relative to the repository grammar and normalization.
 Full equivalence to SQLite argument spellings and glob behavior is open.
@@ -160,6 +162,72 @@ An error before linking leaves the destination absent under the stable
 directory premise. An error after linking can leave it present. The model
 does not establish publication or crash durability.
 
+## One regular file
+
+The [effect model](../../../Silmaril/Apps/Sqlar/OneFile.lean) covers one
+selected regular file whose name is a single component. The archive can
+contain other members. All current admission and planner checks still
+apply. The model neither enables requests nor changes the wire protocol.
+
+- `OneFile.one_iff` identifies a singleton write in a successful plan
+  exactly when extraction is live and the selection is a singleton.
+  `write_key` gives the packet with just that write key, no SQL edit
+  or source operands, and either the verbose member name or no lines.
+  A dry run sends no write keys and does not test destination freshness.
+- `file_frame` uses the driver's `Frames.decode?` and
+  `mapM Frames.Frame.archived`. It locates the stored BLOB in a byte
+  span, relates the raw bytes to that BLOB by the checked codec choice
+  and resolves the unique key in the initial archive cache. The row and
+  cache agree on the exact mode, mtime and decoded content.
+- `unsafe_frame` rejects the whole archive if even an unselected name
+  fails `relative`. `refusal` leaves the model unchanged on pre-create
+  failure, an unsafe component, reserved name or occupied target.
+  `exclusive` protects an occupied key even if supplied with events.
+- Given a fresh, unreserved key, `file_replay` interprets the ordered
+  effects at that key. Installation yields `Member.node` and matches
+  `install` there. Every other modeled key is unchanged at every stage.
+  The low nine permission bits agree with the planner's remainder
+  modulo 512. Special permission bits are never requested.
+
+### Observations on failure
+
+The [adapter](../../../tools/sqlar-lean/adapter.py) ends the read
+transaction before extraction. It refuses existing targets, including
+dangling links, and reserves the archive's sidecar names. It opens the
+leaf with `O_CREAT | O_EXCL | O_NOFOLLOW`, writes through that descriptor,
+checks the returned byte count, flushes, calls `fchmod`, sets the
+timestamp and checks the observed mtime in nanoseconds.
+
+| Last progress | File visible at the destination | Permissions | Mtime |
+|---|---|---|---|
+| Refused before creation | Unchanged | Unchanged | Unchanged |
+| Created, write or flush failed | Any prefix of the exact decoded bytes, including empty or complete | 0600 | Unspecified |
+| Full write, chmod failed | Complete bytes | 0600 | Unspecified |
+| Chmod succeeded, timestamp setting or readback failed | Complete bytes | Archived low nine bits | Unspecified, possibly clamped |
+| Installed | Complete bytes | Archived low nine bits | Archived seconds |
+
+These are visible effects, with buffered writes aggregated into one
+prefix. An absent mtime in a partial node means unobserved. Caught
+interpreter failures exit 1 with diagnostics on stderr and no normal
+stdout. There is no rollback. Close, interpreter completion or stdout
+can fail after installation. A stdout failure can leave a prefix of
+the planned output. Retrying cannot overwrite the partial file.
+
+### Filesystem premises
+
+The Python archive cache must retain the decoded bytes and metadata
+sent to Lean. Assume an exclusively controlled, stable, case-sensitive
+destination root and a faithful mapping of keys to distinct entries.
+Directory descriptors and the leaf must resolve to those entries.
+Assume atomic exclusive create or failure without creation, initial
+mode 0600 under umask 077 without ACL interference, sequential prefix
+writes on the new descriptor, and all-or-nothing chmod. Time setting
+and readback must faithfully report the timestamp at completion.
+The theorem is conditional on the reported progress and these host
+semantics. It does not prove syscall behavior, liveness, absence of
+resolution races, parent directory metadata, multi-file or link
+extraction, publication or durability.
+
 ## Evidence and remaining work
 
 ```sh
@@ -181,11 +249,14 @@ with missing authorization and a failing stdout after commit. The
 envelopes, JSON, frame lengths, operand order and payloads. Process
 tests check the refusal stage, status and output channels.
 
-The smallest extraction step is one selected regular file with a
-single-component name. Resolve the existing `write` key against the
-initial snapshot, then model exclusive creation, writing its decoded
-bytes and setting mode and mtime. Under a fresh destination and faithful
-operations, relate success to `Member.node` and failures to prefixes
-of those effects. Path resolution, directory and link creation,
-publication and durability would remain outside that result. SQL,
-Python, OS calls, compilation and runtime behavior remain trusted.
+In disposable directories the matrix extracts one raw, compressed or
+empty regular file at a time. The pinned shell restores mtime and
+prefixes verbose names with its `-C` directory. Lean prints the member
+name. The pinned standalone tool sets permissions and ignores mtime.
+Only Lean receives unsafe names and existing targets in these tests.
+A child file-size limit exercises a partial write. An unrepresentable
+timestamp exercises failure after chmod.
+
+A small next step is to compose the one-file result with interpreter
+completion and stdout, preserving the installed node on late failure.
+SQL, Python, OS calls, compilation and runtime behavior remain trusted.

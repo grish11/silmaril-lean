@@ -174,10 +174,12 @@ are well formed.
 
 The [CLI acceptance and replay contract](sqlar-cli.md) covers request
 translation for both grammars, listing and transaction readback for
-removal, insert, update and the logical edit in create. Further interpreter
-refinement, serialization, glob equivalence
-to SQLite, Python, SQLite,
-zlib resource bounds, the compiler/runtime and OS calls remain trusted or
+removal, insert, update and the logical edit in create. For
+[one selected regular file](sqlar-cli.md#one-regular-file) with a single
+name component it also relates extraction to ordered effects under
+explicit filesystem assumptions. Full interpreter refinement and glob
+equivalence to SQLite remain open. Serialization, Python, SQLite, zlib
+resource bounds, the compiler/runtime and OS calls remain trusted or
 tested. The repository's general SQLite reader and restricted writer do
 not currently supply this mixed-table transactional adapter. The existing
 SQLite date renderer and Lean zlib decoder are reused directly.
