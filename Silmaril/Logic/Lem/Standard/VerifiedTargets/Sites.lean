@@ -12,11 +12,11 @@ namespace Silmaril.Logic.Lem.Standard.VerifiedTargets
 
 open Elaboration
 
-/-- Resolve in the scope saved on the job. Modules, types, sorts and
+/-- Resolve in the scope saved on the job. Fields, modules, types, sorts and
 unresolved subjects do not supply value keys. Keep the jobs themselves
 for the independent artifact checks. -/
 def termKey? : Job → Option Key
-  | .install s ⟨l, .directive (.termRep _ _ path ..)⟩ _ =>
+  | .install s ⟨l, .directive (.termRep _ .function path ..)⟩ _ =>
     (s.visible.resolve l (components path)).toOption.map Subtype.val
   | _ => none
 
@@ -33,7 +33,7 @@ variable {t dst : Surface.Target} {fs : List Surface.File} {ss : Sources}
   {kind : Surface.Component} {path : Surface.Path} {xs : List Surface.Name} {rep : Surface.TermRep} {k : Key}
 
 theorem termKey_iff :
-    termKey? (.install s ⟨l, .directive (.termRep dst kind path xs rep)⟩ pub) = some k ↔
+    termKey? (.install s ⟨l, .directive (.termRep dst .function path xs rep)⟩ pub) = some k ↔
       s.visible.Resolves (components path) k :=
   ⟨fun h => (Option.map_eq_some_iff.mp h).elim fun x hx => hx.2 ▸ x.property,
     fun h => by rw [termKey?, h.resolve l]; rfl⟩
@@ -66,7 +66,7 @@ theorem definition_job (a : Build t reg w fs) (P : Development.InstallPolicy) (C
     {ns : Namespace} {spec : Option Signature} {rhs : Surface.Expr}
     (job : Job.definition k ns spec rhs ∈ a.files.jobs) :
     ∃ (u : World) (sig : Signature) (b : Checked u ns sig.params [] Fin.elim0 rhs.val sig.result)
-      (tail : Extension (u.extend k sig.scheme b.term) a.world),
+      (tail : Extension (u.extend k sig.scheme b.term (Shape.exportKey u ns spec rhs sig)) a.world),
       u.lookup k = none ∧ Admitted u ns rhs.val spec sig b.term ∧
       a.world.lookup k = some ⟨sig.scheme, tail.hom _ (.inr .fresh)⟩ ∧
       ToHOL.equation ((Indreln.Binders.global (F := u.frag.sum (single sig.scheme)) (Sum.inr Single.fresh)).map tail.hom)
