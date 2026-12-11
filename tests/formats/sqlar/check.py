@@ -713,6 +713,90 @@ def one_dir():
     assert rows(db) == initial and other(db) == extras
 
 
+def implicit_parents():
+    global COUNT
+    db = "tree.db"
+    shutil.copyfile("../mixed.db", db)
+    # This component is reserved only at the top. Both children share it.
+    inner = "d/tree.db-wal"
+    a, b = inner + "/a", inner + "/b"
+    for row in [(b, 0o100644, 321, len(BINARY), BINARY),
+                (inner, 0o40751, 456, 0, None),
+                (a, 0o100640, 123, len(BIG), zlib.compress(BIG)),
+                ("d", 0o40750, 789, 0, None),
+                ("later/y", 0o100600, 999, 0, b""),
+                ("tree.db-wal/x", 0o100600, 999, 0, b"")]:
+        sql(db, "INSERT INTO sqlar VALUES(?,?,?,?,?)", *row)
+    initial, extras = rows(db), other(db)
+    for root in ("just", "ref", "stand", "outer", "inner", "both", "reserved", "cut", "time"):
+        Path(root).mkdir()
+        Path(root).chmod(0o700)
+
+    def check_dir(root, key, mode, t=None):
+        st = Path(root, key).stat()
+        assert st.st_mode == 0o40000 + mode
+        if t is not None:
+            assert st.st_mtime_ns == t * 10**9
+
+    def complete(root):
+        for key, data, mode, t in [(a, BIG, 0o100640, 123), (b, BINARY, 0o100644, 321)]:
+            f = Path(root, key)
+            assert f.read_bytes() == data and f.stat().st_mode == mode and f.stat().st_mtime_ns == t * 10**9
+
+    def stamp(key, t):
+        sql(db, "UPDATE sqlar SET mtime=? WHERE name=?", t, key)
+
+    # Both rows exist but neither directory is selected. Under umask 022
+    # the references use 0755 for these parents. Lean enforces 0700.
+    cli("-xC", "just", db, b)
+    run(SQLITE, db, f".ar -x -C ref {b}")
+    if SQLAR:
+        run(SQLAR, "-x", "../" + db, b, cwd="stand")
+    for root in ["just", "ref"] + (["stand"] if SQLAR else []):
+        for key in ("d", inner):
+            check_dir(root, key, 0o700 if root == "just" else 0o755)
+        assert Path(root, b).read_bytes() == BINARY and not Path(root, a).exists()
+
+    # Standalone selectors are exact here. Shell selection includes descendants.
+    # An unselected row's timestamp must never reach the filesystem.
+    stamp(inner, 2**63 - 1)
+    assert cli("-xvC", "outer", db, b, "d", a, b) == f"d\n{a}\n{b}\n"
+    check_dir("outer", "d", 0o750, 789)
+    check_dir("outer", inner, 0o700)
+    complete("outer")
+    # With both selected, inner chmod succeeds and its timestamp fails.
+    # Reverse finalization stops before the outer chmod.
+    cli("ar", "-xvf", db, "-C", "time", "d", status=1)
+    check_dir("time", "d", 0o700)
+    check_dir("time", inner, 0o751)
+    complete("time")
+    stamp(inner, 456)
+    stamp("d", 2**63 - 1)
+    assert cli("ar", "-xvf", db, "-C", "inner", inner) == f"{inner}\n{a}\n{b}\n"
+    check_dir("inner", "d", 0o700)
+    check_dir("inner", inner, 0o751, 456)
+    complete("inner")
+    stamp("d", 789)
+    cli("ar", "-xf", db, "-C", "both", "d")
+    check_dir("both", "d", 0o750, 789)
+    check_dir("both", inner, 0o751, 456)
+    complete("both")
+
+    cli("ar", "-xvf", db, "-C", "reserved", "d", "tree.db-wal/x", status=1)
+    assert not os.listdir("reserved")
+    # Even the rowless parent of a later file exists before the first write.
+    p = subprocess.run([LEAN, "ar", "-xvf", db, "-C", "cut", "later/y", inner],
+                       capture_output=True, timeout=30,
+                       preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (713, 713)))
+    assert p.returncode == 1 and p.stderr and not p.stdout
+    COUNT += 1
+    for key in ("d", inner, "later"):
+        check_dir("cut", key, 0o700)
+    assert not os.listdir("cut/later") and os.listdir(Path("cut", inner)) == ["a"]
+    assert Path("cut", a).read_bytes() == BIG[:713] and Path("cut", a).stat().st_mode == 0o100600
+    assert rows(db) == initial and other(db) == extras
+
+
 def refusals():
     assert "no-compress" in cli("--help") and "dryrun" in cli("ar", "-h")
     for args in [[], ["-e", "a"], ["-ee", "a"], ["ar", "-a", "a"], ["ar", "-x"],
@@ -851,6 +935,9 @@ with tempfile.TemporaryDirectory() as tmp:
     Path("one-dir").mkdir()
     with contextlib.chdir("one-dir"):
         one_dir()
+    Path("parents").mkdir()
+    with contextlib.chdir("parents"):
+        implicit_parents()
     refusals()
     malformed()
     if SQLAR:
