@@ -6,12 +6,11 @@ public import Silmaril.Formats.Sqlite.Varint.Defs
 
 /-! # Compact writer for ordinary SQLite rowid-table b-trees
 
-A reusable executable writer for the VACUUM path. It writes rowid cells into one
-table leaf, or into leaf pages under a single table-interior root. Payloads are
+A reusable executable writer for the VACUUM path. It writes rowid cells into a
+balanced tree of packed leaves and separator pages. Payloads are
 split with the shared SQLite overflow rules from `Integrity.Overflow`; overflow
 pages are allocated by a finite consecutive-page allocator and encoded with
-big-endian next-page links. Multi-level interior output remains an explicit
-writer gap.
+big-endian next-page links.
 -/
 @[expose] public section
 namespace Silmaril.Formats.Sqlite.BTree.Rowid.Write
@@ -87,24 +86,20 @@ def fitsLeaf (pageSize leadingLength : Nat) (cells : List Cell) : Bool :=
   let content := (cells.map (frameLength pageSize)).sum
   leadingLength + 8 + 2 * cells.length + content ≤ pageSize
 
-partial def takeLeaf (pageSize leadingLength : Nat) : List Cell → List Cell → List Cell × List Cell
-  | [], acc => (acc.reverse, [])
-  | cell :: rest, acc =>
-      let candidate := cell :: acc
-      if fitsLeaf pageSize leadingLength candidate.reverse then
-        takeLeaf pageSize leadingLength rest candidate
-      else
-        (acc.reverse, cell :: rest)
-
-partial def packLeaves (pageSize leadingLength : Nat) : List Cell → Except Error (List (List Cell))
-  | [] => pure [[]]
-  | cells => do
-      let (chunk, rest) := takeLeaf pageSize leadingLength cells []
-      if chunk.isEmpty then throw .overflowPayload
-      else if rest.isEmpty then pure [chunk]
-      else
-        let more ← packLeaves pageSize 0 rest
-        pure (chunk :: more)
+def packLeaves (pageSize : Nat) (cells : List Cell) : Except Error (List (List Cell)) := do
+  let mut chunks := []
+  let mut chunk : List Cell := []
+  let mut used := 8
+  for cell in cells do
+    let size := 2 + frameLength pageSize cell
+    if 8 + size > pageSize then throw .overflowPayload
+    if used + size > pageSize then
+      chunks := chunk.reverse :: chunks
+      chunk := []
+      used := 8
+    chunk := cell :: chunk
+    used := used + size
+  pure (chunk.reverse :: chunks).reverse
 
 partial def overflowChunks (content : Nat) : List UInt8 → List (List UInt8)
   | [] => []
@@ -178,17 +173,59 @@ partial def layoutLeaves (pageSize start next : Nat) : List (List Cell) → Exce
       let (pages, moreOverflow, next) ← layoutLeaves pageSize (start + 1) next rest
       pure (page :: pages, overflow ++ moreOverflow, next)
 
-/-- Encode a compact rowid table. `root` is the root page number. If more than
-one leaf page is needed, leaf children are allocated consecutively starting at
-`childStart`, and the root is a table-interior page. Overflow chains, when
-needed, are allocated consecutively after the table's b-tree pages. -/
+/-- Descriptors carry the subtree maximum, including for the rightmost
+child whose key is not serialized on the parent page. -/
+abbrev Child := Nat × Int64
+
+/-- A child becomes a separator only when another child follows. Leave
+two children together at the tail if the last would form a unary page. -/
+def groupChildren (pageSize : Nat) (children : List Child) : List (List Child) := Id.run do
+  let mut groups := []
+  let mut current : List Child := []
+  let mut used := 12
+  for child in children do
+    if let prev :: _ := current then
+      let size := 2 + (interiorCellBytes prev.1 prev.2).length
+      if used + size > pageSize then
+        groups := current :: groups
+        current := []
+        used := 12
+      else
+        used := used + size
+    current := child :: current
+  groups := match current, groups with
+    | [last], (prev :: rest) :: earlier => [last, prev] :: rest :: earlier
+    | _, _ => current :: groups
+  return groups.reverse.map List.reverse
+
+/-- Build complete levels bottom-up. All children at each step have equal
+height. Page one alone may need a unary root because of its file header. -/
+def layoutParents (pageSize root : Nat) (leading : List UInt8) :
+    Nat → Nat → List Child → Except Error Plan
+  | 0, _, _ => .error .tooManyLeaves
+  | fuel + 1, next, children => do
+      match layoutInterior pageSize root leading children with
+      | .ok page => pure ⟨root, next, [page]⟩
+      | .error .tooManyLeaves =>
+          let groups := groupChildren pageSize children
+          let level ← groups.zipIdx.mapM fun (group, idx) => do
+            if group.length < 2 then throw .emptyInterior
+            let some last := group.getLast? | throw .emptyInterior
+            let page ← layoutInterior pageSize (next + idx) [] group
+            pure (page, (page.number, last.2))
+          let plan ← layoutParents pageSize root leading fuel (next + level.length) (level.map Prod.snd)
+          pure { plan with pages := plan.pages ++ level.map Prod.fst }
+      | .error err => throw err
+
+/-- Allocate leaves at `childStart`, then overflow, then intermediate
+levels. The root number is reserved by the caller. -/
 def encode (pageSize root childStart : Nat) (leading : List UInt8) (cells : List Cell) : Except Error Plan := do
   if fitsLeaf pageSize leading.length cells then
     let overflowStart := max (root + 1) childStart
     let (page, overflow, next) ← layoutLeaf pageSize root leading overflowStart cells
     pure ⟨root, next, page :: overflow⟩
   else
-    let leafChunks ← packLeaves pageSize 0 cells
+    let leafChunks ← packLeaves pageSize cells
     let overflowStart := childStart + leafChunks.length
     let (leaves, overflow, next) ← layoutLeaves pageSize childStart overflowStart leafChunks
     let children ← leafChunks.zipIdx.mapM fun (chunk, index) => do
@@ -196,7 +233,7 @@ def encode (pageSize root childStart : Nat) (leading : List UInt8) (cells : List
         | some key => pure key
         | none => throw .emptyInterior
       pure (childStart + index, key)
-    let rootPage ← layoutInterior pageSize root leading children
-    pure ⟨root, next, rootPage :: leaves ++ overflow⟩
+    let parents ← layoutParents pageSize root leading 19 next children
+    pure { parents with pages := parents.pages ++ leaves ++ overflow }
 
 end Silmaril.Formats.Sqlite.BTree.Rowid.Write

@@ -413,4 +413,5 @@ fi
 [[ "$sidecar_hash" == "$(sha256sum "$sidecar" | awk '{print $1}')" ]] || { echo "sidecar INTO failure mutated source" >&2; exit 1; }
 grep -q "sidecar" "$scratch/sidecar.err"
 
+python3 tests/formats/sqlite-vacuum/deep.py "$shell" "$lean_exe" "$scratch"
 echo "sqlite-vacuum regression ok"

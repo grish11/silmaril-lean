@@ -8,9 +8,8 @@ public import Silmaril.Formats.Sqlite.Record.Write.Defs
 
 Given an admitted source interpretation, this module constructs compact bytes:
 it drops admitted freelist pages, remaps table roots, and re-encodes rowid-table
-b-trees. The writer supports one leaf or one table-interior root over multiple
-leaf pages, with overflow chains encoded by the shared SQLite split rules;
-deeper output trees remain an explicit gap.
+b-trees. The writer builds balanced interior levels and uses the
+shared payload split rule for table and catalog overflow.
 -/
 @[expose] public section
 namespace Silmaril.Formats.Sqlite.Vacuum
@@ -25,7 +24,7 @@ def writerError : BTree.Rowid.Write.Error → Error
   | .overflowPayload => .unsupported "rowid cell payload could not be laid out in this VACUUM slice"
   | .pageFull page => .pageFull page
   | .emptyInterior => .unsupported "empty interior rowid table output is not admitted"
-  | .tooManyLeaves => .unsupported "rowid table output needs a deeper interior tree than this slice writes"
+  | .tooManyLeaves => .unsupported "writer depth limit exceeded"
 
 def mapWriter {α : Type} : Except BTree.Rowid.Write.Error α → Except Error α
   | .ok value => .ok value
@@ -41,9 +40,11 @@ def planTables (pageSize next : Nat) : List Table → Except Error (List Planned
       let (planned, next) ← planTables pageSize plan.next rest
       pure ({ table, root := plan.root, plan } :: planned, next)
 
-def compactSchemaCell (pageSize : Nat) (row : SchemaRow) (rootPage : Nat) : Except Error BTree.Rowid.Write.Cell := do
+/-- Remapping can grow the integer body by at most eight bytes. Its
+serial code still fits in one byte. The catalog writer handles spill. -/
+def compactSchemaCell (row : SchemaRow) (rootPage : Nat) : Except Error BTree.Rowid.Write.Cell := do
   let payload ← fromOption (.unsupported s!"schema row too large after root remap: {row.name}")
-    (Record.Write.localWithLimit? (pageSize - 35) [.text row.type, .text row.name, .text row.tableName,
+    (Record.Write.localWithLimit? (row.payload.length + 8) [.text row.type, .text row.name, .text row.tableName,
       .integer (Int64.ofInt rootPage), .text row.sql])
   pure { key := row.rowid, payload := Bytes.ofList payload }
 
@@ -81,7 +82,7 @@ def materializePages (pageCount : Nat) (pages : List BTree.Rowid.Write.Page) : E
 def encodeSupported (db : Supported) : Except Error Bytes := do
   let pageSize := db.image.header.pageSize
   let (tables, afterTables) ← plannedTables db
-  let schemaCells ← (db.schemaRows.zip tables).mapM fun (row, table) => compactSchemaCell pageSize row table.root
+  let schemaCells ← (db.schemaRows.zip tables).mapM fun (row, table) => compactSchemaCell row table.root
   /- First plan with a same-length placeholder header to discover whether the
      sqlite_schema tree needs child pages after the table plans. -/
   let schemaProbe ← mapWriter (BTree.Rowid.Write.encode pageSize 1 afterTables (List.replicate 100 0) schemaCells)
