@@ -23,6 +23,10 @@ def effects (p : Plan) : Lean.Json :=
 def stdout (p : Plan) : ByteArray :=
   (String.join (p.lines.map (· ++ "\n"))).toUTF8
 
+/-- Called only after clean EOF and a successful wait on the interpreter. -/
+def completedOutput? (p : Plan) (code : UInt32) : Option ByteArray :=
+  if code = 0 then some (stdout p) else none
+
 def Input.confirm (i : Input) : Bool := i.edit
 
 /-- DELETE preserves snapshot order. Puts append in source order in the plan.
