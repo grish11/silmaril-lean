@@ -9,23 +9,7 @@ namespace Silmaril.Logic.Lem.Elaboration
 
 namespace Annotation
 
-mutual
-
-/-- Numeric variables are a separate kind of parameter. -/
-def ty : Surface.TypeNode → List String
-  | .var x => [x]
-  | .wild | .length _ => []
-  | .paren ⟨_, a⟩ => ty a
-  | .arrow ⟨_, a⟩ ⟨_, b⟩ => ty a ++ ty b
-  | .app _ ts | .backend _ ts | .tuple ts => types ts
-
-def types : List Surface.Ty → List String
-  | [] => []
-  | ⟨_, t⟩ :: ts => ty t ++ types ts
-
-end
-
-/- Keep closed annotations as well as open ones. Both block proposals. -/
+/- Keep every annotation for checking in the declaration scope. -/
 namespace Source
 
 mutual
@@ -33,6 +17,7 @@ mutual
 def pattern : Surface.PatternNode → List Surface.Ty
   | .wild | .add .. | .lit _ => []
   | .alias ⟨_, p⟩ _ | .paren ⟨_, p⟩ => pattern p
+  | .typed ⟨_, .app ⟨_, []⟩ []⟩ ⟨_, .wild⟩ => []
   | .typed ⟨_, p⟩ t => pattern p ++ [t]
   | .cons ⟨_, p⟩ ⟨_, q⟩ => pattern p ++ pattern q
   | .app _ ps | .vector ps | .vectorConcat ps | .tuple ps | .list ps => patterns ps
@@ -112,15 +97,64 @@ def fields fs := types (Source.fields fs)
 def arms rows := types (Source.arms rows)
 def binders bs := types (Source.binders bs)
 
+/-- Recover the formal parameters and body of a definition. Stop at
+ascriptions so their original types and grouping take precedence. -/
+def formals : Surface.ExprNode → List Surface.Pattern × Surface.ExprNode
+  | .paren ⟨_, e⟩ | .block ⟨_, e⟩ => formals e
+  | .lambda ps ⟨_, e⟩ =>
+    let (qs, body) := formals e
+    (ps ++ qs, body)
+  | e => ([], e)
+
+/-- Parentheses and aliases do not hide an ascription on a whole formal. -/
+def ascribed : Surface.PatternNode → Bool
+  | .typed ⟨_, .app ⟨_, []⟩ []⟩ ⟨_, .wild⟩ => false
+  | .typed .. => true
+  | .paren ⟨_, p⟩ | .alias ⟨_, p⟩ _ => ascribed p
+  | _ => false
+
+/-- A result annotation on a function sits inside its lambdas. The match
+still supplies the constraints, including the written result type. -/
+def matchBody : Surface.ExprNode → Bool
+  | .cases .. => true
+  | .typed ⟨_, e⟩ _ | .paren ⟨_, e⟩ | .block ⟨_, e⟩ => matchBody e
+  | _ => false
+
+/-- A local function may bind wildcard or structured arguments. A
+simple value binding does not open this generalization path. -/
+def patternedLocal : Surface.BindingHead → Bool
+  | .function _ ps => ps.any fun p => (simple p).isNone
+  | .value _ => false
+
+/-- In addition to matches, consider a local function at the head
+of a definition with no outer formals. Its initializer and continuation
+must be solved together at one type before global generalization. -/
+def patternBody (ps : List Surface.Pattern) (body : Surface.ExprNode) : Bool :=
+  match body with
+  | .letIn b _ => ps.isEmpty && patternedLocal b.head
+  | _ => matchBody body
+
+/-- Ground annotations in pattern expressions, do blocks and
+quantifiers can leave parameters free. Elsewhere require all
+annotations to belong to formals. -/
+def bindingHead (e : Surface.ExprNode) : Bool :=
+  let (ps, body) := formals e
+  (body matches .doBlock .. | .quant ..) || patternBody ps body ||
+    (ps.any (fun p => !ascribed p.val) && !(Source.patterns ps).isEmpty && (Source.node body).isEmpty)
+
+/-- All written types must form in the original namespace with *both*
+parameter contexts empty. In particular, `TypeArgs.size` requires
+`LengthOf []`, even under an alias that erases its length. -/
+def GroundBinding (ns : Namespace) (e : Surface.ExprNode) : Prop :=
+  bindingHead e ∧ ∀ i : Fin (Source.node e).length, ∃ a, TypeIn ns [] ((Source.node e).get i).val a
+
+def Proposable (ns : Namespace) (e : Surface.ExprNode) (s : Core.Scheme) : Prop :=
+  Source.node e = [] ∨ (GroundBinding ns e ∧ TupleShape.clear s.body)
+
 end Annotation
 
 /-- Allocate a single rigid parameter per distinct annotation variable. -/
 def annotationParams (e : Surface.ExprNode) : List String := (Annotation.node e).eraseDups
-
-/-- Every parameter is distinct and recoverable from the exported type. -/
-abbrev Signature.UsesParams (sig : Signature) : Prop :=
-  sig.params.Nodup ∧
-    ∀ i : Fin sig.scheme.arity, i.val ∈ (Inference.instantiate (n := 0) sig.scheme 0).vars
 
 /-- Every quantified name comes from this body and every slot occurs
 in the exported type. Lowering at this exact signature is required separately. -/
