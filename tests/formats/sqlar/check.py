@@ -187,6 +187,19 @@ def native_matrix():
     run(SQLITE, "no-sqlar", ".ar -t", status=1)
 
 
+def withhold_commit(req, packet):
+    global COUNT
+    db = req["archive"]
+    initial, extras = rows(db), other(db)
+    for reply in (b"", b"abort\n", b"commit"):
+        data = (json.dumps(req) + "\n" + json.dumps(packet) + "\n").encode() + reply
+        p = subprocess.run([sys.executable, "-I", ADAPTER], input=data, capture_output=True, timeout=30)
+        assert p.returncode == 1 and b"edit not authorized" in p.stderr
+        assert rows(db) == initial and other(db) == extras
+        assert not Path(db + "-journal").exists()
+        COUNT += 1
+
+
 def replay_matrix():
     """Exercise both front ends and both sides of the removal handshake."""
     global COUNT
@@ -220,13 +233,7 @@ def replay_matrix():
     shutil.copyfile("mixed.db", db)
     req = dict(archive=db, root=".", adds=False, edit=True, compress=True, sources=[])
     packet = dict(erase=["folder/binary", "folder/empty"], put=[], write=[])
-    for reply in (b"", b"abort\n", b"commit"):
-        data = (json.dumps(req) + "\n" + json.dumps(packet) + "\n").encode() + reply
-        p = subprocess.run([sys.executable, "-I", ADAPTER], input=data, capture_output=True, timeout=30)
-        assert p.returncode == 1 and b"removal not authorized" in p.stderr
-        assert rows(db) == initial and other(db) == extras
-        assert not Path(db + "-journal").exists()
-        COUNT += 1
+    withhold_commit(req, packet)
 
     # Substitute a test peer that changes one byte of an otherwise valid
     # survivor. Even a successful exit by the peer cannot authorize stdout.
@@ -260,6 +267,112 @@ with open("received", "w") as f:
     assert p.returncode == 1 and p.stderr
     assert rows(db) == [r for r in initial if r[0] != "folder/binary"] and other(db) == extras
     COUNT += 1
+
+
+def put_matrix():
+    global COUNT
+    db, ref = "put.db", "ref-put.db"
+    for path in (db, ref):
+        shutil.copyfile("mixed.db", path)
+    initial, extras = rows(db), other(db)
+    for name, data in [("z", BIG), ("A", BINARY)]:
+        Path(name).write_bytes(data)
+        os.utime(name, (MTIME, MTIME))
+    for flag in ("i", "u"):
+        cli("ar", f"-{flag}f", db, "missing", status=1)
+        p = subprocess.run([SQLITE, ref, f".ar -{flag} missing"], capture_output=True, timeout=30)
+        assert p.returncode == 1 and b"cannot stat file" in p.stdout and not p.stderr
+        COUNT += 1
+        assert cli("ar", f"-{flag}nf", db, "z", "A") == "PUT z\nPUT A\n"
+        run(SQLITE, ref, f".ar -{flag}n z A")
+        # Repeated sources fail even for a preview or an otherwise skipped update.
+        for dry in ("", "n"):
+            cli("ar", f"-{flag}{dry}f", db, "folder/zip", "folder/zip", status=1)
+        run(SQLITE, ref, f".ar -{flag} folder/zip folder/zip")
+    # Each input is a valid tree, but replacing a directory by a file would
+    # leave a non-directory ancestor of untouched rows.
+    Path("conflict").mkdir()
+    Path("conflict/folder").write_bytes(BINARY)
+    for flag in ("i", "u", "un"):
+        cli("ar", f"-{flag}f", db, "-C", "conflict", "folder", status=1)
+    assert rows(db) == rows(ref) == initial and other(db) == other(ref) == extras
+
+    assert cli("ar", "-ivf", db, "z", "A") == run(SQLITE, ref, ".ar -iv z A") == "z\nA\n"
+    assert rows(db) == rows(ref) and rows(db)[1:-1] == initial
+    Path("A").write_bytes(BIG)
+    os.utime("A", (MTIME, MTIME))  # Size changed, but the SQL update guard skips this key.
+    os.utime("z", (MTIME + 1, MTIME + 1))
+    assert cli("ar", "-unf", db, "z", "A") == "PUT z\n"
+    assert rows(db) == rows(ref)
+    assert cli("ar", "-uvf", db, "z", "A") == run(SQLITE, ref, ".ar -uv z A") == "z\n"
+    assert rows(db) == rows(ref) and rows(db)[0][4] == BINARY
+    assert other(db) == other(ref) == extras
+    if SQLAR:
+        cli(db, "missing", status=1)
+        run(SQLAR, ref, "missing", status=1)
+        assert cli("-nv", db, "z", "A") == run(SQLAR, "-nv", ref, "z", "A")
+        assert rows(db) == rows(ref) and rows(db)[-1][4] == rows(db)[0][4] == BIG
+        assert other(db) == other(ref) == extras
+
+    # SQLAR readback alone cannot catch a trigger changing an unrelated table.
+    old = rows(db)
+    trigger = "CREATE TRIGGER side AFTER INSERT ON SQLAR BEGIN DELETE FROM notes; END"
+    for path in (db, ref):
+        sql(path, trigger)
+    run(SQLITE, ref, ".ar -i folder/binary")
+    assert rows(ref) == old and sql(ref, "SELECT * FROM notes") == []
+    for flag in ("i", "u"):
+        cli("ar", f"-{flag}f", db, "folder/binary", status=1)
+    sql(db, "DROP TRIGGER side")
+    sql(db, "CREATE TABLE incoming(n TEXT REFERENCES SQLAR(name) ON DELETE CASCADE)")
+    sql(db, "INSERT INTO incoming VALUES('z')")
+    for flag in ("i", "u"):
+        cli("ar", f"-{flag}f", db, "z", status=1)
+    assert sql(db, "SELECT * FROM incoming") == [("z",)]
+    sql(db, "DROP TABLE incoming")
+    assert rows(db) == old and other(db) == extras
+
+    Path("A").write_bytes(b"replacement")
+    withhold_commit(dict(archive=db, root=".", adds=True, edit=True, compress=True, sources=["A"]),
+                    dict(erase=[], put=[["A", False]], write=[]))
+    with open("/dev/full", "wb") as full:
+        p = subprocess.run([LEAN, "-v", db, "A"], stdout=full, stderr=subprocess.PIPE, timeout=30)
+    assert p.returncode == 1 and p.stderr
+    assert rows(db)[0][4] == b"replacement" and rows(db)[1:] == old[1:] and other(db) == extras
+    COUNT += 1
+
+
+def put_peer():
+    # All readback rows admit individually, even the alternative valid zlib encoding.
+    peer = Path("peer/python3")
+    peer.write_text("#!" + sys.executable + "\n" + r"""
+import json, os, sys, zlib
+def snapshot(names, fault=None):
+    for name in names:
+        raw = name.encode() * 200
+        packed = zlib.compress(raw, 1 if fault == "encoding" and name == "a" else 6)
+        t = int(fault == "metadata" and name == "z")
+        print(json.dumps(dict(name=name, mode=33152, mtime=t, size=len(raw), tag="blob",
+                              target=None, raw=len(raw), packed=len(packed))), flush=True)
+        sys.stdout.buffer.write(raw + packed)
+    print("null", flush=True)
+req = json.loads(input())
+assert req["edit"] and req["adds"] and req["sources"] == ["a"]
+snapshot("z")
+snapshot("a")
+assert json.loads(input()) == dict(erase=[], put=[["a", True]], write=[])
+fault = os.environ["FAULT"]
+snapshot({"order": "za", "duplicate": "aaz", "missing": "a"}.get(fault, "az"), fault)
+with open("received", "w") as f:
+    f.write(input())
+""")
+    for fault in ("encoding", "metadata", "order", "duplicate", "missing", "none"):
+        Path("received").unlink(missing_ok=True)
+        success = fault == "none"
+        out = cli("ar", "-uvf", "put.db", "a", status=0 if success else 1,
+                  env=dict(os.environ, PATH=str(peer.resolve().parent), FAULT=fault))
+        assert out == ("a\n" if success else "")
+        assert Path("received").read_text() == ("commit" if success else "abort")
 
 
 def operation_matrix():
@@ -461,6 +574,8 @@ with tempfile.TemporaryDirectory() as tmp:
     fixture()
     native_matrix()
     replay_matrix()
+    put_matrix()
+    put_peer()
     operation_matrix()
     refusals()
     malformed()

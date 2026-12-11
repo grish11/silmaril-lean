@@ -75,7 +75,7 @@ private def execute (q : Request) (input : Input) : IO UInt32 := do
       child.stdin.flush
       if reply != "commit" then
         discard child.wait
-        throw (IO.userError "removal readback mismatch")
+        throw (IO.userError "edit readback mismatch")
     pure p
   catch err =>
     if (← child.tryWait).isNone then

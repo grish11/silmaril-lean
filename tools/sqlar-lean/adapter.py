@@ -213,10 +213,8 @@ def interpret(req):
         sys.stdout.buffer.flush()
         # No SQL writes or filesystem creation before the checked plan arrives.
         effects = json.loads(sys.stdin.buffer.readline())
-        confirm = edit and not adds
-        if confirm:
-            require(not effects["put"] and not effects["write"], "unexpected removal effects")
         if edit:
+            require(not effects["write"] and (adds or not effects["put"]), "unexpected edit effects")
             if not exists:
                 db.execute(SCHEMA)
             db.executemany("DELETE FROM main.sqlar WHERE name=?", ((n,) for n in effects["erase"]))
@@ -224,10 +222,9 @@ def interpret(req):
                 mode, mtime, size, raw, candidate = disk[name]
                 db.execute("INSERT OR REPLACE INTO main.sqlar VALUES(?,?,?,?,?)",
                            (name, mode, mtime, size, candidate if packed else raw))
-        if confirm:
             snapshot(db.execute(SELECT_ROWS), False, False)
             sys.stdout.buffer.flush()
-            require(sys.stdin.buffer.readline() == b"commit\n", "removal not authorized")
+            require(sys.stdin.buffer.readline() == b"commit\n", "edit not authorized")
         db.execute("COMMIT")
         if edit and not original:
             with tempfile.NamedTemporaryFile(dir=path.parent) as f:

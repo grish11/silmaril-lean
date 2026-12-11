@@ -49,7 +49,7 @@ private theorem archive_inj {a b : Archive} (e : a.map Member.row = b.map Member
       exact congrArg₂ List.cons (member_inj (List.cons.inj e).1) (ih (List.cons.inj e).2)
 
 theorem commit_iff (a seen : Archive) (p : Plan) :
-    answer a p seen = "commit" ↔ seen = p.edit.apply a := by
+    answer a p seen = "commit" ↔ seen = expected a p.edit := by
   unfold answer
   split
   · rename_i eq
@@ -94,7 +94,7 @@ theorem slice_replay {q : Request} {a : Archive} {p : Plan} (ho : Slice q)
     deleteKeys (keys q a) (a.map Member.row) = (p.edit.apply a).map Member.row ∧
     stdout p = (String.join ((lines q a).map (· ++ "\n"))).toUTF8 := by
   obtain ⟨edit, write, out⟩ := slice_plan ho h
-  simp [effects, edit, write, deleteKeys_apply, stdout, out]
+  simp [effects, instructions, edit, write, deleteKeys_apply, stdout, out]
 
 theorem atomic_outcome {Extra : Type} (db : Database Extra) (stage : Stage)
     {q : Request} {p : Plan} (ho : Slice q) (h : plan q db.archive [] = .ok p) :
@@ -103,11 +103,11 @@ theorem atomic_outcome {Extra : Type} (db : Database Extra) (stage : Stage)
       (o.rows = db.archive.map Member.row ∨ o.rows = (db.apply p.edit).archive.map Member.row) ∧
       (o.status = 0 → o.rows = (db.apply p.edit).archive.map Member.row ∧ o.out = stdout p) := by
   have replay := (slice_replay ho h).2.1
-  cases stage <;> simp [observe, replay, Database.apply]
+  cases stage <;> simp [observe, observeRows, replay, Database.apply]
   grind
 
 theorem accepted_commit {argv : List String} {c : Call} {a seen : Archive} {p : Plan}
-    (parsed : parse argv = .run c) (gate : c.input.confirm)
+    (parsed : parse argv = .run c) (op : Slice c.q) (gate : c.input.confirm)
     (planned : plan c.q a [] = .ok p) (ack : answer a p seen = "commit") :
     Accepted argv c ∧ c.q.op = .remove ∧ ¬c.q.dryrun ∧ ¬c.native ∧
     seen.map Member.row = deleteKeys (keys c.q a) (a.map Member.row) ∧
@@ -115,7 +115,7 @@ theorem accepted_commit {argv : List String} {c : Call} {a seen : Archive} {p : 
     p.write = [] ∧ p.lines = lines c.q a := by
   have accepted := (parse_iff ..).mp parsed
   have live : c.q.op = .remove ∧ ¬c.q.dryrun := by
-    cases he : c.q.op <;> simp_all [Call.input, Input.confirm, Op.adds]
+    exact (slice_input c op).2.2.2.mp gate
   have host : ¬c.native := by
     intro hn
     have hl := native_only_list accepted hn
@@ -123,7 +123,8 @@ theorem accepted_commit {argv : List String} {c : Call} {a seen : Archive} {p : 
     cases hl
   have slice : Slice c.q := .inr live.1
   obtain ⟨edit, hw, out⟩ := slice_plan slice planned
-  rw [(commit_iff ..).mp ack]
+  have eq : expected a p.edit = p.edit.apply a := by simp [expected, edit]
+  rw [(commit_iff ..).mp ack, eq]
   refine ⟨accepted, live.1, live.2, host, (slice_replay slice planned).2.1.symm, ?_, hw, out⟩
   intro m
   rw [edit]
