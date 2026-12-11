@@ -1042,6 +1042,7 @@ os.close = wrap
     for case in [*refuse, "file-close", "end-close", "write", "readback"]:
         root = Path(case)
         root.mkdir(mode=0o700)
+        root.chmod(0o700)
         env = refusal_hook(refuse[case], "injected " + case) if case in refuse else None
         if case in ("file-close", "end-close"):
             env = adapter_hook(file_close if case == "file-close" else parent_close)
