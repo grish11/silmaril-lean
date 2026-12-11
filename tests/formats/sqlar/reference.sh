@@ -27,3 +27,6 @@ elif [[ $# != 0 ]]; then
   exit 2
 fi
 python3 -I tests/formats/sqlar/check.py "${refs[@]}"
+"${LAKE:-lake}" env lean -DwarningAsError=true --run tests/formats/sqlar/Catalog.lean "$tmp/sqlite" "$tmp/catalog.db"
+"${LAKE:-lake}" --wfail build +Silmaril.Formats.Sqlite.Sqlar.Logical.Eval
+"${LAKE:-lake}" env lean -DautoImplicit=false -DwarningAsError=true --run tests/formats/sqlar/Selectors.lean "$tmp/sqlite"
