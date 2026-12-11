@@ -980,6 +980,7 @@ def mkdir_prefix(db, selectors):
     for case, count in [("occupied", 0), ("mkdir", 2), ("parent-close", 3), ("last-close", 4)]:
         root = Path(case)
         root.mkdir(mode=0o700)
+        root.chmod(0o700)
         if case == "occupied":
             (root / "d").write_bytes(BINARY)
             env, reason = None, b"destination already exists"
