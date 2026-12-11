@@ -24,22 +24,22 @@ private def rejected {α} (r : Elaboration.Check α) : Bool :=
 
 private def check (t : Surface.Target) : Bool :=
   let link := fun s => Standard.linkSources t [("shape.lem", src ++ s)]
-  match link "assert ok : first [|(true,true)|]" with
+  match link "assert ok : first [|(true,true)|]
+    assert nested : first [|(true,(true,true))|]
+    assert flat : front [|(true,true,true)|]" with
   | .error _ => false
   | .ok d =>
     let path : Surface.Path := ⟨⟨default, "Shape"⟩, [⟨default, "phantom"⟩]⟩
     let pair : Core.Ty 0 := .prod .bool .bool
     let wide := Core.Ty.prod .bool pair
-    d.development.claims.map Elaboration.Claim.run == [false] &&
+    d.development.claims.map Elaboration.Claim.run == [false, false, true] &&
       (d.specializeQualified path [2] [pair] (.arr pair .bool)).isOk &&
       rejected (d.specializeQualified path [2] [wide] (.arr wide .bool)) &&
-      rejected (link "assert p : first [|(true,(true,true))|]") &&
-      rejected (link "assert p : front [|(true,true,true)|]") &&
       rejected (link "val fixed : forall ''n. ''n >= 1 => vector (bool * (bool * bool)) ''n -> bool
         let fixed xs = tag xs.[0]") &&
-      rejected (link "let id x = x assert p : tag (id (true,(true,true)))") &&
-      rejected (link "val use : (bool * (bool * bool)) -> bool let use x = tag x") &&
-      rejected (link "assert p : tag ((true,true,true) : bool * (bool * bool))")
+      (link "let id x = x assert p : tag (id (true,(true,true)))").isOk &&
+      (link "val use : (bool * (bool * bool)) -> bool let use x = tag x").isOk &&
+      !(link "assert p : tag ((true,true,true) : bool * (bool * bool))").isOk
 
 #guard [Surface.Target.hol, .isabelle].all check
 
