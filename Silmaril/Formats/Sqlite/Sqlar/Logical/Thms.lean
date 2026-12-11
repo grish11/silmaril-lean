@@ -3,6 +3,7 @@ module
 public import Silmaril.Formats.Sqlite.Sqlar.Logical.Spec
 public import Silmaril.Formats.Sqlite.Sqlar.Logical.Eval
 import Silmaril.Proofs.Formats.Sqlite.Sqlar.Logical.Core
+import Silmaril.Proofs.Formats.Sqlite.Sqlar.Logical.World
 
 public section
 namespace Silmaril.Formats.Sqlite.Sqlar.Logical
@@ -15,71 +16,145 @@ theorem readRows_iff (rs : List Row) (es : List Entry) :
     readRows rs = some es ↔ Reads rs es :=
   Proofs.Formats.Sqlite.Sqlar.Logical.readRows_iff rs es
 
-/-- Includes all errors, previews and proposed changes. -/
-theorem eval_iff (l : Limits) (q : Request) (o : Observations) (out : Result) :
-    eval l q o = out ↔ Spec l q o out :=
-  Proofs.Formats.Sqlite.Sqlar.Logical.eval_iff l q o out
+namespace Facts
 
-theorem check_iff (l : Limits) (q : Request) (o : Observations) (out : Result) :
-    check l q o out = true ↔ Spec l q o out := by
-  simp only [check, decide_eq_true_eq, eval_iff]
+theorem Equiv.subset {a b : Facts} (h : a.Equiv b) : a.Subset b :=
+  fun f => (h f).mp
 
-theorem deterministic {l : Limits} {q : Request} {o : Observations} {a b : Result}
-    (ha : Spec l q o a) (hb : Spec l q o b) : a = b :=
-  ((eval_iff ..).mpr ha).symm.trans ((eval_iff ..).mpr hb)
+theorem Equiv.eq {a b : Facts} (h : a.Equiv b) : a = b :=
+  funext fun f => propext (h f)
+
+theorem equiv_iff {a b : Facts} : a.Equiv b ↔ a.Subset b ∧ b.Subset a :=
+  ⟨fun h => ⟨h.subset, fun f => (h f).mpr⟩, fun h f => ⟨h.1 f, h.2 f⟩⟩
+
+theorem consistent_subset {a b : Facts} (sub : a.Subset b)
+    (ok : b.Consistent) : a.Consistent :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.consistent_subset sub ok
+
+theorem union_consistent {a b : Facts} {w : World}
+    (ha : a.Subset w.has) (hb : b.Subset w.has) : (a.union b).Consistent :=
+  consistent_subset (fun f h => h.elim (ha f) (hb f)) w.consistent
+
+/-- Two sets of facts have a common consistent extension exactly when their union is consistent. -/
+theorem compatible_iff (a b : Facts) :
+    (a.union b).Consistent ↔ ∃ w : World, a.Subset w.has ∧ b.Subset w.has :=
+  ⟨fun ok => ⟨⟨_, ok⟩, fun _ => Or.inl, fun _ => Or.inr⟩,
+    fun ⟨_, ha, hb⟩ => union_consistent ha hb⟩
+
+end Facts
+
+theorem stable_consistent {a : Facts} {steps : Nat} {v : Fin (steps + 1) → View}
+    (h : Stable a v) : a.Consistent :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.stable_consistent h
+
+theorem observations_facts (o : Observations) (f : Fact) :
+    facts o f ↔ match f with
+      | .complete xs => o.archive = xs
+      | .present p n => (p, n) ∈ o.present
+      | .vacant r => r ∈ o.vacant
+      | .reserved r => r ∈ o.reserved :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.observations_facts o f
+
+variable {α β : Type} [Observer α] [Observer β]
+
+/-- Includes all diagnostics. The world itself need not provide a decision procedure. -/
+theorem evalWith_iff (l : Limits) (q : Request) {o : α} {w : World}
+    (exactFacts : Lawful o w) (out : Result) : evalWith l q o = out ↔ Spec l q w out := by
+  rw [Spec, ← Facts.Equiv.eq exactFacts]
+  exact Proofs.Formats.Sqlite.Sqlar.Logical.rules_iff l q o out
+
+theorem checkWith_iff (l : Limits) (q : Request) {o : α} {w : World}
+    (exactFacts : Lawful o w) (out : Result) : checkWith l q o out = true ↔ Spec l q w out := by
+  simp only [checkWith, decide_eq_true_eq, evalWith_iff l q exactFacts]
+
+theorem eval_iff (l : Limits) (q : Request) (o : Observations) (hc : (facts o).Consistent)
+    (out : Result) : eval l q o = out ↔ Spec l q (o.world hc) out :=
+  evalWith_iff l q (fun _ => Iff.rfl) out
+
+theorem check_iff (l : Limits) (q : Request) (o : Observations) (hc : (facts o).Consistent)
+    (out : Result) : check l q o out = true ↔ Spec l q (o.world hc) out :=
+  checkWith_iff l q (fun _ => Iff.rfl) out
+
+/-- Existence for arbitrary worlds does not require an implementation. -/
+theorem spec_total (l : Limits) (q : Request) (w : World) : ∃ out, Spec l q w out :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.spec_total l q w
+
+theorem success_complete {l : Limits} {q : Request} {w : World} {v : Value}
+    (h : Spec l q w (.ok v)) : ∃ xs, w.has (.complete xs) := by
+  cases h with
+  | accepted _ hx _ _ _ _ _ => exact ⟨_, hx⟩
+
+theorem deterministic {l : Limits} {q : Request} {w : World} {a b : Result}
+    (ha : Spec l q w a) (hb : Spec l q w b) : a = b :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.deterministic ha hb
+
+theorem swap_observer (l : Limits) (q : Request) {a : α} {b : β} {w : World}
+    (ha : Lawful a w) (hb : Lawful b w) : evalWith l q a = evalWith l q b :=
+  (evalWith_iff l q ha _).mpr ((evalWith_iff l q hb _).mp rfl)
+
+/-- Success requires a complete archive and, for each extraction root, explicit vacancy.
+A consistent extension preserves both. There is no monotonicity assertion for errors. -/
+theorem success_mono {l : Limits} {q : Request} {u w : World} {v : Value}
+    (sub : u.has.Subset w.has) (ok : Spec l q u (.ok v)) : Spec l q w (.ok v) :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.success_mono sub ok
+
+theorem subobserver_sound {l : Limits} {q : Request} {o : α} {w : World} {v : Value}
+    (sub : (facts o).Subset w.has) (ok : evalWith l q o = .ok v) : Spec l q w (.ok v) :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.success_mono sub
+    ((Proofs.Formats.Sqlite.Sqlar.Logical.rules_iff ..).mp ok)
 
 /-- Listing, removal and previews cannot depend on filesystem evidence. -/
-theorem archive_suffices (l : Limits) (q : Request) {a b : Observations}
-    (same : a.archive = b.archive) (skip : q.op ≠ .extract ∨ q.dryrun = true) :
-    eval l q a = eval l q b :=
+theorem archive_suffices (l : Limits) (q : Request) {a : α} {b : β}
+    (same : Observer.completeArchive? a = Observer.completeArchive? b)
+    (skip : q.op ≠ .extract ∨ q.dryrun = true) : evalWith l q a = evalWith l q b :=
   Proofs.Formats.Sqlite.Sqlar.Logical.archive_suffices l q same skip
 
-/-- Each proposed write requires explicit negative evidence at its root. -/
-theorem extract_vacant {l : Limits} {q : Request} {o : Observations} {names : List String}
-    {writes : Filesystem} (h : Spec l q o (.ok (.extracted names writes)))
-    {p : String} {n : Node} (hp : (p, n) ∈ writes) : top p ∈ o.vacant :=
+theorem extract_vacant {l : Limits} {q : Request} {w : World} {names : List String}
+    {writes : Filesystem} (h : Spec l q w (.ok (.extracted names writes)))
+    {p : String} {n : Node} (hp : (p, n) ∈ writes) : w.has (.vacant (top p)) :=
   Proofs.Formats.Sqlite.Sqlar.Logical.extract_vacant h hp
 
-/-- Given a valid lifetime view, the whole destination subtree is absent
-and its root unreserved at every step of the pure invocation. -/
-theorem extract_fresh {l : Limits} {q : Request} {o : Observations} {steps : Nat}
-    {v : Fin (steps + 1) → View} (valid : Stable o v)
-    {names : List String} {writes : Filesystem} (h : eval l q o = .ok (.extracted names writes))
+/-- Host interpretation requires lifetime validity in addition to semantic soundness. -/
+theorem extract_fresh {l : Limits} {q : Request} {o : α} {w : World} {steps : Nat}
+    {v : Fin (steps + 1) → View} (sub : (facts o).Subset w.has) (valid : Stable w.has v)
+    {names : List String} {writes : Filesystem} (h : evalWith l q o = .ok (.extracted names writes))
     {p : String} {n : Node} (hp : (p, n) ∈ writes) (t : Fin (steps + 1)) :
     (v t).fs (top p) = none ∧ (v t).reserved (top p) = false ∧
       ∀ s, top s = top p → (v t).fs s = none := by
-  obtain ⟨absent, free⟩ := valid.vacant t _ (extract_vacant ((eval_iff ..).mp h) hp)
+  obtain ⟨absent, free⟩ := valid.vacant t _ (extract_vacant (subobserver_sound sub h) hp)
   exact ⟨absent, free, fun s hs => valid.roots t s (hs ▸ absent)⟩
 
-theorem within_unlimited (q : Request) (o : Observations) : Within unlimited q o := by
-  simp [Within, PathFits, Fits, unlimited]
+theorem within_unlimited (q : Request) (xs : List Row) : WithinRows unlimited q xs := by
+  simp [WithinRows, PathFits, Fits, unlimited]
   intro r _
   cases h : r.data <;> simp [PayloadFits, PathFits, Fits, unlimited, h]
 
-theorem limit_iff (l : Limits) (q : Request) (o : Observations) :
-    Spec l q o (.error .limit) ↔ q.op.adds = false ∧ ¬Within l q o :=
-  Proofs.Formats.Sqlite.Sqlar.Logical.limit_iff l q o
+theorem limit_iff (l : Limits) (q : Request) (w : World) :
+    Spec l q w (.error .limit) ↔
+      q.op.adds = false ∧ ∃ xs, w.has (.complete xs) ∧ ¬WithinRows l q xs :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.limit_iff l q w.has
 
-theorem unlimited_no_limit (q : Request) (o : Observations) : eval unlimited q o ≠ .error .limit := by
-  rw [ne_eq, eval_iff, limit_iff]
-  exact fun h => h.2 (within_unlimited q o)
+theorem unlimited_no_limit (q : Request) (o : α) : evalWith unlimited q o ≠ .error .limit := by
+  rw [ne_eq, Proofs.Formats.Sqlite.Sqlar.Logical.rules_iff, Proofs.Formats.Sqlite.Sqlar.Logical.limit_iff]
+  exact fun ⟨_, xs, _, hn⟩ => hn (within_unlimited q xs)
 
 theorem relaxes_unlimited (l : Limits) : Relaxes l unlimited := by
   intro k n _
   rfl
 
-theorem within_mono {l k : Limits} (h : Relaxes l k) {q : Request} {o : Observations}
-    (p : Within l q o) : Within k q o :=
+theorem within_mono {l k : Limits} (h : Relaxes l k) {q : Request} {xs : List Row}
+    (p : WithinRows l q xs) : WithinRows k q xs :=
   Proofs.Formats.Sqlite.Sqlar.Logical.within_mono h p
 
-/-- Pointwise cap relaxation preserves every outcome except a resource rejection. -/
-theorem spec_relax {l k : Limits} {q : Request} {o : Observations} {out : Result}
-    (h : Relaxes l k) (s : Spec l q o out) (hn : out ≠ .error .limit) : Spec k q o out :=
-  Proofs.Formats.Sqlite.Sqlar.Logical.spec_relax h s hn
+/-- Pointwise cap relaxation at a fixed world preserves all non-limit outcomes. -/
+theorem spec_relax {l k : Limits} {q : Request} {w : World} {out : Result}
+    (h : Relaxes l k) (s : Spec l q w out) (hn : out ≠ .error .limit) : Spec k q w out :=
+  Proofs.Formats.Sqlite.Sqlar.Logical.rules_relax h s hn
 
-theorem eval_relax {l k : Limits} (h : Relaxes l k) (q : Request) (o : Observations)
-    (hn : eval l q o ≠ .error .limit) : eval k q o = eval l q o :=
-  (eval_iff ..).mpr (spec_relax h ((eval_iff ..).mp rfl) hn)
+theorem eval_relax {l k : Limits} (h : Relaxes l k) (q : Request) (o : α)
+    (hn : evalWith l q o ≠ .error .limit) : evalWith k q o = evalWith l q o :=
+  (Proofs.Formats.Sqlite.Sqlar.Logical.rules_iff ..).mpr (Proofs.Formats.Sqlite.Sqlar.Logical.rules_relax h
+    ((Proofs.Formats.Sqlite.Sqlar.Logical.rules_iff ..).mp rfl) hn)
 
 theorem supported_path (s : String) :
     relative s ↔ safePath s ∧ PathFits supported s :=

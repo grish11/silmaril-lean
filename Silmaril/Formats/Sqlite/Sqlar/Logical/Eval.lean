@@ -1,7 +1,7 @@
 module
 
 public import Batteries.Data.Except
-public import Silmaril.Formats.Sqlite.Sqlar.Logical.Defs
+public import Silmaril.Formats.Sqlite.Sqlar.Logical.Observer
 
 /-! Pure reference implementation. Inflation is post-checked for exact size.
 Only use trusted inputs or independently bound the decoder's resource use. -/
@@ -28,7 +28,9 @@ def readRows : List Row → Option (List Entry)
     let es ← readRows rs
     return ⟨r, c⟩ :: es
 
-def perform (q : Request) (o : Observations) (rows : List Row) (chosen : List Entry) : Result :=
+variable {α : Type} [Observer α]
+
+def perform (q : Request) (o : α) (rows : List Row) (chosen : List Entry) : Result :=
   let names := chosen.map fun e => e.row.name
   match q.op with
   | .list => .ok (.listed (chosen.map Entry.row))
@@ -39,25 +41,33 @@ def perform (q : Request) (o : Observations) (rows : List Row) (chosen : List En
     if !(chosen.all (safeLink chosen)) then .error .unsafeLink
     else if q.dryrun then .ok (.preview names)
     else if chosen.any (occupiedRoot o) then .error .occupied
-    else if !(chosen.all fun e => o.vacant.contains (top e.row.name)) then
+    else if !(chosen.all fun e => Observer.vacant o (top e.row.name)) then
       .error .insufficientObservations
     else .ok (.extracted names (chosen.map Entry.pathNode))
   | _ => .error .unsupported
 
-def eval (l : Limits) (q : Request) (o : Observations) : Result :=
+def evalWith (l : Limits) (q : Request) (o : α) : Result :=
   if q.op.adds then .error .unsupported
-  else if ¬Within l q o then .error .limit
-  else
-    let rows := o.archive.mergeSort byName
-    match readRows rows with
-    | none => .error .invalidMember
-    | some es =>
-      if ¬o.archive.Pairwise (fun r s => coexist r s = true) then .error .conflict
-      else if !(selectorsValid q o) then .error .badSelector
-      else perform q o rows (es.filter fun e => picks q e.row)
+  else match Observer.completeArchive? o with
+  | none => .error .insufficientObservations
+  | some xs =>
+    if ¬WithinRows l q xs then .error .limit
+    else
+      let rows := xs.mergeSort byName
+      match readRows rows with
+      | none => .error .invalidMember
+      | some es =>
+        if ¬xs.Pairwise (fun r s => coexist r s = true) then .error .conflict
+        else if !(selectorsValid q xs) then .error .badSelector
+        else perform q o rows (es.filter fun e => picks q e.row)
 
-/-- Check an entire proposed result, including the new state or exact error. -/
+def checkWith (l : Limits) (q : Request) (o : α) (out : Result) : Bool :=
+  decide (evalWith l q o = out)
+
+/-- Concrete entry points retain the original command, observation and result types. -/
+def eval (l : Limits) (q : Request) (o : Observations) : Result := evalWith l q o
+
 def check (l : Limits) (q : Request) (o : Observations) (out : Result) : Bool :=
-  decide (eval l q o = out)
+  checkWith l q o out
 
 end Silmaril.Formats.Sqlite.Sqlar.Logical

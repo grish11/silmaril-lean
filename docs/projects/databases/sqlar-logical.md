@@ -9,8 +9,9 @@ The [existing CLI](sqlar.md) and [native reader](sqlar-native.md) are unchanged.
 
 ## Inputs and coverage
 
-Both interfaces take the syntax `q : Request` and an immutable collection
-`o : Observations` as separate arguments. `o.archive` contains the five
+Both interfaces take the command syntax `q : Request` separately from the
+evidence. Execution takes an immutable provider. The relation takes a
+consistent world. A complete archive assertion contains the five
 [SQLAR columns](https://sqlite.org/sqlar.html) per member, including the exact
 stored BLOB, TEXT or NULL. The caller supplies typed values after storage-class
 and UTF-8 checks. A missing table or unreadable database is outside this input
@@ -38,40 +39,72 @@ extract. Verbosity only affects rendering. Argument validation, help, archive
 and root paths, no-compress, native routing, stdout and exit codes are outside
 the relation. Source traversal and compression choices for additions are deferred.
 
+## Observers and semantic worlds
+
+The [stateless typeclass](../../../Silmaril/Formats/Sqlite/Sqlar/Logical/Observer.lean)
+can be implemented for any provider type `α`. Its four methods project to
+assertions through `facts o`. No method returns a new provider or performs IO.
+
+| Method on `o : α` | Fact asserted |
+|---|---|
+| `completeArchive? : Option (List Row)` | `some xs` asserts `complete xs`, including every row and stored payload. `some []` asserts an empty archive. Missing or partial reads return `none`. |
+| `present : List (String × Node)` | Each pair asserts the node at a path, including its bytes or link target and observed metadata. The list need not enumerate the filesystem. |
+| `reserved : String → Bool` | `true` asserts the root is forbidden, for example an archive sidecar. |
+| `vacant : String → Bool` | `true` asserts the top-level name was observed absent **and** unreserved. |
+
+A false flag, a missing pair or `none` makes no assertion. **Unknown is
+distinct from an observed negative lookup.** A provider with only an archive
+prefix cannot advertise that prefix as complete. This slice has no queries
+for individual archive rows or directory completeness. The `Observations`
+instance always supplies its mandatory `archive` as complete and projects
+its three evidence lists by membership. `observations_facts` identifies
+this projection for every fact.
+
+The [semantic type](../../../Silmaril/Formats/Sqlite/Sqlar/Logical/Facts.lean)
+`World` pairs `has : Fact → Prop` with consistency laws. Its facts may be
+infinite or undecidable. Complete archive assertions must agree on the
+exact row sequence, and two nodes at the same path must agree. A vacant
+root excludes reservation and positive observations at or under that root.
+These laws concern agreement of facts. A consistent world can describe a
+malformed SQLAR archive. `Spec` imports neither the class nor the evaluator.
+
+`Facts.Subset a b` means every fact asserted by `a` is asserted by `b`.
+`Facts.Equiv a b` is pointwise iff, equivalent to inclusion in both
+directions. `Lawful o w` means `(facts o).Equiv w.has`, including agreement
+on which assertions are missing. This is a predicate on a provider and a
+particular world. There is no global assumption that all providers are lawful.
+
+The subsets of a **fixed** consistent world form a powerset lattice ordered
+by inclusion. Intersection and union give meet and join. The empty set and
+the world's facts give bottom and top. Every subset and relative union stays
+consistent. Arbitrary worlds can conflict. One may assert vacancy of
+`more`, another presence of `more/note`. They have no consistent upper
+bound. `Facts.compatible_iff` characterizes existence of such a bound.
+`World.join` requires a proof that the union is consistent.
+
 ## Evidence for one invocation
 
-List, remove and all previews need only the **complete** logical archive,
-including unselected rows. A partial archive is outside the input domain.
-Extraction also needs explicit vacancy for every selected top-level destination
-name. An empty selection needs no destination facts. No supported command
-needs a source scan or complete directory listing.
+List, remove and previews need only the complete logical archive, including
+unselected rows. Extraction additionally needs vacancy of each selected
+top-level name. An empty selection needs no destination facts. No supported
+command needs a source scan or complete directory listing.
 
-Filesystem observations are partial, relative to the chosen root. Missing
-evidence means **unknown**.
-
-| Collection | Meaning of one fact |
-|---|---|
-| `present` | Path `p` has node `n`, including its content and observed metadata. |
-| `reserved` | The top-level name is forbidden, for example an archive sidecar. |
-| `vacant` | The top-level name was observed absent **and** unreserved. |
-
-For example, extracting `more/note` requires `"more"` in `vacant`. An empty
+For example, extracting `more/note` requires `vacant "more"`. An empty
 `present` list or a negative lookup of just `more/note` is insufficient.
-Presence of `more/other` blocks extraction. Positive evidence of occupation
-takes precedence even if the caller also claims vacancy.
+Presence of `more/other` blocks extraction. The executable gives occupation
+precedence even on inconsistent input. Such an input has no lawful world.
 
-`Stable o v` is the validity assumption for interpreting the facts against a
-family of logical input views `v : Fin (steps + 1) → View`. At every step,
-the archive equals `o.archive`, every positive path lookup yields the same
-node (including bytes, link target, permissions and mtime), and every vacancy
-and reservation fact holds. The tree must satisfy root closure at each step.
-If a top-level path is absent, every path below it is absent. Unobserved
-paths may vary subject to these conditions.
+`Stable w.has v` separately relates the world to input views
+`v : Fin (steps + 1) → View`. At every step any asserted complete archive
+equals the archive in the view. Each positive lookup yields the same node,
+and all asserted vacancy and reservation facts hold. An absent top-level
+path excludes every path below it. Unobserved paths may vary subject to
+these conditions. `stable_consistent` derives consistency from such a
+lifetime witness.
 
-This is a specification boundary. The pure evaluator and checker cannot
-establish that the host provides a snapshot or prevents concurrent changes.
-They consume only the supplied facts. Applying a proposal to a host is a
-separate operation outside the modeled invocation.
+This is a specification boundary. Neither consistency nor exact agreement
+establishes that a host provides a snapshot or prevents concurrent changes.
+Applying a proposal to a host is outside the pure invocation.
 
 ## Ordering and extraction
 
@@ -82,8 +115,8 @@ of every surviving row. Extraction returns just the proposed nodes in this
 order, without copying observed paths. The checker compares the entire result.
 
 In the output tree only, `lookupWrite` interprets omitted ancestors as
-directories with permissions 0700 and unspecified mtime. Explicit files and directories retain the low nine mode bits
-and mtime. Links retain target and mtime with unspecified permissions. Each
+directories with permissions 0700 and unspecified mtime. Explicit files and directories
+retain the low nine mode bits and mtime. Links retain target and mtime with unspecified permissions. Each
 selected link must resolve from its parent directly to a selected file via a
 safe relative target. Each selected top-level component must be absent, even
 as an implicit directory or dangling link, and unreserved.
@@ -102,14 +135,15 @@ all six caps. SQL integer widths, path syntax and link policy still apply.
 The first applicable error wins, in the following order.
 
 1. `unsupported` for additions.
-2. `limit` if any budget is exceeded. The total charges the sum of positive
+2. `insufficientObservations` if the complete archive is unavailable.
+3. `limit` if any budget is exceeded. The total charges the sum of positive
    declared sizes over the entire archive before decoding.
-3. `invalidMember` for invalid metadata, unsafe names or undecodable payloads,
+4. `invalidMember` for invalid metadata, unsafe names or undecodable payloads,
    even on rows outside the selection.
-4. `conflict` for incompatible archive paths, then `badSelector` for invalid
+5. `conflict` for incompatible archive paths, then `badSelector` for invalid
    or required-but-missing selectors.
-5. `unsafeLink` for extraction, including preview.
-6. For extraction outside preview, `occupied` if any selected root is known
+6. `unsafeLink` for extraction, including preview.
+7. For extraction outside preview, `occupied` if any selected root is known
    reserved or present, then `insufficientObservations` if any lacks explicit
    vacancy evidence.
 
@@ -144,34 +178,73 @@ lake env leanchecker --fresh Silmaril.Formats.Sqlite.Sqlar.Logical.Thms
 ```
 
 The [theorem header](../../../Silmaril/Formats/Sqlite/Sqlar/Logical/Thms.lean)
-exposes the following contract in `Silmaril.Formats.Sqlite.Sqlar.Logical`.
+uses these interfaces in `Silmaril.Formats.Sqlite.Sqlar.Logical`.
 
 ```lean
-eval l q o = out ↔ Spec l q o out
-check l q o out = true ↔ Spec l q o out
+evalWith  {α : Type} [Observer α] : Limits → Request → α → Result
+checkWith {α : Type} [Observer α] : Limits → Request → α → Result → Bool
+Spec : Limits → Request → World → Result → Prop
 ```
 
-`Reads` requires a row-by-row witness. `Action` specifies the possible
-effects and policy errors. `eval_iff` and `check_iff` hold for every input
-and profile. `deterministic` gives uniqueness. `limit_iff` characterizes
-resource rejection. `spec_relax` and `eval_relax` preserve the entire outcome
-when every previously permitted quantity is still permitted and the original
-outcome was different from `.error .limit`. A limit rejection may disappear.
-`supported_member_iff` proves agreement with existing row validity for members
-of inputs within the supported caps. This is a row-level compatibility result.
+`Spec` uses `Rules` over propositions, a row-by-row `Reads` witness and
+`Action` rules for outputs and policy errors. `spec_total` and
+`deterministic` give exactly one outcome even without an executable observer.
 
-`archive_suffices` proves that filesystem evidence cannot affect list, remove
-or previews. `extract_vacant` proves that each proposed write has explicit
-vacancy evidence. Given `Stable o v`, `extract_fresh` proves that the whole
-subtree under each such root is absent and the root unreserved at every step.
-The unconditional correspondence theorems concern agreement on supplied facts.
-The freshness theorem uses the additional lifetime assumption.
+| Premise | Guarantee |
+|---|---|
+| `Lawful o w` | `evalWith_iff` gives `evalWith l q o = out ↔ Spec l q w out`. `checkWith_iff` gives `checkWith l q o out = true ↔ Spec l q w out`. Two providers lawful for the same world are interchangeable, including errors. |
+| `(facts o).Subset w.has` and `evalWith l q o = .ok v` | `subobserver_sound` gives `Spec l q w (.ok v)`. `success_mono` gives the analogous extension rule between worlds. |
+| Subset, extraction success and `Stable w.has v` | `extract_fresh` gives absence throughout each proposed destination subtree and non-reservation of its root at every step. |
 
-For implementation search, freeze the types, primitives, `Spec` and checker.
-Give a candidate of type `Limits → Request → Observations → Result` the same
-command and facts. Check its whole output with `check l q o`, which recomputes
-the reference result.
-Keep timeouts, crashes and host errors separate from candidate answers. The
-[fixtures](../../../Silmaril/Formats/Sqlite/Sqlar/Logical/Checks.lean) exercise
-ordinary and rejected inputs. The proof obligation for a replacement is
-`∀ l q o, Spec l q o (candidate l q o)`. Agreement on fixtures alone is insufficient.
+Success already requires the exact complete archive (`success_complete`).
+For extraction it also requires every relevant vacancy (`extract_vacant`).
+Inclusion retains these assertions and consistency prevents contradictory
+occupation. No subset theorem preserves missing facts, failed reads,
+diagnostics or `insufficientObservations`. Adding one vacancy can turn an
+insufficient extraction into a successful one. `archive_suffices` proves
+filesystem independence for list, remove and previews.
+
+Budget relaxation is a different comparison. With observations fixed,
+`spec_relax` and `eval_relax` preserve every outcome except a limit rejection
+when every previously permitted quantity is still permitted. `limit_iff`
+characterizes that rejection. `supported_member_iff` gives row-level agreement
+with existing SQLAR validity within the supported caps.
+
+The concrete entry points remain `eval : Limits → Request → Observations → Result`
+and `check : Limits → Request → Observations → Result → Bool`. Given
+`hc : (facts o).Consistent`, `eval_iff` and `check_iff` identify their
+semantics as `Spec l q (o.world hc)`. The input and output types and
+concrete calls are unchanged from commit
+`34529bfce5adcdd3af59d4910b98e993fc20aef3`. Existing runners can keep
+that pin and their fixtures.
+
+For a generic replacement, freeze the interfaces, primitives, specification
+and checker. For every `l q o w` with `Lawful o w`, require
+`Spec l q w (candidate l q o)`. Test concrete proposals with
+`checkWith l q o`, which recomputes the reference result. Keep timeouts,
+crashes and host errors separate. The
+[fixtures](../../../Silmaril/Formats/Sqlite/Sqlar/Logical/Checks.lean)
+exercise two providers, including a partial archive, explicit vacancy,
+missing evidence and conflicting worlds. Fixture agreement alone is insufficient.
+
+## Possible extensions
+
+These interfaces and laws are design sketches only.
+
+- Typed `ReadRange path offset count` and metadata queries could return
+  unknown, explicit absence or a value. Overlapping reads must agree
+  byte for byte. A known file size determines the readable length
+  `min count (size - offset)` with natural subtraction. Reads reaching
+  EOF must agree with that size. An empty zero-length request alone does
+  not establish EOF. Short or partial reads without EOF evidence remain
+  incomplete. Metadata and all ranges must describe the same file.
+- A state transformer could return an answer, updated cache and a trace of
+  typed queries and answers. Each transition would preserve a relation to
+  the same world. Trace concatenation would follow program composition.
+  Erasing cache and trace should recover the pure outcome under exact
+  agreement, or validate successful proposals given sufficient facts.
+- An effectful VFS could interpret queries in a monad or interaction tree
+  (ITree). A simulation would relate each answered effect to a valid
+  observation at that step, and prove that successful executions project
+  to the pure relation. Host failures, mutation, races and applying writes
+  would require separate assumptions and transition rules.

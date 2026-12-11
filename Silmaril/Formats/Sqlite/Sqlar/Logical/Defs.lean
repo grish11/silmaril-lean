@@ -29,21 +29,6 @@ structure Observations where
 
 def top (name : String) : String := (name.splitOn "/").headD ""
 
-/-- A logical input view at one instant, used only to state the validity assumption. -/
-structure View where
-  archive : List Row
-  fs : Vfs
-  reserved : String → Bool
-
-/-- Each supplied fact holds throughout a nonempty invocation. The root closure
-condition lets a single negative lookup cover the whole subtree. -/
-structure Stable {steps : Nat} (o : Observations) (v : Fin (steps + 1) → View) : Prop where
-  archive : ∀ t, (v t).archive = o.archive
-  present : ∀ t p n, (p, n) ∈ o.present → (v t).fs p = some n
-  vacant : ∀ t r, r ∈ o.vacant → (v t).fs r = none ∧ (v t).reserved r = false
-  reserved : ∀ t r, r ∈ o.reserved → (v t).reserved r = true
-  roots : ∀ t p, (v t).fs (top p) = none → (v t).fs p = none
-
 /-- These proposals never modify the input view. Rows retain all five SQL values. -/
 inductive Value where
   | listed (rows : List Row)
@@ -95,10 +80,10 @@ def coexist (r s : Row) : Bool :=
   (r.data == .null || !s.name.startsWith (r.name ++ "/")) &&
   (s.data == .null || !r.name.startsWith (s.name ++ "/"))
 
-def selectorsValid (q : Request) (o : Observations) : Bool :=
+def selectorsValid (q : Request) (xs : List Row) : Bool :=
   (q.op != .remove || !q.names.isEmpty) &&
   q.names.all fun p =>
-    safePath p && (!q.shell || o.archive.any fun r => direct q p r.name)
+    safePath p && (!q.shell || xs.any fun r => direct q p r.name)
 
 /-- Includes the shell's byte-counted prefix rule on text. -/
 def picks (q : Request) (r : Row) : Bool :=
@@ -111,11 +96,6 @@ def safeLink (chosen : List Entry) (e : Entry) : Bool :=
   | .link t => safePath t && chosen.any fun f =>
       f.row.mode / 4096 == 8 && f.row.name == targetName e.row.name t
   | _ => true
-
-/-- Positive evidence anywhere under a root blocks extraction there. -/
-def occupiedRoot (o : Observations) (e : Entry) : Bool :=
-  let r := top e.row.name
-  o.reserved.contains r || o.present.any (fun p => top p.1 == r)
 
 inductive Resource where
   | members | decodedBytes | packedBytes | pathBytes | depth | componentBytes
@@ -165,11 +145,14 @@ instance (l : Limits) (q : Request) (r : Row) : Decidable (PayloadFits l q r) :=
   split <;> infer_instance
 
 /-- Charge every declared positive size before inflation, including unselected members. -/
-def Within (l : Limits) (q : Request) (o : Observations) : Prop :=
-  Fits l .members o.archive.length ∧
-  Fits l .decodedBytes (o.archive.map fun r => r.sz.toNat).sum ∧
+def WithinRows (l : Limits) (q : Request) (xs : List Row) : Prop :=
+  Fits l .members xs.length ∧
+  Fits l .decodedBytes (xs.map fun r => r.sz.toNat).sum ∧
   (∀ p ∈ q.names, PathFits l p) ∧
-  ∀ r ∈ o.archive, PathFits l r.name ∧ PayloadFits l q r
+  ∀ r ∈ xs, PathFits l r.name ∧ PayloadFits l q r
   deriving Decidable
+
+abbrev Within (l : Limits) (q : Request) (o : Observations) : Prop :=
+  WithinRows l q o.archive
 
 end Silmaril.Formats.Sqlite.Sqlar.Logical

@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Formats.Sqlite.Sqlar.Logical.Defs
+public import Silmaril.Formats.Sqlite.Sqlar.Logical.Facts
 
 /-! Relational semantics. This module has no dependency on the reference evaluator. -/
 
@@ -22,50 +22,55 @@ inductive Reads : List Row → List Entry → Prop where
       Reads (r :: rs) (⟨r, c⟩ :: es)
 
 /-- Effects and errors after archive and selector admission. -/
-inductive Action (q : Request) (o : Observations) (rows : List Row) (chosen : List Entry) :
+inductive Action (q : Request) (a : Facts) (rows : List Row) (chosen : List Entry) :
     Result → Prop where
-  | list : q.op = .list → Action q o rows chosen (.ok (.listed (chosen.map Entry.row)))
+  | list : q.op = .list → Action q a rows chosen (.ok (.listed (chosen.map Entry.row)))
   | remove : q.op = .remove → q.dryrun = false →
-      Action q o rows chosen (.ok (.removed (chosen.map Entry.row)
+      Action q a rows chosen (.ok (.removed (chosen.map Entry.row)
         (rows.filter fun r => !picks q r)))
   | previewRemove : q.op = .remove → q.dryrun = true →
-      Action q o rows chosen (.ok (.preview (chosen.map fun e => e.row.name)))
+      Action q a rows chosen (.ok (.preview (chosen.map fun e => e.row.name)))
   | unsafeLink : q.op = .extract → (∃ e ∈ chosen, safeLink chosen e = false) →
-      Action q o rows chosen (.error .unsafeLink)
+      Action q a rows chosen (.error .unsafeLink)
   | previewExtract : q.op = .extract → (∀ e ∈ chosen, safeLink chosen e) →
       q.dryrun = true →
-      Action q o rows chosen (.ok (.preview (chosen.map fun e => e.row.name)))
+      Action q a rows chosen (.ok (.preview (chosen.map fun e => e.row.name)))
   | occupied : q.op = .extract → (∀ e ∈ chosen, safeLink chosen e) →
-      q.dryrun = false → (∃ e ∈ chosen, occupiedRoot o e) →
-      Action q o rows chosen (.error .occupied)
+      q.dryrun = false → (∃ e ∈ chosen, a.Occupied (top e.row.name)) →
+      Action q a rows chosen (.error .occupied)
   | insufficient : q.op = .extract → (∀ e ∈ chosen, safeLink chosen e) →
-      q.dryrun = false → (∀ e ∈ chosen, occupiedRoot o e = false) →
-      (∃ e ∈ chosen, top e.row.name ∉ o.vacant) →
-      Action q o rows chosen (.error .insufficientObservations)
+      q.dryrun = false → (∀ e ∈ chosen, ¬a.Occupied (top e.row.name)) →
+      (∃ e ∈ chosen, ¬a (.vacant (top e.row.name))) →
+      Action q a rows chosen (.error .insufficientObservations)
   | extract : q.op = .extract → (∀ e ∈ chosen, safeLink chosen e) →
-      q.dryrun = false → (∀ e ∈ chosen, occupiedRoot o e = false) →
-      (∀ e ∈ chosen, top e.row.name ∈ o.vacant) →
-      Action q o rows chosen (.ok (.extracted (chosen.map fun e => e.row.name)
+      q.dryrun = false → (∀ e ∈ chosen, ¬a.Occupied (top e.row.name)) →
+      (∀ e ∈ chosen, a (.vacant (top e.row.name))) →
+      Action q a rows chosen (.ok (.extracted (chosen.map fun e => e.row.name)
         (chosen.map Entry.pathNode)))
 
-/-- Rules over immutable observations with deterministic error precedence.
-Interpreting the result against a lifetime of input views requires `Stable o v`. -/
-inductive Spec (l : Limits) (q : Request) (o : Observations) : Result → Prop where
-  | unsupported : q.op.adds → Spec l q o (.error .unsupported)
-  | limit : q.op.adds = false → ¬Within l q o → Spec l q o (.error .limit)
-  | invalidMember : q.op.adds = false → Within l q o →
-      (¬∃ es, Reads (o.archive.mergeSort byName) es) → Spec l q o (.error .invalidMember)
-  | conflict {es} : q.op.adds = false → Within l q o →
-      Reads (o.archive.mergeSort byName) es →
-      ¬o.archive.Pairwise (fun r s => coexist r s = true) → Spec l q o (.error .conflict)
-  | badSelector {es} : q.op.adds = false → Within l q o →
-      Reads (o.archive.mergeSort byName) es →
-      o.archive.Pairwise (fun r s => coexist r s = true) →
-      selectorsValid q o = false → Spec l q o (.error .badSelector)
-  | accepted {es out} : q.op.adds = false → Within l q o →
-      Reads (o.archive.mergeSort byName) es →
-      o.archive.Pairwise (fun r s => coexist r s = true) → selectorsValid q o →
-      Action q o (o.archive.mergeSort byName) (es.filter fun e => picks q e.row) out →
-      Spec l q o out
+/-- The archive witness must be complete even for selective operations. -/
+inductive Rules (l : Limits) (q : Request) (a : Facts) : Result → Prop where
+  | unsupported : q.op.adds → Rules l q a (.error .unsupported)
+  | missing : q.op.adds = false → (¬∃ xs, a (.complete xs)) →
+      Rules l q a (.error .insufficientObservations)
+  | limit {xs} : q.op.adds = false → a (.complete xs) → ¬WithinRows l q xs →
+      Rules l q a (.error .limit)
+  | invalidMember {xs} : q.op.adds = false → a (.complete xs) → WithinRows l q xs →
+      (¬∃ es, Reads (xs.mergeSort byName) es) → Rules l q a (.error .invalidMember)
+  | conflict {xs es} : q.op.adds = false → a (.complete xs) → WithinRows l q xs →
+      Reads (xs.mergeSort byName) es →
+      ¬xs.Pairwise (fun r s => coexist r s = true) → Rules l q a (.error .conflict)
+  | badSelector {xs es} : q.op.adds = false → a (.complete xs) → WithinRows l q xs →
+      Reads (xs.mergeSort byName) es → xs.Pairwise (fun r s => coexist r s = true) →
+      selectorsValid q xs = false → Rules l q a (.error .badSelector)
+  | accepted {xs es out} : q.op.adds = false → a (.complete xs) → WithinRows l q xs →
+      Reads (xs.mergeSort byName) es → xs.Pairwise (fun r s => coexist r s = true) →
+      selectorsValid q xs →
+      Action q a (xs.mergeSort byName) (es.filter fun e => picks q e.row) out →
+      Rules l q a out
+
+/-- Relates syntax and an arbitrary consistent semantic world to an outcome. -/
+def Spec (l : Limits) (q : Request) (w : World) (out : Result) : Prop :=
+  Rules l q w.has out
 
 end Silmaril.Formats.Sqlite.Sqlar.Logical

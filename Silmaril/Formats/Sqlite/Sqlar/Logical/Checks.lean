@@ -13,20 +13,67 @@ private def single (r : Row) : Observations :=
   { archive := [r], vacant := [top r.name] }
 
 -- An empty destination can witness these partial observations for any invocation length.
-example (steps : Nat) (r : Row) :
-    Stable (single r) (fun _ : Fin (steps + 1) => ⟨[r], fun _ => none, fun _ => false⟩) := by
-  constructor <;> simp [single]
+private theorem single_stable (steps : Nat) (r : Row) :
+    Stable (facts (single r))
+      (fun _ : Fin (steps + 1) => ⟨[r], fun _ => none, fun _ => false⟩) := by
+  constructor <;> simp [observations_facts, single]
 
--- Derive the expected tree directly from the rules, for both raw and compressed files.
+private def singleWorld (r : Row) : World :=
+  (single r).world (stable_consistent (single_stable 0 r))
+
+-- Derive a proposal from the semantic rules, for both raw and compressed files.
 example (l : Limits) (r : Row) (bytes : ByteArray) (bounds : Within l extractAll (single r))
     (admit : shape r) (content : Payload r.sz r.data (.file bytes)) :
-    Spec l extractAll (single r) (.ok (.extracted [r.name]
+    Spec l extractAll (singleWorld r) (.ok (.extracted [r.name]
       [(r.name, ⟨.file bytes, some (r.mode % 512), some r.mtime⟩)])) := by
-  apply Spec.accepted (es := [⟨r, .file bytes⟩]) rfl bounds
-  · simpa [single] using Reads.cons admit content .nil
-  · simp [single]
+  apply Rules.accepted (a := (singleWorld r).has) (xs := [r]) (es := [⟨r, .file bytes⟩]) rfl rfl bounds
+  · simpa using Reads.cons admit content .nil
+  · simp
   · rfl
-  · apply Action.extract rfl _ rfl _ _ <;> simp [single, extractAll, picks, safeLink, occupiedRoot]
+  · apply Action.extract rfl _ rfl _ _ <;>
+      simp [singleWorld, Observations.world, single, extractAll, picks, safeLink,
+        Facts.Occupied, observations_facts]
+
+-- A second provider knows at most one vacant root and may have read only an archive prefix.
+private structure Probe where
+  rows : List Row
+  complete : Bool
+  vacant : Option String
+
+private instance : Observer Probe where
+  completeArchive? p := if p.complete then some p.rows else none
+  present _ := []
+  vacant p r := p.vacant == some r
+  reserved _ _ := false
+
+private theorem probe_lawful (r : Row) :
+    Lawful (Probe.mk [r] true (some (top r.name))) (singleWorld r) := by
+  intro f
+  cases f <;> simp [singleWorld, Observations.world, single, facts, Observer.completeArchive?,
+    Observer.present, Observer.vacant, Observer.reserved]
+  exact eq_comm
+
+example (l : Limits) (q : Request) (r : Row) :
+    evalWith l q (Probe.mk [r] true (some (top r.name))) = eval l q (single r) :=
+  swap_observer l q (probe_lawful r) (fun _ => Iff.rfl)
+
+-- The larger world can know arbitrary additional nodes and reservations.
+example (l : Limits) (q : Request) (r : Row) (w : World) (v : Value)
+    (complete : w.has (.complete [r])) (clear : w.has (.vacant (top r.name)))
+    (ok : evalWith l q (Probe.mk [r] true (some (top r.name))) = .ok v) :
+    Spec l q w (.ok v) := by
+  apply subobserver_sound _ ok
+  intro f h
+  have hf := (probe_lawful r f).mp h
+  cases f <;> simp [singleWorld, Observations.world, single, observations_facts] at hf
+  · subst_vars; exact complete
+  · subst_vars; exact clear
+
+-- A vacant root and a positive observation under it have no consistent union.
+example (a b : World) (p : String) (n : Node)
+    (free : a.has (.vacant (top p))) (found : b.has (.present p n)) :
+    ¬(a.has.union b.has).Consistent :=
+  fun h => h.vacant _ (.inl free) (.inr ⟨p, n, .inr found, rfl⟩)
 
 meta section
 
@@ -52,6 +99,16 @@ private def obs : Observations :=
 
 private def fresh : Observations :=
   { obs with present := base, vacant := ["more", "post", "empty"] }
+
+-- A partial archive, a complete empty archive and a complete nonempty archive differ.
+#guard checkWith supported (request .list) (Probe.mk [empty] false none)
+  (.error .insufficientObservations)
+#guard checkWith supported (request .list) (Probe.mk [] true none) (.ok (.listed []))
+#guard checkWith supported (request .list) (Probe.mk [empty] true none) (.ok (.listed [empty]))
+#guard checkWith supported (request .extract) (Probe.mk [empty] true none)
+  (.error .insufficientObservations)
+#guard checkWith supported (request .extract) (Probe.mk [empty] true (some "empty"))
+  (.ok (.extracted ["empty"] [("empty", ⟨.file .empty, some 0o600, some 0⟩)]))
 
 private def names := ["empty", "more/note", "post", "post/current", "post/greeting"]
 
@@ -127,6 +184,15 @@ private def longRow := { empty with name := longName }
 #guard check supported (request .extract) { archive := [{ link with data := .text longName }] }
   (.error .limit)
 
+#print axioms evalWith_iff
+#print axioms checkWith_iff
+#print axioms subobserver_sound
+#print axioms success_mono
+#print axioms spec_total
+#print axioms deterministic
+#print axioms swap_observer
+#print axioms observations_facts
+#print axioms Facts.compatible_iff
 #print axioms archive_suffices
 #print axioms extract_fresh
 #print axioms eval_iff
