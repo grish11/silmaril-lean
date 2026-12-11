@@ -56,13 +56,10 @@ def check_schema(db, adds):
     return True
 
 
-def send(value):
-    sys.stdout.buffer.write(json.dumps(value).encode() + b"\n")
-
-
 def snapshot(rows, source, compress):
     """JSON header followed by exact-length binary frames. Retain the same bytes for replay."""
     cache = {}
+    chunks = []
     left = MAX_BYTES
     for name, mode, mtime, size, data in rows:
         require(isinstance(name, str) and all(type(x) is int for x in (mode, mtime, size)),
@@ -91,12 +88,17 @@ def snapshot(rows, source, compress):
         else:
             require(data is None, "invalid data storage class")
             tag = "null"
-        send(dict(name=name, mode=mode, mtime=mtime, size=size, tag=tag, target=target,
-                  raw=len(raw), packed=len(packed)))
-        sys.stdout.buffer.write(raw)
-        sys.stdout.buffer.write(packed)
+        header = dict(name=name, mode=mode, mtime=mtime, size=size, tag=tag, target=target,
+                      raw=len(raw), packed=len(packed))
+        line = json.dumps(header, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+        require(len(line) <= 32768, "oversized header")
+        chunks.extend((line + b"\n", raw, packed))
         cache[name] = (mode, mtime, size, raw if tag == "blob" else data, packed)
-    send(None)
+    size = sum(map(len, chunks))
+    require(size <= 64 * 1024 * 1024, "oversized snapshot")
+    sys.stdout.buffer.write(len(cache).to_bytes(4, "big") + size.to_bytes(4, "big"))
+    for chunk in chunks:
+        sys.stdout.buffer.write(chunk)
     return cache
 
 

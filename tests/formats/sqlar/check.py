@@ -15,6 +15,7 @@ LEAN = Path(".lake/build/bin/sqlar-lean").resolve()
 SQLITE = Path(sys.argv[1]).resolve()
 SQLAR = Path(sys.argv[2]).resolve() if len(sys.argv) == 3 else None
 ADAPTER = Path("tools/sqlar-lean/adapter.py").resolve()
+PEER = Path(__file__).with_name("peer.py").resolve()
 COUNT = 0
 MTIME = 1700000000
 BINARY = b"\xff\0\x80\r\n"
@@ -239,23 +240,7 @@ def replay_matrix():
     # survivor. Even a successful exit by the peer cannot authorize stdout.
     Path("peer").mkdir()
     peer = Path("peer/python3")
-    peer.write_text("#!" + sys.executable + "\n" + r"""
-import json, sys
-def row(name, byte):
-    print(json.dumps(dict(name=name, mode=33152, mtime=0, size=1, tag="blob",
-                          target=None, raw=1, packed=1)), flush=True)
-    sys.stdout.buffer.write(byte * 2)
-    sys.stdout.buffer.flush()
-assert json.loads(input())["edit"]
-row("a", b"x")
-row("b", b"y")
-print("null\nnull", flush=True)
-assert json.loads(input()) == dict(erase=["a"], put=[], write=[])
-row("b", b"z")
-print("null", flush=True)
-with open("received", "w") as f:
-    f.write(input())
-""")
+    peer.write_text("#!" + sys.executable + "\n" + PEER.read_text())
     peer.chmod(0o700)
     cli("-d", db, "a", status=1, env=dict(os.environ, PATH=str(peer.resolve().parent)))
     assert Path("received").read_text() == "abort"
@@ -345,34 +330,71 @@ def put_matrix():
 def put_peer():
     # All readback rows admit individually, even the alternative valid zlib encoding.
     peer = Path("peer/python3")
-    peer.write_text("#!" + sys.executable + "\n" + r"""
-import json, os, sys, zlib
-def snapshot(names, fault=None):
-    for name in names:
-        raw = name.encode() * 200
-        packed = zlib.compress(raw, 1 if fault == "encoding" and name == "a" else 6)
-        t = int(fault == "metadata" and name == "z")
-        print(json.dumps(dict(name=name, mode=33152, mtime=t, size=len(raw), tag="blob",
-                              target=None, raw=len(raw), packed=len(packed))), flush=True)
-        sys.stdout.buffer.write(raw + packed)
-    print("null", flush=True)
-req = json.loads(input())
-assert req["edit"] and req["adds"] and req["sources"] == ["a"]
-snapshot("z")
-snapshot("a")
-assert json.loads(input()) == dict(erase=[], put=[["a", True]], write=[])
-fault = os.environ["FAULT"]
-snapshot({"order": "za", "duplicate": "aaz", "missing": "a"}.get(fault, "az"), fault)
-with open("received", "w") as f:
-    f.write(input())
-""")
     for fault in ("encoding", "metadata", "order", "duplicate", "missing", "none"):
         Path("received").unlink(missing_ok=True)
         success = fault == "none"
         out = cli("ar", "-uvf", "put.db", "a", status=0 if success else 1,
                   env=dict(os.environ, PATH=str(peer.resolve().parent), FAULT=fault))
         assert out == ("a\n" if success else "")
-        assert Path("received").read_text() == ("commit" if success else "abort")
+        if fault == "duplicate":
+            assert not Path("received").exists()  # Rejected during snapshot decoding.
+        else:
+            assert Path("received").read_text() == ("commit" if success else "abort")
+
+
+def source_peer():
+    global COUNT
+    env = dict(os.environ, PATH=str(Path("peer").resolve()))
+    args = ["ar", "-inf", "put.db", "z", "a"]
+    assert cli(*args, env=dict(env, FAULT="good")) == "PUT z\nPUT a\n"
+    for reason, faults in [
+            ("truncated payload", ["short-envelope", "short-body"]),
+            ("invalid snapshot envelope", ["too-many", "too-large"]),
+            ("invalid source snapshot", [
+                "too-few", "absent-frame", "suffix", "partial-raw", "partial-packed",
+                "no-lf", "header-limit", "bad-json", "bad-utf8", "missing-field", "unknown-field",
+                "repeated-field", "negative", "huge", "wrong-size", "bad-mode", "bad-tag",
+                "target", "hidden-data", "wrong-codec", "duplicate", "duplicate-child", "unrequested", "reversed",
+                "missing-root"]),
+            ("unexpected trailing interpreter output", ["extra-output"])]:
+        for fault in faults:
+            p = subprocess.run([LEAN, *args], capture_output=True, timeout=30, env=dict(env, FAULT=fault))
+            assert p.returncode == 1 and not p.stdout and reason.encode() in p.stderr, (fault, p)
+            COUNT += 1
+
+
+def framed_sources():
+    global COUNT
+    db, ref = "framed.db", "framed-ref.db"
+    for path in (db, ref):
+        shutil.copyfile("mixed.db", path)
+    initial, extras = rows(db), other(db)
+    folder = Path("frames")
+    folder.mkdir()
+    folder.chmod(0o750)
+    (folder / 'q"Ω').write_bytes(BINARY * 500)
+    (folder / "link").symlink_to('q"Ω')
+    for path in [*folder.iterdir(), folder]:
+        os.utime(path, (MTIME, MTIME), follow_symlinks=False)
+
+    # Failure after a valid directory operand still leaves both tables alone.
+    cli("ar", "-if", db, "frames", "missing", status=1)
+    p = subprocess.run([SQLITE, ref, ".ar -i frames missing"], capture_output=True, timeout=30)
+    assert p.returncode == 1 and b"cannot stat file" in p.stdout and not p.stderr
+    COUNT += 1
+    if SQLAR:
+        cli(db, "frames", "missing", status=1)
+        run(SQLAR, ref, "frames", "missing", status=1)
+    assert rows(db) == rows(ref) == initial and other(db) == other(ref) == extras
+    out = cli("ar", "-ivf", db, "frames", "folder/empty")
+    assert out == 'frames\nframes/link\nframes/q"Ω\nfolder/empty\n'
+    # The shell's directory enumeration order is host-dependent.
+    assert sorted(out.splitlines()) == sorted(run(SQLITE, ref, ".ar -iv frames folder/empty").splitlines())
+    assert rows(db) == rows(ref) and other(db) == other(ref) == extras
+    if SQLAR:
+        cli("-n", db, "frames")
+        run(SQLAR, "-n", ref, "frames")
+        assert rows(db) == rows(ref) and other(db) == other(ref) == extras
 
 
 def operation_matrix():
@@ -576,6 +598,8 @@ with tempfile.TemporaryDirectory() as tmp:
     replay_matrix()
     put_matrix()
     put_peer()
+    source_peer()
+    framed_sources()
     operation_matrix()
     refusals()
     malformed()

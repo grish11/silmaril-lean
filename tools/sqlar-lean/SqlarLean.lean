@@ -1,23 +1,12 @@
 module
 
 import Lean.Data.Json
-import Silmaril.Apps.Sqlar.Replay
+import Silmaril.Apps.Sqlar.Frames
 import Silmaril.Formats.Sqlite.Sqlar.Native.Image
 
 open Silmaril.Formats.Sqlite.Sqlar
 open Silmaril.Apps.Sqlar
-open Lean (Json toJson fromJson?)
-
-private structure Header where
-  name : String
-  mode : Nat
-  mtime : Int
-  size : Int
-  tag : String
-  target : Option String
-  raw : Nat
-  packed : Nat
-  deriving Lean.FromJson
+open Lean (Json toJson)
 
 private def readBytes (pipe : IO.FS.Handle) (size : Nat) : IO ByteArray := do
   let mut buf := ByteArray.empty
@@ -27,25 +16,18 @@ private def readBytes (pipe : IO.FS.Handle) (size : Nat) : IO ByteArray := do
     buf := buf ++ chunk
   return buf
 
-private def snapshot (pipe : IO.FS.Handle) (disk compress : Bool) : IO Archive := do
-  let mut rows := []
-  repeat
-    let line ← pipe.getLine
-    if line.isEmpty then throw (IO.userError "incomplete snapshot")
-    let j ← IO.ofExcept (Json.parse line)
-    if j == Json.null then break
-    let h : Header ← IO.ofExcept (fromJson? j)
-    let raw ← readBytes pipe h.raw
-    let packed ← readBytes pipe h.packed
-    let (data, content) : Data × Content ← match h.tag, h.target with
-      | "blob", none => pure (.blob packed, .file raw)
-      | "text", some t => pure (.text t, .link t)
-      | "null", none => pure (.null, .directory)
-      | _, _ => throw (IO.userError "invalid snapshot tag")
-    let m ← IO.ofExcept <| if disk then fromDisk h.name h.mode h.mtime content packed compress
-      else admit ⟨h.name, h.mode, h.mtime, h.size, data⟩ content
-    rows := m :: rows
-  return rows.reverse
+private def snapshot (pipe : IO.FS.Handle) (sources : Option Input := none) : IO Archive := do
+  let head ← readBytes pipe 8
+  let some (_, size) := Frames.envelope? head
+    | throw (IO.userError "invalid snapshot envelope")
+  let body ← readBytes pipe size
+  if let some input := sources then
+    let some disk := Frames.sources? input head body
+      | throw (IO.userError "invalid source snapshot")
+    return disk
+  let some rows := Frames.decode? head body
+    | throw (IO.userError "invalid archive snapshot")
+  IO.ofExcept (rows.mapM Frames.Frame.archived)
 
 private def send (pipe : IO.FS.Handle) (j : Json) : IO Unit := do
   pipe.putStrLn j.compress
@@ -64,18 +46,20 @@ private def execute (q : Request) (input : Input) : IO UInt32 := do
     stdin := .piped, stdout := .piped }
   let p ← try
     send child.stdin (toJson input)
-    let a ← snapshot child.stdout false false
-    let disk ← snapshot child.stdout true input.compress
+    let a ← snapshot child.stdout
+    let disk ← snapshot child.stdout (some input)
     let p ← IO.ofExcept (plan q a disk)
     send child.stdin (effects p)
     if input.confirm then
-      let seen ← snapshot child.stdout false false
+      let seen ← snapshot child.stdout
       let reply := answer a p seen
       child.stdin.putStrLn reply
       child.stdin.flush
       if reply != "commit" then
         discard child.wait
         throw (IO.userError "edit readback mismatch")
+    unless (← child.stdout.read 1).isEmpty do
+      throw (IO.userError "unexpected trailing interpreter output")
     pure p
   catch err =>
     if (← child.tryWait).isNone then
