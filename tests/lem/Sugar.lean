@@ -4,6 +4,7 @@ import Silmaril.Logic.Lem.Sugar.MaybeBlock.Defs
 import Silmaril.Logic.Lem.Sugar.Adapter.Standard
 meta import Silmaril.Logic.Lem.Sugar.MaybeBlock.Defs
 meta import Silmaril.Logic.Lem.Sugar.Adapter.Standard
+meta import Silmaril.Logic.Lem.Sugar.Standard.Logical.Backend
 
 /-! The pinned collection examples use a single ground numeral interpretation.
 This fixture admits a numeral only at an independently determined nat type. -/
@@ -22,26 +23,19 @@ private def probes {r inputs} (d : DevelopmentWith r carriers inputs) : Check (L
       (e.term.value M Fin.elim0)
     return [0,1,2,3].map p
 
--- The second unrestricted binder in test58 has no use that fixes its type.
-private def profile : Sugar.Adapter.Profile where
-  hints _ _ src x :=
-    match src.val with
-    | .quant false [.name _, .name unused] _ => if x == unused then some .bool else none
-    | _ => none
-
 private def check (target : Surface.Target) (source : String) : Bool :=
-  let c := Sugar.Adapter.standard target (Sugar.Sets.realizes_bind TypeModel.unit) profile
+  let c := Sugar.Adapter.standard target (Sugar.Sets.realizes_bind TypeModel.unit)
   let hooks := ((Sugar.MaybeBlock.numbers target).combine c rfl).hooks
   let results := (linkSourcesWith _ _ hooks [("sample.lem", source)]).bind fun d =>
     (probes d.development).map fun sets => (d.development.claims.map Claim.run, sets)
   let one := [false,true,false,false]
   let both := [false,true,true,false]
-  results.toOption == some ([true,true,true,false,true,false,false,true,true,true,true,true], [both,one,one,both])
+  results.toOption == some ([true,true,true,false,true,false,false,true,true,true,true], [both,one,one,both])
 
 -- The standard linker installs the instances and interprets the scalar
 -- declarations at their exact keys.
 private def imports : Sources := [
-  ("pervasives_extra.lem", "type maybe 'a = Nothing | Just of 'a"),
+  ("pervasives_extra.lem", "include import Num type maybe 'a = Nothing | Just of 'a"),
   ("num.lem", "
     class inline (Numeral 'a) val fromNumeral : numeral -> 'a end
     val natFromNumeral : numeral -> nat
@@ -65,11 +59,17 @@ private def blocks (target : Surface.Target) (source : String) (keys : List Stri
 
 -- Choose the existing carrier point for this run only. The completion
 -- is an unnamed primitive. M.return and M.bind come from the source.
-private def completed (target : Surface.Target) (source : String) (keys : List String) :=
-  (parseSources (("blocks.lem", source) :: imports)).bind fun fs =>
+private def completed (target : Surface.Target) (source client : String) (keys : List String) :
+    Check (List (List Nat)) :=
+  (parseSources (("do_notation.lem",source) :: ("blocks.lem",client) :: imports)).bind fun fs =>
     (Standard.prepare target fs).bind fun p =>
       let hooks := (Sugar.Standard.cases p Silmaril.Logic.HOL.Pointed.point).hooks
-      (linkFilesWith _ _ hooks fs).bind (readLists keys)
+      (linkFilesWith _ _ hooks fs).bind fun d => do
+        let maybe := Ty.named (n := 1) ⟨["Pervasives_extra"],"maybe",1,0⟩ Fin.elim0 (fun _ => .param 0)
+        for k in ["test2","test3"] do
+          let some v := d.world.lookup ["Do_notation",k] | reject default s!"missing {k}"
+          unless v.1 = ⟨1,maybe⟩ do reject default s!"lost polymorphism in {k}"
+        readLists keys d
 
 private def rejection (target : Surface.Target) (source : String) : Option String :=
   match Standard.linkSources target (("blocks.lem", source) :: imports) with
@@ -176,6 +176,26 @@ private def checkCollections (t : Surface.Target) (source : String) : Check Bool
       unless truth == ![35,36,37,39,41,79].contains n do return false
     let nested : List (List Nat) → Bool ← get 71 (.arr (.list (.list .nat)) .bool)
     return nested [] && nested [[1,2],[],[4]] && !nested [[1],[5]]
+
+-- The second restriction sees every row, including rows different
+-- from the first one. A zip would make the two negative probes true.
+private def checkPatterns (t : Surface.Target) (source : String) : Check Bool :=
+  let client := "open import Patterns
+    let compare (z : bool * bool) (x : bool) (y : bool) =
+      match z with (a,b) -> if a then x else if b then y else false end
+    let first (z : bool * bool) (x : bool) =
+      match z with (a,b) -> if a then x else true end
+    assert natEmpty : test47
+    assert variantEmpty : test48
+    assert recordEmpty : test49
+    assert warnEmpty : test0
+    assert same : test54 compare [(true,false)]
+    assert cross : test54 compare [(true,false);(false,true)]
+    assert same1 : test55 first [(true,false)]
+    assert cross1 : test55 first [(true,false);(false,true)]"
+  (Standard.linkSources t (("patterns.lem",source) :: imports)).bind fun d =>
+    (Standard.linkAfter d [("consumer.lem",client)]).map fun a =>
+      a.development.claims.map Claim.run == [true,true,true,true,true,false,true,false]
 
 private def needsFull (t : Surface.Target) (source : String) : Bool :=
   match Standard.linkSources t (("exps.lem", source) :: collectionImports) with

@@ -20,6 +20,7 @@ structure Environment where
   types : Types := .initial
   relations : List Key := []
   typeNames : List String := []
+  witnessed : List Key := []
 
 def reserved : List String := ["bool", "nat", "unit", "input", "output", "list", "option", "unique", "pure"]
 
@@ -30,7 +31,9 @@ def Header (ps : List String) (r : Surface.Relation) (t : Telescope ps.length) :
     E.types.forms ps r.scheme.body.val (Binders.predTy t.types)
 
 def context (ps : List String) (σ : Signature ps.length rs.length) : Context w ps σ :=
-  ⟨s.visible, if generates rs then E.relations else [], memberNames rs⟩
+  { visible := s.visible, blocked := if generates rs then E.relations else [], names := memberNames rs
+    guardBlocked := if (witnessNames rs).isEmpty then [] else E.witnessed
+    noModes := rs.all (fun r => r.functions.isEmpty) }
 
 variable {n : Nat} {σ : Signature n rs.length}
 
@@ -47,8 +50,7 @@ def Fresh (B : Block w.frag σ) : Prop :=
   values.Nodup ∧ "&&" ∉ values ∧ (∀ x ∈ values, (w.lookup (s.key x)).isNone) ∧
     (∀ i, FitsSpec s (B.names i) ⟨n, predicateTypes σ i⟩) ∧
     (∀ x ∈ extras rs B, s.available x) ∧ (witnessNames rs).Nodup ∧
-    (∀ x ∈ witnessNames rs, x ∉ reserved ++ E.typeNames) ∧
-    (generates rs = true → n = 0)
+    (∀ x ∈ witnessNames rs, x ∉ reserved ++ E.typeNames)
 
 instance (B : Block w.frag σ) : Decidable (Fresh E w s rs B) := by
   unfold Fresh
@@ -85,7 +87,8 @@ def block : Block w.frag b.sig := ⟨memberNames rs, List.ofFn b.clauses, b.wf�
 def key (i : Fin rs.length) := s.key (b.block.names i)
 
 def nextEnv : Environment :=
-  {E with relations := List.ofFn b.key ++ E.relations, typeNames := witnessNames rs ++ E.typeNames}
+  {E with relations := List.ofFn b.key ++ E.relations, typeNames := witnessNames rs ++ E.typeNames,
+          witnessed := (rs.filterMap fun r => r.witness.map fun _ => s.key r.name.val) ++ E.witnessed}
 
 /-- Generated values have a separate typed interface. Bind their names
 too, so a missing Core lowering cannot expose a shadowed import. -/
