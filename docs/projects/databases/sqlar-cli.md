@@ -44,6 +44,7 @@ and [archive laws](../../../Silmaril/Formats/Sqlite/Sqlar/Thms.lean).
 | Mixed visits after mkdir | `MemberLoop.planned` keeps selected directories in the ordered visit list. `interrupted` and `stopped` give the first failure and bypass links and finalization. `handoff` yields `LinkLoop.prior`. |
 | Complete mixed replay | `Extraction.replay` gives the selection, write packet and exact modeled filesystem, status and stdout for the first reached stop or success. |
 | Extraction completion record | `Receipt.check_iff` and `extent_bound` characterize the bytes and maximum read. `gate_iff` characterizes authorization. `replay` derives the clean-reply premise of `Extraction.replay` under truthful per-key reporting. |
+| Both transmitted snapshots | `Handoff.prepare_iff` and `planned` connect the received bytes to one archive, plan, full receipt dictionary and schedule. `reference_iff` characterizes agreement with another admitted tree by exact ordered five-column equality. |
 
 Argument acceptance is relative to the repository grammar and normalization.
 Full equivalence to SQLite argument spellings and glob behavior is open.
@@ -733,6 +734,51 @@ The results exclude earlier mkdir or file failures, hostile resolution
 races, publication and crash durability. They do not prove that Python
 or the OS implements the modeled steps.
 
+## From both snapshots to one extraction plan
+
+The [driver](../../../tools/sqlar-lean/SqlarLean.lean#L19-L29)
+decodes the archive envelope and body and admits the frames in order.
+It then [checks the source snapshot, plans and sends the effects](../../../tools/sqlar-lean/SqlarLean.lean#L47-L66).
+The [pure composition](../../../Silmaril/Apps/Sqlar/Handoff.lean)
+`Handoff.prepare?` models these same calls on the two received
+envelope/body pairs. It forgets error messages. The live driver still
+calls the constituent functions, with IO and early refusals between them.
+
+For extraction, [`prepare_iff`](../../../Silmaril/Apps/Sqlar/Thms.lean#L1101-L1135)
+derives the empty source result and the exact decode, admission and
+plan equalities used by `Receipt.replay`. For a live plan, `planned`
+accounts for both complete snapshots. The ordered archive retains
+decoded content and stored values. Its cache equals the logical frame
+cache at every key. The receipt dictionary contains every archive
+name in wire order, even when only a subset is selected. The write
+list, JSON effect value, output lines and completion schedule all
+follow from this same archive. Normalization does not sort the
+frames or renumber selected rows.
+
+`reference_iff` allows an independent admitted tree to stand in for
+that archive exactly when the two [typed projections](../../../Silmaril/Formats/Sqlite/Sqlar/Native/Defs.lean)
+agree in order on name, mode, mtime, size and stored data. This
+includes the exact compressed BLOB. The proof uses the native column
+inverse within the tree bound and uniqueness of content for a valid
+row. A permutation alone need not preserve dictionary indices.
+
+The [helper](../../../tools/sqlar-lean/adapter.py#L218-L240) supplies the
+ordered SQL rows, transmits the frames and retains its own cache.
+For a file Lean checks either equality of stored and raw bytes or
+decompression to the raw bytes. It cannot detect a self-consistent
+substitution of both. SQL ordering and completeness, fidelity of the
+pipe to that transaction and equality of the helper's retained data
+to the received frames remain host premises. A matching completion
+record reports phase keys and cannot detect different payloads.
+
+The [offline harness](../../../tests/formats/sqlar/Handoff.lean)
+replays [disposable captures](../../../tests/formats/sqlar/check.py#L820-L898)
+against `Native.read?` on stable fixtures admitted by both readers.
+Native image, catalog and compressed-input restrictions remain
+[specific to that reader](sqlar-native.md#admission-and-trust).
+Extraction performs no live image comparison and has no additional
+admission or transport requirements.
+
 ## Extraction from an accepted packet
 
 [`Extraction.replay`](../../../Silmaril/Apps/Sqlar/Thms.lean#L1023)
@@ -962,6 +1008,17 @@ references and order, and inject a nonzero exit after a valid record.
 They compare the logical schema and rows across each invocation.
 SQLite's integrity check can read unrelated pages. These checks make
 no whole-file byte equality claim.
+
+The handoff tests reuse that pair and compare the captured snapshots,
+effect line, stdout and receipt. Full selection uses nine visits.
+Child-only extraction of `folder/zip` uses three visits and its
+original row index 4. Changing only the raw copy of `folder/binary`
+causes refusal before any effect packet or creation. Changing both
+copies in transit passes admission and the same receipt. The helper
+still installs its original bytes. Offline comparison detects exactly
+one differing row and different planned contents. These are injected
+transport faults. The logical schema and rows are checked after every
+run, including the unrelated rows of the mixed fixture.
 
 The remaining gap between the composed result and live execution is
 the fidelity of the host observations and operations. SQL, Python,

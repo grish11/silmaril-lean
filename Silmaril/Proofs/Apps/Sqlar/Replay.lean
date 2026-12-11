@@ -39,7 +39,7 @@ private theorem member_inj {m n : Member} (e : m.row = n.row) : m = n := by
       cases content_unique h k
       rfl
 
-private theorem archive_inj {a b : Archive} (e : a.map Member.row = b.map Member.row) : a = b := by
+theorem archive_inj {a b : Archive} (e : a.map Member.row = b.map Member.row) : a = b := by
   induction a generalizing b with
   | nil => simpa using e
   | cons m ms ih =>

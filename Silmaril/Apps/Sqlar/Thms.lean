@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Apps.Sqlar.Receipt
+public import Silmaril.Apps.Sqlar.Handoff
 public import Silmaril.Formats.Sqlite.Sqlar.Native.Image
 import Silmaril.Formats.Sqlite.Sqlar.Native.Thms
 import Silmaril.Formats.Sqlite.Sqlar.Thms
@@ -20,6 +20,7 @@ import Silmaril.Proofs.Apps.Sqlar.MkdirLoop
 import Silmaril.Proofs.Apps.Sqlar.MemberLoop
 import Silmaril.Proofs.Apps.Sqlar.Extraction
 import Silmaril.Proofs.Apps.Sqlar.Receipt
+import Silmaril.Proofs.Apps.Sqlar.Handoff
 
 public section
 namespace Silmaril.Apps.Sqlar
@@ -1094,4 +1095,43 @@ theorem replay {argv : List String} {c : Call} {head body : ByteArray} {frames :
   Proofs.Apps.Sqlar.Receipt.replay args dec adm hp op live paths fs reserved s wire child err
 
 end Receipt
+
+/-! ## Archive and source snapshots used for extraction and completion -/
+
+namespace Handoff
+
+/-- The accepted pair discharges the decode, admission and plan premises
+of Receipt.replay. Extraction requires an empty source snapshot. -/
+theorem prepare_iff {c : Call} (op : c.q.op = .extract) (ah ab sh sb : ByteArray)
+    (fs : List Frames.Frame) (a : Archive) (p : Plan) :
+    prepare? c ah ab sh sb = some ⟨fs, a, p⟩ ↔
+      Frames.decode? ah ab = some fs ∧ fs.mapM Frames.Frame.archived = .ok a ∧
+      Frames.sources? c.input sh sb = some [] ∧ plan c.q a [] = .ok p :=
+  Proofs.Apps.Sqlar.Handoff.prepare_iff op ah ab sh sb fs a p
+
+/-- Normalization preserves wire order including unselected rows. The
+full dictionary and cache agree, hence both paths use the same keys. -/
+theorem planned {c : Call} {ah ab sh sb : ByteArray} {fs : List Frames.Frame} {a : Archive}
+    {p : Plan} (op : c.q.op = .extract) (live : ¬c.q.dryrun)
+    (ok : prepare? c ah ab sh sb = some ⟨fs, a, p⟩) :
+    let chosen := a.filter (selected c.q)
+    let keys := chosen.map Member.name
+    Frames.Snapshot ah ab fs ∧ Frames.Snapshot sh sb [] ∧ Tree a ∧
+    fs.map Frames.Frame.archived = a.map Except.ok ∧
+    Receipt.names fs = (a.map Member.name).toArray ∧ Frames.cache fs = cache a ∧
+    p.write = chosen ∧ p.edit = {} ∧ effects p = packet [] [] keys ∧
+    p.lines = (if c.q.verbose then keys else []) ∧
+    Receipt.schedule (Frames.cache fs) (p.write.map Member.name) = Receipt.schedule (cache a) keys :=
+  Proofs.Apps.Sqlar.Handoff.planned op live ok
+
+/-- An independently admitted archive can replace the received one
+exactly when all five columns agree in order, including stored bytes. -/
+theorem reference_iff {c : Call} {ah ab sh sb : ByteArray} {fs : List Frames.Frame}
+    {a : Archive} {p : Plan} (op : c.q.op = .extract)
+    (ok : prepare? c ah ab sh sb = some ⟨fs, a, p⟩) {reference : Archive} (tree : Tree reference) :
+    prepare? c ah ab sh sb = some ⟨fs, reference, p⟩ ↔
+      Native.projection a = Native.projection reference :=
+  Proofs.Apps.Sqlar.Handoff.reference_iff op ok tree
+
+end Handoff
 end Silmaril.Apps.Sqlar

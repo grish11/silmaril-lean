@@ -817,6 +817,85 @@ sys.addaudithook(observe)
 """)
 
 
+def frame_handoff():
+    """Compare the real snapshot, packet and receipt offline on shared fixtures."""
+    captures = {}
+    for db in ("pure.db", "mixed.db"):
+        def logical():
+            return (sql(db, "SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY name"),
+                    sql(db, "SELECT rowid,*,typeof(name),typeof(mode),typeof(mtime),typeof(sz),"
+                            "typeof(data) FROM sqlar ORDER BY name"),
+                    other(db) if db == "mixed.db" else None)
+
+        initial = logical()
+        for kind in ("full", "subset", "raw", "both"):
+            out = Path(db + "-" + kind)
+            root = out / "dest"
+            root.mkdir(parents=True, mode=0o700)
+            root.chmod(0o700)
+            # Change only the pipe copies of the unique raw-file payload.
+            # Python retains the original cache. Buffer up to each real flush
+            # so a rejecting reader cannot interrupt the snapshot capture.
+            env = adapter_hook(f"""import sys
+from pathlib import Path
+out = Path({str(out)!r})
+write, flush = sys.stdout.buffer.write, sys.stdout.buffer.flush
+read = sys.stdin.buffer.readline
+pending = bytearray()
+copies = {dict(raw=1, both=2).get(kind, 0)}
+def send(data):
+    global copies
+    if copies and data == {BINARY!r}:
+        data = b'X' + data[1:]
+        copies -= 1
+    pending.extend(data)
+    return len(data)
+def deliver():
+    if pending:
+        with (out / 'wire').open('ab') as f:
+            f.write(pending)
+        write(pending)
+        pending.clear()
+    flush()
+def receive():
+    data = read()
+    if b'"write"' in data:
+        (out / 'packet').write_bytes(data)
+    return data
+sys.stdout.buffer.write, sys.stdout.buffer.flush = send, deliver
+sys.stdin.buffer.readline = receive
+""")
+            selector = "folder/zip" if kind == "subset" else "folder"
+            normal = cli("ar", "-xvf", db, "-C", root, selector, status=int(kind == "raw"), env=env)
+            (out / "normal").write_bytes(normal.encode())
+            wire = (out / "wire").read_bytes()
+            packet = out / "packet"
+            if kind == "raw":
+                assert not packet.exists() and not os.listdir(root)
+                full = captures["full"][0]
+                # Two envelopes, the archive body and zero source bytes.
+                snapshots = full[:16 + int.from_bytes(full[4:8], "big")]
+                assert wire == snapshots.replace(BINARY, b"X" + BINARY[1:], 1)
+            elif kind == "subset":
+                assert normal == "folder/zip\n" and (root / "folder/zip").read_bytes() == BIG
+                assert (root / "folder").lstat().st_mode == 0o40700
+            else:
+                assert (root / "folder/binary").read_bytes() == BINARY
+                if kind == "both":
+                    full, original, verbose = captures["full"]
+                    assert wire == full.replace(BINARY, b"X" + BINARY[1:], 2)
+                    assert packet.read_bytes() == original and normal == verbose
+            assert logical() == initial
+            result = (wire, packet.read_bytes() if packet.exists() else None, normal)
+            assert captures.setdefault(kind, result) == result
+
+    lake = os.environ.get("LAKE", "lake")
+    repo = PEER.parents[3]
+    subprocess.run([lake, "build", "--wfail", "+Silmaril.Apps.Sqlar.Handoff"], cwd=repo, check=True)
+    subprocess.run([lake, "env", "lean", "-DwarningAsError=true", "--run",
+                    PEER.with_name("Handoff.lean"), Path.cwd()], cwd=repo, check=True)
+
+
 def completion_record():
     """The same SQLAR projection with and without unrelated tables.
     All faults are injected into the embedded helper on its ordinary pipes.
@@ -1404,6 +1483,7 @@ with tempfile.TemporaryDirectory() as tmp:
     os.chdir(tmp)
     os.umask(0o022)
     fixture()
+    frame_handoff()
     Path("receipt").mkdir()
     with contextlib.chdir("receipt"):
         completion_record()
