@@ -51,3 +51,17 @@ interior only on page one. Tree reachability, multi-page cycles, overflow
 reconstruction, key order and ownership remain separate obligations.
 A failed refinement is no database verdict. Existing consumers and their
 admission policies are unchanged. No pager, WAL, crash or host claim follows.
+
+## Image and coverage bridge
+
+The optional `Coverage.lean` proves `available_iff` against the canonical
+`File.Header.ValidGeometry`. On a parsed image, `parsed_available_iff`
+reduces availability to logical page access and the absence of a reservation.
+`image_source` and `image_pageRead` identify the full and usable views and
+the corresponding full-page byte observation.
+
+For tree evidence with the same address, tag, header and ordered cell
+extents, `covered_iff` reduces WholeImage's coverage check to one
+condition. An empty page must be the root. The theorem does not establish
+that the partial tree assembler produced matching evidence. The fixture
+checks exercise these premises on assembled table and index pages.

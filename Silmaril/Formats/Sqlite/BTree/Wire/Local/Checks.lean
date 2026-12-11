@@ -1,9 +1,9 @@
 module
 
 import Silmaril.Data.IncludeBytes
-import Silmaril.Formats.Sqlite.BTree.Wire.Local.Thms
+import Silmaril.Formats.Sqlite.BTree.Wire.Local.Coverage
 meta import Silmaril.Data.IncludeBytes
-public meta import Silmaril.Formats.Sqlite.BTree.Wire.Local.Thms
+public meta import Silmaril.Formats.Sqlite.BTree.Wire.Local.Coverage
 
 /-! SQLite fixtures already used by the interior, rowid and ownership suites. -/
 
@@ -71,5 +71,20 @@ def damaged (duplicate : Bool) : Option (Bool × Bool) := do
 
 #guard damaged false == some (true, false)
 #guard damaged true == some (true, false)
+
+-- Check the coverage bridge's evidence premises on ordinary assembled
+-- tables and indexes, including non-local payloads.
+def covered (db : Bytes) (root : Nat) : Option Bool := do
+  let i ← File.parse? db
+  let a ← (Tree.assembleImage i root).toOption
+  return a.tree.pagesEvidence.all fun e =>
+    match readImage? i e.number with
+    | none => false
+    | some p => e.kind == p.view.kind && e.header == p.view.header &&
+        e.cells.map (·.span) == p.view.cells.map (·.span) &&
+        Integrity.WholeImage.pageCovered i root e
+
+#guard covered ordinary 2 == some true
+#guard covered spilled 3 == some true
 
 end Silmaril.Formats.Sqlite.BTree.Wire.Local.Checks
