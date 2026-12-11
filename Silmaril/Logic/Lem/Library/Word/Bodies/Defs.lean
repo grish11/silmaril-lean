@@ -9,11 +9,17 @@ public import Silmaril.Logic.Lem.Recursion.Spine.Targets
 namespace Silmaril.Logic.Lem.Library.Word.Bodies
 open Core Elaboration Recursion.Spine Shallow
 
+/-- Include value aliases without a separate specification as well as parameterized definitions. -/
+def boundName? (b : Recursion.Source.Binding) : Option String :=
+  match b.head with
+  | .function x _ => some x.val
+  | .value p => (simple p).map (fun x => x.1.val)
+
 /-- Retain the parsed binding, including its parameter patterns. -/
 def binding? {ss} (f : Parsed ss) (name : String) : Option Recursion.Source.Binding :=
   f.val.findSome? fun file => file.decls.findSome? fun d => match d.val with
     | .value (.plain .all b) | .value (.inline .all b) | .value (.recursive .all [b]) =>
-      if Recursion.Source.name b == name then some b else none
+      if boundName? b == some name then some b else none
     | _ => none
 
 abbrev plain (a : Ty 0) : Signature := ⟨[], a⟩
@@ -38,21 +44,9 @@ def folded (signed : Bool) (h : (v.recur b a signed).toOption.isSome) : Body v.w
   cast (congrArg (fun x : Signature => Body v.world.frag x.scheme) spec)
     (z.2.body v.world.data v.world.lists)
 
-/-- The unannotated shorten_opt match begins with a polymorphic Nothing.
-Supply its expected result when the ordinary compiler checks the rows. -/
-def resizeHint {w : World} (hook : ExpressionHook w) : ExpressionHook w := fun ns ps go ls Γ e hint =>
-  let pair := match e.val with
-    | .cases (some ⟨_, .tuple [⟨_,.ident x⟩, ⟨_,.ident y⟩]⟩) _ =>
-      components x == ["new_len"] && components y == ["len"]
-    | _ => false
-  let hint := if hint.isNone && pair then
-    some (.named Representation.maybeHead Datatype.Adapter.anchor (fun _ => .nat)) else hint
-  hook ns ps go ls Γ e hint
-
 def check (signed := false) (ns := visible signed) : Check (Body v.world.frag ⟨0,a⟩) := do
   let some (_, rhs) := bindingRhs b | reject b.body.span "expected a function binding"
-  let hook := if Recursion.Source.name b == "resizeBitSeq" then resizeHint v.hook else v.hook
-  let u ← checkBodyWith 80 v.world hook ns (plain a) rhs
+  let u ← checkBodyWith 80 v.world v.hook ns (plain a) rhs
   return u.term
 
 def eval {a : Ty 0} (u : Body v.world.frag ⟨0,a⟩) : @Val 0 (Scalar.types base) empty a :=

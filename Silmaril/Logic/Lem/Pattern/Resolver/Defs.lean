@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Logic.Lem.Surface.Syntax.Defs
-public import Silmaril.Logic.Lem.Pattern.Primitives.Thms
+public import Silmaril.Logic.Lem.Pattern.Number.Defs
 public import Silmaril.Logic.Lem.Pattern.Vector.Defs
 
 /-! # Checking parsed patterns at a resolved Core type -/
@@ -27,8 +27,7 @@ structure Member (M : Model F) (t : Ty n) where
   type : Ty n
   field : Field M t type
 
-/-- An offset at another carrier needs an introduction term and a
-certified inverse. The binder keeps the type of the input. -/
+/-- An introduction term with a certified inverse, for carriers such as Num.natural. -/
 abbrev Shift (M : Model F) (a : Ty n) := Σ make : Closed F (.arr a a), View M (.ctor make)
 
 /-- The caller supplies the name table and specializes overloaded operations. -/
@@ -38,14 +37,22 @@ structure Resolver (M : Model F) (n : Nat) where
   head? : Surface.Path → Option (Head M n) := fun _ => none
   member? : Surface.Path → (t : Ty n) → Option (Member M t) := fun _ _ => none
   annotation? : Surface.Ty → Option (Ty n) := fun _ => none
+  /-- Check a partial annotation only when the caller has determined the input type. -/
+  partialAnnotation : Surface.Ty → Ty n → Bool := fun _ _ => false
   constant? : Surface.Literal → (t : Ty n) → Option (Constant M t) := fun _ _ => none
   offset? : Nat → (t : Ty n) → Option (Shift M t) := fun _ _ => none
   vector? : (t : Ty n) → Option (VectorInfo M t) := fun _ => none
   width? : Surface.Pattern → Option Nat := fun _ => none
+  /-- Consulted only if neither the builtin nat nor a supplied inverse applies. -/
+  number? : Nat → (t : Ty n) → Option (Number.Offset M t) := fun _ _ => none
 
 namespace Resolver
 
 variable (R : Resolver M n)
+
+/-- A partial annotation cannot override a fully formed type. -/
+@[expose] def annotationAt? (ty : Surface.Ty) (a : Ty n) : Option (Ty n) :=
+  R.annotation? ty <|> if R.partialAnnotation ty a then some a else none
 
 private abbrev Check (M : Model F) (n : Nat) := (t : Ty n) → Result (Pat M t)
 
@@ -150,14 +157,16 @@ private def check (l : Locals n) (src : Surface.Pattern) (t : Ty n) : Result (Pa
   | ⟨_, .paren p⟩ => check l p t
   | ⟨_, .typed p ty⟩ =>
     if !agreesOnTuples p ty then fail ty.span "pattern tuple arity mismatch"
-    else if R.annotation? ty = some t then check l p t else fail ty.span "pattern annotation mismatch"
+    else if R.annotationAt? ty t = some t then check l p t else fail ty.span "pattern annotation mismatch"
   | ⟨_, .alias p name⟩ => do return (← check l p t).alias name.val
   | ⟨s, .lit v⟩ => R.literal s v t
   | ⟨s, .add name k⟩ => match t with
     | .nat => .ok (.via (View.offset R.primitives k) (.bind name.val))
     | a => match R.offset? k a with
       | some ⟨_, v⟩ => .ok (.via v (.bind name.val))
-      | none => fail s "unresolved numeric offset"
+      | none => match R.number? k a with
+        | some o => .ok (if k = 0 then .bind name.val else o.pat R.primitives name.val)
+        | none => fail s "unresolved numeric offset"
   | ⟨_, .app id args⟩ => R.application l id (args.map fun p => check l p) t
   | ⟨s, .tuple ps⟩ => R.tuple s (ps.map fun p => check l p) t
   | ⟨_, .record fields⟩ => R.record t [] (fields.map fun f => (f.1, check l f.2))
@@ -184,6 +193,16 @@ def resolve (l : Locals n) (src : Surface.Pattern) (t : Ty n) :
   let p ← R.check l src t
   if h : p.Linear then return ⟨p, h⟩ else fail src.span "duplicate pattern binding"
 
+/-- Each written field contributes its canonical key and a typed
+projection, in source order. Children all see the original scope. -/
+inductive RecordFields (l : Locals n) (a : Ty n) :
+    List (Surface.Path × Surface.Pattern) → List (List String) → Pat M a → Prop where
+  | nil : RecordFields l a [] [] .wild
+  | cons {id src fs keys rest} {f : Member M a} {p : {v : Pat M f.type // v.Linear}} :
+      R.member? id a = some f → R.resolve l src f.type = .ok p →
+      RecordFields l a fs keys rest →
+      RecordFields l a ((id, src) :: fs) (f.key :: keys) (.both (.via f.field.view p.val) rest)
+
 abbrev Body (F : Fragment) (r : Ty n) :=
   (scope : Locals n) → Surface.Expr → Result (Term F scope.ctx r)
 
@@ -193,9 +212,15 @@ abbrev Body (F : Fragment) (r : Ty n) :=
   let ⟨p, hp⟩ ← R.resolve l row.1 a
   return ⟨p, hp, ← body (p.scope l) row.2⟩
 
+/-- A body checker may use the original pattern of this row. In particular
+it need not identify rows by source span or by binder spelling. -/
+@[expose] def armsWith (l : Locals n) (a r : Ty n) (body : Surface.Pattern → Body F r)
+    (rows : List (Surface.Pattern × Surface.Expr)) : Result (List (Clause M l a r)) :=
+  rows.mapM fun row => R.arm l a r (body row.1) row
+
 @[expose] def arms (l : Locals n) (a r : Ty n) (body : Body F r)
     (rows : List (Surface.Pattern × Surface.Expr)) : Result (List (Clause M l a r)) :=
-  rows.mapM (R.arm l a r body)
+  R.armsWith l a r (fun _ => body) rows
 
 end Resolver
 
