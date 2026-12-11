@@ -8,7 +8,8 @@ composes with [native listing](sqlar-native.md) and models
 [ordered extraction of flat regular files](#ordered-extraction-and-completion),
 [one explicit directory with direct regular children](#one-explicit-directory),
 [implicit parents in regular trees](#implicit-parents-in-regular-trees)
-and [ordered symbolic links with selected directories](#ordered-symbolic-links)
+and mixed trees with [ordered directory creation](#ordered-directory-creation)
+and [symbolic links](#ordered-symbolic-links)
 under a host contract.
 General extraction, database publication and the host interpreter remain
 outside the proof. There is no native writer.
@@ -38,6 +39,7 @@ and [archive laws](../../../Silmaril/Formats/Sqlite/Sqlar/Thms.lean).
 | One symbolic link | `OneLink.planned` derives the distinct regular target and link-last order. `replay` gives the exact link node and preserves the installed target through every modeled link stage. |
 | One link with selected directories | `MixedLink.handoff` establishes the input to reverse finalization. `link_failure`, `interrupted` and `success` distinguish the resulting filesystems. |
 | Any admitted number of links | `LinkLoop.planned` and `selected_links` derive the order from accepted arguments, decoded frames and the live plan. `interrupted` covers any first link stop. `handoff`, `directory_stop`, `success` and `completion` compose with directory metadata and CLI output. |
+| Directory creation in the same mixed plan | `MkdirLoop.layout` and `parents_before` identify the ordered footprint. `interrupted` and `stopped` give the first stop and bypass all later phases. `handoff` gives the existing pre-file state. |
 
 Argument acceptance is relative to the repository grammar and normalization.
 Full equivalence to SQLite argument spellings and glob behavior is open.
@@ -570,6 +572,54 @@ the directory loop is outside the three modeled link stages.
 The mixed theorem also excludes earlier mkdir or file failures,
 multiple links, hostile races, publication and durability.
 
+## Ordered directory creation
+
+The [mkdir model](../../../Silmaril/Apps/Sqlar/MkdirLoop.lean) uses
+the same layout as `LinkLoop.planned`. The
+[adapter](../../../tools/sqlar-lean/adapter.py#L138-L164) collects
+all proper parents of the selected keys and the selected directories
+themselves. It checks every top-level name before the first mkdir.
+`MkdirLoop.blocked` gives the initial state on blocked preflight.
+For the loop, assume successful preflight and a fresh footprint.
+
+`layout` identifies the ascending, duplicate-free list with the
+footprint excluding selected file and link keys. Shared parents
+appear once. An unselected directory used as a parent is implicit.
+`parents_before` puts every proper parent of the current key in the
+completed prefix, even when the current directory is itself implicit.
+
+Each iteration opens the parent, calls `os.mkdir` at 0700 and
+[closes the parent](../../../tools/sqlar-lean/adapter.py#L24-L38)
+before advancing. For any first stop in the actual list,
+`interrupted` gives the following state.
+
+| Keys | Visible state |
+|---|---|
+| Completed predecessors | Directories at 0700, mtime unspecified |
+| Current key on parent lookup or mkdir refusal before creation | Absent |
+| Current key on parent-close error after creation | Directory at 0700, mtime unspecified |
+| Remaining directories and all selected files and links | Absent |
+| Keys outside the mkdir list | Unchanged |
+
+`stopped` derives the layout from the accepted call, decoded archive
+and live plan. The error carries the partial VFS through any subsequent
+continuation without calling it. No file, link or finalization phase
+runs, even if a close error leaves the **last** directory present.
+Under faithful failure reporting the CLI exits 1 with empty normal
+stdout. The named stop and progress are host observations.
+
+On success, `handoff` returns the original `OneDir.mkdir` fold.
+Running the successful regular-file fold from this state gives
+`LinkLoop.prior`. The shared rule `FlatFiles.visits_prefix` concerns
+only visit order. File and directory effects remain separate.
+
+These results retain the private, stable host, cache and spelling
+premises. They assume exclusive directory creation or refusal without
+creation and effective mode 0700 under umask 077. Parent metadata
+changes outside the modeled fields, path resolution, races,
+publication and durability are outside the proof. This slice does
+not cover failures in the subsequent mixed member loop.
+
 ## Ordered symbolic links
 
 The [link loop](../../../Silmaril/Apps/Sqlar/LinkLoop.lean) starts after
@@ -712,6 +762,13 @@ It injects a refusal before middle-link creation, an exception
 refusal and a trailing byte after full installation. Each case checks
 the entire path set, confirmed metadata, bytes, process output and
 unrelated tables. These are Lean CLI cases in the pinned suite.
+
+The same mixed tree creates `d`, `d/i`, `d/i/u`, `d/z` in order.
+An occupied top is a real preflight refusal. The tests inject a
+refusal before mkdir at `d/i/u` and exceptions after successful
+parent closes at `d/i/u` and `d/z`. They check exactly two, three
+and four private directories respectively, no other nodes, exit 1,
+empty stdout, diagnostics and unchanged logical database contents.
 
 A remaining gap is a later regular file failure in a mixed plan,
 including a stop while visiting a directory row between files.
