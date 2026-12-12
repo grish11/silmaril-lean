@@ -26,6 +26,9 @@ cd "$root"
 step dump
 "$sil" dump --lake "$lake"
 
+step "class index"
+$lake env python3 tools/silmaril-project/tests/class-index/check.py "$sil"
+
 step check
 "$sil" check | tee "$tmp/check.txt"
 grep -v '^sql sha256: ' "$tmp/check.txt" > "$tmp/check.cmp"
