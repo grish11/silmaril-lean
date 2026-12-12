@@ -16,6 +16,26 @@ example (v : Value) : canon Value? v = some v := rfl
 example (i : Int64) : canon Value? i = some (.integer i) := rfl
 example : CanonImage (none : Value?) (none : Value?) := Silmaril.Canon.image _
 
+example : NullableAgrees Value := inferInstance
+example : NullableAgrees String := inferInstance
+example : NullableAgrees ByteArray := inferInstance
+example : NullableAgrees Real := inferInstance
+example : NullableAgrees Int64 := inferInstance
+
+section Partial
+
+-- The non-null interpretation is partial, even though the nullable one is total.
+local instance : Image Value? := ⟨fun s v => some v = s⟩
+local instance : NullableAgrees Value? := ⟨fun _ _ => Iff.rfl⟩
+
+example : ¬ HasImage Value (none : Value?) :=
+  (NullableAgrees.canon?_eq_none_iff _).1 rfl
+
+example (v : Value) : IsImage (some v) v :=
+  (NullableAgrees.canon?_eq_some_iff _ _).1 rfl
+
+end Partial
+
 -- A serialized integer cell has bytes and exactly one SQL kind.
 structure Cell where
   number : Int64
@@ -26,6 +46,30 @@ local instance : Blob.Bytes Cell := Blob.Bytes.ofFn Cell.encoded
 local instance : Image Cell := Silmaril.Image.ofFn fun (c : Cell) => Value.integer c.number
 local instance : Canon Cell := Silmaril.Canon.ofFn fun (c : Cell) => Value.integer c.number
 local instance : Kind.Image .integer Cell := ⟨fun _ _ h => h ▸ rfl⟩
+
+section Lift
+
+local instance : Image? Cell := nullableImage Cell
+local instance : Canon? Cell := nullableCanon Cell
+local instance : NullableAgrees Cell := nullableAgrees Cell
+
+example (c : Cell) : canon Value? c = some (.integer c.number) :=
+  NullableAgrees.canon?_eq_some c
+
+end Lift
+
+section Incompatible
+
+-- Both evaluators certify their own relation, but their tags disagree.
+private def asBlob (c : Cell) : Value? := some (.blob c.encoded)
+local instance : Image? Cell := Silmaril.Image.ofFn asBlob
+local instance : Canon? Cell := Silmaril.Canon.ofFn asBlob
+
+example : ¬ NullableAgrees Cell := fun h =>
+  letI := h
+  Value.noConfusion (Option.some.inj (NullableAgrees.canon?_eq_some (Cell.mk 0 ByteArray.empty)))
+
+end Incompatible
 
 example (c : Cell) : Blob.ValEq c c.encoded := (Blob.valEq_iff_bytes_eq _ _).2 rfl
 example (c : Cell) : ValEq Value c c.number := valEq_iff_canon_eq.2 rfl

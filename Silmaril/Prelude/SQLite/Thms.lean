@@ -23,6 +23,26 @@ end Real
 universe u
 variable {S : Type u} [SQLite.Image S] {s : S}
 
+namespace NullableAgrees
+
+variable [Image? S] [NullableAgrees S] [Canon? S]
+
+theorem canon?_eq_some_iff (s : S) (v : Value) :
+    canon Value? s = some v ↔ IsImage s v :=
+  (eq_comm.trans (Silmaril.Canon.spec s (some v)).symm).trans (some_iff s v)
+
+/-- A partial non-null interpretation may be empty precisely at SQL NULL. -/
+theorem canon?_eq_none_iff (s : S) : canon Value? s = none ↔ ¬ HasImage Value s := by
+  rw [Option.eq_none_iff_forall_ne_some]
+  exact ⟨fun h ⟨v, hv⟩ => h v ((canon?_eq_some_iff s v).2 hv),
+    fun h v e => h ⟨v, (canon?_eq_some_iff s v).1 e⟩⟩
+
+/-- Simultaneous canonical interpretations agree on the tag and payload. -/
+theorem canon?_eq_some [Canon S] (s : S) : canon Value? s = some (canon Value s) :=
+  (canon?_eq_some_iff s _).2 (Silmaril.Canon.image s).mem
+
+end NullableAgrees
+
 theorem nullable_canonImage {v : Value} (h : CanonImage s v) :
     @CanonImage S Value? (nullableImage S) s (some v) :=
   letI := nullableImage S

@@ -80,8 +80,24 @@ models the [SQLite storage classes](https://www.sqlite.org/datatype3.html#storag
 `SQLite.Value` has four tags with payloads `String`, `ByteArray`, `SQLite.Real`
 and `Int64`. In `Value? := Option Value`, `none` denotes SQL NULL and is
 itself a value. The four payloads and `Value` have canonical interpretations
-in both types. `Value?` has the nullable identity interpretation. For other
-carriers, `nullableImage` and `nullableCanon` explicitly lift non-null images.
+in both types. `Value?` has the nullable identity interpretation.
+
+Require `[SQLite.NullableAgrees S]` whenever code relies on the two
+interpretations of `S` describing the same SQL observation. Two independent
+evaluators certify only their own relations. The agreement law says
+`IsImage s (some v) ↔ IsImage s v` for every SQL value `v`.
+It permits NULL alongside other images in a nondeterministic relation.
+With `[SQLite.Canon? S]`, `NullableAgrees.canon?_eq_none_iff` says the
+result is NULL exactly when the non-null relation has no member at that state.
+With both evaluators, `NullableAgrees.canon?_eq_some` gives
+`canon Value? s = some (canon Value s)`.
+
+All five built-in pairs supply the law. To lift a custom non-null carrier
+without introducing NULL images, register `nullableImage S`, `nullableCanon S`
+(if an evaluator exists) and `nullableAgrees S`. An independently supplied
+nullable relation needs its own `some_iff` proof. The
+[cell examples](../../../Silmaril/Prelude/SQLite/Examples.lean) show the lift
+and prove that a nullable BLOB adapter for an integer cell violates the law.
 
 For kind `k`, `k.IsImage s x` tests the tag and payload together.
 `k.CanonImage s x` excludes every other SQL value. `k.Image S` restricts

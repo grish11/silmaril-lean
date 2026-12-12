@@ -87,9 +87,20 @@ abbrev Canon (S : Type u) [Image S] := Silmaril.Canon Value S
 abbrev Image? (S : Type u) := Silmaril.Image Value? S
 abbrev Canon? (S : Type u) [Image? S] := Silmaril.Canon Value? S
 
+/-- Require this law when the two interpretations describe the same SQL observation.
+It constrains every non-null member and leaves NULL membership open. -/
+class NullableAgrees (S : Type u) [Image S] [Image? S] : Prop where
+  some_iff : ∀ (s : S) (v : Value), IsImage s (some v) ↔ IsImage s v
+
 /-- Explicit extension of an interpretation with no NULL images. -/
 @[instance_reducible] def nullableImage (S : Type u) [Image S] : Image? S :=
   ⟨fun s v => match v with | some x => IsImage s x | none => False⟩
+
+/-- Agreement certificate for the explicit lift, even for partial relations. -/
+theorem nullableAgrees (S : Type u) [i : Image S] :
+    @NullableAgrees S i (nullableImage S) :=
+  letI := nullableImage S
+  ⟨fun _ _ => Iff.rfl⟩
 
 @[instance_reducible] def nullableCanon (S : Type u) [Image S] [Canon S] :
     @Silmaril.Canon Value? S (nullableImage S) :=
@@ -130,6 +141,7 @@ instance : Image Value := Silmaril.Image.ofFn id
 instance : Canon Value := Silmaril.Canon.ofFn id
 instance : Image? Value := nullableImage Value
 instance : Canon? Value := nullableCanon Value
+instance : NullableAgrees Value := nullableAgrees Value
 instance : Image? Value? := Silmaril.Image.ofFn id
 instance : Canon? Value? := Silmaril.Canon.ofFn id
 
@@ -138,23 +150,27 @@ instance : Canon String := Silmaril.Canon.ofFn Value.text
 instance : Kind.Image .text String := ⟨fun _ _ h => h ▸ rfl⟩
 instance : Image? String := nullableImage String
 instance : Canon? String := nullableCanon String
+instance : NullableAgrees String := nullableAgrees String
 
 instance : Image ByteArray := Silmaril.Image.ofFn Value.blob
 instance : Canon ByteArray := Silmaril.Canon.ofFn Value.blob
 instance : Kind.Image .blob ByteArray := ⟨fun _ _ h => h ▸ rfl⟩
 instance : Image? ByteArray := nullableImage ByteArray
 instance : Canon? ByteArray := nullableCanon ByteArray
+instance : NullableAgrees ByteArray := nullableAgrees ByteArray
 
 instance : Image Real := Silmaril.Image.ofFn Value.real
 instance : Canon Real := Silmaril.Canon.ofFn Value.real
 instance : Kind.Image .real Real := ⟨fun _ _ h => h ▸ rfl⟩
 instance : Image? Real := nullableImage Real
 instance : Canon? Real := nullableCanon Real
+instance : NullableAgrees Real := nullableAgrees Real
 
 instance : Image Int64 := Silmaril.Image.ofFn Value.integer
 instance : Canon Int64 := Silmaril.Canon.ofFn Value.integer
 instance : Kind.Image .integer Int64 := ⟨fun _ _ h => h ▸ rfl⟩
 instance : Image? Int64 := nullableImage Int64
 instance : Canon? Int64 := nullableCanon Int64
+instance : NullableAgrees Int64 := nullableAgrees Int64
 
 end Silmaril.SQLite
