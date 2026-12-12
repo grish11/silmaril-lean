@@ -96,13 +96,16 @@ fn subtree_matches_git_and_covalence_and_tracks_dirty_changes() {
     let db = build(&dir);
     assert_eq!(query(&db, ROOT), expected.root().to_string());
     assert_eq!(query(&db, OID), oid);
+    let labels = |db: &Connection| {
+        query(
+            db,
+            "SELECT selection_policy || ' ' || encoding_profile || ' ' || git_format FROM source_tree",
+        )
+    };
+    let clean_labels = labels(&db);
     assert_eq!(
-        query(&db, "SELECT scope FROM source_tree"),
-        "tracked-worktree-subset.v1"
-    );
-    assert_eq!(
-        query(&db, "SELECT profile FROM source_tree"),
-        "vc.cov.fs.x1.source.c20.f10"
+        clean_labels,
+        "tracked-worktree-subset.v1 vc.cov.fs.x1.source.c20.f10 sha1"
     );
     assert_eq!(
         query(
@@ -143,7 +146,9 @@ fn subtree_matches_git_and_covalence_and_tracks_dirty_changes() {
     fs::set_permissions(dir.join("a.lean"), fs::Permissions::from_mode(0o644)).unwrap();
     fs::remove_dir_all(dir.join("copy")).unwrap();
     let dirty = build(&dir);
+    assert_eq!(labels(&dirty), clean_labels);
     assert_ne!(query(&dirty, ROOT), expected.root().to_string());
+    assert_ne!(query(&dirty, OID), oid);
     assert_ne!(
         query(&dirty, OID),
         git(repo, &["write-tree", "--prefix=pkg/"])

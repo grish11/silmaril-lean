@@ -262,8 +262,8 @@ pub fn append(db: &mut Database, dir: &Path, dump: &Path, sql: &Path, output: &P
         }
         if path.is_empty() {
             db.push(&[rows::Root {
-                scope: "tracked-worktree-subset.v1".into(),
-                profile: PROFILE.to_string(),
+                selection_policy: "tracked-worktree-subset.v1".into(),
+                encoding_profile: PROFILE.to_string(),
                 git_format: format.name().into(),
                 root_cid: cid,
             }]);

@@ -6,12 +6,27 @@ with `--httpvfs`. Without it, the schema and SQL digest are unchanged and Git is
 Readers can check `sqlite_schema` for `source_tree`. The CAS projection still expects the
 default SQL and rejects an extended database supplied via `--sqlite`.
 
-## What the roots identify
+## How to read a root
 
-`tracked-worktree-subset.v1` describes selected files **at SQLite build time**.
-It makes no claim about which sources produced a Lean dump or about repository cleanliness.
-Keep the worktree and index still during the scan. Reads are sequential and do not form
-an atomic snapshot.
+The same selected files have two tree identifiers. `source_tree.root_cid` is the
+Covalence BLAKE3 directory CID. The matching `source_directories.git_oid` is a
+Git **tree** object ID. Neither identifies a commit.
+
+Three labels explain how to reproduce those identifiers.
+
+- `selection_policy` names the rules for choosing paths beneath `--dir`.
+  The current policy is `tracked-worktree-subset.v1`.
+- `encoding_profile` names Covalence's directory encoding and file chunking rules.
+  The current profile is `vc.cov.fs.x1.source.c20.f10`.
+- `git_format` names the repository's object hash algorithm, `sha1` or `sha256`.
+
+Editing a selected file changes both tree identifiers while these labels stay the same.
+
+## Which files count
+
+The scan reads the working tree **at SQLite build time**. It cannot establish which
+sources produced the Lean dump or whether the checkout is clean. Keep the worktree
+and index still during the scan. Reads are sequential and do not form an atomic snapshot.
 
 - Paths come from the Git index beneath `--dir`, relative to that directory even in a
   larger repository. Staged additions qualify. Untracked files (including ignored local
@@ -37,31 +52,37 @@ an atomic snapshot.
 
 | Table | Key | Other columns |
 | --- | --- | --- |
-| `source_tree` | `scope` (one row) | `profile`, `git_format`, `root_cid` |
+| `source_tree` | `selection_policy` (one row) | `encoding_profile`, `git_format`, `root_cid` |
 | `source_directories` | `cid` | `git_oid` of the tree |
 | `source_blobs` | `cid` | `git_oid` of the blob, `size` in bytes |
 | `source_entries` | `parent_cid, name` | `mode`, `child_cid` |
 
 Mode is octal text. `040000` points to a directory. `100644` (regular), `100755`
 (executable) and `120000` (symlink) point to blobs. Identical subtrees and blobs
-share rows. Git IDs use the repository's `sha1` or `sha256` format and the
+share rows. Git IDs use the
 [pinned Git object encoder](https://github.com/hiloopai/covalence/blob/050232b6f64c9e209cfa759955ecc5231692435e/crates/git/object/src/lib.rs).
 
 Directory CIDs use Covalence's [candidate source profile](https://github.com/hiloopai/covalence/blob/050232b6f64c9e209cfa759955ecc5231692435e/crates/cas/vfs/SPEC.md)
-`vc.cov.fs.x1.source.c20.f10` (DRISL/BLAKE3). It preserves executable and symlink
+(DRISL/BLAKE3). It preserves executable and symlink
 kinds and chunks files above 1 MiB. SQL blob CIDs always name the **whole** byte
 sequence (raw/BLAKE3), even when the native directory refers to a chunk manifest.
 Encoding uses temporary memory, with one file body at a time. Only names, modes,
 sizes and identifiers are retained. The extension stores no bodies, link targets,
 timestamps, checkout paths or commits. It neither fetches nor publishes objects.
 
+With the flag off, the builder skips the scan and writes no extra rows or tables.
+With it on, the builder hashes every selected file. The extra SQL and SQLite space
+depends on the number of distinct directories, entries and blobs, and the lengths
+of their names and identifiers.
+
 ## Queries
 
-Get both root identifiers with their scope.
+Get the selection and encoding labels alongside both tree identifiers.
 
 ```sql
-SELECT scope, profile, root_cid, git_format, git_oid
-FROM source_tree JOIN source_directories ON cid = root_cid;
+SELECT t.selection_policy, t.encoding_profile, t.git_format,
+       t.root_cid, d.git_oid AS git_tree_oid
+FROM source_tree t JOIN source_directories d ON d.cid = t.root_cid;
 ```
 
 Find Markdown documents and registered artifact bytes by project-relative path.

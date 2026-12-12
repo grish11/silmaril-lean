@@ -3,9 +3,9 @@
 use super::*;
 
 table! {
-    Root = "source_tree", key("scope") {
-        scope: String = "TEXT NOT NULL",
-        profile: String = "TEXT NOT NULL",
+    Root = "source_tree", key("selection_policy") {
+        selection_policy: String = "TEXT NOT NULL",
+        encoding_profile: String = "TEXT NOT NULL",
         git_format: String = "TEXT NOT NULL",
         root_cid: String = "TEXT NOT NULL",
     }
