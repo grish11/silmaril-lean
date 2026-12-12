@@ -81,8 +81,11 @@ fn render(tables: &[(TableInfo, Vec<Vec<Sql>>)]) -> String {
 
 /// The canonical SQL text: rows sorted by primary key. Duplicate keys are a bug in `check`.
 pub fn text(db: &Database) -> Result<String> {
-    let expected: Vec<&str> = schema::tables().iter().map(|t| t.name).collect();
+    let mut expected: Vec<&str> = schema::tables().iter().map(|t| t.name).collect();
     let got: Vec<&str> = db.tables.iter().map(|(t, _)| t.name).collect();
+    if got.contains(&"source_tree") {
+        expected.extend(schema::source_tree::tables().map(|t| t.name));
+    }
     if expected != got {
         bail!("internal: table order {got:?} is not {expected:?}");
     }
@@ -101,7 +104,15 @@ pub fn text(db: &Database) -> Result<String> {
 /// Read every table back in primary-key order and render it as [`text`] would.
 pub fn logical_dump(conn: &rusqlite::Connection) -> Result<String> {
     let mut tables = Vec::new();
-    for t in schema::tables() {
+    let mut layout = schema::tables();
+    let extension = schema::source_tree::tables();
+    for t in &extension {
+        if conn.table_exists(None, t.name).into_diagnostic()? {
+            layout.extend(extension);
+            break;
+        }
+    }
+    for t in layout {
         let cols: Vec<&str> = t.columns.iter().map(|(c, _)| column(c)).collect();
         let q = format!(
             "SELECT {} FROM {} ORDER BY {}",

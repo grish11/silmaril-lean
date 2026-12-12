@@ -22,6 +22,8 @@ mod hash;
 mod query;
 pub mod schema;
 mod sid;
+#[cfg(unix)]
+mod source_tree;
 mod sources;
 mod sql;
 
@@ -100,6 +102,9 @@ pub enum Command {
         /// The database, built from the SQL text
         #[arg(long, default_value = ".lake/silmaril/project.sqlite")]
         db: PathBuf,
+        /// Include Git and Covalence tree IDs for a subset of tracked working-tree files
+        #[arg(long)]
+        source_tree: bool,
         /// Tune the file for lazy reads over HTTP (`sil project explore`): set the page size and
         /// `journal_mode = DELETE` and collect edge statistics
         #[arg(long)]
@@ -1545,10 +1550,19 @@ pub fn run(command: Command) -> Result<()> {
             dump,
             sql: sql_path,
             db,
+            source_tree,
             httpvfs,
             page_size,
         } => {
-            let text = report(&checked(&dir, &dump)?)?;
+            #[cfg_attr(not(unix), allow(unused_mut))]
+            let mut outcome = checked(&dir, &dump)?;
+            if source_tree && outcome.errors.is_empty() {
+                #[cfg(unix)]
+                source_tree::append(&mut outcome.db, &dir, &dump, &sql_path, &db)?;
+                #[cfg(not(unix))]
+                bail!("--source-tree requires Unix");
+            }
+            let text = report(&outcome)?;
             let sql_path = dir.join(sql_path);
             if let Some(parent) = sql_path.parent() {
                 fs::create_dir_all(parent).into_diagnostic()?;

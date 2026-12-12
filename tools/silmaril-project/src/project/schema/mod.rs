@@ -310,6 +310,7 @@ pub mod models;
 pub mod records;
 pub mod relational;
 pub mod rooms;
+pub mod source_tree;
 pub mod values;
 
 pub use artifacts::*;
