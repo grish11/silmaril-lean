@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Prelude.Defs
+public import Silmaril.Prelude.Blob.Thms
+public import Silmaril.Prelude.SQLite.Thms
 public import Silmaril.Prelude.NShape.Thms
 public import Silmaril.Prelude.NShape.FinThms
 public import Silmaril.Data.TimeSeries
