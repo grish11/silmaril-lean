@@ -1322,8 +1322,9 @@ pub fn driver(modules: &[String], out: &Path) -> String {
         s += &format!("import {m}\n");
     }
     s += &format!(
-        "\n#silmaril_dump {}\n",
-        lean_str(&out.display().to_string())
+        "\n#silmaril_dump {} [{}]\n",
+        lean_str(&out.display().to_string()),
+        modules.join(", ")
     );
     s
 }
