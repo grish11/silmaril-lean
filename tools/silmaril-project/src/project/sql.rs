@@ -81,12 +81,11 @@ fn render(tables: &[(TableInfo, Vec<Vec<Sql>>)]) -> String {
 
 /// The canonical SQL text: rows sorted by primary key. Duplicate keys are a bug in `check`.
 pub fn text(db: &Database) -> Result<String> {
-    let mut expected: Vec<&str> = schema::tables().iter().map(|t| t.name).collect();
+    let expected: Vec<&str> = schema::tables().iter().map(|t| t.name).collect();
     let got: Vec<&str> = db.tables.iter().map(|(t, _)| t.name).collect();
-    if got.contains(&"source_tree") {
-        expected.extend(schema::source_tree::tables().map(|t| t.name));
-    }
-    if expected != got {
+    // Source metadata, when requested, follows all checked project tables.
+    let suffix = schema::source_tree::tables().map(|t| t.name);
+    if got.strip_suffix(&suffix[..]).unwrap_or(&got) != expected {
         bail!("internal: table order {got:?} is not {expected:?}");
     }
     let mut tables = db.tables.clone();
@@ -104,16 +103,23 @@ pub fn text(db: &Database) -> Result<String> {
 /// Read every table back in primary-key order and render it as [`text`] would.
 pub fn logical_dump(conn: &rusqlite::Connection) -> Result<String> {
     let mut tables = Vec::new();
-    let mut layout = schema::tables();
-    let extension = schema::source_tree::tables();
-    for t in &extension {
-        if conn.table_exists(None, t.name).into_diagnostic()? {
-            layout.extend(extension);
+    for t in schema::tables() {
+        let cols: Vec<&str> = t.columns.iter().map(|(c, _)| column(c)).collect();
+        tables.push((t, cols));
+    }
+    // Include the entire suffix if any table is present, so a partial layout fails.
+    let suffix = schema::source_tree::tables();
+    for table in &suffix {
+        if conn.table_exists(None, table.name).into_diagnostic()? {
+            for t in suffix {
+                let cols = t.columns.iter().map(|(c, _)| column(c)).collect();
+                tables.push((t, cols));
+            }
             break;
         }
     }
-    for t in layout {
-        let cols: Vec<&str> = t.columns.iter().map(|(c, _)| column(c)).collect();
+    let mut data = Vec::with_capacity(tables.len());
+    for (t, cols) in tables {
         let q = format!(
             "SELECT {} FROM {} ORDER BY {}",
             cols.join(", "),
@@ -136,9 +142,9 @@ pub fn logical_dump(conn: &rusqlite::Connection) -> Result<String> {
             .into_diagnostic()?
             .collect::<rusqlite::Result<Vec<_>>>()
             .into_diagnostic()?;
-        tables.push((t, rows));
+        data.push((t, rows));
     }
-    Ok(render(&tables))
+    Ok(render(&data))
 }
 
 /// Build `db` from the SQL text (replacing any old file), `VACUUM` it, and check that its
