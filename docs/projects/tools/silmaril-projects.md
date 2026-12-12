@@ -845,6 +845,15 @@ WHERE i.class_decl = 'Add'
 ORDER BY i.decl, r.registration_module, r.kind, r.scope, r.priority;
 ```
 
+To exercise the index on a small project with overlapping imports, run from the
+repository root.
+
+```sh
+make project-tool
+lake build --wfail +Silmaril.Project.Defs
+lake env python3 tools/silmaril-project/tests/class-index/check.py build/bin/silmaril-project
+```
+
 ## The Lean commands
 
 Each records kind is also a command, `silmaril <kind> [<name>] [:= <main field>] (<key> := <value>)*`,
