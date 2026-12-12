@@ -1,7 +1,7 @@
 module
 
 public import Init.Data.ByteArray
-public import Init.Data.Float.Model.Float
+public import Silmaril.Prelude.SQLite.Real.Defs
 
 /-! SQLite storage values and the extra observations of a `sqlite3_value` object. -/
 
@@ -28,17 +28,6 @@ structure Text where
 
 /-- Encode a Lean string as UTF-8 with no added terminator. -/
 def Text.utf8 (s : String) : Text := ⟨.utf8, s.toUTF8⟩
-
-/-- IEEE binary64 bits, excluding NaNs. Equality distinguishes signed zeros and admits both
-infinities. This is representation equality, separate from SQL equality. -/
-structure Real where
-  bits : UInt64
-  notNaN : (Float.Model.ofBits bits).isNaN = false
-  deriving DecidableEq, Repr
-
-/-- Reject every NaN bit pattern and retain the original bits otherwise. -/
-def Real.ofBits (bits : UInt64) : Option Real :=
-  if h : (Float.Model.ofBits bits).isNaN = false then some ⟨bits, h⟩ else none
 
 /-- The five SQL-visible storage classes, without C API metadata. -/
 inductive SqlValue where
