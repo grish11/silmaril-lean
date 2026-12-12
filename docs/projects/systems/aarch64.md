@@ -29,11 +29,11 @@ longer proofs in `Silmaril/Proofs/Machine/AArch64/`.
 - `Difftest`: the replay of the real-CPU tests below.
 
 `Memory` builds on `Silmaril.Process.Memory`, the existing byte memory. This is an exception
-to [`regions.toml`](../../regions.toml): `Process` depends on `Machine`, not the other way round.
+to [`regions.toml`](../../../regions.toml): `Process` depends on `Machine`, not the other way round.
 
 ## One step and its outcomes
 
-| Outcome of [`MState.step`](../../Silmaril/Machine/AArch64/Step/Defs.lean) | Meaning |
+| Outcome of [`MState.step`](../../../Silmaril/Machine/AArch64/Step/Defs.lean) | Meaning |
 |---|---|
 | `retired next` | the instruction completed; `next` is the state after it |
 | `trapped imm` | a BRK instruction with immediate `imm` |
@@ -59,7 +59,7 @@ Three are bits the operating system sets in system registers (E0E, A and TBI bel
 - the decoder gives `none`: for a reserved (UNDEFINED) word, any instruction outside the 18,
   a hint other than NOP, and a load or store with writeback whose base is also its data
   register (other than register 31), which Arm leaves open (CONSTRAINED UNPREDICTABLE); the
-  header of [`Decode/Defs.lean`](../../Silmaril/Machine/AArch64/Decode/Defs.lean) lists all;
+  header of [`Decode/Defs.lean`](../../../Silmaril/Machine/AArch64/Decode/Defs.lean) lists all;
 - a word is fetched at PC `0xFFFF_FFFF_FFFF_FFFC`, where `PC + 4` would overflow and Arm
   says the PC "becomes UNKNOWN" (D7.2.1, p. D7-7640);
 - a load or store has SP as base and SP is not a multiple of 16: whether it faults depends on
@@ -76,10 +76,10 @@ Three are bits the operating system sets in system registers (E0E, A and TBI bel
 
 Each item is a kernel-checked Lean theorem with no `sorry`. The regression file checks that
 the main ones (agreement, `returns`, litmus) use only the axioms `propext`, `Classical.choice`
-and `Quot.sound` ([`Regression.lean`](../../tests/semantics/aarch64/Regression.lean)).
+and `Quot.sound` ([`Regression.lean`](../../../tests/semantics/aarch64/Regression.lean)).
 - `ExecRel.iff_exec : ExecRel instr m o ↔ instr.exec m = o` (38 rules) and
   `Step.iff_step : Step m o ↔ m.step = o` (5 rules), in
-  [`Rel/Thms.lean`](../../Silmaril/Machine/AArch64/Rel/Thms.lean). The rules do not call
+  [`Rel/Thms.lean`](../../../Silmaril/Machine/AArch64/Rel/Thms.lean). The rules do not call
   `exec` or `step`, but share `fetch`, `decode` and small helpers with them and follow the
   same Arm pseudocode. So the agreement checks neither the decoder nor the helpers, cannot
   catch a misreading of Arm made in both, and says nothing about hardware.
@@ -98,7 +98,7 @@ and `Quot.sound` ([`Regression.lean`](../../tests/semantics/aarch64/Regression.l
 ## Tested on a real CPU
 
 A vector is one recorded line: a start state, and what the CPU did from it. The
-[vectors](../../data/aarch64/difftest/README.md) were recorded on an Apple M1 Pro in a Linux
+[vectors](../../../data/aarch64/difftest/README.md) were recorded on an Apple M1 Pro in a Linux
 VM on 2026-12-08. Lean replays each line and compares X0–X30, SP, PC, NZCV, the data memory
 and the outcome. The verdicts are pinned by `#guard`, a check that runs during the build:
 - 301 single-instruction cases: 273 agree, 26 give `unsupported` (counted apart, also where
@@ -110,7 +110,7 @@ tagging: Linux turns it on (`TCR_EL1.TBI0 = 1`, D24.2.193, p. D24-9917), so the 
 the top byte. In case `ret-tagged`, X30 = `0x0100000070000010`: the CPU branches to
 `0x70000010`, the model to the full value. In `ldr-tagged` the CPU loads, the model faults.
 
-To repeat the checks (first `make cache` if you can, see [development](../development.md)):
+To repeat the checks (first `make cache` if you can, see [development](../../development.md)):
 
 ```sh
 make check-integrations-operational CHECK_TARGETS=+Silmaril.Machine.AArch64.Rel.Thms
@@ -119,7 +119,7 @@ bash tools/aarch64-difftest/check-vectors.sh
 
 The first builds the AArch64 proof and replay modules with `--wfail` and runs the regression
 and pinned-word checks; the second checks only the vectors. To record new vectors, see the
-vectors README and the [harness](../../tools/aarch64-difftest/README.md).
+vectors README and the [harness](../../../tools/aarch64-difftest/README.md).
 
 ## Sources
 
@@ -127,6 +127,6 @@ vectors README and the [harness](../../tools/aarch64-difftest/README.md).
 |---|---|---|
 | Arm A64 ISA XML | 2026-09 | the decoding and Operation of each instruction |
 | Arm ARM (DDI 0487) | M.d | general rules: registers, faults, alignment |
-| sail-arm | `329d500` | `Instr` fields, decode check; no code ([notice](../../NOTICES/sail-arm/)) |
+| sail-arm | `329d500` | `Instr` fields, decode check; [no code](../../../NOTICES/sail-arm/) |
 | AAPCS64 | 2026Q3 | registers of arguments, result and return address; C type sizes |
 | gcc, binutils, qemu | 14.2.0, 2.44, 10.0.3 | the fixtures' words and the test harness |
