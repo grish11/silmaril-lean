@@ -33,6 +33,23 @@
   "wat_sugar": "ok",
   "wax_fmt": "ok"
  },
+ "bind_init.wax": {
+  "core_bytes": 105,
+  "core_sha256": "c08aafe386a491de16b0412134b97cffbe29100d9fa1b30a56291926ce060018",
+  "custom": [
+   [
+    "name",
+    "0d9d0196c4f279986e84cd49f4a29ac029962d01b1cebf4586745bd0c8212e9a"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
  "cont_type.wax": {
   "core_bytes": 64,
   "core_sha256": "5a52368462dbaf0f128f9c355ffd0bee006ade24488868b605c5a8db4dd95d50",
@@ -67,8 +84,29 @@
   "wat_sugar": "ok",
   "wax_fmt": "ok"
  },
+ "receiver_init.wax": {
+  "core_bytes": 165,
+  "core_sha256": "f8aae61bac8519d65241e4d04633bf0ded83446a580368d51c14528739889c87",
+  "custom": [
+   [
+    "name",
+    "735f9bb46e44a4936d92abf41b33735d5a96a218a5c07af7c5e678c2b7ab558d"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
  "reject_abstract_receiver.wax": {
   "diagnostic": "The continuation type cannot be resolved from this expression. Give the value a declared continuation type where it is introduced (a parameter, local or block-result annotation): a continuation reference cannot be narrowed by a cast.",
+  "exit": 128
+ },
+ "reject_bind_init.wax": {
+  "diagnostic": "The local variable 'k' has not been initialized.",
   "exit": 128
  },
  "reject_bind_mismatch.wax": {
@@ -89,6 +127,10 @@
  },
  "reject_handler_label.wax": {
   "diagnostic": "Type mismatch in this stack switching instruction: this handler must take the tag's parameters followed by a continuation of the remaining result type.",
+  "exit": 128
+ },
+ "reject_receiver_init.wax": {
+  "diagnostic": "The local variable 'k' has not been initialized.",
   "exit": 128
  },
  "reject_resume_arg_type.wax": {

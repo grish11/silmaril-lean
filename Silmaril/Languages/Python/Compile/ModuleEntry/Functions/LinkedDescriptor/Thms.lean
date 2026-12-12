@@ -20,6 +20,49 @@ theorem classify_setter {heap : Heap} {descriptor receiver : LinkedInstance}
   simp only [classify, parts, bind, Except.bind]
   split <;> simp_all [Core.Closure.Class.reserved] <;> rfl
 
+/-- A live suite member always goes through descriptor selection, including
+when there is an own shadow. A failed selection cannot take the plain path. -/
+theorem comparisonSelection_suite {heap : Heap} {receiver : LinkedInstance} {owner : LinkedClass}
+    {field : String} {member : Core.Closure.SuiteField}
+    {dictionary : Option Core.Module.Dictionary.Object} {entries : List Core.Module.Dictionary.Entry}
+    (parts : Core.Closure.Class.instanceParts heap receiver = .ok (owner, dictionary, entries))
+    (slot : owner.suiteNamespace.bind (·.lookup field) = some member) :
+    comparisonSelection heap (.linkedInstance receiver) field = select heap (.linkedInstance receiver) field := by
+  simp only [comparisonSelection, bind, Except.bind, parts, slot]
+
+/-- No class-namespace selection on an owner outside the flat stock profile. -/
+theorem selectClassGetter_notFlat {heap : Heap} {saved live : LinkedClass} {member : String}
+    (found : heap.liveClassDefinition saved = some live)
+    (notFlat : Core.Closure.Class.flatStock live = false) :
+    selectClassGetter heap saved member = .error .unsupportedClass := by
+  simp [selectClassGetter, found, notFlat, bind, Except.bind]
+  rfl
+
+/-- A custom metaclass rules out this class-namespace shortcut, even when
+there is an own class slot with the requested name. -/
+theorem selectClassGetter_customMetaclass {heap : Heap} {saved live : LinkedClass} {member : String}
+    (found : heap.liveClassDefinition saved = some live) (custom : live.metaclass.isSome = true) :
+    selectClassGetter heap saved member = .error .unsupportedClass := by
+  apply selectClassGetter_notFlat found
+  cases declared : live.metaclass <;> simp_all [Core.Closure.Class.flatStock]
+
+/-- A class-access selection saves the live owner and the actual suite member,
+not an instance receiver or the old class snapshot. -/
+theorem selectClassGetter_live {heap : Heap} {saved live descriptorClass : LinkedClass}
+    {descriptor : LinkedInstance} {getter : Function} {member : String}
+    {dictionary : Option Core.Module.Dictionary.Object} {entries : List Core.Module.Dictionary.Entry}
+    (found : heap.liveClassDefinition saved = some live)
+    (ownerGuard : (Core.Closure.Class.flatStock live && live.method.isNone &&
+      Core.Closure.Class.ownedScalarName member) = true)
+    (slot : live.suiteNamespace.bind (·.lookup member) = some (.instanceRef descriptor))
+    (parts : Core.Closure.Class.instanceParts heap descriptor = .ok (descriptorClass, dictionary, entries))
+    (getterGuard : (Core.Closure.Class.flatStock descriptorClass && descriptorClass.suiteNamespace.isNone &&
+      descriptorClass.attributes.all (fun (name, _) => !Core.Closure.Class.reserved name)) = true)
+    (method : descriptorClass.method = some ("__get__", getter)) :
+    selectClassGetter heap saved member = .ok (.classCall getter descriptor live) := by
+  simp [selectClassGetter, found, ownerGuard, slot, parts, getterGuard, method, bind, Except.bind]
+  rfl
+
 /-- The selected setter and both actual instances are independent of the
 contents of the receiver dictionary, including any own entry at `member`. -/
 theorem selectSetter_own {heap : Heap} {receiver descriptor : LinkedInstance}

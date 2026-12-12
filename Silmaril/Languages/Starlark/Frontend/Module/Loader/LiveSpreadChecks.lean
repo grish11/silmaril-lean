@@ -276,7 +276,7 @@ private theorem checkedIntake (overlap : Bool) :
       graph.linked.program = prepared.program ∧ prepared.manifest.size = 3 := by
   obtain ⟨producerText, middleText, consumerText, parsedP, commandsP, parsedM, commandsM, parsedT, commandsT⟩ := parsedCommands overlap
   obtain ⟨producer, middle, consumer, base, mid, top⟩ := resolvedCommands overlap
-  let prepared : Prepared := ⟨consumer.program, manifest producer middle consumer, #[producerText, middleText, consumerText]⟩
+  let prepared : Prepared := ⟨consumer.program, manifest producer middle consumer, #[producerText, middleText, consumerText], []⟩
   refine ⟨prepared, producer.program, checkedGraph overlap base mid top, ?_, rfl, rfl⟩
   simp only [String.toUTF8] at parsedP parsedM parsedT
   change parseUtf8With .legacy spreadProducer.toByteArray = _ at parsedP

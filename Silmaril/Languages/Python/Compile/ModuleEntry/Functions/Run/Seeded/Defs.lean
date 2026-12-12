@@ -506,14 +506,18 @@ def callbackError (space : Namespace) (error : Core.Closure.RuntimeError) : Fail
 
 /-- Deliver only a completed ordinary callback to the existing expectation.
 All ordinary states carry the exact heap at that point in execution. -/
-def observeCallback (space : Namespace) (expectation : Expectation) :
+def observeCallbackWith (classify : Heap → Core.Closure.RuntimeError → Failure) (expectation : Expectation) :
     Core.Closure.Executor.State → Except ModuleFailure CallObservation × Heap
   | .finished heap result =>
-    let inner := (result.map seededValue).mapError (callbackError (applyGlobalWrites space heap))
+    let inner := (result.map seededValue).mapError (classify heap)
     (.ok ⟨expectation.deliver inner, expectation.caught? inner⟩, heap)
   | .faulted heap _ fault => (.error (.callbackFault fault), heap)
   | .running heap .. | .delivering heap .. | .receiving heap .. =>
     (.error .callbackFuelExhausted, heap)
+
+def observeCallback (space : Namespace) (expectation : Expectation) :
+    Core.Closure.Executor.State → Except ModuleFailure CallObservation × Heap :=
+  observeCallbackWith (fun heap => callbackError (applyGlobalWrites space heap)) expectation
 
 structure CallContext where
   table : CodeTable
@@ -711,11 +715,6 @@ def CallContext.acceptsFactory (context : CallContext) (closure : Function) (ari
 
 def CallContext.acceptsEscapedArgument (context : CallContext) (closure : Function) (arity : Nat := 1) : Bool :=
   context.acceptsCallFrom context.escaped closure arity
-
-def invokeCallback (space : Namespace) (context : CallContext)
-    (expectation : Expectation) (closure : Function) : Except ModuleFailure CallObservation × Heap :=
-  let invocation := callbackInvocation space context.heap closure
-  observeCallback space expectation (invocation.runPrefix context.table context.fuel).2.state
 
 def functionGeneratorHandle (heap : Heap) : Value → Bool
   | .liveIterator id => match Core.Closure.Iterator.liveCursor? heap id with
@@ -933,16 +932,6 @@ def moduleSession (space : Namespace) (context : CallContext) : Core.Module.Func
     globals := generatorGlobals space context
     moduleGlobals := some (moduleNamespace space (builtinNames space context.frameBuiltins)) }
 
-def invokeCall (space : Namespace) (context : CallContext) (callee : Value) (arguments : List Value) :
-    Except ModuleFailure CallObservation × Heap :=
-  match Core.Module.SeededCall.Request.decode callee arguments with
-  | .expect expectation (.function closure) [] _ =>
-    if context.acceptsPublishedCall closure then invokeCallback space context expectation closure
-    else (.ok ⟨.error .unsupported, none⟩, context.heap)
-  | _ => let (result, heap) := invokeDescriptor context.heap callee arguments context.frameBuiltins
-          (generatorGlobals space context) context.table
-         (.ok result, heap)
-
 /-- Only a finished invocation issues a receipt. Faults and live prefixes
 carry the exact heap reached by ordinary execution. -/
 def capturedCallbackError (space : Namespace) (object : Core.Module.Dictionary.Object)
@@ -954,6 +943,50 @@ def capturedCallbackError (space : Namespace) (object : Core.Module.Dictionary.O
     | .ok binding => if (ordinaryValue? binding).isNone then .unsupported else .raised (.runtime error)
     | _ => .raised (.runtime error)
   | _ => callbackError space error
+
+def capturedFrameBuilder (heap : Heap) (object : Core.Module.Dictionary.Object) : Core.Closure.Class.Builder :=
+  match heap.namespaceDictionaryEntries? object with
+  | none => .unsupported
+  | some entries =>
+    match Core.Module.Dictionary.namespaceLookup entries (Core.Closure.Class.attributeKey "__build_class__") with
+    | none => .missing
+    | some .buildClass => .stock
+    | some (.atom _) => .nonCallable
+    | some _ => .unsupported
+
+/-- Enter the already selected nullary publication with the function frame's
+provider, not the provider used to prepare the module call. Non-projectable
+names are rejected by the terminal classifier rather than passed as `None`. -/
+def nullaryInvocation (space : Namespace) (context : CallContext) (closure : Function) :
+    Core.Module.Functions.Invocation :=
+  match context.frameBuiltins with
+  | none => callbackInvocation space context.heap closure
+  | some object =>
+    let session := { moduleSession space context with
+      globals := fun name => (capturedNativeRead space context.heap object name).toOption.bind ordinaryValue?
+      classBuilder := capturedFrameBuilder context.heap object }
+    session.prepareCall .discard (.literal (.function closure)) []
+
+def nullaryError (space : Namespace) (context : CallContext) (heap : Heap)
+    (error : Core.Closure.RuntimeError) : Failure :=
+  match context.frameBuiltins with
+  | none => callbackError (applyGlobalWrites space heap) error
+  | some object => capturedCallbackError space object heap error
+
+def invokeCallback (space : Namespace) (context : CallContext)
+    (expectation : Expectation) (closure : Function) : Except ModuleFailure CallObservation × Heap :=
+  let state := ((nullaryInvocation space context closure).runPrefix context.table context.fuel).2.state
+  observeCallbackWith (nullaryError space context) expectation state
+
+def invokeCall (space : Namespace) (context : CallContext) (callee : Value) (arguments : List Value) :
+    Except ModuleFailure CallObservation × Heap :=
+  match Core.Module.SeededCall.Request.decode callee arguments with
+  | .expect expectation (.function closure) [] _ =>
+    if context.acceptsPublishedCall closure then invokeCallback space context expectation closure
+    else (.ok ⟨.error .unsupported, none⟩, context.heap)
+  | _ => let (result, heap) := invokeDescriptor context.heap callee arguments context.frameBuiltins
+          (generatorGlobals space context) context.table
+         (.ok result, heap)
 
 def observeDirectCallWith (classify : Heap → Core.Closure.RuntimeError → Failure) :
     Core.Closure.Executor.State → Except ModuleFailure CallObservation × Heap
@@ -1240,8 +1273,8 @@ def invokeFlatCall (space : Namespace) (context : CallContext)
   match destination, callee, arguments with
   | .discard, .function closure, [] =>
     if context.acceptsPublishedCall closure then
-      let invocation := callbackInvocation space context.heap closure
-      observeDirectCall space (invocation.runPrefix context.table context.fuel).2.state
+      let invocation := nullaryInvocation space context closure
+      observeDirectCallWith (nullaryError space context) (invocation.runPrefix context.table context.fuel).2.state
     else (.ok ⟨.error .unsupported, none⟩, context.heap)
   | .bindGlobal _, .function closure, values =>
     match factoryOperands values with
@@ -3175,12 +3208,28 @@ def raiseText? : Value → Option Core.Text
   | .text text => some text
   | _ => none
 
+/-- Delete a module binding without consulting the builtin provider. -/
+def deleteModuleName (space : Namespace) (name : String) : Except ModuleFailure Namespace :=
+  if (Core.Module.SeededCall.lookupBinding space.moduleGlobals name).isSome then
+    .ok (space.unbindGlobal name)
+  else .error (.raised (.runtime (.nameError name)))
+
 def exceptionalStep {scope : Scope} (heap : Heap) (space : Namespace) : ExceptionalTry.Step scope → Except ModuleFailure Namespace
   | .scalar action => scalarStep space action heap
   | .raiseName operand => .error ((operand.checkedError space.lookupGlobal raiseValue).elim .unsupported (.raised ∘ .runtime))
   | .raiseCall call =>
     .error ((call.error space.lookupGlobal raiseValue raiseText?).elim .unsupported (.raised ∘ .runtime))
   | .raiseInactive => .error (.raised (.runtime .noActiveException))
+  | .deleteName name _ => deleteModuleName space name
+  | .assertExceptionClass test =>
+    let read name := (space.lookupGlobal name).elim
+      (.error (ModuleFailure.raised (.runtime (.nameError name)))) Except.ok
+    match test.evaluate read
+        (fun | .exceptionInstance value => some value.classify | _ => none)
+        (fun | .exceptionClass kind => some kind | _ => none) .unsupported with
+    | .ok true => .ok space
+    | .ok false => .error (.raised (.assertionError .empty))
+    | .error error => .error error
 
 def handlerClass : Value → ExceptionalTry.HandlerClass
   | .exceptionClass kind => .stock kind
@@ -3643,15 +3692,38 @@ def observeClassBody (space : Namespace) (context : CallContext)
     (⟨completion, [], none⟩, heap)
   | _, _ => fallback ()
 
+/-- Keep the statement's header and prepared namespace path unchanged.
+Each entered hook uses the reached heap and the captured lookup, if present,
+rather than the stock projection used by the module statement. -/
+def runPreparedClass (space : Namespace) (context : CallContext)
+    (plan : Core.Closure.Executor.ClassStatement.Plan) :
+    Core.Closure.Executor.ClassStatement.Reached Heap Core.Closure.Value :=
+  let moduleLookup := (callbackSession space context.heap).globals
+  let builder := classStatementBuilder space context
+  let fuel := Core.Closure.Executor.ClassStatement.hookFuel
+  match context.frameBuiltins with
+  | none => Core.Closure.Executor.ClassStatement.run context.table moduleLookup builder plan fuel context.heap
+  | some _ =>
+    let invoke : Core.Closure.Executor.ClassStatement.Invoke Heap := fun phase budget heap body =>
+      Core.Closure.Executor.ClassStatement.invokeOrdinary context.table
+        (generatorGlobals space { context with heap }) phase budget heap body
+    Core.Closure.Executor.ClassStatement.runWith .ordinary invoke context.table moduleLookup builder plan fuel context.heap
+
 def observeClassStatement (space : Namespace) (context : CallContext)
     (plan : Core.Closure.Executor.ClassStatement.Plan) : Effect × Heap :=
-  let session := callbackSession space context.heap
-  let result := (Core.Closure.Executor.ClassStatement.run context.table session.globals
-    (classStatementBuilder space context) plan Core.Closure.Executor.ClassStatement.hookFuel context.heap).2
+  let (events, result) := runPreparedClass space context plan
   match result with
   | .ok value heap => (⟨.ok (some (plan.destination, seededValue value)), [], none⟩, heap)
-  | .error (.rejected _ (.defined error)) heap =>
-    (⟨.error (.ofCall (callbackError (applyGlobalWrites space heap) error)), [], none⟩, heap)
+  | .error (.rejected phase (.defined error)) heap =>
+    let live := applyGlobalWrites space heap
+    -- Header rejection has no invocation events. The prepared body also
+    -- retains its old lookup; only hook failures use captured readback.
+    let failure := match context.frameBuiltins with
+      | some object =>
+        if !events.isEmpty && phase != .body then capturedCallbackError live object heap error
+        else callbackError live error
+      | none => callbackError live error
+    (⟨.error (.ofCall failure), [], none⟩, heap)
   | .error _ heap => (⟨.error .unsupported, [], none⟩, heap)
 
 def observeModuleEvaluation (space : Namespace) (heap : Heap) (action : ModuleEvaluation) :
@@ -4577,11 +4649,9 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .keywordTuple site => unselectedKeywordEffect space context site
   | .deleteGlobal name =>
     let live := applyGlobalWrites space context.heap
-    if (Core.Module.SeededCall.lookupBinding live.moduleGlobals name).isSome then
-      let remaining := live.moduleGlobals.filter fun (key, _) => key != name
-      ({ binding := .ok none, calls := [], reachedGlobals := some remaining }, context.heap.clearGlobalWrites)
-    else
-      (⟨.error (.raised (.runtime (.nameError name))), [], some live.moduleGlobals⟩, context.heap.clearGlobalWrites)
+    match deleteModuleName live name with
+    | .ok remaining => (⟨.ok none, [], some remaining.moduleGlobals⟩, context.heap.clearGlobalWrites)
+    | .error error => (⟨.error error, [], some live.moduleGlobals⟩, context.heap.clearGlobalWrites)
   | .bindLiveName destination source =>
     let live := applyGlobalWrites space context.heap
     let value := (readIndexedReceiver live context source).bind fun value =>

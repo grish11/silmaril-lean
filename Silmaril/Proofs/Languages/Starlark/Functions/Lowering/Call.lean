@@ -257,6 +257,20 @@ private theorem formatAtAction (template : Array UInt8) (actual : Actual) :
   have rendered (heap : Heap) := actionExcept (Builtins.formatQuery heap template actual)
   exact ⟨fun state bindings => (rendered state.heap).1 state bindings, fun state => (rendered state.heap).2 state⟩
 
+private theorem lenSetAction (address : Address) : FrameAction (Builtins.lenSetAt address) := by
+  constructor
+  · intro state bindings
+    have flag : (rebind state bindings).setCardinality = state.setCardinality := rfl
+    simp only [Builtins.lenSetAt, flag]
+    split
+    · exact (actionExcept _).1 state bindings
+    · rfl
+  · intro state
+    unfold Builtins.lenSetAt
+    split
+    · exact (actionExcept _).2 state
+    · exact ⟨rfl, rfl⟩
+
 private theorem setAllocateAction (operand : Option Value) : FrameAction (GoSet.Runtime.allocate operand) := by
   constructor
   · intro state bindings
@@ -895,7 +909,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         cases id with
         | bool => exact actionMap _ (truthAction value)
         | len =>
-          cases value <;> first | exact actionPure _ | exact actionMap _ (itemsAction _ _)
+          cases value <;> first | exact actionPure _ | exact lenSetAction _ | exact actionMap _ (itemsAction _ _)
         | type => exact typeAction value
         | hash | ord => exact actionExcept _
         | list => exact actionBind (itemsAction _ _) actionAllocate
@@ -1057,8 +1071,11 @@ private theorem prepare_frame (program : Program) (available : List DeclarationI
       cases program[closure.declaration]? with
       | none => rfl
       | some declaration =>
-        by_cases permitted : closure.declaration ∈ available
-        · simp only [dite_eq_left permitted, EStateM.bind]
+        cases activationPermit program.size available closure.declaration with
+        | error => rfl
+        | ok permit =>
+          have first (t : State) : fromExcept (.ok permit : Except Error _) t = .ok permit t := rfl
+          simp only [first, EStateM.bind]
           let bound := declaration.bind closure.defaults actual
           have kept := frameFromExcept bound u f
           change fromExcept bound (rebind u f) = _ at kept
@@ -1069,8 +1086,6 @@ private theorem prepare_frame (program : Program) (available : List DeclarationI
             simp only [mapFrame]
             rw [(packAction declaration.signature assigned).1 v f]
             cases packArgs declaration.signature assigned v <;> rfl
-        · simp only [dite_eq_right permitted]
-          rfl
   | builtin id =>
     cases id with
     | boundSearch address kind text =>
@@ -1101,9 +1116,11 @@ private theorem prepare_scope (program : Program) (available : List DeclarationI
       cases entry : program[closure.declaration]? with
       | none => exact kept
       | some declaration =>
-        by_cases permitted : closure.declaration ∈ available
-        · simp only [dite_eq_left permitted]
-          simp only [EStateM.bind]
+        cases activationPermit program.size available closure.declaration with
+        | error => exact kept
+        | ok permit =>
+          have first (t : State) : fromExcept (.ok permit : Except Error _) t = .ok permit t := rfl
+          simp only [first, EStateM.bind]
           cases boundResult : declaration.bind closure.defaults actual with
           | error => exact kept
           | ok bound =>
@@ -1114,8 +1131,6 @@ private theorem prepare_scope (program : Program) (available : List DeclarationI
               rw [hp] at packed
               exact ⟨packed.1.trans kept.1, packed.2.trans kept.2⟩
             | ok => trivial
-        · simp only [dite_eq_right permitted]
-          exact kept
   | builtin id =>
     cases id with
     | boundSearch address kind text =>

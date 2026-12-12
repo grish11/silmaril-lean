@@ -11,16 +11,17 @@ namespace Silmaril.Languages.Starlark.Functions.Builtins.Catch
 open Lists
 open Lists.Iteration (restoreIterators)
 
-/-- A linked declaration still rejects re-entry before binding or activation.
+/-- An unmarked linked declaration still rejects re-entry before binding or activation.
 The typed fault retains the same declaration ID and full operand state. -/
 theorem prepare_reentry (program : Program) (available : List DeclarationId) (actual : Actual)
     (state : State) (address : Address) (closure : Closure) (declaration : Declaration)
     (cell : getClosure address state = .ok closure state)
     (linked : program[closure.declaration]? = some declaration)
-    (denied : closure.declaration ∉ available) :
+    (denied : closure.declaration ∉ available)
+    (unmarked : program.size + closure.declaration ∉ available) :
     prepareExpanded program available actual (.function address) state = .error (.recursiveCall closure.declaration) state :=
   Proofs.Languages.Starlark.Functions.Builtins.RecursiveCallCatch.prepare_reentry program available actual state address
-    closure declaration cell linked denied
+    closure declaration cell linked denied unmarked
 
 theorem linkedErrorBytes_default (program : Program) (state : State) (disabled : state.recursiveCallDiagnostic = false) :
     linkedErrorBytes? program state = errorBytes? :=

@@ -29,9 +29,10 @@ not just an equivalent one. It therefore never relies on a peephole fusion or re
 * **Spellings shared by distinct instruction sequences.** Upstream Wax
   (`docs/src/correspondence/round_trip.md`) lists spellings that compilers fuse or fold:
   - a literal under `-`, `as` or a method folds into a constant;
+  - `m.load32(p) as i64_s/u` becomes a single packed load;
   - `(x as i32) as i64_s` becomes `i64.extend32_s`.
 
-  This conversion never puts a literal or a conversion directly under such an operator.
+  This conversion never puts a literal, conversion or `load32` directly under such an operator.
   The operand becomes its own statement, and the operator reads it through a hole
   (`1.5; -_`).
 * **Operands that have no syntactic position.** Examples are a `br_if` value carried to its
@@ -43,13 +44,13 @@ not just an equivalent one. It therefore never relies on a peephole fusion or re
   to one constant. Floats are written in exact hexadecimal, with `inf` and `nan:0x…` for
   their payloads.
 * **Names.** Names are generated from indices, in disjoint shapes:
-  - types `t_i`, functions `f_i`, globals `g_i`, locals and parameters `x_i`;
+  - types `t_i`, functions `f_i`, memories `m_i`, globals `g_i`, locals and parameters `x_i`;
   - labels `l_d`, where `d` is the nesting depth.
 
   None of these shapes is a keyword or a built-in type name. The `name` section is not
   used yet.
 * **Locals** are declared up front, one `let x_i: t;` each, in index order.
-* **Fields.** The order is types, then imports, then globals, then functions. Each part
+* **Fields.** The order is types, imports, memories, globals and functions. Each part
   keeps its index order. Exports are attributes, so their order in the export section is
   this field order. A module whose export section is in a different order is
   out of domain (`exportOrder`).
@@ -60,19 +61,23 @@ The following are converted:
 
 - Types: function types, one per recursion group, final, with no supertypes.
 - Imports and exports of functions and globals.
+- Defined plain memories with their limits and exports, or a single unexported plain
+  memory import and no defined memories.
 - Globals.
 - Functions.
 - The start function.
 - Instructions:
   - numeric scalar instructions;
   - locals and globals;
+  - `memory.size`, `memory.grow`, `memory.fill` and `memory.copy` on these memories;
+  - full-width scalar and packed integer loads and stores on these memories;
   - `drop`, `nop`, `unreachable`, and untyped `select`;
   - `block`, `loop` and `if`, with an empty or single-value block type;
   - `br`, `br_if`, `br_table` and `return`, carrying at most one value;
   - `call`.
 
-Everything else is rejected with `outOfDomain`. This covers memories, tables, data, element
-segments, tags, GC types and instructions, references, SIMD, exceptions, typed `select`,
+Everything else is rejected with `outOfDomain`. This covers other memory import layouts, other memory
+instructions, tables, data, element segments, tags, GC types and instructions, references, SIMD, exceptions, typed `select`,
 and block types with parameters. Later slices extend the domain.
 -/
 
@@ -112,6 +117,7 @@ def method (name : String) (recv : Instr Loc) (args : List (Instr Loc)) : Instr 
 def typeName (i : Nat) : String := s!"t_{i}"
 def funcName (i : Nat) : String := s!"f_{i}"
 def globalName (i : Nat) : String := s!"g_{i}"
+def memName (i : Nat) : String := s!"m_{i}"
 def localName (i : Nat) : String := s!"x_{i}"
 def labelName (d : Nat) : String := s!"l_{d}"
 
@@ -178,11 +184,11 @@ def floatLit (t : Wasm.FloatType) (b : BitVec t.width) : Instr Loc :=
   | .f32 => mk (.cast lit (.ascribed .f32))
   | .f64 => lit
 
-/-- Literals, and expressions starting with a literal or a conversion, must not appear
-directly under an operator that a compiler may fold with them (see the module doc). -/
+/-- Operands that a compiler may fold with an enclosing operator (see the module doc). -/
 def foldable : Instr Loc → Bool
   | .mk (.int _) _ _ | .mk (.float _) _ _ => true
   | .mk (.unOp _ _) _ _ | .mk (.cast _ _) _ _ => true
+  | .mk (.call (.mk (.structGet _ name) _ _) (_ :: _)) _ _ => name.desc == "load32"
   | _ => false
 
 /-! ## Instructions -/
@@ -272,7 +278,7 @@ def blockType (tys : List Wasm.SubType) : Wasm.BlockType → M FuncType
 def labelIf (used : List Nat) (d : Nat) : Option Label :=
   if used.contains d then some (ident (labelName d)) else none
 
-/-- Operators whose operand must not be a literal or a conversion (folding hazards). -/
+/-- Operators that may fold with their operand. -/
 def needsUnfoldable : Wasm.Instr → Bool
   | .floatUnOp _ _ | .intUnOp _ _ | .convert _ => true
   | _ => false
@@ -286,6 +292,47 @@ def hasParams : Instr Loc → Bool
 /-- A converted tree: statements to emit first, the expression, and the label depths it
 branches to. -/
 abbrev Conv := List (Instr Loc) × Instr Loc × List Nat
+
+/-- Memory accesses take labelled integer literals after their stack operands.
+Core stores an alignment exponent, while Wax takes bytes. The offset is unsigned. -/
+def memoryAccess (name : String) (x : Wasm.MemIdx) (a : Wasm.MemArg)
+    (ops : List (Instr Loc)) : Instr Loc :=
+  let label (key : String) (n : Nat) := mk (.labelled (ident key) (mk (.int (toString n))))
+  method name (mk (.get (ident (memName x.toNat))))
+    (ops ++ [label "offset" a.offset.val, label "align" (2 ^ a.align.val)])
+
+/-- A full-width scalar access. -/
+def scalarCall (store : Bool) (t : Wasm.NumType) (x : Wasm.MemIdx) (a : Wasm.MemArg)
+    (ops : List (Instr Loc)) : Instr Loc :=
+  let suffix := match t with
+    | .int .i32 => "32" | .int .i64 => "64"
+    | .float .f32 => "f32" | .float .f64 => "f64"
+  memoryAccess ((if store then "store" else "load") ++ suffix) x a ops
+
+/-- The cast selects a single packed load. As a cast it is already `foldable`,
+so `assemble` separates it from an enclosing conversion. -/
+def packedLoad (t : Wasm.IntType) (w : Wasm.PackSize) (s : Wasm.Signedness)
+    (x : Wasm.MemIdx) (a : Wasm.MemArg) (p : Instr Loc) : Instr Loc :=
+  mk (.cast (memoryAccess s!"load{w.width}" x a [p]) (.signedtype (intNumType t) (signage s) false))
+
+/-- The stored value selects the opcode. An ascription emits no instruction and
+gives even a polymorphic stack hole the required width (otherwise it defaults to i32). -/
+def packedStore (t : Wasm.IntType) (w : Wasm.PackSize) (x : Wasm.MemIdx) (a : Wasm.MemArg)
+    (p v : Instr Loc) : Instr Loc :=
+  memoryAccess s!"store{w.width}" x a [p, mk (.cast v (.ascribed (numType (.int t))))]
+
+/-- Alignment is bounded by the packed width, strictly below the integer width. -/
+def packedArgOk (t : Wasm.IntType) (w : Wasm.PackSize) (a : Wasm.MemArg) : Bool :=
+  decide (w.width < t.width ∧ a.align.val ≤ Nat.log2 (w.width / 8))
+
+/-- Check the shape and bound the exponent even for direct calls to `node`.
+The module input stage checks the index, address type and offset range. -/
+def scalarNode (store : Bool) (t : Wasm.NumType) (x : Wasm.MemIdx) (a : Wasm.MemArg)
+    (ops : List (Instr Loc)) (bs : List (List (Instr Loc) × List Nat)) :
+    M (Instr Loc × List Nat) :=
+  if ops.length = (if store then 2 else 1) ∧ bs.isEmpty ∧ a.align.val ≤ Nat.log2 (t.width / 8)
+  then pure (scalarCall store t x a ops, [])
+  else unsupported "malformed scalar memory access"
 
 /-- The expression of instruction `h` at depth `d` with operands `ops` (holes first) and
 converted bodies `bs` (statements and label uses of each). -/
@@ -310,6 +357,43 @@ def node (tys : List Wasm.SubType) (d : Nat) (h : Wasm.Instr) (ops : List (Instr
   | .localTee x => pure (mk (.tee (ident (localName x.toNat)) (op 0)), [])
   | .globalGet x => pure (mk (.get (ident (globalName x.toNat))), [])
   | .globalSet x => pure (mk (.set (ident (globalName x.toNat)) none (op 0)), [])
+  -- Validation checks the index and address width. Defined memories start at zero,
+  -- or the sole memory is imported as m_0.
+  | .intLoad t none x a => scalarNode false (.int t) x a ops bs
+  | .intLoad t (some (w, s)) x a =>
+    match ops, bs with
+    | [p], [] =>
+      if packedArgOk t w a then pure (packedLoad t w s x a p, [])
+      else unsupported "invalid packed memory argument"
+    | _, _ => unsupported "malformed packed load node"
+  | .floatLoad t x a => scalarNode false (.float t) x a ops bs
+  | .intStore t none x a => scalarNode true (.int t) x a ops bs
+  | .intStore t (some w) x a =>
+    match ops, bs with
+    | [p, v], [] =>
+      if packedArgOk t w a then pure (packedStore t w x a p v, [])
+      else unsupported "invalid packed memory argument"
+    | _, _ => unsupported "malformed packed store node"
+  | .floatStore t x a => scalarNode true (.float t) x a ops bs
+  | .memorySize x =>
+    match ops, bs with
+    | [], [] => pure (method "size" (mk (.get (ident (memName x.toNat)))) [], [])
+    | _, _ => unsupported "malformed memory.size node"
+  | .memoryGrow x =>
+    match ops, bs with
+    | [delta], [] => pure (method "grow" (mk (.get (ident (memName x.toNat)))) [delta], [])
+    | _, _ => unsupported "malformed memory.grow node"
+  | .memoryFill x =>
+    match ops, bs with
+    | [_, _, _], [] => pure (method "fill" (mk (.get (ident (memName x.toNat)))) ops, [])
+    | _, _ => unsupported "malformed memory.fill node"
+  | .memoryCopy dst src =>
+    match ops, bs with
+    | [_, _, _], [] =>
+      let recv := mk (.get (ident (memName dst.toNat)))
+      if dst = src then pure (method "copy" recv ops, [])
+      else pure (method "copy" recv (mk (.get (ident (memName src.toNat))) :: ops), [])
+    | _, _ => unsupported "malformed memory.copy node"
   | .call f => pure (mk (.call (mk (.get (ident (funcName f.toNat)))) ops), [])
   | .intConst t b => pure (intLit t b, [])
   | .floatConst t b => pure (floatLit t b, [])
@@ -462,6 +546,10 @@ def funcTypeOf (m : Wasm.Module) (x : Wasm.TypeIdx) : M Wasm.FuncType :=
 /-- `n` as a 32-bit index (indices of a decoded module are below `2^32`). -/
 def idx (n : Nat) : Fin (2 ^ 32) := ⟨n % 2 ^ 32, Nat.mod_lt _ (by decide)⟩
 
+/-- Imported memory types in Core index order. -/
+def memoryImports (m : Wasm.Module) : List Wasm.MemoryType :=
+  m.imports.filterMap fun im => match im.type with | .memory mt => some mt | _ => none
+
 def importField (m : Wasm.Module) (counts : Nat × Nat) (im : Wasm.Import) :
     M (Located (ModuleField Loc) × (Nat × Nat)) := do
   let (nf, ng) := counts
@@ -478,7 +566,17 @@ def importField (m : Wasm.Module) (counts : Nat × Nat) (im : Wasm.Import) :
       .global (gt.mutability == .var) (← valType gt.value),
       nameAttr :: exportAttrs m (.global ⟨idx ng⟩)⟩
     pure (L (.import_ (L im.moduleName.toUTF8.toList) (L decl)), (nf, ng + 1))
-  | _ => unsupported "imports other than functions and globals"
+  | .memory mt =>
+    -- No offset for memField or loweredExports. With no definitions, the export-order
+    -- check already rules out memory exports. Keep both other index spaces unchanged.
+    if (memoryImports m).length = 1 ∧ m.memories = [] then
+      let decl : ImportDecl := ⟨ident (memName 0),
+        .memory (match mt.address with | .i32 => .i32 | .i64 => .i64)
+          (some (UInt64.ofNat mt.limits.min.val, mt.limits.max.map fun x => UInt64.ofNat x.val))
+          none false, [nameAttr]⟩
+      pure (L (.import_ (L im.moduleName.toUTF8.toList) (L decl)), (nf, ng))
+    else unsupported "an imported memory must be the only memory"
+  | _ => unsupported "imports other than functions, globals and memories"
 
 /-- A literal without its ascription: in a typed global initializer the declared type fixes
 the literal's type, and an ascription is not a constant expression. -/
@@ -515,6 +613,15 @@ def funcField (m : Wasm.Module) (i : Nat) (f : Wasm.Func) (body : List Term) :
     (label, decls ++ stmts)
     (exportAttrs m (.func ⟨idx i⟩) ++ startAttrs m i)))
 
+/-- A defined memory as a field, with its export attributes. Core memories are plain: they
+carry an address type and limits only, so the field has no page size, no `shared` flag and no
+data. The limits are below `2 ^ 64` (`Fin (2 ^ 64)`), so `UInt64.ofNat` is exact. -/
+def memField (m : Wasm.Module) (i : Nat) (mt : Wasm.MemoryType) : Located (ModuleField Loc) :=
+  L (.memory (ident (memName i))
+    (match mt.address with | .i32 => .i32 | .i64 => .i64)
+    (some (UInt64.ofNat mt.limits.min.val, mt.limits.max.map fun x => UInt64.ofNat x.val))
+    none false [] (exportAttrs m (.memory ⟨idx i⟩)))
+
 /-- The export section a field list lowers to: each field's export attributes, in field
 order. -/
 def loweredExports (m : Wasm.Module) (nfi ngi : Nat) : List Wasm.Export :=
@@ -524,9 +631,10 @@ def loweredExports (m : Wasm.Module) (nfi ngi : Nat) : List Wasm.Export :=
     | .func _ => (xs ++ [.func ⟨idx nf⟩], nf + 1, ng)
     | .global _ => (xs ++ [.global ⟨idx ng⟩], nf, ng + 1)
     | _ => (xs, nf, ng)) ([], 0, 0)).1
+  let memTargets := (List.range m.memories.length).map fun i => Wasm.ExternIdx.memory ⟨idx i⟩
   let globalTargets := (List.range m.globals.length).map fun i => Wasm.ExternIdx.global ⟨idx (ngi + i)⟩
   let funcTargets := (List.range m.funcs.length).map fun i => Wasm.ExternIdx.func ⟨idx (nfi + i)⟩
-  (importTargets ++ globalTargets ++ funcTargets).flatMap fun x =>
+  (importTargets ++ memTargets ++ globalTargets ++ funcTargets).flatMap fun x =>
     m.exports.filter fun e => e.index == x
 
 /-- **Decompile** a valid module to the full Wax AST. -/
@@ -550,10 +658,10 @@ def decompile (m : Wasm.Module) : M (Module Loc) := do
     pure (fs ++ [f], c')) ([], 0, 0)
   let globals ← m.globals.zipIdx.mapM fun (g, i) => globalField m (ngi + i) g
   let funcs ← (m.funcs.zip bodies).zipIdx.mapM fun ((f, b), i) => funcField m (nfi + i) f b
-  unless m.memories.isEmpty && m.tables.isEmpty && m.data.isEmpty && m.elems.isEmpty &&
-      m.tags.isEmpty do
-    unsupported "memories, tables, data, element segments or tags"
-  pure (types ++ imports ++ globals ++ funcs)
+  unless m.tables.isEmpty && m.data.isEmpty && m.elems.isEmpty && m.tags.isEmpty do
+    unsupported "tables, data, element segments or tags"
+  let mems := m.memories.zipIdx.map fun (mt, i) => memField m i mt
+  pure (types ++ imports ++ mems ++ globals ++ funcs)
 
 /-- **Decompile bytes**: certified decoding and validation (`Input.ofBytes`), then
 `decompile`. -/

@@ -522,6 +522,8 @@ structure State where
   recursiveCallDiagnostic : Bool := false
   /-- Opt in to fresh identity for admitted bound string-search selections. -/
   boundSearchIdentity : Bool := false
+  /-- Opt in to the live set cardinality case of the existing `len` builtin. -/
+  setCardinality : Bool := false
 
 inductive MatchesParameter where
   | pattern | str
@@ -702,6 +704,9 @@ inductive Error where
   | notCallable
   | arity (expected supplied : Nat)
   | recursiveCall (declaration : Nat)
+  /-- No remaining activation permit in the bounded recursive profile. This
+  is not a host stack-overflow diagnostic. -/
+  | recursiveActivationLimit (declaration : Nat)
   | invalidStar
   | invalidStarStar
   | keywordMustBeString (key : Value)

@@ -51,11 +51,29 @@ def int32Cell (input : KBytes) (array : PrimitiveArray) (start index : Nat) : Op
 
 def offsetsStart (array : PrimitiveArray) (start : Nat) : Nat := start + bitmapLength array
 
-def offsetAt (input : KBytes) (array : PrimitiveArray) (start index : Nat) : Nat :=
-  input.read (offsetsStart array start + 4 * index) 4
+/-- Offset `index` of a variable-width column whose offsets are `width` bytes
+wide, read little-endian as an unsigned word of `8 * width` bits. The 32-bit
+(`utf8`, `binary`) and 64-bit (`largeUtf8`, `largeBinary`) layouts share it. -/
+def offsetWordAt (width : Nat) (input : KBytes) (array : PrimitiveArray) (start index : Nat) :
+    Nat :=
+  input.read (offsetsStart array start + width * index) width
 
-def dataStartOf (array : PrimitiveArray) (start : Nat) : Nat :=
-  offsetsStart array start + paddedLength (4 * (array.length + 1))
+/-- Where the data of a variable-width column with `width`-byte offsets starts:
+after `length + 1` offsets, padded. -/
+def dataStartAt (width : Nat) (array : PrimitiveArray) (start : Nat) : Nat :=
+  offsetsStart array start + paddedLength (width * (array.length + 1))
+
+/-- The padded size of a variable-width array with `width`-byte offsets:
+bitmap, offsets, then data up to the last offset. -/
+def variableBytes (width : Nat) (input : KBytes) (array : PrimitiveArray) (start : Nat) : Nat :=
+  bitmapLength array + paddedLength (width * (array.length + 1)) +
+    paddedLength (offsetWordAt width input array start array.length)
+
+/-- The 32-bit offsets of `utf8` (and `binary`) columns. -/
+def offsetAt (input : KBytes) (array : PrimitiveArray) (start index : Nat) : Nat :=
+  offsetWordAt 4 input array start index
+
+def dataStartOf (array : PrimitiveArray) (start : Nat) : Nat := dataStartAt 4 array start
 
 def utf8Text (input : KBytes) (array : PrimitiveArray) (start index : Nat) : Option String :=
   let lo := offsetAt input array start index
@@ -65,20 +83,46 @@ def utf8Text (input : KBytes) (array : PrimitiveArray) (start index : Nat) : Opt
 def utf8Cell (input : KBytes) (array : PrimitiveArray) (start index : Nat) : Option Value :=
   if validAt input array start index then (utf8Text input array start index).map .utf8 else none
 
-def fieldType : ValueType → FieldType
-  | .int32 => .int32
-  | .utf8 => .utf8
+/-- The byte width of a fixed-width type. `bool` is bit-packed and `utf8`,
+`binary`, `largeUtf8` and `largeBinary` are variable-width; they have width 0
+here. -/
+def intWidth : ValueType → Nat
+  | .int8 | .uint8 => 1
+  | .int16 | .uint16 => 2
+  | .int32 | .uint32 | .float32 => 4
+  | .int64 | .uint64 | .float64 => 8
+  | .utf8 | .binary | .largeUtf8 | .largeBinary | .bool => 0
 
+/-- The types this profile admits as PLAIN columns. The shared carrier has
+cells only for `int32` and `utf8`; `int8`, `int16` and `int64` occur only as
+CATEGORY indices (`V1.Category`). -/
+def admitted : ValueType → Bool
+  | .int32 | .utf8 => true
+  | _ => false
+
+/-- The table field type of an admitted column. It is only used for admitted
+types; the other integer types have no carrier cells. -/
+def fieldType : ValueType → FieldType
+  | .utf8 => .utf8
+  | _ => .int32
+
+/-- The padded size of a PLAIN array: bitmap, then fixed-width values or
+variable-width offsets and data. `feather.cc` writes and loads `utf8` and
+`binary` through its `is_binary_like` branches with 32-bit offsets, and
+`largeUtf8` and `largeBinary` through its `is_large_binary_like` branches with
+64-bit offsets. -/
 def totalBytesOf (input : KBytes) (array : PrimitiveArray) (start : Nat) : Nat :=
   match array.type with
-  | .int32 => bitmapLength array + paddedLength (4 * array.length)
-  | .utf8 => bitmapLength array + paddedLength (4 * (array.length + 1)) +
-      paddedLength (offsetAt input array start array.length)
+  | .utf8 | .binary => variableBytes 4 input array start
+  | .largeUtf8 | .largeBinary => variableBytes 8 input array start
+  | .bool => bitmapLength array + paddedLength ((array.length + 7) / 8)
+  | type => bitmapLength array + paddedLength (intWidth type * array.length)
 
 def cellAt (input : KBytes) (array : PrimitiveArray) (start index : Nat) : Option Value :=
   match array.type with
   | .int32 => int32Cell input array start index
   | .utf8 => utf8Cell input array start index
+  | _ => none
 
 /-- The `utf8` offset and text obligations of one column. -/
 structure Utf8Wire (input : KBytes) (array : PrimitiveArray) (start : Nat) : Prop where
@@ -92,6 +136,7 @@ structure Utf8Wire (input : KBytes) (array : PrimitiveArray) (start : Nat) : Pro
 /-- One column buffer at `start`, holding `cells`. -/
 structure ColumnWire (input : KBytes) (numRows start : Nat) (column : Column)
     (cells : List (Option Value)) : Prop where
+  admittedType : admitted column.values.type = true
   encoding : column.values.encoding = .plain
   length : column.values.length = numRows
   offset : column.values.offset = start
@@ -127,6 +172,7 @@ structure Wire {input : KBytes} (framing : LegacyFraming input) (table : Table)
 inductive ProfileError where
   | metadata (error : Error)
   | headerPadding
+  | unsupportedType (column : Nat)
   | unsupportedEncoding (column : Nat)
   | length (column : Nat)
   | offset (column : Nat)
@@ -158,6 +204,7 @@ def checkText (input : KBytes) (array : PrimitiveArray) (start index : Nat) :
 def checkColumn (input : KBytes) (numRows index cursor : Nat) (column : Column) :
     Except ProfileError (List (Option Value)) := do
   let array := column.values
+  ensure (admitted array.type = true) (.unsupportedType index)
   ensure (array.encoding = .plain) (.unsupportedEncoding index)
   ensure (array.length = numRows) (.length index)
   ensure (array.offset = cursor ∧ cursor % 8 = 0) (.offset index)

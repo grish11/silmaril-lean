@@ -31,9 +31,9 @@ library:
 CERBERUS_TARGETS := CerberusTests cerb-lean ail-lean core-lean core-elab cfront \
 	ci_cerberus_genuine_oracle ci_cerberus_elaboration_oracle ci_cerberus_integer_cast \
 	ci_cerberus_parameter_call ci_cjson_array_size_context ci_cjson_array_item_context ci_cjson_array_item_machine
-# The C compiler's executables (docs/projects/ccomp.md).
+# The C compiler's executables (docs/projects/compilers/ccomp.md).
 CCOMP_TARGETS := ccomp ccomp-legacy ccomp-verified csem decompile
-CHECK_TARGETS ?= sqlite_file_format_compatibility sqlite_lean sqlite_image_lean Silmaril SilmarilSpecTec SilmarilSpecTecMeta SilmarilWasiWit SilmarilWasmProject SilmarilLogicGraphData ProjectSelfTest wasm-pages elf-pages sqlelf-pages wasm-region-map $(WASM_TOOLS) wasm-shell-lean $(CERBERUS_TARGETS) SysVTvExample CompilesToExamples cexplorer-export $(CCOMP_TARGETS)
+CHECK_TARGETS ?= sqlite_file_format_compatibility sqlite_lean sqlite_image_lean sqlite_vacuum_lean Silmaril SilmarilSpecTec SilmarilSpecTecMeta SilmarilWasiWit SilmarilWasmProject SilmarilLogicGraphData ProjectSelfTest wasm-pages elf-pages sqlelf-pages wasm-region-map $(WASM_TOOLS) wasm-shell-lean $(CERBERUS_TARGETS) SysVTvExample CompilesToExamples cexplorer-export $(CCOMP_TARGETS)
 MULTIPART_JSONL_TARGETS := MultipartJsonlPages MultipartJsonlConcordance \
 	+Silmaril.Formats.Multipart.Jsonl.Concordance.Thms \
 	+Silmaril.Formats.Multipart.Jsonl.Concordance.Capture
@@ -42,12 +42,21 @@ CHECK_TARGETS += $(MULTIPART_JSONL_TARGETS)
 CHECK_TARGETS += +Silmaril.Servers.Redis.Trace.Typed.Thms
 CHECK_TARGETS += +Silmaril.Formats.Car.Thms +Silmaril.Formats.Dasl.Car.Thms
 CHECK_TARGETS += +Silmaril.Formats.Email.Eml.Audits
+CHECK_TARGETS += sqlite-whole-image-regression +Silmaril.Formats.Sqlite.Integrity.WholeImage.Thms
+CHECK_TARGETS += +Silmaril.Formats.Sqlite.Integrity.Rootless.Thms
+CHECK_TARGETS += sqlite-reports-regression +Silmaril.Formats.Sqlite.Integrity.Report.Thms
+CHECK_TARGETS += sqlar-lean +Silmaril.Cli.Spec.Sqlar.Thms +Silmaril.Formats.Sqlite.Sqlar.Thms +Silmaril.Formats.Sqlite.Sqlar.Native.Thms +Silmaril.Apps.Sqlar.Thms
 CHECK_TARGETS += sqlite-result-csv-regression +Silmaril.Formats.Sqlite.ResultInterop.Csv.Checks
 CHECK_TARGETS += sqlite-result-parquet-regression +Silmaril.Formats.Sqlite.ResultInterop.Parquet.Checks
 CHECK_TARGETS += sqlite-result-text-regression +Silmaril.Formats.Sqlite.ResultInterop.Utf8.Checks
 CHECK_TARGETS += sqlite-result-text-parquet-regression +Silmaril.Formats.Sqlite.ResultInterop.Utf8.Parquet.Checks
 CHECK_TARGETS += sqlite-projection-parquet-regression +Silmaril.Formats.Sqlite.ResultInterop.Utf8.Parquet.Projection.Checks
 CHECK_TARGETS += +Silmaril.X86.PureLeaf.Thms +Silmaril.X86.PureLeaf.CFG.Thms sqlite-pure-propose
+X86_ABI_TARGETS := +Silmaril.X86.ABI +Silmaril.X86.ABI.Examples +Silmaril.X86.ABI.Contract.Examples \
+	+Silmaril.X86.ABI.Bridge.Examples \
+	+Silmaril.X86.ABI.SysV.Examples.Thms +Silmaril.X86.ABI.SysV.Contract.Examples.Thms
+X86_ABI_SCOPE := Silmaril +Silmaril.X86.ABI +Silmaril.X86.ABI.% +Silmaril.Proofs.X86.ABI.%
+X86_ABI_TESTS := tests/x86/abi-indexed tests/x86/abi-linux tests/x86/abi-sysv
 CHECK_TARGETS += +Silmaril.Proofs.Semantics.ModuleTranslation.Link.Checks \
 	+Silmaril.Proofs.Elf.Link.Translation.Checks
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteJulianDay.Thms
@@ -103,6 +112,7 @@ CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.PeripheralWrite.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.PeripheralClock.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.SegmentInterval.Tests
 CHECK_TARGETS += +Silmaril.Languages.DateTime.Tests
+CHECK_TARGETS += +Silmaril.Semantics.MaurerMachine.Audits
 
 CHECK_TARGETS += PeggyInstitutionTests PeggySortMapTests
 CHECK_TARGETS += PeggyEquationalTests
@@ -133,21 +143,37 @@ SQLITE_LEMON_TARGETS += +Silmaril.Formats.Sqlite.Grammar.Lemon.Emitted.SourceLoo
 SQLITE_LEMON_TARGETS += +Silmaril.Formats.Sqlite.Grammar.Lemon.Emitted.GrammarSource.Thms
 
 # Files Lake never reads. Source gates and standalone tool checks are separate.
+# tests/lem, tests/hol4 and tests/isabelle hold the Lem, HOL4 and Isabelle fixtures and drivers
+# that the project guides (docs/projects/logic) run by hand against pinned external provers; no
+# check recipe or workflow runs them, and their .lean files are no Lake module.
 SCOPE_EXCLUDE := 'docs/**' '**/*.md' 'scripts/**' 'apps/**' 'problems/**' 'specs/wasm/**' \
 	'tools/process-release/**' 'tools/verification-projects/**' 'tools/silmaril-project/**' \
 	'tools/c-tv/**' 'tools/x86-lift/**' 'tools/litmus-x86/**' 'tools/litmus-run/**' 'examples/litmus-c/**' \
-	'tools/sqlite-call-graph/**' 'references.bib' \
-	policy.toml regions.toml
+	'tools/sqlite-call-graph/**' 'references.bib' 'tests/lem/**' 'tests/hol4/**' 'tests/isabelle/**' \
+	regions.toml $(foreach dir,$(X86_ABI_TESTS),'$(dir)/**')
+# `cov-lake-cache scope --exclude` drops even a file Lake reads, so `make scope` first checks that
+# no exclusion covers a Lake configuration file, a module, a `needs` input or a file a module
+# names (scripts/check-scope-exclusions.py). Accepted: the wasmComponentsBlobs directory hashes
+# its README, which no module reads. policy.toml is not excluded: `sqlelf-check`'s self-test
+# reads its standard axioms, so a change to it selects every target.
+SCOPE_EXCLUDE_ALLOW := examples/wasm-components/README.md
 
 # Inputs of standalone check recipes that no Lake target reads. A change to them selects
 # every target, so the recipe that consumes them runs.
 SCOPE_FULL := tests/formats/sqlite-split-leaf corpus/elf/sqlite/x86_64 \
-	scripts/multipart-jsonl tools/multipart-jsonl
+	scripts/multipart-jsonl tools/multipart-jsonl tests/automata/life-universality
 
 # Print CHECK_TARGETS, narrowed to what the change from BASE can affect when BASE is set.
 scope:
 	@if [ -n "$(BASE)" ] && git diff --quiet "$(BASE)" -- $(SCOPE_FULL); then \
-		cov-lake-cache scope --base "$(BASE)" $(addprefix --exclude ,$(SCOPE_EXCLUDE)) -- $(CHECK_TARGETS); \
+		$(PYTHON) -I scripts/check-scope-exclusions.py $(addprefix --allow ,$(SCOPE_EXCLUDE_ALLOW)) \
+			-- $(SCOPE_EXCLUDE) && \
+		targets=$$(cov-lake-cache scope --base "$(BASE)" $(addprefix --exclude ,$(SCOPE_EXCLUDE)) -- $(CHECK_TARGETS)) || exit; \
+		if ! git diff --quiet "$(BASE)" -- $(X86_ABI_TESTS); then \
+			case " $$targets " in *" Silmaril "*|*" +Silmaril.X86.ABI "*) ;; \
+				*) targets="$${targets:+$$targets }+Silmaril.X86.ABI" ;; esac; \
+		fi; \
+		printf '%s\n' "$$targets"; \
 	else \
 		echo $(CHECK_TARGETS); \
 	fi
@@ -279,6 +305,15 @@ SQLITE_SEAM_CHECK_TARGETS := \
 	+Silmaril.Elf.Corpus.SqliteMutex.Checks \
 	+Silmaril.Machine.SQLite.CommandProcessor.Checks \
 	+Silmaril.Machine.SQLite.CommandProcessor.Execute.Checks \
+	+Silmaril.Machine.SQLite.Session.Thms \
+	+Silmaril.Machine.SQLite.Spec.Vfs.Trace.Interleaving.Thms \
+	+Silmaril.Machine.SQLite.Spec.Vfs.Trace.Interleaving.Examples \
+	+Silmaril.Machine.SQLite.Session.WriteAdapter.Checks \
+	+Silmaril.Machine.SQLite.Spec.Vfs.Trace.Models.Checks \
+	+Silmaril.Machine.SQLite.Spec.Vfs.Trace.ProgramModels.Thms \
+	+Silmaril.Machine.SQLite.Spec.Vfs.Trace.Examples \
+	+Silmaril.Machine.SQLite.Spec.Vfs.Trace.Program.Checks \
+	+Silmaril.Machine.SQLite.Spec.Vfs.Trace.Integration.Examples \
 	+Silmaril.Elf.BindEq.Thms
 CHECK_TARGETS += $(SQLITE_SEAM_CHECK_TARGETS)
 
@@ -433,8 +468,24 @@ datetime-interop-check:
 check-runtime: check-runtime-core
 	$(MAKE) check-runtime-rvsdg
 
+# The standalone Linux scripts and C probe are outside Lake's module graph.
+.PHONY: x86-abi-check
+x86-abi-check:
+	$(CHECK_GROUP_BUILD) $(X86_ABI_TARGETS)
+	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/x86/abi-indexed/Axioms.lean
+	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/x86/abi-linux/Contract.lean
+	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tests/x86/abi-linux/Regression.lean
+	@set -eu; if [ "$$(uname -sm)" = "Linux x86_64" ]; then \
+		d=$$(mktemp -d); trap 'rm -rf "$$d"' EXIT; \
+		probe() { $(CC) -std=c11 -O0 -Wall -Wextra -Werror "$$@" tests/x86/abi-sysv/crosscheck.c -o "$$d/probe"; "$$d/probe"; }; \
+		probe; echo 'System V native probe passed'; \
+		if grep -qw avx512f /proc/cpuinfo; then probe -mavx512f; echo 'System V AVX-512F probe passed'; \
+		else echo 'Skipping AVX-512F probe on this CPU'; fi; \
+	else echo 'Skipping native System V probe outside Linux x86-64'; fi
+
 check-runtime-core:
 	$(MAKE) process-gates
+	$(if $(filter $(X86_ABI_SCOPE),$(CHECK_TARGETS)),$(MAKE) x86-abi-check)
 	$(if $(filter Silmaril +Silmaril.Servers.Redis.Trace.% +Silmaril.Proofs.Servers.Redis.Trace,$(CHECK_TARGETS)),\
 		$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tools/redis-trace/Demo.lean)
 	$(if $(filter Silmaril +Silmaril.Servers.Redis.Trace.Typed.% +Silmaril.Proofs.Servers.Redis.Trace.Typed,$(CHECK_TARGETS)),\
@@ -470,6 +521,9 @@ check-runtime-core:
 	$(if $(filter Silmaril +Silmaril.SSA.Isotope.LambdaSSA.% +Silmaril.Proofs.SSA.Isotope.LambdaSSA.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.Category.Feedback.Thms +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.Category.Singleton.Coproducts.Thms +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithBoundEntryEta.Example.Thms +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.Category.Singleton.Denotation.Functor.ITree.Reflection.Defs && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/LambdaSSAPaperImports.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.Isotope.LambdaSSA.% +Silmaril.Proofs.SSA.Isotope.LambdaSSA.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.UnaryReturn.Thms +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.BoundSimulation.InstructionFree.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/LambdaSSAUnaryReturn.lean)
 	$(if $(filter sqlite_file_format_compatibility,$(CHECK_TARGETS)),bash tests/formats/sqlite-tranche/run.sh)
+	$(if $(filter sqlite-whole-image-regression,$(CHECK_TARGETS)),$(PYTHON) -I tests/formats/sqlite-whole-image/check.py)
+	$(if $(filter sqlite-reports-regression,$(CHECK_TARGETS)),$(PYTHON) -I tests/formats/sqlite-reports/check.py)
+	$(if $(filter sqlar-lean,$(CHECK_TARGETS)),bash tests/formats/sqlar/reference.sh)
 	$(if $(filter sqlite-result-csv-regression,$(CHECK_TARGETS)),.lake/build/bin/sqlite-result-csv-regression)
 	$(if $(filter sqlite-result-parquet-regression,$(CHECK_TARGETS)),.lake/build/bin/sqlite-result-parquet-regression)
 	$(if $(filter sqlite-result-text-regression,$(CHECK_TARGETS)),.lake/build/bin/sqlite-result-text-regression)
@@ -494,6 +548,7 @@ check-runtime-core:
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.NestedTheta.Petri.Isomorphism.% +Silmaril.Proofs.SSA.RVSDG.NestedTheta.Petri.Isomorphism.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.RVSDG.NestedTheta.Petri.Isomorphism.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGNestedPetriIsomorphism.lean)
 	$(if $(filter sqlite_lean,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.Cli.Spec.LeanSqliteShell.Thms && $(PYTHON) -I tests/formats/sqlite-shell/check.py)
 	$(if $(filter sqlite_image_lean,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) sqlite_lean sqlite_write_profile_tests && $(PYTHON) -I tests/formats/sqlite-shell/check.py --writer)
+	$(if $(filter sqlite_vacuum_lean,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) sqlite_vacuum_lean +Silmaril.Formats.Sqlite.Vacuum.Thms && tests/formats/sqlite-vacuum/run.sh)
 	$(if $(filter Silmaril +Silmaril.Formats.Sqlite.VirtualTable.% +Silmaril.Proofs.Formats.Sqlite.VirtualTable.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" tests/formats/sqlite-virtual-table/run.sh)
 	$(if $(filter Silmaril +Silmaril.Machine.SqliteVfs.FileView.Admission.Frontend.OrderedChunks.% +Silmaril.Proofs.Machine.SqliteVfs.FileView.Admission.Frontend.OrderedChunks.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" tests/formats/sqlite-split-leaf/run.sh)
 	$(if $(filter Silmaril +Silmaril.Crypto.Blake3.Range.Check.Defs +Silmaril.Containers.Cas.Blake3.Thms,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.Crypto.Blake3.Range.Check.Defs +Silmaril.Containers.Cas.Blake3.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/crypto/Blake3Range.lean)
@@ -509,7 +564,11 @@ check-runtime-core:
 	$(if $(filter Silmaril +Silmaril.Wasm.V1.Intrinsic.Scalar.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/V1Intrinsic.lean)
 	$(if $(filter Silmaril +Silmaril.Wasm.Lime1.Execution.Callout +Silmaril.Wasm.Lime1.Execution.Instantiation +Silmaril.Wasm.Lime1.ToCore,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.Wasm.Lime1.Execution.Callout +Silmaril.Wasm.Lime1.Execution.Instantiation +Silmaril.Wasm.Lime1.ToCore && $(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/LimeFloat.lean)
 	$(if $(filter Silmaril +Silmaril.Wasm.Validation.Generic.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/inductive-generic/Regression.lean)
-	$(if $(filter Silmaril +Silmaril.Wasm.Validation.Generic.SSA.Thms +Silmaril.Wasm.Validation.Generic.Signature.Lowering,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/inductive-generic/TypeBoundary.lean)
+	$(if $(filter Silmaril +Silmaril.Wasm.Validation.Generic.SSA.Thms +Silmaril.Wasm.Validation.Generic.Signature.Lowering,$(CHECK_TARGETS)),\
+		$(CHECK_GROUP_BUILD) +Silmaril.Wasm.Validation.Generic.SSA.Thms +Silmaril.Wasm.Validation.Intrinsic.ReifyThms \
+		+Silmaril.Wasm.Validation.Generic.Signature.Lowering +Silmaril.Wasm.SSA.Translate.Thms \
+		+Silmaril.Wasm.SSA.Fragment.Thms +Silmaril.SSA.Isotope.Types.Thms && \
+		$(LAKE) env lean -DwarningAsError=true tests/wasm/inductive-generic/TypeBoundary.lean)
 	$(if $(filter Silmaril +Silmaril.Wasm.Profiles.Thms +Silmaril.Wasm.Profiles.Binary,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/Regression.lean)
 	$(if $(filter Silmaril +Silmaril.Wasm.Profiles.ISA.Binary +Silmaril.Wasm.Profiles.ISA.Versions,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/ISA.lean)
 	$(if $(filter Silmaril +Silmaril.Wasm.Profiles.Functional.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/Functional.lean)
@@ -596,6 +655,7 @@ check-runtime-rvsdg:
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Isomorphism.Tail.Prefix.% +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Tail.Prefix.% +Silmaril.Proofs.SSA.RVSDG.Interprocedural.Runtime.Isomorphism.Tail.Prefix.% +Silmaril.Proofs.SSA.RVSDG.Interprocedural.Runtime.Recursive.Tail.Prefix.% +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.TailCall.% +Silmaril.Proofs.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.TailCall.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Isomorphism.Tail.Prefix.Thms +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.TailCall.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGRecursivePrimitivePrefix.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.% +Silmaril.Proofs.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.Descent.ThetaReach.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGRecursiveContinuations.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.Descent.% +Silmaril.Proofs.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.Descent.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.SSA.RVSDG.Interprocedural.Runtime.Recursive.Continuation.Descent.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGRecursiveDescent.lean)
+	$(if $(filter Silmaril +Silmaril.Automata.CA.% +Silmaril.Proofs.Automata.CA.%,$(CHECK_TARGETS)),$(CHECK_GROUP_BUILD) +Silmaril.Automata.CA.Life.Universality.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/automata/life-universality/Audit.lean)
 
 .PHONY: acl2-package-source-check
 acl2-package-source-check:
@@ -851,7 +911,7 @@ multipart-jsonl-replay:
 	LAKE="$(LAKE)" $(PYTHON) -I scripts/multipart-jsonl/check.py
 	LAKE="$(LAKE)" $(PYTHON) -I scripts/multipart-jsonl/check-emitter.py
 
-# The ELF reader's pinned files, generated modules and explorer data (docs/projects/elf-reader.md).
+# The ELF reader's pinned files, generated modules and explorer data (docs/projects/systems/elf-reader.md).
 ELF_PINNED := $(foreach n,HelloGcc HelloClang Sha256sum ZlibChecksums ZlibLibz GlibcLibm GlibcLibc,\
 	Silmaril.Elf.Staged.Pinned.$(n).Thms Silmaril.Elf.Staged.Pinned.$(n).Functions)
 ELF_REGION_PROOFS := Silmaril.Elf.Staged.Pinned.HelloGcc.Regions.Examples.Thms \
@@ -981,48 +1041,58 @@ project-tool:
 # local or build-service HEAD may be a commit GitHub does not have, and its links would be broken.
 PAGES_SOURCE_URL ?= https://github.com/hiloopai/silmaril-lean
 PAGES_SOURCE_REV ?=
-# Compress only the worker-to-runner transport; Hosted CAS still serves the original
-# SQLite bytes after extraction. This keeps large public catalogs below the
-# prove service's per-output-file transfer limit without changing that limit.
+# A reused worker can have unmarked Explorer directories and stale sidecars.
+# Keep the checkout and build caches in place, but archive only a fresh _site.
+PAGES_ARCHIVE_ROOT :=
+override PAGES_DIR := $(if $(PAGES_ARCHIVE_ROOT),$(PAGES_ARCHIVE_ROOT)/)_site
+
 .PHONY: pages-archive
-pages-archive: pages
-	cp build/bin/silmaril-project _site/.silmaril-project-bin
-	tar -czf pages-site.tar.gz _site
-	rm -f _site/.silmaril-project-bin
+pages-archive:
+	@set -eu; \
+	stage=$$(mktemp -d .pages.XXXXXXXX); \
+	trap 'rm -rf "$$stage"' EXIT; \
+	$(MAKE) pages PAGES_ARCHIVE_ROOT="$$stage"
 
 pages: project-tool
 	build/bin/silmaril-project dump --lake lake
 	build/bin/silmaril-project check
 	build/bin/silmaril-project sqlite --httpvfs > /dev/null
-	mkdir -p _site
+	mkdir -p "$(PAGES_DIR)"
 	# Add the public corpus to the same DB the published Corpus tab opens.
-	rm -f _site/project.sqlite
-	PYTHONPATH="$(CURDIR)/scripts/corpus" $(PYTHON) scripts/corpus/database.py --base .lake/silmaril/project.sqlite --output _site/project.sqlite \
+	rm -f "$(PAGES_DIR)/project.sqlite"
+	PYTHONPATH="$(CURDIR)/scripts/corpus" $(PYTHON) scripts/corpus/database.py --base .lake/silmaril/project.sqlite --output "$(PAGES_DIR)/project.sqlite" \
 	  $(if $(PAGES_SOURCE_REV),--source-rev $(PAGES_SOURCE_REV))
 	# The component-test page reads the binaries, their WAT, the report and the oracle's results.
-	mkdir -p _site/component-tests
-	cp examples/component-tests/*.wasm examples/component-tests/*.wat examples/component-tests/*.json _site/component-tests/
-	$(PYTHON) -I tools/compiler-explorer/fixtures.py viewer --out _site
-	$(PYTHON) -I tools/compiler-explorer/pages.py --project _site/project.sqlite --out _site/compiler
+	mkdir -p "$(PAGES_DIR)/component-tests"
+	cp examples/component-tests/*.wasm examples/component-tests/*.wat examples/component-tests/*.json "$(PAGES_DIR)/component-tests/"
+	$(PYTHON) -I tools/compiler-explorer/fixtures.py viewer --out "$(PAGES_DIR)"
+	$(PYTHON) -I tools/compiler-explorer/pages.py --project "$(PAGES_DIR)/project.sqlite" --out "$(PAGES_DIR)/compiler"
 	# The Wasm component, module and function pages read static files next to the page.
 	lake build wasm-pages
-	.lake/build/bin/wasm-pages silmaril/artifacts.toml _site
+	.lake/build/bin/wasm-pages silmaril/artifacts.toml "$(PAGES_DIR)"
 	# The acceptor section reads the committed Wasmtime harness report (make acceptor-report).
-	cp tools/wasm-acceptor-harness/report.json _site/acceptor-runs.json
+	cp tools/wasm-acceptor-harness/report.json "$(PAGES_DIR)/acceptor-runs.json"
 	# The WAST tab reads the committed spec-suite report and oracle results.
-	$(PYTHON) -I tools/wasm-wast/gen.py site _site
-	# The Containers tab reads the descriptions of the worked examples (docs/projects/containers-examples.md).
+	$(PYTHON) -I tools/wasm-wast/gen.py site "$(PAGES_DIR)"
+	# The Containers tab reads the descriptions of the worked examples (docs/projects/systems/containers-examples.md).
 	lake build --wfail Silmaril.Containers.Noop.Thms Silmaril.Containers.Fixtures.Thms Silmaril.Containers.Mini.Thms Silmaril.Containers.Http.Thms Silmaril.Containers.HttpServe.Thms
-	lake env lean --run examples/containers/Examples.lean --json _site/containers-examples.json
+	lake env lean --run examples/containers/Examples.lean --json "$(PAGES_DIR)/containers-examples.json"
 	# The ELF pages read the checked theorem modules of the pinned files (tools/elf-pages).
 	lake build --wfail elf-pages $(ELF_PINNED) $(ELF_REGION_PROOFS) Silmaril.Elf.Staged.Pinned.ZlibChecksums.Contracts
-	lake env .lake/build/bin/elf-pages _site
+	lake env .lake/build/bin/elf-pages "$(PAGES_DIR)"
 	# The SQLELF elf_sections tables read their checked theorem modules (tools/sqlelf-pages).
 	lake build --wfail sqlelf-pages
-	lake env .lake/build/bin/sqlelf-pages _site
+	lake env .lake/build/bin/sqlelf-pages "$(PAGES_DIR)"
 	# Index the finished SQLite snapshot and all of the published sidecars.
-	build/bin/silmaril-project explore --db _site/project.sqlite --out _site/index.html --vfs-chunk 65536 \
+	build/bin/silmaril-project explore --db "$(PAGES_DIR)/project.sqlite" --out "$(PAGES_DIR)/index.html" --vfs-chunk 65536 \
 	  $(if $(PAGES_SOURCE_REV),--source-url $(PAGES_SOURCE_URL) --source-rev $(PAGES_SOURCE_REV))
+ifneq ($(PAGES_ARCHIVE_ROOT),)
+	# Compress only the worker-to-runner transport to fit the per-file transfer limit.
+	cp build/bin/silmaril-project "$(PAGES_DIR)/.silmaril-project-bin"
+	tar -czf "$(PAGES_ARCHIVE_ROOT)/pages-site.tar.gz" -C "$(PAGES_ARCHIVE_ROOT)" _site
+	test ! -d pages-site.tar.gz
+	mv -f "$(PAGES_ARCHIVE_ROOT)/pages-site.tar.gz" pages-site.tar.gz
+endif
 
 # The committed runtime report of the acceptor components (tools/wasm-acceptor-harness/report.json):
 # every suite under Wasmtime, by this fixed command (the report records it and has no timestamps,
@@ -1064,6 +1134,7 @@ help:
 	@echo 'make demo-process  Build the public process headers and theorem slice'
 	@echo 'make demo-sha256   Build the sha256-cli and GNU sha256sum-min end-to-end proofs'
 	@echo 'make process-check Run process facts, layout, catalogue and probe gates'
+	@echo 'make x86-abi-check Run Linux and System V ABI regressions and the native x86-64 probe'
 	@echo 'make stage    Stage already-built tools without compiling'
 
 # The Cerberus oracle replays over benchmarks/cerberus-elaboration/oracle (docs/projects/cerberus.md).

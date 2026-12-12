@@ -128,6 +128,7 @@ inductive Operand (layout : Layout) where
   | classIs (receiver expected : NameRead layout)
   /-- Exact named object identity, originally limited to class values. -/
   | classValueIs (left right : NameRead layout)
+  | isNone (value : NameRead layout)
   | instanceDictionary (receiver : NameRead layout)
   | readAttribute (receiver : NameRead layout) (field : String)
   | readReceiverAttribute (receiver : Operand layout) (field : String)
@@ -923,13 +924,16 @@ def finishListPairTuple {H : Type} (ops : Preparation H) (heap : H) (left right 
   | none => .error .unsupportedAssertionMessage heap
 
 /-- Evaluate all elements in display order before allocation. Retain live
-instance handles even if their fields change after assertion delivery. -/
+instance and class identities, not snapshots of mutable namespaces. -/
 def prepareAssertionMembers (globals : GlobalLookup) (heap : Heap)
     (frame : Frame layout) (items : List (TupleItem layout)) : Except Failure (List AssertionTupleElement) := do
   let values ← items.mapM (TupleItem.evalIn globals heap frame)
   values.mapM fun
     | .linkedInstance value =>
       if (Class.instanceParts heap value).isOk then .ok (.instanceRef value)
+      else .error .unsupportedAssertionMessage
+    | .linkedClass value =>
+      if (heap.liveClassDefinition value).isSome then .ok (.classRef value.identity)
       else .error .unsupportedAssertionMessage
     | .int value => .ok (.integer value)
     | .bool value => .ok (.boolean value)
@@ -2474,6 +2478,9 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let first ← left.evalIn globals heap frame
     let second ← right.evalIn globals heap frame
     Class.exactIdentityIs heap first second
+  | .isNone value => readHeap ops fun heap => do
+    let reached ← value.evalIn globals heap frame
+    return .bool (match reached with | .none => true | _ => false)
   | .stockObjectNe left right => readHeap ops fun heap =>
     (left.evalIn globals heap frame).bind fun lhs =>
       (right.evalIn globals heap frame).bind (Value.stockObjectNe heap lhs)
@@ -3058,6 +3065,11 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
           let first ← left.evalIn globals heap frame
           let second ← right.evalIn globals heap frame
           Class.exactIdentityIs heap first second))
+  | isNone (heap : Heap) (value : NameRead layout) :
+      EvaluatesIn globals frame heap (.isNone value)
+        (withHeap heap (do
+          let reached ← value.evalIn globals heap frame
+          return .bool (match reached with | .none => true | _ => false)))
   | classIs (heap : Heap) (receiver expected : NameRead layout) :
       EvaluatesIn globals frame heap (.classIs receiver expected)
         (withHeap heap ((receiver.evalIn globals heap frame).bind fun value =>

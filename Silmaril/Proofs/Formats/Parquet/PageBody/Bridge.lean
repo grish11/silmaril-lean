@@ -3,6 +3,9 @@ module
 public import Silmaril.Formats.Parquet.PageBody.Defs
 import Silmaril.Formats.Parquet.Payload.Thms
 import Silmaril.Formats.Compression.Lz4Raw.Thms
+import Silmaril.Formats.Compression.Snappy.Wire.Thms
+import Silmaril.Formats.Compression.ContainerSpec.Thms
+import Silmaril.Formats.Compression.Gzip.Thms
 public import Silmaril.Formats.Parquet.Plain.ByteArray.File.Defs
 import Silmaril.Formats.Parquet.Plain.ByteArray.File.Thms
 
@@ -19,24 +22,35 @@ theorem decodes_expands {expected : Nat} {codec : Payload.Codec} {input out : Li
     Expands codec input out := by
   cases decodes with
   | uncompressed => rfl
-  | snappy => exact specified.elim
+  | snappy parsed denotes => exact ⟨_, (Snappy.Wire.parseMember_wire parsed).1, denotes⟩
   | lz4Raw wire denotes => exact ⟨_, wire, denotes⟩
-  | gzip => exact specified.elim
+  | gzip member =>
+    rw [← Gzip.member_eq_decoder] at member
+    obtain ⟨header, spec⟩ := ContainerSpec.gzipMember_iff.mp member
+    exact .last spec
+
+theorem decode_specified_sound {bounds : Payload.Bounds} {codec : Payload.Codec}
+    (specified : Specified codec) {input out : List UInt8}
+    (read : Payload.decode bounds codec.id input = .ok out) :
+    Expands codec input out ∧ input.length = bounds.compressedSize ∧
+      bounds.compressedSize ≤ bounds.compressedLimit ∧ out.length = bounds.expectedSize ∧
+      bounds.expectedSize ≤ bounds.outputLimit := by
+  obtain ⟨codec', found, decodes, compressed, compressedFits, expanded, expandedFits⟩ :=
+    Payload.decode_sound read
+  rw [Payload.Codec.ofId_id] at found
+  cases Option.some.inj found
+  exact ⟨decodes_expands decodes specified, compressed, compressed ▸ compressedFits, expanded,
+    expanded ▸ expandedFits⟩
 
 theorem decode_specified_iff {bounds : Payload.Bounds} {codec : Payload.Codec}
-    (specified : Specified codec) {input out : List UInt8} :
+    (complete : Complete codec) {input out : List UInt8} :
     Payload.decode bounds codec.id input = .ok out ↔
       Expands codec input out ∧ input.length = bounds.compressedSize ∧
         bounds.compressedSize ≤ bounds.compressedLimit ∧ out.length = bounds.expectedSize ∧
         bounds.expectedSize ≤ bounds.outputLimit := by
+  have specified : Specified codec := by cases codec <;> trivial
   constructor
-  · intro read
-    obtain ⟨codec', found, decodes, compressed, compressedFits, expanded, expandedFits⟩ :=
-      Payload.decode_sound read
-    rw [Payload.Codec.ofId_id] at found
-    cases Option.some.inj found
-    exact ⟨decodes_expands decodes specified, compressed, compressed ▸ compressedFits, expanded,
-      expanded ▸ expandedFits⟩
+  · exact decode_specified_sound specified
   · rintro ⟨expands, compressed, compressedFits, expanded, expandedFits⟩
     have extent : Payload.Internal.hasLength bounds.compressedSize input = true :=
       Payload.hasLength_iff.mpr compressed
@@ -54,7 +68,7 @@ theorem decode_specified_iff {bounds : Payload.Bounds} {codec : Payload.Codec}
       simp [Payload.decode, Nat.not_lt.mpr compressedFits, Nat.not_lt.mpr expandedFits, extent,
         Payload.Codec.id, Payload.Codec.ofId, Payload.Internal.decodeCodec, lz4, expanded, bind,
         Except.bind]
-    | _ => exact specified.elim
+    | _ => exact complete.elim
 
 theorem exactPayload_slice {compressed uncompressed : Nat} {codecId : Int} {input output : List UInt8}
     (exact : ScalarPage.ExactPayload compressed uncompressed codecId input output)

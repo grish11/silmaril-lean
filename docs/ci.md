@@ -15,7 +15,8 @@ development-environment checks, but defer the full Lean build until ready.
 | CI helpers | Cache credential/path tests and timing tests | 2 minutes |
 | CI | Require every selected check to pass | 1 minute |
 | CI time budget | Enforce the timing limits below after correctness checks finish | 2 minutes |
-| SQLite strict replay | Cold rebuild and kernel replay of the pinned SQLite ledger, on the paths in its workflow or by hand | 75 minutes |
+| SQLite strict replay | `checks`: Python and Git checks of the frozen ledger inputs on pull requests that touch them; `strict`: cold rebuild and kernel replay, nightly on main or by hand | 5 minutes; 75 minutes |
+| Life universality cold build | [Cache-free Life proof build and audit](projects/computability/life-universality.md#checking), nightly or by hand; on manifest changes, only the retained-pin check | 150 minutes; 5 for the pin check |
 
 `make check` builds the full Lean library and native tools with `--wfail`. It runs
 the layout, process facts, header, SHA artifact, x86 catalogue and offline LPS
@@ -35,31 +36,63 @@ changed. These changes check everything:
   Lake never reads), such as `.github/`, the `Makefile` or `tools/binaryen-lean/`.
 With no Lake target, the job restores nothing and runs only the source checks.
 
+`cov-lake-cache scope --exclude` drops a changed file even when Lake reads it, so `make scope`
+first runs `scripts/check-scope-exclusions.py`. It fails when an exclusion (a Git
+`:(top,glob)` pathspec) covers a file Lake reads:
+- a Lake configuration or toolchain file (`lakefile.toml`, `lakefile.lean`,
+  `lake-manifest.json`, `lean-toolchain`), or a `[[require]]` path dependency;
+- a module of a `lean_lib` or `lean_exe` (Lake's `A.*` is A and its submodules, `A.+` only its
+  submodules);
+- a `needs` input, honouring an `input_dir`'s extension filter;
+- a file a module names with `include_str` or `include_bytes`, or with any other path-like string
+  literal outside comments, such as `wat3_files!` and `blake3_pages_def … from_file`, which
+  `cov-lake-cache` does not know.
+
+Paths that need not exist yet are matched by Git itself. A file an executable reads only when it
+runs looks like a build input too; do not exclude it, since a check recipe may run that
+executable (as `sqlelf-check` reads `policy.toml`). Accepted inputs are listed with their reason
+in `SCOPE_EXCLUDE_ALLOW`. The CI helpers job runs the same check on the Makefile's list
+together with the workflow's additions. The Lem, HOL4 and Isabelle drivers and fixtures in
+`tests/lem`, `tests/hol4` and `tests/isabelle` are excluded: the logic guides run them by hand
+against pinned external provers, and no check recipe reads them.
+
 ## SQLite strict replay
 
-[`sqlite-replay-ledger.yml`](../.github/workflows/sqlite-replay-ledger.yml) rebuilds the pinned
-SQLite artifacts and replays the ledger from a cold Lean build, about 40–65 minutes. It runs
-by hand, or on a ready pull request that changes a path in its `paths` filter. On a pull
-request, the `route` job (about a minute) can skip the replay. The skip needs all of:
+[`sqlite-replay-ledger.yml`](../.github/workflows/sqlite-replay-ledger.yml) guards the frozen
+SQLite ledger, whose pinned milestone ledgers must reproduce byte for byte. Three layers check it:
 
-- the merge diff adds new regular Lean modules under the filter's module directories
-  (`*Sqlite*`, `LeafBundle`, `PureLeaf`, `TranslationRecord`);
-- the replay does not read those modules: they are outside the import closure of
-  [`roots.txt`](../tools/sqlite-replay-ledger/roots.txt) and not named by the drivers;
-- no other changed path anywhere in the diff is a replay input. That rules out drivers,
-  pins, Lake configuration, the toolchain, closure modules, the files they read, and the
-  paths the drivers name.
+1. Pull request CI (`Lean and native`) builds every Lake module the diff can change with
+   `--wfail` on a warm cache, including the replay's Lean roots when the diff reaches them.
+   `make check` then runs the reduced host-side SQLite checks:
+   `examples/sqlite-source-spec/check.sh --lean` and `check-timeout.sh --lean`,
+   `tools/sqlite-diagnostic-predicates/replay.py --lean-only`,
+   `tools/sqlite-pure-leaf/check.py` on its vendored fixtures,
+   `tools/sqlite-leaf-bundle/check.py` with `dasl.py --linked-only`, and
+   `tools/sqlite-canonical-pure/replay.py`. None of them rebuilds SQLite.
+2. The `checks` job of this workflow (under a minute of Python and Git) runs on a pull request
+   that touches the ledger tool, the diagnostic receipts or the frozen baseline inputs (its
+   `paths` filter). It checks that the diagnostic receipts stay compatible with the #6505
+   milestone (`test_diagnostic_history.py`) and that every input in `baseline.json` is
+   byte-identical to the audit revision (`test_baseline.py`). It builds neither Docker nor Lean.
+3. The `strict` job runs the full cold multi-compiler audit nightly on main at 06:43 UTC
+   (`43 6 * * *`) and by hand on any branch, never on pull requests. In the pinned Debian image
+   it rebuilds the SQLite ELF matrix and the ET_REL `sqlite3.o` objects with GCC and Clang and
+   regenerates the Lean source specifications from Clang's AST. It runs what `make check` does
+   not: the full `sqlite-pure-leaf/check.py` (`--clang`, `--matrix`, `--census`), the
+   standalone drivers (`sqlite-leaf-check`, `sqlite-matrix-varint`,
+   `native-compilers/verify.py`, `julian-day.py`, Batches A–E, `tests/cfront/word-diamond`),
+   the standalone Lean replay scripts outside the Lake targets and the `RelatedProofs` axiom
+   audit. It rejects changed inputs, bytes and compiler profiles, and matches the SHA-256 of
+   both milestone ledgers byte for byte.
 
-[`route.py`](../tools/sqlite-replay-ledger/route.py) reads both trees through Git, so no limit
-applies to the number of changed files. A rename counts as both of its names. Main's copy of
-the router decides, in a clean environment, before the pull request's code runs. Any error, or
-any diff entry it cannot parse, runs the replay. After each replay, `route.py --check-built`
-fails if Lake built a workspace module outside the closure of `roots.txt`.
+```sh
+gh workflow run sqlite-replay-ledger.yml --ref <branch>
+```
 
-The `paths` filter has known gaps; the skip rule does not change them. The replay does not run
-for edits that are only to `lakefile.*`, to closure modules outside its globs, or to paths the
-drivers name outside them, such as `tests/cfront/word-diamond`. GitHub also applies `paths` to
-at most 300 changed files.
+Replay a pull request that changes the replay's drivers, fixtures or pins by hand before it
+merges; otherwise the next nightly run reports a regression within a day. A pull request's new
+push cancels its running `checks`. A running nightly replay is never cancelled, and manual runs
+do not cancel each other.
 
 ## CI time budget
 

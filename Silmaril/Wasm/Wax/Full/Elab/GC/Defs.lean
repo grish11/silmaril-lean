@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Wasm.Wax.Full.Elab.Lane.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.Calls.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.GC.Types.Defs
 
 @[expose] public section
@@ -32,7 +32,7 @@ Deliberate differences from upstream:
 * The first error aborts (as in the other lanes); upstream reports and recovers.
 * Declared types are compared by name up to iso-recursive equivalence
   (`TypeTable.equiv`), not through interned ids. No proof relates the two in general;
-  `docs/projects/wasm-wax-full-gc.md` lists the discriminating fixtures checked
+  `docs/projects/wasm/wasm-wax-full-gc.md` lists the discriminating fixtures checked
   against the reference compiler.
 
 Also here: the custom-descriptor forms (`{descriptor(d) | …}`, `e.descriptor`,
@@ -251,7 +251,7 @@ takes the `k`-th of the values `seqWith` bound to them.
 
 Its scope is the struct's own field operands: the rebinding is a permutation of exactly
 the cells bound to the fields' hole locations, so holes of other operands of the
-statement, of a descriptor (typed first and already bound), and of nested blocks are
+statement, of a descriptor (bound to the trailing stack values), and of nested blocks are
 untouched. A nested struct literal reorders its own holes the same way when it is
 elaborated. It does nothing unless the written fields are exactly the declared ones,
 each once, and each of their holes is bound exactly once, so the missing, extra and
@@ -398,13 +398,15 @@ partial def construct? (G : GCEnv) (recur : Recur) (expected : Option IValType) 
     return node i (.structDefault ty) #[← constructionResult G loc name expected]
   | .structDesc d fields => some do
     requireDescriptors G loc
-    -- The descriptor is typed first: its type fixes the struct type.
-    let (d', x) ← descOperand G recur d
-    let decl ← lookupStruct G x
-    if fields.length != decl.length then
-      fail loc s!"the struct provides {fields.length} fields, its type has {decl.length}"
-    structHoles G.types decl fields (some d)
-    let out ← structFields G recur loc decl fields
+    -- The exact descriptor determines the field types, but runs after the fields.
+    -- Only the described type name from G.types is needed across a rollback.
+    let ((d', x), out) ← Calls.trailingOperand loc (descOperand G recur d)
+      (fun p => pure p.2) fun name => do
+        let decl ← lookupStruct G name
+        if fields.length != decl.length then
+          fail loc s!"the struct provides {fields.length} fields, its type has {decl.length}"
+        structHoles G.types decl fields (some d)
+        structFields G recur loc decl fields
     return node i (.structDesc d' out) #[← constructionResult G loc x expected]
   | .structDefaultDesc d => some do
     requireDescriptors G loc
@@ -785,6 +787,28 @@ def castBranch (G : GCEnv) (loc : Loc) (op : InferredType) (t : RefType) :
   | .null => let src := { t with nullable := true }; return (src, diffRef src t)
   | _ => fail loc "expected a reference"
 
+/-- WAX validates a match's re-lowered casts against the recovered scrutinee
+(`br_cast_compatible`). Check here so WAT emission also rejects invalid immediates.
+For a bottom source, `br_on_cast_source` substitutes each target heap in turn.
+The preceding fall-through heap must then fit the new source. -/
+def checkMatchCasts (G : GCEnv) (loc : Loc) (c : Cell) (pats : List MatchPattern) : ElabM Unit := do
+  let src ← match ← getT c with
+    | .valtype ⟨.ref r, _⟩ => pure r
+    | .null => pure { typ := .none, nullable := true }
+    | .unknownRef => pure { typ := .none, nullable := false }
+    | _ => fail loc "Expected reference."
+  let mut heap := src.typ
+  for pat in pats do
+    if let .matchCast _ rt := pat then
+      if isBottom src.typ then
+        unless G.types.heapSub heap rt.typ do fail loc "incompatible match cast operand"
+        heap := rt.typ
+      else
+        let compatible := if G.customDescriptors then G.types.topHeap rt.typ == G.types.topHeap src.typ
+          else G.types.refSub rt src
+        unless compatible do
+          fail loc "Type mismatch: the first type must be a supertype of the second one."
+
 /-- Hook for the control lane's block join (`join_value_types`, the reference arms):
 when either value is a reference, the cell of their least upper bound; `none` when
 neither is (a numeric join). A fresh cell is returned for two concrete references,
@@ -851,11 +875,18 @@ def nonNullOf (c : Cell) : ElabM (Option Cell) := do
   | .error => return some c
   | _ => return none
 
-/-- Re-annotate an operand whose reference the branch re-types (upstream replaces the
-operand's `info`): the lowering reads the source immediate from it. -/
-def reannotate (i : TypedInstr) (below : Array Cell) (c : Cell) : TypedInstr :=
-  match i with
-  | .mk d a h => .mk d { a with cells := below.push c } h
+/-- The branch source can be wider than the operand's own result. A singleton
+sequence carries the source and emits the child once, with its original annotation.
+Keep WAX's contextual typing where it uses the branch context to supply an
+instruction immediate (e.g. [alias casts](https://github.com/ocsigen/wax/blob/a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047/src/lib-conversion/to_wasm.ml#L1362-L1365)). -/
+def castOperand (v : TypedInstr) (below : Array Cell) (src : Cell) : TypedInstr :=
+  let a := annot (below.push src) v.info.loc
+  match v.desc with
+  | .null | .select .. | .cast _ (.valtype (.alias _)) | .cast _ (.functype ..) | .castDesc ..
+  | .structDesc .. | .structDefaultDesc .. | .struct none _ | .structDefault none
+  | .array none .. | .arrayDefault none _ | .arrayFixed none _ | .arraySegment none ..
+  | .string none _ => .mk v.desc a v.hints
+  | _ => .mk (.sequence [v]) a {}
 
 def elabBranch? (G : GCEnv) (h : Hooks) (i : Instr Loc) : ElabM (Option TypedInstr) := do
   let loc := i.info
@@ -883,13 +914,15 @@ def elabBranch? (G : GCEnv) (h : Hooks) (i : Instr Loc) : ElabM (Option TypedIns
     let (below, c) ← splitLast v'
     let (src, residual) ← castBranch G v.info (← getT c) t
     let srcC ← match ← getT c with
-      | .error => pure c
+      -- WAX keeps a polymorphic source. Only the fall-through has a
+      -- concrete residual. Lowering falls back to each cast's own target.
+      | .unknown | .unknownRef | .error => pure c
       | _ => fresh (vt (.ref src))
     let tC ← fresh (vt (.ref t))
     let resC ← fresh (vt (.ref residual))
     let (onBranch, onFall) := if fail_ then (resC, tC) else (tC, resC)
     let rest ← branchTo h loc l below (below.push onBranch)
-    let v'' := reannotate v' below srcC
+    let v'' := castOperand v' below srcC
     let d := if fail_ then InstrDesc.brOnCastFail l t v'' else .brOnCast l t v''
     return some (node i d (rest.push onFall))
   | .brOnCastDescEq l nullable v d | .brOnCastDescEqFail l nullable v d =>
@@ -999,6 +1032,7 @@ def refOpsWith (env : ModuleEnv → GCEnv) : RefOps where
     | .valtype ⟨.ref r, _⟩, .ref r' => return some ((env (← read)).types.refSub r r')
     | _, _ => return none
   eq loc a b := do refEq? (env (← read)) loc a b
+  matchCasts loc c pats := do checkMatchCasts (env (← read)) loc c pats
 
 /-- The check mode (`Config.checked`): an allocation where a value of type `e` is
 expected takes its type name from `e`. -/

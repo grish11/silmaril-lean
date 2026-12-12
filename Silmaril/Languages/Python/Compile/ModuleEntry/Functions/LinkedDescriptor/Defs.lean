@@ -155,6 +155,7 @@ theorem checkAssertRead_if (scope : Scope) (guard : Expr) (yes no : List Stmt) :
 inductive Selection where
   | value (object : Value)
   | call (getter : Function) (descriptor receiver : LinkedInstance) (owner : LinkedClass)
+  | classCall (getter : Function) (descriptor : LinkedInstance) (owner : LinkedClass)
 
 /-- Identify an exact non-data slot before considering the instance dictionary.
 A class-ref member and arbitrary special slots are not classified here. -/
@@ -206,6 +207,21 @@ contain the name). Anything outside this profile refuses without a store. -/
   let some ("__set__", setter) := definition.method | throw .unsupportedClass
   return (setter, descriptor, actual)
 
+/-- Select from the class's own live suite, not from a metaclass namespace.
+Only a direct stock-metaclass owner and an ordinary named slot are admitted;
+reserved stock metaclass fields and custom metaclass precedence are outside
+this profile. There is no instance dictionary or scalar fallback. -/
+@[expose] def selectClassGetter (heap : Heap) (owner : LinkedClass) (member : String) : Except Failure Selection := do
+  let some live := heap.liveClassDefinition owner | throw .unsupportedClass
+  unless Class.flatStock live && live.method.isNone && Class.ownedScalarName member do throw .unsupportedClass
+  let some (.instanceRef descriptor) := live.suiteNamespace.bind (·.lookup member)
+    | throw .unsupportedClass
+  let (definition, _, _) ← Class.instanceParts heap descriptor
+  unless Class.flatStock definition && definition.suiteNamespace.isNone &&
+      definition.attributes.all (fun (name, _) => !Class.reserved name) do throw .unsupportedClass
+  let some ("__get__", getter) := definition.method | throw .unsupportedClass
+  return .classCall getter descriptor live
+
 private def reachedResult {α : Type} (f : Heap → Except Failure α) : EStateM Stop Reached α := fun state =>
   match f state.heap with
   | .ok answer => .ok answer state
@@ -214,15 +230,23 @@ private def reachedResult {α : Type} (f : Heap → Except Failure α) : EStateM
 private def live (session : Session) (name : String) : EStateM Stop Reached Value :=
   reachedResult fun heap => ({ session with heap }).readLiveName name
 
-def resolve (runner : Runner) (session : Session) (fuel : Nat) (site : Access) : EStateM Stop Reached Value := do
-  let receiver ← live session site.receiver
-  match ← reachedResult (fun heap => select heap receiver site.member) with
+/-- Dispatch the saved selection; only an actual function selection enters
+an ordinary frame. -/
+def invokeSelected (runner : Runner) (session : Session) (fuel : Nat) : Selection → EStateM Stop Reached Value
   | .value result => pure result
   | .call getter descriptor actual owner =>
     invokeLinked runner session fuel "__get__" (.function getter)
       [.linkedInstance descriptor, .linkedInstance actual, .linkedClass owner]
+  | .classCall getter descriptor owner =>
+    invokeLinked runner session fuel "__get__" (.function getter)
+      [.linkedInstance descriptor, .none, .linkedClass owner]
 
-private def checkPlainResult (heap : Heap) (handle : LinkedInstance) : Except Failure Unit := do
+def resolve (runner : Runner) (session : Session) (fuel : Nat) (site : Access) : EStateM Stop Reached Value := do
+  let receiver ← live session site.receiver
+  let selected ← reachedResult (fun heap => select heap receiver site.member)
+  invokeSelected runner session fuel selected
+
+def checkPlainResult (heap : Heap) (handle : LinkedInstance) : Except Failure Unit := do
   let (owner, _, _) ← Class.instanceParts heap handle
   unless owner.emptyStrProfile || (Class.flatStock owner && owner.attributes.all (fun (name, _) => !Class.reserved name) &&
       owner.method.all (fun (name, _) => !Class.reserved name ||
@@ -421,15 +445,28 @@ receiver or rebind its module name. Nothing rereads the field at settlement. -/
   let expected ← right
   finish saved expected
 
+/-- Dispatch on the actual receiver. Instance access classifies a suite
+member before considering an own shadow; class access has a separate lookup
+and operand shape. Neither path falls back after selecting a slot. -/
+@[expose] def comparisonSelection (heap : Heap) (actual : Value) (field : String) : Except Failure Selection :=
+  match actual with
+  | .linkedClass owner => selectClassGetter heap owner field
+  | .linkedInstance handle => do
+    let (owner, _, _) ← Class.instanceParts heap handle
+    match owner.suiteNamespace.bind (·.lookup field) with
+    | some _ => select heap actual field
+    | none =>
+      checkPlainResult heap handle
+      return .value (← Class.readAttribute heap actual field)
+  | _ => .error .unsupportedClass
+
 def runFieldComparison (runner : Runner) (session : Session) (fuel : Nat) (plan : FieldComparison) :
     EStateM.Result Stop Reached Unit :=
   if fuel == 0 then .error .fuel { heap := session.heap } else
     let field := do
       let actual ← live session plan.receiver
-      let .linkedInstance handle := actual | reachedResult fun _ => .error .unsupportedClass
-      reachedResult fun heap => do
-        checkPlainResult heap handle
-        Class.readAttribute heap actual plan.field
+      let selected ← reachedResult fun heap => comparisonSelection heap actual plan.field
+      invokeSelected runner session fuel selected
     compareInOrder field (evalOperand runner session fuel plan.rhs)
       (fun lhs rhs => reachedResult fun _ => finishComparison plan.use lhs rhs) { heap := session.heap }
 

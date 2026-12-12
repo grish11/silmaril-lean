@@ -39,8 +39,21 @@ open Silmaril Silmaril.Formats.Feather.V1.FlatBuffers
 
 /-- The legacy `Type` codes this profile admits. -/
 def typeOfCode : Nat → Option ValueType
+  | 0 => some .bool
+  | 1 => some .int8
+  | 2 => some .int16
   | 3 => some .int32
+  | 4 => some .int64
+  | 5 => some .uint8
+  | 6 => some .uint16
+  | 7 => some .uint32
+  | 8 => some .uint64
+  | 9 => some .float32
+  | 10 => some .float64
   | 11 => some .utf8
+  | 12 => some .binary
+  | 17 => some .largeUtf8
+  | 18 => some .largeBinary
   | _ => none
 
 /-- The legacy `Encoding` codes this profile admits. -/

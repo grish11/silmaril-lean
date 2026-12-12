@@ -20,6 +20,8 @@ structure Prepared where
   program : Functions.Program := #[]
   manifest : Modules.Loader.Manifest := #[]
   sources : Array ParsedModule := #[]
+  /-- Linked declarations contributed by explicitly recursion-enabled entries. -/
+  recursiveDeclarations : List Functions.DeclarationId := []
 
 inductive Error where
   | intake (id : Modules.Loader.ModuleId) (error : IntakeError)
@@ -28,14 +30,18 @@ inductive Error where
 /-- Profiles apply by entry index. An unspecified entry has the ordinary
 host-free resolution profile, regardless of its importer's profile. -/
 def prepareUsing (parseEntry : ByteArray → Except Diagnostic ParsedModule) (sources : Array TextEntry)
-    (profiles : Array Functions.Lowering.Resolve.Profile := #[]) : Except Error Prepared :=
+    (profiles : Array Functions.Lowering.Resolve.Profile := #[])
+    (allowRecursion : Array Bool := #[]) : Except Error Prepared :=
   sources.foldlM (fun prepared entry => do
     let id := prepared.manifest.size
     let parsed ← (parseEntry entry.source).mapError (fun error => .intake id (.frontend error))
     let resolved ← (Modules.Resolve.resolve parsed.toCommands prepared.program (profiles[id]?.getD {})).mapError
       (fun error => .intake id (.validation error))
+    let recursiveDeclarations := if allowRecursion[id]?.getD false then
+        prepared.recursiveDeclarations ++ List.range' prepared.program.size (resolved.program.size - prepared.program.size)
+      else prepared.recursiveDeclarations
     return ⟨resolved.program, prepared.manifest.push ⟨resolved.source, entry.labels⟩,
-      prepared.sources.push parsed⟩) {}
+      prepared.sources.push parsed, recursiveDeclarations⟩) {}
 
 /-- Parse and resolve in input order, appending declarations to one linked table.
 The manifest and the spanned source commands have the same array indices. -/
@@ -73,6 +79,12 @@ def prepareConfiguredWithBareTupleValues (profile : FileProfile) (entries : Arra
   prepareUsing (parseUtf8WithBareTupleValues profile) (entries.map (·.text)) (entries.map (·.resolve))
 
 @[expose] def prepare (sources : Array TextEntry) : Except Error Prepared := prepareWith .legacy sources
+
+/-- Opt into bounded marked user activations; `prepareUsing` supplies the
+per-entry policy. Do not reuse a session across different permit limits. -/
+@[expose] def Prepared.loadWithRecursion (prepared : Prepared) (limit : Fin 65)
+    (id : Modules.Loader.ModuleId) (session : Modules.Loader.Session := {}) : Modules.Loader.Result Published :=
+  Modules.Loader.loadWithRecursion prepared.program prepared.manifest ⟨prepared.recursiveDeclarations, limit⟩ id session
 
 /-- Reuse a session with this same prepared graph and linked table. -/
 @[expose] def Prepared.load (prepared : Prepared) (id : Modules.Loader.ModuleId)

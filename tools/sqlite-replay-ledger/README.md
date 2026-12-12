@@ -189,7 +189,7 @@ git fetch origin 44cd86269f54efd2f34fc014b0ca02d03bee5c31 \
   a29561a4a16ee37a98e569412a4b8ede52e47793 \
   eb2bdd32721c2aa9e96e0245ab3a934c438da2ed \
   3917ee665dbfa70d65cfc199dca9b23354f1b16e
-python3 -B tools/sqlite-replay-ledger/test_diagnostic_history.py
+python3 -B -m unittest discover -s tools/sqlite-replay-ledger -p 'test_*.py'
 scratch=$(mktemp -d)
 bash tools/sqlite-replay-ledger/legacy-clang.sh "$scratch/legacy"
 python3 -B tools/sqlite-replay-ledger/replay.py \
@@ -215,7 +215,7 @@ are available in that report.
 `ledger.json` schema 2 reproduces the [#6505 hosted ledger][second-hosted]
 byte for byte under the [second checkpoint lock](second-milestone.json).
 Its `revision` identifies the original #6505 head. The hosted workflow
-checks out the exact PR head to run the replay.
+replays the exact commit it checks out.
 
 The diagnostic adapter reads `records.json` and `source.json` from the
 locked #6505 head. It accepts two layouts of diagnostic receipt schema 1.
@@ -247,13 +247,28 @@ its re-extracted `batches/batch-c/checked-records.json` and normalized
 `batches/batch-c/streams.json`.
 The new adapters retain independently checked records under
 `batches/sqlite-*/checked-records.json`. The
-[hosted replay workflow][ci] runs the full replay on the exact PR head
-against one pinned matrix build and publishes both ledgers, checksums,
-logs and selected adapter artifacts. A pull request that only adds Lean
-modules the replay does not read skips it ([CI](../../docs/ci.md#sqlite-strict-replay)).
-When a driver starts building or replaying another Lean module, add the
-module to [`roots.txt`](roots.txt): the replay fails while a module it
-built lies outside that list's import closure.
+[hosted replay workflow][ci] has two jobs ([CI](../../docs/ci.md#sqlite-strict-replay)).
+
+- `strict` runs the full replay against one pinned matrix build and
+  publishes both ledgers, checksums, logs and selected adapter artifacts.
+  It runs nightly on main and by hand on any branch, never on pull
+  requests.
+- `checks` runs on a pull request that touches this directory, the
+  diagnostic receipts or the frozen baseline inputs. It runs this
+  directory's tests: [test_diagnostic_history.py](test_diagnostic_history.py)
+  and [test_baseline.py](test_baseline.py), which applies the replay's
+  byte-identity check of every input in [baseline.json](baseline.json)
+  against the audit revision. It builds neither Docker nor Lean.
+
+Pull request CI builds the Lake modules a change can reach, the replay's
+roots among them, and runs reduced host-side SQLite checks, but it never
+rebuilds SQLite or runs the standalone drivers and Lean replay scripts.
+Before merging a change to the replay's drivers, fixtures or pins, replay
+its branch:
+
+```sh
+gh workflow run sqlite-replay-ledger.yml --ref <branch>
+```
 
 ## Batch handoff
 
@@ -272,8 +287,8 @@ evidence. The baseline fixture inputs, rows and digests stay tied to the
 audit revision.
 
 [baseline]: https://github.com/hiloopai/silmaril-lean/tree/44cd86269f54efd2f34fc014b0ca02d03bee5c31
-[varint]: ../../docs/projects/sqlite-varint-elf.md
-[matrix-varint]: ../../docs/projects/sqlite-varint-matrix-reuse.md
+[varint]: ../../docs/projects/databases/sqlite-varint-elf.md
+[matrix-varint]: ../../docs/projects/databases/sqlite-varint-matrix-reuse.md
 [native]: ../../corpus/sqlite/equivalence/native-compilers/manifest.json
 [ci]: ../../.github/workflows/sqlite-replay-ledger.yml
 [batch-a]: ../sqlite-pure-batch-a/README.md
@@ -289,5 +304,5 @@ audit revision.
 [first-milestone]: https://github.com/hiloopai/silmaril-lean/pull/6473
 [second-milestone]: https://github.com/hiloopai/silmaril-lean/pull/6505
 [second-hosted]: https://github.com/hiloopai/silmaril-lean/actions/runs/46514452614
-[timeout-source]: ../../docs/projects/sqlite-source-specs.md#canonical-timeout-across-gcc-and-clang
+[timeout-source]: ../../docs/projects/databases/sqlite-source-specs.md#canonical-timeout-across-gcc-and-clang
 [timeout-ci]: https://github.com/hiloopai/silmaril-lean/actions/runs/46458623186/attempts/2
