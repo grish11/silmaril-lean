@@ -22,9 +22,8 @@ theorem literal_complete (es : List Event) (α : ThreadId) (x : Loc) (v : Value)
   · exact fun _ _ _ _ => rfl
   · exact fun _ _ _ => Iff.rfl
 
-theorem literal_store (e : Event) (α : ThreadId) (x : Loc) (v : Value) :
-    Denotes α (.write x .relaxed (.val v)) (literalWrites [e] α x v) := by
-  apply Denotes.write (v := fun _ => v)
+private theorem literal_write (e : Event) (α : ThreadId) (x : Loc) (v : Value) :
+    Write (literalWrites [e] α x v) α x (.val v) .relaxed (fun _ => v) := by
   constructor
   · simp [Exclusive, literalWrites, Model.ofNamed]
   · intro d hd
@@ -54,6 +53,18 @@ theorem literal_store (e : Event) (α : ThreadId) (x : Loc) (v : Value) :
   · rfl
   · intro _ _
     exact ⟨⟨fun _ => 0, fun _ => 0, fun _ => 0, fun _ => false⟩, BEq.rfl⟩
+
+theorem literal_store (e : Event) (α : ThreadId) (x : Loc) (v : Value) :
+    Denotes α (.write x .relaxed (.val v)) (literalWrites [e] α x v) :=
+  .write (literal_write e α x v)
+
+theorem optionalLiteral_write (e : Event) (α : ThreadId) (x : Loc) (v : Value) (present : Bool) :
+    Write (optionalLiteral e α x v present) α x (.val v) .relaxed (fun _ => v) := by
+  cases present
+  · constructor <;> simp [optionalLiteral, Model.init, Model.ofNamed, Model.enabled, Exclusive,
+      writePre, Formula.Equiv, Formula.Entails, Model.dep, Formula.tt, Formula.substERegVal,
+      Formula.mapExpr, Formula.disjList, Expr.usedERegs]
+  · exact literal_write e α x v
 
 private theorem overwrite (x : Loc) (v : Value) (w : World) :
     ((((w.setQ x true).setLoc x v).setQ x true).setLoc x v) =

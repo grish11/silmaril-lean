@@ -408,6 +408,15 @@ theorem read_more {P Q : Model} (eq : P.Equivalent Q) (α : ThreadId) (r : Reg)
     Read P α r μ x v g ↔ Read Q α r μ x v g :=
   ⟨read_transport eq, read_transport (equivalent_symm eq)⟩
 
+/-- Coq's SKIP morphism keeps the empty effect up to model equivalence. -/
+theorem skip_more {P Q : Model} (eq : P.Equivalent Q) : Skip P ↔ Skip Q :=
+  ⟨empty_transport eq, empty_transport (equivalent_symm eq)⟩
+
+/-- With fixed expression, values and name, membership alone determines W3. -/
+theorem write_κ_def_more {P Q : Model} (eq : P.Equivalent Q) (m : Expr)
+    (v : Event → Value) (e : Event) : (writePre P m v e).Equiv (writePre Q m v e) := by
+  intro w; simp only [writePre, eq.events]
+
 private theorem write_transport {P Q : Model} (eq : P.Equivalent Q) {α : ThreadId} {x : Loc}
     {m : Expr} {μ : Mode} {v : Event → Value} (h : Write P α x m μ v) : Write Q α x m μ v := by
   refine ⟨?_, ?_, ?_, ((wf_equiv eq).mp (write_wf h)).outside, ?_, ?_, ?_, ?_, h.noERegs, ?_⟩
@@ -418,7 +427,7 @@ private theorem write_transport {P Q : Model} (eq : P.Equivalent Q) {α : Thread
   · simpa only [← eq.events, ← eq.label] using h.label
   · intro e w
     rw [← eq.pre e w]
-    simpa only [writePre, ← eq.events] using h.pre e w
+    exact fun p => (write_κ_def_more eq m v e w).mp (h.pre e w p)
   · intro e d u w
     rw [← pt_respects (pt_substERegVal d u) (eq.pre e) w, ← eq.pre e w]
     exact h.invariant e d u w
@@ -429,6 +438,12 @@ private theorem write_transport {P Q : Model} (eq : P.Equivalent Q) {α : Thread
   · exact fun w => (eq.termination w).symm.trans ((h.termination w).trans (enabled_equiv eq w))
   · simpa only [← eq.dep] using h.dep
   · simpa only [← eq.events] using h.possible
+
+/-- Transport WRITE with the same label values, including nonminimal preconditions. -/
+theorem write_more {P Q : Model} (eq : P.Equivalent Q) (α : ThreadId) (x : Loc)
+    (m : Expr) (μ : Mode) (v : Event → Value) :
+    Write P α x m μ v ↔ Write Q α x m μ v :=
+  ⟨write_transport eq, write_transport (equivalent_symm eq)⟩
 
 private theorem denotes_transport {P Q : Model} (eq : P.Equivalent Q) {α : ThreadId} {s : Stmt}
     (hs : Denotes α s P) : Denotes α s Q := by

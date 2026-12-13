@@ -16,6 +16,10 @@ theorem literal_store (e : Event) (α : ThreadId) (x : Loc) (v : Value) :
     Denotes α (.write x .relaxed (.val v)) (literalWrites [e] α x v) :=
   Proofs.Semantics.PwT.literal_store e α x v
 
+theorem optionalLiteral_write (e : Event) (α : ThreadId) (x : Loc) (v : Value) (present : Bool) :
+    Write (optionalLiteral e α x v present) α x (.val v) .relaxed (fun _ => v) :=
+  Proofs.Semantics.PwT.optionalLiteral_write e α x v present
+
 /-- §4.4. Two equal literal writes can coalesce into one occurrence. -/
 theorem repeated_store_coalesces (e : Event) (α : ThreadId) (x : Loc) (v : Value) :
     Denotes α (.seq (.write x .relaxed (.val v)) (.write x .relaxed (.val v)))
