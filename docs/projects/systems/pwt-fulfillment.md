@@ -18,6 +18,11 @@ For [composition](#restriction-and-gluing), import
 in the same namespace. **Exact restriction preserves the edge rules.
 Read coverage descends only when sources stay inside the operand.**
 
+For [MCA2 local order](#mca2-local-order), use
+[Fulfillment.MCA2.Thms](../../../Silmaril/Semantics/PwT/Fulfillment/MCA2/Thms.lean).
+The sequential rules allow a read to precede its source in the pomset.
+The proof about the last preceding write above uses MCA1 rule M7c.
+
 ## Source and scope
 
 Jeffrey, Riely, Batty, Cooksey, Kaysin and Podkopaev, *The Leaky Semicolon*
@@ -39,7 +44,7 @@ or concurrent fulfillment judgment. The additions here leave the
 | M7b | For each blocker c of e and source d, c ≤ d or e ≤ c. Equality is by name. Strict order is `P.dep`, the order of `P.core` transported through `P.index`. |
 | M7c and C7 | `M7` adds d < e. `Covers` requires a source for each supported read. `Complete P rf` combines both with `P.Complete`, including `P.WF`, in the Coq profile. |
 | Fig. 1 and Def. 5.1, P7/S7/I7 | `RespectsBoth` equates each operand relation with the parent relation restricted to that operand's square. |
-| Def. 5.2 | `Common` isolates the result clauses retained when M7c is removed. The local construction rules remain open. |
+| Def. 5.2 | `Common` isolates the result clauses retained when M7c is removed. `MCA2.ParallelOrder` and `MCA2.SequenceOrder` check P6a/b and S6a/b at a given split. |
 | Lemma 5.3, external alternative | `External P d e` is order and separation. `Source` also checks matching. An external fulfillment need not have different thread tags. |
 
 Repeated support entries denote one occurrence. Distinct names with the
@@ -152,6 +157,95 @@ a partial M7 extension because write 1 intervenes. A separate overlap
 check rejects prescribing 0 → 2 on only one of two identical supports.
 These are model examples with no primitive statement-membership claim.
 
+## MCA2 local order
+
+[Def. 5.2, p. 17, lines 811–817][mca2] removes M7c and lists four
+local clauses. We retain M7b as printed, even though the preceding
+prose discusses relaxing global blocking. [Def. 5.1, lines 761 and
+769–772][draft] labels the unconditional delay rule I6a and describes
+it as sequential. We compare that bound (`DelayOrder`) on a SEQ split
+with S6a/b as its relaxation, following lines 805–809. Imposing the
+unconditional bound as well would rule out the reversal below. We
+leave the application of I6a to IF open. I7 still requires exact RF
+restriction, including agreement on coalesced endpoints.
+
+The [local predicates](../../../Silmaril/Semantics/PwT/Fulfillment/MCA2/Defs.lean)
+use the given operand supports and parent order. For d in A and e in B,
+the rules are as follows.
+
+| Clause | Obligation in the parent |
+|---|---|
+| P6a/b | d rf e implies d < e, and e rf d implies e < d. |
+| S6a | If d delays e, then d rf e or d ≤ e. |
+| S6b | If d blocks e and c rf e, then d ≤ c for every such c. |
+
+`ordinary` identifies the supported modes and kinds of [§4.1–4.2][actions].
+`delays` implements Def. 4.1 on these fixed-location actions, including
+coherence, synchronization and SC access pairs. For example, it orders
+into a release write and out of an acquire read even at different
+locations. The Coq `syncDelays` tests can differ. The Boolean functions
+are total, but we ascribe no draft meaning here to RMWs, other IMM
+modes or computed addresses. Label equality across a split preserves
+location, value, mode and thread.
+
+### Exact comparisons
+
+* With label agreement and `Common`, `s6b_of_s6a` derives S6b. A
+  blocker delays the read and cannot equal it. Either the blocker is
+  the source by injectivity or it precedes the read and M7b places
+  it at or before the source. This proof depends on retaining M7b.
+* With M7, `seq_iff_delay` equates S6a/b to the unconditional delay
+  bound. Without M7c, `forward_unique` still forces any two left
+  sources for the same right read to coincide across proposals.
+  `excludes_earlier` rules out an initializer strictly before a
+  blocking left write, regardless of the initializer's value.
+* On a union with matching labels, exact RF restrictions and parent
+  `Common`, `m7_iff_parallel` equates global M7 to operand M7 on
+  both sides plus P6a/b. This uses the decomposition into local and
+  crossing edges. A PAR judgment also requires disjoint supports.
+
+P6a/b concern the split, even for equal thread tags. Under the extra
+hypothesis of a uniform thread tag on each side, `par_source_of_threads`
+proves that any RF edge with different endpoint tags has an external
+source. The Coq PAR rule supplies no such ownership partition. No name,
+including one tagged `initThread`, receives an implicit order or value.
+
+### Literal initialization and a reversed edge
+
+The [initialization theorems](../../../Silmaril/Semantics/PwT/Fulfillment/MCA2/Initialization/Thms.lean)
+use the public [draft InitSeq judgment](../../../Silmaril/Semantics/PwT/DraftInit/Thms.lean).
+It fixes one thread, one location, one literal write h of value i in
+the finite domain, and a READ operand B. By `init_rf_iff`, `Common`
+and C7 hold exactly when every read label carries i and RF consists
+of all pairs (h, e) for e in B. Both operand restrictions are empty
+and S6a/b follow (`init_local`). MCA1 additionally requires h < e
+for every such e (`init_m7_iff`). Logical completeness on the domain
+is a separate condition, equivalent here to one distinct read name.
+
+The [checked examples](../../../Silmaril/Proofs/Semantics/PwT/Fulfillment/MCA2/Examples.lean)
+use ordinary accesses on one thread. In `draft_reversal`, the domain
+is {0, 1} and the program writes 1 then reads 1 with acquire mode.
+The draft initialization judgment, domain completeness, `Common`, C7,
+S7 and S6a/b hold with write 2 supplying read 1 and **1 < 2**.
+M7c fails, just as line 817 allows.
+
+A separate Coq-profile denotation (`distinction`) includes an earlier
+ordinary write of 0 and uses relaxed accesses throughout.
+
+| Order being considered | Actions with names |
+|---|---|
+| Statement sequence | 0 writes 0, then 2 writes 1, then 1 reads 1 |
+| Full pomset linearization | 0 writes 0, then 1 reads 1, then 2 writes 1 |
+
+Both splits satisfy S7 and S6a/b. The result is logically complete
+and RF 2 → 1 satisfies `Common` and C7. No complete MCA1 relation
+exists on this order. `schedule_counterexample` exhibits the full
+linearization and excludes **every** preceding matching write. S6b
+compares the blocker to the source and does not place that source
+before the read. P6a/b would forbid the crossing in either orientation
+of a parallel split. These checks make no RC11 or machine execution
+claim.
+
 ## Linearizations and the single-cell comparison
 
 [Machine.PwTTrace.last_write](../../../Silmaril/Machine/PwTTrace/Fulfillment/Thms.lean)
@@ -193,15 +287,13 @@ clocks of that example. It gives no general RC11 or PwTer equivalence.
 
 ## Next prerequisites
 
-1. Combine P7/S7/I7 with the draft transformer and delay rules in a
-   concurrent statement judgment. Resolve the rule printed I6a but
-   described as sequential order. Coq delay tests differ.
-2. Def. 5.2 retains exact restriction. The decomposition, `Common`
-   restriction and coverage criterion work without M7c. The MCA1
-   gluing interval uses M7c for global source uniqueness. For MCA2,
-   track injectivity and P6a/b and S6a/b at each split. In particular,
-   a shared pair cannot gain RF from just one arm of an IF
-   ([p. 17, lines 819–824][mca2]). This alone cannot justify internal RF.
+1. Combine the local predicates and P7/S7/I7 with draft transformer
+   derivations in a concurrent statement judgment. Resolve the scope
+   of I6a and track the operand split and ownership at each node.
+2. The MCA1 gluing interval uses M7c for global source uniqueness.
+   MCA2 still needs injectivity and validation of sequential RF during
+   construction ([p. 17, lines 819–824][mca2]). Uniform thread tags
+   alone cannot establish the internal alternative of Lemma 5.3.
 3. Construct the §7 phantom-event map π and program order from a derivation.
    Internal fulfillment in Lemma 5.3 needs witnesses in both inverse images
    and exclusion of intervening tautologically enabled blockers. The
@@ -213,14 +305,18 @@ clocks of that example. It gives no general RC11 or PwTer equivalence.
 lake build --wfail +Silmaril.Semantics.PwT.Fulfillment.Thms \
   +Silmaril.Semantics.PwT.Fulfillment.Composition.Thms \
   +Silmaril.Proofs.Semantics.PwT.Fulfillment.Composition.Examples \
+  +Silmaril.Semantics.PwT.Fulfillment.MCA2.Initialization.Thms \
+  +Silmaril.Proofs.Semantics.PwT.Fulfillment.MCA2.Examples \
   +Silmaril.Machine.PwTTrace.Fulfillment.Thms +Silmaril.Cerberus.Bmc.PwTCell.Fulfillment.Thms \
   +Silmaril.Proofs.Semantics.PwT.Fulfillment.Examples +Silmaril.Proofs.Cerberus.Bmc.PwTCell.Fulfillment.Examples
 lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.Fulfillment.Examples
 lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.Fulfillment.Composition.Examples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.Fulfillment.MCA2.Examples
 lake env leanchecker --fresh Silmaril.Proofs.Cerberus.Bmc.PwTCell.Fulfillment.Examples
 ```
 
 [draft]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=16
+[actions]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=8
 [fig1]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=11
 [mca2]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=17
 [src]: https://github.com/weakmemory/pwt/tree/db71212434a3d661a882c150458b4337ed68589e/src
