@@ -93,6 +93,11 @@ equivalence of `Fpu.round` with `Std.RoundSpec` or rule out double rounding
 when a wide intermediate is stored to binary64. The storage type has no
 arithmetic or numeric literal instances.
 
+[Fetched FADD](arch-fragments.md#fetched-fadd) proves a bounded comparison
+with `Std.Isa.x87.add` for same-sign normals in a common binade at full
+precision, nearest ties to even. It relates the retired image and new PE
+condition to the standard fields and inexact flag.
+
 ```sh
 lake build --wfail +Silmaril.Numeric.Ieee754.X87Extended80.Examples \
   +Silmaril.X86.Features.Ext.X87.Extended80.Thms \

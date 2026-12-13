@@ -7,7 +7,8 @@ instruction has a typed id, a minimal footprint (a `RegisterLayout.Footprint` of
 and a step on the storage of exactly that footprint. The step is framed into the schema by
 `Footprint.frame` and into the whole architectural state by a lens. The fragments have no
 memory or decoder. Optional proofs connect [RV64I blocks](#fetched-rv64i-blocks),
-[FCHS](#fetched-fchs) and [FXCH](#fetched-fxch) to fetch, decode and retirement.
+[FCHS](#fetched-fchs), [FXCH](#fetched-fxch) and [FADD](#fetched-fadd) to fetch, decode
+and retirement.
 
 Every module builds with `--wfail`. Nothing uses `sorry` or adds an axiom. The pinned audits
 at the end of [`Examples.lean`](../../../../Silmaril/Machine/ArchFragment/Examples.lean) list at
@@ -24,6 +25,7 @@ most `propext`, `Classical.choice` and `Quot.sound`. Concrete runs are checked b
 | [`Machine/ArchFragment/X86`](../../../../Silmaril/Machine/ArchFragment/X86/Defs.lean) | x86-64 `ADD`, `ADDSS`, `VPXOR` (VEX.256), `VPXORD` (EVEX.512, unmasked), `FCHS`, `FXCH ST(i)` and the aliases `xmmAlias`, `ymmAlias` |
 | [`Machine/ArchFragment/X86/Fchs`][bridge] | `step_eq` and `step_neg` for executable `D9 E0`, `fields_flip` and `decode_flip` for 80-bit images |
 | [`Machine/ArchFragment/X86/Fxch`][fxch] | `step_eq` and `step_swap` for executable `D9 C8+i` |
+| [`Machine/ArchFragment/X86/Fadd`][fadd] | `step_sum` for executable `D8 C0+i`, with full image and inexact agreement with `Std.Isa.x87.add` on `Domain` |
 | [`Machine/ArchFragment/Examples`](../../../../Silmaril/Machine/ArchFragment/Examples.lean) | Concrete checked runs, families, common carriers, promotion along renamings, aliases, axiom pins |
 
 Proofs longer than a few lines are in `Silmaril/Proofs/Machine/ArchFragment/`. The x86 and
@@ -239,6 +241,68 @@ lake build --wfail +Silmaril.Machine.ArchFragment.X86.Fxch.Checks
 lake env leanchecker --fresh Silmaril.Machine.ArchFragment.X86.Fxch.Checks
 ```
 
+## Fetched FADD
+
+Import [`Silmaril.Machine.ArchFragment.X86.Fadd.Thms`][fadd] for the non-pop
+`FADD ST(0), ST(i)`. [`Fadd.fragment`][fadd-defs] uses the x86 schema and the
+single x87 cell. Its source index is a `Fin 8`. Its outcomes use
+[`X87State.Stop`](x87-state.md#state-local-instructions) so faults and
+unmodeled cases remain distinct. `sem_eq` relates the framed step to
+`PureOp.arithSt0 .add i` on the projected bank.
+
+`Fadd.step_sum` requires executable `D8 C0+i` at RIP, disjoint decoders
+including `Fpu.ext`, and x87 enabled. The incoming state must satisfy `Domain`.
+
+* ES is clear and both tags are nonempty. The tags need not match the images.
+* Precision control selects 64 significant bits and rounding is nearest, ties to even.
+* The operands have the same sign, the same biased exponent E in 1–32765,
+  and both explicit integer bits set.
+
+The [decoder][codec] selects `.arithSt0 .add i`. The [executor][exec] calls
+`arithRegs`, `Arith.eval`, [`addVals`][arith] and `finishReg`. These use the
+ISA rounder and exception disposition. The [step proof][fadd-step] reuses
+`X87State.pure_exec` to connect this path to the state-local operation.
+The [root words](x87-extended80.md) have no addition instance.
+
+Let N be the natural-number sum of the two unsigned significands, so
+2⁶⁴ ≤ N ≤ 2⁶⁵ − 2. The result keeps the sign and has biased exponent E + 1.
+Its significand is ⌊N/2⌋ plus one exactly when N mod 4 = 3.
+
+| N mod 4 | Choice | New PE | C1 |
+| --- | --- | --- | --- |
+| 0 or 2 | Exact | 0 | 0 |
+| 1 | Tie, smaller magnitude | 1 | 0 |
+| 3 | Tie, larger magnitude | 1 | 1 |
+
+[`addVals_eq`][fadd-arith] derives this formula from the ISA's one-bit shift.
+[`sum_std`][fadd-std] derives it independently from [`Std.Isa.x87.add`][isa]
+on the hardware reading of the root fields. It uses rational addition, the
+bounded and unbounded rounding grids, and standard encoding. The fetched
+theorem identifies all fields of the retired image and all IEEE flags.
+Only inexact can be raised, equal to **new** PE. C1 comes from the ISA.
+
+The machine retires once with RIP advanced by two modulo 2⁶⁴. Memory and
+all other non-x87 state, including integer flags, survive. ST(0) receives
+the 80-bit result and tag 0. Every other physical image and tag, TOP and
+control survive. This covers i = 0. The status update ORs in PE and sets ES
+and B if any sticky exception in bits 0–5 is unmasked. Otherwise ES and B
+retain their incoming values. C1 is overwritten. All remaining bits survive.
+Unmasked precision still delivers in this model.
+
+The agreement excludes other precision or rounding settings, opposite signs,
+unequal exponents, E = 32766, zeros, denormals, pseudo-denormals, infinities,
+NaNs and unsupported encodings. It excludes empty stacks, pending faults,
+overflow, underflow, other new exceptions, subsequent traps and other
+instruction forms. It makes no hardware conformance claim.
+
+The [kernel checks][fadd-checks] exercise literal `D8 C7` and `D8 C0`,
+both ties, sticky and unmasked flags, retagging, exponent bounds and axiom guards.
+
+```sh
+lake build --wfail +Silmaril.Machine.ArchFragment.X86.Fadd.Checks
+lake env leanchecker --fresh Silmaril.Machine.ArchFragment.X86.Fadd.Checks
+```
+
 ## Limitations
 
 * Every footprint here is a footprint of one fixed schema. Joining layouts whose kinds might
@@ -250,12 +314,19 @@ lake env leanchecker --fresh Silmaril.Machine.ArchFragment.X86.Fxch.Checks
   views of the `gpr` key, not modelled as separate steps.
 * AVX-512: one unmasked EVEX.512 register form only. No EVEX decoding, no merge- or
   zero-masking, no EVEX.128/256 forms, no broadcast or memory forms, no feature or `#UD` checks.
-* The x87 instruction ids here cover [FCHS](#fetched-fchs) and [FXCH](#fetched-fxch).
+* The base x86 fragment covers [FCHS](#fetched-fchs) and [FXCH](#fetched-fxch).
+  [FADD](#fetched-fadd) uses a separate fragment on the same cell.
 * RISC-V: no memory, branches, M, F or D extensions, CSRs or traps.
 * No memory operands anywhere; RIP and PC advance belong to retirement
   (`ArchFragment.X86.retire`) or `Ext.Compute.step`, outside the footprints.
 
 [bridge]: ../../../../Silmaril/Machine/ArchFragment/X86/Fchs/Thms.lean
+[fadd]: ../../../../Silmaril/Machine/ArchFragment/X86/Fadd/Thms.lean
+[fadd-defs]: ../../../../Silmaril/Machine/ArchFragment/X86/Fadd/Defs.lean
+[fadd-arith]: ../../../../Silmaril/Proofs/Machine/ArchFragment/X86/Fadd/Arithmetic.lean
+[fadd-std]: ../../../../Silmaril/Proofs/Machine/ArchFragment/X86/Fadd/Standard.lean
+[fadd-step]: ../../../../Silmaril/Proofs/Machine/ArchFragment/X86/Fadd/Step.lean
+[fadd-checks]: ../../../../Silmaril/Machine/ArchFragment/X86/Fadd/Checks.lean
 [fxch]: ../../../../Silmaril/Machine/ArchFragment/X86/Fxch/Thms.lean
 [fxch-proof]: ../../../../Silmaril/Proofs/Machine/ArchFragment/X86/Fxch.lean
 [fxch-checks]: ../../../../Silmaril/Machine/ArchFragment/X86/Fxch/Checks.lean
