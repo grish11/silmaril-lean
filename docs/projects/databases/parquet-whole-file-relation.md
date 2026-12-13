@@ -435,10 +435,20 @@ INT32 per row. The row count agrees with the signed file, group and column
 counts. For a matching codec profile, `columnWire` derives the existing
 `ColumnWireWith` contract with `FramePage` evidence.
 
+With the default codec table, [`ChunkBytes.unique_uncompressed`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Thms.lean)
+proves uniqueness of the ordered slots when every serialized V2 PLAIN header
+sets `is_compressed = false`. The frames are unique, the required pages have
+no level bytes, and codec 0 leaves the stored values unchanged.
+`SelectedChunk.unique_uncompressed` applies this result to two observations
+under the same binding, since the footer fixes the group, column and span.
+
 The [fixture proof](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Selected/Examples.lean)
 checks the typed footer at `[100, 218)` and the binding of `x`. The selected
 chunk at `[4, 100)` denotes the six observed values `1, -1, 2, -2, 3, -3`.
 The footer declares GZIP, but each page has `is_compressed = false`.
+`selected_iff` characterizes all observations of that binding, and
+`rejects_swapped` rules out exchanging the first two values while keeping
+the same row count.
 The proof uses the existing footer parser and validator. It gives no general
 decoder or whole-file completeness result.
 

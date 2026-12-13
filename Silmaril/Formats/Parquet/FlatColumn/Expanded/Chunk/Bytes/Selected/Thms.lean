@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Selected.Defs
+import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Thms
 import Silmaril.Formats.Parquet.Footer.Thms
 import Silmaril.Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Selected
 
@@ -44,5 +45,18 @@ theorem SelectedChunk.columnWire {limits : Limits} {codec : CodecProfile}
     (id : column.metadata.codec = codec.id) :
     ColumnWireWith codec binding limits (fun m => FramePage t m.codec) 0 group slots :=
   Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Selected.columnWire h id
+
+/-- For the same binding, the footer fixes the group, column and chunk.
+If the pages are uncompressed, the ordered observation is unique. -/
+theorem SelectedChunk.unique_uncompressed {framing : Page.Limits}
+    {group' : Footer.RowGroup} {column' : Footer.ColumnChunk} {chunk' : Footer.Span}
+    {slots' : List (Option Int32)}
+    (h : SelectedChunk PageBody.table framing binding group column chunk slots)
+    (k : SelectedChunk PageBody.table framing binding group' column' chunk' slots')
+    (raw : UncompressedPages framing snapshot.bytes chunk) : slots = slots' := by
+  cases Option.some.inj (h.groupAt.symm.trans k.groupAt)
+  cases (List.cons.inj (h.columns.symm.trans k.columns)).1
+  cases Option.some.inj (h.span.symm.trans k.span)
+  exact h.bytes.unique_uncompressed k.bytes raw
 
 end Silmaril.Formats.Parquet.FlatColumn.Expanded.RequiredChunk

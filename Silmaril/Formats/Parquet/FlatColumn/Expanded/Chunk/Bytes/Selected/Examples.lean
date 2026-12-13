@@ -92,6 +92,28 @@ theorem columnWire :
     ColumnWireWith .gzip binding {} (fun m => FramePage table m.codec) 0 group expected :=
   selected.columnWire rfl
 
+/-- The flags come from the three headers bound to the original source bytes. -/
+theorem uncompressed : UncompressedPages {} source ⟨4, 100⟩ :=
+  ⟨RequiredChunkBytesExamples.frames, RequiredChunkBytesExamples.chunkFrames, by decide⟩
+
+/-- The footer binding and independent chunk relation determine exactly the
+expected column, even without specifying the group, column or chunk span. -/
+theorem selected_iff (slots : List (Option Int32)) :
+    (∃ g c span, SelectedChunk table {} binding g c span slots) ↔ slots = expected := by
+  constructor
+  · rintro ⟨_, _, _, h⟩
+    exact (selected.unique_uncompressed h uncompressed).symm
+  · rintro rfl
+    exact ⟨group, column, ⟨4, 100⟩, selected⟩
+
+/-- Exchange the first two values while retaining the other four. -/
+@[expose] def swapped : List (Option Int32) := (expected.take 2).reverse ++ expected.drop 2
+
+theorem rejects_swapped : swapped.length = expected.length ∧
+    ¬ ∃ g c span, SelectedChunk table {} binding g c span swapped := by
+  rw [selected_iff]
+  decide
+
 /-- A truncated observation cannot satisfy the relation for this footer. -/
 example : ¬ SelectedChunk table {} binding group column ⟨4, 100⟩ (expected.take 5) := by
   intro h
