@@ -58,7 +58,8 @@ compares result models. [Literal initialization](#literal-initialization-of-a-dr
 characterizes completeness after a store. The [draft sequence judgment](#sequential-composition-on-a-finite-value-domain)
 checks composition of named results. [Rebracketing](#exact-rebracketing-for-fixed-draft-operands)
 gives the exact precondition test. The [relaxed statement fragment](#statement-sets-for-two-relaxed-reads-and-a-literal-store)
-checks alternative leaf witnesses. The draft's Fig. 1 and its later refinements
+checks alternative leaf witnesses. [Observations and completeness](#observations-and-completeness-of-the-two-reads)
+compares the same fragment before and after initialization. The draft's Fig. 1 and its later refinements
 describe multiple semantics. In particular, the literal-location READ/WRITE
 records cite Def. 9.4. Def. 9.6 adds computed addresses. The README's
 reference to 9.6 does not establish that those addresses were mechanized.
@@ -825,6 +826,70 @@ Coq coverage is unchanged.
 
 ```sh
 lake build --wfail +Silmaril.Semantics.PwT.DraftFragment.Thms +Silmaril.Proofs.Semantics.PwT.DraftAssocExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.DraftAssocExamples
+```
+
+### Observations and completeness of the two reads
+
+[DraftObservation](../../../Silmaril/Semantics/PwT/DraftObservation/Defs.lean)
+keeps the same leaves. `Bracketed` admits either binary tree on
+fixed operands A, B, C. `Prefix` composes two matching singleton
+literal stores as `x := i ; (y := j ; P)`, where P is the entire
+suffix and i, j are in the value domain. Every step retains the
+label and order restrictions. The prefix uses carrier S3.
+
+The [theorems](../../../Silmaril/Semantics/PwT/DraftObservation/Thms.lean)
+give three different tests.
+
+1. **At one valuation.** For each read assume its Q is false or
+   its event registers agree with its load labels. X2 gives an
+   active guard and R1 makes its name unique. R4 tests the
+   postcondition at the corresponding register update for every
+   index (`Reads.evaluates`). With successive worlds w, u, v,
+   either tree gives κA(e)(w) ∨ κB(e)(u) ∨ κC(e)(v), even outside
+   the carrier. `Bracketed.pre_agree` compares any two such
+   derivations at every name, with the same operands and arbitrary
+   compatible orders. `agree_exists` supplies a simultaneous
+   agreeing world with both Q symbols true. S4 and S5 already
+   agree at **all** in-domain worlds by `SeqOn.rebracket_effects`.
+2. **Before initialization.** Set both Q symbols false. A first
+   load exists, neither read can enable it and the trailing store
+   cannot share its label. C3 fails for every choice of leaves,
+   even if x = y (`Bracketed.incomplete`). This covers both S3
+   interpretations by `of_total`.
+3. **After initialization, x ≠ y.** In a common agreeing world,
+   C3 forces every read name to have an active guard at its own
+   step. R1 permits only one distinct name per read
+   (`unique_reads`). With a complete trailing store this is also
+   sufficient (`initialized_iff`). Read substitutions preserve
+   both Q symbols. The sufficiency proof checks C3 and C5 even
+   at worlds that disagree with the labels. It requires no match
+   between the initializer values and the load labels.
+
+For **all-name S3** the same prefix cannot yield a complete
+result, even allowing any admissible trailing store. A singleton
+read can transform false to true at the empty index. Set Q true
+and the location equal to the load label, then choose a different
+event-register value. This violates `SeqOn.all_names_iff`
+(`Reads.not_total_singleton`, `Bracketed.total_incomplete`).
+The obstruction is inside the suffix in either tree.
+
+The [checked examples](../../../Silmaril/Proofs/Semantics/PwT/DraftAssocExamples.lean)
+include the four uninitialized results above. With fresh writes
+of 0 to x and y, the singleton carrier results are **both complete**
+and have the same names, supported labels, empty order, transformer,
+and finite-domain preconditions and termination. This compares
+specific observations. Equality of initialized statement sets
+with arbitrary store witnesses remains open. Agreement is a
+hypothesis of the pointwise comparison only. Neither judgment
+restricts entailment to label-consistent worlds. No reads-from
+or machine execution is inferred.
+
+Nine public theorems and five examples bring the draft totals to
+**78 theorems and 39 examples**. Coq coverage is unchanged.
+
+```sh
+lake build --wfail +Silmaril.Semantics.PwT.DraftObservation.Thms +Silmaril.Proofs.Semantics.PwT.DraftAssocExamples
 lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.DraftAssocExamples
 ```
 
