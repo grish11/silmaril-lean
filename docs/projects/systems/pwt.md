@@ -53,7 +53,8 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.SubstitutionExamples
 
 Coq determines the statement rules here. The separate
 [draft READ calculation](#draft-read-and-the-disjunction-law) compares
-formula and transformer laws. The draft's Fig. 1 and its later refinements
+formula and transformer laws. The [named READ judgment](#named-draft-read-results)
+compares result models. The draft's Fig. 1 and its later refinements
 describe multiple semantics. In particular, the literal-location READ/WRITE
 records cite Def. 9.4. Def. 9.6 adds computed addresses. The README's
 reference to 9.6 does not establish that those addresses were mechanized.
@@ -522,8 +523,7 @@ These 20 theorems and 11 examples add **zero** Coq ports. The module
 supplies formula operations and comparisons. R1 is a premise where
 needed. It does not construct draft labels (R2), enforce freshness
 (R6), define statement membership or transfer the earlier examples.
-The next profile question is how guarded R3 affects initialized
-completeness even on the covered, relaxed fragment.
+The named judgment below supplies R2 and R6.
 
 ```sh
 lake build --wfail +Silmaril.Semantics.PwT.DraftRead.Thms +Silmaril.Proofs.Semantics.PwT.DraftReadExamples
@@ -534,6 +534,59 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.DraftReadExamples
 [draft-fig]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=11
 [draft-laws]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=8
 [draft-domain]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=7
+
+### Named draft READ results
+
+Import [`DraftReadResult.Thms`](../../../Silmaril/Semantics/PwT/DraftReadResult/Thms.lean)
+for [Def. 9.4][draft-read] with the laws of [Defs. 4.2–4.4][draft-model].
+The [judgments](../../../Silmaril/Semantics/PwT/DraftReadResult/Defs.lean)
+take explicit guard and value witnesses. `a.Clauses α P` checks the raw
+clauses at fixed location `a.x`. `a.Result α P` additionally checks
+disjunction. **Given the clauses, a result exists on that same P exactly
+when every in-domain world activates a guard** (`Clauses.result_iff`).
+
+| Draft requirement | Interpretation and checks in `DraftRead` |
+|---|---|
+| M1, M2, M6, R2 | `Clauses.projection` identifies the existing ordinary pomset with the supported names, plain loads and named dependency order. The thread tag is an encoding parameter. Repetition adds no occurrence. `named_dep` restricts a supplied strict order to support. Def. 9.4 gives no extra empty-order clause. |
+| R1, R6 | `clauses_named_iff` requires exclusivity of guards at in-domain worlds and the syntactic absence of **all** event registers in each supported guard, following the prose below R6. |
+| M3a, R3–R5 | Outside support κ is literally ff. On support κ agrees with guard ∧ Qx on the domain. `Clauses.holds_transform` and `holds_termination` express R4 and R5 using P's own κ, including the universal fallback and the disjunction κ(E). |
+| M4, M5a | `Clauses.conj`, `mono`, `index_mono` and `transform_true` give X1, finite-domain X3, index monotonicity and M5a. `Result.disj` gives X2. Under global R1, `Clauses.extension_iff` reuses the lawful extension exactly for covered results. |
+
+[`Read` in Coq][selected-rules] uses tt outside support.
+`withOutside` changes only those preconditions. The carrier, labels,
+order, supported preconditions, transformer and termination are preserved.
+
+* `of_coq_iff` starts from any Coq derivation with matching inputs and
+  the same set of names. After setting outside κ to ff, the draft result
+  holds iff the mode is relaxed and supported κ agrees with guarded R3
+  on the finite domain. Coq R3 alone only entails Qx.
+* `named_coq_iff` starts from the canonical `named` formulas with
+  outside κ set to tt. Coq READ with the specified witnesses holds iff
+  the mode is relaxed, the guards are exclusive and cover **all**
+  natural-valued worlds, every guard omits event registers (including
+  off support), and the supported order is empty.
+* `Clauses.nonrelaxed` excludes Coq statement membership even with
+  different witnesses. Set Qx false in the all-zero world. Draft R5b
+  fails there and Coq termination holds. The
+  [examples](../../../Silmaril/Proofs/Semantics/PwT/DraftReadResultExamples.lean)
+  check covered acquire, a relaxed edge between alternatives, an
+  uncovered candidate, and agreement with reordered and repeated names.
+
+This adds 14 theorems and 5 examples, bringing draft READ to **34
+theorems and 16 examples**. Coq coverage is unchanged. Finite-domain
+monotonicity permits substitution of equivalent postconditions in a
+composite transformer over that domain. The extension theorem supplies
+no Coq WF or draft sequence judgment. The next step is to calculate
+guarded κ after a literal initializer and check C3 and C5 under explicit
+draft sequencing clauses. Associativity and the earlier Coq examples
+have no general transfer theorem.
+
+```sh
+lake build --wfail +Silmaril.Semantics.PwT.DraftReadResult.Thms +Silmaril.Proofs.Semantics.PwT.DraftReadResultExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.DraftReadResultExamples
+```
+
+[draft-model]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=9
 
 ### Transformer statements
 
