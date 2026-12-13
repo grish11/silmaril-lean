@@ -9,7 +9,7 @@ public import Silmaril.X86.Features.Ext.X87.Semantics
 /-!
 # x86-64 register-only instructions as an architecture fragment
 
-Five single x86-64 instructions on typed register footprints, through the generic API of
+Six single x86-64 instructions on typed register footprints, through the generic API of
 `ArchFragment.Arch` over `Machine/RegisterLayout`, all on one carrier: the extended user state
 `X86.Features.State`.
 `Thms.lean` proves that each framed step is the existing model's semantics, where one exists.
@@ -21,6 +21,7 @@ Five single x86-64 instructions on typed register footprints, through the generi
 | `vpxor256 d a b` | `VPXOR ymm1, ymm2, ymm3` (`VEX.256.66.0F.WIG EF /r`) | `zmm d`, `zmm a`, `zmm b` | `Features.Avx.exec` |
 | `vpxordZ d a b` | unmasked `VPXORD zmm1, zmm2, zmm3` (`EVEX.512.66.0F.W0 EF /r`) | `zmm d`, `zmm a`, `zmm b` | none (written here from the SDM) |
 | `fchs` | `FCHS` (`D9 E0`) | `x87` | `Features.Fpu.exec` |
+| `fxch i` | `FXCH ST(i)` (`D9 C8+i`) | `x87` | `Features.Fpu.exec` |
 
 ## Layout
 
@@ -45,16 +46,17 @@ Overlapping views are not names of the schema:
 ## Outcomes
 
 Steps have outcomes in `Except Features.Fault`: `#XM` (`simdException`) for an unmasked SIMD
-floating-point exception, `#MF` (`x87Exception`) for a pending unmasked x87 exception. Nothing
-here is undefined behaviour and nothing is `unmodeled`: `fchs_exec` shows that FCHS never
-reaches the model's `unmodeled` case. `ADD`, `VPXOR` and `VPXORD` always succeed.
+floating-point exception, `#MF` (`x87Exception`) for a pending unmasked x87 exception. The
+laws `fchs_exec` and `fxch_exec` rule out the model's `unmodeled` result for these x87
+instructions. `ADD`, `VPXOR` and `VPXORD` always succeed.
 
 ## x87
 
-ST(i) is the physical register `TOP + i`, so the slot FCHS writes depends on TOP. The static
-footprint is therefore the whole x87 cell (TOP and the condition codes live in the status
-word, the tags in the tag word); `fchsX87_regs` is the dynamic statement that only the
-physical slot of ST(0) can change. No IEEE claim is made for x87 values.
+ST(i) is the physical register `(TOP + i) % 8`. FCHS writes ST(0) and FXCH can write both
+ST(0) and ST(i). The static footprint is therefore the whole x87 cell. TOP and the condition
+codes live in the status word and the tags in the tag word. `fchsX87_regs` shows that only
+the physical slot of ST(0) can change in FCHS. The optional `Fxch.Thms` gives the image
+and tag laws for both destinations of a fetched FXCH.
 
 ## AVX-512
 
@@ -139,7 +141,7 @@ theorem mem_keys : ∀ k, k ∈ keys
   | .k i => by simp [keys]
   | .flags | .mxcsr | .x87 => by decide
 
-/-- The register schema of the five instructions' state. -/
+/-- The register schema of the six instructions' state. -/
 abbrev schema : Schema where
   Key := Key
   Kind := Kind
@@ -203,6 +205,8 @@ inductive InstId where
   | vpxordZ (d a b : VReg)
   /-- `FCHS`. -/
   | fchs
+  /-- `FXCH ST(i)`, including ST(0). -/
+  | fxch (i : Fin 8)
   deriving DecidableEq
 
 /-- The keys each instruction reads or writes. -/
@@ -212,7 +216,7 @@ def footprint : InstId → Key → Bool
   | .vpxor256 d a b, k =>
     k == .zmm (vreg d) || k == .zmm (vreg a) || k == .zmm (vreg b)
   | .vpxordZ d a b, k => k == .zmm d || k == .zmm a || k == .zmm b
-  | .fchs, k => k == .x87
+  | .fchs, k | .fxch _, k => k == .x87
 
 /-- The storage of an instruction's footprint. -/
 abbrev Regs (i : InstId) : Type := schema.Storage (footprint i)
@@ -285,6 +289,20 @@ def fchsX87 (x : X87) : Except Fault X87 :=
 def fchsStep (l : Regs .fchs) : Except Fault (Regs .fchs) :=
   (fun x => Function.update l ⟨.x87, rfl⟩ x) <$> fchsX87 (l ⟨.x87, rfl⟩)
 
+/-- Exchange the two incoming images. An empty operand signals stack underflow.
+Masked invalid substitutes the indefinite for each empty source. -/
+def fxchX87 (i : Fin 8) (x : X87) : Except Fault X87 :=
+  if pendingMF x then .error (.x87Exception x.status) else
+  let e : Exc := if empty x 0 || empty x i then { ie := true, sf := true } else {}
+  if preHolds x e then .ok (holdStatus x e) else
+  let a := if empty x 0 then indefinite else x.st 0
+  let b := if empty x i then indefinite else x.st i
+  .ok (setC1 (raise (writeSt (writeSt x 0 b) i a) e) false)
+
+/-- `FXCH ST(i)` on the x87 cell. -/
+def fxchStep (i : Fin 8) (l : Regs (.fxch i)) : Except Fault (Regs (.fxch i)) :=
+  (fun x => Function.update l ⟨.x87, rfl⟩ x) <$> fxchX87 i (l ⟨.x87, rfl⟩)
+
 end Steps
 
 /-- The step of each instruction on its footprint. -/
@@ -294,8 +312,9 @@ def step : (i : InstId) → Regs i → Except Fault (Regs i)
   | .vpxor256 d a b => vpxor256Step d a b
   | .vpxordZ d a b => vpxordZStep d a b
   | .fchs => fchsStep
+  | .fxch i => fxchStep i
 
-/-- The five instructions as an architecture fragment on `Features.State`. -/
+/-- The six instructions as an architecture fragment on `Features.State`. -/
 abbrev arch : Arch (Except Fault) where
   schema := schema
   State := State
