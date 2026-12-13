@@ -212,7 +212,7 @@ From the repository root with the [pinned toolchain](../../../lean-toolchain),
 run the following in Bash.
 
 ```sh
-lake --wfail build +Silmaril.Prelude.{Image,Image.Partial,Read,Blob,IEEE754,SQLite}.Examples \
+lake --wfail build +Silmaril.Prelude.{Image,Image.Partial,Read,Blob,IEEE754,IEEE754.Bits64,SQLite}.Examples \
   +Silmaril.Prelude.{Blob.Facts,Blob.Codec,Blob.Sized,Blob.Bytemuck,SQLite.Views}.Examples \
   +Silmaril.Prelude.Image.Axioms +Silmaril.Semantics.SQLite.Relational.Value.Examples
 lake env leanchecker Silmaril.Prelude.{Image,Read,Blob,IEEE754,SQLite} \
