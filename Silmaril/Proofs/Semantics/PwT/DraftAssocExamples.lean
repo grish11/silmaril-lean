@@ -353,10 +353,15 @@ private def wx := a.initWrite initThread 3 0
 private def wy := (rule 1 y).initWrite initThread 4 0
 private def before (P : Model) := pair wx (pair wy P)
 
+private theorem one : (∃! e, e ∈ A.events) ∧ (∃! e, e ∈ B.events) :=
+    ⟨⟨0, by decide, fun _ h => List.mem_singleton.mp h⟩, ⟨1, by decide, fun _ h => List.mem_singleton.mp h⟩⟩
+
+private theorem lawY : a.LawsOn wy := by
+  have law := ((rule 1 y).initWrite_complete initThread 4 0 a.zero).laws
+  exact ⟨law.outside, law.conj, law.disj, law.mono, law.index, law.term⟩
+
 private theorem prefixed {P : Model} (laws : a.LawsOn P) (es : P.events = [0, 1, 2])
     (no : ∀ d e, ¬ P.dep d e) : a.Prefix initThread x y 0 0 (before P) P := by
-  have law := ((rule 1 y).initWrite_complete initThread 4 0 a.zero).laws
-  have lawY : a.LawsOn wy := ⟨law.outside, law.conj, law.disj, law.mono, law.index, law.term⟩
   have sy := joined lawY laws (by change ∀ e ∈ [4], e ∉ P.events; simp [es]) (noWrite wy 4 rfl) no
   have sx := joined (a.initWrite_complete initThread 3 0 a.zero).laws sy.lawsOn
     (by change ∀ e ∈ [3], e ∉ 4 :: P.events; simp [es]) (noWrite wx 3 rfl) (noPair wy P)
@@ -380,8 +385,6 @@ example : a.Prefix initThread x y 0 0 (before left) left ∧
     a.EquivOn (before left).termination (before right).termination := by
   have pl := prefixed l.lawsOn rfl (noPair _ _)
   have pr := prefixed t.lawsOn rfl (noPair _ _)
-  have one : (∃! e, e ∈ A.events) ∧ (∃! e, e ∈ B.events) :=
-    ⟨⟨0, by decide, fun _ h => List.mem_singleton.mp h⟩, ⟨1, by decide, fun _ h => List.mem_singleton.mp h⟩⟩
   have store := a.initWrite_complete initThread 2 0 a.zero
   have cl := (leftOne.initialized_iff firstOne secondOne store_mem (by decide) pl store).mpr one
   have cr := (rightOne.initialized_iff firstOne secondOne store_mem (by decide) pr store).mpr one
@@ -397,5 +400,51 @@ example : a.Prefix initThread x y 0 0 (before left) left ∧
   · simp only [before, left, right, pair_transform]
     rfl
   · exact fun u du => iff_of_true (cl.term u du) (cr.term u du)
+
+-- Transfer the exact result of the right tree back to the left,
+-- with fresh initializers and the original leaf models.
+example : a.CompleteOn (before right) ∧ ∃ P L,
+    a.Prefix initThread x y 0 0 (before right) P ∧ a.SeqOn L A B ∧ a.SeqOn P L C := by
+  have init := prefixed t.lawsOn rfl (noPair _ _)
+  have complete := (rightOne.initialized_iff firstOne secondOne store_mem (by decide)
+    init (a.initWrite_complete initThread 2 0 a.zero)).mpr one
+  exact ⟨complete, (DraftRead.complete_prefix_assoc firstOne secondOne store_mem (by decide)
+    complete).mpr ⟨right, _, init, bc, t⟩⟩
+
+-- Reuse the trailing store name for the x initializer and order
+-- the y initializer before its load. Both trees admit the very same T.
+example : ∃ T, a.CompleteOn T ∧ T.events = [2, 4, 0, 1, 2] ∧ T.dep 4 1 ∧
+    (∃ P, a.Prefix initThread x y 0 0 T P ∧
+      DraftRead.seqSet a.SeqOn (DraftRead.seqSet a.SeqOn readX readY) storeX P) ∧
+    (∃ Q, a.Prefix initThread x y 0 0 T Q ∧
+      DraftRead.seqSet a.SeqOn readX (DraftRead.seqSet a.SeqOn readY storeX) Q) := by
+  let edge := fun d e : Event => d = 4 ∧ e = 1
+  have irr : ∀ e, ¬ edge e e := by simp [edge]
+  have trans : ∀ {d e f}, edge d e → edge e f → edge d f := fun h k => ⟨h.1, k.2⟩
+  let M := DraftRead.buildOn wy left edge irr trans
+  have sy : a.SeqOn M wy left := by
+    apply (DraftRead.buildOn_iff lawY l.lawsOn edge irr trans).mpr
+    refine ⟨?_, ?_, ?_⟩
+    · change ∀ e ∈ [4], e ∈ [0, 1, 2] → _
+      simp
+    · intro d _ e he
+      exact iff_of_false (by simp [edge, List.mem_singleton.mp he]) (noWrite wy 4 rfl d e)
+    · intro d hd e _
+      have no : d ≠ 4 := fun eq => (by decide : 4 ∉ left.events) (eq ▸ hd)
+      exact iff_of_false (fun h => no h.1) (noPair _ _ d e)
+  have pc := projects_trans (projects_right sy.union sy.labels) (projects_right l.union l.labels)
+  have self : Projects M M := ⟨fun _ h => h, fun _ _ => rfl, fun _ _ _ _ => Iff.rfl⟩
+  let T := DraftRead.buildOn C M M.dep (dep_irrefl M) (dep_trans M)
+  have sx : a.SeqOn T C M := (DraftRead.buildOn_projects pc self l.right sy.lawsOn).1
+  have init : a.Prefix initThread x y 0 0 T left := ⟨a.zero, a.zero, 2, 4, M, sx, sy⟩
+  have complete := (leftOne.initialized_iff firstOne secondOne store_mem (by decide)
+    init (a.initWrite_complete initThread 2 0 a.zero)).mpr one
+  have de : M.dep 4 1 :=
+    ⟨(sy.union.events 4).mpr (.inl (by decide)), (sy.union.events 1).mpr (.inr (by decide)), rfl, rfl⟩
+  have mem : ∃ P, a.Prefix initThread x y 0 0 T P ∧
+      DraftRead.seqSet a.SeqOn (DraftRead.seqSet a.SeqOn readX readY) storeX P :=
+    ⟨left, init, _, C, ⟨A, B, firstOne, secondOne, ab⟩, store_mem, l⟩
+  exact ⟨T, complete, rfl, ((sx.union.right 4 1).mpr de).2.2, mem,
+    (DraftRead.complete_read_read_store_assoc (x := x) (y := y) (by decide) complete).mp mem⟩
 
 end Silmaril.Semantics.PwT

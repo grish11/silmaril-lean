@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.PwT.DraftObservation.Defs
 public import Silmaril.Semantics.PwT.DraftFragment.Thms
+public import Silmaril.Semantics.PwT.DraftAssoc.Thms
 import Silmaril.Proofs.Semantics.PwT.DraftObservation
 
 public section
@@ -80,5 +81,25 @@ theorem DraftRead.Bracketed.total_incomplete (h : DraftRead.Bracketed a.SeqTotal
     (ha : a.Reads α r x A) (hb : a.Reads α s y B) (hc : a.Stores α z m C) (ne : x ≠ y)
     (init : a.Prefix α x y i j T P) : ¬ a.CompleteOn T :=
   Proofs.Semantics.PwT.DraftRead.Bracketed.total_incomplete h ha hb hc ne init
+
+/-! ## Exact complete results after initialization under carrier S3 -/
+
+/-- Both trees can realize the same complete T with the same leaf
+models. The store need not be complete. The suffix may change. -/
+theorem DraftRead.complete_prefix_assoc (ha : a.Reads α r x A) (hb : a.Reads α s y B)
+    (hc : a.Stores α z m C) (ne : x ≠ y) (complete : a.CompleteOn T) :
+    (∃ P L, a.Prefix α x y i j T P ∧ a.SeqOn L A B ∧ a.SeqOn P L C) ↔
+      (∃ Q R, a.Prefix α x y i j T Q ∧ a.SeqOn R B C ∧ a.SeqOn Q A R) :=
+  Proofs.Semantics.PwT.DraftRead.complete_prefix_assoc ha hb hc ne complete
+
+/-- Pointwise equality of the complete initialized result sets of
+the finite relaxed fragment. T itself, including its named pomset
+and every logical field, is the observation on both sides. -/
+theorem DraftRead.complete_read_read_store_assoc (ne : x ≠ y) (complete : a.CompleteOn T) :
+    (∃ P, a.Prefix α x y i j T P ∧ DraftRead.seqSet a.SeqOn
+      (DraftRead.seqSet a.SeqOn (a.Reads α r x) (a.Reads α s y)) (a.Stores α z m) P) ↔
+    (∃ Q, a.Prefix α x y i j T Q ∧ DraftRead.seqSet a.SeqOn
+      (a.Reads α r x) (DraftRead.seqSet a.SeqOn (a.Reads α s y) (a.Stores α z m)) Q) :=
+  Proofs.Semantics.PwT.DraftRead.complete_read_read_store_assoc ne complete
 
 end Silmaril.Semantics.PwT

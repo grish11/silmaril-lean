@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.PwT.DraftObservation.Defs
 public import Silmaril.Semantics.PwT.DraftFragment.Thms
+public import Silmaril.Semantics.PwT.DraftAssoc.Thms
 
 public section
 
@@ -365,5 +366,76 @@ theorem DraftRead.Bracketed.total_incomplete (h : DraftRead.Bracketed a.SeqTotal
   rcases h with ⟨_, ab, _⟩ | ⟨_, _, t⟩
   · exact DraftRead.Reads.not_total_singleton ha one ab
   · exact DraftRead.Reads.not_total_singleton ha one t
+
+/-! ## Exact complete results after initialization under carrier S3 -/
+
+-- Recompute only the inner prefix precondition. A change to the
+-- suffix that disappears after both writes leaves the outer T valid.
+private theorem prefix_replace (init : a.Prefix α x y i j T P) (k : Event → Formula)
+    (law : a.LawsOn { P with pre := k })
+    (eqv : ∀ w, a.InDomain w → w.q x → w.q y → ∀ e, (P.pre e).Holds w ↔ (k e).Holds w) :
+    a.Prefix α x y i j T { P with pre := k } := by
+  obtain ⟨hi, hj, h, f, M, sx, sy⟩ := init
+  let Y := ({ a with x := y } : DraftRead).initWrite α f j
+  let Q := { P with pre := k }
+  let N := { M with pre := fun e => if e ∈ M.events then DraftRead.seqCondition M Y Q e else .ff }
+  have inner : a.SeqOn N Y Q :=
+    ⟨sy.left, law, ⟨sy.union.events, sy.union.left, sy.union.right⟩, ⟨sy.labels.left, sy.labels.right⟩,
+      fun _ no => ite_eq_right no, fun e he w _ => by
+        change (if e ∈ M.events then DraftRead.seqCondition M Y Q e else .ff).Holds w ↔ _
+        rw [ite_eq_left (show e ∈ M.events from he)]
+        rfl,
+      sy.transform, sy.termination⟩
+  refine ⟨hi, hj, h, f, N, ?_, inner⟩
+  refine ⟨sx.left, inner.lawsOn, ⟨sx.union.events, sx.union.left, sx.union.right⟩,
+    ⟨sx.labels.left, sx.labels.right⟩, sx.outside, ?_, sx.transform, sx.termination⟩
+  intro e he w dom
+  let u := afterInit w x i
+  let v := afterInit u y j
+  have du := literal_dom dom hi x
+  have dv := literal_dom du hj y
+  have qx : v.q x := by simp [v, u, afterInit, World.setQ, World.setLoc]
+  have qy : v.q y := by simp [v, afterInit, World.setQ, World.setLoc]
+  have eval : Evaluates Y u v := fun D p => DraftRead.initWrite_eval _ α f j D p u
+  have same : (M.pre e).Holds u ↔ (N.pre e).Holds u := by
+    rw [seq_pre_at sy du eval, seq_pre_at inner du eval]
+    exact or_congr Iff.rfl (eqv v dv qx qy e)
+  rw [sx.pre e he w dom]
+  simp only [DraftRead.seqCondition, holds_disj, DraftRead.initWrite_eval]
+  exact or_congr Iff.rfl same
+
+/-- Both trees can realize the same complete T with the same leaf
+models. The store need not be complete. The suffix may change. -/
+theorem DraftRead.complete_prefix_assoc (ha : a.Reads α r x A) (hb : a.Reads α s y B)
+    (hc : a.Stores α z m C) (ne : x ≠ y) (complete : a.CompleteOn T) :
+    (∃ P L, a.Prefix α x y i j T P ∧ a.SeqOn L A B ∧ a.SeqOn P L C) ↔
+      (∃ Q R, a.Prefix α x y i j T Q ∧ a.SeqOn R B C ∧ a.SeqOn Q A R) := by
+  by_cases one : ∃! e, e ∈ A.events
+  · apply DraftRead.assoc_enabled_context
+    intro P k init law eqv
+    apply prefix_replace init k law
+    intro w dom qx qy
+    exact eqv w dom (fun d hd => (read_ready (y := y) ha (.inl rfl) one).1.1 d hd w dom qx qy)
+  · apply iff_of_false
+    · rintro ⟨P, L, init, ab, l⟩
+      exact one (DraftRead.Bracketed.unique_reads (.inl ⟨L, ab, l⟩) ha hb hc ne init complete).1
+    · rintro ⟨Q, R, init, bc, t⟩
+      exact one (DraftRead.Bracketed.unique_reads (.inr ⟨R, bc, t⟩) ha hb hc ne init complete).1
+
+/-- Pointwise equality of the complete initialized result sets of
+the finite relaxed fragment. T itself, including its named pomset
+and every logical field, is the observation on both sides. -/
+theorem DraftRead.complete_read_read_store_assoc (ne : x ≠ y) (complete : a.CompleteOn T) :
+    (∃ P, a.Prefix α x y i j T P ∧ DraftRead.seqSet a.SeqOn
+      (DraftRead.seqSet a.SeqOn (a.Reads α r x) (a.Reads α s y)) (a.Stores α z m) P) ↔
+    (∃ Q, a.Prefix α x y i j T Q ∧ DraftRead.seqSet a.SeqOn
+      (a.Reads α r x) (DraftRead.seqSet a.SeqOn (a.Reads α s y) (a.Stores α z m)) Q) := by
+  constructor
+  · rintro ⟨P, init, L, C, ⟨A, B, ha, hb, ab⟩, hc, l⟩
+    obtain ⟨Q, R, pre, bc, t⟩ := (DraftRead.complete_prefix_assoc ha hb hc ne complete).mp ⟨P, L, init, ab, l⟩
+    exact ⟨Q, pre, A, R, ha, ⟨B, C, hb, hc, bc⟩, t⟩
+  · rintro ⟨Q, init, A, R, ha, ⟨B, C, hb, hc, bc⟩, t⟩
+    obtain ⟨P, L, pre, ab, l⟩ := (DraftRead.complete_prefix_assoc ha hb hc ne complete).mpr ⟨Q, R, init, bc, t⟩
+    exact ⟨P, pre, L, C, ⟨A, B, ha, hb, ab⟩, hc, l⟩
 
 end Silmaril.Proofs.Semantics.PwT

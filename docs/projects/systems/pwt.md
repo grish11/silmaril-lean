@@ -59,7 +59,8 @@ characterizes completeness after a store. The [draft sequence judgment](#sequent
 checks composition of named results. [Rebracketing](#exact-rebracketing-for-fixed-draft-operands)
 gives the exact precondition test. The [relaxed statement fragment](#statement-sets-for-two-relaxed-reads-and-a-literal-store)
 checks alternative leaf witnesses. [Observations and completeness](#observations-and-completeness-of-the-two-reads)
-compares the same fragment before and after initialization. The draft's Fig. 1 and its later refinements
+compares the same fragment before and after initialization, including
+[equality of complete initialized results](#equality-of-complete-initialized-result-sets). The draft's Fig. 1 and its later refinements
 describe multiple semantics. In particular, the literal-location READ/WRITE
 records cite Def. 9.4. Def. 9.6 adds computed addresses. The README's
 reference to 9.6 does not establish that those addresses were mechanized.
@@ -879,14 +880,54 @@ include the four uninitialized results above. With fresh writes
 of 0 to x and y, the singleton carrier results are **both complete**
 and have the same names, supported labels, empty order, transformer,
 and finite-domain preconditions and termination. This compares
-specific observations. Equality of initialized statement sets
-with arbitrary store witnesses remains open. Agreement is a
+specific observations. The result below covers arbitrary store
+witnesses for complete initialized models. Agreement is a
 hypothesis of the pointwise comparison only. Neither judgment
 restricts entailment to label-consistent worlds. No reads-from
 or machine execution is inferred.
 
 Nine public theorems and five examples bring the draft totals to
 **78 theorems and 39 examples**. Coq coverage is unchanged.
+
+#### Equality of complete initialized result sets
+
+[`complete_read_read_store_assoc`](../../../Silmaril/Semantics/PwT/DraftObservation/Thms.lean)
+proves the following for **carrier S3**. Fix the finite domain, thread,
+distinct locations x, y, registers r, s, and literals i, j, m. Use
+the relaxed leaves A = `r := x`, B = `s := y`, C = `z := m`.
+For **each complete T**, membership of T in
+`x := i ; (y := j ; ((A ; B) ; C))` is equivalent to membership in
+`x := i ; (y := j ; (A ; (B ; C)))`. Both initializers are the
+matching singleton writes of `Prefix`. Membership checks the literal
+ranges. The registers may coincide and z may be x or y.
+
+The observation is **the identical T**. Its event list (including
+multiplicities), ordinary pomset, name bijection, preconditions,
+indexed transformer and termination are unchanged. Internal judgments
+compare formulas over the finite domain. `complete_prefix_assoc`
+keeps the three leaf models fixed. None needs to be complete.
+The statement theorem quantifies over all admissible witnesses and
+orders. The construction reuses the initializer names and allows
+overlap wherever S2 and S6 permit it.
+
+The [proof of rebracketing](../../../Silmaril/Semantics/PwT/DraftAssoc/Thms.lean)
+uses `SeqOn.pre_assoc_at_iff` to test absorption at one world.
+`assoc_enabled_context` builds the opposite intermediate in the
+original suffix order. Only the suffix preconditions may need to
+change. After initialization, the sole first-read name is enabled
+by Qx and guard coverage, so absorption holds even when the event
+register disagrees with its label. Recomputing the inner prefix
+preconditions therefore leaves the outer S3 equation true for T.
+
+[Both directions have concrete witnesses](../../../Silmaril/Proofs/Semantics/PwT/DraftAssocExamples.lean).
+One uses fresh initializer names. Another shares the x initializer
+with the trailing store and orders the y initializer before its load.
+These results leave open equality of the **unfiltered** initialized
+sets. They do not give an all-name transfer, a general draft
+associativity law or a trace correspondence.
+
+Four public theorems and two examples bring the draft totals to
+**82 theorems and 41 examples**. No Coq entries changed.
 
 ```sh
 lake build --wfail +Silmaril.Semantics.PwT.DraftObservation.Thms +Silmaril.Proofs.Semantics.PwT.DraftAssocExamples

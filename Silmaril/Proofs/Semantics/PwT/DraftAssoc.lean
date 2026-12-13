@@ -48,18 +48,22 @@ private theorem condition_at {Q : Model} (wa : a.LawsOn A) (pa : Projects Q A)
   rw [DraftRead.seqCondition, holds_disj, holds_disj,
     wa.transport same (p := B.pre e) (fun _ _ => Iff.rfl) w dom]
 
-/-- With both intermediates projected into the proposed result, S3
-agrees everywhere on the carrier exactly under absorption. -/
-theorem DraftRead.SeqOn.pre_assoc_iff (ab : a.SeqOn AB A B) (bc : a.SeqOn BC B C)
+/-- Absorption at the current world decides equality of the two
+S3 equations there. The binary premises still hold on the whole domain. -/
+theorem DraftRead.SeqOn.pre_assoc_at_iff (ab : a.SeqOn AB A B) (bc : a.SeqOn BC B C)
     (pl : Projects P AB) (pr : Projects P BC)
-    (cover : ∀ e, e ∈ P.events ↔ e ∈ A.events ∨ e ∈ B.events ∨ e ∈ C.events) :
-    (∀ e ∈ P.events, a.EquivOn (DraftRead.seqCondition P AB C e) (DraftRead.seqCondition P A BC e)) ↔
-      a.Absorbs P A B C := by
+    (cover : ∀ e, e ∈ P.events ↔ e ∈ A.events ∨ e ∈ B.events ∨ e ∈ C.events)
+    {w : World} (dom : a.InDomain w) :
+    (∀ e ∈ P.events, (DraftRead.seqCondition P AB C e).Holds w ↔
+      (DraftRead.seqCondition P A BC e).Holds w) ↔
+    (∀ e ∈ A.events, e ∉ B.events → e ∉ C.events →
+      (A.transform (DraftRead.eventIndex P e) (B.transform (DraftRead.eventIndex P e) .ff)).Holds w →
+      (A.pre e).Holds w ∨ (A.transform (DraftRead.eventIndex P e) .ff).Holds w) := by
   have self : Projects P P := ⟨fun _ h => h, fun _ _ => rfl, fun _ _ _ _ => Iff.rfl⟩
   have la := projects_left ab.union ab.labels
   have rb := projects_left bc.union bc.labels
   have pa := projects_trans pl la
-  have calcL (e : Event) (he : e ∈ P.events) (w : World) (dom : a.InDomain w) :
+  have calcL (e : Event) (he : e ∈ P.events) :
       let D := DraftRead.eventIndex P e
       (DraftRead.seqCondition P AB C e).Holds w ↔
         (A.pre e).Holds w ∨ (A.transform D (B.pre e)).Holds w ∨
@@ -75,17 +79,17 @@ theorem DraftRead.SeqOn.pre_assoc_iff (ab : a.SeqOn AB A B) (bc : a.SeqOn BC B C
       simp only [holds_ff, false_or]
       exact ⟨Or.inr, fun h => h.elim (ab.left.mono _ (fun v _ f => (holds_ff v f).elim) w dom) id⟩
   dsimp only at calcL
-  have calcR (e : Event) (he : e ∈ P.events) (w : World) (dom : a.InDomain w) :=
+  have calcR (e : Event) (he : e ∈ P.events) :=
     (condition_at (B := BC) ab.left pa self he w dom).trans (holds_disj _ _ _)
   constructor
-  · intro eqv e ha hb hc w dom extra
+  · intro eqv e ha hb hc extra
     have he := pa.sub e ha
     have no : e ∉ BC.events := fun k => ((bc.union.events e).mp k).elim hb hc
-    have eq := eqv e he w dom
-    rw [calcL e he w dom, calcR e he w dom, bc.right.outside e hc, bc.outside e no] at eq
+    have eq := eqv e he
+    rw [calcL e he, calcR e he, bc.right.outside e hc, bc.outside e no] at eq
     exact eq.mp (.inr (.inr extra))
-  · intro absorb e he w dom
-    rw [calcL e he w dom, calcR e he w dom]
+  · intro absorb e he
+    rw [calcL e he, calcR e he]
     by_cases hr : e ∈ BC.events
     · let D := DraftRead.eventIndex P e
       have pre : a.EquivOn (BC.pre e) ((B.pre e).disj (B.transform D (C.pre e))) :=
@@ -96,7 +100,22 @@ theorem DraftRead.SeqOn.pre_assoc_iff (ab : a.SeqOn AB A B) (bc : a.SeqOn BC B C
       have hc : e ∉ C.events := fun k => hr ((bc.union.events e).mpr (.inr k))
       have ha := ((cover e).mp he).resolve_right (fun h => h.elim hb hc)
       rw [bc.left.outside e hb, bc.right.outside e hc, bc.outside e hr, ← or_assoc]
-      exact ⟨fun h => h.elim id (absorb e ha hb hc w dom), Or.inl⟩
+      exact ⟨fun h => h.elim id (absorb e ha hb hc), Or.inl⟩
+
+/-- With both intermediates projected into the proposed result, S3
+agrees everywhere on the carrier exactly under absorption. -/
+theorem DraftRead.SeqOn.pre_assoc_iff (ab : a.SeqOn AB A B) (bc : a.SeqOn BC B C)
+    (pl : Projects P AB) (pr : Projects P BC)
+    (cover : ∀ e, e ∈ P.events ↔ e ∈ A.events ∨ e ∈ B.events ∨ e ∈ C.events) :
+    (∀ e ∈ P.events, a.EquivOn (DraftRead.seqCondition P AB C e) (DraftRead.seqCondition P A BC e)) ↔
+      a.Absorbs P A B C := by
+  constructor
+  · intro eqv e ha hb hc w dom
+    exact (DraftRead.SeqOn.pre_assoc_at_iff ab bc pl pr cover dom).mp
+      (fun d hd => eqv d hd w dom) e ha hb hc
+  · intro absorb e he w dom
+    exact (DraftRead.SeqOn.pre_assoc_at_iff ab bc pl pr cover dom).mpr
+      (fun d hd nb nc => absorb d hd nb nc w dom) e he
 
 /-! ## Changing the intermediate while preserving the exact outer model -/
 
@@ -176,6 +195,75 @@ theorem DraftRead.assoc_strict_middle (strict : a.EquivOn (B.transform B.support
     exact (DraftRead.SeqOn.assoc_right_iff ab l).mpr (absorb ab.left ab.right)
   · rintro ⟨_, bc, r⟩
     exact (DraftRead.SeqOn.assoc_left_iff bc r).mpr (absorb r.left bc.left)
+
+/-! ## Rebracketing inside a context -/
+
+/-- A context may inspect every field. It must tolerate changes
+to κ outside worlds enabling all names of the first operand.
+Neither binary judgment is restricted to those worlds. -/
+theorem DraftRead.assoc_enabled_context (K : Model → Prop)
+    (closed : ∀ (M : Model) (k : Event → Formula), K M → a.LawsOn { M with pre := k } →
+      (∀ w, a.InDomain w → (∀ d ∈ A.events, (A.pre d).Holds w) →
+        ∀ e, (M.pre e).Holds w ↔ (k e).Holds w) → K { M with pre := k }) :
+    (∃ M L, K M ∧ a.SeqOn L A B ∧ a.SeqOn M L C) ↔
+      (∃ M R, K M ∧ a.SeqOn R B C ∧ a.SeqOn M A R) := by
+  have rebuild {M N U V : Model} (km : K M) (law : a.LawsOn M)
+      (pu : Projects M U) (pv : Projects M V) (s : a.SeqOn N U V)
+      (cover : ∀ e, e ∈ M.events ↔ e ∈ U.events ∨ e ∈ V.events)
+      (tr : ∀ D p, a.EquivOn (M.transform D p) (N.transform D p))
+      (term : a.EquivOn M.termination N.termination)
+      (pre : ∀ w, a.InDomain w → (∀ d ∈ A.events, (A.pre d).Holds w) →
+        ∀ e ∈ M.events, (M.pre e).Holds w ↔ (DraftRead.seqCondition M U V e).Holds w) :
+      ∃ Q, K Q ∧ a.SeqOn Q U V := by
+    let k := fun e => if e ∈ M.events then DraftRead.seqCondition M U V e else .ff
+    let Q := { M with pre := k }
+    have un := union_of_cover pu pv cover
+    have step : a.SeqOn Q U V :=
+      ⟨s.left, s.right, ⟨un.events, un.left, un.right⟩, ⟨pu.label, pv.label⟩,
+        fun _ no => ite_eq_right no, fun e he w _ => by
+          change (k e).Holds w ↔ (DraftRead.seqCondition M U V e).Holds w
+          rw [show k e = _ from ite_eq_left he],
+        fun D p w dom => (tr D p w dom).trans (s.transform D p w dom),
+        fun w dom => (term w dom).trans (s.termination w dom)⟩
+    refine ⟨Q, closed M k km step.lawsOn ?_, step⟩
+    intro w dom enabled e
+    by_cases he : e ∈ M.events
+    · simpa only [k, ite_eq_left he] using pre w dom enabled e he
+    · simp only [k, ite_eq_right he, law.outside e he]
+  constructor
+  · rintro ⟨M, L, km, ab, l⟩
+    have pl := projects_left l.union l.labels
+    have pa := projects_trans pl (projects_left ab.union ab.labels)
+    have pb := projects_trans pl (projects_right ab.union ab.labels)
+    obtain ⟨bc, pr⟩ := DraftRead.buildOn_projects pb (projects_right l.union l.labels) ab.right l.right
+    have r := (DraftRead.buildOn_projects pa pr ab.left bc.lawsOn).1
+    have cover (e : Event) : e ∈ M.events ↔ e ∈ A.events ∨ e ∈ B.events ∨ e ∈ C.events := by
+      rw [l.union.events, ab.union.events, or_assoc]
+    obtain ⟨tr, term⟩ := ab.rebracket_effects l bc r
+    obtain ⟨Q, kq, step⟩ := rebuild km l.lawsOn pa pr r (fun e => by rw [cover, bc.union.events])
+      tr term (by
+        intro w dom enabled e he
+        have eq := (DraftRead.SeqOn.pre_assoc_at_iff ab bc pl pr cover dom).mpr
+          (fun d hd _ _ _ => .inl (enabled d hd)) e he
+        exact (l.pre e he w dom).trans eq)
+    exact ⟨Q, _, kq, bc, step⟩
+  · rintro ⟨M, R, km, bc, r⟩
+    have pr := projects_right r.union r.labels
+    have pb := projects_trans pr (projects_left bc.union bc.labels)
+    have pc := projects_trans pr (projects_right bc.union bc.labels)
+    obtain ⟨ab, pl⟩ := DraftRead.buildOn_projects (projects_left r.union r.labels) pb r.left bc.left
+    have l := (DraftRead.buildOn_projects pl pc ab.lawsOn bc.right).1
+    have cover (e : Event) : e ∈ M.events ↔ e ∈ A.events ∨ e ∈ B.events ∨ e ∈ C.events := by
+      rw [r.union.events, bc.union.events]
+    obtain ⟨tr, term⟩ := ab.rebracket_effects l bc r
+    obtain ⟨Q, kq, step⟩ := rebuild km r.lawsOn pl pc l
+      (fun e => by rw [cover, ab.union.events, or_assoc])
+      (fun D p w dom => (tr D p w dom).symm) (fun w dom => (term w dom).symm) (by
+        intro w dom enabled e he
+        have eq := (DraftRead.SeqOn.pre_assoc_at_iff ab bc pl pr cover dom).mpr
+          (fun d hd _ _ _ => .inl (enabled d hd)) e he
+        exact (r.pre e he w dom).trans eq.symm)
+    exact ⟨Q, _, kq, ab, step⟩
 
 /-! ## Separate interpretation extending S3 to all names -/
 
