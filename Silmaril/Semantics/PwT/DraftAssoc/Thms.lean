@@ -20,6 +20,19 @@ theorem DraftRead.buildOn_projects (pa : Projects P A) (pb : Projects P B)
       Projects P (DraftRead.buildOn A B P.dep (dep_irrefl P) (dep_trans P)) :=
   Proofs.Semantics.PwT.DraftRead.buildOn_projects pa pb wa wb
 
+/-- Absorption at the current world decides equality of the two
+S3 equations there. The binary premises still hold on the whole domain. -/
+theorem DraftRead.SeqOn.pre_assoc_at_iff (ab : a.SeqOn AB A B) (bc : a.SeqOn BC B C)
+    (pl : Projects P AB) (pr : Projects P BC)
+    (cover : ∀ e, e ∈ P.events ↔ e ∈ A.events ∨ e ∈ B.events ∨ e ∈ C.events)
+    {w : World} (dom : a.InDomain w) :
+    (∀ e ∈ P.events, (DraftRead.seqCondition P AB C e).Holds w ↔
+      (DraftRead.seqCondition P A BC e).Holds w) ↔
+    (∀ e ∈ A.events, e ∉ B.events → e ∉ C.events →
+      (A.transform (DraftRead.eventIndex P e) (B.transform (DraftRead.eventIndex P e) .ff)).Holds w →
+      (A.pre e).Holds w ∨ (A.transform (DraftRead.eventIndex P e) .ff).Holds w) :=
+  Proofs.Semantics.PwT.DraftRead.SeqOn.pre_assoc_at_iff ab bc pl pr cover dom
+
 /-- With both intermediates projected into the proposed result, S3
 agrees everywhere on the carrier exactly under absorption. -/
 theorem DraftRead.SeqOn.pre_assoc_iff (ab : a.SeqOn AB A B) (bc : a.SeqOn BC B C)
@@ -45,6 +58,19 @@ theorem DraftRead.assoc_strict_middle (strict : a.EquivOn (B.transform B.support
     (∃ AB, a.SeqOn AB A B ∧ a.SeqOn P AB C) ↔
       (∃ BC, a.SeqOn BC B C ∧ a.SeqOn P A BC) :=
   Proofs.Semantics.PwT.DraftRead.assoc_strict_middle strict
+
+/-! ## Rebracketing inside a context -/
+
+/-- A context may inspect every field. It must tolerate changes
+to κ outside worlds enabling all names of the first operand.
+Neither binary judgment is restricted to those worlds. -/
+theorem DraftRead.assoc_enabled_context (K : Model → Prop)
+    (closed : ∀ (M : Model) (k : Event → Formula), K M → a.LawsOn { M with pre := k } →
+      (∀ w, a.InDomain w → (∀ d ∈ A.events, (A.pre d).Holds w) →
+        ∀ e, (M.pre e).Holds w ↔ (k e).Holds w) → K { M with pre := k }) :
+    (∃ M L, K M ∧ a.SeqOn L A B ∧ a.SeqOn M L C) ↔
+      (∃ M R, K M ∧ a.SeqOn R B C ∧ a.SeqOn M A R) :=
+  Proofs.Semantics.PwT.DraftRead.assoc_enabled_context K closed
 
 /-! ## Separate interpretation extending S3 to all names -/
 
