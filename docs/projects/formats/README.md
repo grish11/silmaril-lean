@@ -62,6 +62,9 @@ For individual decoders, see [Brotli](brotli-stream.md), [LZ4](lz4-linked-frame.
 
 ## Collections and content addressing
 
+- **[Value images and reads](value-images.md)** — Heterogeneous carrier equality, checked byte
+  ranges and typed SQLite storage values in the prelude.
+
 See the [content addressing guide](../../content-addressing.md) for DASL, AT Protocol, content
 arenas and Git.
 

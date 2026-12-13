@@ -50,6 +50,9 @@ Start with the [SQLite layer map](sqlite.md), then use the
 
 ## SQLite storage and file operations
 
+- **[Value images and reads](../formats/value-images.md)** — Tagged SQL values, fixed storage
+  kinds and NaN-free binary64 arithmetic.
+
 Follow a read across layers with the [interaction map](track-a-reading-map.md) and the
 [read bridge](sqlite-track-b/read-bridge.md).
 
