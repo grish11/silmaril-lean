@@ -113,6 +113,22 @@ theorem consistent_iff (P : Model) (p : Formula) :
     P.Consistent p ↔ ∃ w, P.Agrees w ∧ p.Holds w :=
   Proofs.Semantics.PwT.consistent_iff P p
 
+/-- Coq label consistency follows from a tautology, with no WF premise. -/
+theorem tautology_lconsistent (P : Model) {p : Formula} (taut : p.Tautology) : P.Consistent p :=
+  Proofs.Semantics.PwT.tautology_lconsistent P taut
+
+theorem lconsistent_mori (P : Model) {p q : Formula} (h : p.Entails q) :
+    P.Consistent p → P.Consistent q :=
+  Proofs.Semantics.PwT.lconsistent_mori P h
+
+theorem lconsistent_disj (P : Model) {p q : Formula} (h : P.Consistent p ∨ P.Consistent q) :
+    P.Consistent (p.disj q) :=
+  Proofs.Semantics.PwT.lconsistent_disj P h
+
+/-- Label agreement constrains event registers, leaving Q free. -/
+theorem q_lconsistent (P : Model) (x : Loc) : P.Consistent (.q x) :=
+  Proofs.Semantics.PwT.q_lconsistent P x
+
 theorem equivalent_theta {P Q : Model} (h : P.Equivalent Q) (e : Event) (v : Value) :
     (e, v) ∈ P.theta ↔ (e, v) ∈ Q.theta :=
   Proofs.Semantics.PwT.equivalent_theta h e v
