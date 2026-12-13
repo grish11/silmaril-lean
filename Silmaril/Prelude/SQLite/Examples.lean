@@ -1,6 +1,6 @@
 module
 
-import Silmaril.Prelude.SQLite.Thms
+import Silmaril.Prelude.SQLite.Views.Thms
 import Silmaril.Prelude.Blob.Codec.Thms
 meta import Silmaril.Prelude.SQLite.Defs
 
@@ -25,8 +25,7 @@ example : NullableAgrees Int64 := inferInstance
 section Partial
 
 -- The non-null interpretation is partial, even though the nullable one is total.
-local instance : Image Value? := ⟨fun s v => some v = s⟩
-local instance : NullableAgrees Value? := ⟨fun _ _ => Iff.rfl⟩
+example : NoImage Value (none : Value?) := inferInstance
 
 example : ¬ HasImage Value (none : Value?) :=
   (NullableAgrees.canon?_eq_none_iff _).1 rfl
