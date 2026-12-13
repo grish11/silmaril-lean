@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.PwT.Denotation.Defs
 public import Silmaril.Semantics.PwT.Model.Thms
+public import Silmaril.Semantics.PwT.Substitution.Thms
 import Silmaril.Proofs.Semantics.PwT.Denotation
 
 public section
@@ -37,6 +38,49 @@ theorem write_wf {P : Model} {α : ThreadId} {x : Loc} {m : Expr} {μ : Mode} {v
   Proofs.Semantics.PwT.write_wf h
 
 /-! ## Read -/
+
+/-- A common transformer for every fallback forces guard coverage. A
+fresh ordinary register can vary independently of the finite guard list. -/
+theorem readPT_cover (es : List Event) (r : Reg) (x : Loc) (v : Event → Value)
+    (g : Event → Formula) (D : EventSet) [DecidablePred D] (S : Transformer)
+    (h : ∀ s p, (S p).Equiv (readPT es r x v g D s p)) :
+    (Formula.disjList (es.map g)).Tautology :=
+  Proofs.Semantics.PwT.readPT_cover es r x v g D S h
+
+/-- R4 forces existence and R1 forces uniqueness by name, even with repeats. -/
+theorem read_unique {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : Loc}
+    {v : Event → Value} {g : Event → Formula} (rd : Read P α r μ x v g) (w : World) :
+    ∃! e, e ∈ P.events ∧ (g e).Holds w :=
+  Proofs.Semantics.PwT.read_unique rd w
+
+/-- Changing the enumeration, including multiplicities, preserves R4.
+Coq's `read_τ_def_more` obtains this hypothesis from model equivalence. -/
+theorem read_τ_def_more {es ds : List Event} (same : ∀ e, e ∈ es ↔ e ∈ ds)
+    (r : Reg) (x : Loc) (v : Event → Value) (g : Event → Formula)
+    (D : EventSet) [DecidablePred D] (s : Reg) (p : Formula) :
+    (readPT es r x v g D s p).Equiv (readPT ds r x v g D s p) :=
+  Proofs.Semantics.PwT.read_τ_def_more same r x v g D s p
+
+/-- Bind every alternative to its labelled value. Additional bindings are
+allowed. The bound interpretation is independent of the index. -/
+theorem holds_bound_readPT (es : List Event) (r : Reg) (x : Loc) (v : Event → Value)
+    (g : Event → Formula) (xs : List (Event × Value)) (fn : Functional xs)
+    (hit : ∀ e ∈ es, (e, v e) ∈ xs)
+    (fresh : ∀ e ∈ es, ∀ f ∈ (g e).usedERegs, f ∉ xs.map Prod.fst)
+    (D : EventSet) [DecidablePred D] (s : Reg) (p : Formula) (w : World) :
+    ((readPT es r x v g D s p).substERegValList xs).Holds w ↔
+      (∀ e ∈ es, (g e).Holds w → ((p.substERegValList xs).substReg r (.val (v e))).Holds w) ∧
+      ((∀ e ∈ es, ¬ (g e).Holds w) → ((p.substERegValList xs).substReg r (.reg s)).Holds w) :=
+  Proofs.Semantics.PwT.holds_bound_readPT es r x v g xs fn hit fresh D s p w
+
+/-- For a Coq READ at θ, only the selected alternative matters.
+The original postcondition receives the full label substitution. -/
+theorem read_bound {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : Loc}
+    {v : Event → Value} {g : Event → Formula} (rd : Read P α r μ x v g)
+    (D : EventSet) (p : Formula) (w : World) :
+    ((P.transform D p).substERegValList P.theta).Holds w ↔
+      ∃ e ∈ P.events, (g e).Holds w ∧ ((p.substERegValList P.theta).substReg r (.val (v e))).Holds w :=
+  Proofs.Semantics.PwT.read_bound rd D p w
 
 theorem holds_readCase (r : Reg) (x : Loc) (e : Event) (v : Value) (dep : Bool)
     (p : Formula) (w : World) :
@@ -106,6 +150,12 @@ theorem seq_more {P P' A A' B B' : Model} (p : P.Equivalent P')
   Proofs.Semantics.PwT.seq_more p a b
 
 /-! ## Changing the representative of the result -/
+
+/-- Coq's READ morphism keeps the values and guards fixed. -/
+theorem read_more {P Q : Model} (eq : P.Equivalent Q) (α : ThreadId) (r : Reg)
+    (μ : Mode) (x : Loc) (v : Event → Value) (g : Event → Formula) :
+    Read P α r μ x v g ↔ Read Q α r μ x v g :=
+  Proofs.Semantics.PwT.read_more eq α r μ x v g
 
 theorem denotes_equiv {P Q : Model} (eq : P.Equivalent Q) (α : ThreadId) (s : Stmt) :
     Denotes α s P ↔ Denotes α s Q :=
