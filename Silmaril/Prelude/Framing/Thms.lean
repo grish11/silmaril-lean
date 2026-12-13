@@ -1,0 +1,134 @@
+module
+
+public import Silmaril.Prelude.Framing.Defs
+import Silmaril.Proofs.Prelude.Framing.Basic
+import Init.Data.ByteArray.Lemmas
+
+/-! # Existence, extension and exact list framing -/
+
+public section
+
+namespace Silmaril
+
+universe u v
+variable {S : Type u} {V : Type v}
+
+theorem valid_iff [Image V S] (v : V) : Valid S v ↔ ∃ s : S, IsImage s v :=
+  ⟨fun h => h.exists_state, Valid.mk⟩
+
+theorem Valid.of_image [Image V S] {s : S} {v : V} (h : IsImage s v) : Valid S v :=
+  ⟨s, h⟩
+
+namespace Blob
+
+variable [Image S] {b p r : ByteArray} {n : Nat}
+
+theorem validPrefix_iff_segment :
+    ValidPrefix S b n ↔ ∃ p, segment? ⟨0, n⟩ b = some p ∧ Valid S (ofBytes p) := by
+  simp [ValidPrefix, segment?, Span.Fits, Span.stop, and_assoc, exists_and_left]
+
+theorem ValidPrefix.full (h : Valid S (ofBytes b)) : ValidPrefix S b b.size := by
+  simpa [ValidPrefix] using h
+
+theorem exists_minPrefix_iff : (∃ n, MinPrefix S b n) ↔ ∃ n, ValidPrefix S b n :=
+  ⟨fun ⟨n, h⟩ => ⟨n, h.valid⟩, fun h => (Proofs.Prelude.Framing.exists_extrema h).1⟩
+
+theorem exists_maxPrefix_iff : (∃ n, MaxPrefix S b n) ↔ ∃ n, ValidPrefix S b n :=
+  ⟨fun ⟨n, h⟩ => ⟨n, h.valid⟩, fun h => (Proofs.Prelude.Framing.exists_extrema h).2⟩
+
+theorem uniquePrefix_iff : UniquePrefix S b n ↔ MinPrefix S b n ∧ MaxPrefix S b n :=
+  ⟨fun h => ⟨h.toMinPrefix, h.toMaxPrefix⟩,
+    fun ⟨lo, hi⟩ => { toMinPrefix := lo, greatest := hi.greatest }⟩
+
+theorem UniquePrefix.of_only (h : ValidPrefix S b n)
+    (only : ∀ {k}, ValidPrefix S b k → k = n) : UniquePrefix S b n :=
+  { valid := h, least := fun k => Nat.le_of_eq (only k).symm
+    greatest := fun k => Nat.le_of_eq (only k) }
+
+theorem ValidPrefix.unique [PrefixFree S] (h : ValidPrefix S b n) : UniquePrefix S b n :=
+  .of_only h (fun k => PrefixFree.eq_length k h)
+
+theorem exists_uniquePrefix_iff [PrefixFree S] :
+    (∃ n, UniquePrefix S b n) ↔ ∃ n, ValidPrefix S b n :=
+  ⟨fun ⟨n, h⟩ => ⟨n, h.valid⟩, fun ⟨n, h⟩ => ⟨n, h.unique⟩⟩
+
+theorem ValidPrefix.eq_width {w : Nat}
+    (width : ∀ {x : S} {p : ByteArray}, IsImage x (ofBytes p) → p.size = w)
+    (h : ValidPrefix S b n) : n = w := by
+  obtain ⟨x, hx⟩ := h.2.exists_state
+  simpa [h.1] using width hx
+
+theorem PrefixFree.of_width {w : Nat}
+    (width : ∀ {x : S} {p : ByteArray}, IsImage x (ofBytes p) → p.size = w) : PrefixFree S :=
+  ⟨fun h k => (h.eq_width width).trans (k.eq_width width).symm⟩
+
+/-- Extension preserves exactly the candidates within the old bounds. -/
+theorem validPrefix_append_iff (tail : ByteArray) (h : n ≤ b.size) :
+    ValidPrefix S (b ++ tail) n ↔ ValidPrefix S b n :=
+  Proofs.Prelude.Framing.prefix_append_iff tail h
+
+theorem ValidPrefix.append (h : ValidPrefix S b n) (tail : ByteArray) :
+    ValidPrefix S (b ++ tail) n := (validPrefix_append_iff tail h.1).2 h
+
+theorem MinPrefix.append (h : MinPrefix S b n) (tail : ByteArray) :
+    MinPrefix S (b ++ tail) n := Proofs.Prelude.Framing.min_append h tail
+
+theorem UniquePrefix.append [PrefixFree S] (h : UniquePrefix S b n) (tail : ByteArray) :
+    UniquePrefix S (b ++ tail) n := (h.valid.append tail).unique
+
+variable {xs ys : List S} {x : S} {policy : Policy}
+
+theorem Boundary.suffix_lt (h : Boundary S policy b n) (pos : 0 < n) :
+    (b.extract n b.size).size < b.size := by
+  have := h.valid.1
+  simp only [ByteArray.size_extract, Nat.min_self]
+  omega
+
+@[simp] theorem shortest_image_iff :
+    IsImage (Shortest.mk xs) (ofBytes b) ↔ Framed .shortest xs b := by
+  change Framed .shortest xs (ofBytes b).out ↔ _
+  rw [Erased.out_mk]
+
+@[simp] theorem longest_image_iff :
+    IsImage (Longest.mk xs) (ofBytes b) ↔ Framed .longest xs b := by
+  change Framed .longest xs (ofBytes b).out ↔ _
+  rw [Erased.out_mk]
+
+theorem uniqueListImage_iff :
+    @IsImage (List S) (uniqueListImage S) xs (ofBytes b) ↔ Framed .unique xs b := by
+  change Framed .unique xs (ofBytes b).out ↔ _
+  rw [Erased.out_mk]
+
+@[simp] theorem framed_nil : Framed policy ([] : List S) b ↔ b = ByteArray.empty := Iff.rfl
+
+theorem framed_cons_iff : Framed policy (x :: xs) b ↔
+    ∃ p r : ByteArray, b = p ++ r ∧ Boundary S policy b p.size ∧ 0 < p.size ∧
+      IsImage x (ofBytes p) ∧ Framed policy xs r :=
+  Proofs.Prelude.Framing.cons_iff
+
+theorem Framed.cons (rest : Framed policy xs r) (head : IsImage x (ofBytes p))
+    (pos : 0 < p.size) (chosen : Boundary S policy (p ++ r) p.size) :
+    Framed policy (x :: xs) (p ++ r) :=
+  framed_cons_iff.2 ⟨p, r, rfl, chosen, pos, head, rest⟩
+
+/-- Prefix freedom makes the head boundary stable under arbitrary lookahead. -/
+theorem Framed.cons_unique [PrefixFree S] (rest : Framed .unique xs r)
+    (head : IsImage x (ofBytes p)) (pos : 0 < p.size) : Framed .unique (x :: xs) (p ++ r) :=
+  rest.cons head pos ((ValidPrefix.full (Valid.of_image head)).append r).unique
+
+theorem Framed.of_unique (h : Framed .unique xs b) : Framed policy xs b :=
+  Proofs.Prelude.Framing.of_unique h
+
+theorem Framed.length_le (h : Framed policy xs b) : xs.length ≤ b.size :=
+  Proofs.Prelude.Framing.length_le h
+
+@[simp] theorem framed_empty : Framed policy xs ByteArray.empty ↔ xs = [] :=
+  ⟨fun h => by simpa using h.length_le, fun h => by simp [h]⟩
+
+/-- Deterministic boundaries identify states only with an inverse-functionality law. -/
+theorem Framed.eq_of_injective (inj : ∀ {x y : S} {v : Blob}, IsImage x v → IsImage y v → x = y)
+    (h : Framed policy xs b) (k : Framed policy ys b) : xs = ys :=
+  Proofs.Prelude.Framing.eq_of_injective inj h k
+
+end Blob
+end Silmaril
