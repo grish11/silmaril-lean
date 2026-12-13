@@ -1,0 +1,116 @@
+module
+
+public import Silmaril.Semantics.PwT.Denotation.Defs
+public import Silmaril.Semantics.PwT.Model.Thms
+import Silmaril.Proofs.Semantics.PwT.Denotation
+
+public section
+
+namespace Silmaril.Semantics.PwT
+
+/-! ## Valuation updates -/
+
+theorem eval_noERegs (p : Formula) (h : p.usedERegs = []) (w : World) (e : Event) (v : Value) :
+    p.eval (w.setEReg e v) = p.eval w :=
+  Proofs.Semantics.PwT.eval_noERegs p h w e v
+
+/-- A deterministic update sufficient for all the logical fields of wf.
+It must preserve read-label agreement and commute with external updates. -/
+theorem wf_update (P : Model) (f : World → World)
+    (run : ∀ D p w, (P.transform D p).Holds w ↔ p.Holds (f w))
+    (agree : ∀ w, P.Agrees w → P.Agrees (f w))
+    (commute : ∀ e ∉ P.events, ∀ v w, f (w.setEReg e v) = (f w).setEReg e v)
+    (outside : ∀ e ∉ P.events, (P.pre e).Equiv .tt) : P.WF :=
+  Proofs.Semantics.PwT.wf_update P f run agree commute outside
+
+theorem skip_wf {P : Model} (h : Skip P) : P.WF :=
+  Proofs.Semantics.PwT.skip_wf h
+
+theorem fence_wf {P : Model} {α : ThreadId} {μ : Mode} (h : Fence P α μ) : P.WF :=
+  Proofs.Semantics.PwT.fence_wf h
+
+theorem assign_wf {P : Model} {r : Reg} {m : Expr} (h : Assign P r m) : P.WF :=
+  Proofs.Semantics.PwT.assign_wf h
+
+theorem write_wf {P : Model} {α : ThreadId} {x : Loc} {m : Expr} {μ : Mode} {v : Event → Value}
+    (h : Write P α x m μ v) : P.WF :=
+  Proofs.Semantics.PwT.write_wf h
+
+/-! ## Read -/
+
+theorem holds_readCase (r : Reg) (x : Loc) (e : Event) (v : Value) (dep : Bool)
+    (p : Formula) (w : World) :
+    (readCase r x e v dep p).Holds w ↔
+      ((w.q x → v = w.ereg e ∨ (dep = false ∧ w.loc x = w.ereg e)) →
+        p.Holds (w.setReg r (w.ereg e))) :=
+  Proofs.Semantics.PwT.holds_readCase r x e v dep p w
+
+theorem read_nonempty {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : Loc}
+    {v : Event → Value} {g : Event → Formula} (h : Read P α r μ x v g) : P.events ≠ [] :=
+  Proofs.Semantics.PwT.read_nonempty h
+
+/-- Even acquiring reads have tautological termination under Coq R4 and R5. -/
+theorem read_terminates {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : Loc}
+    {v : Event → Value} {g : Event → Formula} (h : Read P α r μ x v g) :
+    P.termination.Tautology :=
+  Proofs.Semantics.PwT.read_terminates h
+
+theorem read_wf {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : Loc}
+    {v : Event → Value} {g : Event → Formula} (h : Read P α r μ x v g) : P.WF :=
+  Proofs.Semantics.PwT.read_wf h
+
+/-! ## Statement judgments -/
+
+theorem dep_union {P A B : Model} (h : Union P A B) {d e : Event}
+    (edge : A.dep d e ∨ B.dep d e) : P.dep d e :=
+  Proofs.Semantics.PwT.dep_union h edge
+
+theorem skip_init : Skip Model.init :=
+  Proofs.Semantics.PwT.skip_init
+
+theorem init_wf : Model.init.WF :=
+  Proofs.Semantics.PwT.init_wf
+
+/-- Semantics.v, semantics_wf. No global syntactic restriction on the statement. -/
+theorem denotes_wf {α : ThreadId} {s : Stmt} {P : Model} (h : Denotes α s P) : P.WF :=
+  Proofs.Semantics.PwT.denotes_wf h
+
+/-- Q is unconstrained in the outer world. A bare read cannot by itself
+satisfy Coq's completeness criterion. -/
+theorem read_incomplete {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : Loc}
+    {v : Event → Value} {g : Event → Formula} (h : Read P α r μ x v g) : ¬ P.Complete :=
+  Proofs.Semantics.PwT.read_incomplete h
+
+/-! ## Changing the representative of the result -/
+
+theorem denotes_equiv {P Q : Model} (eq : P.Equivalent Q) (α : ThreadId) (s : Stmt) :
+    Denotes α s P ↔ Denotes α s Q :=
+  Proofs.Semantics.PwT.denotes_equiv eq α s
+
+/-! ## Skip identities -/
+
+theorem seq_init_right {P : Model} (wf : P.WF) : Seq P P Model.init :=
+  Proofs.Semantics.PwT.seq_init_right wf
+
+theorem seq_init_left {P : Model} (wf : P.WF) : Seq P Model.init P :=
+  Proofs.Semantics.PwT.seq_init_left wf
+
+/-- Any representative of skip on the right gives an equivalent result. -/
+theorem seq_skip_equiv_right {P A B : Model} (h : Seq P A B) (skip : Skip B) :
+    P.Equivalent A :=
+  Proofs.Semantics.PwT.seq_skip_equiv_right h skip
+
+theorem seq_skip_equiv_left {P A B : Model} (h : Seq P A B) (skip : Skip A) (wf : B.WF) :
+    P.Equivalent B :=
+  Proofs.Semantics.PwT.seq_skip_equiv_left h skip wf
+
+/-- Draft Lemma 4.5a for the Coq profile. Both directions keep P fixed. -/
+theorem skip_seq_id_right (α : ThreadId) (s : Stmt) (P : Model) :
+    Denotes α (.seq s .skip) P ↔ Denotes α s P :=
+  Proofs.Semantics.PwT.skip_seq_id_right α s P
+
+theorem skip_seq_id_left (α : ThreadId) (s : Stmt) (P : Model) :
+    Denotes α (.seq .skip s) P ↔ Denotes α s P :=
+  Proofs.Semantics.PwT.skip_seq_id_left α s P
+
+end Silmaril.Semantics.PwT
