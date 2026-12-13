@@ -22,8 +22,11 @@ mod hash;
 mod query;
 pub mod schema;
 mod sid;
+#[cfg(unix)]
+mod source_tree;
 mod sources;
 mod sql;
+mod tree_export;
 
 use clap::{Args as ClapArgs, Subcommand};
 use miette::{IntoDiagnostic, Result, WrapErr, bail, miette};
@@ -100,6 +103,8 @@ pub enum Command {
         /// The database, built from the SQL text
         #[arg(long, default_value = ".lake/silmaril/project.sqlite")]
         db: PathBuf,
+        #[command(flatten)]
+        tree: tree_export::Options,
         /// Tune the file for lazy reads over HTTP (`sil project explore`): set the page size and
         /// `journal_mode = DELETE` and collect edge statistics
         #[arg(long)]
@@ -107,6 +112,14 @@ pub enum Command {
         /// The SQLite page size with `--httpvfs` (one HTTP Range request reads at least a page)
         #[arg(long, default_value_t = 4096, requires = "httpvfs", value_parser = page_size)]
         page_size: u32,
+    },
+    /// Add tracked source metadata to an existing tree-free Explorer database (requires Git)
+    AttachSourceTree {
+        #[command(flatten)]
+        dir: DirArg,
+        /// Explorer database, relative to the project directory
+        #[arg(long)]
+        db: PathBuf,
     },
     /// Write a static HTML page that opens the database in the browser (no data embedded)
     Explore {
@@ -1546,10 +1559,15 @@ pub fn run(command: Command) -> Result<()> {
             dump,
             sql: sql_path,
             db,
+            tree,
             httpvfs,
             page_size,
         } => {
-            let text = report(&checked(&dir, &dump)?)?;
+            let mut outcome = checked(&dir, &dump)?;
+            if outcome.errors.is_empty() {
+                tree.append(&mut outcome.db, &dir, &[&dump, &sql_path, &db])?;
+            }
+            let text = report(&outcome)?;
             let sql_path = dir.join(sql_path);
             if let Some(parent) = sql_path.parent() {
                 fs::create_dir_all(parent).into_diagnostic()?;
@@ -1558,6 +1576,10 @@ pub fn run(command: Command) -> Result<()> {
             sql::write_db(&text, &dir.join(db), httpvfs.then_some(page_size))?;
             Ok(())
         }
+        Command::AttachSourceTree {
+            dir: DirArg { dir },
+            db,
+        } => tree_export::attach(&dir, &db),
         Command::Explore {
             dir: DirArg { dir },
             db,
