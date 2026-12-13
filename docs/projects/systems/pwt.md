@@ -76,14 +76,14 @@ auxiliary lemmas whose statements may be readily derivable.
 | Formula | 42 | 20 | 0 | 153 | All definitions through `used_q`, the four `eval_subst_*` laws (reg, loc, ereg_val, q), and `sat_iff`. Support, binding and specializations below. |
 | PredTransformer | 14 | 3 | 0 | 0 | All 17 declarations, detailed below. |
 | Pomset | 21 | 6 | 1 | 8 | Named models, equivalence, label consistency, well-formedness and completeness. Detailed below. |
-| Semantics | 30 | 0 | 0 | 7 | All definitions and statements through `seq_extend`, plus `semantics_more`, `pomset_union_more`, `label_union_more`, `seq_κ_def_more`, `seq_more`, `read_τ_def_more`, `read_more`, `if_κ_def_more` and `if_more`. Other individual congruences remain open. |
+| Semantics | 33 | 0 | 0 | 4 | All definitions and statements through `seq_extend`, plus `semantics_more`, `pomset_union_more`, `label_union_more`, `seq_κ_def_more`, `seq_more`, `read_τ_def_more`, `read_more`, `if_κ_def_more`, `if_more`, `skip_more`, `write_κ_def_more` and `write_more`. Open congruences are `zero_or_one_event_more`, `lett_more`, `fence_more` and `par_more`. |
 | SeqBuilder | 4 | 0 | 0 | 0 | `tlambda` → `seqLabel`. `SeqBuilder.t`, `props` and `partial_wf` for arbitrary proposed relations. |
 | SeqAssoc | 3 | 0 | 0 | 0 | `seq_assoc1`, `seq_assoc2`, `seq_assoc` under their original names. |
 | SeqSkipId | 4 | 0 | 0 | 0 | `seq_init_pomset_{r,l}` → `seq_init_{right,left}`. Both `skip_seq_id_*` under their original names. |
 | IfClosure | 1 | 0 | 0 | 0 | `if_closure` under its original name. |
 | AuxDef | 2 | 1 | 0 | 25 | `func_list`, `func_list_cons`. `lset` via list membership. |
 | AuxRel | 0 | 0 | 1 | 244 | `prefix` on a singleton is inlined in `seqPre`. |
-| **Total** | **163** | **47** | **2** | **444** | **656 named declarations** |
+| **Total** | **166** | **47** | **2** | **441** | **656 named declarations** |
 
 ### Data and logic
 
@@ -318,10 +318,9 @@ then gives true termination. No equality of those denotations or general
 code-lifting converse follows. Replacing the literal arm with skip would
 also change I5 for an empty arm.
 
-Only [`if_κ_def_more` and `if_more`][control-more] count as new Coq
-ports. The first transports I3, the second the whole IFF judgment.
+[`if_κ_def_more` and `if_more`][control-more] are Coq ports. The first transports I3, the second the whole IFF judgment.
 Lean proves their congruence statements without Coq's setoid
-registrations. All twelve conditional-copy header theorems are additional
+registrations. The conditional-copy header theorems are additional
 consequences or constructions.
 
 ```sh
@@ -333,6 +332,75 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.ConditionalCopyExampl
 [control-rule]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L145-L174
 [control-stmt]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L354-L359
 [control-more]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L1070-L1109
+
+### A store or skip
+
+Import [`StoreSkip.Thms`](../../../Silmaril/Semantics/PwT/StoreSkip/Thms.lean)
+for the second [§4.6 example][control-paper] after initialization.
+The Coq statement uses relaxed operations at distinct x and y.
+
+```text
+x := i ; (r := x ; if (r ≠ 0) { y := k } else { skip })
+```
+
+For a single observed read name d with label value u,
+`Copy.storeSkip_possible_iff` gives **necessary and sufficient** conditions
+for a model in `Denotes` that is complete and has the specified outcome.
+[`Copy.StoreOutcome`](../../../Silmaril/Semantics/PwT/StoreSkip/Defs.lean)
+uses the following three cases. The last column specializes
+`Copy.storeSkip_guard_iff` to the draft example's test under Coq rules
+(`Copy.storeSkip_eq_one_iff`).
+
+| Outcome | Coq statement, r ≠ 0 | Formula branch, r = 1 |
+|---|---|---|
+| `none`, no destination write of any value | u = 0 | u ≠ 1 |
+| `some true`, write of k at e with d < e | u ≠ 0 | u = 1 |
+| `some false`, write of k at e without d < e | u ≠ 0 and i ≠ 0 | u = 1 and i = 1 |
+
+[Coq `write_sat`][control-write] forces the literal value k on support.
+`StoreSkip.destination` identifies all destination writes in the result.
+`atMostOne` counts names, allowing repetitions. `storeSkip_iff` unpacks
+the entire statement into the initialized read, both arms, IF and SEQ.
+`Branch.skip_right` reduces I3 to the guard conjoined with the write
+precondition and I5 to the guard implying write termination.
+`Branch.transform_skip` keeps the full W4 transformer on the taken path.
+`optionalLiteral_write` realizes both write supports. With no events its
+termination is false and its transformer clears Qy. Skip terminates
+and preserves the postcondition.
+
+Both conditional examples use `Branch.pre_invariant` and
+`initialized_stores_complete_iff`. S3 tests each present store at its
+predecessors. S5 tests termination at full read support. For an absent
+store this forces the guard false at the loaded value regardless of i.
+The proof varies the event register while preserving the active read
+guard and the branch test. It never assumes label agreement in every world.
+
+For many reads, `StoreSkip.complete_iff` retains arbitrary preconditions
+and a guard without event registers. For a test of r, `selected` forces
+every selectable read to agree on presence, and tests i for each missing
+edge to the write. `complete_iff_test` makes this an iff with a complete
+initializer, read preconditions equivalent to Qx and tautological write
+preconditions. The [tests](../../../Silmaril/Proofs/Semantics/PwT/StoreSkipExamples.lean)
+exclude a complete result with selectable values 0 and 1 for the nonzero
+test, regardless of order. At u = 2 and i = 1 the two guards give
+opposite presence outcomes. No draft fallback or termination equivalence
+is established.
+
+Three Coq morphism statements are now named congruences.
+[`skip_more`][skip-more] and [`write_more`][write-more] expose both directions of
+existing transport proofs. `write_κ_def_more` transports the W3 bound
+and is used in the WRITE proof. Setoid registrations are omitted.
+The new semantic criteria, branch lemmas and witnesses are Lean additions.
+
+```sh
+lake build --wfail +Silmaril.Semantics.PwT.StoreSkip.Thms +Silmaril.Proofs.Semantics.PwT.StoreSkipExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.StoreSkipExamples
+```
+
+[control-write]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L278-L317
+[skip-more]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L775-L783
+[write-more]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L859-L904
+[merged-paper]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=22
 
 ### Transformer statements
 
@@ -590,10 +658,15 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.CopyExamples
 1. Finish the supporting formula, relation and congruence laws identified
    in the inventory. Distinguish auxiliary Coq registrations from reusable
    interface theorems. Keep malformed raw records outside the model type.
-2. For the one-sided store in §4.6 replace one arm with skip. Use
-   `Branch.pre_on` for I3 and recompute I5 with skip's true termination.
-   The two-WRITE termination lemma does not apply. Specify the guarded
-   preconditions and fallback before tackling §9.1 merged reads.
+2. In [§9.1][merged-paper], compose two singleton relaxed reads of x
+   into distinct registers r and s using the same event name and label.
+   Apply `buildSeq_iff` and `read_selected` twice at the same index.
+   Check the transformer on r = s with no read-to-store edge, then
+   build the initialized local part of tc2 with `Branch.skip_right`.
+   Compare with distinct names and a differing initializer. This tests
+   coalescing across two statements. Def. 9.4 in §9.3 instead permits
+   several alternatives within one statement. A full tc2 execution also
+   requires the other thread and fulfillment.
    Keep Fig. 1 and refinements distinct. Lemma 4.6d,f,g, reverse inclusions
    and augmentation (4.7) need separate proofs.
 3. RF and fulfillment (5.1–5.3), phantom events and extraction (7.1–7.4),
