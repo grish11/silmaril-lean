@@ -101,4 +101,18 @@ theorem enabled_equiv {P Q : Model} (h : P.Equivalent Q) : P.enabled.Equiv Q.ena
 theorem wf_equiv {P Q : Model} (h : P.Equivalent Q) : P.WF ↔ Q.WF :=
   Proofs.Semantics.PwT.wf_equiv h
 
+/-! ## Extending the label constraints -/
+
+theorem external_list {A : Model} (wf : A.WF) (xs : List (Event × Value))
+    (outside : ∀ ev ∈ xs, ev.1 ∉ A.events) (D : EventSet) (p : Formula) :
+    ((A.transform D p).substERegValList xs).Equiv (A.transform D (p.substERegValList xs)) :=
+  Proofs.Semantics.PwT.external_list wf xs outside D p
+
+/-- Reflection of consistency survives additional load labels on fresh
+names. Their substitutions commute through the smaller transformer. -/
+theorem reflects_in {A P : Model} (wf : A.WF) (sub : ∀ e ∈ A.events, e ∈ P.events)
+    (lbl : ∀ e ∈ A.events, P.label e = A.label e) (D : EventSet) (p : Formula)
+    (h : P.Consistent (A.transform D p)) : P.Consistent p :=
+  Proofs.Semantics.PwT.reflects_in wf sub lbl D p h
+
 end Silmaril.Semantics.PwT

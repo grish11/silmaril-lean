@@ -69,7 +69,7 @@ See [SPARC TSO](sparc-tso-pomsets.md) for a memory model and
 [multithreaded validation](../../mt-validation.md) for experiments.
 
 - **[The Leaky Semicolon](pwt.md)** — Actions, formulas, predicate transformers, and
-  statement semantics and skip identities for pomsets with transformers.
+  statement semantics and sequencing laws for pomsets with transformers.
 - **[Finite concurrent traces](concurrent-traces.md)** — Swap congruence, trace monoid,
   saturated word languages, renamings and synchronization observations.
 - **[Multicore VM](multicore-vm.md)** — Current-thread transitions, exact finite schedule
