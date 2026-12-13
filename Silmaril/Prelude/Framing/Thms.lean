@@ -1,7 +1,9 @@
 module
 
 public import Silmaril.Prelude.Framing.Defs
+public import Silmaril.Prelude.Blob.Sized.Thms
 import Silmaril.Proofs.Prelude.Framing.Basic
+import Silmaril.Proofs.Prelude.Framing.Packed
 import Init.Data.ByteArray.Lemmas
 
 /-! # Existence, extension and exact list framing -/
@@ -40,27 +42,20 @@ theorem uniquePrefix_iff : UniquePrefix S b n ↔ MinPrefix S b n ∧ MaxPrefix 
   ⟨fun h => ⟨h.toMinPrefix, h.toMaxPrefix⟩,
     fun ⟨lo, hi⟩ => { toMinPrefix := lo, greatest := hi.greatest }⟩
 
-theorem UniquePrefix.of_only (h : ValidPrefix S b n)
-    (only : ∀ {k}, ValidPrefix S b k → k = n) : UniquePrefix S b n :=
-  { valid := h, least := fun k => Nat.le_of_eq (only k).symm
-    greatest := fun k => Nat.le_of_eq (only k) }
-
-theorem ValidPrefix.unique [PrefixFree S] (h : ValidPrefix S b n) : UniquePrefix S b n :=
-  .of_only h (fun k => PrefixFree.eq_length k h)
-
 theorem exists_uniquePrefix_iff [PrefixFree S] :
     (∃ n, UniquePrefix S b n) ↔ ∃ n, ValidPrefix S b n :=
   ⟨fun ⟨n, h⟩ => ⟨n, h.valid⟩, fun ⟨n, h⟩ => ⟨n, h.unique⟩⟩
 
-theorem ValidPrefix.eq_width {w : Nat}
-    (width : ∀ {x : S} {p : ByteArray}, IsImage x (ofBytes p) → p.size = w)
-    (h : ValidPrefix S b n) : n = w := by
+/-- Realization somewhere is necessary. It does not check the bytes of this input. -/
+theorem ValidPrefix.sizeSupport (h : ValidPrefix S b n) : SizeSupport S n := by
   obtain ⟨x, hx⟩ := h.2.exists_state
-  simpa [h.1] using width hx
+  exact ⟨x, _, hx, by simp [h.1]⟩
 
-theorem PrefixFree.of_width {w : Nat}
-    (width : ∀ {x : S} {p : ByteArray}, IsImage x (ofBytes p) → p.size = w) : PrefixFree S :=
-  ⟨fun h k => (h.eq_width width).trans (k.eq_width width).symm⟩
+theorem ValidPrefix.eq_width [Sized S] (h : ValidPrefix S b n) : n = width S :=
+  ((fixed_support n).1 h.sizeSupport).2.symm
+
+instance [Sized S] : PrefixFree S :=
+  ⟨fun h k => h.eq_width.trans k.eq_width.symm⟩
 
 /-- Extension preserves exactly the candidates within the old bounds. -/
 theorem validPrefix_append_iff (tail : ByteArray) (h : n ≤ b.size) :
@@ -129,6 +124,25 @@ theorem Framed.length_le (h : Framed policy xs b) : xs.length ≤ b.size :=
 theorem Framed.eq_of_injective (inj : ∀ {x y : S} {v : Blob}, IsImage x v → IsImage y v → x = y)
     (h : Framed policy xs b) (k : Framed policy ys b) : xs = ys :=
   Proofs.Prelude.Framing.eq_of_injective inj h k
+
+/-- Every successful framing is an exact packed representation. -/
+theorem Framed.sequenceImage (h : Framed policy xs b) : sequenceImage xs (ofBytes b) :=
+  Proofs.Prelude.Framing.packed h
+
+theorem sequenceImage_iff_concat [BlobLike S] {v : Blob} :
+    sequenceImage xs v ↔ v = concat (xs.map toBlob) :=
+  Proofs.Prelude.Framing.packed_iff_concat
+
+/-- A sufficient condition for concatenation to preserve all the original splits. -/
+theorem framed_iff_sequenceImage [PrefixFree S]
+    (pos : ∀ {x : S} {v}, IsImage x v → 0 < length v) :
+    Framed policy xs b ↔ sequenceImage xs (ofBytes b) :=
+  ⟨Framed.sequenceImage, fun h => (Proofs.Prelude.Framing.of_packed pos h).of_unique⟩
+
+/-- Agreement with the existing plain list image, including nondeterministic elements. -/
+theorem framed_iff_list_image [Sized S] (pos : 0 < width S) :
+    Framed policy xs b ↔ IsImage xs (ofBytes b) :=
+  framed_iff_sequenceImage (fun h => (Sized.size_eq h).symm ▸ pos)
 
 end Blob
 end Silmaril

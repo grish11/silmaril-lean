@@ -55,6 +55,14 @@ variable {S} {input : ByteArray} {m n : Nat} {policy : Policy}
 theorem UniquePrefix.only (h : UniquePrefix S input n) (k : ValidPrefix S input m) : m = n :=
   Nat.le_antisymm (h.greatest k) (h.least k)
 
+theorem UniquePrefix.of_only (h : ValidPrefix S input n)
+    (only : ∀ {k}, ValidPrefix S input k → k = n) : UniquePrefix S input n :=
+  { valid := h, least := fun k => Nat.le_of_eq (only k).symm
+    greatest := fun k => Nat.le_of_eq (only k) }
+
+theorem ValidPrefix.unique [PrefixFree S] (h : ValidPrefix S input n) : UniquePrefix S input n :=
+  .of_only h (fun k => PrefixFree.eq_length k h)
+
 theorem Boundary.valid (h : Boundary S policy input n) : ValidPrefix S input n := by
   cases policy <;> exact h.valid
 
