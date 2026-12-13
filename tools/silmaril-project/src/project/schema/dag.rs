@@ -59,6 +59,8 @@ pub struct Dump {
     /// data only: not records, and no part of any sid, hash or check verdict.
     #[serde(default)]
     pub locations: Vec<DeclLocation>,
+    /// Absent in older dumps and in the standalone, registry-only dump.
+    pub class_index: Option<class_index::ClassIndex>,
 }
 
 table! {
