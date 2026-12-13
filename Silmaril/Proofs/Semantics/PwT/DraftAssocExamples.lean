@@ -157,4 +157,133 @@ example : (¬ ∃ BC, a.SeqOn BC B C ∧ a.SeqOn left A BC) ∧
   rw [ab.assoc_right_iff l, bc.assoc_left_iff t]
   exact ⟨obstruction left, obstruction right⟩
 
+-- The singleton counterexample cannot itself witness all-name S3.
+example : ¬ ∃ P, a.SeqTotal P B C := by
+  rintro ⟨_, s, all⟩
+  have strict := s.all_names_iff.mp all
+  have next : a.InDomain (w.setReg r 0) := by
+    refine ⟨dom.1, ?_, dom.2.2⟩
+    simp [World.setReg, w, a, rule]
+  exact holds_ff _ ((strict _ next).mp (evalB _))
+
+/-! ## A counterexample with all four binary steps satisfying total S3 -/
+
+-- Select the label opposite to the local value in {0,1}. At the
+-- empty index R4 admits either the label or the local value.
+private def opposite (n : Event) (z : Loc) : DraftRead :=
+  { rule n z with
+    events := [n, n + 1]
+    value := fun e => if e = n then 0 else 1
+    inRange := by simp [rule]
+    guard := fun e => if e = n then (Formula.eqLE z (.val 0)).neg else .eqLE z (.val 0) }
+
+private noncomputable def two (n : Event) (z : Loc) :=
+  (opposite n z).named initThread (fun _ _ => False) (fun _ h => h) (fun h _ => h)
+
+private theorem twoResult (n : Event) (z : Loc) : (opposite n z).Result initThread (two n z) := by
+  have raw : (opposite n z).Clauses initThread (two n z) :=
+    (DraftRead.clauses_named_iff _ _ _ _ _).mpr
+      ⟨by simp [DraftRead.ExclusiveOn, opposite], by simp [opposite]; exact ⟨rfl, rfl⟩⟩
+  exact raw.result_iff.mpr (by intro v _; simp [DraftRead.Active, opposite]; grind)
+
+private theorem twoLaw (n : Event) (z : Loc) : a.LawsOn (two n z) := by
+  have b := (twoResult n z).lawsOn
+  exact ⟨b.outside, b.conj, b.disj, b.mono, b.index, b.term⟩
+
+private theorem emptyStrict (n : Event) (z : Loc) :
+    a.EquivOn ((two n z).transform (fun _ => False) .ff) .ff := by
+  intro v dv
+  change ((opposite n z).transform _ .ff).Holds v ↔ _
+  rw [DraftRead.holds_transform]
+  have loc := dv.1 z
+  have first := dv.2.2 n
+  have second := dv.2.2 (n + 1)
+  simp [a, rule] at loc first second
+  simp [DraftRead.Requires, DraftRead.Active, DraftRead.pre, opposite, rule,
+    Formula.Holds, Formula.eval, Expr.eval]
+  grind
+
+private noncomputable def X := two 0 x
+private noncomputable def Y := two 3 y
+private noncomputable def L := pair (pair X Y) C
+private noncomputable def R := pair X (pair Y C)
+
+private theorem noTwo (n : Event) (z : Loc) (d e : Event) : ¬ (two n z).dep d e :=
+  fun ⟨_, _, h⟩ => h
+
+private theorem xy : a.SeqTotal (pair X Y) X Y := by
+  have s := joined (twoLaw 0 x) (twoLaw 3 y)
+    (by change ∀ e ∈ [0, 1], e ∉ [3, 4]; simp) (noTwo 0 x) (noTwo 3 y)
+  exact ⟨s, s.all_names_iff.mpr (emptyStrict 0 x)⟩
+
+private theorem yc : a.SeqTotal (pair Y C) Y C := by
+  have s := joined (twoLaw 3 y) bc.right
+    (by change ∀ e ∈ [3, 4], e ∉ [2]; simp) (noTwo 3 y) noStore
+  exact ⟨s, s.all_names_iff.mpr (emptyStrict 3 y)⟩
+
+private theorem totalLeft : a.SeqTotal L (pair X Y) C := by
+  have s := joined xy.1.lawsOn yc.1.right
+    (by change ∀ e ∈ [0, 1, 3, 4], e ∉ [2]; simp) (noPair X Y) noStore
+  refine ⟨s, s.all_names_iff.mpr ?_⟩
+  intro v dv
+  rw [xy.1.transform _ _ v dv, seqFamily, Function.comp_apply,
+    xy.1.left.transport (C := fun _ => False) (D := fun _ => False)
+      (fun _ _ => Iff.rfl) (yc.1.all_names_iff.mp yc.2) v dv]
+  exact xy.1.all_names_iff.mp xy.2 v dv
+
+private theorem totalRight : a.SeqTotal R X (pair Y C) := by
+  have s := joined xy.1.left yc.1.lawsOn
+    (by change ∀ e ∈ [0, 1], e ∉ [3, 4, 2]; simp) (noTwo 0 x) (noPair Y C)
+  exact ⟨s, s.all_names_iff.mpr (emptyStrict 0 x)⟩
+
+-- At w the active names are 1 and 4, each labelled 1. Name 4
+-- alone disagrees with its label. Including it in D makes R4 vacuous.
+private theorem evalX (D : EventSet) (p : Formula) :
+    (X.transform D p).Holds w ↔ p.Holds (w.setReg r 1) := by
+  change ((opposite 0 x).transform D p).Holds w ↔ _
+  rw [DraftRead.holds_transform]
+  simp [DraftRead.Requires, DraftRead.Active, DraftRead.pre, opposite, rule, w,
+    Formula.Holds, Formula.eval, Expr.eval, x, y]
+
+private theorem evalY (D : EventSet) (mem : D 4) : (Y.transform D .ff).Holds (w.setReg r 1) := by
+  change ((opposite 3 y).transform D .ff).Holds _
+  rw [DraftRead.holds_transform]
+  simp [DraftRead.Requires, DraftRead.Active, DraftRead.pre, opposite, rule, w,
+    World.setReg, Formula.Holds, Formula.eval, Expr.eval, mem, y]
+  rfl
+
+private theorem failsAbsorption (P : Model) (mem : DraftRead.eventIndex P 1 4) :
+    ¬ a.Absorbs P X Y C := by
+  intro absorb
+  let D := DraftRead.eventIndex P 1
+  have extra := (evalX D (Y.transform D .ff)).mpr (evalY D mem)
+  rcases absorb 1 (by decide) (by decide) (by decide) w dom extra with pre | f
+  · exact (show ¬ (X.pre 1).Holds w by change false ≠ true; decide) pre
+  · exact holds_ff _ ((evalX D .ff).mp f)
+
+-- Both bracketings exist with total S3 and agree on S4 and S5.
+-- Their S3 preconditions at the first active read differ.
+example : a.SeqTotal (pair X Y) X Y ∧ a.SeqTotal L (pair X Y) C ∧
+    a.SeqTotal (pair Y C) Y C ∧ a.SeqTotal R X (pair Y C) ∧
+    (∀ D p, a.EquivOn (L.transform D p) (R.transform D p)) ∧
+    a.EquivOn L.termination R.termination ∧ a.InDomain w ∧
+    (L.pre 1).Holds w ∧ ¬ (R.pre 1).Holds w := by
+  obtain ⟨tr, term⟩ := xy.1.rebracket_effects totalLeft.1 yc.1 totalRight.1
+  refine ⟨xy, totalLeft, yc, totalRight, tr, term, dom, ?_, ?_⟩
+  · rw [totalLeft.2 1 w dom, DraftRead.seqCondition, holds_disj]
+    right
+    rw [totalLeft.1.right.outside 1 (by decide), xy.1.transform _ _ w dom, seqFamily, Function.comp_apply, evalX]
+    exact evalY _ (by change 4 ∈ [0, 1, 3, 4]; decide)
+  · rw [totalRight.2 1 w dom, DraftRead.seqCondition, holds_disj, yc.1.outside 1 (by decide), evalX]
+    simp only [holds_ff, or_false]
+    change false ≠ true
+    decide
+
+-- Even allowing a carrier-only replacement intermediate cannot
+-- recover the same final model with these fixed leaves.
+example : (¬ ∃ M, a.SeqOn M Y C ∧ a.SeqOn L X M) ∧
+    (¬ ∃ M, a.SeqOn M X Y ∧ a.SeqOn R M C) := by
+  rw [xy.1.assoc_right_iff totalLeft.1, yc.1.assoc_left_iff totalRight.1]
+  constructor <;> apply failsAbsorption <;> change 4 ∈ [0, 1, 3, 4, 2] <;> decide
+
 end Silmaril.Semantics.PwT

@@ -696,8 +696,8 @@ premise is needed. This is a theorem about the `SeqOn` judgment above.
 
 **Source scope.** [Fig. 1 S3][draft-fig] leaves the quantifier on e
 implicit. [M2][draft-model] defines labels only on the carrier, and
-[§4.7][draft-index] tests the result label. This supports checking S3
-on the carrier, including left-only names. M3 also defines κ everywhere.
+[§4.7][draft-index] tests the result label. `SeqOn` is the carrier
+interpretation, including left-only names. M3 also defines κ everywhere.
 [`SeqTotal`](../../../Silmaril/Semantics/PwT/DraftAssoc/Defs.lean)
 separately imposes the raw equation at all names using the library's
 default label. [§4.1][draft-laws] defines ≡ by mutual entailment.
@@ -741,9 +741,31 @@ equal to 1. At this in-domain world the first precondition is true on
 the left and false on the right. Transformers and termination agree.
 No replacement intermediate gives the same P in either direction
 with these fixed leaves. The world disagrees with the second label.
+This singleton example cannot satisfy `SeqTotal` for the middle read
+followed by the store.
 
-The six new theorems and five examples bring the draft totals to **63
-theorems and 29 examples**. Coq counts are unchanged. This does not
+**All four steps can satisfy total S3 and still fail absorption.**
+A [second witness](../../../Silmaril/Proofs/Semantics/PwT/DraftAssocExamples.lean)
+uses V = {0,1}, empty order and three disjoint operands. Each read
+has two alternatives and selects the label opposite to the local
+value. The last operand is a relaxed literal store.
+
+* At the empty index, the active label and local value together
+  admit either event-register value under R4. Each read thus
+  preserves ff there. Both bracketings satisfy `SeqTotal` at
+  both steps, for every name and in-domain valuation.
+* Take x = y = 0, Qx false and Qy true. The active names 1 and
+  4 both have label 1. Event register 1 is 1 and register 4 is 0.
+  Only the latter disagrees with its label. At name 1, §4.7 uses
+  the full left support. Including 4 in the index removes the
+  local-value option from R4 for the second read. It can now
+  transform ff to true.
+* The first read's precondition holds on the left and fails on
+  the right. S4 and S5 agree. No other intermediate preserves
+  either exact result for the same leaves, even under `SeqOn`.
+
+The six rebracketing theorems and eight examples bring the draft
+totals to **63 theorems and 32 examples**. Coq counts are unchanged. This does not
 resolve Lemma 4.5 for sets of statement results with different leaf
 witnesses, or any profile with different valuation or S3 conventions.
 
