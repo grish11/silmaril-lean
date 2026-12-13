@@ -2,6 +2,7 @@ module
 
 public import Init.Data.Erased
 public import Init.Data.ByteArray.Basic
+public import Silmaril.Prelude.Image.Partial.Defs
 public import Silmaril.Prelude.Read.Defs
 public import Silmaril.Prelude.Span.Defs
 
@@ -14,9 +15,16 @@ namespace Silmaril
 /-- The bytes survive in the logic. Compiled code cannot project them from this value. -/
 abbrev Blob := Erased ByteArray
 
+universe u v
+
+/-- Total, singleton byte interpretation. A concrete `Blob.Bytes` provider suffices. -/
+abbrev BlobLike (S : Type u) [Image Blob S] := Canon Blob S
+
+/-- At most one abstract byte string, with an evaluator for presence or absence. -/
+abbrev BlobLike? (S : Type u) [Image Blob S] := PartialCanon Blob S
+
 namespace Blob
 
-universe u v
 variable {S : Type u} {T : Type v}
 
 abbrev ofBytes (b : ByteArray) : Blob := Erased.mk b
@@ -24,12 +32,17 @@ abbrev ofBytes (b : ByteArray) : Blob := Erased.mk b
 abbrev Image (S : Type u) := Silmaril.Image Blob S
 abbrev Canon (S : Type u) [Image S] := Silmaril.Canon Blob S
 abbrev HasImage [Image S] (s : S) := Silmaril.HasImage Blob s
+abbrev NoImage [Image S] (s : S) := Silmaril.NoImage Blob s
 abbrev IsAtom [Image S] (s : S) := Silmaril.IsAtom Blob s
 abbrev IsCanon [Image S] (s : S) := Silmaril.IsCanon Blob s
 abbrev IsImage [Image S] (s : S) (v : Blob) := Silmaril.IsImage s v
 abbrev CanonImage [Image S] (s : S) (v : Blob) := Silmaril.CanonImage s v
 abbrev ImageEq [Image S] [Image T] (a : S) (b : T) := Silmaril.ImageEq Blob a b
 abbrev ValEq [Image S] [Image T] (a : S) (b : T) := Silmaril.ValEq Blob a b
+
+/-- Explicit conversions avoid imposing a global coercion on unrelated carriers. -/
+abbrev toBlob [Image S] [BlobLike S] (s : S) : Blob := canon Blob s
+abbrev toBlob? [Image S] [BlobLike? S] (s : S) : Option Blob := canon? Blob s
 
 instance : Image Blob := Silmaril.Image.ofFn id
 instance : Canon Blob := Silmaril.Canon.ofFn id
