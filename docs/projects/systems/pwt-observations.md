@@ -8,6 +8,8 @@ and linearization from memory execution.
 
 These are Lean additions to the [pinned Coq profile](pwt.md). The general
 trace correspondence and the bounded memory comparison have different scopes.
+The [reads-from and fulfillment guide](pwt-fulfillment.md) adds the draft's
+MCA1 result conditions and checks this comparison for each source selector.
 
 ## From event names to words
 
