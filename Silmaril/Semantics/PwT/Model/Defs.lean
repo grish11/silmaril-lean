@@ -26,6 +26,13 @@ structure Model where
   transform : Family
   termination : Formula
 
+/-- Coq's θ for any event list and total labelling. Order and duplicates are retained. -/
+def loadValues (es : List Event) (lbl : Event → Action) : List (Event × Value) :=
+  es.flatMap fun e =>
+    match (lbl e).label with
+    | .load _ _ _ v => [(e, v)]
+    | _ => []
+
 namespace Model
 
 def support (P : Model) : EventSet := (· ∈ P.events)
@@ -61,12 +68,7 @@ structure Equivalent (P Q : Model) : Prop where
   termination : P.termination.Equiv Q.termination
   dep : ∀ d e, P.dep d e ↔ Q.dep d e
 
-/-- Coq's θ retains only load labels. -/
-def theta (P : Model) : List (Event × Value) :=
-  P.events.flatMap fun e =>
-    match (P.label e).label with
-    | .load _ _ _ v => [(e, v)]
-    | _ => []
+def theta (P : Model) : List (Event × Value) := loadValues P.events P.label
 
 def Agrees (P : Model) (w : World) : Prop :=
   ∀ e v, (e, v) ∈ P.theta → w.ereg e = v

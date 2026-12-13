@@ -92,24 +92,80 @@ theorem equivalent_coreIso {P Q : Model} (h : P.Equivalent Q) :
 
 /-! ## Label consistency -/
 
-theorem mem_theta (P : Model) (e : Event) (v : Value) :
-    (e, v) ∈ P.theta ↔ e ∈ P.events ∧ ∃ b μ x, (P.label e).label = .load b μ x v := by
-  unfold Model.theta
+theorem mem_loadValues (es : List Event) (lbl : Event → Action) (e : Event) (v : Value) :
+    (e, v) ∈ loadValues es lbl ↔ e ∈ es ∧ ∃ b μ x, (lbl e).label = .load b μ x v := by
+  unfold loadValues
   rw [List.mem_flatMap]
   constructor
   · rintro ⟨d, hd, he⟩
-    cases hl : (P.label d).label <;> simp [hl] at he
+    cases hl : (lbl d).label <;> simp [hl] at he
     obtain ⟨rfl, rfl⟩ := he
     exact ⟨hd, _, _, _, hl⟩
   · rintro ⟨he, b, μ, x, hl⟩
     exact ⟨e, he, by simp [hl]⟩
 
-theorem theta_functional (P : Model) {e : Event} {u v : Value}
-    (hu : (e, u) ∈ P.theta) (hv : (e, v) ∈ P.theta) : u = v := by
-  obtain ⟨_, _, _, _, a⟩ := (mem_theta P e u).mp hu
-  obtain ⟨_, _, _, _, b⟩ := (mem_theta P e v).mp hv
+theorem theta_func_list (es : List Event) (lbl : Event → Action) {e : Event} {u v : Value}
+    (hu : (e, u) ∈ loadValues es lbl) (hv : (e, v) ∈ loadValues es lbl) : u = v := by
+  obtain ⟨_, _, _, _, a⟩ := (mem_loadValues _ _ _ _).mp hu
+  obtain ⟨_, _, _, _, b⟩ := (mem_loadValues _ _ _ _).mp hv
   cases a.symm.trans b
   rfl
+
+theorem theta_app (es ds : List Event) (lbl : Event → Action) :
+    loadValues (es ++ ds) lbl = loadValues es lbl ++ loadValues ds lbl := by
+  simp [loadValues]
+
+theorem theta_lbl_eqdom (es : List Event) (lbl lbl' : Event → Action)
+    (eq : ∀ e ∈ es, lbl e = lbl' e) : loadValues es lbl = loadValues es lbl' := by
+  induction es with
+  | nil => rfl
+  | cons e es ih =>
+    change loadValues ([e] ++ es) lbl = loadValues ([e] ++ es) lbl'
+    rw [theta_app, theta_app, ih (fun d hd => eq _ (List.mem_cons_of_mem _ hd))]
+    simp [loadValues, eq e List.mem_cons_self]
+
+theorem theta_map_fst (es : List Event) (lbl : Event → Action) :
+    (loadValues es lbl).map Prod.fst = es.filter (fun e => (lbl e).isRead) := by
+  induction es with
+  | nil => rfl
+  | cons e es ih =>
+    change (loadValues ([e] ++ es) lbl).map Prod.fst = _
+    rw [theta_app, List.map_append, ih]
+    cases hl : (lbl e).label <;> simp [loadValues, Action.isRead, hl]
+
+/-- Coq list difference filters every copy of a name occurring in the second list. -/
+theorem theta_list_minus (es ds : List Event) (lbl : Event → Action) :
+    loadValues (es.filter fun e => decide (e ∉ ds)) lbl =
+      (loadValues es lbl).filter (fun ev => decide (ev ∉ loadValues ds lbl)) := by
+  induction es with
+  | nil => rfl
+  | cons e es ih =>
+    change _ = (loadValues ([e] ++ es) lbl).filter _
+    rw [theta_app, List.filter_append, ← ih, List.filter_cons]
+    cases hl : (lbl e).label with
+    | load b μ x v =>
+      have hv : (e, v) ∈ loadValues ds lbl ↔ e ∈ ds := by
+        rw [mem_loadValues]
+        exact ⟨And.left, fun he => ⟨he, b, μ, x, hl⟩⟩
+      have one : loadValues [e] lbl = [(e, v)] := by simp [loadValues, hl]
+      by_cases he : e ∈ ds
+      · simp [he, one, hv]
+      · simp [he, one, hv]
+        simp [loadValues, hl]
+    | store _ _ _ _ | fence _ =>
+      have one : loadValues [e] lbl = [] := by simp [loadValues, hl]
+      by_cases he : e ∈ ds
+      · simp [he, one]
+      · simp [he, one]
+        simp [loadValues, hl]
+
+theorem mem_theta (P : Model) (e : Event) (v : Value) :
+    (e, v) ∈ P.theta ↔ e ∈ P.events ∧ ∃ b μ x, (P.label e).label = .load b μ x v :=
+  mem_loadValues P.events P.label e v
+
+theorem theta_functional (P : Model) {e : Event} {u v : Value}
+    (hu : (e, u) ∈ P.theta) (hv : (e, v) ∈ P.theta) : u = v :=
+  theta_func_list P.events P.label hu hv
 
 /-- Right-folded substitution evaluates by updating the world left to right. -/
 theorem eval_substERegValList (vs : List (Event × Value)) (p : Formula) (w : World) :

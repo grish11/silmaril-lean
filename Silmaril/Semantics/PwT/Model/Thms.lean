@@ -68,6 +68,32 @@ theorem equivalent_coreIso {P Q : Model} (h : P.Equivalent Q) :
 
 /-! ## Label consistency -/
 
+theorem mem_loadValues (es : List Event) (lbl : Event → Action) (e : Event) (v : Value) :
+    (e, v) ∈ loadValues es lbl ↔ e ∈ es ∧ ∃ b μ x, (lbl e).label = .load b μ x v :=
+  Proofs.Semantics.PwT.mem_loadValues es lbl e v
+
+theorem theta_func_list (es : List Event) (lbl : Event → Action) {e : Event} {u v : Value}
+    (hu : (e, u) ∈ loadValues es lbl) (hv : (e, v) ∈ loadValues es lbl) : u = v :=
+  Proofs.Semantics.PwT.theta_func_list es lbl hu hv
+
+theorem theta_app (es ds : List Event) (lbl : Event → Action) :
+    loadValues (es ++ ds) lbl = loadValues es lbl ++ loadValues ds lbl :=
+  Proofs.Semantics.PwT.theta_app es ds lbl
+
+theorem theta_lbl_eqdom (es : List Event) (lbl lbl' : Event → Action)
+    (eq : ∀ e ∈ es, lbl e = lbl' e) : loadValues es lbl = loadValues es lbl' :=
+  Proofs.Semantics.PwT.theta_lbl_eqdom es lbl lbl' eq
+
+theorem theta_map_fst (es : List Event) (lbl : Event → Action) :
+    (loadValues es lbl).map Prod.fst = es.filter (fun e => (lbl e).isRead) :=
+  Proofs.Semantics.PwT.theta_map_fst es lbl
+
+/-- Coq list difference filters every copy of a name occurring in the second list. -/
+theorem theta_list_minus (es ds : List Event) (lbl : Event → Action) :
+    loadValues (es.filter fun e => decide (e ∉ ds)) lbl =
+      (loadValues es lbl).filter (fun ev => decide (ev ∉ loadValues ds lbl)) :=
+  Proofs.Semantics.PwT.theta_list_minus es ds lbl
+
 theorem mem_theta (P : Model) (e : Event) (v : Value) :
     (e, v) ∈ P.theta ↔ e ∈ P.events ∧ ∃ b μ x, (P.label e).label = .load b μ x v :=
   Proofs.Semantics.PwT.mem_theta P e v

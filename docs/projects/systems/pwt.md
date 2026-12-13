@@ -6,6 +6,10 @@ skip is a two-sided identity and a common suffix distributes into both
 branches in the inclusion direction.** All three laws preserve the exact
 result model.
 
+Import [`Builder.Thms`](../../../Silmaril/Semantics/PwT/Builder/Thms.lean)
+for arbitrary sequential proposals and `denotes_seq_iff_builder`, the
+necessary and sufficient witness criterion for statement membership.
+
 [`Denotation.Thms`](../../../Silmaril/Semantics/PwT/Denotation/Thms.lean)
 covers statement membership and well-formedness.
 [`Silmaril.Semantics.PwT.Thms`](../../../Silmaril/Semantics/PwT/Thms.lean)
@@ -17,8 +21,8 @@ The namespace is `Silmaril.Semantics.PwT`.
 ```sh
 lake build --wfail +Silmaril.Semantics.PwT.Examples.Thms \
   +Silmaril.Proofs.Semantics.PwT.Regression +Silmaril.Proofs.Semantics.PwT.DenotationExamples \
-  +Silmaril.Proofs.Semantics.PwT.SequenceExamples
-lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.SequenceExamples
+  +Silmaril.Proofs.Semantics.PwT.SequenceExamples +Silmaril.Proofs.Semantics.PwT.BuilderExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.BuilderExamples
 ```
 
 ## Sources and interpretation
@@ -49,7 +53,8 @@ reference to 9.6 does not establish that those addresses were mechanized.
 ## Coverage by source file
 
 “Port” counts a corresponding Lean declaration, allowing representation
-changes. “Via” counts an identified specialization, projection or library
+changes. Pomset arguments range over structurally valid named models.
+“Via” counts an identified specialization, projection or library
 operation. “Part” counts a component only. “Open” means no correspondence
 claimed. Counts include named definitions, inductives, records, lemmas,
 morphisms and relation registrations. Constructors and fields are counted
@@ -64,15 +69,15 @@ auxiliary lemmas whose statements may be readily derivable.
 | Language | 12 | 3 | 0 | 24 | All of `Stmt`, and `Prog.t` as `Program`. `Expr.t`, `eval`, `used_regs`, `used_eregs`, `subst_reg`, `subst_ereg`, `eval_subst_reg`. Zero event valuation, empty event-register list and `expr_eval_substEReg` at a literal give `eval_ereg0`, `no_eregs`, `eval_subst_ereg_val`. |
 | Formula | 26 | 9 | 0 | 180 | All definitions through `used_q`, the four `eval_subst_*` laws (reg, loc, ereg_val, q), and `sat_iff`. Specializations below. |
 | PredTransformer | 14 | 3 | 0 | 0 | All 17 declarations, detailed below. |
-| Pomset | 16 | 6 | 2 | 12 | Named models, equivalence, label consistency, well-formedness and completeness. Detailed below. |
-| Semantics | 22 | 0 | 0 | 15 | All definitions and statements through `seq_extend`, plus `semantics_more`. Other individual congruences remain open. |
-| SeqBuilder | 1 | 0 | 3 | 0 | `tlambda` → `seqLabel`. `t`, `props`, `partial_wf` specialized to strict supported orders, detailed below. |
+| Pomset | 21 | 6 | 1 | 8 | Named models, equivalence, label consistency, well-formedness and completeness. Detailed below. |
+| Semantics | 26 | 0 | 0 | 11 | All definitions and statements through `seq_extend`, plus `semantics_more`, `pomset_union_more`, `label_union_more`, `seq_κ_def_more` and `seq_more`. Other individual congruences remain open. |
+| SeqBuilder | 4 | 0 | 0 | 0 | `tlambda` → `seqLabel`. `SeqBuilder.t`, `props` and `partial_wf` for arbitrary proposed relations. |
 | SeqAssoc | 3 | 0 | 0 | 0 | `seq_assoc1`, `seq_assoc2`, `seq_assoc` under their original names. |
 | SeqSkipId | 4 | 0 | 0 | 0 | `seq_init_pomset_{r,l}` → `seq_init_{right,left}`. Both `skip_seq_id_*` under their original names. |
 | IfClosure | 1 | 0 | 0 | 0 | `if_closure` under its original name. |
 | AuxDef | 0 | 1 | 0 | 27 | `lset` via list membership. |
 | AuxRel | 0 | 0 | 1 | 244 | `prefix` on a singleton is inlined in `seqPre`. |
-| **Total** | **121** | **27** | **6** | **502** | **656 named declarations** |
+| **Total** | **133** | **27** | **2** | **494** | **656 named declarations** |
 
 ### Data and logic
 
@@ -179,7 +184,8 @@ additional core operations are required.
 | Pomset.v | [Lean correspondence](../../../Silmaril/Semantics/PwT/Model/Thms.lean) |
 |---|---|
 | `events_set`, `pomset_equiv`, `pomset_equiv_{reflexive,symmetric,transitive}` | `Model.support`, `Model.Equivalent`, `equivalent_{refl,symm,trans}` |
-| `θ`, `lconsistent`, `pomset_equiv_lset_θ`, `generalized_lconsistent_more` | `Model.theta`, `Model.Consistent`, `equivalent_theta`, `consistent_equiv`. `theta_func_list` specialized to models as `theta_functional`. |
+| `θ`, `lconsistent`, `pomset_equiv_lset_θ`, `generalized_lconsistent_more` | `loadValues` (specialized as `Model.theta`), `Model.Consistent`, `equivalent_theta`, `consistent_equiv`. |
+| `theta_func_list`, `theta_app`, `theta_list_minus`, `theta_lbl_eqdom`, `theta_map_fst` | Same names. For arbitrary lists and labels, θ is functional, distributes over append and difference, depends only on labels on the list, and projects to exactly the subsequence of reads. Difference removes every copy of each excluded name. |
 | `wf_pt_se_indep_list` | `external_list` |
 | `wf`, `wf_more`, `complete` | `Model.WF`, `wf_equiv`, `Model.Complete` |
 | `init_pomset`, `wf_init_pomset`, `local_initialized_pomset` | `Model.init`, `init_wf`, `Model.localInit` (false termination) |
@@ -224,12 +230,41 @@ construct an acquiring load with a repeated ID and exercise both identities.
 
 ## Sequential witnesses and laws
 
-The [builder](../../../Silmaril/Semantics/PwT/Sequence/Defs.lean) appends
-both lists, prefers the left label on overlap and restricts a supplied
-strict order to the union. The source builder also accepts malformed
-relations. `buildSeq_label`, `buildSeq_dep`, `buildSeq_labels` and
-`family_agree` cover the structural and family parts of `props`. Its
-auxiliary list-difference fact for arbitrary lists is open.
+[Coq's SeqBuilder.v][builder] takes **any** relation. The Lean
+[`SeqBuilder.t A B r`](../../../Silmaril/Semantics/PwT/Builder/Defs.lean)
+stores just these inputs. It derives the concatenated list, left-biased
+labels, S3 preconditions at r, S4 family and S5 termination. The operands have the structural
+constraints of named models. There is no such restriction on r.
+
+| Coq premise or conclusion | Lean |
+|---|---|
+| `PE1`, `PE2`, `EQLAB`, `EQ` | Apply `denotes_wf` to both same-thread derivations. `Agree` equates labels on shared names. Coq substitutes `P12 = t`. The Lean lemmas take the resulting operand WF and agreement directly and state their conclusions on the proposal. |
+| `props` | `SeqBuilder.props` gives both operand WFs, support union, both label projections (also the label union), disjointness of the projected θ of any list difference from the excluded list, and equivalence of each family at the union and its own support. |
+| `partial_wf` | `SeqBuilder.partial_wf` gives all seven conclusions. PT and index monotonicity are bundled in `family`. The others are consistency reflection, external substitution, termination entailment, default labels and true preconditions off support. |
+| `seq_κ_def_more`, `seq_more` | Equivalence of operands, pointwise identical labels and extensionally equal relations preserve S3 given left WF. Equivalence in all three slots preserves Seq in both directions with no additional premises. |
+
+The following [realization results](../../../Silmaril/Semantics/PwT/Builder/Thms.lean)
+are Lean additions.
+
+* `SeqBuilder.realizable_iff` characterizes exact representation of all
+  six fields by irreflexivity, transitivity and support of r. No edge
+  can disappear. `realize_spec` preserves list multiplicity and formula
+  syntax even without operand WF or agreement.
+* `realize_seq_iff` characterizes Seq for that realization, assuming both
+  operands are well formed. `Compatible` requires agreement and **exact**
+  order restrictions to both operands.
+* `rebuild` takes any Seq judgment and proposes the result's own order.
+  It recovers a compatible witness up to `Model.Equivalent`.
+  `denotes_seq_iff_builder` proves membership at the original result iff
+  such a witness exists with both operand denotations at the same thread.
+  Equivalence allows the given result to list a shared name once.
+  This is an existential characterization. It gives no decision procedure.
+
+The [client tests](../../../Silmaril/Proofs/Semantics/PwT/BuilderExamples.lean)
+exercise list difference, repeated IDs, invalid edges, conflicting labels
+and representative changes. The [strict builder](../../../Silmaril/Semantics/PwT/Sequence/Defs.lean)
+restricts a strict ambient relation to the union. This restriction is
+useful for rebracketing, where the ambient order can mention other names.
 
 For well-formed operands and label agreement on overlap, `buildSeq_wf`
 gives full well-formedness in this representation. In particular
@@ -357,3 +392,4 @@ from PwT to traces, SPARC TSO, V2 or RC11 is proved here.
 [tool]: https://github.com/graymalkin/pomsets-with-predicate-transformers/tree/dcbb847df3e6d54363aadd536d3e5a7a534d6c9d
 [fixtures]: https://github.com/graymalkin/pomsets-with-predicate-transformers/tree/dcbb847df3e6d54363aadd536d3e5a7a534d6c9d/data/tests
 [rc11]: https://github.com/graymalkin/pomsets-with-predicate-transformers/blob/dcbb847df3e6d54363aadd536d3e5a7a534d6c9d/src/rc11.ml#L81-L94
+[builder]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/SeqBuilder.v
