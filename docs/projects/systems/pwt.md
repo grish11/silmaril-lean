@@ -6,10 +6,6 @@ skip is a two-sided identity and a common suffix distributes into both
 branches in the inclusion direction.** All three laws preserve the exact
 result model.
 
-Import [`Builder.Thms`](../../../Silmaril/Semantics/PwT/Builder/Thms.lean)
-for arbitrary sequential proposals and `denotes_seq_iff_builder`, the
-necessary and sufficient witness criterion for statement membership.
-
 [`Denotation.Thms`](../../../Silmaril/Semantics/PwT/Denotation/Thms.lean)
 covers statement membership and well-formedness.
 [`Silmaril.Semantics.PwT.Thms`](../../../Silmaril/Semantics/PwT/Thms.lean)
@@ -18,11 +14,17 @@ exposes the transformer layer without a pomset dependency.
 adds the repeated-write example. Each has a corresponding `Defs` header.
 The namespace is `Silmaril.Semantics.PwT`.
 
+Import [`Builder.Thms`](../../../Silmaril/Semantics/PwT/Builder/Thms.lean)
+for arbitrary sequential proposals and `denotes_seq_iff_builder`, the
+necessary and sufficient witness criterion for statement membership.
+
 ```sh
 lake build --wfail +Silmaril.Semantics.PwT.Examples.Thms \
+  +Silmaril.Proofs.Semantics.PwT.SubstitutionExamples \
   +Silmaril.Proofs.Semantics.PwT.Regression +Silmaril.Proofs.Semantics.PwT.DenotationExamples \
   +Silmaril.Proofs.Semantics.PwT.SequenceExamples +Silmaril.Proofs.Semantics.PwT.BuilderExamples
 lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.BuilderExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.SubstitutionExamples
 ```
 
 ## Sources and interpretation
@@ -66,18 +68,18 @@ auxiliary lemmas whose statements may be readily derivable.
 |---|---:|---:|---:|---:|---|
 | Events | 3 | 2 | 0 | 0 | `tid_init`, `Event.t`, `fresh` → `initThread`, `Event`, `Event.fresh`. `eq`, `eq_refl` use Nat Boolean equality and `BEq.rfl`. |
 | Action | 19 | 3 | 0 | 0 | [Actions and relations](../../../Silmaril/Semantics/PwT/Action/Defs.lean). The three `same_*'` predicates compare projections. |
-| Language | 12 | 3 | 0 | 24 | All of `Stmt`, and `Prog.t` as `Program`. `Expr.t`, `eval`, `used_regs`, `used_eregs`, `subst_reg`, `subst_ereg`, `eval_subst_reg`. Zero event valuation, empty event-register list and `expr_eval_substEReg` at a literal give `eval_ereg0`, `no_eregs`, `eval_subst_ereg_val`. |
-| Formula | 26 | 9 | 0 | 180 | All definitions through `used_q`, the four `eval_subst_*` laws (reg, loc, ereg_val, q), and `sat_iff`. Specializations below. |
+| Language | 20 | 12 | 0 | 7 | All of `Stmt`, and `Prog.t` as `Program`. `Expr.t`, `eval`, `used_regs`, `used_eregs`, `subst_reg`, `subst_ereg`, `eval_subst_reg`. Zero event valuation, empty event-register list and `expr_eval_substEReg` at a literal give `eval_ereg0`, `no_eregs`, `eval_subst_ereg_val`. Binding and support laws below. |
+| Formula | 42 | 20 | 0 | 153 | All definitions through `used_q`, the four `eval_subst_*` laws (reg, loc, ereg_val, q), and `sat_iff`. Support, binding and specializations below. |
 | PredTransformer | 14 | 3 | 0 | 0 | All 17 declarations, detailed below. |
 | Pomset | 21 | 6 | 1 | 8 | Named models, equivalence, label consistency, well-formedness and completeness. Detailed below. |
-| Semantics | 26 | 0 | 0 | 11 | All definitions and statements through `seq_extend`, plus `semantics_more`, `pomset_union_more`, `label_union_more`, `seq_κ_def_more` and `seq_more`. Other individual congruences remain open. |
+| Semantics | 28 | 0 | 0 | 9 | All definitions and statements through `seq_extend`, plus `semantics_more`, `pomset_union_more`, `label_union_more`, `seq_κ_def_more`, `seq_more`, `read_τ_def_more` and `read_more`. Other individual congruences remain open. |
 | SeqBuilder | 4 | 0 | 0 | 0 | `tlambda` → `seqLabel`. `SeqBuilder.t`, `props` and `partial_wf` for arbitrary proposed relations. |
 | SeqAssoc | 3 | 0 | 0 | 0 | `seq_assoc1`, `seq_assoc2`, `seq_assoc` under their original names. |
 | SeqSkipId | 4 | 0 | 0 | 0 | `seq_init_pomset_{r,l}` → `seq_init_{right,left}`. Both `skip_seq_id_*` under their original names. |
 | IfClosure | 1 | 0 | 0 | 0 | `if_closure` under its original name. |
-| AuxDef | 0 | 1 | 0 | 27 | `lset` via list membership. |
+| AuxDef | 2 | 1 | 0 | 25 | `func_list`, `func_list_cons`. `lset` via list membership. |
 | AuxRel | 0 | 0 | 1 | 244 | `prefix` on a singleton is inlined in `seqPre`. |
-| **Total** | **133** | **27** | **2** | **494** | **656 named declarations** |
+| **Total** | **161** | **47** | **2** | **446** | **656 named declarations** |
 
 ### Data and logic
 
@@ -90,11 +92,11 @@ has a witness, and entailment ranges over **all** worlds.
 identify substitution with evaluating in an updated world. Replacements are
 evaluated in the original world. Event/value lists fold from the right.
 
-The nine Formula specializations are `eval_conj_list` via `holds_conjList`,
+The nine evaluation and single-substitution specializations are `eval_conj_list` via `holds_conjList`,
 `entails_resp_subst_{loc,reg,ereg_val}` and `subst_{reg,ereg_val}_mori`
 via `IsPT.mono`, and `subst_{loc,reg,ereg_val}_more` via `pt_respects`.
-The two dependency-set definitions, support lemmas, remaining congruences
-and list-substitution laws are open.
+Dependency-set definitions and the support, congruence and substitution
+laws outside the mappings below are open.
 
 In `Action`, `imm_lbl` and `α` become `label` and `thread`.
 `def_action`, `mod'`, `loc'`, `val'`, `is_sc'` become `defaultAction`,
@@ -107,6 +109,96 @@ In `Action`, `imm_lbl` and `α` become `label` and `thread`.
 Coq compares optional locations even on fences, includes SC pairs in
 coherence, and tests acqRel for release writes and for delaying reads.
 Keep these tests separate from draft Def. 4.1 and C order classification.
+
+### Binding read alternatives
+
+[`Substitution.Thms`](../../../Silmaril/Semantics/PwT/Substitution/Thms.lean)
+needs no pomset import. Coq `func_list` becomes `Functional` (same key
+implies same value), with `func_list_cons` for the tail.
+`Expr.subst_ereg_val_list` becomes `Expr.substERegValList`.
+Both expression and formula substitution fold from the right. Without
+functionality, conflicting values can make reordering observable.
+
+The following ports keep their Coq names. `Formula.Properties` becomes
+`Formula`. Support equations are membership equivalences. Substitution
+equations are syntactic unless stated otherwise.
+
+| Scope and names | Premises and conclusions |
+|---|---|
+| Both, `used_regs_subst_reg`, `used_eregs_subst_reg` | Replacing r removes r from ordinary support and preserves event support. Both acquire the corresponding support of the replacement exactly when r occurs. |
+| Both, `nin_subst_reg`, `subst_reg_same_reg` | Replacing an absent register or replacing r by itself changes nothing. |
+| Expr, `nin_subst_ereg`, `subst_ereg_val_list_ereg` | An absent name is unaffected. Binding an event register yields itself or a literal from a listed pair for that name. |
+| Both, `compose_subst_ereg_val_list_subst_reg` | For functional L containing (e, v), first replacing r by event register e then applying L equals applying L then replacing r by v. |
+| Formula, `subst_ereg_val_list_alt`, `subst_ereg_val_list_app`, `subst_ereg_val_list_{conj,impl,conj_list}` | Structural action on expressions, right list first on append, distribution through the indicated connectives. |
+| Formula, `nin_subst_ereg_val_list`, `subst_ereg_val_list_subst_reg_commute` | Disjointness of listed names from the formula gives identity. Disjointness from the replacement gives commutation with register substitution. |
+| Formula, `subst_ereg_val_list_eqv_func_lists`, `subst_ereg_val_list_extract` | For functional L, the same set of pairs suffices for identical syntax. A member binding may be applied before L. |
+| Formula, `entails_resp_subst_ereg_val_list`, `subst_ereg_val_list_more` | Any fixed list preserves entailment and logical equivalence. |
+
+Additional Lean laws `Expr.mem_bound` and `Formula.mem_bound` identify
+the remaining event support exactly as the original support minus the
+listed keys. Both `bind_substReg` laws transform the replacement too,
+without a freshness premise. `Expr.nin_bind`, `Expr.bind_hit` and
+`pt_substERegValList` supply the identity, lookup and transformer laws.
+
+The new “Via” rows use these projections or specializations.
+
+* Expr (9) — `subst_ereg_val_list_val`, `no_ereg_subst_ereg`,
+  `subst_ereg_no_ereg`, `subst_ereg_val_list_no_eregs`,
+  `nin_subst_ereg_val_list`, `compose_subst_ereg_subst_reg`,
+  `subst_ereg_val_noereg`, `subst_ereg_val_subst_reg_commute`,
+  `subst_ereg_val_idemp`.
+* Formula (11) — `nin_subst_ereg_val`, `compose_subst_ereg_val_subst_reg`,
+  `compose_subst_ereg_val_subst_reg_noereg`, `subst_ereg_val_conj_list`,
+  `subst_ereg_val_subst_reg_commute`, `subst_ereg_val_no_ereg`,
+  `subst_ereg_val_noereg`, `subst_ereg_val_list_noereg`,
+  `subst_ereg_val_list_nin`, `subst_ereg_val_idemp`,
+  `subst_ereg_val_list_mori`.
+
+The last entry registers the entailment law with an equal list parameter.
+The three other Coq morphisms here, `subst_ereg_val_list_more`,
+`read_τ_def_more` and `read_more`, have named Lean congruence theorems.
+The latter two use equal event membership for R4 and model equivalence
+for READ, respectively, keeping values and guards fixed. Lean supplies
+their mathematical content without replicating Coq setoid registration.
+
+#### Dependencies and limits
+
+[Coq's proof of `semantics_wf` for READ][read-proof] distributes binding
+over conjunctions and implications, composes the selected replacement
+and extracts a label binding. The [order-independent consistency proof
+in `SeqBuilder.partial_wf`][seq-proof] uses extensional equality of
+functional lists. The new syntactic API also supports these Lean additions
+in [`Denotation.Thms`](../../../Silmaril/Semantics/PwT/Denotation/Thms.lean).
+
+1. `Formula.nin_subst_reg` and `lt_fresh` give `readPT_cover`.
+   At one index, agreement with R4 for **every** fallback and postcondition
+   forces the guard disjunction to be tautological. Otherwise a fresh
+   register could change the fallback result while all guards remain false.
+   R1 then gives `read_unique`, one active name per world.
+2. `nin_subst_ereg_val_list`, `compose_subst_ereg_val_list_subst_reg`
+   and fallback commutation give `holds_bound_readPT` for functional
+   bindings covering the labels and disjoint from the guards' event
+   support. It retains the fallback for arbitrary guard lists.
+3. R2, `theta_functional`, guard freshness, substitution congruence
+   and `read_unique` give `read_bound`. After applying θ, the READ
+   transformer holds exactly when the active alternative's postcondition
+   holds, with θ applied first and r replaced by the label value.
+
+For multiple alternatives, `read_unique` is per world. It does not say
+that every listed label can be selected. `read_bound` eliminates the
+index **under θ**. An S3 dependency or a completeness proof over all
+worlds still needs the unbound `holds_readPT` and `holds_readCase`.
+For a conditional guard, `Formula.used_eregs_subst_reg` detects names
+introduced by register replacement before using the commutation law.
+The coverage argument relies on the outer quantification of Coq R4.
+It does not transfer to the draft's quantified fallback inside the formula.
+
+[Client checks](../../../Silmaril/Proofs/Semantics/PwT/SubstitutionExamples.lean)
+include conflicting bindings, capture, inactive guards and repeated
+list entries for two different read alternatives.
+
+[read-proof]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L632-L751
+[seq-proof]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/SeqBuilder.v#L115-L165
 
 ### Transformer statements
 

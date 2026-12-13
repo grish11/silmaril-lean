@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.PwT.Denotation.Defs
 public import Silmaril.Semantics.PwT.Model.Thms
+public import Silmaril.Semantics.PwT.Substitution.Thms
 
 public section
 
@@ -95,6 +96,108 @@ theorem write_wf {P : Model} {α : ThreadId} {x : Loc} {m : Expr} {μ : Mode} {v
     rfl
 
 /-! ## Read -/
+
+/-- A common transformer for every fallback forces guard coverage. A
+fresh ordinary register can vary independently of the finite guard list. -/
+theorem readPT_cover (es : List Event) (r : Reg) (x : Loc) (v : Event → Value)
+    (g : Event → Formula) (D : EventSet) [DecidablePred D] (S : Transformer)
+    (h : ∀ s p, (S p).Equiv (readPT es r x v g D s p)) :
+    (Formula.disjList (es.map g)).Tautology := by
+  let guards := Formula.disjList (es.map g)
+  let ids := (r :: guards.usedRegs).map Subtype.val
+  have big (a : Reg) (ha : a ∈ r :: guards.usedRegs) : a.val < Event.fresh ids :=
+    lt_fresh ids a.val (List.mem_map_of_mem ha)
+  let t : Reg := ⟨Event.fresh ids, Nat.lt_trans r.property (big r List.mem_cons_self)⟩
+  have fresh : t ∉ r :: guards.usedRegs := fun ht => Nat.lt_irrefl _ (big t ht)
+  have tr : t ≠ r := fun eq => fresh (List.mem_cons.mpr (.inl eq))
+  intro w
+  by_contra off
+  change ¬ guards.Holds w at off
+  let z := w.setReg t (w.reg r + 1)
+  have inactive : ¬ guards.Holds z := by
+    have eq := Formula.nin_subst_reg guards t (.val (w.reg r + 1))
+      (fun ht => fresh (List.mem_cons_of_mem _ ht))
+    exact fun hz => off (eq ▸ (holds_assign guards w t (.val (w.reg r + 1))).mpr hz)
+  have absent (e : Event) (he : e ∈ es) : ¬ (g e).Holds z := fun hg =>
+    inactive ((holds_disjList _ _).mpr ⟨g e, List.mem_map_of_mem he, hg⟩)
+  let p := Formula.eqEE (.reg r) (.val (w.reg r))
+  have fallback (s : Reg) : (S p).Holds z ↔ z.reg s = w.reg r := by
+    rw [h s p z, holds_readPT]
+    simp +contextual [absent]
+    simp [p, Formula.Holds, Formula.eval, Expr.eval, World.setReg]
+  have clash := (fallback r).symm.trans (fallback t)
+  simp [z, World.setReg, tr] at clash
+
+/-- R4 forces existence and R1 forces uniqueness by name, even with repeats. -/
+theorem read_unique {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : Loc}
+    {v : Event → Value} {g : Event → Formula} (rd : Read P α r μ x v g) (w : World) :
+    ∃! e, e ∈ P.events ∧ (g e).Holds w := by
+  classical
+  have cover := readPT_cover P.events r x v g P.support (P.transform P.support)
+    (fun s p => rd.transform _ p s)
+  obtain ⟨a, ha, hg⟩ := (holds_disjList _ _).mp (cover w)
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp ha
+  exact ⟨e, ⟨he, hg⟩, fun f hf =>
+    rd.exclusive f hf.1 e he ⟨w, (holds_conj _ _ _).mpr ⟨hf.2, hg⟩⟩⟩
+
+/-- Changing the enumeration, including multiplicities, preserves R4.
+Coq's `read_τ_def_more` obtains this hypothesis from model equivalence. -/
+theorem read_τ_def_more {es ds : List Event} (same : ∀ e, e ∈ es ↔ e ∈ ds)
+    (r : Reg) (x : Loc) (v : Event → Value) (g : Event → Formula)
+    (D : EventSet) [DecidablePred D] (s : Reg) (p : Formula) :
+    (readPT es r x v g D s p).Equiv (readPT ds r x v g D s p) := by
+  intro w
+  simp only [holds_readPT, same]
+
+/-- Bind every alternative to its labelled value. Additional bindings are
+allowed. The bound interpretation is independent of the index. -/
+theorem holds_bound_readPT (es : List Event) (r : Reg) (x : Loc) (v : Event → Value)
+    (g : Event → Formula) (xs : List (Event × Value)) (fn : Functional xs)
+    (hit : ∀ e ∈ es, (e, v e) ∈ xs)
+    (fresh : ∀ e ∈ es, ∀ f ∈ (g e).usedERegs, f ∉ xs.map Prod.fst)
+    (D : EventSet) [DecidablePred D] (s : Reg) (p : Formula) (w : World) :
+    ((readPT es r x v g D s p).substERegValList xs).Holds w ↔
+      (∀ e ∈ es, (g e).Holds w → ((p.substERegValList xs).substReg r (.val (v e))).Holds w) ∧
+      ((∀ e ∈ es, ¬ (g e).Holds w) → ((p.substERegValList xs).substReg r (.reg s)).Holds w) := by
+  let z := xs.foldl (fun a ev => a.setEReg ev.1 ev.2) w
+  have bind (q : Formula) : q.Holds z ↔ (q.substERegValList xs).Holds w := by
+    simp only [Formula.Holds, eval_substERegValList, z]
+  have guard (e : Event) (he : e ∈ es) : (g e).Holds z ↔ (g e).Holds w := by
+    rw [bind, Formula.nin_subst_ereg_val_list _ _ (fresh e he)]
+  have fires (e : Event) (he : e ∈ es) (b : Bool) :
+      (readCase r x e (v e) b p).Holds z ↔
+        ((p.substERegValList xs).substReg r (.val (v e))).Holds w := by
+    have hv : (Formula.eqEE (.val (v e)) (.ereg e)).Holds z := by
+      rw [bind, Formula.subst_ereg_val_list_alt, Formula.mapExpr, Expr.bind_hit fn (hit e he),
+        Expr.nin_bind (.val _) xs (by simp [Expr.usedERegs])]
+      exact BEq.rfl
+    have post := Formula.compose_subst_ereg_val_list_subst_reg p r fn (hit e he)
+    cases b <;> simp [readCase, hv, ← post, ← bind]
+  rw [← bind, holds_readPT, bind (p.substReg r (.reg s)),
+    Formula.subst_ereg_val_list_subst_reg_commute _ _ _ _ (by simp [Expr.usedERegs])]
+  simp +contextual only [guard, fires]
+
+/-- For a Coq READ at θ, only the selected alternative matters.
+The original postcondition receives the full label substitution. -/
+theorem read_bound {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : Loc}
+    {v : Event → Value} {g : Event → Formula} (rd : Read P α r μ x v g)
+    (D : EventSet) (p : Formula) (w : World) :
+    ((P.transform D p).substERegValList P.theta).Holds w ↔
+      ∃ e ∈ P.events, (g e).Holds w ∧ ((p.substERegValList P.theta).substReg r (.val (v e))).Holds w := by
+  classical
+  have fn : Functional P.theta := fun hu hv => theta_functional P hu hv
+  have hit (e : Event) (he : e ∈ P.events) : (e, v e) ∈ P.theta :=
+    (mem_theta _ _ _).mpr ⟨he, false, μ, x, congrArg Action.label (rd.label e he)⟩
+  rw [Formula.subst_ereg_val_list_more P.theta (rd.transform D p r) w,
+    holds_bound_readPT _ _ _ _ _ _ fn hit (by simp [rd.noERegs])]
+  obtain ⟨e, ⟨he, hg⟩, unique⟩ := read_unique rd w
+  constructor
+  · exact fun h => ⟨e, he, hg, h.1 e he hg⟩
+  · rintro ⟨f, hf, hgf, post⟩
+    rw [unique f ⟨hf, hgf⟩] at post
+    refine ⟨?_, fun h => (h e he hg).elim⟩
+    intro d hd hgd
+    rwa [unique d ⟨hd, hgd⟩]
 
 theorem holds_readCase (r : Reg) (x : Loc) (e : Event) (v : Value) (dep : Bool)
     (p : Formula) (w : World) :
@@ -270,12 +373,18 @@ private theorem read_transport {P Q : Model} (eq : P.Equivalent Q) {α : ThreadI
     rw [← eq.pre e w]
     simpa only [readPre, ← eq.events] using h.pre e w
   · intro D _ p s w
-    rw [← eq.transform D p w, h.transform D p s w, holds_readPT, holds_readPT]
-    simp only [eq.events]
+    rw [← eq.transform D p w, h.transform D p s w]
+    exact read_τ_def_more eq.events r x v g D s p w
   · intro w
     have ne : Q.events ≠ [] := fun hq => read_nonempty h ((sameEmpty eq).mpr hq)
     simp [ne, ← eq.termination w, read_terminates h w]
   · simpa only [← eq.dep] using h.dep
+
+/-- Coq's READ morphism keeps the values and guards fixed. -/
+theorem read_more {P Q : Model} (eq : P.Equivalent Q) (α : ThreadId) (r : Reg)
+    (μ : Mode) (x : Loc) (v : Event → Value) (g : Event → Formula) :
+    Read P α r μ x v g ↔ Read Q α r μ x v g :=
+  ⟨read_transport eq, read_transport (equivalent_symm eq)⟩
 
 private theorem write_transport {P Q : Model} (eq : P.Equivalent Q) {α : ThreadId} {x : Loc}
     {m : Expr} {μ : Mode} {v : Event → Value} (h : Write P α x m μ v) : Write Q α x m μ v := by
