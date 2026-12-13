@@ -3,6 +3,8 @@
 **Extraction can lose the only write of a complete conditional.**
 [Replaying both arms](#replaying-a-conditional) produces two phantoms
 with complementary preconditions. Neither survives when the guard varies.
+[Assigning a literal to the guard register first](#assigning-the-guard-register)
+retains exactly one copy and preserves every projection of the original write.
 Extraction preserves both induced orders on retained names. With exactly one
 retained representative per real name and the draft's dependency
 pullback, the extracted and real dependency pomsets have identical
@@ -159,12 +161,70 @@ fresh conflicting writes would require 1 < 2, incompatible with ≤′ = po′.
 This is a Fig. 1 reachability result. It does not decide the scope of
 I6a or assert membership under either MCA semantics.
 
+## Assigning the guard register
+
+Import [Replay.Assigned.Thms](../../../Silmaril/Semantics/PwT/Fulfillment/Extraction/Replay/Assigned/Thms.lean)
+for the statement `r := v; if (r) { x := 1 } else { x := 1 }`.
+Here v is a **literal in the finite value domain**. The sole register
+is assigned once before use. Both arms still use the singleton WRITE
+witnesses above.
+
+| Initializer | Tautological phantom | Discarded phantom | Real origin | Stored value |
+|---|---|---|---|---|
+| v = 0 | 2 (else) | 1 | 0 | 1 |
+| v ≠ 0 | 1 (then) | 2 | 0 | 1 |
+
+The [definitions](../../../Silmaril/Semantics/PwT/Fulfillment/Extraction/Replay/Assigned/Defs.lean)
+use [Fig. 1, lines 492, 499–503 and 526–529][fig]. ASSIGN has empty
+support, true termination and transformer ψ ↦ ψ[v/r]. M3a makes its
+preconditions false everywhere. The Coq profile's `Model.localInit`
+has false termination and is not used.
+
+* `prepend_seq` proves S1–S6 for this prefix and **any** lawful draft
+  suffix. S4 substitutes in the suffix transformer's result, so a
+  postcondition mentioning r sees the assignment too.
+* `Derives.holds_pre` inverts SEQ and IF for arbitrary results with
+  left and right names d and e. At every name and in every in-domain
+  world, S3 reduces to I3 in the world updated at r. Exactly e is
+  enabled for zero and d for nonzero. The update stays in the domain.
+  Substitution preserves false, so S3 also holds off support. The
+  prefix ignores the index, including [§4.7's read refinement][index].
+* `reachable` proves both statement derivations and the [Lemma 7.2
+  assembly][extract]. The empty prefix contributes no names, overlaps
+  or pairs to sequential po. The extension preserves the same tagged
+  stores and origins. M8b transports by evaluating it in the updated
+  world. Empty RF is still forced and satisfies I7 and S7.
+* `Witness.keep_iff` gives the table. The compound name 0 is never
+  retained. `bijective` and `uniform` discharge the coverage and
+  uniqueness conditions of `Presentation.outputs_iff`. The only word
+  of the original dependency pomset is the singleton tagged store.
+  `Witness.outputs` and `Witness.outputs_iff` give exactly its
+  projected output for the extraction. The [examples](../../../Silmaril/Proofs/Semantics/PwT/Fulfillment/Extraction/Replay/Assigned.lean)
+  check value output `[1]` for zero and silent output `[]` for one.
+
+The outer SEQ delay bound is vacuous. If [I6a][mca] also governs IF,
+`Replay.delay_iff` still excludes the fresh split, regardless of v.
+The proof uses Fig. 1. It establishes Lemma 7.4's conclusion for
+this initialized replay only.
+
 ## What a replay proof still owes
 
-For a closed fragment, determine whether an initializing prefix makes
-one copy tautological after sequential transformation. General replay
-also needs ownership and freshness at nested splits and transport of
-index-dependent transformers and nonempty RF. For Lemma 5.3,
+Closing a statement by **reading** r needs a separate argument.
+In [Fig. 1, lines 519–524][fig], an omitted relaxed read has identity
+transformer and true termination (R4c/R5a), leaving the guard free
+semantically. It has no internal RF edge. For a supported internal
+read, one must derive its Q precondition after initialization, justify
+the matching source and local order at the split, and recompute S3
+using R4a or R4b at each copy's predecessor set. In the fresh replay
+of a read sequenced before the IF, ≤′ = po′ puts the read before
+both copies. R4a then tests the guard under the read's value constraint.
+A counterexample would need a complete extension with M8b and a
+falsifying world for **each** transformed copy. No such internal-read
+derivation or general theorem for closed programs is supplied here.
+
+General replay also needs ownership and freshness at nested splits
+and transport of index-dependent transformers and nonempty RF.
+For Lemma 5.3,
 it must find ordered witnesses in both RF endpoint fibers and exclude
 intervening blockers. Applying the candidate test above additionally
 requires retained witnesses. The [local-order guide](pwt-fulfillment.md#mca2-local-order)
@@ -177,7 +237,9 @@ fulfillment, machine realization or RC11 acceptance.
 ```sh
 lake build --wfail +Silmaril.Semantics.PwT.Fulfillment.Extraction.Thms \
   +Silmaril.Semantics.PwT.Fulfillment.Extraction.Replay.Thms \
+  +Silmaril.Semantics.PwT.Fulfillment.Extraction.Replay.Assigned.Thms \
   +Silmaril.Proofs.Semantics.PwT.Fulfillment.Extraction.Examples
+lake env leanchecker --fresh Silmaril.Semantics.PwT.Fulfillment.Extraction.Replay.Assigned.Thms
 lake env leanchecker --fresh Silmaril.Semantics.PwT.Fulfillment.Extraction.Replay.Thms
 lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.Fulfillment.Extraction.Examples
 ```
@@ -188,4 +250,5 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.Fulfillment.Extractio
 [coq]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Pomset.v
 [syntax]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=7
 [fig]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=11
+[index]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=14
 [mca]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=16
