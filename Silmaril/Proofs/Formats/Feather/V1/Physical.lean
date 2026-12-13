@@ -5,6 +5,7 @@ import Silmaril.Formats.Feather.V1.Fixed.Thms
 import Silmaril.Formats.Feather.V1.Binary.Thms
 import Silmaril.Formats.Feather.V1.Category.Thms
 import Silmaril.Formats.Feather.V1.Metadata.Thms
+import Silmaril.Prelude.Bytes.Equiv.Thms
 
 public section
 
@@ -256,5 +257,14 @@ theorem wire_unique {input : KBytes} {framing : LegacyFraming input} {table tabl
   have same := columnsWire_unique wire.layout layout kinds
   subst same
   exact ⟨rfl, rfl, wire.observed.trans wire'.observed.symm⟩
+
+/-- Transport the fixed four-byte header padding read across equivalent trees. -/
+theorem headerPadding_congr_of_equiv {input input' : KBytes}
+    {framing : LegacyFraming input} {framing' : LegacyFraming input'}
+    (content : input.toList = input'.toList) :
+    input.read 4 4 = input'.read 4 4 := by
+  apply KBytes.read_congr framing.inputWf framing'.inputWf content
+  have := framing.minimumSize
+  omega
 
 end Silmaril.Proofs.Formats.Feather.V1.Physical

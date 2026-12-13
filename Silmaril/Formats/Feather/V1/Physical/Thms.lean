@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Feather.V1.Physical.Defs
+public import Silmaril.Prelude.Bytes.Equiv.Thms
 import Silmaril.Proofs.Formats.Feather.V1.Physical
 import Silmaril.Formats.Feather.V1.Category.Thms
 
@@ -76,5 +77,14 @@ theorem Wire.unique_input {input : KBytes} {framing framing' : LegacyFraming inp
     kinds
   subst same
   exact ⟨rfl, rfl, wire.observed.trans wire'.observed.symm⟩
+
+/-- The four-byte header padding read is transported by content-equivalent, well-formed
+KBytes trees. This is the byte-level step needed before transporting a mixed physical wire. -/
+theorem headerPadding_congr_of_equiv {input input' : KBytes}
+    {framing : LegacyFraming input} {framing' : LegacyFraming input'}
+    (content : input ≈ input') :
+    input.read 4 4 = input'.read 4 4 :=
+  Proofs.Formats.Feather.V1.Physical.headerPadding_congr_of_equiv
+    (framing := framing) (framing' := framing') content
 
 end Silmaril.Formats.Feather.V1.Physical
