@@ -98,7 +98,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git diff --cached --quiet HEAD --
           git diff --quiet --
-          _site/.silmaril-project-bin attach-source-tree --db _site/project.sqlite
+          wc -c _site/project.sqlite
+          time _site/.silmaril-project-bin attach-source-tree --db _site/project.sqlite
+          wc -c _site/project.sqlite
           _site/.silmaril-project-bin explore --db _site/project.sqlite --out _site/index.html --vfs-chunk 65536 \
             --source-url https://github.com/hiloopai/silmaril-lean --source-rev "$GITHUB_SHA"
           cp _site/.silmaril-project-bin "$RUNNER_TEMP/silmaril-project"
@@ -107,6 +109,10 @@ jobs:
           test -f _site/_docs/projects/compilers/ssa.md
           test -f _site/explore-mermaid.js
           ls -l _site _site/_docs/projects | head -n 40
+      - name: Check site packing locally on a non-publishing run
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          "$RUNNER_TEMP/silmaril-project" cas pack-site --dir _site --store "dir:$RUNNER_TEMP/cas-store" --xorb-threshold 4194304
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: silmaril-project-bin
