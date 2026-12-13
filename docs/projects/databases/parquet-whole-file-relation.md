@@ -462,6 +462,26 @@ page stores `1, -1` as a GZIP member and its second stores `2, -2` raw.
 `MixedGzipExamples.selected_iff` proves this is the only ordered observation.
 `rejects_reordered` rules out exchanging the two pairs while preserving the count.
 
+#### One required GZIP column across row groups
+
+[`RequiredChunk.GzipColumn`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Groups/Defs.lean)
+pairs the checked footer's row-group list with one observation per group.
+Each group's sole column selects its own span and has a `ChunkBytes` witness
+on the same snapshot. The column's slots are the concatenation in footer order.
+[`Footer.validate_signed_rowCounts`](../../../Silmaril/Formats/Parquet/Footer/Validation/Thms.lean)
+supplies the signed sum and nonnegativity of the declared group counts.
+
+The [list laws](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Groups/Thms.lean)
+give uniqueness of both the group observations and the column. Their lengths
+match the signed group counts in order and the signed file count.
+`SelectedChunk.toGzipColumn` includes the single-group GZIP profile.
+
+The [two-group regression](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Groups/Examples.lean)
+reuses the preceding file's page bytes. Its new footer selects `[4, 52)` and
+`[52, 84)` as separate chunks. Exchanging the groups' values keeps both
+two-row counts and the four-row total, yet no segmentation of the swapped
+column satisfies the original binding.
+
 The proof uses the existing footer parser and validator. It gives no general
 decoder or whole-file completeness result.
 
