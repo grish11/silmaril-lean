@@ -1,7 +1,11 @@
 module
 
-import Silmaril.Prelude.Blob.Thms
-import Silmaril.Prelude.SQLite.Thms
+import Silmaril.Prelude.Blob.Bytemuck.Thms
+import Silmaril.Prelude.Blob.Codec.Thms
+import Silmaril.Prelude.Blob.Facts.Thms
+import Silmaril.Prelude.IEEE754.Thms
+import Silmaril.Prelude.SQLite.Abstract.Thms
+import Silmaril.Prelude.SQLite.Number.Thms
 meta import Lean.Elab.Command
 meta import Lean.Util.CollectAxioms
 
@@ -11,7 +15,7 @@ open Lean Elab Command in
 run_cmd do
   let env := (← getEnv).setExporting false
   let topics := [`Silmaril.Prelude.Image, `Silmaril.Prelude.Read,
-    `Silmaril.Prelude.Blob, `Silmaril.Prelude.SQLite]
+    `Silmaril.Prelude.Blob, `Silmaril.Prelude.IEEE754, `Silmaril.Prelude.SQLite]
   let allowed := [`propext, `Classical.choice, `Quot.sound]
   let mut checked : Nat := 0
   for (name, _) in env.constants do
