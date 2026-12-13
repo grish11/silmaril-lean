@@ -36,25 +36,25 @@ theorem listLen (xs : List S) : HasLen xs (xs.length * width S) := by
     exact ⟨⟨he⟩, hl⟩
 
 private theorem joinCanon {A : Type u} {B : Type v} [Blob.Image A] [Blob.Image B]
-    {a : A} {b : B} {x y : ByteArray}
-    (ha : Blob.CanonImage a (ofBytes x)) (hb : Blob.CanonImage b (ofBytes y)) :
-    Joined (Blob.IsImage a) (Blob.IsImage b) (ofBytes (x ++ y)) ∧
-      ∀ {w}, Joined (Blob.IsImage a) (Blob.IsImage b) w → w = ofBytes (x ++ y) := by
-  refine ⟨⟨_, _, ha.mem, hb.mem, (append_ofBytes x y).symm⟩, ?_⟩
+    {a : A} {b : B} {x y : Blob} (ha : Blob.CanonImage a x) (hb : Blob.CanonImage b y) :
+    Joined (Blob.IsImage a) (Blob.IsImage b) (append x y) ∧
+      ∀ {w}, Joined (Blob.IsImage a) (Blob.IsImage b) w → w = append x y := by
+  refine ⟨⟨_, _, ha.mem, hb.mem, rfl⟩, ?_⟩
   rintro _ ⟨_, _, hx, hy, rfl⟩
-  rw [ha.only hx, hb.only hy, append_ofBytes]
+  rw [ha.only hx, hb.only hy]
 
-theorem pairSpec [Bytes S] [Bytes T] (t : S × T) :
-    Blob.CanonImage t (ofBytes (bytes t.1 ++ bytes t.2)) := by
-  obtain ⟨he, hu⟩ := joinCanon (Bytes.spec t.1) (Bytes.spec t.2)
+theorem pairCanonImage [BlobLike S] [BlobLike T] (t : S × T) :
+    Blob.CanonImage t (append (toBlob t.1) (toBlob t.2)) := by
+  obtain ⟨he, hu⟩ := joinCanon (Silmaril.Canon.image t.1) (Silmaril.Canon.image t.2)
   exact ⟨he, hu⟩
 
-theorem listSpec [Bytes S] (xs : List S) :
-    Blob.CanonImage xs (ofBytes (sequenceBytes xs)) := by
+theorem listCanonImage [BlobLike S] (xs : List S) :
+    Blob.CanonImage xs (concat (xs.map toBlob)) := by
   induction xs with
   | nil => exact ⟨rfl, id⟩
   | cons x xs ih =>
-    obtain ⟨he, hu⟩ := joinCanon (Bytes.spec x) ih
+    rw [List.map_cons, concat_cons]
+    obtain ⟨he, hu⟩ := joinCanon (Silmaril.Canon.image x) ih
     exact ⟨he, hu⟩
 
 end Silmaril.Proofs.Blob.Sized

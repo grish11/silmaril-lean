@@ -3,14 +3,16 @@
 Import `Silmaril.Prelude.Blob.Bytemuck.Thms` for the full API in
 `Silmaril.Blob`, or `Silmaril.Prelude.Blob.Sized.Thms` for lengths and
 packed representations. Build the examples and their dependencies with
-`lake --wfail build +Silmaril.Prelude.Blob.Bytemuck.Examples`.
+`lake --wfail build +Silmaril.Prelude.Blob.{Sized,Bytemuck}.Examples`.
 
 ## Length without a unique image
 
 `DynSized S` supplies an executable `byteLength s` and certifies
 `HasLen s (byteLength s)`. Every state admits at least one image, and
 every such image has that length. `Sized S` uses one `width S` for all
-states and gives a dynamic instance. A relation with different possible
+states and gives a dynamic instance. `hasLen_width s` certifies the fixed
+width and works by instance search even for a literal width such as 2 for
+`UInt16`. A relation with different possible
 lengths for the *same* state can still use the following predicates.
 
 * `SizeSupport S n` means some image of some state has length `n`.
@@ -30,6 +32,19 @@ alignment. A vector of length `n` has width `n * width S`. A list
 of fixed-width elements has dynamic length `xs.length * width S`.
 These relations admit independent choices of each component's image.
 They have executable byte providers when all components do.
+
+For abstract `BlobLike` elements, opt in with `pairCanon`, `vectorCanon n`
+or `listCanon`. These noncomputable constructors leave the global executable
+instances untouched. For example, use `letI : BlobLike (List S) := listCanon`
+in a proof. `listCanonImage` and `vectorCanonImage` also certify `Catenates`
+directly. When both providers exist, `toBlob_eq_ofBytes` identifies their
+observations and `catenates_iff_bytes` uses the caller's chosen evaluator.
+See the [inference and coherence examples](../../../Silmaril/Prelude/Blob/Sized/Examples.lean).
+
+`sequenceBytes` concatenates the encoded chunks in order. The kernel
+reduces `concatBytes` as a right fold. The compiler uses a left fold by
+`concatBytes_eq_concatBytesFast`, appending each new chunk to the growing
+buffer and avoiding repeated copies of the accumulated suffix.
 
 For example, `UInt16 × Padding 3` occupies five bytes even though its
 last three bytes are unconstrained. A list of such records has a known
@@ -54,6 +69,13 @@ layout, aliasing, alignment, or the safety of pointer casts.
 | `Zeroable` | Some state admits the all-zero blob of the declared width. |
 | `Pod` | An executable `Bytes` provider and `AnyBitPattern`. |
 | `Contiguous S I rank` | An image-preserving bijection onto the codes of an integer carrier in a nonempty inclusive interval. Both the integer interpretation and the byte encoding of that carrier must be injective. |
+
+Packed products and vectors inherit `NoUninit`, `Zeroable` and
+`ConstantPadding` from the corresponding component law alone. Uniqueness
+uses the component images, and `append_zero` combines all-zero witnesses.
+A position varies exactly when it varies within its field. These arguments
+need neither executable providers nor full bit-pattern coverage.
+`Padding 0` has the unique empty representation.
 
 Coverage alone is vacuous on empty carriers, so deriving `Zeroable`
 from coverage requires nonemptiness. `Padding 1` covers every one-byte
