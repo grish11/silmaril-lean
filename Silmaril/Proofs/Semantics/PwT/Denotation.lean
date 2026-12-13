@@ -1,0 +1,401 @@
+module
+
+public import Silmaril.Semantics.PwT.Denotation.Defs
+public import Silmaril.Semantics.PwT.Model.Thms
+
+public section
+
+namespace Silmaril.Proofs.Semantics.PwT
+open Silmaril.Semantics Silmaril.Semantics.PwT
+
+/-! ## Valuation updates -/
+
+private theorem holds_external (p : Formula) (w : World) (e : Event) (v : Value) :
+    (p.substERegVal e v).Holds w ↔ p.Holds (w.setEReg e v) := by
+  simp [Formula.Holds]
+
+private theorem holds_assign (p : Formula) (w : World) (r : Reg) (m : Expr) :
+    (p.substReg r m).Holds w ↔ p.Holds (w.setReg r (m.eval w)) := by
+  simp [Formula.Holds]
+
+private theorem expr_external (m : Expr) (h : m.usedERegs = []) (w : World) (e : Event) (v : Value) :
+    m.eval (w.setEReg e v) = m.eval w := by
+  cases m <;> first | rfl | contradiction
+
+theorem eval_noERegs (p : Formula) (h : p.usedERegs = []) (w : World) (e : Event) (v : Value) :
+    p.eval (w.setEReg e v) = p.eval w := by
+  induction p with
+  | eqEE m n =>
+    simp [Formula.usedERegs, Formula.usedExprs] at h
+    simp only [Formula.eval, expr_external m h.1, expr_external n h.2]
+  | eqLE x m =>
+    simp [Formula.usedERegs, Formula.usedExprs] at h
+    simp only [Formula.eval, expr_external m h]
+    rfl
+  | q _ | ff => rfl
+  | neg _ ih => simp only [Formula.eval, ih h]
+  | disj a b ia ib =>
+    simp only [Formula.usedERegs, Formula.usedExprs, List.flatMap_append, List.append_eq_nil_iff] at h
+    simp only [Formula.eval, ia h.1, ib h.2]
+
+/-- A deterministic update sufficient for all the logical fields of wf.
+It must preserve read-label agreement and commute with external updates. -/
+theorem wf_update (P : Model) (f : World → World)
+    (run : ∀ D p w, (P.transform D p).Holds w ↔ p.Holds (f w))
+    (agree : ∀ w, P.Agrees w → P.Agrees (f w))
+    (commute : ∀ e ∉ P.events, ∀ v w, f (w.setEReg e v) = (f w).setEReg e v)
+    (outside : ∀ e ∉ P.events, (P.pre e).Equiv .tt) : P.WF := by
+  refine ⟨⟨?_, ?_⟩, ?_, ?_, ?_, outside⟩
+  · intro D
+    apply pt_update f
+    intro w p
+    exact Bool.eq_iff_iff.mpr (run D p w)
+  · intro C D _ p w hp
+    exact (run D p w).mpr ((run C p w).mp hp)
+  · intro D p hc
+    obtain ⟨w, hw, hp⟩ := (consistent_iff P _).mp hc
+    exact (consistent_iff P p).mpr ⟨f w, agree w hw, (run D p w).mp hp⟩
+  · intro e he v D p w
+    rw [holds_external, run, run, holds_external, commute e he]
+  · exact fun w _ => (run _ _ w).mpr (holds_tt _)
+
+theorem skip_wf {P : Model} (h : Skip P) : P.WF :=
+  wf_update P id h.transform (fun _ a => a) (fun _ _ _ _ => rfl) (fun e _ => h.pre e)
+
+theorem fence_wf {P : Model} {α : ThreadId} {μ : Mode} (h : Fence P α μ) : P.WF :=
+  wf_update P id h.transform (fun _ a => a) (fun _ _ _ _ => rfl) (fun e _ => h.pre e)
+
+theorem assign_wf {P : Model} {r : Reg} {m : Expr} (h : Assign P r m) : P.WF := by
+  refine wf_update P (fun w => w.setReg r (m.eval w)) ?_ (fun _ a => a) ?_
+    (fun e _ => h.effect.pre e)
+  · intro D p w
+    exact (h.effect.transform D p w).trans (holds_assign p w r m)
+  · intro e _ v w
+    rw [expr_external m h.noERegs]
+    rfl
+
+theorem write_wf {P : Model} {α : ThreadId} {x : Loc} {m : Expr} {μ : Mode} {v : Event → Value}
+    (h : Write P α x m μ v) : P.WF := by
+  let f := fun w : World => (w.setQ x (P.enabled.eval w)).setLoc x (m.eval w)
+  refine wf_update P f ?_ (fun _ a => a) ?_ h.outside
+  · intro D p w
+    rw [h.transform D p w]
+    have same : m.eval (w.setQ x (P.enabled.eval w)) = m.eval w := by cases m <;> rfl
+    simp [Formula.Holds, writePT, f, same]
+  · intro e _ u w
+    have invariant (d : Event) : (P.pre d).Holds (w.setEReg e u) ↔ (P.pre d).Holds w :=
+      (holds_external _ _ _ _).symm.trans (h.invariant d e u w)
+    have stable : P.enabled.eval (w.setEReg e u) = P.enabled.eval w := by
+      apply Bool.eq_iff_iff.mpr
+      change P.enabled.Holds _ ↔ P.enabled.Holds _
+      simp only [Model.enabled, holds_disjList, List.mem_map]
+      grind
+    unfold f
+    rw [stable, expr_external m h.noERegs]
+    rfl
+
+/-! ## Read -/
+
+theorem holds_readCase (r : Reg) (x : Loc) (e : Event) (v : Value) (dep : Bool)
+    (p : Formula) (w : World) :
+    (readCase r x e v dep p).Holds w ↔
+      ((w.q x → v = w.ereg e ∨ (dep = false ∧ w.loc x = w.ereg e)) →
+        p.Holds (w.setReg r (w.ereg e))) := by
+  cases dep <;> simp only [readCase, holds_impl, holds_assign, Bool.false_eq_true, ↓reduceIte,
+    holds_disj] <;> simp [Formula.Holds, Formula.eval, Expr.eval]
+
+theorem read_nonempty {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : Loc}
+    {v : Event → Value} {g : Event → Formula} (h : Read P α r μ x v g) : P.events ≠ [] := by
+  intro empty
+  apply readPT_empty_impossible r x v g (fun _ => False) (P.transform (fun _ => False))
+  intro s p
+  simpa [empty] using h.transform (fun _ => False) p s
+
+/-- Even acquiring reads have tautological termination under Coq R4 and R5. -/
+theorem read_terminates {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : Loc}
+    {v : Event → Value} {g : Event → Formula} (h : Read P α r μ x v g) :
+    P.termination.Tautology := by
+  intro w
+  apply (h.termination w).mpr
+  simp [read_nonempty h]
+
+private theorem read_reflects {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : Loc}
+    {v : Event → Value} {g : Event → Formula} (h : Read P α r μ x v g) (D : EventSet)
+    (p : Formula) (hc : P.Consistent (P.transform D p)) : P.Consistent p := by
+  classical
+  obtain ⟨w, agree, hw⟩ := (consistent_iff P _).mp hc
+  rw [h.transform D p r w, holds_readPT] at hw
+  apply (consistent_iff P p).mpr
+  by_cases active : ∃ e ∈ P.events, (g e).Holds w
+  · obtain ⟨e, he, hg⟩ := active
+    have label := congrArg Action.label (h.label e he)
+    have hit := agree e (v e) ((mem_theta P e _).mpr ⟨he, false, μ, x, label⟩)
+    have post := (holds_readCase _ _ _ _ _ _ _).mp (hw.1 e he hg)
+    exact ⟨w.setReg r (w.ereg e), agree, post (fun _ => .inl hit.symm)⟩
+  · have post := hw.2 (fun e he hg => active ⟨e, he, hg⟩)
+    exact ⟨w.setReg r (w.reg r), agree, (holds_assign _ _ _ _).mp post⟩
+
+private theorem read_external {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : Loc}
+    {v : Event → Value} {g : Event → Formula} (h : Read P α r μ x v g)
+    (e : Event) (he : e ∉ P.events) (u : Value) (D : EventSet) (p : Formula) :
+    ((P.transform D p).substERegVal e u).Equiv (P.transform D (p.substERegVal e u)) := by
+  classical
+  intro w
+  rw [holds_external, h.transform D _ r _, h.transform D _ r _, holds_readPT, holds_readPT]
+  have guardEq (d : Event) : (g d).Holds (w.setEReg e u) ↔ (g d).Holds w := by
+    simp only [Formula.Holds, eval_noERegs _ (h.noERegs d)]
+  have same (d : Event) (hd : d ∈ P.events) : (w.setEReg e u).ereg d = w.ereg d := by
+    have ne : e ≠ d := fun eq => he (eq ▸ hd)
+    simp [World.setEReg, ne]
+  simp only [guardEq, holds_readCase, holds_assign, holds_external]
+  apply and_congr
+  · apply forall_congr'; intro d
+    apply imp_congr_right; intro hd
+    rw [same d hd]
+    rfl
+  · rfl
+
+theorem read_wf {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : Loc}
+    {v : Event → Value} {g : Event → Formula} (h : Read P α r μ x v g) : P.WF := by
+  classical
+  refine ⟨family_read _ r x v g r h.exclusive (fun D _ p => h.transform D p r),
+    read_reflects h, read_external h, ?_, h.outside⟩
+  intro w _
+  rw [h.transform _ _ r w, holds_readPT]
+  simp [holds_readCase, holds_assign]
+
+/-! ## Statement judgments -/
+
+theorem dep_union {P A B : Model} (h : Union P A B) {d e : Event}
+    (edge : A.dep d e ∨ B.dep d e) : P.dep d e :=
+  edge.elim (fun a => ((h.left d e).mpr a).2.2) (fun b => ((h.right d e).mpr b).2.2)
+
+theorem skip_init : Skip Model.init :=
+  ⟨rfl, fun _ _ _ => Iff.rfl, fun _ => Iff.rfl, fun _ _ => Iff.rfl⟩
+
+theorem init_wf : Model.init.WF := skip_wf skip_init
+
+/-- Semantics.v, semantics_wf. No global syntactic restriction on the statement. -/
+theorem denotes_wf {α : ThreadId} {s : Stmt} {P : Model} (h : Denotes α s P) : P.WF := by
+  cases h with
+  | skip h => exact skip_wf h
+  | assign h => exact assign_wf h
+  | fence h => exact fence_wf h
+  | write h => exact write_wf h
+  | read h => exact read_wf h
+  | par _ _ h | seq _ _ h | ite _ _ h => exact h.wf
+
+/-- Q is unconstrained in the outer world. A bare read cannot by itself
+satisfy Coq's completeness criterion. -/
+theorem read_incomplete {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : Loc}
+    {v : Event → Value} {g : Event → Formula} (h : Read P α r μ x v g) : ¬ P.Complete := by
+  intro complete
+  obtain ⟨e, he⟩ := List.exists_mem_of_ne_nil P.events (read_nonempty h)
+  let w : World := ⟨fun _ => 0, fun _ => 0, fun _ => 0, fun _ => false⟩
+  have q := h.pre e w (complete.pre e he w)
+  simp [readPre, he, Formula.Holds, Formula.eval, w] at q
+
+/-! ## Changing the representative of the result -/
+
+private theorem sameEmpty {P Q : Model} (eq : P.Equivalent Q) : P.events = [] ↔ Q.events = [] := by
+  simp only [List.eq_nil_iff_forall_not_mem, eq.events]
+
+private theorem empty_transport {P Q : Model} (eq : P.Equivalent Q) {T : Transformer}
+    (h : EmptyEffect P T) : EmptyEffect Q T :=
+  ⟨(sameEmpty eq).mp h.events, fun D p w => (eq.transform D p w).symm.trans (h.transform D p w),
+    fun w => (eq.termination w).symm.trans (h.termination w),
+    fun e w => (eq.pre e w).symm.trans (h.pre e w)⟩
+
+private theorem union_transport {P Q A B : Model} (eq : P.Equivalent Q)
+    (h : Union P A B) : Union Q A B := by
+  constructor
+  · exact fun e => (eq.events e).symm.trans (h.events e)
+  · simpa only [← eq.dep] using h.left
+  · simpa only [← eq.dep] using h.right
+
+private theorem labels_transport {P Q A B : Model} (eq : P.Equivalent Q)
+    (h : LabelUnion P A B) : LabelUnion Q A B :=
+  ⟨fun e he => (eq.label e).symm.trans (h.left e he),
+    fun e he => (eq.label e).symm.trans (h.right e he)⟩
+
+private theorem read_transport {P Q : Model} (eq : P.Equivalent Q) {α : ThreadId} {r : Reg}
+    {μ : Mode} {x : Loc} {v : Event → Value} {g : Event → Formula} (h : Read P α r μ x v g) :
+    Read Q α r μ x v g := by
+  refine ⟨?_, ?_, ?_, ((wf_equiv eq).mp (read_wf h)).outside, ?_, ?_, ?_, h.noERegs⟩
+  · simpa only [Exclusive, ← eq.events] using h.exclusive
+  · simpa only [← eq.events, ← eq.label] using h.label
+  · intro e w
+    rw [← eq.pre e w]
+    simpa only [readPre, ← eq.events] using h.pre e w
+  · intro D _ p s w
+    rw [← eq.transform D p w, h.transform D p s w, holds_readPT, holds_readPT]
+    simp only [eq.events]
+  · intro w
+    have ne : Q.events ≠ [] := fun hq => read_nonempty h ((sameEmpty eq).mpr hq)
+    simp [ne, ← eq.termination w, read_terminates h w]
+  · simpa only [← eq.dep] using h.dep
+
+private theorem write_transport {P Q : Model} (eq : P.Equivalent Q) {α : ThreadId} {x : Loc}
+    {m : Expr} {μ : Mode} {v : Event → Value} (h : Write P α x m μ v) : Write Q α x m μ v := by
+  refine ⟨?_, ?_, ?_, ((wf_equiv eq).mp (write_wf h)).outside, ?_, ?_, ?_, ?_, h.noERegs, ?_⟩
+  · intro i hi j hj sat
+    obtain ⟨w, hw⟩ := sat
+    rw [holds_conj, ← eq.pre _ w, ← eq.pre _ w, ← holds_conj] at hw
+    exact h.exclusive i ((eq.events i).mpr hi) j ((eq.events j).mpr hj) ⟨w, hw⟩
+  · simpa only [← eq.events, ← eq.label] using h.label
+  · intro e w
+    rw [← eq.pre e w]
+    simpa only [writePre, ← eq.events] using h.pre e w
+  · intro e d u w
+    rw [← pt_respects (pt_substERegVal d u) (eq.pre e) w, ← eq.pre e w]
+    exact h.invariant e d u w
+  · intro D p w
+    rw [← eq.transform D p w, h.transform D p w]
+    have same : P.enabled.eval w = Q.enabled.eval w := Bool.eq_iff_iff.mpr (enabled_equiv eq w)
+    simp only [writePT, Formula.Holds, eval_substQ, same]
+  · exact fun w => (eq.termination w).symm.trans ((h.termination w).trans (enabled_equiv eq w))
+  · simpa only [← eq.dep] using h.dep
+  · simpa only [← eq.events] using h.possible
+
+private theorem denotes_transport {P Q : Model} (eq : P.Equivalent Q) {α : ThreadId} {s : Stmt}
+    (hs : Denotes α s P) : Denotes α s Q := by
+  have wf := (wf_equiv eq).mp (denotes_wf hs)
+  cases hs with
+  | skip h => exact .skip (empty_transport eq h)
+  | assign h => exact .assign ⟨empty_transport eq h.effect, h.noERegs⟩
+  | fence h =>
+    refine .fence ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+    · simpa only [AtMostOne, ← eq.events] using h.events
+    · simpa only [← eq.events, ← eq.label] using h.label
+    · exact fun e w => (eq.pre e w).symm.trans (h.pre e w)
+    · exact fun D p w => (eq.transform D p w).symm.trans (h.transform D p w)
+    · intro w
+      rw [← eq.termination w]
+      simpa only [← sameEmpty eq] using h.termination w
+    · simpa only [← eq.dep] using h.dep
+  | read h => exact .read (read_transport eq h)
+  | write h => exact .write (write_transport eq h)
+  | par a b h =>
+    exact .par a b ⟨union_transport eq h.union, h.disjoint, labels_transport eq h.labels,
+      fun e w => (eq.pre e w).symm.trans (h.pre e w),
+      fun D p w => (eq.transform D p w).symm.trans (h.transform D p w),
+      fun w => (eq.termination w).symm.trans (h.termination w), wf, h.wfLeft⟩
+  | seq a b h =>
+    refine .seq a b ⟨union_transport eq h.union, labels_transport eq h.labels, ?_,
+      fun D p w => (eq.transform D p w).symm.trans (h.transform D p w),
+      fun w => (eq.termination w).symm.trans (h.termination w), wf, h.wfLeft⟩
+    have same : P.dep = Q.dep := funext fun d => funext fun e => propext (eq.dep d e)
+    intro e w
+    rw [← eq.pre e w, ← funext eq.label, ← same]
+    exact h.pre e w
+  | ite a b h =>
+    exact .ite a b ⟨union_transport eq h.union, labels_transport eq h.labels,
+      fun e w => (eq.pre e w).symm.trans (h.pre e w),
+      fun D p w => (eq.transform D p w).symm.trans (h.transform D p w),
+      fun w => (eq.termination w).symm.trans (h.termination w), wf⟩
+
+theorem denotes_equiv {P Q : Model} (eq : P.Equivalent Q) (α : ThreadId) (s : Stmt) :
+    Denotes α s P ↔ Denotes α s Q :=
+  ⟨denotes_transport eq, denotes_transport (equivalent_symm eq)⟩
+
+/-! ## Skip identities -/
+
+private theorem union_empty (P : Model) : Union P P Model.init := by
+  refine ⟨fun e => by simp [Model.init, Model.ofNamed], ?_, ?_⟩
+  · intro d e
+    exact ⟨fun h => h.2.2, fun h => ⟨(dep_support P h).1, (dep_support P h).2, h⟩⟩
+  · simp [Model.init, Model.ofNamed, Model.dep]
+
+private theorem union_swap {P A B : Model} (h : Union P A B) : Union P B A :=
+  ⟨fun e => (h.events e).trans or_comm, h.right, h.left⟩
+
+theorem seq_init_right {P : Model} (wf : P.WF) : Seq P P Model.init := by
+  refine ⟨union_empty P, ⟨fun _ _ => rfl, by simp [Model.init, Model.ofNamed]⟩,
+    ?_, fun _ _ _ => Iff.rfl, ?_, wf, wf⟩
+  · intro e w
+    by_cases he : e ∈ P.events
+    · simp [seqPre, Model.init, Model.ofNamed, he]
+    · simpa [seqPre, Model.init, Model.ofNamed, he] using wf.outside e he w
+  · intro w
+    change P.termination.Holds w ↔ (P.termination.conj (P.transform P.support .tt)).Holds w
+    rw [holds_conj]
+    exact ⟨fun h => ⟨h, wf.term w h⟩, And.left⟩
+
+theorem seq_init_left {P : Model} (wf : P.WF) : Seq P Model.init P := by
+  refine ⟨union_swap (union_empty P), ⟨by simp [Model.init, Model.ofNamed], fun _ _ => rfl⟩,
+    ?_, fun _ _ _ => Iff.rfl, ?_, wf, init_wf⟩
+  · intro e w
+    by_cases he : e ∈ P.events
+    · simp [seqPre, Model.init, Model.ofNamed, he]
+    · simpa [seqPre, Model.init, Model.ofNamed, he] using wf.outside e he w
+  · intro w; simp [seqTerm, Model.init, Model.ofNamed]
+
+private theorem empty_side {P A B : Model} (u : Union P A B)
+    (labels : ∀ e ∈ A.events, P.label e = A.label e) (empty : B.events = []) :
+    (∀ e, e ∈ P.events ↔ e ∈ A.events) ∧ (∀ e, P.label e = A.label e) ∧
+      (∀ d e, P.dep d e ↔ A.dep d e) := by
+  have events (e : Event) : e ∈ P.events ↔ e ∈ A.events := by simp [u.events, empty]
+  refine ⟨events, ?_, ?_⟩
+  · intro e
+    by_cases he : e ∈ A.events
+    · exact labels e he
+    · rw [label_outside A e he, label_outside P e (fun hp => he ((events e).mp hp))]
+  · intro d e
+    rw [← u.left]
+    exact ⟨fun h => ⟨(events d).mp (dep_support P h).1, (events e).mp (dep_support P h).2, h⟩,
+      fun h => h.2.2⟩
+
+/-- Any representative of skip on the right gives an equivalent result. -/
+theorem seq_skip_equiv_right {P A B : Model} (h : Seq P A B) (skip : Skip B) :
+    P.Equivalent A := by
+  obtain ⟨es, lab, ord⟩ := empty_side h.union h.labels.left skip.events
+  refine ⟨es, lab, ?_, ?_, ?_, ord⟩
+  · intro e w
+    rw [h.pre e w]
+    by_cases he : e ∈ A.events
+    · simp [seqPre, skip.events, he]
+    · simpa [seqPre, skip.events, he] using (h.wfLeft.outside e he w).symm
+  · intro D p w
+    exact (h.transform D p w).trans (pt_respects (h.wfLeft.family.pt D) (skip.transform D p) w)
+  · intro w
+    rw [h.termination w, seqTerm, holds_conj,
+      pt_respects (h.wfLeft.family.pt _) skip.termination w]
+    exact ⟨And.left, fun ha => ⟨ha, h.wfLeft.term w ha⟩⟩
+
+theorem seq_skip_equiv_left {P A B : Model} (h : Seq P A B) (skip : Skip A) (wf : B.WF) :
+    P.Equivalent B := by
+  obtain ⟨es, lab, ord⟩ := empty_side (union_swap h.union) h.labels.right skip.events
+  refine ⟨es, lab, ?_, ?_, ?_, ord⟩
+  · intro e w
+    rw [h.pre e w]
+    by_cases he : e ∈ B.events
+    · simp [seqPre, skip.events, he, skip.transform _ _ w]
+    · simpa [seqPre, skip.events, he] using (wf.outside e he w).symm
+  · intro D p w
+    exact (h.transform D p w).trans (skip.transform D _ w)
+  · intro w
+    rw [h.termination w, seqTerm, holds_conj, skip.termination w, skip.transform _ _ w]
+    simp
+
+/-- Draft Lemma 4.5a for the Coq profile. Both directions keep P fixed. -/
+theorem skip_seq_id_right (α : ThreadId) (s : Stmt) (P : Model) :
+    Denotes α (.seq s .skip) P ↔ Denotes α s P := by
+  constructor
+  · intro h
+    cases h with
+    | seq a b ab =>
+      cases b with
+      | skip sk => exact (denotes_equiv (seq_skip_equiv_right ab sk) α s).mpr a
+  · exact fun h => .seq h (.skip skip_init) (seq_init_right (denotes_wf h))
+
+theorem skip_seq_id_left (α : ThreadId) (s : Stmt) (P : Model) :
+    Denotes α (.seq .skip s) P ↔ Denotes α s P := by
+  constructor
+  · intro h
+    cases h with
+    | seq a b ab =>
+      cases a with
+      | skip sk => exact (denotes_equiv (seq_skip_equiv_left ab sk (denotes_wf b)) α s).mpr b
+  · exact fun h => .seq (.skip skip_init) h (seq_init_left (denotes_wf h))
+
+end Silmaril.Proofs.Semantics.PwT

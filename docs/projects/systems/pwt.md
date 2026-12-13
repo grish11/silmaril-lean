@@ -1,15 +1,16 @@
 # The Leaky Semicolon
 
-Import [`Silmaril.Semantics.PwT.Thms`](../../../Silmaril/Semantics/PwT/Thms.lean)
-for the public API, or [`Defs`](../../../Silmaril/Semantics/PwT/Defs.lean) for
-computations. The namespace is `Silmaril.Semantics.PwT`. This layer proves
-laws of formulas, transformers and individual semantic rules. **Program
-membership, well-formedness of a PwT, and the laws of the semicolon as a
-program operator are open.**
+Import [`Silmaril.Semantics.PwT.Denotation.Thms`](../../../Silmaril/Semantics/PwT/Denotation/Thms.lean)
+for language semantics, well-formedness and both skip identities. The lighter
+[`Silmaril.Semantics.PwT.Thms`](../../../Silmaril/Semantics/PwT/Thms.lean)
+exposes formulas and transformers without a pomset dependency. Each has a
+corresponding `Defs` header. The namespace is `Silmaril.Semantics.PwT`.
+**The sequential builder, semantic associativity and conditional closure remain open.**
 
 ```sh
-lake build --wfail +Silmaril.Semantics.PwT.Thms +Silmaril.Proofs.Semantics.PwT.Regression
-lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.Regression
+lake build --wfail +Silmaril.Semantics.PwT.Denotation.Thms \
+  +Silmaril.Proofs.Semantics.PwT.Regression +Silmaril.Proofs.Semantics.PwT.DenotationExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.DenotationExamples
 ```
 
 ## Sources and interpretation
@@ -52,18 +53,18 @@ auxiliary lemmas whose statements may be readily derivable.
 |---|---:|---:|---:|---:|---|
 | Events | 3 | 2 | 0 | 0 | `tid_init`, `Event.t`, `fresh` → `initThread`, `Event`, `Event.fresh`. `eq`, `eq_refl` use Nat Boolean equality and `BEq.rfl`. |
 | Action | 19 | 3 | 0 | 0 | [Actions and relations](../../../Silmaril/Semantics/PwT/Action/Defs.lean). The three `same_*'` predicates compare projections. |
-| Language | 7 | 3 | 0 | 29 | `Expr.t`, `eval`, `used_regs`, `used_eregs`, `subst_reg`, `subst_ereg`, `eval_subst_reg`. Zero event valuation, empty event-register list and `expr_eval_substEReg` at a literal give `eval_ereg0`, `no_eregs`, `eval_subst_ereg_val`. |
+| Language | 12 | 3 | 0 | 24 | All of `Stmt`, and `Prog.t` as `Program`. `Expr.t`, `eval`, `used_regs`, `used_eregs`, `subst_reg`, `subst_ereg`, `eval_subst_reg`. Zero event valuation, empty event-register list and `expr_eval_substEReg` at a literal give `eval_ereg0`, `no_eregs`, `eval_subst_ereg_val`. |
 | Formula | 26 | 9 | 0 | 180 | All definitions through `used_q`, the four `eval_subst_*` laws (reg, loc, ereg_val, q), and `sat_iff`. Specializations below. |
 | PredTransformer | 14 | 3 | 0 | 0 | All 17 declarations, detailed below. |
-| Pomset | 0 | 0 | 4 | 32 | `wf` fields `wf_pt`, `wf_pt_family` and consequences `wf_pt_family_{subset,equiv,equiv_on_E}` via `IsFamily.mono` and `family_agree`. |
-| Semantics | 2 | 0 | 5 | 30 | `seq_κ_def` → `seqPre`, `read_τ_def` → `readPT`. Components of `SEQ`, `IFF`, `READ`, `WRITE`, `semantics_wf` below. |
+| Pomset | 15 | 6 | 2 | 13 | Named models, equivalence, label consistency, well-formedness and completeness. Detailed below. |
+| Semantics | 22 | 0 | 0 | 15 | All definitions and statements through `seq_extend`, plus `semantics_more`. Other individual congruences remain open. |
 | SeqBuilder | 0 | 0 | 2 | 2 | Three fields of `t` and the two family facts of `partial_wf`. |
 | SeqAssoc | 0 | 0 | 0 | 3 | Both inclusions and `seq_assoc` open. |
-| SeqSkipId | 0 | 0 | 0 | 4 | Two constructor lemmas and two denotation equalities open. |
+| SeqSkipId | 4 | 0 | 0 | 0 | `seq_init_pomset_{r,l}` → `seq_init_{right,left}`. Both `skip_seq_id_*` under their original names. |
 | IfClosure | 0 | 0 | 0 | 1 | `if_closure` open. |
 | AuxDef | 0 | 1 | 0 | 27 | `lset` via list membership. |
 | AuxRel | 0 | 0 | 1 | 244 | `prefix` on a singleton is inlined in `seqPre`. |
-| **Total** | **71** | **21** | **12** | **552** | **656 named declarations** |
+| **Total** | **115** | **27** | **5** | **509** | **656 named declarations** |
 
 ### Data and logic
 
@@ -148,47 +149,79 @@ substitution transformer laws are Lean additions. The
 [client tests](../../../Silmaril/Proofs/Semantics/PwT/Regression.lean)
 distinguish the R4 branches at a world. That world need not be label-consistent.
 
+## Named models and semantics
+
+[Model](../../../Silmaril/Semantics/PwT/Model/Defs.lean) stores a public
+[`Pomset Action`](../../../Silmaril/Semantics/Pomset/Defs.lean) and a
+bijection from the subtype of listed event IDs to its carrier. This enforces
+strictness, support of the order and default labels outside the support.
+Coq's raw `pomset` can violate these constraints. `Model.ofNamed` restricts
+a strict order and total labels to the support. `ofNamed_dep` and
+`ofNamed_label` give exact recovery for supported relations and defaulted
+labels. Duplicates remain in the list used for folds.
+
+`core_finite` supplies evidence for an optional finite-pomset wrapper.
+`equivalent_coreIso` transports names, order and labels. Core isomorphism
+alone forgets preconditions, transformer indices and termination.
+Neither `Pomset.concat` nor `Pomset.seq` implements the shared names and
+selective dependencies of PwT. A strict predecessor set excludes the chosen
+event. A finite down-closed prefix containing it is a different object. No
+additional core operations are required.
+
+| Pomset.v | [Lean correspondence](../../../Silmaril/Semantics/PwT/Model/Thms.lean) |
+|---|---|
+| `events_set`, `pomset_equiv`, `pomset_equiv_{reflexive,symmetric,transitive}` | `Model.support`, `Model.Equivalent`, `equivalent_{refl,symm,trans}` |
+| `θ`, `lconsistent`, `pomset_equiv_lset_θ`, `generalized_lconsistent_more` | `Model.theta`, `Model.Consistent`, `equivalent_theta`, `consistent_equiv`. `theta_func_list` specialized to models as `theta_functional`. |
+| `wf`, `wf_more`, `complete` | `Model.WF`, `wf_equiv`, `Model.Complete` |
+| `init_pomset`, `wf_init_pomset`, `local_initialized_pomset` | `Model.init`, `init_wf`, `Model.localInit` (false termination) |
+| Six specializations | `events_set_more` by projection, `pomset_equiv_pt` by `pt_equiv`, `lconsistent_more` by `consistent_equiv`, `wf_pt_family_{subset,equiv,equiv_on_E}` by `IsFamily.mono` and `family_agree`. |
+
+`consistent_iff` proves that substitution by the list θ of load values is
+satisfiable exactly when some world agreeing with every such label satisfies
+the original formula (Def. A.1). `Model.WF` adds reflection of this
+consistency, commutation with external event-value substitution,
+✓ ⊨ τᴱ tt and true off-support preconditions. Draft M3a instead uses ff.
+Completeness adds tautological termination and on-support preconditions.
+
+The [statement rules](../../../Silmaril/Semantics/PwT/Denotation/Defs.lean)
+are `Skip`, `Assign` (LETT), `Fence`, `Read`, `Write`, `Par`, `Branch`
+(IFF) and `Seq`. `Union` requires exact order restrictions.
+`LabelUnion` enforces agreement even on shared names. `AtMostOne` counts
+distinct names. `ifPre`, `readPre` and `writePre` correspond to the
+respective κ definitions. `Denotes`, `seqExtend`, `dep_union` and
+`skip_init` complete the statement interface.
+
+* PAR requires disjointness, keeps the right transformer and interprets both
+  children at the same α. IF tests the expression for nonzero.
+* READ requires κ ⊨ Q on support, without equating κ to g ∧ Q. Guards
+  mention no event registers. R5 returns κ(E) only when acquire ≤ mode
+  **and** E is empty, otherwise tt. By R4, `read_nonempty` rules out the
+  first case, so `read_terminates` holds even for acquiring loads.
+  `read_incomplete` uses an outer world with Q false. This concerns a bare
+  read, before composition. Draft Def. 9.4 requires κ(E) for all acquiring
+  reads.
+* WRITE requires exclusive κ, κ ⊨ M = v on support, invariance of κ under
+  event-value substitution, no event registers in M and satisfiable M = v
+  on support.
+
+`denotes_wf` proves `Denotes α s P → P.WF` for every statement, without
+a global event-register restriction. Compound constructors require a
+well-formed result, as in Coq. For primitive statements the logical fields
+are derived. `denotes_equiv` proves membership is invariant under
+`Model.Equivalent`. It yields both directions of
+`Denotes α (.seq s .skip) P ↔ Denotes α s P` and the left identity, keeping
+P fixed. The [client examples](../../../Silmaril/Proofs/Semantics/PwT/DenotationExamples.lean)
+construct an acquiring load with a repeated ID and exercise both identities.
+
 ## Remaining development in dependency order
 
-1. **Language and well-formedness.** Port the eight statement constructors,
-   support, register restrictions and program map. Use the public
-   [pomset API](../../../Silmaril/Semantics/Pomset/Thms.lean) for strict order
-   and labels on the subtype of event IDs in the support. Keep the original
-   list for folds. Name equality matters for coalescing and event registers.
-   Prove that restricting and extending with the off-support defaults
-   preserves the Coq fields. Do not substitute disjoint, all-cross-edges
-   `Pomset.concat` or its infinite-left `seq` for PwT sequencing.
-   Prove equivalence, substitution by the list θ of read labels and
-   λ-consistency. Complete `wf` with reflection of λ-consistency,
-   commutation of τ with substitution at external event registers,
-   ✓ ⊨ τᴱ tt, strict supported order and off-support defaults. Completeness
-   adds tautology of ✓ and each on-support κ. Draft M3a uses ff off support,
-   Coq uses tt. Prove any change of convention explicitly.
-2. **Relational semantics.** Port SKIP, LETT, FENCE, READ, WRITE, PAR, IFF,
-   SEQ and `Semantics α s P → wf P`. Preserve the nonzero expression test
-   for IF, same α in both PAR premises, disjoint PAR with right-only τ,
-   and union with exact order restrictions and label agreement for SEQ/IF.
-   Keep the following differences from draft Def. 9.4 visible.
-   * READ requires κ ⊨ Q on support, without equating κ to g ∧ Q.
-     Guards mention no event registers. R5 returns κ(E) only when
-     **both** acquire ≤ mode and E is empty, otherwise tt. Def. 9.4
-     requires κ(E) for acquiring reads irrespective of emptiness.
-   * WRITE requires exclusive κ, κ ⊨ M = v on support, invariance of κ
-     under event-value substitution, no event registers in M, and
-     satisfiability of each on-support M = v. FENCE has at most one
-     distinct event. None of these obligations follows from PT closure.
-3. **Builder and semantic laws.** For two interpretations at the same α,
-   equal labels on overlap and P₁₂ equal to the builder, prove `props` and
-   `partial_wf`. Append lists, prefer left labels and take the supplied
-   result order. Prove strictness, support and both restriction equalities
-   separately. For any well-formed P prove SEQ P P init and SEQ P init P.
-   For arbitrary α and statements prove both skip identities and both
-   inclusions of Lemma 4.5b, with the **same result P**. Construct intermediate
-   witnesses by restricting the final order, including shared IDs. Finally
-   prove Lemma 4.6e for any expression and three statements in the Coq
-   direction `(if e then A else B) ; C ⊆ if e then (A ; C) else (B ; C)`.
-   No converse is claimed in `IfClosure.v`.
-4. **Examples and separate paper profiles.** Prove actual membership and
+1. **Builder and semantic laws.** Append the original lists, prefer left
+   labels on overlap and restrict the supplied result order. Under the two
+   interpretations and equal labels on overlap, prove `props` and
+   `partial_wf`. Prove both inclusions of Lemma 4.5b at the same result P
+   and the inclusion in Lemma 4.6e for any expression and three statements.
+   `IfClosure.v` claims no converse.
+2. **Examples and separate paper profiles.** Prove actual membership and
    exclusion results for repeated writes (§4.4), direct and conditional
    dependencies (§4.5), merged reads (§9.1), and the empty-read discrepancy.
    State the initialization and completeness conventions for each. Keep the
