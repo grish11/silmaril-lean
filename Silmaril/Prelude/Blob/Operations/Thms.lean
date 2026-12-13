@@ -23,6 +23,14 @@ namespace Silmaril.Blob
     append (ofBytes a) (ofBytes b) = ofBytes (a ++ b) := by
   simp [append, ofBytes]
 
+theorem length_eq_zero_iff (b : Blob) : length b = 0 ↔ b = zero 0 := by
+  rw [length, ByteArray.size_eq_zero_iff]
+  exact ⟨fun h => Erased.out_inj (h.trans (Erased.out_mk _).symm),
+    fun h => h ▸ Erased.out_mk _⟩
+
+@[simp] theorem append_zero (m n : Nat) : append (zero m) (zero n) = zero (m + n) := by
+  simp [zero, zeros, append_ofBytes, ofBytes, ByteArray.ext_iff]
+
 @[simp] theorem concat_nil : concat [] = ofBytes ByteArray.empty := rfl
 
 @[simp] theorem concat_cons (a : Blob) (bs : List Blob) :

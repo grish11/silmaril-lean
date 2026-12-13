@@ -12,11 +12,6 @@ public section
 
 namespace Silmaril.Blob
 
-theorem length_eq_zero_iff (b : Blob) : length b = 0 ↔ b = zero 0 := by
-  rw [length, ByteArray.size_eq_zero_iff]
-  exact ⟨fun h => Erased.out_inj (h.trans (Erased.out_mk _).symm),
-    fun h => h ▸ Erased.out_mk _⟩
-
 theorem memcpy?_eq_none (a b : ByteArray) (span : Span) (i : Nat) :
     memcpy? a span b i = none ↔ ¬ (span.Fits a.size ∧ i + span.length ≤ b.size) := by
   simp [memcpy?]
