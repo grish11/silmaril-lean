@@ -1,7 +1,7 @@
 module
 
 import Silmaril.Prelude.SQLite.Thms
-import Silmaril.Prelude.Blob.Thms
+import Silmaril.Prelude.Blob.Codec.Thms
 meta import Silmaril.Prelude.SQLite.Defs
 
 namespace Silmaril.SQLite.Examples
@@ -36,13 +36,12 @@ example (v : Value) : IsImage (some v) v :=
 
 end Partial
 
--- A serialized integer cell has bytes and exactly one SQL kind.
+-- The cell denotes an integer. Its decimal encoding is a separate byte carrier.
 structure Cell where
   number : Int64
-  encoded : ByteArray
 
-local instance : Blob.Image Cell := Blob.imageOfBytes Cell.encoded
-local instance : Blob.Bytes Cell := Blob.Bytes.ofFn Cell.encoded
+private def decimal : Blob.Codec Cell := ⟨fun c => (toString c.number).toUTF8⟩
+
 local instance : Image Cell := Silmaril.Image.ofFn fun (c : Cell) => Value.integer c.number
 local instance : Canon Cell := Silmaril.Canon.ofFn fun (c : Cell) => Value.integer c.number
 local instance : Kind.Image .integer Cell := ⟨fun _ _ h => h ▸ rfl⟩
@@ -61,17 +60,19 @@ end Lift
 section Incompatible
 
 -- Both evaluators certify their own relation, but their tags disagree.
-private def asBlob (c : Cell) : Value? := some (.blob c.encoded)
+private def asBlob (c : Cell) : Value? := some (.blob (decimal.encode c))
 local instance : Image? Cell := Silmaril.Image.ofFn asBlob
 local instance : Canon? Cell := Silmaril.Canon.ofFn asBlob
 
 example : ¬ NullableAgrees Cell := fun h =>
   letI := h
-  Value.noConfusion (Option.some.inj (NullableAgrees.canon?_eq_some (Cell.mk 0 ByteArray.empty)))
+  Value.noConfusion (Option.some.inj (NullableAgrees.canon?_eq_some (Cell.mk 0)))
 
 end Incompatible
 
-example (c : Cell) : Blob.ValEq c c.encoded := (Blob.valEq_iff_bytes_eq _ _).2 rfl
+example (c : Cell) : Blob.Serialize decimal c (decimal.pack c) := decimal.serialize_pack c
+example (c : Cell) : Blob.ValEq (decimal.pack c) (decimal.encode c) :=
+  (Blob.valEq_iff_bytes_eq _ _).2 rfl
 example (c : Cell) : ValEq Value c c.number := valEq_iff_canon_eq.2 rfl
 example (c : Cell) : Kind.integer.CanonImage c c.number := Kind.integer.canonImage_value c
 example (c : Cell) (b : ByteArray) : ¬ Kind.blob.IsImage c b := fun h =>
@@ -94,6 +95,8 @@ example (S : Type) [Blob.Image S] [Blob.Bytes S] : True := by
   trivial
 
 example : True := by
+  fail_if_success have : Blob.Image Cell := inferInstance
+  fail_if_success have : Image (Blob.Encoded decimal) := inferInstance
   fail_if_success have : Kind.Image .blob Cell := inferInstance
   trivial
 
