@@ -204,6 +204,66 @@ list entries for two different read alternatives.
 [read-proof]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L632-L751
 [seq-proof]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/SeqBuilder.v#L115-L165
 
+### Copies with several read names
+
+Import [`SelectedCopy.Thms`](../../../Silmaril/Semantics/PwT/SelectedCopy/Thms.lean)
+for the following Lean additions. They extend the [§4.5 copy][selected-paper]
+to several alternatives using [Coq R1–R6 and W1–W6][selected-rules].
+They add no Coq declaration to the counts above.
+
+Consider the relaxed statement `x := i ; (r := x ; y := r)` with x ≠ y.
+By `copy_witness_iff`, membership at P is equivalent to existence of a
+[`CopyWitness`](../../../Silmaril/Semantics/PwT/SelectedCopy/Defs.lean).
+The witness exposes the operands and the read guards of that particular
+derivation. Write wᵢ for w with Qx set to true and x set to i.
+A listed read d is `Selectable` if its guard holds in **some** wᵢ.
+
+**For a complete P, every selectable d must match the destination value u.
+If i ≠ u, P must order d before the destination write.** The result names
+alone do not reveal which guards are selectable.
+
+| Theorem | Scope |
+|---|---|
+| `CopyWitness.complete_iff` | Exact criterion for a fixed derivation. The initializer is complete, the store list is nonempty, and every read precondition holds in every wᵢ. For every active d in wᵢ and every store e, the store precondition holds with r set to the loaded value, and also with r set to i if d does not precede e. |
+| `CopyWitness.selected_necessary`, `unique_store` | Completeness implies the value and dependency constraint and exactly one distinct store name. Repeated entries are allowed. |
+| `CopyWitness.complete_iff_values` | The value and dependency constraint suffices for a complete initializer, nonempty store, read preconditions equivalent to Qx and store preconditions equivalent to r = u. Arbitrary stronger preconditions need the full criterion. |
+| `copy_observed` | For any complete denotation and any observed destination write, there exists a matching read in P, ordered before the write if i ≠ u. No guard witness is needed by the caller. |
+
+The [client checks](../../../Silmaril/Proofs/Semantics/PwT/SelectedCopyExamples.lean)
+recover `Copy.initialized_necessary` from `copy_observed` using the
+single-read observation. They also use guards Q and ¬Q, a repeated read
+name and initializer 0. With Qx
+the second alternative becomes unreachable and can carry label 9 with
+no edge to a store of 1 in a complete result. With Qy both are selectable
+in different worlds. Both must carry 1 and precede the store.
+
+**Proof dependencies.** `readAlternatives_iff` characterizes the canonical
+read by exclusivity, coverage and absence of event registers in its guards.
+`read_selected` keeps the actual index D. Using `read_unique`, R6 and
+invariance of the postcondition under updates of listed event registers,
+`read_afterInit_iff` quantifies over the possible register values in
+each wᵢ. W3 gives that invariance for `CopyWitness.store_taut_iff`.
+S3 picks the predecessors of a store. S5 uses full read support and
+forces the destination list to be nonempty.
+
+For a conditional, `read_afterInit_nonzero` computes when the transformed
+register test holds in all wᵢ. Each selectable label must be nonzero, and
+its name must belong to D unless i is nonzero. This is a guard theorem.
+A branch judgment also constrains both operands, the order and the logical
+fields. The equality-to-one example of §4.6 and merged reads of §9.1
+remain separate obligations. Coq permits different read guards and
+preconditions and quantifies over fallback registers outside the formula.
+The exclusions above use those rules and do not assert the same results
+for draft Fig. 1 or Def. 9.4. No fulfillment or reads-from claim follows.
+
+```sh
+lake build --wfail +Silmaril.Semantics.PwT.SelectedCopy.Thms +Silmaril.Proofs.Semantics.PwT.SelectedCopyExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.SelectedCopyExamples
+```
+
+[selected-paper]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=12
+[selected-rules]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L220-L318
+
 ### Transformer statements
 
 Write ≃ for equivalence, ⊨ for entailment. T and U in the closure laws
@@ -460,9 +520,9 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.CopyExamples
 1. Finish the supporting formula, relation and congruence laws identified
    in the inventory. Distinguish auxiliary Coq registrations from reusable
    interface theorems. Keep malformed raw records outside the model type.
-2. Extend the direct-copy results to multiple read alternatives, conditional
-   dependencies (§4.6) and merged reads (§9.1), specifying initialization
-   and completeness.
+2. Extend the multi-read and nonzero guard results to full conditional
+   statement judgments (§4.6) and merged reads (§9.1), specifying
+   initialization and completeness.
    Keep Fig. 1 and refinements distinct. Lemma 4.6d,f,g, reverse inclusions
    and augmentation (4.7) need separate proofs.
 3. RF and fulfillment (5.1–5.3), phantom events and extraction (7.1–7.4),
