@@ -606,7 +606,7 @@ def dumpLocations (env : Environment) : MetaM (Array String) := do
 /-- The dump `silmaril.project-dump.v0.2`: every record, problem and solution in the
 environment, in canonical order, with no timestamps or host paths; one per line; then the
 `locations` of the declarations it names (`dumpLocations`). -/
-def dumpText : MetaM String := do
+def dumpTextWith (extra : List (String × String)) : MetaM String := do
   let env ← getEnv
   let modules := ((env.imports.map (·.module)).filter (· != `Init)).map toString
   let ps := (problems env).qsort (·.id < ·.id) |>.map fun p =>
@@ -630,9 +630,11 @@ def dumpText : MetaM String := do
     ("modules", (toJson (modules.qsort (· < ·))).compress),
     ("records", linesArray recs),
     ("problems", linesArray ps), ("solutions", linesArray ss),
-    ("locations", linesArray (← dumpLocations env))]
+    ("locations", linesArray (← dumpLocations env))] ++ extra
   return "{\n" ++ ",\n".intercalate (top.map fun (k, v) => "  " ++ (Json.str k).compress ++ ": " ++ v)
     ++ "\n}\n"
+
+def dumpText : MetaM String := dumpTextWith []
 
 /-- `#silmaril_dump "PATH"`: write the dump to `PATH`. -/
 elab "#silmaril_dump " path:str : command => do

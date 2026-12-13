@@ -804,6 +804,56 @@ Every file carries its schema version: `silmaril.project.v0.1`, `silmaril.artifa
 `locations`, is still read) and
 `silmaril.project-db.v0.1`. All are defined in `tools/silmaril-project/src/project/schema/`.
 
+### Lean classes and instance registrations
+
+`sil project dump` followed by `sil project sqlite` adds three read-only tables.
+The driver passes the project's `modules` (or Lake library defaults) explicitly to
+`#silmaril_dump "PATH" [ModuleA, ModuleB]`. The index visits each module in their
+transitive import closure once, including private imports and the private data loaded by
+the non-module dump driver. This includes Init, Mathlib and Cslib to the extent imported.
+Neither the registry's `roots` filter nor tags limit coverage. Imports brought in solely
+by the driver's `Silmaril.Project.Defs` are excluded. The bare command and older dumps
+lack the optional `class_index` field and produce the original SQL without these tables.
+
+| Table | Columns | Key |
+| --- | --- | --- |
+| `lean_classes` | `decl, module` | `decl` |
+| `lean_instances` | `decl, module, class_decl` | `decl`, also indexed by `(class_decl, decl)` |
+| `lean_instance_registrations` | `decl, registration_module, kind, scope, priority` | all five columns |
+
+Correlate declarations across exports by defining `module` and full Lean `decl`
+(`Name.toString`). Private and generated names can change after edits. Within one
+environment, join by name. Each instance points to its result class, even for rules
+with parameters or instance premises. Only named registrations count, including
+generated ones. A helper that merely returns a class has no row.
+
+Registrations come from Lean's persisted per-module extensions. Another module can
+register the same declaration. Identical tuples collapse. `kind` is `global`, `scoped`
+or `default`. Only scoped rows have a nonempty namespace in `scope`. Default rules
+have their own priorities and may also have ordinary registrations. Priorities must
+fit a SQLite integer. Scoped rules appear even when dormant. Local instances and
+importer-specific changes from `open scoped` or `attribute [-instance]` are outside
+this inventory. Erasure leaves the original persisted registration visible.
+The export does no instance search and reports no applicability or search order.
+
+For example, list all registrations targeting `Add` in deterministic order.
+
+```sql
+SELECT i.decl, i.module, r.registration_module, r.kind, r.scope, r.priority
+FROM lean_instances i JOIN lean_instance_registrations r USING (decl)
+WHERE i.class_decl = 'Add'
+ORDER BY i.decl, r.registration_module, r.kind, r.scope, r.priority;
+```
+
+To exercise the index on a small project with overlapping imports, run from the
+repository root.
+
+```sh
+make project-tool
+lake build --wfail +Silmaril.Project.Defs
+lake env python3 tools/silmaril-project/tests/class-index/check.py build/bin/silmaril-project
+```
+
 ## The Lean commands
 
 Each records kind is also a command, `silmaril <kind> [<name>] [:= <main field>] (<key> := <value>)*`,

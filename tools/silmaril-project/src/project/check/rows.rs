@@ -724,6 +724,11 @@ pub(super) fn run(
     db.push(&marks.version_rows);
     db.push(&marks.expected_open_rows);
     db.push(&location_rows(&cx.dump.locations));
+    if let Some(index) = &cx.dump.class_index {
+        db.push(&index.classes);
+        db.push(&index.instances);
+        db.push(&index.registrations);
+    }
 
     lines(
         g,

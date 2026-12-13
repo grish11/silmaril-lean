@@ -1322,8 +1322,9 @@ pub fn driver(modules: &[String], out: &Path) -> String {
         s += &format!("import {m}\n");
     }
     s += &format!(
-        "\n#silmaril_dump {}\n",
-        lean_str(&out.display().to_string())
+        "\n#silmaril_dump {} [{}]\n",
+        lean_str(&out.display().to_string()),
+        modules.join(", ")
     );
     s
 }
@@ -1986,9 +1987,42 @@ error: Tiny.lean:7:0: @[solves \"t.port\"]: t.port.sol depends on `sorryAx`; a s
     }
 
     #[test]
+    fn class_index_preserves_legacy_sql() {
+        let case = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/project/expected-open");
+        let mut dump = read_dump(&case.join("dump.json")).unwrap();
+        dump.class_index = Some(
+            serde_json::from_value(serde_json::json!({
+                "classes": [{"decl": "C", "module": "Dep"}],
+                "instances": [{"decl": "instC'", "module": "Dep", "class_decl": "C"}],
+                "registrations": [{
+                    "decl": "instC'", "registration_module": "Eo",
+                    "kind": "global", "scope": "", "priority": 1000
+                }]
+            }))
+            .unwrap(),
+        );
+        let outcome = check::run(&Project::load(&case).unwrap(), &dump);
+        let text = report(&outcome).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("project.sqlite");
+        sql::write_db(&text, &path, None).unwrap();
+        let conn = rusqlite::Connection::open(path).unwrap();
+        conn.execute_batch(
+            "DROP TABLE lean_instance_registrations;
+             DROP TABLE lean_instances;
+             DROP TABLE lean_classes;",
+        )
+        .unwrap();
+        assert_eq!(
+            sql::logical_dump(&conn).unwrap(),
+            fs::read_to_string(case.join("project.sql")).unwrap()
+        );
+    }
+
+    #[test]
     fn driver_quotes_paths() {
         let d = driver(&["Demo".into()], Path::new("/x/\"q\"/dump.json"));
         assert!(d.contains("import Demo\n"));
-        assert!(d.contains(r#"#silmaril_dump "/x/\"q\"/dump.json""#));
+        assert!(d.contains(r#"#silmaril_dump "/x/\"q\"/dump.json" [Demo]"#));
     }
 }
