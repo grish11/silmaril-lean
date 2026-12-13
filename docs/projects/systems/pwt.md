@@ -400,13 +400,69 @@ alone does not establish inclusion for *every* single-write result.
 [Client checks](../../../Silmaril/Proofs/Semantics/PwT/SequenceExamples.lean)
 also reject conflicting labels and loss of an internal edge.
 
+## When does a register copy need a dependency?
+
+The [§4.5 example, pp. 12–13][copy-paper] copies a relaxed read from x
+through register r into a relaxed write to y. The [Copy
+API](../../../Silmaril/Semantics/PwT/Copy/Thms.lean) derives the example
+from the fixed-location Coq [READ, WRITE and SEQ rules][copy-rules].
+There is no corresponding example lemma in the Coq artifact. The Coq
+declaration counts above are unchanged.
+
+For distinct x and y, prefix the copy with a relaxed literal write of i
+to x. Observe one read name d labelled with v and a write e to y labelled
+with u. [`Copy.Observes`](../../../Silmaril/Semantics/PwT/Copy/Defs.lean)
+allows repeated names, other writes and extra order. `Copy.possible_iff`
+characterizes **existence** of a complete denotation with that observation.
+
+| Values | With d < e | Without d < e |
+|---|---|---|
+| v ≠ u | Impossible | Impossible |
+| v = u, i ≠ u | Possible | Impossible |
+| v = u = i | Possible | Possible |
+
+`initialized_necessary` covers arbitrary derivations, including different
+guards. The proof uses R4 at fallback r in worlds where r and the event
+register agree. The write precondition then forces the stored value whether
+a guard fires or the fallback applies. For sufficiency,
+`initialized_denotes` and `initialized_complete_iff` use three names and
+either the single edge or empty order. They make no claim that every model
+with the listed values and edge is complete. With aliasing, the observed
+store could be the initializer. The [tests](../../../Silmaril/Proofs/Semantics/PwT/CopyExamples.lean)
+exhibit that counterexample. No reads-from, fulfillment or minimality
+constraint is imposed.
+
+The draft assumes Q true and a bound register. The following comparisons
+use a single always-enabled read at name 1 and a register write at name 2.
+
+* `store_pre` gives the pointwise S3 formula. With Qx true,
+  `bound_store_pre` varies the Coq event register over **all** naturals.
+  The condition becomes v = u and either d < e or the local value of x
+  equals u. This recovers the draft calculation with an explicit binder.
+* With a free event register, `store_satisfiable` holds even for unequal
+  values. Label consistency instead fixes that register to v.
+  `store_consistent_iff` requires just v = u.
+* `bare_incomplete` excludes every complete Coq result of the unprefixed
+  program, since the read requires Qx and a world may set it to false.
+  The literal prefix sets Qx to true and x to i. S5 uses the full read
+  support even when the edge is absent (`pair_term`).
+
+```sh
+lake build --wfail +Silmaril.Semantics.PwT.Copy.Thms +Silmaril.Proofs.Semantics.PwT.CopyExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.CopyExamples
+```
+
+[copy-paper]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=12
+[copy-rules]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v
+
 ## Remaining development in dependency order
 
 1. Finish the supporting formula, relation and congruence laws identified
    in the inventory. Distinguish auxiliary Coq registrations from reusable
    interface theorems. Keep malformed raw records outside the model type.
-2. Prove membership and exclusion for direct and conditional dependencies
-   (§4.5) and merged reads (§9.1), specifying initialization and completeness.
+2. Extend the direct-copy results to multiple read alternatives, conditional
+   dependencies (§4.6) and merged reads (§9.1), specifying initialization
+   and completeness.
    Keep Fig. 1 and refinements distinct. Lemma 4.6d,f,g, reverse inclusions
    and augmentation (4.7) need separate proofs.
 3. RF and fulfillment (5.1–5.3), phantom events and extraction (7.1–7.4),
