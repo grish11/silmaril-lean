@@ -1,0 +1,68 @@
+# Where does the next value end?
+
+Import [`Silmaril.Prelude.Framing.Thms`](../../../Silmaril/Prelude/Framing/Thms.lean).
+For any [image relation](value-images.md), `Valid S v` means that some state of
+type `S` has image `v`. A value can be valid even if several states represent it.
+
+## One boundary
+
+`Blob.ValidPrefix S input n` checks that `n ≤ input.size` and that the first
+exactly `n` bytes are valid. It places no condition on the remaining bytes.
+`validPrefix_iff_segment` gives the equivalent checked read.
+
+* `MinPrefix` and `MaxPrefix` each exist exactly when some length is valid.
+* `UniquePrefix` means the same length is both minimum and maximum.
+* `PrefixFree S` allows at most one valid length on **every** input.
+  [`Sized S`](blob-sizes.md) implies this. `DynSized S` only fixes length per
+  state. Even a supported fixed width can have invalid byte patterns.
+
+```lean
+import Silmaril.Prelude.Framing.Thms
+
+open Silmaril.Blob
+
+example (b : ByteArray) (n : Nat) (h : ValidPrefix UInt16 b n) :
+    UniquePrefix UInt16 b n := h.unique
+
+example (xs : List UInt16) : Framed .unique xs (sequenceBytes xs) :=
+  (framed_iff_list_image (by decide)).2 (listSpec xs).mem
+```
+
+Appending bytes preserves candidates within the old bounds and preserves a
+minimum. It can add a longer candidate. A maximum or a unique boundary in
+isolation can therefore change. Prefix freedom rules out such a change.
+
+## Exact lists
+
+`Framed policy xs input` selects a boundary on **each remaining suffix**.
+The head state must represent those bytes. The chosen length must be positive,
+so a shortest choice of zero blocks that step. Only the empty list consumes
+empty input, and it cannot leave trailing bytes.
+
+`Shortest.mk xs` and `Longest.mk xs` have partial blob image relations.
+Use `Framed .unique xs input` or explicitly select `uniqueListImage S` for
+an unwrapped list with unambiguous splits. The global `List S` instance
+remains the packed image supplied by `Sized S`.
+
+Every frame gives a packed `sequenceImage`. With `BlobLike S` this gives
+exactly the blob `concat (xs.map toBlob)`. The converse holds for a prefix-free
+language with positive image lengths. In particular, `framed_iff_list_image`
+proves agreement with the plain list instance for positive fixed widths.
+Packing allows zero-width elements even though byte-driven framing cannot
+consume them. `Framed.eq_of_injective` requires a separate proof that states
+sharing a blob are equal. The API supplies no decoder.
+
+For the words `a`, `aa` and `ab`, shortest reads `aa` as two words and
+longest as one. On `aab`, longest consumes `aa` and gets stuck on `b`,
+even though packing `a` and `ab` produces those bytes. The
+[checked examples](../../../Silmaril/Prelude/Framing/Examples.lean) also
+prove prefix freedom for packets whose first byte gives the payload length.
+
+## Checks
+
+Run with the [pinned toolchain](../../../lean-toolchain).
+
+```sh
+lake --wfail build +Silmaril.Prelude.Framing.Examples +Silmaril.Prelude.Image.Axioms
+lake env leanchecker Silmaril.Prelude.Framing Silmaril.Proofs.Prelude.Framing
+```

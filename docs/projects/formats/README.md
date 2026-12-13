@@ -62,6 +62,8 @@ For individual decoders, see [Brotli](brotli-stream.md), [LZ4](lz4-linked-frame.
 
 ## Collections and content addressing
 
+- **[Byte framing](byte-framing.md)** — Valid prefix lengths, shortest and longest list
+  interpretations, and unique boundaries for fixed and variable widths.
 - **[Value images and reads](value-images.md)** — Heterogeneous carrier equality, checked byte
   ranges and typed SQLite storage values in the prelude.
 
