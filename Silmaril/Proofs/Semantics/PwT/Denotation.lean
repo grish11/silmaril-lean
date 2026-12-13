@@ -311,6 +311,28 @@ theorem label_union_more {P P' A A' B B' : Model} (p : P.Equivalent P')
   constructor <;> rintro ⟨left, right⟩ <;> constructor
   all_goals simp only [a.events, b.events, p.label, a.label, b.label] at *; assumption
 
+/-- Coq's I3 respects both operand equivalences, including changes to multiplicity. -/
+theorem if_κ_def_more {A A' B B' : Model} (a : A.Equivalent A') (b : B.Equivalent B')
+    (g : Formula) (e : Event) : (ifPre A B g e).Equiv (ifPre A' B' g e) := by
+  intro w
+  by_cases l : e ∈ A'.events <;> by_cases r : e ∈ B'.events <;>
+    simp [ifPre, a.events, b.events, l, r, a.pre e w, b.pre e w]
+
+private theorem if_transport {P P' A A' B B' : Model} (p : P.Equivalent P')
+    (a : A.Equivalent A') (b : B.Equivalent B') {g : Formula} (h : Branch P A B g) :
+    Branch P' A' B' g := by
+  refine ⟨(pomset_union_more p a b).mp h.union, (label_union_more p a b).mp h.labels,
+    ?_, ?_, ?_, (wf_equiv p).mp h.wf⟩
+  · intro e w; rw [← p.pre e w, h.pre e w, if_κ_def_more a b g e w]
+  · intro D q w
+    simp [← p.transform D q w, h.transform D q w, choose, a.transform D q w, b.transform D q w]
+  · intro w; simp [← p.termination w, h.termination w, a.termination w, b.termination w]
+
+/-- Coq's IFF respects equivalence in the result and both arms. -/
+theorem if_more {P P' A A' B B' : Model} (p : P.Equivalent P') (a : A.Equivalent A')
+    (b : B.Equivalent B') (g : Formula) : Branch P A B g ↔ Branch P' A' B' g :=
+  ⟨if_transport p a b, if_transport (equivalent_symm p) (equivalent_symm a) (equivalent_symm b)⟩
+
 /-- Coq's `seq_κ_def_more`. Only the left transformer needs lawfulness. -/
 theorem seq_κ_def_more {A A' B B' : Model} {r r' : Event → Event → Prop} {f f' : Event → Action}
     (wf : A.WF) (a : A.Equivalent A') (b : B.Equivalent B')
@@ -434,10 +456,7 @@ private theorem denotes_transport {P Q : Model} (eq : P.Equivalent Q) {α : Thre
   | seq a b h =>
     exact .seq a b (seq_transport eq (equivalent_refl _) (equivalent_refl _) h)
   | ite a b h =>
-    exact .ite a b ⟨union_transport eq h.union, labels_transport eq h.labels,
-      fun e w => (eq.pre e w).symm.trans (h.pre e w),
-      fun D p w => (eq.transform D p w).symm.trans (h.transform D p w),
-      fun w => (eq.termination w).symm.trans (h.termination w), wf⟩
+    exact .ite a b (if_transport eq (equivalent_refl _) (equivalent_refl _) h)
 
 theorem denotes_equiv {P Q : Model} (eq : P.Equivalent Q) (α : ThreadId) (s : Stmt) :
     Denotes α s P ↔ Denotes α s Q :=

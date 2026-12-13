@@ -76,14 +76,14 @@ auxiliary lemmas whose statements may be readily derivable.
 | Formula | 42 | 20 | 0 | 153 | All definitions through `used_q`, the four `eval_subst_*` laws (reg, loc, ereg_val, q), and `sat_iff`. Support, binding and specializations below. |
 | PredTransformer | 14 | 3 | 0 | 0 | All 17 declarations, detailed below. |
 | Pomset | 21 | 6 | 1 | 8 | Named models, equivalence, label consistency, well-formedness and completeness. Detailed below. |
-| Semantics | 28 | 0 | 0 | 9 | All definitions and statements through `seq_extend`, plus `semantics_more`, `pomset_union_more`, `label_union_more`, `seq_κ_def_more`, `seq_more`, `read_τ_def_more` and `read_more`. Other individual congruences remain open. |
+| Semantics | 30 | 0 | 0 | 7 | All definitions and statements through `seq_extend`, plus `semantics_more`, `pomset_union_more`, `label_union_more`, `seq_κ_def_more`, `seq_more`, `read_τ_def_more`, `read_more`, `if_κ_def_more` and `if_more`. Other individual congruences remain open. |
 | SeqBuilder | 4 | 0 | 0 | 0 | `tlambda` → `seqLabel`. `SeqBuilder.t`, `props` and `partial_wf` for arbitrary proposed relations. |
 | SeqAssoc | 3 | 0 | 0 | 0 | `seq_assoc1`, `seq_assoc2`, `seq_assoc` under their original names. |
 | SeqSkipId | 4 | 0 | 0 | 0 | `seq_init_pomset_{r,l}` → `seq_init_{right,left}`. Both `skip_seq_id_*` under their original names. |
 | IfClosure | 1 | 0 | 0 | 0 | `if_closure` under its original name. |
 | AuxDef | 2 | 1 | 0 | 25 | `func_list`, `func_list_cons`. `lset` via list membership. |
 | AuxRel | 0 | 0 | 1 | 244 | `prefix` on a singleton is inlined in `seqPre`. |
-| **Total** | **161** | **47** | **2** | **446** | **656 named declarations** |
+| **Total** | **163** | **47** | **2** | **444** | **656 named declarations** |
 
 ### Data and logic
 
@@ -250,8 +250,7 @@ For a conditional, `read_afterInit_nonzero` computes when the transformed
 register test holds in all wᵢ. Each selectable label must be nonzero, and
 its name must belong to D unless i is nonzero. This is a guard theorem.
 A branch judgment also constrains both operands, the order and the logical
-fields. The equality-to-one example of §4.6 and merged reads of §9.1
-remain separate obligations. Coq permits different read guards and
+fields. The next section treats two write arms. Coq permits different read guards and
 preconditions and quantifies over fallback registers outside the formula.
 The exclusions above use those rules and do not assert the same results
 for draft Fig. 1 or Def. 9.4. No fulfillment or reads-from claim follows.
@@ -263,6 +262,77 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.SelectedCopyExamples
 
 [selected-paper]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=12
 [selected-rules]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L220-L318
+
+### Conditional copies and control dependencies
+
+[Draft §4.6][control-paper] asks when a shared write can lose a control
+dependency. Import [`ConditionalCopy.Thms`](../../../Silmaril/Semantics/PwT/ConditionalCopy/Thms.lean)
+for the following relaxed program at distinct locations x and y.
+
+```text
+x := i ; (r := x ; if (r ≠ 0) { y := r } else { y := k })
+```
+
+Write F(z) for k if z = 0 and z otherwise. **A complete Coq result
+with a single observed read name d of value u, destination write e of
+value v and prescribed edge flag b exists exactly when
+F(u) = v and (b or F(i) = v).** `Copy.conditional_possible_iff`
+quantifies over full `Denotes` and `Copy.Observes`. Necessity uses
+`conditionalCopy_observed`, which finds *some* matching read in the
+result, and uniqueness of the observed read name. Sufficiency uses names
+0, 1 and 2. The literal arm shares 2 when k = v. Otherwise it is an empty
+WRITE with false termination and the W4 update with Qy set to false.
+
+For multiple read names, [`ConditionalCopy`](../../../Silmaril/Semantics/PwT/ConditionalCopy/Defs.lean)
+records all the operands. `conditionalCopy_iff` unpacks exactly Coq's
+[nonzero statement test][control-stmt]. The general witness also accepts
+formula guards. For the results below the guard has no event registers.
+
+| Lean result | Scope |
+|---|---|
+| `buildBranch_iff`, `Branch.pre_on` | With well-formed arms, a carrier works iff it has their union of names, both induced orders and both label projections. On this union, I3 requires the taken arm to contain the name and its precondition to hold. Outside both arms Coq uses tt. |
+| `ConditionalCopy.termination`, `complete_iff` | For two WRITE arms, I5 and W5 reduce to the existence of an enabled write. S5 uses the whole read support. Completeness requires a complete initializer, nonempty write union, all read preconditions after initialization, and the entire I3 formula for each store at every active read value and also at i if the edge is absent. This iff allows stronger preconditions. |
+| `unique_store`, `selected_necessary`, `complete_iff_values` | W1 forces one destination name. For a test determined by r, every selectable d must match the taken arm's **name and value** at its loaded value. Without an edge the same name must also match at i. With weakest R3/W3, complete initialization and nonempty union, these tests suffice. No list needs to be duplicate-free. |
+
+The proof applies `read_afterInit_iff` to I3 at the strict predecessors
+of e. W3 in both arms and guard freshness give the required invariance.
+A guard-only edge condition can fail for a shared write. The
+[regressions](../../../Silmaril/Proofs/Semantics/PwT/ConditionalCopyExamples.lean)
+realize selectable names 1 and 3 with values 1 and 0, list [1, 3, 1],
+i = 0 and k = 1. Opposite arms share write 2 of value 1 with no edges.
+
+**Which guard?** In the §4.6 example the test is r = 1.
+`Copy.eq_one_branch` checks the complete literal-write model against
+[Coq I1–I5][control-rule], including the transformer at every index.
+`Copy.eq_one_coalesces` realizes that formula-level branch without an
+edge after any initializer and read. With i = u = 2 and k = v = 1 the
+same complete result cannot denote the nonzero statement, even with
+different operands. This is a checked counterexample to changing the
+guard. It compares two guards within Coq's rules.
+
+Fig. 1 agrees on guarded selection and disjunction for shared names but
+limits primitive reads and writes to at most one name. Def. 9.4 ties
+read preconditions to guards, quantifies inside the fallback formula
+and changes acquiring termination. Coq R4 forces coverage and Coq R5
+then gives true termination. No equality of those denotations or general
+code-lifting converse follows. Replacing the literal arm with skip would
+also change I5 for an empty arm.
+
+Only [`if_κ_def_more` and `if_more`][control-more] count as new Coq
+ports. The first transports I3, the second the whole IFF judgment.
+Lean proves their congruence statements without Coq's setoid
+registrations. All twelve conditional-copy header theorems are additional
+consequences or constructions.
+
+```sh
+lake build --wfail +Silmaril.Semantics.PwT.ConditionalCopy.Thms +Silmaril.Proofs.Semantics.PwT.ConditionalCopyExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.ConditionalCopyExamples
+```
+
+[control-paper]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=13
+[control-rule]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L145-L174
+[control-stmt]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L354-L359
+[control-more]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L1070-L1109
 
 ### Transformer statements
 
@@ -520,9 +590,10 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.CopyExamples
 1. Finish the supporting formula, relation and congruence laws identified
    in the inventory. Distinguish auxiliary Coq registrations from reusable
    interface theorems. Keep malformed raw records outside the model type.
-2. Extend the multi-read and nonzero guard results to full conditional
-   statement judgments (§4.6) and merged reads (§9.1), specifying
-   initialization and completeness.
+2. For the one-sided store in §4.6 replace one arm with skip. Use
+   `Branch.pre_on` for I3 and recompute I5 with skip's true termination.
+   The two-WRITE termination lemma does not apply. Specify the guarded
+   preconditions and fallback before tackling §9.1 merged reads.
    Keep Fig. 1 and refinements distinct. Lemma 4.6d,f,g, reverse inclusions
    and augmentation (4.7) need separate proofs.
 3. RF and fulfillment (5.1–5.3), phantom events and extraction (7.1–7.4),

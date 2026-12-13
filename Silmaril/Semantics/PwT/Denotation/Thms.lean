@@ -136,6 +136,16 @@ theorem label_union_more {P P' A A' B B' : Model} (p : P.Equivalent P')
     LabelUnion P A B ↔ LabelUnion P' A' B' :=
   Proofs.Semantics.PwT.label_union_more p a b
 
+/-- Coq's I3 respects both operand equivalences, including changes to multiplicity. -/
+theorem if_κ_def_more {A A' B B' : Model} (a : A.Equivalent A') (b : B.Equivalent B')
+    (g : Formula) (e : Event) : (ifPre A B g e).Equiv (ifPre A' B' g e) :=
+  Proofs.Semantics.PwT.if_κ_def_more a b g e
+
+/-- Coq's IFF respects equivalence in the result and both arms. -/
+theorem if_more {P P' A A' B B' : Model} (p : P.Equivalent P') (a : A.Equivalent A')
+    (b : B.Equivalent B') (g : Formula) : Branch P A B g ↔ Branch P' A' B' g :=
+  Proofs.Semantics.PwT.if_more p a b g
+
 /-- Coq's `seq_κ_def_more`. Only the left transformer needs lawfulness. -/
 theorem seq_κ_def_more {A A' B B' : Model} {r r' : Event → Event → Prop} {f f' : Event → Action}
     (wf : A.WF) (a : A.Equivalent A') (b : B.Equivalent B')
