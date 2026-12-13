@@ -13,6 +13,10 @@ namespace Silmaril.Blob
 universe u v
 variable {S : Type u} {T : Type v} [Image S] [Image T] [Bytes S] [Bytes T]
 
+/-- Independent canonical and executable providers certify the same relation. -/
+theorem toBlob_eq_ofBytes [BlobLike S] (s : S) : toBlob s = ofBytes (bytes s) :=
+  (Bytes.spec s).only (Silmaril.Canon.image s).mem
+
 theorem valEq_iff_bytes_eq (a : S) (b : T) : ValEq a b ↔ bytes a = bytes b :=
   valEq_iff_canon_eq.trans Erased.mk_inj
 

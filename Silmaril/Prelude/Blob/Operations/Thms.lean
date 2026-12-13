@@ -47,6 +47,11 @@ theorem length_eq_zero_iff (b : Blob) : length b = 0 ↔ b = zero 0 := by
 universe u v
 variable {S : Type u} {T : Type v} [Image S] [Image T] {s : S} {n m : Nat}
 
+theorem concat_toBlob_eq_ofBytes [Bytes S] [BlobLike S] (xs : List S) :
+    concat (xs.map toBlob) = ofBytes (concatBytes (xs.map bytes)) := by
+  rw [← concat_ofBytes, List.map_map]
+  exact congrArg concat (List.map_congr_left fun s _ => toBlob_eq_ofBytes s)
+
 theorem HasLen.unique (h : HasLen s n) (k : HasLen s m) : n = m :=
   let ⟨_, hv⟩ := h.inhabited.exists_image
   (h.length_eq hv).symm.trans (k.length_eq hv)

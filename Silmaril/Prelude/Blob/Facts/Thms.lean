@@ -52,11 +52,10 @@ theorem satisfies_iff_bytes (s : S) (p : Blob → Prop) :
     Silmaril.Image.Satisfies s p ↔ p (ofBytes (bytes s)) :=
   Silmaril.Image.satisfies_iff (Bytes.spec s)
 
-theorem catenates_iff_bytes (xs : List S) (t : T) :
+theorem catenates_iff_bytes [BlobLike S] (xs : List S) (t : T) :
     Catenates xs t ↔ bytes t = concatBytes (xs.map bytes) := by
-  rw [catenates_iff]
-  change ofBytes (bytes t) = concat (xs.map (ofBytes ∘ bytes)) ↔ _
-  rw [← List.map_map, concat_ofBytes, Erased.mk_inj]
+  rw [catenates_iff, concat_toBlob_eq_ofBytes]
+  exact Erased.mk_inj
 
 theorem memcpy_iff (s : S) (span : Span) (t : T) (i : Nat) (r : U) :
     Memcpy s span t i r ↔ memcpy? (bytes s) span (bytes t) i = some (bytes r) := by
