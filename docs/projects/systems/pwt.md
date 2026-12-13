@@ -1,16 +1,24 @@
 # The Leaky Semicolon
 
-Import [`Silmaril.Semantics.PwT.Denotation.Thms`](../../../Silmaril/Semantics/PwT/Denotation/Thms.lean)
-for language semantics, well-formedness and both skip identities. The lighter
+Import [`Silmaril.Semantics.PwT.Sequence.Thms`](../../../Silmaril/Semantics/PwT/Sequence/Thms.lean)
+for all three main results of the Coq artifact. **Sequencing associates,
+skip is a two-sided identity and a common suffix distributes into both
+branches in the inclusion direction.** All three laws preserve the exact
+result model.
+
+[`Denotation.Thms`](../../../Silmaril/Semantics/PwT/Denotation/Thms.lean)
+covers statement membership and well-formedness.
 [`Silmaril.Semantics.PwT.Thms`](../../../Silmaril/Semantics/PwT/Thms.lean)
-exposes formulas and transformers without a pomset dependency. Each has a
-corresponding `Defs` header. The namespace is `Silmaril.Semantics.PwT`.
-**The sequential builder, semantic associativity and conditional closure remain open.**
+exposes the transformer layer without a pomset dependency.
+[`Examples.Thms`](../../../Silmaril/Semantics/PwT/Examples/Thms.lean)
+adds the repeated-write example. Each has a corresponding `Defs` header.
+The namespace is `Silmaril.Semantics.PwT`.
 
 ```sh
-lake build --wfail +Silmaril.Semantics.PwT.Denotation.Thms \
-  +Silmaril.Proofs.Semantics.PwT.Regression +Silmaril.Proofs.Semantics.PwT.DenotationExamples
-lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.DenotationExamples
+lake build --wfail +Silmaril.Semantics.PwT.Examples.Thms \
+  +Silmaril.Proofs.Semantics.PwT.Regression +Silmaril.Proofs.Semantics.PwT.DenotationExamples \
+  +Silmaril.Proofs.Semantics.PwT.SequenceExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.SequenceExamples
 ```
 
 ## Sources and interpretation
@@ -56,15 +64,15 @@ auxiliary lemmas whose statements may be readily derivable.
 | Language | 12 | 3 | 0 | 24 | All of `Stmt`, and `Prog.t` as `Program`. `Expr.t`, `eval`, `used_regs`, `used_eregs`, `subst_reg`, `subst_ereg`, `eval_subst_reg`. Zero event valuation, empty event-register list and `expr_eval_substEReg` at a literal give `eval_ereg0`, `no_eregs`, `eval_subst_ereg_val`. |
 | Formula | 26 | 9 | 0 | 180 | All definitions through `used_q`, the four `eval_subst_*` laws (reg, loc, ereg_val, q), and `sat_iff`. Specializations below. |
 | PredTransformer | 14 | 3 | 0 | 0 | All 17 declarations, detailed below. |
-| Pomset | 15 | 6 | 2 | 13 | Named models, equivalence, label consistency, well-formedness and completeness. Detailed below. |
+| Pomset | 16 | 6 | 2 | 12 | Named models, equivalence, label consistency, well-formedness and completeness. Detailed below. |
 | Semantics | 22 | 0 | 0 | 15 | All definitions and statements through `seq_extend`, plus `semantics_more`. Other individual congruences remain open. |
-| SeqBuilder | 0 | 0 | 2 | 2 | Three fields of `t` and the two family facts of `partial_wf`. |
-| SeqAssoc | 0 | 0 | 0 | 3 | Both inclusions and `seq_assoc` open. |
+| SeqBuilder | 1 | 0 | 3 | 0 | `tlambda` → `seqLabel`. `t`, `props`, `partial_wf` specialized to strict supported orders, detailed below. |
+| SeqAssoc | 3 | 0 | 0 | 0 | `seq_assoc1`, `seq_assoc2`, `seq_assoc` under their original names. |
 | SeqSkipId | 4 | 0 | 0 | 0 | `seq_init_pomset_{r,l}` → `seq_init_{right,left}`. Both `skip_seq_id_*` under their original names. |
-| IfClosure | 0 | 0 | 0 | 1 | `if_closure` open. |
+| IfClosure | 1 | 0 | 0 | 0 | `if_closure` under its original name. |
 | AuxDef | 0 | 1 | 0 | 27 | `lset` via list membership. |
 | AuxRel | 0 | 0 | 1 | 244 | `prefix` on a singleton is inlined in `seqPre`. |
-| **Total** | **115** | **27** | **5** | **509** | **656 named declarations** |
+| **Total** | **121** | **27** | **6** | **502** | **656 named declarations** |
 
 ### Data and logic
 
@@ -172,6 +180,7 @@ additional core operations are required.
 |---|---|
 | `events_set`, `pomset_equiv`, `pomset_equiv_{reflexive,symmetric,transitive}` | `Model.support`, `Model.Equivalent`, `equivalent_{refl,symm,trans}` |
 | `θ`, `lconsistent`, `pomset_equiv_lset_θ`, `generalized_lconsistent_more` | `Model.theta`, `Model.Consistent`, `equivalent_theta`, `consistent_equiv`. `theta_func_list` specialized to models as `theta_functional`. |
+| `wf_pt_se_indep_list` | `external_list` |
 | `wf`, `wf_more`, `complete` | `Model.WF`, `wf_equiv`, `Model.Complete` |
 | `init_pomset`, `wf_init_pomset`, `local_initialized_pomset` | `Model.init`, `init_wf`, `Model.localInit` (false termination) |
 | Six specializations | `events_set_more` by projection, `pomset_equiv_pt` by `pt_equiv`, `lconsistent_more` by `consistent_equiv`, `wf_pt_family_{subset,equiv,equiv_on_E}` by `IsFamily.mono` and `family_agree`. |
@@ -213,26 +222,69 @@ are derived. `denotes_equiv` proves membership is invariant under
 P fixed. The [client examples](../../../Silmaril/Proofs/Semantics/PwT/DenotationExamples.lean)
 construct an acquiring load with a repeated ID and exercise both identities.
 
+## Sequential witnesses and laws
+
+The [builder](../../../Silmaril/Semantics/PwT/Sequence/Defs.lean) appends
+both lists, prefers the left label on overlap and restricts a supplied
+strict order to the union. The source builder also accepts malformed
+relations. `buildSeq_label`, `buildSeq_dep`, `buildSeq_labels` and
+`family_agree` cover the structural and family parts of `props`. Its
+auxiliary list-difference fact for arbitrary lists is open.
+
+For well-formed operands and label agreement on overlap, `buildSeq_wf`
+gives full well-formedness in this representation. In particular
+`reflects_in` lifts consistency reflection to a larger support by commuting
+the extra read-label substitutions through each transformer.
+`buildSeq_iff` characterizes membership in Seq exactly by label agreement
+and preservation **and reflection** of each internal order.
+`buildSeq_projects` constructs an intermediate witness from two named
+projections of the ambient model. `projects_induced` gives a public
+`Pomset.Iso` to the induced subpomset. The name-based relation imposes no
+down-closure or conditions on the logical fields.
+
+For every α, statements A, B, C, expression e and result P, the
+[sequencing theorems](../../../Silmaril/Semantics/PwT/Sequence/Thms.lean)
+give the following comparisons of membership at P.
+
+| Source | Statement |
+|---|---|
+| Lemma 4.5b, `seq_assoc1` | ((A then B) then C) implies (A then (B then C)). |
+| `seq_assoc2`, `seq_assoc` | Reverse implication and equivalence. |
+| Lemma 4.6e, `if_closure` | (if e then A else B) followed by C implies if e then (A followed by C) else (B followed by C). |
+| Lemma 4.6c, `if_same` | A implies if e then A else A. Additional paper result. |
+
+The proofs form the missing intermediate models by restricting P. Family
+agreement permits a common ambient index on the relevant supports. For
+reads this is the full support, otherwise the strict predecessors of the
+event. The eight possible support memberships handle coalescing. Binary
+disjunction preservation suffices even when a transformer does not
+preserve falsity. No disjointness or new order axiom is needed.
+
+In §4.4, `repeated_store_coalesces` admits one occurrence of a literal
+write for two consecutive identical statements. `repeated_store_separates`
+admits two ordered occurrences and excludes that result for a single
+statement. `literal_complete` covers both witnesses. These examples
+generalize over the literal, location and thread. The first witness
+alone does not establish inclusion for *every* single-write result.
+[Client checks](../../../Silmaril/Proofs/Semantics/PwT/SequenceExamples.lean)
+also reject conflicting labels and loss of an internal edge.
+
 ## Remaining development in dependency order
 
-1. **Builder and semantic laws.** Append the original lists, prefer left
-   labels on overlap and restrict the supplied result order. Under the two
-   interpretations and equal labels on overlap, prove `props` and
-   `partial_wf`. Prove both inclusions of Lemma 4.5b at the same result P
-   and the inclusion in Lemma 4.6e for any expression and three statements.
-   `IfClosure.v` claims no converse.
-2. **Examples and separate paper profiles.** Prove actual membership and
-   exclusion results for repeated writes (§4.4), direct and conditional
-   dependencies (§4.5), merged reads (§9.1), and the empty-read discrepancy.
-   State the initialization and completeness conventions for each. Keep the
-   original Fig. 1 and refinements distinct. Lemma 4.6c,d,f,g, reverse
-   inclusions and augmentation (4.7) need separate proofs. RF/fulfillment
-   (5.1–5.3), phantom events and extraction (7.1–7.4), RMWs (9.2–9.3),
-   computed addresses (9.5–9.6), downsets and alternative Q/termination
-   rules (App. A), Arm lowering, LDRF-SC and further examples (Apps. B–D)
-   have no corresponding developments in these Coq files. Test selected
-   [PwTer fixtures][fixtures] only against the profile they exercise.
-   A bounded litmus outcome alone gives no universal exclusion theorem.
+1. Finish the supporting formula, relation and congruence laws identified
+   in the inventory. Distinguish auxiliary Coq registrations from reusable
+   interface theorems. Keep malformed raw records outside the model type.
+2. Prove membership and exclusion for direct and conditional dependencies
+   (§4.5) and merged reads (§9.1), specifying initialization and completeness.
+   Keep Fig. 1 and refinements distinct. Lemma 4.6d,f,g, reverse inclusions
+   and augmentation (4.7) need separate proofs.
+3. RF and fulfillment (5.1–5.3), phantom events and extraction (7.1–7.4),
+   RMWs (9.2–9.3), computed addresses (9.5–9.6), downsets and alternative
+   Q and termination rules (App. A), Arm lowering, LDRF-SC and further
+   examples (Apps. B–D) have no corresponding developments in these Coq
+   files. Test selected [PwTer fixtures][fixtures] only against the profile
+   they exercise. A bounded litmus outcome alone gives no universal
+   exclusion theorem.
 
 ## Boundaries with other APIs
 

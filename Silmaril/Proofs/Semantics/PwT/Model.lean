@@ -202,4 +202,57 @@ private theorem wf_transport {P Q : Model} (h : P.Equivalent Q) (wf : P.WF) : Q.
 theorem wf_equiv {P Q : Model} (h : P.Equivalent Q) : P.WF ↔ Q.WF :=
   ⟨wf_transport h, wf_transport (equivalent_symm h)⟩
 
+/-! ## Extending the label constraints -/
+
+theorem external_list {A : Model} (wf : A.WF) (xs : List (Event × Value))
+    (outside : ∀ ev ∈ xs, ev.1 ∉ A.events) (D : EventSet) (p : Formula) :
+    ((A.transform D p).substERegValList xs).Equiv (A.transform D (p.substERegValList xs)) := by
+  induction xs with
+  | nil => exact fun _ => Iff.rfl
+  | cons ev xs ih =>
+    have step := ih (fun a ha => outside a (List.mem_cons_of_mem _ ha))
+    intro w
+    exact (pt_respects (pt_substERegVal ev.1 ev.2) step w).trans
+      (wf.external ev.1 (outside ev List.mem_cons_self) ev.2 D _ w)
+
+private theorem consistent_extend {A P : Model} (sub : ∀ e ∈ A.events, e ∈ P.events)
+    (lbl : ∀ e ∈ A.events, P.label e = A.label e) (p : Formula) :
+    P.Consistent p ↔
+      A.Consistent (p.substERegValList (P.theta.filter fun ev => decide (ev.1 ∉ A.events))) := by
+  let xs := P.theta.filter fun ev => decide (ev.1 ∉ A.events)
+  have mem (e : Event) (v : Value) : (e, v) ∈ xs ↔ (e, v) ∈ P.theta ∧ e ∉ A.events := by
+    simp [xs]
+  have localLabel (e : Event) (v : Value) (he : e ∈ A.events) :
+      (e, v) ∈ P.theta ↔ (e, v) ∈ A.theta := by
+    simp [mem_theta, sub _ he, he, lbl _ he]
+  change P.Consistent p ↔ A.Consistent (p.substERegValList xs)
+  rw [consistent_iff, consistent_iff]
+  simp only [Formula.Holds, eval_substERegValList]
+  constructor
+  · rintro ⟨w, hw, hp⟩
+    refine ⟨w, ?_, ?_⟩
+    · intro e v hv
+      exact hw e v ((localLabel _ _ ((mem_theta _ _ _).mp hv).1).mpr hv)
+    · rw [fold_agrees xs w (fun e v hv => hw e v ((mem e v).mp hv).1)]
+      exact hp
+  · rintro ⟨w, hw, hp⟩
+    refine ⟨_, ?_, hp⟩
+    intro e v hv
+    apply fold_value xs w e v _ (fun u hu => theta_functional P ((mem e u).mp hu).1 hv)
+    by_cases he : e ∈ A.events
+    · exact .inl (hw e v ((localLabel _ _ he).mp hv))
+    · exact .inr ((mem e v).mpr ⟨hv, he⟩)
+
+/-- Reflection of consistency survives additional load labels on fresh
+names. Their substitutions commute through the smaller transformer. -/
+theorem reflects_in {A P : Model} (wf : A.WF) (sub : ∀ e ∈ A.events, e ∈ P.events)
+    (lbl : ∀ e ∈ A.events, P.label e = A.label e) (D : EventSet) (p : Formula)
+    (h : P.Consistent (A.transform D p)) : P.Consistent p := by
+  let xs := P.theta.filter fun ev => decide (ev.1 ∉ A.events)
+  have outside : ∀ ev ∈ xs, ev.1 ∉ A.events := by simp [xs]
+  have ext := external_list wf xs outside D p
+  apply (consistent_extend sub lbl p).mpr
+  apply wf.reflects D
+  exact (consistent_equiv (equivalent_refl A) ext).mp ((consistent_extend sub lbl _).mp h)
+
 end Silmaril.Proofs.Semantics.PwT
