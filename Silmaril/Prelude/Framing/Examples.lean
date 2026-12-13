@@ -3,6 +3,7 @@ module
 import Silmaril.Prelude.Framing.Thms
 import Silmaril.Prelude.Blob.Facts.Thms
 import Init.Data.ByteArray.Lemmas
+meta import Silmaril.Prelude.Framing.Thms
 
 /-! Kernel-checked examples of exact framing and its limits. -/
 
@@ -23,6 +24,19 @@ example (xs : List UInt16) : Framed .unique xs (sequenceBytes xs) :=
 example {S : Type} [Image S] [Sized S] (pos : 0 < width S) (xs : List S) (p : ByteArray) :
     (letI := uniqueListImage S; IsImage xs (ofBytes p)) ↔ IsImage xs (ofBytes p) :=
   uniqueListImage_iff.trans (framed_iff_list_image pos)
+
+example (xs : List UInt16) :
+    (letI := uniqueListImage UInt16
+     letI := uniqueListBytes UInt16 (fun _ => Nat.zero_lt_succ 1)
+     bytes xs) = bytes xs := rfl
+
+-- The size provider needs neither executable bytes nor a singleton image.
+example {S : Type} [Image S] [PrefixFree S] [DynSized S] (pos : ∀ x : S, 0 < byteLength x)
+    (xs : List S) :
+    letI := uniqueListImage S
+    letI := uniqueListDynSized S pos
+    HasImage xs ∧ byteLength xs = (xs.map byteLength).sum :=
+  ⟨(uniqueListLen pos xs).inhabited, rfl⟩
 
 example {S : Type} [Image S] [BlobLike S] {xs : List S} {p : ByteArray} {policy : Policy}
     (h : Framed policy xs p) : Catenates xs p :=
@@ -98,6 +112,33 @@ example :
   apply Framed.cons_unique _ rfl (by decide)
   simpa using (Framed.cons_unique (xs := []) (r := ByteArray.empty) rfl
     (show IsImage big (ofBytes (b ++ a)) from rfl) (by decide))
+
+local instance : Bytes Packet := Bytes.ofFn Packet.data
+local instance : DynSized Packet := DynSized.ofBytes
+
+private theorem packet_pos (x : Packet) : 0 < (bytes x).size := by
+  change 0 < x.data.size
+  rw [x.size_eq]
+  exact Nat.zero_lt_succ _
+
+example (xs : List Packet) :
+    letI := uniqueListImage Packet
+    letI := uniqueListBytes Packet packet_pos
+    letI := uniqueListDynSized Packet packet_pos
+    Valid (List Packet) (ofBytes (bytes xs)) ∧ (bytes xs).size = byteLength xs := by
+  letI := uniqueListImage Packet
+  letI := uniqueListBytes Packet packet_pos
+  letI := uniqueListDynSized Packet packet_pos
+  exact ⟨Valid.of_image (Bytes.spec xs).mem, bytes_size xs⟩
+
+-- Exercise the executable dictionaries on both a mixed-width list and the empty list.
+#guard
+  letI := uniqueListImage Packet
+  letI := uniqueListBytes Packet packet_pos
+  letI := uniqueListDynSized Packet packet_pos
+  let xs := [small, big]
+  bytes xs == a ++ (b ++ a) && byteLength xs == 3 &&
+    bytes ([] : List Packet) == ByteArray.empty && byteLength ([] : List Packet) == 0
 
 -- A truncated packet has no valid prefix.
 example : ¬ ∃ n, ValidPrefix Packet b n := by

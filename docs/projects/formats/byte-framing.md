@@ -72,6 +72,29 @@ even though packing `a` and `ab` produces those bytes. The
 [checked examples](../../../Silmaril/Prelude/Framing/Examples.lean) also
 prove prefix freedom for packets whose first byte gives the payload length.
 
+## Local list providers
+
+With `Bytes S`, prefix freedom and positive element sizes, `uniqueListBytes`
+runs `sequenceBytes`. Its certificate `uniqueListSpec` proves these bytes
+are the list's sole image. This gives `Valid (List S) (ofBytes (bytes xs))`
+via `Silmaril.Valid.of_image (Bytes.spec xs).mem`.
+
+```lean
+example {S : Type} [Image S] [PrefixFree S] [Bytes S]
+    (pos : ∀ x : S, 0 < (bytes x).size) (xs : List S) : ByteArray × Nat :=
+  letI : DynSized S := DynSized.ofBytes
+  letI := uniqueListImage S
+  letI := uniqueListBytes S pos
+  letI := uniqueListDynSized S pos
+  (bytes xs, byteLength xs)
+```
+
+If the elements already provide `DynSized S`, use their existing lengths and
+pass `∀ x : S, 0 < byteLength x` to `uniqueListDynSized`. It sums those lengths
+without concatenating bytes. It also works alone with `uniqueListImage S`
+when elements have several possible representations and no executable byte
+provider. Both list providers are local choices.
+
 ## Checks
 
 Run with the [pinned toolchain](../../../lean-toolchain).

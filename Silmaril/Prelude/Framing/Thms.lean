@@ -144,5 +144,33 @@ theorem framed_iff_list_image [Sized S] (pos : 0 < width S) :
     Framed policy xs b ↔ IsImage xs (ofBytes b) :=
   framed_iff_sequenceImage (fun h => (Sized.size_eq h).symm ▸ pos)
 
+theorem uniqueListImage_iff_sequenceImage [PrefixFree S]
+    (pos : ∀ {x : S} {v}, IsImage x v → 0 < length v) (xs : List S) (v : Blob) :
+    @IsImage (List S) (uniqueListImage S) xs v ↔ sequenceImage xs v :=
+  Proofs.Prelude.Framing.uniqueListImage_iff_sequenceImage pos xs v
+
+theorem uniqueListSpec [PrefixFree S] [Bytes S] (pos : ∀ x : S, 0 < (bytes x).size)
+    (xs : List S) :
+    @CanonImage (List S) (uniqueListImage S) xs (ofBytes (sequenceBytes xs)) :=
+  Proofs.Prelude.Framing.uniqueListSpec pos xs
+
+/-- Local executable provider for `uniqueListImage S`. No inverse is required. -/
+@[expose, instance_reducible] def uniqueListBytes (S : Type u) [Image S] [PrefixFree S] [Bytes S]
+    (pos : ∀ x : S, 0 < (bytes x).size) : @Bytes (List S) (uniqueListImage S) :=
+  letI := uniqueListImage S
+  ⟨sequenceBytes, uniqueListSpec pos⟩
+
+theorem uniqueListLen [PrefixFree S] [DynSized S] (pos : ∀ x : S, 0 < byteLength x)
+    (xs : List S) :
+    @HasLen (List S) (uniqueListImage S) xs (xs.map byteLength).sum :=
+  Proofs.Prelude.Framing.uniqueListLen pos xs
+
+/-- Add per-state lengths without materializing bytes. Images may be multivalued. -/
+@[expose, instance_reducible] def uniqueListDynSized (S : Type u) [Image S] [PrefixFree S]
+    [DynSized S] (pos : ∀ x : S, 0 < byteLength x) : @DynSized (List S) (uniqueListImage S) :=
+  letI := uniqueListImage S
+  ⟨fun xs => (xs.map byteLength).sum, fun xs => (uniqueListLen pos xs).inhabited,
+    fun h => (uniqueListLen pos _).length_eq h⟩
+
 end Blob
 end Silmaril
