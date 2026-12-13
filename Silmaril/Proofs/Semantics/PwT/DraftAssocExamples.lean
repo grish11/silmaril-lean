@@ -1,7 +1,7 @@
 module
 
 import Silmaril.Semantics.PwT.DraftAssoc.Thms
-import Silmaril.Semantics.PwT.DraftFragment.Thms
+import Silmaril.Semantics.PwT.DraftObservation.Thms
 
 /-! Rebracketing at a literal store, and a disjoint counterexample. -/
 
@@ -87,11 +87,14 @@ private theorem noLoad (e : Event) (z : Loc) (d f : Event) : ¬ (load e z).dep d
 private theorem noPair (L R : Model) (d e : Event) : ¬ (pair L R).dep d e :=
   fun ⟨_, _, h⟩ => h
 
-private theorem noStore (d e : Event) : ¬ C.dep d e := by
+private theorem noWrite (M : Model) (k : Event) (hk : M.events = [k]) (d e : Event) : ¬ M.dep d e := by
   intro de
-  obtain ⟨hd, he⟩ := dep_support C de
-  rw [List.mem_singleton.mp hd, List.mem_singleton.mp he] at de
-  exact dep_irrefl C 2 de
+  obtain ⟨hd, he⟩ := dep_support M de
+  simp only [hk, List.mem_singleton] at hd he
+  rw [hd, he] at de
+  exact dep_irrefl M k de
+
+private theorem noStore (d e : Event) : ¬ C.dep d e := noWrite C 2 rfl d e
 
 private theorem ab : a.SeqOn (pair A B) A B :=
   joined (rd 0 x).lawsOn lawB (by change ∀ e ∈ [0], e ∉ [1]; simp) (noLoad 0 x) (noLoad 1 y)
@@ -298,15 +301,18 @@ private def readX := a.Reads initThread r x
 private def readY := a.Reads initThread r y
 private def storeX := a.Stores initThread x 0
 
+private theorem firstOne : readX A := ⟨rule 0 x, fun _ => Iff.rfl, rfl, rfl, rfl, rd 0 x⟩
+private theorem secondOne : readY B := ⟨rule 1 y, fun _ => Iff.rfl, rfl, rfl, rfl, rd 1 y⟩
+private theorem firstTwo : readX X := ⟨opposite 0 x, fun _ => Iff.rfl, rfl, rfl, rfl, twoResult 0 x⟩
+private theorem secondTwo : readY Y := ⟨opposite 3 y, fun _ => Iff.rfl, rfl, rfl, rfl, twoResult 3 y⟩
+
 private theorem store_mem : storeX C := a.initWrite_stores initThread 2 0 a.zero
 
 -- The original singleton example separates the carrier interpretation
 -- even if the alternative bracketing chooses new leaf witnesses.
 example : DraftRead.seqSet a.SeqOn (DraftRead.seqSet a.SeqOn readX readY) storeX left ∧
     ¬ DraftRead.seqSet a.SeqOn readX (DraftRead.seqSet a.SeqOn readY storeX) left := by
-  have first : readX A := ⟨rule 0 x, fun _ => Iff.rfl, rfl, rfl, rfl, rd 0 x⟩
-  have second : readY B := ⟨rule 1 y, fun _ => Iff.rfl, rfl, rfl, rfl, rd 1 y⟩
-  refine ⟨⟨_, C, ⟨A, B, first, second, ab⟩, store_mem, l⟩, ?_⟩
+  refine ⟨⟨_, C, ⟨A, B, firstOne, secondOne, ab⟩, store_mem, l⟩, ?_⟩
   intro rightMem
   have q := DraftRead.read_read_store_pre (x := x) (y := y) (by decide) rightMem
     (e := 0) (v := 0) (by decide) rfl dom singletonPre
@@ -317,11 +323,79 @@ example : DraftRead.seqSet a.SeqOn (DraftRead.seqSet a.SeqOn readX readY) storeX
 example : ∀ seq ∈ [a.SeqOn, a.SeqTotal],
     DraftRead.seqSet seq (DraftRead.seqSet seq readX readY) storeX L ∧
       ¬ DraftRead.seqSet seq readX (DraftRead.seqSet seq readY storeX) L := by
-  have first : readX X := ⟨opposite 0 x, fun _ => Iff.rfl, rfl, rfl, rfl, twoResult 0 x⟩
-  have second : readY Y := ⟨opposite 3 y, fun _ => Iff.rfl, rfl, rfl, rfl, twoResult 3 y⟩
   have leftMem : DraftRead.seqSet a.SeqTotal (DraftRead.seqSet a.SeqTotal readX readY) storeX L :=
-    ⟨_, C, ⟨X, Y, first, second, xy⟩, store_mem, totalLeft⟩
+    ⟨_, C, ⟨X, Y, firstTwo, secondTwo, xy⟩, store_mem, totalLeft⟩
   exact DraftRead.read_read_store_separates (x := x) (y := y) (by decide) leftMem
     (e := 1) (v := 1) (by decide) rfl dom totalPre (by decide)
+
+/-! ## What survives initialization and agreement with the labels? -/
+
+private theorem leftOne : DraftRead.Bracketed a.SeqOn left A B C := .inl ⟨_, ab, l⟩
+private theorem rightOne : DraftRead.Bracketed a.SeqOn right A B C := .inr ⟨_, bc, t⟩
+private theorem leftTwo : DraftRead.Bracketed a.SeqTotal L X Y C := .inl ⟨_, xy, totalLeft⟩
+private theorem rightTwo : DraftRead.Bracketed a.SeqTotal R X Y C := .inr ⟨_, yc, totalRight⟩
+
+example : ¬ a.CompleteOn left ∧ ¬ a.CompleteOn right ∧ ¬ a.CompleteOn L ∧ ¬ a.CompleteOn R :=
+  ⟨leftOne.incomplete firstOne secondOne store_mem, rightOne.incomplete firstOne secondOne store_mem,
+    leftTwo.of_total.incomplete firstTwo secondTwo store_mem, rightTwo.of_total.incomplete firstTwo secondTwo store_mem⟩
+
+example : ∃ u, a.InDomain u ∧ u.q x ∧ u.q y ∧ X.Agrees u ∧ Y.Agrees u :=
+  leftTwo.of_total.agree_exists firstTwo secondTwo
+
+example {u : World} (du : a.InDomain u) (ax : X.Agrees u) (ay : Y.Agrees u) (e : Event) :
+    (L.pre e).Holds u ↔ (R.pre e).Holds u :=
+  DraftRead.Bracketed.pre_agree firstTwo secondTwo leftTwo.of_total rightTwo.of_total du (.inr ax) (.inr ay) e
+
+example {T : Model} {i j : Value} (init : a.Prefix initThread x y i j T L) : ¬ a.CompleteOn T :=
+  leftTwo.total_incomplete firstTwo secondTwo store_mem (by decide) init
+
+private def wx := a.initWrite initThread 3 0
+private def wy := (rule 1 y).initWrite initThread 4 0
+private def before (P : Model) := pair wx (pair wy P)
+
+private theorem prefixed {P : Model} (laws : a.LawsOn P) (es : P.events = [0, 1, 2])
+    (no : ∀ d e, ¬ P.dep d e) : a.Prefix initThread x y 0 0 (before P) P := by
+  have law := ((rule 1 y).initWrite_complete initThread 4 0 a.zero).laws
+  have lawY : a.LawsOn wy := ⟨law.outside, law.conj, law.disj, law.mono, law.index, law.term⟩
+  have sy := joined lawY laws (by change ∀ e ∈ [4], e ∉ P.events; simp [es]) (noWrite wy 4 rfl) no
+  have sx := joined (a.initWrite_complete initThread 3 0 a.zero).laws sy.lawsOn
+    (by change ∀ e ∈ [3], e ∉ 4 :: P.events; simp [es]) (noWrite wx 3 rfl) (noPair wy P)
+  exact ⟨a.zero, a.zero, 3, 4, _, sx, sy⟩
+
+private theorem pair_transform (U V : Model) :
+    (pair U V).transform = seqFamily U.transform V.transform := rfl
+
+private theorem pair_label (U V : Model) (e : Event) :
+    (pair U V).label e = if e ∈ U.events then U.label e else V.label e :=
+  buildSeq_label U V (fun _ _ => False) (fun _ h => h) (fun h _ => h) e
+
+-- Complete named results on both sides, with the same ordinary
+-- observations, transformer and finite-domain logical fields.
+example : a.Prefix initThread x y 0 0 (before left) left ∧
+    a.Prefix initThread x y 0 0 (before right) right ∧
+    a.CompleteOn (before left) ∧ a.CompleteOn (before right) ∧
+    (before left).events = (before right).events ∧ Projects (before left) (before right) ∧
+    (∀ e, a.EquivOn ((before left).pre e) ((before right).pre e)) ∧
+    (before left).transform = (before right).transform ∧
+    a.EquivOn (before left).termination (before right).termination := by
+  have pl := prefixed l.lawsOn rfl (noPair _ _)
+  have pr := prefixed t.lawsOn rfl (noPair _ _)
+  have one : (∃! e, e ∈ A.events) ∧ (∃! e, e ∈ B.events) :=
+    ⟨⟨0, by decide, fun _ h => List.mem_singleton.mp h⟩, ⟨1, by decide, fun _ h => List.mem_singleton.mp h⟩⟩
+  have store := a.initWrite_complete initThread 2 0 a.zero
+  have cl := (leftOne.initialized_iff firstOne secondOne store_mem (by decide) pl store).mpr one
+  have cr := (rightOne.initialized_iff firstOne secondOne store_mem (by decide) pr store).mpr one
+  refine ⟨pl, pr, cl, cr, rfl, ⟨fun _ h => h, ?_, ?_⟩, ?_, ?_, ?_⟩
+  · intro e _
+    simp only [before, left, right, pair_label, ab.union.events]
+    grind
+  · exact fun d _ e _ => iff_of_false (noPair _ _ d e) (noPair _ _ d e)
+  · intro e u du
+    by_cases he : e ∈ (before left).events
+    · exact iff_of_true (cl.pre e he u du) (cr.pre e he u du)
+    · rw [cl.laws.outside e he, cr.laws.outside e he]
+  · simp only [before, left, right, pair_transform]
+    rfl
+  · exact fun u du => iff_of_true (cl.term u du) (cr.term u du)
 
 end Silmaril.Semantics.PwT
