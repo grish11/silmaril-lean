@@ -219,6 +219,28 @@ theorem consistent_iff (P : Model) (p : Formula) :
   · rintro ⟨w, h, hw⟩
     exact ⟨w, by rw [fold_agrees _ _ h]; exact hw⟩
 
+/-- Coq label consistency follows from a tautology, with no WF premise. -/
+theorem tautology_lconsistent (P : Model) {p : Formula} (taut : p.Tautology) : P.Consistent p := by
+  let w : World := ⟨fun _ => 0, fun _ => 0, fun _ => 0, fun _ => false⟩
+  refine ⟨w, ?_⟩
+  rw [Formula.Holds, eval_substERegValList]
+  exact taut _
+
+theorem lconsistent_mori (P : Model) {p q : Formula} (h : p.Entails q) :
+    P.Consistent p → P.Consistent q := by
+  rw [consistent_iff, consistent_iff]
+  exact fun ⟨w, a, hp⟩ => ⟨w, a, h w hp⟩
+
+theorem lconsistent_disj (P : Model) {p q : Formula} (h : P.Consistent p ∨ P.Consistent q) :
+    P.Consistent (p.disj q) :=
+  h.elim (lconsistent_mori P (fun w hw => (holds_disj w p q).mpr (.inl hw)))
+    (lconsistent_mori P (fun w hw => (holds_disj w p q).mpr (.inr hw)))
+
+/-- Label agreement constrains event registers, leaving Q free. -/
+theorem q_lconsistent (P : Model) (x : Loc) : P.Consistent (.q x) := by
+  obtain ⟨w, a, _⟩ := (consistent_iff P .tt).mp (tautology_lconsistent P holds_tt)
+  exact (consistent_iff _ _).mpr ⟨w.setQ x true, a, by simp [Formula.Holds, Formula.eval, World.setQ]⟩
+
 theorem equivalent_theta {P Q : Model} (h : P.Equivalent Q) (e : Event) (v : Value) :
     (e, v) ∈ P.theta ↔ (e, v) ∈ Q.theta := by
   rw [mem_theta, mem_theta, h.events, h.label]

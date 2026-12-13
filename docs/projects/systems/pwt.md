@@ -75,7 +75,7 @@ auxiliary lemmas whose statements may be readily derivable.
 | Language | 20 | 12 | 0 | 7 | All of `Stmt`, and `Prog.t` as `Program`. `Expr.t`, `eval`, `used_regs`, `used_eregs`, `subst_reg`, `subst_ereg`, `eval_subst_reg`. Zero event valuation, empty event-register list and `expr_eval_substEReg` at a literal give `eval_ereg0`, `no_eregs`, `eval_subst_ereg_val`. Binding and support laws below. |
 | Formula | 42 | 20 | 0 | 153 | All definitions through `used_q`, the four `eval_subst_*` laws (reg, loc, ereg_val, q), and `sat_iff`. Support, binding and specializations below. |
 | PredTransformer | 14 | 3 | 0 | 0 | All 17 declarations, detailed below. |
-| Pomset | 21 | 6 | 1 | 8 | Named models, equivalence, label consistency, well-formedness and completeness. Detailed below. |
+| Pomset | 25 | 6 | 1 | 4 | Named models, equivalence, label consistency, well-formedness and completeness. Detailed below. |
 | Semantics | 33 | 0 | 0 | 4 | All definitions and statements through `seq_extend`, plus `semantics_more`, `pomset_union_more`, `label_union_more`, `seq_κ_def_more`, `seq_more`, `read_τ_def_more`, `read_more`, `if_κ_def_more`, `if_more`, `skip_more`, `write_κ_def_more` and `write_more`. Open congruences are `zero_or_one_event_more`, `lett_more`, `fence_more` and `par_more`. |
 | SeqBuilder | 4 | 0 | 0 | 0 | `tlambda` → `seqLabel`. `SeqBuilder.t`, `props` and `partial_wf` for arbitrary proposed relations. |
 | SeqAssoc | 3 | 0 | 0 | 0 | `seq_assoc1`, `seq_assoc2`, `seq_assoc` under their original names. |
@@ -83,7 +83,7 @@ auxiliary lemmas whose statements may be readily derivable.
 | IfClosure | 1 | 0 | 0 | 0 | `if_closure` under its original name. |
 | AuxDef | 2 | 1 | 0 | 25 | `func_list`, `func_list_cons`. `lset` via list membership. |
 | AuxRel | 0 | 0 | 1 | 244 | `prefix` on a singleton is inlined in `seqPre`. |
-| **Total** | **166** | **47** | **2** | **441** | **656 named declarations** |
+| **Total** | **170** | **47** | **2** | **437** | **656 named declarations** |
 
 ### Data and logic
 
@@ -402,6 +402,75 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.StoreSkipExamples
 [write-more]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L859-L904
 [merged-paper]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=22
 
+### Two reads sharing an event name
+
+[§9.1][merged-paper] uses event registers to explain the local part of
+JMM tc2. Import [`MergedReads.Thms`](../../../Silmaril/Semantics/PwT/MergedReads/Thms.lean)
+for the Coq calculation after a relaxed initializer.
+
+```text
+x := i ; (r := x ; s := x) ; if (r = s) { y := k } else { skip }
+```
+
+**With one name per read, distinct registers and distinct locations,
+a present write needs equal read labels.** If the names differ and
+the common label differs from i, **both** reads must strictly precede
+the write. A shared name needs neither edge. With the canonical empty
+WRITE, completeness instead requires unequal label values.
+
+[`TwoReads`](../../../Silmaril/Semantics/PwT/MergedReads/Defs.lean)
+records two relaxed READ operands of the same thread at x and their
+SEQ result L. Each operand has exactly one name, d or f, with value
+u or v. Lists may repeat names. The guards and read preconditions
+can vary. S2 forces u = v if d = f. When d ≠ f the order between
+them is unrestricted subject to the strict order and SEQ projections.
+
+| Lean result | Hypotheses and conclusion |
+|---|---|
+| `read_single`, `TwoReads.transform` | Coq coverage selects the only name. S4 uses the same index D twice. Each implication tests Qx, the recorded value and, outside D, the current location value. Both updates leave the event registers unchanged. |
+| `consistent_iff`, `eq_afterInit_iff` in `TwoReads` | For r ≠ s, consistency of the transformed equality under θ is exactly u = v, for every D. Truth in **all** worlds after Qx is set and x initialized to i is equivalent to u = v and (d = f or i = u or both names belong to D). |
+| `TwoReads.initialized` | A complete literal initializer and weakest R3 on both reads give membership and completeness of the prefix in Coq's statement semantics. |
+| `store_required`, `store_iff` | For a complete initializer, r ≠ s, x ≠ y and a skip else arm, completeness forces the present-write test above for any then arm with a relaxed store at y. With a complete prefix and the optional literal WRITE, the presence and absence criteria are exact. S3 takes predecessors in the final order. S5 uses full prefix support. |
+| `TwoReads.shared_then` | With d = f and a complete initializer, the very same result satisfies SEQ with the then arm directly, including the transformer at every index and termination. The else arm must denote skip. |
+
+**Guard and valuation boundaries.** Coq [expressions](../../../Silmaril/Semantics/PwT/Formula/Defs.lean)
+have no comparison constructor, so the equality uses `Branch`. Both
+arms and the prefix have statement denotations. The [tests](../../../Silmaril/Proofs/Semantics/PwT/MergedReadsExamples.lean)
+construct a complete result with list [0, 1, 1, 2], no edges, i = 0
+and u = v = k = 1. It also denotes the unguarded store after the
+prefix. For names 1 and 3 the edge-free guard is label-consistent,
+but event-register values 0 and 1 falsify it after initialization.
+The tests cover both edges separately, conflicting labels, the empty
+WRITE and the special case r = s.
+
+**Redundant read elimination.** `TwoReads.shared_transform` identifies
+S4 with the transformer of a read followed by a register copy.
+`redundant_read_single` proves the draft's inclusion direction for
+the same Coq result of a singleton relaxed read with weakest R3 and
+the assignment. `redundant_read_obstruction` refutes the unrestricted
+Coq inclusion. Give the read of 1 precondition Qx ∧ r = 0. It is
+label-consistent and survives the assignment. In any two-read
+derivation of this one-name result the reads must share that name.
+When Qx holds, r = 1 and the event register is 0, the first read's
+full-support implication is vacuously true. S3 then makes the shared
+precondition true, a contradiction. This bare counterexample is
+incomplete. Draft Def. 9.1 uses Fig. 1's weakest R3 and a quantified
+empty-read fallback. The obstruction does not refute the draft claim.
+
+These semantic results are Lean additions. Four [label consistency
+laws][consistency-laws] in [`Model.Thms`](../../../Silmaril/Semantics/PwT/Model/Thms.lean)
+are Coq ports, including [entailment transport][consistency-mori]
+without setoid registration. This local tc2 result supplies no second
+thread, [fulfillment](pwt-fulfillment.md), machine run or RC11 execution.
+
+```sh
+lake build --wfail +Silmaril.Semantics.PwT.MergedReads.Thms +Silmaril.Proofs.Semantics.PwT.MergedReadsExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.MergedReadsExamples
+```
+
+[consistency-laws]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Pomset.v#L182-L205
+[consistency-mori]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Pomset.v#L375-L381
+
 ### Transformer statements
 
 Write ≃ for equivalence, ⊨ for entailment. T and U in the closure laws
@@ -480,6 +549,7 @@ additional core operations are required.
 | `events_set`, `pomset_equiv`, `pomset_equiv_{reflexive,symmetric,transitive}` | `Model.support`, `Model.Equivalent`, `equivalent_{refl,symm,trans}` |
 | `θ`, `lconsistent`, `pomset_equiv_lset_θ`, `generalized_lconsistent_more` | `loadValues` (specialized as `Model.theta`), `Model.Consistent`, `equivalent_theta`, `consistent_equiv`. |
 | `theta_func_list`, `theta_app`, `theta_list_minus`, `theta_lbl_eqdom`, `theta_map_fst` | Same names. For arbitrary lists and labels, θ is functional, distributes over append and difference, depends only on labels on the list, and projects to exactly the subsequence of reads. Difference removes every copy of each excluded name. |
+| `tautology_lconsistent`, `lconsistent_mori`, `lconsistent_disj`, `q_lconsistent` | Same names. Tautologies and Q are consistent. Entailment transports consistency, as does either injection into a disjunction. |
 | `wf_pt_se_indep_list` | `external_list` |
 | `wf`, `wf_more`, `complete` | `Model.WF`, `wf_equiv`, `Model.Complete` |
 | `init_pomset`, `wf_init_pomset`, `local_initialized_pomset` | `Model.init`, `init_wf`, `Model.localInit` (false termination) |
@@ -658,15 +728,13 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.CopyExamples
 1. Finish the supporting formula, relation and congruence laws identified
    in the inventory. Distinguish auxiliary Coq registrations from reusable
    interface theorems. Keep malformed raw records outside the model type.
-2. In [§9.1][merged-paper], compose two singleton relaxed reads of x
-   into distinct registers r and s using the same event name and label.
-   Apply `buildSeq_iff` and `read_selected` twice at the same index.
-   Check the transformer on r = s with no read-to-store edge, then
-   build the initialized local part of tc2 with `Branch.skip_right`.
-   Compare with distinct names and a differing initializer. This tests
-   coalescing across two statements. Def. 9.4 in §9.3 instead permits
-   several alternatives within one statement. A full tc2 execution also
-   requires the other thread and fulfillment.
+2. For the next [§9.1][merged-paper] example put the second read
+   inside the then arm of the equality-to-one branch. Reuse
+   `read_single` and `Branch.pre_on` to calculate the shared
+   read and write preconditions. Check S5 separately for a complete
+   initialized result. The two reads no longer form a standalone
+   sequential prefix. Def. 9.4 in §9.3 concerns multiple alternatives
+   in one statement.
    Keep Fig. 1 and refinements distinct. Lemma 4.6d,f,g, reverse inclusions
    and augmentation (4.7) need separate proofs.
 3. RF and fulfillment (5.1–5.3), phantom events and extraction (7.1–7.4),
