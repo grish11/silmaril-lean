@@ -1,7 +1,7 @@
 module
 
 import Silmaril.Semantics.PwT.DraftAssoc.Thms
-import Silmaril.Semantics.PwT.DraftInit.Thms
+import Silmaril.Semantics.PwT.DraftFragment.Thms
 
 /-! Rebracketing at a literal store, and a disjoint counterexample. -/
 
@@ -134,6 +134,12 @@ private theorem obstruction (P : Model) : ¬ a.Absorbs P A B C := by
   · exact (show ¬ (A.pre 0).Holds w by change false ≠ true; decide) pre
   · exact holds_ff _ ((evalA D .ff).mp f)
 
+private theorem singletonPre : (left.pre 0).Holds w := by
+  rw [l.pre 0 (by decide) w dom, DraftRead.seqCondition, holds_disj]
+  right
+  rw [l.right.outside 0 (by decide), ab.transform _ _ w dom, seqFamily, Function.comp_apply, evalA]
+  exact evalB _
+
 -- Three disjoint names and empty order. The two results agree on
 -- S4 and S5 but disagree on the first read's precondition.
 example : (∀ D p, a.EquivOn (left.transform D p) (right.transform D p)) ∧
@@ -141,10 +147,7 @@ example : (∀ D p, a.EquivOn (left.transform D p) (right.transform D p)) ∧
     (left.pre 0).Holds w ∧ ¬ (right.pre 0).Holds w := by
   obtain ⟨tr, term⟩ := ab.rebracket_effects l bc t
   refine ⟨tr, term, dom, ?_, ?_⟩
-  · rw [l.pre 0 (by decide) w dom, DraftRead.seqCondition, holds_disj]
-    right
-    rw [l.right.outside 0 (by decide), ab.transform _ _ w dom, seqFamily, Function.comp_apply, evalA]
-    exact evalB _
+  · exact singletonPre
   · rw [t.pre 0 (by decide) w dom, DraftRead.seqCondition, holds_disj, bc.outside 0 (by decide), evalA]
     simp only [holds_ff, or_false]
     change false ≠ true
@@ -261,6 +264,12 @@ private theorem failsAbsorption (P : Model) (mem : DraftRead.eventIndex P 1 4) :
   · exact (show ¬ (X.pre 1).Holds w by change false ≠ true; decide) pre
   · exact holds_ff _ ((evalX D .ff).mp f)
 
+private theorem totalPre : (L.pre 1).Holds w := by
+  rw [totalLeft.2 1 w dom, DraftRead.seqCondition, holds_disj]
+  right
+  rw [totalLeft.1.right.outside 1 (by decide), xy.1.transform _ _ w dom, seqFamily, Function.comp_apply, evalX]
+  exact evalY _ (by change 4 ∈ [0, 1, 3, 4]; decide)
+
 -- Both bracketings exist with total S3 and agree on S4 and S5.
 -- Their S3 preconditions at the first active read differ.
 example : a.SeqTotal (pair X Y) X Y ∧ a.SeqTotal L (pair X Y) C ∧
@@ -270,10 +279,7 @@ example : a.SeqTotal (pair X Y) X Y ∧ a.SeqTotal L (pair X Y) C ∧
     (L.pre 1).Holds w ∧ ¬ (R.pre 1).Holds w := by
   obtain ⟨tr, term⟩ := xy.1.rebracket_effects totalLeft.1 yc.1 totalRight.1
   refine ⟨xy, totalLeft, yc, totalRight, tr, term, dom, ?_, ?_⟩
-  · rw [totalLeft.2 1 w dom, DraftRead.seqCondition, holds_disj]
-    right
-    rw [totalLeft.1.right.outside 1 (by decide), xy.1.transform _ _ w dom, seqFamily, Function.comp_apply, evalX]
-    exact evalY _ (by change 4 ∈ [0, 1, 3, 4]; decide)
+  · exact totalPre
   · rw [totalRight.2 1 w dom, DraftRead.seqCondition, holds_disj, yc.1.outside 1 (by decide), evalX]
     simp only [holds_ff, or_false]
     change false ≠ true
@@ -285,5 +291,37 @@ example : (¬ ∃ M, a.SeqOn M Y C ∧ a.SeqOn L X M) ∧
     (¬ ∃ M, a.SeqOn M X Y ∧ a.SeqOn R M C) := by
   rw [xy.1.assoc_right_iff totalLeft.1, yc.1.assoc_left_iff totalRight.1]
   constructor <;> apply failsAbsorption <;> change 4 ∈ [0, 1, 3, 4, 2] <;> decide
+
+/-! ## Existential statement sets in the relaxed fragment -/
+
+private def readX := a.Reads initThread r x
+private def readY := a.Reads initThread r y
+private def storeX := a.Stores initThread x 0
+
+private theorem store_mem : storeX C := a.initWrite_stores initThread 2 0 a.zero
+
+-- The original singleton example separates the carrier interpretation
+-- even if the alternative bracketing chooses new leaf witnesses.
+example : DraftRead.seqSet a.SeqOn (DraftRead.seqSet a.SeqOn readX readY) storeX left ∧
+    ¬ DraftRead.seqSet a.SeqOn readX (DraftRead.seqSet a.SeqOn readY storeX) left := by
+  have first : readX A := ⟨rule 0 x, fun _ => Iff.rfl, rfl, rfl, rfl, rd 0 x⟩
+  have second : readY B := ⟨rule 1 y, fun _ => Iff.rfl, rfl, rfl, rfl, rd 1 y⟩
+  refine ⟨⟨_, C, ⟨A, B, first, second, ab⟩, store_mem, l⟩, ?_⟩
+  intro rightMem
+  have q := DraftRead.read_read_store_pre (x := x) (y := y) (by decide) rightMem
+    (e := 0) (v := 0) (by decide) rfl dom singletonPre
+  exact (show ¬ w.q x by decide) q
+
+-- The same named result L separates the statement sets for each
+-- interpretation. All three leaves and the intermediate may vary.
+example : ∀ seq ∈ [a.SeqOn, a.SeqTotal],
+    DraftRead.seqSet seq (DraftRead.seqSet seq readX readY) storeX L ∧
+      ¬ DraftRead.seqSet seq readX (DraftRead.seqSet seq readY storeX) L := by
+  have first : readX X := ⟨opposite 0 x, fun _ => Iff.rfl, rfl, rfl, rfl, twoResult 0 x⟩
+  have second : readY Y := ⟨opposite 3 y, fun _ => Iff.rfl, rfl, rfl, rfl, twoResult 3 y⟩
+  have leftMem : DraftRead.seqSet a.SeqTotal (DraftRead.seqSet a.SeqTotal readX readY) storeX L :=
+    ⟨_, C, ⟨X, Y, first, second, xy⟩, store_mem, totalLeft⟩
+  exact DraftRead.read_read_store_separates (x := x) (y := y) (by decide) leftMem
+    (e := 1) (v := 1) (by decide) rfl dom totalPre (by decide)
 
 end Silmaril.Semantics.PwT
