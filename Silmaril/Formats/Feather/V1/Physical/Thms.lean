@@ -3,6 +3,7 @@ module
 public import Silmaril.Formats.Feather.V1.Physical.Defs
 public import Silmaril.Prelude.Bytes.Equiv.Thms
 import Silmaril.Proofs.Formats.Feather.V1.Physical
+import Silmaril.Proofs.Formats.Feather.V1.PhysicalColumnCongr
 import Silmaril.Formats.Feather.V1.Category.Thms
 
 public section
@@ -52,6 +53,35 @@ theorem of_category {input : KBytes} {framing : LegacyFraming input} {table : Ta
     ∃ cells, cells.map Cells.kind = kinds ∧
       Wire framing table cells (physical table.columns cells) :=
   Proofs.Formats.Feather.V1.Physical.of_category wire
+
+/-- A mixed fixed-width physical-column witness transports across well-formed
+content-equivalent `KBytes`, keeping the same tagged scalar cells exactly.
+This theorem is only for the `fixed` constructor; it does not cover variable
+or CATEGORY columns, and it does not lift to `ColumnsWire` or whole-file
+`Wire`. -/
+theorem ColumnWire.fixed_congr_of_equiv {input input' : KBytes}
+    (inputWf : input.wf = true) (input'Wf : input'.wf = true)
+    (content : input ≈ input') {numRows start : Nat} {column : Column}
+    {cells : List (Option Fixed.Scalar)}
+    (range : start + column.values.totalBytes ≤ input.len)
+    (wire : ColumnWire input numRows start column (.fixed cells)) :
+    ColumnWire input' numRows start column (.fixed cells) :=
+  Proofs.Formats.Feather.V1.PhysicalColumnCongr.columnWire_fixed_congr_of_equiv
+    inputWf input'Wf content range wire
+
+/-- A mixed temporal physical-column witness transports across well-formed
+content-equivalent `KBytes`, keeping the same temporal metadata and raw stored
+scalar cells exactly. This theorem is only for the `temporal` constructor; it
+is not a general `ColumnWire` transport theorem. -/
+theorem ColumnWire.temporal_congr_of_equiv {input input' : KBytes}
+    (inputWf : input.wf = true) (input'Wf : input'.wf = true)
+    (content : input ≈ input') {numRows start : Nat} {column : Column}
+    {metadata : Category.Temporal} {cells : List (Option Fixed.Scalar)}
+    (range : start + Category.extent column (.temporal metadata) ≤ input.len)
+    (wire : ColumnWire input numRows start column (.temporal metadata cells)) :
+    ColumnWire input' numRows start column (.temporal metadata cells) :=
+  Proofs.Formats.Feather.V1.PhysicalColumnCongr.columnWire_temporal_congr_of_equiv
+    inputWf input'Wf content range wire
 
 /-- For a fixed framing, the mixed physical relation is functional: the bytes
 determine the table, the tagged cells and the physical columns. -/
