@@ -102,17 +102,13 @@ private theorem store_label (c : ConditionalCopy α r x y i k g P) {e : Event}
   · exact ⟨_, (c.branch.labels.left e l).trans (c.copy.label e l)⟩
   · exact ⟨_, (c.branch.labels.right e h).trans (c.constant.label e h)⟩
 
-private theorem init_transform (c : ConditionalCopy α r x y i k g P) (init : c.init.Complete)
-    (D : EventSet) (p : Formula) (w : World) :
-    (c.init.transform D p).Holds w ↔ p.Holds (afterInit w x i) := by
-  have enabled := (c.writeInit.termination w).mp (init.term w)
-  rw [c.writeInit.transform D p w]
-  unfold Formula.Holds at enabled ⊢
-  simp [writePT, enabled, afterInit, Expr.eval]
-
-private theorem branch_invariant (c : ConditionalCopy α r x y i k g P) (fresh : g.usedERegs = [])
-    {e : Event} (he : e ∈ c.stores.events) (d : Event) (z : Value) :
-    ((c.stores.pre e).substERegVal d z).Equiv (c.stores.pre e) := by
+/-- W3 in each arm (or true preconditions for skip) and guard freshness
+suffice for invariance of the entire I3 formula. -/
+theorem Branch.pre_invariant {T A B : Model} (br : Branch T A B g) (fresh : g.usedERegs = [])
+    {e : Event} (he : e ∈ T.events) (d : Event) (z : Value)
+    (left : ((A.pre e).substERegVal d z).Equiv (A.pre e))
+    (right : ((B.pre e).substERegVal d z).Equiv (B.pre e)) :
+    ((T.pre e).substERegVal d z).Equiv (T.pre e) := by
   intro w
   have stable (p : Formula) (inv : (p.substERegVal d z).Equiv p) :
       p.Holds (w.setEReg d z) ↔ p.Holds w := by
@@ -120,9 +116,9 @@ private theorem branch_invariant (c : ConditionalCopy α r x y i k g P) (fresh :
   have guard : g.Holds (w.setEReg d z) ↔ g.Holds w := by
     simp [Formula.Holds, eval_noERegs g fresh]
   rw [Formula.Holds, eval_substERegVal]
-  change (c.stores.pre e).Holds (w.setEReg d z) ↔ _
-  rw [Branch.pre_on c.branch he, Branch.pre_on c.branch he, guard,
-    stable _ (c.copy.invariant e d z), stable _ (c.constant.invariant e d z)]
+  change (T.pre e).Holds (w.setEReg d z) ↔ _
+  rw [Branch.pre_on br he, Branch.pre_on br he, guard,
+    stable _ left, stable _ right]
 
 /-- I5 and W5 terminate exactly when some I3 precondition holds.
 This uses two WRITE arms, including possibly empty ones. -/
@@ -143,15 +139,101 @@ theorem ConditionalCopy.termination (c : ConditionalCopy α r x y i k g P) (w : 
     · exact .inl ⟨hg, e, l, p⟩
     · exact .inr ⟨hg, e, l, p⟩
 
-private theorem term_at (c : ConditionalCopy α r x y i k g P) (init : c.init.Complete)
-    (w : World) {d : Event} (hd : d ∈ c.load.events) (active : (c.guard d).Holds (afterInit w x i)) :
-    P.termination.Holds w ↔ (c.loaded d = w.ereg d →
-      ∃ e ∈ c.stores.events, (c.stores.pre e).Holds ((afterInit w x i).setReg r (w.ereg d))) := by
-  rw [c.outer.termination w, seqTerm, holds_conj, init_transform c init, c.inner.termination,
-    seqTerm, holds_conj, read_selected c.read _ _ _ hd active, ConditionalCopy.termination c]
-  have dep : c.load.support d := hd
-  simp only [init.term w, read_terminates c.read _, true_and, dep, not_true_eq_false, false_and, or_false]
-  simp [afterInit, World.setQ, World.setLoc]
+/-- Shared S3/S5 calculation for an initialized relaxed read and a
+suffix labelled entirely by relaxed stores to y. The suffix may be empty.
+S5 uses full support and leaves the read's event register free. -/
+theorem initialized_stores_complete_iff {I R T L : Model} {initial loaded : Event → Value}
+    {guards : Event → Formula} (wi : Write I α x (.val i) .relaxed initial)
+    (rd : Read R α r .relaxed x loaded guards) (inner : Seq L R T) (outer : Seq P I L)
+    (distinct : x ≠ y)
+    (labels : ∀ e ∈ T.events, ∃ v, T.label e = ⟨.store .plain .relaxed y v, α⟩)
+    (inv : ∀ e ∈ T.events, ∀ d ∈ R.events, ∀ z, ((T.pre e).substERegVal d z).Equiv (T.pre e)) :
+    P.Complete ↔ I.Complete ∧
+      (∀ w d, d ∈ R.events → (guards d).Holds (afterInit w x i) → loaded d = w.ereg d →
+        T.termination.Holds ((afterInit w x i).setReg r (w.ereg d))) ∧
+      (∀ d ∈ R.events, ∀ w, (R.pre d).Holds (afterInit w x i)) ∧
+      (∀ e ∈ T.events, ∀ w d, d ∈ R.events → (guards d).Holds (afterInit w x i) →
+        ∀ z, loaded d = z ∨ (¬ P.dep d e ∧ i = z) →
+          (T.pre e).Holds ((afterInit w x i).setReg r z)) := by
+  have init_transform (init : I.Complete)
+      (D : EventSet) (p : Formula) (w : World) :
+      (I.transform D p).Holds w ↔ p.Holds (afterInit w x i) := by
+    have enabled := (wi.termination w).mp (init.term w)
+    rw [wi.transform D p w]
+    unfold Formula.Holds at enabled ⊢
+    simp [writePT, enabled, afterInit, Expr.eval]
+
+  have term_at (init : I.Complete)
+      (w : World) {d : Event} (hd : d ∈ R.events) (active : (guards d).Holds (afterInit w x i)) :
+      P.termination.Holds w ↔ (loaded d = w.ereg d →
+        T.termination.Holds ((afterInit w x i).setReg r (w.ereg d))) := by
+    rw [outer.termination w, seqTerm, holds_conj, init_transform init, inner.termination,
+      seqTerm, holds_conj, read_selected rd _ _ _ hd active]
+    have dep : R.support d := hd
+    simp only [init.term w, read_terminates rd _, true_and, dep, not_true_eq_false, false_and, or_false]
+    simp [afterInit, World.setQ, World.setLoc]
+
+  have pair := projects_right outer.union outer.labels
+  have load := projects_left inner.union inner.labels
+  have stores := projects_right inner.union inner.labels
+  have separate (d : Event) (hd : d ∈ R.events) : d ∉ T.events := by
+    intro hs
+    obtain ⟨v, lab⟩ := labels _ hs
+    have clash := (load.label d hd).symm.trans (stores.label d hs)
+    simp [rd.label d hd, lab] at clash
+  have disj (e : Event) (he : e ∈ L.events) : e ∉ I.events := by
+    intro hi
+    have clash := (outer.labels.left e hi).symm.trans (pair.label e he)
+    rw [wi.label e hi] at clash
+    rcases (inner.union.events e).mp he with hd | hs
+    · simp [load.label e hd, rd.label e hd] at clash
+    · obtain ⟨v, lab⟩ := labels _ hs
+      simp [stores.label e hs, lab, distinct] at clash
+  have initPre (e : Event) (he : e ∈ I.events) : (P.pre e).Equiv (I.pre e) := by
+    have absent : e ∉ L.events := fun h => disj e h he
+    simpa [seqPre, he, absent] using outer.pre e
+  have pairPre (init : I.Complete) (e : Event) (he : e ∈ L.events) (w : World) :
+      (P.pre e).Holds w ↔ (L.pre e).Holds (afterInit w x i) := by
+    rw [outer.pre e w]
+    simp [seqPre, he, disj e he, init_transform init]
+  have loadPre (init : I.Complete) (d : Event) (hd : d ∈ R.events) (w : World) :
+      (P.pre d).Holds w ↔ (R.pre d).Holds (afterInit w x i) := by
+    rw [pairPre init d (load.sub d hd), inner.pre d]
+    simp [seqPre, hd, separate d hd]
+  have storePre (init : I.Complete) (e : Event) (he : e ∈ T.events) :
+      (P.pre e).Tautology ↔ ∀ w d, d ∈ R.events → (guards d).Holds (afterInit w x i) →
+        ∀ z, loaded d = z ∨ (¬ P.dep d e ∧ i = z) →
+          (T.pre e).Holds ((afterInit w x i).setReg r z) := by
+    rw [← read_afterInit_iff rd i (fun d => P.dep d e) _ (inv e he)]
+    apply forall_congr'
+    intro w
+    obtain ⟨v, lab⟩ := labels _ he
+    have nl : e ∉ R.events := fun h => separate e h he
+    rw [pairPre init e (stores.sub e he), inner.pre e]
+    simp [seqPre, nl, he, stores.label e he, lab, Action.isRead]
+    apply family_agree inner.wfLeft.family
+    exact fun d hd => (pair.order d (load.sub d hd) e (stores.sub e he)).symm
+  constructor
+  · intro full
+    have init : I.Complete := by
+      refine ⟨outer.wfLeft, ?_, ?_⟩
+      · exact fun e he w => (initPre e he w).mp (full.pre e ((outer.union.events e).mpr (.inl he)) w)
+      · exact fun w => ((holds_conj w _ _).mp ((outer.termination w).mp (full.term w))).1
+    refine ⟨init, ?_, ?_, ?_⟩
+    · exact fun w _ hd hg => (term_at init w hd hg).mp (full.term w)
+    · exact fun d hd w => (loadPre init d hd w).mp (full.pre d (pair.sub d (load.sub d hd)) w)
+    · exact fun e he => (storePre init e he).mp (full.pre e (pair.sub e (stores.sub e he)))
+  · rintro ⟨init, term, loads, wr⟩
+    refine ⟨outer.wf, ?_, ?_⟩
+    · intro e he w
+      rcases (outer.union.events e).mp he with hi | hp
+      · exact (initPre e hi w).mpr (init.pre e hi w)
+      rcases (inner.union.events e).mp hp with hl | hs
+      · exact (loadPre init e hl w).mpr (loads e hl w)
+      · exact (storePre init e hs).mpr (wr e hs) w
+    · intro w
+      obtain ⟨d, ⟨hd, hg⟩, _⟩ := read_unique rd (afterInit w x i)
+      exact (term_at init w hd hg).mpr (term w d hd hg)
 
 /-- Exact even for stronger R3/W3 preconditions. Use the entire I3
 formula at the loaded value and, for a missing edge, at the initializer.
@@ -163,71 +245,21 @@ theorem ConditionalCopy.complete_iff (c : ConditionalCopy α r x y i k g P)
       (∀ e ∈ c.stores.events, ∀ w d, d ∈ c.load.events → (c.guard d).Holds (afterInit w x i) →
         ∀ z, c.loaded d = z ∨ (¬ P.dep d e ∧ i = z) →
           (c.stores.pre e).Holds ((afterInit w x i).setReg r z)) := by
-  have pair := projects_right c.outer.union c.outer.labels
-  have load := projects_left c.inner.union c.inner.labels
-  have stores := projects_right c.inner.union c.inner.labels
-  have separate (d : Event) (hd : d ∈ c.load.events) : d ∉ c.stores.events := by
-    intro hs
-    obtain ⟨v, lab⟩ := store_label c hs
-    have clash := (load.label d hd).symm.trans (stores.label d hs)
-    simp [c.read.label d hd, lab] at clash
-  have disj (e : Event) (he : e ∈ c.pair.events) : e ∉ c.init.events := by
-    intro hi
-    have clash := (c.outer.labels.left e hi).symm.trans (pair.label e he)
-    rw [c.writeInit.label e hi] at clash
-    rcases (c.inner.union.events e).mp he with hd | hs
-    · simp [load.label e hd, c.read.label e hd] at clash
-    · obtain ⟨v, lab⟩ := store_label c hs
-      simp [stores.label e hs, lab, distinct] at clash
-  have initPre (e : Event) (he : e ∈ c.init.events) : (P.pre e).Equiv (c.init.pre e) := by
-    have absent : e ∉ c.pair.events := fun h => disj e h he
-    simpa [seqPre, he, absent] using c.outer.pre e
-  have pairPre (init : c.init.Complete) (e : Event) (he : e ∈ c.pair.events) (w : World) :
-      (P.pre e).Holds w ↔ (c.pair.pre e).Holds (afterInit w x i) := by
-    rw [c.outer.pre e w]
-    simp [seqPre, he, disj e he, init_transform c init]
-  have loadPre (init : c.init.Complete) (d : Event) (hd : d ∈ c.load.events) (w : World) :
-      (P.pre d).Holds w ↔ (c.load.pre d).Holds (afterInit w x i) := by
-    rw [pairPre init d (load.sub d hd), c.inner.pre d]
-    simp [seqPre, hd, separate d hd]
-  have storePre (init : c.init.Complete) (e : Event) (he : e ∈ c.stores.events) :
-      (P.pre e).Tautology ↔ ∀ w d, d ∈ c.load.events → (c.guard d).Holds (afterInit w x i) →
-        ∀ z, c.loaded d = z ∨ (¬ P.dep d e ∧ i = z) →
-          (c.stores.pre e).Holds ((afterInit w x i).setReg r z) := by
-    rw [← read_afterInit_iff c.read i (fun d => P.dep d e) _ (fun d _ => branch_invariant c fresh he d)]
-    apply forall_congr'
-    intro w
-    obtain ⟨v, lab⟩ := store_label c he
-    have nl : e ∉ c.load.events := fun h => separate e h he
-    rw [pairPre init e (stores.sub e he), c.inner.pre e]
-    simp [seqPre, nl, he, stores.label e he, lab, Action.isRead]
-    apply family_agree c.inner.wfLeft.family
-    exact fun d hd => (pair.order d (load.sub d hd) e (stores.sub e he)).symm
+  rw [initialized_stores_complete_iff c.writeInit c.read c.inner c.outer distinct
+    (fun _ he => store_label c he)
+    (fun e he d _ z => Branch.pre_invariant c.branch fresh he d z
+      (c.copy.invariant e d z) (c.constant.invariant e d z))]
   constructor
-  · intro full
-    have init : c.init.Complete := by
-      refine ⟨c.outer.wfLeft, ?_, ?_⟩
-      · exact fun e he w => (initPre e he w).mp (full.pre e ((c.outer.union.events e).mpr (.inl he)) w)
-      · exact fun w => ((holds_conj w _ _).mp ((c.outer.termination w).mp (full.term w))).1
-    refine ⟨init, ?_, ?_, ?_⟩
-    · let w : World := ⟨fun _ => 0, fun _ => 0, c.loaded, fun _ => false⟩
-      obtain ⟨d, ⟨hd, hg⟩, _⟩ := read_unique c.read (afterInit w x i)
-      obtain ⟨e, he, _⟩ := (term_at c init w hd hg).mp (full.term w) rfl
-      exact List.ne_nil_of_mem he
-    · exact fun d hd w => (loadPre init d hd w).mp (full.pre d (pair.sub d (load.sub d hd)) w)
-    · exact fun e he => (storePre init e he).mp (full.pre e (pair.sub e (stores.sub e he)))
-  · rintro ⟨init, ne, rd, wr⟩
-    refine ⟨c.outer.wf, ?_, ?_⟩
-    · intro e he w
-      rcases (c.outer.union.events e).mp he with hi | hp
-      · exact (initPre e hi w).mpr (init.pre e hi w)
-      rcases (c.inner.union.events e).mp hp with hl | hs
-      · exact (loadPre init e hl w).mpr (rd e hl w)
-      · exact (storePre init e hs).mpr (wr e hs) w
-    · intro w
-      obtain ⟨d, ⟨hd, hg⟩, _⟩ := read_unique c.read (afterInit w x i)
-      obtain ⟨e, he⟩ := List.exists_mem_of_ne_nil _ ne
-      exact (term_at c init w hd hg).mpr (fun hit => ⟨e, he, wr e he w d hd hg _ (.inl hit)⟩)
+  · rintro ⟨init, term, loads, stores⟩
+    let w : World := ⟨fun _ => 0, fun _ => 0, c.loaded, fun _ => false⟩
+    obtain ⟨d, ⟨hd, hg⟩, _⟩ := read_unique c.read (afterInit w x i)
+    obtain ⟨e, he, _⟩ := (ConditionalCopy.termination c _).mp (term w d hd hg rfl)
+    exact ⟨init, List.ne_nil_of_mem he, loads, stores⟩
+  · rintro ⟨init, ne, loads, stores⟩
+    obtain ⟨e, he⟩ := List.exists_mem_of_ne_nil _ ne
+    refine ⟨init, ?_, loads, stores⟩
+    exact fun w d hd hg hit =>
+      (ConditionalCopy.termination c _).mpr ⟨e, he, stores e he w d hd hg _ (.inl hit)⟩
 
 /-- W1 on the selected arm forces a unique destination name in the
 whole union. Repetitions of the name in the lists are allowed. -/
@@ -339,29 +371,15 @@ theorem conditionalCopy_observed (distinct : x ≠ y)
 -- When the literal cannot carry the observed label, use an empty WRITE.
 -- Its transformer still updates the location and Q, and it does not terminate.
 private def literalArm (c : Copy) (k : Value) : Model :=
-  if k = c.stored then literalWrites [2] c.thread c.dst k else
-    { Model.init with transform := fun _ => writePT c.dst (.val k) .ff, termination := .ff }
+  optionalLiteral 2 c.thread c.dst k (decide (k = c.stored))
 
 private theorem arm_write (c : Copy) (k : Value) :
-    Write (literalArm c k) c.thread c.dst (.val k) .relaxed (fun _ => k) := by
-  unfold literalArm
-  split
-  · cases literal_store 2 c.thread c.dst k with
-    | write wr =>
-      refine ⟨wr.exclusive, ?_, ?_, wr.outside, wr.invariant, wr.transform,
-        wr.termination, wr.dep, wr.noERegs, ?_⟩
-      · intro e he
-        change e ∈ [2] at he
-        simp [literalWrites, ofNamed_label, he]
-      · intro e w _; unfold writePre; split <;> simp [Formula.Holds, Formula.eval, Expr.eval, Formula.tt]
-      · exact fun _ _ => ⟨⟨fun _ => 0, fun _ => 0, fun _ => 0, fun _ => false⟩, BEq.rfl⟩
-  · constructor <;> simp [Model.init, Model.ofNamed, Model.enabled, Exclusive, writePre,
-      Formula.Equiv, Formula.Entails, Model.dep, Formula.tt, Formula.substERegVal, Formula.mapExpr,
-      Formula.disjList, Expr.usedERegs]
+    Write (literalArm c k) c.thread c.dst (.val k) .relaxed (fun _ => k) :=
+  optionalLiteral_write _ _ _ _ _
 
 private theorem arm_mem (c : Copy) (k : Value) (e : Event) :
     e ∈ (literalArm c k).events ↔ k = c.stored ∧ e = 2 := by
-  by_cases h : k = c.stored <;> simp [literalArm, h, literalWrites, Model.init, Model.ofNamed]
+  by_cases h : k = c.stored <;> simp [literalArm, optionalLiteral, h, literalWrites, Model.init, Model.ofNamed]
 
 private theorem realize (c : Copy) (i k : Value) (b : Bool) (distinct : c.src ≠ c.dst)
     (g : Formula) (fresh : g.usedERegs = []) (test : Value → Prop) [DecidablePred test]
@@ -422,7 +440,7 @@ private theorem realize (c : Copy) (i k : Value) (b : Bool) (distinct : c.src �
     · intro e he; rw [List.mem_singleton.mp he]; exact fun _ => Iff.rfl
     · intro e he w
       obtain ⟨eq, _⟩ := (arm_mem c k e).mp he
-      simp [h, B, literalArm, eq, literalWrites, Model.ofNamed, Formula.Holds, Formula.eval, Expr.eval, Formula.tt]
+      simp [h, B, literalArm, optionalLiteral, eq, literalWrites, Model.ofNamed, Formula.Holds, Formula.eval, Expr.eval, Formula.tt]
 
 /-- Exact existence for a single observed read name and the Coq register
 conditional. The edge flag refers only to this read and destination write. -/

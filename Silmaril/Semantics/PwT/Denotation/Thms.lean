@@ -167,6 +167,21 @@ theorem read_more {P Q : Model} (eq : P.Equivalent Q) (α : ThreadId) (r : Reg)
     Read P α r μ x v g ↔ Read Q α r μ x v g :=
   Proofs.Semantics.PwT.read_more eq α r μ x v g
 
+/-- Coq's SKIP morphism keeps the empty effect up to model equivalence. -/
+theorem skip_more {P Q : Model} (eq : P.Equivalent Q) : Skip P ↔ Skip Q :=
+  Proofs.Semantics.PwT.skip_more eq
+
+/-- With fixed expression, values and name, membership alone determines W3. -/
+theorem write_κ_def_more {P Q : Model} (eq : P.Equivalent Q) (m : Expr)
+    (v : Event → Value) (e : Event) : (writePre P m v e).Equiv (writePre Q m v e) :=
+  Proofs.Semantics.PwT.write_κ_def_more eq m v e
+
+/-- Transport WRITE with the same label values, including nonminimal preconditions. -/
+theorem write_more {P Q : Model} (eq : P.Equivalent Q) (α : ThreadId) (x : Loc)
+    (m : Expr) (μ : Mode) (v : Event → Value) :
+    Write P α x m μ v ↔ Write Q α x m μ v :=
+  Proofs.Semantics.PwT.write_more eq α x m μ v
+
 theorem denotes_equiv {P Q : Model} (eq : P.Equivalent Q) (α : ThreadId) (s : Stmt) :
     Denotes α s P ↔ Denotes α s Q :=
   Proofs.Semantics.PwT.denotes_equiv eq α s

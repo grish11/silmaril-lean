@@ -36,11 +36,38 @@ theorem conditionalCopy_iff (α : ThreadId) (r : Reg) (x y : Loc) (i k : Value) 
 
 variable {α : ThreadId} {r : Reg} {x y : Loc} {i k : Value} {g : Formula} {P : Model}
 
+/-- W3 in each arm (or true preconditions for skip) and guard freshness
+suffice for invariance of the entire I3 formula. -/
+theorem Branch.pre_invariant {T A B : Model} (br : Branch T A B g) (fresh : g.usedERegs = [])
+    {e : Event} (he : e ∈ T.events) (d : Event) (z : Value)
+    (left : ((A.pre e).substERegVal d z).Equiv (A.pre e))
+    (right : ((B.pre e).substERegVal d z).Equiv (B.pre e)) :
+    ((T.pre e).substERegVal d z).Equiv (T.pre e) :=
+  Proofs.Semantics.PwT.Branch.pre_invariant br fresh he d z left right
+
 /-- I5 and W5 terminate exactly when some I3 precondition holds.
 This uses two WRITE arms, including possibly empty ones. -/
 theorem ConditionalCopy.termination (c : ConditionalCopy α r x y i k g P) (w : World) :
     c.stores.termination.Holds w ↔ ∃ e ∈ c.stores.events, (c.stores.pre e).Holds w :=
   Proofs.Semantics.PwT.ConditionalCopy.termination c w
+
+/-- Shared S3/S5 calculation for an initialized relaxed read and a
+suffix labelled entirely by relaxed stores to y. The suffix may be empty.
+S5 uses full support and leaves the read's event register free. -/
+theorem initialized_stores_complete_iff {I R T L : Model} {initial loaded : Event → Value}
+    {guards : Event → Formula} (wi : Write I α x (.val i) .relaxed initial)
+    (rd : Read R α r .relaxed x loaded guards) (inner : Seq L R T) (outer : Seq P I L)
+    (distinct : x ≠ y)
+    (labels : ∀ e ∈ T.events, ∃ v, T.label e = ⟨.store .plain .relaxed y v, α⟩)
+    (inv : ∀ e ∈ T.events, ∀ d ∈ R.events, ∀ z, ((T.pre e).substERegVal d z).Equiv (T.pre e)) :
+    P.Complete ↔ I.Complete ∧
+      (∀ w d, d ∈ R.events → (guards d).Holds (afterInit w x i) → loaded d = w.ereg d →
+        T.termination.Holds ((afterInit w x i).setReg r (w.ereg d))) ∧
+      (∀ d ∈ R.events, ∀ w, (R.pre d).Holds (afterInit w x i)) ∧
+      (∀ e ∈ T.events, ∀ w d, d ∈ R.events → (guards d).Holds (afterInit w x i) →
+        ∀ z, loaded d = z ∨ (¬ P.dep d e ∧ i = z) →
+          (T.pre e).Holds ((afterInit w x i).setReg r z)) :=
+  Proofs.Semantics.PwT.initialized_stores_complete_iff wi rd inner outer distinct labels inv
 
 /-- Exact even for stronger R3/W3 preconditions. Use the entire I3
 formula at the loaded value and, for a missing edge, at the initializer.
