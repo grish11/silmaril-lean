@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Semantics.PwT.DraftInit.Defs
 public import Silmaril.Semantics.PwT.DraftReadResult.Thms
-public import Silmaril.Semantics.PwT.Sequence.Thms
+public import Silmaril.Semantics.PwT.DraftSequence.Thms
 import Silmaril.Proofs.Semantics.PwT.DraftInit
 
 public section
@@ -51,6 +51,21 @@ theorem DraftRead.InitSeq.holds_pre (s : a.InitSeq α h i B P) (e : Event)
     (P.pre e).Holds w ↔ e = h ∨ (e ∈ B.events ∧ (a.guard e).Holds (afterInit w a.x i)) :=
   Proofs.Semantics.PwT.DraftRead.InitSeq.holds_pre s e dom
 
+/-- The literal left transformer preserves false even at the empty
+index. Consequently S3 on the carrier implies S3 at every name. -/
+theorem DraftRead.initSeq_iff (rd : a.Result α B) (hi : i ∈ a.values) (h : Event) (P : Model) :
+    a.InitSeq α h i B P ↔ a.SeqOn P (a.initWrite α h i) B :=
+  Proofs.Semantics.PwT.DraftRead.initSeq_iff rd hi h P
+
+/-- A literal left operand sets Qx and x before evaluating either
+the continuation transformer or its termination. B may be any lawful
+right operand. -/
+theorem DraftRead.SeqOn.after_literal (s : a.SeqOn P (a.initWrite α h i) B)
+    {w : World} (dom : a.InDomain w) :
+    (∀ D p, (P.transform D p).Holds w ↔ (B.transform D p).Holds (afterInit w a.x i)) ∧
+      (P.termination.Holds w ↔ B.termination.Holds (afterInit w a.x i)) :=
+  Proofs.Semantics.PwT.DraftRead.SeqOn.after_literal s dom
+
 theorem DraftRead.InitSeq.holds_transform (s : a.InitSeq α h i B P)
     (D : EventSet) (p : Formula) {w : World} (dom : a.InDomain w) :
     (P.transform D p).Holds w ↔ (B.transform D p).Holds (afterInit w a.x i) :=
@@ -62,8 +77,7 @@ theorem DraftRead.InitSeq.terminates (s : a.InitSeq α h i B P) {w : World} (dom
     P.termination.Holds w :=
   Proofs.Semantics.PwT.DraftRead.InitSeq.terminates s dom
 
-/-- Transport the finite laws through the domain-preserving literal
-update. X2 comes from the right operand's Result. -/
+/-- The two operands satisfy the finite-domain laws required by S4 and S5. -/
 theorem DraftRead.InitSeq.lawsOn (s : a.InitSeq α h i B P) : a.LawsOn P :=
   Proofs.Semantics.PwT.DraftRead.InitSeq.lawsOn s
 
@@ -72,6 +86,12 @@ counts occurrences, not list entries, and makes no RF assumption. -/
 theorem DraftRead.InitSeq.complete_iff (s : a.InitSeq α h i B P) :
     a.CompleteOn P ↔ ∃! e, e ∈ B.events :=
   Proofs.Semantics.PwT.DraftRead.InitSeq.complete_iff s
+
+/-- Completeness for a result given through the general sequencing API. -/
+theorem DraftRead.SeqOn.init_complete_iff (s : a.SeqOn P (a.initWrite α h i) B)
+    (rd : a.Result α B) (hi : i ∈ a.values) :
+    a.CompleteOn P ↔ ∃! e, e ∈ B.events :=
+  Proofs.Semantics.PwT.DraftRead.SeqOn.init_complete_iff s rd hi
 
 /-! ## Realization by the ordinary builder -/
 

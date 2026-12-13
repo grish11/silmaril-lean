@@ -55,7 +55,8 @@ Coq determines the statement rules here. The separate
 [draft READ calculation](#draft-read-and-the-disjunction-law) compares
 formula and transformer laws. The [named READ judgment](#named-draft-read-results)
 compares result models. [Literal initialization](#literal-initialization-of-a-draft-read)
-characterizes completeness after a store. The draft's Fig. 1 and its later refinements
+characterizes completeness after a store. The [draft sequence judgment](#sequential-composition-on-a-finite-value-domain)
+checks composition of named results. The draft's Fig. 1 and its later refinements
 describe multiple semantics. In particular, the literal-location READ/WRITE
 records cite Def. 9.4. Def. 9.6 adds computed addresses. The README's
 reference to 9.6 does not establish that those addresses were mechanized.
@@ -624,10 +625,8 @@ This adds 13 draft theorems and 4 examples, for **47 theorems and 20
 examples** across the three draft modules. Coq counts are unchanged.
 Completeness imposes no reads-from or value match between the store
 and load here. No general WRITE, sequence, associativity or machine
-correspondence follows. Before using READ as a left operand, check
-S3 at names absent on the right. A vacuous R4 implication can make
-the transformed ff true. The builder agreement above uses the literal
-left operand explicitly.
+correspondence follows from this specialization. The general judgment
+below checks what happens at names absent on the right.
 
 ```sh
 lake build --wfail +Silmaril.Semantics.PwT.DraftInit.Thms +Silmaril.Proofs.Semantics.PwT.DraftInitExamples
@@ -635,6 +634,58 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.DraftInitExamples
 ```
 
 [draft-index]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=14
+
+### Sequential composition on a finite value domain
+
+Import [`DraftSequence.Thms`](../../../Silmaril/Semantics/PwT/DraftSequence/Thms.lean)
+for [`DraftRead.SeqOn`](../../../Silmaril/Semantics/PwT/DraftSequence/Defs.lean).
+In `a.SeqOn P A B`, a supplies only the finite value domain. A and B
+are arbitrary named models satisfying `a.LawsOn`. This is a relation
+on proposed results for fixed operands. It uses [Fig. 1 S1–S6][draft-fig]
+with [§4.7][draft-index]. It checks S3 on the result carrier, where
+the label in §4.7 is defined. Outside that carrier [M3a][draft-model]
+requires literal ff. The stronger interpretation of S3 at every name
+has a separate, exact test.
+
+| Requirement | Theorems in `DraftRead` |
+|---|---|
+| S1, S2, S6 | `shape_iff` needs no logical assumptions. Shared names must have identical labels, including thread, and the supplied strict order must restrict exactly to both operand orders. `buildOn_iff` uses the same `SeqBuilder.Compatible` criterion for lawful operands. `projects_left`, `projects_right` and `projects_induced` recover the induced ordinary pomsets. |
+| Index transport | `LawsOn.transport` compares indices agreeing on the operand and postconditions agreeing on the domain. `project_index` transports the full support for reads and strict predecessors for other retained names. Names and event registers stay fixed. |
+| S3 and M3a | `buildOn` keeps κ₁ ∨ τ₁(κ₂) even at a left-only name, where κ₂ is ff. `SeqOn.all_names_iff` extends S3 to every name iff τ₁ at the empty index preserves ff on the domain. Absent names have no predecessors and the library default label is a non-read. |
+| S4, S5, M4, M5a | `SeqOn.lawsOn` derives all result laws from finite operand laws. S5 is ✓₁ ∧ τ₁ at the full left support applied to ✓₂. Given both bracketings, `SeqOn.rebracket_effects` proves agreement of termination and of the composite transformer at every index, including on Q formulas. It asserts neither existence nor agreement of event preconditions. |
+| Literal specialization | [`initSeq_iff`](../../../Silmaril/Semantics/PwT/DraftInit/Thms.lean) identifies the previous all-name judgment with `SeqOn` for an in-domain literal and a lawful READ. `SeqOn.after_literal` sets x to i and Qx to true before evaluating any right transformer or termination. `SeqOn.init_complete_iff` recovers the one-name criterion. |
+
+**Coverage alone does not justify dropping τ₁(ff).** The
+[regression](../../../Silmaril/Proofs/Semantics/PwT/DraftSequenceExamples.lean)
+uses complementary guards at names 5 and 6, both labelled 0.
+Take Qx true, r = x = 0 and event registers equal to 1. The active
+name's R4 implication is vacuous at every index. S3 at an absent
+name would contradict M3a. On the carrier, sequencing with skip
+has a result, but S3 makes the inactive name's precondition true
+at this world. The fixed left model cannot itself be the result.
+
+The world is in-domain and disagrees with the load labels.
+[Appendix A.3][draft-strict] discusses failure of preservation of
+ff and proposes label consistency. This test uses Defs. 4.2–4.4.
+It does not decide equality of sets of statement results in Lemma 4.5.
+For further rebracketing, check S3 at names missing from intermediate
+carriers or prove a sufficient preservation-of-false hypothesis.
+No global `IsFamily`, Coq WF, general draft associativity or
+equivalence of the profiles is inferred.
+
+This adds **10 theorems and 4 examples**. The four draft modules
+now contain **57 theorems and 24 examples**. `LawsOn`, `CompleteOn`
+and `seqCondition` moved to the reusable header with unchanged names
+and signatures. The existing initializer header re-exports them.
+No Coq coverage changes.
+
+```sh
+lake build --wfail +Silmaril.Semantics.PwT.DraftSequence.Thms +Silmaril.Semantics.PwT.DraftInit.Thms \
+  +Silmaril.Proofs.Semantics.PwT.DraftSequenceExamples +Silmaril.Proofs.Semantics.PwT.DraftInitExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.DraftSequenceExamples
+```
+
+[draft-strict]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=34
 
 ### Transformer statements
 

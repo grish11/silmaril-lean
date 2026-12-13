@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Semantics.PwT.DraftInit.Defs
 public import Silmaril.Semantics.PwT.DraftReadResult.Thms
-public import Silmaril.Semantics.PwT.Sequence.Thms
+public import Silmaril.Semantics.PwT.DraftSequence.Thms
 
 public section
 
@@ -96,42 +96,49 @@ theorem DraftRead.InitSeq.holds_pre (s : a.InitSeq α h i B P) (e : Event)
     simp [he, mem, DraftRead.pre, (s.read.events e).mp mem, q]
   · simp [he, mem, s.read.outside e mem]
 
+/-- The literal left transformer preserves false even at the empty
+index. Consequently S3 on the carrier implies S3 at every name. -/
+theorem DraftRead.initSeq_iff (rd : a.Result α B) (hi : i ∈ a.values) (h : Event) (P : Model) :
+    a.InitSeq α h i B P ↔ a.SeqOn P (a.initWrite α h i) B := by
+  constructor
+  · intro s
+    exact ⟨(DraftRead.initWrite_complete a α h i hi).laws, DraftRead.Result.lawsOn rd,
+      s.union, s.labels, s.outside, fun e _ => s.pre e, s.transform, s.termination⟩
+  · intro s
+    refine ⟨hi, rd, s.union, s.labels, s.outside, s.all_names_iff.mpr ?_, s.transform, s.termination⟩
+    intro w _
+    simp [DraftRead.initWrite_eval]
+
+/-- A literal left operand sets Qx and x before evaluating either
+the continuation transformer or its termination. B may be any lawful
+right operand. -/
+theorem DraftRead.SeqOn.after_literal (s : a.SeqOn P (a.initWrite α h i) B)
+    {w : World} (dom : a.InDomain w) :
+    (∀ D p, (P.transform D p).Holds w ↔ (B.transform D p).Holds (afterInit w a.x i)) ∧
+      (P.termination.Holds w ↔ B.termination.Holds (afterInit w a.x i)) := by
+  constructor
+  · intro D p
+    rw [s.transform D p w dom, seqFamily, Function.comp_apply, DraftRead.initWrite_eval]
+  · rw [s.termination w dom, seqTerm, holds_conj, DraftRead.initWrite_eval]
+    exact and_iff_right (holds_tt w)
+
 theorem DraftRead.InitSeq.holds_transform (s : a.InitSeq α h i B P)
     (D : EventSet) (p : Formula) {w : World} (dom : a.InDomain w) :
-    (P.transform D p).Holds w ↔ (B.transform D p).Holds (afterInit w a.x i) := by
-  rw [s.transform D p w dom, seqFamily, Function.comp_apply, DraftRead.initWrite_eval]
+    (P.transform D p).Holds w ↔ (B.transform D p).Holds (afterInit w a.x i) :=
+  (DraftRead.SeqOn.after_literal ((DraftRead.initSeq_iff s.read s.inRange h P).mp s) dom).1 D p
 
 /-- Even acquire and SC terminate here. Coverage persists after the
 write and Qx is true, so κ(E) holds in the updated world. -/
 theorem DraftRead.InitSeq.terminates (s : a.InitSeq α h i B P) {w : World} (dom : a.InDomain w) :
     P.termination.Holds w := by
   have next := DraftRead.afterInit_inDomain s.inRange dom
-  rw [s.termination w dom, seqTerm, holds_conj, DraftRead.initWrite_eval,
+  rw [(DraftRead.SeqOn.after_literal ((DraftRead.initSeq_iff s.read s.inRange h P).mp s) dom).2,
     s.read.termination _ next, DraftRead.holds_termination]
-  exact ⟨holds_tt w, .inr ⟨s.read.toClauses.result_iff.mp s.read _ next,
-    by simp [afterInit, World.setQ, World.setLoc]⟩⟩
+  exact .inr ⟨s.read.toClauses.result_iff.mp s.read _ next, by simp [afterInit, World.setQ, World.setLoc]⟩
 
-/-- Transport the finite laws through the domain-preserving literal
-update. X2 comes from the right operand's Result. -/
-theorem DraftRead.InitSeq.lawsOn (s : a.InitSeq α h i B P) : a.LawsOn P := by
-  have law := DraftRead.Result.lawsOn s.read
-  refine ⟨s.outside, ?_, ?_, ?_, ?_, ?_⟩
-  · intro D p q w dom
-    simp only [holds_conj, DraftRead.InitSeq.holds_transform s _ _ dom,
-      law.conj D p q _ (DraftRead.afterInit_inDomain s.inRange dom)]
-  · intro D p q w dom
-    simp only [holds_disj, DraftRead.InitSeq.holds_transform s _ _ dom,
-      law.disj D p q _ (DraftRead.afterInit_inDomain s.inRange dom)]
-  · intro D p q ent w dom
-    simp only [DraftRead.InitSeq.holds_transform s _ _ dom]
-    exact law.mono D ent _ (DraftRead.afterInit_inDomain s.inRange dom)
-  · intro C D sub p w dom
-    simp only [DraftRead.InitSeq.holds_transform s _ _ dom]
-    exact law.index C D (fun e hc he => sub e hc ((s.union.events e).mpr (.inr he)))
-      p _ (DraftRead.afterInit_inDomain s.inRange dom)
-  · intro w dom _
-    rw [DraftRead.InitSeq.holds_transform s _ _ dom]
-    exact s.read.toClauses.transform_true _ (DraftRead.afterInit_inDomain s.inRange dom)
+/-- The two operands satisfy the finite-domain laws required by S4 and S5. -/
+theorem DraftRead.InitSeq.lawsOn (s : a.InitSeq α h i B P) : a.LawsOn P :=
+  ((DraftRead.initSeq_iff s.read s.inRange h P).mp s).lawsOn
 
 /-- Exactly one distinct read name is necessary and sufficient. This
 counts occurrences, not list entries, and makes no RF assumption. -/
@@ -160,6 +167,12 @@ theorem DraftRead.InitSeq.complete_iff (s : a.InitSeq α h i B P) :
     have eq := (unique d ((s.read.events d).mpr hd)).trans (unique f mem).symm
     exact .inr ⟨mem, eq ▸ gd⟩
 
+/-- Completeness for a result given through the general sequencing API. -/
+theorem DraftRead.SeqOn.init_complete_iff (s : a.SeqOn P (a.initWrite α h i) B)
+    (rd : a.Result α B) (hi : i ∈ a.values) :
+    a.CompleteOn P ↔ ∃! e, e ∈ B.events :=
+  DraftRead.InitSeq.complete_iff ((DraftRead.initSeq_iff rd hi h P).mpr s)
+
 /-! ## Realization by the ordinary builder -/
 
 /-- Exactly S2 and the restriction of the supplied order to the
@@ -171,34 +184,20 @@ theorem DraftRead.buildInit_iff (rd : a.Result α B) (hi : i ∈ a.values) (h : 
       h ∉ B.events ∧ ∀ d ∈ B.events, ∀ e ∈ B.events, edge d e ↔ B.dep d e := by
   let A := a.initWrite α h i
   let M := buildSeq A B edge irr trans
-  have right (d : Event) (hd : d ∈ B.events) (e : Event) (he : e ∈ B.events) :
-      M.dep d e ↔ edge d e := by
-    simp only [M, buildSeq_dep, List.mem_append, hd, he, or_true, true_and]
+  have shape := DraftRead.shape_iff A B edge irr trans
   constructor
   · intro s
-    exact ⟨DraftRead.InitSeq.fresh s, fun d hd e he =>
-      (right d hd e he).symm.trans ((projects_right s.union s.labels).order d hd e he)⟩
+    have compat := shape.mp ⟨⟨s.union.events, s.union.left, s.union.right⟩,
+      ⟨s.labels.left, s.labels.right⟩⟩
+    exact ⟨DraftRead.InitSeq.fresh s, compat.right⟩
   · rintro ⟨fresh, restrict⟩
-    have u : Union M A B := by
-      refine ⟨fun _ => List.mem_append, ?_, ?_⟩
-      · intro d e
-        have no (dep : A.dep d e) : False := by
-          obtain ⟨hd, he⟩ := dep_support A dep
-          rw [List.mem_singleton.mp hd, List.mem_singleton.mp he] at dep
-          exact dep_irrefl A h dep
-        refine ⟨?_, fun dep => (no dep).elim⟩
-        rintro ⟨hd, he, de⟩
-        rw [List.mem_singleton.mp hd, List.mem_singleton.mp he] at de
-        exact (dep_irrefl M h de).elim
-      · intro d e
-        constructor
-        · rintro ⟨hd, he, de⟩
-          exact (restrict d hd e he).mp ((right d hd e he).mp de)
-        · intro de
-          obtain ⟨hd, he⟩ := dep_support B de
-          exact ⟨hd, he, (right d hd e he).mpr ((restrict d hd e he).mpr de)⟩
-    have labels : LabelUnion M A B := buildSeq_labels edge irr trans
-      (fun e he mem => (fresh (List.mem_singleton.mp he ▸ mem)).elim)
+    have compat : (SeqBuilder.t A B edge).Compatible := by
+      refine ⟨fun e he mem => (fresh (List.mem_singleton.mp he ▸ mem)).elim, ?_, restrict⟩
+      intro d hd e he
+      rw [List.mem_singleton.mp hd, List.mem_singleton.mp he]
+      exact iff_of_false (irr _) (dep_irrefl A _)
+    obtain ⟨u, labels⟩ := shape.mpr compat
+    change Union M A B at u
     refine ⟨hi, rd, ⟨u.events, u.left, u.right⟩, ⟨labels.left, labels.right⟩,
       fun _ he => ite_eq_right he, ?_, fun _ _ _ _ => Iff.rfl, fun _ _ => Iff.rfl⟩
     intro e w _
