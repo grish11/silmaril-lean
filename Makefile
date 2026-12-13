@@ -1040,6 +1040,8 @@ project-tool:
 # local or build-service HEAD may be a commit GitHub does not have, and its links would be broken.
 PAGES_SOURCE_URL ?= https://github.com/hiloopai/silmaril-lean
 PAGES_SOURCE_REV ?=
+# The Hosted CAS job defers the scan until its complete checkout on the runner.
+PAGES_TREE_FLAGS ?=
 # A reused worker can have unmarked Explorer directories and stale sidecars.
 # Keep the checkout and build caches in place, but archive only a fresh _site.
 PAGES_ARCHIVE_ROOT :=
@@ -1055,7 +1057,7 @@ pages-archive:
 pages: project-tool
 	build/bin/silmaril-project dump --lake lake
 	build/bin/silmaril-project check
-	build/bin/silmaril-project sqlite --httpvfs > /dev/null
+	build/bin/silmaril-project sqlite --httpvfs $(PAGES_TREE_FLAGS) > /dev/null
 	mkdir -p "$(PAGES_DIR)"
 	# Add the public corpus to the same DB the published Corpus tab opens.
 	rm -f "$(PAGES_DIR)/project.sqlite"

@@ -209,6 +209,11 @@ fn unavailable_git_or_replaced_parent_never_substitutes_a_root() {
     let dir = tmp.path();
     fs::write(dir.join("input"), DUMP).unwrap();
     assert!(sqlite(dir, false).status.success());
+    assert!(
+        !fs::read_to_string(dir.join("text"))
+            .unwrap()
+            .contains("CREATE TABLE source_tree(")
+    );
     let original = fs::read(dir.join("database")).unwrap();
     assert!(!sqlite(dir, true).status.success());
     git(dir, &["init"]);
@@ -218,9 +223,163 @@ fn unavailable_git_or_replaced_parent_never_substitutes_a_root() {
     git(dir, &["add", "-f", "src"]);
     fs::remove_dir_all(dir.join("src")).unwrap();
     git(dir, &["update-index", "--skip-worktree", "src/input"]);
+    assert!(!sqlite(dir, false).status.success());
     assert!(!sqlite(dir, true).status.success());
     git(dir, &["update-index", "--no-skip-worktree", "src/input"]);
     symlink(".", dir.join("src")).unwrap();
     assert!(!sqlite(dir, true).status.success());
     assert_eq!(original, fs::read(dir.join("database")).unwrap());
+}
+
+fn project(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_silmaril-project"))
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn success(out: Output) -> String {
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+fn indexed_project(dir: &Path) {
+    git(dir, &["init"]);
+    fs::write(
+        dir.join("silmaril.toml"),
+        format!(
+            "schema = 'silmaril.project.v0.1'\nname = 'test'\nsid = '{}'\nmodules = ['X']\n",
+            "1".repeat(64)
+        ),
+    )
+    .unwrap();
+    fs::write(dir.join("X.lean"), "-- body only on disk").unwrap();
+    git(dir, &["add", "-f", "silmaril.toml", "X.lean"]);
+    fs::write(dir.join("private-untracked"), "x").unwrap();
+    let mut dump: serde_json::Value = serde_json::from_slice(DUMP).unwrap();
+    dump["class_index"] = serde_json::json!({
+        "classes": [{"module":"X", "decl":"C"}], "instances":[], "registrations":[]
+    });
+    fs::write(dir.join("dump.json"), dump.to_string()).unwrap();
+}
+
+#[test]
+fn default_cas_projection_round_trips_and_rechecks_supplied_tree() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    indexed_project(dir);
+    let run = |args: &[&str]| project(dir, args);
+    success(run(&["sqlite", "--httpvfs", "--dump", "dump.json"]));
+    let path = ".lake/silmaril/project.sqlite";
+    let expected = fs::read_to_string(dir.join(".lake/silmaril/project.sql")).unwrap();
+    for absent in ["private-untracked", "body only on disk"] {
+        assert!(!expected.contains(absent));
+    }
+    let pack = |extra: &[&str]| {
+        let mut args = vec![
+            "cas",
+            "pack",
+            "--dump",
+            "dump.json",
+            "--store",
+            "dir:blocks",
+        ];
+        args.extend_from_slice(extra);
+        run(&args)
+    };
+    let snapshot = success(pack(&[]));
+    assert_eq!(snapshot, success(pack(&["--sqlite", path])));
+    success(run(&["cas", "verify", &snapshot, "--store", "dir:blocks"]));
+    success(run(&[
+        "cas",
+        "materialize",
+        &snapshot,
+        "--store",
+        "dir:blocks",
+        "--out",
+        "restored",
+    ]));
+    let restored = dir.join("restored");
+    assert_eq!(
+        expected,
+        fs::read_to_string(restored.join(".lake/silmaril/project.sql")).unwrap()
+    );
+    assert_eq!(
+        fs::read(dir.join(path)).unwrap(),
+        fs::read(restored.join(path)).unwrap()
+    );
+    let db = Connection::open(dir.join(path)).unwrap();
+    assert_eq!(query(&db, "SELECT decl FROM lean_classes"), "C");
+    assert_eq!(
+        query(&db, "SELECT selection_policy FROM source_tree"),
+        "tracked-worktree-subset.v1"
+    );
+    assert!(
+        !pack(&["--sqlite", path, "--no-source-tree"])
+            .status
+            .success()
+    );
+    fs::write(dir.join("X.lean"), "changed").unwrap();
+    assert!(!pack(&["--sqlite", path]).status.success());
+    fs::write(dir.join("X.lean"), "-- body only on disk").unwrap();
+    db.execute_batch("UPDATE source_entries SET name='forged' WHERE name='X.lean'")
+        .unwrap();
+    assert!(!pack(&["--sqlite", path]).status.success());
+    db.execute_batch("DROP TABLE source_tree").unwrap();
+    assert!(!pack(&["--sqlite", path]).status.success());
+    drop(db);
+    success(run(&[
+        "sqlite",
+        "--no-source-tree",
+        "--httpvfs",
+        "--dump",
+        "dump.json",
+    ]));
+    assert_eq!(
+        success(pack(&["--sqlite", path])),
+        success(pack(&["--no-source-tree"]))
+    );
+    assert!(!pack(&["--sqlite", path, "--source-tree"]).status.success());
+}
+
+#[test]
+fn release_runner_attaches_the_same_tree_to_a_tree_free_site_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    indexed_project(dir);
+    let run = |args: &[&str]| project(dir, args);
+    success(run(&["sqlite", "--httpvfs", "--dump", "dump.json"]));
+    let direct = Connection::open(dir.join(".lake/silmaril/project.sqlite")).unwrap();
+    let site = "_site/project.sqlite";
+    success(run(&[
+        "sqlite",
+        "--httpvfs",
+        "--no-source-tree",
+        "--db",
+        site,
+        "--dump",
+        "dump.json",
+    ]));
+    let db = Connection::open(dir.join(site)).unwrap();
+    db.execute_batch("CREATE TABLE corpus_test(x TEXT); INSERT INTO corpus_test VALUES('kept')")
+        .unwrap();
+    let attach = || run(&["attach-source-tree", "--db", site]);
+    success(attach());
+    assert!(!attach().status.success());
+    assert_eq!(query(&db, ROOT), query(&direct, ROOT));
+    assert_eq!(query(&db, OID), query(&direct, OID));
+    assert_eq!(query(&db, "SELECT x FROM corpus_test"), "kept");
+    assert_eq!(query(&db, "SELECT decl FROM lean_classes"), "C");
+    assert_eq!(query(&db, "PRAGMA integrity_check"), "ok");
+    drop(db);
+    success(run(&["explore", "--db", site, "--out", "_site/index.html"]));
+    success(run(&[
+        "cas",
+        "pack-site",
+        "--dir",
+        "_site",
+        "--store",
+        "dir:blocks",
+    ]));
 }

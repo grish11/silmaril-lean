@@ -750,7 +750,7 @@ sil project lock      [--dir .]
 sil project lint      [--dir .] [FILE…]
 sil project dump      [--dir .] [--out .lake/silmaril/dump.json] [--lake CMD] [--no-build]
 sil project check     [--dir .] [--dump .lake/silmaril/dump.json]
-sil project sqlite    [--dir .] [--dump …] [--sql .lake/silmaril/project.sql] [--db .lake/silmaril/project.sqlite] [--source-tree] [--httpvfs [--page-size 4096]]
+sil project sqlite    [--dir .] [--dump …] [--sql .lake/silmaril/project.sql] [--db .lake/silmaril/project.sqlite] [--source-tree | --no-source-tree] [--httpvfs [--page-size 4096]]
 sil project explore   [--dir .] [--db .lake/silmaril/project.sqlite] [--out .lake/silmaril/explore.html]
 sil project schema    [--out FILE]
 sil project findings  [--dir .] [--db .lake/silmaril/project.sqlite] [--class C]
@@ -786,8 +786,9 @@ sil project deprecated [--dir .] [--db …] [--problems]
 - **`sqlite`** writes the canonical SQL text (sorted, with no timestamps or host paths, and the
   lookup indexes of `schema::INDEXES`) and builds the database from it. `--httpvfs` tunes it for
   lazy reads over HTTP ([silmaril-projects-explore.md](silmaril-projects-explore.md)).
-  [`--source-tree`](silmaril-projects-source-tree.md) adds Git and Covalence IDs and
-  directory entries for a tracked subset of the working tree.
+  [Source tree tables](silmaril-projects-source-tree.md) include Git and Covalence IDs
+  and tracked directory entries by default where available. Use `--source-tree` to
+  require them or `--no-source-tree` to skip the scan and omit them.
 - **`explore`** writes the static page over the database.
 - **`findings`**, **`errors`**, **`gaps`**, **`deprecated`** query the markings of the database
   (see [Markings](#markings-deprecated-specs-and-classified-refutations)).

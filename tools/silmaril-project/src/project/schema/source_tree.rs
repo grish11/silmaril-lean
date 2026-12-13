@@ -1,4 +1,4 @@
-//! Optional tables for `sil project sqlite --source-tree`.
+//! Tracked worktree metadata for project SQLite and CAS projections.
 
 use super::*;
 

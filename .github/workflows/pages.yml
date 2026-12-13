@@ -90,9 +90,15 @@ jobs:
         run: |
           hiloop-prove run --build Silmaril --build SilmarilLogicGraphData --build ProjectSelfTest --build SysVTvExample \
             --build CompilesToExamples --build wasm-pages --build elf-pages --build sqlelf-pages --out pages-site.tar.gz -- \
-            env -u CARGO_TARGET_DIR make pages-archive PAGES_SOURCE_REV="$GITHUB_SHA"
+            env -u CARGO_TARGET_DIR make pages-archive PAGES_SOURCE_REV="$GITHUB_SHA" PAGES_TREE_FLAGS=--no-source-tree
           tar -xzf pages-site.tar.gz
           chmod +x _site/.silmaril-project-bin
+          # Only this runner has the complete public checkout. Refuse a dirty index
+          # or worktree, then attach the required tables before rebuilding the site.
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --cached --quiet HEAD --
+          git diff --quiet --
+          _site/.silmaril-project-bin attach-source-tree --db _site/project.sqlite
           _site/.silmaril-project-bin explore --db _site/project.sqlite --out _site/index.html --vfs-chunk 65536 \
             --source-url https://github.com/hiloopai/silmaril-lean --source-rev "$GITHUB_SHA"
           cp _site/.silmaril-project-bin "$RUNNER_TEMP/silmaril-project"

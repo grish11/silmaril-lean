@@ -25,6 +25,8 @@ pub enum Command {
         /// Existing standalone SQLite database relative to the project
         #[arg(long, requires = "dump")]
         sqlite: Option<PathBuf>,
+        #[command(flatten)]
+        tree: crate::project::tree_export::Options,
         /// Static Explorer directory relative to the project
         #[arg(long, requires = "dump")]
         explorer_dir: Option<PathBuf>,
@@ -227,6 +229,7 @@ pub fn run(command: Command) -> Result<()> {
             xorb_threshold,
             dump,
             sqlite,
+            tree,
             explorer_dir,
             site_csp,
             parent,
@@ -234,6 +237,9 @@ pub fn run(command: Command) -> Result<()> {
             strict_trust,
             judgments,
         } => {
+            if tree.explicit() && dump.is_none() {
+                miette::bail!("source tree options require --dump");
+            }
             let cas = store::open(&spec, parent.is_some())?;
             let trust = trust
                 .as_deref()
@@ -268,6 +274,7 @@ pub fn run(command: Command) -> Result<()> {
                 pack::ProjectionInputs {
                     dump: dump.as_deref(),
                     sqlite: sqlite.as_deref(),
+                    tree,
                     explorer_dir: explorer_dir.as_deref(),
                     site_csp: site_csp.as_deref(),
                 },

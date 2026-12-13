@@ -61,9 +61,9 @@ fn excluded(path: &str) -> bool {
 }
 
 // Compare existing command inputs/outputs by identity, including absolute paths and hard links.
-fn generated(root: &File, paths: [&Path; 3]) -> Result<Vec<Stat>> {
+fn generated(root: &File, paths: &[&Path]) -> Result<Vec<Stat>> {
     let mut files = Vec::new();
-    for path in paths {
+    for &path in paths {
         match fs::statat(root, path, AtFlags::SYMLINK_NOFOLLOW) {
             Ok(stat) => {
                 if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
@@ -183,7 +183,19 @@ fn split(path: &str) -> (&str, &str) {
     path.rsplit_once('/').unwrap_or(("", path))
 }
 
-pub fn append(db: &mut Database, dir: &Path, dump: &Path, sql: &Path, output: &Path) -> Result<()> {
+/// Return false only for a directory without a worktree or indexed paths.
+pub fn append(db: &mut Database, dir: &Path, outputs: &[&Path]) -> Result<bool> {
+    let root = dir.canonicalize().into_diagnostic()?;
+    let mut in_worktree = false;
+    for ancestor in root.ancestors() {
+        if ancestor.join(".git").try_exists().into_diagnostic()? {
+            in_worktree = true;
+            break;
+        }
+    }
+    if !in_worktree {
+        return Ok(false);
+    }
     let repo = git_output(
         dir,
         &["rev-parse", "--is-inside-work-tree", "--show-object-format"],
@@ -195,10 +207,10 @@ pub fn append(db: &mut Database, dir: &Path, dump: &Path, sql: &Path, output: &P
         .ok_or_else(|| miette!("--source-tree requires a SHA-1 or SHA-256 Git worktree"))?;
     let listing = git_output(dir, &["ls-files", "-t", "--stage", "-z", "--", "."])?;
     if listing.is_empty() {
-        bail!("--source-tree found no indexed paths under --dir");
+        return Ok(false);
     }
     let root = File::open(dir).into_diagnostic()?;
-    let generated = generated(&root, [dump, sql, output])?;
+    let generated = generated(&root, outputs)?;
     let mut blobs = BTreeMap::new();
     let mut pending = BTreeMap::from([("", Vec::new())]);
 
@@ -283,5 +295,5 @@ pub fn append(db: &mut Database, dir: &Path, dump: &Path, sql: &Path, output: &P
     db.push(&directories.into_values().collect::<Vec<_>>());
     db.push(&blobs.into_values().collect::<Vec<_>>());
     db.push(&entries);
-    Ok(())
+    Ok(true)
 }

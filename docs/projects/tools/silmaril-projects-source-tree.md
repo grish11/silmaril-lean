@@ -1,10 +1,18 @@
 # Tracked source files in project SQLite
 
-Run `sil project sqlite --source-tree` after [dumping the project](silmaril-projects.md).
-The flag adds four tables to the canonical SQL and the same SQLite database, including
-with `--httpvfs`. Without it, the schema and SQL digest are unchanged and Git is optional.
-Readers can check `sqlite_schema` for `source_tree`. The CAS projection still expects the
-default SQL and rejects an extended database supplied via `--sqlite`.
+After [dumping the project](silmaril-projects.md), `sil project sqlite` includes four
+source tables in both the canonical SQL and SQLite by default on Unix in a Git checkout.
+They disclose tracked names, modes, sizes and hashes. Review your staged paths before
+sharing an export. `--httpvfs` uses the same selection.
+
+| Option | Behavior |
+| --- | --- |
+| Default | Scan when there are indexed paths under `--dir`. Outside a worktree, with no indexed paths, or on non-Unix systems, report the omission on stderr and write the tree-free layout. |
+| `--source-tree` | Require the scan. Fail if unavailable. |
+| `--no-source-tree` | Skip Git and omit all four tables. This reproduces the SQL digest from `sil project check`, which checks the dump and registry without scanning sources. |
+
+Readers can check `sqlite_schema` for `source_tree`. Absence means no scan. An empty
+directory root means the scan found no surviving files after selection.
 
 ## How to read a root
 
@@ -44,7 +52,7 @@ and index still during the scan. Reads are sequential and do not form an atomic 
   bytes. The scan never follows a symlink below the root. Neither root is read from
   `HEAD` or the index. Even on a clean checkout the Git tree ID can differ from the
   committed subtree.
-- The flag requires Unix, Git and indexed paths. An unavailable index, non-UTF-8 names,
+- In a detected worktree, a Git command failure, non-UTF-8 names,
   unmerged or skip-worktree source entries, unsupported file types or read errors
   abort the scan before either output is replaced. There is no fallback to a disk walk.
 
@@ -70,10 +78,26 @@ Encoding uses temporary memory, with one file body at a time. Only names, modes,
 sizes and identifiers are retained. The extension stores no bodies, link targets,
 timestamps, checkout paths or commits. It neither fetches nor publishes objects.
 
-With the flag off, the builder skips the scan and writes no extra rows or tables.
-With it on, the builder hashes every selected file. The extra SQL and SQLite space
+The builder hashes every selected file. The extra SQL and SQLite space
 depends on the number of distinct directories, entries and blobs, and the lengths
 of their names and identifiers.
+
+## CAS and Explorer builds
+
+[`cas pack --dump`](silmaril-universal-cas.md) uses the same defaults and switches.
+With `--sqlite`, the supplied file determines whether a tree is expected. An explicit
+switch enforces that choice. For an extended file, the packer requires a fresh scan
+and checks the entire canonical projection, including the tree rows. It also accepts
+legacy tree-free databases. Keep custom SQL outputs untracked so both scans agree.
+The tree tables do not add source bodies to the CAS snapshot.
+
+`make pages` uses the default. Use `make pages PAGES_TREE_FLAGS=--no-source-tree`
+to opt out locally. The [Hosted CAS workflow](../../../.github/workflows/pages.yml)
+defers the scan because its Lean worker has a partial checkout. On the runner it
+requires a clean checkout of the requested revision and runs
+`sil project attach-source-tree --db _site/project.sqlite` before rebuilding the
+Explorer and testing the site. That command requires Git and a tree-free standalone
+project database. It adds and checks only the four source tables in one transaction.
 
 ## Queries
 

@@ -51,7 +51,9 @@ fn key_positions(t: &TableInfo) -> Vec<usize> {
         .collect()
 }
 
-fn render(tables: &[(TableInfo, Vec<Vec<Sql>>)]) -> String {
+type Rows = (TableInfo, Vec<Vec<Sql>>);
+
+fn render(tables: &[Rows]) -> String {
     let mut out = format!("-- {DB_SCHEMA}\n");
     for (t, _) in tables {
         out += &ddl(t);
@@ -64,11 +66,16 @@ fn render(tables: &[(TableInfo, Vec<Vec<Sql>>)]) -> String {
     for (name, table, cols) in schema::INDEXES {
         out += &format!("CREATE INDEX {name} ON {table}({});\n", cols.join(", "));
     }
+    inserts(&mut out, tables);
+    out
+}
+
+fn inserts(out: &mut String, tables: &[Rows]) {
     for (t, rows) in tables {
         let cols: Vec<&str> = t.columns.iter().map(|(c, _)| column(c)).collect();
         for row in rows {
             let vals: Vec<String> = row.iter().map(literal).collect();
-            out += &format!(
+            *out += &format!(
                 "INSERT INTO {}({}) VALUES({});\n",
                 t.name,
                 cols.join(", "),
@@ -76,7 +83,6 @@ fn render(tables: &[(TableInfo, Vec<Vec<Sql>>)]) -> String {
             );
         }
     }
-    out
 }
 
 /// The canonical SQL text: rows sorted by primary key. Duplicate keys are a bug in `check`.
@@ -92,7 +98,12 @@ pub fn text(db: &Database) -> Result<String> {
         bail!("internal: table order {got:?} is not {expected:?}");
     }
     let mut tables = db.tables.clone();
-    for (t, rows) in &mut tables {
+    sort(&mut tables)?;
+    Ok(render(&tables))
+}
+
+fn sort(tables: &mut [Rows]) -> Result<()> {
+    for (t, rows) in tables {
         let key = key_positions(t);
         let k = |r: &Vec<Sql>| key.iter().map(|&i| r[i].clone()).collect::<Vec<_>>();
         rows.sort_by_key(&k);
@@ -100,12 +111,11 @@ pub fn text(db: &Database) -> Result<String> {
             bail!("internal: duplicate key {:?} in table {}", k(&w[0]), t.name);
         }
     }
-    Ok(render(&tables))
+    Ok(())
 }
 
 /// Read every table back in primary-key order and render it as [`text`] would.
 pub fn logical_dump(conn: &rusqlite::Connection) -> Result<String> {
-    let mut tables = Vec::new();
     let mut layout = schema::tables();
     let classes = schema::class_index::tables();
     for t in &classes {
@@ -114,23 +124,16 @@ pub fn logical_dump(conn: &rusqlite::Connection) -> Result<String> {
             break;
         }
     }
-    for t in layout {
+    if super::tree_export::present(conn)? {
+        layout.extend(schema::source_tree::tables());
+    }
+    Ok(render(&read_tables(conn, &layout)?))
+}
+
+fn read_tables(conn: &rusqlite::Connection, layout: &[TableInfo]) -> Result<Vec<Rows>> {
+    let mut data = Vec::with_capacity(layout.len());
+    for &t in layout {
         let cols: Vec<&str> = t.columns.iter().map(|(c, _)| column(c)).collect();
-        tables.push((t, cols));
-    }
-    // Include the entire suffix if any table is present, so a partial layout fails.
-    let suffix = schema::source_tree::tables();
-    for table in &suffix {
-        if conn.table_exists(None, table.name).into_diagnostic()? {
-            for t in suffix {
-                let cols = t.columns.iter().map(|(c, _)| column(c)).collect();
-                tables.push((t, cols));
-            }
-            break;
-        }
-    }
-    let mut data = Vec::with_capacity(tables.len());
-    for (t, cols) in tables {
         let q = format!(
             "SELECT {} FROM {} ORDER BY {}",
             cols.join(", "),
@@ -155,7 +158,28 @@ pub fn logical_dump(conn: &rusqlite::Connection) -> Result<String> {
             .into_diagnostic()?;
         data.push((t, rows));
     }
-    Ok(render(&data))
+    Ok(data)
+}
+
+/// Add and verify only the source tables inside the caller's transaction.
+pub fn write_tree(tx: &rusqlite::Transaction, mut tree: Database) -> Result<()> {
+    sort(&mut tree.tables)?;
+    let mut sql = String::new();
+    for (t, _) in &tree.tables {
+        sql += &ddl(t);
+    }
+    inserts(&mut sql, &tree.tables);
+    sql.push('\0');
+    tx.execute_batch(&sql).into_diagnostic()?;
+    let back = read_tables(tx, &schema::source_tree::tables())?;
+    if !back
+        .iter()
+        .map(|(t, r)| (t.name, r))
+        .eq(tree.tables.iter().map(|(t, r)| (t.name, r)))
+    {
+        bail!("source tree readback differs from the checkout");
+    }
+    Ok(())
 }
 
 /// Build `db` from the SQL text (replacing any old file), `VACUUM` it, and check that its
