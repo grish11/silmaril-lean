@@ -37,14 +37,17 @@ theorem sem_eq (i : Fin 8) (s : State) :
 
 private theorem pure_sum (i : Fin 8) (x : X87) (h : Domain i x) :
     (X87State.PureOp.arithSt0 .add i).eval (X87State.project x) =
-      .ok (X87State.project (deliver x (sum (.ofBits (x.st 0)) (.ofBits (x.st i))))) := by
-  obtain ⟨hp, h0, hi, hc, hr, hab⟩ := h
-  have hv := addVals_eq hab
+      .ok (X87State.project (deliver x (sum (.ofBits (x.st 0)) (.ofBits (x.st i)) (rc x)))) := by
+  obtain ⟨hp, h0, hi, hc, hab⟩ := h
+  have hv := addVals_eq hab (rc x)
   simp only [X87Extended80.toBits_ofBits] at hv
   simp only [X87State.PureOp.eval, X87State.rebuild_project, hp, Bool.and_false, Bool.false_eq_true,
-    ↓reduceIte, X87State.arithLocal, hc, hr, h0, hi, Bool.false_or, Fpu.Arith.eval, hv,
+    ↓reduceIte, X87State.arithLocal, hc, h0, hi, Bool.false_or, Fpu.Arith.eval, hv,
     X87State.finishLocal]
   simp [sum, Fpu.Extended80.Result.toPacked, Fpu.effective, Fpu.dispose, deliver]
+
+theorem stdMode_ofBits : ∀ b : BitVec 2,
+    stdMode (Fpu.RC.ofBits b) = Numeric.Float.x86RoundingControl b := by decide +kernel
 
 private theorem encode_fadd :
     ∀ i : Fin 8, Fpu.encode (.arithSt0 .add i) = [0xD8, 0xC0 + BitVec.ofNat 8 i.val] := by
@@ -55,13 +58,14 @@ theorem step_sum (i : Fin 8) {F : FeatureSet} {exts : List Extension} {exit : Wo
     (hf : m.memory.fetchBytes m.state.core.rip.toNat 2 = some [0xD8, 0xC0 + BitVec.ofNat 8 i.val])
     (hx : F.has .x87 = true) (h : Domain i m.state.x87) :
     let x := m.state.x87
-    let r := sum (.ofBits (x.st 0)) (.ofBits (x.st i))
+    let r := sum (.ofBits (x.st 0)) (.ofBits (x.st i)) (rc x)
     let y := deliver x r
     let sw := x.status ||| (if r.exc.pe then 0x20 else 0)
     Silmaril.X86.Features.step F exts exit m = .retired ⟨(m.state.setX87 y).advance 2, m.memory⟩ ∧
       fragment.sem i m.state = .ok (m.state.setX87 y) ∧
       (X87State.PureOp.arithSt0 .add i).eval (X87State.project x) = .ok (X87State.project y) ∧
-      Isa.x87.add (Numeric.Ieee754.Std.X87.encoding .hardware) .nearestTiesToEven
+      Isa.x87.add (Numeric.Ieee754.Std.X87.encoding .hardware)
+        (Numeric.Float.x86RoundingControl x.roundingControl)
         (X87Extended80.ofBits (x.st 0)).fields (X87Extended80.ofBits (x.st i)).fields =
         ((X87Extended80.ofBits (y.st 0)).fields, { inexact := r.exc.pe }) ∧
       y.st 0 = r.value.toBits ∧ physTag y (y.phys 0) = 0 ∧
@@ -84,7 +88,7 @@ theorem step_sum (i : Fin 8) {F : FeatureSet} {exts : List Extension} {exit : Wo
   have hphys : y.phys 0 = x.phys 0 := by simp only [X87.phys, ht]
   have hregs (p : Fin 8) : y.regs p = if p = x.phys 0 then r.value.toBits else x.regs p := rfl
   have htag (p : Fin 8) : physTag y p = if p = x.phys 0 then 0 else physTag x p := by
-    have hv : Fpu.tagOf r.value.toBits = 0 := sum_tag h.2.2.2.2.2
+    have hv : Fpu.tagOf r.value.toBits = 0 := sum_tag h.2.2.2.2 (rc x)
     change physTag (writeSt x 0 r.value.toBits) p = _
     simpa only [X87State.rebuild_writeSt, X87State.State.phys, X87State.rebuild_project, hv] using
       X87State.write_tag (X87State.project x) 0 p r.value
@@ -108,8 +112,8 @@ theorem step_sum (i : Fin 8) {F : FeatureSet} {exts : List Extension} {exit : Wo
   · rw [sem_eq, ho]
     change Except.ok (X87State.install m.state (X87State.project y)) = _
     rw [X87State.install, X87State.rebuild_project]
-  · rw [hv, X87Extended80.ofBits_toBits]
-    exact sum_std h.2.2.2.2.2
+  · rw [hv, X87Extended80.ofBits_toBits, ← stdMode_ofBits]
+    exact sum_std h.2.2.2.2 (rc x)
   · intro p hp
     simp [hregs, htag, hp]
 

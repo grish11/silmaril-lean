@@ -254,7 +254,7 @@ unmodeled cases remain distinct. `sem_eq` relates the framed step to
 including `Fpu.ext`, and x87 enabled. The incoming state must satisfy `Domain`.
 
 * ES is clear and both tags are nonempty. The tags need not match the images.
-* Precision control selects 64 significant bits and rounding is nearest, ties to even.
+* Precision control selects 64 significant bits. All four rounding controls are allowed.
 * The operands have the same sign, the same biased exponent E in 1–32765,
   and both explicit integer bits set.
 
@@ -266,19 +266,31 @@ The [root words](x87-extended80.md) have no addition instance.
 
 Let N be the natural-number sum of the two unsigned significands, so
 2⁶⁴ ≤ N ≤ 2⁶⁵ − 2. The result keeps the sign and has biased exponent E + 1.
-Its significand is ⌊N/2⌋ plus one exactly when N mod 4 = 3.
+Write D = ⌊N/2⌋. When N is even the significand is D in every mode,
+new PE is zero and C1 clears. When N is odd the exact magnitude is halfway
+between D and D + 1 in the new binade. New PE is one. The table gives
+the delivered significand for each sign.
 
-| N mod 4 | Choice | New PE | C1 |
+| RC bits 11–10 | Rounding direction | Positive, N odd | Negative, N odd |
 | --- | --- | --- | --- |
-| 0 or 2 | Exact | 0 | 0 |
-| 1 | Tie, smaller magnitude | 1 | 0 |
-| 3 | Tie, larger magnitude | 1 | 1 |
+| 00 | Nearest, ties to even | Even neighbor | Even neighbor |
+| 01 | Toward −∞ | D | D + 1 |
+| 10 | Toward +∞ | D + 1 | D |
+| 11 | Toward zero | D | D |
+
+The even neighbor is D + 1 exactly when N mod 4 = 3. In every row C1
+is one exactly for D + 1. [`sum_flags`][fadd] compares twice the delivered
+significand to N. A difference sets new PE and a strict increase sets C1.
+Even the largest odd N, 2⁶⁵ − 3, rounds to at most 2⁶⁴ − 1.
 
 [`addVals_eq`][fadd-arith] derives this formula from the ISA's one-bit shift.
 [`sum_std`][fadd-std] derives it independently from [`Std.Isa.x87.add`][isa]
 on the hardware reading of the root fields. It uses rational addition, the
-bounded and unbounded rounding grids, and standard encoding. The fetched
-theorem identifies all fields of the retired image and all IEEE flags.
+bounded and unbounded rounding grids, and standard encoding. Both lemmas
+and `sum` take a final mode argument that defaults to nearest-even.
+[`stdMode_ofBits`][fadd] proves that mapping the local RC to a standard
+direction agrees with `Numeric.Float.x86RoundingControl` on the same bits.
+The fetched theorem identifies all fields of the retired image and all IEEE flags.
 Only inexact can be raised, equal to **new** PE. C1 comes from the ISA.
 
 The machine retires once with RIP advanced by two modulo 2⁶⁴. Memory and
@@ -287,16 +299,18 @@ the 80-bit result and tag 0. Every other physical image and tag, TOP and
 control survive. This covers i = 0. The status update ORs in PE and sets ES
 and B if any sticky exception in bits 0–5 is unmasked. Otherwise ES and B
 retain their incoming values. C1 is overwritten. All remaining bits survive.
-Unmasked precision still delivers in this model.
+Unmasked precision still delivers in this model. Even an exact addition
+can set ES and B if an old sticky flag is unmasked.
 
-The agreement excludes other precision or rounding settings, opposite signs,
+The agreement excludes other precision settings, opposite signs,
 unequal exponents, E = 32766, zeros, denormals, pseudo-denormals, infinities,
 NaNs and unsupported encodings. It excludes empty stacks, pending faults,
 overflow, underflow, other new exceptions, subsequent traps and other
 instruction forms. It makes no hardware conformance claim.
 
 The [kernel checks][fadd-checks] exercise literal `D8 C7` and `D8 C0`,
-both ties, sticky and unmasked flags, retagging, exponent bounds and axiom guards.
+both tie parities, all directed modes with both signs, sticky and unmasked
+flags, retagging, exponent bounds and axiom guards.
 
 ```sh
 lake build --wfail +Silmaril.Machine.ArchFragment.X86.Fadd.Checks
