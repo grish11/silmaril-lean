@@ -2,10 +2,12 @@ module
 
 public import Silmaril.Semantics.Pomset.Core.Defs
 public import Silmaril.Semantics.Pomset.Thms
+public import Silmaril.Semantics.Pomset.Split.Defs
 public import Mathlib.Basic.Countable.Defs
 public import Mathlib.Logic.Equiv.Sum
 import Mathlib.Data.Set.Finite.Basic
 import Silmaril.Proofs.Semantics.Pomset.Core.Basic
+import Silmaril.Proofs.Semantics.Pomset.Core.Prefix
 
 /-! # Cardinality, labelled maps, composition and recovery by finite prefixes -/
 
@@ -133,5 +135,117 @@ theorem pastFinite_seq_iff :
   Proofs.Semantics.Pomset.Core.pastFinite_seq_iff P Q
 
 end
+
+/-! ## Finite down-closed prefixes -/
+
+theorem pastFinite_of_finite (h : Finite P.E) : P.PastFinite :=
+  fun _ => inferInstance
+
+theorem PastFinite.locallyFinite (h : P.PastFinite) : P.LocallyFinite :=
+  fun _ b => (FinitePrefix.principal P b (h b)).finite.subset (fun _ hc => hc.2)
+
+def Embedding.preimage (e : Embedding P Q) (D : FinitePrefix Q) : FinitePrefix P where
+  events := {a | e.toEmbedding a ∈ D.events}
+  finite := by exact D.finite.preimage_embedding e.toEmbedding
+  down hab hb := D.down ((e.lt_iff _ _).2 hab) hb
+
+/-- An isomorphism restricts to an isomorphism on corresponding prefixes. -/
+def Iso.onPrefix (e : Iso P Q) (D : FinitePrefix Q) :
+    Iso (e.toEmbedding.preimage D).toPomset D.toPomset :=
+  e.induced (fun _ => Iff.rfl)
+
+theorem FinitePrefix.directed (D F : FinitePrefix P) :
+    ∃ G : FinitePrefix P, D.events ⊆ G.events ∧ F.events ⊆ G.events :=
+  ⟨D.union F, fun _ => Or.inl, fun _ => Or.inr⟩
+
+theorem FinitePrefix.inclusion_trans {D F : FinitePrefix P} (h : D.events ⊆ F.events) :
+    (embeddingOfSubset h).trans F.inclusion = D.inclusion := rfl
+
+theorem FinitePrefix.finite_below (D : FinitePrefix P) {b : P.E} (hb : b ∈ D.events) :
+    (P.below b).Finite :=
+  D.finite.subset (fun _ ha => D.down ha hb)
+
+/-- The precise obstruction to seeing a given occurrence in any finite prefix. -/
+theorem mem_finitePrefix_iff (P : Pomset.{u} L) (b : P.E) :
+    (∃ D : FinitePrefix P, b ∈ D.events) ↔ (P.below b).Finite :=
+  ⟨fun ⟨D, hb⟩ => D.finite_below hb, fun h => ⟨.principal P b h, Or.inl rfl⟩⟩
+
+theorem pastFinite_iff_cover (P : Pomset.{u} L) :
+    P.PastFinite ↔ ∀ b, ∃ D : FinitePrefix P, b ∈ D.events :=
+  forall_congr' (fun b => (mem_finitePrefix_iff P b).symm)
+
+/-- Generate a prefix using only the pasts of the specified events. -/
+def FinitePrefix.generated (P : Pomset.{u} L) (s : Set P.E) (hs : s.Finite)
+    (h : ∀ a ∈ s, (P.below a).Finite) : FinitePrefix P where
+  events := P.downClosure s
+  finite := by exact Proofs.Semantics.Pomset.Core.finite_downClosure hs h
+  down := by exact Proofs.Semantics.Pomset.Core.downClosure_down
+
+theorem subset_downClosure (P : Pomset.{u} L) (s : Set P.E) : s ⊆ P.downClosure s :=
+  fun a ha => ⟨a, ha, Or.inl rfl⟩
+
+theorem FinitePrefix.downClosure_subset (D : FinitePrefix P) {s : Set P.E}
+    (hs : s ⊆ D.events) : P.downClosure s ⊆ D.events :=
+  fun _ ⟨_, hb, hab⟩ => hab.elim (fun e => e.symm ▸ hs hb) (fun h => D.down h (hs hb))
+
+theorem subset_finitePrefix_iff (P : Pomset.{u} L) (s : Set P.E) :
+    (∃ D : FinitePrefix P, s ⊆ D.events) ↔ s.Finite ∧ ∀ a ∈ s, (P.below a).Finite :=
+  ⟨fun ⟨D, hd⟩ => ⟨D.finite.subset hd, fun _ ha => D.finite_below (hd ha)⟩,
+    fun ⟨hs, h⟩ => ⟨.generated P s hs h, P.subset_downClosure s⟩⟩
+
+/-- Labels and comparisons can be read in the induced prefixes. -/
+theorem label_eq_iff_prefix (h : P.PastFinite) (a : P.E) (l : L) :
+    P.label a = l ↔ ∃ (D : FinitePrefix P) (ha : a ∈ D.events), D.toPomset.label ⟨a, ha⟩ = l :=
+  ⟨fun hl => ⟨.principal P a (h a), Or.inl rfl, hl⟩, fun ⟨_, _, hl⟩ => hl⟩
+
+theorem lt_iff_prefix (h : P.PastFinite) (a b : P.E) :
+    P.lt a b ↔ ∃ (D : FinitePrefix P) (ha : a ∈ D.events) (hb : b ∈ D.events),
+      D.toPomset.lt ⟨a, ha⟩ ⟨b, hb⟩ :=
+  Proofs.Semantics.Pomset.Core.lt_iff_prefix h a b
+
+theorem exhaustion_iff (P : Pomset.{u} L) :
+    Nonempty (Exhaustion P) ↔ Countable P.E ∧ P.PastFinite :=
+  Proofs.Semantics.Pomset.Core.exhaustion_iff P
+
+/-- Every finite set, including every finite prefix, occurs inside a single stage. -/
+theorem Exhaustion.cofinal (K : Exhaustion P) {s : Set P.E} (hs : s.Finite) :
+    ∃ n, s ⊆ (K.stage n).events :=
+  Proofs.Semantics.Pomset.Core.exhaustion_cofinal K hs
+
+/-! ## Gluing compatible local maps -/
+
+def Embedding.prefixFamily (e : Embedding P Q) : PrefixFamily P Q where
+  map D := D.inclusion.trans e
+  agree _ _ _ _ _ := rfl
+
+namespace PrefixFamily
+
+variable (f : PrefixFamily P Q) (h : P.PastFinite)
+
+/-- The unique global embedding extending this family. No hypothesis on the target is needed. -/
+def glue : Embedding P Q where
+  toEmbedding := ⟨f.value h, by exact Proofs.Semantics.Pomset.Core.value_injective f h⟩
+  lt_iff := by exact Proofs.Semantics.Pomset.Core.value_lt_iff f h
+  label_eq a := (f.map (.principal P a (h a))).label_eq ⟨a, Or.inl rfl⟩
+
+theorem glue_apply (D : FinitePrefix P) (a : D.toPomset.E) :
+    (f.glue h).toEmbedding a.val = (f.map D).toEmbedding a :=
+  Proofs.Semantics.Pomset.Core.value_eq f h D a.val a.property
+
+theorem glue_unique (e : Embedding P Q)
+    (he : ∀ (D : FinitePrefix P) (a : D.toPomset.E), e.toEmbedding a.val = (f.map D).toEmbedding a) :
+    e = f.glue h :=
+  Embedding.ext (Function.Embedding.ext (fun a => he (.principal P a (h a)) ⟨a, Or.inl rfl⟩))
+
+/-- Joint surjectivity promotes the glued embedding to an isomorphism. -/
+noncomputable def glueIso (onto : ∀ b, ∃ D a, (f.map D).toEmbedding a = b) : Iso P Q :=
+  (f.glue h).toIso (by exact Proofs.Semantics.Pomset.Core.value_surjective f h onto)
+
+theorem glueIso_apply (onto : ∀ b, ∃ D a, (f.map D).toEmbedding a = b)
+    (D : FinitePrefix P) (a : D.toPomset.E) :
+    (f.glueIso h onto).toEquiv a.val = (f.map D).toEmbedding a :=
+  f.glue_apply h D a
+
+end PrefixFamily
 
 end Silmaril.Semantics.Pomset

@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.Pomset.Defs
 public import Mathlib.Logic.Embedding.Basic
+import Mathlib.Data.Set.Finite.Basic
 
 /-!
 # Labelled pomsets, maps and finite prefixes
@@ -39,7 +40,7 @@ def LocallyFinite (P : Pomset.{u} L) : Prop :=
   ∀ a b, Set.Finite {c | P.le a c ∧ P.le c b}
 
 /-- An occurrence injection exhibiting an induced labelled suborder. -/
-structure Embedding (P : Pomset.{u} L) (Q : Pomset.{w} L) where
+@[ext] structure Embedding (P : Pomset.{u} L) (Q : Pomset.{w} L) where
   toEmbedding : P.E ↪ Q.E
   lt_iff : ∀ a b, Q.lt (toEmbedding a) (toEmbedding b) ↔ P.lt a b
   label_eq : ∀ a, Q.label (toEmbedding a) = P.label a
@@ -97,6 +98,10 @@ def Refinement.relabel (e : Refinement P Q) (f : L → M) :
 def inducedEmbedding (P : Pomset.{u} L) (S : P.E → Prop) : Embedding (P.induced S) P :=
   ⟨⟨Subtype.val, Subtype.val_injective⟩, fun _ _ => Iff.rfl, fun _ => rfl⟩
 
+/-- The least down-set containing the specified occurrences. -/
+def downClosure (P : Pomset.{u} L) (s : Set P.E) : Set P.E :=
+  {a | ∃ b ∈ s, P.le a b}
+
 /-- A finite down-set in a fixed ambient carrier. -/
 structure FinitePrefix (P : Pomset.{u} L) where
   events : Set P.E
@@ -104,6 +109,19 @@ structure FinitePrefix (P : Pomset.{u} L) where
   down : ∀ {a b}, P.lt a b → b ∈ events → a ∈ events
 
 namespace FinitePrefix
+
+def empty (P : Pomset.{u} L) : FinitePrefix P :=
+  ⟨∅, by exact Set.finite_empty, fun _ h => h⟩
+
+def union (D F : FinitePrefix P) : FinitePrefix P :=
+  ⟨D.events ∪ F.events, by exact D.finite.union F.finite,
+    fun h => Or.imp (D.down h) (F.down h)⟩
+
+/-- One event and its causes. Other events may have infinite past. -/
+def principal (P : Pomset.{u} L) (b : P.E) (h : (P.below b).Finite) : FinitePrefix P where
+  events := P.lowerClosure b
+  finite := by exact h.insert b
+  down hab hbc := .inr (hbc.elim (fun e => e ▸ hab) (P.lt_trans hab))
 
 abbrev toPomset (D : FinitePrefix P) : Pomset.{u} L := P.induced (· ∈ D.events)
 
@@ -124,6 +142,16 @@ def relabel (D : FinitePrefix P) (f : L → M) : FinitePrefix (P.relabel f) :=
   ⟨D.events, D.finite, D.down⟩
 
 end FinitePrefix
+
+/-- Local embeddings into one target that agree on shared occurrences. -/
+structure PrefixFamily (P : Pomset.{u} L) (Q : Pomset.{w} L) where
+  map : (D : FinitePrefix P) → Embedding D.toPomset Q
+  agree : ∀ D F a (hd : a ∈ D.events) (hf : a ∈ F.events),
+    (map D).toEmbedding ⟨a, hd⟩ = (map F).toEmbedding ⟨a, hf⟩
+
+/-- Evaluate at an occurrence using its smallest prefix. -/
+def PrefixFamily.value (f : PrefixFamily P Q) (h : P.PastFinite) (a : P.E) : Q.E :=
+  (f.map (FinitePrefix.principal P a (h a))).toEmbedding ⟨a, Or.inl rfl⟩
 
 /-- A nested, possibly stationary, sequence of finite prefixes covering every occurrence. -/
 structure Exhaustion (P : Pomset.{u} L) where
