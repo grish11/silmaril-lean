@@ -51,7 +51,9 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.SubstitutionExamples
   was found in either pinned tree. Building this API requires none of these
   upstream tools.
 
-Coq determines the rules here. The draft's Fig. 1 and its later refinements
+Coq determines the statement rules here. The separate
+[draft READ calculation](#draft-read-and-the-disjunction-law) compares
+formula and transformer laws. The draft's Fig. 1 and its later refinements
 describe multiple semantics. In particular, the literal-location READ/WRITE
 records cite Def. 9.4. Def. 9.6 adds computed addresses. The README's
 reference to 9.6 does not establish that those addresses were mechanized.
@@ -470,6 +472,68 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.MergedReadsExamples
 
 [consistency-laws]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Pomset.v#L182-L205
 [consistency-mori]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Pomset.v#L375-L381
+
+### Draft READ and the disjunction law
+
+Import [`DraftRead.Thms`](../../../Silmaril/Semantics/PwT/DraftRead/Thms.lean)
+for fixed locations in [§9.3 Def. 9.4, p. 24][draft-read] of the
+*Draft Revision for Artifact Evaluation* at
+`db71212434a3d661a882c150458b4337ed68589e` (PDF hash above).
+[READ in Fig. 1, p. 11][draft-fig] uses identity for empty support.
+[Def. 9.1, p. 22][merged-paper] replaces that fallback with ∀s. ψ[s/r].
+Def. 9.4 uses it whenever no listed guard holds, even on nonempty support.
+
+**Under exclusive guards, R4 preserves binary disjunction at a world
+exactly when some listed guard holds there.** With no active guard,
+choose p to be r = 0. The universal fallback accepts p ∨ ¬p but accepts
+neither p nor ¬p, since the domain contains both 0 and 1. This conflicts
+with [Def. 4.2 X2][draft-laws] at that world. Even an alternative
+implementation agreeing on every postcondition there would fail X2.
+
+[`DraftRead`](../../../Silmaril/Semantics/PwT/DraftRead/Defs.lean)
+uses finite lists of names and values, with 0, 1 and every supported
+label value in the domain, and the three [§4.1 read modes][draft-domain].
+`InDomain` restricts location, register and event-register valuations
+to the list. Use this interpretation and in-domain literals for the
+draft fragment. The underlying equality-formula library quantifies
+over all natural-valued worlds. `formula` is executable at a decidable
+index. `transform` accepts any index. Neither asserts lawfulness.
+
+| Clause | Lean result and scope |
+|---|---|
+| M3a, R3 | `pre` is false outside support and guard ∧ Qx on support. |
+| R4 | `holds_fallback` and `fallback_fresh` justify finite conjunction by valuation and by substitution of a fresh register. `holds_transform` tests the postcondition at every value in `Requires`. The inner premise uses κ(e), equivalent to Qx under the active guard. A failed inner implication contributes no value and does not trigger fallback. |
+| R5 | `holds_termination` gives true for relaxed, and an active guard **and** Qx for acquire or SC. |
+| X1, X3, Def. 4.3, M5a | `conj`, `mono`, `index_mono` and `transform_true` need no coverage. `requires_inDomain` and `mono_inDomain` justify restricting entailment to finite-domain worlds. |
+| X2 | `disj_at_iff` characterizes preservation by at most one required value. `disj_iff_active` specializes it under pointwise R1. `isPT_iff` and `isFamily_iff` require coverage of all worlds under global R1. |
+| Finite-domain extension | Under global R1, `finite_extension_iff` gives existence of a lawful family agreeing on finite-domain worlds iff **those** worlds are covered. The witness uses a fixed fallback register elsewhere. No Coq READ judgment follows for that extension. |
+
+[Coq R4][selected-rules] quantifies over fallback registers outside
+the equivalence. `agrees_readPT_iff` compares every postcondition at
+one world with a fixed fallback. `coq_transform` uses Coq coverage
+to prove R4 agreement at every index for matching inputs and support.
+`coq_termination_iff` proves R5 agreement over finite-domain worlds
+exactly for relaxed reads. Qx false separates acquire and SC.
+[Regressions](../../../Silmaril/Proofs/Semantics/PwT/DraftReadExamples.lean)
+also separate R3 with complementary guards, and finite-domain coverage
+from global coverage.
+
+These 20 theorems and 11 examples add **zero** Coq ports. The module
+supplies formula operations and comparisons. R1 is a premise where
+needed. It does not construct draft labels (R2), enforce freshness
+(R6), define statement membership or transfer the earlier examples.
+The next profile question is how guarded R3 affects initialized
+completeness even on the covered, relaxed fragment.
+
+```sh
+lake build --wfail +Silmaril.Semantics.PwT.DraftRead.Thms +Silmaril.Proofs.Semantics.PwT.DraftReadExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.DraftReadExamples
+```
+
+[draft-read]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=24
+[draft-fig]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=11
+[draft-laws]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=8
+[draft-domain]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=7
 
 ### Transformer statements
 
