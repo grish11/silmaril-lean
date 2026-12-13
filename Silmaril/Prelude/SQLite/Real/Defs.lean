@@ -1,22 +1,18 @@
 module
 
-public import Init.Data.Float.Model.Float
+public import Silmaril.Prelude.IEEE754.Defs
 
-/-! # Binary64 storage shared by the prelude and relational SQLite models -/
+/-! # SQLite non-NaN binary64 storage -/
 
-@[expose] public section
+public section
 
-namespace Silmaril.SQLite.Relational
+namespace Silmaril.SQLite
 
-/-- IEEE binary64 bits, excluding NaNs. Equality distinguishes signed zeros and admits both
-infinities. This is representation equality, separate from SQL equality. -/
-structure Real where
-  bits : UInt64
-  notNaN : (Float.Model.ofBits bits).isNaN = false
-  deriving DecidableEq, Repr
+export Relational (Real)
 
-/-- Reject every NaN bit pattern and retain the original bits otherwise. -/
-def Real.ofBits (bits : UInt64) : Option Real :=
-  if h : (Float.Model.ofBits bits).isNaN = false then some ⟨bits, h⟩ else none
+namespace Real
+export Relational.Real (bits notNaN ofBits toFloat ofFloat? add? sub? mul? div?
+  neg zero negZero infinity negInfinity)
+end Real
 
-end Silmaril.SQLite.Relational
+end Silmaril.SQLite

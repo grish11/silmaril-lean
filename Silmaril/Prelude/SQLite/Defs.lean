@@ -15,31 +15,6 @@ that relation. In particular, a byte representation does not confer a SQL kind.
 
 namespace Silmaril.SQLite
 
-export Relational (Real)
-
-namespace Relational.Real
-
-/-- The executable binary64 value. -/
-def toFloat (a : Real) : Float := Float.ofBits a.bits
-
-/-- Checked conversion, also used for arithmetic results. -/
-def ofFloat? (a : Float) : Option Real := ofBits a.toBits
-
-/-- IEEE 754 arithmetic, returning `none` on NaN. This layer models binary64
-operations, independently of SQL operator evaluation and coercions. -/
-def add? (a b : Real) : Option Real := ofFloat? (toFloat a + toFloat b)
-def sub? (a b : Real) : Option Real := ofFloat? (toFloat a - toFloat b)
-def mul? (a b : Real) : Option Real := ofFloat? (toFloat a * toFloat b)
-def div? (a b : Real) : Option Real := ofFloat? (toFloat a / toFloat b)
-
-end Relational.Real
-
-namespace Real
-
-export Relational.Real (bits notNaN ofBits toFloat ofFloat? add? sub? mul? div?)
-
-end Real
-
 /-- Non-null storage values. TEXT uses Lean strings. Equality includes the tag. -/
 inductive Value where
   | text (s : String)
