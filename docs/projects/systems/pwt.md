@@ -57,7 +57,8 @@ formula and transformer laws. The [named READ judgment](#named-draft-read-result
 compares result models. [Literal initialization](#literal-initialization-of-a-draft-read)
 characterizes completeness after a store. The [draft sequence judgment](#sequential-composition-on-a-finite-value-domain)
 checks composition of named results. [Rebracketing](#exact-rebracketing-for-fixed-draft-operands)
-gives the exact precondition test. The draft's Fig. 1 and its later refinements
+gives the exact precondition test. The [relaxed statement fragment](#statement-sets-for-two-relaxed-reads-and-a-literal-store)
+checks alternative leaf witnesses. The draft's Fig. 1 and its later refinements
 describe multiple semantics. In particular, the literal-location READ/WRITE
 records cite Def. 9.4. Def. 9.6 adds computed addresses. The README's
 reference to 9.6 does not establish that those addresses were mechanized.
@@ -765,9 +766,8 @@ value. The last operand is a relaxed literal store.
   either exact result for the same leaves, even under `SeqOn`.
 
 The six rebracketing theorems and eight examples bring the draft
-totals to **63 theorems and 32 examples**. Coq counts are unchanged. This does not
-resolve Lemma 4.5 for sets of statement results with different leaf
-witnesses, or any profile with different valuation or S3 conventions.
+totals to **63 theorems and 32 examples**. Coq counts are unchanged. The next section allows
+different leaf witnesses in a small statement fragment.
 
 ```sh
 lake build --wfail +Silmaril.Semantics.PwT.DraftAssoc.Thms +Silmaril.Proofs.Semantics.PwT.DraftAssocExamples
@@ -775,6 +775,58 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.DraftAssocExamples
 ```
 
 [coq-s3]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L108-L135
+
+### Statement sets for two relaxed reads and a literal store
+
+**Changing the leaf witnesses cannot recover the left-associated
+result in this fragment.** Use the [finite leaf sets and existential
+composition](../../../Silmaril/Semantics/PwT/DraftFragment/Defs.lean)
+and [observational test](../../../Silmaril/Semantics/PwT/DraftFragment/Thms.lean).
+For fixed α and V, take relaxed reads `r := x` and `s := y`
+with x ≠ y, followed by a relaxed literal store `z := i`.
+The result sets include incomplete models. There is no restriction
+to a particular choice of support, list multiplicity, labels,
+guard witnesses, compatible order or intermediate model.
+
+* `Reads` existentially quantifies the [Def. 9.4][draft-read] READ
+  inputs with the specified register, location, mode and set of values.
+  `Stores` uses W1–W6 for an in-domain literal, including W1 on κ
+  and W6 on the supported guards. A store can have zero or several
+  names. `initWrite_stores` admits the literal singleton.
+* `seqSet` lifts either binary judgment by the two existentials of
+  [Fig. 1][draft-fig]. `SeqOn` is the carrier interpretation of
+  [§4.7][draft-index]. `SeqTotal` also imposes S3 outside the carrier.
+  Both quantify over all in-domain worlds.
+* `SeqOn.first_read_names` identifies the entire first support in
+  any right-associated derivation. Exactly the result loads at x
+  belong to that leaf. None can belong to the suffix, even if z = x.
+* `Clauses.no_q` shows that when Qx is false, R3 is false and R4
+  cannot transform ff to true at any index. This uses no X2 and
+  covers the inactive fallback. `SeqOn.read_only_pre` uses M3a on the
+  suffix. Thus `read_read_store_pre` proves **κ(e) entails Qx**
+  throughout the domain for every result load at x on the right.
+* `read_read_store_separates` turns a violation on the left with total
+  S3 into a left-only result of **each** interpretation. The
+  [two checked applications](../../../Silmaril/Proofs/Semantics/PwT/DraftAssocExamples.lean)
+  use r = s, z = x, i = 0 and V = {0,1}. Register reuse is allowed in
+  [§9][draft-domain]. The singleton example separates the carrier
+  interpretation. The two-alternative example separates both at the
+  same named result. A load precondition holds there with Qx false.
+
+This disproves the left-to-right inclusion for the clause-defined
+fragment. The separating world disagrees with a load label.
+The result is specific to the chosen precondition equations and
+ordinary finite entailment. It does not establish a separation for
+complete observations, label-consistent entailment, the Coq
+membership-sensitive rule, or unrefined Fig. 1. No general draft
+statement interpreter is defined. Six new public theorems and two
+examples bring the draft totals to **69 theorems and 34 examples**.
+Coq coverage is unchanged.
+
+```sh
+lake build --wfail +Silmaril.Semantics.PwT.DraftFragment.Thms +Silmaril.Proofs.Semantics.PwT.DraftAssocExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.DraftAssocExamples
+```
 
 ### Transformer statements
 
