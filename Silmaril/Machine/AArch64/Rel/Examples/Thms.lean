@@ -2523,7 +2523,7 @@ X1 held `0xA5A5A5A5_A5A5A501` before. This is `Step.ldrb_high` on the fixture wo
 theorem step_ldrb_clears_upper {next : MState}
     (h : Step ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x2001#64, loadMemory⟩
       (.retired next)) : (next.core.readX .w64 1#5).extractLsb' 8 56 = 0#56 :=
-  Step.ldrb_high fetch_load_1000 decode_39400001 (by decide) h
+  Step.ldrb_high fetch_load_1000 decode_39400001 h
 
 /-- Whatever state a step at `LDRB W2, [X1, #1]!` retires with, the memory and the flags
 are those before the step. This is `Step.ldrb_frame` on the fixture word. -/

@@ -315,12 +315,12 @@ theorem execRel_eq_dataFault_of_accessFails {m : MState} {o : Outcome} {op : Loa
       | rfl
       | (rename_i ok; exact nomatch failed.symm.trans ok)
 
-/-- After an LDRB whose target is not its base, bits 63:8 of the target register are zero.
-The byte, as a 32-bit number below 256, is written with a 32-bit write, which clears bits
-63:32; the writeback does not touch a register other than the base. With register 31 as
-the target nothing is written, and the read of register 31 is zero. -/
+/-- After LDRB, bits 63:8 of the target register are zero unless writeback replaces the
+byte in the same register. The unsigned offset has no writeback. With distinct registers
+the writeback leaves the target alone, and register 31 always reads as zero. -/
 theorem execRel_ldrb_high {m next : MState} {rt rn : Reg} {index : IndexMode}
-    (distinct : rt ≠ rn) (h : ExecRel (.loadStoreImm .ldrb rt rn index) m (.retired next)) :
+    (ok : (∃ imm12, index = .unsignedOffset imm12) ∨ rt ≠ rn ∨ rt = 31#5)
+    (h : ExecRel (.loadStoreImm .ldrb rt rn index) m (.retired next)) :
     (next.core.readX .w64 rt).extractLsb' 8 56 = 0#56 := by
   have key : ∀ (s : State) (byte : BitVec 8),
       ((s.writeX .w32 rt (BitVec.ofNat 32 byte.toNat)).readX .w64 rt).extractLsb' 8 56 =
@@ -334,8 +334,11 @@ theorem execRel_ldrb_high {m next : MState} {rt rn : Reg} {index : IndexMode}
   generalize ho : Outcome.retired next = o at h
   cases h <;> cases ho
   · simpa using key _ _
-  · simpa [State.readX_writeXSP_other _ distinct] using key _ _
-  · simpa [State.readX_writeXSP_other _ distinct] using key _ _
+  all_goals
+    rcases ok with ⟨_, e⟩ | distinct | rfl
+    · cases e
+    · simpa [State.readX_writeXSP_other _ distinct] using key _ _
+    · simp
 
 /-- After a 32-bit LDR, bits 63:32 of the target register are zero, in each of three
 cases. Without writeback the value is the last thing written. With writeback and a target

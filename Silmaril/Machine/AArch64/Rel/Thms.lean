@@ -96,8 +96,9 @@ go through `Step.iff_step`.
 * `ExecRel.moveWide_zr_dest`: MOVZ with register 31 as the destination changes the PC
   only.
 * `ExecRel.ldrb_frame`, `Step.ldrb_frame`: LDRB changes neither the memory nor the flags.
-* `ExecRel.ldrb_high`, `Step.ldrb_high`: after LDRB, bits 63:8 of the target register are
-  zero, if the target is not the base.
+* `ExecRel.ldrb_high` and `Step.ldrb_high` show that LDRB clears bits 63:8 of the target
+  register. The `ExecRel` theorem assumes an unsigned offset, distinct registers or target
+  register 31. Every decoded LDRB satisfies this condition.
 * `ExecRel.ldrb_zr_fault`, `Step.ldrb_zr_fault`: a load into register 31 whose byte cannot
   be read still ends in `dataFault`.
 * `ExecRel.addImm_frame`: ADD (immediate) leaves the memory and the flags, and advances the
@@ -680,10 +681,11 @@ end StepInversion
 
 Facts about the state after an instruction, about when a load or a store ends in
 `dataFault`, and about the memory, first for one decoded instruction and then for a whole
-step. Those about `ExecRel` and `Step` are proved from the rules, by cases; the runner is
-not used. `Step.ldr_w32_high` also uses a fact about `decode`. The last three statements
-of the section, `MState.step_addSub_w32_high`, `MState.step_eq_dataFault_iff` and
-`MState.step_eq_trapped_iff`, are about the runner.
+step. Those about `ExecRel` and `Step` are proved from the rules, by cases, without the
+runner. `Step.ldrb_high` and `Step.ldr_w32_high` also use `decode_loadStoreImm_wellFormed`
+to rule out writeback with `rt = rn ≠ 31`. The last three statements of the section,
+`MState.step_addSub_w32_high`, `MState.step_eq_dataFault_iff` and `MState.step_eq_trapped_iff`,
+are about the runner.
 
 The facts about what a register holds come from Arm's register accessor `X{}`,
 `shared_pseudocode.xml:20846-20868`. Its setter writes `_R[[n]] = ZeroExtend{64}(value);`,
@@ -836,14 +838,16 @@ theorem ExecRel.ldrb_frame (h : ExecRel (.loadStoreImm .ldrb rt rn index) m (.re
 (`X{32}(t) = ZeroExtend{32}(data)`, `ldrb_imm.xml:321`), and the 32-bit write clears bits
 63:32 (Arm ARM C1.2.6.1, p. C1-351). With register 31 as the target the read is zero.
 
-`rt ≠ rn` is needed. With writeback and `rt = rn ≠ 31` the base, written second, replaces
-the byte; `decode` never gives such an instruction (`decode_loadStoreImm_wellFormed`). The
-hypothesis also excludes `rt = rn` without writeback and `rt = rn = 31`, where the
-conclusion holds; it is stated this way to be one hypothesis for the three forms. -/
-theorem ExecRel.ldrb_high (distinct : rt ≠ rn)
+The hypothesis `ok` allows an unsigned offset (no writeback, as in `LDRB W1, [X1]`),
+distinct target and base registers, or register 31 as the target. It excludes writeback
+with `rt = rn ≠ 31`, where the base, written second, replaces the byte. The decoder
+excludes this case (`decode_loadStoreImm_wellFormed`), so `Step.ldrb_high` needs no
+such hypothesis. -/
+theorem ExecRel.ldrb_high
+    (ok : (∃ imm12, index = .unsignedOffset imm12) ∨ rt ≠ rn ∨ rt = 31#5)
     (h : ExecRel (.loadStoreImm .ldrb rt rn index) m (.retired next)) :
     (next.core.readX .w64 rt).extractLsb' 8 56 = 0#56 :=
-  Silmaril.Proofs.Machine.AArch64.Rel.execRel_ldrb_high distinct h
+  Silmaril.Proofs.Machine.AArch64.Rel.execRel_ldrb_high ok h
 
 /-- A load into register 31 whose byte cannot be read still ends in `dataFault`: the read
 (`ldrb_imm.xml:320`) comes before the register write (`:321`), and it is done whatever the
@@ -1072,12 +1076,13 @@ theorem Step.ldrb_frame (fetched : fetch m.memory m.core.pc = some word)
     (h : Step m (.retired next)) : next.memory = m.memory ∧ next.core.nzcv = m.core.nzcv :=
   (Step.execRel_of_retired fetched decoded h).ldrb_frame
 
-/-- A step that executes LDRB with a target that is not its base leaves bits 63:8 of the
-target register zero (`ExecRel.ldrb_high`). -/
+/-- Every step that retires at LDRB leaves bits 63:8 of the target register zero.
+`decode_loadStoreImm_wellFormed` rules out writeback with `rt = rn ≠ 31`, so the hypothesis
+of `ExecRel.ldrb_high` holds for every form and every register pair that `decode` gives. -/
 theorem Step.ldrb_high (fetched : fetch m.memory m.core.pc = some word)
-    (decoded : decode word = some (.loadStoreImm .ldrb rt rn index)) (distinct : rt ≠ rn)
+    (decoded : decode word = some (.loadStoreImm .ldrb rt rn index))
     (h : Step m (.retired next)) : (next.core.readX .w64 rt).extractLsb' 8 56 = 0#56 :=
-  (Step.execRel_of_retired fetched decoded h).ldrb_high distinct
+  Silmaril.Proofs.Machine.AArch64.Rel.step_ldrb_high fetched decoded h
 
 /-- A step at a load into register 31 with an unsigned offset, away from
 `lastInstrAddress` and with the stack pointer aligned if it is the base, ends in

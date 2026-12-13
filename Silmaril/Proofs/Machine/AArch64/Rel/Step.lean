@@ -22,7 +22,7 @@ Proofs about `Step` for `Silmaril.Machine.AArch64.Rel.Thms`.
   instruction is a load or a store through a misaligned stack pointer; the last case uses
   `execRel_exec`.
 
-**The rules read backwards.** These nine are proved by cases on the rule. They use no
+**The rules read backwards.** These ten statements follow by cases on the rule. They use no
 statement about `MState.step` or `Instr.exec`, and neither agreement theorem.
 
 * `eq_fetchFault_of_fetch_none`, `eq_unsupported_of_decode_none`,
@@ -35,10 +35,10 @@ statement about `MState.step` or `Instr.exec`, and neither agreement theorem.
   access failed.
 * `step_trapped_inv`: a step that ends in `trapped imm` executed a BRK with the immediate
   `imm`.
-* `step_ldr_w32_high`: a step that retires at a 32-bit LDR leaves bits 63:32 of the target
-  zero. This one also uses a statement about `decode`,
-  `decode_loadStoreImm_wellFormed`: a decoded LDR with writeback never has its base as its
-  target, unless that register is 31.
+* `step_ldrb_high` and `step_ldr_w32_high` show that a step that retires at LDRB or a
+  32-bit LDR leaves bits 63:8 or 63:32 of the target zero, respectively. Both use
+  `decode_loadStoreImm_wellFormed` through a shared lemma. A decoded load with writeback
+  can have the same register number for its target and base only when that number is 31.
 
 **Two more statements about the runner.** `step_eq_dataFault_iff`: when `MState.step` gives
 `dataFault`. `step_eq_trapped_iff`: when it gives `trapped imm`. They use both agreement
@@ -233,16 +233,11 @@ theorem step_trapped_inv {m : MState} {imm : BitVec 16} (h : Step m (.trapped im
     cases execRel_trapped_inv rule
     exact ⟨_, fetched, decoded, notLast⟩
 
-/-- A step that retires at a 32-bit LDR leaves bits 63:32 of the target register zero,
-whatever the form and the registers are. There is no hypothesis about the registers: for a
-word that `decode` gives, writeback with `rt = rn ≠ 31` does not occur
-(`decode_loadStoreImm_wellFormed`), and in every other case `execRel_ldr_w32_high`
-applies. -/
-theorem step_ldr_w32_high {m next : MState} {word : BitVec 32} {rt rn : Reg}
-    {index : IndexMode} (fetched : fetch m.memory m.core.pc = some word)
-    (decoded : decode word = some (.loadStoreImm (.ldr .w32) rt rn index))
-    (h : Step m (.retired next)) : (next.core.readX .w64 rt).extractLsb' 32 32 = 0#32 := by
-  refine execRel_ldr_w32_high ?_ (execRel_of_step_retired fetched decoded h)
+/-- Every decoded load or store satisfies the register condition used by both load proofs.
+Only the unsigned offset allows `rt = rn ≠ 31`. -/
+private theorem decoded_writeback_ok {word : BitVec 32} {op : LoadStoreOp} {rt rn : Reg}
+    {index : IndexMode} (decoded : decode word = some (.loadStoreImm op rt rn index)) :
+    (∃ imm12, index = .unsignedOffset imm12) ∨ rt ≠ rn ∨ rt = 31#5 := by
   cases index with
   | unsignedOffset imm12 => exact .inl ⟨imm12, rfl⟩
   | preIndex imm9 | postIndex imm9 =>
@@ -250,6 +245,22 @@ theorem step_ldr_w32_high {m next : MState} {word : BitVec 32} {rt rn : Reg}
     by_cases same : rt = rn
     · exact .inr (.inr (same.trans (Decidable.byContradiction fun ne => ok ⟨same.symm, ne⟩)))
     · exact .inr (.inl same)
+
+/-- A step that retires at LDRB leaves bits 63:8 of the target register zero for every
+form and register pair admitted by `decode`. -/
+theorem step_ldrb_high {m next : MState} {word : BitVec 32} {rt rn : Reg}
+    {index : IndexMode} (fetched : fetch m.memory m.core.pc = some word)
+    (decoded : decode word = some (.loadStoreImm .ldrb rt rn index))
+    (h : Step m (.retired next)) : (next.core.readX .w64 rt).extractLsb' 8 56 = 0#56 :=
+  execRel_ldrb_high (decoded_writeback_ok decoded) (execRel_of_step_retired fetched decoded h)
+
+/-- A step that retires at a 32-bit LDR leaves bits 63:32 of the target register zero for
+every form and register pair admitted by `decode`. -/
+theorem step_ldr_w32_high {m next : MState} {word : BitVec 32} {rt rn : Reg}
+    {index : IndexMode} (fetched : fetch m.memory m.core.pc = some word)
+    (decoded : decode word = some (.loadStoreImm (.ldr .w32) rt rn index))
+    (h : Step m (.retired next)) : (next.core.readX .w64 rt).extractLsb' 32 32 = 0#32 :=
+  execRel_ldr_w32_high (decoded_writeback_ok decoded) (execRel_of_step_retired fetched decoded h)
 
 /-! ## Two more statements about the runner -/
 

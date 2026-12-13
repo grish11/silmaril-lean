@@ -815,16 +815,15 @@ example :
   exact absurd (Outcome.unsupported.inj (wrong.symm.trans outcomeSepUnsupported_passes))
     (by decide)
 
--- `outcome-sep`: the four tests pass, and their expected outcomes are pairwise different.
+-- The four `outcome-sep` tests pass, and the four steps give pairwise different outcomes.
 example :
     outcomeSepFetchFault.Passes ∧ outcomeSepDataFault.Passes ∧ outcomeSepTrapped.Passes ∧
       outcomeSepUnsupported.Passes :=
   outcomeSep_passes
 example :
-    [outcomeSepFetchFault.expected outcomeSepFetchFault.memory,
-      outcomeSepDataFault.expected outcomeSepDataFault.memory,
-      outcomeSepTrapped.expected outcomeSepTrapped.memory,
-      outcomeSepUnsupported.expected outcomeSepUnsupported.memory].Pairwise (· ≠ ·) :=
+    [outcomeSepFetchFault.initial.step, outcomeSepDataFault.initial.step,
+      outcomeSepTrapped.initial.step, outcomeSepUnsupported.initial.step].Pairwise
+      (· ≠ ·) :=
   outcomeSep_distinct
 
 -- The two forms of the branch offset of B.cond agree, and `B.LT` of `clamp_i32` jumps 16

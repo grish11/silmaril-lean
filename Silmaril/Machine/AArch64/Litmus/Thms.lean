@@ -23,7 +23,7 @@ The suite has five tests by name, and thirteen records:
   `ldr-xzr-fault` and its control `ldr-xzr-readable`.
 * `outcome-sep`: the four outcomes other than `retired`. Four records, `outcome-sep-fetch-fault`,
   `-data-fault`, `-trapped` and `-unsupported`; `outcomeSep_passes` is the one statement that
-  all four pass, and `outcomeSep_distinct` says that their expected outcomes differ.
+  all four pass, and `outcomeSep_distinct` says that the four steps give distinct outcomes.
 
 Each record `t` has one theorem `t_passes : t.Passes`, the test. The other statements of a
 record say that the test is what it says (`_decodes`, `_entry`, `_memory_wellFormed`,
@@ -173,8 +173,8 @@ the read is checked against the read permission (`shared_pseudocode.xml:26560-26
   (`trapped 1000`).
 * `outcome-sep-unsupported`: `_decodes` (`none`), `_entry`, `_memory_wellFormed`,
   `_fetch`, `_passes` (`unsupported 0x4ea28420`).
-* `outcomeSep_passes`: the four together. `outcomeSep_distinct`: their expected outcomes are
-  pairwise different.
+* `outcomeSep_passes` combines the four tests. `outcomeSep_distinct` shows that one step
+  from each initial state gives four pairwise different outcomes.
 
 ## What is not claimed, for these tests
 
@@ -889,12 +889,13 @@ theorem outcomeSep_passes :
   ⟨outcomeSepFetchFault_passes, outcomeSepDataFault_passes, outcomeSepTrapped_passes,
     outcomeSepUnsupported_passes⟩
 
-/-- The expected outcomes of the four tests `outcome-sep-*` are pairwise different. -/
+/-- The four steps in `outcome-sep-*` give pairwise different outcomes. -/
 theorem outcomeSep_distinct :
-    [outcomeSepFetchFault.expected outcomeSepFetchFault.memory,
-      outcomeSepDataFault.expected outcomeSepDataFault.memory,
-      outcomeSepTrapped.expected outcomeSepTrapped.memory,
-      outcomeSepUnsupported.expected outcomeSepUnsupported.memory].Pairwise (· ≠ ·) := by
+    [outcomeSepFetchFault.initial.step, outcomeSepDataFault.initial.step,
+      outcomeSepTrapped.initial.step, outcomeSepUnsupported.initial.step].Pairwise
+      (· ≠ ·) := by
+  rw [outcomeSepFetchFault_passes, outcomeSepDataFault_passes, outcomeSepTrapped_passes,
+    outcomeSepUnsupported_passes]
   simp [outcomeSepFetchFault, outcomeSepDataFault, outcomeSepTrapped, outcomeSepUnsupported]
 
 end Silmaril.Machine.AArch64
