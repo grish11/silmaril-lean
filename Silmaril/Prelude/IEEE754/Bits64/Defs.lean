@@ -6,7 +6,8 @@ public import Init.Data.Float.Float
 
 NaN classification uses Float. Sign, quiet bit and payload are read from
 the original word because the logical Float model canonicalizes NaNs.
-Native arithmetic can return different NaN bits from the logical model.
+Raw binary operators use Lean's Float conversions, which canonicalize NaNs
+in the pinned runtime too. Only negRaw operates directly on the word.
 -/
 
 @[expose] public section
@@ -44,5 +45,31 @@ def addRaw (a b : UInt64) : UInt64 := (Float.ofBits a + Float.ofBits b).toBits
 def subRaw (a b : UInt64) : UInt64 := (Float.ofBits a - Float.ofBits b).toBits
 def mulRaw (a b : UInt64) : UInt64 := (Float.ofBits a * Float.ofBits b).toBits
 def divRaw (a b : UInt64) : UInt64 := (Float.ofBits a / Float.ofBits b).toBits
+
+/-- Admissible binary64 representation when all NaNs denote a single value. -/
+abbrev Valid (u : UInt64) : Prop := isNaN u = false ∨ u = canonicalNaN
+
+/-- Preserve every non-NaN word, including the sign of zero. -/
+def normalize (u : UInt64) : UInt64 := if isNaN u then canonicalNaN else u
+
+theorem normalize_valid (u : UInt64) : Valid (normalize u) := by
+  unfold normalize
+  split <;> simp_all [Valid]
+
+/-- Propagate NaNs, then normalize the arithmetic result. Native NaNs can
+carry a sign or payload different from the one in the logical model. -/
+def binary (op : UInt64 → UInt64 → UInt64) (a b : UInt64) : UInt64 :=
+  if isNaN a || isNaN b then canonicalNaN else normalize (op a b)
+
+theorem binary_valid (op : UInt64 → UInt64 → UInt64) (a b : UInt64) :
+    Valid (binary op a b) := by
+  unfold binary
+  split <;> first | exact Or.inr rfl | exact normalize_valid _
+
+def neg (u : UInt64) : UInt64 := normalize (negRaw u)
+def add := binary addRaw
+def sub := binary subRaw
+def mul := binary mulRaw
+def div := binary divRaw
 
 end Silmaril.IEEE754.Bits64

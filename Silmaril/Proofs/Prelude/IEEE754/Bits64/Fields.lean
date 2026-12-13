@@ -134,4 +134,51 @@ theorem infRaw (u : UInt64) : isInf u = true ↔ exponent u = 2047 ∧ fraction 
   simp [unpackExponent, unpackMantissa, ← BitVec.toNat_inj]
   omega
 
+theorem isNormal_model (u : UInt64) :
+    isNormal u = true ↔
+      unpackExponent (spec := .binary64) u.toBitVec ≠ 0#11 ∧
+      unpackExponent (spec := .binary64) u.toBitVec ≠ -1#11 := by
+  simp only [isNormal, Bool.and_eq_true, bne_iff_ne, ne_eq, ← UInt64.toBitVec_inj, expBits]
+  simp [unpackExponent, ← BitVec.toNat_inj]
+  omega
+
+theorem isSubnormal_model (u : UInt64) :
+    isSubnormal u = true ↔
+      unpackExponent (spec := .binary64) u.toBitVec = 0#11 ∧
+      unpackMantissa (spec := .binary64) u.toBitVec ≠ 0#52 := by
+  simp only [isSubnormal, Bool.and_eq_true, bne_iff_ne, beq_iff_eq, ne_eq, ← UInt64.toBitVec_inj, expBits, fracBits]
+  simp [unpackExponent, unpackMantissa, ← BitVec.toNat_inj]
+  omega
+
+theorem validModel (u : UInt64) : Valid u ↔ Format.binary64.Valid u.toBitVec := by
+  have he : isNaN u = true ↔ unpackExponent (spec := fmt) u.toBitVec = -1#11 ∧
+      unpackMantissa (spec := fmt) u.toBitVec ≠ 0#52 := by
+    change (Float.Model.ofBits u).isNaN = true ↔ _
+    rw [nanFields, decide_eq_true_eq]
+    rfl
+  constructor
+  · intro h
+    constructor
+    intro e m
+    rcases h with hn | rfl
+    · exact Bool.noConfusion (hn.symm.trans (he.mpr ⟨e, m⟩))
+    · decide +kernel
+  · intro h
+    cases hn : isNaN u
+    · exact .inl hn
+    · obtain ⟨e, m⟩ := he.mp hn
+      exact .inr (UInt64.toBitVec_inj.mp (h.eq_packedNaN e m))
+
+private theorem sign_neg (s : BitVec 1) :
+    Sign.ofBitVec (s ^^^ 1#1) = -Sign.ofBitVec s := by
+  have h : s = 0#1 ∨ s = 1#1 := by simp [← BitVec.toNat_inj]; omega
+  rcases h with rfl | rfl <;> decide +kernel
+
+theorem negUnpack (u : UInt64) :
+    UnpackedFloat.unpack fmt (negRaw u).toBitVec =
+      (UnpackedFloat.unpack fmt u.toBitVec).neg := by
+  simp [UnpackedFloat.unpack, unpackExponent, unpackMantissa, unpackSign,
+    negRaw, BitVec.extractLsb'_xor, sign_neg]
+  split <;> split <;> (try split) <;> simp_all [UnpackedFloat.neg]
+
 end Silmaril.Proofs.Prelude.IEEE754.Bits64

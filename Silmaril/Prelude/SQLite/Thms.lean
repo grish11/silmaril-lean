@@ -16,6 +16,7 @@ export Relational.Real (ofBits_bits bits_injective)
 
 @[simp] theorem ofBits_eq_none (bits : UInt64) :
     ofBits bits = none ↔ (Float.Model.ofBits bits).isNaN = true := by
+  change ofBits bits = none ↔ IEEE754.Bits64.isNaN bits = true
   simp [ofBits]
 
 end Real
