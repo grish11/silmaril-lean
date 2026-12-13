@@ -1,0 +1,111 @@
+module
+
+public import Silmaril.Formats.Sqlite.File.Header.Blob.Defs
+import Silmaril.Formats.Sqlite.File.Header.Raw.Thms
+
+public section
+
+namespace Silmaril.Proofs.Formats.Sqlite.File.Header.Blob
+
+open Silmaril.Formats.Sqlite.File
+open Header (Raw)
+open Header.Raw (Validated)
+
+theorem validated_ext {h k : Validated} (e : h.raw = k.raw) : h = k := by
+  rcases h with ⟨r, a, ha⟩
+  rcases k with ⟨s, b, hb⟩
+  cases e
+  cases Option.some.inj (ha.symm.trans hb)
+  rfl
+
+theorem validate?_iff (r : Raw) (h : Validated) :
+    r.validate? = some h ↔ r = h.raw := by
+  unfold Raw.validate?
+  split
+  · rename_i e
+    exact ⟨by simp, fun eq => by rw [eq, h.accepted] at e; cases e⟩
+  · exact ⟨fun e => congrArg Validated.raw (Option.some.inj e),
+      fun eq => congrArg some (validated_ext eq)⟩
+
+theorem decode?_iff (b : ByteArray) (h : Validated) :
+    Validated.decode? b = some h ↔ b = h.raw.encode := by
+  simp [Validated.decode?, Option.bind_eq_some_iff, validate?_iff, Raw.decode?_iff]
+
+theorem fits {b : ByteArray} {r : Raw} (e : b.extract 0 100 = r.encode) :
+    100 ≤ b.size := by
+  have eq := congrArg ByteArray.size e
+  have hs : r.encode.size = 100 := r.size
+  rw [ByteArray.size_extract, hs] at eq
+  omega
+
+theorem extract_iff_read? (b : ByteArray) (r : Raw) :
+    b.extract 0 100 = r.encode ↔ Raw.read? (View.ofByteArray b) = some r := by
+  rw [Raw.read?_iff]
+  change _ ↔ 100 ≤ b.size ∧ ∀ i, i < 100 → (View.ofByteArray b).get? i = r.encode[i]?
+  by_cases hb : 100 ≤ b.size
+  · have hr : r.encode.size = 100 := r.size
+    have eq := ByteArray.extract_eq_extract_iff_getElem (i := 0) (j := 0) (len := 100)
+      (as := b) (bs := r.encode) hb (Nat.le_of_eq hr.symm)
+    have self : r.encode.extract 0 100 = r.encode := hr ▸ ByteArray.extract_zero_size
+    simp only [Nat.zero_add, self] at eq
+    rw [eq, and_iff_right hb]
+    apply forall_congr'; intro i
+    apply forall_congr'; intro hi
+    have hbi : i < b.size := Nat.lt_of_lt_of_le hi hb
+    have hri : i < r.encode.size := hr.symm ▸ hi
+    simp [View.ofByteArray, View.ofBytes, View.get?, Silmaril.Formats.Bytes.length, hbi, hri]
+  · exact ⟨fun e => (hb (fits e)).elim, fun e => (hb e.1).elim⟩
+
+theorem append_iff_extract (b : Silmaril.Blob) (r : Raw) :
+    (∃ t, Blob.append (Blob.toBlob r) t = b) ↔ b.out.extract 0 100 = r.encode := by
+  have hs : r.encode.size = 100 := r.size
+  change (∃ t, Blob.append (Blob.ofBytes r.encode) t = b) ↔ _
+  constructor
+  · rintro ⟨t, rfl⟩
+    simpa only [Blob.append, Blob.ofBytes, Erased.out_mk] using
+      ByteArray.extract_append_eq_left (b := t.out) hs.symm
+  · intro e
+    refine ⟨Blob.ofBytes (b.out.extract 100 b.out.size), ?_⟩
+    rw [Blob.append_ofBytes, ← e, ← ByteArray.extract_eq_extract_append_extract 100
+      (Nat.zero_le _) (fits e), ByteArray.extract_zero_size]
+    exact Erased.mk_out b
+
+theorem map_header (b : ByteArray) :
+    (Blob.SQLiteHeader.read? b).map Validated.header = parseHeader? ⟨b⟩ := by
+  change ((Raw.decode? (b.extract 0 100)).bind Raw.validate?).map _ = _
+  cases hd : Raw.decode? (b.extract 0 100) with
+  | none =>
+    have hs : b.size < 100 := by
+      have := Raw.decode?_isSome (b.extract 0 100)
+      simp [hd, ByteArray.size_extract] at this
+      omega
+    have short : View.extent (View.ofBytes ⟨b⟩) < 100 := hs
+    simp only [Option.bind_none, Option.map_none, parseHeader?, Header.read?, short, ↓reduceIte]
+  | some r =>
+    have seen := (extract_iff_read? b r).1 ((Raw.decode?_iff _ r).1 hd)
+    rw [← Raw.project?_of_read? ⟨b⟩ r seen, Option.bind_some, Raw.validate?]
+    split <;> simp_all
+
+private theorem segment_iff_extract (b : ByteArray) (r : Raw) :
+    Blob.segment? ⟨0, 100⟩ b = some r.encode ↔ b.extract 0 100 = r.encode := by
+  by_cases hb : 100 ≤ b.size
+  · simp [Blob.segment?, Span.Fits, Span.stop, hb]
+  · simp [Blob.segment?, Span.Fits, Span.stop, hb, show b.extract 0 100 ≠ r.encode from
+      fun e => hb (fits e)]
+
+universe u
+
+theorem read_iff {S : Type u} [Blob.Image S] (s : S) (h : Validated) :
+    Blob.SQLiteHeader s h ↔ Blob.Read (Blob.segment ⟨0, 100⟩) s h := by
+  have atBlob (b : Silmaril.Blob) :
+      ReadAt (Blob.segment ⟨0, 100⟩) b h ↔ ∃ t, Blob.append (Blob.toBlob h) t = b := by
+    rw [readAt_iff (Blob.Bytes.spec h), Blob.segment_at, Erased.out_mk]
+    exact (segment_iff_extract b.out h.raw).trans (append_iff_extract b h.raw).symm
+  constructor
+  · rintro ⟨t, ht⟩
+    exact ⟨_, ht, (atBlob _).2 ⟨t, rfl⟩⟩
+  · rintro ⟨b, hb, seen⟩
+    obtain ⟨t, rfl⟩ := (atBlob b).1 seen
+    exact ⟨t, hb⟩
+
+end Silmaril.Proofs.Formats.Sqlite.File.Header.Blob
