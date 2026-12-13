@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Machine.MemInterface.V2.X86.Defs
+public import Silmaril.Prelude.Byte.Defs
 public import Silmaril.X86.MemoryModel.Tso.Defs
 
 /-!
@@ -43,7 +44,8 @@ The command determines the direction of access. `isStandalone` checks `.rw` and
 
 ## Byte/UInt8 conversions
 
-The V2 interface uses `UInt8` values; the byte-granular models use `Byte = BitVec 8`.
+The V2 interface uses `UInt8` (`Prelude.Byte`). The byte-granular models use
+`Tso.Byte` (`BitVec 8`).
 The helpers `byteToUInt8`, `uInt8ToByte`, `readResultToBytes`, `bytesToReadResult`, and
 `dataToBytes` mediate between the two, using the standard `UInt8.ofBitVec` / `UInt8.toBitVec`
 isomorphism.
@@ -59,30 +61,31 @@ embeds into a TSO handler step with empty buffers at both endpoints.
 
 namespace Silmaril.Machine.MemInterface.V2.X86.Bridge
 
+open Silmaril.X86.MemoryModel
 open Silmaril.X86.MemoryModel.Tso
 open Silmaril.Machine.MemInterface.V2.X86
 
 /-! ## Byte/UInt8 conversions -/
 
-/-- Convert a `Byte` (= `BitVec 8`) to `UInt8` via the standard isomorphism. -/
-abbrev byteToUInt8 (b : Byte) : UInt8 := UInt8.ofBitVec b
+/-- Read a model byte as a concrete V2 byte. -/
+abbrev byteToUInt8 (b : Tso.Byte) : Prelude.Byte := UInt8.ofBitVec b
 
-/-- Convert a `UInt8` to a `Byte` (= `BitVec 8`) via the standard isomorphism. -/
-abbrev uInt8ToByte (u : UInt8) : Byte := u.toBitVec
+/-- Represent a concrete V2 byte in the memory model. -/
+abbrev uInt8ToByte (u : Prelude.Byte) : Tso.Byte := u.toBitVec
 
 /-- Convert a `ReadResult n 0` to a list of `n` bytes.
 The capability-tag field is vacuous (`nt = 0`). -/
-def readResultToBytes (n : Nat) (r : V2.ReadResult n 0) : List Byte :=
+def readResultToBytes (n : Nat) (r : V2.ReadResult n 0) : List Tso.Byte :=
   List.ofFn fun i => uInt8ToByte (r.bytes i)
 
 /-- Convert a list of bytes to a `ReadResult n 0` given a proof that the list has length `n`.
 Capability tags are vacuously set by `Fin.elim0`. -/
-def bytesToReadResult {n : Nat} (bs : List Byte) (h : bs.length = n) : V2.ReadResult n 0 where
+def bytesToReadResult {n : Nat} (bs : List Tso.Byte) (h : bs.length = n) : V2.ReadResult n 0 where
   bytes := fun i => byteToUInt8 (bs.get (i.cast h.symm))
   tags  := Fin.elim0
 
 /-- Convert a data function `Fin n → UInt8` to a list of `n` bytes. -/
-def dataToBytes (n : Nat) (data : Fin n → UInt8) : List Byte :=
+def dataToBytes (n : Nat) (data : Fin n → UInt8) : List Tso.Byte :=
   List.ofFn fun i => uInt8ToByte (data i)
 
 /-! ## SC handler -/
