@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Wasm.Wax.Full.Elab.Lane.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.Calls.Defs
 
 @[expose] public section
 
@@ -31,9 +31,9 @@ The lane owns these constructs:
 The dedicated nodes (`contNew`, …, `switch`) are also accepted as parsed input. Upstream
 receives them when it re-types a decompiled module.
 
-As upstream does, a method receiver is elaborated before its arguments, because its static
-type supplies the continuation type immediate, and it is placed last in the operand list,
-which is Wasm stack order. A `tryCatch` keeps the source entry types of each arm in the arm
+The method receiver supplies the continuation type immediate. As in upstream, local
+initialization follows Wasm stack order, with the receiver after the value arguments.
+A `tryCatch` keeps the source entry types of each arm in the arm
 (`TryCatchArm.types`); the lowering builds its block ladder from them.
 
 ## Interfaces
@@ -568,7 +568,8 @@ def contOperandSources (env : Env) (meth : String) (tag : Option Ident) (ct : Id
   | _ => return none
 
 /-- The receiver forms of the resume family and `switch` (`type_cont_method_call`). The
-receiver is elaborated first and placed last. -/
+receiver's type guides omitted block results. Its reads can use locals initialized by
+the value arguments, and its writes take effect after them. -/
 def elabContMethod (env : Env) (h : Elab.Hooks) (i : Instr Loc) (handlers : List OnClause)
     (recv : Instr Loc) (meth : Ident) (args : List (Instr Loc)) : ElabM TypedInstr := do
   let (tag, args) ← match meth.desc with
@@ -585,9 +586,10 @@ def elabContMethod (env : Env) (h : Elab.Hooks) (i : Instr Loc) (handlers : List
       | [.mk (.call (.mk (.get t) _ _) payload) _ _] => pure (some t, payload)
       | _ => fail meth.loc "resume_throw raises a tag applied to its payload, e.g. c.resume_throw(exc(x))."
     | _ => pure (none, args)
-  let recv' ← h.elabInstr recv
-  let ct ← contOperandType env recv'
-  let args' ← elabOperands h args (← contOperandSources env meth.desc tag ct)
+  let (recv', (ct, args')) ←
+    Calls.trailingOperand i.info (h.elabInstr recv) (contOperandType env) fun ct => do
+      let args' ← elabOperands h args (← contOperandSources env meth.desc tag ct)
+      return (ct, args')
   let ops := args' ++ [recv']
   match meth.desc, tag with
   | "resume", _ => finishResume env i.info i.hints ct handlers ops
@@ -596,21 +598,24 @@ def elabContMethod (env : Env) (h : Elab.Hooks) (i : Instr Loc) (handlers : List
   | "switch", some t => finishSwitch env i.info i.hints ct t ops
   | _, _ => fail meth.loc s!"There is no continuation method '{meth.desc}'."
 
-/-- The `k::new(f)` and `k::bind(a, …, c)` constructors (`type_cont_construct_call`). -/
+/-- The `k::new(f)` and `k::bind(a, …, c)` constructors (`type_cont_construct_call`).
+In a bind, `c` supplies the source signature but runs after the bound operands. -/
 def elabContConstruct (env : Env) (h : Elab.Hooks) (i : Instr Loc) (callee : Loc) (ns name : Ident)
     (args : List (Instr Loc)) : ElabM TypedInstr := do
   match name.desc, args.reverse with
   | "bind", c :: revBound => do
-    let c' ← h.elabInstr c
-    let src ← contOperandType env c'
-    -- `bind_bound_types`: the leading parameters of `src` that `ns` binds away.
-    let srcs ← match env.conts.lookup src.desc, env.conts.lookup ns.desc with
-      | some s, some d =>
-        if d.sig.params.length ≤ s.sig.params.length then
-          pure (some (← resolveAll src.loc (s.sig.params.take (s.sig.params.length - d.sig.params.length))))
-        else pure none
-      | _, _ => pure none
-    let bound' ← elabOperands h revBound.reverse srcs
+    let (c', (src, bound')) ←
+      Calls.trailingOperand i.info (h.elabInstr c) (contOperandType env) fun src => do
+        -- `bind_bound_types` gives the leading parameters of `src` that `ns` binds away.
+        let srcs ← match env.conts.lookup src.desc, env.conts.lookup ns.desc with
+          | some s, some d =>
+            if d.sig.params.length ≤ s.sig.params.length then
+              let n := s.sig.params.length - d.sig.params.length
+              pure (some (← resolveAll src.loc (s.sig.params.take n)))
+            else pure none
+          | _, _ => pure none
+        let bound' ← elabOperands h revBound.reverse srcs
+        return (src, bound')
     finishContBind env i.info i.hints src ns (bound' ++ [c'])
   | "new", [f] => do finishContNew env i.info i.hints ns (← h.elabInstr f)
   | "new", _ => fail callee s!"This instruction expects 1 operand(s) but {args.length} was/were provided."

@@ -28,6 +28,36 @@ def run (src : String) : String :=
 #guard run "#[export = \"add\"]\nfn add(x: i32, y: i32) -> i32 { x + y; }\n" ==
   "0061736d0100000001070160027f7f017f030201000707010361646400000a09010700200020016a0b0018046e616d6501060100036164640209010002000178010179"
 
+/-! ### Signed Int32 hex spellings in packed data
+
+WAX v0.3.0 keeps the spelling in both text modes. In the binary, the passive
+segments start with `80`, `00 80`, `00 80` and `ff`, respectively. -/
+
+def packedHex : String :=
+  "data a = [i8: 0xffff_ff80, 0xffffffff, 255];\n" ++
+  "data b = [i16: 0xffff8000, 0xffffff01, 65535];\n" ++
+  "data c = [v128: i16x8(0xffff8000, 1, 2, 3, 4, 5, 6, 7)];\n" ++
+  "data d = [v128: i8x16(0xffffffff, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)];\n"
+
+def packedHexWat : String :=
+  "(data $a (i8 0xffff_ff80 0xffffffff 255))\n" ++
+  "(data $b (i16 0xffff8000 0xffffff01 65535))\n" ++
+  "(data $c (v128 i16x8 0xffff8000 1 2 3 4 5 6 7))\n" ++
+  "(data $d (v128 i8x16 0xffffffff 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15))\n"
+
+#guard (parseString packedHex).toOption.isSome
+#guard (compileWat {} .wax packedHex.toUTF8).toOption == some packedHexWat
+#guard (compileWat {} .plain packedHex.toUTF8).toOption == some packedHexWat
+#guard run packedHex ==
+  "0061736d010000000c01040b3204010380ffff0106008001ffffff0110008001000200030004000500060007000110ff0102030405060708090a0b0c0d0e0f0014046e616d65090d04000161010162020163030164"
+
+-- Instruction lanes do not have the Int32 spelling rule of data lanes.
+#guard (compile {} "fn f() -> v128 { v128::i16x8(0xffff8000, 1, 2, 3, 4, 5, 6, 7); }".toUTF8).toOption.isNone
+
+-- Not arbitrary truncation, nor unsigned decimal reinterpretation.
+#guard ["i8: 0xffffff7f", "i16: 0xffff7fff", "i8: 0x100", "i8: 4294967295"].all fun item =>
+  (compile {} ("data a = [" ++ item ++ "];\n").toUTF8).toOption.isNone
+
 /-! ### Unresolved conditionals
 
 Each case was compared with `wax` v0.3.0: `-f wasm`, `-f wat --unfold` (the layout
@@ -1480,6 +1510,13 @@ def inlineAccepted : List (String × String × String) := [
   ("#[export = \"f\"]\nfn f(x: i32) -> i32 {\n    5;\n    dispatch x [ 'a, else 'b ] {\n        'b: { }\n        'a: { 6; }\n    }\n    _ * _;\n}\n",
    "0061736d0100000001060160017f017f03020100070501016600000a1501130041050240024020000e0101000b0b41066c0b001e046e616d6501040100016602060100010001780309010002000161010162",
    "(func $f (export \"f\") (param $x i32) (result i32)\n  i32.const 5\n  block $a\n    block $b\n      local.get $x\n      br_table $a $b\n    end\n  end\n  i32.const 6\n  i32.mul\n)\n"),
+  -- A fresh binding in the last written dispatch arm or in a match default.
+  ("fn f() -> i32 { dispatch 0 [ else 'a ] { 'a: { let y = 7; } } y }\n",
+   "0061736d010000000105016000017f030201000a14011201017f024041000e00000b4107210020000b001b046e616d6501040100016602060100010001790306010001000161",
+   "(func $f (result i32)\n  (local $y i32)\n  block $a\n    i32.const 0\n    br_table $a\n  end\n  i32.const 7\n  local.set $y\n  local.get $y\n)\n"),
+  ("fn f(x: &?any) -> i32 { match x { _ => { let y = 7; } } y }\n",
+   "0061736d0100000001060160016e017f030201000a0c010a01017f4107210120010b0016046e616d650104010001660209010002000178010179",
+   "(func $f (param $x anyref) (result i32)\n  (local $y i32)\n  i32.const 7\n  local.set $y\n  local.get $y\n)\n"),
   -- A non-null local assigned in the trailing arm is initialized after the statement; a
   -- default-only match (its scrutinee typed, not emitted); a statement in a block with
   -- parameters, whose trailing arm's hole takes the block's argument.
@@ -1496,6 +1533,21 @@ def inlineAccepted : List (String × String × String) := [
   (compile {} src.toUTF8).toOption.map hex == some bin &&
   (compileWat {} .wax src.toUTF8).toOption == some wat &&
   (compileWat {} .plain src.toUTF8).toOption == some wat
+
+/-- A trailing binding stops at an enclosing block or operand boundary. A non-null
+declaration in the enclosing scope still needs an assignment there. Check the typing
+error in each mode so an unbound name cannot pass for an uninitialized local. -/
+def inlineScopeRejected : List (String × String) := [
+  ("fn f(r: &?any) -> i32 { match r { null => { dispatch 0 [ else 'a ] { 'a: { let y = 7; } } return y; } _ => {} } y }",
+   "unbound variable `y`"),
+  ("fn f() -> i32 { return (dispatch 0 [ else 'a ] { 'a: { let y = 7; } }, y); }",
+   "unbound variable `y`"),
+  ("fn f(r: &?any) -> i32 { return (match r { _ => { let y = 7; } }, y); }",
+   "unbound variable `y`"),
+  ("fn f(r: &any) -> &any { match r { _ => { let y: &any; do { y = r; } } } y }",
+   "The local variable 'y' has not been initialized.")]
+#guard inlineScopeRejected.all fun (src, msg) =>
+  (typingIn {} src).all fun err => err.any (·.endsWith msg)
 
 /-- Rejected by the reference with "This value remains on the stack.": a `dispatch` or
 `match` leaving a value as an operand (a `let` initializer, an operator's operand, a
@@ -1534,12 +1586,19 @@ callee's own writes are not visible to the arguments. Compared with `wax` v0.3.0
 binary (`name` section included) and `-f wat --unfold` (both WAT modes here). -/
 
 /-- Accepted:
+* a continuation receiver or bind source reading a local initialized by an earlier operand;
 * a callee reading the local its argument initializes;
 * the nested call `k(g)(k := g)`;
 * a callee that calls a function on it, emitted once;
 * the initialization in the second argument;
 * a struct-field callee. -/
 def trailingAccepted : List (String × String × String) := [
+  ("type ft = fn(&cont);\ntype ct = cont ft;\ntype ft0 = fn();\ntype ct0 = cont ft0;\nfn f(g: &ct) -> &ct0 { let k: &ct; ct0::bind(k := g, k) }\n",
+   "0061736d0100000001140560016468005d006000005d0260016401016403030201040a10010e01016401200022012001e101030b002b046e616d65010401000166020901000200016701016b041304000266740102637402036674300303637430",
+   "(type $ft (func (param (ref cont))))\n(type $ct (cont $ft))\n(type $ft0 (func))\n(type $ct0 (cont $ft0))\n(func $f (param $g (ref $ct)) (result (ref $ct0))\n  (local $k (ref $ct))\n  local.get $g\n  local.tee $k\n  local.get $k\n  cont.bind $ct $ct0\n)\n"),
+  ("type ft = fn(&cont);\ntype ct = cont ft;\nfn f(g: &ct) { let k: &ct; k.resume(k := g); }\n",
+   "0061736d01000000010d0360016468005d006001640100030201020a10010e01016401200022012001e301000b0021046e616d65010401000166020901000200016701016b0409020002667401026374",
+   "(type $ft (func (param (ref cont))))\n(type $ct (cont $ft))\n(func $f (param $g (ref $ct))\n  (local $k (ref $ct))\n  local.get $g\n  local.tee $k\n  local.get $k\n  resume $ct\n)\n"),
   ("type FT = fn(&FT);\n#[export = \"f\"]\nfn f(g: &FT) {\n    let k: &FT;\n    k((k := g));\n}\n",
    "0061736d01000000010601600164000003020100070501016600000a0f010d0101640020002201200114000b001d046e616d65010401000166020901000200016701016b04050100024654",
    "(type $FT (func (param (ref $FT))))\n(func $f (export \"f\") (param $g (ref $FT))\n  (local $k (ref $FT))\n  local.get $g\n  local.tee $k\n  local.get $k\n  call_ref $FT\n)\n"),
@@ -1561,11 +1620,17 @@ def trailingAccepted : List (String × String × String) := [
   (compileWat {} .plain src.toUTF8).toOption == some wat
 
 /-- Rejected by the reference ("The local variable 'k' has not been initialized."):
+* a value that would need a write from the continuation receiver or bind source;
 * the callee's write seen by an argument (`(k := g)(k)`);
 * the same through a nested call;
 * an argument read before a later argument's write;
 * a read nothing initializes. -/
 def trailingRejected : List String := [
+  "type ft = fn(&cont);\ntype ct = cont ft;\ntype ft0 = fn();\ntype ct0 = cont ft0;\nfn f(g: &ct) -> &ct0 { let k: &ct; ct0::bind(k, k := g) }\n",
+  "type ft = fn(&cont);\ntype ct = cont ft;\nfn f(g: &ct) { let k: &ct; (k := g).resume(k); }\n",
+  "type ft = fn(&cont);\ntype ct = cont ft;\ntag err(&cont);\ntag hop();\nfn f(g: &ct) { let k: &ct; (k := g).resume_throw(err(k)) on [hop -> switch]; }\n",
+  "type ft = fn(&cont);\ntype ct = cont ft;\nfn ex(v: &cont) -> &?exn { null }\nfn f(g: &ct) { let k: &ct; (k := g).resume_throw_ref(ex(k)); }\n",
+  "type back_ft = fn();\ntype back_ct = cont back_ft;\ntype ft = fn(&cont, &?back_ct);\ntype ct = cont ft;\ntag hop();\nfn f(g: &ct) { let k: &ct; (k := g).switch(k, tag: hop); }\n",
   "type FT = fn(&FT);\n#[export = \"f\"]\nfn f(g: &FT) {\n    let k: &FT;\n    (k := g)(k);\n}\n",
   "type FT = fn(&FT) -> &FT;\nfn pick(x: &FT) -> &FT { x }\n#[export = \"f\"]\nfn f(g: &FT) -> &FT {\n    let k: &FT;\n    pick((k := g))(k);\n}\n",
   "type FT = fn(&FT, &FT);\n#[export = \"f\"]\nfn f(g: &FT) {\n    let k: &FT;\n    k(k, (k := g));\n}\n",
@@ -1595,5 +1660,80 @@ def trailingIndexAccepted : List (String × String × String) := [
     compileWat {} .plain "type FT = fn(&FT);\nfn h: FT (x: &FT) {}\ntable t: &?FT [1];\nelem e: &?FT @ t[0] = [h];\n#[export = \"f\"]\nfn f(g: &FT) {\n    let k: &FT;\n    t[(k := g) is &FT](k);\n}\n".toUTF8 |>.map (fun _ => ())].all fun
   | .error (.typing m) => m.endsWith "The local variable 'k' has not been initialized."
   | _ => false
+
+/-- The descriptor fixes the field types. Wasm pushes the fields before the descriptor. -/
+def descInitSrc (allocation : String) : String :=
+  "rec {\n    type o = descriptor od { x: &od };\n    type od = describes o {};\n}\n" ++
+  "fn f(g: &!od) -> &o { let k: &!od; " ++ allocation ++ " }\n"
+
+-- wax v0.3.0 with `-X custom-descriptors`, including the name section and both unfolded texts.
+#guard
+  let src := (descInitSrc "{descriptor(k) | x: k := g}").toUTF8
+  let wat := "(rec\n  (type $o (descriptor $od) (struct (field $x (ref $od))))\n" ++
+    "  (type $od (describes $o) (struct))\n)\n" ++
+    "(func $f (param $g (ref (exact $od))) (result (ref $o))\n" ++
+    "  (local $k (ref (exact $od)))\n  local.get $g\n  local.tee $k\n  local.get $k\n  struct.new_desc $o\n)\n"
+  (compile cdOpts src).toOption.map hex == some
+    "0061736d010000000116024e024d015f016401004c005f006001646201016400030201020a11010f0101646201200022012001fb20000b0028046e616d65010401000166020901000200016701016b04080200016f01026f640a06010001000178" &&
+  (compileWat cdOpts .wax src).toOption == some wat &&
+  (compileWat cdOpts .plain src).toOption == some wat
+
+-- A descriptor tee cannot initialize the earlier field read. Reject there in every mode.
+#guard (typingIn cdOpts (descInitSrc "{descriptor(k := g) | x: k}")).all
+  (· == some "137-138: The local variable 'k' has not been initialized.")
+
+/-- The first test refines the fall-through to non-null during typing. WAX v0.3.0
+still uses the nullable scrutinee for the next generated cast's source immediate. -/
+def nullThenCast (scrutinee target : String) : String :=
+  "#[export = \"f\"]\nfn f(v: " ++ scrutinee ++ ") -> i32 {\n    match v {\n" ++
+  "        null => { return 0; }\n        " ++ target ++ " => { return 1; }\n" ++
+  "        _ => { return 2; }\n    }\n}\n"
+
+-- At byte 0x2d, flag 01 in `fb 18 01 01 6e 6c` means only the source admits null.
+#guard
+  let src := nullThenCast "&?any" "&i31"
+  let wat := "(func $f (export \"f\") (param $v anyref) (result i32)\n" ++
+    "  block $default\n    block $arm_1 (result (ref i31))\n      block $arm\n" ++
+    "        local.get $v\n        br_on_null $arm\n        br_on_cast $arm_1 anyref (ref i31)\n" ++
+    "        drop\n        br $default\n      end\n      i32.const 0\n      return\n    end\n" ++
+    "    drop\n    i32.const 1\n    return\n  end\n  i32.const 2\n  return\n)\n"
+  run src == "0061736d0100000001060160016e017f03020100070501016600000a25012300024002646c02402000d500fb1801016e6c1a0c020b41000f0b1a41010f0b41020f0b002d046e616d6501040100016602060100010001760318010003000764656661756c74010561726d5f31020361726d" &&
+  (compileWat {} .wax src.toUTF8).toOption == some wat &&
+  (compileWat {} .plain src.toUTF8).toOption == some wat
+
+-- An explicit null branch inside the scrutinee still refines its result to non-null.
+#guard
+  let src := "fn f(v: &?any) -> i32 { 'nil: do { match (br_on_null 'nil v) { " ++
+    "null => { return 0; } &i31 => { return 1; } _ => { return 2; } } } 3 }"
+  (compile {} src.toUTF8).toOption.isSome &&
+  [Wat.Mode.wax, .plain].all fun mode =>
+    (compileWat {} mode src.toUTF8).toOption.any (·.contains "br_on_cast $arm_1 (ref any) (ref i31)")
+
+-- A later cast cannot widen the recovered source. Check both nullability and heap type.
+#guard [nullThenCast "&any" "&?i31", nullThenCast "&?struct" "&i31"].all fun src =>
+  (typingIn {} src).all fun e => e.any (·.endsWith "the first type must be a supertype of the second one.")
+
+-- With custom descriptors enabled, both casts are within one heap hierarchy.
+#guard [(nullThenCast "&any" "&?i31", "(ref any) i31ref"),
+        (nullThenCast "&?struct" "&i31", "structref (ref i31)")].all fun (src, types) =>
+  (compile cdOpts src.toUTF8).toOption.isSome &&
+  [Wat.Mode.wax, .plain].all fun mode =>
+    (compileWat cdOpts mode src.toUTF8).toOption.any (·.contains ("br_on_cast $arm_1 " ++ types))
+
+-- A bottom source falls back to the target heap. The next cast must admit that residual.
+#guard (typingIn {} ("fn f() -> i32 { match null { null => { return 0; } " ++
+  "&i31 => { return 1; } &struct => { return 2; } _ => { return 3; } } }")).all
+    fun e => e.any (·.endsWith "incompatible match cast operand")
+
+-- A polymorphic scrutinee survives the first cast. Each generated source
+-- falls back to its own target, even with a null test between the casts.
+#guard
+  let src := "fn f() -> i32 { match null! { &?i31 => { return 0; } null => { return 1; } " ++
+    "&eq => { return 2; } _ => { return 3; } } }"
+  [{}, cdOpts].all fun opts =>
+    (compile opts src.toUTF8).toOption.any (fun b => (hex b).contains "fb1800026d6d") &&
+    [Wat.Mode.wax, .plain].all fun mode =>
+      (compileWat opts mode src.toUTF8).toOption.any fun w =>
+        w.contains "br_on_cast $arm i31ref i31ref" && w.contains "br_on_cast $arm_2 (ref eq) (ref eq)"
 
 end Silmaril.Wasm.Wax.Full.Pipeline.Tests

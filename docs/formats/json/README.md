@@ -20,6 +20,7 @@ lake build --wfail +Silmaril.Formats.Json.DocExamples +Silmaril.Formats.JsonPoin
 | Page | What it covers |
 | --- | --- |
 | **Overview** (this page) | Choosing a JSON flavor on `main`, quick orientation, links to deeper project docs |
+| [Structural JSON events](events.md) | Ordered AST reconstruction, prefix and complete-input laws |
 | [Flavors, tradeoffs, and public API inventory](flavors-and-tradeoffs.md) | Duplicate keys, member order, UTF-16 surrogates, number & byte models, proof status, and module inventory |
 | [Loading JSON and using macros](loading-and-macros.md) | `json%`, `json_data`, `dasl_json`, runtime/pure parsing from `String`/`Bytes`/`KLBytes`, and printing |
 | [Querying, path lookup, and manipulation](querying-and-manipulation.md) | Single-value paths (`Lean.Json`, `JsonWire.Path`, `RawJsonPath`, `JsonPathProfile`, `dasl_path%`), validation/profiles, tree transforms, and current gaps |
@@ -35,6 +36,7 @@ lake build --wfail +Silmaril.Formats.Json.DocExamples +Silmaril.Formats.JsonPoin
 | --- | --- | --- | --- |
 | Everyday Lean tooling, CLI config, `FromJson`/`ToJson` | `Lean.Json` (Lean core) | `Lean.Data.Json` (`json%`, `Json.parse`) | Ergonomic and fast; no Silmaril byte-language proof; `Json.parse` rejects duplicate keys, while `Json.mkObj` overwrites duplicate keys in the underlying map |
 | Verified RFC 8259 / JSONC / JSON5 byte parsing, CST, or printing | `Silmaril.Formats.JsonWire` | `Silmaril.Formats.JsonWire.Thms` (`parse?`, `parseCst?`, `encode`) | Proved exact acceptance of `JsonBytes.language .rfc8259` (`parse?_isSome_iff`) and round-trip (`parse_encode`); keeps order, duplicates, UTF-16 surrogates, and exact `Decimal`s |
+| Separate lexical and structural checks | [RFC tokens](tokens.md) | `JsonWire.Tokens.Thms` | Exact payloads and punctuation, prefix and complete reads, proved agreement with `JsonWire.parse?` |
 | Extensional mathematical JSON trees (order-independent, no duplicates) | `Silmaril.Formats.Json` / `RfcJson` | `Silmaril.Formats.Json.Extensional`, `Json.RfcParser` | Objects are `Finset`-indexed families; duplicate keys are unrepresentable (`RawSyn.validate` rejects them) |
 | Canonical sorted raw representative of an extensional tree | `Silmaril.Formats.OrderedJson` | `Silmaril.Formats.Json.Ordered` | Unique sorted-key raw tree (`SortedKeys` proof); data-level canonicalization, not JCS byte canonicalization |
 | Verified parsing into existing `Lean.FromJson` decoders | `Silmaril.Formats.Json.Decode` | `Silmaril.Formats.Json.Decode.Defs` (`parseLean?`, `toLean?`) | Explicit duplicate-key and unpaired-surrogate rejection before handing off to `Lean.Json` |
@@ -51,9 +53,9 @@ lake build --wfail +Silmaril.Formats.Json.DocExamples +Silmaril.Formats.JsonPoin
 
 - [Byte languages of formats: coverage](../languages.md) — proved inclusions and non-inclusions for `JsonBytes`, `JsonNumbers`, and `JsonLines`
 - [Checked parsing index](../parsing-index.md) — `JsonNumbers.Token` and `JsonNumbers.Binary64` checked paths
-- [JSON as DASL values](../../projects/dasl-json.md) — `dasl_json`, `Source.Document`, physical index, and `dasl_path%`
-- [JSON Schema 2020-12 over JSON and DASL](../../projects/json-schema.md) — schema loader, validation semantics, and MASL/Web Tiles
+- [JSON as DASL values](../../projects/formats/dasl-json.md) — `dasl_json`, `Source.Document`, physical index, and `dasl_path%`
+- [JSON Schema 2020-12 over JSON and DASL](../../projects/formats/json-schema.md) — schema loader, validation semantics, and MASL/Web Tiles
 - [Token-partition manifests for JSON and JSON Lines](../../projects/json-partition.md) — `JsonWire.parseCst?` manifests and `KBytes` ropes
-- [RFC 8259 JSON parser demo](../../projects/json-parser-demo.md) and [KBytes backend](../../projects/json-kbytes-backend.md) — `JsonDemo` list and `KBytes`/`KTokens` backends
+- [RFC 8259 JSON parser demo](../../projects/formats/json-parser-demo.md) and [KBytes backend](../../projects/formats/json-kbytes-backend.md) — `JsonDemo` list and `KBytes`/`KTokens` backends
 - [Absolute singular JSON reads](../../../Silmaril/Formats/JsonPathProfile/README.md) — RFC 9535 singular and SQLite `json_extract` path lowering
 - [Silmaril conventions](../../conventions/README.md) — repo-wide conventions for bytes, parsers, and numbers

@@ -207,15 +207,15 @@ Declared limits (binary direction):
 | `stack-switching/symmetric_switch.wat` | roundtrip | the elem declare segment is not preserved but regenerated from ref.func uses in code order (undocumented): the input's declare func $ping $pong recompiles as declare func $pong $ping |
 | `stack-switching/symmetric_switch.wat` | faithful | the elem declare segment is regenerated in ref.func use order, as for roundtrip |
 
-Source direction (223 accepted cases of tests/wax-full/cases):
+Source direction (230 accepted cases of tests/wax-full/cases):
 
 | check | outcomes over the accepted source cases |
 |---|---|
-| roundtrip | bytes: 207, differs: 16 |
-| faithful | bytes: 213, differs: 10 |
-| names | lost 1 of 13: 1, lost 1 of 2: 1, lost 1 of 3: 2, lost 1 of 5: 1, lost 1 of 6: 1, lost 5 of 12: 1, lost 5 of 7: 1, lost 6 of 29: 1, ok: 214 |
-| custom | ok: 223 |
-| fixpoint | differs: 4, ok: 219 |
+| roundtrip | bytes: 214, differs: 16 |
+| faithful | bytes: 220, differs: 10 |
+| names | lost 1 of 13: 1, lost 1 of 2: 1, lost 1 of 3: 2, lost 1 of 5: 1, lost 1 of 6: 1, lost 5 of 12: 1, lost 5 of 7: 1, lost 6 of 29: 1, ok: 221 |
+| custom | ok: 230 |
+| fixpoint | differs: 4, ok: 226 |
 
 Declared limits (source direction, sources.toml):
 
@@ -375,7 +375,7 @@ that the full Wax parser reads back. The reference is
 is `src/lib-wax/output.ml`. Its own account of round trips is
 `docs/src/correspondence/round_trip.md`.
 
-The named Wax fragment (`Silmaril.Wasm.Wax.*`, see [Wax](wasm-wax.md)) is a separate development.
+The named Wax fragment (`Silmaril.Wasm.Wax.*`, see [Wax](wasm/wasm-wax.md)) is a separate development.
 The full-language modules are split between owners:
 
 - Other lanes own `Silmaril.Wasm.Wax.Full.{Syntax,Lex,Parse,Elab,Compile,Theory}`.
@@ -439,9 +439,14 @@ only an address width and limits, so there is no shared flag or custom page size
 - **Size guards.** Input validation rejects limits above `2^16` pages for `i32` or `2^48` pages
   for `i64`, or `min > max`, before conversion. Wax lowering rejects the same text with the same
   bounds, so every memory the decompiler accepts lowers.
-- **Still out of domain:** memory imports, data segments, and every memory instruction (loads,
-  stores, `memory.size`, `memory.grow`, bulk memory). Tables, element segments and tags remain
-  out of domain too.
+- **Memory imports.** A single unexported plain memory import can replace the defined memories.
+  It keeps its position among imports, external names, address type and limits and is named
+  `m_0`. `Convert.importField_memory` proves the local conversion preserves the function and
+  global counters. `RoundTrip/MemoryTests` checks full Core equality by evaluation on examples,
+  not a general compile-back theorem. Multiple memory imports, mixed imported/defined memories
+  and memory re-exports are rejected.
+- **Instructions.** Size, grow, fill, copy, full-width scalar and packed integer accesses are
+  supported. Data segments, tables, element segments and tags remain out of domain.
 - **Export order.** Recompilation lists exports field by field: exports of imported functions
   and globals first, then memory exports, then exports of *defined* globals and functions. A
   module is accepted only when its export section already has that order. Several exports of one
@@ -460,10 +465,11 @@ Evidence is in `RoundTrip/MemoryTests.lean`.
 - A module with an imported function and a memory exports, in order, the import, the memory
   twice (both name orders) and a defined function, and round-trips. A memory export before the
   import export is rejected.
-- Memory imports, data segments and `memory.size` are rejected.
+- A sole memory import before or after a function import round-trips, including `memory.size`
+  on memory32 and an i32 load/store on memory64. Invalid indices and address widths fail validation.
 
 These are evaluated checks (`#guard`); the export-order rejection and the normal form are also
-kernel-checked. No parametric round-trip theorem covers memories yet, and none is claimed.
+kernel-checked. The parametric results below concern defined memories, not imports.
 
 **Parametric source side (`Param/MemPlain`).** For a plain memory field, these are proved for
 every name `x` with `IdentOk x ':'`, either address type and all `u64` limits:
@@ -2072,8 +2078,11 @@ Task.lowerBT t e` proves that production `Lower.lowerModule` returns exactly `bt
 every module `SameUpToLoc` the decompiled AST `bAst t e`.
 
 The bound `hd` is shared by both production dispatchers. It gives elaboration's
-`e.depth ≤ 99999` and lowering's `e.depth + 2 ≤ Lower.dispatchFuel`. The bound is real: both
-dispatchers stop at fuel `100000`.
+`e.depth ≤ 99999` and lowering's `e.depth + 2 ≤ Lower.dispatchFuel`. Elaboration's half is real:
+`Elab.elabAt` stops at fuel `100000`. Lowering's half is no longer needed. `lowerAt` falls back to
+an input-derived budget when its fuel runs out, and `Lower.Total.lowerAt_lanesWith` says
+`lowerAt (lanesWith L) n i = lowerWith (lanesWith L) i` at every fuel `n`. A lowering lemma at
+fuel `e.depth + 2` therefore holds for `lowerWith` with no bound.
 
 The proof composes:
 
@@ -2459,7 +2468,7 @@ The proved statements are:
   `fieldTargets m` is the function targets `idx 0, …, idx (nfi m + m.funcs.length - 1)`, the
   global targets `idx 0, …, idx (ngi m + m.globals.length - 1)` and the memory targets
   `idx 0, …, idx (m.memories.length - 1)` (`fieldTargets_perm`). The memory block is numbered
-  from `0` because `decompile` rejects memory imports. It models that supported domain, not the
+  from `0` because `decompile` rejects mixing imported and defined memories. It models that supported domain, not the
   memory index space of a module with memory imports: it does not apply the offset `k` of `k`
   memory imports, and there membership need not identify an actual defined memory. `nfi` and `ngi` count
   exactly the imports the fold numbers as functions and globals, and `Convert.idx` reduces modulo
