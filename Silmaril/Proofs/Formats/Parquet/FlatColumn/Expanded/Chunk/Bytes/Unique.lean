@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Defs
+import Silmaril.Formats.Compression.Lossless.Thms
 import Silmaril.Formats.Parquet.FlatColumn.Expanded.Thms
 import Silmaril.Formats.Parquet.Page.Header.Wire.Chain.Thms
 
@@ -8,6 +9,7 @@ public section
 
 namespace Silmaril.Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Unique
 
+open Silmaril.Formats.Compression
 open Silmaril.Formats.Parquet
 open Silmaril.Formats.Parquet.FlatColumn.Expanded
 open Silmaril.Formats.Parquet.FlatColumn.Expanded.RequiredChunk
@@ -15,34 +17,44 @@ open Silmaril.Formats.Parquet.PageBody (table)
 
 variable {codecId : Int} {source : Silmaril.Formats.Bytes}
 
-/-- Required pages have no level prefix. With the flag off, codec 0 in the
-default table leaves the entire stored body unchanged. -/
-private theorem rawPage {counts : V2Counts} {sizes : ScalarPage.Sizes}
+/-- There is no level prefix on a required page, so the effective codec
+relates the whole stored body to the PLAIN value region. -/
+private theorem expansion {counts : V2Counts} {sizes : ScalarPage.Sizes} {flag : Bool}
     {stored : List UInt8} {slots : List (Option Int32)}
-    (h : RequiredV2PageWith table codecId sizes counts (some false) stored slots) :
-    RequiredV2Int32 counts [] stored slots := by
+    (h : RequiredV2PageWith table codecId sizes counts (some flag) stored slots) :
+    ∃ values, table.interpret (ScalarPage.v2Codec codecId (some flag)) stored values ∧
+      RequiredV2Int32 counts [] values slots := by
   obtain ⟨levels, values, body, plain⟩ := h
-  obtain ⟨_, _, _, _, flag, version, _, _, _, encoded, split, slice⟩ := body
+  obtain ⟨_, _, _, _, _, version, _, _, _, encoded, split, slice⟩ := body
   cases version
   have empty := plain.2.1
   subst levels
   simp only [List.nil_append] at split
   subst encoded
-  obtain ⟨e, lookup, related⟩ := slice.2.2
-  change some (PageBody.Expands .uncompressed) = some e at lookup
-  cases Option.some.inj lookup
-  change values = stored at related
-  exact related ▸ plain
+  exact ⟨values, Lossless.decodes_iff_interpret.mp slice.2.2, plain⟩
 
-private theorem frameUnique :
+private theorem frameUnique {f : Page.Frame} {xs ys : List (Option Int32)}
+    (h : FramePage table codecId source f xs) (k : FramePage table codecId source f ys)
+    (law : ∀ m, pageMeta f.value = some m →
+      (table.interpret (ScalarPage.v2Codec codecId (some m.isCompressed))).Lawful) : xs = ys := by
+  obtain ⟨m, hm, left⟩ := h
+  obtain ⟨m', hm', right⟩ := k
+  cases Option.some.inj (hm.symm.trans hm')
+  obtain ⟨_, hx, px⟩ := expansion left
+  obtain ⟨_, hy, py⟩ := expansion right
+  rw [law m hm hx hy] at px
+  exact required_unique px py
+
+private theorem rawUnique :
     Relator.RightUnique (fun f slots =>
       (pageMeta f.value).map PageMeta.isCompressed = some false ∧
         FramePage table codecId source f slots) := by
-  rintro f _ _ ⟨raw, m, hm, h⟩ ⟨_, m', hm', h'⟩
-  cases Option.some.inj (hm.symm.trans hm')
+  rintro f _ _ ⟨raw, h⟩ ⟨_, k⟩
+  apply frameUnique h k
+  intro m hm
   simp only [hm, Option.map_some, Option.some.injEq] at raw
-  rw [raw] at h h'
-  exact required_unique (rawPage h) (rawPage h')
+  rw [raw]
+  exact fun hx hy => Eq.trans hx (Eq.symm hy)
 
 theorem unique_uncompressed {framing : Page.Limits} {chunk : Footer.Span}
     {numRows : Nat} {xs ys : List (Option Int32)}
@@ -54,9 +66,23 @@ theorem unique_uncompressed {framing : Page.Limits} {chunk : Footer.Span}
   obtain ⟨_, pages', right, hq, rfl, _⟩ := k
   rw [left.unique wire] at hp
   rw [right.unique wire] at hq
-  have same : pages = pages' := frameUnique.forall₂
+  have same : pages = pages' := rawUnique.forall₂
     ((List.forall₂_and_left frames pages).2 ⟨flags, hp⟩)
     ((List.forall₂_and_left frames pages').2 ⟨flags, hq⟩)
   rw [same]
+
+/-- Both effective codecs are right-unique, so no restriction on the
+sequence of page compression flags is needed. -/
+theorem unique_of_lawful {framing : Page.Limits} {chunk : Footer.Span}
+    {numRows : Nat} {xs ys : List (Option Int32)}
+    (h : ChunkBytes table codecId framing source chunk numRows xs)
+    (k : ChunkBytes table codecId framing source chunk numRows ys)
+    (law : ∀ flag, (table.interpret (ScalarPage.v2Codec codecId (some flag))).Lawful) : xs = ys := by
+  have unique : Relator.RightUnique (FramePage table codecId source) :=
+    fun _ _ _ hp hq => frameUnique hp hq (fun m _ => law m.isCompressed)
+  obtain ⟨_, _, left, hp, rfl, _⟩ := h
+  obtain ⟨_, _, right, hq, rfl, _⟩ := k
+  rw [left.unique right] at hp
+  rw [unique.forall₂ hp hq]
 
 end Silmaril.Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Unique
