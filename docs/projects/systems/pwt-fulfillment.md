@@ -297,7 +297,9 @@ clocks of that example. It gives no general RC11 or PwTer equivalence.
 3. Construct the §7 phantom-event map π and program order from a derivation.
    Internal fulfillment in Lemma 5.3 needs witnesses in both inverse images
    and exclusion of intervening tautologically enabled blockers. The
-   disjunction for complete MCA2 denotations and §7 extraction remain open.
+   [§7 extraction guide](pwt-extraction.md) checks projection of a supplied
+   presentation and isolates the missing uniform-witness condition.
+   The disjunction for complete MCA2 denotations remains open.
 
 ## Reproduce
 
