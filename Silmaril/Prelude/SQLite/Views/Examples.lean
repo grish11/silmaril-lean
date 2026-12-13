@@ -1,6 +1,6 @@
 module
 
-import Silmaril.Prelude.SQLite.Views.Thms
+import Silmaril.Prelude.SQLite.Abstract.Thms
 import Silmaril.Prelude.Blob.Facts.Thms
 
 namespace Silmaril.SQLite.Examples
@@ -39,6 +39,15 @@ example : Blob.NoImage (Value.integer 7) := (canon?_eq_none_iff _).1 rfl
 example : Blob.NoImage (none : Value?) := (canon?_eq_none_iff _).1 rfl
 example (b : ByteArray) : Blob.ValEq (Value.blob b) b :=
   ((canon?_eq_some_iff _ _).1 rfl).valEq (Blob.Bytes.spec b)
+
+-- Erase just the BLOB payload. Logical equality survives the conversion.
+example : Silmaril.BlobLike? AbstractValue := inferInstance
+example (a : AbstractValue) : IsCanon Value a := inferInstance
+example (v : Value) : ValEq Value v.eraseBlob v :=
+  v.eraseBlob_canonImage.valEq (Silmaril.Canon.image v)
+example : True := by
+  fail_if_success have : ValueLike AbstractValue := inferInstance
+  trivial
 
 -- Two states can have the same SQL NULL observation and different metadata.
 structure Slot where
