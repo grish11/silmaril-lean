@@ -141,6 +141,16 @@ theorem OmegaRun.prefixAccepts (h : OmegaRun M P e action state) (n : ℕ) :
   obtain ⟨D, _, run⟩ := OmegaRun.initial h n
   exact ⟨D, _, run, rfl⟩
 
+/-- Both prefix representations concatenate the same batches in step order. -/
+theorem OmegaRun.toInfRuns_prefixEvents (h : OmegaRun M P e action state) (n : ℕ) :
+    h.toInfRuns.prefixEvents n =
+      (List.ofFn (fun i : Fin n => action i.val)).flatMap M.emit := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [InfTrace.InfRuns.prefixEvents_succ, ih, List.ofFn_succ_last, List.flatMap_append]
+    simp [OmegaRun.toInfRuns]
+
 end Proofs
 
 end Silmaril.Machine.PomsetRun

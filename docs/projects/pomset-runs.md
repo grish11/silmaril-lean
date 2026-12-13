@@ -30,6 +30,9 @@ following comparisons.
 A projected word alone gives neither the original partial order nor the
 positions of silent actions. Even on a fixed order, one successful schedule
 does not imply that all schedules run.
+[PwT realization](systems/pwt-observations.md#from-a-word-to-a-machine-run)
+adds well-formedness and joint possibility to `Accepts` on the named
+model’s occurrence order.
 
 ## Word-granular memory
 
@@ -100,6 +103,16 @@ original action word and boundary states. `OmegaRun.diverges` gives an
 [actual erased path](../../Silmaril/Foundations/InfiniteTrace.lean).
 `observed_path_iff_exists` preserves a specified state sequence and every
 output batch in both directions when the pomset is existentially quantified.
+
+`OmegaRun.toInfRuns` packages the path as a
+[labelled execution](../../Silmaril/Machine/InfTrace/Defs.lean).
+The state at index i is `state i` and the batch is `M.emit (action i)`,
+even on a silent step. `OmegaRun.toInfRuns_prefixEvents` identifies the
+flattened first n batches with the output in `OmegaRun.prefixAccepts`.
+Conversely, `exists_omegaRun` schedules a pomset along the given
+`InfRuns` state path with exactly its batches. It can choose a fresh
+chain, so this converse cannot identify an earlier partial order.
+
 An infinite path can emit only finitely many observations. The
 [budget counterexample](../../Silmaril/Proofs/Machine/PomsetRun/Examples.lean)
 runs every initial segment of one chain from the same state with the expected
@@ -111,11 +124,8 @@ budget that subsequent steps exhaust.
 1. For a fixed schedule, investigate finite branching or compatible state
    witnesses before deriving an infinite run from finite runs. Arbitrary
    downsets need not be initial segments of a selected enumeration.
-2. For a labelled infinite trace API, package the state path, the stream
-   of output batches and the pointwise transitions. Prove equality of its
-   flattened prefix observations with `OmegaRun.prefixAccepts`. Preserve
-   empty batches and distinguish infinitely many nonempty batches from
-   eventual silence. [Outcome semantics](../../Silmaril/Machine/Behaviour/Semantics.lean)
+2. To classify visible outcomes, distinguish infinitely many nonempty
+   batches from eventual silence. [Outcome semantics](../../Silmaril/Machine/Behaviour/Semantics.lean)
    also requires a final-state policy for finite outcomes.
 3. A correspondence with [phased TSO](../../Silmaril/Semantics/SparcTso/PhasedTso/Thms.lean)
    needs compatible phase witnesses, a schedule for the flattened occurrences

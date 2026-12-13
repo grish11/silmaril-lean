@@ -24,6 +24,20 @@ example (n : ℕ) :
     List.flatMap_eq_nil_iff.mpr (fun _ _ => rfl)
   simpa only [out] using loop.prefixAccepts n
 
+-- A silent first step followed by two outputs per step.
+private def batches : Model Nat Nat Unit Nat :=
+  ⟨⟨fun s a t => a = s ∧ t = s + 1⟩, fun _ => (), fun i => if i = 0 then [] else [i, i]⟩
+
+private theorem ticks : OmegaRun batches chain Equiv.ulift.symm id id :=
+  ⟨fun _ _ h => h, fun _ => rfl, fun _ => ⟨rfl, rfl⟩⟩
+
+example : ticks.toInfRuns.events 0 = [] ∧ ticks.toInfRuns.states 1 = 1 ∧
+    ticks.toInfRuns.prefixEvents 3 = [1, 1, 2, 2] := ⟨rfl, rfl, rfl⟩
+
+example (n : Nat) : PrefixAccepts batches chain 0 (ticks.toInfRuns.prefixEvents n) n := by
+  rw [ticks.toInfRuns_prefixEvents]
+  exact ticks.prefixAccepts n
+
 -- The first transition chooses a finite budget. Every further transition
 -- consumes one unit. All actions have the same visible label.
 private def budget : Model (Option ℕ) Unit Unit Unit :=

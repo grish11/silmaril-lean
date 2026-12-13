@@ -105,7 +105,11 @@ The inclusion maps matter. For example, constant-labelled antichains on
 ℕ and on its power set have the same finite prefix isomorphism classes,
 yet their carriers have different cardinalities. These results make no
 identification of arbitrary posets with a prefix completion or a coinductive type.
-Trace semantics, PWT and institution-specific interpretations remain separate.
+The same carrier and order support
+[substitution by labelled pomsets](../../Silmaril/Semantics/Pomset/Substitution/Thms.lean),
+[isomorphism-closed languages](../../Silmaril/Logic/Pomset/Thms.lean),
+[machine executions](pomset-runs.md) and
+[named PwT observations](systems/pwt-observations.md).
 
 ## Examples and checks
 
