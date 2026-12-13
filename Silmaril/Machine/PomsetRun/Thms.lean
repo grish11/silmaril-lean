@@ -82,6 +82,13 @@ theorem observed_path_iff_exists {out : ℕ → List O} :
         OmegaRun M Q f as state ∧ ∀ i, M.emit (as i) = out i :=
   Proofs.observed_path_iff_exists
 
+/-- A projected execution determines a path and batches, but need not
+determine the original order. The witness may use a fresh chain. -/
+theorem exists_omegaRun (run : InfTrace.InfRuns (observedStep M) s) :
+    ∃ (Q : Pomset.{0} L) (f : ℕ ≃ Q.E) (as : ℕ → A),
+      OmegaRun M Q f as run.states ∧ ∀ i, M.emit (as i) = run.events i :=
+  observed_path_iff_exists.mp run.coherent
+
 /-- Weaken the order without changing any transition or its output. -/
 theorem OmegaRun.of_refinement {Q : Pomset.{z} L} (r : Q.Refinement P)
     (h : OmegaRun M P e action state) :
@@ -103,5 +110,11 @@ theorem OmegaRun.prefixAccepts (h : OmegaRun M P e action state) (n : ℕ) :
     PrefixAccepts M P (state 0)
       ((List.ofFn (fun i : Fin n => action i.val)).flatMap M.emit) (state n) :=
   Proofs.OmegaRun.prefixAccepts h n
+
+/-- Both prefix representations concatenate the same batches in step order. -/
+theorem OmegaRun.toInfRuns_prefixEvents (h : OmegaRun M P e action state) (n : ℕ) :
+    h.toInfRuns.prefixEvents n =
+      (List.ofFn (fun i : Fin n => action i.val)).flatMap M.emit :=
+  Proofs.OmegaRun.toInfRuns_prefixEvents h n
 
 end Silmaril.Machine.PomsetRun

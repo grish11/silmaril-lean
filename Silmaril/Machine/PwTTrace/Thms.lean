@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Machine.PwTTrace.Defs
 public import Silmaril.Semantics.PwT.Sequence.Thms
+import Silmaril.Machine.PomsetRun.Thms
 import Silmaril.Proofs.Machine.PwTTrace.Correspondence
 
 public section
@@ -56,9 +57,18 @@ theorem realizes_iff :
         M.MTr s actions t ∧ actions.flatMap (emit ∘ label) = out := by
   simp only [Realizes, schedule_iff]
 
+/-- Acceptance on the same occurrence order retains one common machine word.
+Well-formedness and joint possibility remain conditions on the PwT model. -/
+theorem realizes_iff_accepts :
+    Realizes P M label emit s out t ↔
+      P.WF ∧ Joint P ∧ PomsetRun.Accepts (machineModel M label emit) P.core s out t := by
+  simp only [realizes_iff, PomsetRun.Accepts, PomsetRun.Runs, machineModel, and_assoc]
+
 theorem realizes_sound (h : Realizes P M label emit s out t) :
-    Observes P emit out ∧ Trace.Runs (projectedStep M label emit) s out t :=
-  Proofs.Machine.PwTTrace.realizes_sound h
+    Observes P emit out ∧ Trace.Runs (projectedStep M label emit) s out t := by
+  refine ⟨?_, (realizes_iff_accepts.mp h).2.2.observed⟩
+  obtain ⟨wf, joint, actions, sched, _, rfl⟩ := h
+  exact ⟨wf, joint, actions.map label, sched, List.flatMap_map ..⟩
 
 /-! ## Laws inherited at the same result -/
 

@@ -58,8 +58,7 @@ theorem joint_of_complete {P : Model} (h : P.Complete) : Joint P := by
   obtain ⟨_, _, _, _, hl⟩ := (mem_theta P e v).mp hv
   simp [w, Action.val, hl]
 
-variable {O S A : Type*} {P : Model} {M : Cslib.LTS S A} {label : A → Action}
-  {emit : Action → List O} {s t : S} {out : List O}
+variable {O : Type*} {P : Model} {emit : Action → List O} {out : List O}
 
 theorem observes_of_equivalent {Q : Model} (h : P.Equivalent Q) (o : Observes P emit out) :
     Observes Q emit out := by
@@ -69,16 +68,5 @@ theorem observes_of_equivalent {Q : Model} (h : P.Equivalent Q) (o : Observes P 
   · exact fun e v hv => agrees e v ((equivalent_theta h e v).mpr hv)
   · exact fun e he => (h.pre e w).mp (pre e ((h.events e).mpr he))
   · exact (schedule_iff Q xs).mpr (((schedule_iff P xs).mp sched).of_iso iso)
-
-theorem realizes_sound (h : Realizes P M label emit s out t) :
-    Observes P emit out ∧ Trace.Runs (projectedStep M label emit) s out t := by
-  obtain ⟨wf, joint, actions, sched, path, rfl⟩ := h
-  refine ⟨⟨wf, joint, actions.map label, sched, List.flatMap_map ..⟩, ?_⟩
-  clear sched
-  induction path with
-  | refl => exact .refl _
-  | stepL h _ ih =>
-    rw [List.flatMap_cons]
-    exact .cons ⟨_, h, rfl⟩ ih
 
 end Silmaril.Proofs.Machine.PwTTrace

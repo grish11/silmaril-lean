@@ -1,7 +1,7 @@
 module
 
 public import Cslib.Foundations.Semantics.LTS.Basic
-public import Silmaril.Machine.Trace
+public import Silmaril.Machine.InfTrace.Defs
 public import Silmaril.Semantics.Pomset.Core.Defs
 
 /-! # Machine executions of labelled pomsets -/
@@ -56,5 +56,16 @@ structure OmegaRun (M : Model S A L O) (P : Pomset.{y} L) (e : ℕ ≃ P.E)
   ordered : ∀ i j, P.lt (e i) (e j) → i < j
   labels : ∀ i, P.label (e i) = M.label (action i)
   steps : ∀ i, M.lts.Tr (state i) (action i) (state (i + 1))
+
+variable {M : Model S A L O} {P : Pomset.{y} L}
+variable {e : ℕ ≃ P.E} {action : ℕ → A} {state : ℕ → S}
+
+/-- Forget the order and labels while retaining each state and output batch. -/
+def OmegaRun.toInfRuns (h : OmegaRun M P e action state) :
+    InfTrace.InfRuns (observedStep M) (state 0) where
+  states := state
+  events i := M.emit (action i)
+  initial_eq := rfl
+  coherent i := ⟨action i, h.steps i, rfl⟩
 
 end Silmaril.Machine.PomsetRun

@@ -49,11 +49,13 @@ for the projected step. The converse from two separate witnesses fails.
 With silent output, a reflexive machine run can match the output of an
 impossible schedule. See the [checked example](../../../Silmaril/Proofs/Cerberus/Bmc/PwTCell/Examples.lean).
 
-The separate generic `Machine.PomsetRun` development (#11611 on #11607)
-can later package the right side of `realizes_iff` as `P.WF ∧ Joint P`
-together with `Accepts` on `P.core`, using the LTS, the label map and
-`emit ∘ label`. This API imports neither branch. A concrete SC or TSO
-instance still needs an action interpretation, initial states and an
+`machineModel M label emit` uses the LTS and label map of the machine
+and emits `emit (label a)` on each action `a`. By `realizes_iff_accepts`,
+realization is equivalent to `P.WF ∧ Joint P` together with
+[generic machine acceptance](../pomset-runs.md#finite-executions) on
+`P.core` with the same endpoints and output. Acceptance supplies one
+action word for both the schedule and the machine path. A concrete SC or
+TSO instance still needs an action interpretation, initial states and an
 execution witness. No transformer simulation, fairness, infinite trace or
 independence under [concurrent swaps](concurrent-traces.md) follows.
 Projection to a quotient class would also forget which representative ran.

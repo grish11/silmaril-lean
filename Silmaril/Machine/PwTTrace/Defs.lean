@@ -1,7 +1,6 @@
 module
 
-public import Cslib.Foundations.Semantics.LTS.Basic
-public import Silmaril.Machine.Trace
+public import Silmaril.Machine.PomsetRun.Defs
 public import Silmaril.Semantics.PwT.Denotation.Defs
 
 /-! # Finite observations of named pomsets with transformers -/
@@ -32,6 +31,11 @@ def Observes (P : Model) (emit : Action → List O) (out : List O) : Prop :=
 /-- Full-support observations of a statement in the pinned Coq profile. -/
 def StmtObserves (α : ThreadId) (s : Stmt) (emit : Action → List O) (out : List O) : Prop :=
   ∃ P, Denotes α s P ∧ Observes P emit out
+
+/-- Keep the machine's transitions and compute each output batch from its PwT label. -/
+def machineModel (M : Cslib.LTS S A) (label : A → Action) (emit : Action → List O) :
+    PomsetRun.Model S A Action O :=
+  ⟨M, label, emit ∘ label⟩
 
 /-- A machine transition and the output of its PwT label. -/
 def projectedStep (M : Cslib.LTS S A) (label : A → Action) (emit : Action → List O)
