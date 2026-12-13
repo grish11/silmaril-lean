@@ -51,9 +51,28 @@ noncomputable def cardinalityEquiv (L : Type v) :
 @[simp] theorem cardinalityEquiv_inr (A : InfinitePomset.{u} L) :
     cardinalityEquiv L (.inr A) = A.toPomset := rfl
 
+theorem cardinalityEquiv_symm_finite (P : Pomset.{u} L) (h : Finite P.E) :
+    (cardinalityEquiv L).symm P = .inl (P.toFinite h) :=
+  (cardinalityEquiv L).symm_apply_eq.mpr rfl
+
+theorem cardinalityEquiv_symm_infinite (P : Pomset.{u} L) (h : Infinite P.E) :
+    (cardinalityEquiv L).symm P = .inr (P.toInfinite h) :=
+  (cardinalityEquiv L).symm_apply_eq.mpr rfl
+
 theorem not_iso_finite_infinite (A : FinitePomset.{u} L) (B : InfinitePomset.{w} L) :
     ¬ Nonempty (Iso A.toPomset B.toPomset) :=
   fun ⟨e⟩ => B.infinite.1 ((finite_iff_of_iso e).1 A.finite)
+
+/-- A list gives one occurrence per position, even for repeated labels. -/
+def FinitePomset.ofList (xs : List L) : FinitePomset.{0} L :=
+  (Pomset.ofList xs).toFinite (by exact inferInstanceAs (Finite (Fin xs.length)))
+
+/-- A stream gives infinitely many occurrences, even with a constant label. -/
+def InfinitePomset.ofStream (f : ℕ → L) : InfinitePomset.{0} L :=
+  (Pomset.ofStream f).toInfinite (by exact inferInstanceAs (Infinite (ULift.{0} ℕ)))
+
+theorem pastFinite_ofStream (f : ℕ → L) : (ofStream f).PastFinite :=
+  fun b => (Set.finite_lt_nat b.down).preimage ULift.down_injective.injOn
 
 /-! ## Preservation and reflection -/
 
@@ -143,6 +162,16 @@ theorem pastFinite_of_finite (h : Finite P.E) : P.PastFinite :=
 
 theorem PastFinite.locallyFinite (h : P.PastFinite) : P.LocallyFinite :=
   fun _ b => (FinitePrefix.principal P b (h b)).finite.subset (fun _ hc => hc.2)
+
+/-- A finite ambient pomset has a largest prefix. -/
+def FinitePomset.fullPrefix (A : FinitePomset.{u} L) : FinitePrefix A.toPomset :=
+  ⟨Set.univ, by have := A.finite; exact Set.finite_univ, fun _ _ => trivial⟩
+
+def FinitePomset.fullPrefixIso (A : FinitePomset.{u} L) :
+    Iso A.fullPrefix.toPomset A.toPomset where
+  toEquiv := ⟨Subtype.val, fun a => ⟨a, trivial⟩, fun _ => rfl, fun _ => rfl⟩
+  lt_iff _ _ := Iff.rfl
+  label_eq _ := rfl
 
 def Embedding.preimage (e : Embedding P Q) (D : FinitePrefix Q) : FinitePrefix P where
   events := {a | e.toEmbedding a ∈ D.events}
@@ -237,9 +266,14 @@ theorem glue_unique (e : Embedding P Q)
     e = f.glue h :=
   Embedding.ext (Function.Embedding.ext (fun a => he (.principal P a (h a)) ⟨a, Or.inl rfl⟩))
 
+theorem glue_surjective_iff :
+    Function.Surjective (f.glue h).toEmbedding ↔ ∀ b, ∃ D a, (f.map D).toEmbedding a = b :=
+  ⟨fun hs b => let ⟨a, ha⟩ := hs b; ⟨.principal P a (h a), ⟨a, Or.inl rfl⟩, ha⟩,
+    Proofs.Semantics.Pomset.Core.value_surjective f h⟩
+
 /-- Joint surjectivity promotes the glued embedding to an isomorphism. -/
 noncomputable def glueIso (onto : ∀ b, ∃ D a, (f.map D).toEmbedding a = b) : Iso P Q :=
-  (f.glue h).toIso (by exact Proofs.Semantics.Pomset.Core.value_surjective f h onto)
+  (f.glue h).toIso ((f.glue_surjective_iff h).2 onto)
 
 theorem glueIso_apply (onto : ∀ b, ∃ D a, (f.map D).toEmbedding a = b)
     (D : FinitePrefix P) (a : D.toPomset.E) :
