@@ -3,11 +3,13 @@ module
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Defs
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Thms
 public import Silmaril.Formats.Parquet.Page.Header.Wire.Chain.Thms
+import Silmaril.Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Unique
 
 /-! Laws of byte-bound required V2 column chunks.
 
 The source-bound relation reads back to the frame chain selected by the wire
 reader, and forgets header bytes to the existing span-bound chunk relation.
+With the default codec table and uncompressed pages it determines the ordered slots.
 No decoder completeness theorem is stated: required decoding is sound only.
 -/
 
@@ -38,5 +40,15 @@ theorem ChunkBytes.toChunk {t : Lossless.Table Lossless.Bytes Int} {codecId : In
     RequiredV2ChunkWith t codecId source chunk numRows slots := by
   obtain ⟨frames, pages, framed, rel, hslots, hlen⟩ := h
   refine ⟨frames, pages, framed.1, framed.2.1, framed.2.2.2.toChain, rel, hslots, hlen⟩
+
+/-- With the default table, V2 PLAIN pages marked uncompressed determine a
+unique list of slots in wire order, whatever the column's codec ID. -/
+theorem ChunkBytes.unique_uncompressed {codecId : Int} {framing : Page.Limits}
+    {source : Silmaril.Formats.Bytes} {chunk : Footer.Span}
+    {numRows : Nat} {xs ys : List (Option Int32)}
+    (h : ChunkBytes table codecId framing source chunk numRows xs)
+    (k : ChunkBytes table codecId framing source chunk numRows ys)
+    (raw : UncompressedPages framing source chunk) : xs = ys :=
+  Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Unique.unique_uncompressed h k raw
 
 end Silmaril.Formats.Parquet.FlatColumn.Expanded.RequiredChunk

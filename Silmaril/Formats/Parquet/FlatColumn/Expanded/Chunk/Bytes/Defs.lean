@@ -27,4 +27,11 @@ def ChunkBytes (t : Lossless.Table Lossless.Bytes Int) (codecId : Int)
     List.Forall₂ (FramePage t codecId source) frames pages ∧
     slots = pages.flatten ∧ slots.length = numRows
 
+/-- The serialized frames all have V2 PLAIN headers with the compression
+flag set to false, regardless of the footer codec. -/
+def UncompressedPages (framing : Page.Limits) (source : Silmaril.Formats.Bytes)
+    (chunk : Footer.Span) : Prop :=
+  ∃ frames, Page.HeaderWire.ChunkFrames framing source chunk frames ∧
+    ∀ f ∈ frames, (pageMeta f.value).map PageMeta.isCompressed = some false
+
 end Silmaril.Formats.Parquet.FlatColumn.Expanded.RequiredChunk
