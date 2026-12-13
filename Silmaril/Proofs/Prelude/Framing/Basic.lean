@@ -27,23 +27,36 @@ theorem exists_extrema (h : ∃ n, ValidPrefix S b n) :
   -- The longest valid prefix leaves the fewest bytes.
   let remaining := fun k => ∃ n, ValidPrefix S b n ∧ n + k = b.size
   have rem {n} (p : ValidPrefix S b n) : remaining (b.size - n) :=
-    ⟨n, p, Nat.add_sub_of_le p.1⟩
+    ⟨n, p, Nat.add_sub_of_le p.bound⟩
   obtain ⟨_, ⟨hi, ph, size⟩, fewest⟩ := exists_least remaining ⟨_, rem pl⟩
-  refine ⟨⟨lo, pl, fun k => least _ k⟩, ⟨hi, ph, fun k => ?_⟩⟩
+  refine ⟨⟨lo, { toValidPrefix := pl, least := fun k => least _ k }⟩,
+    ⟨hi, { toValidPrefix := ph, greatest := fun k => ?_ }⟩⟩
   have := fewest _ (rem k)
-  have := k.1
+  have := k.bound
   omega
 
 theorem prefix_append_iff (tail : ByteArray) (h : n ≤ b.size) :
     ValidPrefix S (b ++ tail) n ↔ ValidPrefix S b n := by
   have fit : n ≤ b.size + tail.size := by omega
-  simp [ValidPrefix, fit, h, ByteArray.extract_append, Nat.sub_eq_zero_of_le h]
+  simp [validPrefix_byteArray_iff, fit, h, ByteArray.extract_append, Nat.sub_eq_zero_of_le h]
 
 theorem min_append (h : MinPrefix S b n) (tail : ByteArray) : MinPrefix S (b ++ tail) n := by
-  refine ⟨(prefix_append_iff tail h.valid.1).2 h.valid, fun {k} hk => ?_⟩
+  refine { toValidPrefix := (prefix_append_iff tail h.toValidPrefix.bound).2 h.toValidPrefix,
+           least := fun {k} hk => ?_ }
   by_cases fits : k ≤ b.size
   · exact h.least ((prefix_append_iff tail fits).1 hk)
-  · exact Nat.le_trans h.valid.1 (Nat.le_of_not_ge fits)
+  · exact Nat.le_trans h.toValidPrefix.bound (Nat.le_of_not_ge fits)
+
+theorem prefix_bytes_append [Bytes S] :
+    ValidPrefix S b n ↔ ∃ x : S, ∃ r : ByteArray, b = bytes x ++ r ∧ (bytes x).size = n := by
+  rw [validPrefix_byteArray_iff]
+  constructor
+  · rintro ⟨fit, ⟨x, hx⟩⟩
+    have eq := Erased.mk_inj.1 ((Bytes.spec x).only hx)
+    refine ⟨x, b.extract n b.size, ?_, ?_⟩ <;> simp [← eq, ByteArray.extract_append_extract, fit]
+  · rintro ⟨x, r, rfl, rfl⟩
+    rw [ByteArray.extract_append_eq_left rfl]
+    exact ⟨by simp, ⟨x, (Bytes.spec x).mem⟩⟩
 
 variable {xs ys : List S} {x : S} {policy : Policy}
 
@@ -52,7 +65,7 @@ theorem cons_iff : Framed policy (x :: xs) b ↔
       IsImage x (ofBytes p) ∧ Framed policy xs r := by
   constructor
   · rintro ⟨n, hn, pos, img, rest⟩
-    have fit := hn.valid.1
+    have fit := hn.valid.bound
     have len : (b.extract 0 n).size = n := by simp [fit]
     refine ⟨b.extract 0 n, b.extract n b.size, ?_, len.symm ▸ hn, len.symm ▸ pos, img, rest⟩
     simp [ByteArray.extract_append_extract, fit]

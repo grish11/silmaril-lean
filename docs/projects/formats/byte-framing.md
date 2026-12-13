@@ -6,12 +6,21 @@ type `S` has image `v`. A value can be valid even if several states represent it
 
 ## One boundary
 
-`Blob.ValidPrefix S input n` checks that `n ≤ input.size` and that the first
-exactly `n` bytes are valid. It places no condition on the remaining bytes.
+`Blob.ValidPrefix S input n` is a proposition class. The input can be any
+`BlobLike` carrier, including an erased `Blob` with no executable bytes.
+The length must fit its canonical blob, and the first exactly `n` bytes
+must be valid. The remaining bytes are unrestricted.
 `validPrefix_iff_segment` gives the equivalent checked read.
+`validPrefix_congr` and the witnesses' `transfer` theorems preserve boundaries
+between carriers with equal blob observations.
 
-* `MinPrefix` and `MaxPrefix` each exist exactly when some length is valid.
-* `UniquePrefix` means the same length is both minimum and maximum.
+* `MinPrefix`, `MaxPrefix` and `UniquePrefix` each inherit validity directly.
+  A unique length is both minimum and maximum.
+* `MinPrefixes S`, `MaxPrefixes S` and `UniquePrefixes S` promise the
+  corresponding witness **if** there is a valid prefix. The first two have
+  default instances because the candidate lengths are bounded. The third is
+  equivalent to `PrefixFree S`. Only the instance from prefix freedom is
+  registered.
 * `PrefixFree S` allows at most one valid length on **every** input.
   [`Sized S`](blob-sizes.md) implies this. `DynSized S` only fixes length per
   state. Even a supported fixed width can have invalid byte patterns.
@@ -21,7 +30,8 @@ import Silmaril.Prelude.Framing.Thms
 
 open Silmaril.Blob
 
-example (b : ByteArray) (n : Nat) (h : ValidPrefix UInt16 b n) :
+example {T : Type} [Image T] [Silmaril.BlobLike T] (b : T) (n : Nat)
+    (h : ValidPrefix UInt16 b n) :
     UniquePrefix UInt16 b n := h.unique
 
 example (xs : List UInt16) : Framed .unique xs (sequenceBytes xs) :=

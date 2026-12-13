@@ -23,35 +23,83 @@ theorem Valid.of_image [Image V S] {s : S} {v : V} (h : IsImage s v) : Valid S v
 
 namespace Blob
 
-variable [Image S] {b p r : ByteArray} {n : Nat}
+universe w
+variable [Image S] {T : Type v} [Image T] [BlobLike T] {input : T}
+variable {U : Type w} [Image U] [BlobLike U] {other : U} {b p r : ByteArray} {n : Nat}
+
+theorem validPrefix_congr (eq : toBlob input = toBlob other) :
+    ValidPrefix S input n ↔ ValidPrefix S other n := by
+  rw [validPrefix_iff, validPrefix_iff, eq]
 
 theorem validPrefix_iff_segment :
-    ValidPrefix S b n ↔ ∃ p, segment? ⟨0, n⟩ b = some p ∧ Valid S (ofBytes p) := by
-  simp [ValidPrefix, segment?, Span.Fits, Span.stop, and_assoc, exists_and_left]
+    ValidPrefix S input n ↔ ∃ p, segment? ⟨0, n⟩ (toBlob input).out = some p ∧
+      Valid S (ofBytes p) := by
+  simp [validPrefix_iff, segment?, Span.Fits, Span.stop, and_assoc, exists_and_left]
+
+theorem validPrefix_bytes_iff [Bytes T] :
+    ValidPrefix S input n ↔ ValidPrefix S (bytes input) n :=
+  validPrefix_congr (toBlob_eq_ofBytes input)
 
 theorem ValidPrefix.full (h : Valid S (ofBytes b)) : ValidPrefix S b b.size := by
-  simpa [ValidPrefix] using h
+  simpa [validPrefix_byteArray_iff] using h
 
-theorem exists_minPrefix_iff : (∃ n, MinPrefix S b n) ↔ ∃ n, ValidPrefix S b n :=
-  ⟨fun ⟨n, h⟩ => ⟨n, h.valid⟩, fun h => (Proofs.Prelude.Framing.exists_extrema h).1⟩
+theorem validPrefix_iff_bytes_append [Bytes S] :
+    ValidPrefix S b n ↔ ∃ x : S, ∃ r : ByteArray, b = bytes x ++ r ∧ (bytes x).size = n :=
+  Proofs.Prelude.Framing.prefix_bytes_append
 
-theorem exists_maxPrefix_iff : (∃ n, MaxPrefix S b n) ↔ ∃ n, ValidPrefix S b n :=
-  ⟨fun ⟨n, h⟩ => ⟨n, h.valid⟩, fun h => (Proofs.Prelude.Framing.exists_extrema h).2⟩
+theorem MinPrefix.transfer (h : MinPrefix S input n) (eq : toBlob input = toBlob other) :
+    MinPrefix S other n :=
+  { toValidPrefix := (validPrefix_congr eq).1 h.toValidPrefix
+    least := fun k => h.least ((validPrefix_congr eq).2 k) }
 
-theorem uniquePrefix_iff : UniquePrefix S b n ↔ MinPrefix S b n ∧ MaxPrefix S b n :=
-  ⟨fun h => ⟨h.toMinPrefix, h.toMaxPrefix⟩,
-    fun ⟨lo, hi⟩ => { toMinPrefix := lo, greatest := hi.greatest }⟩
+theorem MaxPrefix.transfer (h : MaxPrefix S input n) (eq : toBlob input = toBlob other) :
+    MaxPrefix S other n :=
+  { toValidPrefix := (validPrefix_congr eq).1 h.toValidPrefix
+    greatest := fun k => h.greatest ((validPrefix_congr eq).2 k) }
 
-theorem exists_uniquePrefix_iff [PrefixFree S] :
-    (∃ n, UniquePrefix S b n) ↔ ∃ n, ValidPrefix S b n :=
-  ⟨fun ⟨n, h⟩ => ⟨n, h.valid⟩, fun ⟨n, h⟩ => ⟨n, h.unique⟩⟩
+theorem UniquePrefix.transfer (h : UniquePrefix S input n) (eq : toBlob input = toBlob other) :
+    UniquePrefix S other n :=
+  { toValidPrefix := (validPrefix_congr eq).1 h.toValidPrefix
+    only := fun k => h.only ((validPrefix_congr eq).2 k) }
+
+theorem uniquePrefix_iff :
+    UniquePrefix S input n ↔ MinPrefix S input n ∧ MaxPrefix S input n :=
+  ⟨fun h => ⟨h.toMinPrefix, h.toMaxPrefix⟩, fun ⟨lo, hi⟩ =>
+    { toValidPrefix := lo.toValidPrefix, only := fun k => Nat.le_antisymm (hi.greatest k) (lo.least k) }⟩
+
+instance : MinPrefixes S := ⟨fun h => (Proofs.Prelude.Framing.exists_extrema h).1⟩
+instance : MaxPrefixes S := ⟨fun h => (Proofs.Prelude.Framing.exists_extrema h).2⟩
+instance [PrefixFree S] : UniquePrefixes S := ⟨fun ⟨n, h⟩ => ⟨n, h.unique⟩⟩
+
+/-- Only the forward instance from prefix freedom is registered. -/
+theorem uniquePrefixes_iff_prefixFree : UniquePrefixes S ↔ PrefixFree S :=
+  ⟨fun h => ⟨fun m n => let ⟨_, k⟩ := h.onBytes ⟨_, m⟩; (k.only m).trans (k.only n).symm⟩,
+    fun _ => inferInstance⟩
+
+theorem exists_minPrefix_iff [MinPrefixes S] :
+    (∃ n, MinPrefix S input n) ↔ ∃ n, ValidPrefix S input n :=
+  ⟨fun ⟨n, h⟩ => ⟨n, h.toValidPrefix⟩, fun ⟨n, h⟩ =>
+    let ⟨k, hk⟩ := MinPrefixes.onBytes ⟨n, validPrefix_out_iff.2 h⟩
+    ⟨k, hk.transfer (Erased.mk_out (toBlob input))⟩⟩
+
+theorem exists_maxPrefix_iff [MaxPrefixes S] :
+    (∃ n, MaxPrefix S input n) ↔ ∃ n, ValidPrefix S input n :=
+  ⟨fun ⟨n, h⟩ => ⟨n, h.toValidPrefix⟩, fun ⟨n, h⟩ =>
+    let ⟨k, hk⟩ := MaxPrefixes.onBytes ⟨n, validPrefix_out_iff.2 h⟩
+    ⟨k, hk.transfer (Erased.mk_out (toBlob input))⟩⟩
+
+theorem exists_uniquePrefix_iff [UniquePrefixes S] :
+    (∃ n, UniquePrefix S input n) ↔ ∃ n, ValidPrefix S input n :=
+  ⟨fun ⟨n, h⟩ => ⟨n, h.toValidPrefix⟩, fun ⟨n, h⟩ =>
+    let ⟨k, hk⟩ := UniquePrefixes.onBytes ⟨n, validPrefix_out_iff.2 h⟩
+    ⟨k, hk.transfer (Erased.mk_out (toBlob input))⟩⟩
 
 /-- Realization somewhere is necessary. It does not check the bytes of this input. -/
-theorem ValidPrefix.sizeSupport (h : ValidPrefix S b n) : SizeSupport S n := by
-  obtain ⟨x, hx⟩ := h.2.exists_state
-  exact ⟨x, _, hx, by simp [h.1]⟩
+theorem ValidPrefix.sizeSupport (h : ValidPrefix S input n) : SizeSupport S n := by
+  obtain ⟨x, hx⟩ := h.represented.exists_state
+  exact ⟨x, _, hx, by simp [h.fits]⟩
 
-theorem ValidPrefix.eq_width [Sized S] (h : ValidPrefix S b n) : n = width S :=
+theorem ValidPrefix.eq_width [Sized S] (h : ValidPrefix S input n) : n = width S :=
   ((fixed_support n).1 h.sizeSupport).2.symm
 
 instance [Sized S] : PrefixFree S :=
@@ -63,19 +111,23 @@ theorem validPrefix_append_iff (tail : ByteArray) (h : n ≤ b.size) :
   Proofs.Prelude.Framing.prefix_append_iff tail h
 
 theorem ValidPrefix.append (h : ValidPrefix S b n) (tail : ByteArray) :
-    ValidPrefix S (b ++ tail) n := (validPrefix_append_iff tail h.1).2 h
+    ValidPrefix S (b ++ tail) n := (validPrefix_append_iff tail h.bound).2 h
 
 theorem MinPrefix.append (h : MinPrefix S b n) (tail : ByteArray) :
     MinPrefix S (b ++ tail) n := Proofs.Prelude.Framing.min_append h tail
 
 theorem UniquePrefix.append [PrefixFree S] (h : UniquePrefix S b n) (tail : ByteArray) :
-    UniquePrefix S (b ++ tail) n := (h.valid.append tail).unique
+    UniquePrefix S (b ++ tail) n := (h.toValidPrefix.append tail).unique
+
+theorem uniquePrefix_sequenceBytes [PrefixFree S] [Bytes S] (x : S) (xs : List S) :
+    UniquePrefix S (sequenceBytes (x :: xs)) (bytes x).size :=
+  (validPrefix_iff_bytes_append.2 ⟨x, sequenceBytes xs, rfl, rfl⟩).unique
 
 variable {xs ys : List S} {x : S} {policy : Policy}
 
 theorem Boundary.suffix_lt (h : Boundary S policy b n) (pos : 0 < n) :
     (b.extract n b.size).size < b.size := by
-  have := h.valid.1
+  have := h.valid.bound
   simp only [ByteArray.size_extract, Nat.min_self]
   omega
 

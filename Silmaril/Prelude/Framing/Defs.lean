@@ -17,54 +17,83 @@ class Valid (S : Type u) {V : Type v} [Image V S] (v : V) : Prop where
 namespace Blob
 
 variable (S : Type u) [Image S]
+variable {T : Type v} [Image T] [BlobLike T]
 
-/-- The first exactly `n` bytes have a representing state. The suffix is unrestricted.
-The bound excludes lengths for which `extract` would silently truncate. -/
-def ValidPrefix (input : ByteArray) (n : Nat) : Prop :=
-  n ≤ input.size ∧ Valid S (ofBytes (input.extract 0 n))
+/-- The first exactly `n` bytes are represented. The suffix is unrestricted.
+The input needs only a canonical abstract blob, never an executable reader. -/
+class ValidPrefix (input : T) (n : Nat) : Prop where
+  fits : n ≤ (toBlob input).out.size
+  represented : Valid S (ofBytes ((toBlob input).out.extract 0 n))
 
-class MinPrefix (input : ByteArray) (n : Nat) : Prop where
-  valid : ValidPrefix S input n
+class MinPrefix (input : T) (n : Nat) : Prop extends ValidPrefix S input n where
   least : ∀ {k}, ValidPrefix S input k → n ≤ k
 
-class MaxPrefix (input : ByteArray) (n : Nat) : Prop where
-  valid : ValidPrefix S input n
+class MaxPrefix (input : T) (n : Nat) : Prop extends ValidPrefix S input n where
   greatest : ∀ {k}, ValidPrefix S input k → k ≤ n
 
-class UniquePrefix (input : ByteArray) (n : Nat) : Prop
-    extends MinPrefix S input n, MaxPrefix S input n
+/-- A single inheritance path to validity. The two extremal witnesses are explicit. -/
+class UniquePrefix (input : T) (n : Nat) : Prop extends ValidPrefix S input n where
+  only : ∀ {k}, ValidPrefix S input k → k = n
 
-/-- On every input there is at most one valid boundary. There may be no prefix,
-or multiple states representing the same prefix. -/
+/-- All byte strings occur as canonical inputs. Checking this domain suffices
+for arbitrary carriers, including ones with no executable bytes. -/
 class PrefixFree : Prop where
-  eq_length : ∀ {input m n}, ValidPrefix S input m → ValidPrefix S input n → m = n
+  eq_length : ∀ {input : ByteArray} {m n}, ValidPrefix S input m → ValidPrefix S input n → m = n
+
+/-- Conditional existence on every byte string. Empty candidate sets impose no obligation. -/
+class MinPrefixes : Prop where
+  onBytes : ∀ {b : ByteArray}, (∃ n, ValidPrefix S b n) → ∃ n, MinPrefix S b n
+
+class MaxPrefixes : Prop where
+  onBytes : ∀ {b : ByteArray}, (∃ n, ValidPrefix S b n) → ∃ n, MaxPrefix S b n
+
+class UniquePrefixes : Prop where
+  onBytes : ∀ {b : ByteArray}, (∃ n, ValidPrefix S b n) → ∃ n, UniquePrefix S b n
 
 inductive Policy where
   | shortest
   | longest
   | unique
 
-def Boundary (policy : Policy) (input : ByteArray) (n : Nat) : Prop :=
+def Boundary (policy : Policy) (input : T) (n : Nat) : Prop :=
   match policy with
   | .shortest => MinPrefix S input n
   | .longest => MaxPrefix S input n
   | .unique => UniquePrefix S input n
 
-variable {S} {input : ByteArray} {m n : Nat} {policy : Policy}
+variable {S} {input : T} {m n : Nat} {policy : Policy} {b : ByteArray}
 
-theorem UniquePrefix.only (h : UniquePrefix S input n) (k : ValidPrefix S input m) : m = n :=
-  Nat.le_antisymm (h.greatest k) (h.least k)
+theorem validPrefix_iff :
+    ValidPrefix S input n ↔ n ≤ (toBlob input).out.size ∧
+      Valid S (ofBytes ((toBlob input).out.extract 0 n)) :=
+  ⟨fun h => ⟨h.fits, h.represented⟩, fun h => ⟨h.1, h.2⟩⟩
 
-theorem UniquePrefix.of_only (h : ValidPrefix S input n)
-    (only : ∀ {k}, ValidPrefix S input k → k = n) : UniquePrefix S input n :=
-  { valid := h, least := fun k => Nat.le_of_eq (only k).symm
-    greatest := fun k => Nat.le_of_eq (only k) }
+theorem validPrefix_byteArray_iff :
+    ValidPrefix S b n ↔ n ≤ b.size ∧ Valid S (ofBytes (b.extract 0 n)) := by
+  rw [validPrefix_iff, show toBlob b = ofBytes b from rfl, Erased.out_mk]
+
+theorem validPrefix_out_iff :
+    ValidPrefix S (toBlob input).out n ↔ ValidPrefix S input n :=
+  validPrefix_byteArray_iff.trans validPrefix_iff.symm
+
+theorem ValidPrefix.bound (h : ValidPrefix S b n) : n ≤ b.size :=
+  (validPrefix_byteArray_iff.1 h).1
+
+theorem ValidPrefix.image (h : ValidPrefix S b n) : Valid S (ofBytes (b.extract 0 n)) :=
+  (validPrefix_byteArray_iff.1 h).2
+
+theorem UniquePrefix.toMinPrefix (h : UniquePrefix S input n) : MinPrefix S input n :=
+  { toValidPrefix := h.toValidPrefix, least := fun k => Nat.le_of_eq (h.only k).symm }
+
+theorem UniquePrefix.toMaxPrefix (h : UniquePrefix S input n) : MaxPrefix S input n :=
+  { toValidPrefix := h.toValidPrefix, greatest := fun k => Nat.le_of_eq (h.only k) }
 
 theorem ValidPrefix.unique [PrefixFree S] (h : ValidPrefix S input n) : UniquePrefix S input n :=
-  .of_only h (fun k => PrefixFree.eq_length k h)
+  { toValidPrefix := h, only := fun k =>
+      PrefixFree.eq_length (validPrefix_out_iff.2 k) (validPrefix_out_iff.2 h) }
 
 theorem Boundary.valid (h : Boundary S policy input n) : ValidPrefix S input n := by
-  cases policy <;> exact h.valid
+  cases policy <;> exact h.toValidPrefix
 
 theorem Boundary.eq_length (h : Boundary S policy input m) (k : Boundary S policy input n) :
     m = n := by

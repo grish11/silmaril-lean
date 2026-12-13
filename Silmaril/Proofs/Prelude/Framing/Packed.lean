@@ -28,7 +28,7 @@ theorem of_packed [PrefixFree S] (pos : ∀ {x : S} {v}, IsImage x v → 0 < len
     obtain ⟨p, r, head, rest, eq⟩ := h
     have split : b = p.out ++ r.out := Erased.mk_inj.1 eq
     have valid : ValidPrefix S b p.out.size := by
-      rw [split, ValidPrefix, ByteArray.extract_append_eq_left rfl]
+      rw [split, validPrefix_byteArray_iff, ByteArray.extract_append_eq_left rfl]
       exact ⟨by simp, ⟨x, by simpa using head⟩⟩
     exact cons_iff.2 ⟨p.out, r.out, split, valid.unique, pos head,
       by simpa using head, ih (by simpa using rest)⟩

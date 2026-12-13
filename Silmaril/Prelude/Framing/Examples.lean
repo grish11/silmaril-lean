@@ -13,6 +13,17 @@ namespace Silmaril.Blob
 example {S : Type} [Silmaril.Image Nat S] (x : S) (h : Silmaril.IsImage x 3) : Valid S 3 :=
   Valid.of_image h
 
+-- Only a canonical abstract observation is available. No Bytes instance is used.
+example {T : Type 1} [Image T] [BlobLike T] (t : T) (n : Nat)
+    [UniquePrefix UInt16 t n] : ValidPrefix UInt16 t n := inferInstance
+
+example {S : Type} [Image S] (b : Blob) (h : ∃ n, ValidPrefix S b n) :
+    (∃ n, MinPrefix S b n) ∧ (∃ n, MaxPrefix S b n) :=
+  ⟨exists_minPrefix_iff.2 h, exists_maxPrefix_iff.2 h⟩
+
+example {S : Type} [Image S] [UniquePrefixes S] (b : Blob) :
+    (∃ n, UniquePrefix S b n) ↔ ∃ n, ValidPrefix S b n := exists_uniquePrefix_iff
+
 private def a : ByteArray := ⟨#[0]⟩
 private def b : ByteArray := ⟨#[1]⟩
 
@@ -52,6 +63,8 @@ local instance : Sized Bool := Sized.ofBytes 1 (fun _ => rfl)
 private theorem one : UniquePrefix Bool a 1 :=
   (ValidPrefix.full (Valid.of_image (show IsImage true (ofBytes a) from rfl))).unique
 
+example : UniquePrefix Bool (ofBytes a) 1 := one.transfer rfl
+
 example (tail : ByteArray) : UniquePrefix Bool (a ++ tail) 1 := one.append tail
 
 example (x : Bool) : Framed .unique [x] a := by
@@ -61,7 +74,7 @@ example (x : Bool) : Framed .unique [x] a := by
 example : ¬ ∃ n, ValidPrefix Bool ByteArray.empty n := by
   rintro ⟨n, h⟩
   have : n = 1 := h.eq_width
-  have := h.1
+  have := h.bound
   simp at this
   omega
 
@@ -70,10 +83,10 @@ example : ¬ ∃ n, ValidPrefix Bool b n := by
   rintro ⟨n, h⟩
   have : n = 1 := h.eq_width
   subst n
-  obtain ⟨_, bad⟩ := h.2.exists_state
+  obtain ⟨_, bad⟩ := h.image.exists_state
   exact (by decide : b ≠ a) (Erased.mk_inj.mp bad)
 
-example : ¬ ValidPrefix Bool a 2 := fun h => (by decide : ¬ 2 ≤ a.size) h.1
+example : ¬ ValidPrefix Bool a 2 := fun h => (by decide : ¬ 2 ≤ a.size) h.bound
 
 end Fixed
 
@@ -89,15 +102,17 @@ local instance : Image Packet := imageOfBytes Packet.data
 
 private theorem packet_length {p : ByteArray} {n : Nat} (h : ValidPrefix Packet p n) :
     n = announced p := by
-  obtain ⟨x, hx⟩ := h.2.exists_state
+  obtain ⟨x, hx⟩ := h.image.exists_state
   have e := x.size_eq
   rw [← Erased.mk_inj.mp hx] at e
-  have len : (p.extract 0 n).size = n := by simp [h.1]
+  have len : (p.extract 0 n).size = n := by simp [h.bound]
   rw [len] at e
   have pos : 1 ≤ n := by unfold announced at e; omega
   simpa [announced, ByteArray.extract_extract, pos] using e
 
 local instance : PrefixFree Packet := ⟨fun h k => (packet_length h).trans (packet_length k).symm⟩
+
+example : UniquePrefixes Packet := inferInstance
 
 private def small : Packet := ⟨a, by decide⟩
 private def big : Packet := ⟨b ++ a, by decide⟩
@@ -143,7 +158,7 @@ example (xs : List Packet) :
 -- A truncated packet has no valid prefix.
 example : ¬ ∃ n, ValidPrefix Packet b n := by
   rintro ⟨n, h⟩
-  exact (by decide : ¬ announced b ≤ b.size) (packet_length h ▸ h.1)
+  exact (by decide : ¬ announced b ≤ b.size) (packet_length h ▸ h.bound)
 
 -- Zero-width elements can occur in the plain packed image, but not in a frame.
 example (x : Vector UInt8 0) :
@@ -157,11 +172,12 @@ example (x : Vector UInt8 0) :
 -- Every byte string represents itself, including the empty one. Shortest cannot
 -- skip a zero-width choice even when longer valid prefixes exist.
 private theorem emptyMin (p : ByteArray) : MinPrefix ByteArray p 0 :=
-  ⟨⟨Nat.zero_le _, ⟨p.extract 0 0, rfl⟩⟩, fun _ => Nat.zero_le _⟩
+  { toValidPrefix := validPrefix_byteArray_iff.2 ⟨Nat.zero_le _, ⟨p.extract 0 0, rfl⟩⟩
+    least := fun _ => Nat.zero_le _ }
 
 example (p x : ByteArray) (xs : List ByteArray) : ¬ Framed .shortest (x :: xs) p := by
   rintro ⟨n, hn, pos, _⟩
-  have := hn.least (emptyMin p).valid
+  have := hn.least (emptyMin p).toValidPrefix
   omega
 
 example (policy : Policy) : Framed policy ([] : List ByteArray) ByteArray.empty := rfl
@@ -187,12 +203,13 @@ private theorem bounds {p : ByteArray} {n : Nat} (h : ValidPrefix Word p n) :
   cases x <;> decide
 
 private theorem first : MinPrefix Word a 1 :=
-  ⟨ValidPrefix.full (Valid.of_image (show IsImage Word.single (ofBytes a) from rfl)),
-    fun k => (bounds k).1⟩
+  { toValidPrefix := ValidPrefix.full (Valid.of_image (show IsImage Word.single (ofBytes a) from rfl))
+    least := fun k => (bounds k).1 }
 
 private theorem two (tail : ByteArray) : MaxPrefix Word ((a ++ a) ++ tail) 2 := by
   have img : IsImage Word.double (ofBytes (a ++ a)) := rfl
-  exact ⟨(ValidPrefix.full (Valid.of_image img)).append tail, fun k => (bounds k).2⟩
+  exact { toValidPrefix := (ValidPrefix.full (Valid.of_image img)).append tail
+          greatest := fun k => (bounds k).2 }
 
 example : IsImage (Shortest.mk [Word.single, .single]) (ofBytes (a ++ a)) := by
   rw [shortest_image_iff]
@@ -204,12 +221,12 @@ example : IsImage (Longest.mk [Word.double]) (ofBytes (a ++ a)) := by
 
 -- The boundary of a is unique in isolation. Extension adds a longer candidate.
 example : UniquePrefix Word a 1 :=
-  { toMinPrefix := first, greatest := fun k => k.1 }
+  uniquePrefix_iff.2 ⟨first, { toValidPrefix := first.toValidPrefix, greatest := fun k => k.bound }⟩
 
 example : ¬ ∃ n, UniquePrefix Word (a ++ a) n := by
   rintro ⟨n, h⟩
-  have := h.only (first.append a).valid
-  have := h.only (two ByteArray.empty).valid
+  have := h.only (first.append a).toValidPrefix
+  have := h.only (two ByteArray.empty).toValidPrefix
   omega
 
 -- The ordinary concatenation a|ab exists. Longest selects aa and leaves b,
@@ -217,10 +234,10 @@ example : ¬ ∃ n, UniquePrefix Word (a ++ a) n := by
 private theorem invalid : ¬ ∃ n, ValidPrefix Word b n := by
   rintro ⟨n, h⟩
   have := (bounds h).1
-  have : n ≤ 1 := h.1
+  have : n ≤ 1 := h.bound
   have : n = 1 := by omega
   subst n
-  obtain ⟨x, hx⟩ := h.2.exists_state
+  obtain ⟨x, hx⟩ := h.image.exists_state
   have bad : b = x.bytes := Erased.mk_inj.mp hx
   have ne : b ≠ x.bytes := by cases x <;> decide
   exact ne bad
