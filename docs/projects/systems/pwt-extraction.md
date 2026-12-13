@@ -1,9 +1,9 @@
 # Phantom events and extraction in The Leaky Semicolon
 
-**Extraction preserves the two induced orders on retained names.
-It can lose a real access even when the supplied model is complete.**
-A compound write with two complementary phantom guards gives a
-[counterexample](#the-uniform-witness-obligation). With exactly one
+**Extraction can lose the only write of a complete conditional.**
+[Replaying both arms](#replaying-a-conditional) produces two phantoms
+with complementary preconditions. Neither survives when the guard varies.
+Extraction preserves both induced orders on retained names. With exactly one
 retained representative per real name and the draft's dependency
 pullback, the extracted and real dependency pomsets have identical
 action words and projected outputs.
@@ -11,7 +11,8 @@ action words and projected outputs.
 Import [Extraction.Thms](../../../Silmaril/Semantics/PwT/Fulfillment/Extraction/Thms.lean).
 The namespace is `Silmaril.Semantics.PwT.Fulfillment.Extraction`.
 This API checks a supplied [presentation](../../../Silmaril/Semantics/PwT/Fulfillment/Extraction/Defs.lean).
-It does not replay a statement derivation.
+The separate [Replay.Thms](../../../Silmaril/Semantics/PwT/Fulfillment/Extraction/Replay/Thms.lean)
+derives one statement fragment in the subnamespace `Replay`.
 
 ## Pinned rules and roles
 
@@ -92,8 +93,8 @@ Transformers are the identity and termination is true.
   of ¬g and g respectively. M8b holds and the presentation is complete.
   Only 0 and 2 survive. Both orders retain 0 < 2 across the deleted 3.
   Write 1 has no representative. This refutes the implication from the
-  printed model conditions alone. Reachability by replay is a separate
-  question.
+  printed model conditions alone. The replay below uses a smaller
+  model and leaves reachability of this five-name example open.
 * For g = true, the retained names are 0, 2 and 3. In dependency
   order they are 0 < 3 < 2. The origin of 3 is 1. The positive test
   transports every linearization through this bijection.
@@ -108,25 +109,76 @@ Under these hypotheses `linearization_iff` and `outputs_iff` compare
 full dependency words and their images under any per-action output
 projection, including silent actions.
 
+## Replaying a conditional
+
+Consider `if (r) { x := 1 } else { x := 1 }` with relaxed stores.
+This is an **open statement**. Register r is free and is never assigned,
+consistent with the at-most-once condition in [§4.1, lines 336–337][syntax].
+The [proof](../../../Silmaril/Proofs/Semantics/PwT/Fulfillment/Extraction/Replay.lean)
+works for every supported finite value domain and instantiates it at
+{0, 1}. The parameter `a : DraftRead` supplies the domain, r and x.
+No READ rule is used.
+
+The [judgment and assembly fields](../../../Silmaril/Semantics/PwT/Fulfillment/Extraction/Replay/Defs.lean)
+specialize [Fig. 1, lines 494, 505–518 and 526–529][fig] and
+[Lemma 7.2, lines 897–913][extract]. Write g for the test r ≠ 0.
+
+| Step | Names and preconditions | Rule checked |
+|---|---|---|
+| WRITE arms | Each has one name with true precondition. Every absent name has false precondition. | `Literal` checks W1–W5 using the public [literal store](../../../Silmaril/Semantics/PwT/DraftInit/Thms.lean) and M3a. |
+| Original P | Both arms use 0. The guard at 0 is equivalent to g ∨ ¬g. | `Derives` checks I1–I6, including the full label union, exact order restrictions and I3 at every name. P is complete. |
+| Replay P′ | The arms use fresh names 1 and 2. I3 gives g at 1 and ¬g at 2. | The same two WRITE rules and IF rule apply with disjoint supports. Singleton po is identity. Its union has empty strict part, as required by ≤′ = po′. |
+| Extension P″ | Real name 0 and phantom names 1, 2 all map to 0. | `Witness` checks the assembly, including dependency pullback and the strict po union. The transformer is unchanged at **every** pair of indices, so item 4 needs no choice of reindexing direction here. |
+
+Both arms transform arbitrary postconditions by the same literal update
+and terminate unconditionally. I4 and I5 therefore give that update and
+true termination in both derivations. Only the **real** precondition
+must be tautological for completeness of P″. Completeness of P′ is
+neither required by the replay nor assumed.
+
+`reachable` proves that 1 survives exactly when g is tautological and
+2 exactly when ¬g is tautological. In `free_register`, worlds with
+r = 0 and r = 1 rule out the two copies respectively. M8b holds at
+every world, yet the extraction is empty and origin is not surjective.
+Thus Fig. 1 replay alone cannot justify Lemma 7.4. In `constant_one`,
+replacing r with the literal 1 retains exactly name 1 and covers 0.
+
+**Ownership and RF.** Every supported label is the same relaxed store
+to x by thread α (`result_label` and `Literal.label`).
+`stores_rf` shows that support and matching force empty RF, which
+satisfies M7 and C7. `empty_respects` checks both exact restrictions
+in I7. There are no internal RF endpoints or initialization events.
+
+**Which order rule?** Lemma 7.2 cites Fig. 1, whose I6 requires the
+parent order to respect both operands. [Def. 5.1, lines 760–770][mca]
+adds a delay bound printed I6a, explained in terms of sequential order.
+If confined to SEQ, it adds nothing to this IF. If imposed on IF as
+well, `delay_iff` proves that the unordered result satisfies it exactly
+when the arm names coincide. The original passes by equality. The two
+fresh conflicting writes would require 1 < 2, incompatible with ≤′ = po′.
+This is a Fig. 1 reachability result. It does not decide the scope of
+I6a or assert membership under either MCA semantics.
+
 ## What a replay proof still owes
 
-The next step is a derivation-indexed construction of fresh phantom
-names for overlaps, ownership at nested splits, simple-name po, and
-transport of the logical fields and RF through the merge map. It must
-justify the dependency pullback and prove a uniform representative
-where coverage is needed, or restrict the fragment. For Lemma 5.3,
+For a closed fragment, determine whether an initializing prefix makes
+one copy tautological after sequential transformation. General replay
+also needs ownership and freshness at nested splits and transport of
+index-dependent transformers and nonempty RF. For Lemma 5.3,
 it must find ordered witnesses in both RF endpoint fibers and exclude
 intervening blockers. Applying the candidate test above additionally
 requires retained witnesses. The [local-order guide](pwt-fulfillment.md#mca2-local-order)
 records the unresolved scope of IF's printed I6a. No theorem here
-asserts general replay, transformer preservation, full internal
+asserts general replay, general transformer preservation, full internal
 fulfillment, machine realization or RC11 acceptance.
 
 ## Reproduce
 
 ```sh
 lake build --wfail +Silmaril.Semantics.PwT.Fulfillment.Extraction.Thms \
+  +Silmaril.Semantics.PwT.Fulfillment.Extraction.Replay.Thms \
   +Silmaril.Proofs.Semantics.PwT.Fulfillment.Extraction.Examples
+lake env leanchecker --fresh Silmaril.Semantics.PwT.Fulfillment.Extraction.Replay.Thms
 lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.Fulfillment.Extraction.Examples
 ```
 
@@ -134,3 +186,6 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.Fulfillment.Extractio
 [extract]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=19
 [internal]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=17
 [coq]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Pomset.v
+[syntax]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=7
+[fig]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=11
+[mca]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=16
