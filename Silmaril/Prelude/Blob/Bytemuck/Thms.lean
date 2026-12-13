@@ -3,6 +3,8 @@ module
 public import Silmaril.Prelude.Blob.Bytemuck.Defs
 import Silmaril.Proofs.Prelude.Blob.Bytemuck.UInt8
 import Silmaril.Proofs.Prelude.Blob.Bytemuck.Packed
+import Silmaril.Proofs.Prelude.Blob.Bytemuck.Padding
+import Silmaril.Proofs.Prelude.Blob.Bytemuck.Fields
 import Silmaril.Proofs.Prelude.Blob.Bytemuck.Words
 
 @[expose] public section
@@ -67,6 +69,9 @@ instance {n : Nat} : AnyBitPattern (FixedBytes n) :=
 
 instance {n : Nat} : Pod (FixedBytes n) := Pod.ofPattern
 
+instance : NoUninit (Padding 0) :=
+  ⟨fun _ => ⟨fun ha hb => ((length_eq_zero_iff _).mp ha).trans ((length_eq_zero_iff _).mp hb).symm⟩⟩
+
 theorem padding_not_noUninit : ¬ NoUninit (Padding 1) := fun h => by
   have eq := (h.unique ⟨⟩).unique (length_ofBytes (uint8Bytes 0)) (length_ofBytes (uint8Bytes 1))
   exact (by decide : uint8Bytes 0 ≠ uint8Bytes 1) (Erased.mk_inj.mp eq)
@@ -85,6 +90,24 @@ theorem Contiguous.width_eq (c : Contiguous S I rank) : width S = width I := by
     fun h => (Bytes.spec _).only ((c.sameImage s _).mp h)⟩
 
 variable {T : Type v} [Image T] [Sized T]
+
+instance [NoUninit S] [NoUninit T] : NoUninit (S × T) :=
+  Proofs.Blob.Bytemuck.pairUnique
+
+instance [NoUninit S] {n : Nat} : NoUninit (Vector S n) :=
+  Proofs.Blob.Bytemuck.vectorUnique n
+
+instance [Zeroable S] [Zeroable T] : Zeroable (S × T) :=
+  Proofs.Blob.Bytemuck.pairZero
+
+instance [Zeroable S] {n : Nat} : Zeroable (Vector S n) :=
+  Proofs.Blob.Bytemuck.vectorZero n
+
+instance [ConstantPadding S] [ConstantPadding T] : ConstantPadding (S × T) :=
+  Proofs.Blob.Bytemuck.pairPadding
+
+instance [ConstantPadding S] {n : Nat} : ConstantPadding (Vector S n) :=
+  Proofs.Blob.Bytemuck.vectorPadding n
 
 instance [AnyBitPattern S] [AnyBitPattern T] : AnyBitPattern (S × T) :=
   Proofs.Blob.Bytemuck.pair

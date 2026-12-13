@@ -39,4 +39,19 @@ example : True := by
   fail_if_success have _ : Image (List ByteArray) := inferInstance
   trivial
 
+example : NoUninit (Padding 0) := inferInstance
+example : ConstantPadding (UInt16 × Padding 1) := inferInstance
+example (n : Nat) : ConstantPadding (Vector (Padding 2 × UInt8) n) := inferInstance
+example : Zeroable (UInt16 × Padding 1) := inferInstance
+
+universe u v
+variable {S : Type u} {T : Type v} [Image S] [Image T] [Sized S] [Sized T]
+
+example [NoUninit S] [NoUninit T] : NoUninit (S × T) := inferInstance
+example [NoUninit S] {n : Nat} : NoUninit (Vector S n) := inferInstance
+example [Zeroable S] [Zeroable T] : Zeroable (S × T) := inferInstance
+example [Zeroable S] {n : Nat} : Zeroable (Vector S n) := inferInstance
+example [ConstantPadding S] [ConstantPadding T] : ConstantPadding (S × T) := inferInstance
+example [ConstantPadding S] {n : Nat} : ConstantPadding (Vector S n) := inferInstance
+
 end Silmaril.Blob
