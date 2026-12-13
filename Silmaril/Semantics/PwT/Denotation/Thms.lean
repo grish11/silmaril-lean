@@ -81,6 +81,30 @@ theorem read_incomplete {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : L
     {v : Event → Value} {g : Event → Formula} (h : Read P α r μ x v g) : ¬ P.Complete :=
   Proofs.Semantics.PwT.read_incomplete h
 
+/-! ## Congruence of the sequential rule (Semantics.v) -/
+
+theorem pomset_union_more {P P' A A' B B' : Model} (p : P.Equivalent P')
+    (a : A.Equivalent A') (b : B.Equivalent B') : Union P A B ↔ Union P' A' B' :=
+  Proofs.Semantics.PwT.pomset_union_more p a b
+
+theorem label_union_more {P P' A A' B B' : Model} (p : P.Equivalent P')
+    (a : A.Equivalent A') (b : B.Equivalent B') :
+    LabelUnion P A B ↔ LabelUnion P' A' B' :=
+  Proofs.Semantics.PwT.label_union_more p a b
+
+/-- Coq's `seq_κ_def_more`. Only the left transformer needs lawfulness. -/
+theorem seq_κ_def_more {A A' B B' : Model} {r r' : Event → Event → Prop} {f f' : Event → Action}
+    (wf : A.WF) (a : A.Equivalent A') (b : B.Equivalent B')
+    (edge : ∀ d e, r d e ↔ r' d e) (lbl : ∀ e, f e = f' e) (e : Event) :
+    (seqPre A.events B.events f r A.pre B.pre A.transform e).Equiv
+      (seqPre A'.events B'.events f' r' A'.pre B'.pre A'.transform e) :=
+  Proofs.Semantics.PwT.seq_κ_def_more wf a b edge lbl e
+
+/-- The relational rule is invariant under equivalence in all three arguments. -/
+theorem seq_more {P P' A A' B B' : Model} (p : P.Equivalent P')
+    (a : A.Equivalent A') (b : B.Equivalent B') : Seq P A B ↔ Seq P' A' B' :=
+  Proofs.Semantics.PwT.seq_more p a b
+
 /-! ## Changing the representative of the result -/
 
 theorem denotes_equiv {P Q : Model} (eq : P.Equivalent Q) (α : ThreadId) (s : Stmt) :

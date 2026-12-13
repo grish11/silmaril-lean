@@ -195,6 +195,52 @@ theorem read_incomplete {P : Model} {α : ThreadId} {r : Reg} {μ : Mode} {x : L
   have q := h.pre e w (complete.pre e he w)
   simp [readPre, he, Formula.Holds, Formula.eval, w] at q
 
+/-! ## Congruence of the sequential rule (Semantics.v) -/
+
+theorem pomset_union_more {P P' A A' B B' : Model} (p : P.Equivalent P')
+    (a : A.Equivalent A') (b : B.Equivalent B') : Union P A B ↔ Union P' A' B' := by
+  constructor <;> rintro ⟨es, left, right⟩ <;> constructor
+  all_goals simp only [p.events, a.events, b.events, p.dep, a.dep, b.dep] at *; assumption
+
+theorem label_union_more {P P' A A' B B' : Model} (p : P.Equivalent P')
+    (a : A.Equivalent A') (b : B.Equivalent B') :
+    LabelUnion P A B ↔ LabelUnion P' A' B' := by
+  constructor <;> rintro ⟨left, right⟩ <;> constructor
+  all_goals simp only [a.events, b.events, p.label, a.label, b.label] at *; assumption
+
+/-- Coq's `seq_κ_def_more`. Only the left transformer needs lawfulness. -/
+theorem seq_κ_def_more {A A' B B' : Model} {r r' : Event → Event → Prop} {f f' : Event → Action}
+    (wf : A.WF) (a : A.Equivalent A') (b : B.Equivalent B')
+    (edge : ∀ d e, r d e ↔ r' d e) (lbl : ∀ e, f e = f' e) (e : Event) :
+    (seqPre A.events B.events f r A.pre B.pre A.transform e).Equiv
+      (seqPre A'.events B'.events f' r' A'.pre B'.pre A'.transform e) := by
+  intro w
+  have k (D : EventSet) : (A.transform D (B.pre e)).Holds w ↔
+      (A'.transform D (B'.pre e)).Holds w :=
+    (pt_respects (wf.family.pt D) (b.pre e) w).trans (a.transform D _ w)
+  by_cases ha : e ∈ A'.events <;> by_cases hb : e ∈ B'.events <;>
+    simp only [seqPre, lbl, edge, a.events, b.events, ha, hb, ↓reduceIte, holds_disj, a.pre e w, k]
+
+private theorem seq_transport {P P' A A' B B' : Model} (p : P.Equivalent P')
+    (a : A.Equivalent A') (b : B.Equivalent B') (h : Seq P A B) : Seq P' A' B' := by
+  refine ⟨(pomset_union_more p a b).mp h.union, (label_union_more p a b).mp h.labels,
+    ?_, ?_, ?_, (wf_equiv p).mp h.wf, (wf_equiv a).mp h.wfLeft⟩
+  · intro e w
+    rw [← p.pre e w, h.pre e w]
+    exact seq_κ_def_more h.wfLeft a b p.dep p.label e w
+  · intro D ψ w
+    rw [← p.transform D ψ w, h.transform D ψ w]
+    exact (pt_respects (h.wfLeft.family.pt D) (b.transform D ψ) w).trans (a.transform D _ w)
+  · intro w
+    have es : A.support = A'.support := funext fun e => propext (a.events e)
+    rw [← p.termination w, h.termination w, seqTerm, seqTerm, holds_conj, holds_conj,
+      a.termination w, es, pt_respects (h.wfLeft.family.pt _) b.termination w, a.transform _ _ w]
+
+/-- The relational rule is invariant under equivalence in all three arguments. -/
+theorem seq_more {P P' A A' B B' : Model} (p : P.Equivalent P')
+    (a : A.Equivalent A') (b : B.Equivalent B') : Seq P A B ↔ Seq P' A' B' :=
+  ⟨seq_transport p a b, seq_transport (equivalent_symm p) (equivalent_symm a) (equivalent_symm b)⟩
+
 /-! ## Changing the representative of the result -/
 
 private theorem sameEmpty {P Q : Model} (eq : P.Equivalent Q) : P.events = [] ↔ Q.events = [] := by
@@ -207,16 +253,12 @@ private theorem empty_transport {P Q : Model} (eq : P.Equivalent Q) {T : Transfo
     fun e w => (eq.pre e w).symm.trans (h.pre e w)⟩
 
 private theorem union_transport {P Q A B : Model} (eq : P.Equivalent Q)
-    (h : Union P A B) : Union Q A B := by
-  constructor
-  · exact fun e => (eq.events e).symm.trans (h.events e)
-  · simpa only [← eq.dep] using h.left
-  · simpa only [← eq.dep] using h.right
+    (h : Union P A B) : Union Q A B :=
+  (pomset_union_more eq (equivalent_refl A) (equivalent_refl B)).mp h
 
 private theorem labels_transport {P Q A B : Model} (eq : P.Equivalent Q)
     (h : LabelUnion P A B) : LabelUnion Q A B :=
-  ⟨fun e he => (eq.label e).symm.trans (h.left e he),
-    fun e he => (eq.label e).symm.trans (h.right e he)⟩
+  (label_union_more eq (equivalent_refl A) (equivalent_refl B)).mp h
 
 private theorem read_transport {P Q : Model} (eq : P.Equivalent Q) {α : ThreadId} {r : Reg}
     {μ : Mode} {x : Loc} {v : Event → Value} {g : Event → Formula} (h : Read P α r μ x v g) :
@@ -281,13 +323,7 @@ private theorem denotes_transport {P Q : Model} (eq : P.Equivalent Q) {α : Thre
       fun D p w => (eq.transform D p w).symm.trans (h.transform D p w),
       fun w => (eq.termination w).symm.trans (h.termination w), wf, h.wfLeft⟩
   | seq a b h =>
-    refine .seq a b ⟨union_transport eq h.union, labels_transport eq h.labels, ?_,
-      fun D p w => (eq.transform D p w).symm.trans (h.transform D p w),
-      fun w => (eq.termination w).symm.trans (h.termination w), wf, h.wfLeft⟩
-    have same : P.dep = Q.dep := funext fun d => funext fun e => propext (eq.dep d e)
-    intro e w
-    rw [← eq.pre e w, ← funext eq.label, ← same]
-    exact h.pre e w
+    exact .seq a b (seq_transport eq (equivalent_refl _) (equivalent_refl _) h)
   | ite a b h =>
     exact .ite a b ⟨union_transport eq h.union, labels_transport eq h.labels,
       fun e w => (eq.pre e w).symm.trans (h.pre e w),
