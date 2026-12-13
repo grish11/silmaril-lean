@@ -216,7 +216,7 @@ example : ok? ((fun t => (t.zmm 17, t.k 1)) <$> arch.sem (.vpxordZ 16 17 18) s0)
     some (18, 0) := by
   decide +kernel
 
-/-! ### FCHS: TOP-relative physical slots, tags, faults -/
+/-! ### FCHS and FXCH on TOP-relative physical slots -/
 
 /-- ST(0) is R3; its sign flips; TOP, the tag word and the other registers are unchanged. -/
 example : ok? ((fun t => (t.x87.regs 3, t.x87.top, t.x87.tag, t.x87.regs 4)) <$>
@@ -238,6 +238,10 @@ example : ok? ((fun t => (t.x87.regs 3, t.x87.status)) <$>
 /-- A pending unmasked exception (ES set) is `#MF`, a fault, not undefined behaviour. -/
 example : fault? (arch.sem .fchs { s0 with x87 := { x87ok with status := 0x1880 } }) =
     some (Fault.x87Exception 0x1880) := by decide +kernel
+
+/-- FXCH ST(0) preserves this image, its consistent tag and the status with C1 already clear. -/
+example : ok? ((fun t => (t.x87.st 0, t.x87.tag, t.x87.status)) <$> arch.sem (.fxch 0) s0) =
+    some (0x3FFF8000000000000000, 0xFF3F, 0x1800) := by decide +kernel
 
 /-! ### Families and a common carrier -/
 
