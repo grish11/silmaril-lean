@@ -6,6 +6,10 @@ skip is a two-sided identity and a common suffix distributes into both
 branches in the inclusion direction.** All three laws preserve the exact
 result model.
 
+The separate [finite observation bridge](pwt-observations.md) connects named
+schedules to pomset linearizations and machine traces. It proves an exact
+three-vertex Cerberus comparison and a stale-read counterexample.
+
 [`Denotation.Thms`](../../../Silmaril/Semantics/PwT/Denotation/Thms.lean)
 covers statement membership and well-formedness.
 [`Silmaril.Semantics.PwT.Thms`](../../../Silmaril/Semantics/PwT/Thms.lean)
@@ -454,7 +458,7 @@ Script satisfiability corresponds to a listed valuation and passing ordinary
 checks. A consistent report can still have UB. No bound on arbitrary C
 programs or PwT worlds follows.
 
-**Proposed finite comparison.** Start with a fixed loop-free program,
+**Beyond the checked single-cell comparison.** Start with a fixed loop-free program,
 explicit initial writes, scalar fixed locations, specified natural values
 in a declared range, and a bound n on *unmerged* occurrences. Reject
 unsupported commands, modes, sizes, tags and aliasing. Require a derivation
@@ -474,8 +478,9 @@ checks active **sb ∪ rf**, with sb including program order and initial
 edges. Keep the two verdicts distinct. A source or machine refinement
 would additionally require operational realization of the command sequence,
 proof of guard/value and structural edge generation, and a predicate
-semantics relating state updates and read choices to indexed τ. No bridge
-from PwT to traces, SPARC TSO, V2 or RC11 is proved here.
+semantics relating state updates and read choices to indexed τ. The
+[observation bridge](pwt-observations.md) gives no general refinement to
+SPARC TSO, V2 or RC11.
 
 [pdf]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/paper.pdf
 [src]: https://github.com/weakmemory/pwt/tree/db71212434a3d661a882c150458b4337ed68589e/src
