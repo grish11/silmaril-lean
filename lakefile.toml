@@ -85,6 +85,7 @@ name = "Silmaril"
 roots = ["Silmaril.Prelude"]
 globs = [
   "Silmaril", "Silmaril.Apps.+", "Silmaril.Automata.+", "Silmaril.Proofs.Automata.+",
+  "Silmaril.Proofs.Apps.Sqlar.+",
   "Silmaril.Calculi.*", "Silmaril.Cli.*", "Silmaril.Compile.+", "Silmaril.Computability.+",
   "Silmaril.Containers.+", "Silmaril.Jitawa.+", "Silmaril.Courses.+", "Silmaril.Papers.Calco2019.+", "Silmaril.Crypto.+", "Silmaril.Proofs.Crypto.+", "Silmaril.Data.+", "Silmaril.Elf.+", "Silmaril.Encoding.*",
   "Silmaril.Formats.+", "Silmaril.Foundations.+", "Silmaril.Games.+", "Silmaril.Sim.+", "Silmaril.Libc.+", "Silmaril.Logic.*", "Silmaril.LogicGraph.Nodes.+", "Silmaril.LogicGraph.Edges.+", "Silmaril.LogicGraph.Audit.+", "Silmaril.LogicGraph.Consequence.+",
@@ -191,9 +192,9 @@ globs = [
   "Silmaril.Cerberus.+", "Silmaril.Compiler.+", "Silmaril.Proofs.Cerberus.+",
   "Silmaril.Proofs.Compiler.+", "Silmaril.Raw.Cerberus.+", "Silmaril.Raw.Compiler.+",
   # Servers as specifications: traces, the server institution and its instances
-  # (docs/projects/http-servers.md).
+  # (docs/projects/systems/http-servers.md).
   "Silmaril.Servers.+", "Silmaril.Proofs.Servers.+",
-  # Full Wax lowering and target integration (docs/projects/wasm-wax-full-lowering.md).
+  # Full Wax lowering and target integration (docs/projects/wasm/wasm-wax-full-lowering.md).
   "Silmaril.Wasm.Wax.Full.Compile.+", "Silmaril.Proofs.Wasm.Wax.Full.Compile.+"
 ]
 
@@ -849,7 +850,7 @@ name = "compilesToData"
 path = "examples/compiles-to"
 filter = { extension = ["c", "o"] }
 
-# The C compiler's executables (docs/projects/ccomp.md): the native compiler, the
+# The C compiler's executables (docs/projects/compilers/ccomp.md): the native compiler, the
 # Mir/Lir compiler, the verified Core compiler, the C semantics interpreter, and the
 # decompiler.
 [[lean_exe]]
@@ -904,7 +905,7 @@ name = "elf-staged"
 root = "ElfStaged"
 srcDir = "tools/elf-staged"
 
-# The explorer's ELF tab data (tools/elf-pages, docs/projects/elf-reader.md).
+# The explorer's ELF tab data (tools/elf-pages, docs/projects/systems/elf-reader.md).
 [[lean_exe]]
 name = "elf-pages"
 root = "ElfPages"
@@ -925,6 +926,16 @@ srcDir = "tools/wasm-region-map"
 name = "sqlite_file_format_compatibility"
 srcDir = "tests/formats/sqlite-tranche"
 root = "Compatibility"
+
+[[lean_exe]]
+name = "sqlite-whole-image-regression"
+srcDir = "tests/formats/sqlite-whole-image"
+root = "SqliteWholeImage"
+
+[[lean_exe]]
+name = "sqlite-reports-regression"
+srcDir = "tests/formats/sqlite-reports"
+root = "SqliteReports"
 
 [[lean_exe]]
 name = "sqlite-result-csv-regression"
@@ -960,10 +971,25 @@ name = "sqlite-pure-propose"
 root = "SqlitePurePropose"
 srcDir = "tools/sqlite-pure-leaf"
 
+[[input_file]]
+name = "sqlarAdapter"
+path = "tools/sqlar-lean/adapter.py"
+
+[[lean_exe]]
+name = "sqlar-lean"
+srcDir = "tools/sqlar-lean"
+root = "SqlarLean"
+needs = ["sqlarAdapter"]
+
 [[lean_exe]]
 name = "sqlite_lean"
 srcDir = "tools/sqlite-lean"
 root = "SqliteLean"
+
+[[lean_exe]]
+name = "sqlite_vacuum_lean"
+srcDir = "tools/sqlite-vacuum-lean"
+root = "SqliteVacuumLean"
 
 [[lean_exe]]
 name = "sqlite_image_lean"
