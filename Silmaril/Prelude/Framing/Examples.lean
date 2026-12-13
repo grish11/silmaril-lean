@@ -19,6 +19,11 @@ private def b : ByteArray := ⟨#[1]⟩
 example (xs : List UInt16) : Framed .unique xs (sequenceBytes xs) :=
   (framed_iff_list_image (by decide)).2 (listSpec xs).mem
 
+-- Only the left side opts in. The right side uses the packed list instance.
+example {S : Type} [Image S] [Sized S] (pos : 0 < width S) (xs : List S) (p : ByteArray) :
+    (letI := uniqueListImage S; IsImage xs (ofBytes p)) ↔ IsImage xs (ofBytes p) :=
+  uniqueListImage_iff.trans (framed_iff_list_image pos)
+
 example {S : Type} [Image S] [BlobLike S] {xs : List S} {p : ByteArray} {policy : Policy}
     (h : Framed policy xs p) : Catenates xs p :=
   (catenates_iff xs p).2 (sequenceImage_iff_concat.1 h.sequenceImage)
@@ -85,8 +90,10 @@ private def big : Packet := ⟨b ++ a, by decide⟩
 
 example : small.data.size ≠ big.data.size := by decide
 
+-- Local instance search on a plain list of variable-width packets.
 example :
-    @IsImage (List Packet) (uniqueListImage Packet) [small, big] (ofBytes (a ++ (b ++ a))) := by
+    letI := uniqueListImage Packet
+    IsImage [small, big] (ofBytes (a ++ (b ++ a))) := by
   rw [uniqueListImage_iff]
   apply Framed.cons_unique _ rfl (by decide)
   simpa using (Framed.cons_unique (xs := []) (r := ByteArray.empty) rfl

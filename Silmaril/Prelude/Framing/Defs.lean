@@ -89,8 +89,9 @@ structure Longest (S : Type u) where
 instance : Image (Shortest S) := ⟨fun xs b => Framed .shortest xs.elems b.out⟩
 instance : Image (Longest S) := ⟨fun xs b => Framed .longest xs.elems b.out⟩
 
-/-- Explicit dictionary for an unwrapped list. Requires a unique boundary on every
-consumed suffix. Kept out of instance search to preserve the carrier's list image. -/
+/-- Use `letI := Blob.uniqueListImage S` to select unique framing locally for `List S`.
+It requires a unique boundary on every consumed suffix. The global packed list
+instance is unchanged. -/
 @[instance_reducible] def uniqueListImage (S : Type u) [Image S] : Image (List S) :=
   ⟨fun xs b => Framed .unique xs b.out⟩
 

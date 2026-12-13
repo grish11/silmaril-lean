@@ -40,9 +40,23 @@ so a shortest choice of zero blocks that step. Only the empty list consumes
 empty input, and it cannot leave trailing bytes.
 
 `Shortest.mk xs` and `Longest.mk xs` have partial blob image relations.
-Use `Framed .unique xs input` or explicitly select `uniqueListImage S` for
-an unwrapped list with unambiguous splits. The global `List S` instance
-remains the packed image supplied by `Sized S`.
+For self-delimited elements, use `letI := uniqueListImage S` to work with
+`IsImage` on a plain `List S`. The local instance needs no fixed width.
+For example, a packed list of positive, prefix-free codewords has this image.
+
+```lean
+example {S : Type} [Image S] [PrefixFree S]
+    (pos : ∀ {x : S} {v}, IsImage x v → 0 < length v)
+    (xs : List S) (b : ByteArray) (h : sequenceImage xs (ofBytes b)) :
+    letI := uniqueListImage S
+    IsImage xs (ofBytes b) :=
+  uniqueListImage_iff.2 ((framed_iff_sequenceImage pos).2 h)
+```
+
+Outside that expression the global `List S` instance remains the packed image
+supplied by `Sized S`. The [examples](../../../Silmaril/Prelude/Framing/Examples.lean)
+use the local instance on a one-byte packet followed by a two-byte packet and
+compare the two interpretations for any positive fixed width.
 
 Every frame gives a packed `sequenceImage`. With `BlobLike S` this gives
 exactly the blob `concat (xs.map toBlob)`. The converse holds for a prefix-free
