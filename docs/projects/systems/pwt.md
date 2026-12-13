@@ -54,7 +54,8 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.SubstitutionExamples
 Coq determines the statement rules here. The separate
 [draft READ calculation](#draft-read-and-the-disjunction-law) compares
 formula and transformer laws. The [named READ judgment](#named-draft-read-results)
-compares result models. The draft's Fig. 1 and its later refinements
+compares result models. [Literal initialization](#literal-initialization-of-a-draft-read)
+characterizes completeness after a store. The draft's Fig. 1 and its later refinements
 describe multiple semantics. In particular, the literal-location READ/WRITE
 records cite Def. 9.4. Def. 9.6 adds computed addresses. The README's
 reference to 9.6 does not establish that those addresses were mechanized.
@@ -576,10 +577,8 @@ This adds 14 theorems and 5 examples, bringing draft READ to **34
 theorems and 16 examples**. Coq coverage is unchanged. Finite-domain
 monotonicity permits substitution of equivalent postconditions in a
 composite transformer over that domain. The extension theorem supplies
-no Coq WF or draft sequence judgment. The next step is to calculate
-guarded κ after a literal initializer and check C3 and C5 under explicit
-draft sequencing clauses. Associativity and the earlier Coq examples
-have no general transfer theorem.
+no Coq WF or draft sequence judgment. The literal initializer below
+uses finite-domain laws directly.
 
 ```sh
 lake build --wfail +Silmaril.Semantics.PwT.DraftReadResult.Thms +Silmaril.Proofs.Semantics.PwT.DraftReadResultExamples
@@ -587,6 +586,55 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.DraftReadResultExampl
 ```
 
 [draft-model]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=9
+
+### Literal initialization of a draft READ
+
+Import [`DraftInit.Thms`](../../../Silmaril/Semantics/PwT/DraftInit/Thms.lean).
+**For a complete single literal write followed by a lawful draft read
+of the same location, the result is complete exactly when the read
+has one distinct name.** This holds for every admitted order and for
+relaxed, acquire and SC reads. Duplicate list entries count once.
+
+[`DraftRead.InitSeq`](../../../Silmaril/Semantics/PwT/DraftInit/Defs.lean)
+is the judgment for these two operands only. It uses [Fig. 1
+S1–S6][draft-fig], the [§4.7 read index and §4.8 local state][draft-index],
+[Def. 9.4 WRITE and READ][draft-read] and [Def. 4.4 C3/C5][draft-model].
+The store is relaxed, with name h, guard tt and label value equal to
+the literal i ∈ V. Q is initially free.
+
+| Clauses | Checks in `DraftRead` |
+|---|---|
+| W1–W6 | `initWrite_spec` gives the singleton, label, matching precondition, W4 substitution and W5 termination. The constant guard is fresh. κ(E) is true. `initWrite_eval` and `afterInit_inDomain` identify the domain-preserving update to x = i and Qx = true. `initWrite_complete` proves the finite laws and completeness. |
+| S1, S2, S6 | `InitSeq.fresh` excludes store/load overlap by label. `Union` preserves and reflects both orders. `buildInit_iff` checks freshness and exact restriction to the read names for any supplied strict order. `initSeq_exists` can leave the store isolated. |
+| S3 | `seqCondition` disjoins left κ with transformed right κ. Reads use the full left support, other names their strict predecessors. `buildInit` reuses `buildSeq` with ff outside. Agreement is proved even there because the literal transformer preserves ff. `InitSeq.holds_pre` reduces read κ to its guard after initialization. |
+| S4, S5 | `InitSeq.holds_transform` evaluates the right transformer at the same index in the updated world. `InitSeq.terminates` uses coverage and Qx there to discharge even R5b. |
+| M1–M6, C3, C5 | `Result.lawsOn` and `InitSeq.lawsOn` use finite-domain entailment. Disjunction comes from the covered right operand. `InitSeq.complete_iff` uses R1 to exclude simultaneous truth of two distinct guards and coverage to prove sufficiency for one name. |
+
+The [comparison](../../../Silmaril/Proofs/Semantics/PwT/DraftInitExamples.lean)
+uses x := 1 followed by one relaxed read with names 5 and 6, both
+labelled 1, guarded by r = 0 and its negation. Coq's `readAlternatives`
+uses Qx at **both** names. The Coq pair has statement membership and
+is complete. The draft pair has the **same ordinary core**. No draft
+result with that read operand is complete, regardless of order.
+This concerns alternatives of one read. It does not address coalescing
+across two read statements. Another example uses an acquire guard
+covered over {0,1} whose transformer fails global `IsFamily`.
+
+This adds 13 draft theorems and 4 examples, for **47 theorems and 20
+examples** across the three draft modules. Coq counts are unchanged.
+Completeness imposes no reads-from or value match between the store
+and load here. No general WRITE, sequence, associativity or machine
+correspondence follows. Before using READ as a left operand, check
+S3 at names absent on the right. A vacuous R4 implication can make
+the transformed ff true. The builder agreement above uses the literal
+left operand explicitly.
+
+```sh
+lake build --wfail +Silmaril.Semantics.PwT.DraftInit.Thms +Silmaril.Proofs.Semantics.PwT.DraftInitExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.DraftInitExamples
+```
+
+[draft-index]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=14
 
 ### Transformer statements
 
