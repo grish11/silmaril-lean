@@ -182,12 +182,78 @@ checks the stored positive zero on cancellation. Both compare the
 entire 128-bit word. The numeric core and the base interval addition
 headers remain independent of the portable tuple API.
 
+### Why upward here? What about nearest-even?
+
+Enclosure requires rounding **outward**. For [l, u] + [v, w], the
+packed kernel computes the upper bound as RU(u + w) and the lower
+bound as −RU((−l) + (−v)) = RD(l + v), where RU and RD round toward
++∞ and −∞. Storing the negated lower endpoint lets both lanes use
+one direction. In binary32, 1 + 2⁻²⁴ is halfway between 1 and
+1 + 2⁻²³. The [regression](../../../../Silmaril/X86/Intrinsics/Interval/Vec/Examples.lean)
+adds these singleton inputs. Nearest-even yields [1, 1], which excludes
+the exact sum. The upward kernel yields [1, 1 + 2⁻²³].
+
+For ordinary SSE packed addition, the **current** MXCSR.RC selects
+the direction. [`MXCSR.reset`](../../../../Silmaril/X86/Float/State.lean)
+is `0x1f80` with nearest-even, cleared status, all exceptions masked
+and DAZ/FZ off (Intel SDM Vol. 1 §10.2.3). Programs can change RC.
+The [stateful scalar model](../../../../Silmaril/X86/Float/Semantics.lean)
+reads `m.rounding`. The [pure intrinsic](../../../../Silmaril/X86/Intrinsics/FP/Defs.lean)
+takes `.supplied mode` and retains the five new IEEE flags per lane.
+Embedded rounding implies flag suppression on forms that support it.
+Masking traps and suppressing flags are separate controls.
+
+### Standard Wasm SIMD addition
+
+[WebAssembly Core](https://webassembly.github.io/spec/core/exec/numerics.html)
+fixes `f32x4.add` and `f64x2.add` to nearest, ties to even, with
+gradual underflow. There is no ambient rounding control or observable
+IEEE status or floating-point exception trap for these operations.
+This gives a comparison for ordinary addition. The midpoint above
+rules out using standard Wasm add alone for the upward interval kernel.
+
+* Import [`Silmaril.Wasm.Execution.VecAdd.Thms`](../../../../Silmaril/Wasm/Execution/VecAdd/Thms.lean)
+  for the Wasm-only adapter. [`VecAdd.supported`](../../../../Silmaril/Wasm/Execution/VecAdd/Defs.lean)
+  requires two finite inputs and `F32.AddNoOverflow` or `F64.AddNoOverflow`
+  in every lane. `VecAdd.canonical` proves that `vbinopFloat` returns
+  `some` of the packed `Vec.IEEE.add` values. The
+  [scalar proof](../../../../Silmaril/Proofs/Wasm/Execution/VecAdd/Scalar.lean)
+  uses [`add_deliver`](../../../../Silmaril/Numeric/Ieee754/Std/CoreBridge.lean)
+  for rational values and recovers the sign separately to distinguish
+  the two zeros.
+* Import [`Silmaril.X86.Intrinsics.WasmAdd.Thms`](../../../../Silmaril/X86/Intrinsics/WasmAdd/Thms.lean)
+  for the XMM comparison. `WasmAdd.value_eq` uses
+  [`VecBridge.arith_portable`](../../../../Silmaril/X86/Intrinsics/VecBridge/Thms.lean)
+  with all lanes active and supplied nearest-even. The premises imply
+  non-NaN delivery in every evaluated lane. `WasmAdd.canonical` compares
+  all 128 bits, including signed zeros and subnormals. `WasmAdd.admitted`
+  gives membership in [`VecFloatBinOpRel`](../../../../Silmaril/Wasm/Numerics/VectorProfile.lean)
+  for every profile. This supplies the premise of
+  [`VectorStep.vecFloatBinOp`](../../../../Silmaril/Wasm/Execution/Core/Step/Vector.lean)
+  and rules out its empty-result trap premise. The x86 flags are projected
+  away. These results concern the models only.
+
+The [canonical evaluator](../../../../Silmaril/Wasm/Numerics/Vector.lean)
+chooses a positive canonical arithmetic NaN. The specification relation
+allows either sign of a canonical NaN when all NaN inputs are canonical
+(also when there are none), and any arithmetic NaN otherwise.
+The [XMM examples](../../../../Silmaril/X86/Intrinsics/WasmAdd/Examples.lean)
+show a payload that survives in the x86 model, differs from the canonical
+Wasm result and is admitted by the Wasm specification profile. The existing
+[scalar profile admission proofs](../../../../Silmaril/Numeric/Float/Wasm.lean)
+cover NaNs for a different arithmetic implementation. The packed comparison
+above excludes NaNs, infinities and overflow. [Relaxed SIMD](../../../../Silmaril/Wasm/Numerics/Relaxed.lean)
+uses profile choices for separate operators, such as fused versus unfused
+multiply-add. Those choices do not change standard add.
+
 ## Check
 
 ```bash
 lake build --wfail +Silmaril.Numeric.Interval.{Thms,Examples,Arithmetic.Thms,Arithmetic.Examples}
 lake build --wfail +Silmaril.Numeric.Interval.Storage.{Thms,Examples}
 lake build --wfail +Silmaril.X86.Intrinsics.Interval.{Thms,Examples,Vec.Thms,Vec.Examples}
+lake build --wfail +Silmaril.X86.Intrinsics.WasmAdd.Examples
+lake env leanchecker --fresh Silmaril.X86.Intrinsics.WasmAdd.Examples
 for m in Silmaril.Numeric.Interval.{Defs,Thms,Examples,Arithmetic.{Defs,Thms,Examples}} \
          Silmaril.Numeric.Interval.Storage.{Defs,Thms,Examples} \
          Silmaril.Proofs.Numeric.Interval.{Core,Arithmetic.{Binary,Unary},Reflection,Storage} \
