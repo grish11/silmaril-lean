@@ -251,11 +251,10 @@ def feb29_2023 : DatetimeComponents :=
 
 /- Calendar validity checks are compiled but not kernel-reduced:
 `Std.Time.Year.Offset.isLeap` is opaque to the kernel evaluator,
-so `decide` / `native_decide` cannot reduce `CivilDate.Valid` or
+so `decide` cannot reduce `CivilDate.Valid` or
 `isLeapYear` for concrete years. The compiled definitions above
-exercise the calendar construction path; a full calendar regression
-would require `native_decide` (policy-excluded) or an alternative
-leap-year implementation that the kernel can evaluate.
+exercise the calendar construction path. A regression proof by
+kernel evaluation would need a reducible leap-year calculation.
 
 Calendar correctness is separately established in
 `Silmaril.Numeric.Gregorian.Thms`. -/
@@ -271,9 +270,8 @@ example : feb29_2023.toCivilDate = { year := 2023, month := 2, day := 29 } := by
 `ticksToComponents` and `extractTimeUnit` delegate to
 `CivilDate.ofEpochDay`, which uses `Std.Time` internals that are
 opaque to the kernel evaluator. The compiled definitions below
-exercise the pipeline path; concrete value tests would require
-`native_decide` (policy-excluded) or an independent epoch-day
-implementation that the kernel can evaluate.
+exercise the pipeline. Checking concrete results by kernel
+evaluation would need a reducible epoch-day conversion.
 
 The epoch-day round-trip is separately proved in
 `Silmaril.Numeric.Gregorian.Thms`. -/
