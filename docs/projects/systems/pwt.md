@@ -56,7 +56,8 @@ Coq determines the statement rules here. The separate
 formula and transformer laws. The [named READ judgment](#named-draft-read-results)
 compares result models. [Literal initialization](#literal-initialization-of-a-draft-read)
 characterizes completeness after a store. The [draft sequence judgment](#sequential-composition-on-a-finite-value-domain)
-checks composition of named results. The draft's Fig. 1 and its later refinements
+checks composition of named results. [Rebracketing](#exact-rebracketing-for-fixed-draft-operands)
+gives the exact precondition test. The draft's Fig. 1 and its later refinements
 describe multiple semantics. In particular, the literal-location READ/WRITE
 records cite Def. 9.4. Def. 9.6 adds computed addresses. The README's
 reference to 9.6 does not establish that those addresses were mechanized.
@@ -668,8 +669,7 @@ The world is in-domain and disagrees with the load labels.
 [Appendix A.3][draft-strict] discusses failure of preservation of
 ff and proposes label consistency. This test uses Defs. 4.2–4.4.
 It does not decide equality of sets of statement results in Lemma 4.5.
-For further rebracketing, check S3 at names missing from intermediate
-carriers or prove a sufficient preservation-of-false hypothesis.
+The next section checks S3 at names missing from intermediate carriers.
 No global `IsFamily`, Coq WF, general draft associativity or
 equivalence of the profiles is inferred.
 
@@ -686,6 +686,73 @@ lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.DraftSequenceExamples
 ```
 
 [draft-strict]: https://media.githubusercontent.com/media/weakmemory/pwt/db71212434a3d661a882c150458b4337ed68589e/paper.pdf#page=34
+
+### Exact rebracketing for fixed draft operands
+
+Import [`DraftAssoc.Thms`](../../../Silmaril/Semantics/PwT/DraftAssoc/Thms.lean).
+Given one bracketing with leaves A, B, C and final model P, **the other
+bracketing exists at that same P exactly under `Absorbs`**. No disjointness
+premise is needed. This is a theorem about the `SeqOn` judgment above.
+
+**Source scope.** [Fig. 1 S3][draft-fig] leaves the quantifier on e
+implicit. [M2][draft-model] defines labels only on the carrier, and
+[§4.7][draft-index] tests the result label. This supports checking S3
+on the carrier, including left-only names. M3 also defines κ everywhere.
+[`SeqTotal`](../../../Silmaril/Semantics/PwT/DraftAssoc/Defs.lean)
+separately imposes the raw equation at all names using the library's
+default label. [§4.1][draft-laws] defines ≡ by mutual entailment.
+[Appendix A.3][draft-strict] adds preservation of λ-inconsistency
+(X4), without redefining ≡ in S3. Neither judgment restricts the
+finite-domain worlds to valuations agreeing with load labels.
+[Coq `seq_κ_def`][coq-s3] explicitly omits the transformed term
+when the right operand lacks e. That is a third convention.
+
+For each name e in A but in neither B nor C, take D = `eventIndex P e`.
+This is the full ambient support for a read, otherwise its strict
+predecessors. Write T and U for the transformers of A and B at D.
+`Absorbs` requires the following implication throughout the domain.
+
+```text
+T(U(ff))  ⊨  κA(e) ∨ T(ff)
+```
+
+* `SeqOn.pre_assoc_iff` proves this exact test for S3. Both intermediate
+  orders and labels must project from P, whose support is the union
+  of the three leaves. On the left the three contributions are κA,
+  T(κB) and T(U(κC)). On the right, X2 expands T over the disjunction
+  at names in B or C. Elsewhere M3a sets the intermediate κ to ff.
+* `buildOn_projects` constructs the missing intermediate by restricting
+  P's order. `SeqOn.assoc_right_iff` and `assoc_left_iff` use the criterion
+  above and S4/S5 agreement. They preserve the **exact final model**,
+  its names and its order. The projections guarantee matching labels
+  on overlaps and preserve and reflect the orders.
+* `assoc_strict_middle` proves the two-way existential law if B preserves
+  ff at full support. Index monotonicity then suffices at every D.
+  Absorption is also automatic if every name of A belongs to B or C.
+* `assoc_total` proves the separate all-name law under absorption
+  and preservation of ff at the **empty** index by A and B.
+
+**Disjointness alone fails.** The
+[examples](../../../Silmaril/Proofs/Semantics/PwT/DraftAssocExamples.lean)
+use two covered singleton reads at different locations followed by a
+literal store. The names are disjoint and the order empty. Both load
+labels are 0. Take Qx false, Qy true, and the second event register
+equal to 1. At this in-domain world the first precondition is true on
+the left and false on the right. Transformers and termination agree.
+No replacement intermediate gives the same P in either direction
+with these fixed leaves. The world disagrees with the second label.
+
+The six new theorems and five examples bring the draft totals to **63
+theorems and 29 examples**. Coq counts are unchanged. This does not
+resolve Lemma 4.5 for sets of statement results with different leaf
+witnesses, or any profile with different valuation or S3 conventions.
+
+```sh
+lake build --wfail +Silmaril.Semantics.PwT.DraftAssoc.Thms +Silmaril.Proofs.Semantics.PwT.DraftAssocExamples
+lake env leanchecker --fresh Silmaril.Proofs.Semantics.PwT.DraftAssocExamples
+```
+
+[coq-s3]: https://github.com/weakmemory/pwt/blob/db71212434a3d661a882c150458b4337ed68589e/src/Semantics.v#L108-L135
 
 ### Transformer statements
 
