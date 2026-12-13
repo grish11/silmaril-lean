@@ -6,8 +6,8 @@ Each architecture fixes one register schema (a `Finmap` from typed cell names to
 instruction has a typed id, a minimal footprint (a `RegisterLayout.Footprint` of the schema)
 and a step on the storage of exactly that footprint. The step is framed into the schema by
 `Footprint.frame` and into the whole architectural state by a lens. The fragments have no
-memory or decoder. A separate [FCHS bridge](#fetched-fchs) connects one fragment to fetch,
-decode and retirement.
+memory or decoder. Optional proofs connect [RV64I blocks](#fetched-rv64i-blocks)
+and [FCHS](#fetched-fchs) to fetch, decode and retirement.
 
 Every module builds with `--wfail`. Nothing uses `sorry` or adds an axiom. The pinned audits
 at the end of [`Examples.lean`](../../../../Silmaril/Machine/ArchFragment/Examples.lean) list at
@@ -88,8 +88,38 @@ The laws are in `Arch/Thms.lean`:
 `ADD rd, rs1, rs2`, `ADDI rd, rs1, imm`, `ADDW rd, rs1, rs2` on the 32 integer registers; the
 PC is outside the schema. Values come from `RegOp.eval .add`, `ImmOp.eval .add` and
 `Ext.RegWOp.eval .add`. `x0` is never in a footprint (`footprint_zero`): as an operand it reads
-zero without storage, as a destination it is not written. `sem_eq` and `compute_step_eq` show
-the framed step is exactly `Ext.Compute.step` with the PC left alone.
+zero without storage, as a destination it is not written. `sem_eq` removes the PC advance
+from `Ext.Compute.step`. `compute_step_eq` restores it after the framed step.
+
+### Fetched RV64I blocks
+
+Import [`Silmaril.Machine.ArchFragment.RiscV.Block.Thms`][rv-block] for straight-line
+lists of these three instructions. `compute_block_eq` threads the registers through
+`Machine.Block.run arch.sem code` and sets the final PC to the incoming PC plus
+`4 * code.length` modulo 2⁶⁴. This gives the complete result of the decoded compute
+block. All three instructions are independent of the incoming PC.
+
+`run_fetched_block` needs a four-byte-aligned PC and a successful `fetchBytes`
+of the entire encoded block there. The [proof][rv-proof] uses `Ext.run_compute_block`
+to show that `code.length` machine steps retire with that core and unchanged memory.
+The fetch span must fit in the address space. The final PC can wrap. The theorem
+covers the local RV64 model and makes no claim about the next fetch, branches,
+region routing or processor conformance.
+
+For any arrow `f : Frag.Hom X arch.toFrag`, `run_fetched_block_hom` runs
+`code.map f.reindex` on the state read by `f.frame`, writes it back once, then
+sets the final PC. Use `arch.schemaHom` for execution on the register schema.
+The underlying [`Frag.Hom.run_eq`][frag-block] applies to any two total
+register fragments (`Frag Id`) and imports no ISA.
+
+The [kernel examples and axiom checks][rv-checks] use twelve executable bytes
+ending at address 2⁶⁴ − 1. ADDI feeds ADDW, which sign-extends its result.
+ADD discards its write to x0. The backing slot for x0 retains a nonzero marker.
+
+```sh
+lake build --wfail +Silmaril.Machine.ArchFragment.RiscV.Block.Checks
+lake env leanchecker --fresh Silmaril.Machine.ArchFragment.RiscV.Block.Checks
+```
 
 ## x86-64
 
@@ -190,6 +220,10 @@ A next register-only slice can reuse the `x87` key and `Fpu.step_ext` for
   (`ArchFragment.X86.retire`) or `Ext.Compute.step`, outside the footprints.
 
 [bridge]: ../../../../Silmaril/Machine/ArchFragment/X86/Fchs/Thms.lean
+[rv-block]: ../../../../Silmaril/Machine/ArchFragment/RiscV/Block/Thms.lean
+[rv-proof]: ../../../../Silmaril/Proofs/Machine/ArchFragment/RiscV/Block.lean
+[rv-checks]: ../../../../Silmaril/Machine/ArchFragment/RiscV/Block/Checks.lean
+[frag-block]: ../../../../Silmaril/Machine/RegisterFragment/Block/Thms.lean
 [typed]: ../../../../Silmaril/Machine/ArchFragment/X86/Fchs/Extended80/Thms.lean
 [proof]: ../../../../Silmaril/Proofs/Machine/ArchFragment/X86/Fchs.lean
 [checks]: ../../../../Silmaril/Machine/ArchFragment/X86/Fchs/Examples.lean
