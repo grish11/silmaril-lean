@@ -449,6 +449,19 @@ The footer declares GZIP, but each page has `is_compressed = false`.
 `selected_iff` characterizes all observations of that binding, and
 `rejects_swapped` rules out exchanging the first two values while keeping
 the same row count.
+
+For a GZIP column (codec 2), [`ChunkBytes.unique_gzip` and `SelectedChunk.unique_gzip`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Thms.lean)
+allow any sequence of page compression flags. Each required page has an empty
+level prefix. Its header selects either the identity or the
+[right-unique GZIP relation](../../../Silmaril/Formats/Compression/Lossless/Codecs/Thms.lean)
+for the stored body. Both determine the bytes of the PLAIN values.
+
+A separate [153-byte synthetic file](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Examples.lean)
+has a checked footer at `[84, 145)` selecting `x` at `[4, 84)`. Its first
+page stores `1, -1` as a GZIP member and its second stores `2, -2` raw.
+`MixedGzipExamples.selected_iff` proves this is the only ordered observation.
+`rejects_reordered` rules out exchanging the two pairs while preserving the count.
+
 The proof uses the existing footer parser and validator. It gives no general
 decoder or whole-file completeness result.
 
