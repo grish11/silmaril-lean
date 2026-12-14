@@ -51,8 +51,6 @@ structure Sorted where
   sorted : spans.Pairwise lt
   deriving DecidableEq
 
-instance : HasOffsets Sorted := ⟨fun x => {s | s ∈ x.spans}⟩
-
 def ofFinset (xs : Finset Span) : Sorted where
   spans := xs.sort le
   sorted := (xs.pairwise_sort le).and (xs.sort_nodup le) |>.imp
@@ -69,13 +67,16 @@ export HasFiniteOffsets (toSorted)
 
 variable {α : Type*}
 
+instance : HasFiniteOffsets Sorted where
+  offsets x := {s | s ∈ x.spans}
+  toSorted := id
+  spec _ _ := Iff.rfl
+
 /-- Interpret a carrier directly by a canonical layout. -/
 @[instance_reducible] def HasFiniteOffsets.ofFn (f : α → Sorted) : HasFiniteOffsets α where
   offsets x := offsets (f x)
   toSorted := f
   spec _ _ := Iff.rfl
-
-instance : HasFiniteOffsets Sorted := HasFiniteOffsets.ofFn id
 
 instance : HasFiniteOffsets (Finset Span) where
   offsets xs := ↑xs
@@ -194,8 +195,15 @@ theorem PairwiseDisjoint.congr {β : Type*} [HasOffsets α] [HasOffsets β] {x :
     (h : PairwiseDisjoint x) (e : offsets x = offsets y) : PairwiseDisjoint y :=
   ⟨fun hs ht => h.unique (e.symm ▸ hs) (e.symm ▸ ht)⟩
 
+instance [HasDisjointOffsets α] (x : α) : PairwiseDisjoint x :=
+  HasDisjointOffsets.disjoint x
+
+def SortedDisjoint.ofDisjoint [HasFiniteOffsets α] (x : α) (h : PairwiseDisjoint x) :
+    SortedDisjoint :=
+  ⟨toSorted x, h.congr (offsets_toSorted x).symm⟩
+
 def toDisjoint [HasDisjointOffsets α] (x : α) : SortedDisjoint :=
-  ⟨toSorted x, (HasDisjointOffsets.disjoint x).congr (offsets_toSorted x).symm⟩
+  SortedDisjoint.ofDisjoint x inferInstance
 
 @[simp] theorem offsets_toDisjoint [HasDisjointOffsets α] (x : α) :
     offsets (toDisjoint x) = offsets x := offsets_toSorted x
