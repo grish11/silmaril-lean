@@ -55,6 +55,24 @@ No enumeration of the identifier type is needed.
 * `merging_creates_warning` maps two distinct assignment targets to one.
   The resulting write/write warning has no source warning.
 
+## Mutual refinement can change support
+
+The [dead-fork example][dead-fork] quotes two `PProgram String UInt8 Empty`
+trees with `while%`. Both have a literal false guard and a skip in the
+else arm. The first has `x := x ∥ x := x` in the then arm. The second has
+only `skip` there.
+
+In [Kavanagh and Brookes' unbuffered program order, §3.2][paper],
+`same_program_order` proves that both translated `toCmd` trees denote
+the singleton pomset language containing the guard's skip followed by
+the else arm's skip. Via [`program_eq_ppo`][ppo], `mutual_refinement`
+proves both WHILE `.le` sentences in this model.
+
+`different_support` counts two reads and two writes of `x` in the
+first tree and a fork warning at `x`. The second has empty support and
+no warning. Thus refinement here can add or remove syntactic accesses
+and warnings. This example makes no execution-race claim.
+
 ## Relating warnings to executions
 
 A warning makes no claim that both accesses occur together or are unordered.
@@ -79,9 +97,19 @@ make check CHECK_TARGETS='+Silmaril.Logic.WhileInstitution.Support.Thms +Silmari
 lake env leanchecker --fresh Silmaril.Proofs.Logic.WhileInstitution.Support.Examples
 ```
 
+Check the semantic example separately to keep its imports out of the analyzer.
+
+```sh
+make check CHECK_TARGETS='+Silmaril.Proofs.Logic.WhileInstitution.Support.DeadFork'
+lake env leanchecker --fresh Silmaril.Proofs.Logic.WhileInstitution.Support.DeadFork
+```
+
 [defs]: ../../../Silmaril/Logic/WhileInstitution/Support/Defs.lean
 [thms]: ../../../Silmaril/Logic/WhileInstitution/Support/Thms.lean
 [expr]: ../../../Silmaril/Semantics/While/Expressions/Defs.lean
 [examples]: ../../../Silmaril/Proofs/Logic/WhileInstitution/Support/Examples.lean
 [effects]: while-effects.md
 [comparison]: pwt-sparc-assignments.md
+[dead-fork]: ../../../Silmaril/Proofs/Logic/WhileInstitution/Support/DeadFork.lean
+[ppo]: ../../../Silmaril/Semantics/SparcTso/WhilePO/Shared/Thms.lean
+[paper]: https://doi.org/10.23638/LMCS-15(2:10)2019
