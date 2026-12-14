@@ -12,7 +12,7 @@ namespace Silmaril.Proofs.Formats.Feather.V2.Temporal.Reader
 open Silmaril.Formats.Arrow Silmaril.Formats.Feather.V2.Temporal
 open Silmaril.Formats.Feather.V2.Temporal.Reader
 
-private theorem blocks {limits : ObservationLimits} {input : KBytes}
+theorem blocks {limits : ObservationLimits} {input : KBytes}
     {fields : List MixedFlat.Timestamp.Field} {start prior cursor : Nat}
     {index : List FileBlock} {batches : List MixedFlat.Timestamp.Batch}
     (h : Reads limits input fields start prior cursor index batches)
