@@ -113,6 +113,34 @@ theorem ColumnWire.temporal_congr_of_equiv {input input' : KBytes}
   Proofs.Formats.Feather.V1.PhysicalColumnCongr.columnWire_temporal_congr_of_equiv
     inputWf input'Wf content range wire
 
+/-- A mixed physical-column witness transports across well-formed,
+content-equivalent `KBytes`, keeping exactly the same tagged cells. This covers
+all current constructors: fixed-width, variable-width, CATEGORY and temporal.
+It does not yet lift to the whole-file `Wire`. -/
+theorem ColumnWire.congr_of_equiv {input input' : KBytes}
+    (inputWf : input.wf = true) (input'Wf : input'.wf = true)
+    (content : input ≈ input') {numRows start : Nat} {column : Column}
+    {cells : Cells}
+    (range : start + Category.extent column cells.kind ≤ input.len)
+    (wire : ColumnWire input numRows start column cells) :
+    ColumnWire input' numRows start column cells :=
+  Proofs.Formats.Feather.V1.PhysicalColumnCongr.columnWire_congr_of_equiv
+    inputWf input'Wf content range wire
+
+/-- A mixed physical layout witness transports across well-formed,
+content-equivalent `KBytes`, preserving the same per-column witnesses in the
+same order. This is the column-list lift only; it does not yet transport the
+whole-file `Wire`. -/
+theorem ColumnsWire.congr_of_equiv {input input' : KBytes}
+    (inputWf : input.wf = true) (input'Wf : input'.wf = true)
+    (content : input ≈ input') {numRows cursor stop : Nat}
+    {columns : List Column} {cells : List Cells}
+    (range : stop ≤ input.len)
+    (wire : ColumnsWire input numRows cursor columns cells stop) :
+    ColumnsWire input' numRows cursor columns cells stop :=
+  Proofs.Formats.Feather.V1.PhysicalColumnCongr.columnsWire_congr_of_equiv
+    inputWf input'Wf content range wire
+
 /-- For a fixed framing, the mixed physical relation is functional: the bytes
 determine the table, the tagged cells and the physical columns. -/
 theorem Wire.unique {input : KBytes} {framing : LegacyFraming input} {table table' : Table}

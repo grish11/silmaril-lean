@@ -365,6 +365,65 @@ theorem columnWire_temporal_congr_of_equiv {numRows start : Nat}
         (fixed_columnWire_congr_of_equiv (input := input) (input' := input')
           inputWf input'Wf content hspan fixedWire)
 
+/-- A mixed physical-column witness transports across equivalent bytes,
+keeping exactly the same tagged cells. This covers all current constructors:
+fixed-width, variable-width, CATEGORY and temporal. -/
+theorem columnWire_congr_of_equiv {numRows start : Nat}
+    {column : Silmaril.Formats.Feather.V1.Column} {cells : Physical.Cells}
+    (span : start + Category.extent column cells.kind ≤ input.len)
+    (wire : Physical.ColumnWire input numRows start column cells) :
+    Physical.ColumnWire input' numRows start column cells := by
+  cases wire with
+  | fixed fixedWire =>
+      simpa [Physical.Cells.kind, Category.extent] using
+        (columnWire_fixed_congr_of_equiv (input := input) (input' := input')
+          inputWf input'Wf content
+          (span := by simpa [Physical.Cells.kind, Category.extent] using span)
+          (.fixed fixedWire))
+  | «variable» binaryWire =>
+      exact .variable (Binary.ColumnWire.congr_of_equiv inputWf input'Wf content
+        (span := by simpa [Physical.Cells.kind, Category.extent] using span)
+        binaryWire)
+  | category categoryWire =>
+      simpa using
+        (columnWire_category_congr_of_equiv (input := input) (input' := input')
+          inputWf input'Wf content span (.category categoryWire))
+  | temporal type written fixedWire =>
+      simpa [Physical.Cells.kind, Category.extent] using
+        (columnWire_temporal_congr_of_equiv (input := input) (input' := input')
+          inputWf input'Wf content
+          (span := by simpa [Physical.Cells.kind, Category.extent] using span)
+          (.temporal type written fixedWire))
+
+omit inputWf input'Wf content in
+private theorem columnsWire_cursor_le_stop {numRows : Nat} :
+    ∀ {cursor stop : Nat} {columns : List Silmaril.Formats.Feather.V1.Column}
+      {cells : List Physical.Cells},
+      Physical.ColumnsWire input numRows cursor columns cells stop → cursor ≤ stop
+  | _, _, _, _, .nil _ => Nat.le_refl _
+  | _, _, _, _, .cons _ rest => by
+      have hrest := columnsWire_cursor_le_stop (numRows := numRows) rest
+      omega
+
+/-- A mixed physical layout witness transports across equivalent bytes,
+preserving the same cell witnesses in the same order. This is only the column
+list lift; it does not yet transport the whole-file `Physical.Wire`. -/
+theorem columnsWire_congr_of_equiv {numRows cursor stop : Nat}
+    {columns : List Silmaril.Formats.Feather.V1.Column} {cells : List Physical.Cells}
+    (range : stop ≤ input.len)
+    (wire : Physical.ColumnsWire input numRows cursor columns cells stop) :
+    Physical.ColumnsWire input' numRows cursor columns cells stop := by
+  induction wire with
+  | nil cursor =>
+      exact .nil cursor
+  | @cons cursor stop column columns cells rest head tail ih =>
+      have hhead : cursor + Category.extent column cells.kind ≤ stop := by
+        simpa using columnsWire_cursor_le_stop (numRows := numRows) tail
+      exact .cons
+        (columnWire_congr_of_equiv (input := input) (input' := input')
+          inputWf input'Wf content (span := Nat.le_trans hhead range) head)
+        (ih range)
+
 end
 
 end Silmaril.Proofs.Formats.Feather.V1.PhysicalColumnCongr
