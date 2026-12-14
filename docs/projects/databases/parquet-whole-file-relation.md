@@ -1264,10 +1264,33 @@ All four optional fields are absent. The chunk's STOP at 69 remains
 unread. A separate path check recovers `["", "é"]` at the exact
 collection and byte limits.
 
+#### Typed column chunks in a row group
+
+[`Int32ChunkFields`](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Defs.lean)
+requires a missing or empty external file path and excludes encryption
+fields 8 and 9. It binds the signed file offset and nested metadata to
+unique spans. Both offset-index and column-index offsets and lengths
+may be present or absent. The typed callback reopens the metadata
+at the start of field 3 with the reader's full depth budget.
+
+[`readColumnChunk_wire`](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Thms.lean)
+combines the outer structural index with `readColumnMetadata_wire`
+at that inner span. The result is the entire declared chunk record
+and the cursor after its STOP. `readColumnChunks_wire` pairs the
+indexed elements of a bounded struct list with the typed records
+in order. Each callback starts immediately after the preceding STOP.
+
+[`yTypedChunk` and `typedChunks`](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Examples.lean)
+check the original footer. The metadata and chunk STOP bytes for
+`y` are at 68 and 69. The chunk reader returns at 70. The list
+reader consumes `[44, 121)` and returns the original records in
+order `y, x, z`, including the numeric GZIP codec ID for `x`.
+No column pages are decoded.
+
 The [metadata parser](../../../Silmaril/Formats/Parquet/Footer/Metadata/Defs.lean)
-still needs typed projection through the enclosing column chunks,
-row groups, schema elements and file fields for general
-`readMetadataPrefix` admission.
+still needs typed projection of the enclosing row-group fields,
+schema elements and file fields for general `readMetadataPrefix`
+admission. Arrow IPC writer admission is separate.
 
 #### Native Arrow IPC readback of a selected INT32 column
 

@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.Footer.Metadata.Wire.Defs
+public import Mathlib.Data.List.Forall2
 import Silmaril.Proofs.Formats.Parquet.Footer.Metadata.Wire
 
 public section
@@ -36,5 +37,29 @@ theorem readColumnMetadata_wire {depth : Nat} {spans : List Field} {m : ColumnMe
     (fields : Int32ColumnFields reader spans m) :
     readColumnMetadata reader offset = .ok (m, offset + bytes.length) :=
   Proofs.Formats.Parquet.Footer.Wire.readColumnMetadata_wire nesting index count at_ fields
+
+/-- The actual ColumnChunk callback returns the declared local INT32 chunk
+and advances past its STOP, including the entire nested metadata span. -/
+theorem readColumnChunk_wire {depth : Nat} {spans : List Field} {chunk : ColumnChunk}
+    (nesting : reader.limits.maxDepth = depth + 1)
+    (index : IndexedFieldsWire reader.mode reader.limits depth 0 offset bytes spans)
+    (count : spans.length ≤ reader.limits.maxStructFields)
+    (at_ : reader.source.toList.drop offset = bytes ++ suffix)
+    (fields : Int32ChunkFields reader spans chunk) :
+    readColumnChunk reader offset = .ok (chunk, offset + bytes.length) :=
+  Proofs.Formats.Parquet.Footer.Wire.readColumnChunk_wire nesting index count at_ fields
+
+/-- The typed column list of a row group preserves the declared chunk order
+and stops immediately after the last chunk (or the empty list header). -/
+theorem readColumnChunks_wire {header : List UInt8} {indices : List (List Field)}
+    {chunks : List ColumnChunk}
+    (head : CollectionHeaderWire reader.mode .struct header indices.length)
+    (count : indices.length ≤ reader.limits.maxCollectionSize)
+    (index : IndexedStructsWire reader.mode reader.limits reader.limits.maxDepth
+      (offset + header.length) bytes indices)
+    (fields : List.Forall₂ (Int32ChunkFields reader) indices chunks)
+    (at_ : reader.source.toList.drop offset = header ++ bytes ++ suffix) :
+    readColumnChunks reader offset = .ok (chunks, offset + header.length + bytes.length) :=
+  Proofs.Formats.Parquet.Footer.Wire.readColumnChunks_wire head count index fields at_
 
 end Silmaril.Formats.Parquet.Footer.Wire

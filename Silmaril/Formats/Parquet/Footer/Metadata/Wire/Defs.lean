@@ -16,6 +16,13 @@ public def readPath (reader : Reader) (offset : Nat) : Except MetadataError (Lis
 public def readColumnMetadata (reader : Reader) (offset : Nat) : Except MetadataError (ColumnMetadata × Nat) :=
   Footer.columnMetadata reader offset
 
+/-- The element callback and list reader used for field 1 of RowGroup. -/
+public def readColumnChunk (reader : Reader) (offset : Nat) : Except MetadataError (ColumnChunk × Nat) :=
+  Footer.columnChunk reader offset
+
+public def readColumnChunks (reader : Reader) (offset : Nat) : Except MetadataError (List ColumnChunk × Nat) :=
+  Footer.list reader .struct (Footer.columnChunk reader) offset
+
 @[expose] public section
 
 /-- Compact length prefix followed by the exact UTF-8 bytes of the text. -/
@@ -61,6 +68,23 @@ structure Int32ColumnFields (reader : Reader) (spans : List Field) (m : ColumnMe
   dictionaryPage : OptionalFieldAt reader spans 11 .i64 (IntWire reader .i64) m.dictionaryPageOffset
   bloomOffset : OptionalFieldAt reader spans 14 .i64 (IntWire reader .i64) m.bloomFilterOffset
   bloomLength : OptionalFieldAt reader spans 15 .i32 (IntWire reader .i32) m.bloomFilterLength
+
+/-- A local, unencrypted INT32 ColumnChunk. The nested metadata is
+indexed at its own absolute offset through its STOP. Typed projection
+reopens that struct with the reader's full depth budget. -/
+structure Int32ChunkFields (reader : Reader) (spans : List Field) (chunk : ColumnChunk) : Prop where
+  plaintext : ∀ f ∈ spans, f.id ≠ 8 ∧ f.id ≠ 9
+  localFile : spans.filter (·.id == 1) = [] ∨ FieldAt reader spans 1 .binary (TextWire reader) ""
+  fileOffset : FieldAt reader spans 2 .i64 (IntWire reader .i64) chunk.fileOffset
+  metadata : ∃ start bytes suffix depth inner,
+    spans.filter (·.id == 3) = [⟨3, .payload .struct, start, start + bytes.length⟩] ∧
+    reader.source.toList.drop start = bytes ++ suffix ∧ reader.limits.maxDepth = depth + 1 ∧
+    IndexedFieldsWire reader.mode reader.limits depth 0 start bytes inner ∧
+    inner.length ≤ reader.limits.maxStructFields ∧ Int32ColumnFields reader inner chunk.metadata
+  offsetIndexOffset : OptionalFieldAt reader spans 4 .i64 (IntWire reader .i64) chunk.offsetIndexOffset
+  offsetIndexLength : OptionalFieldAt reader spans 5 .i32 (IntWire reader .i32) chunk.offsetIndexLength
+  columnIndexOffset : OptionalFieldAt reader spans 6 .i64 (IntWire reader .i64) chunk.columnIndexOffset
+  columnIndexLength : OptionalFieldAt reader spans 7 .i32 (IntWire reader .i32) chunk.columnIndexLength
 
 end
 end Silmaril.Formats.Parquet.Footer.Wire
