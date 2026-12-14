@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Formats.Feather.V1.Physical.Defs
 public import Silmaril.Prelude.Bytes.Equiv.Thms
+import Silmaril.Formats.Feather.V1.Binary.Thms
 import Init.Omega
 
 public section
@@ -149,6 +150,18 @@ theorem columnWire_fixed_congr_of_equiv {numRows start : Nat}
   | fixed fixedWire =>
       exact .fixed (fixed_columnWire_congr_of_equiv (input := input) (input' := input')
         inputWf input'Wf content span fixedWire)
+
+/-- A mixed `UTF8` variable-width column witness transports across equivalent
+bytes, keeping the same tagged byte cells exactly. -/
+theorem columnWire_utf8_congr_of_equiv {numRows start : Nat}
+    {column : Silmaril.Formats.Feather.V1.Column} {cells : List (Option ByteArray)}
+    (_type : column.values.type = .utf8)
+    (span : start + column.values.totalBytes ≤ input.len)
+    (wire : Physical.ColumnWire input numRows start column (.variable cells)) :
+    Physical.ColumnWire input' numRows start column (.variable cells) := by
+  cases wire with
+  | «variable» binaryWire =>
+      exact .variable (Binary.ColumnWire.congr_of_equiv inputWf input'Wf content span binaryWire)
 
 /-- A temporal mixed-column witness transports across equivalent bytes,
 keeping the same temporal metadata and raw stored scalar cells exactly. -/

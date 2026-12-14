@@ -69,6 +69,21 @@ theorem ColumnWire.fixed_congr_of_equiv {input input' : KBytes}
   Proofs.Formats.Feather.V1.PhysicalColumnCongr.columnWire_fixed_congr_of_equiv
     inputWf input'Wf content range wire
 
+/-- A mixed `UTF8` variable-width physical-column witness transports across
+well-formed content-equivalent `KBytes`, keeping the same tagged byte cells
+exactly. This theorem is only for the `variable` constructor at stored type
+`UTF8`; it does not cover CATEGORY, list lifts or whole-file transport. -/
+theorem ColumnWire.utf8_congr_of_equiv {input input' : KBytes}
+    (inputWf : input.wf = true) (input'Wf : input'.wf = true)
+    (content : input ≈ input') {numRows start : Nat} {column : Column}
+    {cells : List (Option ByteArray)}
+    (type : column.values.type = .utf8)
+    (range : start + column.values.totalBytes ≤ input.len)
+    (wire : ColumnWire input numRows start column (.variable cells)) :
+    ColumnWire input' numRows start column (.variable cells) :=
+  Proofs.Formats.Feather.V1.PhysicalColumnCongr.columnWire_utf8_congr_of_equiv
+    inputWf input'Wf content type range wire
+
 /-- A mixed temporal physical-column witness transports across well-formed
 content-equivalent `KBytes`, keeping the same temporal metadata and raw stored
 scalar cells exactly. This theorem is only for the `temporal` constructor; it
