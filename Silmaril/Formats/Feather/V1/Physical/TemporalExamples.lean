@@ -97,23 +97,22 @@ def expectedAtArrowObservation : Formats.Arrow.TimestampBatch.Observation :=
   ⟨expectedAtArrowBinding, expectedAtArrowSlots⟩
 
 /-- The concrete UTC-nanosecond timestamp Schema metadata emitted for the
-fixture's Arrow binding has exactly the canonical one-field UTC TIMESTAMP byte
-content assembled directly from the shared FlatBuffer writer fragments. This is
-a fixture-specific byte-content theorem, not a general writer normal-form law. -/
-theorem expectedAtArrowBinding_schemaMetadata_toByteArray :
-    (TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding).toByteArray =
+fixture's Arrow binding is exactly the shared FlatBuffer writer-fragment
+construction for the one-field `at` schema. This is a fixture-specific raw
+representation theorem, not a general writer normal-form law. -/
+theorem expectedAtArrowBinding_schemaMetadata_exact :
+    TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding =
       (Formats.Arrow.MetadataWriter.Wire.messagePrefix 1 56 0 ++
         Formats.Arrow.MetadataWriter.Wire.schemaPayloadOf
           [Formats.Arrow.MetadataWriter.Wire.fieldFragment "at" true 10
               (Formats.Arrow.MetadataWriter.Wire.words
                 [Formats.Arrow.MetadataWriter.Wire.halfwords 8 12,
                   Formats.Arrow.MetadataWriter.Wire.halfwords 4 8, 8, 3, 12]) ++
-            Formats.Arrow.MetadataWriter.Wire.words [3, 0x00435455]]).toByteArray := by
+            Formats.Arrow.MetadataWriter.Wire.words [3, 0x00435455]]) := by
   have hat : "at".utf8ByteSize = 2 := rfl
   have hbytes : List.map UInt8.toNat "at".toByteArray.data.toList = [97, 116] := by
     decide +kernel
   have hlen : (KBytes.ofChunks 1 2 [97, 116]).len = 2 := rfl
-  symm
   simp [expectedAtArrowBinding,
     TimestampStream.Writer.Internal.schemaMetadata, TimestampStream.Writer.Internal.timestampField,
     TimestampStream.Writer.Internal.timestampType, TimestampStream.Writer.Internal.utcString,
@@ -128,7 +127,22 @@ theorem expectedAtArrowBinding_schemaMetadata_toByteArray :
     Formats.Arrow.MetadataWriter.Wire.halfwords,
     Formats.Arrow.MetadataWriter.Wire.pad,
     Writer.emitWords, Writer.padding, KBytes.zeros,
-    KBytes.toByteArray, KBytes.toList_append, hat, hbytes, hlen, List.append_assoc]
+    hat, hbytes, hlen]
+
+/-- The concrete UTC-nanosecond timestamp Schema metadata emitted for the
+fixture's Arrow binding has exactly the canonical one-field UTC TIMESTAMP byte
+content assembled directly from the shared FlatBuffer writer fragments. This is
+an immediate byte-content corollary of the raw representation theorem above. -/
+theorem expectedAtArrowBinding_schemaMetadata_toByteArray :
+    (TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding).toByteArray =
+      (Formats.Arrow.MetadataWriter.Wire.messagePrefix 1 56 0 ++
+        Formats.Arrow.MetadataWriter.Wire.schemaPayloadOf
+          [Formats.Arrow.MetadataWriter.Wire.fieldFragment "at" true 10
+              (Formats.Arrow.MetadataWriter.Wire.words
+                [Formats.Arrow.MetadataWriter.Wire.halfwords 8 12,
+                  Formats.Arrow.MetadataWriter.Wire.halfwords 4 8, 8, 3, 12]) ++
+            Formats.Arrow.MetadataWriter.Wire.words [3, 0x00435455]]).toByteArray := by
+  simp [expectedAtArrowBinding_schemaMetadata_exact]
 
 def readAsExpected : Except ProfileError (List PhysicalColumn) → Bool
   | .ok observation => decide (observation = expected)
