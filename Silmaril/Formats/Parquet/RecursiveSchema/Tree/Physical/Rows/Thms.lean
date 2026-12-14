@@ -12,6 +12,12 @@ open Repeated
 
 public section
 
+/-- Adding original page and slot addresses preserves the decoded atoms. -/
+theorem tape_atoms {snapshot : Snapshot.Checked} {width group column : Nat} {leaf : LeafPlan Kind}
+    (carrier : Carrier snapshot width group column leaf) (observed : carrier.Observation) :
+    (tape carrier observed).atoms = originalAtoms carrier observed :=
+  Proofs.Formats.Parquet.RecursiveSchema.Tree.Physical.Rows.tape_atoms carrier observed
+
 /-- Projecting the rebuilt rows recovers the exact levels and typed values
 from every original leaf, in physical column and slot order. -/
 theorem project_exact {limits : Snapshot.Limits} {snapshot : Snapshot.Checked} {group : Nat}

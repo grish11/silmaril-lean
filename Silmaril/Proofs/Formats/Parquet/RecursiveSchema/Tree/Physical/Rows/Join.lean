@@ -17,7 +17,7 @@ private theorem map_atoms {α β : Type} (convert : α → β) (source : Tape α
     (source.mapPayload convert).atoms = source.atoms.map (mapAtom convert) := by
   simp [Tape.atoms, Tape.mapPayload, Function.comp_def]
 
-private theorem tape_atoms {snapshot : Snapshot.Checked} {width group column : Nat} {leaf : LeafPlan Kind}
+public theorem tape_atoms {snapshot : Snapshot.Checked} {width group column : Nat} {leaf : LeafPlan Kind}
     (carrier : Carrier snapshot width group column leaf) (observed : carrier.Observation) :
     (tape carrier observed).atoms = originalAtoms carrier observed := by
   cases carrier with
