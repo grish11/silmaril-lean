@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Prelude.Blob.Endian.Defs
-public import Init.Data.ByteArray.Lex
+public import Silmaril.Prelude.Blob.Order.Thms
 import Silmaril.Proofs.Prelude.Blob.Endian.Words
 
 /-! # Unsigned words in both byte orders -/
@@ -39,5 +39,8 @@ theorem decode_be (x : W) : KBytes.leVal (bytes (be x)).data.toList.reverse = Un
 
 theorem bytes_be_lt (x y : W) : bytes (be x) < bytes (be y) ↔ x < y :=
   Proofs.Blob.Endian.order x y
+
+theorem coe_be_lt (x y : W) : (be x : Blob) < (be y : Blob) ↔ x < y :=
+  (ofBytes_lt _ _).trans (bytes_be_lt x y)
 
 end Silmaril.Blob

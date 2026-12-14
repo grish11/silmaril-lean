@@ -63,11 +63,14 @@ provider. Ropes associate up to byte equivalence because their shapes can
 differ. The optional `Prelude.Blob.Concat.Monoid` and
 `Machine.HDD.FileSeq.Monoid` imports supply Mathlib monoids for the
 collection wrappers and file sequences, where structural equality suffices.
+With `Prelude.Blob.Mathlib.Thms`, `Blob.toBlobHom` then packages their coercion
+as a monoid homomorphism.
 
 For example, `Blob.bytes [Blob.be (0x0102 : UInt16), Blob.be (0x0304 : UInt16)]`
 contains `01 02 03 04`. For words of the same type, `Blob.bytes_be_lt`
 identifies lexicographic comparison of big-endian bytes with unsigned
-comparison. Little-endian 256 begins with `00` and sorts before 255.
+comparison. `Blob.coe_be_lt` gives the same law for the coerced blobs.
+Little-endian 256 begins with `00` and sorts before 255.
 
 `FileSeq` stores a list of disk descriptors. Its length sums their logical
 lengths. `s.segment? span` checks the combined extent, skips preceding files,

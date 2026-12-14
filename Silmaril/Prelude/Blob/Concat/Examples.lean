@@ -51,6 +51,7 @@ example : Blob.bytes (256 : UInt16) < Blob.bytes (255 : UInt16) := by
   exact List.cons_lt_cons_of_lt (by decide : (0 : UInt8) < 255)
 example : Blob.bytes (Blob.be (255 : UInt16)) < Blob.bytes (Blob.be (256 : UInt16)) :=
   (Blob.bytes_be_lt _ _).mpr (by decide)
+example (x y : UInt64) : (Blob.be x : Blob) < (Blob.be y : Blob) ↔ x < y := Blob.coe_be_lt x y
 example : (2 : UInt32) * 3 = 6 := by decide
 example : True := by
   fail_if_success have : Blob.PreservesMul UInt32 := inferInstance
