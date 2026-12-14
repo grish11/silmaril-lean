@@ -775,6 +775,28 @@ binding or codec admits moving the first null before `5`, although
 all counts and the ordered present values agree. The result is limited
 to this singleton profile and gives no whole-file completeness theorem.
 
+#### A required and an optional INT32 leaf in one group
+
+[`MixedPair.Chunks`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Mixed/Defs.lean)
+requires distinct names and binds a required leaf at column ordinal 0
+and an optional leaf at ordinal 1. Both V2 PLAIN chunks have independent
+byte witnesses on disjoint spans of the checked snapshot. Each footer
+column pins its own codec (0, 2 or 5), independently of the page flags.
+The [optional chunk laws](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Optional/Chunk/Bytes/Codec/Thms.lean)
+also account for the nulls declared by the serialized page headers.
+
+The [assembly laws](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Mixed/Thms.lean)
+give a unique list of `Int32 × Option Int32` rows. Both projections
+recover their entire columns, and row `i` pairs slot `i` of each.
+Null slots count toward the signed file, group and column totals.
+
+The [four-row regression](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Mixed/Examples.lean)
+combines the existing GZIP and uncompressed chunks under a new footer.
+Moving the first null before `5` in the second column violates the
+relation while preserving the first column, all counts and the ordered
+present values. This assembly covers only these two layouts in this
+order and one row group.
+
 #### Converse along frame chains and optional chunks
 
 - **Admission.**
