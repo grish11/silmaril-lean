@@ -32,6 +32,14 @@ public def readRowGroup (reader : Reader) (offset : Nat) : Except MetadataError 
 public def readRowGroups (reader : Reader) (offset : Nat) : Except MetadataError (List RowGroup × Nat) :=
   Footer.list reader .struct (Footer.rowGroup reader) offset
 
+/-- The element callback for field 2 of FileMetaData. -/
+public def readSchemaElement (reader : Reader) (offset : Nat) : Except MetadataError (SchemaElement × Nat) :=
+  Footer.schemaElement reader offset
+
+/-- The ordered schema list reader for the same field. -/
+public def readSchema (reader : Reader) (offset : Nat) : Except MetadataError (List SchemaElement × Nat) :=
+  Footer.list reader .struct (Footer.schemaElement reader) offset
+
 @[expose] public section
 
 /-- Compact length prefix followed by the exact UTF-8 bytes of the text. -/
@@ -115,6 +123,26 @@ structure Int32GroupFields (reader : Reader) (spans : List Field) (group : RowGr
   numRows : FieldAt reader spans 3 .i64 (IntWire reader .i64) group.numRows
   fileOffset : OptionalFieldAt reader spans 5 .i64 (IntWire reader .i64) group.fileOffset
   totalCompressedSize : OptionalFieldAt reader spans 6 .i64 (IntWire reader .i64) group.totalCompressedSize
+
+/-- Element shapes in the flat INT32 profile. A root declares a signed
+child count. A leaf declares INT32 and required or optional repetition.
+Neither carries a type length. Schema order and child counts are validated
+separately from projection. -/
+inductive Int32SchemaFields (reader : Reader) (spans : List Field) : SchemaElement → Prop where
+  | root {name : String} {children : Int}
+      (noType : spans.filter (·.id == 1) = []) (noLength : spans.filter (·.id == 2) = [])
+      (noRepetition : spans.filter (·.id == 3) = [])
+      (text : FieldAt reader spans 4 .binary (TextWire reader) name)
+      (count : FieldAt reader spans 5 .i32 (IntWire reader .i32) children) :
+      Int32SchemaFields reader spans ⟨none, none, none, name, some children⟩
+  | leaf {name : String} (nullable : Bool)
+      (physical : FieldAt reader spans 1 .i32 (IntWire reader .i32) 1)
+      (noLength : spans.filter (·.id == 2) = [])
+      (repetition : FieldAt reader spans 3 .i32 (IntWire reader .i32) (if nullable then 1 else 0))
+      (text : FieldAt reader spans 4 .binary (TextWire reader) name)
+      (noChildren : spans.filter (·.id == 5) = []) :
+      Int32SchemaFields reader spans
+        ⟨some .int32, none, some (if nullable then .optional else .required), name, none⟩
 
 end
 end Silmaril.Formats.Parquet.Footer.Wire
