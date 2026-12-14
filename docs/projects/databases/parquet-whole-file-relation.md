@@ -732,8 +732,22 @@ lifts the optional chunk relation to bytes.
     contract and page admissions. They have no premise of framing, page or
     chunk success.
   - `ChunkBytes.framed` gives the `Page.readChunk` outcome.
+  - [`ChunkBytes.unique_of_lawful`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Optional/Chunk/Bytes/Unique/Thms.lean)
+    fixes every nullable slot in page order for a given source, span,
+    framing limits and codec ID. The witnesses need no common row count
+    or reader result. The header fixes the raw definition-level prefix,
+    and [page uniqueness](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Optional/Collection/Thms.lean)
+    uses lawfulness of the effective codec on the remaining value bytes.
+  - `ChunkBytes.unique` supplies the default-table laws for UNCOMPRESSED
+    (0), GZIP (2) and legacy Hadoop-framed LZ4 (5). A false V2 compression
+    flag selects identity. A true or omitted flag selects the given codec.
+    The chunk relation does not check a footer or determine the codec ID.
 - **Example.** Two optional pages with real 21-byte Compact headers,
   `is_compressed` omitted, read through the default `payload` decoder.
+  The [codec-0 witness](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Optional/Chunk/Bytes/Unique/Examples.lean)
+  admits only `[5, null, null, 9]`. Moving the first null before `5`
+  preserves the row count, null count and ordered present values.
+  `rejects_moved_null` rules out that change for any row count.
 - **Scope.** `read_sound` stays at the framing level. The optional converse
   below and the [required converse](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Converse/Thms.lean)
   recover `ChunkBytes` under header admission.
