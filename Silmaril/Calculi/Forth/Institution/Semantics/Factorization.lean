@@ -69,6 +69,15 @@ theorem treeSemantics_observed :
     treeSemantics X rules ⋙ supportFunctor (treeSupport spec) = relationalSemantics X rules spec :=
   Functor.hext (fun _ => rfl) (fun _ _ f => heq_of_eq (tree_arrow_observed X rules spec f))
 
+/-- A support test preserving iteration and agreeing on primitives recovers
+the relational functor even when the source effects have richer behavior. -/
+theorem elgotSemantics_observed (ψ : ForspElgot.IterHom m SetM)
+    (agree : (fun p s => ψ.map (h p s)) = relational spec) :
+    (elgotSemantics X rules h ⋙ ψ.kleisli) ⋙ supportFunctor support =
+      relationalSemantics X rules spec := by
+  rw [elgotSemantics_map, agree]
+  rfl
+
 namespace Model
 
 variable {X} (M : Model X System.sig)
