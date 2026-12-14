@@ -6,6 +6,7 @@ import Silmaril.Formats.Arrow.StreamWriter.Window.Thms
 import Silmaril.Formats.Arrow.StreamWriter.Thms
 import Silmaril.Formats.Arrow.Framing.Thms
 import Silmaril.Formats.Arrow.MetadataWriter.Thms
+import Silmaril.Formats.Arrow.MetadataWriter.Int32Schema.Thms
 import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Writer.Record.Thms
 import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Thms
 import Silmaril.Formats.Arrow.Writer.Packed.Thms
@@ -284,5 +285,22 @@ theorem emit_int32_of_schema (caps : p.PrefixFits output) (fits : ∀ j, p.Recor
   have written : Timestamp.Writer.serialize output p.ipcStream = .ok p.ipcWire :=
     serialize_int32_records p caps fits
   simp [Timestamp.Writer.emit, written, read, bind, Except.bind, Except.mapError, pure, Except.pure]
+
+theorem readSchemaMessage_int32 {limits : Arrow.Limits} (width : checked.width ≤ limits.fields)
+    (signed : p.schemaSize < 2^31) (cap : p.schemaSize ≤ limits.metadataBytes) :
+    Arrow.SchemaReader.readMessage limits (p.schemaFrame.slice 8 p.schemaSize) =
+      .ok ⟨.little, p.ipcStream.fields.map fun f => ⟨f.name, f.nullable, .primitive .int32⟩⟩ := by
+  have kinds : ∀ f ∈ p.ipcFields, f.type = .int32 := by
+    intro f mem
+    obtain ⟨i, rfl⟩ := List.mem_ofFn.mp mem
+    rfl
+  have count : p.ipcFields.length = checked.width := List.length_ofFn
+  have read := Arrow.MetadataWriter.readSchema_int32 p.ipcFields kinds (count.trans_le width) signed cap
+  have len : (Arrow.MetadataWriter.Wire.schemaBytes p.ipcFields 0).len = p.schemaSize :=
+    congrArg (48 + ·) (Arrow.MetadataWriter.Wire.schemaPayload_size _)
+  rw [Int32Projection.schemaFrame, Arrow.StreamWriter.metadataPrefixWindow (by unfold Int32Projection.schemaSize; omega),
+    ← len, read]
+  simp only [Int32Projection.ipcStream, fields, Int32Projection.ipcFields, List.map_ofFn]
+  rfl
 
 end Silmaril.Proofs.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Writer.Native

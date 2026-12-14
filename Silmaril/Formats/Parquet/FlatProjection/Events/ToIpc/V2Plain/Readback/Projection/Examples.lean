@@ -7,7 +7,6 @@ import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Writer.Nativ
 import all Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Projection.Examples
 import Silmaril.Formats.Arrow.MixedFlat.Timestamp.Writer.Thms
 import Silmaril.Formats.Arrow.MixedFlat.Timestamp.Thms
-import all Silmaril.Formats.Arrow.Metadata.Defs
 
 public section
 
@@ -57,8 +56,8 @@ private theorem zyConvert (output : Arrow.ObservationLimits) :
   exact congrArg (fun s => (emit output s).mapError FlatProjection.Events.ToIpc.Error.writer)
     (observation_int32_batches zyProjection)
 
-/-- The native record and EOS laws apply at every sufficient budget.
-Only the normalized schema parse needs fixture-specific reduction. -/
+/-- The general schema, record and EOS laws admit the unchanged projection
+at every sufficient output budget. -/
 theorem zyWriter {output : Arrow.ObservationLimits} (fits : ZyOutputFits output) :
     emit output zyBatches = .ok zyWire ∧
       Arrow.MixedFlat.Timestamp.readSchema output.ipc zyWire = .ok (zyBatches.fields, 200) := by
@@ -70,13 +69,7 @@ theorem zyWriter {output : Arrow.ObservationLimits} (fits : ZyOutputFits output)
     have first : j = ⟨0, by decide⟩ := Subsingleton.elim (α := Fin 1) _ _
     subst j
     exact ⟨fits.rows, by decide, fits.metadata, by decide, fits.body, by decide⟩
-  have schema : Arrow.SchemaReader.readMessage output.ipc (zyProjection.schemaFrame.slice 8 zyProjection.schemaSize) =
-      .ok ⟨.little, zyProjection.ipcStream.fields.map fun f => ⟨f.name, f.nullable, .primitive .int32⟩⟩ := by
-    obtain ⟨⟨m, b, w, r, n⟩, t, c⟩ := output
-    obtain ⟨_, rfl⟩ := Nat.exists_eq_add_of_le' fits.metadata
-    obtain ⟨_, rfl⟩ := Nat.exists_eq_add_of_le' fits.fields
-    rfl'
-  obtain ⟨written, front, _⟩ := emit_int32_of_schema zyProjection caps records schema
+  obtain ⟨written, front, _⟩ := emit_int32_complete zyProjection caps records
   have bytes : zyProjection.ipcWire = zyWire := by rfl'
   rw [bytes] at written front
   rw [size] at front
