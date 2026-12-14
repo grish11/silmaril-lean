@@ -144,6 +144,35 @@ theorem expectedAtArrowBinding_schemaMetadata_toByteArray :
             Formats.Arrow.MetadataWriter.Wire.words [3, 0x00435455]]).toByteArray := by
   simp [expectedAtArrowBinding_schemaMetadata_exact]
 
+/-- The metadata reader accepts the exact UTC-nanosecond `at` Schema bytes
+emitted for the fixture's Arrow timestamp binding, not just their byte-array
+view. -/
+theorem expectedAtArrowBinding_schemaMetadata_readMessage :
+    SchemaReader.readMessage {}
+      (TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding) =
+      .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
+  rw [expectedAtArrowBinding_schemaMetadata_exact]
+  have hat : "at".utf8ByteSize = 2 := rfl
+  have hbytes : List.map UInt8.toNat "at".toByteArray.data.toList = [97, 116] := by
+    decide +kernel
+  have hlen : (KBytes.ofChunks 1 2 [97, 116]).len = 2 := rfl
+  have hfieldFragmentLen :
+      (KBytes.ofChunks 4 28 [1048588, 524292, 786441, 12, 32, 2561, 12] ++
+        (KBytes.ofChunks 4 20 [786440, 524292, 8, 3, 12] ++
+          (KBytes.ofChunks 4 4 [2] ++
+            (KBytes.ofChunks 1 2 [97, 116] ++ KBytes.leaf 1 0)))).len = 55 := rfl
+  simpa [Formats.Arrow.MetadataWriter.Wire.messagePrefix,
+    Formats.Arrow.MetadataWriter.Wire.schemaPayloadOf,
+    Formats.Arrow.MetadataWriter.Wire.fieldOffsets,
+    Formats.Arrow.MetadataWriter.Wire.fieldFragment,
+    Formats.Arrow.MetadataWriter.Wire.words,
+    Formats.Arrow.MetadataWriter.Wire.longs,
+    Formats.Arrow.MetadataWriter.Wire.halfwords,
+    Formats.Arrow.MetadataWriter.Wire.pad,
+    Writer.emitWords, Writer.padding, KBytes.zeros,
+    hat, hbytes, hlen, hfieldFragmentLen] using
+      (Formats.Arrow.SchemaReader.readMessage_flatWriterUtcNanosecondAt)
+
 def readAsExpected : Except ProfileError (List PhysicalColumn) → Bool
   | .ok observation => decide (observation = expected)
   | .error _ => false

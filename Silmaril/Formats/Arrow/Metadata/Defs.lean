@@ -1616,6 +1616,23 @@ private theorem canonicalUtcNanosecondAtSchema_readMessage :
   set_option maxRecDepth 8192 in
   rfl
 
+private def flatWriterUtcNanosecondAtSchema : KBytes :=
+  KBytes.ofChunks 4 40 [24, 1572876, 393220, 1048584, 0, 0, 20, 65540, 24, 0] ++
+    KBytes.ofChunks 8 8 [0] ++
+      (KBytes.ofChunks 4 24 [524296, 262144, 8, 4, 1, 16] ++
+        (KBytes.leaf 0 0 ++
+          (KBytes.ofChunks 4 28 [1048588, 524292, 786441, 12, 32, 2561, 12] ++
+            (KBytes.ofChunks 4 20 [786440, 524292, 8, 3, 12] ++
+              (KBytes.ofChunks 4 4 [2] ++
+                (KBytes.ofChunks 1 2 [97, 116] ++ KBytes.leaf 1 0))) ++
+            KBytes.leaf 1 0 ++ KBytes.ofChunks 4 8 [3, 4412501] ++ KBytes.empty)))
+
+private theorem flatWriterUtcNanosecondAtSchema_readMessage :
+    SchemaReader.readMessage {} flatWriterUtcNanosecondAtSchema =
+      .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
+  set_option maxRecDepth 8192 in
+  rfl
+
 /-- The canonical one-field UTC nanosecond TIMESTAMP metadata message is
 accepted by the normalized Schema reader with the exact field name,
 nullability, unit and timezone. -/
@@ -1633,6 +1650,25 @@ public theorem readMessage_canonicalUtcNanosecondAt :
     SchemaReader.readMessage {} bytes =
       .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
   simpa [canonicalUtcNanosecondAtSchema] using canonicalUtcNanosecondAtSchema_readMessage
+
+/-- The low-level FlatBuffer writer-fragment construction of the one-field UTC
+nanosecond TIMESTAMP schema is accepted by the normalized Schema reader with
+that exact descriptor. This states the reader fact on the same raw shape that
+the shared metadata writers assemble, without importing the writer layer here. -/
+public theorem readMessage_flatWriterUtcNanosecondAt :
+    let bytes :=
+      KBytes.ofChunks 4 40 [24, 1572876, 393220, 1048584, 0, 0, 20, 65540, 24, 0] ++
+        KBytes.ofChunks 8 8 [0] ++
+          (KBytes.ofChunks 4 24 [524296, 262144, 8, 4, 1, 16] ++
+            (KBytes.leaf 0 0 ++
+              (KBytes.ofChunks 4 28 [1048588, 524292, 786441, 12, 32, 2561, 12] ++
+                (KBytes.ofChunks 4 20 [786440, 524292, 8, 3, 12] ++
+                  (KBytes.ofChunks 4 4 [2] ++
+                    (KBytes.ofChunks 1 2 [97, 116] ++ KBytes.leaf 1 0))) ++
+                KBytes.leaf 1 0 ++ KBytes.ofChunks 4 8 [3, 4412501] ++ KBytes.empty)))
+    SchemaReader.readMessage {} bytes =
+      .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
+  simpa [flatWriterUtcNanosecondAtSchema] using flatWriterUtcNanosecondAtSchema_readMessage
 
 end SchemaReader
 
