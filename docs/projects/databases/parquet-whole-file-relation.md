@@ -797,6 +797,30 @@ relation while preserving the first column, all counts and the ordered
 present values. This assembly covers only these two layouts in this
 order and one row group.
 
+#### Ordered required and optional INT32 leaves in one group
+
+[`OrderedInt32.Chunks`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Nullable/Defs.lean)
+admits any nonempty list of distinct flat V2 PLAIN INT32 leaves in
+schema order. Each ordinal selects the required or optional byte
+witness according to the leaf's repetition. The footer pins the path,
+codec (0, 2 or 5) and source span. Spans must be pairwise disjoint.
+The profile still requires exactly one row group.
+
+The [assembly laws](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Nullable/Thms.lean)
+use `AlignedColumns` to construct the unique ordered rows. Every
+projection recovers the full column. Required cells are present, and
+optional nulls count toward the signed file, group and column totals.
+At least one projection is needed to determine the row count.
+Independent bindings agree on names, repetitions, codecs and slots.
+`Chunks.of_required` reuses existing required-only witnesses.
+
+In the [three-column regression](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Nullable/Examples.lean),
+the required GZIP chunk is stored first but appears between the two
+uncompressed optional leaves in schema order. Both optional columns
+have a single present value, `5`. Exchanging their null positions
+preserves every count and present value but violates the byte witnesses
+under the fixed names.
+
 #### Converse along frame chains and optional chunks
 
 - **Admission.**
