@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.SparcTso.WhilePO.Shared.Thms
+public import Silmaril.X86.MemoryModel.BrookesSC.While.Thms
 public import Silmaril.X86.MemoryModel.PomsetRun.WhileSC.Thms
 
 /-! # SC observations of shared assignment-only parallel WHILE -/
@@ -26,6 +27,15 @@ theorem finishes_iff :
       (∃ P ∈ (toCmd p).ppo, Nonempty (SCLinearization P es)) ∧
         Execution Silmaril.Memory.SC.Step s es t := by
   rw [program_eq, WhileSC.finishes_iff]
+
+/-- The program licenses this particular word, and its Brookes interpretation
+completes contiguously between the two specified heaps. -/
+theorem finishes_iff_word_completes [DecidableEq T] :
+    Finishes scProgram (program p) s es t ↔
+      (∃ P ∈ (toCmd p).ppo, Nonempty (SCLinearization P es)) ∧
+        (Silmaril.Semantics.Brookes.Word.eval BrookesSC.While.scLetter es).completes
+          (BrookesSC.storeOf s) (BrookesSC.storeOf t) () := by
+  rw [finishes_iff, BrookesSC.While.execution_iff_word_completes]
 
 theorem finishes_iff_scRuns :
     (∃ t, Finishes scProgram (program p) s es t) ↔ es ∈ scRuns (toCmd p) s := by

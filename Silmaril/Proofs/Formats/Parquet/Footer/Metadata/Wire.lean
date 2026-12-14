@@ -103,12 +103,13 @@ private theorem presentText {text : String} (field : FieldAt reader spans id .bi
   intro bs start rest h pos
   simp [Footer.string, Footer.scalar, Footer.fromTraversal, readString_wire h pos, Except.mapError]
 
-private theorem presentInt32 (field : FieldAt reader spans 1 .i32 (IntWire reader .i32) 1) :
-    Footer.optional spans 1 .i32 (Footer.physicalType reader) = .ok (some .int32) ∧
-    Footer.required spans 1 .i32 (Footer.physicalType reader) = .ok .int32 := by
+private theorem presentType {t : Footer.FlatType} (field : FieldAt reader spans 1 .i32 (IntWire reader .i32) t.code) :
+    Footer.optional spans 1 .i32 (Footer.physicalType reader) = .ok (some t.physical) ∧
+    Footer.required spans 1 .i32 (Footer.physicalType reader) = .ok t.physical := by
   refine present field ?_
   intro bs start rest h pos
-  simp [Footer.physicalType, integer h pos, bind, Except.bind, pure, Except.pure]
+  cases t <;> simp [Footer.physicalType, integer h pos, Footer.FlatType.code, Footer.FlatType.physical,
+    bind, Except.bind, pure, Except.pure]
 
 private theorem requiredInt {w : Width} {n : Int} (field : FieldAt reader spans id type (IntWire reader w) n) :
     Footer.required spans id type (Footer.integer reader w) = .ok n :=
@@ -121,17 +122,19 @@ private theorem optionalInt {w : Width} {n : Option Int}
   | none => exact absent field
   | some _ => exact (present field (fun h pos => integer h pos)).1
 
+variable {types : List String → Footer.FlatType}
+
 public theorem readColumnMetadata_wire {depth : Nat} {m : Footer.ColumnMetadata}
     (nesting : reader.limits.maxDepth = depth + 1)
     (index : IndexedFieldsWire reader.mode reader.limits depth 0 offset bytes spans)
     (count : spans.length ≤ reader.limits.maxStructFields)
     (at_ : reader.source.toList.drop offset = bytes ++ suffix)
-    (fields : Int32ColumnFields reader spans m) :
+    (fields : FlatColumnFields types reader spans m) :
     readColumnMetadata reader offset = .ok (m, offset + bytes.length) := by
   have indexed := readStruct_indexed nesting index count at_
   have physical : Footer.required spans 1 .i32 (Footer.physicalType reader) = .ok m.physicalType := by
     rw [fields.physical]
-    exact (presentInt32 fields.typeCode).2
+    exact (presentType fields.typeCode).2
   have path : Footer.required spans 3 .list (Footer.list reader .binary (Footer.string reader)) =
       .ok m.pathInSchema := (present fields.path (fun h pos => readPath_wire h pos)).2
   have codes := (present fields.encodings (fun h pos => encodings h pos)).2
@@ -146,7 +149,7 @@ public theorem readColumnChunk_wire {depth : Nat} {chunk : Footer.ColumnChunk}
     (index : IndexedFieldsWire reader.mode reader.limits depth 0 offset bytes spans)
     (count : spans.length ≤ reader.limits.maxStructFields)
     (at_ : reader.source.toList.drop offset = bytes ++ suffix)
-    (fields : Int32ChunkFields reader spans chunk) :
+    (fields : FlatChunkFields types reader spans chunk) :
     readColumnChunk reader offset = .ok (chunk, offset + bytes.length) := by
   have indexed := readStruct_indexed nesting index count at_
   have plain : spans.any (fun f => f.id == 8 || f.id == 9) = false := by
@@ -209,10 +212,10 @@ public theorem readColumnChunks_wire {header : List UInt8} {indices : List (List
     (count : indices.length ≤ reader.limits.maxCollectionSize)
     (index : IndexedStructsWire reader.mode reader.limits reader.limits.maxDepth
       (offset + header.length) bytes indices)
-    (fields : List.Forall₂ (Int32ChunkFields reader) indices chunks)
+    (fields : List.Forall₂ (FlatChunkFields types reader) indices chunks)
     (at_ : reader.source.toList.drop offset = header ++ bytes ++ suffix) :
     readColumnChunks reader offset = .ok (chunks, offset + header.length + bytes.length) :=
-  indexedList (read := Footer.columnChunk reader) (typed := Int32ChunkFields reader)
+  indexedList (read := Footer.columnChunk reader) (typed := FlatChunkFields types reader)
     (fun d w c p f => readColumnChunk_wire d w c p f)
     ⟨header, bytes, suffix, indices, head, count, index, fields, at_, rfl⟩
 
@@ -221,7 +224,7 @@ public theorem readRowGroup_wire {depth : Nat} {group : Footer.RowGroup}
     (index : IndexedFieldsWire reader.mode reader.limits depth 0 offset bytes spans)
     (count : spans.length ≤ reader.limits.maxStructFields)
     (at_ : reader.source.toList.drop offset = bytes ++ suffix)
-    (fields : Int32GroupFields reader spans group) :
+    (fields : FlatGroupFields types reader spans group) :
     readRowGroup reader offset = .ok (group, offset + bytes.length) := by
   have indexed := readStruct_indexed nesting index count at_
   have columns : Footer.required spans 1 .list (Footer.list reader .struct (Footer.columnChunk reader)) =
@@ -233,7 +236,7 @@ public theorem readRowGroup_wire {depth : Nat} {group : Footer.RowGroup}
     requiredInt fields.numRows, optionalInt fields.fileOffset, optionalInt fields.totalCompressedSize]
 
 public theorem readRowGroups_wire {stop : Nat} {groups : List Footer.RowGroup}
-    (wire : StructListWire reader (Int32GroupFields reader) offset stop groups) :
+    (wire : StructListWire reader (FlatGroupFields types reader) offset stop groups) :
     readRowGroups reader offset = .ok (groups, stop) :=
   indexedList (read := Footer.rowGroup reader) (fun d w c p f => readRowGroup_wire d w c p f) wire
 
@@ -242,7 +245,7 @@ public theorem readSchemaElement_wire {depth : Nat} {element : Footer.SchemaElem
     (index : IndexedFieldsWire reader.mode reader.limits depth 0 offset bytes spans)
     (count : spans.length ≤ reader.limits.maxStructFields)
     (at_ : reader.source.toList.drop offset = bytes ++ suffix)
-    (fields : Int32SchemaFields reader spans element) :
+    (fields : FlatSchemaFields types reader spans element) :
     readSchemaElement reader offset = .ok (element, offset + bytes.length) := by
   have indexed := readStruct_indexed nesting index count at_
   simp only [readSchemaElement, Footer.schemaElement, Footer.readStruct, Footer.fromTraversal, indexed,
@@ -258,15 +261,15 @@ public theorem readSchemaElement_wire {depth : Nat} {element : Footer.SchemaElem
       intro bs start rest h pos
       simp only [Footer.repetition, integer h pos, bind, Except.bind]
       cases nullable <;> rfl
-    simp only [(presentInt32 physical).1, absent noLength, r, (presentText text).2, absent noChildren]
+    simp only [(presentType physical).1, absent noLength, r, (presentText text).2, absent noChildren]
 
 public theorem readSchema_wire {stop : Nat} {schema : List Footer.SchemaElement}
-    (wire : StructListWire reader (Int32SchemaFields reader) offset stop schema) :
+    (wire : StructListWire reader (FlatSchemaFields types reader) offset stop schema) :
     readSchema reader offset = .ok (schema, stop) :=
   indexedList (read := Footer.schemaElement reader) (fun d w c p f => readSchemaElement_wire d w c p f) wire
 
 public theorem readMetadataPrefix_wire {stop : Nat} {m : Footer.Metadata}
-    (wire : Int32MetadataWire reader offset stop m) :
+    (wire : FlatMetadataWire types reader offset stop m) :
     Footer.readMetadataPrefix reader offset = .ok (m, stop) := by
   obtain ⟨depth, bytes, rest, spans, nesting, index, count, pos, rfl, fields⟩ := wire
   have indexed := readStruct_indexed nesting index count pos

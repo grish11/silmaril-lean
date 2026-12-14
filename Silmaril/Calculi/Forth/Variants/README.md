@@ -132,3 +132,92 @@ make check CHECK_TARGETS=+Silmaril.Calculi.Forth.Variants.Device.Examples
 
 See the [Forth project](../../../../docs/projects/forth/README.md) for the
 other semantics and translations.
+
+## Changing interpreters
+
+[Maps.Defs](Maps/Defs.lean) bundles a Forth alphabet, world type, control
+rules and monadic handler as `Dialect m`. A map between two dialects
+changes names, opcodes, cells and worlds. It must preserve lookup,
+including misses, and flag tests. At the mapped request, the new handler
+must equal the old effect with its reply mapped. Mapping a reply includes
+the store on either exit.
+
+- [Maps.Thms](Maps/Thms.lean) gives identity, composition, the alphabet
+  functor and a lift of the original presentation category. `stepM_map`
+  and `runM_map` commute in any lawful monad. With a support model,
+  `within_map_iff` and `exec_map_iff` give exact preimages for independent
+  operational observations at translated initial states.
+- [Maps.Profiles](Maps/Profiles.lean) includes compiled integer programs
+  in the device dialect. `Device.lift_conservative` identifies the original
+  result and proves the device unchanged, even on exhaustion or failure.
+  `Dialect.ofPresentation (Signed.reduction w p) g` transports signed
+  arithmetic with any change `g` of inert worlds.
+- [Instrument](Instrument.lean) wraps any handler with a private counter,
+  log or other accumulator. It records each reply, even a fault. The
+  `eraseRecord` arrow proves that forgetting the accumulator commutes with
+  execution. Local control steps and blocked requests produce no record.
+- [Maps.Integer](Maps/Integer.lean) gives concrete models of the
+  [Forth institution](../Institution/README.md). Every bit vector has an
+  integer representative. The complete input/output behavior of
+  `Signed.model` is therefore the direct image of `Signed.modularModel`.
+  Equations and refinements descend. They reflect if we compare the
+  *images* of the integer observations. Without that qualification,
+  even literal equality fails to reflect. For example, 0 and 256 define
+  equal programs at width 8 and distinct ones over integers.
+
+[Examples](Maps/Examples.lean) check this counterexample, a log across a
+fault and the composition of meter erasure with device inclusion.
+
+```sh
+make check CHECK_TARGETS=+Silmaril.Calculi.Forth.Variants.Maps.Examples
+```
+
+## Program semantics and institutions
+
+Use these optional headers for unbounded programs and comparisons between
+implementations. They use the [shared denotation](../Denotation/README.md)
+and [Forth institutions](../Institution/README.md).
+
+| Header under `Variants.Semantics` | Entry points |
+| --- | --- |
+| [Elgot](Semantics/Elgot.lean) | `Dialect.denote_map`, `code_map`, `fold_tree_map`, `Indexed.iter_view`, `tree_view` |
+| [Defs](Semantics/Defs.lean), [Thms](Semantics/Thms.lean) | `Dialect.indexedInstitution`, `toFinite`, `compiled_iff`, `sat_retarget_iff` |
+| [Powerset](Semantics/Powerset.lean) | `Dialect.powersetIso` |
+| [Kleisli](Semantics/Kleisli.lean) | `Dialect.transformation`, `mem_iff_returns`, `eq_iff_rel`, `le_iff_rel` |
+| [Profiles](Semantics/Profiles.lean) | `Dialect.embed`, `Device.model`, `mem_approx`, `inclusion_sat_iff` |
+
+For a lawful complete Elgot monad, a dialect arrow gives a natural
+transformation from the source program semantics to the target semantics
+after renaming. Its component maps a reply, including the store of an
+existing fault. Iteration transfer changes both the returned reply and
+the state of the loop. When only code storage changes, uniformity
+identifies the open weak trees because the event and reply types stay
+fixed. Blocking and divergence then agree for every primitive relation.
+For different event languages the comparison is **after folding** into
+the common monad. General iteration need not choose a least solution.
+
+For a monad with exact support, `Dialect.indexed` observes inputs and
+terminal replies of the array interpreter over all finite budgets.
+`toFinite` is an institution morphism to the independent operational
+institution. It leaves alphabets and sentences alone and interprets the
+handler by its support relation. With the powerset monad, reifying
+arbitrary sets of replies is an inverse, giving an isomorphism in
+`Silmaril.Logic.Institution.Ins`. This is a mathematical representation
+of possible replies. It requires no algorithm for enumerating them.
+
+Finite observations alone do not distinguish a blocked computation
+from one with only infinite paths. A fixed budget is also insufficient
+to decide a sentence, which compares behavior on **all** inputs.
+Transporting those sentences between concrete dialects requires a
+source representative for every target input. Injectivity on complete
+input/output observations suffices for reflection. For the device
+inclusion both conditions hold. For a private log, erasure covers all
+inputs once an initial log exists, but may identify different outputs.
+
+[Examples](Semantics/Examples.lean) instantiate the natural transformation
+on signed cells and use independent transition witnesses for a device
+fault and an infinitely branching primitive with both successes and a fault.
+
+```sh
+make check CHECK_TARGETS=+Silmaril.Calculi.Forth.Variants.Semantics.Examples
+```

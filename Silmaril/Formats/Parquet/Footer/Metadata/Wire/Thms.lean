@@ -104,4 +104,11 @@ theorem readMetadataPrefix_wire {stop : Nat} {m : Metadata}
     readMetadataPrefix reader offset = .ok (m, stop) :=
   Proofs.Formats.Parquet.Footer.Wire.readMetadataPrefix_wire wire
 
+/-- Independent Compact spans for a mix of physical tags 1 and 6
+give the exact plaintext FileMetaData and cursor after STOP. -/
+theorem readMetadataPrefix_flat {types : List String → FlatType} {stop : Nat} {m : Metadata}
+    (wire : FlatMetadataWire types reader offset stop m) :
+    readMetadataPrefix reader offset = .ok (m, stop) :=
+  Proofs.Formats.Parquet.Footer.Wire.readMetadataPrefix_wire wire
+
 end Silmaril.Formats.Parquet.Footer.Wire
