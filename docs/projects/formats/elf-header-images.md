@@ -1,0 +1,98 @@
+# ELF main header images
+
+Import [Images.Thms](../../../Silmaril/Elf/CAbi/Header/Images/Thms.lean) for
+carriers or [Category.Thms](../../../Silmaril/Elf/CAbi/Header/Category/Thms.lean)
+for the functors. Both use the namespace `Silmaril.Elf.CAbi.Header`.
+The [consumer examples](../../../Silmaril/Elf/CAbi/Header/Category/Examples.lean)
+include a mixed-width relation, a big-endian header with nonzero padding,
+malformed selectors and a file with two distinct raw prefix lengths.
+
+## What the bytes establish
+
+[Shaped](../../../Silmaril/Elf/CAbi/Header/Wire/Defs.lean) tags an
+`Elf32_Ehdr` (52 bytes) or the existing `Elf64_Ehdr` (64 bytes).
+The [gABI layout](https://gabi.xinuos.com/elf/02-eheader.html) uses narrower
+slots for `e_entry`, `e_phoff` and `e_shoff` in ELF32. The encoder uses
+the slot widths in the record even when `EI_CLASS` disagrees. It copies all
+16 identification bytes, including the seven padding bytes, and writes
+each numeric field separately. `EI_DATA=2` selects big-endian, `1`
+little-endian. For any other value, the raw slots simply store the bytes
+in little-endian order. This convention is reversible and makes no claim
+about the intended interpretation.
+
+| Predicate | Requirements |
+| --- | --- |
+| `AnyShape` | Either explicit layout, unrestricted field values |
+| `Shaped.Recognized` | Matching class and supported data encoding |
+| `Shaped.Valid` | Recognized, ELF magic, both versions current, matching header size |
+| `Shaped.LinuxX86_64SysV` | ELF64 layout and class, little-endian, machine 62, OSABI 0, ABI version 0 |
+
+Validity here ignores padding and imposes no table, file size, machine or
+file type policy. The System V target is independent of validity. OSABI 0
+does not identify Linux. The existing `HasLinuxAbi` predicate requires
+OSABI 3, so the two profiles are disjoint.
+
+[Encoding injectivity](../../../Silmaril/Elf/CAbi/Header/Wire/Thms.lean)
+applies to **exact** blobs. `Shaped.Prefix` checks a segment at offset zero,
+allowing an arbitrary suffix. Prefixes agree if the layout is fixed, or if
+both headers are recognized. `validPrefix_iff` connects the segment to
+shared framing. `ValidHeader` is prefix-free. `FileHeader f` carries a valid
+header and evidence for its prefix of `f`, and has at most one inhabitant.
+
+## Carriers and categories
+
+`Headers H` certifies equality of the blob images with the encodings of
+**all** raw images. Empty and multiple images are allowed. Under
+`Specific H`, `project h` is the unique header. `fields h` exposes all
+slots, zero-extending narrow addresses and offsets. `numeric h` gives
+the slice reader's numeric record. `Specific32` and `Specific64` supply
+`project32` and `project64` with proofs that tagging the result recovers
+`project h`. The shared [membership theorems](../../../Silmaril/Prelude/Header/Thms.lean)
+apply to the original image relations of the carrier.
+
+[Specific and Headers](../../../Silmaril/Elf/CAbi/Header/Category/Defs.lean)
+each name `All`, `Valid`, `All32`, `Valid32`, `All64`, `Valid64`,
+`AllSysV` and `ValidSysV`. The latter namespace takes a membership mode
+(`preserve`, `reflect` or `exact`). Every possible image must meet the
+restriction, so empty images belong to every restriction. Carriers in
+these categories share the raw type's universe. The unbundled traits also
+accept carriers in higher universes.
+
+`widthIso P w` identifies the width restriction with a full subcategory
+inside `P`. `sysVIso P` does the same inside ELF64. Use `AnyShape` or
+`Shaped.Valid` for `P`. These are isomorphisms in `Cat`, with the original
+bundles and functions unchanged. The inclusion laws, `valid_width`,
+`valid_sysV` and `toHeaders_inclusion` are equalities of functors.
+The specific terminal objects are the raw record and the predicate views.
+The [shared relational terminals](../../../Silmaril/Prelude/Header/Category/Thms.lean)
+have one point, with every allowed image for preservation or no images
+for reflection. Reflection keeps the function direction.
+
+## Reproduce the shared object check
+
+From the repository root with the pinned Lean toolchain, Docker, Python 3,
+jq and sha256sum, use a new producer directory.
+
+```sh
+lake build --wfail Silmaril.Elf.CAbi.Header.Category.Examples Silmaril.Elf.CAbi.Header.Category.Axioms
+lake env leanchecker --fresh Silmaril.Elf.CAbi.Header.Category.Examples
+bash tools/hdd-sqlite/build.sh /tmp/sqlite-elf-pilot
+bash tests/tools/lean-hdd/sqlite-blob.sh /tmp/sqlite-elf-pilot/libsqlite3.so --elf-header
+```
+
+The [Linux amd64 producer](../../../tools/hdd-sqlite/build.sh) and
+[manifest](../../../tools/hdd-sqlite/pilot.elf.json) pin the input and
+output. The file is 1,208,128 bytes with SHA-256
+`1efaf671514d15be08b5670868438c3f5b22c9a140d3cac9b39c6d9cf439d660`.
+The runner checks the digest, regenerates the store, compiles
+[SqliteBlob](../../../tests/tools/lean-hdd/SqliteBlob.lean) and imports
+its `elfBlob`, `soleImage` and `elfBlob_length` into the
+[header consumer](../../../tests/tools/lean-hdd/SqliteElfHeader.lean).
+The consumer proves the local slice equality, checks both existing readers,
+and bundles `MainHeader` in `Specific.ValidSysV`. The runner prints
+assumptions and replays the fixture with `leanchecker --fresh`.
+
+The producer, hash check and reading file bytes into Lean literals are
+external trust boundaries. Kernel proofs concern those literals and their
+agreement with the generated store. Linux provenance comes from the build
+recipe. Only the main header and its offset/count fields are studied.
