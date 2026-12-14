@@ -19,7 +19,7 @@ open Int32ByteArrayGroup (Limits)
 
 variable {limits : Limits} {source : Bytes}
 
-private theorem sequenceFin_complete {ε : Type} {n : Nat} {β : Fin n → Type}
+theorem sequenceFin_complete {ε : Type} {n : Nat} {β : Fin n → Type}
     {f : (i : Fin n) → Except ε (β i)} {g : (i : Fin n) → β i}
     (each : ∀ i, f i = .ok (g i)) : sequenceFin f = .ok g := by
   induction n with
@@ -100,6 +100,42 @@ private theorem read_groups {c : Ordered.Checked} {schema : Scan.Schema String K
       dite_eq_left groups[j].length_eq, pure, Except.pure]
   simp only [Ordered.readFile, opened, reads, bind, Except.bind, pure, Except.pure]
 
+theorem open_bound {s : Snapshot.Checked} {schema : Scan.Schema String Kind}
+    {root : Footer.SchemaElement} {leaves : List Footer.SchemaElement}
+    (cap : source.length ≤ limits.maxFileBytes) (snapshot : Snapshot.check (Failure := Unit) limits.snapshot source = .ok s)
+    (shape : s.metadata.schema = root :: leaves) (arity : root.numChildren = some (leaves.length : Int))
+    (order : leaves = List.ofFn (fun i => leaf (schema.kind i)))
+    (b : (i : Fin schema.width) → FlatColumn.Binding s (selection (schema.kind i)))
+    (binds : ∀ i, FlatColumn.bindColumn s (selection (schema.kind i)) = .ok (b i))
+    (pos : ∀ i, (b i).columnOrdinal = i.val) :
+    ∃ c, Ordered.openFile limits source = .ok c ∧ c.schema = schema ∧
+      ∃ eq : s = c.snapshot, c.bound = eq ▸ List.ofFn (fun i => (⟨schema.kind i, b i⟩ : Bound s)) := by
+  let entry (i : Fin schema.width) : Bound s := ⟨schema.kind i, b i⟩
+  let bound := List.ofFn entry
+  have length : bound.length = leaves.length := by simp [bound, order]
+  have positions : ∀ i (hi : i < bound.length), bound[i].binding.columnOrdinal = i := by
+    intro i hi
+    have idx : i < schema.width := by simpa [bound] using hi
+    have eq : bound[i] = entry ⟨i, idx⟩ := by simp [bound]
+    rw [eq]
+    exact pos ⟨i, idx⟩
+  let c : Ordered.Checked := ⟨s, root, leaves, shape, arity, bound, length, positions⟩
+  have opened : Ordered.openFile limits source = .ok c := by
+    apply open_checked c cap snapshot
+    change leaves.zipIdx.mapM (fun e => bindLeaf s e.2 e.1) = .ok bound
+    apply List.mapM_eq_ok_iff_forall₂.mpr
+    apply List.forall₂_of_length_eq_of_get (by simp [length])
+    intro i _ hi
+    have idx : i < schema.width := by simpa [bound] using hi
+    have h := bind_leaf (binds ⟨i, idx⟩) (pos ⟨i, idx⟩)
+    simpa [order, bound, entry] using h
+  have same : c.schema = schema := by
+    apply schema_ext (by simp [Ordered.Checked.schema, c, bound])
+    intro i
+    simp [Ordered.Checked.schema, c, bound, entry]
+    rfl
+  exact ⟨c, opened, same, rfl, rfl⟩
+
 theorem readFile_complete (file : File limits) (fits : file.ReaderFits) :
     Ordered.readFile limits file.bytes = .ok file.denote := by
   obtain ⟨s, snapshot, columns⟩ := file.read_columns
@@ -110,33 +146,12 @@ theorem readFile_complete (file : File limits) (fits : file.ReaderFits) :
   have order : leaves = List.ofFn (fun i => leaf (file.schema.kind i)) := by
     simpa only [shape, List.tail_cons] using file.leaves
   choose b binds pos reads using columns
-  let entry (i : Fin file.schema.width) : Bound s := ⟨file.schema.kind i, b i⟩
-  let bound := List.ofFn entry
-  have length : bound.length = leaves.length := by simp [bound, order]
-  have positions : ∀ i (hi : i < bound.length), bound[i].binding.columnOrdinal = i := by
-    intro i hi
-    have idx : i < file.schema.width := by simpa [bound] using hi
-    have eq : bound[i] = entry ⟨i, idx⟩ := by simp [bound]
-    rw [eq]
-    exact pos ⟨i, idx⟩
-  let c : Ordered.Checked := ⟨s, root, leaves, by rw [metadata, shape], arity, bound, length, positions⟩
-  have opened : Ordered.openFile limits file.bytes = .ok c := by
-    apply open_checked c fits.bytes snapshot
-    change leaves.zipIdx.mapM (fun e => bindLeaf s e.2 e.1) = .ok bound
-    apply List.mapM_eq_ok_iff_forall₂.mpr
-    apply List.forall₂_of_length_eq_of_get (by simp [length])
-    intro i _ hi
-    have idx : i < file.schema.width := by simpa [bound] using hi
-    have h := bind_leaf (binds ⟨i, idx⟩) (pos ⟨i, idx⟩)
-    simpa [order, bound, entry] using h
-  have same : c.schema = file.schema := by
-    apply schema_ext (by simp [Ordered.Checked.schema, c, bound])
-    intro i
-    simp [Ordered.Checked.schema, c, bound, entry]
-    rfl
+  obtain ⟨c, opened, same, eq, bound⟩ :=
+    open_bound fits.bytes snapshot (metadata ▸ shape) arity order b binds pos
+  subst s
   apply read_groups opened same (file.ordered.length_eq.symm.trans size.symm) b
   · intro i
-    simp [c, bound, entry]
+    simp [bound]
   intro j hj
   have hg : j < file.metadata.rowGroups.length := file.ordered.length_eq.symm ▸ hj
   obtain ⟨rows, cols⟩ := file.ordered.get hg hj
