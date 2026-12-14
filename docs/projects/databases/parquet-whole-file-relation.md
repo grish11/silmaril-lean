@@ -1109,11 +1109,10 @@ derives the actual `Events.openFile` result from a successful strict
 Opening needs no page or codec evidence. For a nonempty request,
 [`readAll_int32_of_snapshot`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Projection/Thms.lean)
 adds the independent codec-0 column witnesses and group limits to
-derive all typed batches and EOS. `zyRead` uses this theorem on the
-unchanged request `[2, 0]`. `zyFieldLimit` checks that a one-field
-cap rejects that request.
+derive all typed batches and EOS. `zyFieldLimit` checks that a
+one-field cap rejects the request `[2, 0]`.
 
-The remaining source execution premise is strict snapshot checking.
+This theorem takes strict snapshot checking as a premise.
 [`Footer.readFooter_ok_iff`](../../../Silmaril/Formats/Parquet/Footer/Thms.lean)
 characterizes framing and exact metadata consumption. Snapshot checking
 also runs [semantic validation](../../../Silmaril/Formats/Parquet/Footer/Validation/Defs.lean)
@@ -1357,9 +1356,31 @@ offset 127. The file STOP there advances the cursor to 128.
 uses this wire witness, independently checked framing and
 `footerValid` to open the strict snapshot at schema depth two.
 
-These laws cover the stated INT32 element and chunk profiles.
-Page decoding, source EOS and Arrow IPC writer admission require
-their own evidence.
+#### From original file bytes to projected source EOS
+
+[`readAll_int32_of_wire`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Projection/Wire/Thms.lean)
+combines the strict footer proof with `readAll_int32_of_snapshot`.
+The reference snapshot supplies the bytes, footer span and metadata.
+Validation gives the flat schema required for binding. The proof
+transfers the requested bindings and slot witnesses to the snapshot
+built by the reader, which supplies its own group index.
+
+The request must be nonempty and satisfy `OpenFits`. At every requested
+position and footer group, `Int32Projection` binds required or optional
+codec-0 V2 PLAIN slots to the original chunk under the framing limits.
+`GroupFits` bounds rows, chunk and page sizes, restricts encoding tags
+to PLAIN and RLE and excludes page CRCs. The actual `Events.readAll`
+returns the ordered schema, one `groupBatch` per footer group in order
+and EOS. No parser, open or read success is a premise.
+
+[`zyRead` and `zySource`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Projection/Examples.lean)
+apply the law under default limits. Request `[2, 0]` reads optional
+`z` at `[79, 106)` and `y` at `[52, 79)`. The single batch has rows
+`(null, 5)` and `(5, null)`. Footer validation checks GZIP `x` at
+`[4, 52)`, but [group reads](../../../Silmaril/Formats/Parquet/FlatProjection/Events/Defs.lean)
+visit only the requested bindings. No decoder runs on ordinal 1.
+The theorem covers typed source events. IPC writer admission remains
+separate.
 
 #### Native Arrow IPC readback of a selected INT32 column
 

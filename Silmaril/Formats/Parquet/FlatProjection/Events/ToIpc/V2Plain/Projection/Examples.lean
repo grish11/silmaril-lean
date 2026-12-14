@@ -3,11 +3,12 @@ module
 public import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Projection.Thms
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Examples
 public import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.Defs
+import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Projection.Wire.Thms
+import Silmaril.Formats.Parquet.Footer.Metadata.Wire.Examples
+import Silmaril.Formats.Parquet.Snapshot.Footer.Examples
 import Silmaril.Formats.Parquet.Page.Header.Wire.Chain.Thms
 import all Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Examples
 import all Silmaril.Formats.Parquet.FlatProjection.Defs
-import all Silmaril.Formats.Parquet.Page.Header.Defs
-import all Silmaril.Formats.ThriftCompact.Traversal.Defs
 
 public section
 
@@ -70,14 +71,14 @@ theorem zyFieldLimit :
   rfl
 
 private theorem optionalFits (name : String) (start : Nat)
-    (frame : Page.readChunk {} source ⟨start, start + 27⟩ = .ok [optionalFrame start]) :
+    (frame : Page.HeaderWire.ChunkFrames {} source ⟨start, start + 27⟩ [optionalFrame start]) :
     Int32ByteArrayGroup.V2Plain.ColumnFits {} source group (column name start) ⟨start, start + 27⟩ := by
   have size : (27 : Int) ≤ ({} : FlatColumn.Limits).maxChunkBytes := by decide
   refine ⟨by decide, ?_, size, size, ?_⟩
   · change ∀ tag ∈ [0, 3], tag = 0 ∨ tag = 3
     simp
   · intro fs wire f mem
-    rw [Except.ok.inj ((Page.HeaderWire.readChunk_wire wire).symm.trans frame)] at mem
+    rw [wire.unique frame] at mem
     cases List.mem_singleton.mp mem
     exact ⟨rfl, by change 6 ≤ ({} : FlatColumn.Limits).maxPageBytes; decide⟩
 
@@ -90,26 +91,43 @@ private theorem zyFits (j : Fin zy.snapshot.metadata.rowGroups.length) : zyProje
     cases Option.some.inj pos
     change some ⟨79, 106⟩ = some span at loc
     cases Option.some.inj loc
-    exact optionalFits "z" 79 (by decide +kernel)
+    exact optionalFits "z" 79 (optionalFrames 79 (by decide +kernel) (by decide +kernel))
   · change some (column "y" 52) = some chunk at pos
     cases Option.some.inj pos
     change some ⟨52, 79⟩ = some span at loc
     cases Option.some.inj loc
-    exact optionalFits "y" 52 (by decide +kernel)
+    exact optionalFits "y" 52 (optionalFrames 52 (by decide +kernel) (by decide +kernel))
   · change k + 2 < 2 at h
     omega
 
-/-- The typed source returns exactly one independently specified batch at EOS. -/
+/-- Independent file and selected page bytes yield exactly one typed batch and EOS. -/
 theorem zyRead :
     FlatProjection.Events.readAll {} source #[2, 0] =
-      .ok ⟨zy.schema, ⟨[zyProjection.groupBatch ⟨0, by decide⟩], .eos⟩⟩ :=
-  FlatProjection.Events.readAll_int32_of_snapshot (checked := zy) (limits := {}) checked flat fileFits
-    (by decide) zyProjection zyFits
+      .ok ⟨zy.schema, ⟨[zyProjection.groupBatch ⟨0, by decide⟩], .eos⟩⟩ := by
+  have framed : Footer.Framed ({} : Footer.Limits).maxFooterBytes source ⟨106, 234⟩ := by
+    constructor <;> decide +kernel
+  have valid : Footer.FlatInt32Valid 106 32 metadata :=
+    { footerValid with depthFits := by decide }
+  exact FlatProjection.Events.readAll_int32_of_wire (checked := zy) (limits := {}) framed
+    (by change Footer.Wire.Int32MetadataWire footerReader 0 (Footer.footerLength source) metadata
+        rw [← framed.width]; exact fileMetadataWire)
+    valid fileFits (by decide) zyProjection zyFits
 
 private theorem batchInput_cast {s t : FlatProjection.Events.ToIpc.Schema} (h : s = t)
     (b : Silmaril.Relational.Scan.Columns s FlatProjection.Events.Cell) :
     FlatProjection.Events.ToIpc.batchInput (h ▸ b) = FlatProjection.Events.ToIpc.batchInput b := by
   cases h
+  rfl
+
+/-- Observe the actual typed source, before any writer runs. -/
+theorem zySource :
+    (FlatProjection.Events.readAll {} source #[2, 0]).map
+      (fun a => (FlatProjection.Events.ToIpc.observation a.2, a.2.termination)) =
+      .ok (⟨[⟨"z", true, .int32⟩, ⟨"y", true, .int32⟩],
+        [⟨2, [.int32 [none, some 5], .int32 [some 5, none]]⟩]⟩, .eos) := by
+  rw [zyRead]
+  simp only [Except.map, FlatProjection.Events.ToIpc.observation, List.map_cons, List.map_nil,
+    Int32Projection.groupBatch, batchInput_cast]
   rfl
 
 /-- The projected group retains both null masks at the requested positions. -/
