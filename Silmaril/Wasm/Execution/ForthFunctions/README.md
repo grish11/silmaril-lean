@@ -155,3 +155,24 @@ GC allocation because the final stack equals the initial stack.
 ```sh
 make check CHECK_TARGETS="+Silmaril.Wasm.Execution.ForthFunctions.Models.Interpretation +Silmaril.Wasm.Execution.ForthFunctions.Models.Checks"
 ```
+
+## Calling the packed Forth interpreter
+
+[Packed.Defs](Packed/Defs.lean) supplies the
+[Core Forth VM](../ForthVM/README.md) as the dictionary module.
+`Packed.startup` identifies the actual instance returned by checked
+startup. The generated word `eval` consumes the input cell above the packed
+program, both i32, and returns one i64. [Packed.Thms](Packed/Thms.lean)
+proves exact finite execution for every program, input and suffix,
+including the unchanged Wasm store. `value_iff` connects the nested
+interpreter to the original Forth evaluation relation with the VM's
+stack capacity condition.
+
+For example, code `0x61` squares the input modulo 2³² and widens the
+result. Code `0x2211` exceeds the inner two-slot capacity and returns
+`-3`. All inner refusals are ordinary values for the outer interpreter.
+This composition inherits the packed VM's eight-digit limit and instruction set.
+
+```sh
+make check CHECK_TARGETS="+Silmaril.Wasm.Execution.ForthFunctions.Packed.Thms"
+```
