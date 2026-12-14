@@ -6,7 +6,7 @@ public import Silmaril.Wasm.Execution.Core.Entry.Defs
 public import Silmaril.Wasm.Binary.Core.DecodeSound
 import Silmaril.Proofs.Wasm.Execution.ForthLinked.Bytes
 import Silmaril.Proofs.Wasm.Execution.ForthLinked.Link
-import Silmaril.Proofs.Wasm.Execution.ForthLinked.Call
+import Silmaril.Proofs.Wasm.Execution.ForthLinked.Invoke
 
 /-! # Linking the packed Forth interpreter to a supplied Wasm module -/
 
@@ -58,5 +58,27 @@ theorem example_export_eq : Game.Accept.exportFunc? exampleInst "word" = some 0 
 theorem example_import_ok (e : Example) (H : Type) :
     ExternAddrOk (e.store H) (.func 0) (.func wordType) :=
   .func (fi := ⟨wordType, exampleInst, .wasm e.func⟩) rfl
+
+open ForthVM (Cell)
+
+variable {P : Profile} {host : HostSemantics H} {b : Nat} {code input : Cell}
+  {t : Store H} {r : Result}
+
+theorem invoke_ok (hi : Installed s a b) (code input : Cell) :
+    InvokeOk s b [.i32 code, .i32 input] :=
+  Silmaril.Proofs.Wasm.Execution.ForthLinked.invoke_ok hi code input
+
+/-- Every finite open-machine run is a run of the exported Core function.
+The final store is shared, including on a trap or an exception. -/
+theorem invoke_steps (keep : KeepsFunctions host) (hi : Installed s a b)
+    (run : Runs P host a s code (.one input) t r) :
+    Steps P host (invoke s b [.i32 code, .i32 input]) ⟨t, {}, r.toAdmin⟩ :=
+  Silmaril.Proofs.Wasm.Execution.ForthLinked.invoke_steps keep hi run
+
+/-- The installed code can be reused even after a stateful or trapping call. -/
+theorem installed_after {c c' : Config H} (keep : KeepsFunctions host)
+    (hi : Installed c.store a b) (run : Steps P host c c') : Installed c'.store a b :=
+  Silmaril.Proofs.Wasm.Execution.ForthLinked.installed_of_prefix hi
+    (Silmaril.Proofs.Wasm.Execution.ForthLinked.steps_prefix keep run)
 
 end Silmaril.Wasm.Execution.ForthLinked

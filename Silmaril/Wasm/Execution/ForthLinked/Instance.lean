@@ -24,6 +24,17 @@ def modInst (a b : Nat) : ModuleInst where
 
 variable {H : Type}
 
+/-- Resolve `dict.word` against a supplied instance. This executable check
+accepts defined Wasm functions of the exact closed import type. The general
+instantiation theorem also accepts Core's import subtyping relation. -/
+def resolveWord? (s : Store H) (dict : ModuleInst) : Option Nat := do
+  let export_ ← dict.exports.find? (·.name = "word")
+  let .func a := export_.addr | none
+  let fi ← s.funcs[a]?
+  let .wasm _ := fi.code | none
+  if fi.type = wordType then some a else none
+
+
 /-- Preserve every existing instance, including the module captured by the word. -/
 def linked (s : Store H) (a : Nat) : Store H :=
   let mi := modInst a s.funcs.length
