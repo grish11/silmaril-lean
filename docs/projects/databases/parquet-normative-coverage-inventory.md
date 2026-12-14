@@ -7,7 +7,7 @@ coverage. A listed family is not admitted by this document.
 
 | Family | Required evidence | Current state |
 | --- | --- | --- |
-| File envelope and footer | `PAR1`/trailer, footer length, compact-Thrift metadata, bounds, and version policy | Existing `Snapshot` and footer readers cover bounded slices. Whole-file composition is pending. |
+| File envelope and footer | `PAR1`/trailer, footer length, compact-Thrift metadata, bounds, and version policy | [`WholeFile.Ordered.V2Int32.File`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int32/Defs.lean) composes plaintext framing, exact Compact footer bytes, flat INT32 validation and independent V2 PLAIN chunks at every leaf and group. Other footer grammars need separate evidence. |
 | Schema tree | Ordered root and leaves, duplicate names, physical types, repetition, converted/logical annotations | Flat leaves are covered by existing bindings. Nested paths and logical annotations remain separate clauses. |
 | Row groups and chunks | Every referenced row group and column chunk, source offsets, compressed/uncompressed sizes, and row counts | `WholeFile.Ordered` checks every footer row group and every leaf chunk, in footer order, for files whose leaves are all flat uncompressed PLAIN INT32 or BYTE_ARRAY (any number, any order). `readFile_valid` proves its reader sound. Other physical types and codecs are rejected there. |
 | Page framing | Page headers, V1/V2 body sizes, dictionary pages, CRC policy, and page ordering | Existing page modules cover selected profiles. Whole-file aggregation is pending outside the fixed profile. |
@@ -17,12 +17,13 @@ coverage. A listed family is not admitted by this document.
 | Logical types | DATE, TIME, TIMESTAMP, DECIMAL, UUID, JSON, BSON, interval, and modern logical-type IDs with physical constraints | Several typed profiles exist. Legacy converted annotations and modern IDs are tracked separately. They are not yet one arbitrary heterogeneous carrier. |
 | Optional sections | Column indexes, offset indexes, bloom filters, encryption metadata, page checksums, and key/value metadata | Optional sections are handled only by the modules that explicitly admit them. |
 | Encryption and external dependencies | Key material, AAD, external resources, and environment-indexed interpretation | Byte-only validity excludes these until an explicit environment-indexed relation is added. |
-| Observation | Ordered schema, names, nullability, rows, and physical provenance | The shared relation preserves ordered table observations. Physical evidence remains in derivation witnesses. |
+| Observation | Ordered schema, names, nullability, rows, and physical provenance | [`V2Int32.valid_lawful` and `File.convert_project`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int32/Thms.lean) prove a unique full INT32 table at fixed snapshot and framing limits and exact IPC readback of nonempty ordered projections. Selected chunks require codec 0 and the source and output bounds. Physical evidence and group boundaries remain in the file witness. |
 
-The next compositional slice should generalize the flat carrier over an ordered
-schema of heterogeneous leaf interpretations. It should fold successful leaf
-decoders over the source schema and preserve row and schema order, rather than
-enumerating two-column permutations. Codec, encoding, nested-level, logical,
-and optional-section restrictions should enter through witnessed feature sets.
+The [independent INT32 profile](parquet-whole-file-relation.md#independent-whole-file-int32-table)
+still leaves heterogeneous leaf interpretation open. A next step is to
+compose the [PLAIN BYTE_ARRAY wire law](../../../Silmaril/Formats/Parquet/Plain/ByteArray/Thms.lean)
+with V2 definition levels and typed footer evidence. A mixed table needs
+to distinguish absent values from present empty byte strings. UTF-8
+interpretation requires its own annotation and text evidence.
 
 Pinned references: [Parquet file and pages](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/README.md), [Thrift IDL](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift), [Encodings](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/Encodings.md), and [Logical types](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/LogicalTypes.md).
