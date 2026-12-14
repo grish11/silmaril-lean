@@ -7,8 +7,8 @@ autoImplicit = false
 [[lean_lib]]
 name = "SilmarilDeps"
 srcDir = "../../../.."
-roots = ["Silmaril.Machine.Ghidra.Oracle", "Silmaril.Machine.Ghidra.Varint", "Silmaril.Proofs.Machine.Ghidra.Varint"]
-globs = ["Silmaril.Machine.Ghidra.Oracle.+", "Silmaril.Machine.Ghidra.Varint.+", "Silmaril.Proofs.Machine.Ghidra.Varint.+"]
+roots = ["Silmaril.Machine.Ghidra.Oracle", "Silmaril.Proofs.Machine.Ghidra.Oracle", "Silmaril.Machine.Ghidra.Varint", "Silmaril.Proofs.Machine.Ghidra.Varint"]
+globs = ["Silmaril.Machine.Ghidra.Oracle.+", "Silmaril.Proofs.Machine.Ghidra.Oracle.+", "Silmaril.Machine.Ghidra.Varint.+", "Silmaril.Proofs.Machine.Ghidra.Varint.+"]
 
 [[lean_lib]]
 name = "LengthOracleOverlay"

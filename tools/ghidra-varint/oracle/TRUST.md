@@ -218,7 +218,7 @@ cannot validate the two external artifact generators.
 [ghidra]: ../../../Silmaril/Machine/Ghidra/Varint/Fixture.lean
 [pcode]: ../../../Silmaril/Machine/Ghidra/Varint/PCode.lean
 [table]: ../../../Silmaril/Machine/Ghidra/Oracle/Snapshot.lean
-[proof]: ../../../Silmaril/Machine/Ghidra/Oracle/Run.lean
+[proof]: ../../../Silmaril/Proofs/Machine/Ghidra/Oracle/Run.lean
 [thms]: ../../../Silmaril/Machine/Ghidra/Oracle/Thms.lean
 [checks]: ../../../Silmaril/Machine/Ghidra/Oracle/Checks.lean
 [model]: https://github.com/rems-project/sail-x86-from-acl2/tree/0c6c023dccc7c20d8d9dbfc481f01d9bb49d62bf/model

@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Machine.Ghidra.Oracle.Defs
 public import Silmaril.Machine.Ghidra.Oracle.Packets
-import Silmaril.Machine.Ghidra.Oracle.Run
+import Silmaril.Proofs.Machine.Ghidra.Oracle.Run
 
 public section
 
