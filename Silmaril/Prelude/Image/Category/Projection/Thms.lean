@@ -13,9 +13,11 @@ open CategoryTheory CategoryTheory.Limits
 universe u
 variable {R S T : Type u} {P : R → Prop}
 
-/-- Postcompose a projection, leaving carriers and functions unchanged. -/
-def mapValue (g : R → S) : SpecificObj R P ⥤ SpecificObj S where
-  obj X := ofFn S X.obj.carrier (g ∘ X.obj.value) _ fun _ => trivial
+/-- Postcompose a projection, leaving carriers and functions unchanged.
+Construct the bundle directly so instance search can reduce its carrier. -/
+abbrev mapValue (g : R → S) : SpecificObj R P ⥤ SpecificObj S where
+  obj X := ⟨@Image.SpecificBundle.mk _ X.obj.carrier
+    (Image.ofFn (g ∘ X.obj.value)) (Canon.ofFn (g ∘ X.obj.value)), fun _ => trivial⟩
   map f := ObjectProperty.homMk ⟨f.hom.fn, fun x => congrArg g (f.hom.respects x)⟩
 
 theorem mapValue_comp (g : R → S) (k : S → T) :
