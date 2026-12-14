@@ -912,9 +912,28 @@ PLAIN (0) in the footer encoding list and permits only PLAIN and RLE (3).
 It rejects dictionary and index page offsets, CRC-bearing pages and unequal
 stored and expanded page sizes. Counts, level extents and resource limits
 are also checked. The witness restricts the result to flat V2 PLAIN INT32.
-Neither reader success for every witness nor Arrow batch or stream
-equivalence follows. Event agreement still requires proving that the batch
-and stream preserve these column projections.
+
+#### Arrow INT32 batch projection
+
+[`ToIpc.batchInput_int32`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Thms.lean)
+applies the column law to a selected position in a successful event group
+read. The position indexes the checked bindings and the Arrow fields and
+columns. The binding's zero-based ordinal indexes the original footer
+chunk. For a successful open, [`openFile_exact`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/Thms.lean)
+identifies that ordinal with the request at the selected position.
+
+`readGroup_columns` recovers the bound read and `readGroup_footer` fixes
+the row count. The [typed projection](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/Thms.lean)
+is total. Its field retains the source leaf's name and optionality, and
+its INT32 column contains exactly the independently witnessed slots.
+
+The [regression](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Examples.lean)
+opens the unchanged two-group file with ordinals `[1, 0]` and reads
+group 1. Both chunks there use codec 0. Optional `y` projects to
+`[null, 5]` before required `x` with `[2, -2]`. Group 0 contains a GZIP
+chunk and is outside this test. The theorem covers a selected column of
+one typed batch. Reader completeness and agreement of serialized IPC or
+the full stream with the independent witnesses remain open.
 
 #### Converse along frame chains and optional chunks
 

@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Formats.TimeSeriesTimestamp.Defs
+public import Silmaril.Formats.Arrow.TimestampStream.Thms
+public import Silmaril.Formats.Arrow.TimestampStream.Writer.Thms
 import Silmaril.Proofs.Formats.TimeSeriesTimestamp.Contracts
 
 /-! # Checked laws for format-facing time-series timestamp profiles
@@ -515,6 +517,50 @@ theorem observeTimestampColumnAt_readFile_agrees_with_arrowReadBatch {input : KB
           .error (.column index (.metadata err)) :=
   Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowReadBatch
     wire hread hindex hmd hraw
+
+/-- Construction plus agreement only: this does not claim a verified Feather V1
+↔ Arrow byte transcoder. If the existing Arrow TIMESTAMP stream writer
+successfully emits one batch from checked metadata and ordered nullable signed
+ticks corresponding to an independent Feather V1 `Physical.Wire` witness,
+then the existing Arrow reader recovers exactly that binding and batch, and
+Feather's executable selected-column observation agrees with the emitted Arrow
+slots under the same policy, or exposes the corresponding metadata rejection. -/
+theorem observeTimestampColumnAt_readFile_agrees_with_arrowEmit {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.ObservationLimits}
+    {binding : Formats.Arrow.TimestampBatch.Binding}
+    {slots : Formats.Arrow.TimestampBatch.Column binding}
+    {arrowWire : KBytes}
+    {temporal : Temporal}
+    {rawCells : List (Option Scalar)}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hemit : Formats.Arrow.TimestampStream.Writer.emit limits binding [slots] = .ok arrowWire)
+    (hindex : observation[index]? =
+      some ⟨binding.name, .int64, .temporal temporal rawCells⟩)
+    (hmd : toArrowMetadata temporal = .ok binding.metadata)
+    (hslots : List.Forall₂ (fun raw slot =>
+      match raw, slot with
+      | none, none => True
+      | some (.int64 payload), some ticks => binding.metadata.decode payload = ticks
+      | _, _ => False) rawCells slots) :
+    Formats.Arrow.TimestampStream.read limits.ipc arrowWire = .ok ⟨binding, [slots]⟩ ∧
+      match Arrow.checkInstantMetadata policy binding.metadata with
+      | .ok _ =>
+          (match Formats.Feather.V1.Physical.readFile framing with
+          | .ok columns => observeTimestampColumnAt policy index columns
+          | .error _ => .error (.missingColumn index)) =
+            .ok ⟨binding.name, temporal,
+              slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))⟩
+      | .error err =>
+          (match Formats.Feather.V1.Physical.readFile framing with
+          | .ok columns => observeTimestampColumnAt policy index columns
+          | .error _ => .error (.missingColumn index)) =
+            .error (.column index (.metadata err)) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowEmit
+    wire hemit hindex hmd hslots
 
 end FeatherV1
 
