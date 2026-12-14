@@ -53,6 +53,14 @@ def unpack : Nat → Cell → Code
   | 0, _ => []
   | n+1, c => if c = 0 then [] else word (digit c) :: unpack n (remaining c)
 
+abbrev State := Forth.State Cell Empty Prim
+
+/-- The original machine reaches a halt, possibly a fault, without
+visiting a stack deeper than two cells. -/
+inductive Fits : State → Prop where
+  | halt {q r} : q.stack.length ≤ 2 → machine.step q = .halt r → Fits q
+  | more {q q'} : q.stack.length ≤ 2 → machine.step q = .more q' → Fits q' → Fits q
+
 /-- Capacity is checked at every reached stack, including the final one.
 There are no calls or branches over the empty name alphabet. -/
 def bounded : Code → List Cell → Option (Forth.Outcome Cell)
