@@ -76,6 +76,47 @@ private theorem guard_ok (P : Prop) [Decidable P] (a : Convert.M α) (s : String
   · simp only [h, ↓reduceIte, false_and]
     exact iff_of_false (by intro e; cases e) id
 
+-- If the singleton pass succeeds, none of the groups can be the mutual pair.
+private theorem no_slot {m : Wasm.Module} {ts : Module Loc}
+    (h : m.types.zipIdx.mapM (fun (r, i) => Convert.typeField i r) = .ok ts) :
+    Convert.pairSlot? m = none := by
+  have aux {xs : List (Wasm.RecType × Nat)} {fs : Module Loc}
+      (ht : List.Forall₂ (fun x f => Convert.typeField x.2 x.1 = .ok f) xs fs) :
+      xs.findSome? Convert.mutualSlot? = none := by
+    induction ht with
+    | nil => rfl
+    | @cons x f xs fs hf _ ih =>
+      obtain ⟨r, i⟩ := x
+      change Convert.typeField i r = .ok f at hf
+      unfold Convert.typeField at hf
+      split at hf
+      · exact ih
+      · cases hf
+  unfold Convert.pairSlot?
+  split
+  · exact aux ((map_ok ..).mp h)
+  · rfl
+
+private theorem types_ok (m : Wasm.Module) (ts : Module Loc) :
+    (match m.types.zipIdx.mapM (fun (r, i) => Convert.typeField i r) with
+      | .ok fs => Except.ok fs
+      | .error e => Convert.pairFallback m e) = .ok ts ↔
+    List.Forall₂ (fun x f => Convert.sectionField (Convert.pairSlot? m) x = .ok f) m.types.zipIdx ts := by
+  rw [← map_ok]
+  cases h : m.types.zipIdx.mapM (fun (r, i) => Convert.typeField i r) with
+  | ok fs =>
+    rw [no_slot h]
+    change _ ↔ m.types.zipIdx.mapM (fun (r, i) => Convert.typeField i r) = .ok ts
+    rw [h]
+  | error e =>
+    unfold Convert.pairFallback
+    cases Convert.pairSlot? m with
+    | none =>
+      change _ ↔ m.types.zipIdx.mapM (fun (r, i) => Convert.typeField i r) = .ok ts
+      rw [h]
+    | some n =>
+      cases hh : m.types.zipIdx.mapM (Convert.sectionField (some n)) <;> simp [Except.mapError, hh]
+
 theorem decompile_iff {m : Wasm.Module} {d : Module Loc} :
     Convert.decompile m = .ok d ↔ Fields m d := by
   by_cases hv : Validation.ModuleValid m
@@ -102,10 +143,10 @@ theorem decompile_iff {m : Wasm.Module} {d : Module Loc} :
       constructor
       · rintro ⟨ts, ht, ⟨ims, c⟩, hi', gs, hg, fs, hf, ht', hd, he, hj, rfl⟩
         obtain ⟨is, his, eq⟩ := (fold_imports m m.imports [] ims (0, 0)).mp ⟨c, hi'⟩
-        exact ⟨ht', hd, he, hj, ts, is, gs, fs, ht, his, hg, hf, by simp [eq]⟩
+        exact ⟨ht', hd, he, hj, ts, is, gs, fs, (types_ok m ts).mp ht, his, hg, hf, by simp [eq]⟩
       · rintro ⟨ht', hd, he, hj, ts, is, gs, fs, ht, his, hg, hf, rfl⟩
         obtain ⟨c, hc⟩ := (fold_imports m m.imports [] is (0, 0)).mpr ⟨is, his, rfl⟩
-        exact ⟨ts, ht, (is, c), hc, gs, hg, fs, hf, ht', hd, he, hj, rfl⟩
+        exact ⟨ts, (types_ok m ts).mpr ht, (is, c), hc, gs, hg, fs, hf, ht', hd, he, hj, rfl⟩
   · have hi : ¬ ∃ v, Input.ofModule m = .ok v := mt Input.ofModule_ok_iff.mp hv
     cases he : Input.ofModule m with
     | ok v => exact (hi ⟨v, he⟩).elim
@@ -276,6 +317,19 @@ private theorem funcs_exist (m : Wasm.Module) (bs : List (List Fold.Term))
     (by rw [← List.forall_mem_map (f := Prod.fst) (P := FunctionDecl m), List.map_fst_zip hl.ge])
     (by rw [← List.forall_mem_map (f := Prod.snd) (P := Body m), List.map_snd_zip hl.le])
 
+private theorem type_fields_exist (m : Wasm.Module) :
+    (∃ ts, List.Forall₂ (fun x f => Convert.sectionField (Convert.pairSlot? m) x = .ok f)
+      m.types.zipIdx ts) ↔ ∀ x ∈ m.types.zipIdx, Convert.pairSlot? m = some x.2 ∨ TypeGroup x.1 := by
+  simp only [← map_ok]
+  refine (succeeds_map ..).trans ?_
+  refine forall_congr' fun x => imp_congr_right fun _ => ?_
+  cases Convert.pairSlot? m with
+  | none => simp [Convert.sectionField, group_ok]
+  | some n =>
+    by_cases h : x.2 = n
+    · simp [Convert.sectionField, h, succeeds_pure]
+    · simp [Convert.sectionField, h, Ne.symm h, group_ok]
+
 theorem admissible_iff {m : Wasm.Module} :
     (∃ d, Convert.decompile m = .ok d) ↔ Admissible m := by
   simp only [decompile_iff, Fields, Admissible]
@@ -283,8 +337,7 @@ theorem admissible_iff {m : Wasm.Module} :
   · obtain ⟨bs, hb, hflat⟩ := Stack.foldModule_of_valid h.1
     have hl : bs.length = m.funcs.length := by simpa using congrArg List.length hflat
     simp only [h, hb, Option.some.injEq, exists_eq_left', hflat, true_and, forall_eq']
-    rw [← fields_exist m.types (fun x => Convert.typeField x.2 x.1) TypeGroup
-          (fun x => group_ok x.2 x.1),
+    rw [← type_fields_exist m,
         ← imports_ok m (0, 0),
         ← fields_exist m.globals (fun x => Convert.globalField m (ngi m + x.2) x.1)
           (fun g => Numeric g.type.value ∧ Initializer g.init) (fun x => global_ok m _ x.1),

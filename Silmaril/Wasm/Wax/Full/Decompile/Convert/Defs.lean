@@ -59,7 +59,9 @@ not just an equivalent one. It therefore never relies on a peephole fusion or re
 
 The following are converted:
 
-- Types: function types, one per recursion group, final, with no supertypes.
+- Types: singleton final numeric function types without supertypes. A types-only module
+  may also have one mutually referring pair of final structs under the payload bound
+  in `pairSlot?`. This extension stops at the AST.
 - Imports and exports of functions and globals.
 - Defined plain memories with their limits and exports, or a single unexported plain
   memory import and no defined memories.
@@ -77,7 +79,7 @@ The following are converted:
   - `call`.
 
 Everything else is rejected with `outOfDomain`. This covers other memory import layouts, other memory
-instructions, tables, data, element segments, tags, GC types and instructions, references, SIMD, exceptions, typed `select`,
+instructions, tables, data, element segments, tags, other GC types, GC instructions, other references, SIMD, exceptions, typed `select`,
 and block types with parameters. Later slices extend the domain.
 -/
 
@@ -524,6 +526,54 @@ def typeField (i : Nat) : Wasm.RecType → M (Located (ModuleField Loc))
         describes := none })]))
   | _ => unsupported "types other than final function types without supertypes"
 
+/-- The one supported GC member. Field names are local to their owner. -/
+def pairMember (target : Nat) : SubType :=
+  ⟨.struct [L (ident "next", ⟨false, .value (.ref ⟨true, .type_ (ident (typeName target))⟩)⟩)],
+    none, true, none, none⟩
+
+def structPair (n : Nat) : RecType :=
+  [L (ident (typeName n), pairMember (n + 1)), L (ident (typeName (n + 1)), pairMember n)]
+
+/-- Only final, supertype-free structs with one immutable nullable indexed field. -/
+def pairTarget? : Wasm.SubType → Option Nat
+  | ⟨true, [], .struct [⟨.const, .val (.ref ⟨true, .typeIdx i⟩)⟩]⟩ => some i.toNat
+  | _ => none
+
+def mutualSlot? : Wasm.RecType × Nat → Option Nat
+  | (⟨[a, b]⟩, i) =>
+    if pairTarget? a == some (i + 1) && pairTarget? b == some i then some i else none
+  | _ => none
+
+/-- Two u32 vector lengths and a function tag, plus one byte per numeric type. -/
+def signatureBytesBound : Wasm.RecType → Nat
+  | ⟨[⟨true, [], .func f⟩]⟩ => 11 + f.params.length + f.results.length
+  | _ => 0
+
+/-- The pair and group count take at most 25 bytes. The singleton converter
+must still accept every other group, including all groups after the pair. -/
+def pairSlot? (m : Wasm.Module) : Option Nat :=
+  if m.imports.isEmpty && m.tags.isEmpty && m.globals.isEmpty && m.memories.isEmpty &&
+      m.tables.isEmpty && m.funcs.isEmpty && m.data.isEmpty && m.elems.isEmpty &&
+      m.start.isNone && m.exports.isEmpty && decide (25 + (m.types.map signatureBytesBound).sum < 2 ^ 32)
+  then m.types.zipIdx.findSome? mutualSlot?
+  else none
+
+/-- Use the slot from `pairSlot?` on the same module and its indexed groups.
+The pair occupies two consecutive type indices but just one group ordinal. -/
+def sectionField (slot : Option Nat) (x : Wasm.RecType × Nat) : M (Located (ModuleField Loc)) :=
+  match slot with
+  | none => typeField x.2 x.1
+  | some n =>
+    if x.2 = n then pure (L (.type_ (structPair n)))
+    else typeField (if x.2 < n then x.2 else x.2 + 1) x.1
+
+/-- Try the types-only extension only after singleton conversion fails.
+Keep the original diagnostic if any other group falls outside the slice. -/
+def pairFallback (m : Wasm.Module) (original : DecompileError) : M (Module Loc) :=
+  match pairSlot? m with
+  | none => .error original
+  | some n => (m.types.zipIdx.mapM (sectionField (some n))).mapError (fun _ => original)
+
 def stringAttr (name : String) (value : String) : Attribute :=
   { name, value := some (mk (.string none value.toUTF8.toList)), guard := none, span := noLoc }
 
@@ -651,7 +701,10 @@ def decompile (m : Wasm.Module) : M (Module Loc) := do
     unsupported "export order not reproducible by field order"
   if let some s := m.start then
     if s.toNat < nfi then unsupported "start function is an import"
-  let types ← m.types.zipIdx.mapM fun (r, i) => typeField i r
+  let converted : M (Module Loc) := match m.types.zipIdx.mapM (fun (r, i) => typeField i r) with
+    | .ok ts => .ok ts
+    | .error e => pairFallback m e
+  let types ← converted
   let (imports, _) ← m.imports.foldlM (fun (acc : List (Located (ModuleField Loc)) × Nat × Nat) im => do
     let (fs, c) := acc
     let (f, c') ← importField m c im
