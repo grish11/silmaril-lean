@@ -16,10 +16,12 @@ memory bytes and the event history.
 | Certified call normalization and successful independent decoding on both sides | `Hom.independentCalls` compares full results, including errors and the continuation validator. |
 
 The [composition example](../../../../Proofs/Machine/Ghidra/Varint/VexGhidra/Hom/IntegrationChecks.lean)
-splits overlapping assignments at PC 1, proves the local split safe,
-proves the normalized program is accepted, and transports outcomes for
-every layout, entry, guest and caller. The explicit safety proof covers
-a split outside the conservative syntax checker.
+certifies a graph split at PC 1 and proves that the normalized assignments
+and return translate automatically. `graphCodec` transports outcomes for
+every layout, entry, guest and caller. The retained constant write cannot
+read the intermediate RIP. The [nested-call example](NormalizeCalls/README.md#example)
+proves both decodes succeed and applies `independentCalls` to a changed
+program, including the concrete five-step and six-step successful runs.
 
 ## Boundaries and supporting results
 

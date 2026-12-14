@@ -74,7 +74,7 @@ Unchanged blocks need no restrictions. For a changed block it checks exact
 syntax equality against three boring blocks with the same type environment,
 standard RIP offset and bounded constant destinations. The original body
 must consist of the prefix followed by the retained suffix verbatim.
-The prefix permits arbitrarily many marks and non-RIP guest writes with
+In the general suffix case the prefix permits arbitrarily many marks and non-RIP guest writes with
 arbitrary expressions, then an explicit 64-bit RIP write to the cut.
 It cannot bind temporaries. Thus both executions reach the suffix with
 identical guest and caller state and an empty temporary environment, or
@@ -87,7 +87,11 @@ and suffix first and arbitrary unchanged continuation. The checks include
 a write of 42 to RAX, a suffix copying RAX via a temporary into RCX, and
 an unchanged RET. The original succeeds in two steps and the normalized
 program needs three. Negative tests remove the RIP write or introduce a
-prefix temporary. The checker is conservative. Changed RET blocks,
+prefix temporary. A second check, `setSplitOK`, permits omission of the
+RIP write for an empty type environment and a suffix consisting exactly
+of a one-byte mark and a bounded 64-bit constant write to RAX, followed
+by bounded fallthrough. That suffix cannot observe the cut RIP and its
+fallthrough overwrites RIP. Prefix faults still match. The checker is conservative. Changed RET blocks,
 prefix temporary bindings even when dead, and differently lifted suffixes
 need separate certificates.
 

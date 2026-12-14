@@ -46,36 +46,13 @@ The full final machines agree at five original and six normalized steps.
 The normalized program exhausts at five. These synthetic IRSBs are
 interpreter examples, without a machine-byte or ABI validation claim.
 
+The final return reads a temporary holding 99 because the decoder
+requires a slot target. `decodedBefore` and `decodedAfter` prove admission
+of both complete programs. `independentNested` applies the cross-theorem
+to every starting machine. `independentResult` checks both concrete
+successful observations, including the four stack events.
+
 ## Replay
 
-Run from the root with the pinned Lean toolchain. The only Calls dependency
-is [Calls.Defs](https://github.com/hiloopai/silmaril-lean/blob/e3dedf8e7e47d51b39318451896f1b4cd77e9f0a/Silmaril/Machine/Ghidra/Varint/VexGhidra/Calls/Defs.lean).
-For a checkout without Calls, use the pinned source in the temporary
-build directory. The checks print axiom dependencies.
-
-```sh
-set -eu
-d=Silmaril/Machine/Ghidra/Varint
-v=$d/VexGhidra
-p=Silmaril/Proofs/Machine/Ghidra/Varint/VexGhidra/NormalizeCalls
-work=$(mktemp -d)
-cp lean-toolchain "$work"
-files="$d/Codec/Memory $d/Codec/PCode $v/Vex $v/Normalize/Defs $v/Calls/Defs
-$v/NormalizeCalls/Defs $p/Core $v/NormalizeCalls/Thms $p/Checks"
-for f in $files; do
-  mkdir -p "$work/$(dirname "$f")"
-  if [ "$f" = "$v/Calls/Defs" ] && [ ! -f "$f.lean" ]; then
-    rev=e3dedf8e7e47d51b39318451896f1b4cd77e9f0a
-    git cat-file -e "$rev" 2>/dev/null || git fetch origin "$rev"
-    git show "$rev:$f.lean" > "$work/$f.lean"
-  else
-    cp "$f.lean" "$work/$f.lean"
-  fi
-done
-cd "$work"
-export LEAN_PATH="$work"
-for f in $files; do
-  lean -DwarningAsError=true -o "$f.olean" "$f.lean"
-done
-leanchecker --fresh Silmaril.Proofs.Machine.Ghidra.Varint.VexGhidra.NormalizeCalls.Checks
-```
+Use the [combined replay](../README.md#replay) to build the independent
+decoder, integration theorem and nested-call checks together.

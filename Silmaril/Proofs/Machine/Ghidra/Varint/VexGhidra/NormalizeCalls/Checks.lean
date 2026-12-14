@@ -1,6 +1,6 @@
 module
 
-import Silmaril.Machine.Ghidra.Varint.VexGhidra.NormalizeCalls.Thms
+import Silmaril.Machine.Ghidra.Varint.VexGhidra.Hom.Integration
 
 namespace Silmaril.Machine.Ghidra.Varint.VexGhidra.NormalizeCalls
 open Calls Vex
@@ -26,8 +26,8 @@ def whole : Block :=
 def jump : Block :=
   ⟨{ address := 0, types := [], statements := pre, next := .const 64 1 }, none⟩
 def external : Block :=
-  ⟨{ address := 2, types := [], statements := [.mark 2 1 0],
-     next := .const 64 99, jumpKind := "Ijk_Ret" }, none⟩
+  ⟨{ address := 2, types := [64], statements := [.mark 2 1 0, .wrTmp 0 (.const 64 99)],
+     next := .tmp 0, jumpKind := "Ijk_Ret" }, none⟩
 def rest := [outer, call 10 20 11 16, pop 20 24, pop 11 32, external]
 def src := whole :: rest
 def dst := jump :: rest
@@ -100,3 +100,26 @@ theorem extraStep : Calls.execute layout dst 5 start = .error (.vex .exhausted) 
 #print axioms exactResult
 #print axioms extraStep
 #print axioms splitStep
+
+private def before := (src.mapM decodeRaw).getD []
+private def after := (dst.mapM decodeRaw).getD []
+
+private theorem decodedBefore : src.mapM decodeRaw = some before := rfl
+private theorem decodedAfter : dst.mapM decodeRaw = some after := rfl
+
+private theorem independentNested (s : Machine) (o : Except Error Machine) :
+    (∃ n, Independent.execute layout before n s = o) ↔
+    (∃ m, Independent.execute layout after m s = o) :=
+  Hom.independentCalls accepted certified decodedBefore decodedAfter s o
+
+private theorem independentResult :
+    (Independent.execute layout before 5 start).map observe = .ok result ∧
+    (Independent.execute layout after 6 start).map observe = .ok result := by
+  rw [Independent.execute_decoded layout src before decodedBefore,
+      Independent.execute_decoded layout dst after decodedAfter, exactResult]
+  exact ⟨nestedResult, nestedResult⟩
+
+#print axioms decodedBefore
+#print axioms decodedAfter
+#print axioms independentNested
+#print axioms independentResult

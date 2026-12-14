@@ -48,6 +48,27 @@ private theorem splitRun (pc a z : Nat) (xs ys : List Raw.Stmt)
     refine ⟨{ h with rip := a }, t, ?_, ?_⟩ <;>
       simp [execBlock, boring, offRIP, ha, hz, run, sync, execStmts, bind, Except.bind]
 
+private theorem setRun (pc a v : Nat) (xs : List Raw.Stmt)
+    (ok : xs.all straight) (hz : a+1 < bitMod 64) (hv : v < bitMod 64)
+    (g : Guest) (s : State) :
+    let orig := execBlock m l (boring pc [] (xs ++ setBody a v) (a+1)) g s
+    let pre := execBlock m l (boring pc [] xs a) g s
+    pre = orig ∨ ∃ h t, pre = .ok (.next a h t) ∧
+      execBlock m l (boring a [] (setBody a v) (a+1)) h t = orig := by
+  have ha : a < bitMod 64 := by omega
+  rcases straightRun m l [] xs ok g s with ⟨e,err⟩ | ⟨h,t,run⟩
+  · left
+    have stop := err []
+    rw [List.append_nil] at stop
+    simp [execBlock, boring, offRIP, ha, hz, err, stop, bind, Except.bind]
+  · right
+    have stop := run []
+    rw [List.append_nil] at stop
+    refine ⟨{ h with rip := a }, t, ?_, ?_⟩
+    · simp [execBlock, boring, offRIP, ha, stop, execStmts, bind, Except.bind]
+    · simp +decide [execBlock, boring, hz, run, setBody, execStmts, evalExpr,
+        Nat.not_le.mpr hz, hv, Guest.write, bind, Except.bind]
+
 theorem checkedRound {src dst : List Block} (ok : checkRound src dst) :
     Compatible m l src dst := by
   intro pc g s
@@ -76,11 +97,22 @@ theorem checkedRound {src dst : List Block} (ok : checkRound src dst) :
   cases ht : dst.find? (·.address == target p) with
   | none => simp [ht] at more
   | some t =>
-    simp only [ht, Option.any, splitOK, Bool.and_eq_true, decide_eq_true_eq] at more
-    obtain ⟨ok,ha,hz,hp,ht',hb⟩ := more
-    have run := splitRun m l t.types b.address (target p) (target t)
-      p.statements.dropLast t.statements ok ha hz g s
-    rw [← hp, ← ht', ← hb] at run
+    simp only [ht, Option.any, Bool.or_eq_true] at more
+    have run : execBlock m l p g s = execBlock m l b g s ∨
+        ∃ u v, execBlock m l p g s = .ok (.next (target p) u v) ∧
+          execBlock m l t u v = execBlock m l b g s := by
+      rcases more with syncOK | constOK
+      · simp only [splitOK, Bool.and_eq_true, decide_eq_true_eq] at syncOK
+        obtain ⟨ok,ha,hz,hp,ht',hb⟩ := syncOK
+        have run := splitRun m l t.types b.address (target p) (target t)
+          p.statements.dropLast t.statements ok ha hz g s
+        rw [← hp, ← ht', ← hb] at run
+        exact run
+      · simp only [setSplitOK, Bool.and_eq_true, decide_eq_true_eq] at constOK
+        obtain ⟨ok,hz,hv,hp,ht',hb⟩ := constOK
+        have run := setRun m l b.address (target p) _ p.statements ok hz hv g s
+        rw [← hp, ← ht', ← hb] at run
+        exact run
     rcases run with eq | ⟨u,v,e,r⟩
     · exact .inl eq
     · exact .inr ⟨target p,u,v,e,by rw [ht]; exact r⟩
@@ -109,7 +141,7 @@ theorem acceptsRound (pc a z : Nat) (xs ys : List Raw.Stmt) (rest : List Block)
   have split := acceptsSplit tys pc a z xs ys ok ha hz
   by_cases e : pc = b.address
   · simp [checkAt, lookup, boring, target, ← e, ne] at split ⊢
-    exact Or.inr split
+    exact Or.inr (Or.inl split)
   · have skip (body : List Raw.Stmt) (dest : Nat) (tail : List Block) :
         lookup (boring pc tys body dest :: tail) b.address = lookup tail b.address := by
       simp [lookup, boring, e]

@@ -86,7 +86,7 @@ for m in "$D/Defs" "$P/Core" "$D/Thms"; do
 done
 leanchecker --fresh Silmaril.Machine.Ghidra.Varint.VexGhidra.Graph.Thms
 curl -fsSL https://raw.githubusercontent.com/angr/angr/v9.2.179/angr/analyses/cfg/cfg_base.py > "$LEAN_PATH/cfg.py"
-python3 "$D/differential.py" "$LEAN_PATH/cfg.py" > "$LEAN_PATH/Test.lean"
+python3 tools/ghidra-varint/vex-ghidra/graph_differential.py "$LEAN_PATH/cfg.py" > "$LEAN_PATH/Test.lean"
 lean -DwarningAsError=true "$LEAN_PATH/Test.lean"
 ```
 

@@ -71,12 +71,23 @@ def splitOK (b p t : Block) : Bool :=
     t = boring a t.types t.statements z ∧
     b = boring b.address t.types (xs ++ sync a :: t.statements) z)
 
+/-- A boring constant-write suffix cannot observe the intermediate RIP. -/
+def setBody (a v : Nat) : List Stmt := [.mark a 1 0, .put offRAX (.const 64 v)]
+
+def setSplitOK (b p t : Block) : Bool :=
+  let a := target p
+  let v := match t.statements with | [_, .put _ (.const _ n)] => n | _ => 0
+  p.statements.all straight && decide (a + 1 < bitMod 64 ∧ v < bitMod 64 ∧
+    p = boring b.address [] p.statements a ∧
+    t = boring a [] (setBody a v) (a+1) ∧
+    b = boring b.address [] (p.statements ++ setBody a v) (a+1))
+
 def lookup (bs : List Block) (pc : Nat) := bs.find? (·.address == pc)
 
 def checkAt (src dst : List Block) (pc : Nat) : Bool :=
   match lookup src pc, lookup dst pc with
   | some b, some p =>
-    decide (b = p) || (lookup dst (target p)).any (splitOK b p)
+    decide (b = p) || (lookup dst (target p)).any (fun t => splitOK b p t || setSplitOK b p t)
   | none, none => true
   | _, _ => false
 

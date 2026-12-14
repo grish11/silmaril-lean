@@ -77,7 +77,7 @@ def upstream(tmp):
         "-o", cfg)
     test = tmp / "Test.lean"
     with test.open("w") as out:
-        run(py, API / "Graph/differential.py", cfg, stdout=out)
+        run(py, TOOLS / "graph_differential.py", cfg, stdout=out)
     run("lean", "-DautoImplicit=false", "-DwarningAsError=true", test)
     run(py, "-B", TOOLS / "replay_calls.py")
 
