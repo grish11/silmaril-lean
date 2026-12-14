@@ -32,6 +32,10 @@ instance (f : Nat →₀ Nat) : RightUnique f where
 instance (f : Nat →₀ Nat) : Positive f :=
   ⟨fun s hs => ((mem_offsets_finsupp f s).mp hs).2⟩
 
+instance (x : Functional) : RightUnique x := x.property.congr rfl
+instance (x : PositiveFunctional) : RightUnique x := x.property.1.congr rfl
+instance (x : PositiveFunctional) : Positive x := x.property.2.congr rfl
+
 theorem partialMap_ext {f g : PartialMap} (h : offsets f = offsets g) : f = g :=
   Proofs.Prelude.OffsetSet.Map.partial_ext h
 
