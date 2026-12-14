@@ -217,6 +217,18 @@ private theorem serialize_wire {limits : ObservationLimits} {binding : Timestamp
     obtain ⟨records, recordsOk, ready⟩ := bind_ok ready
     exact ⟨schema, records, schemaOk, recordsOk, (Except.ok.inj ready).symm⟩
 
+theorem emit_of_serialize_of_readback {limits : ObservationLimits}
+    {binding : TimestampBatch.Binding}
+    {batches : List (TimestampBatch.Column binding)} {wire : KBytes}
+    (serialized : Internal.serialize limits binding batches = .ok wire)
+    (readback : TimestampStream.read limits.ipc wire = .ok ⟨binding, batches⟩) :
+    emit limits binding batches = .ok wire := by
+  unfold emit
+  rw [serialized]
+  simp [Bind.bind, Except.bind, Except.mapError]
+  rw [readback]
+  simp [descriptor, Pure.pure, Except.pure]
+
 private theorem emit_checked {limits : ObservationLimits} {binding : TimestampBatch.Binding}
     {batches : List (TimestampBatch.Column binding)} {wire : KBytes}
     (written : emit limits binding batches = .ok wire) :

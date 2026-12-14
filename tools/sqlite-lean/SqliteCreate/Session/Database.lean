@@ -75,14 +75,32 @@ private def Database.publish (db : Database) (store : Store) : Database :=
 private def checkNames (names : List String) : Except String Unit := do
   unless (names.map String.toLower).Nodup do throw "duplicate column name"
 
-private def Table.column (t : Table) (name : String) : Except String (Column × Nat) := do
-  let some found := t.columns.zipIdx.find? (same ·.1.name name)
+private def isRowidName (name : String) : Bool :=
+  ["rowid", "_rowid_", "oid"].contains name.toLower
+
+private def Table.rowidColumn (t : Table) : Column :=
+  (t.columns.find? (·.primary)).getD ⟨"rowid", some "INTEGER", true, false⟩
+
+-- None denotes the key, whether named by an implicit spelling or by the
+-- declared alias. Only ordinary fields have independent writable slots.
+private def Table.column (t : Table) (name : String) : Except String (Column × Option Nat) := do
+  if isRowidName name then return (t.rowidColumn, none)
+  let some (c, i) := t.columns.zipIdx.find? (same ·.1.name name)
     | throw s!"no such column: {name}"
-  return found
+  return (c, if c.primary then none else some i)
 
 private def Table.checkKey (t : Table) (name : String) : Except String Unit := do
-  unless same name "rowid" || t.columns.any (fun c => c.primary && same c.name name) do
+  unless isRowidName name || same name t.rowidColumn.name do
     throw "expected rowid or INTEGER PRIMARY KEY"
+
+private def Table.withKey (t : Table) (row : Row) (key : Int64) : Row :=
+  match t.columns.findIdx? (·.primary) with
+  | none => row
+  | some i => row.set i (.integer key)
+
+private def Table.checkUnique (t : Table) (rows : Rows) (key : Int) : Except String Unit := do
+  if (rows.lookup key).isSome then
+    throw s!"UNIQUE constraint failed: {t.name}.{t.rowidColumn.name}"
 
 private def checkNotNull (t : Table) (c : Column) (v : Value) : Except String Unit := do
   if c.notNull && v == .null then throw s!"NOT NULL constraint failed: {t.name}.{c.name}"
@@ -158,36 +176,32 @@ private def readAll (store : Store) (id : TableId) : Except String Rows := do
   let some rows := (storeReadAll id : StateM Store _).run' store | throw "missing table in store"
   return rows
 
-private def insertRow (t : Table) (id : TableId) (indices : List Nat)
+private def admitKey (t : Table) (v : Value) : Except String Value :=
+  if t.strict then .ok v else admitType t t.rowidColumn v
+
+private def insertRow (t : Table) (id : TableId) (indices : List (Option Nat))
     (store : Store) (values : Row) : Except String Store := do
   unless values.length == indices.length do throw "wrong number of values"
-  let row := (indices.zip values).foldl (fun r (i, v) => r.set i v)
-    (List.replicate t.columns.length Value.null)
+  let mut row := List.replicate t.columns.length Value.null
+  let mut supplied := Value.null
+  -- Distinct spellings can address the same key. SQLite uses the last.
+  for (index, v) in indices.zip values do
+    match index with
+    | some i => row := row.set i v
+    | none => supplied := v
   let rows ← readAll store id
-  let primary := t.columns.findIdx? (·.primary)
-  let row ← match primary with
-    | some i =>
-        if t.strict then pure row else
-          match t.columns[i]?, row[i]? with
-          | some c, some v => pure (row.set i (← admitType t c v))
-          | _, _ => pure row
-    | none => pure row
-  let key ← match primary.bind (row[·]?) with
-    | some (.integer i) => pure i.toInt
-    | some .null | none => pure rows.nextRowid
+  let key ← match ← admitKey t supplied with
+    | .integer i => pure i.toInt
+    | .null => pure rows.nextRowid
     | _ => throw "expected integer primary key"
   if key ≥ 2^63 then throw "random rowid allocation is unsupported"
-  let row := match primary with
-    | none => row
-    | some i => row.set i (.integer (Int64.ofInt key))
+  row := t.withKey row (Int64.ofInt key)
   -- SQLite 3.54.1 checks NOT NULL in declaration order after resolving the
   -- rowid, then checks key uniqueness before STRICT type admission.
   let fields := t.columns.zip row
   for (c, v) in fields do checkNotNull t c v
-  if (rows.lookup key).isSome then
-    let col := ((t.columns.find? (·.primary)).map (·.name)).getD "rowid"
-    throw s!"UNIQUE constraint failed: {t.name}.{col}"
-  let row ← fields.mapM fun (c, v) => admitType t c v
+  t.checkUnique rows key
+  row ← fields.mapM fun (c, v) => admitType t c v
   applyWrite store (storeInsert id key row)
 
 /-- Project a decoded table in ascending rowid order, using the session SELECT profile. -/
@@ -195,11 +209,8 @@ def selectRows (t : Table) (rows : Rows) (columns : Option (List String))
     (test : Option KeyTest) (order : Option (String × Bool)) : Except String Result := do
   let names := columns.getD (t.columns.map (·.name))
   let projection ← names.mapM fun name => do
-    if same name "rowid" then
-      let primary := t.columns.find? (·.primary)
-      return ((primary.map (·.name)).getD "rowid", none)
     let (c, i) ← t.column name
-    return (c.name, some i)
+    return (c.name, i)
   let mut rows := rows
   if let some pred := test then
     t.checkKey pred.column
@@ -222,7 +233,7 @@ def execute (db : Database) : Statement → Except String (Database × Result)
     if name.toLower.startsWith "sqlite_" then throw "reserved table name"
     if db.tables.any (same ·.name name) then throw s!"table already exists: {name}"
     checkNames (columns.map (·.name))
-    if columns.any (fun c => ["rowid", "_rowid_", "oid"].contains c.name.toLower) then
+    if columns.any (fun c => isRowidName c.name) then
       throw "shadowing rowid is unsupported"
     if (columns.filter (·.primary)).length > 1 then throw "multiple primary keys"
     if columns.any (fun c => c.primary && !c.isRowidAlias) then
@@ -240,7 +251,7 @@ def execute (db : Database) : Statement → Except String (Database × Result)
   | .insert name columns values => do
     let (t, id) ← db.table name
     let indices ← match columns with
-      | none => pure (List.range t.columns.length)
+      | none => pure (t.columns.zipIdx.map fun (c, i) => if c.primary then none else some i)
       | some names => do
         checkNames names
         names.mapM fun n => Prod.snd <$> t.column n
@@ -253,13 +264,22 @@ def execute (db : Database) : Statement → Except String (Database × Result)
   | .update name column value test => do
     let (t, id) ← db.table name
     t.checkKey test.column
-    let (c, i) ← t.column column
-    if c.primary then throw "changing the rowid is unsupported"
+    let (c, index) ← t.column column
     let key := test.key.toInt
-    let some row := (← readAll db.store id).lookup key | return (db, .changed 0)
-    checkNotNull t c value
-    let value ← admitType t c value
-    let store ← applyWrite db.store (storeInsert id key (row.set i value))
+    let rows ← readAll db.store id
+    let some row := rows.lookup key | return (db, .changed 0)
+    let store ← match index with
+      | some i => do
+        checkNotNull t c value
+        let value ← admitType t c value
+        applyWrite db.store (storeInsert id key (row.set i value))
+      | none => do
+        let .integer next ← admitKey t value | throw "datatype mismatch"
+        -- storeInsert upserts. Check for a collision before erasing the
+        -- source and stage only the complete move, including the alias slot.
+        if next.toInt != key then t.checkUnique rows next.toInt
+        let store ← applyWrite db.store (storeDelete id key)
+        applyWrite store (storeInsert id next.toInt (t.withKey row next))
     return (db.publish store, .changed 1)
   | .delete name test => do
     let (t, id) ← db.table name

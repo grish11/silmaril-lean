@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Formats.Arrow.TimestampStream.Writer.Defs
 import Silmaril.Proofs.Formats.Arrow.TimestampStream.Writer.RoundTrip
+import Silmaril.Proofs.Formats.Arrow.TimestampStream.Writer.ThreeRow
 
 public section
 
@@ -96,6 +97,33 @@ theorem emit_readback {limits : ObservationLimits} {binding : TimestampBatch.Bin
     ∃ result, TimestampStream.read limits.ipc wire = .ok result ∧ result.binding = binding ∧
       result.batches.map TimestampBatch.Writer.tickCounts = batches.map TimestampBatch.Writer.tickCounts :=
   Proofs.Formats.Arrow.TimestampStream.Writer.emit_readback written
+
+/-- Exact serialization and readback of the same binding and ordered batches
+suffice for the checked stream writer to return the serialized bytes. -/
+theorem emit_of_serialize_of_readback {limits : ObservationLimits}
+    {binding : TimestampBatch.Binding}
+    {batches : List (TimestampBatch.Column binding)} {wire : KBytes}
+    (serialized : Internal.serialize limits binding batches = .ok wire)
+    (readback : TimestampStream.read limits.ipc wire = .ok ⟨binding, batches⟩) :
+    emit limits binding batches = .ok wire :=
+  Proofs.Formats.Arrow.TimestampStream.Writer.emit_of_serialize_of_readback serialized readback
+
+/-- With default limits and a well-formed, admitted nullable Schema frame, any
+two signed Int64 payloads separated by a null produce a 192-byte record.
+Both writers return the Schema, this record and EOS. The native reader
+recovers the binding and the same single batch. -/
+theorem emit_threeRow_middleNull {binding : TimestampBatch.Binding} {schema : KBytes}
+    (nullable : binding.nullable = true)
+    (written : emitSchema {} binding = .ok schema)
+    (wf : schema.wf = true) (x y : Int64) :
+    let column := [some (binding.metadata.decode x), none, some (binding.metadata.decode y)]
+    ∃ record : KBytes,
+      let wire := schema ++ (record ++ StreamWriter.eos)
+      record.len = 192 ∧ TimestampBatch.Writer.emitRecord {} binding column = .ok record ∧
+      Internal.serialize {} binding [column] = .ok wire ∧
+      TimestampStream.read {} wire = .ok ⟨binding, [column]⟩ ∧
+      emit {} binding [column] = .ok wire :=
+  Proofs.Formats.Arrow.TimestampStream.Writer.emit_threeRow_middleNull nullable written wf x y
 
 /-- Successful emission is an exact readback of the same binding and ordered
 nullable slots. In particular, the unit, timezone, signed ticks, nulls, and

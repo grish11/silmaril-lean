@@ -192,6 +192,10 @@ example : [0xA2, 0x61, 0x61, 0x01, 0x61, 0x62, 0x82, 0xF5, 0xF6] ∈ language .d
 
 end Examples
 
+/-- Every profile-valid ordered value admits the definite-length codec. -/
+theorem encodable_of_ok {P : Profile} (v : Value) (h : ok P v = true) : v.Encodable :=
+  Silmaril.Proofs.Formats.Cbor.Drisl.encodable_of_ok v h
+
 end Silmaril.Formats.Cbor.Drisl
 
 end

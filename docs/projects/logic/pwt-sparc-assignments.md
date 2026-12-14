@@ -13,12 +13,17 @@ import Silmaril.Logic.PwTInstitution.Sparc.Thms
 import Silmaril.Semantics.SparcTso.Quotation.Defs
 
 open Silmaril.Semantics Silmaril.Logic.PwTInstitution
-open scoped Silmaril.Semantics.SparcTso
+open scoped Silmaril.Semantics.While
 
 def copyQuery (α : PwT.ThreadId) (x y : PwT.Loc) (r : PwT.Reg) :
     Option (Deep.Sentence concrete) :=
-  (Sparc.decode (fun _ => r) sparc%[x := 7; y := x]).map (Sparc.query α)
+  (Sparc.decode (fun _ => r) while%[loc(x) := 7; loc(y) := loc(x)]).map (Sparc.query α)
 ```
+
+The argument type of `Sparc.decode` selects the SPARC integer command tree.
+In [WHILE quotation](../systems/while-quotation.md), `loc(x)` uses the
+typed Lean location. This keeps the integer literals intact until the
+decoder checks their byte range.
 
 ## Translation
 

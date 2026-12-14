@@ -1,0 +1,113 @@
+# Forth with WebAssembly function exports
+
+This interpreter takes a Core module as data. Forth owns the dictionary, data stack,
+branches and return frames. The module supplies the meaning of the primitive names.
+The same program can therefore run against different implementations of the same
+interface. See also the [Forth guide](../../../../docs/projects/forth/README.md),
+[open Forth machine](../../../Calculi/Forth/Effects/Defs.lean) and
+[Core module and function entry](../Core/Entry/Defs.lean).
+
+## Run it
+
+Import [Defs](Defs.lean) for the interpreter. `start? oracle fuel input` takes a
+decoded module, initial store and resolved import addresses. It uses
+[checked startup](../../SingleThreaded/Exec/CheckedRun.lean) to validate the module,
+check the imports, initialize segments and execute the start function. Only a stopped
+empty return publishes a ready instance. `none` does not diagnose the cause. Use
+`runChecked?` directly to inspect the initialization configuration and outcome.
+
+`exportRules ready.instance_ test` exposes every function export as a dictionary word.
+Alternatively, supply an arbitrary dictionary whose bodies use `.prim "name"`.
+`run? rules oracle ready steps fuel code stack` leaves the instance fixed and threads
+the current store through requests. The budgets apply to Forth transitions and to
+each [Core invocation](../../SingleThreaded/Exec/InvokeRun.lean), respectively.
+
+| Result | Meaning |
+| --- | --- |
+| `some (.inl (.ok st))` | Finished with the given stack and store |
+| `some (.inl (.error e st))` | Fault with the given stack and store |
+| `some (.inr c)` | Forth budget exhausted. Resume with `Effects.runM` on `c`. |
+| `none` | No completed Wasm reply within budget, possibly an unanswered host callout |
+
+[Examples](Examples.lean) includes a mutable global initialized by start and two
+implementations of `pair : (i32, i64) → (i64, i32)`. Both use the same Forth
+dictionary. These expressions can be evaluated in a Lean file.
+
+```lean
+module
+meta import Silmaril.Wasm.Execution.ForthFunctions.Examples
+
+open Silmaril.Wasm.Execution.ForthFunctions.Examples
+#eval direct false
+#eval probe true [.call "calculate"]
+#eval probe false [.lit (.i32 8), .prim "fail"]
+```
+
+## What the proofs compare
+
+[Spec](Spec.lean) and [Thms](Thms.lean) use the following observations.
+
+- Successful startup from a `StoreOk` store gives module/import typing, Core
+  `Entry.ReadyAfter` and a valid ready store. Startup completeness assumes successful
+  validation and executable initialization and a finite successful run from that point.
+- `resolve?_iff` identifies an export's actual function address and expanded runtime
+  type. This is the callee's type, including for re-exports. No equality with a
+  syntactically declared import supertype is assumed. Resolution survives store extension.
+- `prepare_sound` and `prepare_complete` characterize admission by a split
+  `args.reverse ++ tail` and Core `ValOk` in parameter order. Missing functions,
+  underflow and bad argument types leave the input intact. Forth literals are
+  untyped until checked. No property of an arbitrary untouched suffix is assumed.
+- For admitted calls, `calls_iff` requires an actual `Entry.Finishes` from `invoke`.
+  A normal return gives `results.reverse ++ tail`. Traps and throws consume the
+  arguments, retain the suffix and report `.invalidOperand` with Wasm failure
+  detail in the world. All three retain the final store, including prior writes.
+  `invocation_typed` proves result typing and store extension for any lawful host
+  and profile. `success_typed` transports even reference types on the suffix.
+- `within_iff` fixes the Forth budget and characterizes exactly the possible
+  terminal and suspended results for some uniform Wasm budget. `exec_iff` is
+  the unbounded finite-answer version. These compare the independent Forth step
+  rules and Core transitions with the bounded interpreter, assuming a valid
+  current store, a fixed grow oracle and host-free execution. The two readings
+  share the preflight fault classification.
+
+A non-returning Wasm function produces no atomic Forth reply. These theorems
+do not distinguish divergence inside a call from an unanswered host request,
+bound execution costs, or implement a Wasm compiler or component runtime.
+
+```sh
+make check CHECK_TARGETS="+Silmaril.Wasm.Execution.ForthFunctions.Thms +Silmaril.Wasm.Execution.ForthFunctions.Examples"
+```
+
+## Stack typing and an exported word
+
+[Typed.Defs](Typed/Defs.lean) specializes the shared
+[Forth type system](../../../Calculi/Forth/Typed/Defs.lean). `Typed.system ready s`
+uses the interface resolved at `ready.store` while interpreting each known cell
+type with `ValOk s`. Both parameter and result shapes are reversed. Numeric and
+vector literals have their Wasm type. Raw reference literals have an opaque
+sort, which cannot discharge a parameter type. A reference received from Wasm
+can have a known reference type. The flag sort is i32. The rules still choose
+the flag test.
+
+[Typed.Thms](Typed/Thms.lean) proves that the generated dictionary implements
+its signature table. For any well-typed recursive dictionary, valid store extending
+the linked store, and well-typed live stack, code and frames, `runs_safe` proves
+that every run returns the prescribed shape, raises a Core trap or a valid thrown
+exception, or suspends with typed frames. `run?_safe` specializes this guarantee
+to the checked runner. Typing does not ensure termination or an answer to a host
+callout. [The GC example](Typed/Examples.lean) allocates a box, passes its fresh
+address through Forth, and reads it back. The same address fails preflight
+before allocation.
+
+[Realization.Defs](Realization/Defs.lean) adds an exported Wasm implementation
+of the Forth dictionary word `calculate` to both example modules.
+[Realization.Thms](Realization/Thms.lean) checks both finite typings for
+every suffix shape, executes both implementations and proves a singleton
+operational behavior for every stack suffix at the post-start store.
+`export_finishes` gives the Core invocation itself. This is a concrete
+realization at two linked stores, with no claim about arbitrary rewrites,
+later stores or compilation of other words.
+
+```sh
+make check CHECK_TARGETS="+Silmaril.Wasm.Execution.ForthFunctions.Typed.Thms +Silmaril.Wasm.Execution.ForthFunctions.Typed.Examples +Silmaril.Wasm.Execution.ForthFunctions.Realization.Thms"
+```
