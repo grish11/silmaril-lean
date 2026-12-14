@@ -26,6 +26,7 @@ Open entries are research obligations, with no placeholder axioms.
 | §§8.2–4, Apps. B–D | Context congruence, directional compositionality, operational soundness, concrete interrupted traces, abstract single-transition evaluation, directional adequacy | [Ground](Ground/Thms.lean) proves singleton bind and one fork schedule for C/A. [Publication](Publication/Thms.lean) proves both published and stale observations of a typed concurrent writer/reader. General results open. |
 | §8.5, Table 3, App. E | Generalized sequencing, sequencing, symmetric monoidal laws, irrelevant read introduction/elimination, atomic store, write-read deorder, RMW expansion, RMW-RMW, write-RMW, write-write and RMW-write elimination | Open |
 | WHILE extension | Finite terminating iterations, shared source interpretation | [Defined](While/Defs.lean) on the common parallel syntax and expression trees. [Proved](While/Thms.lean) sequential embedding, loop-free fragment agreement, unfolding and leastness. [Polling](Polling/Thms.lean) checks a concurrent writer, polling loop, CAS and post-join load. |
+| Finite WHILE rules | Independent input, trace and result relation on parallel commands | [Rules](Derivation/Defs.lean) and [proofs](Derivation/Thms.lean) of exact agreement and refinement under replacement of atoms and guards. [Checked polling derivation](Derivation/Tests.lean). |
 
 The paper uses finite location and value alphabets. The memory predicates also
 make sense parametrically. A nonempty, causally connected finite memory must
@@ -80,6 +81,12 @@ witnesses using stale reads before a successful acquire. This does not show
 that every run terminates, that a scheduler is fair or that updates must
 eventually propagate.
 
+The finite inference rules have no bound on loop iterations. The agreement
+theorem holds on every open trace in each profile. It relates two
+denotational presentations, both using least valid rewrite closure after
+composition. It does not compare with an independent scheduler or
+establish the interrupted-execution lemma.
+
 ## Related interfaces
 
 [Brookes](../Brookes/Defs.lean) provides generic transitions, shuffle and
@@ -93,7 +100,7 @@ results by itself identifies the interval model or proves contextual adequacy.
 From the repository root with its pinned toolchain and dependencies:
 
 ```sh
-make check CHECK_TARGETS='+Silmaril.Semantics.BrookesRA.Polling.Thms'
+make check CHECK_TARGETS='+Silmaril.Semantics.BrookesRA.Derivation.Tests'
 git ls-files "Silmaril/*BrookesRA/*.lean" | sed "s|/|.|g;s|.lean$||" | \
   xargs -I% env SILMARIL_REPLAY_MODULE=% lake env lean tools/compiler-explorer/Replay.lean
 ```
