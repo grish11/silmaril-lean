@@ -46,15 +46,27 @@ abbrev ValEq [Image S] [Image T] (a : S) (b : T) := Silmaril.ValEq Blob a b
 abbrev toBlob [Image S] [Canon S] (s : S) : Blob := canon Blob s
 abbrev toBlob? [Image S] [BlobLike? S] (s : S) : Option Blob := canon? Blob s
 
-/-- Agreement for a separately supplied coercion. This law is indexed by the
-actual coercion dictionary. No instance can certify an arbitrary choice. -/
+/-- Agreement for every input of the selected regular coercion.
+A dependent coercion can override it at a particular input. -/
 class CoeAgrees (S : Type u) [Image S] [Canon S] [CoeTC S Blob] : Prop where
-  coe_eq : ∀ s : S, (s : Blob) = toBlob s
+  coe_eq : ∀ s : S, CoeTC.coe (β := Blob) s = toBlob s
 
 instance [Image S] [BlobLike S] : @CoeAgrees S _ _ BlobLike.toCoeTC := ⟨fun _ => rfl⟩
 
+/-- Agreement for the actual cast at `s`, including a selected `CoeDep`. -/
+class CoeAgreesAt [Image S] [Canon S] (s : S) [cast : CoeT S s Blob] : Prop where
+  coe_eq : @CoeT.coe S s Blob cast = toBlob s
+
+/-- Specialize a regular certificate only to the cast it describes. -/
+instance CoeAgrees.toAt [Image S] [Canon S] [c : CoeTC S Blob] [CoeAgrees S] (s : S) :
+    @CoeAgreesAt S _ _ s ⟨@CoeTC.coe S Blob c s⟩ := ⟨CoeAgrees.coe_eq s⟩
+
 /-- The coercion installed by the trait uses its own canonical evaluator. -/
 theorem coe_eq_toBlob [Image S] [BlobLike S] (s : S) : (s : Blob) = toBlob s := rfl
+
+/-- Use this equation when the caller selects a potentially dependent cast. -/
+theorem coe_eq_toBlob_at [Image S] [Canon S] (s : S) [CoeT S s Blob] [CoeAgreesAt s] :
+    (s : Blob) = toBlob s := CoeAgreesAt.coe_eq
 
 instance : Image BlobSet := ⟨fun s b => s.byteSet b.out⟩
 instance : Image Blob? := ⟨fun s b => s.byteSet b.out⟩
