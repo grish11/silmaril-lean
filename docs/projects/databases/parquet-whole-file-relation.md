@@ -890,10 +890,31 @@ The [fixture checks](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Pla
 cover required `[2, -2]` and optional `[5, null]` and `[null, 5]` in the
 same two-group file.
 
-The result is conditional and page-level. To establish event agreement,
-first match the ordered frames from `ColumnWire` to the serialized chunk
-witness at the same framing limits and concatenate the page equalities.
-Then show that the batch and stream preserve those column projections.
+#### Arrow INT32 column read
+
+[`V2Plain.readColumn_eq`](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/Column/Thms.lean)
+identifies a successful `FlatColumn.readColumn` using the PLAIN policy and
+the callback above with one independent
+[`OrderedInt32.Column`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Nullable/Defs.lean)
+witness. The group index and bound column ordinal select the same footer
+entry. The binding fixes the repetition, and the witness pins the path,
+codec 0, span and row count on the same snapshot bytes.
+
+With the same framing limits, `readChunk_wire` identifies the parsed frame
+list with the serialized chain. `callbackPages_eq` applies the page law in
+order and proves equality of the nested slot lists before flattening. The
+[regressions](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/Column/Examples.lean)
+retain both boundary nulls in `[5, null] ++ [null, 9]` and read the required
+second column `[2, -2]` from a mixed-codec file.
+
+The [reader](../../../Silmaril/Formats/Parquet/FlatColumn/Defs.lean) requires
+PLAIN (0) in the footer encoding list and permits only PLAIN and RLE (3).
+It rejects dictionary and index page offsets, CRC-bearing pages and unequal
+stored and expanded page sizes. Counts, level extents and resource limits
+are also checked. The witness restricts the result to flat V2 PLAIN INT32.
+Neither reader success for every witness nor Arrow batch or stream
+equivalence follows. Event agreement still requires proving that the batch
+and stream preserve these column projections.
 
 #### Converse along frame chains and optional chunks
 
