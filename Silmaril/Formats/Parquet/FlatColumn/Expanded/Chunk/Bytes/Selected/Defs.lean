@@ -2,23 +2,18 @@ module
 
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Defs
 
-/-! A single flat REQUIRED INT32 leaf and a single row group. The binding
-identifies the leaf in the typed footer. The column's own codec, span and
-group row count index the independent V2 PLAIN chunk witness. -/
+/-! Shared footer conditions for one flat INT32 leaf and one row group,
+and the independent required V2 PLAIN witness for that selection. -/
 
 public section
 
-namespace Silmaril.Formats.Parquet.FlatColumn.Expanded.RequiredChunk
+namespace Silmaril.Formats.Parquet.FlatColumn.Expanded
 
-open Silmaril.Formats.Compression
-
-/-- The sole column of a checked snapshot, including the bytes of its pages.
-In this profile the data page offset is the start of the chunk. -/
-structure SelectedChunk (t : Lossless.Table Lossless.Bytes Int) (framing : Page.Limits)
-    {snapshot : Snapshot.Checked} {name : String}
-    (binding : Binding snapshot ⟨name, .int32, .required⟩)
-    (group : Footer.RowGroup) (column : Footer.ColumnChunk) (chunk : Footer.Span)
-    (slots : List (Option Int32)) : Prop where
+/-- The sole column of a checked snapshot. The binding fixes its repetition
+and there is no dictionary or index page before the data pages. -/
+structure SingleInt32Column {snapshot : Snapshot.Checked} {name : String} {layout : Layout}
+    (binding : Binding snapshot ⟨name, .int32, layout⟩)
+    (group : Footer.RowGroup) (column : Footer.ColumnChunk) (chunk : Footer.Span) : Prop where
   schema : ∃ root, snapshot.metadata.schema = [root, binding.leaf] ∧ root.numChildren = some 1
   groups : snapshot.metadata.rowGroups = [group]
   groupAt : snapshot.groupAt 0 = some group
@@ -32,6 +27,19 @@ structure SelectedChunk (t : Lossless.Table Lossless.Bytes Int) (framing : Page.
   nonnegative : 0 ≤ group.numRows
   fileRows : snapshot.metadata.numRows = group.numRows
   values : column.metadata.numValues = group.numRows
+
+namespace RequiredChunk
+
+open Silmaril.Formats.Compression
+
+/-- The required leaf's own codec, span and group row count index its bytes. -/
+structure SelectedChunk (t : Lossless.Table Lossless.Bytes Int) (framing : Page.Limits)
+    {snapshot : Snapshot.Checked} {name : String}
+    (binding : Binding snapshot ⟨name, .int32, .required⟩)
+    (group : Footer.RowGroup) (column : Footer.ColumnChunk) (chunk : Footer.Span)
+    (slots : List (Option Int32)) : Prop extends SingleInt32Column binding group column chunk where
   bytes : ChunkBytes t column.metadata.codec framing snapshot.bytes chunk group.numRows.toNat slots
 
-end Silmaril.Formats.Parquet.FlatColumn.Expanded.RequiredChunk
+end RequiredChunk
+
+end Silmaril.Formats.Parquet.FlatColumn.Expanded
