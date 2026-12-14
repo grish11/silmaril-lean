@@ -31,6 +31,12 @@ theorem bytes_eq [Specific H] [Blob.Bytes H] (h : H) : Blob.bytes h = (project h
 
 end
 
+/-- The dynamic and constant measures agree with the projected layout. -/
+theorem View.byteLength_eq {P : Shaped → Prop} [Blob.DynSized (View P)] (h : View P) :
+    Blob.byteLength h = h.raw.layout.size :=
+  (Blob.DynSized.size_eq (Blob.Bytes.spec h).mem).symm.trans
+    ((Blob.length_ofBytes _).trans (Shaped.encode_length h.raw))
+
 theorem validPrefix_iff {P : Shaped → Prop} {T : Type u} [Blob.Image T] [BlobLike T]
     {f : T} {n : Nat} :
     Blob.ValidPrefix (View P) f n ↔

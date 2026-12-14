@@ -43,6 +43,8 @@ class SpecificIn (P : Shaped → Prop) (H : Type u) [Image Shaped H] [Blob.Image
   satisfies : ∀ h : H, P (canon Shaped h)
 
 abbrev Width (w : Layout) (r : Shaped) := r.layout = w
+abbrev AtWidth (P : Shaped → Prop) (w : Layout) (r : Shaped) := P r ∧ Width w r
+abbrev AtSysV (P : Shaped → Prop) (r : Shaped) := P r ∧ r.LinuxX86_64SysV
 abbrev Specific32 := SpecificIn (Width .elf32)
 abbrev Specific64 := SpecificIn (Width .elf64)
 abbrev SpecificValid := SpecificIn Shaped.Valid
@@ -107,6 +109,23 @@ instance View.specificLeft {Q : Shaped → Prop} : SpecificIn P (View (fun r => 
 
 instance View.specificRight {Q : Shaped → Prop} : SpecificIn Q (View (fun r => P r ∧ Q r)) where
   satisfies h := h.property.2
+
+/-- Read only the layout tag. Prefer the standard constant measure when a
+fixed width is available. Neither path serializes the header. -/
+instance (priority := low) View.dynSized : Blob.DynSized (View P) :=
+  Blob.DynSized.withLength (fun h => h.raw.layout.size) (fun h => Shaped.encode_length h.raw)
+
+/-- Opt in with a particular width proof. Fixed-width instances are indexed
+by the view predicate, so search never has to guess the layout. -/
+@[instance_reducible] def View.sized (w : Layout) [SpecificIn (Width w) (View P)] :
+    Blob.Sized (View P) :=
+  Blob.Sized.ofBytes w.size fun h => (Shaped.encode_length h.raw).trans
+    (congrArg Layout.size (SpecificIn.satisfies (P := Width w) h))
+
+instance (w : Layout) : Blob.Sized (View (Width w)) := View.sized w
+instance (w : Layout) : Blob.Sized (View (AtWidth P w)) := View.sized w
+instance : Blob.Sized (View Shaped.LinuxX86_64SysV) := View.sized .elf64
+instance : Blob.Sized (View (AtSysV P)) := View.sized .elf64
 
 abbrev ValidHeader := View Shaped.Valid
 abbrev FileHeader (f : Blob) := View (fun r => r.Valid ∧ r.Prefix f)

@@ -81,6 +81,14 @@ the slice reader's numeric record. `Specific32` and `Specific64` supply
 `project h`. The shared [membership theorems](../../../Silmaril/Prelude/Header/Thms.lean)
 apply to the original image relations of the carrier.
 
+`Blob.byteLength` on a predicate view reads the layout without serializing
+the header. `ValidHeader` supports both sizes. Views restricted by `Width`,
+`AtWidth`, `Shaped.LinuxX86_64SysV` or `AtSysV` have a fixed `Blob.Sized`
+instance. `View.byteLength_eq` identifies either measure with the projected
+layout size. A file-specific view can opt in with `View.sized` once its
+width is proved, as the pilot does for its 64-byte main header. These
+instances certify the existing entire blob image.
+
 [Specific and Headers](../../../Silmaril/Elf/CAbi/Header/Category/Defs.lean)
 each name `All`, `Valid`, `All32`, `Valid32`, `All64`, `Valid64`,
 `AllSysV` and `ValidSysV`. The latter namespace takes a membership mode

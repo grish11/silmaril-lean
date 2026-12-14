@@ -60,6 +60,10 @@ instance mainHeaderProfile : SpecificSysV MainHeader where
     rw [Subsingleton.elim h mainHeader]
     exact (by decide +kernel : (Shaped.elf64 expected).LinuxX86_64SysV)
 
+instance mainHeaderSize : Blob.Sized MainHeader := View.sized .elf64
+
+theorem header_length (h : MainHeader) : Blob.HasLen h 64 := Blob.hasLen_width h
+
 def headerObject : Specific.ValidSysV := Specific.ofValidSysV MainHeader
 
 theorem fields_eq (h : MainHeader) : project64 h = expected := by
@@ -107,6 +111,7 @@ theorem file_not_header (h : MainHeader) : ¬Blob.IsImage file (Blob.toBlob h) :
 #print axioms probe_six
 #print axioms probe_blob
 #print axioms mainHeaderProfile
+#print axioms header_length
 #print axioms headerObject
 #print axioms sliceReader_agrees
 #print axioms file_not_header

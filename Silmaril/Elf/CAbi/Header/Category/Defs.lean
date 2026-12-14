@@ -16,8 +16,6 @@ open CategoryTheory
 open Silmaril.Header (SpecificObj ImagesObj Mode)
 
 abbrev AnyShape (_ : Shaped) : Prop := True
-abbrev AtWidth (P : Shaped → Prop) (w : Layout) (r : Shaped) := P r ∧ Width w r
-abbrev AtSysV (P : Shaped → Prop) (r : Shaped) := P r ∧ r.LinuxX86_64SysV
 
 variable {P Q : Shaped → Prop}
 

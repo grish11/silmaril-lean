@@ -37,7 +37,8 @@ inductive Layout where
   | elf32 | elf64
   deriving DecidableEq, Repr
 
-def Layout.size : Layout → Nat
+/-- Reduce to a literal width during fixed-size byte instance search. -/
+@[instance_reducible] def Layout.size : Layout → Nat
   | .elf32 => 52
   | .elf64 => headerSize
 

@@ -95,7 +95,7 @@ def SHN_UNDEF : Elf64_Half := 0
 def SHN_LORESERVE : Elf64_Half := 0xff00
 def SHN_XINDEX : Elf64_Half := 0xffff
 
-def headerSize : Nat := 64
+@[instance_reducible] def headerSize : Nat := 64
 
 /-! Fixed ELF64 header offsets and widths in bytes. -/
 def e_identOffset : Nat := 0

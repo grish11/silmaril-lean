@@ -77,6 +77,25 @@ example (h : (Specific.view (AtSysV Shaped.Valid)).obj.carrier) :
 example : Specific.ofValidSysV (Specific.view (AtSysV Shaped.Valid)).obj.carrier =
     Specific.view (AtSysV Shaped.Valid) := rfl
 
+-- A validity proof alone admits both lengths, even in one carrier.
+private def validSmall : ValidHeader := ⟨.elf32 small, by decide +kernel⟩
+private def validWide : ValidHeader :=
+  ⟨.elf64 { wide with e_ident.ei_class := ELFCLASS64 }, by decide +kernel⟩
+
+example : Blob.byteLength validSmall = 52 ∧ Blob.byteLength validWide = 64 := by decide +kernel
+example : True := by
+  fail_if_success have : Blob.Sized Shaped := inferInstance
+  fail_if_success have : Blob.Sized ValidHeader := inferInstance
+  trivial
+
+example (h : ValidHeader) : Blob.byteLength h = h.raw.layout.size := View.byteLength_eq h
+example (P : Shaped → Prop) (h : (Specific.view (AtWidth P .elf32)).obj.carrier) :
+    Blob.HasLen h 52 := Blob.hasLen_width h
+example (P : Shaped → Prop) (h : (Specific.view (AtWidth P .elf64)).obj.carrier) :
+    Blob.HasLen h 64 := Blob.hasLen_width h
+example (P : Shaped → Prop) (h : (Specific.view (AtSysV P)).obj.carrier) :
+    Blob.HasLen h 64 := Blob.hasLen_width h
+
 example : Cat.of Specific.Valid32 ≅
     Cat.of (SpecificObj.satisfies Shaped Shaped.Valid (Width .elf32)).FullSubcategory :=
   Specific.widthIso Shaped.Valid .elf32
