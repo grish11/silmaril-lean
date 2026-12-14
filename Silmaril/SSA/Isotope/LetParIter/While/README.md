@@ -38,9 +38,13 @@ nonreturning body and infinitely many successful back edges. This model
 records no infinite trace, scheduling policy or fairness property.
 
 The [counter example](Examples/Thms.lean) starts both branches at the same
-integer and sums their changes. This is an explicit snapshot operation
-for the example. No parallel coherence or shared-memory adequacy theorem
-is required or claimed for it. The guard writes even on exit.
+integer and sums their changes. The guard writes even on exit.
+[The separation proof](Examples/Separation/Thms.lean) verifies all monadic
+pairing laws. The join returns exactly when both branches return from the
+original input. A loop around the fork exits at 9. Moving the loop inside
+each branch produces 19. Soundness then rules out a generated equality of
+these two lowered programs. This is a counter model with signed integer
+changes. It asserts neither shared-memory adequacy nor ordered interchange.
 
 Run `lake build --wfail +Silmaril.SSA.Isotope.LetParIter.While.Examples.Thms`.
 
@@ -73,5 +77,5 @@ Build the comparisons and [compiled examples](Translation/Examples/Thms.lean) wi
 
 ```sh
 lake build --wfail +Silmaril.SSA.Isotope.LetParIter.While.Categorical.Thms \
-  +Silmaril.SSA.Isotope.LetParIter.While.Translation.Examples.Thms
+  +Silmaril.SSA.Isotope.LetParIter.While.Examples.Separation.Thms
 ```
