@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Prelude.OffsetSet.Named.Defs
+public import Silmaril.Prelude.OffsetSet.Named.Map.Thms
 import Silmaril.Proofs.Prelude.OffsetSet.Named.Ownership
 
 /-! # Exact membership, certified construction and uniqueness of labelled layouts -/
