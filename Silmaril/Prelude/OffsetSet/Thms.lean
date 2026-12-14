@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Prelude.OffsetSet.Defs
+import Silmaril.Proofs.Prelude.OffsetSet.Partition
 
 /-! Canonical interpretations, byte and endpoint laws, and partition certificates. -/
 
@@ -69,6 +70,62 @@ theorem toDisjoint_eq_iff [HasDisjointOffsets α] [HasDisjointOffsets β] (x : �
     toDisjoint x = toDisjoint y ↔ offsets x = offsets y := by
   rw [← offsets_toDisjoint x, ← offsets_toDisjoint y]
   exact ⟨congrArg offsets, SortedDisjoint.ext⟩
+
+section Laws
+
+variable [HasOffsets α] [HasOffsets β] {x : α} {y : β} {lo hi : Nat}
+
+theorem covered_congr (e : offsets x = offsets y) : covered x = covered y := by
+  unfold covered
+  rw [e]
+
+theorem Fits.congr (h : Fits x lo hi) (e : offsets x = offsets y) : Fits y lo hi :=
+  ⟨h.valid, fun s hs => h.within s (e.symm ▸ hs)⟩
+
+theorem Partition.congr (h : Partition x lo hi) (e : offsets x = offsets y) :
+    Partition y lo hi where
+  valid := h.valid
+  subset := covered_congr e ▸ h.subset
+  covers := covered_congr e ▸ h.covers
+  disjoint := h.disjoint.congr e
+
+theorem fits_iff : Fits x lo hi ↔ lo ≤ hi ∧ ∀ s ∈ offsets x, lo ≤ s.start ∧ s.stop ≤ hi := by
+  have end_eq (h : lo ≤ hi) : (Span.mk lo (hi - lo)).stop = hi := Nat.add_sub_of_le h
+  exact ⟨fun h => ⟨h.valid, by simpa [Span.Within, end_eq h.valid] using h.within⟩,
+    fun ⟨v, h⟩ => ⟨v, by simpa [Span.Within, end_eq v] using h⟩⟩
+
+end Laws
+
+theorem partition_of_contiguous {xs : List Span} {lo hi : Nat}
+    (h : contiguous xs lo hi = true) : Partition xs lo hi :=
+  Proofs.Prelude.OffsetSet.partition_of_contiguous xs lo hi h
+
+theorem partition_of_check {xs : List Span} {lo hi : Nat}
+    (h : checkPartition xs lo hi = true) : Partition xs lo hi :=
+  partition_of_contiguous (Bool.and_eq_true_iff.mp h).1
+
+theorem fits_of_check {xs : List Span} {lo hi : Nat}
+    (h : checkPartition xs lo hi = true) : Fits xs lo hi :=
+  fits_iff.mpr ⟨(partition_of_check h).valid, fun s hs =>
+    of_decide_eq_true (List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 s hs)⟩
+
+/-- Package a checked field list for reuse by other carriers. -/
+def SortedDisjoint.ofCheck (xs : List Span) (lo hi : Nat)
+    (h : checkPartition xs lo hi = true) : SortedDisjoint :=
+  ⟨normalize xs, (partition_of_check h).disjoint.congr (offsets_normalize xs).symm⟩
+
+@[simp] theorem offsets_ofCheck (xs : List Span) (lo hi : Nat)
+    (h : checkPartition xs lo hi = true) :
+    offsets (SortedDisjoint.ofCheck xs lo hi h) = offsets xs :=
+  offsets_normalize xs
+
+theorem partition_of_sorted_check [HasFiniteOffsets α] {x : α} {lo hi : Nat}
+    (h : checkPartition (toSorted x).spans lo hi = true) : Partition x lo hi :=
+  (partition_of_check h).congr (offsets_toSorted x)
+
+theorem fits_of_sorted_check [HasFiniteOffsets α] {x : α} {lo hi : Nat}
+    (h : checkPartition (toSorted x).spans lo hi = true) : Fits x lo hi :=
+  (fits_of_check h).congr (offsets_toSorted x)
 
 end OffsetSet
 end Silmaril
