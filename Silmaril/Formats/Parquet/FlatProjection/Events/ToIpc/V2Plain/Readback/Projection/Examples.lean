@@ -3,7 +3,7 @@ module
 public import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Readback.Projection.Thms
 public import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Projection.Examples
 import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.Thms
-import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Writer.Thms
+import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Writer.Record.Thms
 import all Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Projection.Examples
 import Silmaril.Formats.Arrow.MixedFlat.Timestamp.Writer.Thms
 import Silmaril.Formats.Arrow.MixedFlat.Timestamp.Thms
@@ -58,8 +58,8 @@ private theorem zyConvert (output : Arrow.ObservationLimits) :
   exact congrArg (fun s => (emit output s).mapError FlatProjection.Events.ToIpc.Error.writer)
     (observation_int32_batches zyProjection)
 
-/-- The projection theorem admits the stream and schema. Kernel reduction
-checks the remaining record and native readback at every sufficient budget. -/
+/-- The projection laws admit the schema, record layout, body and metadata.
+Kernel reduction checks metadata and native stream readback at every sufficient budget. -/
 theorem zyWriter {output : Arrow.ObservationLimits} (fits : ZyOutputFits output) :
     emit output zyBatches = .ok zyWire ∧
       Arrow.MixedFlat.Timestamp.readSchema output.ipc zyWire = .ok (zyBatches.fields, 200) := by
@@ -67,10 +67,12 @@ theorem zyWriter {output : Arrow.ObservationLimits} (fits : ZyOutputFits output)
   have caps : zyProjection.PrefixFits output :=
     ⟨fits.fields, by rw [size]; decide, by rw [size]; exact le_trans (by decide) fits.metadata,
       fits.batches, fits.totalRows, fits.totalCells⟩
-  have admitted := serialize_int32_prefix zyProjection caps
-  rw [show zyProjection.ipcStream = zyBatches from rfl,
-    show zyProjection.schemaFrame = zySchemaFrame from rfl] at admitted
-  rw [emit, admitted]
+  have records (j : Fin zy.snapshot.metadata.rowGroups.length) : zyProjection.RecordFits j output := by
+    have first : j = ⟨0, by decide⟩ := Subsingleton.elim (α := Fin 1) _ _
+    subst j
+    exact ⟨fits.rows, by decide, fits.metadata, by decide, fits.body, by decide⟩
+  have admitted := (serialize_int32_records_iff zyProjection caps records zyWire).mpr
+  rw [show zyProjection.ipcStream = zyBatches from rfl] at admitted
   obtain ⟨⟨m, b, w, r, n⟩, t, c⟩ := output
   obtain ⟨hm, hb, hw, hr, hn, ht, hc⟩ := fits
   dsimp only at hm hb hw hr hn ht hc
@@ -81,10 +83,15 @@ theorem zyWriter {output : Arrow.ObservationLimits} (fits : ZyOutputFits output)
   obtain ⟨remaining, rfl⟩ := Nat.exists_eq_add_of_le' hn
   obtain ⟨_, rfl⟩ := Nat.exists_eq_add_of_le' ht
   obtain ⟨_, rfl⟩ := Nat.exists_eq_add_of_le' hc
-  -- Reduce the recursive batch reader at EOS with zero or positive fuel left.
-  constructor
-  · cases remaining <;> rfl'
-  · rfl'
+  rw [emit, admitted]
+  · -- At EOS the native reader can have zero or positive fuel left.
+    constructor
+    · cases remaining <;> rfl'
+    · rfl'
+  · refine ⟨fun j => ?_, by rfl'⟩
+    have first : j = ⟨0, by decide⟩ := Subsingleton.elim (α := Fin 1) _ _
+    subst j
+    rfl'
 
 /-- The original file converts to these exact bytes. Native readback
 recovers the projected fields and slots through the final IPC EOS. -/
