@@ -75,17 +75,18 @@ def direct_calls(body, parameters, *, on_quote=None):
     return calls
 
 
-def read_run():
-    data = RUN_SOURCE.read_bytes()
+def read_run(data=None):
+    if data is None:
+        data = RUN_SOURCE.read_bytes()
     require(sha256(data).hexdigest() == EXPORT_SHA256, "X86-RUN evidence changed")
     return json.loads(data)
 
 
-def check(manifest, step_bytes):
+def check(manifest, step_bytes, *, run_bytes=None):
     """Check the graph and return the Lean-selected declaration's direct calls."""
     require(all(manifest[key] == value for key, value in HEADER.items()),
             "unexpected ACL2 manifest header")
-    run = read_run()
+    run = read_run(run_bytes)
     require(manifest["book_sha256"] == run["source_sha256"], "wrong source book hash")
     require(manifest["run_export_sha256"] == EXPORT_SHA256, "wrong X86-RUN evidence hash")
     require(manifest["step_body_sha256"] == sha256(step_bytes).hexdigest(),

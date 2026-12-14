@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter, defaultdict
+from functools import lru_cache
 from hashlib import sha256
 import json
 import os
@@ -31,8 +32,11 @@ BODY_KEYS = {"stobjs_in", "stobjs_out", "body_sha256", "calls", "unsupported_quo
 
 
 def context():
-    snapshot, book_sha = root_selection()
-    audit = read_audit(AUDIT.read_bytes(), snapshot, book_sha)
+    return _context(*root_selection(), AUDIT.read_bytes())
+
+
+def _context(snapshot, book_sha, audit_data):
+    audit = read_audit(audit_data, snapshot, book_sha)
     require(NEWLY_CHECKED <= set(snapshot), "installed projections are missing from the immediate audit")
     roots = [row for row in snapshot if row not in NEWLY_CHECKED]
     require(len(roots) == 24, "expected the 24-root frontier after the projections")
@@ -223,11 +227,18 @@ def encode(graph):
     return ("{\n" + ",\n".join(fields) + "\n}\n").encode()
 
 
-def read_graph(data):
+@lru_cache(maxsize=1)
+def _validate_graph(data, snapshot, book_sha, audit_data):
     require(sha256(data).hexdigest() == PIN, "closure differs from the pinned export")
-    graph = json.loads(data)
-    check(graph, *context())
-    return graph
+    check(json.loads(data), *_context(snapshot, book_sha, audit_data))
+
+
+def read_graph(data):
+    # Mutation checks repeatedly use the same closure. Recheck the step source
+    # and key validation on the actual evidence. Never share a mutable graph.
+    snapshot, book_sha = root_selection()
+    _validate_graph(data, tuple(snapshot), book_sha, AUDIT.read_bytes())
+    return json.loads(data)
 
 
 def check_lean(roots):
