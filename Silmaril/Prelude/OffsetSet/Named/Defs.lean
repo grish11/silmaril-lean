@@ -115,6 +115,24 @@ def toNamedDisjoint [HasDisjointRows L H] (x : H) : Disjoint L :=
   toHasFiniteRows := HasFiniteRows.ofFn fun x => (f x).val
   owns x := (f x).owns
 
+/-- Enrich an existing interpretation by proving exact erasure. -/
+@[instance_reducible] def HasRows.withOffsets [HasOffsets H] (f : H → Set (Row L))
+    (e : ∀ x, erase (f x) = offsets x) : HasRows L H where
+  rows := f
+  erase_rows := e
+
+@[instance_reducible] def HasFiniteRows.withOffsets [HasFiniteOffsets H] (f : H → Finite L)
+    (e : ∀ x, erase (f x).members = offsets x) : HasFiniteRows L H where
+  rows x := (f x).members
+  erase_rows := e
+  toFinite := f
+  members_toFinite _ := rfl
+
+@[instance_reducible] def HasDisjointRows.withOffsets [HasFiniteOffsets H] (f : H → Disjoint L)
+    (e : ∀ x, erase (f x).val.members = offsets x) : HasDisjointRows L H where
+  toHasFiniteRows := HasFiniteRows.withOffsets (fun x => (f x).val) e
+  owns x := (f x).owns
+
 instance : HasRows L (Set (Row L)) := HasRows.ofFn id
 instance : HasFiniteRows L (Finite L) := HasFiniteRows.ofFn id
 instance : HasFiniteRows L (List (Row L)) := HasFiniteRows.ofFn Finite.ofList
