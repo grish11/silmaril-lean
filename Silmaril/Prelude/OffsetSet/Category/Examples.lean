@@ -1,6 +1,6 @@
 module
 
-import Silmaril.Prelude.OffsetSet.Category.Thms
+import Silmaril.Prelude.OffsetSet.Category.Map.Thms
 meta import Silmaril.Prelude.OffsetSet.Category.Defs
 
 /-! # Executable normalization and the direction of offset conversions -/
@@ -9,7 +9,7 @@ namespace Silmaril.OffsetSet.CategoryExamples
 
 open CategoryTheory CategoryTheory.Limits Opposite
 
--- The ordinary typeclass constructor accepts restricted format carriers.
+-- Metadata is irrelevant to the selected layout.
 structure Tagged where
   name : String
   layout : SortedDisjoint
@@ -40,5 +40,43 @@ theorem distinct_layouts : offsets marker ≠ offsets ([] : List Span) := by
   intro e
   have h := Set.ext_iff.mp e (Span.mk 7 0)
   simp [marker] at h
+
+-- A carrier for one fixed layout need not implement any other layout.
+def fixed (xs : List Span) : FiniteObj :=
+  letI : HasFiniteOffsets Unit := HasFiniteOffsets.ofFn fun _ => normalize xs
+  FiniteObj.of Unit
+
+theorem cannot_drop_marker : ¬ Nonempty (fixed marker ⟶ fixed []) := by
+  rintro ⟨f⟩
+  exact distinct_layouts ((offsets_normalize marker).symm.trans
+    ((FiniteObj.preserves f ()).symm.trans (offsets_normalize [])))
+
+example : ¬ Nonempty (FiniteObj.normal ⟶ fixed []) := fun ⟨f⟩ =>
+  cannot_drop_marker ⟨FiniteObj.normalize (fixed marker) ≫ f⟩
+
+example : DisjointObj.toFinite.op ⋙ FiniteObj.toSet.op = DisjointObj.toSet.op := rfl
+
+example : SetObj.of (Set Span) = SetObj.normal := rfl
+example : FiniteObj.of Sorted = FiniteObj.normal := rfl
+example : DisjointObj.of SortedDisjoint = DisjointObj.normal := rfl
+
+example : FiniteObj.of (List (Nat × Nat)) ⟶ FiniteObj.finsets :=
+  FiniteObj.normalize _ ≫ FiniteObj.finsetIso.inv
+
+example : SetObj.of (Set (Nat × Nat)) ⟶ SetObj.normal := SetObj.normalize _
+
+-- On their respective graph families each inverse is the core conversion.
+example (x : Functional) : FiniteObj.partialMapIso.inv.hom.fn x = partialMapEquiv.symm x := rfl
+example (x : PositiveFunctional) : FiniteObj.finsuppIso.inv.hom.fn x = finsuppEquiv.symm x := rfl
+
+theorem marker_not_finsupp (f : Nat →₀ Nat) : offsets f ≠ offsets marker := by
+  intro e
+  have h : Span.mk 7 0 ∈ offsets f := by rw [e]; simp [marker]
+  exact Nat.lt_irrefl 0 ((mem_offsets_finsupp _ _).mp h).2
+
+theorem no_total_finsupp_conversion : ¬ Nonempty (FiniteObj.normal ⟶ FiniteObj.finsupps) := by
+  rintro ⟨f⟩
+  exact marker_not_finsupp _ ((offsets_toSorted (α := Nat →₀ Nat) _).symm.trans
+    ((FiniteObj.preserves f (normalize marker)).trans (offsets_normalize marker)))
 
 end Silmaril.OffsetSet.CategoryExamples
