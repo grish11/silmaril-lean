@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Examples
 public import Silmaril.Formats.ThriftCompact.Wire.Collection.Thms
+public import Silmaril.Formats.ThriftCompact.Wire.Indexed.Thms
 import Silmaril.Formats.ThriftCompact.Wire.Thms
 import all Batteries.Data.Except
 import all Silmaril.Formats.ThriftCompact.Traversal.Defs
@@ -103,5 +104,65 @@ theorem encodingLists (offset : Nat) (pos : offset ∈ [51, 76, 101]) :
     rcases pos with rfl | rfl | rfl <;> rfl
   exact readList_i32_wire (reader := footerReader) (header := [37])
     (.short rfl rfl (by decide)) encodingWire (by decide) at_
+
+/-- The eight payload spans of y's ColumnMetaData. Field ID 8 is absent. -/
+@[expose] def yMetadataSpans : List Traversal.Field :=
+  [⟨1, .payload .i32, 49, 50⟩, ⟨2, .payload .list, 51, 54⟩, ⟨3, .payload .list, 55, 58⟩,
+   ⟨4, .payload .i32, 59, 60⟩, ⟨5, .payload .i64, 61, 62⟩, ⟨6, .payload .i64, 63, 64⟩,
+   ⟨7, .payload .i64, 65, 66⟩, ⟨9, .payload .i64, 67, 68⟩]
+
+private theorem shortInt {depth : Nat} (previous id : Int) (width : Width) (value : Int)
+    (header byte : UInt8) (delta : Nat)
+    (ok : header.toNat = 16 * delta + (Value.int width value).tag ∧ 0 < delta ∧
+      id = previous + delta ∧ (-32768 ≤ id ∧ id < 32768) ∧ byte.toNat = zigzag value ∧
+      zigzag value < 128 ∧ -width.halfRange ≤ value ∧ value < width.halfRange) :
+    FieldWire .canonical footerReader.limits depth previous id [header] [byte] (Value.int width value).fieldType := by
+  obtain ⟨tag, pos, next, idRange, code, small, range⟩ := ok
+  exact .value (FieldHeaderWire.single tag pos (by cases width <;> simp [Value.tag]) next idRange)
+    (.int width (VarintWire.single code small) (by cases width <;> simp [Width.byteCount, Width.bits]) range)
+    (by simp [Value.Fits])
+
+private theorem yEncodings (depth : Nat) :
+    FieldWire .canonical footerReader.limits (depth + 1) 1 2 [25] [37, 0, 6] (.payload .list) := by
+  refine .list (listHeader := [37]) (body := [0, 6]) (type := .i32) (xs := [.int .i32 0, .int .i32 3])
+    (FieldHeaderWire.single (delta := 1) rfl (by decide) (by decide) rfl (by decide))
+    (.short rfl rfl (by decide)) ?_ (by decide) (by simp [Value.fieldType, Value.Fits])
+  exact ItemsWire.map (Value.int .i32) encodingWire
+
+private theorem yPath (depth : Nat) :
+    FieldWire .canonical footerReader.limits (depth + 1) 2 3 [25] [24, 1, 121] (.payload .list) := by
+  refine .list (listHeader := [24]) (body := [1, 121]) (type := .binary) (xs := [.binary [121]])
+    (FieldHeaderWire.single (delta := 1) rfl (by decide) (by decide) rfl (by decide))
+    (.short rfl rfl (by decide)) ?_ (by decide) (by simp [Value.fieldType, Value.Fits, footerReader])
+  refine .cons (bytes := [1, 121]) ?_ .nil
+  exact .binary (lengthBytes := [1]) (.last 1 (by decide)) (by decide) (by decide)
+
+/-- Exact source bytes, with one level available for the two list fields. -/
+theorem yMetadataWire (depth : Nat) :
+    IndexedFieldsWire .canonical footerReader.limits (depth + 1) 0 48
+      ((footerBytes.drop 48).take 21) yMetadataSpans := by
+  refine .field (shortInt 0 1 .i32 1 21 2 1 (by decide)) ?_
+  refine .field (yEncodings depth) (.field (yPath depth) ?_)
+  refine .field (shortInt 3 4 .i32 0 21 0 1 (by decide)) ?_
+  refine .field (shortInt 4 5 .i64 2 22 4 1 (by decide)) ?_
+  refine .field (shortInt 5 6 .i64 27 22 54 1 (by decide)) ?_
+  refine .field (shortInt 6 7 .i64 27 22 54 1 (by decide)) ?_
+  exact .field (shortInt 7 9 .i64 52 38 104 2 (by decide)) .stop
+
+/-- Both traversals consume the metadata STOP at 68 and leave the
+enclosing ColumnChunk STOP at 69 untouched. -/
+theorem yMetadataStruct :
+    Traversal.readStruct footerReader 48 = .ok (yMetadataSpans, 69) ∧
+    ∀ depth, skipField footerReader (depth + 2) (.payload .struct) 48 = .ok ((), 69) := by
+  have pos : footerReader.source.toList.drop 48 = (footerBytes.drop 48).take 21 ++ footerBytes.drop 69 := by
+    rw [slice]
+    rfl
+  exact ⟨readStruct_indexed (reader := footerReader) rfl (yMetadataWire 30) (by decide) pos,
+    fun depth => skipStruct_indexed (reader := footerReader) (yMetadataWire depth) (by decide) pos⟩
+
+/-- Field 9 is the eighth entry and exceeds a budget of seven fields. -/
+theorem yMetadataFieldLimit :
+    (Traversal.readStruct { footerReader with limits.maxStructFields := 7 } 48).map Prod.snd =
+      .error .fieldLimit := by decide +kernel
 
 end Silmaril.Formats.Parquet.FlatColumn.Expanded.OrderedInt32.Examples

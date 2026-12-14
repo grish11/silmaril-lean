@@ -1200,12 +1200,34 @@ to the start of the footer at file byte 106.
 `schemaSpan` checks the span recorded for field 2 by the enclosing
 struct reader. At depth two the reader rejects the first schema struct.
 
-The [metadata parser](../../../Silmaril/Formats/Parquet/Footer/Metadata/Defs.lean)
-also needs structs that themselves contain lists, such as a row group
-containing column chunks. `FieldsWire` still excludes collection fields.
-An enclosing field-sequence law for these nested lists and typed
-projection of schema elements, groups, chunks and UTF-8 paths at the
-indexed spans remain open for `readMetadataPrefix`.
+#### Indexing a struct with list fields
+
+[`IndexedFieldsWire`](../../../Silmaril/Formats/ThriftCompact/Wire/Indexed/Defs.lean)
+describes contiguous fields through STOP. Each `FieldWire` gives
+the header bytes and a bounded payload. The previous ID starts at
+zero and is updated at each field. A list field uses tag 9, with either
+a short delta or an explicit signed ID. Its payload span includes
+the collection header and every element.
+
+[`readStruct_indexed` and `skipStruct_indexed`](../../../Silmaril/Formats/ThriftCompact/Wire/Indexed/Thms.lean)
+use one induction over the reader's field loop. The first returns
+the declared spans in wire order. The second skips the struct inside
+a parent. Both end immediately after STOP. The struct takes one
+level of depth and its fields must fit `maxStructFields`.
+
+In the same footer, `yMetadataWire` describes the eight fields of
+`ColumnMetaData` for `y`. `yMetadataStruct` proves both traversals
+consume `[48, 69)`. The encoding and path lists occupy `[51, 54)`
+and `[55, 58)`. The last field has ID 9, following ID 7. STOP at 68
+belongs to the metadata, leaving the chunk's STOP at 69 unread.
+`yMetadataFieldLimit` checks rejection with a seven-field budget.
+
+Nested struct fields and struct elements of lists still use
+`FieldsWire`, which excludes collections. To cover a row group's
+column-chunk list, the wire rules must compose through the chunk's
+nested metadata struct. The [metadata parser](../../../Silmaril/Formats/Parquet/Footer/Metadata/Defs.lean)
+also needs typed projection at the indexed spans, including UTF-8
+paths. General `readMetadataPrefix` admission remains open.
 
 #### Native Arrow IPC readback of a selected INT32 column
 
