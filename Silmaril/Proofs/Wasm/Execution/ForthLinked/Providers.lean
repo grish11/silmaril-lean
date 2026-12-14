@@ -18,7 +18,7 @@ open ForthVM (Cell)
 variable {H : Type} {P : Profile} {host : HostSemantics H}
   {s t : Store H} {a b : Nat} {code input : Cell} {e : Example}
 
-private theorem keeps : KeepsFunctions (noHost (H := H)) := fun _ _ _ _ _ h => h.elim
+theorem keeps : KeepsFunctions (noHost (H := H)) := fun _ _ _ _ _ h => h.elim
 
 private theorem lift_run {source dest : Config H} (h : Steps P noHost source dest) :
     Steps P host source dest :=

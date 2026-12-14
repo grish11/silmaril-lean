@@ -41,7 +41,15 @@ inductive Runs (P : Profile) (host : HostSemantics H) (a : Nat) :
       Runs P host a s c (nonempty x tail) t r
   | abrupt {s c x tail t r} (h : instruction c (nonempty x tail) = .external)
       (call : Steps P host (invoke s a [.i32 x]) ⟨t, {}, r.toAdmin⟩)
-      (hr : r = .trap ∨ ∃ tag, r = .throw tag) :
+      (hr : r = .trap ∨ ∃ exn, r = .throw exn) :
       Runs P host a s c (nonempty x tail) t r
+
+/-- A sufficient local condition for existence of finite runs. On stores in
+`I`, every input admits a finite word invocation. Only a normal return must
+restore `I`, as execution stops on a trap or throw. -/
+def WordFinishesOn (P : Profile) (host : HostSemantics H) (a : Nat)
+    (I : Store H → Prop) : Prop :=
+  ∀ s x, I s → ∃ t r, Steps P host (invoke s a [.i32 x]) ⟨t, {}, Result.toAdmin r⟩ ∧
+    ((∃ y, r = .values [.i32 y] ∧ I t) ∨ r = .trap ∨ ∃ exn, r = .throw exn)
 
 end Silmaril.Wasm.Execution.ForthLinked

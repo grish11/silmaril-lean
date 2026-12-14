@@ -89,7 +89,7 @@ theorem word_steps (hi : Installed s a b)
   exact (get hs [.i32 (remaining c), .i32 y] _).trans <|
     (get hd [.i32 (remaining c), .i32 y, .i32 st.second] _).trans rest
 
-theorem abrupt_steps (hi : Installed s a b) (hr : r = .trap ∨ ∃ tag, r = .throw tag)
+theorem abrupt_steps (hi : Installed s a b) (hr : r = .trap ∨ ∃ exn, r = .throw exn)
     (run : Steps P host (invoke s a [.i32 x]) ⟨t, {}, r.toAdmin⟩) :
     Steps P host ⟨s, frame a b c (nonempty x tail), expression external⟩
       ⟨t, frame a b c (nonempty x tail), r.toAdmin⟩ := by
