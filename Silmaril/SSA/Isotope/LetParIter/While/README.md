@@ -43,3 +43,35 @@ for the example. No parallel coherence or shared-memory adequacy theorem
 is required or claimed for it. The guard writes even on exit.
 
 Run `lake build --wfail +Silmaril.SSA.Isotope.LetParIter.While.Examples.Thms`.
+
+## From syntax to models
+
+[The translation](Translation/Defs.lean) folds the shared
+[sequential and parallel trees](../../../../Semantics/While/Syntax/Defs.lean).
+Use `lower c .nil` or `lowerPar c .nil` for the term and its exact typing
+derivation. `model a g` implements the two instruction sorts. The order of
+the WHILE arms is yes/no. The order of the Isotope case arms is no/yes.
+No leaf is classified as pure, and closed syntax can still read and modify
+state through primitives. The [compiler laws](Translation/Thms.lean) apply
+under arbitrary binders. They include syntax-level commutation with
+`Cmd.toPar`, execution agreement, and preservation of whole programs under
+iteration-preserving embeddings. The extra product equation for an embedding
+only concerns pairs of unit computations.
+
+| Presentation | What the comparison proves |
+| --- | --- |
+| [Generated equations](Equations/Thms.lean) | Native term equivalence and mixed equivalence at exact witnesses each unfold a loop with the seed, case and renamed residual body. Guard and body equations under the respective binders lift through feedback. Generated equivalence implies equality of closed WHILE computations in lawful Elgot models, with a coherent pairing for the mixed theory. |
+| [Freyd categories](Categorical/Thms.lean) | Both unfoldings and sequential inclusion preserve arrows. Full native soundness uses central unit, typing coherence and shared tensor comparisons. Full mixed soundness uses the diagrams, central diagonal and fixed native soundness listed above. Primitive purity obligations are vacuous for this signature. |
+| [Kleisli specialization](../Categorical/Agreement/Thms.lean) | Pure reindexing at a point determines a monadic product from the ordered product on constant arrows. Its pairing laws follow from the corresponding categorical laws. Evaluation agrees at every packed environment. For closed WHILE, the resulting comparison also proves mixed soundness without separate diagram hypotheses. |
+
+The WHILE expansion `if g then (body; while g do body) else skip` is an
+equality of computations and of closed Kleisli arrows. The generated
+expansions keep the administrative binders of their respective fixpoint
+axioms. No completeness claim identifies semantic equality with derivability.
+
+Build the comparisons and [compiled examples](Translation/Examples/Thms.lean) with
+
+```sh
+lake build --wfail +Silmaril.SSA.Isotope.LetParIter.While.Categorical.Thms \
+  +Silmaril.SSA.Isotope.LetParIter.While.Translation.Examples.Thms
+```
