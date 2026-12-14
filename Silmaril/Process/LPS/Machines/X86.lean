@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Process.LPS.Adapter.Defs
 public import Silmaril.Process.LPS.Machines.ProcessMemory
 public import Silmaril.X86.Ext.Machine
 public import Silmaril.Process.LPS.Machines.X86Accesses
@@ -219,6 +220,10 @@ theorem x86ExtNative_recompose : x86ExtNative =
       applyEffect := x86ApplyEffectNative
       reportsAccesses := true
       addressSpace := fun _ => x86AddressSpace } := rfl
+
+/-- Symbolic launch proofs can expose the initializer without unfolding the adapter. -/
+theorem x86ExtNative_init (segs : List Segment) (pc : Nat) (sp : Word) (stack : List Byte) :
+    x86ExtNative.init segs pc sp stack = x86Init segs pc sp stack := rfl
 
 theorem x86NativeStep_syscall (s : X86State)
     (fetched : s.m.memory.fetchBytes s.m.core.rip.toNat 2 = some [0x0f, 0x05])

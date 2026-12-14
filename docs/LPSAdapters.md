@@ -1,10 +1,11 @@
 # LPS machine adapters
 
-[Isa](../Silmaril/Process/LPS/Isa.lean) defines `UserIsa.Parts S`.
+[Adapter.Defs](../Silmaril/Process/LPS/Adapter/Defs.lean) imports the
+[flat interface](../Silmaril/Process/LPS/Isa.lean) and defines `UserIsa.Parts S`.
 The [x86](../Silmaril/Process/LPS/Machines/X86.lean) and
 [RV64](../Silmaril/Process/LPS/Machines/RiscVLPS.lean) adapters build parts
 from their machine operations. `Parts.toUserIsa` supplies the flat record to
-[Run](../Silmaril/Process/LPS/Run.lean). The runner imports neither machine.
+[Run](../Silmaril/Process/LPS/Run.lean). The runner depends only on the flat interface.
 
 | Part | Responsibility |
 | --- | --- |

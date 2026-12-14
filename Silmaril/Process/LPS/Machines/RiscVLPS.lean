@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Process.LPS.Isa
+public import Silmaril.Process.LPS.Adapter.Defs
 public import Silmaril.Process.LPS.StackLayout
 public import Silmaril.RiscV.LPS.Machine
 

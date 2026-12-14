@@ -13,9 +13,13 @@ views of user memory, the application of a syscall effect (return register and d
 memory effects), stepping past the trap, and the initial state. `UserIsa` collects exactly
 these, so the run semantics, the statements and the shapes are parametric in the ISA.
 
-The adapters in `Machines.X86` and `Machines.RiscVLPS` assemble this interface
-from `UserIsa.Parts`. Native x86 uses raw numbers, legacy x86 renumbers them,
-and RV64 uses the literal LPS table.
+Instances:
+
+* `Silmaril.Process.LPS.Machines.RiscV`: Silmaril's RV64 `RiscV.Ext` machine;
+* `Silmaril.Process.LPS.Machines.X86`: Silmaril's x86-64 `X86.Ext` machine, with the
+  `syscall` instruction and the x86-64 syscall numbering mapped to the asm-generic table;
+* the LPS RISC-V port (branch `riscv/lps-port`) is meant to instantiate it with
+  `Overlay.applyEffect`, the literal translation of LPS `Run.apply_effect`.
 
 The step result is LPS's three-way split (`RiscvSemantics.v:203`): `ok` (an instruction
 retired, or a trap set a pending syscall), `fault` (the program died: SIGSEGV, SIGILL, SIGBUS
@@ -73,82 +77,6 @@ structure UserIsa where
   appropriate. The default preserves the literal LPS Sv48 gate at every width;
   native adapters opt into architecture-specific limits explicitly. -/
   addressSpace : VaSize → AddressSpaceProfile := fun _ => legacySv48AddressSpace
-
-namespace UserIsa
-
-/-- Retirement, traps and architectural faults belong to the step. Keep the
-lazy-accounting capability with the producer of the ordered access report. -/
-structure Execution (S : Type) where
-  step : List Segment → S → MachineResult (AccessReport S)
-  reportsAccesses : Bool
-
-/-- Syscall views and updates of the same memory that instruction execution uses. -/
-structure Memory (S : Type) where
-  readByte : List Segment → S → Word → Option Byte
-  writableByte : List Segment → S → Word → Option Byte
-  applyMemory : S → SyscallEffect → S
-
-/-- Interpret the trap left by the step, install the architectural result
-(including any register side effects), and resume after a returning call. -/
-structure SyscallABI (S : Type) where
-  svcPending : S → Option Word
-  syscallArgs : S → List Word
-  setResult : S → Word → S
-  advancePastSvc : S → S
-
-/-- Hooks for launching a machine with an already constructed entry stack. -/
-structure Launch (S : Type) where
-  init : List Segment → (pc : Nat) → (sp : Word) → (stack : List Byte) → S
-  entryFetchable : List Segment → Nat → Bool
-  addressSpace : VaSize → AddressSpaceProfile
-
-/-- A common state index enforces type agreement only. The step and ABI must
-agree on trap state and numbering. The memory views, effects and launch image
-must agree with the step's memory and reported ranges. -/
-structure Parts (S : Type) where
-  execution : Execution S
-  memory : Memory S
-  abi : SyscallABI S
-  launch : Launch S
-
-/-- Project to the runner's interface. The ABI sees the original arguments
-and must preserve memory. The memory update must preserve the resulting
-registers and pending trap. The runner advances separately. -/
-def Parts.toUserIsa {S : Type} (p : Parts S) : UserIsa where
-  State := S
-  step := p.execution.step
-  reportsAccesses := p.execution.reportsAccesses
-  svcPending := p.abi.svcPending
-  syscallArgs := p.abi.syscallArgs
-  readByte := p.memory.readByte
-  writableByte := p.memory.writableByte
-  applyEffect s eff := p.memory.applyMemory (p.abi.setResult s eff.ret) eff
-  advancePastSvc := p.abi.advancePastSvc
-  init := p.launch.init
-  entryFetchable := p.launch.entryFetchable
-  addressSpace := p.launch.addressSpace
-
-/-- A flat adapter exposes only the combined effect. To factor one, supply the
-two updates explicitly and check their composition against `applyEffect`. -/
-def toParts (isa : UserIsa) (setResult : isa.State → Word → isa.State)
-    (applyMemory : isa.State → SyscallEffect → isa.State) : Parts isa.State where
-  execution := ⟨isa.step, isa.reportsAccesses⟩
-  memory := ⟨isa.readByte, isa.writableByte, applyMemory⟩
-  abi := ⟨isa.svcPending, isa.syscallArgs, setResult, isa.advancePastSvc⟩
-  launch := ⟨isa.init, isa.entryFetchable, isa.addressSpace⟩
-
-theorem toParts_toUserIsa (isa : UserIsa) (setResult : isa.State → Word → isa.State)
-    (applyMemory : isa.State → SyscallEffect → isa.State)
-    (h : ∀ s eff, applyMemory (setResult s eff.ret) eff = isa.applyEffect s eff) :
-    (isa.toParts setResult applyMemory).toUserIsa = isa := by
-  change { isa with applyEffect := fun s eff => applyMemory (setResult s eff.ret) eff } = isa
-  rw [show (fun s eff => applyMemory (setResult s eff.ret) eff) = isa.applyEffect from
-    funext fun s => funext (h s)]
-
-theorem Parts.toUserIsa_toParts {S : Type} (p : Parts S) :
-    p.toUserIsa.toParts p.abi.setResult p.memory.applyMemory = p := rfl
-
-end UserIsa
 
 /-- Initialize the kernel model using the selected ISA's address boundary.
 Launchers opt into this hook; the literal `initModel` API remains unchanged. -/
