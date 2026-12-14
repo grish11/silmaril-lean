@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Defs
+public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Gzip.Defs
 
 /-! One flat REQUIRED V2 PLAIN INT32 GZIP column in footer row-group order. -/
 
@@ -15,12 +15,7 @@ snapshot. Each V2 page may store its values compressed or raw. -/
 def GzipGroup (framing : Page.Limits) (binding : Binding snapshot ⟨name, .int32, .required⟩)
     (group : Footer.RowGroup) (slots : List (Option Int32)) : Prop :=
   ∃ column chunk, group.columns = [column] ∧
-    Page.columnSpan snapshot.footer.start column.metadata = some chunk ∧
-    ChunkBytes PageBody.table 2 framing snapshot.bytes chunk group.numRows.toNat slots ∧
-    column.metadata.pathInSchema = [binding.leaf.name] ∧ column.metadata.physicalType = .int32 ∧
-    0 ∈ column.metadata.encodings ∧ column.metadata.codec = 2 ∧
-    column.metadata.dictionaryPageOffset = none ∧ column.metadata.indexPageOffset = none ∧
-    column.metadata.numValues = group.numRows
+    GzipChunk framing binding group column chunk slots
 
 /-- One observation per footer group, with the group boundaries retained.
 `Footer.validate_signed_rowCounts` supplies the signed metadata conditions. -/
