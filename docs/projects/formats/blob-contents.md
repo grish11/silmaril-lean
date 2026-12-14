@@ -41,6 +41,49 @@ past EOF and any overrun fail. `segment?_blob` covers both outcomes and
 `readBoth_segment` certifies local successes without evaluating a snapshot.
 The clipped and zero-padded HDD operations keep their original contracts.
 
+## Concatenation and byte order
+
+The coercion `(x : Blob)` supplied by `BlobLike` agrees with
+`Blob.toBlob x`. The following imports add laws for this interpretation.
+They leave numeric arithmetic and the separate SQLite interpretation intact.
+
+| Import | Operations |
+| --- | --- |
+| [Prelude.Blob.Concat.Thms](../../../Silmaril/Prelude/Blob/Concat/Thms.lean) | KBytes supports `++`, `*`, `∅` and `1`. ByteArray, Array UInt8, lists of fixed-width executable elements, List ByteArray and List Blob preserve append and empty. Vector append adds the element counts. |
+| [Prelude.Blob.Carriers.Algebra](../../../Silmaril/Prelude/Blob/Carriers/Algebra.lean) | KLBytes and KWBytes use their existing append and empty operations. KBytesN append adds widths. Tagged append takes the new tag explicitly. ByteVec.join places the low bytes first. |
+| [Prelude.Blob.Endian.Thms](../../../Silmaril/Prelude/Blob/Endian/Thms.lean) | UInt8, UInt16, UInt32 and UInt64 retain their little-endian defaults. `Blob.be x` reverses the bytes of one word at the same width. Add [Endian.Pattern](../../../Silmaril/Prelude/Blob/Endian/Pattern.lean) for `Pod` and pattern coverage. |
+| [Machine.HDD.FileSeq.Thms](../../../Silmaril/Machine/HDD/FileSeq/Thms.lean) | `a.seq ++ b.seq` and `a.seq * b.seq` join logical files, even with different page sizes. `Tree.branch` doubles physical capacity. `t.asFile` exposes the whole tree as a file. |
+
+Use `Blob.coe_append`, `Blob.coe_mul`, `Blob.coe_empty` and `Blob.coe_one`
+to transport the corresponding operation. For collections, use
+`Blob.ByAppend.mk xs` to opt into multiplication by concatenation and
+`1` for the empty collection. Chunk boundaries disappear from the blob.
+A list of abstract blobs has a canonical image but no executable byte
+provider. Ropes associate up to byte equivalence because their shapes can
+differ. The optional `Prelude.Blob.Concat.Monoid` and
+`Machine.HDD.FileSeq.Monoid` imports supply Mathlib monoids for the
+collection wrappers and file sequences, where structural equality suffices.
+
+For example, `Blob.bytes [Blob.be (0x0102 : UInt16), Blob.be (0x0304 : UInt16)]`
+contains `01 02 03 04`. For words of the same type, `Blob.bytes_be_lt`
+identifies lexicographic comparison of big-endian bytes with unsigned
+comparison. Little-endian 256 begins with `00` and sorts before 255.
+
+`FileSeq` stores a list of disk descriptors. Its length sums their logical
+lengths. `s.segment? span` checks the combined extent, skips preceding files,
+and reads only the intersecting tree ranges. In-file zeros survive and
+physical padding after each EOF is excluded. Empty reads at EOF succeed.
+An overrun, even an empty read beyond EOF, returns `none`.
+`FileSeq.segment?_blob` identifies this reader with dense extraction.
+`wf_segment` and `len_segment` certify the returned rope and its length.
+Use `s.segment?` for sparse reads. Evaluating `s.toList` or `Blob.bytes s`
+expands the contents.
+
+```sh
+lake build --wfail Silmaril.Prelude.Blob.Concat.Examples Silmaril.Machine.HDD.FileSeq.Examples \
+  Silmaril.Prelude.Blob.Concat.Monoid Silmaril.Machine.HDD.FileSeq.Monoid
+```
+
 ## Partial address spaces
 
 [Blob.Window](../../../Silmaril/Prelude/Blob/Window/Thms.lean) takes a natural
