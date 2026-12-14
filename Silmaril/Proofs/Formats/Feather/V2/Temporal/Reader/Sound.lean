@@ -26,7 +26,7 @@ private theorem unmap {α ε δ : Type} {x : Except ε α} {wrap : ε → δ} {a
   cases x <;> cases h
   rfl
 
-private theorem binding {f : SchemaReader.Field} {g : MixedFlat.Timestamp.Field} {i : Nat}
+public theorem binding {f : SchemaReader.Field} {g : MixedFlat.Timestamp.Field} {i : Nat}
     (h : MixedFlat.Timestamp.bindField f i = .ok g) : FieldWire f g := by
   obtain ⟨name, nullable, kind⟩ := f
   cases kind with
@@ -218,7 +218,7 @@ private theorem record {l : ObservationLimits} {input : KBytes} {fields : List M
         split at cap <;> try contradiction
         split at cap <;> first | contradiction | omega
 
-private theorem records {l : ObservationLimits} {input : KBytes} {fields : List MixedFlat.Timestamp.Field}
+public theorem records {l : ObservationLimits} {input : KBytes} {fields : List MixedFlat.Timestamp.Field}
     {index prior : Nat} {bs : List FileBlock} {xs : List MixedFlat.Timestamp.Batch}
     (wf : input.wf = true) (rows : prior ≤ l.totalRows) (cells : fields.length * prior ≤ l.totalCells)
     (h : readBlocks l input fields index prior bs = .ok xs) :
