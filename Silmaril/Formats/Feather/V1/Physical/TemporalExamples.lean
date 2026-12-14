@@ -6,6 +6,8 @@ public meta import Silmaril.Data.IncludeBytes
 import Silmaril.Formats.Feather.V1.Physical.Thms
 import Silmaril.Formats.TimeSeriesTimestamp.Thms
 import Silmaril.Formats.Arrow.MetadataWriter.Defs
+import Silmaril.Formats.Arrow.StreamWriter.Thms
+import Silmaril.Formats.Arrow.TimestampStream.Writer.Thms
 import Silmaril.Prelude.Bytes.Thms
 public import Silmaril.Formats.TimeSeriesTimestamp.Defs
 
@@ -172,6 +174,67 @@ theorem expectedAtArrowBinding_schemaMetadata_readMessage :
     Writer.emitWords, Writer.padding, KBytes.zeros,
     hat, hbytes, hlen, hfieldFragmentLen] using
       (Formats.Arrow.SchemaReader.readMessage_flatWriterUtcNanosecondAt)
+
+/-- Stripping the standard 8-byte IPC envelope from the actual framed UTC
+nanosecond fixture schema leaves a metadata payload that the normalized Schema
+reader accepts with the exact `at` descriptor. -/
+theorem expectedAtArrowBinding_schemaFrame_readMessage :
+    SchemaReader.readMessage {}
+      ((StreamWriter.envelopeBytes (TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding) ++
+          TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding).slice 8
+        (TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding)) =
+      .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
+  rw [StreamWriter.metadataPrefixWindow
+    (positive := by decide)]
+  rw [← TimestampStream.Writer.schemaMetadata_size expectedAtArrowBinding]
+  rw [expectedAtArrowBinding_schemaMetadata_exact]
+  have hat : "at".utf8ByteSize = 2 := rfl
+  have hbytes : List.map UInt8.toNat "at".toByteArray.data.toList = [97, 116] := by
+    decide +kernel
+  have hlen : (KBytes.ofChunks 1 2 [97, 116]).len = 2 := rfl
+  have hfieldFragmentLen :
+      (KBytes.ofChunks 4 28 [1048588, 524292, 786441, 12, 32, 2561, 12] ++
+        (KBytes.ofChunks 4 20 [786440, 524292, 8, 3, 12] ++
+          (KBytes.ofChunks 4 4 [2] ++
+            (KBytes.ofChunks 1 2 [97, 116] ++ KBytes.leaf 1 0)))).len = 55 := rfl
+  simpa [Formats.Arrow.MetadataWriter.Wire.messagePrefix,
+    Formats.Arrow.MetadataWriter.Wire.schemaPayloadOf,
+    Formats.Arrow.MetadataWriter.Wire.fieldOffsets,
+    Formats.Arrow.MetadataWriter.Wire.fieldFragment,
+    Formats.Arrow.MetadataWriter.Wire.words,
+    Formats.Arrow.MetadataWriter.Wire.longs,
+    Formats.Arrow.MetadataWriter.Wire.halfwords,
+    Formats.Arrow.MetadataWriter.Wire.pad,
+    Writer.emitWords, Writer.padding, KBytes.zeros,
+    hat, hbytes, hlen, hfieldFragmentLen] using
+      (Formats.Arrow.SchemaReader.readMessage_flatWriterUtcNanosecondAt_fullSlice)
+
+/-- The actual framed Schema bytes for the fixture's UTC nanosecond Arrow
+binding are accepted by the stream Schema reader and consume the whole frame. -/
+theorem expectedAtArrowBinding_schemaFrame_readSchema :
+    TimestampStream.readSchema {}
+      (StreamWriter.envelopeBytes (TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding) ++
+        TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding) =
+      .ok ⟨expectedAtArrowBinding,
+        (StreamWriter.envelopeBytes (TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding) ++
+          TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding).len⟩ := by
+  refine TimestampStream.Writer.readSchema_of_reader ?_ ?_ expectedAtArrowBinding_schemaFrame_readMessage
+  · decide
+  · decide
+
+/-- The existing `emitSchema` gate succeeds on the actual fixture binding and
+returns exactly the standard envelope followed by the emitted UTC TIMESTAMP
+schema metadata. -/
+theorem expectedAtArrowBinding_emitSchema :
+    TimestampStream.Writer.emitSchema {} expectedAtArrowBinding =
+      .ok (StreamWriter.envelopeBytes (TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding) ++
+        TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding) := by
+  refine TimestampStream.Writer.emitSchema_of_supported_of_reader ?_ ?_ ?_ ?_
+    expectedAtArrowBinding_schemaFrame_readMessage
+  · exact Or.inr rfl
+  · decide
+  · decide
+  · decide
 
 def readAsExpected : Except ProfileError (List PhysicalColumn) → Bool
   | .ok observation => decide (observation = expected)

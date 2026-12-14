@@ -34,12 +34,16 @@ private theorem slice_right {left right : KBytes} {offset width : Nat}
 
 private theorem envelope_length (size : Nat) : (envelopeBytes size).len = 8 := rfl
 
-private theorem metadataWindow (metadata body : KBytes) (positive : 0 < metadata.len) :
+theorem metadataWindow (metadata body : KBytes) (positive : 0 < metadata.len) :
     (envelopeBytes metadata.len ++ (metadata ++ body)).slice 8 metadata.len =
       metadata.slice 0 metadata.len := by
   rw [slice_right (offset := 8) (by rw [envelope_length]; decide) positive,
     envelope_length]
   exact slice_left (by omega : 0 + metadata.len ≤ metadata.len)
+
+theorem metadataPrefixWindow (size : Nat) (tail : KBytes) (positive : 0 < size) :
+    (envelopeBytes size ++ tail).slice 8 size = tail.slice 0 size := by
+  rw [slice_right (offset := 8) (by rw [envelope_length]; decide) positive, envelope_length]
 
 private theorem envelope_marker (size : Nat) : (envelopeBytes size).read 0 4 = 0xffffffff :=
   rfl
