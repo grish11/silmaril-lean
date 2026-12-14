@@ -45,6 +45,74 @@ lake build --wfail +Silmaril.Numeric.Vec.Group.Examples
 lake env leanchecker --fresh Silmaril.Numeric.Vec.Group.Examples
 ```
 
+### Standard Wasm SIMD and XMM integer addition and subtraction
+
+For every pair of 128-bit inputs, the following standard Wasm operations
+return exactly the packed XMM result. Each row denotes lane-local arithmetic.
+The [floating-point comparison](intervals.md#standard-wasm-simd-addition)
+needs a rounding mode and lane hypotheses. These integer results hold on all
+bit patterns, independently of the Wasm execution profile.
+
+| Wasm shapes | Operations | Named SSE operations | Lane result at width w |
+| --- | --- | --- | --- |
+| `i8x16`, `i16x8`, `i32x4`, `i64x2` | `add`, `sub` | `PADDB/W/D/Q`, `PSUBB/W/D/Q` | Low w bits of the sum or difference |
+| `i8x16`, `i16x8` | `add_sat_s`, `sub_sat_s` | `PADDSB/W`, `PSUBSB/W` | Interpret both inputs as signed and clamp to [−2^(w−1), 2^(w−1)−1] |
+| `i8x16`, `i16x8` | `add_sat_u`, `sub_sat_u` | `PADDUSB/W`, `PSUBUSB/W` | Interpret both inputs as unsigned and clamp to [0, 2^w−1] |
+
+The [Wasm-only header](../../../../Silmaril/Wasm/Execution/VecInt/Thms.lean)
+relates `ivbinop` to `Vec.zipWith`. Modular operations use `Vec.Word.add`
+and `sub`. Saturation uses the existing [Wasm scalar
+helpers](../../../../Silmaril/Wasm/Numerics/Vector.lean).
+Lane i starts at bit i·w. `VecInt.input_pack` and `simp only [devectorize]`
+recover the corresponding scalar expression, with no carry or borrow between lanes.
+
+The optional [XMM header](../../../../Silmaril/X86/Intrinsics/WasmInt/Thms.lean)
+uses a [table of 16 matches](../../../../Silmaril/X86/Intrinsics/WasmInt/Defs.lean).
+For example, `WasmInt.Match.psubusw.valid` checks the Wasm shape.
+Its `canonical` and `canonical_sse` theorems give `some` of the complete
+[all-active intrinsic](../../../../Silmaril/X86/Intrinsics/Words/Defs.lean)
+and [named SSE](../../../../Silmaril/X86/Features/Ext/SsePacked/Semantics.lean)
+results, respectively. `profile` gives the named result for `vecIntBinOp`.
+The [proof](../../../../Silmaril/Proofs/X86/Intrinsics/WasmInt/Basic.lean)
+aligns the lane layouts and both clamp implementations. Subtraction uses
+the old SSE destination minus the source. The observation is the low 128
+result bits of functional models. It excludes masked writes, other register
+state, memory, decoding, compiler lowering and hardware conformance.
+For intrinsic expressions with a write mask,
+[`VecBridge.words_select`](../../../../Silmaril/X86/Intrinsics/VecBridge/Thms.lean)
+retains the merge or zero fallback. Neither the Wasm-only header nor portable
+`Vec` imports x86.
+
+[Checked examples](../../../../Silmaril/X86/Intrinsics/WasmInt/Examples.lean)
+separate the three byte sums, exercise both lower clamps on word subtraction,
+and locate the high lane after a low-lane borrow.
+
+```sh
+lake build --wfail +Silmaril.X86.Intrinsics.WasmInt.Examples
+lake env leanchecker --fresh Silmaril.X86.Intrinsics.WasmInt.Examples
+```
+
+#### Where the lane proof can be reused
+
+* Low products such as `i16x8.mul` and `PMULLW`, and rounded unsigned averages
+  on bytes and words, are candidates for the same proof. High products, widening
+  products and pairwise sums require separate width, signedness and index proofs.
+* Widening selects a half and a sign or zero extension. Wasm narrowing reads
+  **signed** source lanes even for an unsigned destination, clamps and joins
+  two inputs. Portable low-bit truncation alone cannot implement it.
+* Comparisons require matching signedness and predicate. Wasm produces
+  all-ones or zero lanes. A Boolean `Vec.Mask` or x86 k-register result needs
+  an explicit encoding, distinct from a write mask.
+* Wasm broadcasts one i32 count modulo w. Ordinary x86 packed shifts clamp
+  large counts, producing zero on logical shifts and sign fill on arithmetic
+  right shifts. At count w, Wasm preserves each lane. Normalize the count
+  before comparing and account for uniform versus individual x86 lane counts.
+* Two-source Wasm shuffles index the concatenated inputs. Standard byte
+  swizzle zeros every index ≥16. [XMM PSHUFB](../../../../Silmaril/X86/Intrinsics/Permute/Thms.lean)
+  zeros a high-bit control and otherwise reads the low four index bits.
+  Control 16 thus selects byte zero on XMM. A proof must align source order,
+  bounds and zeroing.
+
 ## Scalarization
 
 Import [Thms](../../../../Silmaril/Numeric/Vec/Thms.lean) for `Vec.ext`

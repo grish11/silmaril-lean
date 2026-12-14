@@ -246,6 +246,10 @@ above excludes NaNs, infinities and overflow. [Relaxed SIMD](../../../../Silmari
 uses profile choices for separate operators, such as fused versus unfused
 multiply-add. Those choices do not change standard add.
 
+The [SIMD integer comparison](vec.md#standard-wasm-simd-and-xmm-integer-addition-and-subtraction)
+uses the same low-lane-first layout. Modular and saturating addition and
+subtraction agree on all inputs for the listed forms.
+
 ## Check
 
 ```bash
