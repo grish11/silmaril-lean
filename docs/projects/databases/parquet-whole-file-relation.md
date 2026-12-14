@@ -1540,8 +1540,9 @@ decoding their pages.
 
 [`WholeFile.Ordered.V2Int32.File`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int32/Defs.lean)
 joins the exact plaintext footer witnesses with `OrderedInt32.Ordered`.
-The latter covers every leaf of every group, with disjoint chunk spans
-within and between groups. It admits the independently specified codec
+The source schema is nonempty, with distinct names and flat required
+or optional INT32 leaves. Each group covers every leaf, with disjoint
+chunk spans within and between groups. The profile admits the codec
 IDs 0, 2 and 5 (uncompressed, GZIP and Hadoop-framed legacy LZ4).
 A witness for only the requested columns cannot establish this full
 coverage. The earlier `WholeFile.Ordered.valid` uses codec-0 callback
