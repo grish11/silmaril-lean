@@ -111,9 +111,21 @@ ordinal. For a checked tree group with matching flat leaves,
 `Physical.project_group` reprojects its rows to those atoms and shows
 that converting their leaf payloads gives each independent Binary batch
 column, including repeated or reordered requests. The tree reads all
-physical leaves before selection. Deriving tree compilation, binding and
-row assembly, equating full projected IPC batches and proving general
-writer admission remain open.
+physical leaves before selection.
+
+[`Physical.Batch.projected_batch`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Physical/Batch/Thms.lean)
+derives whole IPC input equality from the checked rows. The flat schema
+fixes the original paths, unit widths, names, types and nullability.
+With a recursive open, matching flat fields, column bounds and successful
+group checks, `writer_inputs` proves projected EOS and one exact batch
+per footer group. `convert_eq` equates the actual converter with native
+emission on the independent schema and batches, including writer errors.
+On successful conversion, `convert_readback` gives strict native readback
+without a separate group-success premise. The
+[conditional mixed-file examples](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Physical/Batch/Examples.lean)
+select b,y,b and zero fields. The latter preserves two empty rows.
+Deriving tree opening, compilation, binding and row assembly from
+independent bytes, and general Binary writer admission, remain open.
 
 Pairwise disjointness of chunk intervals within and across groups
 is neither checked by the ordered reader nor established by the mixed
