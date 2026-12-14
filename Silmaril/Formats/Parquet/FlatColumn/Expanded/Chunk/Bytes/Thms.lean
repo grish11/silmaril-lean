@@ -3,6 +3,7 @@ module
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Defs
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Thms
 public import Silmaril.Formats.Parquet.Page.Header.Wire.Chain.Thms
+import Silmaril.Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Prefix
 import Silmaril.Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Unique
 
 /-! Laws of byte-bound required V2 column chunks.
@@ -19,6 +20,16 @@ namespace Silmaril.Formats.Parquet.FlatColumn.Expanded.RequiredChunk
 
 open Silmaril.Formats.Compression
 open Silmaril.Formats.Parquet.PageBody
+
+/-- Replacing bytes after the chunk preserves its independent witness.
+Footer selection on the new source must still be established separately. -/
+theorem ChunkBytes.of_prefix_eq {t : Lossless.Table Lossless.Bytes Int} {codecId : Int}
+    {framing : Page.Limits} {source target : Silmaril.Formats.Bytes} {chunk : Footer.Span}
+    {numRows : Nat} {slots : List (Option Int32)}
+    (h : ChunkBytes t codecId framing source chunk numRows slots)
+    (same : source.toList.take chunk.stop = target.toList.take chunk.stop) :
+    ChunkBytes t codecId framing target chunk numRows slots :=
+  Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Prefix.of_prefix_eq h same
 
 /-- Byte-bound frames are exactly the frames returned by `Page.readChunk`. -/
 theorem ChunkBytes.framed {t : Lossless.Table Lossless.Bytes Int} {codecId : Int}
