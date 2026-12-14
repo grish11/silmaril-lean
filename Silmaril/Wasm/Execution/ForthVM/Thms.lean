@@ -1,13 +1,15 @@
 module
 
 public import Silmaril.Wasm.Execution.ForthVM.Instance
-public import Silmaril.Wasm.Game.Accept.Export.Defs
+public import Silmaril.Wasm.Execution.Core.Entry.Defs
+public import Silmaril.Wasm.SingleThreaded.Exec.InvokeRun
 public import Silmaril.Wasm.Binary.Core.DecodeSound
 import Silmaril.Proofs.Wasm.Execution.ForthVM.Instance
 import Silmaril.Proofs.Wasm.Execution.ForthVM.Dispatch
 import Silmaril.Proofs.Wasm.Execution.ForthVM.Actions
 import Silmaril.Proofs.Wasm.Execution.ForthVM.Abstract
 import Silmaril.Proofs.Wasm.Execution.ForthVM.Execution
+import Silmaril.Proofs.Wasm.Execution.ForthVM.Adequacy
 
 /-! # From Wasm bytes to a closed Forth interpreter instance -/
 
@@ -162,5 +164,66 @@ theorem invoke_steps (P : Numerics.Profile) (host : Core.HostSemantics Nat) (cod
     Core.Steps P host (Core.invoke store 0 [.i32 code, .i32 input])
       ⟨store, {}, Core.vals [.i64 (spec code input)]⟩ :=
   Proofs.invoke_steps P host code input
+
+section Adequacy
+
+open Core SingleThreaded SingleThreaded.Det
+
+/-- The module publishes this instance without running any initialization code. -/
+theorem ready (P : Numerics.Profile) (host : HostSemantics Nat) :
+    Entry.ReadyAfter P host ⟨{}, ForthVM.module, []⟩ ⟨store, modInst⟩ :=
+  ⟨_, _, instantiate P host, ⟨.refl, rfl⟩, rfl⟩
+
+theorem store_ok : StoreOk store := Proofs.store_ok
+
+theorem invoke_typed (code input : Cell) :
+    ConfigOk (invoke store 0 [.i32 code, .i32 input]) [.num (.int .i64)] :=
+  Proofs.invoke_typed code input
+
+/-- No host-free path violates the Core typing policy, at any numeric profile. -/
+theorem invoke_safe (P : Numerics.Profile) (code input : Cell) :
+    (Entry.policy P noHost [.num (.int .i64)]).SafeAt (invoke store 0 [.i32 code, .i32 input]) :=
+  Proofs.invoke_safe P code input
+
+/-- Exact result and final configuration under the deterministic numeric
+profile with any grow oracle and no host transitions. -/
+theorem invoke_finishes_iff (o : GrowOracle) (code input : Cell) (final : Config Nat) (r : Result) :
+    Entry.Finishes (profile o) noHost (invoke store 0 [.i32 code, .i32 input]) final r ↔
+      final = ⟨store, {}, vals [.i64 (spec code input)]⟩ ∧ r = .values [.i64 (spec code input)] :=
+  Proofs.invoke_finishes_iff o code input final r
+
+theorem invoke_answer_iff (o : GrowOracle) (code input : Cell) (v : Answer) :
+    (∃ final, Entry.Finishes (profile o) noHost (invoke store 0 [.i32 code, .i32 input])
+      final (.values [.i64 v])) ↔ spec code input = v :=
+  Proofs.invoke_answer_iff o code input v
+
+/-- Core returns an unsigned cell exactly when the unbounded Forth machine
+returns that singleton stack without exceeding capacity. -/
+theorem invoke_value_iff (o : GrowOracle) (code input x : Cell) :
+    (∃ final, Entry.Finishes (profile o) noHost (invoke store 0 [.i32 code, .i32 input])
+      final (.values [.i64 (x.setWidth 64)])) ↔ Fits ⟨unpack 8 code, [input], []⟩ ∧
+      Calculi.Forth.Eval machine ⟨unpack 8 code, [input], []⟩ (.ok [x]) :=
+  (invoke_answer_iff o code input _).trans (spec_value_iff code input x)
+
+theorem invoke_not_diverges (o : GrowOracle) (code input : Cell) :
+    ¬ Diverges (profile o) noHost (invoke store 0 [.i32 code, .i32 input]) :=
+  Proofs.invoke_not_diverges o code input
+
+/-- Adequacy for the actual named entry, including lookup and the typing policy. -/
+theorem export_may_iff (o : GrowOracle) (code input : Cell)
+    (obs : Silmaril.Semantics.Operational.Outcome Intrinsic.Completion) :
+    (Entry.rawExport (profile o) noHost [.num (.int .i64)]).May
+      ⟨⟨store, modInst⟩, "eval", [.i32 code, .i32 input]⟩ obs ↔
+      obs = Intrinsic.observeResult (.values [.i64 (spec code input)]) :=
+  Proofs.export_may_iff o code input obs
+
+/-- The ordinary Core interpreter stops at the proved result with sufficient
+fuel. The theorem does not give a uniform bound on Core steps. -/
+theorem runInvoke_complete (o : GrowOracle) (code input : Cell) :
+    ∃ fuel, Exec.runInvoke? o fuel store 0 [.i32 code, .i32 input] =
+      some (⟨store, {}, vals [.i64 (spec code input)]⟩, true, some (.values [.i64 (spec code input)])) :=
+  Proofs.runInvoke_complete o code input
+
+end Adequacy
 
 end Silmaril.Wasm.Execution.ForthVM
