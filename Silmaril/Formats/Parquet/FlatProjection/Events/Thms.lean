@@ -97,6 +97,13 @@ theorem trace_scan_prefix {checked : Checked} {limits : Limits} (p : Scan.Projec
       List.IsPrefix (batches.map (checked.projectBatch p)) ((checked.project p).trace limits).batches :=
   Proofs.Formats.Parquet.FlatProjection.Events.trace_scan_prefix p split earlier
 
+/-- At EOS the trace contains one successful batch per group, starting at ordinal zero. -/
+theorem trace_indexed {checked : Checked} {limits : Limits}
+    (eos : (checked.trace limits).termination = .eos) :
+    List.Forall₂ (fun j batch => checked.readGroup limits j = .ok batch)
+      checked.indices (checked.trace limits).batches :=
+  Proofs.Formats.Parquet.FlatProjection.Events.trace_indexed eos
+
 /-- Wider EOS implies exact logical and physical projection agreement, including batch boundaries. -/
 theorem trace_scan (checked : Checked) (limits : Limits) (p : Scan.Projection checked.schema)
     (eos : (checked.trace limits).termination = .eos) :

@@ -931,9 +931,28 @@ The [regression](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V
 opens the unchanged two-group file with ordinals `[1, 0]` and reads
 group 1. Both chunks there use codec 0. Optional `y` projects to
 `[null, 5]` before required `x` with `[2, -2]`. Group 0 contains a GZIP
-chunk and is outside this test. The theorem covers a selected column of
-one typed batch. Reader completeness and agreement of serialized IPC or
-the full stream with the independent witnesses remain open.
+chunk and is outside this single-batch test.
+
+#### Arrow INT32 event stream at EOS
+
+[`Events.trace_indexed`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/Thms.lean)
+pairs the batches of a completed trace with successful group reads in
+order, starting at ordinal zero.
+[`ToIpc.readAll_int32`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Thms.lean)
+uses the actual open and `Events.readAll` result. The checked snapshot
+identifies the group indices with the complete footer list. At one
+requested position, the theorem takes an independent codec-0 column
+witness for each footer group. It preserves the requested leaf ordinal,
+field name and nullability. There is one typed batch per group, with
+exactly that group's row count and ordered nullable slots at the selected
+position. The batch lists stay separate.
+
+[`onlyYStream`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Examples.lean)
+opens the same file with request `[1]`. Optional `y` appears at position
+0 in two batches, `[5, null]` followed by `[null, 5]`. The unselected
+GZIP chunk is never read. An open can succeed even if a later group read
+fails, so the theorem requires end-of-stream. It covers typed events
+only. Serialized IPC agreement and reader completeness remain open.
 
 #### Converse along frame chains and optional chunks
 
