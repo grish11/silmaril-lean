@@ -24,6 +24,11 @@ theorem lookup (r : Rule) (vs : List Cell) (i : Nat) :
 theorem aligned (r : Rule) (i : Nat) : r.move i % 8 = i % 8 := by
   simp [Rule.move, Nat.add_mod]
 
+/-- Move the scratch state through an arbitrary executor continuation. -/
+theorem bindMap {ε α β γ : Type} (m : α → β) (e : Except ε α) (k : β → Except ε γ) :
+    (e.map m >>= k) = (e >>= fun s => k (m s)) := by
+  cases e <;> rfl
+
 variable {ι α : Type} [DecidableEq ι] {edit : Rule → ι → ι}
 
 theorem planned (is : List ι) (plan : ι → Rule) :

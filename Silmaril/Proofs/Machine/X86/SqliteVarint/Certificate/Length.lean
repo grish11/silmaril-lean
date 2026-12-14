@@ -31,10 +31,6 @@ private theorem write (s : Scratch) (d : Varnode) (v : Nat) :
     simp only [Scratch.write, node, aligned]
     split <;> rfl
 
-private theorem bindShift {α : Type} (e : Except Fault Scratch) (k : Scratch → Except Fault α) :
-    (e.map (shift r) >>= k) = (e >>= fun s => k (shift r s)) := by
-  cases e <;> rfl
-
 private theorem copy (ft : Nat) (d a : Varnode) (rest : List Op) (s : Scratch) :
     executeOps ft (.binary .INT_OR d a a :: rest) s =
       executeOps ft (.unary .COPY d a :: rest) s := by
@@ -54,9 +50,9 @@ private theorem ops (ft : Nat) (xs : List Op) (s : Scratch) :
         have hf : f = .COPY := by simpa using (Bool.and_eq_true_iff.mp h).2
         subst f
         rw [copy]
-        simp only [executeOps, size, read, write, bindShift, ih]
-      · simp only [executeOps, size, read, write, bindShift, ih]
-    | binary => simp only [List.map_cons, op, executeOps, size, read, write, bindShift, ih]
+        simp only [executeOps, size, read, write, bindMap, ih]
+      · simp only [executeOps, size, read, write, bindMap, ih]
+    | binary => simp only [List.map_cons, op, executeOps, size, read, write, bindMap, ih]
     | CBRANCH =>
       cases xs with
       | nil => simp only [List.map_cons, List.map_nil, op, executeOps, size, read]; rfl

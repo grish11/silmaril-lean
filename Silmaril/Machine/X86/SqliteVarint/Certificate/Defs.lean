@@ -47,4 +47,30 @@ def check (image : List Byte) (candidate : List Varint.Instr) (cert : List Rule)
   decide (image = lengthImage) && packets edit code candidate cert
 
 end Length
+
+namespace CodecIR
+
+def node (r : Rule) : Codec.Varnode → Codec.Varnode
+  | .u i n => .u (r.move i) n
+  | a => a
+
+def op (r : Rule) : Codec.Op → Codec.Op
+  | .unary f d a =>
+    if r.orCopy && f == .COPY then .binary .INT_OR (node r d) (node r a) (node r a)
+    else .unary f (node r d) (node r a)
+  | .binary f d a b => .binary f (node r d) (node r a) (node r b)
+  | .CBRANCH pc a => .CBRANCH pc (node r a)
+  | .LOAD_RAM d a => .LOAD_RAM (node r d) (node r a)
+  | .STORE_RAM a v => .STORE_RAM (node r a) (node r v)
+  | o => o
+
+/-- Freeze the entire return packet, including the abstracted link read. -/
+def edit (r : Rule) (i : Codec.Instr) : Codec.Instr :=
+  if r = {} ∨ .RETURN .RIP ∈ i.ops then i else { i with ops := i.ops.map (op r) }
+
+def check (image : List Byte) (candidate : List Codec.Instr) (cert : List Rule) : Bool :=
+  decide (image = codecImage) && packets edit Codec.code candidate cert
+
+end CodecIR
+
 end Silmaril.X86.SqliteVarint.Certificate
