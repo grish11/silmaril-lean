@@ -72,7 +72,6 @@ theorem restrictionIso_inclusion (h : ∀ r, S r ↔ P r ∧ Q r) :
 
 end SpecificObj
 
-
 namespace ImagesObj
 
 abbrev satisfies (m : Mode) (P Q : R → Prop) : ObjectProperty (ImagesObj R m P) :=

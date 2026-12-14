@@ -9,7 +9,7 @@ public import Silmaril.Prelude.Image.Thms
 
 namespace Silmaril.Header
 
-universe u v
+universe u v w
 variable {R : Type u} {H : Type v} [Blob.Image R] [Blob.Canon R] [Faithful R]
 variable [Image R H] [Blob.Image H]
 
@@ -55,6 +55,20 @@ theorem canonImage_iff (h : H) (r : R) :
     CanonImage h r ↔ Blob.CanonImage h (Blob.toBlob r) :=
   ⟨fun c => ((isCanon_iff h).1 c.isCanon).toIsAtom.canonImage ((mem_iff h r).1 c.mem),
    fun c => ((isCanon_iff h).2 c.isCanon).toIsAtom.canonImage ((mem_iff h r).2 c.mem)⟩
+
+variable {T : Type w} [Image R T] [Blob.Image T] [Images R T]
+
+/-- Encoding preserves and reflects inclusion, also across different carrier types. -/
+theorem inclusion_iff (h : H) (t : T) :
+    (∀ r : R, IsImage h r → IsImage t r) ↔ (∀ b, Blob.IsImage h b → Blob.IsImage t b) :=
+  ⟨fun f b hb => (commutes (R := R) t b).2
+     (((commutes (R := R) h b).1 hb).imp fun r hr => ⟨f r hr.1, hr.2⟩),
+   fun f r hr => (mem_iff t r).2 (f _ ((mem_iff h r).1 hr))⟩
+
+theorem imageEq_iff (h : H) (t : T) : ImageEq R h t ↔ Blob.ImageEq h t :=
+  ⟨fun e b => ⟨(inclusion_iff h t).1 (fun r => (e r).1) b,
+                (inclusion_iff t h).1 (fun r => (e r).2) b⟩,
+   fun e r => (mem_iff h r).trans ((e _).trans (mem_iff t r).symm)⟩
 
 end Images
 

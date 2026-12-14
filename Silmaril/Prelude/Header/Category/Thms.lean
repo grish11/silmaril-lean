@@ -55,6 +55,21 @@ def terminalOfEquiv (X : SpecificObj R P) (e : X.obj.carrier ≃ {r // P r})
     (ok : ∀ x, (e x).val = X.obj.value x) : IsTerminal X :=
   (restrictedTerminal R P).ofIso (isoRestricted R P X e ok).symm
 
+variable {R P} {Q : R → Prop}
+
+/-- Relax only the proof attached to a restricted raw value. -/
+def restrictedMap (h : ∀ r, P r → Q r) :
+    (inclusion h).obj (restricted R P) ⟶ restricted R Q :=
+  toRestricted R Q _
+
+theorem toRestricted_inclusion (h : ∀ r, P r → Q r) (X : SpecificObj R P) :
+    (inclusion h).map (toRestricted R P X) ≫ restrictedMap h =
+      toRestricted R Q ((inclusion h).obj X) := rfl
+
+theorem restrictedMap_comp {S : R → Prop} (h : ∀ r, P r → Q r) (k : ∀ r, Q r → S r) :
+    (inclusion k).map (restrictedMap h) ≫ restrictedMap k =
+      restrictedMap (fun r e => k r (h r e)) := rfl
+
 end SpecificObj
 
 namespace ImagesObj
@@ -76,6 +91,38 @@ def fullTerminal : IsTerminal (full R P) :=
 def emptyTerminal : IsTerminal (empty R P) :=
   IsTerminal.ofUniqueHom (fun _ => ObjectProperty.homMk ⟨fun _ => .unit, fun _ _ h => h.elim⟩)
     fun _ _ => ObjectProperty.hom_ext _ (ImagesBundle.Hom.ext rfl)
+
+/-- Equality morphisms classify the whole set of possible raw values. -/
+def subsets : ImagesObj R .exact P :=
+  ofRel R .exact {A : R → Prop // ∀ r, A r → P r} (fun A r => A.val r) P
+    fun A => A.property
+
+def toSubsets (X : ImagesObj R .exact P) : X ⟶ subsets R P :=
+  ObjectProperty.homMk ⟨fun x => ⟨X.obj.mem x, X.property x⟩, fun _ _ => Iff.rfl⟩
+
+def subsetsTerminal : IsTerminal (subsets R P) :=
+  IsTerminal.ofUniqueHom (toSubsets R P) fun _ f =>
+    ObjectProperty.hom_ext _ (ImagesBundle.Hom.ext (funext fun x =>
+      Subtype.ext (funext fun r => propext (f.hom.respects x r).symm)))
+
+/-- A forward map from a nonempty carrier to the empty carrier cannot exist,
+even when inclusion points backwards. -/
+theorem not_initial_of_point {m : Mode} (X : ImagesObj R m P) (x : X.obj.carrier) :
+    ¬ Nonempty (IsInitial X) := fun ⟨t⟩ =>
+  PEmpty.elim ((t.to (ofRel R m PEmpty (fun _ _ => False) P fun _ _ h => h.elim)).hom.fn x)
+
+/-- A preserving map from the full point to raw would collapse distinct headers. -/
+theorem raw_not_preserving_terminal {r s : R} (hne : r ≠ s) :
+    ¬ Nonempty (IsTerminal (SpecificObj.asImages .preserve (SpecificObj.raw R))) := by
+  rintro ⟨t⟩
+  let f := t.from (full R fun _ => True)
+  exact hne ((f.hom.respects .unit r trivial).trans (f.hom.respects .unit s trivial).symm)
+
+theorem raw_not_reflecting_terminal :
+    ¬ Nonempty (IsTerminal (SpecificObj.asImages .reflect (SpecificObj.raw R))) := by
+  rintro ⟨t⟩
+  let f := t.from (empty R fun _ => True)
+  exact f.hom.respects .unit (f.hom.fn .unit) rfl
 
 end ImagesObj
 end Silmaril.Header
