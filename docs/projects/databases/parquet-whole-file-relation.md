@@ -1426,6 +1426,36 @@ writer on this independent stream. The general readback theorem
 requires codec-0 flat V2 PLAIN INT32 witnesses for all selected chunks
 and successful conversion. It has no separate reader success premise.
 
+#### IPC schema and stream limits for ordered INT32 projections
+
+[`convert_int32_of_wire`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Writer/Thms.lean)
+uses the file and selected page witnesses of `readAll_int32_of_wire`.
+`observation_int32_batches` identifies the ordered source batches with
+`p.ipcStream`. Conversion therefore runs the checked writer on the
+independent stream, even when an output limit rejects it.
+
+`emitSchema_int32` proves that the mixed writer emits the exact V5
+schema frame assembled from the projected names and repetitions.
+The requested width must fit the field cap. The padded schema metadata
+must be smaller than $2^{31}$ bytes and fit the metadata cap. The size
+includes a 48-byte Message prefix, the padded field-offset vector and
+the padded field fragments, including the UTF-8 bytes of each name.
+The byte tree is well formed. Its eight-byte envelope reads back with
+the exact metadata length.
+
+[`PrefixFits`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Writer/Defs.lean)
+also bounds the group count, the sum of footer group row counts and
+that sum times the requested width. Nulls and repeated selections
+count toward the cell budget. `serialize_int32_prefix` reduces the
+actual serializer to the ordered record writes. It preserves indexed
+errors and places successful records between the schema frame and EOS.
+
+These laws assume no successful parser, writer or reader call.
+General emission still requires each record's layout, size, compilation
+and metadata checks to pass. The final native reader must decode the
+assembled schema and records through EOS and match the writer input.
+The schema envelope proof alone does not establish that comparison.
+
 #### Exact IPC admission for the reordered two-column fixture
 
 [`zyIpc_iff`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Projection/Examples.lean)
@@ -1435,12 +1465,13 @@ and request `[2, 0]`. The necessary and sufficient output limits are
 batch, one batch, two total rows and four total cells. Each limit may
 be raised independently.
 
-`zyRead`, `zySource` and `convert_eos` identify the actual writer input.
+`zyRead`, `observation_int32_batches` and `convert_eos` identify the actual writer input.
 The [writer](../../../Silmaril/Formats/Arrow/MixedFlat/Timestamp/Writer/Defs.lean)
 checks the schema, column types, lengths and nullability, signed sizes,
 record metadata and padded body. It also reads the serialized stream
-and compares it with its input. `zyWriter` reduces these checks with
-arbitrary slack in each budget. The converse uses the writer's batch
+and compares it with its input. `zyWriter` applies `serialize_int32_prefix`
+and reduces the remaining checks with arbitrary slack in each budget.
+The converse uses the writer's batch
 limit and the record checks recovered by `emit_wire` and `emitRecord_wire`.
 
 The converter returns exactly `zyWire`, a 448-byte stream.
