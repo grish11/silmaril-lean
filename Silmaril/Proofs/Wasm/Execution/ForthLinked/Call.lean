@@ -8,10 +8,9 @@ import Silmaril.Wasm.Jco.Real.Step.Thms
 /-! Lifting real invocations through a call site and preserving the installed code. -/
 
 public section
-namespace Silmaril.Proofs.Wasm.Execution.ForthLinked
+namespace Silmaril.Wasm.Execution.ForthLinked.Proofs
 
-open Silmaril.Wasm Silmaril.Wasm.Execution.Core Silmaril.Wasm.Execution.ForthLinked
-open Silmaril.Wasm.Numerics Silmaril.Wasm.Validation
+open Core Numerics Validation
 
 variable {H : Type} {P : Profile} {host : HostSemantics H}
 variable {s t : Store H} {f g : Frame} {a b : Nat} {r : Result}
@@ -85,4 +84,4 @@ theorem invoke_body {dt : DefType} {mi : ModuleInst} {fn : Func} {vs : List Val}
       (by simpa only [Ty.length_ofList] using argc) rfl
   exact start.steps.trans ((Steps.frame (body.label.tail exitLabel)).tail (exitFrame len))
 
-end Silmaril.Proofs.Wasm.Execution.ForthLinked
+end Silmaril.Wasm.Execution.ForthLinked.Proofs

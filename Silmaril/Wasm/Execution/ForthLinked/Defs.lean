@@ -11,7 +11,7 @@ Only the external leaf differs from the closed interpreter.
 @[expose] public section
 namespace Silmaril.Wasm.Execution.ForthLinked
 
-open ForthVM (Cell i32 i64)
+open ForthVM (Cell Answer Stack i32 i64)
 
 def wordSignature : RecType := ⟨[⟨true, [], .func ⟨[i32], [i32]⟩⟩]⟩
 
@@ -31,6 +31,40 @@ def module : Wasm.Module where
   imports := [⟨"dict", "word", .func ⟨0⟩⟩]
   funcs := [entry, worker]
   exports := [⟨"eval", .func ⟨1⟩⟩]
+
+/-! ## The source language -/
+
+/-- Capacity applies to the stack reached by an ordinary Forth instruction. -/
+def accept : List Cell → ForthVM.Action
+  | [] => .next .empty
+  | [x] => .next (.one x)
+  | [x, y] => .next (.two x y)
+  | _ => .answer (-3)
+
+/-- A single packed source instruction. For ordinary digits use Forth's
+operational machine. Seven requests the supplied word. -/
+def instruction (c : Cell) (st : Stack) : ForthVM.Action :=
+  if c = 0 then .answer (ForthVM.encode (some (.ok st.cells)))
+  else if ForthVM.digit c = 7 then .external
+  else match ForthVM.machine.step ⟨[ForthVM.word (ForthVM.digit c)], st.cells, []⟩ with
+    | .halt r => .answer (ForthVM.encode (some r))
+    | .more q => accept q.stack
+
+/-- A pure dictionary is useful when its actual Wasm invocation can be
+realized without a store change. Inspect at most `n` digits. -/
+def pureRun (word : Cell → Cell) : Nat → Cell → Stack → Answer
+  | 0, _, st => ForthVM.encode (some (.ok st.cells))
+  | n+1, c, st =>
+    match instruction c st with
+    | .answer v => v
+    | .next t => pureRun word n (ForthVM.remaining c) t
+    | .external =>
+      match st with
+      | .empty => -2
+      | .one x => pureRun word n (ForthVM.remaining c) (.one (word x))
+      | .two x y => pureRun word n (ForthVM.remaining c) (.two (word x) y)
+
+def pureSpec (word : Cell → Cell) (code input : Cell) : Answer := pureRun word 8 code (.one input)
 
 /-- Two sample dictionaries. Linking does not require either implementation. -/
 inductive Example

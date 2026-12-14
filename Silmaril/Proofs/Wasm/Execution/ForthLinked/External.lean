@@ -5,10 +5,9 @@ public import Silmaril.Proofs.Wasm.Execution.ForthLinked.Call
 /-! The interpreter checks depth before dispatching to the imported function. -/
 
 public section
-namespace Silmaril.Proofs.Wasm.Execution.ForthLinked
+namespace Silmaril.Wasm.Execution.ForthLinked.Proofs
 
-open Silmaril.Wasm Silmaril.Wasm.Execution Silmaril.Wasm.Execution.Core
-open Silmaril.Wasm.Execution.ForthLinked Silmaril.Wasm.Numerics
+open Core Numerics
 open ForthVM (Cell Stack args remaining)
 
 variable {H : Type} {P : Profile} {host : HostSemantics H}
@@ -99,4 +98,4 @@ theorem abrupt_steps (hi : Installed s a b) (hr : r = .trap ∨ ∃ tag, r = .th
   · exact (Step.trapInstrs (vs := [.i32 (remaining c)]) (.inl (by simp))).steps
   · exact (Step.throwRefInstrs (vs := [.i32 (remaining c)]) (.inl (by simp))).steps
 
-end Silmaril.Proofs.Wasm.Execution.ForthLinked
+end Silmaril.Wasm.Execution.ForthLinked.Proofs

@@ -12,7 +12,7 @@ Core invocation of that address, independent of the interpreter's Wasm body.
 namespace Silmaril.Wasm.Execution.ForthLinked
 
 open Core Numerics
-open ForthVM (Cell Answer Stack action remaining)
+open ForthVM (Cell Answer Stack remaining)
 
 variable {H : Type}
 
@@ -29,17 +29,17 @@ def nonempty (x : Cell) : Option Cell → Stack
 termination. A Forth stack fault, in contrast, returns an ordinary i64. -/
 inductive Runs (P : Profile) (host : HostSemantics H) (a : Nat) :
     Store H → Cell → Stack → Store H → Result → Prop where
-  | answer {s c st v} (h : action c st = .answer v) :
+  | answer {s c st v} (h : instruction c st = .answer v) :
       Runs P host a s c st s (.values [.i64 v])
-  | next {s c st st' t r} (h : action c st = .next st')
+  | next {s c st st' t r} (h : instruction c st = .next st')
       (rest : Runs P host a s (remaining c) st' t r) : Runs P host a s c st t r
-  | empty {s c} (h : action c .empty = .external) :
+  | empty {s c} (h : instruction c .empty = .external) :
       Runs P host a s c .empty s (.values [.i64 (-2)])
-  | word {s c x tail s' y t r} (h : action c (nonempty x tail) = .external)
+  | word {s c x tail s' y t r} (h : instruction c (nonempty x tail) = .external)
       (call : Steps P host (invoke s a [.i32 x]) ⟨s', {}, vals [.i32 y]⟩)
       (rest : Runs P host a s' (remaining c) (nonempty y tail) t r) :
       Runs P host a s c (nonempty x tail) t r
-  | abrupt {s c x tail t r} (h : action c (nonempty x tail) = .external)
+  | abrupt {s c x tail t r} (h : instruction c (nonempty x tail) = .external)
       (call : Steps P host (invoke s a [.i32 x]) ⟨t, {}, r.toAdmin⟩)
       (hr : r = .trap ∨ ∃ tag, r = .throw tag) :
       Runs P host a s c (nonempty x tail) t r

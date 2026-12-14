@@ -34,7 +34,6 @@ def resolveWord? (s : Store H) (dict : ModuleInst) : Option Nat := do
   let .wasm _ := fi.code | none
   if fi.type = wordType then some a else none
 
-
 /-- Preserve every existing instance, including the module captured by the word. -/
 def linked (s : Store H) (a : Nat) : Store H :=
   let mi := modInst a s.funcs.length

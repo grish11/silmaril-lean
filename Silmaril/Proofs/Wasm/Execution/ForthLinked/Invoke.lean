@@ -1,15 +1,15 @@
 module
 
 public import Silmaril.Proofs.Wasm.Execution.ForthLinked.External
+import Silmaril.Proofs.Wasm.Execution.ForthLinked.Source
 import Silmaril.Wasm.Execution.ForthVM.Thms
 
-/-! Induction over the open machine, using the closed interpreter's dispatch theorem. -/
+/-! Induction over the open machine, using the shared dispatch theorem. -/
 
 public section
-namespace Silmaril.Proofs.Wasm.Execution.ForthLinked
+namespace Silmaril.Wasm.Execution.ForthLinked.Proofs
 
-open Silmaril.Wasm Silmaril.Wasm.Execution Silmaril.Wasm.Execution.Core
-open Silmaril.Wasm.Execution.ForthLinked Silmaril.Wasm.Numerics Silmaril.Wasm.Validation
+open Core Numerics Validation
 open ForthVM (Cell Stack args)
 
 variable {H : Type} {P : Profile} {host : HostSemantics H}
@@ -45,24 +45,24 @@ private theorem worker_steps (keep : KeepsFunctions host)
   induction run with
   | answer h =>
     apply from_leaf hi len
-    rw [h]
+    rw [action_eq, h]
     exact .refl
   | next h _ ih =>
     apply from_leaf hi len
-    rw [h]
+    rw [action_eq, h]
     exact call_steps (idx := ⟨2⟩) rfl hi.workerAt (ih hi len)
   | empty h =>
     apply from_leaf hi len
-    rw [h]
+    rw [action_eq, h]
     exact empty_steps
   | word h call _ ih =>
     have hi' := installed_of_prefix hi (steps_prefix keep call)
     apply from_leaf hi len
-    rw [h]
+    rw [action_eq, h]
     exact word_steps hi call (call_steps (idx := ⟨2⟩) rfl hi'.workerAt (ih hi' len))
   | abrupt h call hr =>
     apply from_leaf hi len
-    rw [h]
+    rw [action_eq, h]
     exact abrupt_steps hi hr call
 
 theorem invoke_steps (keep : KeepsFunctions host) (hi : Installed s a b)
@@ -72,4 +72,4 @@ theorem invoke_steps (keep : KeepsFunctions host) (hi : Installed s a b)
   have call := call_steps (f := f) (idx := ⟨2⟩) rfl hi.workerAt (worker_steps keep run hi)
   exact invoke_body hi.entryAt entry_expand rfl (arity run) (ForthVM.entry_steps rfl call)
 
-end Silmaril.Proofs.Wasm.Execution.ForthLinked
+end Silmaril.Wasm.Execution.ForthLinked.Proofs
