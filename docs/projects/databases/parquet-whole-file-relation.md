@@ -1450,11 +1450,39 @@ count toward the cell budget. `serialize_int32_prefix` reduces the
 actual serializer to the ordered record writes. It preserves indexed
 errors and places successful records between the schema frame and EOS.
 
-These laws assume no successful parser, writer or reader call.
-General emission still requires each record's layout, size, compilation
-and metadata checks to pass. The final native reader must decode the
-assembled schema and records through EOS and match the writer input.
-The schema envelope proof alone does not establish that comparison.
+#### INT32 record layout, framing and metadata readback
+
+The [record laws](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Writer/Record/Thms.lean)
+apply to each footer group in the converter's independent writer input.
+`compile_int32_record` derives the slot count and required presence
+from the selected byte witnesses. Optional slots may be null anywhere.
+Each field contributes a node with the original row and null counts,
+a validity bitmap and little-endian values, in request order.
+`packed_int32_record` gives the exact buffer windows and aligned body.
+
+For width $w$ and group row count $r$, metadata occupies $104 + 48w$
+bytes. Each column contributes $\lceil r/8 \rceil$ bitmap bytes and
+$4r$ value bytes, each rounded up separately to a multiple of eight.
+At zero rows there are still two descriptors per field and the body
+is empty. This does not extend Parquet source admission.
+
+In addition to `PrefixFits`,
+[`RecordFits`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Writer/Record/Defs.lean)
+bounds the group rows and body size below $2^{63}$ and the metadata
+size below $2^{31}$. All three must fit their configured IPC caps.
+`checkRecord_int32`, `record_int32_admitted` and `frame_int32_record`
+derive the writer checks, metadata serialization and readable frame
+envelope without a writer or reader success premise. Descriptor offsets,
+lengths and null counts fit the signed limits by construction.
+
+`emitRecord_int32_iff` isolates the remaining record check.
+`Arrow.readMessage` must recover the specified record message from
+the full window of its encoded metadata. `serialize_int32_records_iff`
+composes this characterization with `serialize_int32_prefix` across
+all groups. The exact bytes are the schema, one record frame per group
+in footer order and EOS. General acceptance of those FlatBuffers
+windows remains open. The checked writer also compares native readback
+of the entire stream with its input before returning the bytes.
 
 #### Exact IPC admission for the reordered two-column fixture
 
@@ -1469,8 +1497,9 @@ be raised independently.
 The [writer](../../../Silmaril/Formats/Arrow/MixedFlat/Timestamp/Writer/Defs.lean)
 checks the schema, column types, lengths and nullability, signed sizes,
 record metadata and padded body. It also reads the serialized stream
-and compares it with its input. `zyWriter` applies `serialize_int32_prefix`
-and reduces the remaining checks with arbitrary slack in each budget.
+and compares it with its input. `zyWriter` applies `serialize_int32_records_iff`
+and checks both the metadata window and the native stream with
+arbitrary slack in each budget.
 The converse uses the writer's batch
 limit and the record checks recovered by `emit_wire` and `emitRecord_wire`.
 
