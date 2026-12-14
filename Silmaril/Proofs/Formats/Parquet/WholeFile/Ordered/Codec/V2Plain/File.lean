@@ -30,10 +30,11 @@ public theorem file_required {limits : Int32ByteArrayGroup.Limits} (file : File 
   cases Option.some.inj layout
   exact List.all_eq_true.mp (required_mask mask).2.2 v hx
 
-public theorem readFile_complete {limits : Int32ByteArrayGroup.Limits} (file : File limits) :
-    Ordered.Codec.readFile limits file.bytes = .ok file.denote := by
+public theorem readGroups_complete {limits : Int32ByteArrayGroup.Limits} (file : File limits) :
+    ∃ (c : Ordered.Checked) (eq : file.schema = c.schema),
+      Ordered.openFile limits file.bytes = .ok c ∧
+      (List.range c.snapshot.groupCount).mapM (Ordered.Codec.readGroup c limits) = .ok (eq ▸ file.groups) := by
   obtain ⟨src, cap, span, m, types, framing, wire, valid, schema, order, groups, all⟩ := file
-  change Ordered.Codec.readFile limits src = .ok ⟨schema, (groups.map AlignedColumns.toRows).flatten⟩
   obtain ⟨s, checked, bytes, footer, metadata⟩ :=
     Snapshot.check_flat_typed_wire (Failure := Unit) framing wire valid
   obtain ⟨root, leaves, shape, _, _, _, arity, _, names, typed⟩ := valid.schema
@@ -77,6 +78,14 @@ public theorem readFile_complete {limits : Int32ByteArrayGroup.Limits} (file : F
         (by rw [bytes, footer]; exact col)
     simp only [List.get_eq_getElem] at count
     simp only [readGroup, found, seq, bind, Except.bind, ← count, dite_eq_left groups[j].length_eq, pure, Except.pure]
-  simp only [Ordered.Codec.readFile, opened, reads, Except.mapError, bind, Except.bind, pure, Except.pure]
+  exact ⟨c, rfl, opened, reads⟩
+
+public theorem readFile_complete {limits : Int32ByteArrayGroup.Limits} (file : File limits) :
+    Ordered.Codec.readFile limits file.bytes = .ok file.denote := by
+  obtain ⟨c, eq, opened, reads⟩ := readGroups_complete file
+  cases file
+  dsimp only at eq
+  cases eq
+  simp only [Ordered.Codec.readFile, File.denote, opened, reads, Except.mapError, bind, Except.bind, pure, Except.pure]
 
 end Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain

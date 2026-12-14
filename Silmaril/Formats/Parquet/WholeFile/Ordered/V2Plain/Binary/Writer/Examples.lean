@@ -41,4 +41,24 @@ theorem mixed_body_refused :
       source (fun s => ⟨s.width, Fin.rev⟩) = .error (.writer (.batch 0 (.ipc (.limit .bodyBytes)))) :=
   Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.mixed_body_refused
 
+open Silmaril.Relational
+open Arrow.RecursiveSchema.Binary.Stream.Writer (emit Readback)
+
+/-- The native writer keeps an empty first group and repeats the opaque
+column in the second. A one-batch limit refuses the same inputs. -/
+theorem repeated_groups :
+    let q : Scan.Projection Binary.Examples.sourceSchema := ⟨2, fun _ => ⟨0, by decide⟩⟩
+    let groups := [⟨0, fun _ => [], fun _ => rfl⟩, Binary.Examples.slots]
+    let output : Arrow.RecursiveSchema.Binary.Stream.Limits :=
+      { slots := 6
+        schema := { depth := 1, ipc := { batches := 2, fields := 2, rows := 3, metadataBytes := 240, bodyBytes := 64 } } }
+    let inputs := groups.map (Binary.batch q)
+    let bytes := Binary.Writer.wire q groups
+    emit output (Binary.schema q) inputs = .ok bytes ∧
+      Readback output ⟨[.node "b" true .binary [], .node "b" true .binary []]⟩
+        [⟨0, []⟩, ⟨3, [[none, none], [some (.binary []), some (.binary [])],
+          [some (.binary [255, 0, 128]), some (.binary [255, 0, 128])]]⟩] bytes ∧
+      emit { output with schema.ipc.batches := 1 } (Binary.schema q) inputs = .error (.batchLimit 2 1) :=
+  Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.repeated_groups
+
 end Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Examples

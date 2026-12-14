@@ -73,8 +73,8 @@ private theorem rows_ok {depth : Nat} {fs : List (Arrow.RecursiveSchema.Field Ar
     simp [Rows.checkRows, h, t, bind, Except.bind, pure, Except.pure]
     exact ⟨head.down, tail.down⟩
 
-theorem checkRows (file : File limits) (q : Scan.Projection file.schema)
-    (g : Scan.Columns file.schema Value) (mem : g ∈ file.groups) (depth : Nat) :
+theorem checkRows_of_required (q : Scan.Projection s) (g : Scan.Columns s Value)
+    (slots : RequiredSlots q g) (depth : Nat) :
     ∃ checked, Rows.checkRows (depth + 1) (schema q).fields 0 (batch q g).rows = .ok checked := by
   apply rows_ok
   intro r hr
@@ -87,7 +87,7 @@ theorem checkRows (file : File limits) (q : Scan.Projection file.schema)
   have hv : x i ∈ g.values i := by
     rw [← column_rows]
     exact List.mem_map_of_mem hx
-  have h := cell_ok depth (file.schema.kind i) (x i) (fun req => required file g mem i req (x i) hv)
+  have h := cell_ok depth (s.kind i) (x i) (fun req => slots ⟨j, bound⟩ req (x i) hv)
   simp only [List.get_eq_getElem, schema, row]
   rw [List.getElem_ofFn, List.getElem_ofFn]
   exact h

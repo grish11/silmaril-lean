@@ -54,6 +54,14 @@ theorem readBound_complete {field : String × Kind} (b : FlatColumn.Binding snap
 
 namespace File
 
+/-- Before flattening, the actual group walk returns the independently
+witnessed columns in footer order, at the checked schema. -/
+theorem readGroups_complete (file : File limits) :
+    ∃ (c : Ordered.Checked) (eq : file.schema = c.schema),
+      Ordered.openFile limits file.bytes = .ok c ∧
+      (List.range c.snapshot.groupCount).mapM (Ordered.Codec.readGroup c limits) = .ok (eq ▸ file.groups) :=
+  Proofs.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.readGroups_complete file
+
 /-- Every footer group and every leaf participate in the independent
 table. The reader returns the original schema and ordered rows. -/
 theorem readFile_complete (file : File limits) : Codec.readFile limits file.bytes = .ok file.denote :=

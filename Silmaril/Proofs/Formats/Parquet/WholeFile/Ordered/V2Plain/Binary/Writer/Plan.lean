@@ -221,10 +221,9 @@ private theorem plan (cs : List Column) (rs : List (List (Option Value))) (n : N
     ne_eq, not_true_eq_false, List.length_map, Nat.not_lt.mpr caps.fields, empty, checkColumns, Nat.zero_add,
     caps.slots, depth, Bool.false_eq_true, ↓reduceIte, rows, bind, Except.bind, List.map_map, Function.comp_def, walk]
 
-variable {limits : Int32ByteArrayGroup.Limits} (file : File limits) (q : Scan.Projection file.schema)
-  (g : Scan.Columns file.schema WholeFile.Value)
+variable {s : Scan.Schema String WholeFile.Kind} (q : Scan.Projection s) (g : Scan.Columns s WholeFile.Value)
 
-public theorem plan_record (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowCount (columns q g)) :
+public theorem plan_record (slots : Binary.RequiredSlots q g) (caps : RecordBounds ipc g.rowCount (columns q g)) :
     ∃ p, planWith access ipc (Binary.schema q) (Binary.batch q g) = .ok p ∧
       encode g.rowCount p = record g.rowCount (columns q g) ∧
       p.parts.size = ((columns q g).map Column.bufferCount).sum ∧
@@ -237,7 +236,7 @@ public theorem plan_record (mem : g ∈ file.groups) (caps : RecordBounds ipc g.
   have well : ∀ c ∈ cs, c.slots.length = g.rowCount ∧ present c := by
     intro c h
     obtain ⟨j, rfl⟩ := List.mem_ofFn.mp h
-    exact ⟨g.length_eq _, Binary.required file g mem (q.index j)⟩
+    exact ⟨g.length_eq _, slots j⟩
   have wide : ∀ r ∈ rs, r.length = cs.length := by
     intro r h
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp h

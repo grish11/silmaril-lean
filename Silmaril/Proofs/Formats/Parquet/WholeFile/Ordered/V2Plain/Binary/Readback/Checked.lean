@@ -7,8 +7,7 @@ import Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Readback
 namespace Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Readback
 
 open Silmaril.Formats Silmaril.Relational
-open Parquet.WholeFile.Ordered.V2Plain (File)
-open Parquet.WholeFile.Ordered.V2Plain.Binary (batch schema field row value)
+open Parquet.WholeFile.Ordered.V2Plain.Binary (RequiredSlots batch schema field row value)
 open Parquet.WholeFile.Ordered.V2Plain.Binary.Writer
 open Arrow.RecursiveSchema.Writer (equalFields equalFieldFor)
 open Arrow.RecursiveSchema.Binary.Stream.Writer (emit agrees equalBatch equalCell)
@@ -57,20 +56,19 @@ private theorem batch_self (deep : 0 < q.width → 0 < depth) (g : Scan.Columns 
   obtain ⟨d, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : depth ≠ 0)
   exact cell_self _ _ d
 
-variable {limits : Parquet.Int32ByteArrayGroup.Limits} (file : File limits) (q : Scan.Projection file.schema)
-  {ipc : Arrow.RecursiveSchema.Binary.Stream.Limits}
+variable {groups : List (Scan.Columns s Parquet.WholeFile.Value)} {ipc : Arrow.RecursiveSchema.Binary.Stream.Limits}
 
 /-- The comparison is depth-limited, even on identical inputs. A
 projected position implies positive depth. Empty rows need no fuel. -/
-public theorem emit_file (caps : Bounds ipc q file.groups) :
-    emit ipc (schema q) (file.groups.map (batch q)) = .ok (wire q file.groups) := by
-  obtain ⟨trace, read, fields, _, batches, _⟩ := read_file file q caps
-  have same : agrees ipc.schema.depth (schema q) (file.groups.map (batch q)) trace = true := by
+public theorem emit_groups (slots : ∀ g ∈ groups, RequiredSlots q g) (caps : Bounds ipc q groups) :
+    emit ipc (schema q) (groups.map (batch q)) = .ok (wire q groups) := by
+  obtain ⟨trace, read, fields, _, batches, _⟩ := read_groups q slots caps
+  have same : agrees ipc.schema.depth (schema q) (groups.map (batch q)) trace = true := by
     simp only [agrees, fields, batches, schema_self q caps.depth, Bool.true_and]
     apply eqv
     intro b mem
     obtain ⟨g, _, rfl⟩ := List.mem_map.mp mem
     exact batch_self q caps.depth g
-  simp [emit, serialize_file file q caps, read, same, Except.mapError, bind, Except.bind, pure, Except.pure]
+  simp [emit, serialize_groups q slots caps, read, same, Except.mapError, bind, Except.bind, pure, Except.pure]
 
 end Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Readback

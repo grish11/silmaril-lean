@@ -21,6 +21,12 @@ def value : (kind : Kind) → Value kind → Arrow.RecursiveSchema.Binary.Rows.V
 
 variable {s : Scan.Schema String Kind}
 
+/-- Only requested required fields must be free of nulls. The other
+positions and the physical encoding of every field are immaterial. -/
+def RequiredSlots (q : Scan.Projection s) (g : Scan.Columns s Value) : Prop :=
+  ∀ j : Fin q.width, (s.kind (q.index j)).2.layout = .required →
+    ∀ v ∈ g.values (q.index j), v.isSome
+
 def schema (q : Scan.Projection s) : Arrow.RecursiveSchema.Binary.Schema :=
   ⟨List.ofFn fun j => field (s.kind (q.index j))⟩
 
