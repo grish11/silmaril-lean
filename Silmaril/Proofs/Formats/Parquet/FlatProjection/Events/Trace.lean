@@ -89,6 +89,12 @@ theorem trace_indexed {checked : Checked} {limits : Limits}
       checked.indices (checked.trace limits).batches :=
   List.mapM_eq_ok_iff_forall₂.mp (traceGroups_eos checked.indices eos)
 
+theorem trace_of_indexed {checked : Checked} {limits : Limits} {batches : List (Scan.Columns checked.schema Cell)}
+    (reads : List.Forall₂ (fun j batch => checked.readGroup limits j = .ok batch) checked.indices batches) :
+    checked.trace limits = ⟨batches, .eos⟩ := by
+  have h := traceGroups_append (rest := []) (List.mapM_eq_ok_iff_forall₂.mpr reads)
+  simpa only [Checked.trace, Checked.traceGroups, List.append_nil] using h
+
 theorem trace_scan (checked : Checked) (limits : Limits) (p : Scan.Projection checked.schema)
     (eos : (checked.trace limits).termination = .eos) :
     (checked.trace limits).scan p (fun _ => some true) = (checked.project p).trace limits := by

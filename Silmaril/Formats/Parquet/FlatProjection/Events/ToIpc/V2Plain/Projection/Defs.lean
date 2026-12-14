@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.FlatProjection.Events.Defs
-public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Defs
+public import Silmaril.Formats.Parquet.Int32ByteArrayGroup.V2Plain.Column.Defs
 import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Thms
 
 public section
@@ -37,6 +37,20 @@ theorem length_slots (i : Fin checked.width) (j : Fin checked.snapshot.metadata.
     (p.slots i j).length = checked.snapshot.metadata.rowGroups[j.val].numRows.toNat := by
   obtain ⟨_, _, _, column⟩ := p.witness i j
   exact column.facts.2.2.1
+
+/-- One typed reference batch, in request order. The schema equality
+transports the independent slots to the checked reader's cell types. -/
+@[expose] def groupBatch (j : Fin checked.snapshot.metadata.rowGroups.length) : Scan.Columns checked.schema Cell :=
+  p.schema_eq.symm ▸ (⟨checked.snapshot.metadata.rowGroups[j.val].numRows.toNat,
+    fun i => p.slots i j, fun i => p.length_slots i j⟩ : Scan.Columns p.schema Cell)
+
+/-- Only requested chunks must fit. Their footer ordinals and spans are
+fixed by the column witnesses. -/
+@[expose] def GroupFits (limits : FlatColumn.Limits) (j : Fin checked.snapshot.metadata.rowGroups.length) : Prop :=
+  let group := checked.snapshot.metadata.rowGroups[j.val]
+  ∀ i chunk span, group.columns[(p.binding i).columnOrdinal]? = some chunk →
+    Page.columnSpan checked.snapshot.footer.start chunk.metadata = some span →
+    Int32ByteArrayGroup.V2Plain.ColumnFits limits checked.snapshot.bytes group chunk span
 
 /-- Concatenate in footer group order, counting every slot including nulls. -/
 @[expose] def batch : Scan.Columns p.schema Cell where

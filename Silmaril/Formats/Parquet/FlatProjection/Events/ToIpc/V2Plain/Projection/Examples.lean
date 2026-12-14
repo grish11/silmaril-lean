@@ -3,11 +3,10 @@ module
 public import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Projection.Thms
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Examples
 public import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.Defs
+import Silmaril.Formats.Parquet.Page.Header.Wire.Chain.Thms
 import all Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Examples
 import all Silmaril.Formats.Parquet.FlatColumn.Defs
 import all Silmaril.Formats.Parquet.FlatProjection.Defs
-import all Silmaril.Formats.Parquet.Int32ByteArrayGroup.Defs
-import all Silmaril.Formats.Parquet.FlatScan.Scalar.Defs
 import all Silmaril.Formats.Parquet.Snapshot.Defs
 import all Silmaril.Formats.Parquet.Page.Header.Defs
 import all Silmaril.Formats.ThriftCompact.Traversal.Defs
@@ -54,6 +53,57 @@ def zyProjection : Int32Projection zy {} where
     rw [raw] at col
     exact ⟨c, spans (index i), by rw [leaves.ordinal]; exact pos, col⟩
 
+private theorem optionalFits (name : String) (start : Nat)
+    (frame : Page.readChunk {} source ⟨start, start + 27⟩ = .ok [optionalFrame start]) :
+    Int32ByteArrayGroup.V2Plain.ColumnFits {} source group (column name start) ⟨start, start + 27⟩ := by
+  have size : (27 : Int) ≤ ({} : FlatColumn.Limits).maxChunkBytes := by decide
+  refine ⟨by decide, ?_, size, size, ?_⟩
+  · change ∀ tag ∈ [0, 3], tag = 0 ∨ tag = 3
+    simp
+  · intro fs wire f mem
+    rw [Except.ok.inj ((Page.HeaderWire.readChunk_wire wire).symm.trans frame)] at mem
+    cases List.mem_singleton.mp mem
+    exact ⟨rfl, by change 6 ≤ ({} : FlatColumn.Limits).maxPageBytes; decide⟩
+
+private theorem zyFits (j : Fin zy.snapshot.metadata.rowGroups.length) : zyProjection.GroupFits {} j := by
+  have first : j = ⟨0, by decide⟩ := Subsingleton.elim (α := Fin 1) _ _
+  subst j
+  intro i chunk span pos loc
+  rcases i with ⟨_ | _ | k, h⟩
+  · change some (column "z" 79) = some chunk at pos
+    cases Option.some.inj pos
+    change some ⟨79, 106⟩ = some span at loc
+    cases Option.some.inj loc
+    exact optionalFits "z" 79 (by decide +kernel)
+  · change some (column "y" 52) = some chunk at pos
+    cases Option.some.inj pos
+    change some ⟨52, 79⟩ = some span at loc
+    cases Option.some.inj loc
+    exact optionalFits "y" 52 (by decide +kernel)
+  · change k + 2 < 2 at h
+    omega
+
+/-- The typed source returns exactly one independently specified batch at EOS. -/
+theorem zyRead :
+    FlatProjection.Events.readAll {} source #[2, 0] =
+      .ok ⟨zy.schema, ⟨[zyProjection.groupBatch ⟨0, by decide⟩], .eos⟩⟩ :=
+  FlatProjection.Events.readAll_int32_complete opened (by decide) zyProjection zyFits
+
+private theorem batchInput_cast {s t : FlatProjection.Events.ToIpc.Schema} (h : s = t)
+    (b : Silmaril.Relational.Scan.Columns s FlatProjection.Events.Cell) :
+    FlatProjection.Events.ToIpc.batchInput (h ▸ b) = FlatProjection.Events.ToIpc.batchInput b := by
+  cases h
+  rfl
+
+/-- The projected group retains both null masks at the requested positions. -/
+theorem zyGroup :
+    (zy.readGroup {} 0).map FlatProjection.Events.ToIpc.batchInput =
+      .ok ⟨2, [.int32 [none, some 5], .int32 [some 5, none]]⟩ := by
+  have read := FlatProjection.Events.readGroup_int32_complete (limits := {}) zyProjection (by decide)
+    ⟨0, by decide⟩ rfl (zyFits _)
+  simp only [read, Except.map, Int32Projection.groupBatch, batchInput_cast]
+  rfl
+
 /-- GZIP x is not selected. Both optional columns contain only 5 when
 present, so these ordered rows distinguish the two null masks. -/
 theorem zyEquivalent :
@@ -62,7 +112,8 @@ theorem zyEquivalent :
         [(none, some 5), (some 5, none)] ∧
       Arrow.Events.EventStream.Equivalent (FlatProjection.Events.readAll {} source #[2, 0])
         (.ok ⟨zyProjection.schema, zyProjection.trace⟩) := by
-  have eos : (zy.trace {}).termination = .eos := by decide +kernel
+  have eos := congrArg Arrow.Events.Trace.termination
+    (FlatProjection.Events.trace_int32_complete opened (by decide) zyProjection zyFits)
   exact ⟨rfl, rfl, FlatProjection.Events.readAll_int32_equivalent opened (by decide) zyProjection eos⟩
 
 end Silmaril.Formats.Parquet.FlatColumn.Expanded.OrderedInt32.Examples

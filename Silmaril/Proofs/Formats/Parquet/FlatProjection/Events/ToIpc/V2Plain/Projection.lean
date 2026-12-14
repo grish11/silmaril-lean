@@ -3,6 +3,10 @@ module
 public import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Projection.Defs
 import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Collect.Thms
 import Silmaril.Formats.Parquet.FlatProjection.Events.Thms
+import Silmaril.Formats.Parquet.Int32ByteArrayGroup.V2Plain.Column.Thms
+import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Thms
+import Silmaril.Formats.Parquet.Snapshot.Thms
+import Mathlib.Data.List.Forall2
 import Silmaril.Formats.Arrow.Events.Thms
 import Silmaril.Semantics.Relational.Table.Thms
 
@@ -52,5 +56,45 @@ theorem readAll_int32_equivalent {checked : Checked} {limits : Limits} {input : 
   obtain ⟨_, collected⟩ := ToIpc.readAll_collect_int32 opened (p.selected i) (p.witness i) read eos
   rw [read] at collected
   exact congrArg Prod.snd (Except.ok.inj collected)
+
+theorem readGroup_int32_complete {checked : Checked} {limits : Limits}
+    (p : Int32Projection checked limits.primitive.column.column.framing) (nonempty : 0 < checked.width)
+    (j : Fin checked.snapshot.metadata.rowGroups.length)
+    (atGroup : checked.snapshot.groupAt j.val = some checked.snapshot.metadata.rowGroups[j.val])
+    (fits : p.GroupFits limits.primitive.column.column j) :
+    checked.readGroup limits j.val = .ok (p.groupBatch j) := by
+  -- Identify the binding family so the schema transport in groupBatch reduces.
+  obtain ⟨snapshot, width, bindings⟩ := checked
+  obtain ⟨name, layout, binding, selected, slots, witness⟩ := p
+  revert j name layout slots
+  dsimp only
+  intro j atGroup name layout binding selected slots witness fits
+  have eq := funext selected
+  subst bindings
+  apply readGroup_columns.mpr
+  constructor
+  · obtain ⟨_, _, pos, col⟩ := witness ⟨0, nonempty⟩ j
+    have rows := (fits _ _ _ pos col.facts.1).rows
+    simp [Checked.groupRows, atGroup, Nat.not_lt.mpr rows, Int32Projection.groupBatch, pure, Except.pure]
+  · intro i
+    obtain ⟨_, _, pos, col⟩ := witness i j
+    have read := Int32ByteArrayGroup.V2Plain.readColumnFor_complete (limits := limits.primitive.column)
+      atGroup pos col (fits i _ _ pos col.facts.1)
+    simp [Bound.read, FlatColumn.readColumn, read, Except.mapError, Int32Projection.groupBatch]
+
+theorem trace_int32_complete {checked : Checked} {limits : Limits} {input : Bytes} {ordinals : Array Nat}
+    (opened : openFile limits input ordinals = .ok checked) (nonempty : 0 < ordinals.size)
+    (p : Int32Projection checked limits.primitive.column.column.framing)
+    (fits : ∀ j, p.GroupFits limits.primitive.column.column j) :
+    checked.trace limits = ⟨List.ofFn p.groupBatch, .eos⟩ := by
+  obtain ⟨snap, width, _⟩ := openFile_exact opened
+  obtain ⟨count, groups⟩ := Snapshot.check_groups snap
+  apply trace_of_indexed
+  rw [Checked.indices, count, List.forall₂_iff_get]
+  refine ⟨by simp, ?_⟩
+  intro j hj _
+  have lt : j < checked.snapshot.metadata.rowGroups.length := by simpa using hj
+  have atGroup := (groups j).trans (List.getElem?_eq_getElem lt)
+  simpa using readGroup_int32_complete p (width.symm ▸ nonempty) ⟨j, lt⟩ atGroup (fits ⟨j, lt⟩)
 
 end Silmaril.Proofs.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Projection
