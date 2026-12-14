@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Thms
+public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Reader.Thms
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Examples
 import all Silmaril.Formats.Parquet.Int32ByteArrayGroup.V2Plain.ByteArray.Examples
 import Silmaril.Formats.Parquet.FlatColumn.Expanded.Optional.Thms
@@ -309,6 +309,29 @@ theorem mixed_read_columns :
   exact ⟨s, checked, y, b, bindY, posY, bindB, posB,
     readY 0 (by decide) group (chunk false) rfl rfl (chunkFits false) (noCRC false),
     readB 0 (by decide) group (chunk true) rfl rfl (chunkFits true) (noCRC true)⟩
+
+private theorem readerFits : mixed.ReaderFits := by
+  refine ⟨by decide +kernel, ?_⟩
+  intro g hg c hc
+  cases List.mem_singleton.mp hg
+  rcases List.mem_cons.mp hc with rfl | tail
+  · exact ⟨chunkFits false, noCRC false⟩
+  cases List.mem_singleton.mp tail
+  exact ⟨chunkFits true, noCRC true⟩
+
+/-- Actual whole-file read at a zero value-byte cap. Footer-ordered rows
+distinguish a null from a present zero-length binary value. -/
+theorem mixed_read_file :
+    ∃ rows : Scan.Table schema WholeFile.Value, Ordered.readFile limits source = .ok ⟨schema, rows⟩ ∧
+      rows.map (· ⟨0, by decide⟩) = [some (5 : Int32), none] ∧
+      rows.map (· ⟨1, by decide⟩) = [none, some Bytes.empty] :=
+  ⟨mixed.denote.rows, mixed.readFile_complete readerFits, mixed.project ⟨0, by decide⟩, mixed.project ⟨1, by decide⟩⟩
+
+/-- The same file fails before snapshot parsing if the byte cap is one short. -/
+theorem mixed_file_limit :
+    Ordered.readFile { limits with maxFileBytes := 153 } source = .error (.fileByteLimit 153 154) := by
+  have size : source.length = 154 := by decide +kernel
+  simp [Ordered.readFile, Ordered.openFile, size, bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
 
 /-- At the fixture's parsing limits, every independent derivation has
 these same two fields and ordered projections, including present empty bytes. -/
