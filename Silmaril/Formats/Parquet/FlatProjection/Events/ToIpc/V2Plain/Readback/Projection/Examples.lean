@@ -3,6 +3,8 @@ module
 public import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Readback.Projection.Thms
 public import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Projection.Examples
 import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.Thms
+import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Writer.Thms
+import all Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Projection.Examples
 import Silmaril.Formats.Arrow.MixedFlat.Timestamp.Writer.Thms
 import Silmaril.Formats.Arrow.MixedFlat.Timestamp.Thms
 import all Silmaril.Formats.Arrow.Metadata.Defs
@@ -52,17 +54,23 @@ structure ZyOutputFits (output : Arrow.ObservationLimits) : Prop where
 
 private theorem zyConvert (output : Arrow.ObservationLimits) :
     convert {} output source #[2, 0] = (emit output zyBatches).mapError .writer := by
-  have observed := zySource
-  rw [zyRead] at observed
   rw [convert_eos zyRead rfl]
   exact congrArg (fun s => (emit output s).mapError FlatProjection.Events.ToIpc.Error.writer)
-    (congrArg Prod.fst (Except.ok.inj observed))
+    (observation_int32_batches zyProjection)
 
-/-- Kernel reduction with symbolic slack in each limit checks serialization
-and the native reader on the same schema, record and EOS bytes. -/
+/-- The projection theorem admits the stream and schema. Kernel reduction
+checks the remaining record and native readback at every sufficient budget. -/
 theorem zyWriter {output : Arrow.ObservationLimits} (fits : ZyOutputFits output) :
     emit output zyBatches = .ok zyWire ∧
       Arrow.MixedFlat.Timestamp.readSchema output.ipc zyWire = .ok (zyBatches.fields, 200) := by
+  have size : zyProjection.schemaSize = 192 := by decide +kernel
+  have caps : zyProjection.PrefixFits output :=
+    ⟨fits.fields, by rw [size]; decide, by rw [size]; exact le_trans (by decide) fits.metadata,
+      fits.batches, fits.totalRows, fits.totalCells⟩
+  have admitted := serialize_int32_prefix zyProjection caps
+  rw [show zyProjection.ipcStream = zyBatches from rfl,
+    show zyProjection.schemaFrame = zySchemaFrame from rfl] at admitted
+  rw [emit, admitted]
   obtain ⟨⟨m, b, w, r, n⟩, t, c⟩ := output
   obtain ⟨hm, hb, hw, hr, hn, ht, hc⟩ := fits
   dsimp only at hm hb hw hr hn ht hc
