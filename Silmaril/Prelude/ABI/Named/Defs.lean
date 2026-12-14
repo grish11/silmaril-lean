@@ -31,6 +31,14 @@ def optionalLabel (f : α → Option ι × τ) : FieldLabel α ⊕ δ → Option
   | .inl (key, x) => ((f x).1, .inl (key, (f x).2))
   | .inr gap => (none, .inr gap)
 
+/-- Reattach the optional name to field tags. Padding carries no name. -/
+def restoreLabel : Option ι × (FieldLabel τ ⊕ δ) → FieldLabel (Option ι × τ) ⊕ δ
+  | (name, .inl (key, t)) => .inl (key, (name, t))
+  | (_, .inr gap) => .inr gap
+
+@[simp] theorem restoreLabel_optionalLabel (x : FieldLabel (Option ι × τ) ⊕ δ) :
+    restoreLabel (optionalLabel id x) = x := by cases x <;> rfl
+
 namespace Plan
 
 variable (p : Plan α) (tailPad : Bool) (pad : Span → δ)

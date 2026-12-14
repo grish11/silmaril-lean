@@ -41,6 +41,17 @@ def filledSet : Named.Disjoint (FieldLabel α ⊕ δ) :=
 def filledNamed (f : α → Option ι × τ) : Named.Disjoint (Option ι × (FieldLabel τ ⊕ δ)) :=
   (p.filledSet tailPad pad).relabel (optionalLabel f)
 
+theorem filledNamed_recover (q : Plan (Option ι × τ)) :
+    (q.filledNamed tailPad pad id).relabel restoreLabel = q.filledSet tailPad pad := by
+  rw [filledNamed, Named.Disjoint.relabel_comp,
+    show restoreLabel ∘ optionalLabel id = id from funext restoreLabel_optionalLabel,
+    Named.Disjoint.relabel_id]
+
+theorem rows_filledNamed (f : α → Option ι × τ) :
+    Named.rows (p.filledNamed tailPad pad f) =
+      Named.relabel (optionalLabel f) (Named.rows (p.filledSet tailPad pad)) :=
+  Named.Finite.members_relabel (optionalLabel f) (p.filledSet tailPad pad).val
+
 @[simp] theorem rows_fieldSet : Named.rows p.fieldSet = Named.listRows p.fieldRows := rfl
 @[simp] theorem rows_paddingSet :
     Named.rows (p.paddingSet tailPad pad) = Named.listRows (p.paddingRows tailPad pad) := rfl
@@ -88,6 +99,12 @@ theorem filledSet_injective : Function.Injective (fun p : Plan α => p.filledSet
   refine fieldSet_injective (Named.Disjoint.ext (Named.Finite.ext (Set.ext fun ⟨l, s⟩ => ?_)))
   exact (p.mem_filledSet_field tailPad pad l s).symm.trans (h ▸ q.mem_filledSet_field tailPad pad l s)
 
+theorem filledNamed_injective :
+    Function.Injective (fun q : Plan (Option ι × τ) => q.filledNamed tailPad pad id) := by
+  intro x y h
+  apply filledSet_injective tailPad pad
+  simpa only [filledNamed_recover] using congrArg (fun s => s.relabel restoreLabel) h
+
 @[simp] theorem offsets_fieldSet : offsets p.fieldSet = offsets p.spans := by
   rw [← Named.erase_rows, rows_fieldSet, Named.erase_listRows, fieldRows_spans]
 
@@ -117,6 +134,10 @@ theorem filledSet_fits : Fits (p.filledSet tailPad pad) 0 (p.endOffset tailPad) 
 theorem filledNamed_partition (f : α → Option ι × τ) :
     Partition (p.filledNamed tailPad pad f) 0 (p.endOffset tailPad) :=
   (Placement.filled_partition p.fields tailPad).congr (p.offsets_filledNamed tailPad pad f).symm
+
+theorem filledNamed_fits (f : α → Option ι × τ) :
+    Fits (p.filledNamed tailPad pad f) 0 (p.endOffset tailPad) :=
+  (Placement.filled_fits p.fields tailPad).congr (p.offsets_filledNamed tailPad pad f).symm
 
 theorem padded_union :
     offsets (p.filledSet tailPad pad) = offsets p.fieldSet ∪ offsets (p.paddingSet tailPad pad) := by
