@@ -62,4 +62,24 @@ theorem ChunkBytes.unique_uncompressed {codecId : Int} {framing : Page.Limits}
     (raw : UncompressedPages framing source chunk) : xs = ys :=
   Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Unique.unique_uncompressed h k raw
 
+/-- Raw pages use identity regardless of the declared codec. This transports
+only byte evidence, never the codec equality demanded by a footer binding. -/
+theorem ChunkBytes.change_codec_of_raw {codecId other : Int} {framing : Page.Limits}
+    {source : Silmaril.Formats.Bytes} {chunk : Footer.Span}
+    {numRows : Nat} {slots : List (Option Int32)}
+    (h : ChunkBytes table codecId framing source chunk numRows slots)
+    (raw : UncompressedPages framing source chunk) :
+    ChunkBytes table other framing source chunk numRows slots :=
+  Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Unique.change_codec_of_raw h raw
+
+/-- With the default table, lawfulness for both effective V2 codecs
+suffices for any sequence of compressed and raw pages. -/
+theorem ChunkBytes.unique_of_lawful {codecId : Int} {framing : Page.Limits}
+    {source : Silmaril.Formats.Bytes} {chunk : Footer.Span}
+    {numRows : Nat} {xs ys : List (Option Int32)}
+    (h : ChunkBytes table codecId framing source chunk numRows xs)
+    (k : ChunkBytes table codecId framing source chunk numRows ys)
+    (law : ∀ flag, (table.interpret (ScalarPage.v2Codec codecId (some flag))).Lawful) : xs = ys :=
+  Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Unique.unique_of_lawful h k law
+
 end Silmaril.Formats.Parquet.FlatColumn.Expanded.RequiredChunk

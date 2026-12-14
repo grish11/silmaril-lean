@@ -58,6 +58,7 @@ theorem singleton {group : Footer.RowGroup} {column : Footer.ColumnChunk} {span 
   refine ⟨h.schema, ?_, ?_, by simp⟩
   · simp [h.groups, h.fileRows, h.nonnegative]
   · rw [h.groups]
+    change column.metadata.codec = ChunkCodec.gzip.id at gzip
     exact .cons ⟨column, span, h.columns, h.span, gzip ▸ h.bytes, h.path, h.physical,
       h.plain, gzip, h.dictionary, h.indexPage, h.values⟩ .nil
 

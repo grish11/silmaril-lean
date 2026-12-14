@@ -71,6 +71,26 @@ theorem unique_uncompressed {framing : Page.Limits} {chunk : Footer.Span}
     ((List.forall₂_and_left frames pages').2 ⟨flags, hq⟩)
   rw [same]
 
+theorem change_codec_of_raw {codecId other : Int} {framing : Page.Limits}
+    {source : Silmaril.Formats.Bytes} {chunk : Footer.Span}
+    {numRows : Nat} {slots : List (Option Int32)}
+    (h : ChunkBytes table codecId framing source chunk numRows slots)
+    (raw : UncompressedPages framing source chunk) :
+    ChunkBytes table other framing source chunk numRows slots := by
+  obtain ⟨frames, wire, flags⟩ := raw
+  obtain ⟨_, pages, left, hp, order, count⟩ := h
+  rw [left.unique wire] at hp
+  refine ⟨frames, pages, wire, ?_, order, count⟩
+  apply ((List.forall₂_and_left frames pages).2 ⟨flags, hp⟩).imp
+  rintro f _ ⟨flag, m, hm, levels, values, body, plain⟩
+  simp only [hm, Option.map_some, Option.some.injEq] at flag
+  refine ⟨m, hm, levels, values, ?_, plain⟩
+  obtain ⟨_, _, _, _, _, version, stored, expanded, size, encoded, split, slice⟩ := body
+  cases version
+  refine ⟨_, _, _, _, _, rfl, stored, expanded, size, encoded, split, ?_⟩
+  rw [flag] at slice ⊢
+  exact slice
+
 /-- Both effective codecs are right-unique, so no restriction on the
 sequence of page compression flags is needed. -/
 theorem unique_of_lawful {framing : Page.Limits} {chunk : Footer.Span}
