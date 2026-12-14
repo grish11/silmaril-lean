@@ -38,4 +38,32 @@ theorem separates :
     have different : (Val.i32 7 :: [Val.i64 20]) ≠ [Val.i32 13, Val.i64 20] := by decide
     exact different (congrArg (fun r => (finalState r).stack) eq)
 
+private theorem allocates :
+    ∃ r, operational gcLink Typed.Examples.program [.i32 42] r ∧ (finalState r).world.store.structs.length = 1 := by
+  have h := Typed.Examples.roundTrip
+  unfold Typed.Examples.observe at h
+  generalize hr : run? Typed.Examples.rules neverFail Typed.Examples.linked 16 100
+    Typed.Examples.program [.i32 42] = result at h
+  cases result with
+  | none => cases h
+  | some res =>
+    cases res with
+    | inr _ => cases h
+    | inl r =>
+      refine ⟨r, (exec_iff gcLink.valid).mpr ⟨16, 100, hr⟩, ?_⟩
+      exact congrArg (fun x => x.2.1) (Option.some.inj h)
+
+theorem cannot_discard_allocation : ¬gcModel.Sat (typed .general operational) discardAllocation := by
+  intro h
+  simp only [gcModel, discardAllocation, Forth.TypedInstitution.Model.Sat,
+    Silmaril.Logic.Institution.Observational.Sentence.Holds, Forth.TypedInstitution.Model.behavior_concrete] at h
+  obtain ⟨r, hr, count⟩ := allocates
+  have fit : Forth.Typed.Fits gcLink.signature.spec Typed.Examples.intShape [.i32 42] :=
+    .cons (.num _) .nil
+  have empty : operational gcLink [] [.i32 42] r := (h (a := ([.i32 42], r)) ⟨fit, hr⟩).2
+  have skip : operational gcLink [] [.i32 42] (.ok (gcLink.initial [.i32 42])) := ⟨1, .halt .done⟩
+  rw [exec_unique gcLink.valid empty skip] at count
+  have zero : gcLink.ready.store.structs.length = 0 := by decide +kernel
+  exact Nat.zero_ne_one (zero.symm.trans count)
+
 end Silmaril.Proofs.Wasm.Execution.ForthFunctions.Models

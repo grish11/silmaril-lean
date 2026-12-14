@@ -19,4 +19,8 @@ theorem separates :
       ¬(publicModel true).Sat (observe operational) addsThree :=
   Proofs.Wasm.Execution.ForthFunctions.Models.separates
 
+/-- Restoring the input stack does not hide allocation from a full-store observer. -/
+theorem cannot_discard_allocation : ¬gcModel.Sat (typed .general operational) discardAllocation :=
+  Proofs.Wasm.Execution.ForthFunctions.Models.cannot_discard_allocation
+
 end Silmaril.Wasm.Execution.ForthFunctions.Models
