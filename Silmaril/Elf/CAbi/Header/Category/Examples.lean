@@ -7,6 +7,18 @@ namespace Silmaril.Elf.CAbi.Header
 open CategoryTheory
 open Silmaril.Header (SpecificObj ImagesObj)
 
+-- Six bytes suffice even when no full header is available.
+private def probeTags (cls data : UInt8) : Option (ByteOrder × Nat) :=
+  (probe? ⟨#[0x7f, 0x45, 0x4c, 0x46, cls, data]⟩).map fun fmt => (fmt.order, fmt.size)
+
+example : probeTags 1 1 = some (.little, 52) := by decide +kernel
+example : probeTags 1 2 = some (.big, 52) := by decide +kernel
+example : probeTags 2 1 = some (.little, 64) := by decide +kernel
+example : probeTags 2 2 = some (.big, 64) := by decide +kernel
+example : probeTags 0 1 = none ∧ probeTags 2 0xff = none := by decide +kernel
+example : probe? ⟨#[0x7f, 0x45, 0x4c, 0x46, 2]⟩ = none := by decide +kernel
+example : probe? ⟨#[0x00, 0x45, 0x4c, 0x46, 2, 1]⟩ = none := by decide +kernel
+
 private def small : Elf32_Ehdr :=
   ⟨⟨0x7f, 0x45, 0x4c, 0x46, 1, 2, 1, 0, 0, 0xa5, 0, 0, 0, 0, 0, 0x5a⟩,
     ET_REL, EM_386, 1, 0xabcdef01, 0, 0, 0, 52, 0, 0, 0, 0, 0⟩

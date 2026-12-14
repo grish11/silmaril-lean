@@ -41,6 +41,19 @@ abbrev MainHeader := FileHeader elfBlob
 
 def mainHeader : MainHeader := ⟨.elf64 expected, by decide +kernel, header_prefix⟩
 
+/-- Kernel reduction uses only the six-byte window in the first packed leaf. -/
+theorem probe_six : probe? (elfBytes.slice 0 6).toByteArray = some ⟨.elf64, .little⟩ :=
+  by decide +kernel
+
+/-- Transfer the identification to the whole blob without reducing its byte array. -/
+theorem probe_blob : probe? elfBlob.out = some ⟨.elf64, .little⟩ := by
+  obtain ⟨⟨w, ord⟩, e, hw, ho, _⟩ := probe?_of_valid_prefix header_prefix mainHeader.property.1
+  change w = .elf64 at hw
+  subst w
+  cases ord
+  · exact e
+  · exact False.elim ((by decide : ELFDATA2MSB ≠ ELFDATA2LSB) ho)
+
 instance mainHeaderProfile : SpecificSysV MainHeader where
   satisfies h := by
     rw [Subsingleton.elim h mainHeader]
@@ -90,6 +103,8 @@ theorem file_not_header (h : MainHeader) : ¬Blob.IsImage file (Blob.toBlob h) :
   rw [Blob.Sized.size_eq (Canon.image expected).mem] at len
   exact (by decide : 64 ≠ 1208128) len
 
+#print axioms probe_six
+#print axioms probe_blob
 #print axioms mainHeaderProfile
 #print axioms headerObject
 #print axioms sliceReader_agrees

@@ -45,6 +45,45 @@ def Layout.tag : Layout → Byte
   | .elf32 => ELFCLASS32
   | .elf64 => ELFCLASS64
 
+inductive ByteOrder where
+  | little | big
+  deriving DecidableEq, Repr
+
+/-- The format advertised by the first six bytes. Success says nothing about
+the presence of the remaining header bytes or the value of e_ehsize. -/
+structure Format where
+  layout : Layout
+  order : ByteOrder
+  deriving DecidableEq, Repr
+
+def Format.size (fmt : Format) : Nat := fmt.layout.size
+
+def Format.dataTag (fmt : Format) : Byte :=
+  match fmt.order with
+  | .little => ELFDATA2LSB
+  | .big => ELFDATA2MSB
+
+/-- Inspect only offsets 0 through 5. A sparse or truncated source may
+return none at any position. Neither selector has a default. -/
+def probeAt? (read : Nat → Option Byte) : Option Format := do
+  guard (read 0 = some ELFMAG0 ∧ read 1 = some ELFMAG1 ∧
+    read 2 = some ELFMAG2 ∧ read 3 = some ELFMAG3)
+  let cls := read EI_CLASS
+  let data := read EI_DATA
+  let layout ← if cls = some ELFCLASS32 then some Layout.elf32
+    else if cls = some ELFCLASS64 then some Layout.elf64 else none
+  let order ← if data = some ELFDATA2LSB then some ByteOrder.little
+    else if data = some ELFDATA2MSB then some ByteOrder.big else none
+  return ⟨layout, order⟩
+
+/-- A six-byte buffer suffices. Any suffix is ignored. -/
+def probe? (bytes : ByteArray) : Option Format := probeAt? (byteAt bytes)
+
+def Format.Matches (fmt : Format) (read : Nat → Option Byte) : Prop :=
+  read 0 = some ELFMAG0 ∧ read 1 = some ELFMAG1 ∧
+    read 2 = some ELFMAG2 ∧ read 3 = some ELFMAG3 ∧
+    read EI_CLASS = some fmt.layout.tag ∧ read EI_DATA = some fmt.dataTag
+
 /-- All fixed-layout records, including malformed selectors and nonzero padding. -/
 inductive Shaped where
   | elf32 (raw : Elf32_Ehdr)

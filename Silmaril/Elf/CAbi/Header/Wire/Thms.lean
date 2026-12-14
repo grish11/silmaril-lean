@@ -3,6 +3,7 @@ module
 public import Silmaril.Elf.CAbi.Header.Wire.Defs
 public import Silmaril.Prelude.Header.Thms
 import Silmaril.Proofs.Elf.CAbi.Header.Wire.Encoding
+import Silmaril.Proofs.Elf.CAbi.Header.Wire.Probe
 
 /-! Exact images and the distinct question of recognizing a file prefix. -/
 
@@ -47,3 +48,28 @@ theorem LinuxX86_64SysV.not_gnu (h : a.LinuxX86_64SysV) : ¬HasLinuxAbi a.fields
   fun g => (by decide : ELFOSABI_SYSV ≠ ELFOSABI_LINUX) (h.2.2.2.2.1.symm.trans g.1)
 
 end Silmaril.Elf.CAbi.Header.Shaped
+
+namespace Silmaril.Elf.CAbi.Header
+
+theorem probeAt?_eq_some_iff (read : Nat → Option Byte) (fmt : Format) :
+    probeAt? read = some fmt ↔ fmt.Matches read :=
+  Proofs.Elf.CAbi.Header.Wire.probeAt?_eq_some_iff read fmt
+
+/-- Missing bytes, bad magic and unknown class or data tags all fail closed. -/
+theorem probeAt?_eq_none_iff (read : Nat → Option Byte) :
+    probeAt? read = none ↔ ∀ fmt : Format, ¬fmt.Matches read := by
+  simp only [← probeAt?_eq_some_iff]
+  cases probeAt? read <;> simp
+
+/-- No observation past the six-byte prefix can affect the answer. -/
+theorem probeAt?_congr {a b : Nat → Option Byte} (eq : ∀ i, i < 6 → a i = b i) :
+    probeAt? a = probeAt? b := by
+  unfold probeAt? EI_CLASS EI_DATA
+  rw [eq 0 (by decide), eq 1 (by decide), eq 2 (by decide), eq 3 (by decide), eq 4 (by decide), eq 5 (by decide)]
+
+theorem probe?_of_valid_prefix {h : Shaped} {f : Blob} (hp : h.Prefix f) (hv : h.Valid) :
+    ∃ fmt, probe? f.out = some fmt ∧ fmt.layout = h.layout ∧
+      fmt.dataTag = h.fields.e_ident.ei_data ∧ fmt.size = h.fields.e_ehsize.toNat :=
+  Proofs.Elf.CAbi.Header.Wire.probe?_of_valid_prefix hp hv
+
+end Silmaril.Elf.CAbi.Header

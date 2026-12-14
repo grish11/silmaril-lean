@@ -7,6 +7,35 @@ The [consumer examples](../../../Silmaril/Elf/CAbi/Header/Category/Examples.lean
 include a mixed-width relation, a big-endian header with nonzero padding,
 malformed selectors and a file with two distinct raw prefix lengths.
 
+## Read just the first six bytes
+
+At the start of a file, read the four magic bytes, `EI_CLASS` and `EI_DATA`.
+The [executable probe](../../../Silmaril/Elf/CAbi/Header/Wire/Defs.lean)
+needs no snapshot, full header or category imports.
+
+```lean
+import Silmaril.Elf.CAbi.Header.Wire.Defs
+open Silmaril.Elf.CAbi.Header
+
+def identify (file : IO.FS.Handle) : IO (Option (ByteOrder × Nat)) := do
+  let bytes ← file.read 6
+  return (probe? bytes).map fun fmt => (fmt.order, fmt.size)
+```
+
+The handle advances by the number of bytes read. For a larger buffer,
+`probe?` ignores the suffix. For indexed access, use `probeAt?` with a
+function of type `Nat → Option Byte`. Bad magic, any missing byte or an
+unknown selector yields `none`. Each byte order is possible for either
+class. The result gives the **expected** standard main header size
+(52 or 64 bytes). It does not check that the file has that many bytes,
+read the declared `e_ehsize`, or establish validity.
+
+The [probe laws](../../../Silmaril/Elf/CAbi/Header/Wire/Thms.lean)
+characterize success and rejection, prove independence from offsets ≥ 6,
+and show that a valid header prefix agrees on layout, data tag and
+`e_ehsize`. The pilot's first six bytes are `7f 45 4c 46 02 01`.
+`probe_six` and `probe_blob` both give ELF64 little-endian.
+
 ## What the bytes establish
 
 [Shaped](../../../Silmaril/Elf/CAbi/Header/Wire/Defs.lean) tags an

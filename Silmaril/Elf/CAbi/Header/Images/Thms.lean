@@ -36,6 +36,13 @@ theorem validPrefix_iff {P : Shaped → Prop} {T : Type u} [Blob.Image T] [Blob.
       ∃ r : Shaped, P r ∧ r.layout.size = n ∧ r.Prefix (Blob.toBlob f) :=
   Proofs.Elf.CAbi.Header.Images.validPrefix_iff
 
+theorem probe?_size_of_validPrefix {T : Type u} [Blob.Image T] [Blob.Canon T] {f : T} {n : Nat}
+    (hp : Blob.ValidPrefix ValidHeader f n) :
+    ∃ fmt, probe? (Blob.toBlob f).out = some fmt ∧ fmt.size = n := by
+  obtain ⟨r, hv, len, pref⟩ := validPrefix_iff.mp hp
+  obtain ⟨fmt, e, layout, _, _⟩ := probe?_of_valid_prefix pref hv
+  exact ⟨fmt, e, (congrArg Layout.size layout).trans len⟩
+
 instance : Blob.PrefixFree ValidHeader where
   eq_length x y :=
     let ⟨_, va, ea, pa⟩ := validPrefix_iff.mp x
