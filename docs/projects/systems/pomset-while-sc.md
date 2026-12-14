@@ -69,9 +69,46 @@ Arbitrary executable prefixes do not imply a path. Surjectivity covers
 the selected occurrences only. No fairness, hardware progress, contextual
 adequacy or equivalence with phased TSO is asserted.
 
+## Constructing a full schedule
+
+[Infinite schedules](../../../Silmaril/Machine/PomsetRun/While/Infinite/Thms.lean)
+gives the following rules for any machine.
+
+* `omegaRun_of_runs` assembles specified finite words for consecutive
+  blocks. The endpoint of each run is the start of the next. Every word
+  has positive length. The sum of the preceding lengths gives each block's
+  offset. The proof enumerates all positions, transports the enumeration
+  through the linearizations and joins the corresponding state paths.
+  Every supplied action and boundary state is preserved, even with silent
+  actions and variable block lengths.
+* `runsForever_loop` applies this sufficient condition to true-test/body
+  rounds. It does not cover divergence inside one round.
+  `runsForever_loop_iff` excludes bounded unrollings when every guard and
+  body choice has finite carrier. It retains the full ω schedule requirement.
+* `runsForever_seq_left` preserves the path and actions of an infinite
+  left operand if the right language has a member.
+  `runsForever_par_iff` partitions natural-number positions between the
+  two occurrence sets, respecting each order and checking all actions
+  against one shared path. A finite peer must also be fully covered.
+
+[SC locality](../../../Silmaril/X86/MemoryModel/PomsetRun/WhileSC/Locality/Thms.lean)
+separates two claims on a chosen word or stream. Absence of writes to a
+cell preserves its value. If there are also no reads of that cell, one
+may change its value throughout the run and retain the same instructions.
+These hypotheses concern the chosen execution, without restricting
+unselected branches or granting exclusive ownership.
+
+The [counter regression](../../../Silmaril/Proofs/X86/MemoryModel/PomsetRun/WhileSC/Counter.lean)
+constructs an infinite run of `while true do x := x + 1`. Four instructions
+per round include two fences for the literals. Every fourth state is the
+next counter heap, including the first wrap from 255 to 0. A second byte
+is unchanged at every step. No finite completion exists from any heap.
+
 ## Reproduce
 
 ```sh
 lake build --wfail +Silmaril.X86.MemoryModel.PomsetRun.WhileSC.Thms +Silmaril.Proofs.X86.MemoryModel.PomsetRun.WhileSC.Interference
 lake env leanchecker --fresh Silmaril.Proofs.X86.MemoryModel.PomsetRun.WhileSC.Interference
+lake build --wfail +Silmaril.Proofs.X86.MemoryModel.PomsetRun.WhileSC.Counter
+lake env leanchecker --fresh Silmaril.Proofs.X86.MemoryModel.PomsetRun.WhileSC.Counter
 ```
