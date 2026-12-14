@@ -5,6 +5,7 @@ public import Silmaril.Prelude.Blob.Bytemuck.Thms
 public import Silmaril.Prelude.Blob.Codec.Thms
 public import Silmaril.Prelude.Blob.Facts.Thms
 public import Silmaril.Prelude.Framing.Thms
+public import Silmaril.Prelude.Unicode.Thms
 public import Silmaril.Prelude.IEEE754.Thms
 public import Silmaril.Prelude.SQLite.Abstract.Thms
 public import Silmaril.Prelude.SQLite.Number.Thms
