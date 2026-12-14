@@ -434,6 +434,67 @@ def decodePhysicalColumn (policy : TimezonePolicy) (column : Physical.PhysicalCo
       .error (.notInt64Column column.type)
   | .fixed _ | .variable _ | .category _ _ _ => .error .notTemporalColumn
 
+/-- A typed timestamp observation over one mixed Feather V1 physical column.
+It retains the exact raw Feather V1 timestamp metadata (`unit`, `timezone`) and
+its ordered nullable decoded instants. This is a side observation for the mixed
+`Physical` / `Canonical` path: the shared lattice table carrier still uses
+`Arrow.FieldType` / `Arrow.Value`, which today admit only `int32` and `utf8`
+cells. -/
+structure TimestampColumnObservation where
+  name : String
+  metadata : Temporal
+  cells : List (Option Instant)
+  deriving DecidableEq, Repr
+
+inductive TimestampColumnError where
+  | notTemporalColumn
+  | notInt64Column (actual : Formats.Feather.V1.ValueType)
+  /-- Metadata or timezone-policy rejection before any present row is decoded. -/
+  | metadata (cause : DecodeError)
+  | row (index : Nat) (cause : DecodeError)
+  deriving DecidableEq, Repr
+
+def observeTimestampCells (unit : TickUnit) :
+    Nat → List (Option Scalar) → Except TimestampColumnError (List (Option Instant))
+  | _, [] => .ok []
+  | index, none :: rest =>
+    (List.cons none) <$> observeTimestampCells unit (index + 1) rest
+  | index, some (.int64 payload) :: rest =>
+    (List.cons (some (Ticks.ofInt64 .utcInstant unit payload).denote)) <$>
+      observeTimestampCells unit (index + 1) rest
+  | index, some other :: _ => .error (.row index (.unexpectedFeatherScalar other))
+
+/-- Observe one checked mixed Feather V1 timestamp column as ordered nullable
+canonical `Instant` values, preserving the raw timestamp metadata exactly.
+Date and time columns stay outside this instant observation. -/
+def observeTimestampColumn (policy : TimezonePolicy) (column : Physical.PhysicalColumn) :
+    Except TimestampColumnError TimestampColumnObservation :=
+  match column.cells with
+  | .temporal temporal rawCells =>
+    if column.type = .int64 then do
+      let metadata ← (toArrowMetadata temporal).mapError .metadata
+      let _ ← (Arrow.checkInstantMetadata policy metadata).mapError .metadata
+      let cells ← observeTimestampCells metadata.unit 0 rawCells
+      return ⟨column.name, temporal, cells⟩
+    else
+      .error (.notInt64Column column.type)
+  | .fixed _ => .error .notTemporalColumn
+  | .variable _ => .error .notTemporalColumn
+  | .category _ _ _ => .error .notTemporalColumn
+
+inductive TableTimestampColumnError where
+  | missingColumn (index : Nat)
+  | column (index : Nat) (cause : TimestampColumnError)
+  deriving DecidableEq, Repr
+
+/-- Observe one timestamp column by position from a mixed Feather V1 physical
+or canonical table observation. The input list keeps metadata order exactly. -/
+def observeTimestampColumnAt (policy : TimezonePolicy) (index : Nat)
+    (columns : List Physical.PhysicalColumn) :
+    Except TableTimestampColumnError TimestampColumnObservation := do
+  let some column := columns[index]? | throw (.missingColumn index)
+  (observeTimestampColumn policy column).mapError (.column index ·)
+
 end FeatherV1
 
 /-! ## SQLite explicitly tagged timestamp profiles and explicit SQL ordering -/

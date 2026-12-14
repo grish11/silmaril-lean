@@ -4,6 +4,7 @@ public import Silmaril.Formats.Feather.V1.Physical.Defs
 public import Silmaril.Data.IncludeBytes
 public meta import Silmaril.Data.IncludeBytes
 import Silmaril.Formats.Feather.V1.Physical.Thms
+public import Silmaril.Formats.TimeSeriesTimestamp.Defs
 
 @[expose] public section
 
@@ -68,12 +69,41 @@ def expected : List PhysicalColumn := [
   ⟨"clock", .int32, .temporal (.time 1) [some (.int32 0), some (.int32 86399999), none]⟩,
   ⟨"note", .largeUtf8, .variable [some ⟨#[0x78]⟩, none, some ⟨#[]⟩]⟩]
 
+/-- A typed instant observation of the first timestamp column, preserving the
+stored Feather V1 metadata and the nullable row order. -/
+def expectedAtObserved : TimeSeriesTimestamp.FeatherV1.TimestampColumnObservation :=
+  ⟨"at", .timestamp 3 "UTC",
+    [some (Silmaril.Numeric.Timestamp.Ticks.ofInt64 .utcInstant .nanosecond (-1)).denote,
+      none,
+      some
+        (Silmaril.Numeric.Timestamp.Ticks.ofInt64 .utcInstant .nanosecond
+          1700000000123456789).denote]⟩
+
 def readAsExpected : Except ProfileError (List PhysicalColumn) → Bool
   | .ok observation => decide (observation = expected)
   | .error _ => false
 
 theorem fixture_read : readAsExpected (readFile fixtureFraming) = true := by
   decide +kernel
+
+private theorem fixture_read_eq : readFile fixtureFraming = .ok expected := by
+  have h := fixture_read
+  cases read : readFile fixtureFraming with
+  | ok observation =>
+      simp only [readAsExpected, read, decide_eq_true_eq] at h
+      cases h
+      exact read
+  | error error =>
+      simp [readAsExpected, read] at h
+
+/-- The mixed physical reader exposes the first temporal timestamp column as a
+typed nullable instant observation without changing the shared lattice carrier. -/
+theorem fixture_at_observed :
+    (match readFile fixtureFraming with
+    | .ok columns => TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAt .utcOnly 0 columns
+    | .error _ => .error (.missingColumn 0)) = .ok expectedAtObserved := by
+  rw [fixture_read_eq]
+  rfl
 
 /-- The fixture's exact physical columns, in metadata order: the temporal
 metadata (unit and timezone as stored) and the raw stored integers. -/
