@@ -39,6 +39,16 @@ theorem convert_read_error {limits : Limits} {output : Arrow.ObservationLimits}
     convert limits output input ordinals = .error (.source cause) := by
   simp [convert, read, emitTrace, failed, Except.mapError, Bind.bind, Except.bind]
 
+/-- At source EOS, conversion delegates the ordered batches to the checked IPC writer. -/
+theorem convert_eos {limits : Limits} {output : Arrow.ObservationLimits}
+    {input : Bytes} {ordinals : Array Nat} {schema : Schema}
+    {trace : Arrow.Events.Trace schema Cell Events.Error}
+    (read : Events.readAll limits input ordinals = .ok ⟨schema, trace⟩)
+    (eos : trace.termination = .eos) :
+    convert limits output input ordinals =
+      (Arrow.MixedFlat.Timestamp.Writer.emit output (observation trace)).mapError .writer := by
+  simp only [convert, read, Except.mapError, Bind.bind, Except.bind, emitTrace, eos]
+
 /-- Successful conversion recovers the complete source observation through native exact EOS. -/
 theorem convert_readback {limits : Limits} {output : Arrow.ObservationLimits}
     {input : Bytes} {ordinals : Array Nat} {wire : KBytes}
