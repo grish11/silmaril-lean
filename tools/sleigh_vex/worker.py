@@ -4,6 +4,7 @@ import json
 import resource
 import sys
 
+from . import _REJECTED_EXIT, TranslationRejected
 from .region import MAX_JSON, require, select
 
 
@@ -41,7 +42,12 @@ def main(mode):
         else:
             require(mode == "bytes", "unknown worker mode")
             code, address, offset = data[8:], int.from_bytes(data[:8], "little"), None
-        doc = lift(code, address, offset)
+        try:
+            doc = lift(code, address, offset)
+        except TranslationRejected as exc:
+            require(address <= exc.address < address + len(code), "rejection outside selection")
+            json.dump([exc.address, exc.instruction, exc.reason], sys.stdout)
+            sys.exit(_REJECTED_EXIT)
     decode(doc, check)
     result = json.dumps(doc, separators=(",", ":"), allow_nan=False)
     require(len(result) <= MAX_JSON, "VEX exceeds JSON limit")

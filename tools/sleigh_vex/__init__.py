@@ -10,6 +10,22 @@ from pathlib import Path
 
 from .region import MAX_JSON, extent, require, uint
 
+_REJECTED_EXIT = 65
+
+
+class TranslationRejected(ValueError):
+    """A deliberate rejection of an instruction or raw p-code operation."""
+
+    def __init__(self, address, instruction, reason):
+        self.address = uint(address)
+        require(
+            isinstance(instruction, str) and instruction and isinstance(reason, str) and reason,
+            "invalid worker rejection",
+        )
+        self.instruction = instruction
+        self.reason = reason
+        super().__init__(f"{address:#x} ({instruction}): {reason}")
+
 
 @dataclass(frozen=True)
 class Translation:
@@ -42,6 +58,12 @@ def _run(mode, data):
                 timeout=60,
                 check=False,
             )
+            if run.returncode == _REJECTED_EXIT and mode != "json":
+                require(0 < out.tell() <= 4096, "invalid worker rejection size")
+                out.seek(0)
+                rejection = json.load(out)
+                require(type(rejection) is list and len(rejection) == 3, "invalid worker rejection")
+                raise TranslationRejected(*rejection)
             failure = f"worker exited {run.returncode}" if run.returncode else None
         except subprocess.TimeoutExpired:
             failure = "worker exceeded 60 seconds"

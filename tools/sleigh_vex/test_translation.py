@@ -8,13 +8,17 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from hashlib import sha256
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 import pyvex
 
-from . import loads, translate, translate_file
+from . import _REJECTED_EXIT, TranslationRejected, loads, translate, translate_file
 from .region import MAX_BLOCKS, MAX_CODE, U64
+from .replay import measure
 
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE.parent / "ghidra-varint"
@@ -160,6 +164,71 @@ class Selection(unittest.TestCase):
         self.assertIn("truncated", out.stderr)
 
 
+class Replay(unittest.TestCase):
+    def test_counts_only_whole_translations_and_located_rejections(self):
+        cases = [
+            ("valid", 0x8000, bytes.fromhex("90 c3")),
+            ("truncated", 0x8000, bytes.fromhex("90 48")),
+            ("internal", 0x8000, bytes.fromhex("90 0fbcc1")),
+        ]
+        with self.assertRaises(TranslationRejected) as caught:
+            translate(cases[2][2], 0x8000)
+        self.assertEqual(caught.exception.address, 0x8001)
+        self.assertIn("CBRANCH", caught.exception.instruction)
+        output = StringIO()
+        with redirect_stdout(output):
+            measure("original", cases)
+        report = output.getvalue()
+        self.assertIn("ACCEPT valid | 2 blocks", report)
+        self.assertIn("REJECT truncated | 0x8001", report)
+        self.assertIn("REJECT internal | 0x8001", report)
+        self.assertIn("original accepted 1/3", report)
+        self.assertIn("1 first rejection(s) | " + caught.exception.reason, report)
+
+    def test_worker_status_without_a_rejection_record_invalidates_replay(self):
+        for outcome in (
+            subprocess.TimeoutExpired("worker", 60),
+            subprocess.CompletedProcess([], -9),
+            subprocess.CompletedProcess([], _REJECTED_EXIT),
+        ):
+            with (
+                self.subTest(outcome=outcome),
+                patch.object(subprocess, "run", side_effect=[outcome]),
+                self.assertRaises(ValueError) as caught,
+            ):
+                measure("original", [("broken", 0x8000, b"\xc3")])
+            self.assertNotIsInstance(caught.exception, TranslationRejected)
+
+    def test_worker_failure_during_lowering_invalidates_replay(self):
+        # Run the real worker. Fail on RET's first p-code operation, after a
+        # successfully lowered NOP, with text resembling a deliberate rejection.
+        inject = """
+import runpy, sys
+from sleigh_vex.lower import Emitter
+error = (MemoryError, RuntimeError, ValueError)[int(sys.argv[2])]
+def fail(self, op, last):
+    raise error("0x8001 (ret): unsupported instruction")
+Emitter.emit = fail
+runpy.run_module("sleigh_vex.worker", run_name="__main__")
+"""
+        run = subprocess.run
+        for i, name in enumerate(("MemoryError", "RuntimeError", "ValueError")):
+
+            def run_worker(cmd, index=i, **options):
+                return run([cmd[0], "-B", "-c", inject, cmd[-1], str(index)], **options)
+
+            output = StringIO()
+            with (
+                self.subTest(name=name),
+                patch.object(subprocess, "run", run_worker),
+                redirect_stdout(output),
+            ):
+                with self.assertRaisesRegex(ValueError, f"SLEIGH 0x8001.*{name}") as caught:
+                    measure("original", [("broken", 0x8000, bytes.fromhex("90 c3"))])
+                self.assertNotIsInstance(caught.exception, TranslationRejected)
+                self.assertEqual(output.getvalue(), "")
+
+
 class IR(unittest.TestCase):
     def test_marks_match_both_lean_fixtures(self):
         base = HERE.parents[1] / "Silmaril/Machine/Ghidra/Varint"
@@ -193,8 +262,9 @@ class IR(unittest.TestCase):
             (b"\x90" * (MAX_CODE + 1), 0),
             (b"\x90" * (MAX_BLOCKS + 1), 0),
         ]:
-            with self.subTest(size=len(data), addr=addr), self.assertRaises(ValueError):
+            with self.subTest(size=len(data), addr=addr), self.assertRaises(ValueError) as caught:
                 translate(data, addr)
+            self.assertNotIsInstance(caught.exception, TranslationRejected)
 
     def test_operand_size_override_on_control_transfers(self):
         pc = 0x400003

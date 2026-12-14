@@ -6,7 +6,7 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 
-from . import translate
+from . import TranslationRejected, translate
 from .region import elf_region, regular_file, require
 
 ANGR = "https://github.com/angr/binaries/blob/f31965544373c0ed4e8a7d12223fceeb1bd14c2e/tests/x86_64/"
@@ -72,14 +72,9 @@ def measure(group, cases):
     for label, va, code in cases:
         try:
             program = translate(code, va)
-        except ValueError as exc:
-            diagnostic = str(exc)
-            # Only classify located translation rejections. Worker crashes,
-            # missing dependencies and timeouts invalidate the measurement.
-            if not diagnostic.startswith("worker exited 1:") or "ValueError: 0x" not in diagnostic:
-                raise
-            reasons[diagnostic.rsplit(": ", 1)[-1]] += 1
-            print(f"REJECT {label} | {diagnostic}")
+        except TranslationRejected as exc:
+            reasons[exc.reason] += 1
+            print(f"REJECT {label} | {exc}")
         else:
             print(f"ACCEPT {label} | {len(program.blocks)} blocks")
     print(f"{group} accepted {len(cases) - reasons.total()}/{len(cases)} | translated, unproved")

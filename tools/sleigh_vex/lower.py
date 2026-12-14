@@ -9,6 +9,7 @@ import pypcode
 from iced_x86 import Decoder, FlowControl, Mnemonic, Register
 from pyvex.expr import op_arg_types
 
+from . import TranslationRejected
 from .region import MAX_BLOCKS, MAX_STMTS, U64, extent, require, uint
 from .vex import FORMAT, GPRS, IP, OPS, REG, SEGMENT_BASES, STATUS, WIDTHS
 
@@ -28,6 +29,16 @@ CLC CMC STC PUSH POP LEAVE CALL RET JMP JRCXZ LOOP LOOPE LOOPNE NOP ENDBR64
 CONDITIONS = ("A", "AE", "B", "BE", "E", "G", "GE", "L", "LE", "NE", "NO", "NP", "NS", "O", "P", "S")
 ALLOWED = {getattr(Mnemonic, name) for name in SCALAR.split()}
 ALLOWED |= {getattr(Mnemonic, prefix + cond) for prefix in ("J", "SET", "CMOV") for cond in CONDITIONS}
+
+
+class _Unsupported(ValueError):
+    """Deliberate input restriction, before attaching the instruction location."""
+
+
+def supported(ok, reason):
+    # Keep invariants, dependency checks and resource limits on the require() path.
+    if not ok:
+        raise _Unsupported(reason)
 
 
 def k(w, value):
@@ -131,14 +142,14 @@ class Emitter:
 
     def register(self, v):
         key = (v.offset, v.size)
-        require(key in self.registers, f"unsupported register {v.getRegisterName()} {key}")
+        supported(key in self.registers, f"unsupported register {v.getRegisterName()} {key}")
         return self.registers[key]
 
     def read(self, v):
         w = 8 * v.size
         match v.space.name:
             case "const":
-                require(w in WIDTHS, f"unsupported constant width {w}")
+                supported(w in WIDTHS, f"unsupported constant width {w}")
                 return k(w, v.offset)
             case "ram":
                 # Direct RAM varnodes (e.g. RIP-relative MOV) denote contents.
@@ -163,7 +174,7 @@ class Emitter:
                     return self.op("And8", self.cast(bit, 8), k(8, 1))
                 return self.get(r, w)
             case _:
-                raise ValueError(f"unsupported input space {v.space.name}")
+                raise _Unsupported(f"unsupported input space {v.space.name}")
 
     def write(self, v, a):
         require(self.width(a) == v.size * 8, "p-code output width mismatch")
@@ -186,7 +197,7 @@ class Emitter:
                     # SLEIGH emits the separate zero extension for a 32-bit GPR write.
                     self.put(r, a)
             case _:
-                raise ValueError(f"unsupported output space {v.space.name}")
+                raise _Unsupported(f"unsupported output space {v.space.name}")
 
     def flush(self):
         if not self.flags:
@@ -244,14 +255,14 @@ class Emitter:
             case "POPCOUNT":
                 return self.popcount(a, w)
             case _:
-                raise ValueError(f"unsupported unary op {name}")
+                raise _Unsupported(f"unsupported unary op {name}")
 
     def arithmetic(self, name, a, b, w):
         n = self.width(a)
         if name == "SUBPIECE":
             require(b["tag"] == "const" and b["v"] * 8 + w <= n, "invalid SUBPIECE")
             if isinstance(a, Wide):
-                require(w == 64 and b["v"] in (0, 8), "unsupported wide SUBPIECE")
+                supported(w == 64 and b["v"] in (0, 8), "unsupported wide SUBPIECE")
                 return a.hi if b["v"] else a.lo
             return self.cast(self.binary("Shr", a, k(8, b["v"] * 8)), w)
         if isinstance(a, Wide) and isinstance(b, Wide):
@@ -262,7 +273,7 @@ class Emitter:
                 lo = self.cast(self.compare("NE", a.lo, b.lo), 8)
                 hi = self.cast(self.compare("NE", a.hi, b.hi), 8)
                 return self.op("Or8", lo, hi)
-            raise ValueError(f"unsupported wide op {name}")
+            raise _Unsupported(f"unsupported wide op {name}")
         shifts = {"INT_LEFT": "Shl", "INT_RIGHT": "Shr", "INT_SRIGHT": "Sar"}
         if name in shifts:
             return self.shift(shifts[name], a, b)
@@ -299,14 +310,14 @@ class Emitter:
             y = self.binary("Xor", b, result if add else a)
             bit = self.compare("LT", self.binary("And", x, y), k(n, 0), "S")
         else:
-            raise ValueError(f"unsupported binary op {name}")
+            raise _Unsupported(f"unsupported binary op {name}")
         return self.cast(bit, 8)
 
     def emit(self, op, last):
         name, args, out = op.opcode.name, op.inputs, op.output
         if name in ("LOAD", "STORE"):
             space, addr, *rest = args
-            require(
+            supported(
                 space.space.name == "const" and space.getSpaceFromConst().name == "ram",
                 "unsupported memory space",
             )
@@ -321,7 +332,7 @@ class Emitter:
             target, *rest = args
             require(out is None, "unexpected control output")
             if name in ("BRANCH", "CBRANCH", "CALL"):
-                require(
+                supported(
                     target.space.name == "ram" and target.size == 8,
                     "internal p-code branch or non-RAM direct target",
                 )
@@ -344,14 +355,15 @@ class Emitter:
                 elif name == "RETURN":
                     self.block["jk"] = "Ijk_Ret"
         else:
-            require(out is not None and name not in ("CALLOTHER", "IMARK"), f"unsupported op {name}")
+            supported(name != "CALLOTHER", f"unsupported op {name}")
+            require(out is not None and name != "IMARK", f"unexpected op {name}")
             w = 8 * out.size
             if len(args) == 1:
                 value = self.unary(name, self.read(args[0]), w)
             elif len(args) == 2:
                 value = self.arithmetic(name, self.read(args[0]), self.read(args[1]), w)
             else:
-                raise ValueError(f"unsupported op {name}")
+                raise _Unsupported(f"unsupported op {name}")
             self.write(out, value)
 
 
@@ -384,14 +396,14 @@ def lower(registers, ins, ops):
     require(len(ops) > 1 or ins.mnemonic in (Mnemonic.NOP, Mnemonic.ENDBR64), "missing instruction semantics")
     segment = SEGMENTS.get(ins.segment_prefix)
     if segment:
-        require(ins.flow_control == FlowControl.NEXT, "unsupported segment-prefixed control transfer")
+        supported(ins.flow_control == FlowControl.NEXT, "unsupported segment-prefixed control transfer")
         require(segment[1] in SEGMENT_BASES, f"missing 64-bit AMD64 {segment[1]}")
     e = Emitter(registers, ins.ip, ins.len, str(ins), segment)
     for i, op in enumerate(ops[1:], 1):
         try:
             e.emit(op, i == len(ops) - 1)
-        except ValueError as error:
-            raise ValueError(f"op {i} {op.opcode.name}: {error}") from error
+        except _Unsupported as error:
+            raise TranslationRejected(ins.ip, f"{ins}, op {i} {op.opcode.name}", str(error)) from error
     e.flush()
     if segment:
         check_segment_memory(e.stmts, SEGMENT_BASES[segment[1]])
@@ -434,9 +446,9 @@ def lift(code, address, offset):
         print(f"SLEIGH {ins.ip:#x}", file=sys.stderr, flush=True)
         try:
             require(len(blocks) < MAX_BLOCKS, "too many instructions")
-            require(not ins.is_invalid, "invalid or truncated x86-64 instruction")
-            require(ins.mnemonic in ALLOWED and not ins.is_privileged, "unsupported instruction")
-            require(
+            supported(not ins.is_invalid, "invalid or truncated x86-64 instruction")
+            supported(ins.mnemonic in ALLOWED and not ins.is_privileged, "unsupported instruction")
+            supported(
                 not (
                     ins.has_lock_prefix
                     or ins.has_repne_prefix
@@ -453,18 +465,21 @@ def lift(code, address, offset):
                     break
                 # SLEIGH can sign-extend a 32-bit EA or change an absolute
                 # indirect CALL to next PC + low 16 bits despite a matching IMark.
-                require(byte != 0x67, "unsupported address-size override")
-                require(
+                supported(byte != 0x67, "unsupported address-size override")
+                supported(
                     byte != 0x66 or ins.flow_control == FlowControl.NEXT,
                     "unsupported operand-size override on control transfer",
                 )
-            raw = ctx.translate(data, base_address=ins.ip, max_instructions=1)
+            try:
+                raw = ctx.translate(data, base_address=ins.ip, max_instructions=1)
+            except (pypcode.BadDataError, pypcode.UnimplError) as error:
+                raise _Unsupported(f"{type(error).__name__}: {error}") from error
             block = lower(registers, ins, raw.ops)
             count += len(block["stmts"])
             require(count <= MAX_STMTS, "too many VEX statements")
             blocks.append(block)
-        except Exception as error:
-            raise ValueError(f"{ins.ip:#x} ({ins}): {error}") from error
+        except _Unsupported as error:
+            raise TranslationRejected(ins.ip, str(ins), str(error)) from error
     return {
         "format": FORMAT,
         "status": STATUS,

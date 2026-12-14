@@ -61,6 +61,8 @@ print(block)
 `blocks` maps exact instruction VAs to real, mutable IRSBs. `json` is the
 original checked snapshot. Editing a returned block does not update that
 snapshot. Selection, lowering and IR validation failures raise `ValueError`.
+Deliberate instruction or operation rejections use its `TranslationRejected`
+subclass, with `address`, `instruction` and `reason` fields.
 
 ### State required at entry
 
@@ -134,6 +136,7 @@ and blocks with disassembly and the tagged VEX fields `addr`, `types`,
 integers. Import constructs VEX from these fields without lifting any bytes.
 It checks structure only. It cannot authenticate the digest, assembly,
 provenance or semantics of an edited document.
+Regenerate JSON from the original code after translator or validation changes. Import cannot repair or authenticate older outputs.
 
 The [verified SQLite bridge](../ghidra-varint/vex-ghidra/README.md) has
 fixture-specific register sets, memory widths and return patterns. This tool
@@ -202,7 +205,8 @@ non-unique.
 
 Acceptance requires translation of the entire span with PyVEX typechecking
 and flat C LibVEX validation. The report includes each first rejection with
-its location and counts by reason. File mismatches or worker failures
-invalidate the run. Nothing is downloaded or executed. This optional replay
+its location and counts by reason. Only `TranslationRejected` counts as a
+rejection. File mismatches, limits, worker failures and invariant or validation
+errors invalidate the run. Nothing is downloaded or executed. This optional replay
 is separate from CI and the bundled tests. It measures static acceptance
 only, without checking ISA behavior or estimating coverage of other programs.
