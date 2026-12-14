@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Arrow.TimestampBatch.Defs
+public import Silmaril.Prelude.Bytes.Equiv.Defs
 import Silmaril.Proofs.Formats.Arrow.TimestampBatch.Binding
 
 /-! Checked schema binding, body layout, and ordered nullable observations. -/
@@ -37,6 +38,17 @@ theorem decodeBatch_sound {limits : Limits} {binding : Binding} {message : Messa
       List.Forall₂ (SlotWire view.validity) ticks.zipIdx slots ∧
       slots.length = view.node.length ∧ slots.countP Option.isNone = view.node.nullCount :=
   Proofs.Formats.Arrow.TimestampBatch.decodeBatch_sound read
+
+/-- Decoding depends only on the checked message and the body bytes, not on the
+particular backing `KBytes` tree. Any well-formed body with the same bytes as a
+successful decode produces the same ordered nullable timestamp slots. -/
+theorem decodeBatch_congr {limits : Limits} {binding : Binding} {message : Message}
+    {left right : KBytes} {slots : Column binding}
+    (wfLeft : left.wf = true) (wfRight : right.wf = true)
+    (same : KBytes.Equiv left right)
+    (read : decodeBatch limits binding message left = .ok slots) :
+    decodeBatch limits binding message right = .ok slots :=
+  Proofs.Formats.Arrow.TimestampBatch.decodeBatch_congr wfLeft wfRight same read
 
 /-- Successful standalone decoding uses the supplied Schema and RecordBatch metadata. -/
 theorem readBatch_binds {limits : Limits} {schemaMetadata recordMetadata body : KBytes}

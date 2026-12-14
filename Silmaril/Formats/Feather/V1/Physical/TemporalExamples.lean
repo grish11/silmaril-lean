@@ -9,6 +9,7 @@ import Silmaril.Numeric.Timestamp.Thms
 import Silmaril.Formats.Arrow.MetadataWriter.Thms
 import Silmaril.Formats.Arrow.Framing.Thms
 import Silmaril.Formats.Arrow.StreamWriter.Thms
+import Silmaril.Formats.Arrow.TimestampBatch.Thms
 import Silmaril.Formats.Arrow.TimestampBatch.Writer.Thms
 import Silmaril.Formats.Arrow.TimestampStream.Thms
 import Silmaril.Formats.Arrow.TimestampStream.Writer.Thms
@@ -480,6 +481,113 @@ theorem expectedAtArrowBinding_firstRecordFrame_readBatch :
   · simpa [expectedAtArrowRecordBody] using expectedAtArrowBinding_recordBody_decode
   · unfold expectedAtArrowRecordFrame
     rfl
+
+private def expectedAtArrowEmitRecordPayload : KBytes :=
+  Writer.emitWords 1
+    [255, 255, 255, 255, 255, 255, 255, 255,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      21, 205, 133, 61, 254, 156, 151, 23]
+
+private def expectedAtArrowEmitRecordBody : KBytes :=
+  (Writer.packBuffers 0 [Writer.emitBitmap expectedAtArrowSlots, expectedAtArrowEmitRecordPayload]).2
+
+private def expectedAtArrowEmitRecordMetadata : KBytes :=
+  MetadataWriter.Wire.batchBytes ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩ 32
+
+private def expectedAtArrowEmitRecordFrame : KBytes :=
+  StreamWriter.envelopeBytes expectedAtArrowEmitRecordMetadata.len ++
+    (expectedAtArrowEmitRecordMetadata ++ expectedAtArrowEmitRecordBody)
+
+private theorem expectedAtArrowEmitRecordFrame_len :
+    expectedAtArrowEmitRecordFrame.len =
+      8 + expectedAtArrowEmitRecordMetadata.len + expectedAtArrowEmitRecordBody.len := by
+  decide +kernel
+
+private theorem expectedAtArrowBinding_recordBody_actual_equiv :
+    expectedAtArrowRecordBody.slice 0 expectedAtArrowRecordBody.len ≈
+      expectedAtArrowEmitRecordBody.slice 0 expectedAtArrowEmitRecordBody.len := by
+  apply (KBytes.toByteArray_eq_iff).mp
+  decide +kernel
+
+/-- Decoding the packed body assembled by the actual first-record writer path
+returns the same nullable UTC-nanosecond fixture slots as the earlier literal
+body witness, without proving raw `KBytes` equality of the two trees. -/
+theorem expectedAtArrowBinding_emitRecordBody_decode :
+    let payload := Writer.emitWords 1
+      [255, 255, 255, 255, 255, 255, 255, 255,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        21, 205, 133, 61, 254, 156, 151, 23]
+    let (_buffers, body) := Writer.packBuffers 0 [Writer.emitBitmap expectedAtArrowSlots, payload]
+    TimestampBatch.decodeBatch {} expectedAtArrowBinding
+      ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, body.len⟩
+      (body.slice 0 body.len) =
+      .ok expectedAtArrowSlots := by
+  change TimestampBatch.decodeBatch {} expectedAtArrowBinding
+    ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, expectedAtArrowEmitRecordBody.len⟩
+    (expectedAtArrowEmitRecordBody.slice 0 expectedAtArrowEmitRecordBody.len) =
+    .ok expectedAtArrowSlots
+  have hlen : expectedAtArrowEmitRecordBody.len = expectedAtArrowRecordBody.len := by
+    decide +kernel
+  have hliteral :
+      TimestampBatch.decodeBatch {} expectedAtArrowBinding
+        ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, expectedAtArrowEmitRecordBody.len⟩
+        (expectedAtArrowRecordBody.slice 0 expectedAtArrowEmitRecordBody.len) =
+        .ok expectedAtArrowSlots := by
+    simpa [expectedAtArrowRecordBody, hlen] using expectedAtArrowBinding_recordBody_decode
+  have hsame :
+      expectedAtArrowRecordBody.slice 0 expectedAtArrowEmitRecordBody.len ≈
+        expectedAtArrowEmitRecordBody.slice 0 expectedAtArrowEmitRecordBody.len := by
+    simpa [hlen] using expectedAtArrowBinding_recordBody_actual_equiv
+  exact TimestampBatch.decodeBatch_congr (wfLeft := by rw [hlen]; decide)
+    (wfRight := by
+      have hbodyWf : expectedAtArrowEmitRecordBody.wf = true := by decide +kernel
+      have hbound : 0 + expectedAtArrowEmitRecordBody.len ≤ expectedAtArrowEmitRecordBody.len := by simp
+      exact KBytes.wf_slice expectedAtArrowEmitRecordBody 0 expectedAtArrowEmitRecordBody.len hbodyWf hbound)
+    hsame hliteral
+
+/-- The exact first RecordBatch frame assembled by the actual UTC-nanosecond
+writer path is accepted by `TimestampStream.readBatch {}` and consumes the
+whole frame, returning the precise nullable slots of the fixture's first Arrow
+observation batch. This closes the actual-frame reader bridge while still
+leaving whole-stream EOS/suffix composition to a later slice. -/
+theorem expectedAtArrowBinding_emitRecord_readBatch :
+    let payload := Writer.emitWords 1
+      [255, 255, 255, 255, 255, 255, 255, 255,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        21, 205, 133, 61, 254, 156, 151, 23]
+    let (_buffers, body) := Writer.packBuffers 0 [Writer.emitBitmap expectedAtArrowSlots, payload]
+    let metadata := MetadataWriter.Wire.batchBytes ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩ 32
+    let frame := StreamWriter.envelopeBytes metadata.len ++ (metadata ++ body)
+    TimestampStream.readBatch {} frame expectedAtArrowBinding 0 metadata.len =
+      .ok ⟨expectedAtArrowSlots, frame.len⟩ := by
+  change TimestampStream.readBatch {} expectedAtArrowEmitRecordFrame expectedAtArrowBinding 0
+    expectedAtArrowEmitRecordMetadata.len =
+    .ok ⟨expectedAtArrowSlots, expectedAtArrowEmitRecordFrame.len⟩
+  have hbodyLen : expectedAtArrowEmitRecordBody.len = 32 := by
+    decide +kernel
+  have hbodyAligned : expectedAtArrowEmitRecordBody.len % 8 = 0 := by
+    simp [hbodyLen]
+  have hbodyBudget : expectedAtArrowEmitRecordBody.len ≤ ({} : Limits).bodyBytes := by
+    simp [hbodyLen]
+  apply (TimestampStream.readBatch_iff {} expectedAtArrowEmitRecordFrame expectedAtArrowBinding 0
+    expectedAtArrowEmitRecordMetadata.len expectedAtArrowSlots expectedAtArrowEmitRecordFrame.len).2
+  refine ⟨⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, expectedAtArrowEmitRecordBody.len,
+    expectedAtArrowEmitRecordBody.slice 0 expectedAtArrowEmitRecordBody.len, ?_, ?_, ?_, ?_⟩
+  · unfold expectedAtArrowEmitRecordFrame expectedAtArrowEmitRecordMetadata
+    rw [StreamWriter.metadataWindow (metadata := MetadataWriter.Wire.batchBytes ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩ 32)
+      (body := expectedAtArrowEmitRecordBody) (positive := by decide)]
+    rw [hbodyLen]
+    exact Formats.Arrow.readMessage_flatWriterThreeRowOneNullInt64Record_fullSlice
+  · apply (Formats.Arrow.readBody_iff {} expectedAtArrowEmitRecordFrame
+      (8 + expectedAtArrowEmitRecordMetadata.len) expectedAtArrowEmitRecordBody.len
+      (expectedAtArrowEmitRecordBody.slice 0 expectedAtArrowEmitRecordBody.len)).2
+    refine ⟨by decide, hbodyAligned, hbodyBudget, ?_, ?_⟩
+    · rw [expectedAtArrowEmitRecordFrame_len]
+    · unfold expectedAtArrowEmitRecordFrame
+      rw [StreamWriter.bodyWindow (metadata := expectedAtArrowEmitRecordMetadata)
+        (body := expectedAtArrowEmitRecordBody) (positive := by decide)]
+  · exact expectedAtArrowBinding_emitRecordBody_decode
+  · rw [expectedAtArrowEmitRecordFrame_len]
 
 def readAsExpected : Except ProfileError (List PhysicalColumn) → Bool
   | .ok observation => decide (observation = expected)
