@@ -32,13 +32,17 @@ mod=Silmaril.Machine.Ghidra.Varint.Monotonicity
 mkdir "$tmp/proof"
 
 # The compiler and checker see exactly the same module path and toolchain.
-replay() {
-    local name=$1 dir=$tmp/proof
-    cat "$here/Audit.lean.in" >> "$dir/$name.lean"
+replay_module() {
+    local name=$1 dir=$2
     export LEAN_PATH="$dir:$LEAN_PATH"
     lean -DwarningAsError=true -R "$dir" -o "$dir/$name.olean" "$dir/$name.lean"
     "$(lean --print-prefix)/bin/leanchecker" --fresh "$name"
     echo "Fresh replay passed for $name"
+}
+
+replay() {
+    cat "$here/Audit.lean.in" >> "$tmp/proof/$1.lean"
+    replay_module "$1" "$tmp/proof"
 }
 
 case "$1" in
@@ -58,22 +62,23 @@ case "$1" in
         hash=249eb6fa905a1d72c6be1c19209888a988ffcd34ed20ef360ea5a8e3e2823b35
         echo "$hash  $tmp/cases/model.sail" | sha256sum -c -
         source sail/toolchain.sh
+        source "$here/../backends/sail/stage-lean.sh"
         support=$tmp/support
         git init -q "$support"
         git -C "$support" fetch -q --depth=1 https://github.com/rems-project/lean-sail \
             e4745c82fe329f162700020dcd31da6b342473b9
         git -C "$support" checkout -q --detach FETCH_HEAD
+        stage_sail_support "$support" "$tmp/module-support"
         cd "$tmp/cases"
-        sail --warn-error --lean --lean-lib-path "$support" -o Lift model.sail
-        cd Lift
-        lake update --keep-toolchain
-        lake build --wfail +Lift.Model
+        sail --warn-error --lean --lean-lib-path "$tmp/module-support" -o Lift model.sail
+        build_sail_lift "$tmp/cases/Lift" "$tmp/module-lift"
         {
             printf 'import %s\n' "$mod.Thms" Lift.Model Lean
-            cat "$backend/sail/Check.lean.in" "$here/SailLength.lean.in"
+            cat "$backend/sail/Check.lean.in" "$here/SailLength.lean.in" "$here/Audit.lean.in"
         } > "$tmp/proof/SailOrder.lean"
-        LEAN_PATH="$backend/.lake/build/lib/lean:$(lake env printenv LEAN_PATH)"
-        replay SailOrder
+        stage_sail_proofs "$tmp/proof" "$tmp/module-proof"
+        LEAN_PATH="$backend/.lake/build/lib/lean:$(cd "$tmp/module-lift" && lake env printenv LEAN_PATH)"
+        replay_module SailOrder "$tmp/module-proof"
         ;;
     veir)
         # The pinned checker forces fresh reification, verifies context shape,

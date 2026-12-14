@@ -180,10 +180,11 @@ imports in a fresh kernel.
 **Sail length.** The script checks SHA-256
 `249eb6fa905a1d72c6be1c19209888a988ffcd34ed20ef360ea5a8e3e2823b35`
 of the emitted model. It uses [Sail 0.20.3][release] and [lean-sail][support].
-The generated project needs legacy imports, so the dispatcher proof
-and adapter are assembled there only. The kernel checks the Lean
-dispatcher, with no theorem for the Sail translator, driver, native
-execution or equality of all flags.
+The dispatcher proof and adapter are assembled only in the temporary
+project. The replay compiles reversible [module-system copies](../backends/sail/stage-lean.sh)
+of the model, pinned support and combined proof driver. The kernel checks
+the Lean dispatcher, with no theorem for the Sail translator, driver,
+native execution or equality of all flags.
 
 **VeIR length.** [VeIR][upstream] pins Lean v4.35.0-rc4. The script
 rebuilds these sources separately under that toolchain. The pinned

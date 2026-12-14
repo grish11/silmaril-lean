@@ -45,11 +45,11 @@ between backends.
 ## Kernel checks
 
 [The proof script](prove.sh) runs `sail --lean` on the same saved source
-compiled by `sail -c`. Sail generates legacy Lean imports. In a temporary
-project the script adds a compatible import header to [the proof
-declarations](Check.lean.in) and uses a pinned
+compiled by `sail -c`. The script builds separate, byte-reversible
+[module-system copies](../../sail/stage-lean.sh) of the emitted model, the
+assembled [proof driver](Check.lean.in) and the pinned
 [lean-sail](https://github.com/rems-project/lean-sail/tree/e4745c82fe329f162700020dcd31da6b342473b9).
-No library module imports that project.
+The original sources are unchanged. No library module imports that project.
 
 - `layout_eq` and `region_eq` compare the generated layout and span tests
   to the raw interpreter. The span result includes the tag or bounds

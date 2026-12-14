@@ -30,9 +30,12 @@ temporary tree, fetching missing commits from origin. It checks equality
 of the fixture hex and raw lift across both pins and verifies the fixture
 digests. It runs the original graph exporter and Sail emitter, checks the
 Sail source hash, and regenerates `Lift.Model` with Sail's Lean backend.
-The script checks that hash too. The proof templates are compiled beside
-the generated legacy Lean modules. No generated sources, dependencies or
-changes to the root Lake project are needed in the checkout.
+The script checks that hash too, before building reversible
+[module-system copies](../backends/sail/stage-lean.sh) of the support,
+model and assembled proof drivers in the temporary tree. The negative
+driver uses an isolated staged copy of the wrong model. No generated
+sources, dependencies or changes to the root Lake project are needed in
+the checkout.
 
 | Input | Pin |
 | --- | --- |

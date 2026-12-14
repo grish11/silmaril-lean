@@ -2,7 +2,7 @@
 """Make a reversible module-system view of the pinned legacy Lean sources.
 
 The generated model and support inputs are never written. Only imports,
-visibility and the pinned match_bv elaborator's phase annotations may change.
+visibility and phase annotations for match_bv and proof audits may change.
 """
 
 import argparse
@@ -26,6 +26,16 @@ BV_META = (
     b"partial\ndef elabMatchBv ",
 )
 
+# #guard evaluates terms; these drivers need the executable definitions in
+# the meta phase as well as the ordinary theorem imports.
+GUARD_META = {
+    Path("Checks.lean"): (
+        b"Calls", b"Packing", b"Silmaril.Machine.Ghidra.Varint.Codec.Defs",
+        b"Silmaril.Machine.Ghidra.Varint.CodecOracle.Defs",
+    ),
+    Path("Witness.lean"): (b"Packing", b"Silmaril.Machine.Ghidra.Varint.CodecOracle.Defs"),
+}
+
 
 def translate(source, path):
     imports = list(IMPORT.finditer(source))
@@ -37,9 +47,11 @@ def translate(source, path):
         raise ValueError(f"unexpected import header: {path}")
 
     is_bv = path == Path("Sail/BitVec.lean")
+    audited = path.parent == Path(".") and re.search(rb"^run_cmd\b", body, re.M)
+    deps = {i[1] for i in imports}
     meta_imports = (
         (b"Lean.Elab.Term", b"Lean.Meta.Reduce") if is_bv else
-        (b"Lean",) if path == Path("LengthTarget.lean") else ()
+        (b"Lean",) if audited and b"Lean" in deps else ()
     )
     for dep in meta_imports:
         if sum(i[1] == dep for i in imports) != 1:
@@ -50,6 +62,14 @@ def translate(source, path):
             b"public meta " + i[0] if i[1] in meta_imports else b""
         ), header
     )
+    if audited and not meta_imports:
+        # The short-Sail audit is appended to several dependent fragments.
+        # Import its command API in each audited module's own meta phase.
+        header += (b"public meta import Lean.Elab.Command\n"
+                   b"public meta import Lean.Util.CollectAxioms\n")
+    if re.search(rb"^#guard\b", body, re.M):
+        for dep in GUARD_META.get(path, ()):
+            header += b"public meta import " + dep + b"\n"
     if is_bv:
         for item in BV_META:
             old = b"\n" + item

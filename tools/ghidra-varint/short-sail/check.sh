@@ -24,27 +24,32 @@ export ELAN_TOOLCHAIN=$(cat "$tmp/lean-toolchain")
 tools=$tmp/tools/ghidra-varint
 (cd "$tools/codec" && sha256sum -c SHA256SUMS)
 cd "$tools/backends/codec"
-mkdir "$tmp/cases" "$tmp/proof"
+mkdir "$tmp/cases" "$tmp/proof-inputs"
 lake build --wfail +Silmaril.Machine.Ghidra.Backends.Codec.Checks \
     +Silmaril.Machine.Ghidra.Varint.Codec.Trials +Silmaril.Machine.Ghidra.Varint.CodecOracle.Thms
 lake env lean -DwarningAsError=true --run Cases.lean "$tmp/cases"
 python3 -B sail/emit_codec.py "$tmp/cases/codec.json" "$tmp/cases"
 source ../sail/toolchain.sh
+source "$here/../backends/sail/stage-lean.sh"
 support=$tmp/support
 git init -q "$support"
 git -C "$support" fetch -q --depth=1 https://github.com/rems-project/lean-sail "$support_rev"
 git -C "$support" checkout -q --detach "$support_rev"
+stage_sail_support "$support" "$tmp/module-support"
 cd "$tmp/cases"
 echo '09ab82a56ea8b74b775a5b1d3745c050f2e7150cc4e455f6890b6a31ff86dbee  model.sail' | sha256sum -c -
-sail --warn-error --lean --lean-lib-path "$support" -o Lift model.sail
+sail --warn-error --lean --lean-lib-path "$tmp/module-support" -o Lift model.sail
 cd Lift
 echo 'a0784641c60c303b0de2ff91bca06c7190bd6ac2ce5ad397dda3fedfa1f68d3e  Lift/Model.lean' | sha256sum -c -
-lake update --keep-toolchain
-lake build --wfail +Lift.Model
-export LEAN_PATH="$tmp/proof:$tools/backends/codec/.lake/build/lib/lean:$(lake env printenv LEAN_PATH)"
+build_sail_lift "$tmp/cases/Lift" "$tmp/module-lift"
+units=(Dispatch Paths Packing Slices Memory Calls Programs Order Pair Checks)
+for unit in "${units[@]}"; do
+    cat "$here/$unit.lean.in" "$tools/monotonicity/Audit.lean.in" > "$tmp/proof-inputs/$unit.lean"
+done
+stage_sail_proofs "$tmp/proof-inputs" "$tmp/proof"
+export LEAN_PATH="$tmp/proof:$tools/backends/codec/.lake/build/lib/lean:$(cd "$tmp/module-lift" && lake env printenv LEAN_PATH)"
 cd "$tmp/proof"
-for unit in Dispatch Paths Packing Slices Memory Calls Programs Order Pair Checks; do
-    cat "$here/$unit.lean.in" "$tools/monotonicity/Audit.lean.in" > "$unit.lean"
+for unit in "${units[@]}"; do
     lean -DwarningAsError=true -o "$unit.olean" "$unit.lean"
 done
 leanchecker --fresh Checks

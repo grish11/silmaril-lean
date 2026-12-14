@@ -7,6 +7,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cp "$1/model.sail" "$tmp/"
 source "$here/../../sail/toolchain.sh"
+source "$here/../../sail/stage-lean.sh"
 
 pin=e4745c82fe329f162700020dcd31da6b342473b9
 support="$cache/lean-sail-$pin"
@@ -24,8 +25,9 @@ ELAN_TOOLCHAIN=$(cat "$here/../../../../../lean-toolchain")
 export ELAN_TOOLCHAIN
 (cd "$here/.." && lake build --wfail +Silmaril.Machine.Ghidra.Varint.Codec.Defs)
 
+stage_sail_support "$support" "$tmp/module-support"
 cd "$tmp"
-sail --warn-error --lean --lean-lib-path "$support" -o Lift model.sail
+sail --warn-error --lean --lean-lib-path "$tmp/module-support" -o Lift model.sail
 sed 's/Success : (bits(8)/Success : (bits(32)/' model.sail > wide.sail
 if sail --no-color --just-check wide.sail > reject.log 2>&1 ||
    ! grep -q 'Failed to prove constraint: 8 == 32' reject.log; then
@@ -34,11 +36,12 @@ if sail --no-color --just-check wide.sail > reject.log 2>&1 ||
     exit 1
 fi
 echo 'Sail rejected the widened load result'
-cd Lift
-lake update --keep-toolchain
-lake build --wfail +Lift.Model
-# Sail emits legacy Lean imports. Keep the compatible driver in this project.
-printf 'import %s\n' Silmaril.Machine.Ghidra.Varint.Codec.Defs Lift.Model Lean > Check.lean
-cat "$here/Check.lean.in" >> Check.lean
-export LEAN_PATH="$here/../.lake/build/lib/lean:$support/.lake/build/lib/lean:$PWD/.lake/build/lib/lean"
-lean -DwarningAsError=true Check.lean
+build_sail_lift "$tmp/Lift" "$tmp/module-lift"
+mkdir "$tmp/proof-inputs"
+{
+    printf 'import %s\n' Silmaril.Machine.Ghidra.Varint.Codec.Defs Lift.Model Lean
+    cat "$here/Check.lean.in"
+} > "$tmp/proof-inputs/Check.lean"
+stage_sail_proofs "$tmp/proof-inputs" "$tmp/proof"
+export LEAN_PATH="$here/../.lake/build/lib/lean:$(cd "$tmp/module-lift" && lake env printenv LEAN_PATH)"
+lean -DwarningAsError=true "$tmp/proof/Check.lean"

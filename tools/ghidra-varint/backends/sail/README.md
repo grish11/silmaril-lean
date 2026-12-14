@@ -43,9 +43,10 @@ compatible with the repository's Lean version. Downloads go under
 
 [The proof script](prove.sh) runs `sail --lean` on the same `model.sail`
 used by `sail -c`. The upstream output uses legacy Lean imports. The script
-adds an import header to the declaration fragments inside the temporary
-generated project so they can refer directly to its unmodified dispatcher.
-No library module imports this project.
+builds separate, byte-reversible [module-system copies](stage-lean.sh) of the
+pinned support, emitted model and assembled proof drivers. The original
+model and theorem fragments are unchanged. No library module imports this
+project.
 
 In [Check](Check.lean.in), `steps` preserves RDI, RAX, ZF and the successor
 or return at all ten PCs. `simulated` compares the raw interpreter with

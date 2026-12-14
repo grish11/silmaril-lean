@@ -17,27 +17,27 @@ for before, after in [
     source = source.replace(before, after)
 Path("model.sail").write_text(source)
 PY
-sail --warn-error --lean --lean-lib-path "$support" -o Lift model.sail
-cd Lift
-lake update --keep-toolchain
-lake build --wfail +Lift.Model
-export LEAN_PATH="$tmp/wrong/proof:$tools/backends/codec/.lake/build/lib/lean:$(lake env printenv LEAN_PATH)"
-mkdir ../proof
-cd ../proof
-for unit in Dispatch Packing Slices; do
-    cp "$here/$unit.lean.in" "$unit.lean"
-    lean -DwarningAsError=true -o "$unit.olean" "$unit.lean"
+sail --warn-error --lean --lean-lib-path "$tmp/module-support" -o Lift model.sail
+build_sail_lift "$tmp/wrong/Lift" "$tmp/wrong/module-lift"
+export LEAN_PATH="$tmp/wrong/proof:$tools/backends/codec/.lake/build/lib/lean:$(cd "$tmp/wrong/module-lift" && lake env printenv LEAN_PATH)"
+mkdir proof-inputs
+for unit in Dispatch Packing Slices Paths Memory; do
+    cp "$here/$unit.lean.in" "proof-inputs/$unit.lean"
 done
-cat > Witness.lean <<'LEAN'
+cat > proof-inputs/Witness.lean <<'LEAN'
 import Packing
 open ShortSail Silmaril.Machine.Ghidra.Varint
 #guard Id.run do
   let .ok (n, m) := run 192 42 (encode CodecOracle.witness) 5 | return false
   return n == 2 && m.count == 2 && m.events.length == 1
 LEAN
+stage_sail_proofs "$tmp/wrong/proof-inputs" "$tmp/wrong/proof"
+cd proof
+for unit in Dispatch Packing Slices; do
+    lean -DwarningAsError=true -o "$unit.olean" "$unit.lean"
+done
 lean -DwarningAsError=true Witness.lean
 for unit in Paths Memory; do
-    cp "$here/$unit.lean.in" "$unit.lean"
     if lean -DwarningAsError=true "$unit.lean" > reject.log 2>&1; then
         echo "Wrong candidate passed $unit" >&2
         exit 1

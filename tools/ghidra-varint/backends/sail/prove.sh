@@ -6,6 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 source "$here/toolchain.sh"
+source "$here/stage-lean.sh"
 pin=e4745c82fe329f162700020dcd31da6b342473b9
 support="$cache/lean-sail-$pin"
 if [[ ! -e "$support" ]]; then
@@ -21,13 +22,14 @@ fi
 ELAN_TOOLCHAIN=$(cat "$here/../../../../lean-toolchain")
 export ELAN_TOOLCHAIN
 (cd "$here/.." && lake build --wfail +Silmaril.Machine.Ghidra.Varint.Thms)
+stage_sail_support "$support" "$tmp/module-support"
 
 prove() (
     work="$tmp/$2"
     mkdir "$work"
     cp "$1" "$work/model.sail"
     cd "$work"
-    sail --warn-error --lean --lean-lib-path "$support" -o Lift model.sail
+    sail --warn-error --lean --lean-lib-path "$tmp/module-support" -o Lift model.sail
     if [[ $2 == Check ]]; then
         sed 's/r_rdi : bits(64)/r_rdi : bits(8)/' model.sail > narrow.sail
         if sail --no-color --just-check narrow.sail > reject.log 2>&1 ||
@@ -38,15 +40,15 @@ prove() (
         fi
         echo 'Sail rejected the narrowed RDI declaration'
     fi
-    cd Lift
-    lake update --keep-toolchain
-    lake build --wfail +Lift.Model
-    # The upstream generator emits legacy Lean files. Assemble a compatible
-    # proof driver only here, in the temporary project.
-    printf 'import %s\n' Silmaril.Machine.Ghidra.Varint.Thms Lift.Model Lean > "$2.lean"
-    cat "$here/$2.lean.in" >> "$2.lean"
-    export LEAN_PATH="$here/../.lake/build/lib/lean:$support/.lake/build/lib/lean:$PWD/.lake/build/lib/lean"
-    lean -DwarningAsError=true "$2.lean"
+    build_sail_lift "$work/Lift" "$work/module-lift"
+    mkdir "$work/proof-inputs"
+    {
+        printf 'import %s\n' Silmaril.Machine.Ghidra.Varint.Thms Lift.Model Lean
+        cat "$here/$2.lean.in"
+    } > "$work/proof-inputs/$2.lean"
+    stage_sail_proofs "$work/proof-inputs" "$work/proof"
+    export LEAN_PATH="$here/../.lake/build/lib/lean:$(cd "$work/module-lift" && lake env printenv LEAN_PATH)"
+    lean -DwarningAsError=true "$work/proof/$2.lean"
 )
 prove "$1" Check
 if [[ -n ${2:-} ]]; then
