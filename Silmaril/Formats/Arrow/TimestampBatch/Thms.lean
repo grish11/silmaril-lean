@@ -48,4 +48,23 @@ theorem readBatch_binds {limits : Limits} {schemaMetadata recordMetadata body : 
       decodeBatch limits observation.binding message body = .ok observation.slots :=
   Proofs.Formats.Arrow.TimestampBatch.readBatch_binds read
 
+/-- Conditional byte-to-slot soundness only: this does not claim completeness
+or a byte transcoder. A successful standalone TIMESTAMP batch read yields the
+exact normalized binding of the sole little-endian TIMESTAMP field together
+with the checked record metadata/body view and the ordered nullable signed tick
+slots selected by the validity bitmap. -/
+theorem readBatch_sound {limits : Limits} {schemaMetadata recordMetadata body : KBytes}
+    {observation : Observation} (read : readBatch limits schemaMetadata recordMetadata body = .ok observation) :
+    ∃ name nullable unit timezone message view ticks,
+      SchemaReader.readMessage limits schemaMetadata =
+        .ok ⟨.little, [⟨name, nullable, .timestamp unit timezone⟩]⟩ ∧
+      observation.binding = ⟨name, nullable, ⟨tickUnit unit, timezone⟩⟩ ∧
+      Arrow.readMessage limits recordMetadata = .ok message ∧
+      batchView limits observation.binding message body = .ok view ∧
+      observation.binding.metadata.decodeBufferLE view.node.length view.values = .ok ticks ∧
+      List.Forall₂ (SlotWire view.validity) ticks.zipIdx observation.slots ∧
+      observation.slots.length = view.node.length ∧
+      observation.slots.countP Option.isNone = view.node.nullCount :=
+  Proofs.Formats.Arrow.TimestampBatch.readBatch_sound read
+
 end Silmaril.Formats.Arrow.TimestampBatch

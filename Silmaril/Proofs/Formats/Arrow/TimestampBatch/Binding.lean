@@ -129,4 +129,23 @@ public theorem readBatch_binds {limits : Limits} {schemaMetadata recordMetadata 
           subst observation
           exact ⟨schema, message, rfl, bindRead, rfl, values⟩
 
+public theorem readBatch_sound {limits : Limits} {schemaMetadata recordMetadata body : KBytes}
+    {observation : Observation} (read : readBatch limits schemaMetadata recordMetadata body = .ok observation) :
+    ∃ name nullable unit timezone message view ticks,
+      SchemaReader.readMessage limits schemaMetadata =
+        .ok ⟨.little, [⟨name, nullable, .timestamp unit timezone⟩]⟩ ∧
+      observation.binding = ⟨name, nullable, ⟨tickUnit unit, timezone⟩⟩ ∧
+      Arrow.readMessage limits recordMetadata = .ok message ∧
+      batchView limits observation.binding message body = .ok view ∧
+      observation.binding.metadata.decodeBufferLE view.node.length view.values = .ok ticks ∧
+      List.Forall₂ (SlotWire view.validity) ticks.zipIdx observation.slots ∧
+      observation.slots.length = view.node.length ∧
+      observation.slots.countP Option.isNone = view.node.nullCount := by
+  obtain ⟨schema, message, hschema, hbind, hmessage, hdecode⟩ := readBatch_binds read
+  obtain ⟨name, nullable, unit, timezone, rfl, hbinding⟩ := (bindSchema_iff).mp hbind
+  obtain ⟨view, ticks, hview, hticks, hslots, hlength, hnulls⟩ := decodeBatch_sound hdecode
+  exact ⟨name, nullable, unit, timezone, message, view, ticks,
+    by simpa using hschema,
+    hbinding, hmessage, hview, hticks, hslots, hlength, hnulls⟩
+
 end Silmaril.Proofs.Formats.Arrow.TimestampBatch
