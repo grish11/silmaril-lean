@@ -59,5 +59,5 @@ lake build --wfail +Silmaril.Process.LPS.Probes.WriteHello \
   +Silmaril.Process.LPS.Probes.RVWriteHello.Thms +Silmaril.Process.LPS.Machines.RiscVLPSFpuRun
 lake env leanchecker --fresh Silmaril.Process.LPS.Probes.WriteHello
 lake env leanchecker --fresh Silmaril.Process.LPS.Probes.RVWriteHello.Thms
-make process-check
+make process-check CHECK_TARGETS=Silmaril.Process.Thms
 ```
