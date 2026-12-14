@@ -4,7 +4,7 @@ public section
 namespace Silmaril.Machine.Ghidra.Varint.VexGhidra.Hom.Proofs
 open Vex
 
-theorem lookup (h : Program f bs is) (pc : Nat) :
+theorem lookup {f bs is} (h : Program f bs is) (pc : Nat) :
     match bs.find? (·.address == pc), is.find? (·.pc == pc) with
     | none, none => True
     | some b, some i => Step f b i
@@ -15,7 +15,8 @@ theorem lookup (h : Program f bs is) (pc : Nat) :
     simp only [List.find?, hs.1]
     cases i.pc == pc <;> assumption
 
-theorem run (h : Program f bs is) (l : Codec.Layout) (n pc : Nat) (g : Guest) (s : Codec.State) :
+theorem run {f bs is}
+    (h : Program f bs is) (l : Codec.Layout) (n pc : Nat) (g : Guest) (s : Codec.State) :
     observe f (execute .withMemory bs l n pc g s) = Codec.execute is l n pc (f g) s := by
   induction n generalizing pc g s with
   | zero => rfl

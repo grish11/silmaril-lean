@@ -28,8 +28,8 @@ def cstep (is : List Codec.Instr) (l : Codec.Layout) (pc : Nat) (r : Codec.Regs)
 /-- Exactly k instruction attempts, stopping on the final attempt only. -/
 inductive Path (is : List Codec.Instr) (l : Codec.Layout) :
     Nat → Nat → Codec.Regs → Codec.State → Except Codec.Fault Codec.Flow → Prop where
-  | one : Path is l 1 pc r s (cstep is l pc r s)
-  | more : cstep is l pc r s = .ok (.next q t u) →
+  | one {pc r s} : Path is l 1 pc r s (cstep is l pc r s)
+  | more {pc r s q t u k out} : cstep is l pc r s = .ok (.next q t u) →
       Path is l k q t u out → Path is l (k+1) pc r s out
 
 def Matches (R : Rel) : Except Fault Flow → Except Codec.Fault Codec.Flow → Prop

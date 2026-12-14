@@ -34,7 +34,7 @@ def replay(tmp):
         obj = tmp / path.with_suffix(".olean")
         obj.parent.mkdir(parents=True, exist_ok=True)
         print("Building", path, flush=True)
-        run("lean", "-DwarningAsError=true", "-o", obj, path)
+        run("lean", "-DautoImplicit=false", "-DwarningAsError=true", "-o", obj, path)
         built.add(path)
 
     names = []
@@ -53,7 +53,7 @@ def replay(tmp):
     audit = tmp / "BridgeAudit.lean"
     audit.write_text("module\n" + "".join(f"import {module(p)}\n" for p in roots)
                      + "".join(f"#print axioms {n}\n" for n in names))
-    output = run("lean", "-DwarningAsError=true", f"--root={tmp}", "-o",
+    output = run("lean", "-DautoImplicit=false", "-DwarningAsError=true", f"--root={tmp}", "-o",
                  audit.with_suffix(".olean"), audit, stdout=subprocess.PIPE).stdout
     print(output, flush=True)
     reports = re.findall(r"'([^']+)' (?:does not depend on any axioms|depends on axioms:\s*\[([^\]]*)\])", output)
@@ -78,7 +78,7 @@ def upstream(tmp):
     test = tmp / "Test.lean"
     with test.open("w") as out:
         run(py, API / "Graph/differential.py", cfg, stdout=out)
-    run("lean", "-DwarningAsError=true", test)
+    run("lean", "-DautoImplicit=false", "-DwarningAsError=true", test)
     run(py, "-B", TOOLS / "replay_calls.py")
 
 

@@ -37,7 +37,7 @@ def Step (f : Guest → Codec.Regs) (b : Raw.Block) (i : Codec.Instr) : Prop :=
 
 inductive Program (f : Guest → Codec.Regs) : List Raw.Block → List Codec.Instr → Prop where
   | nil : Program f [] []
-  | cons : Step f b i → Program f bs is → Program f (b :: bs) (i :: is)
+  | cons {b i bs is} : Step f b i → Program f bs is → Program f (b :: bs) (i :: is)
 
 inductive Action where
   | jump (target : Nat)
@@ -140,7 +140,7 @@ def guessC (i : Codec.Instr) : Node :=
     | [.LOAD_RAM .., _] => .load
     | _ => .ret⟩
 
-def translate [DecidableEq α] (guess : α → Node) (src : Node → α) (dst : Node → β) :
+def translate {α β} [DecidableEq α] (guess : α → Node) (src : Node → α) (dst : Node → β) :
     List α → Option (List β)
   | [] => some []
   | a :: as =>

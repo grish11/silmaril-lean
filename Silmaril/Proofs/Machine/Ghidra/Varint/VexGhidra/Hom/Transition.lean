@@ -5,17 +5,18 @@ public section
 namespace Silmaril.Machine.Ghidra.Varint.VexGhidra.Hom.Proofs
 open Vex
 
-theorem identity (f : Transition X Y) : seq Sum.inl f = f ∧ seq f Sum.inl = f := by
+theorem identity {X Y} (f : Transition X Y) : seq Sum.inl f = f ∧ seq f Sum.inl = f := by
   refine ⟨rfl, funext fun x => ?_⟩
   unfold seq
   cases f x <;> rfl
 
-theorem assoc (f g h : Transition X Y) : seq (seq f g) h = seq f (seq g h) := by
+theorem assoc {X Y} (f g h : Transition X Y) : seq (seq f g) h = seq f (seq g h) := by
   funext x
   unfold seq
   cases f x <;> rfl
 
-theorem compose (h : Commutes A T f g) (k : Commutes A T u v) :
+theorem compose {X W Y Z : Type} {A : X → W → Prop} {T : Y → Z → Prop} {f g u v}
+    (h : Commutes A T f g) (k : Commutes A T u v) :
     Commutes A T (seq f u) (seq g v) := by
   intro x w hw
   have rel := h x w hw
@@ -24,17 +25,19 @@ theorem compose (h : Commutes A T f g) (k : Commutes A T u v) :
   generalize g w = b at rel ⊢
   cases a <;> cases b <;> first | exact k _ _ rel | exact rel | contradiction
 
-theorem walkAdd (f : Transition X Y) (m n : Nat) :
+theorem walkAdd {X Y} (f : Transition X Y) (m n : Nat) :
     walk f (m+n) = seq (walk f m) (walk f n) := by
   induction m with
   | zero => rw [Nat.zero_add]; rfl
   | succ m ih => rw [Nat.succ_add, walk, ih, walk, assoc]
 
-private theorem persists (h : walk f n x = .inr y) (le : n ≤ m) :
+private theorem persists {X Y : Type} {f : Transition X Y} {n x y m}
+    (h : walk f n x = .inr y) (le : n ≤ m) :
     walk f m x = .inr y := by
   rw [← Nat.add_sub_of_le le, walkAdd, seq, h]
 
-theorem reverseChunks (h : Chunks A T a b f g) :
+theorem reverseChunks {X W Y Z : Type} {A : X → W → Prop} {T : Y → Z → Prop} {a b f g}
+    (h : Chunks A T a b f g) :
     Chunks (fun w x => A x w) (fun z y => T y z) b a g f := by
   intro w x hx
   obtain ⟨i,j,hi,ha,hj,hb,r⟩ := h x w hx
@@ -43,7 +46,8 @@ theorem reverseChunks (h : Chunks A T a b f g) :
   generalize walk g j w = q at r ⊢
   cases p <;> cases q <;> exact r
 
-theorem terminal (h : Chunks A T a b f g) (hx : A x w) (hy : walk f n x = .inr y) :
+theorem terminal {X W Y Z : Type} {A : X → W → Prop} {T : Y → Z → Prop} {a b f g n x y w}
+    (h : Chunks A T a b f g) (hx : A x w) (hy : walk f n x = .inr y) :
     ∃ z, walk g (b*n) w = .inr z ∧ T y z := by
   induction n using Nat.strongRecOn generalizing x w with
   | ind n ih =>
@@ -63,7 +67,9 @@ theorem terminal (h : Chunks A T a b f g) (hx : A x w) (hy : walk f n x = .inr y
       have bound := Nat.mul_le_mul_left b pos
       exact ⟨_, persists hg (by omega), r⟩
 
-theorem outcomes (h : Chunks A T a b f g) (hx : A x w)
+theorem outcomes {X W Y Z : Type} {A : X → W → Prop} {T : Y → Z → Prop}
+    {O : Sort _} {left : Y → O} {right : Z → O} {a b f g x o w}
+    (h : Chunks A T a b f g) (hx : A x w)
     (agree : ∀ y z, T y z → left y = right z) :
     Outcomes f left x o ↔ Outcomes g right w o := by
   constructor
@@ -92,13 +98,13 @@ theorem cExecute (is : List Codec.Instr) (l : Codec.Layout) (n p : Nat) (r : Cod
     rw [cRun, walk, seq, cMove]
     rcases cstep is l p r s with e | (⟨q,t,u⟩ | ⟨t,u⟩) <;> first | rfl | exact ih q t u
 
-theorem pathWalk (h : Path is l k p r s out) :
+theorem pathWalk {is l k p r s out} (h : Path is l k p r s out) :
     walk (cMove is l) k (p,r,s) = cOut out := by
   induction h with
   | one => rw [walk, walk, (identity _).2]; rfl
   | more he _ ih => rw [walk, seq, cMove, he]; exact ih
 
-theorem chunksOfMacro (h : Macro B R k bs is l) : Blocks B R 1 k bs is l := by
+theorem chunksOfMacro {B R k bs is l} (h : Macro B R k bs is l) : Blocks B R 1 k bs is l := by
   rintro ⟨p,g,s⟩ ⟨q,r,t⟩ ⟨hb,hp,hr,hs⟩
   change p = q at hp
   change s = t at hs
@@ -122,7 +128,7 @@ theorem splitVex (l : Codec.Layout) :
   subst q; subst p; subst t
   exact ⟨2,1,by decide,by decide,by decide,by decide,hr,rfl⟩
 
-private theorem finished (f : Transition X Y) (obs : Y → O) (x : X) (o : O) (timeout : Y) :
+private theorem finished {X Y O} (f : Transition X Y) (obs : Y → O) (x : X) (o : O) (timeout : Y) :
     (∃ n, obs (finish timeout (walk f n x)) = o) ↔ obs timeout = o ∨ Outcomes f obs x o := by
   constructor
   · rintro ⟨n,h⟩
@@ -133,7 +139,7 @@ private theorem finished (f : Transition X Y) (obs : Y → O) (x : X) (o : O) (t
     · exact ⟨0,h⟩
     · exact ⟨n,by rw [hy]; exact h⟩
 
-theorem executionSets (h : Blocks B R a b bs is l) (hp : B p) (hr : R g r)
+theorem executionSets {B R a b bs is l O p g r} (h : Blocks B R a b bs is l) (hp : B p) (hr : R g r)
     (left : Exit Fault Guest → O) (right : Exit Codec.Fault Codec.Regs → O)
     (agree : ∀ y z, Result R y z → left y = right z) (s : Codec.State) (o : O) :
     (∃ n, left (execute .withMemory bs l n p g s) = o) ↔
@@ -142,7 +148,7 @@ theorem executionSets (h : Blocks B R a b bs is l) (hp : B p) (hr : R g r)
   simp only [vExecute, cExecute, finished, outcomes h hx agree,
     agree (.error .exhausted) (.error .exhausted) rfl]
 
-theorem projectedSets (h : Blocks B (fun g r => f g = r) a b bs is l) (hp : B p)
+theorem projectedSets {B f a b bs is l p} (h : Blocks B (fun g r => f g = r) a b bs is l) (hp : B p)
     (g : Guest) (s : Codec.State) (o : Exit Codec.Fault Codec.Regs) :
     (∃ n, observe f (execute .withMemory bs l n p g s) = o) ↔
     (∃ m, Codec.execute is l m p (f g) s = o) := by
@@ -161,7 +167,7 @@ theorem setReturn (l : Codec.Layout) :
   change regs g = r at hr
   subst q; subst p; subst t; subst r
   exact ⟨2,3,by decide,by decide,by decide,by decide,rfl,rfl⟩
-theorem successfulV (h : Blocks B R a b bs is l) (hp : B p) (hr : R g r)
+theorem successfulV {B R a b bs is l n p g s v u r} (h : Blocks B R a b bs is l) (hp : B p) (hr : R g r)
     (hv : execute .withMemory bs l n p g s = .ok (v,u)) :
     ∃ t, Codec.execute is l (b*n) p r s = .ok (t,u) ∧ R v t := by
   have hx : At B R (p,g,s) (p,r,s) := ⟨hp,rfl,hr,rfl⟩
@@ -175,7 +181,7 @@ theorem successfulV (h : Blocks B R a b bs is l) (hp : B p) (hr : R g r)
     · contradiction
     · exact ⟨t, by rw [cExecute,hz,← rel.2]; rfl, rel.1⟩
 
-theorem successfulC (h : Blocks B R a b bs is l) (hp : B p) (hr : R g r)
+theorem successfulC {B R a b bs is l n p r s t u g} (h : Blocks B R a b bs is l) (hp : B p) (hr : R g r)
     (hc : Codec.execute is l n p r s = .ok (t,u)) :
     ∃ v, execute .withMemory bs l (a*n) p g s = .ok (v,u) ∧ R v t := by
   have hx : At B R (p,g,s) (p,r,s) := ⟨hp,rfl,hr,rfl⟩
@@ -189,7 +195,8 @@ theorem successfulC (h : Blocks B R a b bs is l) (hp : B p) (hr : R g r)
     · contradiction
     · exact ⟨v, by rw [vExecute,hz,rel.2]; rfl, rel.1⟩
 
-theorem lockstep (h : Chunks A T 1 1 f g) : Commutes A T f g := by
+theorem lockstep {X W Y Z : Type} {A : X → W → Prop} {T : Y → Z → Prop} {f g}
+    (h : Chunks A T 1 1 f g) : Commutes A T f g := by
   intro x w hx
   obtain ⟨i,j,hi,ha,hj,hb,rel⟩ := h x w hx
   have : i = 1 := by omega

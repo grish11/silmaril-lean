@@ -9,7 +9,7 @@ public section
 namespace Silmaril.Machine.Ghidra.Varint.VexGhidra.Hom.Proofs
 open Vex
 
-private theorem mapped {f g : Nat → X} (zero : f 0 = g 0)
+private theorem mapped {X Y} {f g : Nat → X} (zero : f 0 = g 0)
     (eq : ∀ y, y ≠ f 0 → ((∃ n, f n = y) ↔ ∃ m, g m = y))
     (obs : X → Y) (o : Y) :
     (∃ n, obs (f n) = o) ↔ ∃ m, obs (g m) = o := by
@@ -25,7 +25,7 @@ private theorem mapped {f g : Nat → X} (zero : f 0 = g 0)
     obtain ⟨n,hn⟩ := (allResults _).mpr ⟨m,rfl⟩
     exact ⟨n,by rw [hn,hm]⟩
 
-theorem normalized (ok : Normalize.normalize src = some dst)
+theorem normalized {src dst l B R a b is O p g r} (ok : Normalize.normalize src = some dst)
     (safe : Normalize.Certified .withMemory l src.length src)
     (bridge : Blocks B R a b dst is l) (hp : B p) (hr : R g r)
     (left : Exit Fault Guest → O) (right : Exit Codec.Fault Codec.Regs → O)
@@ -37,7 +37,7 @@ theorem normalized (ok : Normalize.normalize src = some dst)
     (g := fun n => execute .withMemory dst l n p g s) rfl
     (Normalize.result_iff ok safe p g s) left o
 
-theorem normalizedCodec (ok : Normalize.normalize src = some dst)
+theorem normalizedCodec {src dst l is} (ok : Normalize.normalize src = some dst)
     (safe : Normalize.Certified .withMemory l src.length src)
     (tr : toCodec dst = some is ∨ toVex is = some dst)
     (p : Nat) (g : Guest) (s : Codec.State) (o : Exit Codec.Fault Codec.Regs) :
@@ -46,7 +46,7 @@ theorem normalizedCodec (ok : Normalize.normalize src = some dst)
   apply normalized ok safe (acceptedBlocks tr) trivial rfl (observe regs) id
   rintro (e | ⟨v,u⟩) (d | ⟨t,w⟩) rel <;> simp_all [Result, observe]
 
-theorem independentCalls (ok : NormalizeCalls.normalize src = some dst)
+theorem independentCalls {src dst l ps qs} (ok : NormalizeCalls.normalize src = some dst)
     (safe : NormalizeCalls.Certified l src.length src)
     (before : src.mapM Calls.decodeRaw = some ps)
     (after : dst.mapM Calls.decodeRaw = some qs)

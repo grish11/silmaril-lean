@@ -23,18 +23,18 @@ def Node.key (n : Node) : Key := (n.addr + n.size, n.ctx)
 /-- Ordered dictionaries with unique keys. Replacement preserves insertion order. -/
 abbrev Dict (α β : Type) := List (α × β)
 
-def get [DecidableEq α] (xs : Dict α β) (k : α) : Option β :=
+def get {α β} [DecidableEq α] (xs : Dict α β) (k : α) : Option β :=
   (xs.find? fun x => x.1 = k).map Prod.snd
 
-def put [DecidableEq α] (xs : Dict α β) (k : α) (v : β) : Dict α β :=
+def put {α β} [DecidableEq α] (xs : Dict α β) (k : α) (v : β) : Dict α β :=
   match xs with
   | [] => [(k,v)]
   | x :: rest => if x.1 = k then (k,v) :: rest else x :: put rest k v
 
-def eraseKey [DecidableEq α] (xs : Dict α β) (k : α) :=
+def eraseKey {α β} [DecidableEq α] (xs : Dict α β) (k : α) :=
   xs.filter fun x => x.1 ≠ k
 
-def includeOnce [DecidableEq α] (xs : List α) (v : α) :=
+def includeOnce {α} [DecidableEq α] (xs : List α) (v : α) :=
   if v ∈ xs then xs else xs ++ [v]
 
 /-- Outer none means absent, inner none means Python None. Extra attributes are opaque. -/

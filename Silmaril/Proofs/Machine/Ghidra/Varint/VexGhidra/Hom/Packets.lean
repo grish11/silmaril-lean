@@ -5,7 +5,7 @@ public import Silmaril.Machine.Ghidra.Varint.VexGhidra.Thms
 public section
 namespace Silmaril.Machine.Ghidra.Varint.VexGhidra.Hom.Proofs
 
-theorem lengthVGV (a : vexToGhidraLengthPackets bs = .ok ps)
+theorem lengthVGV {bs ps cs n m x v} (a : vexToGhidraLengthPackets bs = .ok ps)
     (b : ghidraLengthPacketsToVex ps = .ok cs) (budget : n + 1 ≤ m)
     {σ : Type} {s : σ} (h : Vex.runLength bs n x s = .ok (v,s)) :
     Vex.runLength cs m x s = .ok (v,s) := by

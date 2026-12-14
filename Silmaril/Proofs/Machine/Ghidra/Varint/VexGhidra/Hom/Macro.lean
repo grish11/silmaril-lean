@@ -11,7 +11,7 @@ open Vex
   | .ok (.done r s) => .ok (r,s)
   | .ok (.next p r s) => Codec.execute is l n p r s
 
-theorem cRun :
+theorem cRun {is l n pc r s} :
     Codec.execute is l (n+1) pc r s = resume is l n (cstep is l pc r s) := by
   rw [Codec.execute, cstep]
   cases is.find? (·.pc == pc) with
@@ -22,13 +22,13 @@ theorem cRun :
     | error => rfl
     | ok x => cases x <;> rfl
 
-private theorem pathRun (h : Path is l k pc r s out) (n : Nat) :
+private theorem pathRun {is l k pc r s out} (h : Path is l k pc r s out) (n : Nat) :
     Codec.execute is l (n+k) pc r s = resume is l n out := by
   induction h with
   | one => exact cRun
   | more he _ ih => rw [← Nat.add_assoc, cRun, he]; exact ih
 
-theorem vRun :
+theorem vRun {bs l n pc g s} :
     execute .withMemory bs l (n+1) pc g s =
       (vstep bs l pc g s).bind (fun x => match x with
         | .done t u => .ok (t,u)
@@ -36,7 +36,8 @@ theorem vRun :
   rw [execute, vstep]
   cases bs.find? (·.address == pc) <;> rfl
 
-theorem aligned (h : Macro B R limit bs is l) (hb : B pc) (hr : R g r) (s : Codec.State) (n : Nat) :
+theorem aligned {B R limit bs is l pc g r}
+    (h : Macro B R limit bs is l) (hb : B pc) (hr : R g r) (s : Codec.State) (n : Nat) :
     ∃ m, n ≤ m ∧ m ≤ limit * n ∧
       Result R (execute .withMemory bs l n pc g s) (Codec.execute is l m pc r s) := by
   induction n generalizing pc g r s with
@@ -57,7 +58,7 @@ theorem aligned (h : Macro B R limit bs is l) (hb : B pc) (hr : R g r) (s : Code
     · refine ⟨n+k, by omega, by omega, ?_⟩
       rw [pathRun path]; exact rel
 
-theorem single (h : Program f bs is) :
+theorem single {f bs is l} (h : Program f bs is) :
     Macro (fun _ => True) (fun g r => f g = r) 1 bs is l := by
   intro pc g r s _ hr
   subst r
@@ -74,7 +75,7 @@ theorem single (h : Program f bs is) :
   | error => exact ⟨trivial,rfl⟩
   | ok x => cases x <;> simp [Boundary, Matches, flow]
 
-private theorem stable (h : Codec.execute is l n pc r s = .ok y) (extra : Nat) :
+private theorem stable {is l n pc r s y} (h : Codec.execute is l n pc r s = .ok y) (extra : Nat) :
     Codec.execute is l (extra+n) pc r s = .ok y := by
   induction n generalizing pc r s with
   | zero => contradiction
@@ -87,7 +88,8 @@ private theorem stable (h : Codec.execute is l n pc r s = .ok y) (extra : Nat) :
     · exact ih h
     · exact h
 
-theorem reflects (h : Macro B R limit bs is l) (hb : B pc) (hr : R g r)
+theorem reflects {B R limit bs is l pc g r n s t u}
+    (h : Macro B R limit bs is l) (hb : B pc) (hr : R g r)
     (hc : Codec.execute is l n pc r s = .ok (t,u)) :
     ∃ a, execute .withMemory bs l n pc g s = .ok (a,u) ∧ R a t := by
   obtain ⟨m,lo,_,rel⟩ := aligned h hb hr s n
@@ -101,7 +103,8 @@ theorem reflects (h : Macro B R limit bs is l) (hb : B pc) (hr : R g r)
     rw [he] at rel
     exact ⟨a, by rw [rel.2], rel.1⟩
 
-theorem transports (h : Macro B R limit bs is l) (hb : B pc) (hr : R g r)
+theorem transports {B R limit bs is l n pc g s a u r}
+    (h : Macro B R limit bs is l) (hb : B pc) (hr : R g r)
     (hv : execute .withMemory bs l n pc g s = .ok (a,u)) :
     ∃ t, Codec.execute is l (limit*n) pc r s = .ok (t,u) ∧ R a t := by
   obtain ⟨m,_,hi,rel⟩ := aligned h hb hr s n
@@ -115,7 +118,8 @@ theorem transports (h : Macro B R limit bs is l) (hb : B pc) (hr : R g r)
     rw [Nat.sub_add_cancel hi, ← rel.2] at more
     exact ⟨t,more,rel.1⟩
 
-theorem roundV (a : Macro B R k bs is l) (b : Macro C S j cs is l)
+theorem roundV {B R k bs is l C S j cs n pc g s v u z r}
+    (a : Macro B R k bs is l) (b : Macro C S j cs is l)
     (hp : B pc) (hq : C pc) (hr : R g r) (hs : S z r)
     (hv : execute .withMemory bs l n pc g s = .ok (v,u)) :
     ∃ w t, execute .withMemory cs l (k*n) pc z s = .ok (w,u) ∧ R v t ∧ S w t := by
@@ -123,7 +127,8 @@ theorem roundV (a : Macro B R k bs is l) (b : Macro C S j cs is l)
   obtain ⟨w,hw,hw'⟩ := reflects b hq hs ht
   exact ⟨w,t,hw,hv',hw'⟩
 
-theorem roundC (a : Macro B R k bs is l) (b : Macro C S j bs js l)
+theorem roundC {B R k bs is l C S j js n pc r s v u z g}
+    (a : Macro B R k bs is l) (b : Macro C S j bs js l)
     (hp : B pc) (hq : C pc) (hr : R g r) (hs : S g z)
     (hc : Codec.execute is l n pc r s = .ok (v,u)) :
     ∃ w t, Codec.execute js l (j*n) pc z s = .ok (w,u) ∧ R t v ∧ S t w := by
@@ -132,7 +137,7 @@ theorem roundC (a : Macro B R k bs is l) (b : Macro C S j bs js l)
   exact ⟨w,t,hw,hv',hw'⟩
 
 set_option maxRecDepth 8192 in
-theorem splitReturn (p : Nat) (R : Rel) :
+theorem splitReturn {l} (p : Nat) (R : Rel) :
     Macro (· = p) R 2 [(Node.mk p 1 .ret).vex]
       [⟨p,1,[]⟩,(Node.mk (p+1) 1 .ret).codec] l := by
   intro pc g r s hp hr
