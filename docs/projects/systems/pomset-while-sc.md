@@ -91,6 +91,16 @@ gives the following rules for any machine.
   two occurrence sets, respecting each order and checking all actions
   against one shared path. A finite peer must also be fully covered.
 
+[Infinite sequencing](../../../Silmaril/Machine/PomsetRun/While/Sequence/Thms.lean)
+gives the exact disjunction `runsForever_seq_iff` for a specified stream
+and path. Either the left runs forever and the right language has a member,
+or some finite prefix fully schedules a left member and the right runs
+forever from the cut. In the second case every prefix transition must hold
+on the specified path. The cut is the position of the first right occurrence
+and can be zero for an empty left pomset. `runsForever_unroll_succ` applies
+both cases to divergence inside the body of a bounded unrolling. It requires
+a selectable continuation but no execution of that continuation.
+
 [SC locality](../../../Silmaril/X86/MemoryModel/PomsetRun/WhileSC/Locality/Thms.lean)
 separates two claims on a chosen word or stream. Absence of writes to a
 cell preserves its value. If there are also no reads of that cell, one
@@ -111,4 +121,6 @@ lake build --wfail +Silmaril.X86.MemoryModel.PomsetRun.WhileSC.Thms +Silmaril.Pr
 lake env leanchecker --fresh Silmaril.Proofs.X86.MemoryModel.PomsetRun.WhileSC.Interference
 lake build --wfail +Silmaril.Proofs.X86.MemoryModel.PomsetRun.WhileSC.Counter
 lake env leanchecker --fresh Silmaril.Proofs.X86.MemoryModel.PomsetRun.WhileSC.Counter
+lake build --wfail +Silmaril.Machine.PomsetRun.While.Sequence.Thms
+lake env leanchecker --fresh Silmaril.Machine.PomsetRun.While.Sequence.Thms
 ```
