@@ -22,7 +22,7 @@ Open entries are research obligations, with no placeholder axioms.
 | §§5.2, 6.3–5, Fig. 11 | Advancement equivalence, term/tree shape, preservation and execution invariants, interrupted execution with memory-only growth | Open |
 | §§7.1–2 | Higher-order value domains, countable closed trace sets, nonempty chronicles, local vs. environment messages, return, bind, shuffle with memory-relative infimum, store and partial modifiers (load, XCHG, FAA, CAS) | [Frames, validity, singleton observations](Trace/Defs.lean) and the infimum predicate defined. [Operators](Denotation/Defs.lean) and [carrier](Carrier/Defs.lean) defined. [Countability equivalence](Carrier/Thms.lean) proved even for higher-order return types. [Infimum](Infimum/Thms.lean) proves existence and uniqueness under the conditions below. |
 | §§7.3–5, Tables 1–2 | Null, generating (loosen, expel, condense), concrete (also stutter, mumble, forward, rewind), abstract (also tighten, absorb, dilute) | [Defined](Closure/Defs.lean). [Proved](Closure/Thms.lean) pull monotonicity (7.6), validity, least closure, monotonicity, idempotence, null and concrete-to-abstract inclusion on common seeds. |
-| §§7–8.1, Apps. A/F | Substitution, monotonicity, generating closure, monad laws for concrete and abstract, castling, deferral and retroactive closure | [Proved](Denotation/Thms.lean) monotonicity (7.4) and visible read-only acquire via rewind. [Profile](Profile/Thms.lean) refutes both unit laws for N and G. Positive monad laws (7.7–8), substitution (7.1), generating closure (7.5), castling (8.3), deferral (8.5) and retroactive closure (8.7) are open. |
+| §§7–8.1, Apps. A/F | Substitution, monotonicity, generating closure, monad laws for concrete and abstract, castling, deferral and retroactive closure | [Proved](Denotation/Thms.lean) monotonicity (7.4) and visible read-only acquire via rewind. [ForkClosure](ForkClosure/Thms.lean) refutes the printed parallel equality (7.5) and proves equality after generating closure of the null output. [Profile](Profile/Thms.lean) refutes both unit laws for N and G. Positive monad laws (7.7–8), substitution (7.1), the remaining clauses of 7.5, castling (8.3), deferral (8.5) and retroactive closure (8.7) are open. |
 | §§8.2–4, Apps. B–D | Context congruence, directional compositionality, operational soundness, concrete interrupted traces, abstract single-transition evaluation, directional adequacy | [Ground](Ground/Thms.lean) proves singleton bind and one fork schedule for C/A. [Publication](Publication/Thms.lean) uses pre-evaluated constants. [Expanded](Expanded/Thms.lean) proves both published and stale observations for the Fig. 4 term. General results open. |
 | §8.5, Table 3, App. E | Generalized sequencing, sequencing, symmetric monoidal laws, irrelevant read introduction/elimination, atomic store, write-read deorder and derived reorder, RMW expansion, RMW-RMW, write-RMW, write-write and RMW-write elimination | Open |
 | WHILE extension | Finite terminating iterations, shared source interpretation | [Defined](While/Defs.lean) on the common parallel syntax and expression trees. [Proved](While/Thms.lean) sequential embedding, loop-free control agreement for fixed handlers, unfolding and leastness. [Polling](Polling/Thms.lean) checks a concurrent writer, polling loop, CAS and post-join load. |
@@ -93,6 +93,22 @@ this exception to Proposition 6.7(2) and the pointwise-minimum failure
 in Example 7.3. The fork rule requires an actual infimum witness. In
 our one-byte examples both children start at the same view, which is
 already downward in the opening memory.
+
+For arbitrary generating-closed operands held fixed across the two models,
+[`ForkClosure.saturate_null_parallel`](ForkClosure/Thms.lean) proves
+`(P |||ᴺ Q)ᵍ = P |||ᴳ Q` on all frames and results. The exponent denotes
+generating closure of the output. [Proposition 7.5, p. 30](https://www.cs.tau.ac.il/~orilahav/papers/toplas25.pdf#page=30)
+omits it. `null_subset` proves inclusion without it. `strict_subset`
+and the [Unit regressions](ForkClosure/Tests.lean) show why equality can fail.
+In `unit_witness` both operands are the same countable, generating-closed
+set over two locations and byte values. [Loosen](https://www.cs.tau.ac.il/~orilahav/papers/toplas25.pdf#page=31)
+raises the opening infimum from (0,0) to (1,0) while preserving the
+two-transition fork's entry (0,0). Every possible child entry still
+dominates (1,0). `unit_saturation` recovers that valid trace by closing
+the null output. [Appendix A, p. 48](https://www.cs.tau.ac.il/~orilahav/papers/toplas25.pdf#page=48)
+relies on decomposing a generating fork trace directly as a shuffle.
+Justifying that step remains open. The regression does not establish
+failure of Lemma 8.5 or adequacy.
 
 In N and G, return has word length one and sequencing two returns can
 produce length two. The C and A proofs construct the desired singleton
@@ -180,8 +196,16 @@ From the repository root with its pinned toolchain and dependencies:
 
 ```sh
 roots="+Silmaril.Semantics.BrookesRA.Profile.Tests +Silmaril.Semantics.BrookesRA.Infimum.Tests"
+roots="$roots +Silmaril.Semantics.BrookesRA.ForkClosure.Tests"
 roots="$roots +Silmaril.Semantics.BrookesRA.Expanded.Thms"
 make check CHECK_TARGETS="$roots +Silmaril.X86.BrookesRA.Publication.Thms"
 git ls-files "Silmaril/*BrookesRA/*.lean" | sed "s|/|.|g;s|.lean$||" | \
   xargs -I% env SILMARIL_REPLAY_MODULE=% lake env lean tools/compiler-explorer/Replay.lean
+```
+
+To check the fork identity and both regressions on their own, run
+
+```sh
+make check CHECK_TARGETS=+Silmaril.Semantics.BrookesRA.ForkClosure.Tests
+lake env leanchecker --fresh Silmaril.Semantics.BrookesRA.ForkClosure.Tests
 ```
