@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Writer.Record.Defs
 public import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Writer.Thms
+import Silmaril.Formats.Arrow.MetadataWriter.Record.Thms
 import Silmaril.Proofs.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Writer.Record
 
 public section
@@ -53,8 +54,8 @@ theorem frame_int32_record (caps : p.PrefixFits output) (fits : p.RecordFits j o
   Proofs.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Writer.Record.frame_int32_record
     p j caps fits
 
-/-- Only the internal FlatBuffers metadata comparison remains. It determines whether
-the writer returns the specified record frame. -/
+/-- After layout and size admission, the remaining check for this record
+is the internal FlatBuffers metadata comparison. -/
 theorem emitRecord_int32_iff (caps : p.PrefixFits output) (fits : p.RecordFits j output) (bytes : KBytes) :
     emitRecord output p.ipcStream.fields (p.ipcBatch j) = .ok bytes ↔
       (let metadata := Arrow.MetadataWriter.encode (p.recordMessage j)
@@ -74,5 +75,24 @@ theorem serialize_int32_records_iff (caps : p.PrefixFits output) (fits : ∀ j, 
       bytes = p.schemaFrame ++ (List.ofFn p.recordFrame).foldr (· ++ ·) Arrow.StreamWriter.eos :=
   Proofs.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Writer.Record.serialize_int32_records_iff
     p caps fits bytes
+
+/-- The record limits imply exact readback of the FlatBuffers window used
+inside the metadata writer. No metadata parser success is assumed. -/
+theorem readMessage_int32_record (caps : p.PrefixFits output) (fits : p.RecordFits j output) :
+    let metadata := Arrow.MetadataWriter.encode (p.recordMessage j)
+    Arrow.readMessage output.ipc (metadata.slice 0 metadata.len) = .ok (p.recordMessage j) :=
+  Arrow.MetadataWriter.readMessage_record_of_serialize (record_int32_admitted p j caps fits).2
+
+/-- The actual mixed writer emits the independently packed and framed group. -/
+theorem emitRecord_int32 (caps : p.PrefixFits output) (fits : p.RecordFits j output) :
+    emitRecord output p.ipcStream.fields (p.ipcBatch j) = .ok (p.recordFrame j) :=
+  (emitRecord_int32_iff p j caps fits _).mpr ⟨readMessage_int32_record p j caps fits, rfl⟩
+
+/-- The serializer emits one record per footer group in order, including empty
+groups, followed by EOS. Full native stream readback in Writer.emit is separate. -/
+theorem serialize_int32_records (caps : p.PrefixFits output) (fits : ∀ j, p.RecordFits j output) :
+    serialize output p.ipcStream =
+      .ok (p.schemaFrame ++ (List.ofFn p.recordFrame).foldr (· ++ ·) Arrow.StreamWriter.eos) :=
+  (serialize_int32_records_iff p caps fits _).mpr ⟨fun j => readMessage_int32_record p j caps (fits j), rfl⟩
 
 end Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc
