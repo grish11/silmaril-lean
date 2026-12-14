@@ -80,6 +80,46 @@ make check CHECK_TARGETS='+Silmaril.Logic.WhileInstitution.Effects.Thms +Silmari
 lake env leanchecker --fresh Silmaril.Proofs.Logic.WhileInstitution.Effects.Examples
 ```
 
+## Decoding pomset labels
+
+Import [`Silmaril.Logic.WhileInstitution.Effects.Pomsets.Thms`][pom-thms]
+to use the [adapter][pom-defs] with `Silmaril.Semantics.Pomset`. Supply
+`decode : L → Option (Access T R)`. A successful decode gives the thread,
+resource and read/write kind. `none` omits the event. The resulting
+`execution decode P` retains each successful occurrence exactly once.
+`before_via` preserves order through omitted events. By `concurrent_iff`,
+concurrency requires distinct decoded threads and incomparability in `P`.
+In the [example][pom-examples], a silent event separates a write from a read
+in list order. Both accesses survive and remain ordered. Putting the same
+tagged accesses in parallel gives a race.
+
+Fix the decoder and a raw program language `D`. Use
+`May (execution decode) (· ∈ D p) .read x` to query possible reads.
+`accesses_iso` and `race_iso` transport witnesses along label-preserving
+order isomorphisms. The `*_observe_iff` laws and `footprint_observe` show
+that [closing the language under isomorphism][pom-observe] leaves these
+queries and the per-thread footprint unchanged.
+
+If `Sentence.Holds (observe D) (.le p q)`, the `*_of_le` laws apply
+directly to the **raw** outcomes. May-accesses, possible races and footprint
+entries pass from `p` to `q`. Must-accesses and race freedom pass from
+`q` to `p`. Literal inclusion of the raw languages is unnecessary.
+
+The event carrier is in `Type` and can be infinite. The decoder depends
+only on the label, so identical labels cannot receive different threads.
+No thread identities are inferred for unthreaded SPARC labels. Decoding
+does not establish that a pomset describes a feasible run or that its
+order captures a backend's synchronization.
+
+```sh
+make check CHECK_TARGETS='+Silmaril.Logic.WhileInstitution.Effects.Pomsets.Thms +Silmaril.Proofs.Logic.WhileInstitution.Effects.Pomsets.Examples'
+lake env leanchecker --fresh Silmaril.Proofs.Logic.WhileInstitution.Effects.Pomsets.Examples
+```
+
+[pom-defs]: ../../../Silmaril/Logic/WhileInstitution/Effects/Pomsets/Defs.lean
+[pom-thms]: ../../../Silmaril/Logic/WhileInstitution/Effects/Pomsets/Thms.lean
+[pom-examples]: ../../../Silmaril/Proofs/Logic/WhileInstitution/Effects/Pomsets/Examples.lean
+[pom-observe]: while-pomsets.md
 [defs]: ../../../Silmaril/Logic/WhileInstitution/Effects/Defs.lean
 [thms]: ../../../Silmaril/Logic/WhileInstitution/Effects/Thms.lean
 [examples]: ../../../Silmaril/Proofs/Logic/WhileInstitution/Effects/Examples.lean
