@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Formats.Parquet.Footer.Metadata.Wire.Defs
+public import Mathlib.Data.List.Forall2
+import all Silmaril.Formats.ThriftCompact.Traversal.Defs
 import all Silmaril.Formats.Parquet.Footer.Metadata.Wire.Defs
 import all Silmaril.Formats.Parquet.Footer.Metadata.Defs
 import Silmaril.Formats.ThriftCompact.Thms
@@ -75,15 +77,21 @@ private theorem encodings {values : List Int} (h : ListWire reader .i32 (IntWire
 
 variable {spans : List Field} {id : Int} {type : ValueType}
 
+private theorem presentSpan {α : Type} {read : Footer.Read α} {result : α} {start stop : Nat}
+    (unique : spans.filter (·.id == id) = [⟨id, .payload type, start, stop⟩])
+    (decoded : read start = .ok (result, stop)) :
+    Footer.optional spans id type read = .ok (some result) ∧ Footer.required spans id type read = .ok result := by
+  have h : Footer.optional spans id type read = .ok (some result) := by
+    simp [Footer.optional, unique, decoded, bind, Except.bind, pure, Except.pure]
+  exact ⟨h, by simp [Footer.required, h, bind, Except.bind, pure, Except.pure]⟩
+
 private theorem present {α β : Type} {wire : List UInt8 → α → Prop} {value : α}
     {read : Footer.Read β} {result : β} (field : FieldAt reader spans id type wire value)
     (decode : ∀ {bytes start rest}, wire bytes value → reader.source.toList.drop start = bytes ++ rest →
       read start = .ok (result, start + bytes.length)) :
     Footer.optional spans id type read = .ok (some result) ∧ Footer.required spans id type read = .ok result := by
   obtain ⟨start, bs, rest, unique, pos, body⟩ := field
-  have h : Footer.optional spans id type read = .ok (some result) := by
-    simp [Footer.optional, unique, decode body pos, bind, Except.bind, pure, Except.pure]
-  exact ⟨h, by simp [Footer.required, h, bind, Except.bind, pure, Except.pure]⟩
+  exact presentSpan unique (decode body pos)
 
 private theorem requiredInt {w : Width} {n : Int} (field : FieldAt reader spans id type (IntWire reader w) n) :
     Footer.required spans id type (Footer.integer reader w) = .ok n :=
@@ -119,5 +127,71 @@ public theorem readColumnMetadata_wire {depth : Nat} {m : Footer.ColumnMetadata}
     requiredInt fields.numValues, requiredInt fields.uncompressed, requiredInt fields.compressed,
     requiredInt fields.dataPage, optionalInt fields.indexPage, optionalInt fields.dictionaryPage,
     optionalInt fields.bloomOffset, optionalInt fields.bloomLength]
+
+public theorem readColumnChunk_wire {depth : Nat} {chunk : Footer.ColumnChunk}
+    (nesting : reader.limits.maxDepth = depth + 1)
+    (index : IndexedFieldsWire reader.mode reader.limits depth 0 offset bytes spans)
+    (count : spans.length ≤ reader.limits.maxStructFields)
+    (at_ : reader.source.toList.drop offset = bytes ++ suffix)
+    (fields : Int32ChunkFields reader spans chunk) :
+    readColumnChunk reader offset = .ok (chunk, offset + bytes.length) := by
+  have indexed := readStruct_indexed nesting index count at_
+  have plain : spans.any (fun f => f.id == 8 || f.id == 9) = false := by
+    simpa using fields.plaintext
+  have localFile : ∃ path, Footer.optional spans 1 .binary (Footer.string reader) = .ok path ∧
+      path.any (· != "") = false := by
+    rcases fields.localFile with absent | empty
+    · exact ⟨none, by simp [Footer.optional, absent, pure, Except.pure], rfl⟩
+    · refine ⟨some "", (present empty ?_).1, by decide⟩
+      intro bs start rest h pos
+      simp [Footer.string, Footer.scalar, Footer.fromTraversal, readString_wire h pos, Except.mapError]
+  obtain ⟨path, file, localPath⟩ := localFile
+  have metadata : Footer.required spans 3 .struct (Footer.columnMetadata reader) = .ok chunk.metadata := by
+    obtain ⟨start, bs, rest, d, inner, unique, pos, depth, body, size, typed⟩ := fields.metadata
+    exact (presentSpan unique (readColumnMetadata_wire depth body size pos typed)).2
+  simp only [readColumnChunk, Footer.columnChunk, Footer.readStruct, Footer.fromTraversal, indexed,
+    Except.mapError, bind, Except.bind, pure, Except.pure, plain, file, localPath, Bool.false_eq_true,
+    ite_false, requiredInt fields.fileOffset, metadata, optionalInt fields.offsetIndexOffset,
+    optionalInt fields.offsetIndexLength, optionalInt fields.columnIndexOffset, optionalInt fields.columnIndexLength]
+
+/-- Typed struct callbacks restart with the full depth budget. The sequence
+pins each element's absolute cursor, including the byte after its STOP. -/
+private theorem indexedItems {α : Type} {read : Footer.Read α} {typed : List Field → α → Prop}
+    {items : List α} {indices : List (List Field)} {depth : Nat}
+    (decode : ∀ {d start bs fs rest value}, reader.limits.maxDepth = d + 1 →
+      IndexedFieldsWire reader.mode reader.limits d 0 start bs fs → fs.length ≤ reader.limits.maxStructFields →
+      reader.source.toList.drop start = bs ++ rest → typed fs value → read start = .ok (value, start + bs.length))
+    (budget : reader.limits.maxDepth = depth)
+    (wire : IndexedStructsWire reader.mode reader.limits depth offset bytes indices)
+    (fields : List.Forall₂ typed indices items)
+    (at_ : reader.source.toList.drop offset = bytes ++ suffix) (acc : List α) :
+    readList.go read indices.length acc offset = .ok (acc.reverse ++ items, offset + bytes.length) := by
+  induction fields generalizing depth offset bytes acc with
+  | nil => cases wire; simp [readList.go]
+  | cons typed _ ih =>
+    cases wire with
+    | @cons d _ first _ rest _ head count tail =>
+      rw [List.append_assoc] at at_
+      have step := decode budget head count at_ typed
+      have next : reader.source.toList.drop (offset + first.length) = rest ++ suffix := by
+        rw [← List.drop_drop, at_, List.drop_left]
+      simp [readList.go, step, bind, Except.bind, ih budget tail next, Nat.add_assoc]
+
+public theorem readColumnChunks_wire {header : List UInt8} {indices : List (List Field)}
+    {chunks : List Footer.ColumnChunk}
+    (head : CollectionHeaderWire reader.mode .struct header indices.length)
+    (count : indices.length ≤ reader.limits.maxCollectionSize)
+    (index : IndexedStructsWire reader.mode reader.limits reader.limits.maxDepth
+      (offset + header.length) bytes indices)
+    (fields : List.Forall₂ (Int32ChunkFields reader) indices chunks)
+    (at_ : reader.source.toList.drop offset = header ++ bytes ++ suffix) :
+    readColumnChunks reader offset = .ok (chunks, offset + header.length + bytes.length) := by
+  rw [List.append_assoc] at at_
+  have hdr := readCollectionHeader_wire head count at_
+  have pos : reader.source.toList.drop (offset + header.length) = bytes ++ suffix := by
+    rw [← List.drop_drop, at_, List.drop_left]
+  have items := indexedItems (read := Footer.columnChunk reader)
+    (fun d w c p f => readColumnChunk_wire d w c p f) rfl index fields pos []
+  simp [readColumnChunks, Footer.list, readList, Traversal.compact, hdr, Except.mapError, bind, Except.bind, items]
 
 end Silmaril.Proofs.Formats.Parquet.Footer.Wire
