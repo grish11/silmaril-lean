@@ -131,4 +131,88 @@ theorem emit_readback {limits : ObservationLimits} {binding : TimestampBatch.Bin
       result.batches.map TimestampBatch.Writer.tickCounts = batches.map TimestampBatch.Writer.tickCounts :=
   (emit_checked written).2
 
+private theorem tickSlot_injective {binding : TimestampBatch.Binding} :
+    Function.Injective (Option.map fun tick : TimestampBatch.Value binding => tick.ticks) := by
+  intro left right same
+  cases left with
+  | none =>
+      cases right with
+      | none => rfl
+      | some right =>
+          simp at same
+  | some left =>
+      cases right with
+      | none =>
+          simp at same
+      | some right =>
+          change some left.ticks = some right.ticks at same
+          have ht : left.ticks = right.ticks := Option.some.inj same
+          cases left
+          cases right
+          simp at ht
+          cases ht
+          rfl
+
+private theorem tickCounts_injective {binding : TimestampBatch.Binding} :
+    Function.Injective (@TimestampBatch.Writer.tickCounts binding) := by
+  intro left
+  induction left with
+  | nil =>
+      intro right same
+      cases right with
+      | nil => rfl
+      | cons rightHead rightTail =>
+          simp [TimestampBatch.Writer.tickCounts] at same
+  | cons leftHead leftTail ih =>
+      intro right same
+      cases right with
+      | nil =>
+          simp [TimestampBatch.Writer.tickCounts] at same
+      | cons rightHead rightTail =>
+          simp [TimestampBatch.Writer.tickCounts] at same
+          have hhead : leftHead = rightHead := tickSlot_injective same.1
+          have htail : leftTail = rightTail := ih same.2
+          cases hhead
+          cases htail
+          rfl
+
+private theorem batchCounts_injective {binding : TimestampBatch.Binding} :
+    Function.Injective (List.map (@TimestampBatch.Writer.tickCounts binding)) := by
+  intro left
+  induction left with
+  | nil =>
+      intro right same
+      cases right with
+      | nil => rfl
+      | cons rightHead rightTail =>
+          simp at same
+  | cons leftHead leftTail ih =>
+      intro right same
+      cases right with
+      | nil =>
+          simp at same
+      | cons rightHead rightTail =>
+          simp at same
+          have hhead : leftHead = rightHead := tickCounts_injective same.1
+          have htail : leftTail = rightTail := ih same.2
+          cases hhead
+          cases htail
+          rfl
+
+theorem emit_roundtrip {limits : ObservationLimits} {binding : TimestampBatch.Binding}
+    {batches : List (TimestampBatch.Column binding)} {wire : KBytes}
+    (written : emit limits binding batches = .ok wire) :
+    TimestampStream.read limits.ipc wire = .ok ⟨binding, batches⟩ := by
+  obtain ⟨result, read, hbinding, hcounts⟩ := emit_readback written
+  cases result with
+  | mk resultBinding resultBatches =>
+      simp at hbinding
+      subst resultBinding
+      have hcounts' : resultBatches.map TimestampBatch.Writer.tickCounts =
+          batches.map TimestampBatch.Writer.tickCounts := by
+        simpa using hcounts
+      have hbatches : resultBatches = batches := batchCounts_injective hcounts'
+      subst resultBatches
+      exact read
+
 end Silmaril.Proofs.Formats.Arrow.TimestampStream.Writer

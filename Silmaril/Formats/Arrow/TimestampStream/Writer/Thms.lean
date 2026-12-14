@@ -37,4 +37,13 @@ theorem emit_readback {limits : ObservationLimits} {binding : TimestampBatch.Bin
       result.batches.map TimestampBatch.Writer.tickCounts = batches.map TimestampBatch.Writer.tickCounts :=
   Proofs.Formats.Arrow.TimestampStream.Writer.emit_readback written
 
+/-- Successful emission is an exact readback of the same binding and ordered
+nullable slots. In particular, the unit, timezone, signed ticks, nulls, and
+batch boundaries are preserved by the existing writer/reader pair. -/
+theorem emit_roundtrip {limits : ObservationLimits} {binding : TimestampBatch.Binding}
+    {batches : List (TimestampBatch.Column binding)} {wire : KBytes}
+    (written : emit limits binding batches = .ok wire) :
+    TimestampStream.read limits.ipc wire = .ok ⟨binding, batches⟩ :=
+  Proofs.Formats.Arrow.TimestampStream.Writer.emit_roundtrip written
+
 end Silmaril.Formats.Arrow.TimestampStream.Writer
