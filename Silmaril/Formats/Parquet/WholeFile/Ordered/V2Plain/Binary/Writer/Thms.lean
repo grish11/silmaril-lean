@@ -40,6 +40,19 @@ theorem plan_record (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowCoun
   Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.plan_record
     file q g mem caps
 
+/-- Validity, integer, offset and data pieces are well-formed byte trees. -/
+theorem pieces_wf (cs : List Column) : ∀ b ∈ cs.flatMap Column.pieces, b.wf = true :=
+  Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.pieces_wf cs
+
+/-- The independently packed message passes framing at its calculated extent. -/
+theorem frame_record (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowCount (columns q g)) :
+    let cs := columns q g
+    let r := record g.rowCount cs
+    Arrow.StreamWriter.emitFrame ipc.schema.ipc r.message r.body = .ok (frame g.rowCount cs) ∧
+      (frame g.rowCount cs).len = 8 + metadataSize cs + (cs.map Column.extent).sum :=
+  Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.frame_record
+    file q g mem caps
+
 /-- Every record passes the actual metadata readback and body checks.
 The frame retains its explicit row count even at zero width. -/
 theorem serialize_record (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowCount (columns q g)) :

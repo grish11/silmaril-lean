@@ -162,14 +162,26 @@ words, signed Binary offsets and opaque data in requested order.
 Each record passes the metadata reader, including its explicit row
 count at zero width. `convert_serialized` reduces the actual tree
 converter to native whole-stream readback and comparison on these
-exact bytes. General admission of that last check remains open.
-`Physical.Open.convert_readback` applies when conversion succeeds.
+exact bytes.
+
+[`Binary.Readback.convert_file`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Binary/Readback/Thms.lean)
+discharges both checks under the same source eligibility and numeric
+writer bounds. The [recursive V5 schema reader](../../../Silmaril/Formats/Arrow/MetadataWriter/BinarySchema/Thms.lean)
+recovers the names, order, nullability and childless INT32/Binary types.
+`read_record_at` recovers one complete projected group at any aligned
+frame window. Validity distinguishes null from present empty. Signed
+offsets delimit the original Binary octets without UTF-8 decoding.
+`read_file` consumes one frame per footer group and terminates at the
+final eight-byte EOS. `emit_file` proves the depth-limited comparison
+accepts these observations. Requests may reorder or repeat positions.
+Only a nonempty request needs positive Arrow depth.
 
 The [closed b,y conversion](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Binary/Writer/Examples.lean)
 passes the final check on the original 154-byte file. The 520-byte
 stream reads back with rows (null, 5) and (present empty, null)
 through EOS. A 40-byte body budget suffices. Reducing it to 39
-refuses record zero.
+refuses record zero. The zero-field request retains both rows in a
+200-byte stream at zero depth, slots and body budget.
 
 Pairwise disjointness of chunk intervals within and across groups
 is neither checked by the ordered reader nor established by the mixed

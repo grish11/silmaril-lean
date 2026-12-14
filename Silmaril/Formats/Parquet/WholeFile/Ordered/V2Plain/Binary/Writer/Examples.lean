@@ -23,6 +23,15 @@ theorem mixed_ipc :
         [⟨2, [[none, some (.int32 5)], [some (.binary []), none]]⟩] bytes :=
   Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.mixed_ipc
 
+/-- At zero depth, slots and body budget the empty projection retains both rows. -/
+theorem mixed_empty_ipc :
+    let output : Arrow.RecursiveSchema.Binary.Stream.Limits :=
+      { slots := 0
+        schema := { depth := 0, ipc := { batches := 1, fields := 0, rows := 2, metadataBytes := 104, bodyBytes := 0 } } }
+    ∃ bytes, convert limits.snapshot physicalCaps output source (fun _ => ⟨0, Fin.elim0⟩) = .ok bytes ∧
+      bytes.len = 200 ∧ Arrow.RecursiveSchema.Binary.Stream.Writer.Readback output ⟨[]⟩ [⟨2, [[], []]⟩] bytes :=
+  Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.mixed_empty_ipc
+
 /-- Reducing only the body budget by one byte refuses the first record. -/
 theorem mixed_body_refused :
     let output : Arrow.RecursiveSchema.Binary.Stream.Limits :=
