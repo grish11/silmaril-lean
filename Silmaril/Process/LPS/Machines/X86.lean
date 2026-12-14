@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Process.LPS.Adapter.Defs
 public import Silmaril.Process.LPS.Machines.ProcessMemory
 public import Silmaril.X86.Ext.Machine
 public import Silmaril.Process.LPS.Machines.X86Accesses
@@ -18,18 +19,15 @@ process. This is a new instance: LPS models riscv64 only.
   since the value R11 receives would then be unknown. RFLAGS bits the model does not hold are
   taken as their user-mode values (bit 1 and IF set, the others clear).
 * Numbering: x86-64 numbers its calls differently (`arch/x86/entry/syscalls/syscall_64.tbl`).
-  The adapter renumbers the calls whose LPS specification is translated and does not depend
+  The legacy adapter renumbers the calls whose LPS specification is translated and does not depend
   on an architecture-specific structure layout; every other number maps outside the table and
   is `unmodeled` (fail closed).
 * Outcomes: UD2, divide errors, data faults and fetch faults are deaths (`fault`); bytes
   outside the model and conditions on undefined flags are `unmodeled`; RET is an ordinary
   instruction.
-* `X86.Ext` does not report the ranges an instruction accesses, so `reportsAccesses` is
-  false and the run fails closed while lazy (`MAP_NORESERVE`) reservations exist.
-
-Known precision gap: LPS's address-space constants are riscv64 Sv48 ones. x86-64 with
-four-level paging has `TASK_SIZE = 0x7ffffffff000`, one page lower, so the model admits a
-mapping in the last page below `2^47` that x86-64 Linux refuses.
+* The legacy adapter reports no accesses and fails closed while lazy reservations exist.
+  It retains the LPS Sv48 boundary. `x86ExtNative` keeps raw numbers, reports consumed fetch
+  and successful data spans, and uses the four-level x86 address boundary.
 -/
 
 @[expose] public section
@@ -93,27 +91,54 @@ def x86AdvancePastSvc (s : X86State) : X86State :=
     ((rflagsImage s.m.core.flags).getD 0))
   ⟨{ s.m with core := { core with rip := next } }, none⟩
 
-/-- Silmaril's x86-64 `Ext` machine as an LPS user machine. -/
-def x86Ext : UserIsa where
-  State := X86State
-  step _ := x86Step
-  svcPending s := s.pending
-  syscallArgs s := [.rdi, .rsi, .rdx, .r10, .r8, .r9].map s.m.core.read
+/-- Both x86 profiles expose the same permissioned process memory. -/
+def x86Memory : UserIsa.Memory X86State where
   readByte _ s := viewByte s.m.memory .read
   writableByte _ s := viewByte s.m.memory .write
-  applyEffect s eff :=
-    ⟨⟨s.m.core.write .rax eff.ret, applyMemoryEffect s.m.memory eff⟩, s.pending⟩
+  applyMemory s eff := { s with m.memory := applyMemoryEffect s.m.memory eff }
+
+/-- Argument registers and continuation shared by the two profiles. -/
+def x86LegacyABI : UserIsa.SyscallABI X86State where
+  svcPending s := s.pending
+  syscallArgs s := [.rdi, .rsi, .rdx, .r10, .r8, .r9].map s.m.core.read
+  setResult s ret := { s with m.core := s.m.core.write .rax ret }
   advancePastSvc := x86AdvancePastSvc
-  init segs pc sp stack :=
-    ⟨⟨({ regs := fun _ => 0, rip := BitVec.ofNat 64 pc
-         flags := ⟨some false, some false, some false, some false, some false, some false⟩ } :
-        Silmaril.X86.State).write .rsp sp,
-      initialMemory segs sp stack⟩, none⟩
-  reportsAccesses := false
-  entryFetchable segs pc :=
-    match Silmaril.X86.Ext.fetch (initialMemory segs 0 []) pc with
-    | .decoded _ _ => true
-    | _ => (initialMemory segs 0 []).fetchBytes pc 2 = some [0x0f, 0x05]
+
+/-- Install the entry stack supplied by the launcher. -/
+def x86Init (segs : List Segment) (pc : Nat) (sp : Word) (stack : List Byte) : X86State :=
+  ⟨⟨({ regs := fun _ => 0, rip := BitVec.ofNat 64 pc
+       flags := ⟨some false, some false, some false, some false, some false, some false⟩ } :
+      Silmaril.X86.State).write .rsp sp,
+    initialMemory segs sp stack⟩, none⟩
+
+def x86EntryFetchable (segs : List Segment) (pc : Nat) : Bool :=
+  match Silmaril.X86.Ext.fetch (initialMemory segs 0 []) pc with
+  | .decoded _ _ => true
+  | _ => (initialMemory segs 0 []).fetchBytes pc 2 = some [0x0f, 0x05]
+
+def x86LegacyParts : UserIsa.Parts X86State where
+  execution := ⟨fun _ => x86Step, false⟩
+  memory := x86Memory
+  abi := x86LegacyABI
+  launch := ⟨x86Init, x86EntryFetchable, fun _ => legacySv48AddressSpace⟩
+
+/-- Silmaril's renumbered x86-64 `Ext` machine as an LPS user machine. -/
+def x86Ext : UserIsa := x86LegacyParts.toUserIsa
+
+/-- Compare every field with the flat legacy adapter, including the joint update. -/
+theorem x86Ext_recompose : x86Ext =
+    { State := X86State
+      step := fun _ => x86Step
+      svcPending := X86State.pending
+      syscallArgs := fun s => [.rdi, .rsi, .rdx, .r10, .r8, .r9].map s.m.core.read
+      readByte := fun _ s => viewByte s.m.memory .read
+      writableByte := fun _ s => viewByte s.m.memory .write
+      applyEffect := fun s eff =>
+        ⟨⟨s.m.core.write .rax eff.ret, applyMemoryEffect s.m.memory eff⟩, s.pending⟩
+      advancePastSvc := x86AdvancePastSvc
+      init := x86Init
+      reportsAccesses := false
+      entryFetchable := x86EntryFetchable } := rfl
 
 /-- The original renumbered, non-reporting adapter is retained exactly.
 Native adapters below use their own syscall table and address-space profile. -/
@@ -165,17 +190,40 @@ def x86ApplyEffectNative (s : X86State) (effect : SyscallEffect) : X86State :=
     else core
   ⟨⟨core, applyMemoryEffect s.m.memory effect⟩, s.pending⟩
 
+/-- Sample ARCH_SET_FS arguments before installing the return value. -/
+def x86NativeABI : UserIsa.SyscallABI X86State :=
+  { x86LegacyABI with setResult := fun s ret =>
+      let core := s.m.core.write .rax ret
+      let core := if s.pending = some 158 ∧ s.m.core.read .rdi = 0x1002 ∧ ret = 0 then
+          { core with fsBase := s.m.core.read .rsi }
+        else core
+      { s with m.core := core } }
+
+def x86NativeParts : UserIsa.Parts X86State where
+  execution := ⟨fun _ => x86NativeStep, true⟩
+  memory := x86Memory
+  abi := x86NativeABI
+  launch := ⟨x86Init, x86EntryFetchable, fun _ => x86AddressSpace⟩
+
 /-- Canonical local x86 with consumed instruction-fetch and successful data
 span reports, raw native
 syscall numbers and the four-level Linux x86 address-space bound. REP/string
 operations are not in this decoder and remain explicitly unmodeled. This does
 not establish correspondence to hardware or to an external x86 semantics. -/
-def x86ExtNative : UserIsa :=
-  { x86Ext with
-    step := fun _ => x86NativeStep
-    applyEffect := x86ApplyEffectNative
-    reportsAccesses := true
-    addressSpace := fun _ => x86AddressSpace }
+def x86ExtNative : UserIsa := x86NativeParts.toUserIsa
+
+/-- The native assembly equals the previous flat override, including its
+independently specified combined RAX, FS-base and memory effect. -/
+theorem x86ExtNative_recompose : x86ExtNative =
+    { x86Ext with
+      step := fun _ => x86NativeStep
+      applyEffect := x86ApplyEffectNative
+      reportsAccesses := true
+      addressSpace := fun _ => x86AddressSpace } := rfl
+
+/-- Symbolic launch proofs can expose the initializer without unfolding the adapter. -/
+theorem x86ExtNative_init (segs : List Segment) (pc : Nat) (sp : Word) (stack : List Byte) :
+    x86ExtNative.init segs pc sp stack = x86Init segs pc sp stack := rfl
 
 theorem x86NativeStep_syscall (s : X86State)
     (fetched : s.m.memory.fetchBytes s.m.core.rip.toNat 2 = some [0x0f, 0x05])
