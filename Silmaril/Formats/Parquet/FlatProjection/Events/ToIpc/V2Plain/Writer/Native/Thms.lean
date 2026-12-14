@@ -79,4 +79,42 @@ theorem convert_int32_of_schema {limits : Limits} {output : Arrow.ObservationLim
   obtain ⟨written, _, read⟩ := emit_int32_of_schema p caps fits schema
   exact ⟨by rw [convert_int32_of_wire framed wire valid file nonempty p groups, written]; rfl, read⟩
 
+/-- The metadata window of the actual schema frame reads back in request order. -/
+theorem readSchemaMessage_int32 {limits : Arrow.Limits} (width : checked.width ≤ limits.fields)
+    (signed : p.schemaSize < 2^31) (cap : p.schemaSize ≤ limits.metadataBytes) :
+    Arrow.SchemaReader.readMessage limits (p.schemaFrame.slice 8 p.schemaSize) =
+      .ok ⟨.little, p.ipcStream.fields.map fun f => ⟨f.name, f.nullable, .primitive .int32⟩⟩ :=
+  Proofs.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Writer.Native.readSchemaMessage_int32
+    p width signed cap
+
+/-- The explicit output limits suffice for both checked emission and native
+readback of the independent ordered fields and per-group batches. -/
+theorem emit_int32_complete (caps : p.PrefixFits output) (fits : ∀ j, p.RecordFits j output) :
+    Timestamp.Writer.emit output p.ipcStream = .ok p.ipcWire ∧
+      Timestamp.readSchema output.ipc p.ipcWire = .ok (p.ipcStream.fields, 8 + p.schemaSize) ∧
+      Timestamp.read output p.ipcWire = .ok p.ipcStream :=
+  emit_int32_of_schema p caps fits (readSchemaMessage_int32 p caps.fields caps.signed caps.metadata)
+
+/-- A nonempty projection with independently witnessed codec-0 flat V2 PLAIN
+INT32 pages converts to the specified IPC bytes and reads back through EOS.
+Footer validation includes unselected chunk intervals. Page checks apply
+only to requested positions. -/
+theorem convert_int32_complete {limits : Limits} {output : Arrow.ObservationLimits} {ordinals : Array Nat}
+    (framed : Footer.Framed limits.primitive.column.snapshot.footer.maxFooterBytes
+      checked.snapshot.bytes checked.snapshot.footer)
+    (wire : Footer.Wire.Int32MetadataWire
+      ⟨Footer.fileBytes checked.snapshot.bytes checked.snapshot.footer.start checked.snapshot.footer.stop,
+        limits.primitive.column.snapshot.footer.compact, limits.primitive.column.snapshot.footer.varintMode⟩
+      0 (Footer.footerLength checked.snapshot.bytes) checked.snapshot.metadata)
+    (valid : Footer.FlatInt32Valid checked.snapshot.footer.start limits.primitive.column.snapshot.maxSchemaDepth
+      checked.snapshot.metadata)
+    (file : OpenFits limits checked ordinals) (nonempty : 0 < ordinals.size)
+    (p : Int32Projection checked limits.primitive.column.column.framing)
+    (groups : ∀ j, p.GroupFits limits.primitive.column.column j)
+    (caps : p.PrefixFits output) (fits : ∀ j, p.RecordFits j output) :
+    convert limits output checked.snapshot.bytes ordinals = .ok p.ipcWire ∧
+      Timestamp.read output p.ipcWire = .ok p.ipcStream :=
+  convert_int32_of_schema framed wire valid file nonempty p groups caps fits
+    (readSchemaMessage_int32 p caps.fields caps.signed caps.metadata)
+
 end Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc

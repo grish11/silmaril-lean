@@ -9,6 +9,11 @@ public section
 
 namespace Silmaril.Formats.Arrow.Writer
 
+/-- The byte sequence of the little-endian words is independent of tree packing. -/
+theorem emitWords_bytes (width : Nat) (words : List Nat) :
+    (emitWords width words).toList = words.flatMap (KBytes.unpack width) :=
+  Proofs.Formats.Arrow.Writer.emitWords_bytes width words
+
 /-- Every packed descriptor is aligned, in bounds and ordered after its predecessor. -/
 theorem packBuffers_fits (pieces : List KBytes) :
     BuffersFit (packBuffers 0 pieces).2.len 0 (packBuffers 0 pieces).1 := by
