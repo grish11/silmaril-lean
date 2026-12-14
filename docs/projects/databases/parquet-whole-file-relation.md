@@ -1192,8 +1192,8 @@ to the start of the footer at file byte 106.
 | Footer list | Start | First unread byte | Verified result |
 | --- | --- | --- | --- |
 | Schema | 3 | 39 | Structural traversal of the root and leaves `y, x, z` |
-| Row groups | 42 | 43 | Header for one struct |
-| Column chunks | 44 | 45 | Header for three structs |
+| Row groups | 42 | 127 | Structural traversal of one row group |
+| Column chunks | 44 | 121 | Structural traversal of three chunks and their nested metadata |
 | Column encodings | 51, 76, 101 | 54, 79, 104 | Complete lists `[0, 3]` |
 
 `schemaList` applies the traversal law to the four schema structs.
@@ -1203,14 +1203,14 @@ struct reader. At depth two the reader rejects the first schema struct.
 #### Indexing a struct with list fields
 
 [`IndexedFieldsWire`](../../../Silmaril/Formats/ThriftCompact/Wire/Indexed/Defs.lean)
-describes contiguous fields through STOP. Each `FieldWire` gives
+describes contiguous fields through STOP. Each `IndexedFieldWire` gives
 the header bytes and a bounded payload. The previous ID starts at
 zero and is updated at each field. A list field uses tag 9, with either
 a short delta or an explicit signed ID. Its payload span includes
 the collection header and every element.
 
 [`readStruct_indexed` and `skipStruct_indexed`](../../../Silmaril/Formats/ThriftCompact/Wire/Indexed/Thms.lean)
-use one induction over the reader's field loop. The first returns
+use mutual induction over fields and struct elements. The first returns
 the declared spans in wire order. The second skips the struct inside
 a parent. Both end immediately after STOP. The struct takes one
 level of depth and its fields must fit `maxStructFields`.
@@ -1222,12 +1222,26 @@ and `[55, 58)`. The last field has ID 9, following ID 7. STOP at 68
 belongs to the metadata, leaving the chunk's STOP at 69 unread.
 `yMetadataFieldLimit` checks rejection with a seven-field budget.
 
-Nested struct fields and struct elements of lists still use
-`FieldsWire`, which excludes collections. To cover a row group's
-column-chunk list, the wire rules must compose through the chunk's
-nested metadata struct. The [metadata parser](../../../Silmaril/Formats/Parquet/Footer/Metadata/Defs.lean)
-also needs typed projection at the indexed spans, including UTF-8
-paths. General `readMetadataPrefix` admission remains open.
+The `base` rule reuses `FieldWire`. The `struct` rule starts another
+indexed sequence at the payload cursor. The `structList` rule checks
+the collection header against the number of elements in
+`IndexedStructsWire`. Every element starts a fresh field sequence just
+after the previous STOP. Lists and structs each consume one level of
+depth. An empty list needs no depth for elements.
+
+`yChunkStruct` consumes the chunk's STOP at 69. `columnChunksWire`
+places the three chunks at `[45, 70)`, `[70, 95)` and `[95, 121)`.
+`rowGroupStruct` consumes STOP at 126. `footerStruct` uses these
+independent witnesses and the schema list to derive the four
+top-level spans and final cursor 128. Seven levels suffice for
+structural traversal. `footerDepthLimit` checks rejection at six.
+
+The recursive rules cover struct fields and lists of structs with
+their own list fields. Direct lists of lists, sets and maps remain
+outside this grammar. The [metadata parser](../../../Silmaril/Formats/Parquet/Footer/Metadata/Defs.lean)
+still needs typed projection of required and optional fields at the
+indexed spans, including UTF-8 paths. Structural indexing alone
+does not prove general `readMetadataPrefix` admission.
 
 #### Native Arrow IPC readback of a selected INT32 column
 
