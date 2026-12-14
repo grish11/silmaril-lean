@@ -81,6 +81,18 @@ theorem naturalNamed_erase [Aligned a τ] {ι : Type _} (xs : List (ι × τ)) :
     (naturalNamed a xs).SameGeometry (natural a (xs.map Prod.snd)) := by
   simp [Plan.SameGeometry, naturalNamed, natural]
 
+theorem denseNamed_agree [HasSize a τ] [HasSize b σ] {ι : Type _} {κ : Type _}
+    {xs : List (ι × τ)} {ys : List (κ × σ)}
+    (h : List.Forall₂ (fun x y => SameSize a x.2 b y.2) xs ys) :
+    (denseNamed a xs).SameGeometry (denseNamed b ys) :=
+  Plan.sameGeometry_ofFn (fun _ _ e => congrArg Placement.Field.packed e) h
+
+theorem naturalNamed_agree [Aligned a τ] [Aligned b σ] {ι : Type _} {κ : Type _}
+    {xs : List (ι × τ)} {ys : List (κ × σ)}
+    (h : List.Forall₂ (fun x y => SameLayout a x.2 b y.2) xs ys) :
+    (naturalNamed a xs).SameGeometry (naturalNamed b ys) :=
+  Plan.sameGeometry_ofFn (fun x y e => (field_eq_iff x.2 y.2).2 e) h
+
 theorem dense_map [HasSize a τ] [HasSize b σ] (f : τ → σ) [PreservesSize a b f] (xs : List τ) :
     (dense a xs).SameGeometry (dense b (xs.map f)) := by
   simp only [Plan.SameGeometry, dense, Plan.fields_ofFn, List.map_map]
