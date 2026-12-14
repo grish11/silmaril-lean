@@ -30,7 +30,7 @@ theorem test_hits (m : M.hasConcrete) :
     Hits (While.program (extra M) test) zero start two finalMem () :=
   Proofs.test_hits m
 
-/-- A fresh acquire after joining both threads can return the CAS result. -/
+/-- The successful CAS returns 1 and writes 2. A fresh post-join load can return 2. -/
 theorem observed_two (m : M.hasConcrete) :
     While.readsAfter (extra M) test () zero start 2 :=
   Proofs.observed_two m
