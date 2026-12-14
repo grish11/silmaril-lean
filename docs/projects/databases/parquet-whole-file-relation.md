@@ -1041,6 +1041,30 @@ at width one. The kernel checks writer admission for optional `y`
 with `[5, null]` then `[null, 5]`. The general theorem leaves reader
 and writer completeness and other selected codecs open.
 
+#### Native Arrow IPC readback of a complete INT32 projection
+
+[`Int32Projection.ipcStream`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Projection/Defs.lean)
+uses the checked fields in request order. It builds one batch per footer
+group from the group's row count and the independent slots at every
+requested position. The reference retains the boundaries that event
+equivalence ignores.
+
+[`convert_readback_int32_projection`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Projection/Thms.lean)
+proves that successful conversion reaches source EOS and native readback
+returns this exact stream, with a schema and record certificate through
+IPC EOS. The request must be nonempty. One position fixes all batch
+and row counts. Applying `convert_readback_int32` at every position
+and checking the batch widths gives equality of the full column lists.
+
+At source EOS, `convert_int32_eos` reduces conversion to the checked
+writer on this independent stream. The kernel checks writer admission
+in [`zyIpc`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Projection/Examples.lean).
+The unchanged request `[2, 0]` converts and reads back under default
+limits with optional fields `z, y` and rows `(null, 5)` then `(5, null)`.
+The general result requires codec-0 flat V2 PLAIN INT32 witnesses for
+all selected chunks. It gives no reader or writer completeness guarantee
+and does not assert a unique byte encoding.
+
 #### Converse along frame chains and optional chunks
 
 - **Admission.**

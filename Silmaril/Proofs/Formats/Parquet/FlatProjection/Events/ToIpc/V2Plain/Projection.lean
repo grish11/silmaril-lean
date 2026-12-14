@@ -45,13 +45,9 @@ theorem readAll_int32_equivalent {checked : Checked} {limits : Limits} {input : 
     (eos : (checked.trace limits).termination = .eos) :
     Arrow.Events.EventStream.Equivalent (readAll limits input ordinals) (.ok ⟨p.schema, p.trace⟩) := by
   obtain ⟨_, width, _⟩ := openFile_exact opened
-  have fields : checked.schema = p.schema := by
-    apply congrArg (PositionalSchema.mk checked.width)
-    funext i
-    simp [p.selected, Bound.field]
   have read := readAll_opened opened
   rw [read]
-  apply equivalent_of_columns p (width.symm ▸ nonempty) fields eos
+  apply equivalent_of_columns p (width.symm ▸ nonempty) p.schema_eq eos
   intro i
   obtain ⟨_, collected⟩ := ToIpc.readAll_collect_int32 opened (p.selected i) (p.witness i) read eos
   rw [read] at collected
