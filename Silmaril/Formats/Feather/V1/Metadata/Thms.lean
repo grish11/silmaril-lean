@@ -61,7 +61,7 @@ theorem MetadataAt.unique {input : KBytes} {framing : LegacyFraming input} {tabl
 /-- A framed input can be re-framed on any well-formed KBytes tree with the same
 content. The metadata span and all header/footer checks are transported through
 `KBytes` content congruence. -/
-def LegacyFraming.congr_of_equiv {input input' : KBytes}
+@[expose] def LegacyFraming.congr_of_equiv {input input' : KBytes}
     (inputWf : input.wf = true) (input'Wf : input'.wf = true) (content : input ≈ input')
     (framing : LegacyFraming input) : LegacyFraming input' := by
   have length : input.len = input'.len := KBytes.len_eq_of_equiv inputWf input'Wf content
@@ -107,6 +107,28 @@ def LegacyFraming.congr_of_equiv {input input' : KBytes}
     metadataLengthWord := lengthWord
     header := header
     footer := footer }
+
+/-- Re-framing content-equivalent bytes keeps the same metadata start. -/
+theorem LegacyFraming.congr_of_equiv_metadataStart {input input' : KBytes}
+    (inputWf : input.wf = true) (input'Wf : input'.wf = true) (content : input ≈ input')
+    (framing : LegacyFraming input) :
+    (LegacyFraming.congr_of_equiv inputWf input'Wf content framing).metadataStart =
+      framing.metadataStart := rfl
+
+/-- Re-framing content-equivalent bytes keeps the same metadata length. -/
+theorem LegacyFraming.congr_of_equiv_metadataLength {input input' : KBytes}
+    (inputWf : input.wf = true) (input'Wf : input'.wf = true) (content : input ≈ input')
+    (framing : LegacyFraming input) :
+    (LegacyFraming.congr_of_equiv inputWf input'Wf content framing).metadataLength =
+      framing.metadataLength := rfl
+
+/-- Re-framing content-equivalent bytes slices the target input at the same
+metadata window. -/
+theorem LegacyFraming.congr_of_equiv_metadataBytes {input input' : KBytes}
+    (inputWf : input.wf = true) (input'Wf : input'.wf = true) (content : input ≈ input')
+    (framing : LegacyFraming input) :
+    (LegacyFraming.congr_of_equiv inputWf input'Wf content framing).metadataBytes =
+      input'.slice framing.metadataStart framing.metadataLength := rfl
 
 /-- Two framings of the same bytes agree on the metadata position and length,
 and their metadata bytes have the same contents. (They may differ in how the
