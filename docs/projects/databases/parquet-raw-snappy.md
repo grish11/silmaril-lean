@@ -77,14 +77,18 @@ The reader's output budget and its rejection of the framed-stream identifier
 are operational policy, kept outside these definitions.
 
 [`Snappy.Wire.Thms`](../../../Silmaril/Formats/Compression/Snappy/Wire/Thms.lean)
-proves soundness:
+connects the bounded decoder to the independent grammar.
 
 - `parseMember_wire`: every block the reader parses with no unread suffix
   satisfies `Block.Wire`, within the budget.
 - `decode_decodes`: a successful `decode` yields `Decodes`.
 - `decodes_length`: the output has the declared length.
 
-Completeness is not yet stated.
+`decode_iff` proves strict decoding succeeds exactly for a witnessed
+whole block whose output length fits the budget. The proof covers
+every literal and copy form. The framed identifier cannot prefix a
+valid raw block because its second tag would copy from beyond the
+single byte of history.
 
 [`Snappy.Wire.Examples`](../../../Silmaril/Formats/Compression/Snappy/Wire/Examples.lean)
 kernel-checks `Decodes` for the pinned writer's `repeat-70` block (an
