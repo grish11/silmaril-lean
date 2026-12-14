@@ -33,7 +33,7 @@ private theorem page_present {bytes : Bytes} {f : Page.Frame} {k : Kind} {xs : L
     (p : PageSlots limits bytes f k xs) (req : k.layout = .required) : xs.all Option.isSome := by
   cases k <;> obtain ⟨_, facts⟩ := p.1.facts <;> exact (facts.required req).2.2
 
-private theorem required (file : File limits) (g : Scan.Columns file.schema Value) (mem : g ∈ file.groups)
+theorem required (file : File limits) (g : Scan.Columns file.schema Value) (mem : g ∈ file.groups)
     (i : Fin file.schema.width) (req : (file.schema.kind i).2.layout = .required)
     (v : Option (Value (file.schema.kind i).2)) (hv : v ∈ g.values i) : v.isSome := by
   obtain ⟨n, hn, rfl⟩ := List.getElem_of_mem mem

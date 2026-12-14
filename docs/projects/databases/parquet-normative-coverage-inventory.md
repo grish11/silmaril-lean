@@ -152,9 +152,24 @@ batch per footer group from `Physical.Open.Eligible` alone.
 `Physical.Join.convert_eq` preserves the native Binary writer's
 result, including refusal. The [154-byte examples](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Physical/Join/Examples.lean)
 prove b,y,b and zero-field EOS, b,y converter equality and refusal
-of the empty request at a zero-batch limit. General Binary writer
-admission remains open. `Physical.Open.convert_readback` applies
-when conversion succeeds.
+of the empty request at a zero-batch limit.
+
+[`Binary.Writer.serialize_file`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Binary/Writer/Thms.lean)
+derives native schema framing and all checked record frames from
+[numeric limits](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Binary/Writer/Defs.lean)
+on the independent projection. The planner packs validity, INT32
+words, signed Binary offsets and opaque data in requested order.
+Each record passes the metadata reader, including its explicit row
+count at zero width. `convert_serialized` reduces the actual tree
+converter to native whole-stream readback and comparison on these
+exact bytes. General admission of that last check remains open.
+`Physical.Open.convert_readback` applies when conversion succeeds.
+
+The [closed b,y conversion](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Binary/Writer/Examples.lean)
+passes the final check on the original 154-byte file. The 520-byte
+stream reads back with rows (null, 5) and (present empty, null)
+through EOS. A 40-byte body budget suffices. Reducing it to 39
+refuses record zero.
 
 Pairwise disjointness of chunk intervals within and across groups
 is neither checked by the ordered reader nor established by the mixed
