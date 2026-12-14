@@ -1158,11 +1158,25 @@ two. In a separate metadata copy, extending GZIP `x` to end at byte
 #### Compact lists in file metadata
 
 The [Compact collection laws](../../../Silmaril/Formats/ThriftCompact/Wire/Collection/Thms.lean)
-cover the shared list and set header and the typed list reader.
+cover the shared list and set header, structural traversal of a list
+field and the typed list reader.
 `CollectionHeaderWire` gives the element tag and either a short count
 from 0 to 14 or an extended count from 15 to 2³¹ − 1. The extended
 count uses an unsigned varint of at most five bytes in the reader's
 canonical or permissive mode. Both forms enforce `maxCollectionSize`.
+
+`skipList_wire` proves that the field operation in `Traversal.readStruct`
+consumes exactly the list header and the witnessed payload.
+`ItemsWire` joins the element encodings in order. Each `PayloadWire`
+value must have the header's payload type. This covers signed integers
+of width 16, 32 or 64, binary values and structs in `FieldsWire`.
+Inline boolean fields are allowed inside those structs.
+
+The enclosing struct and the list each consume one level of
+`maxDepth`. The element loop uses the declared count as fuel.
+`Value.Fits` checks the remaining depth, `maxStructFields` for
+each struct and `maxBinaryBytes` for each binary payload.
+Each struct starts with previous field ID zero and consumes its STOP.
 
 `readList_wire` takes a uniform decoding law for one element and
 independent contiguous encodings in list order. The returned cursor
@@ -1177,18 +1191,21 @@ to the start of the footer at file byte 106.
 
 | Footer list | Start | First unread byte | Verified result |
 | --- | --- | --- | --- |
-| Schema | 3 | 4 | Header for four structs |
+| Schema | 3 | 39 | Structural traversal of the root and leaves `y, x, z` |
 | Row groups | 42 | 43 | Header for one struct |
 | Column chunks | 44 | 45 | Header for three structs |
 | Column encodings | 51, 76, 101 | 54, 79, 104 | Complete lists `[0, 3]` |
 
+`schemaList` applies the traversal law to the four schema structs.
+`schemaSpan` checks the span recorded for field 2 by the enclosing
+struct reader. At depth two the reader rejects the first schema struct.
+
 The [metadata parser](../../../Silmaril/Formats/Parquet/Footer/Metadata/Defs.lean)
-also reads paths as lists of UTF-8 strings. The structural pass indexes
-field spans before typed projection and enforces nesting depth, field
-count and binary byte limits. Its existing struct wire grammar excludes
-list fields. Proving that pass accepts nested lists, then projecting
-their structs and paths at the recorded spans, remains necessary to
-derive `readMetadataPrefix` success.
+also needs structs that themselves contain lists, such as a row group
+containing column chunks. `FieldsWire` still excludes collection fields.
+An enclosing field-sequence law for these nested lists and typed
+projection of schema elements, groups, chunks and UTF-8 paths at the
+indexed spans remain open for `readMetadataPrefix`.
 
 #### Native Arrow IPC readback of a selected INT32 column
 

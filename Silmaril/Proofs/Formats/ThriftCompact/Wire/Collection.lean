@@ -3,6 +3,8 @@ module
 public import Silmaril.Formats.ThriftCompact.Wire.Collection.Defs
 public import Silmaril.Formats.ThriftCompact.Wire.Defs
 import Silmaril.Formats.ThriftCompact.Thms
+import Silmaril.Formats.ThriftCompact.Wire.Thms
+import all Silmaril.Formats.ThriftCompact.Wire.Defs
 import all Silmaril.Formats.ThriftCompact.Traversal.Defs
 
 public section
@@ -54,6 +56,40 @@ open Traversal
 variable {α ε : Type} {reader : Reader} {fail : Traversal.Error → ε}
   {read : Nat → Except ε (α × Nat)} {item : List UInt8 → α → Prop}
   {type : ValueType} {offset : Nat} {header payload suffix : List UInt8} {values : List α}
+
+private theorem skip_items {depth : Nat} {xs : List Value}
+    (items : ItemsWire (PayloadWire reader.mode) payload xs)
+    (elements : ∀ v ∈ xs, v.fieldType = .payload type ∧ Value.Fits reader.limits depth v)
+    (at_ : reader.source.toList.drop offset = payload ++ suffix) :
+    skipMany (skipValue reader depth type) xs.length offset = .ok ((), offset + payload.length) := by
+  induction items generalizing offset with
+  | nil => simp [skipMany]
+  | @cons bytes rest v xs head tail ih =>
+    rw [List.append_assoc] at at_
+    obtain ⟨tag, fits⟩ := elements v (by simp)
+    have step := skipField_wire head fits at_
+    rw [tag] at step
+    change skipValue reader depth type offset = _ at step
+    have next : reader.source.toList.drop (offset + bytes.length) = rest ++ suffix := by
+      rw [← List.drop_drop, at_, List.drop_left]
+    have more := ih (fun v h => elements v (.tail _ h)) next
+    simp [skipMany, step, bind, Except.bind, more, Nat.add_assoc]
+
+theorem skipList_wire {depth : Nat} {xs : List Value}
+    (wire : CollectionHeaderWire reader.mode type header xs.length)
+    (items : ItemsWire (PayloadWire reader.mode) payload xs)
+    (count : xs.length ≤ reader.limits.maxCollectionSize)
+    (elements : ∀ v ∈ xs, v.fieldType = .payload type ∧ Value.Fits reader.limits depth v)
+    (at_ : reader.source.toList.drop offset = header ++ payload ++ suffix) :
+    skipField reader (depth + 1) (.payload .list) offset =
+      .ok ((), offset + header.length + payload.length) := by
+  rw [List.append_assoc] at at_
+  have h := readCollectionHeader_wire wire count at_
+  have body : reader.source.toList.drop (offset + header.length) = payload ++ suffix := by
+    rw [← List.drop_drop, at_, List.drop_left]
+  change skipValue reader (depth + 1) .list offset = _
+  rw [skipValue]
+  simpa only [compact, h, Except.mapError, bind, Except.bind] using skip_items items elements body
 
 private theorem items_ok (wire : ItemsWire item payload values)
     (decode : ∀ {bytes value start rest}, item bytes value → reader.source.toList.drop start = bytes ++ rest →

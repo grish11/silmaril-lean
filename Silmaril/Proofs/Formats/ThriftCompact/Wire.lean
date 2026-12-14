@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.ThriftCompact.Wire.Defs
+import all Silmaril.Formats.ThriftCompact.Wire.Defs
 import all Silmaril.Formats.ThriftCompact.Traversal.Defs
 import Silmaril.Formats.ThriftCompact.Thms
 import Init.Omega
@@ -164,6 +165,14 @@ mutual
         simp [Nat.add_assoc]
 end
 
+
+open Traversal in
+public theorem skipField_wire {reader : Reader} {depth offset : Nat} {value : Value}
+    {payload suffix : List UInt8} (wire : PayloadWire reader.mode payload value)
+    (fits : Value.Fits reader.limits depth value)
+    (at_ : reader.source.toList.drop offset = payload ++ suffix) :
+    skipField reader depth value.fieldType offset = .ok ((), offset + payload.length) :=
+  skip_payload rfl wire fits at_
 
 open Traversal in
 private theorem index_fields {mode : VarintMode} {reader : Reader} (hmode : reader.mode = mode)

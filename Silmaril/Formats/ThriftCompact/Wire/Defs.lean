@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.ThriftCompact.Traversal.Defs
+import all Silmaril.Formats.ThriftCompact.Traversal.Defs
 
 /-!
 # Declarative Compact struct wire
@@ -17,9 +18,14 @@ structural reader accepts, never a superset. `Fits` states the traversal limits
 under which `Traversal.readStruct` accepts such bytes.
 -/
 
-@[expose] public section
-
 namespace Silmaril.Formats.ThriftCompact.Wire
+
+/-- The field operation of `Traversal.readStruct` with the nesting depth
+remaining after entering the enclosing struct. -/
+public def skipField (reader : Traversal.Reader) (depth : Nat) (type : FieldType) : Traversal.Read Unit :=
+  Traversal.skipValue.skipField (Traversal.skipValue reader depth) type
+
+@[expose] public section
 
 /-- The values of the declarative grammar. A struct lists its fields in wire order. -/
 inductive Value where
@@ -131,5 +137,7 @@ def SpansHold (mode : VarintMode) (source : List UInt8) (bound : Nat) :
   | field :: fields, span :: spans =>
     SpanHolds mode source bound field span ∧ SpansHold mode source bound fields spans
   | _, _ => False
+
+end
 
 end Silmaril.Formats.ThriftCompact.Wire

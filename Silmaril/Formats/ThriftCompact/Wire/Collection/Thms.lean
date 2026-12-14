@@ -32,6 +32,19 @@ variable {α ε : Type} {reader : Reader} {fail : Traversal.Error → ε}
   {read : Nat → Except ε (α × Nat)} {item : List UInt8 → α → Prop}
   {type : ValueType} {offset : Nat} {header payload suffix : List UInt8} {values : List α}
 
+/-- Structural traversal of a homogeneous list consumes the header and all
+elements. One level is reserved for the list. Each element fits the remaining
+depth and has the declared payload type, excluding inline field booleans. -/
+theorem skipList_wire {depth : Nat} {xs : List Value}
+    (wire : CollectionHeaderWire reader.mode type header xs.length)
+    (items : ItemsWire (PayloadWire reader.mode) payload xs)
+    (count : xs.length ≤ reader.limits.maxCollectionSize)
+    (elements : ∀ v ∈ xs, v.fieldType = .payload type ∧ Value.Fits reader.limits depth v)
+    (at_ : reader.source.toList.drop offset = header ++ payload ++ suffix) :
+    skipField reader (depth + 1) (.payload .list) offset =
+      .ok ((), offset + header.length + payload.length) :=
+  Proofs.Formats.ThriftCompact.Wire.Collection.skipList_wire wire items count elements at_
+
 /-- Lift a uniform element decoding law to an entire typed list. Elements
 are read contiguously in wire order, with no list success premise. -/
 theorem readList_wire (wire : CollectionHeaderWire reader.mode type header values.length)
