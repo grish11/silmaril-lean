@@ -4,6 +4,7 @@ public import Silmaril.Formats.Feather.V1.Physical.Defs
 public import Silmaril.Data.IncludeBytes
 public meta import Silmaril.Data.IncludeBytes
 import Silmaril.Formats.Feather.V1.Physical.Thms
+import Silmaril.Formats.Feather.V1.Physical.Timestamp.Thms
 import Silmaril.Formats.TimeSeriesTimestamp.Thms
 import Silmaril.Numeric.Timestamp.Thms
 import Silmaril.Formats.Arrow.MetadataWriter.Thms
@@ -774,20 +775,10 @@ theorem expectedAtArrowBinding_emit_batches (inputs : List (List (Option Int64))
         .ok batches ∧
       TimestampStream.read {} ipc = .ok ⟨expectedAtArrowBinding, batches⟩ ∧
       TimestampStream.Writer.emit {} expectedAtArrowBinding batches = .ok ipc := by
-  have rows : ∀ xs ∈ inputs, xs.length ≤ ({} : Limits).rows := by
-    intro xs member
-    obtain ⟨left, right, eq⟩ := List.append_of_mem member
-    rw [eq, List.map_append, List.sum_append, List.map_cons, List.sum_cons] at total
-    change xs.length ≤ ({} : ObservationLimits).totalRows
-    omega
   obtain ⟨records, _, sizes, len, serialized, frames, read, emitted⟩ :=
-    TimestampStream.Writer.emit_batches (binding := expectedAtArrowBinding)
-      (schema := expectedAtArrowEmitSchemaFrame) rfl expectedAtArrowBinding_emitSchema
-      expectedAtArrowEmitSchemaFrame_wf inputs count rows total
-  have schema : expectedAtArrowEmitSchemaFrame.len = 144 := by decide +kernel
-  rw [schema] at len frames
-  exact ⟨records, sizes, by omega, serialized, (TimestampStream.readBatches_iff ..).2 frames,
-    read, emitted⟩
+    TimestampStream.Writer.emit_batches_of_supported (binding := expectedAtArrowBinding)
+      rfl (.inr rfl) (by decide +kernel) inputs count total
+  exact ⟨records, sizes, len, serialized, (TimestampStream.readBatches_iff ..).2 frames, read, emitted⟩
 
 -- No batches produce just the Schema and EOS. One empty record is covered below.
 example :
@@ -886,51 +877,46 @@ example :
     s.batches.map (List.countP Option.isNone)) (Except.ok.inj readA)
   exact (by decide +kernel : [0] ≠ [3]) counts
 
-private theorem adapt_at {columns : List PhysicalColumn} {index : Nat} {xs : List (Option Int64)}
-    (selected : columns[index]? = some ⟨"at", .int64, .temporal (.timestamp 3 "UTC")
-      (xs.map (Option.map Fixed.Scalar.int64))⟩) :
-    TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAtToArrowObservation .utcOnly index columns =
-      .ok ⟨expectedAtArrowBinding, xs.map (Option.map expectedAtArrowBinding.metadata.decode)⟩ := by
-  let instant (n : Int64) := (Numeric.Timestamp.Ticks.ofInt64 .utcInstant .nanosecond n).denote
-  have roundtrip (n : Int64) :
-      TimeSeriesTimestamp.Arrow.encodeInt64 .utcOnly expectedAtArrowBinding.metadata (instant n) =
-        .ok n :=
-    TimeSeriesTimestamp.Arrow.encodeInt64_eq_ok_iff.mpr ⟨⟨"UTC", rfl⟩, rfl⟩
-  have observe (raw : List (Option Int64)) (i : Nat) :
-      TimeSeriesTimestamp.FeatherV1.observeTimestampCells .nanosecond i
-        (raw.map (Option.map Fixed.Scalar.int64)) = .ok (raw.map (Option.map instant)) := by
-    induction raw generalizing i with
-    | nil => rfl
-    | cons head tail ih =>
-      cases head <;> simp [TimeSeriesTimestamp.FeatherV1.observeTimestampCells, ih, instant]
-  have encode (raw : List (Option Int64)) (i : Nat) :
-      TimeSeriesTimestamp.FeatherV1.toArrowSlots .utcOnly expectedAtArrowBinding i
-        (raw.map (Option.map instant)) =
-        .ok (raw.map (Option.map expectedAtArrowBinding.metadata.decode)) := by
-    induction raw generalizing i with
-    | nil => rfl
-    | cons head tail ih =>
-      cases head <;> simp [TimeSeriesTimestamp.FeatherV1.toArrowSlots, ih, roundtrip,
-        Except.mapError, Bind.bind, Except.bind, Pure.pure, Except.pure]
-  have observed : TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAt .utcOnly index columns =
-      .ok ⟨"at", .timestamp 3 "UTC", xs.map (Option.map instant)⟩ := by
-    unfold TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAt
-    rw [selected]
-    change ((do
-      let cells ← TimeSeriesTimestamp.FeatherV1.observeTimestampCells .nanosecond 0
-        (xs.map (Option.map Fixed.Scalar.int64))
-      return (⟨"at", .timestamp 3 "UTC", cells⟩ : TimeSeriesTimestamp.FeatherV1.TimestampColumnObservation)
-      ).mapError _) = _
-    rw [observe]
-    rfl
-  unfold TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAtToArrowObservation
-  rw [observed]
-  change (do
-    let slots ← TimeSeriesTimestamp.FeatherV1.toArrowSlots .utcOnly expectedAtArrowBinding 0
-      (xs.map (Option.map instant))
-    return (⟨expectedAtArrowBinding, slots⟩ : TimestampBatch.Observation)) = _
-  rw [encode]
+-- Two characters occupy six UTF-8 bytes, moving UTC to the next
+-- eight-byte block. Neither payload is a literal.
+example (x y : Int64) :
+    let b : TimestampBatch.Binding := ⟨"時刻", true, TimeSeriesTimestamp.Arrow.utc .microsecond⟩
+    let xs := [some x, none, some y]
+    let slots := xs.map (Option.map b.metadata.decode)
+    let col : PhysicalColumn := ⟨"時刻", .int64, .temporal (.timestamp 2 "UTC")
+      (xs.map (Option.map Fixed.Scalar.int64))⟩
+    TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAtToArrowObservation .utcOnly 0 [col] =
+      .ok ⟨b, slots⟩ ∧
+    ∃ ipc : KBytes, ipc.len = 352 ∧ TimestampStream.Writer.emit {} b [slots] = .ok ipc ∧
+      TimestampStream.read {} ipc = .ok ⟨b, [slots]⟩ := by
+  refine ⟨adapt_utc .utcOnly (code := 2) rfl rfl, ?_⟩
+  let b : TimestampBatch.Binding := ⟨"時刻", true, TimeSeriesTimestamp.Arrow.utc .microsecond⟩
+  obtain ⟨_, _, _, len, _, _, read, emit⟩ :=
+    TimestampStream.Writer.emit_batches_of_supported (binding := b)
+      rfl (.inr rfl) (by decide +kernel) [[some x, none, some y]] (by simp) (by simp)
+  refine ⟨_, len.trans ?_, emit, read⟩
+  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, List.length_cons, List.length_nil]
+  decide +kernel
+
+-- Unzoned seconds are valid Arrow metadata. The instant wrapper rejects
+-- the fixture's unzoned second column even under its permissive policy.
+example :
+    let b : TimestampBatch.Binding := ⟨"naive", false, ⟨.second, none⟩⟩
+    ∃ frame, TimestampStream.Writer.emitSchema {} b = .ok frame ∧
+      TimestampStream.readSchema {} frame = .ok (b, frame.len) := by
+  obtain ⟨_, _, emit, read⟩ := TimestampStream.Writer.emitSchema_of_supported
+    (limits := {}) (binding := ⟨"naive", false, ⟨.second, none⟩⟩)
+    (.inl rfl) (by decide) (by decide +kernel) (by decide +kernel)
+  exact ⟨_, emit, read⟩
+
+example : TimeSeriesTimestamp.FeatherV1.emitTimestampColumnAtToArrowIpc {} .anyNonEmpty 1 fixtureFraming =
+    .error (.observe (.column 1 (.metadata .wallClockNotInstant))) := by
+  unfold TimeSeriesTimestamp.FeatherV1.emitTimestampColumnAtToArrowIpc
+  rw [fixture_read_eq]
   rfl
+
+example : TimestampStream.Writer.emitSchema {} ⟨"local", true, ⟨.millisecond, some "Europe/Paris"⟩⟩ =
+    .error (.timezone (some "Europe/Paris")) := rfl
 
 /-- Under default limits and UTC-only policy, an indexed mixed Feather V1
 witness for the bounded `at` column suffices for exact IPC wrapper success.
@@ -945,11 +931,8 @@ theorem wire_at_oneBatch_toArrowIpc {input : KBytes} {framing : LegacyFraming in
     ∃ ipc : KBytes, ipc.len = 312 + 8 * ((xs.length + 63) / 64 + xs.length) ∧
       TimeSeriesTimestamp.FeatherV1.emitTimestampColumnAtToArrowIpc {} .utcOnly index framing = .ok ipc ∧
       TimestampStream.Writer.emit {} expectedAtArrowBinding [slots] = .ok ipc ∧
-      TimestampStream.read {} ipc = .ok ⟨expectedAtArrowBinding, [slots]⟩ := by
-  obtain ⟨ipc, len, _, emitted, readback⟩ := expectedAtArrowBinding_emit_oneBatch xs rows
-  refine ⟨ipc, len, ?_, emitted, readback⟩
-  simp [TimeSeriesTimestamp.FeatherV1.emitTimestampColumnAtToArrowIpc,
-    readFile_complete wire, adapt_at selected, emitted, Except.mapError, Bind.bind, Except.bind]
+      TimestampStream.read {} ipc = .ok ⟨expectedAtArrowBinding, [slots]⟩ :=
+  wire_utc_toArrowIpc wire .utcOnly (unit := .nanosecond) (code := 3) rfl (by decide) rows selected
 
 /-- Under default limits and UTC-only policy, an indexed mixed Feather V1
 witness for the three-row `at` column suffices for exact IPC wrapper success.

@@ -461,6 +461,37 @@ theorem emit_batches {binding : TimestampBatch.Binding} {schema : KBytes}
   change schema.len + (suffix binding inputs).len = schema.len + (inputs.map recordSize).sum + 8
   rw [len, Nat.add_assoc]
 
+theorem emit_batches_of_supported {binding : TimestampBatch.Binding}
+    (nullable : binding.nullable = true)
+    (zone : binding.metadata.timezone = none ∨ binding.metadata.timezone = some "UTC")
+    (cap : Internal.schemaSize binding ≤ ({} : Limits).metadataBytes)
+    (inputs : List (List (Option Int64)))
+    (count : inputs.length ≤ ({} : Limits).batches)
+    (total : (inputs.map List.length).sum ≤ ({} : ObservationLimits).totalRows) :
+    let schema := StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding
+    let batches := inputs.map (fun xs => xs.map (Option.map binding.metadata.decode))
+    let sizes := inputs.map (fun xs => 160 + 8 * ((xs.length + 63) / 64 + xs.length))
+    ∃ records : List KBytes,
+      let wire := schema ++ records.foldr (· ++ ·) StreamWriter.eos
+      (batches.zipIdx.mapM fun (col, i) => Internal.emitRecord {} binding col i) = .ok records ∧
+      records.map KBytes.len = sizes ∧ wire.len = 16 + Internal.schemaSize binding + sizes.sum ∧
+      Internal.serialize {} binding batches = .ok wire ∧
+      TimestampStream.BatchesWire {} wire binding ({} : Limits).batches schema.len batches ∧
+      TimestampStream.read {} wire = .ok ⟨binding, batches⟩ ∧
+      emit {} binding batches = .ok wire := by
+  have signed : Internal.schemaSize binding < 2^31 := Nat.lt_of_le_of_lt cap (by decide)
+  obtain ⟨wf, extent, written, _⟩ := emitSchema_of_supported zone (by decide) signed cap
+  have rows : ∀ xs ∈ inputs, xs.length ≤ ({} : Limits).rows := by
+    intro xs member
+    obtain ⟨left, right, eq⟩ := List.append_of_mem member
+    rw [eq, List.map_append, List.sum_append, List.map_cons, List.sum_cons] at total
+    change xs.length ≤ ({} : ObservationLimits).totalRows
+    omega
+  obtain ⟨records, recs, sizes, len, serialized, frames, read, emitted⟩ :=
+    emit_batches nullable written wf inputs count rows total
+  rw [extent] at len
+  exact ⟨records, recs, sizes, by omega, serialized, frames, read, emitted⟩
+
 theorem emit_oneBatch {binding : TimestampBatch.Binding} {schema : KBytes}
     (nullable : binding.nullable = true)
     (written : emitSchema {} binding = .ok schema)
