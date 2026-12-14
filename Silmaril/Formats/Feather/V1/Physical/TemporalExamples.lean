@@ -9,6 +9,7 @@ import Silmaril.Numeric.Timestamp.Thms
 import Silmaril.Formats.Arrow.MetadataWriter.Thms
 import Silmaril.Formats.Arrow.Framing.Thms
 import Silmaril.Formats.Arrow.StreamWriter.Thms
+import Silmaril.Formats.Arrow.StreamWriter.Window.Thms
 import Silmaril.Formats.Arrow.TimestampBatch.Thms
 import Silmaril.Formats.Arrow.TimestampBatch.Writer.Thms
 import Silmaril.Formats.Arrow.TimestampStream.Thms
@@ -588,6 +589,126 @@ theorem expectedAtArrowBinding_emitRecord_readBatch :
         (body := expectedAtArrowEmitRecordBody) (positive := by decide)]
   · exact expectedAtArrowBinding_emitRecordBody_decode
   · rw [expectedAtArrowEmitRecordFrame_len]
+
+/-- The Schema frame for the nullable UTC nanosecond column `at`. -/
+noncomputable def expectedAtArrowEmitSchemaFrame : KBytes :=
+  StreamWriter.envelopeBytes (TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding) ++
+    TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding
+
+/-- The exact byte tree for one batch, including the packed validity and value
+buffers of `expectedAtArrowBinding_emitRecord` and the IPC end marker. -/
+noncomputable def expectedAtArrowEmitStream : KBytes :=
+  let payload := Writer.emitWords 1
+    [255, 255, 255, 255, 255, 255, 255, 255,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      21, 205, 133, 61, 254, 156, 151, 23]
+  let body := (Writer.packBuffers 0 [Writer.emitBitmap expectedAtArrowSlots, payload]).2
+  let metadata := MetadataWriter.Wire.batchBytes ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩ 32
+  let record := StreamWriter.envelopeBytes metadata.len ++ (metadata ++ body)
+  expectedAtArrowEmitSchemaFrame ++ (record ++ StreamWriter.eos)
+
+/-- The serializer assembles the two certified frames and EOS in order. -/
+theorem expectedAtArrowBinding_serialize :
+    TimestampStream.Writer.Internal.serialize {} expectedAtArrowBinding [expectedAtArrowSlots] =
+      .ok expectedAtArrowEmitStream := by
+  have rows : expectedAtArrowSlots.length = 3 := rfl
+  have schema : TimestampStream.Writer.emitSchema {} expectedAtArrowBinding =
+      .ok expectedAtArrowEmitSchemaFrame := expectedAtArrowBinding_emitSchema
+  have record : TimestampBatch.Writer.emitRecord {} expectedAtArrowBinding expectedAtArrowSlots =
+      .ok expectedAtArrowEmitRecordFrame := expectedAtArrowBinding_emitRecord
+  change _ = Except.ok (expectedAtArrowEmitSchemaFrame ++ (expectedAtArrowEmitRecordFrame ++ StreamWriter.eos))
+  simp [TimestampStream.Writer.Internal.serialize, Body.checkBudget, rows, schema,
+    TimestampStream.Writer.Internal.emitRecord, record, Bind.bind, Except.bind, Except.mapError,
+    Pure.pure, Except.pure]
+
+private theorem expectedAtArrowEmitSchemaFrame_wf :
+    expectedAtArrowEmitSchemaFrame.wf = true := by decide +kernel
+
+private theorem expectedAtArrowEmitRecordFrame_wf :
+    expectedAtArrowEmitRecordFrame.wf = true := by decide +kernel
+
+/-- Appending the record and EOS preserves the Schema read and its cursor. -/
+theorem expectedAtArrowBinding_emitStream_readSchema :
+    TimestampStream.readSchema {} expectedAtArrowEmitStream =
+      .ok (expectedAtArrowBinding, expectedAtArrowEmitSchemaFrame.len) := by
+  let w : StreamWriter.Window expectedAtArrowEmitSchemaFrame expectedAtArrowEmitStream 0 :=
+    .left .self (expectedAtArrowEmitRecordFrame ++ StreamWriter.eos)
+  obtain ⟨size, schema, envelope, message, binding, next⟩ :=
+    (TimestampStream.readSchema_iff {} expectedAtArrowEmitSchemaFrame expectedAtArrowBinding
+      expectedAtArrowEmitSchemaFrame.len).1 expectedAtArrowBinding_schemaFrame_readSchema
+  apply (TimestampStream.readSchema_iff ..).2
+  refine ⟨size, schema, w.readEnvelope_at (by decide) expectedAtArrowEmitSchemaFrame_wf envelope,
+    ?_, binding, next⟩
+  rw [w.slice 8 size (by omega)]
+  exact message
+
+private theorem expectedAtArrowEmitRecordFrame_readEnvelope :
+    readEnvelope {} expectedAtArrowEmitRecordFrame 0 =
+      .ok (.metadata expectedAtArrowEmitRecordMetadata.len) := by
+  unfold expectedAtArrowEmitRecordFrame
+  refine StreamWriter.readEnvelope_of_metadata (by decide) (by decide) (by decide) (by decide) ?_
+  exact Nat.le_add_right _ _
+
+/-- The standalone record's metadata and decoded body occur at the Schema
+cursor in the assembled stream. The next cursor points to EOS at the exact end. -/
+theorem expectedAtArrowBinding_emitStream_batchesWire :
+    TimestampStream.BatchesWire {} expectedAtArrowEmitStream expectedAtArrowBinding
+      ({} : Limits).batches expectedAtArrowEmitSchemaFrame.len [expectedAtArrowSlots] := by
+  let recordWindow :
+      StreamWriter.Window expectedAtArrowEmitRecordFrame expectedAtArrowEmitStream
+        expectedAtArrowEmitSchemaFrame.len :=
+    .right expectedAtArrowEmitSchemaFrame (.left .self StreamWriter.eos)
+  have aligned : expectedAtArrowEmitSchemaFrame.len % 8 = 0 := by decide +kernel
+  have hrecordEnvelope := recordWindow.readEnvelope_at aligned
+    expectedAtArrowEmitRecordFrame_wf expectedAtArrowEmitRecordFrame_readEnvelope
+  obtain ⟨batch, length, body, hmessage, hbody, hdecode, hnext⟩ :=
+    (TimestampStream.readBatch_iff {} expectedAtArrowEmitRecordFrame expectedAtArrowBinding 0
+      expectedAtArrowEmitRecordMetadata.len expectedAtArrowSlots expectedAtArrowEmitRecordFrame.len).1
+      expectedAtArrowBinding_emitRecord_readBatch
+  have hwholeBatch :
+      TimestampStream.readBatch {} expectedAtArrowEmitStream expectedAtArrowBinding
+        expectedAtArrowEmitSchemaFrame.len expectedAtArrowEmitRecordMetadata.len =
+        .ok (expectedAtArrowSlots,
+          expectedAtArrowEmitSchemaFrame.len + expectedAtArrowEmitRecordFrame.len) := by
+    apply (TimestampStream.readBatch_iff ..).2
+    refine ⟨batch, length, body, ?_, ?_, hdecode, by omega⟩
+    · rw [recordWindow.slice 8 expectedAtArrowEmitRecordMetadata.len (by omega)]
+      exact hmessage
+    · simpa only [Nat.zero_add, Nat.add_assoc] using recordWindow.readBody_at aligned hbody
+  let eosWindow :
+      StreamWriter.Window StreamWriter.eos expectedAtArrowEmitStream
+        (expectedAtArrowEmitSchemaFrame.len + expectedAtArrowEmitRecordFrame.len) :=
+    .right expectedAtArrowEmitSchemaFrame (.right expectedAtArrowEmitRecordFrame .self)
+  have heos := eosWindow.readEnvelope_at (by decide +kernel)
+    (by decide +kernel) (StreamWriter.read_eos {})
+  refine TimestampStream.BatchesWire.next hrecordEnvelope hwholeBatch ?_
+  refine TimestampStream.BatchesWire.eos heos ?_
+  change _ = expectedAtArrowEmitSchemaFrame.len + (expectedAtArrowEmitRecordFrame.len + 8)
+  exact Nat.add_assoc ..
+
+/-- The batch reader recovers the nullable slots and stops at EOS. -/
+theorem expectedAtArrowBinding_emitStream_readBatches :
+    TimestampStream.readBatches {} expectedAtArrowEmitStream expectedAtArrowBinding
+      ({} : Limits).batches 0 expectedAtArrowEmitSchemaFrame.len = .ok [expectedAtArrowSlots] :=
+  (TimestampStream.readBatches_iff ..).2 expectedAtArrowBinding_emitStream_batchesWire
+
+/-- The native stream reader recovers the original binding and single batch. -/
+theorem expectedAtArrowBinding_emitStream_read :
+    TimestampStream.read {} expectedAtArrowEmitStream =
+      .ok ⟨expectedAtArrowBinding, [expectedAtArrowSlots]⟩ := by
+  apply (TimestampStream.read_iff ..).2
+  exact ⟨KBytes.wf_append expectedAtArrowEmitSchemaFrame_wf
+    (KBytes.wf_append expectedAtArrowEmitRecordFrame_wf (by decide +kernel)),
+    expectedAtArrowEmitSchemaFrame.len, expectedAtArrowBinding_emitStream_readSchema,
+    expectedAtArrowBinding_emitStream_batchesWire⟩
+
+/-- The checked writer succeeds on the fixture and returns exactly the bytes
+accepted by the native reader. -/
+theorem expectedAtArrowBinding_emit :
+    TimestampStream.Writer.emit {} expectedAtArrowBinding [expectedAtArrowSlots] =
+      .ok expectedAtArrowEmitStream :=
+  TimestampStream.Writer.emit_of_serialize_of_readback
+    expectedAtArrowBinding_serialize expectedAtArrowBinding_emitStream_read
 
 def readAsExpected : Except ProfileError (List PhysicalColumn) → Bool
   | .ok observation => decide (observation = expected)
