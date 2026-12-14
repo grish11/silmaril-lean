@@ -97,8 +97,22 @@ The [flat event converter](../../../Silmaril/Formats/Parquet/FlatProjection/Even
 requires annotated UTF-8 for BYTE_ARRAY. The
 [flat projection writer](../../../Silmaril/Formats/Parquet/FlatProjection/Defs.lean)
 uses BinaryView. The [physical tree converter](../../../Silmaril/Formats/Parquet/RecursiveSchema/Tree/Physical/Rows/Events/ToIpc/Defs.lean)
-already uses the ordinary Binary writer. Agreement of that converter's
-source observations with the independent mixed batches and general
+uses the ordinary Binary writer. The
+[physical page and chunk laws](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Physical/Thms.lean)
+derive both bound readers' success, original frame order and exact flat
+slots from the independent V2 PLAIN witnesses. The supported profile
+requires codec 0, absent CRC, matching raw and stored footer sizes,
+unindexed PLAIN carriers and explicit reader limits. The stored total
+includes every page header. The [154-byte regression](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Physical/Examples.lean)
+reads both carriers from the strict snapshot at a zero per-value cap.
+
+`Physical.read_column` identifies a carrier's ordered atoms by footer
+ordinal. For a checked tree group with matching flat leaves,
+`Physical.project_group` reprojects its rows to those atoms and shows
+that converting their leaf payloads gives each independent Binary batch
+column, including repeated or reordered requests. The tree reads all
+physical leaves before selection. Deriving tree compilation, binding and
+row assembly, equating full projected IPC batches and proving general
 writer admission remain open.
 
 Pairwise disjointness of chunk intervals within and across groups
