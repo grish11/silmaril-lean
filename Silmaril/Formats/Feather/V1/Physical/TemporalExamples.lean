@@ -5,9 +5,11 @@ public import Silmaril.Data.IncludeBytes
 public meta import Silmaril.Data.IncludeBytes
 import Silmaril.Formats.Feather.V1.Physical.Thms
 import Silmaril.Formats.TimeSeriesTimestamp.Thms
-import Silmaril.Formats.Arrow.MetadataWriter.Defs
+import Silmaril.Numeric.Timestamp.Thms
+import Silmaril.Formats.Arrow.MetadataWriter.Thms
 import Silmaril.Formats.Arrow.Framing.Thms
 import Silmaril.Formats.Arrow.StreamWriter.Thms
+import Silmaril.Formats.Arrow.TimestampBatch.Writer.Thms
 import Silmaril.Formats.Arrow.TimestampStream.Thms
 import Silmaril.Formats.Arrow.TimestampStream.Writer.Thms
 import Silmaril.Prelude.Bytes.Thms
@@ -261,6 +263,154 @@ private def expectedAtArrowRecordMetadata : KBytes :=
 private def expectedAtArrowRecordFrame : KBytes :=
   StreamWriter.envelopeBytes expectedAtArrowRecordMetadata.len ++
     (expectedAtArrowRecordMetadata ++ expectedAtArrowRecordBody)
+
+private def expectedAtArrowRecordEncoded : Formats.Bytes :=
+  Formats.Bytes.ofList
+    [255, 255, 255, 255, 255, 255, 255, 255,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      21, 205, 133, 61, 254, 156, 151, 23]
+
+private theorem expectedAtArrowRecordEncoded_bytes :
+    expectedAtArrowRecordEncoded.data.toList.map UInt8.toNat =
+      [255, 255, 255, 255, 255, 255, 255, 255,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        21, 205, 133, 61, 254, 156, 151, 23] := by
+  decide +kernel
+
+private theorem expectedAtArrowBinding_recordEncode_ok :
+    expectedAtArrowBinding.metadata.encodeBufferLE
+      (expectedAtArrowSlots.map (·.getD ⟨0⟩)) = .ok expectedAtArrowRecordEncoded := by
+  have hzeroTicks :
+      ({ticks := 0} : Silmaril.Numeric.Timestamp.Ticks .utcInstant .nanosecond) =
+        Silmaril.Numeric.Timestamp.Ticks.ofInt64 .utcInstant .nanosecond 0 := by
+    simp [Silmaril.Numeric.Timestamp.Ticks.ofInt64]
+  have hvals :
+      (do
+        let __do_lift ← Except.ok (-1)
+        let a ← ({ticks := 0} : Silmaril.Numeric.Timestamp.Ticks .utcInstant .nanosecond).toInt64 .nanosecond
+        Except.ok [__do_lift, a, 1700000000123456789] :
+          Except Silmaril.Numeric.Timestamp.ConversionError (List Int64)) =
+      .ok [-1, 0, 1700000000123456789] := by
+    rw [hzeroTicks, Silmaril.Numeric.Timestamp.Ticks.toInt64_ofInt64]
+    rfl
+  have henc :
+      Formats.Parquet.Plain.encodeInt64 [-1, 0, 1700000000123456789] =
+        expectedAtArrowRecordEncoded := by
+    decide +kernel
+  unfold Silmaril.Formats.ColumnarTimestamp.Arrow.Metadata.encodeBufferLE
+    Silmaril.Formats.ColumnarTimestamp.Wire.encodeLE
+  have hmap :
+      (Except.map Formats.Parquet.Plain.encodeInt64
+        ((do
+          let __do_lift ← Except.ok (-1)
+          let a ← ({ticks := 0} : Silmaril.Numeric.Timestamp.Ticks .utcInstant .nanosecond).toInt64 .nanosecond
+          Except.ok [__do_lift, a, 1700000000123456789] :
+            Except Silmaril.Numeric.Timestamp.ConversionError (List Int64))) :
+          Except Silmaril.Numeric.Timestamp.ConversionError Formats.Bytes) =
+        Except.map Formats.Parquet.Plain.encodeInt64 (.ok [-1, 0, 1700000000123456789]) := by
+    exact congrArg (Except.map Formats.Parquet.Plain.encodeInt64) hvals
+  exact hmap.trans (by simpa [henc])
+
+private theorem expectedAtArrowBinding_recordMetadataEmit_literal :
+    MetadataWriter.emit {} ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ =
+      .ok (MetadataWriter.Wire.batchBytes ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩ 32) := by
+  refine MetadataWriter.emit_of_serialize_of_readback ?_ ?_
+  · unfold MetadataWriter.serialize
+    have hdomain :
+        MetadataWriter.checkDomain {} ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ =
+          .ok () := by
+      unfold MetadataWriter.checkDomain
+      simp [Pure.pure, Except.pure]
+    rw [hdomain]
+    change (if 2147483648 ≤
+        MetadataWriter.wireSize ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ then
+      Except.error (.malformed Malformed.metadataLength)
+    else if 1048576 <
+        MetadataWriter.wireSize ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ then
+      Except.error (.limit Resource.metadataBytes)
+    else Except.ok
+      (MetadataWriter.encode ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩)) = _
+    rw [show MetadataWriter.wireSize
+      ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ = 152 by rfl]
+    simp [MetadataWriter.encode]
+  · simpa [MetadataWriter.Wire.batchBytes,
+      MetadataWriter.Wire.batchPayload,
+      MetadataWriter.Wire.batchVectors,
+      MetadataWriter.Wire.messagePrefix,
+      MetadataWriter.Wire.words,
+      MetadataWriter.Wire.longs,
+      MetadataWriter.Wire.halfwords,
+      Writer.emitWords] using
+        (Formats.Arrow.readMessage_flatWriterThreeRowOneNullInt64Record_fullSlice)
+
+private theorem expectedAtArrowBinding_recordMessage_exact :
+    let payload := Writer.emitWords 1
+      [255, 255, 255, 255, 255, 255, 255, 255,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        21, 205, 133, 61, 254, 156, 151, 23]
+    let (_buffers, body) := Writer.packBuffers 0 [Writer.emitBitmap expectedAtArrowSlots, payload]
+    let node : FieldNode := ⟨expectedAtArrowSlots.length, expectedAtArrowSlots.countP Option.isNone⟩
+    let message : Message := ⟨.recordBatch ⟨expectedAtArrowSlots.length, [node], _buffers⟩, body.len⟩
+    message = ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ := by
+  decide +kernel
+
+/-- The metadata writer gate succeeds on the exact first UTC nanosecond
+RecordBatch message derived from the fixture's actual validity bitmap and
+payload writer fragments, and returns the corresponding shared
+`MetadataWriter.Wire.batchBytes` fragment. -/
+theorem expectedAtArrowBinding_recordMetadata_emit :
+    let payload := Writer.emitWords 1
+      [255, 255, 255, 255, 255, 255, 255, 255,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        21, 205, 133, 61, 254, 156, 151, 23]
+    let (_buffers, body) := Writer.packBuffers 0 [Writer.emitBitmap expectedAtArrowSlots, payload]
+    let node : FieldNode := ⟨expectedAtArrowSlots.length, expectedAtArrowSlots.countP Option.isNone⟩
+    let message : Message := ⟨.recordBatch ⟨expectedAtArrowSlots.length, [node], _buffers⟩, body.len⟩
+    MetadataWriter.emit {} message =
+      .ok (MetadataWriter.Wire.batchBytes ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩ 32) := by
+  have hmessage :
+      (let payload := Writer.emitWords 1
+          [255, 255, 255, 255, 255, 255, 255, 255,
+            0, 0, 0, 0, 0, 0, 0, 0,
+            21, 205, 133, 61, 254, 156, 151, 23]
+        let (_buffers, body) := Writer.packBuffers 0 [Writer.emitBitmap expectedAtArrowSlots, payload]
+        let node : FieldNode := ⟨expectedAtArrowSlots.length, expectedAtArrowSlots.countP Option.isNone⟩
+        let message : Message := ⟨.recordBatch ⟨expectedAtArrowSlots.length, [node], _buffers⟩, body.len⟩
+        message) =
+        ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ :=
+    expectedAtArrowBinding_recordMessage_exact
+  simpa [hmessage] using expectedAtArrowBinding_recordMetadataEmit_literal
+
+/-- The actual TIMESTAMP RecordBatch writer path for the fixture succeeds on
+its first Arrow observation batch and returns the standard Arrow IPC record
+frame built from the admitted metadata fragment and the packed validity/payload
+body assembled from the real writer components. -/
+theorem expectedAtArrowBinding_emitRecord :
+    let payload := Writer.emitWords 1
+      [255, 255, 255, 255, 255, 255, 255, 255,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        21, 205, 133, 61, 254, 156, 151, 23]
+    let (_buffers, body) := Writer.packBuffers 0 [Writer.emitBitmap expectedAtArrowSlots, payload]
+    let metadata := MetadataWriter.Wire.batchBytes ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩ 32
+    TimestampBatch.Writer.emitRecord {} expectedAtArrowBinding expectedAtArrowSlots =
+      .ok (StreamWriter.envelopeBytes metadata.len ++ (metadata ++ body)) := by
+  have h := TimestampBatch.Writer.emitRecord_of_encodedValues
+    (limits := {}) (binding := expectedAtArrowBinding) (slots := expectedAtArrowSlots)
+    (encoded := expectedAtArrowRecordEncoded)
+    (metadata := MetadataWriter.Wire.batchBytes ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩ 32)
+    (by decide)
+    (by decide)
+    (Or.inl rfl)
+    expectedAtArrowBinding_recordEncode_ok
+    (by
+      rw [expectedAtArrowRecordEncoded_bytes]
+      rfl)
+    (by decide)
+    (by
+      rw [expectedAtArrowRecordEncoded_bytes]
+      exact expectedAtArrowBinding_recordMetadata_emit)
+  rw [expectedAtArrowRecordEncoded_bytes] at h
+  simpa using h
 
 /-- Decoding the exact one-column three-row nullable Int64 record body used by
 the fixture's first Arrow TIMESTAMP batch returns the original ordered nullable
