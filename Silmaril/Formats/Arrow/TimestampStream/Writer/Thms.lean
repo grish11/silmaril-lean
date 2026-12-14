@@ -97,6 +97,23 @@ theorem emit_readback {limits : ObservationLimits} {binding : TimestampBatch.Bin
       result.batches.map TimestampBatch.Writer.tickCounts = batches.map TimestampBatch.Writer.tickCounts :=
   Proofs.Formats.Arrow.TimestampStream.Writer.emit_readback written
 
+/-- If unchecked stream serialization already returns exact bytes and the
+existing timestamp stream reader accepts those same bytes as the original
+binding and ordered batches, then the checked writer gate returns those bytes.
+This isolates the remaining proof obligations to an exact serializer result and
+an exact whole-stream readback at the existing checked writer boundary. -/
+theorem emit_of_serialize_of_readback {limits : ObservationLimits}
+    {binding : TimestampBatch.Binding}
+    {batches : List (TimestampBatch.Column binding)} {wire : KBytes}
+    (serialized : Internal.serialize limits binding batches = .ok wire)
+    (readback : TimestampStream.read limits.ipc wire = .ok ⟨binding, batches⟩) :
+    emit limits binding batches = .ok wire := by
+  unfold emit
+  rw [serialized]
+  simp [Bind.bind, Except.bind, Except.mapError]
+  rw [readback]
+  simp [descriptor, Pure.pure, Except.pure]
+
 /-- Successful emission is an exact readback of the same binding and ordered
 nullable slots. In particular, the unit, timezone, signed ticks, nulls, and
 batch boundaries are preserved by the existing writer/reader pair. -/
