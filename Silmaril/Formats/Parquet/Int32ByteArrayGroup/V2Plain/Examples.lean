@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Formats.Parquet.Int32ByteArrayGroup.V2Plain.Thms
+public import Silmaril.Formats.Parquet.Int32ByteArrayGroup.V2Plain.Frame.Thms
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Groups.Examples
 import Silmaril.Formats.Parquet.Page.Header.Wire.Chain.Thms
 import all Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Groups.Examples
@@ -39,45 +39,45 @@ private theorem singleFrame {name : String} {layout : Layout} {b : Binding snaps
       rw [flat]
       simpa [FrameSlots] using p
 
-private theorem callbackAt (limits : Int32ByteArrayGroup.Limits)
-    (j : Fin snapshot.metadata.rowGroups.length) (i : Fin names.length)
+private theorem frameAt (j : Fin snapshot.metadata.rowGroups.length) (i : Fin names.length)
     (c : Footer.ColumnChunk) (s : Footer.Span) (f : Page.Frame)
-    (pos : snapshot.metadata.rowGroups[j.val].columns[i.val]? = some c) (codec : c.metadata.codec = 0)
+    (pos : snapshot.metadata.rowGroups[j.val].columns[i.val]? = some c)
     (span : Page.columnSpan snapshot.footer.start c.metadata = some s)
-    (one : Page.readChunk {} snapshot.bytes s = .ok [f])
-    (fits : PageFits limits.column f.value) :
-    decodeInt32 limits (leaves.layout i) (leaves.binding i).leaf c.metadata f.value (frameBody snapshot.bytes f) =
-      .ok ((expected[j.val]'j.isLt).map (· i)) := by
+    (one : Page.readChunk {} snapshot.bytes s = .ok [f]) :
+    FrameSlots (leaves.layout i) c.metadata.codec snapshot.bytes f ((expected[j.val]'j.isLt).map (· i)) := by
   obtain ⟨_, chunks⟩ := (selected.group j).2
   obtain ⟨_, _, cols⟩ := chunks.columns
   obtain ⟨_, atCol, col⟩ := cols i
   cases Option.some.inj (atCol.symm.trans pos)
   cases Option.some.inj (col.facts.1.symm.trans span)
-  exact decodeInt32_complete codec (singleFrame col one) fits
+  exact singleFrame col one
+
+private theorem requiredFrame : FrameSlots .required 0 source MixedGzipExamples.second [some 2, some (-2)] :=
+  frameAt ⟨1, by decide⟩ ⟨0, by decide⟩ rawX ⟨52, 84⟩ MixedGzipExamples.second
+    rfl (by decide +kernel) (by decide +kernel)
+
+private theorem firstOptionalFrame : FrameSlots .optional 0 source (Examples.optionalFrame 84) [some 5, none] :=
+  frameAt ⟨0, by decide⟩ ⟨1, by decide⟩ (Examples.column "y" 84) ⟨84, 111⟩ (Examples.optionalFrame 84)
+    rfl (by decide +kernel) (by decide +kernel)
+
+private theorem secondOptionalFrame : FrameSlots .optional 0 source (Examples.optionalFrame 111) [none, some 5] :=
+  frameAt ⟨1, by decide⟩ ⟨1, by decide⟩ (Examples.column "y" 111) ⟨111, 138⟩ (Examples.optionalFrame 111)
+    rfl (by decide +kernel) (by decide +kernel)
 
 theorem requiredCallback :
     decodeInt32 {} .required MixedGzipExamples.leaf rawX.metadata MixedGzipExamples.second.value
       (frameBody source MixedGzipExamples.second) = .ok [some 2, some (-2)] :=
-  callbackAt {} ⟨1, by decide⟩ ⟨0, by decide⟩ rawX ⟨52, 84⟩ MixedGzipExamples.second rfl rfl
-    (by decide +kernel) (by decide +kernel) (by unfold PageFits; decide +kernel)
+  decodeInt32_complete rfl requiredFrame (by unfold PageFits; decide +kernel)
 
 theorem firstOptionalCallback :
     decodeInt32 {} .optional (Examples.leaf "y") (Examples.column "y" 84).metadata
       (Examples.optionalFrame 84).value (frameBody source (Examples.optionalFrame 84)) = .ok [some 5, none] :=
-  callbackAt {} ⟨0, by decide⟩ ⟨1, by decide⟩ (Examples.column "y" 84) ⟨84, 111⟩ (Examples.optionalFrame 84)
-    rfl rfl (by decide +kernel) (by decide +kernel) (by unfold PageFits; decide +kernel)
-
-private theorem secondOptionalAt (limits : Int32ByteArrayGroup.Limits)
-    (fits : PageFits limits.column (Examples.optionalFrame 111).value) :
-    decodeInt32 limits .optional (Examples.leaf "y") (Examples.column "y" 111).metadata
-      (Examples.optionalFrame 111).value (frameBody source (Examples.optionalFrame 111)) = .ok [none, some 5] :=
-  callbackAt limits ⟨1, by decide⟩ ⟨1, by decide⟩ (Examples.column "y" 111) ⟨111, 138⟩ (Examples.optionalFrame 111)
-    rfl rfl (by decide +kernel) (by decide +kernel) fits
+  decodeInt32_complete rfl firstOptionalFrame (by unfold PageFits; decide +kernel)
 
 theorem secondOptionalCallback :
     decodeInt32 {} .optional (Examples.leaf "y") (Examples.column "y" 111).metadata
       (Examples.optionalFrame 111).value (frameBody source (Examples.optionalFrame 111)) = .ok [none, some 5] :=
-  secondOptionalAt {} (by unfold PageFits; decide +kernel)
+  decodeInt32_complete rfl secondOptionalFrame (by unfold PageFits; decide +kernel)
 
 /-- The second optional page fits exactly six bytes and two slots.
 A cap of one slot rejects the page even though only one value is present. -/
@@ -86,6 +86,25 @@ theorem optionalSlotLimit :
       .optional (Examples.leaf "y") (Examples.column "y" 111).metadata
       (Examples.optionalFrame 111).value (frameBody source (Examples.optionalFrame 111))
     read 2 = .ok [none, some 5] ∧ read 1 = .error (.scalar (.levels .countLimit)) := by
-  exact ⟨secondOptionalAt _ (by unfold PageFits; decide +kernel), by decide +kernel⟩
+  exact ⟨decodeInt32_complete rfl secondOptionalFrame (by unfold PageFits; decide +kernel), by decide +kernel⟩
+
+/-- The same framed witnesses pass both column checks without any success premise. -/
+theorem requiredPage :
+    admitPage (ε := FlatScan.AdapterError) .uncompressed {} Plain.ByteArray.File.policy .required
+      MixedGzipExamples.second.value = .ok () ∧
+    runPage .uncompressed {} (decodeInt32 {} .required) MixedGzipExamples.leaf rawX.metadata source
+      MixedGzipExamples.second = .ok [some 2, some (-2)] := by
+  have fits : PageFits {} MixedGzipExamples.second.value := by unfold PageFits; decide +kernel
+  exact ⟨(admitPage_iff_no_crc requiredFrame fits).mpr rfl,
+    runPage_ok (limits := {}) rfl requiredFrame fits rfl⟩
+
+theorem secondOptionalPage :
+    admitPage (ε := FlatScan.AdapterError) .uncompressed {} Plain.ByteArray.File.policy .optional
+      (Examples.optionalFrame 111).value = .ok () ∧
+    runPage .uncompressed {} (decodeInt32 {} .optional) (Examples.leaf "y") (Examples.column "y" 111).metadata
+      source (Examples.optionalFrame 111) = .ok [none, some 5] := by
+  have fits : PageFits {} (Examples.optionalFrame 111).value := by unfold PageFits; decide +kernel
+  exact ⟨(admitPage_iff_no_crc secondOptionalFrame fits).mpr rfl,
+    runPage_ok (limits := {}) rfl secondOptionalFrame fits rfl⟩
 
 end Silmaril.Formats.Parquet.FlatColumn.Expanded.OrderedInt32.GroupExamples
