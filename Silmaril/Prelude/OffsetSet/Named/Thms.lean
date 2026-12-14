@@ -59,6 +59,17 @@ def Disjoint.finsetEquiv [DecidableEq L] :
   left_inv x := Disjoint.ext (Finite.finsetEquiv.symm_apply_apply x.val)
   right_inv s := Subtype.ext (Finite.finsetEquiv.apply_symm_apply s.val)
 
+theorem Disjoint.relabel_id (x : Disjoint L) : x.relabel id = x :=
+  Disjoint.ext (Finite.map_id x.val)
+
+theorem Disjoint.relabel_comp {M N : Type*} (f : L → M) (g : M → N) (x : Disjoint L) :
+    (x.relabel f).relabel g = x.relabel (g ∘ f) :=
+  Disjoint.ext (Finite.map_comp (rowMap f) (rowMap g) x.val)
+
+theorem Disjoint.toDisjoint_relabel {M : Type*} (f : L → M) (x : Disjoint L) :
+    toDisjoint (x.relabel f) = toDisjoint x :=
+  SortedDisjoint.ext (congrArg (offsets (α := Sorted)) (Finite.sorted_relabel f x.val))
+
 theorem toDisjoint_toNamedDisjoint [HasDisjointRows L H] (x : H) :
     toDisjoint (toNamedDisjoint x) = toDisjoint x :=
   SortedDisjoint.ext (by rw [offsets_toDisjoint, offsets_toDisjoint, ← erase_rows (toNamedDisjoint x)]
