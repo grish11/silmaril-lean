@@ -821,6 +821,31 @@ have a single present value, `5`. Exchanging their null positions
 preserves every count and present value but violates the byte witnesses
 under the fixed names.
 
+#### Ordered groups of required and optional INT32 leaves
+
+[`OrderedInt32.Ordered`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Nullable/Groups/Defs.lean)
+binds the same nonempty flat schema once for the entire footer group
+list. The singleton profile shares its group-local column witnesses
+with this traversal. Each group's columns may select their own lawful
+codecs (0, 2 or 5). The profile requires disjoint chunk spans both
+within and across groups. Cross-group separation is an explicit
+assumption beyond the footer validator's individual interval checks.
+
+The [group laws](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Nullable/Groups/Thms.lean)
+assemble unique group boundaries and rows from independent witnesses.
+Each footer ordinal has one complete row list. A file projection
+concatenates the corresponding group projections in footer order,
+including every null. The lengths agree with the signed column, group
+and file counts. `Rows.singleton` embeds the previous one-group result.
+These laws apply to the admitted V2 PLAIN INT32 chunks and give no
+general file completeness theorem.
+
+The [two-group regression](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Nullable/Groups/Examples.lean)
+stores the two required chunks before the two optional chunks. The
+optional projections are `[5, null]` and `[null, 5]`. Exchanging them
+preserves all counts and each group's present values, yet no binding
+or partition of the exchanged rows satisfies the same footer.
+
 #### Converse along frame chains and optional chunks
 
 - **Admission.**

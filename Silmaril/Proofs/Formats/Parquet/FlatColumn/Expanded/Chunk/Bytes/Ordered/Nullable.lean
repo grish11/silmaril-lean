@@ -74,9 +74,8 @@ private theorem column_unique (h : Column framing g c s codec xs layout b)
       ((OptionalChunk.CodecChunk.pinned h).symm.trans (OptionalChunk.CodecChunk.pinned k)),
       OptionalChunk.CodecChunk.unique h k⟩
 
-theorem unique (h : Chunks framing leaves g codecs values)
-    (k : Chunks framing other g' codecs' values') : codecs = codecs' ∧ values = values' := by
-  cases Option.some.inj (h.groupAt.symm.trans k.groupAt)
+theorem group_unique (h : GroupChunks framing leaves g codecs values)
+    (k : GroupChunks framing other g codecs' values') : codecs = codecs' ∧ values = values' := by
   obtain ⟨_, _, left⟩ := h.columns
   obtain ⟨_, _, right⟩ := k.columns
   have eq (i : Fin names.length) : codecs i = codecs' i ∧ values i = values' i := by
@@ -89,24 +88,19 @@ theorem unique (h : Chunks framing leaves g codecs values)
 private abbrev Columns (n : Nat) :=
   AlignedColumns (fun _ : Fin n => ()) (fun _ => Option Int32)
 
-theorem rows_unique (h : Rows framing snapshot names rows) (k : Rows framing snapshot names rs) :
+theorem group_rows_unique (h : GroupRows framing leaves g rows) (k : GroupRows framing other g rs) :
     rows = rs := by
-  obtain ⟨ls, _, _, a⟩ := h
-  obtain ⟨_, _, _, b⟩ := k
+  obtain ⟨_, a⟩ := h
+  obtain ⟨_, b⟩ := k
   let c : Columns names.length := .ofRows rows
   let d : Columns names.length := .ofRows rs
-  have eq : c.values = d.values := (unique a b).2
-  have same : c = d := AlignedColumns.ext (by rw [← c.length_eq ⟨0, ls.nonempty⟩, eq, d.length_eq]) eq
+  have eq : c.values = d.values := (group_unique a b).2
+  have same : c = d := AlignedColumns.ext (by rw [← c.length_eq ⟨0, leaves.nonempty⟩, eq, d.length_eq]) eq
   simpa [c, d] using congrArg AlignedColumns.toRows same
 
-theorem assemble (h : Chunks framing leaves g codecs values)
-    (length : ∀ i, (values i).length = g.numRows.toNat) : ∃! rs, Rows framing snapshot names rs := by
+theorem projections (length : ∀ i, (values i).length = g.numRows.toNat) :
+    ∃ rows : List (Row names.length), (fun i => rows.map (· i)) = values := by
   let c : Columns names.length := ⟨g.numRows.toNat, values, length⟩
-  have ok : Rows framing snapshot names c.toRows := by
-    refine ⟨leaves, g, codecs, ?_⟩
-    change Chunks _ _ _ _ (AlignedColumns.ofRows c.toRows).values
-    rw [AlignedColumns.ofRows_toRows]
-    exact h
-  exact ⟨_, ok, fun _ k => rows_unique k ok⟩
+  exact ⟨c.toRows, congrArg AlignedColumns.values (AlignedColumns.ofRows_toRows c)⟩
 
 end Silmaril.Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable

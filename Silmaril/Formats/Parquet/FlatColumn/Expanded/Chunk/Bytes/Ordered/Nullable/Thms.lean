@@ -40,7 +40,7 @@ theorem Column.facts {name : String} {layout : Layout} {b : Binding snapshot ⟨
   Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.column_facts h
 
 /-- Footer ordinal i pins the path, codec and signed slot count. -/
-theorem Chunks.footer (h : Chunks framing leaves g codecs values) (i : Fin names.length) :
+theorem GroupChunks.footer (h : GroupChunks framing leaves g codecs values) (i : Fin names.length) :
     (g.columns[i.val]?).map (fun c => (c.metadata.pathInSchema, c.metadata.codec, c.metadata.numValues)) =
       some ([names[i.val]], (codecs i).id, g.numRows) := by
   obtain ⟨_, _, cols⟩ := h.columns
@@ -48,11 +48,52 @@ theorem Chunks.footer (h : Chunks framing leaves g codecs values) (i : Fin names
   obtain ⟨path, _, _, pin, _, _, count⟩ := k.facts.2.1
   simp [pos, path, pin, count]
 
-theorem Chunks.length (h : Chunks framing leaves g codecs values) (i : Fin names.length) :
+theorem GroupChunks.length (h : GroupChunks framing leaves g codecs values) (i : Fin names.length) :
     (values i).length = g.numRows.toNat := by
   obtain ⟨_, _, cols⟩ := h.columns
   obtain ⟨_, _, k⟩ := cols i
   exact k.facts.2.2.1
+
+theorem GroupChunks.required (h : GroupChunks framing leaves g codecs values) (i : Fin names.length)
+    (req : leaves.layout i = .required) : ∃ xs : List Int32, values i = xs.map some := by
+  obtain ⟨_, _, cols⟩ := h.columns
+  obtain ⟨_, _, k⟩ := cols i
+  exact k.facts.2.2.2 req
+
+theorem GroupChunks.unique (h : GroupChunks framing leaves g codecs values)
+    (k : GroupChunks framing other g codecs' values') : codecs = codecs' ∧ values = values' :=
+  Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.group_unique h k
+
+theorem GroupRows.unique (h : GroupRows framing leaves g rows) (k : GroupRows framing other g rs) :
+    rows = rs :=
+  Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.group_rows_unique h k
+
+theorem GroupRows.aligned (r : GroupRows framing leaves g rows) (h : GroupChunks framing other g codecs values) :
+    ∀ i, rows.map (· i) = values i := by
+  obtain ⟨_, k⟩ := r
+  exact congrFun (k.unique h).2
+
+theorem GroupRows.length (r : GroupRows framing leaves g rows) : rows.length = g.numRows.toNat := by
+  obtain ⟨_, k⟩ := r
+  simpa only [List.length_map] using k.length ⟨0, leaves.nonempty⟩
+
+theorem GroupChunks.assemble (h : GroupChunks framing leaves g codecs values) :
+    ∃! rs, GroupRows framing leaves g rs := by
+  obtain ⟨rs, proj⟩ := Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.projections h.length
+  have ok : GroupRows framing leaves g rs := ⟨codecs, by rwa [proj]⟩
+  exact ⟨rs, ok, fun _ k => k.unique ok⟩
+
+theorem Chunks.groupChunks (h : Chunks framing leaves g codecs values) :
+    GroupChunks framing leaves g codecs values := ⟨h.width, h.columns⟩
+
+theorem Chunks.footer (h : Chunks framing leaves g codecs values) (i : Fin names.length) :
+    (g.columns[i.val]?).map (fun c => (c.metadata.pathInSchema, c.metadata.codec, c.metadata.numValues)) =
+      some ([names[i.val]], (codecs i).id, g.numRows) :=
+  h.groupChunks.footer i
+
+theorem Chunks.length (h : Chunks framing leaves g codecs values) (i : Fin names.length) :
+    (values i).length = g.numRows.toNat :=
+  h.groupChunks.length i
 
 /-- Null slots contribute to the signed total just like present slots. -/
 theorem Chunks.counts (h : Chunks framing leaves g codecs values) (i : Fin names.length) :
@@ -61,10 +102,8 @@ theorem Chunks.counts (h : Chunks framing leaves g codecs values) (i : Fin names
   exact ⟨rfl, rfl⟩
 
 theorem Chunks.required (h : Chunks framing leaves g codecs values) (i : Fin names.length)
-    (req : leaves.layout i = .required) : ∃ xs : List Int32, values i = xs.map some := by
-  obtain ⟨_, _, cols⟩ := h.columns
-  obtain ⟨_, _, k⟩ := cols i
-  exact k.facts.2.2.2 req
+    (req : leaves.layout i = .required) : ∃ xs : List Int32, values i = xs.map some :=
+  h.groupChunks.required i req
 
 /-- In a singleton group, existing ordered required witnesses supply all the
 nullable projections without any new page or codec evidence. -/
@@ -81,17 +120,23 @@ theorem Chunks.of_required {ls : RequiredChunk.RequiredLeaves snapshot names}
 
 /-- Bindings, groups and codec assignments may be supplied independently. -/
 theorem Chunks.unique (h : Chunks framing leaves g codecs values)
-    (k : Chunks framing other g' codecs' values') : codecs = codecs' ∧ values = values' :=
-  Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.unique h k
+    (k : Chunks framing other g' codecs' values') : codecs = codecs' ∧ values = values' := by
+  cases Option.some.inj (h.groupAt.symm.trans k.groupAt)
+  exact h.groupChunks.unique k.groupChunks
+
+theorem Rows.unique (h : Rows framing snapshot names rows) (k : Rows framing snapshot names rs) :
+    rows = rs := by
+  obtain ⟨_, _, _, a⟩ := h
+  obtain ⟨_, _, _, b⟩ := k
+  cases Option.some.inj (a.groupAt.symm.trans b.groupAt)
+  exact GroupRows.unique ⟨_, a.groupChunks⟩ ⟨_, b.groupChunks⟩
 
 /-- The witnessed columns determine exactly one row list. -/
 theorem Chunks.assemble (h : Chunks framing leaves g codecs values) :
-    ∃! rs, Rows framing snapshot names rs :=
-  Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.assemble h h.length
-
-theorem Rows.unique (h : Rows framing snapshot names rows) (k : Rows framing snapshot names rs) :
-    rows = rs :=
-  Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.rows_unique h k
+    ∃! rs, Rows framing snapshot names rs := by
+  obtain ⟨rs, r, _⟩ := h.groupChunks.assemble
+  have ok : Rows framing snapshot names rs := ⟨leaves, g, codecs, by rwa [funext (r.aligned h.groupChunks)]⟩
+  exact ⟨rs, ok, fun _ k => k.unique ok⟩
 
 /-- Every projection recovers the full column, including all nulls. -/
 theorem Rows.aligned (r : Rows framing snapshot names rows) (h : Chunks framing leaves g codecs values) :

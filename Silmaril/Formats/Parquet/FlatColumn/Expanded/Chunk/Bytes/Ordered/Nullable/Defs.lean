@@ -39,6 +39,22 @@ def Column {snapshot : Snapshot.Checked} {name : String} (framing : Page.Limits)
 
 /-- Every footer position has a witness on the same source. Physical
 order is unrestricted, but distinct chunks must have disjoint spans. -/
+abbrev GroupColumns {snapshot : Snapshot.Checked} {names : List String} (framing : Page.Limits)
+    (leaves : Leaves snapshot names) (group : Footer.RowGroup)
+    (codecs : Fin names.length → ChunkCodec) (values : Fin names.length → List (Option Int32)) : Prop :=
+  ∃ spans : Fin names.length → Footer.Span,
+    (∀ i j, i ≠ j → (spans i).stop ≤ (spans j).start ∨ (spans j).stop ≤ (spans i).start) ∧
+    ∀ i, ∃ c, group.columns[i.val]? = some c ∧
+      Column framing group c (spans i) (codecs i) (values i) (leaves.layout i) (leaves.binding i)
+
+/-- The local evidence shared by the singleton and footer traversal. -/
+structure GroupChunks {snapshot : Snapshot.Checked} {names : List String} (framing : Page.Limits)
+    (leaves : Leaves snapshot names) (group : Footer.RowGroup)
+    (codecs : Fin names.length → ChunkCodec) (values : Fin names.length → List (Option Int32)) : Prop where
+  width : group.columns.length = names.length
+  columns : GroupColumns framing leaves group codecs values
+
+/-- The singleton profile retains its original fields and constructor. -/
 structure Chunks {snapshot : Snapshot.Checked} {names : List String} (framing : Page.Limits)
     (leaves : Leaves snapshot names) (group : Footer.RowGroup)
     (codecs : Fin names.length → ChunkCodec) (values : Fin names.length → List (Option Int32)) : Prop where
@@ -47,12 +63,14 @@ structure Chunks {snapshot : Snapshot.Checked} {names : List String} (framing : 
   nonnegative : 0 ≤ group.numRows
   fileRows : snapshot.metadata.numRows = group.numRows
   width : group.columns.length = names.length
-  columns : ∃ spans : Fin names.length → Footer.Span,
-    (∀ i j, i ≠ j → (spans i).stop ≤ (spans j).start ∨ (spans j).stop ≤ (spans i).start) ∧
-    ∀ i, ∃ c, group.columns[i.val]? = some c ∧
-      Column framing group c (spans i) (codecs i) (values i) (leaves.layout i) (leaves.binding i)
+  columns : GroupColumns framing leaves group codecs values
 
 abbrev Row (n : Nat) := Fin n → Option Int32
+
+/-- One group's projections, before concatenation. -/
+def GroupRows {snapshot : Snapshot.Checked} {names : List String} (framing : Page.Limits)
+    (leaves : Leaves snapshot names) (group : Footer.RowGroup) (rows : List (Row names.length)) : Prop :=
+  ∃ codecs, GroupChunks framing leaves group codecs (fun i => rows.map (· i))
 
 /-- Each full row projection must witness the chunk at that schema position. -/
 def Rows (framing : Page.Limits) (snapshot : Snapshot.Checked) (names : List String)
