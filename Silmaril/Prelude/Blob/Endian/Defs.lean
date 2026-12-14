@@ -17,7 +17,7 @@ class UnsignedLE (W : Type) [Image W] [Bytes W] [Sized W] [LT W] where
 /-- Change byte order for one word. Wrapping each list element preserves element order. -/
 structure BE (W : Type) where
   value : W
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Repr, Inhabited
 
 abbrev be {W : Type} (x : W) : BE W := ⟨x⟩
 
