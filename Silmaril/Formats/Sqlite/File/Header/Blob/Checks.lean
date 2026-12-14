@@ -23,8 +23,7 @@ private def sample : Raw := ⟨Bytes.ofList Write.header, by simp [Write.header_
 
 private theorem sample_ok : sample.project?.isSome := by decide +kernel
 
-private def packed : Validated :=
-  ⟨sample, sample.project?.get sample_ok, (Option.some_get _).symm⟩
+private def packed : Validated := .ofValid sample sample_ok
 
 example (tail : ByteArray) : SQLiteHeader (Write.header.toByteArray ++ tail) packed :=
   SQLiteHeader.of_append_bytes packed tail
@@ -80,7 +79,35 @@ example : SQLiteHeader Source.either first ∧ SQLiteHeader Source.either second
    (SQLiteHeader.self second).of_image ⟨rfl, Or.inr rfl⟩⟩
 
 example (h : Validated) : ¬ SQLiteHeader Source.absent h := by
-  rintro ⟨_, bad, _⟩
+  rintro ⟨_, _, _, ⟨bad, _⟩, _⟩
   cases bad
+
+-- These target sets deliberately have no Blob image.
+private inductive Target where | empty | either | onlyFirst
+
+private instance : Silmaril.Image Raw Target where
+  IsImage t r := match t with
+    | .empty => False
+    | .either => r = first.raw ∨ r = second.raw
+    | .onlyFirst => r = first.raw
+
+example : SQLiteHeader first.raw Target.either ∧ SQLiteHeader first.raw Target.onlyFirst :=
+  ⟨(SQLiteHeader.iff_mem_of_match (SQLiteHeader.self_raw first.raw)).2 (Or.inl rfl),
+   (SQLiteHeader.iff_mem_of_match (SQLiteHeader.self_raw first.raw)).2 rfl⟩
+
+example {S : Type} [Blob.Image S] (s : S) : ¬ SQLiteHeader s Target.empty :=
+  fun ⟨_, impossible, _⟩ => impossible
+
+-- Expansion space is preserved even when the repository parser rejects it.
+private def malformed : Raw := (Raw.decode? ((variant 1).set! 91 7)).get (by decide +kernel)
+
+example : malformed.encode[91]? = some 7 ∧ ¬ malformed.Valid := by decide +kernel
+example (tail : ByteArray) : SQLiteHeader (malformed.encode ++ tail) malformed :=
+  SQLiteHeader.of_append_bytes malformed tail
+
+example (tail : ByteArray) (h : Validated) : ¬ SQLiteHeader (malformed.encode ++ tail) h :=
+  fun hh =>
+    let eq : h.raw = malformed := SQLiteHeader.canon_eq hh (SQLiteHeader.of_append_bytes malformed tail)
+    (show ¬ malformed.Valid by decide +kernel) (eq ▸ h.valid)
 
 end Silmaril.Formats.Sqlite.File.Header

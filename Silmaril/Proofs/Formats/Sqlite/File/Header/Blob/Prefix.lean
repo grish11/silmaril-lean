@@ -93,19 +93,24 @@ private theorem segment_iff_extract (b : ByteArray) (r : Raw) :
   · simp [Blob.segment?, Span.Fits, Span.stop, hb, show b.extract 0 100 ≠ r.encode from
       fun e => hb (fits e)]
 
-universe u
+theorem at_iff_extract (b : Silmaril.Blob) (r : Raw) :
+    ReadAt (Blob.segment ⟨0, 100⟩) b r ↔ b.out.extract 0 100 = r.encode := by
+  rw [readAt_iff (Blob.Bytes.spec r), Blob.segment_at, Erased.out_mk]
+  exact segment_iff_extract b.out r
 
-theorem read_iff {S : Type u} [Blob.Image S] (s : S) (h : Validated) :
-    Blob.SQLiteHeader s h ↔ Blob.Read (Blob.segment ⟨0, 100⟩) s h := by
-  have atBlob (b : Silmaril.Blob) :
-      ReadAt (Blob.segment ⟨0, 100⟩) b h ↔ ∃ t, Blob.append (Blob.toBlob h) t = b := by
-    rw [readAt_iff (Blob.Bytes.spec h), Blob.segment_at, Erased.out_mk]
-    exact (segment_iff_extract b.out h.raw).trans (append_iff_extract b h.raw).symm
+universe u v
+
+theorem iff_witness {S : Type u} [Blob.Image S] {H : Type v} [Silmaril.Image Raw H]
+    (s : S) (h : H) :
+    Blob.SQLiteHeader s h ↔
+      ∃ r : Raw, IsImage h r ∧ ∃ t, Blob.IsImage s (Blob.append (Blob.toBlob r) t) := by
+  have tail (b : Silmaril.Blob) (r : Raw) :=
+    (at_iff_extract b r).trans (append_iff_extract b r).symm
   constructor
-  · rintro ⟨t, ht⟩
-    exact ⟨_, ht, (atBlob _).2 ⟨t, rfl⟩⟩
-  · rintro ⟨b, hb, seen⟩
-    obtain ⟨t, rfl⟩ := (atBlob b).1 seen
-    exact ⟨t, hb⟩
+  · rintro ⟨r, hr, b, hb, seen⟩
+    obtain ⟨t, rfl⟩ := (tail b r).1 seen
+    exact ⟨r, hr, t, hb⟩
+  · rintro ⟨r, hr, t, ht⟩
+    exact ⟨r, hr, _, ht, (tail _ r).2 ⟨t, rfl⟩⟩
 
 end Silmaril.Proofs.Formats.Sqlite.File.Header.Blob

@@ -6,7 +6,7 @@ public import Silmaril.Prelude.Blob.Facts.Defs
 import Silmaril.Prelude.Image.Facts.Thms
 import Silmaril.Proofs.Formats.Sqlite.File.Header.Blob.Prefix
 
-/-! # Exact header images and accepted database header prefixes -/
+/-! # Exact header images and relational database header prefixes -/
 
 public section
 
@@ -30,6 +30,11 @@ theorem extract_iff_read? (b : ByteArray) (r : Raw) :
 theorem validate?_iff (r : Raw) (h : Validated) :
     r.validate? = some h ↔ r = h.raw :=
   Proofs.Formats.Sqlite.File.Header.Blob.validate?_iff r h
+
+theorem Validated.valid (h : Validated) : h.raw.Valid := by simp [Valid, h.accepted]
+
+theorem valid_iff (r : Raw) : r.Valid ↔ ∃ h : Validated, h.raw = r :=
+  ⟨fun ok => ⟨.ofValid r ok, rfl⟩, fun ⟨h, eq⟩ => eq ▸ h.valid⟩
 
 namespace Validated
 
@@ -65,95 +70,154 @@ open Formats.Sqlite.File (View parseHeader?)
 open Formats.Sqlite.File.Header (Raw)
 open Formats.Sqlite.File.Header.Raw (Validated)
 
-universe u v
-variable {S : Type u} [Image S] {s : S} {b : Blob} {h k : Validated}
+universe u v w
+variable {S : Type u} [Image S] {H : Type v} [Silmaril.Image Raw H]
+variable {s : S} {h : H} {r : Raw} {b : Blob}
 
-/-- A successful existential read, even for a relational source. -/
-theorem iff_read (s : S) (h : Validated) :
-    SQLiteHeader s h ↔ Read (segment ⟨0, 100⟩) s h :=
-  Proofs.Formats.Sqlite.File.Header.Blob.read_iff s h
+/-- A target with a specified singleton image names exactly that header. -/
+theorem iff_read_of_image (hr : Silmaril.CanonImage h r) :
+    SQLiteHeader s h ↔ Read (segment ⟨0, 100⟩) s r :=
+  ⟨fun ⟨_, mem, seen⟩ => hr.only mem ▸ seen, fun seen => ⟨r, hr.mem, seen⟩⟩
 
-theorem iff_append (hb : CanonImage s b) :
-    SQLiteHeader s h ↔ ∃ t, append (toBlob h) t = b :=
-  ⟨fun ⟨t, ht⟩ => ⟨t, hb.only ht⟩, fun ⟨t, ht⟩ => ⟨t, ht.symm ▸ hb.mem⟩⟩
+theorem iff_read [Silmaril.Canon Raw H] (s : S) (h : H) :
+    SQLiteHeader s h ↔ Read (segment ⟨0, 100⟩) s (canon Raw h) :=
+  iff_read_of_image (Silmaril.Canon.image h)
 
-/-- Lift recognition on any representative of a possibly multivalued source. -/
-theorem of_image {T : Type v} [Image T] [BlobLike T] {t : T}
+/-- No uniqueness assumption on either carrier. -/
+theorem iff_exists (s : S) (h : H) :
+    SQLiteHeader s h ↔ ∃ r : Raw, Silmaril.IsImage h r ∧ SQLiteHeader s r :=
+  ⟨fun ⟨r, mem, seen⟩ => ⟨r, mem, (iff_read s r).2 seen⟩,
+   fun ⟨r, mem, seen⟩ => ⟨r, mem, (iff_read s r).1 seen⟩⟩
+
+theorem iff_of_canonImage (hr : Silmaril.CanonImage h r) :
+    SQLiteHeader s h ↔ SQLiteHeader s r :=
+  (iff_read_of_image hr).trans (iff_read s r).symm
+
+theorem iff_canon [Silmaril.Canon Raw H] (s : S) (h : H) :
+    SQLiteHeader s h ↔ SQLiteHeader s (canon Raw h) :=
+  iff_of_canonImage (Silmaril.Canon.image h)
+
+theorem iff_extract (hb : CanonImage s b) (hr : Silmaril.CanonImage h r) :
+    SQLiteHeader s h ↔ b.out.extract 0 100 = r.encode :=
+  (iff_read_of_image hr).trans ((Silmaril.read_iff hb).trans
+    (Proofs.Formats.Sqlite.File.Header.Blob.at_iff_extract b r))
+
+theorem iff_append (hb : CanonImage s b) (hr : Silmaril.CanonImage h r) :
+    SQLiteHeader s h ↔ ∃ t, append (toBlob r) t = b :=
+  (iff_extract hb hr).trans (Proofs.Formats.Sqlite.File.Header.Blob.append_iff_extract b r).symm
+
+/-- Even for multivalued carriers the tail may be empty or arbitrary. -/
+theorem iff_witness (s : S) (h : H) :
+    SQLiteHeader s h ↔ ∃ r : Raw, Silmaril.IsImage h r ∧ ∃ t, IsImage s (append (toBlob r) t) :=
+  Proofs.Formats.Sqlite.File.Header.Blob.iff_witness s h
+
+theorem of_image {T : Type w} [Image T] [BlobLike T] {t : T}
     (ht : SQLiteHeader t h) (hs : IsImage s (toBlob t)) : SQLiteHeader s h :=
-  let ⟨tail, e⟩ := (iff_append (Silmaril.Canon.image t)).1 ht
-  ⟨tail, e.symm ▸ hs⟩
+  let ⟨r, hr, hb⟩ := ht.witness
+  ⟨r, hr, toBlob t, hs, (Silmaril.read_iff (Silmaril.Canon.image t)).1 hb⟩
 
-theorem iff_isPrefix [BlobLike S] (s : S) (h : Validated) :
-    SQLiteHeader s h ↔ IsPrefix h s := by
+theorem iff_isPrefix [BlobLike S] [Silmaril.Canon Raw H] (s : S) (h : H) :
+    SQLiteHeader s h ↔ IsPrefix (canon Raw h) s := by
   rw [IsPrefix, Silmaril.Image.satisfies_iff_canon, Silmaril.Image.satisfies_iff_canon]
-  exact iff_append (Silmaril.Canon.image s)
+  exact iff_append (Silmaril.Canon.image s) (Silmaril.Canon.image h)
 
-theorem iff_extract (hb : CanonImage s b) :
-    SQLiteHeader s h ↔ b.out.extract 0 100 = h.raw.encode :=
-  (iff_append hb).trans (Proofs.Formats.Sqlite.File.Header.Blob.append_iff_extract b h.raw)
+theorem iff_readRaw?_of_canonImage (hb : CanonImage s b) (hr : Silmaril.CanonImage h r) :
+    SQLiteHeader s h ↔ readRaw? b.out = some r :=
+  (iff_extract hb hr).trans (Raw.decode?_iff _ _).symm
 
-theorem iff_read?_of_canonImage (hb : CanonImage s b) :
-    SQLiteHeader s h ↔ read? b.out = some h :=
-  (iff_extract hb).trans (Validated.decode?_iff _ _).symm
+theorem iff_bytes [Bytes S] [Silmaril.Canon Raw H] (s : S) (h : H) :
+    SQLiteHeader s h ↔ (bytes s).extract 0 100 = (canon Raw h).encode := by
+  simpa only [ofBytes, Erased.out_mk] using iff_extract (Bytes.spec s) (Silmaril.Canon.image h)
 
-theorem iff_bytes [Bytes S] (s : S) (h : Validated) :
-    SQLiteHeader s h ↔ (bytes s).extract 0 100 = h.raw.encode := by
-  simpa only [ofBytes, Erased.out_mk] using iff_extract (h := h) (Bytes.spec s)
-
-instance [Bytes S] (s : S) (h : Validated) : Decidable (SQLiteHeader s h) :=
+instance [Bytes S] [Silmaril.Canon Raw H] (s : S) (h : H) : Decidable (SQLiteHeader s h) :=
   decidable_of_iff _ (iff_bytes s h).symm
 
-theorem iff_raw_read? [Bytes S] (s : S) (h : Validated) :
-    SQLiteHeader s h ↔ Raw.read? (View.ofByteArray (bytes s)) = some h.raw :=
+theorem iff_readRaw? [Bytes S] [Silmaril.Canon Raw H] (s : S) (h : H) :
+    SQLiteHeader s h ↔ readRaw? s = some (canon Raw h) :=
+  (iff_bytes s h).trans (Raw.decode?_iff _ _).symm
+
+theorem iff_raw_read? [Bytes S] [Silmaril.Canon Raw H] (s : S) (h : H) :
+    SQLiteHeader s h ↔ Raw.read? (View.ofByteArray (bytes s)) = some (canon Raw h) :=
   (iff_bytes s h).trans (Raw.extract_iff_read? _ _)
 
-/-- Every field, including the opaque expansion space, retains its big-endian wire value. -/
-theorem readBE? [Bytes S] (hh : SQLiteHeader s h) (f : Raw.Field) :
-    View.readBE? (View.ofByteArray (bytes s)) f.offset f.width = some (h.raw.value f) :=
+/-- Every wire field retains its unsigned big-endian value. -/
+theorem readBE? [Bytes S] [Silmaril.Canon Raw H] (hh : SQLiteHeader s h) (f : Raw.Field) :
+    View.readBE? (View.ofByteArray (bytes s)) f.offset f.width = some ((canon Raw h).value f) :=
   ((Raw.read?_iff _ _).1 ((iff_raw_read? s h).1 hh)).readBE? f
+
+theorem of_append [Silmaril.Canon Raw H] (h : H) (t : Blob) :
+    SQLiteHeader (append (toBlob (canon Raw h)) t) h :=
+  (iff_witness _ _).2 ⟨_, (Silmaril.Canon.image h).mem, t, rfl⟩
+
+theorem of_append_bytes [Silmaril.Canon Raw H] (h : H) (t : ByteArray) :
+    SQLiteHeader ((canon Raw h).encode ++ t) h :=
+  (iff_bytes _ h).2 (ByteArray.extract_append_eq_left (canon Raw h).size.symm)
+
+instance self_raw (r : Raw) : SQLiteHeader r r :=
+  (iff_bytes r r).2 (r.size ▸ ByteArray.extract_zero_size)
+
+theorem not_of_short (hb : CanonImage s b) (short : length b < 100) : ¬ SQLiteHeader s h :=
+  fun ⟨r, _, seen⟩ => Nat.not_le_of_gt short (Proofs.Formats.Sqlite.File.Header.Blob.fits
+    ((Proofs.Formats.Sqlite.File.Header.Blob.at_iff_extract b r).1 ((Silmaril.read_iff hb).1 seen)))
+
+theorem not_of_mismatch (hb : CanonImage s b) (hr : Silmaril.CanonImage h r)
+    (wrong : b.out.extract 0 100 ≠ r.encode) : ¬ SQLiteHeader s h :=
+  fun seen => wrong ((iff_extract hb hr).1 seen)
+
+theorem unique_raw [atom : IsAtom s] {t : Raw}
+    (hr : SQLiteHeader s r) (ht : SQLiteHeader s t) : r = t := by
+  obtain ⟨b, hb, _⟩ := (iff_read s r).1 hr
+  have decoded (k : Raw) := iff_readRaw?_of_canonImage (atom.canonImage hb) (Silmaril.Canon.image k)
+  exact Option.some.inj (((decoded r).1 hr).symm.trans ((decoded t).1 ht))
+
+/-- Once a prefix is known, matching an arbitrary target is just membership. -/
+theorem iff_mem_of_match [IsAtom s] (hr : SQLiteHeader s r) :
+    SQLiteHeader s h ↔ Silmaril.IsImage h r :=
+  ⟨fun hh => let ⟨_, mem, seen⟩ := (iff_exists s h).1 hh; unique_raw seen hr ▸ mem,
+   fun mem => (iff_exists s h).2 ⟨r, mem, hr⟩⟩
+
+theorem iff_mem [Bytes S] (e : readRaw? s = some r) :
+    SQLiteHeader s h ↔ Silmaril.IsImage h r :=
+  iff_mem_of_match ((iff_readRaw? s r).2 e)
+
+/-- A field shared by every possible target header is fixed in a matching source. -/
+theorem readBE?_of_fixed [Bytes S] (hh : SQLiteHeader s h) (f : Raw.Field) (n : Nat)
+    (fixed : ∀ r : Raw, Silmaril.IsImage h r → r.value f = n) :
+    View.readBE? (View.ofByteArray (bytes s)) f.offset f.width = some n :=
+  let ⟨r, mem, seen⟩ := (iff_exists s h).1 hh
+  (seen.readBE? f).trans (congrArg some (fixed r mem))
+
+/-- The raw values agree. The target carriers or their metadata may differ. -/
+theorem canon_eq [IsAtom s] [Silmaril.Canon Raw H] {K : Type w} [Silmaril.Image Raw K]
+    [Silmaril.Canon Raw K] {k : K} (hh : SQLiteHeader s h) (hk : SQLiteHeader s k) :
+    canon Raw h = canon Raw k :=
+  unique_raw ((iff_canon s h).1 hh) ((iff_canon s k).1 hk)
+
+/-! ## Validated prefixes -/
 
 theorem iff_read? [Bytes S] (s : S) (h : Validated) :
     SQLiteHeader s h ↔ read? s = some h :=
   (iff_bytes s h).trans (Validated.decode?_iff _ _).symm
 
-/-- The projection agrees even on short or malformed input. -/
 theorem map_header [Bytes S] (s : S) :
     (read? s).map Validated.header = parseHeader? ⟨bytes s⟩ :=
   Proofs.Formats.Sqlite.File.Header.Blob.map_header (bytes s)
 
 theorem parseHeader?_iff [Bytes S] (s : S) (a : Formats.Sqlite.File.Header) :
-    parseHeader? ⟨bytes s⟩ = some a ↔ ∃ h, SQLiteHeader s h ∧ h.header = a := by
+    parseHeader? ⟨bytes s⟩ = some a ↔ ∃ h : Validated, SQLiteHeader s h ∧ h.header = a := by
   rw [← map_header, Option.map_eq_some_iff]
   simp only [iff_read?]
-
-theorem of_append (h : Validated) (t : Blob) : SQLiteHeader (append (toBlob h) t) h :=
-  ⟨t, rfl⟩
-
-theorem of_append_bytes (h : Validated) (t : ByteArray) : SQLiteHeader (h.raw.encode ++ t) h :=
-  (iff_bytes _ h).2 (ByteArray.extract_append_eq_left h.raw.size.symm)
 
 instance self (h : Validated) : SQLiteHeader h h :=
   (iff_bytes h h).2 (h.raw.size ▸ ByteArray.extract_zero_size)
 
-theorem not_of_short (hb : CanonImage s b) (short : length b < 100) : ¬ SQLiteHeader s h :=
-  fun hh => Nat.not_le_of_gt short (Proofs.Formats.Sqlite.File.Header.Blob.fits
-    ((iff_extract hb).1 hh))
+theorem unique [IsAtom s] {h k : Validated} (hh : SQLiteHeader s h) (hk : SQLiteHeader s k) :
+    h = k := Validated.ext (canon_eq hh hk)
 
-theorem not_of_mismatch (hb : CanonImage s b) (wrong : b.out.extract 0 100 ≠ h.raw.encode) :
-    ¬ SQLiteHeader s h := fun seen => wrong ((iff_extract hb).1 seen)
-
-/-- At most one source image suffices. No evaluator or whole-file validity is required. -/
-theorem unique [atom : IsAtom s] (hh : SQLiteHeader s h) (hk : SQLiteHeader s k) : h = k := by
-  obtain ⟨_, ht⟩ := hh.witness
-  have hb := atom.canonImage ht
-  exact Option.some.inj (((iff_read?_of_canonImage hb).1 hh).symm.trans
-    ((iff_read?_of_canonImage hb).1 hk))
-
-/-- Open this scope to use `canon? Validated s` for concrete byte providers. -/
 scoped instance partialCanon [Bytes S] : PartialCanon Validated S :=
   ⟨read?, iff_read?⟩
 
-theorem canonImage [IsAtom s] (hh : SQLiteHeader s h) : Silmaril.CanonImage s h :=
+theorem canonImage [IsAtom s] {h : Validated} (hh : SQLiteHeader s h) : Silmaril.CanonImage s h :=
   ⟨hh, fun hk => unique hk hh⟩
 
 end Silmaril.Blob.SQLiteHeader
