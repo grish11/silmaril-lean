@@ -860,6 +860,152 @@ theorem featherV1_observeTimestampColumnAt_readFile_complete {input : KBytes}
     featherV1_observeTimestampColumn_complete hmd htz hmap
   simp [hcomplete, FeatherV1.observeTimestampColumnAt, hindex, Except.mapError, hcolumn]
 
+private theorem arrow_kind_eq_utcInstant_of_checkInstant {policy : TimezonePolicy}
+    {metadata : Arrow.Metadata} {tz : String}
+    (htz : Arrow.checkInstantMetadata policy metadata = .ok tz) :
+    metadata.kind = .utcInstant := by
+  apply (Silmaril.Formats.ColumnarTimestamp.Arrow.Metadata.kind_eq_utcInstant_iff metadata).2
+  cases htime : metadata.timezone with
+  | none =>
+      have hnone : metadata.timezoneAnnotation = none := by
+        simp [Silmaril.Formats.ColumnarTimestamp.Arrow.Metadata.timezoneAnnotation, htime]
+      unfold Arrow.checkInstantMetadata at htz
+      rw [hnone] at htz
+      cases htz
+  | some name =>
+      by_cases hname : name = ""
+      · subst name
+        have hnone : metadata.timezoneAnnotation = none := by
+          simp [Silmaril.Formats.ColumnarTimestamp.Arrow.Metadata.timezoneAnnotation, htime]
+        unfold Arrow.checkInstantMetadata at htz
+        rw [hnone] at htz
+        cases htz
+      · exact ⟨name, rfl, hname⟩
+
+private theorem featherV1_present_instant_eq_arrow_slot {policy : TimezonePolicy}
+    {binding : Formats.Arrow.TimestampBatch.Binding} {payload : Int64}
+    {ticks : Formats.Arrow.TimestampBatch.Value binding} {tz : String}
+    (htz : Arrow.checkInstantMetadata policy binding.metadata = .ok tz)
+    (hdecode : binding.metadata.decode payload = ticks) :
+    (Ticks.ofInt64 .utcInstant binding.metadata.unit payload).denote =
+      (⟨ticks.denote.ticks⟩ : Instant) := by
+  subst ticks
+  have hkind : binding.metadata.kind = .utcInstant :=
+    arrow_kind_eq_utcInstant_of_checkInstant htz
+  apply congrArg Ticks.mk
+  rw [Silmaril.Formats.ColumnarTimestamp.Arrow.Metadata.decode, hkind]
+  simp [Ticks.denote]
+
+private theorem featherV1_arrowSlots_mapM {policy : TimezonePolicy}
+    {binding : Formats.Arrow.TimestampBatch.Binding}
+    {rawCells : List (Option FeatherV1.Scalar)}
+    {slots : Formats.Arrow.TimestampBatch.Column binding} {tz : String}
+    (htz : Arrow.checkInstantMetadata policy binding.metadata = .ok tz)
+    (hslots : List.Forall₂ (fun raw slot =>
+      match raw, slot with
+      | none, none => True
+      | some (.int64 payload), some ticks => binding.metadata.decode payload = ticks
+      | _, _ => False) rawCells slots) :
+    rawCells.mapM (fun
+      | none => some none
+      | some (.int64 payload) =>
+          some (some (Ticks.ofInt64 .utcInstant binding.metadata.unit payload).denote)
+      | some _ => none) =
+      some (slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))) := by
+  induction hslots with
+  | nil => rfl
+  | @cons raw slot raws slots hhead htail ih =>
+      cases raw with
+      | none =>
+          cases slot with
+          | none => simp [ih]
+          | some ticks => simp at hhead
+      | some scalar =>
+          cases scalar with
+          | int64 payload =>
+              cases slot with
+              | none => simp at hhead
+              | some ticks =>
+                  have hpresent :
+                      (Ticks.ofInt64 .utcInstant binding.metadata.unit payload).denote =
+                        (⟨ticks.denote.ticks⟩ : Instant) :=
+                    featherV1_present_instant_eq_arrow_slot
+                      (policy := policy) (binding := binding) htz hhead
+                  simp [ih, hpresent]
+          | int8 payload =>
+              cases slot <;> simp at hhead
+          | int16 payload =>
+              cases slot <;> simp at hhead
+          | int32 payload =>
+              cases slot <;> simp at hhead
+          | uint8 payload =>
+              cases slot <;> simp at hhead
+          | uint16 payload =>
+              cases slot <;> simp at hhead
+          | uint32 payload =>
+              cases slot <;> simp at hhead
+          | uint64 payload =>
+              cases slot <;> simp at hhead
+          | bool payload =>
+              cases slot <;> simp at hhead
+          | float32 payload =>
+              cases slot <;> simp at hhead
+          | float64 payload =>
+              cases slot <;> simp at hhead
+
+theorem featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowSlots {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {name : String} {temporal : FeatherV1.Temporal}
+    {rawCells : List (Option FeatherV1.Scalar)}
+    {binding : Formats.Arrow.TimestampBatch.Binding}
+    {slots : Formats.Arrow.TimestampBatch.Column binding}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hindex : observation[index]? = some ⟨name, .int64, .temporal temporal rawCells⟩)
+    (hmd : FeatherV1.toArrowMetadata temporal = .ok binding.metadata)
+    (hslots : List.Forall₂ (fun raw slot =>
+      match raw, slot with
+      | none, none => True
+      | some (.int64 payload), some ticks => binding.metadata.decode payload = ticks
+      | _, _ => False) rawCells slots) :
+    match Arrow.checkInstantMetadata policy binding.metadata with
+    | .ok _ =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .ok ⟨name, temporal, slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))⟩
+    | .error err =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .error (.column index (.metadata err)) := by
+  cases htz : Arrow.checkInstantMetadata policy binding.metadata with
+  | ok tz =>
+      have hmap := featherV1_arrowSlots_mapM (policy := policy) (binding := binding) htz hslots
+      let observed : FeatherV1.TimestampColumnObservation :=
+        ⟨name, temporal, slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))⟩
+      have hmap' : rawCells.mapM (fun
+          | none => some none
+          | some (.int64 payload) =>
+              some (some (Ticks.ofInt64 .utcInstant binding.metadata.unit payload).denote)
+          | some _ => none) = some observed.cells := by
+        simpa [observed] using hmap
+      simpa [observed] using featherV1_observeTimestampColumnAt_readFile_complete
+        (framing := framing) (policy := policy) (index := index)
+        (observed := observed)
+        (table := table) (cells := cells) (observation := observation)
+        (metadata := binding.metadata) (tz := tz) (rawCells := rawCells)
+        wire hindex hmd htz hmap'
+  | error err =>
+      have hcomplete := Formats.Feather.V1.Physical.readFile_complete wire
+      have hcolumn :
+          FeatherV1.observeTimestampColumn policy
+            ⟨name, .int64, .temporal temporal rawCells⟩ = .error (.metadata err) :=
+        featherV1_observeTimestampColumn_policy_rejects hmd htz
+      simp [hcomplete, FeatherV1.observeTimestampColumnAt, hindex, Except.mapError, hcolumn]
+
 /-! ## SQLite laws -/
 
 theorem sqlite_decodeCell_unixSeconds_eq_ok_iff {cell : SqlValue} {instant : Instant} :

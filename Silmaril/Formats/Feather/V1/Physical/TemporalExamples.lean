@@ -4,6 +4,7 @@ public import Silmaril.Formats.Feather.V1.Physical.Defs
 public import Silmaril.Data.IncludeBytes
 public meta import Silmaril.Data.IncludeBytes
 import Silmaril.Formats.Feather.V1.Physical.Thms
+import Silmaril.Formats.TimeSeriesTimestamp.Thms
 public import Silmaril.Formats.TimeSeriesTimestamp.Defs
 
 @[expose] public section
@@ -79,6 +80,15 @@ def expectedAtObserved : TimeSeriesTimestamp.FeatherV1.TimestampColumnObservatio
         (Silmaril.Numeric.Timestamp.Ticks.ofInt64 .utcInstant .nanosecond
           1700000000123456789).denote]⟩
 
+/-- A checked Arrow timestamp observation with the same unit, timezone, nulls,
+and signed ticks as the fixture's first Feather V1 timestamp column. -/
+def expectedAtArrowBinding : Formats.Arrow.TimestampBatch.Binding :=
+  ⟨"at", true, TimeSeriesTimestamp.Arrow.utc .nanosecond⟩
+
+def expectedAtArrowSlots : Formats.Arrow.TimestampBatch.Column expectedAtArrowBinding :=
+  [some (expectedAtArrowBinding.metadata.decode (-1)), none,
+    some (expectedAtArrowBinding.metadata.decode 1700000000123456789)]
+
 def readAsExpected : Except ProfileError (List PhysicalColumn) → Bool
   | .ok observation => decide (observation = expected)
   | .error _ => false
@@ -116,6 +126,52 @@ theorem fixture_wire : ∃ table cells, Wire fixtureFraming table cells expected
     rw [← h]
     exact readFile_sound read
   · exact absurd h Bool.false_ne_true
+
+/-- Instantiating the cross-format agreement theorem on the fixture yields the
+same policy split as the public statement: either the checked Arrow metadata is
+accepted and Feather returns the Arrow-observed instants, or the same metadata
+rejection is surfaced on the Feather side. -/
+theorem fixture_arrow_slots_agreement :
+    match TimeSeriesTimestamp.Arrow.checkInstantMetadata .utcOnly expectedAtArrowBinding.metadata with
+    | .ok _ =>
+        (match readFile fixtureFraming with
+        | .ok columns => TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAt .utcOnly 0 columns
+        | .error _ => .error (.missingColumn 0)) =
+          .ok ⟨"at", .timestamp 3 "UTC",
+            expectedAtArrowSlots.map
+              (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : TimeSeriesTimestamp.Instant))⟩
+    | .error err =>
+        (match readFile fixtureFraming with
+        | .ok columns => TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAt .utcOnly 0 columns
+        | .error _ => .error (.missingColumn 0)) =
+          .error (.column 0 (.metadata err)) := by
+  rcases fixture_wire with ⟨table, cells, wire⟩
+  exact
+    (TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAt_readFile_agrees_with_arrowSlots
+      (framing := fixtureFraming) (policy := .utcOnly) (index := 0)
+      (table := table) (cells := cells) (observation := expected)
+      (name := "at") (temporal := .timestamp 3 "UTC")
+      (rawCells := [some (.int64 (-1)), none, some (.int64 1700000000123456789)])
+      (binding := expectedAtArrowBinding) (slots := expectedAtArrowSlots)
+      wire rfl rfl
+      (by
+        constructor
+        · rfl
+        · constructor
+          · trivial
+          · constructor
+            · rfl
+            · constructor))
+
+/-- Semantic agreement only: the fixture's first Feather V1 timestamp column and
+one checked Arrow timestamp observation with the same lifted metadata and ordered
+nullable signed ticks produce the same ordered nullable `Instant`s. This is not a
+verified Feather ↔ Arrow byte transcoder. -/
+theorem fixture_at_observed_agrees_with_arrow_slots :
+    (match readFile fixtureFraming with
+    | .ok columns => TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAt .utcOnly 0 columns
+    | .error _ => .error (.missingColumn 0)) = .ok expectedAtObserved := by
+  exact fixture_at_observed
 
 /-- The CATEGORY profile reads the same temporal metadata, and then rejects
 the first column: it admits no temporal column. -/
