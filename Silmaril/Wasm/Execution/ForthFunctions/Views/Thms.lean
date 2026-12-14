@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Wasm.Execution.ForthFunctions.Views.Defs
+import Silmaril.Calculi.Forth.Institution.Open.Thms
 import Silmaril.Proofs.Wasm.Execution.ForthFunctions.Views.Composition
 
 /-! # Projection, exact satisfaction and composition over live Wasm stores -/
@@ -69,5 +70,17 @@ theorem live_eq_append (hp : m.Sat live (.eq p p')) (hq : m.Sat live (.eq q q'))
 /-- The categorical quotient needs exactly the equations entailed by the specification. -/
 theorem live_congruence (P : Specification (@live N H)) : Congruence P.equations :=
   P.congruence (fun M _ _ _ _ _ hp hq => live_eq_append M hp hq)
+
+/-- The relational program functor gives exactly the observed relation on live inputs. -/
+theorem live_iff_rel :
+    (s, r) ∈ m.behavior live ws ↔
+      Live m.target s ∧ (.ok s, r) ∈ ((asSystem m).finiteFunctor.map (arrow ws)).rel :=
+  (mem_onInputs m Live).trans (and_congr_right fun _ => (asSystem m).finite_iff_rel ws s r)
+
+/-- Inline any public call with a matching body, even in a recursive dictionary. -/
+theorem live_inline (n : X.Name)
+    (entry : m.target.rules.dict (m.names.name n) = some (Forth.Alphabet.mapCode m.names ws)) :
+    m.Sat live (.eq [.call n] ws) :=
+  full_implies_live m ((asSystem m).finite_of_open ((asSystem m).open_inline n ws entry))
 
 end Silmaril.Wasm.Execution.ForthFunctions.Views
