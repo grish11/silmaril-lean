@@ -524,7 +524,8 @@ No segmentation of those altered rows satisfies the bindings.
 
 #### Any positive number of required GZIP columns
 
-[`RequiredLeaves` and `GzipOrdered`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Ordered/Defs.lean)
+[`RequiredLeaves`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Defs.lean)
+and [`GzipOrdered`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Ordered/Defs.lean)
 cover the entire flat schema in order. The list of distinct names must be
 nonempty so a witnessed column determines the number of rows. One binding
 per name fixes the schema leaf at position `i + 1` and the chunk at footer
@@ -546,6 +547,32 @@ adds the pinned file's third raw page to the two-column data prefix.
 For names `x`, `y`, `z`, the only rows are `(1, 2, 3)` and
 `(-1, -2, -3)`. Exchanging `y` and `z` keeps both counts but violates
 the fixed schema order, even with new bindings and group boundaries.
+
+#### Required columns with a codec per footer chunk
+
+[`CodecOrdered`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Defs.lean)
+uses the same schema and group order. The codec can vary by group and
+column. Each [`CodecChunk`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Codec/Defs.lean)
+requires its declared ID to match the footer and indexes the independent
+byte witness by that ID. The admitted IDs are UNCOMPRESSED (0), GZIP (2)
+and legacy Hadoop-framed LZ4 (5). LZ4_RAW (7) is outside this profile.
+
+On a V2 page with `is_compressed = false`, the value suffix uses
+identity. Otherwise the declared codec applies.
+[`ChunkCodec.lawful`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Codec/Thms.lean)
+supplies the default-table uniqueness law for both flags.
+The [ordered laws](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Thms.lean)
+prove that independently supplied assignments agree at every footer
+position and determine the same full ordered rows and boundaries.
+The GZIP profile specializes this assembly and its signed count laws
+to a constant assignment.
+
+The [mixed-codec regression](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Examples.lean)
+changes one footer byte in a copy of the 185-byte two-column file.
+`x` still declares GZIP and `y` now declares UNCOMPRESSED.
+`ChunkBytes.change_codec_of_raw` transports the raw page's byte evidence
+across codec IDs. The checked footer rules out every other assignment to
+`y`, including GZIP, even with arbitrary rows and bindings.
 
 These profiles use the existing footer parser and validator. The laws
 require independent chunk witnesses and give no general decoder or
