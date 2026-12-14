@@ -1308,10 +1308,33 @@ recover the original group at `[43, 127)` and the singleton list
 at `[42, 127)`. The group declares 84 bytes and two rows. Both
 optional fields are absent. The file's STOP at 127 remains unread.
 
-Count and size validation is separate from typed projection.
+#### Typed schema elements in the flat INT32 footer
+
+[`Int32SchemaFields`](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Defs.lean)
+covers two element shapes. A root has a signed i32 child count and
+omits physical type and repetition. A leaf has physical type code 1
+(INT32), repetition code 0 (required) or 1 (optional), and no child
+count. Both shapes have a UTF-8 name and omit type length.
+
+[`readSchemaElement_wire` and `readSchema_wire`](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Thms.lean)
+derive the actual typed callback results and end cursors from
+independent indexed structs and field encodings. The list law
+preserves element order without imposing a schema tree shape.
+
+[`typedSchemaElements` and `typedSchema`](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Examples.lean)
+check each callback and the complete schema list at `[3, 39)`.
+
+| Element | Footer span | Projected fields |
+| --- | --- | --- |
+| `schema` | `[4, 15)` | Three children |
+| `y` | `[15, 23)` | Optional INT32 |
+| `x` | `[23, 31)` | Required INT32 |
+| `z` | `[31, 39)` | Optional INT32 |
+
 The [metadata parser](../../../Silmaril/Formats/Parquet/Footer/Metadata/Defs.lean)
-still needs schema and file field projection for general
-`readMetadataPrefix` admission. Arrow IPC writer admission is separate.
+still needs file field composition for general `readMetadataPrefix`
+admission. Schema shape, count and range validation and Arrow IPC
+writer admission are separate.
 
 #### Native Arrow IPC readback of a selected INT32 column
 

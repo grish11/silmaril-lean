@@ -79,4 +79,22 @@ theorem readRowGroups_wire {stop : Nat} {groups : List RowGroup}
     readRowGroups reader offset = .ok (groups, stop) :=
   Proofs.Formats.Parquet.Footer.Wire.readRowGroups_wire wire
 
+/-- Typed projection of a witnessed root or required/optional INT32 leaf
+consumes its entire indexed struct, including STOP. -/
+theorem readSchemaElement_wire {depth : Nat} {spans : List Field} {element : SchemaElement}
+    (nesting : reader.limits.maxDepth = depth + 1)
+    (index : IndexedFieldsWire reader.mode reader.limits depth 0 offset bytes spans)
+    (count : spans.length ≤ reader.limits.maxStructFields)
+    (at_ : reader.source.toList.drop offset = bytes ++ suffix)
+    (fields : Int32SchemaFields reader spans element) :
+    readSchemaElement reader offset = .ok (element, offset + bytes.length) :=
+  Proofs.Formats.Parquet.Footer.Wire.readSchemaElement_wire nesting index count at_ fields
+
+/-- The schema list callback returns the declared elements in wire order
+at the exact end of the list. Schema validation is separate. -/
+theorem readSchema_wire {stop : Nat} {schema : List SchemaElement}
+    (wire : StructListWire reader (Int32SchemaFields reader) offset stop schema) :
+    readSchema reader offset = .ok (schema, stop) :=
+  Proofs.Formats.Parquet.Footer.Wire.readSchema_wire wire
+
 end Silmaril.Formats.Parquet.Footer.Wire

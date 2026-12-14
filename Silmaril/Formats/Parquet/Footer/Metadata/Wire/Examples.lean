@@ -5,7 +5,7 @@ public import Silmaril.Formats.Parquet.Footer.Metadata.Examples
 import all Silmaril.Formats.Parquet.Footer.Metadata.Examples
 import Silmaril.Formats.ThriftCompact.Wire.Thms
 
-/-! Typed projection of the original footer's row group, column chunks and metadata. -/
+/-! Typed projection of the original footer's schema, row group, column chunks and metadata. -/
 
 public section
 
@@ -130,6 +130,100 @@ theorem rowGroupsWire : StructListWire footerReader (Int32GroupFields footerRead
 /-- The list callback consumes the entire span of FileMetaData field 4. -/
 theorem typedRowGroups : readRowGroups footerReader 42 = .ok (metadata.rowGroups, 127) :=
   readRowGroups_wire rowGroupsWire
+
+private def rootSpans : List Traversal.Field :=
+  [⟨4, .payload .binary, 5, 12⟩, ⟨5, .payload .i32, 13, 14⟩]
+
+private def leafSpans (s : Nat) : List Traversal.Field :=
+  [⟨1, .payload .i32, s + 1, s + 2⟩, ⟨3, .payload .i32, s + 3, s + 4⟩,
+   ⟨4, .payload .binary, s + 5, s + 7⟩]
+
+private theorem rootIndex :
+    IndexedFieldsWire .canonical footerReader.limits 31 0 4 ((footerBytes.drop 4).take 11) rootSpans := by
+  refine .field (.value (v := .binary [115, 99, 104, 101, 109, 97]) (header := [72])
+    (payload := [6, 115, 99, 104, 101, 109, 97])
+    (FieldHeaderWire.single (delta := 4) rfl (by decide) (by decide) rfl (by decide))
+    (.binary (lengthBytes := [6]) (.last 6 (by decide)) (by decide) (by decide))
+    (by simp [Value.Fits, footerReader])) ?_
+  exact .field (shortInt 4 5 .i32 3 21 6 1 (by decide)) .stop
+
+private theorem rootFields :
+    Int32SchemaFields footerReader rootSpans ⟨none, none, none, "schema", some 3⟩ := by
+  refine .root rfl rfl rfl (atSpan 5 [6, 115, 99, 104, 101, 109, 97] rfl rfl ?_)
+    (atSpan 13 [6] rfl rfl ?_)
+  · have utf8 : (Bytes.mk "schema".toUTF8).toList = [115, 99, 104, 101, 109, 97] := by decide +kernel
+    simp only [TextWire, utf8]
+    exact ⟨.binary (lengthBytes := [6]) (.last 6 (by decide)) (by decide) (by decide), by decide⟩
+  · exact .int .i32 (.last 6 (by decide)) (by decide) (by decide)
+
+private def leafBytes (nullable : Bool) (byte : UInt8) : List UInt8 :=
+  [21, 2, 37, if nullable then 2 else 0, 24, 1, byte, 0]
+
+private theorem leafIndex (s : Nat) (nullable : Bool) (byte : UInt8) :
+    IndexedFieldsWire .canonical footerReader.limits 31 0 s (leafBytes nullable byte) (leafSpans s) := by
+  refine .field (shortInt 0 1 .i32 1 21 2 1 (by decide)) ?_
+  refine .field (shortInt 1 3 .i32 (if nullable then 1 else 0) 37 (if nullable then 2 else 0) 2
+    (by cases nullable <;> decide)) ?_
+  exact .field (.value (v := .binary [byte]) (header := [24]) (payload := [1, byte])
+    (FieldHeaderWire.single (delta := 1) rfl (by decide) (by simp [Value.tag]) rfl (by decide))
+    (.binary (lengthBytes := [1]) (.last 1 (by decide)) (by decide) (by simp))
+    (by simp [Value.Fits, footerReader])) .stop
+
+private theorem leafFields (s : Nat) (nullable : Bool) (byte : UInt8) (name : String)
+    (utf8 : (Bytes.mk name.toUTF8).toList = [byte])
+    (pos : footerBytes.drop s = leafBytes nullable byte ++ footerBytes.drop (s + 8)) :
+    Int32SchemaFields footerReader (leafSpans s)
+      ⟨some .int32, none, some (if nullable then .optional else .required), name, none⟩ := by
+  have atByte (i : Nat) : footerBytes.drop (s + i) =
+      (leafBytes nullable byte ++ footerBytes.drop (s + 8)).drop i := by rw [← List.drop_drop, pos]
+  refine .leaf nullable (atSpan (s + 1) [2] rfl ?_ ?_) rfl
+    (atSpan (s + 3) [if nullable then 2 else 0] rfl ?_ ?_) (atSpan (s + 5) [1, byte] rfl ?_ ?_) rfl
+  · simp only [List.length_cons, List.length_nil, Nat.add_assoc, Nat.reduceAdd, atByte 1, atByte 2]; rfl
+  · exact .int .i32 (.last 2 (by decide)) (by decide) (by decide)
+  · simp only [List.length_cons, List.length_nil, Nat.add_assoc, Nat.reduceAdd, atByte 3, atByte 4]; rfl
+  · cases nullable <;> exact .int .i32 (VarintWire.single (by decide) (by decide)) (by decide) (by decide)
+  · simp only [List.length_cons, List.length_nil, Nat.add_assoc, Nat.reduceAdd, atByte 5, atByte 7]; rfl
+  · simp only [TextWire, utf8]
+    exact ⟨.binary (lengthBytes := [1]) (.last 1 (by decide)) (by decide) (by simp), by simp [footerReader]⟩
+
+private theorem yLeafFields : Int32SchemaFields footerReader (leafSpans 15) (leaf "y") :=
+  leafFields 15 true 121 "y" (by decide +kernel) rfl
+
+private theorem xLeafFields : Int32SchemaFields footerReader (leafSpans 23) RequiredChunk.MixedGzipExamples.leaf :=
+  leafFields 23 false 120 "x" (by decide +kernel) rfl
+
+private theorem zLeafFields : Int32SchemaFields footerReader (leafSpans 31) (leaf "z") :=
+  leafFields 31 true 122 "z" (by decide +kernel) rfl
+
+/-- Each callback stops just after its own STOP. -/
+theorem typedSchemaElements :
+    readSchemaElement footerReader 4 = .ok (⟨none, none, none, "schema", some 3⟩, 15) ∧
+    readSchemaElement footerReader 15 = .ok (leaf "y", 23) ∧
+    readSchemaElement footerReader 23 = .ok (RequiredChunk.MixedGzipExamples.leaf, 31) ∧
+    readSchemaElement footerReader 31 = .ok (leaf "z", 39) := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · exact readSchemaElement_wire (reader := footerReader) (suffix := footerBytes.drop 15)
+      rfl rootIndex (by decide) (by rw [slice]; rfl) rootFields
+  · exact readSchemaElement_wire (reader := footerReader) (suffix := footerBytes.drop 23)
+      rfl (leafIndex 15 true 121) (by decide) (by rw [slice]; rfl) yLeafFields
+  · exact readSchemaElement_wire (reader := footerReader) (suffix := footerBytes.drop 31)
+      rfl (leafIndex 23 false 120) (by decide) (by rw [slice]; rfl) xLeafFields
+  · exact readSchemaElement_wire (reader := footerReader) (suffix := footerBytes.drop 39)
+      rfl (leafIndex 31 true 122) (by decide) (by rw [slice]; rfl) zLeafFields
+
+/-- Field 2 holds the root followed by y, x and z. Each element has
+an independent structural index and typed fields at the same offsets. -/
+theorem schemaWire : StructListWire footerReader (Int32SchemaFields footerReader) 3 39 metadata.schema := by
+  refine ⟨[76], (footerBytes.drop 4).take 35, footerBytes.drop 39,
+    [rootSpans, leafSpans 15, leafSpans 23, leafSpans 31], .short rfl rfl (by decide), by decide,
+    ?_, ?_, by rw [slice]; rfl, rfl⟩
+  · exact .cons rootIndex (by decide)
+      (.cons (leafIndex 15 true 121) (by decide)
+        (.cons (leafIndex 23 false 120) (by decide) (.cons (leafIndex 31 true 122) (by decide) .nil)))
+  · exact .cons rootFields (.cons yLeafFields (.cons xLeafFields (.cons zLeafFields .nil)))
+
+theorem typedSchema : readSchema footerReader 3 = .ok (metadata.schema, 39) :=
+  readSchema_wire schemaWire
 
 end Silmaril.Formats.Parquet.FlatColumn.Expanded.OrderedInt32.Examples
 
