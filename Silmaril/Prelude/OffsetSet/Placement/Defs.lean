@@ -51,6 +51,12 @@ def placeFrom (index cursor : Nat) : List Field → List Row
     let r := f.at index cursor
     r :: placeFrom (index + 1) r.span.stop fs
 
+/-- The cursor advances to each field's exclusive end, including for empty markers. -/
+def Placed (index cursor : Nat) : List Row → Nat → Prop
+  | [], hi => cursor = hi
+  | r :: rs, hi => r.index = index ∧ r.span.start = alignUp cursor r.align ∧
+      Placed (index + 1) r.span.stop rs hi
+
 def place (fs : List Field) : List Row := placeFrom 0 0 fs
 
 def place? (ps : List (Nat × Nat)) : Option (List Row) := (fields? ps).map place
