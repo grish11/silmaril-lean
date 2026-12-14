@@ -869,10 +869,31 @@ instead of `PageBody.payload`, which lacks that branch.
 The [regression](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Nullable/Groups/Read/Examples.lean)
 checks all four reads of the unchanged two-group file with
 `PageBody.payload` (codecs 0 and 2). General reader success remains
-unproved. The [Arrow event path](../../../Silmaril/Formats/Parquet/FlatProjection/Events/Defs.lean)
-uses codec-0 `FlatColumn.readColumn` with `Int32ByteArrayGroup.decodeInt32`.
-Event agreement still needs a proof that this callback yields the same
-V2 slots and that the event batch preserves those column projections.
+unproved.
+
+#### Arrow INT32 page callback
+
+The [Arrow event path](../../../Silmaril/Formats/Parquet/FlatProjection/Events/Defs.lean)
+uses `FlatColumn.readColumn` with `Int32ByteArrayGroup.decodeInt32`.
+The column reader checks the footer codec and the binding supplies the
+layout. The callback itself uses codec 0 and takes the layout as an argument.
+[`V2Plain.FrameSlots`](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/Defs.lean)
+selects the existing required or optional page relation for that layout,
+header and source payload. Header serialization is established separately
+by the enclosing chunk witness.
+
+For footer codec 0, [`decodeInt32_projections` and `decodeInt32_eq`](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/Thms.lean)
+identify a successful callback's validity mask, ordered present signed
+values and reconstructed slots with the independent witness. Both V2 flags
+select identity for this codec. Required slots are all present.
+The [fixture checks](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/Examples.lean)
+cover required `[2, -2]` and optional `[5, null]` and `[null, 5]` in the
+same two-group file.
+
+The result is conditional and page-level. To establish event agreement,
+first match the ordered frames from `ColumnWire` to the serialized chunk
+witness at the same framing limits and concatenate the page equalities.
+Then show that the batch and stream preserve those column projections.
 
 #### Converse along frame chains and optional chunks
 
