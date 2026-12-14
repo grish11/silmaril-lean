@@ -8,6 +8,9 @@ public import Silmaril.Prelude.Image.Category.Projection.Thms
 Each point denotes one layout. Finite objects carry an actual strictly sorted
 list. Arrows are forward functions preserving the projection. Opposite arrows
 perform exactly the same conversion from their target back to their source.
+
+The three `of` abbreviations expose the carrier of the graph bundle directly
+so typeclass search can reuse instances on the original type.
 -/
 
 @[expose] public section
@@ -32,8 +35,8 @@ abbrev ReverseDisjointObj := DisjointObjᵒᵖ
 
 namespace SetObj
 
-def of (H : Type) [HasOffsets H] : SetObj :=
-  SpecificObj.ofFn _ H offsets _ fun _ => trivial
+abbrev of (H : Type) [HasOffsets H] : SetObj :=
+  ⟨@Image.SpecificBundle.mk _ H (Image.ofFn offsets) (Canon.ofFn offsets), fun _ => trivial⟩
 
 abbrev pairs (X : SetObj) : X.obj.carrier → Set Span := X.obj.value
 
@@ -46,8 +49,8 @@ end SetObj
 
 namespace FiniteObj
 
-def of (H : Type) [HasFiniteOffsets H] : FiniteObj :=
-  SpecificObj.ofFn _ H toSorted _ fun _ => trivial
+abbrev of (H : Type) [HasFiniteOffsets H] : FiniteObj :=
+  ⟨@Image.SpecificBundle.mk _ H (Image.ofFn toSorted) (Canon.ofFn toSorted), fun _ => trivial⟩
 
 abbrev lists : FiniteObj := of (List Span)
 abbrev finsets : FiniteObj := of (Finset Span)
@@ -64,8 +67,8 @@ end FiniteObj
 
 namespace DisjointObj
 
-def of (H : Type) [HasDisjointOffsets H] : DisjointObj :=
-  SpecificObj.ofFn _ H toDisjoint _ fun _ => trivial
+abbrev of (H : Type) [HasDisjointOffsets H] : DisjointObj :=
+  ⟨@Image.SpecificBundle.mk _ H (Image.ofFn toDisjoint) (Canon.ofFn toDisjoint), fun _ => trivial⟩
 
 abbrev toFinite : DisjointObj ⥤ FiniteObj := SpecificObj.mapValue SortedDisjoint.layout
 abbrev toSet : DisjointObj ⥤ SetObj := SpecificObj.mapValue (offsets ∘ SortedDisjoint.layout)

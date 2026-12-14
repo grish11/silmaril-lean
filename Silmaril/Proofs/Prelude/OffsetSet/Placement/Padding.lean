@@ -57,6 +57,12 @@ theorem certificate (fs : List Field) (t : Bool) (he : extent fs ≤ endOffset f
   exact ⟨Bool.and_eq_true_iff.mpr ⟨hc, List.all_eq_true.mpr fun s h => decide_eq_true (bounds s h)⟩,
     List.pairwise_map.mp ord⟩
 
+theorem fill_tail {rs : List Row} {i c last hi : Nat} (h : Placed i c rs last) :
+    fillFrom c hi rs = fillFrom c last rs ++ gap last hi := by
+  induction rs generalizing i c with
+  | nil => cases h; simp [fillFrom, gap]
+  | cons r rs ih => simp [fillFrom, ih h.2.2, List.append_assoc]
+
 theorem gap_pos {s : Span} {lo hi : Nat} (h : .inr s ∈ gap lo hi) : 0 < s.length := by
   unfold gap at h
   split at h <;> simp_all
@@ -131,6 +137,20 @@ theorem complement {fs ps xs : List Span} {hi : Nat}
     rcases e ▸ hs with hs | hs
     · exact (hf ⟨s, hs, hb⟩).elim
     · exact ⟨s, hs, hb⟩
+
+private theorem dense_chain {xs : List Span} {c hi : Nat} (h : Chain c hi xs) (i : Nat) :
+    (placeFrom i c ((xs.map Span.length).map Field.packed)).map Row.span = xs := by
+  induction xs generalizing c i with
+  | nil => rfl
+  | cons s xs ih =>
+    obtain ⟨rfl, ht⟩ := h
+    simp only [List.map_cons, placeFrom, Field.packed, Field.at, alignUp,
+      Nat.add_sub_cancel, Nat.div_one, Nat.mul_one]
+    exact congrArg (s :: ·) (ih ht (i + 1))
+
+theorem dense_filled (fs : List Field) (t : Bool) (he : extent fs ≤ endOffset fs t) :
+    (dense ((filled fs t).map Span.length)).map Row.span = filled fs t :=
+  dense_chain (fill_chain (placed fs 0 0) he) 0
 
 theorem dense_extent (ns : List Nat) (c : Nat) :
     extentFrom c (ns.map Field.packed) = c + ns.sum := by

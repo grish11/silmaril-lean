@@ -79,6 +79,11 @@ theorem place?_recover {ps : List (Nat × Nat)} {rs : List Row} (h : place? ps =
 @[simp] theorem place_indices (fs : List Field) : (place fs).map Row.index = List.range fs.length :=
   (Proofs.Prelude.OffsetSet.Placement.indices fs 0 0).trans List.range_eq_range'.symm
 
+theorem place_index (fs : List Field) (i : Nat) (h : i < (place fs).length) :
+    (place fs)[i].index = i := by
+  have e := congrArg (fun ns : List Nat => ns[i]?) (place_indices fs)
+  simpa [-place_indices, -place_length, h, show i < fs.length from (place_length fs) ▸ h] using e
+
 theorem place_spec (fs : List Field) : Placed 0 0 (place fs) (extent fs) :=
   Proofs.Prelude.OffsetSet.Placement.placed fs 0 0
 
@@ -91,6 +96,10 @@ theorem place_unique {fs : List Field} {rs : List Row} {hi : Nat} (h : Placed 0 
 theorem place_ordered (fs : List Field) :
     (place fs).Pairwise (fun r t => r.span.stop ≤ t.span.start) :=
   (Proofs.Prelude.OffsetSet.Placement.ordered (place_spec fs)).1
+
+theorem spans_ordered (fs : List Field) :
+    (spans fs).Pairwise (fun s t => s.stop ≤ t.start) :=
+  List.pairwise_map.mpr (place_ordered fs)
 
 theorem place_aligned (fs : List Field) (r : Row) (h : r ∈ place fs) : r.align ∣ r.span.start :=
   ((Proofs.Prelude.OffsetSet.Placement.ordered (place_spec fs)).2 r h).2
@@ -108,7 +117,8 @@ theorem placeLabelled_injective {ι : Type u} : Function.Injective (@placeLabell
     congrArg (List.map Field.size) (place_fields fs)
 
 @[simp] theorem dense_sizes (ns : List Nat) : (dense ns).map (fun r => r.span.length) = ns := by
-  simpa [dense, spans, List.map_map, Function.comp_def, Field.packed] using spans_sizes (ns.map Field.packed)
+  simpa [dense, spans, List.map_map, Function.comp_def, Field.packed] using
+    spans_sizes (ns.map Field.packed)
 
 theorem dense_injective : Function.Injective dense :=
   Function.LeftInverse.injective dense_sizes
@@ -141,6 +151,20 @@ theorem filled_partition : Partition (filled fs tailPad) 0 (endOffset fs tailPad
 
 theorem filled_fits : Fits (filled fs tailPad) 0 (endOffset fs tailPad) :=
   fits_of_check (filled_check fs tailPad)
+
+/-- Packing the filled lengths reproduces every span in order, including padding and markers. -/
+theorem dense_filled :
+    (dense ((filled fs tailPad).map Span.length)).map Row.span = filled fs tailPad :=
+  Proofs.Prelude.OffsetSet.Placement.dense_filled fs tailPad (extent_le_endOffset fs tailPad)
+
+theorem pieces_tail :
+    pieces fs true = pieces fs false ++ gap (extent fs) (endOffset fs true) :=
+  Proofs.Prelude.OffsetSet.Placement.fill_tail (place_spec fs)
+
+theorem padding_tail :
+    padding fs true = padding fs false ++
+      (gap (extent fs) (endOffset fs true)).filterMap Sum.getRight? := by
+  rw [padding, pieces_tail, List.filterMap_append]; rfl
 
 theorem filled_offsets :
     offsets (filled fs tailPad) = offsets (spans fs) ∪ offsets (padding fs tailPad) := by
@@ -223,5 +247,44 @@ theorem compact_partition (fs : List Field) :
   dense_partition _
 
 end Dense
+
+/-- Positive fields advance the cursor strictly. Normalization preserves their order. -/
+theorem spans_sorted (fs : List Field) (h : ∀ n ∈ fs.map Field.size, 0 < n) :
+    (spans fs).Pairwise lt := by
+  rw [← spans_sizes] at h
+  exact (spans_ordered fs).imp_of_mem fun hs _ e =>
+    Or.inl ((Nat.lt_add_of_pos_right (h _ (List.mem_map_of_mem hs))).trans_le e)
+
+def denseLayout (ns : List Nat) : SortedDisjoint := layout (ns.map Field.packed)
+
+/-- For positive sizes, even the canonical unlabelled set recovers the dense input. -/
+theorem denseLayout_sizes (ns : List Nat) (h : ∀ n ∈ ns, 0 < n) :
+    (toSorted (denseLayout ns)).spans.map Span.length = ns := by
+  have e : (ns.map Field.packed).map Field.size = ns := by simp [Function.comp_def, Field.packed]
+  have ord := spans_sorted (ns.map Field.packed) (by rw [e]; exact h)
+  rw [denseLayout, spans_eq_of_sorted ord (offsets_layout _), spans_sizes, e]
+
+theorem denseLayout_injective_of_pos {ns ms : List Nat} (hn : ∀ n ∈ ns, 0 < n)
+    (hm : ∀ m ∈ ms, 0 < m) (h : denseLayout ns = denseLayout ms) : ns = ms := by
+  rw [← denseLayout_sizes ns hn, h, denseLayout_sizes ms hm]
+
+/-- Both requests put the same one-byte field at offset zero. -/
+theorem layout_align_collision :
+    layout [Field.packed 1] = layout [⟨1, 2, by decide⟩] := by
+  apply SortedDisjoint.ext
+  rw [offsets_layout, offsets_layout]; rfl
+
+theorem layout_not_injective : ¬ Function.Injective layout := by
+  intro h
+  exact (by decide : [Field.packed 1] ≠ [⟨1, 2, by decide⟩]) (h layout_align_collision)
+
+theorem denseLayout_empty_collision : denseLayout [0] = denseLayout [0, 0] := by
+  apply SortedDisjoint.ext
+  simp only [denseLayout, offsets_layout]
+  exact Set.ext fun s => by change s ∈ [Span.mk 0 0] ↔ s ∈ [Span.mk 0 0, Span.mk 0 0]; simp
+
+theorem denseLayout_not_injective : ¬ Function.Injective denseLayout := by
+  intro h
+  exact (by decide : [0] ≠ [0, 0]) (h denseLayout_empty_collision)
 
 end Silmaril.OffsetSet.Placement

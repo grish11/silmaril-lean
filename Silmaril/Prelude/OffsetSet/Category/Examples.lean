@@ -9,6 +9,24 @@ namespace Silmaril.OffsetSet.CategoryExamples
 
 open CategoryTheory CategoryTheory.Limits Opposite
 
+-- Bundling the layout must leave unrelated carrier instances available to typeclass search.
+private class Label (H : Type) where
+  label : H → String
+
+example (H : Type) [HasOffsets H] [Label H] : Label (SetObj.of H).obj.carrier := inferInstance
+example (H : Type) [HasFiniteOffsets H] [Label H] :
+    Label (FiniteObj.of H).obj.carrier := inferInstance
+example (H : Type) [HasDisjointOffsets H] [Label H] :
+    Label (DisjointObj.of H).obj.carrier := inferInstance
+
+-- Instance search must see the original carrier even through successive functors.
+example (H : Type) [HasDisjointOffsets H] [Label H] :
+    Label (DisjointObj.toFinite.obj (DisjointObj.of H)).obj.carrier := inferInstance
+
+example (H : Type) [HasDisjointOffsets H] [Label H]
+    (x : (FiniteObj.toSet.obj (DisjointObj.toFinite.obj (DisjointObj.of H))).obj.carrier) :
+    String := Label.label x
+
 -- Metadata is irrelevant to the selected layout.
 structure Tagged where
   name : String
