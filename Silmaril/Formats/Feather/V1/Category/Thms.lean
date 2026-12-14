@@ -6,6 +6,7 @@ import Silmaril.Proofs.Formats.Feather.V1.Category
 import Silmaril.Proofs.Formats.Feather.V1.CategoryOfPlain
 import Silmaril.Proofs.Formats.Feather.V1.CategoryComplete
 import Silmaril.Proofs.Formats.Feather.V1.CategoryCongr
+import Silmaril.Proofs.Formats.Feather.V1.CategoryColumnCongr
 
 public section
 
@@ -103,6 +104,20 @@ theorem MetadataAt.unique {input : KBytes} {framing : LegacyFraming input}
   have h := (readMetadata_complete rel).symm.trans (readMetadata_complete rel')
   simp only [Except.ok.injEq, Prod.mk.injEq] at h
   exact h
+
+/-- A categorical column witness transports across well-formed,
+content-equivalent `KBytes`, keeping the same metadata and projected category
+cells exactly. This theorem is only for one `CategoryColumnWire`; it does not
+lift to whole-file transport. -/
+theorem CategoryColumnWire.congr_of_equiv {input input' : KBytes}
+    (inputWf : input.wf = true) (input'Wf : input'.wf = true)
+    (content : input ≈ input') {numRows start : Nat} {column : Column}
+    {metadata : Levels} {cells : List (Option Arrow.Value)}
+    (range : start + extent column (.category metadata) ≤ input.len)
+    (wire : CategoryColumnWire input numRows start column metadata cells) :
+    CategoryColumnWire input' numRows start column metadata cells :=
+  Proofs.Formats.Feather.V1.CategoryColumnCongr.categoryColumnWire_congr_of_equiv
+    inputWf input'Wf content range wire
 
 /-- The metadata reader depends on the framing only through the input bytes:
 two framings of the same input give the same result. -/
