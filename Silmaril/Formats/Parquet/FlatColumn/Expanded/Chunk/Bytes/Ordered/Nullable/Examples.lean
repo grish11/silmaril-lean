@@ -47,21 +47,26 @@ private theorem xBytes : RequiredChunk.ChunkBytes table 2 {} source ⟨4, 52⟩ 
 @[expose] def optionalFrame (start : Nat) : Page.Frame :=
   ⟨header, ⟨start, start + 21⟩, ⟨start + 21, start + 27⟩⟩
 
+/-- The exact header bytes and extent determine the singleton frame chain. -/
+theorem optionalFrames {source : Silmaril.Formats.Bytes} (start : Nat)
+    (bound : start + 27 ≤ source.length) (hdr : sourceSlice source start (start + 21) = headerBytes) :
+    ChunkFrames {} source ⟨start, start + 27⟩ [optionalFrame start] := by
+  refine ⟨Nat.le_add_right _ _, bound, by change 1 ≤ ({} : Page.Limits).maxPages; decide, ?_⟩
+  refine .cons ⟨⟨Nat.le_refl _, rfl, ?_, rfl, rfl, Nat.le_refl _⟩, ?_, ?_⟩ (.nil _)
+  · change start < start + 21
+    omega
+  · change HeaderV2Wire {} (sourceSlice source start (start + 21)) header
+    rw [hdr]
+    exact header_wire
+  · exact Nat.add_le_add_left (by decide : 21 ≤ 65536) start
+
 /-- Bind the same one-page layout on any source with these exact header and body bytes. -/
 theorem optionalBytes {source : Silmaril.Formats.Bytes} (start : Nat) (mask : UInt8) (slots : List (Option Int32))
     (bound : start + 27 ≤ source.length) (hdr : sourceSlice source start (start + 21) = headerBytes)
     (body : (frameBody source (optionalFrame start)).toList = [3, mask, 5, 0, 0, 0])
     (expanded : OptionalV2Int32 ⟨2, 1, 2, 0, 2⟩ [3, mask] [5, 0, 0, 0] slots) :
     OptionalChunk.ChunkBytes table 0 {} source ⟨start, start + 27⟩ 2 slots := by
-  have wire : ChunkFrames {} source ⟨start, start + 27⟩ [optionalFrame start] := by
-    refine ⟨Nat.le_add_right _ _, bound, by change 1 ≤ ({} : Page.Limits).maxPages; decide, ?_⟩
-    refine .cons ⟨⟨Nat.le_refl _, rfl, ?_, rfl, rfl, Nat.le_refl _⟩, ?_, ?_⟩ (.nil _)
-    · change start < start + 21
-      omega
-    · change HeaderV2Wire {} (sourceSlice source start (start + 21)) header
-      rw [hdr]
-      exact header_wire
-    · exact Nat.add_le_add_left (by decide : 21 ≤ 65536) start
+  have wire := optionalFrames start bound hdr
   refine ⟨_, wire, wire.1, bound, wire.2.2.2.toChain, [slots], .cons ?_ .nil, by simp, (optional_counts expanded).1⟩
   refine ⟨⟨⟨6, 6⟩, ⟨2, 1, 2, 0, 2⟩, true⟩, rfl, [3, mask], [5, 0, 0, 0], ?_, expanded⟩
   rw [body]
