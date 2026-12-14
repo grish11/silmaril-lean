@@ -1121,6 +1121,40 @@ over the entire schema, group counts and column intervals, including
 unselected chunks. The opening theorem does not derive those checks
 from the selected page witnesses. IPC writer admission is separate.
 
+#### Strict snapshot admission for flat INT32 metadata
+
+[`Footer.validate_flat_int32`](../../../Silmaril/Formats/Parquet/Footer/Validation/FlatInt32/Thms.lean)
+derives successful semantic validation from
+[`FlatInt32Valid`](../../../Silmaril/Formats/Parquet/Footer/Validation/FlatInt32/Defs.lean).
+The profile requires version 1 or 2, a depth limit of at least two and
+a nonempty flat schema of distinct required or optional INT32 leaves.
+The schema walk recovers their paths and types in order. Every group's
+columns match that list. Group row counts and byte sizes are nonnegative,
+and the signed row counts sum to the file count.
+
+Every column has nonnegative value and expanded byte counts. Its
+positive stored extent starts at the dictionary offset when present,
+otherwise at the data offset. The data and optional index page offsets
+lie inside that extent. The extent and any offset index, column index
+or bloom filter fit between the leading magic and the footer. For a
+bloom offset without a length, the validator checks one byte.
+These checks apply to unselected chunks too. They do not establish
+pairwise disjointness or page decoding.
+
+[`Snapshot.check_flat_int32`](../../../Silmaril/Formats/Parquet/Snapshot/Footer/Thms.lean)
+combines validation with plaintext framing to obtain a strict snapshot
+retaining the original bytes, footer span and metadata. The only reader
+success premise is `Footer.readMetadataPrefix` at offset zero on the
+advertised slice, under the given Compact limits and varint mode. It
+must return the metadata and consume exactly `Footer.footerLength`
+bytes. An independent completeness law for this Compact metadata
+parser and IPC writer admission remain separate.
+
+[`zySnapshot` and `rejects_unselected_extent`](../../../Silmaril/Formats/Parquet/Snapshot/Footer/Examples.lean)
+check the unchanged source of the reordered `z, y` request at depth
+two. In a separate metadata copy, extending GZIP `x` to end at byte
+107 crosses the footer start at 106 and yields `.pageInterval`.
+
 #### Native Arrow IPC readback of a selected INT32 column
 
 [`ToIpc.convert_readback_int32`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Thms.lean)
