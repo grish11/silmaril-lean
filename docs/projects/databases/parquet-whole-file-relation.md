@@ -919,8 +919,8 @@ witnessed slots. The CRC restriction belongs to header admission.
 
 [`requiredPage` and `secondOptionalPage`](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/Examples.lean)
 check both steps on the original frames for `[2, -2]` and `[null, 5]`.
-These results take a frame as input. They leave chunk selection,
-whole-column success, source EOS and IPC writer admission open.
+These results take one frame as input. The column theorem below also
+handles chunk selection and the ordered traversal.
 
 #### Arrow INT32 column read
 
@@ -939,11 +939,26 @@ order and proves equality of the nested slot lists before flattening. The
 retain both boundary nulls in `[5, null] ++ [null, 9]` and read the required
 second column `[2, -2]` from a mixed-codec file.
 
-The [reader](../../../Silmaril/Formats/Parquet/FlatColumn/Defs.lean) requires
-PLAIN (0) in the footer encoding list and permits only PLAIN and RLE (3).
-It rejects dictionary and index page offsets, CRC-bearing pages and unequal
-stored and expanded page sizes. Counts, level extents and resource limits
-are also checked. The witness restricts the result to flat V2 PLAIN INT32.
+[`V2Plain.readColumnFor_complete`](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/Column/Thms.lean)
+proves that the [reader](../../../Silmaril/Formats/Parquet/FlatColumn/Defs.lean)
+returns those exact slots at the selected ordinals. The same witness
+includes PLAIN (0) in the footer, excludes dictionary and index page
+offsets and supplies a serialized chain within the framing budgets.
+[`ColumnFits`](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/Column/Defs.lean)
+requires only the remaining checks.
+
+- The group fits the row limit, and both footer chunk sizes fit the chunk byte limit.
+- Every footer encoding is PLAIN (0) or RLE (3).
+- Each framed page has no CRC and its stored size fits the page byte limit.
+
+The signed Compact header fields bound the stored size and slot count
+below 2³¹. Codec 0 gives equal page sizes. Each page fits the row limit
+because its slots are part of the witnessed column. The sum of declared
+page counts and the length of the concatenated output both equal the
+group row count. `optionalRowLimit` checks the two-page file at 54 chunk
+bytes, six bytes per page and four rows. A three-row cap rejects the group.
+This proves admission for one selected column. Source EOS and IPC writer
+admission remain separate.
 
 #### Arrow INT32 batch projection
 
