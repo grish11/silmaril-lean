@@ -138,9 +138,23 @@ reaches both decoded leaves with no execution premise.
 `convert_eq_of_join` leaves the physical row join as the only source
 admission premise. [`Rows.joinFor`](../../../Silmaril/Formats/Parquet/RecursiveSchema/Tree/Rows/Defs.lean)
 checks the decoded slot budget, assembles rows, checks their count and
-projects them back onto the original leaf tapes. `convert_readback`
-needs only eligibility and actual conversion success. General row
-assembly and Binary writer admission remain open.
+projects them back onto the original leaf tapes.
+
+[`Physical.Join.group_join`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Physical/Join/Thms.lean)
+discharges that check for the same flat profile. Every tape contains
+one typed slot per row. The total equals both width times row count
+and the declared slot count. Indexing the assembled rows at any
+physical ordinal recovers the independent column, including nulls
+and present empty bytes.
+
+`Physical.Join.writer_inputs` derives projected EOS and one exact
+batch per footer group from `Physical.Open.Eligible` alone.
+`Physical.Join.convert_eq` preserves the native Binary writer's
+result, including refusal. The [154-byte examples](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Physical/Join/Examples.lean)
+prove b,y,b and zero-field EOS, b,y converter equality and refusal
+of the empty request at a zero-batch limit. General Binary writer
+admission remains open. `Physical.Open.convert_readback` applies
+when conversion succeeds.
 
 Pairwise disjointness of chunk intervals within and across groups
 is neither checked by the ordered reader nor established by the mixed
