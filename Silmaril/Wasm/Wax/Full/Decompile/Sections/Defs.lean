@@ -37,7 +37,7 @@ def Fields (m : Wasm.Module) (d : Module Loc) : Prop :=
     Stack.foldModule? m = some bodies ∧
     bodies.map Fold.flattenList = m.funcs.map Wasm.Func.body ∧
     ∃ types imports globals funcs,
-    List.Forall₂ (fun x f => Convert.typeField x.2 x.1 = .ok f) m.types.zipIdx types ∧
+    List.Forall₂ (fun x f => Convert.sectionField (Convert.pairSlot? m) x = .ok f) m.types.zipIdx types ∧
     Imports m (0, 0) m.imports imports ∧
     List.Forall₂ (fun x f => Convert.globalField m (ngi m + x.2) x.1 = .ok f)
       m.globals.zipIdx globals ∧
@@ -75,11 +75,13 @@ def FunctionDecl (m : Wasm.Module) (f : Wasm.Func) : Prop :=
 def Body (m : Wasm.Module) (ts : List Fold.Term) : Prop :=
   ∀ t ∈ ts, ∃ c, Convert.term m.typeDefinitions 1 t = .ok c
 
-/-- The body obligation is pointwise, at function label depth one, with the module's
+/-- The optional slot is a single checked mutual pair in a bounded types-only module.
+Every other group is a numeric singleton. The body obligation is pointwise with the module's
 type definitions. Validation guarantees recovery, so the universal quantifier over
 recovered bodies cannot hold vacuously because of a failed fold. -/
 def Admissible (m : Wasm.Module) : Prop :=
-  Layout m ∧ (∀ r ∈ m.types, TypeGroup r) ∧ (∀ im ∈ m.imports, Importable m im) ∧
+  Layout m ∧ (∀ x ∈ m.types.zipIdx, Convert.pairSlot? m = some x.2 ∨ TypeGroup x.1) ∧
+  (∀ im ∈ m.imports, Importable m im) ∧
   (∀ g ∈ m.globals, Numeric g.type.value ∧ Initializer g.init) ∧
   (∀ f ∈ m.funcs, FunctionDecl m f) ∧
   ∀ bodies, Stack.foldModule? m = some bodies →
