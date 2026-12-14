@@ -1382,6 +1382,91 @@ theorem featherV1_observeTimestampColumnAtToArrowEmit {input : KBytes}
       refine ⟨observed, ?_, hname.symm, hnullable, hmd, hcells⟩
       simp [hcomplete, hobs]
 
+theorem featherV1_emitTimestampColumnAtToArrowIpc_readback {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.ObservationLimits}
+    {arrowWire : KBytes}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (h : FeatherV1.emitTimestampColumnAtToArrowIpc limits policy index framing = .ok arrowWire) :
+    ∃ arrowObservation : Formats.Arrow.TimestampBatch.Observation,
+      ∃ tz,
+        Formats.Arrow.TimestampStream.read limits.ipc arrowWire =
+            .ok ⟨arrowObservation.binding, [arrowObservation.slots]⟩ ∧
+          FeatherV1.observeTimestampColumnAtToArrowObservation policy index observation =
+            .ok arrowObservation ∧
+          ∃ observed : FeatherV1.TimestampColumnObservation,
+            (match Formats.Feather.V1.Physical.readFile framing with
+            | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+            | .error _ => .error (.missingColumn index)) = .ok observed ∧
+            observed.name = arrowObservation.binding.name ∧
+            arrowObservation.binding.nullable = true ∧
+            FeatherV1.toArrowMetadata observed.metadata = .ok arrowObservation.binding.metadata ∧
+            Arrow.checkInstantMetadata policy arrowObservation.binding.metadata = .ok tz ∧
+            observed.cells = arrowObservation.slots.map
+              (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant)) := by
+  have hcomplete := Formats.Feather.V1.Physical.readFile_complete wire
+  have h' :
+      (do
+        let columns ← Except.ok observation
+        let arrowObservation ←
+          Except.mapError FeatherV1.ArrowIpcError.ofObservation
+            (FeatherV1.observeTimestampColumnAtToArrowObservation policy index columns)
+        Except.mapError FeatherV1.ArrowIpcError.writer
+          (Formats.Arrow.TimestampStream.Writer.emit limits arrowObservation.binding
+            [arrowObservation.slots])) = Except.ok arrowWire := by
+    simpa [FeatherV1.emitTimestampColumnAtToArrowIpc, hcomplete, Except.mapError] using h
+  cases hadapt : FeatherV1.observeTimestampColumnAtToArrowObservation policy index observation with
+  | error err =>
+      change (do
+          let arrowObservation ←
+            Except.mapError FeatherV1.ArrowIpcError.ofObservation
+              (FeatherV1.observeTimestampColumnAtToArrowObservation policy index observation)
+          Except.mapError FeatherV1.ArrowIpcError.writer
+            (Formats.Arrow.TimestampStream.Writer.emit limits arrowObservation.binding
+              [arrowObservation.slots])) = Except.ok arrowWire at h'
+      rw [hadapt] at h'
+      change Except.error (FeatherV1.ArrowIpcError.ofObservation err) = Except.ok arrowWire at h'
+      cases h'
+  | ok arrowObservation =>
+      change (do
+          let arrowObservation ←
+            Except.mapError FeatherV1.ArrowIpcError.ofObservation
+              (FeatherV1.observeTimestampColumnAtToArrowObservation policy index observation)
+          Except.mapError FeatherV1.ArrowIpcError.writer
+            (Formats.Arrow.TimestampStream.Writer.emit limits arrowObservation.binding
+              [arrowObservation.slots])) = Except.ok arrowWire at h'
+      rw [hadapt] at h'
+      change Except.mapError FeatherV1.ArrowIpcError.writer
+          (Formats.Arrow.TimestampStream.Writer.emit limits arrowObservation.binding
+            [arrowObservation.slots]) = Except.ok arrowWire at h'
+      cases hemit : Formats.Arrow.TimestampStream.Writer.emit limits
+          arrowObservation.binding [arrowObservation.slots] with
+      | error err =>
+          rw [hemit] at h'
+          change Except.error (FeatherV1.ArrowIpcError.writer err) = Except.ok arrowWire at h'
+          cases h'
+      | ok emitted =>
+          rw [hemit] at h'
+          change Except.ok emitted = Except.ok arrowWire at h'
+          cases h'
+          obtain ⟨hreadback, observed, hobs, hname, hnullable, hmd, hcells⟩ :=
+            featherV1_observeTimestampColumnAtToArrowEmit
+              (framing := framing) (policy := policy) (index := index)
+              (table := table) (cells := cells) (observation := observation)
+              (limits := limits) (arrowObservation := arrowObservation) (arrowWire := arrowWire)
+              wire hadapt hemit
+          have hobserve : FeatherV1.observeTimestampColumnAt policy index observation = .ok observed := by
+            simpa [hcomplete] using hobs
+          have hadaptObserved := hadapt
+          unfold FeatherV1.observeTimestampColumnAtToArrowObservation at hadaptObserved
+          rw [hobserve] at hadaptObserved
+          obtain ⟨tz, _, _, _, htz, _⟩ := featherV1_toArrowObservation_sound hadaptObserved
+          exact ⟨arrowObservation, tz, hreadback, rfl,
+            observed, hobs, hname, hnullable, hmd, htz, hcells⟩
+
 /-! ## SQLite laws -/
 
 theorem sqlite_decodeCell_unixSeconds_eq_ok_iff {cell : SqlValue} {instant : Instant} :
