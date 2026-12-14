@@ -83,8 +83,9 @@ def readsAfter [Countable V] (extra : X → Behavior L V M Unit) (c : PProgram L
     (l : L) (a : View L) (μ : Memory L V) (x : V) : Prop :=
   observes (bind (program extra c) fun _ => load l).accepts a μ x
 
-/-- Translation into the typed encoding. The leaf terms and private join
-are parameters. There is deliberately no loop constructor in λRA. -/
+/-- Loop-free control expressed by typed semantic combinators. This relation
+takes leaf denotations and private merge as parameters. It does not expand
+shared expressions, literals or Fig. 4 let syntax into paper terms. -/
 inductive Fragment (act : A → Action L V M S) (test : G → Source.Term L V M S Bool)
     (merge : S → S → S → S) : Syntax.PCmd A G → Source.Term L V M S S → Prop where
   | skip : Fragment act test merge .skip (Source.var id)

@@ -75,7 +75,7 @@ theorem test_hits (m : M.hasConcrete) :
   refine bind_hits m (parallel_hits m left right (release_grows next)) ?_
   exact done
 
-/-- A fresh acquire after joining both threads can return the CAS result. -/
+/-- The successful CAS returns 1 and writes 2. A fresh post-join load can return 2. -/
 theorem observed_two (m : M.hasConcrete) :
     While.readsAfter (extra M) test () zero start 2 := by
   refine ⟨finalMem, join two two, bind_hits m (test_hits m) ?_⟩
