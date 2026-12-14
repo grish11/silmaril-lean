@@ -3,6 +3,7 @@ module
 public import Silmaril.Formats.Feather.V1.Physical.Defs
 public import Silmaril.Prelude.Bytes.Equiv.Thms
 import Silmaril.Formats.Feather.V1.Binary.Thms
+import Silmaril.Formats.Feather.V1.Category.Thms
 import Init.Omega
 
 public section
@@ -157,25 +158,6 @@ private theorem fixed_of_indexType {type : ValueType} (indexType : Category.inde
   cases type <;> simp [Category.indexType, Fixed.fixedWidth] at indexType ⊢
 
 omit inputWf input'Wf content in
-private theorem indexType_not_bool {type : ValueType} (indexType : Category.indexType type = true) :
-    type ≠ .bool := by
-  intro h
-  cases h
-  simp [Category.indexType] at indexType
-
-private theorem indexAt_congr {array : PrimitiveArray} {start index : Nat}
-    (indexType : Category.indexType array.type = true)
-    (span : start + array.totalBytes ≤ input.len)
-    (total : array.totalBytes = Plain.totalBytesOf input array start)
-    (hindex : index < array.length) :
-    Category.indexAt input array start index = Category.indexAt input' array start index := by
-  have fixed : Fixed.fixedWidth array.type = true := fixed_of_indexType indexType
-  have notBool : array.type ≠ .bool := indexType_not_bool indexType
-  unfold Category.indexAt Category.indexWidth
-  have hrange := fixed_word_range (input := input) (fixed := fixed) notBool span total hindex
-  rw [KBytes.read_congr inputWf input'Wf content hrange]
-
-omit inputWf input'Wf content in
 private theorem paddedLength_aligned (n : Nat) : Int32.paddedLength n % 8 = 0 := by
   simp [Int32.paddedLength]
 
@@ -263,20 +245,6 @@ private theorem utf8Text_eq_bytesAt {array : PrimitiveArray} {start index : Nat}
   unfold Plain.utf8Text Binary.bytesAt Binary.offsetAt Plain.offsetAt Plain.dataStartOf
   simp [type, Binary.offsetWidth, Plain.offsetWordAt]
 
-private theorem utf8Text_congr {array : PrimitiveArray} {start index : Nat}
-    (type : array.type = .utf8)
-    (span : start + array.totalBytes ≤ input.len)
-    (total : array.totalBytes = Plain.totalBytesOf input array start)
-    (utf8 : Plain.Utf8Wire input array start)
-    (hindex : index < array.length) :
-    Plain.utf8Text input array start index = Plain.utf8Text input' array start index := by
-  obtain ⟨offsets, _⟩ := Binary.of_utf8 type utf8
-  rw [utf8Text_eq_bytesAt (input := input) (array := array) (start := start) (index := index) type,
-    utf8Text_eq_bytesAt (input := input') (array := array) (start := start) (index := index) type,
-    Binary.bytesAt_congr inputWf input'Wf content
-      (array := array) (start := start) (index := index)
-      (by simp [Binary.variableWidth, Binary.offsetWidth, type]) span total offsets hindex]
-
 omit inputWf input'Wf content in
 private theorem utf8Wire_of_binary {array : PrimitiveArray} {start : Nat}
     (type : array.type = .utf8)
@@ -350,97 +318,6 @@ private theorem levelCells_congr {numRows start : Nat} {column : Silmaril.Format
   dsimp [levelColumn] at hcells
   simpa [Physical.levelCells] using hcells.symm
 
-private theorem categoryCell_congr {numRows start : Nat} {column : Silmaril.Formats.Feather.V1.Column}
-    {metadata : Category.Levels} {cells : List (Option Value)} {index : Nat}
-    (span : start + Category.extent column (.category metadata) ≤ input.len)
-    (wire : Category.CategoryColumnWire input numRows start column metadata cells)
-    (hindex : index < numRows) :
-    Category.categoryCell input column.values metadata.levels start index =
-      Category.categoryCell input' column.values metadata.levels start index := by
-  have hspan : start + column.values.totalBytes ≤ input.len := by
-    have := span
-    simp [Category.extent] at this
-    omega
-  have hlevelSpan : Category.levelsStart column.values start + metadata.levels.totalBytes ≤ input.len := by
-    simpa [Category.levelsStart, Category.extent, Nat.add_assoc] using span
-  have hindexArray : index < column.values.length := by
-    rw [wire.length]
-    exact hindex
-  have hvalidSpan : start + Plain.totalBytesOf input column.values start ≤ input.len := by
-    rw [← wire.totalBytes]
-    exact hspan
-  have hvalid := validAt_congr (input := input) (input' := input') inputWf input'Wf content
-    (span := hvalidSpan) hindexArray
-  unfold Category.categoryCell
-  by_cases valid : Plain.validAt input column.values start index = true
-  · have valid' : Plain.validAt input' column.values start index = true := by
-      simpa [hvalid] using valid
-    simp [valid, valid']
-    have bounds := wire.indices index hindex valid
-    rw [utf8Text_congr (input := input) (input' := input') inputWf input'Wf content
-      wire.levelsType hlevelSpan wire.levelsTotal wire.levelsUtf8 bounds.2]
-    rw [indexAt_congr (input := input) (input' := input') inputWf input'Wf content
-      wire.indexType hspan wire.totalBytes hindexArray]
-  · have valid' : ¬ Plain.validAt input' column.values start index = true := by
-      simpa [hvalid] using valid
-    simp [valid, valid']
-
-private theorem categoryColumnWire_congr_of_equiv {numRows start : Nat}
-    {column : Silmaril.Formats.Feather.V1.Column}
-    {metadata : Category.Levels} {cells : List (Option Value)}
-    (span : start + Category.extent column (.category metadata) ≤ input.len)
-    (wire : Category.CategoryColumnWire input numRows start column metadata cells) :
-    Category.CategoryColumnWire input' numRows start column metadata cells := by
-  have hspan : start + column.values.totalBytes ≤ input.len := by
-    have := span
-    simp [Category.extent] at this
-    omega
-  have hlevelSpan : Category.levelsStart column.values start + metadata.levels.totalBytes ≤ input.len := by
-    simpa [Category.levelsStart, Category.extent, Nat.add_assoc] using span
-  have fixed : Fixed.fixedWidth column.values.type = true := fixed_of_indexType wire.indexType
-  let levelColumn : Silmaril.Formats.Feather.V1.Column :=
-    { name := "", values := metadata.levels, userMetadata := "" }
-  have levelsWire := levels_binaryWire (input := input) (column := column) (metadata := metadata) wire
-  have levelsWire' := Binary.ColumnWire.congr_of_equiv inputWf input'Wf content
-    (column := levelColumn) (start := Category.levelsStart column.values start)
-    (numRows := metadata.levels.length) hlevelSpan levelsWire
-  refine ⟨wire.indexType, wire.encoding, wire.length, wire.offset, wire.aligned, ?_, ?_, ?_,
-    wire.levelsType, wire.levelsEncoding, wire.levelsNullFree, wire.levelsOffset, ?_, ?_, ?_⟩
-  · rw [fixed_totalBytes_congr (input := input) (input' := input') fixed]
-    exact wire.totalBytes
-  · rw [wire.nullCount]
-    apply congrArg
-    apply List.filter_congr
-    intro i hi
-    exact congrArg (fun b => !b) <| validAt_congr (input := input) (input' := input')
-      inputWf input'Wf content
-      (span := by simpa [wire.totalBytes] using hspan)
-      (hindex := by rw [wire.length]; exact List.mem_range.mp hi)
-  · intro i hi valid
-    have validInput : Plain.validAt input column.values start i = true := by
-      have same := validAt_congr (input := input) (input' := input') inputWf input'Wf content
-        (span := by simpa [wire.totalBytes] using hspan)
-        (hindex := by rw [wire.length]; exact hi)
-      rw [← same] at valid
-      exact valid
-    have bounds := wire.indices i hi validInput
-    constructor
-    · rw [← indexAt_congr (input := input) (input' := input') inputWf input'Wf content
-        wire.indexType hspan wire.totalBytes (by rw [wire.length]; exact hi)]
-      exact bounds.1
-    · rw [← indexAt_congr (input := input) (input' := input') inputWf input'Wf content
-        wire.indexType hspan wire.totalBytes (by rw [wire.length]; exact hi)]
-      exact bounds.2
-  · have htotal := levelsWire'.totalBytes
-    dsimp [levelColumn] at htotal
-    exact htotal
-  · exact utf8Wire_of_binary wire.levelsType levelsWire'.offsets levelsWire'.text
-  · rw [wire.cells]
-    refine List.map_congr_left ?_
-    intro i hi
-    exact categoryCell_congr (input := input) (input' := input') inputWf input'Wf content
-      span wire (List.mem_range.mp hi)
-
 /-- A mixed `UTF8` variable-width column witness transports across equivalent
 bytes, keeping the same tagged byte cells exactly. -/
 theorem columnWire_utf8_congr_of_equiv {numRows start : Nat}
@@ -470,8 +347,7 @@ theorem columnWire_category_congr_of_equiv {numRows start : Nat}
       have hLevels := levelCells_congr (input := input) (input' := input') inputWf input'Wf content
         span categoryWire
       simpa [hIndices, hLevels] using Physical.ColumnWire.category
-        (categoryColumnWire_congr_of_equiv (input := input) (input' := input')
-          inputWf input'Wf content span categoryWire)
+        (Category.CategoryColumnWire.congr_of_equiv inputWf input'Wf content span categoryWire)
 
 /-- A temporal mixed-column witness transports across equivalent bytes,
 keeping the same temporal metadata and raw stored scalar cells exactly. -/
