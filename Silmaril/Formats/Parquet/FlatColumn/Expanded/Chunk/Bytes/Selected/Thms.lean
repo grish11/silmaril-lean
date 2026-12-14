@@ -5,9 +5,40 @@ import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Thms
 import Silmaril.Formats.Parquet.Footer.Thms
 import Silmaril.Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Selected
 
-/-! Metadata agreement for the sole required V2 PLAIN INT32 column. -/
+/-! Singleton footer selection and agreement for the required V2 PLAIN INT32 column. -/
 
 public section
+
+namespace Silmaril.Formats.Parquet.FlatColumn.Expanded.SingleInt32Column
+
+variable {snapshot : Snapshot.Checked} {name : String} {layout : Layout}
+  {binding : Binding snapshot ⟨name, .int32, layout⟩}
+  {group : Footer.RowGroup} {column : Footer.ColumnChunk} {chunk : Footer.Span}
+
+/-- The snapshot fixes the group, column and span. -/
+theorem location {b : Binding snapshot ⟨name, .int32, layout⟩}
+    {g : Footer.RowGroup} {c : Footer.ColumnChunk} {s : Footer.Span}
+    (h : SingleInt32Column binding group column chunk) (k : SingleInt32Column b g c s) :
+    group = g ∧ column = c ∧ chunk = s := by
+  cases Option.some.inj (h.groupAt.symm.trans k.groupAt)
+  cases (List.cons.inj (h.columns.symm.trans k.columns)).1
+  exact ⟨rfl, rfl, Option.some.inj (h.span.symm.trans k.span)⟩
+
+theorem extent (h : SingleInt32Column binding group column chunk) :
+    (chunk.start : Int) = column.metadata.dataPageOffset ∧
+    (chunk.stop : Int) = column.metadata.dataPageOffset + column.metadata.totalCompressedSize ∧
+    4 ≤ chunk.start ∧ chunk.start < chunk.stop ∧ chunk.stop ≤ snapshot.footer.start := by
+  apply Footer.checkDataSpan_some_iff.mp
+  simpa [Page.columnSpan, h.dictionary] using h.span
+
+/-- Recover the ordinal, path and signed counts from an observed length. -/
+theorem agrees {n : Nat} (h : SingleInt32Column binding group column chunk) (count : n = group.numRows.toNat) :
+    binding.columnOrdinal = 0 ∧ column.metadata.pathInSchema = [name] ∧
+      (n : Int) = snapshot.metadata.numRows ∧ (n : Int) = group.numRows ∧
+      (n : Int) = column.metadata.numValues :=
+  Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Selected.metadata_agrees h count
+
+end Silmaril.Formats.Parquet.FlatColumn.Expanded.SingleInt32Column
 
 namespace Silmaril.Formats.Parquet.FlatColumn.Expanded.RequiredChunk
 
@@ -24,9 +55,8 @@ theorem SelectedChunk.extent {framing : Page.Limits}
     (h : SelectedChunk t framing binding group column chunk slots) :
     (chunk.start : Int) = column.metadata.dataPageOffset ∧
     (chunk.stop : Int) = column.metadata.dataPageOffset + column.metadata.totalCompressedSize ∧
-    4 ≤ chunk.start ∧ chunk.start < chunk.stop ∧ chunk.stop ≤ snapshot.footer.start := by
-  apply Footer.checkDataSpan_some_iff.mp
-  simpa [Page.columnSpan, h.dictionary] using h.span
+    4 ≤ chunk.start ∧ chunk.start < chunk.stop ∧ chunk.stop ≤ snapshot.footer.start :=
+  h.toSingleInt32Column.extent
 
 /-- One present value per observed row, in slot order. The counts agree as
 signed integers with all three declarations in the footer. -/
@@ -54,9 +84,7 @@ theorem SelectedChunk.unique_uncompressed {framing : Page.Limits}
     (h : SelectedChunk PageBody.table framing binding group column chunk slots)
     (k : SelectedChunk PageBody.table framing binding group' column' chunk' slots')
     (raw : UncompressedPages framing snapshot.bytes chunk) : slots = slots' := by
-  cases Option.some.inj (h.groupAt.symm.trans k.groupAt)
-  cases (List.cons.inj (h.columns.symm.trans k.columns)).1
-  cases Option.some.inj (h.span.symm.trans k.span)
+  obtain ⟨rfl, rfl, rfl⟩ := h.toSingleInt32Column.location k.toSingleInt32Column
   exact h.bytes.unique_uncompressed k.bytes raw
 
 end Silmaril.Formats.Parquet.FlatColumn.Expanded.RequiredChunk

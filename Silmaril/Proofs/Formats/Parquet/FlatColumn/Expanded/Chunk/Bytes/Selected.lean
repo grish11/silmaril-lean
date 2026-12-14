@@ -38,27 +38,34 @@ private theorem pageRows {codec : Int} {source : Silmaril.Formats.Bytes}
     · simp only [List.map_cons, List.sum_cons, Function.comp_apply, declared, count,
         total, List.length_append]
 
+theorem metadata_agrees {layout : Layout} {b : Binding snapshot ⟨name, .int32, layout⟩} {n : Nat}
+    (h : SingleInt32Column b group column chunk) (count : n = group.numRows.toNat) :
+    b.columnOrdinal = 0 ∧ column.metadata.pathInSchema = [name] ∧
+      (n : Int) = snapshot.metadata.numRows ∧ (n : Int) = group.numRows ∧
+      (n : Int) = column.metadata.numValues := by
+  obtain ⟨root, schema, _⟩ := h.schema
+  have present := b.leafAt
+  rw [schema] at present
+  have ordinal : b.columnOrdinal = 0 := by
+    cases hi : b.columnOrdinal with
+    | zero => rfl
+    | succ i => simp [hi] at present
+  have signed : (n : Int) = group.numRows := by rw [count, Int.toNat_of_nonneg h.nonnegative]
+  exact ⟨ordinal, h.path.trans (congrArg (fun n => [n]) b.leafName),
+    signed.trans h.fileRows.symm, signed, signed.trans h.values.symm⟩
+
 theorem agrees {framing : Page.Limits}
     (h : SelectedChunk t framing binding group column chunk slots) :
     binding.columnOrdinal = 0 ∧ column.metadata.pathInSchema = [name] ∧
     ∃ rows : List Int32, slots = rows.map some ∧
       (rows.length : Int) = snapshot.metadata.numRows ∧
       (rows.length : Int) = group.numRows ∧ (rows.length : Int) = column.metadata.numValues := by
-  obtain ⟨root, schema, _⟩ := h.schema
-  have present := binding.leafAt
-  rw [schema] at present
-  have ordinal : binding.columnOrdinal = 0 := by
-    cases hi : binding.columnOrdinal with
-    | zero => rfl
-    | succ i => simp [hi] at present
   obtain ⟨_, _, _, pages, flatten, count⟩ := h.bytes
   obtain ⟨rows, allPresent, _⟩ := pageRows pages
   have observed := flatten.trans allPresent
   rw [observed, List.length_map] at count
-  have signed : (rows.length : Int) = group.numRows := by
-    rw [count, Int.toNat_of_nonneg h.nonnegative]
-  exact ⟨ordinal, h.path.trans (congrArg (fun n => [n]) binding.leafName),
-    rows, observed, signed.trans h.fileRows.symm, signed, signed.trans h.values.symm⟩
+  obtain ⟨ordinal, path, counts⟩ := metadata_agrees h.toSingleInt32Column count
+  exact ⟨ordinal, path, rows, observed, counts⟩
 
 theorem columnWire {limits : Limits} {codec : CodecProfile}
     (h : SelectedChunk t limits.framing binding group column chunk slots)

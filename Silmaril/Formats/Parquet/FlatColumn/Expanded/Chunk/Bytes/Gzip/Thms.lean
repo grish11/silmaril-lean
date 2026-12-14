@@ -3,6 +3,7 @@ module
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Selected.Defs
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Gzip.Defs
 import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Codec.Thms
+import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Selected.Thms
 
 /-! Ordered values of a flat REQUIRED V2 PLAIN INT32 column declaring GZIP.
 Each serialized page header selects GZIP or the identity independently. -/
@@ -30,9 +31,7 @@ theorem SelectedChunk.unique_gzip {snapshot : Snapshot.Checked} {name : String}
     (h : SelectedChunk table framing binding g c span xs)
     (k : SelectedChunk table framing binding g' c' span' ys)
     (gzip : c.metadata.codec = 2) : xs = ys := by
-  cases Option.some.inj (h.groupAt.symm.trans k.groupAt)
-  cases (List.cons.inj (h.columns.symm.trans k.columns)).1
-  cases Option.some.inj (h.span.symm.trans k.span)
+  obtain ⟨rfl, rfl, rfl⟩ := h.toSingleInt32Column.location k.toSingleInt32Column
   exact ChunkBytes.unique_gzip (gzip ▸ h.bytes) (gzip ▸ k.bytes)
 
 variable {snapshot : Snapshot.Checked} {name : String}

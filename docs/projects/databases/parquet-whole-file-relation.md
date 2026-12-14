@@ -752,6 +752,29 @@ lifts the optional chunk relation to bytes.
   below and the [required converse](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Converse/Thms.lean)
   recover `ChunkBytes` under header admission.
 
+#### One footer-selected optional INT32 leaf
+
+[`OptionalChunk.SelectedChunk`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Optional/Chunk/Bytes/Selected/Defs.lean)
+binds the sole optional leaf in one checked row group. It shares the
+[`SingleInt32Column` metadata conditions](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Selected/Defs.lean)
+with the required profile. Each profile retains its own repetition
+constraint and independent byte relation.
+
+The [selection laws](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Optional/Chunk/Bytes/Selected/Thms.lean)
+identify ordinal 0, the named path and the exact span before the footer.
+The footer pins the codec to UNCOMPRESSED (0), GZIP (2) or legacy
+Hadoop-framed LZ4 (5). The slots are unique in page order. Their full
+length, including nulls, equals the signed file and group row counts
+and the column's `numValues`. The serialized page headers account for
+all slots and all nulls.
+
+A separate [126-byte codec-0 file](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Optional/Chunk/Bytes/Selected/Examples.lean)
+places the unchanged two-page chunk at `[4, 58)`. The checked footer
+selects optional `x` and rejects a required binding. No alternative
+binding or codec admits moving the first null before `5`, although
+all counts and the ordered present values agree. The result is limited
+to this singleton profile and gives no whole-file completeness theorem.
+
 #### Converse along frame chains and optional chunks
 
 - **Admission.**
