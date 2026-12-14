@@ -104,6 +104,13 @@ theorem extraStep : Calls.execute layout dst 5 start = .error (.vex .exhausted) 
 private def before := (src.mapM decodeRaw).getD []
 private def after := (dst.mapM decodeRaw).getD []
 
+private theorem changed : src ≠ dst := by
+  intro h
+  have sizes := congrArg (fun bs => bs.map (fun b => b.raw.statements.length)) h
+  contradiction
+
+#print axioms changed
+
 private theorem decodedBefore : src.mapM decodeRaw = some before := rfl
 private theorem decodedAfter : dst.mapM decodeRaw = some after := rfl
 

@@ -24,6 +24,13 @@ private def output : Graph.CFG :=
   { nodes := [b,c,cut], edges := [((cut,b),Graph.boring cut)],
     replacements := [(a,cut)], normalized := true }
 
+private theorem changed : src ≠ dst := by
+  intro h
+  have sizes := congrArg (fun bs => bs.map (fun b => b.statements.length)) h
+  contradiction
+
+#print axioms changed
+
 private theorem graphAccepted : Graph.Projection.certify 0 1 input src = some (output,dst) := rfl
 
 private theorem composed (l : Codec.Layout) (p : Nat) (g : Guest) (s : Codec.State)
