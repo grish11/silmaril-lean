@@ -3,7 +3,7 @@ module
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Int32.Defs
 public import Silmaril.Semantics.Relational.LosslessBridge.Defs
 import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Groups.Thms
-import Silmaril.Formats.Parquet.Snapshot.Footer.Wire.Thms
+import Silmaril.Formats.Parquet.Footer.Wire.Thms
 import Silmaril.Semantics.Relational.Scan.Thms
 import all Silmaril.Formats.Parquet.FlatColumn.Defs
 
@@ -49,15 +49,11 @@ private theorem move_column {s t : Snapshot.Checked} {name : String} {layout : F
 
 private theorem same_table (a b : File limits framing) (bytes : a.snapshot.bytes = b.snapshot.bytes) :
     a.denote = b.denote := by
-  obtain ⟨s, opened, _, sf, sm⟩ := Snapshot.check_flat_int32_wire (Failure := Unit) a.framed a.wire a.validated
-  obtain ⟨t, again, _, tf, tm⟩ := Snapshot.check_flat_int32_wire (Failure := Unit) b.framed b.wire b.validated
-  rw [bytes, again] at opened
-  have eq := Except.ok.inj opened
-  subst t
-  have footer := sf.symm.trans tf
-  have md := sm.symm.trans tm
+  have parsed := Footer.readFooter_flat_wire (limits := limits.footer) a.framed a.wire
+  rw [bytes, Footer.readFooter_flat_wire (limits := limits.footer) b.framed b.wire] at parsed
+  obtain ⟨footer, md⟩ := Prod.mk.inj (Except.ok.inj parsed.symm)
   have names := a.leaves.schema_order.symm.trans (md ▸ b.leaves.schema_order)
-  clear opened again sf tf sm tm
+  clear parsed
   obtain ⟨s₁, _, _, _, ns, ls, xs, left⟩ := a
   obtain ⟨s₂, _, _, _, ms, rs, ys, right⟩ := b
   dsimp only at bytes footer md names
