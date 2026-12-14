@@ -17,7 +17,7 @@ coverage. A listed family is not admitted by this document.
 | Logical types | DATE, TIME, TIMESTAMP, DECIMAL, UUID, JSON, BSON, interval, and modern logical-type IDs with physical constraints | Several typed profiles exist. Legacy converted annotations and modern IDs are tracked separately. They are not yet one arbitrary heterogeneous carrier. |
 | Optional sections | Column indexes, offset indexes, bloom filters, encryption metadata, page checksums, and key/value metadata | Optional sections are handled only by the modules that explicitly admit them. |
 | Encryption and external dependencies | Key material, AAD, external resources, and environment-indexed interpretation | Byte-only validity excludes these until an explicit environment-indexed relation is added. |
-| Observation | Ordered schema, names, nullability, rows, and physical provenance | [`V2Int32.valid_lawful` and `File.convert_project`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int32/Thms.lean) prove a unique full INT32 table at fixed snapshot and framing limits and exact IPC readback of nonempty ordered projections. Selected chunks require codec 0 and the source and output bounds. [`V2Plain.File.derivation` and `File.project`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Thms.lean) assemble a full codec-0 mixed table in the existing ordered relation and recover each concatenated column from its rows. Physical evidence and group boundaries remain in the witnesses. |
+| Observation | Ordered schema, names, nullability, rows, and physical provenance | [`V2Int32.valid_lawful` and `File.convert_project`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int32/Thms.lean) prove a unique full INT32 table at fixed snapshot and framing limits and exact IPC readback of nonempty ordered projections. Selected chunks require codec 0 and the source and output bounds. [`V2Plain.valid_lawful`, `valid_ordered` and `File.project`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Thms.lean) give a unique full codec-0 mixed table at fixed snapshot and framing limits, include it in the existing ordered relation and recover each concatenated column from its rows. Physical evidence and group boundaries remain in the witnesses. |
 
 The [independent INT32 profile](parquet-whole-file-relation.md#independent-whole-file-int32-table)
 covers the full file. For BYTE_ARRAY, the [page witness](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/ByteArray/Defs.lean)
@@ -48,11 +48,21 @@ witnesses both pages and all 88 footer bytes. The table keeps null
 and present empty bytes distinct. A wrong chunk type at the same name
 and ordinal fails validation.
 
-The mixed theorem does not assert disjointness between chunks, table
-uniqueness, or success of the entire ordered reader. The next step
-is mixed table uniqueness at fixed limits, using footer determinism,
-frame and slot uniqueness, and aligned column extensionality.
-Compressed BYTE_ARRAY pages and UTF-8 interpretation require separate
-evidence in that profile.
+At fixed snapshot and page-framing limits, `V2Plain.valid_lawful`
+proves that any two independent mixed witnesses for the same bytes
+denote the same ordered schema and rows. Other caps may differ.
+The [shared footer law](../../../Silmaril/Formats/Parquet/Footer/Wire/Thms.lean)
+identifies the span and metadata without comparing snapshot caches.
+Schema position determines the chunk, its frames and the slots of each
+page. The result applies to the independent mixed profile. Inclusion
+in `WholeFile.Ordered.valid` is one-way.
+
+Individual interval bounds do not establish pairwise disjointness
+within or across groups. Full ordered reader admission remains open.
+A next step is to derive BYTE_ARRAY column admission under the actual
+encoding, offset, CRC and size checks, then compose both column reads
+with ordinal binding and the file limits. Compressed mixed columns,
+logical UTF-8, nested schemas and general Parquet completeness remain
+outside this proof.
 
 Pinned references: [Parquet file and pages](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/README.md), [Thrift IDL](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift), [Encodings](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/Encodings.md), and [Logical types](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/LogicalTypes.md).

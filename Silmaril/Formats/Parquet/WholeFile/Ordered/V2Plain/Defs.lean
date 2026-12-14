@@ -58,4 +58,12 @@ structure File (limits : Limits) where
 def File.denote {limits : Limits} (file : File limits) : Scan.Observation String Value :=
   ⟨file.schema, (file.groups.map AlignedColumns.toRows).flatten⟩
 
+/-- Independent mixed tables at fixed snapshot and page-framing limits.
+The other page and value caps may vary between derivations. -/
+def valid (snapshot : Snapshot.Limits) (framing : Page.Limits) :
+    FormatRelation (Scan.Observation String Value) :=
+  fun bytes table => ∃ (limits : Limits) (file : File limits),
+    limits.snapshot = snapshot ∧ limits.column.framing = framing ∧
+    file.bytes = bytes ∧ file.denote = table
+
 end Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain

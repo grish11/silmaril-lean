@@ -274,15 +274,25 @@ theorem mixed_snapshot :
       s.bytes = source ∧ s.footer = ⟨58, 146⟩ ∧ s.metadata = metadata :=
   Snapshot.check_flat_typed_wire mixed.framed mixed.wire mixed.validated
 
+/-- At the fixture's parsing limits, every independent derivation has
+these same two fields and ordered projections, including present empty bytes. -/
+theorem mixed_unique :
+    ∃ rows : Scan.Table schema WholeFile.Value,
+      (∀ table, V2Plain.valid limits.snapshot limits.column.framing source table ↔ table = ⟨schema, rows⟩) ∧
+      rows.map (· ⟨0, by decide⟩) = [some (5 : Int32), none] ∧
+      rows.map (· ⟨1, by decide⟩) = [none, some Bytes.empty] := by
+  refine ⟨mixed.denote.rows, mixed.valid_iff, ?_, ?_⟩
+  · exact mixed.project ⟨0, by decide⟩
+  · exact mixed.project ⟨1, by decide⟩
+
 /-- The table in the existing relation observes the INT32 and BYTE_ARRAY
 columns in order, with distinct null and present-empty cells. -/
 theorem mixed_table :
     ∃ rows : Scan.Table schema WholeFile.Value, Ordered.valid source ⟨schema, rows⟩ ∧
       rows.map (· ⟨0, by decide⟩) = [some (5 : Int32), none] ∧
       rows.map (· ⟨1, by decide⟩) = [none, some Bytes.empty] := by
-  refine ⟨mixed.denote.rows, mixed.valid, ?_, ?_⟩
-  · exact mixed.project ⟨0, by decide⟩
-  · exact mixed.project ⟨1, by decide⟩
+  obtain ⟨rows, unique, slots⟩ := mixed_unique
+  exact ⟨rows, valid_ordered ((unique _).mpr rfl), slots⟩
 
 /-- Keep the original name, ordinal and extent. Change only the
 BYTE_ARRAY chunk's physical type to INT32. -/
