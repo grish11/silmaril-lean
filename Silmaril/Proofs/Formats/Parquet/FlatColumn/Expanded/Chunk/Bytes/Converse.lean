@@ -56,7 +56,7 @@ private theorem framesV2_of_related
       exact pageMeta_v2 hm
     · exact ih tail
 
-private theorem read_sound_frames
+public theorem read_sound_frames
     {t : Lossless.Table Lossless.Bytes Int} {ε : Type}
     (C : Checked t ε) {limits : ScalarPage.Limits} {framing : Page.Limits}
     {codecId : Int} {source : Silmaril.Formats.Bytes} {chunk : Footer.Span}

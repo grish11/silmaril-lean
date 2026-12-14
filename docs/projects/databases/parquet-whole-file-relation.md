@@ -846,6 +846,34 @@ optional projections are `[5, null]` and `[null, 5]`. Exchanging them
 preserves all counts and each group's present values, yet no binding
 or partition of the exchanged rows satisfies the same footer.
 
+#### Successful reads at checked group and column ordinals
+
+[`OrderedInt32.readAt`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Nullable/Groups/Read/Defs.lean)
+observes the existing required or optional V2 chunk reader. The binding
+supplies the repetition and column ordinal. The checked group lookup
+and footer supply the source span, codec and row count. The outer
+option records success, discarding error details. Inner options retain
+nulls.
+
+Given an independent ordered witness, the [agreement laws](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Nullable/Groups/Read/Thms.lean)
+identify every successful read with its entire group projection.
+Required cells are present. The framing limits must match the witness.
+Scalar limits may vary. The serialized frame chain already determines
+the framing result, so no additional header-window admission is needed.
+The result is conditional on success for any checked decoder of the
+default table and footer codecs 0, 2 or 5. The V2 flag can select a raw
+suffix. For a compressed legacy LZ4 suffix, use the
+[budgeted dispatch](../../../Silmaril/Formats/Parquet/PageBody/Collection/Dispatch/Thms.lean)
+instead of `PageBody.payload`, which lacks that branch.
+
+The [regression](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Ordered/Nullable/Groups/Read/Examples.lean)
+checks all four reads of the unchanged two-group file with
+`PageBody.payload` (codecs 0 and 2). General reader success remains
+unproved. The [Arrow event path](../../../Silmaril/Formats/Parquet/FlatProjection/Events/Defs.lean)
+uses codec-0 `FlatColumn.readColumn` with `Int32ByteArrayGroup.decodeInt32`.
+Event agreement still needs a proof that this callback yields the same
+V2 slots and that the event batch preserves those column projections.
+
 #### Converse along frame chains and optional chunks
 
 - **Admission.**
