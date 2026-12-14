@@ -61,6 +61,11 @@ theorem packBuffers_length (offset : Nat) (pieces : List KBytes) :
     (packBuffers offset pieces).2.len = (pieces.map fun piece => piece.len + padding piece.len).sum :=
   Proofs.Formats.Arrow.Writer.packBuffers_length offset pieces
 
+theorem packBuffers_wf (offset : Nat) (pieces : List KBytes)
+    (wf : ∀ piece ∈ pieces, piece.wf = true) :
+    (packBuffers offset pieces).2.wf = true :=
+  Proofs.Formats.Arrow.Writer.packBuffers_wf offset pieces wf
+
 theorem packBuffers_aligned (offset : Nat) (pieces : List KBytes) :
     (packBuffers offset pieces).2.len % 8 = 0 :=
   Proofs.Formats.Arrow.Writer.packBuffers_aligned offset pieces

@@ -51,6 +51,12 @@ private theorem envelope_size (size : Nat) (bound : size < 2^31) :
 
 theorem read_eos (limits : Limits) : readEnvelope limits eos 0 = .ok .eos := rfl
 
+theorem emitFrame_of_metadata {limits : Limits} {message : Message} {body metadata : KBytes}
+    (checked : checkBody limits message body = .ok ())
+    (encoded : MetadataWriter.emit limits message = .ok metadata) :
+    emitFrame limits message body = .ok (envelopeBytes metadata.len ++ (metadata ++ body)) := by
+  simp [emitFrame, checked, encoded, bind, Except.bind, pure, Except.pure]
+
 private theorem envelope_read (limits : Limits) (size : Nat) (tail : KBytes)
     (positive : 0 < size) (signed : size < 2^31) (aligned : size % 8 = 0)
     (budget : size ≤ limits.metadataBytes) (extent : size ≤ tail.len) :
