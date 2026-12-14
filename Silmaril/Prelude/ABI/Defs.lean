@@ -55,4 +55,14 @@ abbrev SameAlignment (a : A) [Aligned a τ] (x : τ) (b : B) [Aligned b σ] (y :
 abbrev SameLayout (a : A) [Aligned a τ] (x : τ) (b : B) [Aligned b σ] (y : σ) : Prop :=
   layout a x = layout b y
 
+/-- A code translation can preserve layout observations without preserving values. -/
+class PreservesSize (a : A) (b : B) (f : τ → σ) [HasSize a τ] [HasSize b σ] : Prop where
+  sameSize : ∀ x, SameSize a x b (f x)
+
+class PreservesAlignment (a : A) (b : B) (f : τ → σ) [Aligned a τ] [Aligned b σ] : Prop where
+  sameAlignment : ∀ x, SameAlignment a x b (f x)
+
+class PreservesLayout (a : A) (b : B) (f : τ → σ) [Aligned a τ] [Aligned b σ] : Prop
+    extends PreservesSize a b f, PreservesAlignment a b f
+
 end Silmaril.ABI
