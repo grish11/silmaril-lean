@@ -36,6 +36,12 @@ theorem batch_column (q : Scan.Projection s) (g : Scan.Columns s Value) (j : Fin
       (g.values (q.index j)).map (fun v => some (v.map (value (s.kind (q.index j)).2))) :=
   Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.batch_column q g j
 
+/-- Every required source slot is present by its original page witness. -/
+theorem required (file : File limits) (g : Scan.Columns file.schema Value) (mem : g ∈ file.groups)
+    (i : Fin file.schema.width) (req : (file.schema.kind i).2.layout = .required)
+    (v : Option (Value (file.schema.kind i).2)) (hv : v ∈ g.values i) : v.isSome :=
+  Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.required file g mem i req v hv
+
 /-- The native Arrow declaration check accepts every projected group at
 positive depth. Required presence follows from the original page witnesses. -/
 theorem checkRows (file : File limits) (q : Scan.Projection file.schema)
