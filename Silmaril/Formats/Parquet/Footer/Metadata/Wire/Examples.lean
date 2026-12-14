@@ -5,7 +5,7 @@ public import Silmaril.Formats.Parquet.Footer.Metadata.Examples
 import all Silmaril.Formats.Parquet.Footer.Metadata.Examples
 import Silmaril.Formats.ThriftCompact.Wire.Thms
 
-/-! Typed projection of the original footer's column chunks and their metadata. -/
+/-! Typed projection of the original footer's row group, column chunks and metadata. -/
 
 public section
 
@@ -108,6 +108,28 @@ the next field header. This reads codec IDs without decoding pages. -/
 theorem typedChunks : readColumnChunks footerReader 44 = .ok (group.columns, 121) :=
   readColumnChunks_wire (reader := footerReader) (header := [60]) (suffix := footerBytes.drop 121)
     (.short rfl rfl (by decide)) (by decide) (columnChunksWire 29) columnChunkFields (by rw [slice]; rfl)
+
+/-- Three chunks, total byte size 84 and two rows. Both optional fields
+are absent from the original row group. -/
+theorem rowGroupFields : Int32GroupFields footerReader groupSpans group := by
+  refine ⟨?_, atSpan 122 [168, 1] rfl rfl ?_, atSpan 125 [4] rfl rfl ?_, rfl, rfl⟩
+  · exact ⟨44, 121, rfl, [60], _, footerBytes.drop 121, _, .short rfl rfl (by decide),
+      by decide, columnChunksWire 29, columnChunkFields, by rw [slice]; rfl, rfl⟩
+  · exact .int .i64 (.more 168 (by decide) (.last 1 (by decide)) (by decide)) (by decide) (by decide)
+  · exact .int .i64 (.last 4 (by decide)) (by decide) (by decide)
+
+/-- The group consumes STOP at 126 and leaves the file's STOP untouched. -/
+theorem typedRowGroup : readRowGroup footerReader 43 = .ok (group, 127) :=
+  readRowGroup_wire (reader := footerReader) (suffix := [0])
+    rfl (rowGroupWire 27) (by decide) (by rw [slice]; rfl) rowGroupFields
+
+theorem rowGroupsWire : StructListWire footerReader (Int32GroupFields footerReader) 42 127 metadata.rowGroups :=
+  ⟨[28], _, [0], [groupSpans], .short rfl rfl (by decide), by decide,
+    .cons (rowGroupWire 27) (by decide) .nil, .cons rowGroupFields .nil, by rw [slice]; rfl, rfl⟩
+
+/-- The list callback consumes the entire span of FileMetaData field 4. -/
+theorem typedRowGroups : readRowGroups footerReader 42 = .ok (metadata.rowGroups, 127) :=
+  readRowGroups_wire rowGroupsWire
 
 end Silmaril.Formats.Parquet.FlatColumn.Expanded.OrderedInt32.Examples
 

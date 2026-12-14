@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Formats.Parquet.Footer.Metadata.Wire.Defs
-public import Mathlib.Data.List.Forall2
 import Silmaril.Proofs.Formats.Parquet.Footer.Metadata.Wire
 
 public section
@@ -61,5 +60,23 @@ theorem readColumnChunks_wire {header : List UInt8} {indices : List (List Field)
     (at_ : reader.source.toList.drop offset = header ++ bytes ++ suffix) :
     readColumnChunks reader offset = .ok (chunks, offset + header.length + bytes.length) :=
   Proofs.Formats.Parquet.Footer.Wire.readColumnChunks_wire head count index fields at_
+
+/-- The actual RowGroup callback returns the complete witnessed record
+and the cursor after its STOP. This projects signed metadata fields. -/
+theorem readRowGroup_wire {depth : Nat} {spans : List Field} {group : RowGroup}
+    (nesting : reader.limits.maxDepth = depth + 1)
+    (index : IndexedFieldsWire reader.mode reader.limits depth 0 offset bytes spans)
+    (count : spans.length ≤ reader.limits.maxStructFields)
+    (at_ : reader.source.toList.drop offset = bytes ++ suffix)
+    (fields : Int32GroupFields reader spans group) :
+    readRowGroup reader offset = .ok (group, offset + bytes.length) :=
+  Proofs.Formats.Parquet.Footer.Wire.readRowGroup_wire nesting index count at_ fields
+
+/-- The typed list callback used by FileMetaData preserves the witnessed
+order of row groups and consumes exactly the declared list span. -/
+theorem readRowGroups_wire {stop : Nat} {groups : List RowGroup}
+    (wire : StructListWire reader (Int32GroupFields reader) offset stop groups) :
+    readRowGroups reader offset = .ok (groups, stop) :=
+  Proofs.Formats.Parquet.Footer.Wire.readRowGroups_wire wire
 
 end Silmaril.Formats.Parquet.Footer.Wire

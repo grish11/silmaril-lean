@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Formats.Parquet.Footer.Metadata.Wire.Defs
-public import Mathlib.Data.List.Forall2
 import all Silmaril.Formats.ThriftCompact.Traversal.Defs
 import all Silmaril.Formats.Parquet.Footer.Metadata.Wire.Defs
 import all Silmaril.Formats.Parquet.Footer.Metadata.Defs
@@ -177,6 +176,21 @@ private theorem indexedItems {α : Type} {read : Footer.Read α} {typed : List F
         rw [← List.drop_drop, at_, List.drop_left]
       simp [readList.go, step, bind, Except.bind, ih budget tail next, Nat.add_assoc]
 
+private theorem indexedList {α : Type} {read : Footer.Read α} {typed : List Field → α → Prop}
+    {stop : Nat} {values : List α}
+    (decode : ∀ {d start bs fs rest value}, reader.limits.maxDepth = d + 1 →
+      IndexedFieldsWire reader.mode reader.limits d 0 start bs fs → fs.length ≤ reader.limits.maxStructFields →
+      reader.source.toList.drop start = bs ++ rest → typed fs value → read start = .ok (value, start + bs.length))
+    (wire : StructListWire reader typed offset stop values) :
+    Footer.list reader .struct read offset = .ok (values, stop) := by
+  obtain ⟨header, bytes, suffix, indices, head, count, index, fields, at_, rfl⟩ := wire
+  rw [List.append_assoc] at at_
+  have hdr := readCollectionHeader_wire head count at_
+  have pos : reader.source.toList.drop (offset + header.length) = bytes ++ suffix := by
+    rw [← List.drop_drop, at_, List.drop_left]
+  have items := indexedItems decode rfl index fields pos []
+  simp [Footer.list, readList, Traversal.compact, hdr, Except.mapError, bind, Except.bind, items]
+
 public theorem readColumnChunks_wire {header : List UInt8} {indices : List (List Field)}
     {chunks : List Footer.ColumnChunk}
     (head : CollectionHeaderWire reader.mode .struct header indices.length)
@@ -185,13 +199,30 @@ public theorem readColumnChunks_wire {header : List UInt8} {indices : List (List
       (offset + header.length) bytes indices)
     (fields : List.Forall₂ (Int32ChunkFields reader) indices chunks)
     (at_ : reader.source.toList.drop offset = header ++ bytes ++ suffix) :
-    readColumnChunks reader offset = .ok (chunks, offset + header.length + bytes.length) := by
-  rw [List.append_assoc] at at_
-  have hdr := readCollectionHeader_wire head count at_
-  have pos : reader.source.toList.drop (offset + header.length) = bytes ++ suffix := by
-    rw [← List.drop_drop, at_, List.drop_left]
-  have items := indexedItems (read := Footer.columnChunk reader)
-    (fun d w c p f => readColumnChunk_wire d w c p f) rfl index fields pos []
-  simp [readColumnChunks, Footer.list, readList, Traversal.compact, hdr, Except.mapError, bind, Except.bind, items]
+    readColumnChunks reader offset = .ok (chunks, offset + header.length + bytes.length) :=
+  indexedList (read := Footer.columnChunk reader) (typed := Int32ChunkFields reader)
+    (fun d w c p f => readColumnChunk_wire d w c p f)
+    ⟨header, bytes, suffix, indices, head, count, index, fields, at_, rfl⟩
+
+public theorem readRowGroup_wire {depth : Nat} {group : Footer.RowGroup}
+    (nesting : reader.limits.maxDepth = depth + 1)
+    (index : IndexedFieldsWire reader.mode reader.limits depth 0 offset bytes spans)
+    (count : spans.length ≤ reader.limits.maxStructFields)
+    (at_ : reader.source.toList.drop offset = bytes ++ suffix)
+    (fields : Int32GroupFields reader spans group) :
+    readRowGroup reader offset = .ok (group, offset + bytes.length) := by
+  have indexed := readStruct_indexed nesting index count at_
+  have columns : Footer.required spans 1 .list (Footer.list reader .struct (Footer.columnChunk reader)) =
+      .ok group.columns := by
+    obtain ⟨start, stop, unique, header, body, rest, indices, head, cap, chunks, typed, pos, rfl⟩ := fields.columns
+    exact (presentSpan unique (readColumnChunks_wire head cap chunks typed pos)).2
+  simp only [readRowGroup, Footer.rowGroup, Footer.readStruct, Footer.fromTraversal, indexed,
+    Except.mapError, bind, Except.bind, pure, Except.pure, columns, requiredInt fields.totalByteSize,
+    requiredInt fields.numRows, optionalInt fields.fileOffset, optionalInt fields.totalCompressedSize]
+
+public theorem readRowGroups_wire {stop : Nat} {groups : List Footer.RowGroup}
+    (wire : StructListWire reader (Int32GroupFields reader) offset stop groups) :
+    readRowGroups reader offset = .ok (groups, stop) :=
+  indexedList (read := Footer.rowGroup reader) (fun d w c p f => readRowGroup_wire d w c p f) wire
 
 end Silmaril.Proofs.Formats.Parquet.Footer.Wire
