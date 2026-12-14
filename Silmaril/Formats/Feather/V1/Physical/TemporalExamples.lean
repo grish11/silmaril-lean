@@ -758,10 +758,73 @@ theorem fixture_wire : ∃ table cells, Wire fixtureFraming table cells expected
     exact readFile_sound read
   · exact absurd h Bool.false_ne_true
 
-/-- On the existing temporal fixture, every successful supported wrapper
-emission reads back as the exact nullable UTC nanosecond batch for the first
-selected timestamp column. This remains success-only: the closed executable
-admission check for this concrete fixture is not restated here. -/
+private theorem adapt_at_middleNull {columns : List PhysicalColumn} {index : Nat} {x y : Int64}
+    (selected : columns[index]? = some ⟨"at", .int64, .temporal (.timestamp 3 "UTC")
+      [some (.int64 x), none, some (.int64 y)]⟩) :
+    TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAtToArrowObservation .utcOnly index columns =
+      .ok ⟨expectedAtArrowBinding, [some (expectedAtArrowBinding.metadata.decode x), none,
+        some (expectedAtArrowBinding.metadata.decode y)]⟩ := by
+  let instant (n : Int64) := (Numeric.Timestamp.Ticks.ofInt64 .utcInstant .nanosecond n).denote
+  have roundtrip (n : Int64) :
+      TimeSeriesTimestamp.Arrow.encodeInt64 .utcOnly expectedAtArrowBinding.metadata (instant n) =
+        .ok n :=
+    TimeSeriesTimestamp.Arrow.encodeInt64_eq_ok_iff.mpr ⟨⟨"UTC", rfl⟩, rfl⟩
+  have observed : TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAt .utcOnly index columns =
+      .ok ⟨"at", .timestamp 3 "UTC", [some (instant x), none, some (instant y)]⟩ := by
+    unfold TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAt
+    rw [selected]
+    rfl
+  unfold TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAtToArrowObservation
+  rw [observed]
+  change (do
+    let slots ← TimeSeriesTimestamp.FeatherV1.toArrowSlots .utcOnly expectedAtArrowBinding 0
+      [some (instant x), none, some (instant y)]
+    return (⟨expectedAtArrowBinding, slots⟩ : TimestampBatch.Observation)) = _
+  simp [TimeSeriesTimestamp.FeatherV1.toArrowSlots, roundtrip, Except.mapError,
+    Bind.bind, Except.bind, Pure.pure, Except.pure]
+
+/-- An independent mixed Feather V1 file witness suffices at any column index
+with this physical shape. The two stored Int64 values may be arbitrary.
+Under the UTC-only policy and default limits, the wrapper emits the same
+344-byte stream as the checked writer and the native reader recovers both
+ticks and the middle null. -/
+theorem wire_at_middleNull_toArrowIpc {input : KBytes} {framing : LegacyFraming input}
+    {table : Table} {cells : List Cells} {columns : List PhysicalColumn}
+    {index : Nat} {x y : Int64}
+    (wire : Wire framing table cells columns)
+    (selected : columns[index]? = some ⟨"at", .int64, .temporal (.timestamp 3 "UTC")
+      [some (.int64 x), none, some (.int64 y)]⟩) :
+    let slots := [some (expectedAtArrowBinding.metadata.decode x), none,
+      some (expectedAtArrowBinding.metadata.decode y)]
+    ∃ ipc : KBytes, ipc.len = 344 ∧
+      TimeSeriesTimestamp.FeatherV1.emitTimestampColumnAtToArrowIpc {} .utcOnly index framing = .ok ipc ∧
+      TimestampStream.Writer.emit {} expectedAtArrowBinding [slots] = .ok ipc ∧
+      TimestampStream.read {} ipc = .ok ⟨expectedAtArrowBinding, [slots]⟩ := by
+  obtain ⟨record, extent, _, _, readback, emitted⟩ :=
+    TimestampStream.Writer.emit_threeRow_middleNull (binding := expectedAtArrowBinding)
+      (schema := expectedAtArrowEmitSchemaFrame) rfl expectedAtArrowBinding_emitSchema
+      expectedAtArrowEmitSchemaFrame_wf x y
+  refine ⟨_, ?_, ?_, emitted, readback⟩
+  · change expectedAtArrowEmitSchemaFrame.len + (record.len + 8) = 344
+    rw [extent]
+    decide +kernel
+  · simp [TimeSeriesTimestamp.FeatherV1.emitTimestampColumnAtToArrowIpc,
+      readFile_complete wire, adapt_at_middleNull selected, emitted,
+      Except.mapError, Bind.bind, Except.bind]
+
+/-- The mixed temporal fixture generates the exact previously certified byte tree. -/
+theorem fixture_at_toArrowIpc :
+    TimeSeriesTimestamp.FeatherV1.emitTimestampColumnAtToArrowIpc {} .utcOnly 0 fixtureFraming =
+      .ok expectedAtArrowEmitStream ∧ expectedAtArrowEmitStream.len = 344 := by
+  obtain ⟨table, cells, wire⟩ := fixture_wire
+  obtain ⟨ipc, len, wrapped, emitted, _⟩ :=
+    wire_at_middleNull_toArrowIpc (index := 0) (x := -1) (y := 1700000000123456789) wire rfl
+  have eq : ipc = expectedAtArrowEmitStream :=
+    Except.ok.inj (emitted.symm.trans expectedAtArrowBinding_emit)
+  exact eq ▸ ⟨wrapped, len⟩
+
+/-- Every successful wrapper emission on this fixture reads back as the original
+binding and batch. `fixture_at_toArrowIpc` supplies an exact successful emission. -/
 theorem fixture_at_toArrowIpc_readback {arrowWire : KBytes}
     (h : TimeSeriesTimestamp.FeatherV1.emitTimestampColumnAtToArrowIpc {}
       .utcOnly 0 fixtureFraming = .ok arrowWire) :
