@@ -10,7 +10,7 @@ namespace Silmaril.Header.Examples
 open CategoryTheory CategoryTheory.Limits
 
 local instance : Faithful ByteArray where
-  injective := Erased.mk_inj.mp
+  injective e := (Blob.valEq_iff_bytes_eq _ _).1 (valEq_iff_canon_eq.2 e)
 
 structure Checked where
   data : ByteArray

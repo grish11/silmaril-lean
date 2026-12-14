@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Prelude.Header.Category.Defs
+public import Silmaril.Prelude.Image.Category.Defs
 public import Mathlib.CategoryTheory.Category.Cat
 
 /-! # Strict isomorphisms for intersecting predicates
@@ -11,7 +11,7 @@ structure eta and proof irrelevance, including for a differently spelled interse
 
 @[expose] public section
 
-namespace Silmaril.Header
+namespace Silmaril.Image
 
 open CategoryTheory
 
@@ -35,7 +35,7 @@ def iso (h : ∀ X, S X ↔ A X ∧ B X) :
 
 end Restriction
 
-variable (R : Type u) [Blob.Image R] [Blob.Canon R] [Faithful R]
+variable (R : Type u)
 
 namespace SpecificObj
 
@@ -107,4 +107,4 @@ theorem restrictionIso_inclusion (h : ∀ r, S r ↔ P r ∧ Q r) :
 
 end ImagesObj
 
-end Silmaril.Header
+end Silmaril.Image

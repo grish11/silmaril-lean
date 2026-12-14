@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Prelude.Blob.Defs
+public import Silmaril.Prelude.Image.Composition.Defs
 
 /-! # Whole-header images
 
@@ -21,16 +22,18 @@ class Faithful (R : Type u) [Blob.Image R] [Blob.Canon R] : Prop where
 
 /-- A carrier can denote zero, one or many raw headers. Its bytes are precisely
 the relational composite, with no extra blob images and no omitted encodings. -/
-class Images (R : Type u) (H : Type v) [Blob.Image R] [Blob.Canon R] [Faithful R]
-    [Image R H] [Blob.Image H] : Prop where
-  commutes : ∀ (h : H) (b : Blob),
-    Blob.IsImage h b ↔ ∃ r : R, IsImage h r ∧ Blob.IsImage r b
+abbrev Images (R : Type u) (H : Type v) [Blob.Image R] [Image R H] [Blob.Image H] :=
+  Image.Composes Blob R H
+
+namespace Images
+export Image.Composes (commutes)
+end Images
 
 /-- A specific header uses the supplied canonical raw projection. -/
-class Specific (R : Type u) (H : Type v) [Blob.Image R] [Blob.Canon R] [Faithful R]
-    [Image R H] [Blob.Image H] [Canon R H] : Prop extends Images R H
+class Specific (R : Type u) (H : Type v) [Blob.Image R]
+    [Image R H] [Blob.Image H] [Canon R H] : Prop extends Image.Composes Blob R H
 
-variable (R : Type u) [Blob.Image R] [Blob.Canon R] [Faithful R]
+variable (R : Type u) [Blob.Image R]
 variable {H : Type v} [Image R H] [Blob.Image H] [Canon R H]
 
 abbrev project [Specific R H] (h : H) : R := canon R h

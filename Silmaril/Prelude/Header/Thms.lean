@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Prelude.Header.Defs
 public import Silmaril.Prelude.Image.Thms
+public import Silmaril.Prelude.Image.Composition.Thms
 
 /-! # Membership, cardinality and projection of whole-header images -/
 
@@ -10,38 +11,40 @@ public import Silmaril.Prelude.Image.Thms
 namespace Silmaril.Header
 
 universe u v w
-variable {R : Type u} {H : Type v} [Blob.Image R] [Blob.Canon R] [Faithful R]
+variable {R : Type u} {H : Type v} [Blob.Image R]
 variable [Image R H] [Blob.Image H]
 
 namespace Images
 
-variable [Images R H]
+variable [Images R H] [Blob.Canon R]
 
 theorem blob_iff (h : H) (b : Blob) :
     Blob.IsImage h b ↔ ∃ r : R, IsImage h r ∧ b = Blob.toBlob r := by
-  rw [commutes (R := R)]
+  apply (commutes (R := R) h b).trans
   exact exists_congr fun r => and_congr_right fun _ => Canon.spec r b
 
 /-- Membership can be tested on the encoded header because encoding is injective. -/
-theorem mem_iff (h : H) (r : R) : IsImage h r ↔ Blob.IsImage h (Blob.toBlob r) :=
+theorem mem_iff [Faithful R] (h : H) (r : R) : IsImage h r ↔ Blob.IsImage h (Blob.toBlob r) :=
   ⟨fun hr => (blob_iff h _).2 ⟨r, hr, rfl⟩,
    fun hb => let ⟨_, hs, e⟩ := (blob_iff (R := R) h _).1 hb
              (Faithful.injective e).symm ▸ hs⟩
 
 theorem hasImage_iff (h : H) : HasImage R h ↔ Blob.HasImage h :=
-  ⟨fun ⟨r, hr⟩ => ⟨_, (mem_iff h r).1 hr⟩,
+  ⟨fun ⟨r, hr⟩ => ⟨_, (blob_iff h _).2 ⟨r, hr, rfl⟩⟩,
    fun ⟨b, hb⟩ => ⟨((blob_iff (R := R) h b).1 hb).imp fun _ hr => hr.1⟩⟩
 
 theorem noImage_iff (h : H) : NoImage R h ↔ Blob.NoImage h :=
   ⟨fun hn => ⟨fun b hb => let ⟨r, hr, _⟩ := (blob_iff (R := R) h b).1 hb
                           hn.absent r hr⟩,
-   fun hn => ⟨fun r hr => hn.absent _ ((mem_iff h r).1 hr)⟩⟩
+   fun hn => ⟨fun r hr => hn.absent _ ((blob_iff h _).2 ⟨r, hr, rfl⟩)⟩⟩
 
 theorem blobAtom {h : H} (ha : IsAtom R h) : Blob.IsAtom h where
   unique x y := by
     obtain ⟨_, hr, rfl⟩ := (blob_iff (R := R) h _).1 x
     obtain ⟨_, hs, rfl⟩ := (blob_iff (R := R) h _).1 y
     exact congrArg Blob.toBlob (ha.unique hr hs)
+
+variable [Faithful R]
 
 theorem isAtom_iff (h : H) : IsAtom R h ↔ Blob.IsAtom h :=
   ⟨blobAtom, fun ha => ⟨fun x y =>
@@ -77,10 +80,10 @@ namespace Specific
 variable [Canon R H]
 
 /-- Certify an independently implemented canonical blob evaluator. -/
-theorem ofBlobEq [Blob.Canon H] (e : ∀ h : H, Blob.toBlob h = Blob.toBlob (canon R h)) :
+theorem ofBlobEq [Blob.Canon R] [Blob.Canon H] (e : ∀ h : H, Blob.toBlob h = Blob.toBlob (canon R h)) :
     Specific R H where
   commutes h b := by
-    simp only [Blob.IsImage, Canon.spec, exists_eq_left]
+    simp only [Canon.spec, exists_eq_left]
     exact Iff.of_eq (congrArg (b = ·) (e h))
 
 variable [Specific R H]
@@ -89,8 +92,14 @@ theorem image_iff (h : H) (r : R) : IsImage h r ↔ r = project R h := Canon.spe
 
 theorem image (h : H) : CanonImage h (project R h) := Canon.image h
 
+/-- Equality of whole image sets needs no singleton byte encoding. -/
+theorem blobImageEq (h : H) : Blob.ImageEq h (project R h) :=
+  Image.Composes.ofCanonImage (image h)
+
+variable [Blob.Canon R]
+
 theorem blobImage (h : H) : Blob.CanonImage h (Blob.toBlob (project R h)) :=
-  (Images.canonImage_iff h _).1 (image h)
+  (blobImageEq (R := R) h).symm.canonImage (Canon.image _)
 
 /-- Opt-in evaluator. No competing global `Blob.Canon H` instance is installed. -/
 @[instance_reducible] def blobCanon : Blob.Canon H :=

@@ -1,39 +1,26 @@
 module
 
-public import Silmaril.Prelude.Header.Category.Defs
+public import Silmaril.Prelude.Image.Category.Defs
 
 /-! # Comparisons of specific and relational morphisms -/
 
 @[expose] public section
 
-namespace Silmaril.Header
+namespace Silmaril.Image
 
 open CategoryTheory
 
 universe u
-variable {R : Type u} [Blob.Image R] [Blob.Canon R] [Faithful R]
+variable {R : Type u}
 variable {P Q : R → Prop}
 
 theorem Mode.singleton (m : Mode) {α : Type u} {a b : α}
     (h : ∀ r, m.rel (r = a) (r = b)) : b = a := by
   cases m <;> first | exact (h a rfl).symm | exact h b rfl | exact (h b).2 rfl
 
-/-- Raw and byte morphism conditions coincide in all three modes. -/
-theorem Mode.blob_iff (m : Mode) {X Y : Type u} [Image R X] [Blob.Image X] [Images R X]
-    [Image R Y] [Blob.Image Y] [Images R Y] (x : X) (y : Y) :
-    (∀ r : R, m.rel (IsImage x r) (IsImage y r)) ↔
-      (∀ b, m.rel (Blob.IsImage x b) (Blob.IsImage y b)) := by
-  cases m <;> first
-    | exact Images.inclusion_iff x y | exact Images.inclusion_iff y x | exact Images.imageEq_iff x y
-
-theorem ImagesBundle.Hom.blobs {m : Mode} {X Y : ImagesBundle R m} (f : X.Hom Y)
-    (x : X.carrier) (b : Blob) : m.rel (X.blobImage.IsImage x b) (Y.blobImage.IsImage (f.fn x) b) :=
-  (@Mode.blob_iff R _ _ _ m _ _ X.rawImage X.blobImage X.law Y.rawImage Y.blobImage Y.law
-    x (f.fn x)).1 (f.respects x) b
-
 namespace ImagesObj
 
-/-- Weaken pointwise equality to either inclusion, keeping both relations. -/
+/-- Weaken pointwise equality to either inclusion, keeping the selected relation. -/
 def weaken (m : Mode) : ImagesObj R .exact P ⥤ ImagesObj R m P where
   obj X := ⟨{ X.obj with }, X.property⟩
   map f := ObjectProperty.homMk ⟨f.hom.fn, fun x r => m.ofIff (f.hom.respects x r)⟩
@@ -49,10 +36,9 @@ end ImagesObj
 
 namespace SpecificObj
 
-/-- Forget only the evaluator, retaining the original raw and blob interpretations. -/
+/-- Forget only the evaluator, retaining the selected relation. -/
 def asImages (m : Mode) (X : SpecificObj R P) : ImagesObj R m P :=
-  ⟨{ carrier := X.obj.carrier, rawImage := X.obj.rawImage, blobImage := X.obj.blobImage,
-     law := X.obj.law.toImages },
+  ⟨{ carrier := X.obj.carrier, rawImage := X.obj.rawImage },
    fun x r hr => (X.obj.evaluator.spec x r).mp hr ▸ X.property x⟩
 
 theorem respects_iff {X Y : SpecificObj R P} (f : X.obj.carrier → Y.obj.carrier) (x) :
@@ -87,4 +73,4 @@ theorem toImages_weaken (m : Mode) :
     toImages (P := P) .exact ⋙ ImagesObj.weaken m = toImages m := rfl
 
 end SpecificObj
-end Silmaril.Header
+end Silmaril.Image
