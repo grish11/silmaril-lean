@@ -89,6 +89,12 @@ theorem iff_exists (s : S) (h : H) :
   ⟨fun ⟨r, mem, seen⟩ => ⟨r, mem, (iff_read s r).2 seen⟩,
    fun ⟨r, mem, seen⟩ => ⟨r, mem, (iff_read s r).1 seen⟩⟩
 
+/-- Enlarging the set of candidate headers preserves a match. -/
+theorem mono {K : Type w} [Silmaril.Image Raw K] {k : K}
+    (incl : ∀ r : Raw, Silmaril.IsImage h r → Silmaril.IsImage k r) :
+    SQLiteHeader s h → SQLiteHeader s k :=
+  fun ⟨r, hr, seen⟩ => ⟨r, incl r hr, seen⟩
+
 theorem iff_of_canonImage (hr : Silmaril.CanonImage h r) :
     SQLiteHeader s h ↔ SQLiteHeader s r :=
   (iff_read_of_image hr).trans (iff_read s r).symm
@@ -135,6 +141,10 @@ instance [Bytes S] [Silmaril.Canon Raw H] (s : S) (h : H) : Decidable (SQLiteHea
 theorem iff_readRaw? [Bytes S] [Silmaril.Canon Raw H] (s : S) (h : H) :
     SQLiteHeader s h ↔ readRaw? s = some (canon Raw h) :=
   (iff_bytes s h).trans (Raw.decode?_iff _ _).symm
+
+theorem readRaw?_isSome [Bytes S] (s : S) : (readRaw? s).isSome ↔ 100 ≤ (bytes s).size := by
+  rw [readRaw?, Raw.decode?_isSome, ByteArray.size_extract]
+  omega
 
 theorem iff_raw_read? [Bytes S] [Silmaril.Canon Raw H] (s : S) (h : H) :
     SQLiteHeader s h ↔ Raw.read? (View.ofByteArray (bytes s)) = some (canon Raw h) :=
