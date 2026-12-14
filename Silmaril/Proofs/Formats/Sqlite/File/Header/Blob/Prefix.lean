@@ -2,14 +2,15 @@ module
 
 public import Silmaril.Formats.Sqlite.File.Header.Blob.Defs
 import Silmaril.Formats.Sqlite.File.Header.Raw.Thms
+import Silmaril.Prelude.Header.Thms
 
 public section
 
 namespace Silmaril.Proofs.Formats.Sqlite.File.Header.Blob
 
 open Silmaril.Formats.Sqlite.File
-open Header (Raw)
-open Header.Raw (Validated)
+open Silmaril.Formats.Sqlite.File.Header (Raw)
+open Silmaril.Formats.Sqlite.File.Header.Raw (Validated)
 
 theorem validated_ext {h k : Validated} (e : h.raw = k.raw) : h = k := by
   rcases h with ⟨r, a, ha⟩
@@ -112,5 +113,20 @@ theorem iff_witness {S : Type u} [Blob.Image S] {H : Type v} [Silmaril.Image Raw
     exact ⟨r, hr, t, hb⟩
   · rintro ⟨r, hr, t, ht⟩
     exact ⟨r, hr, _, ht, (tail _ r).2 ⟨t, rfl⟩⟩
+
+theorem iff_overlap {S : Type u} [Silmaril.Image Raw S] [Blob.Image S] [Blob.SQLiteHeaders S]
+    {H : Type v} [Silmaril.Image Raw H] (s : S) (h : H) :
+    Blob.SQLiteHeader s h ↔ ∃ r : Raw, IsImage s r ∧ IsImage h r := by
+  have exactPrefix (r t : Raw) : ReadAt (Blob.segment ⟨0, 100⟩) (Blob.toBlob r) t ↔ r = t := by
+    rw [at_iff_extract]
+    change (Erased.mk r.encode).out.extract 0 100 = t.encode ↔ _
+    have self : r.encode.extract 0 100 = r.encode := r.size ▸ ByteArray.extract_zero_size
+    rw [Erased.out_mk, self, ← Raw.decode?_iff, Raw.decode?_encode, Option.some.injEq]
+  constructor
+  · rintro ⟨t, ht, b, hb, seen⟩
+    obtain ⟨r, hr, rfl⟩ := (Silmaril.Header.Images.blob_iff (R := Raw) s b).1 hb
+    exact ⟨t, (exactPrefix r t).1 seen ▸ hr, ht⟩
+  · rintro ⟨r, hr, ht⟩
+    exact ⟨r, ht, _, (Silmaril.Header.Images.mem_iff s r).1 hr, (exactPrefix r r).2 rfl⟩
 
 end Silmaril.Proofs.Formats.Sqlite.File.Header.Blob

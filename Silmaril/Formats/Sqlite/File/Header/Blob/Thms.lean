@@ -3,6 +3,7 @@ module
 public import Silmaril.Formats.Sqlite.File.Header.Blob.Defs
 public import Silmaril.Formats.Sqlite.File.Header.Raw.Thms
 public import Silmaril.Prelude.Blob.Facts.Defs
+public import Silmaril.Prelude.Header.Thms
 import Silmaril.Prelude.Image.Facts.Thms
 import Silmaril.Proofs.Formats.Sqlite.File.Header.Blob.Prefix
 
@@ -20,8 +21,7 @@ theorem isImage_iff_decode? (r : Raw) (b : ByteArray) :
   Erased.mk_inj.trans (decode?_iff b r).symm
 
 @[simp] theorem toBlob_inj {r s : Raw} : Blob.toBlob r = Blob.toBlob s ↔ r = s :=
-  ⟨fun e => Option.some.inj ((decode?_encode r).symm.trans
-    ((decode?_iff _ s).2 (Erased.mk_inj.mp e))), congrArg Blob.toBlob⟩
+  ⟨Silmaril.Header.Faithful.injective, congrArg Blob.toBlob⟩
 
 theorem extract_iff_read? (b : ByteArray) (r : Raw) :
     b.extract 0 100 = r.encode ↔ Raw.read? (View.ofByteArray b) = some r :=
@@ -176,6 +176,13 @@ theorem iff_mem_of_match [IsAtom s] (hr : SQLiteHeader s r) :
   ⟨fun hh => let ⟨_, mem, seen⟩ := (iff_exists s h).1 hh; unique_raw seen hr ▸ mem,
    fun mem => (iff_exists s h).2 ⟨r, mem, hr⟩⟩
 
+/-- A uniquely readable prefix suffices even when the tail has many images. -/
+theorem iff_mem_of_readBoth (hr : ReadBoth (segment ⟨0, 100⟩) s r) :
+    SQLiteHeader s h ↔ Silmaril.IsImage h r :=
+  ⟨fun ⟨t, mem, seen⟩ =>
+    Raw.toBlob_inj.mp ((valEq_iff_toBlob_eq r t).1 (hr.1.valEq seen)) ▸ mem,
+   fun mem => ⟨r, mem, hr.read⟩⟩
+
 theorem iff_mem [Bytes S] (e : readRaw? s = some r) :
     SQLiteHeader s h ↔ Silmaril.IsImage h r :=
   iff_mem_of_match ((iff_readRaw? s r).2 e)
@@ -221,3 +228,45 @@ theorem canonImage [IsAtom s] {h : Validated} (hh : SQLiteHeader s h) : Silmaril
   ⟨hh, fun hk => unique hk hh⟩
 
 end Silmaril.Blob.SQLiteHeader
+
+namespace Silmaril.Blob
+
+open Formats.Sqlite.File.Header (Raw)
+
+universe u v
+variable {H : Type v} [Silmaril.Image Raw H] {S : Type u} [Image S]
+
+/-- If the source is itself a set of whole headers, prefix recognition is overlap. -/
+theorem SQLiteHeader.iff_overlap [Silmaril.Image Raw S] [SQLiteHeaders S] (s : S) (h : H) :
+    SQLiteHeader s h ↔ ∃ r : Raw, Silmaril.IsImage s r ∧ Silmaril.IsImage h r :=
+  Proofs.Formats.Sqlite.File.Header.Blob.iff_overlap s h
+
+variable [Image H]
+
+theorem SQLiteHeaders.blob_iff [SQLiteHeaders H] (h : H) (b : Blob) :
+    IsImage h b ↔ ∃ r : Raw, Silmaril.IsImage h r ∧ b = toBlob r :=
+  Header.Images.blob_iff h b
+
+/-- A width guarantee without the nonemptiness required by `Blob.Sized`. -/
+theorem SQLiteHeaders.length_eq [SQLiteHeaders H] {h : H} {b : Blob} (hb : IsImage h b) :
+    length b = 100 :=
+  let ⟨r, _, e⟩ := (SQLiteHeaders.blob_iff h b).1 hb
+  e.symm ▸ Sized.size_eq (Silmaril.Canon.image r).mem
+
+variable [Silmaril.Canon Raw H] [SpecificSQLiteHeader H]
+
+/-- Supply bytes from the specific header when there is no independent provider. -/
+@[instance_reducible] def SpecificSQLiteHeader.provider : Bytes H :=
+  ⟨fun h => (SpecificSQLiteHeader.raw h).encode, Header.Specific.blobImage (R := Raw)⟩
+
+theorem SQLiteHeader.iff_specific (s : S) (h : H) :
+    SQLiteHeader s h ↔ SQLiteHeader s (SpecificSQLiteHeader.raw h) :=
+  SQLiteHeader.iff_canon s h
+
+theorem SQLiteHeader.iff_prefix [BlobLike S] (s : S) (h : H) :
+    SQLiteHeader s h ↔ IsPrefix h s := by
+  rw [IsPrefix, Silmaril.Image.satisfies_iff (Header.Specific.blobImage (R := Raw) h),
+    Silmaril.Image.satisfies_iff_canon]
+  exact SQLiteHeader.iff_append (Silmaril.Canon.image s) (Header.Specific.image h)
+
+end Silmaril.Blob

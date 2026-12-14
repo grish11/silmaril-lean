@@ -2,6 +2,8 @@ module
 
 public import Silmaril.Formats.Sqlite.File.Header.Raw.Defs
 public import Silmaril.Prelude.Blob.Sized.Defs
+public import Silmaril.Prelude.Header.Defs
+import Silmaril.Prelude.Header.Thms
 
 /-! # Blob images of SQLite database file headers
 
@@ -40,6 +42,15 @@ instance : Blob.Image Validated := Blob.imageOfBytes fun (h : Validated) => h.ra
 instance : Blob.Bytes Validated := Blob.Bytes.ofFn fun (h : Validated) => h.raw.encode
 instance : Blob.Sized Validated := Blob.Sized.ofBytes 100 fun h => h.raw.size
 
+instance : Silmaril.Header.Faithful Raw where
+  injective := by
+    rintro ⟨⟨a⟩, _⟩ ⟨⟨b⟩, _⟩ e
+    have eq : a = b := Erased.mk_inj.mp e
+    cases eq; rfl
+
+instance : Silmaril.Header.Specific Raw Raw := Silmaril.Header.Specific.ofBlobEq fun _ => rfl
+instance : Silmaril.Header.Specific Raw Validated := Silmaril.Header.Specific.ofBlobEq fun _ => rfl
+
 end Silmaril.Formats.Sqlite.File.Header.Raw
 
 namespace Silmaril.Blob
@@ -54,6 +65,32 @@ variable {S : Type u} [Image S] {H : Type v} [Silmaril.Image Raw H]
 Neither a byte interpretation of `H` nor admission by SQLite is required. -/
 class SQLiteHeader (s : S) (h : H) : Prop where
   witness : ∃ r : Raw, Silmaril.IsImage h r ∧ Read (segment ⟨0, 100⟩) s r
+
+/-- Whole headers. The two sets of images correspond exactly under raw encoding. -/
+abbrev SQLiteHeaders (H : Type v) [Silmaril.Image Raw H] [Image H] :=
+  Header.Images Raw H
+
+/-- Whole headers with a computable unique raw image for each state. -/
+abbrev SpecificSQLiteHeader (H : Type v) [Silmaril.Image Raw H] [Image H] [Silmaril.Canon Raw H] :=
+  Header.Specific Raw H
+
+namespace SpecificSQLiteHeader
+
+variable [Image H] [Silmaril.Canon Raw H] [SpecificSQLiteHeader H]
+
+abbrev raw (h : H) : Raw := Header.project Raw h
+
+/-- All 23 slots, including magic and expansion, at their exact wire widths. -/
+abbrev slot (h : H) (f : Raw.Field) : Vector UInt8 f.width :=
+  Header.field Raw (fun r => r.slot f) h
+
+/-- Unsigned big-endian wire value. No sentinel, sign or Boolean conversion. -/
+abbrev value (h : H) (f : Raw.Field) : Nat := Header.field Raw (fun r => r.value f) h
+
+/-- The interpreted fields, only when the database header parser accepts them. -/
+abbrev project? (h : H) : Option Formats.Sqlite.File.Header := Header.field Raw Raw.project? h
+
+end SpecificSQLiteHeader
 
 namespace SQLiteHeader
 

@@ -1,6 +1,6 @@
 module
 
-import Silmaril.Formats.Sqlite.File.Header.Blob.Thms
+import Silmaril.Formats.Sqlite.File.Header.Blob.Window.Thms
 import Silmaril.Formats.Sqlite.File.Write.Defs
 
 namespace Silmaril.Formats.Sqlite.File.Header
@@ -109,5 +109,43 @@ example (tail : ByteArray) (h : Validated) : ¬ SQLiteHeader (malformed.encode +
   fun hh =>
     let eq : h.raw = malformed := SQLiteHeader.canon_eq hh (SQLiteHeader.of_append_bytes malformed tail)
     (show ¬ malformed.Valid by decide +kernel) (eq ▸ h.valid)
+
+example : Blob.SpecificSQLiteHeader.value first .pageSize = 1 ∧
+    Blob.SpecificSQLiteHeader.value first .incrementalVacuum = 1 ∧
+    Blob.SpecificSQLiteHeader.value second .incrementalVacuum = 2 := by decide +kernel
+
+example : Blob.SpecificSQLiteHeader.project? first = some first.header := first.accepted
+
+-- Supply exactly the whole-header images for the same sets.
+section
+local instance : Blob.Image Target :=
+  ⟨fun h b => ∃ r : Raw, Silmaril.IsImage h r ∧ Blob.IsImage r b⟩
+
+local instance : Blob.SQLiteHeaders Target := ⟨fun _ _ => Iff.rfl⟩
+
+example : SQLiteHeader Target.either Target.onlyFirst :=
+  (SQLiteHeader.iff_overlap _ _).2 ⟨first.raw, Or.inl rfl, rfl⟩
+
+example (b : Blob) : ¬ Blob.IsImage Target.empty b :=
+  fun ⟨_, impossible, _⟩ => impossible
+end
+
+-- A file longer than the header can match it, but cannot be a whole-header image.
+example {H : Type} [Silmaril.Image Raw H] [Blob.Image H] [Blob.SQLiteHeaders H] (h : H) :
+    ¬ Blob.IsImage h (Blob.ofBytes (first.raw.encode.push 42)) := by
+  intro hb
+  have size := Blob.SQLiteHeaders.length_eq hb
+  simp [show first.raw.encode.size = 100 from first.raw.size] at size
+
+-- Only the first 100 bytes are observed, irrespective of total extent.
+private def sparse (r : Raw) (n : Nat) : Blob.Window :=
+  ⟨⟨0, 100 + n⟩, fun i => r.encode[i]?⟩
+
+private theorem sparse_read (r : Raw) (n : Nat) :
+    SQLiteHeader.readWindow? (sparse r n) = some r :=
+  (SQLiteHeader.readWindow?_eq_some_iff _ _).2 ⟨by simp [sparse], by simp [sparse]⟩
+
+example (n : Nat) : SQLiteHeader (sparse first.raw n) Target.either :=
+  (SQLiteHeader.iff_mem_window (sparse_read _ _)).2 (Or.inl rfl)
 
 end Silmaril.Formats.Sqlite.File.Header
