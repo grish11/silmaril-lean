@@ -31,6 +31,12 @@ meanings. With the program-order meanings, `program_eq_ppo`,
 `sequential_eq_ppo` and `program_fromCmd` give equality of concrete
 languages in both presentations. [WhileSC.Shared](../../../Silmaril/X86/MemoryModel/PomsetRun/WhileSC/Shared/Thms.lean)
 transports finite and infinite observations without changing the SC model.
+With decidable thread and address equality, `finishes_iff_word_completes`
+uses the [SC word bridge](../../../Silmaril/X86/MemoryModel/BrookesSC/While/Thms.lean).
+Finite completion is equivalent to a linearization licensed by the translated
+program and contiguous completion of `Word.eval scLetter` on that same
+event list between the specified heaps. This gives no equality of shuffled
+command denotations or full abstraction.
 The [PwT assignment comparison](../logic/pwt-sparc-assignments.md) concerns
 different observations of a restricted fragment.
 
