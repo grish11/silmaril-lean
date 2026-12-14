@@ -465,6 +465,57 @@ theorem observeTimestampColumnAt_readFile_agrees_with_arrowSlots {input : KBytes
   Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowSlots
     wire hindex hmd hslots
 
+/-- Conditional reader agreement only: this does not claim Arrow reader
+completeness or a Feather V1 ↔ Arrow byte transcoder. If the existing Arrow IPC
+TIMESTAMP batch reader succeeds, and an independent Feather V1 `Physical.Wire`
+witness selects an `INT64` timestamp column whose lifted metadata matches the
+checked Arrow binding and whose ordered raw cells match the checked Arrow
+validity bits and signed decoded words, then under the same instant policy
+Feather's executable selected-column observation returns exactly the ordered
+nullable `Instant`s observed by that successful Arrow batch read; otherwise the
+same metadata rejection is exposed on the Feather side. -/
+theorem observeTimestampColumnAt_readFile_agrees_with_arrowReadBatch {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.Limits}
+    {schemaMetadata recordMetadata body : KBytes}
+    {arrowObservation : Formats.Arrow.TimestampBatch.Observation}
+    {temporal : Temporal}
+    {rawCells : List (Option Scalar)}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hread : Formats.Arrow.TimestampBatch.readBatch limits schemaMetadata recordMetadata body =
+      .ok arrowObservation)
+    (hindex : observation[index]? =
+      some ⟨arrowObservation.binding.name, .int64, .temporal temporal rawCells⟩)
+    (hmd : toArrowMetadata temporal = .ok arrowObservation.binding.metadata)
+    (hraw : ∀ {message view ticks},
+      Formats.Arrow.readMessage limits recordMetadata = .ok message →
+      Formats.Arrow.TimestampBatch.batchView limits arrowObservation.binding message body = .ok view →
+      arrowObservation.binding.metadata.decodeBufferLE view.node.length view.values = .ok ticks →
+      List.Forall₂ (fun raw entry =>
+        match raw with
+        | none => Formats.Arrow.Body.validAt view.validity entry.2 = some false
+        | some (.int64 payload) =>
+            Formats.Arrow.Body.validAt view.validity entry.2 = some true ∧
+              arrowObservation.binding.metadata.decode payload = entry.1
+        | some _ => False) rawCells ticks.zipIdx) :
+    match Arrow.checkInstantMetadata policy arrowObservation.binding.metadata with
+    | .ok _ =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .ok ⟨arrowObservation.binding.name, temporal,
+            arrowObservation.slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))⟩
+    | .error err =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .error (.column index (.metadata err)) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowReadBatch
+    wire hread hindex hmd hraw
+
 end FeatherV1
 
 /-! ## SQLite laws -/

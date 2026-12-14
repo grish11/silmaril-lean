@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.TimeSeriesTimestamp.Defs
+import Silmaril.Formats.Arrow.TimestampBatch.Thms
 import Silmaril.Formats.ColumnarTimestamp.Thms
 import Silmaril.Formats.DatetimeInterop.Thms
 import Silmaril.Formats.Feather.V1.Physical.Thms
@@ -1005,6 +1006,118 @@ theorem featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowSlots {inpu
             ⟨name, .int64, .temporal temporal rawCells⟩ = .error (.metadata err) :=
         featherV1_observeTimestampColumn_policy_rejects hmd htz
       simp [hcomplete, FeatherV1.observeTimestampColumnAt, hindex, Except.mapError, hcolumn]
+
+private theorem featherV1_arrowEntries_agree_with_slots
+    {binding : Formats.Arrow.TimestampBatch.Binding} {validity : KBytes}
+    {rawCells : List (Option FeatherV1.Scalar)}
+    {entries : List (Formats.Arrow.TimestampBatch.Value binding × Nat)}
+    {slots : Formats.Arrow.TimestampBatch.Column binding}
+    (hraw : List.Forall₂ (fun raw entry =>
+      match raw with
+      | none => Formats.Arrow.Body.validAt validity entry.2 = some false
+      | some (.int64 payload) =>
+          Formats.Arrow.Body.validAt validity entry.2 = some true ∧
+            binding.metadata.decode payload = entry.1
+      | some _ => False) rawCells entries)
+    (hplaced : List.Forall₂ (Formats.Arrow.TimestampBatch.SlotWire validity) entries slots) :
+    List.Forall₂ (fun raw slot =>
+      match raw, slot with
+      | none, none => True
+      | some (.int64 payload), some ticks => binding.metadata.decode payload = ticks
+      | _, _ => False) rawCells slots := by
+  induction hraw generalizing slots with
+  | nil =>
+      cases hplaced
+      exact .nil
+  | @cons raw entry raws entries hhead htail ih =>
+      cases hplaced with
+      | @cons entry' slot entries' slots' hslot hplaced' =>
+          constructor
+          · cases raw with
+            | none =>
+                rcases hslot with ⟨valid, hvalid, hvalue⟩
+                have : valid = false := by
+                  have hsome : some valid = some false := by simpa [hvalid] using hhead.symm
+                  injection hsome
+                subst valid
+                have hslotnone : slot = none := by simpa using hvalue
+                simp [hslotnone]
+            | some scalar =>
+                cases scalar with
+                | int64 payload =>
+                    rcases hslot with ⟨valid, hvalid, hvalue⟩
+                    have hbit : Formats.Arrow.Body.validAt validity entry.2 = some true := hhead.1
+                    have : valid = true := by
+                      have hsome : some valid = some true := by simpa [hvalid] using hbit.symm
+                      injection hsome
+                    subst valid
+                    have hslotsome : slot = some entry.1 := by simpa using hvalue
+                    simpa [hslotsome] using hhead.2
+                | int8 payload => cases hhead
+                | int16 payload => cases hhead
+                | int32 payload => cases hhead
+                | uint8 payload => cases hhead
+                | uint16 payload => cases hhead
+                | uint32 payload => cases hhead
+                | uint64 payload => cases hhead
+                | bool payload => cases hhead
+                | float32 payload => cases hhead
+                | float64 payload => cases hhead
+          · exact ih hplaced'
+
+theorem featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowReadBatch {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.Limits}
+    {schemaMetadata recordMetadata body : KBytes}
+    {arrowObservation : Formats.Arrow.TimestampBatch.Observation}
+    {temporal : FeatherV1.Temporal}
+    {rawCells : List (Option FeatherV1.Scalar)}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hread : Formats.Arrow.TimestampBatch.readBatch limits schemaMetadata recordMetadata body =
+      .ok arrowObservation)
+    (hindex : observation[index]? =
+      some ⟨arrowObservation.binding.name, .int64, .temporal temporal rawCells⟩)
+    (hmd : FeatherV1.toArrowMetadata temporal = .ok arrowObservation.binding.metadata)
+    (hraw : ∀ {message view ticks},
+      Formats.Arrow.readMessage limits recordMetadata = .ok message →
+      Formats.Arrow.TimestampBatch.batchView limits arrowObservation.binding message body = .ok view →
+      arrowObservation.binding.metadata.decodeBufferLE view.node.length view.values = .ok ticks →
+      List.Forall₂ (fun raw entry =>
+        match raw with
+        | none => Formats.Arrow.Body.validAt view.validity entry.2 = some false
+        | some (.int64 payload) =>
+            Formats.Arrow.Body.validAt view.validity entry.2 = some true ∧
+              arrowObservation.binding.metadata.decode payload = entry.1
+        | some _ => False) rawCells ticks.zipIdx) :
+    match Arrow.checkInstantMetadata policy arrowObservation.binding.metadata with
+    | .ok _ =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .ok ⟨arrowObservation.binding.name, temporal,
+            arrowObservation.slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))⟩
+    | .error err =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .error (.column index (.metadata err)) := by
+  obtain ⟨_, _, _, _, message, view, ticks,
+      _, _, hmessage, hview, hticks, hplaced, _, _⟩ :=
+    Formats.Arrow.TimestampBatch.readBatch_sound hread
+  have hslots := featherV1_arrowEntries_agree_with_slots
+    (binding := arrowObservation.binding) (validity := view.validity)
+    (rawCells := rawCells) (entries := ticks.zipIdx) (slots := arrowObservation.slots)
+    (hraw hmessage hview hticks) hplaced
+  exact
+    featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowSlots
+      (framing := framing) (policy := policy) (index := index)
+      (table := table) (cells := cells) (observation := observation)
+      (name := arrowObservation.binding.name) (temporal := temporal) (rawCells := rawCells)
+      (binding := arrowObservation.binding) (slots := arrowObservation.slots)
+      wire hindex hmd hslots
 
 /-! ## SQLite laws -/
 
