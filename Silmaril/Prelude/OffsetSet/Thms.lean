@@ -79,6 +79,12 @@ theorem covered_congr (e : offsets x = offsets y) : covered x = covered y := by
   unfold covered
   rw [e]
 
+theorem RightUnique.congr (h : RightUnique x) (e : offsets x = offsets y) : RightUnique y :=
+  ⟨fun hs ht => h.unique (e.symm ▸ hs) (e.symm ▸ ht)⟩
+
+theorem Positive.congr (h : Positive x) (e : offsets x = offsets y) : Positive y :=
+  ⟨fun s hs => h.pos s (e.symm ▸ hs)⟩
+
 theorem Fits.congr (h : Fits x lo hi) (e : offsets x = offsets y) : Fits y lo hi :=
   ⟨h.valid, fun s hs => h.within s (e.symm ▸ hs)⟩
 
