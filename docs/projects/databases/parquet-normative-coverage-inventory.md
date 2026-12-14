@@ -9,7 +9,7 @@ coverage. A listed family is not admitted by this document.
 | --- | --- | --- |
 | File envelope and footer | `PAR1`/trailer, footer length, compact-Thrift metadata, bounds, and version policy | [`WholeFile.Ordered.V2Int32.File`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int32/Defs.lean) composes plaintext framing, exact Compact footer bytes, flat INT32 validation and independent V2 PLAIN chunks at every leaf and group. [`Snapshot.check_flat_typed_wire`](../../../Silmaril/Formats/Parquet/Snapshot/Footer/Wire/Thms.lean) admits the corresponding mixed INT32/BYTE_ARRAY footer from exact Compact bytes and strict schema, count and interval invariants. |
 | Schema tree | Ordered root and leaves, duplicate names, physical types, repetition, converted/logical annotations | Flat leaves are covered by existing bindings. Nested paths and logical annotations remain separate clauses. |
-| Row groups and chunks | Every referenced row group and column chunk, source offsets, compressed/uncompressed sizes, and row counts | `WholeFile.Ordered` checks every footer row group and every leaf chunk, in footer order, for files whose leaves are all flat uncompressed PLAIN INT32 or BYTE_ARRAY (any number, any order). `readFile_valid` proves its reader sound. Other physical types and codecs are rejected there. [`V2Plain.File.read_columns`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Thms.lean) proves per-column admission for independent flat codec-0 V2 witnesses under the chunk and CRC conditions below. |
+| Row groups and chunks | Every referenced row group and column chunk, source offsets, compressed/uncompressed sizes, and row counts | `WholeFile.Ordered` checks every footer row group and every leaf chunk, in footer order, for files whose leaves are all flat uncompressed PLAIN INT32 or BYTE_ARRAY (any number, any order). `readFile_valid` proves its reader sound. Other physical types and codecs are rejected there. [`V2Plain.File.readFile_complete`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Reader/Thms.lean) proves whole-file reader admission and exact table agreement for independent flat codec-0 V2 PLAIN witnesses under the limits and policy below. |
 | Page framing | Page headers, V1/V2 body sizes, dictionary pages, CRC policy, and page ordering | Existing page modules cover selected profiles. Whole-file aggregation is pending outside the fixed profile. |
 | Encodings | PLAIN, dictionary, RLE/bit-packed levels, DELTA_BINARY_PACKED, DELTA_LENGTH_BYTE_ARRAY, DELTA_BYTE_ARRAY, and BYTE_STREAM_SPLIT | PLAIN and selected delta/dictionary profiles are supported independently. `BIT_PACKED` is legacy and unsupported in the current whole-file profile. Cross-product completeness is pending. |
 | Compression | UNCOMPRESSED, SNAPPY, GZIP, LZ4_RAW, ZSTD, Brotli, legacy LZ4, and LZO codec IDs and framing | UNCOMPRESSED and selected modern codec readers are supported by separate profiles. LZO is explicitly unsupported here. `WholeFile.Ordered.V2Int32.valid` allows independent chunk witnesses for codecs 0, 2 and 5 (Hadoop-framed legacy LZ4). Its projected conversion theorem requires codec 0 for every selected chunk. `WholeFile.Ordered.Codec` admits whole files of flat PLAIN INT32/BYTE_ARRAY leaves whose chunks independently use UNCOMPRESSED or raw SNAPPY. Each chunk is bound to its footer codec, and the reader is proved sound (`readFile_valid`). `WholeFile.Ordered.Zstd` extends that point with per-chunk ZSTD for both kinds. It reuses the proved codec-6 page support, its reader is proved sound, and the UNCOMPRESSED/SNAPPY point is proved included. `WholeFile.Ordered.Lz4Raw` further adds per-chunk LZ4_RAW for both kinds through the common column walk and PLAIN callback, with each LZ4_RAW page bound to the specified page-body relation; its reader is proved sound and the ZSTD point is included. `WholeFile.Ordered.Gzip` further adds per-chunk GZIP for both kinds through the common column walk and PLAIN callback, with each GZIP page bound to the RFC 1952 page-body relation. Its reader decodes one member per page and is proved sound, and the LZ4_RAW point is included. Joins with Brotli, LZO and legacy LZ4 remain pending; those chunks are rejected. [`PageBody`](parquet-page-body.md) specifies UNCOMPRESSED, GZIP (the RFC 1952 `ContainerSpec.GzipFile`), raw SNAPPY, single-frame dictionary-free ZSTD, LZ4_RAW and legacy LZ4 (the single-chunk Hadoop-framed profile [`Lz4Hadoop.Frames`](parquet-lz4-hadoop.md), no raw fallback) V1/V2 page bodies independently of decoders. The readers are proved sound for these and exact for UNCOMPRESSED and LZ4_RAW. Every Snappy chunk of an `Ordered.Codec` derivation and every ZSTD chunk of an `Ordered.Zstd` derivation is bound to it page by page. Multi-frame, skippable-frame or dictionary ZSTD remain open; GZIP pages are bound to it in the `Ordered.Gzip` point. |
@@ -71,11 +71,22 @@ at the data page offset. In `mixed_read_columns` the 154-byte file
 yields `[5, null]` and `[null, present empty bytes]` with a zero
 value-byte cap.
 
+[`File.ReaderFits`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Reader/Defs.lean)
+adds the file-byte cap and requires the chunk and CRC conditions above
+for every footer group and leaf. Under these conditions,
+[`File.readFile_complete` and `File.readFile_iff`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Reader/Thms.lean)
+prove that `Ordered.readFile` returns `File.denote`, the unique table of
+the independent mixed relation. The binder recovers the complete schema
+in leaf order. Column lengths discharge each group's alignment check.
+The reader transposes the groups and concatenates their rows in footer
+order. `mixed_read_file` checks both projections of the actual table.
+`mixed_file_limit` checks rejection of the same file at a 153-byte cap.
+
 Pairwise disjointness of chunk intervals within and across groups
-is a separate property. Mixed `Ordered.readFile` admission still needs
-the file-byte cap, traversal of all bindings and aligned groups, and
-agreement of the resulting table with `File.denote`. Mixed IPC
-emission and readback, compressed selected columns, logical UTF-8,
-nested schemas and general Parquet completeness remain outside this proof.
+is neither checked by this reader nor established by the mixed witness.
+Opaque bytes remain binary. The [Arrow event projection](../../../Silmaril/Formats/Parquet/FlatProjection/Events/Defs.lean)
+requires a UTF-8 annotation and valid text for BYTE_ARRAY. Mixed binary
+IPC emission and readback, compressed columns, logical types, nested
+schemas and general Parquet completeness remain outside this proof.
 
 Pinned references: [Parquet file and pages](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/README.md), [Thrift IDL](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift), [Encodings](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/Encodings.md), and [Logical types](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/LogicalTypes.md).
