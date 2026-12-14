@@ -42,4 +42,14 @@ theorem optional_extents {t : Lossless.Table Lossless.Bytes Int} {codecId : Int}
       slots.length = counts.numValues ∧ slots.count none = counts.nulls :=
   Proofs.Formats.Parquet.FlatColumn.Expanded.Optional.Collection.optional_extents h
 
+/-- The level prefix has a fixed length. Lawfulness of the effective codec
+on the value suffix then fixes all slots, including null positions. -/
+theorem OptionalV2PageWith.unique_of_lawful {t : Lossless.Table Lossless.Bytes Int}
+    {codecId : Int} {sizes : ScalarPage.Sizes} {counts : V2Counts} {flag : Option Bool}
+    {stored : List UInt8} {xs ys : List (Option Int32)}
+    (h : OptionalV2PageWith t codecId sizes counts flag stored xs)
+    (k : OptionalV2PageWith t codecId sizes counts flag stored ys)
+    (law : (t.interpret (ScalarPage.v2Codec codecId flag)).Lawful) : xs = ys :=
+  Proofs.Formats.Parquet.FlatColumn.Expanded.Optional.Collection.unique_of_lawful h k law
+
 end Silmaril.Formats.Parquet.FlatColumn.Expanded
