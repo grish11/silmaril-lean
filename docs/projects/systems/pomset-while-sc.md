@@ -15,6 +15,35 @@ tracks silent and visible steps of control machines. None of these results
 identifies saturated store traces with labelled partial orders. The comparisons
 below use the [pomset machine bridge](../pomset-runs.md).
 
+## Shared WHILE entry points
+
+[Pomset.While.Shared](../../../Silmaril/Semantics/Pomset/While/Shared/Thms.lean)
+uses the existing sequential and parallel syntax folds. `parallel_toPar`
+preserves the sequential interpretation. Mapping leaves and guards
+precomposes their handlers, as `sequential_map` and `parallel_map` show.
+The generic handlers can interpret extension leaves.
+
+[SparcTso.WhilePO.Shared](../../../Silmaril/Semantics/SparcTso/WhilePO/Shared/Thms.lean)
+uses the [unfenced syntax translation](../../../Silmaril/Semantics/While/SparcTso/Syntax/Thms.lean)
+on assignment-only trees (`Empty` extension alphabet).
+`parallel_eq_denote` commutes with translation for arbitrary leaf and test
+meanings. With the program-order meanings, `program_eq_ppo`,
+`sequential_eq_ppo` and `program_fromCmd` give equality of concrete
+languages in both presentations. [WhileSC.Shared](../../../Silmaril/X86/MemoryModel/PomsetRun/WhileSC/Shared/Thms.lean)
+transports finite and infinite observations without changing the SC model.
+The [PwT assignment comparison](../logic/pwt-sparc-assignments.md) concerns
+different observations of a restricted fragment.
+
+The [quotation regression](../../../Silmaril/Proofs/X86/MemoryModel/PomsetRun/WhileSC/Shared/Examples.lean)
+interprets `while%[while x = 0 do { x := 1 }]` at `Program String UInt8 Empty`.
+From a heap with zero at x, the first test succeeds, the body writes one
+and the second test exits. The trace retains all three literal skips.
+
+```sh
+lake build --wfail +Silmaril.Proofs.X86.MemoryModel.PomsetRun.WhileSC.Shared.Examples
+lake env leanchecker --fresh Silmaril.Proofs.X86.MemoryModel.PomsetRun.WhileSC.Shared.Examples
+```
+
 ## Interfaces and comparisons
 
 * [Pomset.While](../../../Silmaril/Semantics/Pomset/While/Defs.lean) accepts
@@ -91,6 +120,16 @@ gives the following rules for any machine.
   two occurrence sets, respecting each order and checking all actions
   against one shared path. A finite peer must also be fully covered.
 
+[Infinite sequencing](../../../Silmaril/Machine/PomsetRun/While/Sequence/Thms.lean)
+gives the exact disjunction `runsForever_seq_iff` for a specified stream
+and path. Either the left runs forever and the right language has a member,
+or some finite prefix fully schedules a left member and the right runs
+forever from the cut. In the second case every prefix transition must hold
+on the specified path. The cut is the position of the first right occurrence
+and can be zero for an empty left pomset. `runsForever_unroll_succ` applies
+both cases to divergence inside the body of a bounded unrolling. It requires
+a selectable continuation but no execution of that continuation.
+
 [SC locality](../../../Silmaril/X86/MemoryModel/PomsetRun/WhileSC/Locality/Thms.lean)
 separates two claims on a chosen word or stream. Absence of writes to a
 cell preserves its value. If there are also no reads of that cell, one
@@ -111,4 +150,6 @@ lake build --wfail +Silmaril.X86.MemoryModel.PomsetRun.WhileSC.Thms +Silmaril.Pr
 lake env leanchecker --fresh Silmaril.Proofs.X86.MemoryModel.PomsetRun.WhileSC.Interference
 lake build --wfail +Silmaril.Proofs.X86.MemoryModel.PomsetRun.WhileSC.Counter
 lake env leanchecker --fresh Silmaril.Proofs.X86.MemoryModel.PomsetRun.WhileSC.Counter
+lake build --wfail +Silmaril.Machine.PomsetRun.While.Sequence.Thms
+lake env leanchecker --fresh Silmaril.Machine.PomsetRun.While.Sequence.Thms
 ```

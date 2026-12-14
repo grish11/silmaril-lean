@@ -13,17 +13,31 @@ coverage. A listed family is not admitted by this document.
 | Page framing | Page headers, V1/V2 body sizes, dictionary pages, CRC policy, and page ordering | Existing page modules cover selected profiles. Whole-file aggregation is pending outside the fixed profile. |
 | Encodings | PLAIN, dictionary, RLE/bit-packed levels, DELTA_BINARY_PACKED, DELTA_LENGTH_BYTE_ARRAY, DELTA_BYTE_ARRAY, and BYTE_STREAM_SPLIT | PLAIN and selected delta/dictionary profiles are supported independently. `BIT_PACKED` is legacy and unsupported in the current whole-file profile. Cross-product completeness is pending. |
 | Compression | UNCOMPRESSED, SNAPPY, GZIP, LZ4_RAW, ZSTD, Brotli, legacy LZ4, and LZO codec IDs and framing | UNCOMPRESSED and selected modern codec readers are supported by separate profiles. LZO is explicitly unsupported here. `WholeFile.Ordered.V2Int32.valid` allows independent chunk witnesses for codecs 0, 2 and 5 (Hadoop-framed legacy LZ4). Its projected conversion theorem requires codec 0 for every selected chunk. `WholeFile.Ordered.Codec` admits whole files of flat PLAIN INT32/BYTE_ARRAY leaves whose chunks independently use UNCOMPRESSED or raw SNAPPY. Each chunk is bound to its footer codec, and the reader is proved sound (`readFile_valid`). `WholeFile.Ordered.Zstd` extends that point with per-chunk ZSTD for both kinds. It reuses the proved codec-6 page support, its reader is proved sound, and the UNCOMPRESSED/SNAPPY point is proved included. `WholeFile.Ordered.Lz4Raw` further adds per-chunk LZ4_RAW for both kinds through the common column walk and PLAIN callback, with each LZ4_RAW page bound to the specified page-body relation; its reader is proved sound and the ZSTD point is included. `WholeFile.Ordered.Gzip` further adds per-chunk GZIP for both kinds through the common column walk and PLAIN callback, with each GZIP page bound to the RFC 1952 page-body relation. Its reader decodes one member per page and is proved sound, and the LZ4_RAW point is included. Joins with Brotli, LZO and legacy LZ4 remain pending; those chunks are rejected. [`PageBody`](parquet-page-body.md) specifies UNCOMPRESSED, GZIP (the RFC 1952 `ContainerSpec.GzipFile`), raw SNAPPY, single-frame dictionary-free ZSTD, LZ4_RAW and legacy LZ4 (the single-chunk Hadoop-framed profile [`Lz4Hadoop.Frames`](parquet-lz4-hadoop.md), no raw fallback) V1/V2 page bodies independently of decoders. The readers are proved sound for these and exact for UNCOMPRESSED and LZ4_RAW. Every Snappy chunk of an `Ordered.Codec` derivation and every ZSTD chunk of an `Ordered.Zstd` derivation is bound to it page by page. Multi-frame, skippable-frame or dictionary ZSTD remain open; GZIP pages are bound to it in the `Ordered.Gzip` point. |
-| Repetition and definition | Required, optional, repeated leaves, level cardinality, and row reconstruction, including LIST and MAP conventions | Flat required/optional leaves are supported in selected readers. Nested LIST and MAP reconstruction is pending. |
+| Repetition and definition | Required, optional, repeated leaves, level cardinality, and row reconstruction, including LIST and MAP conventions | For flat codec-0 V2 PLAIN BYTE_ARRAY, [`decodeByteArray_iff` and `columnWire`](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/ByteArray/Thms.lean) connect independent required or optional level and value bytes to the actual callback and the ordered column relation. Nested LIST and MAP reconstruction is pending. |
 | Logical types | DATE, TIME, TIMESTAMP, DECIMAL, UUID, JSON, BSON, interval, and modern logical-type IDs with physical constraints | Several typed profiles exist. Legacy converted annotations and modern IDs are tracked separately. They are not yet one arbitrary heterogeneous carrier. |
 | Optional sections | Column indexes, offset indexes, bloom filters, encryption metadata, page checksums, and key/value metadata | Optional sections are handled only by the modules that explicitly admit them. |
 | Encryption and external dependencies | Key material, AAD, external resources, and environment-indexed interpretation | Byte-only validity excludes these until an explicit environment-indexed relation is added. |
 | Observation | Ordered schema, names, nullability, rows, and physical provenance | [`V2Int32.valid_lawful` and `File.convert_project`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int32/Thms.lean) prove a unique full INT32 table at fixed snapshot and framing limits and exact IPC readback of nonempty ordered projections. Selected chunks require codec 0 and the source and output bounds. Physical evidence and group boundaries remain in the file witness. |
 
 The [independent INT32 profile](parquet-whole-file-relation.md#independent-whole-file-int32-table)
-still leaves heterogeneous leaf interpretation open. A next step is to
-compose the [PLAIN BYTE_ARRAY wire law](../../../Silmaril/Formats/Parquet/Plain/ByteArray/Thms.lean)
-with V2 definition levels and typed footer evidence. A mixed table needs
-to distinguish absent values from present empty byte strings. UTF-8
-interpretation requires its own annotation and text evidence.
+covers the full file. For BYTE_ARRAY, the [page witness](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/ByteArray/Defs.lean)
+splits the codec-0 body at the declared definition length. The mask
+accounts for all rows and nulls. Only present slots contribute a
+four-byte little-endian length and that many opaque bytes. The
+[regression](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/ByteArray/Examples.lean)
+distinguishes a null from a present empty value. The latter consumes
+four zero bytes. A nonempty remainder inside an otherwise admitted
+body produces the PLAIN trailing-bytes error.
+
+Both page sizes and the slot count must fit their signed 32-bit and
+configured limits. Each value length must be below `2^31` and at most
+`maxValueBytes`. The page cap includes the definition bytes and every
+length word. With matching chunk metadata, byte-bound frames and the
+group count, `columnWire` supplies the BYTE_ARRAY premise of
+`WholeFile.Ordered`. It does not establish column policy admission.
+The next step is to generalize the independent typed footer and
+validation evidence to both physical tags and assemble the mixed
+table in schema order. Compressed BYTE_ARRAY pages and UTF-8
+interpretation require separate evidence in that profile.
 
 Pinned references: [Parquet file and pages](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/README.md), [Thrift IDL](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift), [Encodings](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/Encodings.md), and [Logical types](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/LogicalTypes.md).

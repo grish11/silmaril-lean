@@ -17,13 +17,13 @@ Open entries are research obligations, with no placeholder axioms.
 | --- | --- | --- |
 | §§2–3 | SC comparison, RA litmus tests and motivation | Background |
 | §4, Figs. 4–5 | Typed CBV variables, abstractions, application, finite products and variants, both matches, ground results, let and sequencing | [Typed compositional encoding](Source/Defs.lean) using native product, function and dependent sum types. No deep syntax, syntactic substitution or typing uniqueness proof. |
-| §§4–5, Figs. 7–10 | Left-to-right congruences and β/matches, parallel initialization, left/right steps and join, store, read-only and updating RMW, optional silent advancement | Open |
+| §§4–5, Figs. 7–10 | Left-to-right congruences and β/matches, parallel initialization, left/right steps and join, store, read-only and updating RMW, optional silent advancement | [Access](Access/Defs.lean) defines primitive premises and advancement. [Proved](Access/Thms.lean) store, read-only and updating RMW inclusion for C/A, including release preservation. Small-step term machine open. |
 | §§5.1, 6.1–2 | Rational timestamps, release views, half-open disjoint intervals, downward pointers, cycles confined to minima, initial states | Defined in [Memory](Memory/Defs.lean). [Proved](Memory/Thms.lean) initial well-formedness, pointer uniqueness, downward joins and path descent (6.5.1 under well-formedness). |
 | §§5.2, 6.3–5, Fig. 11 | Advancement equivalence, term/tree shape, preservation and execution invariants, interrupted execution with memory-only growth | Open |
 | §§7.1–2 | Higher-order value domains, countable closed trace sets, nonempty chronicles, local vs. environment messages, return, bind, shuffle with memory-relative infimum, store and partial modifiers (load, XCHG, FAA, CAS) | [Frames, validity, singleton observations](Trace/Defs.lean) and the infimum predicate defined. [Operators](Denotation/Defs.lean) and [carrier](Carrier/Defs.lean) defined. [Countability equivalence](Carrier/Thms.lean) proved even for higher-order return types. Infimum existence open. |
 | §§7.3–5, Tables 1–2 | Null, generating (loosen, expel, condense), concrete (also stutter, mumble, forward, rewind), abstract (also tighten, absorb, dilute) | [Defined](Closure/Defs.lean). [Proved](Closure/Thms.lean) pull monotonicity (7.6), validity, least closure, monotonicity, idempotence, null and concrete-to-abstract inclusion on common seeds. |
 | §§7–8.1, Apps. A/F | Substitution, monotonicity, generating closure, monad laws for concrete and abstract, castling, deferral and retroactive closure | [Proved](Denotation/Thms.lean) monotonicity (7.4) and visible read-only acquire via rewind. Others open. |
-| §§8.2–4, Apps. B–D | Context congruence, directional compositionality, operational soundness, concrete interrupted traces, abstract single-transition evaluation, directional adequacy | Open |
+| §§8.2–4, Apps. B–D | Context congruence, directional compositionality, operational soundness, concrete interrupted traces, abstract single-transition evaluation, directional adequacy | [Ground](Ground/Thms.lean) proves singleton bind and one fork schedule for C/A. [Publication](Publication/Thms.lean) proves both published and stale observations of a typed concurrent writer/reader. General results open. |
 | §8.5, Table 3, App. E | Generalized sequencing, sequencing, symmetric monoidal laws, irrelevant read introduction/elimination, atomic store, write-read deorder, RMW expansion, RMW-RMW, write-RMW, write-write and RMW-write elimination | Open |
 | WHILE extension | Finite terminating iterations, shared source interpretation and backend comparisons | Open |
 
@@ -72,7 +72,7 @@ results by itself identifies the interval model or proves contextual adequacy.
 From the repository root with its pinned toolchain and dependencies:
 
 ```sh
-make check CHECK_TARGETS='+Silmaril.Semantics.BrookesRA.Source.Defs'
+make check CHECK_TARGETS='+Silmaril.Semantics.BrookesRA.Publication.Thms'
 git ls-files "Silmaril/*BrookesRA/*.lean" | sed "s|/|.|g;s|.lean$||" | \
   xargs -I% env SILMARIL_REPLAY_MODULE=% lake env lean tools/compiler-explorer/Replay.lean
 ```
