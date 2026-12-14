@@ -17,7 +17,7 @@ coverage. A listed family is not admitted by this document.
 | Logical types | DATE, TIME, TIMESTAMP, DECIMAL, UUID, JSON, BSON, interval, and modern logical-type IDs with physical constraints | Several typed profiles exist. Legacy converted annotations and modern IDs are tracked separately. They are not yet one arbitrary heterogeneous carrier. |
 | Optional sections | Column indexes, offset indexes, bloom filters, encryption metadata, page checksums, and key/value metadata | Optional sections are handled only by the modules that explicitly admit them. |
 | Encryption and external dependencies | Key material, AAD, external resources, and environment-indexed interpretation | Byte-only validity excludes these until an explicit environment-indexed relation is added. |
-| Observation | Ordered schema, names, nullability, rows, and physical provenance | [`V2Int32.valid_lawful` and `File.convert_project`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int32/Thms.lean) prove a unique full INT32 table at fixed snapshot and framing limits and exact IPC readback of nonempty ordered projections. Selected chunks require codec 0 and the source and output bounds. [`V2Plain.valid_lawful`, `valid_ordered` and `File.project`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Thms.lean) give a unique full codec-0 mixed table at fixed snapshot and framing limits, include it in the existing ordered relation and recover each concatenated column from its rows. Physical evidence and group boundaries remain in the witnesses. |
+| Observation | Ordered schema, names, nullability, rows, and physical provenance | [`V2Int32.valid_lawful` and `File.convert_project`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int32/Thms.lean) prove a unique full INT32 table at fixed snapshot and framing limits and exact IPC readback of nonempty ordered projections. Selected chunks require codec 0 and the source and output bounds. [`V2Plain.valid_lawful`, `valid_ordered` and `File.project`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Thms.lean) give a unique full codec-0 mixed table at fixed snapshot and framing limits, include it in the existing ordered relation and recover each concatenated column from its rows. [`V2Plain.Binary.emit_readback`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Binary/Thms.lean) connects any positional projection of an eligible mixed table to native Arrow Binary readback on successful emission. |
 
 The [independent INT32 profile](parquet-whole-file-relation.md#independent-whole-file-int32-table)
 covers the full file. For BYTE_ARRAY, the [page witness](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/ByteArray/Defs.lean)
@@ -82,11 +82,28 @@ The reader transposes the groups and concatenates their rows in footer
 order. `mixed_read_file` checks both projections of the actual table.
 `mixed_file_limit` checks rejection of the same file at a 153-byte cap.
 
+The [mixed Binary projection](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Binary/Thms.lean)
+maps each request position to its source ordinal, including repetitions.
+It preserves names, nullability, group lengths and optional octets. The
+native Arrow declaration check accepts the projected rows at positive
+depth. If the recursive Binary writer emits these batches, its strict
+reader recovers that schema, one batch per group and exactly the projected
+table through EOS. Ordinary Binary uses tag 4 and signed 32-bit offsets.
+The [regressions](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Binary/Examples.lean)
+reverse the original file's two fields and read a separate packed Binary
+body with null, present empty and present `ff 00 80` slots.
+
+The [flat event converter](../../../Silmaril/Formats/Parquet/FlatProjection/Events/Defs.lean)
+requires annotated UTF-8 for BYTE_ARRAY. The
+[flat projection writer](../../../Silmaril/Formats/Parquet/FlatProjection/Defs.lean)
+uses BinaryView. The [physical tree converter](../../../Silmaril/Formats/Parquet/RecursiveSchema/Tree/Physical/Rows/Events/ToIpc/Defs.lean)
+already uses the ordinary Binary writer. Agreement of that converter's
+source observations with the independent mixed batches and general
+writer admission remain open.
+
 Pairwise disjointness of chunk intervals within and across groups
-is neither checked by this reader nor established by the mixed witness.
-Opaque bytes remain binary. The [Arrow event projection](../../../Silmaril/Formats/Parquet/FlatProjection/Events/Defs.lean)
-requires a UTF-8 annotation and valid text for BYTE_ARRAY. Mixed binary
-IPC emission and readback, compressed columns, logical types, nested
-schemas and general Parquet completeness remain outside this proof.
+is neither checked by the ordered reader nor established by the mixed
+witness. Compressed columns, logical types, nested schemas and general
+Parquet completeness remain outside this proof.
 
 Pinned references: [Parquet file and pages](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/README.md), [Thrift IDL](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift), [Encodings](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/Encodings.md), and [Logical types](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/LogicalTypes.md).
