@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Prelude.OffsetSet.Named.Defs
 public import Silmaril.Prelude.OffsetSet.Named.Map.Thms
+public import Silmaril.Prelude.OffsetSet.Named.Finset.Thms
 import Silmaril.Proofs.Prelude.OffsetSet.Named.Ownership
 
 /-! # Exact membership, certified construction and uniqueness of labelled layouts -/
@@ -49,6 +50,30 @@ theorem offsets_ofCheck (xs : List (Row L)) (h : checkDisjoint xs = true) :
 
 theorem Disjoint.ext {x y : Disjoint L} (e : x.val = y.val) : x = y := by
   cases x; cases y; cases e; rfl
+
+/-- Both directions preserve entire rows, including all labels at an empty span. -/
+def Disjoint.finsetEquiv [DecidableEq L] :
+    Disjoint L ≃ {s : Finset (Row L) // Owns (s : Set (Row L))} where
+  toFun x := ⟨x.val.toFinset, (Finite.coe_toFinset x.val).symm ▸ x.owns⟩
+  invFun s := ⟨Finite.ofFinset s.val, (Finite.members_ofFinset s.val).symm ▸ s.property⟩
+  left_inv x := Disjoint.ext (Finite.finsetEquiv.symm_apply_apply x.val)
+  right_inv s := Subtype.ext (Finite.finsetEquiv.apply_symm_apply s.val)
+
+theorem Disjoint.relabel_id (x : Disjoint L) : x.relabel id = x :=
+  Disjoint.ext (Finite.map_id x.val)
+
+theorem Disjoint.relabel_comp {M N : Type*} (f : L → M) (g : M → N) (x : Disjoint L) :
+    (x.relabel f).relabel g = x.relabel (g ∘ f) :=
+  Disjoint.ext (Finite.map_comp (rowMap f) (rowMap g) x.val)
+
+theorem Disjoint.toDisjoint_relabel {M : Type*} (f : L → M) (x : Disjoint L) :
+    toDisjoint (x.relabel f) = toDisjoint x :=
+  SortedDisjoint.ext (congrArg (offsets (α := Sorted)) (Finite.sorted_relabel f x.val))
+
+theorem toDisjoint_toNamedDisjoint [HasDisjointRows L H] (x : H) :
+    toDisjoint (toNamedDisjoint x) = toDisjoint x :=
+  SortedDisjoint.ext (by rw [offsets_toDisjoint, offsets_toDisjoint, ← erase_rows (toNamedDisjoint x)]
+                         exact (congrArg erase (rows_toFinite x)).trans (erase_rows x))
 
 theorem toFinite_eq_iff {K : Type*} [HasFiniteRows L H] [HasFiniteRows L K] (x : H) (y : K) :
     toFinite x = toFinite y ↔ rows x = rows y := by
