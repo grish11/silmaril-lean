@@ -20,6 +20,15 @@ theorem GzipColumn.unique {parts' : List (List (Option Int32))} {slots' : List (
     parts = parts' ∧ slots = slots' :=
   Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Gzip.Groups.unique h k
 
+/-- Lift per-group lengths to the signed footer counts and their sum. -/
+theorem groupCounts {α : Type} {groups : List Footer.RowGroup} {parts : List (List α)}
+    {R : Footer.RowGroup → List α → Prop} (h : List.Forall₂ R groups parts)
+    (length : ∀ g xs, R g xs → xs.length = g.numRows.toNat)
+    (nonneg : ∀ g ∈ groups, 0 ≤ g.numRows) :
+    parts.map (fun xs => (xs.length : Int)) = groups.map Footer.RowGroup.numRows ∧
+      (parts.flatten.length : Int) = (groups.map Footer.RowGroup.numRows).sum :=
+  Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Gzip.Groups.groupCounts h length nonneg
+
 /-- The observed lengths match the signed counts at every footer position and for the file. -/
 theorem GzipColumn.counts (h : GzipColumn framing binding parts slots) :
     parts.map (fun xs => (xs.length : Int)) = snapshot.metadata.rowGroups.map Footer.RowGroup.numRows ∧
