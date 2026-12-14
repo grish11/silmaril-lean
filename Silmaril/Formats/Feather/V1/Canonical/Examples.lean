@@ -15,6 +15,7 @@ public import Silmaril.Formats.Feather.V1.Physical.CategoryExamples
 public import Silmaril.Formats.Feather.V1.Physical.TemporalExamples
 import Silmaril.Formats.Feather.V1.Canonical.Thms
 import Silmaril.Formats.Feather.V1.Physical.Thms
+public import Silmaril.Formats.TimeSeriesTimestamp.Defs
 
 @[expose] public section
 
@@ -79,6 +80,35 @@ theorem mixedCategory :
 
 theorem temporal : accepts (readFile Physical.TemporalExamples.fixtureFraming) = true := by
   decide +kernel
+
+/-- The canonical refinement preserves the same typed nullable observation of
+`temporal.feather`'s first timestamp column as the mixed physical reader. -/
+theorem temporal_at_observed :
+    (match readFile Physical.TemporalExamples.fixtureFraming with
+    | .ok columns => TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAt .utcOnly 0 columns
+    | .error _ => .error (.missingColumn 0)) = .ok Physical.TemporalExamples.expectedAtObserved := by
+  have hphysicalExpected :
+      Physical.readFile Physical.TemporalExamples.fixtureFraming =
+        .ok Physical.TemporalExamples.expected := by
+    rcases Physical.TemporalExamples.fixture_wire with ⟨table, cells, wire⟩
+    exact Physical.readFile_complete wire
+  cases read : readFile Physical.TemporalExamples.fixtureFraming with
+  | ok columns =>
+      rcases readFile_sound read with ⟨table, cells, wire⟩
+      have hphysicalColumns :
+          Physical.readFile Physical.TemporalExamples.fixtureFraming = .ok columns :=
+        Physical.readFile_complete (physical_of_wire wire)
+      have hcolumns : columns = Physical.TemporalExamples.expected := by
+        have : (.ok columns : Except Physical.ProfileError (List Physical.PhysicalColumn)) =
+            .ok Physical.TemporalExamples.expected :=
+          hphysicalColumns.symm.trans hphysicalExpected
+        cases this
+        rfl
+      rw [hcolumns]
+      rfl
+  | error error =>
+      have h := temporal
+      simp [accepts, read] at h
 
 def readsMixed : Except ProfileError (List Physical.PhysicalColumn) → Bool
   | .ok observation => decide (observation = Physical.Examples.expected)
