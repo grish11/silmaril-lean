@@ -15,7 +15,7 @@ theorem fill (w : Window) (f : Fin w.span.length → UInt8) :
 theorem unique {w : Window} (covered : w.Covered) : Blob.IsAtom w := by
   constructor
   intro a b ha hb
-  apply Erased.out_inj
+  apply Blob.out_inj
   apply ByteArray.ext
   apply Array.ext'
   apply List.ext_getElem?
@@ -35,9 +35,9 @@ theorem covered {w : Window} (h : Blob.IsAtom w) : w.Covered := by
       (w.lookup (w.span.start + j.val)).getD b
     have mem (b : UInt8) : Blob.IsImage w (ofBytes (buffer (xs b))) := by
       change w.Compatible (ofBytes (buffer (xs b))).out.data.toList
-      rw [Erased.out_mk]
+      rw [Blob.out_ofBytes]
       exact fill w (fun _ => b)
-    have eq := Erased.mk_inj.mp (h.unique (mem 0) (mem 1))
+    have eq := Blob.ofBytes_inj.mp (h.unique (mem 0) (mem 1))
     have diff := congrArg (fun a : ByteArray => a.data.toList[i]?) eq
     simp [xs, hi, hole] at diff
 
@@ -64,7 +64,7 @@ theorem readBoth {w : Window} {s : Span} {xs : List UInt8} (inh : Blob.HasImage 
             List.getElem?_eq_none (by omega)]
     change segment? s (buffer v.out.data.toList) = some (ofBytes (buffer xs)).out
     rw [segment?_buffer, hv.1, ite_eq_left fit, eq]
-    simp [ofBytes]
+    simp
   next => cases h
 
 end Silmaril.Proofs.Blob.Window

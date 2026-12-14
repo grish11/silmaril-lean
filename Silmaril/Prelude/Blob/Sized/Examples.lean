@@ -40,7 +40,7 @@ example [Bytes S] [BlobLike S] {n : Nat} (xs : Vector S n) : Catenates xs.toList
 
 example [Bytes S] [BlobLike S] (xs : List S) :
     listCanon.value xs = ofBytes (bytes xs) :=
-  Silmaril.Canon.value_unique listCanon Bytes.toCanon xs
+  Silmaril.Canon.value_unique listCanon.toCanon Bytes.toCanon xs
 
 -- The compiler rewrite preserves the logical cons equation and byte order.
 example (b : ByteArray) (bs : List ByteArray) :

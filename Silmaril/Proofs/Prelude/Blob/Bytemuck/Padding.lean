@@ -15,7 +15,7 @@ private def varies (P : Blob → Prop) (i : Nat) : Prop :=
 
 private theorem lookup (x y : Blob) (i : Nat) :
     (append x y).out[i]? = if i < length x then x.out[i]? else y.out[i - length x]? := by
-  simp only [append, ofBytes, Erased.out_mk]
+  simp only [append, Blob.out_ofBytes]
   change (x.out ++ y.out).data[i]? = _
   rw [ByteArray.data_append, Array.getElem?_append]
   rfl

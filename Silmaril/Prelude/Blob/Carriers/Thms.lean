@@ -41,7 +41,7 @@ instance : Blob.AnyBitPattern (KBytesN n) where
   covers b h := by
     let xs := b.out.data.toList
     exact ⟨⟨.leaf xs.length (KBytes.leVal xs), rfl, ((Blob.fixed_support _).mp h).2.symm⟩,
-      (Erased.mk_out b).symm.trans (congrArg (Blob.ofBytes ∘ Blob.buffer) (KBytes.unpack_leVal xs).symm)⟩
+      (Blob.ofBytes_out b).symm.trans (congrArg (Blob.ofBytes ∘ Blob.buffer) (KBytes.unpack_leVal xs).symm)⟩
 
 instance : Blob.Pod (KBytesN n) := Blob.Pod.ofPattern
 

@@ -19,11 +19,11 @@ namespace Silmaril.Blob
 open Formats
 
 @[simp] theorem octets_ofOctets (w : List UInt8) : octets (ofOctets w) = w := by
-  simp only [octets, ofOctets, ofBytes, Erased.out_mk]
+  simp only [octets, ofOctets, Blob.out_ofBytes]
   exact Formats.Bytes.toList_ofList w
 
 @[simp] theorem ofOctets_octets (b : Blob) : ofOctets (octets b) = b := by
-  simp [octets, ofOctets, ofBytes]
+  simp [octets, ofOctets]
 
 theorem octets_eq_iff {b : Blob} {w : List UInt8} : octets b = w ↔ b = ofOctets w :=
   ⟨fun e => (ofOctets_octets b).symm.trans (congrArg ofOctets e), fun e => e ▸ octets_ofOctets w⟩
@@ -32,7 +32,7 @@ theorem octets_eq_iff {b : Blob} {w : List UInt8} : octets b = w ↔ b = ofOctet
 
 @[simp] theorem rfcJSON_ofOctets (a : JSONAst) (w : List UInt8) :
     rfcJSON a (ofOctets w) ↔ JsonWire.parse? (Formats.Bytes.ofList w) = some a := by
-  simp [rfcJSON, ofOctets, ofBytes]
+  simp [rfcJSON, ofOctets]
 
 theorem exists_rfcJSON_iff (b : Blob) :
     (∃ a, rfcJSON a b) ↔ octets b ∈ JsonBytes.language .rfc8259 :=
@@ -58,7 +58,7 @@ instance : Decoder printedJSON where
 theorem printedJSON_valid (a : JSONAst) : IsRFCJSON (printedJSON.pack a) a :=
   IsFormat.iff_canon.mpr (by
     change JsonWire.parse? ⟨(ofBytes (JsonWire.encode a).data).out⟩ = some a
-    simpa [ofBytes] using JsonWire.parse_encode a)
+    simpa using JsonWire.parse_encode a)
 
 instance (a : JSONAst) : HasImage a :=
   ⟨_, IsFormat.iff_canon.mp (printedJSON_valid a)⟩

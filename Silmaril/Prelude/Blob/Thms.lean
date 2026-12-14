@@ -18,7 +18,7 @@ theorem toBlob_eq_ofBytes [BlobLike S] (s : S) : toBlob s = ofBytes (bytes s) :=
   (Bytes.spec s).only (Silmaril.Canon.image s).mem
 
 theorem valEq_iff_bytes_eq (a : S) (b : T) : ValEq a b ↔ bytes a = bytes b :=
-  valEq_iff_canon_eq.trans Erased.mk_inj
+  valEq_iff_canon_eq.trans Blob.ofBytes_inj
 
 @[simp] theorem segment?_eq_none (span : Span) (b : ByteArray) :
     segment? span b = none ↔ ¬span.Fits b.size := by
@@ -32,12 +32,12 @@ theorem segment?_size {span : Span} {a b : ByteArray} (h : segment? span a = som
 
 theorem segment_at (span : Span) (a b : Blob) :
     (segment span).At a b ↔ segment? span a.out = some b.out :=
-  ⟨And.left, fun h => ⟨h, fun _ k => Erased.out_inj (Option.some.inj (k.symm.trans h))⟩⟩
+  ⟨And.left, fun h => ⟨h, fun _ k => Blob.out_inj (Option.some.inj (k.symm.trans h))⟩⟩
 
 /-- Checking the concrete result suffices to certify an abstract read across carriers. -/
 theorem readBoth_segment_iff (span : Span) (a : S) (b : T) :
     ReadBoth (segment span) a b ↔ segment? span (bytes a) = some (bytes b) := by
   rw [ReadBoth, readBoth_iff_at (Bytes.spec a) (Bytes.spec b), segment_at]
-  simp [ofBytes]
+  simp
 
 end Silmaril.Blob

@@ -84,7 +84,7 @@ example : ¬ ∃ n, ValidPrefix Bool b n := by
   have : n = 1 := h.eq_width
   subst n
   obtain ⟨_, bad⟩ := h.image.exists_state
-  exact (by decide : b ≠ a) (Erased.mk_inj.mp bad)
+  exact (by decide : b ≠ a) (Blob.ofBytes_inj.mp bad)
 
 example : ¬ ValidPrefix Bool a 2 := fun h => (by decide : ¬ 2 ≤ a.size) h.bound
 
@@ -104,7 +104,7 @@ private theorem packet_length {p : ByteArray} {n : Nat} (h : ValidPrefix Packet 
     n = announced p := by
   obtain ⟨x, hx⟩ := h.image.exists_state
   have e := x.size_eq
-  rw [← Erased.mk_inj.mp hx] at e
+  rw [← Blob.ofBytes_inj.mp hx] at e
   have len : (p.extract 0 n).size = n := by simp [h.bound]
   rw [len] at e
   have pos : 1 ≤ n := by unfold announced at e; omega
@@ -238,7 +238,7 @@ private theorem invalid : ¬ ∃ n, ValidPrefix Word b n := by
   have : n = 1 := by omega
   subst n
   obtain ⟨x, hx⟩ := h.image.exists_state
-  have bad : b = x.bytes := Erased.mk_inj.mp hx
+  have bad : b = x.bytes := Blob.ofBytes_inj.mp hx
   have ne : b ≠ x.bytes := by cases x <;> decide
   exact ne bad
 
@@ -264,6 +264,6 @@ example : ¬ Framed .longest [Word.double, .single, .single] ((a ++ a) ++ (a ++ 
   subst n
   have : m = 2 := hm.eq_length (two ByteArray.empty)
   subst m
-  exact (by decide : a ++ a ≠ a) (Erased.mk_inj.mp hx)
+  exact (by decide : a ++ a ≠ a) (Blob.ofBytes_inj.mp hx)
 
 end Silmaril.Blob

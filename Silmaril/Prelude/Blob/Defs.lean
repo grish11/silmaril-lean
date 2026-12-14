@@ -1,7 +1,6 @@
 module
 
-public import Init.Data.Erased
-public import Init.Data.ByteArray.Basic
+public import Silmaril.Prelude.Blob.Set.Defs
 public import Silmaril.Prelude.Image.Partial.Defs
 public import Silmaril.Prelude.Read.Defs
 public import Silmaril.Prelude.Span.Defs
@@ -12,13 +11,18 @@ public import Silmaril.Prelude.Span.Defs
 
 namespace Silmaril
 
-/-- The bytes survive in the logic. Compiled code cannot project them from this value. -/
-abbrev Blob := Erased ByteArray
-
 universe u v
 
 /-- Total, singleton byte interpretation. A concrete `Blob.Bytes` provider suffices. -/
-abbrev BlobLike (S : Type u) [Image Blob S] := Canon Blob S
+class BlobLike (S : Type u) [Image Blob S] extends Canon Blob S
+
+/-- Opt in using an abstract evaluator. No inverse instance creates a search cycle. -/
+@[instance_reducible] def BlobLike.ofCanon {S : Type u} [Image Blob S] [c : Canon Blob S] :
+    BlobLike S := { toCanon := c }
+
+/-- A direct coercion. The ordinary identity and explicit user coercions take precedence. -/
+instance (priority := low) BlobLike.toCoeTC {S : Type u} [Image Blob S] [BlobLike S] :
+    CoeTC S Blob := ⟨canon Blob⟩
 
 /-- At most one abstract byte string, with an evaluator for presence or absence. -/
 abbrev BlobLike? (S : Type u) [Image Blob S] := PartialCanon Blob S
@@ -26,8 +30,6 @@ abbrev BlobLike? (S : Type u) [Image Blob S] := PartialCanon Blob S
 namespace Blob
 
 variable {S : Type u} {T : Type v}
-
-abbrev ofBytes (b : ByteArray) : Blob := Erased.mk b
 
 abbrev Image (S : Type u) := Silmaril.Image Blob S
 abbrev Canon (S : Type u) [Image S] := Silmaril.Canon Blob S
@@ -40,12 +42,26 @@ abbrev CanonImage [Image S] (s : S) (v : Blob) := Silmaril.CanonImage s v
 abbrev ImageEq [Image S] [Image T] (a : S) (b : T) := Silmaril.ImageEq Blob a b
 abbrev ValEq [Image S] [Image T] (a : S) (b : T) := Silmaril.ValEq Blob a b
 
-/-- Explicit conversions avoid imposing a global coercion on unrelated carriers. -/
-abbrev toBlob [Image S] [BlobLike S] (s : S) : Blob := canon Blob s
+/-- Also works with a bare canonical evaluator, without installing a coercion. -/
+abbrev toBlob [Image S] [Canon S] (s : S) : Blob := canon Blob s
 abbrev toBlob? [Image S] [BlobLike? S] (s : S) : Option Blob := canon? Blob s
 
+/-- Agreement for a separately supplied coercion. This law is indexed by the
+actual coercion dictionary. No instance can certify an arbitrary choice. -/
+class CoeAgrees (S : Type u) [Image S] [Canon S] [CoeTC S Blob] : Prop where
+  coe_eq : ∀ s : S, (s : Blob) = toBlob s
+
+instance [Image S] [BlobLike S] : @CoeAgrees S _ _ BlobLike.toCoeTC := ⟨fun _ => rfl⟩
+
+/-- The coercion installed by the trait uses its own canonical evaluator. -/
+theorem coe_eq_toBlob [Image S] [BlobLike S] (s : S) : (s : Blob) = toBlob s := rfl
+
+instance : Image BlobSet := ⟨fun s b => s.byteSet b.out⟩
+instance : Image Blob? := ⟨fun s b => s.byteSet b.out⟩
+instance : Image Blobs := ⟨fun s b => s.byteSet b.out⟩
+
 instance : Image Blob := Silmaril.Image.ofFn id
-instance : Canon Blob := Silmaril.Canon.ofFn id
+instance : BlobLike Blob := { toCanon := Silmaril.Canon.ofFn id }
 
 /-- An executable provider certifies the unique abstract image of its carrier.
 There is deliberately no provider recovering bytes from an arbitrary erased blob. -/
@@ -55,9 +71,11 @@ class Bytes (S : Type u) [Image S] where
 
 export Bytes (bytes)
 
-instance Bytes.toCanon [Image S] [Bytes S] : Canon S where
+@[instance_reducible] def Bytes.toCanon [Image S] [Bytes S] : Canon S where
   value s := ofBytes (bytes s)
   spec s v := (Bytes.spec s).iff_eq v
+
+instance Bytes.toBlobLike [Image S] [Bytes S] : BlobLike S := { toCanon := Bytes.toCanon }
 
 /-- The graph for a carrier with a concrete byte representation. -/
 @[instance_reducible] def imageOfBytes (f : S → ByteArray) : Image S :=
@@ -80,7 +98,7 @@ Return `none` for any overrun, including an empty span beyond the end. -/
 def segment? (span : Span) (b : ByteArray) : Option ByteArray :=
   if span.Fits b.size then some (b.extract span.start span.stop) else none
 
-/-- The relation corresponding to the checked extraction. Only proofs use `Erased.out`. -/
+/-- The relation corresponding to the checked extraction. Only proofs use `Blob.out`. -/
 def segment (span : Span) : Range :=
   fun a b => segment? span a.out = some b.out
 

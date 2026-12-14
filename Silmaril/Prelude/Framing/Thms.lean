@@ -80,19 +80,19 @@ theorem exists_minPrefix_iff [MinPrefixes S] :
     (∃ n, MinPrefix S input n) ↔ ∃ n, ValidPrefix S input n :=
   ⟨fun ⟨n, h⟩ => ⟨n, h.toValidPrefix⟩, fun ⟨n, h⟩ =>
     let ⟨k, hk⟩ := MinPrefixes.onBytes ⟨n, validPrefix_out_iff.2 h⟩
-    ⟨k, hk.transfer (Erased.mk_out (toBlob input))⟩⟩
+    ⟨k, hk.transfer (Blob.ofBytes_out (toBlob input))⟩⟩
 
 theorem exists_maxPrefix_iff [MaxPrefixes S] :
     (∃ n, MaxPrefix S input n) ↔ ∃ n, ValidPrefix S input n :=
   ⟨fun ⟨n, h⟩ => ⟨n, h.toValidPrefix⟩, fun ⟨n, h⟩ =>
     let ⟨k, hk⟩ := MaxPrefixes.onBytes ⟨n, validPrefix_out_iff.2 h⟩
-    ⟨k, hk.transfer (Erased.mk_out (toBlob input))⟩⟩
+    ⟨k, hk.transfer (Blob.ofBytes_out (toBlob input))⟩⟩
 
 theorem exists_uniquePrefix_iff [UniquePrefixes S] :
     (∃ n, UniquePrefix S input n) ↔ ∃ n, ValidPrefix S input n :=
   ⟨fun ⟨n, h⟩ => ⟨n, h.toValidPrefix⟩, fun ⟨n, h⟩ =>
     let ⟨k, hk⟩ := UniquePrefixes.onBytes ⟨n, validPrefix_out_iff.2 h⟩
-    ⟨k, hk.transfer (Erased.mk_out (toBlob input))⟩⟩
+    ⟨k, hk.transfer (Blob.ofBytes_out (toBlob input))⟩⟩
 
 /-- Realization somewhere is necessary. It does not check the bytes of this input. -/
 theorem ValidPrefix.sizeSupport (h : ValidPrefix S input n) : SizeSupport S n := by
@@ -134,17 +134,17 @@ theorem Boundary.suffix_lt (h : Boundary S policy b n) (pos : 0 < n) :
 @[simp] theorem shortest_image_iff :
     IsImage (Shortest.mk xs) (ofBytes b) ↔ Framed .shortest xs b := by
   change Framed .shortest xs (ofBytes b).out ↔ _
-  rw [Erased.out_mk]
+  rw [Blob.out_ofBytes]
 
 @[simp] theorem longest_image_iff :
     IsImage (Longest.mk xs) (ofBytes b) ↔ Framed .longest xs b := by
   change Framed .longest xs (ofBytes b).out ↔ _
-  rw [Erased.out_mk]
+  rw [Blob.out_ofBytes]
 
 theorem uniqueListImage_iff :
     @IsImage (List S) (uniqueListImage S) xs (ofBytes b) ↔ Framed .unique xs b := by
   change Framed .unique xs (ofBytes b).out ↔ _
-  rw [Erased.out_mk]
+  rw [Blob.out_ofBytes]
 
 @[simp] theorem framed_nil : Framed policy ([] : List S) b ↔ b = ByteArray.empty := Iff.rfl
 

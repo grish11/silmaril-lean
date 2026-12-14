@@ -38,7 +38,7 @@ theorem Pod.ofPattern [Bytes S] [AnyBitPattern S] : Pod S := ⟨⟩
 theorem Pod.surjective [Bytes S] [Pod S] [Nonempty S]
     (b : ByteArray) (h : b.size = width S) : ∃ s : S, bytes s = b := by
   obtain ⟨s, hs⟩ := AnyBitPattern.atWidth (S := S) (ofBytes b) ((length_ofBytes b).trans h)
-  exact ⟨s, Erased.mk_inj.mp ((Bytes.spec s).only hs).symm⟩
+  exact ⟨s, Blob.ofBytes_inj.mp ((Bytes.spec s).only hs).symm⟩
 
 instance : AnyBitPattern UInt8 := ⟨Proofs.Blob.Bytemuck.uint8Pattern⟩
 instance : Pod UInt8 := Pod.ofPattern
@@ -65,7 +65,7 @@ instance {n : Nat} : Inhabited (FixedBytes n) :=
   ⟨⟨zeros n, (length_ofBytes _).symm.trans (length_zero n)⟩⟩
 
 instance {n : Nat} : AnyBitPattern (FixedBytes n) :=
-  ⟨fun b h => ⟨⟨b.out, ((fixed_support _).mp h).2.symm⟩, (Erased.mk_out b).symm⟩⟩
+  ⟨fun b h => ⟨⟨b.out, ((fixed_support _).mp h).2.symm⟩, (Blob.ofBytes_out b).symm⟩⟩
 
 instance {n : Nat} : Pod (FixedBytes n) := Pod.ofPattern
 
@@ -74,7 +74,7 @@ instance : NoUninit (Padding 0) :=
 
 theorem padding_not_noUninit : ¬ NoUninit (Padding 1) := fun h => by
   have eq := (h.unique ⟨⟩).unique (length_ofBytes (uint8Bytes 0)) (length_ofBytes (uint8Bytes 1))
-  exact (by decide : uint8Bytes 0 ≠ uint8Bytes 1) (Erased.mk_inj.mp eq)
+  exact (by decide : uint8Bytes 0 ≠ uint8Bytes 1) (Blob.ofBytes_inj.mp eq)
 
 variable {I : Type v} [Image I] [Sized I] [Bytes I] {rank : I → Int}
 
