@@ -951,8 +951,7 @@ position. The batch lists stay separate.
 opens the same file with request `[1]`. Optional `y` appears at position
 0 in two batches, `[5, null]` followed by `[null, 5]`. The unselected
 GZIP chunk is never read. An open can succeed even if a later group read
-fails, so the theorem requires end-of-stream. It covers typed events
-only. Serialized IPC agreement and reader completeness remain open.
+fails, so the theorem requires end-of-stream. It covers typed events.
 
 #### Collected Arrow INT32 rows
 
@@ -1017,7 +1016,30 @@ ordered rows. The reference trace ends at EOS after one batch.
 requests `[2, 0]` from the unchanged three-leaf fixture. This selects
 optional `z, y` and skips GZIP `x`. The rows are `(null, 5)` then
 `(5, null)`. These equivalence results cover typed events only.
-Serialized IPC, other selected codecs and reader completeness remain open.
+
+#### Native Arrow IPC readback of a selected INT32 column
+
+[`ToIpc.convert_readback_int32`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Thms.lean)
+applies when the checked projection opens and `ToIpc.convert` emits
+bytes. Only the selected position needs an independent required or
+optional codec-0 flat V2 PLAIN INT32 chunk witness in each footer group.
+The source binding fixes its original leaf ordinal, name and nullability.
+
+[`convert_readback`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/Thms.lean)
+gives source EOS, native schema and stream readback, and a
+[`BatchesWire`](../../../Silmaril/Formats/Arrow/MixedFlat/Timestamp/Defs.lean)
+certificate through the final IPC EOS marker. `readAll_int32` identifies
+the decoded field and one record batch per footer group, in order.
+Each batch has the group's row count and the independently witnessed
+slots at the requested position. A missing column cannot match an
+INT32 column containing nulls.
+
+[`onlyYIpc`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Examples.lean)
+proves conversion and native readback under default limits for the
+unchanged request `[1]`. `onlyYStream` determines both complete batches
+at width one. The kernel checks writer admission for optional `y`
+with `[5, null]` then `[null, 5]`. The general theorem leaves reader
+and writer completeness and other selected codecs open.
 
 #### Converse along frame chains and optional chunks
 
