@@ -10,6 +10,8 @@ private def right : File 1 := ⟨0, 1, .leaf (PackedNat.ofNatWrap 0xff33), by de
 
 private def joined := left.seq * skipped.seq * right.seq
 
+example (t : Tree 3 2) : Blob.HasLen t 32 := inferInstance
+example {p h : Nat} (t : Tree p h) : Blob.HasLen t (capacity p h) := inferInstance
 example : Blob.CoeAgrees (File 2) := inferInstance
 example : Blob.PreservesMul FileSeq := inferInstance
 example : Blob.PreservesEmpty FileSeq := inferInstance
