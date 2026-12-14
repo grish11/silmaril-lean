@@ -39,9 +39,9 @@ theorem CodecChunk.length {xs : List Int32}
 
 /-- The same footer column pins both the codec and the span before
 byte-level uniqueness is applied. -/
-theorem CodecChunk.unique {xs ys : List Int32}
+theorem CodecChunk.unique {b : Binding snapshot ⟨name, .int32, .required⟩} {xs ys : List Int32}
     (h : CodecChunk codec framing binding group column s (xs.map some))
-    (k : CodecChunk other framing binding group column t (ys.map some)) : xs = ys := by
+    (k : CodecChunk other framing b group column t (ys.map some)) : xs = ys := by
   cases ChunkCodec.id_injective (h.pinned.symm.trans k.pinned)
   cases Option.some.inj (h.1.symm.trans k.1)
   simpa using congrArg (List.filterMap id) (h.2.1.unique_of_lawful k.2.1 codec.lawful)
