@@ -138,6 +138,20 @@ theorem complement {fs ps xs : List Span} {hi : Nat}
     · exact (hf ⟨s, hs, hb⟩).elim
     · exact ⟨s, hs, hb⟩
 
+private theorem dense_chain {xs : List Span} {c hi : Nat} (h : Chain c hi xs) (i : Nat) :
+    (placeFrom i c ((xs.map Span.length).map Field.packed)).map Row.span = xs := by
+  induction xs generalizing c i with
+  | nil => rfl
+  | cons s xs ih =>
+    obtain ⟨rfl, ht⟩ := h
+    simp only [List.map_cons, placeFrom, Field.packed, Field.at, alignUp,
+      Nat.add_sub_cancel, Nat.div_one, Nat.mul_one]
+    exact congrArg (s :: ·) (ih ht (i + 1))
+
+theorem dense_filled (fs : List Field) (t : Bool) (he : extent fs ≤ endOffset fs t) :
+    (dense ((filled fs t).map Span.length)).map Row.span = filled fs t :=
+  dense_chain (fill_chain (placed fs 0 0) he) 0
+
 theorem dense_extent (ns : List Nat) (c : Nat) :
     extentFrom c (ns.map Field.packed) = c + ns.sum := by
   induction ns generalizing c with

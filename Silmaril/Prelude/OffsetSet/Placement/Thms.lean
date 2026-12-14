@@ -152,6 +152,11 @@ theorem filled_partition : Partition (filled fs tailPad) 0 (endOffset fs tailPad
 theorem filled_fits : Fits (filled fs tailPad) 0 (endOffset fs tailPad) :=
   fits_of_check (filled_check fs tailPad)
 
+/-- Packing the filled lengths reproduces every span in order, including padding and markers. -/
+theorem dense_filled :
+    (dense ((filled fs tailPad).map Span.length)).map Row.span = filled fs tailPad :=
+  Proofs.Prelude.OffsetSet.Placement.dense_filled fs tailPad (extent_le_endOffset fs tailPad)
+
 theorem pieces_tail :
     pieces fs true = pieces fs false ++ gap (extent fs) (endOffset fs true) :=
   Proofs.Prelude.OffsetSet.Placement.fill_tail (place_spec fs)

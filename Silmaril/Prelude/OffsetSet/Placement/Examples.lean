@@ -68,6 +68,11 @@ example (fs : List Field) (t : Bool) :
 example (fs : List Field) (t : Bool) :
     ((pieces fs t).filterMap Sum.getLeft?).map Row.field = fs := by simp
 
+-- Repack the sizes from tagged entries without moving a field, marker or gap.
+example (fs : List Field) (t : Bool) :
+    (dense ((pieces fs t).map (fun p => p.span.length))).map Row.span = filled fs t := by
+  simpa only [filled, List.map_map, Function.comp_def] using dense_filled fs t
+
 example (fs : List Field) : toDisjoint (indexed fs) = layout fs := indexed_toDisjoint fs
 
 -- Dropping the alignment tag or the index can lose information.
