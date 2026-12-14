@@ -601,6 +601,9 @@ private theorem expectedAtArrowEmitSchemaFrame_len :
     expectedAtArrowEmitSchemaFrame.len =
       8 + TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding := by
   unfold expectedAtArrowEmitSchemaFrame
+  change (StreamWriter.envelopeBytes (TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding)).len +
+      (TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding).len =
+    8 + TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding
   rw [TimestampStream.Writer.schemaMetadata_size expectedAtArrowBinding]
   rfl
 
@@ -609,9 +612,18 @@ private theorem expectedAtArrowEmitSchemaFrame_aligned :
   rw [expectedAtArrowEmitSchemaFrame_len]
   decide
 
+private theorem expectedAtArrowEmitRecordMetadata_len :
+    expectedAtArrowEmitRecordMetadata.len = 152 := by
+  decide +kernel
+
+private theorem expectedAtArrowEmitRecordBody_len :
+    expectedAtArrowEmitRecordBody.len = 32 := by
+  decide +kernel
+
 private theorem expectedAtArrowEmitRecordFrame_aligned :
     expectedAtArrowEmitRecordFrame.len % 8 = 0 := by
-  rw [expectedAtArrowEmitRecordFrame_len]
+  rw [expectedAtArrowEmitRecordFrame_len, expectedAtArrowEmitRecordMetadata_len,
+    expectedAtArrowEmitRecordBody_len]
   decide
 
 private theorem expectedAtArrowEmitRecordFrame_wf :
@@ -623,8 +635,14 @@ private theorem expectedAtArrowEmitRecordFrame_readEnvelope :
       .ok (.metadata expectedAtArrowEmitRecordMetadata.len) := by
   unfold expectedAtArrowEmitRecordFrame
   refine StreamWriter.readEnvelope_of_metadata (positive := by decide) (signed := by decide)
-    (aligned := by decide) (budget := by decide) ?_
+    (aligned := by rw [expectedAtArrowEmitRecordMetadata_len]; decide)
+    (budget := by rw [expectedAtArrowEmitRecordMetadata_len]; decide) ?_
+  rw [expectedAtArrowEmitRecordMetadata_len, expectedAtArrowEmitRecordBody_len]
   decide
+
+private theorem expectedAtArrowEmitSchemaFrame_wf :
+    expectedAtArrowEmitSchemaFrame.wf = true := by
+  decide +kernel
 
 private theorem expectedAtArrowEmitStream_wf : expectedAtArrowEmitStream.wf = true := by
   decide +kernel
@@ -660,10 +678,12 @@ theorem expectedAtArrowBinding_serialize :
   change TimestampStream.Writer.Internal.serialize {} expectedAtArrowBinding [expectedAtArrowSlots] =
     .ok expectedAtArrowEmitStream
   unfold TimestampStream.Writer.Internal.serialize
-  simp [Body.checkBudget, expectedAtArrowEmitStream,
-    TimestampStream.Writer.Internal.emitRecord,
-    expectedAtArrowBinding_emitSchema_actual, expectedAtArrowBinding_emitRecord_actual,
-    Bind.bind, Except.bind, Except.mapError, Pure.pure, Except.pure]
+  simp [Body.checkBudget, Bind.bind, Except.bind, Except.mapError, Pure.pure, Except.pure]
+  rw [expectedAtArrowBinding_emitSchema_actual]
+  simp [Bind.bind, Except.bind, Pure.pure, Except.pure]
+  unfold TimestampStream.Writer.Internal.emitRecord
+  rw [expectedAtArrowBinding_emitRecord_actual]
+  simp [expectedAtArrowEmitStream, Bind.bind, Except.bind, Except.mapError, Pure.pure, Except.pure]
 
 /-- Starting at the exact cursor returned by the emitted Schema frame, the
 fixture's actual one-batch TIMESTAMP stream suffix consists of that admitted
@@ -727,12 +747,17 @@ theorem expectedAtArrowBinding_emitStream_batchesWire :
       readEnvelope {} expectedAtArrowEmitStream
         (expectedAtArrowEmitSchemaFrame.len + expectedAtArrowEmitRecordFrame.len) = .ok .eos := by
     exact StreamWriter.Window.readEnvelope_at eosWindow
-      (by rw [expectedAtArrowEmitSchemaFrame_len, expectedAtArrowEmitRecordFrame_len]; decide)
+      (by
+        rw [expectedAtArrowEmitSchemaFrame_len, expectedAtArrowEmitRecordFrame_len,
+          expectedAtArrowEmitRecordMetadata_len, expectedAtArrowEmitRecordBody_len]
+        decide)
       (by decide +kernel) (StreamWriter.read_eos {})
   refine TimestampStream.BatchesWire.next hrecordEnvelope hwholeBatch ?_
   refine TimestampStream.BatchesWire.eos heos ?_
-  unfold expectedAtArrowEmitStream
-  simp [StreamWriter.eos, StreamWriter.envelopeBytes]
+  have hlen : expectedAtArrowEmitStream.len =
+      expectedAtArrowEmitSchemaFrame.len + (expectedAtArrowEmitRecordFrame.len + 8) := by
+    rfl
+  omega
 
 /-- Reading batches from the exact schema cursor on the actual emitted stream
 recovers the fixture's one ordered nullable TIMESTAMP batch and then stops at
@@ -760,6 +785,47 @@ theorem expectedAtArrowBinding_emitStream_readBatches :
         expectedAtArrowEmitSchemaFrame.len [expectedAtArrowSlots]).2
         expectedAtArrowBinding_emitStream_batchesWire
 
+/-- Reading the first Schema frame of the exact whole emitted UTC-nanosecond
+stream succeeds at the same cursor as the standalone schema frame, even in the
+presence of the trailing record frame and EOS suffix. -/
+theorem expectedAtArrowBinding_emitStream_readSchema :
+    let schema :=
+      StreamWriter.envelopeBytes (TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding) ++
+        TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding
+    let payload := Writer.emitWords 1
+      [255, 255, 255, 255, 255, 255, 255, 255,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        21, 205, 133, 61, 254, 156, 151, 23]
+    let (_buffers, body) := Writer.packBuffers 0 [Writer.emitBitmap expectedAtArrowSlots, payload]
+    let metadata := MetadataWriter.Wire.batchBytes ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩ 32
+    let record := StreamWriter.envelopeBytes metadata.len ++ (metadata ++ body)
+    let wire := schema ++ (record ++ StreamWriter.eos)
+    TimestampStream.readSchema {} wire = .ok ⟨expectedAtArrowBinding, schema.len⟩ := by
+  rw [expectedAtArrowEmitSchemaFrame_len]
+  apply (TimestampStream.readSchema_iff {} expectedAtArrowEmitStream expectedAtArrowBinding
+    (8 + TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding)).2
+  let schemaWindow :
+      StreamWriter.Window expectedAtArrowEmitSchemaFrame expectedAtArrowEmitStream 0 :=
+    .left .self (expectedAtArrowEmitRecordFrame ++ StreamWriter.eos)
+  refine ⟨TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding,
+    ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩, ?_, ?_, ?_, rfl⟩
+  · have hschemaEnvelope :
+        readEnvelope {} expectedAtArrowEmitSchemaFrame 0 =
+          .ok (.metadata (TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding)) := by
+      unfold expectedAtArrowEmitSchemaFrame
+      refine StreamWriter.readEnvelope_of_metadata (positive := by decide) (signed := by decide)
+        (aligned := by rw [TimestampStream.Writer.schemaMetadata_size expectedAtArrowBinding]; decide)
+        (budget := by decide) ?_
+      rw [TimestampStream.Writer.schemaMetadata_size expectedAtArrowBinding]
+      exact Nat.le_refl _
+    exact StreamWriter.Window.readEnvelope_at schemaWindow (by decide)
+      expectedAtArrowEmitSchemaFrame_wf hschemaEnvelope
+  · rw [StreamWriter.Window.slice schemaWindow 8
+      (TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding)
+      (by rw [expectedAtArrowEmitSchemaFrame_len]; omega)]
+    simpa [expectedAtArrowEmitSchemaFrame] using expectedAtArrowBinding_schemaFrame_readMessage
+  · rfl
+
 /-- The exact whole emitted UTC-nanosecond stream for the fixture is accepted
 by `TimestampStream.read {}` and recovers the same binding and one-batch
 nullable slot list as the writer input. -/
@@ -781,7 +847,14 @@ theorem expectedAtArrowBinding_emitStream_read :
   apply (TimestampStream.read_iff {} expectedAtArrowEmitStream
     ⟨expectedAtArrowBinding, [expectedAtArrowSlots]⟩).2
   refine ⟨expectedAtArrowEmitStream_wf, expectedAtArrowEmitSchemaFrame.len, ?_, ?_⟩
-  · simpa [expectedAtArrowEmitSchemaFrame] using expectedAtArrowBinding_schemaFrame_readSchema
+  · have hschema :
+        TimestampStream.readSchema {} expectedAtArrowEmitStream =
+          .ok ⟨expectedAtArrowBinding, expectedAtArrowEmitSchemaFrame.len⟩ := by
+      simpa [expectedAtArrowEmitStream, expectedAtArrowEmitSchemaFrame,
+        expectedAtArrowEmitRecordFrame, expectedAtArrowEmitRecordMetadata,
+        expectedAtArrowEmitRecordBody, expectedAtArrowEmitRecordPayload] using
+          expectedAtArrowBinding_emitStream_readSchema
+    exact hschema
   · simpa [expectedAtArrowEmitStream, expectedAtArrowEmitSchemaFrame,
       expectedAtArrowEmitRecordFrame, expectedAtArrowEmitRecordMetadata,
       expectedAtArrowEmitRecordBody, expectedAtArrowEmitRecordPayload] using
@@ -805,11 +878,18 @@ theorem expectedAtArrowBinding_emit :
         ((StreamWriter.envelopeBytes metadata.len ++ (metadata ++ body)) ++ StreamWriter.eos)) := by
   change TimestampStream.Writer.emit {} expectedAtArrowBinding [expectedAtArrowSlots] =
     .ok expectedAtArrowEmitStream
-  simpa [expectedAtArrowEmitStream, expectedAtArrowEmitSchemaFrame,
-    expectedAtArrowEmitRecordFrame, expectedAtArrowEmitRecordMetadata,
-    expectedAtArrowEmitRecordBody, expectedAtArrowEmitRecordPayload] using
-      (TimestampStream.Writer.emit_of_serialize_of_readback
-        expectedAtArrowBinding_serialize expectedAtArrowBinding_emitStream_read)
+  have hserialize :
+      TimestampStream.Writer.Internal.serialize {} expectedAtArrowBinding [expectedAtArrowSlots] =
+        .ok expectedAtArrowEmitStream := by
+    simpa [expectedAtArrowEmitStream, expectedAtArrowEmitSchemaFrame,
+      expectedAtArrowEmitRecordFrame, expectedAtArrowEmitRecordMetadata,
+      expectedAtArrowEmitRecordBody, expectedAtArrowEmitRecordPayload] using
+        expectedAtArrowBinding_serialize
+  have hreadback :
+      TimestampStream.read {} expectedAtArrowEmitStream =
+        .ok ⟨expectedAtArrowBinding, [expectedAtArrowSlots]⟩ := by
+    exact expectedAtArrowBinding_emitStream_read
+  exact TimestampStream.Writer.emit_of_serialize_of_readback hserialize hreadback
 
 def readAsExpected : Except ProfileError (List PhysicalColumn) → Bool
   | .ok observation => decide (observation = expected)
