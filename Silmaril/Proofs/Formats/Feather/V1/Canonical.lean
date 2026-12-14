@@ -74,4 +74,50 @@ theorem paddingChecked_of_wire {input : KBytes} {framing : LegacyFraming input} 
   intro buffer member
   exact zeroPadded_complete (wire.padding buffer member)
 
+private theorem checkPadding_complete {input : KBytes} {buffers : List (Nat × Nat)}
+    (padded : ∀ buffer ∈ buffers, ZeroPadded input buffer) :
+    checkPadding input buffers = .ok () := by
+  induction buffers with
+  | nil => rfl
+  | cons first rest ih =>
+    rw [checkPadding, zeroPadded_complete (padded first (by simp))]
+    exact ih fun buffer member => padded buffer (.tail first member)
+
+theorem readFile_complete {input : KBytes} {framing : LegacyFraming input} {table : Table}
+    {cells : List Physical.Cells} {observation : List Physical.PhysicalColumn}
+    (wire : Canonical.Wire framing table cells observation) :
+    Canonical.readFile framing = .ok observation := by
+  have read := Physical.readFile_complete wire.physical
+  have metadata := Category.readMetadata_complete wire.physical.metadata
+  simp only [Physical.readFile, metadata, Except.mapError, Physical.ensure, wire.physical.headerPadding,
+    ↓reduceIte, bind, Except.bind, pure, Except.pure] at read
+  cases checked : Physical.checkColumns input framing.metadataStart table.numRows 0 Int32.dataStart
+      table.columns (cells.map Physical.Cells.kind) with
+  | error e => simp [checked] at read
+  | ok results =>
+    rw [checked] at read
+    simp only [Canonical.readFile, metadata, Except.mapError, Canonical.ensure, wire.physical.headerPadding,
+      ↓reduceIte, bind, Except.bind, checked, checkPadding_complete wire.padding, pure, Except.pure]
+    exact congrArg Except.ok (Except.ok.inj read)
+
+theorem readFile_of_physical_iff {input : KBytes} {framing : LegacyFraming input} {table : Table}
+    {cells : List Physical.Cells} {observation : List Physical.PhysicalColumn}
+    (wire : Physical.Wire framing table cells observation) :
+    Canonical.readFile framing = .ok observation ↔
+      ∀ buffer ∈ fileBuffers input Int32.dataStart table.columns (cells.map Physical.Cells.kind),
+        ZeroPadded input buffer := by
+  constructor
+  · intro read
+    obtain ⟨_, _, canonical⟩ := readFile_sound read
+    obtain ⟨rfl, rfl, _⟩ := wire.unique canonical.physical
+    exact canonical.padding
+  · exact fun padded => readFile_complete ⟨wire, padded⟩
+
+theorem wire_of_paddingChecked {input : KBytes} {framing : LegacyFraming input} {table : Table}
+    {cells : List Physical.Cells} {observation : List Physical.PhysicalColumn}
+    (wire : Physical.Wire framing table cells observation) (checked : paddingChecked framing = true) :
+    Canonical.Wire framing table cells observation := by
+  simp only [paddingChecked, Category.readMetadata_complete wire.metadata, List.all_eq_true] at checked
+  exact ⟨wire, fun buffer member => zeroPadded_sound (checked buffer member)⟩
+
 end Silmaril.Proofs.Formats.Feather.V1.Canonical

@@ -14,6 +14,8 @@ public import Silmaril.Formats.Feather.V1.Physical.Examples
 public import Silmaril.Formats.Feather.V1.Physical.CategoryExamples
 public import Silmaril.Formats.Feather.V1.Physical.TemporalExamples
 import Silmaril.Formats.Feather.V1.Canonical.Thms
+import Silmaril.Formats.Feather.V1.Category.Thms
+import Silmaril.Formats.Feather.V1.Physical.Temporal.Thms
 import Silmaril.Formats.Feather.V1.Physical.Thms
 public import Silmaril.Formats.TimeSeriesTimestamp.Defs
 
@@ -78,8 +80,58 @@ theorem mixedCategory :
     accepts (readFile Physical.CategoryExamples.fixtureFraming) = true := by
   decide +kernel
 
-theorem temporal : accepts (readFile Physical.TemporalExamples.fixtureFraming) = true := by
+section
+
+open Silmaril.Formats.Feather.V1.Physical.TemporalExamples (fixture fixtureFraming expected)
+
+/-- Independently specified spans for the existing mixed temporal fixture. -/
+def temporalTable : Table := ⟨"", 3, [
+  ⟨"at", .mk .int64 .plain 8 3 1 32, ""⟩,
+  ⟨"naive", .mk .int64 .plain 40 3 1 32, ""⟩,
+  ⟨"day", .mk .int32 .plain 72 3 1 24, ""⟩,
+  ⟨"clock", .mk .int32 .plain 96 3 1 24, ""⟩,
+  ⟨"note", .mk .largeUtf8 .plain 120 3 1 48, ""⟩], 2, ""⟩
+
+private theorem ok_of_toOption {α ε : Type} {result : Except ε α} {wanted : α}
+    (h : result.toOption = some wanted) : result = .ok wanted := by
+  cases result <;> simp_all [Except.toOption]
+
+private theorem temporal_layout :
+    Physical.ColumnsWire fixture 3 8 temporalTable.columns
+      (expected.map Physical.PhysicalColumn.cells) 168 := by
+  unfold temporalTable expected
+  repeat' apply Physical.ColumnsWire.cons
+  all_goals first
+    | exact .nil _
+    | refine Physical.ColumnWire.temporal rfl rfl ?_
+      constructor <;> decide +kernel
+    | apply Physical.ColumnWire.variable
+      constructor <;> try decide +kernel
+      · constructor <;> decide +kernel
+      · unfold Binary.TextWire
+        decide +kernel
+
+/-- Bind the explicit spans and cells to the fixture by checking metadata,
+header, payload layout and padding without invoking either whole-file reader. -/
+theorem temporal_wire :
+    Wire fixtureFraming temporalTable (expected.map Physical.PhysicalColumn.cells) expected := by
+  refine wire_of_paddingChecked ?_ (by decide +kernel)
+  refine ⟨?_, by decide +kernel, temporal_layout, rfl⟩
+  apply Category.readMetadata_sound
+  apply ok_of_toOption
   decide +kernel
+
+/-- Both readers recover all five columns, including both timestamp zones
+and the distinct null positions in the date, time and text columns. -/
+theorem temporal_read :
+    Physical.readFile fixtureFraming = .ok expected ∧ readFile fixtureFraming = .ok expected :=
+  ⟨(Physical.readFile_ordered temporal_wire.physical).1, readFile_complete temporal_wire⟩
+
+end
+
+theorem temporal : accepts (readFile Physical.TemporalExamples.fixtureFraming) = true := by
+  rw [temporal_read.2]
+  rfl
 
 /-- The canonical refinement preserves the same typed nullable observation of
 `temporal.feather`'s first timestamp column as the mixed physical reader. -/
@@ -87,28 +139,8 @@ theorem temporal_at_observed :
     (match readFile Physical.TemporalExamples.fixtureFraming with
     | .ok columns => TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAt .utcOnly 0 columns
     | .error _ => .error (.missingColumn 0)) = .ok Physical.TemporalExamples.expectedAtObserved := by
-  have hphysicalExpected :
-      Physical.readFile Physical.TemporalExamples.fixtureFraming =
-        .ok Physical.TemporalExamples.expected := by
-    rcases Physical.TemporalExamples.fixture_wire with ⟨table, cells, wire⟩
-    exact Physical.readFile_complete wire
-  cases read : readFile Physical.TemporalExamples.fixtureFraming with
-  | ok columns =>
-      rcases readFile_sound read with ⟨table, cells, wire⟩
-      have hphysicalColumns :
-          Physical.readFile Physical.TemporalExamples.fixtureFraming = .ok columns :=
-        Physical.readFile_complete (physical_of_wire wire)
-      have hcolumns : columns = Physical.TemporalExamples.expected := by
-        have : (.ok columns : Except Physical.ProfileError (List Physical.PhysicalColumn)) =
-            .ok Physical.TemporalExamples.expected :=
-          hphysicalColumns.symm.trans hphysicalExpected
-        cases this
-        rfl
-      rw [hcolumns]
-      rfl
-  | error error =>
-      have h := temporal
-      simp [accepts, read] at h
+  rw [temporal_read.2]
+  rfl
 
 def readsMixed : Except ProfileError (List Physical.PhysicalColumn) → Bool
   | .ok observation => decide (observation = Physical.Examples.expected)
