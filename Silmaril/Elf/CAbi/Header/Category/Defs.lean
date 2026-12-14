@@ -55,7 +55,8 @@ abbrev fromValid : Valid ⥤ All := inclusion validSubset
 abbrev fromValidWidth (w) := inclusion (widthMono w validSubset)
 abbrev fromValidSysV : ValidSysV ⥤ AllSysV := inclusion (sysVMono validSubset)
 
-def view (P : Shaped → Prop) : Obj P := SpecificObj.of Shaped (View P) P View.property
+/-- Keep the terminal carrier reducible to `View P` for field getter instance search. -/
+abbrev view (P : Shaped → Prop) : Obj P := ⟨⟨View P⟩, View.property⟩
 
 def ofWidth (w : Layout) (H : Type) [Image Shaped H] [Blob.Image H] [Canon Shaped H]
     [SpecificIn (Width w) H] : Obj (AtWidth AnyShape w) :=

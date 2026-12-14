@@ -29,6 +29,8 @@ unknown selector yields `none`. Each byte order is possible for either
 class. The result gives the **expected** standard main header size
 (52 or 64 bytes). It does not check that the file has that many bytes,
 read the declared `e_ehsize`, or establish validity.
+The existing `parseLE` reads ELF64 little-endian fields only and does not
+check either selector. Use it only for that layout and byte order.
 
 The [probe laws](../../../Silmaril/Elf/CAbi/Header/Wire/Thms.lean)
 characterize success and rejection, prove independence from offsets ≥ 6,

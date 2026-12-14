@@ -64,6 +64,19 @@ example [Canon Shaped H] [Specific32 H] (h : H) : CanonImage h (Shaped.elf32 (pr
 example : Specific.All32 := Specific.ofWidth .elf32 Elf32_Ehdr
 example : Specific.All64 := Specific.ofWidth .elf64 Elf64_Ehdr
 
+-- This includes the terminal carriers for both AnyShape and Shaped.Valid.
+example (P : Shaped → Prop) (h : (Specific.view (AtWidth P .elf32)).obj.carrier) :
+    Shaped.elf32 (project32 h) = project h := project32_eq h
+
+example (P : Shaped → Prop) (h : (Specific.view (AtWidth P .elf64)).obj.carrier) :
+    Shaped.elf64 (project64 h) = project h := project64_eq h
+
+example (h : (Specific.view (AtSysV Shaped.Valid)).obj.carrier) :
+    Shaped.elf64 (project64 h) = project h := project64_eq h
+
+example : Specific.ofValidSysV (Specific.view (AtSysV Shaped.Valid)).obj.carrier =
+    Specific.view (AtSysV Shaped.Valid) := rfl
+
 example : Cat.of Specific.Valid32 ≅
     Cat.of (SpecificObj.satisfies Shaped Shaped.Valid (Width .elf32)).FullSubcategory :=
   Specific.widthIso Shaped.Valid .elf32

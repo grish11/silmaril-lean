@@ -101,10 +101,14 @@ instance : SpecificIn P (View P) where
   toSpecific := Silmaril.Header.Specific.ofBlobEq fun _ => rfl
   satisfies := View.property
 
+/-- Expose both restrictions of a predicate view without changing its evaluator. -/
+instance View.specificLeft {Q : Shaped → Prop} : SpecificIn P (View (fun r => P r ∧ Q r)) where
+  satisfies h := h.property.1
+
+instance View.specificRight {Q : Shaped → Prop} : SpecificIn Q (View (fun r => P r ∧ Q r)) where
+  satisfies h := h.property.2
+
 abbrev ValidHeader := View Shaped.Valid
 abbrev FileHeader (f : Blob) := View (fun r => r.Valid ∧ r.Prefix f)
-
-instance {f : Blob} : SpecificValid (FileHeader f) where
-  satisfies h := h.property.1
 
 end Silmaril.Elf.CAbi.Header
