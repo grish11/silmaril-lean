@@ -132,6 +132,16 @@ end Syntax
 theorem ofFragment_rooms (F : Fragments.Fragment.{w}) :
     (ofFragment F).rooms = F.rooms := rfl
 
+/-- For a fixed room, a map preserving and reflecting satisfaction suffices for entailment in both
+directions. It need not commute with renaming or be defined in other rooms. -/
+theorem Syntax.entails_iff_of_sat {F : Syntax.{w,z}} {G : Syntax.{w,t}}
+    (R : Room.{w,m₁,m₂}) (f : F.Form R.Sen → G.Form R.Sen)
+    (h : ∀ M p, (G.room R).Sat M (f p) ↔ (F.room R).Sat M p)
+    (Γ : Set (F.Form R.Sen)) (p : F.Form R.Sen) :
+    (F.room R).Entails Γ p ↔ (G.room R).Entails (f '' Γ) (f p) := by
+  change ∀ M p, G.eval (R.Sat M) (f p) ↔ F.eval (R.Sat M) p at h
+  simp only [Room.Entails, Set.forall_mem_image, h]
+
 /-- A natural translation can compare different output universes. -/
 structure Comparison (F : Syntax.{w,z}) (G : Syntax.{w,t}) where
   translate : {A : Type w} → F.Form A → G.Form A
@@ -154,8 +164,8 @@ theorem sat_iff (R : Room.{w,m₁,m₂}) (M : R.Mod) (p : F.Form R.Sen) :
 
 /-- Direct image of arbitrary premises, including the empty set. -/
 theorem entails_iff (R : Room.{w,m₁,m₂}) (Γ : Set (F.Form R.Sen)) (p : F.Form R.Sen) :
-    (F.room R).Entails Γ p ↔ (G.room R).Entails (c.translate '' Γ) (c.translate p) := by
-  simp only [Room.Entails, Syntax.room, Set.forall_mem_image, c.satisfaction]
+    (F.room R).Entails Γ p ↔ (G.room R).Entails (c.translate '' Γ) (c.translate p) :=
+  Syntax.entails_iff_of_sat R c.translate (c.sat_iff R) Γ p
 
 /-- Forget the evaluation law to obtain a transformation on types. -/
 def types {H : Syntax.{w,z}} (d : Comparison F H) : F.types ⟶ H.types where
