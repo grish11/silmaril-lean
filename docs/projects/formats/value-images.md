@@ -221,6 +221,10 @@ lake env leanchecker Silmaril.Prelude.{Image,Read,Blob,IEEE754,SQLite} \
 lake env python3 tests/sqlite/arithmetic.py
 ```
 
+If the pinned multi-module checker crashes, use the
+[separate-process replay procedure](blob-sets.md#checks) with the same
+module prefixes.
+
 The [audit](../../../Silmaril/Prelude/Image/Axioms.lean) checks imported API
 declarations transitively against the three standard axioms in
 [`policy.toml`](../../../policy.toml). Runtime guards supplement kernel proofs.

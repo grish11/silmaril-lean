@@ -89,9 +89,19 @@ work independently of Mathlib.
 
 ## Checks
 
+Run in Bash with the pinned toolchain. The
+[replay driver](../compiler-explorer.md#kernel-replay-driver) runs the
+same kernel check in a fresh process per module. This avoids a crash
+in the pinned multi-module checker.
+
 ```sh
+set -e
 lake --wfail build +Silmaril.Prelude.Blob.{Algebra,Language,Mathlib}.Examples \
   +Silmaril.Prelude.{Image,Header}.Axioms +Silmaril.Prelude.Framing.Examples \
   +Silmaril.{Formats.Blob,Formats.JsonWire.Image,Machine.Memory.Blob,Semantics.Page.Blob}.Examples
-lake env leanchecker Silmaril.Prelude.Blob Silmaril.Proofs.Prelude.Blob
+export LEAN_NUM_THREADS=1
+driver=tools/compiler-explorer/Replay.lean
+targets="Silmaril.Prelude.Blob Silmaril.Proofs.Prelude.Blob"
+modules=$(SILMARIL_REPLAY_TARGETS="$targets" lake env lean "$driver")
+lake env xargs -P4 -I% env SILMARIL_REPLAY_MODULE=% lean "$driver" <<<"$modules"
 ```
