@@ -2,7 +2,7 @@ module
 
 public import Init.Classical
 public import Init.Data.ByteArray.Basic
-public import Init.Ext
+public import Init.Data.Erased
 
 /-! # Abstract languages of byte strings
 
@@ -35,6 +35,14 @@ namespace Blob
 
 @[macro_inline] def ofBytes (b : ByteArray) : Blob := ⟨⟨(b = ·)⟩, b, rfl⟩
 
+/-- Transfer a legacy erased singleton without extracting its bytes. -/
+def ofErased (b : Erased ByteArray) : Blob := ⟨⟨b.val⟩, b.property⟩
+def toErased (b : Blob) : Erased ByteArray := ⟨b.byteSet, b.singleton⟩
+
+@[simp] theorem ofErased_toErased (b : Blob) : ofErased b.toErased = b := rfl
+@[simp] theorem toErased_ofErased (b : Erased ByteArray) : (ofErased b).toErased = b := rfl
+@[simp] theorem ofErased_mk (b : ByteArray) : ofErased (Erased.mk b) = ofBytes b := rfl
+
 noncomputable def out (b : Blob) : ByteArray := Classical.choose b.singleton
 
 theorem out_spec (b : Blob) : (b.out = ·) = b.byteSet :=
@@ -42,6 +50,9 @@ theorem out_spec (b : Blob) : (b.out = ·) = b.byteSet :=
 
 @[simp] theorem out_ofBytes (b : ByteArray) : (ofBytes b).out = b :=
   cast (congrFun (out_spec (ofBytes b)) b).symm rfl
+
+@[simp] theorem out_ofErased (b : Erased ByteArray) : (ofErased b).out = b.out := by
+  rw [← Erased.mk_out b, ofErased_mk, out_ofBytes, Erased.out_mk]
 
 @[simp] theorem ofBytes_out (b : Blob) : ofBytes b.out = b := by
   obtain ⟨⟨p⟩, h⟩ := b

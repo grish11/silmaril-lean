@@ -758,30 +758,108 @@ theorem fixture_wire : ∃ table cells, Wire fixtureFraming table cells expected
     exact readFile_sound read
   · exact absurd h Bool.false_ne_true
 
-private theorem adapt_at_middleNull {columns : List PhysicalColumn} {index : Nat} {x y : Int64}
+/-- With the UTC nanosecond Schema for `at`, all three-slot patterns produce
+a 344-byte stream. The bitmap takes one byte even for an all-present batch. -/
+theorem expectedAtArrowBinding_emit_threeRow (xs : List (Option Int64)) (rows : xs.length = 3) :
+    let slots := xs.map (Option.map expectedAtArrowBinding.metadata.decode)
+    ∃ ipc : KBytes, ipc.len = 344 ∧
+      TimestampStream.Writer.Internal.serialize {} expectedAtArrowBinding [slots] = .ok ipc ∧
+      TimestampStream.Writer.emit {} expectedAtArrowBinding [slots] = .ok ipc ∧
+      TimestampStream.read {} ipc = .ok ⟨expectedAtArrowBinding, [slots]⟩ := by
+  obtain ⟨record, extent, _, serialized, readback, emitted⟩ :=
+    TimestampStream.Writer.emit_threeRow (binding := expectedAtArrowBinding)
+      (schema := expectedAtArrowEmitSchemaFrame) rfl expectedAtArrowBinding_emitSchema
+      expectedAtArrowEmitSchemaFrame_wf xs rows
+  refine ⟨_, ?_, serialized, emitted, readback⟩
+  change expectedAtArrowEmitSchemaFrame.len + (record.len + 8) = 344
+  rw [extent]
+  decide +kernel
+
+-- Absent slots and present zeros have identical value words. The writer and
+-- reader must distinguish the two streams by validity.
+example :
+    let b := expectedAtArrowBinding
+    let zeros := [some (b.metadata.decode 0), some (b.metadata.decode 0), some (b.metadata.decode 0)]
+    ∃ absent present : KBytes, absent.len = 344 ∧ present.len = 344 ∧ absent ≠ present ∧
+      TimestampStream.Writer.emit {} b [[none, none, none]] = .ok absent ∧
+      TimestampStream.read {} absent = .ok ⟨b, [[none, none, none]]⟩ ∧
+      TimestampStream.Writer.emit {} b [zeros] = .ok present ∧
+      TimestampStream.read {} present = .ok ⟨b, [zeros]⟩ := by
+  obtain ⟨a, lenA, _, writtenA, readA⟩ :=
+    expectedAtArrowBinding_emit_threeRow [none, none, none] rfl
+  obtain ⟨p, lenP, _, writtenP, readP⟩ :=
+    expectedAtArrowBinding_emit_threeRow [some 0, some 0, some 0] rfl
+  refine ⟨a, p, lenA, lenP, ?_, writtenA, readA, writtenP, readP⟩
+  intro same
+  rw [same, readP] at readA
+  have counts := congrArg (fun s : TimestampStream.Stream =>
+    s.batches.map (List.countP Option.isNone)) (Except.ok.inj readA)
+  exact (by decide +kernel : [0] ≠ [3]) counts
+
+private theorem adapt_at {columns : List PhysicalColumn} {index : Nat} {xs : List (Option Int64)}
     (selected : columns[index]? = some ⟨"at", .int64, .temporal (.timestamp 3 "UTC")
-      [some (.int64 x), none, some (.int64 y)]⟩) :
+      (xs.map (Option.map Fixed.Scalar.int64))⟩) :
     TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAtToArrowObservation .utcOnly index columns =
-      .ok ⟨expectedAtArrowBinding, [some (expectedAtArrowBinding.metadata.decode x), none,
-        some (expectedAtArrowBinding.metadata.decode y)]⟩ := by
+      .ok ⟨expectedAtArrowBinding, xs.map (Option.map expectedAtArrowBinding.metadata.decode)⟩ := by
   let instant (n : Int64) := (Numeric.Timestamp.Ticks.ofInt64 .utcInstant .nanosecond n).denote
   have roundtrip (n : Int64) :
       TimeSeriesTimestamp.Arrow.encodeInt64 .utcOnly expectedAtArrowBinding.metadata (instant n) =
         .ok n :=
     TimeSeriesTimestamp.Arrow.encodeInt64_eq_ok_iff.mpr ⟨⟨"UTC", rfl⟩, rfl⟩
+  have observe (raw : List (Option Int64)) (i : Nat) :
+      TimeSeriesTimestamp.FeatherV1.observeTimestampCells .nanosecond i
+        (raw.map (Option.map Fixed.Scalar.int64)) = .ok (raw.map (Option.map instant)) := by
+    induction raw generalizing i with
+    | nil => rfl
+    | cons head tail ih =>
+      cases head <;> simp [TimeSeriesTimestamp.FeatherV1.observeTimestampCells, ih, instant]
+  have encode (raw : List (Option Int64)) (i : Nat) :
+      TimeSeriesTimestamp.FeatherV1.toArrowSlots .utcOnly expectedAtArrowBinding i
+        (raw.map (Option.map instant)) =
+        .ok (raw.map (Option.map expectedAtArrowBinding.metadata.decode)) := by
+    induction raw generalizing i with
+    | nil => rfl
+    | cons head tail ih =>
+      cases head <;> simp [TimeSeriesTimestamp.FeatherV1.toArrowSlots, ih, roundtrip,
+        Except.mapError, Bind.bind, Except.bind, Pure.pure, Except.pure]
   have observed : TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAt .utcOnly index columns =
-      .ok ⟨"at", .timestamp 3 "UTC", [some (instant x), none, some (instant y)]⟩ := by
+      .ok ⟨"at", .timestamp 3 "UTC", xs.map (Option.map instant)⟩ := by
     unfold TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAt
     rw [selected]
+    change ((do
+      let cells ← TimeSeriesTimestamp.FeatherV1.observeTimestampCells .nanosecond 0
+        (xs.map (Option.map Fixed.Scalar.int64))
+      return (⟨"at", .timestamp 3 "UTC", cells⟩ : TimeSeriesTimestamp.FeatherV1.TimestampColumnObservation)
+      ).mapError _) = _
+    rw [observe]
     rfl
   unfold TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAtToArrowObservation
   rw [observed]
   change (do
     let slots ← TimeSeriesTimestamp.FeatherV1.toArrowSlots .utcOnly expectedAtArrowBinding 0
-      [some (instant x), none, some (instant y)]
+      (xs.map (Option.map instant))
     return (⟨expectedAtArrowBinding, slots⟩ : TimestampBatch.Observation)) = _
-  simp [TimeSeriesTimestamp.FeatherV1.toArrowSlots, roundtrip, Except.mapError,
-    Bind.bind, Except.bind, Pure.pure, Except.pure]
+  rw [encode]
+  rfl
+
+/-- Under default limits and UTC-only policy, an indexed mixed Feather V1
+witness for the three-row `at` column suffices for exact IPC wrapper success.
+Every null position and signed Int64 value is preserved. -/
+theorem wire_at_threeRow_toArrowIpc {input : KBytes} {framing : LegacyFraming input}
+    {table : Table} {cells : List Cells} {columns : List PhysicalColumn}
+    {index : Nat} {xs : List (Option Int64)}
+    (wire : Wire framing table cells columns) (rows : xs.length = 3)
+    (selected : columns[index]? = some ⟨"at", .int64, .temporal (.timestamp 3 "UTC")
+      (xs.map (Option.map Fixed.Scalar.int64))⟩) :
+    let slots := xs.map (Option.map expectedAtArrowBinding.metadata.decode)
+    ∃ ipc : KBytes, ipc.len = 344 ∧
+      TimeSeriesTimestamp.FeatherV1.emitTimestampColumnAtToArrowIpc {} .utcOnly index framing = .ok ipc ∧
+      TimestampStream.Writer.emit {} expectedAtArrowBinding [slots] = .ok ipc ∧
+      TimestampStream.read {} ipc = .ok ⟨expectedAtArrowBinding, [slots]⟩ := by
+  obtain ⟨ipc, len, _, emitted, readback⟩ := expectedAtArrowBinding_emit_threeRow xs rows
+  refine ⟨ipc, len, ?_, emitted, readback⟩
+  simp [TimeSeriesTimestamp.FeatherV1.emitTimestampColumnAtToArrowIpc,
+    readFile_complete wire, adapt_at selected, emitted, Except.mapError, Bind.bind, Except.bind]
 
 /-- An independent mixed Feather V1 file witness suffices at any column index
 with this physical shape. The two stored Int64 values may be arbitrary.
@@ -799,18 +877,8 @@ theorem wire_at_middleNull_toArrowIpc {input : KBytes} {framing : LegacyFraming 
     ∃ ipc : KBytes, ipc.len = 344 ∧
       TimeSeriesTimestamp.FeatherV1.emitTimestampColumnAtToArrowIpc {} .utcOnly index framing = .ok ipc ∧
       TimestampStream.Writer.emit {} expectedAtArrowBinding [slots] = .ok ipc ∧
-      TimestampStream.read {} ipc = .ok ⟨expectedAtArrowBinding, [slots]⟩ := by
-  obtain ⟨record, extent, _, _, readback, emitted⟩ :=
-    TimestampStream.Writer.emit_threeRow_middleNull (binding := expectedAtArrowBinding)
-      (schema := expectedAtArrowEmitSchemaFrame) rfl expectedAtArrowBinding_emitSchema
-      expectedAtArrowEmitSchemaFrame_wf x y
-  refine ⟨_, ?_, ?_, emitted, readback⟩
-  · change expectedAtArrowEmitSchemaFrame.len + (record.len + 8) = 344
-    rw [extent]
-    decide +kernel
-  · simp [TimeSeriesTimestamp.FeatherV1.emitTimestampColumnAtToArrowIpc,
-      readFile_complete wire, adapt_at_middleNull selected, emitted,
-      Except.mapError, Bind.bind, Except.bind]
+      TimestampStream.read {} ipc = .ok ⟨expectedAtArrowBinding, [slots]⟩ :=
+  wire_at_threeRow_toArrowIpc (xs := [some x, none, some y]) wire rfl selected
 
 /-- The mixed temporal fixture generates the exact previously certified byte tree. -/
 theorem fixture_at_toArrowIpc :

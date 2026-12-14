@@ -156,6 +156,46 @@ GC allocation because the final stack equals the initial stack.
 make check CHECK_TARGETS="+Silmaril.Wasm.Execution.ForthFunctions.Models.Interpretation +Silmaril.Wasm.Execution.ForthFunctions.Models.Checks"
 ```
 
+## Choosing an observation for program rewrites
+
+[Views.Defs](Views/Defs.lean) uses
+[Forth observation projections](../../../Calculi/Forth/Institution/Observed/Defs.lean)
+on the same linked models. The following rows run from stronger to weaker
+tests of an equation or refinement.
+
+| View | Inputs | Terminal observations |
+| --- | --- | --- |
+| `full` | All stacks and worlds, including invalid stores | Full reply |
+| `live` | All stacks at valid stores extending the linked store, no pending failure | Full reply |
+| `startup` | All stacks at the chosen linked store, no pending failure | Full reply |
+| `startupStacks` | Same starting world as `startup` | Success stack or Forth fault tag |
+
+The first three views also retain the entire input. The last retains the input
+stack. Forth's unrestricted `stackOnly` considers all initial worlds.
+
+[Views.Thms](Views/Thms.lean) proves each downward implication.
+`startup_image` reinserts the known input world into the executable observation.
+The map is injective, so `startup_sat_iff` gives both directions using
+[Forth's exact-image theorem](../../../Calculi/Forth/Institution/Languages/Thms.lean).
+For substitutions across calls, use `live`. Its domain includes mutable writes
+and allocations allowed by Core store extension, even in stores that the
+current dictionary may never reach. Successful runs preserve this domain.
+`live_append` composes through the exact intermediate store and propagates
+errors unchanged. Equations and refinements compose, and `live_congruence`
+applies to the existing [specification quotient](../../../Calculi/Forth/Institution/Specification/Defs.lean).
+`live_iff_run` and `live_iff_rel` give the executable and relational
+characterizations on this domain.
+
+[Examples](Views/Examples.lean) proves that inlining the dictionary body
+works across valid stores in both modules. The startup constant fails that
+test. A write to the global leaves every input stack unchanged, so dropping
+the final store equates it with empty code. Neither of the last two downward
+implications reverses in general.
+
+```sh
+make check CHECK_TARGETS="+Silmaril.Wasm.Execution.ForthFunctions.Views.Examples"
+```
+
 ## Calling the packed Forth interpreter
 
 [Packed.Defs](Packed/Defs.lean) supplies the

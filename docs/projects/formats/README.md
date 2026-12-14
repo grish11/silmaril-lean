@@ -64,6 +64,8 @@ For individual decoders, see [Brotli](brotli-stream.md), [LZ4](lz4-linked-frame.
 
 ## Collections and content addressing
 
+- **[Byte strings and languages](blob-sets.md)** — Singleton blobs, optional and
+  inhabited byte languages, coercions, concatenation and lexical order.
 - **[Byte framing](byte-framing.md)** — Valid prefix lengths, shortest and longest list
   interpretations, and unique boundaries for fixed and variable widths.
 - **[Value images and reads](value-images.md)** — Heterogeneous carrier equality, checked byte
