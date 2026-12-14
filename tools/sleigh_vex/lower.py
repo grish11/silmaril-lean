@@ -10,13 +10,15 @@ from iced_x86 import Decoder, FlowControl, Mnemonic, Register
 from pyvex.expr import op_arg_types
 
 from .region import MAX_BLOCKS, MAX_STMTS, U64, extent, require, uint
-from .vex import FORMAT, GPRS, IP, OPS, REG, STATUS, WIDTHS
+from .vex import FORMAT, GPRS, IP, OPS, REG, SEGMENT_BASES, STATUS, WIDTHS
 
 LANGUAGE = "x86:LE:64:default"
 # Same language artifacts as tools/ghidra-varint/codec/regenerate.py.
 SLA = "4d3ebe1ebf0b127dc5bd187979824b850fc94081e6660021e2bda834e7400504"
 PSPEC = "3c3dab75a2ac0b98b0552856f690e613d661e0df7cf94d6252e5604d9821629f"
 FLAGS = {"CF": 0, "PF": 2, "AF": 4, "ZF": 6, "SF": 7, "OF": 11}
+SEGMENTS = {Register.FS: ("FS_OFFSET", "fs_const"), Register.GS: ("GS_OFFSET", "gs_const")}
+PREFIXES = {0x26, 0x2E, 0x36, 0x3E, 0x64, 0x65, 0x66, 0x67, 0xF0, 0xF2, 0xF3, *range(0x40, 0x50)}
 SCALAR = """
 ADD ADC SUB SBB NEG INC DEC MUL IMUL CMP TEST AND OR XOR NOT
 SHL SHR SAL SAR ROL ROR SHLD SHRD POPCNT BSWAP BSF BSR
@@ -59,8 +61,9 @@ class Wide:
 
 
 class Emitter:
-    def __init__(self, registers, pc, size, asm):
+    def __init__(self, registers, pc, size, asm, segment=None):
         self.registers = registers
+        self.segment = segment
         self.unique = {}
         self.rip = None
         self.flags = {}
@@ -146,6 +149,8 @@ class Emitter:
                 require(self.width(a) == w, "partial unique read")
                 return a
             case "register":
+                if self.segment and v.size == 8 and v.getRegisterName() == self.segment[0]:
+                    return self.get(SEGMENT_BASES[self.segment[1]], 64)
                 r = self.register(v)
                 if r == "RIP":
                     require(self.rip is not None, "unexpected read of incoming RIP")
@@ -224,7 +229,9 @@ class Emitter:
             case "INT_ZEXT" | "INT_SEXT":
                 require(n < w, "invalid extension")
                 sign = "S" if name == "INT_SEXT" else "U"
-                if w == 128 and n == 64:
+                if w == 128:
+                    # IMUL r64, r/m64, imm32 extends the immediate directly to 128 bits.
+                    a = self.cast(a, 64, sign)
                     hi = self.op("Sar64", a, k(8, 63)) if sign == "S" else k(64, 0)
                     return Wide(a, hi, sign)
                 return self.cast(a, w, sign)
@@ -348,6 +355,24 @@ class Emitter:
             self.write(out, value)
 
 
+def check_segment_memory(stmts, off):
+    """Require actual RAM accesses via the decoded segment's GET + effective address."""
+    defs = [s["data"] for s in stmts if s["tag"] == "wrTmp"]
+
+    def rhs(atom):
+        return defs[atom["id"]] if atom["tag"] == "tmp" else atom
+
+    base = {"tag": "get", "off": off, "w": 64}
+    accesses = [e for e in defs if e["tag"] == "load"] + [s for s in stmts if s["tag"] == "store"]
+    require(accesses, "segment override without a scalar RAM access")
+    for access in accesses:
+        addr = rhs(access["addr"])
+        require(
+            addr.get("name") == "Iop_Add64" and sum(rhs(a) == base for a in addr["args"]) == 1,
+            "expected segment base plus effective address for every RAM access",
+        )
+
+
 def lower(registers, ins, ops):
     """Lower actual raw ops. The independent decoder only gates acceptance."""
     require(1 <= len(ops) <= 256 and ops[0].opcode.name == "IMARK", "expected one marked instruction")
@@ -357,13 +382,19 @@ def lower(registers, ins, ops):
         "SLEIGH and decoder disagree on instruction extent",
     )
     require(len(ops) > 1 or ins.mnemonic in (Mnemonic.NOP, Mnemonic.ENDBR64), "missing instruction semantics")
-    e = Emitter(registers, ins.ip, ins.len, str(ins))
+    segment = SEGMENTS.get(ins.segment_prefix)
+    if segment:
+        require(ins.flow_control == FlowControl.NEXT, "unsupported segment-prefixed control transfer")
+        require(segment[1] in SEGMENT_BASES, f"missing 64-bit AMD64 {segment[1]}")
+    e = Emitter(registers, ins.ip, ins.len, str(ins), segment)
     for i, op in enumerate(ops[1:], 1):
         try:
             e.emit(op, i == len(ops) - 1)
         except ValueError as error:
             raise ValueError(f"op {i} {op.opcode.name}: {error}") from error
     e.flush()
+    if segment:
+        check_segment_memory(e.stmts, SEGMENT_BASES[segment[1]])
     require(e.rip is None or e.block["next"] == e.rip, "unconsumed RIP write")
 
     # In addition to extent, check direct targets and control kinds independently.
@@ -410,7 +441,6 @@ def lift(code, address, offset):
                     ins.has_lock_prefix
                     or ins.has_repne_prefix
                     or ins.has_rep_prefix
-                    or ins.segment_prefix in (Register.FS, Register.GS)
                     or ins.is_call_far_indirect
                     or ins.is_jmp_far_indirect
                 ),
@@ -418,11 +448,16 @@ def lift(code, address, offset):
             )
             start = ins.ip - address
             data = code[start : start + ins.len]
-            # This SLEIGH version can sign-extend a 32-bit effective address.
             for byte in data:
-                require(byte != 0x67, "unsupported address-size override")
-                if not (0x40 <= byte <= 0x4F or byte in (0x26, 0x2E, 0x36, 0x3E, 0x66, 0xF2, 0xF3)):
+                if byte not in PREFIXES:
                     break
+                # SLEIGH can sign-extend a 32-bit EA or change an absolute
+                # indirect CALL to next PC + low 16 bits despite a matching IMark.
+                require(byte != 0x67, "unsupported address-size override")
+                require(
+                    byte != 0x66 or ins.flow_control == FlowControl.NEXT,
+                    "unsupported operand-size override on control transfer",
+                )
             raw = ctx.translate(data, base_address=ins.ip, max_instructions=1)
             block = lower(registers, ins, raw.ops)
             count += len(block["stmts"])

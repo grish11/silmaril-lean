@@ -70,6 +70,13 @@ at `RSP`. Follow VEX `Exit` and `next` with their jump kinds. The caller
 handles any destination outside the map, including fallthrough at the end.
 Indirect targets require a runtime boundary check.
 
+For FS- or GS-relative data, initialize the corresponding **64-bit guest
+base** (`fs_const` or `gs_const` in archinfo) on entry and re-entry. Supply
+guest RAM at the base plus the instruction's effective address, modulo 2⁶⁴.
+For example, a read from `fs:[0x28]` loads from `fs_const + 0x28`. The tool
+neither reads host thread state nor initializes thread-local storage (TLS).
+The guest bases are read-only in these blocks.
+
 Use **AMD64G_CC_OP_COPY** on entry and re-entry, including after an external
 call. Set `cc_op = cc_dep2 = cc_ndep = 0`. Put the incoming arithmetic flag
 bits in `cc_dep1` at positions CF 0, PF 2, AF 4, ZF 6, SF 7, OF 11. Zero
@@ -85,9 +92,19 @@ p-code, preserves the others and leaves the COPY recipe usable by VEX consumers.
 | ELF | Little-endian ELF64 `EM_X86_64`, `ET_EXEC` or `ET_DYN`. Select a unique defined, sized `STT_FUNC` or VA plus byte count. One unambiguous executable, file-backed `PT_LOAD` must cover the entire range. | VAs are link-time addresses, including for PIE. No relocation, dynamic linking, load bias, data initialization or function discovery. Use VA and size for stripped or zero-sized symbols. |
 | Raw | Load address of the first selected byte, optional file offset and size. Defaults to the rest of the file. | For other formats, locate and prepare the code yourself. No automatic PE, Mach-O or relocatable-object loader. |
 | Boundaries | Linear sweep of **every** selected byte, including padding and bytes after returns. Exact contiguous 1–15 byte IMarks. Direct targets inside the range must land on a mark. | The caller identifies code and the initial boundary. Data that happens to decode can look like code. Exclude inline tables and other data. No recursive discovery or overlapping instruction streams. |
-| Scalar operations | GPR slices including high bytes, explicit extensions, arithmetic, wide multiply, logic, comparisons, shifts, rotates, parity, flag-dependent moves and branches. RAM loads/stores of 1, 2, 4 or 8 bytes, RIP-relative data and stack operations. | Every operand and op must be supported. Unsupported cases include division/traps, FP/SIMD, FS/GS and address-size overrides, atomic operations, string instructions, system effects and unknown registers. |
-| Control | Conditional exits at the p-code operation's position, loops, direct and indirect jumps and calls, stack returns. | Relative **p-code op-index** branches such as those in BSF/BSR are rejected. SLEIGH models a call to the next PC as a push and ordinary branch. External destinations are preserved without following them. |
-| Semantics | Successful, single-threaded raw p-code effects in ordinary RAM with stable code. `ENDBR64` is a no-op with CET disabled. | No fault, concurrency, MMIO or full ISA model. SLEIGH can omit or differ on hardware effects. In particular AF is often unwritten, and the implicit-count-one `SHR` sets OF to zero in this spec. Do not rely on hardware equivalence or undefined flags. |
+| Scalar operations | GPR slices including high bytes, explicit extensions, arithmetic, wide multiply, logic, comparisons, shifts, rotates, parity, flag-dependent moves and branches. RAM loads/stores of 1, 2, 4 or 8 bytes, RIP-relative data and stack operations. | Every operand and op must be supported. Unsupported cases include division/traps, FP/SIMD, address-size overrides, atomic operations, string instructions, system effects and unknown registers. |
+| FS/GS data | SLEIGH's `FS_OFFSET` and `GS_OFFSET` map to full-width guest base reads. Every RAM access in the instruction must use the matching base plus the effective address. | No base or selector changes, segment-prefixed control transfers, mixed stack and segment accesses, or overrides without a data access. Missing base mappings are rejected. |
+| Control | Conditional exits at the p-code operation's position, loops, direct and indirect jumps and calls, stack returns. | Operand-size overrides on control transfers and relative **p-code op-index** branches such as those in BSF/BSR are rejected. SLEIGH models a call to the next PC as a push and ordinary branch. External destinations are preserved without following them. |
+| Semantics | Successful, single-threaded raw p-code effects in ordinary RAM with stable code. `ENDBR64` is a no-op with CET disabled. | Flag updates and memory read counts can differ from x86. No fault, concurrency, MMIO or full ISA model. Do not rely on hardware equivalence or undefined flags. |
+
+The pinned SLEIGH specification often omits AF updates, including on `ADD`.
+Its implicit-count-one `SHR` clears OF even when the original high bit is set.
+This can change the direction of a later flag-dependent branch. Some instructions read a
+memory operand multiple times in p-code to calculate flags and the result,
+even for a simple increment of a stack counter.
+The lowering preserves those effects, including repeated RAM reads. It
+rejects a `0x66` prefix anywhere in a control transfer's prefix sequence
+because even a matching instruction length can hide a different indirect target.
 
 [lower.py](lower.py) lists admitted mnemonics and operations. An admitted
 mnemonic can still fail on a particular encoding, p-code sequence or width.
@@ -156,7 +173,36 @@ python -m unittest -v tools.sleigh_vex.test_translation tools.sleigh_vex.test_be
 The tests compile [example.c](example.c) at `-O0` and `-O2`. angr interprets
 the emitted IRSBs with byte lifting disabled and compares registers, flags,
 return targets, stack and data memory against independent expectations.
+Swapping distinct FS and GS bases checks segment-relative reads and writes.
 Replacing a raw p-code constant changes the observed return from 9 to 42.
 Both SQLite fixtures are checked against the Lean instruction spans and selected
 length, put and get results. These are finite regression tests. Neither the
 compiler outputs nor any caller-provided program is run natively.
+
+### Optional static acceptance replay
+
+[replay.py](replay.py) pins the public source paths and revisions, whole-file
+sizes and SHA-256 digests, symbols, VAs and byte lengths. Use existing local
+copies of `manysum`, `various_loops`, `debuglink` and
+`decbench_bzip2_O2_noinline` in one directory outside the checkout. In a
+clean checkout with the runtime dependencies installed, record the revision
+and run the replay.
+
+```bash
+git rev-parse HEAD
+python -m tools.sleigh_vex.replay /path/to/local-elfs
+```
+
+The script checks all four files and selected spans before measuring. It
+selects five functions by symbol and the stripped `addNumbers` by VA and
+length. It reports those **six** separately from **40** optimized bzip2
+functions. The latter sample was fixed before testing, evenly spaced over 104
+address-sorted spans of 1–2,048 bytes. It uses VAs because `myfeof` is
+non-unique.
+
+Acceptance requires translation of the entire span with PyVEX typechecking
+and flat C LibVEX validation. The report includes each first rejection with
+its location and counts by reason. File mismatches or worker failures
+invalidate the run. Nothing is downloaded or executed. This optional replay
+is separate from CI and the bundled tests. It measures static acceptance
+only, without checking ISA behavior or estimating coverage of other programs.

@@ -72,7 +72,9 @@ def translate_file(path, *, symbol=None, address=None, size=None, raw=False, off
     require(symbol is None or (type(symbol) is str and 0 < len(symbol) <= 4096), "invalid symbol name")
     require(type(raw) is bool, "expected boolean raw selector")
     request = {
-        "path": os.path.abspath(path),
+        # The worker changes cwd. Anchor relative paths without normalizing:
+        # the kernel must traverse symlinks before ".." and see trailing "/".
+        "path": os.path.join(os.getcwd(), os.fsdecode(path)),
         "symbol": symbol,
         "address": address,
         "size": size,

@@ -139,6 +139,18 @@ class Behavior(unittest.TestCase):
             self.assertEqual(reg(s, "cl"), int(overflow))
             self.assertEqual(reg(s, "eflags") & 0x841, 0x841 if overflow else 0x40)
 
+    def test_wide_multiply_with_signed_immediate(self):
+        # imul rax,rdi,imm32. SLEIGH uses the 128-bit product for CF/OF.
+        for factor in (1_000_003, -1_000_003, -(1 << 31)):
+            imm = factor.to_bytes(4, "little", signed=True)
+            p = translate(bytes.fromhex("4869c7") + imm + b"\xc3", PC)
+            for x in (2, -7, 1 << 62):
+                s = self.interpret(p, rdi=x & U64)
+                product = x * factor
+                self.assertEqual(reg(s, "rax"), product & U64)
+                overflow = not -(1 << 63) <= product < (1 << 63)
+                self.assertEqual(reg(s, "eflags") & 0x801, 0x801 if overflow else 0)
+
     def test_rip_relative_data(self):
         # mov [PC+256],rdi / mov eax,[PC+258] / ret 16
         p = translate(bytes.fromhex("48893df9000000 8b05f5000000 c21000"), PC)
@@ -146,12 +158,72 @@ class Behavior(unittest.TestCase):
         self.assertEqual(reg(s, "rax"), 0x456789AB)
         self.assertEqual(memory(s, PC + 256, 8), bytes.fromhex("efcdab8967452301"))
 
+    def test_segment_relative_data(self):
+        code = bytes.fromhex(
+            "64488b042528000000 "  # mov rax,fs:[0x28]
+            "65488944cff8 "  # mov gs:[rdi+rcx*8-8],rax
+            "65660fb61425fcffffff "  # movzx dx,byte ptr gs:[-4]
+            "64668957fc "  # mov fs:[rdi-4],dx
+            "65483b042528000000 c3"  # cmp rax,gs:[0x28] / ret
+        )
+        p = loads(translate(code, PC).json)
+        a, b = DATA, DATA + (1 << 32)
+        contents = {
+            a + 0x28: b"12345678",
+            b + 0x28: b"ABCDEFGH",
+            a - 4: b"X",
+            b - 4: b"Y",
+            a + 0x1B: b"....",
+            b + 0x1B: b"....",
+        }
+        # Same code and RAM, swapped bases with identical low 32 bits.
+        for fs, gs in [(a, b), (b, a)]:
+            s = self.interpret(p, contents=contents, fs_const=fs, gs_const=gs, rdi=0x20, rcx=2)
+            self.assertEqual(reg(s, "rax"), int.from_bytes(contents[fs + 0x28], "little"))
+            self.assertEqual(memory(s, gs + 0x28, 8), contents[fs + 0x28])
+            self.assertEqual(memory(s, fs + 0x1B, 4), b"." + contents[gs - 4] + b"\x00.")
+            self.assertEqual(memory(s, gs + 0x1B, 4), b"....")
+            self.assertTrue(reg(s, "eflags") & 0x40)  # ZF
+            self.assertEqual((reg(s, "fs_const"), reg(s, "gs_const")), (fs, gs))
+
+    def test_segment_disagreement(self):
+        ctx = pypcode.Context(LANGUAGE)
+        code = bytes.fromhex("64488b042528000000")  # mov rax,fs:[0x28]
+        ins = Decoder(64, code, ip=PC).decode()
+        # Same instruction extent, but the raw ops read absolute RAM or use GS.
+        for prefix, reason in [(0x2E, "segment base plus"), (0x65, "register GS_OFFSET")]:
+            ops = ctx.translate(bytes([prefix]) + code[1:], PC).ops
+            with self.assertRaisesRegex(ValueError, reason):
+                lower(register_map(ctx), ins, ops)
+
+    def test_segment_read_modify_write_preserves_pcode_effects(self):
+        # add dword ptr gs:[rdi],1. The pinned spec reads before and after
+        # the store and omits AF. Keep those effects visible to VEX consumers.
+        code = bytes.fromhex("65830701 c3")
+        program = translate(code, PC)
+        ops = pypcode.Context(LANGUAGE).translate(code, PC, max_instructions=1).ops
+        expected = [op.opcode.name for op in ops if op.opcode.name in ("LOAD", "STORE")]
+        effects = []
+        for stmt in program.blocks[PC].statements:
+            if stmt.tag == "Ist_Store":
+                effects.append("STORE")
+            elif stmt.tag == "Ist_WrTmp" and stmt.data.tag == "Iex_Load":
+                effects.append("LOAD")
+        self.assertGreater(expected.count("LOAD"), 1)
+        self.assertEqual(effects, expected)
+        s = self.interpret(program, gs_const=DATA, rdi=8, contents={DATA + 8: b"\xff" * 4})
+        self.assertEqual(memory(s, DATA + 8, 4), bytes(4))
+        self.assertEqual(reg(s, "cc_dep1") & 0x51, 0x41)  # CF and ZF set, AF still clear
+
     def test_calls_and_stack(self):
         # direct or indirect call to helper, ret. Helper reads its return address.
-        for call in ("e801000000", "ffd7"):
+        for call in ("e801000000", "ffd7", "ff17"):
             back = PC + len(bytes.fromhex(call))
             p = translate(bytes.fromhex(call + "c3 488b0424 c3"), PC)
-            s = self.interpret(p, rdi=back + 1)
+            if call == "ff17":
+                s = self.interpret(p, rdi=DATA, contents={DATA: (back + 1).to_bytes(8, "little")})
+            else:
+                s = self.interpret(p, rdi=back + 1)
             self.assertEqual(reg(s, "rax"), back)
             self.assertEqual(memory(s, STACK - 8, 8), back.to_bytes(8, "little"))
 

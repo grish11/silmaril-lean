@@ -1,6 +1,7 @@
 """Selection, VEX interchange and fail-closed controls. No input is executed."""
 
 import json
+import os
 import re
 import struct
 import subprocess
@@ -94,6 +95,32 @@ class Selection(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 translate_file(self.exe, **kwargs)
 
+    def test_kernel_path_resolution(self):
+        a, b = self.exe.parent / "a", self.exe.parent / "b"
+        a.mkdir()
+        (b / "child").mkdir(parents=True)
+        (a / "link").symlink_to("../b/child", target_is_directory=True)
+        (a / "raw").write_bytes(b"\x90")
+        (b / "raw").write_bytes(b"\xc3")
+        (a / "elf").symlink_to(compile_example(a, 0))
+        (b / "elf").symlink_to(self.exe)
+        for name, options, args in [
+            ("raw", {"raw": True, "address": 123}, ["--raw", "--address", "123"]),
+            ("elf", {"symbol": "adjust"}, ["--symbol", "adjust"]),
+        ]:
+            # The worker runs in a different directory. Normalizing .. first
+            # would select the valid but different file under a.
+            path = os.path.join(os.path.relpath(a), "link", "..", name)
+            expected = translate_file(b / name, **options).json
+            self.assertEqual(translate_file(path, **options).json, expected)
+            out = cli(path, *args, "--json")
+            self.assertEqual(out.stdout, expected, out.stderr)
+            with self.assertRaises(ValueError):
+                translate_file(str(b / name) + "/", **options)
+            failed = cli(path + "/", *args, "--json")
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertEqual(failed.stdout, "")
+
     def test_malformed_elf(self):
         data = self.exe.read_bytes()
         path = self.exe.with_suffix(".bad")
@@ -169,6 +196,25 @@ class IR(unittest.TestCase):
             with self.subTest(size=len(data), addr=addr), self.assertRaises(ValueError):
                 translate(data, addr)
 
+    def test_operand_size_override_on_control_transfers(self):
+        pc = 0x400003
+        for code in (
+            "66ffd0",
+            "66ff17",
+            "66ffe0",
+            "66ff27",
+            "6666ffd0",
+            "6648ff17",
+            "482e66ffd0",
+            "66e800000000",
+            "66c3",
+        ):
+            with self.subTest(code=code), self.assertRaisesRegex(ValueError, "0x400003.*operand-size"):
+                translate(bytes.fromhex(code), pc)
+        # A 0x66 displacement byte is not a prefix.
+        blocks = translate(bytes.fromhex("ff5066 e866000000"), pc).blocks
+        self.assertEqual([b.jumpkind for b in blocks.values()], ["Ijk_Call", "Ijk_Call"])
+
     def test_unsupported(self):
         cases = {
             "0f": "truncated",
@@ -178,7 +224,15 @@ class IR(unittest.TestCase):
             "48870424": "CALLOTHER",
             "8cd8": "register DS",
             "f0480101": "prefix",
-            "64488b00": "prefix",
+            "8ee0": "register FS",
+            "8ee8": "register GS",
+            "f3480faed0": "unsupported instruction",  # WRFSBASE
+            "f3480faed8": "unsupported instruction",  # WRGSBASE
+            "64488d00": "without a scalar RAM access",  # LEA
+            "64ff10": "segment-prefixed control transfer",
+            "65ff30": "every RAM access",  # PUSH also writes unsegmented stack RAM
+            "6467488b00": "address-size",
+            "6765488b00": "address-size",
             "67668b18": "address-size",
             "660fefc0": "unsupported instruction",
             "f4": "unsupported instruction",
@@ -188,6 +242,23 @@ class IR(unittest.TestCase):
         for code, reason in cases.items():
             with self.subTest(code=code), self.assertRaisesRegex(ValueError, "0x8001.*" + reason):
                 translate(bytes.fromhex("90" + code), 0x8000)
+
+    def test_segment_bases_are_read_only_and_full_width(self):
+        for prefix, name in [("64", "fs_const"), ("65", "gs_const")]:
+            with self.subTest(name=name):
+                p = translate(bytes.fromhex(prefix + "488b042528000000"), 0x1000)
+                off, size = p.blocks[0x1000].arch.registers[name]
+                self.assertEqual(size, 8)
+                doc = json.loads(p.json)
+                stmts = doc["blocks"][0]["stmts"]
+                self.assertEqual(stmts[1]["data"], {"tag": "get", "off": off, "w": 64})
+                stmts.append({"tag": "put", "off": off, "data": {"tag": "const", "w": 64, "v": 0}})
+                with self.assertRaisesRegex(ValueError, "invalid AMD64 guest access"):
+                    loads(json.dumps(doc))
+                stmts.pop()
+                stmts[1]["data"]["w"] = 32
+                with self.assertRaisesRegex(ValueError, "invalid AMD64 guest access"):
+                    loads(json.dumps(doc))
 
     def test_invalid_interchange(self):
         good = translate(bytes.fromhex("89f8c3"), 0x1000).json

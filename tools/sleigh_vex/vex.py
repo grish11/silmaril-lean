@@ -19,6 +19,13 @@ CC = ("cc_op", "cc_dep1", "cc_dep2", "cc_ndep")
 REG = {name: ARCH.registers[name][0] for name in GPRS + list(CC)}
 ACCESS = {(REG[r], w) for r in GPRS for w in WIDTHS}
 ACCESS |= {(REG[r] + 1, 8) for r in GPRS[:4]} | {(REG[r], 64) for r in CC}
+# VEX's 64-bit base fields are distinct from the 16-bit segment selectors.
+SEGMENT_BASES = {
+    name: ARCH.registers[name][0]
+    for name in ("fs_const", "gs_const")
+    if name in ARCH.registers and ARCH.registers[name][1] == 8
+}
+READ_ACCESS = ACCESS | {(off, 64) for off in SEGMENT_BASES.values()}
 
 # Never send arbitrary operation names from JSON to the native type tables.
 OPS = {
@@ -41,8 +48,9 @@ def ty(w):
     return f"Ity_I{w}"
 
 
-def guest(off, w):
-    require((uint(off), uint(w)) in ACCESS, f"invalid AMD64 guest access at {off} width {w}")
+def guest(off, w, *, read=False):
+    allowed = READ_ACCESS if read else ACCESS
+    require((uint(off), uint(w)) in allowed, f"invalid AMD64 guest access at {off} width {w}")
     return off
 
 
@@ -81,7 +89,7 @@ def decode_block(b):
         match e["tag"]:
             case "get":
                 fields(e, "tag off w")
-                return expr.Get(guest(e["off"], e["w"]), ty(e["w"]))
+                return expr.Get(guest(e["off"], e["w"], read=True), ty(e["w"]))
             case "load":
                 fields(e, "tag end w addr")
                 require(e["end"] == "Iend_LE" and e["w"] in WIDTHS, "invalid load")
