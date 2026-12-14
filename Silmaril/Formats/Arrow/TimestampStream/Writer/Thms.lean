@@ -7,10 +7,70 @@ public section
 
 namespace Silmaril.Formats.Arrow.TimestampStream.Writer
 
+/-- The direct Schema serializer succeeds exactly on the supported timezone
+profile and configured metadata/field budgets, returning the standard envelope
+followed by the custom one-field TIMESTAMP schema metadata. -/
+theorem serializeSchema_of_supported {limits : Limits} {binding : TimestampBatch.Binding}
+    (htz : binding.metadata.timezone = none ∨ binding.metadata.timezone = some "UTC")
+    (hfields : 0 < limits.fields)
+    (hsize : Internal.schemaSize binding < 2^31)
+    (hbudget : Internal.schemaSize binding ≤ limits.metadataBytes) :
+    Internal.serializeSchema limits binding =
+      .ok (StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding) :=
+  Proofs.Formats.Arrow.TimestampStream.Writer.serializeSchema_of_supported htz hfields hsize hbudget
+
 /-- The preflight size equals the actual padded Schema metadata extent. -/
 theorem schemaMetadata_size (binding : TimestampBatch.Binding) :
     (Internal.schemaMetadata binding).len = Internal.schemaSize binding :=
   Proofs.Formats.Arrow.TimestampStream.Writer.schemaMetadata_size binding
+
+/-- The Schema frame reads back to the exact descriptor and consumes the full frame. -/
+theorem readSchema_of_reader {limits : Limits} {binding : TimestampBatch.Binding}
+    (hsize : Internal.schemaSize binding < 2^31)
+    (hbudget : Internal.schemaSize binding ≤ limits.metadataBytes)
+    (hread : SchemaReader.readMessage limits
+      ((StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding).slice 8
+        (Internal.schemaSize binding)) =
+        .ok ⟨.little,
+          [⟨binding.name, binding.nullable,
+            .timestamp
+              (match binding.metadata.unit with
+              | .second => .second
+              | .millisecond => .millisecond
+              | .microsecond => .microsecond
+              | .nanosecond => .nanosecond)
+              binding.metadata.timezone⟩]⟩) :
+    TimestampStream.readSchema limits
+      (StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding) =
+      .ok ⟨binding,
+        (StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding).len⟩ :=
+  Proofs.Formats.Arrow.TimestampStream.Writer.readSchema_of_reader hsize hbudget hread
+
+/-- Supported direct Schema serialization plus an independently checked
+canonical Schema-reader result suffices for the existing `emitSchema` gate.
+This theorem does not assume `emitSchema` success and leaves the concrete
+schema-reader admission as a separate reusable obligation. -/
+theorem emitSchema_of_supported_of_reader {limits : Limits} {binding : TimestampBatch.Binding}
+    (htz : binding.metadata.timezone = none ∨ binding.metadata.timezone = some "UTC")
+    (hfields : 0 < limits.fields)
+    (hsize : Internal.schemaSize binding < 2^31)
+    (hbudget : Internal.schemaSize binding ≤ limits.metadataBytes)
+    (hread : SchemaReader.readMessage limits
+      ((StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding).slice 8
+        (Internal.schemaSize binding)) =
+        .ok ⟨.little,
+          [⟨binding.name, binding.nullable,
+            .timestamp
+              (match binding.metadata.unit with
+              | .second => .second
+              | .millisecond => .millisecond
+              | .microsecond => .microsecond
+              | .nanosecond => .nanosecond)
+              binding.metadata.timezone⟩]⟩) :
+    emitSchema limits binding =
+      .ok (StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding) :=
+  Proofs.Formats.Arrow.TimestampStream.Writer.emitSchema_of_supported_of_reader
+    htz hfields hsize hbudget hread
 
 /-- The Schema frame reads back to the exact descriptor and consumes the full frame. -/
 theorem emitSchema_readback {limits : Limits} {binding : TimestampBatch.Binding} {frame : KBytes}
