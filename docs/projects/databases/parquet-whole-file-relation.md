@@ -882,13 +882,28 @@ selects the existing required or optional page relation for that layout,
 header and source payload. Header serialization is established separately
 by the enclosing chunk witness.
 
-For footer codec 0, [`decodeInt32_projections` and `decodeInt32_eq`](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/Thms.lean)
-identify a successful callback's validity mask, ordered present signed
-values and reconstructed slots with the independent witness. Both V2 flags
-select identity for this codec. Required slots are all present.
+For footer codec 0 and a `FrameSlots` witness,
+[`decodeInt32_iff`](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/Thms.lean)
+characterizes callback success by `PageFits` and equality with the
+witnessed slots. `decodeInt32_complete` gives the forward path from the
+witness and numeric bounds to execution. `decodeInt32_eq` and
+`decodeInt32_projections` recover the slots, validity mask and ordered
+signed values from any successful call.
+
+Both declared page sizes must be below `2^31` and at most
+`column.maxPageBytes`. The slot count, including nulls, must be below
+`Hybrid.runLimit` and at most `column.maxRows`. The witnessed definition
+prefix fits within both sizes, so it meets the same byte cap. Both V2
+flags select the identity codec for the suffix. The mask, PLAIN words
+and null count determine the reconstructed slots. Required slots are
+all present.
+
 The [fixture checks](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/Examples.lean)
-cover required `[2, -2]` and optional `[5, null]` and `[null, 5]` in the
-same two-group file.
+derive required `[2, -2]` and optional `[5, null]` and `[null, 5]` from
+the unchanged two-group file. `optionalSlotLimit` admits the last page
+at six bytes and two slots. Lowering the slot cap to one gives a
+`countLimit` error. Page admission alone does not establish column
+admission, source EOS or IPC writer admission.
 
 #### Arrow INT32 column read
 
