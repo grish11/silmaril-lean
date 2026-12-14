@@ -104,6 +104,12 @@ theorem trace_indexed {checked : Checked} {limits : Limits}
       checked.indices (checked.trace limits).batches :=
   Proofs.Formats.Parquet.FlatProjection.Events.trace_indexed eos
 
+/-- Successful indexed reads fill the complete trace in order, ending at EOS. -/
+theorem trace_of_indexed {checked : Checked} {limits : Limits} {batches : List (Scan.Columns checked.schema Cell)}
+    (reads : List.Forall₂ (fun j batch => checked.readGroup limits j = .ok batch) checked.indices batches) :
+    checked.trace limits = ⟨batches, .eos⟩ :=
+  Proofs.Formats.Parquet.FlatProjection.Events.trace_of_indexed reads
+
 /-- Wider EOS implies exact logical and physical projection agreement, including batch boundaries. -/
 theorem trace_scan (checked : Checked) (limits : Limits) (p : Scan.Projection checked.schema)
     (eos : (checked.trace limits).termination = .eos) :

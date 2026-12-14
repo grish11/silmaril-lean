@@ -1064,6 +1064,32 @@ requests `[2, 0]` from the unchanged three-leaf fixture. This selects
 optional `z, y` and skips GZIP `x`. The rows are `(null, 5)` then
 `(5, null)`. These equivalence results cover typed events only.
 
+#### Projected INT32 group admission and source EOS
+
+[`readGroup_int32_complete` and `readAll_int32_complete`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Projection/Thms.lean)
+derive success for the same nonempty INT32 projection.
+[`Int32Projection.groupBatch`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Projection/Defs.lean)
+uses the footer row count and each requested position's independent
+slots. The checked schema agrees with their ordered names and nullability.
+`GroupFits` applies `ColumnFits` only at the selected footer ordinals
+and source spans.
+
+For one group, the snapshot lookup must identify that footer entry.
+The first selected column supplies the group row limit. Each witness
+gives the exact length, and `readColumnFor_complete` supplies the
+successful reads required by `readGroup_columns`.
+
+After a successful `Events.openFile`, the snapshot retains the original
+group indices. If every group fits, `trace_of_indexed` gives one batch
+per footer group in order followed by EOS. There is no further cursor
+or batch-size check on this path. The open still checks the file byte,
+field, file row and group limits, the snapshot and each requested
+binding. IPC writer admission remains separate.
+
+[`zyGroup` and `zyRead`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Projection/Examples.lean)
+derive the reordered fixture's exact batch and EOS. The same proof
+supplies the EOS premise of `zyEquivalent`.
+
 #### Native Arrow IPC readback of a selected INT32 column
 
 [`ToIpc.convert_readback_int32`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Thms.lean)
