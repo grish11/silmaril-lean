@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Arrow.StreamWriter.Defs
+import Silmaril.Formats.Arrow.Framing.Thms
 import Silmaril.Formats.Arrow.MetadataWriter.Thms
 import Silmaril.Prelude.Bytes.Thms
 import Init.Omega
@@ -44,6 +45,16 @@ theorem metadataWindow (metadata body : KBytes) (positive : 0 < metadata.len) :
 theorem metadataPrefixWindow (size : Nat) (tail : KBytes) (positive : 0 < size) :
     (envelopeBytes size ++ tail).slice 8 size = tail.slice 0 size := by
   rw [slice_right (offset := 8) (by rw [envelope_length]; decide) positive, envelope_length]
+
+theorem bodyWindow (metadata body : KBytes) (positive : 0 < body.len) :
+    (envelopeBytes metadata.len ++ (metadata ++ body)).slice (8 + metadata.len) body.len =
+      body.slice 0 body.len := by
+  rw [slice_right (offset := 8 + metadata.len) (by rw [envelope_length]; omega) positive,
+    envelope_length]
+  have hoff : 8 + metadata.len - 8 = metadata.len := by omega
+  rw [hoff]
+  rw [slice_right (offset := metadata.len) (by omega) positive]
+  simp
 
 private theorem envelope_marker (size : Nat) : (envelopeBytes size).read 0 4 = 0xffffffff :=
   rfl
