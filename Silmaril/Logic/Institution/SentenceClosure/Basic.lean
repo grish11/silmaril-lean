@@ -21,7 +21,7 @@ requires a hypothesis such as model expansion.
 namespace Silmaril.Logic.Institution.SentenceClosure
 
 open CategoryTheory
-universe w z t u v u' v' m₁ m₂ i
+universe w z t u v u' v' u'' v'' m₁ m₂ i
 
 /-- The laws of `Fragments.Fragment` with independent input and output levels. -/
 structure Syntax where
@@ -61,6 +61,15 @@ def comp (G : Syntax.{z,t}) : Syntax.{w,t} where
     rw [G.satisfaction, show F.eval V ∘ F.map f = F.eval (V ∘ f) from
       funext fun a => propext (F.satisfaction f V a)]
 
+/-- Raise the level of the forms so comparisons can inhabit a common room category. -/
+def raise : Syntax.{w,max z t} where
+  Form A := ULift.{t} (F.Form A)
+  map f p := .up (F.map f p.down)
+  eval V p := F.eval V p.down
+  map_id p := congrArg ULift.up (F.map_id p.down)
+  map_comp f g p := congrArg ULift.up (F.map_comp f g p.down)
+  satisfaction f V p := F.satisfaction f V p.down
+
 /-- Interpret forms at the valuation given by each base model. -/
 abbrev room (R : Room.{w,m₁,m₂}) : Room.{z,m₁,m₂} :=
   ⟨F.Form R.Sen, R.Mod, fun M => F.eval (R.Sat M)⟩
@@ -71,6 +80,11 @@ def corridor {R S : Room.{w,m₁,m₂}} (c : R ⟶ S) : F.room R ⟶ F.room S :=
     change F.eval (S.Sat M) (F.map c.sen p) ↔ F.eval (R.Sat (c.mod.obj M)) p
     rw [F.satisfaction, show S.Sat M ∘ c.sen = R.Sat (c.mod.obj M) from
       funext fun a => propext (c.sat M a)]⟩
+
+/-- The existing borrowing lemma `Corridor.entails_map_iff` uses exactly
+the same expansion hypothesis before and after the lift. -/
+theorem modelExpansive_iff {R S : Room.{w,m₁,m₂}} (c : R ⟶ S) :
+    (F.corridor c).ModelExpansive ↔ c.ModelExpansive := Iff.rfl
 
 def rooms : Room.{w,m₁,m₂} ⥤ Room.{z,m₁,m₂} where
   obj := F.room
@@ -100,6 +114,17 @@ def coHom {A : Inst.{u,v,w,m₁,m₂}} {B : Inst.{u',v',w,m₁,m₂}} (f : Inst.
 theorem coHom_app {A : Inst.{u,v,w,m₁,m₂}} {B : Inst.{u',v',w,m₁,m₂}}
     (f : Inst.CoHom A B) (S : A.Sign) :
     ((F.coHom f).ρ.app S) = F.corridor (f.ρ.app S) := rfl
+
+theorem coHom_id (A : Inst.{u,v,w,m₁,m₂}) :
+    F.coHom (Inst.CoHom.id A) = Inst.CoHom.id (F.inst A) := by
+  refine Inst.CoHom.ext rfl ?_
+  exact NatTrans.ext (funext fun S => F.rooms.map_id (A.I.obj S))
+
+theorem coHom_comp {A : Inst.{u,v,w,m₁,m₂}} {B : Inst.{u',v',w,m₁,m₂}}
+    {C : Inst.{u'',v'',w,m₁,m₂}} (f : Inst.CoHom A B) (g : Inst.CoHom B C) :
+    F.coHom (f.comp g) = (F.coHom f).comp (F.coHom g) := by
+  refine Inst.CoHom.ext rfl ?_
+  exact NatTrans.ext (funext fun S => F.rooms.map_comp (f.ρ.app S) (g.ρ.app (f.Φ.obj S)))
 
 end Syntax
 
@@ -132,6 +157,11 @@ theorem entails_iff (R : Room.{w,m₁,m₂}) (Γ : Set (F.Form R.Sen)) (p : F.Fo
     (F.room R).Entails Γ p ↔ (G.room R).Entails (c.translate '' Γ) (c.translate p) := by
   simp only [Room.Entails, Syntax.room, Set.forall_mem_image, c.satisfaction]
 
+/-- Forget the evaluation law to obtain a transformation on types. -/
+def types {H : Syntax.{w,z}} (d : Comparison F H) : F.types ⟶ H.types where
+  app _ := TypeCat.ofHom d.translate
+  naturality _ _ f := by ext p; exact d.natural f p
+
 /-- Corridors and bundled comorphisms require equal output universes. -/
 def rooms {H : Syntax.{w,z}} (d : Comparison F H) :
     (F.rooms : Room.{w,m₁,m₂} ⥤ _) ⟶ H.rooms where
@@ -142,7 +172,32 @@ def coHom {H : Syntax.{w,z}} (d : Comparison F H) (A : Inst.{u,v,w,m₁,m₂}) :
     Inst.CoHom (F.inst A) (H.inst A) :=
   ⟨𝟭 A.Sign, Functor.whiskerLeft A.I d.rooms⟩
 
+/-- Comparing interpretations commutes with transporting any base comorphism. -/
+theorem coHom_natural {H : Syntax.{w,z}} (d : Comparison F H)
+    {A : Inst.{u,v,w,m₁,m₂}} {B : Inst.{u',v',w,m₁,m₂}} (f : Inst.CoHom A B) :
+    (F.coHom f).comp (d.coHom B) = (d.coHom A).comp (H.coHom f) := by
+  refine Inst.CoHom.ext rfl ?_
+  exact NatTrans.ext (funext fun S => d.rooms.naturality (f.ρ.app S))
+
+/-- After raising both outputs to their common maximum, use `(c.aligned).coHom A`. -/
+def aligned : Comparison (F.raise.{w,z,t}) (G.raise.{w,t,z}) where
+  translate p := .up (c.translate p.down)
+  natural f p := congrArg ULift.up (c.natural f p.down)
+  satisfaction V p := c.satisfaction V p.down
+
 end Comparison
+
+/-- Functorial transport on the category of institutions and comorphisms. -/
+def Syntax.coIns (F : Syntax.{w,z}) : CoIns.{u,v,w,m₁,m₂} ⥤ CoIns.{u,v,z,m₁,m₂} where
+  obj := F.inst
+  map := F.coHom
+  map_id := F.coHom_id
+  map_comp := F.coHom_comp
+
+def Comparison.coIns {F G : Syntax.{w,z}} (c : Comparison F G) :
+    (F.coIns : CoIns.{u,v,w,m₁,m₂} ⥤ _) ⟶ G.coIns where
+  app := c.coHom
+  naturality _ _ f := c.coHom_natural f
 
 /-! ## Represented meets and joins
 
@@ -172,5 +227,20 @@ theorem join_le_iff {ι : Type i} (p : ι → R.Sen) (a : R.Sen)
     (sentencePreorder R).le a b ↔ ∀ j, (sentencePreorder R).le (p j) b :=
   ⟨fun k j M hj => k M ((h M).mpr ⟨j, hj⟩),
     fun k M ha => ((h M).mp ha).elim (fun j hj => k j M hj)⟩
+
+theorem isGLB_of_forall {ι : Type i} (p : ι → R.Sen) (a : R.Sen)
+    (h : ∀ M, R.Sat M a ↔ ∀ j, R.Sat M (p j)) :
+    letI := sentencePreorder R
+    IsGLB (Set.range p) a := by
+  let _ := sentencePreorder R
+  exact isGLB_iff_le_iff.mpr fun b => (le_meet_iff R p a h b).trans Set.forall_mem_range.symm
+
+theorem isLUB_of_exists {ι : Type i} (p : ι → R.Sen) (a : R.Sen)
+    (h : ∀ M, R.Sat M a ↔ ∃ j, R.Sat M (p j)) :
+    letI := sentencePreorder R
+    IsLUB (Set.range p) a := by
+  let _ := sentencePreorder R
+  exact isLUB_iff_le_iff.mpr fun b =>
+    (join_le_iff R p a h b).trans (Set.forall_mem_range (p := (· ≤ b))).symm
 
 end Silmaril.Logic.Institution.SentenceClosure
