@@ -265,4 +265,28 @@ public theorem readSchema_wire {stop : Nat} {schema : List Footer.SchemaElement}
     readSchema reader offset = .ok (schema, stop) :=
   indexedList (read := Footer.schemaElement reader) (fun d w c p f => readSchemaElement_wire d w c p f) wire
 
+public theorem readMetadataPrefix_wire {stop : Nat} {m : Footer.Metadata}
+    (wire : Int32MetadataWire reader offset stop m) :
+    Footer.readMetadataPrefix reader offset = .ok (m, stop) := by
+  obtain ⟨depth, bytes, rest, spans, nesting, index, count, pos, rfl, fields⟩ := wire
+  have indexed := readStruct_indexed nesting index count pos
+  have plain : spans.any (fun f => f.id == 8 || f.id == 9) = false := by
+    simpa using fields.plaintext
+  have schema : Footer.required spans 2 .list (Footer.list reader .struct (Footer.schemaElement reader)) =
+      .ok m.schema := by
+    obtain ⟨start, stop, unique, elements⟩ := fields.schema
+    exact (presentSpan unique (readSchema_wire elements)).2
+  have groups : Footer.required spans 4 .list (Footer.list reader .struct (Footer.rowGroup reader)) =
+      .ok m.rowGroups := by
+    obtain ⟨start, stop, unique, items⟩ := fields.rowGroups
+    exact (presentSpan unique (readRowGroups_wire items)).2
+  have creator : Footer.optional spans 6 .binary (Footer.string reader) = .ok m.createdBy := by
+    have text := fields.createdBy
+    cases h : m.createdBy with
+    | none => rw [h] at text; exact absent text
+    | some _ => rw [h] at text; exact (presentText text).1
+  simp only [Footer.readMetadataPrefix, Footer.readStruct, Footer.fromTraversal, indexed,
+    Except.mapError, bind, Except.bind, pure, Except.pure, plain, Bool.false_eq_true, ite_false,
+    requiredInt fields.version, schema, requiredInt fields.numRows, groups, creator]
+
 end Silmaril.Proofs.Formats.Parquet.Footer.Wire

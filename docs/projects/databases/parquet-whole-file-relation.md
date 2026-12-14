@@ -1147,8 +1147,9 @@ retaining the original bytes, footer span and metadata. The only reader
 success premise is `Footer.readMetadataPrefix` at offset zero on the
 advertised slice, under the given Compact limits and varint mode. It
 must return the metadata and consume exactly `Footer.footerLength`
-bytes. An independent completeness law for this Compact metadata
-parser and IPC writer admission remain separate.
+bytes. [`Snapshot.check_flat_int32_wire`](../../../Silmaril/Formats/Parquet/Snapshot/Footer/Wire/Thms.lean)
+discharges that premise from the independent Compact wire evidence
+described below.
 
 [`zySnapshot` and `rejects_unselected_extent`](../../../Silmaril/Formats/Parquet/Snapshot/Footer/Examples.lean)
 check the unchanged source of the reordered `z, y` request at depth
@@ -1331,10 +1332,34 @@ check each callback and the complete schema list at `[3, 39)`.
 | `x` | `[23, 31)` | Required INT32 |
 | `z` | `[31, 39)` | Optional INT32 |
 
-The [metadata parser](../../../Silmaril/Formats/Parquet/Footer/Metadata/Defs.lean)
-still needs file field composition for general `readMetadataPrefix`
-admission. Schema shape, count and range validation and Arrow IPC
-writer admission are separate.
+#### Plaintext FileMetaData and strict snapshot admission
+
+[`Int32MetadataWire`](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Defs.lean)
+binds a source cursor to one indexed struct through STOP.
+`Int32FileFields` excludes encryption fields 8 and 9. It binds the
+signed i32 version, ordered schema, signed i64 row count and ordered
+row groups to their unique spans. The optional creator is absent or
+encoded as bounded UTF-8.
+
+[`readMetadataPrefix_wire`](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Thms.lean)
+derives the entire typed record and the exact cursor after STOP.
+The prefix may have a suffix. For strict snapshot admission,
+`check_flat_int32_wire` requires the witness to cover the advertised
+footer from zero to `footerLength`, with the configured Compact
+limits and varint mode. Framing and `FlatInt32Valid` supply the
+separate file, schema, count and interval checks.
+
+[`typedFileMetadata`](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Examples.lean)
+recovers the original version 2 record with two rows and no creator
+from file bytes `[106, 234)`. The row-group list ends at footer
+offset 127. The file STOP there advances the cursor to 128.
+[`zySnapshot`](../../../Silmaril/Formats/Parquet/Snapshot/Footer/Examples.lean)
+uses this wire witness, independently checked framing and
+`footerValid` to open the strict snapshot at schema depth two.
+
+These laws cover the stated INT32 element and chunk profiles.
+Page decoding, source EOS and Arrow IPC writer admission require
+their own evidence.
 
 #### Native Arrow IPC readback of a selected INT32 column
 

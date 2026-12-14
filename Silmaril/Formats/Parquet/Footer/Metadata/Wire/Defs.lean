@@ -144,5 +144,28 @@ inductive Int32SchemaFields (reader : Reader) (spans : List Field) : SchemaEleme
       Int32SchemaFields reader spans
         ⟨some .int32, none, some (if nullable then .optional else .required), name, none⟩
 
+/-- The plaintext FileMetaData fields projected by the reader. The
+schema and row-group lists each occupy their entire unique field span. -/
+structure Int32FileFields (reader : Reader) (spans : List Field) (m : Metadata) : Prop where
+  plaintext : ∀ f ∈ spans, f.id ≠ 8 ∧ f.id ≠ 9
+  version : FieldAt reader spans 1 .i32 (IntWire reader .i32) m.version
+  schema : ∃ start stop, spans.filter (·.id == 2) = [⟨2, .payload .list, start, stop⟩] ∧
+    StructListWire reader (Int32SchemaFields reader) start stop m.schema
+  numRows : FieldAt reader spans 3 .i64 (IntWire reader .i64) m.numRows
+  rowGroups : ∃ start stop, spans.filter (·.id == 4) = [⟨4, .payload .list, start, stop⟩] ∧
+    StructListWire reader (Int32GroupFields reader) start stop m.rowGroups
+  createdBy : OptionalFieldAt reader spans 6 .binary (TextWire reader) m.createdBy
+
+/-- Independent evidence for one headerless FileMetaData struct through
+STOP. Bytes after `stop` may remain in the source. Semantic validation
+of the declared schema, counts and extents is separate. -/
+def Int32MetadataWire (reader : Reader) (start stop : Nat) (m : Metadata) : Prop :=
+  ∃ depth bytes suffix spans,
+    reader.limits.maxDepth = depth + 1 ∧
+    IndexedFieldsWire reader.mode reader.limits depth 0 start bytes spans ∧
+    spans.length ≤ reader.limits.maxStructFields ∧
+    reader.source.toList.drop start = bytes ++ suffix ∧ stop = start + bytes.length ∧
+    Int32FileFields reader spans m
+
 end
 end Silmaril.Formats.Parquet.Footer.Wire
