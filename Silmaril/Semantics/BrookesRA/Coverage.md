@@ -25,7 +25,7 @@ Open entries are research obligations, with no placeholder axioms.
 | §§7–8.1, Apps. A/F | Substitution, monotonicity, generating closure, monad laws for concrete and abstract, castling, deferral and retroactive closure | [Proved](Denotation/Thms.lean) monotonicity (7.4) and visible read-only acquire via rewind. Others open. |
 | §§8.2–4, Apps. B–D | Context congruence, directional compositionality, operational soundness, concrete interrupted traces, abstract single-transition evaluation, directional adequacy | [Ground](Ground/Thms.lean) proves singleton bind and one fork schedule for C/A. [Publication](Publication/Thms.lean) proves both published and stale observations of a typed concurrent writer/reader. General results open. |
 | §8.5, Table 3, App. E | Generalized sequencing, sequencing, symmetric monoidal laws, irrelevant read introduction/elimination, atomic store, write-read deorder, RMW expansion, RMW-RMW, write-RMW, write-write and RMW-write elimination | Open |
-| WHILE extension | Finite terminating iterations, shared source interpretation and backend comparisons | Open |
+| WHILE extension | Finite terminating iterations, shared source interpretation | [Defined](While/Defs.lean) on the common parallel syntax and expression trees. [Proved](While/Thms.lean) sequential embedding, loop-free fragment agreement, unfolding and leastness. [Polling](Polling/Thms.lean) checks a concurrent writer, polling loop, CAS and post-join load. |
 
 The paper uses finite location and value alphabets. The memory predicates also
 make sense parametrically. A nonempty, causally connected finite memory must
@@ -59,6 +59,27 @@ The paper explicitly excludes recursion and loops (§4). Divergence, fairness,
 infinite histories, full abstraction and adequacy for WHILE remain outside
 the proved scope.
 
+## WHILE profile
+
+[The shared syntax](../While/Expressions/Defs.lean) is interpreted by
+`While.denote` with effectful atoms and tests on private inputs. A fork
+copies the input and applies a caller-supplied merge to the two results.
+The shared-expression specialization has unit private state. Every variable
+occurrence is a load. Binary operators and Boolean connectives evaluate both
+operands from left to right. Assignment releases after evaluating its RHS.
+A test can thus contain multiple separate accesses.
+
+`While.Fragment` translates loop-free control to the typed combinators
+given interpretations for leaves and merge. The translation uses product
+matching for state passing. Its equality theorem concerns denotations.
+Iteration uses the countable union of finite guard bounds, with the last
+guard false. The least-fixed-point theorem uses trace inclusion, without
+assuming monad laws. The polling example proves a possible result of 2.
+Its approximants bound the number of polls, and the induction constructs
+witnesses using stale reads before a successful acquire. This does not show
+that every run terminates, that a scheduler is fair or that updates must
+eventually propagate.
+
 ## Related interfaces
 
 [Brookes](../Brookes/Defs.lean) provides generic transitions, shuffle and
@@ -72,7 +93,7 @@ results by itself identifies the interval model or proves contextual adequacy.
 From the repository root with its pinned toolchain and dependencies:
 
 ```sh
-make check CHECK_TARGETS='+Silmaril.Semantics.BrookesRA.Publication.Thms'
+make check CHECK_TARGETS='+Silmaril.Semantics.BrookesRA.Polling.Thms'
 git ls-files "Silmaril/*BrookesRA/*.lean" | sed "s|/|.|g;s|.lean$||" | \
   xargs -I% env SILMARIL_REPLAY_MODULE=% lake env lean tools/compiler-explorer/Replay.lean
 ```
