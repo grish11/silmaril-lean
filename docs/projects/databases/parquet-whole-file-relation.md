@@ -1486,9 +1486,35 @@ extent $104 + 16n + 16b$ bounds both vectors and their relative offsets.
 `readMessage_int32_record` applies this law with $n = w$ and $b = 2w$.
 `emitRecord_int32` and `serialize_int32_records` then derive the exact
 schema frame, one record frame per footer group in order and EOS from
-`PrefixFits` and the per-group `RecordFits`. The checked writer's final
-comparison of native readback of the entire stream with its input
-remains to be proved for general projections.
+`PrefixFits` and the per-group `RecordFits`.
+
+#### Native INT32 record readback through EOS
+
+The [native reader laws](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Writer/Native/Thms.lean)
+apply to those same bytes, `p.ipcWire`, under the same output limits.
+`readParsed_int32_record` assigns one node and two descriptors per
+field. It uses the packed bitmap and signed value windows to recover
+every slot, even when the reader slices the body from a larger stream.
+The node checks follow from the witnessed slot lengths and required
+presence. Assignment is positional, so reordering or repeating names
+does not merge columns. At zero rows the descriptors select empty
+windows and the batch retains its boundary.
+
+`readRecord_int32_at` recovers a group at its aligned frame offset
+and advances by the exact frame length. `readBatches_int32` starts at
+$8 + \text{schemaSize}$ with the independent ordered fields. It derives
+the cumulative budgets at each step, recovers the footer groups in
+order and checks EOS at the end of the stream, even with no batch
+fuel left.
+
+`emit_int32_of_schema` derives native stream equality and the checked
+writer's success. `convert_int32_of_schema` adds independent source
+framing, footer, projection and selected page evidence. Both still
+require `Arrow.SchemaReader.readMessage` to recover little-endian
+INT32 fields with the exact names and nullability from the schema
+frame's metadata slice. Deriving that normalized schema parse for
+arbitrary ordered names is the remaining step. The selected pages
+are codec-0 flat V2 PLAIN INT32.
 
 #### Exact IPC admission for the reordered two-column fixture
 
@@ -1503,8 +1529,9 @@ be raised independently.
 The [writer](../../../Silmaril/Formats/Arrow/MixedFlat/Timestamp/Writer/Defs.lean)
 checks the schema, column types, lengths and nullability, signed sizes,
 record metadata and padded body. It also reads the serialized stream
-and compares it with its input. `zyWriter` applies `serialize_int32_records`
-and checks native stream readback with arbitrary slack in each budget.
+and compares it with its input. `zyWriter` applies `emit_int32_of_schema`.
+Kernel reduction discharges the schema parse with arbitrary slack in
+the metadata and field budgets.
 The converse uses the writer's batch
 limit and the record checks recovered by `emit_wire` and `emitRecord_wire`.
 
