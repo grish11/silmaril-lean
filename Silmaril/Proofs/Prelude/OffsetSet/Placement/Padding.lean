@@ -57,6 +57,12 @@ theorem certificate (fs : List Field) (t : Bool) (he : extent fs ≤ endOffset f
   exact ⟨Bool.and_eq_true_iff.mpr ⟨hc, List.all_eq_true.mpr fun s h => decide_eq_true (bounds s h)⟩,
     List.pairwise_map.mp ord⟩
 
+theorem fill_tail {rs : List Row} {i c last hi : Nat} (h : Placed i c rs last) :
+    fillFrom c hi rs = fillFrom c last rs ++ gap last hi := by
+  induction rs generalizing i c with
+  | nil => cases h; simp [fillFrom, gap]
+  | cons r rs ih => simp [fillFrom, ih h.2.2, List.append_assoc]
+
 theorem gap_pos {s : Span} {lo hi : Nat} (h : .inr s ∈ gap lo hi) : 0 < s.length := by
   unfold gap at h
   split at h <;> simp_all
