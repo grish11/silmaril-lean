@@ -107,3 +107,27 @@ those universal maps.
 ```sh
 lake build --wfail +Silmaril.Formats.Sqlite.File.Header.Fields.Checks +Silmaril.Elf.CAbi.Header.Fields.Checks
 ```
+
+## Applying the layouts to ELF wire records
+
+When `Silmaril.Elf.CAbi.Header.Wire.Defs` is available, import it alongside
+`Silmaril.Elf.CAbi.Header.Fields.Thms` and use the following local instances.
+The `Shaped` constructor selects the wire layout even if the identification
+bytes advertise a different class. The field layout modules themselves
+do not require the wire records.
+
+```lean
+open Silmaril.Elf.CAbi.Header Silmaril.OffsetSet
+
+local instance : HasDisjointOffsets Elf32_Ehdr :=
+  HasDisjointOffsets.ofFn fun _ => fieldLayout32
+
+local instance : HasDisjointOffsets Shaped :=
+  HasDisjointOffsets.ofFn fun h =>
+    match h.layout with
+    | .elf32 => fieldLayout32
+    | .elf64 => fieldLayout64
+
+example (h : Elf32_Ehdr) : toDisjoint (.elf32 h : Shaped) = toDisjoint h := rfl
+example (h : Elf64_Ehdr) : toDisjoint (.elf64 h : Shaped) = toDisjoint h := rfl
+```
