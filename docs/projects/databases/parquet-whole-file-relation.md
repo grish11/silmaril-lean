@@ -1238,10 +1238,36 @@ structural traversal. `footerDepthLimit` checks rejection at six.
 
 The recursive rules cover struct fields and lists of structs with
 their own list fields. Direct lists of lists, sets and maps remain
-outside this grammar. The [metadata parser](../../../Silmaril/Formats/Parquet/Footer/Metadata/Defs.lean)
-still needs typed projection of required and optional fields at the
-indexed spans, including UTF-8 paths. Structural indexing alone
-does not prove general `readMetadataPrefix` admission.
+outside this grammar.
+
+#### Typed INT32 column metadata
+
+[`Int32ColumnFields`](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Defs.lean)
+ties each represented field to a unique ID, its Compact payload type
+and an independent encoding occupying the entire indexed span.
+An absent optional field has no matching ID. `TextWire` uses the
+string's UTF-8 bytes and a bounded Compact length prefix.
+
+[`readColumnMetadata_wire`](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Thms.lean)
+combines these witnesses with `readStruct_indexed`. The actual
+`ColumnMetaData` reader maps physical type code 1 to INT32, reads
+the encoding and path lists in order and returns the declared
+metadata at the first cursor after STOP. Encoding and codec IDs
+remain numeric. `readPath_wire` applies to any bounded list of
+independently encoded UTF-8 strings.
+
+[`yTypedMetadata`](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Examples.lean)
+checks the original record from byte 48 through STOP at 68. It has
+path `["y"]`, encodings `[0, 3]` (PLAIN and RLE), codec 0, two values,
+compressed and uncompressed sizes of 27 bytes and data page offset 52.
+All four optional fields are absent. The chunk's STOP at 69 remains
+unread. A separate path check recovers `["", "é"]` at the exact
+collection and byte limits.
+
+The [metadata parser](../../../Silmaril/Formats/Parquet/Footer/Metadata/Defs.lean)
+still needs typed projection through the enclosing column chunks,
+row groups, schema elements and file fields for general
+`readMetadataPrefix` admission.
 
 #### Native Arrow IPC readback of a selected INT32 column
 
