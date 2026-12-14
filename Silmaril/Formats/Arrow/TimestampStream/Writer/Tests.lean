@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Formats.Arrow.TimestampStream.Writer.Thms
+public meta import Silmaril.Formats.Feather.V1.Physical.TemporalExamples
 meta import Silmaril.Formats.Arrow.TimestampStream.Writer.Defs
 
 open Silmaril.Formats
@@ -66,3 +67,24 @@ private def exactUtcSlots : TimestampBatch.Column exactUtcField :=
   .error (.record 1 (.payload .outOfRange))
 #guard observe {} utcField [[], [some ⟨-9223372036854775809⟩]] =
   .error (.record 1 (.payload .outOfRange))
+
+-- Regression checks only: these `#guard`s are compile-time tests on the
+-- concrete fixture bytes, not exported proof terms.
+open Silmaril.Formats.Feather.V1.Physical.TemporalExamples in
+#guard decide (SchemaReader.readMessage {}
+    (TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding) =
+  .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩)
+
+open Silmaril.Formats.Feather.V1.Physical.TemporalExamples in
+#guard decide (TimestampStream.readSchema {}
+    (StreamWriter.envelopeBytes (TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding) ++
+      TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding) =
+  .ok ⟨expectedAtArrowBinding, 144⟩)
+
+open Silmaril.Formats.Feather.V1.Physical.TemporalExamples in
+#guard match TimestampStream.Writer.emitSchema {} expectedAtArrowBinding with
+  | .ok frame =>
+      decide (frame.toByteArray =
+        (StreamWriter.envelopeBytes (TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding) ++
+          TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding).toByteArray)
+  | .error _ => false
