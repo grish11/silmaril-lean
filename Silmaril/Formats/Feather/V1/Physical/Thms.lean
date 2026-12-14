@@ -84,6 +84,21 @@ theorem ColumnWire.utf8_congr_of_equiv {input input' : KBytes}
   Proofs.Formats.Feather.V1.PhysicalColumnCongr.columnWire_utf8_congr_of_equiv
     inputWf input'Wf content type range wire
 
+/-- A mixed categorical physical-column witness transports across well-formed
+content-equivalent `KBytes`, keeping the same category metadata, fixed index
+cells and level byte cells exactly. This theorem is only for the `category`
+constructor; it does not lift to `ColumnsWire` or whole-file `Wire`. -/
+theorem ColumnWire.category_congr_of_equiv {input input' : KBytes}
+    (inputWf : input.wf = true) (input'Wf : input'.wf = true)
+    (content : input ≈ input') {numRows start : Nat} {column : Column}
+    {metadata : Category.Levels} {indices : List (Option Fixed.Scalar)}
+    {levels : List (Option ByteArray)}
+    (range : start + Category.extent column (.category metadata) ≤ input.len)
+    (wire : ColumnWire input numRows start column (.category metadata indices levels)) :
+    ColumnWire input' numRows start column (.category metadata indices levels) :=
+  Proofs.Formats.Feather.V1.PhysicalColumnCongr.columnWire_category_congr_of_equiv
+    inputWf input'Wf content range wire
+
 /-- A mixed temporal physical-column witness transports across well-formed
 content-equivalent `KBytes`, keeping the same temporal metadata and raw stored
 scalar cells exactly. This theorem is only for the `temporal` constructor; it
