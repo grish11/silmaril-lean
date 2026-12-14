@@ -53,6 +53,17 @@ theorem subset_fillGaps : offsets x ⊆ offsets (fillGaps x lo hi h) := by
   rw [offsets_fillGaps]
   exact Set.subset_union_left
 
+theorem disjoint_offsets_gaps : Disjoint (offsets x) (offsets (gaps x lo hi h)) := by
+  refine Set.disjoint_left.mpr fun s a b => ?_
+  have i : s.start ∈ bytes s := ⟨le_rfl, Nat.lt_add_of_pos_right ((positive_gaps x lo hi h).pos s b)⟩
+  exact Set.disjoint_left.mp (disjoint_gaps x lo hi h) ⟨s, a, i⟩ ⟨s, b, i⟩
+
+/-- Removing the original rows recovers exactly the added padding. -/
+theorem fillGaps_sdiff : offsets (fillGaps x lo hi h) \ offsets x = offsets (gaps x lo hi h) := by
+  rw [offsets_fillGaps]
+  exact Set.ext fun _ => ⟨fun a => a.1.resolve_left a.2,
+    fun b => ⟨Or.inr b, fun a => Set.disjoint_left.mp (disjoint_offsets_gaps x lo hi h) a b⟩⟩
+
 theorem fits_fillGaps : Fits (fillGaps x lo hi h) lo hi :=
   (fits_union x _ h (fits_gaps x lo hi h)).congr (offsets_fillGaps x lo hi h).symm
 
@@ -65,9 +76,9 @@ theorem partition_fillGaps : Partition (fillGaps x lo hi h) lo hi :=
   partition_iff.mpr ⟨exactCover_iff.mpr ⟨h.valid, covered_fillGaps x lo hi h⟩, inferInstance⟩
 
 theorem offsets_gaps_of_covers (c : Covers x lo hi) : offsets (gaps x lo hi h) = ∅ := by
-  apply Set.eq_empty_iff_forall_notMem.mpr; intro s hs
-  have hs' := (positive_gaps x lo hi h).pos s hs
-  have a : s.start ∈ covered (gaps x lo hi h) := ⟨s, hs, le_rfl, Nat.lt_add_of_pos_right hs'⟩
+  refine Set.eq_empty_iff_forall_notMem.mpr fun s hs => ?_
+  have a : s.start ∈ covered (gaps x lo hi h) :=
+    ⟨s, hs, le_rfl, Nat.lt_add_of_pos_right ((positive_gaps x lo hi h).pos s hs)⟩
   rw [covered_gaps] at a; exact a.2 (c.covers a.1)
 
 theorem fillGaps_of_covers (c : Covers x lo hi) : fillGaps x lo hi h = x := by

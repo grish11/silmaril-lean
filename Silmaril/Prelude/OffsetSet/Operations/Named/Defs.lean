@@ -29,8 +29,7 @@ def withPadding (x : Named.Finite L) (gs : List Span) : Named.Finite (Option L) 
 theorem members_withPadding (x : Named.Finite L) (gs : List Span) :
     (withPadding x gs).members = Named.relabel some x.members ∪ paddingRow '' offsets gs := by
   induction x using Quot.inductionOn with | _ xs => ?_
-  change Named.listRows (xs.map _ ++ gs.map _) = _
-  rw [listRows_append, Named.listRows_map]
-  exact congrArg _ (Set.ext fun _ => List.mem_map)
+  exact (listRows_append _ _).trans (congrArg₂ (· ∪ ·)
+    (Named.listRows_map (Named.rowMap some) xs) (Set.ext fun _ => List.mem_map))
 
 end Silmaril.OffsetSet.Operations

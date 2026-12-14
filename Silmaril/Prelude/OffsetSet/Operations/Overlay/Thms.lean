@@ -69,6 +69,28 @@ variable [HasFiniteOffsets α] [HasFiniteOffsets β] (x : α) (y : β)
   ext s
   simp [geometricInterFinite, geometricInter, HasFiniteOffsets.spec, and_comm]
 
+theorem covered_unionFinite : covered (unionFinite x y) = covered x ∪ covered y :=
+  (covered_congr (y := union x y) (offsets_unionFinite x y)).trans (covered_union x y)
+
+theorem covered_geometricInterFinite :
+    covered (geometricInterFinite x y) = covered x ∩ covered y :=
+  (covered_congr (y := geometricInter x y) (offsets_geometricInterFinite x y)).trans
+    (covered_geometricInter x y)
+
+theorem unionFinite_comm : unionFinite x y = unionFinite y x :=
+  Sorted.ext (by simp [union, Set.union_comm])
+
+theorem unionFinite_assoc {γ : Type*} [HasFiniteOffsets γ] (z : γ) :
+    unionFinite (unionFinite x y) z = unionFinite x (unionFinite y z) :=
+  Sorted.ext (by simp [union, Set.union_assoc])
+
+theorem interFinite_comm : interFinite x y = interFinite y x :=
+  Sorted.ext (by simp [inter, Set.inter_comm])
+
+theorem interFinite_assoc {γ : Type*} [HasFiniteOffsets γ] (z : γ) :
+    interFinite (interFinite x y) z = interFinite x (interFinite y z) :=
+  Sorted.ext (by simp [inter, Set.inter_assoc])
+
 end Finite
 
 section Disjoint

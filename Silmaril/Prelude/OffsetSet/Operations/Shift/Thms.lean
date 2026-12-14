@@ -66,9 +66,9 @@ theorem fits_shift_iff : Fits y (d + lo) (d + hi) ↔ Fits x lo hi := by
     bytesWithin_shift_iff e, startsWithin_shift_iff e]
 
 theorem exactCover_shift_iff : ExactCover y (d + lo) (d + hi) ↔ ExactCover x lo hi := by
+  have inj : Function.Injective (d + ·) := fun _ _ => Nat.add_left_cancel
   rw [exactCover_iff, exactCover_iff, covered_shift e, Proofs.Prelude.OffsetSet.Operations.ico_shift,
-    (Set.image_injective.mpr (show Function.Injective (d + ·) from fun _ _ => Nat.add_left_cancel)).eq_iff]
-  simp only [Nat.add_le_add_iff_left]
+    (Set.image_injective.mpr inj).eq_iff, Nat.add_le_add_iff_left]
 
 theorem partition_shift_iff : Partition y (d + lo) (d + hi) ↔ Partition x lo hi := by
   rw [partition_iff, partition_iff, exactCover_shift_iff e, disjoint_shift_iff e]
@@ -105,6 +105,10 @@ theorem shiftFinite_injective (d : Nat) : Function.Injective (shiftFinite (α :=
 theorem shiftDisjoint_injective (d : Nat) :
     Function.Injective (shiftDisjoint (α := SortedDisjoint) d) :=
   fun x y h => SortedDisjoint.ext ((shift_eq_iff d x y).mp (by simpa using congrArg offsets h))
+
+theorem rebase_isSome [HasFiniteOffsets α] (d : Nat) (x : α) :
+    (rebase? d x).isSome ↔ ∀ s ∈ offsets x, d ≤ s.start := by
+  simp [rebase?, List.all_eq_true, HasFiniteOffsets.spec]
 
 theorem rebase_spec [HasFiniteOffsets α] (d : Nat) (x : α) (y : Sorted) :
     rebase? d x = some y ↔ shift d y = offsets x :=
