@@ -3,6 +3,7 @@ module
 import Silmaril.Prelude.Blob.Bytemuck.Thms
 import Silmaril.Prelude.Blob.Codec.Thms
 import Silmaril.Prelude.Blob.Facts.Thms
+import Silmaril.Prelude.Framing.Thms
 import Silmaril.Prelude.IEEE754.Thms
 import Silmaril.Prelude.SQLite.Abstract.Thms
 import Silmaril.Prelude.SQLite.Number.Thms
@@ -15,6 +16,7 @@ open Lean Elab Command in
 run_cmd do
   let env := (← getEnv).setExporting false
   let topics := [`Silmaril.Prelude.Image, `Silmaril.Prelude.Read,
+    `Silmaril.Prelude.Framing, `Silmaril.Proofs.Prelude.Framing,
     `Silmaril.Prelude.Blob, `Silmaril.Prelude.IEEE754, `Silmaril.Prelude.SQLite]
   let allowed := [`propext, `Classical.choice, `Quot.sound]
   let mut checked : Nat := 0
