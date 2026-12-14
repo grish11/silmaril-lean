@@ -14,7 +14,7 @@ open Silmaril.Formats Parquet
 open Silmaril.Formats.Parquet.FlatProjection.Events
 open Silmaril.Relational
 
-private theorem sequence_ok_iff {ε : Type} {n : Nat} {α : Fin n → Type}
+theorem sequence_ok_iff {ε : Type} {n : Nat} {α : Fin n → Type}
     {read : (i : Fin n) → Except ε (α i)} {values : (i : Fin n) → α i} :
     sequence read = .ok values ↔ ∀ i, read i = .ok (values i) := by
   induction n with

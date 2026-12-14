@@ -1090,6 +1090,37 @@ binding. IPC writer admission remains separate.
 derive the reordered fixture's exact batch and EOS. The same proof
 supplies the EOS premise of `zyEquivalent`.
 
+#### Opening an ordered INT32 projection from a strict snapshot
+
+[`openFile_int32_complete`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/Open/Thms.lean)
+derives the actual `Events.openFile` result from a successful strict
+`Snapshot.check`, the selected INT32 bindings and two independent
+[conditions](../../../Silmaril/Formats/Parquet/FlatProjection/Events/Open/Defs.lean).
+
+- `FlatSchema` gives the root arity and distinct names of childless
+  physical leaves with required or optional repetition.
+  `FlatSchema.of_leaves` reuses ordered INT32 leaf witnesses once the
+  child counts are known. Distinct names make the first name match
+  coincide with the binding's footer ordinal.
+- `OpenFits` bounds file bytes, requested fields, file rows and footer
+  groups. It matches the request length and each requested ordinal to
+  the corresponding binding. Requests may reorder or repeat leaves.
+
+Opening needs no page or codec evidence. For a nonempty request,
+[`readAll_int32_of_snapshot`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Projection/Thms.lean)
+adds the independent codec-0 column witnesses and group limits to
+derive all typed batches and EOS. `zyRead` uses this theorem on the
+unchanged request `[2, 0]`. `zyFieldLimit` checks that a one-field
+cap rejects that request.
+
+The remaining source execution premise is strict snapshot checking.
+[`Footer.readFooter_ok_iff`](../../../Silmaril/Formats/Parquet/Footer/Thms.lean)
+characterizes framing and exact metadata consumption. Snapshot checking
+also runs [semantic validation](../../../Silmaril/Formats/Parquet/Footer/Validation/Defs.lean)
+over the entire schema, group counts and column intervals, including
+unselected chunks. The opening theorem does not derive those checks
+from the selected page witnesses. IPC writer admission is separate.
+
 #### Native Arrow IPC readback of a selected INT32 column
 
 [`ToIpc.convert_readback_int32`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Thms.lean)

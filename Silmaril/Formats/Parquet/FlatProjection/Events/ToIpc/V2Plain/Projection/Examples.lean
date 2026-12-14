@@ -5,9 +5,7 @@ public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.N
 public import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.Defs
 import Silmaril.Formats.Parquet.Page.Header.Wire.Chain.Thms
 import all Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Examples
-import all Silmaril.Formats.Parquet.FlatColumn.Defs
 import all Silmaril.Formats.Parquet.FlatProjection.Defs
-import all Silmaril.Formats.Parquet.Snapshot.Defs
 import all Silmaril.Formats.Parquet.Page.Header.Defs
 import all Silmaril.Formats.ThriftCompact.Traversal.Defs
 
@@ -20,14 +18,6 @@ open FlatProjection.Events (Int32Projection)
 def zy : FlatProjection.Events.Checked :=
   ⟨snapshot, 2, Fin.cases (.int32 "z" .optional (leaves.binding ⟨2, by decide⟩))
     (Fin.cases (.int32 "y" .optional (leaves.binding ⟨0, by decide⟩)) Fin.elim0)⟩
-
-private theorem opened : FlatProjection.Events.openFile {} source #[2, 0] = .ok zy := by
-  have fits : ¬ ({} : FlatProjection.Events.Limits).primitive.column.maxFileBytes < source.length :=
-    by decide +kernel
-  unfold FlatProjection.Events.openFile
-  dsimp only
-  rw [ite_eq_right fits, checked]
-  rfl
 
 private def index (i : Fin zy.width) : Fin names.length :=
   if i.val = 0 then ⟨2, by decide⟩ else ⟨0, by decide⟩
@@ -52,6 +42,32 @@ def zyProjection : Int32Projection zy {} where
       split <;> rfl
     rw [raw] at col
     exact ⟨c, spans (index i), by rw [leaves.ordinal]; exact pos, col⟩
+
+private theorem flat : FlatProjection.Events.FlatSchema snapshot.metadata.schema :=
+  FlatProjection.Events.FlatSchema.of_leaves leaves (by decide +kernel)
+
+private theorem fileFits : FlatProjection.Events.OpenFits {} zy #[2, 0] where
+  bytes := by decide +kernel
+  fields := by decide
+  rows := by decide
+  groups := by decide
+  width := rfl
+  order := by decide +kernel
+
+private theorem opened : FlatProjection.Events.openFile {} source #[2, 0] = .ok zy :=
+  FlatProjection.Events.openFile_int32_complete checked flat fileFits
+    (fun i => ⟨_, _, _, zyProjection.selected i⟩)
+
+/-- Lowering the field limit to one rejects this two-position request. -/
+theorem zyFieldLimit :
+    FlatProjection.Events.openFile { primitive := { maxFields := 1 } } source #[2, 0] =
+      .error (.fieldLimit 1 2) := by
+  unfold FlatProjection.Events.openFile
+  dsimp only
+  have fits : ¬ ({} : FlatProjection.Events.Limits).primitive.column.maxFileBytes < source.length :=
+    Nat.not_lt.mpr fileFits.bytes
+  rw [ite_eq_right fits]
+  rfl
 
 private theorem optionalFits (name : String) (start : Nat)
     (frame : Page.readChunk {} source ⟨start, start + 27⟩ = .ok [optionalFrame start]) :
@@ -87,7 +103,8 @@ private theorem zyFits (j : Fin zy.snapshot.metadata.rowGroups.length) : zyProje
 theorem zyRead :
     FlatProjection.Events.readAll {} source #[2, 0] =
       .ok ⟨zy.schema, ⟨[zyProjection.groupBatch ⟨0, by decide⟩], .eos⟩⟩ :=
-  FlatProjection.Events.readAll_int32_complete opened (by decide) zyProjection zyFits
+  FlatProjection.Events.readAll_int32_of_snapshot (checked := zy) (limits := {}) checked flat fileFits
+    (by decide) zyProjection zyFits
 
 private theorem batchInput_cast {s t : FlatProjection.Events.ToIpc.Schema} (h : s = t)
     (b : Silmaril.Relational.Scan.Columns s FlatProjection.Events.Cell) :

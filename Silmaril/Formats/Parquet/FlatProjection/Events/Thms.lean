@@ -10,6 +10,12 @@ namespace Silmaril.Formats.Parquet.FlatProjection.Events
 
 open Silmaril.Relational
 
+/-- Ordered sequencing succeeds exactly when every requested position succeeds. -/
+theorem sequence_ok_iff {ε : Type} {n : Nat} {α : Fin n → Type}
+    {read : (i : Fin n) → Except ε (α i)} {values : (i : Fin n) → α i} :
+    sequence read = .ok values ↔ ∀ i, read i = .ok (values i) :=
+  Proofs.Formats.Parquet.FlatProjection.Events.sequence_ok_iff
+
 /-- All successful bindings refer to the same checked snapshot, in request order. -/
 theorem openFile_exact {limits : Limits} {input : Bytes} {ordinals : Array Nat} {checked : Checked}
     (opened : openFile limits input ordinals = .ok checked) :

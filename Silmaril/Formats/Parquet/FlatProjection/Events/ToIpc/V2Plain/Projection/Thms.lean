@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Projection.Defs
+public import Silmaril.Formats.Parquet.FlatProjection.Events.Open.Thms
 import Silmaril.Formats.Parquet.FlatProjection.Events.Thms
 import Silmaril.Proofs.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Projection
 
@@ -47,5 +48,16 @@ theorem readAll_int32_complete {checked : Checked} {limits : Limits} {input : By
     (fits : ∀ j, p.GroupFits limits.primitive.column.column j) :
     readAll limits input ordinals = .ok ⟨checked.schema, ⟨List.ofFn p.groupBatch, .eos⟩⟩ := by
   rw [readAll_opened opened, trace_int32_complete opened nonempty p fits]
+
+/-- From a strictly checked snapshot, derive projection opening, every
+typed group batch in footer order and EOS. -/
+theorem readAll_int32_of_snapshot {checked : Checked} {limits : Limits} {input : Bytes} {ordinals : Array Nat}
+    (snapshot : Snapshot.check (Failure := Unit) limits.primitive.column.snapshot input = .ok checked.snapshot)
+    (flat : FlatSchema checked.snapshot.metadata.schema) (file : OpenFits limits checked ordinals)
+    (nonempty : 0 < ordinals.size) (p : Int32Projection checked limits.primitive.column.column.framing)
+    (fits : ∀ j, p.GroupFits limits.primitive.column.column j) :
+    readAll limits input ordinals = .ok ⟨checked.schema, ⟨List.ofFn p.groupBatch, .eos⟩⟩ :=
+  readAll_int32_complete (openFile_int32_complete snapshot flat file (fun i => ⟨_, _, _, p.selected i⟩))
+    nonempty p fits
 
 end Silmaril.Formats.Parquet.FlatProjection.Events
