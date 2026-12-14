@@ -51,6 +51,15 @@ def probe (subtract : Bool) (ws : Program) (fuel : Nat := 100) :
   let g ← st.world.store.globals[a]?
   return (st.stack, g.value, fault, st.world.failure)
 
+/-- Names in this dictionary come directly from the supplied module. -/
+def direct (subtract : Bool) : Option (List Val) := do
+  let ready ← start? neverFail 100 (input subtract)
+  let .inl (.ok st) ← run? (exportRules ready.instance_ rules.test) neverFail ready 8 100
+    [.call "pair"] [.i64 20, .i32 10] | none
+  return st.stack
+
+theorem directCall : direct false = some [.i32 13, .i64 20] := by decide +kernel
+
 theorem addition : probe false [.call "calculate"] =
     some ([.i32 13, .i64 20, .i64 99], .i32 3, none, none) := by decide +kernel
 
@@ -79,8 +88,12 @@ theorem shortInvoke : (probe false [.call "calculate"] 0).isNone = true := by de
 
 theorem shortStart : (start? neverFail 0 (input false)).isNone = true := by decide +kernel
 
-theorem throwingStart : (start? neverFail 100 {input false with module_ := {library false with start := some ⟨3⟩}}).isNone = true := by decide +kernel
+theorem throwingStart :
+    (start? neverFail 100 {input false with module_ := {library false with start := some ⟨3⟩}}).isNone = true :=
+  by decide +kernel
 
-theorem illTypedStart : (start? neverFail 100 {input false with module_ := {library false with start := some ⟨1⟩}}).isNone = true := by decide +kernel
+theorem illTypedStart :
+    (start? neverFail 100 {input false with module_ := {library false with start := some ⟨1⟩}}).isNone = true :=
+  by decide +kernel
 
 end Silmaril.Wasm.Execution.ForthFunctions.Examples

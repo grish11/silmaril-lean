@@ -51,6 +51,12 @@ abbrev State (H : Type) := Effects.Store Val (World H)
 abbrev Answer (H : Type) := Effects.Reply Val (World H)
 abbrev Rules (N : Type) := Effects.Rules Val N String
 
+/-- Expose each function export as a Forth dictionary word. More elaborate
+dictionaries can use the same primitive names in their own bodies. -/
+def exportRules (mi : ModuleInst) (test : Val → Bool) : Rules String where
+  dict name := (Game.Accept.exportFunc? mi name).map fun _ => [.prim name]
+  test := test
+
 structure Call where
   target : Signature
   args : List Val
