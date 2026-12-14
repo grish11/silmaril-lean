@@ -11,6 +11,10 @@ each logical EOF, even in the middle of a physical page.
 @[expose] public section
 namespace Silmaril.Machine.HDD
 
+/-- Opt into observing the full physical extent, including padding. -/
+def Tree.asFile {p h : Nat} (t : Tree p h) : File p :=
+  ⟨h, capacity p h, t, Nat.le_refl _⟩
+
 structure FileSeq where
   files : List (Sigma File)
 
@@ -23,6 +27,8 @@ def append (a b : FileSeq) : FileSeq := ⟨a.files ++ b.files⟩
 
 instance : EmptyCollection FileSeq := ⟨empty⟩
 instance : Append FileSeq := ⟨append⟩
+instance : Mul FileSeq := ⟨append⟩
+instance : One FileSeq := ⟨empty⟩
 
 /-- Scan file descriptors only. -/
 def byteLength (s : FileSeq) : Nat := (s.files.map fun f => f.2.byteLength).sum
