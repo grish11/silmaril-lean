@@ -21,7 +21,7 @@ The list and formula embeddings are injective. Finset inclusion is
 @[expose] public section
 namespace Silmaril.Logic.Institution.SentenceClosure
 open Fragments (Positive)
-universe u i
+universe u v i
 variable {α β : Type u}
 
 namespace Family
@@ -37,17 +37,32 @@ private theorem positions_eq {n m : Nat} (h : n = m) (f : Fin n → α) (g : Fin
   subst m
   rw [show f = g from funext he]
 
-theorem ofList_map (f : α → β) (xs : List α) :
-    ofList (xs.map f) = map f (ofList xs : Family.{u,i} α) := by
+/-- A change of atom universe leaves the lifted list positions unchanged. -/
+theorem map_ofList {δ : Type v} (f : α → δ) (xs : List α) :
+    map f (ofList.{u,i} xs) = ofList.{v,i} (xs.map f) := by
+  symm
   apply positions_eq (List.length_map ..) (xs.map f).get (f ∘ xs.get)
-  intro j
-  simp
+  exact fun j => by simp
+
+theorem ofList_map (f : α → β) (xs : List α) :
+    ofList (xs.map f) = map f (ofList xs : Family.{u,i} α) :=
+  (map_ofList f xs).symm
 
 theorem range_ofList (xs : List α) :
     (ofList xs : Family.{u,i} α).range = {a | a ∈ xs} := by
   ext a
   exact ⟨fun ⟨j, h⟩ => h ▸ List.get_mem xs j.down,
     fun h => let ⟨j, hj⟩ := List.mem_iff_get.mp h; ⟨⟨j⟩, hj⟩⟩
+
+@[simp] theorem all_ofList (p : α → Prop) (xs : List α) :
+    all p (ofList.{u,i} xs) ↔ Fragments.all p xs := by
+  rw [← all_range, range_ofList]
+  rfl
+
+@[simp] theorem any_ofList (p : α → Prop) (xs : List α) :
+    any p (ofList.{u,i} xs) ↔ Fragments.any p xs := by
+  rw [← any_range, range_ofList]
+  rfl
 
 private theorem positions_length {n m : Nat} (h : ULift.{i} (Fin n) = ULift.{i} (Fin m)) :
     n = m := by simpa using Fintype.card_congr (Equiv.cast h)
@@ -73,17 +88,11 @@ end Family
 
 def listFamilyConjunction :
     Comparison (ofFragment Fragments.conjunctions) familyConjunctions.{u,i} :=
-  ⟨Family.ofList, Family.ofList_map, fun {A} p (xs : List A) => by
-    change Family.all p (Family.ofList.{u,i} xs) ↔ Fragments.all p xs
-    rw [← Family.all_range, Family.range_ofList]
-    rfl⟩
+  ⟨Family.ofList, Family.ofList_map, Family.all_ofList⟩
 
 def listFamilyDisjunction :
     Comparison (ofFragment Fragments.disjunctions) familyDisjunctions.{u,i} :=
-  ⟨Family.ofList, Family.ofList_map, fun {A} p (xs : List A) => by
-    change Family.any p (Family.ofList.{u,i} xs) ↔ Fragments.any p xs
-    rw [← Family.any_range, Family.range_ofList]
-    rfl⟩
+  ⟨Family.ofList, Family.ofList_map, Family.any_ofList⟩
 
 open scoped Classical in
 def finsetSetConjunction : Comparison (ofFragment Fragments.finsetConjunctions) setConjunctions.{u} :=
