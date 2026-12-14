@@ -3,6 +3,7 @@ module
 public import Silmaril.Logic.WhileInstitution.SparcTso.Defs
 public import Silmaril.Logic.WhileInstitution.Programs.Thms
 import Silmaril.Proofs.Logic.WhileInstitution.SparcTso.Buffered
+import Silmaril.Proofs.Logic.WhileInstitution.SparcTso.Restriction
 
 /-! # Transport and exact buffered comparisons for unfenced SPARC TSO -/
 
@@ -48,6 +49,60 @@ theorem seq_satisfaction (φ : Sentence ((sequential I V).obj S)) :
     ((inst (commands V) O).I.obj (I.obj S)).Sat M ((seqComorphism I V O).sen S φ) ↔
       Sentence.Holds (M ∘ seqToCmd) φ :=
   holds_map seqToCmd M φ
+
+/-- Every SPARC observation assignment is uniquely determined by its
+restriction to parallel WHILE, at any chosen signature. -/
+theorem par_mod_bijective : Function.Bijective ((parComorphism I V O).mod S) :=
+  (Equiv.arrowCongr cmdEquiv.symm (Equiv.refl (Set O))).bijective
+
+/-- With an available observation, two models differing only at `skip ∥ skip`
+have the same sequential restriction. -/
+theorem seq_mod_not_injective [Nonempty O] : ¬ Function.Injective ((seqComorphism I V O).mod S) :=
+  Proofs.Logic.WhileInstitution.SparcTso.seq_restriction_not_injective (I.obj S) V O
+
+section Inverse
+
+variable (ι : Type i)
+
+theorem fromSparc_faithful : (fromSparcComorphism.{i} V O).Faithful :=
+  faithful_of_injective O (𝟭 (Type i)) _ (fun _ => cmdEquiv.symm.injective)
+
+theorem fromSparc_sen (φ : Sentence (Cmd ι V)) :
+    (fromSparcComorphism V O).sen ι φ = φ.map fromCmd := rfl
+
+theorem fromSparc_mod (N : Model (parallel (𝟭 (Type i)) V) O ι) :
+    (fromSparcComorphism V O).mod ι N = N ∘ fromCmd := rfl
+
+@[simp] theorem par_fromSparc_sen (φ : Sentence (Cmd ι V)) :
+    (parComorphism (𝟭 (Type i)) V O).sen ι ((fromSparcComorphism V O).sen ι φ) = φ := by
+  change (φ.map fromCmd).map toCmd = φ
+  cases φ <;> simp only [Sentence.map, to_fromCmd]
+
+@[simp] theorem fromSparc_par_sen (φ : Sentence (Semantics.While.PProgram ι V Empty)) :
+    (fromSparcComorphism V O).sen ι ((parComorphism (𝟭 (Type i)) V O).sen ι φ) = φ := by
+  change (φ.map toCmd).map fromCmd = φ
+  cases φ <;> simp only [Sentence.map, from_toCmd]
+
+theorem fromSparc_sen_injective : Function.Injective ((fromSparcComorphism V O).sen ι) :=
+  Function.LeftInverse.injective (par_fromSparc_sen V O ι)
+
+@[simp] theorem fromSparc_par_mod (N : Model (commands V) O ι) :
+    (fromSparcComorphism V O).mod ι ((parComorphism (𝟭 (Type i)) V O).mod ι N) = N :=
+  funext fun c => congrArg N (to_fromCmd c)
+
+@[simp] theorem par_fromSparc_mod (N : Model (parallel (𝟭 (Type i)) V) O ι) :
+    (parComorphism (𝟭 (Type i)) V O).mod ι ((fromSparcComorphism V O).mod ι N) = N :=
+  funext fun p => congrArg N (from_toCmd p)
+
+/-- A SPARC comparison has the same truth value after translation when
+parallel WHILE uses the restriction of the given SPARC model. -/
+theorem fromSparc_satisfaction (N : Model (commands V) O ι) (φ : Sentence (Cmd ι V)) :
+    ((inst (parallel (𝟭 (Type i)) V) O).I.obj ι).Sat
+      ((parComorphism (𝟭 (Type i)) V O).mod ι N) ((fromSparcComorphism V O).sen ι φ) ↔
+        Sentence.Holds N φ :=
+  holds_map_of_agreement fromCmd N (N ∘ toCmd) (fun c => congrArg N (to_fromCmd c)) φ
+
+end Inverse
 
 variable {V} {Loc : Type i} [DecidableEq Loc]
 

@@ -61,6 +61,16 @@ def seqComorphism (O : Type o) :
     Silmaril.Inst.Comorphism (inst (sequential I V) O) (inst (commands V) O) :=
   comorphism O I (encodeSeq I V)
 
+/-- Over location types the inverse tree conversion is natural in every map. -/
+def decode : commands V ⟶ 𝟭 (Type i) ⋙ parallel (𝟭 (Type i)) V where
+  app _ := ↾fromCmd
+  naturality _ _ f := ConcreteCategory.hom_ext _ _ (fromCmd_rename f)
+
+/-- Send SPARC comparisons to parallel WHILE over the same locations. -/
+def fromSparcComorphism (O : Type o) :
+    Silmaril.Inst.Comorphism (inst (commands V) O) (inst (parallel (𝟭 (Type i)) V) O) :=
+  comorphism O (𝟭 (Type i)) (decode V)
+
 /-- Both buffers are observable. The pomset may have infinitely many events. -/
 abbrev Observation (Loc : Type i) (V : Type w) :=
   Buf Loc V × TPomset Loc V × Buf Loc V
