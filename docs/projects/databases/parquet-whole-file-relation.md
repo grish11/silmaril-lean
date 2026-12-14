@@ -482,6 +482,26 @@ reuses the preceding file's page bytes. Its new footer selects `[4, 52)` and
 two-row counts and the four-row total, yet no segmentation of the swapped
 column satisfies the original binding.
 
+#### Two required GZIP columns in one row group
+
+[`RequiredChunk.GzipPair`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Pair/Defs.lean)
+uses two distinct leaf names in schema order. Each footer column selects its
+own `ChunkBytes` witness on the same snapshot. The profile requires disjoint
+spans and allows either physical order. Both columns contain present INT32
+values from V2 PLAIN pages with independent compression flags.
+
+The [pair laws](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Pair/Thms.lean)
+identify the bindings at ordinals 0 and 1 and the corresponding footer paths.
+Row `i` pairs value `i` of both columns. Projecting the rows recovers both
+full columns, and the row count matches the signed group and file counts.
+The bindings determine both columns and the paired rows uniquely.
+
+A separate [185-byte regression](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Pair/Examples.lean)
+reuses the two chunks above via `ChunkBytes.of_prefix_eq`. Its new footer
+selects `x` at `[4, 52)` and `y` at `[52, 84)`. The only rows are
+`(1, 2)` and `(-1, -2)`. Swapping the column values under these names
+or reversing only `y` preserves the counts but violates the binding.
+
 The proof uses the existing footer parser and validator. It gives no general
 decoder or whole-file completeness result.
 
