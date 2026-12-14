@@ -1633,6 +1633,13 @@ private theorem flatWriterUtcNanosecondAtSchema_readMessage :
   set_option maxRecDepth 8192 in
   rfl
 
+private theorem flatWriterUtcNanosecondAtSchema_fullSlice_readMessage :
+    SchemaReader.readMessage {}
+      (flatWriterUtcNanosecondAtSchema.slice 0 flatWriterUtcNanosecondAtSchema.len) =
+      .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
+  set_option maxRecDepth 8192 in
+  rfl
+
 /-- The canonical one-field UTC nanosecond TIMESTAMP metadata message is
 accepted by the normalized Schema reader with the exact field name,
 nullability, unit and timezone. -/
@@ -1669,6 +1676,25 @@ public theorem readMessage_flatWriterUtcNanosecondAt :
     SchemaReader.readMessage {} bytes =
       .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
   simpa [flatWriterUtcNanosecondAtSchema] using flatWriterUtcNanosecondAtSchema_readMessage
+
+/-- The same low-level FlatBuffer writer-fragment construction is accepted by
+`SchemaReader.readMessage {}` even after taking its full metadata self-slice.
+This is the exact metadata shape seen when a framed schema reader strips the
+8-byte IPC envelope and keeps the whole metadata payload. -/
+public theorem readMessage_flatWriterUtcNanosecondAt_fullSlice :
+    let bytes :=
+      KBytes.ofChunks 4 40 [24, 1572876, 393220, 1048584, 0, 0, 20, 65540, 24, 0] ++
+        KBytes.ofChunks 8 8 [0] ++
+          (KBytes.ofChunks 4 24 [524296, 262144, 8, 4, 1, 16] ++
+            (KBytes.leaf 0 0 ++
+              (KBytes.ofChunks 4 28 [1048588, 524292, 786441, 12, 32, 2561, 12] ++
+                (KBytes.ofChunks 4 20 [786440, 524292, 8, 3, 12] ++
+                  (KBytes.ofChunks 4 4 [2] ++
+                    (KBytes.ofChunks 1 2 [97, 116] ++ KBytes.leaf 1 0))) ++
+                KBytes.leaf 1 0 ++ KBytes.ofChunks 4 8 [3, 4412501] ++ KBytes.empty)))
+    SchemaReader.readMessage {} (bytes.slice 0 bytes.len) =
+      .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
+  simpa [flatWriterUtcNanosecondAtSchema] using flatWriterUtcNanosecondAtSchema_fullSlice_readMessage
 
 end SchemaReader
 

@@ -12,6 +12,13 @@ namespace Silmaril.Formats.Arrow.StreamWriter
 theorem read_eos (limits : Limits) : readEnvelope limits eos 0 = .ok .eos :=
   Proofs.Formats.Arrow.StreamWriter.read_eos limits
 
+/-- Slicing the declared metadata span out of a standard modern IPC envelope
+followed by any tail returns exactly that tail's leading metadata window. -/
+theorem metadataPrefixWindow {size : Nat} {tail : KBytes}
+    (positive : 0 < size) :
+    (envelopeBytes size ++ tail).slice 8 size = tail.slice 0 size :=
+  Proofs.Formats.Arrow.StreamWriter.metadataPrefixWindow size tail positive
+
 /-- A standard modern IPC envelope is accepted from its declared aligned
 metadata size and byte budget, independently of the trailing payload bytes. -/
 theorem readEnvelope_of_metadata {limits : Limits} {size : Nat} {tail : KBytes}
