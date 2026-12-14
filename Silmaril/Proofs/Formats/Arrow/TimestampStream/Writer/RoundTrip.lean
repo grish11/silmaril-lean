@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Formats.Arrow.TimestampStream.Writer.Defs
+import Silmaril.Formats.Arrow.StreamWriter.Thms
+import Silmaril.Formats.Arrow.TimestampStream.Thms
 import Silmaril.Formats.Arrow.Writer.Thms
 import Init.Omega
 
@@ -41,6 +43,26 @@ private theorem timestampField_length (binding : TimestampBatch.Binding) :
   · simp [utcString_length]
   · rfl
 
+private theorem nameFragment_aligned (name : String) : Internal.nameFragmentSize name % 8 = 0 := by
+  simpa [Internal.nameFragmentSize] using Arrow.Writer.padding_aligned (53 + name.utf8ByteSize)
+
+theorem serializeSchema_of_supported {limits : Limits} {binding : TimestampBatch.Binding}
+    (htz : binding.metadata.timezone = none ∨ binding.metadata.timezone = some "UTC")
+    (hfields : 0 < limits.fields)
+    (hsize : Internal.schemaSize binding < 2^31)
+    (hbudget : Internal.schemaSize binding ≤ limits.metadataBytes) :
+    Internal.serializeSchema limits binding =
+      .ok (StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding) := by
+  unfold Internal.serializeSchema
+  have htz' : ¬ (binding.metadata.timezone.isSome && binding.metadata.timezone != some "UTC") := by
+    cases htz with
+    | inl h => simp [h]
+    | inr h => simp [h]
+  have hfields' : limits.fields ≠ 0 := Nat.ne_of_gt hfields
+  have hsize' : ¬ Internal.schemaSize binding ≥ 2^31 := by omega
+  have hbudget' : ¬ Internal.schemaSize binding > limits.metadataBytes := by omega
+  simp [htz', hfields', hsize', hbudget', pure, Except.pure]
+
 theorem schemaMetadata_size (binding : TimestampBatch.Binding) :
     (Internal.schemaMetadata binding).len = Internal.schemaSize binding := by
   simp only [Internal.schemaMetadata, Internal.schemaSize, messagePrefix, schemaPayloadOf, fieldOffsets,
@@ -49,6 +71,40 @@ theorem schemaMetadata_size (binding : TimestampBatch.Binding) :
   change 48 + (24 + (0 + ((_ + _) + 0))) = _
   omega
 
+private def schemaFieldType (binding : TimestampBatch.Binding) : SchemaReader.FieldType :=
+  .timestamp
+    (match binding.metadata.unit with
+    | .second => .second
+    | .millisecond => .millisecond
+    | .microsecond => .microsecond
+    | .nanosecond => .nanosecond)
+    binding.metadata.timezone
+
+private def schemaWitness (binding : TimestampBatch.Binding) : SchemaReader.Schema :=
+  ⟨.little, [⟨binding.name, binding.nullable, schemaFieldType binding⟩]⟩
+
+private def schemaFrame (binding : TimestampBatch.Binding) : KBytes :=
+  StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding
+
+private theorem schemaFrame_length (binding : TimestampBatch.Binding) :
+    (schemaFrame binding).len = 8 + Internal.schemaSize binding := by
+  change (StreamWriter.envelopeBytes (Internal.schemaSize binding)).len +
+      (Internal.schemaMetadata binding).len = 8 + Internal.schemaSize binding
+  rw [schemaMetadata_size]
+  rfl
+
+private theorem schemaSize_aligned (binding : TimestampBatch.Binding) :
+    Internal.schemaSize binding % 8 = 0 := by
+  have hfrag := nameFragment_aligned binding.name
+  unfold Internal.schemaSize
+  split <;> omega
+
+private theorem bindSchema_witness (binding : TimestampBatch.Binding) :
+    TimestampBatch.bindSchema (schemaWitness binding) = .ok binding := by
+  obtain ⟨name, nullable, metadata⟩ := binding
+  obtain ⟨unit, timezone⟩ := metadata
+  cases unit <;> rfl
+
 private theorem descriptor_eq {first second : TimestampBatch.Binding}
     (same : descriptor first = descriptor second) : first = second := by
   obtain ⟨firstName, firstNullable, ⟨firstUnit, firstZone⟩⟩ := first
@@ -56,6 +112,72 @@ private theorem descriptor_eq {first second : TimestampBatch.Binding}
   simp [descriptor] at same
   obtain ⟨rfl, rfl, rfl, rfl⟩ := same
   rfl
+
+theorem readSchema_of_reader {limits : Limits} {binding : TimestampBatch.Binding}
+    (hsize : Internal.schemaSize binding < 2^31)
+    (hbudget : Internal.schemaSize binding ≤ limits.metadataBytes)
+    (hread : SchemaReader.readMessage limits
+      ((StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding).slice 8
+        (Internal.schemaSize binding)) =
+        .ok ⟨.little,
+          [⟨binding.name, binding.nullable,
+            .timestamp
+              (match binding.metadata.unit with
+              | .second => .second
+              | .millisecond => .millisecond
+              | .microsecond => .microsecond
+              | .nanosecond => .nanosecond)
+              binding.metadata.timezone⟩]⟩) :
+    TimestampStream.readSchema limits
+      (StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding) =
+      .ok ⟨binding,
+        (StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding).len⟩ := by
+  have hpositive : 0 < Internal.schemaSize binding := by
+    unfold Internal.schemaSize
+    split <;> omega
+  have henvelope : readEnvelope limits (schemaFrame binding) 0 = .ok (.metadata (Internal.schemaSize binding)) := by
+    apply StreamWriter.readEnvelope_of_metadata
+    · exact hpositive
+    · exact hsize
+    · exact schemaSize_aligned binding
+    · exact hbudget
+    · rw [schemaMetadata_size]
+  have hwitness : TimestampBatch.bindSchema (schemaWitness binding) = .ok binding :=
+    bindSchema_witness binding
+  have hschema : TimestampStream.readSchema limits (schemaFrame binding) =
+      .ok (binding, 8 + Internal.schemaSize binding) := by
+    exact (TimestampStream.readSchema_iff limits (schemaFrame binding) binding
+      (8 + Internal.schemaSize binding)).2 ⟨Internal.schemaSize binding, schemaWitness binding,
+        henvelope, hread, hwitness, rfl⟩
+  change TimestampStream.readSchema limits (schemaFrame binding) =
+      .ok (binding, (schemaFrame binding).len)
+  rw [schemaFrame_length binding]
+  exact hschema
+
+theorem emitSchema_of_supported_of_reader {limits : Limits} {binding : TimestampBatch.Binding}
+    (htz : binding.metadata.timezone = none ∨ binding.metadata.timezone = some "UTC")
+    (hfields : 0 < limits.fields)
+    (hsize : Internal.schemaSize binding < 2^31)
+    (hbudget : Internal.schemaSize binding ≤ limits.metadataBytes)
+    (hread : SchemaReader.readMessage limits
+      ((StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding).slice 8
+        (Internal.schemaSize binding)) =
+        .ok ⟨.little,
+          [⟨binding.name, binding.nullable,
+            .timestamp
+              (match binding.metadata.unit with
+              | .second => .second
+              | .millisecond => .millisecond
+              | .microsecond => .microsecond
+              | .nanosecond => .nanosecond)
+              binding.metadata.timezone⟩]⟩) :
+    emitSchema limits binding =
+      .ok (StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding) := by
+  unfold emitSchema
+  rw [serializeSchema_of_supported htz hfields hsize hbudget]
+  simp [Bind.bind, Except.bind]
+  rw [readSchema_of_reader hsize hbudget hread]
+  simp [Except.mapError, descriptor, Pure.pure, Except.pure]
 
 theorem emitSchema_readback {limits : Limits} {binding : TimestampBatch.Binding} {frame : KBytes}
     (written : emitSchema limits binding = .ok frame) :
