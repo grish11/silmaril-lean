@@ -1422,13 +1422,41 @@ and row counts. Applying `convert_readback_int32` at every position
 and checking the batch widths gives equality of the full column lists.
 
 At source EOS, `convert_int32_eos` reduces conversion to the checked
-writer on this independent stream. The kernel checks writer admission
-in [`zyIpc`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Projection/Examples.lean).
-The unchanged request `[2, 0]` converts and reads back under default
-limits with optional fields `z, y` and rows `(null, 5)` then `(5, null)`.
-The general result requires codec-0 flat V2 PLAIN INT32 witnesses for
-all selected chunks. It gives no reader or writer completeness guarantee
-and does not assert a unique byte encoding.
+writer on this independent stream. The general readback theorem
+requires codec-0 flat V2 PLAIN INT32 witnesses for all selected chunks
+and successful conversion. It has no separate reader success premise.
+
+#### Exact IPC admission for the reordered two-column fixture
+
+[`zyIpc_iff`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Projection/Examples.lean)
+characterizes conversion of the original file with default source limits
+and request `[2, 0]`. The necessary and sufficient output limits are
+200 metadata bytes per message, 32 body bytes, two fields, two rows per
+batch, one batch, two total rows and four total cells. Each limit may
+be raised independently.
+
+`zyRead`, `zySource` and `convert_eos` identify the actual writer input.
+The [writer](../../../Silmaril/Formats/Arrow/MixedFlat/Timestamp/Writer/Defs.lean)
+checks the schema, column types, lengths and nullability, signed sizes,
+record metadata and padded body. It also reads the serialized stream
+and compares it with its input. `zyWriter` reduces these checks with
+arbitrary slack in each budget. The converse uses the writer's batch
+limit and the record checks recovered by `emit_wire` and `emitRecord_wire`.
+
+The converter returns exactly `zyWire`, a 448-byte stream.
+
+| Byte range | Contents |
+| --- | --- |
+| `[0, 200)` | Schema envelope and 192 metadata bytes for nullable INT32 `z, y` |
+| `[200, 408)` | Record envelope and 200 metadata bytes for two nodes and four buffers |
+| `[408, 440)` | Bitmap and values for each column, with validity bytes 2 then 1 |
+| `[440, 448)` | IPC EOS |
+
+`zyIpc_of_limits` proves native readback of rows `(null, 5)` then
+`(5, null)` in one batch and gives a `BatchesWire` certificate starting
+at byte 200. Neither writer nor reader success is assumed. `zyIpc`
+specializes to default limits. These exact bytes and thresholds apply
+only to this file, request and converter. GZIP `x` is never decoded.
 
 #### Converse along frame chains and optional chunks
 

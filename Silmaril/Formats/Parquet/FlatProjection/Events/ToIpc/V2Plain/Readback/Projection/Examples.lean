@@ -2,9 +2,9 @@ module
 
 public import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Readback.Projection.Thms
 public import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Projection.Examples
-import Silmaril.Formats.Parquet.FlatProjection.Events.Thms
-import all Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.V2Plain.Projection.Examples
-import all Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Examples
+import Silmaril.Formats.Parquet.FlatProjection.Events.ToIpc.Thms
+import Silmaril.Formats.Arrow.MixedFlat.Timestamp.Writer.Thms
+import Silmaril.Formats.Arrow.MixedFlat.Timestamp.Thms
 import all Silmaril.Formats.Arrow.Metadata.Defs
 import all Silmaril.Formats.Arrow.MixedFlat.Defs
 
@@ -20,26 +20,126 @@ their slots. The GZIP leaf at ordinal 1 is not requested. -/
   ⟨[⟨"z", true, .int32⟩, ⟨"y", true, .int32⟩],
     [⟨2, [.int32 [none, some 5], .int32 [some 5, none]]⟩]⟩
 
+open Arrow.MixedFlat.Timestamp.Writer
+open Arrow.MetadataWriter.Wire (schemaBytes batchBytes)
+open Arrow.StreamWriter (envelopeBytes eos)
+
+/-- One bodyless schema frame in projection order. -/
+@[expose] def zySchemaFrame : KBytes :=
+  envelopeBytes 192 ++ schemaBytes [⟨"z", true, .int32⟩, ⟨"y", true, .int32⟩] 0
+
+/-- Each node has two slots and one null. Descriptor lengths exclude padding. -/
+@[expose] def zyRecordFrame : KBytes :=
+  let record : Arrow.RecordBatch :=
+    ⟨2, [⟨2, 1⟩, ⟨2, 1⟩], [⟨0, 1⟩, ⟨8, 8⟩, ⟨16, 1⟩, ⟨24, 8⟩]⟩
+  let z := Arrow.Writer.ColumnValues.int32 [none, some 5]
+  let y := Arrow.Writer.ColumnValues.int32 [some 5, none]
+  let body := (Arrow.Writer.packBuffers 0 (z.emit ++ y.emit)).2
+  envelopeBytes 200 ++ (batchBytes record 32 ++ body)
+
+@[expose] def zyWire : KBytes := zySchemaFrame ++ (zyRecordFrame ++ eos)
+
+/-- The schema metadata occupies 192 bytes, the record metadata 200.
+The body has two bitmap/value pairs padded to eight-byte boundaries. -/
+structure ZyOutputFits (output : Arrow.ObservationLimits) : Prop where
+  metadata : 200 ≤ output.ipc.metadataBytes
+  body : 32 ≤ output.ipc.bodyBytes
+  fields : 2 ≤ output.ipc.fields
+  rows : 2 ≤ output.ipc.rows
+  batches : 1 ≤ output.ipc.batches
+  totalRows : 2 ≤ output.totalRows
+  totalCells : 4 ≤ output.totalCells
+
+private theorem zyConvert (output : Arrow.ObservationLimits) :
+    convert {} output source #[2, 0] = (emit output zyBatches).mapError .writer := by
+  have observed := zySource
+  rw [zyRead] at observed
+  rw [convert_eos zyRead rfl]
+  exact congrArg (fun s => (emit output s).mapError FlatProjection.Events.ToIpc.Error.writer)
+    (congrArg Prod.fst (Except.ok.inj observed))
+
+/-- Kernel reduction with symbolic slack in each limit checks serialization
+and the native reader on the same schema, record and EOS bytes. -/
+theorem zyWriter {output : Arrow.ObservationLimits} (fits : ZyOutputFits output) :
+    emit output zyBatches = .ok zyWire ∧
+      Arrow.MixedFlat.Timestamp.readSchema output.ipc zyWire = .ok (zyBatches.fields, 200) := by
+  obtain ⟨⟨m, b, w, r, n⟩, t, c⟩ := output
+  obtain ⟨hm, hb, hw, hr, hn, ht, hc⟩ := fits
+  dsimp only at hm hb hw hr hn ht hc
+  obtain ⟨_, rfl⟩ := Nat.exists_eq_add_of_le' hm
+  obtain ⟨_, rfl⟩ := Nat.exists_eq_add_of_le' hb
+  obtain ⟨_, rfl⟩ := Nat.exists_eq_add_of_le' hw
+  obtain ⟨_, rfl⟩ := Nat.exists_eq_add_of_le' hr
+  obtain ⟨remaining, rfl⟩ := Nat.exists_eq_add_of_le' hn
+  obtain ⟨_, rfl⟩ := Nat.exists_eq_add_of_le' ht
+  obtain ⟨_, rfl⟩ := Nat.exists_eq_add_of_le' hc
+  -- Reduce the recursive batch reader at EOS with zero or positive fuel left.
+  constructor
+  · cases remaining <;> rfl'
+  · rfl'
+
+/-- The original file converts to these exact bytes. Native readback
+recovers the projected fields and slots through the final IPC EOS. -/
+theorem zyIpc_of_limits {output : Arrow.ObservationLimits} (fits : ZyOutputFits output) :
+    convert {} output source #[2, 0] = .ok zyWire ∧
+      Arrow.MixedFlat.Timestamp.read output zyWire = .ok zyBatches ∧
+      Arrow.MixedFlat.Timestamp.BatchesWire output zyWire zyBatches.fields output.ipc.batches 0 200
+        zyBatches.batches := by
+  obtain ⟨written, schema⟩ := zyWriter fits
+  have native := emit_readback written
+  obtain ⟨start, read, batches⟩ := Arrow.MixedFlat.Timestamp.read_wire native
+  have eq : start = 200 := congrArg Prod.snd (Except.ok.inj (read.symm.trans schema))
+  exact ⟨by rw [zyConvert, written]; rfl, native, eq ▸ batches⟩
+
+private theorem zyLimits_of_emit {output : Arrow.ObservationLimits} {bytes : KBytes}
+    (written : emit output zyBatches = .ok bytes) : ZyOutputFits output := by
+  obtain ⟨_, _, _, records, _⟩ := emit_wire written
+  let batch := zyBatches.batches[0]'(by decide)
+  have checked : checkRecord output zyBatches.fields batch = .ok () := by
+    cases h : emitRecord output zyBatches.fields batch with
+    | error cause =>
+      rw [show zyBatches.batches.zipIdx = [(batch, 0)] from rfl] at records
+      simp [h, Except.mapError, bind, Except.bind] at records
+    | ok frame =>
+      obtain ⟨_, admitted, _⟩ := emitRecord_wire h
+      exact admitted
+  have batches : 1 ≤ output.ipc.batches := by
+    by_contra h
+    have bad : zyBatches.batches.length > output.ipc.batches := Nat.lt_of_not_ge h
+    simp [emit, serialize, bad, bind, Except.bind] at written
+  simp [checkRecord, zyBatches, batch, bufferSizes, Arrow.Writer.ColumnValues.bufferSizes,
+    Arrow.Writer.padding, Arrow.Body.checkBudget, bind, Except.bind, Except.mapError] at checked
+  split_ifs at checked
+  constructor <;> omega
+
+/-- For this fixed projection the seven output limits are also necessary.
+Whenever conversion succeeds it produces the same framed bytes. -/
+theorem zyIpc_iff (output : Arrow.ObservationLimits) (bytes : KBytes) :
+    convert {} output source #[2, 0] = .ok bytes ↔ ZyOutputFits output ∧ bytes = zyWire := by
+  constructor
+  · intro written
+    rw [zyConvert] at written
+    cases h : emit output zyBatches with
+    | error cause => simp [h, Except.mapError] at written
+    | ok actual =>
+      have fits := zyLimits_of_emit h
+      rw [(zyWriter fits).1] at written
+      exact ⟨fits, (Except.ok.inj written).symm⟩
+  · rintro ⟨fits, rfl⟩
+    exact (zyIpc_of_limits fits).1
+
+/-- The first and second validity bytes mark opposite slots in the
+32-byte body. The final eight bytes are the modern EOS envelope. -/
+theorem zyWire_layout :
+    zyWire.wf = true ∧ zyWire.len = 448 ∧ zyWire.read 408 1 = 2 ∧ zyWire.read 424 1 = 1 ∧
+      zyWire.read 440 8 = 0xffffffff := by decide +kernel
+
 /-- The unchanged projection converts and reads back under default limits,
 with rows (null, 5) then (5, null). -/
 theorem zyIpc :
     ∃ wire, convert {} {} source #[2, 0] = .ok wire ∧
       Arrow.MixedFlat.Timestamp.read {} wire = .ok zyBatches := by
-  have eos : (zy.trace {}).termination = .eos := by
-    have eq := zyEquivalent.2.2
-    rw [FlatProjection.Events.readAll_opened opened] at eq
-    change Except.ok (zy.trace {}).collect = Except.ok zyProjection.trace.collect at eq
-    have term := congrArg Arrow.Events.Observation.termination (Except.ok.inj eq)
-    simpa only [Arrow.Events.Trace.collect, FlatProjection.Events.Int32Projection.trace] using term
-  have reference : zyProjection.ipcStream = zyBatches := rfl
-  have admitted : (Arrow.MixedFlat.Timestamp.Writer.emit {} zyBatches).toOption.isSome := by decide +kernel
-  cases emitted : Arrow.MixedFlat.Timestamp.Writer.emit {} zyBatches with
-  | error _ => simp [emitted, Except.toOption] at admitted
-  | ok wire =>
-    have written : convert {} {} source #[2, 0] = .ok wire := by
-      rw [convert_int32_eos opened (by decide) zyProjection eos, reference, emitted]
-      rfl
-    have native := (convert_readback_int32_projection opened (by decide) zyProjection written).2.1
-    exact ⟨wire, written, reference ▸ native⟩
+  obtain ⟨written, read, _⟩ := zyIpc_of_limits (output := {}) (by constructor <;> decide)
+  exact ⟨zyWire, written, read⟩
 
 end Silmaril.Formats.Parquet.FlatColumn.Expanded.OrderedInt32.Examples
