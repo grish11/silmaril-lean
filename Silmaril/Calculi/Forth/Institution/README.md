@@ -129,10 +129,47 @@ second interpretation makes the primitive return its input. It then
 satisfies the finite equation with empty code, while the open tree
 still exposes a request.
 
+## Programs modulo a dialect's laws
+
+[Specifications](Specification/Defs.lean) · [Refinement order](Specification/Order.lean) ·
+[Induced functors](Specification/Thms.lean) · [Examples](Specification/Examples.lean)
+
+Use `P : Specification finite` or `P : Specification openTraces` when a
+compiler should identify programs related by the laws of a dialect.
+This is the existing institutional [Spec](../../../Logic/Institution/Theory.lean)
+category. Its objects give an alphabet and a set of equations and
+refinements. Its maps send each assumption to a semantic consequence of
+the target. The empty set of assumptions admits every model.
+
+* `P.ofCode ws` is the arrow of `P.CodeCategory` represented by the code.
+  Every arrow has a representative. By `P.project_eq_iff`, arrows are
+  equal exactly when all models satisfying the assumptions satisfy the
+  equation. `P.refines_ofCode_iff` gives the analogous criterion for the
+  partial order `P.refinementOrder`. Composition is monotone in both arguments.
+* `Specification.categories` sends specifications to these program
+  categories. `Specification.change` translates quotient arrows along a
+  specification map and preserves refinement.
+* `P.relations M h` interprets the finite quotient in relations.
+  `P.interpret M h handler` interprets the open quotient with any lawful
+  Elgot handler. Here `h : P.Accepts M` proves the dialect's assumptions.
+  Both constructions commute with reduct. The family of relational
+  interpretations or of open request interpretations jointly reflects
+  its respective refinement order.
+* For other observations, the quotient uses the **congruence generated**
+  by entailed equations. Exact reflection of entailment requires a proof
+  of congruence. For another compiler or semantics use `P.lift` with a
+  proof that the functor respects all entailed equations.
+
+If no model satisfies the assumptions, every sentence follows and all
+arrows coincide. The examples exhibit models of both dialects. One
+resolves opcode aliases into a single request that remains distinguishable
+from empty code. In the other, a guard strictly refines empty code because
+a model may refuse to answer.
+
 ## Check
 
 ```sh
-make check CHECK_TARGETS="+Silmaril.Calculi.Forth.Institution.Languages.Examples +Silmaril.Calculi.Forth.Institution.Open.Examples"
+make check CHECK_TARGETS="+Silmaril.Calculi.Forth.Institution.Languages.Examples +Silmaril.Calculi.Forth.Institution.Specification.Examples"
 lake env leanchecker --fresh Silmaril.Calculi.Forth.Institution.Languages.Examples
-lake env leanchecker --fresh Silmaril.Calculi.Forth.Institution.Open.Examples
+lake env leanchecker --fresh Silmaril.Calculi.Forth.Institution.Specification.Examples
 ```
