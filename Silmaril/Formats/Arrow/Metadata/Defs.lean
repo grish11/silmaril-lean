@@ -1579,6 +1579,63 @@ public def SchemaReader.readMessage (limits : Limits) (bytes : KBytes) :
   if bodyLength ≠ 0 then throw (.malformed .bodyLength)
   normalizedSchema limits bytes payload
 
+namespace SchemaReader
+
+private def canonicalUtcNanosecondAtSchema : KBytes :=
+  KBytes.ofChunks 1 136
+    [24, 0, 0, 0, 12, 0, 24, 0, 4, 0, 6, 0, 8, 0, 16, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 4, 0, 1, 0,
+      24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      8, 0, 8, 0, 0, 0, 4, 0, 8, 0, 0, 0, 4, 0, 0, 0,
+      1, 0, 0, 0, 16, 0, 0, 0, 12, 0, 16, 0, 4, 0, 8, 0,
+      9, 0, 12, 0, 12, 0, 0, 0, 32, 0, 0, 0, 1, 10, 0, 0,
+      12, 0, 0, 0, 8, 0, 12, 0, 4, 0, 8, 0, 8, 0, 0, 0,
+      3, 0, 0, 0, 12, 0, 0, 0, 2, 0, 0, 0, 97, 116, 0, 0,
+      3, 0, 0, 0, 85, 84, 67, 0]
+
+private theorem canonicalUtcNanosecondAtSchema_rootFields :
+    RecursiveSchema.Wire.rootFields {} canonicalUtcNanosecondAtSchema = .ok (68, 1) := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+private theorem canonicalUtcNanosecondAtSchema_fieldOffset :
+    RecursiveSchema.Wire.fieldOffset canonicalUtcNanosecondAtSchema 68 = .ok 84 := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+private theorem canonicalUtcNanosecondAtSchema_field :
+    fieldWith canonicalUtcNanosecondAtSchema 84 (readSchemaFieldType canonicalUtcNanosecondAtSchema)
+        SchemaReader.Field.mk =
+      .ok ⟨"at", true, .timestamp .nanosecond (some "UTC")⟩ := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+private theorem canonicalUtcNanosecondAtSchema_readMessage :
+    SchemaReader.readMessage {} canonicalUtcNanosecondAtSchema =
+      .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+/-- The canonical one-field UTC nanosecond TIMESTAMP metadata message is
+accepted by the normalized Schema reader with the exact field name,
+nullability, unit and timezone. -/
+public theorem readMessage_canonicalUtcNanosecondAt :
+    let bytes := KBytes.ofChunks 1 136
+      [24, 0, 0, 0, 12, 0, 24, 0, 4, 0, 6, 0, 8, 0, 16, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 4, 0, 1, 0,
+        24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        8, 0, 8, 0, 0, 0, 4, 0, 8, 0, 0, 0, 4, 0, 0, 0,
+        1, 0, 0, 0, 16, 0, 0, 0, 12, 0, 16, 0, 4, 0, 8, 0,
+        9, 0, 12, 0, 12, 0, 0, 0, 32, 0, 0, 0, 1, 10, 0, 0,
+        12, 0, 0, 0, 8, 0, 12, 0, 4, 0, 8, 0, 8, 0, 0, 0,
+        3, 0, 0, 0, 12, 0, 0, 0, 2, 0, 0, 0, 97, 116, 0, 0,
+        3, 0, 0, 0, 85, 84, 67, 0]
+    SchemaReader.readMessage {} bytes =
+      .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
+  simpa [canonicalUtcNanosecondAtSchema] using canonicalUtcNanosecondAtSchema_readMessage
+
+end SchemaReader
+
 /-- Decode only the metadata slice of a V5 Message. The stream reader checks
 the envelope, message order and batch layout against the schema and body. -/
 public def readMessage (limits : Limits) (bytes : KBytes) : Except Error Message := do
