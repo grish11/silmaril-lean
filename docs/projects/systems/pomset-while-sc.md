@@ -15,6 +15,35 @@ tracks silent and visible steps of control machines. None of these results
 identifies saturated store traces with labelled partial orders. The comparisons
 below use the [pomset machine bridge](../pomset-runs.md).
 
+## Shared WHILE entry points
+
+[Pomset.While.Shared](../../../Silmaril/Semantics/Pomset/While/Shared/Thms.lean)
+uses the existing sequential and parallel syntax folds. `parallel_toPar`
+preserves the sequential interpretation. Mapping leaves and guards
+precomposes their handlers, as `sequential_map` and `parallel_map` show.
+The generic handlers can interpret extension leaves.
+
+[SparcTso.WhilePO.Shared](../../../Silmaril/Semantics/SparcTso/WhilePO/Shared/Thms.lean)
+uses the [unfenced syntax translation](../../../Silmaril/Semantics/While/SparcTso/Syntax/Thms.lean)
+on assignment-only trees (`Empty` extension alphabet).
+`parallel_eq_denote` commutes with translation for arbitrary leaf and test
+meanings. With the program-order meanings, `program_eq_ppo`,
+`sequential_eq_ppo` and `program_fromCmd` give equality of concrete
+languages in both presentations. [WhileSC.Shared](../../../Silmaril/X86/MemoryModel/PomsetRun/WhileSC/Shared/Thms.lean)
+transports finite and infinite observations without changing the SC model.
+The [PwT assignment comparison](../logic/pwt-sparc-assignments.md) concerns
+different observations of a restricted fragment.
+
+The [quotation regression](../../../Silmaril/Proofs/X86/MemoryModel/PomsetRun/WhileSC/Shared/Examples.lean)
+interprets `while%[while x = 0 do { x := 1 }]` at `Program String UInt8 Empty`.
+From a heap with zero at x, the first test succeeds, the body writes one
+and the second test exits. The trace retains all three literal skips.
+
+```sh
+lake build --wfail +Silmaril.Proofs.X86.MemoryModel.PomsetRun.WhileSC.Shared.Examples
+lake env leanchecker --fresh Silmaril.Proofs.X86.MemoryModel.PomsetRun.WhileSC.Shared.Examples
+```
+
 ## Interfaces and comparisons
 
 * [Pomset.While](../../../Silmaril/Semantics/Pomset/While/Defs.lean) accepts
