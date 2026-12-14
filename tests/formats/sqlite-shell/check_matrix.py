@@ -257,7 +257,7 @@ def check_reader(native, db, case):
     assert db.read_bytes() == before, case.name
 
 
-def session(db, steps, cwd):
+def session(db, steps, cwd, *, packed=False):
     memory = db == ":memory:"
     # The memory shell frames statements on semicolons and EOF, even on one line.
     separator = " " if memory else "\n"
@@ -280,7 +280,9 @@ def session(db, steps, cwd):
             kind, detail = "rows", {"columns": obs.columns, "rows": rows}
         elif isinstance(obs, Error):
             kind = "error"
-            detail = (obs.sqlite if memory else
+            # Packed sessions use the same diagnostics as memory sessions.
+            # The historical "file" profile uses WriteProfile constructors.
+            detail = (obs.sqlite if memory or packed else
                       "Silmaril.Formats.Sqlite.WriteProfile.Error." + obs.profile_error)
             if memory and obs.memory_difference and event["detail"] == obs.memory_difference:
                 detail = obs.memory_difference
