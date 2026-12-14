@@ -12,6 +12,15 @@ namespace Silmaril.Formats.Arrow.StreamWriter
 theorem read_eos (limits : Limits) : readEnvelope limits eos 0 = .ok .eos :=
   Proofs.Formats.Arrow.StreamWriter.read_eos limits
 
+/-- If the body passes the existing framing checks and the metadata writer
+accepts the exact message, the frame bytes are the standard envelope followed
+by the certified metadata and unchanged body bytes. -/
+theorem emitFrame_of_metadata {limits : Limits} {message : Message} {body metadata : KBytes}
+    (checked : checkBody limits message body = .ok ())
+    (encoded : MetadataWriter.emit limits message = .ok metadata) :
+    emitFrame limits message body = .ok (envelopeBytes metadata.len ++ (metadata ++ body)) :=
+  Proofs.Formats.Arrow.StreamWriter.emitFrame_of_metadata checked encoded
+
 /-- The existing framing and metadata readers recover the exact message and
 body byte window from every emitted frame. -/
 theorem emitFrame_exact {limits : Limits} {message : Message} {body wire : KBytes}
