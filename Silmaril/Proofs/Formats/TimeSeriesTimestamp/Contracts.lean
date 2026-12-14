@@ -1165,6 +1165,223 @@ theorem featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowEmit {input
         (binding := binding) (slots := slots)
         wire hindex hmd hslots
 
+private theorem arrow_encoded_slot_eq_instant {policy : TimezonePolicy}
+    {metadata : Arrow.Metadata} {instant : Instant} {payload : Int64} {tz : String}
+    (htz : Arrow.checkInstantMetadata policy metadata = .ok tz)
+    (henc : Arrow.encodeInt64 policy metadata instant = .ok payload) :
+    (⟨(metadata.decode payload).denote.ticks⟩ : Instant) = instant := by
+  have hcell : Arrow.encodeCell policy metadata instant = .ok (some payload) := by
+    simp [Arrow.encodeCell, henc, Except.map]
+  have hdec := arrow_decodeCell_encodeCell hcell
+  unfold Arrow.decodeCell at hdec
+  simp [htz, Bind.bind, Except.bind] at hdec
+  exact hdec
+
+private theorem featherV1_toArrowSlots_sound {policy : TimezonePolicy}
+    {binding : Formats.Arrow.TimestampBatch.Binding} {tz : String}
+    {start : Nat} {cells : List (Option Instant)}
+    {slots : Formats.Arrow.TimestampBatch.Column binding}
+    (htz : Arrow.checkInstantMetadata policy binding.metadata = .ok tz)
+    (hslots : FeatherV1.toArrowSlots policy binding start cells = .ok slots) :
+    cells = slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant)) := by
+  induction cells generalizing start slots with
+  | nil =>
+      simp [FeatherV1.toArrowSlots] at hslots
+      subst hslots
+      rfl
+  | cons cell rest ih =>
+      cases cell with
+      | none =>
+          cases htail : FeatherV1.toArrowSlots policy binding (start + 1) rest with
+          | error err =>
+              simp [FeatherV1.toArrowSlots, htail] at hslots
+          | ok tail =>
+              simp [FeatherV1.toArrowSlots, htail] at hslots
+              cases hslots
+              simpa using ih (start := start + 1) (slots := tail) htail
+      | some instant =>
+          cases henc : Arrow.encodeInt64 policy binding.metadata instant with
+          | error err =>
+              simp [FeatherV1.toArrowSlots, henc, Except.mapError] at hslots
+              cases hslots
+          | ok payload =>
+              cases htail : FeatherV1.toArrowSlots policy binding (start + 1) rest with
+              | error err =>
+                  simp [FeatherV1.toArrowSlots, henc, htail, Except.mapError] at hslots
+                  cases hslots
+              | ok tail =>
+                  simp [FeatherV1.toArrowSlots, henc, htail] at hslots
+                  cases hslots
+                  have hhead : (⟨(binding.metadata.decode payload).denote.ticks⟩ : Instant) = instant :=
+                    arrow_encoded_slot_eq_instant htz henc
+                  simp [hhead]
+                  simpa using ih (start := start + 1) (slots := tail) htail
+
+theorem featherV1_toArrowObservation_sound {policy : TimezonePolicy}
+    {observed : FeatherV1.TimestampColumnObservation}
+    {arrowObservation : Formats.Arrow.TimestampBatch.Observation}
+    (h : FeatherV1.toArrowObservation policy observed = .ok arrowObservation) :
+    ∃ tz,
+      arrowObservation.binding.name = observed.name ∧
+      arrowObservation.binding.nullable = true ∧
+      FeatherV1.toArrowMetadata observed.metadata = .ok arrowObservation.binding.metadata ∧
+      Arrow.checkInstantMetadata policy arrowObservation.binding.metadata = .ok tz ∧
+      observed.cells = arrowObservation.slots.map
+        (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant)) := by
+  cases hmdEnc : FeatherV1.toEncodeArrowMetadata observed.metadata with
+  | error err =>
+      have hobs : FeatherV1.toArrowObservation policy observed =
+          Except.error (FeatherV1.ArrowObservationError.metadata err) := by
+        unfold FeatherV1.toArrowObservation
+        rw [hmdEnc]
+        rfl
+      rw [hobs] at h
+      cases h
+  | ok metadata =>
+      let binding : Formats.Arrow.TimestampBatch.Binding := ⟨observed.name, true, metadata⟩
+      cases hcheckEnc : Arrow.checkEncodeMetadata policy metadata with
+      | error err =>
+          have hobs : FeatherV1.toArrowObservation policy observed =
+              Except.error (FeatherV1.ArrowObservationError.metadata err) := by
+            have hmd : Except.mapError FeatherV1.ArrowObservationError.metadata
+                (FeatherV1.toEncodeArrowMetadata observed.metadata) = Except.ok metadata := by
+              exact congrArg (Except.mapError FeatherV1.ArrowObservationError.metadata) hmdEnc
+            have hcheck : Except.mapError FeatherV1.ArrowObservationError.metadata
+                (Arrow.checkEncodeMetadata policy metadata) =
+                Except.error (FeatherV1.ArrowObservationError.metadata err) := by
+              exact congrArg (Except.mapError FeatherV1.ArrowObservationError.metadata) hcheckEnc
+            unfold FeatherV1.toArrowObservation
+            rw [hmd]
+            change
+              (do
+                let _ ← Except.mapError FeatherV1.ArrowObservationError.metadata
+                  (Arrow.checkEncodeMetadata policy metadata)
+                Formats.Arrow.TimestampBatch.Observation.mk
+                    { name := observed.name, nullable := true, metadata := metadata } <$>
+                  FeatherV1.toArrowSlots policy
+                    { name := observed.name, nullable := true, metadata := metadata } 0
+                    observed.cells) =
+                Except.error (FeatherV1.ArrowObservationError.metadata err)
+            rw [hcheck]
+            rfl
+          rw [hobs] at h
+          cases h
+      | ok tz =>
+          cases hslots : FeatherV1.toArrowSlots policy binding 0 observed.cells with
+          | error err =>
+              have hslots' : FeatherV1.toArrowSlots policy
+                  { name := observed.name, nullable := true, metadata := metadata } 0
+                  observed.cells = Except.error err := by
+                simpa [binding] using hslots
+              have hobs : FeatherV1.toArrowObservation policy observed = Except.error err := by
+                have hmd : Except.mapError FeatherV1.ArrowObservationError.metadata
+                    (FeatherV1.toEncodeArrowMetadata observed.metadata) = Except.ok metadata := by
+                  exact congrArg (Except.mapError FeatherV1.ArrowObservationError.metadata) hmdEnc
+                have hcheck : Except.mapError FeatherV1.ArrowObservationError.metadata
+                    (Arrow.checkEncodeMetadata policy metadata) = Except.ok tz := by
+                  exact congrArg (Except.mapError FeatherV1.ArrowObservationError.metadata) hcheckEnc
+                unfold FeatherV1.toArrowObservation
+                rw [hmd]
+                change
+                  (do
+                    let _ ← Except.mapError FeatherV1.ArrowObservationError.metadata
+                      (Arrow.checkEncodeMetadata policy metadata)
+                    Formats.Arrow.TimestampBatch.Observation.mk
+                        { name := observed.name, nullable := true, metadata := metadata } <$>
+                      FeatherV1.toArrowSlots policy
+                        { name := observed.name, nullable := true, metadata := metadata } 0
+                        observed.cells) =
+                    Except.error err
+                rw [hcheck, hslots']
+                rfl
+              rw [hobs] at h
+              cases h
+          | ok slots =>
+              have hslots' : FeatherV1.toArrowSlots policy
+                  { name := observed.name, nullable := true, metadata := metadata } 0
+                  observed.cells = Except.ok slots := by
+                simpa [binding] using hslots
+              have hobs : FeatherV1.toArrowObservation policy observed =
+                  Except.ok (⟨binding, slots⟩ : Formats.Arrow.TimestampBatch.Observation) := by
+                have hmd : Except.mapError FeatherV1.ArrowObservationError.metadata
+                    (FeatherV1.toEncodeArrowMetadata observed.metadata) = Except.ok metadata := by
+                  exact congrArg (Except.mapError FeatherV1.ArrowObservationError.metadata) hmdEnc
+                have hcheck : Except.mapError FeatherV1.ArrowObservationError.metadata
+                    (Arrow.checkEncodeMetadata policy metadata) = Except.ok tz := by
+                  exact congrArg (Except.mapError FeatherV1.ArrowObservationError.metadata) hcheckEnc
+                unfold FeatherV1.toArrowObservation
+                rw [hmd]
+                change
+                  (do
+                    let _ ← Except.mapError FeatherV1.ArrowObservationError.metadata
+                      (Arrow.checkEncodeMetadata policy metadata)
+                    Formats.Arrow.TimestampBatch.Observation.mk
+                        { name := observed.name, nullable := true, metadata := metadata } <$>
+                      FeatherV1.toArrowSlots policy
+                        { name := observed.name, nullable := true, metadata := metadata } 0
+                        observed.cells) =
+                    Except.ok (⟨binding, slots⟩ : Formats.Arrow.TimestampBatch.Observation)
+                rw [hcheck, hslots']
+                rfl
+              rw [hobs] at h
+              injection h with harrow
+              cases harrow
+              have hmd : FeatherV1.toArrowMetadata observed.metadata = .ok metadata :=
+                (featherV1_toArrow_iff_toEncode observed.metadata metadata).mpr hmdEnc
+              have htz : Arrow.checkInstantMetadata policy metadata = .ok tz :=
+                (arrow_checkInstant_iff_checkEncode policy metadata tz).mpr hcheckEnc
+              refine ⟨tz, rfl, rfl, hmd, htz, ?_⟩
+              exact featherV1_toArrowSlots_sound (binding := binding) htz hslots
+
+theorem featherV1_observeTimestampColumnAtToArrowObservation_observe_error
+    {policy : TimezonePolicy} {index : Nat}
+    {columns : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {err : FeatherV1.TableTimestampColumnError}
+    (h : FeatherV1.observeTimestampColumnAt policy index columns = .error err) :
+    FeatherV1.observeTimestampColumnAtToArrowObservation policy index columns =
+      .error (.observe err) := by
+  unfold FeatherV1.observeTimestampColumnAtToArrowObservation
+  rw [h]
+  rfl
+
+theorem featherV1_observeTimestampColumnAtToArrowEmit {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.ObservationLimits}
+    {arrowObservation : Formats.Arrow.TimestampBatch.Observation}
+    {arrowWire : KBytes}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hadapt : FeatherV1.observeTimestampColumnAtToArrowObservation policy index observation =
+      .ok arrowObservation)
+    (hemit : Formats.Arrow.TimestampStream.Writer.emit limits
+      arrowObservation.binding [arrowObservation.slots] = .ok arrowWire) :
+    Formats.Arrow.TimestampStream.read limits.ipc arrowWire =
+        .ok ⟨arrowObservation.binding, [arrowObservation.slots]⟩ ∧
+      ∃ observed : FeatherV1.TimestampColumnObservation,
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) = .ok observed ∧
+        observed.name = arrowObservation.binding.name ∧
+        arrowObservation.binding.nullable = true ∧
+        FeatherV1.toArrowMetadata observed.metadata = .ok arrowObservation.binding.metadata ∧
+        observed.cells = arrowObservation.slots.map
+          (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant)) := by
+  have hcomplete := Formats.Feather.V1.Physical.readFile_complete wire
+  unfold FeatherV1.observeTimestampColumnAtToArrowObservation at hadapt
+  cases hobs : FeatherV1.observeTimestampColumnAt policy index observation with
+  | error err =>
+      simp [hobs, Except.mapError] at hadapt
+      cases hadapt
+  | ok observed =>
+      rw [hobs] at hadapt
+      obtain ⟨tz, hname, hnullable, hmd, _, hcells⟩ :=
+        featherV1_toArrowObservation_sound hadapt
+      refine ⟨Formats.Arrow.TimestampStream.Writer.emit_roundtrip hemit, ?_⟩
+      refine ⟨observed, ?_, hname.symm, hnullable, hmd, hcells⟩
+      simp [hcomplete, hobs]
+
 /-! ## SQLite laws -/
 
 theorem sqlite_decodeCell_unixSeconds_eq_ok_iff {cell : SqlValue} {instant : Instant} :

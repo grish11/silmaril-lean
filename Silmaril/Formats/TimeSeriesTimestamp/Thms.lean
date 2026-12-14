@@ -562,6 +562,67 @@ theorem observeTimestampColumnAt_readFile_agrees_with_arrowEmit {input : KBytes}
   Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowEmit
     wire hemit hindex hmd hslots
 
+/-- Successful adaptation of one executable Feather V1 timestamp observation to
+existing nullable single-batch Arrow TIMESTAMP writer input preserves the exact
+field name, lifted unit/timezone metadata, and ordered nullable instant cells. -/
+theorem toArrowObservation_sound {policy : TimezonePolicy}
+    {observed : TimestampColumnObservation}
+    {arrowObservation : Formats.Arrow.TimestampBatch.Observation}
+    (h : toArrowObservation policy observed = .ok arrowObservation) :
+    ∃ tz,
+      arrowObservation.binding.name = observed.name ∧
+      arrowObservation.binding.nullable = true ∧
+      toArrowMetadata observed.metadata = .ok arrowObservation.binding.metadata ∧
+      Arrow.checkInstantMetadata policy arrowObservation.binding.metadata = .ok tz ∧
+      observed.cells = arrowObservation.slots.map
+        (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant)) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_toArrowObservation_sound h
+
+/-- The thin direct adapter reuses the executable selected-column observation,
+so any selected-column observation error is returned unchanged under `.observe`. -/
+theorem observeTimestampColumnAtToArrowObservation_observe_error
+    {policy : TimezonePolicy} {index : Nat}
+    {columns : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {err : TableTimestampColumnError}
+    (h : observeTimestampColumnAt policy index columns = .error err) :
+    observeTimestampColumnAtToArrowObservation policy index columns = .error (.observe err) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAtToArrowObservation_observe_error h
+
+/-- Narrow nullable-profile construction only: this does not claim a general
+Feather V1 ↔ Arrow byte transcoder. If an independent Feather V1 `Physical.Wire`
+witness yields a selected timestamp-column observation whose thin direct adapter
+successfully produces existing nullable single-batch Arrow TIMESTAMP writer
+input, then successful existing Arrow emission reads back exactly the same
+binding and slots, and the same executable Feather observation is related to
+that readback by exact field name, lifted unit/timezone metadata, ordered signed
+ticks, and null placement. -/
+theorem observeTimestampColumnAtToArrowEmit {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.ObservationLimits}
+    {arrowObservation : Formats.Arrow.TimestampBatch.Observation}
+    {arrowWire : KBytes}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hadapt : observeTimestampColumnAtToArrowObservation policy index observation =
+      .ok arrowObservation)
+    (hemit : Formats.Arrow.TimestampStream.Writer.emit limits
+      arrowObservation.binding [arrowObservation.slots] = .ok arrowWire) :
+    Formats.Arrow.TimestampStream.read limits.ipc arrowWire =
+        .ok ⟨arrowObservation.binding, [arrowObservation.slots]⟩ ∧
+      ∃ observed : TimestampColumnObservation,
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) = .ok observed ∧
+        observed.name = arrowObservation.binding.name ∧
+        arrowObservation.binding.nullable = true ∧
+        toArrowMetadata observed.metadata = .ok arrowObservation.binding.metadata ∧
+        observed.cells = arrowObservation.slots.map
+          (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant)) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAtToArrowEmit
+    wire hadapt hemit
+
 end FeatherV1
 
 /-! ## SQLite laws -/
