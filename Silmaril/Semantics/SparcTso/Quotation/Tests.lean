@@ -99,4 +99,45 @@ example (x l r : String) :
 example : ¬ Executable iriw := iriw_not_executable
 example : ¬ Executable peterson₂ := peterson_not_executable
 
+section Migration
+
+open scoped Silmaril.Semantics.While
+
+-- Legacy quotation still emits constructors, including in match patterns.
+private def isSkip : Cmd String UInt8 → Bool
+  | sparc%[skip] => true
+  | _ => false
+
+example : isSkip (while%[skip]) = true := rfl
+
+-- The new escape leaves existing Lean locations named `atom` usable.
+example (atom : String) : (sparc%[atom := atom] : Cmd String UInt8) =
+    while%[loc(atom) := loc(atom)] := rfl
+
+-- The same independent reads and eager Boolean operands as above.
+example (x : String) : (while%[loc(x) := loc(x) + loc(x)] : Cmd String UInt8) =
+    .assign x (twoReads x) := rfl
+
+example (x : String) : (while%[while false ∧ (loc(x) = -1) do { skip }] :
+    Cmd String Int) = .whileDo (eager x) .skip := rfl
+
+example (x y : String) :
+    (while%[loc(x) := -2 + loc(y) * 3;
+      while ¬ loc(x) < 0 ∧ true ∨ false do { loc(y) := loc(x) }; skip ∥ skip] :
+      Cmd String Int) =
+    sparc%[x := -2 + y * 3; while ¬ x < 0 ∧ true ∨ false do { y := x }; skip ∥ skip] := rfl
+
+-- Function hooks, opaque subtrees and the §3.5 extension preserve FCmd syntax.
+private theorem fenced_migration {ι : Type} (x : ι) (v : UInt8)
+    (e : VExp ι UInt8) (b : BExp ι UInt8)
+    (c : FCmd ι UInt8) (op : UInt8 → UInt8 → UInt8) (r : UInt8 → UInt8 → Bool) :
+    (while%[if conn(Bool.xor, ‹b›, rel(r, loc(x), val(v))) then
+      { loc(x) := bin(op, ‹e›, loc(x)); fence } else { ‹c› }] : FCmd ι UInt8) =
+    sparcf%[if conn(Bool.xor, ‹b›, rel(r, x, val(v))) then
+      { x := bin(op, ‹e›, x); fence } else { ‹c› }] := rfl
+
+#check_failure (while%[fence] : Cmd String UInt8)
+
+end Migration
+
 end SparcQuotationTests
