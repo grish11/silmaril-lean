@@ -954,6 +954,30 @@ GZIP chunk is never read. An open can succeed even if a later group read
 fails, so the theorem requires end-of-stream. It covers typed events
 only. Serialized IPC agreement and reader completeness remain open.
 
+#### Collected Arrow INT32 rows
+
+[`ToIpc.readAll_collect_int32`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Collect/Thms.lean)
+projects the actual `Arrow.Events.EventStream.collect` result at the requested
+position. Under the same open, EOS and independent chunk hypotheses as
+`readAll_int32`, the INT32 slots equal the per-group lists concatenated
+in footer order. `AlignedColumns.ofRows_toRows` recovers each batch's
+column from its typed rows. Collection is total after open and forgets
+batch boundaries. `readAll_int32` gives the separate boundary guarantee.
+
+[`collectedColumn?`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Collect/Defs.lean)
+returns `none` for a missing position. A present column retains its type
+tag. For `some (.int32 slots)`, `slots[r]?` is `some none` for a null and
+`none` for a missing row. There is no fallback cell for a different kind.
+[`onlyYCollected`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Collect/Examples.lean)
+gives `[5, null, null, 5]` from the unchanged request `[1]` at position 0.
+
+This projects the row observation used by
+[`EventStream.equivalent_open_iff`](../../../Silmaril/Formats/Arrow/Events/Thms.lean).
+For two traces with the same schema and terminal outcome, equivalence
+still requires equality of the full ordered row tables. To derive it
+from column laws, establish equal row counts and agreement at every
+position, then transpose back to rows.
+
 #### Converse along frame chains and optional chunks
 
 - **Admission.**
