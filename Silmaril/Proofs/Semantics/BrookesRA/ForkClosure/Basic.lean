@@ -169,6 +169,17 @@ theorem null_subset (P : Behavior L V .generating X) (Q : Behavior L V .generati
   obtain ⟨v, seed⟩ := close_null.mp h
   exact .seed v seed
 
+theorem saturate_null_parallel (P : Behavior L V .generating X) (Q : Behavior L V .generating Y) :
+    saturate .generating (parallel (asNull P) (asNull Q)).accepts = (parallel P Q).accepts := by
+  funext t z
+  apply propext
+  -- Forgetting input stability leaves the shuffle seeds unchanged.
+  let S := fun u => parallelSeed P Q u z
+  change Close .generating (Close .null S) t ↔ Close .generating S t
+  constructor
+  · exact close_mono (fun _ _ step => step) (fun _ hs => (close_null.mp hs).2)
+  · exact close_least (fun _ v hs => .seed v (.seed v hs)) (fun _ _ hs step v => .step hs step v)
+
 theorem separation (x : X) (y : Y) :
     (parallel (asNull (operand x)) (asNull (operand y))).accepts (forkFrame strongMem) (x, y) ∧
     (parallel (operand x) (operand y)).accepts (forkFrame weakMem) (x, y) ∧
