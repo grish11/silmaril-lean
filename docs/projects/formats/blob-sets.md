@@ -46,13 +46,35 @@ themselves is the identity.
 
 `Blob.coe_eq_toBlob` identifies the induced coercion with the canonical
 evaluator. `Blob.toBlob_eq_ofBytes` relates independently supplied abstract
-and executable providers of the same image relation. A user-supplied
-`Coe S Blob` can take precedence and can even choose a different value.
-A theorem that accepts an independent `[CoeTC S Blob]` should require
-`[Blob.CoeAgrees S]` and use `Blob.CoeAgrees.coe_eq`. The law is indexed
-by the selected evaluator and coercion. `CoeAgrees.of_image` suffices if
-each coerced value belongs to the relation. See the
-[conflicting-coercion regression](../../../Silmaril/Prelude/Blob/Algebra/Examples.lean).
+and executable providers of the same image relation.
+
+Lean selects a `CoeT S s Blob` when it elaborates a cast at `s`. An
+independent `Coe S Blob` can override the default regular coercion.
+A `CoeDep S s Blob` can override the cast for one input while leaving
+the regular coercion unchanged. Choose the certificate for the operation
+your theorem uses.
+
+| Operation | Required agreement | Equation |
+| --- | --- | --- |
+| `CoeTC.coe` across all inputs | `Blob.CoeAgrees S` | `Blob.CoeAgrees.coe_eq s` |
+| The cast `(s : Blob)` selected at one input | `Blob.CoeAgreesAt s` | `Blob.coe_eq_toBlob_at s` |
+
+For the regular cast, `Blob.CoeAgrees.toAt` supplies the second law
+automatically. Its result is indexed by the application of that particular
+regular coercion. A different result from a dependent override cannot
+inherit the certificate. To certify an independent coercion, prove image
+membership at every input with `CoeAgrees.of_image`, or at just the selected
+input with `CoeAgreesAt.of_image`.
+
+```lean
+open Silmaril
+
+example {S : Type} [Blob.Image S] [Blob.Canon S] (s : S)
+    [CoeT S s Blob] [Blob.CoeAgreesAt s] : (s : Blob) = Blob.toBlob s :=
+  Blob.coe_eq_toBlob_at s
+```
+
+See the [regular and dependent override tests](../../../Silmaril/Prelude/Blob/Algebra/Examples.lean).
 
 [Blob.Algebra.Thms](../../../Silmaril/Prelude/Blob/Algebra/Thms.lean)
 provides `PreservesAppend`, `PreservesMul`, `PreservesEmpty` and
@@ -89,9 +111,19 @@ work independently of Mathlib.
 
 ## Checks
 
+Run in Bash with the pinned toolchain. The
+[replay driver](../compiler-explorer.md#kernel-replay-driver) runs the
+same kernel check in a fresh process per module. This avoids a crash
+in the pinned multi-module checker.
+
 ```sh
+set -e
 lake --wfail build +Silmaril.Prelude.Blob.{Algebra,Language,Mathlib}.Examples \
   +Silmaril.Prelude.{Image,Header}.Axioms +Silmaril.Prelude.Framing.Examples \
   +Silmaril.{Formats.Blob,Formats.JsonWire.Image,Machine.Memory.Blob,Semantics.Page.Blob}.Examples
-lake env leanchecker Silmaril.Prelude.Blob Silmaril.Proofs.Prelude.Blob
+export LEAN_NUM_THREADS=1
+driver=tools/compiler-explorer/Replay.lean
+targets="Silmaril.Prelude.Blob Silmaril.Proofs.Prelude.Blob"
+modules=$(SILMARIL_REPLAY_TARGETS="$targets" lake env lean "$driver")
+lake env xargs -P4 -I% env SILMARIL_REPLAY_MODULE=% lean "$driver" <<<"$modules"
 ```

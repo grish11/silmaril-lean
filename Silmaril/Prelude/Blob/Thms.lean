@@ -15,8 +15,13 @@ variable {S : Type u} {T : Type v} [Image S] [Image T] [Bytes S] [Bytes T]
 
 /-- It suffices to show that the independently chosen coercion denotes an image. -/
 theorem CoeAgrees.of_image {R : Type u} [Image R] [Canon R] [CoeTC R Blob]
-    (h : ∀ s : R, IsImage s (s : Blob)) : CoeAgrees R :=
+    (h : ∀ s : R, IsImage s (CoeTC.coe (β := Blob) s)) : CoeAgrees R :=
   ⟨fun s => (Silmaril.Canon.image s).only (h s)⟩
+
+/-- Certify just the selected cast at this input by proving membership. -/
+theorem CoeAgreesAt.of_image {R : Type u} [Image R] [Canon R] (s : R) [CoeT R s Blob]
+    (h : IsImage s (s : Blob)) : CoeAgreesAt s :=
+  ⟨(Silmaril.Canon.image s).only h⟩
 
 /-- Independent canonical and executable providers certify the same relation. -/
 theorem toBlob_eq_ofBytes [BlobLike S] (s : S) : toBlob s = ofBytes (bytes s) :=
