@@ -3,6 +3,7 @@ module
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.Defs
 import Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.Plan
 import Silmaril.Formats.Arrow.Writer.Thms
+import Silmaril.Formats.Arrow.StreamWriter.Thms
 import Silmaril.Formats.Arrow.MetadataWriter.Thms
 import Silmaril.Formats.Arrow.MetadataWriter.Record.Thms
 import Silmaril.Formats.Arrow.RecursiveSchema.Batch.Writer.Thms
@@ -16,7 +17,7 @@ open Arrow.RecursiveSchema.Batch.Writer (encode encode_wire Encoded)
 open Arrow.RecursiveSchema.Binary.Stream.Writer (serializeBatch)
 open Arrow.Writer (packBuffers padding)
 
-private theorem pieces_wf (cs : List Column) : ∀ b ∈ cs.flatMap Column.pieces, b.wf = true := by
+public theorem pieces_wf (cs : List Column) : ∀ b ∈ cs.flatMap Column.pieces, b.wf = true := by
   intro b h
   obtain ⟨⟨⟨_, k⟩, xs⟩, _, h⟩ := List.mem_flatMap.mp h
   cases k <;> simp only [Column.pieces, Column.payloads, List.mem_cons, List.not_mem_nil, or_false] at h
@@ -99,9 +100,12 @@ private theorem checked_frame {n : Nat} {cs : List Column} (caps : RecordBounds 
 variable {limits : Int32ByteArrayGroup.Limits} (file : File limits) (q : Scan.Projection file.schema)
   (g : Scan.Columns file.schema WholeFile.Value)
 
-public theorem serialize_record (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowCount (columns q g)) :
-    serializeBatch ipc (Binary.schema q) (Binary.batch q g) = .ok (frame g.rowCount (columns q g)) := by
-  obtain ⟨p, plan, exact, count, size⟩ := plan_record file q g mem caps
+public theorem frame_record (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowCount (columns q g)) :
+    let cs := columns q g
+    let r := record g.rowCount cs
+    Arrow.StreamWriter.emitFrame ipc.schema.ipc r.message r.body = .ok (frame g.rowCount cs) ∧
+      (frame g.rowCount cs).len = 8 + metadataSize cs + (cs.map Column.extent).sum := by
+  obtain ⟨p, _, exact, count, size⟩ := plan_record file q g mem caps
   have wire := encode_wire g.rowCount p
   rw [exact] at wire
   have lengths : ∀ c ∈ columns q g, c.slots.length = g.rowCount := by
@@ -109,6 +113,17 @@ public theorem serialize_record (mem : g ∈ file.groups) (caps : RecordBounds i
     obtain ⟨j, rfl⟩ := List.mem_ofFn.mp h
     exact g.length_eq _
   have accepted := checked_frame caps lengths (wire.bufferCount.trans count) (wire.bodyExtent.trans size)
+  have bytes := (Arrow.StreamWriter.emitFrame_exact accepted).2.1
+  have nodes : (record g.rowCount (columns q g)).metadata.nodes.length = (columns q g).length := List.length_map ..
+  refine ⟨accepted, ?_⟩
+  change _ = 8 + Arrow.MetadataWriter.Wire.batchSize _ _ + (record g.rowCount (columns q g)).body.len at bytes
+  rw [nodes, wire.bufferCount.trans count, wire.bodyExtent.trans size] at bytes
+  exact bytes
+
+public theorem serialize_record (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowCount (columns q g)) :
+    serializeBatch ipc (Binary.schema q) (Binary.batch q g) = .ok (frame g.rowCount (columns q g)) := by
+  obtain ⟨p, plan, exact, _⟩ := plan_record file q g mem caps
+  have accepted := (frame_record file q g mem caps).1
   simp only [serializeBatch, Arrow.RecursiveSchema.Batch.Writer.serializeWith, plan, bind, Except.bind,
     show (Binary.batch q g).rowCount = g.rowCount from rfl, exact, accepted, Except.mapError]
 
