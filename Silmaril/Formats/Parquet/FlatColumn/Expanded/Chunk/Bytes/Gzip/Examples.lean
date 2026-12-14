@@ -82,9 +82,9 @@ theorem frames : ChunkFrames {} source ⟨4, 84⟩ [first, second] := by
 @[expose] def expected : List (Option Int32) := [some 1, some (-1), some 2, some (-2)]
 
 /-- Transport the existing page witnesses along equalities of their exact stored slices. -/
-theorem chunkBytes : ChunkBytes table 2 {} source ⟨4, 84⟩ 4 expected := by
-  refine ⟨[first, second], [[some 1, some (-1)], [some 2, some (-2)]], frames,
-    .cons ?_ (.cons ?_ .nil), rfl, by decide⟩
+theorem pages : List.Forall₂ (FramePage table 2 source) [first, second]
+    [[some 1, some (-1)], [some 2, some (-2)]] := by
+  refine .cons ?_ (.cons ?_ .nil)
   · have body : (frameBody source first).toList = Expanded.Examples.stored := by decide +kernel
     refine ⟨⟨⟨26, 8⟩, Expanded.Examples.counts, true⟩, rfl, ?_⟩
     rw [body]
@@ -94,6 +94,9 @@ theorem chunkBytes : ChunkBytes table 2 {} source ⟨4, 84⟩ 4 expected := by
     unfold FramePage
     rw [body]
     exact (List.forall₂_cons.mp (List.forall₂_cons.mp RequiredChunkBytesExamples.pages).2).1
+
+theorem chunkBytes : ChunkBytes table 2 {} source ⟨4, 84⟩ 4 expected :=
+  ⟨_, _, frames, pages, rfl, by decide⟩
 
 @[expose] def leaf : Footer.SchemaElement := ⟨some .int32, none, some .required, "x", none⟩
 
