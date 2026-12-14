@@ -8,6 +8,15 @@ public section
 
 namespace Silmaril.Formats.ThriftCompact.Wire
 
+/-- Embed homogeneous element witnesses into a shared value type without
+changing their bytes. -/
+theorem ItemsWire.map {α β : Type} {item : List UInt8 → β → Prop} {bytes : List UInt8}
+    {xs : List α} (f : α → β) (wire : ItemsWire (fun bs x => item bs (f x)) bytes xs) :
+    ItemsWire item bytes (xs.map f) := by
+  induction wire with
+  | nil => exact .nil
+  | cons head _ ih => exact .cons head ih
+
 /-- A header is nonempty, so the prefix equality bounds even an empty
 collection and fixes the precise remainder of the source. -/
 theorem CollectionHeaderWire.extent {mode : VarintMode} {type : ValueType} {count offset : Nat} {source : Bytes}
