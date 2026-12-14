@@ -28,6 +28,15 @@ theorem readFile_sound {input : KBytes} {framing : LegacyFraming input}
     ∃ table cells, Wire framing table cells observation :=
   Proofs.Formats.Feather.V1.Physical.readFile_sound read
 
+/-- Every mixed physical witness is accepted by `readFile`, with exactly its
+physical observation. Together with `readFile_sound`, this gives the reader /
+relation correspondence for the supported mixed profile. -/
+theorem readFile_complete {input : KBytes} {framing : LegacyFraming input}
+    {table : Table} {cells : List Cells} {observation : List PhysicalColumn}
+    (wire : Wire framing table cells observation) :
+    readFile framing = .ok observation :=
+  Proofs.Formats.Feather.V1.Physical.readFile_complete wire
+
 /-- Every fixed-width witness is a mixed witness, with its columns tagged
 `fixed` in the same order. -/
 theorem of_fixed {input : KBytes} {framing : LegacyFraming input} {table : Table}
