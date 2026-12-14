@@ -30,6 +30,9 @@ variable {checked : Checked} {framing : Page.Limits} (p : Int32Projection checke
 @[expose] def schema : Scan.Schema String Kind :=
   ⟨checked.width, fun i => (p.name i, .int32 ((p.layout i).repetition == .optional))⟩
 
+theorem schema_eq : checked.schema = p.schema :=
+  congrArg (PositionalSchema.mk checked.width) (funext fun i => congrArg Bound.field (p.selected i))
+
 theorem length_slots (i : Fin checked.width) (j : Fin checked.snapshot.metadata.rowGroups.length) :
     (p.slots i j).length = checked.snapshot.metadata.rowGroups[j.val].numRows.toNat := by
   obtain ⟨_, _, _, column⟩ := p.witness i j
