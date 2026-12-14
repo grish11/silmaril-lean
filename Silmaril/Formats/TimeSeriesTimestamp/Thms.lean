@@ -427,6 +427,44 @@ theorem observeTimestampColumnAt_readFile_complete {input : KBytes}
   Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAt_readFile_complete
     wire hindex hmd htz hmap
 
+/-- Semantic agreement only: this does not claim a Feather V1 ↔ Arrow byte
+transcoder. If an independent Feather V1 `Physical.Wire` witness selects an
+`INT64` timestamp column, and a checked Arrow `TimestampBatch` observation carries
+corresponding lifted metadata plus the same ordered nullable signed ticks, then
+under the same instant policy Feather's executable selected-column observation
+returns exactly the Arrow-observed ordered nullable `Instant`s; otherwise the same
+policy rejection is exposed as the corresponding Feather metadata error. -/
+theorem observeTimestampColumnAt_readFile_agrees_with_arrowSlots {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {name : String} {temporal : Temporal}
+    {rawCells : List (Option Scalar)}
+    {binding : Formats.Arrow.TimestampBatch.Binding}
+    {slots : Formats.Arrow.TimestampBatch.Column binding}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hindex : observation[index]? = some ⟨name, .int64, .temporal temporal rawCells⟩)
+    (hmd : toArrowMetadata temporal = .ok binding.metadata)
+    (hslots : List.Forall₂ (fun raw slot =>
+      match raw, slot with
+      | none, none => True
+      | some (.int64 payload), some ticks => binding.metadata.decode payload = ticks
+      | _, _ => False) rawCells slots) :
+    match Arrow.checkInstantMetadata policy binding.metadata with
+    | .ok _ =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .ok ⟨name, temporal, slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))⟩
+    | .error err =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .error (.column index (.metadata err)) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowSlots
+    wire hindex hmd hslots
+
 end FeatherV1
 
 /-! ## SQLite laws -/
