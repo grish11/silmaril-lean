@@ -97,4 +97,11 @@ theorem readSchema_wire {stop : Nat} {schema : List SchemaElement}
     readSchema reader offset = .ok (schema, stop) :=
   Proofs.Formats.Parquet.Footer.Wire.readSchema_wire wire
 
+/-- The plaintext FileMetaData reader returns the complete witnessed
+record and the first cursor after STOP, even in a larger input. -/
+theorem readMetadataPrefix_wire {stop : Nat} {m : Metadata}
+    (wire : Int32MetadataWire reader offset stop m) :
+    readMetadataPrefix reader offset = .ok (m, stop) :=
+  Proofs.Formats.Parquet.Footer.Wire.readMetadataPrefix_wire wire
+
 end Silmaril.Formats.Parquet.Footer.Wire

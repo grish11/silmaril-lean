@@ -2,7 +2,8 @@ module
 
 public import Silmaril.Formats.Parquet.Snapshot.Footer.Thms
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Ordered.Nullable.Examples
-import Silmaril.Formats.Parquet.Footer.Thms
+import Silmaril.Formats.Parquet.Footer.Metadata.Wire.Examples
+import Silmaril.Formats.Parquet.Snapshot.Footer.Wire.Thms
 import Silmaril.Formats.Parquet.Footer.Validation.FlatInt32.Thms
 import Silmaril.Formats.Parquet.Snapshot.Thms
 import all Silmaril.Formats.Parquet.Footer.Validation.Defs
@@ -36,15 +37,14 @@ theorem footerValid : Footer.FlatInt32Valid 106 2 metadata where
       simp [Footer.ColumnBounds, Footer.OptionalInterval, Footer.DataInterval, column, xColumn,
         RequiredChunk.TwoGroupExamples.column, RequiredChunk.MixedGzipExamples.column]
 
-/-- Two levels suffice. Only the original footer parse is reused. -/
+/-- The framed wire and semantic invariants suffice at schema depth two. -/
 theorem zySnapshot :
     ∃ s, Snapshot.check (Failure := Unit) { maxSchemaDepth := 2 } source = .ok s ∧
       s.bytes = source ∧ s.footer = ⟨106, 234⟩ ∧ s.metadata = metadata ∧ s.groupAt 0 = some group := by
-  obtain ⟨framed, _, slice, parsed⟩ := Footer.readFooter_ok_iff.mp footer
-  rw [Footer.framed_slice framed] at slice
-  rw [← Option.some.inj slice] at parsed
-  obtain ⟨s, ok, bytes, span, retained⟩ := Snapshot.check_flat_int32 (Failure := Unit)
-    (limits := { maxSchemaDepth := 2 }) framed parsed footerValid
+  have framed : Footer.Framed ({} : Footer.Limits).maxFooterBytes source ⟨106, 234⟩ := by
+    constructor <;> decide +kernel
+  obtain ⟨s, ok, bytes, span, retained⟩ := Snapshot.check_flat_int32_wire (Failure := Unit)
+    (limits := { maxSchemaDepth := 2 }) framed (by rw [← framed.width]; exact fileMetadataWire) footerValid
   refine ⟨s, ok, bytes, span, retained, ?_⟩
   rw [(Snapshot.check_groups ok).2 0, retained]
   rfl

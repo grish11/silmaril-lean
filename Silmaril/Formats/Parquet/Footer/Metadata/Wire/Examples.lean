@@ -5,7 +5,7 @@ public import Silmaril.Formats.Parquet.Footer.Metadata.Examples
 import all Silmaril.Formats.Parquet.Footer.Metadata.Examples
 import Silmaril.Formats.ThriftCompact.Wire.Thms
 
-/-! Typed projection of the original footer's schema, row group, column chunks and metadata. -/
+/-! Typed projection of the original FileMetaData and its nested structs. -/
 
 public section
 
@@ -224,6 +224,22 @@ theorem schemaWire : StructListWire footerReader (Int32SchemaFields footerReader
 
 theorem typedSchema : readSchema footerReader 3 = .ok (metadata.schema, 39) :=
   readSchema_wire schemaWire
+
+/-- The original file declares version 2 and two rows, with no creator
+or encryption fields. Both typed lists occupy their full indexed spans. -/
+theorem fileMetadataFields : Int32FileFields footerReader footerSpans metadata := by
+  refine ⟨by simp [footerSpans], atSpan 1 [4] rfl rfl ?_, ⟨3, 39, rfl, schemaWire⟩,
+    atSpan 40 [4] rfl rfl ?_, ⟨42, 127, rfl, rowGroupsWire⟩, rfl⟩
+  all_goals exact .int _ (.last 4 (by decide)) (by decide) (by decide)
+
+/-- The entire extracted footer is one indexed struct through its STOP. -/
+theorem fileMetadataWire : Int32MetadataWire footerReader 0 128 metadata :=
+  ⟨31, footerBytes, [], footerSpans, rfl, footerFieldsWire 25, by decide, by simp [slice],
+    by decide +kernel, fileMetadataFields⟩
+
+/-- The file callback consumes the final STOP at 127. -/
+theorem typedFileMetadata : Footer.readMetadataPrefix footerReader 0 = .ok (metadata, 128) :=
+  readMetadataPrefix_wire fileMetadataWire
 
 end Silmaril.Formats.Parquet.FlatColumn.Expanded.OrderedInt32.Examples
 
