@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Selected.Defs
+public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Gzip.Defs
 import Silmaril.Formats.Compression.Lossless.Codecs.Thms
 import Silmaril.Proofs.Formats.Parquet.FlatColumn.Expanded.Chunk.Bytes.Unique
 
@@ -36,5 +37,22 @@ theorem SelectedChunk.unique_gzip {snapshot : Snapshot.Checked} {name : String}
   cases (List.cons.inj (h.columns.symm.trans k.columns)).1
   cases Option.some.inj (h.span.symm.trans k.span)
   exact ChunkBytes.unique_gzip (gzip ▸ h.bytes) (gzip ▸ k.bytes)
+
+variable {snapshot : Snapshot.Checked} {name : String}
+  {binding : Binding snapshot ⟨name, .int32, .required⟩} {group : Footer.RowGroup}
+
+/-- A required column has one present value per declared row. -/
+theorem GzipChunk.length {xs : List Int32} {column : Footer.ColumnChunk} {span : Footer.Span}
+    (h : GzipChunk framing binding group column span (xs.map some)) :
+    xs.length = group.numRows.toNat := by
+  obtain ⟨_, _, _, _, _, count⟩ := h.2.1
+  simpa only [List.length_map] using count
+
+/-- Fixing the footer column fixes the span and its ordered present values. -/
+theorem GzipChunk.unique {xs ys : List Int32} {column : Footer.ColumnChunk} {s t : Footer.Span}
+    (h : GzipChunk framing binding group column s (xs.map some))
+    (k : GzipChunk framing binding group column t (ys.map some)) : xs = ys := by
+  cases Option.some.inj (h.1.symm.trans k.1)
+  simpa using congrArg (List.filterMap id) (h.2.1.unique_gzip k.2.1)
 
 end Silmaril.Formats.Parquet.FlatColumn.Expanded.RequiredChunk
