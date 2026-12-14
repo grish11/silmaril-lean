@@ -48,6 +48,23 @@ theorem collision_not_owned : ¬ Owns (listRows collision) := by
   have u := ((owns_iff _).1 h).2 (s := ⟨0, 1⟩) (l := false) (k := true)
   exact Bool.false_ne_true (u (by simp [listRows, collision]) (by simp [listRows, collision]) (by decide))
 
+-- Forgetting a label or refinement preserves the carrier's own instances.
+section
+
+variable (L H : Type) [HasDisjointRows L H]
+
+example (x : (DisjointObj.forgetLabels.obj (DisjointObj.of (L := L) H)).obj.carrier) :
+    SortedDisjoint := toDisjoint x
+
+example (x : (DisjointObj.toFinite.obj (DisjointObj.of (L := L) H)).obj.carrier) :
+    Sorted := toSorted x
+
+example [Repr H] :
+    Repr (OffsetSet.FiniteObj.toSet.obj (FiniteObj.forgetLabels.obj
+      (DisjointObj.toFinite.obj (DisjointObj.of (L := L) H)))).obj.carrier := inferInstance
+
+end
+
 -- Attach a fixed schema to a carrier. It need not realize every layout.
 structure Header where
   payload : UInt16
