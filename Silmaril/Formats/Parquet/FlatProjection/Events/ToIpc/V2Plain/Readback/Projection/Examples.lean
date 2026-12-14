@@ -58,8 +58,8 @@ private theorem zyConvert (output : Arrow.ObservationLimits) :
   exact congrArg (fun s => (emit output s).mapError FlatProjection.Events.ToIpc.Error.writer)
     (observation_int32_batches zyProjection)
 
-/-- The projection laws admit the schema, record layout, body and metadata.
-Kernel reduction checks metadata and native stream readback at every sufficient budget. -/
+/-- The projection laws determine the serialized bytes. Kernel reduction
+checks the native stream at every sufficient budget. -/
 theorem zyWriter {output : Arrow.ObservationLimits} (fits : ZyOutputFits output) :
     emit output zyBatches = .ok zyWire ∧
       Arrow.MixedFlat.Timestamp.readSchema output.ipc zyWire = .ok (zyBatches.fields, 200) := by
@@ -71,8 +71,10 @@ theorem zyWriter {output : Arrow.ObservationLimits} (fits : ZyOutputFits output)
     have first : j = ⟨0, by decide⟩ := Subsingleton.elim (α := Fin 1) _ _
     subst j
     exact ⟨fits.rows, by decide, fits.metadata, by decide, fits.body, by decide⟩
-  have admitted := (serialize_int32_records_iff zyProjection caps records zyWire).mpr
-  rw [show zyProjection.ipcStream = zyBatches from rfl] at admitted
+  have admitted : serialize output zyBatches = .ok zyWire := by
+    rw [← show zyProjection.ipcStream = zyBatches from rfl,
+      serialize_int32_records zyProjection caps records]
+    rfl'
   obtain ⟨⟨m, b, w, r, n⟩, t, c⟩ := output
   obtain ⟨hm, hb, hw, hr, hn, ht, hc⟩ := fits
   dsimp only at hm hb hw hr hn ht hc
@@ -84,14 +86,10 @@ theorem zyWriter {output : Arrow.ObservationLimits} (fits : ZyOutputFits output)
   obtain ⟨_, rfl⟩ := Nat.exists_eq_add_of_le' ht
   obtain ⟨_, rfl⟩ := Nat.exists_eq_add_of_le' hc
   rw [emit, admitted]
-  · -- At EOS the native reader can have zero or positive fuel left.
-    constructor
-    · cases remaining <;> rfl'
-    · rfl'
-  · refine ⟨fun j => ?_, by rfl'⟩
-    have first : j = ⟨0, by decide⟩ := Subsingleton.elim (α := Fin 1) _ _
-    subst j
-    rfl'
+  -- At EOS the native reader can have zero or positive fuel left.
+  constructor
+  · cases remaining <;> rfl'
+  · rfl'
 
 /-- The original file converts to these exact bytes. Native readback
 recovers the projected fields and slots through the final IPC EOS. -/

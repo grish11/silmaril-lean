@@ -1475,14 +1475,20 @@ derive the writer checks, metadata serialization and readable frame
 envelope without a writer or reader success premise. Descriptor offsets,
 lengths and null counts fit the signed limits by construction.
 
-`emitRecord_int32_iff` isolates the remaining record check.
-`Arrow.readMessage` must recover the specified record message from
-the full window of its encoded metadata. `serialize_int32_records_iff`
-composes this characterization with `serialize_int32_prefix` across
-all groups. The exact bytes are the schema, one record frame per group
-in footer order and EOS. General acceptance of those FlatBuffers
-windows remains open. The checked writer also compares native readback
-of the entire stream with its input before returning the bytes.
+Arrow's [`readMessage_record_of_serialize`](../../../Silmaril/Formats/Arrow/MetadataWriter/Record/Thms.lean)
+proves that `readMessage` recovers the V5 record from the full slice
+of the raw metadata serializer's output under the same limits.
+The FlatBuffers reader recovers the row count and body length.
+For $n$ nodes and $b$ buffers, it reads ordered pairs of 64-bit words
+starting at bytes $96$ and $104 + 16n$, respectively. The metadata
+extent $104 + 16n + 16b$ bounds both vectors and their relative offsets.
+
+`readMessage_int32_record` applies this law with $n = w$ and $b = 2w$.
+`emitRecord_int32` and `serialize_int32_records` then derive the exact
+schema frame, one record frame per footer group in order and EOS from
+`PrefixFits` and the per-group `RecordFits`. The checked writer's final
+comparison of native readback of the entire stream with its input
+remains to be proved for general projections.
 
 #### Exact IPC admission for the reordered two-column fixture
 
@@ -1497,9 +1503,8 @@ be raised independently.
 The [writer](../../../Silmaril/Formats/Arrow/MixedFlat/Timestamp/Writer/Defs.lean)
 checks the schema, column types, lengths and nullability, signed sizes,
 record metadata and padded body. It also reads the serialized stream
-and compares it with its input. `zyWriter` applies `serialize_int32_records_iff`
-and checks both the metadata window and the native stream with
-arbitrary slack in each budget.
+and compares it with its input. `zyWriter` applies `serialize_int32_records`
+and checks native stream readback with arbitrary slack in each budget.
 The converse uses the writer's batch
 limit and the record checks recovered by `emit_wire` and `emitRecord_wire`.
 
