@@ -147,7 +147,9 @@ timings and unanswered host calls are outside these finite observations.
 
 [Models.Checks](Models/Checks.lean) proves that a public implementation
 equation holds for both module models and a constant-result equation
-distinguishes them. It also refutes a typed refinement which would discard a
+distinguishes them. In the addition model a common prefix that writes 5
+to the global breaks the equality with the constant result 13. The same
+file refutes a typed refinement which would discard a
 GC allocation because the final stack equals the initial stack.
 
 ```sh

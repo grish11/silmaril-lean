@@ -31,6 +31,9 @@ def publicModel (b : Bool) : Forth.Institution.Model publicWords (@alphabet Stri
 def implementation : Forth.Institution.Sentence publicWords :=
   .eq [.call ()] [.prim ()]
 
+def setFive : Examples.Program := [.lit (.i32 5), .prim "set"]
+def constantPair : Examples.Program := [.lit (.i64 20), .lit (.i32 13)]
+
 def addsThree : Forth.Institution.Sentence publicWords :=
   .eq [.call ()] [.lit (.i64 20), .lit (.i32 13)]
 

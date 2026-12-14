@@ -23,4 +23,11 @@ theorem separates :
 theorem cannot_discard_allocation : ¬gcModel.Sat (typed .general operational) discardAllocation :=
   Proofs.Wasm.Execution.ForthFunctions.Models.cannot_discard_allocation
 
+/-- A common mutation invalidates an equality proved at a single input store. -/
+theorem not_prefix_congruence :
+    let obs := (observe operational).behavior (exampleLink false)
+    obs Realization.word = obs constantPair ∧
+      obs (setFive ++ Realization.word) ≠ obs (setFive ++ constantPair) :=
+  Proofs.Wasm.Execution.ForthFunctions.Models.not_prefix_congruence
+
 end Silmaril.Wasm.Execution.ForthFunctions.Models

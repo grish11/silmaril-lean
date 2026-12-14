@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Wasm.Execution.ForthFunctions.Models.Examples
+import Silmaril.Wasm.Verify.Kernel.Defs
+import Silmaril.Wasm.Execution.ForthFunctions.Models.Thms
 
 public section
 
@@ -65,5 +67,25 @@ theorem cannot_discard_allocation : ¬gcModel.Sat (typed .general operational) d
   rw [exec_unique gcLink.valid empty skip] at count
   have zero : gcLink.ready.store.structs.length = 0 := by decide +kernel
   exact Nat.zero_ne_one (zero.symm.trans count)
+
+private def updated (x : BitVec 32) : Answer Empty :=
+  .ok ⟨[.i32 x, .i64 20], ⟨(ready false).store.setGlobal 1 (.i32 5), none⟩⟩
+
+theorem not_prefix_congruence :
+    let obs := (observe operational).behavior (exampleLink false)
+    obs Realization.word = obs constantPair ∧
+      obs (setFive ++ Realization.word) ≠ obs (setFive ++ constantPair) := by
+  refine ⟨separates.1, ?_⟩
+  intro eq
+  have hw : operational (exampleLink false) (setFive ++ word) [] (updated 15) := by
+    rw [operational_eq_computed]
+    exact ⟨8, 100, by kernel_rfl⟩
+  have hc : operational (exampleLink false) (setFive ++ constantPair) [] (updated 13) := by
+    rw [operational_eq_computed]
+    exact ⟨5, 100, by kernel_rfl⟩
+  have hx : ([], updated 15) ∈ (observe operational).behavior (exampleLink false) (setFive ++ word) := hw
+  rw [eq] at hx
+  have different : [Val.i32 15, Val.i64 20] ≠ [Val.i32 13, Val.i64 20] := by decide
+  exact different (congrArg (fun r => (finalState r).stack) (exec_unique (store_ok false) hx hc))
 
 end Silmaril.Proofs.Wasm.Execution.ForthFunctions.Models
