@@ -20,8 +20,8 @@ Open entries are research obligations, with no placeholder axioms.
 | §§4–5, Figs. 7–10 | Left-to-right congruences and β/matches, parallel initialization, left/right steps and join, store, read-only and updating RMW, optional silent advancement | Open |
 | §§5.1, 6.1–2 | Rational timestamps, release views, half-open disjoint intervals, downward pointers, cycles confined to minima, initial states | Defined in [Memory](Memory/Defs.lean). [Proved](Memory/Thms.lean) initial well-formedness, pointer uniqueness, downward joins and path descent (6.5.1 under well-formedness). |
 | §§5.2, 6.3–5, Fig. 11 | Advancement equivalence, term/tree shape, preservation and execution invariants, interrupted execution with memory-only growth | Open |
-| §§7.1–2 | Higher-order value domains, countable closed trace sets, nonempty chronicles, local vs. environment messages, return, bind, shuffle with memory-relative infimum, store and partial modifiers (load, XCHG, FAA, CAS) | Only the infimum predicate is defined. Existence open. |
-| §§7.3–5, Tables 1–2 | Null, generating (loosen, expel, condense), concrete (also stutter, mumble, forward, rewind), abstract (also tighten, absorb, dilute) | Open |
+| §§7.1–2 | Higher-order value domains, countable closed trace sets, nonempty chronicles, local vs. environment messages, return, bind, shuffle with memory-relative infimum, store and partial modifiers (load, XCHG, FAA, CAS) | [Frames, validity, singleton observations](Trace/Defs.lean) and the infimum predicate defined. Infimum existence and operators open. |
+| §§7.3–5, Tables 1–2 | Null, generating (loosen, expel, condense), concrete (also stutter, mumble, forward, rewind), abstract (also tighten, absorb, dilute) | [Defined](Closure/Defs.lean). [Proved](Closure/Thms.lean) pull monotonicity (7.6), validity, least closure, monotonicity, idempotence, null and concrete-to-abstract inclusion on common seeds. |
 | §§7–8.1, Apps. A/F | Substitution, monotonicity, generating closure, monad laws for concrete and abstract, castling, deferral and retroactive closure | Open |
 | §§8.2–4, Apps. B–D | Context congruence, directional compositionality, operational soundness, concrete interrupted traces, abstract single-transition evaluation, directional adequacy | Open |
 | §8.5, Table 3, App. E | Generalized sequencing, sequencing, symmetric monoidal laws, irrelevant read introduction/elimination, atomic store, write-read deorder, RMW expansion, RMW-RMW, write-RMW, write-write and RMW-write elimination | Open |
@@ -56,6 +56,7 @@ results by itself identifies the interval model or proves contextual adequacy.
 From the repository root with its pinned toolchain and dependencies:
 
 ```sh
-make check CHECK_TARGETS='+Silmaril.Semantics.BrookesRA.Memory.Thms'
-lake env leanchecker Silmaril.Semantics.BrookesRA.Memory.Thms
+make check CHECK_TARGETS='+Silmaril.Semantics.BrookesRA.Closure.Thms'
+git ls-files "Silmaril/*BrookesRA/*.lean" | sed "s|/|.|g;s|.lean$||" | \
+  xargs -I% env SILMARIL_REPLAY_MODULE=% lake env lean tools/compiler-explorer/Replay.lean
 ```
