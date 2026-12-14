@@ -111,3 +111,68 @@ later stores or compilation of other words.
 ```sh
 make check CHECK_TARGETS="+Silmaril.Wasm.Execution.ForthFunctions.Typed.Thms +Silmaril.Wasm.Execution.ForthFunctions.Typed.Examples +Silmaril.Wasm.Execution.ForthFunctions.Realization.Thms"
 ```
+
+## Programs, observations and satisfaction
+
+[Models.Defs](Models/Defs.lean) packages the oracle, ready instance, valid
+store, control rules and checked dictionary signatures. `Models.exports`
+constructs this package from successful startup. Empty call declarations
+also admit an arbitrary untyped dictionary. Models interpret public names,
+primitive indices and literal cells in the chosen package.
+
+The input is **any stack at the linked store**, with no failure pending.
+The output is the complete terminal reply, including the stack, store,
+Forth fault and any Wasm failure detail. Typed equations and refinements
+further restrict the input to the arrow's declared shape. These are the
+existing [Forth](../../../Calculi/Forth/Institution/README.md) and
+[typed Forth](../../../Calculi/Forth/TypedInstitution/README.md) institutions.
+
+[Models.Thms](Models/Thms.lean) and
+[Models.Interpretation](Models/Interpretation.lean) identify four readings.
+
+| Reading | Source of observations |
+| --- | --- |
+| `operational` | Finite runs of the open Forth step rules with Core invocations |
+| `computed` | Terminal results of the executable interpreter at some pair of budgets |
+| `denoted` | Membership in the powerset least solution for recursive control |
+| `treeReturns` | Finite return paths of the open interaction tree under the Core reply relation |
+
+The readings are equal, hence so are satisfaction and the institution diagrams.
+`asSystem_reduct` commutes with change of public alphabet. `finite_arrow_iff`
+and `tree_arrow_iff` compare the existing program functors at the linked input
+store with the executable observations. The functors themselves act on more
+states. Equality at a single store does not imply equality of their entire
+arrows or permit substitution after arbitrary mutations. Infinite executions,
+timings and unanswered host calls are outside these finite observations.
+
+[Models.Checks](Models/Checks.lean) proves that a public implementation
+equation holds for both module models and a constant-result equation
+distinguishes them. In the addition model a common prefix that writes 5
+to the global breaks the equality with the constant result 13. The same
+file refutes a typed refinement which would discard a
+GC allocation because the final stack equals the initial stack.
+
+```sh
+make check CHECK_TARGETS="+Silmaril.Wasm.Execution.ForthFunctions.Models.Interpretation +Silmaril.Wasm.Execution.ForthFunctions.Models.Checks"
+```
+
+## Calling the packed Forth interpreter
+
+[Packed.Defs](Packed/Defs.lean) supplies the
+[Core Forth VM](../ForthVM/README.md) as the dictionary module.
+`Packed.startup` identifies the actual instance returned by checked
+startup. The generated word `eval` consumes the input cell above the packed
+program, both i32, and returns one i64. [Packed.Thms](Packed/Thms.lean)
+proves exact finite execution for every program, input and suffix,
+including the unchanged Wasm store. `value_iff` connects the nested
+interpreter to the original Forth evaluation relation with the VM's
+stack capacity condition.
+
+For example, code `0x61` squares the input modulo 2³² and widens the
+result. Code `0x2211` exceeds the inner two-slot capacity and returns
+`-3`. All inner refusals are ordinary values for the outer interpreter.
+This composition inherits the packed VM's eight-digit limit and instruction set.
+
+```sh
+make check CHECK_TARGETS="+Silmaril.Wasm.Execution.ForthFunctions.Packed.Thms"
+```
