@@ -75,18 +75,11 @@ def toLists : normal ⟶ lists :=
 
 theorem toLists_normalize : toLists ≫ normalize lists = 𝟙 normal := terminal.hom_ext _ _
 
-theorem offsets_toFinset (x : Sorted) : offsets (toFinset x) = offsets x :=
-  Set.ext (mem_toFinset x)
-
-theorem toFinset_ofFinset (xs : Finset Span) : toFinset (ofFinset xs) = xs :=
-  Finset.ext fun s => (mem_toFinset _ s).trans (by rw [offsets_ofFinset]; rfl)
-
-/-- The finset and sorted presentations are interchangeable as objects. -/
+/-- Lift the core finset equivalence to the category of finite presentations. -/
 def finsetIso : finsets ≅ normal where
   hom := normalize finsets
-  inv := ObjectProperty.homMk ⟨toFinset (α := Sorted), fun x =>
-    Sorted.ext ((offsets_ofFinset _).trans (offsets_toFinset x))⟩
-  hom_inv_id := ObjectProperty.hom_ext _ (Image.SpecificBundle.Hom.ext (funext toFinset_ofFinset))
+  inv := ObjectProperty.homMk ⟨finsetEquiv.symm, finsetEquiv.apply_symm_apply⟩
+  hom_inv_id := ObjectProperty.hom_ext _ (Image.SpecificBundle.Hom.ext (funext finsetEquiv.symm_apply_apply))
   inv_hom_id := terminal.hom_ext _ _
 
 end FiniteObj

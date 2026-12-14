@@ -15,7 +15,7 @@ Each [category](../../Silmaril/Prelude/OffsetSet/Category/Defs.lean) is a
 specialization of [`Image.SpecificObj`](header-images.md). An object
 bundles a carrier in `Type` and a projection to a normal form. Use
 `.of H` for any carrier with the corresponding
-[core instance](../../Silmaril/Prelude/OffsetSet/Defs.lean).
+[core instance](offset-sets.md).
 
 | Category | Instance for `.of H` | Normal form | Conversion on a point |
 | --- | --- | --- | --- |
