@@ -522,6 +522,31 @@ only rows are `(1, 2)`, `(-1, -2)`, `(2, 1)` and `(-2, -1)`.
 Exchanging only the groups’ `y` values keeps `x` and all three counts.
 No segmentation of those altered rows satisfies the bindings.
 
+#### Any positive number of required GZIP columns
+
+[`RequiredLeaves` and `GzipOrdered`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Ordered/Defs.lean)
+cover the entire flat schema in order. The list of distinct names must be
+nonempty so a witnessed column determines the number of rows. One binding
+per name fixes the schema leaf at position `i + 1` and the chunk at footer
+ordinal `i` in every group. Each chunk has the matching path and its own
+required V2 PLAIN INT32 byte witness. Spans within a group must be
+pairwise disjoint in any physical order.
+
+The [assembly theorem](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Ordered/Thms.lean)
+constructs a unique list of row groups from these chunk witnesses and the
+signed metadata conditions. `GzipOrderedGroup.cell` uses
+[`Ordered.toRows_cell`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Thms.lean)
+to identify each slot. `GzipOrdered.aligned` recovers the full columns
+within groups and concatenates each projection in footer order. `unique`
+also permits independently constructed bindings for the same names.
+`counts` gives the signed lengths at each group position and for the file.
+
+The separate [three-column regression](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Ordered/Examples.lean)
+adds the pinned file's third raw page to the two-column data prefix.
+For names `x`, `y`, `z`, the only rows are `(1, 2, 3)` and
+`(-1, -2, -3)`. Exchanging `y` and `z` keeps both counts but violates
+the fixed schema order, even with new bindings and group boundaries.
+
 These profiles use the existing footer parser and validator. The laws
 require independent chunk witnesses and give no general decoder or
 whole-file completeness result.
