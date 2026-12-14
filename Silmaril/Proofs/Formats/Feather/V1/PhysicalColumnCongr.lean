@@ -3,6 +3,7 @@ module
 public import Silmaril.Formats.Feather.V1.Physical.Defs
 public import Silmaril.Prelude.Bytes.Equiv.Thms
 import Silmaril.Formats.Feather.V1.Binary.Thms
+import Silmaril.Formats.Feather.V1.Category.Thms
 import Init.Omega
 
 public section
@@ -151,6 +152,172 @@ theorem columnWire_fixed_congr_of_equiv {numRows start : Nat}
       exact .fixed (fixed_columnWire_congr_of_equiv (input := input) (input' := input')
         inputWf input'Wf content span fixedWire)
 
+omit inputWf input'Wf content in
+private theorem fixed_of_indexType {type : ValueType} (indexType : Category.indexType type = true) :
+    Fixed.fixedWidth type = true := by
+  cases type <;> simp [Category.indexType, Fixed.fixedWidth] at indexType ⊢
+
+omit inputWf input'Wf content in
+private theorem paddedLength_aligned (n : Nat) : Int32.paddedLength n % 8 = 0 := by
+  simp [Int32.paddedLength]
+
+omit inputWf input'Wf content in
+private theorem paddedLength_dvd (n : Nat) : 8 ∣ Int32.paddedLength n := by
+  refine ⟨(n + 7) / 8, by simp [Int32.paddedLength, Nat.mul_comm]⟩
+
+omit inputWf input'Wf content in
+private theorem fixed_totalBytes_aligned {array : PrimitiveArray} {start : Nat}
+    (fixed : Fixed.fixedWidth array.type = true) :
+    Plain.totalBytesOf input array start % 8 = 0 := by
+  cases htype : array.type <;> simp [htype, Fixed.fixedWidth, Plain.totalBytesOf, Plain.bitmapLength,
+    Plain.intWidth] at fixed ⊢
+  · by_cases hnull : array.nullCount = 0
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (paddedLength_dvd _)
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (Nat.dvd_add (paddedLength_dvd _) (paddedLength_dvd _))
+  · by_cases hnull : array.nullCount = 0
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (paddedLength_dvd _)
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (Nat.dvd_add (paddedLength_dvd _) (paddedLength_dvd _))
+  · by_cases hnull : array.nullCount = 0
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (paddedLength_dvd _)
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (Nat.dvd_add (paddedLength_dvd _) (paddedLength_dvd _))
+  · by_cases hnull : array.nullCount = 0
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (paddedLength_dvd _)
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (Nat.dvd_add (paddedLength_dvd _) (paddedLength_dvd _))
+  · by_cases hnull : array.nullCount = 0
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (paddedLength_dvd _)
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (Nat.dvd_add (paddedLength_dvd _) (paddedLength_dvd _))
+  · by_cases hnull : array.nullCount = 0
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (paddedLength_dvd _)
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (Nat.dvd_add (paddedLength_dvd _) (paddedLength_dvd _))
+  · by_cases hnull : array.nullCount = 0
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (paddedLength_dvd _)
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (Nat.dvd_add (paddedLength_dvd _) (paddedLength_dvd _))
+  · by_cases hnull : array.nullCount = 0
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (paddedLength_dvd _)
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (Nat.dvd_add (paddedLength_dvd _) (paddedLength_dvd _))
+  · by_cases hnull : array.nullCount = 0
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (paddedLength_dvd _)
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (Nat.dvd_add (paddedLength_dvd _) (paddedLength_dvd _))
+  · by_cases hnull : array.nullCount = 0
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (paddedLength_dvd _)
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (Nat.dvd_add (paddedLength_dvd _) (paddedLength_dvd _))
+  · by_cases hnull : array.nullCount = 0
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (paddedLength_dvd _)
+    · simp [hnull]
+      exact Nat.mod_eq_zero_of_dvd (Nat.dvd_add (paddedLength_dvd _) (paddedLength_dvd _))
+
+omit inputWf input'Wf content in
+private theorem levelsStart_aligned {array : PrimitiveArray} {start : Nat}
+    (aligned : start % 8 = 0) (fixed : Fixed.fixedWidth array.type = true)
+    (total : array.totalBytes = Plain.totalBytesOf input array start) :
+    Category.levelsStart array start % 8 = 0 := by
+  rw [Category.levelsStart, total]
+  have htotal : Plain.totalBytesOf input array start % 8 = 0 :=
+    fixed_totalBytes_aligned (input := input) fixed
+  omega
+
+omit inputWf input'Wf content in
+private theorem utf8Text_eq_bytesAt {array : PrimitiveArray} {start index : Nat}
+    (type : array.type = .utf8) :
+    Plain.utf8Text input array start index =
+      String.fromUTF8? (Binary.bytesAt input array start index) := by
+  unfold Plain.utf8Text Binary.bytesAt Binary.offsetAt Plain.offsetAt Plain.dataStartOf
+  simp [type, Binary.offsetWidth, Plain.offsetWordAt]
+
+omit inputWf input'Wf content in
+private theorem utf8Wire_of_binary {array : PrimitiveArray} {start : Nat}
+    (type : array.type = .utf8)
+    (offsets : Binary.OffsetsWire input array start)
+    (text : Binary.TextWire input array start) :
+    Plain.Utf8Wire input array start := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · simpa [type, Plain.offsetAt, Binary.offsetAt, Binary.offsetWidth, Plain.offsetWordAt] using
+      offsets.first
+  · intro i hi
+    simpa [type, Plain.offsetAt, Binary.offsetAt, Binary.offsetWidth, Plain.offsetWordAt] using
+      offsets.signed i hi
+  · intro i hi
+    simpa [type, Plain.offsetAt, Binary.offsetAt, Binary.offsetWidth, Plain.offsetWordAt] using
+      offsets.monotone i hi
+  · intro i hi valid
+    have htext := text (by simp [Binary.textual, type]) i hi valid
+    simpa [utf8Text_eq_bytesAt (input := input) (array := array) (start := start) (index := i) type] using
+      htext
+
+omit inputWf input'Wf content in
+private theorem levels_binaryWire {numRows start : Nat} {column : Silmaril.Formats.Feather.V1.Column}
+    {metadata : Category.Levels} {cells : List (Option Value)}
+    (wire : Category.CategoryColumnWire input numRows start column metadata cells) :
+    Binary.ColumnWire input metadata.levels.length (Category.levelsStart column.values start)
+      { name := "", values := metadata.levels, userMetadata := "" }
+      (Physical.levelCells input start column metadata) := by
+  obtain ⟨offsets, text⟩ := Binary.of_utf8 wire.levelsType wire.levelsUtf8
+  have fixed : Fixed.fixedWidth column.values.type = true := fixed_of_indexType wire.indexType
+  refine ⟨by simp [Binary.variableWidth, Binary.offsetWidth, wire.levelsType], wire.levelsEncoding,
+    rfl, wire.levelsOffset,
+    levelsStart_aligned (input := input) (array := column.values) wire.aligned fixed wire.totalBytes,
+    wire.levelsTotal, offsets, text, ?_, rfl⟩
+  dsimp
+  have hnil : (List.filter (fun _ => false) (List.range metadata.levels.length)) = [] := by
+    simp
+  simp [wire.levelsNullFree, Plain.validAt, hnil]
+
+private theorem indexCells_congr {numRows start : Nat} {column : Silmaril.Formats.Feather.V1.Column}
+    {metadata : Category.Levels} {cells : List (Option Value)}
+    (span : start + Category.extent column (.category metadata) ≤ input.len)
+    (wire : Category.CategoryColumnWire input numRows start column metadata cells) :
+    Physical.indexCells input' numRows start column = Physical.indexCells input numRows start column := by
+  have hspan : start + column.values.totalBytes ≤ input.len := by
+    have := span
+    simp [Category.extent] at this
+    omega
+  have fixed : Fixed.fixedWidth column.values.type = true := fixed_of_indexType wire.indexType
+  rw [Physical.indexCells, Physical.indexCells]
+  refine List.map_congr_left ?_
+  intro i hi
+  simpa using (fixed_cell_congr (input := input) (input' := input') inputWf input'Wf content
+    fixed hspan wire.totalBytes (by
+      rw [wire.length]
+      exact List.mem_range.mp hi)).symm
+
+private theorem levelCells_congr {numRows start : Nat} {column : Silmaril.Formats.Feather.V1.Column}
+    {metadata : Category.Levels} {cells : List (Option Value)}
+    (span : start + Category.extent column (.category metadata) ≤ input.len)
+    (wire : Category.CategoryColumnWire input numRows start column metadata cells) :
+    Physical.levelCells input' start column metadata = Physical.levelCells input start column metadata := by
+  let levelColumn : Silmaril.Formats.Feather.V1.Column :=
+    { name := "", values := metadata.levels, userMetadata := "" }
+  have hspan : Category.levelsStart column.values start + metadata.levels.totalBytes ≤ input.len := by
+    simpa [Category.levelsStart, Category.extent, Nat.add_assoc] using span
+  have levelsWire := levels_binaryWire (input := input) (column := column) (metadata := metadata) wire
+  have levelsWire' := Binary.ColumnWire.congr_of_equiv inputWf input'Wf content
+    (column := levelColumn) (start := Category.levelsStart column.values start)
+    (numRows := metadata.levels.length) hspan levelsWire
+  have hcells := levelsWire'.cells
+  dsimp [levelColumn] at hcells
+  simpa [Physical.levelCells] using hcells.symm
+
 /-- A mixed `UTF8` variable-width column witness transports across equivalent
 bytes, keeping the same tagged byte cells exactly. -/
 theorem columnWire_utf8_congr_of_equiv {numRows start : Nat}
@@ -162,6 +329,25 @@ theorem columnWire_utf8_congr_of_equiv {numRows start : Nat}
   cases wire with
   | «variable» binaryWire =>
       exact .variable (Binary.ColumnWire.congr_of_equiv inputWf input'Wf content span binaryWire)
+
+/-- A mixed categorical physical-column witness transports across equivalent
+bytes, keeping the same category metadata, index cells and level-byte cells
+exactly. -/
+theorem columnWire_category_congr_of_equiv {numRows start : Nat}
+    {column : Silmaril.Formats.Feather.V1.Column}
+    {metadata : Category.Levels} {indices : List (Option Fixed.Scalar)}
+    {levels : List (Option ByteArray)}
+    (span : start + Category.extent column (.category metadata) ≤ input.len)
+    (wire : Physical.ColumnWire input numRows start column (.category metadata indices levels)) :
+    Physical.ColumnWire input' numRows start column (.category metadata indices levels) := by
+  cases wire with
+  | category categoryWire =>
+      have hIndices := indexCells_congr (input := input) (input' := input') inputWf input'Wf content
+        span categoryWire
+      have hLevels := levelCells_congr (input := input) (input' := input') inputWf input'Wf content
+        span categoryWire
+      simpa [hIndices, hLevels] using Physical.ColumnWire.category
+        (Category.CategoryColumnWire.congr_of_equiv inputWf input'Wf content span categoryWire)
 
 /-- A temporal mixed-column witness transports across equivalent bytes,
 keeping the same temporal metadata and raw stored scalar cells exactly. -/
