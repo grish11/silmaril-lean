@@ -9,7 +9,7 @@ namespace Silmaril.OffsetSet.CategoryExamples
 
 open CategoryTheory CategoryTheory.Limits Opposite
 
--- The ordinary typeclass constructor accepts restricted format carriers.
+-- Metadata is irrelevant to the selected layout.
 structure Tagged where
   name : String
   layout : SortedDisjoint
@@ -40,5 +40,29 @@ theorem distinct_layouts : offsets marker ≠ offsets ([] : List Span) := by
   intro e
   have h := Set.ext_iff.mp e (Span.mk 7 0)
   simp [marker] at h
+
+-- A carrier for one fixed layout need not implement any other layout.
+def fixed (xs : List Span) : FiniteObj :=
+  letI : HasFiniteOffsets Unit := HasFiniteOffsets.ofFn fun _ => normalize xs
+  FiniteObj.of Unit
+
+theorem cannot_drop_marker : ¬ Nonempty (fixed marker ⟶ fixed []) := by
+  rintro ⟨f⟩
+  exact distinct_layouts ((offsets_normalize marker).symm.trans
+    ((FiniteObj.preserves f ()).symm.trans (offsets_normalize [])))
+
+example : ¬ Nonempty (FiniteObj.normal ⟶ fixed []) := fun ⟨f⟩ =>
+  cannot_drop_marker ⟨FiniteObj.normalize (fixed marker) ≫ f⟩
+
+example : DisjointObj.toFinite.op ⋙ FiniteObj.toSet.op = DisjointObj.toSet.op := rfl
+
+example : SetObj.of (Set Span) = SetObj.normal := rfl
+example : FiniteObj.of Sorted = FiniteObj.normal := rfl
+example : DisjointObj.of SortedDisjoint = DisjointObj.normal := rfl
+
+example : FiniteObj.of (List (Nat × Nat)) ⟶ FiniteObj.finsets :=
+  FiniteObj.normalize _ ≫ FiniteObj.finsetIso.inv
+
+example : SetObj.of (Set (Nat × Nat)) ⟶ SetObj.normal := SetObj.normalize _
 
 end Silmaril.OffsetSet.CategoryExamples
