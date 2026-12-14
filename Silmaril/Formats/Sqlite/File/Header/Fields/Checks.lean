@@ -1,6 +1,6 @@
 module
 
-import Silmaril.Formats.Sqlite.File.Header.Fields.Category.Thms
+import Silmaril.Formats.Sqlite.File.Header.Fields.Named.Thms
 
 namespace Silmaril.Formats.Sqlite.File.Header.Raw
 
@@ -26,5 +26,17 @@ example (h : Raw) : Field.expansion.span ∈ fieldSetObject.pairs h :=
 example : FiniteObj.toSet.obj finiteFieldObject = fieldSetObject := rfl
 
 example (h : Validated) : (DisjointObj.toSet.map Validated.forgetValidation).hom.fn h = h.raw := rfl
+
+-- Validation does not change the named rows or the existing sorted projection.
+example (h : Validated.namedFieldObject.obj.carrier) :
+    Named.rows h = Named.rows h.raw ∧ toDisjoint h = fieldLayout := ⟨rfl, rfl⟩
+
+example (h : namedFieldObject.obj.carrier) :
+    (Field.expansion, Field.expansion.span) ∈ Named.rows h :=
+  (mem_namedFieldLayout _ _).2 rfl
+
+example (h : Raw) (i : Nat) (hi : i < 100) :
+    ∃! p : Named.Row Field, p ∈ Named.rows h ∧ i ∈ OffsetSet.bytes p.2 :=
+  Named.owner h ((fieldPartition h).covers ⟨Nat.zero_le i, hi⟩)
 
 end Silmaril.Formats.Sqlite.File.Header.Raw

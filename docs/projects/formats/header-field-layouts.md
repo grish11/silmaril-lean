@@ -96,8 +96,9 @@ The optional category modules provide the following objects.
 `DisjointObj.toFinite` and `DisjointObj.toSet` give the sorted and set
 objects. Passing through `FiniteObj.toSet` gives the same set object.
 The theorems `fieldSetObject_mem`, `fieldSetObject32_mem` and
-`fieldSetObject64_mem` identify the named fields of each set. The SQLite map `Raw.Validated.forgetValidation`
-keeps the layout unchanged.
+`fieldSetObject64_mem` characterize membership by the existence of a field
+with that span. The SQLite map `Raw.Validated.forgetValidation` keeps the
+layout unchanged.
 
 Every point maps to its canonical layout by `DisjointObj.normalize`.
 The generic normal forms are terminal for forward, layout-preserving
@@ -106,6 +107,46 @@ those universal maps.
 
 ```sh
 lake build --wfail +Silmaril.Formats.Sqlite.File.Header.Fields.Checks +Silmaril.Elf.CAbi.Header.Fields.Checks
+```
+
+## Keeping the field names
+
+Import `Header.Fields.Named.Thms` for [SQLite](../../../Silmaril/Formats/Sqlite/File/Header/Fields/Named/Thms.lean)
+or [ELF](../../../Silmaril/Elf/CAbi/Header/Fields/Named/Thms.lean).
+These optional modules give the carriers above a
+[`Named.HasDisjointRows Field`](../named-offsets.md) instance.
+`Field.namedRows` pairs each name in wire order with its existing span.
+`namedFieldLayout` is the resulting `Named.Disjoint Field` value and
+`namedFieldObject` bundles the carrier. ELF uses the suffixes `32` and `64`.
+Raw and validated SQLite share the same layout.
+
+`Named.DisjointObj.toFinite` and `Named.DisjointObj.toSet` retain the names.
+`forgetLabels` recovers the corresponding plain object. At the value level,
+`toDisjoint` recovers the original sorted layout. The instances reuse the
+existing offset projections via `Named.HasDisjointRows.withOffsets`.
+
+```lean
+open Silmaril.OffsetSet
+
+namespace Silmaril.Formats.Sqlite.File.Header.Raw
+
+example (h : Raw) (f : Field) (s : Span) :
+    (f, s) ∈ Named.rows h ↔ f.span = s := mem_namedFieldLayout f s
+
+example : Named.DisjointObj.forgetLabels.obj Validated.namedFieldObject =
+    Validated.fieldObject := Validated.forgetLabels_namedFieldObject
+
+end Silmaril.Formats.Sqlite.File.Header.Raw
+
+namespace Silmaril.Elf.CAbi.Header
+
+example (h : namedFieldObject64.obj.carrier) :
+    (Field.e_ident, Field.e_ident.span64) ∈ Named.rows h :=
+  (mem_namedFieldLayout64 _ _).2 rfl
+
+example : toDisjoint namedFieldLayout32 = fieldLayout32 := toDisjoint_namedFieldLayout32
+
+end Silmaril.Elf.CAbi.Header
 ```
 
 ## Applying the layouts to ELF wire records
@@ -130,4 +171,26 @@ local instance : HasDisjointOffsets Shaped :=
 
 example (h : Elf32_Ehdr) : toDisjoint (.elf32 h : Shaped) = toDisjoint h := rfl
 example (h : Elf64_Ehdr) : toDisjoint (.elf64 h : Shaped) = toDisjoint h := rfl
+```
+
+With `Silmaril.Elf.CAbi.Header.Fields.Named.Thms` imported, extend those
+local instances with the same choice of named fields.
+
+```lean
+local instance : Named.HasDisjointRows Field Elf32_Ehdr :=
+  Named.HasDisjointRows.withOffsets (fun _ => namedFieldLayout32) fun _ =>
+    erase_namedFieldLayout32
+
+local instance : Named.HasDisjointRows Field Shaped :=
+  Named.HasDisjointRows.withOffsets
+    (fun h => match h.layout with
+      | .elf32 => namedFieldLayout32
+      | .elf64 => namedFieldLayout64)
+    (fun h => by
+      cases h with
+      | elf32 _ => exact erase_namedFieldLayout32
+      | elf64 _ => exact erase_namedFieldLayout64)
+
+example (h : Elf32_Ehdr) : Named.rows (.elf32 h : Shaped) = Named.rows h := rfl
+example (h : Elf64_Ehdr) : Named.rows (.elf64 h : Shaped) = Named.rows h := rfl
 ```

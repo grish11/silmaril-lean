@@ -1,6 +1,6 @@
 module
 
-import Silmaril.Elf.CAbi.Header.Fields.Category.Thms
+import Silmaril.Elf.CAbi.Header.Fields.Named.Thms
 
 namespace Silmaril.Elf.CAbi.Header
 
@@ -28,5 +28,17 @@ example (h : Elf64_Ehdr) : Field.e_shstrndx.span64 ∈ fieldSetObject64.pairs h 
 
 example : FiniteObj.toSet.obj finiteFieldObject32 = fieldSetObject32 := rfl
 example : FiniteObj.toSet.obj finiteFieldObject64 = fieldSetObject64 := rfl
+
+-- Both named objects keep the original carrier and its plain offset instances.
+example (h : namedFieldObject32.obj.carrier) :
+    (Field.e_entry, Field.e_entry.span32) ∈ Named.rows h :=
+  (mem_namedFieldLayout32 _ _).2 rfl
+
+example (h : namedFieldObject64.obj.carrier) :
+    toDisjoint h = fieldLayout64 ∧ Partition h 0 64 ∧ Fits h 0 64 :=
+  ⟨rfl, inferInstance, inferInstance⟩
+
+example (h : Elf64_Ehdr) :
+    (Named.DisjointObj.normalize namedFieldObject64).hom.fn h = namedFieldLayout64 := rfl
 
 end Silmaril.Elf.CAbi.Header
