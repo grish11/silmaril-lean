@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Formats.TimeSeriesTimestamp.Defs
+public import Silmaril.Formats.Arrow.TimestampStream.Thms
+public import Silmaril.Formats.Arrow.TimestampStream.Writer.Thms
 import Silmaril.Formats.Arrow.TimestampBatch.Thms
 import Silmaril.Formats.ColumnarTimestamp.Thms
 import Silmaril.Formats.DatetimeInterop.Thms
@@ -1118,6 +1120,50 @@ theorem featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowReadBatch {
       (name := arrowObservation.binding.name) (temporal := temporal) (rawCells := rawCells)
       (binding := arrowObservation.binding) (slots := arrowObservation.slots)
       wire hindex hmd hslots
+
+theorem featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowEmit {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.ObservationLimits}
+    {binding : Formats.Arrow.TimestampBatch.Binding}
+    {slots : Formats.Arrow.TimestampBatch.Column binding}
+    {arrowWire : KBytes}
+    {temporal : FeatherV1.Temporal}
+    {rawCells : List (Option FeatherV1.Scalar)}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hemit : Formats.Arrow.TimestampStream.Writer.emit limits binding [slots] = .ok arrowWire)
+    (hindex : observation[index]? =
+      some ⟨binding.name, .int64, .temporal temporal rawCells⟩)
+    (hmd : FeatherV1.toArrowMetadata temporal = .ok binding.metadata)
+    (hslots : List.Forall₂ (fun raw slot =>
+      match raw, slot with
+      | none, none => True
+      | some (.int64 payload), some ticks => binding.metadata.decode payload = ticks
+      | _, _ => False) rawCells slots) :
+    Formats.Arrow.TimestampStream.read limits.ipc arrowWire = .ok ⟨binding, [slots]⟩ ∧
+      match Arrow.checkInstantMetadata policy binding.metadata with
+      | .ok _ =>
+          (match Formats.Feather.V1.Physical.readFile framing with
+          | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+          | .error _ => .error (.missingColumn index)) =
+            .ok ⟨binding.name, temporal,
+              slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))⟩
+      | .error err =>
+          (match Formats.Feather.V1.Physical.readFile framing with
+          | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+          | .error _ => .error (.missingColumn index)) =
+            .error (.column index (.metadata err)) := by
+  refine ⟨?_, ?_⟩
+  · exact Formats.Arrow.TimestampStream.Writer.emit_roundtrip hemit
+  · exact
+      featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowSlots
+        (framing := framing) (policy := policy) (index := index)
+        (table := table) (cells := cells) (observation := observation)
+        (name := binding.name) (temporal := temporal) (rawCells := rawCells)
+        (binding := binding) (slots := slots)
+        wire hindex hmd hslots
 
 /-! ## SQLite laws -/
 

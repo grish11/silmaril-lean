@@ -36,11 +36,16 @@ private def observe (limits : ObservationLimits) (binding : TimestampBatch.Bindi
 private def localField := bind .microsecond none
 private def utcField := bind .microsecond (some "UTC")
 private def required := bind .nanosecond (some "UTC") false
+private def exactUtcField := bind .nanosecond (some "UTC")
+private def exactUtcSlots : TimestampBatch.Column exactUtcField :=
+  [some ⟨-1⟩, none, some ⟨1700000000123456789⟩]
 
 #guard observe {} required [[some ⟨-1⟩], [], [some ⟨2⟩]] =
   .ok (("時刻-é", false, .nanosecond, some "UTC"), [[some (-1)], [], [some 2]])
 #guard observe {} localField [] = .ok (("時刻-é", true, .microsecond, none), [])
 #guard observe {} utcField [[]] = .ok (("時刻-é", true, .microsecond, some "UTC"), [[]])
+#guard observe {} exactUtcField [exactUtcSlots] =
+  .ok (("時刻-é", true, .nanosecond, some "UTC"), [[some (-1), none, some 1700000000123456789]])
 
 #guard (emitSchema {} (bind .second (some ""))) matches .error (.timezone (some ""))
 #guard (emit {} (bind .nanosecond (some "Asia/Kathmandu")) []) matches
