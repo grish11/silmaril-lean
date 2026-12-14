@@ -111,3 +111,45 @@ later stores or compilation of other words.
 ```sh
 make check CHECK_TARGETS="+Silmaril.Wasm.Execution.ForthFunctions.Typed.Thms +Silmaril.Wasm.Execution.ForthFunctions.Typed.Examples +Silmaril.Wasm.Execution.ForthFunctions.Realization.Thms"
 ```
+
+## Programs, observations and satisfaction
+
+[Models.Defs](Models/Defs.lean) packages the oracle, ready instance, valid
+store, control rules and checked dictionary signatures. `Models.exports`
+constructs this package from successful startup. Empty call declarations
+also admit an arbitrary untyped dictionary. Models interpret public names,
+primitive indices and literal cells in the chosen package.
+
+The input is **any stack at the linked store**, with no failure pending.
+The output is the complete terminal reply, including the stack, store,
+Forth fault and any Wasm failure detail. Typed equations and refinements
+further restrict the input to the arrow's declared shape. These are the
+existing [Forth](../../../Calculi/Forth/Institution/README.md) and
+[typed Forth](../../../Calculi/Forth/TypedInstitution/README.md) institutions.
+
+[Models.Thms](Models/Thms.lean) and
+[Models.Interpretation](Models/Interpretation.lean) identify four readings.
+
+| Reading | Source of observations |
+| --- | --- |
+| `operational` | Finite runs of the open Forth step rules with Core invocations |
+| `computed` | Terminal results of the executable interpreter at some pair of budgets |
+| `denoted` | Membership in the powerset least solution for recursive control |
+| `treeReturns` | Finite return paths of the open interaction tree under the Core reply relation |
+
+The readings are equal, hence so are satisfaction and the institution diagrams.
+`asSystem_reduct` commutes with change of public alphabet. `finite_arrow_iff`
+and `tree_arrow_iff` compare the existing program functors at the linked input
+store with the executable observations. The functors themselves act on more
+states. Equality at a single store does not imply equality of their entire
+arrows or permit substitution after arbitrary mutations. Infinite executions,
+timings and unanswered host calls are outside these finite observations.
+
+[Models.Checks](Models/Checks.lean) proves that a public implementation
+equation holds for both module models and a constant-result equation
+distinguishes them. It also refutes a typed refinement which would discard a
+GC allocation because the final stack equals the initial stack.
+
+```sh
+make check CHECK_TARGETS="+Silmaril.Wasm.Execution.ForthFunctions.Models.Interpretation +Silmaril.Wasm.Execution.ForthFunctions.Models.Checks"
+```
