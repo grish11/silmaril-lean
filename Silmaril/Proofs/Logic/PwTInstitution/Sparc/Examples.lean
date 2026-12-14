@@ -8,13 +8,13 @@ import Silmaril.Semantics.SparcTso.Quotation.Defs
 namespace Silmaril.Proofs.Logic.PwTInstitution.Sparc.Examples
 
 open Silmaril.Semantics Silmaril.Logic.PwTInstitution Silmaril.Logic.PwTInstitution.Sparc
-open scoped Silmaril.Semantics.SparcTso
+open scoped Silmaril.Semantics.While
 
 private def x : PwT.Loc := ⟨1, by decide⟩
 private def y : PwT.Loc := ⟨2, by decide⟩
 private def r : PwT.Reg := ⟨3, by decide⟩
 
-private def quoted : Program := sparc%[x := 7; y := x]
+private def quoted : Program := while%[loc(x) := 7; loc(y) := loc(x)]
 
 private def labels (b : UInt8) : PwT.Copy := ⟨PwT.initThread, r, x, y, b.toNat, b.toNat⟩
 
@@ -49,12 +49,13 @@ private theorem quoted_exec (u v : Int) :
   initialized_exec (labels 7) 7 (by decide) u v
 
 -- Do not silently wrap integer literals or discard expression reads.
-private theorem reject_negative : decode (fun _ => r) sparc%[x := -1] = none := rfl
-private theorem reject_large : decode (fun _ => r) sparc%[x := 256] = none := rfl
-private theorem reject_sum : decode (fun _ => r) sparc%[y := x + 1] = none := rfl
-private theorem accept_max : decode (fun _ => r) sparc%[x := 255] = some (.put ⟨x⟩ 255) := rfl
+private theorem reject_negative : decode (fun _ => r) while%[loc(x) := -1] = none := rfl
+private theorem reject_large : decode (fun _ => r) while%[loc(x) := 256] = none := rfl
+private theorem reject_sum : decode (fun _ => r) while%[loc(y) := loc(x) + 1] = none := rfl
+private theorem accept_max : decode (fun _ => r) while%[loc(x) := 255] = some (.put ⟨x⟩ 255) := rfl
 
 -- Even at a single snapshot, integer addition and byte addition can disagree.
+open scoped Silmaril.Semantics.SparcTso in
 private theorem overflow (w : PwT.World) (h : w.reg r = 255) :
     let e : SparcTso.VExp PwT.Loc Int := sparcv%[x + 1]
     (e.evalPo (e.snapshot fun _ => 255)).2 ≠
