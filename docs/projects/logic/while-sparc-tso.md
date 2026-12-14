@@ -44,6 +44,26 @@ assignments. For a target assignment `M`, the parallel restriction is
   as using `b ∘ I.map f`. This permits aliasing. It does not assert that
   merging locations preserves the behavior of a program at its old binding.
 
+## Starting with a SPARC comparison
+
+Take `I = 𝟭 (Type i)` so the signatures on both sides are location types.
+`fromSparcComorphism V O` translates each operand with `fromCmd` and
+pulls a parallel model `N` back to `N ∘ fromCmd`. Its sentence map is
+injective (`fromSparc_sen_injective`) and it reflects consequence
+(`fromSparc_faithful`). The laws `par_fromSparc_sen`, `fromSparc_par_sen`,
+`par_fromSparc_mod` and `fromSparc_par_mod` give both round trips.
+`fromSparc_satisfaction` transports a SPARC comparison with its model.
+The [byte example][examples] uses `buffered` and recovers `CmdEquiv`.
+These laws compare models at the same locations.
+
+For any identifier functor and signature, `par_mod_bijective` shows that
+parallel restriction retains the entire SPARC model. Sequential restriction
+loses the results of forks. For nonempty `O`, compare a model with no
+outcomes anywhere to one admitting every observation just at `skip ∥ skip`.
+No sequential tree translates to that fork. The restrictions agree but the
+models differ (`seq_mod_not_injective`). These are arbitrary comparison
+models. If `O` is empty there is only one assignment.
+
 ## Buffered observations
 
 A triple `(L, Q, K)` belongs to `buffered c` if some `(P, K) ∈ c.pt L`

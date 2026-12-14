@@ -25,6 +25,13 @@ example (p q : While.PProgram Bool UInt8 Empty) :
       ((parComorphism I UInt8 O).mod Bool (bound id)) (.eq (.par p q) (.par q p)) :=
   (par_buffered_eq_iff (Loc := Bool) I Bool id _ _).2 (CmdEquiv.par_comm _ _)
 
+-- Start with a SPARC comparison and recover its buffered meaning in WHILE.
+example (c d : Cmd Bool UInt8) :
+    ((inst (parallel I UInt8) O).I.obj Bool).Sat
+      ((parComorphism I UInt8 O).mod Bool (buffered (Loc := Bool)))
+      ((fromSparcComorphism UInt8 O).sen Bool (.eq c d)) ↔ CmdEquiv c d :=
+  (fromSparc_satisfaction UInt8 O Bool buffered (.eq c d)).trans (buffered_eq_iff c d)
+
 -- Erasing a skip changes the buffered model even on sequential trees.
 example :
     ¬ ((inst (sequential I UInt8) O).I.obj Bool).Sat
