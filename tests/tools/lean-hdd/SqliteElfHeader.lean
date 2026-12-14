@@ -34,7 +34,8 @@ theorem slice_eq : (elfBytes.slice 0 64).toList = (Shaped.elf64 expected).encode
 
 theorem header_prefix : (Shaped.elf64 expected).Prefix elfBlob := by
   apply Shaped.prefix_iff.mpr
-  rw [elfBlob, Blob.toBlob_eq_ofBytes, Erased.out_mk]
+  have bytes : elfBlob.out = Blob.bytes elfBytes := by simp [elfBlob, Blob.toBlob_eq_ofBytes]
+  rw [bytes]
   exact (elfBytes.toList_slice 0 64 elfBytes.wf_true (by rw [elfBytes.len_eq]; decide)).symm.trans slice_eq
 
 abbrev MainHeader := FileHeader elfBlob

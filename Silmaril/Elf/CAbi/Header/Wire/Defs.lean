@@ -129,6 +129,10 @@ def bytes (h : Shaped) : ByteArray := Blob.buffer h.encode
 instance : Blob.Image Shaped := Blob.imageOfBytes bytes
 instance : Blob.Bytes Shaped := Blob.Bytes.ofFn bytes
 
+theorem out_eq_bytes (h : Shaped) : (Blob.toBlob h).out = h.bytes := by
+  change (Blob.ofBytes h.bytes).out = h.bytes
+  simp
+
 def Recognized (h : Shaped) : Prop :=
   h.fields.e_ident.ei_class = h.layout.tag ∧
     (h.fields.e_ident.ei_data = ELFDATA2LSB ∨ h.fields.e_ident.ei_data = ELFDATA2MSB)

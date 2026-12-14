@@ -47,8 +47,8 @@ private def long : Elf64_Ehdr := fields narrow
 
 example : (project narrow).Prefix (Blob.toBlob long) ∧
     (project long).Prefix (Blob.toBlob long) ∧ Blob.toBlob narrow ≠ Blob.toBlob long := by
-  rw [Shaped.prefix_iff, Shaped.prefix_iff, Blob.toBlob_eq_ofBytes long, Erased.out_mk,
-    Blob.toBlob_eq_ofBytes narrow, ne_eq, Erased.mk_inj]
+  rw [Shaped.prefix_iff, Shaped.prefix_iff, Blob.toBlob_eq_ofBytes long, Blob.toBlob_eq_ofBytes narrow]
+  simp
   decide +kernel
 
 universe u

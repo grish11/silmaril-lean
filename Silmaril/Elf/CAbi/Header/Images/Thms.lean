@@ -26,17 +26,18 @@ theorem project64_eq [Specific64 H] (h : H) : Shaped.elf64 (project64 h) = proje
 
 /-- Even if the carrier supplies its own byte provider, the entire buffer agrees. -/
 theorem bytes_eq [Specific H] [Blob.Bytes H] (h : H) : Blob.bytes h = (project h).bytes :=
-  Erased.mk_inj.mp ((Silmaril.Header.Specific.blobImage (R := Shaped) h).only (Blob.Bytes.spec h).mem)
+  (Blob.valEq_iff_bytes_eq h (project h)).mp
+    (valEq_iff_canon_eq.mpr (Silmaril.Header.Specific.toBlob_eq h))
 
 end
 
-theorem validPrefix_iff {P : Shaped → Prop} {T : Type u} [Blob.Image T] [Blob.Canon T]
+theorem validPrefix_iff {P : Shaped → Prop} {T : Type u} [Blob.Image T] [BlobLike T]
     {f : T} {n : Nat} :
     Blob.ValidPrefix (View P) f n ↔
       ∃ r : Shaped, P r ∧ r.layout.size = n ∧ r.Prefix (Blob.toBlob f) :=
   Proofs.Elf.CAbi.Header.Images.validPrefix_iff
 
-theorem probe?_size_of_validPrefix {T : Type u} [Blob.Image T] [Blob.Canon T] {f : T} {n : Nat}
+theorem probe?_size_of_validPrefix {T : Type u} [Blob.Image T] [BlobLike T] {f : T} {n : Nat}
     (hp : Blob.ValidPrefix ValidHeader f n) :
     ∃ fmt, probe? (Blob.toBlob f).out = some fmt ∧ fmt.size = n := by
   obtain ⟨r, hv, len, pref⟩ := validPrefix_iff.mp hp

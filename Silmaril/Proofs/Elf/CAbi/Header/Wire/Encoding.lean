@@ -58,7 +58,7 @@ public theorem encode_injective {a b : Shaped} (h : a.encode = b.encode) : a = b
 public theorem prefix_iff {a : Shaped} {f : Blob} :
     a.Prefix f ↔ f.out.data.toList.take a.layout.size = a.encode := by
   unfold Prefix Blob.segment
-  rw [show Blob.toBlob a = Blob.ofBytes a.bytes from rfl, Erased.out_mk]
+  rw [out_eq_bytes]
   rw [show f.out = Blob.buffer f.out.data.toList from rfl, Blob.segment?_buffer]
   simp only [Span.Fits, Span.stop, Nat.zero_add, List.drop_zero]
   split

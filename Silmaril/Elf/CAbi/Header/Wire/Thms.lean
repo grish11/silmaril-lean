@@ -19,7 +19,8 @@ theorem encode_injective (eq : a.encode = b.encode) : a = b :=
   Proofs.Elf.CAbi.Header.Wire.encode_injective eq
 
 instance : Silmaril.Header.Faithful Shaped where
-  injective e := encode_injective (congrArg (fun x : ByteArray => x.data.toList) (Erased.mk_inj.mp e))
+  injective {r s} e := encode_injective (congrArg (fun x : ByteArray => x.data.toList)
+    ((Blob.valEq_iff_bytes_eq r s).mp (valEq_iff_canon_eq.mpr e)))
 
 instance : Blob.DynSized Shaped := Blob.DynSized.withLength (·.layout.size) encode_length
 
