@@ -502,8 +502,29 @@ selects `x` at `[4, 52)` and `y` at `[52, 84)`. The only rows are
 `(1, 2)` and `(-1, -2)`. Swapping the column values under these names
 or reversing only `y` preserves the counts but violates the binding.
 
-The proof uses the existing footer parser and validator. It gives no general
-decoder or whole-file completeness result.
+#### Two required GZIP columns across row groups
+
+[`RequiredChunk.GzipPairGroups`](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Pair/Groups/Defs.lean)
+fixes the two names and their schema order once. Each footer group selects
+two disjoint chunks on the same snapshot via `GzipPairChunks`. It pairs
+their slots within the group before concatenating the rows in footer order.
+
+The [group laws](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Pair/Groups/Thms.lean)
+recover both full chunk observations from the paired rows at every group
+position. `row_at` identifies the two values at each file index. `unique`
+fixes both the group boundaries and the ordered rows. `counts` proves
+agreement with the signed group and file counts, using the same traversal
+as `GzipColumn.counts`. `GzipPair.toGroups` includes the one-group profile.
+
+A separate [324-byte regression](../../../Silmaril/Formats/Parquet/FlatColumn/Expanded/Chunk/Bytes/Gzip/Pair/Groups/Examples.lean)
+copies the two pages above in reverse order for the second group. Its
+only rows are `(1, 2)`, `(-1, -2)`, `(2, 1)` and `(-2, -1)`.
+Exchanging only the groups’ `y` values keeps `x` and all three counts.
+No segmentation of those altered rows satisfies the bindings.
+
+These profiles use the existing footer parser and validator. The laws
+require independent chunk witnesses and give no general decoder or
+whole-file completeness result.
 
 ### Expanded optional PLAIN INT32 pages
 
