@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.ExampleBytes
-public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Binary.Thms
+public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Sizes.Thms
 import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.Examples
 import all Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Examples
 import all Silmaril.Formats.Parquet.Int32ByteArrayGroup.V2Plain.ByteArray.Examples
@@ -22,46 +22,58 @@ open FlatColumn.Expanded.OrderedInt32.Examples
   (shortInt encodings singlePath encodingWire metadataSpans chunkSpans chunkWire optionalFrame optionalFrames)
 open FlatColumn.Expanded.OptionalChunkBytesExamples (headerBytes)
 
+/-- Vary only field 6 of the b chunk. Both declarations have a
+one-byte Compact zigzag value, at absolute offset 135. -/
+private def input (short : Bool) := if short then Bytes.ofList (source.toList.set 135 52) else source
+
+private def total (short b : Bool) : Int := if b && short then 26 else 27
+private def word (short b : Bool) : UInt8 := if b && short then 52 else 54
+
+variable (short : Bool)
+
 private def chunk (b : Bool) : Footer.ColumnChunk :=
   let c := Ordered.V2Plain.Examples.chunk b
-  { c with metadata := { c.metadata with codec := if b then 1 else 0, totalCompressedSize := if b then 29 else 27 } }
+  { c with metadata := { c.metadata with
+      codec := if b then 1 else 0
+      totalCompressedSize := if b then 29 else 27
+      totalUncompressedSize := total short b } }
 
-private def group : Footer.RowGroup := ⟨[chunk false, chunk true], 54, 2, none, none⟩
+private def group : Footer.RowGroup := ⟨[chunk short false, chunk short true], 54, 2, none, none⟩
 
-private def metadata : Footer.Metadata := { Ordered.V2Plain.Examples.metadata with rowGroups := [group] }
+private def metadata : Footer.Metadata := { Ordered.V2Plain.Examples.metadata with rowGroups := [group short] }
 
-private def footer := (Ordered.V2Plain.Examples.footer.set 71 2).set 77 58
-private def reader : Traversal.Reader := ⟨Footer.fileBytes source 60 148, {}, .canonical⟩
-private theorem slice : reader.source.toList = footer := by decide +kernel
+private def footer := ((Ordered.V2Plain.Examples.footer.set 71 2).set 77 58).set 75 (word short true)
+private def reader : Traversal.Reader := ⟨Footer.fileBytes (input short) 60 148, {}, .canonical⟩
+private theorem slice : (reader short).source.toList = footer short := by decide +kernel +revert
 
 private def columnBytes (b : Bool) : List UInt8 :=
-  [21, typeByte b, 25, 37, 0, 6, 25, 24, 1, char b, 21, if b then 2 else 0, 22, 4, 22, 54,
+  [21, typeByte b, 25, 37, 0, 6, 25, 24, 1, char b, 21, if b then 2 else 0, 22, 4, 22, word short b,
     22, if b then 58 else 54, 38, if b then 62 else 8, 0]
 
 private theorem columnIndex (d s : Nat) (b : Bool) :
-    IndexedFieldsWire .canonical reader.limits (d + 1) 0 s (columnBytes b) (metadataSpans s 1) :=
+    IndexedFieldsWire .canonical (reader short).limits (d + 1) 0 s (columnBytes short b) (metadataSpans s 1) :=
   .field (shortInt 0 1 .i32 (if b then 6 else 1) 21 (typeByte b) 1 (by cases b <;> decide)) <|
   .field (encodings d) <| .field (singlePath d (char b)) <|
   .field (shortInt 3 4 .i32 (if b then 1 else 0) 21 (if b then 2 else 0) 1 (by cases b <;> decide)) <|
   .field (shortInt 4 5 .i64 2 22 4 1 (by decide)) <|
-  .field (shortInt 5 6 .i64 27 22 54 1 (by decide)) <|
+  .field (shortInt 5 6 .i64 (total short b) 22 (word short b) 1 (by decide +revert)) <|
   .field (shortInt 6 7 .i64 (if b then 29 else 27) 22 (if b then 58 else 54) 1 (by cases b <;> decide)) <|
   .field (shortInt 7 9 .i64 (if b then 31 else 4) 38 (if b then 62 else 8) 2 (by cases b <;> decide)) .stop
 
 private theorem chunksIndex (d : Nat) :
-    IndexedStructsWire .canonical reader.limits (d + 3) 32 ((footer.drop 32).take 50)
+    IndexedStructsWire .canonical (reader short).limits (d + 3) 32 (((footer short).drop 32).take 50)
       [chunkSpans 32 56, chunkSpans 57 81] :=
-  .cons (chunkWire 32 (columnIndex d 35 false) (by decide)) (by decide)
-    (.cons (chunkWire 57 (columnIndex d 60 true) (by decide)) (by decide) .nil)
+  .cons (chunkWire 32 (columnIndex short d 35 false) (by decide)) (by decide +revert)
+    (.cons (chunkWire 57 (columnIndex short d 60 true) (by decide)) (by decide +revert) .nil)
 
 private theorem groupIndex (d : Nat) :
-    IndexedFieldsWire .canonical reader.limits (d + 4) 0 30 ((footer.drop 30).take 57) groupSpans := by
+    IndexedFieldsWire .canonical (reader short).limits (d + 4) 0 30 (((footer short).drop 30).take 57) groupSpans := by
   refine .cons (.structList (header := [25]) (listHeader := [44])
     (FieldHeaderWire.single (delta := 1) rfl (by decide) (by decide) rfl (by decide))
-    (.short rfl rfl (by decide)) (chunksIndex d) (by decide)) ?_
+    (.short rfl rfl (by decide)) (chunksIndex short d) (by decide +revert)) ?_
   exact .field (shortInt 1 2 .i64 54 22 108 1 (by decide)) (.field (shortInt 2 3 .i64 2 22 4 1 (by decide)) .stop)
 
-private theorem fileIndex : IndexedFieldsWire .canonical reader.limits 31 0 0 footer fileSpans := by
+private theorem fileIndex : IndexedFieldsWire .canonical (reader short).limits 31 0 0 (footer short) fileSpans := by
   refine .field (shortInt 0 1 .i32 2 21 4 1 (by decide)) ?_
   refine .cons (.structList (header := [25]) (listHeader := [60])
     (FieldHeaderWire.single (delta := 1) rfl (by decide) (by decide) rfl (by decide))
@@ -69,87 +81,87 @@ private theorem fileIndex : IndexedFieldsWire .canonical reader.limits 31 0 0 fo
   refine .field (shortInt 2 3 .i64 2 22 4 1 (by decide)) ?_
   exact .cons (.structList (header := [25]) (listHeader := [28])
     (FieldHeaderWire.single (delta := 1) rfl (by decide) (by decide) rfl (by decide))
-    (.short rfl rfl (by decide)) (.cons (groupIndex 25) (by decide) .nil) (by decide)) .stop
+    (.short rfl rfl (by decide)) (.cons (groupIndex short 25) (by decide +revert) .nil) (by decide +revert)) .stop
 
 private theorem atSpan {α : Type} {spans : List Traversal.Field} {id : Int} {type : ValueType}
     {wire : List UInt8 → α → Prop} {value : α} (s : Nat) (bytes : List UInt8)
     (pos : spans.filter (·.id == id) = [⟨id, .payload type, s, s + bytes.length⟩])
-    (data : footer.drop s = bytes ++ footer.drop (s + bytes.length))
-    (body : wire bytes value) : FieldAt reader spans id type wire value :=
-  ⟨s, bytes, _, pos, by rw [slice]; exact data, body⟩
+    (data : (footer short).drop s = bytes ++ (footer short).drop (s + bytes.length))
+    (body : wire bytes value) : FieldAt (reader short) spans id type wire value :=
+  ⟨s, bytes, _, pos, by rw [slice short]; exact data, body⟩
 
 private theorem text {s : String} {c : UInt8} (eq : (Bytes.mk s.toUTF8).toList = [c]) :
-    TextWire reader [1, c] s := by
+    TextWire (reader short) [1, c] s := by
   simp only [TextWire, eq]
   exact ⟨.binary (lengthBytes := [1]) (.last 1 (by decide)) (by decide) (by simp), by simp [reader]⟩
 
-private theorem rootFields : FlatSchemaFields types reader rootSpans root :=
-  .root rfl rfl rfl (atSpan 5 [1, 115] rfl rfl (text (by decide +kernel)))
-    (atSpan 8 [4] rfl rfl (.int _ (.last 4 (by decide)) (by decide) (by decide)))
+private theorem rootFields : FlatSchemaFields types (reader short) rootSpans root :=
+  .root rfl rfl rfl (atSpan short 5 [1, 115] rfl rfl (text short (by decide +kernel)))
+    (atSpan short 8 [4] rfl rfl (.int _ (.last 4 (by decide)) (by decide) (by decide)))
 
 private theorem leafFields (b : Bool) :
-    FlatSchemaFields types reader (leafSpans (if b then 18 else 10)) (leaf (field b)) := by
+    FlatSchemaFields types (reader short) (leafSpans (if b then 18 else 10)) (leaf (field b)) := by
   let s := if b then 18 else 10
   have typed : leaf (field b) = ⟨some (types [name b]).physical, none, some .optional, name b, none⟩ := by
     cases b <;> rfl
   rw [typed]
-  refine .leaf true (atSpan (s + 1) [typeByte b] rfl ?_ ?_) rfl
-    (atSpan (s + 3) [2] rfl ?_ (.int _ (.last 2 (by decide)) (by decide) (by decide)))
-    (atSpan (s + 5) [1, char b] rfl ?_ (text (by cases b <;> decide +kernel))) rfl
+  refine .leaf true (atSpan short (s + 1) [typeByte b] rfl ?_ ?_) rfl
+    (atSpan short (s + 3) [2] rfl ?_ (.int _ (.last 2 (by decide)) (by decide) (by decide)))
+    (atSpan short (s + 5) [1, char b] rfl ?_ (text short (by cases b <;> decide +kernel))) rfl
   all_goals cases b <;> first
     | rfl
     | exact .int _ (VarintWire.single (by decide +kernel) (by decide +kernel)) (by decide) (by decide +kernel)
 
 private theorem columnFields (b : Bool) :
-    FlatColumnFields types reader (metadataSpans (if b then 60 else 35) 1) (chunk b).metadata := by
+    FlatColumnFields types (reader short) (metadataSpans (if b then 60 else 35) 1) (chunk short b).metadata := by
   let s := if b then 60 else 35
-  have codes : ListWire reader .i32 (IntWire reader .i32) [37, 0, 6] [0, 3] :=
-    ⟨[37], [0, 6], rfl, .short rfl rfl (by decide), encodingWire, by decide⟩
-  have path : ListWire reader .binary (TextWire reader) [24, 1, char b] [name b] :=
+  have codes : ListWire (reader short) .i32 (IntWire (reader short) .i32) [37, 0, 6] [0, 3] :=
+    ⟨[37], [0, 6], rfl, .short rfl rfl (by decide), encodingWire, by decide +revert⟩
+  have path : ListWire (reader short) .binary (TextWire (reader short)) [24, 1, char b] [name b] :=
     ⟨[24], [1, char b], rfl, .short rfl rfl (by simp),
-      .cons (text (by cases b <;> decide +kernel)) .nil, by simp [reader]⟩
-  refine ⟨by cases b <;> rfl, atSpan (s + 1) [typeByte b] rfl ?_ ?_,
-    atSpan (s + 3) [37, 0, 6] rfl ?_ codes, atSpan (s + 7) [24, 1, char b] rfl ?_ path,
-    atSpan (s + 11) [if b then 2 else 0] rfl ?_ ?_, atSpan (s + 13) [4] rfl ?_ ?_,
-    atSpan (s + 15) [54] rfl ?_ ?_, atSpan (s + 17) [if b then 58 else 54] rfl ?_ ?_,
-    atSpan (s + 19) [if b then 62 else 8] rfl ?_ ?_, rfl, rfl, rfl, rfl⟩
-  all_goals cases b <;> first
+      .cons (text short (by cases b <;> decide +kernel)) .nil, by simp [reader]⟩
+  refine ⟨by cases b <;> rfl, atSpan short (s + 1) [typeByte b] rfl ?_ ?_,
+    atSpan short (s + 3) [37, 0, 6] rfl ?_ codes, atSpan short (s + 7) [24, 1, char b] rfl ?_ path,
+    atSpan short (s + 11) [if b then 2 else 0] rfl ?_ ?_, atSpan short (s + 13) [4] rfl ?_ ?_,
+    atSpan short (s + 15) [word short b] rfl ?_ ?_, atSpan short (s + 17) [if b then 58 else 54] rfl ?_ ?_,
+    atSpan short (s + 19) [if b then 62 else 8] rfl ?_ ?_, rfl, rfl, rfl, rfl⟩
+  all_goals cases short <;> cases b <;> first
     | rfl
     | exact .int _ (VarintWire.single (by decide +kernel) (by decide +kernel)) (by decide) (by decide +kernel)
 
 private theorem chunkFields (b : Bool) :
-    FlatChunkFields types reader (chunkSpans (if b then 57 else 32) (if b then 81 else 56)) (chunk b) := by
+    FlatChunkFields types (reader short) (chunkSpans (if b then 57 else 32) (if b then 81 else 56)) (chunk short b) := by
   let s := if b then 57 else 32
-  refine ⟨by simp [chunkSpans], .inl rfl, atSpan (s + 1) [0] rfl (by cases b <;> rfl) ?_,
+  refine ⟨by simp [chunkSpans], .inl rfl, atSpan short (s + 1) [0] rfl (by cases b <;> rfl) ?_,
     ?_, rfl, rfl, rfl, rfl⟩
-  · change IntWire reader .i64 [0] 0
+  · change IntWire (reader short) .i64 [0] 0
     exact .int _ (.last 0 (by decide)) (by decide) (by decide)
-  · refine ⟨s + 3, columnBytes b, footer.drop (s + 24), 31, metadataSpans (s + 3) 1, ?_, ?_,
-      rfl, columnIndex 30 _ b, ?_, ?_⟩
+  · refine ⟨s + 3, columnBytes short b, (footer short).drop (s + 24), 31, metadataSpans (s + 3) 1, ?_, ?_,
+      rfl, columnIndex short 30 _ b, ?_, ?_⟩
     · cases b <;> rfl
-    · rw [slice]; cases b <;> rfl
-    · cases b <;> decide
+    · rw [slice short]; cases b <;> rfl
+    · cases b <;> decide +revert
     · cases b
-      · exact columnFields false
-      · exact columnFields true
+      · exact columnFields short false
+      · exact columnFields short true
 
-private theorem groupFields : FlatGroupFields types reader groupSpans group := by
-  refine ⟨?_, atSpan 83 [108] rfl rfl ?_, atSpan 85 [4] rfl rfl ?_, rfl, rfl⟩
-  · exact ⟨31, 82, rfl, [44], _, footer.drop 82, _, .short rfl rfl (by decide), by decide,
-      chunksIndex 29, .cons (chunkFields false) (.cons (chunkFields true) .nil), by rw [slice]; rfl, rfl⟩
-  all_goals exact .int _ (VarintWire.single (by decide) (by decide)) (by decide) (by decide)
+private theorem groupFields : FlatGroupFields types (reader short) groupSpans (group short) := by
+  refine ⟨?_, atSpan short 83 [108] rfl rfl ?_, atSpan short 85 [4] rfl rfl ?_, rfl, rfl⟩
+  · exact ⟨31, 82, rfl, [44], _, (footer short).drop 82, _, .short rfl rfl (by decide), by decide +revert,
+      chunksIndex short 29, .cons (chunkFields short false) (.cons (chunkFields short true) .nil), by rw [slice short]; rfl, rfl⟩
+  all_goals exact .int _ (VarintWire.single (by decide +revert) (by decide +revert)) (by decide) (by decide +revert)
 
-private theorem fileWire : FlatMetadataWire types reader 0 88 metadata := by
-  refine ⟨31, footer, [], fileSpans, rfl, fileIndex, by decide, by simp [slice], rfl, ?_⟩
-  refine ⟨by simp [fileSpans], atSpan 1 [4] rfl rfl ?_, ?_, atSpan 27 [4] rfl rfl ?_, ?_, rfl⟩
-  · exact .int _ (.last 4 (by decide)) (by decide) (by decide)
-  · exact ⟨3, 26, rfl, [60], _, footer.drop 26, _, .short rfl rfl (by decide), by decide, schemaIndex 31,
-      .cons rootFields (.cons (leafFields false) (.cons (leafFields true) .nil)), by rw [slice]; rfl, rfl⟩
-  · exact .int _ (.last 4 (by decide)) (by decide) (by decide)
-  · exact ⟨29, 87, rfl, [28], _, [0], _, .short rfl rfl (by decide), by decide,
-      .cons (groupIndex 27) (by decide) .nil, .cons groupFields .nil, by rw [slice]; rfl, rfl⟩
+private theorem fileWire : FlatMetadataWire types (reader short) 0 88 (metadata short) := by
+  refine ⟨31, footer short, [], fileSpans, rfl, fileIndex short, by decide +revert, by simp [slice], rfl, ?_⟩
+  refine ⟨by simp [fileSpans], atSpan short 1 [4] rfl rfl ?_, ?_, atSpan short 27 [4] rfl rfl ?_, ?_, rfl⟩
+  · exact .int _ (.last 4 (by decide)) (by decide) (by decide +revert)
+  · exact ⟨3, 26, rfl, [60], _, (footer short).drop 26, _, .short rfl rfl (by decide), by decide +revert, schemaIndex 31,
+      .cons (rootFields short) (.cons (leafFields short false) (.cons (leafFields short true) .nil)), by rw [slice short]; rfl, rfl⟩
+  · exact .int _ (.last 4 (by decide)) (by decide) (by decide +revert)
+  · exact ⟨29, 87, rfl, [28], _, [0], _, .short rfl rfl (by decide), by decide +revert,
+      .cons (groupIndex short 27) (by decide +revert) .nil, .cons (groupFields short) .nil, by rw [slice short]; rfl, rfl⟩
 
-private theorem validFooter : Footer.FlatTypedValid types 60 2 metadata where
+private theorem validFooter : Footer.FlatTypedValid types 60 2 (metadata short) where
   version := .inr rfl
   depthFits := by decide
   schema := Ordered.V2Plain.Examples.validFooter.schema
@@ -157,17 +169,21 @@ private theorem validFooter : Footer.FlatTypedValid types 60 2 metadata where
   groups := by
     intro g mem
     cases List.mem_singleton.mp mem
-    refine ⟨by decide, by decide, rfl, ?_⟩
-    simp [group, chunk, Ordered.V2Plain.Examples.chunk, Footer.ColumnBounds, Footer.OptionalInterval, Footer.DataInterval]
+    refine ⟨by simp [group], by simp [group], rfl, ?_⟩
+    cases short <;> simp [group, chunk, total, Ordered.V2Plain.Examples.chunk, Footer.ColumnBounds,
+      Footer.OptionalInterval, Footer.DataInterval]
 
 private def bFrame : Page.Frame := ⟨⟨6, 8, none, .dataV2 ⟨2, 1, 2, 0, 2, 0, true⟩⟩, ⟨31, 52⟩, ⟨52, 60⟩⟩
 
-private theorem bFrames : Page.HeaderWire.ChunkFrames limits.column.framing source ⟨31, 60⟩ [bFrame] := by
+private theorem yFrames : Page.HeaderWire.ChunkFrames limits.column.framing (input short) ⟨4, 31⟩ [optionalFrame 4] :=
+  optionalFrames 4 (by decide +kernel +revert) (by decide +kernel +revert)
+
+private theorem bFrames : Page.HeaderWire.ChunkFrames limits.column.framing (input short) ⟨31, 60⟩ [bFrame] := by
   let hdr := headerBytes.set 5 16
-  have h : Page.HeaderWire.sourceSlice source 31 52 = hdr := by decide +kernel
-  refine ⟨by decide, by decide +kernel, by decide, ?_⟩
+  have h : Page.HeaderWire.sourceSlice (input short) 31 52 = hdr := by decide +kernel +revert
+  refine ⟨by decide, by decide +kernel +revert, by decide, ?_⟩
   refine .cons ⟨⟨by decide, rfl, by decide, rfl, rfl, by decide⟩, ?_, by decide⟩ (.nil 60)
-  change Page.HeaderWire.HeaderV2Wire {} (Page.HeaderWire.sourceSlice source 31 52) bFrame.value
+  change Page.HeaderWire.HeaderV2Wire {} (Page.HeaderWire.sourceSlice (input short) 31 52) bFrame.value
   rw [h]
   let fields := FlatColumn.Expanded.OptionalChunkBytesExamples.headerFields.set 2 (3, .int .i32 8)
   refine ⟨fields, ?_, ?_, ?_⟩
@@ -193,7 +209,7 @@ private theorem block : Compression.Snappy.Wire.Decodes [4, 0, 0, 10, 1, 0] [0, 
       (.cons (.copy2 (tag := 10) (offset := [1, 0]) (by decide) rfl) .nil)
   · exact .cons (.literal [0]) (.cons (.copy 3 (by decide) (by decide)) (.nil _))
 
-private theorem ySlots : Slots .uncompressed source (optionalFrame 4) (.int32 .optional) [some (5 : Int32), none] := by
+private theorem ySlots : Slots .uncompressed (input short) (optionalFrame 4) (.int32 .optional) [some (5 : Int32), none] := by
   refine ⟨_, .optional, .ofList [3, 1], [5, 0, 0, 0], rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_, ?_⟩
   · let run := Hybrid.Run.packed 1 [1]
     have mask := Hybrid.Wire.next (width := 1) (remaining := 2) (run := run)
@@ -201,34 +217,34 @@ private theorem ySlots : Slots .uncompressed source (optionalFrame 4) (.int32 .o
     rw [show run.wire 1 ++ [] = [3, 1] by decide +kernel,
       show (run.values 1).take 2 ++ [] = [1, 0] by decide +kernel] at mask
     exact ⟨[1, 0], mask, rfl⟩
-  · exact ⟨1, 2, 0, 2, some true, rfl, by decide, by decide, rfl, [5, 0, 0, 0], by decide +kernel,
+  · exact ⟨1, 2, 0, 2, some true, rfl, by decide, by decide, rfl, [5, 0, 0, 0], by decide +kernel +revert,
       rfl, rfl, .uncompressed, rfl, rfl⟩
   · exact ⟨[[5, 0, 0, 0]], rfl, .cons ⟨rfl, rfl⟩ .nil⟩
 
-private theorem bSlots : Slots .snappy source bFrame (.byteArray .optional) [none, some Bytes.empty] := by
+private theorem bSlots : Slots .snappy (input short) bFrame (.byteArray .optional) [none, some Bytes.empty] := by
   refine ⟨_, .optional, .ofList [3, 2], [0, 0, 0, 0], rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_, ?_⟩
   · exact ⟨[0, 1], Int32ByteArrayGroup.V2Plain.ByteArray.Examples.levels, rfl⟩
-  · exact ⟨1, 2, 0, 2, some true, rfl, by decide, by decide, rfl, [4, 0, 0, 10, 1, 0], by decide +kernel,
+  · exact ⟨1, 2, 0, 2, some true, rfl, by decide, by decide, rfl, [4, 0, 0, 10, 1, 0], by decide +kernel +revert,
       rfl, rfl, .snappy, rfl, block⟩
   · refine ⟨rfl, ?_⟩
     change ∀ x ∈ [Bytes.empty], x.length < Plain.ByteArray.lengthLimit
     simp [Plain.ByteArray.lengthLimit]
 
-private theorem fits (b : Bool) : Int32ByteArrayGroup.V2Plain.ChunkFits limits.column group (chunk b) :=
-  ⟨by decide, by simp [chunk, Ordered.V2Plain.Examples.chunk], by simp [chunk, Ordered.V2Plain.Examples.chunk],
+private theorem fits (b : Bool) : Int32ByteArrayGroup.V2Plain.ChunkFits limits.column (group short) (chunk short b) :=
+  ⟨by decide +revert, by simp [chunk, Ordered.V2Plain.Examples.chunk], by simp [chunk, Ordered.V2Plain.Examples.chunk],
     rfl, rfl, by decide +revert, by decide +revert⟩
 
-private def mixed : File limits where
-  bytes := source
-  fileCap := by decide +kernel
+private def fixture (short : Bool) : File limits where
+  bytes := input short
+  fileCap := by decide +kernel +revert
   footer := ⟨60, 148⟩
-  metadata := metadata
+  metadata := metadata short
   types := types
-  framed := by constructor <;> decide +kernel
+  framed := by constructor <;> decide +kernel +revert
   wire := by
-    rw [show Footer.footerLength source = 88 by decide +kernel]
-    exact fileWire
-  validated := validFooter
+    rw [show Footer.footerLength (input short) = 88 by decide +kernel +revert]
+    exact fileWire short
+  validated := validFooter short
   schema := schema
   leaves := Ordered.V2Plain.Examples.mixed.leaves
   groups := [columns]
@@ -236,17 +252,50 @@ private def mixed : File limits where
     refine .cons ⟨rfl, ?_⟩ .nil
     intro i
     rcases ordinal i with rfl | rfl
-    · refine ⟨chunk false, rfl, rfl, fits false, .uncompressed, ⟨4, 31⟩, [optionalFrame 4],
-        [[some (5 : Int32), none]], rfl, by decide +kernel, optionalFrames 4 (by decide +kernel) (by decide +kernel),
-        .cons ⟨ySlots, ?_, ?_, trivial⟩ .nil, rfl⟩
+    · refine ⟨chunk short false, rfl, rfl, fits short false, .uncompressed, ⟨4, 31⟩, [optionalFrame 4],
+        [[some (5 : Int32), none]], rfl, by decide +kernel +revert, yFrames short,
+        .cons ⟨ySlots short, ?_, ?_, trivial⟩ .nil, rfl⟩
       · intro _ eq; contradiction
       · unfold Int32ByteArrayGroup.V2Plain.PageFits; decide
-    · refine ⟨chunk true, rfl, rfl, fits true, .snappy, ⟨31, 60⟩, [bFrame], [[none, some Bytes.empty]],
-        rfl, by decide +kernel, bFrames, .cons ⟨bSlots, ?_, ?_, ?_⟩ .nil, rfl⟩
+    · refine ⟨chunk short true, rfl, rfl, fits short true, .snappy, ⟨31, 60⟩, [bFrame], [[none, some Bytes.empty]],
+        rfl, by decide +kernel +revert, bFrames short, .cons ⟨bSlots short, ?_, ?_, ?_⟩ .nil, rfl⟩
       · intro _ eq; contradiction
       · unfold Int32ByteArrayGroup.V2Plain.PageFits; decide
       · change ∀ x ∈ [Bytes.empty], x.length ≤ 0
         simp
+
+private def mixed := fixture false
+
+private theorem mixedSizes : mixed.ExactSizes := by
+  intro g mem c col
+  cases List.mem_singleton.mp mem
+  change c ∈ [chunk false false, chunk false true] at col
+  rcases List.mem_cons.mp col with rfl | last
+  · exact ⟨⟨4, 31⟩, [optionalFrame 4], by decide +kernel, yFrames false, by decide +kernel⟩
+  · cases List.mem_singleton.mp last
+    exact ⟨⟨31, 60⟩, [bFrame], by decide +kernel, bFrames false, by decide +kernel⟩
+
+private theorem shortSize : ¬ (fixture true).ExactSizes := by
+  intro sizes
+  have bad := sizes (group true) List.mem_cons_self (chunk true true) (.tail _ List.mem_cons_self)
+  have pos : Page.columnSpan 60 (chunk true true).metadata = some ⟨31, 60⟩ := by decide +kernel
+  have wrong := (Sizes.expanded_iff pos (bFrames true)).mp bad
+  change (26 : Int) = 27 at wrong
+  contradiction
+
+public theorem size_boundary :
+    let incorrect := Bytes.ofList (source.toList.set 135 52)
+    ∃ good bad : File limits, good.bytes = source ∧ good.ExactSizes ∧
+      bad.bytes = incorrect ∧ bad.denote = good.denote ∧
+      Ordered.Codec.readFile limits incorrect = .ok good.denote ∧
+      ¬ ∃ other : File limits, other.bytes = incorrect ∧ other.ExactSizes := by
+  have table (s : Bool) : (fixture s).denote = ⟨schema, [columns.toRows].flatten⟩ := rfl
+  have same := (table true).trans (table false).symm
+  have read := (fixture true).readFile_complete
+  rw [same] at read
+  refine ⟨mixed, fixture true, rfl, mixedSizes, rfl, same, read, ?_⟩
+  rintro ⟨other, bytes, sizes⟩
+  exact shortSize ((other.exactSizes_congr (fixture true) bytes).mp sizes)
 
 public theorem mixed_read : source.length = 156 ∧
     ∃ rows : Scan.Table schema WholeFile.Value, Ordered.Codec.readFile limits source = .ok ⟨schema, rows⟩ ∧
@@ -276,9 +325,8 @@ public theorem mixed_ipc :
     intro g mem
     cases List.mem_singleton.mp mem
     constructor <;> decide +kernel
-  have written := mixed.emit_ipc q caps
-  obtain ⟨_, _, _, _, _, _, _, recovered⟩ := mixed.readGroups_emit q caps
-  refine ⟨mixed.denote.rows, _, mixed.readFile_complete, written, ?_, recovered⟩
+  obtain ⟨_, read, written, recovered⟩ := mixed.accounted_ipc mixedSizes q caps
+  refine ⟨mixed.denote.rows, _, read, written, ?_, recovered⟩
   -- Only the length is borrowed from the codec-0 regression.
   obtain ⟨bytes, converted, size, _⟩ := Ordered.V2Plain.Examples.mixed_ipc
   rw [Ordered.V2Plain.Examples.mixed_reordered_convert] at converted
