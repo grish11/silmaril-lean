@@ -46,7 +46,7 @@ right, and braces delimit branch and loop bodies.
 | ✓ Enqueue, newest pending read, fork/join, guard and buffer threading, prefix flushes and program closure | §3.3, 449–532, 559 | [`pb`, `pt`, `ptso`, `unrollTso`, `unrollOmegaTso`][buf] |
 | ✓ Finite observations by linearisation and empty-buffer footprints | §3.4, 892–899 | [`Lin`, `zeroFp`, `Exec`, `Cmd.exec`][exec] |
 | ✓ Fence at any command position | §3.5, 938–946 | [`FCmd`][fence], [`FCmd.exec`][exec]. There is no printed fence PO rule. |
-| ✓ Finite and infinite chains of executions, projection | §3.6, 956–983 | [`TsoPhasedFrom`, `TsoPhasedSeq`][exec], [`Phased.proj`][phases] |
+| ✓ Finite and infinite chains of executions, projection | §3.6, 956–983 | [`TsoPhasedFrom`, `TsoPhasedSeq`][exec], [`Phased.proj`][phases], [program observations][obs] |
 
 [The existing pomset and SPARC modules](sparc-tso-pomsets.md) supply these
 denotations. Operators carry their mathematical functions. There is no
@@ -73,10 +73,50 @@ implicit read-modify-write, short circuit, or separate load command.
   and empty buffers in the footstep. To restrict the entire initial
   state to empty buffers, require `BState.Zeta` separately.
 
+## Observing a quoted loop
+
+Import [`Observation.Thms`][obsthms]. For a program `p` of either command
+type and a state `σ`, use [`Phased.executionsFrom p.ptso σ`][obs] for
+the literal coinductive reading, or `Phased.chainsFrom p.ptso σ` for
+the sequence reading. Both require the projection to be isomorphic to
+a member of the **program's** denotation. Taking the union over initial
+states and using `{P}` for the denotation gives the corresponding
+reading of the paper's execution pomsets of `P` (lines 964–966).
+
+[These consequences][obsthms] connect the existing clauses.
+
+* `exec_iff_single` identifies finite execution endpoints with single-phase
+  observations. `FCmd.ofCmd_ptso` and `FCmd.ofCmd_exec` preserve the
+  observations of embedded commands.
+* `finite_pt_while_iff` characterises finite loop pomsets at arbitrary
+  buffer endpoints, including outer flushes. It uses
+  [`not_finite_unrollOmegaTso`][unbuf]. A finite **number** of unfoldings
+  alone does not imply a finite pomset if the body can diverge.
+* `while_stream` constructs a chain from an ω-unrolling whose guard/body
+  pairs admit finite executions with matching endpoints. This is a
+  sufficient condition. Arbitrary phases need not follow iteration
+  boundaries. Both loop rules cover `Cmd` and `FCmd`.
+* [Quoted examples][obstests] include `while false` with a divergent
+  body and `while true do skip`. The latter has no finite execution
+  and has an infinite chain from every finite state.
+* For `spin` above, `Cmd.par_while_infinite` gives an infinite member
+  of the TSO denotation. Every sequence observation has finite projection.
+  In fact `Cmd.par_chainsFrom_subsingleton` bounds **every** top-level
+  §3.1 parallel program to at most one phase. Each side is nonempty.
+  Events on opposite sides are incomparable, whereas distinct phases
+  order all their events. This structural restriction explains the
+  §3.6 example under the sequence reading, without any claim about
+  hardware fairness or the literal greatest fixed point.
+
+For a finite observable **order**, see [`Schedule.Observed`][order].
+[`soundness_exec`][sound] gives a linearisation with a TSO-consistent
+candidate order on the unbuffered pomset from the execution's initial
+global state. This is a §4.1 result for `Cmd`.
+
 ## Verification and limits
 
 ```sh
-lake --wfail build +Silmaril.Semantics.SparcTso.Quotation.Tests
+lake --wfail build +Silmaril.Semantics.SparcTso.Quotation.Tests +Silmaril.Semantics.SparcTso.Observation.Tests
 ```
 
 [Tests][tests] check constructor equalities, hygiene, rejected terms,
@@ -129,3 +169,9 @@ or institution law is assumed here.
 [pom]: ../../../Silmaril/Semantics/Pomset/Defs.lean
 [cmdlaws]: ../../../Silmaril/Semantics/SparcTso/Laws/Thms.lean
 [sc]: ../../../Silmaril/X86/MemoryModel/SparcTsoSC/Exec/Thms.lean
+[obs]: ../../../Silmaril/Semantics/SparcTso/Observation/Defs.lean
+[obsthms]: ../../../Silmaril/Semantics/SparcTso/Observation/Thms.lean
+[obstests]: ../../../Silmaril/Semantics/SparcTso/Observation/Tests.lean
+[unbuf]: ../../../Silmaril/Semantics/SparcTso/Unbuffer/Thms.lean
+[order]: ../../../Silmaril/Semantics/SparcTso/Schedule/Defs.lean
+[sound]: ../../../Silmaril/Semantics/SparcTso/Soundness/Thms.lean
