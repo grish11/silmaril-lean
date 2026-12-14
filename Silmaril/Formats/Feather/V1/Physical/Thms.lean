@@ -2,8 +2,10 @@ module
 
 public import Silmaril.Formats.Feather.V1.Physical.Defs
 public import Silmaril.Prelude.Bytes.Equiv.Thms
+public import Silmaril.Formats.Feather.V1.Metadata.Thms
 import Silmaril.Proofs.Formats.Feather.V1.Physical
 import Silmaril.Proofs.Formats.Feather.V1.PhysicalColumnCongr
+import Silmaril.Proofs.Formats.Feather.V1.PhysicalCongr
 import Silmaril.Formats.Feather.V1.Category.Thms
 
 public section
@@ -140,6 +142,19 @@ theorem ColumnsWire.congr_of_equiv {input input' : KBytes}
     ColumnsWire input' numRows cursor columns cells stop :=
   Proofs.Formats.Feather.V1.PhysicalColumnCongr.columnsWire_congr_of_equiv
     inputWf input'Wf content range wire
+
+/-- A mixed physical whole-file witness transports across well-formed,
+content-equivalent `KBytes` by re-framing the target input at the same metadata
+window, preserving the same table, tagged cells and physical observation. -/
+theorem Wire.congr_of_equiv {input input' : KBytes}
+    (inputWf : input.wf = true) (input'Wf : input'.wf = true)
+    (content : input ≈ input') {framing : LegacyFraming input} {table : Table}
+    {cells : List Cells} {observation : List PhysicalColumn}
+    (wire : Wire framing table cells observation) :
+    Wire (Metadata.LegacyFraming.congr_of_equiv inputWf input'Wf content framing)
+      table cells observation :=
+  Proofs.Formats.Feather.V1.PhysicalCongr.wire_congr_of_equiv
+    inputWf input'Wf content wire
 
 /-- For a fixed framing, the mixed physical relation is functional: the bytes
 determine the table, the tagged cells and the physical columns. -/
