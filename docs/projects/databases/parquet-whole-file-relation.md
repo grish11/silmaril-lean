@@ -1155,6 +1155,41 @@ check the unchanged source of the reordered `z, y` request at depth
 two. In a separate metadata copy, extending GZIP `x` to end at byte
 107 crosses the footer start at 106 and yields `.pageInterval`.
 
+#### Compact lists in file metadata
+
+The [Compact collection laws](../../../Silmaril/Formats/ThriftCompact/Wire/Collection/Thms.lean)
+cover the shared list and set header and the typed list reader.
+`CollectionHeaderWire` gives the element tag and either a short count
+from 0 to 14 or an extended count from 15 to 2³¹ − 1. The extended
+count uses an unsigned varint of at most five bytes in the reader's
+canonical or permissive mode. Both forms enforce `maxCollectionSize`.
+
+`readList_wire` takes a uniform decoding law for one element and
+independent contiguous encodings in list order. The returned cursor
+advances by the header length plus the total payload length.
+`CollectionHeaderWire.extent` bounds that cursor and identifies the
+untouched suffix. `readList_i32_wire` discharges the element law using
+signed ZigZag wire evidence.
+
+The [unchanged footer slice](../../../Silmaril/Formats/Parquet/Footer/Metadata/Examples.lean)
+of the `z, y` fixture gives the following checks. Offsets are relative
+to the start of the footer at file byte 106.
+
+| Footer list | Start | First unread byte | Verified result |
+| --- | --- | --- | --- |
+| Schema | 3 | 4 | Header for four structs |
+| Row groups | 42 | 43 | Header for one struct |
+| Column chunks | 44 | 45 | Header for three structs |
+| Column encodings | 51, 76, 101 | 54, 79, 104 | Complete lists `[0, 3]` |
+
+The [metadata parser](../../../Silmaril/Formats/Parquet/Footer/Metadata/Defs.lean)
+also reads paths as lists of UTF-8 strings. The structural pass indexes
+field spans before typed projection and enforces nesting depth, field
+count and binary byte limits. Its existing struct wire grammar excludes
+list fields. Proving that pass accepts nested lists, then projecting
+their structs and paths at the recorded spans, remains necessary to
+derive `readMetadataPrefix` success.
+
 #### Native Arrow IPC readback of a selected INT32 column
 
 [`ToIpc.convert_readback_int32`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Thms.lean)
