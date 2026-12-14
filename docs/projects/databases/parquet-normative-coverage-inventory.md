@@ -9,7 +9,7 @@ coverage. A listed family is not admitted by this document.
 | --- | --- | --- |
 | File envelope and footer | `PAR1`/trailer, footer length, compact-Thrift metadata, bounds, and version policy | [`WholeFile.Ordered.V2Int32.File`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int32/Defs.lean) composes plaintext framing, exact Compact footer bytes, flat INT32 validation and independent V2 PLAIN chunks at every leaf and group. [`Snapshot.check_flat_typed_wire`](../../../Silmaril/Formats/Parquet/Snapshot/Footer/Wire/Thms.lean) admits the corresponding mixed INT32/BYTE_ARRAY footer from exact Compact bytes and strict schema, count and interval invariants. |
 | Schema tree | Ordered root and leaves, duplicate names, physical types, repetition, converted/logical annotations | Flat leaves are covered by existing bindings. Nested paths and logical annotations remain separate clauses. |
-| Row groups and chunks | Every referenced row group and column chunk, source offsets, compressed/uncompressed sizes, and row counts | `WholeFile.Ordered` checks every footer row group and every leaf chunk, in footer order, for files whose leaves are all flat uncompressed PLAIN INT32 or BYTE_ARRAY (any number, any order). `readFile_valid` proves its reader sound. Other physical types and codecs are rejected there. [`V2Plain.File.readFile_complete`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Reader/Thms.lean) proves whole-file reader admission and exact table agreement for independent flat codec-0 V2 PLAIN witnesses under the limits and policy below. |
+| Row groups and chunks | Every referenced row group and column chunk, source offsets, compressed/uncompressed sizes, and row counts | `WholeFile.Ordered` checks every footer row group and every leaf chunk, in footer order, for files whose leaves are all flat uncompressed PLAIN INT32 or BYTE_ARRAY (any number, any order). `readFile_valid` proves its reader sound. Other physical types and codecs are rejected there. [`V2Plain.File.readFile_complete`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Reader/Thms.lean) proves whole-file reader admission and exact table agreement for independent flat codec-0 V2 PLAIN witnesses under the limits and policy below. For the codec-0/raw-Snappy profile, [`Codec.V2Plain.File.accounted`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Sizes/Thms.lean) derives both header-inclusive chunk totals and actual size bounds under the independent `File.ExactSizes` restriction. |
 | Page framing | Page headers, V1/V2 body sizes, dictionary pages, CRC policy, and page ordering | Existing page modules cover selected profiles. Whole-file aggregation is pending outside the fixed profile. |
 | Encodings | PLAIN, dictionary, RLE/bit-packed levels, DELTA_BINARY_PACKED, DELTA_LENGTH_BYTE_ARRAY, DELTA_BYTE_ARRAY, and BYTE_STREAM_SPLIT | PLAIN and selected delta/dictionary profiles are supported independently. `BIT_PACKED` is legacy and unsupported in the current whole-file profile. Cross-product completeness is pending. |
 | Compression | UNCOMPRESSED, SNAPPY, GZIP, LZ4_RAW, ZSTD, Brotli, legacy LZ4, and LZO codec IDs and framing | UNCOMPRESSED and selected modern codec readers are supported by separate profiles. LZO is explicitly unsupported here. `WholeFile.Ordered.V2Int32.valid` allows independent chunk witnesses for codecs 0, 2 and 5 (Hadoop-framed legacy LZ4). Its projected conversion theorem requires codec 0 for every selected chunk. `WholeFile.Ordered.Codec` admits whole files of flat PLAIN INT32/BYTE_ARRAY leaves whose chunks independently use UNCOMPRESSED or raw SNAPPY. Each chunk is bound to its footer codec. The reader is proved sound (`readFile_valid`). [`Codec.V2Plain.File.readFile_complete`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Thms.lean) derives admission and exact table agreement from independent flat V2 witnesses and reader bounds. `WholeFile.Ordered.Zstd` extends that point with per-chunk ZSTD for both kinds. It reuses the proved codec-6 page support, its reader is proved sound, and the UNCOMPRESSED/SNAPPY point is proved included. `WholeFile.Ordered.Lz4Raw` further adds per-chunk LZ4_RAW for both kinds through the common column walk and PLAIN callback, with each LZ4_RAW page bound to the specified page-body relation; its reader is proved sound and the ZSTD point is included. `WholeFile.Ordered.Gzip` further adds per-chunk GZIP for both kinds through the common column walk and PLAIN callback, with each GZIP page bound to the RFC 1952 page-body relation. Its reader decodes one member per page and is proved sound, and the LZ4_RAW point is included. Joins with Brotli, LZO and legacy LZ4 remain pending; those chunks are rejected. [`PageBody`](parquet-page-body.md) specifies UNCOMPRESSED, GZIP (the RFC 1952 `ContainerSpec.GzipFile`), raw SNAPPY, single-frame dictionary-free ZSTD, LZ4_RAW and legacy LZ4 (the single-chunk Hadoop-framed profile [`Lz4Hadoop.Frames`](parquet-lz4-hadoop.md), no raw fallback) V1/V2 page bodies independently of decoders. The readers are proved sound for these and exact for UNCOMPRESSED, raw SNAPPY and LZ4_RAW. Every Snappy chunk of an `Ordered.Codec` derivation and every ZSTD chunk of an `Ordered.Zstd` derivation is bound to it page by page. Multi-frame, skippable-frame or dictionary ZSTD remain open; GZIP pages are bound to it in the `Ordered.Gzip` point. |
@@ -219,10 +219,28 @@ Direct native emission of its b,y rows produces a 520-byte stream
 with strict readback. The physical tree BYTE_ARRAY binder requires
 codec 0. The ordered reader and native writer are composed directly.
 
-The ordered reader caps both declared chunk sizes. This result does
-not establish that the raw chunk total equals the sum of page headers
-and expanded bodies, or that chunk intervals are pairwise disjoint
-within or across groups. Other codecs, logical or nested types and
-completeness across Parquet 2.14.0 are outside this admission theorem.
+The pinned [PageHeader sizes](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L834-L838)
+exclude the header. Both [ColumnMetaData totals](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L925-L930)
+include each original header. [`Slots.sizes`, `Column.parts` and `Column.exact_iff`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Sizes/Thms.lean)
+count every header and raw level prefix once in each chunk total.
+The expanded suffix contributes four bytes per present INT32 or
+four bytes plus the payload length per present BYTE_ARRAY. Nulls
+consume no suffix bytes. Contiguous framing determines the stored
+total. [`File.ExactSizes`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Sizes/Defs.lean)
+requires the expanded total to match the original framed pages of
+every chunk. `File.accounted_ipc` transfers both footer caps to the
+actual chunk sizes and retains ordered table and native IPC admission.
+
+The ordered reader caps both declarations without checking the
+expanded sum. [`size_boundary`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Examples.lean)
+changes only the b declaration from 27 to 26. The same table is
+admitted, but no independent witness for those bytes at the same
+limits satisfies `File.ExactSizes`. The separate recursive
+[plain leaf reader](../../../Silmaril/Formats/Parquet/RecursiveSchema/Repeated/PlainLeaf/Chunk/Defs.lean)
+checks the expanded sum for its supported carriers.
+
+Pairwise disjointness of chunk intervals within and across groups,
+row-group byte totals, other codecs, logical or nested types and
+completeness across Parquet 2.14.0 remain outside this theorem.
 
 Pinned references: [Parquet file and pages](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/README.md), [Thrift IDL](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift), [Encodings](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/Encodings.md), and [Logical types](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/LogicalTypes.md).

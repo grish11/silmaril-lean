@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.ExampleBytes
-public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Binary.Thms
+public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Sizes.Thms
 import Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Mixed
 
 public section
@@ -11,6 +11,18 @@ namespace Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Examples
 open Silmaril.Relational
 open Ordered.V2Plain.Binary (row)
 open Arrow.RecursiveSchema.Binary.Stream.Writer (emit Readback)
+
+/-- At offset 135, changing Compact field 6 from 54 to 52 declares
+26 bytes for b instead of 27 (21 header, 2 levels, 4 PLAIN).
+The reader still admits the same table. No alternative independent
+witness at these limits can satisfy the expanded-size rule. -/
+theorem size_boundary :
+    let incorrect := Bytes.ofList (source.toList.set 135 52)
+    ∃ good bad : File limits, good.bytes = source ∧ good.ExactSizes ∧
+      bad.bytes = incorrect ∧ bad.denote = good.denote ∧
+      Ordered.Codec.readFile limits incorrect = .ok good.denote ∧
+      ¬ ∃ other : File limits, other.bytes = incorrect ∧ other.ExactSizes :=
+  Proofs.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Mixed.size_boundary
 
 /-- The mixed-codec file has the same table as the original 154-byte file. -/
 theorem mixed_read : source.length = 156 ∧
