@@ -89,6 +89,11 @@ def expectedAtArrowSlots : Formats.Arrow.TimestampBatch.Column expectedAtArrowBi
   [some (expectedAtArrowBinding.metadata.decode (-1)), none,
     some (expectedAtArrowBinding.metadata.decode 1700000000123456789)]
 
+/-- The thin direct adapter produces exactly the existing nullable single-batch
+Arrow TIMESTAMP writer input for the fixture's first timestamp column. -/
+def expectedAtArrowObservation : Formats.Arrow.TimestampBatch.Observation :=
+  ⟨expectedAtArrowBinding, expectedAtArrowSlots⟩
+
 def readAsExpected : Except ProfileError (List PhysicalColumn) → Bool
   | .ok observation => decide (observation = expected)
   | .error _ => false
@@ -112,6 +117,16 @@ theorem fixture_at_observed :
     (match readFile fixtureFraming with
     | .ok columns => TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAt .utcOnly 0 columns
     | .error _ => .error (.missingColumn 0)) = .ok expectedAtObserved := by
+  rw [fixture_read_eq]
+  rfl
+
+/-- Running the direct adapter on the fixture's selected timestamp observation
+recovers the exact nullable Arrow writer input used by the stream emitter. -/
+theorem fixture_at_toArrowObservation :
+    (match readFile fixtureFraming with
+    | .ok columns => TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAtToArrowObservation
+        .utcOnly 0 columns
+    | .error _ => .error (.observe (.missingColumn 0))) = .ok expectedAtArrowObservation := by
   rw [fixture_read_eq]
   rfl
 

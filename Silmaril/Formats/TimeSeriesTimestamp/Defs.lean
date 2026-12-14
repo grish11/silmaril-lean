@@ -495,6 +495,49 @@ def observeTimestampColumnAt (policy : TimezonePolicy) (index : Nat)
   let some column := columns[index]? | throw (.missingColumn index)
   (observeTimestampColumn policy column).mapError (.column index ·)
 
+/-- Checked failures while adapting a selected Feather V1 timestamp observation to
+existing nullable Arrow TIMESTAMP writer input. -/
+inductive ArrowObservationError where
+  | observe (cause : TableTimestampColumnError)
+  | metadata (cause : EncodeError)
+  | row (index : Nat) (cause : EncodeError)
+  deriving DecidableEq, Repr
+
+/-- Encode the observed nullable instants to the checked Arrow TIMESTAMP slot type
+for one existing binding, preserving row order and null placement. -/
+def toArrowSlots (policy : TimezonePolicy) (binding : Formats.Arrow.TimestampBatch.Binding) :
+    Nat → List (Option Instant) →
+      Except ArrowObservationError (Formats.Arrow.TimestampBatch.Column binding)
+  | _, [] => .ok []
+  | index, none :: rest => do
+      let tail ← toArrowSlots policy binding (index + 1) rest
+      return none :: tail
+  | index, some instant :: rest => do
+      let payload ← (Arrow.encodeInt64 policy binding.metadata instant).mapError (.row index ·)
+      let tail ← toArrowSlots policy binding (index + 1) rest
+      return some (binding.metadata.decode payload) :: tail
+
+/-- Adapt one executable Feather V1 timestamp observation to the existing nullable
+single-batch Arrow TIMESTAMP writer input. This precise profile always emits
+`binding.nullable = true`: the selected Feather V1 timestamp observation retains
+name, temporal metadata, ordered instants, and null placement, but not whether
+nulls were forbidden at the source. -/
+def toArrowObservation (policy : TimezonePolicy) (observed : TimestampColumnObservation) :
+    Except ArrowObservationError Formats.Arrow.TimestampBatch.Observation := do
+  let metadata ← (toEncodeArrowMetadata observed.metadata).mapError .metadata
+  let _ ← (Arrow.checkEncodeMetadata policy metadata).mapError .metadata
+  let binding : Formats.Arrow.TimestampBatch.Binding := ⟨observed.name, true, metadata⟩
+  let slots ← toArrowSlots policy binding 0 observed.cells
+  return ⟨binding, slots⟩
+
+/-- Run the executable selected Feather V1 timestamp-column observation and adapt
+that success to the existing nullable single-batch Arrow TIMESTAMP writer input. -/
+def observeTimestampColumnAtToArrowObservation (policy : TimezonePolicy) (index : Nat)
+    (columns : List Physical.PhysicalColumn) :
+    Except ArrowObservationError Formats.Arrow.TimestampBatch.Observation := do
+  let observed ← (observeTimestampColumnAt policy index columns).mapError .observe
+  toArrowObservation policy observed
+
 end FeatherV1
 
 /-! ## SQLite explicitly tagged timestamp profiles and explicit SQL ordering -/
