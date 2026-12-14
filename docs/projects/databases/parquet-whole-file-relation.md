@@ -902,8 +902,25 @@ The [fixture checks](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Pla
 derive required `[2, -2]` and optional `[5, null]` and `[null, 5]` from
 the unchanged two-group file. `optionalSlotLimit` admits the last page
 at six bytes and two slots. Lowering the slot cap to one gives a
-`countLimit` error. Page admission alone does not establish column
-admission, source EOS or IPC writer admission.
+`countLimit` error.
+
+#### Column checks for one framed INT32 page
+
+[`FrameSlots.facts`](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/Frame/Thms.lean)
+derives equal stored and expanded sizes for codec 0, the level extents,
+equal row and slot counts, and the exact null count. A required page
+has no definition bytes or nulls and every slot is present.
+
+Given this independent witness and `PageFits`, `admitPage_iff_no_crc`
+proves that the column reader's PLAIN policy admits the header exactly
+when it carries no CRC. With matching leaf repetition, `runPage_ok`
+uses `decodeInt32_complete` to pass the output checks and return the
+witnessed slots. The CRC restriction belongs to header admission.
+
+[`requiredPage` and `secondOptionalPage`](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/Examples.lean)
+check both steps on the original frames for `[2, -2]` and `[null, 5]`.
+These results take a frame as input. They leave chunk selection,
+whole-column success, source EOS and IPC writer admission open.
 
 #### Arrow INT32 column read
 
