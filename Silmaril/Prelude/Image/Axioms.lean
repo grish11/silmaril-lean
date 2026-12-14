@@ -3,6 +3,8 @@ module
 import Silmaril.Prelude.Blob.Bytemuck.Thms
 import Silmaril.Prelude.Blob.Codec.Thms
 import Silmaril.Prelude.Blob.Facts.Thms
+import Silmaril.Prelude.Blob.Language.Thms
+import Silmaril.Prelude.Blob.Order.Thms
 import Silmaril.Prelude.Framing.Thms
 import Silmaril.Prelude.IEEE754.Thms
 import Silmaril.Prelude.SQLite.Abstract.Thms

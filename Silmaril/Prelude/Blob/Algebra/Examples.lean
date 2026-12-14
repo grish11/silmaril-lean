@@ -14,6 +14,10 @@ example {S : Type 1} [Image S] [Canon S] (s : S) : ∃ b : Blob, b = toBlob s :=
 example {S : Type} [Image S] [BlobLike S] [Bytes S] (s : S) :
     (s : Blob) = ofBytes (bytes s) := (coe_eq_toBlob s).trans (toBlob_eq_ofBytes s)
 
+example {S : Type} [Image S] [Canon S] [CoeTC S Blob]
+    (h : ∀ s : S, IsImage s (s : Blob)) (s : S) : (s : Blob) = toBlob s :=
+  (CoeAgrees.of_image h).coe_eq s
+
 -- An independent coercion gets no automatic certificate.
 section
 local instance : Coe ByteArray Blob := ⟨fun _ => empty⟩

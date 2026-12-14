@@ -13,6 +13,11 @@ namespace Silmaril.Blob
 universe u v
 variable {S : Type u} {T : Type v} [Image S] [Image T] [Bytes S] [Bytes T]
 
+/-- It suffices to show that the independently chosen coercion denotes an image. -/
+theorem CoeAgrees.of_image {R : Type u} [Image R] [Canon R] [CoeTC R Blob]
+    (h : ∀ s : R, IsImage s (s : Blob)) : CoeAgrees R :=
+  ⟨fun s => (Silmaril.Canon.image s).only (h s)⟩
+
 /-- Independent canonical and executable providers certify the same relation. -/
 theorem toBlob_eq_ofBytes [BlobLike S] (s : S) : toBlob s = ofBytes (bytes s) :=
   (Bytes.spec s).only (Silmaril.Canon.image s).mem

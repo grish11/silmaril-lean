@@ -108,6 +108,31 @@ theorem emit_of_serialize_of_readback {limits : ObservationLimits}
     emit limits binding batches = .ok wire :=
   Proofs.Formats.Arrow.TimestampStream.Writer.emit_of_serialize_of_readback serialized readback
 
+/-- For any row count, applying the writer's bitmap to the zero-filled ticks
+restores the nullable column. A well-formed slice with the same bytes suffices. -/
+theorem place_of_bitmap_bytes {binding : TimestampBatch.Binding}
+    (column : TimestampBatch.Column binding) (bitmap : KBytes)
+    (wf : bitmap.wf = true) (same : bitmap.toList = (Arrow.Writer.emitBitmap column).toList) :
+    (column.map (·.getD ⟨0⟩)).zipIdx.mapM (TimestampBatch.place bitmap) = .ok column :=
+  Proofs.Formats.Arrow.TimestampStream.Writer.place_of_bitmap_bytes column bitmap wf same
+
+/-- With default limits and a well-formed, admitted nullable Schema frame,
+every three-slot pattern produces a 192-byte record. The serializer and
+checked writer return the same framed stream, and the native reader recovers
+the binding and nullable ticks through the exact end marker. -/
+theorem emit_threeRow {binding : TimestampBatch.Binding} {schema : KBytes}
+    (nullable : binding.nullable = true)
+    (written : emitSchema {} binding = .ok schema)
+    (wf : schema.wf = true) (xs : List (Option Int64)) (rows : xs.length = 3) :
+    let column := xs.map (Option.map binding.metadata.decode)
+    ∃ record : KBytes,
+      let wire := schema ++ (record ++ StreamWriter.eos)
+      record.len = 192 ∧ TimestampBatch.Writer.emitRecord {} binding column = .ok record ∧
+      Internal.serialize {} binding [column] = .ok wire ∧
+      TimestampStream.read {} wire = .ok ⟨binding, [column]⟩ ∧
+      emit {} binding [column] = .ok wire :=
+  Proofs.Formats.Arrow.TimestampStream.Writer.emit_threeRow nullable written wf xs rows
+
 /-- With default limits and a well-formed, admitted nullable Schema frame, any
 two signed Int64 payloads separated by a null produce a 192-byte record.
 Both writers return the Schema, this record and EOS. The native reader
@@ -123,7 +148,7 @@ theorem emit_threeRow_middleNull {binding : TimestampBatch.Binding} {schema : KB
       Internal.serialize {} binding [column] = .ok wire ∧
       TimestampStream.read {} wire = .ok ⟨binding, [column]⟩ ∧
       emit {} binding [column] = .ok wire :=
-  Proofs.Formats.Arrow.TimestampStream.Writer.emit_threeRow_middleNull nullable written wf x y
+  emit_threeRow nullable written wf [some x, none, some y] rfl
 
 /-- Successful emission is an exact readback of the same binding and ordered
 nullable slots. In particular, the unit, timezone, signed ticks, nulls, and

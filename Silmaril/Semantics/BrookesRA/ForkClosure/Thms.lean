@@ -43,6 +43,12 @@ theorem null_subset (P : Behavior L V .generating X) (Q : Behavior L V .generati
     traces (parallel (asNull P) (asNull Q)).accepts ⊆ traces (parallel P Q).accepts :=
   Proofs.null_subset P Q
 
+/-- On the same generating-closed inputs, taking the generating closure of
+the null fork's output gives exactly the generating fork, for every frame and result. -/
+theorem saturate_null_parallel (P : Behavior L V .generating X) (Q : Behavior L V .generating Y) :
+    saturate .generating (parallel (asNull P) (asNull Q)).accepts = (parallel P Q).accepts :=
+  Proofs.saturate_null_parallel P Q
+
 /-- The null fork admits the starting trace but excludes its valid Loosen target.
 The generating fork admits the target with the same result. -/
 theorem separation (x : X) (y : Y) :
