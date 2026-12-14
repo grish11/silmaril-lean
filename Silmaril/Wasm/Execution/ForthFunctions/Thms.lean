@@ -131,6 +131,11 @@ theorem exec_iff (hs : StoreOk c.world.store) {reply : Answer H} :
       ∃ steps fuel, Effects.runM rules (handler o mi fuel) steps c = some (.inl reply) :=
   Proofs.Wasm.Execution.ForthFunctions.exec_iff hs
 
+/-- At a fixed grow oracle two finite host-free executions agree on the whole reply. -/
+theorem exec_unique (hs : StoreOk c.world.store) {a b : Answer H}
+    (ha : Effects.Exec rules (spec o mi) c a) (hb : Effects.Exec rules (spec o mi) c b) : a = b :=
+  Proofs.Wasm.Execution.ForthFunctions.exec_unique hs ha hb
+
 end Programs
 
 end Silmaril.Wasm.Execution.ForthFunctions

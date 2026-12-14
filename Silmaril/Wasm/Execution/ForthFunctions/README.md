@@ -77,3 +77,37 @@ bound execution costs, or implement a Wasm compiler or component runtime.
 ```sh
 make check CHECK_TARGETS="+Silmaril.Wasm.Execution.ForthFunctions.Thms +Silmaril.Wasm.Execution.ForthFunctions.Examples"
 ```
+
+## Stack typing and an exported word
+
+[Typed.Defs](Typed/Defs.lean) specializes the shared
+[Forth type system](../../../Calculi/Forth/Typed/Defs.lean). `Typed.system ready s`
+uses the interface resolved at `ready.store` while interpreting each known cell
+type with `ValOk s`. Both parameter and result shapes are reversed. Numeric and
+vector literals have their Wasm type. Raw reference literals have an opaque
+sort, which cannot discharge a parameter type. A reference received from Wasm
+can have a known reference type. The flag sort is i32. The rules still choose
+the flag test.
+
+[Typed.Thms](Typed/Thms.lean) proves that the generated dictionary implements
+its signature table. For any well-typed recursive dictionary, valid store extending
+the linked store, and well-typed live stack, code and frames, `runs_safe` proves
+that every run returns the prescribed shape, raises a Core trap or a valid thrown
+exception, or suspends with typed frames. `run?_safe` specializes this guarantee
+to the checked runner. Typing does not ensure termination or an answer to a host
+callout. [The GC example](Typed/Examples.lean) allocates a box, passes its fresh
+address through Forth, and reads it back. The same address fails preflight
+before allocation.
+
+[Realization.Defs](Realization/Defs.lean) adds an exported Wasm implementation
+of the Forth dictionary word `calculate` to both example modules.
+[Realization.Thms](Realization/Thms.lean) checks both finite typings for
+every suffix shape, executes both implementations and proves a singleton
+operational behavior for every stack suffix at the post-start store.
+`export_finishes` gives the Core invocation itself. This is a concrete
+realization at two linked stores, with no claim about arbitrary rewrites,
+later stores or compilation of other words.
+
+```sh
+make check CHECK_TARGETS="+Silmaril.Wasm.Execution.ForthFunctions.Typed.Thms +Silmaril.Wasm.Execution.ForthFunctions.Typed.Examples +Silmaril.Wasm.Execution.ForthFunctions.Realization.Thms"
+```

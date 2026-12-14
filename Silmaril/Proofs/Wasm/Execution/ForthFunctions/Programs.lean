@@ -110,4 +110,18 @@ theorem exec_iff (hs : StoreOk c.world.store) {reply : Answer H} :
     obtain ⟨k, _, run⟩ := (within_iff hs).mpr h
     exact ⟨k, run⟩
 
+theorem exec_unique (hs : StoreOk c.world.store) {a b : Answer H}
+    (ha : Effects.Exec rules (spec o mi) c a) (hb : Effects.Exec rules (spec o mi) c b) : a = b := by
+  obtain ⟨i, hi⟩ := ha
+  obtain ⟨j, hj⟩ := hb
+  obtain ⟨k, hk⟩ := runs_complete hi hs
+  obtain ⟨l, hl⟩ := runs_complete hj hs
+  have one : Effects.Within rules (bounded o mi (max k l)) (max i j) c (.inl a) :=
+    ⟨i, le_max_left .., hk _ (le_max_left ..)⟩
+  have two : Effects.Within rules (bounded o mi (max k l)) (max i j) c (.inl b) :=
+    ⟨j, le_max_right .., hl _ (le_max_right ..)⟩
+  have first := (Effects.runM_iff .optional _).mp one
+  have second := (Effects.runM_iff .optional _).mp two
+  exact Sum.inl.inj (Option.some.inj (first.symm.trans second))
+
 end Silmaril.Proofs.Wasm.Execution.ForthFunctions

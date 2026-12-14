@@ -54,7 +54,7 @@ theorem runs_safe (hd : DictTyped (system ready ready.store) sig rules.dict)
     (h : Forth.Effects.Runs rules (spec o ready.instance_) n c r) : Safe ready sig j r :=
   Proofs.Wasm.Execution.ForthFunctions.Typed.runs_safe hd hs ext ht h
 
-/-- Safety of the executable interpreter from a valid ready store. Neither budget must suffice. -/
+/-- Safety of every answer or suspension from a valid ready store, for arbitrary budgets. -/
 theorem run?_safe (hs : StoreOk ready.store) (hd : DictTyped (system ready ready.store) sig rules.dict)
     (code : HasType (system ready ready.store) sig ws i j) (fit : Fits (system ready ready.store) i xs)
     (h : run? rules o ready n fuel ws xs = some r) : Safe ready sig j r :=
