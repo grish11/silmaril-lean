@@ -79,6 +79,26 @@ theorem emitSchema_readback {limits : Limits} {binding : TimestampBatch.Binding}
     TimestampStream.readSchema limits frame = .ok (binding, frame.len) :=
   Proofs.Formats.Arrow.TimestampStream.Writer.emitSchema_readback written
 
+/-- Schema admission and exact framed readback follow from the annotation
+and size limits alone. Both nullability flags and all four units are supported. -/
+theorem emitSchema_of_supported {limits : Limits} {binding : TimestampBatch.Binding}
+    (zone : binding.metadata.timezone = none ∨ binding.metadata.timezone = some "UTC")
+    (fields : 0 < limits.fields) (signed : Internal.schemaSize binding < 2^31)
+    (cap : Internal.schemaSize binding ≤ limits.metadataBytes) :
+    let frame := StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding
+    frame.wf = true ∧ frame.len = 8 + Internal.schemaSize binding ∧
+      emitSchema limits binding = .ok frame ∧
+      TimestampStream.readSchema limits frame = .ok (binding, frame.len) :=
+  Proofs.Formats.Arrow.TimestampStream.Writer.emitSchema_of_supported zone fields signed cap
+
+/-- The writer rejects every other present annotation, including an empty
+string, before checking field and byte budgets. -/
+theorem emitSchema_other_timezone {limits : Limits} {binding : TimestampBatch.Binding} {tz : String}
+    (zone : binding.metadata.timezone = some tz) (other : tz ≠ "UTC") :
+    emitSchema limits binding = .error (.timezone (some tz)) := by
+  simp [emitSchema, Internal.serializeSchema, zone, other, Bind.bind, Except.bind]
+  rfl
+
 /-- The stream is the certified native Schema and the records in input order,
 terminated by the existing exact EOS marker. -/
 theorem emit_wire {limits : ObservationLimits} {binding : TimestampBatch.Binding}
@@ -167,6 +187,29 @@ theorem emit_batches {binding : TimestampBatch.Binding} {schema : KBytes}
       TimestampStream.read {} wire = .ok ⟨binding, batches⟩ ∧
       emit {} binding batches = .ok wire :=
   Proofs.Formats.Arrow.TimestampStream.Writer.emit_batches nullable written wf inputs count rows total
+
+/-- At default limits the metadata and aggregate row budgets imply the
+signed offset and per-record row bounds. No reader or writer success is
+assumed. The size includes both the Schema envelope and the final EOS. -/
+theorem emit_batches_of_supported {binding : TimestampBatch.Binding}
+    (nullable : binding.nullable = true)
+    (zone : binding.metadata.timezone = none ∨ binding.metadata.timezone = some "UTC")
+    (cap : Internal.schemaSize binding ≤ ({} : Limits).metadataBytes)
+    (inputs : List (List (Option Int64)))
+    (count : inputs.length ≤ ({} : Limits).batches)
+    (total : (inputs.map List.length).sum ≤ ({} : ObservationLimits).totalRows) :
+    let schema := StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding
+    let batches := inputs.map (fun xs => xs.map (Option.map binding.metadata.decode))
+    let sizes := inputs.map (fun xs => 160 + 8 * ((xs.length + 63) / 64 + xs.length))
+    ∃ records : List KBytes,
+      let wire := schema ++ records.foldr (· ++ ·) StreamWriter.eos
+      (batches.zipIdx.mapM fun (col, i) => Internal.emitRecord {} binding col i) = .ok records ∧
+      records.map KBytes.len = sizes ∧ wire.len = 16 + Internal.schemaSize binding + sizes.sum ∧
+      Internal.serialize {} binding batches = .ok wire ∧
+      TimestampStream.BatchesWire {} wire binding ({} : Limits).batches schema.len batches ∧
+      TimestampStream.read {} wire = .ok ⟨binding, batches⟩ ∧
+      emit {} binding batches = .ok wire :=
+  Proofs.Formats.Arrow.TimestampStream.Writer.emit_batches_of_supported nullable zone cap inputs count total
 
 /-- One bounded nullable batch with an admitted, well-formed Schema. The
 record has 160 framing and metadata bytes plus one word per row and one
