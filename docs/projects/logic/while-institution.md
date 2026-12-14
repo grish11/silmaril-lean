@@ -1,12 +1,51 @@
 # Comparing sequential and parallel WHILE programs
 
+## Start here
+
+Try the [Lean quotation examples and SPARC migration guide](../systems/while-quotation.md).
+`while%[…]` and `pwhile%[…]` default to sequential and parallel trees over
+`String` names and `UInt8` values. The expected type selects the target.
+
+| To work with | Read |
+| --- | --- |
+| Program structure and renaming | [Shared syntax](../../../Silmaril/Semantics/While/Syntax/Thms.lean), [expressions](../while-expressions.md), [fixed or varying names and extension commands](while-signatures.md) |
+| Equations and refinement | [Choose a model](#choose-a-model), then [include sequential programs in parallel WHILE](../../../Silmaril/Logic/WhileInstitution/Programs/Thms.lean) |
+| Name queries and races | [Enriched models of admitted runs](while-enriched.md#models-of-admitted-runs), [static support and fork coverage](while-support.md#relating-warnings-to-executions), [effects and pomset races](while-effects.md) |
+
+Equal outcomes can hide [different fork warnings](while-support.md#mutual-refinement-can-change-support).
+At a given name, no warning implies race freedom if recorded forks cover
+the concurrent access pairs in every admitted run, even runs with no outcome.
+
+### Which observations does a comparison use?
+
+These adapters characterize **satisfaction in specific models**.
+[Faithfulness](#change-program-functors) reflects consequence across all models.
+
+* [WHILE pomsets](while-pomsets.md) compare raw languages or match outcomes
+  up to labeled order isomorphism. The shared fold includes bounded and
+  omega unrollings. Its [SPARC specialization](while-pomsets.md#unbuffered-program-order)
+  recovers unbuffered program order (`Cmd.ppo`).
+* [WHILE → SPARC TSO](while-sparc-tso.md) translates unfenced trees without
+  extension atoms. Refinement means `SetSim` for every input queue. Equations
+  mean `CmdEquiv`. Outcomes retain output queues and possibly infinite pomsets.
+  Finite execution endpoints and infinite phase chains have separate definitions.
+* [Deep PwT → parallel WHILE](while-pwt.md) embeds queries. On successful
+  decoding, comparisons use exactly `Deep.results` with each query’s filter.
+  A rejected loop differs from a supported query with no results.
+  Each event list is finite. The result set need not be.
+
+The separate [translation from pomset tests to WHILE](../../../Silmaril/Logic/WhileInstitution/PomsetTests/Thms.lean)
+expresses membership of a possibly infinite pomset `P` as `skip ⊑ atom [P]`.
+The atom names an isomorphism class. This logical probe reflects consequence
+over arbitrary sets of `Unit` observations and supplies no execution of `P`.
+
+## Choose a model
+
 Import [`Silmaril.Logic.WhileInstitution.Thms`](../../../Silmaril/Logic/WhileInstitution/Thms.lean).
 The [definitions](../../../Silmaril/Logic/WhileInstitution/Defs.lean) take a program
 functor `P : Sign ⥤ Type w`. Its objects are types of programs and its maps
 rename programs. The syntax provider proves identity and composition. No
 particular WHILE syntax, execution relation or scheduler is built in.
-
-## Choose a model
 
 `Model P O S` is `P.obj S → Set O`, with a fixed observation type `O`.
 For example, a model may return the set of possible final `UInt8` values at a
@@ -36,7 +75,8 @@ domain. For a single program map, `holds_map` needs no naturality.
 An injective translation lets every source assignment extend to a target
 assignment, using the empty set outside the image. Hence the comorphism
 [reflects semantic consequence](../../../Silmaril/Logic/Institution/Faithful.lean)
-for arbitrary premises. With `Nonempty O`, `faithful_iff_injective` also gives
+from target to source for arbitrary premises and observation assignments.
+With `Nonempty O`, `faithful_iff_injective` also gives
 the converse. A collision would make the translated equation valid while
 a source model could distinguish the programs. With empty `O`, every
 comparison holds regardless of collisions.
@@ -82,9 +122,12 @@ chosen contexts, including any parallel contexts.
 The institution places no finiteness condition on outcomes or sets. A model
 recording only finite terminating runs can give two programs the same empty
 set without distinguishing deadlock from divergence. Infinite executions,
-fairness and adequacy require their own semantics and proofs. The
-[SPARC TSO and PwT assignment comparison](pwt-sparc-assignments.md)
-illustrates why backend models must stay separate even with shared syntax.
+fairness and operational adequacy require separate proofs.
+
+The [SPARC TSO and PwT label tests](pwt-sparc-assignments.md) separate the
+backends on `x := 7; y := x` at distinct locations. TSO consistency forces
+`(7, 7)`. Complete single-read PwT results with the read-to-write dependency
+also admit `(9, 9)`. Shared syntax gives no cross-backend equivalence.
 
 ## Check the development
 
