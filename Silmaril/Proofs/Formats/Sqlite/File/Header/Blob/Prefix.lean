@@ -63,13 +63,13 @@ theorem append_iff_extract (b : Silmaril.Blob) (r : Raw) :
   change (∃ t, Blob.append (Blob.ofBytes r.encode) t = b) ↔ _
   constructor
   · rintro ⟨t, rfl⟩
-    simpa only [Blob.append, Blob.ofBytes, Erased.out_mk] using
+    simpa [Blob.append] using
       ByteArray.extract_append_eq_left (b := t.out) hs.symm
   · intro e
     refine ⟨Blob.ofBytes (b.out.extract 100 b.out.size), ?_⟩
     rw [Blob.append_ofBytes, ← e, ← ByteArray.extract_eq_extract_append_extract 100
       (Nat.zero_le _) (fits e), ByteArray.extract_zero_size]
-    exact Erased.mk_out b
+    simp
 
 theorem map_header (b : ByteArray) :
     (Blob.SQLiteHeader.read? b).map Validated.header = parseHeader? ⟨b⟩ := by
@@ -96,8 +96,8 @@ private theorem segment_iff_extract (b : ByteArray) (r : Raw) :
 
 theorem at_iff_extract (b : Silmaril.Blob) (r : Raw) :
     ReadAt (Blob.segment ⟨0, 100⟩) b r ↔ b.out.extract 0 100 = r.encode := by
-  rw [readAt_iff (Blob.Bytes.spec r), Blob.segment_at, Erased.out_mk]
-  exact segment_iff_extract b.out r
+  rw [readAt_iff (Blob.Bytes.spec r), Blob.segment_at]
+  simpa [show Blob.bytes r = r.encode from rfl] using segment_iff_extract b.out r
 
 universe u v
 
@@ -119,9 +119,11 @@ theorem iff_overlap {S : Type u} [Silmaril.Image Raw S] [Blob.Image S] [Blob.SQL
     Blob.SQLiteHeader s h ↔ ∃ r : Raw, IsImage s r ∧ IsImage h r := by
   have exactPrefix (r t : Raw) : ReadAt (Blob.segment ⟨0, 100⟩) (Blob.toBlob r) t ↔ r = t := by
     rw [at_iff_extract]
-    change (Erased.mk r.encode).out.extract 0 100 = t.encode ↔ _
+    have contents : (Blob.toBlob r).out = r.encode := by
+      change (Blob.ofBytes r.encode).out = _
+      simp
     have self : r.encode.extract 0 100 = r.encode := r.size ▸ ByteArray.extract_zero_size
-    rw [Erased.out_mk, self, ← Raw.decode?_iff, Raw.decode?_encode, Option.some.injEq]
+    rw [contents, self, ← Raw.decode?_iff, Raw.decode?_encode, Option.some.injEq]
   constructor
   · rintro ⟨t, ht, b, hb, seen⟩
     obtain ⟨r, hr, rfl⟩ := (Silmaril.Header.Images.blob_iff (R := Raw) s b).1 hb

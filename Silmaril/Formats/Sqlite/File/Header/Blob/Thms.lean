@@ -17,8 +17,9 @@ theorem canonImage (r : Raw) : Blob.CanonImage r (Blob.ofBytes r.encode) :=
   Blob.Bytes.spec r
 
 theorem isImage_iff_decode? (r : Raw) (b : ByteArray) :
-    Blob.IsImage r (Blob.ofBytes b) ↔ decode? b = some r :=
-  Erased.mk_inj.trans (decode?_iff b r).symm
+    Blob.IsImage r (Blob.ofBytes b) ↔ decode? b = some r := by
+  rw [Blob.IsImage, (canonImage r).iff_eq, decode?_iff]
+  simp
 
 @[simp] theorem toBlob_inj {r s : Raw} : Blob.toBlob r = Blob.toBlob s ↔ r = s :=
   ⟨Silmaril.Header.Faithful.injective, congrArg Blob.toBlob⟩
@@ -55,8 +56,9 @@ theorem canonImage (h : Validated) : Blob.CanonImage h (Blob.ofBytes h.raw.encod
   Blob.Bytes.spec h
 
 theorem isImage_iff_decode? (h : Validated) (b : ByteArray) :
-    Blob.IsImage h (Blob.ofBytes b) ↔ decode? b = some h :=
-  Erased.mk_inj.trans (decode?_iff b h).symm
+    Blob.IsImage h (Blob.ofBytes b) ↔ decode? b = some h := by
+  rw [Blob.IsImage, (canonImage h).iff_eq, decode?_iff]
+  simp
 
 @[simp] theorem toBlob_inj {h k : Validated} : Blob.toBlob h = Blob.toBlob k ↔ h = k :=
   ⟨fun e => ext (Raw.toBlob_inj.mp e), congrArg Blob.toBlob⟩
@@ -133,7 +135,7 @@ theorem iff_readRaw?_of_canonImage (hb : CanonImage s b) (hr : Silmaril.CanonIma
 
 theorem iff_bytes [Bytes S] [Silmaril.Canon Raw H] (s : S) (h : H) :
     SQLiteHeader s h ↔ (bytes s).extract 0 100 = (canon Raw h).encode := by
-  simpa only [ofBytes, Erased.out_mk] using iff_extract (Bytes.spec s) (Silmaril.Canon.image h)
+  simpa using iff_extract (Bytes.spec s) (Silmaril.Canon.image h)
 
 instance [Bytes S] [Silmaril.Canon Raw H] (s : S) (h : H) : Decidable (SQLiteHeader s h) :=
   decidable_of_iff _ (iff_bytes s h).symm

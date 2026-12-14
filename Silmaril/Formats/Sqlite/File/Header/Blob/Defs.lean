@@ -45,7 +45,7 @@ instance : Blob.Sized Validated := Blob.Sized.ofBytes 100 fun h => h.raw.size
 instance : Silmaril.Header.Faithful Raw where
   injective := by
     rintro ⟨⟨a⟩, _⟩ ⟨⟨b⟩, _⟩ e
-    have eq : a = b := Erased.mk_inj.mp e
+    have eq : a = b := by simpa using (show Blob.ofBytes a = Blob.ofBytes b from e)
     cases eq; rfl
 
 instance : Silmaril.Header.Specific Raw Raw := Silmaril.Header.Specific.ofBlobEq fun _ => rfl
