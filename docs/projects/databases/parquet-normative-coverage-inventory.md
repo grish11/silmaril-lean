@@ -124,8 +124,23 @@ On successful conversion, `convert_readback` gives strict native readback
 without a separate group-success premise. The
 [conditional mixed-file examples](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Physical/Batch/Examples.lean)
 select b,y,b and zero fields. The latter preserves two empty rows.
-Deriving tree opening, compilation, binding and row assembly from
-independent bytes, and general Binary writer admission, remain open.
+
+[`Physical.Open.open_groups`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Physical/Open/Thms.lean)
+derives recursive opening, the exact compiled flat fields, carrier
+binding and all physical leaf reads from the file witness and
+[explicit eligibility](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Physical/Open/Defs.lean).
+Independent Compact spans exclude SchemaElement fields 6 and 10
+on the root and all leaves. Each codec-0 chunk declares PLAIN and
+may also declare RLE. The profile excludes dictionaries, page indexes
+and page CRCs. Group width and total declared slots have explicit caps.
+The [154-byte example](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Physical/Open/Examples.lean)
+reaches both decoded leaves with no execution premise.
+`convert_eq_of_join` leaves the physical row join as the only source
+admission premise. [`Rows.joinFor`](../../../Silmaril/Formats/Parquet/RecursiveSchema/Tree/Rows/Defs.lean)
+checks the decoded slot budget, assembles rows, checks their count and
+projects them back onto the original leaf tapes. `convert_readback`
+needs only eligibility and actual conversion success. General row
+assembly and Binary writer admission remain open.
 
 Pairwise disjointness of chunk intervals within and across groups
 is neither checked by the ordered reader nor established by the mixed
