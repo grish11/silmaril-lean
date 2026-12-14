@@ -11,7 +11,7 @@ mkdir -p "$d/$tools" "$d/$g" "$d/Silmaril/Proofs/Machine/Ghidra"
 cp lean-toolchain "$d/"
 cp "$tools"/{lakefile.toml,lake-manifest.json} "$d/$tools/"
 cp -r "$g"/{Oracle,Varint} "$d/$g/"
-cp -r Silmaril/Proofs/Machine/Ghidra/Varint "$d/Silmaril/Proofs/Machine/Ghidra/"
+cp -r Silmaril/Proofs/Machine/Ghidra/{Oracle,Varint} "$d/Silmaril/Proofs/Machine/Ghidra/"
 
 build() {
   (cd "$d/$tools" && lake build --wfail +Silmaril.Machine.Ghidra.Oracle.Thms) >"$d/log" 2>&1
