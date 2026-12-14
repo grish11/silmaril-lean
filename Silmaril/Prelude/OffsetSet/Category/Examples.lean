@@ -1,6 +1,6 @@
 module
 
-import Silmaril.Prelude.OffsetSet.Category.Thms
+import Silmaril.Prelude.OffsetSet.Category.Map.Thms
 meta import Silmaril.Prelude.OffsetSet.Category.Defs
 
 /-! # Executable normalization and the direction of offset conversions -/
@@ -64,5 +64,19 @@ example : FiniteObj.of (List (Nat × Nat)) ⟶ FiniteObj.finsets :=
   FiniteObj.normalize _ ≫ FiniteObj.finsetIso.inv
 
 example : SetObj.of (Set (Nat × Nat)) ⟶ SetObj.normal := SetObj.normalize _
+
+-- On their respective graph families each inverse is the core conversion.
+example (x : Functional) : FiniteObj.partialMapIso.inv.hom.fn x = partialMapEquiv.symm x := rfl
+example (x : PositiveFunctional) : FiniteObj.finsuppIso.inv.hom.fn x = finsuppEquiv.symm x := rfl
+
+theorem marker_not_finsupp (f : Nat →₀ Nat) : offsets f ≠ offsets marker := by
+  intro e
+  have h : Span.mk 7 0 ∈ offsets f := by rw [e]; simp [marker]
+  exact Nat.lt_irrefl 0 ((mem_offsets_finsupp _ _).mp h).2
+
+theorem no_total_finsupp_conversion : ¬ Nonempty (FiniteObj.normal ⟶ FiniteObj.finsupps) := by
+  rintro ⟨f⟩
+  exact marker_not_finsupp _ ((offsets_toSorted (α := Nat →₀ Nat) _).symm.trans
+    ((FiniteObj.preserves f (normalize marker)).trans (offsets_normalize marker)))
 
 end Silmaril.OffsetSet.CategoryExamples
