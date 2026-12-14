@@ -105,10 +105,26 @@ theorem threaded_iff (h : Scoped p s) (rep : Represents s m) (y : Monotonicity.O
       ∃ ns t u, y = .ok (ns, t) ∧ Threads p s m ns t u ∧ Represents t u :=
   (equivalent hl hc p s h y).symm.trans (threaded h rep y)
 
+/-- At least one complete outcome exists on every admitted, backed input. -/
+theorem progress (h : Scoped p s) (rep : Represents s m) :
+    ∃ ns t u, runs (ghidraBridgeMachine ls cs 32 16) p s layout (.ok (ns, t)) ∧
+      Threads p s m ns t u ∧ Represents t u ∧ Framed layout s t := by
+  obtain ⟨ns, t, u, ht, hu, hf⟩ := completed h rep
+  exact ⟨ns, t, u, (threaded_iff hl hc h rep _).2 ⟨ns, t, u, rfl, ht, hu⟩, ht, hu, hf⟩
+
 theorem order_iff (hp : Supported p) (hq : Supported q) :
     RefinesOn common (runs native p) (runs native q) ↔
       RefinesOn common (runs (ghidraBridgeMachine ls cs 32 16) p)
         (runs (ghidraBridgeMachine ls cs 32 16) q) :=
   common_order (equivalent hl hc) hp hq
+
+/-- When the checked converters accept these candidates, their actual VEX
+output and return to p-code implement the same scoped program semantics. -/
+theorem converted {lv cv : List Vex.Raw.Block} {lg : List LengthBlockPacket} {cg : List CodecBlockPacket}
+    (l₁ : ghidraLengthToVex ls = .ok lv) (c₁ : ghidraCodecToVex cs = .ok cv)
+    (l₂ : vexToGhidraLengthPackets lv = .ok lg) (c₂ : vexToGhidraCodecPackets cv = .ok cg) :
+    Equivalent (runs (vexBridgeMachine lv cv 32 16)) ∧
+      Equivalent (runs (ghidraBridgeMachine (lengthPacketsToInstrs lg) (codecPacketsToInstrs cg) 33 17)) :=
+  Proofs.Machine.X86.SqliteVarint.Certificate.converted hl hc l₁ c₁ l₂ c₂
 
 end Silmaril.X86.SqliteVarint.Certificate

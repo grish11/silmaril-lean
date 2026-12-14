@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Machine.X86.SqliteVarint.Short.Thms
+import Silmaril.Machine.Ghidra.Varint.VexGhidra.Thms
 public import Silmaril.Proofs.Machine.X86.SqliteVarint.Certificate.Length
 public import Silmaril.Proofs.Machine.X86.SqliteVarint.Certificate.Codec
 
@@ -83,5 +84,47 @@ theorem equivalent (hl : Length.check image ls rs = true) (hc : CodecIR.check ci
     simp [hx, ← hs, Short.callSpec]
   | put x => simp [put hc h, hs]
   | get => simp [get hc h, hs]
+
+variable {lv cv : List Vex.Raw.Block} {lg : List LengthBlockPacket} {cg : List CodecBlockPacket}
+
+theorem converted (hl : Length.check image ls rs = true) (hc : CodecIR.check ci cs cr = true)
+    (l₁ : ghidraLengthToVex ls = .ok lv) (c₁ : ghidraCodecToVex cs = .ok cv)
+    (l₂ : vexToGhidraLengthPackets lv = .ok lg) (c₂ : vexToGhidraCodecPackets cv = .ok cg) :
+    Equivalent (runs (vexBridgeMachine lv cv 32 16)) ∧
+      Equivalent (runs (ghidraBridgeMachine (lengthPacketsToInstrs lg) (codecPacketsToInstrs cg) 33 17)) := by
+  have step (c : Short.Call) (s : Codec.State) (h : Ready c s) (y : Reply) :
+      (vexBridgeMachine lv cv 32 16 c s layout y ↔ native c s layout y) ∧
+      (ghidraBridgeMachine (lengthPacketsToInstrs lg) (codecPacketsToInstrs cg) 33 17 c s layout y ↔
+        native c s layout y) := by
+    have ha := (admitted (p := .call c) h).1
+    change c.allowed s layout at ha
+    obtain ⟨m, rep⟩ := representable h.1 h.2.1
+    obtain ⟨n, t, u, _, hs, _⟩ := execution h rep
+    rw [call_spec h, hs]
+    simp only [vexBridgeMachine, ghidraBridgeMachine, ha, true_and]
+    cases c with
+    | length x =>
+      have seen : Vex.runLength lv 32 x s = .ok (measured x, s) := by
+        apply (length_ghidraToVex_checked_iff l₁).mpr
+        rw [Length.execution (Bool.and_eq_true_iff.mp hl).2]
+        have he := length_eq x s
+        unfold runLength at he
+        cases hr : Varint.execute Varint.code 32 0 {rdi := x.toNat} with
+        | error => simp [budget, hr, bind, Except.bind] at he
+        | ok r =>
+          refine ⟨r, rfl, ?_⟩
+          simpa [budget, hr, bind, Except.bind, pure, Except.pure] using he
+      have back := length_vexToGhidra_checked_preserves_ok l₂ (fuelG := 33) (by decide) seen
+      simp [seen, back, ← hs, Short.callSpec]
+    | put x =>
+      have seen := (codec_ghidraToVex_checked_iff c₁).mpr ((put hc h).trans hs)
+      have back := codec_vexToGhidra_checked_preserves_ok c₂ .put layout x s t 16 17 (by decide) n seen
+      simp [seen, back]
+    | get =>
+      have seen := (codec_ghidraToVex_checked_iff c₁).mpr ((get hc h).trans hs)
+      have back := codec_vexToGhidra_checked_preserves_ok c₂ .get layout 0 s t 16 17 (by decide) n seen
+      simp [seen, back]
+  exact ⟨lift_calls _ (fun c s h y => (step c s h y).1),
+    lift_calls _ (fun c s h y => (step c s h y).2)⟩
 
 end Silmaril.Proofs.Machine.X86.SqliteVarint.Certificate
