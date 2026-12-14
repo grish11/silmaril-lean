@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Formats.Parquet.Footer.Metadata.Defs
 public import Silmaril.Formats.ThriftCompact.Wire.Indexed.Defs
+public import Mathlib.Data.List.Forall2
 import all Silmaril.Formats.Parquet.Footer.Metadata.Defs
 
 namespace Silmaril.Formats.Parquet.Footer.Wire
@@ -22,6 +23,14 @@ public def readColumnChunk (reader : Reader) (offset : Nat) : Except MetadataErr
 
 public def readColumnChunks (reader : Reader) (offset : Nat) : Except MetadataError (List ColumnChunk × Nat) :=
   Footer.list reader .struct (Footer.columnChunk reader) offset
+
+/-- The element callback used for field 4 of FileMetaData. -/
+public def readRowGroup (reader : Reader) (offset : Nat) : Except MetadataError (RowGroup × Nat) :=
+  Footer.rowGroup reader offset
+
+/-- The typed list reader for the same field. -/
+public def readRowGroups (reader : Reader) (offset : Nat) : Except MetadataError (List RowGroup × Nat) :=
+  Footer.list reader .struct (Footer.rowGroup reader) offset
 
 @[expose] public section
 
@@ -51,6 +60,17 @@ def OptionalFieldAt {α : Type} (reader : Reader) (spans : List Field) (id : Int
     (wire : List UInt8 → α → Prop) : Option α → Prop
   | none => spans.filter (·.id == id) = []
   | some value => FieldAt reader spans id type wire value
+
+/-- A bounded Compact struct list at an absolute source span. Typed
+element callbacks each index their struct with the full depth budget. -/
+def StructListWire {α : Type} (reader : Reader) (typed : List Field → α → Prop)
+    (start stop : Nat) (values : List α) : Prop :=
+  ∃ header body suffix indices,
+    CollectionHeaderWire reader.mode .struct header indices.length ∧
+    indices.length ≤ reader.limits.maxCollectionSize ∧
+    IndexedStructsWire reader.mode reader.limits reader.limits.maxDepth (start + header.length) body indices ∧
+    List.Forall₂ typed indices values ∧ reader.source.toList.drop start = header ++ body ++ suffix ∧
+    stop = start + header.length + body.length
 
 /-- Typed fields of an INT32 ColumnMetaData. Encoding and codec IDs remain
 numeric. Every represented optional field is either absent or witnessed. -/
@@ -85,6 +105,16 @@ structure Int32ChunkFields (reader : Reader) (spans : List Field) (chunk : Colum
   offsetIndexLength : OptionalFieldAt reader spans 5 .i32 (IntWire reader .i32) chunk.offsetIndexLength
   columnIndexOffset : OptionalFieldAt reader spans 6 .i64 (IntWire reader .i64) chunk.columnIndexOffset
   columnIndexLength : OptionalFieldAt reader spans 7 .i32 (IntWire reader .i32) chunk.columnIndexLength
+
+/-- The represented RowGroup fields for local, unencrypted INT32 chunks.
+Counts, sizes and offsets are the signed values projected by the reader. -/
+structure Int32GroupFields (reader : Reader) (spans : List Field) (group : RowGroup) : Prop where
+  columns : ∃ start stop, spans.filter (·.id == 1) = [⟨1, .payload .list, start, stop⟩] ∧
+    StructListWire reader (Int32ChunkFields reader) start stop group.columns
+  totalByteSize : FieldAt reader spans 2 .i64 (IntWire reader .i64) group.totalByteSize
+  numRows : FieldAt reader spans 3 .i64 (IntWire reader .i64) group.numRows
+  fileOffset : OptionalFieldAt reader spans 5 .i64 (IntWire reader .i64) group.fileOffset
+  totalCompressedSize : OptionalFieldAt reader spans 6 .i64 (IntWire reader .i64) group.totalCompressedSize
 
 end
 end Silmaril.Formats.Parquet.Footer.Wire

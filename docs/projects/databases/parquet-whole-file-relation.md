@@ -1287,10 +1287,31 @@ reader consumes `[44, 121)` and returns the original records in
 order `y, x, z`, including the numeric GZIP codec ID for `x`.
 No column pages are decoded.
 
+#### Typed row groups in the INT32 footer
+
+[`Int32GroupFields`](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Defs.lean)
+binds field 1 to a bounded list of local, unencrypted INT32 chunks.
+It describes the total byte size and row count as signed i64 fields.
+The file offset and total compressed size may each be absent or
+encoded as a signed i64. Each represented field must match its
+unique span when present.
+
+[`readRowGroup_wire`](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Thms.lean)
+uses the structural index and the typed chunk-list law to recover
+the entire row group through STOP. `readRowGroups_wire` uses the
+same ordered list induction as the chunk reader. `StructListWire`
+fixes the list boundaries and pairs each indexed element with its
+typed fields. Neither theorem requires a successful parser call.
+
+[`typedRowGroup` and `typedRowGroups`](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Examples.lean)
+recover the original group at `[43, 127)` and the singleton list
+at `[42, 127)`. The group declares 84 bytes and two rows. Both
+optional fields are absent. The file's STOP at 127 remains unread.
+
+Count and size validation is separate from typed projection.
 The [metadata parser](../../../Silmaril/Formats/Parquet/Footer/Metadata/Defs.lean)
-still needs typed projection of the enclosing row-group fields,
-schema elements and file fields for general `readMetadataPrefix`
-admission. Arrow IPC writer admission is separate.
+still needs schema and file field projection for general
+`readMetadataPrefix` admission. Arrow IPC writer admission is separate.
 
 #### Native Arrow IPC readback of a selected INT32 column
 
