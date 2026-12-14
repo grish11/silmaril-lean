@@ -1536,6 +1536,44 @@ The selected pages are codec-0 flat V2 PLAIN INT32 within the
 source profile above. Unselected chunk intervals are checked without
 decoding their pages.
 
+#### Independent whole-file INT32 table
+
+[`WholeFile.Ordered.V2Int32.File`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int32/Defs.lean)
+joins the exact plaintext footer witnesses with `OrderedInt32.Ordered`.
+The source schema is nonempty, with distinct names and flat required
+or optional INT32 leaves. Each group covers every leaf, with disjoint
+chunk spans within and between groups. The profile admits the codec
+IDs 0, 2 and 5 (uncompressed, GZIP and Hadoop-framed legacy LZ4).
+A witness for only the requested columns cannot establish this full
+coverage. The earlier `WholeFile.Ordered.valid` uses codec-0 callback
+evidence and also handles BYTE_ARRAY. Its definition is unchanged.
+
+`File.denote` retains the full footer schema and flattens the groups
+into a `Scan.Observation String WholeFile.Value`. The relation
+`V2Int32.valid` is the `FormatRelation.image` of the independent files
+under this map. [`valid_lawful`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int32/Thms.lean)
+proves uniqueness at fixed snapshot and framing limits. The wire
+witnesses give a common footer and metadata. Rebinding the leaves to
+that metadata allows the ordered group uniqueness law to identify
+every row, regardless of the snapshot's internal group cache.
+
+`File.selection_ordinal` binds each `Scan.Projection` index to its
+footer ordinal. For selected codec-0 chunks, `File.projection` derives
+the independent slots used by `convert_int32_complete` directly from
+the full groups. `File.convert_project` proves exact conversion and
+native readback of the projected fields and transposed group rows.
+`File.project_rows` identifies their concatenation with projection of
+the denoted table. The request may repeat or reorder positions.
+Conversion requires a nonempty request, `OpenFits`, `GroupFits`,
+`PrefixFits` and `RecordFits`. These are sufficient conditions for
+this profile. Coverage of the full Parquet standard remains open.
+
+The [original-file proofs](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int32/Examples.lean)
+identify the unique full table in `y, x, z` order. The requests
+`[2, 0]` and `[2, 0, 2]` preserve the opposite null positions of
+`z` and `y`. The second request copies `z` twice. Both omit GZIP
+`x`, whose bytes are still witnessed in the whole-file relation.
+
 #### Exact IPC admission for the reordered two-column fixture
 
 [`zyIpc_iff`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Projection/Examples.lean)
