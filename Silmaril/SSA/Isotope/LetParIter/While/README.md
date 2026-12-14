@@ -79,3 +79,24 @@ Build the comparisons and [compiled examples](Translation/Examples/Thms.lean) wi
 lake build --wfail +Silmaril.SSA.Isotope.LetParIter.While.Categorical.Thms \
   +Silmaril.SSA.Isotope.LetParIter.While.Examples.Separation.Thms
 ```
+
+## Finite Brookes behaviors
+
+[The Brookes comparison](Brookes/Thms.lean) uses the existing
+[iterator](../../../../Semantics/Brookes/Iteration/Thms.lean) and
+[shuffle pairing](../../../../Semantics/Brookes/Parallel/Pairing/Defs.lean)
+on `Behavior Store`. Supply the same atom and Boolean guard handlers as
+[the Brookes WHILE folds](../../../../Semantics/While/Brookes/Defs.lean).
+`encodeGuard` maps only the terminal Boolean to the exit or feedback tag.
+Neither handler needs to be atomic, deterministic or total.
+
+`eval_eq_denote` and `evalPar_eq_denotePar` identify the complete saturated
+finite behaviors, including open words with gaps that peers can fill.
+`lower_eq_denote` and `lowerPar_eq_denotePar` give the same equalities for
+the typed compilers under every binder. The loop uses the same union of
+finite approximants on both sides, even around a nested fork. Discarding
+the shuffle's unit pair keeps every word. `denote_sound` and
+`denotePar_sound` transfer closed generated equations to behavior equality.
+These results do not characterize infinite executions, blocking or fairness.
+
+Run `lake build --wfail +Silmaril.SSA.Isotope.LetParIter.While.Brookes.Thms`.

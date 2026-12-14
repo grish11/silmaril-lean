@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.Footer.Validation.Defs
+public import Silmaril.Formats.Parquet.Footer.FlatType.Defs
 
 @[expose] public section
 
@@ -30,24 +31,27 @@ def ColumnBounds (footerStart : Nat) (c : ColumnChunk) : Prop :=
     | some offset, none => DataInterval footerStart offset 1
     | offset, size => OptionalInterval footerStart offset size
 
-/-- A single root with distinct, childless required or optional INT32 leaves. -/
-def FlatInt32Schema (schema : List SchemaElement) : Prop :=
+/-- A single root with distinct, childless required or optional leaves. -/
+def FlatTypedSchema (types : List String → FlatType) (schema : List SchemaElement) : Prop :=
   ∃ root leaves, schema = root :: leaves ∧ root.physicalType = none ∧ root.typeLength = none ∧
     (root.repetition = none ∨ root.repetition = some .required) ∧
     root.numChildren = some (leaves.length : Int) ∧ 0 < leaves.length ∧
-    (leaves.map (·.name)).Nodup ∧ ∀ leaf ∈ leaves, leaf.physicalType = some .int32 ∧
+    (leaves.map (·.name)).Nodup ∧ ∀ leaf ∈ leaves, leaf.physicalType = some (types [leaf.name]).physical ∧
       leaf.numChildren.getD 0 = 0 ∧ (leaf.repetition = some .required ∨ leaf.repetition = some .optional)
 
-/-- Semantic footer conditions for the flat INT32 profile. Every group and
+/-- Semantic footer conditions for the flat typed profile. Every group and
 column participates, including columns outside a later request. -/
-structure FlatInt32Valid (footerStart depth : Nat) (metadata : Metadata) : Prop where
+structure FlatTypedValid (types : List String → FlatType) (footerStart depth : Nat) (metadata : Metadata) : Prop where
   version : metadata.version = 1 ∨ metadata.version = 2
   depthFits : 1 < depth
-  schema : FlatInt32Schema metadata.schema
+  schema : FlatTypedSchema types metadata.schema
   rows : metadata.numRows = (metadata.rowGroups.map (·.numRows)).sum
   groups : ∀ g ∈ metadata.rowGroups, 0 ≤ g.numRows ∧ 0 ≤ g.totalByteSize ∧
     g.columns.map (fun c => (c.metadata.pathInSchema, c.metadata.physicalType)) =
-      metadata.schema.tail.map (fun leaf => ([leaf.name], PhysicalType.int32)) ∧
+      metadata.schema.tail.map (fun leaf => ([leaf.name], (types [leaf.name]).physical)) ∧
     ∀ c ∈ g.columns, ColumnBounds footerStart c
+
+abbrev FlatInt32Schema := FlatTypedSchema (fun _ => .int32)
+abbrev FlatInt32Valid := FlatTypedValid (fun _ => .int32)
 
 end Silmaril.Formats.Parquet.Footer

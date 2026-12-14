@@ -50,18 +50,21 @@ private theorem column_ok {start : Nat} {c : ColumnChunk} (h : ColumnBounds star
 private def project (path : List (Nat × String)) (physical : PhysicalType) :=
   (path.map Prod.snd, physical)
 
-private def field (leaf : SchemaElement) := ([leaf.name], PhysicalType.int32)
+variable {types : List String → FlatType}
+
+private def field (types : List String → FlatType) (leaf : SchemaElement) :=
+  ([leaf.name], (types [leaf.name]).physical)
 
 /-- The only open group is the root. Its remaining count tracks the
 unvisited leaves, whose names are disjoint from the names already seen. -/
 private theorem flat_loop {depth : Nat} (depthFits : 1 < depth) (leaves : List SchemaElement)
     (distinct : (leaves.map (·.name)).Nodup)
-    (valid : ∀ leaf ∈ leaves, leaf.physicalType = some .int32 ∧
+    (valid : ∀ leaf ∈ leaves, leaf.physicalType = some (types [leaf.name]).physical ∧
       leaf.numChildren.getD 0 = 0 ∧ (leaf.repetition = some .required ∨ leaf.repetition = some .optional))
     (ordinal : Nat) (seen : List String) (acc : List (List String × PhysicalType))
     (fresh : ∀ leaf ∈ leaves, leaf.name ∉ seen) :
     listGo project depth leaves ordinal [⟨[], leaves.length, seen⟩] acc =
-      .ok (acc.reverse ++ leaves.map field) := by
+      .ok (acc.reverse ++ leaves.map (field types)) := by
   induction leaves generalizing ordinal seen acc with
   | nil => simp [listGo, pure, Except.pure]
   | cons l ls ih =>
@@ -74,14 +77,16 @@ private theorem flat_loop {depth : Nat} (depthFits : 1 < depth) (leaves : List S
       simp only [List.mem_cons, not_or]
       exact ⟨fun eq => unique (List.mem_map.mpr ⟨leaf, mem, eq⟩), fresh leaf (by simp [mem])⟩
     have next := ih rest (fun leaf mem => valid leaf (by simp [mem])) (ordinal + 1)
-      (l.name :: seen) (field l :: acc) newNames
+      (l.name :: seen) (field types l :: acc) newNames
+    have notFixedLen : ((types [l.name]).physical == PhysicalType.fixedLenByteArray) = false := by
+      cases types [l.name] <;> rfl
     rw [listGo.eq_def]
-    simp [named, present, Nat.not_le.mpr depthFits, physical, children, project, field] at next ⊢
+    simp [named, present, Nat.not_le.mpr depthFits, physical, children, notFixedLen, project, field] at next ⊢
     exact next
 
-theorem schemaLeaves_flat_int32 {depth : Nat} {schema : List SchemaElement}
-    (flat : FlatInt32Schema schema) (depthFits : 1 < depth) :
-    schemaLeaves depth schema = .ok (schema.tail.map (fun l => ([l.name], PhysicalType.int32))) := by
+theorem schemaLeaves_flat_typed {depth : Nat} {schema : List SchemaElement}
+    (flat : FlatTypedSchema types schema) (depthFits : 1 < depth) :
+    schemaLeaves depth schema = .ok (schema.tail.map (fun l => ([l.name], (types [l.name]).physical))) := by
   obtain ⟨root, leaves, rfl, physical, size, rep, arity, nonempty, distinct, valid⟩ := flat
   have loop := flat_loop depthFits leaves distinct valid 1 [] [] (by simp)
   unfold project field at loop
@@ -116,11 +121,11 @@ private theorem groups_ok (gs : List RowGroup) (n : Int)
     rw [List.forIn_cons, ok g (by simp), ok_bind]
     simpa [Int.add_assoc] using ih (n + g.numRows) (fun _ mem => ok _ (List.mem_cons_of_mem _ mem))
 
-theorem validate_flat_int32 {start depth : Nat} {metadata : Metadata} (valid : FlatInt32Valid start depth metadata) :
+theorem validate_flat_typed {start depth : Nat} {metadata : Metadata} (valid : FlatTypedValid types start depth metadata) :
     validate start depth metadata = .ok () := by
   have version : ¬ (metadata.version ≠ 1 ∧ metadata.version ≠ 2) := by have := valid.version; omega
   simp only [validate, Bool.and_eq_true, decide_eq_true_eq, version, ↓reduceIte,
-    schemaLeaves_flat_int32 valid.schema valid.depthFits, ok_bind]
+    schemaLeaves_flat_typed valid.schema valid.depthFits, ok_bind]
   rw [groups_ok]
   · simp [ok_bind, ← valid.rows, pure, Except.pure]
   · intro g mem k

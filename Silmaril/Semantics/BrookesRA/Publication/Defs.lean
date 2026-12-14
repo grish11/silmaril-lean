@@ -2,8 +2,8 @@ module
 
 public import Silmaril.Semantics.BrookesRA.Access.Thms
 
-/-! A shared byte and a closed λRA writer/reader. A single location
-suffices to distinguish the two observations of a racing acquire. -/
+/-! A shared byte and a writer/reader with pre-evaluated constants.
+The Fig. 4 literal expansion and its inclusion proof are in `Expanded`. -/
 
 @[expose] public section
 noncomputable section
