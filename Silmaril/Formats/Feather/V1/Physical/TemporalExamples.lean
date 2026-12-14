@@ -6,7 +6,9 @@ public meta import Silmaril.Data.IncludeBytes
 import Silmaril.Formats.Feather.V1.Physical.Thms
 import Silmaril.Formats.TimeSeriesTimestamp.Thms
 import Silmaril.Formats.Arrow.MetadataWriter.Defs
+import Silmaril.Formats.Arrow.Framing.Thms
 import Silmaril.Formats.Arrow.StreamWriter.Thms
+import Silmaril.Formats.Arrow.TimestampStream.Thms
 import Silmaril.Formats.Arrow.TimestampStream.Writer.Thms
 import Silmaril.Prelude.Bytes.Thms
 public import Silmaril.Formats.TimeSeriesTimestamp.Defs
@@ -235,6 +237,99 @@ theorem expectedAtArrowBinding_emitSchema :
   · decide
   · decide
   · decide
+
+private def expectedAtArrowRecordBody : KBytes :=
+  KBytes.ofChunks 1 1 [5] ++
+    (KBytes.zeros 7 ++ KBytes.ofChunks 1 24
+      [255, 255, 255, 255, 255, 255, 255, 255,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        21, 205, 133, 61, 254, 156, 151, 23])
+
+private def expectedAtArrowRecordMetadata : KBytes :=
+  KBytes.ofChunks 1 152
+    [24, 0, 0, 0, 12, 0, 24, 0, 4, 0, 6, 0, 8, 0, 16, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 4, 0, 3, 0,
+      32, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0,
+      10, 0, 24, 0, 8, 0, 16, 0, 20, 0, 0, 0, 0, 0, 0, 0,
+      16, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0,
+      12, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
+      3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      1, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0,
+      24, 0, 0, 0, 0, 0, 0, 0]
+
+private def expectedAtArrowRecordFrame : KBytes :=
+  StreamWriter.envelopeBytes expectedAtArrowRecordMetadata.len ++
+    (expectedAtArrowRecordMetadata ++ expectedAtArrowRecordBody)
+
+/-- Decoding the exact one-column three-row nullable Int64 record body used by
+the fixture's first Arrow TIMESTAMP batch returns the original ordered nullable
+UTC-nanosecond observation slots. -/
+theorem expectedAtArrowBinding_recordBody_decode :
+    let body :=
+      KBytes.ofChunks 1 1 [5] ++
+        (KBytes.zeros 7 ++ KBytes.ofChunks 1 24
+          [255, 255, 255, 255, 255, 255, 255, 255,
+            0, 0, 0, 0, 0, 0, 0, 0,
+            21, 205, 133, 61, 254, 156, 151, 23])
+    TimestampBatch.decodeBatch {} expectedAtArrowBinding
+      ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, body.len⟩
+      (body.slice 0 body.len) =
+      .ok expectedAtArrowSlots := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+/-- The exact first RecordBatch frame bytes targeted by the UTC-nanosecond
+fixture are accepted by `TimestampStream.readBatch {}` and consume the whole
+frame, returning the precise nullable slots of the fixture's first Arrow
+observation batch. This is the reader-side exact-byte prerequisite for the
+remaining writer-emission bridge. -/
+theorem expectedAtArrowBinding_firstRecordFrame_readBatch :
+    let metadata :=
+      KBytes.ofChunks 1 152
+        [24, 0, 0, 0, 12, 0, 24, 0, 4, 0, 6, 0, 8, 0, 16, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 4, 0, 3, 0,
+          32, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0,
+          10, 0, 24, 0, 8, 0, 16, 0, 20, 0, 0, 0, 0, 0, 0, 0,
+          16, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0,
+          12, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
+          3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          1, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0,
+          24, 0, 0, 0, 0, 0, 0, 0]
+    let body :=
+      KBytes.ofChunks 1 1 [5] ++
+        (KBytes.zeros 7 ++ KBytes.ofChunks 1 24
+          [255, 255, 255, 255, 255, 255, 255, 255,
+            0, 0, 0, 0, 0, 0, 0, 0,
+            21, 205, 133, 61, 254, 156, 151, 23])
+    let frame := StreamWriter.envelopeBytes metadata.len ++ (metadata ++ body)
+    TimestampStream.readBatch {} frame expectedAtArrowBinding 0 metadata.len =
+      .ok ⟨expectedAtArrowSlots, frame.len⟩ := by
+  apply (TimestampStream.readBatch_iff {} expectedAtArrowRecordFrame expectedAtArrowBinding 0
+    expectedAtArrowRecordMetadata.len expectedAtArrowSlots expectedAtArrowRecordFrame.len).2
+  refine ⟨⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, expectedAtArrowRecordBody.len,
+    expectedAtArrowRecordBody.slice 0 expectedAtArrowRecordBody.len, ?_, ?_, ?_, ?_⟩
+  · unfold expectedAtArrowRecordFrame
+    rw [StreamWriter.metadataWindow (metadata := expectedAtArrowRecordMetadata)
+      (body := expectedAtArrowRecordBody) (positive := by decide)]
+    exact Formats.Arrow.readMessage_threeRowOneNullInt64Record_fullSlice
+  · apply (Formats.Arrow.readBody_iff {} expectedAtArrowRecordFrame
+      (8 + expectedAtArrowRecordMetadata.len) expectedAtArrowRecordBody.len
+      (expectedAtArrowRecordBody.slice 0 expectedAtArrowRecordBody.len)).2
+    refine ⟨by decide, ?_, ?_, ?_, ?_⟩
+    · decide
+    · decide
+    · unfold expectedAtArrowRecordFrame
+      change 8 + expectedAtArrowRecordMetadata.len + expectedAtArrowRecordBody.len ≤
+        8 + (expectedAtArrowRecordMetadata.len + expectedAtArrowRecordBody.len)
+      exact Nat.le_refl _
+    · unfold expectedAtArrowRecordFrame
+      rw [StreamWriter.bodyWindow (metadata := expectedAtArrowRecordMetadata)
+        (body := expectedAtArrowRecordBody) (positive := by decide)]
+  · simpa [expectedAtArrowRecordBody] using expectedAtArrowBinding_recordBody_decode
+  · unfold expectedAtArrowRecordFrame
+    rfl
 
 def readAsExpected : Except ProfileError (List PhysicalColumn) → Bool
   | .ok observation => decide (observation = expected)

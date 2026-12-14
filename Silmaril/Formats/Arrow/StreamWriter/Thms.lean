@@ -19,6 +19,20 @@ theorem metadataPrefixWindow {size : Nat} {tail : KBytes}
     (envelopeBytes size ++ tail).slice 8 size = tail.slice 0 size :=
   Proofs.Formats.Arrow.StreamWriter.metadataPrefixWindow size tail positive
 
+/-- Slicing the declared metadata span out of a standard modern IPC envelope
+followed by metadata and any body bytes returns exactly the metadata payload. -/
+theorem metadataWindow {metadata body : KBytes} (positive : 0 < metadata.len) :
+    (envelopeBytes metadata.len ++ (metadata ++ body)).slice 8 metadata.len =
+      metadata.slice 0 metadata.len :=
+  Proofs.Formats.Arrow.StreamWriter.metadataWindow metadata body positive
+
+/-- Slicing the declared body span out of a standard modern IPC envelope
+followed by metadata and body bytes returns exactly the body payload. -/
+theorem bodyWindow {metadata body : KBytes} (positive : 0 < body.len) :
+    (envelopeBytes metadata.len ++ (metadata ++ body)).slice (8 + metadata.len) body.len =
+      body.slice 0 body.len :=
+  Proofs.Formats.Arrow.StreamWriter.bodyWindow metadata body positive
+
 /-- A standard modern IPC envelope is accepted from its declared aligned
 metadata size and byte budget, independently of the trailing payload bytes. -/
 theorem readEnvelope_of_metadata {limits : Limits} {size : Nat} {tail : KBytes}

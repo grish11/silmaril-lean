@@ -1708,6 +1708,72 @@ public def readMessage (limits : Limits) (bytes : KBytes) : Except Error Message
     | _ => throw (.unsupported (.messageKind tag))
   return ⟨header, bodyLength⟩
 
+private def threeRowOneNullInt64RecordMetadata : KBytes :=
+  KBytes.ofChunks 1 152
+    [24, 0, 0, 0, 12, 0, 24, 0, 4, 0, 6, 0, 8, 0, 16, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 4, 0, 3, 0,
+      32, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0,
+      10, 0, 24, 0, 8, 0, 16, 0, 20, 0, 0, 0, 0, 0, 0, 0,
+      16, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0,
+      12, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
+      3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      1, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0,
+      24, 0, 0, 0, 0, 0, 0, 0]
+
+private theorem threeRowOneNullInt64RecordMetadata_readMessage :
+    readMessage {} threeRowOneNullInt64RecordMetadata =
+      .ok ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+private theorem threeRowOneNullInt64RecordMetadata_fullSlice_readMessage :
+    readMessage {} (threeRowOneNullInt64RecordMetadata.slice 0 threeRowOneNullInt64RecordMetadata.len) =
+      .ok ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+/-- The one-field nullable three-row RecordBatch metadata used by the UTC
+nanosecond fixture's first Arrow batch is accepted by `readMessage {}` with
+its exact row count, null count, buffer offsets, buffer lengths and body size.
+The checked payload is the original writer-compatible metadata slice. -/
+public theorem readMessage_threeRowOneNullInt64Record :
+    let bytes :=
+      KBytes.ofChunks 1 152
+        [24, 0, 0, 0, 12, 0, 24, 0, 4, 0, 6, 0, 8, 0, 16, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 4, 0, 3, 0,
+          32, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0,
+          10, 0, 24, 0, 8, 0, 16, 0, 20, 0, 0, 0, 0, 0, 0, 0,
+          16, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0,
+          12, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
+          3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          1, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0,
+          24, 0, 0, 0, 0, 0, 0, 0]
+    readMessage {} bytes =
+      .ok ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ := by
+  simpa [threeRowOneNullInt64RecordMetadata] using threeRowOneNullInt64RecordMetadata_readMessage
+
+/-- The same exact three-row nullable Int64 RecordBatch metadata is accepted
+after taking its full metadata self-slice, which matches the reader boundary
+used by framed Arrow IPC record consumers. -/
+public theorem readMessage_threeRowOneNullInt64Record_fullSlice :
+    let bytes :=
+      KBytes.ofChunks 1 152
+        [24, 0, 0, 0, 12, 0, 24, 0, 4, 0, 6, 0, 8, 0, 16, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 4, 0, 3, 0,
+          32, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0,
+          10, 0, 24, 0, 8, 0, 16, 0, 20, 0, 0, 0, 0, 0, 0, 0,
+          16, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0,
+          12, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
+          3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          1, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0,
+          24, 0, 0, 0, 0, 0, 0, 0]
+    readMessage {} (bytes.slice 0 bytes.len) =
+      .ok ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ := by
+  simpa [threeRowOneNullInt64RecordMetadata] using threeRowOneNullInt64RecordMetadata_fullSlice_readMessage
+
 private def fileFooterTable (limits : Limits) (bytes : KBytes) : Except Error Table := do
   if !bytes.wf then throw (.malformed .source)
   if bytes.len > limits.metadataBytes then throw (.limit .metadataBytes)
