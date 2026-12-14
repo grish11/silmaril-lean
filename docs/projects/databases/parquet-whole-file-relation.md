@@ -971,12 +971,29 @@ tag. For `some (.int32 slots)`, `slots[r]?` is `some none` for a null and
 [`onlyYCollected`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Collect/Examples.lean)
 gives `[5, null, null, 5]` from the unchanged request `[1]` at position 0.
 
-This projects the row observation used by
-[`EventStream.equivalent_open_iff`](../../../Silmaril/Formats/Arrow/Events/Thms.lean).
-For two traces with the same schema and terminal outcome, equivalence
-still requires equality of the full ordered row tables. To derive it
-from column laws, establish equal row counts and agreement at every
-position, then transpose back to rows.
+#### Arrow event equivalence for a single INT32 projection
+
+[`Events.readAll_single_int32_equivalent`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Single/Thms.lean)
+applies when the request contains exactly one footer ordinal and the
+actual event stream reaches EOS. The checked binding supplies the name
+and nullability. The independent required or optional codec-0 V2 PLAIN
+INT32 chunk witnesses supply the slot lists in footer order.
+[`singleInt32Trace`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Single/Defs.lean)
+turns their concatenation into one aligned batch followed by EOS.
+
+At width one, projecting the sole cell is injective on rows.
+`singleInt32_equivalent_iff` uses this fact and
+[`EventStream.equivalent_open_iff`](../../../Silmaril/Formats/Arrow/Events/Thms.lean)
+to characterize equivalence by the collected slots and EOS once the
+field matches. `readAll_collect_int32` proves the slot equality from
+the independent witnesses.
+
+[`onlyYEquivalent`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Single/Examples.lean)
+compares the unchanged two-batch read of optional `y` with one batch
+containing `[5, null, null, 5]`. Event equivalence observes the schema,
+ordered rows and termination. It ignores batch boundaries. A wider
+projection would require agreement at every position. Serialized IPC,
+other codecs and reader completeness are outside this result.
 
 #### Converse along frame chains and optional chunks
 
