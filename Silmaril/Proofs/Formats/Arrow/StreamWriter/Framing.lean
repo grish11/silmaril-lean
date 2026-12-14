@@ -51,7 +51,13 @@ private theorem envelope_size (size : Nat) (bound : size < 2^31) :
 
 theorem read_eos (limits : Limits) : readEnvelope limits eos 0 = .ok .eos := rfl
 
-private theorem envelope_read (limits : Limits) (size : Nat) (tail : KBytes)
+theorem emitFrame_of_metadata {limits : Limits} {message : Message} {body metadata : KBytes}
+    (checked : checkBody limits message body = .ok ())
+    (encoded : MetadataWriter.emit limits message = .ok metadata) :
+    emitFrame limits message body = .ok (envelopeBytes metadata.len ++ (metadata ++ body)) := by
+  simp [emitFrame, checked, encoded, bind, Except.bind, pure, Except.pure]
+
+theorem readEnvelope_of_metadata (limits : Limits) (size : Nat) (tail : KBytes)
     (positive : 0 < size) (signed : size < 2^31) (aligned : size % 8 = 0)
     (budget : size ≤ limits.metadataBytes) (extent : size ≤ tail.len) :
     readEnvelope limits (envelopeBytes size ++ tail) 0 = .ok (.metadata size) := by
@@ -106,7 +112,7 @@ theorem emitFrame_exact {limits : Limits} {message : Message} {body wire : KByte
         (KBytes.wf_append metadataWf bodyWf)
       have length : (envelopeBytes metadata.len ++ (metadata ++ body)).len =
           8 + metadata.len + body.len := by simp only [append_length, envelope_length]; omega
-      refine ⟨wf, length, envelope_read limits _ _ positive signed aligned budget
+      refine ⟨wf, length, readEnvelope_of_metadata limits _ _ positive signed aligned budget
         (by rw [append_length]; omega), ?_, ?_⟩
       · rwa [metadataWindow metadata body positive]
       · have start : (8 + metadata.len) % 8 = 0 := by omega

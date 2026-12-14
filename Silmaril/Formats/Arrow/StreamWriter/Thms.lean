@@ -12,6 +12,24 @@ namespace Silmaril.Formats.Arrow.StreamWriter
 theorem read_eos (limits : Limits) : readEnvelope limits eos 0 = .ok .eos :=
   Proofs.Formats.Arrow.StreamWriter.read_eos limits
 
+/-- A standard modern IPC envelope is accepted from its declared aligned
+metadata size and byte budget, independently of the trailing payload bytes. -/
+theorem readEnvelope_of_metadata {limits : Limits} {size : Nat} {tail : KBytes}
+    (positive : 0 < size) (signed : size < 2^31) (aligned : size % 8 = 0)
+    (budget : size ≤ limits.metadataBytes) (extent : size ≤ tail.len) :
+    readEnvelope limits (envelopeBytes size ++ tail) 0 = .ok (.metadata size) :=
+  Proofs.Formats.Arrow.StreamWriter.readEnvelope_of_metadata limits size tail
+    positive signed aligned budget extent
+
+/-- If the body passes the existing framing checks and the metadata writer
+accepts the exact message, the frame bytes are the standard envelope followed
+by the certified metadata and unchanged body bytes. -/
+theorem emitFrame_of_metadata {limits : Limits} {message : Message} {body metadata : KBytes}
+    (checked : checkBody limits message body = .ok ())
+    (encoded : MetadataWriter.emit limits message = .ok metadata) :
+    emitFrame limits message body = .ok (envelopeBytes metadata.len ++ (metadata ++ body)) :=
+  Proofs.Formats.Arrow.StreamWriter.emitFrame_of_metadata checked encoded
+
 /-- The existing framing and metadata readers recover the exact message and
 body byte window from every emitted frame. -/
 theorem emitFrame_exact {limits : Limits} {message : Message} {body wire : KBytes}

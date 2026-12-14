@@ -623,6 +623,40 @@ theorem observeTimestampColumnAtToArrowEmit {input : KBytes}
   Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAtToArrowEmit
     wire hadapt hemit
 
+/-- Success-only composed bytes-to-bytes boundary for the supported single
+selected Feather V1 timestamp → nullable single-batch Arrow IPC profile.
+Given independent Feather V1 `Physical.Wire` evidence, a successful wrapper call
+reads back exactly the emitted binding and ordered nullable ticks, and preserves
+Feather's executable selected timestamp observation under the same policy. This
+remains a narrow construction theorem, not a general Feather V1 ↔ Arrow byte
+transcoder. -/
+theorem emitTimestampColumnAtToArrowIpc_readback {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.ObservationLimits}
+    {arrowWire : KBytes}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (h : emitTimestampColumnAtToArrowIpc limits policy index framing = .ok arrowWire) :
+    ∃ arrowObservation : Formats.Arrow.TimestampBatch.Observation,
+      ∃ tz,
+        Formats.Arrow.TimestampStream.read limits.ipc arrowWire =
+            .ok ⟨arrowObservation.binding, [arrowObservation.slots]⟩ ∧
+          observeTimestampColumnAtToArrowObservation policy index observation = .ok arrowObservation ∧
+          ∃ observed : TimestampColumnObservation,
+            (match Formats.Feather.V1.Physical.readFile framing with
+            | .ok columns => observeTimestampColumnAt policy index columns
+            | .error _ => .error (.missingColumn index)) = .ok observed ∧
+            observed.name = arrowObservation.binding.name ∧
+            arrowObservation.binding.nullable = true ∧
+            toArrowMetadata observed.metadata = .ok arrowObservation.binding.metadata ∧
+            Arrow.checkInstantMetadata policy arrowObservation.binding.metadata = .ok tz ∧
+            observed.cells = arrowObservation.slots.map
+              (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant)) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_emitTimestampColumnAtToArrowIpc_readback
+    wire h
+
 end FeatherV1
 
 /-! ## SQLite laws -/

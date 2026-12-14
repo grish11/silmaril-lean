@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Arrow.TimestampBatch.Defs
+public import Silmaril.Formats.Arrow.TimestampStream.Writer.Defs
 public import Silmaril.Formats.ColumnarTimestamp.Defs
 public import Silmaril.Formats.DatetimeInterop.Defs
 public import Silmaril.Formats.Feather.V1.Physical.Defs
@@ -537,6 +538,37 @@ def observeTimestampColumnAtToArrowObservation (policy : TimezonePolicy) (index 
     Except ArrowObservationError Formats.Arrow.TimestampBatch.Observation := do
   let observed ← (observeTimestampColumnAt policy index columns).mapError .observe
   toArrowObservation policy observed
+
+/-- Staged failures for the supported single selected Feather V1 timestamp →
+nullable single-batch Arrow IPC construction. -/
+inductive ArrowIpcError where
+  | read (cause : Formats.Feather.V1.Physical.ProfileError)
+  | observe (cause : TableTimestampColumnError)
+  | metadata (cause : EncodeError)
+  | row (index : Nat) (cause : EncodeError)
+  | writer (cause : Formats.Arrow.TimestampStream.Writer.Error)
+  deriving DecidableEq, Repr
+
+/-- Re-stage the existing direct-adapter errors without widening the supported
+nullable single-batch Arrow TIMESTAMP profile. -/
+def ArrowIpcError.ofObservation : ArrowObservationError → ArrowIpcError
+  | .observe cause => .observe cause
+  | .metadata cause => .metadata cause
+  | .row index cause => .row index cause
+
+/-- Read one Feather V1 file observation, select one timestamp column by index,
+adapt it to the existing nullable single-batch Arrow TIMESTAMP writer input,
+and emit modern Arrow IPC bytes. This is a narrow executable wrapper for the
+already-supported profile only; it is not a general Feather V1 ↔ Arrow
+transcoder. -/
+def emitTimestampColumnAtToArrowIpc {input : KBytes}
+    (limits : Formats.Arrow.ObservationLimits) (policy : TimezonePolicy) (index : Nat)
+    (framing : Formats.Feather.V1.LegacyFraming input) : Except ArrowIpcError KBytes := do
+  let columns ← (Formats.Feather.V1.Physical.readFile framing).mapError .read
+  let arrowObservation ←
+    (observeTimestampColumnAtToArrowObservation policy index columns).mapError ArrowIpcError.ofObservation
+  ((Formats.Arrow.TimestampStream.Writer.emit limits arrowObservation.binding
+      [arrowObservation.slots]).mapError .writer)
 
 end FeatherV1
 

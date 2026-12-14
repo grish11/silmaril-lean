@@ -951,8 +951,119 @@ position. The batch lists stay separate.
 opens the same file with request `[1]`. Optional `y` appears at position
 0 in two batches, `[5, null]` followed by `[null, 5]`. The unselected
 GZIP chunk is never read. An open can succeed even if a later group read
-fails, so the theorem requires end-of-stream. It covers typed events
-only. Serialized IPC agreement and reader completeness remain open.
+fails, so the theorem requires end-of-stream. It covers typed events.
+
+#### Collected Arrow INT32 rows
+
+[`ToIpc.readAll_collect_int32`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Collect/Thms.lean)
+projects the actual `Arrow.Events.EventStream.collect` result at the requested
+position. Under the same open, EOS and independent chunk hypotheses as
+`readAll_int32`, the INT32 slots equal the per-group lists concatenated
+in footer order. `AlignedColumns.ofRows_toRows` recovers each batch's
+column from its typed rows. Collection is total after open and forgets
+batch boundaries. `readAll_int32` gives the separate boundary guarantee.
+
+[`collectedColumn?`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Collect/Defs.lean)
+returns `none` for a missing position. A present column retains its type
+tag. For `some (.int32 slots)`, `slots[r]?` is `some none` for a null and
+`none` for a missing row. There is no fallback cell for a different kind.
+[`onlyYCollected`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Collect/Examples.lean)
+gives `[5, null, null, 5]` from the unchanged request `[1]` at position 0.
+
+#### Arrow event equivalence for a single INT32 projection
+
+[`Events.readAll_single_int32_equivalent`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Single/Thms.lean)
+applies when the request contains exactly one footer ordinal and the
+actual event stream reaches EOS. The checked binding supplies the name
+and nullability. The independent required or optional codec-0 V2 PLAIN
+INT32 chunk witnesses supply the slot lists in footer order.
+[`singleInt32Trace`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Single/Defs.lean)
+turns their concatenation into one aligned batch followed by EOS.
+
+At width one, projecting the sole cell is injective on rows.
+`singleInt32_equivalent_iff` uses this fact and
+[`EventStream.equivalent_open_iff`](../../../Silmaril/Formats/Arrow/Events/Thms.lean)
+to characterize equivalence by the collected slots and EOS once the
+field matches. `readAll_collect_int32` proves the slot equality from
+the independent witnesses.
+
+[`onlyYEquivalent`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Single/Examples.lean)
+compares the unchanged two-batch read of optional `y` with one batch
+containing `[5, null, null, 5]`. Event equivalence observes the schema,
+ordered rows and termination. It ignores batch boundaries.
+
+#### Arrow event equivalence for a nonempty ordered INT32 projection
+
+[`Events.readAll_int32_equivalent`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Projection/Thms.lean)
+covers any nonempty request when the file opens and the resulting group
+trace reaches EOS. Every requested position needs independent codec-0
+flat V2 PLAIN INT32 evidence in every footer group. Unselected leaves
+need no such witnesses.
+
+[`Int32Projection`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Projection/Defs.lean)
+keeps names and required or optional layouts in request order. Each
+binding selects its chunk by footer ordinal. The reference batch
+concatenates each position's slots in footer group order. `Column.facts`
+gives the length of each part, including nulls, so every column has the
+same length as the sum of the group row counts.
+
+`readAll_collect_int32` identifies each actual column. One position
+suffices to recover the row count, which explains the nonempty request.
+`AlignedColumns.ext` and `toRows_ofRows` then give equality of the full
+ordered rows. The reference trace ends at EOS after one batch.
+
+[`zyEquivalent`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Projection/Examples.lean)
+requests `[2, 0]` from the unchanged three-leaf fixture. This selects
+optional `z, y` and skips GZIP `x`. The rows are `(null, 5)` then
+`(5, null)`. These equivalence results cover typed events only.
+
+#### Native Arrow IPC readback of a selected INT32 column
+
+[`ToIpc.convert_readback_int32`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Thms.lean)
+applies when the checked projection opens and `ToIpc.convert` emits
+bytes. Only the selected position needs an independent required or
+optional codec-0 flat V2 PLAIN INT32 chunk witness in each footer group.
+The source binding fixes its original leaf ordinal, name and nullability.
+
+[`convert_readback`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/Thms.lean)
+gives source EOS, native schema and stream readback, and a
+[`BatchesWire`](../../../Silmaril/Formats/Arrow/MixedFlat/Timestamp/Defs.lean)
+certificate through the final IPC EOS marker. `readAll_int32` identifies
+the decoded field and one record batch per footer group, in order.
+Each batch has the group's row count and the independently witnessed
+slots at the requested position. A missing column cannot match an
+INT32 column containing nulls.
+
+[`onlyYIpc`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Examples.lean)
+proves conversion and native readback under default limits for the
+unchanged request `[1]`. `onlyYStream` determines both complete batches
+at width one. The kernel checks writer admission for optional `y`
+with `[5, null]` then `[null, 5]`. The general theorem leaves reader
+and writer completeness and other selected codecs open.
+
+#### Native Arrow IPC readback of a complete INT32 projection
+
+[`Int32Projection.ipcStream`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Projection/Defs.lean)
+uses the checked fields in request order. It builds one batch per footer
+group from the group's row count and the independent slots at every
+requested position. The reference retains the boundaries that event
+equivalence ignores.
+
+[`convert_readback_int32_projection`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Projection/Thms.lean)
+proves that successful conversion reaches source EOS and native readback
+returns this exact stream, with a schema and record certificate through
+IPC EOS. The request must be nonempty. One position fixes all batch
+and row counts. Applying `convert_readback_int32` at every position
+and checking the batch widths gives equality of the full column lists.
+
+At source EOS, `convert_int32_eos` reduces conversion to the checked
+writer on this independent stream. The kernel checks writer admission
+in [`zyIpc`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Readback/Projection/Examples.lean).
+The unchanged request `[2, 0]` converts and reads back under default
+limits with optional fields `z, y` and rows `(null, 5)` then `(5, null)`.
+The general result requires codec-0 flat V2 PLAIN INT32 witnesses for
+all selected chunks. It gives no reader or writer completeness guarantee
+and does not assert a unique byte encoding.
 
 #### Converse along frame chains and optional chunks
 

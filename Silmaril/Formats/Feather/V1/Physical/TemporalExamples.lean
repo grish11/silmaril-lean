@@ -142,6 +142,28 @@ theorem fixture_wire : ∃ table cells, Wire fixtureFraming table cells expected
     exact readFile_sound read
   · exact absurd h Bool.false_ne_true
 
+/-- On the existing temporal fixture, every successful supported wrapper
+emission reads back as the exact nullable UTC nanosecond batch for the first
+selected timestamp column. This remains success-only: the closed executable
+admission check for this concrete fixture is not restated here. -/
+theorem fixture_at_toArrowIpc_readback {arrowWire : KBytes}
+    (h : TimeSeriesTimestamp.FeatherV1.emitTimestampColumnAtToArrowIpc {}
+      .utcOnly 0 fixtureFraming = .ok arrowWire) :
+    Formats.Arrow.TimestampStream.read {} arrowWire =
+      .ok ⟨expectedAtArrowBinding, [expectedAtArrowSlots]⟩ := by
+  obtain ⟨table, cells, wire⟩ := fixture_wire
+  obtain ⟨arrowObservation, tz, hreadback, hadapt, observed, hobs, hname, hnullable,
+    hmd, htz, hcells⟩ :=
+    TimeSeriesTimestamp.FeatherV1.emitTimestampColumnAtToArrowIpc_readback wire h
+  have hfixtureAdapt :
+      TimeSeriesTimestamp.FeatherV1.observeTimestampColumnAtToArrowObservation
+        .utcOnly 0 expected = .ok expectedAtArrowObservation := by
+    simpa [fixture_read_eq] using fixture_at_toArrowObservation
+  rw [hfixtureAdapt] at hadapt
+  injection hadapt with harrow
+  cases harrow
+  simpa [expectedAtArrowObservation] using hreadback
+
 /-- Instantiating the cross-format agreement theorem on the fixture yields the
 same policy split as the public statement: either the checked Arrow metadata is
 accepted and Feather returns the Arrow-observed instants, or the same metadata
