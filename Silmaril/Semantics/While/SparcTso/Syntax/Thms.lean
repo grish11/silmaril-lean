@@ -37,7 +37,7 @@ variable {ι : Type u} {κ : Type v} {V : Type w}
   induction p <;> simp [fromCmd, toCmd, toAtom, *]
 
 /-- A bijection of syntax trees. It uses no decidability of operator equality. -/
-def cmdEquiv : PProgram ι V Empty ≃ Semantics.SparcTso.Cmd ι V :=
+@[expose] def cmdEquiv : PProgram ι V Empty ≃ Semantics.SparcTso.Cmd ι V :=
   ⟨toCmd, fromCmd, from_toCmd, to_fromCmd⟩
 
 theorem toCmd_injective : Function.Injective (toCmd (ι := ι) (V := V)) :=
