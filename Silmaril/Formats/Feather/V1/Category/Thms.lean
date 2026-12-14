@@ -28,6 +28,17 @@ theorem readFile_sound {input : KBytes} {framing : LegacyFraming input} {table :
     ∃ columns, Wire framing table kinds columns observation :=
   Proofs.Formats.Feather.V1.Category.readFile_sound read
 
+/-- Every CATEGORY-profile witness is accepted by `readFile`, with exactly its
+metadata table, per-column kinds and ordered flat-table observation. Together
+with `readFile_sound`, this gives the reader / relation correspondence for the
+supported V1 table profile. Temporal metadata stay excluded because
+`Category.Wire` has no temporal column case. -/
+theorem readFile_complete {input : KBytes} {framing : LegacyFraming input} {table : Table}
+    {kinds : List Kind} {columns : List (List (Option Arrow.Value))}
+    {observation : V2.FlatTable} (wire : Wire framing table kinds columns observation) :
+    readFile framing = .ok (table, kinds, observation) :=
+  Proofs.Formats.Feather.V1.CategoryComplete.readFile_complete wire
+
 /-- A `plain` column has no union value. -/
 theorem plain_no_value {bytes : KBytes} {table : FBTable}
     (wire : UnionWire bytes table .plain) {position : Nat} :
