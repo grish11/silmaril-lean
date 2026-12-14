@@ -79,6 +79,27 @@ The paper gives no program-order rule for it. A finite loop tree can denote
 infinite behavior. Quotation makes no claim of execution adequacy or
 equivalence between [observation models][models].
 
+### Deprecation plan
+
+1. Use `while%` for new SPARC command terms. The [loop observations][loops]
+   and [PwT decoder examples][decoder] use this form. When a projection
+   such as `.exec` needs the command type first, annotate the quote.
+   Keep the legacy heads available without warnings during migration.
+2. Migrate remaining command terms with explicit `loc(t)` for Lean names.
+   Check their constructor trees and rerun the original proofs. The
+   [quotation tests][migration] also check that applying [`toCmd`][convert]
+   to a default `pwhile%` tree yields the same unfenced byte command as
+   quoting directly into SPARC.
+3. Keep direct constructor patterns and standalone value and guard quotes
+   supported. The WHILE entry points currently elaborate command terms.
+   For example, a legacy skip pattern can be written `.skip`, but changing
+   only the quote prefix does not preserve pattern matching or Lean-name
+   lookup. Supply and test replacements for these uses before deprecating
+   their heads.
+4. Recheck all callers, including documentation and compatibility tests,
+   before retiring any head. Remove it only after its callers have migrated
+   or have an explicit replacement. Keep the shared grammar.
+
 ## Check the examples
 
 ```sh
@@ -95,3 +116,6 @@ lake env leanchecker --fresh Silmaril.Semantics.SparcTso.Quotation.Tests
 [migration]: ../../../Silmaril/Semantics/SparcTso/Quotation/Tests.lean
 [guide]: sparc-tso-while.md
 [models]: ../logic/pwt-sparc-assignments.md
+[loops]: ../../../Silmaril/Semantics/SparcTso/Observation/Tests.lean
+[decoder]: ../../../Silmaril/Proofs/Logic/PwTInstitution/Sparc/Examples.lean
+[convert]: ../../../Silmaril/Semantics/While/SparcTso/Syntax/Defs.lean

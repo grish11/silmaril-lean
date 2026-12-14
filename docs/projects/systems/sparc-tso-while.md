@@ -17,19 +17,21 @@ TSO*](https://doi.org/10.23638/LMCS-15(2:10)2019), LMCS 15(2), article 10
 module
 import Silmaril.Semantics.SparcTso.Quotation.Defs
 open Silmaril.Semantics.SparcTso
+open scoped Silmaril.Semantics.While
 
 def spin (y : String) : Cmd String Int :=
-  sparc%[y := 1 ∥ while y = 0 do { skip }]
+  while%[loc(y) := 1 ∥ while loc(y) = 0 do { skip }]
 
 def publish (x flag : String) : FCmd String UInt8 :=
-  sparcf%[x := 255; fence; flag := 1]
+  while%[loc(x) := 255; fence; loc(flag) := 1]
 ```
 
 `spin` is the §3.6 example (line 970). `Int` instantiates the paper's
 unbounded integers. `UInt8` is a separate, wrapping byte instance.
-[The scoped macros][quote] expand directly to constructors. `sparcv%[...]`
-and `sparcb%[...]` quote expressions. Bare names are Lean locations,
-`loc(t)` accepts a location term, `val(t)` inserts a value, and `‹t›`
+[WHILE quotation](while-quotation.md) uses the expected command type
+to select the [SPARC builders][quote]. A bare `y` here means the string
+`"y"`. Use `loc(y)` to read or write the location supplied by the caller.
+`val(t)` inserts a value and `‹t›`
 splices a typed subtree. `bin(f, a, b)`, `rel(r, a, b)` and
 `conn(g, a, b)` admit other total operators. Negation binds below
 comparisons. Sequence binds more tightly than parallel, both associate
