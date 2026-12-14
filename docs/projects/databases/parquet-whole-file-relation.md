@@ -991,9 +991,33 @@ the independent witnesses.
 [`onlyYEquivalent`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Single/Examples.lean)
 compares the unchanged two-batch read of optional `y` with one batch
 containing `[5, null, null, 5]`. Event equivalence observes the schema,
-ordered rows and termination. It ignores batch boundaries. A wider
-projection would require agreement at every position. Serialized IPC,
-other codecs and reader completeness are outside this result.
+ordered rows and termination. It ignores batch boundaries.
+
+#### Arrow event equivalence for a nonempty ordered INT32 projection
+
+[`Events.readAll_int32_equivalent`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Projection/Thms.lean)
+covers any nonempty request when the file opens and the resulting group
+trace reaches EOS. Every requested position needs independent codec-0
+flat V2 PLAIN INT32 evidence in every footer group. Unselected leaves
+need no such witnesses.
+
+[`Int32Projection`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Projection/Defs.lean)
+keeps names and required or optional layouts in request order. Each
+binding selects its chunk by footer ordinal. The reference batch
+concatenates each position's slots in footer group order. `Column.facts`
+gives the length of each part, including nulls, so every column has the
+same length as the sum of the group row counts.
+
+`readAll_collect_int32` identifies each actual column. One position
+suffices to recover the row count, which explains the nonempty request.
+`AlignedColumns.ext` and `toRows_ofRows` then give equality of the full
+ordered rows. The reference trace ends at EOS after one batch.
+
+[`zyEquivalent`](../../../Silmaril/Formats/Parquet/FlatProjection/Events/ToIpc/V2Plain/Projection/Examples.lean)
+requests `[2, 0]` from the unchanged three-leaf fixture. This selects
+optional `z, y` and skips GZIP `x`. The rows are `(null, 5)` then
+`(5, null)`. These equivalence results cover typed events only.
+Serialized IPC, other selected codecs and reader completeness remain open.
 
 #### Converse along frame chains and optional chunks
 
