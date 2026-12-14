@@ -1,5 +1,7 @@
 module
 
+public import Silmaril.Logic.Institution.SentenceClosure.Basic
+
 /-!
 # Well-founded infinitary positive formulas
 
@@ -25,6 +27,34 @@ def eval (p : α → Prop) : Tree.{u,i} α → Prop
   | .atom a => p a
   | .all _ ts => ∀ j, eval p (ts j)
   | .any _ ts => ∃ j, eval p (ts j)
+
+section Nodes
+variable (p : α → Prop) {ι κ : Type i} (ts : ι → Tree.{u,i} α)
+
+theorem eval_all_reindex {g : κ → ι} (hg : Function.Surjective g) :
+    eval p (all κ (ts ∘ g)) ↔ eval p (all ι ts) :=
+  ⟨fun h j => (hg j).elim fun k hk => hk ▸ h k, fun h k => h (g k)⟩
+
+theorem eval_any_reindex {g : κ → ι} (hg : Function.Surjective g) :
+    eval p (any κ (ts ∘ g)) ↔ eval p (any ι ts) :=
+  ⟨fun ⟨k, h⟩ => ⟨g k, h⟩, fun ⟨j, h⟩ => (hg j).elim fun k hk =>
+    ⟨k, show eval p (ts (g k)) from hk.symm ▸ h⟩⟩
+
+variable {J : ι → Type i} (children : ∀ j, J j → Tree.{u,i} α)
+
+/-- Combining adjacent nodes of the same polarity preserves truth.
+It changes the shape of the tree. -/
+theorem eval_all_all :
+    eval p (all ι fun j => all (J j) (children j)) ↔
+      eval p (all (Sigma J) fun x => children x.1 x.2) :=
+  ⟨fun h x => h x.1 x.2, fun h j k => h ⟨j, k⟩⟩
+
+theorem eval_any_any :
+    eval p (any ι fun j => any (J j) (children j)) ↔
+      eval p (any (Sigma J) fun x => children x.1 x.2) :=
+  ⟨fun ⟨j, k, h⟩ => ⟨⟨j, k⟩, h⟩, fun ⟨x, h⟩ => ⟨x.1, x.2, h⟩⟩
+
+end Nodes
 
 def subst (f : α → Tree.{v,i} β) : Tree.{u,i} α → Tree.{v,i} β
   | .atom a => f a
@@ -98,4 +128,28 @@ theorem flatten_assoc (t : Tree.{_,i} (Tree.{_,i} (Tree.{u,i} α))) :
   (subst_assoc id id t).trans (subst_map flatten id t).symm
 
 end Tree
+
+/-- The common institution lift keeps every model object, arrow and reduct. -/
+def tree : Syntax.{u,max u (i+1)} :=
+  ⟨Tree.{u,i}, Tree.map, Tree.eval, Tree.map_id, Tree.map_comp, Tree.eval_map⟩
+
+def atomTree : Comparison (ofFragment Fragments.base) tree.{u,i} :=
+  ⟨Tree.atom, fun _ _ => rfl, fun _ _ => Iff.rfl⟩
+
+def flattenTree : Comparison (tree.{u,i}.comp tree.{_,i}) tree.{u,i} :=
+  ⟨Tree.flatten, fun f t => (Tree.map_flatten f t).symm, Tree.eval_flatten⟩
+
+variable (R : Room.{u,v,w}) {ι : Type i} (ts : ι → Tree.{u,i} R.Sen)
+  (t : Tree.{u,i} R.Sen)
+
+theorem tree_le_all :
+    (sentencePreorder (tree.room R)).le t (.all ι ts) ↔
+      ∀ j, (sentencePreorder (tree.room R)).le t (ts j) :=
+  le_meet_iff (tree.room R) ts (.all ι ts) (fun _ => Iff.rfl) t
+
+theorem tree_any_le :
+    (sentencePreorder (tree.room R)).le (.any ι ts) t ↔
+      ∀ j, (sentencePreorder (tree.room R)).le (ts j) t :=
+  join_le_iff (tree.room R) ts (.any ι ts) (fun _ => Iff.rfl) t
+
 end Silmaril.Logic.Institution.SentenceClosure

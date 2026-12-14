@@ -1,5 +1,7 @@
 module
 
+public import Silmaril.Logic.Institution.SentenceClosure.Basic
+public import Silmaril.Logic.Institution.SetSentences.Defs
 public import Mathlib.Data.Set.Lattice.Image
 
 /-!
@@ -80,6 +82,19 @@ def ofSet (s : Set α) : Family.{u,u} α := ⟨s, Subtype.val⟩
 @[simp] theorem range_ofSet (s : Set α) : (ofSet s).range = s := by
   ext a
   simp [range, ofSet]
+
+/-- Sending positions to their images is a surjection. It records exactly
+how to compare the subtype families when different elements have the same image. -/
+def imageIndex (f : α → β) (s : Set α) : s → (f '' s) :=
+  fun a => ⟨f a, a, a.property, rfl⟩
+
+theorem imageIndex_surjective (f : α → β) (s : Set α) :
+    Function.Surjective (imageIndex f s) := by
+  rintro ⟨b, a, ha, rfl⟩
+  exact ⟨⟨a, ha⟩, rfl⟩
+
+theorem map_ofSet (f : α → β) (s : Set α) :
+    map f (ofSet s) = (ofSet (f '' s)).reindex (imageIndex f s) := rfl
 
 def singleton (a : α) : Family.{u,i} α := ⟨PUnit, fun _ => a⟩
 
@@ -189,4 +204,57 @@ theorem range_flatten_assoc (xss : Family.{_,k} (Family.{_,j} (Family.{u,i} α))
   exact fun pos => ⟨⟨⟨pos.1, pos.2.1⟩, pos.2.2⟩, rfl⟩
 
 end Family
+
+/-! ## Interpreted syntax and comparisons -/
+
+def setConjunctions : Syntax.{u,u} :=
+  ⟨Set, Set.image, setAll, Set.image_id, fun f g s => Set.image_comp g f s, setAll_image⟩
+
+def setDisjunctions : Syntax.{u,u} :=
+  ⟨Set, Set.image, setAny, Set.image_id, fun f g s => Set.image_comp g f s, setAny_image⟩
+
+/-- The generic lift recovers the existing conjunctive institution. -/
+theorem setConjunctions_inst (A : Inst.{v,w,u,i,j}) :
+    setConjunctions.inst A = SetSentences.inst A := rfl
+
+def familyConjunctions : Syntax.{u,max u (i+1)} :=
+  ⟨Family.{u,i}, Family.map, Family.all, Family.map_id, Family.map_comp, Family.all_map⟩
+
+def familyDisjunctions : Syntax.{u,max u (i+1)} :=
+  ⟨Family.{u,i}, Family.map, Family.any, Family.map_id, Family.map_comp, Family.any_map⟩
+
+def atomSetConjunction : Comparison (ofFragment Fragments.base) setConjunctions.{u} :=
+  ⟨fun {A} (a : A) => ({a} : Set A), fun _ _ => Set.image_singleton.symm, setAll_singleton⟩
+
+def atomSetDisjunction : Comparison (ofFragment Fragments.base) setDisjunctions.{u} :=
+  ⟨fun {A} (a : A) => ({a} : Set A), fun _ _ => Set.image_singleton.symm, setAny_singleton⟩
+
+def atomFamilyConjunction : Comparison (ofFragment Fragments.base) familyConjunctions.{u,i} :=
+  ⟨Family.singleton, fun _ _ => rfl, fun p a => Family.all_repeat (κ := PUnit) p a⟩
+
+def atomFamilyDisjunction : Comparison (ofFragment Fragments.base) familyDisjunctions.{u,i} :=
+  ⟨Family.singleton, fun _ _ => rfl, fun p a => Family.any_repeat (κ := PUnit) p a⟩
+
+def conjunctionRange : Comparison familyConjunctions.{u,i} setConjunctions :=
+  ⟨Family.range, Family.range_map, Family.all_range⟩
+
+def disjunctionRange : Comparison familyDisjunctions.{u,i} setDisjunctions :=
+  ⟨Family.range, Family.range_map, Family.any_range⟩
+
+def unionConjunction : Comparison (setConjunctions.comp setConjunctions) setConjunctions.{u} :=
+  ⟨Set.sUnion, fun _ _ => Set.image_sUnion.symm, setAll_sUnion⟩
+
+def unionDisjunction : Comparison (setDisjunctions.comp setDisjunctions) setDisjunctions.{u} :=
+  ⟨Set.sUnion, fun _ _ => Set.image_sUnion.symm, setAny_sUnion⟩
+
+def flattenConjunction :
+    Comparison (familyConjunctions.{u,i}.comp familyConjunctions.{_,j})
+      familyConjunctions.{u,max i j} :=
+  ⟨Family.flatten, fun _ _ => rfl, fun p xs => Family.all_flatten xs p⟩
+
+def flattenDisjunction :
+    Comparison (familyDisjunctions.{u,i}.comp familyDisjunctions.{_,j})
+      familyDisjunctions.{u,max i j} :=
+  ⟨Family.flatten, fun _ _ => rfl, fun p xs => Family.any_flatten xs p⟩
+
 end Silmaril.Logic.Institution.SentenceClosure
