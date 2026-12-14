@@ -16,16 +16,15 @@ import all Silmaril.Formats.Arrow.RecursiveSchema.Batch.Defs
 namespace Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Readback
 
 open Silmaril.Formats Silmaril.Relational
-open Parquet.WholeFile.Ordered.V2Plain (File)
-open Parquet.WholeFile.Ordered.V2Plain.Binary (batch schema field)
+open Parquet.WholeFile.Ordered.V2Plain.Binary (RequiredSlots batch schema field)
 open Parquet.WholeFile.Ordered.V2Plain.Binary.Writer
 open Arrow.RecursiveSchema
 open Arrow.StreamWriter (Window emitFrame)
 
-variable {limits : Parquet.Int32ByteArrayGroup.Limits} (file : File limits) (q : Scan.Projection file.schema)
-  (g : Scan.Columns file.schema Parquet.WholeFile.Value) {ipc : Binary.Stream.Limits}
+variable {s : Scan.Schema String Parquet.WholeFile.Kind} (q : Scan.Projection s)
+  (g : Scan.Columns s Parquet.WholeFile.Value) {ipc : Binary.Stream.Limits}
 
-public theorem read_record_at (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowCount (columns q g))
+public theorem read_record_at (slots : RequiredSlots q g) (caps : RecordBounds ipc g.rowCount (columns q g))
     {input : KBytes} {start : Nat} (wf : input.wf = true) (aligned : start % 8 = 0)
     (atRecord : Window (frame g.rowCount (columns q g)) input start) :
     ∃ f, Batch.readFrame ipc (schema q) input start = .ok f ∧
@@ -35,7 +34,7 @@ public theorem read_record_at (mem : g ∈ file.groups) (caps : RecordBounds ipc
   let r := record g.rowCount cs
   let part := frame g.rowCount cs
   let size := Arrow.MetadataWriter.wireSize r.message
-  have written : emitFrame ipc.schema.ipc r.message r.body = .ok part := (frame_record file q g mem caps).1
+  have written : emitFrame ipc.schema.ipc r.message r.body = .ok part := (frame_group q g slots caps).1
   obtain ⟨ok, len, env, msg, body, read, bytes⟩ := Arrow.StreamWriter.emitFrame_exact written
   change part.len = 8 + size + r.body.len at len
   have envelope := atRecord.readEnvelope_at aligned ok env
@@ -76,7 +75,7 @@ public theorem read_record_at (mem : g ∈ file.groups) (caps : RecordBounds ipc
       simpa [a, r, record] using ns j (by simpa [r, record] using hj)
   obtain ⟨layout, checked, matched⟩ := layouts
   let f : Batch.Frame ipc (schema q) input start := ⟨size, h, body, layout, wf, envelope, header, data⟩
-  refine ⟨f, ?_, observe file q g mem caps f count matched, ?_, ?_⟩
+  refine ⟨f, ?_, observe q g slots caps f count matched, ?_, ?_⟩
   · rw [Batch.readFrame_of_envelope wf envelope]
     change Batch.readMetadataFrame ipc (schema q) input start size wf envelope = .ok f
     change Wire.batchHeaderFor (Batch.LayoutKind.buffersPerField (K := Binary.Kind)) _ _ = _ at header

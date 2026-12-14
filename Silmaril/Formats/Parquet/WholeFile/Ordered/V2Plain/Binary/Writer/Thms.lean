@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.Defs
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Physical.Join.Thms
+import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Thms
 import Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.Plan
 import Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.Frame
 import Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.Stream
@@ -27,6 +28,22 @@ theorem serialize_schema (q : Scan.Projection s)
   Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.serialize_schema
     q width depth metadata signed
 
+/-- Frame one aligned group independently of its source codec. -/
+theorem frame_group (q : Scan.Projection s) (g : Scan.Columns s WholeFile.Value)
+    (slots : RequiredSlots q g) (caps : RecordBounds ipc g.rowCount (columns q g)) :
+    let cs := columns q g
+    let r := record g.rowCount cs
+    Arrow.StreamWriter.emitFrame ipc.schema.ipc r.message r.body = .ok (frame g.rowCount cs) ∧
+      (frame g.rowCount cs).len = 8 + metadataSize cs + (cs.map Column.extent).sum :=
+  Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.frame_record q g slots caps
+
+/-- The schema, aligned groups and required slots determine the entire
+serialized stream under the numerical output bounds. -/
+theorem serialize_groups (q : Scan.Projection s) {groups : List (Scan.Columns s WholeFile.Value)}
+    (slots : ∀ g ∈ groups, RequiredSlots q g) (caps : Bounds ipc q groups) :
+    serialize ipc (Binary.schema q) (groups.map (Binary.batch q)) = .ok (wire q groups) :=
+  Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.serialize_groups q slots caps
+
 variable {limits : Int32ByteArrayGroup.Limits} (file : File limits) (q : Scan.Projection file.schema)
   (g : Scan.Columns file.schema WholeFile.Value)
 
@@ -38,7 +55,7 @@ theorem plan_record (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowCoun
       p.parts.size = ((columns q g).map Column.bufferCount).sum ∧
       p.bodyBytes = ((columns q g).map Column.extent).sum :=
   Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.plan_record
-    file q g mem caps
+    q g (requiredSlots file q g mem) caps
 
 /-- Validity, integer, offset and data pieces are well-formed byte trees. -/
 theorem pieces_wf (cs : List Column) : ∀ b ∈ cs.flatMap Column.pieces, b.wf = true :=
@@ -50,22 +67,20 @@ theorem frame_record (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowCou
     let r := record g.rowCount cs
     Arrow.StreamWriter.emitFrame ipc.schema.ipc r.message r.body = .ok (frame g.rowCount cs) ∧
       (frame g.rowCount cs).len = 8 + metadataSize cs + (cs.map Column.extent).sum :=
-  Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.frame_record
-    file q g mem caps
+  frame_group q g (requiredSlots file q g mem) caps
 
 /-- Every record passes the actual metadata readback and body checks.
 The frame retains its explicit row count even at zero width. -/
 theorem serialize_record (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowCount (columns q g)) :
     serializeBatch ipc (Binary.schema q) (Binary.batch q g) = .ok (frame g.rowCount (columns q g)) :=
   Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.serialize_record
-    file q g mem caps
+    q g (requiredSlots file q g mem) caps
 
 /-- Serialize the independent schema and one checked frame per group
 in footer order, followed by EOS. No whole-stream read is assumed. -/
 theorem serialize_file (caps : Bounds ipc q file.groups) :
     serialize ipc (Binary.schema q) (file.groups.map (Binary.batch q)) = .ok (wire q file.groups) :=
-  Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.serialize_file
-    file q caps
+  serialize_groups q (requiredSlots file q) caps
 
 /-- For an eligible physical source and these output limits, only
 the native stream read and comparison can still refuse conversion. -/

@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.ExampleBytes
-public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Thms
+public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Binary.Thms
 import Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Mixed
 
 public section

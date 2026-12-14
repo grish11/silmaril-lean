@@ -42,12 +42,21 @@ theorem required (file : File limits) (g : Scan.Columns file.schema Value) (mem 
     (v : Option (Value (file.schema.kind i).2)) (hv : v ∈ g.values i) : v.isSome :=
   Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.required file g mem i req v hv
 
+theorem requiredSlots (file : File limits) (q : Scan.Projection file.schema)
+    (g : Scan.Columns file.schema Value) (mem : g ∈ file.groups) : RequiredSlots q g :=
+  fun j => required file g mem (q.index j)
+
+theorem checkRows_of_required (q : Scan.Projection s) (g : Scan.Columns s Value)
+    (slots : RequiredSlots q g) (depth : Nat) :
+    ∃ checked, Rows.checkRows (depth + 1) (schema q).fields 0 (batch q g).rows = .ok checked :=
+  Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.checkRows_of_required q g slots depth
+
 /-- The native Arrow declaration check accepts every projected group at
 positive depth. Required presence follows from the original page witnesses. -/
 theorem checkRows (file : File limits) (q : Scan.Projection file.schema)
     (g : Scan.Columns file.schema Value) (mem : g ∈ file.groups) (depth : Nat) :
     ∃ checked, Rows.checkRows (depth + 1) (schema q).fields 0 (batch q g).rows = .ok checked :=
-  Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.checkRows file q g mem depth
+  checkRows_of_required q g (requiredSlots file q g mem) depth
 
 /-- If the native recursive Binary writer accepts the projected batches,
 its strict reader observes exactly the groups and the projected Parquet

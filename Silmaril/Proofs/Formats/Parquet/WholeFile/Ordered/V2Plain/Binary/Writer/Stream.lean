@@ -4,6 +4,7 @@ public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.D
 import Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.Frame
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Physical.Open.Defs
 import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Physical.Join.Thms
+import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Thms
 import all Silmaril.Formats.Arrow.RecursiveSchema.Writer.Defs
 
 namespace Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer
@@ -66,23 +67,24 @@ public theorem serialize_schema (q : Scan.Projection s)
   simp only [serializeSchema, Arrow.RecursiveSchema.Writer.serializeFrameWith, planWith, eq, List.length_map,
     len, first, rest, bind, Except.bind, pure, Except.pure, header, size]
 
-variable {limits : Int32ByteArrayGroup.Limits} (file : File limits) (q : Scan.Projection file.schema)
-
-public theorem serialize_file (caps : Bounds ipc q file.groups) :
-    serialize ipc (Binary.schema q) (file.groups.map (Binary.batch q)) = .ok (wire q file.groups) := by
-  have records (gs : List (Scan.Columns file.schema WholeFile.Value)) (sub : gs ⊆ file.groups) (n : Nat) :
+public theorem serialize_groups (q : Scan.Projection s) {groups : List (Scan.Columns s WholeFile.Value)}
+    (slots : ∀ g ∈ groups, Binary.RequiredSlots q g) (caps : Bounds ipc q groups) :
+    serialize ipc (Binary.schema q) (groups.map (Binary.batch q)) = .ok (wire q groups) := by
+  have records (gs : List (Scan.Columns s WholeFile.Value)) (sub : gs ⊆ groups) (n : Nat) :
       Arrow.RecursiveSchema.Stream.Writer.writeRecordsWith (serializeBatch ipc (Binary.schema q)) n
         (gs.map (Binary.batch q)) = .ok (gs.map fun g => frame g.rowCount (columns q g)) := by
     induction gs generalizing n with
     | nil => rfl
     | cons g gs ih =>
       have mem := sub List.mem_cons_self
-      have ok := serialize_record file q g mem (caps.records g mem)
+      have ok := serialize_record q g (slots g mem) (caps.records g mem)
       simp only [List.map_cons, Arrow.RecursiveSchema.Stream.Writer.writeRecordsWith, ok,
         ih (fun _ h => sub (List.mem_cons_of_mem _ h)), Except.map]
   have head := serialize_schema q caps.fields caps.depth caps.metadata caps.signedMetadata
   simp only [serialize, List.length_map, Nat.not_lt.mpr caps.batches, ↓reduceIte, head,
-    records file.groups (by simp), Except.mapError, bind, Except.bind, pure, Except.pure, wire]
+    records groups (by simp), Except.mapError, bind, Except.bind, pure, Except.pure, wire]
+
+variable {limits : Int32ByteArrayGroup.Limits} (file : File limits)
 
 open RecursiveSchema.Tree.Physical.Rows.Events (Signature)
 open RecursiveSchema.Tree.Physical.Rows.Events.ToIpc (convert)
@@ -101,7 +103,7 @@ public theorem convert_serialized {caps : RecursiveSchema.Tree.Physical.Limits}
         if agrees ipc.schema.depth (Binary.schema q) (file.groups.map (Binary.batch q)) trace then .ok bytes
         else .error (.writer .readbackMismatch) := by
   dsimp only
-  rw [Physical.Join.convert_eq eligible, emit, serialize_file file _ bounds]
+  rw [Physical.Join.convert_eq eligible, emit, serialize_groups _ (Binary.requiredSlots file _) bounds]
   simp only [bind, Except.bind]
   cases Arrow.RecursiveSchema.Binary.Stream.read ipc (wire _ file.groups) with
   | error => rfl

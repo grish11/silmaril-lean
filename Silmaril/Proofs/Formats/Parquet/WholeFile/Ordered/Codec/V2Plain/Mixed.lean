@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.ExampleBytes
-public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Thms
+public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Binary.Thms
 import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.Examples
 import all Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Examples
 import all Silmaril.Formats.Parquet.Int32ByteArrayGroup.V2Plain.ByteArray.Examples
@@ -271,13 +271,20 @@ public theorem mixed_ipc :
       bytes.len = 520 ∧ Readback output (Ordered.V2Plain.Binary.schema q)
         [⟨2, [[none, some (.int32 5)], [some (.binary []), none]]⟩] bytes := by
   intro output q
-  obtain ⟨bytes, converted, size, readback⟩ := Ordered.V2Plain.Examples.mixed_ipc
+  have caps : Ordered.V2Plain.Binary.Writer.Bounds output q mixed.groups := by
+    refine ⟨by decide, by decide, by decide, by decide, by decide, ?_⟩
+    intro g mem
+    cases List.mem_singleton.mp mem
+    constructor <;> decide +kernel
+  have written := mixed.emit_ipc q caps
+  obtain ⟨_, _, _, _, _, _, _, recovered⟩ := mixed.readGroups_emit q caps
+  refine ⟨mixed.denote.rows, _, mixed.readFile_complete, written, ?_, recovered⟩
+  -- Only the length is borrowed from the codec-0 regression.
+  obtain ⟨bytes, converted, size, _⟩ := Ordered.V2Plain.Examples.mixed_ipc
   rw [Ordered.V2Plain.Examples.mixed_reordered_convert] at converted
-  refine ⟨mixed.denote.rows, bytes, mixed.readFile_complete, ?_, size, readback⟩
-  change (emit output (Ordered.V2Plain.Binary.schema q) [⟨mixed.denote.rows.length, mixed.denote.rows.map (row q)⟩]).mapError
+  change (emit output (Ordered.V2Plain.Binary.schema q) (mixed.groups.map (Ordered.V2Plain.Binary.batch q))).mapError
     RecursiveSchema.Tree.Physical.Rows.Events.ToIpc.Error.writer = .ok bytes at converted
-  have ok {α β : Type} (fn : α → β) (res : Except α KBytes) (h : res.mapError fn = .ok bytes) :
-      res = .ok bytes := by cases res <;> simp_all [Except.mapError]
-  exact ok _ _ converted
+  erw [written] at converted
+  exact (congrArg KBytes.len (Except.ok.inj converted)).trans size
 
 end Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Mixed

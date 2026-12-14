@@ -17,7 +17,7 @@ coverage. A listed family is not admitted by this document.
 | Logical types | DATE, TIME, TIMESTAMP, DECIMAL, UUID, JSON, BSON, interval, and modern logical-type IDs with physical constraints | Several typed profiles exist. Legacy converted annotations and modern IDs are tracked separately. They are not yet one arbitrary heterogeneous carrier. |
 | Optional sections | Column indexes, offset indexes, bloom filters, encryption metadata, page checksums, and key/value metadata | Optional sections are handled only by the modules that explicitly admit them. |
 | Encryption and external dependencies | Key material, AAD, external resources, and environment-indexed interpretation | Byte-only validity excludes these until an explicit environment-indexed relation is added. |
-| Observation | Ordered schema, names, nullability, rows, and physical provenance | [`V2Int32.valid_lawful` and `File.convert_project`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int32/Thms.lean) prove a unique full INT32 table at fixed snapshot and framing limits and exact IPC readback of nonempty ordered projections. Selected chunks require codec 0 and the source and output bounds. [`V2Plain.valid_lawful`, `valid_ordered` and `File.project`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Thms.lean) give a unique full codec-0 mixed table at fixed snapshot and framing limits, include it in the existing ordered relation and recover each concatenated column from its rows. [`V2Plain.Binary.emit_readback`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Binary/Thms.lean) connects any positional projection of an eligible mixed table to native Arrow Binary readback on successful emission. |
+| Observation | Ordered schema, names, nullability, rows, and physical provenance | [`V2Int32.valid_lawful` and `File.convert_project`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int32/Thms.lean) prove a unique full INT32 table at fixed snapshot and framing limits and exact IPC readback of nonempty ordered projections. Selected chunks require codec 0 and the source and output bounds. [`V2Plain.valid_lawful`, `valid_ordered` and `File.project`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Thms.lean) give a unique full codec-0 mixed table at fixed snapshot and framing limits, include it in the existing ordered relation and recover each concatenated column from its rows. [`Codec.V2Plain.File.readGroups_emit` and `readFile_ipc`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Binary/Thms.lean) derive checked native IPC emission and strict readback of any positional projection from independent codec-0/raw-Snappy mixed files under the source and output bounds. |
 
 The [independent INT32 profile](parquet-whole-file-relation.md#independent-whole-file-int32-table)
 covers the full file. For BYTE_ARRAY, the [page witness](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/ByteArray/Defs.lean)
@@ -199,12 +199,25 @@ levels. Codec 0 still rejects CRCs.
 The [admission laws](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Thms.lean)
 derive page, bound-column and whole-file success, inclusion in
 `Ordered.Codec.valid`, required presence and positional Binary row
-agreement. The [156-byte example](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Examples.lean)
+agreement. [`File.readGroups_emit` and `File.readFile_ipc`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Binary/Thms.lean)
+connect the actual ordered group walk to the checked native writer and
+reader. [`Binary.Readback.emit_groups`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Binary/Readback/Thms.lean)
+needs aligned groups, presence of every requested required slot and
+the same [numeric IPC bounds](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Binary/Writer/Defs.lean).
+The two profiles derive presence from their page masks. The reader
+recovers the projected schema and one batch per footer group through
+strict EOS. Reordered, repeated and zero-field requests preserve each
+group's row count. Flattened rows equal the projection of the ordered
+table. The [two-group writer example](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Binary/Writer/Examples.lean)
+retains an empty group, duplicates a column containing null, empty
+and non-UTF-8 values, and refuses a one-batch limit.
+
+The [156-byte example](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Examples.lean)
 keeps y uncompressed. An overlapping Snappy copy expands the b suffix
 to a single empty length word. The table equals the 154-byte original.
 Direct native emission of its b,y rows produces a 520-byte stream
 with strict readback. The physical tree BYTE_ARRAY binder requires
-codec 0. General mixed-codec conversion and writer admission remain open.
+codec 0. The ordered reader and native writer are composed directly.
 
 The ordered reader caps both declared chunk sizes. This result does
 not establish that the raw chunk total equals the sum of page headers

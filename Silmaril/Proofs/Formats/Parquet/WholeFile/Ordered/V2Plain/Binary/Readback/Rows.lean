@@ -9,8 +9,7 @@ import all Silmaril.Formats.Arrow.RecursiveSchema.Batch.Rows.Defs
 namespace Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Readback
 
 open Silmaril.Formats Silmaril.Relational
-open Parquet.WholeFile.Ordered.V2Plain (File)
-open Parquet.WholeFile.Ordered.V2Plain.Binary (batch field schema row batch_column batch_count required)
+open Parquet.WholeFile.Ordered.V2Plain.Binary (RequiredSlots batch field schema row batch_column batch_count)
 open Parquet.WholeFile.Ordered.V2Plain.Binary.Writer (Column columns RecordBounds)
 open Arrow.RecursiveSchema
 open Batch.Rows (readCellWith IndexedColumn projectWith)
@@ -70,10 +69,9 @@ private theorem empty_rows (rs : List Binary.Rows.Row) (empty : ∀ r ∈ rs, r 
     simp only [Binary.Rows.checkRows, Binary.Rows.checkCells, next, bind, Except.bind, pure, Except.pure]
     simpa using empty.2
 
-variable {limits : Parquet.Int32ByteArrayGroup.Limits} (file : File limits) (q : Scan.Projection file.schema)
-  (g : Scan.Columns file.schema Parquet.WholeFile.Value) {ipc : Binary.Stream.Limits}
+variable {ipc : Binary.Stream.Limits}
 
-public theorem observe (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowCount (columns q g))
+public theorem observe (slots : RequiredSlots q g) (caps : RecordBounds ipc g.rowCount (columns q g))
     {input : KBytes} {start : Nat} (f : Batch.Frame ipc (schema q) input start)
     (count : f.header.rowCount = g.rowCount)
     (layouts : List.Forall₂ (LayoutOf f.body) (columns q g) f.layout.fields.layouts) :
@@ -82,7 +80,7 @@ public theorem observe (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowC
     intro c hc
     refine ⟨?_, ?_, caps.offsets c hc⟩ <;> obtain ⟨j, rfl⟩ := List.mem_ofFn.mp hc
     · exact g.length_eq _
-    · exact required file g mem (q.index j)
+    · exact slots j
   obtain ⟨ps, next, dec, aligned⟩ := decode_columns layouts g.rowCount ipc.schema.depth 0
     (fun h => caps.depth (List.length_pos_iff.mpr h)) well
   have physical : Binary.Batch.decode f = .ok ⟨g.rowCount, ps⟩ := by
@@ -96,7 +94,7 @@ public theorem observe (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowC
       have zero : q.width = 0 := by have := caps.depth; simp [hDepth, columns] at this; omega
       rw [show (schema q).fields = [] from List.length_eq_zero_iff.mp (by simp [schema, zero])]
       exact empty_rows _ (fun r h => List.length_eq_zero_iff.mp ((width q g r h).trans zero)) 0
-    | succ d => exact Parquet.WholeFile.Ordered.V2Plain.Binary.checkRows file q g mem d
+    | succ d => exact Parquet.WholeFile.Ordered.V2Plain.Binary.checkRows_of_required q g slots d
   obtain ⟨_, checked⟩ := check
   simp only [Binary.Stream.observer, Binary.Rows.decode, physical, project q g aligned, checked,
     Except.mapError, bind, Except.bind, pure, Except.pure, Except.map]

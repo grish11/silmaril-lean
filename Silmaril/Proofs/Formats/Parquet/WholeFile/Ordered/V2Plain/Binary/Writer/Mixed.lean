@@ -4,6 +4,7 @@ public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.D
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Examples
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Physical.Join.Examples
 import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Readback.Thms
+import Silmaril.Formats.Arrow.RecursiveSchema.Binary.Stream.Writer.Thms
 import all Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Physical.Open.Examples
 import all Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Examples
 import all Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Examples
@@ -78,5 +79,32 @@ public theorem mixed_body_refused :
   dsimp only
   rw [mixed_reordered_convert]
   rfl
+
+open Arrow.RecursiveSchema.Binary.Stream.Writer (emit Readback)
+
+public theorem repeated_groups :
+    let q : Scan.Projection Binary.Examples.sourceSchema := ⟨2, fun _ => ⟨0, by decide⟩⟩
+    let groups := [⟨0, fun _ => [], fun _ => rfl⟩, Binary.Examples.slots]
+    let output : Arrow.RecursiveSchema.Binary.Stream.Limits :=
+      { slots := 6
+        schema := { depth := 1, ipc := { batches := 2, fields := 2, rows := 3, metadataBytes := 240, bodyBytes := 64 } } }
+    let inputs := groups.map (Binary.batch q)
+    let bytes := Binary.Writer.wire q groups
+    emit output (Binary.schema q) inputs = .ok bytes ∧
+      Readback output ⟨[.node "b" true .binary [], .node "b" true .binary []]⟩
+        [⟨0, []⟩, ⟨3, [[none, none], [some (.binary []), some (.binary [])],
+          [some (.binary [255, 0, 128]), some (.binary [255, 0, 128])]]⟩] bytes ∧
+      emit { output with schema.ipc.batches := 1 } (Binary.schema q) inputs = .error (.batchLimit 2 1) := by
+  intro q groups output inputs bytes
+  have present : ∀ g ∈ groups, Binary.RequiredSlots q g := by
+    intro g _ j required
+    cases required
+  have caps : Bounds output q groups := by
+    refine ⟨by decide, by decide, by decide, by decide, by decide, ?_⟩
+    intro g mem
+    simp only [groups, List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl <;> constructor <;> decide +kernel
+  have written := Binary.Readback.emit_groups q present caps
+  exact ⟨written, (Arrow.RecursiveSchema.Binary.Stream.Writer.emit_wire written).2, rfl⟩
 
 end Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer

@@ -97,15 +97,14 @@ private theorem checked_frame {n : Nat} {cs : List Column} (caps : RecordBounds 
   simp only [Arrow.StreamWriter.emitFrame, ok, emitted, bind, Except.bind, pure, Except.pure]
   rfl
 
-variable {limits : Int32ByteArrayGroup.Limits} (file : File limits) (q : Scan.Projection file.schema)
-  (g : Scan.Columns file.schema WholeFile.Value)
+variable {s : Scan.Schema String WholeFile.Kind} (q : Scan.Projection s) (g : Scan.Columns s WholeFile.Value)
 
-public theorem frame_record (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowCount (columns q g)) :
+public theorem frame_record (slots : Binary.RequiredSlots q g) (caps : RecordBounds ipc g.rowCount (columns q g)) :
     let cs := columns q g
     let r := record g.rowCount cs
     Arrow.StreamWriter.emitFrame ipc.schema.ipc r.message r.body = .ok (frame g.rowCount cs) ∧
       (frame g.rowCount cs).len = 8 + metadataSize cs + (cs.map Column.extent).sum := by
-  obtain ⟨p, _, exact, count, size⟩ := plan_record file q g mem caps
+  obtain ⟨p, _, exact, count, size⟩ := plan_record q g slots caps
   have wire := encode_wire g.rowCount p
   rw [exact] at wire
   have lengths : ∀ c ∈ columns q g, c.slots.length = g.rowCount := by
@@ -120,10 +119,10 @@ public theorem frame_record (mem : g ∈ file.groups) (caps : RecordBounds ipc g
   rw [nodes, wire.bufferCount.trans count, wire.bodyExtent.trans size] at bytes
   exact bytes
 
-public theorem serialize_record (mem : g ∈ file.groups) (caps : RecordBounds ipc g.rowCount (columns q g)) :
+public theorem serialize_record (slots : Binary.RequiredSlots q g) (caps : RecordBounds ipc g.rowCount (columns q g)) :
     serializeBatch ipc (Binary.schema q) (Binary.batch q g) = .ok (frame g.rowCount (columns q g)) := by
-  obtain ⟨p, plan, exact, _⟩ := plan_record file q g mem caps
-  have accepted := (frame_record file q g mem caps).1
+  obtain ⟨p, plan, exact, _⟩ := plan_record q g slots caps
+  have accepted := (frame_record q g slots caps).1
   simp only [serializeBatch, Arrow.RecursiveSchema.Batch.Writer.serializeWith, plan, bind, Except.bind,
     show (Binary.batch q g).rowCount = g.rowCount from rfl, exact, accepted, Except.mapError]
 
