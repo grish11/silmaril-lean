@@ -1,0 +1,62 @@
+module
+
+public import Silmaril.Prelude.OffsetSet.Named.Defs
+import Silmaril.Proofs.Prelude.OffsetSet.Named.Ownership
+
+/-! # Exact membership, certified construction and uniqueness of labelled layouts -/
+
+@[expose] public section
+
+namespace Silmaril.OffsetSet.Named
+
+variable {L H : Type*}
+
+theorem owns_iff (A : Set (Row L)) :
+    Owns A ↔ PairwiseDisjoint (erase A) ∧ UniquePositiveLabels A :=
+  Proofs.Prelude.OffsetSet.Named.owns_iff A
+
+theorem owns_of_separate (xs : List (Row L)) (h : (xs.map Prod.snd).Pairwise separate) :
+    Owns (listRows xs) :=
+  Proofs.Prelude.OffsetSet.Named.owns_of_separate xs h
+
+def Disjoint.ofCheck (xs : List (Row L)) (h : checkDisjoint xs = true) : Disjoint L :=
+  Disjoint.ofList xs (owns_of_separate xs (of_decide_eq_true h))
+
+theorem mem_offsets [HasRows L H] (x : H) (s : Span) :
+    s ∈ offsets x ↔ ∃ l : L, (l, s) ∈ rows x := by rw [← erase_rows]; rfl
+
+@[simp] theorem rows_toFinite [HasFiniteRows L H] (x : H) : (toFinite x).members = rows x :=
+  members_toFinite x
+
+theorem sorted_toFinite [HasFiniteRows L H] (x : H) :
+    (toFinite x).sorted = toSorted x :=
+  Sorted.ext (by rw [Finite.offsets_sorted, rows_toFinite, erase_rows, offsets_toSorted])
+
+@[simp] theorem rows_ofList (xs : List (Row L)) : rows (Finite.ofList xs) = listRows xs := rfl
+
+@[simp] theorem rows_ofCheck (xs : List (Row L)) (h : checkDisjoint xs = true) :
+    rows (Disjoint.ofCheck xs h) = listRows xs := rfl
+
+theorem sorted_ofList (xs : List (Row L)) :
+    toSorted (Finite.ofList xs) = normalize (xs.map Prod.snd) := rfl
+
+theorem sorted_ofCheck (xs : List (Row L)) (h : checkDisjoint xs = true) :
+    toSorted (Disjoint.ofCheck xs h) = normalize (xs.map Prod.snd) := rfl
+
+theorem offsets_ofCheck (xs : List (Row L)) (h : checkDisjoint xs = true) :
+    offsets (Disjoint.ofCheck xs h) = offsets (xs.map Prod.snd) := offsets_normalize _
+
+theorem Disjoint.ext {x y : Disjoint L} (e : x.val = y.val) : x = y := by
+  cases x; cases y; cases e; rfl
+
+theorem toFinite_eq_iff {K : Type*} [HasFiniteRows L H] [HasFiniteRows L K] (x : H) (y : K) :
+    toFinite x = toFinite y ↔ rows x = rows y := by
+  rw [← rows_toFinite x, ← rows_toFinite y]
+  exact ⟨congrArg Finite.members, Finite.ext⟩
+
+theorem toNamedDisjoint_eq_iff {K : Type*} [HasDisjointRows L H] [HasDisjointRows L K]
+    (x : H) (y : K) : toNamedDisjoint x = toNamedDisjoint y ↔ rows x = rows y :=
+  (show _ ↔ toFinite x = toFinite y from ⟨congrArg Disjoint.val, fun h => Disjoint.ext h⟩).trans
+    (toFinite_eq_iff x y)
+
+end Silmaril.OffsetSet.Named
