@@ -33,6 +33,10 @@ These adapters characterize **satisfaction in specific models**.
   decoding, comparisons use exactly `Deep.results` with each query’s filter.
   A rejected loop differs from a supported query with no results.
   Each event list is finite. The result set need not be.
+* [Brookes completions](../../../Silmaril/Logic/WhileInstitution/Brookes/Thms.lean)
+  record initial and final stores of finite contiguous runs.
+  [Sequentially consistent runs](../../../Silmaril/X86/MemoryModel/PomsetRun/WhileSC/Institution/Thms.lean)
+  retain the finite event list between the two heaps.
 
 The separate [translation from pomset tests to WHILE](../../../Silmaril/Logic/WhileInstitution/PomsetTests/Thms.lean)
 expresses membership of a possibly infinite pomset `P` as `skip ⊑ atom [P]`.
