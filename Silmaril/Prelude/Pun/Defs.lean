@@ -27,9 +27,13 @@ def Compatible (x : S) (y : T) : Prop :=
 def Conservative (x : S) (y : T) : Prop :=
   Pun s t x y ∧ ∀ i, i < (gs x).size → s.mask x i = t.mask y i
 
+/-- Replace exactly the unmarked bytes, preserving the complete image width. -/
+def fill (mask : Nat → Bool) (pad : Nat → UInt8) (b : ByteArray) : ByteArray :=
+  ⟨Array.ofFn fun i : Fin b.data.size => if mask i then b.data[i.val] else pad i⟩
+
 /-- Clear unmarked bytes of an image. Never repair or reinterpret marked bits. -/
 def clear (mask : Nat → Bool) (b : ByteArray) : ByteArray :=
-  ⟨Array.ofFn fun i : Fin b.data.size => if mask i then b.data[i.val] else 0⟩
+  fill mask (fun _ => 0) b
 
 /-- Zero the source padding before testing target validity. -/
 def Zeroizing (x : S) (y : T) : Prop :=
