@@ -79,8 +79,13 @@ structure Return (call : Call) (final : MState) : Prop where
 
 -- Share the named struct recipe and the LP64 record calculator.
 export Silmaril.X86.SystemV (FieldLayout AggregateLayout aggregateLayout)
+
+namespace FieldLayout
+export Silmaril.X86.SystemV.FieldLayout (mk name offset width alignment)
+end FieldLayout
+
 namespace AggregateLayout
-export Silmaril.X86.SystemV.AggregateLayout (WellFormed ofStruct)
+export Silmaril.X86.SystemV.AggregateLayout (mk name size alignment fields WellFormed ofStruct)
 end AggregateLayout
 
 /-- A byte-level footprint, suitable for caller memory, private stack, streams,
