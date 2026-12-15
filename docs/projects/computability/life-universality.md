@@ -44,13 +44,18 @@ including Lake configuration, manifest and toolchain changes. A change to
 `tests/automata/life-universality` selects the full scope. Main pushes and the
 nightly run check them in full. These builds reuse Lake's artifact cache.
 
+The [Life retained source pin](../../../.github/workflows/life-pin.yml) check
+runs on pull requests that change `lake-manifest.json`, either Life workflow
+or [the pin script](../../../scripts/life-universality/check-pin.sh).
+It checks that the annotated tag resolves to the manifest's LeanTheory SHA.
+Run it locally with `bash scripts/life-universality/check-pin.sh`.
+
 The [Life universality cold build](../../../.github/workflows/life-universality.yml)
-runs nightly and by manual dispatch. It checks that the retained tag
-resolves to the manifest's LeanTheory SHA. In a fresh sparse checkout, it
-fetches that dependency, checks that it has no build outputs, builds the
-target with Lake's artifact cache disabled, and runs the audit. The build
-takes 60–96 minutes on a standard runner. A pull request that changes
-`lake-manifest.json` runs only the retained-pin check, which takes seconds.
+runs nightly and by manual dispatch. In a fresh sparse checkout, it runs
+the same pin script before fetching the dependency, checks the fetched SHA
+and the absence of build outputs, builds the target with Lake's artifact
+cache disabled and runs the audit. The build takes 60–96 minutes on a
+standard runner.
 To check a branch cold before merging, dispatch the workflow on it:
 
 ```sh

@@ -16,7 +16,8 @@ development-environment checks, but defer the full Lean build until ready.
 | CI | Require every selected check to pass | 1 minute |
 | CI time budget | Enforce the timing limits below after correctness checks finish | 2 minutes |
 | SQLite strict replay | `checks`: Python and Git checks of the frozen ledger inputs on pull requests that touch them; `strict`: cold rebuild and kernel replay, nightly on main or by hand | 5 minutes; 75 minutes |
-| Life universality cold build | [Cache-free Life proof build and audit](projects/computability/life-universality.md#checking), nightly or by hand; on manifest changes, only the retained-pin check | 150 minutes; 5 for the pin check |
+| Life retained source pin | Check the retained LeanTheory tag on pull requests changing the manifest, either Life workflow or the pin script | 5 minutes |
+| Life universality cold build | Check the tag, then [build and audit the Life proof from source](projects/computability/life-universality.md#checking), nightly or by hand | 150 minutes |
 
 `make check` builds the full Lean library and native tools with `--wfail`. It runs
 the layout, process facts, header, SHA artifact, x86 catalogue and offline LPS
