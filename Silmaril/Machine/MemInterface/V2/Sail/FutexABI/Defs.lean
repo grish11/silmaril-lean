@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Machine.MemInterface.V2.Sail.Futex.Defs
+public import Silmaril.Machine.MemInterface.V2.Sail.Futex.Thms
 public import Silmaril.SSA.Sail.Defs
 
 /-!
@@ -133,6 +133,39 @@ inductive Step (mode : Mode) (key : Addr → Option K) (m : Mem) (w : Futex.Slot
 def handler (mode : Mode) (key : Addr → Option K) (shared : S → Mem) :
     Control.Handler interface T (Futex.Event T) (S × Futex.Slots T) :=
   fun t d v e x y => Step mode key (shared x.1) x.2 t d v e y.2 ∧ y.1 = x.1
+
+/-! ## Scheduling combined memory and syscall programs -/
+
+open Control (Program Tick)
+open Extension (sum Model Extended)
+
+variable {I : Interface.{0, 0}} {E Q : Type}
+
+/-- Memory requests and private steps are unchanged. For a futex response,
+retain all control successors reachable with a corresponding concrete reply. -/
+def translate (mode : Mode) (P : Program (sum I interface) T Q) :
+    Program (sum I Futex.interface) T Q where
+  silent := P.silent
+  issue q t
+    | .inl c, r, q' => P.issue q t (.inl c) r q'
+    | .inr c, r, q' => ∃ d v, Translates mode d v c r ∧ P.issue q t (.inr d) v q'
+
+/-- Use exactly the abstract model's memory gate and independent environment.
+Only the extra commands and replies change. -/
+def extend (M : Model I T E) (shared : M.State → Mem) (mode : Mode) (key : Addr → Option K) :
+    Extended I interface T E (Futex.Event T) where
+  base := (Futex.extend M shared).base
+  extra := handler mode key shared
+
+/-- Suspend private computation until resume, even if a program offers a silent step. -/
+def run (M : Model I T E) (shared : M.State → Mem) (mode : Mode) (key : Addr → Option K)
+    (P : Program (sum I interface) T Q) :
+    Cslib.LTS (Q × (M.State × Futex.Slots T)) (Tick T (E ⊕ Futex.Event T)) where
+  Tr x z y :=
+    (P.run (extend M shared mode key).handle (extend M shared mode key).base.env).Tr x z y ∧
+    match z with
+    | .silent t => Futex.enabled t x.2
+    | _ => True
 
 /-! ## Local LambdaSSA replay -/
 

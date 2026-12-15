@@ -67,10 +67,11 @@ example : Futex.Step mem parked (.wake true a 1 1) selected := by
   exact hs
 
 open Silmaril.Sail.BitVec (Atom w32 w64 word)
+open Silmaril.Isotope.LambdaSSA
 open Silmaril.Isotope.LambdaSSA.Semantics
 
 private def env : Env Atom :=
-  extend (extend (fun _ => .unit) (word (w := w32) 2)) (word (w := w64) 4096)
+  Semantics.extend (Semantics.extend (fun _ => .unit) (word (w := w32) 2)) (word (w := w64) 4096)
 
 example : Tm.Eval (instr .processPrivate false) env (invoke .wait)
     [.wait false a 2 .pending, .resume false a .spurious] (word (w := w64) intr) [] := by
@@ -80,5 +81,48 @@ example : Tm.Eval (instr .processPrivate false) env (invoke .wait)
 example (r : Reg) : ¬ Completed false ⟨.wait, a, 2⟩ [.wait false a 2 .pending] r := by
   intro h
   cases h
+
+-- A test driver records the most recent ABI reply and always offers private ticks.
+open V2.X86 (x86Interface)
+open Silmaril.X86.MemoryModel.Tso (XState)
+
+private def driver : Control.Program (Extension.sum x86Interface interface) Bool (Option Reg) where
+  silent q _ q' := q' = q
+  issue _ _
+    | .inl _, _, _ => False
+    | .inr _, v, q' => q' = v
+
+private def sc := run (Futex.scModel Bool) id .processPrivate key driver
+
+private theorem scPark : sc.Tr (none, mem, Futex.empty)
+    (.effect false (.inr (.wait false a 2 .pending))) (none, mem, parked) :=
+  ⟨⟨.inr wait2, none, rfl, park, rfl⟩, trivial⟩
+
+private theorem scWake : sc.Tr (none, mem, parked)
+    (.effect true (.inr (.wake true a 1 1))) (some 1, mem, selected) :=
+  ⟨⟨.inr wake1, some 1, rfl, wake, rfl⟩, trivial⟩
+
+private theorem scFinish : sc.Tr (some 1, mem, selected)
+    (.effect false (.inr (.resume false a .woken)))
+    (some 0, mem, Function.update selected false .idle) :=
+  ⟨⟨.inr .resume, some 0, rfl, .selected rfl, rfl⟩, trivial⟩
+
+example : (Futex.run (Futex.scModel Bool) id (translate .processPrivate driver)).MTr
+    (none, mem, Futex.empty)
+    [.effect false (.inr (.wait false a 2 .pending)), .effect true (.inr (.wake true a 1 1)),
+      .effect false (.inr (.resume false a .woken))]
+    (some 0, mem, Function.update selected false .idle) :=
+  run_finite (key := key) (fun h g => Option.some.inj (h.trans g.symm))
+    (.stepL scPark (.stepL scWake (.stepL scFinish .refl)))
+
+example (s : XState Bool) (y) :
+    ¬ (run (Futex.tsoModel Bool) XState.memory .processPrivate key driver).Tr
+      (none, s, parked) (.silent false) y :=
+  blocked_silent (by change Futex.Status.pending a ≠ .idle; decide)
+
+example (s : RA.State Bool) (y) :
+    ¬ (run (Futex.raModel Bool) RA.finalMem .processPrivate key driver).Tr
+      (none, s, selected) (.silent false) y :=
+  blocked_silent (by change Futex.Status.selected a ≠ .idle; decide)
 
 end Silmaril.Machine.MemInterface.V2.Sail.FutexABI

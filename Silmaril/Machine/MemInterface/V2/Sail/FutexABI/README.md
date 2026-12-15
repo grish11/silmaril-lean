@@ -73,6 +73,44 @@ write, buffer drain, acquire edge or ownership. There is no FIFO, fairness
 or progress guarantee. In particular, a zero wait return conveys no proof
 of a word change. Lock clients must retry their atomic acquisition.
 
+## Simulation and scheduling
+
+`step_sound` converts the byte and kernel-key rules into `Futex.Step`.
+`handler_sound` lifts this to the actual typed handler. Use
+`run M shared mode key P` with the following model and snapshot pairs.
+The corresponding `Futex.*Initial` and `Futex.*Final` tests are unchanged.
+
+| Model `M` | `shared` | Word seen by WAIT |
+| --- | --- | --- |
+| `Futex.scModel T` | `id` | Current shared bytes |
+| `Futex.tsoModel T` | `XState.memory` | Committed bytes, without local forwarding |
+| `Futex.raModel T` | `RA.finalMem` | Latest value of each byte, without advancing views |
+
+`extend` reuses the gated memory handler and environment of `Futex.extend`.
+`run` also gates private ticks, which the underlying `Control.Program.run`
+cannot gate on its own. Both pending and selected callers must resume
+before taking another private, memory or syscall step. Use interleaved
+control to keep other threads from modifying their locals. Independent
+environment ticks can still propagate buffered stores.
+
+`translate` keeps the memory offers and all possible control successors
+for corresponding request/reply pairs. It commutes with thread interleaving.
+With `KeyUnique`, `run_step`, `run_finite`, `run_infinite` and `run_visible`
+simulate ABI executions in `Futex.run` with identical states and event
+labels. The converse need not hold. A control receiving an abstract unit
+reply cannot distinguish the raw return codes. A concrete selected resume
+always returns zero. Only a pending waiter may report interruption.
+
+The [restriction functor](../Extension/Defs.lean) keeps the joint state
+and restricts simulations to memory operations and environment steps.
+`forget_eq` identifies its object here with the forgotten Sail futex model.
+`memory_run` equates the gated schedulers on injected memory programs.
+For mixed executions, apply `Futex.erase_visible` to `run_visible`.
+That one-way projection guesses hidden replies and forgets blocking.
+Race policies, including mixed write/write UB, must check the gated offers
+and full executions before any such erasure. This adapter adds no race
+policy and gives no synchronization to plain memory accesses.
+
 ## LambdaSSA and process models
 
 `invoke_typed` types an [Isotope LambdaSSA](../../../../../SSA/Isotope/LambdaSSA/Defs.lean)
