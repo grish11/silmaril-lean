@@ -54,3 +54,73 @@ instance : Blob.Image Existing := Blob.imageOfBytes fun x => Blob.uint8Bytes x.t
 /-- error: 'Existing' already has a byte image, use a layout wrapper -/
 #guard_msgs in
 attribute [bytestruct] Existing
+
+structure Typed where
+  tag : UInt8
+
+instance : CLayout.HasType Typed := ⟨.leaf .unsignedLongLong⟩
+
+/-- error: 'Typed' already has a CLayout.HasType -/
+#guard_msgs in
+attribute [c_struct] Typed
+
+example : (CLayout.storage Typed).toPair = (8, 8) := rfl
+#check_failure Typed.field.tag
+
+structure Aligned where
+  tag : UInt8
+
+instance : ByteStruct.Alignment Target.x86_64SysV Aligned := ⟨8, by decide⟩
+
+/-- error: 'Aligned' already has a ByteStruct.Alignment for Target.x86_64SysV -/
+#guard_msgs in
+attribute [c_struct] Aligned
+
+#check_failure Aligned.instHasType
+#check_failure Aligned.instImage
+
+/-- error: 'Aligned' already has a ByteStruct.Alignment for Target.x86_64SysV -/
+#guard_msgs in
+attribute [bytestruct packed] Aligned
+
+-- A different profile remains available without replacing the existing alignment.
+attribute [bytestruct layout=Target.win64] Aligned
+
+example : (ByteStruct.fieldAt Target.x86_64SysV Aligned).align = 8 := rfl
+example : (ByteStruct.fieldAt Target.win64 Aligned).align = 1 := rfl
+
+structure Generic (α : Type) where
+  item : α
+
+instance {α : Type} [CLayout.HasType α] : CLayout.HasType (Generic α) :=
+  ⟨CLayout.HasType.ty α⟩
+
+/-- error: 'Generic' already has a CLayout.HasType -/
+#guard_msgs in
+attribute [c_struct] Generic
+
+-- An alignment that becomes applicable only after deriving the byte providers.
+structure Conditional (α : Type) where
+  tag : α
+
+instance {α : Type} [Blob.Image (Conditional α)] : ByteStruct.Alignment Target.win64 (Conditional α) :=
+  ⟨8, by decide⟩
+
+/-- error: 'Conditional' already has a ByteStruct.Alignment for Target.win64 -/
+#guard_msgs in
+attribute [bytestruct layout=Target.win64] Conditional
+
+#check_failure Conditional.instImage
+
+-- Geometry alone does not install an image or alignment.
+structure GeometryOnly where
+  value : Float
+
+instance : Blob.Image GeometryOnly := Blob.imageOfBytes fun _ => ByteArray.empty
+instance : ByteStruct.Alignment Target.x86_64SysV GeometryOnly := ⟨1, by decide⟩
+
+attribute [c_struct] GeometryOnly
+
+example : GeometryOnly.defaultLayout.size = 8 := rfl
+#check_failure GeometryOnly.instAlignment
+#check_failure GeometryOnly.instImage

@@ -109,6 +109,13 @@ providers involving ordinary parameters become instance assumptions. An
 abstract packed field requires `Blob.Bytes` in the absence of a known
 representative. Polymorphic C fields can use `ByteStruct.CWidth`.
 
+Derivation rejects an existing `CLayout.HasType`, `Blob.Image` or
+`ByteStruct.Alignment profile` when it would install another instance
+for that same role. Geometry-only derivation leaves byte providers and
+alignments alone. The checks use Lean instance synthesis under the
+parameters and field assumptions available at each step. A specialization,
+an extra assumption or an instance introduced later can still create overlap.
+
 See the [executable examples](../../Silmaril/Prelude/ByteStruct/Examples.lean)
 and [diagnostics](../../Silmaril/Prelude/ByteStruct/Diagnostics.lean).
 Build, audit and replay with the pinned toolchain.

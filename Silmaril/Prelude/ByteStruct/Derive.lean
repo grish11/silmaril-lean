@@ -182,6 +182,9 @@ private def install (r : Record) (suffix : Name) (dynamic packed : Bool)
     add `instStaticStruct (if canonical then ``Schema.canonicalStruct else ``Schema.fullStruct)
     if let some h := noPad? then
       discard <| emit r `instPackedStruct (← mkAppM ``Schema.packedStruct #[layout, h]) true
+  -- The byte providers just installed can themselves enable an existing alignment.
+  if (← synthInstance? (← mkAppM ``Alignment #[profile, r.type])).isSome then
+    throwError "'{privateToUserName r.name}' already has a ByteStruct.Alignment for {profile}"
   let align ← mkAppM ``Schema.alignment #[layout]
   let pos ← mkAppM ``Schema.alignment_pos #[layout]
   let inst ← mkAppOptM ``Alignment.mk #[none, some profile, some r.type, some align, some pos]
@@ -196,6 +199,8 @@ private def withABI (r : Record) (k : Record → Expr → MetaM Unit) : MetaM Un
         k { r with params := r.params ++ #[a, abi, inst] } abi
 
 private def cRecord (r : Record) (packed : Bool) (profile : Expr) : MetaM (Expr × Expr) := do
+  if (← synthInstance? (← mkAppM ``CLayout.HasType #[r.type])).isSome then
+    throwError "'{privateToUserName r.name}' already has a CLayout.HasType"
   let ids := mkConst ``ScalarABI.CScalar
   let n := mkNatLit r.fields.size
   let tags ← r.fields.mapM fun f => mkAppOptM ``CLayout.HasType.ty #[some f.type, none]
