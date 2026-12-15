@@ -97,4 +97,21 @@ example : ([0,1,2].map fun i => labelPath (treeOf Bare) [i]) =
 
 end Qualified
 
+@[c_union]
+inductive Binders where
+  | arrows : UInt8 → UInt16 → Binders
+  | unnamed (_ : UInt8) (_ : UInt16) (x : UInt32)
+  | mixed : UInt8 → (a : UInt8) → (field0 : UInt16) → Binders
+  | repeated (x : UInt8) (x : UInt16) (field1 : UInt8) (field1_1 : UInt32)
+
+example : ([0,1].map fun i => labelPath (treeOf Binders) [0,i]) =
+    [["arrows","field0"], ["arrows","field1"]] := by decide +kernel
+example : ([0,1,2].map fun i => labelPath (treeOf Binders) [1,i]) =
+    [["unnamed","field0"], ["unnamed","field1"], ["unnamed","x"]] := by decide +kernel
+example : ([0,1,2].map fun i => labelPath (treeOf Binders) [2,i]) =
+    [["mixed","field0_1"], ["mixed","a"], ["mixed","field0"]] := by decide +kernel
+example : ([0,1,2,3].map fun i => labelPath (treeIn Target.i386SysV Binders) [3,i]) =
+    [["repeated","x"], ["repeated","field1_2"], ["repeated","field1"], ["repeated","field1_1"]] :=
+  by decide +kernel
+
 end Silmaril.CUnion.Examples

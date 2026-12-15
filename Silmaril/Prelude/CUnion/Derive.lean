@@ -48,6 +48,33 @@ private structure Arm where
   names : Expr
   branch : Expr
 
+/-- Arrow and underscore binders have hygienic names. Reserve the first
+occurrence of each explicit label before assigning positional names. -/
+private def fieldLabels (fields : Array (Name × Expr)) : Array (String × Expr) := Id.run do
+  let mut reserved : Std.HashSet String := {}
+  let mut pending := #[]
+  for (name, child) in fields do
+    let label := name.toString (escape := true)
+    if name.isAnonymous || name.hasMacroScopes || reserved.contains label then
+      pending := pending.push (none, child)
+    else
+      reserved := reserved.insert label
+      pending := pending.push (some label, child)
+  let mut result := #[]
+  for (label?, child) in pending do
+    if let some label := label? then
+      result := result.push (label, child)
+    else
+      -- Different positions have disjoint candidate sets. At most
+      -- reserved.size of this position's candidates can be taken.
+      let base := s!"field{result.size}"
+      let mut label := base
+      for k in [:reserved.size] do
+        unless reserved.contains label do break
+        label := s!"{base}_{k + 1}"
+      result := result.push (label, child)
+  return result
+
 private def arm (ctor : Name) (index : Expr) : MetaM Arm := do
   forallTelescope (← getConstInfoCtor ctor).type fun fields _ => do
     let tys ← fields.mapM fun field => do
@@ -63,8 +90,8 @@ private def arm (ctor : Name) (index : Expr) : MetaM Arm := do
     let children ← fields.mapM fun f => do
       let decl ← f.fvarId!.getDecl
       let names ← mkAppOptM ``LayoutTree.HasNames.names #[some decl.type, none]
-      return (decl.userName.eraseMacroScopes.toString, names)
-    let names ← if children.size == 1 then pure children[0]!.2 else labels children
+      return (decl.userName, names)
+    let names ← if children.size == 1 then pure children[0]!.2 else labels (fieldLabels children)
     return ⟨ty, names, ← mkLambdaFVars fields index⟩
 
 private def integerInfo (t : Name) : CoreM (Bool × Nat) := do

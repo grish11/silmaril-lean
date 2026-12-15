@@ -50,7 +50,6 @@ typedef struct {
   `(a.b = 31, c.b = 7, «a.b» = 2)` assigns three distinct codes.
   Each name is a single tree label with Lean's escaping preserved.
   A suffix such as `b` matches only a constructor named `b`.
-  Duplicate labels within a record are rejected.
   `tagged UInt16 [2, 7]` uses declaration order.
   Signed and unsigned 8, 16, 32 and 64 bit literals are range-checked
   before conversion. Duplicate codes are rejected. The kernel checks the
@@ -64,6 +63,11 @@ typedef struct {
   ABI even when their standalone default differs. The tree records arm
   names, multi-field member names and nested struct labels. Its geometry
   agrees with the selected layout by the tree class law.
+* Within a multi-field arm, the first occurrence of each explicit field
+  name keeps its label. Unnamed binders and later repetitions use
+  `field0`, `field1`, etc., by zero-based position. If an explicit label
+  occupies that name, the generator tries suffixes `_1`, `_2`, etc.
+  Explicit names take priority even when they occur later in the arm.
 
 ## Scope
 
