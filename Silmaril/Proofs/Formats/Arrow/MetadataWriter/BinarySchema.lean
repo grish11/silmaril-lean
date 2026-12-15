@@ -24,17 +24,29 @@ open Int32Schema (split_words nameBytes read_name schemaHead schemaTable)
 variable {s : KBytes} {p : Nat}
 
 private abbrev F := RecursiveSchema.Field Kind
-private def kind (binary : Bool) : Kind := if binary then .binary else .wire .int32
-private def flat (f : F) : Prop := ∃ (name : String) (n b : Bool), f = .node name n (kind b) []
-private def fragment (f : F) := fieldFragmentWith id f
-private def head (n b : Bool) := fieldHeaderWith (some "") n (kind b) 0
+private inductive Scalar where
+  | int32 | int64 | binary
 
-private theorem parts (name : String) (n b : Bool) :
+private def kind : Scalar → Kind
+  | .int32 => .wire .int32
+  | .int64 => .wire .int64
+  | .binary => .binary
+
+private def bitWidth : Scalar → Nat
+  | .int32 => 32
+  | .int64 => 64
+  | .binary => 0
+
+private def flat (f : F) : Prop := ∃ (name : String) (n : Bool) (b : Scalar), f = .node name n (kind b) []
+private def fragment (f : F) := fieldFragmentWith id f
+private def head (n : Bool) (b : Scalar) := fieldHeaderWith (some "") n (kind b) 0
+
+private theorem parts (name : String) (n : Bool) (b : Scalar) :
     fragment (.node name n (kind b) []) =
       pad (head n b ++ (words [0] ++ nameFragment name)) ++ KBytes.empty := by
   simp [fragment, fieldFragmentWith, fieldPrefixWith, head, fieldHeaderWith, fieldOffsets]
 
-private theorem head_len (n b : Bool) : (head n b).len = 68 := by
+private theorem head_len (n : Bool) (b : Scalar) : (head n b).len = 68 := by
   cases b <;> simp [head, kind, fieldHeaderWith, typeFragmentWith, words, append_length, Writer.emitWords_length]
 
 private theorem extent {f : F} (h : flat f) :
@@ -56,21 +68,22 @@ private theorem extent {f : F} (h : flat f) :
     omega
 
 private def ft (p : Nat) : Table := ⟨p + 12, p + 32, p + 32, 6⟩
-private def ty (p : Nat) (b : Bool) : Table := ⟨p + 56, p + (if b then 60 else 68), p + 48, if b then 0 else 2⟩
+private def ty (p : Nat) (b : Scalar) : Table :=
+  ⟨p + 56, p + (if bitWidth b = 0 then 60 else 68), p + 48, if bitWidth b = 0 then 0 else 2⟩
 
-private theorem tables {n b : Bool} (h : At s p (head n b))
+private theorem tables {n : Bool} {b : Scalar} (h : At s p (head n b))
     (aligned : p % 4 = 0) (fits : p + 72 ≤ s.len) :
     table s (p + 12) = .ok (ft p) ∧ table s (p + 56) = .ok (ty p b) := by
   have fd := h.get 12 4 (2^32 - 20) (by cases n <;> cases b <;> decide +kernel)
   have fv := h.get 32 2 16 (by cases n <;> cases b <;> decide +kernel)
   have fs := h.get 34 2 20 (by cases n <;> cases b <;> decide +kernel)
   have td := h.get 56 4 8 (by cases n <;> cases b <;> decide +kernel)
-  have tv := h.get 48 2 (if b then 4 else 8) (by cases n <;> cases b <;> decide +kernel)
-  have ts := h.get 50 2 (if b then 4 else 12) (by cases n <;> cases b <;> decide +kernel)
-  cases b <;> simp (disch := omega) [table, ite_eq_left, fd, fv, fs, td, tv, ts, check,
+  have tv := h.get 48 2 (if bitWidth b = 0 then 4 else 8) (by cases n <;> cases b <;> decide +kernel)
+  have ts := h.get 50 2 (if bitWidth b = 0 then 4 else 12) (by cases n <;> cases b <;> decide +kernel)
+  cases b <;> simp (disch := omega) [bitWidth, table, ite_eq_left, fd, fv, fs, td, tv, ts, check,
     bind, Except.bind, pure, Except.pure, ft, ty, Nat.add_assoc, show p + 56 - 8 = p + 48 by omega]
 
-private theorem header (name : String) (n b : Bool) (wf : s.wf = true) (signed : s.len < 2^31)
+private theorem header (name : String) (n : Bool) (b : Scalar) (wf : s.wf = true) (signed : s.len < 2^31)
     (aligned : p % 4 = 0) (fits : p + (fragment (.node name n (kind b) [])).len ≤ s.len)
     (atField : At s p (fragment (.node name n (kind b) []))) :
     RecursiveSchema.Binary.header s (p + 12) = .ok ⟨name, n, kind b, p + 72, 0⟩ := by
@@ -95,17 +108,17 @@ private theorem header (name : String) (n b : Bool) (wf : s.wf = true) (signed :
   have s5 := h.get 46 2 16 (by cases n <;> cases b <;> decide +kernel)
   have ref := h.get 16 4 56 (by cases n <;> cases b <;> decide +kernel)
   have null := h.get 20 1 (if n then 1 else 0) (by cases n <;> cases b <;> decide +kernel)
-  have tag := h.get 21 1 (if b then 4 else 2) (by cases n <;> cases b <;> decide +kernel)
+  have tag := h.get 21 1 (if bitWidth b = 0 then 4 else 2) (by cases n <;> cases b <;> decide +kernel)
   have typ := h.get 24 4 32 (by cases n <;> cases b <;> decide +kernel)
   have child := h.get 28 4 40 (by cases n <;> cases b <;> decide +kernel)
-  have t0 := h.get 52 2 (if b then 0 else 4) (by cases n <;> cases b <;> decide +kernel)
-  have t1 := h.get 54 2 (if b then 0 else 8) (by cases n <;> cases b <;> decide +kernel)
-  have width := h.get 60 4 (if b then 0 else 32) (by cases n <;> cases b <;> decide +kernel)
-  have sign := h.get 64 1 (if b then 0 else 1) (by cases n <;> cases b <;> decide +kernel)
+  have t0 := h.get 52 2 (if bitWidth b = 0 then 0 else 4) (by cases n <;> cases b <;> decide +kernel)
+  have t1 := h.get 54 2 (if bitWidth b = 0 then 0 else 8) (by cases n <;> cases b <;> decide +kernel)
+  have width := h.get 60 4 (bitWidth b) (by cases n <;> cases b <;> decide +kernel)
+  have sign := h.get 64 1 (if bitWidth b = 0 then 0 else 1) (by cases n <;> cases b <;> decide +kernel)
   have started : RecursiveSchema.Wire.fieldPrefix s (p + 12) =
-      .ok (ft p, some name, n, if b then 4 else 2) := by
+      .ok (ft p, some name, n, if bitWidth b = 0 then 4 else 2) := by
     cases n <;> cases b <;>
-      simp (disch := omega) [RecursiveSchema.Wire.fieldPrefix, field, ft, tableShape, optionalString,
+      simp (disch := omega) [bitWidth, RecursiveSchema.Wire.fieldPrefix, field, ft, tableShape, optionalString,
         text, reference, target, Silmaril.Formats.Arrow.bool, scalar, slot, check, bind, Except.bind, pure, Except.pure,
         Functor.map, Except.map, s0, s1, s2, ref, null, tag, Nat.add_assoc, ite_eq_left]
   unfold RecursiveSchema.Binary.header RecursiveSchema.Wire.taggedFieldHeader
@@ -115,7 +128,7 @@ private theorem header (name : String) (n b : Bool) (wf : s.wf = true) (signed :
   · rename_i t a v d read
     cases Except.ok.inj (started.symm.trans read)
     cases b <;>
-      simp (disch := omega) [ft, ty, kind, RecursiveSchema.Wire.readKind, Binary.typeTag, payload, tableShape,
+      simp (disch := omega) [bitWidth, ft, ty, kind, RecursiveSchema.Wire.readKind, Binary.typeTag, payload, tableShape,
         reference, target, require, scalar, slot, noTable, emptyVector, vector, checkSignedInteger,
         Silmaril.Formats.Arrow.bool, check, bind, Except.bind, pure, Except.pure, Functor.map, Except.map,
         s3, s4, s5, typ, child, count, t0, t1, width, sign, Nat.add_assoc, ite_eq_left]
@@ -186,20 +199,14 @@ private theorem root (limits : Limits) (n : Nat) (wf : s.wf = true) (cap : s.len
   simp [RecursiveSchema.Wire.rootFields, start, schemaTable, tableShape, scalar, slot, vector, reference, target,
     emptyVector, endian, fields, ref, count, fits, check, bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
 
-public theorem readSchema_binary (limits : RecursiveSchema.Limits) (schema : RecursiveSchema.Binary.Schema)
-    (shapes : ∀ f ∈ schema.fields, ∃ (name : String) (nullable : Bool),
-      f = .node name nullable (.wire .int32) [] ∨ f = .node name nullable .binary [])
+private theorem readSchema_flat (limits : RecursiveSchema.Limits) (schema : RecursiveSchema.Binary.Schema)
+    (flatFields : ∀ f ∈ schema.fields, flat f)
     (width : schema.fields.length ≤ limits.ipc.fields) (deep : schema.fields ≠ [] → 0 < limits.depth)
     (signed : metadataSize schema < 2^31) (cap : metadataSize schema ≤ limits.ipc.metadataBytes) :
     let bytes := metadataWith id schema
     bytes.wf = true ∧ bytes.len = metadataSize schema ∧ 0 < bytes.len ∧ bytes.len % 8 = 0 ∧
       RecursiveSchema.readMessageFor Kind limits (bytes.slice 0 bytes.len) = .ok schema := by
   obtain ⟨fs⟩ := schema
-  have flatFields : ∀ f ∈ fs, flat f := by
-    intro f mem
-    obtain ⟨name, n, h | h⟩ := shapes f mem
-    · exact ⟨name, n, false, h⟩
-    · exact ⟨name, n, true, h⟩
   let bytes := metadataWith id ⟨fs⟩
   let last := 20 + fs.length * 4
   let gap := Writer.padding last
@@ -243,5 +250,32 @@ public theorem readSchema_binary (limits : RecursiveSchema.Limits) (schema : Rec
   change RecursiveSchema.readMessageFor Kind limits s = _
   simp only [RecursiveSchema.readMessageFor, roots, Except.mapError, bind, Except.bind, pure, Except.pure]
   erw [all]
+
+public theorem readSchema_binary (limits : RecursiveSchema.Limits) (schema : RecursiveSchema.Binary.Schema)
+    (shapes : ∀ f ∈ schema.fields, ∃ (name : String) (nullable : Bool),
+      f = .node name nullable (.wire .int32) [] ∨ f = .node name nullable .binary [])
+    (width : schema.fields.length ≤ limits.ipc.fields) (deep : schema.fields ≠ [] → 0 < limits.depth)
+    (signed : metadataSize schema < 2^31) (cap : metadataSize schema ≤ limits.ipc.metadataBytes) :
+    let bytes := metadataWith id schema
+    bytes.wf = true ∧ bytes.len = metadataSize schema ∧ 0 < bytes.len ∧ bytes.len % 8 = 0 ∧
+      RecursiveSchema.readMessageFor Kind limits (bytes.slice 0 bytes.len) = .ok schema := by
+  refine readSchema_flat limits schema ?_ width deep signed cap
+  intro f mem
+  obtain ⟨name, n, h | h⟩ := shapes f mem
+  · exact ⟨name, n, .int32, h⟩
+  · exact ⟨name, n, .binary, h⟩
+
+public theorem readSchema_int64 (limits : RecursiveSchema.Limits) (schema : RecursiveSchema.Binary.Schema)
+    (shapes : ∀ f ∈ schema.fields, ∃ (name : String) (nullable : Bool),
+      f = .node name nullable (.wire .int64) [])
+    (width : schema.fields.length ≤ limits.ipc.fields) (deep : schema.fields ≠ [] → 0 < limits.depth)
+    (signed : metadataSize schema < 2^31) (cap : metadataSize schema ≤ limits.ipc.metadataBytes) :
+    let bytes := metadataWith id schema
+    bytes.wf = true ∧ bytes.len = metadataSize schema ∧ 0 < bytes.len ∧ bytes.len % 8 = 0 ∧
+      RecursiveSchema.readMessageFor Kind limits (bytes.slice 0 bytes.len) = .ok schema := by
+  refine readSchema_flat limits schema ?_ width deep signed cap
+  intro f mem
+  obtain ⟨name, n, h⟩ := shapes f mem
+  exact ⟨name, n, .int64, h⟩
 
 end Silmaril.Proofs.Formats.Arrow.MetadataWriter.BinarySchema

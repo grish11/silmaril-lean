@@ -875,3 +875,30 @@ index covers the complete encoding statistics, size statistics and
 column orders. Their semantic correctness is outside this profile.
 The same six-slot batch reaches EOS, and layout passes separately.
 No strict witness at these limits admits these bytes.
+
+### Signed INT64 to checked Arrow IPC V5
+
+The separately imported [INT64 adapter](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int64/Ipc/Defs.lean)
+calls the existing recursive writer only at source EOS.
+[The source laws](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int64/Ipc/Thms.lean)
+bind both independent file profiles to positional signed INT64 inputs.
+Required masks imply presence. Names, requiredness, nulls and one batch per
+footer group are retained. A source failure returns no IPC, even after
+complete groups. Layout is independent of conversion.
+
+`serialize_schema` and `open_schema` prove exact schema admission and
+readback before any well-formed suffix. The field count must fit, depth
+must be positive for a nonempty schema, and padded metadata must fit
+the byte budget and be below 2³¹. `convert_empty` proves emission
+through EOS for a file with no groups. A zero-row group still needs a
+record. `readback` proves soundness on successful conversion, both at
+the original cuts and after flattening. `agrees_of_exact` discharges
+the depth-limited comparison on exact observations. General sufficiency
+for nonempty group lists still requires bounded INT64 record planning,
+validity and eight-byte payload readback, and traversal through EOS.
+
+[The kernel example](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int64/Ipc/Examples.lean)
+proves checked emission and strict readback of 384 IPC bytes from the
+unchanged 182-byte PyArrow file. The 117-byte strict file gives the
+same result. Reducing the body budget from 56 to 55 bytes refuses
+the first record.
