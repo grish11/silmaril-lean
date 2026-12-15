@@ -69,7 +69,7 @@ private theorem extend (h : Rep mi im) (ht : out.type.address = .i32)
     by_cases old : l.fits mi.pages
     · rw [loadLeft _ _ (by rw [h.size]; exact old), h.load old]
     · rw [h.zero old]
-      have := aligned l
+      have := Loc.aligned l
       unfold Loc.fits at hf old
       rw [hp, Nat.add_mul, ← h.size] at hf
       exact loadRight _ (by rw [h.size]; omega) hf

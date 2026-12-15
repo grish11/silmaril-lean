@@ -1,16 +1,12 @@
 module
 
-public import Silmaril.Wasm.Execution.ForthEngine.Defs
+public import Silmaril.Wasm.Execution.ForthEngine.Memory.Pages
 public import Silmaril.Wasm.Execution.Core.Store
 
 /-! # Representation of the Forth engine's private memory32 -/
 
 @[expose] public section
 namespace Silmaril.Wasm.Execution.ForthEngine.Memory
-
-/-- Number of pages needed for a header and `count` complete slots.
-To allocate zero-based slot `i`, use `pagesFor (i.toNat + 1)`. -/
-def pagesFor (count : Nat) : Nat := count / 4096 + 1
 
 /-- Exact agreement on allocated four-byte cells. The rest of the
 abstract image is zero. Thus adding zeroed pages preserves the image. -/

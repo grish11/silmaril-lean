@@ -27,7 +27,7 @@ public theorem stored (h : Rep mi im)
     by_cases e : q = l
     · subst q; simpa [Image.put] using Logic.Core.load_store_same hw
     · simp only [Image.put, e, ↓reduceIte]
-      exact (Logic.Core.load_store_disjoint hw (disjoint (Ne.symm e))).trans (h.load hq)
+      exact (Logic.Core.load_store_disjoint hw (Loc.disjoint (Ne.symm e))).trans (h.load hq)
   · intro q hq
     rw [same] at hq
     have ne : q ≠ l := fun e => hq (e.symm ▸ fit)

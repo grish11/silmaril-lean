@@ -15,7 +15,7 @@ variable {mi out : Core.MemInst} {im : Image} {loc q : Loc} {v : Cell} {b : Byte
 /-- Distinct locations never overlap, even if the observing load is out of bounds. -/
 theorem load_other (hw : Execution.Memory.store mi.bytes loc.address (count := 4) v = some b)
     (hne : loc ≠ q) : Execution.Memory.load b q.address 4 = Execution.Memory.load mi.bytes q.address 4 :=
-  Logic.Core.load_store_disjoint hw (disjoint hne)
+  Logic.Core.load_store_disjoint hw (Loc.disjoint hne)
 
 namespace Rep
 
