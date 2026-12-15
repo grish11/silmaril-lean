@@ -14,10 +14,6 @@ open Silmaril.Elf.Link.Storeld.Example
 open Silmaril.Process (Memory)
 open Silmaril.Process.LPS
 
-def filesystem : Fs.FileSystem :=
-  Fs.set (Fs.set (Fs.set [] leafImage.name leafFile.bytes.toList)
-    counterImage.name counterFile.bytes.toList) rootImage.name rootFile.bytes.toList
-
 def place (i : closure.Index) : Placement :=
   ⟨atOffset 0xa00000 (4096 * i.val), 3, 0x300000, 0xa03000⟩
 

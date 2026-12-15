@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Elf.Link.Storeld.Loader.Defs
+public import Silmaril.X86.Open9.Thms
 import Silmaril.Proofs.Elf.Link.Storeld.Loader.Stub
 
 @[expose] public section

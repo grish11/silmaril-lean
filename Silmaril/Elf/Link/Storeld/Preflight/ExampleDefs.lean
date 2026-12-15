@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Elf.Link.Storeld.Upstream.Defs
-public import Silmaril.Elf.Link.Storeld.SysLoader.ExampleDefs
+public import Silmaril.Elf.Link.Storeld.Example.Files.Defs
 public import Silmaril.Elf.Link.Storeld.SysLoader.Sha256
 
 /-! Filesystem mutations of the STORELD1 fixture. The cycle uses a constant test
