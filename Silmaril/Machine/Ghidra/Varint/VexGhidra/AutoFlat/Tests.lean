@@ -59,3 +59,5 @@ private meta def base (m : Mode) (ss : List Raw.Stmt) : Bool :=
   same (Vex.execute .regOnly bs {} 2 0 {} {}) expected &&
     same (AutoVP.PCode.execute (AutoVP.PCode.program .regOnly bs) {} 2 0 {} {}) expected &&
     same (AutoFlat.execute (roundTrip .regOnly bs) {} 2 0 {} {}) expected
+
+example (f : Frame) (v : Nat) : put f offRIP 32 v = .error (.badGuestAccess offRIP 32) := rfl

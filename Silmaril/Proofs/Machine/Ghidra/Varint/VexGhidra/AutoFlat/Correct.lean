@@ -46,7 +46,9 @@ theorem output (l : Layout) (u : Node) (f : Frame) (a b v : Nat) :
     run l (commit u) f a b v = (do return Action.advance 0 (← f.write u v)) := by
   unfold commit
   split <;> simp_all [run, advance, follow, Frame.write, put]
-  all_goals first | rfl | simp [Functor.map, Except.map, Bind.bind, Except.bind] <;> split <;> rfl
+  all_goals first | rfl |
+    simp only [Functor.map, Except.map, Bind.bind, Except.bind]
+    cases f.guest.write u.offset u.bits v <;> rfl
 
 theorem transfer (f : Frame) (x : Node) : follow f (edge x) = AutoVP.PCode.jump f x := by
   unfold edge AutoVP.PCode.jump

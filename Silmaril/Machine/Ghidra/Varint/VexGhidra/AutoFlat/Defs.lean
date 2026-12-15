@@ -82,7 +82,6 @@ def lower (i : Op) : Label :=
   | _,_,_ => .trap .badNext
 
 def put (f : Frame) (o w v : Nat) : Except Fault Frame := do
-  if o == offRIP then return {f with guest := {f.guest with rip := v}}
   let g ← f.guest.write o w v
   return {f with guest := g}
 

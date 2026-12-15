@@ -42,7 +42,7 @@ It never calls PCode.step, arithmetic, walk, execute or a source decoder.
   WrTmp 2 binds a result before any destination write. These locals
   reset at each label. IDs at least 3 denote mutable block-local cells
   keyed by ID minus 3, with latest-write lookup and badNext on absence.
-  GET and PUT use numeric guest offsets. RIP writes bypass width checks.
+  GET and PUT use numeric guest offsets. RIP writes require 64 bits.
 * Widths and values are arbitrary naturals. Constants are unchecked.
   Statement metadata supplies the guest write width, store width, or
   scalar input width at result binding. It is not a stock SSA type
