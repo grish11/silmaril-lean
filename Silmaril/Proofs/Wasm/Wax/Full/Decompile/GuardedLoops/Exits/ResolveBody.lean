@@ -1,0 +1,54 @@
+module
+
+public import Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Text
+public import Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Targets
+public import Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Names
+import Silmaril.Wasm.Wax.Full.Compile.Lower.Labels.Thms
+import all Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Resolve
+
+public section
+
+namespace Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits
+
+open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile GuardedLoops GuardedLoops.Exits
+
+open GuardedLoops.Slots (ref pair start)
+open Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Slots (space)
+open Resolve Target
+
+theorem resolveArm {ns c x p ts} (h : Printed ns c x p ts) {r : Nat} (bound : Within r c p.layout)
+    (env : Env) (locals : env.locals = space r) (ls : Labels) (u : TypeUses)
+    (ctx : Frames ns ls) (back : ls.idxOf? (some x) = some 1) :
+    (instrs env ls ts).run u = .ok (numeric c p, u) := by
+  have get (i : Nat) (hi : i < 2 + r) : env.locals.resolve "local" (ref i) = .ok i := by
+    rw [locals]; exact Slots.atSlot _ _ hi
+  have k : env.locals.resolve "local" (.id "k") = .ok 1 := get 1 (by omega)
+  induction h generalizing ls with
+  | exit _ _ g =>
+    have ex := lookupDepth g ctx
+    simp [numeric, terminal, tailText, stepCode, instrs, instr, plain,
+      get _ bound.active, k, label, ex, back, StateT.run_bind, lift, ok_bind]
+    rfl
+  | op a h ih =>
+    simp [numeric, pair, instrs, instr, plain, get _ bound.pair.1, get _ bound.pair.2,
+      ih bound.op ls ctx back, StateT.run_bind, lift, ok_bind]
+  | @nest ns c x y name q p is ts hy g h iq ip =>
+    have e := Frames.push name y hy ctx
+    have b : (none :: some y :: some name :: ls).idxOf? (some y) = some 1 := Lower.Labels.back_edge ..
+    simp [numeric, scopedLoop, enclose, around, wrap, instrs, instr, plain, blockType, normBlockType,
+      get _ bound.active, iq bound.inner _ e b, ip bound.rest ls ctx back, StateT.run_bind, lift, ok_bind]
+
+theorem slots {nm p x ts} (h : Printed [nm] start x p ts) (hx : x ∉ [nm])
+    (env : Env) (locals : env.locals = space (count p.layout)) (ls : Labels) (u : TypeUses) :
+    (instrs env ls (printedCode nm x ts)).run u = .ok (codeOf p, u) := by
+  have n : env.locals.resolve "local" (.id "n") = .ok 0 := by
+    rw [locals]; exact Slots.atSlot _ 0 (by omega)
+  have k : env.locals.resolve "local" (.id "k") = .ok 1 := by
+    rw [locals]; exact Slots.atSlot _ 1 (by omega)
+  have e := Frames.push nm x hx (.nil ls)
+  have b : (none :: some x :: some nm :: ls).idxOf? (some x) = some 1 := Lower.Labels.back_edge ..
+  have a := resolveArm h (whole p.layout) env locals _ u e b
+  simp [codeOf, printedCode, scopedLoop, enclose, around, wrap, instrs, instr, plain, blockType, normBlockType,
+    show ref 0 = .id "n" from rfl, n, k, StateT.run_bind, lift, ok_bind, a]
+
+end Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits
