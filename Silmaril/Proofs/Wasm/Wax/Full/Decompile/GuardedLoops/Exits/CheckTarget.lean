@@ -1,0 +1,94 @@
+module
+
+public import Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Targets
+public import Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Range
+import all Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.TargetCheck
+
+public section
+
+namespace Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits
+
+open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile GuardedLoops GuardedLoops.Exits
+
+open Target Validate
+open GuardedLoops.Slots (start pair)
+
+section
+
+attribute [local cbv_opaque] ltypes Array.setIfInBounds
+set_option maxRecDepth 8192
+
+private theorem blockOK {r ls v ts us}
+    (h : checkSeq (tctx r ([] :: ls)) { init := v } ts = .ok { init := v }) :
+    checkSeq (tctx r ls) { init := v } (.block () none ts :: us) =
+      checkSeq (tctx r ls) { init := v } us := by
+  conv at h => lhs; cbv
+  cbv
+  erw [h]
+  cbv
+
+private theorem checkTarget {r c n ls} (p : Tree) (g : Scoped n p) (h : Within r c p.layout)
+    (e : Voids n ls) (b : ls[1]? = some []) (v : Array Bool) :
+    ∃ u, checkSeq (tctx r ls) { init := v } (numeric c p) = .ok { unr := true, init := u } := by
+  induction p generalizing c n ls v with
+  | exit i => exact ⟨_, tail ls r _ _ (e i g) b h.active v⟩
+  | op a p ih =>
+    obtain ⟨u, hu⟩ := ih g h.op e b (v.setIfInBounds _ true)
+    exact ⟨u, (onePair ls r _ _ h.pair.1 h.pair.2 v _).trans hu⟩
+  | nest q p iq ip =>
+    obtain ⟨w, hw⟩ := iq g.1 h.inner (pushVoid e) rfl v
+    obtain ⟨u, hu⟩ := ip g.2 h.rest e b v
+    exact ⟨u, (blockOK (child r _ h.active ([] :: ls) v w _ [] hw)).trans hu⟩
+
+end
+
+private theorem scan (p : Tree) (c : GuardedLoops.Slots.Cursor) :
+    uncovered? (numeric c p) = none ∧ exprProposals (numeric c p) = [] := by
+  induction p generalizing c with
+  | exit => cbv
+  | op a p ih =>
+    simp only [numeric, pair, List.cons_append, List.nil_append, uncovered?, exprProposals,
+      preorderList, Target.Instr.preorder]
+    exact ih _
+  | nest q p iq ip =>
+    obtain ⟨a, b⟩ := iq c
+    obtain ⟨j, k⟩ := ip (GuardedLoops.Slots.leave c (finish c q.layout))
+    unfold uncovered? at a j
+    unfold exprProposals at b k
+    simp only [numeric, enclose, wrap, uncovered?, exprProposals, preorderList, Target.Instr.preorder,
+      List.cons_append, List.nil_append, List.append_nil, List.find?_cons, List.find?_append,
+      List.flatMap_cons, List.flatMap_append, a, b, j, k]
+    cbv
+    exact ⟨rfl, trivial⟩
+
+private theorem pre (xs : Tree) :
+    uncovered? (codeOf xs) = none ∧ exprProposals (codeOf xs) = [] := by
+  simp only [codeOf, enclose, wrap, uncovered?, exprProposals, preorderList, Target.Instr.preorder,
+    List.cons_append, List.nil_append, List.append_nil]
+  obtain ⟨h, g⟩ := scan xs start
+  unfold uncovered? at h
+  unfold exprProposals at g
+  simp only [List.find?_cons, List.find?_append, List.flatMap_cons, List.flatMap_append, h, g]
+  cbv
+  exact ⟨rfl, trivial⟩
+
+attribute [local cbv_opaque] numeric Tree.layout uncovered? exprProposals count Array.ofFn
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
+
+theorem checked (xs : Tree) (s : Scoped 1 xs) : checkModule (payload xs) false = .ok := by
+  obtain ⟨h, g⟩ := pre xs
+  unfold codeOf at h g
+  unfold payload codeOf
+  have p := noprops (count xs.layout)
+  have a := allOk (count xs.layout) (moduleCtx (GuardedLoops.target .exit) false)
+  conv at p => lhs; cbv
+  conv at a => lhs; cbv
+  repeat' (cbv; first | erw [h] | erw [g] | erw [p] | erw [a])
+  cbv
+  have hu (v : Array Bool) := Classical.choose_spec (checkTarget xs s (whole xs.layout) initialVoid rfl v)
+  conv at hu => intro v; lhs; cbv
+  erw [hu]
+  cbv
+
+end Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits
