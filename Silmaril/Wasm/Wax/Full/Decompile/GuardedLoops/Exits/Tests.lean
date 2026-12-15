@@ -7,6 +7,11 @@ namespace Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Tests
 
 private meta def agrees (p : Tree) (text : String) (w : Root := .wrapped) : Bool := Id.run do
   let .ok m := parseString text | return false
+  let .ok printed := Render.render m | return false
+  if printed != render p w then return false
+  let .ok m' := parseBytes printed.toUTF8 | return false
+  let .ok c := RoundTrip.compileCore m' | return false
+  if !Bridge.moduleEq c (core p w) then return false
   let .ok o := Pipeline.toOutput {} m | return false
   let .ok bytes := Pipeline.compile {} text.toUTF8 | return false
   let .ok bare := Binary.moduleBytes o.payload | return false
@@ -123,5 +128,36 @@ private meta def fallthrough : Tree :=
 #guard agrees fallthrough (render fallthrough)
 #guard slots Slots.start fallthrough.layout == [2, 3, 4]
 #guard agrees (.nest early .step) (render (.nest early .step) .bare) .bare
+
+-- No source target, wrong condition, wrong step, missing post-copy, or extra field.
+-- Parse successfully before comparing errors so a parser rejection cannot pass the test.
+private meta def stillRejected (src : String) : Bool := Id.run do
+  let .ok m := parseString src | return false
+  let .error err := fieldRender m | return false
+  let .error after := Render.render m | return false
+  return err == after && (Render.Guarded.module? m).isNone
+
+#guard stillRejected "fn f(n:i32,k:i32){while n:(n-=k){br_if 'loop k;}k=n;}"
+#guard stillRejected "fn f(n:i32,k:i32){'X:do{while n:(n-=k){br_if 'X n;}}k=n;}"
+#guard stillRejected "fn f(n:i32,k:i32){while n:(n+=k){}k=n;}"
+#guard stillRejected "fn f(n:i32,k:i32){while n:(n-=k){}}"
+#guard stillRejected (probe ++ " fn g(){}")
+
+-- The ordinary printer still handles a non-loop function without canonicalization.
+#guard (parseString "fn f(n:i32,k:i32){k=n;}").toOption.any fun m =>
+  (fieldRender m).toOption.any fun text => (Render.render m).toOption == some text
+
+-- Conversion starts from Core and produces an explicit loop and if. Preserve that
+-- successful route even when the Core also has a stepped-while representative.
+private meta def convertsUnchanged (p : Tree) (w : Root) : Bool := Id.run do
+  let c := core p w
+  let .ok ast := Convert.decompile c | return false
+  let .ok text := fieldRender ast | return false
+  let .ok result := RoundTrip.pipeline c | return false
+  return (Render.Guarded.module? ast).isNone && (Render.render ast).toOption == some text &&
+    Bridge.moduleEq result c
+
+#guard convertsUnchanged early .wrapped
+#guard convertsUnchanged (.nest (.op .bind (.exit 0)) .step) .bare
 
 end Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Tests
