@@ -10,7 +10,7 @@ theorem uint8Pattern (b : Blob) (h : Blob.SizeSupport UInt8 (Blob.length b)) :
   have he : b.out.data.size = 1 := ((Blob.fixed_support _).mp h).2.symm
   obtain ⟨x, hx⟩ := Array.size_eq_one_iff.mp he
   refine ⟨x, ?_⟩
-  exact (Erased.mk_out b).symm.trans (congrArg Blob.ofBytes (ByteArray.ext hx))
+  exact (Blob.ofBytes_out b).symm.trans (congrArg Blob.ofBytes (ByteArray.ext hx))
 
 theorem uint8Range (n : Int) :
     (∃ x : UInt8, (x.toNat : Int) = n) ↔ 0 ≤ n ∧ n ≤ 255 := by

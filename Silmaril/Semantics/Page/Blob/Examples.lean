@@ -21,7 +21,7 @@ private theorem compatible (x : UInt8) : Blob.IsImage window (pattern x) :=
 example : Blob.IsImage window (pattern 0) ∧ Blob.IsImage window (pattern 42) ∧
     pattern 0 ≠ pattern 42 :=
   ⟨compatible 0, compatible 42, fun h => by
-    have := congrArg (fun a : ByteArray => a.data.toList[1]?) (Erased.mk_inj.mp h)
+    have := congrArg (fun a : ByteArray => a.data.toList[1]?) (Blob.ofBytes_inj.mp h)
     contradiction⟩
 
 example : ¬ Blob.IsImage window (Blob.ofBytes (Blob.buffer [7, 0, 0, 9, 8, 0])) := by

@@ -55,25 +55,25 @@ theorem satisfies_iff_bytes (s : S) (p : Blob → Prop) :
 theorem catenates_iff_bytes [BlobLike S] (xs : List S) (t : T) :
     Catenates xs t ↔ bytes t = concatBytes (xs.map bytes) := by
   rw [catenates_iff, concat_toBlob_eq_ofBytes]
-  exact Erased.mk_inj
+  exact Blob.ofBytes_inj
 
 theorem memcpy_iff (s : S) (span : Span) (t : T) (i : Nat) (r : U) :
     Memcpy s span t i r ↔ memcpy? (bytes s) span (bytes t) i = some (bytes r) := by
-  simp only [Memcpy, satisfies_iff_bytes, ofBytes, Erased.out_mk]
+  simp only [Memcpy, satisfies_iff_bytes, Blob.out_ofBytes]
 
 theorem memchr_iff (s : S) (needle : UInt8) (result : Option Nat) :
     Memchr s needle result ↔ memchr (bytes s) needle = result := by
-  simp only [Memchr, satisfies_iff_bytes, ofBytes, Erased.out_mk]
+  simp only [Memchr, satisfies_iff_bytes, Blob.out_ofBytes]
 
 theorem memcmp_iff (s : S) (t : T) (result : Ordering) :
     Memcmp s t result ↔ memcmp (bytes s) (bytes t) = result := by
-  simp only [Memcmp, satisfies_iff_bytes, ofBytes, Erased.out_mk]
+  simp only [Memcmp, satisfies_iff_bytes, Blob.out_ofBytes]
 
 theorem memcmp_eq_iff (s : S) (t : T) : Memcmp s t .eq ↔ ValEq s t := by
   rw [memcmp_iff, memcmp, Std.compare_eq_iff_eq, valEq_iff_bytes_eq]
 
 theorem memcmpAt_iff (s : S) (i : Nat) (t : T) (j n : Nat) (result : Ordering) :
     MemcmpAt s i t j n result ↔ memcmpAt? (bytes s) i (bytes t) j n = some result := by
-  simp only [MemcmpAt, satisfies_iff_bytes, ofBytes, Erased.out_mk]
+  simp only [MemcmpAt, satisfies_iff_bytes, Blob.out_ofBytes]
 
 end Silmaril.Blob

@@ -15,7 +15,7 @@ private theorem split {b : Blob} {n m : Nat} (h : length b = n + m) :
   · rw [length_ofBytes, ByteArray.size_extract]; omega
   · rw [append_ofBytes, ← ByteArray.extract_eq_extract_append_extract n (by omega) (by omega),
       ByteArray.extract_zero_size]
-    exact (Erased.mk_out b).symm
+    exact (Blob.ofBytes_out b).symm
 
 universe u v
 variable {S : Type u} {T : Type v} [Blob.Image S] [Blob.Image T] [Sized S] [Sized T]
@@ -39,7 +39,7 @@ private theorem sequence (ss : List S) (b : Blob) (h : length b = ss.length * wi
   induction ss generalizing b with
   | nil =>
     have he : b.out.size = 0 := by simpa [length] using h
-    exact ⟨[], rfl, (Erased.mk_out b).symm.trans
+    exact ⟨[], rfl, (Blob.ofBytes_out b).symm.trans
       (congrArg ofBytes (ByteArray.size_eq_zero_iff.mp he))⟩
   | cons s ss ih =>
     rw [List.length_cons, Nat.succ_mul, Nat.add_comm] at h

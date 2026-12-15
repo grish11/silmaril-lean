@@ -77,10 +77,11 @@ of a universal read with the output of any successful existential read.
 inputs, ranges and outputs.
 
 [`Silmaril.Prelude.Blob.Thms`](../../../Silmaril/Prelude/Blob/Thms.lean)
-specializes these APIs to `Blob := Erased ByteArray`.
-`Blob.ofBytes` preserves exact byte equality by `Erased.mk_inj`.
-The abbreviation accepts existing erased byte arrays directly. The value
-carries no byte payload at runtime. Only logical operations use `Erased.out`. To expose executable bytes, register `Blob.imageOfBytes f`
+specializes these APIs to a nominal singleton [byte language](blob-sets.md).
+`Blob.ofBytes` preserves exact byte equality by `Blob.ofBytes_inj`.
+`Blob.ofErased` accepts existing erased byte arrays. The value carries no
+byte payload at runtime. Only logical operations use `Blob.out`.
+To expose executable bytes, register `Blob.imageOfBytes f`
 and `Blob.Bytes.ofFn f`, or certify an existing relation with `Blob.Bytes`.
 The certificate is erased and `Blob.bytes` calls the provider.
 
@@ -93,8 +94,8 @@ to the abstract range `Blob.segment span`. See the
 ### Observation classes
 
 Import [`Blob.Facts.Thms`](../../../Silmaril/Prelude/Blob/Facts/Thms.lean).
-`Silmaril.BlobLike S` abbreviates `Blob.Canon S`, and `BlobLike? S`
-is the partial version. `Blob.toBlob` and `Blob.toBlob?` make conversion
+`Silmaril.BlobLike S` extends `Blob.Canon S` and induces a coercion.
+`BlobLike? S` denotes a partial evaluator. `Blob.toBlob` and `Blob.toBlob?` make conversion
 explicit. `Blob.valEq_iff_toBlob_eq` compares these observations without
 assuming that equality of bytes determines carrier identity.
 
@@ -219,6 +220,10 @@ lake env leanchecker Silmaril.Prelude.{Image,Read,Blob,IEEE754,SQLite} \
   Silmaril.Proofs.Prelude.{Blob,IEEE754} Silmaril.Semantics.SQLite.Relational.Value
 lake env python3 tests/sqlite/arithmetic.py
 ```
+
+If the pinned multi-module checker crashes, use the
+[separate-process replay procedure](blob-sets.md#checks) with the same
+module prefixes.
 
 The [audit](../../../Silmaril/Prelude/Image/Axioms.lean) checks imported API
 declarations transitively against the three standard axioms in

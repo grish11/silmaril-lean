@@ -15,7 +15,7 @@ theorem Observation.length {o : Observation} (h : Blob.IsImage o b) :
 theorem Extension.observe_iff (e : Extension) (s : Span) (v : PackedNat (8 * s.length)) :
     Blob.IsImage (e.observe s) (Blob.toBlob v) ↔ e.Agrees s v :=
   ⟨fun ⟨u, h, eq⟩ => (PackedNat.toListLE_injective (by omega)
-    (congrArg (fun a : ByteArray => a.data.toList) (Erased.mk_inj.mp eq))).symm ▸ h,
+    (congrArg (fun a : ByteArray => a.data.toList) (Blob.ofBytes_inj.mp eq))).symm ▸ h,
    fun h => ⟨v, h, rfl⟩⟩
 
 theorem Nondet.observe_iff (m : Nondet) (s : Span) (v : PackedNat (8 * s.length)) :

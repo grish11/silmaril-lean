@@ -52,7 +52,7 @@ theorem prefix_bytes_append [Bytes S] :
   rw [validPrefix_byteArray_iff]
   constructor
   · rintro ⟨fit, ⟨x, hx⟩⟩
-    have eq := Erased.mk_inj.1 ((Bytes.spec x).only hx)
+    have eq := Blob.ofBytes_inj.1 ((Bytes.spec x).only hx)
     refine ⟨x, b.extract n b.size, ?_, ?_⟩ <;> simp [← eq, ByteArray.extract_append_extract, fit]
   · rintro ⟨x, r, rfl, rfl⟩
     rw [ByteArray.extract_append_eq_left rfl]
