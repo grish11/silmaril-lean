@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Prelude.LayoutRep.Thms
 public import Silmaril.Prelude.StructLayout.Defs
-public import Silmaril.Prelude.Blob.Bytemuck.Defs
+public import Silmaril.Prelude.ByteStruct.Codec.Defs
 
 /-! # Bridge to erased Blob images
 
@@ -42,6 +42,37 @@ theorem Model.image_iff (x : T) (b : ByteArray) :
   ⟨s.encode, fun x => (model.image_iff _ _).mpr (s.mem x)⟩
 
 end LayoutRep
+
+-- A fresh wrapper has its own interpretation. Its selected geometry
+-- stays fixed when it becomes a field of a record under another profile.
+universe v w
+variable {A : Type v} {P : Type w} {abi : A} {T : Type}
+
+namespace PlatformLayout
+
+variable [HasLayoutIn abi T] [HasLayoutRepIn abi T]
+
+instance : Blob.Image (PlatformLayout abi T) := (layoutRep (PlatformLayout abi T)).image
+instance : Blob.Sized (PlatformLayout abi T) := (layoutRep (PlatformLayout abi T)).sized
+instance [s : LayoutRep.Selector (layoutRep (PlatformLayout abi T))] :
+    StructLayout.Representative (PlatformLayout abi T) := s.representative
+instance (profile : P) : ByteStruct.Alignment profile (PlatformLayout abi T) :=
+  ⟨(layoutIn abi T).align, (layoutIn abi T).positive⟩
+
+end PlatformLayout
+
+namespace Packed
+
+variable [HasPackedLayout T]
+
+instance : Blob.Image (Packed T) := (layoutRep (Packed T)).image
+instance : Blob.Sized (Packed T) := (layoutRep (Packed T)).sized
+instance [s : LayoutRep.Selector (layoutRep (Packed T))] :
+    StructLayout.Representative (Packed T) := s.representative
+instance (profile : P) : ByteStruct.Alignment profile (Packed T) :=
+  ⟨(layoutOf (Packed T)).align, (layoutOf (Packed T)).positive⟩
+
+end Packed
 
 instance : LayoutLike ByteArray := ⟨fun b => .packed b.size⟩
 instance : HasDynamicLayoutRep ByteArray := ⟨.ofBytes _ id (fun _ => rfl)⟩

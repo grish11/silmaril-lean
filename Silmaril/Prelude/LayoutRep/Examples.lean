@@ -61,6 +61,14 @@ example : ¬ IsPacked Header := fun h =>
 
 example : LayoutIso (Packed Header) Header := inferInstance
 
+@[bytestruct]
+structure Pair where
+  wire : Packed Header
+  legacy : PlatformLayout Target.i386SysV Header
+
+#guard Pair.getter.legacy.fixedSpan.start == 12
+#guard Pair.layout.width == 24
+
 @[bytestruct packed]
 structure Envelope where
   prefixByte : UInt8
@@ -126,6 +134,7 @@ def regression : Bool :=
   (Selector.encode (M := layoutRep (Packed Header)) ⟨header⟩).data == #[4, 0x34, 0x12, 0, 0, 0, 0, 0, 0] &&
   host.padding header 4 && alt.meaningful ⟨header⟩ 4 &&
   (Selector.encode (M := alt) ⟨header⟩).data == #[4, 0, 0, 0, 0x34, 0x12, 0, 0, 0, 0, 0, 0] &&
+  (Pair.layout.encode ⟨⟨header⟩, ⟨header⟩⟩).data[16]? == some 0x34 &&
   nested.padding envelope 2 && nested.meaningful envelope 9 &&
   !nested.padding envelope 17 && !nested.meaningful envelope 17 &&
   packetFields.model.padding p 3 && packetFields.model.meaningful p 4 &&
