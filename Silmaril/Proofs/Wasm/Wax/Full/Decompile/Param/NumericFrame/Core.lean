@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.CallThms
+public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.FamilyDefs
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Context
 import Silmaril.Wasm.Wax.Full.Decompile.Param.NumSig.Thms
 import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericBody.Thms
@@ -16,12 +17,12 @@ open Silmaril.Wasm.Wax.Full.Decompile.Param NumericBody
 
 variable {F : Frame} {xs : List Fold.Term} {ws : List (Wasm.Wax.Full.Instr Wasm.Wax.Full.Loc)}
 
-theorem checkFunction {C : Context} (ht : C.type? (tyIdx F.result) = some (sigDef (F.sig F.result)))
+theorem checkFunctionSlot {C : Context} {j : Wasm.TypeIdx} (ht : C.type? j = some (sigDef (F.sig F.result)))
     (h : Body (F.entryAt C) (.int F.result) xs ws) :
-    funcCheck tyOkC exprC C (F.func (Fold.flattenList xs)) (sigDef (F.sig F.result)) =
+    funcCheck tyOkC exprC C ({ F.func (Fold.flattenList xs) with type := j } : Wasm.Func) (sigDef (F.sig F.result)) =
       true := by
-  have hd : C.type? (F.func (Fold.flattenList xs)).type = _ := ht
-  have hl : localsCheck? tyOkC C (F.func (Fold.flattenList xs)).locals = _ :=
+  have hd : C.type? ({ F.func (Fold.flattenList xs) with type := j } : Wasm.Func).type = _ := ht
+  have hl : localsCheck? tyOkC C ({ F.func (Fold.flattenList xs) with type := j } : Wasm.Func).locals = _ :=
     locals C F.locals
   simp only [funcCheck, hd, ↓reduceIte, expanded, hl, toList_nums,
     Frame.sig, List.map_map, List.map_cons, List.map_nil]
@@ -31,6 +32,12 @@ theorem checkFunction {C : Context} (ht : C.type? (tyIdx F.result) = some (sigDe
   unfold exprC checkExpr?
   rw [hc]
   cases F.result <;> with_unfolding_all rfl
+
+theorem checkFunction {C : Context} (ht : C.type? (tyIdx F.result) = some (sigDef (F.sig F.result)))
+    (h : Body (F.entryAt C) (.int F.result) xs ws) :
+    funcCheck tyOkC exprC C (F.func (Fold.flattenList xs)) (sigDef (F.sig F.result)) =
+      true :=
+  checkFunctionSlot ht h
 
 theorem valid (name : String) (h : Body F.entry (.int F.result) xs ws) :
     ModuleValid (F.core name (Fold.flattenList xs)) := by
@@ -71,15 +78,14 @@ private theorem declarations (np : Nat) (ls : List Wasm.IntType) :
     simp only [List.mapM_cons, List.map_cons, ih]
     rfl
 
-theorem convertField {C : Context} (h : Body C (.int F.result) xs ws) (m : Wasm.Module)
-    (name : String) (i : Nat)
-    (ft : Convert.funcTypeOf m (F.func (Fold.flattenList xs)).type =
+theorem convertFieldSlot {C : Context} (h : Body C (.int F.result) xs ws) (m : Wasm.Module)
+    (name : String) (i : Nat) (j : Wasm.TypeIdx)
+    (ft : Convert.funcTypeOf m j =
       .ok ⟨(F.sig F.result).1.map Wasm.ValType.num, [.num (.int F.result)]⟩)
     (exports : Convert.exportAttrs m (.func ⟨Convert.idx i⟩) = [Convert.stringAttr "export" name])
     (start : Convert.startAttrs m i = []) :
-    Convert.funcField m i (F.func (Fold.flattenList xs)) xs = .ok (F.field i name ws) := by
-  have ty : (F.func (Fold.flattenList xs)).type.toNat = tyNum F.result := by
-    cases F with | mk ps t ls => cases t <;> rfl
+    Convert.funcField m i { F.func (Fold.flattenList xs) with type := j } xs =
+      .ok (F.fieldAt j.toNat i name ws) := by
   have named := funcType_named (F.sig F.result)
   have decl := declarations (F.params F.result).length F.locals
   simp only [bind, Except.bind] at decl
@@ -87,9 +93,19 @@ theorem convertField {C : Context} (h : Body C (.int F.result) xs ws) (m : Wasm.
   unfold Convert.funcField
   simp only [ft, bind, Except.bind, List.length_map, Frame.sig, named,
     show (F.func (Fold.flattenList xs)).locals = F.locals.map (fun t => Wasm.ValType.num (.int t)) from rfl,
-    decl, (production h).2.2, exports, ty,
+    decl, (production h).2.2, exports,
     start, List.append_nil]
   rfl
+
+theorem convertField {C : Context} (h : Body C (.int F.result) xs ws) (m : Wasm.Module)
+    (name : String) (i : Nat)
+    (ft : Convert.funcTypeOf m (F.func (Fold.flattenList xs)).type =
+      .ok ⟨(F.sig F.result).1.map Wasm.ValType.num, [.num (.int F.result)]⟩)
+    (exports : Convert.exportAttrs m (.func ⟨Convert.idx i⟩) = [Convert.stringAttr "export" name])
+    (start : Convert.startAttrs m i = []) :
+    Convert.funcField m i (F.func (Fold.flattenList xs)) xs = .ok (F.field i name ws) := by
+  have hslot := convertFieldSlot h m name i (tyIdx F.result) ft exports start
+  cases F with | mk ps t ls => cases t <;> exact hslot
 
 theorem decompile (name : String) (h : Body F.entry (.int F.result) xs ws) :
     Convert.decompile (F.core name (Fold.flattenList xs)) = .ok (F.ast name ws) := by
