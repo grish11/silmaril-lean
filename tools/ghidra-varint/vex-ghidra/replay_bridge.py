@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import sys
 
 API = Path("Silmaril/Machine/Ghidra/Varint/VexGhidra")
 PROOFS = Path("Silmaril/Proofs") / API.relative_to("Silmaril")
@@ -20,8 +21,8 @@ def module(path):
     return ".".join(path.with_suffix("").parts)
 
 
-def replay(tmp):
-    roots = sorted(p for base in (API, PROOFS) for topic in TOPICS
+def replay(tmp, topics):
+    roots = sorted(p for base in (API, PROOFS) for topic in topics
                    for p in (base / topic).glob("*.lean"))
     built = set()
 
@@ -46,7 +47,7 @@ def replay(tmp):
         if path.is_relative_to(API):
             thms = re.findall(r"^(?:public )?theorem (\S+)", src, re.M)
             if thms:
-                ns, = re.findall(r"^namespace (\S+)", src, re.M)
+                ns = ".".join(re.findall(r"^namespace (\S+)", src, re.M))
                 names.extend(ns + "." + t for t in thms)
 
     # Import the check modules too, so private example proofs enter the replay.
@@ -62,7 +63,7 @@ def replay(tmp):
     for name, deps in reports:
         if set(re.findall(r"[^,\s]+", deps)) - {"propext", "Classical.choice", "Quot.sound"}:
             raise ValueError((name, deps))
-    print("Fresh kernel replay including packet closure", flush=True)
+    print("Fresh kernel replay of selected closure", flush=True)
     run("leanchecker", "--fresh", "BridgeAudit")
     print(f"Passed {len(roots)} bridge modules, {len(built)} total, {len(names)} public theorems")
 
@@ -85,12 +86,25 @@ def upstream(tmp):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", action="store_true")
+    parser.add_argument("--auto", action="store_true", help="select automatic translation modules")
     args = parser.parse_args()
     version = Path("lean-toolchain").read_text().strip().split(":")[-1]
     if version not in run("lean", "--version", stdout=subprocess.PIPE).stdout:
         raise SystemExit("Use the pinned Lean toolchain")
     with tempfile.TemporaryDirectory() as directory:
         os.environ["LEAN_PATH"] = directory
-        replay(Path(directory))
-        if args.upstream:
+        if args.auto:
+            replay(Path(directory), ("Auto", "AutoPV", "AutoVP", "AutoVPIO"))
+            for topic, driver, tests in [
+                ("auto-pv", "Export", ("test.py", "test_sleigh.py")),
+                ("auto-vp", "Main", ("test.py", "test_lift.py")),
+            ]:
+                folder = TOOLS.parent / topic
+                run("lean", "-DautoImplicit=false", "-DwarningAsError=true", folder / (driver + ".lean"))
+                if args.upstream:
+                    for test in tests:
+                        run(sys.executable, "-B", folder / test)
+        else:
+            replay(Path(directory), TOPICS)
+        if args.upstream and not args.auto:
             upstream(Path(directory))

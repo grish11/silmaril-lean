@@ -56,7 +56,7 @@ fault handling, caller linkage or memory observation model.
 
 For each block use `PCode.wire (PCode.compile mode b)`. Keep the second
 component (optional fault per operation) alongside the block. Pass the first
-component to `ghidra_export.materialize(factory, address, rows)` in a running
+component to [`ghidra_export.materialize(factory, address, rows)`](../../../../../../tools/ghidra-varint/auto-vp/ghidra_export.py) in a running
 PyGhidra/JPype JVM. Use a factory with 64-bit RAM and the register, unique and
 constant spaces. The adapter resolves the RAM space ID and constructs
 [Ghidra PcodeOp](https://ghidra.re/ghidra_docs/api/ghidra/program/model/pcode/PcodeOp.html)
