@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Prelude.LayoutTree.Defs
+public import Silmaril.Prelude.LayoutTree.Named.Defs
 
 /-! # Selected glibc declarations on x86-64 Linux (LP64)
 
@@ -12,7 +12,8 @@ typedef ranks and member lists below are fixed. An ABI supplies leaf storage.
 namespace Silmaril.LibC
 
 open ScalarABI (CScalar)
-open CLayout (HasType Record Ty)
+open CLayout (HasType Record)
+open LayoutTree (Tree HasNames Names)
 
 inductive SizeT
 inductive SSizeT
@@ -102,5 +103,54 @@ instance : HasType Itimerval := ⟨Itimerval.record.ty⟩
 instance : HasType Iovec := ⟨Iovec.record.ty⟩
 instance : HasType Pollfd := ⟨Pollfd.record.ty⟩
 instance : HasType Sigval := ⟨Sigval.record.ty⟩
+
+/-- Labels are also available when these types occur inside derived C records. -/
+def labels {n : Nat} (names : Vector String n) (child : Names := .anonymous) : Names :=
+  .fields n names.get fun _ => child
+
+instance : HasNames Timespec := ⟨labels #v["tv_sec", "tv_nsec"]⟩
+instance : HasNames Timeval := ⟨labels #v["tv_sec", "tv_usec"]⟩
+instance : HasNames Iovec := ⟨labels #v["iov_base", "iov_len"]⟩
+instance : HasNames Pollfd := ⟨labels #v["fd", "events", "revents"]⟩
+instance : HasNames Sigval := ⟨labels #v["sival_int", "sival_ptr"]⟩
+
+def timerLabels : Vector String 2 := #v["it_interval", "it_value"]
+
+instance : HasNames Itimerspec := ⟨labels timerLabels (HasNames.names Timespec)⟩
+instance : HasNames Itimerval := ⟨labels timerLabels (HasNames.names Timeval)⟩
+
+section
+variable {A : Type} (abi : A) [ABI.Aligned abi CScalar]
+
+/-- Keep the C tag around the labeled fields. -/
+abbrev taggedTreeIn (T : Type) [HasType T] [HasNames T] (name : String) :
+    HasLayoutTreeIn abi T CScalar :=
+  let t := LayoutTree.namedTreeIn abi T
+  ⟨.named name t.tree, t.layout_eq⟩
+
+instance : HasLayoutTreeIn abi Timespec CScalar := taggedTreeIn abi Timespec "struct timespec"
+instance : HasLayoutTreeIn abi Timeval CScalar := taggedTreeIn abi Timeval "struct timeval"
+instance : HasLayoutTreeIn abi Iovec CScalar := taggedTreeIn abi Iovec "struct iovec"
+instance : HasLayoutTreeIn abi Pollfd CScalar := taggedTreeIn abi Pollfd "struct pollfd"
+instance : HasLayoutTreeIn abi Sigval CScalar := taggedTreeIn abi Sigval "union sigval"
+
+/-- Reuse the complete named time tree in both timer members. -/
+def timerTree (name : String) (time : Tree CScalar) : Tree CScalar :=
+  .named name (.record .struct false 2 fun i =>
+    .named (timerLabels.get i) time)
+
+instance : HasLayoutTreeIn abi Itimerspec CScalar where
+  tree := timerTree "struct itimerspec" (treeIn abi Timespec)
+  layout_eq := by
+    simp only [timerTree, Tree.layout, treeIn, HasLayoutTreeIn.layout_eq]
+    rfl
+
+instance : HasLayoutTreeIn abi Itimerval CScalar where
+  tree := timerTree "struct itimerval" (treeIn abi Timeval)
+  layout_eq := by
+    simp only [timerTree, Tree.layout, treeIn, HasLayoutTreeIn.layout_eq]
+    rfl
+
+end
 
 end Silmaril.LibC

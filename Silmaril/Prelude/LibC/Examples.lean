@@ -22,6 +22,19 @@ example : Itimerspec.record.defaultLayout.offset 1 + Timespec.record.defaultLayo
     24 := by decide +kernel
 example : (layoutOf Iovec).size + Iovec.record.defaultLayout.offset 1 = 24 := by decide +kernel
 
+-- A tagged request carrying two scatter/gather buffers and a notification value.
+private def request (packed : Bool) : CLayout.Record CScalar 3 where
+  packed := packed
+  members i := match i.val with
+    | 0 => .leaf .char
+    | 1 => .array (CLayout.HasType.ty Iovec) 2
+    | _ => CLayout.HasType.ty Sigval
+
+example : (request false).defaultLayout.field.toPair = (48, 8) := by decide +kernel
+example : (request true).defaultLayout.field.toPair = (41, 1) := by decide +kernel
+example : (request true).defaultLayout.offset 1 + (layoutOf Iovec).size +
+    Iovec.record.defaultLayout.offset 1 = 25 := by decide +kernel
+
 -- Vary the scalar profile while keeping the declarations fixed.
 example : (layoutIn Target.i386SysV Timespec).toPair = (8, 4) := by decide +kernel
 example : (treeIn Target.i386SysV Iovec).layout.size = 8 := by decide +kernel
