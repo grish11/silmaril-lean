@@ -101,10 +101,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         os.environ["LEAN_PATH"] = directory
         if args.auto:
-            replay(Path(directory), ("Auto", "AutoFlat", "AutoPV", "AutoVP", "AutoVPIO"))
+            replay(Path(directory), ("Auto", "AutoCalls", "AutoFlat", "AutoPV", "AutoVP", "AutoVPIO"))
             for topic, driver, tests in [
                 ("auto-pv", "Export", ("test.py", "test_sleigh.py")),
-                ("auto-vp", "Main", ("test.py", "test_lift.py")),
+                ("auto-vp", "Main", ("test.py", "test_lift.py", "test_calls.py")),
             ]:
                 folder = TOOLS.parent / topic
                 run("lean", "-DautoImplicit=false", "-DwarningAsError=true", folder / (driver + ".lean"))

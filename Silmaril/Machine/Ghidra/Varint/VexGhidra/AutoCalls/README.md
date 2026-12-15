@@ -43,8 +43,9 @@ only the resulting flat list. It uses AutoVP.PCode.step on ordinary ops.
 It never calls the VEX expression, statement or block interpreter.
 
 For each addressed block, `exportBlock` returns
-`((rows, faults), special)`. Feed the rows to the
-[AutoVP Ghidra adapter](../AutoVP/ghidra_export.py) with the block address.
+`((rows, faults), special)`. These are logical operands. For physical
+execution use the [Calls CLI](../../../../../../tools/ghidra-varint/auto-vp/README.md#calls-profile),
+which relocates guest registers and reindexes monitors after expansion.
 Keep both side tables indexed by operation position. The raw operators and
 varnodes use the [AutoVP ABI](../AutoVP/README.md), including its VEX guest
 register offsets, scalar arithmetic, shift checks, AMD64 condition helper,

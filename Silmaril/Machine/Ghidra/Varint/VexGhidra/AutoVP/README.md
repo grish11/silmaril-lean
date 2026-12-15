@@ -96,7 +96,9 @@ unreachable syntax can be erased. Exact preimage checking and the
 [Codec-specific inverse](../AutoPV/README.md#choosing-a-reverse-path)
 are separate interfaces. Neither is required for general base lowering.
 [Calls](../Calls/README.md) uses explicit continuations and checked
-linkage. The base executor and CLI do not implement that profile.
+linkage. [AutoCalls](../AutoCalls/README.md) implements this separate
+profile. Select it in the [CLI](../../../../../../tools/ghidra-varint/auto-vp/README.md#calls-profile)
+with an expected stack or live `--calls`.
 
 ## Reusing scalar steps
 

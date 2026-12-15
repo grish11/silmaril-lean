@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Machine.Ghidra.Varint.VexGhidra.AutoPV.IRSBThms
 public import Silmaril.Machine.Ghidra.Varint.VexGhidra.AutoFlat.Thms
+public import Silmaril.Machine.Ghidra.Varint.VexGhidra.AutoCalls.Thms
 public import Silmaril.Machine.Ghidra.Varint.VexGhidra.Hom.Integration
 
 /-! Composition at the proved execution profiles. -/
@@ -46,5 +47,14 @@ theorem graphPCode {ctx fuel graph src out dst is}
     (∃ k, AutoPV.IRSB.execute (is.map AutoPV.IRSB.translate) l k pc (Hom.regs g) s = o) := by
   simp only [AutoVP.pcode_correct, AutoPV.IRSB.program]
   exact Hom.graphCodec ok tr l pc g s o
+
+/-- Call splitting needs its local certificate. Flat compilation needs no decoder admission. -/
+theorem normalizedCalls {src dst l} (ok : NormalizeCalls.normalize src = some dst)
+    (safe : NormalizeCalls.Certified l src.length src) (s : Calls.Machine)
+    (o : Except Calls.Error Calls.Machine) (active : o ≠ .error (.vex .exhausted)) :
+    (∃ n, AutoCalls.execute l (AutoCalls.toPCode src) n s = o) ↔
+    (∃ k, AutoCalls.Graph.execute l (AutoCalls.Graph.roundTrip dst) k s = o) := by
+  rw [AutoCalls.execute_correct, AutoCalls.roundTrip_correct]
+  exact NormalizeCalls.result_iff ok safe s o active
 
 end Silmaril.Machine.Ghidra.Varint.VexGhidra.Auto

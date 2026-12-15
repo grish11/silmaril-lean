@@ -1,6 +1,6 @@
 # Automatic translation
 
-Choose the input language first. Both compilers accept arbitrary lists in
+Choose the input language first. The compilers accept arbitrary lists in
 their formal source syntax without per-program proofs. Unsupported behavior
 can still fault when reached. The base machines count block or instruction
 attempts, use first-match lookup and expose the first error without partial
@@ -31,7 +31,14 @@ graph-certified Hom pairs. The linear variants remain available. Splits may
 change fuel. Hom admission restricts only this comparison. The two general
 compilers target different dialects and are not mutual syntax inverses.
 [Calls](../Calls/README.md) has separate continuation and linkage semantics.
-Base translation does not implement that extension.
+[AutoCalls](../AutoCalls/Thms.lean) proves flat execution and graph
+round trips for every wrapped Calls block list, and translation from
+independent typed call programs. Equality includes the continuation stack,
+full caller state and first error. Active calls require unique PC lookup.
+`normalizedCalls` transports non-timeout outcomes across certified splits
+without decoder admission. The [hosted Calls profile](../../../../../../tools/ghidra-varint/auto-vp/README.md#calls-profile)
+uses a transfer monitor and explicit resumes. Live inference is opt-in
+and requires corroborating fallthrough and stack-save evidence.
 
 ## Run
 
@@ -63,3 +70,23 @@ Optionally add `--angr-python /tmp/autopv-angr/bin/python` to
 This repeats the AutoPV suites with direct concrete execution of the emitted
 IRSBs in angr. Relocation, abstract terminals and memory checks still use
 the host ABI. The engine and hooks are outside the proof.
+
+## Try the native adapters
+
+After installing the dependencies above and building the Lean modules:
+
+```sh
+d=tools/ghidra-varint
+lake build --wfail +Silmaril.Machine.Ghidra.Varint.VexGhidra.AutoPV.Defs +Silmaril.Machine.Ghidra.Varint.VexGhidra.AutoVPIO.Defs
+lake env python "$d/auto-pv/run.py" --require-success "$d/auto-pv/example.json"
+lake env python "$d/auto-vp/run.py" --require-success "$d/auto-vp/example.json" /tmp/pcode.json
+lake env python "$d/auto-vp/test_calls.py"
+```
+
+The JSON drivers normally accept agreement on a fault. Strict mode
+requires success and rejects an initially finished Calls machine.
+Base RET abstracts caller linkage. Calls supports monitored direct and
+indirect transfers, word loads and stack writes. Unsupported helpers,
+SLEIGH operand combinations, noninteger VEX types and unrepresented
+nodes may fail ingestion or execution. No hardware, unrestricted upstream,
+OS, symbolic execution or physical graph round-trip guarantee is claimed.
