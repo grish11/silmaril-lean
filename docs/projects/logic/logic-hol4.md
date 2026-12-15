@@ -7,6 +7,27 @@ follows Lem's `Function.flip` through its `combin$C` target representation to
 a local HOL4 definition. It proves the argument-order law in two rooms and
 constructs a model satisfying both defining equations.
 
+For [original source files](lem-language.md#from-a-source-derivation-to-the-three-target-rooms),
+`Development.targets` at `.hol4 V` identifies the ordered claims
+of a realized history for any naming supply `V`. The independent
+source typing rules also admit files without a total HOL model.
+`Emission.equation_iff` checks an open equation in a particular
+target model using the laws of its lexical reduct.
+
+The [institutional translation](#composing-the-lem-and-hol4-institutions)
+concerns containment in a family of mathematical models. Each component
+has a finite vocabulary. Components share one interpretation across
+pointed type assignments. To borrow a consequence, the relevant source
+models must have expansions satisfying the target premises together.
+For a checked link, the [joint translation](#one-hol4-signature-for-a-checked-history)
+also realizes the ordinary defining equations and claims retained in
+its rows in a single polymorphic HOL4 model. [Length-polymorphic
+sources](#lexical-claims-and-definitions-at-arbitrary-lengths) use
+the family translation at each admitted assignment.
+The [native replays](#replaying-the-indexed-and-ground-examples) check
+particular emitted declarations and theorem statements in pinned HOL4.
+They cannot establish that coverage or certify the printer.
+
 ```sh
 lake build --wfail Silmaril.Logic.HOL4 Silmaril.Logic.HOL4.Examples
 ```
@@ -293,6 +314,270 @@ the occupied list and the reserved constants, and has unambiguous lookup
 in `Names.signature`. Supply lexical stems suitable for the intended tool.
 The generated constants are private to their layout. This allocator does
 not determine the identity of an imported symbol or reproduce Lem's printer.
+
+## One HOL4 signature for a checked history
+
+Import [`HOL4.FromLem.Shared.Thms`](../../../Silmaril/Logic/HOL4/FromLem/Shared/Thms.lean)
+for the compiler and room laws. For a successful Lem build `b`,
+[`ToHOL.Shared.collect`](../../../Silmaril/Logic/Lem/ToHOL/Shared/Defs.lean)
+retains both sides of each ordinary definition and the selected claims in
+final symbol coordinates. [`Shared.compile`](../../../Silmaril/Logic/HOL4/FromLem/Shared/Syntax.lean)
+produces two ordered lists of universally closed HOL4 terms with explicit
+type parameters. [`equation_labels`, `goals_eq` and `axioms_iff`](../../../Silmaril/Logic/HOL4/FromLem/Shared/Translation.lean)
+preserve keys, claim jobs and repetitions. Only ground instances of
+defining equations enter the presentation's assumption set.
+
+### Declaration identity
+
+A [`Scope`](../../../Silmaril/Logic/HOL4/FromLem/Shared/Defs.lean) assigns
+a qualified key and proof of scheme lookup to each used **resolved symbol
+and scheme**. Instantiations reuse that key. Anonymous projections with
+the same type can have different keys. Use `ofLink` or `Port.ofVisible`
+to keep checked external names. To generate a separate signature, check
+`recognized b`, install `equality` on the finite support, then use
+`(prepare b Family.Generated.library).val`. Recognition tests the linker's
+one-sided comparison on each symbol against itself. This suffices for
+exact deduplication without evaluating the terms. Another sound equality
+on the support also works.
+
+[`prepare`](../../../Silmaril/Logic/HOL4/FromLem/Shared/Ports.lean)
+computes the distinct declarations once. A lookup searches that list and
+uses the corresponding number. `names_key` proves the allocator never
+has to change these spellings in its private signature. `compile_prepare`
+proves equality with the entire result of `compile (allocate b …)`.
+For any scope, `schema_occurrences` and `sentence_occurrences` give the
+exact sequence of qualified constants, schemes and type arguments before
+and after substitution. This also checks the identities in the bodies
+of lambdas and on both sides of equations.
+
+HOL4 [matches a constant instance by its type][terms]. If a scheme hides
+a parameter, the generated declaration takes one extra argument of type
+`w → w`, where `w` is the iterated arrow from all parameters to `bool`.
+The term supplies the identity function. This makes every parameter
+recoverable from the declared type. Ordinary schemes stay unchanged.
+These private declarations, including generated copies of primitives,
+are local to this history. Numbering gives no evidence for a foreign
+name, an occupied signature or a second history.
+
+### What determines a model
+
+Choose one permitted input table `I`. It includes the original imports
+and every primitive installation. The source policy can inspect previous
+definitions at each installation. `restore` recomputes the ordinary
+definitions. In a separately supplied HOL4 model `N`,
+[`fits_restore_iff`](../../../Silmaril/Logic/HOL4/FromLem/Shared/History.lean)
+requires the following.
+
+1. `Standard` gives the specified pointed number, list, product and
+   nominal carriers, including numeric indices.
+2. `Implements` compares an input with its declared HOL4 value wherever
+   `includeImports` maps it to a syntactic occurrence, in either list,
+   at every ground substitution of that row. Function values are compared
+   extensionally. For a selector this includes inputs on which its
+   constructor test fails.
+3. `N` satisfies every instance of the compiled defining equations.
+
+`aligned_iff` derives agreement for ordinary definitions by induction
+through the actual history. No native check is needed on unused inputs,
+unobserved primitive instances or calls that pass a function other
+than the identity as the extra argument. The source policy can still
+constrain those inputs.
+`agreement` gives an equivalence at the selected pointed assignment,
+universally over the row's locals. `preserves_goal` transfers a true
+schema to **every** instance in **every** fitting model.
+
+For existence, use separated type operators and injective qualified
+keys. `simultaneous` gives **one** fitting model per admitted source
+interpretation. It realizes every used declaration even at additional
+instances. `Represents.uses` and `eval_emit` therefore cover new open
+clients over these declarations with corresponding local values.
+Each true row holds at all substitutions and each false row fails
+somewhere in that same model. The proof reserves a vector of fresh
+nullary operators per row to hold possible counterexamples. The vocabulary
+`Family.generated (capacity b)` suffices. Selecting carriers and values
+uses classical choice. The proof does not decide claims or require
+one model to name every pointed type.
+
+[`initial`](../../../Silmaril/Logic/HOL4/FromLem/Shared/Source.lean)
+starts from an admitted initial model when the history reduct is bijective.
+Only the permitted input table extending it is unique.
+[`fresh_bijective`](../../../Silmaril/Logic/Lem/Development/Coverage/Thms.lean)
+supplies this hypothesis for `freshReference` on fixed initial carriers.
+`installation` combines justified source operands with the native values
+of retained symbols at the exact installation. `original_goals` and
+`original_iff` relate the ordered goals to matched lexical trees. Their
+semantic use requires realization of the lexical basis and extra forms.
+
+### Consequence for original Lem files
+
+For arbitrary polymorphic premises, [`corridor`](../../../Silmaril/Logic/HOL4/FromLem/Shared/Rooms.lean)
+uses one input table across pointed assignments. `Joint.hol_iff` compares
+each judgment with the shared HOL sequent. Model expansion gives
+`entails_iff` in the joint room. Equivalently, `native_entails_iff`
+tests the premises across **all** fitting models of the same input before
+testing the conclusion. For ground premises `entails_at` needs only one
+fitting model. In the other direction `reflect` borrows an unrestricted
+HOL4 consequence, and `of_proves` borrows a sorted HOL derivation from
+equation and premise instances. These results do not generate prover proofs.
+
+Import [`Shared.Whole`](../../../Silmaril/Logic/HOL4/FromLem/Shared/Whole.lean)
+to state the result on the **original lexical trees**. Start with a
+successful link and a certificate matching the source to the issued
+jobs. The [common HOL reader](../../../Silmaril/Logic/Lem/ToHOL/Shared/Whole.lean)
+supplies `Reading`, `job` and `covers`. `Whole.goals` identifies the entire
+ordered HOL4 list, including repetitions. Select premises by reading.
+An `assert`, lemma or theorem in the list is a proposition to check.
+Its label, presence and successful reconstruction grant no permission
+to assume it.
+
+Three separate obligations govern the result.
+
+1. The source policy permits the input table. `Whole.installation` uses
+   `Justified` to choose the original operands once and interpret them in
+   each admitted model at the installation site. In every fitting native
+   model the retained uses agree with that intermediate interpretation.
+2. At each selected claim's origin, `Realized` checks the data and list
+   basis and the meanings of the additional forms. `Whole.project_iff`
+   identifies satisfaction across the joint model's assignments with
+   truth on the lexical tree. `Whole.denote` handles open expressions
+   with corresponding locals and composed type substitutions.
+   `Whole.uses` derives the required agreement from row membership and
+   model fit. For Standard public definitions, `Whole.definition` reads
+   the certified source body at the actual occurrence's type arguments.
+3. `Whole.of_proves` requires every hypothesis of the sorted HOL
+   derivation to be an instance of a defining equation or a selected
+   premise. Its conclusion is conditional on truth of those premises.
+
+With separated operators, injective keys and fresh parameters for the
+common row width, `Whole.rooms_iff` gives consequence in both directions.
+Only the selected premises and conclusion need lexical realization for
+each permitted input. `Whole.countermodel` needs it at just **one** admitted
+input where the premises hold and the conclusion fails. It produces a
+fitting HOL4 model satisfying *all* equation and premise instances while
+refuting the designated conclusion. With the larger `capacity b` reserve,
+`Whole.simultaneous` gives one model for every realized reading together.
+
+### Replaying two linked examples
+
+```sh
+lake build --wfail +Silmaril.Logic.HOL4.FromLem.Shared.Tests +Silmaril.Logic.HOL4.FromLem.Shared.WholeTests
+HOL=/path/to/HOL LEM=/path/to/lem bash tests/hol4/shared.sh
+```
+
+The [Switch example](../../../Silmaril/Logic/HOL4/FromLem/Shared/Tests.lean)
+declares `Cold` and `Warm` with identical payload types. Lean proves both
+reads, proves `hot (Warm x)` and refutes the universal `hot (Cold x)`.
+A second input makes the constructor tests always miss. The same defining
+equations still hold, but `hot (Warm x)` fails. The pinned policy excludes
+this input.
+
+The [Wire example](../../../Silmaril/Logic/HOL4/FromLem/Shared/WholeTests.lean)
+reuses the [two original files and datatype reader](../../../Silmaril/Logic/Lem/ToIsabelle/Shared/WholeTests.lean)
+and independently links them for HOL. The claim `routed` uses `choose`
+at the packet type. The assertions `yes` and `no` use the same declaration
+at Boolean type. Lean proves `routed` and `yes` on the source trees.
+With only `yes` selected, one model satisfies the equations and all
+instances of `yes` and `routed`, and refutes `no`. The latter is outside
+the allowed assumptions and has no sorted derivation from them.
+
+The [replay](../../../tests/hol4/shared.sh) checks 23 uses of 9 declarations
+for Switch and 10 uses of 4 for Wire. It exports the exact texts, hashes
+the pinned Lem outputs and builds both pairs of unchanged theories.
+The [Switch](../../../tests/hol4/verifySwitchScript.sml) and
+[Wire](../../../tests/hol4/verifyWireScript.sml) verifiers match the
+polymorphic case rules and defining equations. They read all seven
+auxiliary statements, prove five and prove the negations of the other
+two. They skip Lem's auxiliary proof stubs.
+[Statement checks](../../../tests/hol4/CheckedGoals.sml) reject
+specialization, free variables, hypotheses and oracle tags. These
+independent HOL4 tests do not identify the printed terms with the
+mathematical presentation, import proofs into Lean or certify text emission.
+
+The [comparison and cast replay](#comparisons-across-different-carriers)
+also compiles seven complete library files and both clients in one
+signature. The [driver](../../../tests/hol4/Domains.lean) checks 512
+equations, 609 claims and 14,900 uses of 708 declarations. This part
+inspects syntax without evaluating primitives. The separate native
+comparison and cast checks cover the eight client definitions. The
+counts do not classify the 609 claims as true.
+
+## Lexical claims and definitions at arbitrary lengths
+
+Two applications of `Matrix.cell` can have the same type
+`vector bool 4 -> bool` and select different elements. Keep the
+callee's size arguments even when they disappear from the result.
+The [numeric reader](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Varying/Thms.lean)
+chooses one intrinsically typed tree for the original expression at
+each admitted size assignment **before** the lexical model, pointed
+type arguments or local values are supplied. For a family reference,
+[`occurrence_code`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Varying/Occurrence.lean)
+identifies the exact symbol at the evaluated size substitution and the
+instantiated type arguments. For a successful explicit Standard import,
+[`specialize_code`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Varying/Imports.lean)
+identifies the returned term from the two ordered argument lists.
+Its value law even allows a change of carriers.
+
+For the following source laws, fix the prepared vector carriers. Use
+one final model whose Core reduct realizes the lexical data and vector
+operations. Interpret incoming symbols by restriction along the actual
+suffix of the history. Imported functions and dictionary values can
+vary. The additional [`payloads` test](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Varying/Defs.lean)
+preserves the raw scalar in an inserted numeral conversion and the
+data operations used for projection. It checks all leaves of that
+syntactic shape, including any unrelated ones. For a
+[quantifier in the matrix](lem-shallow.md#quantifiers-inside-a-sized-matrix),
+`payloads_bind` pins the inserted universal symbol and recurses into
+the body. A bare global imposes no such condition.
+
+* [`Claim.matrixHolds_target_iff`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Varying/Claims.lean)
+  identifies satisfaction with the original matrix closed over its
+  written binders at one arbitrary natural size assignment.
+  [`Goal.family_target_iff`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Varying/History.lean)
+  does this for the entire sentence set of an interleaved sized claim.
+  Both the source and target use the symbols visible at that cut.
+  The [history checker](../../../Silmaril/Logic/Lem/Shallow/Sized/History/Thms.lean)
+  proves placement and coverage. [`Goal.family_entails_iff`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Varying/Consequence.lean)
+  transfers the all-length conclusion in both directions with arbitrary
+  Core premises. It needs expansion of the admitted models and the
+  lexical basis laws in the premise models. Each of the three
+  [room maps](../../../Silmaril/Logic/Lem/Development/Targets/Instances.lean)
+  supplies expansion. Checking a claim does not prove it.
+* [`Varying.linked`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Varying/Linked.lean)
+  recovers a Standard family installation with trees for the operand
+  after the equal sign. Use the installation followed by the suffix for
+  the RHS, and the suffix alone for the export. By
+  [`Definition.equations_iff`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Varying/Equations.lean),
+  the model satisfies every additional equation exactly when its export
+  computes the source function on every admitted input.
+  [`runtime_equations`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Varying/Runtime.lean)
+  gives a simultaneous witness in the expansion of the final runtime.
+* [`Class.Qualified.equations_varying_iff`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Varying/Classes.lean)
+  uses [`Class.Whole.value`](../../../Silmaril/Logic/Lem/Numeric/Class/Whole/Defs.lean)
+  on the operands of a checked length-qualified definition. Supply
+  `Outer.binding` and the export at its key. Each inserted head retains
+  the lexical dictionary slot or factory selected at the required class
+  and width. Projection or a user-defined method law requires its own
+  justification. The [source rules](lem-numeric.md) still determine
+  which declarations and calls are accepted.
+
+Use `Development.Target.hol`, `.hol4 V` or `.isabelle` as the equation
+compiler. These results concern satisfaction in coherent families.
+They neither add infinitely many rows to the joint signature nor
+generate a finite prover script for all lengths.
+
+```sh
+v=Silmaril.Logic.Lem.Numeric.Source.Meaning.Varying
+lake build --wfail +$v.Tests +$v.HiddenTests
+```
+
+The first test varies an imported predicate only at length one and
+tracks the change in all three rooms, including the unchanged result
+at zero. Such a candidate need not solve the import's definition.
+The second checks two successful imports of the parsed matrix for
+both backend selections. With row one and column zero, shapes
+`1 × 4` and `2 × 2` select positions one and two. Each target refutes
+the equation identifying those functions. Both tests audit transitive
+axioms.
 
 ## Checking named library uses
 
@@ -1192,6 +1477,86 @@ Lean checks the linked layout, the open equation `read (bud x) = x`,
 the positive assertion and the refutation of `read fallen`.
 The example shares the client computation proof by kernel conversion.
 
+#### Indexed matches in admissible histories
+
+Use [`Elimination`](../../../Silmaril/Logic/HOL4/FromLem/Datatype/Indexed/Elimination/Thms.lean)
+when a match tests a tag before projecting its fields. Choose a
+realized layout and map its operation slots into a common model.
+`Builds` requires each packed constructor to build the specified
+finite node. `Laws` asks for two kinds of [open HOL4 equations](../../../Silmaril/Logic/HOL4/FromLem/Datatype/Indexed/Elimination/Defs.lean)
+at every member, width vector and type assignment.
+
+| Input | Required result |
+| --- | --- |
+| Test tag `c` on a node constructed with tag `a` | `a = c` |
+| Project the payload on its own tag, with at least one field | The original payload |
+
+Under `Builds`, `laws_iff` equates these obligations with correctness
+of every guarded observation. A miss returns `none`. A nullary hit
+returns the empty field tuple. `constructor_iff` checks a separate
+curried symbol at its declared scheme by recovering the supplied
+fields on every call. `child_lt` gives the strict decrease of node
+count at every recursive position of a successful match.
+
+For a target constructor algebra with a [decoder](../../../Silmaril/Logic/Lem/Datatype/Indexed/Coordinates/Image.lean)
+that recovers every constructed node, `probe_iff` gives an equivalent
+test. Matching after folding must produce exactly the observed fields
+folded at each child's own assignment. This holds for the **image**
+of the fold. Quantification over all target values requires surjectivity
+at the instance in question. For arbitrary HOL4 sentences,
+`image_iff` also requires the full datatype interpretation, including
+updates and selector defaults. Guarded equations alone leave those
+meanings open.
+
+The [history laws](../../../Silmaril/Logic/HOL4/FromLem/Datatype/Indexed/Elimination/History.lean)
+use the [whole-link compiler](lem-link-equations.md). Ordinary
+definitions contribute equations. Datatype installations have separate
+interpretation obligations. `history_iff` reduces the test over all
+admissible target models to the permitted primitive tables, expanding
+definitions along the chosen route. At an installation,
+`installation_iff` needs only the previous model and fresh table
+for prefixes that can complete the history. `expand` gives a
+joint model from a permitted table implementing the datatype basis.
+`linked_basis` recovers the Standard basis in any solution on the
+same carriers that agrees on the primitive instances used by those
+slots.
+
+#### A polymorphic client over a closed recursive cycle
+
+[Graft](../../../Silmaril/Logic/HOL4/FromLem/Datatype/Indexed/Uniform/Defs.lean)
+checks the HOL selections of the [same two source batches](../../../Silmaril/Logic/Lem/ToIsabelle/Variant/Indexed/Uniform/Links.lean).
+The original calls use root width 2 and child width 3. The replacement
+keeps the closed Boolean cycle for `Back` and puts two ordinary
+polymorphic types above it. The linked `grow` and nested `fetch`
+[commute with a bijection](../../../Silmaril/Logic/HOL4/FromLem/Datatype/Indexed/Uniform/Thms.lean)
+on **all** trees, given any equivalence of parameter carriers. This
+includes parameters with no decidable equality.
+
+In [`Uniform.History`](../../../Silmaril/Logic/HOL4/FromLem/Datatype/Indexed/Uniform/History.lean),
+`rows` identifies both defining equations. `grow_at` and `fetch_at`
+apply to independent solutions of the two histories with their
+respective linked carriers. For each call,
+[`Inputs`](../../../Silmaril/Logic/HOL4/FromLem/Datatype/Indexed/Elimination/Inputs.lean)
+compares only primitive occurrences in its expanded definition at
+the actual type arguments. This sufficient condition compares whole
+functions at those instances, including selector defaults. No client
+agreement is an input. `equations` proves the open HOL4 equality
+`fetch d (grow f x) = x` on both links. `equation_at` transfers
+it when the input condition holds at every assignment.
+
+The [countermodel](../../../Silmaril/Logic/HOL4/FromLem/Datatype/Indexed/Uniform/Countermodel.lean)
+replaces unary Boolean predicates on width-2 `Vine.vine` with
+constant false. Recomputing the definitions satisfies both equations
+and preserves `grow` at all assignments. Now `fetch false (grow
+false true)` returns `false`. `Countermodel.rejected` refutes the
+positive `Rise` tag equation in this interpretation. `Uniform.joint`
+exhibits a single model of the original history, constructor
+obligation, match equations and client law.
+
+```sh
+lake build --wfail +Silmaril.Logic.HOL4.FromLem.Datatype.Indexed.Uniform.Countermodel
+```
+
 #### Finite ground declarations and native replay
 
 The pinned Lem HOL printer [drops arguments of recursive type applications](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/backend.ml#L2932-L2965).
@@ -1512,8 +1877,8 @@ The [replay](../../../tests/hol4/indexed.sh) runs the
 [shared driver](../../../tests/lem/isabelle_indexed/Check.lean) without
 requiring an Isabelle installation. It checks source mutations, open
 plans and both assertion outcomes. For the raw groups it emits only
-the declarations. A separate 90-second trial of Lem on the original
-Vine client timed out without producing a client script. The
+the declarations. Separate 90-second trials of Lem on the original
+Vine and Graft clients produced no client script. The
 [conversion of internal types](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typed_ast.ml#L2518-L2549)
 returns a wildcard for a numeric argument. The [HOL printer](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/backend.ml#L1415-L1420)
 retries on the same type. The ground declarations have no width arguments.
@@ -1550,6 +1915,17 @@ It distinguishes `plant` from `swap` for every input and verifies both
 branches of `pick`, including `pick false (tip true)`. These four
 additional symbols are outside Vine's seven-name joint interpretation
 and the ten-statement comparison.
+
+For polymorphic Graft, [the native check](../../../tests/hol4/verifyGraftScript.sml)
+uses unchanged output from the regular replacement. Lem allocates
+`layers$Leaf0`, `Rise0`, `Load0` and `Back0` alongside the unsuffixed
+cycle constructors. HOL4 matches both case theorems and both
+definitions, rejects a Boolean-only specialization, and proves
+the round trip and the three clauses that uniquely determine the
+reader. These statements are checked inside HOL4. The ten ground
+statements compared across kernels exclude Graft. The generic
+indexed laws above require no finite plan, but supply no algorithm
+for synthesizing regular declarations for arbitrary indexed groups.
 
 The general checker is executable. Lean checks the concrete linker
 certificates by kernel reduction. The test also runs the saved-body

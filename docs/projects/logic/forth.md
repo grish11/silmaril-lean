@@ -1,5 +1,7 @@
 # Abstract Forth and an integer dialect
 
+[Forth project](../forth/README.md)
+
 The [abstract machine](../../../Silmaril/Calculi/Forth/Defs.lean) executes finite
 sequences of words with a fixed dictionary. The
 [text interpreter](../../../Silmaril/Calculi/Forth/Concrete/Defs.lean) compiles
@@ -86,6 +88,8 @@ successful text interpretation with evaluation of the program returned by
 this compiler. There is no independent grammar or proof of Forth standard
 conformance. The dialect omits comments, memory, I/O, immediate words,
 return-stack access, counted loops and machine-cell overflow.
+For optional stack checking, signed cells and a separate dialect with
+a heap and byte streams, see [Forth interpreters and types](../forth/dialects.md).
 
 ## Maps and resource limits
 

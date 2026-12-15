@@ -13,6 +13,351 @@ Here the type of `v` contains both a type variable and a length variable.
 The range proves that element zero exists. At width zero specialization fails.
 At width two the resulting Core scheme still quantifies over the element type.
 
+## Reading the original vector syntax
+
+[`Numeric.Source.Meaning.Vectors`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Defs.lean)
+is a `Reconstruction.Expression.Forms` profile. It types the original
+bit, ordered literal, index or half-open slice with an independent
+element lookup on finite functions. A `Position` witnesses a lexical
+length at the current assignment. The bounds are strict for indexing
+and inclusive for the end of a slice, including empty slices at the end.
+The ordinary file checker uses the closed profile.
+
+For `o : Numeric.Adapter.Operations T w r`, combine
+[`Vectors.proposer o.vec.hom`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Read.lean)
+with other proposers using `Read.Proposer.sum`. Pass the combined
+`.step` to `Read.read` with the original RHS and the saved term.
+The proposer checks the exact primitive and all type arguments at each
+operation, then leaves the ordered children to the combined reader.
+`Vectors.ready` adds no premise because the tag contains all positions
+and bounds. The numeric basis compares its anonymous symbols using
+`Vector.symbolEq_iff`. An opaque or different head can cause readback
+to decline. Standard's scalar bit primitive requires the scalar profile.
+
+[`Vectors.licensed` and `Vectors.realizes`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Thms.lean)
+compose with the other profiles. The first uses the installed numeric
+policy, the second any model including `Vector.model T`. Ordinary
+constructors use the common data and list laws in `Read.Result.eval`.
+Conversely `Vectors.observed` derives the source tag and its open value
+from a checked `Adapter.Step`. `Vectors.installed` transports this
+equation along a fragment map when the step holds in the reduct and
+the children match the original terms. Neither theorem requires the
+parent to be the canonical emitter. The [regressions](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Tests.lean)
+read actual saved definitions on both targets and reject a wrong index,
+a wrong bit and swapped elements.
+
+## Source typing and meaning for an entire family
+
+[`Meaning.published`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Public.lean)
+connects a Standard link to the original RHS. Supply an installation job
+for a plain binding publishing a family, the decomposition by `bindingRhs`
+and resolution of the exported spelling to that binding's key.
+`publicSource? d path` retrieves an RHS with this proof by looking up
+the public key and scanning the original jobs. An external symbol
+without a definition does not suffice.
+
+* [`RHS`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Family.lean)
+  keeps the physical RHS and a common intrinsic tree for **every**
+  admitted assignment. It also requires a nonempty domain. Each
+  tree works for all ordinary type assignments and local values.
+  `admitted_iff_source` identifies its exact erasure with the
+  extrinsic `AdmittedTyping` judgment. This equivalence concerns
+  assignment-wise typing. It does not assert completeness of symbolic
+  inference or uniqueness of a tree.
+* [`Position.repeated` and `admits_iff`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Ranges.lean)
+  connect slots to unambiguous names. The variable lists are duplicate-free
+  in checked specifications. Repeated occurrences agree, and admission
+  checks every written equality and lower bound. `qualified_admits_iff`
+  preserves the same ranges under the dictionary prefix.
+* [`read_plain` and `read_qualified`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Preservation.lean)
+  reconstruct open trees by induction on `LowersIn`. Ordinary forms
+  use the common tree. Numeric forms use the same vector profile,
+  [specialized scopes](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Scope.lean)
+  and [resolved references](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/References.lean).
+  Type conversion transports along equal erasures. Pattern bodies
+  inherit the ordered captures of total vector patterns. A method
+  uses the shared [class arguments](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Dictionaries.lean)
+  with selected factories and typed lexical dictionary slots.
+  `Methods.value_iff` identifies its value with the unique
+  `Classes.Denotes` result in any interpretation. A numeral reads the visible conversion
+  dictionary. The proofs derive availability from the checked uses.
+  Forwarding retains the original spine and the unchanged full family.
+* [`Reads.lower`, `plain_targets` and `qualified_targets`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Targets.lean)
+  identify Core evaluation and both induced target interpretations
+  with source meaning. These compilation laws use inclusions of the
+  data and vector primitives. Standard supplies the data law for
+  qualified bodies. The whole-function equations abstract over every
+  class dictionary in the declared order. They concern the embedded
+  target models. They do not certify text emitted by a foreign printer.
+
+For an ordinary call, [`Instances.proposer w ns`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Calls.lean)
+composes with the vector proposer. It matches the entire specialized
+scheme before type substitution, rechecks the ranges and compares the
+actual symbol and every argument. A caller can supply a size candidate
+when inference is incomplete. The family comparator distinguishes
+phantom sizes with identical erased types. Missing symbol comparators can prevent
+executable readback. `Instances.of_call` recovers the exact symbol
+from a certified call independently of that search.
+
+For a public definition, take `i := Read.Mixed.standard d` and use
+[`withFamilies i ps ns fuel`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Standard.lean).
+It extends the common [mixed reader](lem-expression-reader.md)
+with admitted references. Pass its `.step` with `code i ps` and
+`ready i ps` to `Read.definition?`. For a proof of lowering,
+`licensed` also needs `Adapter.Calls` (obtained from inclusion of
+the numeric policy). `realizes` gives the model law for
+`Read.Definition.denotes`. Each pattern arm is checked in its own
+lexical context, including calls under vector operations.
+
+For marked families use
+[`Meaning.Constrained.proposer i ns`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Constrained/Read.lean)
+with the installed `Adapter.Constrained.Site`. Combine it with the
+other proposers by `.sum`. The saved head type suggests a specialization.
+Recheck ranges, lexical resolution, every original operand key, the
+installed factory table and the entire implicit dictionary application.
+Only the written operands become children. Unknown grouping of a local,
+ambiguous partial application or unresolved width can prevent readback.
+`Constrained.licensed` uses the qualified policy inclusion.
+`Constrained.realizes` uses the data law for dictionary projection.
+`Call.evidence_unique` includes nested factories at the same operand
+keys. The [regressions](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Constrained/Tests.lean)
+interpret a slice and distinguish flat and nested tuple instances
+across imports and an ASCII alias. Exchanging their terms fails even
+though both tuple types erase to the same carrier.
+
+The [kernel examples](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/FamilyTests.lean)
+recover the nonlinear matrix binding and a qualified family with
+`''w = ''n + ''n` and two positivity bounds from both Standard
+selections. Pinned Lem accepts the latter with `-ident` and `-isa`.
+Its HOL printer reports an unimplemented numeric-variable case.
+The [mixed readback tests](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/CallTests.lean)
+use a module alias and an ASCII spelling. They reject another family
+with the same value, a different admitted width and an inadmissible width.
+
+The [offset examples](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/MixedTests.lean)
+interleave all three forms. Both pass executable Standard readback
+on both targets. One passes the slice to the family. The other
+recovers a hidden size from `''w = 1` to choose between two elements.
+For the latter, the kernel reduces the same original file with the
+two sufficient policies and explicit vector carriers. Its direct
+meaning and both induced target readings compute `n - 1` for every
+natural input, including zero. Pinned Lem accepts both with
+`-ident -i library/num.lem` and emits Isabelle text, but leaves
+vector syntax in the output. Its HOL printer fails on numeric
+variables. These tests do not rely on either printer.
+
+```sh
+lake build --wfail Silmaril.Logic.Lem.Numeric.Source.Meaning.Tests \
+  Silmaril.Logic.Lem.Numeric.Source.Meaning.CallTests \
+  Silmaril.Logic.Lem.Numeric.Source.Meaning.Constrained.Tests \
+  Silmaril.Logic.Lem.Numeric.Source.Meaning.MixedTests \
+  Silmaril.Logic.Lem.Numeric.Source.Meaning.FamilyTests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Numeric.Source.Meaning.FamilyTests
+```
+
+## Whole files and primitive assignments
+
+[Numeric.Source.Whole.read?](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Read.lean)
+is the installation callback for [whole-source reconstruction](../../../Silmaril/Logic/Lem/Reconstruction/Whole/Read.lean).
+Given a Standard plan, equality of the active rules and the checked
+installation, it recognizes a pending family specification or a plain
+binding publishing a family. It returns proof of a matching installation
+at the **actual extension**. `read_iff` characterizes refusal. The
+callback inspects the declaration and publication without enumerating
+sizes or running inference again. The intrinsic trees exist in the proof.
+They are not a serialized output of the callback.
+
+Use `reader plan` for files with these installations and ordinary saved
+expressions. To keep the expression handlers of a combined reader `r`,
+use `r.union (reader plan).install`. At fixed carriers, use
+`r.union ((reader plan).atTypes plan.types).install`.
+[Reader unions](../../../Silmaril/Logic/Lem/Reconstruction/Whole/Union.lean)
+retain the chosen component's plan, trees and equation. `Ready.includeIn`
+also allows a custom containing contract. Other declarations, including
+class and datatype allocations, need their own contract. For a policy
+supplementing Standard, [`of_standard`](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Thms.lean)
+takes a local Standard rule at the two actual frames. `of_rule` takes
+either numeric declaration rule directly.
+
+* A [specification](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Defs.lean)
+  retains the exact pending signature, ASCII alias and class note transition.
+  Its law identifies admission with the conjunction of all written ranges.
+  No expression is written here. A promise alone need not be satisfiable.
+* `contract_domain` identifies the definition's full index type with
+  the admissible assignments of the pending scheme and proves it inhabited.
+  `impossible` excludes every covering plan for an inconsistent promise.
+  A witness proves existence only. The trees quantify over the entire domain.
+* [`open_body`](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Opening.lean)
+  works on the symbolic derivation before erasure. This handles numeric
+  annotations and successive vector captures, which need not expose the
+  whole body in one ordinary lambda step. `Header.close` gives the original
+  function from the tree for precisely the expression after the equal sign.
+  For a contracted forward, `Prefix.recloses` abstracts just the written
+  header arguments. Inner lambdas and any unapplied suffix remain in the
+  value of the operand.
+* [`Clause.equation`](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Models.lean)
+  recovers one binding and its equation at the chosen operand trees.
+  `Binding.computes_iff` identifies the necessary and sufficient restriction
+  of a candidate output model to the published family symbols.
+  `Binding.reference` proves agreement in the checked runtime.
+  `Binding.unique` proves existence and uniqueness of the fresh table
+  under `Development.primitives (g.supplies ys)` for **any** incoming
+  symbol assignment on the prepared carriers. Closed numeral dictionaries
+  remain available, and `dictionaryEquiv` abstracts all required dictionaries.
+  This result concerns the single family fragment. An independent policy
+  admitting other tables does not automatically enforce this equation.
+* `Models` evaluates the chosen installation in a candidate interpretation
+  and its reduct along the issued homomorphism. `Matches.pinned` applies
+  after any suffix with fixed initial imports and the pinned policy.
+  It uses the existing singleton model theorem for that history.
+
+The [tests](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Tests.lean)
+prove batch coverage on both selections for an imported forward through
+a module alias and an ASCII name, two qualified clients with ordinary
+and structured binders, and an imported nominal constructor applied to
+a captured vector suffix. The certificates include the original class,
+instance and datatype jobs through unions with their respective readers
+on the prepared carriers. The qualified pattern binds
+a variable-width middle and indexes it under a positive lower bound.
+For a structured numeric parameter,
+[`captureDomain_eq`](../../../Silmaril/Logic/Lem/Numeric/Source/Thms.lean)
+proves that using constant functions for the two singleton vector
+arguments preserves the entire symbolic type. This lets the kernel
+reduce the captured scope of a vector type imported via list lookup.
+
+[Pinned Lem][lem] accepts all four with `-ident` and `-isa`, with a
+pattern compilation warning on both captures. Its HOL printer reports
+an unimplemented numeric-variable case. Its identity checker accepts
+the contradictory promise `''n = 0, ''n >= 1`. The tests prove that
+the parsed conjunction is unsatisfiable and that Standard refuses
+the definition on both selections.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Numeric.Source.Whole.Tests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Numeric.Source.Whole.Tests
+```
+
+### Which primitive inputs preserve a family?
+
+An ordinary definition produces an equation. A numeric definition
+installs a table, with a separate symbol for each admitted size
+assignment. Solving the ordinary equations alone leaves these primitive
+inputs open. The following results apply to the actual extension and
+its canonical family keys.
+
+* [`ReferenceFamilyAt P k`](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Inputs/Defs.lean)
+  requires a batch advertising `k` to preserve the prepared carriers
+  and the reference interpretation along that family's inclusion.
+  [`family_reduct`](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Inputs/Thms.lean)
+  transports that table through the history when `k` was initially
+  absent. Both `pinned` and `freshReference` satisfy this condition.
+  In a complete Standard link, `forwarded_at` proves agreement for
+  an unsigned forward with no free size annotations if the policy
+  preserves the original and the new key.
+* For a fresh key with a reference assignment and matching source
+  trees, `Binding.reference_iff` characterizes when the equation
+  holds. The direct source function on the candidate's preceding
+  table must equal its value on the runtime table. This criterion
+  compares entire functions, including type and dictionary arguments.
+* [`Matches.input` and `pinnedReader`](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Inputs/Standard.lean)
+  use Standard's [input law](../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/Defs.lean).
+  A promise preserves the written domain at any carriers. A binding
+  requires the source equation on the actual trees. `pinned_iff`
+  gives the converse using the admitted runtime on fixed imports.
+  `pinned_site` applies to numeric jobs even in a mixed link with
+  other jobs outside the reader's coverage.
+* [`Scheme.equations_iff` and `comparison_iff`](../../../Silmaril/Logic/Lem/Numeric/Shallow/Equations.lean)
+  characterize the table by a possibly infinite schema of equations
+  in a single target model. `comparison_at_iff` observes one size
+  assignment at every type assignment. These results use the existing
+  `Development.Target.EquationCompiler`. They add no implicit
+  equations to the compiler's finite output.
+
+For ordinary saved expressions that specialize a family,
+use [`Clients.reader p bundle.install`](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Clients.lean)
+with `bundle := Reconstruction.Whole.Bundle.standard p`.
+`readerWith` accepts a Standard component in a larger policy.
+These readers retain the supplied installation callback. Each explicit
+operand can use the guarded Standard forms or either family proposer.
+For a plain call, `Meaning.Instances.proposer` checks that any size
+hint passes the constraints and identifies the exact symbol.
+[Qualified calls](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Clients/Qualified.lean)
+use `Meaning.Constrained.proposer`. Both the class inventory and
+the qualified family table come from the preceding world through the
+same Standard component. The proposer checks operand groupings,
+dictionary selection and the emitted application. The local
+realization proof needs the data primitives for dictionary projection.
+
+The [two-file example](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Inputs/Example.lean)
+imports `Size.head`, forwards it as `Use.copy` through a module alias
+and specializes it at width one as `Use.sample`. The ordinary equation
+list contains precisely the key for `sample`.
+[The kernel tests](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Inputs/Tests.lean)
+reject a width-two hint and prove two results in the HOL4 and
+Isabelle/HOL models.
+
+1. With fixed initial imports and pinned batches, one model satisfies
+   the whole history, all three numeric installation laws and the
+   forwarding comparison at every positive width.
+2. Start the client with the width-one Boolean function of `Size.head`
+   complemented. A model with fresh reference assignments solves the
+   client equation and falsifies the forwarding comparison at width one.
+   This changed import is outside the pinned history of the first file.
+
+The kernel tests also give `sample` a separate `val` at width
+`(0 + 1)`. A singleton [length argument](../../../Silmaril/Logic/Lem/Datatype/Template/Defs.lean)
+reduces to a constant function even under a binder.
+`lengthArgs_eq` proves that the substitution agrees with the
+original list at every position.
+
+In [`basic_type.lem`][fixture], `test16` calls `test11` on an
+argument annotated `vector bool 8`. The [positive-test checkpoint](lem-positive-tests.md)
+uses `Clients.reader p (Reconstruction.Whole.Bundle.standard p).install`
+on the intact link. In isolation, the same two lines have kernel
+proofs that both selections read every job and that a width-seven
+hint fails. With explicit vector carriers, `test11` returns its
+input at every natural width. Both induced target readings of the
+saved `test16` return their input for every `Fin 8 → Bool`.
+
+Pinned Lem accepts these examples with `-ident` and `-isa`.
+Its HOL printer fails on numeric variables.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Numeric.Source.Whole.Inputs.Tests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Numeric.Source.Whole.Inputs.Tests
+```
+
+### Mixed class and numeric inputs
+
+[`WithClasses.reader p`](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Inputs/Classes/Defs.lean)
+combines the numeric installation reader with the class, instance
+and qualified-value reader. Other installation kinds need additional
+contracts. [`disjoint_classes`](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Inputs/Classes/Thms.lean)
+separates the contracts by declaration form and publication.
+`WithClasses.input_iff` equates their pinned input law with a match on
+the same plan and trees. `WithClasses.justified` uses a matching
+batch to justify each installation for every admitted final model.
+The [class laws](lem-class-declarations.md#admission-and-target-models)
+retain their method-language and primitive interpretation conditions.
+
+The [mixed tests](../../../Silmaril/Logic/Lem/Numeric/Source/Whole/Tests.lean)
+specialize both versions of `Client.ok` at width three with the imported
+Boolean instance. The kernel checks the three files, including the
+ordinary equation for `Use.sample`. With fixed initial imports and
+pinned primitive batches, the input table is unique. One HOL4 model
+and one Isabelle/HOL model each solve the ordinary equations and
+satisfy the installation laws for the entire history. The families
+range over every admitted width and dictionary.
+
+A fourth file exercises literal operands. The executable checks
+read all jobs and compare three Boolean results. Both clients return
+false when the first element is false. When only the middle element
+is false, the plain client returns true and the structured client
+returns false. These three observations have no kernel proof here.
+Pinned Lem accepts all four files with `-ident` and `-isa`, with
+the pattern warning for the structured client. Its HOL printer
+reports the same numeric-variable failure as above.
+
 ## Symbolic types and length solving
 
 [Numeric.Ty n k](../../../Silmaril/Logic/Lem/Numeric/Defs.lean) puts
@@ -833,6 +1178,298 @@ derivation. It handles size parameters absent from the type.
 | `binding_of_classes`, `Defines.later` | In a larger policy, first attribute the binding to one of the two numeric rules. A nonempty class prefix selects the mixed rule. A conservative extension preserves its realization. |
 | `Body.eval` | For that realization, every admitted size, type environment and ordered dictionary tuple gives the direct symbolic value of the body after uncurrying the installed symbol. |
 | `AtUse.denotes`, `Applies.denotes` | At a checked symbolic occurrence or ordinary call, the independent class semantics specifies exactly the evaluated value. This uses the adapted world's data law, the visible factory table and the lexical dictionaries. |
+
+### Classes indexed by a length
+
+The class parameter itself can be a length. Use
+[`Numeric.Class.standard p`](../../../Silmaril/Logic/Lem/Numeric/Class/Standard.lean)
+with a prepared Standard plan `p`, or compose `Class.adapter t D`
+before the ordinary class and numeric adapters. Pass the resulting
+`.hooks` to `Elaboration.linkFilesWith` or `linkSourcesWith`.
+`Class.part p` and `Class.base p` identify the two components.
+This supplement leaves the default Standard reader and the
+ordinary type-parameter class rules unchanged.
+
+```lem
+class (C ''n) val run : vector bool ''n -> bool end
+instance (C 2) let run v = v.[1] end
+let test = (run : vector bool 2 -> bool)
+```
+
+* [`ClassIn`](../../../Silmaril/Logic/Lem/Numeric/Class/Defs.lean)
+  checks each method in the declaring namespace with one size slot
+  and no ordinary parameters. The full method order determines the
+  dictionary. Active selectors are families with one hidden input.
+  The class reserves a name without introducing a nominal type.
+* [`Header.selector_correct`](../../../Silmaril/Logic/Lem/Numeric/Class/Selector.lean)
+  identifies the Core projection with the dictionary component at
+  every width, including zero, for every input dictionary.
+  [`Selectors.realized`](../../../Silmaril/Logic/Lem/Numeric/Class/Thms.lean)
+  transports this entire table to the final class world.
+* [`InstanceIn`](../../../Silmaril/Logic/Lem/Numeric/Class/Instance.lean)
+  requires a literal width, a visible numeric class and exactly one
+  body per method. The [linker](../../../Silmaril/Logic/Lem/Numeric/Class/Adapter.lean)
+  checks every normalized body in the preceding world at its
+  specialized type, even for hidden methods. One ordinary definition
+  packs the dictionary. `Instance.imported` preserves each component
+  through any later extension. `Instance.source` identifies it with
+  a reading of the **same** body given realized child forms.
+* [`Call`](../../../Silmaril/Logic/Lem/Numeric/Class/Call.lean)
+  checks the resolved selector, its profile and the newest factory
+  at the canonical class key and inferred width. The original
+  operands or expected result guide inference. The selector is
+  inlined as for ordinary classes. `Call.eval` needs the data
+  interpretation for projections.
+  [`Meaning.proposer`](../../../Silmaril/Logic/Lem/Numeric/Class/Meaning.lean)
+  composes with other expression readers. It reselects the factory
+  and compares the entire term. Use the preceding world if there
+  has been an override. [`Meaning.denotes`](../../../Silmaril/Logic/Lem/Numeric/Class/Read.lean)
+  relates a saved definition to its direct source meaning.
+
+The [kernel tests](../../../Silmaril/Logic/Lem/Numeric/Class/Tests.lean)
+read the above client on both Standard selections. With explicit
+vector carriers they also prove the result is the second element
+for every input, including both induced target readings. Executable
+tests cover multiple methods, reordered bodies, aliases, imports,
+overrides, shadowing, width zero and rejection cases.
+
+The [pinned checker][numericinstance] rejects variable or default
+numeric instances. Its generated module name ends in `const`,
+so two literal instances of one class need distinct modules.
+The header passes `-ident`, `-isa` and `-hol`. The width-two,
+multi-module and signed explicit-bit clients pass `-ident` and `-isa`.
+Their HOL runs exceeded a 12-second limit. The original
+[`classes.lem`][numericclassfixture] fails at `0b0000` with an
+unsatisfied vector numeral constraint. The separate signed client
+uses four explicit bit elements. Pinned Lem accepts the zero-width
+instance alone but reports free variables on the empty-vector
+assertion. It accepts an index equal to the width, which the
+embedding rejects to keep element selection in bounds.
+These comparisons do not establish foreign printer correctness.
+
+### Signatures constrained by a length class
+
+```lem
+class (C ''n) val run : vector bool ''n -> bool end
+let alias xs = run xs
+val f : forall ''w. C ''w => vector bool ''w -> bool
+let f xs = alias xs
+instance (C 2) let run v = v.[1] end
+let test = (f : vector bool 2 -> bool)
+```
+
+Neither definition requires a preceding concrete instance. The
+[composed family test](../../../Silmaril/Logic/Lem/Numeric/Class/Qualified/Tests.lean)
+proves in the kernel that for **every** natural width, vector and
+supplied method, the linked `f` applies that method to the vector.
+It also reads the width-two client in both Standard selections and
+proves the second-element equation for both induced target readings
+with explicit carriers.
+
+* [`Class.Qualified.hooks`](../../../Silmaril/Logic/Lem/Numeric/Class/Qualified/Install.lean)
+  takes the class and numeric components, alignment of the vector
+  carriers, an optional numeral reader and an optional ordinary class
+  inventory. `Class.standard` supplies both. Put `Class.hooks`
+  first for direct calls to concrete methods.
+* [`Specifies`](../../../Silmaril/Logic/Lem/Numeric/Class/Qualified/Signature.lean)
+  records the type parameters, numeric ranges and ordered class
+  predicates. Each predicate binds a canonical class to a type or
+  size slot. The lowered scheme adds one dictionary arrow per
+  predicate. `admits_iff` recovers all written ranges.
+  [`Origin`](../../../Silmaril/Logic/Lem/Numeric/Class/Qualified/Body.lean)
+  checks the frozen signature or a free canonical forward with
+  distinct unannotated operands in order. Both routes check the
+  entire RHS. A definition needs a witness of its size constraints.
+* [`Use`](../../../Silmaril/Logic/Lem/Numeric/Class/Qualified/Use.lean)
+  retains the full installed profile and a substitution satisfying the
+  callee ranges throughout the caller domain. [`prepare`](../../../Silmaril/Logic/Lem/Numeric/Class/Qualified/Symbolic.lean)
+  checks the lexical slot, class, width equality and layout throughout
+  that domain. A concrete factory requires a provably constant width.
+  Plain numeric resolution refuses a marked qualified family, so a
+  written tuple cannot impersonate its implicit dictionary.
+* [`reads`, `source`, `installed` and `targets`](../../../Silmaril/Logic/Lem/Numeric/Class/Qualified/Thms.lean)
+  reuse the common symbolic reader. Their [source forms](../../../Silmaril/Logic/Lem/Numeric/Class/Qualified/Meaning.lean)
+  interpret only the reference, using the preceding family and
+  dictionary values. Written applications, vectors and binders keep
+  their own trees. `source` needs the vector carrier equality.
+  `installed` uses the realization supplied by the binding rule.
+  `targets` needs the data and vector model inclusions supplied at
+  installation. Equality holds for arbitrary dictionary values.
+
+The pinned `-ident` and `-isa` accept the example, the two-class
+composition and both `parse_vec` clients with four explicit bits.
+The bit version uses a single unterminated line because a newline
+makes `#0` start a line directive in both lexers. The HOL printer
+reports an [unimplemented transformation for numeric variables](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/def_trans.ml#L555-L560).
+Pinned Lem accepts a contradictory range and unguarded first-element
+access in definitions that the embedding rejects. The embedding
+also rejects wrong-class, phantom-width, duplicate, unbound and
+missing instance controls, as does pinned Lem.
+
+The checker still needs enough observations to determine the sizes.
+It declines ambiguous tuple groupings and general implicit constraint
+inference.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Numeric.Class.Tests +Silmaril.Logic.Lem.Numeric.Class.Qualified.Tests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Numeric.Class.Tests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Numeric.Class.Qualified.Tests
+```
+
+[numericinstance]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L3310-L3371
+[numericclassfixture]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/tests/ident_backend/classes.lem#L61-L72
+
+### Mixed type and length predicates
+
+```lem
+class (D 'a) val pick : 'a -> bool end
+class (C ''n) val run : vector bool ''n -> bool end
+val test : forall 'a ''n. D 'a, C ''n => 'a -> vector bool ''n -> bool
+let {isabelle} test x v = if pick x then run v else false
+```
+
+Use `(Numeric.Class.standard p).hooks`. This definition needs no
+concrete instances. Its first argument supplies `pick` at the type of
+`x`. Its second supplies `run` at the length of `v`, including zero.
+To read the ordinary class declarations and instances in the same
+link, union `Class.Whole.bundle p` with
+`.ofInstall (Classes.Reconstruction.Declarations.installReaderWith p
+(Class.base p) 128 (Class.standard p).hooks)`. Pass the joint
+`.install` to `Class.Whole.Expressions.reader p`.
+
+* [`Qualified.Constraints.ordered`](../../../Silmaril/Logic/Lem/Numeric/Class/Qualified/Thms.lean)
+  compares the written predicates, interpreted by name, with the
+  specialized dictionary prefix. At each position the canonical key,
+  type or width, and complete dictionary type agree. The named
+  assignments must agree with the type and size substitutions at
+  the declared binders. The substitutions can rename and permute
+  parameters. `ordinary_binding` locates the type dictionary in
+  the original prefix beneath all user binders. The length rule
+  additionally proves width equality for every admitted assignment.
+* [`Dictionary.value_iff`](../../../Silmaril/Logic/Lem/Numeric/Adapter/Constrained/Default.lean)
+  characterizes each type dictionary by the unique selected evidence
+  tree in the visible factory table with all required leaves bound.
+  [`Use.correct`](../../../Silmaril/Logic/Lem/Numeric/Class/Qualified/Arguments.lean)
+  interprets these trees and the length arguments in the callee's
+  order. [`Methods.of_inserted`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Preservation.lean)
+  supplies the existing ordinary method semantics inside a symbolic body.
+  With no lexical dictionary binders, `arguments_installed` proves
+  lookup and layout at each length input and absence of abstract
+  leaves in the selected evidence for each type input. The
+  [sized claim rule](../../../Silmaril/Logic/Lem/Shallow/Sized/Conditional/Thms.lean)
+  uses this law. Its checker still supplies only the length inventory.
+* [`source_varying` and `equations_varying_iff`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Varying/Classes.lean)
+  use one reading of the original operand across incoming models.
+  Ordinary method projection needs the Core data law. `Projects.of_lengths`
+  discharges this premise for length-only predicates. The target equation
+  also requires the stated reduct, data and vector interpretations and
+  agreement on numeral payloads. These are equations in the induced models.
+
+The [mixed tests](../../../Silmaril/Logic/Lem/Numeric/Class/Whole/MixedTests.lean)
+prove that the selected Standard installation has a Whole reading.
+With explicit vector carriers the kernel proves the displayed equation
+for every width, pointed type, dictionary pair and input. A second proof
+uses the guarded first element at every positive width.
+`reordered_eq` proves the importing client's equation with two
+type and two size binders in reverse order and four independent
+dictionary arguments. It also holds when the two widths coincide.
+Executable checks read every job in clients with module aliases,
+inferred forwards and equal dictionary layouts at distinct class
+keys. Duplicate constraints, missing instances and invalid ranges fail.
+
+Pinned Lem emits the displayed definition for Isabelle and omits the
+body for HOL4. The common linker reports the unfulfilled numeric signature
+on HOL4. With the target guard removed, both embedded selections read
+the body. The pinned HOL printer then encounters the numeric-variable
+limitation above. The pinned identity and Isabelle backends accept the
+clients, including the reordered predicates. They also accept `xs.[1]`
+under `''n >= 1` because [the pin checks a nonnegative difference](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/types.ml#L1508-L1514).
+The embedding rejects this access since width one is admitted.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Numeric.Class.Whole.MixedTests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Numeric.Class.Whole.MixedTests
+```
+
+### Reading a complete link with length classes
+
+Import [`Numeric.Class.Whole.Read`](../../../Silmaril/Logic/Lem/Numeric/Class/Whole/Read.lean).
+For a development `b` built with `(Numeric.Class.standard p).hooks`, use
+`(Numeric.Class.Whole.reader p).files? b.files rfl rfl`. The common
+`ReaderAt.covers` turns success into a matching source tree for the
+entire link. For other declaration kinds, union `Class.Whole.bundle p`
+with their installation bundles at `some (Class.policy p)` and `p.types`.
+Pass the joint `.install` to `Class.Whole.Expressions.reader p`.
+
+* [`Class.Whole.linked`](../../../Silmaril/Logic/Lem/Numeric/Class/Whole/Thms.lean)
+  takes an installation job in the link marked by `site`. It recovers
+  the actual prefix, matching installation and suffix. It handles length
+  class headers, pending numeric signatures and family definitions from
+  either component. Their declarations imply coverage without a separate
+  expression search. A header installs the active dictionary projections
+  at every width. The profile for a definition starts at the **written**
+  RHS underneath its formals and implicit dictionaries. Its
+  [equation](../../../Silmaril/Logic/Lem/Numeric/Class/Whole/Defs.lean)
+  interprets this tree, closes the formals, then curries the dictionaries.
+* [`contract_domain`](../../../Silmaril/Logic/Lem/Numeric/Class/Whole/Models.lean)
+  identifies the operand indices with **all** assignments satisfying the
+  pending scheme. A promise may describe an empty domain. `impossible`
+  rules out covering its definition. At fixed vector carriers, for any
+  preceding term model and chosen length-qualified trees,
+  `unique_assignment` and `computes_iff` characterize the single
+  primitive table satisfying the source equation. This does not force
+  arbitrary primitive installation policies to admit that table.
+* [`Factory.table?`](../../../Silmaril/Logic/Lem/Numeric/Class/Whole/Factory.lean)
+  checks a literal instance separately. It unpacks the saved definition,
+  checks the new entry in the ordered factory history, and reads each
+  field against the corresponding source method in the preceding world.
+  `Factory.original` retains both the written body and its normalized
+  binding. `Table.once` gives one source position per slot, including
+  selectors omitted on the target. `Table.agrees` proves the designated
+  runtime equation. The factory adds a definition and metadata, so
+  `Table.bijective` gives unique model expansion. `Table.equation`
+  also holds after any suffix in each model admitted by the extension
+  policy. `Table.denotes` interprets its fields when the incoming reduct
+  supplies the data and list models and realizes the combined expression
+  language on the prepared carriers.
+* [`Expressions.proposer`](../../../Silmaril/Logic/Lem/Numeric/Class/Whole/Expressions.lean)
+  combines numeric references with Standard forms, including in instance
+  bodies. `licensed` and `realizes` use the policy and incoming runtime.
+  For a selected claim, `targets` equates its direct truth with entailment
+  in each induced target of the same development. Declined readings and
+  exhausted fuel give no certificate.
+
+[`Source.Meaning.Replay`](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Replay.lean)
+uses `Basis.includeAt` to keep vector symbols reducible across an
+extensional equality of type models. Both `hooks` and `proposer` come
+with equality to the original dispatchers, including failures.
+`Class.Whole.Expressions.replay p` gives this presentation for the
+supplement. No change to the Standard policy or primitive model is required.
+
+The [two-file test](../../../Silmaril/Logic/Lem/Numeric/Class/Whole/Tests.lean)
+proves coverage of all 12 jobs under both selections. A method calls a
+previous instance through a module alias. Three equally typed fields
+occupy slots `[1, 0, 2]` in source order. The kernel rejects exchanged
+bodies against the fixed factory. Linking the exchanged source afresh
+reverses the two executable claim observations from `[true, false]` to
+`[false, true]`.
+
+The pinned identity and Isabelle backends accept both versions.
+The HOL printer stops at the numeric-variable transformation above.
+[Method lookup](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L1797-L1817)
+also rejects the unopened and shadowed method names. A published
+numeric selector must resolve to the original key, class and slot.
+For an omitted selector, the supplement requires an unqualified
+class reservation and no colliding value. Both selections check all
+three bodies and reject an index equal to the width in the HOL-only
+method. Pinned Lem accepts this out-of-bounds variant. Without the
+ascription on the argument of `P.helper`, the pinned checker reports
+inconsistent constraints where this linker uses the known instance width.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Numeric.Class.Whole.Tests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Numeric.Class.Whole.Tests
+```
 
 ### Tuple grouping in numeric calls
 

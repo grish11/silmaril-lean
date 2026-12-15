@@ -107,14 +107,36 @@ theorem vpxor256_exec (i : Silmaril.X86.Features.Avx.Syntax) (hop : i.1.op = .px
     Silmaril.X86.Features.Avx.retireV, Except.map, Silmaril.X86.Features.Avx.writeV, hl]
   rfl
 
-theorem fchs_sem (s : State) : arch.sem .fchs s = (fun x => s.setX87 x) <$> fchsX87 s.x87 := by
-  rw [sem_apply]
-  show (keyFrame (footprint .fchs)).put s <$> fchsStep ((keyFrame _).get s) = _
-  simp only [fchsStep]
+private theorem frame_x87 (s : State) (r : Except Fault X87) :
+    let f := keyFrame (fun k => k == .x87)
+    f.put s <$> ((fun x => Function.update (f.get s) ⟨.x87, rfl⟩ x) <$> r) = s.setX87 <$> r := by
+  dsimp only
   erw [← comp_map]
-  refine congrArg (fun f => f <$> fchsX87 s.x87) (funext fun x => ?_)
+  refine congrArg (fun f => f <$> r) (funext fun x => ?_)
   erw [Function.comp_apply, put_update, RegisterFrame.put_get]
   rfl
+
+theorem fchs_sem (s : State) : arch.sem .fchs s = (fun x => s.setX87 x) <$> fchsX87 s.x87 := by
+  rw [sem_apply]
+  exact frame_x87 s (fchsX87 s.x87)
+
+theorem fxch_sem (i : Fin 8) (s : State) :
+    arch.sem (.fxch i) s = s.setX87 <$> fxchX87 i s.x87 := by
+  rw [sem_apply]
+  exact frame_x87 s (fxchX87 i s.x87)
+
+open Silmaril.X86.Features.Fpu Silmaril.X86.Features.Fpu.X87Ops in
+theorem fxch_exec (i : Fin 8) (len : Nat) (s : State) (mem : Memory) :
+    Silmaril.X86.Features.Fpu.exec (.fxch i) len s mem = retire len mem (arch.sem (.fxch i) s) := by
+  rw [fxch_sem]
+  unfold Silmaril.X86.Features.Fpu.exec fxchX87
+  by_cases hp : pendingMF s.x87
+  · simp [hp, Instr.waits]
+    rfl
+  · simp only [hp, Instr.waits, execBody, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
+    by_cases he : (empty s.x87 0 || empty s.x87 i) = true <;>
+      by_cases hm : masked s.x87 0 = true <;>
+      simp [he, hm, dispose, preHolds, retire, retireX, Functor.map, Except.map]
 
 open Silmaril.X86.Features.Fpu Silmaril.X86.Features.Fpu.X87Ops in
 theorem fchs_exec (len : Nat) (s : State) (mem : Memory) :

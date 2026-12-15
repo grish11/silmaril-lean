@@ -48,6 +48,12 @@ variable {Loc : Type v} {Val : Type w} [DecidableEq Loc]
 
 open Pomset
 
+/-- Every ω-unrolling has infinitely many events, even if an iteration itself is infinite. -/
+theorem not_finite_unrollOmegaTso (b : BExp Loc Val)
+    {C : Buf Loc Val → Set (TPomset Loc Val × Buf Loc Val)} {L L' : Buf Loc Val}
+    {P : TPomset Loc Val} (h : (P, L') ∈ unrollOmegaTso b C L) : ¬ Finite P.E :=
+  Proofs.Semantics.SparcTso.Unbuffer.not_finite_unrollOmega b h
+
 /-- `U(P_T_L(e)) ⊆ P_PO(e)` up to isomorphism, for every buffer `L`. -/
 theorem VExp.unbuffer_pt (e : VExp Loc Val) {L L' : Buf Loc Val} {P : TPomset Loc Val}
     {v : Val} (h : (P, v, L') ∈ e.pt L) : ∃ Q, (Q, v) ∈ e.ppo ∧ Nonempty (Iso (unbuffer P) Q) :=
@@ -73,6 +79,15 @@ theorem Cmd.finite_of_finite_unbuffer (c : Cmd Loc Val) {L L' : Buf Loc Val}
 theorem Cmd.unbuffer_ptso {p : Cmd Loc Val} {P : TPomset Loc Val} (h : P ∈ p.ptso) :
     ∃ Q ∈ p.ppo, Nonempty (Iso (unbuffer P) Q) :=
   p.unbuffer_pt h
+
+/-- Lift a PO choice to a TSO expression pomset with empty buffer endpoints. -/
+theorem VExp.exists_pt_unbuffer (e : VExp Loc Val) {Q : TPomset Loc Val} {v : Val}
+    (h : (Q, v) ∈ e.ppo) : ∃ P, (P, v, []) ∈ e.pt [] ∧ Nonempty (Iso (unbuffer P) Q) :=
+  Proofs.Semantics.SparcTso.Unbuffer.vexp_complete e h
+
+theorem BExp.exists_pt_unbuffer (b : BExp Loc Val) {Q : TPomset Loc Val} {t : Bool}
+    (h : (Q, t) ∈ b.ppo) : ∃ P, (P, t, []) ∈ b.pt [] ∧ Nonempty (Iso (unbuffer P) Q) :=
+  Proofs.Semantics.SparcTso.Unbuffer.bexp_complete b h
 
 /-- `P_PO(p) ⊆ U(P_TSO(p))` up to isomorphism: flush every buffer write at once. -/
 theorem Cmd.exists_ptso_unbuffer {p : Cmd Loc Val} {Q : TPomset Loc Val} (h : Q ∈ p.ppo) :

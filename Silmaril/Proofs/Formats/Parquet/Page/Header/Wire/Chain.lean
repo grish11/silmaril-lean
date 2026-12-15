@@ -27,12 +27,13 @@ private theorem sourceSlice_length (source : Bytes) {start stop : Nat} (le : sta
   simp [sourceSlice]
   omega
 
-public theorem readPage_wire {limits : Limits} {source : Bytes} {chunk : Footer.Span}
+private theorem readPage_of_prefix {limits : Limits} {source : Bytes} {chunk : Footer.Span}
     {cursor : Nat} {frame : Frame} (inSource : chunk.stop ≤ source.length)
-    (wire : WireFrame limits source chunk cursor frame) :
+    (within : FrameWithin chunk cursor frame) (budget : frame.header.stop ≤ cursor + limits.maxHeaderBytes)
+    (headerWire : ∀ rest, let bytes := sourceSlice source frame.header.start frame.header.stop
+      readHeaderPrefix limits.header (Bytes.ofList (bytes ++ rest)) = .ok (frame.value, bytes.length)) :
     readPage limits source chunk cursor = .ok frame := by
-  obtain ⟨⟨chunkStart, headerStart, progress, adjacent, width, chunkStop⟩, headerWire, budget⟩ :=
-    wire
+  obtain ⟨chunkStart, headerStart, progress, adjacent, width, chunkStop⟩ := within
   obtain ⟨value, ⟨hStart, hStop⟩, ⟨pStart, pStop⟩⟩ := frame
   simp only at headerStart progress adjacent width chunkStop headerWire budget
   subst headerStart adjacent
@@ -43,8 +44,7 @@ public theorem readPage_wire {limits : Limits} {source : Bytes} {chunk : Footer.
         sourceSlice source hStop (headerWindowStop limits chunk hStart)) := by
     apply Bytes.ext
     rw [fileBytes_toList, Bytes.toList_ofList, ← sourceSlice_append source (by omega) windowStop]
-  have read := readHeaderPrefix_wire
-    (rest := sourceSlice source hStop (headerWindowStop limits chunk hStart)) headerWire
+  have read := headerWire (sourceSlice source hStop (headerWindowStop limits chunk hStart))
   rw [sourceSlice_length source (by omega) (by omega)] at read
   have bounds : chunk.start ≤ hStart ∧ hStart < chunk.stop ∧ chunk.stop ≤ source.length :=
     ⟨chunkStart, by omega, inSource⟩
@@ -53,6 +53,13 @@ public theorem readPage_wire {limits : Limits} {source : Bytes} {chunk : Footer.
     bind, Except.bind, fits, pure, Except.pure]
   simp only [show hStart + (hStop - hStart) = hStop by omega, width]
   rfl
+
+public theorem readPage_wire {limits : Limits} {source : Bytes} {chunk : Footer.Span}
+    {cursor : Nat} {frame : Frame} (inSource : chunk.stop ≤ source.length)
+    (wire : WireFrame limits source chunk cursor frame) :
+    readPage limits source chunk cursor = .ok frame := by
+  exact readPage_of_prefix inSource wire.within wire.headerBudget fun _ =>
+    readHeaderPrefix_wire wire.headerWire
 
 private theorem go_wire {limits : Limits} {source : Bytes} {chunk : Footer.Span}
     (inSource : chunk.stop ≤ source.length) {cursor stop : Nat} {frames : List Frame}
@@ -101,5 +108,21 @@ public theorem chunkFrames_unique {limits : Limits} {source : Bytes} {chunk : Fo
     (framed' : ChunkFrames limits source chunk frames') : frames = frames' := by
   have same := (readChunk_wire framed).symm.trans (readChunk_wire framed')
   exact Except.ok.inj same
+
+public theorem readChunk_dictionary {limits : Limits} {source : Bytes} {chunk : Footer.Span}
+    {first : Frame} {rest : List Frame} (framed : DictionaryFrames limits source chunk first rest) :
+    readChunk limits source chunk = .ok (first :: rest) := by
+  obtain ⟨inside, count, within, header, budget, data⟩ := framed
+  have read := readPage_of_prefix inside within budget fun _ => readHeaderPrefix_dictionary header
+  have progress : chunk.start < chunk.stop := by
+    obtain ⟨_, _, _, _, _, _⟩ := within
+    omega
+  simp only [readChunk, Nat.le_of_lt progress, inside, and_self, ite_true]
+  cases cap : limits.maxPages with
+  | zero => omega
+  | succ n =>
+    unfold readChunk.go
+    simp only [Nat.ne_of_lt progress, ite_false, read]
+    simpa using go_wire inside data rfl (budget := n) [first] (by omega)
 
 end Silmaril.Proofs.Formats.Parquet.Page.HeaderWire.Chain

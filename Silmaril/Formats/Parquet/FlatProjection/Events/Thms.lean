@@ -10,6 +10,12 @@ namespace Silmaril.Formats.Parquet.FlatProjection.Events
 
 open Silmaril.Relational
 
+/-- Ordered sequencing succeeds exactly when every requested position succeeds. -/
+theorem sequence_ok_iff {ε : Type} {n : Nat} {α : Fin n → Type}
+    {read : (i : Fin n) → Except ε (α i)} {values : (i : Fin n) → α i} :
+    sequence read = .ok values ↔ ∀ i, read i = .ok (values i) :=
+  Proofs.Formats.Parquet.FlatProjection.Events.sequence_ok_iff
+
 /-- All successful bindings refer to the same checked snapshot, in request order. -/
 theorem openFile_exact {limits : Limits} {input : Bytes} {ordinals : Array Nat} {checked : Checked}
     (opened : openFile limits input ordinals = .ok checked) :
@@ -96,6 +102,19 @@ theorem trace_scan_prefix {checked : Checked} {limits : Limits} (p : Scan.Projec
         ((checked.trace limits).scan p (fun _ => some true)).batches ∧
       List.IsPrefix (batches.map (checked.projectBatch p)) ((checked.project p).trace limits).batches :=
   Proofs.Formats.Parquet.FlatProjection.Events.trace_scan_prefix p split earlier
+
+/-- At EOS the trace contains one successful batch per group, starting at ordinal zero. -/
+theorem trace_indexed {checked : Checked} {limits : Limits}
+    (eos : (checked.trace limits).termination = .eos) :
+    List.Forall₂ (fun j batch => checked.readGroup limits j = .ok batch)
+      checked.indices (checked.trace limits).batches :=
+  Proofs.Formats.Parquet.FlatProjection.Events.trace_indexed eos
+
+/-- Successful indexed reads fill the complete trace in order, ending at EOS. -/
+theorem trace_of_indexed {checked : Checked} {limits : Limits} {batches : List (Scan.Columns checked.schema Cell)}
+    (reads : List.Forall₂ (fun j batch => checked.readGroup limits j = .ok batch) checked.indices batches) :
+    checked.trace limits = ⟨batches, .eos⟩ :=
+  Proofs.Formats.Parquet.FlatProjection.Events.trace_of_indexed reads
 
 /-- Wider EOS implies exact logical and physical projection agreement, including batch boundaries. -/
 theorem trace_scan (checked : Checked) (limits : Limits) (p : Scan.Projection checked.schema)

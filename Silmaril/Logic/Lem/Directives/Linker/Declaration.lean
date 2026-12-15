@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Logic.Lem.Directives.Linker.Expression
+public import Silmaril.Logic.Lem.Directives.Inactive.Replacement.Quotation
 public import Silmaril.Logic.Lem.Elaboration.Layout.Defs
 
 /-! # Source rules for metadata and term templates at a linker scope -/
@@ -29,13 +30,16 @@ inductive Metadata (s : Scope) : Surface.Directive → Subject → Admin → Pro
       Metadata s (.rename ts kind p x) ⟨kind, k⟩ (.rename x.val)
   | ascii {ts p k name} : Address s.visible .function p k → simpleAscii name →
       Metadata s (.asciiRep ts .function p name) ⟨.function, k⟩ (.ascii name (ts == .all))
+  | fieldAscii {ts p k name} : s.visible.fieldAt (components p) = some k → simpleAscii name →
+      Metadata s (.asciiRep ts .field p name) ⟨.field, k⟩ (.ascii name (ts == .all))
 
 def paramsOf (b : Surface.Binding Surface.Expr) : List Surface.Pattern :=
   match b.head with
   | .function _ ps => ps
   | .value _ => []
 
-/-- Formal variable candidates cannot name constructors or repeat a binder. -/
+/-- An ordinary parameter pattern must bind a distinct variable. A
+representation declares names directly, so only distinctness applies there. -/
 def formalsOK (ns : Namespace) (ps : List Surface.Pattern) : Bool :=
   decide (distinct ps) && ps.all fun p =>
     (simple p).any fun (n, _) => (ns.constructorAt [n.val]).isNone
@@ -62,6 +66,13 @@ inductive BindingAt (t : Surface.Target) :
   | inline {ts b} : selected t ts → BindingAt t (.value (.inline ts b)) b
   | transform {b} : BindingAt t (.value (.transform .all b)) b
 
+/-- A local val in the preceding part of this block. Use the signature
+frozen there. A dictionary or length parameter needs its own adapter. -/
+structure PlainPromise (s : Scope) (x : String) (sig : Signature) : Prop where
+  pending : s.pending.lookup x = some sig
+  origin : ∃ l n ascii ty, ⟨l, .spec n ascii ty⟩ ∈ s.block.take (s.block.length - s.remaining.length) ∧
+    n.val = x ∧ parameters ty.quant = some sig.params
+
 /-- The RHS is the original, annotated and curried expression. A replacement
 uses exactly the term representation's formals, in surface order. -/
 inductive TemplateAt (t : Surface.Target) (s : Scope) :
@@ -78,8 +89,13 @@ inductive TemplateAt (t : Surface.Target) (s : Scope) :
       TemplateAt t s (.directive (.termRep dst .function p [] (.operator fx text)))
         k none 0 ⟨p.root.span, .backend text⟩
   | replacement {dst p k xs e} : (t == dst) → Address s.visible .function p k →
-      formalsOK s.visible (xs.map variablePattern) → locked t s.visible p k = false →
+      distinct (xs.map variablePattern) → locked t s.visible p k = false →
       TemplateAt t s (.directive (.termRep dst .function p xs (.replacement e))) k none
+        xs.length (curry (xs.map variablePattern) e)
+  | fromSpec {dst p x xs e sig} : (t == dst) → Address s.visible .function p (s.key x) →
+      distinct (xs.map variablePattern) → locked t s.visible p (s.key x) = false →
+      PlainPromise s x sig → Inactive.Replacement.quoted e = false →
+      TemplateAt t s (.directive (.termRep dst .function p xs (.replacement e))) (s.key x) (some x)
         xs.length (curry (xs.map variablePattern) e)
 
 def typeFormals (xs : List Surface.Param) : Option (List String) :=

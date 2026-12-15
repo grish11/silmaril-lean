@@ -4,7 +4,7 @@ public import Silmaril.Logic.Lem.Directives.Elaborate
 public import Silmaril.Logic.Lem.Elaboration.Adapter.Defs
 public import Silmaril.Logic.Lem.Numeric.Adapter.Constrained.Defs
 public import Silmaril.Logic.Lem.Recursion.Source.Thms
-public import Silmaril.Logic.Lem.Recursion.Source.Naturals
+public import Silmaril.Logic.Lem.Recursion.Source.Unsigned.Check
 public import Silmaril.Logic.Lem.Recursion.NatMatch.Elaborate
 public import Silmaril.Logic.Lem.Recursion.Ranked.Elaborate
 public import Silmaril.Logic.Lem.Recursion.Ranked.Accumulator.Source
@@ -27,13 +27,14 @@ variable {w : World} {s : Scope} {bs : List Binding}
 
 /-- The reference executes well-founded recursion. The implementation
 uses bounded evaluation. Both agree with the least partial graph. -/
-def Accepted.primitives (q : Accepted w s bs) : Elaboration.Primitives w :=
+def Accepted.primitives {ps} (q : Accepted w s bs ps) : Elaboration.Primitives w :=
   letI := w.types
   let g := q.group
   let S := q.header.sig
   let order := fun δ => measure (g.height (δ := δ))
   let dec := fun δ => g.ranked_decreases w.runtime δ q.checked
   { frag := S.fragment
+    symbolEq := S.symbolEq
     names := q.header.lookup
     fresh := q.header.fresh
     unique := q.header.unique_key
@@ -43,7 +44,7 @@ def Accepted.primitives (q : Accepted w s bs) : Elaboration.Primitives w :=
       (q.eval_eq w.runtime δ).trans (g.evalWF_eq _ δ _ _).symm)
     abstractModel := fun [_] => S.model (q.eval w.model) }
 
-theorem Accepted.install_eq (q : Accepted w s bs) : w.install q.primitives = q.world := rfl
+theorem Accepted.install_eq {ps} (q : Accepted w s bs ps) : w.install q.primitives = q.world := rfl
 
 /-- Semantic policy independent of the recognizer and termination checker.
 The installed table is the unique total solution of the *least* partial
@@ -51,9 +52,9 @@ semantics. Clause correspondence includes ordinary expression formation. -/
 def GroupDeclares (target : Surface.Target) (before : Elaboration.Frame) (s : Scope)
     (d : Surface.Decl) (p : Publication) (after : Elaboration.Frame) : Prop :=
   ∃ (w : World) (ts : Surface.Targets) (bs : List Binding)
-    (table : Σ env : Scope, Header w env bs) (g : Group w.frag table.2.sig),
+    (table : Σ ps : List String, Σ env : Scope, Header w env bs ps) (g : Group w.frag table.2.2.sig),
     w.frame = before ∧ d.val = .value (.recursive ts bs) ∧ Elaboration.selected target ts = true ∧
-    let h := table.2
+    let h := table.2.2
     p = {values := h.names} ∧ Inputs w s bs h ∧
     (∀ i, Rows h (h.bindings i) (g.rules i)) ∧
     letI := w.types
@@ -127,13 +128,18 @@ def Governed (r : Elaboration.Rules) (d : Surface.DeclNode) : Prop :=
   (∀ w s span p v cs, r.declarationStep w s ⟨span, d⟩ p v cs →
     (policy r.target).declarationStep w s ⟨span, d⟩ p v cs)
 
-theorem Selected.declares {t d} (x : Selected w s t d) {p : Publication}
-    (hp : p = {values := x.accepted.header.names}) :
-    GroupDeclares t w.frame s d p x.accepted.world.frame := by
+theorem Accepted.declares {t ts d ps env p} (q : Accepted w env bs ps)
+    (src : d.val = .value (.recursive ts bs)) (active : Elaboration.selected t ts = true)
+    (pub : p = {values := q.header.names}) (inputs : Inputs w s bs q.header) :
+    GroupDeclares t w.frame s d p q.world.frame := by
   let _ := w.types
-  exact ⟨w, _, _, ⟨s, x.accepted.header⟩, _, rfl, x.source, x.active, hp, .lists _ x.lists, x.accepted.source, _,
-    congrArg x.accepted.header.interpreted
-      (x.accepted.expand_eq w.runtime)⟩
+  exact ⟨w, ts, bs, ⟨ps, env, q.header⟩, _, rfl, src, active, pub, inputs, q.source, _,
+    congrArg q.header.interpreted (q.expand_eq w.runtime)⟩
+
+theorem Selected.declares {t d ps} (x : Selected w s t d ps) {p : Publication}
+    (hp : p = {values := x.accepted.header.names}) :
+    GroupDeclares t w.frame s d p x.accepted.world.frame :=
+  x.accepted.declares x.source x.active hp (.lists _ x.lists)
 
 /-- Use the active checker for unsigned, polymorphic and curried
 singletons, and for matches that need a head matrix or start with cons. -/
@@ -152,12 +158,30 @@ def installRecursive (t : Surface.Target) (r : Elaboration.Rules) (inc : (policy
     (w : World) (hr : w.rules = some r) (s : Scope) (d : Surface.Decl) (p : Publication) :
     Elaboration.Check (Elaboration.Installation w s d p) := do
   let fuel := 4 * (d.span.stop.offset - d.span.start.offset) + 1
-  (check w s t fuel d).bind fun x => do
+  -- The first name proposes a scope. Each member checks its own pending signature.
+  let ps := ((p.values.head?.bind (fun x => s.pending.lookup x)).map (·.params)).getD []
+  (check w s t fuel d ps).bind fun x => do
     if hp : p = {values := x.accepted.header.names} then
       return ⟨w.install x.accepted.primitives, .install w _ (by simp [hr]), r, hr, by
         rw [x.accepted.install_eq]
         exact inc.2.2.1 _ _ _ _ _ (.inl (x.declares hp))⟩
     else Elaboration.reject d.span "recursive publication does not match group names"
+
+/-- A caller can supply missing schemes at this job. The default
+proposal goes through exactly the same source and publication checks. -/
+def installUnsigned {t r ts bs} (inc : (policy t).Included r)
+    (w : World) (hr : w.rules = some r) (s : Scope) (d : Surface.Decl) (p : Publication)
+    (src : d.val = .value (.recursive ts bs)) (hints : Option Unsigned.Schemes := none) :
+    Elaboration.Check (Elaboration.Installation w s d p) := do
+  let fuel := 4 * (d.span.stop.offset - d.span.start.offset) + 1
+  let some adds := hints <|> Unsigned.propose w s fuel bs
+    | Elaboration.reject d.span "cannot infer simultaneous recursive list signatures"
+  let ps := (adds.head?.map (·.2.params)).getD []
+  (Unsigned.check w s fuel d.span bs ps adds).bind fun ⟨q, inputs⟩ => do
+    if ok : Elaboration.selected t ts = true ∧ p = {values := q.header.names} then
+      let rule := q.declares src ok.1 ok.2 inputs
+      return ⟨w.install q.primitives, .install w _ (by simp [hr]), r, hr, inc.2.2.1 _ _ _ _ _ (.inl rule)⟩
+    else Elaboration.reject d.span "inactive or mismatched recursive publication"
 
 /-- Propose only the missing, source-anchored predicates. Reuse the
 original row checker, decreasing-rank test and least-solution installer. -/
@@ -178,10 +202,7 @@ def installNaturals {t r D ts bs} (component : Elaboration.Component (policy t) 
         let imports := Elaboration.includeThrough (scalar.includes hr (hd.trans lib.types)) (Library.Adapter.ownBasis t lib.base)
         have on : w.rules.isSome := by simp [hr]
         (Naturals.methods map imports on s.visible d.span).bind fun ⟨laws⟩ => do
-          let _ := w.types
-          have rule : GroupDeclares t w.frame s d p q.world.frame :=
-            ⟨w, _, _, ⟨_, q.header⟩, _, rfl, src, ok.1, ok.2.1, .naturals _ supported laws ok.2.2, q.source, _,
-              congrArg q.header.interpreted (q.expand_eq w.runtime)⟩
+          let rule := q.declares src ok.1 ok.2.1 (.naturals _ supported laws ok.2.2)
           return ⟨w.install q.primitives, .install w _ on, r, hr, component.rules.2.2.1 _ _ _ _ _ (.inl rule)⟩
       else Elaboration.reject d.span "expected an active group of natural-number functions"
   else Elaboration.reject d.span "cannot infer a fresh natural-number predicate from its clauses"
@@ -205,7 +226,10 @@ def hooksIn (t : Surface.Target) (r : Elaboration.Rules) (inc : (policy t).Inclu
       if s.key x.val = Spine.Cons.key then
         some (Spine.Cons.install w hr s d p (fun v h => inc.2.2.1 _ _ _ _ v (.inr (.inr h))))
       else none
-    | .value (.recursive ..) => some (installRecursive t r inc w hr s d p)
+    | .value (.recursive ..) =>
+      if p.values.length > 1 && p.values.any (fun x => (s.pending.lookup x).isNone) then
+        some (installUnsigned inc w hr s d p src)
+      else some (installRecursive t r inc w hr s d p)
     | .directive (.termination ts path auto) => some <|
       match found : Directives.resolver w s.visible .function (Elaboration.components path) with
       | none => Elaboration.reject d.span "unknown function in termination directive"

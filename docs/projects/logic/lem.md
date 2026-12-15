@@ -4,6 +4,7 @@ Start with the [two-file example](lem-elaboration.md). Parsing a library file,
 linking its imports, evaluating its claims and proving them in a target
 theory are separate tasks. The [coverage audit][audit] runs the file linker
 and the pinned compiler on the same roots for HOL4 and Isabelle/HOL.
+For typing before choosing an implementation, see [the source judgment](lem-language.md).
 The [language and proof map](lem-coverage.md) gives the hypotheses behind each step.
 The [manual display audit](lem-shallow.md#manual-displays-and-the-unequal-length-counterexample)
 separates active examples, excluded bodies and modeling limits. It
@@ -643,8 +644,130 @@ have their own `clients` field and do not contribute to the root counts.
   the two client claims at type `bool` evaluate to false. This choice
   does not establish what a particular external interpretation returns.
 
+## Checking the original library union
+
+Run the optional [union gate](../../../tests/lem/library/whole.py) from a
+clean checkout with Git, Python 3.10+ and the repository's Lean toolchain.
+It builds a temporary shared library. Allow more than 9 GiB of memory
+for the certificate traversal and several minutes per selection. Pass an
+absolute path to a local Lem Git repository to avoid the network fetch.
+Use a new path for `--out`, or omit it to discard the per-job report.
+
+```sh
+PYTHONPATH=tests/lem python3 -B -m library.whole --out /tmp/lem-union.jsonl
+```
+
+The input is one batch of the 29 original library files emitted at
+[Lem 3802cb04](https://github.com/rems-project/lem/tree/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library).
+The gate verifies their bytes against Git. Upstream rejects Transform,
+which is excluded before parsing. The [driver](../../../tests/lem/library/Whole.lean)
+uses the [shared supplements](../../../tests/lem/standard/Supplements.lean)
+and links the same named sources once per target. It requires these
+counts and zero declined rows, with consecutive job indices in dependency
+order and no exceptions by job name.
+
+| Selection | Definitions | Claim matrices | Installations | All jobs |
+|---|---:|---:|---:|---:|
+| HOL4 | 173 | 1,289 | 2,410 | 3,872 |
+| Isabelle/HOL | 172 | 1,287 | 2,357 | 3,816 |
+
+For each selection the JSONL contains the per-site `ReaderAt.report`
+followed by a separate flag for `ReaderAt.readBuild?` on the same build.
+The latter must return a certificate. That traversal retains expression
+readings and checks existence of the matching installation trees. The
+output records success, without serializing the certificate or reducing
+the batch in the kernel. Neither check evaluates claims, supplies
+foreign printer semantics or proves agreement of the two targets.
+The mathematical profile includes release widths and unfoldr with an
+empty list off domain. HOL4 also supplies an empty ordered list, which
+enumerates only the empty set.
+
+To reproduce the baseline at [85c009c21a](https://github.com/hiloopai/silmaril-lean/commit/85c009c21a06783fad3e279fe7271f59449eaa14),
+keep the driver outside that revision's clean worktree. Its imports
+and Lake builds then resolve in the pinned worktree.
+
+```sh
+gate="$PWD/tests/lem/library/whole.py"
+git worktree add --detach ../lem-union-base 85c009c21a06783fad3e279fe7271f59449eaa14
+(cd ../lem-union-base && PYTHONPATH=tests/lem python3 -B "$gate" --out /tmp/lem-union-base.jsonl)
+```
+
 ## Library contracts
 
+For original libraries, import [`Library.Whole.Supplied`][lib-supplied].
+Given the setup `c` that linked the files, choose a witness
+`a : Library.Whole.Supplied c.prepared c.rules`.
+
+| Containing policy | Witness |
+|---|---|
+| Standard | `.standard p` |
+| Ordered on HOL4 | `.ordered p arb` |
+| Unfoldr over Standard | `.unfoldr p` |
+| Unfoldr over Ordered on HOL4 | `.overOrdered p arb` |
+
+`Library.Whole.Supplied.reader c a` derives the allocation, description
+and recursion premises for those rules and uses the actual hooks.
+`Supplied.install_iff` limits additional matches to recursive groups
+and the HOL4 `Set_extra.toOrderedListBy` specification. Each needs the
+corresponding checked transition. The first uses the [pinned recursive
+input law][lib-rec-input]. The second checks the exact [ordered slot][lib-ordered-input]
+through the outer rules. Neither a global termination proof nor a finite
+enumeration law follows. The [kernel example][lib-supplied-test] reads
+both sites with arbitrary off-domain and ordered functions.
+
+For explicit components, use `Library.Whole.bundleWith p inc hooks back desc`
+and pass the result to `Bundle.readerWith` at the same component and hooks.
+[Library.Whole.reader][lib-reader] reads an existing
+`Indreln.Source.Comparison.Setup` with its own hooks and carriers.
+For the two supplements used on the original library, obtain
+`back : Supplement.PreservesAllocations c.prepared.rules c.rules`
+from `Supplement.unfoldr p.rules` on Isabelle or
+`(Supplement.ordered p arb).trans (Supplement.unfoldr _)` on HOL4.
+This premise applies only to type groups and numeric publications.
+For `Function_extra.THE`, use `Library.Whole.preservesDescription` on
+the corresponding `CrossTarget.Scheduled.SpecPolicy`. Collection
+specifications cannot shadow THE. Its input law uses
+`Development.freshReference` to fix the fresh operation and carriers.
+
+Both readers use the Basic and Boolean checks in the shared component.
+Given the original build `b`, set `R := Library.Whole.Supplied.reader c a`
+or, for an explicit component, `R := Library.Whole.reader c back desc`.
+`R.report b rfl rfl` inspects every job, including those after a decline.
+Given a proof `h` that all rows passed, use
+`R.certificate b rfl rfl ((R.report_all b rfl rfl).symm.trans h)`
+to recover a tree and its matching law. A component or supplement
+can decline even when the program links. For [varying primitive
+inputs](lem-coverage.md#varying-primitive-inputs), `Certificate.justified`
+requires a law for each matched installation under the chosen policy.
+A union of meanings must hold for every applicable authorization on
+the same operand trees. Reading a claim recovers its original typed
+matrix independently of its truth.
+
+The [kernel regression][lib-mixed] includes a false assertion and
+checks the two plain Function definitions at pending ASCII aliases
+with the existing [directive template laws][lib-templates].
+
+- [Basic.Installation.atInstallation?][basic-check] requires the visible
+  polymorphic equality specification, publication and exact single
+  definition over the component's predicate symbol. The checker never
+  calls the predicate quantifier. At any such scheduled occurrence,
+  [`linked_iff` and `target_iff`][basic-install] characterize equality
+  on every carrier. Assuming the data operations and either admission
+  or the compiled defining equations, the final comparison recognizes
+  equality iff the incoming quantifier agrees with full quantification
+  on every predicate `fun k => if k x then k y else true`.
+  `Binding.agrees_of_full` suffices for that premise.
+  `designated` discharges it in the runtime. Neither equality
+  dictionaries nor target printer equations are required.
+- [`Basic.Installation.Pair.check?`][basic-check] reads the same scoped
+  header for [`pairEqualBy`][pair-decl]. It checks the full type-only
+  publication, vacancy of both runtime tables and the identity
+  extension on HOL4 and Isabelle. [`Pair.declaration`][basic-install]
+  recovers the original Basic rule. At a scheduled occurrence,
+  `Pair.recorded` locates the signature in the final registry and
+  `Pair.absent` excludes a value or numeric family at the key in every
+  prefix of a separated build. The componentwise algorithm
+  [`pairBy`][basic-ops] is separate from this declaration.
 - [Source rules][source] require exact owner, spelling and scoped scheme
   for every external. [Bool equations][equations] require the pending
   signature, matching alias and selected body. For a table with distinct
@@ -656,11 +779,34 @@ have their own `clients` field and do not contribute to the root counts.
   the matching rules and scalar carrier equality. The body itself
   reduces without a carrier cast. Use the [joint Bool
   replay](lem-cross-target.md#limits-and-checks) with `--kernel-bool`
-  to prove both links and all 22 observations per selection on
-  the original file.
+  to certify both links, all six original installations and the 22
+  observations per selection on the original file.
   [Boolean.load][bool] additionally checks the ordered adjacent spec/body
   pairs of the standalone Bool file. Its [source and resolution
   theorems][bool-laws] apply to that separate checker.
+- [Boolean.Installation.reader][bool-reader] accepts a selected plain or
+  inline function in its actual scope. Compose it with
+  `Reconstruction.Whole.ReaderAt.union`. It checks the pending scheme,
+  ASCII alias, distinct Boolean parameters, publication and exact single
+  definition over `w.data`. The [operand][bool-operand] retains the
+  original match scrutinee and resolved literal rows, or the application
+  of lexical negation to infix equivalence in `xor`. Other source shapes
+  can link without passing this reader. The directive reader handles the
+  separate pending alias jobs.
+  [`Table.first_iff`][bool-install] excludes fallback results.
+  `Binding.restored` gives the saved function at standard data operations
+  and the written result under the operand's own dependencies.
+  `inputLaw` supplies the corresponding `Standard.Denotation.Whole`
+  law on the same trees for any installation policy.
+  `checked t (sites b.files) = Boolean.ops` suffices for `complete`.
+  With all six sites, `joint` discharges both dependencies of `xor` in
+  every admitted interpretation with `HasData`. `designated` supplies
+  that law at runtime. `target` needs the compiled defining equations
+  and `HasData` in the target reduct. `Justified.value` equates each
+  chosen operand with the final export at every input. These results
+  impose no law on assertions, printer text or the unnamed Bool basis.
+  Run `lake build --wfail +Silmaril.Logic.Lem.Library.Boolean.Installation.Tests`
+  for kernel checks including a mixed history with a false claim.
 - [Adapter.installed][adapter-laws] takes a development with the standalone
   library rules and a named installation in its file jobs. It gives the
   origin and exact interpretation of the key in the final runtime.
@@ -778,6 +924,20 @@ additional evidence.
 [audit]: ../../../tests/lem/coverage.py
 [driver]: ../../../tests/lem/Coverage.lean
 [bool]: ../../../Silmaril/Logic/Lem/Library/Boolean/Defs.lean
+[lib-supplied]: ../../../Silmaril/Logic/Lem/Library/Whole/Supplied.lean
+[lib-supplied-test]: ../../../Silmaril/Logic/Lem/Library/Whole/SuppliedTests.lean
+[lib-rec-input]: ../../../Silmaril/Logic/Lem/Recursion/Unfold/Written/Inputs/Read.lean
+[lib-ordered-input]: ../../../Silmaril/Logic/Lem/Library/Collections/Installation/Thms.lean
+[lib-reader]: ../../../Silmaril/Logic/Lem/Library/Whole/Defs.lean
+[lib-mixed]: ../../../Silmaril/Logic/Lem/Library/Whole/Tests.lean
+[lib-templates]: ../../../Silmaril/Logic/Lem/Directives/Linker/Whole/Thms.lean
+[basic-check]: ../../../Silmaril/Logic/Lem/Library/Basic/Installation/Defs.lean
+[pair-decl]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/basic_classes.lem#L316-L321
+[basic-ops]: ../../../Silmaril/Logic/Lem/Library/Basic/Operations.lean
+[basic-install]: ../../../Silmaril/Logic/Lem/Library/Basic/Installation/Thms.lean
+[bool-reader]: ../../../Silmaril/Logic/Lem/Library/Boolean/Installation/Defs.lean
+[bool-operand]: ../../../Silmaril/Logic/Lem/Library/Boolean/Installation/Operand.lean
+[bool-install]: ../../../Silmaril/Logic/Lem/Library/Boolean/Installation/Thms.lean
 [bool-laws]: ../../../Silmaril/Logic/Lem/Library/Boolean/Thms.lean
 [scalar-laws]: ../../../Silmaril/Logic/Lem/Library/Scalar/Thms.lean
 [targets]: ../../../Silmaril/Logic/Lem/Library/Thms.lean

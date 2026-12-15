@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.SQLite.Relational.Value.Defs
+public import Silmaril.Prelude.SQLite.Real.Thms
 import Silmaril.Proofs.Semantics.SQLite.Relational.Value.Projection
 
 /-! Projection and erasure laws for SQLite values. -/
@@ -10,17 +11,6 @@ public section
 namespace Silmaril.SQLite.Relational
 
 universe u v
-
-namespace Real
-
-@[simp] theorem ofBits_bits (real : Real) : ofBits real.bits = some real := by
-  simp [ofBits, real.notNaN]
-
-theorem bits_injective : Function.Injective Real.bits := fun ⟨_, _⟩ ⟨_, _⟩ h => by
-  cases h
-  rfl
-
-end Real
 
 namespace Value
 

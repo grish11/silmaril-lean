@@ -65,7 +65,7 @@ source position, bindings, result and failure of all earlier rows.
 `SameScope.eval_mapped` relates the local telescope to the linker's actual
 term under later extensions. The [declaration rules](../../../Silmaril/Logic/Lem/Pattern/Linker/Declaration/Defs.lean)
 require a single RHS premise, exact publication and `Binds`. The checker
-proves totality by irrefutability or an empty observation cube. It installs
+requires a [proof that the initializer matches](#matching-a-file-initializer). It installs
 fresh definitions of the projections. `Binds.map` and `Binds.value` show
 that the symbol obtained by lookup, even in a later file, agrees with any
 relational match witness. The compiler may evaluate the RHS more than once.
@@ -155,8 +155,8 @@ Ordinary definitions retain principal inference where the linker supports
 it. A single pattern can also suggest a complete input type from explicit
 annotations, Boolean literals, supported unit and character literals, natural offsets, products, lists and
 fully applied constructors with visible monomorphic signatures.
-File patterns can use pending monomorphic signatures. Destructuring exports monomorphic
-symbols. This profile handles active plain bindings only. It leaves
+File patterns can use pending monomorphic signatures or
+[generalize the complete initializer](#polymorphic-pattern-exports). This profile handles active plain bindings only. It leaves
 recursive groups, overloaded expression literals and type declarations
 to other adapters. Inactive patterns with no supported lexical reservation
 are rejected. Explicit matches and function parameters require global
@@ -742,7 +742,9 @@ bits for the shared datatype and string table.
 give the exact environment and arithmetic relation in any frame with
 the scalar import. For another nominal type, `Resolver.offset?` requires
 an introduction function and a proved inverse. The client must still
-justify that introduction as the intended shift. No law for arbitrary
+justify that introduction as the intended shift. When no inverse is supplied,
+[guarded numeric patterns](lem-number-patterns.md) use the selected
+numeral, order and subtraction dictionaries. No law for arbitrary
 overloaded arithmetic follows from sharing a carrier.
 
 The [optional type adapter](../../../Silmaril/Logic/Lem/Pattern/Optional/Thms.lean)
@@ -1029,15 +1031,15 @@ or infer unknown numeric lengths.
 
 #### Simultaneous bindings
 
-For simultaneous file bindings, `Destructured.grouped` records
-[`Keys.Supported`](../../../Silmaril/Logic/Lem/Pattern/Linker/Keys/Declaration.lean)
+For simultaneous file bindings, `DestructuredAt.grouped` records
+[`Keys.SupportedAt`](../../../Silmaril/Logic/Lem/Pattern/Linker/Keys/Declaration.lean)
 for every resolved binder. Each key promised by a local signature must
-match the complete monomorphic scheme. An ambiguous carrier requires
+match the complete scheme, including its quantifier count. An ambiguous carrier requires
 grouping evidence for the preceding RHS and a projection from its key.
-`Keys.BinderKey` requires a key for each ambiguous binder, even
+`Keys.BinderKeyAt` requires a key for each ambiguous binder, even
 without a signature. Its `origin` relates the projection to the
 initializer in the scope preceding **all** the binders.
-`Destructured.grouped` locates these keys in the resulting world.
+`DestructuredAt.grouped` locates these keys in the resulting world.
 These checks supplement the first-match and simultaneous-value rules.
 
 ### Results of pattern expressions
@@ -1247,6 +1249,600 @@ models. All functions are total. The translation can duplicate scrutinees,
 selectors and bodies. These theorems specify values, without an evaluation
 order or cost guarantee.
 
+## Reading the original arms of a saved definition
+
+Import [`Pattern.Source.Standard`](../../../Silmaril/Logic/Lem/Pattern/Source/Standard.lean)
+to use the [mixed source reader](lem-expression-reader.md) with the
+pattern views of a prepared Standard development. For a definition job,
+use its original namespace `ns`, parameter names `ps` and RHS, and the
+corresponding typed `World.bodyAt` term in the same world. With
+`Reconstruction.Expression` open, the call has the following form.
+
+```lean
+let pat := Pattern.Source.standard p (.refl _) w hr hd ns ps p.hooks
+Read.read w ns _ _ pat.step 64 [] Fin.elim0 rhs.val body
+```
+
+Here `hr` identifies the world's rules and `hd` its type model. In a
+larger policy, pass the Standard component and the combined hooks.
+Use `(pat.sum other).step` to let the other profile read a child of any
+arm or a pattern inside its own children. The expressions suggested by
+`hooks.runGroup` go through both an exact assembly check and recursive
+reading of every child. The linker and the syntax reader each decrease
+their own depth limit. `Pattern.Source.propose` also accepts an
+independent callback for suggesting child terms.
+
+The [source rules](../../../Silmaril/Logic/Lem/Pattern/Source/Defs.lean)
+use the original `match`, `let`, `function` or `fun` node.
+`Arms` requires a nonempty sequence of linear, resolved patterns with
+consistent tuple arities. It contains no RHS translation. Each child site
+fixes a source node and its own ordered context. The first child of a
+match or let is the input in the outer scope. `Arms.locals` gives the
+exact prefix of bound names on each RHS, ahead of the outer locals.
+`Tree.typing` yields the source judgment, including each RHS, even
+for an unreachable row.
+
+The [priority rules](../../../Silmaril/Logic/Lem/Pattern/Source/Rows.lean)
+use `Pat.Matches`. `Arms.Priority` excludes every earlier row.
+`Arms.unique` and `Arms.binds` give a unique index and environment,
+with values at the typed occurrences of the source names. The
+[interpretation laws](../../../Silmaril/Logic/Lem/Pattern/Source/Thms.lean)
+`input_hit`, `function_hit` and `Arms.select_iff` characterize the
+result using arbitrary open child meanings. A saturated function packs
+its arguments in source order. On a hit the choice of miss value is
+immaterial.
+
+`standard_licensed` derives the local lowering rule from the strict
+pattern component. `realizes` proves the local value equation for the
+resolver's model with faithful primitive, view and list imports.
+Use `realizesAt` with `meaningAt` to transport this equation across an
+equality of type models. `Licensed.sum` and `Realizes.sum` compose the
+local laws. Given the ordinary data and list interpretations, `Read.Result.eval`
+then identifies the direct meaning of the whole tree with evaluation of
+the exact saved term.
+
+The [kernel example](../../../Silmaril/Logic/Lem/Pattern/Source/Example.lean)
+uses `Read.definition?` through a module alias. It recovers the
+original export key, file and RHS, reads
+`function (true,y) -> y | (x,y) -> x end` and proves the Boolean
+conjunction equation for the symbol's direct source meaning. Both rows match
+`(true,false)` and disagree on its answer. The
+[linked tests](../../../Silmaril/Logic/Lem/Pattern/Source/Tests.lean)
+exercise generated variants, polymorphic shadowing, imports, parameters and tuple
+lets on both target selections. Exchanging same-typed binders or
+changing or dropping a shadowed arm fails exact comparison. A callback
+that substitutes an old term for an unbound name passes assembly, but
+recursive reading rejects that name in the unreachable RHS.
+
+The standalone `Pattern.Source.standard` proposes matrices certified by
+`covered`. The local
+strict rule permits a weaker proof for a let whose initializer always
+matches. Specialized guarded-let code, optional point completions,
+unavailable symbol comparisons or missing type hints can still prevent
+reconstruction. Source types here are the linker's lowered types.
+Original tuple grouping is checked separately during file elaboration.
+The syntax reader makes no completeness or native backend claim.
+
+### Reading successful local lets
+
+[`Combined.reader`](../../../Silmaril/Logic/Lem/Reconstruction/Expression/Read/Combined/Defs.lean)
+and the whole-file `Combined.Guarded.expressionsWith` also reconstruct
+the selector saved for a successful list or unary constructor let.
+They compare the **exact term** at the parent and recursively check
+both children. No point completion is needed for either rule.
+
+* [`Pattern.Source.Guard.propose`](../../../Silmaril/Logic/Lem/Pattern/Source/Guard/Read.lean)
+  keeps the usual pattern node with the initializer and RHS. For a
+  refutable list let, `listRow` certifies the typed list spine and a
+  match at every visited input. `Guard.evaluation` proves that replacing
+  the matrix by this selector preserves the direct priority semantics.
+  The same `strict` condition still applies.
+* [`Guard.Unary.propose`](../../../Silmaril/Logic/Lem/Pattern/Source/Guard/Unary/Read.lean)
+  records the original application and the unshadowed constructor path.
+  The resolver must identify the same specialized injection as the
+  pattern. The payload is checked in the outer scope and the RHS in
+  the extended scope. The public constructor symbol can be a different
+  copy from the datatype operation used by the linker. `Runtime.maker`
+  proves the lexical head lowers to an introduction with the required
+  meaning at every type and value assignment. The reader never equates
+  the two symbols.
+
+[`Unary.Row.priority`](../../../Silmaril/Logic/Lem/Pattern/Source/Guard/Unary/Thms.lean)
+requires only the resolved row and irrefutability of its inner pattern.
+For any payload, the complete pattern wins with the same bindings.
+`Arms.binds` tracks their occurrences and `Arms.select_eq` allows any
+default on a miss. Both readers supply `licensed` under inclusion of the
+pattern rules, and `realizesAt` in the designated runtime. A custom client
+can use `Mixed.withMaker` or keep `Mixed.proposer`, which has no unary
+maker. Neither extension grants permission to partial cases or functions.
+The [list](#successful-list-lets) and [constructor](#successful-constructor-lets)
+checks are sufficient conditions. A successful let outside those
+conditions may still lack a source tree.
+
+[Tests](../../../Silmaril/Logic/Lem/Pattern/Source/Guard/Tests.lean) run the
+original `Exps.test67a` and `Pats3.test33` with reduced imports on both
+targets. Kernel equations give their recovered meanings as 2 and 4 for
+any certificate at the public names. The kernel constructs a certificate
+for a two-file Boolean identity that nests both lets and rejects changes
+to the tag, payload and selected binder. Executable checks also cover
+a short list, unknown length and a shadowed module name.
+
+A [polymorphic regression](../../../Silmaril/Logic/Lem/Pattern/Source/Guard/Unary/Tests.lean)
+links the [Maybe declaration](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/maybe.lem#L15-L17).
+Both `Unary.names?` and `Runtime.maker` reject the published
+`Maybe.Just` symbol in place of the allocated injection. The maker's
+curried expression head also differs from that public symbol. The kernel
+proves both distinctions and equality of the three functions at every
+payload type on both selections.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Pattern.Source.Guard.Tests +Silmaril.Logic.Lem.Pattern.Source.Guard.Unary.Tests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Pattern.Source.Guard.Tests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Pattern.Source.Guard.Unary.Tests
+```
+
+#### Inferring a local initializer from its uses
+
+The [pinned local binding rule](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L1673-L1711)
+checks the initializer before [extending the scope of the body](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L1337-L1341).
+All names from a tuple enter scope together. A local function has one
+arrow type for all its uses, even when the whole definition generalizes.
+
+```text
+val pair : bool -> list bool
+let pair x = let (x,y) = ([],x) in if y then x else [y]
+let keep = let f _ f = f in f
+```
+
+In `pair` the second initializer component refers to the outer Boolean.
+The body fixes the empty list's element type. In `keep` the initializer
+returns its second argument, and the body returns the function.
+[Kernel tests](../../../Silmaril/Logic/Lem/Pattern/Source/Guard/Local/Tests.lean)
+recover both exact bodies and prove the results, including `keep` at
+every assignment of its two type parameters.
+
+When synthesis without a type hint fails, [`Mixed.patternInput`](../../../Silmaril/Logic/Lem/Reconstruction/Expression/Read/Mixed/Defs.lean)
+reuses `Linker.withInput` with the original binding and body as a
+single row and the issued result type. This changes only the search
+for a child term. All children and the exact matrix or selector still
+need certificates. Missing or ambiguous proposals can still decline.
+
+[`Guard.local_binding`](../../../Silmaril/Logic/Lem/Pattern/Source/Guard/Local/Thms.lean)
+derives a unique matching environment, the occurrence of each
+binder and the body's value there for arbitrary child meanings on a hit.
+`Guard.eval_local_binding` derives the hit from the strict condition
+for the emitted local node. In the [eleven original bindings](../../../Silmaril/Logic/Lem/Pattern/Source/Guard/Local/Original.lean),
+only [Pats3.test36](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/tests/backends/pats3.lem#L217)
+requires a separate file-scoped grant. Its local function takes a
+singleton list pattern. The one call on a singleton cannot establish
+totality on all lists.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Pattern.Source.Guard.Local.Tests +Silmaril.Logic.Lem.Pattern.Source.Guard.Local.Original
+```
+
+#### Inferring tuple grouping from a later operand
+
+Suppose the imported `first` has type
+`forall 'a. ('a -> bool) -> list 'a -> bool`. The grouping of the
+list element can determine the whole domain of a local function.
+
+```text
+type triple = bool * bool * bool
+type generator = bool * (triple -> bool)
+val apply_first : list generator -> triple -> bool
+let apply_first gs pick =
+  let pick g = match g with (_name, f) -> f pick end in
+  first (pick) gs
+```
+
+The initializer captures the outer triple `pick`. The argument of
+`first` is the new function `pick`. Solving for its Core type alone
+would also allow `f` to take a pair whose second component is a pair.
+
+If ordinary checking fails and the inferred function lacks a source
+key, [`Keys.Context.functionKey?`](../../../Silmaril/Logic/Lem/Pattern/Linker/Keys/Local/Defs.lean)
+can read the later operands with the new name masked. The consumer's
+source scheme suggests a grouped arrow. The returned evidence includes
+`Shape.Of` for the initializer in the outer scope and `Keys.Supplies`
+for the body in the extended scope. The latter identifies the unqualified
+name, the exact grouped arrow at that argument and the grouping of
+every later operand. `Supplies.grouping` derives the body's grouping.
+[The linker](../../../Silmaril/Logic/Lem/Pattern/Linker/Expression/Check.lean)
+rechecks both children with the composed hooks and requires the usual
+pattern coverage. The search follows applications, parentheses and
+blocks. It stops at other binders and needs a known result key.
+
+The [kernel example](../../../Silmaril/Logic/Lem/Pattern/Linker/Keys/Local/Tests.lean)
+proves `apply_first ((tag, f) :: rest) x = f x` for any tag, callback,
+tail and triple on both targets. A consistently nested pair also
+links. Mixing the two groupings at the captured argument or at either
+of two lists sharing the same type parameter fails.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Pattern.Linker.Keys.Local.Tests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Pattern.Linker.Keys.Local.Tests
+```
+
+#### Recovering captured arguments from a decision
+
+In [Cmm.each_empty](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/cpp/cmm.lem#L315-L320)
+both arms of a local function pass the enclosing `X` to a generator.
+The file checker knows `X` is a triple. The reader's Core context
+alone cannot distinguish it from an explicitly nested pair. Even a
+hint for the local function's entire arrow can leave `setgen X`
+without enough information for a second elaboration.
+
+When synthesis fails, the [pattern reader](../../../Silmaril/Logic/Lem/Pattern/Source/Matrix/Defs.lean)
+can use the operands in the issued decision. A first row that resolves
+to a single binder supplies the complete input. For a match or
+function, the reader visits the successful branches in order, removes
+the applications to selectors and opens the binders in the original
+row scopes. For a function, `Recursion.Ranked.narrow` checks that
+removing the temporary packed argument reverses a weakening.
+
+[`Matrix.head_compileWith` and `Matrix.body_compile`](../../../Silmaril/Logic/Lem/Pattern/Source/Matrix/Thms.lean)
+prove exact recovery of the relocated closed head and the unrelocated
+open body respectively, at every row index and for arbitrary fallback
+code. `Matrix.boundInput_bind` recovers the initializer at a resolved
+binder. These equations need no exhaustiveness hypothesis.
+
+Extraction only proposes children. Acceptance still requires recursive
+reading of every original child, the strict hit or coverage condition
+and exact comparison of the whole decision, including tests, selectors
+and fallback. The first-match and binder theorems above apply unchanged.
+Source tuple grouping still requires the file check. The reader cannot
+in general recover a scrutinee erased by the compiler.
+
+The [regression](../../../Silmaril/Logic/Lem/Pattern/Source/Matrix/Tests.lean)
+uses two different payload types, exercises both arms, and rejects a
+missing arm, exchanged arms and an unbound name. An importing client
+accepts the triple and rejects the nested pair on both selections.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Pattern.Source.Matrix.Tests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Pattern.Source.Matrix.Tests
+```
+
+### Recovering an installed step
+
+When exact re-emission fails, a derivation may already contain the
+required premises. Import
+[`Pattern.Source.Installed`](../../../Silmaril/Logic/Lem/Pattern/Source/Installed.lean).
+`installed` recovers the original `Form` at the exact ordered sites of
+any strict `Linker.Denotes` derivation. It proves `strict` there and
+identifies the implemented value with the direct source meaning after
+any faithful model inclusion. Each open child meaning must agree with
+its mapped term. The proof uses the winning row and rebuilds an
+indexed family of patterns from the alignment of the two lists.
+
+For a required pattern node, `Linker.origin_in` and
+`Linker.GovernedExpr.standard` can recover the origin from `Lowers`.
+`Pattern.Source.origin` supplies the interpretation above in the
+later runtime and a lowering for every child in that world.
+`Reconstruction.Expression.lowers_iff` can recover their derivations.
+These are existence results. They require no symbol comparison, depth
+limit, automatic coverage decision or agreement with the canonical
+parent code. They do require the strict rule at the original node.
+
+The [guarded let example](../../../Silmaril/Logic/Lem/Pattern/Source/InstalledTests.lean)
+checks `let [x;y] = [false;true] in y` after import. The list pattern
+misses on an empty list. The kernel verifies that the standalone proposer
+declines the saved body, that the guarded checker justifies that exact
+body, and that its recovered source rule returns true.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Pattern.Source.Example +Silmaril.Logic.Lem.Pattern.Source.Tests
+lake build --wfail +Silmaril.Logic.Lem.Pattern.Source.InstalledTests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Pattern.Source.Example
+lake env leanchecker --fresh Silmaril.Logic.Lem.Pattern.Source.InstalledTests
+```
+
+### Simultaneous pattern declarations in a whole file
+
+The [pinned typechecker](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L2409-L2436)
+retains a variable map and one initializer for a destructuring definition.
+In the [whole-file reader](../../../Silmaril/Logic/Lem/Pattern/Source/Whole/Read.lean)
+one installation covers all names introduced by that declaration.
+
+For example, these two files expose three names and two names respectively.
+
+```text
+(* base.lem *)
+type box = Wrap of bool * bool
+let ((left,right) as whole) : bool * bool = (true,false)
+
+(* use.lem *)
+open import Base
+let Wrap first second = Wrap right left
+```
+
+For a Standard plan `a` and an existing `Whole.ReaderAt` named `R`,
+use `R.union (Pattern.Source.Whole.standard a R)`. For a larger policy
+use `Pattern.Source.Whole.reader a inc hooks R` as the installation
+component. Neither changes the expression callback. Only plain value
+jobs recognized by `Pattern.Linker.lhs?` are eligible. Named equations,
+constrained functions and pattern directives keep their own readers.
+
+The [header](../../../Silmaril/Logic/Lem/Pattern/Source/Whole/Defs.lean)
+records the resolved linear pattern, its type, the result
+annotation and all fresh exports in scope order. The plan has one
+operand, the written body in the preceding namespace with the shared
+type parameters and no local value binders. A constructor-headed lhs introduces no lambda around
+that body. Even a wildcard with no exports must have a typed initializer.
+
+`Header.Registered` requires a canonical symbol of the right scheme
+and the actual inferred grouping at each slot. It reuses the
+[linker’s binder keys](../../../Silmaril/Logic/Lem/Pattern/Linker/Keys/Declaration.lean).
+An ambiguous product needs a key derived from the initializer and
+projected through the source pattern. A pending signature must agree
+with the binder. `Header.Registered.after` preserves the evidence in
+subsequent files.
+
+Rechecking the annotated initializer supplies a candidate only. The
+expression reader must recover the written body at that exact term.
+For **every** binder, `original?` compares its projection, transported
+through the actual symbol map, with the original saved body at the
+canonical key. An inline replacement cannot supply this evidence.
+Missing bodies, unsupported comparisons, an unproved match or an
+unreadable child stop this reader.
+
+[`Header.Matches.simultaneous`](../../../Silmaril/Logic/Lem/Pattern/Source/Whole/Thms.lean)
+uses the active runtime and realization of the child's extension forms.
+For every type assignment the written initializer matches in a unique
+environment. Each slot comes from its typed occurrence. Every canonical
+export still equals its slot after any later extension. For monomorphic
+exports `Header.Matches.allowed` connects the occurrences to the [file's name check](lem-coverage.md#variable-names-on-nominal-types-77).
+For the shared Combined profile, use `Guarded.realizes` for the
+extension hypothesis.
+
+The [two-file test](../../../Silmaril/Logic/Lem/Pattern/Source/Whole/Tests.lean)
+proves batch coverage and rejects the other Boolean's projection.
+Both targets reject swapping an imported triple with a nested pair
+of the same Core type. The
+[mixed test](../../../Silmaril/Logic/Lem/Pattern/Source/Whole/MixedTests.lean)
+uses the shared [Combined reader](../../../Silmaril/Logic/Lem/Reconstruction/Expression/Read/Combined/Guarded.lean)
+to prove batch coverage of the ordered match on both targets and
+compute its two Boolean results in Lean. An executable regression
+also reads a two-file record and vector example.
+
+Pinned Lem accepts all three examples in source mode. Its HOL4 and
+Isabelle printers reject the top-level alias and record patterns.
+OCaml agrees on the match and on the constructor example after adding
+parentheses around `Wrap first second`. The standalone vector example
+lacks the OCaml prelude operation `Vector.vector_access`. The proofs
+concern the linked runtime. Neither external prover was run.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Pattern.Source.Whole.Tests +Silmaril.Logic.Lem.Pattern.Source.Whole.MixedTests
+```
+
+#### Matching a file initializer
+
+```lem
+let [x] = [true]
+let [a;b] = [true;false]
+let [f;g] = [(fun x -> x);(fun y -> y)]
+```
+
+[`Linker.Hits p u`](../../../Silmaril/Logic/Lem/Pattern/Linker/Declaration/Defs.lean)
+requires a relational match of the checked initializer in the preceding
+runtime at **every** type assignment. For the exported projections,
+`binds_iff_hits` proves this condition necessary and sufficient.
+`autoHit` accepts a proof of totality or reuses the [list spine
+check](#successful-list-lets). Length alone cannot justify element tests.
+
+For other proofs, implement [`Linker.HitCheck w`](../../../Silmaril/Logic/Lem/Pattern/Linker/Declaration/Check.lean).
+Return evidence for the supplied pattern and term, or decline.
+`hits_iff_test` lets a client prove the full Boolean test at every
+assignment. Pass the same provider to `Pattern.Source.Whole.withHits a inc hooks certify`
+and to `Pattern.Source.Whole.reader a inc extendedHooks R (certify := certify)`
+where `extendedHooks` is the result of `withHits`. The reader checks
+the written operand and each saved projection again. `Original.after`
+preserves those equations. [`Linker.project_targets`](../../../Silmaril/Logic/Lem/Pattern/Linker/Declaration/Targets.lean)
+identifies each slot in the induced HOL4 and Isabelle/HOL models under
+any model-preserving import. Changing the interpretation of an old
+symbol can require a fresh proof.
+
+The [tests](../../../Silmaril/Logic/Lem/Pattern/Source/Whole/HitTests.lean)
+continue with an importing file and prove both functions are identities.
+A monomorphic client proves `let [true;a;b] = [true;false;true]` by
+evaluating the full test. Changing the first element to `false` fails.
+[Pinned Lem](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L2409-L2436) typechecks both `let [x] = [true]` and `let [x] = [true;false]`.
+Its OCaml output raises `Match_failure` on the latter. Lean refutes that
+match in every model of the list and pattern operations. No default
+value is installed on a miss. Neither external prover was run.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Pattern.Source.Whole.HitTests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Pattern.Source.Whole.HitTests
+```
+
+#### Polymorphic pattern exports
+
+Consider the following two files.
+
+```text
+(* pair.lem *)
+let (f,g) = ((fun x -> x),(fun y -> y))
+let a = f ()
+let b = f true
+
+(* client.lem *)
+import Pair
+let c = Pair.g false
+```
+
+The [Lem manual, §§7.4–5, 7.8, 7.14 and 7.16–17](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/doc/built-doc/lem-manual.html)
+describes the pattern and declaration syntax. The pinned typechecker
+[checks the definition](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L2484-L2490)
+and [assigns the same quantifiers to each name](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L1970-L2007).
+Its printed environment gives `f` the scheme `∀ α β. α → α` and
+`g` the scheme `∀ α β. β → β`. A parameter absent from one binder’s
+type is called *phantom*. It remains independently instantiable.
+
+| Name | Scheme | Arguments at the call |
+| --- | --- | --- |
+| `a` | `∀ γ. unit` | `f [unit, γ]` |
+| `b` | `∀ γ. bool` | `f [bool, γ]` |
+| `c` | `∀ γ. bool` | `g [γ, bool]` |
+
+[`Linker.inputPlan`](../../../Silmaril/Logic/Lem/Pattern/Linker/Declaration/Check.lean)
+uses a complete pattern type when available. Otherwise it solves
+constraints from the pattern and initializer together, keeping written
+type variables rigid. It uses the solution only as a type hint. The
+active hooks recheck the initializer before any binder enters scope.
+`Initializer.quantifies` requires distinct parameters occurring in the
+complete input type for a polymorphic publication. The empty publication
+stays monomorphic. Each projection inherits the same parameters and
+the same match, grouping, freshness and saved-body checks.
+`Header` defaults to the empty parameter list. The original
+`destructure`, `checkBindings` and `read?` accept monomorphic inputs.
+
+For an unsigned declaration applying a global with phantom parameters
+directly to a ground argument,
+[`AppliedScheme`](../../../Silmaril/Logic/Lem/Elaboration/Code/Application.lean)
+records the resolved symbol, the checked argument and the complete
+substitution. [`Forwards.instances`](../../../Silmaril/Logic/Lem/Elaboration/Resolve/Instances/Thms.lean)
+proves that a type vector gives the checked domain if and only if it
+factors uniquely through that substitution. The result type alone
+cannot determine the phantom arguments. The scalar hook and reader
+use `Basis.includeAt` so the symbol for `()` reduces in the kernel.
+`Library.Adapter.importsAt_eq` and `Standard.scalarAdapter` identify
+the imports and adapter with the existing carrier transport.
+
+The [kernel tests](../../../Silmaril/Logic/Lem/Pattern/Source/Whole/PolymorphicTests.lean)
+certify both file histories, both identity functions and the three
+argument vectors. They check the unit and Boolean source values and induced
+HOL4 and Isabelle readings. Replacing the phantom variable of `b`
+with `bool` preserves the result but fails the saved-body check.
+Other controls reject the wrong scheme for `g`, duplicate names,
+self-application, a mismatched annotation and overapplication. The
+executable tests include forward-reference rejection, nested tuples,
+annotations and `val` promises. The paired replay checks the same
+sources, the five printed schemes and both printers with pinned Lem.
+
+The direct application rule requires unambiguous tuple grouping and
+a ground argument. The optional restricted-name pass for file patterns
+requires monomorphic exports.
+
+### Hidden type arguments in assertions
+
+The default reader checks this entire file on both selections.
+
+```lem
+let (f,g) = ((fun x -> x),(fun x -> x))
+let u = f ()
+assert p : f true
+```
+
+`u` and `p` use the same scheme for `f`. Their instances are
+`[unit, α]` and `[bool, β]`, respectively. The assertion is a schema
+in `development.obligations`. It binds one type parameter and no
+term inputs. Use `Shallow.namedObligation` to retrieve it.
+`development.claims` contains only concrete observations.
+
+[An importing client](../../../Silmaril/Logic/Lem/Pattern/Source/Whole/PhantomTests.lean)
+defines `nested = f (g true)` and asserts the same expression. The
+outer reference uses `[bool, α]`, the inner one `[β, bool]`. The
+reader checks both occurrences independently even for `f (f false)`.
+The first two assertions hold at all pointed carriers in the linked
+runtime. The last assertion is false. The test proves the same results
+for the induced HOL4 and Isabelle sentences.
+
+For closed expressions, [`Phantom.application?`](../../../Silmaril/Logic/Lem/Elaboration/Code/Application.lean)
+uses the existing resolution and inference rules. Every remaining type
+variable must occur in its own hidden argument position of the typed
+tree. The visible types must be ground and have unambiguous grouping.
+A reservation or an active hook at any node prevents this route from
+taking over. It handles global references, Boolean literals, applications,
+parentheses and blocks. The direct rule still handles `f ()`. Mixed
+nested calls requiring a literal hook, an annotation, class resolution
+or local binders are outside this joint rule.
+
+The [instance theorems](../../../Silmaril/Logic/Lem/Elaboration/Resolve/Phantom/Thms.lean)
+use the solution of the joint constraints and the ordered hidden slots
+of the actual term. Every well-typed resolution of the same source
+arises from exactly one substitution. Each substitution gives back its
+full argument vector, and evaluation agrees at those arguments in
+every model. Given an exact match between the lexical claim and
+`Phantom.claim?`, `Phantom.claim_holds_iff` equates linked satisfaction
+with satisfaction of all typed resolutions in the restricted model.
+The result does not require parametricity.
+
+A test model of a fresh Boolean function negates its input when the
+hidden carrier has more than one element. Two calls cancel when
+both use the same carrier. They do not cancel at `Unit` and `Bool`.
+The paired replay also checks the original sources, rejected applications,
+the inferred schemes and all three printed assertions in order. External
+prover acceptance of the generated files is unverified.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Pattern.Source.Whole.PolymorphicTests \
+  +Silmaril.Logic.Lem.Pattern.Source.Whole.PhantomTests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Pattern.Source.Whole.PolymorphicTests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Pattern.Source.Whole.PhantomTests
+python3 -B tests/lem/paired_source.py /path/to/lem
+```
+
+### Registered String and Set pattern families
+
+The pinned [String declaration](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/string.lem#L144)
+is exhaustive. The [Set declaration](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/set.lem#L220)
+is inexhaustive. Standard publishes the family in the namespace and
+leaves the runtime world unchanged. Neither directive contains an
+expression operand.
+
+For a prepared Standard policy `p` included in the active rules by
+`inc`, add the [installation reader](../../../Silmaril/Logic/Lem/Pattern/Source/Whole/Families/Read.lean)
+to the existing bundle. Keep the enclosing expression hooks.
+
+```lean
+bundle.union (Reconstruction.Whole.Bundle.ofInstall
+  (Pattern.Source.Whole.Families.reader p inc))
+```
+
+The reader checks the actual identity extension, exact metadata,
+family spelling and flag, the existing library checks on the preceding
+definitions, and registration of the written names in the resulting
+scope. Set also requires the mathematical collection supply.
+[`Header.bindings`](../../../Silmaril/Logic/Lem/Pattern/Source/Whole/Families/Thms.lean)
+recovers the lexical keys, complete schemes and availability of saved
+bodies for both constructors and the case function.
+
+`Registered.meaning` applies again in a later world with the same
+rules and carriers when the two names resolve to the family there.
+It gives both specialized heads of the actual Standard resolver at
+every lexical type arity. An empty byte list or a first byte and tail
+accounts for every string. The two string views have coverage routes.
+The set views have none. They recognize exactly the empty set and
+singletons at any element type. Both tests fail on every other set,
+including infinite sets.
+
+`Cases.Inverse.matches_empty` preserves the input environment.
+`matches_more` passes the exact payload to an arbitrary subpattern
+and retains all of its bindings. `miss` is independent of the selector
+default. These laws use the primitive inclusions in the preceding
+world. A printer token or a live scheme gives no equation for an
+arbitrary named eliminator. For the specific parsed String equations,
+see [`Strings.Source.case_eq` and `pattern_agreement`](../../../Silmaril/Logic/Lem/Library/Strings/Source/Thms.lean).
+
+The [kernel tests](../../../Silmaril/Logic/Lem/Pattern/Source/Whole/Families/Tests.lean)
+read both directives with reduced imports for both target selections.
+For String, all seven jobs of that two-file example pass the Standard
+whole-file reader. `reportLinked_all` gives a certificate for the
+complete history, including both saved conversion bodies and the
+written `empty_string` initializer. The final symbol check also
+proves that `toCharList` and `toString` realize their byte-list
+interpretations. The Set check here concerns the registration only.
+Changing the flag, order, eliminator, owner, publication, transition
+or Set support must fail the registration check.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Pattern.Source.Whole.Families.Tests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Pattern.Source.Whole.Families.Tests
+```
+
 ## Explicit partial matches
 
 Standard and the standalone pattern linker require coverage for explicit matches.
@@ -1423,6 +2019,46 @@ output. No printer agreement on a missing case is assumed.
 lake build --wfail +Silmaril.Logic.Lem.Pattern.Partial.Function.Tests \
   +Silmaril.Logic.Lem.Pattern.Partial.Policy +Silmaril.Logic.Lem.Pattern.Linker.Constraints.Thms
 ```
+
+### Reading completed matches across imports
+
+[`Pattern.Source.Completion.Listed.reader`](../../../Silmaril/Logic/Lem/Pattern/Source/Completion/Listed.lean)
+uses one Whole alignment for a linked history. For a policy permitting
+partial matches throughout a batch of parsed files, use
+
+```lean
+let R := Pattern.Source.Completion.Listed.reader p inc
+  (files.map Surface.File.filename) B.install hooks grant none
+R.readBuild? build rfl rfl
+```
+
+`inc` embeds the prepared Standard rules in the active policy.
+The [ordinary guarded reader](lem-positive-tests.md#reading-a-completed-body)
+runs first in the world and namespace of each job. For an optional
+match, lambda or function, `grant` must supply inclusion of that
+specific completion rule. A refutable `do` instead needs the actual
+point symbol in the policy basis, disabled above by `none`.
+Installation selectors and their laws pass through `B.install`
+unchanged. The reader compares the proposed term with the issued
+term and reads the original children, including shadowed arms.
+
+The optional tag keeps the full lexical filename.
+`Listed.Tag.issuing` identifies it from the source node.
+`Listed.Tag.permitted` proves membership in the supplied list
+and agreement at both ends of every immediate operand and pattern
+span, including later arms. Each nested optional node is checked
+separately. Like Lem locations, these filenames follow preprocessor
+line directives. The check does not authenticate the physical file.
+Unlisted files retain strict reading. `Listed.licensed` and
+`Listed.realizes` lift the existing lowering and denotation laws.
+A completed match still uses first-hit bindings and the declared
+point on a miss. Reading it supplies no exhaustiveness proof.
+
+The [three-file test](../../../Silmaril/Logic/Lem/Pattern/Source/Completion/ListedTests.lean)
+proves that one `readBuild?` succeeds on each target, with two
+imported matches and an unlisted ordinary root. Removing an import
+from the list or changing the lexical file in a later arm makes
+the reading fail.
 
 ### Two PPC source slices
 

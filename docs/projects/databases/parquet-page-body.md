@@ -50,8 +50,9 @@ Resource limits are the separate `Fits`.
   success is `Expands` at the declared sizes within the limits.
 - `decode_specified_iff`: for the `Complete` codecs, UNCOMPRESSED and LZ4_RAW,
   `Payload.decode` succeeds exactly on `Expands` at the declared sizes within
-  the limits. The LZ4_RAW case uses `Lz4Raw.decode_complete`. Snappy
-  completeness is not yet proved.
+  the limits. The LZ4_RAW case uses `Lz4Raw.decode_complete`.
+- `decode_snappy_iff` gives the same exact-size and budget equivalence
+  separately for codec 1, using `Snappy.Wire.decode_iff`.
 - `prepared_v1_holds` and `prepared_v2_holds`: the existing
   `ScalarPage.PreparedWire` evidence yields `Holds` for a specified codec. V1
   also yields the level/value split of the expanded body. V2 also yields the

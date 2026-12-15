@@ -1,10 +1,12 @@
 module
 
 public import Silmaril.Formats.Feather.V1.Category.Defs
+public import Silmaril.Prelude.Bytes.Equiv.Thms
 import Silmaril.Proofs.Formats.Feather.V1.Category
 import Silmaril.Proofs.Formats.Feather.V1.CategoryOfPlain
 import Silmaril.Proofs.Formats.Feather.V1.CategoryComplete
 import Silmaril.Proofs.Formats.Feather.V1.CategoryCongr
+import Silmaril.Proofs.Formats.Feather.V1.CategoryColumnCongr
 
 public section
 
@@ -25,6 +27,17 @@ theorem readFile_sound {input : KBytes} {framing : LegacyFraming input} {table :
     (read : readFile framing = .ok (table, kinds, observation)) :
     ∃ columns, Wire framing table kinds columns observation :=
   Proofs.Formats.Feather.V1.Category.readFile_sound read
+
+/-- Every CATEGORY-profile witness is accepted by `readFile`, with exactly its
+metadata table, per-column kinds and ordered flat-table observation. Together
+with `readFile_sound`, this gives the reader / relation correspondence for the
+supported V1 table profile. Temporal metadata stay excluded because
+`Category.Wire` has no temporal column case. -/
+theorem readFile_complete {input : KBytes} {framing : LegacyFraming input} {table : Table}
+    {kinds : List Kind} {columns : List (List (Option Arrow.Value))}
+    {observation : V2.FlatTable} (wire : Wire framing table kinds columns observation) :
+    readFile framing = .ok (table, kinds, observation) :=
+  Proofs.Formats.Feather.V1.CategoryComplete.readFile_complete wire
 
 /-- A `plain` column has no union value. -/
 theorem plain_no_value {bytes : KBytes} {table : FBTable}
@@ -72,6 +85,27 @@ theorem readMetadata_ok_iff {input : KBytes} (framing : LegacyFraming input) (ta
     readMetadata framing = .ok (table, kinds) ↔ MetadataAt framing table kinds :=
   ⟨readMetadata_sound, readMetadata_complete⟩
 
+/-- The category metadata reader is invariant under content-equivalent
+metadata bytes, even when the full-file KBytes trees differ. -/
+theorem readMetadata_content {input input' : KBytes}
+    (framing : LegacyFraming input) (framing' : LegacyFraming input')
+    (same : framing.metadataBytes ≈ framing'.metadataBytes) :
+    readMetadata framing = readMetadata framing' :=
+  Proofs.Formats.Feather.V1.CategoryCongr.readMetadata_content framing framing' same
+
+/-- Metadata witnesses determine the same table and category kinds across
+well-formed KBytes trees with content-equivalent metadata bytes. -/
+theorem MetadataAt.unique_content {input input' : KBytes}
+    {framing : LegacyFraming input} {framing' : LegacyFraming input'}
+    {table table' : Table} {kinds kinds' : List Kind}
+    (rel : MetadataAt framing table kinds) (rel' : MetadataAt framing' table' kinds')
+    (same : framing.metadataBytes ≈ framing'.metadataBytes) :
+    table = table' ∧ kinds = kinds' := by
+  have h := (readMetadata_complete rel).symm.trans
+    ((readMetadata_content framing framing' same).trans (readMetadata_complete rel'))
+  simp only [Except.ok.injEq, Prod.mk.injEq] at h
+  exact h
+
 /-- For a fixed framing, the metadata bytes determine the table and the
 per-column kinds. -/
 theorem MetadataAt.unique {input : KBytes} {framing : LegacyFraming input}
@@ -81,6 +115,20 @@ theorem MetadataAt.unique {input : KBytes} {framing : LegacyFraming input}
   have h := (readMetadata_complete rel).symm.trans (readMetadata_complete rel')
   simp only [Except.ok.injEq, Prod.mk.injEq] at h
   exact h
+
+/-- A categorical column witness transports across well-formed,
+content-equivalent `KBytes`, keeping the same metadata and projected category
+cells exactly. This theorem is only for one `CategoryColumnWire`; it does not
+lift to whole-file transport. -/
+theorem CategoryColumnWire.congr_of_equiv {input input' : KBytes}
+    (inputWf : input.wf = true) (input'Wf : input'.wf = true)
+    (content : input ≈ input') {numRows start : Nat} {column : Column}
+    {metadata : Levels} {cells : List (Option Arrow.Value)}
+    (range : start + extent column (.category metadata) ≤ input.len)
+    (wire : CategoryColumnWire input numRows start column metadata cells) :
+    CategoryColumnWire input' numRows start column metadata cells :=
+  Proofs.Formats.Feather.V1.CategoryColumnCongr.categoryColumnWire_congr_of_equiv
+    inputWf input'Wf content range wire
 
 /-- The metadata reader depends on the framing only through the input bytes:
 two framings of the same input give the same result. -/

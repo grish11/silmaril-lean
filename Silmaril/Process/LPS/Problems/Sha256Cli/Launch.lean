@@ -621,8 +621,7 @@ theorem launchObligation : LaunchObligation := by
   have rsp : core₀.read .rsp = en.sp := rfl
   have rdx : core₀.read .rdx = 0 := rfl
   have rip : core₀.rip.toNat = 0x4000f0 := by
-    simp only [core₀, initial, X86Launch.init, initConfigWithStack, x86WithFlagOracle, x86ExtNative,
-      x86Ext, Silmaril.X86.State.write]
+    change (BitVec.ofNat 64 snapshot.image.initPc).toNat = _
     rw [initPc_eq]; rfl
   have memEq : (initial oracle limit en inp).ms.native.m.memory = mem₀ en inp := rfl
   have spStack : ∀ access : Silmaril.Process.Access, access ≠ .execute → ∀ (lo n : Nat),

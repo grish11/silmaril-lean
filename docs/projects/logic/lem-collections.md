@@ -289,6 +289,50 @@ make check CHECK_TARGETS='+Silmaril.Logic.Lem.Library.Collections.Adapter.Tests 
 [find]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/map_extra.lem#L17-L24
 [convert]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/relation.lem#L32-L36
 
+### Checking the original installation in other models
+
+[Collections.Installation.Thms](../../../Silmaril/Logic/Lem/Library/Collections/Installation/Thms.lean)
+supplies Whole callbacks for the six collection modules. For a linked
+setup `c`, combine `Installation.standard c.prepared c.incl` with
+the other bundles using `Bundle.union`. Keep `c.hooks` when calling
+`readerWith`. If HOL4 uses `Ordered.policy p arb`, include
+`Installation.ordered p arb incOrdered` as well. The latter requires
+the inclusion of that policy in the active one. Under an outer
+`Unfoldr.rules` use `Component.right` for this inclusion.
+
+The [live checker](../../../Silmaril/Logic/Lem/Library/Collections/Installation/Defs.lean)
+validates the scoped signature, ASCII alias, publication, projected
+class requirements in order, exact polymorphic input and single
+definition note. `Binding.input` identifies the same symbol in the
+initial component. `linked` requires an occurrence in the actual
+history and an admitted model. `target_exports` instead takes a target
+model satisfying the compiled defining equations. Both give equality
+of the export and the incoming symbol through the actual suffix.
+
+By `Exports.reference_iff`, a lifted implementation describes the
+export exactly when it describes that symbol. `Exports.apply` then
+removes the ordered dictionary prefix. Arbitrary candidate inputs may
+depend on those dictionaries. In the designated runtime,
+`Binding.realized` gives the supplied operation directly. The
+[map union biases](#finite-maps-and-the-two-unions), finiteness
+conditions and [HOL4 choice of an arbitrary function](#hol4-arbitrary-ordered-conversion)
+still apply.
+
+The [type-only checker](../../../Silmaril/Logic/Lem/Library/Collections/Installation/Unavailable.lean)
+requires a missing supply and checks either an unchanged world for
+a comparison specification or a single qualified note for an extremum.
+`typeOnly_valid` gives unchanged lookups and interpretations.
+`Missing.absent` rules out both ordinary and specialized symbols
+throughout a separated build containing the job.
+
+The [kernel fixture](../../../Silmaril/Logic/Lem/Library/Collections/Installation/Tests.lean)
+reads both supplemented profiles and rejects a same-scheme substitution,
+a changed note, reordered requirements and an extra step.
+
+```sh
+make check CHECK_TARGETS='+Silmaril.Logic.Lem.Library.Collections.Installation.Tests'
+```
+
 ## Bounded and unbounded set iteration
 
 [Set.leastFixedPoint][set-bounded] returns the current set at zero
@@ -945,8 +989,8 @@ definition via domain membership. Both selections keep two type
 parameters, three residual dictionary inputs and one key.
 Empty membership reduces to false independently of those inputs.
 
-These graph laws compare mathematical interpretations. They leave
-printer correctness and equality with custom dictionaries open.
+The [target translation](#preserving-the-ordinary-map-quantifiers-in-hol)
+uses these laws for checked polymorphic definitions and typed assertions.
 The HOL4 finite-map correspondence requires a finite domain.
 
 ```sh
@@ -1109,6 +1153,127 @@ Both scripts accept the path to a local Lem Git repository.
 [map-finite]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Maps/Finite.lean
 [map-counterexample]: ../../../Silmaril/Proofs/Logic/Lem/Library/Collections/Client/Schemas/Maps/Expressions.lean
 
+### Preserving the ordinary Map quantifiers in HOL
+
+[Maps.Lowering][lowering] provides an opt-in translation. On the
+[original eight assertions][map-quant] the choice of translation matters.
+
+| Assertions | Ordinary definitions | Entrywise replacements | Derived terms |
+| --- | --- | --- | --- |
+| `any_0`, `any_2`, `all_1`, `all_3` | true | true | true |
+| `any_1`, `any_3`, `all_0`, `all_2` | false | true | false |
+
+[Definitions][lower-defs] are obtained by `definitions? d linked ready`
+from a successful link with collection support. The checker resolves
+both polymorphic symbols, verifies the saved use of `all` by inline
+`any`, then checks the universal binders, lookup, allocated Maybe
+constructors and structural comparison in the expanded bodies.
+`Definition.law` quantifies over both type parameters, every residual
+dictionary, predicate and map. The verified method compares Maybes by
+identity. A different comparison needs its own proof.
+
+[Printer inspection][lower-printers] checks the selected map type,
+empty, update, graph and quantifier directives. In HOL4 the lexical
+operand of `FEVERY` resolves to [Tuple.uncurry][lower-uncurry]. Its
+saved body and `UNCURRY` directive are checked. There is no separate
+HOL4 `any` override. In Isabelle, [map_all and map_any][map-all-isa]
+are input abbreviations for bounded quantification over
+[map_to_set][lower-isa-graph]. Printer recognition alone grants no
+semantic equation.
+
+[Native.lower][lower-term] takes a ground instance, target
+(`false` for HOL4, `true` for Isabelle), reading and quantifier.
+It constructs a closed curried term. The `.entrywise` reading
+uses `FEVERY` and its negated dual, or `Ball` and `Bex` on the graph.
+The `.corrected` reading tests the characteristic function of the
+graph for equality with the constantly true predicate. It implements
+
+* `all` by entrywise universal quantification **and** a full graph.
+* `any` by entrywise existential quantification **or** a missing pair.
+
+This extra test is a derived mathematical translation. No upstream
+printer or Standard default has changed. [Native.operator_eq][lower-eval]
+identifies the entire corrected function with the linked operator on
+represented maps. `replacement_iff` characterizes agreement of the
+entrywise function for every predicate on a fixed map by fullness of
+its graph. [Native.hol4_lower and isa_lower][lower-targets] give the
+function denotation in target coordinates, including higher-order uses.
+The source type assignment uses the target key and value carriers.
+Isabelle can use the partial function directly. HOL4 can represent
+exactly the maps with finite domain by a unique finite table, given
+decidable key equality. The graph and quantifier proofs require no
+enumeration algorithm. `graph_image` and `fevery` relate the graph to
+[FMAP_TO_SET][lower-hol-graph] and [FEVERY_DEF][fevery] for any application
+function correct on the domain. Its off-domain values are immaterial.
+
+[Lowering.pair?][lower-reader] recovers the actual operator, both
+negations, dictionaries and the ordered writes at 16 and 36. It checks
+the complete typed sentence against the reconstructed application
+before unfolding the operators. `Paired.certificate` gives the signed
+ordinary result. `Native.read?` compares a proposed scoped operation
+tree with the entire typed lowering. Failure gives no verdict.
+The reader for these eight assertions is narrower than the reusable
+operator translation.
+
+#### Room satisfaction and its limits
+
+* `Paired.corridor` and `Paired.extension` preserve the sign in every
+  model reducing to the adapted development, whose sole admitted
+  interpretation is its runtime. This covers the ordinary internal
+  comorphisms. The signed certificates also characterize entailment.
+* [HOL4 declaration checks][lower-vocab] require `finite_map$fmap`
+  and the typed instances of `FEMPTY`, `FUPDATE`, `FEVERY`,
+  `FMAP_TO_SET`, pair construction, uncurrying, zero and successor.
+  `aligned_of_closed` needs their closed values in standard type
+  families. Boolean connectives and equality are derived internally.
+  `available` and `consistent` witness a separated signature and a
+  joint kernel model. In Isabelle the shared positional import table
+  uses characteristic predicates and partial functions.
+  `isa_canonical` and `isa_expanded` supply a representing model,
+  including after signature extension.
+* `Paired.hol4_iff` and `isa_iff` characterize satisfaction
+  agreement at the original typed sentence by equality of the two
+  computed signs, in any extension with the stated primitive
+  alignment or representing reduct. For `.corrected` this equality
+  is reflexive. For a discrepant row, `hol4_separates` and
+  `isa_separates` exclude **every** admitted source reduct.
+  `hol4_no_map` and `isa_no_map` use the model witnesses to exclude
+  a satisfaction-preserving sentence translation and reduct sending
+  this goal to its entrywise image. No expansivity or equation about
+  the truth of a claim is assumed.
+
+[The kernel replay][lower-replay] checks the directives, both operator
+laws, independent operand proposals and both signs for all eight
+original sentences with reduced imports. It checks both successful and
+rejected readbacks and audits transitive axioms. The intact regression
+also rejects an altered update and a lookup in place of a quantifier.
+The limits on intact-file evaluation above still apply. The target
+results concern internal HOL rooms with explicit primitive meanings.
+The scoped reader does not parse external prover output. Isabelle
+abbreviation names label operations in the table. No identity with an
+external kernel constant or validation of an entire imported theory
+follows from those labels. An external artifact check would also need
+a finite-map type tag in the common field decoder and evidence for the
+expanded Isabelle abbreviations.
+
+```sh
+LEAN_NUM_THREADS=3 python3 -B tests/lem/map_claims.py --group quantifiers
+make check CHECK_TARGETS='+Silmaril.Logic.Lem.Library.Collections.Client.Schemas.Maps.Lowering.Thms'
+```
+
+[lowering]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Maps/Lowering/Thms.lean
+[lower-defs]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Maps/Lowering/Source.lean
+[lower-printers]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Maps/Lowering/Printers.lean
+[lower-uncurry]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/tuple.lem#L62-L66
+[lower-isa-graph]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/isabelle-lib/LemExtraDefs.thy#L407-L419
+[lower-hol-graph]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/hol-lib/lemScript.sml#L183-L207
+[lower-term]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Maps/Lowering/Native.lean
+[lower-eval]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Maps/Lowering/Eval.lean
+[lower-reader]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Maps/Lowering/Readback.lean
+[lower-vocab]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Maps/Lowering/Vocabulary.lean
+[lower-targets]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Maps/Lowering/Targets.lean
+[lower-replay]: ../../../tests/lem/library/collections/MapLowering.lean
+
 ### Proofs that apply to intact imports
 
 The [Set and Set_extra checkers][schemas] take a linked development and evidence
@@ -1249,6 +1414,135 @@ of the `choose_in` template without declaring it false.
 [finite-tests]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Finite/Tests.lean
 [set-any-all]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/set.lem#L86-L106
 
+[Finite.Comprehension.prove?][comp-laws] covers three polymorphic
+lemmas. [Finite.Comprehension.decide?][comp-check] returns the same
+signed result as the predicate checker for ten closed equations.
+
+| Original definitions | Polymorphic lemmas | Closed assertions |
+| --- | --- | --- |
+| [Union of a family][big-site] | `bigunion_in` | `bigunion_0` through `bigunion_3` |
+| [Image and union of images][image-sites] | | `map_1`, `map_2`, `bigunionmap_0`, `bigunionmap_1` |
+| [Dependent and ordinary products][product-sites] | `Sigma_2`, `cross_by_sigma` | `Sigma_1`, `cross_1` |
+
+`big_spec`, `image_spec`, `flattened_spec`, `sigma_spec` and
+`cross_spec` describe the matched definitions in any linked world
+with the set codec and full quantification. They hold for arbitrary
+sets and functions, even with infinite carriers and noninjective
+images. For example, `(x,y)` belongs to `sigma s f` exactly when
+`x` belongs to `s` and `y` belongs to `f x`. `flattened_spec`
+checks the call to `map` at a set-valued type and the call to
+`bigunion` at the result element type. The two membership lemmas
+also require the installed membership operation. The product rules
+retain the arguments to the [pair-specific dictionary][pair-source].
+`cross_by_sigma`
+checks the constant function and the selected set equality factory.
+None requires an ordering law or a choice of enumeration.
+
+The closed checker reads nested displays and products, verifies the
+scalar method and its operands under a lambda, and compares the
+resulting lists by two-way inclusion. It uses no equality decision
+on the nominal set carrier. The [kernel examples][comp-tests] check
+`bigunion_in` and `Sigma_2` on both selections with reduced imports.
+The five-file `comprehension` replay refutes four changed equations,
+including one where the multiplication instance selects addition.
+Changing a comprehension guard or a polymorphic conclusion instead
+leaves the claim unrecognized.
+
+[comp-laws]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Finite/Comprehension/Thms.lean
+[comp-check]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Finite/Comprehension/Closed/Thms.lean
+[pair-source]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/basic_classes.lem#L350-L352
+[comp-tests]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Finite/Comprehension/Tests.lean
+[big-site]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/set.lem#L444-L459
+[image-sites]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/set.lem#L513-L544
+[product-sites]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/set.lem#L616-L650
+
+[Finite.Iteration.check?][iteration-check] recovers the original
+iteration symbol and kernel from the development's extension. It matches
+the saved `Set.subset` alias, the open subset test and the union update,
+checking the two installation jobs and their dictionary-lowered schemes.
+It needs the collection import law `Schemas.Imports` and the set codec.
+The matched body allows every dictionary, element carrier and
+transformer, including non-monotone ones.
+
+* `Checked.bounded_eq` identifies the fuelled result with iterated union.
+* `trace_iff` and `domain_iff` identify the unbounded partial graph and
+  its domain. `on_domain` gives the installed value there. `outside`
+  gives the designated carrier point on divergence.
+* `finite_growth` needs a finite set containing all newly added elements.
+  The carrier and the seed can both be infinite.
+* `returns_seed_iff` characterizes agreement with Isabelle's native
+  replacement on the source domain. The first image must already
+  be contained in the seed.
+
+[Finite.Iteration.decide?][iteration-closed] applies those laws to
+all [eight bounded][lfp-bound] and [three unbounded][lfp-unbound]
+source assertions. It verifies the image body and the selected
+scalar methods. [`number_import`][iteration-read] derives the
+`Num.natMod` equation from the catalogue and actual job. This
+additionally requires `CrossTarget.Scheduled.SpecPolicy`, which
+holds for Standard and the HOL4 ordered-list supplement.
+`Standard.Prepared.numberIn` needs delegation to Standard only
+for the single numeric specification and publication.
+
+`grow_spec` represents bounded image iteration by a list of
+elements. The unbounded rule tests closure of the final list.
+With three steps, doubling modulo five reaches all four nonzero
+residues from one. With two steps the unbounded checker gives no
+answer. The signed bounded assertion with fuel two and the same
+right side is false. Negation needs one step. `lfp_termination`
+checks only inclusion in the result after five additions of two.
+That result also contains eleven. It does not stop there.
+
+These results concern the linked recursive definitions on both
+selections. The [native replay](#native-fixed-point-assertions)
+separately refutes Isabelle's printed negation and modulo assertions.
+The [kernel tests][iteration-tests] check that both kernels are
+recognized in the reduced imports on each selection. The `iteration`
+slice refutes three altered statements and refuses a reversed test,
+a changed update, a different remainder method and an unstabilized image.
+
+[iteration-check]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Finite/Iteration/Thms.lean
+[iteration-closed]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Finite/Iteration/Closed/Thms.lean
+[iteration-read]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Finite/Iteration/Closed/Read.lean
+[iteration-tests]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Finite/Iteration/Tests.lean
+[lfp-bound]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/set.lem#L668-L687
+[lfp-unbound]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/set_extra.lem#L146-L158
+
+[Finite.Split.variants?][split-laws] matches the two [split definitions][split-sites]
+and the shared filter. It checks the membership job and uses `Schemas.Imports`
+to recover its law. With rules enabled, `split_spec` works at every
+type assignment and both dictionary arguments. The first set keeps
+elements `x` for which the selected `(>) p x` is true. The second
+uses `(<) p x`. `member_reverses` proves that `splitMember` exchanges
+these two sets. Its middle result is true exactly for pivots in the
+input set by `member_spec`. These laws require neither finiteness nor
+an order on the element type.
+
+`methods?` matches [pairLess and pairGreater][pair-less] at the
+polymorphic scheme. `less_eq` and `greater_eq` recover the first
+component's strict and weak comparisons and the second component's
+strict comparison. With a partial order on the first carrier and
+agreement of those three tests, `lex_iff` gives the lexicographic
+relation. The second carrier needs only a relation.
+
+[Split.decide?][split-closed] reads each field actually used in
+`split_simple`. It checks the natural-number methods, the equality
+test for pairs of sets, the pivot and the three displays. For pivot
+`(3,0)` the first set contains `(1,0)` and `(2,0)`, the second
+`(4,0)` through `(6,0)`. Replacing `(4,0)` with `(3,1)` on both
+sides also succeeds. Replacing it with the pivot, or binding `(>)`
+to `pairLess`, gives a refutation. Changing the filter order,
+pair comparison body or natural weak method leaves the split
+unrecognized. Reordering `splitMember` breaks the paired check.
+The [kernel tests][split-tests] match both polymorphic comparisons,
+both splits and membership on reduced links for both selections.
+
+[split-laws]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Finite/Split/Thms.lean
+[split-closed]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Finite/Split/Closed.lean
+[split-tests]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/Finite/Split/Tests.lean
+[split-sites]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/set.lem#L374-L384
+[pair-less]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/basic_classes.lem#L336-L348
+
 All the named checkers compare the parameter count, every binder type and the
 complete body after beta contraction, including the global symbols
 and their type arguments. The [literal reader][schema-literals] only
@@ -1265,15 +1559,48 @@ transfer any such certificate into the respective internal institution
 with the linked model fixed. HOL4 requires a family name supply.
 Neither theorem asserts agreement with a printed external implementation.
 
+### Check an entire Set module
+
+[SetModule.read?][module-read] selects the rules above, using names
+only to guide the search. For a Standard link `d`, use the
+[reduced kernel example][module-tests] for `Set`. The reader takes
+a component for the primitive basis, `Schemas.Imports` for the
+collection jobs, `CrossTarget.Scheduled.SpecPolicy` for numeric
+specifications and the final carrier table. The ordinary
+`toOrderedList` claims in `Set_extra` also need the checked
+ordering constructors and conversion. The [intact replay][root-replay]
+obtains these from the Standard Isabelle link or the supplemented
+HOL4 link. The default search uses numeral hints 0 through 24, fuel
+16 for patterns and three image steps for unbounded iteration.
+
+[SetModule.verify][module-verify] takes a development, a reader and
+an exact module path such as `["Set"]`. It rejects an empty selection.
+It walks every linked goal at that path and compares its whole
+typed sentence to the one proved by the named lookup, even if a key
+repeats. A refutation, a failed match or a missing result stops the
+check at the source span. Other modules, including nested modules,
+are outside the selection.
+
+`Verified.atSource` recovers the corresponding obligation and its
+truth in the declaration world for any selected original claim.
+`Verified.hol4` and `Verified.isabelle` give entailment for each
+occurrence with the linked interpretation fixed. `Verified.certificate`
+recovers an individual named proof. Dependencies can contain other
+obligations, so checking these two paths does not establish that
+every claim in the import closure holds.
+
+[module-read]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/SetModule/Defs.lean
+[module-verify]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/SetModule/Thms.lean
+[module-tests]: ../../../Silmaril/Logic/Lem/Library/Collections/Client/Schemas/SetModule/Tests.lean
+[root-replay]: ../../../tests/lem/library/CollectionRoots.lean
+
 The replay checks that replacing a body with false or exchanging
 union and intersection breaks the match. The [kernel tests][schema-tests]
 use the reduced SetClaims batch and an additional source client.
-In the intact Set and Set_extra closures the replay requires 67 of
-89 Set claims on each selection. It requires 15 of 18 HOL4 or
-12 of 15 Isabelle Set_extra claims. Other roots importing Set still
-check the 22 Set claims in the first table. The 22 Set keys outside this replay cover
-splitting, big union, images, dependent and ordinary products, and
-bounded iteration. The remaining Set_extra keys are the three unbounded iteration assertions.
+In the intact Set and Set_extra closures the replay requires all
+89 Set claims on each selection. It requires all selected Set_extra claims,
+18 on HOL4 and 15 on Isabelle. Other roots importing Set still
+check the 22 Set claims in the first table.
 The separate reduced proofs and native iteration refutations above
 have different hypotheses.
 The full-file checks run in the Lean interpreter. Success on the entire
@@ -1304,9 +1631,10 @@ reference parser and selected declaration indices.
 ```sh
 python3 -B tests/lem/collection_sites.py
 python3 -B tests/lem/collection_roots.py --jobs 2
+python3 -B tests/lem/collection_roots.py --check Set Set_extra_arb Set_extra_isa split comprehension iteration
 LEAN_NUM_THREADS=4 python3 -B tests/lem/collection_roots.py --check kernel
 s=Silmaril.Logic.Lem.Library.Collections.Client.Schemas
-make check CHECK_TARGETS="+$s.Tests +$s.Equations.Tests +$s.Finite.Tests +$s.Finite.Cases.Tests +$s.Finite.Laws.Thms"
+make check CHECK_TARGETS="+$s.Tests +$s.Equations.Tests +$s.Finite.Tests +$s.Finite.Cases.Tests +$s.Finite.Comprehension.Tests +$s.Finite.Iteration.Tests +$s.Finite.Split.Tests +$s.SetModule.Tests"
 ```
 
 Use `--check Set_extra` to run both selections without the arbitrary

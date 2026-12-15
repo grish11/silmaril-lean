@@ -3,6 +3,7 @@ module
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Optional.Collection.Defs
 public import Silmaril.Formats.Parquet.FlatColumn.Expanded.Optional.Thms
 public import Silmaril.Formats.Parquet.PageBody.Collection.Body.Thms
+import Silmaril.Formats.Compression.Lossless.Thms
 
 public section
 
@@ -50,5 +51,20 @@ theorem optional_extents {t : Lossless.Table Lossless.Bytes Int} {codecId : Int}
   refine ⟨levels, enc, hst, hdl, by simpa using hs, ?_, ?_, hsl, hnull⟩
   · rw [hst, List.length_append, hdl, hs]; omega
   · rw [hvl] at hu; omega
+
+theorem unique_of_lawful {t : Lossless.Table Lossless.Bytes Int}
+    {codecId : Int} {sizes : ScalarPage.Sizes} {counts : V2Counts} {flag : Option Bool}
+    {stored : List UInt8} {xs ys : List (Option Int32)}
+    (h : OptionalV2PageWith t codecId sizes counts flag stored xs)
+    (k : OptionalV2PageWith t codecId sizes counts flag stored ys)
+    (law : (t.interpret (ScalarPage.v2Codec codecId flag)).Lawful) : xs = ys := by
+  obtain ⟨_, _, ⟨_, _, _, _, _, ver, _, _, len, _, split, slice⟩, left⟩ := h
+  obtain ⟨_, _, ⟨_, _, _, _, _, ver', _, _, len', _, split', slice'⟩, right⟩ := k
+  cases ver
+  cases ver'
+  obtain ⟨rfl, rfl⟩ := List.append_inj (split.symm.trans split') (len.trans len'.symm)
+  rw [law (Lossless.decodes_iff_interpret.mp slice.2.2)
+    (Lossless.decodes_iff_interpret.mp slice'.2.2)] at left
+  exact optional_unique left right
 
 end Silmaril.Proofs.Formats.Parquet.FlatColumn.Expanded.Optional.Collection

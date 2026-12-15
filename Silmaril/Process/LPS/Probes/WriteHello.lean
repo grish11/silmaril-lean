@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Process.LPS.Probes.Data.WriteHello
 public import Silmaril.Process.LPS.Probes.Data.WriteHello5
+import Silmaril.Proofs.Process.LPS.Probes.WriteHello
 
 /-! # Probe `write_hello` and its mutant `write_hello5`
 
@@ -112,6 +113,16 @@ theorem admits : probe.Admits noFilter observed := by
     probe_trap 152
     probe_exit 0
   all_goals probe_side
+
+/-- At the recorded launch every nonempty prefix, including the full message,
+is possible. RAX returns its byte count and exit leaves the filesystem intact. -/
+theorem admits_prefix (ds : List Byte) (delivered : Probe.WritePrefix observed.stdout ds) :
+    ∃ final, Run probe.segs spec noFilter probe.initial
+      [⟨1, [1, 0x40009a, 6, 0, 0, 0], some (lenWord ds)⟩,
+       ⟨60, [0, 0x40009a, 6, 0, 0, 0], none⟩]
+      (ds.map (.writeEv 1) ++ [.exitEv 0 probe.initial.model.fs]) (.halt final) ∧
+      final.model = probe.initial.model.withHalted 0 :=
+  Silmaril.Proofs.Process.LPS.Probes.WriteHello.admits_prefix checked ds (message.symm ▸ delivered)
 
 theorem no_error (refused : RefusalFilter) : ¬ (probe.behavior refused).errors :=
   Omni.Exec.no_error exec (fun _ _ post => by cases post)

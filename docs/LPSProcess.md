@@ -21,6 +21,10 @@ compared with its output later.
 
 ## Layout
 
+The [adapter guide](LPSAdapters.md) describes the current x86-64 and RV64
+assemblies and their checked traces. Historical comparisons below also discuss
+`riscvExt`, `RiscVLPSAgree` and `RiscVLPSChecks`, which are absent from this tree.
+
 | Lean module | LPS source | contents |
 | --- | --- | --- |
 | `Basic` | `BvBase.v`, `State.v:33-556`, `Sys/Uapi.v` (part) | words and bytes, address-space constants (Sv39/48/57), allocation limits, errnos |
@@ -61,9 +65,8 @@ compared with its output later.
 | `GatedSize` | `EquivalenceDefinition/GatedSize.v` | gated partitions of the finite inputs, per-slice obligations, predicate-indexed weight bounds |
 | `MeasureLib` | `EquivalenceDefinition/MeasureLib.v` (core) | core distributions, finite support, scaling and mixtures; the countable-sum (`tsum`) reading of the weight bounds |
 | `ShapesChecks` | new (after `Checks/GatedSize.v`) | positive and negative controls of the classifier and weight shapes on a one-instruction machine |
-| `Machines/RiscV`, `Machines/X86`, `Machines/ProcessMemory` | new | Silmaril's `RiscV.Ext` and `X86.Ext` as `UserIsa`s |
+| `Machines/X86`, `Machines/ProcessMemory` | new | native and legacy `X86.Ext` adapters |
 | `Machines/RiscVLPS` | `RiscvSemantics.v`, `Run.v:92,175,191,1058`, `Equivalence.v:436` | `riscvLps`: LPS's own RV64GC machine (`Silmaril.RiscV.LPS`) as a `UserIsa` |
-| `Machines/RiscVLPSAgree`, `Machines/RiscVLPSChecks` | `Checks/Riscv*.v` | `riscvLps` against `riscvExt`; the six RISC-V checks of LPS against `riscvLps` |
 | `Lattice` | new | the lattice of process semantics and the refinement relations |
 | `Checks` | new | non-vacuity and translation checks |
 
@@ -76,9 +79,8 @@ trap and the initial state. `UserIsa` collects these, so `run`, every statement 
 shape takes the ISA as a parameter. Statements take one ISA per build, which also states
 **cross-ISA agreement** (`Shapes.agrees isaRv isaX86`), which LPS cannot. Instances:
 
-* `Machines.riscvExt`: Silmaril's RV64IM `RiscV.Ext` machine (ECALL recognised at the pc;
-  misaligned accesses and 2-aligned jump targets decline, as hardware with C or emulation
-  would run them);
+* `Machines.x86ExtNative` keeps native x86-64 numbers and reports instruction
+  fetches and successful data accesses for lazy allocation.
 * `Machines.x86Ext`: Silmaril's x86-64 `X86.Ext` machine (`syscall` recognised at RIP; x86-64
   numbers renumbered to asm-generic for the translated, layout-independent arms; RCX/R11
   clobbers; a `syscall` with an undefined status flag declines);

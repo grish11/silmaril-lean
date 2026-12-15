@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Logic.Lem.Standard.Carriers
 public import Silmaril.Logic.Lem.Classes.Adapter.Dispatch
+public import Silmaril.Logic.Lem.Directives.Linker.Field.Hooks
 public import Silmaril.Logic.Lem.Directives.Linker.Fallback.Defs
 public import Silmaril.Logic.Lem.Directives.Linker.Combinators
 public import Silmaril.Logic.Lem.Directives.Linker.BooleanTokens
@@ -43,9 +44,18 @@ def atCarriers {D E : TypeModel} {a : Rules} (f : Adapter a D) (h : D = E) :
       expression w hr hd := k.expression w hr (hd.trans h.symm) }
   ⟨g, by cases h; rfl⟩
 
+/-- The scalar symbol map reduces in both the installer and the
+expression hook even when carrier equality is extensional. -/
+def scalarAdapter {base D : TypeModel} (h : Library.Scalar.types base = D) :
+    {g : Adapter (Library.Adapter.rules t base) D //
+      g = cast (congrArg (Adapter (Library.Adapter.rules t base)) h) (Library.Adapter.adapter t base)} :=
+  let g : Adapter (Library.Adapter.rules t base) D := fun _ i =>
+    Library.Adapter.hooksUsing i.rules h (fun _ hr hd => Library.Adapter.importsAt h i hr hd)
+  ⟨g, by cases h; rfl⟩
+
 def Prepared.library (p : Prepared t) :
     {a : Adapter (Library.Adapter.rules t p.types) p.types // a = Library.Adapter.adapterAt t p.scalars} :=
-  atCarriers (Library.Adapter.adapter t p.types) p.scalars.eq_types
+  scalarAdapter p.scalars.eq_types
 
 /-- HOL4 leaves signed division at zero unspecified. Pin one admissible
 completion, with quotient zero and remainder equal to the dividend. -/
@@ -112,7 +122,7 @@ def Prepared.wordRules (p : Prepared t) := Library.Word.rules p.backend (wordPro
 
 def Prepared.wordAdapter (p : Prepared t) :
     {a : Adapter p.wordRules p.types // a = Library.Word.adapterAt p.backend _ p.machine} :=
-  atCarriers (Library.Word.adapter p.backend (wordProfile p.size) p.types) p.machine.eq_types
+  ⟨Library.Word.adapterOn p.backend p.machine.eq_types, Library.Word.adapterOn_eq p.machine.eq_types⟩
 
 /-- Never give mword a width by guessing. Fixed Word operations do not
 require the Machine_word file or a phantom type. -/
@@ -134,7 +144,7 @@ def Prepared.collections (p : Prepared t) : Library.Collections.Supply p.types :
 
 def Prepared.numeric (p : Prepared t) :
     {a : Adapter (Numeric.Adapter.rules t p.types) p.types // a = Numeric.Adapter.adapterAt t p.types p.vectors} :=
-  atCarriers (Numeric.Adapter.adapter t p.types) p.vectors
+  ⟨Numeric.Adapter.adapterUsing p.vectors, Numeric.Adapter.adapterUsing_eq p.vectors⟩
 
 /-- Require dictionary translation for every free overloaded reference,
 even in clients of the ordinary expression adapter on its own. -/
@@ -147,6 +157,9 @@ def Prepared.numericDispatch (p : Prepared t) : Adapter (Numeric.Adapter.rules t
           unless (bindingRhs b).any (fun (_, rhs) =>
               !Numeric.Adapter.Constrained.uses s.visible (4 * d.span.stop.offset + 1) [] rhs.val) do
             return reject d.span "overload or unsupported syntax in a symbolic numeric definition"
+        if let .directive (.termRep _ .function _ xs (.replacement e)) := d.val then
+          if Numeric.Adapter.Constrained.uses s.visible (4 * d.span.stop.offset + 1) (xs.map (·.val)) e.val then
+            return reject d.span "overload in a symbolic numeric representation"
         return proposal }
 
 /-- Only a backend head applied to its declared formals may be left as a
@@ -244,12 +257,13 @@ def Prepared.Printer (a : Prepared t) (w : Frame) (s : Scope) (d : Surface.Decl)
     a.wordRules.declaration w s d p w ∨ Library.Basic.Declaration t w s d.val p w ∨
     (Library.Structural.rules t).declaration w s d p w ∨ Library.Numbers.Sites.Records a.numbers w s d.val p ∨
     Library.Collections.Declaration a.collections t w s d p w ∨
-    Library.Collections.Unavailable.Extrema t w s d.val p
+    Library.Collections.Unavailable.Extrema t w s d.val p ∨
+    ∃ cs, Directives.Linker.Field.Step a.groups t w s d.val p w cs
 
 /-- These sites retain the original text. Their backend meaning requires
 independent validation before using it in place of a compiled Core symbol. -/
 def foreignSite : Job → Bool
-  | .install _ ⟨_, .backendModules ..⟩ _ => true
+  | .install _ ⟨_, .backendModules ..⟩ _ | .install _ ⟨_, .directive (.termRep _ .field ..)⟩ _ => true
   | .install _ ⟨_, .directive (.termRep ..)⟩ p
   | .install _ ⟨_, .directive (.typeRep ..)⟩ p
   | .install _ ⟨_, .directive (.sorts ..)⟩ p => !p.metadata.isEmpty

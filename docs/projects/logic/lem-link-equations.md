@@ -202,8 +202,8 @@ even if an installer performed several steps.
   map for pattern and branch operations. With standard meanings at
   the latter slots, `E.clauses_iff` identifies their joint truth with
   validity of the reified group. This works for polymorphic groups.
-  For the ranked `Recursion.Source.Accepted` route, which currently has
-  zero type parameters, `E.recursive_iff` uses the installation cut and
+  For [ranked groups](lem-recursion.md#uniform-polymorphic-list-groups)
+  at a common parameter scope, `E.recursive_iff` uses the installation cut and
   standard starting data and list interpretations. The clauses hold in
   every admissible target model iff every surviving fresh table equals
   the unique table computed at its **own** preceding imports. A
@@ -225,7 +225,7 @@ open Silmaril.Logic Silmaril.Logic.Lem Development
 open HOL4.FromLem.Family (generated)
 open HOL4.FromLem.Basic (comparison)
 
-example {ss u ns bs} (d : Standard.Linked .hol ss) (q : Recursion.Source.Accepted u ns bs)
+example {ss u ns bs ps} (d : Standard.Linked .hol ss) (q : Recursion.Source.Accepted u ns bs ps)
     (post : Elaboration.Extension q.world d.development.world) :
     let b := d.development
     let w := Elaboration.World.start d.prepared.rules d.prepared.types
@@ -236,6 +236,41 @@ example {ss u ns bs} (d : Standard.Linked .hol ss) (q : Recursion.Source.Accepte
   exact (Target.hol4 generated).runtime_clauses b rfl q post (runtime b.world)
     (Target.compileHOL4_correct b generated).1 rfl
 ```
+
+## Compare the output to source expressions
+
+Import [`Targets.Equations.Source.Thms`](../../../Silmaril/Logic/Lem/Development/Targets/Equations/Source/Thms.lean).
+Use the [source reader](lem-expression-reader.md) in the declaration's lexical
+world. Its `Read.Result` names the exact expression and checks the actual
+Core term, including the chosen global type arguments.
+
+* For a row of `goals c b`, `List.mem_map` recovers the original obligation
+  `q`. Read `q.body.checked.term` in `q.origin` and `q.scope`, using
+  `q.body.params`, `locals`, `ctx` and `matrix`. `matrix_scope` retains
+  the whole expression or the schema's `Closes` evidence. `goal_source_iff`
+  compares the target claim to the tree's Boolean value at **all** these
+  assignments. The meaning of closure is the one selected by the checker,
+  including any additional dictionary inputs.
+* For each ordinary job, use `E.definition_mem`. Supply the checked body,
+  freshness, continuation and reader result to `E.definition_source_iff`.
+  Satisfaction of that exact row is equivalent to the final canonical
+  symbol implementing the source right-hand side at every assignment.
+  A model solving the history already satisfies the row.
+
+These tests work in any final model. Require standard meanings for data
+and list operations once via `Compilation.basis_iff`. `basis_map`
+transports them to each declaration's reduct. Ordinary forms have a direct
+value semantics. For extended forms supply `Realizes` for their permitted
+children. `checked_result` always provides a certificate with the installed
+profile. Its fallback handler evaluates the adapter's term and cannot
+by itself justify an independent source meaning.
+
+The [kernel test](../../../Silmaril/Logic/Lem/Development/Targets/Equations/Source/Tests.lean)
+reads two files, including a polymorphic claim. Changing only the primitive
+conditional to always take the first branch and recomputing the definition
+makes every translated equation and goal hold in all three targets. The
+original `if false then true else false` still denotes false. Standard
+primitive laws exclude this model.
 
 ## What still needs a proof
 
@@ -254,7 +289,8 @@ example {ss u ns bs} (d : Standard.Linked .hol ss) (q : Recursion.Source.Accepte
   an inline replacement, to equality on primitive inputs at **all** type
   assignments and locals once the model solves the history.
 * [Data and patterns](lem-patterns.md) need the appropriate constructor,
-  observer and first-match laws. A total default on a miss only describes
+  observer and first-match laws. [Declared constructor families](lem-pattern-families.md)
+  have additional case equations and a coverage obligation. A total default on a miss only describes
   the chosen completion. [Recursion](lem-recursion.md) needs a least-solution
   or termination argument to justify the intended source behavior.
   `recursive_expansion` requires totality at every assignment.
@@ -276,5 +312,5 @@ signature. These results give no completeness theorem for Lem elaboration
 or for native provability.
 
 ```sh
-make check CHECK_TARGETS="+Silmaril.Logic.Lem.Development.Targets.Equations.Tests +Silmaril.Logic.Lem.Development.Targets.Equations.Sites.Tests"
+make check CHECK_TARGETS="+Silmaril.Logic.Lem.Development.Targets.Equations.Tests +Silmaril.Logic.Lem.Development.Targets.Equations.Sites.Tests +Silmaril.Logic.Lem.Development.Targets.Equations.Source.Tests"
 ```

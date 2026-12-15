@@ -334,6 +334,38 @@ as the last argument to fetch the pin without a network connection.
 [signature-test]: ../../../tests/lem/examples/Signatures.lean
 [signature-replay]: ../../../tests/lem/signatures.py
 
+#### Whole reconstruction of a signature block
+
+Import
+[`Silmaril.Logic.Lem.Elaboration.Unavailable.Signatures.Whole`](../../../Silmaril/Logic/Lem/Elaboration/Unavailable/Signatures/Whole.lean).
+Under the [default PPC policy](../../../tests/lem/examples/Recovery.lean)
+keep `PPC.incl` and the hooks of `PPC.full`. Extend the existing
+`Reconstruction.Whole.Bundle` at the path selected by the adapter.
+
+```lean
+let common := common.union (Bundle.ofInstall (Unavailable.Signatures.Whole.install ["MachineDefTypes"]))
+```
+
+The callback checks the original unaliased signature in the preceding
+scope, the full publication, block eligibility, both runtime tables and
+the identity extension. `Whole.preserves` derives the declaration rule
+of `Signatures.rules` for the issued frames and preservation of every
+interpretation by reduct. It introduces no primitive. `Whole.Header.absent`
+applies the source and absence theorem above when the job occurs in a
+separated build. Neither proof requires every job of a mixed policy to
+come from the signature adapter.
+
+The comparison takes two `MachineDefTypes.instruction_instance` arguments
+and returns `Basic_classes.ordering`. Its comment contributes no expression
+operand. On the intact Isabelle import the signature can be retained and
+a use must fail. The default HOL4 link stops in
+[`MachineDefValue`](lem-words.md#ppc-bitwise-compatibility) before reaching
+this declaration. The callback changes neither admission nor recovery.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Elaboration.Unavailable.Signatures.Tests
+```
+
 ## Lowering coverage
 
 This table covers [source AST families][syntax] in the generic checker.
@@ -356,7 +388,9 @@ use. It solves application, conditional, tuple, list and local-binding
 constraints together. At an unsigned declaration boundary, principal
 inference generalizes in order of first occurrence in the result type.
 A phantom parameter or hidden variable absent from that type makes
-implicit instantiation ambiguous.
+implicit instantiation ambiguous. A separate rule for
+[closed global applications](lem-patterns.md#hidden-type-arguments-in-assertions)
+retains the hidden instances in unsigned definitions and Boolean claims.
 Local bindings remain monomorphic. Signed bodies and claims check at a
 rigid type. Fully determined atoms keep their explicit instances.
 
@@ -370,8 +404,11 @@ The separate [quantified projection rule](lem-sugar.md#a-type-parameter-absent-f
 preserves a parameter bound in the body but absent from the result type.
 A [bare scheme alias](lem-sugar.md#forwarding-a-scheme-through-a-bare-name)
 can transfer such a parameter by the identity substitution at the
-registered scheme. Neither rule promises unique reconstruction after
-type erasure. Principality concerns the fixed identities and binder
+registered scheme. A [direct application to a ground argument](lem-patterns.md#polymorphic-pattern-exports)
+can retain each undetermined parameter of a global with phantom slots.
+`Forwards.instances` classifies the full vector of type arguments for
+the checked domain. These rules do not promise unique reconstruction
+after type erasure. Principality concerns the fixed identities and binder
 structure. It does not assert uniqueness among interpretations of
 overloaded syntax.
 
@@ -402,7 +439,7 @@ by first occurrence in the traversal and shared across parameters,
 local lets, annotations and adapter children. Each definition starts
 a fresh scope. The checker passes these rigid names to the composed
 expression checker. A preceding `val` supplies its own parameter scope
-instead. Assertions have no parameters. The pinned checker likewise
+instead. For the separate claim rules see [polymorphic claims](lem-shallow.md#polymorphic-claims). The pinned checker
 [checks free variables at the binding boundary][free].
 
 `Annotated` requires the exact list of names, no duplicates and an
@@ -411,6 +448,136 @@ requires lowering at that signature. [`Annotated.unique_args`][laws]
 proves that two substitutions yielding the same type agree on every
 slot. This rule rejects hidden annotation variables. It does not
 generalize additional unknowns or establish principality for mixed forms.
+
+#### Joint inference with written types
+
+For `let k (x : 'a) y = x` the first domain and the result share a
+rigid parameter. The second domain is independent. When ordinary
+synthesis and eligible adapter proposals do not supply a type,
+[`Annotation.inferFormals`](../../../Silmaril/Logic/Lem/Elaboration/Code/Formals.lean)
+uses the registered signatures to solve for the simple domains, any
+outer result annotation and the ordinary body together. It rejects
+hidden instance variables. The [checker][body-check] then lowers the
+original definition with the active hooks at the complete signature.
+A preceding `val` bypasses this fallback.
+
+A definition without formals can use the same fallback when its outer
+result has a hole, as in `let empty = ([] : list _)`.
+`InferredFormals` requires all annotations to form in the original
+rigid scope, all parameters to occur, and either unique grouping or
+a grouping witness from this source. [`Annotation.formal_instances`][laws]
+characterizes the instances of the generalized type for any successful
+unification and fixed substitution on the written slots.
+`InferredFormals.unique_args` recovers the entire substitution from
+an instance. Neither result asserts principality for arbitrary source
+hooks. The [two-file example](../../../Silmaril/Logic/Lem/Elaboration/Examples/Formals.lean)
+proves the exported function equation for arbitrary pointed carriers and
+checks both a true assertion and a false theorem.
+
+For `let apply (g : 'a -> _) x = let y = (x : 'a) in g y`,
+the input of `g` and the inner annotation share a named type. Its
+result becomes a fresh parameter. The example above also proves
+`apply g x = g x` at arbitrary input and output carriers.
+
+For `let f x = ((x,x) : _ * _)`, the two holes are independent
+until the repeated use of `x` forces them to agree.
+`Duplicate.f_eq` in the same example proves `f x = (x, x)` for
+every pointed carrier. With `let f x y = ((x : _), (y : _))`
+the two inputs can have different types.
+
+- [Inner ascriptions](../../../Silmaril/Logic/Lem/Elaboration/Resolve/Proposal.lean)
+  use a private function slot of type `a → a` to constrain both the
+  child and its result. For complete types, `Annotation.slot_context`
+  identifies the rigid type. With holes, `innerConstraints` allocates
+  variables for each occurrence before generating body constraints.
+  Distinct physical byte offsets select these slots. `inner_context`
+  identifies their patterns and `slot_push` tracks them under a binder.
+  `ascribed_iff` characterizes the typed reconstructions of the
+  application. The slots exist only in the inference problem.
+  After a successful allocation, [`inner_block`][laws] preserves
+  the byte offsets in input order. Two assignments produce the same
+  list of types exactly when they agree throughout the allocated
+  interval. `inner_independent` combines any two assignments at any
+  cut in the list of annotations. This independence holds before
+  imposing equations from the body, which can equate different holes.
+- [Partial annotations](../../../Silmaril/Logic/Lem/Elaboration/Signature/Partial.lean)
+  resolve written names even with a differently ordered `val`.
+  Each `_` gets its own index. The outer result and each formal
+  reserve fresh blocks after the body variables.
+  `PartialDomain.Template.instances` identifies the solutions with
+  unique name-preserving instances. `holes_eq` proves that two
+  assignments give the same type exactly when they agree on that block.
+- [Ordinary source typing](../../../Silmaril/Logic/Lem/Reconstruction/Expression/Thms.lean)
+  retains the original annotation. `Typed.ascription_iff` requires
+  `Annotation.Fits` and a typed child at the same carrier.
+  `Annotation.fits_complete` recovers the original `TypeIn` rule
+  when numbering introduces no holes. The
+  term reader rechecks the supplied child. The [shape reader](../../../Silmaril/Logic/Lem/Reconstruction/Shape/Thms.lean)
+  also checks its tuple boundaries. `Ascription.unique` proves that
+  the full or partial annotation determines at most one grouping
+  at a given carrier.
+
+This follows the pin's [fresh wildcards and pattern annotations][wild]
+and [equations for typed expressions][typed].
+
+#### Tuple boundaries and symbolic lengths in partial annotations
+
+`let f x y = ((x,y,x) : _ * _ * _)` returns a flat triple.
+`bool * _ * bool` and `bool * (_ * bool)` can yield the same Core
+carrier, but they require different source keys. `PartialDomain.AtKey`
+pairs a checked instance with the boundaries of the original type.
+[`Boundaries.tuple_iff` and `Grouping.typed_iff`](../../../Silmaril/Logic/Lem/Elaboration/Shape/Thms.lean)
+require one key per written component and agreement from the child
+when grouping is ambiguous. The checker follows parentheses, arrows,
+lists and products. [Typed patterns](../../../Silmaril/Logic/Lem/Pattern/Linker/Thms.lean)
+can use a known input type and check against its key. Unsigned
+ordinary functions with partially annotated tuple parameters record
+the key of the entire arrow for subsequent imports.
+
+The same joint inference pass can unpack an unsigned parameter such as
+`let middle ((x,y,z) : _ * _ * _) = y`. Each binder or ignored component
+gets a separate input slot. An annotation on the containing pattern
+constrains its entire product. On a successful pass,
+[`Annotation.formal_block`](../../../Silmaril/Logic/Lem/Elaboration/Thms.lean)
+proves that two assignments yield the same domains exactly when they
+agree on all slots allocated in that pass. This is before imposing
+the annotation and body constraints. The original pattern and body
+must still check at the resulting scheme and key. The
+[projection example](../../../Silmaril/Logic/Lem/Elaboration/Examples/Projection.lean)
+proves the middle-component equation at three arbitrary carriers in both
+induced models. The proposal reads variables, wildcards, tuples,
+parentheses and ascriptions. Other patterns need other proposals
+or an expected domain.
+
+For `(x : vector _ ''n)`, the [symbolic checker](../../../Silmaril/Logic/Lem/Numeric/Source/Partial.lean)
+numbers only ordinary holes. It forms the template in the original
+length scope, recovers the ordinary arguments from the operand or
+pattern domain and fixes written names by lookup. It compares the
+entire substituted type with the observed type **before** choosing
+widths. [`Partial.Instance.erase`](../../../Silmaril/Logic/Lem/Numeric/Source/Thms.lean)
+proves agreement at every assignment, including zero.
+`ascribed_complete` recovers complete formation when numbering adds no slots.
+
+The [checked examples](../../../Silmaril/Logic/Lem/Elaboration/Examples/Structured.lean)
+read both tuple keys and their original denotations, prove the
+polymorphic triple equation, and identify the vector identity at all
+widths. `Vectors.original` gives the whole-file source law with pinned
+imports on the HOL4 and Isabelle/HOL selections. The examples also
+transport both equations to the induced prover models. The pinned compiler
+typechecks the vector example for both, but its HOL4 transformation fails.
+
+A hole cannot choose an ambiguous grouping by itself. The ordinary
+boundary reader can still decline partial applications of named types
+with ambiguous arguments. An alias must preserve all template parameters.
+The symbolic check requires exact size expressions and a determined type.
+It does not infer missing lengths. Inference inside arbitrary adapter forms
+and local lambda applications remains incomplete. A `val` still needs a
+complete scheme.
+
+[wild]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L1013-L1045
+[typed]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L1331-L1341
+
+#### Adapter proposals
 
 An expression adapter can supply [`Hooks.propose w hr hd ns rhs`][hooks]
 for forms such as the unsigned constructor matches in
@@ -821,8 +988,8 @@ targets, source ranges, typed function and list evaluation, and failures.
 The [optional replay][replay] fetches the pinned revision into a temporary
 directory. It needs Git, Python 3.10+, Make, OCaml, ocamlbuild, ocamlfind
 and Zarith. An optional local Git repository path replaces the remote.
-It compiles Lem's generated OCaml and compares **41 assertion values
-across 13 developments**, including false results, and checks **43 matching
+It compiles Lem's generated OCaml and compares **60 assertion values
+across 18 developments**, including false results, and checks **64 matching
 rejections** by the HOL-target compiler. This is a finite test of acceptance
 and computation. The HOL rejection test does not compare diagnostic text.
 

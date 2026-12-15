@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check complete pinned roots and separate pattern and enumeration slices using Standard.mathematical."""
+"""Check complete pinned roots and reduced Set slices using Standard.mathematical."""
 
 import argparse
 import json
@@ -61,6 +61,71 @@ def enumeration(work, src):
     return dest
 
 
+def comprehension(work, src):
+    """Keep the five original bodies and all thirteen claims in a smaller import graph."""
+    dest = work / "comprehension"
+    dest.mkdir()
+    for name, imports, ranges in [
+        ("bool", "", [(15, 19), (21, 21), (23, 23), (35, 39), (41, 41), (43, 43), (105, 110), (112, 113)]),
+        ("basic_classes", "Bool", [(22, 25), (55, 55), (57, 57), (59, 59), (62, 65), (70, 73),
+                                   (77, 78), (86, 86), (166, 166), (173, 174), (263, 269), (328, 334), (350, 352)]),
+        ("function", "", [(27, 28), (31, 31)]),
+        ("num", "Basic_classes", [(33, 35), (52, 54), (62, 64), (85, 87), (233, 233), (239, 241),
+                                  (292, 300), (312, 320), (331, 339)]),
+        ("set", "Bool Basic_classes Num Function", [(51, 52), (56, 59), (113, 113), (119, 120),
+            (150, 151), (444, 444), (447, 447), (451, 452), (455, 459), (513, 514), (521, 525),
+            (535, 535), (538, 538), (543, 544), (616, 616), (621, 621), (624, 624), (627, 630),
+            (637, 637), (642, 642), (644, 645), (649, 650)]),
+    ]:
+        file = dest / f"{name}.lem"
+        write_slice(src, f"library/{name}.lem", file, ranges)
+        if imports:
+            file.write_bytes(f"open import {imports}".encode() + file.read_bytes())
+    return dest
+
+
+def iteration(work, src):
+    """Original set loops, image, dictionaries and eleven closed assertions."""
+    dest = work / "iteration"
+    dest.mkdir()
+    for name, imports, ranges in [
+        ("bool", "", [(15, 19), (21, 21), (23, 23), (35, 39), (41, 41), (43, 43), (105, 110), (112, 113)]),
+        ("basic_classes", "Bool", [(22, 25), (55, 55), (57, 57), (59, 59), (62, 65), (70, 73),
+                                   (77, 78), (86, 86), (166, 166), (173, 174), (263, 269)]),
+        ("num", "Basic_classes Bool", [(33, 35), (43, 45), (52, 54), (62, 64), (81, 83), (123, 125),
+            (137, 140), (233, 241), (292, 300), (331, 339), (355, 363), (418, 426), (479, 487),
+            (587, 595), (647, 655)]),
+        ("set", "Basic_classes Bool Num", [(51, 52), (56, 59), (113, 113), (119, 120), (316, 316),
+            (318, 319), (393, 393), (397, 398), (412, 412), (513, 514), (521, 522), (668, 687)]),
+        ("set_extra", "Basic_classes Num Set", [(146, 152), (156, 158)]),
+    ]:
+        file = dest / f"{name}.lem"
+        write_slice(src, f"library/{name}.lem", file, ranges)
+        if imports:
+            file.write_bytes(f"open import {imports}".encode() + file.read_bytes())
+    return dest
+
+
+def split(work, src):
+    """Original pair dictionaries, strict filters and split_simple."""
+    dest = work / "split"
+    dest.mkdir()
+    for name, imports, ranges in [
+        ("bool", "", [(15, 19), (21, 21), (23, 23), (35, 39), (41, 41), (43, 43),
+                     (58, 62), (64, 64), (66, 66), (105, 110), (112, 113)]),
+        ("basic_classes", "Bool", [(22, 25), (55, 55), (57, 57), (59, 59), (62, 65), (70, 73),
+            (77, 78), (86, 86), (132, 133), (137, 148), (166, 166), (173, 174), (196, 204),
+            (263, 269), (313, 314), (320, 320), (323, 352)]),
+        ("num", "Basic_classes Bool", [(33, 35), (123, 125), (418, 477)]),
+        ("set", "Basic_classes Bool Num", [(51, 52), (56, 59), (113, 113), (119, 120), (347, 352), (374, 384)]),
+    ]:
+        file = dest / f"{name}.lem"
+        write_slice(src, f"library/{name}.lem", file, ranges)
+        if imports:
+            file.write_bytes(f"open import {imports}".encode() + file.read_bytes())
+    return dest
+
+
 def kernel(work, src, run):
     """Reparse selected declarations with both Boolean printer directives."""
     spans = {
@@ -99,7 +164,7 @@ set_option maxRecDepth 60000
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repo", nargs="?", help="local upstream Git repository")
-    parser.add_argument("--check", choices=(*ROOTS, "Set_extra_arb", "Set_extra_isa", "patterns", "enumeration", "kernel"), nargs="+",
+    parser.add_argument("--check", choices=(*ROOTS, "Set_extra_arb", "Set_extra_isa", "patterns", "enumeration", "comprehension", "iteration", "split", "kernel"), nargs="+",
                         default=["Relation", "Set_extra_isa", "Set_extra_arb", "Map_extra",
                                  "Map", "Set", "Set_helpers", "patterns", "enumeration"])
     parser.add_argument("--jobs", type=int, default=1, help="number of concurrent root links")
@@ -116,9 +181,8 @@ def main():
             subprocess.run(args, cwd=ROOT, env=env, check=True)
 
         run("lake", "build", "--wfail", "+Silmaril.Logic.Lem.Library.Collections.Client.Thms",
-            "+Silmaril.Logic.Lem.Library.Collections.Client.Schemas.Maps.Thms",
-            "+Silmaril.Logic.Lem.Library.Collections.Client.Schemas.Finite.Cases.Thms",
-            "+Silmaril.Logic.Lem.Library.Collections.Client.Schemas.Finite.Laws.Thms",
+            "+Silmaril.Logic.Lem.Library.Collections.Client.Schemas.Maps.Lowering.Thms",
+            "+Silmaril.Logic.Lem.Library.Collections.Client.Schemas.SetModule.Thms",
             "+Silmaril.Logic.Lem.Library.Numbers.Fields.Defs")
         if "kernel" in args.check:
             run("lake", "build", "--wfail", "+Silmaril.Logic.Lem.Shallow.Batch")
@@ -133,7 +197,8 @@ def main():
 
         tasks = []
         for name in dict.fromkeys(args.check):
-            slices = {"patterns": patterns, "enumeration": enumeration}
+            slices = {"patterns": patterns, "enumeration": enumeration, "comprehension": comprehension,
+                      "iteration": iteration, "split": split}
             directory = slices[name](work, src) if name in slices else src / "library"
             targets = {"Set_extra_arb": ["hol"], "Set_extra_isa": ["isabelle"]}
             for target in targets.get(name, ["hol", "isabelle"]):

@@ -15,6 +15,8 @@ guides cover the [tiktoken reader](tokenization/tiktoken-format.md),
 [vocabularies](tokenization/tiktoken-vocabulary.md) and
 [byte pair encoding](tokenization/ordinary-rank-spans.md).
 
+- **[Unicode scalar framing](unicode-framing.md)** — UTF-8 and both byte orders of UTF-16 and UTF-32,
+  scalar boundaries and agreement with whole-string encodings.
 - **[Format languages](format-languages.md)** — Byte languages of UTF-8, JSON (RFC 8259,
   depth-bounded), JSON Lines and NDJSON, JSON event streams, well-formed CBOR, CBOR values and
   the DRISL / ATProto-core profiles, each with a proved decision procedure, named assumptions
@@ -61,6 +63,13 @@ For individual decoders, see [Brotli](brotli-stream.md), [LZ4](lz4-linked-frame.
   inflater model proved sound and complete, and the xxHash checksums.
 
 ## Collections and content addressing
+
+- **[Byte strings and languages](blob-sets.md)** — Singleton blobs, optional and
+  inhabited byte languages, coercions, concatenation and lexical order.
+- **[Byte framing](byte-framing.md)** — Valid prefix lengths, shortest and longest list
+  interpretations, and unique boundaries for fixed and variable widths.
+- **[Value images and reads](value-images.md)** — Heterogeneous carrier equality, checked byte
+  ranges and typed SQLite storage values in the prelude.
 
 See the [content addressing guide](../../content-addressing.md) for DASL, AT Protocol, content
 arenas and Git.

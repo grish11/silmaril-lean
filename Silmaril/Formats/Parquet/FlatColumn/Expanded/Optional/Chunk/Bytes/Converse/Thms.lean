@@ -13,7 +13,8 @@ Each direction has its own assumptions:
 - **Soundness** (`read_sound_bytes`): a successful read and header-window
   admissions give `ChunkBytes`. The admissions are checked on the parser
   windows at the frames `Page.readChunk` returned. No decoder contract is
-  needed.
+  needed. Given an independent wire chain, `read_sound_of_wire` dispenses
+  with header-window admission.
 - **Completeness** (`read_complete_bytes`): `ChunkBytes` plus a decoder
   completeness contract and page admissions give a successful read. No
   header-window admission is needed, and no reader success is assumed.
@@ -26,6 +27,19 @@ namespace Silmaril.Formats.Parquet.FlatColumn.Expanded.OptionalChunk
 
 open Silmaril.Formats.Compression
 open Silmaril.Formats.Parquet.PageBody
+
+/-- A pre-existing wire chain fixes the framing result. Matching it
+requires no additional admission of the parser's lookahead windows. -/
+theorem read_sound_of_wire {t : Lossless.Table Lossless.Bytes Int} {ε : Type}
+    (C : Checked t ε) {limits : ScalarPage.Limits} {framing : Page.Limits}
+    {codecId : Int} {source : Silmaril.Formats.Bytes} {chunk : Footer.Span}
+    {numRows : Nat} {slots : List (Option Int32)} {frames : List Page.Frame}
+    (wire : Page.HeaderWire.ChunkFrames framing source chunk frames)
+    (h : readChunk C limits framing codecId source chunk numRows = .ok slots) :
+    ChunkBytes t codecId framing source chunk numRows slots := by
+  obtain ⟨_, parsed, pages⟩ := read_sound C limits framing codecId source chunk numRows h
+  cases Except.ok.inj (parsed.symm.trans (Page.HeaderWire.readChunk_wire wire))
+  exact ⟨_, wire, pages⟩
 
 /-- A successful read on admitted header windows is a byte-level chunk. -/
 theorem read_sound_bytes {t : Lossless.Table Lossless.Bytes Int} {ε : Type} (C : Checked t ε)

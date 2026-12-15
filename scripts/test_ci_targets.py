@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 import subprocess
 import sys
+import tomllib
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -83,11 +84,12 @@ class MakeScopeTests(unittest.TestCase):
 
     def test_group_build_is_in_prebuild_and_direct_invocation(self):
         scope = "+Silmaril.SSA.RVSDG.Theta.Thms"
-        additional_root = "+Silmaril.SSA.RVSDG.Theta.Petri.Thms"
+        fixture = "+tests.ssa.RVSDGTheta"
         group = "check-runtime-rvsdg"
         plan = self.check_plan(scope)
-        self.assertIn(f": {scope} {additional_root} && : env lean ", plan)
-        self.assertIn("tests/ssa/RVSDGTheta.lean", plan)
+        self.assertIn(f": {fixture}", plan)
+        self.assertNotIn("tests/ssa/RVSDGTheta.lean", plan)
+        self.assertIn("tests/ssa/RVSDG.lean", plan)  # Runtime evaluation stays fresh.
         prebuild = subprocess.check_output(
             ["make", "--no-print-directory", "check-prebuild", "LAKE=echo", f"CHECK_TARGETS={scope}"],
             cwd=HERE.parent, text=True,
@@ -95,8 +97,26 @@ class MakeScopeTests(unittest.TestCase):
         standalone = subprocess.check_output(
             ["make", "-n", group, f"CHECK_TARGETS={scope}"], cwd=HERE.parent, text=True,
         )
-        self.assertIn(f"build --wfail {additional_root}", prebuild)
-        self.assertIn(f"build --wfail {scope} {additional_root} &&", standalone)
+        self.assertIn(fixture, prebuild.split())
+        self.assertIn(f"build --wfail {fixture}", standalone)
+
+    def test_rvsdg_proof_roots_match_the_group_recipes(self):
+        config = tomllib.loads((HERE.parent / "lakefile.toml").read_text())
+        library, = (lib for lib in config["lean_lib"] if lib["name"] == "RVSDGProofTests")
+        full = subprocess.check_output(["make", "-s", "scope"], cwd=HERE.parent, text=True)
+        self.assertIn(library["name"], full.split())
+        plan = self.check_plan("Silmaril")
+        self.assertCountEqual(library["globs"], re.findall(r"\+(tests\.ssa\.RVSDG\w+)", plan))
+        runtime = re.findall(r"tests/ssa/RVSDG\w*\.lean", plan)
+        fixtures = (HERE.parent / "tests/ssa").glob("RVSDG*.lean")
+        self.assertCountEqual(
+            [path.stem for path in fixtures],
+            [module.split(".")[-1] for module in library["globs"]] + [Path(p).stem for p in runtime],
+        )
+        for module in library["globs"]:
+            path = module.replace(".", "/") + ".lean"
+            self.assertNotIn(path, plan)
+            self.assertNotRegex((HERE.parent / path).read_text(), r"#eval\b|\b(?:IO\.|include_str|include_bytes)")
 
     def test_prebuilt_is_not_a_make_goal(self):
         result = subprocess.run(["make", "-n", "check-prebuilt"], cwd=HERE.parent,

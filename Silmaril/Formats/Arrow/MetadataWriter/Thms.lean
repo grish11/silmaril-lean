@@ -37,4 +37,19 @@ theorem emit_exact {limits : Limits} {message : Message} {bytes : KBytes}
       bytes.len % 8 = 0 ∧ bytes.len ≤ limits.metadataBytes :=
   Proofs.Formats.Arrow.MetadataWriter.emit_exact written
 
+/-- If metadata serialization already returns exact bytes and the existing
+metadata reader accepts that whole self-slice as the original message, then the
+checked metadata writer gate returns those same bytes. This isolates the
+remaining proof obligations to an exact serializer result and an exact reader
+fact at the metadata boundary. -/
+theorem emit_of_serialize_of_readback {limits : Limits} {message : Message} {bytes : KBytes}
+    (serialized : serialize limits message = .ok bytes)
+    (readback : readMessage limits (bytes.slice 0 bytes.len) = .ok message) :
+    emit limits message = .ok bytes := by
+  unfold emit
+  rw [serialized]
+  simp [Bind.bind, Except.bind, Pure.pure, Except.pure]
+  rw [readback]
+  simp
+
 end Silmaril.Formats.Arrow.MetadataWriter

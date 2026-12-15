@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Formats.Arrow.TimestampStream.Writer.Thms
+public meta import Silmaril.Formats.Feather.V1.Physical.TemporalExamples
 meta import Silmaril.Formats.Arrow.TimestampStream.Writer.Defs
 
 open Silmaril.Formats
@@ -36,11 +37,16 @@ private def observe (limits : ObservationLimits) (binding : TimestampBatch.Bindi
 private def localField := bind .microsecond none
 private def utcField := bind .microsecond (some "UTC")
 private def required := bind .nanosecond (some "UTC") false
+private def exactUtcField := bind .nanosecond (some "UTC")
+private def exactUtcSlots : TimestampBatch.Column exactUtcField :=
+  [some ⟨-1⟩, none, some ⟨1700000000123456789⟩]
 
 #guard observe {} required [[some ⟨-1⟩], [], [some ⟨2⟩]] =
   .ok (("時刻-é", false, .nanosecond, some "UTC"), [[some (-1)], [], [some 2]])
 #guard observe {} localField [] = .ok (("時刻-é", true, .microsecond, none), [])
 #guard observe {} utcField [[]] = .ok (("時刻-é", true, .microsecond, some "UTC"), [[]])
+#guard observe {} exactUtcField [exactUtcSlots] =
+  .ok (("時刻-é", true, .nanosecond, some "UTC"), [[some (-1), none, some 1700000000123456789]])
 
 #guard (emitSchema {} (bind .second (some ""))) matches .error (.timezone (some ""))
 #guard (emit {} (bind .nanosecond (some "Asia/Kathmandu")) []) matches
@@ -61,3 +67,24 @@ private def required := bind .nanosecond (some "UTC") false
   .error (.record 1 (.payload .outOfRange))
 #guard observe {} utcField [[], [some ⟨-9223372036854775809⟩]] =
   .error (.record 1 (.payload .outOfRange))
+
+-- Regression checks only: these `#guard`s are compile-time tests on the
+-- concrete fixture bytes, not exported proof terms.
+open Silmaril.Formats.Feather.V1.Physical.TemporalExamples in
+#guard decide (SchemaReader.readMessage {}
+    (TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding) =
+  .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩)
+
+open Silmaril.Formats.Feather.V1.Physical.TemporalExamples in
+#guard decide (TimestampStream.readSchema {}
+    (StreamWriter.envelopeBytes (TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding) ++
+      TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding) =
+  .ok ⟨expectedAtArrowBinding, 144⟩)
+
+open Silmaril.Formats.Feather.V1.Physical.TemporalExamples in
+#guard match TimestampStream.Writer.emitSchema {} expectedAtArrowBinding with
+  | .ok frame =>
+      decide (frame.toByteArray =
+        (StreamWriter.envelopeBytes (TimestampStream.Writer.Internal.schemaSize expectedAtArrowBinding) ++
+          TimestampStream.Writer.Internal.schemaMetadata expectedAtArrowBinding).toByteArray)
+  | .error _ => false

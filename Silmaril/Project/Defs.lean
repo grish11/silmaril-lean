@@ -3,6 +3,7 @@ module
 public import Silmaril.Project.Core.Defs
 public import Silmaril.Project.Core.Thms
 public import Silmaril.Project.Registry.Defs
+public import Silmaril.Project.Registry.ClassIndex.Defs
 public import Silmaril.Project.Registry.Dag.Defs
 public import Silmaril.Project.Registry.Predicate.Defs
 public import Silmaril.Project.Registry.Artifacts.Defs

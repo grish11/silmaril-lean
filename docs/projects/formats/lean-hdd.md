@@ -1,5 +1,7 @@
 # Generate and verify a Lean HDD store
 
+See [byte contents and partial memory images](blob-contents.md) for the logical file image, checked reads and the SQLite ELF proof.
+
 The [generator](../../../tools/lean-hdd/lean_hdd.py) reads a regular file in
 page order and writes a sparse, importable Lean store. It uses the public
 [`Silmaril.Machine.HDD.Thms`](../../../Silmaril/Machine/HDD/Thms.lean) API. The

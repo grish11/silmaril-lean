@@ -18,6 +18,7 @@ one, its agreement with the existing semantics, with RIP advanced and memory unt
 | `VPXOR` (VEX.256) | `vpxor256_sem`: `writeYmmVex` | `vpxor256_exec`: `Features.Avx.exec` |
 | `VPXORD` (EVEX.512, unmasked) | `vpxordZ_sem`: `writeZmm` | none; `vpxordZ_lane` is the SDM's per-element form |
 | `FCHS` | `fchs_sem`: `setX87` of `fchsX87`, or `#MF` | `fchs_exec`: `Features.Fpu.exec` |
+| `FXCH ST(i)` | `fxch_sem`: `setX87` of `fxchX87`, or `#MF` | `fxch_exec`: `Features.Fpu.exec` |
 
 Further facts:
 
@@ -184,5 +185,14 @@ theorem fchs_exec (len : Nat) (s : State) (mem : Memory) :
 theorem fchsX87_regs {x y : X87} (h : fchsX87 x = .ok y) {p : Fin 8} (hp : p ≠ x.phys 0) :
     y.regs p = x.regs p :=
   Proofs.Machine.ArchFragment.X86.fchsX87_regs h hp
+
+theorem fxch_sem (i : Fin 8) (s : State) :
+    arch.sem (.fxch i) s = s.setX87 <$> fxchX87 i s.x87 :=
+  Proofs.Machine.ArchFragment.X86.fxch_sem i s
+
+/-- The decoded FXCH agrees with the framed step, including empty slots and pending faults. -/
+theorem fxch_exec (i : Fin 8) (len : Nat) (s : State) (mem : Memory) :
+    Silmaril.X86.Features.Fpu.exec (.fxch i) len s mem = retire len mem (arch.sem (.fxch i) s) :=
+  Proofs.Machine.ArchFragment.X86.fxch_exec i len s mem
 
 end Silmaril.Machine.ArchFragment.X86

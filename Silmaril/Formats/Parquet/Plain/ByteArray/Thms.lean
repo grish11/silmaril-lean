@@ -15,6 +15,13 @@ theorem decode_ok_iff {limits : Limits} {count : Nat} {source : Bytes} {values :
       ∀ value ∈ values, value.length < lengthLimit ∧ value.length ≤ limits.valueBytes :=
   Proofs.Formats.Parquet.Plain.ByteArray.decode_ok_iff
 
+/-- With room for the entire input, any extra bytes after the requested values are rejected. -/
+theorem decode_trailing {limits : Limits} {values : List Bytes} {extra : List UInt8}
+    (nonempty : extra ≠ []) (total : (wire values ++ extra).length ≤ limits.totalBytes)
+    (fits : ∀ v ∈ values, v.length < lengthLimit ∧ v.length ≤ limits.valueBytes) :
+    decode limits values.length (.ofList (wire values ++ extra)) = .error .trailingBytes :=
+  Proofs.Formats.Parquet.Plain.ByteArray.decode_trailing nonempty total fits
+
 theorem encode_ok_iff {limits : Limits} {values : List Bytes} {source : Bytes} :
     encode limits values = .ok source ↔
       encodedSize values ≤ limits.totalBytes ∧ source.toList = wire values ∧

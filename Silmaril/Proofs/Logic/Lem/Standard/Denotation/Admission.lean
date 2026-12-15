@@ -36,7 +36,7 @@ public theorem defined (P : InstallPolicy) (C : Contract w.frag)
   have before := reduce P post ((follow P pre C).define (define b)) h
   exact (definition_iff (define b) (N.reduct post.hom) s .fresh).mp (before.2 _ (.inr ⟨s, .fresh, rfl⟩))
 
-private theorem opaque_key (e : Extension u v) {x} (h : u.lookup k = some x)
+public theorem opaque_key (e : Extension u v) {x} (h : u.lookup k = some x)
     (empty : u.bodyAt k = none) : v.bodyAt k = none := by
   induction e with
   | id | note | replace => exact empty
@@ -46,7 +46,7 @@ private theorem opaque_key (e : Extension u v) {x} (h : u.lookup k = some x)
   | install => simp [World.install, World.batch, World.batchAt, empty]; rfl
   | comp a b ia ib => exact ib (a.lookup h) (ia h empty)
 
-private theorem unique_term {b b' : Body z.frag s} (h : Stored z k b) (j : Stored z k b') : b = b' := by
+public theorem unique_term {b b' : Body z.frag s} (h : Stored z k b) (j : Stored z k b') : b = b' := by
   obtain ⟨x, hx, he⟩ := h
   obtain ⟨y, hy, je⟩ := j
   cases Option.some.inj (hy.symm.trans hx)

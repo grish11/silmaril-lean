@@ -98,10 +98,19 @@ def schemeAlias? : (src : Surface.Expr) → {u // Resolved w ns [] src.val u} �
       ⟨r.term hr, (r.erase_term hr).symm ▸ SchemeAlias.of_resolved ok⟩
     let u : {b : Body w.frag a.val.scheme // SchemeAlias w ns (.ident p) a.val.scheme b.erase} :=
       a.property.symm ▸ val
-    return ⟨⟨a.val, ⟨u.val, u.property.lowers⟩, .inr ⟨rfl, .inr (.inr (.inr (.inr u.property)))⟩⟩, u.property⟩
+    return ⟨⟨a.val, ⟨u.val, u.property.lowers⟩, .inr ⟨rfl, .inr (.inr (.inr (.inr (.inl u.property))))⟩⟩, u.property⟩
   | _, _ => none
 
 end
+
+/-- Recheck the complete source under the original hooks. This route
+requires visible parameters but makes no principality claim. -/
+def checkFormals (fuel : Nat) (w : World) (hook : GroupExpressionHook w) (ns : Namespace)
+    (e : Surface.Expr) (err : Surface.Diagnostic) :
+    Check {d : Definition w ns e none // InferredFormals w ns e.val d.sig} := do
+  let ⟨sig, h⟩ ← Annotation.inferFormals fuel w ns e err
+  let b ← checkBodyGroup fuel w hook ns sig e (Shape.exportKey w ns none e sig)
+  return ⟨⟨sig, b, .inr ⟨rfl, .inr (.inl (.inr h))⟩⟩, h⟩
 
 def checkDefinitionKeys (k : Option Key) (fuel : Nat) (w : World) (hook : GroupExpressionHook w)
     (propose : Namespace → Surface.Expr → Option Core.Scheme) (ns : Namespace) (e : Surface.Expr) :
@@ -115,14 +124,18 @@ def checkDefinitionKeys (k : Option Key) (fuel : Nat) (w : World) (hook : GroupE
     let mono := fun (t : Synth w ns [] [] Fin.elim0 e.val) =>
       (⟨⟨[], t.1⟩, t.2, .inl rfl⟩ : Definition w ns e none)
     if fuel == 0 then reject e.span "expression depth exhausted"
+    if let some ⟨sig,t,h⟩ := appliedScheme? fuel w hook ns e then
+      return ⟨sig,t,.inr ⟨rfl,.inr (.inr (.inr (.inr (.inr (.inl h)))))⟩⟩
     -- Resolved trees have no annotations. A root hook still has priority.
     if let some u := resolveExpr w ns fuel [] e then
       if let some result := hook ns [] (synthGroup w hook ns [] (fuel - 1)) [] Fin.elim0 (.empty _) e none none then
         return mono (← result.bind (checkListKeys fuel (.empty _) e))
       match generalizeResolved e.span u with
       | .error err =>
-        let some d := schemeAlias? e u | throw err
-        return d.val
+        if let some d := schemeAlias? e u then return d.val
+        if let some ⟨sig,t,h⟩ := Phantom.application? fuel w hook ns e then
+          return ⟨sig,t,.inr ⟨rfl,.inr (.inr (.inr (.inr (.inr (.inr h)))))⟩⟩
+        throw err
       | .ok g =>
         -- Keep the principal Core witness. The additional pass can only
         -- reject a use which fails at that rigid scheme in the source scope.
@@ -140,25 +153,33 @@ def checkDefinitionKeys (k : Option Key) (fuel : Nat) (w : World) (hook : GroupE
         return (← checkProposalKeys fuel w hook ns e bare scheme).val
       if let some checked := registeredDefinition fuel w hook ns e bare then
         return (← checked).val
+    -- A partial pattern may leave even an unused component polymorphic.
+    -- Check the joint arrow before attempting a monomorphic specialization.
+    if !annotations.isEmpty && (Annotation.formals e.val).1.any Annotation.partialPattern then
+      if let .ok d := checkFormals fuel w hook ns e ⟨e.span, "undetermined pattern domain"⟩ then
+        return d.val
     let ps := (Annotation.types annotations).eraseDups
     if ps.isEmpty then
       match synthUsing w hook ns [] fuel [] Fin.elim0 e none with
       | .ok t => return mono t
       | .error err =>
         if annotations.isEmpty then throw err
-        let some h := groundBinding? ns fuel e.val | throw err
-        let some scheme := propose ns e | throw err
-        if unique : TupleShape.clear scheme.body then
-          return (← checkEligible fuel w hook ns e scheme (.inr ⟨h.down, unique⟩)).val
-        else reject e.span "unknown tuple grouping in binding proposal"
-    let ⟨a, body⟩ ← synthUsing w hook ns ps fuel [] Fin.elim0 e none
-    let sig : Signature := ⟨ps, a⟩
-    if ok : sig.UsesParams then
-      return ⟨sig, body, .inr ⟨rfl, .inr (.inl ⟨rfl, ok⟩)⟩⟩
-    else
-      let used := (Inference.instantiate (n := 0) sig.scheme 0).vars
-      let unused := ps.zipIdx.filterMap fun (x, i) => if used.contains i then none else some x
-      reject e.span s!"ambiguous annotation variables absent from the definition type: {repr unused}"
+        if let some h := groundBinding? ns fuel e.val then
+          if let some scheme := propose ns e then
+            if unique : TupleShape.clear scheme.body then
+              return (← checkEligible fuel w hook ns e scheme (.inr ⟨h.down, unique⟩)).val
+            else reject e.span "unknown tuple grouping in binding proposal"
+        return (← checkFormals fuel w hook ns e err).val
+    match synthUsing w hook ns ps fuel [] Fin.elim0 e none with
+    | .error err => return (← checkFormals fuel w hook ns e err).val
+    | .ok ⟨a, body⟩ =>
+      let sig : Signature := ⟨ps, a⟩
+      if ok : sig.UsesParams then
+        return ⟨sig, body, .inr ⟨rfl, .inr (.inl (.inl ⟨rfl, ok⟩))⟩⟩
+      else
+        let used := (Inference.instantiate (n := 0) sig.scheme 0).vars
+        let unused := ps.zipIdx.filterMap fun (x, i) => if used.contains i then none else some x
+        reject e.span s!"ambiguous annotation variables absent from the definition type: {repr unused}"
 
 def checkDefinitionUsing (fuel : Nat) (w : World) (hook : ExpressionHook w) :=
   checkDefinitionKeys none fuel w hook.withoutKeys.withoutGroup
@@ -383,7 +404,11 @@ def closeClaimKeys (fuel : Nat) (w : World) (hook : GroupExpressionHook w)
         else reject e.span "invalid claim dictionary inputs"
       else reject e.span "overlapping polymorphic claim scopes"
     if let some result := comparisonClaim? fuel w hook ns e then return ← result
-  return .concrete (← checkBodyGroup fuel w hook ns ⟨[], .bool⟩ e)
+  match checkBodyGroup fuel w hook ns ⟨[], .bool⟩ e with
+  | .ok t => return .concrete t
+  | .error err =>
+    let some schema := Phantom.claim? fuel w hook ns e | throw err
+    return schema
 
 /-- A proposed private binder must occur in the actual checked term.
 Untrusted signature hints cannot add unused premises to an obligation. -/

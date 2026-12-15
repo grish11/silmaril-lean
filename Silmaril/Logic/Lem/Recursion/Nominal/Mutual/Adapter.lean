@@ -68,7 +68,24 @@ def group? (P : Datatype.Adapter.Prepared) (t : Surface.Target) (s : Scope) (d :
     Option (Layout P t s d) :=
   layout? P t s d <|> Split.layout? P t s d
 
-def hooks (P : Datatype.Adapter.Prepared) (inc : Component (rules P t) r P.types) : Hooks (some r) P.types where
+/-- Replace only the designated implementation. The source derivation,
+equations and all other primitive fields remain unchanged. -/
+abbrev Implementation (P : Datatype.Adapter.Prepared) :=
+  ∀ (w : World), w.rules.isSome → w.types = P.types → Scope → (a : Family) →
+    (b : Code w.frag a) → (h : a.G.Realizes w.types) → {M // M = b.runtime h}
+
+/-- Allow a policy to inspect the typed residuals before publication.
+All policies use the same source planner, child checker and public batch. -/
+abbrev Approve (P : Datatype.Adapter.Prepared) (t : Surface.Target) (r : Elaboration.Rules) :=
+  ∀ (w : World), w.rules = some r → w.types = P.types → ∀ (s : Scope) (d : Surface.Decl)
+    (x : Layout P t s d.val) (b : x.Terms w.frag) (h : x.family.G.Realizes w.types)
+    (free : x.family.Available s w.frame), (∀ i, (x.family.member i).imported w.frame) →
+    Mapping x.family w.frame → Recur w s.visible [] →
+    Check (PLift (r.declarationStep w.frame s d x.publication
+      (w.install ((x.code b).batch h free)).frame (x.premises b)))
+
+def hooksUsing (P : Datatype.Adapter.Prepared) (approve : Approve P t r)
+    (impl : Implementation P := fun _ _ _ _ _ b h => ⟨b.runtime h, rfl⟩) : Hooks (some r) P.types where
   propose w _ _ ns e := Split.wrapper? P ns e <|> Split.labeled? w ns e
   plan target s d := (group? P target s d.val).map fun x => .ok x.publication
   installStep w hr hd s d pub go := (group? P t s d.val).map fun (x : Layout P t s d.val) => do
@@ -79,11 +96,26 @@ def hooks (P : Datatype.Adapter.Prepared) (inc : Component (rules P t) r P.types
       | .error e => .error e
       | .ok ⟨b, lowered⟩ =>
         have h : x.family.G.Realizes w.types := hd.symm ▸ x.realizes P
-        let f := Extension.install w ((x.code b).batch h ok.2.1) on
-        let u := (x.code b).exports h ok.2.1
-        return Installation.step f hr (x.premises b)
-          (inc.declarationStep _ _ _ _ _ _ ⟨x, b, h, ok.1, rfl, ok.2.1, ok.2.2, lib.down, ⟨u⟩⟩) lowered
+        let M := impl w on hd s x.family (x.code b) h
+        let batch := { (x.code b).batch h ok.2.1 with implementation := M.val, correct := M.property }
+        have eq : batch = (x.code b).batch h ok.2.1 := by
+          unfold batch; simp only [M.property]; rfl
+        let f := Extension.install w batch on
+        match approve w hr hd s d x b h ok.2.1 ok.2.2 lib.down (go []) with
+        | .error e => .error e
+        | .ok proof =>
+          have checked : r.declarationStep w.frame s d pub (w.install batch).frame (x.premises b) :=
+            eq.symm ▸ (ok.1.symm ▸ proof.down)
+          return Installation.step f hr (x.premises b) checked lowered
     else reject d.span "conflicting traversal or constructor imports"
+
+def hooksWith (P : Datatype.Adapter.Prepared) (impl : Implementation P)
+    (inc : Component (rules P t) r P.types) : Hooks (some r) P.types :=
+  hooksUsing P (t := t) (impl := impl) fun _ _ _ _ _ x b h free imp lib _ =>
+    .ok ⟨inc.declarationStep _ _ _ _ _ _ ⟨x, b, h, rfl, rfl, free, imp, lib, ⟨(x.code b).exports h free⟩⟩⟩
+
+def hooks (P : Datatype.Adapter.Prepared) (inc : Component (rules P t) r P.types) : Hooks (some r) P.types :=
+  hooksWith P (fun _ _ _ _ _ b h => ⟨b.runtime h, rfl⟩) inc
 
 def extend (q : Standard.Prepared t) (eq : t = r.target) (base : Adapter r q.types) :
     Adapter ((rules q.groups t).union r eq) q.types :=

@@ -126,7 +126,8 @@ def reference(src, name, target):
         raise SystemExit(f"unexpected compiler exit {r.returncode}: {name} {target} {message}")
     if name in (basic.ORIGINAL, basic.SLICE) and modules:
         result["signatures"] = basic.signatures(r.stdout)
-    return result, r.stdout if name in ("library/num.lem", "library/string.lem", REAL_SLICE) else ""
+    keep = name.startswith("examples/") or name in ("library/num.lem", "library/string.lem", REAL_SLICE)
+    return result, r.stdout if keep else ""
 
 
 def scalar_bindings(name, data, printed, catalog):
@@ -309,22 +310,38 @@ def compiled_libraries():
     return ["--load-dynlib=" + json.loads(path) for path in paths]
 
 
-def driver_environment(work, *, coverage=False):
+def driver_environment(work, *, coverage=False, ppc=False):
     """Build the shared, proof-carrying interpreter supplies outside the checkout."""
     run("lake", "build", "--wfail", "+Silmaril.Logic.Lem.Library.Collections.Catalog.Thms")
     search = os.pathsep.join(filter(None, [str(work), os.getenv("LEAN_PATH")]))
     env = dict(os.environ, LEAN_PATH=search)
     modules = ["library/numbers/Logical", "standard/Logical"]
-    if coverage:
+    if coverage or ppc:
         run("lake", "build", "--wfail", "+Silmaril.Logic.Lem.Library.Word.Configuration.Thms",
             "+Silmaril.Logic.Lem.Library.Lists.Unfoldr.Adapter",
             "+Silmaril.Logic.Lem.Shallow.Manual.OpaqueMap.Defs",
+            "+Silmaril.Logic.Lem.Standard.Opaque.BasicTypedefs",
+            "+Silmaril.Logic.Lem.Datatype.Source.Refutations.Defs",
+            "+Silmaril.Logic.Lem.Recursion.Examples.Out10.Checked",
             "+Silmaril.Logic.Lem.Recursion.Clauses.Adapter",
             "+Silmaril.Logic.Lem.Recursion.Nominal.Binary.Adapter",
             "+Silmaril.Logic.Lem.Pattern.Partial.Standard",
             "+Silmaril.Logic.Lem.Sugar.Standard.Defs",
             "+Silmaril.Logic.Lem.Indreln.Source.Comparison.Standard.Ordered")
-        modules.extend(["library/words/Logical", "standard/Supplements"])
+        modules.extend(["library/words/Logical", "standard/Supplements", "standard/Report"])
+    if coverage:
+        run("lake", "build", "--wfail", "+Silmaril.Logic.Lem.Pattern.Source.Completion.Listed",
+            "+Silmaril.Logic.Lem.Numeric.Source.Whole.Clients", "+Silmaril.Logic.Lem.Library.Whole.Supplied",
+            "+Silmaril.Logic.Lem.Recursion.Unfold.Written.Local.Read",
+            "+Silmaril.Logic.Lem.Recursion.Clauses.Written.Read",
+            "+Silmaril.Logic.Lem.Recursion.Nominal.Binary.Written.Read",
+            "+Silmaril.Logic.Lem.Recursion.Examples.Out10.Written.Read",
+            "+Silmaril.Logic.Lem.Indreln.Source.Coverage.Inputs.Thms")
+        modules.extend(["positive/Relations", "positive/Reading", "positive/Imports"])
+    if ppc:
+        run("lake", "build", "--wfail",
+            "+Silmaril.Logic.Lem.Elaboration.Unavailable.Signatures.Thms", "+Silmaril.Logic.Lem.CrossTarget.Order.Export")
+        modules.append("examples/PPC")
     for name in modules:
         module = Path("tests/lem") / (name + ".lean")
         output = work / module.with_suffix(".olean")

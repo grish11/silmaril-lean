@@ -246,12 +246,13 @@ whole list with that interpretation on every carrier table.
 `RealModel.eq_full` and `Predicates.eq_full` identify certified supplies
 with the canonical ones.
 
-The `Num.real` head always denotes Lean's `ℝ`. Without the supply,
+In a prepared model `Num.real` denotes Lean's `ℝ`. Without the supply,
 checking an external real specification fails. The unused `float32`
 and `float64` heads denote bit patterns of their respective widths.
 The original unresolved type printers are retained in `foreignSites`.
 No floating-point arithmetic or native interpretation of those printers
-is provided.
+is provided. [The type-header laws](#num-type-headers) describe which
+admitted models retain these choices.
 
 ## Carriers and dispatch
 
@@ -343,6 +344,243 @@ inclusions across the equality so unrelated hooks still reduce in the kernel.
   dictionaries and source tuple boundaries before publishing a value.
   The [regressions](../../../Silmaril/Logic/Lem/Standard/LocalMatch/Tests.lean)
   exercise both routes through a second file.
+- <a name="whole-example-checkpoint"></a>The [Whole example checkpoint](../../../tests/lem/checkpoint.py)
+  inspects the original jobs in each example and its imports without
+  executing the examples or generated clients. Run it from the repository root.
+
+  ```sh
+  python3 -B tests/lem/checkpoint.py --examples --supplements --whole-examples --native --out /tmp/readings.json
+  ```
+
+  On 2026-12-11, an independent run from a clean Silmaril checkout at
+  `231c6ed6016b6a616abe464c18e1b9b104b36a2f` reported `certificate = true`
+  for every example accepted by [Lem at `3802cb04`](../../../tests/lem/check.py).
+  The reader matched 5/5 HOL4 examples (511 root jobs and 16,800 active
+  imported job occurrences) and 12/12 Isabelle/HOL examples (790 root
+  jobs and 44,327 active imported job occurrences). Counting imported
+  jobs in each example closure and target gives **62,428 matched job
+  occurrences** in total.
+
+  All eight controls passed. Seven HOL4 closures retained the
+  `MachineDefValue` rejection for unavailable `lxor`. Lem typechecked
+  `cmm.lem` for Isabelle/HOL but failed to emit its theory. These
+  runtime observations establish neither a kernel proof of the run
+  nor correctness of generated prover scripts.
+
+  The [Whole audit](../../../tests/lem/examples/Readings.lean) uses
+  each closure's actual hooks. It extends the library bundle with
+  PPC relation readings and mutual nominal equations for OCaml Light.
+  It reads [HOL4 bitwise reservations](../../../Silmaril/Logic/Lem/Library/Word/Installation/Bitwise.lean),
+  the [orders supplied on imports](../../../Silmaril/Logic/Lem/Library/Whole/Supplied.lean)
+  and [Cmm representation requests](../../../Silmaril/Logic/Lem/Directives/Cmm/Whole/Read.lean)
+  at their original installation sites. A reservation provides no
+  operation. A representation still needs the corresponding target
+  interpretation to justify an equation about generated code.
+  [Single](../../../Silmaril/Logic/Lem/Recursion/Nominal/Single/Read.lean)
+  reads the Cmm traversal and the OCaml Light collection and predicate
+  folds. The [local selector](../../../Silmaril/Logic/Lem/Recursion/Unfold/Written/Local/Defs.lean)
+  admits the ordinary recursive reader when the additional rules cannot
+  issue the given group. It declines if their syntax may apply.
+  Cmm keeps the target-specific traversal and parameter patterns.
+  OCaml Light installs witnesses in their written order, with checked
+  binder proposals from the pin. Its [relation reader](../../../Silmaril/Logic/Lem/Indreln/Source/Separate/Whole/Thms.lean)
+  recovers the written operands under the direct, mapped or separate
+  contract. A fallback for [ordered list equations](../../../Silmaril/Logic/Lem/Recursion/Spine/Clauses/Written/Read.lean)
+  uses the same hooks and component. In
+  [OCaml Light](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/ocaml_light/caml_typedef.lem#L1322-L1332)
+  it reads three right-hand sides for `num_tv` and two for `shiftE`
+  under their original scopes. [`Reading.bodies_eq` and `meets`](../../../Silmaril/Logic/Lem/Recursion/Spine/Clauses/Written/Thms.lean)
+  recover the original operand order and typing obligations. With
+  standard data and lists and a realization of the preceding
+  expression forms at each type assignment, `Reading.unique`
+  characterizes the unique solution of the checked list equations.
+  `Reading.runtime` identifies the installed symbol in the designated
+  model. A source certificate does not prove operational termination.
+
+  PPC keeps guarded library operations,
+  partial patterns, [recursive search](../../../Silmaril/Logic/Lem/Recursion/Spine/Search/Written/Read.lean)
+  and type-only signatures. The search equations leave exhaustion
+  unconstrained. This link selects the designated result. It never
+  recovers operations unavailable on HOL4. Cmm uses the
+  [scoped reader](../../../Silmaril/Logic/Lem/Pattern/Source/Completion/Whole.lean)
+  for refutable parameters in the root alone. Its
+  [signed reader](../../../Silmaril/Logic/Lem/Sugar/Source/Meaning/Signed/Thms.lean)
+  can recover tuple grouping in a quantifier or comprehension
+  from a unique original signature and its local context.
+  In PPC the [listed reader](../../../Silmaril/Logic/Lem/Pattern/Source/Completion/Listed.lean)
+  permits explicit matches in the linked input files. It checks
+  membership by exact filename and both endpoints of the scrutinee
+  and each arm. It grants no function, parameter or do-pattern rule.
+  [Class-managed definitions](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/Scoped.lean)
+  are installations. Only the root and the exact imported
+  [Utils path](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/ppcmem-model/machineDefUtils.lem#L37)
+  can use the scoped class reader. It checks the declaration filename,
+  pattern locations and grouped arguments of constrained callbacks.
+  The [type-only signature reader](../../../Silmaril/Logic/Lem/Elaboration/Unavailable/Signatures/Whole.lean)
+  checks the identity transition and absent implementation in MachineDefTypes.
+  `--native` compiles the checker.
+  The reference selections are HOL4 and Isabelle/HOL.
+
+  Each `whole.root` row identifies one issued job, its source
+  declaration, position, form, number of outer operands and reader
+  result. A group counts once. `rhs` lists the outer value forms
+  in clause order. A decline does not by itself diagnose an inner
+  expression. The checkpoint compares the complete projected syntax
+  to the pinned parser, checks the jobs against the active declarations
+  and lists selected module actions and signatures without jobs in
+  `noJob`. An incomplete link reports its diagnostic and has no rows.
+
+  `exampleReadings` separates upstream checking from successful linking.
+  Only issued jobs of checked roots count towards `positiveRootForms`.
+  Generated output is a separate upstream observation. For each target
+  and imported path, identical lists of job kinds, source offsets and
+  matches share one entry with all the roots that used it. A different
+  contextual result gets its own entry. Imported rows do not increase
+  root totals. A match means the reader justified the original job
+  under the indicated policy. A claim match covers its matrix and
+  says nothing about its truth. `allMatched` requires every job of
+  the entire closure, including imports. On the same linked history
+  and reader, `certificate` records whether
+  [`ReaderAt.readBuild?`](../../../Silmaril/Logic/Lem/Reconstruction/Whole/Readings.lean)
+  returned a certificate containing the readings. The checkpoint
+  rejects disagreement with `allMatched`, as justified by
+  [`report_all`](../../../Silmaril/Logic/Lem/Reconstruction/Whole/Report/Thms.lean)
+  and [`readBuild_isSome`](../../../Silmaril/Logic/Lem/Reconstruction/Whole/Checked.lean).
+  The ledger records the Boolean observations. It does not serialize
+  the certificate or prove a given run by kernel reduction.
+
+  The pinned [regression](../../../tests/lem/example_adapters.py)
+  requires the certificate for every upstream-positive example,
+  including Isabelle Cmm despite its emission error. It checks the
+  two original OCaml Light groups, their keys and operand counts.
+  It also requires the original HOL4 link rejection at `MachineDefValue`.
+- The [example checkpoint](../../../tests/lem/checkpoint.py) accepts a
+  separate, optional policy for the twelve complete pinned example roots.
+  Run it from the repository root with the [compiler prerequisites](../../../tests/lem/check.py).
+
+  ```sh
+  python3 -B tests/lem/checkpoint.py --examples --supplements --example-adapters --native --out /tmp/lem.json
+  ```
+
+  The `adapted` entry for each target uses the [same paths](../../../tests/lem/examples/Whole.lean)
+  as the ordinary replay. Cmm uses parameter completion and its target
+  adapters. OCaml Light adds mutual nominal traversals, list collection
+  and predicates. PPC uses the checkpoint's guarded supplements, point
+  completion, register search and type-only declarations confined to
+  `MachineDefTypes`. The [Storage driver](../../../tests/lem/examples/PPC.lean)
+  shares those pattern and type-only settings but needs no search rule.
+
+  The [independent checks](../../../tests/lem/example_adapters.py) compare
+  the selected value clauses and relation names from the pinned syntax
+  tree with public lookups, saved bodies and predicate installations.
+  `upstream.printedValues` includes declarations without interpretations.
+  Each successful replay accounts for the entire dependency order and all
+  open and closed claims. It leaves the claims unevaluated.
+
+  On Isabelle the checker reads back the complete printed value interfaces
+  of InstructionSemantics (74), Storage (45), Thread (54) and System (6).
+  It checks the ordered public tables against the original declarations.
+  `checkedSchemes` records the comparisons by filename **after** each link,
+  including all 179 in the final 37-file System world. The
+  [alignment checker](../../../Silmaril/Logic/Lem/CrossTarget/Order/Export.lean)
+  checks types, source tuple grouping and dictionary identities.
+  `params` and `slots` map installed indices to printed indices.
+  The printer puts the last Thread declaration, `thread_trans`, first.
+  `accept_sync_barrier_ack_action` exchanges two parameters.
+  `fetch_cand` needs `Basic_classes.Eq` on parameter 0. All other
+  alignments are identities with no class requirements. The other files
+  have selected-site checks only. Neither check proves agreement with
+  generated code.
+
+  The checkpoint requires eleven adapted Isabelle roots and four HOL4
+  roots. It pins the first rejection of the ordinary profiles at
+  Basic_classes line 55 and, for mathematical PPC, List_extra line 163.
+  Adding the library supplies leaves the partial match at Utils line 38.
+  On Isabelle, removing just the type-only rule leaves
+  `compare_instruction_instance` without a definition at file close.
+  Removing just register search fails at InstructionSemantics line 426.
+  Utils exports the bounded loop `fix` without a saved expansion.
+  BitwiseCompatibility on HOL4 exports only types for its seven operations.
+  In all seven Value closures the adapted HOL4 checker rejects the
+  declaration at line 116 and the producer rejects its `lxor` use at
+  line 117.
+
+  Pinned Lem emits OCaml Light for both targets. With each declaration
+  linked separately, the mathematical profile stops at the nominal
+  traversal on line 324.
+  Both `adapted` and its `mappedWithoutBatch` control stop at
+  [line 1548](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/ocaml_light/caml_typedef.lem#L1536-L1550).
+  The second control includes binder proposals for all 310 rules.
+  The printed `JdomE_cons_witness` needs a recursive `JdomE` child
+  followed by a child from the **earlier** `JdomEB` declaration.
+  Treating that second call as a Boolean guard would lose a field.
+
+  `witnessSeparate` uses the [opt-in separate installer](lem-indreln.md#separate-installations)
+  on the untouched root and 17 imports. It checks all 46 issued
+  declarations in order, all 310 clauses, the 264 symbol schemes and
+  38 checker groupings. The domain client accepts the correct
+  `JdomE_cons` witness and rejects a wrong second tuple component
+  from either child. It also runs the substitution client below.
+  The producer rejects the domain client's `JdomE_cons_witness`
+  expression. This additional policy leaves the `adapted-ok` counts
+  and both first-rejection controls unchanged.
+
+  `witnessInterval` runs the [existing interval checker](lem-indreln.md#mapped-premises-in-ocaml-light)
+  on the same root and 17 imports. It contributes **no** `adapted-ok`
+  count. `Chain.check` joins the 31 witnessed groups and retains their
+  order, heads, binders and premises. The 15 later groups stay separate.
+  Temporary requests and annotations only propose types and layouts.
+  The checker compares 264 lowered schemes and 38 checker result groupings.
+  This link uses no extra policy for partial matches or parameters.
+  On each selection the pin emits a witness-taking client but rejects
+  an expression naming `JTinxsub_tuple_witness`. The modeled client
+  checks three successful substitutions and one mismatched tag.
+  These cases require no omitted child evidence. For nonempty mapped
+  premises the mathematical checker quantifies over finite evidence.
+  This gives no executable decision procedure or agreement with generated
+  prover code. The [separate OCaml tests](lem-indreln.md#ocaml-light-domains-indices-and-stores)
+  cover repeated `shiftt` bindings and an unbound `jTidxsub`.
+
+  Cmm typechecks for Isabelle but the producer cannot emit its
+  unrestricted comprehension. On both targets `withoutParameters`
+  fails coverage at `det_read` on line 937. The [parameter policy](#link-the-untouched-cmm-file)
+  chooses the result carrier's point on a miss and keeps explicit match
+  coverage strict. The replay checks all [15 theorem obligations](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/cpp/cmm.lem#L2167-L2254)
+  in source order, including keys and body lines. `closedClaims` means
+  the propositions have no free schema parameters. They contain
+  quantifiers and remain unevaluated and unproved by this checkpoint.
+- For a separate mathematical HOL4 link, append `--ppc-recovery` to
+  the example checkpoint command. This adds a `hol.recovered` entry
+  for each of the seven Value closures and leaves `hol.adapted` and
+  `hol.upstream` unchanged. The pin has no HOL4 environment for these
+  roots. Even on the recovered side the printed scheme comparisons
+  use **Isabelle**. `xorOnly` records the next missing operation,
+  `land` at Value line 159. The full policy supplies `land`, `lor`,
+  `lxor`, `lnot`, `lsl` and `asr`. Logical right shift `lsr` stays
+  type-only. HOL4 and Isabelle still have different library supplies.
+
+  The [recovery adapter](../../../Silmaril/Logic/Lem/Library/Word/Compatibility/Recovery/Defs.lean)
+  takes an explicit list of operations. It reuses the prepared word
+  basis and accepts only a specification block in `BitwiseCompatibility`
+  without a source implementation or HOL4 printer. The ordinary
+  Isabelle word checker must recognize the signature and the next
+  active printer. The compatibility shifts take the unsigned value of
+  a **32-bit word** as the count. The [pinned Word operations](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/word.lem#L541-L585)
+  take natural counts.
+
+  [`Recovery.installed`](../../../Silmaril/Logic/Lem/Library/Word/Compatibility/Recovery/Thms.lean)
+  uses a matching specification job in the combined policy and requires
+  the other rules to delegate this site to Standard. `excludes` rules
+  out a Standard value at that HOL4 site. The [example driver](../../../tests/lem/examples/Recovery.lean)
+  proves delegation for the actual supplies and adapters on both targets.
+  `certifiedWords` lists successful checks of the job, canonical public
+  lookup and saved body. `Certified.targets` equates the two induced
+  readings on **all** inputs without equating the surrounding models.
+  In particular `lxor` agrees with the HOL4 `Word.int32Lxor` primitive
+  and Lean's bitwise XOR. The [kernel example](../../../Silmaril/Logic/Lem/Library/Word/Compatibility/Recovery/Tests.lean)
+  uses two small files. The whole-source replay runs the proof-producing
+  checks as a program. It does not kernel-replay either complete system
+  or establish native compiler agreement for the PPC transitions.
 - The [PPC Storage replay](../../../tests/lem/ppc_storage.py) attempts the
   [original Isabelle root and its 33 imports](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/ppcmem-model/machineDefStorageSubsystem.lem).
   Run `python3 -B tests/lem/ppc_storage.py` to require the final
@@ -374,6 +612,16 @@ inclusions across the equality so unrelated hooks still reduce in the kernel.
   uses the same visibility check for conditional branches with tuple lets.
   Both routes check the original expression in the preceding world.
   Principality concerns the generated equations only.
+  For an unsigned match like
+  [`fetch_cand`](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/ppcmem-model/machineDefThreadSubsystem.lem#L273-L289),
+  a nullary constructor row can expose residual dictionaries. The
+  proposal fixes the arrow from all rows, then follows grouping and
+  final conjuncts without crossing a binder. It checks an overloaded
+  comparison between a local application and a constructor application
+  at that arrow. This limited proposal must still suffice to check
+  every original arm. For patterned callbacks a field can fix the
+  whole monotype. In a `function` expression the shared pattern type
+  constrains the domain of that arrow.
   The [dictionary test](../../../Silmaril/Logic/Lem/Standard/LocalMatch/Qualified/Tests.lean)
   proves which of two methods with identical Core types determines the
   condition and which supplies the selected result.
@@ -614,9 +862,12 @@ See the [public statements][thms] for the precise hypotheses.
   interpretation and `Library.Numbers.Sites.Records.body_after` preserves
   the original checked body. `Library.Collections.Declaration.printer_preserves`
   recovers the canonical subject, the checked template and the unchanged frame.
-- `Linked.replacement` needs a defined term-representation job outside
-  `linked.foreignSites`. It yields the lowered right-hand side and the
-  canonical symbol equation at every type assignment.
+- `Linked.replacement_cases` classifies a defined term-representation
+  job outside `linked.foreignSites`. With `pub.families = []`,
+  `Linked.replacement` yields the lowering and the canonical symbol
+  equation at every type assignment. For a single-family publication,
+  [`Sized.linked`](lem-directives.md#size-polymorphic-function-representations)
+  recovers the original operand and its equation at every admitted size.
 - `Linked.inlineBinding` needs an installed `let inline` job,
   `OrdinaryInline` at that job and a binding outside the unrestricted
   bare-reference form. An explicit target list always meets the last
@@ -680,7 +931,7 @@ in the same target model as the ordinary defining equations.
   caller environment. Direct readings use the independent
   `Classes.Denotes` evidence semantics. For mixed readings this theorem
   reaches the typed child in the lexical dictionary slots. Independent
-  semantics for that child's extension forms requires additional laws.
+  semantics for the child's extension forms uses the source clauses below.
   Neither the recheck's success on every job nor equality after
   reselecting instances in a later scope is implicit.
 * `Cut.primitive_iff` takes any independently specified relation between
@@ -710,10 +961,342 @@ all assignments. An opaque foreign batch instead needs its own relation
 for the external operation, including any domain restrictions or choices.
 Printer text supplies no runtime law.
 
+### Replace history equations with source meanings
+
+Use [`Standard.Denotation.admitted_iff`][source-laws] to test an ambient
+target model. Let `d := CrossTarget.Spine.standard linked`. Supply a list
+of canonical keys paired with [`Clause d key`][source-clauses] certificates.
+The certificates fix syntax and scope before the input interpretations vary.
+For each model prove `Clause.laws` in its Lem reduct. Admission is then
+equivalent to **all three** of the following.
+
+1. `Development.Target.permitted` holds on the input reduct. This checks
+   the starting contract and every primitive policy at the reconstructed
+   preceding definitions, including batches with no named exports.
+2. Every selected source clause holds in that same model.
+3. Every emitted history equation whose key is absent from the list holds.
+
+`complete_iff` removes the third test when the list covers all emitted
+keys. It requires no initial agreement on the defined symbols.
+
+Two expansion tests distinguish which interpretations you have fixed.
+
+* **All primitive inputs.** `unique_expansion_iff` checks `permitted`
+  and the local laws in `restore e I`, which recomputes definitions from
+  input table `I`. These conditions are necessary and sufficient for a
+  unique admitted Lem expansion satisfying the laws and all selected
+  source equations. Coverage is optional.
+* **Only the initial model.** With coverage and a model-expansive
+  translation, `source_expansion_iff` characterizes `canExtend` to the
+  locally lawful models by existence of one target model passing the
+  complete test above that initial model. Each fresh primitive table
+  must meet its own policy. It may have several admissible choices.
+
+Claims have a [separate truth test](lem-link-equations.md#compare-the-output-to-source-expressions).
+
+| Clause | How to obtain the syntax | Independent right-hand side |
+| --- | --- | --- |
+| `.ordinary` | `ordinary_tree` on a definition job, or a tree emitting the same lexical body | `Tree.denote` |
+| `.method` | `projection? d key` checks the original class, target-selected fields, publication and selector syntax | The specified dictionary field |
+| `.catalogue` | `catalogue? d (libraryImports linked.prepared) key` checks the original external specification, publication and wrapper syntax | `Library.Adapter.Symbol.meaning` |
+| `.direct` | `direct_clause` on a direct `Original` | `Classes.Denotes` with the original instance table |
+| `.mixed` | `mixed_tree` on a mixed `Original`, or `readMixed?` with a vocabulary for the source forms | `Tree.denote` with the lexical dictionaries |
+
+For a mixed job the [reader][source-read] opens exactly the dictionary
+lambdas and checks the original expression with the
+[shared term-guided reader](lem-expression-reader.md). If
+`readMixed? o code ok step` returns `some r`, construct
+
+```lean
+Clause.mixed o.source r.val code meaning (mixed_saved o r.val r.property.2)
+```
+
+Here `r.property.1` proves the tree meets `ok`. An expression clause
+requires standard data and list operations and a `Realizes` law at
+each type assignment on the lexical reduct. The law describes one
+extension form on its ordered children as functions of their local
+environments. It may restrict attention to the actual uses by choosing
+a condition that the tree meets. The method and direct clauses require
+only standard data. `Clause.admitted` derives each equation separately.
+`mixed_apply` and `mixed_equation_iff` specialize the mixed equation at
+arbitrary types and dictionary terms in the caller's open environment.
+
+Use `(other.sum (Calls.proposer o.source)).step` as the reader step
+to include [qualified references and grouped applications](lem-classes.md#source-trees-for-constrained-applications).
+`withCalls o.source meaning` interprets the selected evidence using
+the inventory at the original installation. Given standard data and lists,
+`mixed_laws` needs a realization proof only for the other forms. The
+reader can decline a call if it cannot recover its operand grouping.
+
+For a certified foreign wrapper, `Catalogue.holds_iff` gives the
+exact condition in an admitted model. The unnamed **input slot** for
+that operation must have its mathematical meaning at every assignment.
+Other operations may vary. `Catalogue.basis_law` derives this condition
+from the full library table, and `library_basis` verifies that table in
+Standard's designated input. The [addition regression][source-tests]
+checks the lookup in execution and proves the wrapper syntax directly
+in the kernel. Changing only its input slot to subtraction yields an
+admitted model satisfying every compiled equation while violating the
+specified meaning of `Num.natAdd`.
+
+The generic `Installed.interpret` evaluates a supplied adapter term.
+Using it leaves that adapter's source meaning unproved. Choose
+independent operations and prove the local laws to discharge this gap.
+The [complete example][source-tests] covers three keys on HOL, HOL4 and
+Isabelle/HOL. It interprets a wildcard by ignoring its argument and a
+qualified reference by passing the lexical dictionary. Every eligible
+input expands uniquely in this example. A model with the same inputs
+and preceding scope that branches on the wildcard is rejected.
+
+Coverage here concerns **definition keys**. Successful linking alone
+does not supply a source certificate for every adapter or a law for every
+form. In particular, opaque installations still use `Cut.primitive_iff`.
+The theorems do not certify native printer output or a prover run.
+
+### When every installation has a source contract
+
+[Whole reconstruction](lem-coverage.md#typing-every-selected-source-site)
+accounts for the original declarations, their ordered operands and the
+instances of each operand. An installer can emit several equations or
+none. Counting definition keys alone misses such declarations.
+
+Use [`Standard.Denotation.Whole`][whole-laws] to check the semantics
+of the same installation trees in varying models.
+
+1. Give the Whole contract an independent [`Meaning`][whole-defs].
+   It receives the authorized plan, every typed operand tree and a
+   candidate interpretation immediately after that job. Restrict along
+   the job's own map to read the preceding globals.
+2. Prove `inputLaw P R` for the chosen evidence. This checks the
+   initial and fresh primitive slots of the job and recomputes its
+   definitions before each policy check. `input_iff` quantifies over
+   all starting contracts. For one fixed link, `site_iff` is exact on
+   the prefix-admitted inputs whose reconstruction can still pass the
+   suffix. `site_admitted` works without certificates for the other jobs.
+3. Match the batch with `withInputLaw A R P` and apply `matched`.
+   Alternatively, use `aligned` if every installation accepted by
+   `A` satisfies the law. `Meaning.union` requires both meanings where
+   two contracts authorize the same plan. They see the same trees and model.
+4. Apply `Justified.target` to a target model solving the history
+   equations with permitted inputs. Every scheduled installation has
+   a justified reading, and every source clause with its local laws
+   holds in the same reduct. [Source claims][whole-claims] still require
+   truth proofs.
+
+Existence is separate. Given an **admitted initial model**, bijective
+reduct gives exactly one permitted table of initial and installed inputs
+(`assignment`). Model expansiveness then gives a target model realizing
+the whole table and all the installation laws together (`Justified.joint`).
+Target models can differ above that table. For `freshReference`
+it suffices that every admitted input has the prepared carriers. With
+`pinned`, a primitive batch limits the old input to the designated
+runtime. A job consisting only of definitions does not impose this pin.
+
+| Installation | Evidence and supply law |
+| --- | --- |
+| Datatype | Reuse `Reconstruction.Whole.Datatypes.law`. With a primitive batch, `named_datatype` transports every constructor injection for regular unsized allocations whose constructor keys are fresh and have no saved definition. `pinned_datatype` also covers sized and indexed allocations when the batch is pinned. |
+| `Function_extra.THE` | `description_covered` uses `Linked.descriptionAt`, the exact Maybe allocation, publication and absence of an original definition. `ReferenceAt P Description.key` suffices for `description_at`. Both default primitive policies preserve this slot. `Description.spec` and `missing` characterize the result at every assignment. |
+| Catalogue wrapper | `wrapper_covered` reflects a `Catalogue` and its publication to the lexical site. Under any policy, `wrapper_valid` identifies the exported value with the incoming slot. Its independent specification holds exactly when that slot realizes the named operation. `libraryAlong_hom` identifies the same slot after earlier installations. |
+| Qualified value | `qualified_iff` reduces the input law under any primitive policy to the [class contract](lem-classes.md#checking-a-whole-installation) for the chosen trees. Given standard data and lists in the preceding model, `qualifiedMeaning` gives the new symbol's equation at every type and dictionary assignment and the written body's equation in every lexical environment. |
+
+For a Standard plan `p`, pass the [value callback][whole-read] to
+the [prepared expression reader](lem-expression-reader.md#whole-developments).
+
+```lean
+let reader := Reconstruction.Expression.Read.Combined.Guarded.reader p
+  (Standard.Denotation.Whole.valueReader p (Standard.Denotation.Whole.fresh_at _))
+```
+
+On success, `reader.covers` gives a batch matching the input law.
+Use `aligned` with the identity implication for installations.
+`descriptionReader`, `wrapperReader` and `qualifiedReader` also work
+separately. `unionReader` uses Whole's first successful reader.
+On a plan authorized by both contracts, it requires that either input
+law entail the other for the chosen trees. Both specification laws are
+valid. Specifications and qualified definitions are disjoint by operand
+count.
+
+Extend the reader with `reader.union ((Reconstruction.Whole.Datatypes.reader
+p).atTypes p.types).install` to check datatype jobs as well.
+This callback supplies the designated-runtime law. Apply
+`named_datatype` or `pinned_datatype` for the candidate model.
+For scalar specifications the installer, `libraryHereWith` and
+`Library.Adapter.verifySymbol?` use the same incoming operation.
+[`Basis.includeAt`](../../../Silmaril/Logic/Lem/Elaboration/World/Carriers.lean)
+records carrier equality in the refinement on the input symbol. Its
+map can reduce without evaluating a cast of the whole inclusion.
+[`Library.Adapter.importsAt_eq`](../../../Silmaril/Logic/Lem/Library/Adapter/Defs.lean)
+and [`Standard.scalarAdapter`](../../../Silmaril/Logic/Lem/Standard/Dispatch.lean)
+prove equality with the transported imports and adapter. The
+[reduced String link](lem-patterns.md#registered-string-and-set-pattern-families)
+checks both conversion wrappers and the empty literal in the kernel.
+
+The [kernel regression][whole-tests] links `Maybe` and resumes with
+`Num` and `Function_extra`. It matches the entire three-file batch.
+HOL4 and Isabelle/HOL each admit models above two different inputs.
+Both satisfy unique description. Switching just the addition slot to
+subtraction falsifies the catalogue specification while preserving
+every compiled equation. Full pinning cannot cover both inputs.
+A second check recovers a two-dictionary body before an inline
+replacement. Another kernel regression combines a scalar wrapper,
+a datatype, a definition and a pattern match in an assertion.
+
+#### Larger declaration policies
+
+For a component `inc : Component p.rules r p.types`, use
+`wrapperReaderWith p inc P` under any primitive policy `P`.
+`readWrapper?` returns the checked operation, its saved template and
+the exact incoming map. `Wrapper.slot_iff` says that a second map
+explains this syntax exactly when it selects the **same symbol** for
+that operation. Agreement on reference values alone is insufficient.
+`libraryHereWith_along` tracks the map through intervening jobs.
+`Wrapper.linked` identifies the final named value with that initial
+slot in every admitted model, including every type assignment.
+`libraryHereWith_basis` proves the reference table at the designated
+runtime. For an open input, the catalogue specification still requires
+the corresponding operation on that slot.
+
+For `THE`, `descriptionReaderWith p back ref` needs two proofs.
+`back : PreservesDescription p.rules r` says that the larger policy
+still requires the Standard rule for the exact publication of a plain
+specification in `Function_extra`. `ref : ReferenceAt P Description.key`
+constrains the fresh primitive in candidate models. Either default
+primitive policy supplies this second proof. Forward inclusion alone
+permits extra rules to shadow the header.
+
+A [Whole bundle](lem-coverage.md#reading-a-standard-link) can combine
+both checks with other readers. Given `all : Supplement.PreservesHeaders
+p.rules r`, the following also checks type groups and numeric families.
+Use the hooks of the original link.
+
+```lean
+open Reconstruction.Whole in
+let B := Bundle.headers p inc all 256 hooks
+B.readerWith p inc 256 hooks
+```
+
+With the weaker allocation and description premises, use
+[`Library.Whole.bundleWith`][library-bundle]. For the description
+premise, use `PreservesDescription.collections` and `PreservesDescription.unfoldr`
+for the respective rule unions. Compose them with `.trans`. These
+proofs leave the meanings of the extra operations to their own contracts.
+`Bundle.headers` includes the component’s pending class signatures
+and qualified values. For an installation-specific input check, use
+[`Classes.Reconstruction.Whole.withSignatures`][class-inputs] with
+`Development.freshReference` and
+`Classes.Reconstruction.Whole.Under.install p inc 256 hooks`.
+The [component tests][component-tests] duplicate the addition table.
+On both targets the kernel checks that the wrapper reader succeeds
+exactly when it selects the installed side, even though both sides
+give the same reference value. The tests also check a three-file
+mathematical description link with an admitted model on each target.
+
+#### Num type headers
+
+For the [original opaque declarations][num-source], extend any bundle
+`B` over the prepared table. The same [callback][num-laws] works with
+additional declaration rules and the hooks used by the link.
+
+```lean
+open Reconstruction.Whole Standard.Denotation.Whole in
+let types := Bundle.ofInstall (NumTypes.reader p)
+(B.union types).readerWith p inc 256 hooks
+```
+
+The reader checks the singleton declaration in `Num`, the complete
+publication, the transition and both namespace views. The original
+headers have no expression operands. `Header.typed` derives the
+source type in the resulting scope. `Represents.interpret` proves
+the pointed carrier from `Prepared.retained`. All points are zero.
+
+| Names in `Num` | Prepared carriers | Transition |
+| --- | --- | --- |
+| `natural`, `int`, `integer` | `Nat`, `Int`, `Int` | Identity |
+| `int32`, `int64`, `rational`, `real` | `BitVec 32`, `BitVec 64`, `Rat`, `ℝ` | One batch per nominal |
+| `float32`, `float64` | `BitVec 32`, `BitVec 64` | One batch per nominal |
+
+For a candidate interpretation, `Header.linked_iff` reduces the law
+at every type assignment to the initial operator for that single head.
+`Header.inputs_iff` gives the corresponding test on permitted primitive
+assignments for one job. No term operation or native printer is certified
+by a type header.
+
+A batch **anywhere** in the link suffices under `freshReference` or
+`pinned` (`fresh_linked`, `pinned_linked`). With no batch, constrain the
+incoming operator explicitly. The [kernel examples][num-tests] construct
+a target model on each profile for all nine headers and a client of
+`Num.int32`. For `type natural` alone, they exhibit an admitted model
+with point 1 for the same exported head under any installation policy.
+
+#### Num_extra signatures without an Isabelle implementation
+
+For [these four declarations][num-extra-source], the selected target
+determines whether there is an operation to interpret.
+
+| Target | Whole callback | Obligation |
+| --- | --- | --- |
+| HOL4 | `Library.Numbers.Installation.reader p inc` | The canonical export refers to a checked incoming operation. Its reference equation requires that slot to have the designated meaning. |
+| Isabelle/HOL | [`NumExtra.reader`][num-extra-laws] | The source type and full publication match `Numbers.Sites.unavailable`. Both runtime channels are vacant. The transition is the identity. |
+
+The names are `naturalOfString`, `integerDiv_t`, `integerRem_t` and
+`integerRem_f`. For bundles lacking the second check, use
+`B.union (Bundle.ofInstall Standard.Denotation.Whole.NumExtra.reader)`.
+The target comes from the active rules. A later competing declaration
+or printer prevents acceptance. `Header.recorded` recovers the
+numerical catalogue rule. For a scheduled job, `Header.registered` places
+its signature in the final registry. Given separation, which a successful
+source link checks, `Header.absent` excludes both callable values
+and numeric families throughout the link. Every incoming interpretation
+is preserved. No foreign equation is required for these unavailable
+signatures.
+
+See the [comparison of the target operations](lem-numbers.md#operations-available-only-in-hol4)
+and the [kernel examples][num-extra-tests] for a client call accepted
+only on HOL4.
+
+#### Remaining supply laws
+
+These callbacks leave other supply laws to their subject contracts.
+
+- Arbitrary foreign implementations and printer tokens need independent
+  specifications. Varying indexed families need an operator law at all sizes.
+- For [simultaneous recursion](lem-recursion.md#original-bodies-of-simultaneous-groups),
+  `Written.assignment_iff` uses the checked rows, standard data and lists
+  and totality at the preceding model. `Cut.recursive_iff` tests the
+  recomputed table on every input that can pass the suffix. Freezing
+  a table computed from different imports can violate those equations.
+  [Nominal groups](lem-datatypes.md#complete-recursive-operands-and-primitive-assignments)
+  and [inductive relations](lem-indreln.md#whole-declaration-coverage)
+  have their own assignment theorems.
+- The qualified callback supports ordinary terms and the separate and
+  grouped class rules. Use `Classes.Reconstruction.Whole.Lexical.install`
+  for structured formals and inline expansions. Apply `qualifiedWith_iff`
+  to its matching law. The client supplies independent meanings for the
+  added forms and proves `Realizes` on the preceding globals. This
+  obligation excludes the new symbol. `Lexical.realizes` discharges it
+  at the designated runtime. [Instance methods][class-declarations]
+  have a separate certificate.
+
+[class-inputs]: ../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/Models.lean
+[class-declarations]: ../../../Silmaril/Logic/Lem/Classes/Reconstruction/Declarations/Thms.lean
+[library-bundle]: ../../../Silmaril/Logic/Lem/Library/Whole/Defs.lean
+[num-extra-laws]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/NumExtra/Thms.lean
+[num-extra-tests]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/NumExtra/Tests.lean
+[num-extra-source]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/num_extra.lem#L16-L78
+[num-source]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/num.lem#L123-L217
+[num-laws]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/NumTypes/Thms.lean
+[num-tests]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/NumTypes/Tests.lean
+[whole-laws]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/Thms.lean
+[whole-read]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/Read.lean
+[whole-defs]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/Defs.lean
+[whole-claims]: ../../../Silmaril/Logic/Lem/Reconstruction/Whole/Meaning.lean
+[component-tests]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/ComponentTests.lean
+[whole-tests]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/Tests.lean
+
 ## Reproduce the checks
 
 ```sh
-make check CHECK_TARGETS='+Silmaril.Logic.Lem.Standard +Silmaril.Logic.Lem.Standard.Tests +Silmaril.Logic.Lem.Standard.Abstract.Tests +Silmaril.Logic.Lem.Standard.TheSpec.Tests +Silmaril.Logic.Lem.Standard.GenericCompare.Tests +Silmaril.Logic.Lem.Standard.Examples.Thms +Silmaril.Logic.Lem.Standard.Denotation.Tests +Silmaril.Logic.Lem.Standard.Denotation.RecursiveTests'
+make check CHECK_TARGETS='+Silmaril.Logic.Lem.Standard +Silmaril.Logic.Lem.Standard.Tests +Silmaril.Logic.Lem.Standard.Abstract.Tests +Silmaril.Logic.Lem.Standard.TheSpec.Tests +Silmaril.Logic.Lem.Standard.GenericCompare.Tests +Silmaril.Logic.Lem.Standard.Examples.Thms +Silmaril.Logic.Lem.Standard.Denotation.Tests +Silmaril.Logic.Lem.Standard.Denotation.RecursiveTests +Silmaril.Logic.Lem.Standard.Denotation.Source.Tests +Silmaril.Logic.Lem.Standard.Denotation.Whole.Tests +Silmaril.Logic.Lem.Standard.Denotation.Whole.ComponentTests +Silmaril.Logic.Lem.Standard.Denotation.Whole.NumTypes.Tests +Silmaril.Logic.Lem.Standard.Denotation.Whole.NumExtra.Tests'
 ```
 
 The [mixed regressions][tests] exercise both targets, fresh and incremental
@@ -758,3 +1341,7 @@ operation cannot use this replay method.
 [the-spec]: ../../../Silmaril/Logic/Lem/Standard/TheSpec/Thms.lean
 [the-source]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/function_extra.lem#L41
 [the-test]: ../../../Silmaril/Logic/Lem/Standard/TheSpec/Tests.lean
+[source-laws]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Source/Thms.lean
+[source-clauses]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Source/Defs.lean
+[source-read]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Source/Read.lean
+[source-tests]: ../../../Silmaril/Logic/Lem/Standard/Denotation/Source/Tests.lean

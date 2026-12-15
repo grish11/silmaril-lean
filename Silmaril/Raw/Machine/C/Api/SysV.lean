@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Machine.C.Api.Basic.Defs
+public import Silmaril.X86.SystemV.Layout.Defs
 public import Silmaril.X86.CallingConvention
 public import Silmaril.X86.Ext.Machine
 
@@ -10,7 +11,7 @@ The low 32 bits carry an `int` or `unsigned int`; high register/stack-slot bits
 are unspecified. Longs and pointers use all 64 bits. The first six INTEGER
 arguments use the standard registers, and later arguments use eight-byte stack
 slots after the return address. The model does not claim ISO C pointer
-provenance, a struct layout, or a separation-logic soundness theorem.
+provenance or a separation-logic soundness theorem.
 The underlying machine omits the direction flag and floating-control state, so
 full native psABI conformance needs those additional state components.
 -/
@@ -76,32 +77,16 @@ structure Return (call : Call) (final : MState) : Prop where
   calleeSaved : ∀ register ∈ sysv64.calleeSaved,
     final.core.read register = call.initial.core.read register
 
-/-- Aggregate layouts are a separate ABI obligation from argument registers.
-A field width is in bytes; a semantic representation must explain the field's
-meaning and prove that this recipe matches the selected C target profile. -/
-structure FieldLayout where
-  name : String
-  offset : Nat
-  width : Nat
-  alignment : Nat
-  deriving DecidableEq, Repr
+-- Share the named struct recipe and the LP64 record calculator.
+export Silmaril.X86.SystemV (FieldLayout AggregateLayout aggregateLayout)
 
-structure AggregateLayout where
-  name : String
-  size : Nat
-  alignment : Nat
-  fields : List FieldLayout
-  deriving DecidableEq, Repr
+namespace FieldLayout
+export Silmaril.X86.SystemV.FieldLayout (mk name offset width alignment)
+end FieldLayout
 
-/-- Internal layout consistency. This alone is not a proof that a C compiler
-uses the recipe: that source/target correspondence is a separate certificate. -/
-def AggregateLayout.WellFormed (layout : AggregateLayout) : Prop :=
-  0 < layout.alignment ∧ layout.size % layout.alignment = 0 ∧
-    (∀ field ∈ layout.fields, 0 < field.width ∧ 0 < field.alignment ∧
-      field.offset % field.alignment = 0 ∧ field.offset + field.width ≤ layout.size) ∧
-    layout.fields.Pairwise (fun first second =>
-      first.offset + first.width ≤ second.offset ∨
-        second.offset + second.width ≤ first.offset)
+namespace AggregateLayout
+export Silmaril.X86.SystemV.AggregateLayout (mk name size alignment fields WellFormed ofStruct)
+end AggregateLayout
 
 /-- A byte-level footprint, suitable for caller memory, private stack, streams,
 allocator metadata, and callback-owned resources. Higher-level separation

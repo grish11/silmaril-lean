@@ -1,7 +1,7 @@
 # Linked Lem inductive relations
 
 Import [`Silmaril.Logic.Lem.Indreln`](../../../Silmaril/Logic/Lem/Indreln.lean)
-for positive, mutually recursive rules over [Lem Core](lem-core.md). For a
+for finite positive, mutually recursive rules over [Lem Core](lem-core.md). For a
 given interpretation of the earlier symbols, the following describe the same
 facts.
 
@@ -14,6 +14,133 @@ Import [`Indreln.Source.Thms`](../../../Silmaril/Logic/Lem/Indreln/Source/Thms.l
 to link a parsed declaration and use its checked witnesses and functions.
 Import [`Indreln.Source.Adapter.Thms`](../../../Silmaril/Logic/Lem/Indreln/Source/Adapter/Thms.lean)
 to install these symbols in the standard Lem file compiler.
+For a child from an earlier declaration, see [separate installations](#separate-installations).
+For recursive calls under a list traversal, see the
+[mapped premise policy](#mapped-premises-in-ocaml-light).
+
+## Whole premises and monotone closure
+
+Use [`Indreln.Source.Positive`](../../../Silmaril/Logic/Lem/Indreln/Source/Positive/)
+for predicate-only groups whose rules need open expressions. The
+[least-model construction](lem-positive-relations.md) uses the complete
+lattice of simultaneous predicate families. For example, a premise
+`(forall n. seen false n)` over all naturals can first enable a rule
+after infinitely many stages. Finite derivability is a characterization
+for the older rule fragment.
+
+```lean
+import Silmaril.Logic.Lem.Indreln.Source.Positive.Read
+import Silmaril.Logic.Lem.Indreln.Source.Positive.Whole
+
+open Silmaril.Logic.Lem.Indreln.Source.Positive
+
+#check readGroup?
+#check Group.Agrees.contributes
+#check Group.Agrees.member
+#check Proposal.check?
+#check Batch.generic_member
+#check Batch.issued
+#check site_admitted
+```
+
+- [`Group`](../../../Silmaril/Logic/Lem/Indreln/Source/Positive/Defs.lean)
+  indexes each rule by position. Its trees read the complete premise and
+  all written arguments of the named, saturated head. Members are locals
+  in header order, preceded by the rule binders in reverse order. A
+  recursive occurrence can be a function value, including under nested
+  binders. Names in the initial context must be distinct. The judgments
+  for binder annotations and expression forms are parameters, so the
+  same rules can be specialized at different size assignments.
+- [`Group.Agrees`](../../../Silmaril/Logic/Lem/Indreln/Source/Positive/Thms.lean)
+  requires the earlier model's data and list laws, realization of the
+  extension forms, and their side conditions on these very trees.
+  `contributes` characterizes one application of the Core operator by
+  evaluating the source at any candidate and local assignment.
+  `isLeast` and `member` identify the compiled predicates by closure of
+  those trees. Monotonicity is required for the **whole operator**.
+  Monotone premises and stable enabled heads suffice by `monotone_of`.
+- [`Proposal.check?`](../../../Silmaril/Logic/Lem/Indreln/Source/Positive/Read.lean)
+  replays proposed types and Core clauses through the existing expression
+  reader. It checks ordinary headers, rule scopes, annotations, target,
+  publication, and freshness. Success proves equality of the emitted
+  clauses with the proposal. The proof of monotonicity must cover every
+  assignment of the shared ordinary type parameters. The checker can
+  decline a valid group, for instance if the reader runs out of fuel.
+- [`policy` and `hooks`](../../../Silmaril/Logic/Lem/Indreln/Source/Positive/Install.lean)
+  are opt-in. The policy fixes the source forms and their value handler
+  in the preceding frame. The supplier proves their realization and
+  monotonicity. The installer uses the quantified Core definitions and
+  proves agreement with the unique table characterized by
+  `Batch.Specifies`. It accepts no proposed predicate values. Witness,
+  checker and mode requests require a different installer.
+- [`Evidence.tree_at`](../../../Silmaril/Logic/Lem/Indreln/Source/Positive/Whole.lean)
+  identifies the trees at the original Whole operand positions.
+  `reader` recovers jobs when the policy entails this interpretation of
+  relation groups. `Batch.issued` also works in a mixed policy.
+  `site_admitted` gives the source characterization through the actual
+  suffix in every admitted pinned model, and `Evidence.canonical` tracks
+  the exported names. For changed imports or carriers, re-establish
+  the operand laws and monotonicity there. `Batch.generic_member`
+  gives the membership law for the generic world at each such
+  carrier and assignment.
+
+### Paired source check
+
+The [kernel regression](../../../Silmaril/Logic/Lem/Indreln/Source/Positive/Tests.lean)
+links the following three complete files and a client importing `Yes`
+on both selections. The client precedes its dependency in the input.
+The proofs establish that `Yes.yes` is the Boolean identity,
+`Singleton.singleton` holds on **every** length-one Boolean vector,
+and the named client assertion holds. The two-rule `Carry` example
+passes the candidate predicate to a lambda whose parameter shadows
+its name. The seed and follow rules together establish `carry b` for
+every Boolean. The example supplies three monotone proposals.
+Changing a premise or vector child, adding a
+witness request or giving the wrong annotation invalidates these proposals.
+
+```lem
+indreln [yes : bool -> bool]
+  intro : forall x. (x : bool) ==> yes x
+```
+
+```lem
+indreln [singleton : vector bool 1 -> bool]
+  intro : forall x. true ==> singleton [| x |]
+```
+
+```lem
+indreln [carry : bool -> bool]
+  seed : forall. true ==> carry true
+and follow : forall x. (fun carry -> carry true) carry ==> carry x
+```
+
+The [pinned compiler](https://github.com/rems-project/lem/tree/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd)
+accepts the three groups on both targets and renames the shadowing
+lambda parameter to `carry1`. Its Isabelle output keeps
+`singleton [| x |]`. Its [HOL4 printer](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/backend.ml#L1231-L1232)
+omits the vector delimiters and emits `singleton x`. This comparison
+checks compiler acceptance and emitted syntax only. The Lean
+[target theorems](../../../Silmaril/Logic/Lem/Indreln/Positive/Compile/Targets.lean)
+concern the interpretations induced by the typed Core definitions.
+No external prover replay or agreement with these emitted files is assumed.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Indreln.Source.Positive.Tests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Indreln.Source.Positive.Tests
+```
+
+To compare the original text, save the three snippets as `yes.lem`,
+`singleton.lem` and `carry.lem` in an empty directory. With `LEM` set to the absolute
+path of a built checkout at the pin, run the following there.
+
+```sh
+export LEMLIB="$LEM/library"
+for f in yes.lem singleton.lem carry.lem; do
+  "$LEM/lem" -hol "$f" && "$LEM/lem" -isa "$f" || exit 1
+done
+grep -A1 Hol_reln *Script.sml
+grep -A2 '^inductive ' *.thy
+```
 
 ## Compiling files
 
@@ -429,9 +556,8 @@ The control disables the expression reader at the original declaration.
 It must stop on the first singleton at line 526, column 28. The
 [third check](../../../tests/lem/indreln/storage.py) fetches the pinned
 text into a temporary directory. The scoped command `lem_file` checks
-the entire Storage parse and every source span in the kernel. This
-optional step took about 19 minutes and 49 GiB of resident memory in
-one trial. The [clause proofs](../../../tests/lem/indreln/Storage.lean)
+the entire Storage parse and every source span in the kernel.
+The [clause proofs](../../../tests/lem/indreln/Storage.lean)
 then check all twelve names in order, six arguments per clause, the
 incoming and outgoing displays, the opposite conditional-write
 responses and the absence of recursive premises.
@@ -457,6 +583,122 @@ The executable check witnesses successful linking of the original
 not reduce the link of all 34 files in the kernel. Neither check
 establishes external prover correctness or PPC state-machine safety.
 
+### The original Thread and System declarations
+
+The [Thread](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/ppcmem-model/machineDefThreadSubsystem.lem#L798-L890)
+and [System](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/ppcmem-model/machineDefSystem.lem#L42-L266)
+files contain six predicate groups. They request no witness, checker or
+search function. Calls to earlier groups are interpreted by the
+preserved earlier runtime. A premise can require a fact from its own
+group only as a saturated positive conjunct. No rule implements
+negation by failure to derive a fact.
+
+| Predicate | Clauses | Arguments | Law |
+|---|---:|---:|---|
+| `thread_trans` | 11 | 7 | Enabled clause |
+| `ssmachine_multitrans` | 2 | 5 | `trans` followed by zero or more `compose` extensions |
+| `system_trans` | 1 | 3 | Enabled clause |
+| `system_trans_label` | 1 | 4 | Enabled clause with a message set |
+| `system_multitrans` | 2 | 3 | `trans` followed by zero or more `compose` extensions |
+| `system_label_trans` | 20 | 4 | Enabled clause with an action label |
+
+[`ThreadRules.from_source`](../../../tests/lem/indreln/Thread.lean)
+and [`SystemRules.from_source`](../../../tests/lem/indreln/System.lean)
+take a checked Isabelle development containing the original file name
+and text. [`PPCRules.configured`](../../../tests/lem/indreln/Transitions.lean)
+uses the shared supplements with `List_extra` in the paths, the
+partial-pattern policy, recursive register search and the type-only
+`MachineDefTypes` signatures. `owns` proves that these policies
+cannot contribute a different relation installer. Each conclusion
+identifies the canonical symbol in the final world and gives an
+equivalence for **every** type assignment and argument tuple.
+Importing clients may follow the original file.
+
+`StorageRules.typed_from_source`, `ThreadRules.typed_from_source`
+and `SystemRules.typed_from_source` also give an
+[`Indreln.Source.Syntax.Group`](#ground-rules-from-typed-source-syntax)
+for each predicate. Its canonical symbol accepts exactly the tuples
+with a finite derivation from the typed source, for all 49 clauses
+across these three files. `Reading.ground_iff` identifies the
+source instances with the child lists and heads used in the path law.
+`PPCRules.source_paths` equates finite derivability with the named
+path for either composition group.
+The Storage theorem works with either the Storage or the System
+policy, given its Isabelle selection and relation ownership.
+
+- In `system_multitrans`, the base clause tests
+  `system_trans s program s'`. The recursive clause tests that
+  transition and consumes a derivation from `s'` to `s''` with
+  the same program. It produces the tuple starting at `s`.
+  Each extension therefore prepends a step to the represented run.
+  `PPCRules.compose_iff` ties each stage to the original rule
+  label, enabled tests, complete child tuple and instantiated head.
+  `SystemRules.accumulation` checks that Storage composes the
+  requests with requests and responses with responses. The message
+  label of `system_trans_label` instead combines requests and responses.
+- Thread's two storage read clauses send `{Rreq r}` and receive
+  `{Rresp rr}`. They use different request builders and candidate
+  tests. **Both** conclude with `T_Satisfy_read_from_storage i r rr.rr_write`.
+  System's reserve clause asks for `T_Satisfy_read_reserve i r w`.
+  The name in the Thread comment has no effect. The proofs check both
+  trees exactly as written. They make no inference about reachability
+  of all System labels. The commit clause combines three request sets
+  and takes the responses from `ssresps`. `ThreadRules.message_meaning`
+  recovers the source interpretation of each displayed argument in
+  the preceding world under this policy.
+- [`PPCRules.Acknowledge.check?`](../../../tests/lem/indreln/Acknowledge.lean)
+  compares the saved candidate with the constant-true body and the
+  actual typed premise with the application to local slots 2 and 3.
+  Success proves that every assignment to the five locals yields an
+  accepted conclusion in any interpretation of this block.
+  `nonempty` supplies one such tuple. For a final group passing the
+  comparison, `ThreadRules.ack_derives` derives the source head for
+  each assignment. The clause sends no requests,
+  receives `{Back br}` and retains the actual acknowledgement action.
+  The check rejects a false candidate and reversed operands.
+- `no_hidden_commit` and `no_hidden_compose` insert the respective
+  conclusion in an unreachable arm of its premise. Neither altered
+  block admits any positive linking, irrespective of the reader or
+  preceding world.
+
+#### Recheck the source proofs
+
+The [kernel runner](../../../tests/lem/indreln/transitions.py) accepts
+an optional local Lem checkout after the source name. It checks the
+pinned file hash, generates and kernel-checks the entire located
+parse, then checks the clauses, audits the proofs and replays the
+compiled clause module with `leanchecker`.
+
+```sh
+python3 -B tests/lem/indreln/transitions.py Thread
+python3 -B tests/lem/indreln/transitions.py System
+```
+
+The executable [acknowledgement trial](../../../tests/lem/indreln/Ack.lean)
+uses the [shared PPC setup](../../../tests/lem/examples/PPC.lean)
+and the 37 files named by the pinned compiler. It runs the original
+Isabelle link and changes only the candidate body to `false` in a
+second run. The second run must reject Thread's declaration at line 798.
+
+```sh
+python3 -B tests/lem/indreln/transitions.py Ack
+```
+
+One run of the [staged parser](../../../Silmaril/Logic/Lem/Shallow/Replay.lean)
+took 202 seconds and about 5 GiB of peak resident memory for
+the 43,290-byte Thread file. Storage took 109 seconds and System
+took 43 seconds. These figures exclude compilation of the inputs
+and checking the clause proofs.
+
+The certificates cover each entire root parse and the laws above
+for any checked development. They do not evaluate the 37-file
+import closure in the kernel. The path law describes instances of
+the linked clauses. It does not independently axiomatize the machine
+instruction semantics,
+replace the selected equality or union operations, certify an external
+printer, or show equivalence to a hardware execution. The same
+`lxor` import blocks the pinned HOL4 selection.
+
 ## Witnesses and functions
 
 The [pinned generator][witness] names each constructor
@@ -466,7 +708,8 @@ indexes this family by member, including across mutual calls.
 `Linked.constructor?`, `checker?` and `function?` resolve requested names
 to typed indices. The linker checks collisions and the transitive
 requirements on witness types and checkers at every dependency edge.
-Generation is restricted to monomorphic groups.
+The default installer requires monomorphic generated groups.
+See [polymorphic auxiliaries](#polymorphic-auxiliaries) for the opt-in route.
 
 Given decidable equality on argument tuples, `check` evaluates guards and
 checks each child's entire tuple. `Generation.node_iff` characterizes a
@@ -502,6 +745,66 @@ head-based search and ordered Cartesian product of child derivations.
 `Generation.Ranking` justifies sufficient fuel by descent on enabled
 ground subgoals. [`GroundPlan.ordered?`](../../../Silmaril/Logic/Lem/Indreln/Generation/Predicate/Thms.lean)
 checks variable coverage, a supplied member order and argument equality.
+
+### Polymorphic auxiliaries
+
+Import [`Source.Adapter.Polymorphic.Thms`](../../../Silmaril/Logic/Lem/Indreln/Source/Adapter/Polymorphic/Thms.lean).
+Compose `Polymorphic.adapter t Q realize` **before** the ordinary adapter,
+or pass its hooks to `Elaboration.linkSourcesWith`. It handles shared,
+unconstrained type parameters in conjunctive groups. The source headers,
+mode directions, tuple grouping and canonical names come from the original
+declaration. Admission depends on the requested operations.
+
+- **List modes without nominal witnesses.** Each requested mode needs
+  `Totality.Static` at the proposed heights and the group needs a certified
+  ground predicate strategy. `Polymorphic.program` also takes explicit
+  heights, strategy, argument equality and result carriers. Search retains
+  clause order and repeated answers.
+- **Witnesses and checkers without search.** `Fixed` checks that every
+  stored field type can be recovered from a closed type. `layouts` proposes
+  inhabited nullary witness heads from a preliminary link. `realize` checks
+  the linked shape against that allocation. `realizeIn` accepts an existing
+  layout realization and result carriers. [`fixedTree`](../../../Silmaril/Logic/Lem/Indreln/Source/Adapter/Polymorphic/Witness.lean)
+  transports the tree at every assignment, including ordered children.
+
+Use `Q : Adapter.Full D` (e.g. `⟨Compile.quantifierModel, rfl⟩`) for
+symbolic equality. File checking never needs to run it. A static search
+bound does not make an arbitrary equality test or guard executable.
+[`Program.generated_at`](../../../Silmaril/Logic/Lem/Indreln/Source/Adapter/Thms.lean)
+gives the exact lookup and `Meaning` at every assignment in the designated
+runtime, even after extension. `source_relations (Polymorphic.owns t)`
+gives the file-level realization. [General monotone premises](lem-positive-relations.md)
+have no such finite-witness or search guarantee.
+
+The [pin](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/convert_relations.ml#L2055-L2069)
+leaves generated function parameters rigid. The adapter resolves them by
+their original spellings in the enclosing type context. This wrapper retains the required parameter.
+
+```lem
+indreln [Copy : forall 'a. 'a -> 'a -> bool; solve : input -> output -> list]
+Step : forall x. true ==> Copy x x
+val generic : forall 'a. 'a -> list 'a
+let generic x = solve x
+let a = generic true
+let b = generic [false]
+```
+
+Direct `solve true` fails. A generated constructor is accessible by its
+backend key in the model. The source checker rejects direct references to
+it. For `Empty []`, a rule with no locals gives a nullary witness. For
+`Copy x x`, storing `x` would require a varying payload in a fixed
+`tree`. The adapter rejects that layout even though the pin prints it.
+
+The [kernel tests](../../../Silmaril/Logic/Lem/Indreln/Source/Adapter/Polymorphic/Tests.lean)
+prove `solve x = generic x = [x]` and `verify Start_witness = Some []`
+at arbitrary pointed types on both selections. The pin comparison adds
+`open import Maybe` for checker emission and checks the warning about
+incomplete evidence for a call under `forall`. It runs neither external prover.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Indreln.Source.Adapter.Polymorphic.Tests
+python3 -B tests/lem/indreln.py --schemes
+```
 
 ### Binding premise outputs
 
@@ -569,6 +872,145 @@ extends the domain of a tail with the name of its first binding.
 `JdomE_cons_witness` stores `name_list E EB name`, the tail witness,
 then the earlier `JdomEB` witness. A checker must reject a valid proof of
 the wrong binding or the wrong tail.
+
+#### Separate installations
+
+Import [`Indreln.Source.Separate.Standard`](../../../Silmaril/Logic/Lem/Indreln/Source/Separate/Standard.lean)
+for the opt-in installer and [`Indreln.Source.Separate.Thms`](../../../Silmaril/Logic/Lem/Indreln/Source/Separate/Thms.lean)
+for the contract. Given parsed files, a module path, a profile supplying
+full predicates and the standard result carriers, and a proposal
+`fields : Surface.Rule → Option Surface.Ty`, the [small client](../../../tests/lem/indreln/Separate.lean)
+uses the following composition with `Silmaril.Logic.Lem` and
+`Indreln.Source` open.
+
+```lean
+module
+
+import Silmaril.Logic.Lem.Standard.Thms
+import Silmaril.Logic.Lem.Indreln.Source.Separate.Standard
+
+open Silmaril.Logic.Lem Indreln.Source
+
+def separateClaims (t : Surface.Target) (fs : List Surface.File)
+    (path : Elaboration.Key) (fields : Surface.Rule → Option Surface.Ty)
+    (profile : Standard.Profile t) : Elaboration.Check Nat :=
+  (Separate.prepare t fs path fields profile).bind fun p =>
+  let a := Separate.extend p.codec p.supply.predicates fields p.standard.adapter
+  (Elaboration.linkFilesWith _ _ a.hooks fs).map fun d => d.claims.length
+```
+
+The proposal is an arrow chain from the rule's local types to `bool`.
+The datatype pass allocates a shared indexed tree shape. It installs
+no relations. The linker consumes **the original files**, visiting every
+rule group in its own scope. It checks the headers, all original
+operands, annotations, and the exact layout of every constructor.
+All slots for a current head must come from the current declaration.
+Only that declaration's predicate, checker and constructor names are
+published. Ordinary declarations may occur between groups and use the
+generated symbols immediately.
+
+This route supports monomorphic groups with a witness and checker for
+every member, no search functions, and the [mapped positive grammar](#mapped-premises-in-ocaml-light).
+Earlier witnessed premises use unqualified names at the same module
+path. The predicate, nominal type and checker must all still resolve
+there and carry the original request. Both value schemes must match.
+`covered_excludes` justifies using the syntactic name ban on adapted
+operands. If it fails to cover a path, the original key restrictions
+remain. Forward calls, shadowed dependencies and unsupported uses
+of witnessed predicates fail closed. Other sites use the supplied
+base policy. The OCaml Light replay uses nominal recursion and the
+existing mapped policy for the 15 predicate-only groups.
+
+- `Group.make_eq` preserves all the ordered fields. `Group.run_node` and
+  `Site.read_input` check the supplied earlier witness with its installed
+  checker. Every component of every returned tuple must agree, as in
+  [the pinned converter](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/convert_relations.ml#L1591-L1779).
+  Mapped facts have no constructor fields and must hold in the least family.
+- `Group.least` uses the original typed clauses and resolved list laws.
+  `Site.fixed` identifies the imported part with the earlier predicates.
+  `Group.checker_range` equates successful witness existence with least
+  membership, assuming range certificates for the inputs used at the site.
+- `Group.next` constructs those certificates in order. Start with no
+  known members. At an advertised installation in an enabled world,
+  prove the used indices belong to the preceding certified list.
+  The conclusion includes all its old and new members after any
+  `Elaboration.Extension`. `Represents.constructor`, `Represents.binding`
+  and `Pair.unchanged` track the actual canonical symbols and values
+  through later definitions, scope changes and linked files. All sites
+  use one codec at the designated type model.
+
+On both selections the full replay compares the 46 issue positions
+and all ordered predicate and clause names against the original file.
+The [domain client](../../../tests/lem/indreln/domain_client.lem) accepts
+the correct children and independently changes the second result
+component of each child to test rejection. It uses proved discriminators
+for two nullary constructors. `Family.Codec.with_eqs` proves the
+specialized tuple equality leaves the codec unchanged. The small
+regression checks the link by kernel conversion and executes its result
+checks separately. It also tries forged layouts, shadowed names and
+intervening bindings. The full example is an executable regression.
+It has no kernel-checked whole-development certificate. The full
+predicate operator and equality on arbitrary carriers need not be
+executable. Stock Lem rejects both constructor clients for HOL4 and
+Isabelle. No equality with emitted prover programs is assumed.
+
+#### Typed operands and primitive inputs at the original sites
+
+For a link using `Separate.extend` over `Mapped.extend`, give
+[`Separate.Coverage.combined`](../../../Silmaril/Logic/Lem/Indreln/Source/Separate/Whole/Thms.lean)
+the inner policy's `Adapter.OwnsRelations` proof, the mapped ordering
+and the exact codec used to link. For example, with Standard inside both
+installers the following bundle can be added to a Whole expression reader.
+
+```lean
+module
+
+import Silmaril.Logic.Lem.Indreln.Source.Separate.Standard
+import Silmaril.Logic.Lem.Indreln.Source.Separate.Whole.Thms
+import Silmaril.Logic.Lem.Reconstruction.Whole.Bundle
+import Silmaril.Logic.Lem.Standard.Thms
+
+open Silmaril.Logic.Lem Indreln.Source
+
+def relationBundle {t} (p : Separate.Prepared t) (level : String → Nat) :=
+  Reconstruction.Whole.Bundle.ofReader
+    (Separate.Coverage.combined p.standard.ownsRelations level p.codec) p.standard.types
+```
+
+For a different containing policy, compose `Owns.separate`,
+`Owns.mapped` and `Owns.direct` with `Owns.union` and use `reader`.
+The reader accepts relation jobs that introduce primitives. It uses the
+issued justification and the operand positions of the original declaration.
+Other jobs decline. Each match identifies one plan, its exact premise
+and conclusion trees, and the input law of the same authorizing branch.
+`scheduled` gives one such installation at any primitive relation
+site and carries its meaning to every admitted linked model under
+`Development.pinned`. It needs no coverage of unrelated jobs.
+The combined policy can overlap.
+For a successful call to `Separate.install`, `issued` proves the
+separate law specifically.
+
+In the [primitive contract](../../../Silmaril/Logic/Lem/Indreln/Source/Separate/Whole/Meaning.lean),
+the preceding model supplies each imported predicate and checker.
+`Closed` tests the typed source clauses, independently of witness
+checking. `Checks` requires equality of the entire result at an earlier
+child and checks the local fields in order. `Matches.unique` proves
+uniqueness at fixed carriers, codec and preceding model.
+[`Evidence.expansion`](../../../Silmaril/Logic/Lem/Indreln/Source/Separate/Whole/Inputs.lean)
+proves existence as well at the designated input, provided that input
+is admitted. Only `Evidence.checker_range` needs the earlier range
+certificates. The proof does not assert that a frozen table remains
+correct when earlier predicates or checkers change.
+
+The [two-file kernel regression](../../../Silmaril/Logic/Lem/Indreln/Source/Separate/Whole/Tests.lean)
+checks import order, two occurrences of an earlier witness, an
+intervening binding, a predicate-only group and an importing claim.
+It establishes typed coverage, an inhabited model and the installation
+laws on both selections. It does not discharge the claim. The executable
+OCaml Light replay checks all 1,306 operands at 46 distinct relation
+jobs, with the same imported sources and clients as above.
+
+#### Consecutive interval control
 
 Use [`Indreln.Source.Chain.check f start count`](../../../Silmaril/Logic/Lem/Indreln/Source/Chain/Defs.lean)
 on a parsed file. Indices count top-level declarations from zero. On
@@ -639,6 +1081,249 @@ does not account for these list premises. The test runs neither prover.
 ```sh
 python3 tests/lem/indreln/chain.py --groups 5
 ```
+
+### Mapped premises in OCaml Light
+
+The [full replay](../../../tests/lem/indreln/Chain.lean) checks all 46 groups
+in `caml_typedef.lem` with the original preceding definitions and all 17
+imports. For HOL4 and Isabelle it compares the **lowered** schemes of all
+53 predicates, 173 witness constructors and 38 checkers to the respective
+pinned compiler environments. For the 38 checkers it also compares the
+source tuple boundaries.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Indreln.Source.Mapped.Tests \
+  +Silmaril.Logic.Lem.Indreln.Source.Mapped.Syntax.Tests \
+  +Silmaril.Logic.Lem.Indreln.Source.Mapped.Whole.Tests
+python3 -B tests/lem/indreln/chain.py --groups 5 --full
+```
+
+The [substitution rules](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/ocaml_light/caml_typedef.lem#L1927-L1977)
+illustrate why checking the fields alone is insufficient. Their premise
+has the form `List.all (fun b -> b) (List.map (fun (x,y) -> R ts x y) pairs)`.
+Every row requires a derivation, yet the pin allocates **no child field**
+for these calls. An empty list imposes no such obligation.
+
+| Import under `Silmaril.Logic.Lem.Indreln` | Contract |
+| --- | --- |
+| [`Generation.Mapped.Thms`](../../../Silmaril/Logic/Lem/Indreln/Generation/Mapped/Thms.lean) | `verify_iff` equates the range of finite certificates with least membership for conjunctive rules and decidable tuple equality. `empty` recovers the ordinary block. `forget` preserves direct children. `check_iff` reconstructs the omitted evidence if the supplied test is exact on demanded facts. |
+| [`Source.Mapped.Thms`](../../../Silmaril/Logic/Lem/Indreln/Source/Mapped/Thms.lean) | `Each.run_eq` uses laws for the actual scoped `List.map` and `List.all`. `Body.holds_iff` separates the ordinary premise and every required row. `Group.least` and `verify_iff` refer to the original typed source clauses. |
+| [`Source.Mapped.Model.Thms`](../../../Silmaril/Logic/Lem/Indreln/Source/Mapped/Model/Thms.lean) | Given checked nominal codecs and full quantification, `Group.make_eq` specifies the ordered constructor fields. `checker_iff` characterizes a particular encoded witness by a complete certificate erasing to it. `checker_exact` identifies the checker's range. |
+| [`Source.Mapped.Link.Thms`](../../../Silmaril/Logic/Lem/Indreln/Source/Mapped/Link/Thms.lean) | `Mapped.extend` composes with the file compiler. `source_relations` recovers either policy's interpretation under base ownership. A detected nested member excludes the ordinary policy by `no_direct`. `interval` then gives unique sequential leastness at the original group ranks. `Represents.checker_exact` gives the range at the requested key. `Represents.sentences` preserves satisfaction in the final designated model. |
+
+[`Mapped.Syntax.Thms`](../../../Silmaril/Logic/Lem/Indreln/Source/Mapped/Syntax/Thms.lean)
+extends [positive premise trees](../../../Silmaril/Logic/Lem/Indreln/Source/Syntax/Tree/Thms.lean).
+The parent retains the original expression. The children of a traversal
+are the list and one projection per argument, each formed by closing
+that argument under the original callback pattern. `Each.read` recovers
+trees emitting exactly the checked terms. `Body.tree_iff` works for any
+Boolean test of recursive facts. Direct calls and rows occur in source
+order, including duplicates. With `Laws` for ordinary expressions in
+the earlier runtime, `Body.tree_holds` identifies this truth condition
+with the scoped operations on every candidate family.
+
+`Group.ground` uses the evaluated trees for tests, premises and heads.
+`Group.derives_iff` identifies finite derivations with least membership.
+`Group.certificate_iff` requires tuple equality. Given the mapped
+realization, `Represents.predicate_derives` and `checker_derives` give
+predicate truth and checker range at the actual keys in the later runtime.
+The [kernel regression](../../../Silmaril/Logic/Lem/Indreln/Source/Mapped/Syntax/Tests.lean)
+checks the [original substitution callback](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/ocaml_light/caml_typedef.lem#L1967-L1977)
+in isolation under the pattern adapter. For any interpretation of
+`Caml_typedef.typexpr` and any target, the facts for rows `(x,y)` carry
+exactly `(t_list,x,y)`. This proves the projections for arbitrary lists
+without deciding whether the resulting recursive facts hold.
+
+The [reader](../../../Silmaril/Logic/Lem/Indreln/Source/Mapped/Check.lean)
+admits a whole positive conjunct with the identity test and a saturated
+member call on each row. It checks the row list and each operand under
+the same variable or tuple pattern. Other uses of current members inside
+arguments, match arms, negations or quantifiers are rejected. The mapped
+policy handles monomorphic groups without search requests.
+
+For the interval control the driver batches the first 31 declarations (173 clauses) with
+`Chain.check`. It checks backward dependencies including mapped calls.
+The following 15 declarations (137 clauses) are installed individually.
+This matters for [right-hand alternatives](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/ocaml_light/caml_typedef.lem#L3035-L3042)
+and [store operations](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/ocaml_light/caml_typedef.lem#L3822-L3850),
+which negate an earlier predicate.
+
+The pin's constructor domains propose local types. For predicate-only
+groups the script requests fields in a temporary copy solely to obtain
+these proposals. An annotated copy also proposes the initial carrier
+allocation. The actual link uses `Chain.Run.file` with the original
+headers, binders, guards and heads, and checks the layouts again.
+In guards such as [`JTeq_tuple`](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/ocaml_light/caml_typedef.lem#L1910-L1914),
+the [local callback hint](../../../Silmaril/Logic/Lem/Indreln/Source/Mapped/Hints.lean)
+proposes a result type and rechecks the original application.
+This is an opt-in link with nominal recursion and the mathematical
+profile. The large link's success is a runtime observation.
+The policy specifies the designated runtime. Its generic table uses
+carrier points outside that interpretation.
+
+Finite verification recurses on supplied evidence. It can run when
+the guards and tuple comparisons are executable. The nominal checker
+uses full quantification over possible finite evidence for omitted
+facts. The replay never evaluates that quantifier or claims a decision
+procedure for absence. The [kernel example](../../../Silmaril/Logic/Lem/Indreln/Source/Mapped/Tests.lean)
+shows how dropping just one demand can admit a tuple excluded by
+a closed family. These results do not certify the pin's emissions,
+type inference, or a type safety theorem for OCaml Light.
+
+#### Typing the original clauses in the linked files
+
+Import [`Indreln.Source.Mapped.Whole.Thms`](../../../Silmaril/Logic/Lem/Indreln/Source/Mapped/Whole/Thms.lean).
+The names below are in `Indreln.Source.Mapped.Coverage`.
+At the active target, the mapped policy justifies the declaration
+exactly when the contract gives extrinsic coverage (`covered_iff`).
+This is also equivalent to existence of an installation with matching
+intrinsic trees (`aligned_iff`). Use
+`source_nested` on a selected occurrence in a linked import closure
+when the base policy owns direct relations and `hasNested` succeeds.
+
+- `Site.tree_at` uses the [direct policy's operand order](#whole-declaration-coverage).
+  Each premise sees the positive calls and list traversals. Each head
+  argument sees the rule binders and earlier globals. There is one
+  context per position. `Site.member_slot` locates at least one rule for
+  every member. `operands_eq` proves that batching preserves the
+  exact list of original operands, including duplicates.
+- `Site.earlier`, `reduct` and `canonical` follow the actual extension
+  and any continuation for both old symbols and generated keys.
+  `Site.laws` recovers the primitive laws in the preceding frame.
+  `Site.unfolds` gives the rule equation on the chosen trees.
+  `Site.accepts_iff` characterizes the installed predicate by finite
+  derivations from those same trees.
+- `reader owns level` handles detected sites. `combined owns level`
+  accepts every authorized relation job under the joint policy.
+  `nested_matches` forces a mapped reading for every aligned choice
+  at a detected site. Elsewhere the contract retains both possibilities.
+
+On each selection the grouped replay checks the [pinned input law](#varying-the-inputs-of-a-mapped-group)
+at every relation job. The first batch has 724 operands. The two later
+detected sites, `JM_matchP` and `JM_match`, have 36 and 48. Across
+all 16 jobs the combined reader accounts for 1,306 premises and head
+arguments. This run checks only relation installations. Other declarations
+and ordinary expressions need their own [source contracts](lem-coverage.md#typing-every-selected-source-site).
+
+The [small kernel regression](../../../Silmaril/Logic/Lem/Indreln/Source/Mapped/Whole/Tests.lean)
+uses reduced library fixtures. On both targets it certifies a batch
+containing a four-operand witness group with repeated rows. The
+importing file saves a predicate application and asserts the result.
+`Justified.joint` gives one model of the installation law and the
+saved equation over the chosen imports, for Isabelle and for HOL4
+with any supplied vocabulary. The test checks the claim's typing.
+It does not assert its truth.
+
+#### Varying the inputs of a mapped group
+
+Import [`Indreln.Source.Mapped.Whole.Inputs.Thms`](../../../Silmaril/Logic/Lem/Indreln/Source/Mapped/Whole/Inputs/Thms.lean).
+In `Indreln.Source.Mapped.Coverage.Inputs`, fix the nominal carriers,
+the declaration-time resolutions and the witness and result codecs.
+[`Operations`](../../../Silmaril/Logic/Lem/Indreln/Source/Mapped/Whole/Inputs/Defs.lean)
+requires the standard data and list primitives, the certified values
+of the scoped `List.map` and `List.all`, and preservation of a
+resolved Boolean conjunction. Earlier predicates can vary.
+
+- `least` and `facts_eq` identify closure on the typed clauses with
+  the least family computed from direct calls and ordered row demands.
+  `node_iff` separates the guard, direct subwitnesses, required rows
+  and conclusion. Re-evaluate the list and every projection in the
+  preceding model. An earlier guard cannot supply a missing row.
+- `checker_iff` characterizes a particular encoded witness by a
+  finite certificate that erases to it. `complete` identifies the
+  range with least membership. `expansion` gives a unique model over
+  a given admitted input in the sum with the group's fragment.
+  The implementation uses full mathematical quantification. No
+  executable search mode or decision of non-membership follows.
+- `frozen_iff` tests whether the designated table still works.
+  In addition to `Operations`, require equal least families and
+  equal certificate results for **each witness of a requested
+  checker**. Agreement on guard values, head and direct argument
+  tuples, and ordered row demands suffices (`same_of_evaluation`).
+  `fresh_iff` applies the criterion to canonical symbols with no
+  saved bodies under `Development.freshReference`.
+
+`issued` and `opaque_keys` discharge the batch and absence checks
+for a successful `Mapped.install`. The declaration policy alone
+promises the runtime values and keys. `Inputs.reader` checks the
+actual batch and the nested-call detector. `pinned_iff` and
+`site_admitted` justify one reading in every admitted final model
+under `Development.pinned`. `Inputs.combined` keeps the input law
+of the side supplying the trees, including the [direct law](#primitive-inputs-for-a-direct-relation-group).
+At a detected nested site, `nested_union` proves the stronger law
+for **every** authorizing component by excluding direct authorization.
+
+The [separation test](../../../Silmaril/Logic/Lem/Indreln/Source/Mapped/Whole/Inputs/Tests.lean)
+varies `A.input` from constant true to identity. The seed still
+derives exactly `R true`. One witness loses the guard
+`A.input false` despite both rows being derivable. Another keeps
+the guard `A.input true` but requires the underivable `R false`.
+The frozen batch satisfies `freshReference` and violates the new
+specification.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Indreln.Source.Mapped.Whole.Inputs.Tests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Indreln.Source.Mapped.Whole.Inputs.Tests
+```
+
+#### Using a checker in another file
+
+For a checker, the result inside `maybe` is unit, a single
+argument, or one tuple of all the arguments. Each argument keeps its
+own grouping. For example, three Boolean arguments and two arguments
+of types `bool` and `bool * bool` have the same lowered result carrier.
+Only the first accepts the pattern `Just (x,y,z)`.
+
+[`Adapter.checkerKey?`](../../../Silmaril/Logic/Lem/Indreln/Source/Adapter/Defs.lean)
+reads the predicate header in the declaring scope and checks erasure
+against the generated carrier. It stores a key only for ambiguous carriers
+with a checked source grouping. [`publication_schemeKey` and `installed_slot`](../../../Silmaril/Logic/Lem/Indreln/Source/Adapter/Thms.lean)
+recover the original request and type evidence and describe both local
+and exported lookup, including precedence of prior specifications.
+The [kernel regression](../../../Silmaril/Logic/Lem/Indreln/Source/Adapter/Result/GroupingTests.lean)
+checks acceptance and rejection through `Standard.linkFiles` on both targets.
+
+Pinned Lem emits the [client that takes a substitution witness](../../../tests/lem/indreln/idxsub.lem)
+on both selections. It rejects the [client that constructs one](../../../tests/lem/indreln/idxsub_client.lem)
+at `JTinxsub_tuple_witness`. The pin [registers the constructor](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/convert_relations.ml#L1527-L1563)
+with the [default empty target set](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/convert_relations.ml#L135-L154)
+for [value references](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L1211-L1225).
+Silmaril makes those constructors callable. The full replay requires the
+pin's diagnostic and runs both clients after the original link. It checks
+all components returned by `JTidxsub_check` for `TE_any`, an empty
+`TE_tuple` and `TE_constr [] TC_int`, plus a mismatched tag.
+These cases need no omitted evidence or symbolic equality.
+
+#### Using a generated function in another file
+
+[Pinned Lem](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/convert_relations.ml#L1374-L1407)
+curries the input positions in declaration order. It collects the output
+positions in the same order and appends the witness, if requested, before
+forming the result. Empty output gives unit, and a single output keeps
+its own type. The choice determines the outer wrapper.
+
+[`Adapter.functionKey?`](../../../Silmaril/Logic/Lem/Indreln/Source/Adapter/Defs.lean)
+uses the checked original header and mode to recover ambiguous groupings
+at the declared type parameters. The shared position projection also determines
+the generated Core carrier. [`modeShape_lower` and `modeShape_item`](../../../Silmaril/Logic/Lem/Indreln/Source/Adapter/Result/Keys/Thms.lean)
+prove that lowering each field and lowering the complete grouped type
+give the same carrier, at every arity. `publication_schemeKey` covers
+both sources of extra keys. `publication_checkerKey` now specializes
+it to groups that request no functions. Unsupported annotations produce
+no additional key.
+
+The [two-file tests](../../../Silmaril/Logic/Lem/Indreln/Source/Adapter/Result/Keys/Tests.lean)
+interleave inputs and outputs. Both target selections distinguish
+`list (bool * bool * bool)` from `list (bool * (bool * bool))`.
+Exchanging the clients causes a grouping error. To compare with the
+pinned compiler, save the two strings as `a.lem` and `v.lem` and run
+`lem -isa -print_env a.lem v.lem` and `lem -hol -print_env a.lem v.lem`.
+The printed `rows` and `saved` types agree in both cases, and the pin
+rejects both exchanged patterns. In the separate witnessed example,
+Silmaril checks a three-field match that includes the witness. Both
+pinned selections report `unbound variable: A.certs` in this client.
+The type law applies to the specified mode without promising that the
+pinned compiler exports every requested name.
 
 ### Earlier blocks and constructor inverses
 
@@ -731,6 +1416,203 @@ of finite iterates from the empty family.
   [`immediate_iff` and `derives_iff`](../../../Silmaril/Logic/Lem/Indreln/Ground/Thms.lean)
   identify one unfolding and finite derivability in `Semantics.SOS`. The
   correspondence is proved by induction on premises.
+
+### Ground rules from typed source syntax
+
+Import [`Indreln.Source.Syntax.Thms`](../../../Silmaril/Logic/Lem/Indreln/Source/Syntax/Thms.lean).
+The [source clauses](../../../Silmaril/Logic/Lem/Indreln/Source/Syntax/Defs.lean)
+are indexed by the original located rules. A clause carries the ordered
+types of the written locals and checks their names and annotations.
+Each test and argument retains its [typed expression tree](../../../Silmaril/Logic/Lem/Reconstruction/Expression/Defs.lean).
+A recursive call names a member, supplies its full argument list
+and appears as a whole conjunct. Parentheses, blocks and the
+resolution of `&&` survive. `links_iff` proves that the emit image
+of this syntax is exactly `RuleLinks`. `read` chooses one such
+reading for a linked group. The equivalences hold for every exact
+reading. They require neither unique typing nor a complete parser
+or inference algorithm.
+
+`ground` evaluates the source trees. Each assignment passing the
+ordinary Boolean tests contributes one rule with the instantiated
+child facts, in order, and the instantiated head. Duplicate children
+are retained. Different instances yielding the same ground rule
+give one element of this set.
+
+| Theorem | What agrees |
+|---|---|
+| `Reading.ground_iff` | Membership and the exact list and head in `Linked.Produces` |
+| `Reading.ground_eq` | The source set and `Block.ground` |
+| `Reading.derives_iff` | Finite source derivability and membership in the simultaneous least family |
+| `Reading.witness_iff` | Source derivability and existence of a valid finite witness |
+| `Reading.query_iff` | Truth of the expanded query in induced sorted HOL and derivability of the evaluated source atom |
+
+[`Syntax.Tree.Thms`](../../../Silmaril/Logic/Lem/Indreln/Source/Syntax/Tree/Thms.lean)
+reconstructs an entire premise as one typed expression in the earlier
+world. A new relation is absent from the earlier globals. Its positive
+application has one typed child for every written argument. A checked
+conjunction has two ordered children. Ordinary tests retain their
+installed expression trees. Given **any** Boolean predicate on ground
+facts, `Premise.tree_iff` identifies the value with the ordinary tests
+and membership of all demanded facts in that candidate. With the
+primitive laws, `Premise.holds_iff` gives the same truth condition as
+the emitted premise. This applies before taking a least fixed point.
+`operand_iff`, `atom_iff` and `premise_iff` recover individual trees
+without assuming that the entire group uses this grammar.
+
+For an arbitrary earlier model, `Laws` requires the designated data
+and list primitives and the expression handler's `Realizes` law for
+the given type assignment. A split conjunction has logical conjunction
+semantics. Resolution of an imported `Bool.&&` as conjunction is
+checked at the declaration-time runtime. Other globals keep their
+values in the chosen model. The default extension handler uses the
+licensed operation in its original frame with the checked children.
+An independent interpretation of an extension requires its own
+`Realizes` proof. In particular the rule theorem does not give a new
+specification for an opaque foreign operation.
+
+For a checked development use `Syntax.source_relations` with
+`OwnsRelations`, an input occurrence and its selection. The resulting
+`Group` retains the policy active before installation and the equality
+of the adapter's frame with that earlier frame. `Group.laws` discharges
+the primitive and default handler obligations. `Group.canonical`
+identifies the final key, and `Group.accepts_iff` proves that its
+predicate accepts a tuple exactly when the source instances derive it.
+This includes later importing files, arbitrary type assignments and
+function-valued operands. It requires no search strategy or decidable
+equality. This API covers the `RuleLinks` grammar. Traversals that
+apply a new relation in a callback need separate positivity and
+grounding rules.
+
+The [regression](../../../Silmaril/Logic/Lem/Indreln/Source/Syntax/Tests.lean)
+proves `Q true` using two occurrences of `P true` and excludes
+`Q false` despite its self-loop. It kernel-checks both Standard links
+of the original declarations and an importing client. The executable
+checks the client's two claim results on each target.
+
+```sh
+make check CHECK_TARGETS='+Silmaril.Logic.Lem.Indreln.Source.Syntax.Tests'
+```
+
+### Whole-declaration coverage
+
+Import [`Indreln.Source.Coverage.Thms`](../../../Silmaril/Logic/Lem/Indreln/Source/Coverage/Thms.lean)
+for the direct relation policy's [whole-source](lem-coverage.md) contract.
+Use `Coverage.ready f enabled owns source authorized` on an installation
+step in a typed script. The inputs are the step's actual extension and
+authorization, the active policy, its `Adapter.OwnsRelations` proof and
+the original declaration's relation form. `source_ready` recovers such
+a step for a selected source occurrence in a checked import closure.
+`aligned_iff` and `covered_iff` also work with a site-specific
+`Adapter.Justified` proof when the policy admits multiple grammars.
+
+- `locate_bijective` and `locate_expr` identify the ordered operands
+  with pairs of a clause index and an optional column. The premise
+  comes first, followed by the head arguments. Identical operands
+  occupy distinct positions.
+- `contract` retains the active headers, publication, requests, previous
+  frame and one exact reading of the linked clauses. `law` requires the
+  installation's **chosen trees** to be those of that reading.
+  `Evidence.operand` removes the frame and source-index casts.
+  `populated` gives a positive operand count. `single` gives one open
+  context per position with the rule's original locals and rigid
+  parameters. There is no restriction to particular type assignments.
+- `Evidence.earlier` and `reduct` identify the action of the actual
+  extension on previous symbols and the simultaneous assignment to all
+  old and new primitives after any continuation. `canonical` includes
+  generated constructors, checkers and search functions. The designation
+  of these carriers and the adapter's interpretation laws are essential.
+- `Evidence.unfolds` tests the complete premise in the installed
+  assignment and evaluates the corresponding head. `accepts_iff`
+  singles out the least solution by finite derivations from those same
+  source clauses. `immediate` also describes one step in an arbitrary
+  candidate, which need not satisfy the rules.
+
+`Coverage.install?` handles relation jobs. `Coverage.reader owns`
+pairs it with the ordinary reader for definitions and claims. The
+reader declines other installation kinds. A client with additional
+adapters can compose the contracts and reuse the installation callback.
+For positive calls under list traversals use the
+[mapped contract and combined reader](#typing-the-original-clauses-in-the-linked-files).
+These results do not certify new interpretations of foreign functions
+or external target printers.
+
+The [regression](../../../Silmaril/Logic/Lem/Indreln/Source/Coverage/Tests.lean)
+kernel-checks all jobs on HOL4 and Isabelle for the pinned
+[`tc` declaration](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/tests/ident_backend/basic_defs.lem#L18-L24)
+with `Standard.fullPredicates`, and for a generated predicate,
+witness, checker and two-output list function with an importing client.
+The eight higher-order operand positions include both occurrences of
+`x` in the first head. Swapping the two Boolean outputs reverses the
+client's first two answers and leaves the disabled input rejected.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Indreln.Source.Coverage.Tests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Indreln.Source.Coverage.Tests
+```
+
+The optional [PPC replay](../../../tests/lem/indreln/Ack.lean)
+runs the installation callback with the pinned input law in the supplemented Isabelle System
+link. It checks the order, rule counts and operand counts for all seven
+groups. There are 84 operands in Storage, 88 in Thread and 129 in
+System. This executable replay checks the selected relation jobs in
+37 original imports. It makes no whole-development coverage claim
+for the other jobs in those imports.
+
+```sh
+python3 -B tests/lem/indreln/transitions.py Ack
+```
+
+#### Primitive inputs for a direct relation group
+
+Import [`Indreln.Source.Coverage.Inputs.Thms`](../../../Silmaril/Logic/Lem/Indreln/Source/Coverage/Inputs/Thms.lean)
+to use [the installation policy on primitive inputs](lem-standard.md#when-every-installation-has-a-source-contract).
+`Inputs.meaning` requires alignment and checks the same model against
+every reading that gives the chosen installation. The previous
+interpretation is the reduct along the actual symbol map. The
+new predicate at each type assignment is the characteristic function
+of finite derivability from the chosen source trees. All generated
+operations share one realization of their witness and result types.
+
+- `Inputs.batch` uses a fresh canonical predicate with no saved body
+  to prove that an aligned job introduces primitives. `pinned_iff`
+  equates its pinned input law with `Coverage.law`. The designated
+  input is admitted starting from `Development.fixed`. The initial
+  runtime and its extension also give witnesses for `designated`.
+- `Inputs.reader owns` adds the input law to the ordinary coverage
+  reader without extra parameters. `source_admitted` locates an
+  installation for an active source group in an actual schedule.
+  It works for every admitted final model under pinning, including
+  mixed developments with other jobs outside this reader's scope.
+- Under standard data and list operations, `predicate_only` identifies
+  the unique predicate table with the earlier Core compilation.
+  `expansion` gives a unique extension of each admitted preceding
+  model in the resulting primitive contract. Earlier operations and
+  nominal carriers may vary. For generated symbols, `generated_table`
+  gives uniqueness at **fixed** witness and result encodings. It
+  requires argument equality, ready modes and the existing totality
+  checks for the new preceding model. No assertion about other
+  encodings or unchecked search follows.
+- Pinning just the new symbols preserves their table by `reference`.
+  For predicates alone, `fresh_iff` shows this works exactly when the
+  least family is unchanged at every type assignment. `frozen_of_map`
+  supplies a sufficient check on syntax and imports. The block must
+  factor through a fragment whose interpretation did not change.
+
+The [kernel tests](../../../Silmaril/Logic/Lem/Indreln/Source/Coverage/Inputs/Tests.lean)
+vary the primitive in `A.input false ==> P true` between constant true
+and identity. Both choices admit a unique recomputed table. The
+fresh-reference policy retains the original table and violates the
+input law on identity. A separate two-file Standard link includes
+a witness, checker, list function and imported definition. The test
+proves the exact export and claim order. It gives one model in each
+internal target institution that satisfies the equations and the
+source contract, accepts `hit` and rejects `miss`. This result does
+not verify an external printer.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Indreln.Source.Coverage.Inputs.Tests
+lake env leanchecker --fresh Silmaril.Logic.Lem.Indreln.Source.Coverage.Inputs.Tests
+```
 
 ## Core declarations and internal HOL
 

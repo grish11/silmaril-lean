@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import tempfile
 
+import example_adapters
 from check import HERE, REV, URL, checkout, run
 from coverage import (
     MANUAL_SHA, OPEN_LEMMAS, TARGETS, check_jobs, check_structural, compiled_libraries,
@@ -42,13 +43,14 @@ TEST_JOBS = {
     "tests/backends/pats.lem": 9,
     "tests/backends/types.lem": 17,
     "tests/ident_backend/basic_type.lem": 25,
+    "tests/ident_backend/basic_typedefs.lem": 23,
     "tests/ident_backend/identifiers.lem": 16,
 }
-POSITIVE_TESTS = TEST_JOBS.keys() | {
-    "tests/backends/coq_backend_skips.lem", "tests/backends/coq_test.lem",
-    "tests/backends/exps.lem", "tests/backends/pats3.lem", "tests/backends/textests/out10.lem",
-    "tests/ident_backend/basic_exprs.lem",
-    "tests/ident_backend/basic_typedefs.lem", "tests/ident_backend/do_notation.lem",
+OUT10 = "tests/backends/textests/out10.lem"
+REFUTATIONS = {
+    OUT10: "totalSelector",
+    "tests/backends/coq_backend_skips.lem": "fullArrow",
+    "tests/backends/coq_test.lem": "emptyMutual",
 }
 # Additional root-only interpretations, strict guard line and required
 # completed root job count. No point interpretation contributes to supplied-ok.
@@ -59,6 +61,7 @@ COMPLETIONS = {
     "tests/ident_backend/basic_exprs.lem": (ROWS, 28, 72),
     "tests/ident_backend/do_notation.lem": (["doPoint"], 50, 9),
 }
+POSITIVE_TESTS = TEST_JOBS.keys() | COMPLETIONS.keys() | REFUTATIONS.keys()
 CLIENTS = {BITWISE, *TEST_JOBS}
 
 
@@ -132,6 +135,10 @@ def check_projection(row, ast, target):
                 kind = "value." + binding
             sites[kind].append(i)
         data["selectedSites"] = dict(sites)
+        if "whole" in data:
+            example_adapters.project_whole(row, target, ast, indices)
+        if "adapted" in data:
+            data["selectedNames"] = [list(n) for n in example_adapters.names(ast, indices)]
 
     def obligations(decls, scope):
         for d in decls:
@@ -415,7 +422,7 @@ def check_test_selection(rows, omitted):
             or sum(r["ast"]["declarations"] for r in roots.values()) != 415):
         raise SystemExit("incomplete pinned test declarations")
     for t in TARGETS:
-        no_output = {"tests/backends/textests/out10.lem", "tests/ident_backend/basic_exprs.lem"}
+        no_output = {OUT10, "tests/ident_backend/basic_exprs.lem"}
         if t == "hol":
             no_output.add("tests/ident_backend/basic_type.lem")
         for path, row in roots.items():
@@ -438,8 +445,8 @@ def check_test(row, target, result):
         if result["file"] != path:
             raise SystemExit(f"import failure in {path} on {target}: {status(result)}")
         return
-    if path in ("tests/backends/coq_backend_skips.lem", "tests/backends/coq_test.lem"):
-        raise SystemExit(f"unexpected link of a non-realizable free datatype in {path} on {target}")
+    if path in REFUTATIONS:
+        raise SystemExit(f"unexpected strict link of a refuted obligation in {path} on {target}")
     if not result["separated"]:
         raise SystemExit(f"runtime binding at a type-only key in {path} on {target}")
     stem = Path(path).stem
@@ -461,6 +468,24 @@ def check_test(row, target, result):
                 or [f for s in sites for f in s["families"]] != families
                 or [s["line"] for s in sites] != [3, 5, 7, 9, 11, 13, 35, 41, 43, 49, 51]):
             raise SystemExit(f"incorrect Basic_type definitions or numeric families on {target}")
+    if path == "tests/ident_backend/basic_typedefs.lem":
+        # The mixed job contains one alias (t25), an abstract type (t24)
+        # and the constructor C17 that takes a single t25 t24 payload.
+        lines = [3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 16, 35, 36, 38, 39, 41, 42, 44, 45, 48, 49, 51]
+        groups = [[i] for i in [27, 2, 3, 28, 13, 14, 15, 29, 30, 31, 32]]
+        groups += [[1, 12, 4, 5, 6, 24, 25, 26]]
+        groups += [[i] for i in [7, 8, 10, 11, 16, 17, 18, 19, 20, 21]] + [[22, 23]]
+        aliases = {2, 3, 7, 8, 25, 27, 28, 30, 31, 32}
+        ctors = {16: [*range(1, 11), 17], 38: [11], 39: [12], 41: [13], 42: [14], 48: [15], 49: [16]}
+        if (defs or [s["line"] for s in sites] != lines or not result.get("opaqueHeads")
+                or result.get("typedefClient") != {"trip": [7, 11], "width": True, "separated": True}):
+            raise SystemExit(f"lost Basic_typedefs publication or downstream client on {target}")
+        for s, indices in zip(sites, groups):
+            names = [f"C{i}" for i in ctors.get(s["line"], [])]
+            if (s["scope"] != [owner] or s["foreign"] or s["values"] != names or s["constructors"] != names
+                    or s["typeBindings"] != [f"t{i}" for i in indices]
+                    or s["types"] != [f"t{i}" for i in indices if i not in aliases]):
+                raise SystemExit(f"changed Basic_typedefs type group at line {s['line']} on {target}")
     if path == "tests/backends/indreln2.lem" and [s["values"] for s in sites] != [["Z", "S"], ["add"], ["mul"]]:
         raise SystemExit(f"missing original relation declarations on {target}")
     if path == "tests/backends/pats.lem":
@@ -529,13 +554,16 @@ def check_completion(row, target):
     if path == "tests/ident_backend/basic_exprs.lem":
         keys = [k[1:] for k in completed["definitions"] if k[0] == "Basic_exprs"]
         # test63 and test64 are interleaved. The vector block 67–82 is a comment.
-        indices = [*range(1, 33), 63, *range(33, 48), 64, *range(48, 53), *range(54, 63), 65, 66, 83]
-        # Like Coq_exps_test.aa, the empty set test53 requires a SetType dictionary.
+        indices = [*range(1, 33), 63, *range(33, 48), 64, 52, *range(54, 63), 65, 66, 83]
+        # The four comprehension bindings and the empty display have dictionaries.
+        # They must each have an original installation and no ordinary definition.
         sites = [s for s in completed["installations"] if s["file"] == path]
-        if ([s["line"] for s in sites] != [4, 5, 6, 92] or sites[-1]["values"] != ["test53"]
-                or sites[-1]["metadata"] != ["#qualified:test53"]
-                or any(s["scope"] != ["Basic_exprs"] or s["foreign"] for s in sites)):
-            raise SystemExit(f"lost Basic_exprs qualified empty set on {target}")
+        qualified = ["test48", "test49", "test50", "test51", "test53"]
+        if ([s["line"] for s in sites] != [4, 5, 6, 86, 87, 88, 89, 92]
+                or any(s["scope"] != ["Basic_exprs"] or s["foreign"] for s in sites)
+                or any(s["values"] != [name] or s["metadata"] != ["#qualified:" + name]
+                       or s["families"] or s["unavailable"] for s, name in zip(sites[3:], qualified, strict=True))):
+            raise SystemExit(f"changed Basic_exprs qualified set bindings on {target}")
         if (keys != [["M", "v"], ["f"]] + [[f"test{i}"] for i in indices]
                 or completed.get("test58BoolArity") != 1):
             raise SystemExit(f"lost Basic_exprs partial rows, local functions or quantified Boolean on {target}")
@@ -593,7 +621,7 @@ def check_examples(rows):
                 raise SystemExit(f"changed selected example claims for {path} on {target}")
 
 
-def check_bitwise(result, target, inventory):
+def check_bitwise(result, target, inventory, *, recovered=False):
     specs = {s["name"][0]: s["line"] for s in inventory if s["kind"] == "valWithoutBody"}
     printers = {s["name"][0]: s["line"] for s in inventory if s["kind"] == "termRep"}
     sites = [s for s in result["installations"] if s["file"] == BITWISE]
@@ -603,14 +631,59 @@ def check_bitwise(result, target, inventory):
                    for s in sites if s["unavailable"]]
     if target == "hol":
         expected = [(line, ["BitwiseCompatibility"], k, " -> ".join(["Num.int32"] * (2 if k == "lnot" else 3)))
-                    for k, line in specs.items()]
-        if printers or unavailable != expected or any(s["values"] or s["foreign"] for s in sites):
-            raise SystemExit("expected seven type-only HOL4 bitwise operations")
+                    for k, line in specs.items() if not recovered or k not in example_adapters.RECOVERED]
+        supplied = [(s["line"], s["scope"], s["values"]) for s in sites if s["values"]]
+        allowed = [(specs[k], ["BitwiseCompatibility"], [k]) for k in example_adapters.RECOVERED] if recovered else []
+        if printers or unavailable != expected or supplied != allowed or any(s["foreign"] for s in sites):
+            raise SystemExit("incorrect type-only or recovered HOL4 bitwise operations")
     else:
         if unavailable or printers.keys() != specs.keys():
             raise SystemExit("incomplete Isabelle bitwise operations")
         bindings = {k: {"val": line, "representation": printers[k]} for k, line in specs.items()}
         check_bindings(BITWISE, result, bindings, target)
+
+
+# The refutation must also read every issued job of the original root.
+def check_readings(row, t, counts):
+    path, data = row["path"], row[t]
+    for mode in ("standard", "mathematical", "supplied", "completed", "refutation"):
+        if mode not in data:
+            continue
+        result = data[mode]
+        partial = mode == "refutation" and path == OUT10
+        linked = result["phase"] == "ok" or partial
+        if ("typed" in result) != linked:
+            raise SystemExit(f"unexpected or absent reading for {path} on {t} with {mode}")
+        if not linked:
+            continue
+        typed = result["typed"]
+        imports = typed["imports"]
+        if ([f for f, _ in imports] != [f for f in result["order"] if f != path]
+                or any(type(ok) is not bool for _, ok in imports)):
+            raise SystemExit(f"incomplete import readings for {path} on {t} with {mode}")
+        if (typed["truth"] is not None or "claims" in result
+                or any(c["file"] == path for c in result["closedClaims"] + result["openClaims"])):
+            raise SystemExit(f"unexpected claim or evaluation in {path} on {t}")
+        n, matched, missing = result["rootJobs"], typed["rootMatched"], typed["exceptions"]
+        indices = [site["index"] for site in missing]
+        if (typed.get("rootRead") is not (not missing) or type(matched) is not int
+                or matched + len(missing) != n or matched < 0 or indices != sorted(set(indices))
+                or any(i < 0 or i >= n for i in indices)):
+            raise SystemExit(f"incomplete root readings for {path} on {t} with {mode}")
+        if missing:
+            raise SystemExit(f"reading decline in {path} on {t} with {mode} at {missing[0]}")
+        policy = "partial" if partial else mode
+        counts[policy + "-issued-root-jobs"] += n
+        counts[policy + "-read-root-jobs"] += matched
+        counts[policy + "-read-entire-root"] += not missing
+        complete = not missing and all(ok for _, ok in imports)
+        if typed.get("certificate") is not complete:
+            raise SystemExit(f"Whole certificate disagrees with file readings for {path} on {t} with {mode}")
+        if not complete:
+            declined = [f for f, ok in imports if not ok]
+            raise SystemExit(f"no Whole certificate for {path} on {t} with {mode}, declined imports {declined}")
+        counts[policy + "-read-entire-closure"] += complete
+        counts[policy + "-certified"] += typed["certificate"]
 
 
 def check_success(row, t, mode, by_path):
@@ -624,8 +697,8 @@ def check_success(row, t, mode, by_path):
         if dep in ("library/num.lem", "library/string.lem"):
             check_bindings(dep, result, by_path[dep][t]["scalarBindings"], mode)
     if BITWISE in row["closure"]:
-        check_bitwise(result, t, by_path[BITWISE][t]["inventory"])
-    if mode in ("supplied", "completed"):
+        check_bitwise(result, t, by_path[BITWISE][t]["inventory"], recovered=mode == "recovered")
+    if mode in ("supplied", "completed", "recovered") or (mode == "adapted" and row[t].get("supplies")):
         check_extra_sites(row, t, by_path, mode)
     if "library/list.lem" in row["closure"]:
         check_list_claims(result, f"{path} on {t} with {mode}")
@@ -641,6 +714,48 @@ def check_success(row, t, mode, by_path):
         raise SystemExit(f"inconsistent root job count for {path} on {t}")
 
 
+def check_refutation(row, target, by_path, enabled):
+    """Count certified negative obligations separately from every form of success."""
+    path, data = row["path"], row[target]
+    expected = enabled and path in REFUTATIONS
+    if ("refutation" in data) != expected:
+        raise SystemExit(f"missing or unexpected refutation for {path} on {target}")
+    if not expected:
+        return None
+    result = data["refutation"]
+    if (result.get("phase") != "refuted" or result.get("kind") != REFUTATIONS[path]
+            or any(data[m]["phase"] == "ok" for m in ("standard", "mathematical", "supplied") if m in data)):
+        raise SystemExit(f"lost or counted an impossible request in {path} on {target}")
+    if path != OUT10:
+        line, types, ctors = ((3, ["C"], ["C1", "C2", "C3"]) if result["kind"] == "fullArrow"
+                              else (61, ["x", "y"], ["N", "O"]))
+        if result != dict(phase="refuted", kind=REFUTATIONS[path], line=line, types=types, constructors=ctors):
+            raise SystemExit(f"changed certified type group in {path} on {target}")
+        return "refuted-datatypes"
+
+    check_success(row, target, "refutation", by_path)
+    ref = data["upstream"]
+    rules = ["ax_app", "ctx_app_fun", "ctx_app_arg"]
+    witnesses = [name + "_witness" for name in rules]
+    tags = ["T_var", "T_lam", "T_app"]
+    exports = ["reduce", "reduce_check", *witnesses]
+    sites = [s for s in result["installations"] if s["file"] == path]
+    defs = [k[1:] for k in result["definitions"] if k[0] == "Out10"]
+    if (ref["emitted"] or "No translation for relation reduce, mode input -> output" not in ref["message"]
+            or "Blocking rule is ctx_app_arg" not in ref["message"]
+            or len(row["closure"]) != 18 or result["rootJobs"] != 5 or not result["separated"]
+            or result["key"] != ["Out10", "eval"] or not result["absent"] or result["rules"] != rules
+            or defs != [["is_val_of_term"]] or [s["line"] for s in sites] != [4, 6, 29, 38]
+            or any(s["scope"] != ["Out10"] or s["foreign"] or s["families"] for s in sites)
+            or [s["typeBindings"] for s in sites] != [["var"], ["term"], [], []]
+            or [s["types"] for s in sites] != [[], ["term"], [], ["reduce_witness"]]
+            or [s["constructors"] for s in sites] != [[], tags, [], witnesses]
+            or [s["values"] for s in sites] != [[], tags, ["tsubst_term"], exports]
+            or [s["metadata"] for s in sites] != [[], [], [], ["eval"]]):
+        raise SystemExit(f"incorrect Out10 partial development or eval request on {target}")
+    return "refuted-with-witnesses"
+
+
 def check_supplies(row, target, enabled):
     """Reserve the extra run for named dependencies with an explicit additional interpretation."""
     needed = []
@@ -653,6 +768,8 @@ def check_supplies(row, target, enabled):
             needed.append("widths")
         if target == "hol" and "library/set_extra.lem" in row["closure"]:
             needed.append("orderedARB")
+        if row["path"] == "tests/ident_backend/basic_typedefs.lem":
+            needed.extend(["Basic_typedefs.t22", "Basic_typedefs.t23", "Basic_typedefs.t24"])
         if row["path"] == "tests/backends/classes2.lem":
             needed.append("binaryFold")
         if row["path"] == "tests/backends/pats3.lem":
@@ -718,6 +835,18 @@ def summarize(rows, baseline, *, supplements=False):
                 check_completion(row, t)
             if supplements:
                 check_configured(row, t)
+            refuted = check_refutation(row, t, by_path, supplements)
+            if refuted:
+                counts[refuted] += 1
+            if row["group"] == "tests":
+                check_readings(row, t, counts)
+            if "adapted" in data:
+                modes["adapted"] = None
+                counts["adapted-attempts"] += 1
+                example_adapters.check(row, t, by_path)
+                if "recovered" in data:
+                    modes["recovered"] = None
+                    counts["recovered-attempts"] += 1
             for mode, before in modes.items():
                 result = data[mode]
                 ok = result["phase"] == "ok"
@@ -742,13 +871,18 @@ def summarize(rows, baseline, *, supplements=False):
     return dict(totals), blockers
 
 
-def compiled_standard(work, *, test_adapters=False):
+def compiled_standard(work, *, test_adapters=False, example_readings=False):
     """Build one temporary shared library, excluding the interpreter-only test supplies."""
     names = set()
     modules = ["Standard.TheSpec.Thms", "Library.Lists.Unfoldr.Adapter", "Library.Collections.Ordered.Defs"]
     if test_adapters:
-        modules.extend(["Recursion.Clauses.Adapter", "Recursion.Nominal.Binary.Adapter",
-                        "Pattern.Partial.Standard", "Sugar.Standard.Defs"])
+        modules.extend(["Standard.Opaque.BasicTypedefs", "Recursion.Clauses.Written.Read", "Recursion.Nominal.Binary.Written.Read",
+                        "Pattern.Source.Completion.Listed", "Library.Whole.Supplied", "Recursion.Unfold.Written.Local.Read",
+                        "Indreln.Source.Coverage.Inputs.Thms", "Numeric.Source.Whole.Clients",
+                        "Datatype.Source.Refutations.Defs", "Recursion.Examples.Out10.Checked",
+                        "Recursion.Examples.Out10.Written.Read"])
+    if example_readings:
+        modules.extend(example_adapters.READING_MODULES)
     for suffix in modules:
         root = "Silmaril.Logic.Lem." + suffix
         names.add(root)
@@ -766,7 +900,13 @@ def compiled_standard(work, *, test_adapters=False):
 
 
 def checkpoint(work, remote, jobs, baseline, *, libraries=False, examples=False, tests=False,
-               supplements=False, native=False):
+               supplements=False, native=False, adapters=False, recover=False, whole_examples=False):
+    if whole_examples and (not examples or not supplements or adapters):
+        raise SystemExit("--whole-examples requires --examples --supplements without --example-adapters")
+    if recover and not adapters:
+        raise SystemExit("--ppc-recovery requires --example-adapters")
+    if adapters and not (examples and supplements):
+        raise SystemExit("--example-adapters requires --examples --supplements")
     rev = run("git", "rev-parse", "HEAD", text=True).strip()
     dirty = bool(run("git", "status", "--porcelain"))
     if baseline and (baseline["schema"] != 3 or baseline["lem"] != REV or baseline["manual"] != MANUAL_SHA):
@@ -781,21 +921,30 @@ def checkpoint(work, remote, jobs, baseline, *, libraries=False, examples=False,
         baseline = dict(baseline, roots=[r for r in baseline["roots"] if r["group"] in groups])
     run("lake", "build", "--wfail", "+Silmaril.Logic.Lem.Surface.Tests",
         "+Silmaril.Logic.Lem.Standard.TheSpec.Thms", "+Silmaril.Logic.Lem.Library.Tests")
-    compiled = (compiled_standard(work, test_adapters=supplements and "tests" in groups)
+    compiled = (compiled_standard(work, test_adapters="tests" in groups, example_readings=whole_examples)
                 if native else compiled_libraries())
+    env = driver_environment(work, coverage=True, ppc=adapters or whole_examples)
+    if "tests" in groups:
+        run("lake", "build", "--wfail", "+Silmaril.Logic.Lem.Shallow.Standard")
+        run("lake", "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
+            HERE / "positive/Boundary.lean", env=env)
     output = run("lake", "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
                  *compiled, "--run", HERE / "Coverage.lean",
                  "--supplements" if supplements else "--checkpoint", src, *roots,
-                 env=driver_environment(work, coverage=True))
+                 env=env)
     (owners, catalog), *rows = map(json.loads, output.splitlines())
     if sorted(owners) != sorted(Path(p).stem.capitalize() for p in roots if roots[p]["group"] == "library"):
         raise SystemExit("the protected module names differ from the pinned library")
     if [r["path"] for r in rows] != list(roots):
         raise SystemExit("incomplete named-source replay")
+    for row in rows:
+        row.update(roots[row["path"]])
+    if adapters or whole_examples:
+        example_adapters.replay(work, src, rows, refs, compiled, env, recover=recover, whole=whole_examples)
     ast = ast_hashes(src, roots, records={r["path"]: r for r in rows})
     for row in rows:
         path = row["path"]
-        row.update(roots[path], sha256=sha256((src / path).read_bytes()).hexdigest(), ast=ast[path])
+        row.update(sha256=sha256((src / path).read_bytes()).hexdigest(), ast=ast[path])
         for t in TARGETS:
             row[t]["upstream"], printed = refs[path, t]
             if path in ("library/num.lem", "library/string.lem"):
@@ -807,10 +956,11 @@ def checkpoint(work, remote, jobs, baseline, *, libraries=False, examples=False,
     summary, blockers = summarize(rows, baseline, supplements=supplements)
     if rev != run("git", "rev-parse", "HEAD", text=True).strip():
         raise SystemExit("Silmaril changed during the replay")
-    return dict(silmaril=rev, dirty=dirty or bool(run("git", "status", "--porcelain")),
+    readings = {"exampleReadings": example_adapters.whole_summary(rows)} if whole_examples else {}
+    return dict(**readings, silmaril=rev, dirty=dirty or bool(run("git", "status", "--porcelain")),
                 lem=REV, manual=MANUAL_SHA, baseline=baseline["silmaril"] if baseline else None,
                 librariesOnly=libraries, examplesOnly=examples, librariesAndTests=tests,
-                supplements=supplements, nativeStandard=native,
+                supplements=supplements, nativeStandard=native, exampleAdapters=adapters, ppcRecovery=recover,
                 summary=summary, blockers=blockers, omittedTests=omitted, roots=rows)
 
 
@@ -827,6 +977,12 @@ if __name__ == "__main__":
     parser.add_argument("--supplements", action="store_true",
                         help="also try the named supplies, checked recursion adapters and separate root-only "
                              "pattern completions alongside both regular profiles")
+    parser.add_argument("--example-adapters", action="store_true",
+                        help="add the Cmm, nominal and PPC policies to --examples --supplements")
+    parser.add_argument("--whole-examples", action="store_true",
+                        help="audit the intact --examples --supplements links and Whole jobs without running clients")
+    parser.add_argument("--ppc-recovery", action="store_true",
+                        help="also interpret six unavailable PPC operations on HOL4 under a separate policy")
     parser.add_argument("--native", action="store_true",
                         help="build and load the entire Standard checker as a shared library (Linux)")
     args = parser.parse_args()
@@ -835,7 +991,8 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         ledger = checkpoint(Path(tmp), remote, args.jobs, base,
                             libraries=args.libraries, examples=args.examples, tests=args.tests,
-                            supplements=args.supplements, native=args.native)
+                            supplements=args.supplements, native=args.native, adapters=args.example_adapters,
+                            recover=args.ppc_recovery, whole_examples=args.whole_examples)
     args.out.write_text(json.dumps(ledger, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     for group, counts in ledger["summary"].items():
         print(group, dict(counts))

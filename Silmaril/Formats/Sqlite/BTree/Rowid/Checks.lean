@@ -101,6 +101,38 @@ def signedExpected : List Int :=
 #guard (rows? page4096File 2 {} 20).bind (valuesAt 128 ·) ==
   some [.text "two-byte-boundary"]
 
+/-! ## Fragment accounting on unmodified SQLite 3.54.1 leaves -/
+
+def fragmentsFile : Bytes := ⟨include_bytes "data/rowid-fragments.db"⟩
+def firstBlockFile : Bytes := ⟨include_bytes "data/rowid-first-block.db"⟩
+
+-- The INTEGER PRIMARY KEY slot in the raw record is NULL.
+def blobRows (count stride : Nat) (size : Nat → Nat) : List (Int × List Value) :=
+  ((List.range' 1 count).filter (fun i => i % stride != 0)).map fun i =>
+    (Int.ofNat i, [.null, .blob (Bytes.ofList (List.replicate (size i) 0))])
+
+-- Page four has a four-byte gap [162,166) and a one-byte gap at 315.
+#guard rows? fragmentsFile 2 {} 74 ==
+  some (blobRows 73 5 fun i => (i * 53 + 11) % 39 + 8)
+#guard error? (patch fragmentsFile (3 * 512 + 7) 4) 2 {} 74 == some (.layout 4)
+
+-- Page three starts with three fragment bytes followed by [152,209).
+#guard rows? firstBlockFile 2 {} 83 ==
+  some (blobRows 82 4 fun i => (i * 43 + 8) % 48 + 8)
+-- Extend the block into a cell, then separately beyond the usable page.
+#guard error? (patch firstBlockFile (2 * 512 + 155) 58) 2 {} 83 == some (.layout 3)
+#guard error? (patch firstBlockFile (2 * 512 + 154) 2) 2 {} 83 == some (.layout 3)
+
+-- Split the block into [152,156) and [159,209). Even with a matching
+-- fragment total, a three-byte space between freeblocks is forbidden.
+def closeBlocksFile : Bytes :=
+  let p := 2 * 512
+  let a := patch (patch firstBlockFile (p + 153) 159) (p + 155) 4
+  let b := patch (patch (patch a (p + 159) 0) (p + 160) 0) (p + 161) 0
+  patch (patch b (p + 162) 50) (p + 7) 6
+
+#guard error? closeBlocksFile 2 {} 83 == some (.layout 3)
+
 /-! ## Explicit resource bounds -/
 
 #guard error? signedOverflowFile 2 { maxDepth := 1 } 220 == some (.depth 3)

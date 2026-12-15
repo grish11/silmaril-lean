@@ -478,6 +478,88 @@ and `Table.restore_isSome` prove that any tree selected from an
 indexed table survives restoration at the lowered goal. No bound on
 search or assumption of successful restoration enters these laws.
 
+### Grouping on original typed expressions
+
+[`Reconstruction.Shape.Typed`](../../../Silmaril/Logic/Lem/Reconstruction/Shape/Typed.lean)
+refines the ordinary source typing rules with one key per type. Its inputs
+are canonical names, schemes, their source keys and the local scope.
+[`Tracks`](../../../Silmaril/Logic/Lem/Reconstruction/Shape/Defs.lean)
+checks the same constraints on the shared `Reconstruction.Expression.Tree`.
+It uses the **particular** global reference and all its Core arguments.
+An application agrees on its domain, an ascription uses the original
+type syntax, both branches agree, and a let pushes the RHS key at the
+nearest index. A tuple flattens only the synthetic tail introduced by
+the ordinary n-ary rule. A written tuple in the last position stays a
+single component. A clear result never excuses a conflicting child.
+
+The [shape theorems](../../../Silmaril/Logic/Lem/Reconstruction/Shape/Thms.lean)
+separate three questions.
+
+* `Typed.erase` forgets grouping. With the registered schemes,
+  `typed_iff_source` characterizes exactly the located expressions
+  admitting a tracked tree. `typing_loses_shape` gives a closed
+  conditional whose ungrouped typing has **no** such refinement.
+  `collision` and `no_decoder` show why even the entire typed Core
+  term and its carrier cannot recover the key.
+* `Elaboration.Shape.TypeOf.unique` fixes grouping for the same
+  annotation and lowered carrier, including nominal arguments,
+  numeric slots and aliases that repeat or omit parameters.
+  `Tracks.unique` gives at most one result key for a fixed tree and
+  local keys under [`Rigid`](../../../Silmaril/Logic/Lem/Reconstruction/Shape/Determination.lean).
+  For example, a rigid operand suffices if the global's unspecialized
+  scheme is clear and its first domain contains every parameter.
+  Bare polymorphic references, unannotated binders and empty lists
+  can admit several refinements. A missing ambiguous local key cannot
+  fall back to an earlier binder.
+* `Tracks.grouping` gives the existing `Elaboration.Shape.Of`
+  judgment from an ordinary tree using `sourceScheme`. The
+  `VariableBinders` premise excludes collisions with constructor
+  names at the tree's binders. `move_iff` and `weaken_iff` preserve
+  and reflect keys under capture-free changes of scope on subtrees
+  without extensions. An extension's `Rule` constrains the original
+  site and the ordered keys and scopes of its children. `mapForms_iff`,
+  `left_iff` and `right_iff` transport those constraints across
+  combined profiles. Extensions must supply their own rules.
+
+The [class bridge](../../../Silmaril/Logic/Lem/Classes/Grouping/Typed.lean)
+uses the existing `Spine`, `Domains` and `Fits`. For a plain named
+call with an unshadowed head, `typed_iff_call` gives necessary and
+sufficient constraints over all original operands, in order.
+`Specialization.agreed` fixes the arguments and residual of every
+compatible fit when the solver supplies a determined specialization.
+`KeyedApplication.grouping` discharges the adapter's input judgments
+from tracked ordinary operands in its public view, retaining the
+same term and premises. `Tracks.choice_unique` gives equality of
+the full restored evidence at a rigid operand in a fixed table.
+`Choice.root_matches` and `Choice.source_width` exclude a mismatched
+tuple factory even if it has higher priority. These results do not
+prove completeness of the executable readers or agreement of all
+overload resolution with the upstream compiler.
+
+The [regression](../../../Silmaril/Logic/Lem/Classes/Grouping/TypedTests.lean)
+moves a tuple boundary without changing the four Boolean leaves.
+[Upstream matching](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/types.ml#L969-L999)
+compares the immediate arity. Under two levels of type aliases, a
+polymorphic identity, a shadowing let and a conditional, the pinned
+compiler and both Standard targets give the following results in
+either declaration order.
+
+| Source type | With both instances | With only the pair instance |
+|---|---|---|
+| `bool * bool * (bool * bool)` | `true` | rejected |
+| `bool * (bool * bool * bool)` | `false` | `false` |
+
+Bare search chooses whichever head comes first for both. The
+regression proves this with kernel reduction and exercises the
+parsed calls and conflicting annotations and branches with `#guard`.
+The [scope test](../../../Silmaril/Logic/Lem/Reconstruction/Shape/Tests.lean)
+proves that `let x = keep y in if true then x else y` has exactly
+the key of `y` for arbitrary equal-carrier keys of the outer locals.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Reconstruction.Shape.Tests +Silmaril.Logic.Lem.Classes.Grouping.TypedTests
+```
+
 ### Classes share the type namespace
 
 The [reference checker](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L3296-L3311)
@@ -685,22 +767,27 @@ let compose R1 R2 =
     { (w,z) | forall ((w,x) IN R1) ((y,z) IN R2) | (x = y) }
 ```
 
-This proposal applies inside an unsigned function to one or more
-explicit set restrictions by unannotated variables or pairs of them. Names
-must be distinct across generators. They may shadow outer locals.
-Each domain sees the preceding bindings only. The guard and projection
-see all the bindings, with the last component at index zero.
+The class adapter checks unsigned set images inside functions. With
+`Basic_classes.SetType` in scope it also checks an image that is the
+whole RHS. A binder may be an unrestricted name or an `IN` or `MEM`
+restriction by a name or a pair of names. Implicit images close only
+the free names in the element, using the [same lexical scope
+rule](lem-sugar.md#reading-the-original-expression) as the sugar checker.
+Written names must be distinct across generators. They may shadow outer
+locals. Each domain sees the preceding bindings only. The guard and
+projection see all the bindings, with the last component at index zero.
 
 [`Restriction.PairImage.proposal_iff`](../../../Silmaril/Logic/Lem/Elaboration/Resolve/Restriction/Thms.lean)
-characterizes typed reconstructions of the proposal for any number of
-generators. A pair requires a domain of type `set ('a * 'b)`. A single
-name requires `set 'a`. The guard has type `bool`
-and the output is a set of the projected type. The optional symbols
-for each generator and the guarded result stay in the inference
-fragment. The common checker still checks the original syntax, source
-grouping, dictionaries and set semantics. This route does not infer
-implicit generators, mixtures of list and set restrictions or arbitrary
-patterns. `PairImage.display_iff` relates set construction to homogeneous
+characterizes typed reconstructions after closing implicit names.
+`PairImage.input_iff` lets unrestricted names range over any type.
+A restricted pair needs a set of pairs for `IN` or a list of pairs
+for `MEM`. Likewise, a restricted variable takes its collection's
+element type. The guard has type `bool` and the output is a set of
+the projected type. The anonymous symbols for the inputs and the
+guarded result stay in the inference fragment. The common checker
+still checks the original syntax, source grouping, dictionaries and set
+semantics. More complex patterns fall outside this proposal.
+`PairImage.display_iff` relates set construction to homogeneous
 list typing. `PairImage.callback_iff` recovers the two component types
 of a single pair argument in a nested function.
 
@@ -1235,7 +1322,528 @@ enabled world preserves their interpretations. Given an earlier
 translation, the later world's data operations and a sufficient search
 budget, **a later translation exists** and agrees on every type and
 local environment. A changed source symbol, such as an inline
-replacement, is outside this guarantee.
+replacement, is outside this guarantee. For a changed table see
+[re-selection at scoped calls](#re-selection-at-the-original-scoped-calls) and
+[agreement of observations](lem-instance-coherence.md).
+
+## Source trees for constrained applications
+
+[Classes.Reconstruction](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Defs.lean)
+provides a form for a qualified value or method in the
+[common syntax judgment](../../../Silmaril/Logic/Lem/Reconstruction/Expression/Thms.lean).
+The leaf retains the original path, lexical non-capture, canonical
+resolution, exposed symbol, ordered instance table, type substitution
+and one selected evidence tree per constraint. Each abstract leaf
+must have a correctly typed local slot. The source reading interprets
+these trees and invokes the symbol on their values. Ordinary application,
+lambda and infix nodes preserve the operands, which may use other
+adapters.
+
+`licensed` uses the history of the included class component at the
+original namespace. `realizes` requires the designated data primitives
+and works at every assignment of the type parameters and locals.
+`Arguments.meaning_push` and `meaning_rename` describe transport of
+abstract evidence under local binders. For an extension of the
+signature, `licensed_map` keeps the original choice. `realizes_map`
+interprets it in the reduct of the later model. These laws require no
+agreement between different instance tables.
+
+The [proposer](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Read.lean)
+uses the supplied Core type to specialize the plain source scheme.
+It requires the exact head term, including dictionary order and factory
+identity. It declines isolated heads with ambiguous source tuple
+grouping, undetermined arguments, missing local slots or inconclusive
+instance search. `openArgs?` removes precisely the dictionary lambdas
+of a stored definition and returns a proof that abstracting the
+remaining body reproduces the whole term.
+
+The [two-file example](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Examples.lean)
+reconstructs a polymorphic body and an imported call on both prover
+targets. The methods have the same Core type. Reversing their local slots
+fails reconstruction. `Examples.interprets` relates the saved definition
+to the original expression at arbitrary dictionary values in any model
+with the designated data and list primitives.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Classes.Reconstruction.Examples
+```
+
+### Calls that need the source grouping
+
+[Indexed.proposer](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Indexed/Read.lean)
+can be combined with the isolated-head proposer using `Read.Proposer.sum`.
+It splits off exactly the written operands of an application. Each one
+becomes a separate child in the common reader. The remaining Core head
+supplies the type at which to check the declared or inferred scheme.
+`Adapter.Domains` requires a source key for every operand.
+`Shape.Specialization` requires a single solution for the parameters
+in the language of keys. The reader checks the entire lowered head
+against the saved term, including the identities of nested factories.
+
+[Call.evidence_unique](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Indexed/Thms.lean)
+proves that any solution of those same equations and selection in the
+same table gives exactly the same evidence tree. `Call.rule` establishes
+the class adapter's application judgment. `licensed` supplies the
+corresponding step of the composed policy. The model law applies at
+every type assignment and local environment with the designated data
+operations. In a larger world, `mappedReady` requires each child to be
+the image of an original premise. `mappedReady_map` establishes this
+for transported children. `realizes_map` interprets the retained
+factories in the reduct.
+
+The standalone `Indexed.proposer` supplies no extra keys for ambiguous locals. It declines a
+prefix if an unconsumed domain could have more than one grouping.
+This prevents the ordinary application rule from using a successful
+prefix to bypass a conflicting later operand. A bare higher-order
+reference that needs its receiver's type key is outside this form.
+
+In the [imported example](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Indexed/Examples.lean)
+the two operands of both saved calls are identical Core terms. The
+same conditional default applies to both. Its prerequisite selects
+a different instance for the flat triple and for the pair containing
+a pair. On both targets the kernel checks the original jobs, the
+distinct answers and rejection of swapped terms and mixed operands.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Classes.Reconstruction.Indexed.Examples
+```
+
+### Reading a saved definition with scoped keys
+
+Use [`Classes.Grouping.Scoped.public?`](../../../Silmaril/Logic/Lem/Classes/Grouping/Scoped/Standard.lean)
+with a Standard link, public path, requested signature and depth bound.
+It can read a class call on a local tuple even when the Core type does
+not determine the immediate tuple width. It checks an **existing**
+`Job.definition` translation. For class-managed `Job.install` sites,
+use [`Scoped.installed?`](#propagating-a-receiver-domain-into-a-callback).
+
+The [term reader](../../../Silmaril/Logic/Lem/Reconstruction/Shape/Read.lean)
+finds the original job in its lexical namespace and reads the exact
+saved body. In a let, it proposes a key for the initializer in the
+incoming scope and pushes that key for the body. In a lambda, the
+binder annotation or the enclosing arrow can supply the domain.
+Unknown slots hide older bindings of the same name. The indexed
+reader checks the source operands in this scope and compares the
+selected head, including its hidden arguments, with the saved head.
+It still refuses an ambiguous unconsumed domain.
+
+The [second pass](../../../Silmaril/Logic/Lem/Reconstruction/Shape/Check.lean)
+returns a proof of `Tracks` for the **same tree**. It checks
+specialization at the recorded global arguments, annotations, both
+branches, each let initializer and each ordered extension child.
+The outer key comes from the installed or declared scheme, with
+recovery only for a uniquely grouped scheme. A custom `Hint`
+may supply intermediate keys. A `Plan` supplies child scopes and
+keys satisfying the local rule of an extension. Neither replaces
+the recursive checks. `At.sum` and `Plan.sum` combine profiles.
+`indexedPlan` also checks trees from the original indexed reader.
+
+* [`Scoped.tracked_call`](../../../Silmaril/Logic/Lem/Classes/Grouping/Scoped/Thms.lean)
+  identifies the saved call's local environment and result key.
+  `Scoped.application` derives `KeyedApplication` with
+  `Shape.Typed` for every operand of the actual dictionary head,
+  including in a combined profile. This uses the same table,
+  specialization and evidence as `Indexed.Call.evidence_unique`.
+* `Certificate.typed` gives extrinsic shape typing on the original
+  RHS. `Certificate.lowers` gives the lowering of that RHS to the
+  saved term. `Certificate.denotes` identifies the public value
+  with the source tree's interpretation in the linked runtime at
+  every type assignment. For other models, `Scoped.realizes`
+  requires the designated data operations. The expression evaluation
+  theorem also requires the designated lists.
+
+The [two-file test](../../../Silmaril/Logic/Lem/Classes/Grouping/Scoped/Tests.lean)
+uses imported aliases, an inferred polymorphic identity and two
+inferred tuple values. The kernel checks two uses of a local on a
+flat triple, then a shadowing let and a method call inside the
+conditional operand on a nested pair. On both targets it identifies
+the selected factory and **both** operand keys, proves the opposite
+Boolean answers and checks the signed function domain. It proves
+that the original empty-scope reader declines both let calls. A
+forged key for the unused outer initializer survives the term check
+but fails the shape check.
+
+Success is decidable for these bounded proposals. Failure can mean
+missing keys, insufficient depth, an unsupported form, or a changed
+instance table whose new choice differs from the saved term. This
+profile covers ordinary expressions and indexed calls. Other forms
+need their own rules. No completeness of inference or equivalence
+to unrestricted upstream elaboration follows.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Classes.Grouping.Scoped.Tests
+```
+
+### Propagating a receiver domain into a callback
+
+Consider two functions taking a callback, one at
+`(bool * bool * bool) -> bool`, the other at
+`(bool * (bool * bool)) -> bool`. The callback
+`(fun x -> tag x x)` needs the grouping of `x` to select the
+instance. The erased carrier of the receiver leaves this open.
+
+* During linking, [`Adapter.callbackApp`](../../../Silmaril/Logic/Lem/Classes/Adapter/Receiver.lean)
+  handles a bare lambda on an ordinary monomorphic named receiver
+  when the first callback parameter has an ambiguous carrier.
+  The existing mixed-application constraints must give the same
+  Core arrow. `receiving` reads the scoped arrow and preserves any
+  independently available operand key. Only if that key is absent
+  does it try checking the operand at the receiver's domain.
+  `Receiving.agrees` derives the mixed application's original
+  `DomainAgrees` requirement. Both children are then checked
+  through the active policy with their keys. A failed check
+  commits to the diagnostic.
+* During readback, the receiver supplies a tentative domain at the
+  operand site. [`Tracks.rigid_app_iff`](../../../Silmaril/Logic/Lem/Reconstruction/Shape/Thms.lean)
+  explains why this works. For **any** fixed rigid receiver tracked
+  at a grouped arrow, tracking the application is equivalent to
+  checking the argument at that domain and returning that result key.
+  `Tracks.lambda_iff` then requires agreement with the written
+  parameter and checks the body in the extended scope. These laws
+  allow arbitrary extension rules. They do not rely on which instance
+  has priority.
+* Use [`Scoped.installed?`](../../../Silmaril/Logic/Lem/Classes/Grouping/Scoped/Installed.lean)
+  for a `Job.install` with indexed calls under such binders. It uses
+  [`Linked.source?`](#reading-an-exported-definition), the original
+  job's key, and its ordered dictionary slots **before** any later
+  instances. `Installed.typed` and `Installed.lowers` concern the
+  original RHS in that frame. `source.saved` identifies the transported
+  term at the export. `Installed.denotes` gives the public value
+  at every type and dictionary assignment using the original
+  runtime. The profile supports ordinary nodes and indexed calls.
+  A missing root key or unsupported child can still prevent readback.
+
+The [continuation test](../../../Silmaril/Logic/Lem/Classes/Grouping/Scoped/ReceiverTests.lean)
+imports the previous two files. On both Standard targets, the two
+receivers are equal functions at the erased carrier, with distinct
+source domains. The same bare lambda in the two calls selects
+different factories and returns opposite answers. The kernel also
+checks the diagnostics for five independent continuations that
+disagree with the receiver or the second operand. At the
+[pinned revision](https://github.com/rems-project/lem/tree/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd)
+the compiler accepts the calls and rejects these five conflicts.
+The generated HOL4 and Isabelle definitions agree on the receiver
+equality and the distinct Boolean results. This comparison is
+specific to these inputs.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Classes.Grouping.Scoped.ReceiverTests
+```
+
+### Re-selection at the original scoped calls
+
+To check whether later registrations preserve the dictionaries of a linked
+definition, pass the result of `Scoped.installed?` to
+[`Scoped.Reselection.check?`](../../../Silmaril/Logic/Lem/Classes/Grouping/Scoped/Reselection/Check.lean).
+It traverses the original source tree, including operands and binders.
+Each call supplies its own canonical symbol, grouping keys, ordered
+constraints and evidence from the preceding table. `fresh?` reruns
+indexed search in the final table and checks the required local slots.
+
+* `some (.isTrue h)` proves `Preserved`. Every encountered indexed call
+  retains every factory in the original order, including prerequisites.
+* `some (.isFalse h)` refutes `Preserved`. The check requires successful
+  re-selection and verifies that the symbol comparator recognizes the
+  original tree against itself before using a mismatch as evidence.
+* `none` is inconclusive. Examples include exhausted search, an unavailable
+  local dictionary and an opaque original symbol. `verdict` reflects a
+  successful Boolean observation into a proposition.
+
+[Signature transport](../../../Silmaril/Logic/Lem/CrossTarget/Scheduled/Indexed.lean)
+alone preserves indexed choice (`Grouping.Choice.map`). Given the two
+installed tables and their groupings, `Scheduled.Site.grouped_iff` proves
+that the transported evidence remains selected exactly when no node has
+a distinct viable predecessor in the final indexed table. At a fixed
+source goal, restoring the factory tree to Core reflects its identity.
+[`Reselection.retained_iff`](../../../Silmaril/Logic/Lem/Classes/Grouping/Scoped/Reselection/Thms.lean)
+gets the old indexed witnesses from the checked call. Viability can
+change even among the earlier candidates.
+
+`Retained.supplies` identifies each unique final dictionary value in any
+model with the earlier choice at the reduct. `Preserved.denotes_iff`
+gives existence and uniqueness of the reinterpreted source value at
+every type and dictionary assignment. It equals the installed public
+value. `Preserved.admitted_iff` extends this to admitted linked models
+realizing the original data and list constructors. The
+[source judgment](../../../Silmaril/Logic/Lem/Classes/Grouping/Scoped/Reselection/Defs.lean)
+requires final-table supplies at every encountered call. Other symbols
+keep their interpretations. This result covers the scoped reader's
+ordinary nodes and indexed calls in one fixed schedule. It does not
+recompile dependencies, change lexical name resolution or guarantee
+that the backend can print every newly selected dictionary.
+
+In the [three-file regression](../../../Silmaril/Logic/Lem/Classes/Grouping/Scoped/Reselection/Tests.lean),
+Client imports Base. The later Provider's names stay hidden. Its
+registrations still participate in [ordered lookup](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/types.ml#L1016-L1094).
+
+| Client | Effect of adding Provider |
+| --- | --- |
+| `three` | The flat triple keeps its factory and returns true. |
+| `two` | Same lowered carrier, different source key. The pair factory stays. Its prerequisite switches from ordinary `Flag bool` to an earlier default requiring the newly available `Gate bool`. The result changes from true to false. Depth two is inconclusive. |
+| `same` | An ordinary `Echo bool` overrides the previous one. Both calls return true. The [coherence check](lem-instance-coherence.md) establishes agreement of the declaration despite distinct suppliers. |
+| `ask` | The bare parameter keeps the caller's dictionary, even at depth zero. |
+
+Run the exact input strings with `lem -hol -isa -no_dep_reorder -wl_inst_over warn base.lem client.lem`,
+then append `provider.lem`. The pinned compiler emits the results above
+and [reports the ordinary overlap](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L3354-L3364)
+only for `Echo`. This [warning is disabled by default](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/reporting.ml#L254).
+Its absence gives no assurance about `Flag`.
+
+```sh
+make check CHECK_TARGETS='+Silmaril.Logic.Lem.Classes.Grouping.Scoped.Reselection.Tests'
+```
+
+### Reading an exported definition
+
+[Linked.definition?](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Linked/Read.lean)
+takes a `CrossTarget.Spine`, the public path, the plain
+`Elaboration.Signature`, the ordered class requirements and a depth
+limit. Use `CrossTarget.Spine.standard` on a Standard development.
+This reader handles `Job.install` for class-managed definitions,
+including inferred definitions with no residual requirements.
+Use [Read.definition?](lem-expression-reader.md) for a `Job.definition`.
+
+The [source certificate](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Linked/Defs.lean)
+uses the existing scheduled origin and original body check. It
+compares the complete qualification and parameter names. The
+common expression reader runs in the preceding frame with the
+original factory order. `Source.saved` proves exact term identity
+at the exported key after transport. A later override need not
+make the same choice. This is the installed definition, which can
+differ from Lem's whole-program retranslation.
+
+`source?` and `Source.read?` expose the two stages. A client can
+combine `Source.proposer` with additional rules for the same
+preceding frame. `Definition.eval` and `Definition.admitted`
+require the standard data and list operations and the interpretation
+law of those rules. For the class profile, `Certificate.denotes`,
+`hol4` and `isabelle` equate the exported and translated values to
+the source reading for every type and dictionary assignment.
+`Certificate.admitted` needs the two primitive laws in the original
+frame's reduct. These are internal interpretations of one linked program.
+
+The [regression](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Linked/Examples.lean)
+imports an ASCII alias through a module alias. Even after a conflicting
+instance, the original definition uses the earlier factory. Reversing
+identically typed constraints or renaming the parameter fails.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Classes.Reconstruction.Linked.Examples
+```
+
+### Checking a whole installation
+
+[Classes.Reconstruction.Whole](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/Defs.lean)
+works at the installation itself, including a local inline alternative
+with no final public spelling. The contract requires an active binding,
+the original lexical specification or a checked inferred interface,
+a new note identifying the qualification or alternative, and exactly
+one fresh Core definition followed only by notes. The intrinsic RHS
+must emit its open body exactly. This check includes the order of all
+dictionary arguments, even if their Core types coincide.
+
+The [reader](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/Classes.lean)
+accepts the actual extension, scope, declaration, publication and
+proofs of the preceding policy and carriers. `read?` uses the ordinary,
+separate and grouped class rules. `Lexical.read?` uses Standard's
+combined rules for the same world, including inline bodies, pattern
+views, scalar literals, datatypes and sugar. `readWith?` takes a
+fixed profile and proposals for additional forms. Each extended
+lambda must expose its sole lexical body. The combined reader
+[proves this property](../../../Silmaril/Logic/Lem/Reconstruction/Expression/Read/Combined/Binding.lean)
+for both `At.forms` and `Guarded.Form`. Failure is inconclusive.
+These readers do not cover instance declarations, recursive groups,
+numeric families or external values.
+
+For a prepared Standard link, pass
+[`Lexical.install p`](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/Install.lean)
+to `Read.Combined.Guarded.reader p`. This preserves the same expression
+rules for ordinary definitions and claims. Use `InstallReaderAt.union`
+with other installation callbacks at that policy and carrier model.
+`install` handles the class rules alone. `installWith` takes the
+client's profile and step function.
+
+`contractWith` and `lawWith` compose with the common whole-source
+contracts. `Body.installation` supplies the one written operand,
+recovered by stripping exactly the binding's implicit wrappers.
+`Body.matches` identifies the chosen tree. The single family member is
+open in all type parameters, formal variables and dictionaries.
+`Body.eval` interprets the operand at every lexical environment.
+`Body.admitted` relates the newly installed symbol to the entire RHS
+in the preceding reduct, assuming the data, list and form laws.
+`Lexical.denotes` discharges these laws at the designated runtime.
+`expands` proves unique extension of each admitted input model,
+preserving all its primitive assignments. This job has no primitive
+batch. These theorems impose no law on a dictionary argument.
+
+The [kernel examples](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/Examples.lean)
+include a structured formal, a local let, an empty prefix, an inline
+alternative through an alias and a rejected dictionary permutation.
+The lexical profile also handles the original
+[tuple comparisons](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/basic_classes.lem#L312-L477).
+
+The [integration tests](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/Tests.lean)
+match a complete client of a typed import on HOL4 and Isabelle/HOL.
+The kernel checks that the new batch has one installation, that all
+jobs match and that its assertion evaluates to true. The imported
+class and instance declarations are outside this batch. A separate
+executable check retains both type parameters of a structured formal
+whose method call selects between string literals.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Classes.Reconstruction.Whole.Tests
+```
+
+### Pending constrained signatures
+
+A signed definition has a separate installation for its constrained
+`val`. [`Specification.install p.classes fuel`](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/Specification.lean)
+checks the preceding class identities, parameter names, ordered
+requirements, type, available spellings, optional grouping, entire
+publication and a single new specification note. `Reservation.noOperands`
+justifies the empty domain for this header. `Posted.recorded` and
+`Reservation.frozen` recover the same qualification from the new log.
+`Posted.preserves` proves that lookup, families and all interpretations
+are unchanged. `Posted.absent` excludes any runtime implementation at
+this step. `Reservation.discharged` uses the completed link to find
+the later symbol at the advertised lowered scheme. A supplied external
+value or an unavailable declaration needs its own contract.
+
+The [kernel regression](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/SpecificationTests.lean)
+composes this callback, `Lexical.install` and
+[`Declarations.installReader`](lem-class-declarations.md) on both
+targets. It matches every job of the nine-declaration example and
+rejects a predicate permutation that preserves the entire publication.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Classes.Reconstruction.Whole.SpecificationTests
+```
+
+### Qualified values under a supplemental policy
+
+Use [`Under.install p inc fuel hooks`](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/Under.lean)
+when the prepared policy is a component `inc` of the policy that
+linked the file. The header and expression rules read the history
+through the same component, `p.classes.trans inc`. The supplied
+hooks can suggest children. Every child must still match the
+original source and the typed term in the preceding world.
+`Under.read?` returns the header and open body at a single site.
+`Under.denotes` gives the equation at the designated runtime.
+
+[Primitive inputs](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/Models.lean)
+can vary across interpretations. Pass
+`withSignatures I (Under.install p inc fuel hooks) fuel` to
+`Read.Combined.Guarded.readerWith p inc` for an installation
+policy `I`. The same callback constructor accepts `Lexical.install`
+or the separate class reader. Pending signatures and values have
+disjoint domains by their written operand counts. The input laws
+are equivalent to matching the chosen trees by `Specification.input_iff`
+and [`qualifiedWith_iff`](../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/Thms.lean).
+
+* `assignment` gives a unique permitted primitive table for each
+  admitted preceding model. Neither kind of job introduces a
+  primitive. `runtime_assignment` supplies an input even for a
+  policy that rejects every primitive batch.
+* `Adds.equation` identifies the stored Core definition in every
+  admitted extension, with the older symbols interpreted by reduct.
+  `Body.agrees_at` transports the source equations to a site of a
+  completed link. They require the preceding data and list laws and
+  realization of the selected expression forms. They quantify over
+  all type assignments and dictionary arguments.
+
+The [kernel tests](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/ModelTests.lean)
+link the original [`pairEqual` signature and body](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/basic_classes.lem#L313-L314)
+against a small typed import on both targets. They check all client
+jobs, the equation for two arbitrary comparisons, both Boolean
+outcomes and unique extension of every input model. The later inline
+alternative in the library is outside this client.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Classes.Reconstruction.Whole.ModelTests
+```
+
+### Passing a constrained value to a receiver
+
+In [Cmm](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/cpp/cmm.lem#L1084-L1096),
+`Leaf consistent_hb` needs the grouping of the input to
+`consistent_hb`. A triple and a pair ending in a pair have the
+same Core type. The [received operand rule](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Received/Defs.lean)
+keeps the bare reference, canonical name, plain scheme and
+ordered dictionary trees. The receiver is a child of the original
+application and can use any other licensed profile.
+
+[`Received.proposer`](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Received/Read.lean)
+checks the receiver's grouped source type in the preceding namespace.
+It solves the whole operand scheme against that domain, resolves all
+requirements and compares the resulting operand with the installed one.
+It declines when the grouping depends on an unknown local key.
+[`Operand.evidence_unique`](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Received/Thms.lean)
+determines each factory tree among solutions at this domain and table.
+`realizes_map` applies the receiver to the independently interpreted
+operand in any model whose reduct realizes Data. `licensed_map`
+requires a world extension, the original component history and a
+transported receiver child.
+
+For qualified installations use
+[`Scoped.install p inc root hooks allow`](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/Scoped.lean)
+with the same filename and pattern permission as
+`Pattern.Source.Completion.Scoped.reader`. In Cmm the parameter
+permission justifies the refutable list pattern of `consistent_hb`.
+A miss returns the result carrier's point. The eight clients pass
+the installed function to `Leaf` and need no such grant.
+Use `fun _ => none` to withhold all pattern completions.
+`Scoped.denotes` gives the installed symbol's runtime equation for
+every type assignment and dictionary environment. The preceding
+`inputReader`, `Body.agrees_at` and `assignment` laws apply unchanged.
+
+The kernel tests check imported-file isolation, hit and miss with an
+arbitrary dictionary, and both ways of exchanging the operands of
+two receivers with equal Core types and distinct tuple instances.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Classes.Reconstruction.Whole.ScopedTests +Silmaril.Logic.Lem.Classes.Reconstruction.Received.Tests
+```
+
+### Checking polymorphic equality without evaluating it
+
+The [equality regression](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/EqualityTests.lean)
+uses the [Eq header and selected inline](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/basic_classes.lem#L21-L77)
+with a qualified client on each side of the inline. The predicate
+supply is a variable of type `(D : Core.TypeModel) → Standard.Predicates D`.
+The kernel checks every job on HOL4 and Isabelle/HOL without reducing
+the supplied operation.
+
+The [earlier binding](#when-to-insert-dictionaries) keeps its dictionary
+field. The later binding uses structural equality. Its law comes
+from [the checked installation](../../../Silmaril/Logic/Lem/Library/Basic/Installation/Thms.lean)
+and the supplied full predicate model. For every pointed carrier and
+every dictionary, the later comparison returns true exactly for equal
+inputs. At `Nat → Bool` this means pointwise equality. No enumeration
+of the carrier or executable equality test is required.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Classes.Reconstruction.Whole.EqualityTests
+```
+
+### A method whose result omits its type parameter
+
+In [Machine_word](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/machine_word.lem#L15-L47),
+`size : nat` does not name the class parameter in its result.
+When specialization by the plain type fails,
+[`localArgument?`](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Read.lean)
+tries the caller's single rigid parameter for a unary symbol. It
+requires typed slots for every requested class at that parameter
+and checks substitution into the whole plain type. The reference
+reader still checks the name, dictionary selection and exact
+installed term. Multiple rigid parameters require other evidence.
+
+The [kernel tests](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Whole/SizeTests.lean)
+recover `size_itself` and
+[`size_test_fn`](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/machine_word.lem#L1384-L1385)
+on both targets. For every dictionary, an earlier use returns the
+local field and the two later uses return `native_size` at the
+caller's parameter. [Word](lem-words.md#carriers) supplies the
+interpretation of that primitive.
 
 ## Build
 

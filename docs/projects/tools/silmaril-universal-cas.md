@@ -139,10 +139,13 @@ input for this mode is the snapshot CID and its linked manifest.
 Use `cas pack --dump <dump> --explorer-dir _site --store dir:blocks` to
 include a completed static bundle. Paths are relative to the project
 directory, and absolute paths are accepted. The default SQLite projection
-is generated from the checked dump. Supply `--sqlite <path>` with
+is generated from the checked dump and, where available, the
+[tracked worktree](silmaril-projects-source-tree.md). Use `--no-source-tree`
+to omit source names and hashes. Supply `--sqlite <path>` with
 `--dump` to store the exact bytes of an existing standalone SQLite
 database in rollback journal mode. The packer checks the canonical project
-rows against the dump and allows additional tables, such as the corpus
+rows against the dump and any source tree against a fresh scan. It accepts
+legacy tree-free databases and allows additional tables, such as the corpus
 tables added by `make pages`. The page size and range manifest describe
 the stored bytes. This command packs the output of `make pages`.
 

@@ -534,7 +534,7 @@ macro "oprobe_eval" : tactic =>
       Silmaril.X86.Reg.ofBitVec, Silmaril.X86.Ext.Sz.write, Silmaril.X86.Ext.Sz.read,
       Silmaril.X86.Ext.Sz.ofW, Silmaril.X86.Ext.mkReg, Silmaril.X86.Ext.ModRM.ofByte,
       Silmaril.X86.Ext.AluOp.resultN, Silmaril.X86.Ext.Rex.zero, Probe.core0, Probe.initial,
-      X86Launch.init, initConfigWithStack, x86ExtNative, x86Ext]; done))
+      X86Launch.init, initConfigWithStack, x86ExtNative_init, x86Init]; done))
 
 macro "oprobe_side" : tactic =>
   `(tactic| first
