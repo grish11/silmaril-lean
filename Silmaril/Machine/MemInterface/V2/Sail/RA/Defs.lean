@@ -42,6 +42,12 @@ structure Record (T : Type) where
   event : XEvent T
   stamp : View
 
+/-- Tags only store occurrences, including zero-width stores. -/
+def Record.writeStamp (r : Record T) : Option Nat :=
+  match r.event with
+  | .store .. => some (r.stamp 0)
+  | _ => none
+
 structure State (T : Type) where
   history : Nat → Option Message
   latest : View

@@ -3,6 +3,7 @@ module
 public import Silmaril.Machine.MemInterface.V2.Sail.RA.Defs
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RA.Control
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RA.Inclusion
+import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RA.Provenance
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RA.Simulation
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RA.Laws
 
@@ -112,6 +113,20 @@ theorem runs_iff (P : Control.Program x86Interface T Q) (q q' : Q)
 
 variable {P : Control.Program x86Interface T Q}
     {q q' : Q} {es : List (XEvent T)} {m u : Mem} {v : XState T}
+
+/-- Modification stamps distinguish store occurrences even when the data agree. -/
+theorem unique_stores (h : Execution Step (initial m) es s) :
+    (s.trace.filterMap Record.writeStamp).Nodup := Proofs.unique_stores h
+
+/-- Every byte in the reply comes from initialization or a store in the
+strict prefix. The recorded source timestamp identifies that store. -/
+theorem load_origin (h : Execution Step (initial m) es s)
+    (st : Step s (.load t a bs) s') :
+    ∃ src, s' = load s t a bs src ∧ ∀ x, InSpan a bs.length x →
+      (src x = 0 ∧ m x = entryByte a bs x) ∨
+      (0 < src x ∧ ∃ j b vs, ⟨.store j b vs, fun _ => src x⟩ ∈ s.trace ∧
+        InSpan b vs.length x ∧ entryByte b vs x = entryByte a bs x) :=
+  Proofs.load_origin h st
 
 /-- The byte-machine theorem also applies beyond Sail's 64-bit base addresses. -/
 theorem tso_execution (h : Execution XWeakStep (xembed m) es v) (empty : ∀ t, v.buffer t = [])
