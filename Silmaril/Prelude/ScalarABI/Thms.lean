@@ -22,6 +22,7 @@ inductive WasmABI where
   positive t := (table t).positive
 
 instance (t : Target) : ABI.Aligned t CScalar := Storage.aligned t t.c
+instance : ABI.Aligned Target.x86_64SysV CInt128 := Storage.aligned _ fun _ => .sixteen
 instance (t : Target) : ABI.Aligned t Scalar := Storage.aligned t t.numeric
 instance (t : Target) : ABI.Aligned t RustScalar := Storage.aligned t t.rust
 instance : ABI.Aligned WitABI.canonical WitScalar := Storage.aligned _ WitScalar.storage
