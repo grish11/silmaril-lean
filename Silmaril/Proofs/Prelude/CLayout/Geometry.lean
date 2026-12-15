@@ -1,0 +1,68 @@
+module
+
+public import Silmaril.Prelude.CLayout.Defs
+import Silmaril.Prelude.OffsetSet.Placement.Thms
+
+public section
+namespace Silmaril.Proofs.Prelude.CLayout
+
+open Silmaril.CLayout Silmaril.OffsetSet
+open Placement (Field Row)
+
+variable {n : Nat} (l : Layout n) (i : Fin n)
+
+private theorem union_row (h : l.kind = .union) :
+    l.row i = ⟨i.val, ⟨0, (l.member i).size⟩, (l.member i).align, (l.member i).positive⟩ := by
+  simp only [Layout.row, Layout.rows, h, List.getElem_mapIdx, Layout.member]
+
+theorem row_index : (l.row i).index = i.val := by
+  cases h : l.kind with
+  | union => rw [union_row l i h]
+  | struct => simp only [Layout.row, Layout.rows, h, Placement.place_index]
+
+theorem row_field : (l.row i).field = l.member i := by
+  cases h : l.kind with
+  | union => rw [union_row l i h]; rfl
+  | struct =>
+    have e := congrArg (fun fs : List Field => fs[i.val]?) (Placement.place_fields l.fields)
+    simpa [-Placement.place_fields, Layout.row, Layout.rows, Layout.member, h, l.length_eq] using e
+
+theorem union_offset (h : l.kind = .union) : l.offset i = 0 := by
+  simp only [Layout.offset, union_row l i h]
+
+theorem offset_aligned : (l.member i).align ∣ l.offset i := by
+  cases h : l.kind with
+  | union => simp [union_offset l i h]
+  | struct =>
+    rw [← row_field l i]
+    exact Placement.place_aligned l.fields (l.row i) (by simp [Layout.row, Layout.rows, h])
+
+private theorem le_maxSize {f : Field} {fs : List Field} (h : f ∈ fs) :
+    f.size ≤ (fs.map Field.size).foldr max 0 := by
+  induction fs with
+  | nil => simp at h
+  | cons x xs ih =>
+    rcases List.mem_cons.mp h with rfl | h
+    · exact le_max_left _ _
+    · exact (ih h).trans (le_max_right _ _)
+
+theorem bound : l.offset i + (l.member i).size ≤ l.size := by
+  apply le_trans (b := l.extent) _ (Placement.le_alignUp _ l.field.positive)
+  cases h : l.kind with
+  | union =>
+    simpa [union_offset l i h, Layout.extent, h] using
+      le_maxSize (f := l.member i) (fs := l.fields) (List.getElem_mem _)
+  | struct =>
+    have hm : l.row i ∈ Placement.place l.fields := by simp [Layout.row, Layout.rows, h]
+    have hb := (Placement.spans_fits l.fields).within (l.row i).span (List.mem_map.mpr ⟨_, hm, rfl⟩)
+    rw [← row_field l i]
+    simpa [Layout.offset, Layout.extent, h, Row.field, Span.stop] using hb.2
+
+theorem ordered (h : l.kind = .struct) (j : Fin n) (lt : i < j) :
+    l.offset i + (l.member i).size ≤ l.offset j := by
+  have pw : l.rows.Pairwise (fun a b => a.span.stop ≤ b.span.start) := by
+    simpa only [Layout.rows, h] using Placement.place_ordered l.fields
+  rw [← row_field l i]
+  exact List.pairwise_iff_getElem.mp pw i.val j.val (by simp) (by simp) lt
+
+end Silmaril.Proofs.Prelude.CLayout

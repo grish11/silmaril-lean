@@ -1,11 +1,79 @@
 module
 
 public import Silmaril.Prelude.CLayout.Defs
+import Silmaril.Prelude.ABI.Placement.Thms
+import Silmaril.Prelude.OffsetSet.Placement.Thms
+import Silmaril.Proofs.Prelude.CLayout.Geometry
+
+/-! # C object layout guarantees -/
 
 public section
 namespace Silmaril.CLayout
 
-@[simp] theorem Record.ty_field {ι A : Type} {n : Nat} (r : Record ι n)
-    (abi : A) [ABI.Aligned abi ι] : r.ty.field abi = (r.layout abi).field := rfl
+open OffsetSet
+variable {ι κ A B : Type} {n : Nat}
+
+@[simp] theorem aggregate_member (k : Kind) (packed : Bool) (fs : Fin n → Placement.Field)
+    (i : Fin n) : (aggregate k packed fs).member i = effective packed (fs i) := by
+  simp [aggregate, Layout.member]
+
+namespace Layout
+variable (l : Layout n) (i : Fin n)
+
+theorem alignment_pos : 0 < l.alignment := l.field.positive
+
+theorem size_aligned : l.alignment ∣ l.size := Placement.dvd_alignUp _ _
+
+theorem member_dvd : (l.member i).align ∣ l.alignment :=
+  (Placement.alignment_dvd_iff l.fields _).mp (Nat.dvd_refl _) _ (List.getElem_mem _)
+
+theorem alignment_max (h : ∀ f ∈ l.fields, ∃ k : Nat, f.align = 2 ^ k) :
+    l.alignment = (l.fields.map Placement.Field.align).foldr max 1 :=
+  Placement.alignment_pow2 l.fields h
+
+@[simp] theorem row_index : (l.row i).index = i.val :=
+  Proofs.Prelude.CLayout.row_index l i
+
+@[simp] theorem row_field : (l.row i).field = l.member i :=
+  Proofs.Prelude.CLayout.row_field l i
+
+theorem offset_aligned : (l.member i).align ∣ l.offset i :=
+  Proofs.Prelude.CLayout.offset_aligned l i
+
+theorem bound : l.offset i + (l.member i).size ≤ l.size :=
+  Proofs.Prelude.CLayout.bound l i
+
+theorem ordered (h : l.kind = .struct) (j : Fin n) (lt : i < j) :
+    l.offset i + (l.member i).size ≤ l.offset j :=
+  Proofs.Prelude.CLayout.ordered l i h j lt
+
+theorem union_offset (h : l.kind = .union) : l.offset i = 0 :=
+  Proofs.Prelude.CLayout.union_offset l i h
+
+/-- A codec plan can use different labels. Only effective storage must agree. -/
+theorem plan_size {α : Type*} (p : ABI.Plan α) (h : l.kind = .struct)
+    (e : l.fields = p.fields) : l.size = p.endOffset true := by
+  simp [size, extent, alignment, h, e, ABI.Plan.endOffset, Placement.endOffset]
+
+theorem plan_alignment {α : Type*} (p : ABI.Plan α) (e : l.fields = p.fields) :
+    l.alignment = p.alignment := congrArg Placement.alignment e
+
+theorem plan_spans {α : Type*} (p : ABI.Plan α) (h : l.kind = .struct)
+    (e : l.fields = p.fields) : l.rows.map Placement.Row.span = p.spans := by
+  simp [rows, h, e, ABI.Plan.spans, Placement.spans]
+
+end Layout
+
+@[simp] theorem Record.ty_field (r : Record ι n) (abi : A) [ABI.Aligned abi ι] :
+    r.ty.field abi = (r.layout abi).field := rfl
+
+theorem Record.plan_fields (r : Record ι n) (abi : A) [ABI.Aligned abi ι] :
+    (r.layout abi).fields = (if r.packed then ABI.dense abi (List.ofFn r.members)
+      else ABI.natural abi (List.ofFn r.members)).fields := by
+  cases h : r.packed <;> simp [Record.layout, aggregate, effective, h, ABI.dense, ABI.natural,
+    List.map_ofFn, Function.comp_def] <;> rfl
+
+@[simp] theorem Family.profile_field {k : Nat} (f : Family ι k) (abi : A) [ABI.Aligned abi ι]
+    (id : Fin k) : ABI.field (f.profile abi) id = (f.layouts abi id).field := rfl
 
 end Silmaril.CLayout

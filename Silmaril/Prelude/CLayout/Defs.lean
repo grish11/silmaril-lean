@@ -84,6 +84,11 @@ def Ty.field (t : Ty ι) (abi : A) [ABI.Aligned abi ι] : Field :=
   | .record kind packed _ members =>
     (aggregate kind packed fun i => (members i).field abi).field
 
+def Ty.map {κ : Type} (f : ι → κ) : Ty ι → Ty κ
+  | .leaf id => .leaf (f id)
+  | .array elem count => .array (elem.map f) count
+  | .record kind packed n members => .record kind packed n fun i => (members i).map f
+
 instance (abi : A) [ABI.Aligned abi ι] : ABI.Aligned abi (Ty ι) where
   size t := (t.field abi).size
   alignment t := (t.field abi).align
@@ -99,6 +104,8 @@ def Record.ty (r : Record ι n) : Ty ι := .record r.kind r.packed n r.members
 def Record.layout (r : Record ι n) (abi : A) [ABI.Aligned abi ι] : Layout n :=
   aggregate r.kind r.packed fun i => (r.members i).field abi
 
+def Record.defaultLayout (r : Record CScalar n) : Layout n := r.layout Target.x86_64SysV
+
 /-- A finite family with stable IDs and a separate field count for each ID. -/
 structure Family (ι : Type) (k : Nat) where
   count : Fin k → Nat
@@ -106,6 +113,11 @@ structure Family (ι : Type) (k : Nat) where
 
 def Family.layouts {k : Nat} (f : Family ι k) (abi : A) [ABI.Aligned abi ι]
     (id : Fin k) : Layout (f.count id) := (f.record id).layout abi
+
+/-- Use these records as the leaf IDs of a subsequent family. -/
+def Family.profile {k : Nat} (f : Family ι k) (abi : A) [ABI.Aligned abi ι] :
+    ABI.LayoutFn (Fin k) :=
+  ⟨fun id => (f.layouts abi id).field.toPair, fun id => (f.layouts abi id).field.positive⟩
 
 /-- Geometry only. A byte codec must separately agree with the selected profile. -/
 class HasType (α : Type) where
