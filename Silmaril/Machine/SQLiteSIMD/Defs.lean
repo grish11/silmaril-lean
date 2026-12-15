@@ -25,7 +25,7 @@ def address (s : State) (n : Nat) : SsePacked.Addr → Nat
   | .mem m => (m.effectiveAddress s.cpu.core.read).toNat
   | .rip d => (next s n + d.signExtend 64).toNat
 
-/-- A retirement changes RIP and exactly one of these components. -/
+/-- Retirement assigns RIP and one of these destinations. -/
 inductive Write where
   | xmm (dst : XReg) (value : BitVec 128)
   | gpr (dst : Reg) (value : Word)
