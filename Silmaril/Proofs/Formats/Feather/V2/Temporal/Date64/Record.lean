@@ -4,6 +4,7 @@ public import Silmaril.Formats.Feather.V2.Temporal.Date64.Defs
 import Silmaril.Formats.Feather.V2.Temporal.Metadata.Date64.Thms
 import Silmaril.Formats.Feather.V2.Temporal.Metadata.Thms
 import Silmaril.Formats.Arrow.DateBatch.Thms
+import Silmaril.Formats.Arrow.DateValues.Thms
 import Silmaril.Formats.DateInterop.Thms
 import Silmaril.Prelude.Bytes.Thms
 
@@ -68,38 +69,55 @@ public theorem recover {xs : Millis} {ds : DateValues.Column} (h : List.Forall�
 
 variable {limits : Limits} {sch msg body : KBytes} {name : String} {xs : Millis}
 
-public theorem decode_iff (schema : Metadata.Date64.SchemaMessage limits sch name)
-    (w : RecordAt limits msg body xs) (ds : DateValues.Column) :
-    DateBatch.decode limits sch msg body = .ok ds ↔ List.Forall₂ CivilSlot xs ds := by
+-- A single DATE64 group inside a larger indexed body uses these same
+-- original bitmap and value offsets.
+public theorem body_iff {bm dataBuf : Buffer}
+    (wf : body.wf = true) (cap : body.len ≤ limits.bodyBytes) (rows : xs.length ≤ limits.rows)
+    (ordered : BuffersFit body.len 0 [bm, dataBuf])
+    (bitmapSize : bm.length = 0 ∨ xs.length ≤ 8 * bm.length) (dataSize : 8 * xs.length ≤ dataBuf.length)
+    (raw : List.Forall₂ (Slot (Body.sliceBuffer body bm) (Body.sliceBuffer body dataBuf))
+      (List.range xs.length) xs) (ds : DateValues.Column) :
+    DateValues.decodeBatch limits .millisecond ⟨8, 1, 0, true⟩ (record xs bm dataBuf) body = .ok ds ↔
+      List.Forall₂ CivilSlot xs ds := by
   let node : FieldNode := ⟨xs.length, xs.countP Option.isNone⟩
-  let v : DateValues.View := ⟨0, node, Body.sliceBuffer body w.bitmap, Body.sliceBuffer body w.data⟩
-  have view : DateValues.batchView limits (record xs w.bitmap w.data) body = .ok v := by
-    simp [DateValues.batchView, record, w.source, Nat.not_lt.mpr w.size, w.ordered, v, node]
+  let v : DateValues.View := ⟨0, node, Body.sliceBuffer body bm, Body.sliceBuffer body dataBuf⟩
+  have view : DateValues.batchView limits (record xs bm dataBuf) body = .ok v := by
+    simp [DateValues.batchView, record, wf, Nat.not_lt.mpr cap, ordered, v, node]
   have checked : DateValues.check limits .millisecond ⟨8, 1, 0, true⟩ v = .ok () := by
-    obtain ⟨⟨_, _, bitmap⟩, ⟨after, _, data⟩, _⟩ := w.ordered
-    have bv : v.validity.wf = true := KBytes.wf_slice _ _ _ w.source bitmap
-    have dv : v.values.wf = true := KBytes.wf_slice _ _ _ w.source data
-    have bl : v.validity.len = w.bitmap.length := KBytes.len_slice ..
-    have dl : v.values.len = w.data.length := KBytes.len_slice ..
-    have fits : v.validity.len + v.values.len ≤ limits.bodyBytes := by have := w.size; omega
-    have bits : Body.BitmapExtent v.validity xs.length := by simpa [Body.BitmapExtent, bl] using w.bits
-    have words : 8 * xs.length ≤ v.values.len := dl.symm ▸ w.words
-    have rows : xs.length ≤ limits.rows := w.metadata.budget
+    obtain ⟨⟨_, _, bitmap⟩, ⟨after, _, data⟩, _⟩ := ordered
+    have bv : v.validity.wf = true := KBytes.wf_slice _ _ _ wf bitmap
+    have dv : v.values.wf = true := KBytes.wf_slice _ _ _ wf data
+    have bl : v.validity.len = bm.length := KBytes.len_slice ..
+    have dl : v.values.len = dataBuf.length := KBytes.len_slice ..
+    have fits : v.validity.len + v.values.len ≤ limits.bodyBytes := by omega
+    have bits : Body.BitmapExtent v.validity xs.length := by simpa [Body.BitmapExtent, bl] using bitmapSize
+    have words : 8 * xs.length ≤ v.values.len := dl.symm ▸ dataSize
     have count : xs.countP Option.isNone ≤ xs.length := List.countP_le_length
     have desc : DateValues.Descriptor.validate ⟨8, 1, 0, true⟩ .millisecond = .ok () := rfl
     simp [DateValues.check, desc, bv, dv, show v.start = 0 from rfl, show v.node = node from rfl,
       node, bits, DateValues.Unit.width, Nat.not_lt.mpr rows, Nat.not_lt.mpr fits,
       Nat.not_lt.mpr count, Nat.not_lt.mpr words, bind, Except.bind, pure, Except.pure]
-  rw [DateBatch.decode_iff, Metadata.Date64.read_schema schema, Metadata.read_record w.metadata]
+  rw [DateValues.decodeBatch_iff, view]
   constructor
-  · rintro ⟨_, _, _, _, _, _, field, batch, _, layout, _, wire⟩
+  · rintro ⟨_, layout, _, wire⟩
+    cases Except.ok.inj layout
+    exact (slots node raw).mp wire.1
+  · intro h
+    exact ⟨v, rfl, checked, (slots node raw).mpr h, nulls h⟩
+
+public theorem decode_iff (schema : Metadata.Date64.SchemaMessage limits sch name)
+    (w : RecordAt limits msg body xs) (ds : DateValues.Column) :
+    DateBatch.decode limits sch msg body = .ok ds ↔ List.Forall₂ CivilSlot xs ds := by
+  rw [DateBatch.decode_iff, Metadata.Date64.read_schema schema, Metadata.read_record w.metadata,
+    ← body_iff w.source w.size w.metadata.budget w.ordered w.bits w.words w.slots ds,
+    DateValues.decodeBatch_iff]
+  constructor
+  · rintro ⟨_, _, _, _, _, v, field, batch, _, rest⟩
     cases Except.ok.inj field
     cases Except.ok.inj batch
-    cases Except.ok.inj (view.symm.trans layout)
-    exact (slots node w.slots).mp wire.1
-  · intro h
-    exact ⟨.little, name, true, .millisecond, _, v, rfl, rfl, w.aligned, view, checked,
-      (slots node w.slots).mpr h, nulls h⟩
+    exact ⟨v, rest⟩
+  · rintro ⟨v, rest⟩
+    exact ⟨.little, name, true, .millisecond, _, v, rfl, rfl, w.aligned, rest⟩
 
 private theorem whole_iff (values : Millis) :
     (∃ ds, List.Forall₂ CivilSlot values ds) ↔ WholeDays values := by
