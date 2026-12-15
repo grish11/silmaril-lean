@@ -6,6 +6,8 @@ different choices. The [consumer examples](../../Silmaril/Prelude/ABI/Examples.l
 check repeated and absent names, coincident zero-width fields, internal and
 terminal padding, and two distinct codes with the same layout.
 
+For typed getters, byte encodings and projection laws, see [typed struct layouts](struct-layout.md).
+
 ## Choose a profile
 
 [ABI.Defs](../../Silmaril/Prelude/ABI/Defs.lean) is independent of offset sets
