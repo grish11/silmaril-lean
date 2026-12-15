@@ -502,6 +502,20 @@ theorem fbFuel_le : ∀ (ss : List BodyStmt) (s : BodyStmt),
     simp only [List.length_append, List.length_cons]
     omega
 
+theorem stmtList_cursor {ts : Array LToken} {j : Nat} {s : BodyStmt} {ss : List BodyStmt}
+    {r : List Token} (hs : ∀ x ∈ s :: ss, StmtRT x)
+    (h : (KL ts).drop j = fbKinds s ss ++ .rbrace :: r) :
+    ∃ ys, frun (Parse.stmtList ts (64 * (ts.size + 1))) j =
+        .ok (ys, j + (fbKinds s ss).length) ∧
+      ys.map (relocInstr Loc.dummy) = fbWax s ss ∧
+      (KL ts).drop (j + (fbKinds s ss).length) = .rbrace :: r := by
+  have bound := fbFuel_le ss s (fun x hx => (hs x hx).2.2.1)
+  have window := congrArg List.length h
+  simp only [KL, List.length_drop, List.length_map, Array.length_toList,
+    List.length_append, List.length_cons] at window
+  rw [show 64 * (ts.size + 1) = (64 * ts.size + 63) + 1 by omega]
+  exact stmtList_body (fun x hx => (hs x hx).2.2.2) (by omega) h
+
 theorem fnSeg_ok (exp : Option String) (f tn : String) (t : IntType) (s : BodyStmt)
     (ss : List BodyStmt) (hs : ∀ x ∈ s :: ss, StmtRT x) : (fnSeg exp f tn t s ss).Ok := by
   have hb := fbFuel_le ss s (fun x hx => (hs x hx).2.2.1)
