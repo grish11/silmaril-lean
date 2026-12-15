@@ -84,10 +84,15 @@ successful indexed lookup preserves the path and fits inside the C object.
 The [type indices and build metadata](../../../Silmaril/Formats/Sqlite/ABI/Object/Defs.lean)
 record version strings, version numbers, source IDs and defines. `Stable`
 re-exports the catalogued `sqlite3.h` object declarations shared by the
-four checked stock releases. This includes all 23 public structs. The
+five checked stock releases. This includes all 23 public records (196
+members), 12 incomplete handle tags and 10 typedefs. The
 `sqlite3_api_routines` tag remains opaque here. The complete
 `sqlite3ext.h` table, other public APIs, other releases and other build
-flags are outside this stability claim.
+flags are outside this stability claim. In particular, it does not extend
+back to the [3.46.1 FTS5 tables](https://sqlite.org/2024/sqlite-amalgamation-3460100.zip)
+or to every intervening release. The
+[extension table](../../../corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.c#L143004)
+grew from 277 slots in 3.53.4 to 279 in 3.54.1.
 
 `V35401` re-exports the original internal declarations, which remain
 available by their unqualified names. Each release namespace exposes
@@ -95,6 +100,7 @@ available by their unqualified names. Each release namespace exposes
 `InternalStruct` and `InternalUnion`. For example,
 `Object V35103.InternalStruct.value` is the same type as
 `Object V35401.InternalStruct.value`. Re-exports are per declaration.
+`V35004` shares the selected 3.51.3 internals and keeps its own build record.
 `V35304.Backup` reuses the 3.54.1 record while `V35304.VdbeOp` reuses
 the 3.53.0 instruction and union. The
 [instance equalities](../../../Silmaril/Formats/Sqlite/ABI/Layout/Thms.lean)
@@ -102,6 +108,7 @@ apply to the default and arbitrary explicit ABIs.
 
 | Release namespace | Backup size | `nRemaining` offset | `nPagecount` offset | `p4` arms | `pIdx` | `pI64` and `pReal` |
 | --- | ---: | ---: | ---: | ---: | --- | --- |
+| `V35004` (3.50.4) | 72 | 52 | 56 | 15 | absent | present |
 | `V35103` (3.51.3) | 72 | 52 | 56 | 15 | absent | present |
 | `V35300` (3.53.0) | 72 | 52 | 56 | 16 | present | present |
 | `V35304` (3.53.4) | 80 | 60 | 64 | 16 | present | present |
@@ -113,6 +120,19 @@ record, `char *zDestDb` at byte 8 moves `pDest` to byte 16. Every
 `[6, 3]` follows `p4` to `i64 *pI64` in 3.53.4 and to `FuncDef *pFunc`
 in 3.54.1. The latter also lacks `double *pReal`. Choose the release
 before interpreting a path.
+
+### P4 tag meanings
+
+The [private `p4type` macros](../../../corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.c#L17727-L17828)
+also change independently of size. Both compilers check the following source
+constants. The Lean trees describe geometry and alternatives. They do not
+decode a tag, select the active arm or specify opcode behavior.
+
+| Stock releases | −13 | −14 |
+| --- | --- | --- |
+| 3.50.4, 3.51.3 | `P4_INT64` | `P4_INTARRAY` |
+| 3.53.0, 3.53.4 | `P4_REAL` | `P4_INT64` |
+| 3.54.1 | `P4_INTARRAY` | `P4_FUNCCTX` |
 
 ## Reuse and verification
 
@@ -138,7 +158,7 @@ lake build --wfail +Silmaril.Formats.Sqlite.ABI.Axioms
 scripts/check-sqlite-abi.sh --demo
 lake env leanchecker --fresh Silmaril.Formats.Sqlite.ABI.Axioms
 scripts/check-sqlite-abi.sh --pinned
-for v in 3.51.3 3.53.0 3.53.4; do
+for v in 3.50.4 3.51.3 3.53.0 3.53.4; do
   scripts/check-sqlite-abi.sh --version "$v" --pinned
 done
 ```
@@ -154,12 +174,19 @@ continues to select 3.53.0.
 
 | Release | Archive SHA-256 | Assertions per compiler |
 | --- | --- | ---: |
+| [3.50.4](https://sqlite.org/2025/sqlite-amalgamation-3500400.zip) | `1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032` | 1,327 |
 | [3.51.3](https://sqlite.org/2026/sqlite-amalgamation-3510300.zip) | `acb1e6f5d832484bf6d32b681e858c38add8b2acdfd42ac5df24b8afb46552b4` | 1,327 |
 | [3.53.0](https://sqlite.org/2026/sqlite-amalgamation-3530000.zip) | `bf3733d7c71b3ab0f6fd8a9ea0052ad87fa037d94333e14ce09878ba3492c3b0` | 1,331 |
 | [3.53.4](https://sqlite.org/2026/sqlite-amalgamation-3530400.zip) | `1e71ddf93849c6a6ecf58b827c0692073d2dd7ee40196158068f7b29f422e87d` | 1,335 |
 
-The corpus 3.54.1 run checks 1,327 assertions. All four runs check the
+The corpus 3.54.1 run checks 1,327 assertions. All five runs check the
 build metadata and reject references to the members absent in that release.
+The [member comparison](../../../scripts/check-sqlite-abi-members.py)
+uses Python 3 and Clang's complete record layouts. It compares the full
+header record set and all direct member names in order, including those of
+the 12 selected internal aggregates. The cursor-hints build must differ by
+exactly one extra `pExpr` arm. GCC and Clang separately reject references
+to the known missing members and check the P4 macro values.
 The probe also requires a size mismatch when `SQLITE_ENABLE_EXPLAIN_COMMENTS` adds
 `VdbeOp.zComment`.
 

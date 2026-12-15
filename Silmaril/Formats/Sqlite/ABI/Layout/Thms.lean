@@ -163,6 +163,10 @@ theorem V35103.backup_instances :
     (inferInstance : HasLayoutTreeIn abi V35103.Backup Atom) =
       (inferInstance : HasLayoutTreeIn abi V35300.Backup Atom) := ⟨rfl, rfl⟩
 
+namespace V35004
+export V35103 (changed_instances backup_instances p4_tree vdbeOp_tree)
+end V35004
+
 theorem Aggregate.placement_field (r : Aggregate) :
     (r.placement abi).field = layoutIn abi (Object r) := rfl
 

@@ -17,7 +17,7 @@ structure Build where
   sourceId : String
   defines : List String
 
-/-! Public declarations shared by the four checked releases. -/
+/-! Public declarations shared by the five checked releases. -/
 namespace Stable
 export Silmaril.SqliteABI (PublicStruct Alias Handle MethodTable)
 
@@ -198,4 +198,26 @@ export V35103.Variant (p4)
 end InternalUnion
 
 end V35103
+
+/-! These stock internals share their declarations with 3.51.3. -/
+namespace V35004
+
+def build : Build :=
+  ⟨"3.50.4", 3050004,
+   "2025-07-30 19:33:53 4d8adfb30e03f9cf27f800a2c1ba3c48fb4ca1b08b0f5ed59a4d5ecbf45e20a3",
+   ["SQLITE_THREADSAFE=1"]⟩
+
+export V35103 (P4 VdbeOp p4Fields)
+export V35300 (Backup backupFields)
+
+namespace InternalStruct
+export V35103.InternalStruct
+  (value context str backup funcDef vdbeOp walIndexHdr cellInfo hiddenIndexInfo)
+end InternalStruct
+
+namespace InternalUnion
+export V35103.InternalUnion (memValue p4 funcLinks)
+end InternalUnion
+
+end V35004
 end Silmaril.SqliteABI

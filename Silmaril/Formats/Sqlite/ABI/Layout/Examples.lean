@@ -50,6 +50,9 @@ example : (layoutOf V35300.Backup).size = 72 ∧ (layoutOf V35401.Backup).size =
 example : (layoutOf V35300.P4).size = 8 ∧ (layoutOf V35401.P4).size = 8 := by decide +kernel
 example : V35300.p4Fields.length = 16 ∧ InternalUnion.p4.fields.length = 14 := by decide +kernel
 
+example : Object V35004.InternalStruct.backup = V35103.Backup := rfl
+example : treeOf (Object V35004.InternalUnion.p4) = treeOf V35103.P4 := rfl
+example : treeIn abi (Object V35004.InternalStruct.vdbeOp) = treeIn abi V35103.VdbeOp := rfl
 example : Object V35103.InternalStruct.backup = V35103.Backup := rfl
 example : Object V35103.InternalUnion.p4 = V35103.P4 := rfl
 example : Object V35103.InternalStruct.vdbeOp = V35103.VdbeOp := rfl

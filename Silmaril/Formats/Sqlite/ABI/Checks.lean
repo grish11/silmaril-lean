@@ -31,6 +31,9 @@ example (a : Alias) : a ∈ aliases := by cases a <;> decide
 example (s : InternalStruct) : s ∈ internals := by cases s <;> decide
 example (u : InternalUnion) : u ∈ unions := by cases u <;> decide
 
+example : headers.length = 23 ∧ handles.length = 12 ∧ aliases.length = 10 := by decide
+example : (headers.map (fun s => s.fields.length)).sum = 196 := by decide +kernel
+
 private def scalarName : ScalarABI.CScalar → String
   | .char => "char"
   | .signedChar => "signed char"
@@ -114,7 +117,8 @@ private def releases : List Release :=
   [stock,
    ⟨V35304.build, treeOf V35304.Backup, treeOf V35304.P4, treeOf V35304.VdbeOp⟩,
    ⟨V35300.build, treeOf V35300.Backup, treeOf V35300.P4, treeOf V35300.VdbeOp⟩,
-   ⟨V35103.build, treeOf V35103.Backup, treeOf V35103.P4, treeOf V35103.VdbeOp⟩]
+   ⟨V35103.build, treeOf V35103.Backup, treeOf V35103.P4, treeOf V35103.VdbeOp⟩,
+   ⟨V35004.build, treeOf V35004.Backup, treeOf V35004.P4, treeOf V35004.VdbeOp⟩]
 
 private def privateChecks (r : Release) : IO Unit := do
   compatible "Mem" "sqlite3_value"
