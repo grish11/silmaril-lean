@@ -49,4 +49,28 @@ private def nestedOffset : Option Nat := do
 example : nestedOffset = some 48 := by decide +kernel
 example : observe (.union "Payload") ["missing"] = none := by decide +kernel
 
+/-- The flexible member forces tail alignment without contributing a payload. -/
+private def flexible : Option (Nat × Nat × Nat) := do
+  let c ← Data.Layout.Cerb.toMember env ⟨"c", .int .char .plain, none, none⟩
+  let elem ← toCtype env (.float .double)
+  let tag := Data.Layout.Cerb.tagSym env .struct "Flex"
+  let defn := Cerberus.TagDefinition.struct [c]
+    (some (.mk (.mk []) (ident "xs") Data.Layout.Cerb.noQuals elem))
+  let tags : Cerberus.Mem.Concrete.Tags :=
+    { definitions := Cerberus.Map.ofList [(tag, (.unknown, defn))] }
+  let ty := Cerberus.Ctype.mk [] (.struct tag)
+  let (size, align) ← (sizeAlign tags ty).toOption
+  let (off, _) ← (memberOf tags ty (ident "xs")).toOption
+  return (size, align, off)
+
+example : flexible = some (8, 8, 8) := by decide +kernel
+
+private def invalidAlignment : Option (Nat × Nat) := do
+  let bad : Data.Layout.Env := [⟨.union, "Bad", [⟨"x", .int .int .signed, some 3, none⟩]⟩]
+  let tags ← toTags bad
+  let ty ← toCtype bad (.union "Bad")
+  (sizeAlign tags ty).toOption
+
+example : invalidAlignment = none := by decide +kernel
+
 end Silmaril.Compiler.Native.Layout

@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Machine.C.Api.Basic.Defs
-public import Silmaril.Prelude.CLayout.Defs
+public import Silmaril.X86.SystemV.Layout.Defs
 public import Silmaril.X86.CallingConvention
 public import Silmaril.X86.Ext.Machine
 
@@ -77,10 +77,11 @@ structure Return (call : Call) (final : MState) : Prop where
   calleeSaved : ∀ register ∈ sysv64.calleeSaved,
     final.core.read register = call.initial.core.read register
 
-/-- Byte geometry on this adapter's LP64 profile. Field identity is its
-declaration index. Only structs have ordered, nonoverlapping members. -/
-abbrev aggregateLayout {n : Nat} (r : CLayout.Record ScalarABI.CScalar n) : CLayout.Layout n :=
-  r.defaultLayout
+-- Share the named struct recipe and the LP64 record calculator.
+export Silmaril.X86.SystemV (FieldLayout AggregateLayout aggregateLayout)
+namespace AggregateLayout
+export Silmaril.X86.SystemV.AggregateLayout (WellFormed ofStruct)
+end AggregateLayout
 
 /-- A byte-level footprint, suitable for caller memory, private stack, streams,
 allocator metadata, and callback-owned resources. Higher-level separation
