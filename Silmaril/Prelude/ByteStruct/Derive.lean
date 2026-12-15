@@ -1,11 +1,12 @@
 module
 
-public import Silmaril.Prelude.ByteStruct.Codec.Thms
-public import Silmaril.Prelude.StructLayout.Thms
-public import Silmaril.Prelude.CLayout.Thms
-public import Silmaril.Prelude.Blob.Length.Defs
+public import Silmaril.Prelude.ByteStruct.Thms
 public meta import Lean.Elab.SyntheticMVars
 public meta import Lean.Meta.Instances
+
+/-! Derive executable, certified layouts from the direct fields of a Lean structure.
+Import this module where the attributes are used. Runtime clients can use
+`Silmaril.Prelude.ByteStruct.Thms` without importing the generator. -/
 
 public meta section
 
@@ -45,7 +46,6 @@ private structure Field where
 
 private structure Record where
   name : Name
-  levels : List Name
   params : Array Expr
   type : Expr
   fields : Array Field
@@ -53,13 +53,18 @@ private structure Record where
 private def withRecord (name : Name) (k : Record → TermElabM Unit) : TermElabM Unit := do
   let env ← getEnv
   let some info := getStructureInfo? env name
-    | throwError "expected a structure, got '{name}'"
+    | throwError "expected a structure, got '{privateToUserName name}'"
   let ind ← getConstInfoInduct name
-  if ind.isRec then throwError "recursive byte structure '{name}'"
+  if ind.isRec then throwError "recursive byte structure '{privateToUserName name}'"
   let ctor := getStructureCtor env name
-  let levels := ind.levelParams.map Level.param
-  forallBoundedTelescope ctor.type ctor.numParams fun params _ => do
+  -- StructLayout stores small field types. Specialize universe-polymorphic
+  -- records at zero, retaining all their ordinary parameters.
+  let levels := ind.levelParams.map fun _ => Level.zero
+  let ctorType := ctor.type.instantiateLevelParams ind.levelParams levels
+  forallBoundedTelescope ctorType ctor.numParams fun params _ => do
     let type := mkAppN (mkConst name levels) params
+    unless ← isDefEq (← inferType type) (mkSort 1) do
+      throwError "'{privateToUserName name}' must be a structure in Type"
     let fields ← withLocalDeclD `self type fun self => do
       let mut fields := #[]
       for i in [:info.fieldNames.size] do
@@ -68,27 +73,29 @@ private def withRecord (name : Name) (k : Record → TermElabM Unit) : TermElabM
         let get := mkAppN (mkConst proj levels) params
         let ty ← inferType (mkApp get self)
         if ty.containsFVar self.fvarId! then
-          throwError "'{name ++ field}' depends on an earlier field"
-        if ← isProp ty then throwError "'{name ++ field}' is a proof field"
+          throwError "'{privateToUserName name ++ field}' depends on an earlier field"
+        if ← isProp ty then throwError "'{privateToUserName name ++ field}' is a proof field"
         fields := fields.push { name := field, type := ty, get := get : Field }
       return fields
-    k { name, levels := ind.levelParams, params, type, fields }
+    k { name, params, type, fields }
 
 /-- Close generated declarations over the structure parameters and the field providers. -/
 private def emit (r : Record) (suffix : Name) (body : Expr) (instanceDecl := false)
-    : MetaM Expr := do
+    (bodyType? : Option Expr := none) : MetaM Expr := do
   let name := r.name ++ suffix
-  if (← getEnv).contains name then throwError "byte structure name '{name}' already exists"
+  if (← getEnv).contains name then throwError "byte structure name '{privateToUserName name}' already exists"
   let value ← mkLambdaFVars r.params body
-  let type ← inferType value
+  let type ← match bodyType? with
+    | some ty => mkForallFVars r.params ty
+    | none => inferType value
   if ← isProp type then
-    addDecl (.thmDecl { name, type, value, levelParams := r.levels })
+    addDecl (.thmDecl { name, type, value, levelParams := [] })
   else
     withExporting (isExporting := !isPrivateName name) do
-      addAndCompile (.defnDecl { name, type, value, levelParams := r.levels,
+      addAndCompile (.defnDecl { name, type, value, levelParams := [],
                                  safety := .safe, hints := .abbrev })
   if instanceDecl then registerInstance name .global 1000
-  return mkAppN (mkConst name (r.levels.map Level.param)) r.params
+  return mkAppN (mkConst name) r.params
 
 /-- Only unresolved requirements involving parameters become instance binders.
 Concrete missing providers are errors at the original declaration. -/
@@ -104,7 +111,7 @@ private def require (r : Record) (reqs : List (Field × MetaM Expr))
       withLocalDecl `inst .instImplicit ty fun inst =>
         require { r with params := r.params.push inst } rest k
     else
-      throwError "'{r.name ++ f.name}' requires {ty}"
+      throwError "'{privateToUserName r.name ++ f.name}' requires {ty}"
 
 private def provider (cls : Name) (f : Field) : MetaM Expr :=
   mkAppOptM cls #[some f.type, none]
@@ -130,13 +137,21 @@ private def makeLayout (r : Record) (dynamic : Bool) (fields : Array Expr) : Met
 
 open StructLayout (Schema)
 
+private def getters (r : Record) (layout : Expr) (group : Name) : MetaM Unit := do
+  for f in r.fields do
+    let i := mkConst (r.name ++ `field ++ f.name)
+    let body ← mkAppM ``Schema.getter #[layout, i]
+    let ty ← mkAppOptM ``StructLayout.Getter #[none, none, none, some layout, some f.get, none, none]
+    discard <| emit r (group ++ f.name) body (bodyType? := some ty)
+
 /-- Prefer the full relation unless the fields have singleton images and the
 outer gaps are provably empty. Packing changes placement, never the field images. -/
 private def install (r : Record) (suffix : Name) (dynamic packed : Bool)
-    (profile : Expr) (fields : Array Expr) : MetaM Unit := do
+    (profile : Expr) (fields : Array Expr) : MetaM Expr := do
   let base ← makeLayout r dynamic fields
   let body ← if packed then mkAppM ``Schema.packed #[base] else pure base
   let layout ← emit r suffix body
+  getters r layout `getter
   let single ← r.fields.allM fun f => return (← synthInstance? (← provider ``Blob.Bytes f)).isSome
   let mut noPad? := none
   if !dynamic && single then
@@ -147,7 +162,11 @@ private def install (r : Record) (suffix : Name) (dynamic packed : Bool)
         #[← mkAppM ``Schema.plan #[layout], ← mkAppM ``Schema.tailPad #[layout]]
       let nil ← mkListLit (mkConst ``Span) []
       if ← isDefEq padding nil then noPad? := some (← mkEqRefl nil)
-  let canonical := single && (packed || noPad?.isSome)
+  -- Dynamic lengths do not create gaps when all alignments are one.
+  let dense ← if dynamic && !packed then
+    fields.allM fun f => do isDefEq (← mkAppM ``StructLayout.Field.align #[f]) (mkNatLit 1)
+    else pure false
+  let canonical := single && (packed || dense || noPad?.isSome)
   let add := fun name fn => do discard <| emit r name (← mkAppM fn #[layout]) true
   add `instImage (if canonical then ``Schema.image else ``Schema.fullImage)
   if canonical then add `instBytes ``Schema.bytes
@@ -164,6 +183,7 @@ private def install (r : Record) (suffix : Name) (dynamic packed : Bool)
   let pos ← mkAppM ``Schema.alignment_pos #[layout]
   let inst ← mkAppOptM ``Alignment.mk #[none, some profile, some r.type, some align, some pos]
   discard <| emit r `instAlignment inst true
+  return layout
 
 private def withABI (r : Record) (k : Record → Expr → MetaM Unit) : MetaM Unit :=
   withLocalDecl `A .implicit (mkSort 1) fun a =>
@@ -172,7 +192,7 @@ private def withABI (r : Record) (k : Record → Expr → MetaM Unit) : MetaM Un
       withLocalDecl `inst .instImplicit aligned fun inst =>
         k { r with params := r.params ++ #[a, abi, inst] } abi
 
-private def cRecord (r : Record) (packed : Bool) (profile : Expr) : MetaM Unit := do
+private def cRecord (r : Record) (packed : Bool) (profile : Expr) : MetaM (Expr × Expr) := do
   let ids := mkConst ``ScalarABI.CScalar
   let n := mkNatLit r.fields.size
   let tags ← r.fields.mapM fun f => mkAppOptM ``CLayout.HasType.ty #[some f.type, none]
@@ -186,7 +206,8 @@ private def cRecord (r : Record) (packed : Bool) (profile : Expr) : MetaM Unit :
     let layout ← mkAppOptM ``CLayout.Record.layout #[none, none, none, some record, some abi, none]
     discard <| emit r `layout layout
   let layout ← mkAppOptM ``CLayout.Record.layout #[none, none, none, some record, some profile, none]
-  discard <| emit r `defaultLayout layout
+  let deflt ← emit r `defaultLayout layout
+  return (mkAppN (mkConst (r.name ++ `layout)) r.params, deflt)
 
 private def cSize (profile : Expr) (f : Field) : MetaM Expr := do
   let tag ← mkAppOptM ``CLayout.HasType.ty #[some f.type, none]
@@ -195,12 +216,37 @@ private def cSize (profile : Expr) (f : Field) : MetaM Expr := do
 private def width (f : Field) : MetaM Expr :=
   mkAppOptM ``Blob.width #[some f.type, none, none]
 
-private def cField (profile : Expr) (f : Field) (proof : Expr) : MetaM Expr := do
+private def cField (profile : Expr) (f : Field) (proof : Expr) : MetaM (Expr × Expr) := do
   let tag ← mkAppOptM ``CLayout.HasType.ty #[some f.type, none]
-  mkAppM ``StructLayout.Field.abi #[mkStrLit f.name.toString, f.get, profile, tag, proof]
+  let args := #[mkStrLit f.name.toString, f.get, profile, tag, proof]
+  return (← mkAppM ``StructLayout.Field.abi args, ← mkAppM ``StructLayout.Field.placement_abi args)
+
+/-- Lift each certified field placement through the ordered list. This also
+works with abstract field codecs and abstract ABI tables. -/
+private def geometry (r : Record) (packed alt : Bool) (layout cLayout : Expr)
+    (fields : Array (Expr × Expr)) : MetaM Unit := do
+  let item := mkConst ``OffsetSet.Placement.Field
+  let cons ← mkAppOptM ``List.cons #[some item]
+  let mut proof ← mkEqRefl (← mkListLit item [])
+  for (_, h) in fields.reverse do
+    let h ← if packed then mkCongrArg (← mkAppM ``CLayout.effective #[toExpr true]) h else pure h
+    proof ← mkCongr (← mkCongrArg cons h) proof
+  let plan ← mkAppM ``Schema.plan #[layout]
+  let ty ← mkEq (← mkAppM ``ABI.Plan.fields #[plan]) (← mkAppM ``CLayout.Layout.fields #[cLayout])
+  let h ← mkEqTrans (← mkAppM ``Schema.geometry #[layout, mkConst ``Unit.unit]) proof
+  let geom ← emit r (if alt then `geometryAt else `geometry) h (bodyType? := some ty)
+  let size ← mkAppM ``CLayout.Layout.size #[cLayout]
+  let eq ← mkEq (← mkAppM ``Schema.width #[layout]) size
+  let isStruct ← mkEqRefl (mkConst ``CLayout.Kind.struct)
+  let mut h ← mkEqSymm (← mkAppM ``CLayout.Layout.plan_size #[cLayout, plan, isStruct, ← mkEqSymm geom])
+  if packed then
+    let sizes ← mkListLit (mkConst ``Nat) (← r.fields.toList.mapM width)
+    let dense := fun b : Bool => mkAppM ``OffsetSet.Placement.endOffset_packed #[sizes, toExpr b]
+    h ← mkEqTrans (← mkEqTrans (← dense false) (← mkEqSymm (← dense true))) h
+  discard <| emit r (if alt then `width_eqAt else `width_eq) h (bodyType? := some eq)
 
 /-- One equality of ordered width lists suffices for the entire alternate schema. -/
-private def alternate (r : Record) (packed : Bool) : MetaM Unit := withABI r fun r abi => do
+private def alternate (r : Record) (cLayout : Expr) (packed : Bool) : MetaM Unit := withABI r fun r abi => do
   let widths ← mkListLit (mkConst ``Nat) (← r.fields.toList.mapM width)
   let sizes ← mkListLit (mkConst ``Nat) (← r.fields.toList.mapM (cSize abi))
   withLocalDeclD `widths (← mkEq widths sizes) fun h => do
@@ -210,31 +256,41 @@ private def alternate (r : Record) (packed : Bool) : MetaM Unit := withABI r fun
       let pair ← mkAppM ``List.cons.inj #[proof]
       fields := fields.push (← cField abi f (← mkAppM ``And.left #[pair]))
       proof ← mkAppM ``And.right #[pair]
-    let layout ← makeLayout r false fields
+    let layout ← makeLayout r false (fields.map Prod.fst)
     let layout ← if packed then mkAppM ``StructLayout.Schema.packed #[layout] else pure layout
-    discard <| emit { r with params := r.params.push h } `byteLayoutAt layout
+    let r := { r with params := r.params.push h }
+    let alt ← emit r `byteLayoutAt layout
+    getters r alt `getterAt
+    geometry r packed true alt (← mkAppOptM' cLayout #[none, some abi, none]) fields
 
-private def cDefault (r : Record) (packed : Bool) (profile : Expr) : MetaM Unit := do
+private def cWidth (profile ty : Expr) : MetaM Expr :=
+  mkAppOptM ``CWidth #[none, some profile, none, some ty, none, none, none]
+
+private def cDefault (r : Record) (cLayout : Expr) (packed : Bool) (profile : Expr) : MetaM Unit := do
   let mut reqs := []
   for f in r.fields do
     let n ← cSize profile f
     unless ← isDefEq (← width f) n do
-      reqs := (f, mkAppM ``Blob.HasWidth #[f.type, n]) :: reqs
+      reqs := (f, cWidth profile f.type) :: reqs
   require r reqs.reverse fun r => do
     let fields ← r.fields.mapM fun f => do
       let w ← width f
       let n ← cSize profile f
       let proof ← if ← isDefEq w n then mkEqRefl w else do
-        let inst ← synthInstance (← mkAppM ``Blob.HasWidth #[f.type, n])
-        pure (mkProj ``Blob.HasWidth 0 inst)
+        let inst ← synthInstance (← cWidth profile f.type)
+        pure (mkProj ``CWidth 0 inst)
       cField profile f proof
-    install r `byteLayout false packed profile fields
+    let layout ← install r `byteLayout false packed profile (fields.map Prod.fst)
+    geometry r packed false layout cLayout fields
+    let cert ← cWidth profile r.type
+    let proof := mkAppN (mkConst (r.name ++ `width_eq)) r.params
+    discard <| emit r `instCWidth (mkAppN (mkConst ``CWidth.mk) (cert.getAppArgs.push proof)) true
 
-private def deriveBytes (r : Record) (c : Bool) (opts : Options) (profile : Expr) : MetaM Unit := do
+private def deriveBytes (r : Record) (c : Option (Expr × Expr)) (opts : Options) (profile : Expr) : MetaM Unit := do
   let fs := r.fields.toList
   require r (fs.map fun f => (f, mkAppM ``Blob.Image #[f.type])) fun r => do
     let dynamic := opts.dynamic || (← needsDynamic r)
-    if c && dynamic then throwError "C records require fixed-width fields"
+    if c.isSome && dynamic then throwError "C records require fixed-width fields"
     let size := if dynamic then ``Blob.DynSized else ``Blob.Sized
     let mut reqs := []
     for f in fs do
@@ -242,16 +298,31 @@ private def deriveBytes (r : Record) (c : Bool) (opts : Options) (profile : Expr
       let rep := if opts.packed && f.type.hasFVar && (← synthInstance? rep).isNone
         then provider ``Blob.Bytes f else pure rep
       reqs := reqs ++ [(f, provider size f), (f, rep)]
-      if !c && !opts.packed then reqs := reqs ++ [(f, mkAppM ``Alignment #[profile, f.type])]
+      if c.isNone && !opts.packed then reqs := reqs ++ [(f, mkAppM ``Alignment #[profile, f.type])]
     require r reqs fun r => do
-      if c then
-        alternate r opts.packed
-        cDefault r opts.packed profile
+      if let some (fn, deflt) := c then
+        alternate r fn opts.packed
+        cDefault r deflt opts.packed profile
       else
         let fields ← r.fields.mapM fun f => field f dynamic opts.packed profile
-        install r `layout dynamic opts.packed profile fields
+        discard <| install r `layout dynamic opts.packed profile fields
 
-private def derive (c : Bool) (name : Name) (stx : Syntax) (kind : AttributeKind) : CoreM Unit := do
+/-- C type IDs suffice for geometry; executable support additionally needs
+a fixed image, width and a representative for every concrete field. -/
+private def hasCCodecs (r : Record) : MetaM Bool := do
+  for f in r.fields do
+    if !f.type.hasFVar then
+      let image ← synthInstance? (← mkAppM ``Blob.Image #[f.type])
+      let mut fixed := image.isSome
+      if fixed then
+        fixed := (← synthInstance? (← provider ``Blob.Sized f)).isSome &&
+          (← synthInstance? (← provider ``StructLayout.Representative f)).isSome
+      unless fixed do
+        logInfo m!"'{privateToUserName r.name ++ f.name}' has no fixed byte codec, deriving C geometry only"
+        return false
+  return true
+
+private def generate (c : Bool) (name : Name) (stx : Syntax) (kind : AttributeKind) : CoreM Unit := do
   unless kind == .global do throwError "byte structure attributes must be global"
   let opts ← options stx
   if c && opts.dynamic then throwError "C records require fixed-width fields"
@@ -259,17 +330,26 @@ private def derive (c : Bool) (name : Name) (stx : Syntax) (kind : AttributeKind
     let profile ← match opts.layout? with
       | none => pure (mkConst ``ScalarABI.Target.x86_64SysV)
       | some layout => do
-        let p ← Term.elabTerm layout none
+        let p ← Term.withoutErrToSorry <| Term.elabTerm layout none
         Term.synthesizeSyntheticMVarsNoPostponing
-        instantiateMVars p
+        let p ← instantiateMVars p
+        if p.hasMVar then throwErrorAt layout "layout profile must be fully determined"
+        pure p
     for i in List.finRange r.fields.size do
-      discard <| emit { r with params := #[], levels := [] } (`field ++ r.fields[i].name) (toExpr i)
+      discard <| emit { r with params := #[] } (`field ++ r.fields[i].name) (toExpr i)
     if c then
       require r (r.fields.toList.map fun f => (f, mkAppM ``CLayout.HasType #[f.type])) fun r => do
-        cRecord r opts.packed profile
-        deriveBytes r c opts profile
+        let layouts ← cRecord r opts.packed profile
+        if ← hasCCodecs r then deriveBytes r (some layouts) opts profile
     else
-      deriveBytes r c opts profile
+      deriveBytes r none opts profile
+
+private def derive (c : Bool) (name : Name) (stx : Syntax) (kind : AttributeKind) : CoreM Unit := do
+  let saved ← Core.saveState
+  try generate c name stx kind
+  catch e =>
+    saved.restore
+    throw e
 
 initialize registerBuiltinAttribute {
   name := `bytestruct
