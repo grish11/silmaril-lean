@@ -36,6 +36,14 @@ theorem canonical_root (w : Root) {p} (g : Scoped w.arity p) (h : CanWrite p w) 
   obtain ⟨m, src⟩ := parsed_root w g
   exact ⟨m, compile_parsed src h⟩
 
+/-- Binary guarantees for the production-printed source. Metadata belongs to the
+reparsed canonical module and may differ from that of the original AST. -/
+theorem render_rebuilt {p m w} (a : Member p m w) (hc : CanWrite p w) :
+    ∃ text m' o, Render.render m = .ok text ∧ Certified p m w ∧ Rebuilt text p m' o w := by
+  obtain ⟨print, cert, m', accepted, _⟩ := render_roundtrip a (root_code_limits w (member_scoped a) hc)
+  obtain ⟨o, rebuilt⟩ := compile_parsed accepted hc
+  exact ⟨_, m', o, print, cert, rebuilt⟩
+
 theorem canonical {p} (g : Scoped 1 p) (h : CanWrite p) : ∃ m o, Rebuilt (render p) p m o :=
   canonical_root .wrapped g h
 
