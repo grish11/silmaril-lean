@@ -62,7 +62,8 @@ theorem wake_cover (h : Step m w (.wake t a n k) v) (hu : w u = .pending a)
 /-- A sole waiter is selected by every positive wake on its key. -/
 theorem wake_one (h : Step m w (.wake t a n k) v) (hu : w u = .pending a)
     (sole : ∀ i, w i = .pending a → i = u) (positive : 0 < n) : v u = .selected a :=
-  wake_cover h hu {u} (fun i hi => Finset.mem_singleton.mpr (sole i hi)) (by simp only [Finset.card_singleton]; omega)
+  wake_cover h hu {u} (fun i hi => Finset.mem_singleton.mpr (sole i hi))
+    (by rw [Finset.card_singleton]; exact Nat.succ_le_of_lt positive)
 
 theorem resume_selected (hu : w u = .selected a) :
     Step m w (.resume u a .woken) (Function.update w u .idle) :=

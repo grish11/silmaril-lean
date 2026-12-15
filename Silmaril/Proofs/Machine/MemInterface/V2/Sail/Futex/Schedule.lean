@@ -83,7 +83,7 @@ private theorem keeps (h : (run M shared P).MTr s zs v)
     Keeps (s.2.2 t) (v.2.2 t) := by
   induction zs generalizing s with
   | nil =>
-    rw [(LTS.MTr.nil_iff _ _ _).mp h]
+    rw [LTS.MTr.nil_eq _ h]
     exact .inr (.inl rfl)
   | cons z zs ih =>
     obtain ⟨w, hz, rest⟩ := LTS.MTr.cons_iff.mp h

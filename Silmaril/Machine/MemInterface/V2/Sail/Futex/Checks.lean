@@ -66,7 +66,8 @@ private theorem mismatch (eq : readWord (shared s) key = some 1) :
   run_extra.mpr ⟨_, _, .mismatch 2, .wait .., ⟨rfl, ⟨1, eq, by decide⟩, rfl⟩, rfl⟩
 
 private def updated := writeMem Litmus.zeroMem 0 bytes
-private theorem writes : Control.sc false store (.ok ()) (.store false 0 bytes) Litmus.zeroMem updated :=
+private theorem writes :
+    Control.sc false store (.ok ()) (.store false 0 bytes) Litmus.zeroMem updated :=
   ⟨.store _ _ rfl _ _, rfl, rfl, rfl⟩
 
 -- Wake before wait. No waiter was found. The changed word prevents blocking.

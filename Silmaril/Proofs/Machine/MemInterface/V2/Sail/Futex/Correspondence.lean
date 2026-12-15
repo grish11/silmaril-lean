@@ -61,9 +61,8 @@ theorem memory_image (M : Extension.Model I T E) (shared : M.State → Mem)
         es.map Sum.inl = ws := by
   constructor
   · intro h
-    have raw := unguard h
-    obtain ⟨_, path, _⟩ := raw
     obtain ⟨es, mem, eq⟩ := (Extension.memory_image (extend M shared) P ..).mp (unguard h)
+    obtain ⟨_, path, _⟩ := unguard h
     exact ⟨(guard_empty path rfl).1, es, Extension.Model.Hom.visible (project M shared) P mem, eq⟩
   · rcases y with ⟨q, m, w⟩
     rintro ⟨rfl, es, mem, rfl⟩
