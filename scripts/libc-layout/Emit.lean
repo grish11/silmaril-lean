@@ -1,7 +1,9 @@
 module
 
 import Silmaril.Prelude.LibC.Defs
+import Silmaril.Prelude.LayoutTree.Traversal.Defs
 meta import Silmaril.Prelude.LibC.Defs
+meta import Silmaril.Prelude.LayoutTree.Traversal.Defs
 
 /-! Emit a native C probe on stdout and the corresponding Lean observations
 to the given file. C obtains the libc declarations from the installed headers. -/
@@ -82,10 +84,10 @@ private def headers (out : IO.FS.Handle) : IO Unit := do
   headerRecord out Iovec
   headerRecord out Pollfd
   headerRecord out Sigval
-  observe out "offsetof(struct itimerspec, it_value.tv_nsec)"
-    (Itimerspec.record.defaultLayout.offset 1 + Timespec.record.defaultLayout.offset 1)
-  observe out "offsetof(struct itimerval, it_value.tv_usec)"
-    (Itimerval.record.defaultLayout.offset 1 + Timeval.record.defaultLayout.offset 1)
+  for (expr, tree) in [("offsetof(struct itimerspec, it_value.tv_nsec)", treeOf Itimerspec),
+                       ("offsetof(struct itimerval, it_value.tv_usec)", treeOf Itimerval)] do
+    let some leaf := tree.leafAt? [1, 1] | throw (IO.userError s!"missing field for {expr}")
+    observe out expr leaf.offset
 
 private def options : List (String × Ty CScalar) :=
   [("char", .leaf .char), ("short", .leaf .short), ("double", .leaf .double),

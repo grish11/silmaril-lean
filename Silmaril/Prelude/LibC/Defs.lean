@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Prelude.Layout.Defs
 public import Silmaril.Prelude.LayoutTree.Named.Defs
 
 /-! # Selected glibc declarations on x86-64 Linux (LP64)

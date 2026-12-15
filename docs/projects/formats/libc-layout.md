@@ -8,11 +8,13 @@ a live C object or a choice of active union arm.
 ```lean
 module
 import Silmaril.Prelude.LibC.Thms
+import Silmaril.Prelude.LayoutTree.Traversal.Defs
 open Silmaril Silmaril.LibC
 
 example : (layoutOf Iovec).toPair = (16, 8) := by decide +kernel
 example : Pollfd.record.defaultLayout.offset 2 = 6 := by decide +kernel
-example : (treeOf Itimerspec).layout.size = 32 := by decide +kernel
+example : (LayoutLike.layout (treeOf Itimerspec)).size = 32 := by decide +kernel
+example : ((treeOf Itimerspec).leafAt? [1, 1]).map (·.offset) = some 24 := by decide +kernel
 
 example {A : Type} (abi : A) [ABI.Aligned abi ScalarABI.CScalar] :
     (treeIn abi Sigval).layout = layoutIn abi Sigval :=
@@ -45,15 +47,17 @@ The scalar ranks are properties of that build. POSIX does not fix these sizes.
 | `Pollfd` | fd, events, revents | 8 / 4 | 0, 4, 6 |
 | `Sigval` | sival_int, sival_ptr | 8 / 8 | 0, 0 |
 
-Use `treeOf T` for the labeled record or `T.record` for indexed
+Use `treeOf T` for the [labeled record](../layout-trees.md) or `T.record` for indexed
 [C layout](c-layout.md) operations. `CLayout.HasType.ty T` embeds the
 declaration in another record or array. The
 [examples](../../../Silmaril/Prelude/LibC/Examples.lean) place two
 `iovec` elements and a `sigval` after a one-byte tag. Packing that outer
 struct moves the second `iov_len` to byte 25. The inner stride stays 16.
-The same examples use [`@[c_struct]`](../byte-struct-derive.md) on a
-notification with an `Itimerspec` and a `Sigval`. The attribute derives
-geometry and preserves nested field names without generating a byte codec.
+The same examples use [`@[c_struct layout=Target.i386SysV]`](../byte-struct-derive.md)
+on a notification with an `Itimerspec` and a `Sigval`. This selects an
+i386 default for the notification alone. Its `timer.it_value.tv_nsec`
+starts at byte 16 by default and byte 32 with an explicit x86-64 query.
+The nested names survive derivation without a byte codec.
 
 `layoutIn abi T`, `treeIn abi T` and `T.record.layout abi` vary the
 [scalar profile](scalar-abis.md) while keeping the ranks and member lists

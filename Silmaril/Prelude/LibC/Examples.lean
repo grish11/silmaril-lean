@@ -2,6 +2,7 @@ module
 
 import Silmaril.Prelude.LibC.Thms
 import Silmaril.Prelude.ByteStruct.Derive
+import Silmaril.Prelude.LayoutTree.Traversal.Defs
 
 /-! # Geometry queries without codecs -/
 
@@ -13,14 +14,13 @@ example : (layoutOf TimeT).toPair = (8, 8) := rfl
 example : (layoutOf PidT).toPair = (4, 4) := rfl
 example : (layoutOf Timespec).toPair = (16, 8) := by decide +kernel
 example : (layoutOf Itimerval).toPair = (32, 8) := by decide +kernel
-example : (treeOf Iovec).layout.toPair = (16, 8) := by decide +kernel
+example : (LayoutLike.layout (treeOf Iovec)).toPair = (16, 8) := by decide +kernel
 example : (layoutOf Pollfd).toPair = (8, 4) := by decide +kernel
 example : Pollfd.record.defaultLayout.offset 2 = 6 := by decide +kernel
 example : (layoutOf Sigval).toPair = (8, 8) := by decide +kernel
 
 -- A timer's it_value.tv_nsec and the length of the second scatter/gather buffer.
-example : Itimerspec.record.defaultLayout.offset 1 + Timespec.record.defaultLayout.offset 1 =
-    24 := by decide +kernel
+example : ((treeOf Itimerspec).leafAt? [1, 1]).map (·.offset) = some 24 := by decide +kernel
 example : (layoutOf Iovec).size + Iovec.record.defaultLayout.offset 1 = 24 := by decide +kernel
 
 -- A tagged request carrying two scatter/gather buffers and a notification value.
@@ -36,16 +36,21 @@ example : (request true).defaultLayout.field.toPair = (41, 1) := by decide +kern
 example : (request true).defaultLayout.offset 1 + (layoutOf Iovec).size +
     Iovec.record.defaultLayout.offset 1 = 25 := by decide +kernel
 
--- Derive a named record with codec-free libc members.
-@[c_struct]
+-- Select an i386 default for this record alone. Its fields require no codecs.
+@[c_struct layout=Target.i386SysV]
 structure Notification where
   fd : Int32
   timer : Itimerspec
   value : Sigval
 
-example : (layoutOf Notification).toPair = (48, 8) := by decide +kernel
-example : (treeIn Target.i386SysV Notification).layout.toPair = (24, 4) := by
-  decide +kernel
+example : (layoutOf Notification).toPair = (24, 4) := by decide +kernel
+example : (layoutIn Target.x86_64SysV Notification).toPair = (48, 8) := by decide +kernel
+example : ((treeOf Notification).leafAt? [1, 1, 1]).map (·.path) =
+    some [.member .struct false 1, .name "timer", .member .struct false 1,
+      .name "it_value", .member .struct false 1, .name "tv_nsec"] := by decide +kernel
+example : ((treeOf Notification).leafAt? [1, 1, 1]).map (·.offset) = some 16 := by decide +kernel
+example : ((treeIn Target.x86_64SysV Notification).leafAt? [1, 1, 1]).map (·.offset) =
+    some 32 := by decide +kernel
 
 -- Vary the scalar profile while keeping the declarations fixed.
 example : (layoutIn Target.i386SysV Timespec).toPair = (8, 4) := by decide +kernel
