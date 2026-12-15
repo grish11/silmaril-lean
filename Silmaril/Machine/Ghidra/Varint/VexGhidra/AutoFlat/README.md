@@ -16,12 +16,11 @@ through first-match address lookup and fuel induction. Errors discard state
 as in the source. Success includes the full ordered caller event log.
 
 AutoFlat.roundTrip takes a Vex.Mode and a list of Vex.Raw.Blocks, lowers
-with AutoVP.PCode.program and compiles the result. AutoFlat.roundTrip_of
-composes program with AutoVP.pcode_correct_of. Its sole extra premise is
-AutoVP.PCode.Task.allocation, a global backend theorem for all inputs.
-At the pinned peer revision this remains open. Supply that theorem once
-to specialize roundTrip_of. No per-program premise or syntax recovery
-is needed. This covers the repository model only.
+with AutoVP.PCode.program and compiles the result. AutoFlat.roundTrip_correct
+specializes roundTrip_of with AutoVP.allocation_correct. Its unconditional
+equality includes exact faults and successful caller state at every fuel.
+It requires neither syntax recovery nor admission by the Codec ABI decoder.
+This covers the repository model only.
 
 ## Graph execution profile
 

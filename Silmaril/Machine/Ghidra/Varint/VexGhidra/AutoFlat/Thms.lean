@@ -26,3 +26,9 @@ theorem roundTrip_of (h : AutoVP.PCode.Task.allocation) (m : Mode) (bs : List Ra
     (l : Layout) (n pc : Nat) (g : Guest) (s : State) :
     AutoFlat.execute (roundTrip m bs) l n pc g s = Vex.execute m bs l n pc g s := by
   rw [roundTrip, program, AutoVP.pcode_correct_of h]
+
+/-- Semantic round trip for every base VEX program, including faults at any fuel. -/
+theorem roundTrip_correct (m : Mode) (bs : List Raw.Block)
+    (l : Layout) (n pc : Nat) (g : Guest) (s : State) :
+    AutoFlat.execute (roundTrip m bs) l n pc g s = Vex.execute m bs l n pc g s :=
+  roundTrip_of AutoVP.allocation_correct m bs l n pc g s

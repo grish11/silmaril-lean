@@ -45,10 +45,14 @@ def replay(tmp, topics):
             raise ValueError(f"Forbidden proof token in {path}")
         build(path)
         if path.is_relative_to(API):
-            thms = re.findall(r"^(?:public )?theorem (\S+)", src, re.M)
-            if thms:
-                ns = ".".join(re.findall(r"^namespace (\S+)", src, re.M))
-                names.extend(ns + "." + t for t in thms)
+            namespaces = []
+            for line in src.splitlines():
+                if line.startswith("namespace "):
+                    namespaces.append(line.split()[1])
+                elif namespaces and line.strip() == "end " + namespaces[-1]:
+                    namespaces.pop()
+                elif match := re.match(r"^(?:public )?theorem (\S+)", line):
+                    names.append(".".join([*namespaces, match[1]]))
 
     # Import the check modules too, so private example proofs enter the replay.
     audit = tmp / "BridgeAudit.lean"
@@ -97,7 +101,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         os.environ["LEAN_PATH"] = directory
         if args.auto:
-            replay(Path(directory), ("Auto", "AutoPV", "AutoVP", "AutoVPIO"))
+            replay(Path(directory), ("Auto", "AutoFlat", "AutoPV", "AutoVP", "AutoVPIO"))
             for topic, driver, tests in [
                 ("auto-pv", "Export", ("test.py", "test_sleigh.py")),
                 ("auto-vp", "Main", ("test.py", "test_lift.py")),

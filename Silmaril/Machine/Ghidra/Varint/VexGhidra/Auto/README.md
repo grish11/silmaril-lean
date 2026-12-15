@@ -11,6 +11,13 @@ state. Successful results include caller bytes and ordered memory events.
 | Codec.Instr | [AutoPV.IRSB.program](../AutoPV/IRSBThms.lean) equates Codec execution with extended raw IRSBs. Reverse decoding recovers the exact input on the compiler image. | [AutoPV CLI](../../../../../../tools/ghidra-varint/auto-pv/README.md) lowers the proved intermediate profile to flat PyVEX AMD64 objects, checks LibVEX syntax and runs with checked host memory and relocated terminal labels. |
 | Vex.Raw.Block | [AutoVP.pcode_correct](../AutoVP/Thms.lean) equates VEX execution with allocated flat p-code in either mode. | [AutoVP CLI](../../../../../../tools/ghidra-varint/auto-vp/README.md) materializes allocated Ghidra PcodeOp objects and executes with a custom register layout, checked RAM and user operations. |
 
+[AutoFlat.program](../AutoFlat/Thms.lean) translates arbitrary AutoVP flat
+operations into an executable VEX label graph. `AutoFlat.roundTrip_correct`
+composes this with AutoVP for every base VEX program, preserving the
+complete result at the same fuel. The [graph ABI](../AutoFlat/README.md)
+uses its own executor. This semantic round trip requires no syntax
+recovery or AutoPV image check and has no stock LibVEX export guarantee.
+
 The unconditional equalities include faults at every fuel and PC. The
 [extended IRSB ABI](../AutoPV/README.md) requires its own executor.
 AutoPV.Native is a separate partial, tested exporter. The

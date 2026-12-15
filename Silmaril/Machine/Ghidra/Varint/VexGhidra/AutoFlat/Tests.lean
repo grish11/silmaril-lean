@@ -48,6 +48,7 @@ private meta def base (m : Mode) (ss : List Raw.Stmt) : Bool :=
 
 #print axioms program
 #print axioms roundTrip_of
+#print axioms roundTrip_correct
 
 -- An ordinary stock jump outside the AutoPV image still lowers through AutoVP.
 #guard

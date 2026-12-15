@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Machine.Ghidra.Varint.VexGhidra.AutoPV.IRSBThms
-public import Silmaril.Machine.Ghidra.Varint.VexGhidra.AutoVP.Thms
+public import Silmaril.Machine.Ghidra.Varint.VexGhidra.AutoFlat.Thms
 public import Silmaril.Machine.Ghidra.Varint.VexGhidra.Hom.Integration
 
 /-! Composition at the proved execution profiles. -/
