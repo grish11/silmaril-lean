@@ -1,0 +1,111 @@
+module
+
+public import Silmaril.Machine.MemInterface.V2.Sail.RA.Defs
+import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RA.Control
+import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RA.Laws
+
+public section
+
+namespace Silmaril.Machine.MemInterface.V2.Sail.RA
+
+open V2.X86 Silmaril.X86.MemoryModel.Tso
+
+variable {T Q : Type}
+
+@[simp] theorem finalMem_initial (m : Mem) : finalMem (initial (T := T) m) = m := rfl
+
+theorem entry_none (a : Nat) (bs : List Byte) (x : Nat) :
+    entryByte a bs x = none ↔ ¬ InSpan a bs.length x :=
+  Proofs.entry_none a bs x
+
+theorem read_congr {m u : Mem} {a n : Nat} (h : ∀ x, InSpan a n x → m x = u x) :
+    readMem m a n = readMem u a n :=
+  Proofs.read_congr h
+
+theorem advance_mono (v : View) (a : Nat) (bs : List Byte) (k x : Nat) :
+    v x ≤ advance v a bs k x :=
+  Proofs.advance_mono v a bs k x
+
+theorem acquire_mono (s : State T) (src v : View) (a n x : Nat) :
+    v x ≤ acquire s src v a n x :=
+  Proofs.acquire_mono s src v a n x
+
+/-- All bytes of the imported release view are lower bounds, even outside the read. -/
+theorem acquire_source (s : State T) (src v : View) {a n y : Nat}
+    (hy : InSpan a n y) (x : Nat) :
+    released s (src y) x ≤ acquire s src v a n x :=
+  Proofs.acquire_source s src v hy x
+
+theorem acquire_le (s : State T) (src v : View) (a n x b : Nat)
+    (hv : v x ≤ b) (hs : ∀ y, InSpan a n y → released s (src y) x ≤ b) :
+    acquire s src v a n x ≤ b :=
+  Proofs.acquire_le s src v a n x b hv hs
+
+variable [DecidableEq T] {s s' : State T} {t : T} {e : XEvent T}
+    {a : Nat} {bs : List Byte}
+
+/-- An acquire carries every source's past into the issuing thread. -/
+theorem load_sources (h : Step s (.load t a bs) s') :
+    ∃ src, s' = load s t a bs src ∧ readMem (atView s src) a bs.length = some bs ∧
+      ∀ y, InSpan a bs.length y →
+        s.view t y ≤ src y ∧ src y ≤ s.latest y ∧ s'.view t y = src y ∧
+        ∀ x, released s (src y) x ≤ s'.view t x :=
+  Proofs.load_sources h
+
+/-- A thread's byte views never decrease. -/
+theorem view_mono (h : Step s e s') (u : T) (x : Nat) : s.view u x ≤ s'.view u x :=
+  Proofs.view_mono h u x
+
+theorem latest_mono (h : Step s e s') (x : Nat) : s.latest x ≤ s'.latest x :=
+  Proofs.latest_mono h x
+
+/-- The current-byte test suffices for replaying a read on a single heap. -/
+theorem load_latest (h : Step s (.load t a bs) s')
+    (seen : ∀ x, InSpan a bs.length x → s.latest x ≤ s.view t x) :
+    readMem (finalMem s) a bs.length = some bs :=
+  Proofs.load_latest h seen
+
+theorem load_frame (h : Step s (.load t a bs) s') :
+    s'.latest = s.latest ∧ finalMem s' = finalMem s :=
+  Proofs.load_frame h
+
+theorem fence_frame (h : Step s (.fence t) s') :
+    s'.latest = s.latest ∧ finalMem s' = finalMem s :=
+  Proofs.fence_frame h
+
+/-- Both the stamp and the data of an untouched byte are preserved. -/
+theorem store_frame (h : Step s (.store t a bs) s') {x : Nat} (hx : ¬ InSpan a bs.length x) :
+    s'.latest x = s.latest x ∧ finalMem s' x = finalMem s x :=
+  Proofs.store_frame h hx
+
+/-- If the writer knows the latest bytes, its store becomes latest on the whole span. -/
+theorem store_latest (h : Step s (.store t a bs) s')
+    (seen : ∀ x, InSpan a bs.length x → s.latest x ≤ s.view t x) :
+    finalMem s' = writeMem (finalMem s) a bs ∧
+      ∀ x, InSpan a bs.length x → s'.latest x ≤ s'.view t x :=
+  Proofs.store_latest h seen
+
+/-- Removing provenance yields exactly the instruction word, including repetitions. -/
+theorem trace_events {es : List (XEvent T)} (h : Execution Step s es s') :
+    s'.trace.map Record.event = s.trace.map Record.event ++ es :=
+  Proofs.trace_events h
+
+theorem factors (P : Control.Program x86Interface T Q) :
+    Control.Factors (P.run handler noEnv) P.schedule (Control.memory Step noEnv) :=
+  Proofs.factors P
+
+/-- Factor a visible run with both RA states fixed. -/
+theorem visible_iff (P : Control.Program x86Interface T Q) (q q' : Q)
+    (s s' : State T) (es : List (XEvent T)) :
+    Visible.Runs (P.run handler noEnv) (q, s) es (q', s') ↔
+      Visible.Runs P.schedule q es q' ∧ Execution Step s es s' :=
+  Proofs.visible_iff P q q' s s' es
+
+/-- Characterize the common observation by an independent control and memory execution. -/
+theorem runs_iff (P : Control.Program x86Interface T Q) (q q' : Q)
+    (m : Mem) (es : List (XEvent T)) (u : Mem) :
+    Runs P q q' m es u ↔ Visible.Runs P.schedule q es q' ∧
+      ∃ s, Execution Step (initial m) es s ∧ finalMem s = u :=
+  Proofs.runs_iff P q q' m es u
+
+end Silmaril.Machine.MemInterface.V2.Sail.RA
