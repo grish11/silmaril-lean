@@ -210,6 +210,14 @@ private def withNames (r : Record) (types : List Expr) (k : Record → MetaM Uni
     withLocalDecl `names .instImplicit (← mkAppM ``LayoutTree.HasNames #[ty]) fun inst =>
       withNames { r with params := r.params.push inst } rest k
 
+/-- Register evidence only when the actual provider reduces to a product.
+An unknown field or embedded union leaves the DNF path available. -/
+private def emitConj (r : Record) (ctor : Expr) (suffix : Name) : MetaM Unit := do
+  let expected := (← whnf (← inferType ctor)).bindingDomain!
+  let proof ← mkEqRefl (toExpr true)
+  if ← withDefault (isDefEq expected (← inferType proof)) then
+    discard <| emit r suffix (mkApp ctor proof) true
+
 private def cTree (r : Record) (profile : Expr) : MetaM Unit := do
   discard <| emit r `instHasLayout
     (← mkAppOptM ``LayoutTree.selectedLayout #[none, some profile, none, some r.type, none]) true
@@ -226,8 +234,14 @@ private def cTree (r : Record) (profile : Expr) : MetaM Unit := do
     withABI r fun r abi => do
       discard <| emit r `instHasLayoutTreeIn
         (← mkAppOptM ``LayoutTree.namedTreeIn #[none, some abi, none, some r.type, none, none]) true
+      emitConj r (← mkAppOptM ``HasConjLayoutTreeIn.mk
+        #[none, some abi, some r.type, some (mkConst ``ScalarABI.CScalar), none, none])
+        `instHasConjLayoutTreeIn
     discard <| emit r `instHasLayoutTree
       (← mkAppOptM ``LayoutTree.selectedTree #[none, some profile, none, some r.type, none, none]) true
+
+    emitConj r (← mkAppOptM ``HasConjLayoutTree.mk
+      #[some r.type, some (mkConst ``ScalarABI.CScalar), none, none]) `instHasConjLayoutTree
 
 private def cRecord (r : Record) (packed : Bool) (profile : Expr) : MetaM (Expr × Expr) := do
   if (← synthInstance? (← mkAppM ``CLayout.HasType #[r.type])).isSome then
