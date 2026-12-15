@@ -19,6 +19,8 @@ example : (placed.member 2).span.Within (origin placed).span := placed.member_wi
 example : OffsetSet.Fits (absolute placed) 4096 4160 := absolute_fits placed
 #guard (absolute placed).spans.map Span.start == [4096, 4104, 4120, 4152]
 #guard (Based.at? packet 4097).isNone
+#guard (absolute (placed.move ⟨64, by decide +kernel⟩)).spans.map Span.start ==
+  [4160, 4168, 4184, 4216]
 
 def packedPacket : Based (CLayout.Layout 4) :=
   ⟨(envelope true).defaultLayout, ⟨4096, by decide +kernel⟩⟩
@@ -52,6 +54,11 @@ example : Above (layoutOf (MinAligned 6 UInt32)) 6 := inferInstance
 example : (layoutOf (CacheAligned UInt32)).align = 64 := by decide
 example : (layoutOf (LargePageAligned UInt32)).align = 2^21 := by decide +kernel
 example : (layoutOf (HugePageAligned UInt32)).align = 2^30 := by decide +kernel
+
+-- A byte beyond the aligned base need not itself be aligned.
+def firstWord : Location (layoutOf (MinAligned 6 UInt32)) :=
+  ⟨⟨12, by decide⟩, ⟨3, by decide⟩⟩
+example : (firstWord.weaken (minimum_stronger (layoutOf UInt32) 6)).address = 15 := rfl
 
 -- A selected default can differ from an explicit query even on the same target.
 inductive Header

@@ -26,6 +26,9 @@ theorem Location.bounds (x : Location l) :
     x.base.val ≤ x.address ∧ x.address < x.base.val + l.size :=
   ⟨Nat.le_add_right _ _, Nat.add_lt_add_left x.offset.isLt _⟩
 
+@[simp] theorem Location.weaken_address {k : Layout} (x : Location l) (h : Stronger l k) :
+    (x.weaken h).address = x.address := rfl
+
 /-- The relative byte can be recovered uniquely in the half-open object span. -/
 theorem byte_address_iff (x : LocatedLayout) (n : Nat) :
     (∃ i, (x.byte i).address = n) ↔ x.span.start ≤ n ∧ n < x.span.stop := by

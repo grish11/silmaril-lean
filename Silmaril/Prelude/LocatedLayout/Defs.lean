@@ -34,6 +34,10 @@ structure Location (l : Layout) where
 
 def Location.address (x : Location l) : Nat := x.base.val + x.offset.val
 
+/-- Forget a stronger base constraint without moving the object or byte. -/
+def Location.weaken {k : Layout} (x : Location l) (h : Stronger l k) : Location k :=
+  ⟨AlignedNat.weaken x.base h.2, Fin.cast h.1 x.offset⟩
+
 def byte (x : LocatedLayout) (i : Fin x.layout.size) : Location x.layout := ⟨x.base, i⟩
 
 /-- Objects expose their base without requiring selected spans or byte images. -/
