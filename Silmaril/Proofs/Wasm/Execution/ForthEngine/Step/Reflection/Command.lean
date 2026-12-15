@@ -18,6 +18,13 @@ variable {H : Type} {P : Numerics.Profile} {host : HostSemantics H} {s : Store H
   {ma : Nat} {mi mid : MemInst} {im : Image} {args : List Cell} {ext : Expr}
   {need : Option Cell} {ws : List Write}
 
+private theorem unchanged {st : Status} {plan : Plan}
+    (hm : s.mem? f ⟨0⟩ = some (ma, mi)) (eff : Effect P ma mi im plan mi im st) :
+    Reflects P host ⟨s, f, expression (answer st)⟩ (Denotes P host s f ma mi im ext plan) := by
+  apply Reflects.of_forced (t := s) (g := f) (r := .values [.i32 st.code]) .refl
+  simpa only [setMem_restore hm] using
+    Denotes.ordinary (s := s) (f := f) (host := host) (ext := ext) eff
+
 /-- Once capacity has been granted, the ordered commit is forced. The
 destinations and payloads are all read from the pre-commit image. -/
 private theorem commit_granted
@@ -58,11 +65,7 @@ private theorem commit_reflects {n : Option Term}
         (Denotes P host s f ma mi im ext ((Cmd.commit (some i) ws).plan im args)) := by
       cases mem with
       | none =>
-        apply Reflects.of_forced (t := s) (g := f) (r := .values [.i32 Status.allocation.code]) .refl
-        have fail := Denotes.ordinary (s := s) (f := f) (host := host) (im := im) (ext := ext)
-          (Effect.fail (need := some (i.eval im args)) (ws := snapshot im args ws) grant)
-        rw [setMem_restore hm] at fail
-        exact fail
+        exact unchanged hm (.fail (need := some (i.eval im args)) grant)
       | some next =>
         exact commit_granted hm hr ha (need := some (i.eval im args)) grant
           (grant.pages.symm ▸ safe.2.2)
@@ -76,12 +79,7 @@ theorem cmd_reflects {cmd : Cmd}
     Reflects P host ⟨s, f, expression (cmd.emit ext)⟩
       (Denotes P host s f ma mi im ext (cmd.plan im args)) := by
   induction cmd with
-  | done st =>
-    apply Reflects.of_forced (t := s) (g := f) (r := .values [.i32 st.code]) .refl
-    have done := Denotes.ordinary (P := P) (host := host) (s := s) (f := f)
-      (ma := ma) (mi := mi) (im := im) (ext := ext) (.done st)
-    rw [setMem_restore hm] at done
-    exact done
+  | done st => exact unchanged hm (.done st)
   | commit => exact commit_reflects hm hr ha safe
   | external =>
     intro t g code out run exit
