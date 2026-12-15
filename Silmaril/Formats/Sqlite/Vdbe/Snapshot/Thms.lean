@@ -18,8 +18,8 @@ theorem Effect.checked (e : Effect interp source) :
   | into _ _ _ hi ho => exact ⟨hi, ho⟩
 
 theorem Effect.preserved (e : Effect interp source) :
-    ∃ before after, Vacuum.decodeSupported source = .ok before ∧
-      Vacuum.decodeSupported e.bytes = .ok after ∧ after.observation = before.observation :=
+    ∃ before after, Vacuum.SnapshotImage.decodeSupported source = .ok before ∧
+      Vacuum.SnapshotImage.decodeSupported e.bytes = .ok after ∧ after.observation = before.observation :=
   Silmaril.Proofs.Formats.Sqlite.Vdbe.Snapshot.preserved e
 
 end Silmaril.Formats.Sqlite.Vdbe.Snapshot

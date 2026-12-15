@@ -1,20 +1,18 @@
 module
 
-public import Silmaril.Formats.Sqlite.Vacuum.Rebuild
+public import Silmaril.Formats.Sqlite.Vacuum.SnapshotImage.Rebuild
 public import Silmaril.Formats.Sqlite.Integrity.Integrated.Defs
-import Batteries.Data.Except
 
 /-! # Checked candidate for an in-place rollback rebuild
 
-This is a pure plan for the intersection of the existing VACUUM writer and
-the shared integrated checker. The trusted
+This is a pure plan for the shared integrated checker's profile. The trusted
 interpretation must describe the actual DDL. A plan authorizes no file I/O.
 A publisher would still need an exclusive transaction on exactly these source
 bytes, a durable rollback protocol, and connection/cache invalidation. -/
 @[expose] public section
 namespace Silmaril.Formats.Sqlite.Vacuum.InPlace
 
-open Silmaril.Formats
+open Silmaril.Formats Vacuum.SnapshotImage
 open Integrity.Integrated (check)
 
 inductive Failure where
@@ -25,19 +23,21 @@ inductive Failure where
 
 /-- The rollback rebuild preserves even implicit rowids. Exact SQLite
 renumbering and pager-private version fields are outside this relation. -/
-def Transition (before after : Supported) : Prop :=
+def TransitionAt (before after : Supported) (pageSize : Nat) : Prop :=
   after.observation = before.observation ∧
-  after.image.header.pageSize = before.image.header.pageSize ∧
+  after.image.header.pageSize = pageSize ∧
   after.image.header.reserved = before.image.header.reserved ∧
   after.image.header.schemaCookie = (before.image.header.schemaCookie + 1) % 2^32 ∧
   after.image.header.changeCounter = (before.image.header.changeCounter + 1) % 2^32 ∧
   after.image.header.versionValidFor = after.image.header.changeCounter ∧
-  after.image.header.freelistCount = 0 ∧
-  before.observation.isOk = true
+  after.image.header.freelistCount = 0
 
-instance (before after : Supported) : Decidable (Transition before after) := by
-  unfold Transition
+instance (before after : Supported) (pageSize : Nat) : Decidable (TransitionAt before after pageSize) := by
+  unfold TransitionAt
   infer_instance
+
+abbrev Transition (before after : Supported) : Prop :=
+  TransitionAt before after before.image.header.pageSize
 
 structure Candidate (interp : Integrity.Interpretation) (source : Bytes) where
   bytes : Bytes

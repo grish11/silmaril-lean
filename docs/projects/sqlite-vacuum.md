@@ -256,19 +256,30 @@ a complete destination after an I/O failure.
 `Silmaril.Formats.Sqlite.Vdbe.Snapshot.Thms` is independent of the native CLI
 and ordinary VDBE execution. It checks a four-instruction plain `VACUUM` or a
 five-instruction literal `VACUUM INTO` program on `main`, starting from a fresh
-VM state and a closed, rollback-format snapshot. The caller supplies a trusted
-schema interpretation with genuine `INTEGER PRIMARY KEY` aliases. Noncanonical
-opcodes and operands, unsupported snapshots, and unavailable integrity checks
-are rejected. The supported physical profile is the intersection of the existing
-VACUUM reader/writer and the integrated full checker: this adds no support for
-indexes, `WITHOUT ROWID`, pointer maps, WAL, or page-size changes.
+VM state and a closed snapshot. The caller supplies a faithful schema
+interpretation with genuine `INTEGER PRIMARY KEY` aliases. Admission requires
+actual rooted rowid-table b-trees and checks their catalog declarations; quoted
+identifiers containing `VIRTUAL` or `WITHOUT ROWID` are not special. Noncanonical
+programs, unsupported snapshots, and unavailable full integrity checks refuse.
 
-A plain operation returns checked replacement bytes with the same page size and
-reserve, an empty freelist, and the specified schema/change-counter increment.
-A literal `INTO` returns the filename and the existing compactor's output bytes.
-`Effect.checked` gives full-check verdicts on both snapshots; `Effect.preserved`
-links the actual decoded input and output to equal observations in this profile.
-Neither result authorizes filesystem publication, provides crash durability, or
+The opt-in builder uses the usable page size and writes zero-filled reserve
+tails. It accepts nonzero reserves only when every reserved input byte is zero,
+and preserves page size and reserve. The VDBE effects still require the original
+integrated checker on both files: its profile excludes UTF-16, input freelist
+pages, indexes, `WITHOUT ROWID` tables, WAL, auto-vacuum and images extending to
+the lock-byte page. The standalone raw snapshot compactor can preserve UTF-16;
+this does not extend VDBE admission. No page-size or reserve change is exposed.
+
+A plain operation returns checked replacement bytes with an empty freelist and
+the specified schema/change-counter increment. A literal `INTO` returns the
+filename and checked bytes. `Effect.checked` gives full-check verdicts on both
+files. `Effect.preserved` ties the actual input and output bytes to equal raw
+observations: catalog signed keys, kinds, names, owners and DDL; ordered signed
+rowids and raw record payload bytes; text encoding, user version, application
+ID and cache size. Physical roots and page layout can change. Catalog re-encoding
+remaps the root integer without transcoding the other fields.
+
+Neither effect authorizes filesystem publication, provides crash durability, or
 claims equivalence to SQLite's pager. The native CLI still refuses in-place
 VACUUM.
 
@@ -276,6 +287,7 @@ VACUUM.
 tests/formats/sqlite-vacuum/snapshot.sh
 ```
 
-This checks both successful forms, the replacement transition and exact INTO
-bytes, and rejection of invalid programs, missing interpretations, implicit
-rowids, and malformed snapshots.
+The original program, operand, missing-schema, implicit-rowid and empty-file
+controls still run. This also checks exact raw observations for quoted aliases
+on both paths, reserved-tail refusal, UTF-16 scope, raw overflow payloads, and
+rejection of actual non-rowid trees, indexes, input freelists and auto-vacuum.

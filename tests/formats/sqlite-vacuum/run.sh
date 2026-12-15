@@ -414,5 +414,5 @@ fi
 grep -q "sidecar" "$scratch/sidecar.err"
 
 python3 tests/formats/sqlite-vacuum/deep.py "$shell" "$lean_exe" "$scratch"
-tests/formats/sqlite-vacuum/snapshot.sh
+tests/formats/sqlite-vacuum/snapshot.sh "$shell"
 echo "sqlite-vacuum regression ok"

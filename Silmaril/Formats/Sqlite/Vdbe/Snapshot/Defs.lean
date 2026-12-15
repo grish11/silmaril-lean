@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Formats.Sqlite.Vdbe.Defs
-public import Silmaril.Formats.Sqlite.Vacuum.Defs
+public import Silmaril.Formats.Sqlite.Vacuum.SnapshotImage.Defs
 public import Silmaril.Formats.Sqlite.Vacuum.InPlace.Defs
 
 /-! Opt-in execution of the two canonical top-level VACUUM programs. -/
@@ -13,24 +13,24 @@ open Integrity.Integrated (check)
 
 /-- The trusted interpretation must assign rowidAlias only to a genuine
 INTEGER PRIMARY KEY alias. Missing DDL and non-table objects fail closed. -/
-def aliases (interp : Integrity.Interpretation) (db : Vacuum.Supported) : Bool :=
-  db.schemaRows.all fun row =>
-    match interp row.sql with
-    | some (.table t) =>
-      row.type == "table" && row.name == t.name &&
+def aliases (interp : Integrity.Interpretation) (db : Vacuum.SnapshotImage.Supported) : Bool :=
+  db.objects.all fun obj =>
+    match obj.schema.sql.bind interp, obj.tree?.map Vacuum.SnapshotImage.Tree.contents with
+    | some (.table t), some (.table _) =>
+      obj.schema.type == "table" && obj.schema.name == t.name &&
         t.rowidAlias.any (fun i => decide (i < t.arity))
-    | _ => false
+    | _, _ => false
 
 inductive Failure where
   | program | state | schema | integrity
-  | rebuild (reason : Vacuum.Error)
+  | rebuild (reason : Vacuum.SnapshotImage.Error)
   | inPlace (reason : Vacuum.InPlace.Failure)
   deriving Repr
 
 inductive Effect (interp : Integrity.Interpretation) (source : Bytes) where
   | replace (plan : Vacuum.InPlace.Candidate interp source)
-  | into (filename : String) (result : Vacuum.Result)
-      (built : Vacuum.compactInto source = .ok result)
+  | into (filename : String) (result : Vacuum.SnapshotImage.Result)
+      (built : Vacuum.SnapshotImage.compactInto source = .ok result)
       (input : check .full interp source = .pass)
       (output : check .full interp result.bytes = .pass)
 
@@ -41,7 +41,7 @@ def Effect.bytes {interp : Integrity.Interpretation} {source : Bytes} : Effect i
 structure Success (interp : Integrity.Interpretation) (source : Bytes) where
   state : State
   halted : state.halted = some 0
-  admitted : ∃ db, Vacuum.decodeSupported source = .ok db ∧ aliases interp db = true
+  admitted : ∃ db, Vacuum.SnapshotImage.decodeSupported source = .ok db ∧ aliases interp db = true
   effect : Effect interp source
 
 private def core (p : RawProgram) (s : State) (expected : Instruction) :
@@ -60,7 +60,7 @@ private def vacuum (interp : Integrity.Interpretation) (source : Bytes)
   if filename.isEmpty || filename.contains '\x00' then throw .state
   match hi : check .full interp source with
   | .pass =>
-    match hb : Vacuum.compactInto source with
+    match hb : Vacuum.SnapshotImage.compactInto source with
     | .error e => throw (.rebuild e)
     | .ok result =>
       match ho : check .full interp result.bytes with
@@ -82,7 +82,7 @@ The caller supplies a closed standalone snapshot. No filesystem is consulted. -/
     s ← core p s (.string8 literal reg)
   let some raw := p[s.pc]? | throw .program
   if raw != { opcode := .name "Vacuum", p2 := Int.ofNat reg } then throw .program
-  match hd : Vacuum.decodeSupported source with
+  match hd : Vacuum.SnapshotImage.decodeSupported source with
   | .error e => throw (.rebuild e)
   | .ok db =>
     if ha : aliases interp db = true then
