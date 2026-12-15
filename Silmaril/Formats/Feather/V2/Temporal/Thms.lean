@@ -13,6 +13,20 @@ namespace Silmaril.Formats.Feather.V2.Temporal
 
 open Arrow
 
+/-- Decode one independently assigned, aligned body in field order. -/
+theorem read_parsed {limits : ObservationLimits} {body : KBytes} {record : RecordBatch}
+    {fields : List MixedFlat.Timestamp.Field} {columns : List MixedFlat.Timestamp.Column}
+    (a : MixedFlat.Assignment record.rowCount (fields.map MixedFlat.Timestamp.Field.layout)
+      record.nodes [] record.buffers)
+    (wire : ColumnsWire body fields a.groups columns)
+    (wf : body.wf = true) (align : body.len % 8 = 0) (size : body.len ≤ limits.ipc.bodyBytes)
+    (ordered : BuffersFit body.len 0 record.buffers)
+    (width : fields.length ≤ limits.ipc.fields) (bound : record.rowCount ≤ limits.ipc.rows)
+    (r : record.rowCount ≤ limits.totalRows) (c : fields.length * record.rowCount ≤ limits.totalCells) :
+    MixedFlat.Timestamp.readParsed limits fields record body.len body =
+      .ok ⟨record.rowCount, columns⟩ :=
+  Proofs.Formats.Feather.V2.Temporal.read_parsed a wire wf align size ordered width bound r c
+
 /-- Bind normalized fields in order without changing names, units or annotations. -/
 theorem bind_fields {source : List SchemaReader.Field} {fields : List MixedFlat.Timestamp.Field}
     (wire : List.Forall₂ FieldWire source fields) (start : Nat) :
