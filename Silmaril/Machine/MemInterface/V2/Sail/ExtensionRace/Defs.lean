@@ -7,7 +7,7 @@ public import Silmaril.Machine.MemInterface.V2.Sail.RaceUB.Defs
 # Race policies on typed Sail extensions
 
 The scheduler keeps the full event word. Only the input to the happens-before
-monitor may omit an API event. See the [contract](../ExtensionRace.md).
+monitor may omit an API event. See the [contract](README.md).
 -/
 
 @[expose] public section

@@ -46,4 +46,12 @@ theorem ra_to_conflict (h : Checked .ra p P q q' m es u) :
     Checked .sc .conflict P q q' m es u :=
   checked_to_conflict ra_conflict_replay h
 
+/-- Hide parking and wake in a control graph that guesses their replies.
+The projection can introduce new schedules and faults. -/
+theorem erase_checked (h : Checked b p P q q' m es u) :
+    RaceLadder.Checked b p (Extension.hide P) q q' m (Extension.expand (fun _ => []) es) u := by
+  apply ExtensionRace.erase_checked (maps b) _ h
+  cases b <;> intro t c r f s v hh <;> change Relation.ReflTransGen _ s.1 v.1 <;>
+    rw [hh.2.2] <;> exact .refl
+
 end Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Futex

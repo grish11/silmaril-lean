@@ -32,6 +32,16 @@ theorem memory_conflict (maps : MemoryMaps M b) :
       (es.map Sum.inl) u ↔ RaceUB.Runs .conflict P q q' m es u :=
   (memory_checked maps).trans RaceLadder.checked_conflict_iff
 
+/-- One-way projection for mixed words. Every API step must be invisible
+to the monitor and project to independent propagation on the core state. -/
+theorem erase_checked (maps : MemoryMaps M b)
+    (api : ∀ {t c r f s v}, M.model.extra t c r f s v →
+      Relation.ReflTransGen (core b).env (maps.proj.fn s) (maps.proj.fn v))
+    {C : Program (Extension.sum x86Interface A) T Q} {ws : List (XEvent T ⊕ F)}
+    (h : Checked M (fun _ => none) p C q q' m ws u) :
+    RaceLadder.Checked b p (Extension.hide C) q q' m (Extension.expand (fun _ => []) ws) u :=
+  Proofs.erase_checked maps api h
+
 /-- Both horizontal WW arrows and the diagonal to SC conflict UB, for the
 same mixed word. Each vertical arrow is `base_to_checked`. -/
 theorem ww_ladder (B : RaceLadder.Model → Profile A T F)

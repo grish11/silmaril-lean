@@ -137,4 +137,32 @@ theorem memory_checked (maps : MemoryMaps M b) :
       RaceLadder.Checked b p P q q' m es u := by
   rw [Checked, RaceLadder.Checked, memory_fault maps, actions_left, memory_runs maps]
 
+omit [DecidableEq T] in
+private theorem actions_erase (ws : List (XEvent T ⊕ F)) :
+    actions (fun _ => none) ws = (Extension.expand (fun _ => []) ws).map Action.mem := by
+  induction ws with
+  | nil => rfl
+  | cons e ws ih =>
+    cases e with
+    | inl e => exact congrArg (Action.mem e :: ·) ih
+    | inr _ => exact ih
+
+theorem erase_checked (maps : MemoryMaps M b)
+    (api : ∀ {t c r f s v}, M.model.extra t c r f s v →
+      Relation.ReflTransGen (core b).env (maps.proj.fn s) (maps.proj.fn v))
+    {C : Program (Extension.sum x86Interface A) T Q} {ws : List (XEvent T ⊕ F)}
+    (h : Checked M (fun _ => none) p C q q' m ws u) :
+    RaceLadder.Checked b p (Extension.hide C) q q' m (Extension.expand (fun _ => []) ws) u := by
+  have project {xs a s} (path : Visible.Runs (run M C) (q, M.initial m) xs (a, s)) :
+      Visible.Runs ((Extension.hide C).run (core b).handle (core b).env)
+        (q, start b m) (Extension.expand (fun _ => []) xs) (a, maps.proj.fn s) := by
+    obtain ⟨zs, exec, eq⟩ := path
+    rw [← maps.proj_start m]
+    exact Extension.erase_visible M.model C maps.proj api ⟨zs, ungate exec, eq⟩
+  rcases h with ⟨pre, a, s, t, c, r, e, d, path, _, issue, obs, ok, hit⟩ | ⟨ok, s, path, done⟩
+  · rw [actions_erase] at ok hit
+    exact .inl (core_fault.mp ⟨_, a, _, t, c, r, e, d, project path, issue, obs, ok, hit⟩)
+  · rw [actions_erase] at ok
+    exact .inr ⟨ok, core_runs.mpr ⟨_, project path, maps.proj_finish s u done⟩⟩
+
 end Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Proofs
