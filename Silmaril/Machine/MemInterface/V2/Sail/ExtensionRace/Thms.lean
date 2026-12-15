@@ -76,4 +76,19 @@ theorem mixed_to_conflict (replay : Replay M N sync .conflict P q m)
     Checked N sync .conflict P q q' m es u :=
   checked_mono replay (writesOnly_to_conflict h)
 
+/-- The same clean replay suffices for full conflict UB and for WW-only UB. -/
+theorem checked_to_conflict (replay : Replay M N sync .conflict P q m)
+    (h : Checked M sync p P q q' m es u) : Checked N sync .conflict P q q' m es u := by
+  cases p with
+  | conflict => exact checked_mono replay h
+  | writesOnly => exact mixed_to_conflict replay h
+
+/-- DRF collapse for either policy. Safety is required only on the target
+of the conflict-clean replay. -/
+theorem checked_iff_of_safe (forward : Replay N M sync p P q m)
+    (back : Replay M N sync .conflict P q m) (safe : ¬ Fault N sync .conflict P q m) :
+    Checked M sync p P q q' m es u ↔ Runs N P q q' m es u :=
+  ⟨fun h => (checked_iff_of_no_fault safe).mp (checked_to_conflict back h),
+    fun h => checked_mono forward (base_to_checked h)⟩
+
 end Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace
