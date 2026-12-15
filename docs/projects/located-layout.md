@@ -76,7 +76,8 @@ and a `BoundaryPolicy abi`. The x86-64 Linux policy supplies minimums of
 `LargePageAligned` and 1 GiB for `HugePageAligned`. These are placement
 choices. The [examples](../../Silmaril/Prelude/LocatedLayout/Examples.lean)
 include a profile with a 16 KiB page. A literal requirement needs no
-boundary policy.
+boundary policy. Both partial queries propagate opaque, unknown and
+invalid-alignment errors without constructing total geometry.
 
 `stride l` rounds the width up to the least aligned spacing. For instance,
 `MinAligned 6 UInt32` on x86-64 has size 4, alignment 12 and stride 12.

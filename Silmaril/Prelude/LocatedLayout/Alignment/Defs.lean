@@ -95,4 +95,13 @@ instance [HasLayout T] [p : Resolve ScalarABI.Target.x86_64SysV r] :
 instance (abi : A) [HasLayoutIn abi T] [p : Resolve abi r] :
     HasLayoutIn abi (Realigned m r T) := ⟨m.apply p.multiple (layoutIn abi T)⟩
 
+/-- Changing the base requirement cannot complete an opaque or invalid layout. -/
+instance [HasPartialLayout T] [p : Resolve ScalarABI.Target.x86_64SysV r] :
+    HasPartialLayout (Realigned m r T) :=
+  ⟨(partialLayoutOf T).map (m.apply p.multiple)⟩
+
+instance (abi : A) [HasPartialLayoutIn abi T] [p : Resolve abi r] :
+    HasPartialLayoutIn abi (Realigned m r T) :=
+  ⟨(partialLayoutIn abi T).map (m.apply p.multiple)⟩
+
 end Silmaril.LocatedLayout

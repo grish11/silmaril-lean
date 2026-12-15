@@ -79,4 +79,13 @@ example : (layoutIn Board.custom (PageAligned Header)).toPair = (12, 16384) := b
 #check_failure layoutIn Target.win64 (Fixed 4 Header)
 #check_failure (0 : Alignment)
 
+inductive Opaque
+instance : HasPartialLayoutIn Target.x86_64SysV Opaque := ⟨.error .opaque⟩
+instance : HasPartialLayoutIn Board.custom Opaque := ⟨.error .unknown⟩
+
+example : partialLayoutOf (CacheAligned Opaque) = .error .opaque := rfl
+example : partialLayoutIn Board.custom (Unaligned Opaque) = .error .unknown := rfl
+example : partialLayoutOf (PageAligned Header) = .ok (layoutOf (PageAligned Header)) := rfl
+#check_failure layoutOf (Fixed 8 Opaque)
+
 end Silmaril.LocatedLayout.Examples
