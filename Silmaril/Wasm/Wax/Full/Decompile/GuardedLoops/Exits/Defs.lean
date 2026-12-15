@@ -22,7 +22,7 @@ def namedBlock (name : String) (z : Site) (l : LoopSites) (bs : List (Instr Loc)
 
 /-- The source derivation mentions no parser, allocator or numeric instruction. -/
 inductive Arm : List String → Tree → List (Instr Loc) → Prop where
-  | step : Arm [] .step []
+  | step {ns} : Arm ns .step []
   | exit {ns i name} (z) : Visible name ns i → Arm ns (.exit i) [branchTo name z]
   | op {ns p bs} (a z) : Arm ns p bs → Arm ns (.op a p) (Slots.stmt (a, z) :: bs)
   | nest {ns q p is bs} (x z l) : Arm (x :: ns) q is → Arm ns p bs →

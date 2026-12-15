@@ -12,7 +12,7 @@ def opening (v : Token) : List Token := [.quote, v, .colon, .do_, .lbrace] ++ he
 
 /-- The token grammar allows the parser's label identifiers and keywords, including shadowing. -/
 inductive Lines : List String → Tree → List Token → Prop where
-  | step : Lines [] .step []
+  | step {ns} : Lines ns .step []
   | exit {ns i v x} : Parse.identOrKeyword? v = some x → Visible x ns i →
       Lines ns (.exit i) [.brIf, .quote, v, .ident "k", .semi]
   | op {ns p ts} (a) : Lines ns p ts → Lines ns (.op a p) (Slots.kinds a ++ ts)
