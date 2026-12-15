@@ -10,7 +10,6 @@ installs no representation, selector or decoder instances.
 ```lean
 module
 public import Silmaril.Prelude.CUnion.Bridge.Thms
-public import Silmaril.Prelude.LayoutTree.Named.Defs
 public import Silmaril.Prelude.LayoutRep.Scalar
 import Silmaril.Prelude.CUnion.Bridge.Derive
 
@@ -53,7 +52,9 @@ selects i386 for the default and also uses an explicit ABI throughout.
   when `put i v` reconstructs the input. Give a concrete result type as in
   `sample?` when using the fields with other typeclasses.
 * `T.byArm` builds a dependent table in declaration order. Each argument
-  can also be named `on_<constructor>`. Use the same table builder for
+  can also be named by prefixing the full relative constructor name
+  with `on_`. For example, `a.b` and `«a.b»` use `on_a.b` and
+  `«on_a.b»` respectively. Use the same table builder for
   policies, selectors or proofs. A policy describes all valid images of
   the constructor's fields at the full resolved member layout.
 * `T.unionFrame abi policies` builds a bare frame. A tagged declaration

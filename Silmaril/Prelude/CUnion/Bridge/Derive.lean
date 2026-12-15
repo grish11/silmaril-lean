@@ -36,11 +36,12 @@ private def byArm (name : Name) (ctors : List Name) : MetaM Unit := do
   let value ← withLocalDecl `P .implicit (← mkArrow (fin n) (mkSort u)) fun p => do
     let mut type ← withLocalDeclD `i (fin n) fun i => mkForallFVars #[i] (mkApp p i)
     for i in (List.finRange n).reverse do
-      let label := Name.mkSimple ("on_" ++ (ctors.get i).getString!)
+      let key := (ctors.get i).replacePrefix name .anonymous
+      let label := key.replacePrefix key.getRoot (key.getRoot.appendBefore "on_")
       type := mkForall label .default (mkApp p (toExpr i)) type
     forallBoundedTelescope type (some n) fun xs _ => do
       mkLambdaFVars (#[p] ++ xs) (← table u p xs.toList)
-  emit name value [`u]
+  emit (name ++ `byArm) value [`u]
 
 private structure Branch where
   fields : Expr
@@ -116,7 +117,7 @@ private def generate (name : Name) : MetaM Unit := do
     throwError "c_union_bridge requires a declaration already derived with c_union"
   let n := ind.ctors.length
   let choose := name ++ `byArm
-  byArm choose ind.ctors
+  byArm name ind.ctors
   let bs ← ind.ctors.toArray.mapM branch
   let fields ← mkAppM ``List.get #[← mkListLit (mkSort 1) (bs.toList.map (·.fields))]
   let mk := mkApp4 (mkConst ``Arms.mk) (mkConst name) (mkNatLit n)

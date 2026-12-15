@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Prelude.CUnion.Bridge.Thms
-public import Silmaril.Prelude.LayoutTree.Named.Defs
 public import Silmaril.Prelude.LayoutRep.Scalar
 import Silmaril.Prelude.CUnion.Bridge.Derive
 

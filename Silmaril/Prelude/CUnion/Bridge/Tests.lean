@@ -74,6 +74,19 @@ example : Frame Sample (layoutOf Sample) := by
   fail_if_success exact Sample.unionFrame Target.i386SysV (samples Target.i386SysV) (layoutRep UInt8)
   exact frame Target.i386SysV
 
+-- Preserve complete relative names, including the distinction between
+-- nested namespaces and a literal dot in a single identifier.
+@[c_union tagged UInt8 (a.b = 1, c.b = 9, «a.b» = 4), c_union_bridge]
+private inductive Qualified where
+  | a.b (v : UInt8)
+  | c.b (v : UInt8)
+  | «a.b» (v : UInt8)
+
+def byName : Fin 3 → Nat :=
+  Qualified.byArm (on_c.b := 2) («on_a.b» := 3) (on_a.b := 1)
+
+example : [byName 0, byName 1, byName 2] = [1, 2, 3] := rfl
+
 inductive Command where
   | stop
   | send (kind : UInt8) (channel : UInt8) (value : UInt16)
