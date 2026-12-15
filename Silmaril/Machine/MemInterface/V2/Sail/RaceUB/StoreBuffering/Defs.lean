@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Machine.MemInterface.V2.Sail.StoreBuffering.Thms
+public import Silmaril.Machine.MemInterface.V2.Sail.RA.Litmus.Thms
 public import Silmaril.Machine.MemInterface.V2.Sail.RaceUB.RA.Thms
 
 /-! # The two race policies on the existing shared WHILE litmus -/
@@ -21,7 +21,6 @@ def start : While.Code x86Interface := ByteWhile.parallel (ByteWhile.x86 address
 def outcomes (policy : Policy) : Set (List UInt8) :=
   {xs | ∃ es u, Runs policy scheduler start .skip Litmus.zeroMem es u ∧ es.flatMap loaded = xs}
 
-def raOutcomes : Set (List UInt8) :=
-  {xs | ∃ es u, RA.Runs scheduler start .skip Litmus.zeroMem es u ∧ es.flatMap loaded = xs}
+abbrev raOutcomes := RA.Litmus.sbOutcomes program
 
 end Silmaril.Machine.MemInterface.V2.Sail.RaceUB.StoreBuffering

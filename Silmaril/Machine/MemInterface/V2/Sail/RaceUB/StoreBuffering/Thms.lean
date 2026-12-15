@@ -21,7 +21,7 @@ theorem ww_forbidden : [0, 0] ∉ outcomes .writesOnly :=
   Proofs.ww_forbidden
 
 theorem ra_allowed : [0, 0] ∈ raOutcomes :=
-  Proofs.ra_allowed
+  RA.Litmus.tso_subset_sb _ Sail.StoreBuffering.tso_allowed
 
 /-- Write/write UB alone cannot simulate RA when other accesses behave as SC. -/
 theorem ra_not_subset_sc_ww : ¬ raOutcomes ⊆ outcomes .writesOnly :=

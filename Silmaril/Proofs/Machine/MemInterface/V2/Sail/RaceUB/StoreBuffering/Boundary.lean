@@ -42,13 +42,12 @@ theorem ww_forbidden : [0, 0] ∉ outcomes .writesOnly := by
   exact sc_forbidden ((Observation.mem_instructions ..).mpr
     ⟨es, u, (runs_iff_of_no_fault (no_ww_fault SCStep Litmus.zeroMem)).mp run, trivial, eq⟩)
 
-theorem ra_allowed : [0, 0] ∈ raOutcomes := by
-  obtain ⟨es, s, run, drained, eq⟩ := (Observation.mem_instructions ..).mp tso_allowed
-  exact ⟨es, s.memory, RA.of_tso run drained, eq⟩
-
 theorem conflict_fault : Fault scheduler.schedule Action.mem .conflict SCStep start Litmus.zeroMem := by
-  obtain ⟨es, u, run, eq⟩ := ra_allowed
-  rcases of_ra run with fault | ⟨hc, _, m, hm, rfl⟩
+  have both := RA.Litmus.tso_subset_sb _ tso_allowed
+  unfold RA.Litmus.sbOutcomes RA.outcomes at both
+  obtain ⟨es, s, run, _, eq⟩ := (Observation.mem_instructions ..).mp both
+  have ra : RA.Runs scheduler start .skip Litmus.zeroMem es (RA.finalMem s) := ⟨s, run, rfl⟩
+  rcases of_ra ra with fault | ⟨hc, _, m, hm, _⟩
   · exact fault
   · exact (sc_forbidden ((Observation.mem_instructions ..).mpr
       ⟨es, m, (Visible.sc_iff ..).mpr ⟨hc, hm⟩, trivial, eq⟩)).elim

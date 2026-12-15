@@ -93,10 +93,72 @@ edge. Control supplies the child code and the completion criterion.
 Synchronization is visible and separate from byte memory. Check protocol
 legality via the schedule, since the HB detector alone only processes edges.
 
+## Why RA observations survive
+
+The [RA handler](RA.md) gives each store a fresh modification stamp and
+each read a view acquired from its sources. The inclusion compares **two
+interpretations** of the same standalone requests. A release/acquire
+transfer in the source memory model does not turn a plain load or store
+into a synchronization operation for the target race detector.
+
+[RaceUB.RA.Thms](RaceUB/RA/Thms.lean) exposes the following results.
+
+| Theorem | Scope |
+| --- | --- |
+| `ra_replay` | A clean RA word over the original interface replays on SC with exactly the same final partial byte heap. |
+| `of_ra` | Every finite `RA.Runs` observation lies in `Runs .conflict`. |
+| `ra_iff_sc_of_no_fault` | If no SC prefix can reach a first conflict then RA and SC agree, including all returned bytes and the final heap. |
+| `Protocol.ra_replay`, `Protocol.of_ra` | Replay and inclusion for the typed extension, preserving even the synchronization events and the protocol endpoints. |
+
+[The proof](../../../../Proofs/Machine/MemInterface/V2/Sail/RaceUB/RA/Replay.lean)
+tracks a witness for each byte whose latest stamp is nonzero. Some previous
+covering write has brought every channel it reaches up to that stamp.
+A clean access must have received that write. The RA read bounds therefore
+force the latest byte, and a clean store advances every byte in its span.
+The other bytes keep their witnesses. At synchronization the receiving
+channel joins the publishing view by pointwise maximum. This preserves
+the invariant even through multiple transfers. No assumption requires
+arbitrary RA stores to arrive in modification order.
+
+For an unclean word, only the prefix before its first racing offer
+replays. The target then has a reachable fault. This argument does not
+assume that the racing reply could have been returned by SC.
+
+The [synchronized RA machine](RaceUB/RA/Defs.lean) keeps the original RA
+state plus a view per mutex. It delegates all memory instructions to
+`RA.Step` and transfers views along the same edges as the detector.
+Finish preserves the terminating thread's view for join. The common
+control projection validates all protocol transitions before either
+memory semantics uses them. There is no TSO synchronization protocol
+in these results.
+
+For the original interface, compose `Visible.of_sc`, `RA.of_tso` and
+`of_ra` to obtain SC ⊆ drained TSO ⊆ RA ⊆ plain conflict-UB. The TSO
+endpoint must have empty buffers when its heap is observed. For an
+undrained finite prefix, `RA.of_tso_prefix` preserves the instruction
+word and control state using a heap reached by subsequent flushes.
+
+## Why write/write UB alone is insufficient over SC
+
+[StoreBuffering](RaceUB/StoreBuffering/Thms.lean) uses the existing
+[shared WHILE litmus](StoreBuffering/Defs.lean). Each thread stores one to
+its own byte and then reads the other. `Footprint.Within` checks a bound on
+every possible offer in the lowered trees. [Footprint.no_fault](RaceUB/Footprint/Thms.lean)
+proves absence of reachable faults whenever potentially conflicting accesses
+have the same issuer. It applies to all finite control prefixes, including
+ones where replies might block completion.
+
+`StoreBuffering.no_ww_fault` proves the two bytes have separate writers
+for any baseline. `StoreBuffering.ra_not_subset_sc_ww` separates the
+models even when only the replies of completing executions are observed.
+RA can return two zero bytes, whereas SC with just WW faults cannot.
+`StoreBuffering.conflict_fault` proves an SC-reachable conflict.
+
 ## Build
 
 ```sh
-lake build --wfail +Silmaril.Machine.MemInterface.V2.Sail.RaceUB.Checks
+lake build --wfail +Silmaril.Machine.MemInterface.V2.Sail.RaceUB.Checks \
+  +Silmaril.Machine.MemInterface.V2.Sail.RaceUB.StoreBuffering.Thms
 ```
 
 Import [RaceUB.Thms](RaceUB/Thms.lean) for the public statements.
