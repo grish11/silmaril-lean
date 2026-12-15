@@ -30,13 +30,21 @@ theorem witnessed_iff (hi : Installed s a b) (h : Run (eval (profile o) noHost a
 
 /-- The only realization premise concerns the imported word. -/
 theorem simulation (word : Reusable o a I) :
-    Exact (eval (profile o) noHost a) (fun s q => Call (profile o) noHost (modInst a b) s (encode q)) (Rep a b I) :=
+    Exact (eval (profile o) noHost a)
+      (fun s q => Call (profile o) noHost (modInst a b) s (encode q)) (Rep a b I) :=
   Proofs.simulation word
 
 /-- Equality of observations down to the entire final store. -/
 theorem sessions_iff (word : Reusable o a I) (hi : Installed s a b) (hs : I s) :
-    Run (eval (profile o) noHost a) s qs t rs ↔ Run (Call (profile o) noHost (modInst a b)) s (qs.map encode) t rs :=
+    Run (eval (profile o) noHost a) s qs t rs ↔
+      Run (Call (profile o) noHost (modInst a b)) s (qs.map encode) t rs :=
   Proofs.sessions_iff word hi hs
+
+/-- Totality on the invariant, with an installed interpreter in the final store. -/
+theorem completes (word : Reusable o a I) (hi : Installed s a b) (hs : I s) (qs : List Input) :
+    ∃ t rs, Run (Call (profile o) noHost (modInst a b)) s (qs.map encode) t rs ∧
+      Installed t a b ∧ I t :=
+  Proofs.completes word hi hs qs
 
 theorem example_reusable (e : Example) (o : GrowOracle) :
     Reusable o 0 (fun s => s = linked (e.store H) 0) :=

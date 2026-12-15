@@ -60,7 +60,8 @@ private theorem run_restores (word : Reusable o a I) {c st r} (hs : I s)
   | abrupt _ call _ => exact restores word hs call
 
 theorem simulation (word : Reusable o a I) :
-    Exact (eval (profile o) noHost a) (fun s q => Call (profile o) noHost (modInst a b) s (encode q)) (Rep a b I) := by
+    Exact (eval (profile o) noHost a)
+      (fun s q => Call (profile o) noHost (modInst a b) s (encode q)) (Rep a b I) := by
   refine Exact.of_forward ?_ ?_ (fun l r => Call.unique l r)
   · rintro _ _ ⟨rfl, _, hs⟩ q
     obtain ⟨t, r, h⟩ := ForthLinked.exists_run (finishes word) hs q.1 q.2
@@ -73,7 +74,8 @@ theorem simulation (word : Reusable o a I) :
       run_restores word hs h⟩
 
 theorem sessions_iff (word : Reusable o a I) (hi : Installed s a b) (hs : I s) :
-    Run (eval (profile o) noHost a) s qs t rs ↔ Run (Call (profile o) noHost (modInst a b)) s (qs.map encode) t rs := by
+    Run (eval (profile o) noHost a) s qs t rs ↔
+      Run (Call (profile o) noHost (modInst a b)) s (qs.map encode) t rs := by
   rw [← Run.map_iff]
   have hr : Rep a b I s s := ⟨rfl, hi, hs⟩
   constructor
@@ -83,6 +85,18 @@ theorem sessions_iff (word : Reusable o a I) (hi : Installed s a b) (hs : I s) :
   · intro h
     obtain ⟨_, r, rfl, _⟩ := (simulation word).runs.backward hr h
     exact r
+
+theorem completes (word : Reusable o a I) (hi : Installed s a b) (hs : I s) (qs : List Input) :
+    ∃ t rs, Run (Call (profile o) noHost (modInst a b)) s (qs.map encode) t rs ∧
+      Installed t a b ∧ I t := by
+  induction qs generalizing s with
+  | nil => exact ⟨s, [], .nil _, hi, hs⟩
+  | cons q qs ih =>
+    obtain ⟨u, r, h⟩ := ForthLinked.exists_run (finishes word) hs q.1 q.2
+    have step : eval (profile o) noHost a s q u (.done r) := ⟨_, h, rfl⟩
+    obtain ⟨_, call, _, hi', hiu⟩ := (simulation word).forward ⟨rfl, hi, hs⟩ step
+    obtain ⟨t, rs, rest, end_⟩ := ih hi' hiu
+    exact ⟨t, _, .cons call rest, end_⟩
 
 theorem example_reusable (e : Example) (o : GrowOracle) :
     Reusable o 0 (fun s => s = linked (e.store H) 0) := by
