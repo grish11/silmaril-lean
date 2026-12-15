@@ -83,12 +83,21 @@ successful indexed lookup preserves the path and fits inside the C object.
 
 The [type indices and build metadata](../../../Silmaril/Formats/Sqlite/ABI/Object/Defs.lean)
 record version strings, version numbers, source IDs and defines. `Stable`
-re-exports the header declarations shared by these two stock releases.
-It makes no promise about earlier headers, later versions or build flags.
+re-exports the catalogued `sqlite3.h` object declarations shared by these
+two stock releases. This covers neither the entire public API nor the
+complete, release-specific `sqlite3ext.h` function table. It makes no
+promise about earlier headers, later versions or other build flags.
 `V35401` re-exports the original internal declarations. The unqualified
 internal codes continue to mean 3.54.1. `V35300` supplies the differing
-3.53.0 types. For all other probed records the earlier check reuses the
-original codes.
+3.53.0 types. Both releases expose the original constructor names under
+`InternalStruct` and `InternalUnion`. For example,
+`Object V35300.InternalStruct.value` is the same type as
+`Object V35401.InternalStruct.value`. The earlier namespace exports
+individual constructors so that `V35300.InternalStruct.backup` resolves
+to the 3.53.0 variant. `V35401.struct_instances`,
+`V35401.union_instances` and `V35300.changed_instances` prove equality
+of the inferred default and explicit-ABI tree providers with the
+corresponding `Object` providers.
 
 | Type in either release namespace | 3.53.0 | 3.54.1 |
 | --- | --- | --- |

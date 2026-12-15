@@ -99,14 +99,19 @@ inductive Variant where
   | backup | p4 | vdbeOp
   deriving DecidableEq, Repr
 
-abbrev Backup := Object Variant.backup
-abbrev P4 := Object Variant.p4
-abbrev VdbeOp := Object Variant.vdbeOp
+abbrev Changed (v : Variant) := Object v
+
+abbrev Backup := Changed .backup
+abbrev P4 := Changed .p4
+abbrev VdbeOp := Changed .vdbeOp
 
 def Variant.current : Variant → Aggregate
   | .backup => .internal .backup
   | .p4 => .union .p4
   | .vdbeOp => .internal .vdbeOp
+
+/-- The C spelling is shared even when the declaration changes. -/
+def Variant.cName (v : Variant) : String := v.current.cName
 
 /-- The two extra pointer arms occur between z and pFunc. -/
 def p4Fields : List (String × Atom) :=
@@ -115,6 +120,19 @@ def p4Fields : List (String × Atom) :=
 
 def backupFields : List (String × Member) :=
   InternalStruct.backup.fields.filter (fun f => f.1 != "zDestDb")
+
+/-! Re-export individual codes. Exporting the whole newer enum here would
+also expose the wrong declarations for backup, vdbeOp and p4. -/
+namespace InternalStruct
+export Silmaril.SqliteABI.InternalStruct
+  (value context str funcDef walIndexHdr cellInfo hiddenIndexInfo)
+export V35300.Variant (backup vdbeOp)
+end InternalStruct
+
+namespace InternalUnion
+export Silmaril.SqliteABI.InternalUnion (memValue funcLinks)
+export V35300.Variant (p4)
+end InternalUnion
 
 end V35300
 end Silmaril.SqliteABI

@@ -92,17 +92,36 @@ theorem V35401.struct_tree (s : InternalStruct) :
 theorem V35401.union_tree (u : InternalUnion) :
     treeIn abi (V35401.Union u) = treeIn abi (Object (Aggregate.union u)) := rfl
 
+/-- Version aliases reuse the original providers, including their layout proofs. -/
+theorem V35401.struct_instances (s : InternalStruct) :
+    (inferInstance : HasLayoutTree (V35401.Struct s) Atom) =
+      (inferInstance : HasLayoutTree (Object s) Atom) ∧
+    (inferInstance : HasLayoutTreeIn abi (V35401.Struct s) Atom) =
+      (inferInstance : HasLayoutTreeIn abi (Object s) Atom) := ⟨rfl, rfl⟩
+
+theorem V35401.union_instances (u : InternalUnion) :
+    (inferInstance : HasLayoutTree (V35401.Union u) Atom) =
+      (inferInstance : HasLayoutTree (Object u) Atom) ∧
+    (inferInstance : HasLayoutTreeIn abi (V35401.Union u) Atom) =
+      (inferInstance : HasLayoutTreeIn abi (Object u) Atom) := ⟨rfl, rfl⟩
+
+theorem V35300.changed_instances (v : V35300.Variant) :
+    (inferInstance : HasLayoutTree (V35300.Changed v) Atom) =
+      (inferInstance : HasLayoutTree (Object v) Atom) ∧
+    (inferInstance : HasLayoutTreeIn abi (V35300.Changed v) Atom) =
+      (inferInstance : HasLayoutTreeIn abi (Object v) Atom) := ⟨rfl, rfl⟩
+
 theorem V35300.p4_tree :
-    treeIn abi V35300.P4 = namedRecord InternalUnion.p4.cName .union V35300.p4Fields.get
+    treeIn abi V35300.P4 = namedRecord V35300.Variant.p4.cName .union V35300.p4Fields.get
       (fun a => treeIn abi (Object a)) := rfl
 
 theorem V35300.backup_tree :
-    treeIn abi V35300.Backup = namedRecord InternalStruct.backup.cName .struct
+    treeIn abi V35300.Backup = namedRecord V35300.Variant.backup.cName .struct
       V35300.backupFields.get (fun m => treeIn abi (Object m)) := rfl
 
 theorem V35300.vdbeOp_tree :
-    treeIn abi V35300.VdbeOp = namedRecord InternalStruct.vdbeOp.cName .struct
-      InternalStruct.vdbeOp.fields.get (fun
+    treeIn abi V35300.VdbeOp = namedRecord V35300.Variant.vdbeOp.cName .struct
+      V35401.InternalStruct.vdbeOp.fields.get (fun
         | .embedded .p4 => treeIn abi V35300.P4
         | m => treeIn abi (Object m)) := rfl
 

@@ -31,10 +31,16 @@ example (s : InternalStruct) :
 
 -- Even tags completed in the private source have no total *header* instance.
 example : True := by
-  fail_if_success have := inferInstanceAs (HasLayout (Stable.Opaque .value))
-  fail_if_success have := inferInstanceAs (HasLayoutIn sysv (Stable.Opaque .backup))
+  fail_if_success have := (inferInstance : HasLayout (Stable.Opaque .value))
+  fail_if_success have := (inferInstance : HasLayoutIn sysv (Stable.Opaque .backup))
   trivial
 
+-- The older release reuses unchanged private codes and exports its own changed ones.
+example : Object V35300.InternalStruct.value = V35401.Struct .value := rfl
+example : Object V35300.InternalUnion.memValue = V35401.Union .memValue := rfl
+example : Object V35300.InternalStruct.backup = V35300.Backup := rfl
+example : Object V35300.InternalStruct.vdbeOp = V35300.VdbeOp := rfl
+example : Object V35300.InternalUnion.p4 = V35300.P4 := rfl
 example : treeOf V35401.Backup = treeOf (Object V35401.InternalStruct.backup) := rfl
 example : treeIn abi V35401.P4 = treeIn abi (Object V35401.InternalUnion.p4) := rfl
 example : treeOf (Object Stable.Alias.callback) = treeOf (Stable.Typedef .callback) := rfl

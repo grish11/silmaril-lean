@@ -73,13 +73,13 @@ def Aggregate.placement (abi : A) [ABI.Aligned abi Atom] (r : Aggregate) : CLayo
 namespace V35300
 
 def p4Tree (storage : Atom → Layout) : Tree Atom :=
-  namedRecord InternalUnion.p4.cName .union p4Fields.get (fun a => a.tree storage)
+  namedRecord Variant.p4.cName .union p4Fields.get (fun a => a.tree storage)
 
 def Variant.tree (v : Variant) (storage : Atom → Layout) : Tree Atom :=
   match v with
   | .p4 => p4Tree storage
-  | .backup => namedRecord v.current.cName .struct backupFields.get (fun m => m.tree storage)
-  | .vdbeOp => namedRecord v.current.cName .struct InternalStruct.vdbeOp.fields.get fun
+  | .backup => namedRecord v.cName .struct backupFields.get (fun m => m.tree storage)
+  | .vdbeOp => namedRecord v.cName .struct V35401.InternalStruct.vdbeOp.fields.get fun
     | .embedded .p4 => p4Tree storage
     | m => m.tree storage
 
