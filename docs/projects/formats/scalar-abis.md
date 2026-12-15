@@ -18,8 +18,9 @@ alignment.
 | `x86_64SysV` | LP64 | (8, 8) | (8, 8) | (8, 8) |
 | `win64` | Microsoft x64 LLP64 | (4, 4) | (8, 8) | (8, 8) |
 
-- `CScalar` keeps plain, signed and unsigned char distinct. Char occupies
+- `CScalar` keeps plain, signed and unsigned char distinct. C `char` occupies
   one byte, short two, and int and float four, each aligned to its size.
+  For Lean `Char` and UTF-8 compatibility, see [object layouts](../object-layout.md#character-compatibility).
   Unsigned ranks follow the corresponding signed ranks. `.pointer` models
   `void *`. There are no tags for long double, enums, bit-fields or vectors.
 - `CInt128.signed` and `.unsigned` model GNU C's

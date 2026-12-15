@@ -6,6 +6,24 @@ geometry. `Silmaril.Layout` is the existing
 Its byte size can be zero. Its byte alignment is positive. Neither establishes
 a byte encoding, a valid C declaration or a safe cast.
 
+## Where to start
+
+Prefix each import below with `Silmaril.`.
+
+| Task | Import |
+| --- | --- |
+| [SQLite header and versioned internals](formats/sqlite-abi.md) · [extension table](formats/sqlite-extension-abi.md) | `Formats.Sqlite.ABI.Layout.Thms` · `Formats.Sqlite.ExtensionABI.Thms` |
+| [glibc declarations](formats/libc-layout.md) · [checked Rust allocations](formats/rust-layout.md) | `Prelude.LibC.Thms` · `Prelude.RustLayout.Thms` |
+| [C records](formats/c-layout.md) · [named trees and paths](layout-trees.md) | `Prelude.CLayout.Thms` · `Prelude.LayoutTree.Thms` |
+| Derive [structs](byte-struct-derive.md), [unions](formats/c-union.md) or [integer tags and flags](c-enum.md) | `Prelude.ByteStruct.Derive` · `Prelude.CUnion.Derive` · `Prelude.CEnum.Derive` |
+| [Bounded layout families and tree projections](layout-families.md) | `Prelude.LayoutTree.Normal.Family` |
+| [Type families](type-families.md) · [aligned locations](located-layout.md) | `Prelude.TypeFamily.Thms` · `Prelude.LocatedLayout.Thms` |
+
+For valid images and padding, see [byte representations](layout-representations.md),
+[union discriminators](formats/c-union-rep.md) and [shared images](layout-pun.md).
+Use [`Prelude.CUnion.Bridge.Derive`](formats/c-union-bridge.md) to connect
+a derived union to explicit byte policies.
+
 ## Choose the query
 
 | Input | Provider | Query |
@@ -30,6 +48,7 @@ also governs derived size and partial default queries. It does not supply
 explicit profile instances.
 
 ```lean
+module
 import Silmaril.Prelude.Layout.Defs
 
 open Silmaril
@@ -39,6 +58,47 @@ abbrev CLong := CLayout.Ranked .long Int64
 example : (layoutOf CLong).toPair = (8, 8) := rfl
 example : (layoutIn ScalarABI.Target.win64 CLong).toPair = (4, 4) := rfl
 ```
+
+## Follow a SQLite member
+
+`treeOf T` uses the type's default. `treeIn abi T` resolves nested leaves
+under a [scalar table](formats/scalar-abis.md), [compiler profile](formats/target-triples.md)
+or custom ABI. This keeps the declaration fixed. Select the release and flags separately.
+
+```lean
+module
+import Silmaril.Formats.Sqlite.ABI.Layout.Thms
+import Silmaril.Formats.Sqlite.ABI.Layout.Normal
+open Silmaril SqliteABI
+
+example (s : PublicStruct) :
+    (conjOf (Stable.Struct s)).general = (treeOf (Stable.Struct s)).general :=
+  conjOf_general _
+
+example : ((treeOf V35401.VdbeOp).leafAt? [6, 3]).map (fun x => (x.id, x.offset)) =
+    some (.ptr "FuncDef *", 16) := by decide +kernel
+example : (layoutIn ScalarABI.Target.i386SysV (Stable.Pointer .stmt)).size = 4 := rfl
+```
+
+The zero-based path selects `VdbeOp.p4.pFunc` in stock 3.54.1. In 3.53.4
+it selects `pI64` at the same offset. Neither lookup reads the active tag.
+`Stable.Opaque .apiRoutines` stays incomplete when the extension header
+supplies `ExtensionABI.V35401.sqlite3_api_routines`.
+
+`conjOf` and `conjIn` require evidence that the tree has no unions.
+`@[c_struct]` generates this evidence for shapes it can verify, including
+nested structs. SQLite provides it for public structs and selected internals.
+Import `Silmaril.Formats.Sqlite.ExtensionABI.Normal` for extension slots and
+tables. Use `dnfOf` or `dnfIn` for alternatives such as `V35401.VdbeOp`.
+
+## Character compatibility
+
+C plain `char` occupies one byte. [`Prelude.Niche.Layout`](formats/fixed-width-niches.md)
+gives Lean `Char` four-byte geometry on the native tables, like Rust `char`.
+In [`Prelude.Unicode.Thms`](formats/unicode-framing.md), `Blob.bytes c` for a
+`Char` now emits the Unicode scalar as a little-endian UInt32. To preserve
+earlier UTF-8 bytes, use `Blob.bytes (Blob.UTF8.mk c)` or
+`Blob.bytes (cs.map Blob.UTF8.mk)`. `String` still uses UTF-8.
 
 ## Type codes and placement
 
@@ -97,6 +157,27 @@ along an ID map. `Table.satisfies_of_hom` proves that a satisfied request
 remains satisfied when more entries become known.
 
 ## Verify
+
+On Linux x86-64, run the [local checks](../../tests/formats/object-layout/check.sh)
+from the repository root with [pinned Lean](../../lean-toolchain), GCC, Clang and Python 3.
+Both modes build topic axiom audits with `--wfail`, compile the
+[fixture](../../tests/formats/object-layout/LayoutFixture.lean) and
+[consumer](../../tests/formats/object-layout/LayoutImports.lean)
+with warnings as errors and replay both over compiled imports.
+
+```bash
+# C fixtures and checked-in SQLite 3.54.1, without Docker or SQLite downloads
+tests/formats/object-layout/check.sh --quick
+
+# C and union fixtures, Rust, glibc, and five SQLite core and extension releases
+RUSTUP_TOOLCHAIN=1.100.1 tests/formats/object-layout/check.sh --pinned
+```
+
+The second command needs the [Rust targets](formats/rust-layout.md#compiler-comparison),
+curl, unzip, network access and Docker. SQLite and glibc use pinned compiler
+images. The other probes use local tools. Agreement covers the tested sources and flags.
+
+### Replay the geometry modules
 
 The [examples](../../Silmaril/Prelude/Layout/Examples.lean) query a nested
 struct and union from the [native compiler fixtures](formats/c-layout.md)
