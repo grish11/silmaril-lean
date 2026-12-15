@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Elf.Link.Storeld.Compose.Defs
+public import Silmaril.Elf.Link.Storeld.Example.Files.Defs
 
 @[expose] public section
 
@@ -45,10 +46,5 @@ def trivialLibrary (im : Image) (base : Word) : LibModule where
   Inv _ := True
   local_ := fun _ _ _ _ _ _ => ⟨True.intro, rfl⟩
   fns := []
-
-/-- Assemble disjoint byte extents into a Blob. Each extent is a little-endian
-integer, so the zero padding between program headers, metadata and code is implicit. -/
-def fixtureBlob (len : Nat) (extents : List (Nat × Nat)) : X86.Link.Blob :=
-  ⟨extents.foldl (fun n (off, bytes) => n ||| (bytes <<< (8 * off))) 0, len⟩
 
 end Silmaril.Elf.Link.Storeld.Example
