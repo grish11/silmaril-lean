@@ -1,10 +1,9 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.FnBodyRoundTrip.Named
-import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.FnBodyRoundTrip.Named
-
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.FnBodyRoundTrip.Defs
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.FieldRoundTrip.Thms
+import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.FnBodyRoundTrip.Named
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.ParamFnBodyRoundTrip
 
 /-! # Function fields with statement-list bodies in the end-to-end source round trip

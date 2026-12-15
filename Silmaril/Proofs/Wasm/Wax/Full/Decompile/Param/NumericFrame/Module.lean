@@ -7,6 +7,9 @@ import Silmaril.Wasm.Wax.Full.Decompile.Param.DResolve.Thms
 
 @[expose] public section
 
+/-! Signature checks, both lowering passes, and the final checks for synthesized fields. Explicit
+type uses leave the remapping unchanged even at arity zero. -/
+
 namespace Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame
 
 open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile

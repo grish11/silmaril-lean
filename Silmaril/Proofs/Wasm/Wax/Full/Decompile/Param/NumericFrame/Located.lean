@@ -6,6 +6,9 @@ import Silmaril.Wasm.Wax.Full.Decompile.Param.ConstReloc.Thms
 
 @[expose] public section
 
+/-! Invert relocation while retaining all parser locations. Each parameter vector relates the
+located syntax to its ordered integer widths. -/
+
 namespace Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame
 
 open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile
@@ -20,7 +23,7 @@ def paramAt (n : Bool) (k : Nat) (t : Wasm.IntType) (x l : Loc) : ParamAt :=
 
 inductive At (n : Bool) : Nat → List Wasm.IntType → List ParamAt → Prop
   | nil k : At n k [] []
-  | cons {k t ts ps} (x l) (tail : At n (k+1) ts ps) : At n k (t::ts) (paramAt n k t x l :: ps)
+  | cons {k t ts ps} (x l) (tail : At n (k + 1) ts ps) : At n k (t :: ts) (paramAt n k t x l :: ps)
 
 structure TyAt where
   field : Loc
@@ -59,16 +62,15 @@ private def eraseParam (p : ParamAt) : ParamAt :=
 private def canonical (n : Bool) (ts : List Wasm.IntType) (k : Nat) :=
   (ts.zipIdx k).map fun p => paramAt n p.2 p.1 Loc.dummy Loc.dummy
 
-theorem ident_inv {x : Ident} {s : String} (h : relocIdent Loc.dummy x = Convert.ident s) :
+private theorem ident_inv {x : Ident} {s : String} (h : relocIdent Loc.dummy x = Convert.ident s) :
     x = ⟨s, x.loc⟩ := by
   obtain ⟨d, l⟩ := x
   simp only [relocIdent, Convert.ident, Convert.L, Located.noLoc, Located.mk.injEq] at h
   simp [h.1]
 
-theorem valType_num {v : ValType} {t : Silmaril.Wasm.IntType}
+private theorem valType_num {v : ValType} {t : Silmaril.Wasm.IntType}
     (h : relocValType Loc.dummy v = Convert.numType (.int t)) : v = Convert.numType (.int t) := by
   cases t <;> cases v <;> simp_all [relocValType, Convert.numType]
-
 
 private theorem at_inv {n} {ts : List Wasm.IntType} {ps : List ParamAt} {k}
     (h : ps.map eraseParam = canonical n ts k) : At n k ts ps := by
@@ -78,7 +80,7 @@ private theorem at_inv {n} {ts : List Wasm.IntType} {ps : List ParamAt} {k}
     cases ps with
     | nil => simp [canonical] at h
     | cons p ps =>
-      change eraseParam p :: ps.map eraseParam = paramAt n k t _ _ :: canonical n ts (k+1) at h
+      change eraseParam p :: ps.map eraseParam = paramAt n k t _ _ :: canonical n ts (k + 1) at h
       obtain ⟨hp, ht⟩ := List.cons.inj h
       obtain ⟨⟨o, v⟩, l⟩ := p
       have hv := valType_num (congrArg (fun a => a.desc.2) hp)

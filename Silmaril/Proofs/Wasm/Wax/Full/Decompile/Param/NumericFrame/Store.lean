@@ -5,6 +5,9 @@ public import Silmaril.Wasm.Wax.Full.Decompile.Param.OpTreeElabInt.Thms
 
 @[expose] public section
 
+/-! Preservation of independent integer types in the elaborator store. Updating a root or joining
+two classes preserves the prefix and every link within each operand. -/
+
 namespace Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame
 
 open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Elab

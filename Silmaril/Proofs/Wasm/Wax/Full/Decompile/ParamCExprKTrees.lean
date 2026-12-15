@@ -109,7 +109,8 @@ private theorem not_fixed_indexed (ch : Char) (hh : ch = 'f' ∨ ch = 'x') (ds :
   rw [he] at h
   simp at h
 
-private theorem identOk_indexed (ch : Char) (hh : ch = 'f' ∨ ch = 'x') (ds : List Char) (hd : ∀ d ∈ ds, d.isDigit = true) (c : Char)
+private theorem identOk_indexed (ch : Char) (hh : ch = 'f' ∨ ch = 'x') (ds : List Char)
+    (hd : ∀ d ∈ ds, d.isDigit = true) (c : Char)
     (hc : idCont c = false) :
     IdentOk (String.ofList (ch :: '_' :: ds)) c = true := by
   have hall : ∀ d ∈ ds, idCont d = true ∧ d.toNat < 128 := fun d h =>
@@ -117,7 +118,7 @@ private theorem identOk_indexed (ch : Char) (hh : ch = 'f' ∨ ch = 'x') (ds : L
   simp only [IdentOk, String.toList_ofList, not_fixed_indexed ch hh, noLonger_indexed ch hh, hc]
   rcases hh with rfl | rfl <;> simp [List.all_eq_true, PlainStart] <;>
     exact ⟨⟨⟨by decide, by decide⟩, by decide, (fun x hx => (hall x hx).1)⟩,
-    (fun x hx => (hall x hx).2)⟩
+      (fun x hx => (hall x hx).2)⟩
 
 theorem funcName_eq (i : Nat) :
     Convert.funcName i = String.ofList ('f' :: '_' :: Nat.toDigits 10 i) := by

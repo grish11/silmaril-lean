@@ -6,6 +6,9 @@ import Silmaril.Wasm.Wax.Full.Compile.Bridge.Instr.Thms
 
 @[expose] public section
 
+/-! Resolve the two signatures and the single exported function. The local name space concatenates
+parameters and declared locals in absolute index order. -/
+
 namespace Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame
 
 open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile
@@ -111,7 +114,7 @@ private theorem local_types (env : Resolve.Env) (ts : List Wasm.IntType) (k : Na
   induction ts generalizing k with
   | nil => rfl
   | cons u ts ih =>
-    have e : bindings (u :: ts) k = (some (Convert.localName k), tval u) :: bindings ts (k+1) := rfl
+    have e : bindings (u :: ts) k = (some (Convert.localName k), tval u) :: bindings ts (k + 1) := rfl
     rw [e, List.mapM_cons, val, ih]; rfl
 
 private theorem expand {F : Frame} {name body bb} (h : ResolvesBodyC 1 F.slots.length body bb) :

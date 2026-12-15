@@ -53,4 +53,10 @@ theorem parse (name : String) (h : Body F.entry (.int F.result) xs ws) :
       parseBytes text.toUTF8 = .ok p ∧ relocModule Loc.dummy p = F.ast name ws :=
   Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.parse name h
 
+/-- Construct a call from an ordered list of typed arguments, including the empty list. -/
+theorem Agrees.self_call (ag : F.Agrees C) {args : List Operand}
+    (hp : (F.params F.result).map Wasm.NumType.int = args.map Operand.type)
+    (h : ∀ a ∈ args, Value C a) : Value C (.call (fidx 0) (.int F.result) args) :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.self_call ag hp h
+
 end Silmaril.Wasm.Wax.Full.Decompile.Param.NumericBody.Frame

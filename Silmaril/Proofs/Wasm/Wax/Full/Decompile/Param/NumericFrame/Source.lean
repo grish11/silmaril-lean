@@ -69,7 +69,7 @@ theorem parse {F : Frame} (name : String) {xs ws} (h : Body F.entry (.int F.resu
   have ht : [a.target, b.target, c.target] = F.ast name ws := by
     rw [ea, eb, ec, namedTarget, he, named_sig]
     rfl
-  obtain ⟨text, p, hr, hp, hl⟩ := parseString_render_fields [(a,x),(b,y),(c,z)] (by simp [ha,hb,hc])
+  obtain ⟨text, p, hr, hp, hl⟩ := parseString_render_fields [(a, x), (b, y), (c, z)] (by simp [ha, hb, hc])
   simp only [List.map_cons, List.map_nil, ht] at hr hl
   exact ⟨text, p, hr, hp, hp, hl⟩
 

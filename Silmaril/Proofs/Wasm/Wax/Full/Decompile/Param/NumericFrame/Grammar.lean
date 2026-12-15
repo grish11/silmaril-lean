@@ -7,6 +7,9 @@ import Silmaril.Wasm.Wax.Full.Relocate.Thms
 
 @[expose] public section
 
+/-! Recover the located expressions and the exact postfix Core instructions together. The original
+Core indices already carry the bounds needed by the projection. -/
+
 namespace Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame
 
 open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile
@@ -24,14 +27,14 @@ private theorem pre (a b : Code) :
 
 private theorem Back.join {a b x y} (l : Back F a x) (r : Back F b y) :
     Back F (a ++ b) (x ++ y) := by
-  obtain ⟨⟨l1,l2⟩, _, hl, cl⟩ := l
-  obtain ⟨⟨r1,r2⟩, _, hr, cr⟩ := r
+  obtain ⟨⟨l1, l2⟩, _, hl, cl⟩ := l
+  obtain ⟨⟨r1, r2⟩, _, hr, cr⟩ := r
   refine ⟨?_, _, hl.append hr, toCore_app cl cr⟩
   unfold Lower.refFuncs at l2 r2
   simp only [Plain, pre, List.flatMap_append, Lower.refFuncs, List.filterMap_append,
     l1, l2, r1, r2, List.nil_append, and_self]
 
-private theorem back_nil : Back F [] [] := ⟨⟨rfl,rfl⟩, [], .ofL (.nil _), by simp [Bridge.toCoreInstrs]⟩
+private theorem back_nil : Back F [] [] := ⟨⟨rfl, rfl⟩, [], .ofL (.nil _), by simp [Bridge.toCoreInstrs]⟩
 
 private theorem index_back {kind} (k : Wasm.Idx kind) :
     (⟨Convert.idx k.toNat⟩ : Wasm.Idx kind) = k := by
@@ -40,22 +43,22 @@ private theorem index_back {kind} (k : Wasm.Idx kind) :
 
 private theorem back_get (k : Wasm.LocalIdx) (hk : k.toNat < F.slots.length) :
     Back F [.localGet (.id (Convert.localName k.toNat))] [.localGet k] := by
-  refine ⟨⟨rfl,rfl⟩, _, .ofL (.localGet hk), ?_⟩
+  refine ⟨⟨rfl, rfl⟩, _, .ofL (.localGet hk), ?_⟩
   rw [toCore_localGet (show k.toNat < 2 ^ 32 from k.1.isLt), index_back]
 
 private theorem back_set (k : Wasm.LocalIdx) (hk : k.toNat < F.slots.length) :
     Back F [.localSet (.id (Convert.localName k.toNat))] [.localSet k] := by
-  refine ⟨⟨rfl,rfl⟩, _, .ofL (.localSet hk), ?_⟩
+  refine ⟨⟨rfl, rfl⟩, _, .ofL (.localSet hk), ?_⟩
   rw [toCore_localSet (show k.toNat < 2 ^ 32 from k.1.isLt), index_back]
 
 private theorem back_call (f : Wasm.FuncIdx) (hf : f.toNat = 0) : Back F [tcall 0] [.call f] := by
   rw [← hf]
-  refine ⟨⟨rfl,rfl⟩, _, .call (by omega), ?_⟩
+  refine ⟨⟨rfl, rfl⟩, _, .call (by omega), ?_⟩
   simp only [toCore_call (j := f.toNat) (by omega), index_back]
 
 private theorem back_bin (u : Wasm.IntType) (o : Wasm.IntBinOp) :
     Back F [.binOp (tnum u o)] [.intBinOp u o] :=
-  ⟨⟨rfl,rfl⟩, _, .ofL (.binOp _ u o), toCore_binOp u o⟩
+  ⟨⟨rfl, rfl⟩, _, .ofL (.binOp _ u o), toCore_binOp u o⟩
 
 private theorem emptyHints {h : Hints} (e : relocHints Loc.dummy h = {}) : h = {} := by
   obtain ⟨b, f, g⟩ := h
@@ -88,20 +91,20 @@ private theorem tree {a} (h : Value F.entry a) : Tree F a := by
     cases ht
     have r : relocInstr Loc.dummy i = relocInstr Loc.dummy (litWax u b) := by
       rw [← relocInstr_relocInstr Loc.dummy Loc.dummy i, eq]; rfl
-    obtain ⟨lo,lop,li,lc,rfl⟩ := ElabSteps.lit_of_reloc _ b i r
+    obtain ⟨lo, lop, li, lc, rfl⟩ := ElabSteps.lit_of_reloc _ b i r
     obtain ⟨bc, h1, h2⟩ := ResolvesBodyC.constInt (nf := 1) (n := F.slots.length) u b
     exact ⟨_, .lit b lo lop li lc, ⟨rfl, rfl⟩, _, h1, h2⟩
   case get k u slot =>
     obtain ⟨w, hk, rfl⟩ := (lookup (agrees F) _ _).mp slot
     cases ht
-    obtain ⟨d,l,h⟩ := i
+    obtain ⟨d, l, h⟩ := i
     cases d <;> simp [Operand.get, relocInstr, relocDesc, Convert.mk, Instr.noLoc, Instr.ofDesc] at eq
     rename_i x
     rw [emptyHints eq.2]
     exact ⟨_, .get x l (congrArg Located.desc eq.1) hk, back_get k (List.getElem?_eq_some_iff.mp hk).1⟩
   case ibin u o a b _ _ types ha hb =>
     cases ht
-    obtain ⟨d,l,h⟩ := i
+    obtain ⟨d, l, h⟩ := i
     cases op : Convert.intBinOp o with
     | some z =>
       cases d <;> simp [Operand.ibin, binBody, op, relocInstr, relocDesc, Convert.mk,
@@ -119,7 +122,7 @@ private theorem tree {a} (h : Value F.entry a) : Tree F a := by
         Convert.mk, Instr.noLoc, Instr.ofDesc] at eq
       rename_i callee is
       obtain ⟨⟨hc, hi⟩, hh⟩ := eq
-      obtain ⟨cd,r,g⟩ := callee
+      obtain ⟨cd, r, g⟩ := callee
       cases cd <;> simp [relocInstr, relocDesc] at hc
       rename_i ia m
       rcases is with _ | ⟨ib, _ | _⟩ <;> simp [relocInstrs] at hi
@@ -136,11 +139,11 @@ private theorem tree {a} (h : Value F.entry a) : Tree F a := by
     have e : u = .int F.result := by simpa [res] using hr.symm
     subst u
     cases ht
-    obtain ⟨d,l,h⟩ := i
+    obtain ⟨d, l, h⟩ := i
     cases d <;> simp [Operand.call, j, relocInstr, relocDesc, Convert.mk, Instr.noLoc, Instr.ofDesc] at eq
     rename_i callee is
     obtain ⟨⟨hc, hi⟩, hh⟩ := eq
-    obtain ⟨cd,r,g⟩ := callee
+    obtain ⟨cd, r, g⟩ := callee
     cases cd <;> simp [relocInstr, relocDesc] at hc
     rename_i x
     rw [emptyHints hh, emptyHints hc.2]
@@ -163,7 +166,7 @@ private theorem stmts {xs ws} (h : Body F.entry (.int F.result) xs ws)
     exact ⟨a, .last ha, by simpa [Fold.flattenList] using ba⟩
   | put k hv hs _ ih =>
     obtain ⟨t, hk, ht⟩ := (lookup (agrees F) _ _).mp hs
-    rcases is with _ | ⟨⟨d,l,g⟩, is⟩ <;> simp [relocInstrs] at e
+    rcases is with _ | ⟨⟨d, l, g⟩, is⟩ <;> simp [relocInstrs] at e
     obtain ⟨b, hb, bb⟩ := ih is e.2
     have eq := e.1
     cases d <;> simp [relocInstr, relocDesc, setWax, Convert.mk, Instr.noLoc, Instr.ofDesc] at eq
@@ -177,11 +180,11 @@ private theorem stmts {xs ws} (h : Body F.entry (.int F.result) xs ws)
 
 inductive Decls : Nat → List Wasm.IntType → List (Instr Loc) → Prop
   | nil k : Decls k [] []
-  | cons {k t i ts is} (hd : DeclShaped t k i) (hs : Decls (k+1) ts is) : Decls k (t::ts) (i::is)
+  | cons {k t i ts is} (hd : DeclShaped t k i) (hs : Decls (k + 1) ts is) : Decls k (t :: ts) (i :: is)
 
 private theorem decls_cons (k) (t : Wasm.IntType) (ts : List Wasm.IntType) :
-    declsOf k ((t::ts).map Wasm.NumType.int) =
-      (DStmt.decl k).wax t :: declsOf (k+1) (ts.map Wasm.NumType.int) := by
+    declsOf k ((t :: ts).map Wasm.NumType.int) =
+      (DStmt.decl k).wax t :: declsOf (k + 1) (ts.map Wasm.NumType.int) := by
   simp only [declsOf, List.map_cons, List.zipIdx_cons, Nat.add_zero, List.cons.injEq]
   refine ⟨rfl, List.ext_getElem (by simp) ?_⟩
   intros; simp [Nat.add_assoc]
@@ -202,7 +205,7 @@ theorem grammar {xs ws} (h : Body F.entry (.int F.result) xs ws)
       obtain ⟨e, es⟩ := List.cons.inj eq
       have hd := declShaped_of_reloc Loc.dummy t k i (by
         rw [← relocInstr_relocInstr Loc.dummy Loc.dummy i, e])
-      obtain ⟨ds, js, body, rfl, ht, hs, hb⟩ := ih (k+1) is es
-      exact ⟨i::ds, js, body, rfl, .cons hd ht, hs, hb⟩
+      obtain ⟨ds, js, body, rfl, ht, hs, hb⟩ := ih (k + 1) is es
+      exact ⟨i :: ds, js, body, rfl, .cons hd ht, hs, hb⟩
 
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame

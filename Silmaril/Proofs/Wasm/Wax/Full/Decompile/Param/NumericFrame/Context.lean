@@ -87,4 +87,11 @@ theorem readFunc_iff (F : Frame) (name code xs ws) :
   simp only [readFunc, hf, moduleContext, funcState, Option.bind_eq_bind, Option.bind_some]
   exact read_iff
 
+theorem self_call {F : Frame} {C} (ag : F.Agrees C) {args : List Operand}
+    (hp : (F.params F.result).map Wasm.NumType.int = args.map Operand.type)
+    (h : ∀ a ∈ args, Value C a) : Value C (.call (fidx 0) (.int F.result) args) := by
+  refine .call _ _ _ (d := sigDef (F.sig F.result)) (by rw [ag.funcs]; rfl) (funcOfDef_sig _) ?_ ?_ h
+  · simp [toList_nums, Frame.sig, hp, Function.comp_def]
+  · simp [toList_nums, Frame.sig]
+
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame

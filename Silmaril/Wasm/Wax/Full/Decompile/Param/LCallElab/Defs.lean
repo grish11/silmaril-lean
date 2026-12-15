@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.KTreesLitElab.Defs
-
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.LCallAst.Defs
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.KTreesBodyElab.Defs
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.LTreeElab.Defs
@@ -132,13 +131,14 @@ def lcDepth (fs : List (String × LCFn)) : Nat :=
 namespace ElabSteps
 
 open Elab
+
 /-- The dispatcher can visit a literal's magnitude or negated magnitude before the
 ascription. These subterms need not themselves be shaped at the function's width. -/
 inductive Core (z : String) : Instr Loc → Prop
   | pos (lo : Loc) : Core z (.mk (.int z) lo {})
   | neg (lo lop li : Loc) : Core z (.mk (.unOp ⟨.neg, lop⟩ (.mk (.int z) li {})) lo {})
 
-
+/-- A statement with no implicit inputs, elaborated in a fresh statement context. -/
 def Step (recur : Instr Loc → ElabM TypedInstr) (env : ModuleEnv) (j : Instr Loc) (σ : State)
     (j' : TypedInstr) (σ' : State) : Prop :=
   (holeEvents j).filter (·.1) = [] ∧ (∀ n, statementArgs n j.desc = 0) ∧

@@ -201,7 +201,8 @@ open Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.FieldRoundTrip in
 open Silmaril.Wasm.Wax.Full.Decompile.Param.FuncTypeParamsParse in
 open Silmaril.Wasm.Wax.Full.Decompile.Param.FuncTypeParamsRoundTrip in
 /-- A function header with a parameter list, before a newline. -/
-theorem seg_fnHeadP {src : LexSource} (f tn : String) (t : IntType) (ps : List PItem) (hnm : NamesOk ps) (hf : IdentOk f ':' = true)
+theorem seg_fnHeadP {src : LexSource} (f tn : String) (t : IntType) (ps : List PItem)
+    (hnm : NamesOk ps) (hf : IdentOk f ':' = true)
     (htn : IdentOk tn '(' = true) {pre X : List Char}
     (hX : src.chars.toList = pre ++ ['f', 'n', ' '] ++ f.toList ++ [':', ' '] ++ tn.toList ++
       ['('] ++ (pListText ps).toList ++
@@ -336,7 +337,8 @@ open Silmaril.Wasm.Wax.Full.Lex Silmaril.Proofs.Wasm.Wax.Full.LexInt.Steps in
 open Silmaril.Wasm.Wax.Full.Decompile.Param.FieldRoundTrip in
 open Silmaril.Wasm.Wax.Full.Decompile.Param.FuncTypeParamsRoundTrip in
 /-- **The field after its attribute**: header, body run and closing brace. -/
-theorem seg_fnRestP {src : LexSource} (f tn : String) (t : IntType) (ps : List PItem) (hnm : NamesOk ps) (s : BodyStmt)
+theorem seg_fnRestP {src : LexSource} (f tn : String) (t : IntType) (ps : List PItem)
+    (hnm : NamesOk ps) (s : BodyStmt)
     (ss : List BodyStmt) (hf : IdentOk f ':' = true) (htn : IdentOk tn '(' = true)
     (hs : ∀ x ∈ s :: ss, StmtLex x.lex) {pre X : List Char}
     (hX : src.chars.toList = pre ++ (['f', 'n', ' '] ++ f.toList ++ [':', ' '] ++ tn.toList ++

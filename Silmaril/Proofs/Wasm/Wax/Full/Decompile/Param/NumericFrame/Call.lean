@@ -7,6 +7,9 @@ public import Silmaril.Wasm.Wax.Full.Decompile.Param.KTreesLitElab.Thms
 
 @[expose] public section
 
+/-! Located integer expressions and ordered arguments. The direct-call step visits the registered
+lanes and checks each operand against its own parameter type. -/
+
 namespace Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame
 
 open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile Silmaril.Wasm.Wax.Full.Elab
@@ -31,7 +34,7 @@ inductive Expr (F : Frame) : Wasm.IntType → Instr Loc → Code → Prop
 inductive Args (F : Frame) : List Wasm.IntType → List (Instr Loc) → Code → Prop
   | nil : Args F [] [] []
   | cons {t ts i is a b} (h : Expr F t i a) (hs : Args F ts is b) :
-      Args F (t::ts) (i::is) (a ++ b)
+      Args F (t :: ts) (i :: is) (a ++ b)
 end
 
 variable {F : Frame}
@@ -56,7 +59,7 @@ theorem args_cons (h : Hooks) (env : ModuleEnv) (l : Loc) {ts : List Wasm.IntTyp
     (ha : ((h.elabChecked (kVal t) i).run env).run s = .ok (ti, u))
     (hn : ∀ x y, i.desc ≠ .labelled x y)
     (hb : ((Calls.elabArgs h l (ts.map vt) is).run env).run u = .ok (tis, v)) :
-    ((Calls.elabArgs h l ((t::ts).map vt) (i::is)).run env).run s = .ok (ti::tis, v) := by
+    ((Calls.elabArgs h l ((t :: ts).map vt) (i :: is)).run env).run s = .ok (ti :: tis, v) := by
   have hr := resolveValType_int i.info t env s
   simp only [Calls.elabArgs, List.map_cons, List.length_cons, List.length_map, len,
     beq_self_eq_true, ↓reduceIte, List.zip_cons_cons, List.mapM_cons] at hb ⊢
@@ -66,6 +69,7 @@ theorem args_cons (h : Hooks) (env : ModuleEnv) (l : Loc) {ts : List Wasm.IntTyp
   simp only [Instr.info, vt, bind, ReaderT.bind, StateT.bind, Except.bind, ReaderT.run, StateT.run,
     hr, ha, pure, ReaderT.pure, StateT.pure, Except.pure]
   erw [hb]
+
 private theorem lanes_decline_call (h : Hooks) (f : Ident)
     (cinfo : Loc) (is : List (Instr Loc)) (info : Loc)
     (env : ModuleEnv) (s : State) :
@@ -81,7 +85,6 @@ private theorem lanes_decline_call (h : Hooks) (f : Ident)
   · rfl
   · rfl
   · rfl
-
 
 private theorem elabCall_direct (E : Calls.Env) (h : Hooks) (f : Ident) (cinfo : Loc)
     (is : List (Instr Loc)) (info : Loc)  (env : ModuleEnv) (s s2 : State)
@@ -121,12 +124,13 @@ private theorem callsLane_run (fr : List (String × String × Bool)) (h : Hooks)
     StateT.run, Functor.map, StateT.map]
   rw [hE]
 
-theorem direct_step (fr : List (String × String × Bool))
+theorem direct_step (fr : Refs)
     (ei : Instr Loc → ElabM TypedInstr) (ec : IValType → Instr Loc → ElabM TypedInstr)
     (f : Ident) (cinfo : Loc) (is : List (Instr Loc)) (info : Loc)
     (env : ModuleEnv) (s s2 : State) (F : Frame) (tis : List TypedInstr)
     (hloc : s.locals.lookup f.desc = none) (hsig : env.functions.lookup f.desc = some (signature F))
-    (hargs : ((Calls.elabArgs (hooksOf (configWith fr false) ei ec) info (signature F).params is).run env).run s = .ok (tis, s2)) :
+    (hargs : ((Calls.elabArgs (hooksOf (configWith fr false) ei ec) info
+      (signature F).params is).run env).run s = .ok (tis, s2)) :
     ((elabDescWith (configWith fr false) ei ec (.mk (.call (.mk (.get f) cinfo {}) is) info {})).run
         env).run s =
       .ok (.mk (.call (.mk (.get f) ⟨#[], cinfo⟩ {}) tis)

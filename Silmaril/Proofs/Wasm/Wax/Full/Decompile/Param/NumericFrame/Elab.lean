@@ -4,6 +4,9 @@ public import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Call
 
 @[expose] public section
 
+/-! The dispatcher induction checks calls in parameter order. Each child supplies a lowering proof
+for any final store that respects its links and fixes its result type. -/
+
 namespace Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame
 
 open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile Silmaril.Wasm.Wax.Full.Elab

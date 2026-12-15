@@ -10,6 +10,8 @@ import Silmaril.Wasm.Wax.Full.Decompile.Param.OpTreeCode.Thms
 
 @[expose] public section
 
+/-! Compose production lowering of typed operands without changing the local namespace. -/
+
 namespace Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame
 
 open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile Silmaril.Wasm.Wax.Full.Elab
@@ -34,11 +36,11 @@ variable {F : Frame} {T : Typing} {t : Wasm.IntType}
 theorem emits_nil : Emits F T [] [] := fun _ _ _ => ⟨[], rfl, rfl⟩
 
 theorem emits_cons {i is a b} (h : Emit F T i a) (hs : Emits F T is b) :
-    Emits F T (i::is) (a ++ b) := by
+    Emits F T (i :: is) (a ++ b) := by
   intro L s hr
   have e := h L s hr
   obtain ⟨cs, he, rfl⟩ := hs L s hr
-  refine ⟨a::cs, ?_, rfl⟩
+  refine ⟨a :: cs, ?_, rfl⟩
   simp only [ReaderT.run, StateT.run] at e he
   simp only [List.mapM_cons, ReaderT.run, StateT.run, bind, ReaderT.bind, StateT.bind,
     Except.bind, e, he]; rfl
@@ -51,7 +53,7 @@ theorem cellType {i : TypedInstr} {c} (hi : i.info.cells = #[c])
 private theorem leaf {i} {e : LCTree t F.slots.length} (h : LCTree.LowTyped T t e i) :
     Emit F T i e.tcode := by
   intro L s hr
-  rw [← Lower.Total.lowerAt_lanesWith L (e.depth+2)]
+  rw [← Lower.Total.lowerAt_lanesWith L (e.depth + 2)]
   exact LCTree.lowerAt_lowTyped L T s hr.1 hr.2 h _ (le_refl _)
 
 theorem emit_get (k : Fin F.slots.length) (x : Ident) (a) (hx : x.desc = Convert.localName k.val) :

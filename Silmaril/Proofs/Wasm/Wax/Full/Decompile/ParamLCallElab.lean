@@ -70,8 +70,6 @@ private theorem core_lit (z : Int) (lo lop li : Loc) :
   unfold litCoreAt
   split <;> constructor
 
-open ElabSteps
-
 theorem core_step (cfg : Config) (env : ModuleEnv) (i : Instr Loc)
     (ei : Instr Loc → ElabM TypedInstr) (ec : IValType → Instr Loc → ElabM TypedInstr)
     (hi : ∀ z l, nestDepth (.mk (.int z) l {}) < nestDepth i →

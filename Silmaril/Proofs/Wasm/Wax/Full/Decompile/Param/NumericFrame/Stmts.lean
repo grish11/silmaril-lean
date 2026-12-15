@@ -4,6 +4,9 @@ public import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Entry
 
 @[expose] public section
 
+/-! An assignment checks its operand at the width of its target. Only the final expression
+contributes a cell to the result stack. -/
+
 namespace Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame
 
 open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile Silmaril.Wasm.Wax.Full.Elab
@@ -50,12 +53,12 @@ def typedPut (x : Ident) (info : Loc) (ti : TypedInstr) : TypedInstr :=
 private theorem setRun (fr : Refs) (x : Ident) (info : Loc) (v : Instr Loc) (s : State)
     (l : LocalInfo) (hl : s.locals.lookup x.desc = some l) (hlt : s.store.get l.cell = .valtype (kVal t))
     (hu : s.uninit = []) (ti : TypedInstr) (st' : Store) (c : Nat)
-    (hrun : ((elabCheckedAt (configWith fr false) (dispatchFuel-1) (kVal t) v).run env).run s =
+    (hrun : ((elabCheckedAt (configWith fr false) (dispatchFuel - 1) (kVal t) v).run env).run s =
       .ok (ti, { s with store := st' }))
     (hcl : ti.info.cells = #[c]) (hvc : st'.get c = .valtype (kVal t)) :
     ((elabWith (configWith fr false) (.mk (.set x none v) info {})).run env).run s =
       .ok (typedPut x info ti, { s with store := st' }) := by
-  change ((elabAt (configWith fr false) ((dispatchFuel-1)+1) _).run env).run s = _
+  change ((elabAt (configWith fr false) ((dispatchFuel - 1)+1) _).run env).run s = _
   have hres : ∀ σ : State, σ.locals = s.locals →
       resolveVariable x env σ = .ok (.local_ l, σ) := by
     intro σ hσ
@@ -89,7 +92,7 @@ private theorem emitPut {T : Typing} {ti a k} (x : Ident) (info : Loc)
     Emit F T (typedPut x info ti) (a ++ [.localSet (.id (Convert.localName k))]) := by
   intro L st hr
   have hrv := ht L st hr
-  have hw := hr.1 ⟨k,hk⟩
+  have hw := hr.1 ⟨k, hk⟩
   simp only at hw
   simp only [ReaderT.run, StateT.run] at hrv ⊢
   rw [Lower.Total.lowerWith_lanesWith_unfold]
@@ -112,13 +115,13 @@ theorem Stmts.run {is body} (h : Stmts F is body) (fr : Refs)
         Emits F T (os ++ [ti]) body := by
   induction h generalizing s with
   | last hx =>
-    obtain ⟨p,ti,c,e,hc,r,_,low⟩ := (hx.run fr sig dispatchFuel).1 _ hs.reset
-    refine ⟨[],ti,_,c,⟨_,_,[],rfl,valueStep hx e,rfl,rfl⟩,by simp,hc,rfl,r,?_⟩
+    obtain ⟨p, ti, c, e, hc, r, _, low⟩ := (hx.run fr sig dispatchFuel).1 _ hs.reset
+    refine ⟨[], ti, _, c, ⟨_, _, [], rfl, valueStep hx e, rfl, rfl⟩, by simp, hc, rfl, r, ?_⟩
     intro T m v
     simpa using emits_cons (low T m v) emits_nil
   | @put t k i a is b x l hx hk hv ht ih =>
-    obtain ⟨z,hz,hh⟩ := hs.lookup k t hk
-    obtain ⟨p,ti,c,e,hc,r,fixed,low⟩ := (hv.run fr sig (dispatchFuel-1)).2 _ hs.reset
+    obtain ⟨z, hz, hh⟩ := hs.lookup k t hk
+    obtain ⟨p, ti, c, e, hc, r, fixed, low⟩ := (hv.run fr sig (dispatchFuel - 1)).2 _ hs.reset
     let u := { reset s with store := p }
     have run := setRun fr x l i (reset s) z (hx ▸ hz) hh hs.init ti p c e hc (fixed rfl)
     have hd : Step (elabWith (configWith fr false)) env (.mk (.set x none i) l {}) s
@@ -126,9 +129,9 @@ theorem Stmts.run {is body} (h : Stmts F is body) (fr : Refs)
       refine ⟨?_, fun _ => rfl, rfl, rfl, rfl, run, rfl, rfl⟩
       rw [holeEvents_eq]
       simp [Instr.desc, Instr.info, holeEvents.prefix, holeEvents.children, hv.clean]
-    obtain ⟨os,v,q,d,eq,ho,hv',hl,reg,lo⟩ := ih u (hs.reset.transfer r.desc r.ext)
-    refine ⟨typedPut x l ti :: os,v,q,d,⟨_,_,_,rfl,hd,eq⟩,?_,hv',hl,reg.before r.ext,?_⟩
-    · rw [List.forall_mem_cons]; exact ⟨rfl,ho⟩
+    obtain ⟨os, v, q, d, eq, ho, hv', hl, reg, lo⟩ := ih u (hs.reset.transfer r.desc r.ext)
+    refine ⟨typedPut x l ti :: os, v, q, d, ⟨_, _, _, rfl, hd, eq⟩, ?_, hv', hl, reg.before r.ext, ?_⟩
+    · rw [List.forall_mem_cons]; exact ⟨rfl, ho⟩
     · intro T m val
       have mu := m.back reg.ext
       exact emits_cons (emitPut x l hx (List.getElem?_eq_some_iff.mp hk).1

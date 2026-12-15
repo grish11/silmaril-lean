@@ -3,6 +3,7 @@ module
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.SourceThms
 public import Silmaril.Wasm.Wax.Full.Decompile.RoundTrip.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Bridge.Validate.Thms
+public import Silmaril.Wasm.Wax.Full.Pipeline.Defs
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Compile
 
 public section
@@ -33,6 +34,7 @@ theorem compile (name : String) (h : Body F.entry (.int F.result) xs ws) {p : Mo
     (hl : relocModule Loc.dummy p = F.ast name ws) :
     let m := F.core name (Fold.flattenList xs)
     ∃ lowered out, Lower.lowerModule p = .ok lowered ∧ Resolve.module_ {} lowered = .ok out ∧
+      Pipeline.toOutput {} p = .ok out ∧
       Bridge.toCoreModule out.payload = .ok (m, { tableInit := [] }) ∧
       (Bridge.validateCore? out.payload).isSome ∧ RoundTrip.compileCore p = .ok m :=
   Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.compile name h hl
@@ -45,6 +47,7 @@ theorem roundTrip (name : String) (h : Body F.entry (.int F.result) xs ws) :
       ∃ text p lowered out, Render.render ast = .ok text ∧ parseString text = .ok p ∧
         parseBytes text.toUTF8 = .ok p ∧ relocModule Loc.dummy p = ast ∧
         Lower.lowerModule p = .ok lowered ∧ Resolve.module_ {} lowered = .ok out ∧
+        Pipeline.toOutput {} p = .ok out ∧
         Bridge.toCoreModule out.payload = .ok (m, { tableInit := [] }) ∧
         (Bridge.validateCore? out.payload).isSome ∧ RoundTrip.compileCore p = .ok m :=
   Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.roundTrip name h
