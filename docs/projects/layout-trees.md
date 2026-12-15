@@ -84,9 +84,10 @@ arm, justify a pointer dereference or validate a byte representation.
 The [laws](../../Silmaril/Prelude/LayoutTree/Thms.lean) connect these views.
 `resolve_ty` recovers the original C description. `General.dnf_exact`
 proves equality of the possible ordered leaf lists. `Choice.choose?_arm`
-recovers each typed selection from its arm numbers. For trees produced by
-C placement, the selected leaves lie within the root, occur in order,
-never overlap, and have distinct paths that recover the original leaves.
+recovers each typed selection from its arm numbers. `Tree.select?_spec`
+proves that a successful selection keeps the original storage. Its leaves
+lie within the root, occur in order, never overlap and have distinct paths
+that recover the original leaves.
 Arbitrary manually constructed flat lists do not carry those guarantees.
 
 ## Verify

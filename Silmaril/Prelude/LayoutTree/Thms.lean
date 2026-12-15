@@ -89,5 +89,15 @@ theorem Tree.select_ordered (t : Tree ι) (c : Choice t.general) :
     (t.flatten.select c).fields.Pairwise Placed.Before :=
   Proofs.Prelude.LayoutTree.walk_ordered t {} _ c.sound
 
+/-- The executable selector inherits the storage, path and ordering guarantees. -/
+theorem Tree.select?_spec (t : Tree ι) (pick : List Nat → Nat) (s : FlatStruct ι)
+    (h : t.select? pick = some s) :
+    s.layout = t.layout ∧ s.fields.Pairwise Placed.Before ∧
+      ∀ x ∈ s.fields, t.leafAt? x.toPosition.indices = some x ∧
+        x.offset + x.storage.size ≤ s.layout.size := by
+  obtain ⟨c, rfl⟩ := t.select?_sound pick s h
+  exact ⟨rfl, t.select_ordered c, fun _ hx =>
+    ⟨t.select_lookup c hx, (t.leafAt?_spec (t.select_lookup c hx)).2⟩⟩
+
 end LayoutTree
 end Silmaril
