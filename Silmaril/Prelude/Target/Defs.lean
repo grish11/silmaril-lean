@@ -20,10 +20,12 @@ class IsTarget (T : Type) where
   triple : T → Triple
   family : Option Family := none
 
+-- Instance search may index a consumer by the projected triple or compiler.
+attribute [reducible] IsTarget.triple IsTarget.family
 export IsTarget (triple)
 
 instance : IsTarget Triple where
-  triple := id
+  triple r := r
 
 class InFamily (T : Type) [IsTarget T] (f : outParam Family) : Prop where
   family_eq : IsTarget.family T = some f
@@ -32,12 +34,15 @@ class InFamily (T : Type) [IsTarget T] (f : outParam Family) : Prop where
 class HasTarget {A : Type} (abi : A) (T : outParam Type) [IsTarget T] where
   target : T
 
+attribute [reducible] HasTarget.target
 export HasTarget (target)
 
 /-- Resolving a profile must retain the entire input, even when layouts coincide. -/
 class ABIFamily (T A : Type) [IsTarget T] [∀ a : A, HasTarget a T] where
   resolve : T → A
   target_resolve : ∀ t, target (resolve t) = t
+
+attribute [reducible] ABIFamily.resolve
 
 inductive Arch where
   | i386 | i686 | x86_64
@@ -51,17 +56,17 @@ inductive Environment where
   | gnu | musl
   deriving DecidableEq, Repr
 
-def Arch.name : Arch → String
+abbrev Arch.name : Arch → String
   | .i386 => "i386"
   | .i686 => "i686"
   | .x86_64 => "x86_64"
 
-def Vendor.name : Vendor → String
+abbrev Vendor.name : Vendor → String
   | .omitted => ""
   | .unknown => "unknown"
   | .pc => "pc"
 
-def Environment.system : Environment → String
+abbrev Environment.system : Environment → String
   | .gnu => "linux-gnu"
   | .musl => "linux-musl"
 
@@ -90,17 +95,17 @@ instance : Image Triple (X86Linux f) := Image.ofFn triple
 instance : Canon Triple (X86Linux f) := Canon.ofFn triple
 
 /-- Select a storage table without identifying targets that share that table. -/
-def X86Linux.scalar (t : X86Linux f) : ScalarABI.Target :=
+abbrev X86Linux.scalar (t : X86Linux f) : ScalarABI.Target :=
   match t.arch with
   | .i386 | .i686 => .i386SysV
   | .x86_64 => .x86_64SysV
 
-def clang64 : X86Linux .clang := ⟨.x86_64, .unknown, .gnu, rfl⟩
-def clang32 : X86Linux .clang := ⟨.i386, .unknown, .gnu, rfl⟩
-def gcc64 : X86Linux .gcc := ⟨.x86_64, .omitted, .gnu, rfl⟩
-def gcc32 : X86Linux .gcc := ⟨.i686, .omitted, .gnu, rfl⟩
-def rust64 : X86Linux .rust := ⟨.x86_64, .unknown, .gnu, rfl⟩
-def rust32 : X86Linux .rust := ⟨.i686, .unknown, .gnu, rfl⟩
+abbrev clang64 : X86Linux .clang := ⟨.x86_64, .unknown, .gnu, rfl⟩
+abbrev clang32 : X86Linux .clang := ⟨.i386, .unknown, .gnu, rfl⟩
+abbrev gcc64 : X86Linux .gcc := ⟨.x86_64, .omitted, .gnu, rfl⟩
+abbrev gcc32 : X86Linux .gcc := ⟨.i686, .omitted, .gnu, rfl⟩
+abbrev rust64 : X86Linux .rust := ⟨.x86_64, .unknown, .gnu, rfl⟩
+abbrev rust32 : X86Linux .rust := ⟨.i686, .unknown, .gnu, rfl⟩
 
 /-- A scalar profile retains its source target alongside the choice of storage table. -/
 structure ScalarProfile (f : Family) where

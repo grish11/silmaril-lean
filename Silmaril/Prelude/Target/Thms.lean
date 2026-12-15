@@ -11,7 +11,7 @@ namespace Silmaril.Target
 variable {T A : Type} {f g : Family}
 
 /-- Use this key across families. The raw triple alone omits compiler identity. -/
-def key [IsTarget T] [InFamily T f] (t : T) : Family × Triple := (f, triple t)
+abbrev key [IsTarget T] [InFamily T f] (t : T) : Family × Triple := (f, triple t)
 
 theorem key_eq_iff (t : X86Linux f) (u : X86Linux g) :
     key t = key u ↔ f = g ∧ triple t = triple u := Prod.mk.injEq .. |>.to_iff

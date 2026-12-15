@@ -55,4 +55,41 @@ example : ABI.layout (profile rust32) ScalarABI.Scalar.i64 = (8, 4) := rfl
 example : (ABI.natural (profile clang64) fields).endOffset true = 24 := by decide +kernel
 example : (ABI.natural (profile clang32) fields).endOffset true = 12 := by decide +kernel
 
+-- Extensions may register instances only at concrete tables or raw triples.
+section
+
+private inductive Tag where | wide
+local instance : ABI.Aligned ScalarABI.Target.x86_64SysV Tag where
+  size _ := 16
+  alignment _ := 16
+  positive _ := by decide
+
+example : ABI.layout clang64.scalar Tag.wide = (16, 16) := rfl
+example : ABI.layout gcc64.scalar Tag.wide = (16, 16) := rfl
+example : ABI.layout rust64.scalar Tag.wide = (16, 16) := rfl
+example : ABI.layout (ABIFamily.resolve gcc64 : ScalarProfile .gcc) Tag.wide = (16, 16) := rfl
+example : True := by
+  fail_if_success have : ABI.Aligned clang32.scalar Tag := inferInstance
+  trivial
+
+private class Only32 (a : ScalarABI.Target) : Prop
+local instance : Only32 .i386SysV := ⟨⟩
+
+example : Only32 clang32.scalar := inferInstance
+example : Only32 gcc32.scalar := inferInstance
+example : Only32 rust32.scalar := inferInstance
+
+private class AtTriple (r : Triple) : Prop
+local instance : AtTriple ("x86_64", "unknown", "linux-gnu") := ⟨⟩
+local instance : AtTriple ("i686", "", "linux-gnu") := ⟨⟩
+
+example : AtTriple (triple (triple clang64)) := inferInstance
+example : AtTriple (key gcc32).2 := inferInstance
+example : AtTriple (triple (target (ABIFamily.resolve rust64 : ScalarProfile .rust))) :=
+  inferInstance
+example : AtTriple (canon Triple rust64) := by
+  change AtTriple (triple rust64)
+  infer_instance
+
+end
 end Silmaril.Target

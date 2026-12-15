@@ -43,6 +43,12 @@ architecture selects `x86_64SysV`. These [scalar tables](scalar-abis.md)
 describe ordinary field storage. Shared storage gives no guarantee of
 calling convention or link compatibility.
 
+Instance search can use `gcc64.scalar`, a resolved profile, or `triple gcc64`
+as an index. Use `abbrev` for additional named profiles when an instance
+exists only at a particular table. For a goal indexed by `canon Triple t`
+or the raw category arrow, use `change` to expose `triple t` before
+`infer_instance`.
+
 Save this example as `TargetDemo.lean`.
 
 ```lean
