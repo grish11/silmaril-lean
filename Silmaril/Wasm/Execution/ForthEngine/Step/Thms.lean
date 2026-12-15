@@ -1,8 +1,11 @@
 module
 
-public import Silmaril.Wasm.Execution.ForthEngine.Step.Defs
+public import Silmaril.Wasm.Execution.ForthEngine.Step.Effect
+public import Silmaril.Wasm.Execution.ForthEngine.Step.Command
 public import Silmaril.Wasm.Execution.ForthEngine.Room.Thms
 import Silmaril.Proofs.Wasm.Execution.ForthEngine.Step.Operand
+import Silmaril.Proofs.Wasm.Execution.ForthEngine.Step.Safety
+import Silmaril.Proofs.Wasm.Execution.ForthEngine.Step.Dispatch
 
 /-! # Correctness of the resident interpreter's Core instruction sequences -/
 
@@ -45,5 +48,80 @@ theorem dest_eval {t : Dest}
   Proofs.dest_eval hm hp hmax hl ha safe
 
 end Operands
+
+section Safety
+
+variable {im : Image} {pages : Nat} {b : Bounds}
+
+/-- Every selected ordinary leaf uses accessible operands. A request for
+space checks the logical bound first. External code has a separate contract. -/
+theorem step_safe (live : Live im pages) (hb : b.valid) :
+    (stepCmd b).safe im [] pages :=
+  Proofs.step_safe live hb
+
+theorem reset_safe (im : Image) (pages : Nat) : resetCmd.safe im [] pages :=
+  Proofs.reset_safe im pages
+
+theorem append_safe (hb : b.valid) (op arg : Cell) : (appendCmd b).safe im [op, arg] pages :=
+  Proofs.append_safe hb op arg
+
+theorem push_safe (hb : b.valid) (x : Cell) : (pushCmd b).safe im [x] pages :=
+  Proofs.push_safe hb x
+
+theorem enter_safe (im : Image) (pages : Nat) (dest : Cell) : enterCmd.safe im [dest] pages :=
+  Proofs.enter_safe im pages dest
+
+/-- A top-relative index strictly below the current depth addresses a live cell. -/
+theorem peek_safe (live : Live im pages) {i : Cell} (hi : i.toNat < (im (.hdr .sp)).toNat) :
+    peekCell.safe im [i] pages :=
+  Proofs.peek_safe live hi
+
+end Safety
+
+/-! ## Opcode dispatch and live counts -/
+
+section Dispatch
+
+/-- The emitted search tree agrees with the list decoder on every i32 tag,
+including all unsupported tags. -/
+theorem choices_pick (tag : Cell) : choices.pick tag = Op.decode tag :=
+  Proofs.choices_pick tag
+
+theorem stepCmd_plan (b : Bounds) (im : Image) : (stepCmd b).plan im [] = stepPlan b im :=
+  Proofs.stepCmd_plan b im
+
+variable {im : Image} {pages : Nat} {b : Bounds} {args : List Cell}
+  {need : Option Cell} {ws : List (Loc × Cell)}
+
+theorem Live.mono {larger : Nat} (live : Live im pages) (h : pages ≤ larger) : Live im larger := by
+  have inc := Nat.mul_le_mul_right 4096 h
+  exact ⟨live.code.trans_le inc, live.data.trans_le inc, live.returns.trans_le inc⟩
+
+/-- Here `pages` includes any growth granted before writing. PC validity is
+checked on the next fetch. External calls have a separate preservation obligation. -/
+theorem stepPlan_live (live : Live im pages) (h : stepPlan b im = .commit need ws)
+    (space : ∀ i, need = some i → Room.required i ≤ pages) :
+    Live (applyWrites im ws) pages :=
+  Proofs.stepPlan_live live h space
+
+theorem appendCmd_live (live : Live im pages) (h : (appendCmd b).plan im args = .commit need ws)
+    (space : ∀ i, need = some i → Room.required i ≤ pages) :
+    Live (applyWrites im ws) pages :=
+  Proofs.appendCmd_live live h space
+
+theorem pushCmd_live (live : Live im pages) (h : (pushCmd b).plan im args = .commit need ws)
+    (space : ∀ i, need = some i → Room.required i ≤ pages) :
+    Live (applyWrites im ws) pages :=
+  Proofs.pushCmd_live live h space
+
+theorem resetCmd_live (live : Live im pages) (h : resetCmd.plan im args = .commit need ws) :
+    Live (applyWrites im ws) pages :=
+  Proofs.resetCmd_live live h
+
+theorem enterCmd_live (live : Live im pages) (h : enterCmd.plan im args = .commit need ws) :
+    Live (applyWrites im ws) pages :=
+  Proofs.enterCmd_live live h
+
+end Dispatch
 
 end Silmaril.Wasm.Execution.ForthEngine.Step
