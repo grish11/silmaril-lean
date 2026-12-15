@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Machine.MemInterface.V2.Restrict.Defs
 public import Silmaril.Machine.MemInterface.V2.Sail.Control.Defs
 
 /-!
@@ -61,6 +62,21 @@ instance : Category.{0} (Model I T E) where
   comp_id _ := rfl
   assoc _ _ _ := rfl
 
+/-- Carry an auxiliary state unchanged through memory and environment steps.
+The extra handler of an extension may update either component. -/
+def frame (M : Model I T E) (X : Type) : Model I T E where
+  State := M.State × X
+  handle t c r e s s' := M.handle t c r e s.1 s'.1 ∧ s.2 = s'.2
+  env s s' := M.env s.1 s'.1 ∧ s.2 = s'.2
+
+/-- Drop the passive component when comparing memory runs. -/
+def frameProj (M : Model I T E) (X : Type) : frame M X ⟶ M :=
+  ⟨Prod.fst, fun h => h.1, fun h => h.1⟩
+
+/-- Embed memory at a fixed auxiliary state. -/
+def frameLift (M : Model I T E) {X : Type} (x : X) : M ⟶ frame M X :=
+  ⟨fun s => (s, x), fun h => ⟨h, rfl⟩, fun h => ⟨h, rfl⟩⟩
+
 /-- A model with a second family of requests on the very same state. -/
 structure Extended (I A : Interface.{0, 0}) (T E F : Type) : Type 1 where
   base : Model I T E
@@ -99,5 +115,36 @@ def disabled (I A : Interface.{0, 0}) (T E F : Type) :
   map f := ⟨f, fun h => h⟩
   map_id _ := rfl
   map_comp _ _ := rfl
+
+/-- Restriction in the original category of total deterministic models. -/
+def forgetStep (I A : Interface.{0, 0}) :
+    StepCat.StepModel (sum I A) ⥤ StepCat.StepModel I :=
+  StepCat.restrictFunctor (inl I A)
+
+/-- Restriction in the original category of monadic implementations. -/
+def forgetImpl (I A : Interface.{0, 0}) :
+    MonadImpl.MonadImpl (sum I A) ⥤ MonadImpl.MonadImpl I :=
+  MonadImpl.restrictFunctor (inl I A)
+
+/-- Regard a memory handler as producing only left-tagged observations. -/
+def tag (F : Type) (H : Handler I T E S) : Handler I T (E ⊕ F) S
+  | t, c, r, .inl e, s, s' => H t c r e s s'
+  | _, _, _, .inr _, _, _ => False
+
+/-- Preserve thread identities, private ticks and environment ticks. -/
+def embedTick (F : Type) : Control.Tick T E → Control.Tick T (E ⊕ F)
+  | .silent t => .silent t
+  | .effect t e => .effect t (.inl e)
+  | .env => .env
+
+/-- Keep memory events. Interpret each API event by a finite word, possibly empty. -/
+def expand (emit : F → List E) (es : List (E ⊕ F)) : List E :=
+  es.flatMap (Sum.elim (fun e => [e]) emit)
+
+/-- Overapproximate the control graph by guessing API replies in private
+steps. This forgets enabling conditions, including whether a thread is blocked. -/
+def hide {Q : Type} (P : Control.Program (sum I A) T Q) : Control.Program I T Q where
+  silent q t q' := P.silent q t q' ∨ ∃ a r, P.issue q t (.inr a) r q'
+  issue q t c r q' := P.issue q t (.inl c) r q'
 
 end Silmaril.Machine.MemInterface.V2.Sail.Extension
