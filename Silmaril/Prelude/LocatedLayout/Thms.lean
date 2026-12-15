@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Prelude.LocatedLayout.Defs
-public import Silmaril.Prelude.LocatedLayout.Alignment.Thms
+public import Silmaril.Prelude.LocatedLayout.Iso.Thms
 public import Silmaril.Prelude.OffsetSet.Operations.Shift.Thms
 
 /-! # Bounds and translation of located objects -/
