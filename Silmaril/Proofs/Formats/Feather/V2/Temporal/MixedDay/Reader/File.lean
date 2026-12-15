@@ -50,7 +50,7 @@ public theorem bindField_iff {f : SchemaReader.Field} {g : MixedFlat.Timestamp.F
       | int32 | utf8 => rfl
       | timestamp zone => rcases zone with rfl | rfl <;> rfl
 
-private theorem bindings {fs : List SchemaReader.Field} {gs : List MixedFlat.Timestamp.Field} {i : Nat} :
+public theorem bindings {fs : List SchemaReader.Field} {gs : List MixedFlat.Timestamp.Field} {i : Nat} :
     (fs.zipIdx i).mapM (fun (f, j) => bindField f j) = .ok gs ↔ List.Forall₂ Storage fs gs := by
   constructor
   · intro h

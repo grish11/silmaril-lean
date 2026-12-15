@@ -15,6 +15,11 @@ namespace Silmaril.Formats.Feather.V2.Temporal.MixedDay.Reader
 
 open Arrow
 
+/-- The positional binding admits exactly the supported storage layouts. -/
+theorem bindings {fs : List SchemaReader.Field} {gs : List MixedFlat.Timestamp.Field} {i : Nat} :
+    (fs.zipIdx i).mapM (fun (f, j) => bindField f j) = .ok gs ↔ List.Forall₂ Storage fs gs :=
+  Proofs.Formats.Feather.V2.Temporal.MixedDay.Reader.bindings
+
 theorem bindField_iff {f : SchemaReader.Field} {g : MixedFlat.Timestamp.Field} {i : Nat} :
     bindField f i = .ok g ↔ Storage f g :=
   Proofs.Formats.Feather.V2.Temporal.MixedDay.Reader.bindField_iff

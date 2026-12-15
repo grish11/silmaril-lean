@@ -178,7 +178,7 @@ private theorem budget {limits : ObservationLimits} {fields rows : Nat}
     Body.checkBudget limits fields rows = .ok () := by
   simp [Body.checkBudget, Nat.not_lt.mpr r, Nat.not_lt.mpr c]
 
-private theorem read_parsed {limits : ObservationLimits} {body : KBytes} {record : RecordBatch}
+theorem read_parsed {limits : ObservationLimits} {body : KBytes} {record : RecordBatch}
     {fields : List MixedFlat.Timestamp.Field} {columns : List MixedFlat.Timestamp.Column}
     (a : MixedFlat.Assignment record.rowCount (fields.map MixedFlat.Timestamp.Field.layout)
       record.nodes [] record.buffers)
