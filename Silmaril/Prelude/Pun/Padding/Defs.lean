@@ -118,14 +118,16 @@ end Profile
 structure ZeroBytes (l : Layout) where
 
 /-- Quotient of the width-correct byte arrays by the universal relation. -/
-def AnyBytes (l : Layout) := Quot (fun (_ _ : {b : ByteArray // b.size = l.size}) => True)
+structure AnyBytes (l : Layout) where
+  bytes : Quot (fun (_ _ : {b : ByteArray // b.size = l.size}) => True)
 
 variable {l : Layout}
 
-def AnyBytes.ofBytes (b : ByteArray) (h : b.size = l.size) : AnyBytes l := Quot.mk _ ⟨b, h⟩
+def AnyBytes.ofBytes (b : ByteArray) (h : b.size = l.size) : AnyBytes l := ⟨Quot.mk _ ⟨b, h⟩⟩
 
 instance : Subsingleton (AnyBytes l) :=
-  ⟨fun x y => Quot.inductionOn x fun _ => Quot.inductionOn y fun _ => Quot.sound trivial⟩
+  ⟨fun ⟨x⟩ ⟨y⟩ => congrArg AnyBytes.mk
+    (Quot.inductionOn x fun _ => Quot.inductionOn y fun _ => Quot.sound trivial)⟩
 
 def ZeroBytes.image (l : Layout) : ByteArray := ⟨Array.replicate l.size 0⟩
 

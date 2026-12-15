@@ -76,6 +76,10 @@ instance [h : AlwaysConservative s t] : AlwaysCompatible s t where
   toTotal := h.toTotal
   compatible p := (h.conservative p).compatible
 
+theorem AlwaysCompatible.zeroizing_iff [h : AlwaysCompatible s t] :
+    Zeroizing s t x y ↔ Pun s t x y :=
+  ⟨Zeroizing.pun, fun p => (h.compatible p).zeroizing⟩
+
 theorem Injection.unique_target {R : S → T → Prop} [h : Injection R] (x : S) :
     ∃ y, R x y ∧ ∀ z, R x z → z = y :=
   let ⟨y, hy⟩ := h.exists_target x
