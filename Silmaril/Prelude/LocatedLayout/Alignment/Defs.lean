@@ -86,6 +86,9 @@ abbrev HugePageAligned := Realigned .minimum (.boundary .hugePage)
 
 variable {m : Mode} {r : Request}
 
+instance [LayoutLike T] [p : Resolve ScalarABI.Target.x86_64SysV r] :
+    LayoutLike (Realigned m r T) := ⟨fun x => m.apply p.multiple (LayoutLike.layout x.value)⟩
+
 instance [HasLayout T] [p : Resolve ScalarABI.Target.x86_64SysV r] :
     HasLayout (Realigned m r T) := ⟨m.apply p.multiple (layoutOf T)⟩
 
