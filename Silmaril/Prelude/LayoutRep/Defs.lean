@@ -113,6 +113,8 @@ variable {abi : A}
 
 instance : LayoutIso (PlatformLayout abi T) T := ⟨value, mk, fun _ => rfl, fun _ => rfl⟩
 instance [HasLayoutIn abi T] : HasLayout (PlatformLayout abi T) := ⟨layoutIn abi T⟩
+instance [HasPartialLayoutIn abi T] : HasPartialLayout (PlatformLayout abi T) :=
+  ⟨partialLayoutIn abi T⟩
 instance [HasLayoutIn abi T] [HasLayoutRepIn abi T] : HasLayoutRep (PlatformLayout abi T) :=
   ⟨(layoutRepIn abi T).comap value⟩
 instance [HasLayoutIn abi T] [HasLayoutRepIn abi T] [s : LayoutRep.Selector (layoutRepIn abi T)] :

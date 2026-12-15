@@ -22,6 +22,15 @@ example : IsPacked (Packed UInt128) := inferInstance
 #guard (layoutOf (PlatformLayout Target.i386SysV Int64)).toPair == (8, 4)
 #guard (layoutOf (Packed Int64)).toPair == (8, 8)
 
+-- An incomplete declaration can select a profile without inventing storage.
+inductive OpaqueHandle
+instance : HasPartialLayoutIn Target.i386SysV OpaqueHandle := ⟨.error .opaque⟩
+
+example : partialLayoutOf (PlatformLayout Target.i386SysV OpaqueHandle) = .error .opaque := rfl
+example : True := by
+  fail_if_success have := inferInstanceAs (HasLayout (PlatformLayout Target.i386SysV OpaqueHandle))
+  trivial
+
 @[c_struct]
 structure Header where
   tag : UInt8

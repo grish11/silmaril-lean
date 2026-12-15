@@ -71,6 +71,8 @@ the full nested image and propagate its mask.
 
 `LayoutIso T U` is a bijection on values. It imposes no equality on their
 layouts or images. `PlatformLayout abi T` selects the explicit profile.
+Its partial layout query preserves the profile's result, including an
+opaque-type error. A partial provider alone cannot supply a total layout.
 `HasPackedLayout T` designates a representation with a proof of
 `NoPadding`. `Packed T` selects it. `IsPacked T` says the default has
 the same geometry and valid images, which implies `IsPacked.noPadding`.
