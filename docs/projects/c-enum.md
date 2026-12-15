@@ -68,8 +68,9 @@ build a three-level hierarchy of [SQLite result codes](https://www.sqlite.org/re
 
 The tag, valid subtype, open carrier and flag set use the integer's
 `CLayout.HasType`. These scalar leaves work with any profile implementing
-`ABI.Aligned abi ScalarABI.CScalar`. The default `CLayout.storage` uses
-x86-64 System V. No byte codec is required. A payload-bearing type gets
+`ABI.Aligned abi ScalarABI.CScalar`. Import `Silmaril.Prelude.Layout.Defs`
+for `layoutOf T` and `layoutIn abi T`. The default is x86-64 System V
+unless explicitly overridden. No byte codec is required. A payload-bearing type gets
 no geometry from this attribute. A tagged union can use the projected
 tag as one member and describe its payload separately.
 
@@ -126,6 +127,25 @@ above, `0x10006` contains two named flags and the unlisted `SQLITE_OPEN_FULLMUTE
 bit. Strict conversion rejects it. Even a word containing only named bits
 can violate the separate [sqlite3_open_v2 combination rules](https://www.sqlite.org/c3ref/open.html).
 
+## Optional representations
+
+Import [`Silmaril.Prelude.CEnum.LayoutRep`](../../Silmaril/Prelude/CEnum/LayoutRep.lean)
+for `LayoutIso` instances from valid codes to tags, open codes to integers,
+and flag sets to integers. These are value isomorphisms. They do not
+determine a byte order, a selector or the layout of a payload.
+
+Given a fixed integer model `M`, use `CEnum.tagModel M`, `closedModel M`,
+`openModel M` or `flagModel M`. Each keeps the supplied geometry and
+uses the integer's validity predicate and mask at the corresponding code.
+To use a separately selected layout, reindexing requires proof that the whole
+geometry agrees. An existing selector transports along the same map.
+
+Precision transfers from the integer model. For open codes and flag sets
+the converse holds because every integer is represented. Marking every
+byte does not by itself prove precision or absence of padding. The
+[representation tests](../../Silmaril/Prelude/CEnum/LayoutRepTests.lean)
+contrast a singleton image with a model that checks only byte count.
+
 ## Derivation and verification
 
 Supply one literal for each constructor by its short name, in any order.
@@ -146,7 +166,7 @@ From the project root with the pinned toolchain, run
 set -e
 lake build --wfail +Silmaril.Prelude.CEnum.Axioms \
   +Silmaril.Prelude.CEnum.Diagnostics +Silmaril.Elf.CAbi.Header.Enum
-for part in Silmaril.Prelude.CEnum.{Defs,Flags,Thms,Equiv,Derive,Examples,Diagnostics,Axioms} \
+for part in Silmaril.Prelude.CEnum.{Defs,Flags,Thms,Equiv,LayoutRep,LayoutRepTests,Derive,Examples,Diagnostics,Axioms} \
     Silmaril.Proofs.Prelude.CEnum.Flags Silmaril.Elf.CAbi.Header.Enum; do
   SILMARIL_REPLAY_MODULE=$part lake env lean tools/compiler-explorer/Replay.lean
 done
