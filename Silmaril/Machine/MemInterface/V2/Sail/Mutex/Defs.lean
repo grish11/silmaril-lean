@@ -1,8 +1,8 @@
 module
 
 public import Silmaril.Machine.MemInterface.V2.Sail.Extension.Defs
-public import Silmaril.Machine.MemInterface.V2.Sail.RA.Defs
-public import Silmaril.Machine.MemInterface.V2.Sail.RaceUB.Protocol.Defs
+public import Silmaril.Machine.MemInterface.V2.Sail.RaceUB.RA.Defs
+public import Silmaril.Machine.MemInterface.V2.X86.Bridge.Thms
 
 /-!
 # Nonrecursive mutexes on the Sail memory interface
@@ -77,11 +77,17 @@ def tsoSync : Visibility T (XState T) Unit :=
 /-- Each mutex accumulates a byte view at each release. -/
 abbrev Views := Nat → RA.View
 
-def raSync [DecidableEq T] : Visibility T (RA.State T) Views
-  | t, .lock k, s, v, u, v' =>
-      u = { s with view := Function.update s.view t (RA.join (s.view t) (v k)) } ∧ v' = v
-  | t, .unlock k, s, v, u, v' =>
-      u = s ∧ v' = Function.update v k (RA.join (v k) (s.view t))
+/-- Lock joins the mutex view into the issuer. Unlock joins the issuer
+view into the mutex. Use the synchronized RA protocol for both directions. -/
+def raSync [DecidableEq T] : Visibility T (RA.State T) Views :=
+  fun t op s v u v' =>
+    let edge := op.sync.edge t
+    let next := (RaceUB.Protocol.RAState.mk s v).transfer edge.1 edge.2
+    u = next.bytes ∧ v' = next.mutex
+
+/-- Drop ownership, retaining the exact state of the synchronized RA machine. -/
+def raState (s : RA.State T × Locks T Views) : RaceUB.Protocol.RAState T :=
+  ⟨s.1, s.2.published⟩
 
 abbrev interface := Extension.sum x86Interface api
 
@@ -103,6 +109,16 @@ abbrev extend [DecidableEq T] (H : Control.Handler x86Interface T (XEvent T) S)
 abbrev sc [DecidableEq T] : Model T := extend Control.sc Control.noEnv scSync
 abbrev tso [DecidableEq T] : Model T := extend Control.tso XFlush tsoSync
 abbrev ra [DecidableEq T] : Model T := extend RA.handler RA.noEnv raSync
+
+open CategoryTheory in
+/-- Embed an SC heap with empty FIFOs. This arrow preserves both kinds of
+requests, including the ownership and drainage guards. -/
+def scToTso [DecidableEq T] : sc (T := T) ⟶ tso where
+  base := {
+    fn := fun s => (xembed s.1, s.2)
+    handles := fun h => ⟨⟨h.1.1, Bridge.sc_to_tso_handler _ _ _ _ _ h.1.2⟩, h.2⟩
+    steps := fun h => h.1.elim }
+  extra := fun h => ⟨h.1, h.2.1, rfl, congrArg xembed h.2.2⟩
 
 def scInitial (m : Mem) : Mem × Locks T Unit := (m, free ())
 def tsoInitial (m : Mem) : XState T × Locks T Unit := (xembed m, free ())
