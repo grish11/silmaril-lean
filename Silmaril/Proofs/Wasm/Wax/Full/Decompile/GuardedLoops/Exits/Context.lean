@@ -73,6 +73,7 @@ def typedBlock (x : String) (z : Site) (i : TypedInstr) : TypedInstr :=
   .mk (.block (some ⟨x, z.left⟩) ⟨[], []⟩ ⟨[i], z.right⟩) ⟨#[], z.whole⟩ {}
 
 inductive Typed : List String → Tree → Nat → Nat → List TypedInstr → Prop where
+  | step (j) : Typed [] .step j j []
   | exit {ns i x} (z j) : Visible x ns i → Typed ns (.exit i) j (j + 1) [typedBranch x z j]
   | op (a z) {ns p j b ts} : Typed ns p (j + Slots.cost a) b ts →
       Typed ns (.op a p) j b (Slots.typed j (a, z) :: ts)
@@ -83,7 +84,7 @@ inductive Typed : List String → Tree → Nat → Nat → List TypedInstr → P
       Typed ns q (j + 1) a is → Typed ns p (a + 2) b ts →
       Typed ns (.bare q p) j b (typedLoop (3 + j) a is l :: ts)
 
-theorem Typed.grows {ns p j b ts} (h : Typed ns p j b ts) : j < b := by
+theorem Typed.grows {ns p j b ts} (h : Typed ns p j b ts) : j ≤ b := by
   induction h <;> omega
 
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits

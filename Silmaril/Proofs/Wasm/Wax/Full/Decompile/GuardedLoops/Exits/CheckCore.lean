@@ -29,11 +29,25 @@ private theorem blockOK {r ls ts us ws}
   erw [g]
   cbv
 
+private theorem stepOK (ls : List (List CValType)) (r a : Nat)
+    (b : ls[1]? = some []) (ha : a < 2 + r) (hf : 2 + r ≤ 2 ^ 32) :
+    checkSeq atomC tyOkC (ctx r ls) [] false (some []) (coreUpdate a) = some ([], [a], 0) := by
+  unfold coreUpdate
+  rw [Slots.pack (Nat.lt_of_lt_of_le ha hf)]
+  have ga := Slots.loc ha
+  have gk := Slots.loc (r := r) (i := 1) (by omega)
+  conv at ga => lhs; cbv
+  conv at gk => lhs; cbv
+  conv at b => lhs; cbv
+  repeat' (cbv; first | erw [ga] | erw [gk] | erw [b])
+  cbv
+
 private theorem checkCore {r c n ls t} (p : Tree) (g : Scoped n p) (h : Within r c p.layout)
     (hf : 2 + r ≤ 2 ^ 32) (hd : largestAt t p < 2 ^ 32) (e : Targets t n ls) (b : ls[1]? = some []) :
     checkSeq atomC tyOkC (ctx r ls) [] false (some []) (instructionsAt t c p) =
       some ([], writes c p.layout, 0) := by
   induction p generalizing c n ls t with
+  | step => exact stepOK ls _ _ b h.active hf
   | exit i => exact base ls _ _ _ hd (e i g) b h.active hf
   | op a p ih => exact pairOK ls _ _ _ h.pair.1 h.pair.2 hf (ih g h.op hd e b)
   | nest q p iq ip =>
@@ -51,35 +65,36 @@ attribute [local cbv_eval] Std.Legacy.Range.forIn_eq_forIn_range'
 set_option maxRecDepth 8192
 set_option maxHeartbeats 3000000
 
-private theorem expressionOK (xs : Tree) (g : Scoped 1 xs) (hf : Limits xs) :
-    exprC { Slots.ctx (count xs.layout) with labels := [[]] }
-      [(Silmaril.Wasm.Instr.block .empty [.loop .empty [.localGet (idx 0), .if_ .empty (instructions start xs) []]]),
-        .localGet (idx 0), .localSet (idx 1)] [] = true := by
+private theorem expressionOK (w : Root) (xs : Tree) (g : Scoped w.arity xs) (hf : Limits xs) :
+    exprC { Slots.ctx (count xs.layout) with labels := [[]] } (coreCode xs w) [] = true := by
   unfold Slots.ctx
   rw [two]
-  have h := checkCore xs g (whole xs.layout) hf.1 hf.2 initialVoid rfl
+  have h := checkCore xs g (whole xs.layout) hf.1 hf.2 (rootVoids w) rfl
   unfold ctx Slots.ctx at h
   rw [two] at h
-  conv at h => lhs; cbv
-  cbv
-  erw [h]
-  simp only
-  have ok := allowed (whole xs.layout) [[],[],[]]
-  change localsOk { Slots.ctx (count xs.layout) with labels := [[], [], []] } _ = true at ok
-  unfold Slots.ctx at ok
+  have ok := allowed (whole xs.layout) ([] :: outerVoids w)
+  unfold ctx Slots.ctx at ok
   rw [two] at ok
-  conv at ok => lhs; arg 1; cbv
-  erw [ok]
-  cbv
+  cases w <;> {
+    conv at h => lhs; cbv
+    cbv
+    erw [h]
+    simp only
+    conv at ok => lhs; arg 1; cbv
+    erw [ok]
+    cbv
+  }
 
-theorem validated (xs : Tree) (g : Scoped 1 xs) (hf : Limits xs) :
-    (Silmaril.Wasm.Validation.validate? (core xs)).isSome := by
+attribute [local cbv_opaque] coreCode
+
+theorem validated (w : Root) (xs : Tree) (g : Scoped w.arity xs) (hf : Limits xs) :
+    (Silmaril.Wasm.Validation.validate? (core xs w)).isSome := by
   have d := declared (count xs.layout)
   conv at d => intro c; lhs; cbv
   cbv
   erw [d]
   simp only
-  have he := expressionOK xs g hf
+  have he := expressionOK w xs g hf
   unfold Slots.ctx at he
   rw [two] at he
   erw [he]

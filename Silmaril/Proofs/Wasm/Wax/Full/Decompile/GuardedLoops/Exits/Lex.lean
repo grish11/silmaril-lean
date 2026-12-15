@@ -19,10 +19,10 @@ private theorem nameInj {i j} (eq : canonicalName i = canonicalName j) : i = j :
   simpa [canonicalName] using congrArg (fun s : String => s.toList.length) eq
 
 private def names : Nat → List String
-  | 0 => [canonicalName 0]
-  | d + 1 => canonicalName (d + 1) :: names d
+  | 0 => []
+  | d + 1 => canonicalName d :: names d
 
-private theorem visible (d i : Nat) (h : i ≤ d) : Visible (canonicalName (d - i)) (names d) i := by
+private theorem visible (d i : Nat) (h : i ≤ d) : Visible (canonicalName (d - i)) (names (d + 1)) i := by
   induction d generalizing i with
   | zero => have : i = 0 := by omega
             subst i; exact .here []
@@ -61,46 +61,62 @@ private theorem branchValid (d : Nat) :
   simp [quoteSafe, h]
   decide
 
-private theorem bodyScript (p : Tree) (d : Nat) (g : Scoped (d + 1) p) :
-    Lines (names d) p ((bodyWords d p).map PTok.full) := by
+private theorem bodyScript (p : Tree) (d : Nat) (g : Scoped d p) :
+    Lines (names d) p ((armWords d p).map PTok.full) := by
   induction p generalizing d with
-  | exit i => exact .exit rfl (visible d i (by exact Nat.le_of_lt_succ g))
+  | step => cases g; exact .step
+  | exit i =>
+    cases d with
+    | zero => exact (Nat.not_lt_zero _ g).elim
+    | succ d => exact .exit rfl (visible d i (Nat.le_of_lt_succ g))
   | op a p ih =>
     have hm : (GuardedLoops.Slots.words a).map PTok.full = GuardedLoops.Slots.kinds a := by cases a <;> decide
-    simp only [bodyWords, List.map_append, hm]
+    simp only [armWords, List.map_append, hm]
     exact .op a (ih d g)
   | nest q p iq ip =>
-    simp only [bodyWords, List.map_append, List.map_cons, openingMap]
+    simp only [armWords, List.map_append, List.map_cons, openingMap]
     exact .nest rfl (iq (d + 1) g.1) (ip d g.2)
   | bare q p iq ip =>
-    simp only [bodyWords, List.map_append, List.map_cons, show intro.map PTok.full = header by decide]
+    simp only [armWords, List.map_append, List.map_cons, show intro.map PTok.full = header by decide]
     exact .bare (iq d g.1) (ip d g.2)
 
 private theorem valid (p : Tree) (d : Nat) (r : List PTok) (h : InProfile r = true) :
-    InProfile (bodyWords d p ++ r) = true := by
+    InProfile (armWords d p ++ r) = true := by
   induction p generalizing d r with
-  | exit i => exact join _ _ (branchValid _) h (by simp [bodyWords])
+  | step => exact h
+  | exit i => exact join _ _ (branchValid _) h (by simp [armWords])
   | op a p ih =>
-    rw [bodyWords, List.append_assoc]
+    rw [armWords, List.append_assoc]
     exact join _ _ (by cases a <;> decide) (ih d r h) (by cases a <;> decide)
   | nest q p iq ip =>
     have rest := join [.word "}", .word "}"] _ (by decide) (ip d r h) (by decide)
-    simp only [bodyWords, List.append_assoc, List.cons_append]
+    simp only [armWords, List.append_assoc, List.cons_append]
     exact join _ _ (openValid _) (iq (d + 1) _ rest) (by simp [openWords, intro, Source.head])
   | bare q p iq ip =>
     have rest := join [.word "}"] _ (by decide) (ip d r h) (by decide)
-    simp only [bodyWords, List.append_assoc, List.cons_append]
+    simp only [armWords, List.append_assoc, List.cons_append]
     exact join _ _ (by decide) (iq d _ rest) (by decide)
 
-theorem lexTree (p : Tree) (g : Scoped 1 p) :
-    ∃ ts, lexString (render p) = .ok ts ∧ Script p (ts.toList.map (·.tok)) := by
-  have ok := valid p 0 Source.closeWords (by decide)
-  have head := join (Source.head.take 12 ++ openWords 0) _ (by decide) ok (by decide)
-  obtain ⟨ts, h, eq⟩ := full_lex head
-  refine ⟨ts, by simpa [render, program, List.append_assoc] using h,
-    .ident (canonicalName 0), _, _, rfl, bodyScript p 0 g, ?_⟩
-  have a : (Source.head.take 12).map PTok.full = Source.beginKinds.take 12 := by decide
-  have b : Source.closeWords.map PTok.full ++ [.eof] = Source.closeKinds := by decide
-  simp only [eq, List.map_append, List.append_assoc, openingMap, a, b]
+theorem lexTree (w : Root) (p : Tree) (g : Scoped w.arity p) :
+    ∃ ts, lexString (render p w) = .ok ts ∧ Script p (ts.toList.map (·.tok)) w := by
+  cases w with
+  | wrapped =>
+    have ok := valid p 1 Source.closeWords (by decide)
+    have head := join (Source.head.take 12 ++ openWords 0) _ (by decide) ok (by decide)
+    obtain ⟨ts, h, eq⟩ := full_lex head
+    refine ⟨ts, by simpa [render, program, bodyWords, List.append_assoc] using h,
+      .ident (canonicalName 0), _, _, rfl, bodyScript p 1 g, ?_⟩
+    have a : (Source.head.take 12).map PTok.full = Source.beginKinds.take 12 := by decide
+    have b : Source.closeWords.map PTok.full ++ [.eof] = Source.closeKinds := by decide
+    simp only [eq, List.map_append, List.append_assoc, openingMap, a, b]
+  | bare =>
+    have ok := valid p 0 (Source.closeWords.drop 1) (by decide)
+    have head := join (Source.head.take 12 ++ intro) _ (by decide) ok (by decide)
+    obtain ⟨ts, h, eq⟩ := full_lex head
+    refine ⟨ts, by simpa [render, program, List.append_assoc] using h, _, bodyScript p 0 g, ?_⟩
+    have a : (Source.head.take 12 ++ intro).map PTok.full = Source.beginKinds.take 12 ++ header := by decide
+    have b : (Source.closeWords.drop 1).map PTok.full ++ [.eof] = Source.closeKinds.drop 1 := by decide
+    rw [eq, List.map_append, a, List.map_append]
+    simp only [List.append_assoc, b]
 
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits

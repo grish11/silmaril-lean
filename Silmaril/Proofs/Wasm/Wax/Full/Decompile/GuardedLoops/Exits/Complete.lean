@@ -11,12 +11,12 @@ namespace Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits
 
 open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile GuardedLoops GuardedLoops.Exits
 
-theorem admitted (c : Silmaril.Wasm.Module) (p : Tree) (hf : Limits p) :
-    recover c = some p ↔ ∃ m, Member p m ∧ RoundTrip.compileCore m = .ok c := by
+theorem admitted (w : Root) (c : Silmaril.Wasm.Module) (p : Tree) (hf : Limits p) :
+    readRoot w c = some p ↔ ∃ m, Member p m w ∧ RoundTrip.compileCore m = .ok c := by
   constructor
   · intro h
-    obtain ⟨s, _, rfl⟩ := (exactCore ..).mp h
-    obtain ⟨m, a⟩ := parsed s
+    obtain ⟨s, _, rfl⟩ := ((selects ..).trans (exactRoot ..)).mp h
+    obtain ⟨m, a⟩ := parsed w s
     exact ⟨m, a.member, (compileTree a.member hf).compileCore⟩
   · rintro ⟨m, a, eq⟩
     have g := compileTree a hf
@@ -25,9 +25,10 @@ theorem admitted (c : Silmaril.Wasm.Module) (p : Tree) (hf : Limits p) :
 
 /-- An admitted child adds at most three frames to the current bound. -/
 private theorem spanAt {n p b} {t : Trail} (s : Scoped n p) (h : ∀ i < n, t.distance i < b) :
-    largestAt t p < b + 3 * depth p.layout := by
+    largestAt t p < max 1 (b + 3 * depth p.layout) := by
   induction p generalizing n t b with
-  | exit i => exact h i s
+  | step => exact Nat.lt_of_lt_of_le (by decide : 0 < 1) (Nat.le_max_left ..)
+  | exit i => exact Nat.lt_of_lt_of_le (h i s) (Nat.le_max_right ..)
   | op a p ih => exact ih s h
   | nest q p iq ip =>
     have e : ∀ i < n + 1, (Trail.wrapped t).distance i < b + 3 := by
@@ -45,7 +46,7 @@ private theorem spanAt {n p b} {t : Trail} (s : Scoped n p) (h : ∀ i < n, t.di
     have := ip s.2 h
     simp only [largestAt, Tree.layout, depth]; omega
 
-theorem span {n p} (s : Scoped n p) : largest p < 3 * (n + depth p.layout) := by
+theorem span {n p} (s : Scoped n p) : largest p < max 1 (3 * (n + depth p.layout)) := by
   rw [Nat.mul_add]
   exact spanAt s (by intro i hi; simp only [Trail.distance, jump]; omega)
 

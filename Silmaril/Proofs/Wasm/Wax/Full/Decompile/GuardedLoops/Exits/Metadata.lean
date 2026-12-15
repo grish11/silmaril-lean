@@ -23,7 +23,7 @@ private def marked (xs : List (String × Bool)) :=
 private theorem marks {ns c x p ts} (h : Printed ns c x p ts) :
     ∃ xs, markers ts = marked xs := by
   induction h with
-  | exit => exact ⟨[], by simp [markers, marked, tailText, stepCode, preorderList, Target.Instr.preorder]⟩
+  | step | exit => exact ⟨[], by simp [markers, marked, tailText, stepCode, preorderList, Target.Instr.preorder]⟩
   | op a _ ih =>
     obtain ⟨xs, m⟩ := ih
     exact ⟨xs, by simpa [pair, markers, preorderList, Target.Instr.preorder] using m⟩
@@ -61,20 +61,21 @@ private theorem range (xs : List (String × Bool)) (n : Nat) :
       · simp
       · have := bounds x hm; omega
 
-theorem ordered {nm p c x ts} (h : Printed [nm] c x p ts) :
-    let ls := Resolve.labelNames (printedCode nm x ts)
+theorem ordered {w : Root} {nm p c x ts} (h : Printed (w.names nm) c x p ts) :
+    let ls := Resolve.labelNames (printedCode nm x ts w)
     ls.Pairwise (fun a b => a.1 < b.1) ∧ ∀ p ∈ ls, p.1 < 2 * ls.length := by
   obtain ⟨xs, eq⟩ := marks h
-  have heads : markers (printedCode nm x ts) = marked ((nm, false) :: (x, true) :: xs) := by
+  let whole := (w.names nm).map (·, false) ++ (x, true) :: xs
+  have heads : markers (printedCode nm x ts w) = marked whole := by
     unfold markers at *
-    simp [printedCode, scopedLoop, around, preorderList, Target.Instr.preorder, eq, marked]
+    cases w <;> simp [whole, Root.names, printedCode, scopedLoop, around, preorderList, Target.Instr.preorder, eq, marked]
   change (fun ls : List (Nat × String) => ls.Pairwise (fun a b => a.1 < b.1) ∧
-    ∀ p ∈ ls, p.1 < 2 * ls.length) (indexed (markers (printedCode nm x ts)) 0)
+    ∀ p ∈ ls, p.1 < 2 * ls.length) (indexed (markers (printedCode nm x ts w)) 0)
   rw [heads]
-  simpa using range ((nm, false) :: (x, true) :: xs) 0
+  simpa using range whole 0
 
-theorem namesOk {nm p c x ts} (ht : Printed [nm] c x p ts) (hn : NamesFit (resolved p nm x ts)) :
-    NamesOk (resolved p nm x ts).metadata.names := by
+theorem namesOk {w : Root} {nm p c x ts} (ht : Printed (w.names nm) c x p ts) (hn : NamesFit (resolved p nm x ts w)) :
+    NamesOk (resolved p nm x ts w).metadata.names := by
   have ord := ordered ht
   simp [NamesFit, names, resolved, nameContentBytes, indirectSubBytes] at hn
   constructor

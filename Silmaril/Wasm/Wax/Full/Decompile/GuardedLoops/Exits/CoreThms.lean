@@ -13,12 +13,13 @@ import Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.CoreThms
 import Silmaril.Wasm.Wax.Full.Fragment.ParseProfile.Thms
 
 /-!
-The root loop has a named void block. Each child can be bare or wrapped in
-another named void block. A bare child shifts all source targets by two.
+The root and every child can be bare or wrapped in a named void block.
+With no source block in scope the arm ends in the step alone.
+A bare child shifts all source targets by two.
 A wrapper shifts them by three and adds a target at depth two. The first
 visible binding wins and each generated back edge stays at depth one.
 
-`recover_iff` checks the entire Core module. `compile_recovered` chooses legal
+`recover_root_iff` checks the entire Core module. `compile_root` chooses legal
 names by source-block depth. `compile_member` allows arbitrary located names and sites.
 The production picker reserves the enclosing labels even with an opaque
 `Lower.labelsIn`. No result specifies the exact generated string or scan coverage.
@@ -49,7 +50,8 @@ theorem depths {ns ls x i y z} (v : Visible x (z :: ns) i)
 theorem position_iff (n d i : Nat) : position n d = some i ↔ i < n ∧ d = jump i :=
   locate_iff .base n d i
 
-theorem depth_bound {n p} (s : Scoped n p) : largest p < 3 * (n + depth p.layout) :=
+/-- With zero targets and no descendants the maximum defaults to zero. -/
+theorem depth_bound {n p} (s : Scoped n p) : largest p < max 1 (3 * (n + depth p.layout)) :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.span s
 
 theorem restore_slots (c : Slots.Cursor) (h : c.Valid) (p : Tree) :
@@ -61,13 +63,35 @@ theorem recognize_iff (c : Slots.Cursor) (h : c.Valid) (n : Nat) (ts : List Targ
     recognize c n ts = some p ↔ Scoped n p ∧ ts = numeric c p :=
   recognize_at_iff .base c h n ts p
 
+/-- Generated frames and the function itself cannot supply a missing source target. -/
+theorem no_source_exit (t : Trail) (c : Slots.Cursor) (a d : Nat) :
+    recognizeAt t c 0 (terminal a d) = none :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.noTarget t c a d
+
+/-- The outer opcode determines the root shape before recognition starts. -/
+theorem recover_root_iff (c : Wasm.Module) (w : Root) (p : Tree) :
+    recoverRoot c = some (w, p) ↔ Scoped w.arity p ∧ Limits p ∧ c = core p w :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.exactRoot c w p
+
+theorem read_root_iff (w : Root) (c : Wasm.Module) (p : Tree) :
+    readRoot w c = some p ↔ recoverRoot c = some (w, p) :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.selects w c p
+
+theorem admitted_root_iff (w : Root) (c : Wasm.Module) (p : Tree) (hf : Limits p) :
+    recoverRoot c = some (w, p) ↔ ∃ m, Member p m w ∧ RoundTrip.compileCore m = .ok c :=
+  (read_root_iff ..).symm.trans (Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.admitted w c p hf)
+
+/-- Exactly the nonempty source contexts retain the old exit-last grammar everywhere. -/
+theorem exit_last_iff {n p} (s : Scoped n p) : p.exitLast ↔ 0 < n :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.oldTerminals s
+
 theorem recover_iff (m : Wasm.Module) (p : Tree) :
     recover m = some p ↔ Scoped 1 p ∧ Limits p ∧ m = core p :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.exactCore m p
 
 theorem admitted_iff (c : Wasm.Module) (p : Tree) (hf : Limits p) :
     recover c = some p ↔ ∃ m, Member p m ∧ RoundTrip.compileCore m = .ok c :=
-  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.admitted c p hf
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.admitted .wrapped c p hf
 
 /-- With no bare frames outside the child, the previous wrapped recursion still holds. -/
 theorem wrapped_base (c : Slots.Cursor) (p : Tree) :
@@ -86,6 +110,12 @@ theorem landed_overlap {m p} (h : recover m = some p) :
     inverse? m = if fromPlan p.layout = p then some p.layout else none :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.overlap h
 
+/-- A bare root lies outside the original grammar even with wrapped descendants. -/
+theorem bare_root_disjoint {c p} (h : recoverRoot c = some (.bare, p)) : inverse? c = none := by
+  cases e : inverse? c with
+  | none => rfl
+  | some q => have := (read_root_iff ..).mp ((bare_plan_iff c q).mp e); simp [h] at this
+
 /-- A bare scope leaves the name stack unchanged and consumes one closing brace. -/
 theorem bare_cursor {ts : Array LToken} {i : Nat} {ns p body r} (s : Lines ns p body)
     (h : (ts.toList.map (·.tok)).drop i = header ++ (body ++ .rbrace :: r)) :
@@ -103,38 +133,52 @@ theorem scope_cursor {ts : Array LToken} {i : Nat} {ns p body v x r}
       (Parse.blockInstr ts (64 * ts.size + 60)).run i = .ok (namedBlock x z l bs, j) :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.cursor ok s h
 
-theorem of_script {text p ts} (lexed : lexString text = .ok ts) (s : Script p (ts.toList.map (·.tok))) :
-    ∃ m, Accepted text p m :=
+theorem of_script {text p ts w} (lexed : lexString text = .ok ts) (s : Script p (ts.toList.map (·.tok)) w) :
+    ∃ m, Accepted text p m w :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.ofScript lexed s
 
 open Fragment.ParseProfile in
 /-- Any independently admitted token spelling in the lexical profile. -/
-theorem spell_script {ws p} (lex : InProfile ws = true) (s : Script p (ws.map PTok.full ++ [.eof])) :
-    ∃ m, Accepted (spell ws) p m := by
+theorem spell_script {ws p w} (lex : InProfile ws = true) (s : Script p (ws.map PTok.full ++ [.eof]) w) :
+    ∃ m, Accepted (spell ws) p m w := by
   obtain ⟨ts, ok, eq⟩ := full_lex lex
   exact of_script ok (eq.symm ▸ s)
 
+theorem parsed_root (w : Root) {p} (s : Scoped w.arity p) : ∃ m, Accepted (render p w) p m w :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.parsed w s
+
 theorem parsed {p} (s : Scoped 1 p) : ∃ m, Accepted (render p) p m :=
-  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.parsed s
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.parsed .wrapped s
 
 /-- No spelling, size, or scan-success hypothesis on lowering. -/
-theorem lower_member {p m} (a : Member p m) :
+theorem lower_member {p m w} (a : Member p m w) :
     ∃ t o, Lower.lowerModule m = .ok t ∧ Resolve.module_ {} t = .ok o ∧
-      Pipeline.toOutput {} m = .ok o ∧ o.payload = payload p :=
+      Pipeline.toOutput {} m = .ok o ∧ o.payload = payload p w :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.toOutput a
 
-theorem compile_member {p m} (a : Member p m) (hf : Limits p) : Certified p m :=
+theorem compile_member {p m w} (a : Member p m w) (hf : Limits p) : Certified p m w :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.compileTree a hf
 
-theorem compile_recovered {c p} (h : recover c = some p) :
-    ∃ m, Accepted (render p) p m ∧ Certified p m ∧ RoundTrip.compileCore m = .ok c := by
-  obtain ⟨s, hf, rfl⟩ := (recover_iff ..).mp h
-  obtain ⟨m, a⟩ := parsed s
+theorem compile_root {c w p} (h : recoverRoot c = some (w, p)) :
+    ∃ m, Accepted (render p w) p m w ∧ Certified p m w ∧ RoundTrip.compileCore m = .ok c := by
+  obtain ⟨s, hf, rfl⟩ := (recover_root_iff ..).mp h
+  obtain ⟨m, a⟩ := parsed_root w s
   exact ⟨m, a, compile_member a.member hf, (compile_member a.member hf).compileCore⟩
+
+theorem compile_recovered {c p} (h : recover c = some p) :
+    ∃ m, Accepted (render p) p m ∧ Certified p m ∧ RoundTrip.compileCore m = .ok c :=
+  compile_root ((read_root_iff ..).mp h)
+
+theorem same_root_core {w v p q m n} (a : Certified p m w) (b : Certified q n v) :
+    RoundTrip.compileCore m = RoundTrip.compileCore n ↔ (w, p) = (v, q) := by
+  rw [a.compileCore, b.compileCore, Except.ok.injEq]
+  have h := (read_root_iff ..).mp a.inverse
+  have g := (read_root_iff ..).mp b.inverse
+  exact ⟨fun eq => Option.some.inj (h.symm.trans (eq ▸ g)), congrArg (fun z : Root × Tree => core z.2 z.1)⟩
 
 theorem same_core {p q m n} (a : Certified p m) (b : Certified q n) :
     RoundTrip.compileCore m = RoundTrip.compileCore n ↔ p = q := by
   rw [a.compileCore, b.compileCore, Except.ok.injEq]
-  exact ⟨fun eq => Option.some.inj (a.inverse.symm.trans (eq ▸ b.inverse)), congrArg core⟩
+  exact ⟨fun eq => Option.some.inj (a.inverse.symm.trans (eq ▸ b.inverse)), congrArg (fun p => core p)⟩
 
 end Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.Exits

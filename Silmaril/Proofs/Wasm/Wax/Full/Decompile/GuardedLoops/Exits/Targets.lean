@@ -13,9 +13,13 @@ theorem inStack {x ns i} (v : Visible x ns i) : x ∈ ns ∧ i < ns.length := by
 
 theorem scopedArm {ns p bs} (a : Arm ns p bs) : Scoped ns.length p := by
   induction a with
+  | step => rfl
   | exit _ v => exact (inStack v).2
   | op _ _ _ ih => exact ih
   | bare _ _ _ iq ip | nest _ _ _ _ _ iq ip => exact ⟨iq, ip⟩
+
+theorem scopeRoot {w : Root} {nm p bs} (a : Arm (w.names nm) p bs) : Scoped w.arity p := by
+  cases w <;> exact scopedArm a
 
 theorem lookupDepth {ns ls x i} (v : Visible x ns i) (f : Frames ns ls) :
     ls.idxOf? (some x) = some (jump i) := by
@@ -84,5 +88,14 @@ theorem pushVoid {α} {n : Nat} {ls : List (List α)} (s : Voids n ls) :
 
 theorem initialVoid {α} : Voids 1 ([[], [], [], []] : List (List α)) :=
   pushVoid (fun _ h => (Nat.not_lt_zero _ h).elim)
+
+@[expose] def outerVoids {α} : Root → List (List α)
+  | .wrapped => [[], []]
+  | .bare => [[]]
+
+theorem rootVoids {α} (w : Root) : Voids w.arity ([] :: [] :: outerVoids (α := α) w) := by
+  cases w
+  · exact initialVoid
+  · exact fun _ h => (Nat.not_lt_zero _ h).elim
 
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits

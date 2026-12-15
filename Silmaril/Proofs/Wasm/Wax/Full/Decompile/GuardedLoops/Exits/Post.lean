@@ -17,21 +17,21 @@ private theorem clean {ns p c x ts} (h : Printed ns c x p ts) : Clean ts := by
   induction h <;> simp_all [Clean, scopedLoop, pair, around, tailText, stepCode, typeRefs,
     preorderList, Target.Instr.preorder, Lower.refFuncs, Resolve.refFuncs]
 
-theorem refs {nm p c x ts} (h : Printed [nm] c x p ts) : Clean (printedCode nm x ts) := by
+theorem refs {w : Root} {nm p c x ts} (h : Printed (w.names nm) c x p ts) : Clean (printedCode nm x ts w) := by
   have := clean h
-  simp_all [Clean, printedCode, scopedLoop, around, typeRefs, preorderList, Target.Instr.preorder,
+  cases w <;> simp_all [Clean, printedCode, scopedLoop, around, typeRefs, preorderList, Target.Instr.preorder,
     Lower.refFuncs, Resolve.refFuncs]
 
-theorem noTypes {nm p c x ts} (h : Printed [nm] c x p ts) :
-    ((printedModule p nm x ts).fields.flatMap fun f => fieldTypeRefs f ++ (fieldInstrs f).flatMap typeRefs) = [] := by
+theorem noTypes {w : Root} {nm p c x ts} (h : Printed (w.names nm) c x p ts) :
+    ((printedModule p nm x ts w).fields.flatMap fun f => fieldTypeRefs f ++ (fieldInstrs f).flatMap typeRefs) = [] := by
   simp only [printedModule, List.flatMap_cons, List.flatMap_nil, List.append_nil,
     fieldInstrs, fieldInstrsRev, fieldInstrsLeaf, List.reverseAux_eq, List.reverse_reverse, (refs h).1,
     fieldTypeRefs, fieldTypeRefsRev, fieldTypeRefsLeaf, noLocals]
   cbv
 
-theorem noSynth {nm p c x ts} (h : Printed [nm] c x p ts) (f : String → String)
+theorem noSynth {w : Root} {nm p c x ts} (h : Printed (w.names nm) c x p ts) (f : String → String)
     (sigs : List (String × Silmaril.Wasm.Wax.Full.FuncType)) (d : Bool) :
-    synthesizedFields f sigs (printedModule p nm x ts).fields d = [] := by
+    synthesizedFields f sigs (printedModule p nm x ts w).fields d = [] := by
   unfold synthesizedFields
   rw [noTypes h]
   simp only [printedModule, List.flatMap_cons, List.flatMap_nil, List.append_nil, (refs h).2.1]
