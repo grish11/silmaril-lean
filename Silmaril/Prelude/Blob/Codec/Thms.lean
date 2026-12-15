@@ -15,7 +15,7 @@ theorem Codec.serialize_pack (codec : Codec V) (v : V) : Serialize codec v (code
 
 theorem serialize_iff_bytes [Image S] [Bytes S] (codec : Codec V) (v : V) (s : S) :
     Serialize codec v s ↔ bytes s = codec.encode v :=
-  ⟨fun h => Erased.mk_inj.1 (h.only (Bytes.spec s).mem), fun e => by
+  ⟨fun h => Blob.ofBytes_inj.1 (h.only (Bytes.spec s).mem), fun e => by
     rw [Serialize, ← e]; exact Bytes.spec s⟩
 
 theorem Serialize.decode [Image S] [Bytes S] [Decoder codec] {v : V} {s : S}

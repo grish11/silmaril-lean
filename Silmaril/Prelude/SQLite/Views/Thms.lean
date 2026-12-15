@@ -118,7 +118,7 @@ theorem number?_eq_some_number [ValueLike? S] [Image S] [ValueLike S] [NullableA
 theorem storedBlob?_eq_some [ValueLike? S] (s : S) (b : ByteArray) :
     storedBlob? s = some (Blob.ofBytes b) ↔ IsImage s (some (Value.blob b)) := by
   rw [storedBlob?, Silmaril.Canon.spec, eq_comm (a := some (Value.blob b))]
-  simp [Option.map_eq_some_iff, Blob.ofBytes]
+  simp [Option.map_eq_some_iff]
   exact Kind.select?_eq_some .blob _ _
 
 end Silmaril.SQLite

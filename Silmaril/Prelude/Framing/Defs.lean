@@ -70,7 +70,7 @@ theorem validPrefix_iff :
 
 theorem validPrefix_byteArray_iff :
     ValidPrefix S b n ↔ n ≤ b.size ∧ Valid S (ofBytes (b.extract 0 n)) := by
-  rw [validPrefix_iff, show toBlob b = ofBytes b from rfl, Erased.out_mk]
+  rw [validPrefix_iff, show toBlob b = ofBytes b from rfl, Blob.out_ofBytes]
 
 theorem validPrefix_out_iff :
     ValidPrefix S (toBlob input).out n ↔ ValidPrefix S input n :=

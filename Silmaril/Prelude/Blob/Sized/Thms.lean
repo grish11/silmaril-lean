@@ -58,14 +58,14 @@ theorem vectorCanonImage [BlobLike S] {n : Nat} (xs : Vector S n) :
 
 /-- Explicit abstract evaluators. These never compete with `Bytes.toCanon`. -/
 @[instance_reducible] noncomputable def pairCanon [BlobLike S] [BlobLike T] : BlobLike (S × T) :=
-  ⟨fun t => append (toBlob t.1) (toBlob t.2), fun t => (pairCanonImage t).iff_eq⟩
+  { toCanon := ⟨fun t => append (toBlob t.1) (toBlob t.2), fun t => (pairCanonImage t).iff_eq⟩ }
 
 @[instance_reducible] noncomputable def listCanon [BlobLike S] : BlobLike (List S) :=
-  ⟨fun xs => concat (xs.map toBlob), fun xs => (listCanonImage xs).iff_eq⟩
+  { toCanon := ⟨fun xs => concat (xs.map toBlob), fun xs => (listCanonImage xs).iff_eq⟩ }
 
 @[instance_reducible] noncomputable def vectorCanon [BlobLike S] (n : Nat) :
     BlobLike (Vector S n) :=
-  ⟨fun xs => concat (xs.toList.map toBlob), fun xs => (vectorCanonImage xs).iff_eq⟩
+  { toCanon := ⟨fun xs => concat (xs.toList.map toBlob), fun xs => (vectorCanonImage xs).iff_eq⟩ }
 
 theorem pairSpec [Bytes S] [Bytes T] (t : S × T) :
     Blob.CanonImage t (ofBytes (bytes t.1 ++ bytes t.2)) := by

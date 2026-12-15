@@ -19,7 +19,7 @@ instance : Blob.AnyBitPattern (ByteVec n) where
   covers b h := by
     have len : b.out.size = n := ((Blob.fixed_support _).mp h).2.symm
     refine ⟨ByteVec.ofByteArray n b.out len, ?_⟩
-    exact Erased.out_inj ((ByteVec.ofByteArray_toByteArray b.out len).symm.trans (Erased.out_mk _).symm)
+    exact Blob.out_inj ((ByteVec.ofByteArray_toByteArray b.out len).symm.trans (Blob.out_ofBytes _).symm)
 
 instance : Blob.Pod (ByteVec n) := Blob.Pod.ofPattern
 

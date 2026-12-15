@@ -23,10 +23,10 @@ theorem packed (h : Framed policy xs b) : sequenceImage xs (ofBytes b) := by
 theorem of_packed [PrefixFree S] (pos : ∀ {x : S} {v}, IsImage x v → 0 < length v)
     (h : sequenceImage xs (ofBytes b)) : Framed .unique xs b := by
   induction xs generalizing b with
-  | nil => exact Erased.mk_inj.1 h
+  | nil => exact Blob.ofBytes_inj.1 h
   | cons x xs ih =>
     obtain ⟨p, r, head, rest, eq⟩ := h
-    have split : b = p.out ++ r.out := Erased.mk_inj.1 eq
+    have split : b = p.out ++ r.out := Blob.ofBytes_inj.1 eq
     have valid : ValidPrefix S b p.out.size := by
       rw [split, validPrefix_byteArray_iff, ByteArray.extract_append_eq_left rfl]
       exact ⟨by simp, ⟨x, by simpa using head⟩⟩
@@ -61,7 +61,7 @@ theorem uniqueListImage_iff_sequenceImage [PrefixFree S]
   change Framed .unique xs v.out ↔ _
   have eq : Framed .unique xs v.out ↔ sequenceImage xs (ofBytes v.out) :=
     ⟨packed, of_packed pos⟩
-  simpa only [ofBytes, Erased.mk_out] using eq
+  simpa only [Blob.ofBytes_out] using eq
 
 theorem uniqueListSpec [PrefixFree S] [Bytes S] (pos : ∀ x : S, 0 < (bytes x).size)
     (xs : List S) :

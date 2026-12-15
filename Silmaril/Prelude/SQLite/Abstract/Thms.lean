@@ -10,10 +10,10 @@ public section
 namespace Silmaril.SQLite
 
 @[simp] theorem Value.restore_eraseBlob (v : Value) : v.eraseBlob.restore = v := by
-  cases v <;> simp [eraseBlob, AbstractValue.restore, Blob.ofBytes]
+  cases v <;> simp [eraseBlob, AbstractValue.restore]
 
 @[simp] theorem AbstractValue.eraseBlob_restore (a : AbstractValue) : a.restore.eraseBlob = a := by
-  cases a <;> simp [restore, Value.eraseBlob, Blob.ofBytes]
+  cases a <;> simp [restore, Value.eraseBlob]
 
 theorem Value.eraseBlob_injective : Function.Injective eraseBlob :=
   Function.LeftInverse.injective restore_eraseBlob

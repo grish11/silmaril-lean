@@ -9,7 +9,7 @@ namespace Silmaril.Blob.Window
 theorem isImage_buffer (w : Window) (xs : List UInt8) :
     IsImage w (ofBytes (buffer xs)) ↔ w.Compatible xs := by
   change w.Compatible (ofBytes (buffer xs)).out.data.toList ↔ _
-  simp [ofBytes, buffer]
+  simp [buffer]
 
 /-- Every independent assignment of hole bytes is admitted. -/
 theorem fill (w : Window) (f : Fin w.span.length → UInt8) :
