@@ -691,3 +691,32 @@ unchanged.
 The [kernel regression](../../../Silmaril/Formats/Parquet/Snapshot/FlatInt32Dictionary/V2/Codec/WithPlain/Ipc/Examples.lean)
 uses the unchanged 146-byte strict file, recovers its 12 rows from
 a 384-byte IPC stream and refuses a zero-batch cap.
+
+#### Checked projection after reading
+
+The opt-in [projected converter](../../../Silmaril/Formats/Parquet/Snapshot/FlatInt32Dictionary/V2/Codec/WithPlain/Ipc/Projection/Source/Defs.lean)
+takes the same schema-dependent `Scan.Projection` as the logical Arrow
+Events scan. Each index is a `Fin` of the original width. It selects
+both the physical declaration and the typed cell. Repeated and reordered
+positions retain their names, requiredness and nulls. The empty selection
+retains every row. All original leaves are read before projection. A
+failure in an omitted leaf still prevents emission.
+
+The [projection laws](../../../Silmaril/Formats/Parquet/Snapshot/FlatInt32Dictionary/V2/Codec/WithPlain/Ipc/Projection/Thms.lean)
+give the exact bytes and native typed events from the independent file,
+source limits and [writer bounds](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Binary/Writer/Defs.lean)
+on the selected positions. Repetitions count toward field, metadata,
+slot and body limits. At width zero, depth, slots and body may all be
+zero. Batch, row and metadata limits still apply. Identity reproduces
+the original converter, including errors. File layout remains separate.
+
+`projected_source` scans the Parquet events with the constant true
+predicate. `arrow_projection` identifies each selected declaration and
+batch with Arrow's positional projection. `convert_complete` recovers
+those observations from IPC, one batch per original group through EOS.
+The two adapters use different cell types. After embedding INT32 cells
+and erasing Arrow's typing proofs, ordered batch equality implies equal
+flattened rows. Collection alone loses the cuts, including empty batches.
+The [kernel examples](../../../Silmaril/Formats/Parquet/Snapshot/FlatInt32Dictionary/V2/Codec/WithPlain/Ipc/Projection/Examples.lean)
+select the nullable leaf twice and select no fields from the same
+strict 12-row file.
