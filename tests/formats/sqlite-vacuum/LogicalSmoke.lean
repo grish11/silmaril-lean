@@ -20,10 +20,14 @@ public def main (args : List String) : IO Unit := do
   let read := fun (name : String) => Bytes.mk <$> IO.FS.readBinFile (dir / name)
   match mode with
   | "cluster" =>
-    let .error _ := TwoRoot.certify (← read "cluster-order") ⟨64, 4, 1024, 4⟩ .source
+    let .error .primaryOrder := TwoRoot.certify (← read "cluster-order") ⟨64, 4, 1024, 4⟩ .source
       | throw (IO.userError "out-of-order primary tree")
     let v ← IO.ofExcept ((TwoRoot.certify (← read "source") ⟨64, 4, 1024, 4⟩ .source).mapError reprStr)
     let r ← IO.ofExcept ((TwoRoot.replay v (← read "stock") none).mapError reprStr)
+    let .error .correspondence := TwoRoot.replay v (← read "cluster-stale-secondary") none
+      | throw (IO.userError "ordered but stale secondary")
+    let .error (.physical (.pointerMap _)) := TwoRoot.replay v (← read "cluster-bad-parent") none
+      | throw (IO.userError "incorrect pointer-map parent")
     let .error .transition := TwoRoot.replay v (← read "cluster-counter") none
       | throw (IO.userError "unchanged counter")
     let .error .into := TwoRoot.replay v (← read "stock") (some "other.db")

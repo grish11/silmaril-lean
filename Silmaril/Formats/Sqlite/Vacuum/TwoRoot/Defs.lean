@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Formats.Sqlite.Vacuum.ReplayImage.Defs
 public import Silmaril.Formats.Sqlite.Schema.ClusteredSecondary.Order.Defs
+import Silmaril.Proofs.Formats.Sqlite.Vacuum.TwoRoot.PrimaryOrder
 
 /-! A bounded conjunction for one clustered table and one secondary.
 No SQL execution, combined PRAGMA report or publication authority. -/
@@ -52,10 +53,9 @@ def CompleteSlots (t : PhysicalTree) : Prop :=
 
 instance (t : PhysicalTree) : Decidable (CompleteSlots t) := by unfold CompleteSlots; infer_instance
 
-instance (rows : List Schema.Clustered.Row) :
-    Decidable (Schema.Clustered.OrderedKeys rows ∧ Schema.Clustered.UniqueKeys rows) := by
-  unfold Schema.Clustered.OrderedKeys Schema.Clustered.UniqueKeys
-  infer_instance
+@[no_expose] instance (rows : List Schema.Clustered.Row) :
+    Decidable (Schema.Clustered.OrderedKeys rows ∧ Schema.Clustered.UniqueKeys rows) :=
+  decidable_of_iff _ (Silmaril.Proofs.Formats.Sqlite.Vacuum.TwoRoot.primaryOrder_iff rows)
 
 structure Certificate (file : Bytes) (limits : Limits) (side : Side) where
   snapshot : Snapshot file limits

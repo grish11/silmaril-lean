@@ -59,7 +59,8 @@ def main(shell):
         for db, expected in PINS.items():
             assert hashlib.sha256((folder / db).read_bytes()).hexdigest() == expected
             assert sql(db, 'pragma integrity_check', True) == 'ok\n'
-        changed = bytearray((folder / 'stock').read_bytes())
+        stock = (folder / 'stock').read_bytes()
+        changed = bytearray(stock)
         for i in (24, 92):
             changed[i:i+4] = source[i:i+4]
         (folder / 'cluster-counter').write_bytes(changed)
@@ -69,6 +70,23 @@ def main(shell):
         out_of_order[23560:23564] = source[23562:23564] + source[23560:23562]
         (folder / 'cluster-order').write_bytes(out_of_order)
         assert sql('cluster-order', 'pragma quick_check; pragma integrity_check', True) == 'ok\nrow not in PRIMARY KEY order for t\n'
+        # The pinned stock target's last ix entry remains ordered after changing v=2 to 3.
+        # The owner's row, pointer map, header, payload lengths and index shape stay unchanged.
+        stale = bytearray(stock)
+        assert stale[14524:14530] == bytes.fromhex('15 04 01 06 06 02')
+        stale[14529] = 3
+        (folder / 'cluster-stale-secondary').write_bytes(stale)
+        assert sql('cluster-stale-secondary', query, True) == primary
+        assert sql('cluster-stale-secondary', 'pragma quick_check; pragma integrity_check', True) == (
+            'ok\nrow 480 missing from index ix\n')
+
+        # Page 5 remains a b-tree child. Only its pointer-map parent (ix root 4) is wrong.
+        bad_parent = bytearray(stock)
+        assert bad_parent[1034:1039] == bytes.fromhex('05 00 00 00 04')
+        bad_parent[1038] = 3
+        (folder / 'cluster-bad-parent').write_bytes(bad_parent)
+        assert 'Bad ptr map entry key=5 expected=(5,4) got=(5,3)' in sql(
+            'cluster-bad-parent', 'pragma integrity_check', True)
         lean('cluster')
 
         config = 'pragma journal_mode=delete; pragma auto_vacuum=none; pragma page_size=512;'
