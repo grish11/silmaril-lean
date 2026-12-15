@@ -3,7 +3,7 @@
 set -euo pipefail
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-lake build --wfail +Silmaril.Prelude.CLayout.Examples
+lake build --wfail +Silmaril.Prelude.CLayout.Examples +Silmaril.Prelude.LayoutTree.Traversal.Defs
 clang="$(lean --print-prefix)/bin/clang"
 for t in 64 32 win; do
   lake env lean -DwarningAsError=true --run tests/formats/c-layout/Compare.lean "$t" > "$dir/$t.c"
