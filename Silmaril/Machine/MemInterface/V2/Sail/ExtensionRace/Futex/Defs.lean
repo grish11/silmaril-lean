@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Memory.Defs
+public import Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Reservation.Defs
 public import Silmaril.Machine.MemInterface.V2.Sail.Futex.Models
 
 /-! # Race policies for the gated Sail futex scheduler -/
@@ -19,6 +20,15 @@ def profile (T : Type) [DecidableEq T] : RaceLadder.Model → Profile Sail.Futex
 
 /-- Wait, wake and either kind of resume have no happens-before edge. -/
 def sync {T : Type} : Edges T (Event T) := fun _ => none
+
+/-- Both kinds of request name a reserved word. Resume uses the thread's slot. -/
+def allowed (words : Addr → Prop) : Sail.Futex.Cmd → Prop
+  | .wait a _ | .wake a _ => words a
+  | .resume => True
+
+abbrev Separated {T Q : Type} (words : Addr → Prop)
+    (P : Control.Program (Extension.sum x86Interface Sail.Futex.interface) T Q) :=
+  Reservation words (allowed words) P
 
 variable {T Q : Type} [DecidableEq T]
 

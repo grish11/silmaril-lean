@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Memory.Defs
+public import Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Reservation.Defs
 public import Silmaril.Machine.MemInterface.V2.Sail.AtomicWord.Defs
 
 /-! # Race policies on ordinary data alongside reserved atomic words -/
@@ -26,15 +27,9 @@ def sync (e : Event T) : Option (T × RaceUB.Sync T) :=
   else if e.cmd.acquires e.old then some (e.thread, .acquire e.cmd.addr.val)
   else none
 
-/-- Data excludes all four bytes of every reserved word. -/
-def Data (words : Futex.Addr → Prop) (x : Nat) : Prop :=
-  ∀ a, words a → ¬ RA.InSpan a.val 4 x
-
 /-- Static client discipline, including the final plain offer before UB. -/
-structure Separated (words : Futex.Addr → Prop) (P : Control.Program iface T Q) : Prop where
-  data : ∀ {q t c r q' e}, P.issue q t (.inl c) r q' → Control.Observes t c r e →
-    ∀ x, RaceUB.Covers e x → Data words x
-  word : ∀ {q t c r q'}, P.issue q t (.inr c) r q' → words c.addr
+abbrev Separated (words : Sail.Futex.Addr → Prop) (P : Control.Program iface T Q) :=
+  Reservation (A := api) words (fun c => words c.addr) P
 
 variable [DecidableEq T]
 
