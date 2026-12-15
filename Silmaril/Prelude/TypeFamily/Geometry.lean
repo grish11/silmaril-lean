@@ -2,7 +2,6 @@ module
 
 public import Silmaril.Prelude.TypeFamily.Defs
 public import Silmaril.Prelude.Layout.Defs
-public import Silmaril.Prelude.CLayout.Thms
 
 /-! # Layouts of decoded types and of finite payload unions -/
 
@@ -27,18 +26,5 @@ def union {n : Nat} (fields : Fin n → Layout) (packed := false) : CLayout.Layo
 /-- Select and order any finite list of alternatives from an arbitrary vocabulary. -/
 def unionOf (fields : ι → Layout) (xs : List ι) (packed := false) : CLayout.Layout xs.length :=
   union (fields ∘ xs.get) packed
-
-variable {n : Nat} (fields : Fin n → Layout) (packed : Bool) (k : Fin n)
-
-@[simp] theorem union_member :
-    (union fields packed).member k = CLayout.effective packed (fields k) :=
-  CLayout.aggregate_member .union packed fields k
-
-@[simp] theorem union_offset : (union fields packed).offset k = 0 :=
-  (union fields packed).union_offset k rfl
-
-theorem union_fits : (fields k).size ≤ (union fields packed).size := by
-  have h := (union fields packed).bound k
-  cases packed <;> simpa [CLayout.effective, OffsetSet.Placement.Field.packed] using h
 
 end Silmaril.TypeFamily

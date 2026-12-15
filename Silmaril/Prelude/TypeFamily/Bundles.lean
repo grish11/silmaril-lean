@@ -55,6 +55,12 @@ end Bundle
 def Both.default (X : Both P) : Default := X.restrict (fun _ => none)
 def Both.abis (X : Both P) : Bundle P := X.restrict some
 
+@[simp] theorem Bundle.withDefault_default (X : Bundle P) (d : Fixed X.El) :
+    (X.withDefault d).default.rep () = d := rfl
+
+@[simp] theorem Bundle.withDefault_abis (X : Bundle P) (d : Fixed X.El) :
+    (X.withDefault d).abis = X := rfl
+
 def Chosen.both (X : Chosen P) : Both P :=
   X.toBundle.restrict (fun p => p.getD X.defaultABI)
 

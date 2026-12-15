@@ -68,6 +68,15 @@ denotes this one image without asserting uniqueness among valid images. -/
 def flatten {g : T → Layout} {M : LayoutRep.Model T g} (s : LayoutRep.Selector M) (x : T) :
     Blob := Blob.ofBytes (s.encode x)
 
+abbrev flattenOf [HasLayout T] [HasLayoutRep T] [s : LayoutRep.Selector (layoutRep T)]
+    (x : T) : Blob := flatten s x
+
+abbrev flattenIn (abi : A) [HasLayoutIn abi T] [HasLayoutRepIn abi T]
+    [s : LayoutRep.Selector (layoutRepIn abi T)] (x : T) : Blob := flatten s x
+
+abbrev flattenDynamic [LayoutLike T] [HasDynamicLayoutRep T]
+    [s : LayoutRep.Selector (HasDynamicLayoutRep.model (T := T))] (x : T) : Blob := flatten s x
+
 variable {g : T → Layout} {M : LayoutRep.Model T g} (s : LayoutRep.Selector M) (x : T)
 
 theorem flatten_valid : M.valid x (flatten s x).out := by
