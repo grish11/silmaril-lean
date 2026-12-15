@@ -47,6 +47,15 @@ example : llp.endOffset true = 12 := by decide +kernel
 example : packed.spans = [⟨0, 1⟩, ⟨1, 8⟩, ⟨9, 1⟩] := rfl
 example : (packed.alignment, packed.endOffset true) = (1, 10) := by decide +kernel
 
+example (t : Target) : ABI.layout t (RustScalar.number .i128) = (16, 16) := rfl
+example (t : Target) : ABI.layout t (RustScalar.number .u128) = (16, 16) := rfl
+example : ABI.SameLayout x86_64SysV CInt128.signed x86_64SysV Scalar.i128 := rfl
+example : ABI.SameLayout x86_64SysV CInt128.unsigned x86_64SysV Scalar.u128 := rfl
+example : True := by
+  fail_if_success have : ABI.HasSize i386SysV CInt128 := inferInstance
+  fail_if_success have : ABI.HasSize win64 CInt128 := inferInstance
+  trivial
+
 -- Declaration-order Rust struct with #[repr(C)].
 private def record : List RustScalar := [.number .i8, .number .i64, .number .u8]
 example : (ABI.natural i386SysV record).spans = [⟨0, 1⟩, ⟨4, 8⟩, ⟨12, 1⟩] := rfl

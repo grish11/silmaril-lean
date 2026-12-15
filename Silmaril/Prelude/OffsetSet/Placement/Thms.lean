@@ -26,14 +26,13 @@ theorem alignUp_mono {c d a : Nat} (ha : 0 < a) (h : c ≤ d) : alignUp c a ≤ 
 
 @[simp] theorem alignUp_one (c : Nat) : alignUp c 1 = c := by simp [alignUp]
 
-theorem alignment_pos (fs : List Field) : 0 < alignment fs := by
-  induction fs with
-  | nil => exact Nat.zero_lt_one
-  | cons f _ ih => exact Nat.lcm_pos f.positive ih
-
 theorem alignment_dvd_iff (fs : List Field) (n : Nat) :
     alignment fs ∣ n ↔ ∀ f ∈ fs, f.align ∣ n := by
   induction fs <;> simp_all [alignment, Nat.lcm_dvd_iff]
+
+theorem alignment_is_pow2 (fs : List Field) (h : ∀ f ∈ fs, ∃ k : Nat, f.align = 2 ^ k) :
+    ∃ k : Nat, alignment fs = 2 ^ k :=
+  (Proofs.Prelude.OffsetSet.Placement.alignment_pow2 fs h).1
 
 theorem alignment_pow2 (fs : List Field) (h : ∀ f ∈ fs, ∃ k : Nat, f.align = 2 ^ k) :
     alignment fs = (fs.map Field.align).foldr max 1 :=
@@ -72,9 +71,6 @@ theorem place?_recover {ps : List (Nat × Nat)} {rs : List Row} (h : place? ps =
     (rs.map Row.field).map Field.toPair = ps := by
   obtain ⟨fs, hf, rfl⟩ := Option.map_eq_some_iff.mp h
   rw [place_fields, (fields?_eq_some ps fs).mp hf]
-
-@[simp] theorem place_length (fs : List Field) : (place fs).length = fs.length := by
-  simpa only [List.length_map] using congrArg List.length (place_fields fs)
 
 @[simp] theorem place_indices (fs : List Field) : (place fs).map Row.index = List.range fs.length :=
   (Proofs.Prelude.OffsetSet.Placement.indices fs 0 0).trans List.range_eq_range'.symm

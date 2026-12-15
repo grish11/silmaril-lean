@@ -22,7 +22,12 @@ alignment.
   one byte, short two, and int and float four, each aligned to its size.
   Unsigned ranks follow the corresponding signed ranks. `.pointer` models
   `void *`. There are no tags for long double, enums, bit-fields or vectors.
-- `Scalar` has signed and unsigned 8-, 16-, 32- and 64-bit integers and
+- `CInt128.signed` and `.unsigned` model GNU C's
+  [128-bit extension](https://gcc.gnu.org/onlinedocs/gcc/_005f_005fint128.html)
+  on `x86_64SysV` only, both (16, 16). The separate tags have no
+  `ABI.Aligned` instance for i386 or Microsoft C. Other Windows compilers
+  may offer extensions outside the Microsoft C profile.
+- `Scalar` has signed and unsigned 8-, 16-, 32-, 64- and 128-bit integers and
   32- and 64-bit floats. `RustScalar.number` embeds those tags. Rust
   `.bool` uses (1, 1), `.char` uses (4, 4), and `.usize` and `.isize`
   use the pointer column. The Rust examples assume `#[repr(C)]` on a
@@ -44,7 +49,10 @@ The Rust 1.90.0 target examples are
 [`i686-unknown-linux-gnu`](https://github.com/rust-lang/rust/blob/1.90.0/compiler/rustc_target/src/spec/targets/i686_unknown_linux_gnu.rs),
 [`x86_64-unknown-linux-gnu`](https://github.com/rust-lang/rust/blob/1.90.0/compiler/rustc_target/src/spec/targets/x86_64_unknown_linux_gnu.rs)
 and [`x86_64-pc-windows-msvc`](https://github.com/rust-lang/rust/blob/1.90.0/compiler/rustc_target/src/spec/targets/x86_64_pc_windows_msvc.rs),
-in table order.
+in table order. Both Rust 128-bit integers use (16, 16) on all three
+targets, including i686. See the [Rust alignment change](https://blog.rust-lang.org/2024/03/30/i128-layout-update/)
+and [checked allocation layouts](rust-layout.md) for compiler comparisons
+and bounded conversion of these tags.
 
 ## WIT and WebAssembly
 

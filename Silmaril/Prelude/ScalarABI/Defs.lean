@@ -19,7 +19,7 @@ inductive Target where
 
 /-- Storage shapes used by these tables. The type tags remain separate. -/
 inductive Storage where
-  | one | two | four | eight | eightAlignFour
+  | one | two | four | eight | eightAlignFour | sixteen
   deriving DecidableEq, Repr
 
 def Storage.size : Storage → Nat
@@ -27,6 +27,7 @@ def Storage.size : Storage → Nat
   | .two => 2
   | .four => 4
   | .eight | .eightAlignFour => 8
+  | .sixteen => 16
 
 def Storage.align : Storage → Nat
   | .eightAlignFour => 4
@@ -61,9 +62,14 @@ def Target.c (t : Target) : CScalar → Storage
   | .longLong | .unsignedLongLong | .double => t.wide
   | .pointer => t.pointer
 
+/-- GNU C `__int128` and `unsigned __int128`. Instances are target-specific. -/
+inductive CInt128 where
+  | signed | unsigned
+  deriving DecidableEq, Repr
+
 /-- Fixed-width numeric tags, independent of C rank. -/
 inductive Scalar where
-  | i8 | u8 | i16 | u16 | i32 | u32 | i64 | u64 | f32 | f64
+  | i8 | u8 | i16 | u16 | i32 | u32 | i64 | u64 | i128 | u128 | f32 | f64
   deriving DecidableEq, Repr
 
 def Target.numeric (t : Target) : Scalar → Storage
@@ -71,6 +77,7 @@ def Target.numeric (t : Target) : Scalar → Storage
   | .i16 | .u16 => .two
   | .i32 | .u32 | .f32 => .four
   | .i64 | .u64 | .f64 => t.wide
+  | .i128 | .u128 => .sixteen
 
 /-- Rust scalar fields. Declaration-order layout examples use repr(C). -/
 inductive RustScalar where
