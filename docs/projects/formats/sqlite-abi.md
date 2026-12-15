@@ -4,6 +4,9 @@ The default catalogue describes [SQLite 3.54.1](https://sqlite.org/2026/sqlite-a
 in the [default library build](../../../corpus/sqlite/package.toml) on Linux x86-64
 System V (LP64). It is independent of SQL storage classes and the on-disk format.
 
+See the [extension table](sqlite-extension-abi.md) for `sqlite3ext.h` and
+[object layouts](../object-layout.md#verify) to check both headers together.
+
 ## Choose a declaration
 
 Import `Silmaril.Formats.Sqlite.ABI.Defs` and open `Silmaril.SqliteABI`.
@@ -78,6 +81,10 @@ with its SQLite leaf identities. `Aggregate.leafAt?_bound` proves that any
 successful indexed lookup preserves the path and fits inside the C object.
 `Aggregate.embedded_bound` and
 `InternalUnion.arm_offset` show that all arms fit at their common offset.
+
+For [conjunctions and alternatives](../layout-families.md#tree-projections),
+import `Silmaril.Formats.Sqlite.ABI.Layout.Normal`. Use `conjOf V35401.Backup`
+for a product and `dnfOf V35401.VdbeOp` for the choices in its nested union.
 
 ## Release boundaries
 

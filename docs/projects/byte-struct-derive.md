@@ -70,6 +70,12 @@ without a fixed codec yields geometry only. Use [C layout trees](layout-trees.md
 for named traversal via `treeOf Stamp` or `treeIn abi Stamp`. Both
 attributes reject an existing default when deriving fixed geometry.
 
+`@[c_struct]` checks the default and ABI-generic trees separately. When a
+shape reduces to a product of leaves, including nested structs, it generates
+the corresponding [conjunction evidence](layout-families.md#tree-projections).
+An unknown shape may need a proof. An embedded union requires an arm choice
+when flattening to a single struct.
+
 `Stamp.byteLayout` uses the default. `byteLayoutAt abi widths` requires
 equality of the ordered codec and ABI width lists. Use `rfl` when they
 compute to the same numbers. `geometry` and `width_eq` certify the effective

@@ -83,6 +83,9 @@ tag first and the payload at its aligned offset. Neither form requires
 a codec. Geometry alone proves nothing about valid images, byte order,
 pointer validity, C access rules or recovery of payloads.
 
+For typed field recovery and explicit byte policies, opt in to
+[`c_union_bridge`](c-union-bridge.md) after `c_union`.
+
 ## Verify
 
 The [examples](../../../Silmaril/Prelude/CUnion/Examples.lean) nest the cell

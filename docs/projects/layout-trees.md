@@ -64,6 +64,11 @@ arm, justify a pointer dereference or validate a byte representation.
 
 ## Families and normal forms
 
+For type queries, see [bounded layout families](layout-families.md).
+`dnfOf` and `dnfIn` work on every total tree. `conjOf` and `conjIn`
+require evidence of a union-free declaration, even inside empty arrays.
+Concrete `@[c_struct]` declarations generate it when the shape check succeeds.
+
 - `resolve abi ty` interprets a `CLayout.Ty ι`. `resolve? abi ty` accepts
   a partial profile and rejects any unresolved leaf, including the element
   of a zero-length array. `resolveFamily` works on an arbitrary ID type.
