@@ -18,6 +18,7 @@ namespace Silmaril.Machine.MemInterface.V2.Sail.AtomicWord
 
 open Silmaril.X86.MemoryModel.Tso
 open Futex (Addr Word)
+open CategoryTheory
 
 /-- Compare-exchange acquires on success. The two exchanges are one-way ordered. -/
 inductive Op where
@@ -92,6 +93,11 @@ def coherent (s : RA.State T) (t : T) (a : Addr) : Prop :=
   ∀ x, RA.InSpan a.val 4 x → s.latest x = s.latest a.val ∧
     RA.join (s.view t) (prior s a) x ≤ s.latest x
 
+/-- Sufficient invariant for consecutive updates of one allocated word.
+There are arbitrarily late unused timestamps. -/
+def Ready (a : Addr) (s : RA.State T) : Prop :=
+  (∀ t, coherent s t a) ∧ ∀ n, ∃ k, n < k ∧ s.history k = none
+
 /-- Acquire imports the predecessor. Only release publishes the issuer's
 view. Every successful RMW carries forward the preceding release sequence. -/
 def commit [DecidableEq T] (s : RA.State T) (e : Event T) (k : Nat) : RA.State T :=
@@ -127,9 +133,14 @@ def ra [DecidableEq T] : Control.Handler api T (Event T) (RA.State T) :=
 abbrev iface := Extension.sum V2.X86.x86Interface api
 abbrev Model (T : Type) := Extension.Extended V2.X86.x86Interface api T (XEvent T) (Event T)
 
-def forget (T : Type) := Extension.forget V2.X86.x86Interface api T (XEvent T) (Event T)
-def forgetStep := Extension.forgetStep V2.X86.x86Interface api
-def forgetImpl := Extension.forgetImpl V2.X86.x86Interface api
+def forget (T : Type) : Model T ⥤ Extension.Model V2.X86.x86Interface T (XEvent T) :=
+  Extension.forget V2.X86.x86Interface api T (XEvent T) (Event T)
+
+def forgetStep : StepCat.StepModel iface ⥤ StepCat.StepModel V2.X86.x86Interface :=
+  Extension.forgetStep V2.X86.x86Interface api
+
+def forgetImpl : MonadImpl.MonadImpl iface ⥤ MonadImpl.MonadImpl V2.X86.x86Interface :=
+  Extension.forgetImpl V2.X86.x86Interface api
 
 def scModel (T : Type) : Model T :=
   ⟨⟨Mem, Control.sc, Control.noEnv⟩, sc⟩

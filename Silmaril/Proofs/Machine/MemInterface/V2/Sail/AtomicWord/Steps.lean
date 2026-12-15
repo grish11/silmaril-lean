@@ -129,4 +129,72 @@ theorem ra_carries (h : ra t c old e s s') (x : Nat) :
   · subst s'
     exact le_rfl
 
+theorem ra_frame (h : ra t c old e s s') {x : Nat} (hx : ¬ RA.InSpan c.addr.val 4 x) :
+    s'.latest x = s.latest x ∧ RA.finalMem s' x = RA.finalMem s x := by
+  have hm := (ra_update h).2
+  refine ⟨?_, by rw [hm]; apply put_frame; unfold RA.InSpan at hx; omega⟩
+  obtain ⟨rfl, _, _, finish⟩ := h
+  split at finish
+  · obtain ⟨_, _, _, rfl⟩ := finish
+    simp [commit, RA.advance, bytes, hx]
+  · subst s'; rfl
+
+theorem ra_load_visible {s''' : RA.State T} {prev : Word} {req : V2.X86.x86Interface.Cmd}
+    {r : V2.X86.x86Interface.Reply req} {p : Nat} {bs : List Byte}
+    (rel : ra t (unlock c.addr) prev e s s')
+    (take : ra u c old f s' s'') (acq : c.acquires old = true)
+    (disjoint : ∀ x, RA.InSpan p bs.length x → ¬ RA.InSpan c.addr.val 4 x)
+    (seen : ∀ x, RA.InSpan p bs.length x → s.latest x ≤ s.view t x)
+    (read : RA.handler u req r (.load u p bs) s'' s''') :
+    readMem (RA.finalMem s) p bs.length = some bs := by
+  have frame (x : Nat) (hx : RA.InSpan p bs.length x) :
+      s''.latest x = s.latest x ∧ RA.finalMem s'' x = RA.finalMem s x := by
+    obtain ⟨k, v⟩ := ra_frame rel (disjoint x hx)
+    obtain ⟨k', v'⟩ := ra_frame take (disjoint x hx)
+    exact ⟨k'.trans k, v'.trans v⟩
+  rw [RA.read_congr (fun x hx => (frame x hx).2.symm)]
+  apply RA.load_latest read.2
+  intro x hx
+  rw [(frame x hx).1]
+  exact (seen x hx).trans ((ra_release rel rfl x).trans (ra_acquire take acq x))
+
+private theorem ready_commit (h : Ready e.cmd.addr s) (k : Nat) (later : s.latest e.cmd.addr.val < k) :
+    Ready e.cmd.addr (commit s e k) := by
+  constructor
+  · intro t x hx
+    have atBase : RA.InSpan e.cmd.addr.val 4 e.cmd.addr.val := by unfold RA.InSpan; omega
+    obtain ⟨eq, bound⟩ := h.1 t x hx
+    have own := (h.1 e.thread x hx).2
+    simp only [RA.join] at bound own
+    rw [prior_commit s e k later]
+    by_cases same : t = e.thread <;> cases rel : e.cmd.releases <;>
+      simp [commit, RA.advance, RA.join, bytes, ite_eq_left hx, ite_eq_left atBase, same, rel] <;>
+      omega
+  · intro n
+    obtain ⟨j, after, free⟩ := h.2 (max n k)
+    exact ⟨j, by omega, by simp [commit, show j ≠ k by omega, free]⟩
+
+private theorem ready_miss (h : Ready e.cmd.addr s) : Ready e.cmd.addr (miss s e) := by
+  refine ⟨?_, h.2⟩
+  intro t x hx
+  obtain ⟨eq, bound⟩ := h.1 t x hx
+  refine ⟨eq, ?_⟩
+  change RA.join ((miss s e).view t) (prior s e.cmd.addr) x ≤ s.latest x
+  by_cases same : t = e.thread
+  · subst t
+    simp [miss, RA.join, RA.advance, bytes, ite_eq_left hx, ← eq] at *
+    omega
+  · simpa [miss, same] using bound
+
+theorem ra_possible (t : T) (ready : Ready c.addr s)
+    (data : Futex.readWord (RA.finalMem s) c.addr = some old) :
+    ∃ s', ra t c old ⟨t, c, old⟩ s s' ∧ Ready c.addr s' := by
+  let e : Event T := ⟨t, c, old⟩
+  by_cases ok : c.succeeds old = true
+  · obtain ⟨k, later, fresh⟩ := ready.2 (s.latest c.addr.val)
+    refine ⟨commit s e k, ⟨rfl, data, ready.1 t, ?_⟩, ready_commit (e := e) ready k later⟩
+    rw [ite_eq_left ok]
+    exact ⟨k, fresh, later, rfl⟩
+  · exact ⟨miss s e, ⟨rfl, data, ready.1 t, by rw [ite_eq_right ok]⟩, ready_miss (e := e) ready⟩
+
 end Silmaril.Machine.MemInterface.V2.Sail.AtomicWord.Proofs

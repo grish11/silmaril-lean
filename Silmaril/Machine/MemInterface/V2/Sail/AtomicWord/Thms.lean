@@ -3,7 +3,6 @@ module
 public import Silmaril.Machine.MemInterface.V2.Sail.AtomicWord.Defs
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.AtomicWord.Word
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.AtomicWord.Steps
-import Silmaril.Machine.MemInterface.V2.Sail.RA.Thms
 public import Silmaril.Machine.MemInterface.V2.X86.Bridge.Thms
 
 public section
@@ -64,6 +63,10 @@ theorem forget_sc (T : Type) :
 theorem sc_iff : sc t c old e m m' ↔ e = ⟨t, c, old⟩ ∧ Update m c old m' :=
   Proofs.sc_iff
 
+theorem ready_initial (a : Addr) (m : Mem) : Ready a (RA.initial (T := T) m) := by
+  refine ⟨fun _ _ _ => ⟨rfl, le_rfl⟩, fun n => ⟨n + 1, by omega, ?_⟩⟩
+  simp [RA.initial]
+
 variable [DecidableEq T]
 
 theorem forget_tso :
@@ -97,6 +100,11 @@ theorem forget_scToTso : ((forget T).map scToTso).fn = xembed := rfl
 
 variable {s s' s'' s''' : RA.State T}
 
+/-- A sequence of one-word operations can continue from a coherent mapped word. -/
+theorem ra_possible (t : T) (ready : Ready c.addr s) (data : readWord (RA.finalMem s) c.addr = some old) :
+    ∃ s', ra t c old ⟨t, c, old⟩ s s' ∧ Ready c.addr s' :=
+  Proofs.ra_possible t ready data
+
 theorem ra_update (h : ra t c old e s s') :
     Update (RA.finalMem s) c old (RA.finalMem s') :=
   Proofs.ra_update h
@@ -124,14 +132,19 @@ theorem ra_handoff (rel : ra t (unlock c.addr) prev e s s') (take : ra u c old f
     (acq : c.acquires old = true) (x : Nat) : s.view t x ≤ s''.view u x :=
   (ra_release rel rfl x).trans (ra_acquire take acq x)
 
-/-- If the releasing thread saw the latest payload, the next ordinary Sail
+theorem ra_frame (h : ra t c old e s s') {x : Nat} (hx : ¬ RA.InSpan c.addr.val 4 x) :
+    s'.latest x = s.latest x ∧ RA.finalMem s' x = RA.finalMem s x :=
+  Proofs.ra_frame h hx
+
+/-- If the releasing thread saw the latest disjoint payload, the next ordinary Sail
 load by the acquiring thread must return it. -/
 theorem ra_load_visible {req : V2.X86.x86Interface.Cmd} {r : V2.X86.x86Interface.Reply req}
     {p : Nat} {bs : List Byte} (rel : ra t (unlock c.addr) prev e s s')
     (take : ra u c old f s' s'') (acq : c.acquires old = true)
-    (seen : ∀ x, RA.InSpan p bs.length x → s''.latest x ≤ s.view t x)
+    (disjoint : ∀ x, RA.InSpan p bs.length x → ¬ RA.InSpan c.addr.val 4 x)
+    (seen : ∀ x, RA.InSpan p bs.length x → s.latest x ≤ s.view t x)
     (read : RA.handler u req r (.load u p bs) s'' s''') :
-    readMem (RA.finalMem s'') p bs.length = some bs :=
-  RA.load_latest read.2 (fun x hx => (seen x hx).trans (ra_handoff rel take acq x))
+    readMem (RA.finalMem s) p bs.length = some bs :=
+  Proofs.ra_load_visible rel take acq disjoint seen read
 
 end Silmaril.Machine.MemInterface.V2.Sail.AtomicWord
