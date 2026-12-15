@@ -67,7 +67,7 @@ theorem hidden_writes (p : Plan) (c : Call) (policy : Policy)
     have lo : addr < 2 ^ 64 := rdi ▸ (c.initial.machine.core.read .rdi).isLt
     have range : ByteRange.mk? addr size = some ⟨addr, size, lo, hi⟩ := dite_eq_left ⟨lo, hi⟩
     simp [Silmaril.X86.ABI.SysV.Contract.hidden, resultData, Plan.resultWrites, hr, storage,
-      range, Ranges.ofOption, Ranges.exact, Span.Contains, Span.stop]
+      range, Ranges.ofOption, Ranges.exact, Silmaril.X86.ABI.Span.Contains, Silmaril.X86.ABI.Span.stop]
 
 theorem holds_frame {I : Type} (sig : I → Signature) (policy : Policy) (i : I)
     (initial final : State) (k : Context) (args : Arguments (sig i)) (v : ReturnValue (sig i))
