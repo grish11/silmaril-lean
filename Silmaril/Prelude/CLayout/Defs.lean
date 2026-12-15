@@ -104,6 +104,9 @@ def Record.ty (r : Record ι n) : Ty ι := .record r.kind r.packed n r.members
 def Record.layout (r : Record ι n) (abi : A) [ABI.Aligned abi ι] : Layout n :=
   aggregate r.kind r.packed fun i => (r.members i).field abi
 
+def Record.map {κ : Type} (f : ι → κ) (r : Record ι n) : Record κ n :=
+  ⟨r.kind, r.packed, fun i => (r.members i).map f⟩
+
 def Record.defaultLayout (r : Record CScalar n) : Layout n := r.layout Target.x86_64SysV
 
 /-- A finite family with stable IDs and a separate field count for each ID. -/

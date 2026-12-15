@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Prelude.CLayout.Defs
 import Silmaril.Prelude.OffsetSet.Placement.Thms
+import Silmaril.Prelude.ABI.Placement.Thms
 
 public section
 namespace Silmaril.Proofs.Prelude.CLayout
@@ -64,5 +65,14 @@ theorem ordered (h : l.kind = .struct) (j : Fin n) (lt : i < j) :
     simpa only [Layout.rows, h] using Placement.place_ordered l.fields
   rw [← row_field l i]
   exact List.pairwise_iff_getElem.mp pw i.val j.val (by simp) (by simp) lt
+
+variable {A B ι κ : Type} {a : A} {b : B} [ABI.Aligned a ι] [ABI.Aligned b κ]
+
+theorem field_map (f : ι → κ) (h : ∀ i, ABI.SameLayout a i b (f i)) (t : Ty ι) :
+    t.field a = (t.map f).field b := by
+  induction t with
+  | leaf i => exact (ABI.field_eq_iff i (f i)).mpr (h i)
+  | array t n ih => simp [Ty.field, Ty.map, ih]
+  | record k p n ms ih => simp only [Ty.map, Ty.field, ih]
 
 end Silmaril.Proofs.Prelude.CLayout

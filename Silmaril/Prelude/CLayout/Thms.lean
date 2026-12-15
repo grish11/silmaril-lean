@@ -76,4 +76,38 @@ theorem Record.plan_fields (r : Record ι n) (abi : A) [ABI.Aligned abi ι] :
 @[simp] theorem Family.profile_field {k : Nat} (f : Family ι k) (abi : A) [ABI.Aligned abi ι]
     (id : Fin k) : ABI.field (f.profile abi) id = (f.layouts abi id).field := rfl
 
+variable {a : A} {b : B} [ABI.Aligned a ι] [ABI.Aligned b κ]
+
+/-- Agreement of leaf representations propagates through all nesting. -/
+theorem Ty.field_map (f : ι → κ) (h : ∀ i, ABI.SameLayout a i b (f i)) (t : Ty ι) :
+    t.field a = (t.map f).field b :=
+  Proofs.Prelude.CLayout.field_map f h t
+
+theorem Record.layout_map (f : ι → κ) (h : ∀ i, ABI.SameLayout a i b (f i)) (r : Record ι n) :
+    r.layout a = (r.map f).layout b := by
+  simp only [Record.layout, Record.map, Ty.field_map f h]
+
+@[simp] theorem Ty.map_id (t : Ty ι) : t.map id = t := by
+  induction t <;> simp [Ty.map, *]
+
+@[simp] theorem Record.map_id (r : Record ι n) : r.map id = r := by
+  simp [Record.map]
+
+theorem Record.layout_congr (r : Record ι n) {a : A} {b : B} [ABI.Aligned a ι] [ABI.Aligned b ι]
+    (h : ∀ i : ι, ABI.SameLayout a i b i) : r.layout a = r.layout b := by
+  simpa using Record.layout_map id h r
+
+/-- Complete leaf objects give an aligned stride at every nesting level. -/
+theorem Ty.strided (abi : A) [ABI.Aligned abi ι]
+    (h : ∀ i : ι, ABI.alignment abi i ∣ ABI.size abi i) (t : Ty ι) :
+    (t.field abi).align ∣ (t.field abi).size := by
+  induction t with
+  | leaf i => exact h i
+  | array _ n ih => exact Nat.dvd_mul_right_of_dvd ih n
+  | record k p _ ms _ => exact (aggregate k p fun i => (ms i).field abi).size_aligned
+
+theorem c_strided (abi : ScalarABI.Target) (t : Ty ScalarABI.CScalar) :
+    (t.field abi).align ∣ (t.field abi).size :=
+  Ty.strided abi (fun i => by cases abi <;> cases i <;> decide) t
+
 end Silmaril.CLayout
