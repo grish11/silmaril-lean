@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Formats.Sqlite.ABI.Stock.Thms
+import Silmaril.Formats.Sqlite.ABI.Target.Thms
 
 /-! Queries for complete types, pointer-only handles and versioned callbacks. -/
 
@@ -55,5 +56,16 @@ example : MethodTable.vfs.offset? sysv 2 "xCurrentTimeInt64" = some 136 := by de
 example : MethodTable.vfs.offset? sysv 3 "zName" = none := by decide +kernel
 example : MethodTable.vtabModule.offset? sysv 3 "xIntegrity" = none := by decide +kernel
 example : MethodTable.vtabModule.offset? sysv 4 "xIntegrity" = some 192 := by decide +kernel
+
+example (r : Aggregate) :
+    r.layout (forTarget Target.clang64) = r.layout (forTarget Target.gcc64) :=
+  r.clang64_layout.trans r.gcc64_layout.symm
+
+-- Debian Clang 19 reports "pc" as its vendor under -dumpmachine.
+private def debianClang : Target.X86Linux .clang := ⟨.x86_64, .pc, .gnu, rfl⟩
+
+example : Target.target (forTarget debianClang) = debianClang := rfl
+example (r : Aggregate) : r.layout (forTarget debianClang) = r.layout sysv :=
+  r.target_layout _ rfl
 
 end Silmaril.SqliteABI

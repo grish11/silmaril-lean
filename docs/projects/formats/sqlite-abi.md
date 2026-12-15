@@ -42,6 +42,12 @@ C type's storage, recover each member, and transport the entire layout when
 leaf storage agrees. [Aggregate.sysv_layout](../../../Silmaril/Formats/Sqlite/ABI/Stock/Thms.lean)
 proves the size, alignment and ordered offsets for all 35 aggregates.
 
+The optional [target adapter](../../../Silmaril/Formats/Sqlite/ABI/Target/Thms.lean)
+forwards `HasTarget` from the underlying ABI. Use `forTarget t` to retain the
+compiler family and triple. `Aggregate.target_layout` proves equality with
+the compiler-neutral `sysv` when `t.scalar = .x86_64SysV`. This covers both
+pinned compilers, including Clang’s `x86_64-pc-linux-gnu` spelling.
+
 Run from the repository root with the pinned Lean toolchain.
 
 ```sh
