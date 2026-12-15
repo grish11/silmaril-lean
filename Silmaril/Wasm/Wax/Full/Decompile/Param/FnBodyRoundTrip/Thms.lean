@@ -116,6 +116,22 @@ open Silmaril.Wasm.Wax.Full.Decompile Silmaril.Wasm.Wax.Full.Decompile.Param
 open Silmaril.Wasm.Wax.Full.Decompile.Param.FieldSeqParse
 open Silmaril.Wasm.Wax.Full.Decompile.Param.FieldRoundTrip
 
+/-- The renderer prints the complete run in source order. -/
+theorem render_body {s : BodyStmt} {ss : List BodyStmt} (hs : ∀ x ∈ s :: ss, StmtRT x) :
+    Render.stmts 1 (fbWax s ss) = .ok ("    " ++ String.ofList (fbLit s ss) ++ ";\n") :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.FnBodyRoundTrip.stmts_fb ss s (fun x hx => (hs x hx).1)
+
+/-- With the input-size budget used by the full parser, the statement cursor
+stops just before the closing brace and leaves the entire suffix intact. -/
+theorem stmtList_cursor {ts : Array LToken} {j : Nat} {s : BodyStmt} {ss : List BodyStmt}
+    {r : List Token} (hs : ∀ x ∈ s :: ss, StmtRT x)
+    (h : (KL ts).drop j = fbKinds s ss ++ .rbrace :: r) :
+    ∃ ys, frun (Parse.stmtList ts (64 * (ts.size + 1))) j =
+        .ok (ys, j + (fbKinds s ss).length) ∧
+      ys.map (relocInstr Loc.dummy) = fbWax s ss ∧
+      (KL ts).drop (j + (fbKinds s ss).length) = .rbrace :: r :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.FnBodyRoundTrip.stmtList_cursor hs h
+
 /-- **Every `BTree` expression statement** satisfies the statement contract. -/
 theorem stmtRT_b (t : IntType) (e : BTree) : StmtRT (bStmt t e) :=
   Proofs.Wasm.Wax.Full.Decompile.Param.FnBodyRoundTrip.stmtRT_b t e
