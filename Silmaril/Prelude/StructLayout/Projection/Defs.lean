@@ -28,7 +28,8 @@ def span (s : S) (i : L.Index) : Span := (L.row (m.input s) i).span
 
 /-- Keep the original field slices, including nested padding. -/
 def repad (s : S) (b : ByteArray) (pad : Span → ByteArray) : ByteArray :=
-  L.assemble s (fun i => b.extract (L.span s i).start (L.span s i).stop) pad
+  Blob.concatBytes (((L.planFor s).pieces L.tailPad).map
+    (Sum.elim (fun x => b.extract x.2.span.start x.2.span.stop) pad))
 
 end Schema
 
