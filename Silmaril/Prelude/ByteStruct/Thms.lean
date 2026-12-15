@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Prelude.ByteStruct.Defs
+public import Silmaril.Prelude.LayoutTree.Named.Defs
 public import Silmaril.Prelude.StructLayout.Thms
 
 /-! Decode a generated getter using the field's own byte codec. -/
