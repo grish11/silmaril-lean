@@ -3,10 +3,9 @@ module
 public import Silmaril.Formats.Compression.Snappy.Wire.Defs
 import Silmaril.Formats.Compression.Snappy.Thms
 import Silmaril.Proofs.Formats.Compression.Snappy.Wire
+import Silmaril.Proofs.Formats.Compression.Snappy.Complete
 
-/-! The existing raw Snappy reader is sound for the independent grammar and
-denotation. Completeness (every grammatical block within the budget decodes)
-is not stated here. -/
+/-! Exact raw Snappy block decoding under a declared output budget. -/
 
 public section
 
@@ -30,5 +29,11 @@ the whole stored block, within the budget. -/
 theorem decode_decodes {limit : Nat} {input out : List UInt8} (decoded : decode limit input = .ok out) :
     Decodes input out ∧ out.length ≤ limit :=
   Proofs.Formats.Compression.Snappy.Wire.decode_decodes decoded
+
+/-- The preamble and all tags consume the entire input. Overlapping
+copies are permitted. No valid raw block starts with the framed identifier. -/
+theorem decode_iff {limit : Nat} {input out : List UInt8} :
+    decode limit input = .ok out ↔ Decodes input out ∧ out.length ≤ limit :=
+  ⟨decode_decodes, fun h => Proofs.Formats.Compression.Snappy.Complete.decode_complete h.1 h.2⟩
 
 end Silmaril.Formats.Compression.Snappy.Wire

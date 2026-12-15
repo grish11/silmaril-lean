@@ -37,4 +37,10 @@ theorem WireChain.toChain {limits : Limits} {source : Bytes} {chunk : Footer.Spa
     Chain chunk start stop frames :=
   Proofs.Formats.Parquet.Page.HeaderWire.Chain.wireChain_chain chain
 
+/-- Reconstruct the leading dictionary and all subsequent V2 data frames in order. -/
+theorem readChunk_dictionary {limits : Limits} {source : Bytes} {chunk : Footer.Span}
+    {first : Frame} {rest : List Frame} (framed : DictionaryFrames limits source chunk first rest) :
+    readChunk limits source chunk = .ok (first :: rest) :=
+  Proofs.Formats.Parquet.Page.HeaderWire.Chain.readChunk_dictionary framed
+
 end Silmaril.Formats.Parquet.Page.HeaderWire

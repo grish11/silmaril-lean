@@ -11,31 +11,31 @@ public section
 namespace Silmaril.Blob
 
 @[simp] theorem length_ofBytes (b : ByteArray) : length (ofBytes b) = b.size := by
-  simp [length, ofBytes]
+  simp [length]
 
 @[simp] theorem length_zero (n : Nat) : length (zero n) = n := by
   simp [zero, zeros, ByteArray.size]
 
 @[simp] theorem length_append (a b : Blob) : length (append a b) = length a + length b := by
-  simp [append, length, ofBytes]
+  simp [append, length]
 
 @[simp] theorem append_ofBytes (a b : ByteArray) :
     append (ofBytes a) (ofBytes b) = ofBytes (a ++ b) := by
-  simp [append, ofBytes]
+  simp [append]
 
 theorem length_eq_zero_iff (b : Blob) : length b = 0 ↔ b = zero 0 := by
   rw [length, ByteArray.size_eq_zero_iff]
-  exact ⟨fun h => Erased.out_inj (h.trans (Erased.out_mk _).symm),
-    fun h => h ▸ Erased.out_mk _⟩
+  exact ⟨fun h => Blob.out_inj (h.trans (Blob.out_ofBytes _).symm),
+    fun h => h ▸ Blob.out_ofBytes _⟩
 
 @[simp] theorem append_zero (m n : Nat) : append (zero m) (zero n) = zero (m + n) := by
-  simp [zero, zeros, append_ofBytes, ofBytes, ByteArray.ext_iff]
+  simp [zero, zeros, append_ofBytes, ByteArray.ext_iff]
 
 @[simp] theorem concat_nil : concat [] = ofBytes ByteArray.empty := rfl
 
 @[simp] theorem concat_cons (a : Blob) (bs : List Blob) :
     concat (a :: bs) = append a (concat bs) := by
-  simp [concat, concatBytes, append, ofBytes]
+  simp [concat, concatBytes, append]
 
 @[simp] theorem concat_ofBytes (bs : List ByteArray) :
     concat (bs.map ofBytes) = ofBytes (concatBytes bs) := by

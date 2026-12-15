@@ -30,8 +30,8 @@ env:
   # other benchmark directories retain the original full-scope fallback on change.
   # The path-scoped json-partition.yml generator job owns its workflow, tool and tests; it
   # also runs when either checked-in generated Lean example changes. Those two Lean modules
-  # stay in Lake scope. life-universality.yml is the nightly cold Life build; `make check`
-  # runs the Life audit warm.
+  # stay in Lake scope. life-pin.yml checks the retained source for both Life workflows.
+  # life-universality.yml rebuilds from source nightly. `make check` runs the Life audit warm.
   SCOPE_WORKFLOW_EXCLUSIONS: >-
     scope: SCOPE_EXCLUDE += ".github/workflows/ci-lean.yml"
     ".github/workflows/sqlite-replay-ledger.yml" "tools/sqlite-replay-ledger/**"
@@ -42,7 +42,7 @@ env:
     ".github/workflows/json-partition.yml" "tools/json-partition/**"
     "tests/tools/json-partition/**"
     ".github/workflows/jq-oracle.yml" "tests/jq/**"
-    ".github/workflows/life-universality.yml"
+    ".github/workflows/life-universality.yml" ".github/workflows/life-pin.yml"
   # These inputs run through the explicit Python integration target selection
   # and have no Lake module dependencies of their own.
   PYTHON_SOURCE_CHECK_INPUTS: >-

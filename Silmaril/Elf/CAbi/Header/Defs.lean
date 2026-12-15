@@ -95,7 +95,7 @@ def SHN_UNDEF : Elf64_Half := 0
 def SHN_LORESERVE : Elf64_Half := 0xff00
 def SHN_XINDEX : Elf64_Half := 0xffff
 
-def headerSize : Nat := 64
+@[instance_reducible] def headerSize : Nat := 64
 
 /-! Fixed ELF64 header offsets and widths in bytes. -/
 def e_identOffset : Nat := 0
@@ -155,6 +155,8 @@ def readIdent (bytes : ByteArray) : Option EIdent := do
   pure ⟨← b 0, ← b 1, ← b 2, ← b 3, ← b 4, ← b 5, ← b 6, ← b 7,
     ← b 8, ← b 9, ← b 10, ← b 11, ← b 12, ← b 13, ← b 14, ← b 15⟩
 
+/-- Raw ELF64 little-endian reader only. It does not check EI_CLASS or EI_DATA
+and cannot decode big-endian fields. -/
 def parseLE (bytes : ByteArray) : Option RawEhdr := do
   guard (headerSize ≤ bytes.size)
   pure ⟨← readIdent bytes, ← readHalf bytes 16, ← readHalf bytes 18, ← readWord bytes 20,

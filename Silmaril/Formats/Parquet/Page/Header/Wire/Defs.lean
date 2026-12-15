@@ -4,7 +4,7 @@ public import Silmaril.Formats.Parquet.Page.Header.Defs
 public import Silmaril.Formats.ThriftCompact.Wire.Defs
 
 /-!
-# Declarative data page V2 header bytes
+# Declarative V2 data and PLAIN dictionary header bytes
 
 `HeaderV2Wire limits bytes header` says that `bytes` is exactly one Compact
 `PageHeader` whose typed projection is the data page V2 `header`. It is stated
@@ -78,5 +78,18 @@ that projects to `header` within the reader limits. -/
 def HeaderV2Wire (limits : HeaderLimits) (bytes : List UInt8) (header : Header) : Prop :=
   ∃ fields, FieldsWire limits.varintMode 0 bytes fields ∧ Fits limits.compact fields ∧
     HeaderV2Fields fields header
+
+/-- A PLAIN dictionary header, through STOP, in the CRC-free profile.
+The three outer scalars and dictionary detail are the complete outer field list.
+The optional sorted flag is preserved without interpreting it. -/
+def DictionaryWire (limits : HeaderLimits) (bytes : List UInt8) (header : Header) : Prop :=
+  ∃ (inner : List (Int × Value)) (count : Nat) (sorted : Option Bool),
+    let fields : List (Int × Value) :=
+      [(1, .int .i32 2), (2, .int .i32 header.uncompressedSize),
+       (3, .int .i32 header.compressedSize), (7, .struct inner)]
+    FieldsWire limits.varintMode 0 bytes fields ∧ Fits limits.compact fields ∧
+    CountAt inner 1 count ∧ IntAt inner 2 0 ∧
+    values inner 3 = sorted.toList.map Value.bool ∧
+    header.crc = none ∧ header.kind = .dictionary ⟨count, 0, sorted⟩
 
 end Silmaril.Formats.Parquet.Page.HeaderWire

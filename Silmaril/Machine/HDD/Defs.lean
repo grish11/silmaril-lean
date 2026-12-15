@@ -54,8 +54,9 @@ abbrev Sector (pageLog : Nat) := PackedLog pageLog
 def Sector.toBytes {pageLog : Nat} (data : Sector pageLog) : KBytes :=
   .leaf (2 ^ pageLog) data.val
 
-/-- The byte capacity of a subtree. -/
-def capacity (pageLog height : Nat) : Nat := 2 ^ height * 2 ^ pageLog
+/-- The byte capacity of a subtree. Instance search unfolds this to match
+the physical width of a tree against a concrete byte count. -/
+@[instance_reducible] def capacity (pageLog height : Nat) : Nat := 2 ^ height * 2 ^ pageLog
 
 /-- A complete binary page tree, with explicit sparse zero subtrees. -/
 inductive Tree (pageLog : Nat) : Nat → Type where
