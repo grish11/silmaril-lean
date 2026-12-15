@@ -1,0 +1,31 @@
+name: Life retained source pin
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/life-pin.yml'
+      - '.github/workflows/life-universality.yml'
+      - 'scripts/life-universality/check-pin.sh'
+      - 'lake-manifest.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: life-universality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /lake-manifest.json
+            /scripts/life-universality/check-pin.sh
+          sparse-checkout-cone-mode: false
+      - name: Check that the retained tag holds the manifest's LeanTheory commit
+        run: bash scripts/life-universality/check-pin.sh
