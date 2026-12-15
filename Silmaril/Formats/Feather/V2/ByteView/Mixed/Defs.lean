@@ -6,8 +6,9 @@ public import Silmaril.Formats.Arrow.MixedFlat.Stream.Defs
 /-! Original little-endian IPC V5 schema and uncompressed mixed record.
 The supported leaves are signed Int32, BinaryView and Utf8View
 ([Schema.fbs](https://github.com/apache/arrow/blob/9e5d6978e9acf372cc989aaaf94e863fe8582c90/format/Schema.fbs#L450-L477)).
-Names need not be distinct. The count vector is stored, as required
-when the schema includes a view. The structural plan laws also apply
+Names need not be distinct. A nonempty count vector is required
+when the schema includes a view. With no views the vector may be
+absent or present and empty. The structural plan laws also apply
 to other existing mixed kinds. -/
 
 @[expose] public section
