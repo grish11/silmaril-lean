@@ -100,8 +100,9 @@ The [agreement laws](../../Silmaril/Prelude/ABI/Placement/Thms.lean) lift
 pointwise `List.Forall₂` proofs or a certified translation to
 `Plan.SameGeometry`. This equates the ordered field parameters and hence
 the spans, extent, alignment, gaps and filled spans. It leaves the original
-tags distinct. A layout pun says nothing about endianness, valid bit patterns,
+tags distinct. Geometry alone says nothing about endianness, valid bit patterns,
 value conversion, aliasing or the safety of reinterpreting storage.
+For a relation on values with a common valid byte image, see [Pun](layout-pun.md).
 
 ## Checks
 
