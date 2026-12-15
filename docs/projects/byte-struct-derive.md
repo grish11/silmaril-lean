@@ -71,10 +71,28 @@ without a fixed codec yields geometry only.
 equality of the ordered codec and ABI width lists. Use `rfl` when they
 compute to the same numbers. `geometry` and `width_eq` certify the effective
 field list and total size. Their `At` variants and `getterAt.serial abi widths`
-work on the alternate schema. Width agreement concerns direct fields.
-It neither converts scalars nor recursively re-encodes a nested carrier.
+work on the alternate schema.
 
-The default here occupies 16 bytes, `i386` occupies 12 and `i386.packed`
+**Nested records need an additional check.** `layout abi` recomputes C
+geometry recursively. `byteLayoutAt` changes outer placement only and
+calls the same field encoders. Even equal aggregate width and alignment
+can hide a moved inner field. Compare `T.record.fieldStorage fromAbi`
+with `T.record.fieldStorage toAbi` using `==`. This compares direct
+widths and recursively records each descendant's size and effective
+alignment. It assumes the field codecs already implement the starting
+geometry and says nothing about changes in scalar interpretation.
+
+The [nested regression](../../Silmaril/Prelude/ByteStruct/Examples.lean)
+uses a 24-byte inner record aligned to 8 on both SysV and Win64.
+Its count follows C `long` at byte 8 on SysV and byte 4 on Win64.
+`SysVOuter.byteLayoutAt Target.win64 (by decide +kernel)` still writes the count at byte 8.
+To switch recursively, declare `WinInner` with
+`@[c_struct layout=Target.win64]` and `CLayout.Ranked .long Int32`.
+Use `WinInner` as the field of a Win64 outer record. The example’s
+`toWin64?` rejects a `long` outside the signed 32-bit range. The new encoder
+writes the count at byte 4.
+
+The default `Stamp` occupies 16 bytes, `i386` occupies 12 and `i386.packed`
 occupies 9. Wrap the value in `Full L` or `Canonical L` to use another
 layout without changing global instances. A nested wrapper uses the
 alignment of its selected schema. For one layout,

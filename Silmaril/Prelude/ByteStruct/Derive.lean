@@ -248,7 +248,7 @@ private def geometry (r : Record) (packed alt : Bool) (layout cLayout : Expr)
     h ← mkEqTrans (← mkEqTrans (← dense false) (← mkEqSymm (← dense true))) h
   discard <| emit r (if alt then `width_eqAt else `width_eq) h (bodyType? := some eq)
 
-/-- One equality of ordered width lists suffices for the entire alternate schema. -/
+/-- Change the direct placements while retaining the selected field encoders. -/
 private def alternate (r : Record) (cLayout : Expr) (packed : Bool) : MetaM Unit := withABI r fun r abi => do
   let widths ← mkListLit (mkConst ``Nat) (← r.fields.toList.mapM width)
   let sizes ← mkListLit (mkConst ``Nat) (← r.fields.toList.mapM (cSize abi))
@@ -263,6 +263,9 @@ private def alternate (r : Record) (cLayout : Expr) (packed : Bool) : MetaM Unit
     let layout ← if packed then mkAppM ``StructLayout.Schema.packed #[layout] else pure layout
     let r := { r with params := r.params.push h }
     let alt ← emit r `byteLayoutAt layout
+    addDocStringCore (r.name ++ `byteLayoutAt)
+      ("Changes outer placement only. Equal widths can hide changed inner offsets. " ++
+       "Compare `record.fieldStorage` on both ABIs before reusing nested codecs.")
     getters r alt `getterAt
     geometry r packed true alt (← mkAppOptM' cLayout #[none, some abi, none]) fields
 

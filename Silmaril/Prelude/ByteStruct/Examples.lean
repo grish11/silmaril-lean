@@ -195,4 +195,50 @@ structure Measure where
 #guard Measure.defaultLayout.size == 8
 #check_failure Measure.byteLayout
 
+-- Equal aggregate sizes and alignments can conceal a change to a nested offset.
+@[c_struct]
+structure SysVInner where
+  rank : CLayout.Ranked .long Int64
+  count : UInt32
+  tag : UInt8
+  serial : UInt64
+
+@[c_struct]
+structure SysVOuter where
+  inner : SysVInner
+
+#guard SysVInner.defaultLayout.field.toPair == (24, 8)
+#guard (SysVInner.layout Target.win64).field.toPair == (24, 8)
+#guard SysVInner.defaultLayout.offset SysVInner.field.count == 8
+#guard (SysVInner.layout Target.win64).offset SysVInner.field.count == 4
+#guard SysVOuter.record.fieldStorage Target.x86_64SysV != SysVOuter.record.fieldStorage Target.win64
+#guard CHeader.record.fieldStorage Target.x86_64SysV == CHeader.record.fieldStorage Target.i386SysV
+
+-- Replacing only the enclosing plan still calls the original inner encoder.
+def outerOnly := SysVOuter.byteLayoutAt Target.win64 (by decide +kernel)
+#guard (outerOnly.encode ⟨⟨⟨0⟩, 42, 0, 0⟩⟩).data[8]? == some 42
+
+-- Select the Win64 long carrier and codec before deriving the enclosing record.
+@[c_struct layout=Target.win64]
+structure WinInner where
+  rank : CLayout.Ranked .long Int32
+  count : UInt32
+  tag : UInt8
+  serial : UInt64
+
+@[c_struct layout=Target.win64]
+structure WinOuter where
+  inner : WinInner
+
+example : WinInner.defaultLayout = SysVInner.layout Target.win64 := rfl
+
+def toWin64? (s : SysVOuter) : Option WinOuter :=
+  let x := s.inner
+  let rank := x.rank.value.toInt32
+  if rank.toInt64 == x.rank.value then some ⟨⟨⟨rank⟩, x.count, x.tag, x.serial⟩⟩ else none
+
+#guard ((toWin64? ⟨⟨⟨0⟩, 42, 0, 0⟩⟩).bind fun x =>
+  (WinOuter.byteLayout.encode x).data[4]?) == some 42
+#guard (toWin64? ⟨⟨⟨2147483648⟩, 42, 0, 0⟩⟩).isNone
+
 end Silmaril.ByteStruct.Examples
