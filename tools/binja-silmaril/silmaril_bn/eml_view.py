@@ -10,6 +10,7 @@ import binaryninja as bn
 from .annotator import annotate_views, loaded_artifact
 from .runner import SETTING, run_view, validate_input
 from .schema import PARSE_TREE, email_structure, load_document, normalize
+from .settings import executable_setting
 
 _PROBE_LIMIT = 64 * 1024
 _BINARY_MAGIC = (
@@ -170,7 +171,7 @@ class EmlView(bn.BinaryView):
             if data is None:
                 data = _sidecar(self)
             if data is None:
-                configured = bn.Settings().get_string(SETTING, self)
+                configured = executable_setting(bn.Settings(), SETTING)
                 data = run_view(self, configured, format="email")
             install_document(self, data)
         except Exception as exc:

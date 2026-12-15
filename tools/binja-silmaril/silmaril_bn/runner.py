@@ -5,7 +5,6 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 
@@ -15,36 +14,34 @@ SETTING = "silmaril.parserPath"
 LEGACY_SETTING = "silmaril.elfStagedPath"
 
 
-def _find(program, setting, env, configured, binary):
+def _absolute_executable(value, source):
+    path = Path(value)
+    if not path.is_absolute():
+        raise ValueError(f"{source} must specify an absolute executable path")
+    return path
+
+
+def _find(program, setting, env, configured):
+    # Neither the analyzed document nor the current working directory is trusted.
     chosen = configured or os.environ.get(env)
-    if chosen:
-        candidate = shutil.which(str(Path(chosen).expanduser()))
-        if candidate:
-            return Path(candidate).absolute()
+    if not chosen:
+        raise FileNotFoundError(f"Set {setting} or {env} to the absolute path to {program}")
+    candidate = _absolute_executable(chosen, setting if configured else env)
+    if not candidate.is_file() or not os.access(candidate, os.X_OK):
         raise ValueError(f"{program} is missing or not executable: {chosen}")
-    roots = [Path.cwd(), Path(__file__).resolve().parent]
-    if binary:
-        roots.append(Path(binary).expanduser().resolve().parent)
-    for root in roots:
-        for directory in (root, *root.parents):
-            candidate = directory / ".lake" / "build" / "bin" / program
-            if candidate.is_file() and os.access(candidate, os.X_OK):
-                return candidate
-    candidate = shutil.which(program)
-    if candidate:
-        return Path(candidate).absolute()
-    raise FileNotFoundError(f"Build {program} and set {setting} or {env}")
+    return candidate
 
 
-def find_elf_staged(configured="", binary=None):
-    return _find("elf-staged", LEGACY_SETTING, "SILMARIL_ELF_STAGED", configured, binary)
+def find_elf_staged(configured=""):
+    return _find("elf-staged", LEGACY_SETTING, "SILMARIL_ELF_STAGED", configured)
 
 
-def find_parser(configured="", binary=None):
-    return _find("silmaril-parse", SETTING, "SILMARIL_PARSER", configured, binary)
+def find_parser(configured=""):
+    return _find("silmaril-parse", SETTING, "SILMARIL_PARSER", configured)
 
 
 def _run(binary, executable, arguments, schema):
+    executable = _absolute_executable(executable, "Parser configuration")
     proc = subprocess.run(
         [str(executable), *arguments, str(Path(binary).resolve())],
         capture_output=True, encoding="utf-8", timeout=120, check=False,
@@ -65,13 +62,12 @@ def run_parser(binary, executable, *, format="auto"):
     return _run(binary, executable, ["--format", format, "--json"], PARSE_TREE)
 
 
-def run_file(binary, configured="", legacy="", *, origin=None):
-    origin = origin or binary
+def run_file(binary, configured="", legacy=""):
     try:
-        executable = find_parser(configured, origin)
+        executable = find_parser(configured)
     except FileNotFoundError as missing_parser:
         try:
-            executable = find_elf_staged(legacy, origin)
+            executable = find_elf_staged(legacy)
         except FileNotFoundError:
             raise missing_parser from None
         return run_layout(binary, executable)
@@ -122,9 +118,9 @@ def export_view(bv):
 def run_raw(raw, original, configured="", legacy="", *, format="auto"):
     with _export_raw(raw, original) as path:
         if format == "auto":
-            data = run_file(path, configured, legacy, origin=original)
+            data = run_file(path, configured, legacy)
         else:
-            data = run_parser(path, find_parser(configured, original), format=format)
+            data = run_parser(path, find_parser(configured), format=format)
     data["file"]["path"] = original or "Current Raw view"
     return data
 

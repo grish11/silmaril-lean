@@ -14,6 +14,7 @@ from .graphs import cst_graph, layout_graph, provenance_graph
 from .mapping import related_views
 from .runner import LEGACY_SETTING, SETTING, run_raw
 from .schema import load_document
+from .settings import executable_setting
 
 
 def _error(exc, trace=None):
@@ -68,8 +69,8 @@ def _run(bv):
     try:
         bn.log_info(f"Silmaril: running parser on {bv.view_type} view")
         settings = bn.Settings()
-        executable = settings.get_string(SETTING, bv)
-        legacy = settings.get_string(LEGACY_SETTING, bv)
+        executable = executable_setting(settings, SETTING)
+        legacy = executable_setting(settings, LEGACY_SETTING)
         file = bv.file
         original, raw = file.original_filename, file.raw
         _LoadTask(bv, lambda: run_raw(raw, original, executable, legacy)).start()
@@ -126,13 +127,15 @@ def register():
     settings.register_group("silmaril", "Silmaril")
     settings.register_setting(SETTING, json.dumps({
         "title": "Silmaril parser executable",
-        "description": "Path to the compiled silmaril-parse executable.",
+        "description": "Absolute path to a trusted silmaril-parse executable.",
+        "ignore": ["SettingsProjectScope", "SettingsResourceScope"],
         "type": "string",
         "default": "",
     }))
     settings.register_setting(LEGACY_SETTING, json.dumps({
         "title": "elf-staged fallback executable",
-        "description": "Path to the compiled Silmaril elf-staged executable.",
+        "description": "Absolute path to a trusted elf-staged executable.",
+        "ignore": ["SettingsProjectScope", "SettingsResourceScope"],
         "type": "string",
         "default": "",
     }))

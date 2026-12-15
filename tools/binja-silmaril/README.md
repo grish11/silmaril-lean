@@ -42,7 +42,9 @@ mkdir -p ~/.binaryninja/plugins
 ln -s "$(pwd)/tools/binja-silmaril" ~/.binaryninja/plugins/silmaril
 ```
 
-Restart Binary Ninja and use **Plugins → Silmaril → Run Silmaril Parser on Current File**. The command exports the current Raw bytes, including unsaved edits, to a temporary file and runs the parser in auto mode. Configure the parser executable in Binary Ninja Settings, or set `SILMARIL_PARSER`. Executable discovery also checks the checkout build and `PATH`. Older installations can use `silmaril.elfStagedPath` or `SILMARIL_ELF_STAGED` for the legacy ELF layout exporter.
+Restart Binary Ninja and use **Plugins → Silmaril → Run Silmaril Parser on Current File**. The command exports the current Raw bytes, including unsaved edits, to a temporary file and runs the parser in auto mode. Set `silmaril.parserPath` in Binary Ninja's **User** settings to the absolute path of a trusted `silmaril-parse` executable (for example, `/home/me/silmaril-lean/.lake/build/bin/silmaril-parse`), or set `SILMARIL_PARSER` to the absolute path in the environment that launches Binary Ninja. The user setting takes precedence. Project and per-document settings cannot select an executable.
+
+The plugin does not search `PATH`, the current directory, the plugin checkout, or directories near the input. It will not run a parser without an explicit absolute path. Keep the configured executable and any symlink target in an installation you trust and that untrusted inputs cannot modify. If no unified parser is configured, the auto-mode command can use an explicitly configured legacy `elf-staged` executable (`silmaril.elfStagedPath` in User settings or `SILMARIL_ELF_STAGED`, also absolute). An invalid path is an error, not a reason to try another executable. Sidecars can still be loaded without configuring either executable.
 
 ```sh
 .lake/build/bin/silmaril-parse --format auto --json examples/dyn/pinned/hello-gcc > hello-gcc.parse-tree.json
@@ -77,10 +79,10 @@ Use a local Python interpreter configured for your licensed Binary Ninja Commerc
 
 ```sh
 python3 tools/binja-silmaril/annotate_bndb.py examples/dyn/pinned/hello-gcc \
-  --parser .lake/build/bin/silmaril-parse --out hello-gcc.bndb
+  --parser "$PWD/.lake/build/bin/silmaril-parse" --out hello-gcc.bndb
 
 python3 tools/binja-silmaril/annotate_bndb.py tools/binja-silmaril/fixtures/sample.eml \
-  --parser .lake/build/bin/silmaril-parse --out sample.eml.bndb
+  --parser "$PWD/.lake/build/bin/silmaril-parse" --out sample.eml.bndb
 ```
 
 The script saves ELF or EML analysis in a new `.bndb`. Install the plugin in the GUI to reopen the EML view and access the RenderLayer and FlowGraph commands.

@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from copy import copy, deepcopy
 from dataclasses import dataclass
+from enum import IntEnum
 from hashlib import sha256
 import importlib.util
 from io import StringIO
@@ -23,7 +24,8 @@ PLUGIN = ROOT / "tools/binja-silmaril"
 sys.path.insert(0, str(PLUGIN))
 
 from silmaril_bn.mapping import FileMapping, related_views
-from silmaril_bn.runner import export_view, find_elf_staged, run_layout, run_parser, run_view
+from silmaril_bn import runner
+from silmaril_bn.runner import export_view, find_elf_staged, run_file, run_layout, run_parser, run_view
 from silmaril_bn.schema import LAYOUT, PAGES, PARTITION, PARSE_TREE, Span, normalize
 
 from bn6_mock import (
@@ -36,6 +38,22 @@ from bn6_mock import (
 
 RAW_BYTES = bytes(0x80)
 EMAIL_BYTES = b"Subject: Example\r\n"
+
+
+class SettingsScope(IntEnum):
+    SettingsDefaultScope = 0
+    SettingsUserScope = 1
+    SettingsProjectScope = 2
+    SettingsResourceScope = 3
+
+
+def scoped_settings(value="", scope=SettingsScope.SettingsDefaultScope):
+    def get_string_with_scope(key, resource=None, *, scope):
+        assert resource is None and scope == SettingsScope.SettingsUserScope
+        return value, supplied_scope
+
+    supplied_scope = scope
+    return SimpleNamespace(get_string_with_scope=get_string_with_scope)
 
 
 @dataclass
@@ -194,7 +212,8 @@ class PluginTests(unittest.TestCase):
         mock.LinearDisassemblyLineType = LinearDisassemblyLineType
         mock.BinaryViewType = {}
         mock.Symbol = Symbol
-        mock.Settings = lambda: SimpleNamespace(get_string=lambda key, view: "")
+        mock.SettingsScope = SettingsScope
+        mock.Settings = scoped_settings
         self.warnings = []
         mock.log_warn = self.warnings.append
         self.mock = mock
@@ -584,10 +603,11 @@ class PluginTests(unittest.TestCase):
                 settings[key] = json.loads(properties)
                 return True
 
-            def get_string(self, key, resource=None):
-                assert isinstance(resource, BinaryView)
+            def get_string_with_scope(self, key, resource=None, *, scope):
+                assert resource is None and scope == SettingsScope.SettingsUserScope
                 assert key in settings
-                return "/opt/silmaril/silmaril-parse" if key == "silmaril.parserPath" else "/opt/silmaril/elf-staged"
+                value = "/opt/silmaril/silmaril-parse" if key == "silmaril.parserPath" else "/opt/silmaril/elf-staged"
+                return value, SettingsScope.SettingsUserScope
 
         self.mock.BackgroundTaskThread, self.mock.PluginCommand, self.mock.Settings = BackgroundTaskThread, PluginCommand, Settings
         callbacks = []
@@ -660,8 +680,9 @@ class PluginTests(unittest.TestCase):
             self.mock.get_choice_input = lambda prompt, title, choices: choices.index("TBytes decomposition tree")
             show(mapped)
             self.assertIn("TBytes decomposition tree", mapped.reports[0][0])
-        self.assertEqual(settings["silmaril.elfStagedPath"]["type"], "string")
-        self.assertEqual(settings["silmaril.parserPath"]["type"], "string")
+        for key in ("silmaril.parserPath", "silmaril.elfStagedPath"):
+            self.assertEqual(settings[key]["type"], "string")
+            self.assertEqual(settings[key]["ignore"], ["SettingsProjectScope", "SettingsResourceScope"])
         del self.mock.RenderLayer
         messages = []
         self.mock.log_info = messages.append
@@ -774,6 +795,92 @@ class PluginTests(unittest.TestCase):
             self.assertEqual(len(active.segments), 1)
             self.assertFalse(active.tags)
             parser.assert_not_called()
+
+    def test_unconfigured_parsers_ignore_local_executables(self):
+        from silmaril_bn.annotate_bndb import main
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / "input" / "nested" / "message.eml"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(EMAIL_BYTES)
+            cwd, plugin = root / "cwd", root / "plugin"
+            for directory in (cwd, plugin, path.parent, path.parent.parent):
+                build = directory / ".lake" / "build" / "bin"
+                build.mkdir(parents=True)
+                for name in ("silmaril-parse", "elf-staged"):
+                    (build / name).touch(mode=0o755)
+            for name in ("silmaril-parse", "elf-staged"):
+                (cwd / name).touch(mode=0o755)
+            with patch.dict(os.environ, {"PATH": str(cwd)}, clear=True), \
+                    patch.object(Path, "cwd", return_value=cwd), \
+                    patch.object(runner, "__file__", str(plugin / "runner.py")), \
+                    patch.object(runner.subprocess, "run") as launch:
+                with self.assertRaises(FileNotFoundError):
+                    run_file(path)
+                active = self.eml.EmlView(self.raw_email(EMAIL_BYTES, path))
+                self.assertTrue(active.init())
+                self.assertEqual(active.segments, [Segment(0, len(EMAIL_BYTES), 0, len(EMAIL_BYTES))])
+                self.assertFalse(active.tags)
+                self.assertIn("silmaril.parserPath", self.warnings[-1])
+                with redirect_stderr(StringIO()) as error, self.assertRaises(SystemExit) as fail:
+                    main([str(path), "--out", str(root / "result.bndb")])
+                self.assertEqual(fail.exception.code, 1)
+                self.assertIn("silmaril.parserPath", error.getvalue())
+                launch.assert_not_called()
+
+    def test_executable_settings_ignore_input_scopes(self):
+        from silmaril_bn.settings import executable_setting
+
+        for key in ("silmaril.parserPath", "silmaril.elfStagedPath"):
+            for scope in (SettingsScope.SettingsProjectScope, SettingsScope.SettingsResourceScope):
+                with self.subTest(key=key, scope=scope):
+                    settings = scoped_settings("/opt/silmaril/parser", scope)
+                    self.assertEqual(executable_setting(settings, key), "")
+
+    def test_parser_configuration_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "message.eml"
+            legacy = Path(temp) / "elf-staged"
+            legacy.touch(mode=0o755)
+            non_executable = Path(temp) / "not-executable"
+            non_executable.touch(mode=0o644)
+            with patch.dict(os.environ, {"SILMARIL_ELF_STAGED": str(legacy)}, clear=True), \
+                    patch.object(runner.subprocess, "run") as launch:
+                for value in ("silmaril-parse", "./silmaril-parse", "~/silmaril-parse", "dir/silmaril-parse"):
+                    with self.subTest(value=value):
+                        with self.assertRaisesRegex(ValueError, "absolute"):
+                            run_file(binary, configured=value)
+                        with patch.dict(os.environ, SILMARIL_PARSER=value):
+                            with self.assertRaisesRegex(ValueError, "absolute"):
+                                run_file(binary)
+                for value in (Path(temp) / "missing", Path(temp), non_executable):
+                    with self.subTest(value=value), self.assertRaisesRegex(ValueError, "not executable"):
+                        run_file(binary, configured=str(value))
+                with self.assertRaisesRegex(ValueError, "absolute"):
+                    run_file(binary, legacy="elf-staged")
+                with self.assertRaisesRegex(ValueError, "absolute"):
+                    run_parser(binary, "silmaril-parse")
+                launch.assert_not_called()
+
+    def test_explicit_parser_and_legacy_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            binary = root / "message.eml"
+            parser, legacy = root / "silmaril-parse", root / "elf-staged"
+            parser.touch(mode=0o755)
+            legacy.touch(mode=0o755)
+            with patch.dict(os.environ, {"SILMARIL_ELF_STAGED": str(legacy)}, clear=True), \
+                    patch.object(runner.subprocess, "run") as launch:
+                launch.return_value = SimpleNamespace(returncode=0, stdout=json.dumps(layout_document()))
+                self.assertEqual(run_file(binary), layout_document())
+                self.assertEqual(launch.call_args.args[0], [str(legacy), "layout", "--json", str(binary)])
+                launch.return_value = SimpleNamespace(returncode=0, stdout=json.dumps(email_document()))
+                with patch.dict(os.environ, SILMARIL_PARSER=str(root / "absent")):
+                    self.assertEqual(run_file(binary, configured=str(parser)), email_document())
+                with patch.dict(os.environ, SILMARIL_PARSER=str(parser)):
+                    self.assertEqual(run_file(binary), email_document())
+                self.assertEqual(launch.call_args.args[0], [str(parser), "--format", "auto", "--json", str(binary)])
 
     def test_eml_disambiguates_received_and_rejects_stale_sidecar(self):
         executable = ROOT / ".lake/build/bin/silmaril-parse"
@@ -903,8 +1010,7 @@ class PluginTests(unittest.TestCase):
                             self.assertTrue(active.init())
                             parser.assert_not_called()
                     else:
-                        with patch.object(self.mock, "Settings", lambda: SimpleNamespace(
-                                get_string=lambda key, view: str(executable))):
+                        with patch.object(self.mock, "Settings", lambda: scoped_settings(str(executable), SettingsScope.SettingsUserScope)):
                             self.assertTrue(active.init())
                     self.assertEqual(self.warnings, [])
                     sections = active.sections.copy()
