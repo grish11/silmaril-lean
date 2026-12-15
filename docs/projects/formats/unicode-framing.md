@@ -6,11 +6,18 @@ is one Unicode scalar value. The widths below count bytes.
 
 | Scalar | String | Encoding | Bytes per scalar | List image |
 | --- | --- | --- | --- | --- |
-| `Char` | `String` | UTF-8 | 1–3 in the BMP, 4 above U+FFFF | Unique boundaries |
+| `Char` | — | Scalar value as UInt32 LE | 4 | Fixed-width packed image |
+| `UTF8` | `String` | UTF-8 | 1–3 in the BMP, 4 above U+FFFF | Unique boundaries |
 | `UTF16LE` | `UTF16LEString` | UTF-16LE | 2 or 4 | Unique boundaries |
 | `UTF16BE` | `UTF16BEString` | UTF-16BE | 2 or 4 | Unique boundaries |
 | `UTF32LE` | `UTF32LEString` | UTF-32LE | 4 | Fixed-width packed image |
 | `UTF32BE` | `UTF32BEString` | UTF-32BE | 4 | Fixed-width packed image |
+
+Lean `Char` follows the [Rust scalar domain](https://doc.rust-lang.org/std/primitive.char.html)
+with an explicit little-endian byte order. C `char` is a separate byte-sized type.
+For example, `bytes ['A']` has four bytes and `bytes "A"` has one.
+To preserve a UTF-8 wire format, use `bytes (UTF8.mk c)` for one scalar
+and `bytes (cs.map UTF8.mk)` for a list.
 
 The wrapper names are in `Silmaril.Blob`. `UTF16LE` and `UTF32LE` are
 aliases for the original `UTF16` and `UTF32`. Wrapped strings store
@@ -29,10 +36,10 @@ the high unit `0xD800 + (v - 0x10000) / 1024` followed by the low unit
 import Silmaril.Prelude.Unicode.Thms
 open Silmaril Silmaril.Blob
 
-example (cs : List Char) : bytes cs = (String.ofList cs).toUTF8 :=
+example (cs : List Char) : bytes (cs.map UTF8.mk) = (String.ofList cs).toUTF8 :=
   utf8_bytes_eq cs
 
-example (s : String) (h : s ≠ "") : ∃ n, UniquePrefix Char s n :=
+example (s : String) (h : s ≠ "") : ∃ n, UniquePrefix UTF8 s n :=
   utf8_prefix s h
 
 example (s : String) : ByteArray × ByteArray :=
