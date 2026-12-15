@@ -57,4 +57,16 @@ def invoked (P : Numerics.Profile) (host : HostSemantics H) (base : Nat) :
   fun s b t r => Entry.Finishes P host (invoke s (base + (exportOf b).ordinal) (b.args.map Val.i32))
     ⟨t, {}, r.toAdmin⟩ r
 
+/-- Bindings needed at every step boundary, including after a trap or throw. -/
+structure Resident (mi : ModuleInst) (n base : Nat) (bodies : Module.Bodies) (s : Store H) : Prop where
+  installed : Module.Installed s mi n base bodies
+  valid : StoreOk s
+
+/-- Both wrappers must call the resident step function by its module index. -/
+structure Loops (n : Nat) (bodies : Module.Bodies) : Prop where
+  run : Module.Export.run.func n bodies =
+    ForthEngine.Run.runFunc (Module.Export.run.typeIdx n) (Module.Export.step.idx n)
+  drive : Module.Export.drive.func n bodies =
+    ForthEngine.Run.driveFunc (Module.Export.drive.typeIdx n) (Module.Export.step.idx n)
+
 end Silmaril.Wasm.Execution.ForthEngine.Session.Engine
