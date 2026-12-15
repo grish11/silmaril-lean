@@ -104,6 +104,16 @@ expect 0 "STORELD_RUN selects the loader" env STORELD_RUN="$recorder" "$bin" --f
   --unsafe-fs-root-dispatch -- "$root" z
 printf '%s\n' --verify -- "$root" z | cmp -s - "$tmp/argv" || fail "argv $(cat "$tmp/argv")"
 
+# PATH lookup skips directories and files that cannot be executed.
+mkdir -p "$tmp/dir-first/storeld-run" "$tmp/noexec-first" "$tmp/exec last"
+printf '#!/bin/sh\nexit 99\n' >"$tmp/noexec-first/storeld-run"
+chmod a-x "$tmp/noexec-first/storeld-run"
+ln -s "$recorder" "$tmp/exec last/storeld-run"
+expect 0 "PATH skips directory and non-executable loader candidates" env -u STORELD_RUN \
+  PATH="$tmp/dir-first:$tmp/noexec-first:$tmp/exec last" "$bin" --fs-root "$fx/ok" \
+  --unsafe-fs-root-dispatch -- "$root" from-path
+printf '%s\n' --verify -- "$root" from-path | cmp -s - "$tmp/argv" || fail "argv $(cat "$tmp/argv")"
+
 # A loader killed by a signal reports 128 + signal. A missing loader is 127.
 printf '#!/bin/sh\nkill -SEGV $$\n' >"$tmp/segv-loader"
 chmod +x "$tmp/segv-loader"

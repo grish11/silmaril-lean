@@ -345,16 +345,20 @@ def dumpFixtures (dir : String) : IO UInt32 := do
   IO.println s!"storeld-preflight: wrote {admission} admission files to {dir}/admission"
   return 0
 
-/-- A loader name without a slash is searched on `PATH`, as `execvp` does.
-Resolving first lets a missing loader exit with 127 like a shell. -/
+/-- A loader name without a slash is searched on `PATH`. Skip directories and
+non-executable files like `execvp`, but resolve first so a missing loader exits
+with 127 rather than Lean's child-process exec failure status. -/
 def resolveLoader (name : String) : IO (Option String) := do
-  if name.contains '/' then
-    return if ← System.FilePath.pathExists name then some name else none
-  let dirs := ((← IO.getEnv "PATH").getD "").splitOn ":"
-  for dir in dirs do
-    let candidate := (if dir.isEmpty then "." else dir) ++ "/" ++ name
-    if ← System.FilePath.pathExists candidate then return some candidate
-  return none
+  let candidates ← if name.contains '/' then pure [name] else do
+    let dirs := ((← IO.getEnv "PATH").getD "").splitOn ":"
+    pure <| dirs.map fun dir => (if dir.isEmpty then "." else dir) ++ "/" ++ name
+  -- Lean's file metadata does not expose access permissions. Pass paths as
+  -- positional parameters, never as shell source; printf preserves the exact path.
+  let check ← IO.Process.output {
+    cmd := "/bin/sh"
+    args := #["-c", "for path do if [ -f \"$path\" ] && [ -x \"$path\" ]; then printf '%s' \"$path\"; exit 0; fi; done; exit 127",
+      "storeld-preflight"] ++ candidates.toArray }
+  return if check.exitCode == 0 then some check.stdout else none
 
 /-- The largest admission file the tool reads. -/
 def maxAdmissionBytes : Nat := 1024 * 1024
