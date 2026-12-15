@@ -1,0 +1,47 @@
+module
+
+import Silmaril.Prelude.ByteStruct.Derive
+
+/-! Rejected declarations must leave no partial instance or field API. -/
+
+open Silmaril ScalarABI
+
+/-- error: expected a structure, got 'notARecord' -/
+#guard_msgs in
+@[bytestruct]
+def notARecord : Nat := 1
+
+/-- error: duplicate packed option -/
+#guard_msgs in
+@[bytestruct packed packed]
+structure Twice where
+  x : UInt8
+
+/-- error: 'Dependent.elem' depends on an earlier field -/
+#guard_msgs in
+@[bytestruct]
+structure Dependent where
+  len : UInt8
+  elem : Fin len.toNat
+
+/-- error: 'Unspecified.n' requires Blob.Image ℕ -/
+#guard_msgs in
+@[bytestruct]
+structure Unspecified where
+  n : Nat
+
+#check_failure Unspecified.field.n
+
+/-- error: byte structure name 'Collision.layout' already exists -/
+#guard_msgs in
+@[bytestruct]
+structure Collision where
+  layout : UInt8
+
+/-- error: 'WrongWidth.v' requires ByteStruct.CWidth Target.x86_64SysV (CLayout.Ranked CScalar.long Int32) -/
+#guard_msgs in
+@[c_struct]
+structure WrongWidth where
+  v : CLayout.Ranked .long Int32
+
+#check_failure WrongWidth.instHasType
