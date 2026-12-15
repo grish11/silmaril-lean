@@ -25,6 +25,9 @@ visible binding wins and each generated back edge stays at depth one.
 
 `recover_root_iff` checks the entire Core module. `compile_root` chooses legal
 names by source-block depth. `compile_member` allows arbitrary located names and sites.
+`render_roundtrip` covers production printing of every bounded member. The
+source-only fallback runs only after a field error. It does not select a
+decompilation strategy for an arbitrary Core module.
 The production picker reserves the enclosing labels even with an opaque
 `Lower.labelsIn`. No result specifies the exact generated string or scan coverage.
 -/
@@ -191,10 +194,29 @@ theorem render_exit_copy (name : String) (z s : Source.Site) :
       .ok ("br_if '" ++ name ++ " k;\nk = n;\n") :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.renderPair name z s
 
-/-- The production AST printer has no while case. The inverse uses `Exits.render`. -/
-theorem render_member_error {p m w} (a : Member p m w) :
-    Render.render m = .error "render: this instruction not supported yet" :=
+/-- The original field printer still rejects the stepped while. -/
+theorem field_render_member_error {p m w} (a : Member p m w) :
+    fieldRender m = .error "render: this instruction not supported yet" :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.unsupported a
+
+/-- The source-only fallback accepts exactly the bounded grammar. -/
+theorem render_fallback_iff {m text} : Render.Guarded.module? m = some text ↔
+    ∃ w p, Member p m w ∧ Limits p ∧ text = render p w :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.fallback
+
+theorem render_preserves {m text} (h : fieldRender m = .ok text) : Render.render m = .ok text :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.preserves h
+
+theorem render_outside {m} (h : ¬ ∃ w p, Member p m w ∧ Limits p) : Render.render m = fieldRender m :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.outside h
+
+theorem render_member {p m w} (a : Member p m w) (fits : Limits p) :
+    Render.render m = .ok (render p w) :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.prints a fits
+
+theorem member_scoped {p m w} (a : Member p m w) : Scoped w.arity p := by
+  obtain ⟨_, _, _, _, g, _⟩ := a
+  exact Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.scopeRoot g
 
 theorem parsed_root (w : Root) {p} (s : Scoped w.arity p) : ∃ m, Accepted (render p w) p m w :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.parsed w s
@@ -216,6 +238,15 @@ theorem compile_root {c w p} (h : recoverRoot c = some (w, p)) :
   obtain ⟨s, hf, rfl⟩ := (recover_root_iff ..).mp h
   obtain ⟨m, a⟩ := parsed_root w s
   exact ⟨m, a, compile_member a.member hf, (compile_member a.member hf).compileCore⟩
+
+/-- Production prints the canonical spelling. Both parsers and default lowering
+recover the same validated Core as the original located module. -/
+theorem render_roundtrip {p m w} (a : Member p m w) (fits : Limits p) :
+    Render.render m = .ok (render p w) ∧ Certified p m w ∧
+      ∃ m', Accepted (render p w) p m' w ∧ Certified p m' w := by
+  have c := compile_member a fits
+  obtain ⟨m', src, cert, _⟩ := compile_root ((read_root_iff ..).mp c.inverse)
+  exact ⟨render_member a fits, c, m', src, cert⟩
 
 theorem compile_recovered {c p} (h : recover c = some p) :
     ∃ m, Accepted (render p) p m ∧ Certified p m ∧ RoundTrip.compileCore m = .ok c :=
