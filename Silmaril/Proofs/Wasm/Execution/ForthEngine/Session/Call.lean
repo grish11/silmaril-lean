@@ -67,4 +67,20 @@ theorem loaded_permitted {input : Entry.ModuleInput H} {ready : Entry.Ready H}
     ⟨source, final, Instantiate.mono (fun steps => steps.deterministic_refines_spec nd) inst,
       ⟨run.1.deterministic_refines_spec nd, run.2⟩, eq⟩, h.after⟩
 
+theorem of_runs_or_diverges {S : Type} {f : Transition S Q A} {R : S → Store H → Prop}
+    {encode : Q → Request} {observe : Q → Store H → Reply → A}
+    (complete : ∀ {x s}, R x s → ∀ q, (∃ y b, f x q y b) ∨
+      ∃ a, Admitted mi s (encode q) a ∧ Diverges (profile o) noHost (Core.invoke s a (encode q).args))
+    (forth : ∀ {x s q y b}, R x s → f x q y b →
+      ∃ t, view (Call (profile o) noHost mi) encode observe s q t b ∧ R y t) :
+    Exact f (view (Call (profile o) noHost mi) encode observe) R := by
+  refine ⟨forth, ?_⟩
+  intro x s q t b hr step
+  rcases complete hr q with ⟨y, c, h⟩ | ⟨_, ok, loop⟩
+  · obtain ⟨_, call, post⟩ := forth hr h
+    obtain ⟨rfl, rfl⟩ := view_unique call step
+    exact ⟨y, h, post⟩
+  · obtain ⟨_, call, _⟩ := step
+    exact (not_diverges ok call loop).elim
+
 end Silmaril.Wasm.Execution.ForthEngine.Session.Proofs

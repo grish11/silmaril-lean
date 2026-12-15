@@ -71,4 +71,26 @@ theorem observes_iff (h : Exact f g R) {s t q a} (hr : R s t)
     obtain ⟨_, step', next⟩ := h.backward hr step
     exact ⟨_, step', (matchPost next).mpr post⟩
 
+theorem run_unique (single : ∀ {s q t u a b}, f s q t a → f s q u b → t = u ∧ a = b)
+    {s t u qs as bs} (l : Run f s qs t as) (r : Run f s qs u bs) : t = u ∧ as = bs := by
+  induction l generalizing u bs with
+  | nil => cases r; exact ⟨rfl, rfl⟩
+  | cons a _ ih =>
+    cases r with
+    | cons b rest =>
+      obtain ⟨rfl, rfl⟩ := single a b
+      obtain ⟨rfl, rfl⟩ := ih rest
+      exact ⟨rfl, rfl⟩
+
+theorem run_map {B : Type} (encode : B → Q) {s t : S} {qs : List B} {as : List A} :
+    Run (fun s q => f s (encode q)) s qs t as ↔ Run f s (qs.map encode) t as := by
+  induction qs generalizing s as with
+  | nil => constructor <;> intro h <;> cases h <;> exact .nil _
+  | cons q qs ih =>
+    constructor
+    · intro h
+      cases h with | cons head rest => exact .cons head (ih.mp rest)
+    · intro h
+      cases h with | cons head rest => exact .cons head (ih.mpr rest)
+
 end Silmaril.Wasm.Execution.ForthEngine.Session.Proofs

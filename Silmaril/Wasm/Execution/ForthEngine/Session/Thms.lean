@@ -38,6 +38,14 @@ theorem Run.invariant {I : S → Prop} {s t qs as}
   | nil => exact hs
   | cons step _ ih => exact ih (h hs step)
 
+theorem Run.unique (single : ∀ {s q t u a b}, f s q t a → f s q u b → t = u ∧ a = b)
+    {s t u qs as bs} (l : Run f s qs t as) (r : Run f s qs u bs) : t = u ∧ as = bs :=
+  Proofs.run_unique (f := f) single l r
+
+theorem Run.map_iff {B : Type} (encode : B → Q) {s t : S} {qs : List B} {as : List A} :
+    Run (fun s q => f s (encode q)) s qs t as ↔ Run f s (qs.map encode) t as :=
+  Proofs.run_map encode
+
 /-- Compose the representation of an abstract machine by an image with the
 representation of the image by a resident store. -/
 theorem Exact.comp (h : Exact f g R) (h' : Exact g k R') :
@@ -116,5 +124,16 @@ theorem Loaded.permitted {input : Entry.ModuleInput H} {ready : Entry.Ready H}
     (nd : Bool) (h : Loaded (profile o) host input ready) :
     Loaded (Profile.spec nd {}) host input ready :=
   Proofs.loaded_permitted nd h
+
+/-- An alternative to totality for partial commands such as an unbounded
+drive loop. A divergent case requires a proof of actual Core divergence. -/
+theorem Exact.of_runs_or_diverges {S : Type} {f : Transition S Q A} {R : S → Store H → Prop}
+    {encode : Q → Request} {observe : Q → Store H → Reply → A}
+    (complete : ∀ {x s}, R x s → ∀ q, (∃ y b, f x q y b) ∨
+      ∃ a, Admitted mi s (encode q) a ∧ Diverges (profile o) noHost (Core.invoke s a (encode q).args))
+    (forth : ∀ {x s q y b}, R x s → f x q y b →
+      ∃ t, view (Call (profile o) noHost mi) encode observe s q t b ∧ R y t) :
+    Exact f (view (Call (profile o) noHost mi) encode observe) R :=
+  Proofs.of_runs_or_diverges complete forth
 
 end Silmaril.Wasm.Execution.ForthEngine.Session
