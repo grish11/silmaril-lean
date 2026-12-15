@@ -14,16 +14,25 @@ namespace Silmaril.SSA.SQLite.CallsABI.Nominal
 
 inductive Ty where
   | i8 | i16 | i32 | i64
+  | f32 | f64
   | ptr (pointee : String)
+  | fnptr (prototype : String)
   deriving DecidableEq, Repr
 
+/-- Storage bits only. This function alone is never an ABI admission test. -/
 def Ty.erase : Ty → CallsABI.Ty
   | .i8 => .i8 | .i16 => .i16 | .i32 => .i32 | .i64 => .i64
-  | .ptr _ => .ptr
+  | .f32 => .i32 | .f64 => .i64
+  | .ptr _ | .fnptr _ => .ptr
 
 def Ty.valid : Ty → Bool
-  | .ptr name => !name.isEmpty
+  | .ptr name | .fnptr name => !name.isEmpty
   | _ => true
+
+/-- Float locals do not use the integer calling convention. -/
+def Ty.toABI? : Ty → Option CallsABI.Ty
+  | .f32 | .f64 => none
+  | t => some t.erase
 
 /-- Enumerate all permitted base sorts, including intermediate ones. -/
 abbrev TypeEnv := List Ty
@@ -37,7 +46,7 @@ def Sig.erase (s : Sig) : CallsABI.Sig :=
   ⟨s.params.map Ty.erase, s.result.map Ty.erase⟩
 
 def Sig.WF (s : Sig) (types : TypeEnv) : Prop :=
-  ∀ t ∈ s.params ++ s.result.toList, t ∈ types
+  ∀ t ∈ s.params ++ s.result.toList, t ∈ types ∧ t.toABI? = some t.erase
   deriving Decidable
 
 structure Decl where
