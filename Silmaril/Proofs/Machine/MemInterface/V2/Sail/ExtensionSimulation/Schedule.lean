@@ -91,6 +91,14 @@ private theorem path {allowed : E → Prop} (steps : C.Steps L N allowed)
     | silent t => exact ⟨.silent t :: ws, .stepL tick run, eq⟩
     | effect t e => exact ⟨.effect t e :: ws, .stepL tick run, congrArg (List.cons e) eq⟩
 
+theorem map_visible (f : Q × S → Q × U) (step : ∀ x z y, L.Tr x z y → N.Tr (f x) z (f y))
+    {x y : Q × S} {es : List E} (h : Visible.Runs L x es y) : Visible.Runs N (f x) es (f y) := by
+  obtain ⟨zs, run, rfl⟩ := h
+  refine ⟨zs, ?_, rfl⟩
+  induction run with
+  | refl => exact .refl
+  | stepL st _ ih => exact .stepL (step _ _ _ st) ih
+
 variable [DecidableEq T]
 
 theorem Pairing.replay {allowed : E → Prop} (steps : C.Steps L N allowed)
