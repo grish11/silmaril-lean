@@ -1,8 +1,7 @@
 module
 
-public import Silmaril.SSA.SQLite.LLVMLifting.Thms
+public import Silmaril.SSA.SQLite.LLVMLifting.Iter.Thms
 public import Silmaril.SSA.SQLite.LLVMLifting.Examples.Defs
-public import Silmaril.SSA.SimpleProfiles.Thms
 
 /-! # Clang forms and Neel Krishnaswami's typed λ_iter
 
@@ -16,6 +15,20 @@ namespace Silmaril.SSA.SQLite.LLVMLifting.Examples
 
 open CallsABI
 open SimpleProfiles (Span Heap Grants)
+
+/-- An independent allowlist, keyed by the caller. The other functions
+have no allowed calls. -/
+@[expose] def permittedCalls (caller : String) : Env :=
+  if caller = "pthreadMutexEnter" then [pthreadMutexLock]
+  else if caller = "pthreadMutexLeave" then [Mutex.unlock.decl]
+  else []
+
+/-- Measured coverage on the pinned catalog, including the one unsupported
+scalar opcode in the shared λ_iter dialect. -/
+theorem catalog_coverage :
+    catalog.length = 19 ∧
+      (catalog.filter (fun f => (f.body.compile? (permittedCalls f.name)).isNone)).map Fixture.name =
+        ["sqlite3MemRoundup"] := by decide +kernel
 
 theorem version_tree :
     sqlite3_libversion_number.body.lower [] trivial () = SimpleProfiles.versionBody.tree () :=

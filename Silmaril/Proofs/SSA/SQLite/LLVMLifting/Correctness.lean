@@ -99,8 +99,8 @@ theorem lower_correct (b : Silmaril.SSA.SQLite.LLVMLifting.Body) (env : Env)
     apply propext
     constructor
     · rintro ⟨v, hv⟩
-      exact ⟨tr, v, w', [], hv, ⟨rfl, rfl, rfl⟩, (List.append_nil tr).symm⟩
-    · rintro ⟨t, v, mid, u, hv, ⟨rfl, _, rfl⟩, rfl⟩
+      exact ⟨tr, w', v, [], hv, ⟨rfl, rfl, rfl⟩, (List.append_nil tr).symm⟩
+    · rintro ⟨t, mid, v, u, hv, ⟨rfl, _, rfl⟩, rfl⟩
       exact ⟨v, by rwa [List.append_nil]⟩
 
 end Silmaril.Proofs.SSA.SQLite.LLVMLifting
