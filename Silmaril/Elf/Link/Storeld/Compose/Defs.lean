@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Elf.Link.Storeld.Loader.Defs
+public import Silmaril.X86.Open9.Thms
 public import Silmaril.Elf.Link.Dyn.LibMod.Defs
 
 /-! An isolated certificate uses the code and writable footprint of one image.

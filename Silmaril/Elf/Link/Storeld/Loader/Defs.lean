@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Elf.Link.Storeld.Format.Defs
-public import Silmaril.X86.Open9.Thms
+public import Silmaril.X86.Open9.Defs
 
 /-! The STORELD1 image after relocation, slot binding and RELRO lockdown. A
 resident image retains its mappings and immutable bytes while its writable data
