@@ -40,6 +40,18 @@ instance : (forget I A T E F).Faithful where
     cases eq
     rfl
 
+@[simp] theorem defaultStep_forgetStep (I A : Interface.{0, 0})
+    (reply : (a : A.Cmd) → A.Reply a) :
+    defaultStep I A reply ⋙ forgetStep I A = 𝟭 (StepCat.StepModel I) := rfl
+
+/-- An extended arrow simulates the whole sum handler, with the state map
+retained by restriction. -/
+theorem Extended.Hom.handles {X Y : Extended I A T E F} (f : X ⟶ Y)
+    {t c r e s s'} (h : X.handle t c r e s s') :
+    Y.handle t c r e (f.base.fn s) (f.base.fn s') := by
+  cases c <;> cases e
+  all_goals first | exact f.base.handles h | exact f.extra h | exact h.elim
+
 @[simp] theorem frameLift_proj (M : Model I T E) {D : Type} (d : D) :
     frameLift M d ≫ frameProj M D = 𝟙 M := rfl
 

@@ -121,6 +121,21 @@ def forgetStep (I A : Interface.{0, 0}) :
     StepCat.StepModel (sum I A) ⥤ StepCat.StepModel I :=
   StepCat.restrictFunctor (inl I A)
 
+/-- A total step model needs a reply even when the API has no implementation.
+Given one reply per command, a section can return it and preserve the state. -/
+def defaultStep (I A : Interface.{0, 0}) (reply : (a : A.Cmd) → A.Reply a) :
+    StepCat.StepModel I ⥤ StepCat.StepModel (sum I A) where
+  obj M := {
+    State := M.State
+    step s c := match c with
+      | .inl c => M.step s c
+      | .inr a => (reply a, s) }
+  map f := ⟨f.fn, fun s c => by cases c with
+    | inl c => exact f.comm s c
+    | inr a => rfl⟩
+  map_id _ := rfl
+  map_comp _ _ := rfl
+
 /-- Restriction in the original category of monadic implementations. -/
 def forgetImpl (I A : Interface.{0, 0}) :
     MonadImpl.MonadImpl (sum I A) ⥤ MonadImpl.MonadImpl I :=
