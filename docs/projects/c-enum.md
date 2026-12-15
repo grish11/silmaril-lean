@@ -50,6 +50,17 @@ the decoder succeeded. `toClosed` and `ofClosed` are mutual inverses.
 [Optional Mathlib equivalences](../../Silmaril/Prelude/CEnum/Equiv.lean)
 package these laws as `tagEquiv`, `openEquiv` and `CFlags.Set.wordEquiv`.
 
+Before installing any instances, the attribute checks for an existing
+cast from the source type to the chosen integer. It rejects casts that
+Lean can synthesize for an arbitrary value, including `Coe` and
+`CoeTC` chains. It also rejects matching `CoeDep` declarations, even
+for a single constructor or payload value. This check is conservative
+and does not compare the existing cast's output with the table.
+It uses the current scope and the inductive's abstract parameters.
+Later imports, local overrides, new instances or parameter specializations
+can change which cast Lean inserts. Use `CEnum.flatten` explicitly when
+the selected coercion is uncertain.
+
 [The ELF header view](../../Silmaril/Elf/CAbi/Header/Enum.lean) reads
 `Elf64_Ehdr.e_type` as an open `UInt16` code. It recognizes `ET_NONE`
 through `ET_CORE`, including `ET_REL`. Every larger code, including both
@@ -164,10 +175,9 @@ From the project root with the pinned toolchain, run
 
 ```bash
 set -e
-lake build --wfail +Silmaril.Prelude.CEnum.Axioms \
-  +Silmaril.Prelude.CEnum.Diagnostics +Silmaril.Elf.CAbi.Header.Enum
+lake build --wfail +Silmaril.Prelude.CEnum.Axioms +Silmaril.Elf.CAbi.Header.EnumTests
 for part in Silmaril.Prelude.CEnum.{Defs,Flags,Thms,Equiv,LayoutRep,LayoutRepTests,Derive,Examples,Diagnostics,Axioms} \
-    Silmaril.Proofs.Prelude.CEnum.Flags Silmaril.Elf.CAbi.Header.Enum; do
+    Silmaril.Proofs.Prelude.CEnum.Flags Silmaril.Elf.CAbi.Header.{Enum,EnumTests}; do
   SILMARIL_REPLAY_MODULE=$part lake env lean tools/compiler-explorer/Replay.lean
 done
 ```

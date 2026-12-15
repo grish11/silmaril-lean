@@ -53,7 +53,8 @@ theorem tag_noPadding (h : M.NoPadding) : (tagModel M).NoPadding :=
 
 variable [s : LayoutRep.Selector M]
 
-instance : LayoutRep.Selector (tagModel M) := s.comap encode
+/-- Index by the model so instance search also works when the tag has reduced to a concrete type. -/
+instance : LayoutRep.Selector (T := no_index (Tag T)) (tagModel M) := s.comap encode
 instance : LayoutRep.Selector (closedModel M) := s.comap Subtype.val
 instance : LayoutRep.Selector (openModel M) := s.comap Open.raw
 instance [CFlags T] : LayoutRep.Selector (flagModel M) := s.comap CFlags.Set.toInt

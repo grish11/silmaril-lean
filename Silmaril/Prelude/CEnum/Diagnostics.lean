@@ -1,8 +1,9 @@
 module
 
+public import Silmaril.Prelude.CEnum.Thms
 import Silmaril.Prelude.CEnum.Derive
 
-/-! Reject invalid tables before integer conversion. Roll back late conflicts too. -/
+/-! Check private consumers, table validation and rollback on conflicts. -/
 
 open Silmaril
 
@@ -71,3 +72,67 @@ inductive Indexed : Nat → Type where | zero : Indexed 0
 #guard_msgs in
 @[c_enum UInt8 (yes = 1)]
 inductive Fact : Prop where | yes
+
+-- Private tag equality must compile with the same argument types in both
+-- the local and exported compiler environments.
+@[c_enum UInt8 (a = 1, b = 2)]
+private inductive Hidden where | a (x : Nat) | b
+
+@[c_enum UInt8 (a = 1, b = 2)]
+inductive Implicit where | a (x : Nat) | b
+
+def sameHidden (x y : Hidden.Tag) : Bool := decide (x = y)
+def sameImplicit (x y : Implicit.Tag) : Bool := decide (x = y)
+
+example : sameHidden Hidden.Tag.a Hidden.Tag.a = true := by decide
+example : sameImplicit Implicit.Tag.a Implicit.Tag.b = false := by decide
+example : Hidden.Tag.a ≠ Hidden.Tag.b := by decide
+example : Implicit.Tag.a ≠ Implicit.Tag.b := by decide
+example (x : Hidden) : (x : UInt8) = CEnum.flatten x := rfl
+example : CEnum.decode (T := Implicit) (1 : UInt8) = some Implicit.Tag.a := by decide
+
+inductive Existing where | first | second
+
+section
+local instance : CoeTC Existing UInt8 := ⟨fun _ => 99⟩
+/-- error: existing coercion from Existing to UInt8 -/
+#guard_msgs in
+attribute [c_enum UInt8 (first = 1, second = 2)] Existing
+end
+
+section
+local instance : CoeDep Existing Existing.first UInt8 := ⟨99⟩
+/-- error: existing dependent coercion from Existing to UInt8 -/
+#guard_msgs in
+attribute [c_enum UInt8 (first = 1, second = 2)] Existing
+end
+
+section
+local instance : Coe Existing UInt8 := ⟨fun _ => 99⟩
+/-- error: existing coercion from Existing to UInt8 -/
+#guard_msgs in
+attribute [c_enum UInt8 (first = 1, second = 2)] Existing
+end
+
+-- The local casts are gone and all rejected derivations rolled back.
+attribute [c_enum UInt8 (first = 1, second = 2)] Existing
+example : (Existing.first : UInt8) = CEnum.flatten Existing.first := rfl
+
+public inductive Legacy where | a (x : Nat) | b
+
+section
+local instance : Coe Legacy UInt16 := ⟨fun _ => 99⟩
+/-- error: existing coercion from Legacy to UInt16 -/
+#guard_msgs in
+attribute [c_enum UInt16 (a = 1, b = 2)] Legacy
+end
+
+section
+local instance : CoeDep Legacy (Legacy.a 42) UInt16 := ⟨99⟩
+/-- error: existing dependent coercion from Legacy to UInt16 -/
+#guard_msgs in
+attribute [c_enum UInt16 (a = 1, b = 2)] Legacy
+end
+
+#check_failure Legacy.Tag
+#check_failure Legacy.instCEnum

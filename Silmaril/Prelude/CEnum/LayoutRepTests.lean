@@ -2,7 +2,7 @@ module
 
 import Silmaril.Prelude.CEnum.LayoutRep
 import Silmaril.Prelude.CEnum.Examples
-import Silmaril.Prelude.LayoutRep.Thms
+import Silmaril.Prelude.LayoutRep.Scalar
 
 /-! Check concrete isomorphisms and distinguish exact and conservative masks. -/
 
@@ -50,3 +50,13 @@ example : ¬(openModel widthOnly).Precise :=
 
 example : ¬(flagModel widthOnly).Precise :=
   fun h => widthOnly_imprecise ((flag_precise_iff widthOnly).mp h)
+
+-- The model determines the vocabulary even when the tag reduces to a
+-- named payload tag or to an arm index shared by multiple unions.
+example : Selector (tagModel (T := Step Empty) (layoutRep Int32)) := inferInstance
+
+example {T : Type} (variant : T → Fin 2) (code : Fin 2 → UInt16)
+    (index? : UInt16 → Option (Fin 2))
+    (spec : ∀ c i, index? c = some i ↔ code i = c) :
+    letI := ofDecoder variant code index? spec
+    Selector (tagModel (T := T) (layoutRep UInt16)) := inferInstance

@@ -1,6 +1,7 @@
 module
 
 import all Silmaril.Prelude.CEnum.Examples
+import all Silmaril.Prelude.CEnum.Diagnostics
 import all Silmaril.Prelude.CEnum.Equiv
 import all Silmaril.Prelude.CEnum.LayoutRepTests
 import all Silmaril.Prelude.CEnum.LayoutRep
@@ -14,7 +15,8 @@ run_cmd do
   let env := (← getEnv).setExporting false
   let owners := [`Silmaril.Prelude.CEnum.Defs, `Silmaril.Prelude.CEnum.Flags,
     `Silmaril.Prelude.CEnum.Thms, `Silmaril.Prelude.CEnum.Equiv, `Silmaril.Prelude.CEnum.Examples,
-    `Silmaril.Prelude.CEnum.LayoutRep, `Silmaril.Prelude.CEnum.LayoutRepTests]
+    `Silmaril.Prelude.CEnum.LayoutRep, `Silmaril.Prelude.CEnum.LayoutRepTests,
+    `Silmaril.Prelude.CEnum.Diagnostics]
   let allowed := [`propext, `Classical.choice, `Quot.sound]
   let mut checked : Nat := 0
   for (name, _) in env.constants do

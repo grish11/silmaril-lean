@@ -46,6 +46,24 @@ private def codes (stx : Syntax) (ctors : List Name) : CoreM (Name × Nat × Arr
     return value
   return (kind, width, ordered.toArray)
 
+/-- Check the cast Lean would insert, including chained coercions. A dependent
+cast may be registered only for a particular constructor or payload value. -/
+private def checkCasts (ind : InductiveVal) (kind : Name) : MetaM Unit :=
+  withExporting (isExporting := false) <|
+  forallBoundedTelescope ind.type ind.numParams fun params _ => do
+    let src := mkAppN (mkConst ind.name (ind.levelParams.map Level.param)) params
+    let dst := mkConst kind
+    withLocalDeclD `x src fun x => do
+      if (← synthInstance? (← mkAppM ``CoeT #[src, x, dst])).isSome then
+        throwError "existing coercion from {src} to {dst}"
+    withNewMCtxDepth do
+      let x ← mkFreshExprMVar src
+      let target ← mkAppM ``CoeDep #[src, x, dst]
+      for inst in ← SynthInstance.getInstances target do
+        let (_, _, ty) ← forallMetaTelescopeReducing (← inferType inst.val)
+        if ← isDefEq target ty then
+          throwError "existing dependent coercion from {src} to {dst}"
+
 private def install (name : Name) (value : Expr) (params : Array Expr := #[])
     (levels : List Name := []) : MetaM Unit := do
   let type ← inferType value
@@ -136,6 +154,7 @@ private def generate (name : Name) (stx : Syntax) : MetaM Unit := do
     throwError "expected an inductive in Type"
   let ctors := ind.ctors.map fun c => Name.mkSimple c.getString!
   let (kind, width, values) ← codes stx ctors
+  checkCasts ind kind
   let payload := ind.numParams != 0 || ind.type != mkSort 1 ||
     (← ind.ctors.anyM fun c => return (← getConstInfoCtor c).numFields != 0)
   let tag := if payload then name ++ `Tag else name
@@ -143,7 +162,11 @@ private def generate (name : Name) (stx : Syntax) : MetaM Unit := do
   let tags := (← getConstInfoInduct tag).ctors.map (mkConst ·)
   tableInstance tag kind tags values width (!stx[5].isNone)
   if payload then
-    let eq ← mkAppOptM ``decidableTagEq #[some (mkConst tag), none, none]
+    -- A private instance is opaque to the compiler's exported view. Inline
+    -- the table so both views reduce the equality arguments to the same tag.
+    let inst := tag ++ `instCEnum
+    let e ← if isPrivateName tag then pure (← getConstInfoDefn inst).value else pure (mkConst inst)
+    let eq ← mkAppOptM ``decidableTagEq #[some (mkConst tag), some e, none]
     install (tag ++ `instDecidableEq) eq
     payloadInstance ind tag tags
 
