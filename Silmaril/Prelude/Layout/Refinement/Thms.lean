@@ -55,5 +55,33 @@ theorem satisfies_weaker (m : Model ι) (i : ι) {a b : Layout} (h : a ⟶ b) :
   | error _ => exact id
   | ok _ => exact fun k => le_trans (leOfHom h) k
 
+namespace Table
+
+/-- Different failure reasons can refine each other, so the order is a preorder. -/
+instance : Preorder (Table ι) where
+  le m n := n.Extends m
+  le_refl _ _ _ h := h
+  le_trans _ _ _ h k i l e := k i l (h i l e)
+
+theorem hom_iff_extends (m n : Table ι) : Nonempty (m ⟶ n) ↔ n.Extends m :=
+  ⟨fun ⟨f⟩ => leOfHom f, fun h => ⟨homOfLE h⟩⟩
+
+theorem reduct_monotone (f : ι → κ) : Monotone (Table.reduct f) :=
+  fun _ _ h i l e => h (f i) l e
+
+def reductFunctor (f : ι → κ) : Table κ ⥤ Table ι := (reduct_monotone f).functor
+
+@[simp] theorem reduct_id (m : Table ι) : m.reduct id = m := rfl
+
+theorem reduct_comp (f : ι → κ) (g : κ → τ) (m : Table τ) :
+    m.reduct (g ∘ f) = (m.reduct g).reduct f := rfl
+
+theorem satisfies_of_hom {m n : Table ι} (h : m ⟶ n) (s : Sentence ι) :
+    Satisfies m.lookup s → Satisfies n.lookup s := by
+  unfold Satisfies; cases e : m.lookup s.id with
+  | error _ => exact False.elim
+  | ok l => rw [leOfHom h s.id l e]; exact id
+
+end Table
 end Institution
 end Silmaril.Layout

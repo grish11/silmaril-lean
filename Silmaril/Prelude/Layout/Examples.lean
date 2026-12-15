@@ -53,6 +53,10 @@ def lookup (abi : Target) : String → Result
   | _ => .error .unknown
 
 example : partialLayoutOf Handle = .error .opaque := rfl
+example : True := by
+  fail_if_success have : HasLayout Handle := inferInstance
+  fail_if_success have : HasLayoutIn Target.win64 Handle := inferInstance
+  trivial
 example : ABI.lookupLayouts (lookup Target.win64) ["handle*", "handle", "?"] =
     .error .opaque := rfl
 example : ABI.lookupLayout (lookup Target.i386SysV) "?" = .error .unknown := rfl
@@ -77,5 +81,22 @@ def ptrSlot : Sentence String := ⟨"handle*", layoutOf UInt64⟩
 example : Satisfies (lookup Target.win64) ptrSlot := by decide +kernel
 example : ¬Satisfies (lookup Target.i386SysV) ptrSlot := by decide +kernel
 example : ¬Satisfies (lookup Target.win64) ⟨"handle", .packed 0⟩ := by decide +kernel
+
+-- Completing a declaration leaves the pointer requirement unchanged.
+def before : Table Bool := ⟨fun ptr => if ptr then .ok (layoutOf UInt64) else .error .opaque⟩
+def after : Table Bool := ⟨fun ptr => if ptr then .ok (layoutOf UInt64) else .ok (layoutOf Envelope)⟩
+
+def completeHandle : before ⟶ after :=
+  homOfLE (by intro ptr l h; cases ptr <;> simp_all [before, after])
+
+example (s : Sentence Bool) : Satisfies before.lookup s → Satisfies after.lookup s :=
+  Table.satisfies_of_hom completeHandle s
+
+-- A larger successful answer refines capacity but changes known geometry.
+example : ¬(Table.ofABI (ι := Unit) (fun _ : Unit => layoutOf UInt64)).Extends
+    (Table.ofABI (fun _ : Unit => layoutOf UInt32)) := by
+  intro h
+  have e := h () (layoutOf UInt32) rfl
+  exact absurd (congrArg (fun r : Result => r.toOption.map (·.size)) e) (by decide)
 
 end Silmaril.Layout.Examples

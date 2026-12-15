@@ -52,11 +52,19 @@ the descendants.
 
 A function `ι → Layout.Result` is a partial profile.
 `ABI.lookupLayouts` preserves order on success and returns the first error on
-failure. A total provider lifts to success at low priority. Use `.opaque` for
+failure. Partial queries prefer a dedicated partial instance. For a given
+profile, the fallback lifts its total instance to success. A default partial
+type query first tries the total default, then the partial x86-64 System V
+provider. Independently overridden partial and total instances need not agree.
+The total-lookup law applies to the fallback instance. Use `.opaque` for
 a known incomplete declaration and `.unknown` for an absent ID. A pointer
 can have complete geometry even when its pointee is opaque.
 `Layout.ofPair` returns `.invalidAlignment` for zero alignment.
 `OffsetSet.Placement.fields?` and `place?` still validate raw lists.
+
+A checked [Rust allocation](formats/rust-layout.md) is also a `LayoutLike`
+descriptor. `RustLayout.sequence?` validates a list of layouts against the
+target and returns the checked aggregate and the ordinary placement rows.
 
 ## Alignment and storage requirements
 
@@ -80,6 +88,14 @@ along the translation. The identity, composition and satisfaction laws
 formalize this instance of the [Goguen–Burstall satisfaction condition](../../references.bib#L80).
 The interface is independent of a general institution framework.
 
+A second category tracks information in partial models. Bundle a model as
+`Layout.Institution.Table ι` or use `Table.ofABI`. An arrow from an earlier
+table to a later one preserves **every successful lookup exactly**. An error
+can change or become a success. This is a preorder because distinct errors
+can extend each other. `Table.reductFunctor` restricts both tables and arrows
+along an ID map. `Table.satisfies_of_hom` proves that a satisfied request
+remains satisfied when more entries become known.
+
 ## Verify
 
 The [examples](../../Silmaril/Prelude/Layout/Examples.lean) query a nested
@@ -88,10 +104,11 @@ across three profiles and check a custom default and an incomplete handle.
 
 ```bash
 lake build --wfail +Silmaril.Prelude.Layout.Axioms \
-  +Silmaril.Prelude.ByteStruct.Axioms +Silmaril.Prelude.ByteStruct.Diagnostics
+  +Silmaril.Prelude.ByteStruct.Axioms +Silmaril.Prelude.ByteStruct.Diagnostics \
+  +Silmaril.Prelude.RustLayout.Axioms +Silmaril.Prelude.CLayout.Axioms
 tests/formats/c-layout/check.sh
 for m in Silmaril.Prelude.Layout.{Alignment.Defs,Alignment.Thms,Defs,Thms,Refinement.Defs,Refinement.Thms,Examples,Axioms} \
-  Silmaril.Prelude.ByteStruct.Defs; do
+  Silmaril.Prelude.ByteStruct.Defs Silmaril.Prelude.RustLayout.{Defs,Thms,Examples}; do
   SILMARIL_REPLAY_MODULE="$m" lake env lean -DwarningAsError=true tools/compiler-explorer/Replay.lean || exit 1
 done
 ```

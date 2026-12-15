@@ -47,5 +47,20 @@ instance (m : Model ι) (s : Sentence ι) : Decidable (Satisfies m s) :=
   | .ok l => decidable_of_iff (Refines l s.required) (by simp [Satisfies, h])
   | .error _ => isFalse (by simp [Satisfies, h])
 
+/-- Bundle a partial model so its information order stays local to layout tables. -/
+structure Table (ι : Type u) where
+  lookup : Model ι
+
+def Table.ofABI {A : Type v} (abi : A) [ABI.PartialLayout abi ι] : Table ι :=
+  ⟨ABI.lookupLayout abi⟩
+
+/-- A more defined table preserves every successful answer exactly.
+It may complete an entry or change its failure reason. -/
+def Table.Extends (more less : Table ι) : Prop :=
+  ∀ i l, less.lookup i = .ok l → more.lookup i = .ok l
+
+def Table.reduct (f : ι → κ) (m : Table κ) : Table ι :=
+  ⟨Institution.reduct f m.lookup⟩
+
 end Institution
 end Silmaril.Layout
