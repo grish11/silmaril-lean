@@ -141,6 +141,6 @@ For general base Vex.Raw.Block input, use the independent
 [AutoVP lowering](../AutoVP/README.md) via AutoVP.PCode.program.
 It handles the ordinary jump directly and produces flat p-code,
 a different vocabulary from Codec.Instr. See the
-[Ghidra export adapter](../AutoVP/ghidra_export.py) for physical export
+[Ghidra CLI](../../../../../../tools/ghidra-varint/auto-vp/README.md) for physical export
 and [AutoFlat](../AutoFlat/README.md) for compilation back to an
 executable graph and the semantic round-trip proof boundary.

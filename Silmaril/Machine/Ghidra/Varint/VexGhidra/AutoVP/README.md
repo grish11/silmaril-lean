@@ -66,19 +66,37 @@ fault handling, caller linkage or memory observation model.
 
 ## Ghidra export
 
-For each block use `PCode.wire (PCode.compile mode b)`. Keep the second
-component (optional fault per operation) alongside the block. Pass the first
-component to [`ghidra_export.materialize(factory, address, rows)`](../../../../../../tools/ghidra-varint/auto-vp/ghidra_export.py) in a running
-PyGhidra/JPype JVM. Use a factory with 64-bit RAM and the register, unique and
-constant spaces. The adapter resolves the RAM space ID and constructs
-[Ghidra PcodeOp](https://ghidra.re/ghidra_docs/api/ghidra/program/model/pcode/PcodeOp.html)
-objects. It does not install an emulator or userops. Construction smoke-tested
-with JPype1 1.8.1 and Maven io.joern:ghidra:10.3_PUBLIC_20230510
-(SHA-256 f5381bce06f561fa9fa6360c01a943f14c74950c97d0c5d16b339974f628c290).
+Use the [hosted CLI](../../../../../../tools/ghidra-varint/auto-vp/README.md#raw-p-code-and-host-contract).
+`PCode.wire` describes logical offsets. Never place these directly in
+Ghidra register space. For example, VEX offset 16 denotes RAX and would
+alias RDX in the Ghidra x86 language.
 
-Calls can reuse expression and body continuations with a separate transfer ABI.
-Neither Calls nor inverse translation is implemented here. Exact syntax recovery
-is impossible after erasing marks, temporary names and unreachable syntax.
+The [relocator](../../../../../../tools/ghidra-varint/auto-vp/lower.py)
+uses `x86:LE:64:default` and stores guest slots in persistent unique
+space at the following byte offsets.
+
+| Guest slots in order | Offsets |
+| --- | --- |
+| RAX, RCX, RDX, RSP, RSI, RDI, R8, R9 | 16, 24, 32, 48, 64, 72, 80, 88 |
+| ccOp, ccDep1, ccDep2, ccNdep, RIP | 144, 152, 160, 168, 184 |
+
+Logical unique offset u maps to byte offset 256 + 2u. The intervening
+eight-byte slots hold expansion scratch. One-bit values occupy one byte.
+The adapter resolves the RAM space ID and expands logical userops 1 and
+2. The remaining fault userop uses the first index after the language's
+userops and the block-local diagnostic table. The host handles lookup,
+fuel, RIP transfers, abstract return and checked memory events. The CLI
+compares Ghidra and both Lean executions per run.
+
+## Reverse translation and calls
+
+[AutoFlat.roundTrip_correct](../AutoFlat/Thms.lean) proves semantic
+recovery in the VEX label-graph executor. Marks, temporary names and
+unreachable syntax can be erased. Exact preimage checking and the
+[Codec-specific inverse](../AutoPV/README.md#choosing-a-reverse-path)
+are separate interfaces. Neither is required for general base lowering.
+[Calls](../Calls/README.md) uses explicit continuations and checked
+linkage. The base executor and CLI do not implement that profile.
 
 ## Reusing scalar steps
 
