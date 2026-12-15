@@ -2,6 +2,8 @@ module
 
 public import Silmaril.Machine.MemInterface.V2.Sail.RA.Defs
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RA.Control
+import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RA.Inclusion
+import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RA.Simulation
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RA.Laws
 
 public section
@@ -107,5 +109,31 @@ theorem runs_iff (P : Control.Program x86Interface T Q) (q q' : Q)
     Runs P q q' m es u ↔ Visible.Runs P.schedule q es q' ∧
       ∃ s, Execution Step (initial m) es s ∧ finalMem s = u :=
   Proofs.runs_iff P q q' m es u
+
+variable {P : Control.Program x86Interface T Q}
+    {q q' : Q} {es : List (XEvent T)} {m u : Mem} {v : XState T}
+
+/-- The byte-machine theorem also applies beyond Sail's 64-bit base addresses. -/
+theorem tso_execution (h : Execution XWeakStep (xembed m) es v) (empty : ∀ t, v.buffer t = [])
+    (ordinary : ∀ t a xs ys, .rmw t a xs ys ∉ es) :
+    ∃ s, Execution Step (initial m) es s ∧ finalMem s = v.memory :=
+  Proofs.tso_execution h empty ordinary
+
+/-- Both control endpoints, the entire visible instruction word and
+the drained partial byte memory are preserved. -/
+theorem of_tso (h : Visible.Runs (P.run Control.tso XFlush) (q, xembed m) es (q', v))
+    (empty : ∀ t, v.buffer t = []) : Runs P q q' m es v.memory :=
+  Proofs.of_tso h empty
+
+/-- Composition with the existing Sail SC-to-TSO embedding. -/
+theorem of_sc (h : Visible.Runs (P.run Control.sc Control.noEnv) (q, m) es (q', u)) :
+    Runs P q q' m es u :=
+  Proofs.of_sc h
+
+/-- For any finite prefix the word and residual control are preserved.
+The endpoint memory agrees after some finite additional propagation. -/
+theorem of_tso_prefix (h : Visible.Runs (P.run Control.tso XFlush) (q, xembed m) es (q', v)) :
+    ∃ w, XFlushes v w ∧ (∀ t, w.buffer t = []) ∧ Runs P q q' m es w.memory :=
+  Proofs.of_tso_prefix h
 
 end Silmaril.Machine.MemInterface.V2.Sail.RA
