@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Wasm.Wax.Full.Syntax.Defs
+public import Silmaril.Wasm.Wax.Full.Render.Guarded
 
 @[expose] public section
 
@@ -47,7 +47,8 @@ Slice 1 renders what `Decompile.Convert` produces:
 - plain memory fields: an address type and explicit limits, with attributes but no page size,
   `shared` flag or data.
 
-Any other construct is an error naming it.
+After a field-printer error, a single guarded stepped-while function may use
+the canonical source spelling in `Guarded.module?`. Other errors are preserved.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Render
@@ -337,7 +338,12 @@ def field : ModuleField Loc → R String
   | _ => unsupported "this module field"
 
 /-- **Render** a module as Wax source text. -/
-def render (m : Module Loc) : R String := do
-  pure (String.join (← m.mapM fun f => field f.desc))
+def render (m : Module Loc) : R String :=
+  match (do pure (String.join (← m.mapM fun f => field f.desc)) : R String) with
+  | .ok text => .ok text
+  | .error err =>
+    match Guarded.module? m with
+    | some text => .ok text
+    | none => .error err
 
 end Silmaril.Wasm.Wax.Full.Render

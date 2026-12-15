@@ -65,6 +65,10 @@ def Targets {α} (t : Trail) (n : Nat) (ls : List (List α)) : Prop :=
 
 abbrev Voids {α} := @Targets α .base
 
+/-- Whole-module printer before the guarded fallback. The field printer is unchanged. -/
+def fieldRender (m : Module Loc) : Render.R String := do
+  pure (String.join (← m.mapM fun f => Render.field f.desc))
+
 structure Accepted (text : String) (p : Tree) (m : Module Loc) (w : Root := .wrapped) : Prop where
   member : Member p m w
   string : parseString text = .ok m
