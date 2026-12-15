@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Defs
+import Silmaril.Machine.MemInterface.V2.Sail.Extension.Thms
 
 public section
 
@@ -34,12 +35,7 @@ theorem of_hom (f : M.model ⟶ N.model)
       | env => exact ⟨⟨hz.1.1, f.base.steps hz.1.2⟩, trivial⟩
       | effect t e =>
         obtain ⟨⟨c, r, issue, step⟩, _⟩ := hz
-        refine ⟨⟨c, r, issue, ?_⟩, trivial⟩
-        cases c <;> cases e
-        · exact f.base.handles step
-        · exact step.elim
-        · exact step.elim
-        · exact f.extra step
+        exact ⟨⟨c, r, issue, Extension.Extended.Hom.handles f step⟩, trivial⟩
   obtain ⟨zs, path, eq⟩ := h
   exact ⟨zs, lift path, eq⟩
 
@@ -50,5 +46,13 @@ theorem replay_of_hom [DecidableEq T] {sync : Edges T F} {p : RaceUB.Policy}
   intro es a s path _
   rw [← start]
   exact ⟨f.base.fn s, of_hom f gate path, fun t => gate t s, finish s⟩
+
+theorem replay_trans [DecidableEq T] {sync : Edges T F} {p : RaceUB.Policy}
+    {K : Profile A T F} (f : Replay M N sync p P q m) (g : Replay N K sync p P q m) :
+    Replay M K sync p P q m := by
+  intro es a s path ok
+  obtain ⟨_, path', gate, done⟩ := f path ok
+  obtain ⟨v, path'', gate', done'⟩ := g path' ok
+  exact ⟨v, path'', fun t ht => gate' t (gate t ht), fun u hu => done' u (done u hu)⟩
 
 end Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Proofs

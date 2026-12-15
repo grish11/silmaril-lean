@@ -61,6 +61,10 @@ theorem replay_of_hom (f : M.model ⟶ N.model) (start : f.base.fn (M.initial m)
     (finish : ∀ s u, M.final s u → N.final (f.base.fn s) u) : Replay M N sync p P q m :=
   Proofs.replay_of_hom f start gate finish
 
+theorem Replay.trans {K : Profile A T F} (f : Replay M N sync p P q m)
+    (g : Replay N K sync p P q m) : Replay M K sync p P q m :=
+  Proofs.replay_trans f g
+
 theorem fault_mono (replay : Replay M N sync p P q m)
     (h : Fault M sync p P q m) : Fault N sync p P q m :=
   Proofs.fault_mono replay h

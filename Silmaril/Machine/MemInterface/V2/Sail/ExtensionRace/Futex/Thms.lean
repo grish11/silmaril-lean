@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Futex.Defs
 public import Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Memory.Thms
+public import Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Reservation.Thms
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.ExtensionRace.Futex
 
 public section

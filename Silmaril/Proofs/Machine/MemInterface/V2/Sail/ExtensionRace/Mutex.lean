@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Mutex.Defs
+import Silmaril.Machine.MemInterface.V2.Sail.Mutex.Thms
+import Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Thms
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.ExtensionRace.Clean
 
 public section
@@ -40,5 +42,23 @@ theorem ra_conflict_replay :
     change ∀ x, Tracks (RaceUB.record h (.sync t c.sync)) ⟨v.1, v.2.published⟩ x
     rw [edge]
     exact fun x => sync_step (inv x) t c.sync
+
+omit [DecidableEq T] in
+private theorem actions_eq (es : List (WordEvent T)) :
+    actions sync es = es.map (Sum.elim RaceUB.Action.mem action) := by
+  induction es with
+  | nil => rfl
+  | cons e es ih => cases e <;> exact congrArg (_ :: ·) ih
+
+theorem no_fault {b : RaceLadder.Model} {p : RaceUB.Policy} (guard : ProtectedOffers b P q m) :
+    ¬ Fault (profile T b) sync p P q m := by
+  rintro ⟨pre, a, s, t, c, r, e, d, path, _, issue, obs, _, hit⟩
+  have discipline := guard path issue obs
+  have own : Execution OwnerStep (fun _ => none) pre (owners b s) := by
+    have ready : ∀ t v, (profile T b).enabled t v := by cases b <;> exact fun _ _ => trivial
+    rw [ExtensionRace.run_eq ready] at path
+    cases b <;> exact Sail.Mutex.ownership path
+  rw [actions_eq, protected_no_race p e own discipline] at hit
+  cases hit
 
 end Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Mutex.Proofs

@@ -33,4 +33,12 @@ theorem ra_to_conflict (h : Checked .ra p P q q' m es u) :
     Checked .sc .conflict P q q' m es u :=
   checked_to_conflict ra_conflict_replay h
 
+/-- A byte-wise locking discipline excludes even pre-reply faults. -/
+theorem no_fault (guard : ProtectedOffers b P q m) : ¬ Fault (profile T b) sync p P q m :=
+  Proofs.no_fault guard
+
+theorem checked_iff_of_protected (guard : ProtectedOffers b P q m) :
+    Checked b p P q q' m es u ↔ Runs (profile T b) P q q' m es u :=
+  checked_iff_of_no_fault (no_fault guard)
+
 end Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Mutex

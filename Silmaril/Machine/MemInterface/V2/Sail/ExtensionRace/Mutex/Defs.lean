@@ -34,4 +34,17 @@ abbrev Checked {Q : Type} (b : RaceLadder.Model) (p : RaceUB.Policy)
     (P : Control.Program Sail.Mutex.interface T Q) :=
   ExtensionRace.Checked (profile T b) sync p P
 
+/-- Ownership is observable at an arbitrary prefix, including before drainage. -/
+def owners (b : RaceLadder.Model) : (profile T b).model.base.State → Owners T :=
+  match b with
+  | .sc | .tso | .ra => fun s => s.2.owner
+
+/-- Each byte of a plain offer has a protecting mutex, held by its issuer.
+Every preceding plain access to that byte used the same mutex. -/
+def ProtectedOffers {Q : Type} (b : RaceLadder.Model) (P : Control.Program Sail.Mutex.interface T Q)
+    (q : Q) (m : Silmaril.X86.MemoryModel.Tso.Mem) : Prop :=
+  ∀ ⦃pre a s t c r e d⦄, Visible.Runs (run (profile T b) P) (q, (profile T b).initial m) pre (a, s) →
+    P.issue a t (.inl c) r d → Control.Observes t c r e →
+    ∀ x, RaceUB.Covers e x → ∃ k, Protected k x none pre ∧ owners b s k = some e.thread
+
 end Silmaril.Machine.MemInterface.V2.Sail.ExtensionRace.Mutex
