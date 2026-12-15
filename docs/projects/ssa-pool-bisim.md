@@ -78,6 +78,12 @@ extra requirement for the untyped result. `PersAct` guarantees replay
 in a different frame only after nonfaulting on the part has been established.
 An unsafe thread can otherwise depend on a frame supplied by another
 thread. A possible fault does not erase a `DivAt` witness in this semantics.
+The [counterexample for unsafe trees](compilers/ssa-pool-bisim.md) proves
+this failure. Its theorem
+[`Silmaril.SSA.PoolBisimCounter.no_divAt_on_res`](../../Silmaril/SSA/PoolBisimCounter/Thms.lean)
+rules out even a single divergence test on the quotient in general.
+Its child can take a step on a positive whole while faulting on its own
+empty part, violating `LocalEnabled`.
 
 Under this condition, `resToPool` maps every resumption onto a `PoolClass`.
 Two classes are equal exactly when the four open-pool tests agree in
