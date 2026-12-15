@@ -45,6 +45,13 @@ Converting the conjunction back to general form recovers that walk exactly.
 Every declared union is rejected, including one inside a zero-length array.
 Use the DNF to select an alternative explicitly.
 
+Import [Sqlite.ABI.Layout.Normal](../../Silmaril/Formats/Sqlite/ABI/Layout/Normal.lean)
+to infer both conjunction queries for SQLite atoms, aliases, public structs
+and method tables. For example, use `conjOf (SqliteABI.Stable.Struct .snapshot)`.
+Private structs may embed unions. A struct-only declaration such as
+`SqliteABI.V35401.Backup` admits an explicit proof. Use `dnfOf` for
+`SqliteABI.V35401.VdbeOp`, whose P4 member is a union.
+
 ## Verify
 
 The [inference tests](../../Silmaril/Prelude/LayoutTree/Normal/Examples.lean)
@@ -53,9 +60,10 @@ and rejection of unions nested in a record or introduced by a custom default.
 
 ```bash
 set -e
-lake build --wfail +Silmaril.Prelude.LayoutTree.Normal.Axioms
+lake build --wfail +Silmaril.Prelude.LayoutTree.Normal.Axioms +Silmaril.Formats.Sqlite.ABI.Axioms
 for m in Silmaril.Prelude.LayoutTree.Normal.{Shape,Thms,Family,Examples,Axioms} \
-  Silmaril.Prelude.TypeFamily.Union.Defs Silmaril.Proofs.Prelude.LayoutTree.Normal.Shape; do
+  Silmaril.Prelude.TypeFamily.Union.Defs Silmaril.Proofs.Prelude.LayoutTree.Normal.Shape \
+  Silmaril.Formats.Sqlite.ABI.{Layout.Normal,Axioms}; do
   SILMARIL_REPLAY_MODULE="$m" lake env lean -DwarningAsError=true tools/compiler-explorer/Replay.lean
 done
 ```
