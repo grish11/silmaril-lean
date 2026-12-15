@@ -893,12 +893,39 @@ the byte budget and be below 2³¹. `convert_empty` proves emission
 through EOS for a file with no groups. A zero-row group still needs a
 record. `readback` proves soundness on successful conversion, both at
 the original cuts and after flattening. `agrees_of_exact` discharges
-the depth-limited comparison on exact observations. General sufficiency
-for nonempty group lists still requires bounded INT64 record planning,
-validity and eight-byte payload readback, and traversal through EOS.
+the depth-limited comparison on exact observations.
+
+[The checked record laws](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int64/Ipc/Record/Thms.lean)
+derive positional planning, metadata and body framing, and strict
+native readback at any aligned cursor containing the frame in a
+well-formed stream. For width `w` and group size `n`, each field
+uses a validity bitmap of ⌈n/8⌉ bytes, padded to a multiple of
+eight, followed by `8n` bytes of little-endian signed words. Null
+slots have a zero word and a cleared bit. The
+[numeric bounds](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int64/Ipc/Record/Defs.lean)
+require the batch count, rows, `w × n` slots, padded body and
+`104 + 48w` metadata bytes to fit their respective budgets. Rows
+and body size must be below 2⁶³ and metadata below 2³¹.
+
+`Bounds.of_footer` uses the original group counts.
+`convert_file` and `convert_strict` prove exact checked emission
+and EOS for arbitrary ordered groups within those bounds, without
+a writer or reader success premise. `file_observation` gives both
+exact cuts and flattened rows. `zero_record` distinguishes an
+empty group from its omission by the extra envelope and metadata.
+This sufficiency result covers only the independently witnessed flat
+codec-0 INT64 delta profile. It does not establish layout or general
+Parquet completeness.
 
 [The kernel example](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int64/Ipc/Examples.lean)
 proves checked emission and strict readback of 384 IPC bytes from the
 unchanged 182-byte PyArrow file. The 117-byte strict file gives the
 same result. Reducing the body budget from 56 to 55 bytes refuses
 the first record.
+
+[The record examples](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int64/Ipc/Record/Examples.lean)
+derive the exact canonical bytes of that stream from the general
+record laws. A second example emits 720 bytes with cuts [0, 2],
+a null and both signed extrema. Its nonempty record fits exactly
+200 metadata bytes and 48 body bytes. Short metadata, body, field,
+row and slot budgets each refuse the record.

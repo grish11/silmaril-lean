@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Readback.Buffers.Defs
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.Defs
 import Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Readback.Metadata
 import Silmaril.Formats.Arrow.RecursiveSchema.Batch.Writer.Thms
@@ -17,15 +18,9 @@ open Arrow.RecursiveSchema.Batch.Writer (Part)
 open Arrow.RecursiveSchema.Binary.Batch (binaryBuffers readBinary)
 open Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.Column (windows)
 
-public structure Region (body : KBytes) (buffer : Buffer) (piece : KBytes) : Prop where
-  width : buffer.length = piece.len
-  wf : (Body.sliceBuffer body buffer).wf = true
-  bytes : (Body.sliceBuffer body buffer).toList = piece.toList
+export Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Readback.Buffers (Region presence Available)
 
 variable {body : KBytes} {v o b : Buffer}
-
-@[expose] public def presence (bits : List (Option Unit)) : Presence :=
-  ⟨Array.replicate bits.length true, (bits.map Option.isSome).toArray⟩
 
 public theorem bitmap {bits : List (Option Unit)} (region : Region body v (Writer.emitBitmap bits))
     (i : Nat) (nullable : Bool) (allowed : nullable = false → ∀ x ∈ bits, x.isSome = true) :
