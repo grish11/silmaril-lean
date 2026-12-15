@@ -5,7 +5,7 @@ import Silmaril.Proofs.Formats.Feather.V2.Temporal.MixedDay.Lz4.File.Readback
 
 /-! Independent framing, metadata and payloads imply successful indexed
 and whole-file reads. There is no assumption of successful decoding.
-The whole-file converse is open. -/
+The converse is in Temporal.Inversion.Lz4.File.Thms. -/
 
 public section
 
