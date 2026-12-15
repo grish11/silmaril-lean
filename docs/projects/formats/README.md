@@ -2,6 +2,10 @@
 
 [All projects](../README.md)
 
+Start with [object layouts](../object-layout.md) for C, Rust, glibc and
+the SQLite [core](sqlite-abi.md) and [extension](sqlite-extension-abi.md)
+headers. The guide includes a [local compiler check](../object-layout.md#verify).
+
 [Text and markup](#text-and-markup) ·
 [Binary formats and compression](#binary-formats-and-compression) ·
 [Collections and content addressing](#collections-and-content-addressing)

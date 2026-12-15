@@ -11,9 +11,9 @@ coverage. A listed family is not admitted by this document.
 | Schema tree | Ordered root and leaves, duplicate names, physical types, repetition, converted/logical annotations | Flat leaves are covered by existing bindings. Nested paths and logical annotations remain separate clauses. |
 | Row groups and chunks | Every referenced row group and column chunk, source offsets, compressed/uncompressed sizes, and row counts | `WholeFile.Ordered` checks every footer row group and every leaf chunk, in footer order, for files whose leaves are all flat uncompressed PLAIN INT32 or BYTE_ARRAY (any number, any order). `readFile_valid` proves its reader sound. Other physical types and codecs are rejected there. [`V2Plain.File.readFile_complete`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Reader/Thms.lean) proves whole-file reader admission and exact table agreement for independent flat codec-0 V2 PLAIN witnesses under the limits and policy below. For the codec-0/raw-Snappy profile, [`Codec.V2Plain.File.accounted`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Sizes/Thms.lean) derives both header-inclusive chunk totals and actual size bounds under the independent `File.ExactSizes` restriction. [`File.layout_read`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Layout/Thms.lean) adds exact row-group totals and disjoint physical page extents under `File.LocalLayout`. |
 | Page framing | Page headers, V1/V2 body sizes, dictionary pages, CRC policy, and page ordering | Existing page modules cover selected profiles. Whole-file aggregation is pending outside the fixed profile. |
-| Encodings | PLAIN, dictionary, RLE/bit-packed levels, DELTA_BINARY_PACKED, DELTA_LENGTH_BYTE_ARRAY, DELTA_BYTE_ARRAY, and BYTE_STREAM_SPLIT | PLAIN and selected delta/dictionary profiles are supported independently. [V2 BYTE_STREAM_SPLIT fixed-length byte arrays](#flat-v2-byte-stream-split-fixed-length-byte-arrays) have bounded codec-0 original page and chunk readback. [Fixed-byte footer binding](#fixed-byte-footer-binding) recovers each leaf’s width at its original position. [Ordered EOS](#ordered-byte-stream-split-fixed-byte-files) preserves every fixed-byte group. A separate [fixed-byte layout certificate](#byte-stream-split-fixed-byte-file-layout) uses the width at each ordinal. [Arrow FixedSizeBinary](#arrow-fixedsizebinary-schema-and-column-buffers) includes [checked conversion](#physical-fixed-byte-parquet-to-ipc) from the independently witnessed profile to a bounded V5 stream through explicit EOS. [V2 BYTE_STREAM_SPLIT INT32](#flat-v2-byte-stream-split-int32) has bounded codec-0 signed readback through [ordered file EOS](#ordered-byte-stream-split-int32-files) and a separate [layout certificate](#byte-stream-split-int32-file-layout). [Signed INT32 IPC](#byte-stream-split-int32-to-arrow-ipc-v5) preserves every cut. [V2 BYTE_STREAM_SPLIT INT64](#flat-v2-byte-stream-split-int64) has bounded codec-0 ordered readback, a separate [layout certificate](#byte-stream-split-int64-file-layout) and [checked signed Int64 IPC](#byte-stream-split-int64-to-arrow-ipc-v5) preserving every group. [Snappy INT64](#snappy-byte-stream-split-int64-pages) has independent readback through [ordered file EOS](#ordered-snappy-byte-stream-split-int64-files) and a separate [original-frame layout certificate](#snappy-byte-stream-split-int64-file-layout). [Snappy signed Int64 IPC](#snappy-byte-stream-split-int64-to-arrow-ipc-v5) retains each original cut. [LZ4_RAW INT64](#lz4_raw-byte-stream-split-int64-pages) has independent V2 page and chunk readback. [ZSTD INT64](#zstd-byte-stream-split-int64-pages) has bounded original page and chunk readback through [ordered file EOS](#ordered-zstd-byte-stream-split-int64-files). A separate [ZSTD INT64 layout certificate](#zstd-byte-stream-split-int64-file-layout) compares original frame totals and used tags. [ZSTD signed Int64 IPC](#zstd-byte-stream-split-int64-to-arrow-ipc-v5) preserves every group cut. [V2 BYTE_STREAM_SPLIT DOUBLE](#flat-v2-byte-stream-split-double) has bounded codec-0 readback of required and optional binary64 words through [ordered file EOS](#ordered-byte-stream-split-double-files), with a separate [original-frame layout certificate](#byte-stream-split-double-file-layout). The [opt-in V5 DOUBLE bridge](#ordered-double-ipc) preserves all original groups in one bounded stream through EOS. [V2 BYTE_STREAM_SPLIT FLOAT](#flat-v2-byte-stream-split-float) has bounded codec-0 readback of raw binary32 words through [ordered file EOS](#ordered-byte-stream-split-float-files) for required and optional leaves, with a separate [original-frame layout certificate](#byte-stream-split-float-file-layout). The [opt-in V5 SINGLE bridge](#ordered-float-ipc) preserves raw bits and every group through IPC EOS under explicit bounds. [Flat V2 DELTA_BYTE_ARRAY](#flat-v2-delta-byte-arrays) has independent codec-0 readback through ordered file EOS for opaque BYTE_ARRAY, with strict and explicit REQUIRED-root evidence, a separate [original-frame layout certificate](#delta-byte-array-file-layout) and [bounded V5 Binary IPC](#delta-byte-array-ipc). [Flat V2 signed delta pages](#flat-v2-signed-delta-pages) have bounded original-byte readback for INT32 and INT64, including nulls. The [INT64 file law](#ordered-flat-int64-delta-files) covers strict footer admission, ordered EOS and a separate original-frame layout check for codec 0. [Flat V2 dictionary INT32](#flat-v2-dictionary-int32) has strict footer, native group and source EOS proofs, with independent encoding coverage and header-inclusive layout checks. [PLAIN fallback](#plain-fallback-within-a-dictionary-chunk) extends these proofs to mixed page encodings within each dictionary chunk. [Per-chunk selection](#dictionary-and-dictionary-free-chunks) covers native source EOS and independent frame accounting and local separation across both modes. `BIT_PACKED` is legacy and unsupported in the current whole-file profile. [Raw Snappy dictionary chunks](#raw-snappy-dictionary-chunks) have a separate bounded INT32 scanner and [ordered snapshot source](#raw-snappy-dictionary-files) with strict footer, EOS and conditional layout theorems. [Per-chunk codecs](#per-chunk-codecs-for-flat-int32) combine these three INT32 branches in one source. [Bounded Snappy PLAIN](#bounded-snappy-plain-int32-chunks) completes the [four-branch INT32 source](#four-branch-flat-int32-source), with separate [bounded IPC admission](#four-branch-int32-ipc). Cross-product completeness is pending. |
-| Compression | UNCOMPRESSED, SNAPPY, GZIP, LZ4_RAW, ZSTD, Brotli, legacy LZ4, and LZO codec IDs and framing | UNCOMPRESSED and selected modern codec readers are supported by separate profiles. LZO is explicitly unsupported here. `WholeFile.Ordered.V2Int32.valid` allows independent chunk witnesses for codecs 0, 2 and 5 (Hadoop-framed legacy LZ4). Its projected conversion theorem requires codec 0 for every selected chunk. `WholeFile.Ordered.Codec` admits whole files of flat PLAIN INT32/BYTE_ARRAY leaves whose chunks independently use UNCOMPRESSED or raw SNAPPY. Each chunk is bound to its footer codec. The reader is proved sound (`readFile_valid`). [`Codec.V2Plain.File.readFile_complete`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Thms.lean) derives admission and exact table agreement from independent flat V2 witnesses and reader bounds. `WholeFile.Ordered.Zstd` extends that point with per-chunk ZSTD for both kinds. It reuses the proved codec-6 page support, its reader is proved sound, and the UNCOMPRESSED/SNAPPY point is proved included. `WholeFile.Ordered.Lz4Raw` further adds per-chunk LZ4_RAW for both kinds through the common column walk and PLAIN callback, with each LZ4_RAW page bound to the specified page-body relation; its reader is proved sound and the ZSTD point is included. `WholeFile.Ordered.Gzip` further adds per-chunk GZIP for both kinds through the common column walk and PLAIN callback, with each GZIP page bound to the RFC 1952 page-body relation. Its reader decodes one member per page and is proved sound, and the LZ4_RAW point is included. Joins with Brotli, LZO and legacy LZ4 remain pending; those chunks are rejected. [`PageBody`](parquet-page-body.md) specifies UNCOMPRESSED, GZIP (the RFC 1952 `ContainerSpec.GzipFile`), raw SNAPPY, single-frame dictionary-free ZSTD, LZ4_RAW and legacy LZ4 (the single-chunk Hadoop-framed profile [`Lz4Hadoop.Frames`](parquet-lz4-hadoop.md), no raw fallback) V1/V2 page bodies independently of decoders. The readers are proved sound for these and exact for UNCOMPRESSED, raw SNAPPY and LZ4_RAW. Every Snappy chunk of an `Ordered.Codec` derivation and every ZSTD chunk of an `Ordered.Zstd` derivation is bound to it page by page. [Codec 7](#lz4_raw-byte-stream-split-int64-pages) has exact tag-9 INT64 page and chunk laws from raw-block evidence. [Codec-6 suffix admission](#zstd-byte-stream-split-int64-pages) is exact under the concrete single-frame ZSTD budgets. The separate [tag-9 INT64 file law](#ordered-zstd-byte-stream-split-int64-files) binds each chunk to the original footer and retains every group cut. [ZSTD INT64 layout](#zstd-byte-stream-split-int64-file-layout) can be checked without suffix expansion. The [ZSTD INT64 IPC bridge](#zstd-byte-stream-split-int64-to-arrow-ipc-v5) requires complete source EOS. Multi-frame, skippable-frame or dictionary ZSTD remain open; GZIP pages are bound to it in the `Ordered.Gzip` point. |
-| Repetition and definition | Required, optional, repeated leaves, level cardinality, and row reconstruction, including LIST and MAP conventions | For flat codec-0 V2 PLAIN BYTE_ARRAY, [`decodeByteArray_iff` and `columnWire`](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/ByteArray/Thms.lean) connect independent required or optional level and value bytes to the actual callback and the ordered column relation. Nested LIST and MAP reconstruction is pending. |
+| Encodings | PLAIN, dictionary, RLE/bit-packed levels, DELTA_BINARY_PACKED, DELTA_LENGTH_BYTE_ARRAY, DELTA_BYTE_ARRAY, and BYTE_STREAM_SPLIT | PLAIN and selected delta/dictionary profiles are supported independently. [V2 BYTE_STREAM_SPLIT fixed-length byte arrays](#flat-v2-byte-stream-split-fixed-length-byte-arrays) have bounded codec-0 original page and chunk readback. [Fixed-byte footer binding](#fixed-byte-footer-binding) recovers each leaf’s width at its original position. [Ordered EOS](#ordered-byte-stream-split-fixed-byte-files) preserves every fixed-byte group. A separate [fixed-byte layout certificate](#byte-stream-split-fixed-byte-file-layout) uses the width at each ordinal. [Arrow FixedSizeBinary](#arrow-fixedsizebinary-schema-and-column-buffers) includes [checked conversion](#physical-fixed-byte-parquet-to-ipc) from the independently witnessed profile to a bounded V5 stream through explicit EOS. [V2 BYTE_STREAM_SPLIT INT32](#flat-v2-byte-stream-split-int32) has bounded codec-0 signed readback through [ordered file EOS](#ordered-byte-stream-split-int32-files) and a separate [layout certificate](#byte-stream-split-int32-file-layout). [Signed INT32 IPC](#byte-stream-split-int32-to-arrow-ipc-v5) preserves every cut. [V2 BYTE_STREAM_SPLIT INT64](#flat-v2-byte-stream-split-int64) has bounded codec-0 ordered readback, a separate [layout certificate](#byte-stream-split-int64-file-layout) and [checked signed Int64 IPC](#byte-stream-split-int64-to-arrow-ipc-v5) preserving every group. [Snappy INT64](#snappy-byte-stream-split-int64-pages) has independent readback through [ordered file EOS](#ordered-snappy-byte-stream-split-int64-files) and a separate [original-frame layout certificate](#snappy-byte-stream-split-int64-file-layout). [Snappy signed Int64 IPC](#snappy-byte-stream-split-int64-to-arrow-ipc-v5) retains each original cut. [LZ4_RAW INT64](#lz4_raw-byte-stream-split-int64-pages) has independent V2 page and chunk readback through [ordered file EOS](#ordered-lz4_raw-byte-stream-split-int64-files). [Codec-7 layout](#lz4_raw-byte-stream-split-int64-file-layout) is certified separately. [LZ4_RAW signed Int64 IPC](#lz4_raw-byte-stream-split-int64-to-arrow-ipc-v5) retains every cut. [ZSTD INT64](#zstd-byte-stream-split-int64-pages) has bounded original page and chunk readback through [ordered file EOS](#ordered-zstd-byte-stream-split-int64-files). A separate [ZSTD INT64 layout certificate](#zstd-byte-stream-split-int64-file-layout) compares original frame totals and used tags. [ZSTD signed Int64 IPC](#zstd-byte-stream-split-int64-to-arrow-ipc-v5) preserves every group cut. [V2 BYTE_STREAM_SPLIT DOUBLE](#flat-v2-byte-stream-split-double) has bounded codec-0 readback of required and optional binary64 words through [ordered file EOS](#ordered-byte-stream-split-double-files), with a separate [original-frame layout certificate](#byte-stream-split-double-file-layout). The [opt-in V5 DOUBLE bridge](#ordered-double-ipc) preserves all original groups in one bounded stream through EOS. [V2 BYTE_STREAM_SPLIT FLOAT](#flat-v2-byte-stream-split-float) has bounded codec-0 readback of raw binary32 words through [ordered file EOS](#ordered-byte-stream-split-float-files) for required and optional leaves, with a separate [original-frame layout certificate](#byte-stream-split-float-file-layout). The [opt-in V5 SINGLE bridge](#ordered-float-ipc) preserves raw bits and every group through IPC EOS under explicit bounds. [Flat V2 DELTA_BYTE_ARRAY](#flat-v2-delta-byte-arrays) has independent codec-0 readback through ordered file EOS for opaque BYTE_ARRAY, with strict and explicit REQUIRED-root evidence, a separate [original-frame layout certificate](#delta-byte-array-file-layout) and [bounded V5 Binary IPC](#delta-byte-array-ipc). [Flat V2 signed delta pages](#flat-v2-signed-delta-pages) have bounded original-byte readback for INT32 and INT64, including nulls. The [INT64 file law](#ordered-flat-int64-delta-files) covers strict footer admission, ordered EOS and a separate original-frame layout check for codec 0. [Flat V2 dictionary INT32](#flat-v2-dictionary-int32) has strict footer, native group and source EOS proofs, with independent encoding coverage and header-inclusive layout checks. [PLAIN fallback](#plain-fallback-within-a-dictionary-chunk) extends these proofs to mixed page encodings within each dictionary chunk. [Per-chunk selection](#dictionary-and-dictionary-free-chunks) covers native source EOS and independent frame accounting and local separation across both modes. `BIT_PACKED` is legacy and unsupported in the current whole-file profile. [Raw Snappy dictionary chunks](#raw-snappy-dictionary-chunks) have a separate bounded INT32 scanner and [ordered snapshot source](#raw-snappy-dictionary-files) with strict footer, EOS and conditional layout theorems. [Per-chunk codecs](#per-chunk-codecs-for-flat-int32) combine these three INT32 branches in one source. [Bounded Snappy PLAIN](#bounded-snappy-plain-int32-chunks) completes the [four-branch INT32 source](#four-branch-flat-int32-source), with separate [bounded IPC admission](#four-branch-int32-ipc). Cross-product completeness is pending. |
+| Compression | UNCOMPRESSED, SNAPPY, GZIP, LZ4_RAW, ZSTD, Brotli, legacy LZ4, and LZO codec IDs and framing | UNCOMPRESSED and selected modern codec readers are supported by separate profiles. LZO is explicitly unsupported here. `WholeFile.Ordered.V2Int32.valid` allows independent chunk witnesses for codecs 0, 2 and 5 (Hadoop-framed legacy LZ4). Its projected conversion theorem requires codec 0 for every selected chunk. `WholeFile.Ordered.Codec` admits whole files of flat PLAIN INT32/BYTE_ARRAY leaves whose chunks independently use UNCOMPRESSED or raw SNAPPY. Each chunk is bound to its footer codec. The reader is proved sound (`readFile_valid`). [`Codec.V2Plain.File.readFile_complete`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Thms.lean) derives admission and exact table agreement from independent flat V2 witnesses and reader bounds. `WholeFile.Ordered.Zstd` extends that point with per-chunk ZSTD for both kinds. It reuses the proved codec-6 page support, its reader is proved sound, and the UNCOMPRESSED/SNAPPY point is proved included. `WholeFile.Ordered.Lz4Raw` further adds per-chunk LZ4_RAW for both kinds through the common column walk and PLAIN callback, with each LZ4_RAW page bound to the specified page-body relation; its reader is proved sound and the ZSTD point is included. `WholeFile.Ordered.Gzip` further adds per-chunk GZIP for both kinds through the common column walk and PLAIN callback, with each GZIP page bound to the RFC 1952 page-body relation. Its reader decodes one member per page and is proved sound, and the LZ4_RAW point is included. Joins with Brotli, LZO and legacy LZ4 remain pending; those chunks are rejected. [`PageBody`](parquet-page-body.md) specifies UNCOMPRESSED, GZIP (the RFC 1952 `ContainerSpec.GzipFile`), raw SNAPPY, single-frame dictionary-free ZSTD, LZ4_RAW and legacy LZ4 (the single-chunk Hadoop-framed profile [`Lz4Hadoop.Frames`](parquet-lz4-hadoop.md), no raw fallback) V1/V2 page bodies independently of decoders. The readers are proved sound for these and exact for UNCOMPRESSED, raw SNAPPY and LZ4_RAW. Every Snappy chunk of an `Ordered.Codec` derivation and every ZSTD chunk of an `Ordered.Zstd` derivation is bound to it page by page. [Codec 7](#lz4_raw-byte-stream-split-int64-pages) has exact tag-9 INT64 page and chunk laws from raw-block evidence. Its [ordered source](#ordered-lz4_raw-byte-stream-split-int64-files) binds the original footer codec even for raw suffixes. Its [LZ4_RAW layout certificate](#lz4_raw-byte-stream-split-int64-file-layout) requires no suffix expansion. The [codec-7 IPC bridge](#lz4_raw-byte-stream-split-int64-to-arrow-ipc-v5) requires an explicit layout choice. [Codec-6 suffix admission](#zstd-byte-stream-split-int64-pages) is exact under the concrete single-frame ZSTD budgets. The separate [tag-9 INT64 file law](#ordered-zstd-byte-stream-split-int64-files) binds each chunk to the original footer and retains every group cut. [ZSTD INT64 layout](#zstd-byte-stream-split-int64-file-layout) can be checked without suffix expansion. The [ZSTD INT64 IPC bridge](#zstd-byte-stream-split-int64-to-arrow-ipc-v5) requires complete source EOS. Multi-frame, skippable-frame or dictionary ZSTD remain open; GZIP pages are bound to it in the `Ordered.Gzip` point. |
+| Repetition and definition | Required, optional, repeated leaves, level cardinality, and row reconstruction, including LIST and MAP conventions | For flat codec-0 V2 PLAIN BYTE_ARRAY, [`decodeByteArray_iff` and `columnWire`](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/ByteArray/Thms.lean) connect independent required or optional level and value bytes to the actual callback and the ordered column relation. [Nullable INT32 LIST](#nullable-int32-list-v2-plain-pages) has independent V2 PLAIN page readback and [bounded ordered file EOS](#nullable-int32-list-v2-plain-ordered-files) for one canonical leaf. General independent original-footer and ordered nested table admission, including MAP, remains open. |
 | Logical types | DATE, TIME, TIMESTAMP, DECIMAL, UUID, JSON, BSON, interval, and modern logical-type IDs with physical constraints | Several typed profiles exist. Legacy converted annotations and modern IDs are tracked separately. They are not yet one arbitrary heterogeneous carrier. |
 | Optional sections | Column indexes, offset indexes, bloom filters, encryption metadata, page checksums, and key/value metadata | Optional sections are handled only by the modules that explicitly admit them. |
 | Encryption and external dependencies | Key material, AAD, external resources, and environment-indexed interpretation | Byte-only validity excludes these until an explicit environment-indexed relation is added. |
@@ -182,6 +182,84 @@ stream reads back with rows (null, 5) and (present empty, null)
 through EOS. A 40-byte body budget suffices. Reducing it to 39
 refuses record zero. The zero-field request retains both rows in a
 200-byte stream at zero depth, slots and body budget.
+
+## Nullable INT32 LIST V2 PLAIN pages
+
+The [canonical three-level LIST](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/LogicalTypes.md#L861-L894)
+here has an optional outer group, a repeated `list` group and an
+optional INT32 `element`. The caller supplies this shape and codec 0.
+[Definition levels](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/README.md#L166-L192)
+0, 1, 2 and 3 distinguish a null list, an empty list, a null element
+and a physical word. Repetition 0 starts a row. Only elements of
+a nonempty list can continue it with repetition 1.
+
+The [V2 header](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L742-L779)
+counts slots, nonphysical slots and complete rows separately. Pages
+start at row boundaries. The raw [hybrid](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/Encodings.md#L91-L170)
+streams have widths 1 and 2, without V1 length prefixes. The
+[PLAIN](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/Encodings.md#L50-L72)
+suffix has exactly four little-endian bytes per present signed word.
+Codec 0 uses identity for either resolved flag.
+
+[`ListPage.V2Plain.read_page`](../../../Silmaril/Formats/Parquet/ListPage/V2Plain/Thms.lean)
+derives the original frame, checksum status, ordered slots, rows and
+next cursor from `HeaderWire.WireFrame`, a [body witness](../../../Silmaril/Formats/Parquet/ListPage/V2Plain/Defs.lean)
+and numeric limits. The chunk must lie inside the source. The Compact
+header fits the header budget. Both body sizes agree and fit the body
+cap. Rows, slots and each level stream fit their respective caps.
+The slot count is below 2³¹. An optional [IEEE CRC-32](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/README.md#L224-L229)
+covers the serialized body only. `crc_flip` proves refusal after a
+single-bit body edit with the original checksum. `reconstruct_iff`
+characterizes complete rows even independently of the page codec.
+
+The [kernel example](../../../Silmaril/Formats/Parquet/ListPage/V2Plain/Examples.lean)
+uses the unchanged 41-byte page at `[4,45)` of a PyArrow 26.0.1
+file. Its seven slots encode five rows including both signed extrema.
+Synthetic controls exercise a leading continuation, wrong counts and
+short extents or budgets. Separate execution checks cover checksummed
+and multipage writer output. This page law does not bind a LIST
+footer, prove ordered file EOS, or admit MAP, dictionary or compressed pages.
+
+## Nullable INT32 LIST V2 PLAIN ordered files
+
+The opt-in [reader](../../../Silmaril/Formats/Parquet/ListFile/V2Plain/Defs.lean)
+admits one [canonical three-level LIST](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/LogicalTypes.md#L861-L894).
+The [original Compact evidence](../../../Silmaril/Formats/Parquet/ListFile/V2Plain/Wire.lean)
+indexes the plaintext footer and all four schema items through STOP.
+The optional outer group carries the sole modern LIST arm with an empty
+payload and, if supplied, matching ConvertedType. Root, repeated `list`
+and optional INT32 `element` carry neither annotation. Strict mode
+requires omitted root repetition per [SchemaElement](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L487-L599).
+Compatible mode also accepts explicit REQUIRED.
+
+[`original_leaf`, `opened` and `group_at`](../../../Silmaril/Formats/Parquet/ListFile/V2Plain/Thms.lean)
+connect schema ordinals 1, 2 and 3 to physical column 0 in every original
+group. The [column and group fields](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L908-L1072)
+bind the path, codec 0, PLAIN and RLE tags only, slot count and positive
+local stored span before the footer. Each [V2 frame](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L742-L779)
+starts a fresh row sequence. The chain consumes the entire span and
+checks any [CRC](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L830-L857)
+over the stored body, including both level streams.
+
+`group_read`, `file_rows` and `eos` derive exact slots, nested rows,
+batch cuts, collection and EOS without a successful reader premise.
+The [file row count](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L1407-L1430)
+sums the group rows. A zero-row group still needs a positive span with
+at least one frame and produces an empty batch. No groups produce no
+batches. File, footer, Compact and depth checks and aggregate group,
+row and slot limits precede traversal. Page fuel applies per chunk.
+Header, body, row, slot and level limits apply per page. These bounds
+do not measure peak memory. `prefix_error` propagates a group error.
+`crc_error` derives one directly from a mismatching digest and reports
+the group, page and absolute cursor, retaining only earlier groups.
+
+The [kernel witness](../../../Silmaril/Formats/Parquet/ListFile/V2Plain/Examples.lean)
+covers the unchanged 225-byte PyArrow file, strict refusal and short
+limits. Separate execution checks compare three groups of four pages
+each with and without CRCs. Synthetic controls edit annotations, path,
+counts, spans and a later body. This profile excludes page-less chunks,
+dictionary, index and bloom offsets, external data, compression and MAP.
+It supplies no cross-chunk layout certificate or IPC conversion.
 
 ## Per-chunk UNCOMPRESSED and SNAPPY
 
@@ -1238,6 +1316,122 @@ controls omit field 7, select false with equalized sizes, move a match beyond
 its history or reduce one body cap. Separate execution checks compare
 multi-page chunks and exercise valid blocks expanding one lane byte short
 or long.
+
+### Ordered LZ4_RAW byte stream split INT64 files
+
+The [opt-in source](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2SplitInt64/Lz4Raw/Defs.lean)
+uses the existing physical INT64 binder and bounded V2 callback.
+The strict Compact grammar follows the pinned [omission of root repetition](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L526-L548).
+Compatibility also admits explicit REQUIRED. Neither grammar admits an
+OPTIONAL or REPEATED root.
+
+[`Origin.opened` and `File.chunk_at`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2SplitInt64/Lz4Raw/Thms.lean)
+bind each positional name and repetition to the original
+[group and column ordinal](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L1049-L1061).
+The [column metadata](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L908-L945)
+must match physical code 2 and the group row count, declare tag 9 and
+list only tags 9 and 3. `wrong_codec` rejects every codec except 7
+after association and the row cap, even for raw pages. Each local
+chunk starts at its data offset, has positive stored size and ends
+at or before the footer. Dictionary and index pages are excluded.
+
+`File.readAll_eos` derives signed nullable slots and every cut from
+the original footer and CRC-free frames covering those spans. An
+admitted zero-row group retains a batch and needs a positive span
+per leaf. No groups yield no batches. Stored and expanded body caps
+each include the raw definitions. Level and scalar limits derive
+from the common page and row caps. Framing, chunk and group limits
+are separate from the file byte, group, row and cell caps in
+`File.budgets`. `Origin.prefix_error` takes independent earlier
+groups and an indexed failure of the next group on the matched
+snapshot. It retains exactly the completed batches. Layout totals,
+span separation, IPC and logical interpretation remain separate.
+
+[Kernel examples](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2SplitInt64/Lz4Raw/Examples.lean)
+cover the unchanged 269-byte PyArrow 26.0.1 file with both flags,
+signed extrema and cuts `[5, 3]`. A synthetic null count and mask
+in the second frame require three words from two. Only the first
+batch survives. Separate execution checks cover both orders of
+required and optional leaves, swapped paths, codecs 0 and 5, a
+damaged later block, short caps and synthetic empty and absent groups.
+
+### LZ4_RAW byte stream split INT64 file layout
+
+[Pinned page sizes](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L830-L838)
+exclude the Compact header. [Column totals](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L908-L930)
+include it. [RowGroup](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L1049-L1072)
+requires the expanded total in field 2. The stored total in field 6,
+if present, must agree with the sum over original columns.
+
+[The separate certificate](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2SplitInt64/Lz4Raw/Layout/Defs.lean)
+uses the same header and footer comparisons as the Snappy profile.
+[`Origin.layout_iff`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2SplitInt64/Lz4Raw/Layout/Thms.lean)
+requires independent codec-7 Compact chains with flat CRC-free V2
+tag-9 headers, exact slot counts and no dictionary or index pages.
+Either root grammar supplies the original positional footer. The
+comparison alone does not identify the codec or validate the payload.
+
+At each ordinal the contiguous span determines the stored total.
+Both tallies count each header and raw definition prefix once.
+The stored tally uses the original suffix length and the expanded
+tally uses its declared length. False flags require equal lengths.
+The footer must advertise tag 9 and, when definition bytes occur,
+RLE tag 3. This check allows surplus declarations.
+
+`Origin.totals_and_separation` gives the group totals and pairwise
+separation of [local](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L991-L1010)
+half-open chunk spans within and across groups. Each starts at the
+data offset after the magic and ends by the footer. This profile
+requires positive spans even at zero rows. Touching, gaps and
+reverse order are allowed. Auxiliary indexes and bloom filters
+are outside this comparison. Absent groups contribute no spans.
+
+Only separate slot evidence in `File.column_values` identifies
+expanded suffixes with eight bytes per present word. The
+[kernel examples](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2SplitInt64/Lz4Raw/Layout/Examples.lean)
+certify the unchanged mixed-flag writer file. Reducing either
+second-group total by one preserves exact EOS but fails layout.
+A synthetic second mask requiring three words from two retains
+the layout certificate but fails decoding after one complete group.
+
+### LZ4_RAW byte stream split INT64 to Arrow IPC V5
+
+The [opt-in converter](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2SplitInt64/Lz4Raw/Ipc/Defs.lean)
+requires an explicit layout mode. Both modes first require source EOS.
+`.requireLayout` then checks the [original file layout](#lz4_raw-byte-stream-split-int64-file-layout)
+before target preflight. Given independent original footer and frame
+chains, `Ipc.layout_required` proves that a successful return in this
+mode entails `Origin.LocalLayout`. `.valuesOnly` skips that comparison
+and makes no layout claim.
+
+[`Ipc.convert_file`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2SplitInt64/Lz4Raw/Ipc/Thms.lean)
+uses independent [codec-7 file evidence](#ordered-lz4_raw-byte-stream-split-int64-files)
+for the strict omitted-root grammar or its explicit REQUIRED-root
+extension. Source admission, the selected layout condition and numeric
+target bounds suffice. The [signed Int64 writer](#byte-stream-split-int64-to-arrow-ipc-v5)
+preserves each field's position, name, requiredness and nullable
+signed slots. Native IPC readback retains every group cut and ends
+with the eight-byte EOS at EOF. No groups yield only schema and EOS.
+An admitted zero-row group needs a positive span per leaf and yields
+an empty record. The bridge assigns no timestamp or other logical meaning.
+
+Source frame, stored and expanded body, chunk, group and aggregate
+budgets are separate from IPC limits. Given source and mode admission
+and schema and per-record bounds, `Ipc.aggregate_iff` characterizes
+success by the batch, total row, total cell and serialized byte caps.
+The byte count includes schema, records and EOS. `Ipc.prefix_error`
+takes independent earlier groups and an indexed failure of the next
+group on the bound snapshot. Only completed groups survive in the
+source trace. Conversion returns the source error without IPC bytes
+in either mode, for any target budget. This describes the return value
+and gives no peak allocation or streaming publication guarantee.
+
+The [kernel examples](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2SplitInt64/Lz4Raw/Ipc/Examples.lean)
+give 568 IPC bytes with cuts `[5, 3]` for the unchanged 269-byte
+mixed-flag PyArrow source in both modes. Synthetic short caps and a
+later mask error prevent conversion. False group totals are refused
+in `.requireLayout` and preserve IPC in `.valuesOnly`. Separate
+PyArrow cross-reads cover both orders of required and optional leaves.
 
 ### ZSTD byte stream split INT64 pages
 
