@@ -75,6 +75,8 @@ CHECK_TARGETS += $(SQLITE_DIAGNOSTIC_PREDICATE_TARGETS)
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteTranslationRecord.Checks
 CHECK_TARGETS += +Silmaril.Elf.LeafBundle.Thms +Silmaril.Elf.LeafBundle.Dasl.Thms
 CHECK_TARGETS += +Silmaril.Elf.LeafBundle.Canonical.Checks
+# The STORELD1 preflight wrapper and its offline fixture suite (docs/projects/formats/storeld.md).
+CHECK_TARGETS += storeld-preflight +Silmaril.Elf.Link.Storeld.Cli.Thms
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteAssembly.Checks +Silmaril.Elf.Corpus.SqliteAssembly.MultiLineChecks
 SQLITE_LEMON_ACTIONS_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.Actions.Thms
 SQLITE_LEMON_LOGICAL_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Normalized.Logical.Thms
@@ -866,6 +868,9 @@ check-integrations-release-core:
 	$(if $(filter elf-pages,$(CHECK_TARGETS)),$(MAKE) elf-check)
 	$(if $(filter silmaril-parse,$(CHECK_TARGETS)),$(PYTHON) -B -m unittest discover -s tests/tools/binja-silmaril -v)
 	$(if $(filter sqlelf-pages,$(CHECK_TARGETS)),$(MAKE) sqlelf-check)
+	$(if $(filter storeld-preflight,$(CHECK_TARGETS)),bash tools/storeld-preflight/tests/offline.sh .lake/build/bin/storeld-preflight)
+	$(if $(filter storeld-preflight,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tools/storeld-preflight/tests/Clock.lean)
+	$(if $(filter storeld-preflight,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run tools/storeld-preflight/tests/RuntimeImports.lean)
 
 check-integrations-explorer:
 	$(if $(filter cexplorer-export CompilesToExamples,$(CHECK_TARGETS)),$(MAKE) compiler-explorer-check)
