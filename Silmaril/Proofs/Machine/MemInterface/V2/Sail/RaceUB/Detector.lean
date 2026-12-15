@@ -20,6 +20,14 @@ theorem conflicts_iff (p : Policy) (e f : XEvent T) :
   · rintro ⟨hm, x, h, h'⟩
     exact ⟨hm, by omega⟩
 
+theorem hb_same_thread {e f : XEvent T} (as : List (Action T)) (h : e.thread = f.thread) :
+    HB e as f := by
+  unfold HB
+  rw [h]
+  induction as with
+  | nil => exact .nil _
+  | cons a as ih => exact .cons (.inl rfl) ih
+
 theorem hb_mem (e f : XEvent T) (es : List (XEvent T)) :
     HB e (es.map Action.mem) f ↔ e.thread = f.thread := by
   unfold HB

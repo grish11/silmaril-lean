@@ -20,11 +20,26 @@ theorem conflicts_iff (p : Policy) (e f : XEvent T) :
       p.matches e f = true ∧ ∃ x, Covers e x ∧ Covers f x :=
   Proofs.conflicts_iff p e f
 
+/-- Thread order survives arbitrary intervening synchronization. -/
+theorem hb_same_thread {e f : XEvent T} (as : List (Action T)) (h : e.thread = f.thread) :
+    HB e as f :=
+  Proofs.hb_same_thread as h
+
+/-- Compose paths through a middle access occurrence. -/
+theorem hb_trans {e f g : XEvent T} {xs ys : List (Action T)}
+    (h : HB e xs f) (k : HB f ys g) : HB e (xs ++ .mem f :: ys) g :=
+  Silmaril.Memory.Execution.append h (.cons (.inl rfl) k)
+
 /-- Without explicit synchronization, HB between distinct access occurrences
 is precisely thread order, even across MFENCE. -/
 theorem hb_mem (e f : XEvent T) (es : List (XEvent T)) :
     HB e (es.map Action.mem) f ↔ e.thread = f.thread :=
   Proofs.hb_mem e f es
+
+/-- Every visible prefix ends at a reachable state of the same transition system. -/
+theorem visible_prefix {L : LTS Q (Tick T E)} {q q' : Q} {xs ys : List E}
+    (h : Visible.Runs L q (xs ++ ys) q') : ∃ a, Visible.Runs L q xs a :=
+  Proofs.visible_prefix h
 
 variable [DecidableEq T]
 
@@ -52,6 +67,14 @@ theorem accepts_of_execution (memory : S → Mem)
     (ctrl : Visible.Runs L q es q') (run : Execution step s es s') :
     Accepts L act p step memory q q' s es (memory s') :=
   Proofs.accepts_of_execution memory ctrl run
+
+/-- A fault is exactly a clean, typed handler execution followed by a racing offer. -/
+theorem sc_fault_iff {P : Program x86Interface T Q} {m : Mem} :
+    Fault P.schedule Action.mem p SCStep q m ↔
+      ∃ pre a v t c r e b, Visible.Runs (P.run sc noEnv) (q, m) pre (a, v) ∧
+        P.issue a t c r b ∧ Observes t c r e ∧ clean p [] (pre.map Action.mem) = true ∧
+        detects p ((pre.map Action.mem).foldl record []) (.mem e) = true :=
+  Proofs.sc_fault_iff
 
 /-- On programs with no reachable fault, exactly the existing typed SC runs remain. -/
 theorem runs_iff_of_no_fault {P : Program x86Interface T Q} {m u : Mem} {es : List (XEvent T)}
