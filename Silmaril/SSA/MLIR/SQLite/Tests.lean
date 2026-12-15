@@ -29,6 +29,10 @@ example : ((run strLength 3 (.cons 0 .nil)).runMem gr (fun _ => 0)).isSome = tru
 example : ((speculative.eval (.cons 0 .nil)).runMem gr (fun _ => 0)).isSome = false :=
   by decide +kernel
 
+/-- Reusing a specialization for a different input can introduce the dead load. -/
+example : ((run (specialize strLength (.cons 40 .nil)) 3 (.cons 0 .nil)).runMem gr
+    (fun _ => 0)).isSome = false := by decide +kernel
+
 /-- Two blocks suffice on null. On non-null the same budget reaches the
 read but cannot reach the return. -/
 example : run strLength 2 (.cons 0 .nil) = .done (some (.cons 0 .nil)) := rfl

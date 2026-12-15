@@ -17,6 +17,12 @@ open Arith (Env)
 open Silmaril.SSA.SQLite
 open Silmaril.SSA.SimpleProfiles
 
+/-- Resolve a branch only for the given input. This preserves the ordered
+tree at *every* fuel, even when there is no returned value. -/
+theorem specialize_run {d L Γ Δ} (cfg : CF.Ordered.Cfg (Body d) L Γ Δ) (x : Env Γ) (k : Nat) :
+    run (specialize cfg x) k x = run cfg k x :=
+  Proofs.specialize_run cfg x k
+
 /-- Eliminate the diamond and its join. Nothing is read on the null edge. -/
 theorem field_run (t : CallsABI.Ty) (off : Nat) (fallback : t.Val) (p : BitVec 64) (k : Nat) :
     run (fieldCfg t off fallback) (k + 3) (.cons p .nil) =

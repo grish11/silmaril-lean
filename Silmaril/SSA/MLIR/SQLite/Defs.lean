@@ -54,12 +54,25 @@ def Body.eval : ∀ {Γ Δ}, Body d Γ Δ → Env Γ → Tree d (Env Δ)
       .ask op (args (d.sig op).params (values.eval env))
         (fun reply => rest.eval ((pack (d.sig op).result reply).append env))
 
+/-- Use the shared trees without installing a global monad instance. -/
+@[instance_reducible] def treeMonad (d : Dialect) : Monad (Tree d) := { pure := .done, bind := Tree.bind }
+
 /-- The native scheduler counts blocks. Its fuel result is *inside* the
 effect tree, so exhaustion after a read or call preserves that request. -/
 def run {L Γ Δ} (cfg : CF.Ordered.Cfg (Body d) L Γ Δ) (fuel : Nat) (input : Env Γ) :
     Tree d (Option (Env Δ)) :=
-  letI : Monad (Tree d) := { pure := .done, bind := Tree.bind }
+  letI := treeMonad d
   cfg.run Body.eval fuel input
+
+/-- Resolve the entry branch for a *specific* input. A request in the
+entry body prevents specialization: its reply might determine the edge. -/
+def specialize {L Γ Δ} (cfg : CF.Ordered.Cfg (Body d) L Γ Δ) (x : Env Γ) :
+    CF.Ordered.Cfg (Body d) L Γ Δ :=
+  let b := cfg.entry
+  match b.body.eval x, b.terminator with
+  | .done env, .condBr test yes no =>
+      { cfg with entry := ⟨b.body, .br (if (env.get test).getLsbD 0 then yes else no)⟩ }
+  | _, _ => cfg
 
 /-- The shape of the three imported blocks of sqlite3_str_length. The
 GEP and load are a single field instruction confined to the non-null edge. -/
