@@ -28,6 +28,11 @@ theorem retype_heq {X : Type u} (H : X → X → Type w) {A B A' B' : X}
     (s : A = A') (t : B = B') (x : H A' B') : HEq (retype H s t x) x :=
   cast_heq _ _
 
+theorem eq_iff_of_heq {A B : Type v} {a a' : A} {b b' : B} (h : HEq a b) (h' : HEq a' b') :
+    a = a' ↔ b = b' :=
+  ⟨fun e => eq_of_heq (h.symm.trans ((heq_of_eq e).trans h')),
+   fun e => eq_of_heq (h.trans ((heq_of_eq e).trans h'.symm))⟩
+
 variable {K : IndexedElgotFreyd.{w} V} {S T U : Sig}
 
 namespace Freyd
@@ -48,12 +53,12 @@ theorem restrict_ty (f : SigMap S T) (I : Interp T K) (a : S.Ty) :
   interp_substTy f.base I.base a
 
 theorem restrict_pop (f : SigMap S T) (I : Interp T K) (p : S.POp) :
-    HEq ((restrict f I).pop p) (I.pop (f.pop p)) :=
-  by simp only [restrict, retype_heq]
+    HEq ((restrict f I).pop p) (I.pop (f.pop p)) := by
+  simp only [restrict, retype_heq]
 
 theorem restrict_eop (f : SigMap S T) (I : Interp T K) (e : S.EOp) :
-    HEq ((restrict f I).eop e) (I.eop (f.eop e)) :=
-  by simp only [restrict, retype_heq]
+    HEq ((restrict f I).eop e) (I.eop (f.eop e)) := by
+  simp only [restrict, retype_heq]
 
 theorem interp_ext {I J : Interp S K} (hb : I.base = J.base)
     (hp : ∀ p, HEq (I.pop p) (J.pop p)) (he : ∀ e, HEq (I.eop e) (J.eop e)) : I = J := by

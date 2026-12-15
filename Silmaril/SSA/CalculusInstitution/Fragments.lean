@@ -35,18 +35,12 @@ theorem kform_iff (I : EEC.Interp S M) {Γ : Ctx S} {L : S.LTy} {P : S.CTy}
     I.interpC t.toCmp = I.interpC s.toCmp ↔ I.kform L P t.toCmp = I.kform L P s.toCmp :=
   Silmaril.Proofs.SSA.CalculusInstitution.Enriched.kform_iff I t s
 
-theorem eq_iff_of_heq {A B : Type v} {a a' : A} {b b' : B} (h : HEq a b) (h' : HEq a' b') :
-    a = a' ↔ b = b' :=
-  ⟨fun e => eq_of_heq (h.symm.trans ((heq_of_eq e).trans h')),
-   fun e => eq_of_heq (h.trans ((heq_of_eq e).trans h'.symm))⟩
-
 /-- Equality of *full* label-fragment denotations is equivalent to equality in
 the induced indexed Freyd interpretation. Kleisli forms are injective here. -/
 theorem label_iff (I : EEC.Interp S M) {Γ : Ctx S} {L : S.LTy} {P : S.CTy}
     (t s : LTm S Γ L P) :
     I.interpC t.toCmp = I.interpC s.toCmp ↔ I.toL.interpL t = I.toL.interpL s :=
   (kform_iff I t s).trans (eq_iff_of_heq (I.kform_toCmp t) (I.kform_toCmp s))
-
 
 def Model.dual (B : Model.{v, u}) : Model.{v, u} := ⟨B.V, B.M.dual⟩
 def Model.direct (B : Model.{v, u}) : World.{v, v, u} := ⟨B.V, B.M.KD⟩
@@ -63,13 +57,15 @@ theorem dualModels_involution : dualModels.{v, u} ≫ dualModels = 𝟙 _ := by
   apply ConcreteCategory.hom_ext; intro m
   exact congrArg (Sigma.mk m.1) m.2.dual_dual
 
-def directModels : interpretations (id : Model.{v, u} → _) ⟶ Freyd.interpretations (id : World.{v, v, u} → _) where
+def directModels : interpretations (id : Model.{v, u} → _) ⟶
+    Freyd.interpretations (id : World.{v, v, u} → _) where
   app _ := ↾fun m => ⟨m.1.direct, m.2.toD⟩
   naturality _ _ f := by
     apply ConcreteCategory.hom_ext; intro m
     exact congrArg (Sigma.mk m.1.direct) (restrict_direct f.unop m.2)
 
-def labelModels : interpretations (id : Model.{v, u} → _) ⟶ Freyd.interpretations (id : World.{v, v, u} → _) where
+def labelModels : interpretations (id : Model.{v, u} → _) ⟶
+    Freyd.interpretations (id : World.{v, v, u} → _) where
   app _ := ↾fun m => ⟨m.1.label, m.2.toL⟩
   naturality _ _ f := by
     apply ConcreteCategory.hom_ext; intro m

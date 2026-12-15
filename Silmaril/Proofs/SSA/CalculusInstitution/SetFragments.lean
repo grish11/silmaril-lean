@@ -6,7 +6,7 @@ public section
 
 namespace Silmaril.Proofs.SSA.CalculusInstitution.Enriched
 
-open _root_.SSA Silmaril.SSA.CalculusInstitution.Enriched
+open _root_.SSA Silmaril.SSA.CalculusInstitution Silmaril.SSA.CalculusInstitution.Enriched
 
 universe u
 
