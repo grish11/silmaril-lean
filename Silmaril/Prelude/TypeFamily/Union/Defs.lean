@@ -55,6 +55,18 @@ def ofList (arms : List T) (packed := false) : LayoutFamily (Fin arms.length) T 
 
 end LayoutFamily
 
+namespace UnionLike.Singleton
+
+/-- Opt in to viewing a bounded span provider as its own single arm. -/
+scoped instance (priority := low - 1) [LayoutLike T] [OffsetSet.HasFiniteOffsets T]
+    [StructLike T] : UnionLike T T where
+  Index _ := Unit
+  packed _ := false
+  arm x _ := x
+  bound x := (LayoutFamily.singleton x).bound
+
+end UnionLike.Singleton
+
 namespace UnionLike
 variable [LayoutLike F] [LayoutLike T] [UnionLike F T] (x : F) (k : Index x)
 

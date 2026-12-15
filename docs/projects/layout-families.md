@@ -12,7 +12,12 @@ each index, and a common storage bound. All arms start at offset zero.
   its exact layout, even if the size is not a multiple of the alignment.
   `StructLike` abbreviates [`BoundedOffsets`](located-layout.md).
   `UnionLike.spans_fit` bounds every selected span, including empty markers.
-  Singleton injection is explicit so it cannot shadow a family instance.
+  Injection is explicit by default. Use `open scoped Silmaril.UnionLike.Singleton`
+  for a low-priority `UnionLike T T` instance on bounded finite span carriers.
+  Then `UnionLike.arm x ()` returns `x` with its original geometry and
+  `packed = false`. Existing family and tree projections take precedence.
+  A singleton index is inhabited even for an empty span set. General unions
+  may have no index, and geometry supplies no inhabitant of a decoded type.
 * `LayoutFamily.ofList xs` and `ofFin arms` use C union placement with
   tail padding. For a [type family](type-families.md) use `ofFin F.layouts`
   on finite indices, or `ofFin (F.layoutsIn abi ∘ codes.get)` for an ordered
@@ -34,11 +39,16 @@ Import [LayoutTree.Normal.Thms](../../Silmaril/Prelude/LayoutTree/Normal/Thms.le
 Import `Silmaril.Prelude.LayoutTree.Normal.Family` to use these as
 `UnionLike` families. Each selected flat struct retains the full root layout.
 
-For a concrete record, provide `HasConjLayoutTreeIn abi T Id` with
-`⟨rfl⟩` or `⟨by decide +kernel⟩` when its declaration reduces to a
-struct-only shape. This works independently of the leaf vocabulary.
-An inherited x86-64 default reuses that evidence. A different default
-needs `HasConjLayoutTree T Id` for the selected tree.
+For concrete `@[c_struct]` records the generator checks the selected
+default and the ABI-generic tree when processing the declaration. It
+registers kernel-checked evidence for shapes that reduce to true, including
+nested records. Instance search reuses these proofs. Built-in C scalar
+leaves and ranked leaves also have evidence.
+
+A custom provider or a field of unknown shape can require explicit
+`HasConjLayoutTreeIn abi T Id` evidence. The inherited x86-64 default
+can reuse that proof. A different default needs evidence for its own tree.
+For a concrete product the proof can be as short as `⟨rfl⟩`.
 
 `conjOf T` and `conjIn abi T` preserve the whole positioned tree walk.
 Converting the conjunction back to general form recovers that walk exactly.
@@ -48,9 +58,11 @@ Use the DNF to select an alternative explicitly.
 Import [Sqlite.ABI.Layout.Normal](../../Silmaril/Formats/Sqlite/ABI/Layout/Normal.lean)
 to infer both conjunction queries for SQLite atoms, aliases, public structs
 and method tables. For example, use `conjOf (SqliteABI.Stable.Struct .snapshot)`.
-Private structs may embed unions. A struct-only declaration such as
-`SqliteABI.V35401.Backup` admits an explicit proof. Use `dnfOf` for
-`SqliteABI.V35401.VdbeOp`, whose P4 member is a union.
+Product-only private records, including both versioned backup layouts,
+also have instances. Use `dnfOf` for `SqliteABI.V35401.VdbeOp`, whose P4
+member is a union. Import [ExtensionABI.Normal](../../Silmaril/Formats/Sqlite/ExtensionABI/Normal.lean)
+for an extension slot or a complete API table. Its proof covers arbitrary
+tables and ABI profiles. The opaque public handle stays incomplete.
 
 ## Verify
 
@@ -60,10 +72,12 @@ and rejection of unions nested in a record or introduced by a custom default.
 
 ```bash
 set -e
-lake build --wfail +Silmaril.Prelude.LayoutTree.Normal.Axioms +Silmaril.Formats.Sqlite.ABI.Axioms
-for m in Silmaril.Prelude.LayoutTree.Normal.{Shape,Thms,Family,Examples,Axioms} \
+lake build --wfail +Silmaril.Prelude.LayoutTree.Normal.Axioms +Silmaril.Formats.Sqlite.ABI.Axioms \
+  +Silmaril.Formats.Sqlite.ExtensionABI.Axioms +Silmaril.Prelude.ByteStruct.Axioms +Silmaril.Prelude.ByteStruct.Diagnostics
+for m in Silmaril.Prelude.LayoutTree.Normal.{Evidence,Shape,Thms,Family,Examples,Axioms} \
   Silmaril.Prelude.TypeFamily.Union.Defs Silmaril.Proofs.Prelude.LayoutTree.Normal.Shape \
-  Silmaril.Formats.Sqlite.ABI.{Layout.Normal,Axioms}; do
+  Silmaril.Prelude.ByteStruct.{Thms,Derive} Silmaril.Formats.Sqlite.ABI.{Layout.Normal,Axioms} \
+  Silmaril.Formats.Sqlite.ExtensionABI.{Normal,Axioms}; do
   SILMARIL_REPLAY_MODULE="$m" lake env lean -DwarningAsError=true tools/compiler-explorer/Replay.lean
 done
 ```

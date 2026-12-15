@@ -1,20 +1,14 @@
 module
 
 public import Silmaril.Prelude.LayoutTree.Thms
+public import Silmaril.Prelude.LayoutTree.Normal.Evidence
 
 /-! Declaration-level evidence for projecting a tree to a conjunction. -/
 
 @[expose] public section
 namespace Silmaril
 
-variable {ι α : Type}
-
-/-- Check declarations, including the element declaration of a zero-length array. -/
-def CLayout.Ty.structOnly : CLayout.Ty ι → Bool
-  | .leaf _ => true
-  | .array t _ => t.structOnly
-  | .record .struct _ _ ms => decide (∀ i, (ms i).structOnly = true)
-  | .record .union .. => false
+variable {α : Type}
 
 namespace LayoutTree
 

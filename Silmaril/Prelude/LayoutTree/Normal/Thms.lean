@@ -29,13 +29,24 @@ def dnfIn (abi : A) (T : Type u) [HasLayoutIn abi T] [HasDNFLayoutTreeIn abi T �
     [HasDNFLayoutTreeIn abi T ι] : (dnfIn abi T).layout = layoutIn abi T :=
   treeIn_layout abi T
 
-class HasConjLayoutTree (T : Type u) (ι : outParam Type) [HasLayout T] [HasLayoutTree T ι] :
-    Prop where
-  structOnly : (treeOf T).ty.structOnly = true
+-- The built-in C leaf descriptions are independent of their chosen storage.
+section
+open ScalarABI (CScalar)
+variable {B : Type} (abi : B) [ABI.Aligned abi CScalar]
 
-class HasConjLayoutTreeIn (abi : A) (T : Type u) (ι : outParam Type)
-    [HasLayoutIn abi T] [HasLayoutTreeIn abi T ι] : Prop where
-  structOnly : (treeIn abi T).ty.structOnly = true
+instance : HasConjLayoutTreeIn abi UInt8 CScalar := ⟨rfl⟩
+instance : HasConjLayoutTreeIn abi Int8 CScalar := ⟨rfl⟩
+instance : HasConjLayoutTreeIn abi UInt16 CScalar := ⟨rfl⟩
+instance : HasConjLayoutTreeIn abi Int16 CScalar := ⟨rfl⟩
+instance : HasConjLayoutTreeIn abi UInt32 CScalar := ⟨rfl⟩
+instance : HasConjLayoutTreeIn abi Int32 CScalar := ⟨rfl⟩
+instance : HasConjLayoutTreeIn abi UInt64 CScalar := ⟨rfl⟩
+instance : HasConjLayoutTreeIn abi Int64 CScalar := ⟨rfl⟩
+instance : HasConjLayoutTreeIn abi Float32 CScalar := ⟨rfl⟩
+instance : HasConjLayoutTreeIn abi Float CScalar := ⟨rfl⟩
+instance (rank : CScalar) (T : Type) :
+    HasConjLayoutTreeIn abi (CLayout.Ranked rank T) CScalar := ⟨rfl⟩
+end
 
 /-- Only applies to the inherited default tree. A selected override requires its own proof. -/
 instance (priority := low) (T : Type u) [HasLayoutIn ScalarABI.Target.x86_64SysV T]
