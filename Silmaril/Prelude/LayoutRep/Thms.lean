@@ -12,6 +12,9 @@ namespace Silmaril
 universe u v
 variable {T : Type u} {U : Type v} {g : T → Layout}
 
+@[instance_reducible] def LayoutIso.symm (e : LayoutIso T U) : LayoutIso U T :=
+  ⟨e.invFun, e.toFun, e.right_inv, e.left_inv⟩
+
 namespace LayoutRep
 
 theorem agree_all {a b : ByteArray} (hs : b.size = a.size)
@@ -38,6 +41,16 @@ theorem essential_of_unique_at {x : T} {i : Nat} (hi : i < (g x).size)
     M.Essential x i :=
   Proofs.Prelude.LayoutRep.essential_of_unique_at M hi unique
 
+theorem noPadding_of_essential (h : ∀ x i, i < (g x).size → M.Essential x i) :
+    M.NoPadding :=
+  ⟨fun x i hi => h x i (of_decide_eq_true (Bool.and_eq_true_iff.mp hi).1),
+   fun x i hi => (Bool.and_eq_true_iff.mp (M.essential_meaningful (h x i hi))).2⟩
+
+theorem noPadding_of_unique (unique : ∀ x a b, M.valid x a → M.valid x b → a = b) :
+    M.NoPadding :=
+  M.noPadding_of_essential fun x _ hi =>
+    M.essential_of_unique_at hi fun a b ha hb => by rw [unique x a b ha hb]
+
 theorem precise_comap (h : M.Precise) (f : U → T) : (M.comap f).Precise :=
   fun x => h (f x)
 
@@ -58,9 +71,7 @@ def ofBytes : Model T g where
 instance : Selector (ofBytes g f width) := ⟨f, fun _ => rfl⟩
 
 theorem ofBytes_noPadding : (ofBytes g f width).NoPadding :=
-  ⟨fun _ _ h => (ofBytes g f width).essential_of_unique_at
-    (of_decide_eq_true (Bool.and_eq_true_iff.mp h).1) (fun _ _ ha hb => by rw [ha, hb]),
-    fun _ _ _ => rfl⟩
+  (ofBytes g f width).noPadding_of_unique fun _ _ _ ha hb => ha.trans hb.symm
 
 /-- The representative fixes just the marked bytes. Every filling of the
 remaining in-range bytes is valid. -/
