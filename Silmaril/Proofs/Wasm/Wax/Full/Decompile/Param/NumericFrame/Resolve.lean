@@ -23,14 +23,15 @@ def sigT (F : Frame) (t : Wasm.IntType) (named : Bool) : Target.TFuncType :=
   ⟨(if named then bindings (F.params t) 0 else
     (F.params t).map fun u => (none, tval u)).toArray, #[tval t]⟩
 
-def typeT (F : Frame) (t : Wasm.IntType) : Target.Text.ModuleField :=
-  .types #[(some (Convert.typeName (tyNum t)), ⟨.func (sigT F t false), none, true, none, none⟩)]
+def typeT (F : Frame) (t : Wasm.IntType) (j := tyNum t) : Target.Text.ModuleField :=
+  .types #[(some (Convert.typeName j), ⟨.func (sigT F t false), none, true, none, none⟩)]
 
-def useT (F : Frame) : Target.TTypeUse :=
-  (some (.id (Convert.typeName (tyNum F.result))), some (sigT F F.result true))
+def useT (F : Frame) (j := tyNum F.result) : Target.TTypeUse :=
+  (some (.id (Convert.typeName j)), some (sigT F F.result true))
 
-def funcT (F : Frame) (name : String) (body : List Target.TInstr) (i : Nat := 0) : Target.Text.ModuleField :=
-  .func (some (Convert.funcName i)) (useT F) (bindings F.locals (F.params F.result).length)
+def funcT (F : Frame) (name : String) (body : List Target.TInstr) (i : Nat := 0)
+    (j := tyNum F.result) : Target.Text.ModuleField :=
+  .func (some (Convert.funcName i)) (useT F j) (bindings F.locals (F.params F.result).length)
     body [name] none
 
 def lowered (F : Frame) (name : String) (body : List Target.TInstr) : Target.Text.Module :=

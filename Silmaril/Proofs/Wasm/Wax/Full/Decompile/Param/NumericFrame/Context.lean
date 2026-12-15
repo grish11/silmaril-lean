@@ -64,14 +64,19 @@ theorem moduleContext (F : Frame) (name code) :
   simp only [types, Option.bind_eq_bind, Option.bind_some]
   cases F with | mk ps t ls => cases t <;> with_unfolding_all rfl
 
-theorem funcStateAt (F : Frame) {C : Context} (code)
-    (ht : C.type? (tyIdx F.result) = some (sigDef (F.sig F.result))) :
-    Stack.funcState? C (F.func code) = some ⟨F.entryAt C, [], false⟩ := by
-  have hd : C.type? (F.func code).type = _ := ht
-  have hl : localsCheck? tyOkC C (F.func code).locals = _ := locals C F.locals
+theorem funcStateAtSlot (F : Frame) {C : Context} (code)
+    {j : Wasm.TypeIdx} (ht : C.type? j = some (sigDef (F.sig F.result))) :
+    Stack.funcState? C ({ F.func code with type := j } : Wasm.Func) = some ⟨F.entryAt C, [], false⟩ := by
+  have hd : C.type? ({ F.func code with type := j } : Wasm.Func).type = _ := ht
+  have hl : localsCheck? tyOkC C ({ F.func code with type := j } : Wasm.Func).locals = _ := locals C F.locals
   simp only [Stack.funcState?, hd, Option.bind_eq_bind, Option.bind_some, expanded, hl,
     toList_nums, Frame.sig, List.map_map, List.map_cons, List.map_nil]
   rfl
+
+theorem funcStateAt (F : Frame) {C : Context} (code)
+    (ht : C.type? (tyIdx F.result) = some (sigDef (F.sig F.result))) :
+    Stack.funcState? C (F.func code) = some ⟨F.entryAt C, [], false⟩ :=
+  funcStateAtSlot F code ht
 
 theorem funcState (F : Frame) (code) :
     Stack.funcState? F.context (F.func code) = some ⟨F.entry, [], false⟩ :=
