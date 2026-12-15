@@ -28,16 +28,9 @@ public inductive LayoutOf (body : KBytes) : Column → FieldLayout Payload → P
       LayoutOf body ⟨(name, .byteArray layout), xs⟩
         (.field (Column.node ⟨(name, .byteArray layout), xs⟩) v (.binary o b) [])
 
-private inductive Available (a : Carrier) : Nat → Nat → List KBytes → Prop
-  | endAt {i prev} (eq : i = a.header.bufferCount) : Available a i prev []
-  | more {i prev b piece rest} (lt : i < a.header.bufferCount)
-      (atBuffer : Wire.batchBuffer a.metadata a.header i = .ok b)
-      (fits : b.Fits a.body.len prev) (region : Region a.body b piece)
-      (tail : Available a (i + 1) (b.offset + b.length) rest) : Available a i prev (piece :: rest)
-
 variable {a : Carrier} {pieces : List KBytes} {k : Cursor}
 
-private theorem available (wf : a.body.wf = true) {i prev start : Nat} {bs : List Arrow.Buffer}
+public theorem available (wf : a.body.wf = true) {i prev start : Nat} {bs : List Arrow.Buffer}
     (count : i + bs.length = a.header.bufferCount)
     (atBuffer : ∀ j (h : j < bs.length), Wire.batchBuffer a.metadata a.header (i + j) = .ok bs[j])
     (ordered : Arrow.BuffersFit a.body.len prev bs) (packed : PackedWire a.body.toList start pieces bs) :
@@ -60,7 +53,7 @@ private theorem available (wf : a.body.wf = true) {i prev start : Nat} {bs : Lis
       exact ⟨rfl, KBytes.wf_slice _ _ _ wf ordered.1.2.2,
         (KBytes.toList_slice _ _ _ wf ordered.1.2.2).trans bytes⟩
 
-private theorem buffer {piece : KBytes} (ready : Available a k.bufferIndex k.previousEnd (piece :: pieces)) :
+public theorem buffer {piece : KBytes} (ready : Available a k.bufferIndex k.previousEnd (piece :: pieces)) :
     ∃ b, readBuffer a k = .ok b ∧ Region a.body b.val piece ∧
       Available a (k.afterBuffer b.val).bufferIndex (k.afterBuffer b.val).previousEnd pieces := by
   cases ready with
