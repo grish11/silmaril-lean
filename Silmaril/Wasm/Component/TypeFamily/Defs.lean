@@ -67,4 +67,19 @@ theorem wit_scalar_field (p : AddrType) (k : WitScalar) :
 theorem wit_scalar_entry (p : AddrType) (k : WitScalar) :
     HEq (witAt p (primitive k)) (witScalar k) := by cases k <;> rfl
 
+instance (priority := low) (p q : AddrType) (k : WasmNumeric) :
+    Entry.Paired (wasmAt p) k q := ⟨wasmAt q k, rfl⟩
+
+/-- Fixed WIT scalars cross memory widths. String headers keep their pointer width. -/
+abbrev portableWit : Wasm.Component.WIT.Primitive → Bool
+  | .string => false
+  | _ => true
+
+instance (k : WitScalar) : Entry.Portable (portableWit (primitive k)) :=
+  ⟨by cases k <;> rfl⟩
+
+instance (priority := low) (p q : AddrType) (k : Wasm.Component.WIT.Primitive)
+    [h : Entry.Portable (portableWit k)] : Entry.Paired (witAt p) k q :=
+  ⟨witAt q k, by have ok := h.supported; cases k <;> first | rfl | contradiction⟩
+
 end Silmaril.TypeFamily

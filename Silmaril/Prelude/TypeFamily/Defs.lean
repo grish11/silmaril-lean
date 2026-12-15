@@ -24,9 +24,9 @@ structure Code (F : TypeFamily.{u} ι) where
 
 instance : CoeSort F.Code (Sort u) := ⟨fun c => F.El c.id⟩
 
-def code (x : ι) : F.Code := ⟨x⟩
+abbrev code (x : ι) : F.Code := ⟨x⟩
 
-def reindex (f : κ → ι) : TypeFamily κ := ⟨fun x => F.El (f x)⟩
+abbrev reindex (f : κ → ι) : TypeFamily κ := ⟨fun x => F.El (f x)⟩
 
 @[simp] theorem reindex_id : F.reindex id = F := rfl
 
@@ -34,7 +34,7 @@ theorem reindex_comp (f : κ → ι) (g : τ → κ) :
     (F.reindex f).reindex g = F.reindex (f ∘ g) := rfl
 
 /-- Order and duplicate codes are retained. -/
-def ordered (xs : List ι) : TypeFamily (Fin xs.length) := F.reindex xs.get
+abbrev ordered (xs : List ι) : TypeFamily (Fin xs.length) := F.reindex xs.get
 
 end TypeFamily
 end Silmaril

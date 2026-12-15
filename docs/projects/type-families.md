@@ -15,6 +15,8 @@ different ways.
 | [Thms](../../Silmaril/Prelude/TypeFamily/Thms.lean) | Union member, offset, capacity and agreement with C records |
 | [Models](../../Silmaril/Prelude/TypeFamily/Models.lean) | `F.fixed`, `F.fixedIn abi`, `F.dynamic`, `F.lift`, `flatten` |
 | [Bundles](../../Silmaril/Prelude/TypeFamily/Bundles.lean) | Model collections, profile selection, projections and initial objects |
+| [Category](../../Silmaril/Prelude/TypeFamily/Category.lean) | Optional Mathlib categories, functors and initial objects |
+| [Entry](../../Silmaril/Prelude/TypeFamily/Entry.lean) | Inferred layouts, models and selectors on indexed carriers |
 | [Catalogue](../../Silmaril/Prelude/TypeFamily/Catalogue.lean) | Entries with executable selectors for scalar codes |
 
 The geometry operations need only the corresponding layout classes at each
@@ -32,7 +34,8 @@ claim that a C compiler accepts an empty declaration.
 `Dynamic` pairs a value-dependent geometry with its model.
 Use `Fixed.dynamic` to mix fixed and variable-width entries.
 For any code type, `F.lift` builds a dynamic model on
-`F.Value = Sigma F.El`. The index selects the payload's geometry, validity
+`F.Value`, the dependent pair of a code and its payload.
+The index selects the payload's geometry, validity
 relation and mask. It occupies no bytes. This operation neither
 pads to a union's capacity nor writes a discriminator.
 
@@ -49,22 +52,56 @@ executable byte array. `flatten_valid` and `flatten_size` prove membership
 and width. `flattenOf`, `flattenIn` and `flattenDynamic` use the selector
 for the corresponding concrete model. No operation extracts an executable
 selector from existential nonemptiness or assumes images are unique.
+
+## Infer a model without losing the code
+
 `Entry` packages a carrier, model and selector at a specified layout.
+`Entry.family es` wraps each concrete payload in `Entry.Carrier`, indexed
+by the selected ABI, entry table and code. Its `value` field has exactly the
+type `(es k).El`. Wrap with `⟨payload⟩` and unwrap with `.value`. The two
+operations form a `LayoutIso`. Use `abbrev` for a named family so instance
+search can see its carriers.
 
 ```lean
 module
 
 import Silmaril.Prelude.TypeFamily.Catalogue
 
-open Silmaril TypeFamily
+open Silmaril TypeFamily ScalarABI
 
-private def fields := Entry.family rust
-private def active : fields.code .bool := true
+private abbrev fields := Entry.family rust
+private def active : fields.code .bool := ⟨true⟩
+private def message : fields.Value := ⟨.bool, active⟩
 
-example : (rust .bool).model.valid active
-    (flatten (Entry.liftSelector rust) ⟨.bool, active⟩).out :=
-  flatten_valid (Entry.liftSelector rust) ⟨.bool, active⟩
+example : (fields.fixed .bool).model.valid active (flattenOf active).out :=
+  flatten_valid _ active
+
+example : flattenDynamic message = flattenOf active := rfl
+
+example : ((Entry.family c).fixedIn Target.i386SysV .double).layout.align = 4 := rfl
 ```
+
+Each wrapper's default is the selected entry, including for
+`Entry.family (cAt .win64)`. `HasLayoutIn` and `HasLayoutRepIn` for that
+same profile use the entry directly. `F.fixedIn abi k` needs evidence
+only for that code. `F.layoutsIn abi` builds a whole table, so every
+code must support that profile. The dynamic model on `F.Value` uses the
+selected defaults. To lift explicit models instead, provide
+`fun k => (F.fixedIn abi k).dynamic` to `F.lift` with the required instances.
+
+Cross-profile inference requires `Entry.Paired` with a target entry and
+a proof of equality of the underlying payload types. Automatic pairings
+cover fixed-width C ranks, Rust numbers, booleans and characters, Wasm
+numeric slots and fixed WIT primitives. The explicit model uses the
+target's alignment, images and mask. The pairing asserts no semantic
+equivalence between different codes. For platform-sized slots such as
+C pointers, C long, Rust usize or a WIT string header, select the desired
+profile first. No conversion truncates a wider payload.
+
+`Entry.payloads es` decodes directly to the original concrete types.
+`Entry.liftSelector es` works with those unwrapped values. The catalogue
+does not register global layout or representation instances on the
+underlying types. Several codes can use the very same bit-vector type.
 
 ## Keep defaults separate from explicit profiles
 
@@ -89,6 +126,11 @@ alignment one. Preservation is quantified over source **values**. This
 makes the empty function an arrow even to objects of different sizes.
 `initial_unique` proves uniqueness. `Chosen.initial p` also needs a
 profile value. If the vocabulary is empty, no chosen bundle exists.
+
+Import `Category` for Mathlib's `Category` and `HasInitial` instances.
+`Bundle.restrictFunctor`, `Bundle.forget`, `Both.defaultFunctor`,
+`Both.abisFunctor` and `Chosen.bothFunctor` use the same maps and laws.
+The chosen category has a `HasInitial` instance under `[Nonempty P]`.
 
 ## Storage and language validity
 

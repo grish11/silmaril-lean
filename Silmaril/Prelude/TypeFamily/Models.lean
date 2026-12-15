@@ -21,31 +21,33 @@ structure Dynamic (T : Type u) where
   geometry : T → Layout
   model : LayoutRep.Model T geometry
 
-def Fixed.dynamic (m : Fixed T) : Dynamic T := ⟨fun _ => m.layout, m.model⟩
+abbrev Fixed.dynamic (m : Fixed T) : Dynamic T := ⟨fun _ => m.layout, m.model⟩
 
-def Fixed.ofType (T : Type u) [HasLayout T] [HasLayoutRep T] : Fixed T :=
+abbrev Fixed.ofType (T : Type u) [HasLayout T] [HasLayoutRep T] : Fixed T :=
   ⟨layoutOf T, layoutRep T⟩
 
-def Fixed.inABI (abi : A) (T : Type u) [HasLayoutIn abi T] [HasLayoutRepIn abi T] : Fixed T :=
+abbrev Fixed.inABI (abi : A) (T : Type u) [HasLayoutIn abi T] [HasLayoutRepIn abi T] : Fixed T :=
   ⟨layoutIn abi T, layoutRepIn abi T⟩
 
-def Dynamic.ofType (T : Type u) [LayoutLike T] [HasDynamicLayoutRep T] : Dynamic T :=
+abbrev Dynamic.ofType (T : Type u) [LayoutLike T] [HasDynamicLayoutRep T] : Dynamic T :=
   ⟨LayoutLike.layout, HasDynamicLayoutRep.model⟩
 
 variable (F : TypeFamily.{u+1} ι)
 
-def fixed [∀ k, HasLayout (F.El k)] [∀ k, HasLayoutRep (F.El k)] (k : ι) : Fixed (F.El k) :=
+abbrev fixed [∀ k, HasLayout (F.El k)] [∀ k, HasLayoutRep (F.El k)] (k : ι) : Fixed (F.El k) :=
   Fixed.ofType (F.El k)
 
-def fixedIn (abi : A) [∀ k, HasLayoutIn abi (F.El k)] [∀ k, HasLayoutRepIn abi (F.El k)]
-    (k : ι) : Fixed (F.El k) := Fixed.inABI abi (F.El k)
+abbrev fixedIn (abi : A) (k : ι) [HasLayoutIn abi (F.El k)] [HasLayoutRepIn abi (F.El k)] :
+    Fixed (F.El k) := Fixed.inABI abi (F.El k)
 
-def dynamic [∀ k, LayoutLike (F.El k)] [∀ k, HasDynamicLayoutRep (F.El k)]
+abbrev dynamic [∀ k, LayoutLike (F.El k)] [∀ k, HasDynamicLayoutRep (F.El k)]
     (k : ι) : Dynamic (F.El k) := Dynamic.ofType (F.El k)
 
 /-- An externally indexed value. The index chooses the interpretation and
 is never written into the payload. -/
-abbrev Value := Sigma F.El
+structure Value (F : TypeFamily.{u+1} ι) where
+  fst : ι
+  snd : F.El fst
 
 variable (m : ∀ k, Dynamic (F.El k))
 
@@ -70,6 +72,25 @@ theorem lift_noPadding_iff : (F.lift m).model.NoPadding ↔ ∀ k, (m k).model.N
 @[instance_reducible] def liftSelector (s : ∀ k, LayoutRep.Selector (m k).model) :
     LayoutRep.Selector (F.lift m).model :=
   ⟨fun x => (s x.1).encode x.2, fun x => (s x.1).mem x.2⟩
+
+instance [s : ∀ k, LayoutRep.Selector (m k).model] : LayoutRep.Selector (F.lift m).model :=
+  F.liftSelector m s
+
+namespace Value
+
+variable [∀ k, LayoutLike (F.El k)]
+
+instance : LayoutLike F.Value := ⟨fun x => LayoutLike.layout x.snd⟩
+
+variable [∀ k, HasDynamicLayoutRep (F.El k)]
+
+instance : HasDynamicLayoutRep F.Value := ⟨(F.lift F.dynamic).model⟩
+
+instance [s : ∀ k, LayoutRep.Selector (F.dynamic k).model] :
+    LayoutRep.Selector (HasDynamicLayoutRep.model (T := F.Value)) :=
+  F.liftSelector F.dynamic s
+
+end Value
 
 /-- Flatten only after choosing an executable selector. The abstract blob
 denotes this one image without asserting uniqueness among valid images. -/

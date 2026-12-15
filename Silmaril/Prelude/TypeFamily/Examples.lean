@@ -19,7 +19,7 @@ def positive : TypeFamily Nat := ⟨fun n => 0 < n⟩
 
 example : positive.code 1 := Nat.zero_lt_succ _
 
-def packet := Entry.family rust
+def packet := Entry.payloads rust
 
 def active : packet.code .bool := true
 
@@ -104,11 +104,54 @@ def payload (t : Target) := unionOf (ABI.field t) arms
 
 example (t : Target) : (payload t).offset third = 0 := union_offset _ _ _
 
-def orderedC := (Entry.family c).ordered arms
+def orderedC := (Entry.payloads c).ordered arms
 
 def count : orderedC.code third := ByteVec.ofNatWrap 4 1000
 
 #guard ((Entry.liftSelector (fun i : Fin arms.length => c (arms.get i))).encode
   ⟨third, count⟩).data == #[0xe8, 3, 0, 0]
+
+/-- Inferred adapters work at arbitrary indices, without unpacking a selector. -/
+example {A ι : Type} (p : A) [ABI.Aligned p ι]
+    (es : ∀ k : ι, Entry (ABI.field p k)) (k : ι) (x : (Entry.family es).code k) :
+    ((Entry.family es).fixed k).model.valid x (flattenOf x).out ∧
+    ((Entry.family es).fixedIn p k).model.valid x (flattenIn p x).out ∧
+    ((Entry.family es).dynamic k).model.valid x (flattenDynamic x).out :=
+  ⟨flatten_valid _ x, flatten_valid _ x, flatten_valid _ x⟩
+
+abbrev typedRust := Entry.family rust
+
+def live : typedRust.code .bool := ⟨true⟩
+def message : typedRust.Value := ⟨.bool, live⟩
+
+#guard (LayoutRep.Selector.encode ((Entry.family rust).fixed .bool).model live).data == #[1]
+#guard (LayoutRep.Selector.encode (typedRust.lift typedRust.dynamic).model message).data == #[1]
+example : flattenDynamic message = flattenOf live := rfl
+example : (typedRust.fixedIn Target.i386SysV (.number .u64)).layout.align = 4 := rfl
+
+abbrev typedC := Entry.family c
+def sample : typedC.code .double := ⟨ByteVec.ofNatWrap 8 0x3ff0000000000000⟩
+
+#guard (typedC.fixed .double).layout.toPair == (8, 8)
+#guard (typedC.fixedIn Target.i386SysV .double).layout.toPair == (8, 4)
+#guard (LayoutRep.Selector.encode (typedC.fixedIn Target.i386SysV .double).model sample).data ==
+  #[0, 0, 0, 0, 0, 0, 0xf0, 0x3f]
+#guard (unionOf (typedC.layoutsIn Target.x86_64SysV) arms).field.toPair == (8, 8)
+
+example : LayoutRep.Selector (((typedC.ordered arms).dynamic third).model) := inferInstance
+example (t : Target) : HasDynamicLayoutRep (Entry.family (cAt t)).Value := inferInstance
+example : LayoutRep.Selector ((Entry.family witScalar).fixedIn WitABI.canonical .char).model :=
+  inferInstance
+example : LayoutRep.Selector ((Entry.family wasmNumeric).fixed .i32).model := inferInstance
+
+-- Equal layouts do not make distinct codes interchangeable.
+example (_x : typedC.code .int) : True := by
+  fail_if_success have _ : typedC.code .unsignedInt := _x
+  trivial
+
+example : True := by
+  fail_if_success have _ : HasLayoutIn Target.win64 (typedC.El .long) := inferInstance
+  fail_if_success have _ : HasLayoutIn Target.i386SysV (typedRust.El .usize) := inferInstance
+  trivial
 
 end Silmaril.TypeFamily.Examples

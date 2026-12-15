@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Prelude.TypeFamily.Bundles
+public import Silmaril.Prelude.TypeFamily.Entry
 public import Silmaril.Prelude.LayoutRep.Thms
 public import Silmaril.Prelude.ByteVec.Thms
 
@@ -9,41 +9,9 @@ public import Silmaril.Prelude.ByteVec.Thms
 @[expose] public section
 namespace Silmaril.TypeFamily
 
-universe i u
-
-/-- A carrier, a model at the specified layout and an executable selection.
-Keeping the layout as an index prevents drift from the ABI table. -/
-structure Entry (layout : Layout) where
-  El : Type u
-  model : LayoutRep.Fixed El layout
-  select : LayoutRep.Selector model
+universe u
 
 namespace Entry
-
-variable {l : Layout} {ι : Type i} {fields : ι → Layout}
-
-instance : CoeSort (Entry.{u} l) (Type u) := ⟨El⟩
-
-def fixed (e : Entry l) : Fixed e.El := ⟨l, e.model⟩
-
-def bundle (e : Entry l) : Default := ⟨e.El, fun _ => e.fixed⟩
-
-def family (es : ∀ k, Entry.{u} (fields k)) : TypeFamily ι := ⟨fun k => (es k).El⟩
-
-/-- A family selected by an external code, including a list indexed by Fin. -/
-def lift (es : ∀ k, Entry.{u} (fields k)) : Dynamic (family es).Value :=
-  (family es).lift fun k => (es k).fixed.dynamic
-
-@[instance_reducible] def liftSelector (es : ∀ k, Entry.{u} (fields k)) :
-    LayoutRep.Selector (lift es).model :=
-  (family es).liftSelector (fun k => (es k).fixed.dynamic) (fun k => (es k).select)
-
-def ofType (T : Type u) [HasLayout T] [HasLayoutRep T] [s : LayoutRep.Selector (layoutRep T)] :
-    Entry (layoutOf T) := ⟨T, layoutRep T, s⟩
-
-def inABI {A : Type i} (abi : A) (T : Type u) [HasLayoutIn abi T] [HasLayoutRepIn abi T]
-    [s : LayoutRep.Selector (layoutRepIn abi T)] : Entry (layoutIn abi T) :=
-  ⟨T, layoutRepIn abi T, s⟩
 
 /-- Singleton policy for fully specified little-endian words. -/
 def ofWord (l : Layout) (T : Type u) (word : T → ByteVec l.size) : Entry l :=
@@ -89,14 +57,41 @@ def cAt (t : Target) : (k : CScalar) → Entry (ABI.field t k)
   | .pointer => .address _
   | _ => .raw _
 
-def c := cAt .x86_64SysV
+abbrev c := cAt .x86_64SysV
 
 def rustAt (t : Target) : (k : RustScalar) → Entry (ABI.field t k)
   | .bool => .boolean
   | .char => .character
   | .number _ | .usize | .isize => .raw _
 
-def rust := rustAt .x86_64SysV
+abbrev rust := rustAt .x86_64SysV
+
+/-- Enable automatic pairing for codes on a catalogue's portable list.
+The pairing must still prove equality of the actual payload types. -/
+class Entry.Portable (listed : Bool) : Prop where
+  supported : listed = true
+
+instance : Entry.Portable true := ⟨rfl⟩
+
+abbrev portableC : CScalar → Bool
+  | .long | .unsignedLong | .pointer => false
+  | _ => true
+
+instance (priority := low) (t s : Target) (k : CScalar) [h : Entry.Portable (portableC k)] :
+    Entry.Paired (cAt t) k s :=
+  ⟨cAt s k, by
+    have ok := h.supported
+    cases k <;> first | rfl | contradiction | cases t <;> cases s <;> rfl⟩
+
+instance (priority := low) (t s : Target) : Entry.Paired (rustAt t) .bool s :=
+  ⟨rustAt s .bool, rfl⟩
+
+instance (priority := low) (t s : Target) : Entry.Paired (rustAt t) .char s :=
+  ⟨rustAt s .char, rfl⟩
+
+instance (priority := low) (t s : Target) (k : Scalar) :
+    Entry.Paired (rustAt t) (.number k) s :=
+  ⟨rustAt s (.number k), by cases k <;> first | rfl | cases t <;> cases s <;> rfl⟩
 
 def witScalar : (k : WitScalar) → Entry (ABI.field WitABI.canonical k)
   | .bool => .boolean

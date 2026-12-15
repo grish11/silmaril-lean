@@ -1,5 +1,6 @@
 module
 
+import all Silmaril.Prelude.TypeFamily.Category
 import all Silmaril.Prelude.TypeFamily.Examples
 import all Silmaril.Wasm.Component.TypeFamily.Examples
 meta import Lean.Elab.Command
