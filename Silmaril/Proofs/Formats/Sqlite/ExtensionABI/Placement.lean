@@ -1,0 +1,52 @@
+module
+
+public import Silmaril.Formats.Sqlite.ExtensionABI.Defs
+
+public section
+namespace Silmaril.Proofs.SqliteExtension
+
+open SqliteABI SqliteABI.ExtensionABI OffsetSet.Placement
+
+variable {A : Type}
+
+private theorem fields (t : Table) (abi : A) [ABI.Aligned abi Atom] :
+    (t.layout abi).fields = t.slots.map (fun s => ABI.field abi s.signature.atom) := by
+  apply List.ext_getElem
+  · simp [Table.layout, CLayout.aggregate]
+  · intro i h₁ h₂
+    simp [Table.layout, CLayout.aggregate, CLayout.effective, Table.slot]
+
+private theorem rowsPrefix (xs ys : List Field) (i cursor : Nat) :
+    (placeFrom i cursor xs).IsPrefix (placeFrom i cursor (xs ++ ys)) := by
+  induction xs generalizing i cursor with
+  | nil => simp [placeFrom]
+  | cons x xs ih =>
+    obtain ⟨rest, h⟩ := ih (i + 1) (x.at i cursor).span.stop
+    exact ⟨rest, by simp [placeFrom, h]⟩
+
+theorem commonRows (abi : A) [ABI.Aligned abi Atom] :
+    (Table.v35304.layout abi).rows.IsPrefix (Table.v35401.layout abi).rows := by
+  change (place _).IsPrefix (place _)
+  rw [fields, fields]
+  simp only [Table.slots, List.map_append]
+  exact rowsPrefix _ _ 0 0
+
+private theorem sysvFields (t : Table) :
+    (t.layout sysv).fields = List.replicate t.slots.length (ABI.field sysv Stable.loadext.atom) := by
+  rw [fields]
+  exact List.map_const (b := ABI.field sysv Stable.loadext.atom) (l := t.slots)
+
+set_option maxRecDepth 4096 in
+theorem slotCount (t : Table) : t.slots.length = if t = .v35304 then 277 else 279 := by
+  cases t <;> decide +kernel
+
+set_option maxRecDepth 8192 in
+theorem sysvShape (t : Table) :
+    (t.layout sysv).field.toPair = (t.slots.length * 8, 8) ∧
+    ((t.layout sysv).rows.map fun r => r.span.start) =
+      (List.range t.slots.length).map (· * 8) := by
+  change (endOffset _ true, alignment _) = _ ∧ (place _).map _ = _
+  rw [sysvFields, slotCount]
+  cases t <;> decide +kernel
+
+end Silmaril.Proofs.SqliteExtension

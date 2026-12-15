@@ -1,0 +1,89 @@
+module
+
+public import Silmaril.Formats.Sqlite.ABI.Layout.Defs
+public import Silmaril.Formats.Sqlite.ExtensionABI.Declarations.Defs
+
+/-! # Complete SQLite extension declarations
+
+Only the extension header completes the API table. `Object Handle.apiRoutines`
+continues to describe the incomplete declaration from sqlite3.h.
+-/
+
+@[expose] public section
+namespace Silmaril.SqliteABI.ExtensionABI
+
+def Signature.atom (s : Signature) : Atom := .callback s.cType
+
+/-- Identifies the complete declaration, including its release-specific tail. -/
+inductive Table where
+  | v35304 | v35401
+  deriving DecidableEq, Repr
+
+namespace Stable
+
+/-- The function pointer typedef in both extension headers. -/
+abbrev sqlite3_loadext_entry := Object loadext.atom
+
+end Stable
+
+namespace V35304
+
+export Stable (sqlite3_loadext_entry)
+
+abbrev sqlite3_api_routines := Object Table.v35304
+
+def build : Build :=
+  ⟨"3.53.4", 3053004,
+   "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc",
+   ["SQLITE_THREADSAFE=1"]⟩
+
+end V35304
+
+namespace V35401
+
+export Stable (sqlite3_loadext_entry)
+export Silmaril.SqliteABI.V35401 (build)
+
+abbrev sqlite3_api_routines := Object Table.v35401
+
+end V35401
+
+namespace Table
+
+def build : Table → Build
+  | .v35304 => V35304.build
+  | .v35401 => V35401.build
+
+def slots : Table → List Slot
+  | .v35304 => Stable.slots
+  | .v35401 => Stable.slots ++ V35401.additions
+
+/-- Source annotations erased by stock preprocessing. -/
+def cdecl : Table → List String
+  | .v35304 => []
+  | .v35401 => V35401.cdecl
+
+def slot (t : Table) (i : Fin t.slots.length) : Slot := t.slots.get i
+
+def tree (t : Table) (storage : Atom → Layout) : LayoutTree.Tree Atom :=
+  namedRecord Handle.apiRoutines.cName .struct
+    (fun i => ((t.slot i).name, (t.slot i).signature.atom))
+    (fun a => a.tree storage)
+
+instance : Declaration Table := ⟨tree⟩
+instance : LayoutLike Table := Declaration.layoutLike _
+
+variable {A : Type}
+
+/-- Indexed rows of the same unpacked record as the inferred tree. -/
+def layout (t : Table) (abi : A) [ABI.Aligned abi Atom] : CLayout.Layout t.slots.length :=
+  CLayout.aggregate .struct false fun i => ABI.field abi (t.slot i).signature.atom
+
+def index? (t : Table) (name : String) : Option (Fin t.slots.length) :=
+  t.slots.findFinIdx? fun s => s.name == name
+
+def offset? (t : Table) (abi : A) [ABI.Aligned abi Atom] (name : String) : Option Nat :=
+  (t.index? name).map (t.layout abi).offset
+
+end Table
+end Silmaril.SqliteABI.ExtensionABI
