@@ -45,3 +45,12 @@ structure WrongWidth where
   v : CLayout.Ranked .long Int32
 
 #check_failure WrongWidth.instHasType
+
+structure Existing where
+  tag : UInt8
+
+instance : Blob.Image Existing := Blob.imageOfBytes fun x => Blob.uint8Bytes x.tag
+
+/-- error: 'Existing' already has a byte image, use a layout wrapper -/
+#guard_msgs in
+attribute [bytestruct] Existing

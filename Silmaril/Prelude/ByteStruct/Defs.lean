@@ -2,7 +2,6 @@ module
 
 public import Silmaril.Prelude.ByteStruct.Codec.Thms
 public import Silmaril.Prelude.CLayout.Thms
-public import Silmaril.Prelude.StructLayout.Thms
 
 /-! # Byte carriers for C layout IDs -/
 

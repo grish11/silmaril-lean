@@ -1,10 +1,23 @@
 module
 
 public import Silmaril.Prelude.ByteStruct.Defs
+public import Silmaril.Prelude.StructLayout.Thms
 
 /-! Decode a generated getter using the field's own byte codec. -/
 
 @[expose] public section
+
+namespace Silmaril.ByteStruct
+
+open StructLayout
+universe u
+variable {P : Type u} (profile : P) {S : Type} {m : Mode} {L : Schema S m}
+
+-- The selected schema fixes the alignment when a wrapper is nested.
+instance : Alignment profile (Canonical L) := ⟨L.alignment, L.alignment_pos⟩
+instance : Alignment profile (Full L) := ⟨L.alignment, L.alignment_pos⟩
+
+end Silmaril.ByteStruct
 
 namespace Silmaril.StructLayout.Getter
 

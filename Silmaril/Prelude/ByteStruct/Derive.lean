@@ -148,6 +148,8 @@ private def getters (r : Record) (layout : Expr) (group : Name) : MetaM Unit := 
 outer gaps are provably empty. Packing changes placement, never the field images. -/
 private def install (r : Record) (suffix : Name) (dynamic packed : Bool)
     (profile : Expr) (fields : Array Expr) : MetaM Expr := do
+  if (← synthInstance? (← mkAppM ``Blob.Image #[r.type])).isSome then
+    throwError "'{privateToUserName r.name}' already has a byte image, use a layout wrapper"
   let base ← makeLayout r dynamic fields
   let body ← if packed then mkAppM ``Schema.packed #[base] else pure base
   let layout ← emit r suffix body
@@ -163,8 +165,9 @@ private def install (r : Record) (suffix : Name) (dynamic packed : Bool)
       let nil ← mkListLit (mkConst ``Span) []
       if ← isDefEq padding nil then noPad? := some (← mkEqRefl nil)
   -- Dynamic lengths do not create gaps when all alignments are one.
-  let dense ← if dynamic && !packed then
-    fields.allM fun f => do isDefEq (← mkAppM ``StructLayout.Field.align #[f]) (mkNatLit 1)
+  let dense ←
+    if dynamic && !packed then
+      fields.allM fun f => do isDefEq (← mkAppM ``StructLayout.Field.align #[f]) (mkNatLit 1)
     else pure false
   let canonical := single && (packed || dense || noPad?.isSome)
   let add := fun name fn => do discard <| emit r name (← mkAppM fn #[layout]) true
@@ -292,14 +295,15 @@ private def deriveBytes (r : Record) (c : Option (Expr × Expr)) (opts : Options
     let dynamic := opts.dynamic || (← needsDynamic r)
     if c.isSome && dynamic then throwError "C records require fixed-width fields"
     let size := if dynamic then ``Blob.DynSized else ``Blob.Sized
-    let mut reqs := []
+    let mut reqs := #[]
     for f in fs do
       let rep ← provider ``StructLayout.Representative f
       let rep := if opts.packed && f.type.hasFVar && (← synthInstance? rep).isNone
         then provider ``Blob.Bytes f else pure rep
-      reqs := reqs ++ [(f, provider size f), (f, rep)]
-      if c.isNone && !opts.packed then reqs := reqs ++ [(f, mkAppM ``Alignment #[profile, f.type])]
-    require r reqs fun r => do
+      reqs := (reqs.push (f, provider size f)).push (f, rep)
+      if c.isNone && !opts.packed then
+        reqs := reqs.push (f, mkAppM ``Alignment #[profile, f.type])
+    require r reqs.toList fun r => do
       if let some (fn, deflt) := c then
         alternate r fn opts.packed
         cDefault r deflt opts.packed profile

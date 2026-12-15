@@ -126,6 +126,14 @@ def i386 := CHeader.byteLayoutAt Target.i386SysV rfl
 #guard Blob.width (Full i386) == 12
 #guard Blob.width (Canonical i386) == 12
 
+@[bytestruct]
+structure WithAlternate where
+  prefixByte : UInt8
+  inner : Full i386
+
+#guard WithAlternate.getter.inner.fixedSpan.start == 4
+#guard WithAlternate.layout.width == 16
+
 def compact (s : CHeader) : Canonical i386.packed := ⟨s⟩
 
 #guard (Blob.bytes (compact ⟨7, 0x0102030405060708⟩)).data == #[7, 8, 7, 6, 5, 4, 3, 2, 1]
@@ -145,6 +153,11 @@ def oneAlign : ABI.LayoutFn CScalar :=
 #guard (CHeader.layout oneAlign).size == 9
 example : (CHeader.byteLayoutAt oneAlign rfl).width = (CHeader.layout oneAlign).size :=
   CHeader.width_eqAt oneAlign rfl
+
+theorem translate_ids {ι A : Type} (abi : A) [ABI.Aligned abi ι] (code : CScalar → ι)
+    (h : ∀ id, ABI.SameLayout Target.x86_64SysV id abi (code id)) :
+    CHeader.defaultLayout = (CHeader.record.map code).layout abi :=
+  CLayout.Record.layout_map code h CHeader.record
 
 @[c_struct packed]
 structure CBox (α : Type) where

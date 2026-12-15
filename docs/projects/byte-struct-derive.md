@@ -61,6 +61,9 @@ def compact (s : Stamp) : StructLayout.Canonical i386.packed := ⟨s⟩
 `Stamp.record` describes C type IDs. `Stamp.defaultLayout` uses x86-64 System V
 unless `layout=profile` selects another default. `Stamp.layout abi` accepts
 any `ABI.Aligned abi ScalarABI.CScalar`, including a custom table.
+For another vocabulary of IDs, use `(Stamp.record.map code).layout abi`.
+`CLayout.Record.layout_map` proves layout equality if the translation
+preserves each leaf's size and alignment.
 `CLayout.Ranked .long Int64` makes a C rank explicit. A concrete field
 without a fixed codec yields geometry only.
 
@@ -73,7 +76,8 @@ It neither converts scalars nor recursively re-encodes a nested carrier.
 
 The default here occupies 16 bytes, `i386` occupies 12 and `i386.packed`
 occupies 9. Wrap the value in `Full L` or `Canonical L` to use another
-layout without changing global instances. For one layout,
+layout without changing global instances. A nested wrapper uses the
+alignment of its selected schema. For one layout,
 [inclusion and normalization](../../Silmaril/Prelude/StructLayout/Morphisms/Thms.lean)
 preserve and reflect image membership respectively. Changing layouts can
 change the bytes even when the underlying value is unchanged.
