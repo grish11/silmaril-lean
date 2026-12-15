@@ -23,6 +23,64 @@ public theorem counts (xs : List (Option Int32)) :
   | cons x xs ih => cases x <;> simp_all <;> omega
 
 /-- Both encodings have the same raw definitions and V2 size checks. -/
+private theorem prepareBody {xs : List (Option Int32)} {defs : Bytes} {suffix out : List UInt8} {f : Page.Frame}
+    (codec : Payload.Codec) (tag : Int) (flag : Bool)
+    (supported : codec = .uncompressed ∨ codec = .snappy)
+    (wire : PageBody.Expands (if flag then codec else .uncompressed) suffix out)
+    (payload : (body s f).toList = defs.toList ++ suffix)
+    (levels : FlatPage.MaskWire layout xs.length defs (xs.map Option.isSome))
+    (small : defs.length + suffix.length < 2 ^ 31)
+    (outSmall : defs.length + out.length < 2 ^ 31)
+    (stored : defs.length + suffix.length ≤ l.scalar.compressedBytes)
+    (expanded : defs.length + out.length ≤ l.scalar.uncompressedBytes)
+    (count : xs.length < Hybrid.runLimit) (slots : xs.length ≤ l.scalar.levels.values)
+    (cap : defs.length ≤ l.scalar.levels.bytes) :
+    let n := defs.length + suffix.length
+    let k := defs.length + out.length
+    let p : ScalarPage.Parameters :=
+      ⟨⟨n, k⟩, ⟨0, if layout == .required then 0 else 1⟩, xs.length, codec.id, tag,
+        .v2 (xs.countP Option.isNone) xs.length 0 defs.length (some flag)⟩
+    ScalarPage.prepareFor tag p l.scalar (body s f) = .ok ⟨xs.map Option.isSome, .ofList out⟩ := by
+  intro n k p
+  have size : (body s f).length = n := by
+    rw [← Bytes.length_toList, payload, List.length_append, Bytes.length_toList]
+  have shape : p.schema.layout? = some layout := by cases layout <;> rfl
+  have valid : ScalarPage.validateFor tag p l.scalar (body s f) = .ok layout := by
+    simp [ScalarPage.validateFor, p, n, k, size, Nat.not_le.mpr small, Nat.not_le.mpr outSmall,
+      Nat.not_lt.mpr stored, Nat.not_lt.mpr expanded, Nat.not_le.mpr count,
+      Nat.not_lt.mpr slots] at shape ⊢
+    rw [shape]
+  have extent : defs.length ≤ n := Nat.le_add_right _ _
+  have split : ScalarPage.splitV2 p.sizes l.scalar.levels.bytes 0 defs.length
+      (body s f) = .ok (defs, suffix) :=
+    ScalarPage.splitV2_ok_iff.mpr ⟨rfl, extent, Nat.le_add_right _ _, size, cap, rfl, payload⟩
+  have mask := FlatPage.readMask_ok_iff.mpr ⟨count, slots, cap, levels⟩
+  have len : suffix.length = n - defs.length := by simp [n]
+  have len' : out.length = k - defs.length := by simp [k]
+  have decode (c : Payload.Codec) (ok : c = .uncompressed ∨ c = .snappy)
+      (expands : PageBody.Expands c suffix out) :
+      Payload.decode (l.scalar.payloadBounds p.sizes defs.length) c.id suffix = .ok out := by
+    rcases ok with rfl | rfl
+    · exact (PageBody.decode_specified_iff (codec := .uncompressed) trivial).mpr
+        ⟨expands, len, Nat.le_trans (Nat.sub_le _ _) stored, len', Nat.le_trans (Nat.sub_le _ _) expanded⟩
+    · exact PageBody.decode_snappy_iff.mpr
+        ⟨expands, len, Nat.le_trans (Nat.sub_le _ _) stored, len', Nat.le_trans (Nat.sub_le _ _) expanded⟩
+  have raw : Payload.decode (l.scalar.payloadBounds p.sizes defs.length)
+      (ScalarPage.v2Codec codec.id (some flag)) suffix = .ok out := by
+    cases flag with
+    | false => exact decode .uncompressed (.inl rfl) wire
+    | true => exact decode codec supported wire
+  obtain ⟨yes, total⟩ := counts xs
+  have present : (xs.map Option.isSome).count true = xs.length - xs.countP Option.isNone := by omega
+  change ScalarPage.prepareFor tag p _ _ = _
+  simp only [ScalarPage.prepareFor, valid, bind, Except.bind]
+  change ScalarPage.prepareV2 p _ _ (xs.countP Option.isNone) xs.length 0
+    defs.length (some flag) _ = _
+  simp only [ScalarPage.prepareV2, show p.numValues = xs.length from rfl,
+    show p.codec = codec.id from rfl, show ¬ xs.length < xs.countP Option.isNone by omega,
+    split, mask, present, raw, ne_eq, not_true_eq_false, ↓reduceIte,
+    Except.mapError, bind, Except.bind, pure, Except.pure]
+
 public theorem prepare {xs : List (Option Int32)} {defs : Bytes} {suffix : List UInt8} {f : Page.Frame}
     (tag : Int) (flag : Bool) (payload : (body s f).toList = defs.toList ++ suffix)
     (levels : FlatPage.MaskWire layout xs.length defs (xs.map Option.isSome))
@@ -35,39 +93,9 @@ public theorem prepare {xs : List (Option Int32)} {defs : Bytes} {suffix : List 
     let p : ScalarPage.Parameters :=
       ⟨⟨n, n⟩, ⟨0, if layout == .required then 0 else 1⟩, xs.length, 0, tag,
         .v2 (xs.countP Option.isNone) xs.length 0 defs.length (some flag)⟩
-    ScalarPage.prepareFor tag p l.scalar (body s f) = .ok ⟨xs.map Option.isSome, .ofList suffix⟩ := by
-  intro n p
-  have size : (body s f).length = n := by
-    rw [← Bytes.length_toList, payload, List.length_append, Bytes.length_toList]
-  have shape : p.schema.layout? = some layout := by cases layout <;> rfl
-  have valid : ScalarPage.validateFor tag p l.scalar (body s f) = .ok layout := by
-    simp [ScalarPage.validateFor, p, n, size, Nat.not_le.mpr small,
-      Nat.not_lt.mpr stored, Nat.not_lt.mpr expanded, Nat.not_le.mpr count,
-      Nat.not_lt.mpr slots] at shape ⊢
-    rw [shape]
-  have extent : defs.length ≤ n := Nat.le_add_right _ _
-  have split : ScalarPage.splitV2 p.sizes l.scalar.levels.bytes 0 defs.length
-      (body s f) = .ok (defs, suffix) :=
-    ScalarPage.splitV2_ok_iff.mpr ⟨rfl, extent, extent, size, cap, rfl, payload⟩
-  have mask := FlatPage.readMask_ok_iff.mpr ⟨count, slots, cap, levels⟩
-  have codec : ScalarPage.v2Codec 0 (some flag) = Payload.Codec.uncompressed.id := by
-    cases flag <;> rfl
-  have len : suffix.length = n - defs.length := by simp [n]
-  have raw : Payload.decode (l.scalar.payloadBounds p.sizes defs.length)
-      (ScalarPage.v2Codec 0 (some flag)) suffix = .ok suffix := by
-    rw [codec]
-    exact (PageBody.decode_specified_iff (codec := .uncompressed) trivial).mpr
-      ⟨rfl, len, Nat.le_trans (Nat.sub_le _ _) stored, len, Nat.le_trans (Nat.sub_le _ _) expanded⟩
-  obtain ⟨yes, total⟩ := counts xs
-  have present : (xs.map Option.isSome).count true = xs.length - xs.countP Option.isNone := by omega
-  change ScalarPage.prepareFor tag p _ _ = _
-  simp only [ScalarPage.prepareFor, valid, bind, Except.bind]
-  change ScalarPage.prepareV2 p _ _ (xs.countP Option.isNone) xs.length 0
-    defs.length (some flag) _ = _
-  simp only [ScalarPage.prepareV2, show p.numValues = xs.length from rfl,
-    show p.codec = 0 from rfl, show ¬ xs.length < xs.countP Option.isNone by omega,
-    split, mask, present, raw, ne_eq, not_true_eq_false, ↓reduceIte,
-    Except.mapError, bind, Except.bind, pure, Except.pure]
+    ScalarPage.prepareFor tag p l.scalar (body s f) = .ok ⟨xs.map Option.isSome, .ofList suffix⟩ :=
+  prepareBody .uncompressed tag flag (.inl rfl) (by cases flag <;> rfl) payload levels
+    small small stored expanded count slots cap
 
 public theorem required {xs : List (Option Int32)} {defs : Bytes}
     (mask : FlatPage.MaskWire layout xs.length defs (xs.map Option.isSome)) (h : layout = .required) :
