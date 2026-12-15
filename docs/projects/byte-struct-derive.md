@@ -6,7 +6,8 @@ a record. The generated definitions and proofs use the ordinary
 
 ```lean
 module
-public import Silmaril.Prelude.ByteStruct.Derive
+public import Silmaril.Prelude.ByteStruct.Thms
+import Silmaril.Prelude.ByteStruct.Derive
 @[expose] public section
 open Silmaril
 

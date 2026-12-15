@@ -104,6 +104,7 @@ tests/formats/c-layout/check.sh
 export LEAN_NUM_THREADS=1
 driver=tools/compiler-explorer/Replay.lean
 targets="Silmaril.Prelude.LayoutTree Silmaril.Proofs.Prelude.LayoutTree"
+targets+=" Silmaril.Prelude.ByteStruct.Thms Silmaril.Prelude.ByteStruct.PrivateImport"
 targets+=" Silmaril.Prelude.ByteStruct.Derive Silmaril.Prelude.ByteStruct.Examples"
 targets+=" Silmaril.Prelude.ByteStruct.Diagnostics Silmaril.Prelude.ByteStruct.Axioms"
 modules=$(SILMARIL_REPLAY_TARGETS="$targets" lake env lean -DwarningAsError=true "$driver")
