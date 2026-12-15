@@ -6,6 +6,9 @@ of `Address w p e` is `raw : UInt64`. The indices select a width, a part
 (`.both`, `.low` or `.high`) and an endpoint policy (`.full` or `.interior`).
 The remaining fields `inRange` and `allowed` are proofs.
 
+The [virtual pointer wrappers](../../formats/fixed-width-niches.md#virtual-pointers)
+add null policies and certified fixed-width byte images.
+
 ## Canonicality
 
 For width *n* the low half is [0, 2ⁿ⁻¹) and the high half is

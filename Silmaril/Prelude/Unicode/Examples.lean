@@ -8,17 +8,18 @@ meta import Silmaril.Prelude.Unicode.Thms
 namespace Silmaril.Blob
 
 example : UniquePrefixes Char := inferInstance
+example : UniquePrefixes UTF8 := inferInstance
 example : UniquePrefixes UTF16 := inferInstance
 example : UniquePrefixes UTF32 := inferInstance
 
-example (s : String) (h : s ≠ "") : ∃ n, UniquePrefix Char s n := utf8_prefix s h
+example (s : String) (h : s ≠ "") : ∃ n, UniquePrefix UTF8 s n := utf8_prefix s h
 example (s : String) (h : s ≠ "") : ∃ n, UniquePrefix UTF16 (s.toList.map UTF16.mk) n :=
   UTF16.prefix s h
 example (s : String) (h : s ≠ "") : UniquePrefix UTF32 (s.toList.map UTF32.mk) 4 :=
   UTF32.prefix s h
 
-example (cs : List Char) : Framed .unique cs (String.ofList cs).toUTF8 :=
-  utf8_bytes_eq cs ▸ uniqueListImage_iff.1 (Bytes.spec cs).mem
+example (cs : List Char) : Framed .unique (cs.map UTF8.mk) (String.ofList cs).toUTF8 :=
+  utf8_bytes_eq cs ▸ uniqueListImage_iff.1 (Bytes.spec (cs.map UTF8.mk)).mem
 
 example (xs : List UTF16) : Framed .unique xs (bytes xs) :=
   uniqueListImage_iff.1 (Bytes.spec xs).mem
@@ -32,39 +33,41 @@ private theorem no_empty {S : Type} [Image S] [DynSized S] (pos : ∀ x : S, 0 <
   obtain ⟨x, rfl⟩ := (sizeSupport_iff n).1 h.sizeSupport
   exact Nat.not_lt_of_ge h.bound (pos x)
 
-example : ¬ ∃ n, ValidPrefix Char ByteArray.empty n := no_empty Char.utf8Size_pos
+example : ¬ ∃ n, ValidPrefix UTF8 ByteArray.empty n := no_empty fun x => x.char.utf8Size_pos
 example : ¬ ∃ n, ValidPrefix UTF16 ByteArray.empty n := no_empty UTF16.length_pos
 example : ¬ ∃ n, ValidPrefix UTF32 ByteArray.empty n := no_empty fun _ => Nat.zero_lt_succ 3
 
 private theorem no_utf8 {b : ByteArray} (bad : b.utf8DecodeChar? 0 = none) :
-    ¬ ∃ n, ValidPrefix Char b n := by
+    ¬ ∃ n, ValidPrefix UTF8 b n := by
   rintro ⟨_, h⟩
   obtain ⟨_, dec, _⟩ := utf8_validPrefix_iff.1 h
   simp [bad] at dec
 
 -- Overlong NUL, a surrogate, a truncated supplementary scalar, and a value above U+10FFFF.
-example : ¬ ∃ n, ValidPrefix Char [0xc0, 0x80].toByteArray n := no_utf8 (by decide +kernel)
-example : ¬ ∃ n, ValidPrefix Char [0xed, 0xa0, 0x80].toByteArray n := no_utf8 (by decide +kernel)
-example : ¬ ∃ n, ValidPrefix Char [0xf0, 0x90, 0x80].toByteArray n := no_utf8 (by decide +kernel)
-example : ¬ ∃ n, ValidPrefix Char [0xf4, 0x90, 0x80, 0x80].toByteArray n :=
+example : ¬ ∃ n, ValidPrefix UTF8 [0xc0, 0x80].toByteArray n := no_utf8 (by decide +kernel)
+example : ¬ ∃ n, ValidPrefix UTF8 [0xed, 0xa0, 0x80].toByteArray n := no_utf8 (by decide +kernel)
+example : ¬ ∃ n, ValidPrefix UTF8 [0xf0, 0x90, 0x80].toByteArray n := no_utf8 (by decide +kernel)
+example : ¬ ∃ n, ValidPrefix UTF8 [0xf4, 0x90, 0x80, 0x80].toByteArray n :=
   no_utf8 (by decide +kernel)
 
 -- A correct prefix followed by an invalid byte is still a correct prefix.
-example : UniquePrefix Char [0, 0xff].toByteArray 1 :=
+example : UniquePrefix UTF8 [0, 0xff].toByteArray 1 :=
   (utf8_validPrefix_iff.2 ⟨Char.ofNat 0, by decide +kernel, by decide⟩).unique
 
 private def edges : List Char :=
   [0, 0x7f, 0x80, 0x7ff, 0x800, 0xd7ff, 0xe000, 0xfeff, 0xffff, 0x10000, 0x10ffff].map Char.ofNat
 
-#guard edges.map byteLength == [1, 1, 2, 2, 3, 3, 3, 3, 3, 4, 4]
+#guard byteLength edges == 44
+#guard (edges.map UTF8.mk).map byteLength == [1, 1, 2, 2, 3, 3, 3, 3, 3, 4, 4]
 #guard (edges.map UTF16.mk).map byteLength == [2, 2, 2, 2, 2, 2, 2, 2, 2, 4, 4]
 #guard byteLength (edges.map UTF32.mk) == 44
-#guard bytes edges == (String.ofList edges).toUTF8
+#guard bytes edges == bytes (edges.map UTF32.mk)
+#guard bytes (edges.map UTF8.mk) == (String.ofList edges).toUTF8
 #guard bytes ([] : List Char) == ByteArray.empty && bytes ([] : List UTF16) == ByteArray.empty &&
   bytes ([] : List UTF32) == ByteArray.empty
 
 private def sample : List Char := [0, 0x10000, 0x10ffff].map Char.ofNat
-#guard bytes sample == [0, 0xf0, 0x90, 0x80, 0x80, 0xf4, 0x8f, 0xbf, 0xbf].toByteArray
+#guard bytes (sample.map UTF8.mk) == [0, 0xf0, 0x90, 0x80, 0x80, 0xf4, 0x8f, 0xbf, 0xbf].toByteArray
 #guard bytes (sample.map UTF16.mk) == [0, 0, 0, 0xd8, 0, 0xdc, 0xff, 0xdb, 0xff, 0xdf].toByteArray
 #guard bytes (sample.map UTF32.mk) == [0, 0, 0, 0, 0, 0, 1, 0, 0xff, 0xff, 0x10, 0].toByteArray
 #guard bytes [UTF16.mk (Char.ofNat 0xfeff)] == [0xff, 0xfe].toByteArray

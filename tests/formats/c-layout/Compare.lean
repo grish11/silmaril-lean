@@ -1,6 +1,8 @@
 module
 import Silmaril.Prelude.CLayout.Examples
+import Silmaril.Prelude.LayoutTree.Traversal.Defs
 meta import Silmaril.Prelude.CLayout.Examples
+meta import Silmaril.Prelude.LayoutTree.Traversal.Defs
 
 open Silmaril.CLayout Silmaril.CLayout.Examples
 
@@ -26,5 +28,9 @@ public def main (args : List String) : IO Unit := do
     check s!"_Alignof({name})" align
     for (field, off) in fields.zip offsets do
       check s!"__builtin_offsetof({name}, {field})" off
-  check "__builtin_offsetof(Packed, xs[1].x)"
-    (((envelope true).layout abi).offset 2 + (inner.layout abi).size + (inner.layout abi).offset 1)
+  let tree := Silmaril.LayoutTree.resolve abi (envelope true).ty
+  let some x := tree.leafAt? [2, 1, 1] | throw (IO.userError "missing xs[1].x")
+  unless x.offset == ((envelope true).layout abi).offset 2 + (inner.layout abi).size +
+      (inner.layout abi).offset 1 do
+    throw (IO.userError "nested offset disagrees with direct member placements")
+  check "__builtin_offsetof(Packed, xs[1].x)" x.offset

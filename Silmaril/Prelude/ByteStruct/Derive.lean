@@ -198,9 +198,55 @@ private def withABI (r : Record) (k : Record → Expr → MetaM Unit) : MetaM Un
       withLocalDecl `inst .instImplicit aligned fun inst =>
         k { r with params := r.params ++ #[a, abi, inst] } abi
 
+private def checkDefault (r : Record) : MetaM Unit := do
+  if (← synthInstance? (← mkAppM ``HasLayout #[r.type])).isSome then
+    throwError "'{privateToUserName r.name}' already has a HasLayout"
+
+/-- Delay labels of polymorphic fields until their types are instantiated. -/
+private def withNames (r : Record) (types : List Expr) (k : Record → MetaM Unit) : MetaM Unit := do
+  match types with
+  | [] => k r
+  | ty :: rest =>
+    withLocalDecl `names .instImplicit (← mkAppM ``LayoutTree.HasNames #[ty]) fun inst =>
+      withNames { r with params := r.params.push inst } rest k
+
+/-- Register evidence only when the actual provider reduces to a product.
+An unknown field or embedded union leaves the DNF path available. -/
+private def emitConj (r : Record) (ctor : Expr) (suffix : Name) : MetaM Unit := do
+  let expected := (← whnf (← inferType ctor)).bindingDomain!
+  let proof ← mkEqRefl (toExpr true)
+  if ← withDefault (isDefEq expected (← inferType proof)) then
+    discard <| emit r suffix (mkApp ctor proof) true
+
+private def cTree (r : Record) (profile : Expr) : MetaM Unit := do
+  discard <| emit r `instHasLayout
+    (← mkAppOptM ``LayoutTree.selectedLayout #[none, some profile, none, some r.type, none]) true
+  let fields := r.fields.toList
+  let params := ((fields.map Field.type).filter Expr.hasFVar).eraseDups
+  withNames r params fun r => do
+    let labels ← mkListLit (mkConst ``String) (fields.map fun f => mkStrLit f.name.toString)
+    let children ← fields.mapM fun f => mkAppOptM ``LayoutTree.HasNames.names #[some f.type, none]
+    let children ← mkListLit (mkConst ``LayoutTree.Names) children
+    let names ← mkAppM ``LayoutTree.Names.fields
+      #[mkNatLit fields.length, ← mkAppM ``List.get #[labels], ← mkAppM ``List.get #[children]]
+    discard <| emit r `instHasNames
+      (← mkAppOptM ``LayoutTree.HasNames.mk #[some r.type, some names]) true
+    withABI r fun r abi => do
+      discard <| emit r `instHasLayoutTreeIn
+        (← mkAppOptM ``LayoutTree.namedTreeIn #[none, some abi, none, some r.type, none, none]) true
+      emitConj r (← mkAppOptM ``HasConjLayoutTreeIn.mk
+        #[none, some abi, some r.type, some (mkConst ``ScalarABI.CScalar), none, none])
+        `instHasConjLayoutTreeIn
+    discard <| emit r `instHasLayoutTree
+      (← mkAppOptM ``LayoutTree.selectedTree #[none, some profile, none, some r.type, none, none]) true
+
+    emitConj r (← mkAppOptM ``HasConjLayoutTree.mk
+      #[some r.type, some (mkConst ``ScalarABI.CScalar), none, none]) `instHasConjLayoutTree
+
 private def cRecord (r : Record) (packed : Bool) (profile : Expr) : MetaM (Expr × Expr) := do
   if (← synthInstance? (← mkAppM ``CLayout.HasType #[r.type])).isSome then
     throwError "'{privateToUserName r.name}' already has a CLayout.HasType"
+  checkDefault r
   let ids := mkConst ``ScalarABI.CScalar
   let n := mkNatLit r.fields.size
   let tags ← r.fields.mapM fun f => mkAppOptM ``CLayout.HasType.ty #[some f.type, none]
@@ -215,6 +261,7 @@ private def cRecord (r : Record) (packed : Bool) (profile : Expr) : MetaM (Expr 
     discard <| emit r `layout layout
   let layout ← mkAppOptM ``CLayout.Record.layout #[none, none, none, some record, some profile, none]
   let deflt ← emit r `defaultLayout layout
+  cTree r profile
   return (mkAppN (mkConst (r.name ++ `layout)) r.params, deflt)
 
 private def cSize (profile : Expr) (f : Field) : MetaM Expr := do
@@ -317,7 +364,13 @@ private def deriveBytes (r : Record) (c : Option (Expr × Expr)) (opts : Options
         cDefault r deflt opts.packed profile
       else
         let fields ← r.fields.mapM fun f => field f dynamic opts.packed profile
-        discard <| install r `layout dynamic opts.packed profile fields
+        unless dynamic do checkDefault r
+        let layout ← install r `layout dynamic opts.packed profile fields
+        unless dynamic do
+          let storage ← mkAppM ``OffsetSet.Placement.Field.mk
+            #[← mkAppM ``Schema.width #[layout], ← mkAppM ``Schema.alignment #[layout],
+              ← mkAppM ``Schema.alignment_pos #[layout]]
+          discard <| emit r `instHasLayout (← mkAppOptM ``HasLayout.mk #[some r.type, some storage]) true
 
 /-- C type IDs suffice for geometry; executable support additionally needs
 a fixed image, width and a representative for every concrete field. -/
