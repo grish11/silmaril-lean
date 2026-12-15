@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2.Defs
+public import Silmaril.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2.Fallback.Defs
 import Silmaril.Proofs.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2.Group
 import all Silmaril.Formats.Parquet.Snapshot.Defs
 import Silmaril.Formats.Parquet.Snapshot.FlatInt32Dictionary.ToIpc.Thms
@@ -18,7 +19,21 @@ open Silmaril.Formats Silmaril.Formats.Parquet Silmaril.Relational
 open Silmaril.Formats.Parquet.Snapshot.FlatInt32Dictionary
 open Silmaril.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2
 
-variable {l : Limits} (f : File l)
+namespace Fallback
+
+public theorem indexed_groups {l : Limits} (f : File l) :
+    List.Forall₂ (V2.Fallback.GroupWire l f.bytes f.footer.start f.fields) f.metadata.rowGroups f.parts :=
+  f.ordered.imp fun _ _ w => of_indexed w
+
+/-- Dictionary-only files keep the same bytes, descriptor, limits and table. -/
+@[expose] public def embed {l : Limits} (f : File l) : V2.Fallback.File l :=
+  ⟨f.bytes, f.footer, f.metadata, f.framed, f.wire, f.valid, f.root, f.fields, f.shape, f.parts,
+    indexed_groups f⟩
+
+public theorem budgets {l : Limits} (f : File l) (h : f.Fits) : (embed f).Fits :=
+  ⟨h.bytes, h.columns, h.groups, h.rows, h.cells, h.group⟩
+
+variable {l : Limits} (f : V2.Fallback.File l)
 
 private theorem shape : 0 < f.fields.length ∧ (f.fields.map (·.name)).Nodup := by
   obtain ⟨_, leaves, eq, _, _, _, _, pos, names, _⟩ := f.valid.schema
@@ -36,7 +51,7 @@ public theorem counts :
     f.parts.map List.length = f.metadata.rowGroups.map (·.numRows.toNat) ∧
       f.metadata.numRows = (f.parts.flatten.length : Int) := by
   have aux {gs : List Footer.RowGroup} {ps : List (Rows f.fields)}
-      (all : List.Forall₂ (GroupWire l f.bytes f.footer.start f.fields) gs ps)
+      (all : List.Forall₂ (V2.Fallback.GroupWire l f.bytes f.footer.start f.fields) gs ps)
       (nonneg : ∀ g ∈ gs, 0 ≤ g.numRows) :
       ps.map List.length = gs.map (·.numRows.toNat) ∧
         (gs.map (·.numRows)).sum = (ps.flatten.length : Int) := by
@@ -136,5 +151,44 @@ public theorem readback (fits : f.Fits) {ipc : Arrow.ObservationLimits} {output 
     rfl
   · rw [fields, rows, List.map_map]
     simp only [Function.comp_def, ToIpc.batchInput_observe]
+
+end Fallback
+
+variable {l : Limits} (f : File l)
+
+public theorem counts :
+    f.parts.map List.length = f.metadata.rowGroups.map (·.numRows.toNat) ∧
+      f.metadata.numRows = (f.parts.flatten.length : Int) :=
+  Fallback.counts (Fallback.embed f)
+
+public theorem source (fits : f.Fits) :
+    let decode := Internal.decodeGroup l (ToIpc.schema f.fields) f.fields
+    ∃ sn, Snapshot.check (Failure := Error) l.plain.snapshot f.bytes = .ok sn ∧
+      sn.bytes = f.bytes ∧ sn.footer = f.footer ∧ sn.metadata = f.metadata ∧
+      ToIpc.openSource l (f.fields.map ToIpc.ipcField) f.bytes = .ok ⟨sn, f.fields, decode⟩ ∧
+      (List.range sn.groupCount).mapM (sn.readGroup decode) = .ok f.parts :=
+  Fallback.source (Fallback.embed f) (Fallback.budgets f fits)
+
+public theorem events (fits : f.Fits) :
+    readAll l (ToIpc.schema f.fields) f.bytes =
+      .ok ⟨ToIpc.schema f.fields, ⟨f.parts.map AlignedColumns.ofRows, .eos⟩⟩ ∧
+    (readAll l (ToIpc.schema f.fields) f.bytes).collect = .ok ⟨f.denote, .eos⟩ :=
+  Fallback.events (Fallback.embed f) (Fallback.budgets f fits)
+
+public theorem convert (fits : f.Fits) (ipc : Arrow.ObservationLimits) :
+    ToIpc.convert l ipc (f.fields.map ToIpc.ipcField) f.bytes =
+      (Arrow.StreamWriter.emit ipc (f.fields.map ToIpc.ipcField)
+        (f.parts.map (ToIpc.batchInput f.fields))).mapError ToIpc.Error.writer :=
+  Fallback.convert (Fallback.embed f) (Fallback.budgets f fits) ipc
+
+public theorem readback (fits : f.Fits) {ipc : Arrow.ObservationLimits} {output : KBytes}
+    (written : Arrow.StreamWriter.emit ipc (f.fields.map ToIpc.ipcField)
+      (f.parts.map (ToIpc.batchInput f.fields)) = .ok output) :
+    ToIpc.convert l ipc (f.fields.map ToIpc.ipcField) f.bytes = .ok output ∧
+      ∃ stream, Arrow.readStream ipc.ipc output = .ok stream ∧
+        stream.fields = f.fields.map ToIpc.ipcField ∧
+        stream.batches.map (·.metadata.rowCount) = f.metadata.rowGroups.map (·.numRows.toNat) ∧
+        Arrow.readRows ipc output = .ok ⟨stream.fields, f.parts.map (ToIpc.ipcRows f.fields)⟩ :=
+  Fallback.readback (Fallback.embed f) (Fallback.budgets f fits) written
 
 end Silmaril.Proofs.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2

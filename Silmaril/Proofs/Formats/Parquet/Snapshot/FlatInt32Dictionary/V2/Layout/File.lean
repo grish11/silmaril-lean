@@ -1,7 +1,11 @@
 module
 
 public import Silmaril.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2.Layout.Defs
+public import Silmaril.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2.Fallback.Layout.Defs
 import Silmaril.Proofs.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2.Layout.Column
+import Silmaril.Proofs.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2.Fallback.Layout.Column
+import Silmaril.Proofs.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2.File
+import Silmaril.Formats.Parquet.DictionaryChunk.V2.Fallback.Thms
 import Silmaril.Formats.Parquet.DictionaryChunk.Thms
 import Silmaril.Formats.Parquet.DictionaryChunk.V2.Thms
 import Silmaril.Formats.Parquet.Page.Header.Wire.Chain.Thms
@@ -31,7 +35,9 @@ public theorem groupTotals_iff {g : Footer.RowGroup} {ps : List Chunk}
     sum all Footer.ColumnMetadata.totalCompressedSize storedChunkBytes (fun _ _ h => h.2.1),
     sum all Footer.ColumnMetadata.totalUncompressedSize rawChunkBytes (fun _ _ h => h.2.2)]
 
-variable {l : Snapshot.FlatInt32Dictionary.Limits} (file : File l)
+open DictionaryChunk.V2.Fallback (Data ColumnWire)
+
+variable {l : Snapshot.FlatInt32Dictionary.Limits} (file : Snapshot.FlatInt32Dictionary.V2.Fallback.File l)
 
 private abbrev Reads (p : Chunk) : Prop :=
   Page.readChunk l.dictionary.page file.bytes p.span = .ok p.frames
@@ -42,16 +48,25 @@ private abbrev Matches (c : Footer.ColumnChunk) (p : Chunk) : Prop :=
 private abbrev Groups (gs : List Footer.RowGroup) (ps : List (List Chunk)) : Prop :=
   List.Forall₂ (fun g xs => FrameTotals g xs ∧ List.Forall₂ (Matches file) g.columns xs) gs ps
 
+private abbrev DeclaredAt (g : Footer.RowGroup) (i : Fin file.fields.length) (c : Footer.ColumnChunk) : Prop :=
+  ∀ span d bs, ColumnWire l.dictionary file.bytes file.footer.start file.fields[i.val] g.numRows.toNat
+    c.metadata span d bs → Snapshot.FlatInt32Dictionary.V2.Fallback.Layout.Declared
+      file.fields[i.val].layout g.numRows.toNat bs c.metadata
+
+-- The ordinal supplies at least one wire. Any other wire there has the
+-- same span and original frames by determinism, even if its caches differ.
 private theorem columnAt {g : Footer.RowGroup} (hg : g ∈ file.metadata.rowGroups)
     (i : Fin file.fields.length) {c : Footer.ColumnChunk} (hc : g.columns[i.val]? = some c) :
     ∃ p : Chunk, Page.columnSpan file.footer.start c.metadata = some p.span ∧ Reads file p ∧
-      (Declared file.fields[i.val].layout g.numRows.toNat c.metadata ↔ Accounted c.metadata p.frames) := by
+      (DeclaredAt file g i c ↔ Accounted c.metadata p.frames) := by
   obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hg
   obtain ⟨_, span, d, bs, loc, wire, _⟩ := file.ordered.get hj (file.ordered.length_eq ▸ hj) i
   cases Option.some.inj (loc.symm.trans hc)
-  exact ⟨⟨span, d.frame :: bs.map DictionaryChunk.V2.Block.frame⟩,
-    (DictionaryChunk.read_admitted (DictionaryChunk.V2.read_wire wire)).interval,
-    Page.HeaderWire.readChunk_dictionary wire.frames, declared_iff wire⟩
+  have pos := (DictionaryChunk.read_admitted (DictionaryChunk.V2.Fallback.read_wire wire)).interval
+  have read := Page.HeaderWire.readChunk_dictionary wire.first.frames
+  refine ⟨⟨span, d.frame :: bs.map Data.frame⟩, pos, read,
+    fun h => (Fallback.Layout.declared_iff wire).mp (h _ _ _ wire), ?_⟩
+  exact fun acc => Fallback.Layout.declared_of_wire wire ((Fallback.Layout.declared_iff wire).mpr acc)
 
 private theorem assemble {α β : Type} {rel : α → β → Prop} {xs : List α}
     (all : ∀ x ∈ xs, ∃ y, rel x y) : ∃ ys, List.Forall₂ rel xs ys := by
@@ -97,7 +112,7 @@ private theorem locations {gs : List Footer.RowGroup} {ps : List (List Chunk)} (
     intro p hp
     exact (List.mem_append.mp hp).elim (read p) (ih.2 p)
 
-public theorem layout_iff : file.LocalLayout ↔ file.LayoutRead := by
+public theorem fallback_layout_iff : file.LocalLayout ↔ file.LayoutRead := by
   constructor
   · intro h
     obtain ⟨ps, all⟩ := groups file h
@@ -129,5 +144,25 @@ public theorem layout_iff : file.LocalLayout ↔ file.LayoutRead := by
     · intro g hg
       obtain ⟨_, totals, pairs⟩ := here g hg
       exact (groupTotals_iff (pairs.imp fun _ _ p => p.2.2)).mpr totals
+
+-- On the original profile there is always an indexed page.
+public theorem layout_iff (file : File l) : file.LocalLayout ↔ file.LayoutRead := by
+  change file.LocalLayout ↔ (Fallback.embed file).LayoutRead
+  rw [← fallback_layout_iff]
+  constructor
+  · intro h
+    refine ⟨?_, h.groups, h.separate⟩
+    intro g hg i c hc span d bs _
+    obtain ⟨⟨plain, ids, levels⟩, size⟩ := h.columns g hg i c hc
+    exact ⟨⟨plain, fun _ _ => ids, levels⟩, size⟩
+  · intro h
+    refine ⟨?_, h.groups, h.separate⟩
+    intro g hg i c hc
+    obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hg
+    obtain ⟨_, span, d, bs, loc, wire, _⟩ := file.ordered.get hj (file.ordered.length_eq ▸ hj) i
+    cases Option.some.inj (loc.symm.trans hc)
+    obtain ⟨⟨plain, ids, levels⟩, size⟩ := h.columns _ hg i _ hc _ _ _ (DictionaryChunk.V2.Fallback.of_indexed wire)
+    obtain ⟨b, mem⟩ := List.exists_mem_of_ne_nil bs wire.nonempty
+    exact ⟨⟨plain, ids b (List.mem_map_of_mem mem), levels⟩, size⟩
 
 end Silmaril.Proofs.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2.Layout
