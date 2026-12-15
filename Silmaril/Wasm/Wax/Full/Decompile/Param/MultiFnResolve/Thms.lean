@@ -146,4 +146,16 @@ theorem resolveToCore_ktrees_via (fs : List (String Ã— KFn)) (hlen : fs.length â
     resolveToCore (ktreesLowered fs) = .ok (ktreesMod fs) :=
   Proofs.Wasm.Wax.Full.Decompile.Param.MultiFnResolveP.resolveToCore_ktrees_multi fs hlen hc
 
+theorem ResolvesBodyC.labelNames {nf n : Nat} {body : List Target.TInstr} {bb : List Target.BInstr}
+    (h : ResolvesBodyC nf n body bb) : Resolve.labelNames body = [] :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.MultiFnResolveP.labelNames_c h
+
+theorem ResolvesBodyC.refFuncs {nf n : Nat} {body : List Target.TInstr} {bb : List Target.BInstr}
+    (h : ResolvesBodyC nf n body bb) : Resolve.refFuncs body = [] :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.MultiFnResolveP.refFuncs_c h
+
+theorem ResolvesBodyC.detachHints {nf n : Nat} {body : List Target.TInstr} {bb : List Target.BInstr}
+    (h : ResolvesBodyC nf n body bb) : Target.detachHints bb = (bb, []) :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.MultiFnResolveP.detachHints_c h
+
 end Silmaril.Wasm.Wax.Full.Decompile.Param

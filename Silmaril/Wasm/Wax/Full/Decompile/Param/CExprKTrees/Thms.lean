@@ -126,4 +126,12 @@ theorem parseString_toOutput_c (fs : List (String × KFn))
       Pipeline.toOutput {} p = .ok o ∧ Resolve.module_ {} (ktreesLowered fs) = .ok o :=
   parseBytes_toOutput_c fs hnd hcalls hd
 
+theorem identOk_localName (i : Nat) : IdentOk (Convert.localName i) ':' = true :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.CExprKTrees.identOk_localName i
+
+theorem identOk_typeName (t : Wasm.IntType) :
+    IdentOk (Convert.typeName (tyNum t)) '(' = true ∧
+      IdentOk (Convert.typeName (tyNum t)) ' ' = true :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.CExprKTrees.identOk_typeName t
+
 end Silmaril.Wasm.Wax.Full.Decompile.Param.CExprKTrees

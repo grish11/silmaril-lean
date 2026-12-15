@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Wasm.Wax.Full.Decompile.Param.KTreesLitElab.Defs
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.LCallAst.Defs
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.KTreesBodyElab.Defs
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.LTreeElab.Defs
@@ -126,5 +127,39 @@ def LCFn.elabDepth (f : LCFn) : Nat :=
 /-- The largest elaboration depth of any function of the module. -/
 def lcDepth (fs : List (String × LCFn)) : Nat :=
   (fs.map (·.2.elabDepth)).foldr max 0
+
+namespace ElabSteps
+
+open Elab
+
+/-- The dispatcher can visit a literal's magnitude or negated magnitude before the
+ascription. These subterms need not themselves be shaped at the function's width. -/
+inductive Core (z : String) : Instr Loc → Prop
+  | pos (lo : Loc) : Core z (.mk (.int z) lo {})
+  | neg (lo lop li : Loc) : Core z (.mk (.unOp ⟨.neg, lop⟩ (.mk (.int z) li {})) lo {})
+
+/-- A statement with no implicit inputs, elaborated in a fresh statement context. -/
+def Step (recur : Instr Loc → ElabM TypedInstr) (env : ModuleEnv) (j : Instr Loc) (σ : State)
+    (j' : TypedInstr) (σ' : State) : Prop :=
+  (holeEvents j).filter (·.1) = [] ∧ (∀ n, statementArgs n j.desc = 0) ∧
+    classifyTrailing j.desc = false ∧ stackPolymorphic j.desc = false ∧
+    inlineStatement j.desc = false ∧
+    ((recur j).run env).run { σ with reachable := true, holes := [], blockArgs := #[] } =
+      .ok (j', σ') ∧ σ'.holes = [] ∧ σ'.blockArgs = #[]
+
+/-- A run of statements, each a `Step` from the state the previous one left. -/
+def Run (recur : Instr Loc → ElabM TypedInstr) (env : ModuleEnv) :
+    List (Instr Loc) → State → List TypedInstr → State → Prop
+  | [], σ, outs, σ' => outs = [] ∧ σ' = σ
+  | j :: js, σ, outs, σ' =>
+    ∃ j' σ1 outs', outs = j' :: outs' ∧ Step recur env j σ j' σ1 ∧
+      Run recur env js σ1 outs' σ'
+
+def CoreRun (env : ModuleEnv) (i : Instr Loc) (run : ElabM TypedInstr) : Prop :=
+  ∀ {z : String}, Core z i → (Literal.intType z = .number ∨ Literal.intType z = .largeInt) →
+    ∀ s, (run.run env).run s = .ok (litTypedOf i s.store.nodes.size,
+      { s with store := (s.store.make (Literal.intType z)).2 })
+
+end ElabSteps
 
 end Silmaril.Wasm.Wax.Full.Decompile.Param

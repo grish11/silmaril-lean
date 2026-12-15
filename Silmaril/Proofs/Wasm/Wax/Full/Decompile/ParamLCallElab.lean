@@ -63,23 +63,14 @@ theorem shaped_kcallArg {c : LCTree t n0} {i : Instr Loc} (h : c.Shaped i) :
     cases t <;> simp only [kLitAt, litCoreAt] <;> split <;> simp [KCallArg, Instr.desc]
   · exact Or.inr (Or.inr (Or.inl ⟨_, _, rfl⟩))
 
-/-- The dispatcher can visit a literal's magnitude or negated magnitude before the
-ascription. These subterms need not themselves be shaped at the function's width. -/
-private inductive Core (z : String) : Instr Loc → Prop
-  | pos (lo : Loc) : Core z (.mk (.int z) lo {})
-  | neg (lo lop li : Loc) : Core z (.mk (.unOp ⟨.neg, lop⟩ (.mk (.int z) li {})) lo {})
+open ElabSteps
 
 private theorem core_lit (z : Int) (lo lop li : Loc) :
     Core (toString z.natAbs) (litCoreAt z lo lop li) := by
   unfold litCoreAt
   split <;> constructor
 
-private def CoreRun (env : ModuleEnv) (i : Instr Loc) (run : ElabM TypedInstr) : Prop :=
-  ∀ {z : String}, Core z i → (Literal.intType z = .number ∨ Literal.intType z = .largeInt) →
-    ∀ s, (run.run env).run s = .ok (litTypedOf i s.store.nodes.size,
-      { s with store := (s.store.make (Literal.intType z)).2 })
-
-private theorem core_step (cfg : Config) (env : ModuleEnv) (i : Instr Loc)
+theorem core_step (cfg : Config) (env : ModuleEnv) (i : Instr Loc)
     (ei : Instr Loc → ElabM TypedInstr) (ec : IValType → Instr Loc → ElabM TypedInstr)
     (hi : ∀ z l, nestDepth (.mk (.int z) l {}) < nestDepth i →
       CoreRun env (.mk (.int z) l {}) (ei (.mk (.int z) l {}))) :
@@ -101,7 +92,7 @@ private theorem core_at_two (cfg : Config) (env : ModuleEnv) (i : Instr Loc) :
 
 /-- Transport the existing literal store invariant by matching its run at three steps
 (magnitude, optional negation, optional ascription). -/
-private theorem lit_step_eq (fr : List (String × String × Bool)) (env : ModuleEnv)
+theorem lit_step_eq (fr : List (String × String × Bool)) (env : ModuleEnv)
     (ei : Instr Loc → ElabM TypedInstr) (ec : IValType → Instr Loc → ElabM TypedInstr)
     (b : BitVec t.width) (lo lop li lc : Loc) (s : State)
     (hi : ∀ j, nestDepth j < nestDepth (kLitAt t b lo lop li lc) → CoreRun env j (ei j)) :

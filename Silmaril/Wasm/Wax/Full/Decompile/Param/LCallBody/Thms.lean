@@ -76,4 +76,27 @@ theorem lowerModule_lcAst (fs : List (String × LCFn)) (hnd : (fs.map Prod.fst).
   have _ := hd
   exact lowerModule_lcAst_total fs hnd hc
 
+namespace ElabSteps
+open Silmaril.Wasm.Wax.Full.Elab
+
+variable {t : Silmaril.Wasm.IntType}
+
+theorem litTyped_i32 (b : BitVec 32) (lo lop li : Loc) (k : Nat) :
+    litTypedOf (litCoreAt b.toInt lo lop li) k =
+      typedIntLit b ⟨.neg, lop⟩ (annot #[k] lo) (annot #[k] li) {} {} :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallBodyKit.litTyped_i32 b lo lop li k
+
+theorem litTyped_i64 (b : BitVec 64) (lo lop li lc : Loc) (k : Nat) :
+    litTypedOf (.mk (.cast (litCoreAt b.toInt lo lop li) (.ascribed .i64)) lc {}) k =
+      typedI64Lit b ⟨.neg, lop⟩ (annot #[k] lo) (annot #[k] li) (annot #[k + 1] lc) {} {}
+        {} :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallBodyKit.litTyped_i64 b lo lop li lc k
+
+theorem lit_of_reloc (l : Loc) (b : BitVec t.width) (i : Instr Loc)
+    (h : relocInstr l i = relocInstr l (litWax t b)) :
+    ∃ lo lop li lc, i = kLitAt t b lo lop li lc :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallBodyKit.lit_of_reloc l b i h
+
+end ElabSteps
+
 end Silmaril.Wasm.Wax.Full.Decompile.Param
