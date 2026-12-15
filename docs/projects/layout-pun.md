@@ -118,7 +118,10 @@ uniqueness properties but fails totality on an invalid opcode.
 byte addresses. `At` requires the least common multiple of the alignments
 to divide the actual address. Alignments 2 and 3 both allow address 12.
 `Across` checks the two typed accesses separately, e.g. at 10 and 9.
-Add each buffer's base address to its offset before checking alignment.
+Use `across_of_aligned` with two certified `AlignedNat` bases or
+`at_of_join` with one base aligned to `Alignment.join`. For an interior
+access, check the base plus the offset. A base of 12 is aligned to four
+bytes, but the byte at offset 1 has address 13.
 
 Raw byte transfers require bounds. [Blob edits](../../Silmaril/Prelude/Blob/Edit/Thms.lean)
 give `memcpy?` for two independent buffers, `memcpyWithin?` for disjoint

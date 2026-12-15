@@ -15,6 +15,17 @@ theorem at_iff (addr : Nat) :
     At s t x y addr ↔ Pun s t x y ∧ Nat.lcm (gs x).align (gt y).align ∣ addr :=
   and_congr_right fun _ => Nat.lcm_dvd_iff.symm
 
+/-- Use the certified base of each object without imposing either alignment on the other. -/
+theorem across_of_aligned (h : Pun s t x y)
+    (src : AlignedNat (gs x).alignment) (dst : AlignedNat (gt y).alignment) :
+    Across s t x y src.val dst.val :=
+  ⟨h, src.property, dst.property⟩
+
+theorem at_of_join (h : Pun s t x y)
+    (addr : AlignedNat ((gs x).alignment.join (gt y).alignment)) :
+    At s t x y addr.val :=
+  (at_iff _).mpr ⟨h, addr.property⟩
+
 /-- Divisibility in this direction is necessary only for the universal guarantee. -/
 theorem all_addresses_iff (src dst : Layout) :
     (∀ addr, AlignedAt src addr → AlignedAt dst addr) ↔ dst.align ∣ src.align :=

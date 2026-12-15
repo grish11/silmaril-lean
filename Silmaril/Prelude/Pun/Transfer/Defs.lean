@@ -11,7 +11,7 @@ nothing about allocations, lifetime, pointer provenance or legal aliasing.
 @[expose] public section
 namespace Silmaril.Pun
 
-abbrev AlignedAt (l : Layout) (addr : Nat) : Prop := l.align ∣ addr
+abbrev AlignedAt (l : Layout) (addr : Nat) : Prop := l.alignment.Aligned addr
 
 variable {S T : Type _} {gs : S → Layout} {gt : T → Layout}
 variable (s : LayoutRep.Model S gs) (t : LayoutRep.Model T gt)
