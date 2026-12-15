@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Machine.MemInterface.V2.Sail.RaceUB.RA.Defs
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RaceUB.RA.Replay
+import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RaceUB.RA.Embedding
 
 public section
 
@@ -46,6 +47,23 @@ theorem of_ra {P : Control.Program (extended T) T Q} {q q' : Q × World T}
     {as : List (Action T)} (run : RARuns P q q' m as u) :
     Runs .conflict P q q' m as u :=
   Proofs.sync_of_ra run
+
+variable {P : Control.Program (extended T) T Q} {q q' : Q × World T}
+    {as : List (Action T)}
+
+/-- Use fresh timestamps in issue order and the latest bytes for every read.
+The schedule rules out RMWs and supplies the same synchronization steps. -/
+theorem of_sc (sched : Visible.Runs (schedule P) q as q') (sc : Execution step m as u) :
+    RARuns P q q' m as u :=
+  Proofs.sync_of_sc sched sc
+
+/-- DRF–SC for explicit mutexes and one-shot threads. Only reachable SC
+prefixes need to be free of unordered plain conflicts. -/
+theorem ra_iff_sc_of_no_fault (h : ¬ Fault (schedule P) id .conflict step q m) :
+    RARuns P q q' m as u ↔ Visible.Runs (schedule P) q as q' ∧ Execution step m as u := by
+  refine ⟨fun run => ?_, fun ⟨hc, hm⟩ => of_sc hc hm⟩
+  obtain ⟨hc, _, _, hm, rfl⟩ := (of_ra run).resolve_left h
+  exact ⟨hc, hm⟩
 
 end Protocol
 

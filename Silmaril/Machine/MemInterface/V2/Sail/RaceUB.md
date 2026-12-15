@@ -5,7 +5,8 @@ This is an original operational model and Lean development for Silmaril's
 credit goes to **Neel Krishnaswami** for *ssa-v2*
 (`80df7eaef18731316a51ccf036a32b6eb662b033`). The race rules, synchronization
 commands and proofs here are new. They make no claim about the semantics of
-his calculi. The [existing Sail block lowering](Thms.lean) targets LambdaSSA.
+his calculi. The [SSA bridge](../../../../Calculi/SSABridge/Thms.lean)
+translates his syntax to native calculi. The [existing Sail block lowering](Thms.lean) targets LambdaSSA.
 A client with an instruction scheduler can use these results by supplying a
 `Control.Program` and a control endpoint criterion.
 
@@ -109,6 +110,7 @@ into a synchronization operation for the target race detector.
 | `of_ra` | Every finite `RA.Runs` observation lies in `Runs .conflict`. |
 | `ra_iff_sc_of_no_fault` | If no SC prefix can reach a first conflict then RA and SC agree, including all returned bytes and the final heap. |
 | `Protocol.ra_replay`, `Protocol.of_ra` | Replay and inclusion for the typed extension, preserving even the synchronization events and the protocol endpoints. |
+| `Protocol.of_sc`, `Protocol.ra_iff_sc_of_no_fault` | Synchronized SC embeds in synchronized RA, with equality when no SC conflict is reachable. |
 
 [The proof](../../../../Proofs/Machine/MemInterface/V2/Sail/RaceUB/RA/Replay.lean)
 tracks a witness for each byte whose latest stamp is nonzero. Some previous
@@ -129,8 +131,12 @@ state plus a view per mutex. It delegates all memory instructions to
 `RA.Step` and transfers views along the same edges as the detector.
 Finish preserves the terminating thread's view for join. The common
 control projection validates all protocol transitions before either
-memory semantics uses them. There is no TSO synchronization protocol
-in these results.
+memory semantics uses them. For the [SC embedding](../../../../Proofs/Machine/MemInterface/V2/Sail/RaceUB/RA/Embedding.lean),
+assign stores increasing timestamps and read each byte at its latest stamp.
+All thread, lock, fence and message views stay below the bytewise maxima.
+This ensures that every acquire can choose those bytes. The two directions
+give DRF–SC with mutexes and thread handoffs. There is no TSO
+synchronization protocol in these results.
 
 For the original interface, compose `Visible.of_sc`, `RA.of_tso` and
 `of_ra` to obtain SC ⊆ drained TSO ⊆ RA ⊆ plain conflict-UB. The TSO
@@ -158,7 +164,8 @@ RA can return two zero bytes, whereas SC with just WW faults cannot.
 
 ```sh
 lake build --wfail +Silmaril.Machine.MemInterface.V2.Sail.RaceUB.Checks \
-  +Silmaril.Machine.MemInterface.V2.Sail.RaceUB.StoreBuffering.Thms
+  +Silmaril.Machine.MemInterface.V2.Sail.RaceUB.StoreBuffering.Thms \
+  +Silmaril.Proofs.Machine.MemInterface.V2.Sail.RaceUB.RA.Checks
 ```
 
 Import [RaceUB.Thms](RaceUB/Thms.lean) for the public statements.
@@ -168,3 +175,6 @@ another baseline. `accepts_of_execution` proves baseline inclusion by that
 cut, independently of termination. [Checks](RaceUB/Checks.lean) exercise
 both policies, mixed-size overlap, identical occurrences, lock handoff,
 blocked operations and thread lifetime.
+[The typed spawn test](../../../../Proofs/Machine/MemInterface/V2/Sail/RaceUB/RA/Checks.lean)
+executes a two-byte parent store and a one-byte child read. Synchronized
+RA admits the new byte and rules out the stale byte.
