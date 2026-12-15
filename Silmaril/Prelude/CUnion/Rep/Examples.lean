@@ -34,7 +34,7 @@ def data : Model Reading (fun x => arms.member (variant x)) :=
 
 def bare := Frame.ofUnion arms rfl variant data
 
-def tagged := Frame.ofTagged arms rfl variant data outer rfl rfl rfl
+def tagged := Frame.ofTagged arms rfl variant data outer rfl rfl
   ((layoutRep UInt8).comap code)
 
 def readTag (b : ByteArray) : Option (Fin 2) :=

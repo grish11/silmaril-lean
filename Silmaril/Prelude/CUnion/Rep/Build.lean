@@ -75,17 +75,20 @@ def ofUnion : Frame T inner.field :=
 
 variable (outer : CLayout.Layout 2)
 
+theorem header_offset (h : outer.kind = .struct) : outer.offset 0 = 0 :=
+  Proofs.Prelude.CUnion.header_offset outer h
+
 theorem header_le (h : outer.kind = .struct) : (outer.member 0).size ≤ outer.offset 1 :=
-  Nat.le_trans (Nat.le_add_left _ _) (outer.ordered 0 h 1 (by decide))
+  by simpa [header_offset outer h] using outer.ordered 0 h 1 (by decide)
 
 theorem payload_fits (i : Fin n) (u : inner.kind = .union)
     (eq : (outer.member 1).size = inner.size) :
     outer.offset 1 + (inner.member i).size ≤ outer.size :=
   Nat.le_trans (Nat.add_le_add_left (eq.symm ▸ member_fits inner i u) _) (outer.bound 1)
 
-/-- Tag-first C struct. Require the leading slot at zero and exact storage
+/-- Tag-first C struct. The leading slot starts at zero. Require exact storage
 for the payload union. A caller supplies the active bytes and tag policy. -/
-def ofTagged (isStruct : outer.kind = .struct) (_first : outer.offset 0 = 0)
+def ofTagged (isStruct : outer.kind = .struct)
     (eq : outer.member 1 = inner.field) (tag : Fixed T (outer.member 0)) : Frame T outer.field where
   header := outer.member 0
   start := outer.offset 1

@@ -11,9 +11,9 @@ Neither needs an encoder.
 
 Use `Frame.ofUnion` with the resolved union layout, its kind proof, the
 arm projection and an active model indexed by the selected member.
-`Frame.ofTagged` additionally takes the enclosing struct layout, proofs
-that its first slot starts at zero and its second slot stores the union,
-and the tag model. The library derives the size bounds and ordering from
+`Frame.ofTagged` additionally takes the enclosing layout, proofs
+that it is a struct and its second slot stores the union, and the tag
+model. The tag offset of zero, size bounds and ordering follow from
 [C layout](c-layout.md). The more general `Frame` constructor needs the
 bounds explicitly.
 
@@ -31,7 +31,7 @@ abbrev outer := Reading.record.defaultLayout
 def code := Reading.tagValue ∘ Reading.variant
 
 def frame : Frame Reading (layoutOf Reading) :=
-  Frame.ofTagged inner rfl Reading.variant data outer rfl rfl rfl
+  Frame.ofTagged inner rfl Reading.variant data outer rfl rfl
     ((layoutRep UInt8).comap code)
 
 instance : HasLayoutRep Reading := ⟨frame.model⟩

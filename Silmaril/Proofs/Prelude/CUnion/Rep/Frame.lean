@@ -65,4 +65,16 @@ theorem frame_padding {x : T} {a b : ByteArray} (ha : f.valid x a) (size : b.siz
     apply agree _ hi
     simp [Frame.mask, hm]
 
+open OffsetSet.Placement in
+theorem header_offset (outer : CLayout.Layout 2) (hs : outer.kind = .struct) :
+    outer.offset 0 = 0 := by
+  rcases outer with ⟨kind, fs, len⟩
+  cases hs
+  cases fs with
+  | nil => contradiction
+  | cons hd tl =>
+    change alignUp 0 hd.align = 0
+    have hp := hd.positive
+    simp [alignUp, Nat.div_eq_of_lt (show hd.align - 1 < hd.align by omega)]
+
 end Silmaril.Proofs.Prelude.CUnion
