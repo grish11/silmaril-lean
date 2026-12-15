@@ -23,19 +23,35 @@ instance : LayoutLike Slot := Declaration.layoutLike _
 
 /-- Identifies the complete declaration, including its release-specific tail. -/
 inductive Table where
-  | v35304 | v35401
+  | v35103 | v35304 | v35401
   deriving DecidableEq, Repr
 
 namespace Stable
 
-/-- The function pointer typedef in both extension headers. -/
+/-- The function pointer typedef in all four pinned releases. -/
 abbrev sqlite3_loadext_entry := Object (Slot.mk "sqlite3_loadext_entry" loadext)
 
 end Stable
 
+namespace V35103
+
+export Stable (sqlite3_loadext_entry)
+
+abbrev table := Table.v35103
+abbrev sqlite3_api_routines := Object table
+
+def build : Build :=
+  ⟨"3.51.3", 3051003,
+   "2026-03-13 10:38:09 737ae4a34738ffa0c3ff7f9bb18df914dd1cad163f28fd6b6e114a344fe6d618",
+   ["SQLITE_THREADSAFE=1"]⟩
+
+end V35103
+
 namespace V35304
 
 export Stable (sqlite3_loadext_entry)
+
+def slots := Stable.slots ++ additions
 
 abbrev table := Table.v35304
 abbrev sqlite3_api_routines := Object table
@@ -51,7 +67,7 @@ end V35304
 namespace V35300
 
 export Silmaril.SqliteABI.V35300 (build)
-export V35304 (table sqlite3_api_routines)
+export V35304 (additions slots table sqlite3_api_routines)
 export Stable (sqlite3_loadext_entry)
 
 end V35300
@@ -69,12 +85,13 @@ end V35401
 namespace Table
 
 def slots : Table → List Slot
-  | .v35304 => Stable.slots
-  | .v35401 => Stable.slots ++ V35401.additions
+  | .v35103 => Stable.slots
+  | .v35304 => V35304.slots
+  | .v35401 => V35304.slots ++ V35401.additions
 
 /-- Source annotations erased by stock preprocessing. -/
 def cdecl : Table → List String
-  | .v35304 => []
+  | .v35103 | .v35304 => []
   | .v35401 => V35401.cdecl
 
 def slot (t : Table) (i : Fin t.slots.length) : Slot := t.slots.get i

@@ -24,11 +24,12 @@ private theorem rowsPrefix (xs ys : List Field) (i cursor : Nat) :
     obtain ⟨rest, h⟩ := ih (i + 1) (x.at i cursor).span.stop
     exact ⟨rest, by simp [placeFrom, h]⟩
 
-theorem commonRows (abi : A) [ABI.Aligned abi Atom] :
-    (Table.v35304.layout abi).rows.IsPrefix (Table.v35401.layout abi).rows := by
+theorem placementPrefix {t u : Table} (abi : A) [ABI.Aligned abi Atom]
+    (h : t.slots.IsPrefix u.slots) :
+    (t.layout abi).rows.IsPrefix (u.layout abi).rows := by
+  obtain ⟨rest, hr⟩ := h
   change (place _).IsPrefix (place _)
-  rw [fields, fields]
-  simp only [Table.slots, List.map_append]
+  rw [fields, fields, ← hr, List.map_append]
   exact rowsPrefix _ _ 0 0
 
 private theorem sysvFields (t : Table) :
@@ -37,7 +38,8 @@ private theorem sysvFields (t : Table) :
   exact List.map_const (b := ABI.field sysv Stable.loadext.atom) (l := t.slots)
 
 set_option maxRecDepth 4096 in
-theorem slotCount (t : Table) : t.slots.length = if t = .v35304 then 277 else 279 := by
+theorem slotCount (t : Table) :
+    t.slots.length = if t = .v35103 then 273 else if t = .v35304 then 277 else 279 := by
   cases t <;> decide +kernel
 
 set_option maxRecDepth 8192 in

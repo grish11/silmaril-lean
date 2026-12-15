@@ -14,7 +14,13 @@ example : LookupLayoutTree.tree? (Object Handle.apiRoutines) = none := rfl
 example : (layoutOf V35401.sqlite3_loadext_entry).toPair = (8, 8) := rfl
 example : (layoutIn ScalarABI.Target.i386SysV Stable.sqlite3_loadext_entry).size = 4 := rfl
 
--- The two headers agree through carray_bind_v2. Only the second has a result_str slot.
+-- The 3.51.3 table ends at db_status64.
+#guard V35103.table.offset? sysv "db_status64" == some 2176
+#guard V35103.table.offset? sysv "str_truncate" == none
+#guard V35300.table.offset? sysv "str_truncate" == some 2184
+#guard (layoutOf V35103.sqlite3_api_routines).toPair == (2184, 8)
+
+-- The 3.53 and 3.54 headers agree through carray_bind_v2.
 #guard Table.v35304.offset? sysv "carray_bind_v2" == some 2208
 #guard Table.v35401.offset? sysv "carray_bind_v2" == some 2208
 #guard Table.v35304.offset? sysv "incomplete" == none

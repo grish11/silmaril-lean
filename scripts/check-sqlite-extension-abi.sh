@@ -17,7 +17,7 @@ diff -u Silmaril/Formats/Sqlite/ExtensionABI/Declarations/Defs.lean "$tmp/Defs.l
 cmp corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.h "$tmp/3540100/sqlite3.h"
 
 lake build --wfail +Silmaril.Formats.Sqlite.ExtensionABI.Axioms
-for v in 35300 35304 35401; do
+for v in 35103 35300 35304 35401; do
   lake env lean -DwarningAsError=true --stdin > "$tmp/${v}00/slots.c" <<LEAN
 module
 meta import Silmaril.Formats.Sqlite.ExtensionABI.Checks
@@ -32,7 +32,7 @@ export LC_ALL=C
 flags=(-O2 -g0 -ffile-prefix-map=/build/sqlite=. -DSQLITE_THREADSAFE=1 -MMD -fPIC -Werror -fsyntax-only)
 for cc in gcc "$1"; do
   "$cc" --version | sed -n '1p'
-  for v in 3530000 3530400 3540100; do
+  for v in 3510300 3530000 3530400 3540100; do
     (
       cd "$v"
       # sqlite3.h alone must allow completion of its tag and must not declare the typedef.
@@ -48,9 +48,11 @@ HEADER
       echo "$v: $(grep -c '^_Static_assert' slots.c) assertions passed in both modes"
     )
   done
-  # Require both fields individually to be absent from each earlier release.
-  for v in 3530000 3530400; do
-    for name in incomplete result_str; do
+  # Check every missing field separately so one failure cannot mask another.
+  for v in 3510300 3530000 3530400; do
+    missing=(incomplete result_str)
+    if [[ $v == 3510300 ]]; then missing+=(str_truncate str_free carray_bind carray_bind_v2); fi
+    for name in "${missing[@]}"; do
       printf '#include "%s/sqlite3ext.h"\nint x = sizeof(((sqlite3_api_routines *)0)->%s);\n' \
         "$v" "$name" > missing.c
       if "$cc" "${flags[@]}" missing.c 2>missing.log; then

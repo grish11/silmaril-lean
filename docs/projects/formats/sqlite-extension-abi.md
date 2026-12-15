@@ -16,6 +16,8 @@ open Silmaril Silmaril.SqliteABI.ExtensionABI
 
 #eval (layoutOf V35401.sqlite3_api_routines).toPair                      -- (2232, 8)
 #eval (treeIn ScalarABI.Target.i386SysV V35401.sqlite3_api_routines).layout.size -- 1116
+#eval V35103.table.offset? SqliteABI.sysv "str_free"                     -- none
+#eval V35304.table.offset? SqliteABI.sysv "str_free"                     -- some 2192
 #eval V35304.table.offset? SqliteABI.sysv "incomplete"                   -- none
 #eval V35401.table.offset? SqliteABI.sysv "incomplete"                   -- some 2216
 #eval Stable.loadext.cType  -- int (*)(sqlite3 *, char **, const sqlite3_api_routines *)
@@ -37,22 +39,25 @@ signatures. The default uses Linux x86-64 System V. No byte codec is needed.
 
 | Extension namespace | Official archive | Stock slots | SysV byte size |
 | --- | --- | ---: | ---: |
+| `V35103` | [3.51.3](https://sqlite.org/2026/sqlite-amalgamation-3510300.zip) | 273 | 2184 |
 | `V35300` | [3.53.0](https://sqlite.org/2026/sqlite-amalgamation-3530000.zip) | 277 | 2216 |
 | `V35304` | [3.53.4](https://sqlite.org/2026/sqlite-amalgamation-3530400.zip) | 277 | 2216 |
 | `V35401` | [3.54.1](https://sqlite.org/2026/sqlite-amalgamation-3540100.zip) | 279 | 2232 |
 
 Each namespace exposes `build` with the version string, version number, source
-ID and explicit defines. All three use `SQLITE_THREADSAFE=1` with other macros
+ID and explicit defines. All four use `SQLITE_THREADSAFE=1` with other macros
 at their stock values. The 3.53 extension headers are byte-identical and
-share one table type. All three export one entry-point typedef.
+share one table type. All four export one entry-point typedef.
 
-The common prefix ends at `carray_bind_v2` (byte 2208). The 3.54.1 header
-labels `incomplete` (2216) and `result_str` (2224) as additions in 3.54.0.
+The 273-slot prefix ends at `db_status64` (byte 2176). Both 3.53 headers
+label four additions as version 3.52.0 and later. They are `str_truncate`
+(2184), `str_free` (2192), `carray_bind` (2200) and `carray_bind_v2` (2208).
+The 3.54.1 header labels `incomplete` (2216) and `result_str` (2224) as additions in 3.54.0.
 It also marks seven variadic pointers with `SQLITE_CDECL`. See
 `V35401.cdecl` for their names. The stock macro expands to nothing.
 
 [Theorems](../../../Silmaril/Formats/Sqlite/ExtensionABI/Thms.lean) identify
-the trees of the version aliases and prove that the stock slot identities and
+the default and explicit ABI tree instances of each alias. Stock slots and
 placement rows form prefixes for the same leaf ABI. `Table.sysvShape` proves
 alignment 8 and offset `8 * i` for every zero-based slot index. These results
 concern the declared objects. A slot can hold a null pointer. A running host
@@ -72,18 +77,19 @@ scripts/check-sqlite-extension-abi.sh --pinned
 
 The [generator](../../../scripts/sqlite-extension-declarations.py) checks
 archive SHA-256 hashes and the published SHA3-256 of each amalgamation
-([3.53.0](https://sqlite.org/releaselog/3_53_0.html),
+([3.51.3](https://sqlite.org/releaselog/3_51_3.html),
+[3.53.0](https://sqlite.org/releaselog/3_53_0.html),
 [3.53.4](https://sqlite.org/releaselog/3_53_4.html),
 [3.54.1](https://sqlite.org/releaselog/3_54_1.html)).
 It prints the Lean declarations from Clang's C AST and reads the explicit
 macro annotations from the source. Set `SQLITE_ARCHIVES` to a directory of
-the three official zip files to run the probe offline with a cached image.
+the four official zip files to run the probe offline with a cached image.
 
 The [probe](../../../scripts/check-sqlite-extension-abi.sh) compares regenerated
 declarations, then checks each official header pair using C assertions emitted
 from the inferred trees. It checks the version, source ID, record and typedef
 geometry, every offset and callback type, header-only opacity and absence of the
-new slots in both older builds. A second pass defines `SQLITE_CDECL` as
+later slots in each older build. A second pass defines `SQLITE_CDECL` as
 `__attribute__((ms_abi))` to detect exactly which declarations change type.
 This pass is a compiler test of annotation placement only.
 

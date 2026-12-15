@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print the Lean slot catalogue from the three pinned SQLite amalgamations."""
+"""Print the Lean slot catalogue from the four pinned SQLite amalgamations."""
 import argparse
 import hashlib
 import json
@@ -11,6 +11,10 @@ from zipfile import ZipFile
 
 # SHA-256 of the official zip and SHA3-256 of sqlite3.c from the release log.
 PINS = {
+    "3510300": (
+        "acb1e6f5d832484bf6d32b681e858c38add8b2acdfd42ac5df24b8afb46552b4",
+        "32d5424f97e0a7fc5ed2f6335afbb58be4e0298bd7117a34e39d345ff13d859e",
+    ),
     "3530000": (
         "bf3733d7c71b3ab0f6fd8a9ea0052ad87fa037d94333e14ce09878ba3492c3b0",
         "bb317fbbd2b3bc53233ddd5894bf4d2dc6f533445f350d4235dbcc86f65af4ec",
@@ -90,14 +94,16 @@ def emit_slots(name, slots):
 
 
 def generate(work, archives):
-    earliest = unpack("3530000", work, archives)
-    previous = unpack("3530400", work, archives)
-    if earliest.read_bytes() != previous.read_bytes():
+    headers = {v: unpack(v, work, archives) for v in PINS}
+    if headers["3530000"].read_bytes() != headers["3530400"].read_bytes():
         raise ValueError("different 3.53 extension headers")
-    old, entry, marks = parse(previous)
-    new, new_entry, new_marks = parse(unpack("3540100", work, archives))
-    if marks or entry != new_entry or new[:len(old)] != old:
-        raise ValueError("changed stock prefix or entry point")
+    base, entry, marks = parse(headers["3510300"])
+    old, old_entry, old_marks = parse(headers["3530400"])
+    new, new_entry, new_marks = parse(headers["3540100"])
+    if marks or old_marks or entry != old_entry or entry != new_entry:
+        raise ValueError("changed entry point or unexpected annotations")
+    if old[:len(base)] != base or new[:len(old)] != old:
+        raise ValueError("changed stock prefix")
     print("""module
 
 public import Silmaril.Formats.Sqlite.ExtensionABI.Signature.Defs
@@ -109,11 +115,14 @@ namespace Silmaril.SqliteABI.ExtensionABI
 
 namespace Stable
 
-/-- Stock entry-point prototype shared by both headers. -/
+/-- Stock entry-point prototype shared by the four pinned releases. -/
 def loadext : Signature := """ + entry)
-    print("\n/-- Ordered stock prefix shared by 3.53.0, 3.53.4 and 3.54.1. -/")
-    emit_slots("slots", old)
-    print("\nend Stable\n\nnamespace V35401\n")
+    print("\n/-- Ordered stock prefix shared by the four pinned releases. -/")
+    emit_slots("slots", base)
+    print("\nend Stable\n\nnamespace V35304\n")
+    print("/-- The header marks these slots as version 3.52.0 and later. -/")
+    emit_slots("additions", old[len(base):])
+    print("\nend V35304\n\nnamespace V35401\n")
     print("/-- The header marks these slots as version 3.54.0 and later. -/")
     emit_slots("additions", new[len(old):])
     print("\n/-- Explicit SQLITE_CDECL annotations in this header. -/")
