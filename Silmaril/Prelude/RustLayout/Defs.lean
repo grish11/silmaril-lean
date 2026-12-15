@@ -1,8 +1,7 @@
 module
 
 public import Init.Data.Nat.Power2.Bitwise
-public import Silmaril.Prelude.ABI.Placement.Defs
-public import Silmaril.Prelude.ScalarABI.Thms
+public import Silmaril.Prelude.Layout.Defs
 
 /-! # Checked Rust allocation layouts
 
@@ -52,6 +51,9 @@ instance (t : Target) : ABI.Aligned t (RustLayout t) where
 
 def toField (l : RustLayout t) : Field := ABI.field t l
 
+/-- Forget Rust's target and bounds when asking only for byte geometry. -/
+instance : LayoutLike (RustLayout t) := ⟨toField⟩
+
 def fromSizeAlign? (t : Target) (size align : Nat) : Option (RustLayout t) :=
   if h : Valid t size align then some ⟨size, align, h⟩ else none
 
@@ -66,6 +68,15 @@ def ofABI? {A τ : Type _} (t : Target) (abi : A) [ABI.Aligned abi τ] (tag : τ
 def ofPlan? {α : Type _} (t : Target) (p : ABI.Plan α) (tailPad : Bool) :
     Option (RustLayout t) :=
   fromSizeAlign? t (p.endOffset tailPad) p.alignment
+
+/-- Check every input and the complete allocation, then return declaration-order rows.
+The final allocation keeps its unpadded size unless tail padding is requested. -/
+def sequence? (t : Target) (ls : List Layout) (tailPad : Bool := false) :
+    Option (RustLayout t × List OffsetSet.Placement.Row) :=
+  if ∀ l ∈ ls, Valid t l.size l.align then
+    (fromSizeAlign? t (OffsetSet.Placement.endOffset ls tailPad)
+      (OffsetSet.Placement.alignment ls)).map (·, OffsetSet.Placement.place ls)
+  else none
 
 def stride (l : RustLayout t) : Nat := alignUp l.size l.align
 
@@ -102,26 +113,25 @@ def repeatPacked? (l : RustLayout t) (n : Nat) : Option (RustLayout t) :=
 def array? (element : RustLayout t) (n : Nat) : Option (RustLayout t) :=
   if element.align ∣ element.size then element.repeatPacked? n else none
 
-end RustLayout
-
 /-- Certifies the existing ABI observations so conversion never needs a fallback. -/
-class LayoutLike (t : Target) (τ : Type _) [ABI.Aligned t τ] : Prop where
+class BoundedLike (t : Target) (τ : Type _) [ABI.Aligned t τ] : Prop where
   valid : ∀ x : τ, RustLayout.Valid t (ABI.size t x) (ABI.alignment t x)
 
-namespace LayoutLike
+namespace BoundedLike
 
-def toLayout {τ : Type _} (t : Target) [ABI.Aligned t τ] [LayoutLike t τ] (x : τ) :
+def toLayout {τ : Type _} (t : Target) [ABI.Aligned t τ] [BoundedLike t τ] (x : τ) :
     RustLayout t := ⟨ABI.size t x, ABI.alignment t x, valid x⟩
 
-instance (t : Target) : LayoutLike t (RustLayout t) := ⟨RustLayout.valid⟩
+instance (t : Target) : BoundedLike t (RustLayout t) := ⟨RustLayout.valid⟩
 
 theorem storage_valid (t : Target) (s : ScalarABI.Storage) :
     RustLayout.Valid t s.size s.align := by cases t <;> cases s <;> decide +kernel
 
-instance (t : Target) : LayoutLike t ScalarABI.RustScalar := ⟨fun k => storage_valid t (t.rust k)⟩
-instance (t : Target) : LayoutLike t ScalarABI.Scalar := ⟨fun k => storage_valid t (t.numeric k)⟩
-instance (t : Target) : LayoutLike t ScalarABI.CScalar := ⟨fun k => storage_valid t (t.c k)⟩
-instance : LayoutLike Target.x86_64SysV ScalarABI.CInt128 := ⟨fun _ => storage_valid _ .sixteen⟩
+instance (t : Target) : BoundedLike t ScalarABI.RustScalar := ⟨fun k => storage_valid t (t.rust k)⟩
+instance (t : Target) : BoundedLike t ScalarABI.Scalar := ⟨fun k => storage_valid t (t.numeric k)⟩
+instance (t : Target) : BoundedLike t ScalarABI.CScalar := ⟨fun k => storage_valid t (t.c k)⟩
+instance : BoundedLike Target.x86_64SysV ScalarABI.CInt128 := ⟨fun _ => storage_valid _ .sixteen⟩
 
-end LayoutLike
+end BoundedLike
+end RustLayout
 end Silmaril

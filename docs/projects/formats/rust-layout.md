@@ -29,8 +29,13 @@ Packed operations can leave interior fields misaligned.
 
 ## Using ABI plans
 
-`LayoutLike.toLayout t tag` uses the existing ABI size and alignment.
-The trait certifies their validity for every tag of the type.
+`RustLayout.BoundedLike.toLayout t tag` uses the existing ABI size and alignment.
+The trait certifies their validity for every tag of the type. Existing
+clients of the former two-argument `Silmaril.LayoutLike t τ` should use
+`RustLayout.BoundedLike t τ` and its namespace for conversions and laws.
+The general [`Silmaril.LayoutLike α`](../object-layout.md) observes geometry.
+For a checked allocation, both its projection and coercion return `toField`
+without rounding the size.
 Use `ofABI? t profile tag` or `ofField? t field` for arbitrary inputs.
 `toField` preserves both counts. A layout itself works in `ABI.natural t`.
 
@@ -41,6 +46,13 @@ The [laws](../../../Silmaril/Prelude/RustLayout/Thms.lean) relate extension
 to Placement and show that the LCM of layout alignments equals their maximum
 (with 1 for an empty list). This models byte geometry only. It gives no
 allocator, pointer validity, calling convention or default Rust field order.
+
+`sequence? t layouts tailPad` takes a `List Silmaril.Layout` and checks
+each field and the final allocation for power-of-two alignment and target
+limits. It returns `some (allocation, rows)` on success, or `none` on
+failure. The default keeps the unpadded size. `sequence?_eq_some` identifies
+the rows with `OffsetSet.Placement.place layouts`, including zero-size markers.
+`sequence?_isSome` characterizes exactly when the checks pass.
 
 Save this example as `Demo.lean`.
 
@@ -54,8 +66,8 @@ open Silmaril Silmaril.ScalarABI
 
 public def main : IO Unit := do
   let t := Target.x86_64SysV
-  let first := LayoutLike.toLayout t Scalar.u8
-  let second := LayoutLike.toLayout t Scalar.u128
+  let first := RustLayout.BoundedLike.toLayout t Scalar.u8
+  let second := RustLayout.BoundedLike.toLayout t Scalar.u128
   let some (record, offset) := first.extend? second | throw (IO.userError "overflow")
   IO.println s!"offset {offset}, padded size {record.padToAlign.size}, alignment {record.align}"
 ```
