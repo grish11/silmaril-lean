@@ -89,10 +89,11 @@ unsupported
 ## Image categories
 
 Import [Target.Category.Thms](../../../Silmaril/Prelude/Target/Category/Thms.lean)
-for the [Image categories](value-images.md). `specific T` projects to the
-terminal raw triple object by `Image.SpecificObj.toRaw`. Within `Supported f`,
-`linuxIso f` identifies the concrete targets with the subtype of supported
-triples, so `linux f` is terminal there.
+for the [Image categories](value-images.md). `Obj.toRoot (Obj.of T)` maps
+to `Obj.root`, the terminal raw triple object. For `h : (Obj.of T).obj.carrier`
+you can use `triple h` and, given `InFamily T f`, `key h`. The root has no
+family. Within `Supported f`, `linuxIso f` identifies the concrete targets
+with the subtype of supported triples, so `linux f` is terminal there.
 
 `normalize f` maps spelling states to optional targets. It preserves and
 reflects membership, including the empty image of an unsupported spelling.

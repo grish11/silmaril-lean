@@ -30,8 +30,13 @@ example : key clang64 ≠ key rust64 := by decide
 example : triple gcc64 ≠ triple clang64 := by decide
 example : ¬ InFamily (X86Linux .clang) .gcc := fun h => by cases h.family_eq
 
-open Image.SpecificObj in
-example : (toRaw Triple (specific (X86Linux .clang))).hom.fn clang32 =
+example : Obj.root = Image.SpecificObj.raw Triple := rfl
+example (h : (Obj.of (X86Linux .clang)).obj.carrier) : key h = (.clang, triple h) := rfl
+example (h : (linux .gcc).obj.carrier) : key h = (.gcc, triple h) := rfl
+example (h : Obj.root.obj.carrier) : triple h = h := rfl
+example : IsTarget.family Obj.root.obj.carrier = none := rfl
+example (s : (spellings .rust).obj.carrier) : canon? Triple s = s.triple? := rfl
+example : (Obj.toRoot (Obj.of (X86Linux .clang))).hom.fn clang32 =
     ("i386", "unknown", "linux-gnu") := rfl
 example : ((normalize .rust).hom.fn ⟨"i686-unknown-linux-gnu"⟩).state = some rust32 := rfl
 example : ((normalize .rust).hom.fn ⟨"i686-pc-linux-gnu"⟩).state = none := rfl

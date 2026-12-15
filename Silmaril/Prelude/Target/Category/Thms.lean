@@ -10,17 +10,25 @@ namespace Silmaril.Target
 
 open CategoryTheory
 
-/-- The map to `Image.SpecificObj.raw Triple` projects away compiler identity. -/
-def specific (T : Type) [IsTarget T] : Image.SpecificObj Triple :=
-  Image.SpecificObj.ofFn Triple T triple _ fun _ => trivial
+/-- Target objects have a single projection to the raw triple. -/
+abbrev Obj := Image.SpecificObj Triple
+
+/-- Expose the underlying carrier to typeclass search. -/
+abbrev Obj.of (T : Type) [IsTarget T] : Obj :=
+  ⟨@Image.SpecificBundle.mk _ T (Image.ofFn triple) (Canon.ofFn triple), fun _ => trivial⟩
+
+/-- Definitionally the raw terminal object. It carries no compiler identity. -/
+abbrev Obj.root : Obj := Obj.of Triple
+
+abbrev Obj.toRoot (X : Obj) : X ⟶ Obj.root := Image.SpecificObj.toRaw Triple X
 
 def Supported (f : Family) (r : Triple) : Prop := (fromTriple? f r).isSome
 
 theorem X86Linux.supportedTriple {f} (t : X86Linux f) : Supported f (triple t) := by
   simp [Supported]
 
-def linux (f : Family) : Image.SpecificObj Triple (Supported f) :=
-  Image.SpecificObj.of Triple (X86Linux f) (Supported f) X86Linux.supportedTriple
+abbrev linux (f : Family) : Image.SpecificObj Triple (Supported f) :=
+  ⟨⟨X86Linux f⟩, X86Linux.supportedTriple⟩
 
 /-- The inverse uses the recognizer, with evidence that it succeeds. -/
 def linuxEquiv (f : Family) : X86Linux f ≃ {r // Supported f r} where
@@ -36,11 +44,11 @@ def linuxIso (f : Family) : linux f ≅ Image.SpecificObj.restricted Triple (Sup
 def linuxTerminal (f : Family) : Limits.IsTerminal (linux f) :=
   (Image.SpecificObj.restrictedTerminal Triple (Supported f)).ofIso (linuxIso f).symm
 
-def spellings (f : Family) : Image.ImagesObj Triple .exact :=
-  Image.ImagesObj.of Triple .exact (Spelling f) _ fun _ _ _ => trivial
+abbrev spellings (f : Family) : Image.ImagesObj Triple .exact :=
+  ⟨⟨Spelling f⟩, fun _ _ _ => trivial⟩
 
-def optionalLinux (f : Family) : Image.ImagesObj Triple .exact :=
-  Image.ImagesObj.of Triple .exact (Image.Optional (X86Linux f)) _ fun _ _ _ => trivial
+abbrev optionalLinux (f : Family) : Image.ImagesObj Triple .exact :=
+  ⟨⟨Image.Optional (X86Linux f)⟩, fun _ _ _ => trivial⟩
 
 theorem Spelling.normalize_exact {f} (s : Spelling f) (r : Triple) :
     IsImage s r ↔ IsImage (Image.Optional.mk s.normalize?) r := by
@@ -52,10 +60,10 @@ def normalize (f : Family) : spellings f ⟶ optionalLinux f :=
   ObjectProperty.homMk ⟨fun s => ⟨s.normalize?⟩, Spelling.normalize_exact⟩
 
 /-- Within one compiler family a scalar table can describe several raw triples, or none. -/
-def scalarTables (f : Family) : Image.ImagesObj Triple .preserve (Supported f) :=
-  Image.ImagesObj.ofRel Triple .preserve ScalarABI.Target
-    (fun a r => ∃ t : X86Linux f, t.scalar = a ∧ triple t = r)
-    (Supported f) fun _ _ ⟨t, _, eq⟩ => eq ▸ t.supportedTriple
+abbrev scalarTables (f : Family) : Image.ImagesObj Triple .preserve (Supported f) :=
+  ⟨@Image.ImagesBundle.mk _ _ ScalarABI.Target
+    ⟨fun a r => ∃ t : X86Linux f, t.scalar = a ∧ triple t = r⟩,
+   fun _ _ ⟨t, _, eq⟩ => eq ▸ t.supportedTriple⟩
 
 /-- Passing to the untagged table preserves membership but can add other triples. -/
 def toScalar (f : Family) : Image.SpecificObj.asImages .preserve (linux f) ⟶ scalarTables f :=
