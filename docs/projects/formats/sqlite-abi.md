@@ -22,6 +22,9 @@ expand scalar typedefs to C ranks and retain pointer types and callback signatur
 An aggregate's `layout sysv` includes indexed C members and offsets.
 `(Aggregate.internal .vdbeOp).offset? sysv "p4"` returns `some 16`.
 All arms of `p4union` start there. Unknown field names return `none`.
+The [typed example](../../../Silmaril/Formats/Sqlite/ABI/Examples.lean)
+builds `sqlite3_index_constraint` from `CLayout.HasType` fields and proves
+its complete layout agrees with `Aggregate.header .indexConstraint`.
 
 For versioned callbacks use `MethodTable.ioMethods.offset? sysv 2 "xFetch"`.
 It returns `none` until version 3, then `some 136`. The same API covers

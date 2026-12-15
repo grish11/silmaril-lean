@@ -14,6 +14,25 @@ example : (Aggregate.internal .vdbeOp).offset? sysv "p4" = some 16 := by decide 
 example : (Aggregate.union .p4).offset? sysv "pExpr" = none := by decide +kernel
 example : (Aggregate.union .memValue).offset? sysv "nZero" = some 0 := by decide +kernel
 
+-- A typed carrier for struct sqlite3_index_constraint, as used by C record macros.
+private structure IndexConstraint where
+  iColumn : Int32
+  op : UInt8
+  usable : UInt8
+  iTermOffset : Int32
+
+private def IndexConstraint.record : CLayout.Record ScalarABI.CScalar 4 where
+  members i := [CLayout.HasType.ty Int32, CLayout.HasType.ty UInt8,
+    CLayout.HasType.ty UInt8, CLayout.HasType.ty Int32][i.val]
+
+private def IndexConstraint.layout (abi : ScalarABI.Target := .x86_64SysV) :=
+  IndexConstraint.record.layout abi
+
+private instance : CLayout.HasType IndexConstraint := ⟨IndexConstraint.record.ty⟩
+
+example : IndexConstraint.layout = (Aggregate.header .indexConstraint).layout sysv := rfl
+example : (CLayout.storage IndexConstraint).toPair = (12, 4) := by decide +kernel
+
 -- Compare the full union to a C record constructed independently by rank.
 private def memValueC : CLayout.Record ScalarABI.CScalar 5 where
   kind := .union
