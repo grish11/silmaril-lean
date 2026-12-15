@@ -67,6 +67,16 @@ instance [Null T] [Nonempty (NonNull T)] : HasNiche (NonNull T) :=
 instance [b : IntegerBounds T] : HasNiche (Interior T) :=
   Restricted.niche b.lower (fun h => h.1 rfl)
 
+theorem NonZero.isNiche_iff [Zero T] (x : T) :
+    IsNiche (NonZero T) (Blob.bytes x) ↔ x = 0 := by
+  rw [Restricted.isNiche_bytes_iff]
+  simp
+
+theorem NonNull.isNiche_iff [Null T] (x : T) :
+    IsNiche (NonNull T) (Blob.bytes x) ↔ x = Null.null := by
+  rw [Restricted.isNiche_bytes_iff]
+  simp
+
 theorem Interior.isNiche_iff [b : IntegerBounds T] (x : T) :
     IsNiche (Interior T) (Blob.bytes x) ↔ x = b.lower ∨ x = b.upper := by
   rw [Restricted.isNiche_bytes_iff]

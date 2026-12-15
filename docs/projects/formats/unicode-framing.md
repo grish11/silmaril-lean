@@ -15,6 +15,8 @@ is one Unicode scalar value. The widths below count bytes.
 
 Lean `Char` follows the [Rust scalar domain](https://doc.rust-lang.org/std/primitive.char.html)
 with an explicit little-endian byte order. C `char` is a separate byte-sized type.
+See [fixed-width niches](fixed-width-niches.md) for the checked scalar decoder.
+`UTF32.char_list_image_iff` relates the packed list to strict UTF-32LE decoding.
 For example, `bytes ['A']` has four bytes and `bytes "A"` has one.
 To preserve a UTF-8 wire format, use `bytes (UTF8.mk c)` for one scalar
 and `bytes (cs.map UTF8.mk)` for a list.

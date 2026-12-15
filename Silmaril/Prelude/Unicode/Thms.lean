@@ -19,6 +19,11 @@ theorem char_bytes (c : Char) : bytes c = bytes c.val := rfl
 
 theorem char_list_length (cs : List Char) : byteLength cs = cs.length * 4 := rfl
 
+theorem char_list_bytes (cs : List Char) : bytes cs = bytes (cs.map UTF32.mk) := by
+  change concatBytes (cs.map bytes) = concatBytes ((cs.map UTF32.mk).map bytes)
+  rw [List.map_map]
+  rfl
+
 theorem utf8_size (c : UTF8) : (bytes c).size = c.char.utf8Size :=
   Proofs.Prelude.Unicode.utf8_size c
 
@@ -88,8 +93,7 @@ instance : Image (List UTF16BE) := uniqueListImage UTF16BE
 instance : Bytes (List UTF16BE) := uniqueListBytes UTF16BE (fun x => (bytes_size x).symm ▸ x.length_pos)
 instance : DynSized (List UTF16BE) := uniqueListDynSized UTF16BE UTF16BE.length_pos
 
--- Packed lists keep their generic instances. Only the concrete unique-framed
--- lists below need preservation laws here.
+-- Preserve the existing append and empty laws on character lists and the variable-width wrappers.
 private theorem preservesSequence {C : Type} [Image C] [Bytes C] [Image (List C)] [Bytes (List C)]
     (enc : ∀ xs : List C, bytes xs = sequenceBytes xs) : PreservesAppend (List C) := by
   refine ⟨fun xs ys => ?_⟩

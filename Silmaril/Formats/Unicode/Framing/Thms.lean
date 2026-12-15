@@ -75,6 +75,11 @@ theorem UTF32.list_image_iff (cs : List Char) (bs : List UInt8) :
       UTF32.decodeBytes .little bs = some cs := by
   rw [image_bytes, UTF32.blob_bytes_eq, UTF32.decodeBytes_eq_some_iff, List.toByteArray_inj]
 
+/-- Plain character lists use the same strict scalar sequence as UTF-32LE. -/
+theorem UTF32.char_list_image_iff (cs : List Char) (bs : List UInt8) :
+    Blob.IsImage cs (Blob.ofBytes bs.toByteArray) ↔ UTF32.decodeBytes .little bs = some cs := by
+  rw [← UTF32.list_image_iff, image_bytes, image_bytes, Blob.char_list_bytes]
+
 theorem UTF32.string_image_iff (s : Blob.UTF32LEString) (bs : List UInt8) :
     Blob.IsImage s (Blob.ofBytes bs.toByteArray) ↔ UTF32.decodeBytes .little bs = some s.text.toList := by
   rw [image_bytes, UTF32.string_bytes_eq, UTF32.decodeBytes_eq_some_iff, List.toByteArray_inj]
