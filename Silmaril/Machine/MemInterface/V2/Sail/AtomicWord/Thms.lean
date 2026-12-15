@@ -1,9 +1,9 @@
 module
 
 public import Silmaril.Machine.MemInterface.V2.Sail.AtomicWord.Defs
+public import Silmaril.Machine.MemInterface.V2.X86.Bridge.Thms
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.AtomicWord.Word
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.AtomicWord.Steps
-public import Silmaril.Machine.MemInterface.V2.X86.Bridge.Thms
 
 public section
 
@@ -63,10 +63,6 @@ theorem forget_sc (T : Type) :
 theorem sc_iff : sc t c old e m m' ↔ e = ⟨t, c, old⟩ ∧ Update m c old m' :=
   Proofs.sc_iff
 
-theorem ready_initial (a : Addr) (m : Mem) : Ready a (RA.initial (T := T) m) := by
-  refine ⟨fun _ _ _ => ⟨rfl, le_rfl⟩, fun n => ⟨n + 1, by omega, ?_⟩⟩
-  simp [RA.initial]
-
 variable [DecidableEq T]
 
 theorem forget_tso :
@@ -97,6 +93,11 @@ open CategoryTheory in
 theorem forget_scToTso : ((forget T).map scToTso).fn = xembed := rfl
 
 /-! ## RA coherence and visibility -/
+
+omit [DecidableEq T] in
+theorem ready_initial (a : Addr) (m : Mem) : Ready a (RA.initial (T := T) m) := by
+  refine ⟨fun _ _ _ => ⟨rfl, le_rfl⟩, fun n => ⟨n + 1, by omega, ?_⟩⟩
+  simp [RA.initial]
 
 variable {s s' s'' s''' : RA.State T}
 

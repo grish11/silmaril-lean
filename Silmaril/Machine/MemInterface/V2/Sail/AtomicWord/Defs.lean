@@ -33,7 +33,7 @@ structure Cmd where
   desired : Word
   deriving DecidableEq, Repr
 
-def api : Interface := ⟨Cmd, fun _ => Word⟩
+abbrev api : Interface := ⟨Cmd, fun _ => Word⟩
 
 /-- A CAS mismatch completes the request without changing the word. -/
 def Cmd.succeeds (c : Cmd) (old : Word) : Bool :=

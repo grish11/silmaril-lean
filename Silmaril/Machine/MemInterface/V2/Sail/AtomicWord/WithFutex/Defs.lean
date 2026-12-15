@@ -69,6 +69,14 @@ def fragment (a : Addr) : Control.Program interface T PC where
   silent _ _ _ := False
   issue q _ c r q' := Call a q c r q'
 
+/-- A finite prefix of interleaved copies of the fragment, all on the same word. -/
+def Reaches [DecidableEq T] (M : Model T) (shared : M.base.State → Mem) (a : Addr)
+    (start : M.base.State) (q : T → PC) : Prop :=
+  ∃ zs s, (run M shared (fragment a).interleave).MTr
+    ((fun _ => .start), start, Futex.empty) zs (q, s)
+
+def Exclusive (q : T → PC) : Prop := ∀ t u, q t = .held → q u = .held → t = u
+
 def pcs (left right : PC) : Bool → PC := fun t => if t then right else left
 
 /-- Thread false acquires first. Thread true marks contention and waits,

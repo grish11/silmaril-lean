@@ -4,6 +4,7 @@ public import Silmaril.Machine.MemInterface.V2.Sail.AtomicWord.WithFutex.Defs
 public import Silmaril.Machine.MemInterface.V2.Sail.AtomicWord.Thms
 public import Silmaril.Machine.MemInterface.V2.Sail.Futex.Thms
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.AtomicWord.WithFutex.Restriction
+import Silmaril.Proofs.Machine.MemInterface.V2.Sail.AtomicWord.WithFutex.Safety
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.AtomicWord.WithFutex.Schedule
 
 public section
@@ -68,6 +69,23 @@ theorem unlock_before_wait {t : T} {w : Futex.Slots T} (idle : w t = .idle)
     Futex.Step m' w (.wait t a 2 .mismatch) w ∧
       ∀ v, ¬ Futex.Step m' w (.wait t a 2 .pending) v :=
   ⟨⟨idle, ⟨0, h.after, by decide⟩, rfl⟩, fun _ g => (by decide : (2 : Word) ≠ 0) (pending_after h g)⟩
+
+/-! ## Mutual exclusion for the fragment
+
+Every thread runs `fragment` on the same word. There are no payload
+operations or external writers. TSO starts with empty buffers.
+-/
+
+theorem sc_exclusive {q : T → PC} (h : Reaches (AtomicWord.scModel T) id a m q) : Exclusive q :=
+  Proofs.sc_exclusive h
+
+theorem tso_exclusive {q : T → PC} (h : Reaches (AtomicWord.tsoModel T) XState.memory a (xembed m) q) :
+    Exclusive q :=
+  Proofs.tso_exclusive h
+
+theorem ra_exclusive {q : T → PC} (h : Reaches (AtomicWord.raModel T) RA.finalMem a (RA.initial m) q) :
+    Exclusive q :=
+  Proofs.ra_exclusive h
 
 /-! ## Two-thread witnesses -/
 

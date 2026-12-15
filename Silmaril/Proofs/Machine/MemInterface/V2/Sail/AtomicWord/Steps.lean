@@ -51,19 +51,15 @@ private theorem commit_mem {k : Nat} (fresh : s.history k = none)
     (later : ∀ x, RA.InSpan e.cmd.addr.val 4 x → s.latest x ≤ k) :
     RA.finalMem (commit s e k) = put (RA.finalMem s) e.cmd.addr e.cmd.desired := by
   funext x
-  let bs := bytes e.cmd.desired
-  have len : bs.length = 4 := rfl
-  by_cases hx : RA.InSpan e.cmd.addr.val bs.length x
-  · have le := later x (len ▸ hx)
-    cases hb : entryByte e.cmd.addr.val bs x with
+  by_cases hx : RA.InSpan e.cmd.addr.val (bytes e.cmd.desired).length x
+  · have le := later x hx
+    cases hb : entryByte e.cmd.addr.val (bytes e.cmd.desired) x with
     | none => exact ((RA.entry_none ..).mp hb hx).elim
     | some b =>
-      simp [RA.finalMem, RA.atView, commit, RA.advance, ← show bs = bytes _ from rfl,
-        ite_eq_left hx, le, put, writeMem, hb]
+      simp [RA.finalMem, RA.atView, commit, RA.advance, ite_eq_left hx, le, put, writeMem, hb]
   · have hb := (RA.entry_none ..).mpr hx
     by_cases eq : s.latest x = k <;>
-      simp [RA.finalMem, RA.atView, commit, RA.advance, ← show bs = bytes _ from rfl,
-        hx, eq, fresh, put, writeMem, hb]
+      simp [RA.finalMem, RA.atView, commit, RA.advance, hx, eq, fresh, put, writeMem, hb]
 
 theorem ra_update (h : ra t c old e s s') :
     Update (RA.finalMem s) c old (RA.finalMem s') := by
