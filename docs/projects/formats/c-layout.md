@@ -68,12 +68,12 @@ unresolved attributes, including packing metadata.
 ```sh
 lake build --wfail +Silmaril.Prelude.CLayout.Axioms \
   +Silmaril.Compiler.Native.Layout.Examples +Silmaril.X86.SystemV.Layout.Examples \
-  +Silmaril.Machine.SystemV.Abi.Ctypes.Thms
+  +Silmaril.Machine.SystemV.Abi.Ctypes.Thms +Silmaril.X86.ABI.SysV.Contract.Thms
 tests/formats/c-layout/check.sh
 for m in Silmaril.Prelude.CLayout.{Defs,Thms,Examples,Interop.Thms,Interop.Examples} \
   Silmaril.Proofs.Prelude.CLayout.Geometry Silmaril.Proofs.X86.SystemV.Layout.Struct \
   Silmaril.X86.SystemV.Layout.{Defs,Thms,Examples} Silmaril.Machine.SystemV.Abi.Ctypes.{Defs,Thms} \
-  Silmaril.Compiler.Native.Layout.Examples; do
+  Silmaril.Compiler.Native.Layout.Examples Silmaril.Proofs.X86.ABI.SysV.Contract.Bridge; do
   SILMARIL_REPLAY_MODULE="$m" lake env lean -DwarningAsError=true tools/compiler-explorer/Replay.lean || exit 1
 done
 ```
