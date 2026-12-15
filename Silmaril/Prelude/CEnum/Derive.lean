@@ -27,6 +27,9 @@ private def bounds (kind : Name) : CoreM (Nat × Int × Int) := do
   throwError "expected Int8/16/32/64 or UInt8/16/32/64"
 
 private def codes (stx : Syntax) (ctors : List Name) : CoreM (Name × Nat × Array Int) := do
+  -- Never let two constructors consume the same entry, even if the
+  -- computation of relative keys changes.
+  unless ctors.Nodup do throwError "colliding enum constructor names"
   let kind ← resolveGlobalConstNoOverload stx[1]
   let (width, lo, hi) ← bounds kind
   let mut table : List (Name × Int) := []
@@ -183,7 +186,10 @@ initialize registerBuiltinAttribute {
     unless kind == .global do throwError "c_enum must be global"
     let saved ← Core.saveState
     try
-      withExporting (isExporting := !isPrivateName name) <| MetaM.run' <| generate name stx
+      -- An async kernel error can leave a fallback axiom after this handler
+      -- has returned. Finish checking generated declarations before committing.
+      withOptions (Elab.async.set · false) <|
+        withExporting (isExporting := !isPrivateName name) <| MetaM.run' <| generate name stx
     catch e =>
       saved.restore
       throw e

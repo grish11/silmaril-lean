@@ -137,23 +137,63 @@ end
 #check_failure Legacy.Tag
 #check_failure Legacy.instCEnum
 
-namespace NestedNames
+namespace Silmaril.CEnum.Diagnostics
 
-inductive T where | a.b | c.b | «a.b»
+-- Keep this declaration public and never retry it with a valid table.
+-- The importing audit checks that no fallback axiom or instance escaped.
+public inductive T where | a.b | c.b | «a.b»
 /-- error: unknown constructor 'b' -/
 #guard_msgs in
 attribute [c_enum UInt8 (b = 31, «a.b» = 2)] T
+#check_failure T.instCEnum
 
-attribute [c_enum UInt8 (c.b = 7, «a.b» = 2, a.b = 31)] T
-example : CEnum.flatten T.a.b = (31 : UInt8) := rfl
-example : CEnum.decode (T := T) (7 : UInt8) = some T.c.b := rfl
-example : CEnum.decode (T := T) (2 : UInt8) = some T.«a.b» := rfl
+/-- error: missing code for 'c.b' -/
+#guard_msgs in
+attribute [c_enum UInt8 (a.b = 31, «a.b» = 2)] T
+#check_failure T.instCEnum
+
+/-- error: duplicate constructor 'a.b' -/
+#guard_msgs in
+attribute [c_enum UInt8 (a.b = 31, a.«b» = 7, «a.b» = 2)] T
+#check_failure T.instCEnum
+
+/-- error: duplicate enum code 31 -/
+#guard_msgs in
+attribute [c_enum UInt8 (a.b = 31, c.b = 31, «a.b» = 2)] T
+#check_failure T.instCEnum
+#check_failure T.instCoeCode
+#check_failure T.instHasType
+
+-- Force a failure during kernel checking, after the payload tag exists.
+-- This correct but opaque equality prevents the table proof from reducing.
+public inductive Late where | a (x : Nat) | b
+public opaque byteEq : DecidableEq UInt8 := inferInstance
+
+section
+attribute [local instance 2000] byteEq
+#guard_msgs (drop error) in
+attribute [c_enum UInt8 (a = 1, b = 2)] Late
+#check_failure Late.Tag
+#check_failure Late.Tag.instCEnum
+#check_failure Late.instCEnum
+end
+
+end Silmaril.CEnum.Diagnostics
+
+namespace NestedNames
+
+@[c_enum UInt8 (c.b = 7, «a.b» = 2, a.b = 31)]
+inductive Complete where | a.b | c.b | «a.b»
+example : CEnum.flatten Complete.a.b = (31 : UInt8) := rfl
+example : CEnum.decode (T := Complete) (7 : UInt8) = some Complete.c.b := rfl
+example : CEnum.decode (T := Complete) (2 : UInt8) = some Complete.«a.b» := rfl
 
 inductive Payload where | a.b (x : Nat) | c.b | «a.b»
 /-- error: unknown constructor 'b' -/
 #guard_msgs in
 attribute [c_enum UInt8 (b = 31, «a.b» = 2)] Payload
 #check_failure Payload.Tag
+#check_failure Payload.instCEnum
 
 attribute [c_enum UInt8 («a.b» = 2, c.b = 7, a.b = 31)] Payload
 example (x : Nat) : (Payload.a.b x : Payload.Tag) = Payload.Tag.a.b := rfl

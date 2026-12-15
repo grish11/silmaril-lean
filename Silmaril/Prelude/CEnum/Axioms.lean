@@ -10,6 +10,26 @@ meta import Lean.Util.CollectAxioms
 
 /-! Check the executable interfaces, theorems and generated instances. -/
 
+namespace Silmaril.CEnum.Diagnostics
+
+-- Check the imported environment as well as the defining module. The
+-- original public types survive, but no generated declarations should.
+example : T := T.a.b
+example : Late := Late.b
+#check_failure T.instCEnum
+#check_failure T.instCoeCode
+#check_failure T.instHasType
+#check_failure Late.Tag
+#check_failure Late.Tag.instCEnum
+#check_failure Late.instCEnum
+
+example : True := by
+  fail_if_success have _ : CEnum T := inferInstance
+  fail_if_success have _ : CEnum Late := inferInstance
+  trivial
+
+end Silmaril.CEnum.Diagnostics
+
 open Lean Elab Command in
 run_cmd do
   let env := (← getEnv).setExporting false

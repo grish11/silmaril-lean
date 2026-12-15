@@ -167,6 +167,10 @@ these names as `T.Tag.a.b` and `T.Tag.«a.b»`.
 Signed and unsigned 8-, 16-, 32- and 64-bit kinds are supported. The
 generator checks bounds before integer conversion and rejects aliases,
 missing or repeated names, unknown constructors, and conflicting instances.
+It checks the entire table before creating a tag or any instances.
+The attribute waits for kernel checking and compilation of its generated
+declarations so a late error can roll them back together. The enclosing
+module can use Lean's default asynchronous elaboration.
 It accepts single nonempty inductive types without indices. The kernel
 checks the round trip on each constructor and the one-bit law for flags.
 The reverse decode law follows from list search for all inputs.
