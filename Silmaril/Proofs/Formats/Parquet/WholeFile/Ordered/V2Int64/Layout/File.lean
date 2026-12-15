@@ -1,7 +1,8 @@
 module
 
+public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Int64.Compatible.Defs
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Int64.Layout.Defs
-import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Int64.Thms
+import Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Int64.File
 import Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Int64.Layout.Column
 import Silmaril.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2.Layout.Ordered.Thms
 import Silmaril.Formats.Parquet.Page.Header.Wire.Chain.Thms
@@ -15,7 +16,9 @@ open Snapshot.FlatInt32Dictionary.V2.Layout (Accounted ordered_layout_iff)
 open WholeFile.Ordered.Codec.V2Plain.Layout (GroupTotals DisjointChunks spans)
 open Page.HeaderWire (readChunk_wire)
 
-variable {l : Limits} (f : File l)
+namespace Compatible
+
+variable {l : Limits} (f : Silmaril.Formats.Parquet.WholeFile.Ordered.V2Int64.Compatible.File l)
 
 private abbrev decl (g : Footer.RowGroup) (i : Fin f.schema.width) (c : Footer.ColumnChunk) :=
   Declared (f.schema.kind i).2 g.numRows.toNat c.metadata
@@ -70,7 +73,7 @@ private theorem footer_iff :
 
 public theorem check_footer :
     check l f.schema f.bytes = footerOK f.schema f.footer.start f.metadata.rowGroups := by
-  obtain ⟨s, opened, _, pos, md, bs, bound, _⟩ := f.read_columns
+  obtain ⟨s, opened, _, pos, md, bs, bound, _⟩ := V2Int64.Compatible.source f
   simp [check, opened, bound, pos, md]
 
 public theorem layout_iff : check l f.schema f.bytes = true ↔ f.LocalLayout := by
@@ -103,5 +106,16 @@ public theorem layout_iff : check l f.schema f.bytes = true ↔ f.LocalLayout :=
     refine ⟨ps, List.Forall₂.imp ?_ groups, sep⟩
     intro g xs pair
     exact ⟨pair.1, List.Forall₂.imp (fun _ _ h => ⟨h.1.1.1, readChunk_wire h.1.1.2, h.2⟩) pair.2⟩
+
+end Compatible
+
+variable {l : Limits} (f : File l)
+
+public theorem check_footer :
+    check l f.schema f.bytes = footerOK f.schema f.footer.start f.metadata.rowGroups :=
+  Compatible.check_footer (Silmaril.Formats.Parquet.WholeFile.Ordered.V2Int64.Compatible.ofStrict f)
+
+public theorem layout_iff : check l f.schema f.bytes = true ↔ f.LocalLayout :=
+  Compatible.layout_iff (Silmaril.Formats.Parquet.WholeFile.Ordered.V2Int64.Compatible.ofStrict f)
 
 end Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Int64.Layout
