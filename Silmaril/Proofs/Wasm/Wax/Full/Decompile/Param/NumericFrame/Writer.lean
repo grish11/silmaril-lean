@@ -94,4 +94,18 @@ theorem canonical_roundTrip (h : Body F.entry (.int F.result) xs ws)
   have w := written h hf hl path
   exact ⟨s, p, out, path, w.bare, w.compile hn, w.readback hn⟩
 
+theorem default_fixed_iff (h : Body F.entry (.int F.result) xs ws)
+    (hf : Frame.Wire.Fits F name (Fold.flattenList xs)) (hl : F.locals.length ≤ 50000)
+    (hn : NamesFit F) (b : ByteArray) :
+    let code := Fold.flattenList xs
+    (∃ text p out, Frame.FromBytes b (F.core name code) (F.ast name ws) text p out ∧
+      Pipeline.compile {} text.toUTF8 = .ok b) ↔ b = ⟨(named F name code).toArray⟩ := by
+  constructor
+  · rintro ⟨_, _, _, path, same⟩
+    exact Except.ok.inj (same.symm.trans ((written h hf hl path).compile hn))
+  · rintro rfl
+    obtain ⟨_, _, _, _, _, _, hd⟩ := canonical_roundTrip h hf hl hn
+    obtain ⟨s, p, o, path, w⟩ := (roundTrip_iff h hf _).mpr ((F.decode_iff _ _ _).mp hd)
+    exact ⟨s, p, o, path, w.compile hn⟩
+
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Wire

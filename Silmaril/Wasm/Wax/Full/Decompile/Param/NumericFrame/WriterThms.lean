@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.CanonicalThms
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.WriterDefs
+import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.NameBound
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Writer
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.WriterNames
 
@@ -39,5 +40,20 @@ theorem canonical_roundTrip (h : Body F.entry (.int F.result) xs ws)
 theorem named_longer (F : Frame) (name code) :
     (canonical F name code).length < (named F name code).length :=
   Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Wire.named_longer F name code
+
+/-- A sufficient estimate for the exact name guard. Each parameter or local
+requires at most five index bytes, a one-byte length, and up to twelve ASCII bytes. -/
+theorem namesFit_of_slots (h : 39 + 18 * F.slots.length < 2 ^ 32) : NamesFit F :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Wire.namesFit_of_slots h
+
+/-- Within this envelope exactly the generated named representation is a
+byte-for-byte fixed point of the default compiler. -/
+theorem default_fixed_iff (h : Body F.entry (.int F.result) xs ws)
+    (hf : Fits F name (Fold.flattenList xs)) (hl : F.locals.length ≤ 50000)
+    (hn : NamesFit F) (b : ByteArray) :
+    let code := Fold.flattenList xs
+    (∃ text p out, FromBytes b (F.core name code) (F.ast name ws) text p out ∧
+      Pipeline.compile {} text.toUTF8 = .ok b) ↔ b = ⟨(named F name code).toArray⟩ :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Wire.default_fixed_iff h hf hl hn b
 
 end Silmaril.Wasm.Wax.Full.Decompile.Param.NumericBody.Frame.Wire
