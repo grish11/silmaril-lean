@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Prelude.CUnion.Defs
-public import Silmaril.Prelude.LayoutTree.Named.Defs
 public meta import Lean.Meta.Instances
 public meta import Lean.Elab.SyntheticMVars
 

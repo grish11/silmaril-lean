@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Prelude.CUnion.Derive
+import Silmaril.Prelude.CUnion.Derive
 public import Silmaril.Prelude.CUnion.Thms
 public import Silmaril.Prelude.ByteStruct.Derive
 

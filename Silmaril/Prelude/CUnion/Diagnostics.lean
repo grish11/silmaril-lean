@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Prelude.CUnion.Defs
 import Silmaril.Prelude.CUnion.Derive
 
 /-! Malformed declarations must leave no partial union API. -/
@@ -50,3 +51,16 @@ attribute [c_union tagged Float [1,2]] Msg
 #guard_msgs in
 @[c_union] inductive Dep where
   | mk (x : UInt8) (y : Fin x.toNat)
+
+-- Only the runtime header is public. There is no other import exposing the tree helpers.
+@[expose] public section
+namespace Silmaril.CUnion.Examples
+
+@[c_union tagged UInt8 [3, 5]]
+inductive Status where
+  | code (n : UInt16)
+  | detail (n : UInt32)
+
+theorem status_geometry : (treeOf Status).layout = layoutOf Status := HasLayoutTree.layout_eq
+
+end Silmaril.CUnion.Examples

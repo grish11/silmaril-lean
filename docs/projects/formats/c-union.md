@@ -3,6 +3,10 @@
 Import [CUnion.Derive](../../../Silmaril/Prelude/CUnion/Derive.lean)
 where the attribute runs. [CUnion.Thms](../../../Silmaril/Prelude/CUnion/Thms.lean)
 provides tag lookup and placement laws without the generator.
+To export a derived type, use `public import Silmaril.Prelude.CUnion.Defs`
+or `public import Silmaril.Prelude.CUnion.Thms` and a plain
+`import Silmaril.Prelude.CUnion.Derive`. The runtime header exports the
+tree helpers used by the generated instances.
 
 ```lean
 open Silmaril

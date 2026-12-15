@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Prelude.CLayout.Defs
+public import Silmaril.Prelude.LayoutTree.Named.Defs
 
 /-! # C union declarations
 
