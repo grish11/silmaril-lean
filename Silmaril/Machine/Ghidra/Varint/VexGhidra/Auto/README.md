@@ -48,3 +48,10 @@ For both external suites install the hash-pinned PyVEX requirements,
 pypcode 3.3.3, JPype1 1.6.0 and JDK 21. Set GHIDRA_HOME to the extracted
 Ghidra 12.0 release verified against the digest in the AutoVP CLI guide.
 Run the same command with `--auto --upstream` in that environment.
+
+Optionally add `--angr-python /tmp/autopv-angr/bin/python` to
+`--auto --upstream` after setting up the
+[separate angr environment](../../../../../../tools/ghidra-varint/auto-pv/README.md#optional-independent-vex-execution).
+This repeats the AutoPV suites with direct concrete execution of the emitted
+IRSBs in angr. Relocation, abstract terminals and memory checks still use
+the host ABI. The engine and hooks are outside the proof.

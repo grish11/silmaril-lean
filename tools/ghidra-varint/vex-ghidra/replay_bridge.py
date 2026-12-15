@@ -87,7 +87,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", action="store_true")
     parser.add_argument("--auto", action="store_true", help="select automatic translation modules")
+    parser.add_argument("--angr-python", help="Python executable in the separate AutoPV angr environment")
     args = parser.parse_args()
+    if args.angr_python and not (args.auto and args.upstream):
+        parser.error("--angr-python requires --auto --upstream")
     version = Path("lean-toolchain").read_text().strip().split(":")[-1]
     if version not in run("lean", "--version", stdout=subprocess.PIPE).stdout:
         raise SystemExit("Use the pinned Lean toolchain")
@@ -104,6 +107,10 @@ if __name__ == "__main__":
                 if args.upstream:
                     for test in tests:
                         run(sys.executable, "-B", folder / test)
+                        if args.angr_python and topic == "auto-pv":
+                            print("Direct angr execution:", test, flush=True)
+                            run(args.angr_python, "-B", folder / test,
+                                env={**os.environ, "AUTOPV_ANGR": "1"})
         else:
             replay(Path(directory), TOPICS)
         if args.upstream and not args.auto:
