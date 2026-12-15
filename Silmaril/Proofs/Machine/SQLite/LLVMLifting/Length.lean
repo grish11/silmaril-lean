@@ -45,14 +45,12 @@ theorem agrees {W E : Type} (m : Silmaril.SSA.SQLite.CallsABI.Model W E)
   · simp [CFG.run, graph, CFG.Body.exec, CFG.Term.exec, CFG.jump, model, Op.eval, Val.eval,
       entryStore, upd, obs, null] at result
     refine ⟨0#32, ?_, result.symm, mem⟩
-    erw [ir, sqlite3_str_length, ite_eq_left null]
-    rfl
+    rw [ir, null, length_null]
   · obtain ⟨v, read, bits⟩ := read_eq shared null
     simp [CFG.run, graph, CFG.Body.exec, CFG.Term.exec, CFG.jump, model, Op.eval, Val.eval,
       entryStore, upd, obs, null, read] at result
     refine ⟨v.setWidth 32, ?_, result.symm, mem⟩
-    erw [ir, sqlite3_str_length, ite_eq_right null]
-    simp only [readField, Tree.runMem, ite_eq_left (shared null).2.1, bits]
+    erw [ir, length_nonnull g h _ null, ite_eq_left (shared null).2.1, bits]
     rfl
 
 end Silmaril.Proofs.Machine.SQLite.LLVMLifting

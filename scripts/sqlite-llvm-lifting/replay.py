@@ -12,6 +12,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.c"
 ELF = ROOT / "corpus/elf/sqlite/x86_64/libsqlite3.so"
+STAGED = ROOT / "corpus/variants/sqlite/3.54.1/default/x86_64/O2/unstripped/libsqlite3.so"
 FIXTURES = ROOT / "Silmaril/SSA/SQLite/LLVMLifting/Examples/Defs.lean"
 SOURCE_SHA = "0c657666d819f261cc4007526ad57e1669de9949df7a8ea847aa284a2bf0ee52"
 ELF_SHA = "fcdd0cd75ea98cee14f2743832c6ad2ed4dd4229e2b5093f8bce7dc33c9c17f8"
@@ -50,6 +51,7 @@ def check_sha(path, expected):
 def compile_ir(path):
     check_sha(SOURCE, SOURCE_SHA)
     check_sha(ELF, ELF_SHA)
+    check_sha(STAGED, ELF_SHA)
     version = subprocess.check_output(["clang-19", "--version"], text=True).splitlines()[0]
     if version != "Debian clang version 19.1.7 (3+b1)":
         raise SystemExit(f"unexpected compiler: {version}")

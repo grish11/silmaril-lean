@@ -14,7 +14,7 @@ It can be used on every argument satisfying the LLVM erasure conditions.
 namespace Silmaril.SSA.SQLite.LLVMLifting
 
 open CallsABI (Env Site)
-open SimpleProfiles (scalar memory wrappers PureOp Access acyclic)
+open SimpleProfiles (scalar memory wrappers literal loadAt storeAt Local acyclic)
 
 def Kind.effect : Kind → _root_.SSA.Eff
   | .pure => .pure
@@ -26,22 +26,21 @@ structure Program (b : Body) (env : Env) where
   agrees : ∀ a, target.tree a = b.lower env permit a
 
 def literalBody (v : BitVec 32) : SimpleProfiles.Body scalar .pure ⟨[], some .i32⟩ where
-  term := .pop (S := scalar.ssa) (PureOp.lit .i32 v) .unit
-  finite := by simp [acyclic]
+  term := literal .i32 v
+  finite := by simp [acyclic, literal]
 
 def fieldBody (off : Nat) : SimpleProfiles.Body memory .imp ⟨[.ptr], some .i32⟩ where
-  term := .eop (S := memory.ssa) (Access.load .i32 off) (.pair (.var .z) .unit)
-  finite := by simp [acyclic]
+  term := loadAt .i32 .z off
+  finite := by simp [acyclic, loadAt]
 
-def Output.arg : (o : Output) → _root_.SSA.Var (S := memory.ssa) (o.params.map .base) (.base .ptr)
+def Output.arg : (o : Output) → Local (o.params.map .base) .ptr
   | .second => .s .z
   | .fourth => .s (.s (.s .z))
 
 def clearBody (o : Output) : SimpleProfiles.Body memory .imp ⟨o.params, some .i32⟩ where
-  term := .let_ (.eop (S := memory.ssa) (Access.store .i32 0)
-      (.pair (.var o.arg) (.pair (.pop (S := memory.ssa) (PureOp.lit .i32 0#32) .unit) .unit)))
-    (.pop (S := memory.ssa) (PureOp.lit .i32 0#32) .unit)
-  finite := by simp [acyclic]
+  term := .let_ (literal .i32 0#32)
+    (.let_ (storeAt (.s o.arg) 0 .z) (.var (.s .z)))
+  finite := by simp [acyclic, literal, storeAt]
 
 def discardBody (c : Mutex) {env : Env} (ok : CallsABI.Admits env c.decl) :
     SimpleProfiles.Body (wrappers env) .imp ⟨[.ptr], none⟩ where
