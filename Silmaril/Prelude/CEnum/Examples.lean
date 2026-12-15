@@ -87,4 +87,12 @@ example : (CLayout.storage Wide).toPair = (8, 8) := rfl
 example : (CLayout.storage (Open Wide) .i386SysV).toPair = (8, 4) := rfl
 example : decode (T := Wide) (0xffffffffffffffff : UInt64) = some Wide.last := rfl
 
+/-- An indexed family of arms with an existing decoder needs no second code table. -/
+example {T : Type u} {n : Nat} (variant : T → Fin n) (code : Fin n → UInt16)
+    (index? : UInt16 → Option (Fin n)) (spec : ∀ c i, index? c = some i ↔ code i = c)
+    (x : T) :
+    letI := ofDecoder variant code index? spec
+    flatten x = code (variant x) ∧ index? (flatten x) = some (variant x) :=
+  ⟨rfl, @decode_flatten T (ofDecoder variant code index? spec) x⟩
+
 end Silmaril.CEnum.Examples

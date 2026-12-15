@@ -82,6 +82,19 @@ instance [CLayout.HasType (Code T)] : CLayout.HasType (Open T) :=
 abbrev pullback {U : Type v} (e : CEnum T) (f : U → T) : CEnum U :=
   { e with project := fun x => e.project (f x) }
 
+/-- Reuse a certified decoder, for example the arm lookup of a tagged union.
+The supplied projection, codes and decoder are retained definitionally. -/
+abbrev ofDecoder {U : Type v} {α β : Type} (variant : U → α)
+    (value : α → β) (index? : β → Option α)
+    (spec : ∀ c i, index? c = some i ↔ value i = c) : CEnum U where
+  Tag := α
+  Code := β
+  project := variant
+  encode := value
+  decode := index?
+  decode_encode i := (spec _ i).mpr rfl
+  encode_decode h := (spec _ _).mp h
+
 /-- Look up a code using the same encoding function used for flattening. -/
 def lookup {α β : Type} [DecidableEq β] (code : α → β) (tags : List α) (c : β) : Option α :=
   tags.find? fun a => decide (code a = c)

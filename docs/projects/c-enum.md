@@ -73,6 +73,34 @@ x86-64 System V. No byte codec is required. A payload-bearing type gets
 no geometry from this attribute. A tagged union can use the projected
 tag as one member and describe its payload separately.
 
+## Reusing a tagged union's table
+
+When a union already provides a variant index, code table and certified
+partial decoder, `CEnum.ofDecoder` reuses them directly. For example, with
+the optional `Silmaril.Prelude.CUnion.Derive` and `Silmaril.Prelude.CUnion.Thms`
+modules in scope, the union table can be the only source of numeric codes.
+
+```lean
+@[c_union tagged UInt16 [2, 7]]
+inductive Cell where
+  | number (value : Int64)
+  | bytes (count : UInt32) (data : CLayout.Ranked .pointer UInt64)
+
+instance : CEnum Cell :=
+  CEnum.ofDecoder Cell.variant Cell.tagValue Cell.tags.index? Cell.tags.index_iff
+
+example (x : Cell) : CEnum.flatten x = Cell.tagValue (Cell.variant x) := rfl
+example (x : Cell) : Cell.tags.index? (CEnum.flatten x) = some (Cell.variant x) :=
+  CEnum.decode_flatten x
+```
+
+Here `CEnum.Tag Cell` is `Fin 2` and `CEnum.Code Cell` is `UInt16`.
+The union keeps its aggregate layout. This instance adds no coercions from
+the union to an arm index or integer. A bare union has no separate tag
+field. To recover an arm from a stored tag, first certify that the byte
+reader recovers that integer on every valid image. The table alone gives
+no such guarantee.
+
 ## Flags
 
 ```lean
