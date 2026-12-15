@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Prelude.CLayout.Defs
+public import Silmaril.Prelude.LayoutTree.Defs
 
 /-! # Selected glibc declarations on x86-64 Linux (LP64)
 
@@ -48,6 +48,10 @@ instance : HasType NfdsT := ⟨.leaf .unsignedLong⟩
 
 /-- The model leaves FILE opaque even where stdio.h exposes its implementation. -/
 inductive FILE
+
+instance {A : Type} (abi : A) : HasPartialLayoutIn abi FILE := ⟨.error .opaque⟩
+instance {A : Type} (abi : A) : LookupLayoutTreeIn abi FILE CScalar := ⟨none⟩
+instance : LookupLayoutTree FILE CScalar := ⟨none⟩
 
 /-- FILE * occupies one object pointer regardless of the pointee's layout. -/
 inductive FilePtr
