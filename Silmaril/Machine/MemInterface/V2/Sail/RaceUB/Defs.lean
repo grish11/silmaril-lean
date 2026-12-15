@@ -8,7 +8,7 @@ public import Silmaril.Machine.MemInterface.V2.Sail.Visible.Thms
 The observation is a finite visible instruction word, final control and byte
 memory. Until the first fault all replies must come from the chosen machine.
 The fault itself is at issue, before the racing request receives a reply.
-See `docs/projects/systems/sail/sail-race-ub.md` for the observation contract.
+See [the contract](../RaceUB.md) for the observation contract.
 -/
 
 @[expose] public section
