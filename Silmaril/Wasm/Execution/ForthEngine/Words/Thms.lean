@@ -87,6 +87,14 @@ theorem imports_ok (hr : resolveAll? s dict ws = some as) :
     List.Forall₂ (ExternAddrOk s) (as.map ExternAddr.func) (ws.map fun d => .func d.sig.defined) :=
   Proofs.imports_ok hr
 
+theorem Preserves.refl (vm : ModuleInst) (s : Store H) : Preserves vm s s :=
+  ⟨List.prefix_refl _, fun _ _ => rfl, fun _ _ => rfl⟩
+
+theorem Preserves.trans {u : Store H} (st : Preserves vm s t) (tu : Preserves vm t u) :
+    Preserves vm s u :=
+  ⟨st.funcs.trans tu.funcs, fun a h => (tu.mems a h).trans (st.mems a h),
+    fun a h => (tu.tables a h).trans (st.tables a h)⟩
+
 end Link
 
 section Call
