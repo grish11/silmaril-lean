@@ -97,9 +97,14 @@ The optional [representation bridge](../../Silmaril/Prelude/LocatedLayout/Rep/Th
 converts to the more general `LayoutIso` and accepts one with a width proof.
 Given a [byte model](layout-representations.md), `pull` constructs a model
 with exactly its valid images and mask at the corresponding value. Selectors
-return the original bytes. No claim is made about unrelated models of equal
-width. `Unaligned` can still have padding, as the
-[tag example](../../Silmaril/Prelude/LocatedLayout/Rep/Examples.lean) shows.
+return the original bytes. A model permits unmarked bytes to vary freely.
+Its mask may also mark bytes that can vary freely. `Precise` certifies that
+changing each marked, in-range byte can invalidate an image.
+`pull_precise_iff` and `pull_noPadding_iff` show that each property holds
+after transport exactly when it held before. No claim is made about unrelated
+models of equal width. The [examples](../../Silmaril/Prelude/LocatedLayout/Rep/Examples.lean)
+show an unaligned tag with padding and a page-aligned reserved byte whose
+conservative mask remains imprecise.
 
 ## Verify
 

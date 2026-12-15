@@ -42,4 +42,20 @@ example : (Realigned.iso .minimum (.boundary .cacheLine) Tag).stronger :=
 example : (Realigned.isoIn .maximum (.bytes 1) Target.x86_64SysV Tag).weaker :=
   fun _ => maximum_weaker _ _
 
+-- A reserved byte admits every filling. Marking it is sound but imprecise.
+inductive Reserved where | slot
+instance : HasLayout Reserved := ⟨.packed 1⟩
+
+def conservative : LayoutRep.Fixed Reserved (layoutOf Reserved) where
+  valid _ b := b.size = 1
+  mask _ _ := true
+  nonempty _ := ⟨⟨#[0]⟩, rfl⟩
+  size_eq h := h
+  padding_irrel h hs _ := hs.trans h
+
+example : ¬ ((Realigned.iso .minimum (.boundary .page) Reserved).pull conservative).Precise := by
+  intro p
+  obtain ⟨_, _, ha, hs, _, hb⟩ := (LayoutOnlyIso.pull_precise_iff _ _).mp p .slot 0 rfl
+  exact hb (hs.trans ha)
+
 end Silmaril.LocatedLayout.Examples
