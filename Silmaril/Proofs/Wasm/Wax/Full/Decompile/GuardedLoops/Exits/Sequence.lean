@@ -14,7 +14,7 @@ private theorem first {ns p body} (s : Lines ns p body) (r : List Token) :
     ∃ t tail, body ++ .rbrace :: r = t :: tail ∧ continuesOnly t = false ∧ t ≠ .semi := by
   cases s with
   | op a _ => cases a <;> exact ⟨_, _, rfl, rfl, by simp⟩
-  | step | exit | bare | nest => exact ⟨_, _, rfl, rfl, by simp⟩
+  | step | exit | before | bare | nest => exact ⟨_, _, rfl, rfl, by simp⟩
 
 theorem sequence {ns p body} (s : Lines ns p body) (k : Nat) (lim : 6 * depth p.layout ≤ k) :
     Parses ns p body (k + 6) := by
@@ -25,6 +25,14 @@ theorem sequence {ns p body} (s : Lines ns p body) (k : Nat) (lim : 6 * depth p.
     obtain ⟨z, hz⟩ := exitCursor ok (k := k) h
     have sep := fdrop_succ (fdrop_succ (fdrop_succ (fdrop_succ h)))
     exact ⟨_, _, .exit z v, .stmt h ⟨by simp, by simp, rfl, rfl⟩ (by omega) hz sep (.nil _), fdrop_succ sep⟩
+  | @before ns i v x p rest ok vis ne _ ih =>
+    intro ts j r h
+    obtain ⟨z, hz⟩ := exitCursor ok (k := k) h
+    have sep := fdrop_succ (fdrop_succ (fdrop_succ (fdrop_succ h)))
+    obtain ⟨_, _, hp, hs, hr⟩ := ih k lim (fdrop_succ sep)
+    rw [show j + (Token.brIf :: .quote :: v :: .ident "k" :: .semi :: rest).length =
+      j + 5 + rest.length by simp; omega]
+    exact ⟨_, _, .before z vis ne hp, .stmt h ⟨by simp, by simp, rfl, rfl⟩ (by omega) hz sep hs, hr⟩
   | @op ns p rest a _ ih =>
     intro ts i r h
     have run : Parses ns p rest (k + 6) := ih k lim

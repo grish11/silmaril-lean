@@ -17,6 +17,9 @@ private theorem transport {t u : Trail} (e : t.distance = u.distance)
       largestAt t p = largestAt u p := by
   induction p generalizing t u c with
   | step | exit => simp [numericAt, instructionsAt, largestAt, e]
+  | before i p ih =>
+    obtain ⟨a, b, d⟩ := ih e c
+    simp only [numericAt, instructionsAt, largestAt, e, a, b, d, and_self]
   | op a p ih =>
     obtain ⟨a, b, d⟩ := ih e (GuardedLoops.Slots.advance c a)
     simp only [numericAt, instructionsAt, largestAt, a, b, d, and_self]
@@ -42,18 +45,20 @@ theorem optional {n p} (g : RequiredExits n p) : Scoped n p := by
   induction p generalizing n with
   | exit => exact g
   | step => trivial
+  | before => exact g.elim
   | op _ _ ih => exact ih g
   | bare _ _ iq ip | nest _ _ iq ip => exact ⟨iq g.1, ip g.2⟩
 
 theorem required {n p} (g : Scoped n p) (h : p.exitLast) : RequiredExits n p := by
   induction p generalizing n with
   | exit => exact g
-  | step => exact h.elim
+  | before | step => exact h.elim
   | op _ _ ih => exact ih g h
   | bare _ _ iq ip | nest _ _ iq ip => exact ⟨iq g.1 h.1, ip g.2 h.2⟩
 
 theorem oldTerminals {n p} (g : RequiredExits n p) : p.exitLast ↔ 0 < n := by
   induction p generalizing n with
+  | before => exact g.elim
   | step => simp [Tree.exitLast, show n = 0 from g]
   | exit i => exact ⟨fun _ => Nat.lt_of_le_of_lt (Nat.zero_le i) g, fun _ => trivial⟩
   | op _ _ ih => exact ih g

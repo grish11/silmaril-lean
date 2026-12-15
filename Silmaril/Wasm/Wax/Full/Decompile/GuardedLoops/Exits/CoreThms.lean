@@ -5,6 +5,7 @@ public import Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.TrailThms
 import Silmaril.Wasm.Wax.Full.Compile.Lower.Labels.Thms
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Targets
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Read
+import Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Render
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Overlap
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Parse
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Compile
@@ -14,8 +15,10 @@ import Silmaril.Wasm.Wax.Full.Fragment.ParseProfile.Thms
 
 /-!
 The root and every child can be bare or wrapped in a named void block.
-The arm may end in the step alone in any scope. An explicit conditional
-exit must select a visible source block.
+The arm may end in the step alone in any scope. A conditional exit can
+precede any remaining statements. It must select a visible source block.
+The continuation keeps the same source trail and slot cursor. Only a branch
+immediately before the shared step is represented as `.exit`.
 A bare child shifts all source targets by two.
 A wrapper shifts them by three and adds a target at depth two. The first
 visible binding wins and each generated back edge stays at depth one.
@@ -68,6 +71,26 @@ theorem recognize_iff (c : Slots.Cursor) (h : c.Valid) (n : Nat) (ts : List Targ
 theorem step_only_iff (t : Trail) (c : Slots.Cursor) (n a : Nat) :
     recognizeAt t c n (updateOnly a) = some .step ↔ a = c.active :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.stepOnly t c n a
+
+/-- Inserting a branch adds exactly one source-target obligation and allocates no slots. -/
+theorem prepend_exit (n i : Nat) (q : Tree) :
+    let p := Tree.prependExit i q
+    (Scoped n p ↔ i < n ∧ Scoped n q) ∧ p.layout = q.layout ∧
+      armWords n p = branchWords n i ++ armWords n q := by
+  by_cases h : q = .step <;> simp [Tree.prependExit, h, Scoped, ScopedWith, Tree.layout, armWords]
+
+/-- The remainder is read in the same context. A step alone preserves the terminal form. -/
+theorem branch_prefix_iff (t : Trail) (c : Slots.Cursor) (n d : Nat) (ts : List Target.BInstr) (p : Tree) :
+    recognizeAt t c n (.localGet 1 :: .brIf d :: ts) = some p ↔
+      ∃ i q, i < n ∧ d = t.distance i ∧ recognizeAt t c n ts = some q ∧ Tree.prependExit i q = p := by
+  simp [recognizeAt, Option.bind_eq_some_iff, locate_iff, and_assoc, ← exists_and_left]
+
+/-- The generated conditional, back edge and absent targets cannot be source exits. -/
+theorem reject_branch_prefix (t : Trail) (c : Slots.Cursor) (n d : Nat) (ts : List Target.BInstr)
+    (h : ∀ i < n, d ≠ t.distance i) : recognizeAt t c n (.localGet 1 :: .brIf d :: ts) = none := by
+  refine Option.eq_none_iff_forall_not_mem.mpr fun p hp => ?_
+  obtain ⟨i, _, hi, eq, _⟩ := (branch_prefix_iff ..).mp hp
+  exact h i hi eq
 
 theorem exit_to_iff (t : Trail) (c : Slots.Cursor) (n a d i : Nat) :
     recognizeAt t c n (terminal a d) = some (.exit i) ↔ a = c.active ∧ i < n ∧ d = t.distance i :=
@@ -161,6 +184,17 @@ theorem spell_script {ws p w} (lex : InProfile ws = true) (s : Script p (ws.map 
     ∃ m, Accepted (spell ws) p m w := by
   obtain ⟨ts, ok, eq⟩ := full_lex lex
   exact of_script ok (eq.symm ▸ s)
+
+/-- Production can print both ordinary statements in source order. -/
+theorem render_exit_copy (name : String) (z s : Source.Site) :
+    Render.stmts 0 [branchTo name z, Source.assignment (.k, s)] =
+      .ok ("br_if '" ++ name ++ " k;\nk = n;\n") :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.renderPair name z s
+
+/-- The production AST printer has no while case. The inverse uses `Exits.render`. -/
+theorem render_member_error {p m w} (a : Member p m w) :
+    Render.render m = .error "render: this instruction not supported yet" :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.unsupported a
 
 theorem parsed_root (w : Root) {p} (s : Scoped w.arity p) : ∃ m, Accepted (render p w) p m w :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.parsed w s

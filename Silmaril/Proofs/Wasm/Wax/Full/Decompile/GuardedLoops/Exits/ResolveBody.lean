@@ -33,6 +33,10 @@ theorem resolveArm {t ns c x p ts} (h : Printed ns c x p ts) {r : Nat} (bound : 
     simp [numericAt, terminal, tailText, stepCode, instrs, instr, plain,
       get _ bound.active, k, label, ex, back, StateT.run_bind, lift, ok_bind]
     rfl
+  | before g _ ih =>
+    simp [numericAt, instrs, instr, plain, k, label, stackDepth ctx g, pure, Except.pure, ih bound ls ctx back,
+      StateT.run_bind, lift, ok_bind]
+    rfl
   | op a h ih =>
     simp [numericAt, pair, instrs, instr, plain, get _ bound.pair.1, get _ bound.pair.2,
       ih bound.op ls ctx back, StateT.run_bind, lift, ok_bind]

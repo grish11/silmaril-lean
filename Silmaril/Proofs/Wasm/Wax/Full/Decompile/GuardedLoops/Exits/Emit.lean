@@ -42,6 +42,16 @@ private theorem blockEmits {rest : List LowerLane} (st : Stable rest)
   cases is <;> simp
 
 attribute [local cbv_opaque] List.lookup store
+private theorem branchEmits {s c} (hs : Matches c s) (hr : s.retLabel = none)
+    (name z j rest info) :
+    Source.emitArm rest (typedBranch name z j) info s = .ok ([.localGet (.id "k"), .brIf (.id name)], s) := by
+  cbv
+  erw [hs.k]
+  cbv
+  conv at hr => lhs; cbv
+  erw [hr]
+  cbv
+
 theorem emitTree {ns p j b ts} (h : Typed ns p j b ts) (n : Nat) (hi : 3 + b < n)
     {s c} (hs : Matches c s) (hr : s.retLabel = none) (he : ns ⊆ s.labels) (x : String) :
     ∃ chunks v, Matches (finish c p.layout) v ∧ Printed ns c x p (chunks.flatten ++ tailText (finish c p.layout).active x) ∧
@@ -52,12 +62,14 @@ theorem emitTree {ns p j b ts} (h : Typed ns p j b ts) (n : Nat) (hi : 3 + b < n
   | @exit ns i name z j v =>
     refine ⟨[[.localGet (.id "k"), .brIf (.id name)]], s, hs, .exit _ _ v, ?_⟩
     intro rest _ info
-    cbv
-    erw [hs.k]
-    cbv
-    conv at hr => lhs; cbv
-    erw [hr]
-    cbv
+    simp only [List.mapM_cons, bind, ReaderT.bind, StateT.bind, Except.bind, branchEmits hs hr]
+    rfl
+  | @before ns i name p j b ts z vis _ ih =>
+    obtain ⟨ws, v, hv, text, run⟩ := ih hi hs hr he x
+    refine ⟨[.localGet (.id "k"), .brIf (.id name)] :: ws, v, hv, .before vis text, ?_⟩
+    intro rest stable info
+    simp only [List.mapM_cons, bind, ReaderT.bind, StateT.bind, Except.bind, branchEmits hs hr, run rest stable info]
+    rfl
   | @op a z ns p j b ts h ih =>
     have ret : (Slots.advanceState c s a).retLabel = none := by cases a <;> exact hr
     have lab : ns ⊆ (Slots.advanceState c s a).labels := by cases a <;> exact he
