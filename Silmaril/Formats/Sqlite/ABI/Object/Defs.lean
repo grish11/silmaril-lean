@@ -21,6 +21,30 @@ structure Build where
 namespace Stable
 export Silmaril.SqliteABI (PublicStruct Alias Handle MethodTable)
 
+namespace PublicStruct
+export Silmaril.SqliteABI.PublicStruct
+  (file ioMethods vfs memMethods vtab indexInfo vtabCursor vtabModule indexConstraint indexOrderby
+   indexConstraintUsage mutexMethods pcachePage pcacheMethods2 pcacheMethods snapshot
+   rtreeGeometry rtreeQueryInfo fts5ExtensionApi fts5PhraseIter fts5TokenizerV2 fts5Tokenizer fts5Api
+   cName fields)
+end PublicStruct
+
+namespace Alias
+export Silmaril.SqliteABI.Alias
+  (int64 uint64 legacyInt64 legacyUint64 rtreeDbl filename callback syscallPtr destructorType
+   fts5ExtensionFunction cName atom)
+end Alias
+
+namespace Handle
+export Silmaril.SqliteABI.Handle
+  (db mutex apiRoutines stmt value context blob str pcache backup fts5Context fts5Tokenizer
+   cName pointer)
+end Handle
+
+namespace MethodTable
+export Silmaril.SqliteABI.MethodTable (ioMethods vfs vtabModule aggregate since? offset?)
+end MethodTable
+
 abbrev Struct (s : PublicStruct) := Object s
 abbrev Typedef (a : Alias) := Object a
 abbrev Opaque (h : Handle) := Object h
@@ -32,6 +56,23 @@ end Stable
 namespace V35401
 export Silmaril.SqliteABI (InternalStruct InternalUnion Aggregate Member)
 
+namespace InternalStruct
+export Silmaril.SqliteABI.InternalStruct
+  (value context str backup funcDef vdbeOp walIndexHdr cellInfo hiddenIndexInfo cName fields)
+end InternalStruct
+
+namespace InternalUnion
+export Silmaril.SqliteABI.InternalUnion (memValue p4 funcLinks cName fields record)
+end InternalUnion
+
+namespace Aggregate
+export Silmaril.SqliteABI.Aggregate (header internal union cName count member kind record layout index? offset?)
+end Aggregate
+
+namespace Member
+export Silmaril.SqliteABI.Member (atom array flex embedded ty)
+end Member
+
 def build : Build :=
   ⟨"3.54.1", 3054001,
    "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76",
@@ -39,6 +80,10 @@ def build : Build :=
 
 abbrev Struct (s : InternalStruct) := Object s
 abbrev Union (u : InternalUnion) := Object u
+
+abbrev Backup := Struct .backup
+abbrev P4 := Union .p4
+abbrev VdbeOp := Struct .vdbeOp
 
 end V35401
 
@@ -53,6 +98,10 @@ def build : Build :=
 inductive Variant where
   | backup | p4 | vdbeOp
   deriving DecidableEq, Repr
+
+abbrev Backup := Object Variant.backup
+abbrev P4 := Object Variant.p4
+abbrev VdbeOp := Object Variant.vdbeOp
 
 def Variant.current : Variant → Aggregate
   | .backup => .internal .backup

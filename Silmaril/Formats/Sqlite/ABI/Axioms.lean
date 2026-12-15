@@ -1,6 +1,7 @@
 module
 
 import all Silmaril.Formats.Sqlite.ABI.Examples
+import all Silmaril.Formats.Sqlite.ABI.Layout.Examples
 import all Silmaril.Formats.Sqlite.ABI.Checks
 meta import Lean.Elab.Command
 meta import Lean.Util.CollectAxioms

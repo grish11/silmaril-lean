@@ -66,6 +66,10 @@ instance : Declaration InternalStruct := ⟨fun s => (Aggregate.internal s).tree
 instance : Declaration InternalUnion := ⟨InternalUnion.tree⟩
 instance : Declaration MethodTable := ⟨fun t => t.aggregate.tree⟩
 
+/-- Placement of the exact children in Aggregate.treeIn_eq. -/
+def Aggregate.placement (abi : A) [ABI.Aligned abi Atom] (r : Aggregate) : CLayout.Layout r.count :=
+  CLayout.aggregate r.kind false fun i => (treeIn abi (Object (r.member i).2)).layout
+
 namespace V35300
 
 def p4Tree (storage : Atom → Layout) : Tree Atom :=

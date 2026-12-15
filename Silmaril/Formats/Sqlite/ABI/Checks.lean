@@ -105,12 +105,12 @@ private def privateChecks (previous : Bool) : IO Unit := do
   compatible "Mem" "sqlite3_value"
   for s in internals do
     match previous, s with
-    | true, .backup => aggregate (treeOf (Object V35300.Variant.backup))
-    | true, .vdbeOp => aggregate (treeOf (Object V35300.Variant.vdbeOp))
+    | true, .backup => aggregate (treeOf V35300.Backup)
+    | true, .vdbeOp => aggregate (treeOf V35300.VdbeOp)
     | _, _ => aggregate (treeOf (V35401.Struct s))
   for u in unions do
     match previous, u with
-    | true, .p4 => aggregate (treeOf (Object V35300.Variant.p4))
+    | true, .p4 => aggregate (treeOf V35300.P4)
     | _, _ => aggregate (treeOf (V35401.Union u))
 
 public def internalChecks : IO Unit := privateChecks false

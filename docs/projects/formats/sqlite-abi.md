@@ -31,6 +31,69 @@ It returns `none` until version 3, then `some 136`. The same API covers
 `.vfs` and `.vtabModule`. Raw aggregate offsets describe the full declaration
 regardless of a live object's `iVersion`. Check pointer validity separately.
 
+## Ask for geometry by type
+
+Import [ABI.Layout.Defs](../../../Silmaril/Formats/Sqlite/ABI/Layout/Defs.lean)
+or [ABI.Layout.Thms](../../../Silmaril/Formats/Sqlite/ABI/Layout/Thms.lean)
+and open `Silmaril SqliteABI`. `Object code` is an empty Lean type indexing
+a declaration. No object, codec, pointer dereference or live database is needed.
+
+```lean
+module
+import Silmaril.Formats.Sqlite.ABI.Layout.Thms
+meta import Silmaril.Formats.Sqlite.ABI.Layout.Defs
+open Silmaril SqliteABI
+
+#eval (layoutOf (Stable.Struct .indexInfo)).toPair         -- (96, 8)
+#eval (layoutIn ScalarABI.Target.i386SysV (Stable.Pointer .stmt)).size -- 4
+#check treeOf (Stable.Typedef .callback)                   -- LayoutTree.Tree Atom
+#check treeIn (forTarget Target.gcc64) (V35401.Struct .value)
+#eval partialLayoutOf (Stable.Opaque .value)               -- .error .opaque
+#eval (layoutOf (Object (Member.flex Handle.value.pointer))).toPair -- (0, 8)
+```
+
+Use `LayoutLike.layout code` for the default geometry of a complete code.
+`Object` accepts any `Atom`, `Alias`, `Member`, `Aggregate`, `PublicStruct`,
+`InternalStruct`, `InternalUnion`, `MethodTable` or `V35300.Variant`.
+`Object h` for a header `Handle` supports only partial queries.
+`LookupLayoutTree.tree? (Stable.Opaque h)` returns `none`.
+
+A record tree has a C name around an unpacked struct or union, with a named
+child at each declaration index. A typedef keeps its own name around the
+underlying atom. Leaves retain their rank, pointer spelling or callback
+signature even when the profile maps them to identical storage. Flexible
+tails use count zero. The original `Member` code distinguishes a flexible
+tail from a fixed zero-length array.
+
+`Object.default_tree` and `Object.default_layout` identify the default
+instances with `sysv`. Pass a SQLite profile, a scalar table, a compiler
+scalar profile or any ABI aligned on `Atom` to `treeIn` and `layoutIn`.
+The [examples](../../../Silmaril/Formats/Sqlite/ABI/Layout/Examples.lean)
+override callback storage and widen a pointer inside a nested union.
+`Aggregate.placement_eq` equates the placement of inferred children with
+the entire C layout. `Aggregate.embedded_bound` and
+`InternalUnion.arm_offset` show that all arms fit at their common offset.
+
+## Release boundaries
+
+The [type indices and build metadata](../../../Silmaril/Formats/Sqlite/ABI/Object/Defs.lean)
+record version strings, version numbers, source IDs and defines. `Stable`
+re-exports the header declarations shared by these two stock releases.
+It makes no promise about earlier headers, later versions or build flags.
+`V35401` re-exports the original internal declarations. The unqualified
+internal codes continue to mean 3.54.1. `V35300` supplies the differing
+3.53.0 types. For all other probed records the earlier check reuses the
+original codes.
+
+| Type in either release namespace | 3.53.0 | 3.54.1 |
+| --- | --- | --- |
+| `Backup` | 72 bytes, `pDest` at 8 | 80 bytes, `zDestDb` at 8, `pDest` at 16 |
+| `P4` | 16 arms including `i64 *pI64` and `double *pReal` | 14 arms |
+| `VdbeOp` | Embeds 3.53.0 `P4` by value | Embeds 3.54.1 `P4` by value |
+
+Both unions occupy 8 bytes and both instructions occupy 24 bytes on the
+stock target. Select the release before choosing the ABI.
+
 ## Reuse and verification
 
 For another leaf vocabulary use `Profile A ι` with `abi : A`,
@@ -53,16 +116,24 @@ Run from the repository root with the pinned Lean toolchain.
 ```sh
 lake build --wfail +Silmaril.Formats.Sqlite.ABI.Axioms
 scripts/check-sqlite-abi.sh --demo
-lake env leanchecker --fresh Silmaril.Formats.Sqlite.ABI.Examples
+lake env leanchecker --fresh Silmaril.Formats.Sqlite.ABI.Axioms
 scripts/check-sqlite-abi.sh --pinned
+scripts/check-sqlite-abi.sh --previous --pinned
 ```
 
 The [probe](../../../scripts/check-sqlite-abi.sh) checks both source hashes,
-then emits C assertions from Lean. Separate translation units include the
+then emits C assertions from the inferred Lean trees. Separate translation units include the
 [header](../../../corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.h)
 and [amalgamation](../../../corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.c).
 It checks sizes, alignments, offsets, type compatibility and incomplete tags.
-It also requires a size mismatch when `SQLITE_ENABLE_EXPLAIN_COMMENTS` adds
+The optional `--previous` run downloads the official
+[3.53.0 amalgamation](https://sqlite.org/2026/sqlite-amalgamation-3530000.zip)
+with curl and verifies SHA-256
+`bf3733d7c71b3ab0f6fd8a9ea0052ad87fa037d94333e14ce09878ba3492c3b0`
+before extraction with unzip. Each compiler checks 1,327 assertions for
+3.54.1 or 1,331 for 3.53.0. Both runs check the build metadata and reject
+references to the members absent in that release.
+The probe also requires a size mismatch when `SQLITE_ENABLE_EXPLAIN_COMMENTS` adds
 `VdbeOp.zComment`.
 
 `--pinned` uses Docker and the [corpus compiler pair](../../../corpus/sqlite/equivalence/native-compilers/manifest.json)
