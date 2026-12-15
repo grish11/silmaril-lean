@@ -72,6 +72,26 @@ example (v : packet.Value) :
     (Entry.lift rust).model.image.IsImage v (flatten (Entry.liftSelector rust) v) :=
   flatten_valid (Entry.liftSelector rust) v
 
+/-- An unused one-byte slot. Marking its byte is sound even though all fillings are valid. -/
+def reserved : Dynamic Unit where
+  geometry _ := .packed 1
+  model := {
+    valid _ b := b.size = 1
+    mask _ _ := true
+    nonempty _ := ⟨⟨#[0]⟩, rfl⟩
+    size_eq h := h
+    padding_irrel h hs _ := hs.trans h }
+
+theorem reserved_imprecise : ¬reserved.model.Precise := by
+  intro h
+  obtain ⟨_, _, ha, hs, _, hb⟩ := h () 0 rfl
+  exact hb (hs.trans ha)
+
+def slots : TypeFamily Nat := ⟨fun _ => Unit⟩
+
+example : ¬(slots.lift (fun _ => reserved)).model.NoPadding :=
+  fun h => reserved_imprecise (((slots.lift_noPadding_iff _).mp h 0).1)
+
 def arms : List CScalar := [.int, .long, .int]
 def third : Fin arms.length := ⟨2, by decide⟩
 

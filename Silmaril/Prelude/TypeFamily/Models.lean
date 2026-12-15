@@ -59,6 +59,14 @@ def lift : Dynamic F.Value where
     size_eq {x} := (m x.1).model.size_eq
     padding_irrel {x} := (m x.1).model.padding_irrel }
 
+/-- Lifting retains any over-approximation in the selected mask. -/
+theorem lift_precise_iff : (F.lift m).model.Precise ↔ ∀ k, (m k).model.Precise :=
+  ⟨fun h k x => h ⟨k, x⟩, fun h x => h x.1 x.2⟩
+
+theorem lift_noPadding_iff : (F.lift m).model.NoPadding ↔ ∀ k, (m k).model.NoPadding :=
+  ⟨fun h k => ⟨(F.lift_precise_iff m).mp h.1 k, fun x => h.2 ⟨k, x⟩⟩,
+    fun h => ⟨(F.lift_precise_iff m).mpr (fun k => (h k).1), fun x => (h x.1).2 x.2⟩⟩
+
 @[instance_reducible] def liftSelector (s : ∀ k, LayoutRep.Selector (m k).model) :
     LayoutRep.Selector (F.lift m).model :=
   ⟨fun x => (s x.1).encode x.2, fun x => (s x.1).mem x.2⟩

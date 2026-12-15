@@ -54,6 +54,10 @@ def ofWord (l : Layout) (T : Type u) (word : T → ByteVec l.size) : Entry l :=
 theorem ofWord_valid (l : Layout) (T : Type u) (word : T → ByteVec l.size) (x : T) (b : ByteArray) :
     (ofWord l T word).model.valid x b ↔ b = ByteVec.toByteArray (word x) := Iff.rfl
 
+theorem ofWord_noPadding (l : Layout) (T : Type u) (word : T → ByteVec l.size) :
+    (ofWord l T word).model.NoPadding :=
+  LayoutRep.Model.ofBytes_noPadding _ _ (fun x => ByteVec.toByteArray_size (word x))
+
 /-- All bit patterns, with no semantic validity restriction. -/
 def raw (l : Layout) : Entry l := ofWord l (ByteVec l.size) id
 

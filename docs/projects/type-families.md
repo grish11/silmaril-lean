@@ -33,8 +33,16 @@ claim that a C compiler accepts an empty declaration.
 Use `Fixed.dynamic` to mix fixed and variable-width entries.
 For any code type, `F.lift` builds a dynamic model on
 `F.Value = Sigma F.El`. The index selects the payload's geometry, validity
-relation and meaningful bytes. It occupies no bytes. This operation neither
+relation and mask. It occupies no bytes. This operation neither
 pads to a union's capacity nor writes a discriminator.
+
+At fixed width, unmarked bytes can vary freely. A marked byte may still
+be irrelevant. `Precise` guarantees that changing each marked in-range
+byte can invalidate some image of that value. `NoPadding` additionally
+requires all in-range bytes to be marked. `lift_precise_iff` and
+`lift_noPadding_iff` show that each guarantee holds for the lifted model
+exactly when it holds at every code. The reserved-slot example marks an
+unused byte and proves that this sound mask is imprecise.
 
 `flatten s x` denotes the abstract blob for `s.encode x`. The latter is the
 executable byte array. `flatten_valid` and `flatten_size` prove membership
@@ -94,6 +102,8 @@ profile value. If the vocabulary is empty, no chosen bundle exists.
   Rust and WIT booleans use the lowered images 0 and 1. Characters use
   Lean's Unicode scalar type. These choices specify emitted bytes only.
   C pointer slots use an address word without a provenance guarantee.
+  `Entry.ofWord_noPadding` certifies the singleton emission policy for
+  words. It says nothing about whether a word denotes a legal address.
 * The optional [Wasm adapter](../../Silmaril/Wasm/Component/TypeFamily/Defs.lean)
   takes the existing `Wasm.AddrType` values `.i32` and `.i64` for
   memory32 and memory64. `wasmAt` uses natural numeric slots.
