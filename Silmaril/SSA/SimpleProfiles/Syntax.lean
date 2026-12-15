@@ -101,4 +101,24 @@ structure Body (d : Dialect) (ε : _root_.SSA.Eff) (s : Sig) where
 def Body.tree {s : Sig} (f : Body d ε s) (args : s.Args) : Tree d s.Ret :=
   (denote f.term f.finite (inputs s.params args)).bind fun v => .done (unpackRet s.result v)
 
+/-- Scalar instructions shared by every body profile. -/
+def literal {Γ : List Code} (t : Scalar) (v : t.Val) :
+    _root_.SSA.Tm d.ssa ε Γ (.base t) :=
+  .pop (S := d.ssa) (PureOp.lit t v) .unit
+
+def binary {Γ : List Code} {t : Scalar} (integer : t ≠ .ptr) (op : MLIR.Arith.BinOp)
+    (x y : _root_.SSA.Tm d.ssa ε Γ (.base t)) : _root_.SSA.Tm d.ssa ε Γ (.base t) :=
+  .pop (S := d.ssa) (PureOp.binary t integer op) (.pair x y)
+
+/-- Shorthand for two common instruction forms on already-bound operands. -/
+abbrev Local (Γ : List Code) (t : Scalar) := _root_.SSA.Var (S := memory.ssa) Γ (.base t)
+
+def loadAt {Γ : List Code} (t : Scalar) (p : Local Γ .ptr) (off : Nat) :
+    _root_.SSA.Tm memory.ssa .imp Γ (.base t) :=
+  .eop (S := memory.ssa) (Access.load t off) (.pair (.var p) .unit)
+
+def storeAt {Γ : List Code} {t : Scalar} (p : Local Γ .ptr) (off : Nat) (v : Local Γ t) :
+    _root_.SSA.Tm memory.ssa .imp Γ .unit :=
+  .eop (S := memory.ssa) (Access.store t off) (.pair (.var p) (.pair (.var v) .unit))
+
 end Silmaril.SSA.SimpleProfiles

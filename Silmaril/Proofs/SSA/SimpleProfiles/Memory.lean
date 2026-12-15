@@ -14,6 +14,11 @@ open Silmaril.SSA.SQLite.CallsABI renaming Ty → Scalar
 
 variable {α : Type}
 
+theorem allowed_buffer (t : Scalar) (p : BitVec 64) (n off : Nat) :
+    Allowed [⟨p.toNat, n⟩] t p off ↔
+      p ≠ 0#64 ∧ p.toNat + off + byteCount t ≤ 2^64 ∧ off + byteCount t ≤ n := by
+  simp [Allowed, Span.covers, window, Nat.add_assoc]
+
 private theorem bytes_ext (h k : Heap) (s : Span)
     (agree : ∀ i, s.contains i → h i = k i) : bytes h s = bytes k s := by
   unfold bytes
@@ -44,12 +49,33 @@ private theorem bytes_store (h : Heap) (t : Scalar) (a : Nat) (v : t.Val) :
     simpa [Span.contains, KBytes.length_unpack] using hj
   simp [store, hin, List.getElem?_eq_getElem hj]
 
+private theorem scalar_pow (t : Scalar) : 256 ^ byteCount t = 2 ^ t.width := by
+  cases t <;> decide
+
+theorem store_load_self (h : Heap) (t : Scalar) (a : Nat) :
+    store h t a (load h t a) = h := by
+  let bs := bytes h ⟨a, byteCount t⟩
+  have len : bs.length = byteCount t := by simp [bs, bytes]
+  have unpacked : KBytes.unpack (byteCount t) (KBytes.leVal bs) = bs := by
+    rw [← len, KBytes.unpack_leVal]
+  have bounded : KBytes.leVal bs % 2^t.width = KBytes.leVal bs := by
+    rw [← scalar_pow, ← KBytes.leVal_unpack, unpacked]
+  have digits : KBytes.unpack (byteCount t) (load h t a).toNat = bs := by
+    change KBytes.unpack _ (KBytes.leVal bs % 2^t.width) = bs
+    rw [bounded, unpacked]
+  funext i
+  by_cases hi : (Span.mk a (byteCount t)).contains i
+  · have hj : i - a < bs.length := by simp [Span.contains] at hi; omega
+    have back : a + (i - a) = i := Nat.add_sub_of_le hi.1
+    simp only [store, hi, ↓reduceIte, digits, List.getElem?_eq_getElem hj, Option.getD_some]
+    simp [bs, bytes, back]
+  · exact store_frame h t a _ i hi
+
 theorem load_store_self (h : Heap) (t : Scalar) (a : Nat) (v : t.Val) :
     load (store h t a v) t a = v := by
   unfold load
   rw [bytes_store, KBytes.leVal_unpack]
-  have pow : 256 ^ byteCount t = 2 ^ t.width := by cases t <;> decide
-  rw [pow, Nat.mod_eq_of_lt v.isLt, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  rw [scalar_pow, Nat.mod_eq_of_lt v.isLt, BitVec.ofNat_toNat, BitVec.setWidth_eq]
 
 private theorem outside_of_disjoint {s a : Span} (sep : s.disjoint a)
     {i : Nat} (hi : a.contains i) : ¬s.contains i := by
