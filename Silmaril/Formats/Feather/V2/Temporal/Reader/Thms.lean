@@ -33,6 +33,12 @@ theorem bindField_sound {f : SchemaReader.Field} {g : MixedFlat.Timestamp.Field}
     (h : MixedFlat.Timestamp.bindField f i = .ok g) : FieldWire f g :=
   Proofs.Formats.Feather.V2.Temporal.Reader.binding h
 
+/-- Recover independent column and slot witnesses in descriptor order. -/
+theorem readColumns_sound {l : Limits} {s : KBytes} {fs : List MixedFlat.Timestamp.Field} {rows : Nat}
+    {gs : List (MixedFlat.Group rows)} {cs : List MixedFlat.Timestamp.Column} {i : Nat}
+    (h : MixedFlat.Timestamp.readColumns l s i fs gs = .ok cs) : ColumnsWire s fs gs cs :=
+  Proofs.Formats.Feather.V2.Temporal.Reader.columns h
+
 /-- Recover the ordered record witnesses and cumulative row and cell bounds. -/
 theorem readBlocks_sound {l : ObservationLimits} {input : KBytes} {fields : List MixedFlat.Timestamp.Field}
     {index prior : Nat} {bs : List FileBlock} {xs : List MixedFlat.Timestamp.Batch}

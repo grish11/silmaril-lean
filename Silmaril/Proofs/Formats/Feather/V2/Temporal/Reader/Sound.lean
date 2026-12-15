@@ -138,7 +138,7 @@ private theorem column {l : Limits} {s : KBytes} {f : MixedFlat.Timestamp.Field}
     · intro x y eq
       cases x <;> simp_all
 
-private theorem columns {l : Limits} {s : KBytes} {fs : List MixedFlat.Timestamp.Field} {rows : Nat}
+public theorem columns {l : Limits} {s : KBytes} {fs : List MixedFlat.Timestamp.Field} {rows : Nat}
     {gs : List (MixedFlat.Group rows)} {cs : List MixedFlat.Timestamp.Column} {i : Nat}
     (h : MixedFlat.Timestamp.readColumns l s i fs gs = .ok cs) : ColumnsWire s fs gs cs := by
   induction fs generalizing i gs cs with
