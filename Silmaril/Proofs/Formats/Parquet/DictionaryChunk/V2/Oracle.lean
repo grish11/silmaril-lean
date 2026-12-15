@@ -58,6 +58,12 @@ private theorem data : HeaderV2Wire {} dataHeader header := by
   · refine ⟨rfl, rfl, rfl, .inl ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, inner, _, rfl, rfl, ?_⟩
     exact ⟨rfl, rfl, rfl, by decide, rfl, rfl, rfl, .inr rfl, by decide⟩
 
+/-- The same dictionary and first data headers occur in other V2 chunks. -/
+public theorem headers :
+    DictionaryWire {} dictionaryHeader ⟨8, 8, none, .dictionary ⟨2, 0, some false⟩⟩ ∧
+    HeaderV2Wire {} dataHeader ⟨5, 5, none, .dataV2 ⟨4, 1, 4, 8, 2, 0, false⟩⟩ :=
+  ⟨leading, data⟩
+
 private theorem framed (u v w : UInt8) (tail : List UInt8) :
     let input := Bytes.ofList ((source []).toList.take 81 ++ [u, v, w] ++ tail)
     DictionaryFrames limits.page input ⟨4, 84⟩ dict.frame [a.frame, b.frame] := by
@@ -74,7 +80,7 @@ private theorem payload (tail : List UInt8) (f : Page.Frame) :
   simp [body, Footer.fileBytes, Bytes.toList, ByteArray.data_extract, Array.toList_extract,
     List.extract_eq_take_drop, sourceSlice]
 
-private theorem packed {n : Nat} {byte : UInt8} {xs : List Nat} (pos : 0 < n) (small : n ≤ 8)
+public theorem packed {n : Nat} {byte : UInt8} {xs : List Nat} (pos : 0 < n) (small : n ≤ 8)
     (values : ((Hybrid.Run.packed 1 [byte]).values 1).take n = xs) :
     Hybrid.Wire 1 n [3, byte] xs := by
   let run := Hybrid.Run.packed 1 [byte]
