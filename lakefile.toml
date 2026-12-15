@@ -535,6 +535,56 @@ roots = ["Zone"]
 name = "PEGCoreTests"
 globs = ["tests.ssa.PEG", "tests.ssa.PEGSimple", "tests.ssa.PEGRevert"]
 
+# Proof fixtures depend only on Lean sources and imports. Keep the RVSDG
+# runtime evaluations in make check and name each proof so deletions fail.
+[[lean_lib]]
+name = "RVSDGProofTests"
+globs = [
+  "tests.ssa.RVSDGActionScript",
+  "tests.ssa.RVSDGInstitution",
+  "tests.ssa.RVSDGInterprocedural",
+  "tests.ssa.RVSDGInterproceduralIsomorphism",
+  "tests.ssa.RVSDGInterproceduralTerms",
+  "tests.ssa.RVSDGIsomorphism",
+  "tests.ssa.RVSDGLambdaSSA",
+  "tests.ssa.RVSDGLambdaSSAAcyclic",
+  "tests.ssa.RVSDGLambdaSSAAcyclicTheta",
+  "tests.ssa.RVSDGLambdaSSAAcyclicToken",
+  "tests.ssa.RVSDGLambdaSSAConditionalTheta",
+  "tests.ssa.RVSDGLambdaSSADiamond",
+  "tests.ssa.RVSDGLambdaSSAOrderedTheta",
+  "tests.ssa.RVSDGLambdaSSATheta",
+  "tests.ssa.RVSDGLambdaSSAThreeBlock",
+  "tests.ssa.RVSDGLambdaSSATwoBlock",
+  "tests.ssa.RVSDGLambdaSSATwoExit",
+  "tests.ssa.RVSDGModuleLinking",
+  "tests.ssa.RVSDGNestedPetri",
+  "tests.ssa.RVSDGNestedPetriIsomorphism",
+  "tests.ssa.RVSDGNestedTheta",
+  "tests.ssa.RVSDGNestedThetaInstitution",
+  "tests.ssa.RVSDGNestedThetaIsomorphism",
+  "tests.ssa.RVSDGNestedThetaOrderedState",
+  "tests.ssa.RVSDGNestedThetaPartialInstitution",
+  "tests.ssa.RVSDGNestedThetaPartialWires",
+  "tests.ssa.RVSDGNestedThetaStatelessInstitution",
+  "tests.ssa.RVSDGOrderedRuntime",
+  "tests.ssa.RVSDGPetri",
+  "tests.ssa.RVSDGPhiCalls",
+  "tests.ssa.RVSDGRecursiveContinuations",
+  "tests.ssa.RVSDGRecursiveDescent",
+  "tests.ssa.RVSDGRecursiveIsomorphism",
+  "tests.ssa.RVSDGRecursivePrimitivePrefix",
+  "tests.ssa.RVSDGRecursiveTail",
+  "tests.ssa.RVSDGRegionless",
+  "tests.ssa.RVSDGRuntimeIsomorphism",
+  "tests.ssa.RVSDGSingleExit",
+  "tests.ssa.RVSDGStructuredRuntime",
+  "tests.ssa.RVSDGStructuredRuntimeTheta",
+  "tests.ssa.RVSDGTheta",
+  "tests.ssa.RVSDGThetaCategorical",
+  "tests.ssa.RVSDGThetaInstitution",
+]
+
 # Check finite first-exit agreement for the actual PEG and RVSDG loop evaluators.
 [[lean_lib]]
 name = "PEGStructuredThetaTests"
@@ -926,6 +976,11 @@ srcDir = "tools/wasm-region-map"
 name = "sqlite_file_format_compatibility"
 srcDir = "tests/formats/sqlite-tranche"
 root = "Compatibility"
+
+[[lean_exe]]
+name = "sqlite-resolved-regression"
+srcDir = "tests/formats/sqlite-resolved"
+root = "SqliteResolved"
 
 [[lean_exe]]
 name = "sqlite-whole-image-regression"

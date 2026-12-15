@@ -388,5 +388,5 @@ if __name__ == "__main__":
     else:
         assert not sys.argv[1:]
         main()
-        for suite in ("check_transactions.py", "check_file.py"):
+        for suite in ("check_transactions.py", "check_file.py", "check_rowid.py"):
             subprocess.run([sys.executable, "-I", Path(__file__).with_name(suite)], check=True)

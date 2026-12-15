@@ -71,11 +71,21 @@ ambiguous token boundaries from exposing executable fragments. The shared
   type word or an omitted type and use the [bounded affinity model](../../../Silmaril/Semantics/SQLite/Relational/Affinity/Defs.lean).
   For example, ordinary ANY converts `'0007'` to 7. Unsupported conversions
   return a statement error.
-- `key` is `rowid` or the single optional `INTEGER PRIMARY KEY` column.
-  Omitted insert columns default to NULL. A NULL or omitted primary key
-  allocates 1 for an empty table or the largest rowid plus 1. Duplicate
-  keys, allocation past the signed maximum, rowid changes and columns that
-  shadow rowid names are refused. Scans default to ascending rowid.
+- `key` is `rowid`, `_rowid_`, `oid` or the optional `INTEGER PRIMARY KEY`
+  column. All name the same signed 64-bit key in projections, predicates,
+  ordering, INSERT column lists and UPDATE assignments. Scans default to
+  ascending rowid. Columns that shadow a built-in rowid name are refused.
+- Omitted insert columns default to NULL. A NULL or omitted key allocates
+  1 for an empty table or the largest rowid plus 1. If distinct INSERT
+  column names refer to the key, the last supplies its value. Allocation
+  past the signed maximum is unsupported.
+- Updating a key moves the row and updates its declared alias, if present.
+  A matched UPDATE to the same key counts as one change. A missing key
+  counts as zero changes. Assigning NULL to a matched key or colliding
+  with another row fails the statement. STRICT keys require integer
+  literals. Ordinary memory keys use the bounded integer affinity above.
+  The [process tests](../../../tests/formats/sqlite-shell/check_rowid.py)
+  cover rollback, file reopen and refusal when a larger key no longer fits.
 - Indexes, joins, expressions, schema queries, ATTACH/DETACH,
   WAL, locking and VFS selection are outside this profile.
 

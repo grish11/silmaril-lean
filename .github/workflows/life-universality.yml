@@ -2,12 +2,8 @@ name: Life universality cold build
 
 # Pull requests build the Life proof warm and run its audit through `make check` (ci-lean.yml).
 # This workflow rebuilds it from source with Lake's artifact cache disabled, nightly and by hand.
-# A pull request that changes the manifest checks only the retained source pin (docs/projects/computability/life-universality.md).
+# The PR pin check lives in life-pin.yml.
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/life-universality.yml'
-      - 'lake-manifest.json'
   schedule:
     - cron: '41 6 * * *'
   workflow_dispatch:
@@ -16,33 +12,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: life-universality-${{ github.event_name == 'pull_request' && github.ref || 'cold' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  RETAINED_TAG: refs/tags/lean-theory-life-72c23d1-silmaril.1
+  group: life-universality-cold
+  cancel-in-progress: false
 
 jobs:
-  pin:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: /lake-manifest.json
-          sparse-checkout-cone-mode: false
-      - name: Check that the retained tag holds the manifest's LeanTheory commit
-        run: |
-          url=$(jq -er '.packages[] | select(.name == "LeanTheory") | .url' lake-manifest.json)
-          rev=$(jq -er '.packages[] | select(.name == "LeanTheory") | .rev' lake-manifest.json)
-          retained=$(git ls-remote --exit-code "$url" "$RETAINED_TAG^{}" | cut -f1)
-          test "$retained" = "$rev"
-          echo "LeanTheory $rev is retained by $RETAINED_TAG."
-
   cold:
-    needs: pin
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     # A cache-free build on the standard runner takes 60–96 minutes.
     timeout-minutes: 150
@@ -58,6 +32,10 @@ jobs:
             Silmaril/Automata/CA
             Silmaril/Proofs/Automata/CA
             tests/automata/life-universality
+            scripts/life-universality
+      - name: Check that the retained tag holds the manifest's LeanTheory commit
+        timeout-minutes: 5
+        run: bash scripts/life-universality/check-pin.sh
       - uses: leanprover/lean-action@f061402b660e0c34644504b324e830f2991d4865 # v1.6.1
         with:
           auto-config: "false"

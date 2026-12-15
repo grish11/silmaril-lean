@@ -9,6 +9,11 @@
 
 ## Source languages
 
+See the [Forsp](../forsp/README.md), [Forth](../forth/README.md) and
+[Lisp](../lisp/README.md) projects for interpreters and translations between languages.
+The [Forth compiler guide](../forth/semantics.md) covers finite Forth to λSSA,
+recursive λSSA and λRTL to Forth, and effectful Forth to Forsp.
+
 For syntax and implementation details, see the
 [Rust syntax inventory](rust-syntax-coverage.md) and the
 [closed Python integer fragment](python-core.md).

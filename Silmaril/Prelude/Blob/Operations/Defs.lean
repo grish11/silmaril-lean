@@ -36,7 +36,7 @@ def concatBytesFast (bs : List ByteArray) : ByteArray :=
     { left_id := fun _ => ByteArray.empty_append, right_id := fun _ => ByteArray.append_empty }
   exact funext fun _ => List.foldr_eq_foldl
 
-noncomputable def concat (bs : List Blob) : Blob := ofBytes (concatBytes (bs.map Erased.out))
+noncomputable def concat (bs : List Blob) : Blob := ofBytes (concatBytes (bs.map Blob.out))
 
 /-- Existence and agreement on length, even when some bytes are unspecified. -/
 class HasLen [Image S] (s : S) (n : Nat) : Prop where

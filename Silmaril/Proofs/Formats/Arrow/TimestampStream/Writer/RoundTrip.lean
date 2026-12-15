@@ -1,9 +1,11 @@
 module
 
 public import Silmaril.Formats.Arrow.TimestampStream.Writer.Defs
+import Silmaril.Formats.Arrow.MetadataWriter.TimestampSchema.Thms
 import Silmaril.Formats.Arrow.StreamWriter.Thms
 import Silmaril.Formats.Arrow.TimestampStream.Thms
 import Silmaril.Formats.Arrow.Writer.Thms
+import Silmaril.Prelude.Bytes.Thms
 import Init.Omega
 
 public section
@@ -14,34 +16,6 @@ open Silmaril.Formats Silmaril.Formats.Arrow
 open Silmaril.Formats.Arrow.TimestampStream.Writer
 open Silmaril.Formats.Arrow.MetadataWriter.Wire
 open Silmaril.Numeric.Timestamp (TickUnit)
-
-private theorem append_length (a b : KBytes) : (a ++ b).len = a.len + b.len := rfl
-private theorem zeros_length (n : Nat) : (KBytes.zeros n).len = n := rfl
-
-private theorem timestampType_length (unit : TickUnit) (offset : Option Nat) :
-    (Internal.timestampType unit offset).len = 20 := by
-  simp [Internal.timestampType, words, Arrow.Writer.emitWords_length]
-
-private theorem fieldFragment_length (name : String) (nullable : Bool)
-    (unit : TickUnit) (offset : Option Nat) :
-    (fieldFragment name nullable 10 (Internal.timestampType unit offset)).len = Internal.nameFragmentSize name := by
-  have nameSize : name.toByteArray.data.toList.length = name.utf8ByteSize := rfl
-  simp only [Internal.nameFragmentSize, fieldFragment, pad, words, Arrow.Writer.emitWords_length,
-    append_length, zeros_length, timestampType_length, List.length_cons, List.length_nil,
-    List.length_map, nameSize]
-  have size : 4 * 7 + (20 + (4 * 1 + (1 * name.utf8ByteSize + 1))) = 53 + name.utf8ByteSize := by omega
-  rw [size]
-
-private theorem utcString_length : Internal.utcString.len = 8 := by
-  simp [Internal.utcString, words, Arrow.Writer.emitWords_length]
-
-private theorem timestampField_length (binding : TimestampBatch.Binding) :
-    (Internal.timestampField binding).len =
-      Internal.nameFragmentSize binding.name + (if binding.metadata.timezone == some "UTC" then 8 else 0) := by
-  simp only [Internal.timestampField, append_length, fieldFragment_length]
-  split
-  · simp [utcString_length]
-  · rfl
 
 private theorem nameFragment_aligned (name : String) : Internal.nameFragmentSize name % 8 = 0 := by
   simpa [Internal.nameFragmentSize] using Arrow.Writer.padding_aligned (53 + name.utf8ByteSize)
@@ -64,12 +38,8 @@ theorem serializeSchema_of_supported {limits : Limits} {binding : TimestampBatch
   simp [htz', hfields', hsize', hbudget', pure, Except.pure]
 
 theorem schemaMetadata_size (binding : TimestampBatch.Binding) :
-    (Internal.schemaMetadata binding).len = Internal.schemaSize binding := by
-  simp only [Internal.schemaMetadata, Internal.schemaSize, messagePrefix, schemaPayloadOf, fieldOffsets,
-    words, longs, Arrow.Writer.emitWords_length, append_length, zeros_length, timestampField_length,
-    List.length_cons, List.length_nil, List.foldr_cons, List.foldr_nil]
-  change 48 + (24 + (0 + ((_ + _) + 0))) = _
-  omega
+    (Internal.schemaMetadata binding).len = Internal.schemaSize binding :=
+  Arrow.MetadataWriter.TimestampSchema.schemaMetadata_size binding
 
 private def schemaFieldType (binding : TimestampBatch.Binding) : SchemaReader.FieldType :=
   .timestamp
@@ -217,6 +187,18 @@ private theorem serialize_wire {limits : ObservationLimits} {binding : Timestamp
     obtain ⟨records, recordsOk, ready⟩ := bind_ok ready
     exact ⟨schema, records, schemaOk, recordsOk, (Except.ok.inj ready).symm⟩
 
+theorem emit_of_serialize_of_readback {limits : ObservationLimits}
+    {binding : TimestampBatch.Binding}
+    {batches : List (TimestampBatch.Column binding)} {wire : KBytes}
+    (serialized : Internal.serialize limits binding batches = .ok wire)
+    (readback : TimestampStream.read limits.ipc wire = .ok ⟨binding, batches⟩) :
+    emit limits binding batches = .ok wire := by
+  unfold emit
+  rw [serialized]
+  simp [Bind.bind, Except.bind, Except.mapError]
+  rw [readback]
+  simp [descriptor, Pure.pure, Except.pure]
+
 private theorem emit_checked {limits : ObservationLimits} {binding : TimestampBatch.Binding}
     {batches : List (TimestampBatch.Column binding)} {wire : KBytes}
     (written : emit limits binding batches = .ok wire) :
@@ -336,5 +318,21 @@ theorem emit_roundtrip {limits : ObservationLimits} {binding : TimestampBatch.Bi
       have hbatches : resultBatches = batches := batchCounts_injective hcounts'
       subst resultBatches
       exact read
+
+theorem emitSchema_of_supported {limits : Limits} {binding : TimestampBatch.Binding}
+    (zone : binding.metadata.timezone = none ∨ binding.metadata.timezone = some "UTC")
+    (fields : 0 < limits.fields) (signed : Internal.schemaSize binding < 2^31)
+    (cap : Internal.schemaSize binding ≤ limits.metadataBytes) :
+    let frame := StreamWriter.envelopeBytes (Internal.schemaSize binding) ++ Internal.schemaMetadata binding
+    frame.wf = true ∧ frame.len = 8 + Internal.schemaSize binding ∧
+      emitSchema limits binding = .ok frame ∧
+      TimestampStream.readSchema limits frame = .ok (binding, frame.len) := by
+  have positive : 0 < Internal.schemaSize binding := by unfold Internal.schemaSize; omega
+  have written : emitSchema limits binding = .ok (schemaFrame binding) := by
+    apply emitSchema_of_supported_of_reader zone fields signed cap
+    rw [StreamWriter.metadataPrefixWindow positive, ← schemaMetadata_size binding]
+    exact Arrow.MetadataWriter.TimestampSchema.readSchema_timestamp zone fields signed cap
+  exact ⟨KBytes.wf_append rfl (Arrow.MetadataWriter.TimestampSchema.schemaMetadata_wf binding),
+    schemaFrame_length binding, written, emitSchema_readback written⟩
 
 end Silmaril.Proofs.Formats.Arrow.TimestampStream.Writer
