@@ -66,7 +66,8 @@ theorem returns_term (M : Model S) (t : Term S Γ s) (env : Assignment M.carrier
     Returns (instr M) (fun _ => encode M env) (term t) (.atom ⟨s, t.denote M env⟩) := by
   induction t with
   | @var n Γ i =>
-    exact returns_select (X := sig S) (Ξ := [packet Γ]) (step := instr M) (ρ := fun _ => encode M env) Γ
+    exact returns_select (X := sig S) (Ξ := [packet Γ]) (step := instr M)
+      (ρ := fun _ => encode M env) Γ
       (.var .z) (fun j => .atom ⟨Γ j, env j⟩) Eval.bv i
   | @app n Γ a p o args bodies i ih _ =>
     let vals := fun j => (args j).denote M env
@@ -76,8 +77,10 @@ theorem returns_term (M : Model S) (t : Term S Γ s) (env : Assignment M.carrier
       congr 2
       exact funext fun r => Fin.elim0 r
     let result := M.op o vals (fun r ps j => (bodies r j).denote M ps)
-    exact returns_select (X := sig S) (Ξ := [packet Γ]) (step := instr M) (ρ := fun _ => encode M env) p.result
-      (.pop (S := sig S) ⟨o⟩ (gather (X := sig S) (Ξ := [packet Γ]) p.operand (fun j => term (args j))))
+    exact returns_select (X := sig S) (Ξ := [packet Γ]) (step := instr M)
+      (ρ := fun _ => encode M env) p.result
+      (.pop (S := sig S) ⟨o⟩
+        (gather (X := sig S) (Ξ := [packet Γ]) p.operand (fun j => term (args j))))
       (fun j => .atom ⟨p.result j, result j⟩)
       (Eval.op (returns_gather _ _ _ (fun j => ih j env)) hs) i
 

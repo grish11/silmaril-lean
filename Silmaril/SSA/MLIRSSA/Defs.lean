@@ -55,7 +55,8 @@ variable {S : Signature false} {n m : Nat} {Γ : Fin n → S.Ty} {Δ : Fin m →
 def term {s : S.Ty} : Term S Γ s → SSA.Tm (sig S) .pure [packet Γ] (.base s)
   | .var i => select (X := sig S) Γ (.var .z) i
   | .app (p := p) o args _ i =>
-      select (X := sig S) p.result (.pop (S := sig S) ⟨o⟩ (gather p.operand (fun j => term (args j)))) i
+      select (X := sig S) p.result
+        (.pop (S := sig S) ⟨o⟩ (gather p.operand (fun j => term (args j)))) i
 
 def block (b : Block S Γ Δ) : SSA.Tm (sig S) .pure [packet Γ] (packet Δ) :=
   gather Δ (fun i => term (b i))
