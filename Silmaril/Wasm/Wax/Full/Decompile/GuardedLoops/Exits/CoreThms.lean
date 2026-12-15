@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Syntax
+public import Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.TrailThms
 import Silmaril.Wasm.Wax.Full.Compile.Lower.Labels.Thms
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Targets
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Read
@@ -12,12 +13,13 @@ import Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.CoreThms
 import Silmaril.Wasm.Wax.Full.Fragment.ParseProfile.Thms
 
 /-!
-Each guarded loop, including each child, has its own named void block. A branch
-selects the first visible block of that name. Its zero-based index `i` becomes
-depth `2 + 3 * i` inside the then arm. The back edge stays at depth 1.
+The root loop has a named void block. Each child can be bare or wrapped in
+another named void block. A bare child shifts all source targets by two.
+A wrapper shifts them by three and adds a target at depth two. The first
+visible binding wins and each generated back edge stays at depth one.
 
 `recover_iff` checks the entire Core module. `compile_recovered` chooses legal
-names by lexical depth. `compile_member` allows arbitrary located names and sites.
+names by source-block depth. `compile_member` allows arbitrary located names and sites.
 The production picker reserves the enclosing labels even with an opaque
 `Lower.labelsIn`. No result specifies the exact generated string or scan coverage.
 -/
@@ -45,7 +47,7 @@ theorem depths {ns ls x i y z} (v : Visible x (z :: ns) i)
    Lower.Labels.back_edge .., by unfold jump; omega⟩
 
 theorem position_iff (n d i : Nat) : position n d = some i ↔ i < n ∧ d = jump i :=
-  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.positionExact n d i
+  locate_iff .base n d i
 
 theorem depth_bound {n p} (s : Scoped n p) : largest p < 3 * (n + depth p.layout) :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.span s
@@ -57,8 +59,7 @@ theorem restore_slots (c : Slots.Cursor) (h : c.Valid) (p : Tree) :
 
 theorem recognize_iff (c : Slots.Cursor) (h : c.Valid) (n : Nat) (ts : List Target.BInstr) (p : Tree) :
     recognize c n ts = some p ↔ Scoped n p ∧ ts = numeric c p :=
-  ⟨Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.soundTree c n ts p,
-   fun ⟨s, eq⟩ => eq ▸ Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.readsTree p h s⟩
+  recognize_at_iff .base c h n ts p
 
 theorem recover_iff (m : Wasm.Module) (p : Tree) :
     recover m = some p ↔ Scoped 1 p ∧ Limits p ∧ m = core p :=
@@ -68,10 +69,30 @@ theorem admitted_iff (c : Wasm.Module) (p : Tree) (hf : Limits p) :
     recover c = some p ↔ ∃ m, Member p m ∧ RoundTrip.compileCore m = .ok c :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.admitted c p hf
 
-/-- The landed reader agrees exactly on the common single-loop fragment. -/
+/-- With no bare frames outside the child, the previous wrapped recursion still holds. -/
+theorem wrapped_base (c : Slots.Cursor) (p : Tree) :
+    numericAt (.wrapped .base) c p = numeric c p ∧
+    instructionsAt (.wrapped .base) c p = instructions c p ∧
+      largestAt (.wrapped .base) p = largest p :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.uniform c p
+
+/-- The original reader is exactly the restriction to unwrapped children. -/
+theorem bare_plan_iff (m : Wasm.Module) (q : Plan) :
+    inverse? m = some q ↔ recover m = some (fromPlan q) :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.bareAgreement m q
+
+/-- A wrapped child is outside the original grammar. -/
 theorem landed_overlap {m p} (h : recover m = some p) :
-    inverse? m = if depth p.layout = 0 then some p.layout else none :=
+    inverse? m = if fromPlan p.layout = p then some p.layout else none :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.overlap h
+
+/-- A bare scope leaves the name stack unchanged and consumes one closing brace. -/
+theorem bare_cursor {ts : Array LToken} {i : Nat} {ns p body r} (s : Lines ns p body)
+    (h : (ts.toList.map (·.tok)).drop i = header ++ (body ++ .rbrace :: r)) :
+    let j := i + 9 + body.length + 1
+    ∃ bs l, Arm ns p bs ∧ (ts.toList.map (·.tok)).drop j = r ∧
+      (Parse.blockInstr ts (64 * ts.size + 57)).run i = .ok (loop bs l, j) :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.cursorBare s h
 
 /-- A labelled scope consumes both closing braces and leaves the full continuation. -/
 theorem scope_cursor {ts : Array LToken} {i : Nat} {ns p body v x r}

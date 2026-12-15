@@ -25,23 +25,26 @@ private theorem enclosure (a : Nat) (h : a < 2 ^ 32) {ts bs} (ih : Decode.Emits 
     byte, Binary.bytes, modify, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet, pure, StateT.pure, Except.pure,
     hl]
 
-private theorem emitBody {r c} (p : Tree) (h : Within r c p.layout) (hf : 2 + r ≤ 2 ^ 32)
-    (hd : largest p < 2 ^ 32) : Decode.Emits (instrs (numeric c p)) (bodyBytes c p) := by
-  induction p generalizing c with
+private theorem emitBody {r c t} (p : Tree) (h : Within r c p.layout) (hf : 2 + r ≤ 2 ^ 32)
+    (hd : largestAt t p < 2 ^ 32) : Decode.Emits (instrs (numericAt t c p)) (bodyBytesAt t c p) := by
+  induction p generalizing t c with
   | exit => exact Wire.endWrites _ _ (Nat.lt_of_lt_of_le h.active hf) hd
   | op a p ih =>
     exact Wire.concat (Wire.pairWrites _ (Nat.lt_of_lt_of_le h.pair.1 hf) (Nat.lt_of_lt_of_le h.pair.2 hf)) (ih h.op hd)
   | nest q p iq ip =>
-    simp only [largest, max_lt_iff] at hd
+    simp only [largestAt, max_lt_iff] at hd
     exact Wire.concat (enclosure _ (Nat.lt_of_lt_of_le h.active hf) (iq h.inner hd.1)) (ip h.rest hd.2)
+  | bare q p iq ip =>
+    simp only [largestAt, max_lt_iff] at hd
+    exact Wire.concat (Wire.loopWrites _ (Nat.lt_of_lt_of_le h.active hf) (iq h.inner hd.1)) (ip h.rest hd.2)
 
-private theorem fragment (p : Tree) (c : Cursor) : Frag.list (numeric c p) = true := by
-  induction p generalizing c <;> simp_all [numeric, terminal, pair, enclose, wrap, Frag.list, Frag.instr, Frag.blockType]
+private theorem fragment (t : Trail) (p : Tree) (c : Cursor) : Frag.list (numericAt t c p) = true := by
+  induction p generalizing t c <;> simp_all [numericAt, terminal, pair, enclose, wrap, Frag.list, Frag.instr, Frag.blockType]
 
 theorem inFrag (p : Tree) : Frag.list (codeOf p) = true := by
-  simp [codeOf, enclose, wrap, Frag.list, Frag.instr, Frag.blockType, fragment]
+  simp [codeOf, numeric, enclose, wrap, Frag.list, Frag.instr, Frag.blockType, fragment]
 
-attribute [local cbv_opaque] numeric instructions bodyBytes
+attribute [local cbv_opaque] numericAt instructionsAt bodyBytesAt
 set_option maxRecDepth 8192
 
 theorem bodyProjects (p : Tree) (hf : Limits p) :

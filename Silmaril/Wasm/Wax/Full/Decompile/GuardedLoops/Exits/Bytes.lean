@@ -12,10 +12,13 @@ open Slots (Cursor advance edge leave start)
 
 def blockBytes (a : Nat) (bs : List UInt8) := [2, 64] ++ Wire.loopBytes a bs ++ [11]
 
-def bodyBytes (c : Cursor) : Tree → List UInt8
-  | .exit i => Wire.endBytes c.active (jump i)
-  | .op a p => Wire.bytesOfPair (edge c a) ++ bodyBytes (advance c a) p
-  | .nest q p => blockBytes c.active (bodyBytes c q) ++ bodyBytes (leave c (finish c q.layout)) p
+def bodyBytesAt (t : Trail) (c : Cursor) : Tree → List UInt8
+  | .exit i => Wire.endBytes c.active (t.distance i)
+  | .op a p => Wire.bytesOfPair (edge c a) ++ bodyBytesAt t (advance c a) p
+  | .nest q p => blockBytes c.active (bodyBytesAt (.wrapped t) c q) ++ bodyBytesAt t (leave c (finish c q.layout)) p
+  | .bare q p => Wire.loopBytes c.active (bodyBytesAt (.bare t) c q) ++ bodyBytesAt t (leave c (finish c q.layout)) p
+
+abbrev bodyBytes := bodyBytesAt .base
 
 def exprBytes (p : Tree) := blockBytes 0 (bodyBytes start p) ++ [0x20, 0, 0x21, 1, 11]
 

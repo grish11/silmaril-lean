@@ -72,6 +72,9 @@ private theorem bodyScript (p : Tree) (d : Nat) (g : Scoped (d + 1) p) :
   | nest q p iq ip =>
     simp only [bodyWords, List.map_append, List.map_cons, openingMap]
     exact .nest rfl (iq (d + 1) g.1) (ip d g.2)
+  | bare q p iq ip =>
+    simp only [bodyWords, List.map_append, List.map_cons, show intro.map PTok.full = header by decide]
+    exact .bare (iq d g.1) (ip d g.2)
 
 private theorem valid (p : Tree) (d : Nat) (r : List PTok) (h : InProfile r = true) :
     InProfile (bodyWords d p ++ r) = true := by
@@ -84,6 +87,10 @@ private theorem valid (p : Tree) (d : Nat) (r : List PTok) (h : InProfile r = tr
     have rest := join [.word "}", .word "}"] _ (by decide) (ip d r h) (by decide)
     simp only [bodyWords, List.append_assoc, List.cons_append]
     exact join _ _ (openValid _) (iq (d + 1) _ rest) (by simp [openWords, intro, Source.head])
+  | bare q p iq ip =>
+    have rest := join [.word "}"] _ (by decide) (ip d r h) (by decide)
+    simp only [bodyWords, List.append_assoc, List.cons_append]
+    exact join _ _ (by decide) (iq d _ rest) (by decide)
 
 theorem lexTree (p : Tree) (g : Scoped 1 p) :
     ∃ ts, lexString (render p) = .ok ts ∧ Script p (ts.toList.map (·.tok)) := by

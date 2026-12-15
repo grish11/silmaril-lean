@@ -26,20 +26,24 @@ theorem sugar {nm p c x ts} (h : Printed [nm] c x p ts) :
   obtain ⟨hc, he⟩ := inner h
   simp [printedCode, scopedLoop, around, hc, he, instrs, instr, checkInstrs, checkInstr]
 
-private theorem detach (p : Tree) (c : GuardedLoops.Slots.Cursor) (i : Nat) :
-    ∃ j, detachList (numeric c p) i = (numeric c p, j, []) := by
-  induction p generalizing c i with
-  | exit => simp [numeric, terminal, detachList, detachInstr]
+private theorem detach (t : Trail) (p : Tree) (c : GuardedLoops.Slots.Cursor) (i : Nat) :
+    ∃ j, detachList (numericAt t c p) i = (numericAt t c p, j, []) := by
+  induction p generalizing t c i with
+  | exit => simp [numericAt, terminal, detachList, detachInstr]
   | op a p ih =>
-    obtain ⟨j, h⟩ := ih (GuardedLoops.Slots.advance c a) (i + 1 + 1)
-    simp [numeric, pair, detachList, detachInstr, h]
+    obtain ⟨j, h⟩ := ih t (GuardedLoops.Slots.advance c a) (i + 1 + 1)
+    simp [numericAt, pair, detachList, detachInstr, h]
   | nest q p iq ip =>
-    obtain ⟨j, h⟩ := iq c (i + 1 + 1 + 1 + 1)
-    obtain ⟨k, g⟩ := ip (GuardedLoops.Slots.leave c (finish c q.layout)) j
-    simp [numeric, enclose, wrap, detachList, detachInstr, h, g]
+    obtain ⟨j, h⟩ := iq (.wrapped t) c (i + 1 + 1 + 1 + 1)
+    obtain ⟨k, g⟩ := ip t (GuardedLoops.Slots.leave c (finish c q.layout)) j
+    simp [numericAt, enclose, wrap, detachList, detachInstr, h, g]
+  | bare q p iq ip =>
+    obtain ⟨j, h⟩ := iq (.bare t) c (i + 1 + 1 + 1)
+    obtain ⟨k, g⟩ := ip t (GuardedLoops.Slots.leave c (finish c q.layout)) j
+    simp [numericAt, wrap, detachList, detachInstr, h, g]
 
 theorem noHints (p : Tree) : detachHints (codeOf p) = (codeOf p, []) := by
-  obtain ⟨j, h⟩ := detach p GuardedLoops.Slots.start 4
+  obtain ⟨j, h⟩ := detach .base p GuardedLoops.Slots.start 4
   simp [codeOf, enclose, wrap, detachHints, detachList, detachInstr, h]
 
 end

@@ -29,20 +29,24 @@ private theorem blockOK {r ls ts us ws}
   erw [g]
   cbv
 
-private theorem checkCore {r c n ls} (p : Tree) (g : Scoped n p) (h : Within r c p.layout)
-    (hf : 2 + r ≤ 2 ^ 32) (hd : largest p < 2 ^ 32) (e : Voids n ls) (b : ls[1]? = some []) :
-    checkSeq atomC tyOkC (ctx r ls) [] false (some []) (instructions c p) =
+private theorem checkCore {r c n ls t} (p : Tree) (g : Scoped n p) (h : Within r c p.layout)
+    (hf : 2 + r ≤ 2 ^ 32) (hd : largestAt t p < 2 ^ 32) (e : Targets t n ls) (b : ls[1]? = some []) :
+    checkSeq atomC tyOkC (ctx r ls) [] false (some []) (instructionsAt t c p) =
       some ([], writes c p.layout, 0) := by
-  induction p generalizing c n ls with
+  induction p generalizing c n ls t with
   | exit i => exact base ls _ _ _ hd (e i g) b h.active hf
   | op a p ih => exact pairOK ls _ _ _ h.pair.1 h.pair.2 hf (ih g h.op hd e b)
   | nest q p iq ip =>
-    simp only [largest, max_lt_iff] at hd
-    have inner := iq g.1 h.inner hd.1 (pushVoid e) rfl
+    simp only [largestAt, max_lt_iff] at hd
+    have inner := iq g.1 h.inner hd.1 (wrappedTargets e) rfl
     exact blockOK (child ([] :: ls) _ _ h.active hf inner (allowed h.inner _) (by rfl))
       (ip g.2 h.rest hd.2 e b)
+  | bare q p iq ip =>
+    simp only [largestAt, max_lt_iff] at hd
+    have inner := iq g.1 h.inner hd.1 (bareTargets e) rfl
+    exact child ls _ _ h.active hf inner (allowed h.inner _) (ip g.2 h.rest hd.2 e b)
 
-attribute [local cbv_opaque] instructions Tree.layout count writes localsCheck?
+attribute [local cbv_opaque] instructionsAt Tree.layout count writes localsCheck?
 attribute [local cbv_eval] Std.Legacy.Range.forIn_eq_forIn_range'
 set_option maxRecDepth 8192
 set_option maxHeartbeats 3000000

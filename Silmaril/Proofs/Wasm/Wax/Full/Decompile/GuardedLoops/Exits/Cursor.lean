@@ -75,6 +75,19 @@ theorem whileCursor {ts : Array LToken} {i k q : Nat} {bs : List (Instr Loc)} {b
     Bool.false_eq_true, ↓reduceIte, frun_pure, hp, ht, ha, hg, frun_accept_yes h2, hl,
     hs', hh, blk, hsp, loop]
 
+theorem bareCursor {ts : Array LToken} {i k : Nat} {ns p body r}
+    (run : Parses ns p body (k + 6))
+    (h : (KL ts).drop i = header ++ (body ++ .rbrace :: r)) :
+    let j := i + 9 + body.length + 1
+    ∃ bs l, Arm ns p bs ∧ (KL ts).drop j = r ∧
+      frun (blockInstr ts (k + 9)) i = .ok (loop bs l, j) := by
+  have atBody := congrArg (List.drop 9) h
+  rw [List.drop_drop] at atBody
+  change (KL ts).drop (i + 9) = body ++ .rbrace :: r at atBody
+  obtain ⟨bs, _, a, hs, endBody⟩ := run atBody
+  obtain ⟨l, hw⟩ := whileCursor (k := k) h (stmtList_blk hs endBody) endBody
+  exact ⟨bs, l, a, fdrop_succ endBody, hw⟩
+
 theorem scopeCursor {ts : Array LToken} {i k : Nat} {ns p body v x r}
     (labelOK : identOrKeyword? v = some x) (run : Parses (x :: ns) p body (k + 6))
     (h : (KL ts).drop i = opening v ++ (body ++ .rbrace :: .rbrace :: r)) :
@@ -82,12 +95,7 @@ theorem scopeCursor {ts : Array LToken} {i k : Nat} {ns p body v x r}
     ∃ bs z l, Arm (x :: ns) p bs ∧ (KL ts).drop j = r ∧
       frun (blockInstr ts (k + 12)) i = .ok (namedBlock x z l bs, j) := by
   have wh := fdrop_succ (fdrop_succ (fdrop_succ (fdrop_succ (fdrop_succ h))))
-  have atBody := congrArg (List.drop 14) h
-  rw [List.drop_drop] at atBody
-  change (KL ts).drop (i + 14) = body ++ .rbrace :: .rbrace :: r at atBody
-  obtain ⟨bs, _, a, hs, endBody⟩ := run atBody
-  obtain ⟨l, hw⟩ := whileCursor (k := k) wh (stmtList_blk hs endBody) endBody
-  have hr := fdrop_succ endBody
+  obtain ⟨bs, l, a, hr, hw⟩ := bareCursor run wh
   let j := i + 14 + body.length + 1
   have inner := stmtList_blk (.block wh rfl (by omega) hw hr rfl (by simp) (.nil j)) hr
   obtain ⟨u, w, z, hb⟩ := Param.LabelBlockParse.blockInstr_label_do h labelOK inner hr

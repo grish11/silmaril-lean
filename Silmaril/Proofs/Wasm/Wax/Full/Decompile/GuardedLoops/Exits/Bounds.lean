@@ -13,26 +13,33 @@ open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile GuardedLoops Guarde
 open Binary MultiFnFrame GuardedLoops.Wire
 open GuardedLoops.Slots (Cursor start advance leave)
 
-private theorem enough (p : Tree) (c : Cursor) :
-    bindings p.layout + 3 * depth p.layout ≤ (bodyBytes c p).length := by
-  induction p generalizing c with
+private theorem enough (t : Trail) (p : Tree) (c : Cursor) :
+    bindings p.layout + 3 * depth p.layout ≤ (bodyBytesAt t c p).length := by
+  induction p generalizing t c with
   | exit => simp [Tree.layout, bindings, depth]
   | op a p ih =>
-    have := ih (advance c a)
-    cases a <;> simp only [Tree.layout, bindings, depth, bodyBytes, bytesOfPair,
+    have := ih t (advance c a)
+    cases a <;> simp only [Tree.layout, bindings, depth, bodyBytesAt, bytesOfPair,
       List.length_append, List.length_cons, List.length_nil] <;> omega
   | nest q p iq ip =>
-    have := iq c
-    have := ip (leave c (finish c q.layout))
-    simp only [Tree.layout, bindings, depth, bodyBytes, blockBytes, loopBytes,
+    have := iq (.wrapped t) c
+    have := ip t (leave c (finish c q.layout))
+    simp only [Tree.layout, bindings, depth, bodyBytesAt, blockBytes, loopBytes,
+      List.length_append, List.length_cons, List.length_nil]
+    omega
+  | bare q p iq ip =>
+    have := iq (.bare t) c
+    have := ip t (leave c (finish c q.layout))
+    simp only [Tree.layout, bindings, depth, bodyBytesAt, loopBytes,
       List.length_append, List.length_cons, List.length_nil]
     omega
 
 theorem limits {p} (s : Scoped 1 p) (hc : CanWrite p) : Limits p := by
   have deep := span s
-  have small := enough p start
+  have small := enough .base p start
   have num : count p.layout = bindings p.layout := by simp [count, size, start]
   simp [CanWrite, codeContent, payload, entryBytes, funcBytes, exprBytes, blockBytes, loopBytes] at hc
+  unfold bodyBytes at hc
   unfold GuardedLoops.Exits.Limits; omega
 
 theorem frameFits {p} (s : Scoped 1 p) (h : CanWrite p) : MultiFnFrame.Fits (payload p) [exprBytes p] := by

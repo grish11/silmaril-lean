@@ -21,7 +21,8 @@ private theorem closed {ns p bs} (h : Arm ns p bs) (g : Cond → StateM (List Co
   | op a _ _ ih =>
     simp only [Conditions.mapInstrsM]
     cases a <;> exact ih
-  | @nest ns q p is bs x z l hq hp iq ip =>
+  | @nest ns q p is bs x z l hq hp iq ip
+  | @bare ns q p is bs l hq hp iq ip =>
     simp only [Conditions.mapInstrsM]
     change (Conditions.mapInstrsM g bs (Conditions.mapInstrsM g is []).2).2 = []
     rw [iq, ip]
