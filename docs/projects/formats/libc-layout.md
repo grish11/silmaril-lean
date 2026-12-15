@@ -51,6 +51,9 @@ declaration in another record or array. The
 [examples](../../../Silmaril/Prelude/LibC/Examples.lean) place two
 `iovec` elements and a `sigval` after a one-byte tag. Packing that outer
 struct moves the second `iov_len` to byte 25. The inner stride stays 16.
+The same examples use [`@[c_struct]`](../byte-struct-derive.md) on a
+notification with an `Itimerspec` and a `Sigval`. The attribute derives
+geometry and preserves nested field names without generating a byte codec.
 
 `layoutIn abi T`, `treeIn abi T` and `T.record.layout abi` vary the
 [scalar profile](scalar-abis.md) while keeping the ranks and member lists

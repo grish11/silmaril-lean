@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Prelude.LibC.Thms
+import Silmaril.Prelude.ByteStruct.Derive
 
 /-! # Geometry queries without codecs -/
 
@@ -34,6 +35,17 @@ example : (request false).defaultLayout.field.toPair = (48, 8) := by decide +ker
 example : (request true).defaultLayout.field.toPair = (41, 1) := by decide +kernel
 example : (request true).defaultLayout.offset 1 + (layoutOf Iovec).size +
     Iovec.record.defaultLayout.offset 1 = 25 := by decide +kernel
+
+-- Derive a named record with codec-free libc members.
+@[c_struct]
+structure Notification where
+  fd : Int32
+  timer : Itimerspec
+  value : Sigval
+
+example : (layoutOf Notification).toPair = (48, 8) := by decide +kernel
+example : (treeIn Target.i386SysV Notification).layout.toPair = (24, 4) := by
+  decide +kernel
 
 -- Vary the scalar profile while keeping the declarations fixed.
 example : (layoutIn Target.i386SysV Timespec).toPair = (8, 4) := by decide +kernel
