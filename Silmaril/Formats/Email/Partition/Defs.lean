@@ -1,7 +1,8 @@
 module
 
 public import Silmaril.Formats.Category.Parser.Partition.Json
-public import Silmaril.Formats.Email.Graded.Defs
+public import Silmaril.Formats.Email.Eml.Plain
+public import Silmaril.Formats.Email.Profile.Defs
 
 /-! # Wire decomposition of an RFC 5322 message and its MIME parts
 
@@ -17,7 +18,6 @@ open IMF.Message Mime
 open ParseTree
 open Lean (toJson)
 open PartitionedParser (Packed)
-open CategoryTheory
 
 structure EmailTag where
   info : TagInfo
@@ -68,18 +68,13 @@ private def gradeJson (grade : Retention) : Option Lean.Json :=
 
 private def observeTransfer (body : List UInt8) (offset : Nat) (label : String)
     (encoding : Transfer.Encoding) : Option (Overlay × Morphism) := do
-  let target : GradedParser := ⟨⟨Formats.Bytes, _, fun bytes =>
-    Transfer.decode? .standard encoding bytes.toList⟩, .parsed⟩
-  let source : GradedParser := ⟨DecoderParser.onSlice target.base some, .parsedPlusRaw⟩
-  let arrow : source ⟶ target := ⟨DecoderParser.toSlice target.base some,
-    (by decide : Retention.parsed ≤ Retention.parsedPlusRaw)⟩
-  let bytes ← arrow.hom.transport (Formats.Bytes.ofList body)
-  let parsed ← target.base.parse bytes
-  let output := arrow.hom.project parsed
+  -- On a selected body slice the transport and projection are identities.
+  -- The emitted observation retains the decoded result, not the raw link.
+  let output ← Transfer.decode? .standard encoding body
   let span := ⟨offset, body.length⟩
   let view := ⟨"transfer_payload", label, span,
     some (Lean.Json.mkObj [("encoding", toJson label), ("decoded_size", toJson output.length)])⟩
-  return (view, ⟨"PartBody", "TransferDecoded", "Graded DecoderParser", span, label, gradeJson target.grade⟩)
+  return (view, ⟨"PartBody", "TransferDecoded", "Graded DecoderParser", span, label, gradeJson .parsed⟩)
 
 private def boundaryOffsets (boundary : String) (wire : List UInt8) : Array (Nat × Nat) := Id.run do
   let dash := [45, 45] ++ boundary.toUTF8.data.toList

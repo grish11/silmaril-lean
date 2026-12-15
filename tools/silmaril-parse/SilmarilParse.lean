@@ -2,7 +2,6 @@ module
 
 import Silmaril.Crypto.SHA256.Defs
 import Silmaril.Elf.Staged.Partition.Defs
-import Silmaril.Formats.Category.Parser.Partition.Thms
 import Silmaril.Formats.Email.Partition.Defs
 
 open Silmaril Silmaril.Formats Silmaril.Formats.ParseTree
@@ -18,14 +17,12 @@ def digestHex (bytes : Bytes) : String :=
     [digits[b.toNat / 16]!, digits[b.toNat % 16]!])
 
 def exportChecked {Tag A : Type} (wire : Bytes) (path format : String)
-    (render : Tag → TagInfo) (fallback : Tag)
-    (decode : Bytes → Option (PartitionedParser.Packed Tag × A)) (details : A → Details) : Option Lean.Json :=
-  match h : PartitionedParser.checked decode wire with
-  | none => none
-  | some ast =>
-    let parser := PartitionedParser.ofDecoder decode fallback
-    have ok : parser.parser.obj.rel wire ast := h
-    some (exportTree render format path wire (parser.parsedTree ok) (details ast.2) (some (digestHex wire)))
+    (render : Tag → TagInfo) (decode : Bytes → Option (PartitionedParser.Packed Tag × A))
+    (details : A → Details) : Option Lean.Json := do
+  let (tree, ast) ← decode wire
+  if h : tree.Matches wire then
+    some (exportTree render format path wire (tree.exactTree wire h) (details ast) (some (digestHex wire)))
+  else none
 
 def detect (wire : Bytes) (path : String) : Option String :=
   if wire.toList.take 4 == [127, 69, 76, 70] then some "elf"
@@ -37,9 +34,9 @@ def run (format path : String) : IO UInt32 := do
   let selected := if format == "auto" then detect wire path else some format
   let json := match selected with
     | some "elf" => exportChecked wire path "elf" Elf.Staged.Partition.ElfTag.info
-        Elf.Staged.Partition.rootTag Elf.Staged.Partition.decode Prod.snd
+        Elf.Staged.Partition.decode Prod.snd
     | some "email" => exportChecked wire path "email" Email.Partition.EmailTag.info
-        Email.Partition.rootTag Email.Partition.decode id
+        Email.Partition.decode id
     | _ => none
   match json with
   | some output => IO.println output.compress; return 0

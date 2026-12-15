@@ -56,6 +56,16 @@ where
         let half := count / 2
         (combine fuel start half).append joinTag (combine fuel (start + half) (count - half))
 
+/-- The packed tree has exactly the input width and byte denotation. -/
+abbrev Matches (t : Packed Tag) (input : Bytes) : Prop :=
+  t.width = input.length ∧ t.tree.bytes = input.toList
+
+/-- Expose the width and denotation equalities checked by an executable caller. -/
+def exactTree (t : Packed Tag) (input : Bytes) (h : t.Matches input) :
+    {tree : TBytes Tag input.length // tree.bytes = input.toList} :=
+  match t, h with
+  | ⟨_, tree⟩, ⟨rfl, exactBytes⟩ => ⟨tree, exactBytes⟩
+
 end Packed
 
 /-- Retain the tree in the output for serialization from the AST alone. -/
@@ -70,7 +80,7 @@ the guard checks the width and full byte denotation before accepting it. -/
 def checked {Tag A : Type} (decode : Bytes → Option (Packed Tag × A))
     (input : Bytes) : Option (Packed Tag × A) := do
   let result ← decode input
-  if result.1.width = input.length ∧ result.1.tree.bytes = input.toList then some result else none
+  if result.1.Matches input then some result else none
 
 def checkedTree {Tag A : Type} (input : Bytes) (result : Packed Tag × A) (fallback : Tag) :
     TBytes Tag input.length :=

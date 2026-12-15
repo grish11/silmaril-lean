@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Formats.Email.Partition.Defs
 public import Silmaril.Formats.Email.IMF.Wire.Thms
+import Silmaril.Formats.Email.Eml.Thms
 
 public section
 
