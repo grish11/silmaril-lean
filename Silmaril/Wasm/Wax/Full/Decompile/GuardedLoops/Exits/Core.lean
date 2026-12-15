@@ -24,7 +24,7 @@ def Root.names (w : Root) (name : String) : List String :=
   | .bare => []
 
 /-- Terminals select the nearest or an enclosing void block by index, or just
-run the shared step when there are no source blocks. -/
+run the shared step without a conditional exit. -/
 inductive Tree where
   | exit (index : Nat)
   | op (a : Op) (rest : Tree)
@@ -45,12 +45,16 @@ def fromPlan : Plan → Tree
   | .op a p => .op a (fromPlan p)
   | .child q p => .bare (fromPlan q) (fromPlan p)
 
-def Scoped : Nat → Tree → Prop
+/-- Count only source blocks. The stricter profile requires an exit when a block is visible. -/
+def ScopedWith (requireExit : Bool) : Nat → Tree → Prop
   | n, .exit i => i < n
-  | n, .step => n = 0
-  | n, .op _ p => Scoped n p
-  | n, .bare q p => Scoped n q ∧ Scoped n p
-  | n, .nest q p => Scoped (n + 1) q ∧ Scoped n p
+  | n, .step => if requireExit then n = 0 else True
+  | n, .op _ p => ScopedWith requireExit n p
+  | n, .bare q p => ScopedWith requireExit n q ∧ ScopedWith requireExit n p
+  | n, .nest q p => ScopedWith requireExit (n + 1) q ∧ ScopedWith requireExit n p
+
+abbrev Scoped := ScopedWith false
+abbrev RequiredExits := ScopedWith true
 
 /-- The pre-existing mixed grammar has a source exit at every terminal. -/
 def Tree.exitLast : Tree → Prop
@@ -124,7 +128,7 @@ def recognizeAt (t : Trail) (c : Cursor) (n : Nat) : List Target.BInstr → Opti
   | [.localGet 1, .brIf d, .localGet a, .localGet 1, .binOp (.i32 .sub), .localSet b, .br 1] =>
       if a = c.active ∧ b = a then (t.locate n d).map Tree.exit else none
   | [.localGet a, .localGet 1, .binOp (.i32 .sub), .localSet b, .br 1] =>
-      if n = 0 ∧ a = c.active ∧ b = a then some .step else none
+      if a = c.active ∧ b = a then some .step else none
   | .localGet i :: .localSet j :: ts => do
       let m ← Slots.classify c (i, j)
       return .op m (← recognizeAt t (advance c m) n ts)

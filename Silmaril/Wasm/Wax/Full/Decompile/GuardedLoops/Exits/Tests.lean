@@ -67,7 +67,7 @@ private meta def repeated := "fn f(n:i32,k:i32){'loop:do{while n:(n-=k){while n:
 #guard (recoverRoot (core (.exit 0) .bare)).isNone
 #guard (recoverRoot (core (.nest (.exit 0) (.exit 0)) .bare)).isNone
 #guard (recoverRoot (core (.nest (.bare (.exit 1) (.exit 0)) .step) .bare)).isNone
-#guard (recoverRoot (core (.nest .step .step) .bare)).isNone
+#guard agrees (.nest .step .step) (render (.nest .step .step) .bare) .bare
 #guard (recognize Slots.start 0 ((updateOnly 0).take 4 ++ [.br 2])).isNone
 #guard (Pipeline.compile {} "fn f(n:i32,k:i32){while n:(n-=k){br_if 'loop k;}k=n;}".toUTF8).toOption.isNone
 
@@ -81,5 +81,20 @@ private meta def uncovered (i : Nat) : Tree :=
 #guard (recoverRoot (core (uncovered 2) .bare)).isNone
 #guard (recover (core (uncovered 1) .bare)).isNone
 #guard (readRoot .bare (core (mixed 1))).isNone
+
+-- The same visible block permits a branch or just the shared step.
+#guard [Tree.step, .exit 0].all fun p => agrees p (render p)
+#guard (recognize Slots.start 1 (updateOnly 1)).isNone
+#guard (recognize Slots.start 1 ((updateOnly 0).take 4 ++ [.br 2])).isNone
+#guard (recognize Slots.start 1 (terminal 0 5)).isNone
+
+-- The two wrapped loops omit their own exits. The innermost bare child can still
+-- exit through the intervening wrapper to the outermost source block.
+private meta def optional (last : Tree) : Tree :=
+  .op .bind (.nest (.bare (.op .bind last) .step) (.op .bind .step))
+
+#guard [Tree.step, .exit 0, .exit 1].all fun t => agrees (optional t) (render (optional t))
+#guard slots Slots.start (optional .step).layout == [2, 3, 4]
+#guard (recoverRoot (core (optional (.exit 2)))).isNone
 
 end Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Tests

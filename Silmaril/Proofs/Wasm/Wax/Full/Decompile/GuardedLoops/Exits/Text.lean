@@ -15,7 +15,7 @@ def scopedLoop (a : Nat) (name back : String) (ts : List TInstr) : TInstr :=
   .block (some name) none [around a back ts]
 
 inductive Printed : List String → Cursor → String → Tree → List TInstr → Prop where
-  | step (c x) : Printed [] c x .step (tailText c.active x)
+  | step {ns} (c x) : Printed ns c x .step (tailText c.active x)
   | exit {ns name i} (c x) : Visible name ns i →
       Printed ns c x (.exit i) ([.localGet (.id "k"), .brIf (.id name)] ++ tailText c.active x)
   | op {ns c x p ts} (a) : Printed ns (advance c a) x p ts →

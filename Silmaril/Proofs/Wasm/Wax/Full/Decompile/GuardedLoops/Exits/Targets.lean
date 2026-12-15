@@ -13,7 +13,7 @@ theorem inStack {x ns i} (v : Visible x ns i) : x ∈ ns ∧ i < ns.length := by
 
 theorem scopedArm {ns p bs} (a : Arm ns p bs) : Scoped ns.length p := by
   induction a with
-  | step => rfl
+  | step => trivial
   | exit _ v => exact (inStack v).2
   | op _ _ _ ih => exact ih
   | bare _ _ _ iq ip | nest _ _ _ _ _ iq ip => exact ⟨iq, ip⟩
