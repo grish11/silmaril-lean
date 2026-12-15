@@ -36,14 +36,10 @@ end Stable
 namespace V35004
 
 export Stable (sqlite3_loadext_entry)
+export Silmaril.SqliteABI.V35004 (build)
 
 abbrev table := Table.v35004
 abbrev sqlite3_api_routines := Object table
-
-def build : Build :=
-  ⟨"3.50.4", 3050004,
-   "2025-07-30 19:33:53 4d8adfb30e03f9cf27f800a2c1ba3c48fb4ca1b08b0f5ed59a4d5ecbf45e20a3",
-   ["SQLITE_THREADSAFE=1"]⟩
 
 end V35004
 
