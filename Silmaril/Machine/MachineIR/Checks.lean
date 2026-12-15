@@ -21,6 +21,11 @@ example : wellFormed [(0, SQLite.mutexEnter), (4, SQLite.mutexEnter)] = false :=
 example : Scope.block { stmts := [.load 4 (.v 0)], regs := [], flags := .entry, rip := .v 0 } =
     false := by decide +kernel
 
+-- Dropping the flag write along with the self-XOR changes the branch semantics.
+example : Rewrite.check SQLite.clearEax (.bir {
+    stmts := [], regs := [(.rax, .imm 0)], flags := .entry, rip := .add .rip (.imm 2) }) =
+    false := by decide +kernel
+
 /-- Minimal executable mappings for the example. The stack is aligned at
 entry and returns to 0x6000. Address zero is unmapped. -/
 private def fixture (ptr : Word) : State :=

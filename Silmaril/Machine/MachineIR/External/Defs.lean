@@ -22,6 +22,26 @@ inductive Symbol where
   | memcpy | memmove | memset | memcmp | strlen
   deriving DecidableEq, Repr
 
+def Symbol.linkName : Symbol → String
+  | .attrInit => "pthread_mutexattr_init"
+  | .attrType => "pthread_mutexattr_settype"
+  | .attrDestroy => "pthread_mutexattr_destroy"
+  | .init => "pthread_mutex_init"
+  | .lock => "pthread_mutex_lock"
+  | .trylock => "pthread_mutex_trylock"
+  | .unlock => "pthread_mutex_unlock"
+  | .destroy => "pthread_mutex_destroy"
+  | .create => "pthread_create"
+  | .join => "pthread_join"
+  | .malloc => "malloc"
+  | .free => "free"
+  | .realloc => "realloc"
+  | .memcpy => "memcpy"
+  | .memmove => "memmove"
+  | .memset => "memset"
+  | .memcmp => "memcmp"
+  | .strlen => "strlen"
+
 /-- PLT entries at zero load bias in the pinned ELF. This identifies sites
 only. It entails no assertion about runtime symbol resolution. -/
 def plt : List (Word × Symbol) :=

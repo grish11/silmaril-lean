@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Machine.MachineIR.Iter
 import Silmaril.Proofs.Machine.MachineIR.Iter
+import Silmaril.Proofs.Machine.MachineIR.Legacy
 import Silmaril.Proofs.Machine.MachineIR.Sound
 import Silmaril.Proofs.Machine.MachineIR.LambdaSSA
 
@@ -59,6 +60,20 @@ theorem simd_retirement {s t : State} {bytes : List Byte} {i : Sse9.Instr}
     (hr : (lower (.simd i) bytes.length).eval s = .ok t) :
     Str9FsXN.step s.legacy = some t.legacy ∧ t.cpu.mxcsr = s.cpu.mxcsr :=
   Proofs.Machine.MachineIR.simd_retirement loaded hd hr
+
+theorem legacy_retirement (r : Row) (valid : legacyRow r = true) {s t : State}
+    (loaded : s.memory.fetchBytes s.cpu.core.rip.toNat r.bytes.length = some r.bytes)
+    (hr : r.op.eval s = .ok t) :
+    Str9FsXN.step s.legacy = some t.legacy ∧ t.cpu.mxcsr = s.cpu.mxcsr :=
+  Proofs.Machine.MachineIR.legacy_retirement r valid loaded hr
+
+/-- A successful run of a table admitted by the independent listing decoder
+is an equally long run of the existing open machine. -/
+theorem run_legacy (table : Table) (valid : legacyTable table = true)
+    (k : Nat) {s t : State} (hr : run (checkedStep (lookup table)) k s = .ok (.ok t)) :
+    Silmaril.Machine.Execution.run Str9FsXN.step k s.legacy = some t.legacy ∧
+      t.cpu.mxcsr = s.cpu.mxcsr :=
+  Proofs.Machine.MachineIR.run_legacy table valid k hr
 
 namespace SSA
 open Silmaril.Isotope.LambdaSSA

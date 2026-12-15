@@ -42,11 +42,11 @@ private theorem dispatch_eval (table : Table) (env : Env Datum) (s : State)
     by_cases he : s.cpu.core.rip = pc
     · simp only [applyAtom, ite_eq_left he] at ht
       apply Semantics.Tm.Eval.case_inl ht
-      simpa only [applyAtom, checkedStep, lookup, ite_eq_left he] using
+      simpa only [applyAtom, checkedStep, checkedWith, lookup, ite_eq_left he] using
         atom_eval (.execute row) (extend env (.atom (.state s))) s rfl
     · simp only [applyAtom, ite_eq_right he] at ht
       apply Semantics.Tm.Eval.case_inr ht
-      simpa only [checkedStep, lookup, ite_eq_right he] using ih (extend env (.atom (.state s))) rfl
+      simpa only [checkedStep, checkedWith, lookup, ite_eq_right he] using ih (extend env (.atom (.state s))) rfl
 
 private theorem program_eval (table : Table) (k : Nat) (env : Env Datum) (s : State)
     (h : env 0 = .atom (.state s)) :

@@ -34,12 +34,15 @@ def sections():
     return result
 
 
-def sweep(data, spans):
+def sweep(data, spans, plt):
     cursor = {name: base for name, (base, _, _) in spans.items()}
     section = None
     for line in read("objdump", "-dwz", "-M", "intel", SO).splitlines():
         if line.startswith("Disassembly of section "):
             section = line.split()[-1].removesuffix(":")
+        if line.endswith("@plt>:"):
+            addr, target = line.split()
+            plt[int(addr, 16)] = target[1:-6]
         if "\t" not in line:
             continue
         addr, raw, asm = line.split("\t", 2)
@@ -80,7 +83,8 @@ def inventory(out):
     if hashlib.sha256(data).hexdigest() != PIN:
         raise ValueError("unexpected SQLite binary")
     spans = sections()
-    rows = list(sweep(data, spans))
+    plt = {}
+    rows = list(sweep(data, spans, plt))
     # The pinned ELF has one RX PT_LOAD. Include inter-section gaps when
     # constructing windows, stopping at the end of this segment.
     loads = [line.split() for line in read("readelf", "-lW", SO).splitlines()
@@ -92,9 +96,29 @@ def inventory(out):
             raise ValueError("CODE section outside executable segment")
     stdin = "".join(f"{len(bs)} " + " ".join(map(str, data[pos:min(pos + 15, off + size)]))
                     + "\n" for _, _, pos, bs, _ in rows)
-    tags = read("lake", "env", "lean", "--run", HERE / "Inventory.lean", input=stdin).splitlines()
-    paths = {row[3]: tag for row, tag in zip(rows, tags, strict=True)}
     imports, funcs = symbols()
+    checked_symbols = collections.defaultdict(list)
+    tags = []
+    for line in read("lake", "env", "lean", "-DwarningAsError=true", "--run",
+                     HERE / "Inventory.lean", input=stdin).splitlines():
+        if line.startswith("plt "):
+            _, pc, name = line.split()
+            if plt[int(pc)] != name:
+                raise ValueError(f"PLT binding mismatch for {name}")
+            imports[name]["modeled_plt"] = hex(int(pc))
+        elif line.startswith("symbol "):
+            _, name, pc, *raw = line.split()
+            checked_symbols[name].append((int(pc), bytes(map(int, raw))))
+        else:
+            tags.append(line)
+    paths = {row[3]: tag for row, tag in zip(rows, tags, strict=True)}
+    for name, slices in checked_symbols.items():
+        start = slices[0][0]
+        end = start + sum(len(bs) for _, bs in slices)
+        if (start, end - start, name) not in funcs:
+            raise ValueError(f"symbol extent mismatch for {name}")
+        if slices != [(pc, bs) for _, pc, _, bs, _ in rows if start <= pc < end]:
+            raise ValueError(f"instruction slice mismatch for {name}")
     counts = collections.Counter()
     opcodes = collections.defaultdict(collections.Counter)
     per_section = collections.defaultdict(collections.Counter)
@@ -136,6 +160,8 @@ def inventory(out):
     report = dict(sha256=PIN, sqlite="3.54.1", architecture="ELF64 x86-64 LE",
                   objdump=read("objdump", "--version").splitlines()[0],
                   bytes=sum(size for _, _, size in spans.values()), sites=len(rows),
+                  checked_symbols=sorted(checked_symbols),
+                  legacy_sites=sum(counts[k] for k in ("bir", "integer", "simd")),
                   paths=counts, unique_slices=len(paths), unique_paths=collections.Counter(paths.values()),
                   sections=per_section, mnemonics=opcodes, branches=branches, imports=imports,
                   function_rows=len(funcs), nonempty_extents=len(extents),

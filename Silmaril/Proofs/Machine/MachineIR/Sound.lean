@@ -92,7 +92,7 @@ theorem fetch_exact {s : State} {i : Source} {bs : List Byte} (h : fetch s = .ok
 
 theorem checkedStep_sound {code : Code} {s : State} {out : Result}
     (h : checkedStep code s = .ok out) : sourceStep s = .ok out := by
-  unfold checkedStep at h
+  unfold checkedStep checkedWith at h
   split at h
   · cases h
   · cases hf : fetch s with

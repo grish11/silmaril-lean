@@ -38,6 +38,17 @@ def assemble : Word → List (List Byte) → Option Table
     let rows ← assemble (BitVec.ofNat 64 limit) rest
     return (pc, ⟨bytes, op⟩) :: rows
 
+/-- Stronger criterion for independent replay on the open x86 machine.
+This check does not use the combined profile's decoder. -/
+def legacyRow (r : Row) : Bool :=
+  let n := r.bytes.length
+  (Silmaril.X86.Str9FsXN.decode r.bytes).any (fun (i, k) =>
+    k == n && decide (lower (.int i) n = r.op)) ||
+  (Silmaril.X86.Str9FsX.decodeSseL r.bytes).any (fun (i, k) =>
+    k == n && decide (lower (.simd i) n = r.op))
+
+def legacyTable (t : Table) : Bool := t.all fun r => legacyRow r.2
+
 namespace SSA
 
 inductive Base where

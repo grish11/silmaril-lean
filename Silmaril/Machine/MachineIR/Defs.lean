@@ -189,7 +189,7 @@ def fetch (s : State) : Except Refusal (Source × List Byte) :=
 def sourceStep (s : State) : Except Refusal Result :=
   (fetch s).map fun (i, bytes) => i.exec bytes.length s
 
-def checkedStep (code : Code) (s : State) : Except Refusal Result :=
+def checkedWith (eval : Op → State → Result) (code : Code) (s : State) : Except Refusal Result :=
   match code s.cpu.core.rip with
   | none => .error .noEntry
   | some row =>
@@ -197,8 +197,11 @@ def checkedStep (code : Code) (s : State) : Except Refusal Result :=
     | .error r => .error r
     | .ok (_, bytes) =>
       if row.bytes ≠ bytes then .error .changed
-      else if validate bytes row.op then .ok (row.op.eval s)
+      else if validate bytes row.op then .ok (eval row.op s)
       else .error .invalid
+
+def checkedStep (code : Code) (s : State) : Except Refusal Result :=
+  checkedWith Op.eval code s
 
 /-- Count retirements. Zero returns the current snapshot. A partial run
 makes no assertion of termination, including for REP and backward edges. -/

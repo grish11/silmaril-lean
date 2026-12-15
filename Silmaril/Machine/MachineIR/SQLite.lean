@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Machine.MachineIR.Thms
+public import Silmaril.Machine.MachineIR.Rewrite.Thms
 public import Silmaril.Machine.Region.X86.SqliteStrLength.Defs
 
 /-! Hand-written candidate summaries for two complete symbol extents from
@@ -35,7 +35,19 @@ def lengthTest : Table :=
 theorem length_bytes :
     lengthTest.flatMap (fun r => r.2.bytes) = Silmaril.Machine.Region.X86.SqliteStrLength.code := rfl
 
+theorem length_legacy : legacyTable lengthTest = true := by decide +kernel
+
 theorem length_valid : wellFormed lengthTest = true := by decide +kernel
+
+/-- Fold the first XOR to zero while retaining its flag update. -/
+def clearEax : Op := .bir {
+  stmts := [], regs := [(.rax, .imm 0)]
+  flags := .alu 32 .xor (.reg .rax) (.reg .rax)
+  rip := .add .rip (.imm 2) }
+
+theorem clearEax_eq :
+    clearEax.eval = (lengthTest[0]'(by decide)).2.op.eval :=
+  Rewrite.check_sound (by decide +kernel)
 
 /-- pthreadMutexEnter, a tail jump. No lock ownership is inferred at the PLT. -/
 def mutexEnter : Row :=
@@ -51,5 +63,13 @@ theorem mutexEnter_eval (bias : Word) (s : State) (pc : s.cpu.core.rip = bias + 
   have h : s.cpu.core.rip + 0xffffffffffffa550 = bias + 0xfae0 := by rw [pc, BitVec.add_assoc]; rfl
   rw [← h]
   rfl
+
+/-- With only the actual code mapping, the independent open machine
+reaches the same PLT entry at any load bias. -/
+theorem mutexEnter_fetched (bias : Word) (s : State) (pc : s.cpu.core.rip = bias + 0x15590)
+    (loaded : s.memory.fetchBytes s.cpu.core.rip.toNat 5 = some mutexEnter.bytes) :
+    Silmaril.X86.Str9FsXN.step s.legacy = some
+      ({ s with cpu := { s.cpu with core := { s.cpu.core with rip := bias + 0xfae0 } } } : State).legacy :=
+  (legacy_retirement mutexEnter (by decide +kernel) loaded (mutexEnter_eval bias s pc)).1
 
 end Silmaril.Machine.MachineIR.SQLite
