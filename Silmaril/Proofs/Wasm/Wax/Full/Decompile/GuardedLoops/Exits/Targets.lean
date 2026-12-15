@@ -15,6 +15,7 @@ theorem scopedArm {ns p bs} (a : Arm ns p bs) : Scoped ns.length p := by
   induction a with
   | step => trivial
   | exit _ v => exact (inStack v).2
+  | before _ v ne _ ih => exact ⟨(inStack v).2, ne, ih⟩
   | op _ _ _ ih => exact ih
   | bare _ _ _ iq ip | nest _ _ _ _ _ iq ip => exact ⟨iq, ip⟩
 

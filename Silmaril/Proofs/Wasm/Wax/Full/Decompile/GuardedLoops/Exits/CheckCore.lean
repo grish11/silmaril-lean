@@ -42,6 +42,21 @@ private theorem stepOK (ls : List (List CValType)) (r a : Nat)
   repeat' (cbv; first | erw [ga] | erw [gk] | erw [b])
   cbv
 
+/-- The condition is consumed and the visible void target takes no stack values. -/
+private theorem branchOK {ls r d ts ws} (hd : d < 2 ^ 32) (e : ls[d]? = some [])
+    (h : checkSeq atomC tyOkC (ctx r ls) [] false (some []) ts = some ([], ws, 0)) :
+    checkSeq atomC tyOkC (ctx r ls) [] false (some [])
+      (.localGet (idx 1) :: .brIf (labelIdx d) :: ts) = some ([], ws, 0) := by
+  have j : labelIdx d = ⟨⟨d, hd⟩⟩ := by
+    unfold labelIdx; congr 1; apply Fin.ext; exact Nat.mod_eq_of_lt hd
+  rw [j]
+  have gk := Slots.loc (r := r) (i := 1) (by omega)
+  conv at gk => lhs; cbv
+  conv at e => lhs; cbv
+  conv at h => lhs; cbv
+  repeat' (cbv; first | erw [gk] | erw [e] | erw [h])
+  cbv
+
 private theorem checkCore {r c n ls t} (p : Tree) (g : Scoped n p) (h : Within r c p.layout)
     (hf : 2 + r ≤ 2 ^ 32) (hd : largestAt t p < 2 ^ 32) (e : Targets t n ls) (b : ls[1]? = some []) :
     checkSeq atomC tyOkC (ctx r ls) [] false (some []) (instructionsAt t c p) =
@@ -49,6 +64,9 @@ private theorem checkCore {r c n ls t} (p : Tree) (g : Scoped n p) (h : Within r
   induction p generalizing c n ls t with
   | step => exact stepOK ls _ _ b h.active hf
   | exit i => exact base ls _ _ _ hd (e i g) b h.active hf
+  | before i p ih =>
+    simp only [largestAt, max_lt_iff] at hd
+    exact branchOK hd.1 (e i g.1) (ih g.2.2 h hd.2 e b)
   | op a p ih => exact pairOK ls _ _ _ h.pair.1 h.pair.2 hf (ih g h.op hd e b)
   | nest q p iq ip =>
     simp only [largestAt, max_lt_iff] at hd

@@ -20,14 +20,14 @@ private theorem blockDepth' (x z l bs) : nestDepth (loop bs l) < nestDepth (name
 /-- Production elaboration charges one frame per while and one per named block. -/
 private def height : Tree → Nat
   | .step | .exit _ => 0
-  | .op _ p => height p
+  | .before _ p | .op _ p => height p
   | .nest q p => max (height q + 2) (height p)
   | .bare q p => max (height q + 1) (height p)
 
 private theorem room {ns p bs} (a : Arm ns p bs) : height p ≤ listDepth bs := by
   induction a with
   | step | exit => exact Nat.zero_le _
-  | op => simp only [height, listDepth]; omega
+  | before | op => simp only [height, listDepth]; omega
   | @nest ns q p is bs x z l _ _ iq ip =>
     have := loopDepth is l
     have := blockDepth' x z l is
@@ -57,6 +57,11 @@ private theorem sequenceRuns {trail ns p bs} (source : Arm ns p bs) (l : LoopSit
     refine ⟨_, _, _, ls, .exit z j g, rfl, fun e => .cons ?_ (ready ..) (exitOne hm z j g u e h)
       (.cons ?_ (ready ..) (stepOne hm _ _ _ _ e (Slots.liveMore h 1)) .nil)⟩
     all_goals constructor <;> cbv
+  | @before ns i name p bs z vis _ _ ih =>
+    obtain ⟨ts, b, v, us, g, eq, out⟩ := ih l hm (Slots.liveMore h 1) (u.record i)
+    refine ⟨_, b, v, us, .before z vis g, by simp [eq], fun e => .cons ?_ (ready ..)
+      (exitOne (Mode.less hm (Nat.zero_le _)) z j vis u e h) (out e)⟩
+    constructor <;> cbv
   | op a z hyp ih =>
     obtain ⟨ts, b, v, us, g, eq, out⟩ := ih l hm (Slots.livePush h (a, z)) u
     refine ⟨_, b, v, us, .op a z g, by simp [eq], fun e => .cons ?_ (ready ..)

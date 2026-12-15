@@ -97,4 +97,31 @@ private meta def optional (last : Tree) : Tree :=
 #guard slots Slots.start (optional .step).layout == [2, 3, 4]
 #guard (recoverRoot (core (optional (.exit 2)))).isNone
 
+-- An exit before a copy and an exit after it have different Core modules.
+private meta def early : Tree := .before 0 (.op .k .step)
+private meta def probe := "fn f(n:i32,k:i32){'X:do{while n:(n-=k){br_if 'X k;k=n;}}k=n;}"
+
+#guard agrees early probe && agrees early (render early)
+#guard (Render.stmts 0 [branchTo "X" ⟨.dummy, .dummy, .dummy⟩,
+  Source.assignment (.k, ⟨.dummy, .dummy, .dummy⟩)]).toOption.any fun body =>
+    agrees early ("fn f(n:i32,k:i32){'X:do{while n:(n-=k){" ++ body ++ "}}k=n;}")
+#guard !agrees (.op .k (.exit 0)) probe
+#guard recognize Slots.start 1 (.localGet 1 :: .brIf 2 :: .localGet 0 :: .localSet 1 ::
+  updateOnly 0) == some early
+#guard recognize Slots.start 1 (numeric Slots.start (.before 0 .step)) == some (.exit 0)
+#guard (recoverRoot (core early .bare)).isNone
+#guard [0, 1, 3, 5].all fun d =>
+  (recognize Slots.start 1 (.localGet 1 :: .brIf d :: numeric Slots.start (.op .k .step))).isNone
+#guard (recognize Slots.start 1 (.localGet 0 :: .brIf 2 :: numeric Slots.start (.op .k .step))).isNone
+#guard (recognize Slots.start 1 [.localGet 1, .brIf 2, .localGet 0, .localSet 1]).isNone
+
+-- The fallthrough can allocate, enter a child, and exit again after the child restores n.
+private meta def fallthrough : Tree :=
+  .op .bind (.before 0 (.nest (.bare (.before 1 (.before 0 (.op .bind (.exit 1)))) .step)
+    (.before 0 (.op .k (.op .bind .step)))))
+
+#guard agrees fallthrough (render fallthrough)
+#guard slots Slots.start fallthrough.layout == [2, 3, 4]
+#guard agrees (.nest early .step) (render (.nest early .step) .bare) .bare
+
 end Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Tests

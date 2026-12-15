@@ -31,6 +31,9 @@ private theorem detach (t : Trail) (p : Tree) (c : GuardedLoops.Slots.Cursor) (i
   induction p generalizing t c i with
   | step => simp [numericAt, updateOnly, detachList, detachInstr]
   | exit => simp [numericAt, terminal, detachList, detachInstr]
+  | before d p ih =>
+    obtain ⟨j, h⟩ := ih t c (i + 1 + 1)
+    simp [numericAt, detachList, detachInstr, h]
   | op a p ih =>
     obtain ⟨j, h⟩ := ih t (GuardedLoops.Slots.advance c a) (i + 1 + 1)
     simp [numericAt, pair, detachList, detachInstr, h]

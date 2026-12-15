@@ -18,6 +18,7 @@ private theorem closed {ns p bs} (h : Arm ns p bs) (g : Cond → StateM (List Co
     (Conditions.mapInstrsM g bs []).2 = [] := by
   induction h with
   | step | exit => cbv
+  | before _ _ _ _ ih => simp only [Conditions.mapInstrsM]; exact ih
   | op a _ _ ih =>
     simp only [Conditions.mapInstrsM]
     cases a <;> exact ih

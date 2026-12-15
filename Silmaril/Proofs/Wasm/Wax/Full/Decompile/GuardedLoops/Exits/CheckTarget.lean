@@ -38,12 +38,27 @@ private theorem stepOK (ls : List (List BValType)) (r a : Nat) (b : ls[1]? = som
   repeat' (cbv; first | erw [ga] | erw [gk] | erw [b])
   cbv
 
+private theorem branchOK {ls r d ts v} (e : ls[d]? = some []) :
+    checkSeq (tctx r ls) { init := v } (.localGet 1 :: .brIf d :: ts) =
+      checkSeq (tctx r ls) { init := v } ts := by
+  have gk := getTy (i := 1) (r := r) (by omega)
+  conv at gk => lhs; cbv
+  conv at e => lhs; cbv
+  cbv
+  erw [gk]
+  cbv
+  erw [e]
+  cbv
+
 private theorem checkTarget {r c n ls t} (p : Tree) (g : Scoped n p) (h : Within r c p.layout)
     (e : Targets t n ls) (b : ls[1]? = some []) (v : Array Bool) :
     ∃ u, checkSeq (tctx r ls) { init := v } (numericAt t c p) = .ok { unr := true, init := u } := by
   induction p generalizing t c n ls v with
   | step => exact ⟨_, stepOK ls r _ b h.active v⟩
   | exit i => exact ⟨_, tail ls r _ _ (e i g) b h.active v⟩
+  | before i p ih =>
+    obtain ⟨u, hu⟩ := ih g.2.2 h e b v
+    exact ⟨u, (branchOK (e i g.1)).trans hu⟩
   | op a p ih =>
     obtain ⟨u, hu⟩ := ih g h.op e b (v.setIfInBounds _ true)
     exact ⟨u, (onePair ls r _ _ h.pair.1 h.pair.2 v _).trans hu⟩
@@ -62,6 +77,9 @@ private theorem scan (t : Trail) (p : Tree) (c : GuardedLoops.Slots.Cursor) :
     uncovered? (numericAt t c p) = none ∧ exprProposals (numericAt t c p) = [] := by
   induction p generalizing t c with
   | step | exit => cbv
+  | before i p ih =>
+    simp only [numericAt, uncovered?, exprProposals, preorderList, Target.Instr.preorder]
+    exact ih _ _
   | op a p ih =>
     simp only [numericAt, pair, List.cons_append, List.nil_append, uncovered?, exprProposals,
       preorderList, Target.Instr.preorder]

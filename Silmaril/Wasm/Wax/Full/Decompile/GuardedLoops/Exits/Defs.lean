@@ -24,6 +24,8 @@ def namedBlock (name : String) (z : Site) (l : LoopSites) (bs : List (Instr Loc)
 inductive Arm : List String → Tree → List (Instr Loc) → Prop where
   | step {ns} : Arm ns .step []
   | exit {ns i name} (z) : Visible name ns i → Arm ns (.exit i) [branchTo name z]
+  | before {ns i name p bs} (z) : Visible name ns i → p ≠ .step → Arm ns p bs →
+      Arm ns (.before i p) (branchTo name z :: bs)
   | op {ns p bs} (a z) : Arm ns p bs → Arm ns (.op a p) (Slots.stmt (a, z) :: bs)
   | nest {ns q p is bs} (x z l) : Arm (x :: ns) q is → Arm ns p bs →
       Arm ns (.nest q p) (namedBlock x z l is :: bs)

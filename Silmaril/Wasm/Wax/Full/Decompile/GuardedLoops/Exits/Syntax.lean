@@ -15,6 +15,8 @@ inductive Lines : List String → Tree → List Token → Prop where
   | step {ns} : Lines ns .step []
   | exit {ns i v x} : Parse.identOrKeyword? v = some x → Visible x ns i →
       Lines ns (.exit i) [.brIf, .quote, v, .ident "k", .semi]
+  | before {ns i v x p ts} : Parse.identOrKeyword? v = some x → Visible x ns i →
+      p ≠ .step → Lines ns p ts → Lines ns (.before i p) (.brIf :: .quote :: v :: .ident "k" :: .semi :: ts)
   | op {ns p ts} (a) : Lines ns p ts → Lines ns (.op a p) (Slots.kinds a ++ ts)
   | nest {ns q p is ts v x} : Parse.identOrKeyword? v = some x →
       Lines (x :: ns) q is → Lines ns p ts →
@@ -35,9 +37,13 @@ def canonicalName (d : Nat) := String.ofList ('X' :: List.replicate d 'X')
 def openWords (d : Nat) : List PTok :=
   [.word "'", .ident (canonicalName d), .word ":", .word "do", .word "{"] ++ intro
 
+def branchWords (d i : Nat) : List PTok :=
+  [.word "br_if", .word "'", .ident (canonicalName (d - 1 - i)), .ident "k", .word ";"]
+
 def armWords (d : Nat) : Tree → List PTok
   | .step => []
-  | .exit i => [.word "br_if", .word "'", .ident (canonicalName (d - 1 - i)), .ident "k", .word ";"]
+  | .exit i => branchWords d i
+  | .before i p => branchWords d i ++ armWords d p
   | .op a p => Slots.words a ++ armWords d p
   | .nest q p => openWords d ++ armWords (d + 1) q ++ .word "}" :: .word "}" :: armWords d p
   | .bare q p => intro ++ armWords d q ++ .word "}" :: armWords d p

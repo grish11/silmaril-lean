@@ -27,6 +27,9 @@ private theorem bodyFit {r c t} (p : Tree) (h : Within r c p.layout) (hf : 2 + r
     have := h.active
     simp only [largestAt] at hd
     simp [numericAt, terminal, Fits.instrs, Fits.instr]; omega
+  | before i p ih =>
+    simp only [largestAt, max_lt_iff] at hd
+    exact ⟨by change 1 < 2 ^ 32; decide, hd.1, ih h hd.2⟩
   | op a p ih =>
     simp only [numericAt, pair, id_eq, List.cons_append, List.nil_append, Fits.instrs, Fits.instr]
     exact ⟨Nat.lt_of_lt_of_le h.pair.1 hf, Nat.lt_of_lt_of_le h.pair.2 hf, ih h.op hd⟩

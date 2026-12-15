@@ -35,11 +35,23 @@ private theorem updateWrites (a : Nat) (h : a < 2 ^ 32) :
   rw [show uleb 1 = [1] by cbv]
   rfl
 
+private theorem branchWrites (d : Nat) (h : d < 2 ^ 32) :
+    Decode.Emits (instrs [.localGet 1, .brIf d]) ([0x20, 1, 0x0d] ++ uleb d) := by
+  intro st
+  simp at h
+  simp [instrs, instr, u32, u32?, h, StateT.run, bind, StateT.bind, Except.bind, byte, Binary.bytes,
+    modify, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet, pure, StateT.pure, Except.pure, Array.append_assoc]
+  rw [show uleb 1 = [1] by cbv]
+  rfl
+
 private theorem emitBody {r c t} (p : Tree) (h : Within r c p.layout) (hf : 2 + r ≤ 2 ^ 32)
     (hd : largestAt t p < 2 ^ 32) : Decode.Emits (instrs (numericAt t c p)) (bodyBytesAt t c p) := by
   induction p generalizing t c with
   | step => exact updateWrites _ (Nat.lt_of_lt_of_le h.active hf)
   | exit => exact Wire.endWrites _ _ (Nat.lt_of_lt_of_le h.active hf) hd
+  | before i p ih =>
+    simp only [largestAt, max_lt_iff] at hd
+    exact Wire.concat (branchWrites _ hd.1) (ih h hd.2)
   | op a p ih =>
     exact Wire.concat (Wire.pairWrites _ (Nat.lt_of_lt_of_le h.pair.1 hf) (Nat.lt_of_lt_of_le h.pair.2 hf)) (ih h.op hd)
   | nest q p iq ip =>

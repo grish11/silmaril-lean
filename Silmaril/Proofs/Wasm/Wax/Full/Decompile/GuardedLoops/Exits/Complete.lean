@@ -29,6 +29,10 @@ private theorem spanAt {n p b} {t : Trail} (s : Scoped n p) (h : ∀ i < n, t.di
   induction p generalizing n t b with
   | step => exact Nat.lt_of_lt_of_le (by decide : 0 < 1) (Nat.le_max_left ..)
   | exit i => exact Nat.lt_of_lt_of_le (h i s) (Nat.le_max_right ..)
+  | before i p ih =>
+    have := h i s.1
+    have := ih s.2.2 h
+    simp only [largestAt, Tree.layout]; omega
   | op a p ih => exact ih s h
   | nest q p iq ip =>
     have e : ∀ i < n + 1, (Trail.wrapped t).distance i < b + 3 := by
