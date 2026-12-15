@@ -1,0 +1,83 @@
+module
+
+public import Silmaril.Prelude.TypeFamily.Defs
+public import Silmaril.Prelude.LayoutRep.Defs
+public import Silmaril.Prelude.Blob.Set.Defs
+
+/-! # Realizing a family and selecting bytes -/
+
+@[expose] public section
+namespace Silmaril.TypeFamily
+
+universe i u a
+variable {ι : Type i} {A : Type a} {T : Type u}
+
+/-- Geometry and relational image are packaged together. -/
+structure Fixed (T : Type u) where
+  layout : Layout
+  model : LayoutRep.Fixed T layout
+
+structure Dynamic (T : Type u) where
+  geometry : T → Layout
+  model : LayoutRep.Model T geometry
+
+def Fixed.dynamic (m : Fixed T) : Dynamic T := ⟨fun _ => m.layout, m.model⟩
+
+def Fixed.ofType (T : Type u) [HasLayout T] [HasLayoutRep T] : Fixed T :=
+  ⟨layoutOf T, layoutRep T⟩
+
+def Fixed.inABI (abi : A) (T : Type u) [HasLayoutIn abi T] [HasLayoutRepIn abi T] : Fixed T :=
+  ⟨layoutIn abi T, layoutRepIn abi T⟩
+
+def Dynamic.ofType (T : Type u) [LayoutLike T] [HasDynamicLayoutRep T] : Dynamic T :=
+  ⟨LayoutLike.layout, HasDynamicLayoutRep.model⟩
+
+variable (F : TypeFamily.{u+1} ι)
+
+def fixed [∀ k, HasLayout (F.El k)] [∀ k, HasLayoutRep (F.El k)] (k : ι) : Fixed (F.El k) :=
+  Fixed.ofType (F.El k)
+
+def fixedIn (abi : A) [∀ k, HasLayoutIn abi (F.El k)] [∀ k, HasLayoutRepIn abi (F.El k)]
+    (k : ι) : Fixed (F.El k) := Fixed.inABI abi (F.El k)
+
+def dynamic [∀ k, LayoutLike (F.El k)] [∀ k, HasDynamicLayoutRep (F.El k)]
+    (k : ι) : Dynamic (F.El k) := Dynamic.ofType (F.El k)
+
+/-- An externally indexed value. The index chooses the interpretation and
+is never written into the payload. -/
+abbrev Value := Sigma F.El
+
+variable (m : ∀ k, Dynamic (F.El k))
+
+/-- Lift a family of models to a value-dependent model on the disjoint sum. -/
+def lift : Dynamic F.Value where
+  geometry x := (m x.1).geometry x.2
+  model := {
+    valid x := (m x.1).model.valid x.2
+    mask x := (m x.1).model.mask x.2
+    nonempty x := (m x.1).model.nonempty x.2
+    size_eq {x} := (m x.1).model.size_eq
+    padding_irrel {x} := (m x.1).model.padding_irrel }
+
+@[instance_reducible] def liftSelector (s : ∀ k, LayoutRep.Selector (m k).model) :
+    LayoutRep.Selector (F.lift m).model :=
+  ⟨fun x => (s x.1).encode x.2, fun x => (s x.1).mem x.2⟩
+
+/-- Flatten only after choosing an executable selector. The abstract blob
+denotes this one image without asserting uniqueness among valid images. -/
+def flatten {g : T → Layout} {M : LayoutRep.Model T g} (s : LayoutRep.Selector M) (x : T) :
+    Blob := Blob.ofBytes (s.encode x)
+
+variable {g : T → Layout} {M : LayoutRep.Model T g} (s : LayoutRep.Selector M) (x : T)
+
+theorem flatten_valid : M.valid x (flatten s x).out := by
+  rw [flatten, Blob.out_ofBytes]
+  exact s.mem x
+
+theorem flatten_size : (flatten s x).out.size = (g x).size :=
+  M.size_eq (flatten_valid s x)
+
+theorem flatten_lift (selectors : ∀ k, LayoutRep.Selector (m k).model) (k : ι) (v : F.El k) :
+    flatten (F.liftSelector m selectors) ⟨k, v⟩ = flatten (selectors k) v := rfl
+
+end Silmaril.TypeFamily
