@@ -250,3 +250,32 @@ Use an immutable input and an exclusively controlled destination directory.
 The driver checks for sidecars and rechecks emptiness on an opened handle.
 It does not provide a pager transaction, exclude path races, or guarantee
 a complete destination after an I/O failure.
+
+## Opt-in VDBE snapshot adapter
+
+`Silmaril.Formats.Sqlite.Vdbe.Snapshot.Thms` is independent of the native CLI
+and ordinary VDBE execution. It checks a four-instruction plain `VACUUM` or a
+five-instruction literal `VACUUM INTO` program on `main`, starting from a fresh
+VM state and a closed, rollback-format snapshot. The caller supplies a trusted
+schema interpretation with genuine `INTEGER PRIMARY KEY` aliases. Noncanonical
+opcodes and operands, unsupported snapshots, and unavailable integrity checks
+are rejected. The supported physical profile is the intersection of the existing
+VACUUM reader/writer and the integrated full checker: this adds no support for
+indexes, `WITHOUT ROWID`, pointer maps, WAL, or page-size changes.
+
+A plain operation returns checked replacement bytes with the same page size and
+reserve, an empty freelist, and the specified schema/change-counter increment.
+A literal `INTO` returns the filename and the existing compactor's output bytes.
+`Effect.checked` gives full-check verdicts on both snapshots; `Effect.preserved`
+links the actual decoded input and output to equal observations in this profile.
+Neither result authorizes filesystem publication, provides crash durability, or
+claims equivalence to SQLite's pager. The native CLI still refuses in-place
+VACUUM.
+
+```sh
+tests/formats/sqlite-vacuum/snapshot.sh
+```
+
+This checks both successful forms, the replacement transition and exact INTO
+bytes, and rejection of invalid programs, missing interpretations, implicit
+rowids, and malformed snapshots.
