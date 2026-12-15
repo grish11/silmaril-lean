@@ -1,6 +1,6 @@
 module
 
-import Silmaril.Formats.Sqlite.ABI.Defs
+import Silmaril.Formats.Sqlite.ABI.Layout.Defs
 
 /-! Print a few layouts or emit compile-time assertions from the Lean model. -/
 
@@ -51,11 +51,14 @@ private def atomName : Atom → String
   | .scalar k => scalarName k
   | .ptr name | .callback name => name
 
-private def memberName : Member → String
-  | .atom a => atomName a
-  | .embedded u => u.cName
-  | .array k n => s!"{scalarName k}[{n}]"
-  | .flex a => s!"{atomName a}[]"
+open LayoutTree (Tree)
+
+private def memberName : Tree Atom → IO String
+  | .leaf a _ => pure (atomName a)
+  | .named name _ => pure name
+  | .array (.leaf a _) 0 => pure s!"{atomName a}[]"
+  | .array (.leaf a _) n => pure s!"{atomName a}[{n}]"
+  | _ => throw (IO.userError "unexpected member tree")
 
 private def check (condition label : String) : IO Unit :=
   IO.println s!"_Static_assert({condition}, \"{label}\");"
@@ -67,34 +70,58 @@ private def shape (ty : String) (layout : Nat × Nat) : IO Unit := do
 private def compatible (ty expected : String) : IO Unit :=
   check s!"__builtin_types_compatible_p({ty}, {expected})" s!"type of {ty}"
 
-private def aggregate (r : Aggregate) : IO Unit := do
-  let ty := r.cName
-  shape ty (ABI.layout sysv r)
-  let layout := r.layout sysv
-  for i in List.finRange r.count do
-    let (name, m) := r.member i
+/-- All asserted geometry and field identities come from the inferred tree. -/
+private def aggregate (t : Tree Atom) : IO Unit := do
+  let .named ty (.record kind packed n members) := t
+    | throw (IO.userError "expected a named SQLite record")
+  let layout := CLayout.aggregate kind packed fun i => (members i).layout
+  shape ty t.layout.toPair
+  for i in List.finRange n do
+    let .named name m := members i
+      | throw (IO.userError s!"unnamed member of {ty}")
     let ref := s!"(({ty} *)0)->{name}"
     check s!"offsetof({ty}, {name}) == {layout.offset i}" s!"offset of {ty}.{name}"
-    compatible s!"__typeof__({ref})" (memberName m)
+    compatible s!"__typeof__({ref})" (← memberName m)
     match m with
-    | .flex a => shape s!"__typeof__({ref}[0])" (ABI.layout sysv a)
-    | _ => shape s!"__typeof__({ref})" (layout.member i).toPair
+    | .array elem 0 => shape s!"__typeof__({ref}[0])" elem.layout.toPair
+    | _ => shape s!"__typeof__({ref})" m.layout.toPair
 
 public def headerChecks : IO Unit := do
-  for s in headers do aggregate (.header s)
+  for s in headers do aggregate (treeOf (Stable.Struct s))
   for a in aliases do
-    compatible a.cName (atomName a.atom)
-    shape a.cName (ABI.layout sysv a)
+    let .named name (.leaf atom f) := treeOf (Stable.Typedef a)
+      | throw (IO.userError "expected a named typedef")
+    compatible name (atomName atom)
+    shape name f.toPair
   for h in handles do
-    shape (atomName h.pointer) (ABI.layout sysv h.pointer)
+    let .leaf atom f := treeOf (Stable.Pointer h)
+      | throw (IO.userError "expected a handle pointer")
+    shape (atomName atom) f.toPair
     compatible h.cName s!"struct {h.cName}"
     -- A second definition would be a compile error if the header completed the tag.
     IO.println ("struct " ++ h.cName ++ " { int probe_only; };")
 
-public def internalChecks : IO Unit := do
+private def privateChecks (previous : Bool) : IO Unit := do
   compatible "Mem" "sqlite3_value"
-  for s in internals do aggregate (.internal s)
-  for u in unions do aggregate (.union u)
+  for s in internals do
+    match previous, s with
+    | true, .backup => aggregate (treeOf (Object V35300.Variant.backup))
+    | true, .vdbeOp => aggregate (treeOf (Object V35300.Variant.vdbeOp))
+    | _, _ => aggregate (treeOf (V35401.Struct s))
+  for u in unions do
+    match previous, u with
+    | true, .p4 => aggregate (treeOf (Object V35300.Variant.p4))
+    | _, _ => aggregate (treeOf (V35401.Union u))
+
+public def internalChecks : IO Unit := privateChecks false
+
+public def releaseChecks (previous internal : Bool) : IO Unit := do
+  let b := if previous then V35300.build else V35401.build
+  unless b.defines == ["SQLITE_THREADSAFE=1"] do throw (IO.userError "unsupported defines")
+  check (s!"SQLITE_VERSION_NUMBER == {b.versionNumber} && SQLITE_THREADSAFE == 1" ++
+    s!" && __builtin_strcmp(SQLITE_VERSION, \"{b.version}\") == 0" ++
+    s!" && __builtin_strcmp(SQLITE_SOURCE_ID, \"{b.sourceId}\") == 0") "profile"
+  if internal then privateChecks previous else headerChecks
 
 public def demo : IO Unit := do
   let rs : List Aggregate := [.header .file, .internal .value, .union .memValue]
