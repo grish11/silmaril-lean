@@ -17,7 +17,8 @@ The relation is directional for the admitted Compact grammar of
 `HeaderV2Wire`. Related bytes are read back by `Page.readChunk`
 (`Thms.readChunk_wire`). Not every chunk that `Page.readChunk` accepts is
 related: V1, dictionary and index pages, and Compact values outside the
-grammar, are outside it.
+grammar, are outside it. The separate `DictionaryFrames` relation permits a
+single dictionary before the V2 chain.
 -/
 
 @[expose] public section
@@ -53,5 +54,17 @@ def ChunkFrames (limits : Limits) (source : Bytes) (chunk : Footer.Span)
     (frames : List Frame) : Prop :=
   chunk.start ≤ chunk.stop ∧ chunk.stop ≤ source.length ∧
     frames.length ≤ limits.maxPages ∧ WireChain limits source chunk chunk.start chunk.stop frames
+
+/-- One leading PLAIN dictionary and a contiguous chain of V2 data headers.
+The page budget includes the dictionary. -/
+structure DictionaryFrames (limits : Limits) (source : Bytes) (chunk : Footer.Span)
+    (first : Frame) (rest : List Frame) : Prop where
+  inSource : chunk.stop ≤ source.length
+  count : rest.length < limits.maxPages
+  within : FrameWithin chunk chunk.start first
+  headerWire : DictionaryWire limits.header
+    (sourceSlice source first.header.start first.header.stop) first.value
+  headerBudget : first.header.stop ≤ chunk.start + limits.maxHeaderBytes
+  data : WireChain limits source chunk first.payload.stop chunk.stop rest
 
 end Silmaril.Formats.Parquet.Page.HeaderWire

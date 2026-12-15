@@ -259,10 +259,13 @@ private theorem fieldsWire_nonempty {mode : VarintMode} {previous : Int} {bytes 
     simp
     omega
 
-public theorem readHeaderPrefix_wire {limits : HeaderLimits} {bytes rest : List UInt8}
-    {header : Header} (wire : HeaderV2Wire limits bytes header) :
+private theorem prefix_of_projection {limits : HeaderLimits} {bytes rest : List UInt8}
+    {header : Header} {fields : List (Int × Value)}
+    (fieldsWire : FieldsWire limits.varintMode 0 bytes fields) (fits : Fits limits.compact fields)
+    (projects : ∀ (reader : Reader) (spans : List Field), reader.mode = limits.varintMode →
+      Fits reader.limits fields → SpansHold limits.varintMode reader.source.toList bytes.length fields spans →
+      project reader spans = .ok header) :
     readHeaderPrefix limits (Bytes.ofList (bytes ++ rest)) = .ok (header, bytes.length) := by
-  obtain ⟨fields, fieldsWire, fits, holds⟩ := wire
   let reader : Reader := ⟨Bytes.ofList (bytes ++ rest), limits.compact, limits.varintMode⟩
   obtain ⟨spans, read, related⟩ := readStruct_wire (reader := reader) rfl fieldsWire fits
     (offset := 0) (suffix := rest) (by simp [reader])
@@ -274,8 +277,8 @@ public theorem readHeaderPrefix_wire {limits : HeaderLimits} {bytes rest : List 
     change List.take bytes.length (Bytes.ofList (bytes ++ rest)).toList = (Bytes.ofList bytes).toList
     simp
   have nonempty := fieldsWire_nonempty fieldsWire
-  have projected := project_holds (reader := { reader with source := Bytes.ofList bytes }) rfl
-    (spansHold_prefix (Nat.le_refl _) (by simpa [reader] using related)) fits holds
+  have clipped := spansHold_prefix (bytes := bytes) (rest := rest) (Nat.le_refl _) (by simpa [reader] using related)
+  have projected := projects { reader with source := Bytes.ofList bytes } spans rfl fits (by simpa using clipped)
   have read' : Traversal.readStruct
       ⟨Bytes.ofList (bytes ++ rest), limits.compact, limits.varintMode⟩ 0 =
         .ok (spans, bytes.length) := read
@@ -285,6 +288,39 @@ public theorem readHeaderPrefix_wire {limits : HeaderLimits} {bytes rest : List 
     notZero, within, or_self, ite_false, consumed]
   simp only [reader] at projected
   rw [projected]
+
+public theorem readHeaderPrefix_wire {limits : HeaderLimits} {bytes rest : List UInt8}
+    {header : Header} (wire : HeaderV2Wire limits bytes header) :
+    readHeaderPrefix limits (Bytes.ofList (bytes ++ rest)) = .ok (header, bytes.length) := by
+  obtain ⟨fields, fieldsWire, fits, holds⟩ := wire
+  exact prefix_of_projection fieldsWire fits fun _ _ mode budget spans =>
+    project_holds mode spans budget holds
+
+public theorem readHeaderPrefix_dictionary {limits : HeaderLimits} {bytes rest : List UInt8}
+    {header : Header} (wire : DictionaryWire limits bytes header) :
+    readHeaderPrefix limits (Bytes.ofList (bytes ++ rest)) = .ok (header, bytes.length) := by
+  obtain ⟨inner, count, sorted, fieldsWire, fits, n, enc, flag, crc, kind⟩ := wire
+  apply prefix_of_projection fieldsWire fits
+  intro reader spans mode budget hold
+  have code := integerAt_holds mode hold (id := 1) (value := 2) rfl
+  have u := countAt_holds mode hold (id := 2) (count := header.uncompressedSize) rfl
+  have c := countAt_holds mode hold (id := 3) (count := header.compressedSize) rfl
+  have absent := field_none hold (id := 4) rfl
+  have known := spans_filter (fun id => 5 ≤ id && id ≤ 8) hold
+  obtain ⟨span, onlyDetail, holds⟩ := spansHold_single (field := (7, .struct inner)) known
+  obtain ⟨ins, detailRead, inside⟩ := detail_holds mode holds (nested_fits budget (id := 7) rfl)
+  have expect : project.expectDetail
+      (spans.filter fun span => decide (5 ≤ span.id) && decide (span.id ≤ 8)) 7 2 = .ok span := by
+    rw [onlyDetail]
+    simp [project.expectDetail, requireField, field?, holds.1, bind, Except.bind, pure, Except.pure]
+  have flagRead : boolAt ins 3 = .ok sorted := by
+    cases sorted with
+    | none => exact boolAt_none inside flag
+    | some b => exact boolAt_holds inside flag
+  simp only [project, code, u, c, absent, Option.mapM, expect, detailRead, dictionary,
+    countAt_holds mode inside n, integerAt_holds mode inside enc, flagRead, bind, Except.bind,
+    pure, Except.pure, Functor.map, Except.map]
+  rw [← kind, ← crc]
 
 public theorem wire_unique {limits : HeaderLimits} {bytes bytes' rest rest' : List UInt8}
     {header header' : Header} (wire : HeaderV2Wire limits bytes header)
