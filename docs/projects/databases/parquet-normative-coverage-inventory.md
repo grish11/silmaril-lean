@@ -11,7 +11,7 @@ coverage. A listed family is not admitted by this document.
 | Schema tree | Ordered root and leaves, duplicate names, physical types, repetition, converted/logical annotations | Flat leaves are covered by existing bindings. Nested paths and logical annotations remain separate clauses. |
 | Row groups and chunks | Every referenced row group and column chunk, source offsets, compressed/uncompressed sizes, and row counts | `WholeFile.Ordered` checks every footer row group and every leaf chunk, in footer order, for files whose leaves are all flat uncompressed PLAIN INT32 or BYTE_ARRAY (any number, any order). `readFile_valid` proves its reader sound. Other physical types and codecs are rejected there. [`V2Plain.File.readFile_complete`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Plain/Reader/Thms.lean) proves whole-file reader admission and exact table agreement for independent flat codec-0 V2 PLAIN witnesses under the limits and policy below. For the codec-0/raw-Snappy profile, [`Codec.V2Plain.File.accounted`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Sizes/Thms.lean) derives both header-inclusive chunk totals and actual size bounds under the independent `File.ExactSizes` restriction. [`File.layout_read`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Layout/Thms.lean) adds exact row-group totals and disjoint physical page extents under `File.LocalLayout`. |
 | Page framing | Page headers, V1/V2 body sizes, dictionary pages, CRC policy, and page ordering | Existing page modules cover selected profiles. Whole-file aggregation is pending outside the fixed profile. |
-| Encodings | PLAIN, dictionary, RLE/bit-packed levels, DELTA_BINARY_PACKED, DELTA_LENGTH_BYTE_ARRAY, DELTA_BYTE_ARRAY, and BYTE_STREAM_SPLIT | PLAIN and selected delta/dictionary profiles are supported independently. [Flat V2 dictionary INT32](#flat-v2-dictionary-int32) has strict footer, native group and source EOS proofs. `BIT_PACKED` is legacy and unsupported in the current whole-file profile. Cross-product completeness is pending. |
+| Encodings | PLAIN, dictionary, RLE/bit-packed levels, DELTA_BINARY_PACKED, DELTA_LENGTH_BYTE_ARRAY, DELTA_BYTE_ARRAY, and BYTE_STREAM_SPLIT | PLAIN and selected delta/dictionary profiles are supported independently. [Flat V2 dictionary INT32](#flat-v2-dictionary-int32) has strict footer, native group and source EOS proofs, with independent encoding coverage and header-inclusive layout checks. `BIT_PACKED` is legacy and unsupported in the current whole-file profile. Cross-product completeness is pending. |
 | Compression | UNCOMPRESSED, SNAPPY, GZIP, LZ4_RAW, ZSTD, Brotli, legacy LZ4, and LZO codec IDs and framing | UNCOMPRESSED and selected modern codec readers are supported by separate profiles. LZO is explicitly unsupported here. `WholeFile.Ordered.V2Int32.valid` allows independent chunk witnesses for codecs 0, 2 and 5 (Hadoop-framed legacy LZ4). Its projected conversion theorem requires codec 0 for every selected chunk. `WholeFile.Ordered.Codec` admits whole files of flat PLAIN INT32/BYTE_ARRAY leaves whose chunks independently use UNCOMPRESSED or raw SNAPPY. Each chunk is bound to its footer codec. The reader is proved sound (`readFile_valid`). [`Codec.V2Plain.File.readFile_complete`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/Codec/V2Plain/Thms.lean) derives admission and exact table agreement from independent flat V2 witnesses and reader bounds. `WholeFile.Ordered.Zstd` extends that point with per-chunk ZSTD for both kinds. It reuses the proved codec-6 page support, its reader is proved sound, and the UNCOMPRESSED/SNAPPY point is proved included. `WholeFile.Ordered.Lz4Raw` further adds per-chunk LZ4_RAW for both kinds through the common column walk and PLAIN callback, with each LZ4_RAW page bound to the specified page-body relation; its reader is proved sound and the ZSTD point is included. `WholeFile.Ordered.Gzip` further adds per-chunk GZIP for both kinds through the common column walk and PLAIN callback, with each GZIP page bound to the RFC 1952 page-body relation. Its reader decodes one member per page and is proved sound, and the LZ4_RAW point is included. Joins with Brotli, LZO and legacy LZ4 remain pending; those chunks are rejected. [`PageBody`](parquet-page-body.md) specifies UNCOMPRESSED, GZIP (the RFC 1952 `ContainerSpec.GzipFile`), raw SNAPPY, single-frame dictionary-free ZSTD, LZ4_RAW and legacy LZ4 (the single-chunk Hadoop-framed profile [`Lz4Hadoop.Frames`](parquet-lz4-hadoop.md), no raw fallback) V1/V2 page bodies independently of decoders. The readers are proved sound for these and exact for UNCOMPRESSED, raw SNAPPY and LZ4_RAW. Every Snappy chunk of an `Ordered.Codec` derivation and every ZSTD chunk of an `Ordered.Zstd` derivation is bound to it page by page. Multi-frame, skippable-frame or dictionary ZSTD remain open; GZIP pages are bound to it in the `Ordered.Gzip` point. |
 | Repetition and definition | Required, optional, repeated leaves, level cardinality, and row reconstruction, including LIST and MAP conventions | For flat codec-0 V2 PLAIN BYTE_ARRAY, [`decodeByteArray_iff` and `columnWire`](../../../Silmaril/Formats/Parquet/Int32ByteArrayGroup/V2Plain/ByteArray/Thms.lean) connect independent required or optional level and value bytes to the actual callback and the ordered column relation. Nested LIST and MAP reconstruction is pending. |
 | Logical types | DATE, TIME, TIMESTAMP, DECIMAL, UUID, JSON, BSON, interval, and modern logical-type IDs with physical constraints | Several typed profiles exist. Legacy converted annotations and modern IDs are tracked separately. They are not yet one arbitrary heterogeneous carrier. |
@@ -313,9 +313,39 @@ group read. PyArrow 26.0.1 reads this hand-assembled file. Its own writer
 marks the root required, which the native reader accepts and the strict
 file witness excludes.
 
-This sufficient profile does not establish agreement of the footer
-encoding list with the page tags, header-inclusive expanded or group
-totals, or separation of different chunks. A fresh dictionary is read at
-each ordinal even if spans alias. Auxiliary index contents, PLAIN fallback,
-other codecs and dictionary BYTE_ARRAY remain separate. The whole-file
-PLAIN relation and default dispatch are unchanged.
+The pinned [ColumnMetaData fields 2, 6 and 7](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L908-L930)
+describe the set of encodings used and both page totals including headers.
+[`Layout.covers_iff`](../../../Silmaril/Formats/Parquet/Snapshot/FlatInt32Dictionary/V2/Layout/Thms.lean)
+proves that covering every page tag and nonempty raw level section requires
+PLAIN (0) for the dictionary, RLE_DICTIONARY (8) for the width-prefixed
+hybrid IDs and RLE (3) for an optional column with positive row count.
+This includes all-null columns. Required columns have no level bytes.
+The test checks inclusion. It imposes no list order and does not certify
+that every additional tag is used or valid.
+
+`Layout.sizes` counts the dictionary header and four bytes per entry, then
+each data header, raw definition section, width octet and run suffix once.
+Both physical totals equal the stored declaration for codec 0. Agreement
+of the expanded declaration requires a separate check. `Layout.declared_iff`
+relates that check and encoding coverage to the actual frame sequence.
+For [RowGroup fields 2 and 6](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L1049-L1075),
+`Layout.groupTotals_iff` equates footer sums with frame sums once each
+column is accounted for. The stored group total is optional.
+
+[`File.LocalLayout`](../../../Silmaril/Formats/Parquet/Snapshot/FlatInt32Dictionary/V2/Layout/Defs.lean)
+also requires pairwise disjoint half-open page-data spans across all
+original positions. This local restriction allows gaps, touching endpoints
+and either physical order. `File.layout_iff` proves equivalence with
+accounting and separation over the chunks returned by `Page.readChunk`.
+`File.layout_eos` adds exact ordered native batches and the table under
+the existing file and group limits.
+
+The native column scanner ignores changes to the encoding list and the
+expanded declaration (`Layout.scanColumn_declarations`). Native EOS can
+also occur with incorrect group totals or reused spans. The
+[layout examples](../../../Silmaril/Formats/Parquet/Snapshot/FlatInt32Dictionary/V2/Layout/Examples.lean)
+check the strict 41-byte chunks and a separate 80-byte PyArrow chunk
+whose optional slots still decode when RLE is omitted from its declaration.
+Auxiliary index contents, PLAIN fallback, other codecs and dictionary
+BYTE_ARRAY remain separate. The whole-file PLAIN relation and default
+dispatch are unchanged.
