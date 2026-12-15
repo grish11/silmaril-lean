@@ -30,6 +30,19 @@ theorem pastCall_result (r : Result) : PastCall r.toAdmin := by
   | values vs => simpa only [List.append_nil, Result.toAdmin] using (pastCall_vals vs []).mpr trivial
   | trap | throw => exact ⟨id, trivial⟩
 
+theorem pastCall_exit {n : Nat} {cont : Expr} {b out : List Admin}
+    (h : LabelExit n cont b out) : PastCall b := by
+  cases h with
+  | vals vs => exact pastCall_result (.values vs)
+  | trap => exact pastCall_result .trap
+  | throw a => exact pastCall_result (.throw a)
+  | brZero | brSucc | ret =>
+    simp only [List.append_assoc, List.singleton_append, pastCall_vals]
+    exact ⟨id, trivial⟩
+  | returnCall hc =>
+    simp only [List.append_assoc, List.singleton_append, pastCall_vals]
+    obtain ⟨_, rfl⟩ | ⟨_, rfl⟩ := Admin.isReturnCallRef_cases hc <;> exact ⟨id, trivial⟩
+
 private theorem ret_call {c : Admin} (hc : c.IsReturnCallRef) (m : ModuleInst) :
     (c.retToCallIn m).IsCallRef := by
   obtain ⟨x, rfl⟩ | ⟨t, rfl⟩ := Admin.isReturnCallRef_cases hc

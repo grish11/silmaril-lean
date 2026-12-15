@@ -26,6 +26,11 @@ variable {H : Type} {P : Profile} {host : HostSemantics H}
 @[simp] theorem pastCall_result (r : Result) : PastCall r.toAdmin :=
   Proofs.Wasm.Execution.Core.Entry.Invocation.pastCall_result r
 
+/-- Every input form of a Core label exit qualifies, including tail transfers. -/
+theorem pastCall_exit {n : Nat} {cont : Expr} {b out : List Admin}
+    (h : LabelExit n cont b out) : PastCall b :=
+  Proofs.Wasm.Execution.Core.Entry.Invocation.pastCall_exit h
+
 @[simp] theorem pastCall_br (l : LabelIdx) (rest : List Admin) :
     PastCall (.plain (.br l) :: rest) := ⟨id, trivial⟩
 
