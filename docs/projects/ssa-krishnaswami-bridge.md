@@ -47,7 +47,8 @@ intrinsic term.
   its image, `toParIter_subst` transports substitution, and
   `toParIter_denote` preserves the monadic denotation for every parallel
   pairing. `parallel_pair` identifies parallel and sequential pairing
-  for pure operands. The translation never schedules effects concurrently.
+  for pure operands. This λ_iter translation is sequential. For concurrent
+  effects, use the parallel region compiler below.
 - [`toRegion`](../../Silmaril/Calculi/SSABridge/Regions/Defs.lean) compiles
   through the native CPS compiler, with the result at exit zero.
   [`toRegion_eval_iff`, `toRegion_fault_iff`, `toRegion_diverges_iff`](../../Silmaril/Calculi/SSABridge/Regions/Thms.lean)
@@ -131,6 +132,34 @@ at all typed inputs characterize equality of record regions in the model.
 `leqv_record_iff` and `subst_record_iff` transport source equations and
 substitution. An empty record has no possible return.
 
+## Parallel regions and action trees
+
+Neel’s [`Ref.RTm`](https://github.com/neel-krishnaswami/ssa-v2/blob/80df7eaef18731316a51ccf036a32b6eb662b033/lean/SSA/Ref/Term.lean)
+extends λ_lab with parallel regions and ghost instructions.
+[`Parallel.lower`](../../Silmaril/Calculi/SSABridge/Parallel/Defs.lean)
+compiles into LetParIter over the original signature `Op S`. A parallel
+join becomes `let₂ (par left right) body`. Both branches see the same
+ambient values. The body sees the right result at zero and the left at one.
+This compiler supports arbitrary nesting and feedback. It returns `none`
+on `inhale`, `exhale`, `observe` or `new` anywhere in the input.
+
+- [`Parallel.lower_ofLab`](../../Silmaril/Calculi/SSABridge/Parallel/Thms.lean)
+  identifies the translation on ordinary labels and regions with
+  `toParIter t.D`. `lower_typed` keeps the exact erased stoup type.
+  `lower_subst` gives literal equality after simultaneous substitution,
+  including the extra argument slot of labels and both binders of a join.
+- [`Parallel.evaluate`](../../Silmaril/Calculi/SSABridge/Trees/Defs.lean)
+  supplies native `Derivation.denote` with the source actions,
+  `Tree.dagger` and the model’s [scheduler](https://github.com/neel-krishnaswami/ssa-v2/blob/80df7eaef18731316a51ccf036a32b6eb662b033/lean/SSA/Par/Interleave.lean).
+  This uses an explicit `ParOp`. No commutativity, fairness or termination
+  assumption is needed.
+- [`Parallel.lower_den`](../../Silmaril/Calculi/SSABridge/Trees/Thms.lean)
+  gives one typing derivation for each successful compilation that works at
+  **every** input. Its denotation is the entire source tree, transported
+  along equality of the result carriers. `evaluate_value` gives the pure
+  case. These results do not identify arbitrary derivations of erased code
+  or justify the native symmetric parallel equations for an arbitrary scheduler.
+
 ## Checks
 
 ```sh
@@ -139,5 +168,7 @@ lake build --wfail +Silmaril.Calculi.SSABridge.Thms +Silmaril.Calculi.SSABridge.
 
 [Checked examples](../../Silmaril/Calculi/SSABridge/Examples/Thms.lean)
 cover pair-binder order, a compiled loop taking exactly one feedback edge
-before returning its captured argument, a λ_lab projection jumping to exit 1, and distinct hidden sum annotations
-that erase to the same code.
+before returning its captured argument, a λ_lab projection jumping to exit 1,
+and distinct hidden sum annotations that erase to the same code.
+`joinActions_code` and `joinActions_tree` check the generated parallel
+syntax and the exact scheduled tree for two effectful instructions.
