@@ -1,10 +1,23 @@
 #!/usr/bin/env bash
 # Compile Lean's assertions against the two separate SQLite translation units.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/.."
+emit() {
+  lake env lean -DwarningAsError=true --stdin <<LEAN
+module
+meta import Silmaril.Formats.Sqlite.ABI.Checks
+#eval Silmaril.SqliteABI.Checks.$1
+LEAN
+}
+
 case "${1:-}" in
+  --demo)
+    lake build --wfail +Silmaril.Formats.Sqlite.ABI.Checks
+    emit demo
+    exit
+    ;;
   ""|--pinned) ;;
-  *) echo "usage: $0 [--pinned]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--pinned | --demo]" >&2; exit 2 ;;
 esac
 
 tmp=$(mktemp -d)
@@ -28,7 +41,7 @@ for unit in header internal; do
     echo '#error expected x86-64 Linux LP64'
     echo '#endif'
     echo '_Static_assert(SQLITE_VERSION_NUMBER == 3054001 && SQLITE_THREADSAFE == 1, "profile");'
-    lake env lean -DwarningAsError=true --run tools/sqlite-abi/Probe.lean "$unit"
+    emit "${unit}Checks"
   } > "$tmp/$unit.c"
 done
 

@@ -43,12 +43,12 @@ Run from the repository root with the pinned Lean toolchain.
 
 ```sh
 lake build --wfail +Silmaril.Formats.Sqlite.ABI.Axioms
-lake env lean -DwarningAsError=true --run tools/sqlite-abi/Probe.lean
+scripts/check-sqlite-abi.sh --demo
 lake env leanchecker --fresh Silmaril.Formats.Sqlite.ABI.Examples
-tools/sqlite-abi/check.sh --pinned
+scripts/check-sqlite-abi.sh --pinned
 ```
 
-The [probe](../../../tools/sqlite-abi/check.sh) checks both source hashes,
+The [probe](../../../scripts/check-sqlite-abi.sh) checks both source hashes,
 then emits C assertions from Lean. Separate translation units include the
 [header](../../../corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.h)
 and [amalgamation](../../../corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.c).

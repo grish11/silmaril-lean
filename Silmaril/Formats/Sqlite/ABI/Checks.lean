@@ -1,11 +1,10 @@
 module
 
 import Silmaril.Formats.Sqlite.ABI.Defs
-meta import Silmaril.Formats.Sqlite.ABI.Defs
 
 /-! Print a few layouts or emit compile-time assertions from the Lean model. -/
 
-open Silmaril Silmaril.SqliteABI
+namespace Silmaril.SqliteABI.Checks
 
 private def headers : List PublicStruct :=
   [.file, .ioMethods, .vfs, .memMethods, .vtab, .indexInfo, .vtabCursor, .vtabModule,
@@ -81,7 +80,7 @@ private def aggregate (r : Aggregate) : IO Unit := do
     | .flex a => shape s!"__typeof__({ref}[0])" (ABI.layout sysv a)
     | _ => shape s!"__typeof__({ref})" (layout.member i).toPair
 
-private def headerChecks : IO Unit := do
+public def headerChecks : IO Unit := do
   for s in headers do aggregate (.header s)
   for a in aliases do
     compatible a.cName (atomName a.atom)
@@ -92,12 +91,12 @@ private def headerChecks : IO Unit := do
     -- A second definition would be a compile error if the header completed the tag.
     IO.println ("struct " ++ h.cName ++ " { int probe_only; };")
 
-private def internalChecks : IO Unit := do
+public def internalChecks : IO Unit := do
   compatible "Mem" "sqlite3_value"
   for s in internals do aggregate (.internal s)
   for u in unions do aggregate (.union u)
 
-private def demo : IO Unit := do
+public def demo : IO Unit := do
   let rs : List Aggregate := [.header .file, .internal .value, .union .memValue]
   for r in rs do
     let l := r.layout sysv
@@ -105,8 +104,4 @@ private def demo : IO Unit := do
     for i in List.finRange r.count do
       IO.println s!"  {(r.member i).1}  {l.offset i}"
 
-public def main : List String → IO Unit
-  | [] => demo
-  | ["header"] => headerChecks
-  | ["internal"] => internalChecks
-  | _ => throw (IO.userError "expected no arguments, header or internal")
+end Silmaril.SqliteABI.Checks
