@@ -2,6 +2,8 @@ module
 
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.Defs
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.MultiFnResolve.Thms
+public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.Names
+import Silmaril.Wasm.Wax.Full.Decompile.Param.MultiFnOutput.NameThms
 import Silmaril.Wasm.Wax.Full.Compile.Bridge.Instr.Thms
 
 @[expose] public section
@@ -144,8 +146,9 @@ private theorem erase (F : Frame) (t) : Target.RecType.eraseNames (groupB F t) =
   simp [Target.RecType.eraseNames, Target.CompType.eraseNames, Target.FuncType.eraseNames,
     groupB, sigB, Function.comp_def]
 
-theorem resolve {F : Frame} (name : String) {body bb} (h : ResolvesBodyC 1 F.slots.length body bb) :
-    ∃ out, Resolve.module_ {} (lowered F name body) = .ok out ∧ out.payload = payload F name bb := by
+theorem resolve_named {F : Frame} (name : String) {body bb} (h : ResolvesBodyC 1 F.slots.length body bb) :
+    Resolve.module_ {} (lowered F name body) =
+      .ok { payload := payload F name bb, metadata := { names := F.generatedNames } } := by
   unfold Resolve.module_
   simp only [expand h, prepare h, spaces, explicit, bind, Except.bind]
   have hd : Resolve.funcDecls (lowered F name body).fields = [useT F] := rfl
@@ -162,12 +165,17 @@ theorem resolve {F : Frame} (name : String) {body bb} (h : ResolvesBodyC 1 F.slo
     MonadStateOf.get, StateT.get, Resolve.lift, StateT.lift, pure, Except.pure, bind, Except.bind]
   erw [hr]
   simp only [h.detachHints, h.labelNames]
-  cases (Resolve.named (dSpace F.slots.length).toArray).isEmpty <;> refine ⟨_, rfl, ?_⟩
+  simp only [Frame.generatedNames, dSpace, named_range]
+  cases ((List.range F.slots.length).map fun k => (k, Convert.localName k)).isEmpty
   all_goals
-    change { payload F name bb with types := [Target.RecType.eraseNames (groupB F .i32),
-      Target.RecType.eraseNames (groupB F .i64)] } = _
-    rw [erase, erase]
+    have payload_eq : { payload F name bb with types := [Target.RecType.eraseNames (groupB F .i32),
+        Target.RecType.eraseNames (groupB F .i64)] } = payload F name bb := by rw [erase, erase]; rfl
+    rw [← payload_eq]
     rfl
+
+theorem resolve {F : Frame} (name : String) {body bb} (h : ResolvesBodyC 1 F.slots.length body bb) :
+    ∃ out, Resolve.module_ {} (lowered F name body) = .ok out ∧ out.payload = payload F name bb :=
+  ⟨_, resolve_named name h, rfl⟩
 
 private theorem bval_target (t : Wasm.IntType) : Bridge.toTargetVal (.num (.int t)) = bval t := by
   cases t <;> rfl
