@@ -20,6 +20,9 @@ open GuardedLoops.Slots (pair)
 private theorem bodyFit {r c t} (p : Tree) (h : Within r c p.layout) (hf : 2 + r ≤ 2 ^ 32)
     (hd : largestAt t p < 2 ^ 32) : Fits.instrs (numericAt t c p) := by
   induction p generalizing t c with
+  | step =>
+    have := h.active
+    simp [numericAt, updateOnly, Fits.instrs, Fits.instr]; omega
   | exit i =>
     have := h.active
     simp only [largestAt] at hd
@@ -33,34 +36,34 @@ private theorem bodyFit {r c t} (p : Tree) (h : Within r c p.layout) (hf : 2 + r
     simp [numericAt, enclose, wrap, Fits.instrs, Fits.instr, Fits.blockType, iq h.inner hd.1, ip h.rest hd.2]
     omega
 
-private theorem readerFits (p : Tree) (hf : Limits p) (lim : count p.layout ≤ 50000) :
-    Fits.module (payload p) := by
+private theorem readerFits (w : Root) (p : Tree) (hf : Limits p) (lim : count p.layout ≤ 50000) :
+    Fits.module (payload p w) := by
   constructor <;> simp [payload, target, Fits.recType, Fits.subType, Fits.compType, Fits.funcType, Fits.valType]
-  simp [codeOf, enclose, wrap, Fits.instrs, Fits.instr, Fits.blockType, bodyFit p (whole p.layout) hf.1 hf.2, maxLocals, lim]
+  cases w <;> simp [codeOf, enclose, wrap, Fits.instrs, Fits.instr, Fits.blockType, bodyFit p (whole p.layout) hf.1 hf.2, maxLocals, lim]
 
-private theorem normal {nm p c x ts} (ht : Printed [nm] c x p ts) :
-    Norm.metadata (resolved p nm x ts) = (resolved p nm x ts).metadata := by
+private theorem normal {w : Root} {nm p c x ts} (ht : Printed (w.names nm) c x p ts) :
+    Norm.metadata (resolved p nm x ts w) = (resolved p nm x ts w).metadata := by
   simp [resolved, Norm.metadata, Norm.names, Norm.code, sortByIdx]
   constructor <;> apply List.mergeSort_of_pairwise
   · exact (Wire.sorted _).imp (fun hh => by simpa using Nat.le_of_lt hh)
   · exact (ordered ht).1.imp (fun hh => by simpa using Nat.le_of_lt hh)
 
-theorem certify {p b} (hf : Limits p) {o : Target.Output}
-    (form : o = { payload := payload p } ∨ ∃ nm x ts,
-      Printed [nm] GuardedLoops.Slots.start x p ts ∧ o = resolved p nm x ts)
-    (write : Binary.outputBytes o = .ok b) (enc : Silmaril.Wasm.Binary.Core.Encodes b.data.toList (core p)) :
-    GuardedLoops.Exits.Encoded p o b := by
+theorem certify {w : Root} {p b} (hf : Limits p) {o : Target.Output}
+    (form : o = { payload := payload p w } ∨ ∃ nm x ts,
+      Printed (w.names nm) GuardedLoops.Slots.start x p ts ∧ o = resolved p nm x ts w)
+    (write : Binary.outputBytes o = .ok b) (enc : Silmaril.Wasm.Binary.Core.Encodes b.data.toList (core p w)) :
+    GuardedLoops.Exits.Encoded p o b w := by
   have limit := (Silmaril.Wasm.Binary.Core.decode?_of_encodes enc).1
   refine ⟨write, enc, by simpa [Silmaril.Wasm.Binary.Core.WithinLocalsLimit, core,
     Silmaril.Wasm.Binary.Core.Decode.maxLocals] using limit, ?_⟩
   intro lim
-  have fields : o.payload = payload p ∧ o.metadata.code = [] ∧ o.encoding = {} ∧ Norm.metadata o = o.metadata := by
+  have fields : o.payload = payload p w ∧ o.metadata.code = [] ∧ o.encoding = {} ∧ Norm.metadata o = o.metadata := by
     rcases form with rfl | ⟨_, _, _, ht, rfl⟩
     · simp [Norm.metadata, Norm.names, Norm.code, sortByIdx]
     · exact ⟨rfl, rfl, rfl, normal ht⟩
   obtain ⟨t, code, flags, norm⟩ := fields
   obtain ⟨d, hd, hp, hm, he, ho, hn, hx⟩ := decodeModule_outputBytes_meta o
-    (t ▸ readerFits p hf lim) code (by simp [flags]) (by simp [flags]) write
+    (t ▸ readerFits w p hf lim) code (by simp [flags]) (by simp [flags]) write
   have types : o.payload.types.map Norm.recType = o.payload.types := by rw [t]; cbv
   have encoding : Norm.encoding o.payload.imports.length o.encoding = o.encoding := by rw [t, flags]; cbv
   rw [types] at hp

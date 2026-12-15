@@ -21,14 +21,15 @@ private theorem inner {ns p c x ts} (h : Printed ns c x p ts) :
   induction h <;> simp_all [scopedLoop, pair, around, tailText, stepCode, instrs, instr,
     checkInstrs, checkInstr, bind, Except.bind] <;> rfl
 
-theorem sugar {nm p c x ts} (h : Printed [nm] c x p ts) :
-    checkInstrs (printedCode nm x ts) = .ok () ∧ instrs (printedCode nm x ts) = printedCode nm x ts := by
+theorem sugar {w : Root} {nm p c x ts} (h : Printed (w.names nm) c x p ts) :
+    checkInstrs (printedCode nm x ts w) = .ok () ∧ instrs (printedCode nm x ts w) = printedCode nm x ts w := by
   obtain ⟨hc, he⟩ := inner h
-  simp [printedCode, scopedLoop, around, hc, he, instrs, instr, checkInstrs, checkInstr]
+  cases w <;> simp [printedCode, scopedLoop, around, hc, he, instrs, instr, checkInstrs, checkInstr]
 
 private theorem detach (t : Trail) (p : Tree) (c : GuardedLoops.Slots.Cursor) (i : Nat) :
     ∃ j, detachList (numericAt t c p) i = (numericAt t c p, j, []) := by
   induction p generalizing t c i with
+  | step => simp [numericAt, updateOnly, detachList, detachInstr]
   | exit => simp [numericAt, terminal, detachList, detachInstr]
   | op a p ih =>
     obtain ⟨j, h⟩ := ih t (GuardedLoops.Slots.advance c a) (i + 1 + 1)
@@ -42,9 +43,10 @@ private theorem detach (t : Trail) (p : Tree) (c : GuardedLoops.Slots.Cursor) (i
     obtain ⟨k, g⟩ := ip t (GuardedLoops.Slots.leave c (finish c q.layout)) j
     simp [numericAt, wrap, detachList, detachInstr, h, g]
 
-theorem noHints (p : Tree) : detachHints (codeOf p) = (codeOf p, []) := by
-  obtain ⟨j, h⟩ := detach .base p GuardedLoops.Slots.start 4
-  simp [codeOf, enclose, wrap, detachHints, detachList, detachInstr, h]
+theorem noHints (p : Tree) (w : Root) : detachHints (codeOf p w) = (codeOf p w, []) := by
+  obtain ⟨j, h⟩ := detach .base p GuardedLoops.Slots.start (3 + w.arity)
+  cases w <;> simp only [Root.arity, Nat.reduceAdd] at h
+  all_goals simp [codeOf, enclose, wrap, detachHints, detachList, detachInstr, h]
 
 end
 
@@ -52,19 +54,19 @@ open GuardedLoops.Slots (start decls localNames)
 open Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Slots (space)
 open Resolve
 
-private theorem labels (nm x ts) : ∃ more, labelNames (printedCode nm x ts) = (0, nm) :: more := by
-  simp [labelNames, printedCode, scopedLoop, Target.preorderList, Target.Instr.preorder]
+private theorem labels (nm x ts w) : ∃ first more, labelNames (printedCode nm x ts w) = (0, first) :: more := by
+  cases w <;> simp [labelNames, printedCode, scopedLoop, around, Target.preorderList, Target.Instr.preorder]
 
 attribute [local cbv_opaque] printedCode codeOf Tree.layout SugarExpand.checkInstrs SugarExpand.instrs
   refFuncs instrs Target.detachHints labelNames decls GuardedLoops.count localNames space
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
 
-theorem resolveTree {nm xs x ts} (h : Printed [nm] start x xs ts) (hx : x ∉ [nm]) :
-    Resolve.module_ {} (printedModule xs nm x ts) = .ok (resolved xs nm x ts) := by
+theorem resolveTree {w : Root} {nm xs x ts} (h : Printed (w.names nm) start x xs ts) (hx : x ∉ w.names nm) :
+    Resolve.module_ {} (printedModule xs nm x ts w) = .ok (resolved xs nm x ts w) := by
   obtain ⟨hc, he⟩ := sugar h
   have hr := (refs h).2.2
-  obtain ⟨more, hl⟩ := labels nm x ts
+  obtain ⟨_, more, hl⟩ := labels nm x ts w
   cbv
   erw [hc]
   cbv

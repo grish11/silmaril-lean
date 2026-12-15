@@ -15,6 +15,7 @@ def scopedLoop (a : Nat) (name back : String) (ts : List TInstr) : TInstr :=
   .block (some name) none [around a back ts]
 
 inductive Printed : List String → Cursor → String → Tree → List TInstr → Prop where
+  | step (c x) : Printed [] c x .step (tailText c.active x)
   | exit {ns name i} (c x) : Visible name ns i →
       Printed ns c x (.exit i) ([.localGet (.id "k"), .brIf (.id name)] ++ tailText c.active x)
   | op {ns c x p ts} (a) : Printed ns (advance c a) x p ts →
@@ -26,16 +27,16 @@ inductive Printed : List String → Cursor → String → Tree → List TInstr �
       Printed ns (leave c (finish c q.layout)) x p ts →
       Printed ns c x (.bare q p) (around c.active y is :: ts)
 
-def printedCode (name back : String) (ts : List TInstr) : List TInstr :=
-  [scopedLoop 0 name back ts, .localGet (.id "n"), .localSet (.id "k")]
+def printedCode (name back : String) (ts : List TInstr) (w : Root) : List TInstr :=
+  [match w with | .wrapped => scopedLoop 0 name back ts | .bare => around 0 back ts, .localGet (.id "n"), .localSet (.id "k")]
 
-def printedModule (p : Tree) (name back : String) (ts : List TInstr) : Target.Text.Module :=
+def printedModule (p : Tree) (name back : String) (ts : List TInstr) (w : Root) : Target.Text.Module :=
   { fields := [.func (some "f") (none, some ⟨#[(some "n", .i32), (some "k", .i32)], #[]⟩)
-      (decls (count p.layout)) (printedCode name back ts) [] none] }
+      (decls (count p.layout)) (printedCode name back ts w) [] none] }
 
-def resolved (p : Tree) (name back : String) (ts : List TInstr) : Target.Output :=
-  { payload := payload p
+def resolved (p : Tree) (name back : String) (ts : List TInstr) (w : Root) : Target.Output :=
+  { payload := payload p w
     metadata := { names := { functions := [(0, "f")], locals := [(0, GuardedLoops.Slots.localNames (count p.layout))],
-                             labels := [(0, Resolve.labelNames (printedCode name back ts))] } } }
+                             labels := [(0, Resolve.labelNames (printedCode name back ts w))] } } }
 
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits

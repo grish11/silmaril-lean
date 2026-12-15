@@ -16,7 +16,7 @@ private theorem transport {t u : Trail} (e : t.distance = u.distance)
     numericAt t c p = numericAt u c p ∧ instructionsAt t c p = instructionsAt u c p ∧
       largestAt t p = largestAt u p := by
   induction p generalizing t u c with
-  | exit => simp [numericAt, instructionsAt, largestAt, e]
+  | step | exit => simp [numericAt, instructionsAt, largestAt, e]
   | op a p ih =>
     obtain ⟨a, b, d⟩ := ih e (GuardedLoops.Slots.advance c a)
     simp only [numericAt, instructionsAt, largestAt, a, b, d, and_self]
@@ -37,6 +37,13 @@ theorem uniform (c : GuardedLoops.Slots.Cursor) (p : Tree) :
   apply transport
   funext i
   cases i <;> simp [Trail.distance, jump, Nat.mul_add, Nat.add_assoc]
+
+theorem oldTerminals {n p} (g : Scoped n p) : p.exitLast ↔ 0 < n := by
+  induction p generalizing n with
+  | step => simp [Tree.exitLast, show n = 0 from g]
+  | exit i => exact ⟨fun _ => Nat.lt_of_le_of_lt (Nat.zero_le i) g, fun _ => trivial⟩
+  | op _ _ ih => exact ih g
+  | bare q p iq ip | nest q p iq ip => simp [Tree.exitLast, iq g.1, ip g.2]
 
 theorem layoutPlan (q : Plan) : (fromPlan q).layout = q := by
   induction q <;> simp_all [Tree.layout, fromPlan]
@@ -63,7 +70,7 @@ theorem bareAgreement (m : Silmaril.Wasm.Module) (q : Plan) :
   have fits : Limits (fromPlan q) ↔ Fits q := by
     simp [GuardedLoops.Exits.Limits, Fits, largest, bound, layoutPlan, Trail.distance, jump]
   have eq : core (fromPlan q) = moduleCore q := by
-    simp [core, moduleCore, instructions, embedPlan, layoutPlan, Trail.distance, jump]
+    simp [core, coreCode, moduleCore, instructions, embedPlan, layoutPlan, Trail.distance, jump]
   simp [admittedPlan, fits, eq]
 
 theorem overlap {m p} (h : recover m = some p) :

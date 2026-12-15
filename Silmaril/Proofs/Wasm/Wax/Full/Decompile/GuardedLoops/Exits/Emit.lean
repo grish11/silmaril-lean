@@ -48,6 +48,7 @@ theorem emitTree {ns p j b ts} (h : Typed ns p j b ts) (n : Nat) (hi : 3 + b < n
       ∀ rest, Stable rest → ∀ info,
         ts.mapM (Source.emitArm rest) ⟨store n, info⟩ s = .ok (chunks, v) := by
   induction h generalizing c s x with
+  | step => exact ⟨[], s, hs, .step _ _, fun _ _ _ => rfl⟩
   | @exit ns i name z j v =>
     refine ⟨[[.localGet (.id "k"), .brIf (.id name)]], s, hs, .exit _ _ v, ?_⟩
     intro rest _ info
@@ -98,19 +99,19 @@ theorem emitTree {ns p j b ts} (h : Typed ns p j b ts) (n : Nat) (hi : 3 + b < n
     simp only [List.mapM_cons, bind, ReaderT.bind, StateT.bind, Except.bind, sub, next rest st info]
     rfl
 
-theorem outerTree {nm p b ts} (h : Typed [nm] p 0 b ts) (l : LoopSites) :
-    ∃ x is, x ∉ [nm] ∧ Printed [nm] start x p is ∧ ∀ rest info, Stable rest →
-      Source.emitWhile rest (typedLoop 2 b ts l) ⟨store (3 + (b + 2) + 1), info⟩ (Source.outerScope [nm]) =
-        .ok ([around 0 x is], restored [nm] (count p.layout)) := by
-  let x := chosen 2 b ts l (Source.outerScope [nm])
-  have hs := Slots.beginMatch [nm]
+theorem outerTree {ns p b ts} (h : Typed ns p 0 b ts) (l : LoopSites) :
+    ∃ x is, x ∉ ns ∧ Printed ns start x p is ∧ ∀ rest info, Stable rest →
+      Source.emitWhile rest (typedLoop 2 b ts l) ⟨store (3 + (b + 2) + 1), info⟩ (Source.outerScope ns) =
+        .ok ([around 0 x is], restored ns (count p.layout)) := by
+  let x := chosen 2 b ts l (Source.outerScope ns)
+  have hs := Slots.beginMatch ns
   have hi : 3 + b < 3 + (b + 2) + 1 := by omega
   obtain ⟨chunks, v, hv, ht, run⟩ := emitTree h _ hi (enterMatch hs x) rfl (by simp [entered, Source.outerScope]) x
   refine ⟨x, _, avoids (by simp [Source.outerScope]) _ _ _ _, ht, ?_⟩
   intro rest info st
   have sub := emitLoop rest info 2 b _ ts l hs rfl hv hi (run rest st info)
   have alloc : v.allocated = (decls (count p.layout)).reverse := by unfold count; rw [← hv.alloc, List.reverse_reverse]
-  have eq : restore (Source.outerScope [nm]) v = restored [nm] (count p.layout) := by
+  have eq : restore (Source.outerScope ns) v = restored ns (count p.layout) := by
     simp [restore, restored, hv.ns, alloc, count]
   rw [eq] at sub
   exact sub

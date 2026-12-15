@@ -5,16 +5,16 @@ public meta import Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Bytes
 
 namespace Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Tests
 
-private meta def agrees (p : Tree) (text : String) : Bool := Id.run do
+private meta def agrees (p : Tree) (text : String) (w : Root := .wrapped) : Bool := Id.run do
   let .ok m := parseString text | return false
   let .ok o := Pipeline.toOutput {} m | return false
   let .ok bytes := Pipeline.compile {} text.toUTF8 | return false
   let .ok bare := Binary.moduleBytes o.payload | return false
   let .ok d := Binary.Decode.decodeModule bytes | return false
-  return bytes == withNames p o && bare == stripped p &&
+  return bytes == withNames p o w && bare == stripped p w &&
     d.output.metadata.names.labels == o.metadata.names.labels &&
     [bytes, bare].all fun b => (Wasm.Binary.Core.decode? b).any fun c =>
-      Bridge.moduleEq c (core p) && (Wasm.Validation.validate? c).isSome && recover c == some p
+      Bridge.moduleEq c (core p w) && (Wasm.Validation.validate? c).isSome && recoverRoot c == some (w, p) && readRoot w c == some p
 
 private meta def mixed (i : Nat) : Tree :=
   .op .bind (.nest (.op .bind (.nest (.op .bind (.exit i)) (.op .k (.exit 1))))
@@ -60,5 +60,26 @@ private meta def repeated := "fn f(n:i32,k:i32){'loop:do{while n:(n-=k){while n:
 
 #guard agrees (.bare (.nest (.exit 0) (.exit 0)) (.exit 0)) repeated
 #guard !agrees (.bare (.nest (.exit 1) (.exit 0)) (.exit 0)) repeated
+
+-- No admitted name exists before the first block or after its closing brace.
+#guard agrees .step (render .step .bare) .bare
+#guard agrees (.bare .step .step) (render (.bare .step .step) .bare) .bare
+#guard (recoverRoot (core (.exit 0) .bare)).isNone
+#guard (recoverRoot (core (.nest (.exit 0) (.exit 0)) .bare)).isNone
+#guard (recoverRoot (core (.nest (.bare (.exit 1) (.exit 0)) .step) .bare)).isNone
+#guard (recoverRoot (core (.nest .step .step) .bare)).isNone
+#guard (recognize Slots.start 0 ((updateOnly 0).take 4 ++ [.br 2])).isNone
+#guard (Pipeline.compile {} "fn f(n:i32,k:i32){while n:(n-=k){br_if 'loop k;}k=n;}".toUTF8).toOption.isNone
+
+-- Two genuine targets inside the bare subtree. Leaving it restores slot 2 and retains slot 3.
+private meta def uncovered (i : Nat) : Tree :=
+  .op .bind (.bare (.nest (.nest (.bare (.op .bind (.exit i)) (.exit 1)) (.exit 0)) .step)
+    (.op .bind .step))
+
+#guard [0, 1].all fun i => agrees (uncovered i) (render (uncovered i) .bare) .bare
+#guard slots Slots.start (uncovered 1).layout == [2, 3, 4]
+#guard (recoverRoot (core (uncovered 2) .bare)).isNone
+#guard (recover (core (uncovered 1) .bare)).isNone
+#guard (readRoot .bare (core (mixed 1))).isNone
 
 end Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Tests

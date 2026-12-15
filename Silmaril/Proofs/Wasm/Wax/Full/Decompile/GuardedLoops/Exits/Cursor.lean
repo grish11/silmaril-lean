@@ -36,9 +36,9 @@ theorem exitCursor {v x} (labelOK : identOrKeyword? v = some x) {ts : Array LTok
   simp only [frun_bind, hz, hp, ht, frun_peek2 h, plainStatement, he, frun_pure]
 
 def Parses (ns : List String) (p : Tree) (body : List Token) (n : Nat) : Prop :=
-  ∀ {ts : Array LToken} {i : Nat} {r : List Token}, (KL ts).drop i = body ++ r →
+  ∀ {ts : Array LToken} {i : Nat} {r : List Token}, (KL ts).drop i = body ++ .rbrace :: r →
     ∃ bs flags, Arm ns p bs ∧ BlkSeq ts n i bs flags (i + body.length) ∧
-      (KL ts).drop (i + body.length) = r
+      (KL ts).drop (i + body.length) = .rbrace :: r
 
 /-- Attach the fixed guard and step to any successful statement-list cursor. -/
 theorem whileCursor {ts : Array LToken} {i k q : Nat} {bs : List (Instr Loc)} {body r : List Token}

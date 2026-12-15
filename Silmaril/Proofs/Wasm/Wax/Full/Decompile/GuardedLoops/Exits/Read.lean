@@ -18,6 +18,7 @@ open Bridge Target
 theorem readsTree {t : Trail} (p : Tree) {c : Cursor} {n} (h : c.Valid) (g : Scoped n p) :
     recognizeAt t c n (numericAt t c p) = some p := by
   induction p generalizing t c n with
+  | step => simp [numericAt, updateOnly, recognizeAt, show n = 0 from g]
   | exit i => simp [numericAt, terminal, recognizeAt, (locateExact t n _ i).mpr ⟨g, rfl⟩]
   | op a p ih =>
     simp [numericAt, pair, recognizeAt, identifies a c h, ih (Slots.nextValid c h a).1 g]
@@ -30,6 +31,7 @@ theorem soundTree {t : Trail} (c : Cursor) (n : Nat) (ts : List BInstr) (p : Tre
   · obtain ⟨i, hi, rfl⟩ := h
     obtain ⟨s, rfl⟩ := (locateExact ..).mp hi
     exact ⟨s, rfl⟩
+  · cases h; exact ⟨rfl, rfl⟩
   · rename_i c n i j ts ih
     obtain ⟨a, ha, b, hb, rfl⟩ := h
     obtain ⟨s, e⟩ := ih a b hb
@@ -43,10 +45,22 @@ theorem soundTree {t : Trail} (c : Cursor) (n : Nat) (ts : List BInstr) (p : Tre
     refine ⟨⟨s, u⟩, ?_⟩
     rw [numericAt, ← e, ← f]; rfl
 
+theorem noTarget (t : Trail) (c : Cursor) (a d : Nat) :
+    recognizeAt t c 0 (terminal a d) = none := by
+  have h : t.locate 0 d = none := by
+    cases e : t.locate 0 d with
+    | none => rfl
+    | some i => exact (Nat.not_lt_zero i ((locateExact ..).mp e).1).elim
+  simp [recognizeAt, terminal, h]
+
 theorem embedding {t : Trail} {r c} (p : Tree) (h : Within r c p.layout) (hf : 2 + r ≤ 2 ^ 32)
     (hd : largestAt t p < 2 ^ 32) :
     toTargetInstrs (instructionsAt t c p) = .ok (numericAt t c p) := by
   induction p generalizing t c with
+  | step =>
+    simp [numericAt, instructionsAt, updateOnly, coreUpdate, toTargetInstrs, toTargetInstr, bind, Except.bind,
+      valIdx (Nat.lt_of_lt_of_le h.active hf)]
+    exact ⟨rfl, rfl, rfl⟩
   | exit i => exact embed (d := t.distance i) .exit h hf hd
   | op a p ih =>
     simp [instructionsAt, numericAt, corePair, pair, toTargetInstrs, toTargetInstr, bind, Except.bind,
@@ -60,35 +74,40 @@ theorem embedding {t : Trail} {r c} (p : Tree) (h : Within r c p.layout) (hf : 2
 attribute [local cbv_opaque] numericAt instructionsAt Tree.layout count List.replicate
 set_option maxRecDepth 8192
 
-theorem projection (p : Tree) (fits : Limits p) : toCoreModule (payload p) = .ok (core p, {}) := by
+theorem projection (w : Root) (p : Tree) (fits : Limits p) : toCoreModule (payload p w) = .ok (core p w, {}) := by
   apply (toCoreModule_eq_ok ..).mpr
   have h := embedding p (whole p.layout) fits.1 fits.2
   conv at h => lhs; cbv
-  cbv
-  erw [h]
   have ht : (List.replicate (count p.layout) RoundTrip.i32).map toTargetVal =
       List.replicate (count p.layout) .i32 := by rw [List.map_replicate]; rfl
   conv at ht => lhs; cbv
-  cbv
-  erw [ht]
+  cases w <;> cbv <;> erw [h] <;> cbv <;> erw [ht]
 
-theorem exactCore (m : Silmaril.Wasm.Module) (xs : Tree) :
-    recover m = some xs ↔ Scoped 1 xs ∧ Limits xs ∧ m = core xs := by
+theorem exactRoot (m : Silmaril.Wasm.Module) (w : Root) (xs : Tree) :
+    recoverRoot m = some (w, xs) ↔ Scoped w.arity xs ∧ Limits xs ∧ m = core xs w := by
   constructor
   · intro h
-    unfold recover at h
+    unfold recoverRoot at h
     simp only [bind, Option.bind_eq_some_iff] at h
     obtain ⟨p, _, h⟩ := h
     split at h <;> try contradiction
     simp only [Option.bind_eq_some_iff] at h
-    obtain ⟨ys, g, h⟩ := h
+    obtain ⟨⟨v, ts⟩, _, ys, g, h⟩ := h
     split at h <;> try contradiction
     rename_i eq
     cases h
     exact ⟨(soundTree _ _ _ _ g).1, eq.1, (Bridge.moduleEq_iff ..).mp eq.2⟩
   · rintro ⟨g, hf, rfl⟩
-    have h : Bridge.toTarget (core xs) = .ok (payload xs) := (Bridge.toCoreModule_eq_ok ..).mp (projection xs hf)
+    have h : Bridge.toTarget (core xs w) = .ok (payload xs w) := (Bridge.toCoreModule_eq_ok ..).mp (projection w xs hf)
     have cut := readsTree (t := .base) xs Slots.initial g
-    simp [recover, Except.toOption, h, payload, codeOf, enclose, wrap, cut, Bridge.moduleEq_iff, hf]
+    cases w <;> simp [recoverRoot, Except.toOption, h, payload, codeOf, outer?, enclose, wrap, cut, Bridge.moduleEq_iff, hf]
+
+theorem selects (w : Root) (m : Silmaril.Wasm.Module) (p : Tree) :
+    readRoot w m = some p ↔ recoverRoot m = some (w, p) := by
+  simp [readRoot, Option.bind_eq_some_iff]
+
+theorem exactCore (m : Silmaril.Wasm.Module) (xs : Tree) :
+    recover m = some xs ↔ Scoped 1 xs ∧ Limits xs ∧ m = core xs :=
+  (selects ..).trans (exactRoot ..)
 
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits

@@ -27,10 +27,22 @@ private theorem blockOK {r ls v ts us}
   erw [h]
   cbv
 
+private theorem stepOK (ls : List (List BValType)) (r a : Nat) (b : ls[1]? = some []) (h : a < 2 + r) (v : Array Bool) :
+    checkSeq (tctx r ls) { init := v } (updateOnly a) =
+      .ok { unr := true, init := v.setIfInBounds a true } := by
+  have ga := getTy h
+  have gk := getTy (i := 1) (r := r) (by omega)
+  conv at ga => lhs; cbv
+  conv at gk => lhs; cbv
+  conv at b => lhs; cbv
+  repeat' (cbv; first | erw [ga] | erw [gk] | erw [b])
+  cbv
+
 private theorem checkTarget {r c n ls t} (p : Tree) (g : Scoped n p) (h : Within r c p.layout)
     (e : Targets t n ls) (b : ls[1]? = some []) (v : Array Bool) :
     ∃ u, checkSeq (tctx r ls) { init := v } (numericAt t c p) = .ok { unr := true, init := u } := by
   induction p generalizing t c n ls v with
+  | step => exact ⟨_, stepOK ls r _ b h.active v⟩
   | exit i => exact ⟨_, tail ls r _ _ (e i g) b h.active v⟩
   | op a p ih =>
     obtain ⟨u, hu⟩ := ih g h.op e b (v.setIfInBounds _ true)
@@ -49,7 +61,7 @@ end
 private theorem scan (t : Trail) (p : Tree) (c : GuardedLoops.Slots.Cursor) :
     uncovered? (numericAt t c p) = none ∧ exprProposals (numericAt t c p) = [] := by
   induction p generalizing t c with
-  | exit => cbv
+  | step | exit => cbv
   | op a p ih =>
     simp only [numericAt, pair, List.cons_append, List.nil_append, uncovered?, exprProposals,
       preorderList, Target.Instr.preorder]
@@ -66,34 +78,39 @@ private theorem scan (t : Trail) (p : Tree) (c : GuardedLoops.Slots.Cursor) :
     cbv
     exact ⟨rfl, trivial⟩
 
-private theorem pre (xs : Tree) :
-    uncovered? (codeOf xs) = none ∧ exprProposals (codeOf xs) = [] := by
-  simp only [codeOf, enclose, wrap, uncovered?, exprProposals, preorderList, Target.Instr.preorder,
-    List.cons_append, List.nil_append, List.append_nil]
-  obtain ⟨h, g⟩ := scan .base xs start
-  unfold uncovered? at h
-  unfold exprProposals at g
-  simp only [List.find?_cons, List.find?_append, List.flatMap_cons, List.flatMap_append, h, g]
-  cbv
-  exact ⟨rfl, trivial⟩
+private theorem pre (w : Root) (xs : Tree) :
+    uncovered? (codeOf xs w) = none ∧ exprProposals (codeOf xs w) = [] := by
+  cases w <;> {
+    simp only [codeOf, enclose, wrap, uncovered?, exprProposals, preorderList, Target.Instr.preorder,
+      List.cons_append, List.nil_append, List.append_nil]
+    obtain ⟨h, g⟩ := scan .base xs start
+    unfold uncovered? at h
+    unfold exprProposals at g
+    simp only [List.find?_cons, List.find?_append, List.flatMap_cons, List.flatMap_append, h, g]
+    cbv
+    exact ⟨rfl, trivial⟩
+  }
 
-attribute [local cbv_opaque] numericAt Tree.layout uncovered? exprProposals count Array.ofFn
+attribute [local cbv_opaque] codeOf numericAt Tree.layout uncovered? exprProposals count Array.ofFn
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
 
-theorem checked (xs : Tree) (s : Scoped 1 xs) : checkModule (payload xs) false = .ok := by
-  obtain ⟨h, g⟩ := pre xs
-  unfold codeOf at h g
-  unfold payload codeOf
+theorem checked (w : Root) (xs : Tree) (s : Scoped w.arity xs) : checkModule (payload xs w) false = .ok := by
+  obtain ⟨h, g⟩ := pre w xs
+  unfold payload
   have p := noprops (count xs.layout)
   have a := allOk (count xs.layout) (moduleCtx (GuardedLoops.target .exit) false)
   conv at p => lhs; cbv
   conv at a => lhs; cbv
   repeat' (cbv; first | erw [h] | erw [g] | erw [p] | erw [a])
   cbv
-  have hu (v : Array Bool) := Classical.choose_spec (checkTarget xs s (whole xs.layout) initialVoid rfl v)
-  conv at hu => intro v; lhs; cbv
-  erw [hu]
-  cbv
+  have hu (v : Array Bool) := Classical.choose_spec (checkTarget xs s (whole xs.layout) (rootVoids w) rfl v)
+  cases w <;> {
+    conv at hu => intro v; lhs; cbv
+    unfold codeOf
+    cbv
+    erw [hu]
+    cbv
+  }
 
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits

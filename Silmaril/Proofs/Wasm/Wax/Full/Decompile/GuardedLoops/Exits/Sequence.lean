@@ -11,14 +11,15 @@ open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile GuardedLoops Guarde
 open Parse Fragment.ParseGrammar.Proofs.GL Param.StmtListParse Param.StmtBlockParse
 
 private theorem first {ns p body} (s : Lines ns p body) (r : List Token) :
-    ∃ t tail, body ++ r = t :: tail ∧ continuesOnly t = false ∧ t ≠ .semi := by
+    ∃ t tail, body ++ .rbrace :: r = t :: tail ∧ continuesOnly t = false ∧ t ≠ .semi := by
   cases s with
   | op a _ => cases a <;> exact ⟨_, _, rfl, rfl, by simp⟩
-  | exit | bare | nest => exact ⟨_, _, rfl, rfl, by simp⟩
+  | step | exit | bare | nest => exact ⟨_, _, rfl, rfl, by simp⟩
 
 theorem sequence {ns p body} (s : Lines ns p body) (k : Nat) (lim : 6 * depth p.layout ≤ k) :
     Parses ns p body (k + 6) := by
   induction s generalizing k with
+  | step => exact fun h => ⟨_, _, .step, .nil _, h⟩
   | exit ok v =>
     intro ts i r h
     obtain ⟨z, hz⟩ := exitCursor ok (k := k) h

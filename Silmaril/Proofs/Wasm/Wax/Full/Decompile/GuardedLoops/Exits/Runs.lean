@@ -19,14 +19,14 @@ private theorem blockDepth' (x z l bs) : nestDepth (loop bs l) < nestDepth (name
 
 /-- Production elaboration charges one frame per while and one per named block. -/
 private def height : Tree → Nat
-  | .exit _ => 0
+  | .step | .exit _ => 0
   | .op _ p => height p
   | .nest q p => max (height q + 2) (height p)
   | .bare q p => max (height q + 1) (height p)
 
 private theorem room {ns p bs} (a : Arm ns p bs) : height p ≤ listDepth bs := by
   induction a with
-  | exit => exact Nat.zero_le _
+  | step | exit => exact Nat.zero_le _
   | op => simp only [height, listDepth]; omega
   | @nest ns q p is bs x z l _ _ iq ip =>
     have := loopDepth is l
@@ -50,6 +50,9 @@ private theorem sequenceRuns {trail ns p bs} (source : Arm ns p bs) (l : LoopSit
       ∀ e, Source.Run m.run e (bs ++ [update l.step l.operator]) (scopedState (3 + j) u.labels ls)
         (ts ++ [typedStep l.step l.operator b]) (scopedState (3 + (b + 2)) v.labels us) := by
   induction source generalizing trail m j ls l with
+  | step =>
+    refine ⟨[], j, u, ls, .step j, rfl, fun e => .cons ?_ (ready ..) (stepOne hm _ _ _ _ e h) .nil⟩
+    constructor <;> cbv
   | exit z g =>
     refine ⟨_, _, _, ls, .exit z j g, rfl, fun e => .cons ?_ (ready ..) (exitOne hm z j g u e h)
       (.cons ?_ (ready ..) (stepOne hm _ _ _ _ e (Slots.liveMore h 1)) .nil)⟩
@@ -117,6 +120,25 @@ theorem root {x p bs} (a : Arm [x] p bs) (l : Sites) :
     have begin_ : scopedState 2 [collectedAt x 0, anon] (Source.entry l).locals =
         { Source.entry l with labels := [⟨some x, none, [], false⟩, anon] } := by cbv
     rw [begin_] at he
+    rw [elabAt]
+    exact he
+
+theorem bareRoot {p bs} (a : Arm [] p bs) (l : Sites) :
+    ∃ ts b, Typed [] p 0 b ts ∧ ∀ e, elabAt cfg 100000 (loop bs l.inner) e { Source.entry l with labels := [anon] } =
+      .ok (typedLoop 2 b ts l.inner, scopedState (3 + (b + 2)) [anon] (Source.entry l).locals) := by
+  let m := Mode.dispatch 99999
+  have live : Slots.Live (Source.entry l).locals 0 := ⟨⟨_, rfl, by simp⟩, ⟨_, rfl, by simp⟩⟩
+  obtain ⟨ts, b, v, _, g, eq, run⟩ := sequenceRuns a l.inner (m := m) trivial live (.pad .nil)
+  cases v with
+  | pad rest =>
+    cases rest
+    refine ⟨ts, b, g, ?_⟩
+    intro e
+    have seq := Source.sequenced (run e) (ready ..) (ready ..)
+    have guard := getOne (u := m) trivial l.inner.guard 2 [anon] e
+      (ls := (Source.entry l).locals) ⟨_, rfl, by simp⟩
+    have he := typeLoop l.inner guard eq seq
+    rw [show scopedState 2 [anon] (Source.entry l).locals = { Source.entry l with labels := [anon] } by cbv] at he
     rw [elabAt]
     exact he
 
