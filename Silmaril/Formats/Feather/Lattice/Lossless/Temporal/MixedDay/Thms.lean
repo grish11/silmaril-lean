@@ -38,6 +38,15 @@ theorem represents_iff {n : Nat} {cs : List PhysicalColumn} (h : Ordered.Aligned
     Represents schema storage (Ordered.ofColumns n cs h) ↔ n = rowCount storage ∧ Columns schema storage cs :=
   Proofs.Formats.Feather.Lattice.Lossless.Temporal.MixedDay.represents_iff h
 
+/-- Positional binding and one independent column witness per batch
+suffice. The bodies may come from different compression modes. -/
+theorem representable_columns
+    (binding : List.Forall₂ V2.Temporal.MixedDay.Storage schema.fields storage.fields)
+    (records : ∀ b ∈ storage.batches, ∃ (body : KBytes) (groups : List (Arrow.MixedFlat.Group b.rowCount)),
+      V2.Temporal.ColumnsWire body storage.fields groups b.columns) :
+    (∃! obs, Represents schema storage obs) ↔ ∀ f ∈ schema.fields, f.nullable = true :=
+  Proofs.Formats.Feather.Lattice.Lossless.Temporal.MixedDay.representable_columns binding records
+
 /-- For witnessed files the only additional restriction is nullability of
 every field. Signed timestamp representability follows from the words. -/
 theorem representable (w : V2.Temporal.MixedDay.FileAt limits input schema storage) :

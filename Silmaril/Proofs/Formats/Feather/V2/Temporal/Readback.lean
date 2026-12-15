@@ -325,7 +325,7 @@ private theorem cells_length {buffers : Body.ColumnBuffers} {indices : List Nat}
     | nil => contradiction
     | cons x xs => exact congrArg Nat.succ (ih w.2)
 
-private theorem columns_shape {body : KBytes} {rows : Nat} {fields : List MixedFlat.Timestamp.Field}
+theorem columns_shape {body : KBytes} {rows : Nat} {fields : List MixedFlat.Timestamp.Field}
     {groups : List (MixedFlat.Group rows)} {columns : List MixedFlat.Timestamp.Column}
     (w : ColumnsWire body fields groups columns) :
     List.Forall₂ (ColumnShape rows) fields columns := by

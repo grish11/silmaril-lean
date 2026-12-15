@@ -17,15 +17,15 @@ open V1.Physical (PhysicalColumn)
 variable {limits : Arrow.ObservationLimits} {input : KBytes}
   {schema : Arrow.SchemaReader.Schema} {storage : Stream}
 
--- Use the existing signed-Int64 slot recovery on the original record,
--- before any column is concatenated into a Scan.
-private theorem piece (w : V2.Temporal.MixedDay.FileAt limits input schema storage)
-    {b : Batch} (mem : b ∈ storage.batches) (i : Nat) (hi : i < storage.fields.length) :
+-- Recover signed words and the exact height of each piece before
+-- concatenating any batches. The column law also applies after expansion.
+private theorem piece {b : Batch} {body : KBytes} {groups : List (Arrow.MixedFlat.Group b.rowCount)}
+    (wire : V2.Temporal.ColumnsWire body storage.fields groups b.columns)
+    (i : Nat) (hi : i < storage.fields.length) :
     ∃ xs, Piece (storage.fields[i]'hi).kind i b xs := by
-  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem mem
-  obtain ⟨shape, rec, _⟩ := V2.Temporal.MixedDay.batch w j hj
-  have typed := typed_columns rec.columns
-  have hc : i < storage.batches[j].columns.length := shape.length_eq ▸ hi
+  have shape := V2.Temporal.columns_shape wire
+  have typed := typed_columns wire
+  have hc : i < b.columns.length := shape.length_eq ▸ hi
   obtain ⟨xs, val⟩ := typed.get hi hc
   have size := shape.get hi hc
   erw [val] at size
@@ -47,7 +47,10 @@ private theorem column {src : Arrow.SchemaReader.Field} {f : Field} {i : Nat}
   | mixed h => exact ⟨_, .mixed h ⟨supported h flag, parts, pieces, rfl⟩⟩
   | day => exact ⟨_, .day parts pieces⟩
 
-public theorem representable (w : V2.Temporal.MixedDay.FileAt limits input schema storage) :
+public theorem representable_columns
+    (binding : List.Forall₂ V2.Temporal.MixedDay.Storage schema.fields storage.fields)
+    (records : ∀ b ∈ storage.batches, ∃ (body : KBytes) (groups : List (Arrow.MixedFlat.Group b.rowCount)),
+      V2.Temporal.ColumnsWire body storage.fields groups b.columns) :
     (∃! obs, Represents schema storage obs) ↔ ∀ f ∈ schema.fields, f.nullable = true := by
   constructor
   · rintro ⟨_, rep, _⟩
@@ -60,14 +63,26 @@ public theorem representable (w : V2.Temporal.MixedDay.FileAt limits input schem
           obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hp
           rw [List.getElem_zipIdx, Nat.zero_add]
           have hf : i < schema.fields.length := by simpa using hi
-          have hs := w.fields.length_eq ▸ hf
-          obtain ⟨parts, h⟩ := collect storage.batches (fun b mem => piece w mem i hs)
-          exact column (w.fields.get hf hs) (nullable _ (List.get_mem ..)) h)
-      exact ⟨cs, w.fields, cols⟩
+          have hs := binding.length_eq ▸ hf
+          obtain ⟨parts, h⟩ := collect (R := Piece storage.fields[i].kind i) storage.batches (by
+            intro b mem
+            obtain ⟨_, _, wire⟩ := records b mem
+            exact piece wire i hs)
+          exact column (binding.get hf hs) (nullable _ (List.get_mem ..)) h)
+      exact ⟨cs, binding, cols⟩
     obtain ⟨cs, cols⟩ := all
     let obs := Ordered.ofColumns (rowCount storage) cs (aligned cols)
     have rep : Represents schema storage obs := ⟨cs, cols, _, rfl⟩
     exact ⟨obs, rep, fun _ h => represents_unique h rep⟩
+
+public theorem representable (w : V2.Temporal.MixedDay.FileAt limits input schema storage) :
+    (∃! obs, Represents schema storage obs) ↔ ∀ f ∈ schema.fields, f.nullable = true := by
+  apply representable_columns w.fields
+  intro b mem
+  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem mem
+  obtain ⟨r⟩ := w.records.get (w.records.length_eq.symm ▸ hj) hj
+  erw [r.rows]
+  exact ⟨_, _, r.columns⟩
 
 public theorem agreement {a : KBytes} {framing : V1.LegacyFraming a} {table : V1.Table}
     {cells : List V1.Physical.Cells} {cs : List PhysicalColumn}
