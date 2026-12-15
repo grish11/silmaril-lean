@@ -1,8 +1,10 @@
 module
 
-public import Silmaril.Prelude.CEnum.Defs
+public import Silmaril.Prelude.CEnum.Flags
 public meta import Lean.Elab.SyntheticMVars
-public meta import Lean.Meta.Constructions.CasesOn
+public meta import Lean.Meta.Constructions
+public meta import Lean.Meta.Constructions.CtorIdx
+public meta import Lean.Meta.Constructions.CtorElim
 public meta import Lean.Meta.Instances
 
 /-! # Derive a C discriminant from an explicit constructor table -/
@@ -14,19 +16,19 @@ open Lean Meta
 namespace Silmaril.CEnum.Derive
 
 syntax enumEntry := ident " = " "-"? num
-syntax (name := c_enum) "c_enum " ident " (" enumEntry,+ ")" : attr
+syntax (name := c_enum) "c_enum " ident " (" enumEntry,+ ")" (ppSpace &"flags")? : attr
 
-private def bounds (kind : Name) : CoreM (Int × Int) := do
+private def bounds (kind : Name) : CoreM (Nat × Int × Int) := do
   let kinds := [true, false].flatMap fun signed => [8, 16, 32, 64].map (signed, ·)
   for (signed, bits) in kinds do
     if kind == Name.mkSimple ((if signed then "Int" else "UInt") ++ toString bits) then
       let limit : Int := 2 ^ (if signed then bits - 1 else bits)
-      return (if signed then -limit else 0, limit)
+      return (bits, if signed then -limit else 0, limit)
   throwError "expected Int8/16/32/64 or UInt8/16/32/64"
 
-private def codes (stx : Syntax) (ctors : List Name) : CoreM (Name × Array Int) := do
+private def codes (stx : Syntax) (ctors : List Name) : CoreM (Name × Nat × Array Int) := do
   let kind ← resolveGlobalConstNoOverload stx[1]
-  let (lo, hi) ← bounds kind
+  let (width, lo, hi) ← bounds kind
   let mut table : List (Name × Int) := []
   for entry in stx[3].getSepArgs do
     let ctor := entry[0].getId
@@ -36,11 +38,13 @@ private def codes (stx : Syntax) (ctors : List Name) : CoreM (Name × Array Int)
     let value : Int := if entry[2].isNone then n else -(n : Int)
     unless lo ≤ value && value < hi do throwErrorAt entry "code {value} out of range for {kind}"
     if table.any (·.2 == value) then throwErrorAt entry "duplicate enum code {value}"
+    if !stx[5].isNone && !(value % (2 ^ width)).toNat.isPowerOfTwo then
+      throwErrorAt entry "flag {value} must have exactly one set bit"
     table := (ctor, value) :: table
   let ordered ← ctors.mapM fun ctor => do
     let some (_, value) := table.find? (·.1 == ctor) | throwError "missing code for '{ctor}'"
     return value
-  return (kind, ordered.toArray)
+  return (kind, width, ordered.toArray)
 
 private def install (name : Name) (value : Expr) (params : Array Expr := #[])
     (levels : List Name := []) : MetaM Unit := do
@@ -50,7 +54,6 @@ private def install (name : Name) (value : Expr) (params : Array Expr := #[])
   addAndCompile (.defnDecl { name, type := ← inferType value, value, levelParams := levels,
                              safety := .safe, hints := .abbrev })
   registerInstance name .global 1000
-  setReducibleAttribute name
 
 /-- Generate one nullary constructor per source constructor, with no payload parameters. -/
 private def tagType (name : Name) (ctors : List Name) : MetaM Unit := do
@@ -60,31 +63,52 @@ private def tagType (name : Name) (ctors : List Name) : MetaM Unit := do
   addDecl (.inductDecl [] 0 [tag] false)
   mkCasesOn name
   compileDecls #[name]
+  mkRecOn name
+  mkCtorIdx name
+  mkCtorElim name
+  Lean.mkNoConfusion name
 
-private def casesFn (name : Name) (result : Expr) (branches : Array Expr) : MetaM Expr := do
-  let ty := mkConst name
-  let motive := mkLambda `tag .default ty result
-  withLocalDeclD `tag ty fun t => do
-    let body := mkAppN (mkConst (mkCasesOnName name) [1]) (#[motive, t] ++ branches)
+private def casesFn (name : Name) (level : Level) (motive : Expr) (branches : Array Expr) :
+    MetaM Expr :=
+  withLocalDeclD `tag (mkConst name) fun t => do
+    let body := mkAppN (mkConst (mkCasesOnName name) [level]) (#[motive, t] ++ branches)
     mkLambdaFVars #[t] body
+
+private def reflexive (ty : Expr) : MetaM Expr :=
+  withLocalDeclD `x ty fun x => do mkLambdaFVars #[x] (← mkEqRefl x)
+
+/-- Both word conversions are inverses by reduction. Check the one-bit law
+on each tag separately, in the unsigned interpretation of its bit pattern. -/
+private def flagsInstance (name kind : Name) (width : Nat) (tags : List Expr)
+    (encode table proof : Expr) : MetaM Unit := do
+  let ty := mkConst name
+  let w := mkNatLit width
+  let complete ← mkAppM ``CFlags.complete_ofList #[encode, table, proof]
+  let inst := mkAppN (mkConst ``CFlags.mk [0])
+    #[ty, mkConst (name ++ `instCEnum), w, mkConst (kind ++ `toBitVec),
+      mkConst (kind ++ `ofBitVec), ← reflexive (mkApp (mkConst ``BitVec) w),
+      ← reflexive (mkConst kind), table, complete]
+  let law := (← inferType inst).bindingDomain!.bindingBody!
+  let branches ← tags.toArray.mapM fun t => mkDecideProof (law.instantiate1 t)
+  let single ← casesFn name 0 (mkLambda `t .default ty law) branches
+  install (name ++ `instCFlags) (mkApp inst single)
 
 /-- Each branch of the finite round trip is checked by kernel reduction. -/
-private def tableInstance (name kind : Name) (tags : List Expr) (values : Array Int) :
-    MetaM Unit := do
+private def tableInstance (name kind : Name) (tags : List Expr) (values : Array Int)
+    (width : Nat) (flags : Bool) : MetaM Unit := do
   let ty := mkConst name
   let nums := values.map fun v => mkApp (mkConst (kind ++ `ofInt)) (toExpr v)
-  let encode ← casesFn name (mkConst kind) nums
-  let table ← mkAppM ``ofList #[encode, ← mkListLit ty tags]
-  let law := (← inferType table).bindingDomain!
-  let motive := mkLambda `t .default ty law.bindingBody!
+  let encode ← casesFn name 1 (mkLambda `t .default ty (mkConst kind)) nums
+  let table ← mkListLit ty tags
+  let inst ← mkAppM ``ofList #[encode, table]
+  let law := (← inferType inst).bindingDomain!.bindingBody!
   let branches ← tags.toArray.mapM fun c => do mkEqRefl (← mkAppM ``some #[c])
-  let proof ← withLocalDeclD `t ty fun t => do
-    let body := mkAppN (mkConst (mkCasesOnName name) [0]) (#[motive, t] ++ branches)
-    mkLambdaFVars #[t] body
-  install (name ++ `instCEnum) (mkApp table proof)
+  let proof ← casesFn name 0 (mkLambda `t .default ty law) branches
+  install (name ++ `instCEnum) (mkApp inst proof)
   install (name ++ `instCoeCode) (← mkAppM ``Coe.mk #[encode])
   let rank ← mkAppOptM ``CLayout.HasType.ty #[some (mkConst kind), none]
   install (name ++ `instHasType) (mkApp2 (mkConst ``CLayout.HasType.mk) ty rank)
+  if flags then flagsInstance name kind width tags encode table proof
 
 /-- Ignore constructor fields, including dependent and implicit fields. -/
 private def payloadInstance (ind : InductiveVal) (tag : Name) (tags : List Expr) :
@@ -108,14 +132,20 @@ private def generate (name : Name) (stx : Syntax) : MetaM Unit := do
   let ind ← getConstInfoInduct name
   if ind.numIndices != 0 || ind.all.length != 1 || ind.ctors.isEmpty then
     throwError "expected a nonempty, non-indexed, single inductive type"
+  unless ind.type.getForallBody.isSort && ind.type.getForallBody.sortLevel!.isSucc do
+    throwError "expected an inductive in Type"
   let ctors := ind.ctors.map fun c => Name.mkSimple c.getString!
-  let (kind, values) ← codes stx ctors
-  let payload := ind.numParams != 0 || (← ind.ctors.anyM fun c => return (← getConstInfoCtor c).numFields != 0)
+  let (kind, width, values) ← codes stx ctors
+  let payload := ind.numParams != 0 || ind.type != mkSort 1 ||
+    (← ind.ctors.anyM fun c => return (← getConstInfoCtor c).numFields != 0)
   let tag := if payload then name ++ `Tag else name
   if payload then tagType tag ctors
   let tags := (← getConstInfoInduct tag).ctors.map (mkConst ·)
-  tableInstance tag kind tags values
-  if payload then payloadInstance ind tag tags
+  tableInstance tag kind tags values width (!stx[5].isNone)
+  if payload then
+    let eq ← mkAppOptM ``decidableTagEq #[some (mkConst tag), none, none]
+    install (tag ++ `instDecidableEq) eq
+    payloadInstance ind tag tags
 
 initialize registerBuiltinAttribute {
   name := `c_enum

@@ -29,6 +29,15 @@ attribute [reducible] Tag Code
 
 variable {T : Type u} [CEnum T]
 
+theorem encode_injective : Function.Injective (encode (T := T)) := by
+  intro a b h
+  simpa only [decode_encode, Option.some.injEq] using congrArg (decode (T := T)) h
+
+/-- Closed tag equality needs only integer equality. -/
+@[instance_reducible] def decidableTagEq (T : Type u) [CEnum T] [DecidableEq (Code T)] :
+    DecidableEq (Tag T) := fun a b =>
+  decidable_of_iff (encode a = encode b) ⟨fun h => encode_injective h, congrArg encode⟩
+
 /-- Extract just the integer discriminant. -/
 def flatten (x : T) : Code T := encode (project x)
 
@@ -36,16 +45,29 @@ def Valid (T : Type u) [CEnum T] (c : Code T) : Prop := (decode c).isSome
 
 instance (c : Code T) : Decidable (Valid T c) := inferInstanceAs (Decidable (decode c).isSome)
 
-abbrev Closed (T : Type u) [CEnum T] := {c : Code T // Valid T c}
+@[implicit_reducible] def Closed (T : Type u) [CEnum T] := {c : Code T // Valid T c}
+
+instance [DecidableEq (Code T)] : DecidableEq (Closed T) :=
+  inferInstanceAs (DecidableEq {c : Code T // Valid T c})
+
+instance : CoeOut (Closed T) (Code T) := ⟨Subtype.val⟩
+
+instance [CLayout.HasType (Code T)] : CLayout.HasType (Closed T) :=
+  ⟨CLayout.HasType.ty (Code T)⟩
 
 def toClosed (t : Tag T) : Closed T :=
   ⟨encode t, by simp [Valid, decode_encode]⟩
+
+instance : Coe T (Closed T) := ⟨fun x => toClosed (project x)⟩
 
 def ofClosed (c : Closed T) : Tag T := (decode c.val).get c.property
 
 /-- An open discriminant preserves every integer, including reserved codes. -/
 structure Open (T : Type u) [CEnum T] where
   raw : Code T
+
+instance [DecidableEq (Code T)] : DecidableEq (Open T) := fun x y =>
+  decidable_of_iff (x.raw = y.raw) ⟨congrArg Open.mk, congrArg Open.raw⟩
 
 def Open.known? (c : Open T) : Option (Tag T) := decode c.raw
 
@@ -77,5 +99,22 @@ abbrev ofList {α β : Type} [DecidableEq β] (code : α → β) (tags : List α
   encode_decode {c} {_} h := of_decide_eq_true
     (List.find?_some (p := fun a => decide (code a = c)) h)
 
+/-- Inclusion is between closed vocabularies with the same integer kind.
+It does not convert payloads or reassign any numeric codes. -/
+structure Subset (S : Type v) (T : Type u) [CEnum S] [CEnum T] : Prop where
+  same : Code S = Code T
+  includes (t : Tag S) : Valid T (cast same (encode t))
+
+namespace Subset
+
+variable {S : Type v} [CEnum S]
+
+def widen (h : Subset S T) (t : Tag S) : Tag T :=
+  ofClosed ⟨cast h.same (encode t), h.includes t⟩
+
+def narrow? (h : Subset S T) (t : Tag T) : Option (Tag S) :=
+  decode (cast h.same.symm (encode t))
+
+end Subset
 end CEnum
 end Silmaril
