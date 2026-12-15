@@ -30,6 +30,13 @@ def Tree.layout : Tree ι → Layout
 
 instance : LayoutLike (Tree ι) := ⟨Tree.layout⟩
 
+/-- Forget resolved storage and labels. Member order, packing and leaf IDs remain. -/
+def Tree.ty : Tree ι → CLayout.Ty ι
+  | .leaf id _ => .leaf id
+  | .named _ t => t.ty
+  | .array t n => .array t.ty n
+  | .record k p n cs => .record k p n fun i => (cs i).ty
+
 /-- Resolve every leaf using the same profile, including inside nested records. -/
 def resolve (abi : A) [ABI.Aligned abi ι] : CLayout.Ty ι → Tree ι
   | .leaf id => .leaf id (ABI.field abi id)
