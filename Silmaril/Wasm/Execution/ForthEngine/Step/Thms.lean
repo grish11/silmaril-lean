@@ -6,6 +6,7 @@ public import Silmaril.Wasm.Execution.ForthEngine.Room.Thms
 import Silmaril.Proofs.Wasm.Execution.ForthEngine.Step.Operand
 import Silmaril.Proofs.Wasm.Execution.ForthEngine.Step.Safety
 import Silmaril.Proofs.Wasm.Execution.ForthEngine.Step.Dispatch
+import Silmaril.Proofs.Wasm.Execution.ForthEngine.Step.Writes
 
 /-! # Correctness of the resident interpreter's Core instruction sequences -/
 
@@ -123,5 +124,51 @@ theorem enterCmd_live (live : Live im pages) (h : enterCmd.plan im args = .commi
   Proofs.enterCmd_live live h
 
 end Dispatch
+
+section Writes
+
+open Core Numerics
+
+variable {H : Type} {P : Profile} {host : HostSemantics H} {s : Store H} {f : Frame}
+  {ma : Nat} {mi out : MemInst} {im : Image} {args : List Cell} {ws : List Write} {idx : MemIdx}
+
+theorem mem?_setMem (hm : s.mem? f idx = some (ma, mi)) (out : MemInst) :
+    (s.setMem ma out).mem? f idx = some (ma, out) :=
+  Proofs.mem?_setMem hm out
+
+theorem setMem_restore (hm : s.mem? f idx = some (ma, mi)) : s.setMem ma mi = s :=
+  Proofs.setMem_restore hm
+
+theorem setMem_setMem (s : Store H) (ma : Nat) (first second : MemInst) :
+    (s.setMem ma first).setMem ma second = s.setMem ma second :=
+  Proofs.setMem_setMem s ma first second
+
+/-- Freeze all destinations and values on the operand stack in reverse
+commit order. Even if a later operand aliases an earlier destination, it
+observes the original byte image. -/
+theorem prepare_eval
+    (hm : s.mem? f ⟨0⟩ = some (ma, mi)) (hp : 1 ≤ mi.pages) (hmax : mi.pages ≤ 65536)
+    (hl : ∀ q : Loc, q.fits mi.pages → Execution.Memory.load mi.bytes q.address 4 = some (im q))
+    (ha : f.locals.take args.length = args.map (fun x => some (Val.i32 x)))
+    (hw : WritesSafe im args mi.pages ws) :
+    EvalExpr P host s f (prepare ws) s f (prepared (snapshot im args ws)) :=
+  Proofs.prepare_eval hm hp hmax hl ha hw
+
+/-- Every destination in a safe snapshot fits in the allocated memory. -/
+theorem snapshot_fits {pages : Nat} (hp : 1 ≤ pages) (hw : WritesSafe im args pages ws) :
+    ∀ w ∈ snapshot im args ws, w.1.fits pages :=
+  Proofs.snapshot_fits hp hw
+
+/-- The prepared stores commit in list order and return status zero.
+Only memory at the resolved address is replaced. -/
+theorem write_eval
+    (hm : s.mem? f ⟨0⟩ = some (ma, mi)) (hp : 1 ≤ mi.pages) (hmax : mi.pages ≤ 65536)
+    (hl : ∀ q : Loc, q.fits mi.pages → Execution.Memory.load mi.bytes q.address 4 = some (im q))
+    (ha : f.locals.take args.length = args.map (fun x => some (Val.i32 x)))
+    (hw : WritesSafe im args mi.pages ws) (he : writeMem mi (snapshot im args ws) = some out) :
+    EvalExpr P host s f (writeBody ws) (s.setMem ma out) f [.i32 0] :=
+  Proofs.write_eval hm hp hmax hl ha hw he
+
+end Writes
 
 end Silmaril.Wasm.Execution.ForthEngine.Step
