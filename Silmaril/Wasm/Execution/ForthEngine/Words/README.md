@@ -37,7 +37,8 @@ their original contents. The provider can change unrelated resources.
 No private memory address crosses the ABI. An embedding with callbacks
 must still establish the condition, including for any reentry.
 
-See the [Forth project](../../../../../docs/projects/forth/README.md)
+See the [interchangeable dictionaries](../Providers/README.md),
+the [Forth project](../../../../../docs/projects/forth/README.md)
 and [rejection and ordering tests](Tests.lean). From the repository root
 run the following checks with the pinned Lean toolchain.
 
