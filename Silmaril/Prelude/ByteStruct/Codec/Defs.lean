@@ -126,5 +126,21 @@ instance {n : Nat} : Blob.Decoder (codec (Blob.FixedBytes n)) where
   decode? b := if h : b.size = n then some ⟨b, h⟩ else none
   roundtrip x := dite_eq_left x.size_eq
 
+/-- A bijection with the bit patterns of the declared width. The final law
+ties the least-significant-first digits to the existing executable image. -/
+class IntegerLE (α : Type u) [Blob.Image α] [Blob.Bytes α] [Blob.Sized α] where
+  bits : α → BitVec (8 * Blob.width α)
+  ofBits : BitVec (8 * Blob.width α) → α
+  ofBits_bits : ∀ x, ofBits (bits x) = x
+  bits_ofBits : ∀ b, bits (ofBits b) = b
+  bytes_eq : ∀ x, (Blob.bytes x).data.toList = KBytes.unpack (Blob.width α) (bits x).toNat
+
+/-- Check the width before converting the bytes to a number. -/
+def IntegerLE.read? (α : Type u) [Blob.Image α] [Blob.Bytes α] [Blob.Sized α] [IntegerLE α]
+    (b : ByteArray) : Option α :=
+  if b.size = Blob.width α then
+    some (IntegerLE.ofBits (BitVec.ofNat _ (KBytes.leVal b.data.toList)))
+  else none
+
 end ByteStruct
 end Silmaril
