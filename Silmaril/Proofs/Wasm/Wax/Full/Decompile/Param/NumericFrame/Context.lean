@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.Defs
+public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.CallThms
 import Silmaril.Wasm.Wax.Full.Decompile.Param.NumSig.Thms
 import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericBody.Thms
 
@@ -15,30 +15,22 @@ theorem agrees (F : Frame) : F.Agrees F.entry :=
   ⟨by simp [Frame.entry, Frame.slots, Context.funcBody, Function.comp_def], rfl⟩
 
 theorem lookup {F : Frame} {C} (h : F.Agrees C) (k : Nat) (u : Wasm.NumType) :
-    C.locals[k]? = some ⟨.set, Ty.num u⟩ ↔ ∃ t, F.slots[k]? = some t ∧ u = .int t := by
-  rw [h.locals, List.getElem?_map]
-  cases F.slots[k]? <;> simp [eq_comm]
+    C.locals[k]? = some ⟨.set, Ty.num u⟩ ↔ ∃ t, F.slots[k]? = some t ∧ u = .int t :=
+  h.calls.lookup k u
 
 theorem target {F : Frame} {C} (h : F.Agrees C) {j : Nat} {d ps rs}
     (hf : C.funcs[j]? = some d) (hs : funcOfDef? d = some (ps, rs)) :
     j = 0 ∧ ps.toList = (F.params F.result).map (fun t => Ty.num (.int t)) ∧
       rs.toList = [Ty.num (.int F.result)] := by
-  rw [h.funcs] at hf
-  have hj := (List.getElem?_eq_some_iff.mp hf).1
+  obtain ⟨G, hg, hp, hr⟩ := h.calls.target hf hs
+  have hj := (List.getElem?_eq_some_iff.mp hg).1
   simp only [List.length_singleton] at hj
   have : j = 0 := by omega
   subst j
-  cases hf
-  rw [funcOfDef_sig] at hs
-  cases hs
-  simp [toList_nums, Frame.sig, Function.comp_def]
+  cases hg
+  exact ⟨rfl, hp, hr⟩
 
-theorem inputs {F : Frame} {C} (h : F.Agrees C) : IntegerInputs C where
-  localInt k u hk := let ⟨t, _, ht⟩ := (lookup h k u).mp hk; ⟨t, ht⟩
-  paramInt _ _ _ _ hf hs _ hv := by
-    rw [(target h hf hs).2.1] at hv
-    obtain ⟨t, _, rfl⟩ := List.mem_map.mp hv
-    exact ⟨t, rfl⟩
+theorem inputs {F : Frame} {C} (h : F.Agrees C) : IntegerInputs C := h.calls.inputs
 
 theorem types (F : Frame) (name code) :
     defaultCheckers.types? {} (F.core name code).types = some F.context.types :=
@@ -72,13 +64,18 @@ theorem moduleContext (F : Frame) (name code) :
   simp only [types, Option.bind_eq_bind, Option.bind_some]
   cases F with | mk ps t ls => cases t <;> with_unfolding_all rfl
 
-theorem funcState (F : Frame) (code) :
-    Stack.funcState? F.context (F.func code) = some ⟨F.entry, [], false⟩ := by
-  have hd : F.context.type? (F.func code).type = _ := typeAt F F.result
-  have hl : localsCheck? tyOkC F.context (F.func code).locals = _ := locals F.context F.locals
+theorem funcStateAt (F : Frame) {C : Context} (code)
+    (ht : C.type? (tyIdx F.result) = some (sigDef (F.sig F.result))) :
+    Stack.funcState? C (F.func code) = some ⟨F.entryAt C, [], false⟩ := by
+  have hd : C.type? (F.func code).type = _ := ht
+  have hl : localsCheck? tyOkC C (F.func code).locals = _ := locals C F.locals
   simp only [Stack.funcState?, hd, Option.bind_eq_bind, Option.bind_some, expanded, hl,
     toList_nums, Frame.sig, List.map_map, List.map_cons, List.map_nil]
   rfl
+
+theorem funcState (F : Frame) (code) :
+    Stack.funcState? F.context (F.func code) = some ⟨F.entry, [], false⟩ :=
+  funcStateAt F code (typeAt F F.result)
 
 theorem readFunc_iff (F : Frame) (name code xs ws) :
     readFunc (F.core name code) 0 = some (xs, ws) ↔
@@ -89,9 +86,7 @@ theorem readFunc_iff (F : Frame) (name code xs ws) :
 
 theorem self_call {F : Frame} {C} (ag : F.Agrees C) {args : List Operand}
     (hp : (F.params F.result).map Wasm.NumType.int = args.map Operand.type)
-    (h : ∀ a ∈ args, Value C a) : Value C (.call (fidx 0) (.int F.result) args) := by
-  refine .call _ _ _ (d := sigDef (F.sig F.result)) (by rw [ag.funcs]; rfl) (funcOfDef_sig _) ?_ ?_ h
-  · simp [toList_nums, Frame.sig, hp, Function.comp_def]
-  · simp [toList_nums, Frame.sig]
+    (h : ∀ a ∈ args, Value C a) : Value C (.call (fidx 0) (.int F.result) args) :=
+  ag.calls.call (G := F) rfl hp h
 
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame
