@@ -44,8 +44,14 @@ typedef struct {
 * `T.variant x` projects a zero-based constructor index. `T.payload` is the
   union record. `T.record` describes the complete object. Its `layout abi`
   exposes offsets in declaration order. Bare unions have no stored tag.
-* `tagged` requires an integer type and a complete table. Named entries can
-  be reordered. `tagged UInt16 [2, 7]` uses declaration order.
+* `tagged` requires an integer type and a complete table. Named codes stay
+  with their constructors when either the entries or the constructors move.
+  Use the full name relative to the inductive. For example,
+  `(a.b = 31, c.b = 7, «a.b» = 2)` assigns three distinct codes.
+  Each name is a single tree label with Lean's escaping preserved.
+  A suffix such as `b` matches only a constructor named `b`.
+  Duplicate labels within a record are rejected.
+  `tagged UInt16 [2, 7]` uses declaration order.
   Signed and unsigned 8, 16, 32 and 64 bit literals are range-checked
   before conversion. Duplicate codes are rejected. The kernel checks the
   distinctness of the converted values.

@@ -34,6 +34,10 @@ private def cType (t : Expr) : MetaM Expr :=
   mkAppOptM ``CLayout.HasType.ty #[some t, none]
 
 private def labels (fields : Array (String × Expr)) : MetaM Expr := do
+  let mut seen : Std.HashSet String := {}
+  for (label, _) in fields do
+    if seen.contains label then throwError "ambiguous C union member label '{label}'"
+    seen := seen.insert label
   let names ← mkListLit (mkConst ``String) (fields.toList.map fun f => mkStrLit f.1)
   let children ← mkListLit (mkConst ``LayoutTree.Names) (fields.toList.map Prod.snd)
   mkAppM ``LayoutTree.Names.fields
@@ -69,29 +73,35 @@ private def integerInfo (t : Name) : CoreM (Bool × Nat) := do
     if t == u || t == s then return (t == s, width)
   throwError "expected an 8, 16, 32 or 64 bit signed or unsigned integer tag"
 
-private def orderedCodes (table : Syntax) (ctors : List Name) : CoreM (Array Syntax) := do
+/-- Strip exactly the inductive prefix, including any private prefix. Table
+lookup uses structural names. Only tree labels use escaped display strings. -/
+private def relativeKey (ind ctor : Name) : CoreM Name := do
+  unless ind.isPrefixOf ctor && ind != ctor do
+    throwError "constructor '{ctor}' is outside the namespace of '{ind}'"
+  return ctor.replacePrefix ind .anonymous
+
+private def orderedCodes (table : Syntax) (keys : Array Name) : CoreM (Array Syntax) := do
   let entries := table[1].getSepArgs
   if table[0].getAtomVal == "[" then
-    unless entries.size == ctors.length do
-      throwError "expected {ctors.length} tag values in constructor order"
+    unless entries.size == keys.size do
+      throwError "expected {keys.size} tag values in constructor order"
     return entries
-  let keys := ctors.map fun c => Name.mkSimple c.getString!
   let mut byName : NameMap Syntax := {}
   for entry in entries do
     let key := entry[0].getId
     unless keys.contains key do throwErrorAt entry "unknown constructor '{key}'"
     if byName.contains key then throwErrorAt entry "duplicate constructor '{key}'"
     byName := byName.insert key entry[2]
-  keys.toArray.mapM fun key => do
+  keys.mapM fun key => do
     let some lit := byName.find? key | throwError "missing tag for '{key}'"
     return lit
 
-private def codes (name : Name) (ctors : List Name) (opts : Syntax) : MetaM Expr := do
+private def codes (name : Name) (keys : Array Name) (opts : Syntax) : MetaM Expr := do
   let t ← resolveGlobalConstNoOverload opts[1]
   let (signed, bits) ← integerInfo t
   let modulus : Int := 2 ^ bits
   let lower := if signed then -(modulus / 2) else 0
-  let literals ← orderedCodes opts[2][0] ctors
+  let literals ← orderedCodes opts[2][0] keys
   let mut seen : Array Int := #[]
   let mut values := #[]
   for lit in literals do
@@ -107,7 +117,7 @@ private def codes (name : Name) (ctors : List Name) (opts : Syntax) : MetaM Expr
   let xs ← mkListLit (mkConst t) values.toList
   let nodup ← mkDecideProof (← mkAppM ``List.Nodup #[xs])
   let tags ← emit (name ++ `tags) (← mkAppM ``Tags.ofList #[xs, nodup])
-    (some (mkApp2 (mkConst ``Tags) (mkConst t) (mkNatLit ctors.length)))
+    (some (mkApp2 (mkConst ``Tags) (mkConst t) (mkNatLit keys.size)))
   discard <| emit (name ++ `tagValue) (← mkAppM ``Tags.value #[tags])
   cType (mkConst t)
 
@@ -143,12 +153,18 @@ private def generate (name : Name) (stx : Syntax) (profile : Expr) : MetaM Unit 
   let mut tys := #[]
   let mut branches := #[]
   let mut names := #[]
+  let mut keys := #[]
   for i in List.finRange n do
     let ctor := ind.ctors.get i
+    let key ← relativeKey name ctor
     let alt ← arm ctor (toExpr i)
     tys := tys.push alt.ty
     branches := branches.push alt.branch
-    names := names.push (ctor.getString!, alt.names)
+    keys := keys.push key
+    names := names.push (key.toString (escape := true), alt.names)
+  -- Validate labels and the entire table before scheduling any generated declarations.
+  let inner ← labels names
+  let tag? ← if stx[1].isNone then pure none else some <$> codes name keys stx[1]
   let variant ← withLocalDeclD `x t fun x => do
     let motive ← mkLambdaFVars #[x] (mkApp (mkConst ``Fin) (mkNatLit n))
     let cases := mkApp2 (mkConst (mkCasesOnName name) [1]) motive x
@@ -158,9 +174,9 @@ private def generate (name : Name) (stx : Syntax) (profile : Expr) : MetaM Unit 
   let ids := mkConst ``ScalarABI.CScalar
   let payload ← emit (name ++ `payload)
     (mkApp3 (mkConst ``payload) ids (mkNatLit n) arms)
-  let inner ← labels names
-  let (recVal, outer) ← if stx[1].isNone then pure (payload, inner) else do
-    let tag ← codes name ind.ctors stx[1]
+  let (recVal, outer) ← match tag? with
+  | none => pure (payload, inner)
+  | some tag => do
     let record ← mkAppM ``tagged #[tag, ← mkAppM ``CLayout.Record.members #[payload]]
     let outer ← labels #[("tag", mkConst ``LayoutTree.Names.anonymous), ("payload", inner)]
     pure (record, outer)

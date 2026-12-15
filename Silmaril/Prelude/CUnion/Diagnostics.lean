@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Prelude.CUnion.Defs
 import Silmaril.Prelude.CUnion.Derive
+meta import Lean.Elab.Command
 
 /-! Malformed declarations must leave no partial union API. -/
 
@@ -51,6 +52,52 @@ attribute [c_union tagged Float [1,2]] Msg
 #guard_msgs in
 @[c_union] inductive Dep where
   | mk (x : UInt8) (y : Fin x.toNat)
+
+namespace Silmaril.CUnion.Diagnostics
+
+public inductive PublicArms where | a.b | c.b | «a.b»
+
+/-- error: unknown constructor 'b' -/
+#guard_msgs in
+attribute [c_union tagged UInt8 (b = 31, «a.b» = 2)] PublicArms
+
+/-- error: duplicate constructor 'a.b' -/
+#guard_msgs in
+attribute [c_union tagged UInt8 (a.b = 1, a.b = 2)] PublicArms
+
+private inductive Shadow where | b | a.b | «a.b»
+
+/-- error: missing tag for 'a.b' -/
+#guard_msgs in
+attribute [c_union tagged UInt8 (b = 1, «a.b» = 2)] Shadow
+
+private inductive Quoted where | «a.b»
+
+/-- error: unknown constructor 'a.b' -/
+#guard_msgs in
+attribute [c_union tagged UInt8 (a.b = 2)] Quoted
+
+private inductive DuplicateFields where | pair (x : UInt8) (x : UInt16)
+
+/-- error: ambiguous C union member label 'x' -/
+#guard_msgs in
+attribute [c_union] DuplicateFields
+
+-- Check actual declaration names (including private prefixes), even if a
+-- declaration would fail to elaborate or an asynchronous task left an axiom.
+open Lean Elab Command in
+run_cmd do
+  let env := (← getEnv).setExporting false
+  for t in [``Msg, ``PublicArms, ``Shadow, ``Quoted, ``DuplicateFields] do
+    for suffix in [`variant, `payload, `tags, `tagValue, `record, `instHasType,
+        `instHasNames, `instHasLayout, `instHasLayoutTree, `instHasLayoutTreeIn] do
+      if env.contains (t ++ suffix) then throwError "failed derivation left {t ++ suffix}"
+
+attribute [c_union tagged UInt8 (a.b = 3, b = 1, «a.b» = 2)] Shadow
+example : Shadow.tagValue (Shadow.variant Shadow.b) = 1 := rfl
+example : Shadow.tagValue (Shadow.variant Shadow.a.b) = 3 := rfl
+
+end Silmaril.CUnion.Diagnostics
 
 -- Only the runtime header is public. There is no other import exposing the tree helpers.
 @[expose] public section

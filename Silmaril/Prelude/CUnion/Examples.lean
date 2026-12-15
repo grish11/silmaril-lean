@@ -61,4 +61,40 @@ example : labelPath (treeOf Row) [1,1,1,1] = ["cell","payload","bytes","data"] :
 example : labelPath (treeIn Target.win64 Cell) [1,0,0] = ["payload","numeric","integer"] :=
   by decide +kernel
 
+namespace Qualified
+
+@[c_union tagged UInt16 (c.b = 7, «a.b» = 2, a.b = 31)]
+inductive Message where
+  | a.b (v : UInt8)
+  | c.b (v : UInt16)
+  | «a.b» (v : UInt32)
+
+example (v : UInt8) : Message.tagValue (Message.variant (Message.a.b v)) = 31 := rfl
+example (v : UInt16) : Message.tagValue (Message.variant (Message.c.b v)) = 7 := rfl
+example (v : UInt32) : Message.tagValue (Message.variant (Message.«a.b» v)) = 2 := rfl
+example : ([0,1,2].map fun i => labelPath (treeOf Message) [1,i]) =
+    [["payload","a.b"], ["payload","c.b"], ["payload","«a.b»"]] := by decide +kernel
+
+@[c_union tagged UInt16 (c.b = 7, «a.b» = 2, a.b = 31)]
+private inductive Reordered where
+  | «a.b» (v : UInt32)
+  | a.b (v : UInt8)
+  | c.b (v : UInt16)
+
+example : Reordered.tags.index? 2 = some 0 ∧ Reordered.tags.index? 31 = some 1 ∧
+    Reordered.tags.index? 7 = some 2 := by decide +kernel
+example : ([0,1,2].map fun i => labelPath (treeIn Target.i386SysV Reordered) [1,i]) =
+    [["payload","«a.b»"], ["payload","a.b"], ["payload","c.b"]] := by decide +kernel
+
+@[c_union]
+private inductive Bare where
+  | a.b (v : UInt8)
+  | c.b (v : UInt16)
+  | «a.b» (v : UInt32)
+
+example : ([0,1,2].map fun i => labelPath (treeOf Bare) [i]) =
+    [["a.b"], ["c.b"], ["«a.b»"]] := by decide +kernel
+
+end Qualified
+
 end Silmaril.CUnion.Examples
