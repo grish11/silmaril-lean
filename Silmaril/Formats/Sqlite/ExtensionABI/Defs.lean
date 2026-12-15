@@ -50,32 +50,24 @@ end V35004
 namespace V35103
 
 export Stable (sqlite3_loadext_entry)
+export Silmaril.SqliteABI.V35103 (build)
 
 def slots := Stable.slots ++ additions
 
 abbrev table := Table.v35103
 abbrev sqlite3_api_routines := Object table
 
-def build : Build :=
-  ⟨"3.51.3", 3051003,
-   "2026-03-13 10:38:09 737ae4a34738ffa0c3ff7f9bb18df914dd1cad163f28fd6b6e114a344fe6d618",
-   ["SQLITE_THREADSAFE=1"]⟩
-
 end V35103
 
 namespace V35304
 
 export Stable (sqlite3_loadext_entry)
+export Silmaril.SqliteABI.V35304 (build)
 
 def slots := V35103.slots ++ additions
 
 abbrev table := Table.v35304
 abbrev sqlite3_api_routines := Object table
-
-def build : Build :=
-  ⟨"3.53.4", 3053004,
-   "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc",
-   ["SQLITE_THREADSAFE=1"]⟩
 
 end V35304
 
