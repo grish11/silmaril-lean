@@ -97,6 +97,11 @@ with their hypotheses, especially where a status table predates a proof.
   pool equality. Of the 15 fields, `Thread.PoolLawGoals` proves
   `newlockDestroy`, `acquireAcquire` and `acquireRelease`. The pin leaves
   the full instance open.
+- **Lock precision.** In the pinned model, `LocksPrecise sem p` means
+  that the formula of every lock cell in `p` is precise. For example,
+  `Machine.TEq.refl` needs this property of the current part and of
+  every part satisfying any formula. Release safety alone does not
+  supply those hypotheses at this pin.
 - **Observations.** `Std.CEq.exits_ctx_std_inner` gives matching exits and
   absence of faults in typed contexts. `Machine.TEq.equivS_of_depth`
   proves full pool equivalence at bounded thread depth. The unbounded
@@ -163,6 +168,12 @@ transitively, including private and generated declarations. It accepts
 only `propext`, `Classical.choice` and `Quot.sound`. Kernel replay also
 checks dependencies. These commands require only this checkout and its
 pinned dependencies.
+
+The source has 8,658 distinct public theorem names. Kernel counts also
+include generated declarations and the separately checked proof helpers.
+Compiler-generated matchers and size lemmas are toolchain dependent.
+The checked derivation and soundness proof in `Ref.Sound` are included
+directly. Building them does not run the source's `lean/tools/gen_sound.py`.
 
 ## Sources cited by the development
 
