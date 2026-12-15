@@ -1,5 +1,7 @@
 module
 
+import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Source
+
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.Defs
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericSource.Thms
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumSig.Thms
@@ -45,5 +47,11 @@ theorem valid (name : String) (h : Body F.entry (.int F.result) xs ws) :
 theorem decompile (name : String) (h : Body F.entry (.int F.result) xs ws) :
     Convert.decompile (F.core name (Fold.flattenList xs)) = .ok (F.ast name ws) :=
   Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.decompile name h
+
+/-- The ordinary renderer and both parser entries recover the entire frame up to locations. -/
+theorem parse (name : String) (h : Body F.entry (.int F.result) xs ws) :
+    ∃ text p, Render.render (F.ast name ws) = .ok text ∧ parseString text = .ok p ∧
+      parseBytes text.toUTF8 = .ok p ∧ relocModule Loc.dummy p = F.ast name ws :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.parse name h
 
 end Silmaril.Wasm.Wax.Full.Decompile.Param.NumericBody.Frame

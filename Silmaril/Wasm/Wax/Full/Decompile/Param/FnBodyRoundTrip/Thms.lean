@@ -1,5 +1,8 @@
 module
 
+public import Silmaril.Wasm.Wax.Full.Decompile.Param.FnBodyRoundTrip.Named
+import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.FnBodyRoundTrip.Named
+
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.FnBodyRoundTrip.Defs
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.FieldRoundTrip.Thms
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.ParamFnBodyRoundTrip
@@ -186,5 +189,13 @@ theorem parseBytes_render_mixedFn (rts : List (FieldSeg × String))
     ∃ s p, Render.render (rts.map (fun p => p.1.target)) = .ok s ∧ parseBytes s.toUTF8 = .ok p ∧
       relocModule Loc.dummy p = rts.map (fun p => p.1.target) :=
   parseString_render_mixedFn rts h
+
+open FuncTypeParamsRoundTrip in
+/-- Ordinary exported function field with any list of named parameters. -/
+theorem named_field (name f tn : String) (ps : List SParam) (t : Wasm.IntType)
+    (s : BodyStmt) (ss : List BodyStmt) (hn : NamesOk (namedItems ps))
+    (hf : IdentOk f ':' = true) (ht : IdentOk tn '(' = true) (hs : ∀ x ∈ s :: ss, StmtRT x) :
+    ∃ seg text, FieldRT seg text ∧ seg.target = namedTarget name f tn ps t (fbWax s ss) :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.FnBodyRoundTrip.named_field name f tn ps t s ss hn hf ht hs
 
 end Silmaril.Wasm.Wax.Full.Decompile.Param.FnBodyRoundTrip

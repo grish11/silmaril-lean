@@ -81,17 +81,17 @@ theorem digit_ok {d : Char} (h : d.isDigit = true) :
   revert k
   decide
 
-theorem no_f_underscore : fixedTokens.all (fun p => !(p.1.toList.take 2 == ['f', '_'])) = true := by
-  decide
+private theorem no_indexed (ch : Char) (hh : ch = 'f' ∨ ch = 'x') : fixedTokens.all (fun p => !(p.1.toList.take 2 == [ch, '_'])) = true := by
+  rcases hh with rfl | rfl <;> decide
 
-theorem noLonger_fname (ds : List Char) (c : Char) : NoLonger ('f' :: '_' :: ds) c = true := by
+private theorem noLonger_indexed (ch : Char) (hh : ch = 'f' ∨ ch = 'x') (ds : List Char) (c : Char) : NoLonger (ch :: '_' :: ds) c = true := by
   unfold NoLonger
   rw [List.all_eq_true]
   intro p hp
-  have h := List.all_eq_true.mp no_f_underscore p hp
+  have h := List.all_eq_true.mp (no_indexed ch hh) p hp
   simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true']
   right
-  cases hpre : (('f' :: '_' :: ds) ++ [c]).isPrefixOf p.1.toList with
+  cases hpre : ((ch :: '_' :: ds) ++ [c]).isPrefixOf p.1.toList with
   | false => rfl
   | true =>
     exfalso
@@ -99,24 +99,24 @@ theorem noLonger_fname (ds : List Char) (c : Char) : NoLonger ('f' :: '_' :: ds)
     rw [← hu] at h
     simp at h
 
-theorem not_fixed_fname (ds : List Char) :
-    (fixedTokens.map (·.1)).contains (String.ofList ('f' :: '_' :: ds)) = false := by
+private theorem not_fixed_indexed (ch : Char) (hh : ch = 'f' ∨ ch = 'x') (ds : List Char) :
+    (fixedTokens.map (·.1)).contains (String.ofList (ch :: '_' :: ds)) = false := by
   rw [Bool.eq_false_iff]
   intro hc
   simp only [List.contains_iff_mem, List.mem_map] at hc
   obtain ⟨p, hp, he⟩ := hc
-  have h := List.all_eq_true.mp no_f_underscore p hp
+  have h := List.all_eq_true.mp (no_indexed ch hh) p hp
   rw [he] at h
   simp at h
 
-theorem identOk_fname (ds : List Char) (hd : ∀ d ∈ ds, d.isDigit = true) (c : Char)
+private theorem identOk_indexed (ch : Char) (hh : ch = 'f' ∨ ch = 'x') (ds : List Char) (hd : ∀ d ∈ ds, d.isDigit = true) (c : Char)
     (hc : idCont c = false) :
-    IdentOk (String.ofList ('f' :: '_' :: ds)) c = true := by
+    IdentOk (String.ofList (ch :: '_' :: ds)) c = true := by
   have hall : ∀ d ∈ ds, idCont d = true ∧ d.toNat < 128 := fun d h =>
     ⟨(digit_ok (hd d h)).1, (digit_ok (hd d h)).2.1⟩
-  simp only [IdentOk, String.toList_ofList, not_fixed_fname, noLonger_fname, hc]
-  simp [List.all_eq_true, PlainStart]
-  exact ⟨⟨⟨by decide, by decide⟩, by decide, (fun x hx => (hall x hx).1)⟩,
+  simp only [IdentOk, String.toList_ofList, not_fixed_indexed ch hh, noLonger_indexed ch hh, hc]
+  rcases hh with rfl | rfl <;> simp [List.all_eq_true, PlainStart] <;>
+    exact ⟨⟨⟨by decide, by decide⟩, by decide, (fun x hx => (hall x hx).1)⟩,
     (fun x hx => (hall x hx).2)⟩
 
 theorem funcName_eq (i : Nat) :
@@ -128,7 +128,19 @@ theorem funcName_eq (i : Nat) :
 
 theorem identOk_funcName (i : Nat) : IdentOk (Convert.funcName i) ':' = true := by
   rw [funcName_eq]
-  exact identOk_fname _ (fun d hd => Nat.isDigit_of_mem_toDigits (by decide) (by decide) hd) _
+  exact identOk_indexed _ (.inl rfl) _ (fun d hd => Nat.isDigit_of_mem_toDigits (by decide) (by decide) hd) _
+    (by decide)
+
+theorem localName_eq (i : Nat) :
+    Convert.localName i = String.ofList ('x' :: '_' :: Nat.toDigits 10 i) := by
+  simp only [Convert.localName, Nat.toString_eq_repr, Nat.repr_eq_ofList_toDigits]
+  apply String.toList_inj.mp
+  simp [String.toList_append]
+  rfl
+
+theorem identOk_localName (i : Nat) : IdentOk (Convert.localName i) ':' = true := by
+  rw [localName_eq]
+  exact identOk_indexed _ (.inr rfl) _ (fun d hd => Nat.isDigit_of_mem_toDigits (by decide) (by decide) hd) _
     (by decide)
 
 theorem supported_ktreesRts (fs : List (String × KFn)) :

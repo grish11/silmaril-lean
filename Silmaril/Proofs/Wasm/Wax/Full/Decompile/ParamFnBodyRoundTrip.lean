@@ -188,33 +188,35 @@ theorem fieldCursor_fn (exp : Option String) (f tn : String) (t : IntType) (s : 
 
 /-! ## The function field's lexer segment -/
 
+open Silmaril.Wasm.Wax.Full.Decompile.Param.FuncTypeParamsParse
+
+def headKinds (f tn : String) (ps : List PItem) (t : IntType) : List Token :=
+  [.ident f, .colon, .ident tn, .lparen] ++ pListToks ps ++
+    [.rparen, .arrow, .ident (tyName t), .lbrace]
+
 open Silmaril.Wasm.Wax.Full.Lex Silmaril.Proofs.Wasm.Wax.Full.LexInt.Steps in
 open Silmaril.Proofs.Wasm.Wax.Full.LexInt.OpTree (seg_fixed seg_space) in
 open Silmaril.Wasm.Wax.Full.Decompile.Param.FieldRoundTrip in
 open Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.FieldRoundTrip in
 open Silmaril.Wasm.Wax.Full.Decompile.Param.FuncTypeParamsParse in
 open Silmaril.Wasm.Wax.Full.Decompile.Param.FuncTypeParamsRoundTrip in
-/-- **The header** `fn f: tn(x_0: T, x_1: T) -> T {`, before a newline. -/
-theorem seg_fnHead {src : LexSource} (f tn : String) (t : IntType) (hf : IdentOk f ':' = true)
+/-- A function header with a parameter list, before a newline. -/
+theorem seg_fnHeadP {src : LexSource} (f tn : String) (t : IntType) (ps : List PItem) (hnm : NamesOk ps) (hf : IdentOk f ':' = true)
     (htn : IdentOk tn '(' = true) {pre X : List Char}
     (hX : src.chars.toList = pre ++ ['f', 'n', ' '] ++ f.toList ++ [':', ' '] ++ tn.toList ++
-      ['('] ++ (pListText [(some "x_0", sty t), (some "x_1", sty t)]).toList ++
+      ['('] ++ (pListText ps).toList ++
       [')', ' ', '-', '>', ' '] ++ (tyName t).toList ++ [' ', '{'] ++ '\n' :: X) :
     ∃ n, RunSeg src pre.length (pre.length + (3 + f.length + 2 + tn.length + 1 +
-      (pListText [(some "x_0", sty t), (some "x_1", sty t)]).length + 5 + (tyName t).length + 2))
-      n (.fn :: fnHeadToks f tn t) := by
+      (pListText ps).length + 5 + (tyName t).length + 2))
+      n (.fn :: headKinds f tn ps t) := by
   obtain ⟨f0, fr, hfl, hf1, hf2⟩ := identOk_head hf
   obtain ⟨n0, nr, hnl, hn1, hn2⟩ := identOk_head htn
-  generalize hPL : (pListText [(some "x_0", sty t), (some "x_1", sty t)]).toList = PL at hX
-  have hPLe : PL = (pListText [(some "x_0", sty t), (some "x_1", sty t)]).toList := hPL.symm
+  generalize hPL : (pListText ps).toList = PL at hX
+  have hPLe : PL = (pListText ps).toList := hPL.symm
   obtain ⟨y0, yr, hyl⟩ : ∃ y0 yr, (tyName t).toList = y0 :: yr ∧ y0 = 'i' := by
     cases t
     · exact ⟨'i', _, rfl, rfl⟩
     · exact ⟨'i', _, rfl, rfl⟩
-  have hnm : NamesOk [(some "x_0", sty t), (some "x_1", sty t)] := by
-    intro p hp x hx
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl <;> simp only [Option.some.injEq] at hx <;> subst hx <;> decide
   have hty : IdentOk (tyName t) ' ' = true := by cases t <;> decide
   have s1 := seg_kw (src := src) (kw := "fn") (k := .fn) (pre := pre)
     (post := f.toList ++ [':', ' '] ++ tn.toList ++ ['('] ++ PL ++ [')', ' ', '-', '>', ' '] ++
@@ -239,14 +241,14 @@ theorem seg_fnHead {src : LexSource} (f tn : String) (t : IntType) (hf : IdentOk
     htn (by rw [hX]; simp)
   obtain ⟨cx, tlx, hcx, hcx'⟩ :=
     Proofs.Wasm.Wax.Full.Decompile.Param.FuncTypeParamsRoundTrip.after_lparenP
-    [(some "x_0", sty t), (some "x_1", sty t)] hnm
+    ps hnm
     ([' ', '-', '>', ' '] ++ (tyName t).toList ++ [' ', '{'] ++ '\n' :: X)
   rw [← hPLe] at hcx
   have s7 := Proofs.Wasm.Wax.Full.Decompile.Param.FuncTypeParamsRoundTrip.seg_lparen_any
     (src := src) (pre := pre ++ ['f', 'n', ' '] ++ f.toList ++ [':', ' '] ++ tn.toList)
     (c := cx) (post := tlx) (by rw [hX, ← hcx]; simp) hcx'
   obtain ⟨n8, s8⟩ := Proofs.Wasm.Wax.Full.Decompile.Param.FuncTypeParamsRoundTrip.seg_pList
-    (src := src) [(some "x_0", sty t), (some "x_1", sty t)]
+    (src := src) ps
     (pre ++ ['f', 'n', ' '] ++ f.toList ++ [':', ' '] ++ tn.toList ++ ['('])
     ([' ', '-', '>', ' '] ++ (tyName t).toList ++ [' ', '{'] ++ '\n' :: X) hnm
     (by rw [hX, ← hPLe]; simp)
@@ -279,7 +281,7 @@ theorem seg_fnHead {src : LexSource} (f tn : String) (t : IntType) (hf : IdentOk
   have hfL : f.toList.length = f.length := String.length_toList
   have hnL : tn.toList.length = tn.length := String.length_toList
   have hyL : (tyName t).toList.length = (tyName t).length := String.length_toList
-  have hPLL : PL.length = (pListText [(some "x_0", sty t), (some "x_1", sty t)]).length := by
+  have hPLL : PL.length = (pListText ps).length := by
     rw [hPLe]; exact String.length_toList
   have hfr : f.length = fr.length + 1 := by rw [← hfL, hfl]; simp
   have hnr : tn.length = nr.length + 1 := by rw [← hnL, hnl]; simp
@@ -291,7 +293,24 @@ theorem seg_fnHead {src : LexSource} (f tn : String) (t : IntType) (hf : IdentOk
     s1 s2 (by omega)) s3 (by omega)) s4 (by omega)) s5 (by omega)) s6 (by omega)) s7 (by omega))
     s8 (by omega)) s9 (by omega)) s10 (by omega)) s11 (by omega)) s12 (by omega)) s13 (by omega))
     s14 (by omega)) s15 (by omega)).congr rfl (by omega) rfl ?_⟩
-  simp [fnHeadToks, pListToks, pItemToks, sty_name]
+  simp [headKinds]
+
+open Silmaril.Wasm.Wax.Full.Lex Silmaril.Wasm.Wax.Full.Decompile.Param.FieldRoundTrip
+  Silmaril.Wasm.Wax.Full.Decompile.Param.FuncTypeParamsRoundTrip in
+theorem seg_fnHead {src : LexSource} (f tn : String) (t : IntType) (hf : IdentOk f ':' = true)
+    (htn : IdentOk tn '(' = true) {pre X : List Char}
+    (hX : src.chars.toList = pre ++ ['f', 'n', ' '] ++ f.toList ++ [':', ' '] ++ tn.toList ++
+      ['('] ++ (pListText [(some "x_0", sty t), (some "x_1", sty t)]).toList ++
+      [')', ' ', '-', '>', ' '] ++ (tyName t).toList ++ [' ', '{'] ++ '\n' :: X) :
+    ∃ n, RunSeg src pre.length (pre.length + (3 + f.length + 2 + tn.length + 1 +
+      (pListText [(some "x_0", sty t), (some "x_1", sty t)]).length + 5 + (tyName t).length + 2))
+      n (.fn :: fnHeadToks f tn t) := by
+  have hnm : NamesOk [(some "x_0", sty t), (some "x_1", sty t)] := by
+    intro p hp x hx
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl <;> simp only [Option.some.injEq] at hx <;> subst hx <;> decide
+  simpa only [headKinds, pListToks, pItemToks, sty_name, List.cons_append, List.nil_append,
+    fnHeadToks] using seg_fnHeadP f tn t _ hnm hf htn hX
 
 open Silmaril.Wasm.Wax.Full.Decompile.Param.FuncTypeParamsRoundTrip in
 theorem pList_two (t : IntType) :
@@ -317,30 +336,30 @@ open Silmaril.Wasm.Wax.Full.Lex Silmaril.Proofs.Wasm.Wax.Full.LexInt.Steps in
 open Silmaril.Wasm.Wax.Full.Decompile.Param.FieldRoundTrip in
 open Silmaril.Wasm.Wax.Full.Decompile.Param.FuncTypeParamsRoundTrip in
 /-- **The field after its attribute**: header, body run and closing brace. -/
-theorem seg_fnRest {src : LexSource} (f tn : String) (t : IntType) (s : BodyStmt)
+theorem seg_fnRestP {src : LexSource} (f tn : String) (t : IntType) (ps : List PItem) (hnm : NamesOk ps) (s : BodyStmt)
     (ss : List BodyStmt) (hf : IdentOk f ':' = true) (htn : IdentOk tn '(' = true)
     (hs : ∀ x ∈ s :: ss, StmtLex x.lex) {pre X : List Char}
     (hX : src.chars.toList = pre ++ (['f', 'n', ' '] ++ f.toList ++ [':', ' '] ++ tn.toList ++
-      ['('] ++ (pListText [(some "x_0", sty t), (some "x_1", sty t)]).toList ++
+      ['('] ++ (pListText ps).toList ++
       [')', ' ', '-', '>', ' '] ++ (tyName t).toList ++ [' ', '{'] ++
       '\n' :: (List.replicate 4 ' ' ++ fbLit s ss ++ ";\n}\n".toList)) ++ X) :
     ∃ n, RunSeg src pre.length (pre.length + (['f', 'n', ' '] ++ f.toList ++ [':', ' '] ++
-      tn.toList ++ ['('] ++ (pListText [(some "x_0", sty t), (some "x_1", sty t)]).toList ++
+      tn.toList ++ ['('] ++ (pListText ps).toList ++
       [')', ' ', '-', '>', ' '] ++ (tyName t).toList ++ [' ', '{'] ++
       '\n' :: (List.replicate 4 ' ' ++ fbLit s ss ++ ";\n}\n".toList)).length) n
-      (.fn :: fnHeadToks f tn t ++ fbKinds s ss ++ [.rbrace]) := by
+      (.fn :: headKinds f tn ps t ++ fbKinds s ss ++ [.rbrace]) := by
   have hs0 : StmtLex s.lex := hs s (by simp)
   have hss : ∀ e ∈ ss.map BodyStmt.lex, StmtLex e := by
     intro e he
     obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
     exact hs x (by simp [hx])
   generalize hH : ['f', 'n', ' '] ++ f.toList ++ [':', ' '] ++ tn.toList ++ ['('] ++
-    (pListText [(some "x_0", sty t), (some "x_1", sty t)]).toList ++
+    (pListText ps).toList ++
     [')', ' ', '-', '>', ' '] ++ (tyName t).toList ++ [' ', '{'] = H at hX ⊢
-  obtain ⟨n1, s1⟩ := seg_fnHead (src := src) f tn t hf htn (pre := pre)
+  obtain ⟨n1, s1⟩ := seg_fnHeadP (src := src) f tn t ps hnm hf htn (pre := pre)
     (X := List.replicate 4 ' ' ++ fbLit s ss ++ ";\n}\n".toList ++ X) (by rw [hX, ← hH]; simp)
   have hHL : H.length = 3 + f.length + 2 + tn.length + 1 +
-      (pListText [(some "x_0", sty t), (some "x_1", sty t)]).length + 5 +
+      (pListText ps).length + 5 +
       (tyName t).length + 2 := by
     rw [← hH]; simp [String.length_toList]; omega
   rw [← hHL] at s1
@@ -365,6 +384,27 @@ theorem seg_fnRest {src : LexSource} (f tn : String) (t : IntType) (s : BodyStmt
   · simp only [List.length_append, List.length_cons, List.length_replicate, hFL]
     simp; omega
   · simp [fbKinds]
+
+open Silmaril.Wasm.Wax.Full.Lex Silmaril.Wasm.Wax.Full.Decompile.Param.FieldRoundTrip
+  Silmaril.Wasm.Wax.Full.Decompile.Param.FuncTypeParamsRoundTrip in
+theorem seg_fnRest {src : LexSource} (f tn : String) (t : IntType) (s : BodyStmt)
+    (ss : List BodyStmt) (hf : IdentOk f ':' = true) (htn : IdentOk tn '(' = true)
+    (hs : ∀ x ∈ s :: ss, StmtLex x.lex) {pre X : List Char}
+    (hX : src.chars.toList = pre ++ (['f', 'n', ' '] ++ f.toList ++ [':', ' '] ++ tn.toList ++
+      ['('] ++ (pListText [(some "x_0", sty t), (some "x_1", sty t)]).toList ++
+      [')', ' ', '-', '>', ' '] ++ (tyName t).toList ++ [' ', '{'] ++
+      '\n' :: (List.replicate 4 ' ' ++ fbLit s ss ++ ";\n}\n".toList)) ++ X) :
+    ∃ n, RunSeg src pre.length (pre.length + (['f', 'n', ' '] ++ f.toList ++ [':', ' '] ++
+      tn.toList ++ ['('] ++ (pListText [(some "x_0", sty t), (some "x_1", sty t)]).toList ++
+      [')', ' ', '-', '>', ' '] ++ (tyName t).toList ++ [' ', '{'] ++
+      '\n' :: (List.replicate 4 ' ' ++ fbLit s ss ++ ";\n}\n".toList)).length) n
+      (.fn :: fnHeadToks f tn t ++ fbKinds s ss ++ [.rbrace]) := by
+  have hnm : NamesOk [(some "x_0", sty t), (some "x_1", sty t)] := by
+    intro p hp x hx
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl <;> simp only [Option.some.injEq] at hx <;> subst hx <;> decide
+  simpa only [headKinds, pListToks, pItemToks, sty_name, List.cons_append, List.nil_append,
+    fnHeadToks] using seg_fnRestP f tn t _ hnm s ss hf htn hs hX
 
 open Silmaril.Wasm.Wax.Full.Decompile.Param.FieldRoundTrip in
 /-- **The rendered function field is a context-free lexer segment.** -/
