@@ -17,6 +17,9 @@ private theorem enough (t : Trail) (p : Tree) (c : Cursor) :
     bindings p.layout + 3 * depth p.layout ≤ (bodyBytesAt t c p).length := by
   induction p generalizing t c with
   | step | exit => simp [Tree.layout, bindings, depth]
+  | before _ p ih =>
+    have := ih t c
+    simp only [Tree.layout, bodyBytesAt, List.length_append]; omega
   | op a p ih =>
     have := ih t (advance c a)
     cases a <;> simp only [Tree.layout, bindings, depth, bodyBytesAt, bytesOfPair,

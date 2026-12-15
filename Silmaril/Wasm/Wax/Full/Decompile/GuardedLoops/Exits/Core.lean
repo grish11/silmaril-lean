@@ -31,11 +31,17 @@ inductive Tree where
   | nest (inner rest : Tree)
   | bare (inner rest : Tree)
   | step
+  | before (index : Nat) (rest : Tree)
   deriving DecidableEq, Repr
+
+/-- Keep the old terminal encoding when there are no more source statements. -/
+def Tree.prependExit (i : Nat) (p : Tree) : Tree :=
+  if p = .step then .exit i else .before i p
 
 /-- Forget branch choices for the existing slot allocator. -/
 def Tree.layout : Tree → Plan
   | .exit _ | .step => .exit
+  | .before _ p => p.layout
   | .op a p => .op a p.layout
   | .bare q p | .nest q p => .child q.layout p.layout
 
@@ -45,10 +51,11 @@ def fromPlan : Plan → Tree
   | .op a p => .op a (fromPlan p)
   | .child q p => .bare (fromPlan q) (fromPlan p)
 
-/-- Count only source blocks. The stricter profile requires an exit when a block is visible. -/
+/-- Count only source blocks. The previous strict profile allows only terminal exits. -/
 def ScopedWith (requireExit : Bool) : Nat → Tree → Prop
   | n, .exit i => i < n
   | n, .step => if requireExit then n = 0 else True
+  | n, .before i p => if requireExit then False else i < n ∧ p ≠ .step ∧ ScopedWith requireExit n p
   | n, .op _ p => ScopedWith requireExit n p
   | n, .bare q p => ScopedWith requireExit n q ∧ ScopedWith requireExit n p
   | n, .nest q p => ScopedWith requireExit (n + 1) q ∧ ScopedWith requireExit n p
@@ -59,13 +66,14 @@ abbrev RequiredExits := ScopedWith true
 /-- The pre-existing mixed grammar has a source exit at every terminal. -/
 def Tree.exitLast : Tree → Prop
   | .exit _ => True
-  | .step => False
+  | .step | .before _ _ => False
   | .op _ p => p.exitLast
   | .bare q p | .nest q p => q.exitLast ∧ p.exitLast
 
 def largestAt (t : Trail) : Tree → Nat
   | .exit i => t.distance i
   | .step => 0
+  | .before i p => max (t.distance i) (largestAt t p)
   | .op _ p => largestAt t p
   | .nest q p => max (largestAt (.wrapped t) q) (largestAt t p)
   | .bare q p => max (largestAt (.bare t) q) (largestAt t p)
@@ -90,6 +98,7 @@ def coreUpdate (a : Nat) : List Wasm.Instr :=
 def numericAt (t : Trail) (c : Cursor) : Tree → List Target.BInstr
   | .step => updateOnly c.active
   | .exit i => terminal c.active (t.distance i)
+  | .before i p => .localGet 1 :: .brIf (t.distance i) :: numericAt t c p
   | .op a p => Slots.pair (R := .binary) id (edge c a) ++ numericAt t (advance c a) p
   | .nest q p => enclose c.active (numericAt (.wrapped t) c q) :: numericAt t (leave c (finish c q.layout)) p
   | .bare q p => wrap c.active (numericAt (.bare t) c q) :: numericAt t (leave c (finish c q.layout)) p
@@ -107,6 +116,7 @@ def payload (p : Tree) (w : Root := .wrapped) : Target.Module :=
 def instructionsAt (t : Trail) (c : Cursor) : Tree → List Wasm.Instr
   | .step => coreUpdate c.active
   | .exit i => tailCode c.active (t.distance i)
+  | .before i p => .localGet (Slots.idx 1) :: .brIf (labelIdx (t.distance i)) :: instructionsAt t c p
   | .op a p => Slots.corePair (edge c a) ++ instructionsAt t (advance c a) p
   | .nest q p => .block .empty [frame c.active (instructionsAt (.wrapped t) c q)] ::
       instructionsAt t (leave c (finish c q.layout)) p
@@ -125,8 +135,9 @@ def core (p : Tree) (w : Root := .wrapped) : Wasm.Module :=
       coreCode p w⟩] }
 
 def recognizeAt (t : Trail) (c : Cursor) (n : Nat) : List Target.BInstr → Option Tree
-  | [.localGet 1, .brIf d, .localGet a, .localGet 1, .binOp (.i32 .sub), .localSet b, .br 1] =>
-      if a = c.active ∧ b = a then (t.locate n d).map Tree.exit else none
+  | .localGet 1 :: .brIf d :: ts => do
+      let i ← t.locate n d
+      return Tree.prependExit i (← recognizeAt t c n ts)
   | [.localGet a, .localGet 1, .binOp (.i32 .sub), .localSet b, .br 1] =>
       if a = c.active ∧ b = a then some .step else none
   | .localGet i :: .localSet j :: ts => do

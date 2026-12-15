@@ -18,6 +18,7 @@ def updateBytes (a : Nat) : List UInt8 :=
 def bodyBytesAt (t : Trail) (c : Cursor) : Tree → List UInt8
   | .step => updateBytes c.active
   | .exit i => Wire.endBytes c.active (t.distance i)
+  | .before i p => ([0x20, 1, 0x0d] ++ Binary.uleb (t.distance i)) ++ bodyBytesAt t c p
   | .op a p => Wire.bytesOfPair (edge c a) ++ bodyBytesAt t (advance c a) p
   | .nest q p => blockBytes c.active (bodyBytesAt (.wrapped t) c q) ++ bodyBytesAt t (leave c (finish c q.layout)) p
   | .bare q p => Wire.loopBytes c.active (bodyBytesAt (.bare t) c q) ++ bodyBytesAt t (leave c (finish c q.layout)) p

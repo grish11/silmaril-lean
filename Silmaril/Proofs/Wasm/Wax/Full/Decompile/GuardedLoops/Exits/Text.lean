@@ -18,6 +18,8 @@ inductive Printed : List String → Cursor → String → Tree → List TInstr �
   | step {ns} (c x) : Printed ns c x .step (tailText c.active x)
   | exit {ns name i} (c x) : Visible name ns i →
       Printed ns c x (.exit i) ([.localGet (.id "k"), .brIf (.id name)] ++ tailText c.active x)
+  | before {ns c x name i p ts} : Visible name ns i → Printed ns c x p ts →
+      Printed ns c x (.before i p) (.localGet (.id "k") :: .brIf (.id name) :: ts)
   | op {ns c x p ts} (a) : Printed ns (advance c a) x p ts →
       Printed ns c x (.op a p) (pair (R := .text) ref (edge c a) ++ ts)
   | nest {ns c x y name q p is ts} : y ∉ name :: ns → Printed (name :: ns) c y q is →

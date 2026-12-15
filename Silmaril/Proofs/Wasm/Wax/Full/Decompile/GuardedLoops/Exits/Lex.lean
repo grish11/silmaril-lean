@@ -69,6 +69,10 @@ private theorem bodyScript (p : Tree) (d : Nat) (g : Scoped d p) :
     cases d with
     | zero => exact (Nat.not_lt_zero _ g).elim
     | succ d => exact .exit rfl (visible d i (Nat.le_of_lt_succ g))
+  | before i p ih =>
+    cases d with
+    | zero => exact (Nat.not_lt_zero _ g.1).elim
+    | succ d => exact .before rfl (visible d i (Nat.le_of_lt_succ g.1)) g.2.1 (ih _ g.2.2)
   | op a p ih =>
     have hm : (GuardedLoops.Slots.words a).map PTok.full = GuardedLoops.Slots.kinds a := by cases a <;> decide
     simp only [armWords, List.map_append, hm]
@@ -84,7 +88,10 @@ private theorem valid (p : Tree) (d : Nat) (r : List PTok) (h : InProfile r = tr
     InProfile (armWords d p ++ r) = true := by
   induction p generalizing d r with
   | step => exact h
-  | exit i => exact join _ _ (branchValid _) h (by simp [armWords])
+  | exit i => exact join _ _ (branchValid _) h (by simp [armWords, branchWords])
+  | before i p ih =>
+    rw [armWords, List.append_assoc]
+    exact join _ _ (branchValid _) (ih d r h) (by simp [branchWords])
   | op a p ih =>
     rw [armWords, List.append_assoc]
     exact join _ _ (by cases a <;> decide) (ih d r h) (by cases a <;> decide)

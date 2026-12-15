@@ -75,6 +75,8 @@ def typedBlock (x : String) (z : Site) (i : TypedInstr) : TypedInstr :=
 inductive Typed : List String → Tree → Nat → Nat → List TypedInstr → Prop where
   | step {ns} (j) : Typed ns .step j j []
   | exit {ns i x} (z j) : Visible x ns i → Typed ns (.exit i) j (j + 1) [typedBranch x z j]
+  | before {ns i x p j b ts} (z) : Visible x ns i → Typed ns p (j + 1) b ts →
+      Typed ns (.before i p) j b (typedBranch x z j :: ts)
   | op (a z) {ns p j b ts} : Typed ns p (j + Slots.cost a) b ts →
       Typed ns (.op a p) j b (Slots.typed j (a, z) :: ts)
   | nest {ns q p j a b is ts} (x z l) :

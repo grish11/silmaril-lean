@@ -19,7 +19,9 @@ theorem readsTree {t : Trail} (p : Tree) {c : Cursor} {n} (h : c.Valid) (g : Sco
     recognizeAt t c n (numericAt t c p) = some p := by
   induction p generalizing t c n with
   | step => simp [numericAt, updateOnly, recognizeAt]
-  | exit i => simp [numericAt, terminal, recognizeAt, (locateExact t n _ i).mpr ⟨g, rfl⟩]
+  | exit i => simp [numericAt, terminal, recognizeAt, Tree.prependExit, (locateExact t n _ i).mpr ⟨g, rfl⟩]
+  | before i p ih =>
+    simp [numericAt, recognizeAt, (locateExact t n _ i).mpr ⟨g.1, rfl⟩, ih h g.2.2, Tree.prependExit, g.2.1]
   | op a p ih =>
     simp [numericAt, pair, recognizeAt, identifies a c h, ih (Slots.nextValid c h a).1 g]
   | nest q p iq ip | bare q p iq ip =>
@@ -27,10 +29,15 @@ theorem readsTree {t : Trail} (p : Tree) {c : Cursor} {n} (h : c.Valid) (g : Sco
 
 theorem soundTree {t : Trail} (c : Cursor) (n : Nat) (ts : List BInstr) (p : Tree)
     (h : recognizeAt t c n ts = some p) : Scoped n p ∧ ts = numericAt t c p := by
-  fun_induction recognizeAt t c n ts generalizing p <;> simp_all [Option.bind_eq_some_iff, Option.map_eq_some_iff]
-  · obtain ⟨i, hi, rfl⟩ := h
+  fun_induction recognizeAt t c n ts generalizing p <;> simp_all [Option.bind_eq_some_iff]
+  · rename_i ih
+    obtain ⟨i, hi, q, hq, rfl⟩ := h
     obtain ⟨s, rfl⟩ := (locateExact ..).mp hi
-    exact ⟨s, rfl⟩
+    obtain ⟨g, rfl⟩ := ih q hq
+    unfold Tree.prependExit
+    split
+    · subst q; exact ⟨s, rfl⟩
+    · rename_i ne; exact ⟨⟨s, ne, g⟩, rfl⟩
   · cases h; exact ⟨trivial, rfl⟩
   · rename_i c n i j ts ih
     obtain ⟨a, ha, b, hb, rfl⟩ := h
@@ -51,7 +58,7 @@ theorem stepOnly (t : Trail) (c : Cursor) (n a : Nat) :
 
 theorem exitTo (t : Trail) (c : Cursor) (n a d i : Nat) :
     recognizeAt t c n (terminal a d) = some (.exit i) ↔ a = c.active ∧ i < n ∧ d = t.distance i := by
-  by_cases h : a = c.active <;> simp [recognizeAt, terminal, h, Option.map_eq_some_iff, locateExact]
+  by_cases h : a = c.active <;> simp [recognizeAt, terminal, h, Tree.prependExit, Option.bind_eq_some_iff, locateExact]
 
 theorem noTarget (t : Trail) (c : Cursor) (a d : Nat) :
     recognizeAt t c 0 (terminal a d) = none := by
@@ -69,6 +76,11 @@ theorem embedding {t : Trail} {r c} (p : Tree) (h : Within r c p.layout) (hf : 2
     simp [numericAt, instructionsAt, updateOnly, coreUpdate, toTargetInstrs, toTargetInstr, bind, Except.bind,
       valIdx (Nat.lt_of_lt_of_le h.active hf)]
     exact ⟨rfl, rfl, rfl⟩
+  | before i p ih =>
+    simp only [largestAt, max_lt_iff] at hd
+    have j : (labelIdx (t.distance i)).toNat = t.distance i := Nat.mod_eq_of_lt hd.1
+    simp [instructionsAt, numericAt, toTargetInstrs, toTargetInstr, bind, Except.bind, j, ih h hd.2]
+    rfl
   | exit i => exact embed (d := t.distance i) .exit h hf hd
   | op a p ih =>
     simp [instructionsAt, numericAt, corePair, pair, toTargetInstrs, toTargetInstr, bind, Except.bind,

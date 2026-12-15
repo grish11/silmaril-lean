@@ -24,7 +24,7 @@ private theorem marks {ns c x p ts} (h : Printed ns c x p ts) :
     ∃ xs, markers ts = marked xs := by
   induction h with
   | step | exit => exact ⟨[], by simp [markers, marked, tailText, stepCode, preorderList, Target.Instr.preorder]⟩
-  | op a _ ih =>
+  | before _ _ ih | op _ _ ih =>
     obtain ⟨xs, m⟩ := ih
     exact ⟨xs, by simpa [pair, markers, preorderList, Target.Instr.preorder] using m⟩
   | @nest ns c x y nm q p is ts _ _ _ iq ip =>
