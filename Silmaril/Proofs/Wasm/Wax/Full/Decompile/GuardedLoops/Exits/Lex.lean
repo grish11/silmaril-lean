@@ -64,7 +64,7 @@ private theorem branchValid (d : Nat) :
 private theorem bodyScript (p : Tree) (d : Nat) (g : Scoped d p) :
     Lines (names d) p ((armWords d p).map PTok.full) := by
   induction p generalizing d with
-  | step => cases g; exact .step
+  | step => exact .step
   | exit i =>
     cases d with
     | zero => exact (Nat.not_lt_zero _ g).elim

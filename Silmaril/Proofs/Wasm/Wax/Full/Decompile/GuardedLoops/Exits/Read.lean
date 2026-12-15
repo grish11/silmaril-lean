@@ -18,7 +18,7 @@ open Bridge Target
 theorem readsTree {t : Trail} (p : Tree) {c : Cursor} {n} (h : c.Valid) (g : Scoped n p) :
     recognizeAt t c n (numericAt t c p) = some p := by
   induction p generalizing t c n with
-  | step => simp [numericAt, updateOnly, recognizeAt, show n = 0 from g]
+  | step => simp [numericAt, updateOnly, recognizeAt]
   | exit i => simp [numericAt, terminal, recognizeAt, (locateExact t n _ i).mpr ⟨g, rfl⟩]
   | op a p ih =>
     simp [numericAt, pair, recognizeAt, identifies a c h, ih (Slots.nextValid c h a).1 g]
@@ -31,7 +31,7 @@ theorem soundTree {t : Trail} (c : Cursor) (n : Nat) (ts : List BInstr) (p : Tre
   · obtain ⟨i, hi, rfl⟩ := h
     obtain ⟨s, rfl⟩ := (locateExact ..).mp hi
     exact ⟨s, rfl⟩
-  · cases h; exact ⟨rfl, rfl⟩
+  · cases h; exact ⟨trivial, rfl⟩
   · rename_i c n i j ts ih
     obtain ⟨a, ha, b, hb, rfl⟩ := h
     obtain ⟨s, e⟩ := ih a b hb
@@ -44,6 +44,14 @@ theorem soundTree {t : Trail} (c : Cursor) (n : Nat) (ts : List BInstr) (p : Tre
     obtain ⟨u, f⟩ := ip q b hb
     refine ⟨⟨s, u⟩, ?_⟩
     rw [numericAt, ← e, ← f]; rfl
+
+theorem stepOnly (t : Trail) (c : Cursor) (n a : Nat) :
+    recognizeAt t c n (updateOnly a) = some .step ↔ a = c.active := by
+  simp [recognizeAt, updateOnly]
+
+theorem exitTo (t : Trail) (c : Cursor) (n a d i : Nat) :
+    recognizeAt t c n (terminal a d) = some (.exit i) ↔ a = c.active ∧ i < n ∧ d = t.distance i := by
+  by_cases h : a = c.active <;> simp [recognizeAt, terminal, h, Option.map_eq_some_iff, locateExact]
 
 theorem noTarget (t : Trail) (c : Cursor) (a d : Nat) :
     recognizeAt t c 0 (terminal a d) = none := by

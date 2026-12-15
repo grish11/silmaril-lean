@@ -14,7 +14,8 @@ import Silmaril.Wasm.Wax.Full.Fragment.ParseProfile.Thms
 
 /-!
 The root and every child can be bare or wrapped in a named void block.
-With no source block in scope the arm ends in the step alone.
+The arm may end in the step alone in any scope. An explicit conditional
+exit must select a visible source block.
 A bare child shifts all source targets by two.
 A wrapper shifts them by three and adds a target at depth two. The first
 visible binding wins and each generated back edge stays at depth one.
@@ -63,6 +64,15 @@ theorem recognize_iff (c : Slots.Cursor) (h : c.Valid) (n : Nat) (ts : List Targ
     recognize c n ts = some p ↔ Scoped n p ∧ ts = numeric c p :=
   recognize_at_iff .base c h n ts p
 
+/-- Omitting the branch does not change the step's active slot or back edge. -/
+theorem step_only_iff (t : Trail) (c : Slots.Cursor) (n a : Nat) :
+    recognizeAt t c n (updateOnly a) = some .step ↔ a = c.active :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.stepOnly t c n a
+
+theorem exit_to_iff (t : Trail) (c : Slots.Cursor) (n a d i : Nat) :
+    recognizeAt t c n (terminal a d) = some (.exit i) ↔ a = c.active ∧ i < n ∧ d = t.distance i :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.exitTo t c n a d i
+
 /-- Generated frames and the function itself cannot supply a missing source target. -/
 theorem no_source_exit (t : Trail) (c : Slots.Cursor) (a d : Nat) :
     recognizeAt t c 0 (terminal a d) = none :=
@@ -81,9 +91,17 @@ theorem admitted_root_iff (w : Root) (c : Wasm.Module) (p : Tree) (hf : Limits p
     recoverRoot c = some (w, p) ↔ ∃ m, Member p m w ∧ RoundTrip.compileCore m = .ok c :=
   (read_root_iff ..).symm.trans (Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.admitted w c p hf)
 
-/-- Exactly the nonempty source contexts retain the old exit-last grammar everywhere. -/
-theorem exit_last_iff {n p} (s : Scoped n p) : p.exitLast ↔ 0 < n :=
+/-- In the previous profile every terminal has an exit iff the initial scope is nonempty. -/
+theorem exit_last_iff {n p} (s : RequiredExits n p) : p.exitLast ↔ 0 < n :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.oldTerminals s
+
+theorem scoped_of_required {n p} (s : RequiredExits n p) : Scoped n p :=
+  Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.optional s
+
+/-- The exact exit-last subgrammar of the broader profile. -/
+theorem scoped_exit_last_iff {n p} (s : Scoped n p) : p.exitLast ↔ RequiredExits n p ∧ 0 < n := by
+  have old := Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.required s
+  exact ⟨fun h => ⟨old h, (exit_last_iff (old h)).mp h⟩, fun g => (exit_last_iff g.1).mpr g.2⟩
 
 theorem recover_iff (m : Wasm.Module) (p : Tree) :
     recover m = some p ↔ Scoped 1 p ∧ Limits p ∧ m = core p :=
@@ -100,7 +118,7 @@ theorem wrapped_base (c : Slots.Cursor) (p : Tree) :
       largestAt (.wrapped .base) p = largest p :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.uniform c p
 
-/-- The original reader is exactly the restriction to unwrapped children. -/
+/-- The original reader requires a wrapped root, bare children and an exit in every arm. -/
 theorem bare_plan_iff (m : Wasm.Module) (q : Plan) :
     inverse? m = some q ↔ recover m = some (fromPlan q) :=
   Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.bareAgreement m q

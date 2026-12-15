@@ -38,7 +38,21 @@ theorem uniform (c : GuardedLoops.Slots.Cursor) (p : Tree) :
   funext i
   cases i <;> simp [Trail.distance, jump, Nat.mul_add, Nat.add_assoc]
 
-theorem oldTerminals {n p} (g : Scoped n p) : p.exitLast ↔ 0 < n := by
+theorem optional {n p} (g : RequiredExits n p) : Scoped n p := by
+  induction p generalizing n with
+  | exit => exact g
+  | step => trivial
+  | op _ _ ih => exact ih g
+  | bare _ _ iq ip | nest _ _ iq ip => exact ⟨iq g.1, ip g.2⟩
+
+theorem required {n p} (g : Scoped n p) (h : p.exitLast) : RequiredExits n p := by
+  induction p generalizing n with
+  | exit => exact g
+  | step => exact h.elim
+  | op _ _ ih => exact ih g h
+  | bare _ _ iq ip | nest _ _ iq ip => exact ⟨iq g.1 h.1, ip g.2 h.2⟩
+
+theorem oldTerminals {n p} (g : RequiredExits n p) : p.exitLast ↔ 0 < n := by
   induction p generalizing n with
   | step => simp [Tree.exitLast, show n = 0 from g]
   | exit i => exact ⟨fun _ => Nat.lt_of_le_of_lt (Nat.zero_le i) g, fun _ => trivial⟩
@@ -49,7 +63,7 @@ theorem layoutPlan (q : Plan) : (fromPlan q).layout = q := by
   induction q <;> simp_all [Tree.layout, fromPlan]
 
 private theorem admittedPlan (q : Plan) : Scoped 1 (fromPlan q) := by
-  induction q <;> simp_all [Scoped, fromPlan]
+  induction q <;> simp_all [Scoped, ScopedWith, fromPlan]
 
 private theorem bound (q : Plan) (t : Trail) :
     largestAt t (fromPlan q) = t.distance 0 + 2 * depth q := by
