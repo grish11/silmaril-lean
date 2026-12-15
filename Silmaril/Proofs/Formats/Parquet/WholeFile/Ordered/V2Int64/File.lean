@@ -1,10 +1,12 @@
 module
 
+public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Int64.Compatible.Defs
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Int64.Defs
 import Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Int64.Column
 import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Reader.Thms
 import Silmaril.Formats.Parquet.FlatProjection.Events.Open.Thms
-import Silmaril.Formats.Parquet.Snapshot.Footer.Wire.Thms
+import Silmaril.Formats.Parquet.Snapshot.Footer.Thms
+import Silmaril.Formats.Parquet.Footer.Metadata.Wire.Compatible.Thms
 import Silmaril.Formats.Parquet.Snapshot.Thms
 import Silmaril.Formats.Parquet.Reader.Thms
 import Silmaril.Semantics.Relational.Table.Thms
@@ -16,7 +18,9 @@ open Silmaril.Formats Silmaril.Formats.Parquet Silmaril.Relational
 open Silmaril.Formats.Parquet.WholeFile.Ordered.V2Int64
 open Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain (sequenceFin_complete)
 
-variable {l : Limits} (f : File l)
+namespace Compatible
+
+variable {l : Limits} (f : Silmaril.Formats.Parquet.WholeFile.Ordered.V2Int64.Compatible.File l)
 
 private def bindingAt {s : Snapshot.Checked} (md : s.metadata = f.metadata) : Bindings s f.schema :=
   fun i => ⟨i.val, leaf (f.schema.kind i), by rw [md, ← List.getElem?_tail]; simp [f.leaves], rfl, rfl, rfl⟩
@@ -46,7 +50,7 @@ public theorem source :
           FlatColumn.readColumn (bs i) l.column policy (decode l (f.schema.kind i).2) j =
             .ok (f.groups[j].values i) := by
   obtain ⟨s, checked, bytes, footer, md⟩ :=
-    Snapshot.check_flat_typed_wire (Failure := Error) f.framed f.wire f.valid
+    Snapshot.check_flat_typed (Failure := Error) f.framed (Footer.Wire.Compatible.readMetadataPrefix f.wire) f.valid
   refine ⟨s, checked, bytes, footer, md, bindingAt f md, bound f md, fun _ => rfl, ?_⟩
   intro j hj i
   have h := f.ordered.length_eq.symm ▸ hj
@@ -120,5 +124,28 @@ public theorem events :
   refine ⟨?_, s.collect_readAll_success _ _ reads⟩
   rw [Snapshot.Checked.readAll, Reader.readAll_opened]
   simp [Snapshot.Checked.source, through_eos reads, List.map_map, Function.comp_def]
+
+end Compatible
+
+variable {l : Limits} (f : File l)
+
+public theorem source :
+    ∃ s, Snapshot.check (Failure := Error) l.snapshot f.bytes = .ok s ∧
+      s.bytes = f.bytes ∧ s.footer = f.footer ∧ s.metadata = f.metadata ∧
+      ∃ bs, bindLeaves s f.schema = .ok bs ∧ (∀ i, (bs i).columnOrdinal = i.val) ∧
+        ∀ j (hj : j < f.groups.length) i,
+          FlatColumn.readColumn (bs i) l.column policy (decode l (f.schema.kind i).2) j =
+            .ok (f.groups[j].values i) :=
+  Compatible.source (Silmaril.Formats.Parquet.WholeFile.Ordered.V2Int64.Compatible.ofStrict f)
+
+public theorem counts :
+    f.groups.map (·.rowCount) = f.metadata.rowGroups.map (·.numRows.toNat) ∧
+      f.metadata.numRows = (f.denote.rows.length : Int) :=
+  Compatible.counts (Silmaril.Formats.Parquet.WholeFile.Ordered.V2Int64.Compatible.ofStrict f)
+
+public theorem events :
+    readAll l f.schema f.bytes = .ok ⟨f.schema, ⟨f.groups, .eos⟩⟩ ∧
+      (readAll l f.schema f.bytes).collect = .ok ⟨f.denote, .eos⟩ :=
+  Compatible.events (Silmaril.Formats.Parquet.WholeFile.Ordered.V2Int64.Compatible.ofStrict f)
 
 end Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.V2Int64

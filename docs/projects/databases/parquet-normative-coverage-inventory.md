@@ -846,3 +846,32 @@ changes only byte 106 of the strict file. Declaring 47 stored group
 bytes for the same 48-byte chunk preserves the entire batch and EOS
 but fails layout. `File.layout_eos` combines the two results when
 the extra check passes. IPC remains separate.
+
+### Explicit REQUIRED root compatibility
+
+[SchemaElement field 3](https://github.com/apache/parquet-format/blob/04d56f291ff963e98bc37ab8100e2fc133ff583c/src/main/thrift/parquet.thrift#L535-L537)
+must be absent on the root and present on other nodes under the pin.
+The [existing validator](../../../Silmaril/Formats/Parquet/Footer/Validation/Defs.lean)
+also admits an explicit REQUIRED root. The separate
+[compatible wire grammar](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Compatible/Defs.lean)
+adds a group root with exactly three fields, repetition code 0,
+name and child count. The code remains in the projected record.
+[The root laws](../../../Silmaril/Formats/Parquet/Footer/Metadata/Wire/Compatible/Thms.lean)
+exclude OPTIONAL and REPEATED. On a compatible flat schema with
+physical leaves, `strict_iff` characterizes the strict wire grammar
+by omission of the root repetition field.
+
+[`V2Int64.Compatible.ofStrict_preserves`](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int64/Compatible/Thms.lean)
+preserves the original bytes, metadata, ordered batches, table and
+layout condition. Both profiles use the same reader, limits, page
+witnesses and separate layout check. Compatibility is an interoperability
+result outside the pinned root rule when the field is present.
+
+The [original 182-byte PyArrow 26.0.1 file](../../../Silmaril/Formats/Parquet/WholeFile/Ordered/V2Int64/Compatible/Examples.lean)
+has an independent witness without any footer replacement. The root
+occupies [4, 17) relative to the 122-byte footer at [52, 174).
+The record retains the creator and group file offset. The Compact
+index covers the complete encoding statistics, size statistics and
+column orders. Their semantic correctness is outside this profile.
+The same six-slot batch reaches EOS, and layout passes separately.
+No strict witness at these limits admits these bytes.
