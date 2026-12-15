@@ -43,6 +43,31 @@ theorem lock_total (root : A) (g : Heap A) :
   typed_total (Std.prog2_der (Ax := fun _ _ _ _ => False) .tot) (initial_wf g)
     (join_comm (join_emp g)) initial_visible ⟨rfl, rfl⟩
 
+/-- Even a well-formed history can return a superseded value to a different thread. -/
+theorem stale_read (t u x : A) (hu : u ≠ t) :
+    let m := Memory.initial (Heap.single x (.num 0))
+    let m' := m.write t x (.num 1) 1
+    Access m t (Std.writeA x (.num 1)) ∅ PUnit.unit m' ∧ m'.WF ∧
+      (∃ d, Access m' u (Std.readA x) ∅ (Val.num 0) d) ∧
+      ¬ ∃ w, (Std.model A).Mt.ActStep (Std.readA x) m'.heap ∅ (Val.num 0) w := by
+  let m := Memory.initial (Heap.single x (.num 0))
+  let m' := m.write t x (.num 1) 1
+  have hs : Access m t (Std.writeA x (.num 1)) ∅ PUnit.unit m' :=
+    .write (Finset.mem_singleton_self _) (Nat.zero_lt_succ _) (by
+      rw [show m.log x = RA.Hist.empty.add 0 ((m.heap.val x).getD (.num 0), .zero) from rfl,
+        RA.Hist.add_msg_ne _ _ (by decide)]
+      rfl)
+  have hv : m'.heap.val x = some (.num 1) := by simp [m', m, Memory.initial, Memory.write, Heap.set_val]
+  refine ⟨hs, access_wf (initial_wf _) hs, ?_, ?_⟩
+  · have hu' : (m'.view (.inl u)).ts x ≤ 0 := by simp [m', m, Memory.initial, Memory.write, hu]
+    have e : (m'.log x).msg 0 = some (Val.num 0, RA.View.zero) := by
+      simp [m', m, Memory.write, Memory.initial, RA.Hist.add_msg_ne, Heap.single_val]
+    exact ⟨_, .read (Heap.mem_dom_of_eq_some hv) hu' e⟩
+  · rintro ⟨w, O, e, ho, hsub, _⟩
+    have hst := (Std.mt_step .read x _).symm.trans e
+    obtain ⟨_, he, _⟩ := Std.read_mem hv hst ho hsub
+    cases he
+
 private abbrev Datum (A : Type) [DecidableEq A] [Infinite A] :=
   Tree (thrSig A (Sig A)).R (Val A)
 

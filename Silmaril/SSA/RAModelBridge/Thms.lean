@@ -308,6 +308,14 @@ theorem use_after_free_fault (root x : A) (v : Val A) :
       (Std.model A).Mt.PoolFault d.pool d.mem.heap :=
   Proofs.use_after_free_fault root x v
 
+theorem stale_read (t u x : A) (hu : u ≠ t) :
+    let m := Memory.initial (Heap.single x (.num 0))
+    let m' := m.write t x (.num 1) 1
+    Access m t (Std.writeA x (.num 1)) ∅ PUnit.unit m' ∧ m'.WF ∧
+      (∃ d, Access m' u (Std.readA x) ∅ (Val.num 0) d) ∧
+      ¬ ∃ w, (Std.model A).Mt.ActStep (Std.readA x) m'.heap ∅ (Val.num 0) w :=
+  Proofs.stale_read t u x hu
+
 end
 
 end
