@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print the Lean slot catalogue from the two pinned SQLite amalgamations."""
+"""Print the Lean slot catalogue from the three pinned SQLite amalgamations."""
 import argparse
 import hashlib
 import json
@@ -11,6 +11,10 @@ from zipfile import ZipFile
 
 # SHA-256 of the official zip and SHA3-256 of sqlite3.c from the release log.
 PINS = {
+    "3530000": (
+        "bf3733d7c71b3ab0f6fd8a9ea0052ad87fa037d94333e14ce09878ba3492c3b0",
+        "bb317fbbd2b3bc53233ddd5894bf4d2dc6f533445f350d4235dbcc86f65af4ec",
+    ),
     "3530400": (
         "1e71ddf93849c6a6ecf58b827c0692073d2dd7ee40196158068f7b29f422e87d",
         "67f423e9ebbbdc473cbc4772c872ee6b89f31fde4ed0279a5c25d5f65c043a16",
@@ -86,7 +90,11 @@ def emit_slots(name, slots):
 
 
 def generate(work, archives):
-    old, entry, marks = parse(unpack("3530400", work, archives))
+    earliest = unpack("3530000", work, archives)
+    previous = unpack("3530400", work, archives)
+    if earliest.read_bytes() != previous.read_bytes():
+        raise ValueError("different 3.53 extension headers")
+    old, entry, marks = parse(previous)
     new, new_entry, new_marks = parse(unpack("3540100", work, archives))
     if marks or entry != new_entry or new[:len(old)] != old:
         raise ValueError("changed stock prefix or entry point")
@@ -103,7 +111,7 @@ namespace Stable
 
 /-- Stock entry-point prototype shared by both headers. -/
 def loadext : Signature := """ + entry)
-    print("\n/-- Ordered stock prefix shared by 3.53.4 and 3.54.1. -/")
+    print("\n/-- Ordered stock prefix shared by 3.53.0, 3.53.4 and 3.54.1. -/")
     emit_slots("slots", old)
     print("\nend Stable\n\nnamespace V35401\n")
     print("/-- The header marks these slots as version 3.54.0 and later. -/")

@@ -12,7 +12,7 @@ namespace Stable
 /-- Stock entry-point prototype shared by both headers. -/
 def loadext : Signature := ⟨"int", ["sqlite3 *", "char **", "const sqlite3_api_routines *"], false⟩
 
-/-- Ordered stock prefix shared by 3.53.4 and 3.54.1. -/
+/-- Ordered stock prefix shared by 3.53.0, 3.53.4 and 3.54.1. -/
 def slots : List Slot :=
   [⟨"aggregate_context", ⟨"void *", ["sqlite3_context *", "int"], false⟩⟩,
    ⟨"aggregate_count", ⟨"int", ["sqlite3_context *"], false⟩⟩,

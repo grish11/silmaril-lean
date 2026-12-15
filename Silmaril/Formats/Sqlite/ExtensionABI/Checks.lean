@@ -22,8 +22,7 @@ private def callback (ty : String) (marked : Bool) (t : LayoutTree.Tree Atom) : 
   let compatible := if marked then "!PROBE_CDECL" else "1"
   check s!"__builtin_types_compatible_p({ty}, {signature}) == {compatible}" s!"type of {ty}"
 
-public def emit (v : Table) : IO Unit := do
-  let b := v.build
+public def emit (v : Table) (b : Build) : IO Unit := do
   unless b.defines == ["SQLITE_THREADSAFE=1"] do throw (IO.userError "unexpected build")
   IO.println "#include \"sqlite3ext.h\""
   IO.println "#include <stddef.h>"

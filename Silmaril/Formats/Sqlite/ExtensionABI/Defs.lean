@@ -37,7 +37,8 @@ namespace V35304
 
 export Stable (sqlite3_loadext_entry)
 
-abbrev sqlite3_api_routines := Object Table.v35304
+abbrev table := Table.v35304
+abbrev sqlite3_api_routines := Object table
 
 def build : Build :=
   ⟨"3.53.4", 3053004,
@@ -46,20 +47,26 @@ def build : Build :=
 
 end V35304
 
+/-! The two pinned 3.53 releases have byte-identical extension headers. -/
+namespace V35300
+
+export Silmaril.SqliteABI.V35300 (build)
+export V35304 (table sqlite3_api_routines)
+export Stable (sqlite3_loadext_entry)
+
+end V35300
+
 namespace V35401
 
 export Stable (sqlite3_loadext_entry)
 export Silmaril.SqliteABI.V35401 (build)
 
-abbrev sqlite3_api_routines := Object Table.v35401
+abbrev table := Table.v35401
+abbrev sqlite3_api_routines := Object table
 
 end V35401
 
 namespace Table
-
-def build : Table → Build
-  | .v35304 => V35304.build
-  | .v35401 => V35401.build
 
 def slots : Table → List Slot
   | .v35304 => Stable.slots

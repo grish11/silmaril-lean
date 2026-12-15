@@ -17,11 +17,12 @@ diff -u Silmaril/Formats/Sqlite/ExtensionABI/Declarations/Defs.lean "$tmp/Defs.l
 cmp corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.h "$tmp/3540100/sqlite3.h"
 
 lake build --wfail +Silmaril.Formats.Sqlite.ExtensionABI.Axioms
-for v in 35304 35401; do
+for v in 35300 35304 35401; do
   lake env lean -DwarningAsError=true --stdin > "$tmp/${v}00/slots.c" <<LEAN
 module
 meta import Silmaril.Formats.Sqlite.ExtensionABI.Checks
-#eval Silmaril.SqliteABI.ExtensionABI.Checks.emit .v$v
+open Silmaril.SqliteABI.ExtensionABI
+#eval Checks.emit V$v.table V$v.build
 LEAN
 done
 
@@ -31,7 +32,7 @@ export LC_ALL=C
 flags=(-O2 -g0 -ffile-prefix-map=/build/sqlite=. -DSQLITE_THREADSAFE=1 -MMD -fPIC -Werror -fsyntax-only)
 for cc in gcc "$1"; do
   "$cc" --version | sed -n '1p'
-  for v in 3530400 3540100; do
+  for v in 3530000 3530400 3540100; do
     (
       cd "$v"
       # sqlite3.h alone must allow completion of its tag and must not declare the typedef.
@@ -47,15 +48,17 @@ HEADER
       echo "$v: $(grep -c '^_Static_assert' slots.c) assertions passed in both modes"
     )
   done
-  # Require both fields individually to be absent from the older header.
-  for name in incomplete result_str; do
-    printf '#include "3530400/sqlite3ext.h"\nint x = sizeof(((sqlite3_api_routines *)0)->%s);\n' \
-      "$name" > missing.c
-    if "$cc" "${flags[@]}" missing.c 2>missing.log; then
-      echo "unexpected $name in 3.53.4" >&2
-      exit 1
-    fi
-    grep -E "no member named .?$name" missing.log >/dev/null
+  # Require both fields individually to be absent from each earlier release.
+  for v in 3530000 3530400; do
+    for name in incomplete result_str; do
+      printf '#include "%s/sqlite3ext.h"\nint x = sizeof(((sqlite3_api_routines *)0)->%s);\n' \
+        "$v" "$name" > missing.c
+      if "$cc" "${flags[@]}" missing.c 2>missing.log; then
+        echo "unexpected $name in $v" >&2
+        exit 1
+      fi
+      grep -E "no member named .?$name" missing.log >/dev/null
+    done
   done
 done
 COMPILE

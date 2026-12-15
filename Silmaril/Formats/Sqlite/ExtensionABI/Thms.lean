@@ -3,7 +3,7 @@ module
 public import Silmaril.Formats.Sqlite.ExtensionABI.Defs
 import Silmaril.Proofs.Formats.Sqlite.ExtensionABI.Placement
 
-/-! # SQLite extension geometry in the two pinned headers -/
+/-! # SQLite extension geometry in the pinned extension headers -/
 
 public section
 namespace Silmaril.SqliteABI.ExtensionABI
@@ -35,6 +35,14 @@ theorem Table.sysvShape (t : Table) :
     ((t.layout sysv).rows.map fun r => r.span.start) =
       (List.range t.slots.length).map (· * 8) :=
   Proofs.SqliteExtension.sysvShape t
+
+/-- The earlier stock releases reuse both the table and typedef instances. -/
+theorem V35300.sameTrees (abi : A) [ABI.Aligned abi Atom] :
+    treeOf V35300.sqlite3_api_routines = treeOf V35304.sqlite3_api_routines ∧
+    treeIn abi V35300.sqlite3_api_routines = treeIn abi V35304.sqlite3_api_routines ∧
+    treeOf V35300.sqlite3_loadext_entry = treeOf V35304.sqlite3_loadext_entry ∧
+    treeIn abi V35300.sqlite3_loadext_entry = treeIn abi V35304.sqlite3_loadext_entry :=
+  ⟨rfl, rfl, rfl, rfl⟩
 
 theorem V35304.tableTrees (abi : A) [ABI.Aligned abi Atom] :
     treeOf V35304.sqlite3_api_routines = treeOf (Object Table.v35304) ∧
