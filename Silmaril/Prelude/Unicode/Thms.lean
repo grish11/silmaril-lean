@@ -13,26 +13,37 @@ import Silmaril.Proofs.Prelude.Unicode.Text
 @[expose] public section
 namespace Silmaril.Blob
 
-theorem utf8_size (c : Char) : (bytes c).size = c.utf8Size :=
+theorem char_width : width Char = 4 := rfl
+
+theorem char_bytes (c : Char) : bytes c = bytes c.val := rfl
+
+theorem char_list_length (cs : List Char) : byteLength cs = cs.length * 4 := rfl
+
+theorem char_list_bytes (cs : List Char) : bytes cs = bytes (cs.map UTF32.mk) := by
+  change concatBytes (cs.map bytes) = concatBytes ((cs.map UTF32.mk).map bytes)
+  rw [List.map_map]
+  rfl
+
+theorem utf8_size (c : UTF8) : (bytes c).size = c.char.utf8Size :=
   Proofs.Prelude.Unicode.utf8_size c
 
-instance : DynSized Char where
-  byteLength := Char.utf8Size
+instance : DynSized UTF8 where
+  byteLength c := c.char.utf8Size
   inhabitedImage := DynSized.ofBytes.inhabitedImage
   size_eq h := (DynSized.ofBytes.size_eq h).trans (utf8_size _)
 
-theorem utf8_length (c : Char) : 1 ≤ byteLength c ∧ byteLength c ≤ 4 :=
-  ⟨c.utf8Size_pos, c.utf8Size_le_four⟩
+theorem utf8_length (c : UTF8) : 1 ≤ byteLength c ∧ byteLength c ≤ 4 :=
+  ⟨c.char.utf8Size_pos, c.char.utf8Size_le_four⟩
 
-theorem utf8_length_four_iff (c : Char) : byteLength c = 4 ↔ 0xFFFF < c.toNat :=
+theorem utf8_length_four_iff (c : UTF8) : byteLength c = 4 ↔ 0xFFFF < c.char.toNat :=
   Char.utf8Size_eq_four_iff
 
 /-- Exact correspondence with Lean's scalar reader, independent of the suffix. -/
 theorem utf8_validPrefix_iff {b : ByteArray} {n : Nat} :
-    ValidPrefix Char b n ↔ ∃ c, b.utf8DecodeChar? 0 = some c ∧ c.utf8Size = n :=
+    ValidPrefix UTF8 b n ↔ ∃ c, b.utf8DecodeChar? 0 = some c ∧ c.utf8Size = n :=
   Proofs.Prelude.Unicode.utf8_prefix
 
-instance : PrefixFree Char := Proofs.Prelude.Unicode.utf8_free
+instance : PrefixFree UTF8 := Proofs.Prelude.Unicode.utf8_free
 
 theorem UTF16.size (x : UTF16) :
     (bytes x).size = if x.char.toNat < 0x10000 then 2 else 4 :=
@@ -68,11 +79,11 @@ instance : PrefixFree UTF16BE := Proofs.Prelude.Unicode.utf16be_free
 
 theorem UTF32BE.width_eq : width UTF32BE = 4 := rfl
 
--- Only variable-width Unicode element types opt in. Both UTF-32 orders use packed
+-- Only variable-width Unicode element types opt in. Char and both UTF-32 orders use packed
 -- list instances inferred from Sized, including its existing Bytes provider.
-instance : Image (List Char) := uniqueListImage Char
-instance : Bytes (List Char) := uniqueListBytes Char (fun c => (utf8_size c).symm ▸ c.utf8Size_pos)
-instance : DynSized (List Char) := uniqueListDynSized Char Char.utf8Size_pos
+instance : Image (List UTF8) := uniqueListImage UTF8
+instance : Bytes (List UTF8) := uniqueListBytes UTF8 (fun c => (utf8_size c).symm ▸ c.char.utf8Size_pos)
+instance : DynSized (List UTF8) := uniqueListDynSized UTF8 (fun c => c.char.utf8Size_pos)
 
 instance : Image (List UTF16) := uniqueListImage UTF16
 instance : Bytes (List UTF16) := uniqueListBytes UTF16 (fun x => (bytes_size x).symm ▸ x.length_pos)
@@ -82,8 +93,7 @@ instance : Image (List UTF16BE) := uniqueListImage UTF16BE
 instance : Bytes (List UTF16BE) := uniqueListBytes UTF16BE (fun x => (bytes_size x).symm ▸ x.length_pos)
 instance : DynSized (List UTF16BE) := uniqueListDynSized UTF16BE UTF16BE.length_pos
 
--- Packed lists keep their generic instances. Only the concrete unique-framed
--- lists below need preservation laws here.
+-- Preserve the existing append and empty laws on character lists and the variable-width wrappers.
 private theorem preservesSequence {C : Type} [Image C] [Bytes C] [Image (List C)] [Bytes (List C)]
     (enc : ∀ xs : List C, bytes xs = sequenceBytes xs) : PreservesAppend (List C) := by
   refine ⟨fun xs ys => ?_⟩
@@ -91,27 +101,29 @@ private theorem preservesSequence {C : Type} [Image C] [Bytes C] [Image (List C)
   rw [append_ofBytes, enc, enc, enc, Proofs.Prelude.Unicode.sequence_append]
 
 instance : PreservesAppend (List Char) := preservesSequence (fun _ => rfl)
+instance : PreservesEmpty (List Char) := ⟨rfl⟩
+instance : PreservesAppend (List UTF8) := preservesSequence (fun _ => rfl)
 instance : PreservesAppend (List UTF16) := preservesSequence (fun _ => rfl)
 instance : PreservesAppend (List UTF16BE) := preservesSequence (fun _ => rfl)
-instance : PreservesEmpty (List Char) := ⟨rfl⟩
+instance : PreservesEmpty (List UTF8) := ⟨rfl⟩
 instance : PreservesEmpty (List UTF16) := ⟨rfl⟩
 instance : PreservesEmpty (List UTF16BE) := ⟨rfl⟩
 
-theorem utf8_bytes_eq (cs : List Char) : bytes cs = (String.ofList cs).toUTF8 :=
+theorem utf8_bytes_eq (cs : List Char) : bytes (cs.map UTF8.mk) = (String.ofList cs).toUTF8 :=
   Proofs.Prelude.Unicode.utf8_text cs
 
 theorem utf8_list_image_iff (cs : List Char) (s : String) :
-    IsImage cs (toBlob s) ↔ String.ofList cs = s := by
-  rw [IsImage, (Bytes.spec cs).iff_eq, utf8_bytes_eq]
+    IsImage (cs.map UTF8.mk) (toBlob s) ↔ String.ofList cs = s := by
+  rw [IsImage, (Bytes.spec (cs.map UTF8.mk)).iff_eq, utf8_bytes_eq]
   exact ofBytes_inj.trans (String.toByteArray_inj.trans eq_comm)
 
-theorem utf8_list_valid (s : String) : Valid (List Char) (toBlob s) :=
+theorem utf8_list_valid (s : String) : Valid (List UTF8) (toBlob s) :=
   Valid.of_image ((utf8_list_image_iff s.toList s).2 String.ofList_toList)
 
-theorem utf8_prefix (s : String) (h : s ≠ "") : ∃ n, UniquePrefix Char s n := by
+theorem utf8_prefix (s : String) (h : s ≠ "") : ∃ n, UniquePrefix UTF8 s n := by
   obtain ⟨c, cs, eq⟩ := List.exists_cons_of_ne_nil (fun e => h (String.toList_eq_nil_iff.1 e))
-  have enc : bytes (c :: cs) = s.toUTF8 := by rw [utf8_bytes_eq, ← eq, String.ofList_toList]
-  exact ⟨_, (uniquePrefix_sequenceBytes c cs).transfer (congrArg ofBytes enc)⟩
+  have enc : bytes ((c :: cs).map UTF8.mk) = s.toUTF8 := by rw [utf8_bytes_eq, ← eq, String.ofList_toList]
+  exact ⟨_, (uniquePrefix_sequenceBytes (UTF8.mk c) (cs.map UTF8.mk)).transfer (congrArg ofBytes enc)⟩
 
 theorem utf8_mul_eq_append (s t : String) : s * t = s ++ t := rfl
 theorem utf8_one_eq_empty : (1 : String) = ∅ := rfl
