@@ -101,27 +101,47 @@ public def headerChecks : IO Unit := do
     -- A second definition would be a compile error if the header completed the tag.
     IO.println ("struct " ++ h.cName ++ " { int probe_only; };")
 
-private def privateChecks (previous : Bool) : IO Unit := do
+private structure Release where
+  build : Build
+  backup : Tree Atom
+  p4 : Tree Atom
+  vdbeOp : Tree Atom
+
+private def stock : Release :=
+  ⟨V35401.build, treeOf V35401.Backup, treeOf V35401.P4, treeOf V35401.VdbeOp⟩
+
+private def releases : List Release :=
+  [stock,
+   ⟨V35304.build, treeOf V35304.Backup, treeOf V35304.P4, treeOf V35304.VdbeOp⟩,
+   ⟨V35300.build, treeOf V35300.Backup, treeOf V35300.P4, treeOf V35300.VdbeOp⟩,
+   ⟨V35103.build, treeOf V35103.Backup, treeOf V35103.P4, treeOf V35103.VdbeOp⟩]
+
+private def privateChecks (r : Release) : IO Unit := do
   compatible "Mem" "sqlite3_value"
   for s in internals do
-    match previous, s with
-    | true, .backup => aggregate (treeOf V35300.Backup)
-    | true, .vdbeOp => aggregate (treeOf V35300.VdbeOp)
-    | _, _ => aggregate (treeOf (V35401.Struct s))
+    match s with
+    | .backup => aggregate r.backup
+    | .vdbeOp => aggregate r.vdbeOp
+    | _ => aggregate (treeOf (V35401.Struct s))
   for u in unions do
-    match previous, u with
-    | true, .p4 => aggregate (treeOf V35300.P4)
-    | _, _ => aggregate (treeOf (V35401.Union u))
+    match u with
+    | .p4 => aggregate r.p4
+    | _ => aggregate (treeOf (V35401.Union u))
 
-public def internalChecks : IO Unit := privateChecks false
+public def internalChecks : IO Unit := privateChecks stock
 
-public def releaseChecks (previous internal : Bool) : IO Unit := do
-  let b := if previous then V35300.build else V35401.build
+public def versionChecks (version : String) (internal : Bool) : IO Unit := do
+  let some r := releases.find? (·.build.version == version)
+    | throw (IO.userError s!"unsupported SQLite version {version}")
+  let b := r.build
   unless b.defines == ["SQLITE_THREADSAFE=1"] do throw (IO.userError "unsupported defines")
   check (s!"SQLITE_VERSION_NUMBER == {b.versionNumber} && SQLITE_THREADSAFE == 1" ++
     s!" && __builtin_strcmp(SQLITE_VERSION, \"{b.version}\") == 0" ++
     s!" && __builtin_strcmp(SQLITE_SOURCE_ID, \"{b.sourceId}\") == 0") "profile"
-  if internal then privateChecks previous else headerChecks
+  if internal then privateChecks r else headerChecks
+
+public def releaseChecks (previous internal : Bool) : IO Unit :=
+  versionChecks (if previous then V35300.build.version else V35401.build.version) internal
 
 public def demo : IO Unit := do
   let rs : List Aggregate := [.header .file, .internal .value, .union .memValue]

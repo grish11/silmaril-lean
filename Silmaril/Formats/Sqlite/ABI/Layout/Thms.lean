@@ -111,6 +111,19 @@ theorem V35300.changed_instances (v : V35300.Variant) :
     (inferInstance : HasLayoutTreeIn abi (V35300.Changed v) Atom) =
       (inferInstance : HasLayoutTreeIn abi (Object v) Atom) := ⟨rfl, rfl⟩
 
+theorem V35103.changed_instances (v : V35103.Variant) :
+    (inferInstance : HasLayoutTree (V35103.Changed v) Atom) =
+      (inferInstance : HasLayoutTree (Object v) Atom) ∧
+    (inferInstance : HasLayoutTreeIn abi (V35103.Changed v) Atom) =
+      (inferInstance : HasLayoutTreeIn abi (Object v) Atom) := ⟨rfl, rfl⟩
+
+theorem V35103.p4_tree :
+    treeIn abi V35103.P4 = namedRecord V35103.Variant.p4.cName .union V35103.p4Fields.get
+      (fun a => treeIn abi (Object a)) := rfl
+
+theorem V35103.vdbeOp_tree :
+    treeIn abi V35103.VdbeOp = instructionTree (ABI.field abi) (treeIn abi V35103.P4) := rfl
+
 theorem V35300.p4_tree :
     treeIn abi V35300.P4 = namedRecord V35300.Variant.p4.cName .union V35300.p4Fields.get
       (fun a => treeIn abi (Object a)) := rfl
@@ -124,6 +137,31 @@ theorem V35300.vdbeOp_tree :
       V35401.InternalStruct.vdbeOp.fields.get (fun
         | .embedded .p4 => treeIn abi V35300.P4
         | m => treeIn abi (Object m)) := rfl
+
+/-- The patch release has the larger backup but still embeds the 16-arm p4. -/
+theorem V35304.backup_instances :
+    (inferInstance : HasLayoutTree V35304.Backup Atom) =
+      (inferInstance : HasLayoutTree V35401.Backup Atom) ∧
+    (inferInstance : HasLayoutTreeIn abi V35304.Backup Atom) =
+      (inferInstance : HasLayoutTreeIn abi V35401.Backup Atom) := ⟨rfl, rfl⟩
+
+theorem V35304.p4_instances :
+    (inferInstance : HasLayoutTree V35304.P4 Atom) =
+      (inferInstance : HasLayoutTree V35300.P4 Atom) ∧
+    (inferInstance : HasLayoutTreeIn abi V35304.P4 Atom) =
+      (inferInstance : HasLayoutTreeIn abi V35300.P4 Atom) := ⟨rfl, rfl⟩
+
+theorem V35304.vdbeOp_instances :
+    (inferInstance : HasLayoutTree V35304.VdbeOp Atom) =
+      (inferInstance : HasLayoutTree V35300.VdbeOp Atom) ∧
+    (inferInstance : HasLayoutTreeIn abi V35304.VdbeOp Atom) =
+      (inferInstance : HasLayoutTreeIn abi V35300.VdbeOp Atom) := ⟨rfl, rfl⟩
+
+theorem V35103.backup_instances :
+    (inferInstance : HasLayoutTree V35103.Backup Atom) =
+      (inferInstance : HasLayoutTree V35300.Backup Atom) ∧
+    (inferInstance : HasLayoutTreeIn abi V35103.Backup Atom) =
+      (inferInstance : HasLayoutTreeIn abi V35300.Backup Atom) := ⟨rfl, rfl⟩
 
 theorem Aggregate.placement_field (r : Aggregate) :
     (r.placement abi).field = layoutIn abi (Object r) := rfl

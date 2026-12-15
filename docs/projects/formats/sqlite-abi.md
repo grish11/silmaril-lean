@@ -1,6 +1,6 @@
 # SQLite C object layouts
 
-This catalogue describes [SQLite 3.54.1](https://sqlite.org/2026/sqlite-amalgamation-3540100.zip)
+The default catalogue describes [SQLite 3.54.1](https://sqlite.org/2026/sqlite-amalgamation-3540100.zip)
 in the [default library build](../../../corpus/sqlite/package.toml) on Linux x86-64
 System V (LP64). It is independent of SQL storage classes and the on-disk format.
 
@@ -56,7 +56,7 @@ open Silmaril SqliteABI
 
 Use `LayoutLike.layout code` for the default geometry of a complete code.
 `Object` accepts any `Atom`, `Alias`, `Member`, `Aggregate`, `PublicStruct`,
-`InternalStruct`, `InternalUnion`, `MethodTable` or `V35300.Variant`.
+`InternalStruct`, `InternalUnion`, `MethodTable`, `V35103.Variant` or `V35300.Variant`.
 `Object h` for a header `Handle` supports only partial queries.
 `LookupLayoutTree.tree? (Stable.Opaque h)` returns `none`.
 
@@ -83,31 +83,36 @@ successful indexed lookup preserves the path and fits inside the C object.
 
 The [type indices and build metadata](../../../Silmaril/Formats/Sqlite/ABI/Object/Defs.lean)
 record version strings, version numbers, source IDs and defines. `Stable`
-re-exports the catalogued `sqlite3.h` object declarations shared by these
-two stock releases. This covers neither the entire public API nor the
-complete, release-specific `sqlite3ext.h` function table. It makes no
-promise about earlier headers, later versions or other build flags.
-`V35401` re-exports the original internal declarations. The unqualified
-internal codes continue to mean 3.54.1. `V35300` supplies the differing
-3.53.0 types. Both releases expose the original constructor names under
+re-exports the catalogued `sqlite3.h` object declarations shared by the
+four checked stock releases. This includes all 23 public structs. The
+`sqlite3_api_routines` tag remains opaque here. The complete
+`sqlite3ext.h` table, other public APIs, other releases and other build
+flags are outside this stability claim.
+
+`V35401` re-exports the original internal declarations, which remain
+available by their unqualified names. Each release namespace exposes
+`Backup`, `P4`, `VdbeOp` and the original constructor names under
 `InternalStruct` and `InternalUnion`. For example,
-`Object V35300.InternalStruct.value` is the same type as
-`Object V35401.InternalStruct.value`. The earlier namespace exports
-individual constructors so that `V35300.InternalStruct.backup` resolves
-to the 3.53.0 variant. `V35401.struct_instances`,
-`V35401.union_instances` and `V35300.changed_instances` prove equality
-of the inferred default and explicit-ABI tree providers with the
-corresponding `Object` providers.
+`Object V35103.InternalStruct.value` is the same type as
+`Object V35401.InternalStruct.value`. Re-exports are per declaration.
+`V35304.Backup` reuses the 3.54.1 record while `V35304.VdbeOp` reuses
+the 3.53.0 instruction and union. The
+[instance equalities](../../../Silmaril/Formats/Sqlite/ABI/Layout/Thms.lean)
+apply to the default and arbitrary explicit ABIs.
 
-| Type in either release namespace | 3.53.0 | 3.54.1 |
-| --- | --- | --- |
-| `Backup` | 72 bytes, `pDest` at 8 | 80 bytes, `zDestDb` at 8, `pDest` at 16 |
-| `P4` | 16 arms including `i64 *pI64` and `double *pReal` | 14 arms |
-| `VdbeOp` | Embeds 3.53.0 `P4` by value | Embeds 3.54.1 `P4` by value |
+| Release namespace | Backup size | `nRemaining` offset | `nPagecount` offset | `p4` arms | `pIdx` | `pI64` and `pReal` |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| `V35103` (3.51.3) | 72 | 52 | 56 | 15 | absent | present |
+| `V35300` (3.53.0) | 72 | 52 | 56 | 16 | present | present |
+| `V35304` (3.53.4) | 80 | 60 | 64 | 16 | present | present |
+| `V35401` (3.54.1) | 80 | 60 | 64 | 14 | present | absent |
 
-Both unions occupy 8 bytes and both instructions occupy 24 bytes on the
-stock target. For example, instruction path `[6, 3]` follows `p4` to
-`pI64` in 3.53.0 and to `pFunc` in 3.54.1. Select the release before choosing the ABI.
+Sizes and offsets are bytes on the stock target. In the larger backup
+record, `char *zDestDb` at byte 8 moves `pDest` to byte 16. Every
+`p4union` occupies 8 bytes and every `VdbeOp` occupies 24. Path
+`[6, 3]` follows `p4` to `i64 *pI64` in 3.53.4 and to `FuncDef *pFunc`
+in 3.54.1. The latter also lacks `double *pReal`. Choose the release
+before interpreting a path.
 
 ## Reuse and verification
 
@@ -133,7 +138,9 @@ lake build --wfail +Silmaril.Formats.Sqlite.ABI.Axioms
 scripts/check-sqlite-abi.sh --demo
 lake env leanchecker --fresh Silmaril.Formats.Sqlite.ABI.Axioms
 scripts/check-sqlite-abi.sh --pinned
-scripts/check-sqlite-abi.sh --previous --pinned
+for v in 3.51.3 3.53.0 3.53.4; do
+  scripts/check-sqlite-abi.sh --version "$v" --pinned
+done
 ```
 
 The [probe](../../../scripts/check-sqlite-abi.sh) checks both source hashes,
@@ -141,13 +148,18 @@ then emits C assertions from the inferred Lean trees. Separate translation units
 [header](../../../corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.h)
 and [amalgamation](../../../corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.c).
 It checks sizes, alignments, offsets, type compatibility and incomplete tags.
-The optional `--previous` run downloads the official
-[3.53.0 amalgamation](https://sqlite.org/2026/sqlite-amalgamation-3530000.zip)
-with curl and verifies SHA-256
-`bf3733d7c71b3ab0f6fd8a9ea0052ad87fa037d94333e14ce09878ba3492c3b0`
-before extraction with unzip. Each compiler checks 1,327 assertions for
-3.54.1 or 1,331 for 3.53.0. Both runs check the build metadata and reject
-references to the members absent in that release.
+For earlier versions it downloads the official amalgamation with curl and
+verifies the archive SHA-256 before extraction with unzip. `--previous`
+continues to select 3.53.0.
+
+| Release | Archive SHA-256 | Assertions per compiler |
+| --- | --- | ---: |
+| [3.51.3](https://sqlite.org/2026/sqlite-amalgamation-3510300.zip) | `acb1e6f5d832484bf6d32b681e858c38add8b2acdfd42ac5df24b8afb46552b4` | 1,327 |
+| [3.53.0](https://sqlite.org/2026/sqlite-amalgamation-3530000.zip) | `bf3733d7c71b3ab0f6fd8a9ea0052ad87fa037d94333e14ce09878ba3492c3b0` | 1,331 |
+| [3.53.4](https://sqlite.org/2026/sqlite-amalgamation-3530400.zip) | `1e71ddf93849c6a6ecf58b827c0692073d2dd7ee40196158068f7b29f422e87d` | 1,335 |
+
+The corpus 3.54.1 run checks 1,327 assertions. All four runs check the
+build metadata and reject references to the members absent in that release.
 The probe also requires a size mismatch when `SQLITE_ENABLE_EXPLAIN_COMMENTS` adds
 `VdbeOp.zComment`.
 
@@ -161,7 +173,7 @@ evidence. The Lean proofs concern the declared types and C layout model.
 
 The header exposes 23 complete records, including FTS5, R-tree and snapshot
 declarations. Their presence does not imply enabled extensions. The 9 private
-structs and 3 unions are specific to this release and configuration. The
+structs and 3 unions are specific to these releases and configuration. The
 flexible tails of `sqlite3_context` and `HiddenIndexInfo` contribute alignment
 and zero elements to the base layout. Allocation lengths, active union arms,
 bitfields, calling conventions and other build variants are outside this model.

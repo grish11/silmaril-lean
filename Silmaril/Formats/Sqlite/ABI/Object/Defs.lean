@@ -17,7 +17,7 @@ structure Build where
   sourceId : String
   defines : List String
 
-/-! Public declarations shared by the two checked releases. -/
+/-! Public declarations shared by the four checked releases. -/
 namespace Stable
 export Silmaril.SqliteABI (PublicStruct Alias Handle MethodTable)
 
@@ -135,4 +135,67 @@ export V35300.Variant (p4)
 end InternalUnion
 
 end V35300
+
+/-! 3.53.4 has the newer backup and the same instruction as 3.53.0. -/
+namespace V35304
+
+def build : Build :=
+  ⟨"3.53.4", 3053004,
+   "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc",
+   ["SQLITE_THREADSAFE=1"]⟩
+
+export V35401 (Backup)
+export V35300 (P4 VdbeOp p4Fields)
+
+namespace InternalStruct
+export Silmaril.SqliteABI.InternalStruct
+  (value context str backup funcDef walIndexHdr cellInfo hiddenIndexInfo)
+export V35300.Variant (vdbeOp)
+end InternalStruct
+
+namespace InternalUnion
+export Silmaril.SqliteABI.InternalUnion (memValue funcLinks)
+export V35300.Variant (p4)
+end InternalUnion
+
+end V35304
+
+namespace V35103
+
+def build : Build :=
+  ⟨"3.51.3", 3051003,
+   "2026-03-13 10:38:09 737ae4a34738ffa0c3ff7f9bb18df914dd1cad163f28fd6b6e114a344fe6d618",
+   ["SQLITE_THREADSAFE=1"]⟩
+
+export V35300 (Backup backupFields)
+
+/-- The smaller set of alternatives also changes the containing instruction. -/
+inductive Variant where
+  | p4 | vdbeOp
+  deriving DecidableEq, Repr
+
+abbrev Changed (v : Variant) := Object v
+abbrev P4 := Changed .p4
+abbrev VdbeOp := Changed .vdbeOp
+
+def Variant.cName : Variant → String
+  | .p4 => InternalUnion.p4.cName
+  | .vdbeOp => InternalStruct.vdbeOp.cName
+
+def p4Fields : List (String × Atom) :=
+  V35300.p4Fields.filter (fun f => f.1 != "pIdx")
+
+namespace InternalStruct
+export Silmaril.SqliteABI.InternalStruct
+  (value context str funcDef walIndexHdr cellInfo hiddenIndexInfo)
+export V35300.Variant (backup)
+export V35103.Variant (vdbeOp)
+end InternalStruct
+
+namespace InternalUnion
+export Silmaril.SqliteABI.InternalUnion (memValue funcLinks)
+export V35103.Variant (p4)
+end InternalUnion
+
+end V35103
 end Silmaril.SqliteABI

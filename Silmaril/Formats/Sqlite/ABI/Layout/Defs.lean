@@ -70,6 +70,12 @@ instance : Declaration MethodTable := ⟨fun t => t.aggregate.tree⟩
 def Aggregate.placement (abi : A) [ABI.Aligned abi Atom] (r : Aggregate) : CLayout.Layout r.count :=
   CLayout.aggregate r.kind false fun i => (treeIn abi (Object (r.member i).2)).layout
 
+/-- Only p4 changes by value in the catalogued stock instruction declarations. -/
+def instructionTree (storage : Atom → Layout) (p4 : Tree Atom) : Tree Atom :=
+  namedRecord InternalStruct.vdbeOp.cName .struct InternalStruct.vdbeOp.fields.get fun
+    | .embedded .p4 => p4
+    | m => m.tree storage
+
 namespace V35300
 
 def p4Tree (storage : Atom → Layout) : Tree Atom :=
@@ -79,13 +85,23 @@ def Variant.tree (v : Variant) (storage : Atom → Layout) : Tree Atom :=
   match v with
   | .p4 => p4Tree storage
   | .backup => namedRecord v.cName .struct backupFields.get (fun m => m.tree storage)
-  | .vdbeOp => namedRecord v.cName .struct V35401.InternalStruct.vdbeOp.fields.get fun
-    | .embedded .p4 => p4Tree storage
-    | m => m.tree storage
+  | .vdbeOp => instructionTree storage (p4Tree storage)
 
 instance : Declaration Variant := ⟨Variant.tree⟩
 
 end V35300
+
+namespace V35103
+
+def Variant.tree (v : Variant) (storage : Atom → Layout) : Tree Atom :=
+  let p4 := namedRecord Variant.p4.cName .union p4Fields.get (fun a => a.tree storage)
+  match v with
+  | .p4 => p4
+  | .vdbeOp => instructionTree storage p4
+
+instance : Declaration Variant := ⟨Variant.tree⟩
+
+end V35103
 
 /-- Value queries choose the same neutral x86-64 default as type queries. -/
 abbrev Declaration.layoutLike (K : Type) [Declaration K] : LayoutLike K :=
@@ -99,6 +115,7 @@ instance : LayoutLike PublicStruct := Declaration.layoutLike _
 instance : LayoutLike InternalStruct := Declaration.layoutLike _
 instance : LayoutLike InternalUnion := Declaration.layoutLike _
 instance : LayoutLike MethodTable := Declaration.layoutLike _
+instance : LayoutLike V35103.Variant := Declaration.layoutLike _
 instance : LayoutLike V35300.Variant := Declaration.layoutLike _
 
 /-- The header tag stays incomplete even if a private definition shares its name. -/

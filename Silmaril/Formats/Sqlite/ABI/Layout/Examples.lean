@@ -50,6 +50,34 @@ example : (layoutOf V35300.Backup).size = 72 ∧ (layoutOf V35401.Backup).size =
 example : (layoutOf V35300.P4).size = 8 ∧ (layoutOf V35401.P4).size = 8 := by decide +kernel
 example : V35300.p4Fields.length = 16 ∧ InternalUnion.p4.fields.length = 14 := by decide +kernel
 
+example : Object V35103.InternalStruct.backup = V35103.Backup := rfl
+example : Object V35103.InternalUnion.p4 = V35103.P4 := rfl
+example : Object V35103.InternalStruct.vdbeOp = V35103.VdbeOp := rfl
+example : Object V35304.InternalStruct.backup = V35304.Backup := rfl
+example : Object V35304.InternalUnion.p4 = V35304.P4 := rfl
+example : Object V35304.InternalStruct.vdbeOp = V35304.VdbeOp := rfl
+example : partialLayoutOf (Stable.Opaque .apiRoutines) = .error .opaque := rfl
+
+-- Probe the actual field names, because the insertion shifts declaration indices too.
+private def atField (t : LayoutTree.Tree Atom) (i : Nat) : Option (String × Nat) := do
+  let x ← t.leafAt? [i]
+  let .name name ← x.path.getLast? | none
+  return (name, x.offset)
+
+example : atField (treeOf V35103.Backup) 8 = some ("nRemaining", 52) ∧
+    atField (treeOf V35103.Backup) 9 = some ("nPagecount", 56) := by decide +kernel
+example : atField (treeOf V35304.Backup) 9 = some ("nRemaining", 60) ∧
+    atField (treeOf V35401.Backup) 10 = some ("nPagecount", 64) := by decide +kernel
+
+example : (layoutOf V35103.P4).size = 8 ∧ (layoutOf V35103.VdbeOp).size = 24 := by decide +kernel
+example : (layoutOf V35304.VdbeOp).size = 24 ∧ (layoutOf V35401.VdbeOp).size = 24 := by
+  decide +kernel
+example : V35103.p4Fields.length = 15 ∧ atField (treeOf V35103.P4) 15 = none := by decide +kernel
+example : atField (treeOf V35304.P4) 15 = some ("pIdx", 0) ∧
+    atField (treeOf V35401.P4) 13 = some ("pIdx", 0) := by decide +kernel
+example : atField (treeOf V35304.P4) 3 = some ("pI64", 0) ∧
+    atField (treeOf V35304.P4) 4 = some ("pReal", 0) := by decide +kernel
+
 -- Direct scalar tables and compiler-specific profiles use the same SQLite identities.
 example (r : Aggregate) :
     treeIn (Target.ScalarProfile.mk Target.clang64) (Object r) = treeOf (Object r) := rfl

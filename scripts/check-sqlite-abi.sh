@@ -10,32 +10,39 @@ meta import Silmaril.Formats.Sqlite.ABI.Checks
 LEAN
 }
 
-previous=false
-if [[ ${1:-} == --previous ]]; then
-  previous=true
-  shift
-fi
-if [[ $# -gt 1 || ( $previous == true && ${1:-} == --demo ) ]]; then
-  echo "usage: $0 [--previous] [--pinned] | --demo" >&2
+usage() {
+  echo "usage: $0 [--version 3.51.3|3.53.0|3.53.4|3.54.1 | --previous] [--pinned] | --demo" >&2
   exit 2
-fi
+}
+
+version=3.54.1
 case "${1:-}" in
+  --version) [[ $# -ge 2 ]] || usage; version=$2; shift 2 ;;
+  --previous) version=3.53.0; shift ;;
   --demo)
+    [[ $# == 1 ]] || usage
     lake build --wfail +Silmaril.Formats.Sqlite.ABI.Checks
     emit demo
     exit
     ;;
-  ""|--pinned) ;;
-  *) echo "usage: $0 [--previous] [--pinned] | --demo" >&2; exit 2 ;;
 esac
+[[ $# == 0 || ( $# == 1 && ${1:-} == --pinned ) ]] || usage
 
+case "$version" in
+  3.51.3) archive=3510300; hash=acb1e6f5d832484bf6d32b681e858c38add8b2acdfd42ac5df24b8afb46552b4 ;;
+  3.53.0) archive=3530000; hash=bf3733d7c71b3ab0f6fd8a9ea0052ad87fa037d94333e14ce09878ba3492c3b0 ;;
+  3.53.4) archive=3530400; hash=1e71ddf93849c6a6ecf58b827c0692073d2dd7ee40196158068f7b29f422e87d ;;
+  3.54.1) ;;
+  *) usage ;;
+esac
+echo "Checking SQLite $version"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-if $previous; then
-  curl -fsSL https://sqlite.org/2026/sqlite-amalgamation-3530000.zip -o "$tmp/previous.zip"
+if [[ $version != 3.54.1 ]]; then
+  curl -fsSL "https://sqlite.org/2026/sqlite-amalgamation-$archive.zip" -o "$tmp/source.zip"
   (cd "$tmp"
-   echo 'bf3733d7c71b3ab0f6fd8a9ea0052ad87fa037d94333e14ce09878ba3492c3b0  previous.zip' | sha256sum -c
-   unzip -jq previous.zip '*/sqlite3.c' '*/sqlite3.h')
+   echo "$hash  source.zip" | sha256sum -c
+   unzip -jq source.zip '*/sqlite3.c' '*/sqlite3.h')
 else
   src=corpus/sqlite/upstream/sqlite-amalgamation-3540100
   cp "$src"/sqlite3.{c,h} "$tmp/"
@@ -57,7 +64,7 @@ for unit in header internal; do
     echo '#if !defined(__linux__) || !defined(__x86_64__) || !defined(__LP64__)'
     echo '#error expected x86-64 Linux LP64'
     echo '#endif'
-    emit "releaseChecks $previous $internal"
+    emit "versionChecks \"$version\" $internal"
   } > "$tmp/$unit.c"
 done
 
@@ -82,12 +89,12 @@ for cc in gcc "$1"; do
     grep -q "$member" wrong.log
     echo "verified absence of $ty.$member"
   }
-  if [[ $2 == true ]]; then
-    absent sqlite3_backup zDestDb
-  else
-    absent 'union p4union' pI64
-    absent 'union p4union' pReal
-  fi
+  case "$2" in
+    3.51.3) absent sqlite3_backup zDestDb; absent 'union p4union' pIdx ;;
+    3.53.0) absent sqlite3_backup zDestDb ;;
+    3.53.4) ;; # All the version-dependent members are present.
+    3.54.1) absent 'union p4union' pI64; absent 'union p4union' pReal ;;
+  esac
   # This option adds zComment. Require the actual size assertion to fail.
   if "$cc" "${flags[@]}" -DSQLITE_ENABLE_EXPLAIN_COMMENTS -fsyntax-only internal.c 2>wrong.log; then
     echo "unexpected success for non-stock VdbeOp" >&2
@@ -122,7 +129,7 @@ if [[ ${1:-} == --pinned ]]; then
   docker build --network host --secret id=bootstrap_ca,src=/etc/ssl/certs/ca-certificates.crt \
     -t silmaril-sqlite-abi corpus/sqlite/equivalence/native-compilers
   docker run --network host --rm -v "$tmp:/build/sqlite" -w /build/sqlite \
-    silmaril-sqlite-abi bash compile.sh clang-19 "$previous"
+    silmaril-sqlite-abi bash compile.sh clang-19 "$version"
 else
-  (cd "$tmp" && bash compile.sh clang "$previous")
+  (cd "$tmp" && bash compile.sh clang "$version")
 fi
