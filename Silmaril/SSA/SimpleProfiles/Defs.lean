@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.SQLite.CallsABI.Defs
+public import Silmaril.SSA.SQLite.CallsABI.Composition
 public import Silmaril.Prelude.Bytes.Digits.Defs
 
 /-!
@@ -14,7 +14,8 @@ work. See `NOTICES/KrishnaswamiSSA` for the calculus and its source revision.
 
 namespace Silmaril.SSA.SimpleProfiles
 
-open SQLite.CallsABI
+open SQLite.CallsABI hiding Ty pthreadMutexEnter
+open SQLite.CallsABI renaming Ty → Scalar
 
 /-- Each effectful instruction has a fixed scalar prototype. -/
 structure Dialect where
@@ -26,8 +27,8 @@ def scalar : Dialect := ⟨Empty, Empty.elim⟩
 
 /-- Byte offsets from a pointer argument. All operands address the same heap. -/
 inductive Access where
-  | load (t : Ty) (offset : Nat)
-  | store (t : Ty) (offset : Nat)
+  | load (t : Scalar) (offset : Nat)
+  | store (t : Scalar) (offset : Nat)
 
 def Access.sig : Access → Sig
   | .load t _ => ⟨[.ptr], some t⟩
@@ -50,6 +51,14 @@ def Tree.bind (p : Tree d α) (k : α → Tree d β) : Tree d β :=
   match p with
   | .done a => k a
   | .ask op args next => .ask op args (fun r => (next r).bind k)
+
+/-- Replace each request by an implementation in the target dialect. The
+continuation is called with that implementation's reply. -/
+def Tree.expand {c : Dialect}
+    (impl : (op : d.Op) → (d.sig op).Args → Tree c (d.sig op).Ret) :
+    Tree d α → Tree c α
+  | .done a => .done a
+  | .ask op args next => (impl op args).bind fun r => (next r).expand impl
 
 /-- The entire behavior of a pure tree is its result. -/
 def Tree.value : Tree scalar α → α
@@ -81,13 +90,13 @@ structure Grants where
   writes : List Span
   deriving DecidableEq, Repr
 
-def byteCount (t : Ty) : Nat := t.width / 8
+def byteCount (t : Scalar) : Nat := t.width / 8
 
-def window (t : Ty) (p : BitVec 64) (offset : Nat) : Span :=
+def window (t : Scalar) (p : BitVec 64) (offset : Nat) : Span :=
   ⟨p.toNat + offset, byteCount t⟩
 
 /-- Reject null bases and wraparound. One grant must cover the whole access. -/
-def Allowed (grants : List Span) (t : Ty) (p : BitVec 64) (offset : Nat) : Prop :=
+def Allowed (grants : List Span) (t : Scalar) (p : BitVec 64) (offset : Nat) : Prop :=
   p ≠ 0#64 ∧ p.toNat + offset + byteCount t ≤ 2^64 ∧
     ∃ g ∈ grants, g.covers (window t p offset)
   deriving Decidable
@@ -98,11 +107,11 @@ def bytes (h : Heap) (s : Span) : List UInt8 :=
   (List.range s.size).map (fun i => h (s.start + i))
 
 /-- Raw little-endian read. Permissions are checked in `Tree.runMem`. -/
-def load (h : Heap) (t : Ty) (addr : Nat) : t.Val :=
+def load (h : Heap) (t : Scalar) (addr : Nat) : t.Val :=
   BitVec.ofNat t.width (KBytes.leVal (bytes h ⟨addr, byteCount t⟩))
 
 /-- Raw little-endian update of exactly one scalar's bytes. -/
-def store (h : Heap) (t : Ty) (addr : Nat) (v : t.Val) : Heap := fun i =>
+def store (h : Heap) (t : Scalar) (addr : Nat) (v : t.Val) : Heap := fun i =>
   if (Span.mk addr (byteCount t)).contains i then
     (KBytes.unpack (byteCount t) v.toNat)[i - addr]?.getD 0
   else h i
@@ -126,17 +135,15 @@ variable {W E : Type} {env : Env}
 /-- Concatenate complete handler traces and thread the world, even when
 the caller discards a return value. Handlers may be partial or nondeterministic. -/
 def Tree.runCalls (m : Model W E) : Tree (wrappers env) α → Rel W E α
-  | .done a => fun w tr r w' => tr = [] ∧ r = a ∧ w' = w
-  | .ask site args next => fun w tr r w' =>
-    ∃ t v mid u, Site.call site m args w t v mid ∧
-      (next v).runCalls m mid u r w' ∧ tr = t ++ u
+  | .done a => Rel.ret a
+  | .ask site args next => (Site.call site m args).bind fun v => (next v).runCalls m
 
 /-! ## Normal forms shared by the SQLite liftings -/
 
-def readField (t : Ty) (p : BitVec 64) (off : Nat) : Tree memory t.Val :=
+def readField (t : Scalar) (p : BitVec 64) (off : Nat) : Tree memory t.Val :=
   .ask (.load t off) (p, ()) .done
 
-def writeField (t : Ty) (p : BitVec 64) (off : Nat) (v : t.Val) : Tree memory Unit :=
+def writeField (t : Scalar) (p : BitVec 64) (off : Nat) (v : t.Val) : Tree memory Unit :=
   .ask (.store t off) (p, v, ()) .done
 
 def invoke (s : Site env) (args : s.decl.sig.Args) : Tree (wrappers env) s.decl.sig.Ret :=

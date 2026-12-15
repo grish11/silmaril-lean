@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.SSA.SimpleProfiles.SQLite
+public import Silmaril.SSA.SimpleProfiles.Memory
+public import Silmaril.SSA.SimpleProfiles.Calls
 
 /-! # Rewrites and footprints for simple SSA functions -/
 
@@ -8,6 +10,7 @@ public import Silmaril.SSA.SimpleProfiles.SQLite
 
 namespace Silmaril.SSA.SimpleProfiles
 
+open SQLite.CallsABI hiding Ty pthreadMutexEnter
 open SQLite.CallsABI renaming Ty → Scalar
 
 variable {α β : Type}
