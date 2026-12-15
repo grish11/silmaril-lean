@@ -11,36 +11,36 @@ namespace Silmaril.Proofs.Prelude.Unicode
 
 open Blob
 
-theorem utf8_size (c : Char) : (bytes c).size = c.utf8Size := by
-  change [c].utf8Encode.size = _
+theorem utf8_size (c : UTF8) : (bytes c).size = c.char.utf8Size := by
+  change [c.char].utf8Encode.size = _
   simp [List.utf8Encode_singleton]
 
 theorem utf8_prefix {b : ByteArray} {n : Nat} :
-    ValidPrefix Char b n ↔ ∃ c, b.utf8DecodeChar? 0 = some c ∧ c.utf8Size = n := by
+    ValidPrefix UTF8 b n ↔ ∃ c, b.utf8DecodeChar? 0 = some c ∧ c.utf8Size = n := by
   constructor
   · intro h
     obtain ⟨c, r, rfl, len⟩ := validPrefix_iff_bytes_append.1 h
-    exact ⟨c, List.utf8DecodeChar?_utf8Encode_singleton_append, (utf8_size c).symm.trans len⟩
+    exact ⟨c.char, List.utf8DecodeChar?_utf8Encode_singleton_append, (utf8_size c).symm.trans len⟩
   · rintro ⟨c, dec, rfl⟩
-    have e : bytes c = b.extract 0 c.utf8Size :=
+    have e : bytes (UTF8.mk c) = b.extract 0 c.utf8Size :=
       List.utf8Encode_singleton.trans (String.toByteArray_utf8EncodeChar_of_utf8DecodeChar?_eq_some dec)
     have := congrArg ByteArray.size e
     simp only [utf8_size, ByteArray.size_extract] at this
-    exact validPrefix_byteArray_iff.2 ⟨by omega, e ▸ Valid.of_image (Bytes.spec c).mem⟩
+    exact validPrefix_byteArray_iff.2 ⟨by omega, e ▸ Valid.of_image (Bytes.spec (UTF8.mk c)).mem⟩
 
-theorem utf8_free : PrefixFree Char := by
+theorem utf8_free : PrefixFree UTF8 := by
   constructor
   intro b m n h k
   obtain ⟨c, hc, rfl⟩ := utf8_prefix.1 h
   obtain ⟨d, hd, rfl⟩ := utf8_prefix.1 k
   rw [Option.some.inj (hc.symm.trans hd)]
 
-theorem utf8_text (cs : List Char) : sequenceBytes cs = (String.ofList cs).toUTF8 := by
+theorem utf8_text (cs : List Char) : sequenceBytes (cs.map UTF8.mk) = (String.ofList cs).toUTF8 := by
   rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList]
   induction cs with
   | nil => rfl
   | cons c cs ih =>
-    change [c].utf8Encode ++ sequenceBytes cs = _
+    change [c].utf8Encode ++ sequenceBytes (cs.map UTF8.mk) = _
     rw [ih, ← List.utf8Encode_cons]
 
 private def unit (big : Bool) : UInt16 → ByteArray :=
