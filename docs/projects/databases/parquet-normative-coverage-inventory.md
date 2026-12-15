@@ -720,3 +720,29 @@ flattened rows. Collection alone loses the cuts, including empty batches.
 The [kernel examples](../../../Silmaril/Formats/Parquet/Snapshot/FlatInt32Dictionary/V2/Codec/WithPlain/Ipc/Projection/Examples.lean)
 select the nullable leaf twice and select no fields from the same
 strict 12-row file.
+
+#### Filtering before projection
+
+The opt-in [filtered converter](../../../Silmaril/Formats/Parquet/Snapshot/FlatInt32Dictionary/V2/Codec/WithPlain/Ipc/Filter/Source/Defs.lean)
+applies the existing `Scan.Predicate` to the full typed row. Only
+`some true` retains a row. The predicate may use fields absent from
+the output. The original source limits apply to all groups and leaves.
+A failed group yields no IPC, even if the predicate would keep nothing.
+The logical scan retains the filtered complete prefix and the source error.
+
+The [scan and IPC laws](../../../Silmaril/Formats/Parquet/Snapshot/FlatInt32Dictionary/V2/Codec/WithPlain/Ipc/Filter/Thms.lean)
+preserve the requested declarations, including requiredness. Each
+original group produces exactly one batch at the same ordinal with its
+surviving rows in order. `empty_at` gives a zero-row batch when no row
+matches. `convert_complete` derives the exact packed stream and native
+typed events through EOS. Flattening yields the scan of the independent
+ordered table but loses the group boundaries.
+
+`bounds_iff` reduces the sufficient writer bounds to numeric checks on
+the fields and group lengths. Row, slot and padded body sizes use the
+retained counts. Schema, record metadata and batch limits still apply
+to empty results. `bounds_retained` proves that bounds for the same
+projection before filtering also suffice. File layout remains separate.
+The [kernel examples](../../../Silmaril/Formats/Parquet/Snapshot/FlatInt32Dictionary/V2/Codec/WithPlain/Ipc/Filter/Examples.lean)
+filter on the omitted nullable leaf and retain two zero-width rows.
+An unknown predicate retains the declared leaf with one empty batch.
