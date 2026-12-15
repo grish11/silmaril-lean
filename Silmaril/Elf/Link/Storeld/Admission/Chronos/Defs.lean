@@ -151,6 +151,23 @@ structure Cert (H : Mtc.HashFn) (store : TrustStore) (rootSha256 : Storeld.Diges
 def Cert.rootSha256 {H : Mtc.HashFn} {store : TrustStore} {root : Storeld.Digest}
     (_ : Cert H store root) : Storeld.Digest := root
 
+/-- Check the same time bounds at clearance and immediately before dispatch. -/
+def withTime {α : Type} (maxAge now : Nat) (entry : Entry) (lm : Landmark)
+    (accept : Fresh maxAge now lm → (entry.notBefore ≤ now ∧ now < entry.notAfter) → α) :
+    Except Error α :=
+  if early : now < entry.notBefore then .error .notYetValid
+  else if late : entry.notAfter ≤ now then .error .expired
+  else if future : now < lm.issuedAt then .error .futureLandmark
+  else if stale : maxAge < now - lm.issuedAt then .error .staleLandmark
+  else .ok (accept ⟨Nat.le_of_not_lt future, Nat.le_of_not_lt stale⟩
+    ⟨Nat.le_of_not_lt early, Nat.lt_of_not_le late⟩)
+
+/-- Update a verified certificate's time without repeating any hashing. -/
+def Cert.recheckTime {H : Mtc.HashFn} {store : TrustStore} {root : Storeld.Digest}
+    (cert : Cert H store root) (now : Nat) : Except Error (Cert H store root) :=
+  withTime store.maxLandmarkAge now cert.entry cert.landmark fun fresh inWindow =>
+    { cert with now, fresh, inWindow }
+
 /-- Clear `rootSha256` at time `now`. Index checks come first and read no payload; then the
 entry's window, the landmark's age, and the proof. -/
 def verify (H : Mtc.HashFn) (store : TrustStore) (now : Nat) (rootSha256 : Storeld.Digest)
@@ -164,19 +181,17 @@ def verify (H : Mtc.HashFn) (store : TrustStore) (now : Nat) (rootSha256 : Store
     | none => .error .unknownLandmark
     | some lm =>
       if valid : lm.subtree.Valid then
-        if encodable : w.entry.Encodable then
-          if early : now < w.entry.notBefore then .error .notYetValid
-          else if late : w.entry.notAfter ≤ now then .error .expired
-          else if future : now < lm.issuedAt then .error .futureLandmark
-          else if stale : store.maxLandmarkAge < now - lm.issuedAt then .error .staleLandmark
-          else if included :
+        if encodable : w.entry.Encodable then do
+          let mkCert ← withTime store.maxLandmarkAge now w.entry lm fun fresh inWindow =>
+            fun included rootMatches policyOk =>
+              (⟨now, w.landmarkIdx, w.leafIndex, w.entry, w.proof, lm, found, valid,
+                encodable, Nat.le_of_not_lt pruned, fun range mem hit => revoked ⟨range, mem, hit⟩,
+                fresh, inWindow, included, rootMatches, policyOk⟩ : Cert H store rootSha256)
+          if included :
               Mtc.verifyInclusion H lm.subtree w.leafIndex w.entry.encode w.proof = some lm.root then
             if rootMatches : w.entry.rootSha256 = rootSha256 then
               if policyOk : PolicyOk store.requiredPolicy w.entry.policyId then
-                .ok ⟨now, w.landmarkIdx, w.leafIndex, w.entry, w.proof, lm, found, valid,
-                  encodable, Nat.le_of_not_lt pruned, fun range mem hit => revoked ⟨range, mem, hit⟩,
-                  ⟨Nat.le_of_not_lt future, Nat.le_of_not_lt stale⟩,
-                  ⟨Nat.le_of_not_lt early, Nat.lt_of_not_le late⟩, included, rootMatches, policyOk⟩
+                .ok (mkCert included rootMatches policyOk)
               else .error .policyMismatch
             else .error .rootMismatch
           else .error .badProof

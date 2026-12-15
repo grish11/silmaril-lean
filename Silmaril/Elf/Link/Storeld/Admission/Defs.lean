@@ -52,15 +52,35 @@ structure Cert (digest : DigestFn) (fs : Fs.FileSystem) (root : Fs.Path) (pin : 
   kairos : Kairos.Cert H kairosStore preflight.rootDigest
   chronos : Chronos.Cert H chronosStore preflight.rootDigest
 
+/-- The work that does not depend on the clock: authenticate the snapshot and clear Kairos. -/
+structure Prepared (digest : DigestFn) (fs : Fs.FileSystem) (root : Fs.Path) (pin : Option Digest)
+    (H : Mtc.HashFn) (kairosStore : Kairos.TrustStore) where
+  preflight : Preflight.PreflightCert digest fs root pin
+  kairos : Kairos.Cert H kairosStore preflight.rootDigest
+
+def prepare (digest : DigestFn) (fs : Fs.FileSystem) (root : Fs.Path) (pin : Option Digest)
+    (H : Mtc.HashFn) (kairosStore : Kairos.TrustStore) (kairosWitness : Kairos.Witness) :
+    Except Error (Prepared digest fs root pin H kairosStore) := do
+  let preflight ← (Preflight.check digest fs root pin).mapError .preflight
+  let kairos ← (Kairos.verify H kairosStore preflight.rootDigest kairosWitness).mapError .kairos
+  .ok ⟨preflight, kairos⟩
+
+/-- Clear the prepared root in Chronos without rehashing the filesystem. -/
+def Prepared.clear {digest : DigestFn} {fs : Fs.FileSystem} {root : Fs.Path} {pin : Option Digest}
+    {H : Mtc.HashFn} {kairosStore : Kairos.TrustStore}
+    (prepared : Prepared digest fs root pin H kairosStore)
+    (chronosStore : Chronos.TrustStore) (now : Nat) (chronosWitness : Chronos.Witness) :
+    Except Error (Cert digest fs root pin H kairosStore chronosStore) := do
+  let chronos ← (Chronos.verify H chronosStore now prepared.preflight.rootDigest chronosWitness)
+    |>.mapError .chronos
+  .ok ⟨prepared.preflight, prepared.kairos, chronos⟩
+
 def check (digest : DigestFn) (fs : Fs.FileSystem) (root : Fs.Path) (pin : Option Digest)
     (H : Mtc.HashFn) (kairosStore : Kairos.TrustStore) (kairosWitness : Kairos.Witness)
     (chronosStore : Chronos.TrustStore) (now : Nat) (chronosWitness : Chronos.Witness) :
     Except Error (Cert digest fs root pin H kairosStore chronosStore) := do
-  let preflight ← (Preflight.check digest fs root pin).mapError .preflight
-  let kairos ← (Kairos.verify H kairosStore preflight.rootDigest kairosWitness).mapError .kairos
-  let chronos ←
-    (Chronos.verify H chronosStore now preflight.rootDigest chronosWitness).mapError .chronos
-  return ⟨preflight, kairos, chronos⟩
+  let prepared ← prepare digest fs root pin H kairosStore kairosWitness
+  prepared.clear chronosStore now chronosWitness
 
 /-- Why the preflight or Kairos plane refused; Chronos refusals and acceptance both read
 `none`. -/

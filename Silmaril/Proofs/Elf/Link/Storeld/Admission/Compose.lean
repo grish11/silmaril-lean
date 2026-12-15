@@ -54,7 +54,7 @@ theorem check_ok {cert : Cert digest fs root pin H kairosStore chronosStore}
     Preflight.check digest fs root pin = .ok cert.preflight ∧
       Kairos.verify H kairosStore cert.preflight.rootDigest kairosWitness = .ok cert.kairos ∧
       Chronos.verify H chronosStore now cert.preflight.rootDigest chronosWitness = .ok cert.chronos := by
-  unfold check at accepted
+  unfold check prepare Prepared.clear at accepted
   cases hp : Preflight.check digest fs root pin with
   | error e => simp [hp, Except.mapError, bind, Except.bind] at accepted
   | ok pc =>
@@ -64,7 +64,7 @@ theorem check_ok {cert : Cert digest fs root pin H kairosStore chronosStore}
       cases hc : Chronos.verify H chronosStore now pc.rootDigest chronosWitness with
       | error e => simp [hp, hk, hc, Except.mapError, bind, Except.bind] at accepted
       | ok cc =>
-        simp only [hp, hk, hc, Except.mapError, bind, Except.bind, pure, Except.pure,
+        simp only [hp, hk, hc, Except.mapError, bind, Except.bind,
           Except.ok.injEq] at accepted
         subst accepted
         exact ⟨rfl, hk, hc⟩
@@ -79,11 +79,11 @@ theorem check_eq {pc : Preflight.PreflightCert digest fs root pin}
         | .error e => .error (.chronos e)
         | .ok cc => .ok ⟨pc, kc, cc⟩ := by
   cases hk : Kairos.verify H kairosStore pc.rootDigest kairosWitness with
-  | error e => simp [check, preflight, hk, Except.mapError, bind, Except.bind]
+  | error e => simp [check, prepare, preflight, hk, Except.mapError, bind, Except.bind]
   | ok kc =>
     cases hc : Chronos.verify H chronosStore now pc.rootDigest chronosWitness with
-    | error e => simp [check, preflight, hk, hc, Except.mapError, bind, Except.bind]
-    | ok cc => simp [check, preflight, hk, hc, Except.mapError, bind, Except.bind, pure, Except.pure]
+    | error e => simp [check, prepare, Prepared.clear, preflight, hk, hc, Except.mapError, bind, Except.bind]
+    | ok cc => simp [check, prepare, Prepared.clear, preflight, hk, hc, Except.mapError, bind, Except.bind]
 
 theorem check_of {pc : Preflight.PreflightCert digest fs root pin}
     {kc : Kairos.Cert H kairosStore pc.rootDigest} {cc : Chronos.Cert H chronosStore pc.rootDigest}
@@ -114,7 +114,7 @@ theorem check_preflight_error {e : Preflight.Error}
     (preflight : Preflight.check digest fs root pin = .error e) :
     check digest fs root pin H kairosStore kairosWitness chronosStore now chronosWitness =
       .error (.preflight e) := by
-  simp [check, preflight, Except.mapError, bind, Except.bind]
+  simp [check, prepare, preflight, Except.mapError, bind, Except.bind]
 
 /-- The preflight and Kairos verdicts, which read neither the clock nor the Chronos inputs. -/
 theorem timelessRefusal_check :

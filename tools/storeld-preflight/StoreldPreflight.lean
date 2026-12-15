@@ -46,15 +46,17 @@ itself, so the flag is limited to `--check-only` unless
 `--unsafe-fs-root-dispatch` is also given. The tests use that flag with
 fake loaders.
 
-Admission: with the four admission files the tool evaluates
-`Cli.dispatchAdmitted SysLoader.sha256 … Mtc.sha256Hash` instead, which runs
+Admission: with the four admission files the tool uses the stages of
 `Admission.check`: the preflight, then the Kairos plane (the root image's digest
 is in the proof log under a live checker epoch), then the Chronos plane (it is
 in the operational log, unpruned, unrevoked, valid at `--now` under a fresh
 landmark). The files use the canonical formats of `Admission.Codec`. Witnesses
 are Merkle inclusion proofs into landmarks the trust stores pin: no signature
 is checked, so the trust stores are the trust anchor and must reach the host
-over an authenticated channel. `--now` defaults to the system wall clock.
+over an authenticated channel. Without `--now`, the tool reads the wall clock
+after preflight and Kairos, and checks the accepted Chronos certificate's time
+bounds again immediately before dispatch (or a successful check-only report).
+Explicit `--now` uses that fixed time and never reads the wall clock.
 Giving some admission flags but not all four files is a usage error (2). An
 admission file that cannot be read or does not decode exits 126, as does every
 Kairos or Chronos refusal. Diagnostics name the plane: `preflight:`,
@@ -413,45 +415,67 @@ def admissionFiles (o : Options) : Except String (Option (String × String × St
     .error ("admission needs all of --kairos-store, --kairos-cert, --chronos-store " ++
       "and --chronos-cert")
 
-open Silmaril.Formats Admission in
-def readAdmissionInput (o : Options) (files : String × String × String × String) :
-    ExceptT ReadError IO Cli.AdmissionInput := do
+open Admission in
+structure AdmissionMaterial where
+  kairosStore : Kairos.TrustStore
+  kairosWitness : Kairos.Witness
+  chronosStore : Chronos.TrustStore
+  chronosWitness : Chronos.Witness
+
+open Admission in
+def readAdmissionInput (files : String × String × String × String) :
+    ExceptT ReadError IO AdmissionMaterial := do
   let (ks, kc, cs, cc) := files
   let kairosStore ← readAdmission "kairos" "trust store" Kairos.TrustStore.decode ks
   let kairosWitness ← readAdmission "kairos" "cert" Kairos.Witness.decode kc
   let chronosStore ← readAdmission "chronos" "trust store" Chronos.TrustStore.decode cs
   let chronosWitness ← readAdmission "chronos" "cert" Chronos.Witness.decode cc
-  let now ← match o.now with
-    | some now => pure now
-    | none => match ← wallClock with
-      | some now => pure now
-      | none => throw ⟨126, "REFUSED (126): chronos: the system clock is before 1970"⟩
-  return ⟨kairosStore, kairosWitness, chronosStore, now, chronosWitness⟩
+  return ⟨kairosStore, kairosWitness, chronosStore, chronosWitness⟩
 
-/-- Report an accepted check, or start the loader with the accepted argv. -/
-def launch (o : Options) (acc : Cli.Accepted) (note : String) : IO UInt32 := do
+def readTime (clock : IO (Option Nat)) (fixed : Option Nat) : ExceptT ReadError IO Nat := do
+  if let some now := fixed then return now
+  match ← clock.toBaseIO with
+  | .ok (some now) => return now
+  | .ok none => throw ⟨126, "REFUSED (126): chronos: the system clock is before 1970"⟩
+  | .error _ => throw ⟨126, "REFUSED (126): chronos: cannot read the system clock"⟩
+
+def admissionFailure (e : Admission.Error) : ReadError :=
+  ⟨e.exitCode.toUInt8, s!"REFUSED ({e.exitCode}): {describeAdmission e}"⟩
+
+/-- Report an accepted check, or start the loader with the accepted argv.
+Run the final time gate after resolving the loader and before reporting success or spawning. -/
+def launch (o : Options) (acc : Cli.Accepted) (authorize : ExceptT ReadError IO String) :
+    IO UInt32 := do
   let rootHash := (acc.closure.head?.map fun f => digestHex f.2).getD "?"
-  let summary := s!"OK {acc.closure.length} store paths, root sha256:{rootHash}{note}"
+  let summary := s!"storeld-preflight: OK {acc.closure.length} store paths, root sha256:{rootHash}"
   if o.checkOnly then
-    IO.println s!"storeld-preflight: {summary}"
+    let note ← match ← authorize.run with
+      | .ok note => pure note
+      | .error e => return ← fail e.code e.message
+    IO.println (summary ++ note)
     if o.stats then
       for (path, hash) in acc.closure do
         IO.println s!"  {digestHex hash}  {showPath path}"
     return 0
-  if o.stats then
-    IO.eprintln s!"storeld-preflight: {summary}"
   let some args := (acc.argv.drop 1).mapM pathString?
     | fail 126 "loader argv is not UTF-8"
   let name := o.loader.getD ((← IO.getEnv "STORELD_RUN").getD "storeld-run")
   let some loader ← resolveLoader name
     | fail 127 s!"cannot find loader {name}"
   let env := if o.stats then #[("STORELD_STATS", some "1")] else #[]
+  let note ← match ← authorize.run with
+    | .ok note => pure note
+    | .error e => return ← fail e.code e.message
   let child ← try
       IO.Process.spawn { cmd := loader, args := args.toArray, env := env }
     catch e => return ← fail 127 s!"cannot start loader {loader}: {e}"
+  if o.stats then IO.eprintln (summary ++ note)
   child.wait
 
-def run (o : Options) : IO UInt32 := do
+/-- The IO shell, with clock and snapshot effects supplied separately for ordering tests. -/
+def runWithClock (o : Options) (clock : IO (Option Nat))
+    (readSnapshot : Option String → Fs.Path → ExceptT ReadError IO (Array (Fs.Path × List Byte))) :
+    IO UInt32 := do
   let some root := o.root | fail 2 ("missing ROOT\n" ++ usage)
   if o.fsRoot.isSome && !o.checkOnly && !o.unsafeDispatch then
     return ← fail 2 "--fs-root is limited to --check-only (see --unsafe-fs-root-dispatch)"
@@ -460,11 +484,11 @@ def run (o : Options) : IO UInt32 := do
     | .error msg => return ← fail 2 (msg ++ "\n" ++ usage)
   let input ← match admission with
     | none => pure none
-    | some files => match ← (readAdmissionInput o files).run with
+    | some files => match ← (readAdmissionInput files).run with
       | .ok input => pure (some input)
       | .error e => return ← fail e.code e.message
   let rootPath := pathOf root
-  let files ← match ← (readClosure o.fsRoot [rootPath] [] #[]).run with
+  let files ← match ← (readSnapshot o.fsRoot rootPath).run with
     | .ok files => pure files
     | .error e =>
       let msg := if input.isSome then s!"REFUSED ({e.code}): preflight: {e.message}" else e.message
@@ -474,16 +498,34 @@ def run (o : Options) : IO UInt32 := do
   | none =>
     match Cli.dispatch SysLoader.sha256 fs rootPath o.pin (o.args.map pathOf) with
     | .error e => fail e.exitCode.toUInt8 s!"REFUSED ({e.exitCode}): {describe e}"
-    | .ok acc => launch o acc ""
+    | .ok acc => launch o acc (pure "")
   | some input =>
-    match Cli.dispatchAdmitted SysLoader.sha256 fs rootPath o.pin Silmaril.Formats.Mtc.sha256Hash
-        input (o.args.map pathOf) with
-    | .error e => fail e.exitCode.toUInt8 s!"REFUSED ({e.exitCode}): {describeAdmission e}"
-    | .ok acc =>
-      let note := s!", admitted: kairos epoch {input.kairosWitness.entry.checkerEpoch}, " ++
-        s!"chronos [{input.chronosWitness.entry.notBefore}, {input.chronosWitness.entry.notAfter})" ++
-        s!" at {input.now}"
-      launch o acc note
+    let H := Silmaril.Formats.Mtc.sha256Hash
+    let prepared ← match Admission.prepare SysLoader.sha256 fs rootPath o.pin H
+        input.kairosStore input.kairosWitness with
+      | .ok prepared => pure prepared
+      | .error e => let err := admissionFailure e; return ← fail err.code err.message
+    let now ← match ← (readTime clock o.now).run with
+      | .ok now => pure now
+      | .error e => return ← fail e.code e.message
+    let cert ← match prepared.clear input.chronosStore now input.chronosWitness with
+      | .ok cert => pure cert
+      | .error e => let err := admissionFailure e; return ← fail err.code err.message
+    let acc := Cli.Accepted.ofCert cert.preflight (o.args.map pathOf)
+    launch o acc do
+      -- Only the time bounds can change after verification of the pinned evidence.
+      let current ← if o.now.isSome then pure cert.chronos else do
+        let now ← readTime clock none
+        match cert.chronos.recheckTime now with
+        | .ok cert => pure cert
+        | .error e => throw (admissionFailure (.chronos e))
+      return s!", admitted: kairos epoch {input.kairosWitness.entry.checkerEpoch}, " ++
+        s!"chronos [{current.entry.notBefore}, {current.entry.notAfter}) at {current.now}"
+
+/-- Read the filesystem snapshot in upstream discovery order. -/
+def readSnapshot (fsRoot : Option String) (root : Fs.Path) :
+    ExceptT ReadError IO (Array (Fs.Path × List Byte)) :=
+  readClosure fsRoot [root] [] #[]
 
 end StoreldPreflight
 
@@ -499,4 +541,4 @@ public def main (args : List String) : IO UInt32 := do
     | some dir =>
       if o.root.isSome then fail 2 ("--dump-fixtures takes no ROOT\n" ++ usage)
       else dumpFixtures dir
-    | none => run o
+    | none => runWithClock o wallClock readSnapshot

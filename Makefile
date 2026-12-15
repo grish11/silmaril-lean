@@ -866,6 +866,8 @@ check-integrations-release-core:
 	$(if $(filter elf-pages,$(CHECK_TARGETS)),$(MAKE) elf-check)
 	$(if $(filter sqlelf-pages,$(CHECK_TARGETS)),$(MAKE) sqlelf-check)
 	$(if $(filter storeld-preflight,$(CHECK_TARGETS)),bash tools/storeld-preflight/tests/offline.sh .lake/build/bin/storeld-preflight)
+	$(if $(filter storeld-preflight,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tools/storeld-preflight/tests/Clock.lean)
+	$(if $(filter storeld-preflight,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run tools/storeld-preflight/tests/RuntimeImports.lean)
 
 check-integrations-explorer:
 	$(if $(filter cexplorer-export CompilesToExamples,$(CHECK_TARGETS)),$(MAKE) compiler-explorer-check)

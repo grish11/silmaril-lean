@@ -78,7 +78,7 @@ def reject (H : Mtc.HashFn) (store : TrustStore) (now : Nat) (rootSha256 : Store
 theorem refusal_verify (H : Mtc.HashFn) (store : TrustStore) (now : Nat)
     (rootSha256 : Storeld.Digest) (w : Witness) :
     refusal (verify H store now rootSha256 w) = reject H store now rootSha256 w := by
-  unfold verify reject
+  unfold verify reject withTime
   by_cases pruned : w.leafIndex < store.minimumIndex
   · simp only [pruned, ↓reduceDIte, ↓reduceIte]; rfl
   by_cases revoked : store.Revoked w.leafIndex
@@ -94,7 +94,7 @@ theorem verify_ok {H : Mtc.HashFn} {store : TrustStore} {now : Nat} {rootSha256 
     (accepted : verify H store now rootSha256 w = .ok cert) :
     cert.now = now ∧ cert.landmarkIdx = w.landmarkIdx ∧ cert.leafIndex = w.leafIndex ∧
       cert.entry = w.entry ∧ cert.proof = w.proof := by
-  unfold verify at accepted
+  unfold verify withTime at accepted
   by_cases pruned : w.leafIndex < store.minimumIndex
   · simp only [pruned, ↓reduceDIte] at accepted; cases accepted
   by_cases revoked : store.Revoked w.leafIndex
@@ -102,8 +102,9 @@ theorem verify_ok {H : Mtc.HashFn} {store : TrustStore} {now : Nat} {rootSha256 
   simp only [pruned, revoked, ↓reduceDIte] at accepted
   split at accepted
   · cases accepted
-  · split_ifs at accepted
-    cases accepted
+  · split_ifs at accepted <;>
+      simp only [bind, Except.bind, reduceCtorEq, Except.ok.injEq] at accepted
+    subst cert
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 theorem not_revoked {store : TrustStore} {index : Nat}

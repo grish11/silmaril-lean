@@ -265,16 +265,20 @@ storeld-preflight [--check-only] [--stats] [--root-sha256 HEX] [--loader PATH]
                   [--] ROOT [ARGS...]
 ```
 
-The tool decodes the four files, reads the snapshot and evaluates
-`Cli.dispatchAdmitted SysLoader.sha256 fs ROOT pin Mtc.sha256Hash input ARGS`, where `input`
-(`Cli.AdmissionInput`) bundles both trust stores, both witnesses and the time.
-`dispatchAdmitted` runs `Admission.check` (preflight, then Kairos, then Chronos, on the digest of
-the root image read from the snapshot) and returns the same `Accepted` value as `Cli.dispatch`.
+The tool decodes the four files, reads the snapshot, and uses `Admission.prepare` to run
+preflight and Kairos on the snapshot's root digest. `Prepared.clear` then checks Chronos for that
+same root. These are the stages of the pure `Admission.check` used by `Cli.dispatchAdmitted`,
+which has the same `Accepted` value as `Cli.dispatch` when it succeeds. The executable uses the
+same fixture bytes as the proof modules but imports no Silmaril `Proofs`, `Raw` or `Thms` modules.
 
 - **Flags.** Giving any admission flag requires all four files: a partial configuration (Kairos
   without Chronos, Chronos without Kairos, three of four, or `--now` alone) exits 2 before
-  anything is read. `--now` takes decimal UNIX seconds below 2^64; without it the tool reads the
-  system wall clock through `Std.Time.Timestamp.now` (no subprocess).
+  anything is read. `--now` takes decimal UNIX seconds below 2^64 and uses that time throughout,
+  without reading the wall clock. Otherwise the tool reads `Std.Time.Timestamp.now` (no
+  subprocess) after preflight and Kairos. It resamples after resolving the loader, immediately
+  before spawning, or before reporting a successful check-only run. The second check reuses the
+  authenticated Chronos evidence and checks only the validity window and landmark freshness.
+  A clock read failure refuses with 126.
 - **Admission material.** An admission file that is missing, unreadable, not a regular file,
   over 1 MiB, or not a canonical encoding of its kind exits 126 before the closure is read.
   This includes a file of another kind, such as a Kairos cert passed to `--chronos-cert`; the
@@ -351,6 +355,7 @@ reach the host out of band over an authenticated channel, like any trust root. T
 assume nothing else about them: a forged store admits only what its landmarks pin, and
 `dispatchAdmitted_ok_loaded` relates the admission to the real logs exactly when the landmarks
 match them (`Landmark.Matches`). Chronos also trusts the clock: `--now` or the wall clock.
+Live clearance is checked at dispatch, not continuously after the loader has started.
 The Phase 3b boundary is unchanged: the loader reopens the files after the check, so the root
 must stay immutable until it does.
 
@@ -362,8 +367,13 @@ must stay immutable until it does.
 `Admission.ExampleDefs`, and a manifest with the fixture times and one line per case: files,
 `--now`, exit code, theorem and reason.
 
-`tests/offline.sh` (in `make check`, no network) keeps its 37 Phase 3b checks and adds 60,
-each with a sentinel loader that fails the suite if it starts on a refusal:
+`tests/offline.sh` (in `make check`, no network) keeps its Phase 3b checks and adds admission
+cases, with a sentinel loader that fails the suite if it starts on a refusal. `tests/Clock.lean`
+injects the clock and snapshot work to check expiration during work and between verification and
+dispatch, and checks that explicit `--now` never reads the wall clock. `tests/RuntimeImports.lean`
+checks the compiled module's transitive imports, including private imports.
+
+The offline admission cases include:
 
 | Case | Exit | Diagnostic |
 | --- | --- | --- |
