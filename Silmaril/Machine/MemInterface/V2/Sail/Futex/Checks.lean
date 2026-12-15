@@ -131,4 +131,43 @@ example : (run (raModel Bool) RA.finalMem program).MTr ((0, 0), RA.initial Litmu
     [put, notify 0, check .mismatch] ((2, 2), released, empty) :=
   .stepL (put_step rfl releases) (.stepL notify_empty (.stepL (mismatch rfl) .refl))
 
+-- The gate also covers an uncooperative control graph.
+example {Q : Type} (p : Control.Program I Bool Q) (q q' : Q) (m : Mem) :
+    ¬ (run (scModel Bool) id p).Tr (q, m, queued) (.silent true) (q', m, queued) :=
+  blocked_silent (by simp [enabled, queued])
+
+example {Q : Type} (p : Control.Program I Bool Q) (q q' : Q) (m : Mem) :
+    ¬ (run (scModel Bool) id p).Tr (q, m, ready)
+      (.effect true (.inl (.fence true))) (q', m, ready) := by
+  intro h
+  obtain ⟨_, _, impossible⟩ := blocked_effect (by simp [enabled, ready, select]) h
+  cases impossible
+
+-- A smaller bound can miss an individual waiter. Zero selects nobody.
+private def two : Slots Nat := fun i => if i < 2 then .pending key else .idle
+
+example : Step updated two (.wake 2 key 1 1) (select two key {1}) ∧
+    select two key {1} 0 = .pending key :=
+  ⟨⟨rfl, {1}, ⟨by simp [two], le_rfl, .inl rfl⟩, rfl, rfl⟩, rfl⟩
+
+example : Step updated two (.wake 2 key 0 0) two :=
+  ⟨rfl, ∅, ⟨by simp, le_rfl, .inl rfl⟩, rfl, rfl⟩
+
+-- Restriction acts on the concrete SC-to-TSO simulation, keeping joint state.
+example (s : Mem × Slots Bool) :
+    ((forget x86Interface Bool (XEvent Bool)).map (scToTso Bool)).fn s =
+      (xembed s.1, s.2) := rfl
+
+example (p : Control.Program x86Interface Bool PC) (q q' : PC)
+    (s v : XState Bool) (es : List (XEvent Bool)) :
+    Visible.Runs (run (tsoModel Bool) XState.memory (p.map (Extension.inl _ interface)))
+      (q, s, empty) (es.map Sum.inl) (q', v, empty) ↔
+        Visible.Runs (p.run Control.tso XFlush) (q, s) es (q', v) :=
+  memory_visible (tsoModel Bool) XState.memory p (q, s) (q', v) es
+
+example (m : StepCat.StepModel I) (p : Free.FreeI x86Interface Unit) (s : m.State) :
+    Supported.run ((forgetStep x86Interface).obj m) p s =
+      Supported.run m (Supported.translate (Extension.inl x86Interface interface) p) s :=
+  Extension.run_translate m p s
+
 end Silmaril.Machine.MemInterface.V2.Sail.Futex
