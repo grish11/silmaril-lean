@@ -64,6 +64,20 @@ theorem plan_spans {α : Type*} (p : ABI.Plan α) (h : l.kind = .struct)
 
 end Layout
 
+/-- Alignment-one plans have no tail gap, even if a codec disables tail padding. -/
+theorem Layout.plan_width {α : Type*} (l : Layout n) (p : ABI.Plan α) (tailPad : Bool)
+    (h : l.kind = .struct) (e : l.fields = p.fields) (pad : tailPad = true ∨ l.alignment = 1) :
+    l.size = p.endOffset tailPad := by
+  rcases pad with rfl | ha
+  · exact l.plan_size p h e
+  · simp [Layout.size, Layout.extent, h, ← e, ABI.Plan.endOffset, Placement.endOffset,
+      show Placement.alignment l.fields = 1 from ha, ha]
+
+theorem Record.packed_alignment (r : Record ι n) (abi : A) [ABI.Aligned abi ι]
+    (h : r.packed = true) : (r.layout abi).alignment = 1 := by
+  apply Nat.eq_one_of_dvd_one ((Placement.alignment_dvd_iff _ 1).mpr ?_)
+  simp [Record.layout, aggregate, effective, h, Placement.Field.packed]
+
 @[simp] theorem Record.ty_field (r : Record ι n) (abi : A) [ABI.Aligned abi ι] :
     r.ty.field abi = (r.layout abi).field := rfl
 
