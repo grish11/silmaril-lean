@@ -43,18 +43,19 @@ theorem Flat.proposals {bb : Bin} (h : Flat bb) : Target.exprProposals bb = [] :
     simp only [Target.exprProposals, Target.preorderList, List.append_nil] at e g ⊢
     rw [List.flatMap_append, e, g]; rfl
 
-structure BSlots (F : Frame) (C : Ctx) : Prop where
+structure BSlots (F : Frame) (table : List Frame) (C : Ctx) : Prop where
   slot : ∀ (k : Nat) t, F.slots[k]? = some t → C.locals[k]? = some (bval t)
-  self : C.funcSig? 0 = some ((F.params F.result).map bval, [bval F.result])
+  target : ∀ (j : Nat) G, table[j]? = some G →
+    C.funcSig? j = some ((G.params G.result).map bval, [bval G.result])
 
-variable {F : Frame} {C : Ctx}
+variable {F : Frame} {table : List Frame} {C : Ctx}
 
-private def Typed (F : Frame) (code : Code) (P : Bin → Prop) : Prop :=
-  ∃ bb, ResolvesBodyC 1 F.slots.length code bb ∧ Flat bb ∧ P bb
+private def Typed (F : Frame) (table : List Frame) (code : Code) (P : Bin → Prop) : Prop :=
+  ∃ bb, ResolvesBodyC table.length F.slots.length code bb ∧ Flat bb ∧ P bb
 
-private theorem bin {t o a b} (ha : Typed F a (Pushes C (bval t)))
-    (hb : Typed F b (Pushes C (bval t))) :
-    Typed F (a ++ b ++ [.binOp (tnum t o)]) (Pushes C (bval t)) := by
+private theorem bin {t o a b} (ha : Typed F table a (Pushes C (bval t)))
+    (hb : Typed F table b (Pushes C (bval t))) :
+    Typed F table (a ++ b ++ [.binOp (tnum t o)]) (Pushes C (bval t)) := by
   obtain ⟨_, ra, fa, pa⟩ := ha
   obtain ⟨_, rb, fb, pb⟩ := hb
   have hp : plainType? C (.binOp (tnum t o)) = some ([bval t, bval t], [bval t]) := by
@@ -65,10 +66,10 @@ private theorem bin {t o a b} (ha : Typed F a (Pushes C (bval t)))
 private def PushList (C : Ctx) (ts : List Wasm.IntType) (bb : Bin) : Prop :=
   ∀ ι pre, SeqB C ι bb pre (pre ++ (ts.map bval).map .val) ι
 
-private theorem typed {t i code} (ctx : BSlots F C) (h : Expr F t i code) :
-    Typed F code (Pushes C (bval t)) := by
-  refine Expr.rec (motive_1 := fun t _ c _ => Typed F c (Pushes C (bval t)))
-    (motive_2 := fun ts _ c _ => Typed F c (PushList C ts))
+private theorem typed {t i code} (ctx : BSlots F table C) (h : Expr F table t i code) :
+    Typed F table code (Pushes C (bval t)) := by
+  refine Expr.rec (motive_1 := fun t _ c _ => Typed F table c (Pushes C (bval t)))
+    (motive_2 := fun ts _ c _ => Typed F table c (PushList C ts))
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   · intro t k _ _ _ hk
     exact ⟨_, .ofL (.localGet (List.getElem?_eq_some_iff.mp hk).1), singleton rfl rfl,
@@ -79,10 +80,10 @@ private theorem typed {t i code} (ctx : BSlots F C) (h : Expr F t i code) :
       pushes_instr (fun ι => InstrT.plain (ι := ι) rfl hp) rfl⟩
   · intros; apply bin <;> assumption
   · intros; apply bin <;> assumption
-  · intro is code f l r hf hs ih
+  · intro j G is code f l r hf hg hs ih
     obtain ⟨_, hr, flat, p⟩ := ih
-    refine ⟨_, hr.append (.call (by decide)), flat.append (singleton rfl rfl), fun ι pre => ?_⟩
-    have hc : plainType? C (.call 0) = some ((F.params F.result).map bval, [bval F.result]) := ctx.self
+    refine ⟨_, hr.append (.call (List.getElem?_eq_some_iff.mp hg).1), flat.append (singleton rfl rfl), fun ι pre => ?_⟩
+    have hc : plainType? C (.call j) = some ((G.params G.result).map bval, [bval G.result]) := ctx.target j G hg
     exact seqB_append (p ι pre) (seqB_instr (InstrT.plain rfl hc) rfl pre)
   · exact ⟨[], .ofL (.nil _), by simp [Flat], fun _ _ => by simp; exact .nil⟩
   · intro t ts i is a b _ _ ha hb
@@ -92,8 +93,8 @@ private theorem typed {t i code} (ctx : BSlots F C) (h : Expr F t i code) :
     have he := seqB_append (pa ι pre) (pb ι (pre ++ [.val (bval t)]))
     simpa using he
 
-private theorem typed_stmts {is code} (ctx : BSlots F C) (h : Stmts F is code) :
-    Typed F code (fun bb => ∀ ι, ∃ j, SeqB C ι bb [] [.val (bval F.result)] j) := by
+private theorem typed_stmts {is code} (ctx : BSlots F table C) (h : Stmts F table is code) :
+    Typed F table code (fun bb => ∀ ι, ∃ j, SeqB C ι bb [] [.val (bval F.result)] j) := by
   induction h with
   | last hv =>
     obtain ⟨_, r, f, p⟩ := typed ctx hv
@@ -106,10 +107,10 @@ private theorem typed_stmts {is code} (ctx : BSlots F C) (h : Stmts F is code) :
     obtain ⟨j, hj⟩ := pb (ι.setIfInBounds k true)
     exact ⟨j, seqB_append (seqB_append (pa ι []) (seqB_localSet (ctx.slot _ _ hk) ι [])) hj⟩
 
-theorem body_valid {is code bb} (ctx : BSlots F C) (ret : C.returns = [bval F.result])
-    (h : Stmts F is code) (r : ResolvesBodyC 1 F.slots.length code bb) (n : Nat) :
+theorem body_valid {is code bb} (ctx : BSlots F table C) (ret : C.returns = [bval F.result])
+    (h : Stmts F table is code) (r : ResolvesBodyC table.length F.slots.length code bb) (n : Nat) :
     Flat bb ∧ BodyB C n bb := by
-  have ctx' : BSlots F { C with labels := [C.returns] } := ⟨ctx.slot, ctx.self⟩
+  have ctx' : BSlots F table { C with labels := [C.returns] } := ⟨ctx.slot, ctx.target⟩
   obtain ⟨_, rs, f, p⟩ := typed_stmts ctx' h
   cases r.unique rs
   obtain ⟨j, hj⟩ := p (Array.ofFn (n := C.locals.size) (·.1 < n))

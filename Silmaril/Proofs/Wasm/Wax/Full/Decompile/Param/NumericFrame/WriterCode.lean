@@ -71,24 +71,24 @@ private theorem sequence {bb code} (ops : ∀ i ∈ bb, Op i) (hc : Bridge.toCor
     have h := ops i (by simp)
     exact ⟨by simp [Frag.list, member h, g], OneFuncWriter.emits_instrs_cons (emit h a) e⟩
 
-variable {F : Frame}
+variable {F : Frame} {table : List Frame}
 
-private def Ops (F : Frame) (c : Code) : Prop :=
-  ∃ bb, ResolvesBodyC 1 F.slots.length c bb ∧ ∀ i ∈ bb, Op i
+private def Ops (F : Frame) (table : List Frame) (c : Code) : Prop :=
+  ∃ bb, ResolvesBodyC table.length F.slots.length c bb ∧ ∀ i ∈ bb, Op i
 
-private theorem join {a b} (h : Ops F a) (g : Ops F b) : Ops F (a ++ b) := by
+private theorem join {a b} (h : Ops F table a) (g : Ops F table b) : Ops F table (a ++ b) := by
   obtain ⟨_, hr, ha⟩ := h
   obtain ⟨_, gr, hb⟩ := g
   exact ⟨_, hr.append gr, fun i hi => (List.mem_append.mp hi).elim (ha i) (hb i)⟩
 
-private theorem one {a b} (h : ResolvesBodyC 1 F.slots.length [a] [b]) (o : Op b) : Ops F [a] :=
+private theorem one {a b} (h : ResolvesBodyC table.length F.slots.length [a] [b]) (o : Op b) : Ops F table [a] :=
   ⟨_, h, by simpa using o⟩
 
-private theorem bin {a b t o} (h : Ops F a) (g : Ops F b) : Ops F (a ++ b ++ [.binOp (tnum t o)]) :=
+private theorem bin {a b t o} (h : Ops F table a) (g : Ops F table b) : Ops F table (a ++ b ++ [.binOp (tnum t o)]) :=
   join (join h g) (one (.ofL (.binOp _ t o)) (.bin t o))
 
-private theorem operands {t i c} (h : Expr F t i c) : Ops F c := by
-  refine Expr.rec (motive_1 := fun _ _ c _ => Ops F c) (motive_2 := fun _ _ c _ => Ops F c)
+private theorem operands {t i c} (h : Expr F table t i c) : Ops F table c := by
+  refine Expr.rec (motive_1 := fun _ _ c _ => Ops F table c) (motive_2 := fun _ _ c _ => Ops F table c)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
   · intro t k _ _ _ hk
     exact one (.ofL (.localGet (List.getElem?_eq_some_iff.mp hk).1)) (.get k)
@@ -96,18 +96,18 @@ private theorem operands {t i c} (h : Expr F t i c) : Ops F c := by
     exact one (.const (resolve_const_lcConst t b)) (.lit t b)
   · intros; apply bin <;> assumption
   · intros; apply bin <;> assumption
-  · intro _ _ _ _ _ _ _ ih
-    exact join ih (one (.call (by decide)) (.call 0))
+  · intro j _ _ _ _ _ _ _ hg _ ih
+    exact join ih (one (.call (List.getElem?_eq_some_iff.mp hg).1) (.call j))
   · exact ⟨[], .ofL (.nil _), by simp⟩
   · intros; apply join <;> assumption
 
-private theorem statements {is c} (h : Stmts F is c) : Ops F c := by
+private theorem statements {is c} (h : Stmts F table is c) : Ops F table c := by
   induction h with
   | last hv => exact operands hv
   | @put t k i a is b x l hx hk hv _ ih =>
     exact join (join (operands hv) (one (.ofL (.localSet (List.getElem?_eq_some_iff.mp hk).1)) (.put k))) ih
 
-theorem writer_expr {is c bb code} (h : Stmts F is c) (hr : ResolvesBodyC 1 F.slots.length c bb)
+theorem writer_expr {is c bb code} (h : Stmts F table is c) (hr : ResolvesBodyC table.length F.slots.length c bb)
     (hc : Bridge.toCoreInstrs bb = .ok code) :
     Frag.list bb = true ∧ Binary.Decode.Emits (Binary.expr bb) (expr code) := by
   obtain ⟨_, rs, ops⟩ := statements h

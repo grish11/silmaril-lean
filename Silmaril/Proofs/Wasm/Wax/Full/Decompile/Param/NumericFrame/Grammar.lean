@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Call
+public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.CallThms
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Context
 import Silmaril.Wasm.Wax.Full.Decompile.Param.DDeclLower.Thms
 import Silmaril.Wasm.Wax.Full.Relocate.Thms
@@ -16,17 +17,17 @@ open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile
 open Silmaril.Wasm.Wax.Full.Decompile.Param NumericBody
 open Silmaril.Wasm.Validation (Ty)
 
-def Back (F : Frame) (body : Code) (code : List Wasm.Instr) : Prop :=
-  Plain body ∧ ∃ bb, ResolvesBodyC 1 F.slots.length body bb ∧ Bridge.toCoreInstrs bb = .ok code
+def Back (F : Frame) (table : List Frame) (body : Code) (code : List Wasm.Instr) : Prop :=
+  Plain body ∧ ∃ bb, ResolvesBodyC table.length F.slots.length body bb ∧ Bridge.toCoreInstrs bb = .ok code
 
-variable {F : Frame}
+variable {F : Frame} {table : List Frame}
 
 private theorem pre (a b : Code) :
     Target.preorderList (a ++ b) = Target.preorderList a ++ Target.preorderList b := by
   induction a <;> simp_all [Target.preorderList]
 
-private theorem Back.join {a b x y} (l : Back F a x) (r : Back F b y) :
-    Back F (a ++ b) (x ++ y) := by
+private theorem Back.join {a b x y} (l : Back F table a x) (r : Back F table b y) :
+    Back F table (a ++ b) (x ++ y) := by
   obtain ⟨⟨l1, l2⟩, _, hl, cl⟩ := l
   obtain ⟨⟨r1, r2⟩, _, hr, cr⟩ := r
   refine ⟨?_, _, hl.append hr, toCore_app cl cr⟩
@@ -34,7 +35,7 @@ private theorem Back.join {a b x y} (l : Back F a x) (r : Back F b y) :
   simp only [Plain, pre, List.flatMap_append, Lower.refFuncs, List.filterMap_append,
     l1, l2, r1, r2, List.nil_append, and_self]
 
-private theorem back_nil : Back F [] [] := ⟨⟨rfl, rfl⟩, [], .ofL (.nil _), by simp [Bridge.toCoreInstrs]⟩
+private theorem back_nil : Back F table [] [] := ⟨⟨rfl, rfl⟩, [], .ofL (.nil _), by simp [Bridge.toCoreInstrs]⟩
 
 private theorem index_back {kind} (k : Wasm.Idx kind) :
     (⟨Convert.idx k.toNat⟩ : Wasm.Idx kind) = k := by
@@ -42,22 +43,22 @@ private theorem index_back {kind} (k : Wasm.Idx kind) :
   | mk i => exact congrArg Wasm.Idx.mk (Fin.ext (Nat.mod_eq_of_lt i.isLt))
 
 private theorem back_get (k : Wasm.LocalIdx) (hk : k.toNat < F.slots.length) :
-    Back F [.localGet (.id (Convert.localName k.toNat))] [.localGet k] := by
+    Back F table [.localGet (.id (Convert.localName k.toNat))] [.localGet k] := by
   refine ⟨⟨rfl, rfl⟩, _, .ofL (.localGet hk), ?_⟩
   rw [toCore_localGet (show k.toNat < 2 ^ 32 from k.1.isLt), index_back]
 
 private theorem back_set (k : Wasm.LocalIdx) (hk : k.toNat < F.slots.length) :
-    Back F [.localSet (.id (Convert.localName k.toNat))] [.localSet k] := by
+    Back F table [.localSet (.id (Convert.localName k.toNat))] [.localSet k] := by
   refine ⟨⟨rfl, rfl⟩, _, .ofL (.localSet hk), ?_⟩
   rw [toCore_localSet (show k.toNat < 2 ^ 32 from k.1.isLt), index_back]
 
-private theorem back_call (f : Wasm.FuncIdx) (hf : f.toNat = 0) : Back F [tcall 0] [.call f] := by
-  rw [← hf]
-  refine ⟨⟨rfl, rfl⟩, _, .call (by omega), ?_⟩
-  simp only [toCore_call (j := f.toNat) (by omega), index_back]
+private theorem back_call (f : Wasm.FuncIdx) (hf : f.toNat < table.length) :
+    Back F table [tcall f.toNat] [.call f] := by
+  refine ⟨⟨rfl, rfl⟩, _, .call hf, ?_⟩
+  simp only [toCore_call (j := f.toNat) f.1.isLt, index_back]
 
 private theorem back_bin (u : Wasm.IntType) (o : Wasm.IntBinOp) :
-    Back F [.binOp (tnum u o)] [.intBinOp u o] :=
+    Back F table [.binOp (tnum u o)] [.intBinOp u o] :=
   ⟨⟨rfl, rfl⟩, _, .ofL (.binOp _ u o), toCore_binOp u o⟩
 
 private theorem emptyHints {h : Hints} (e : relocHints Loc.dummy h = {}) : h = {} := by
@@ -65,14 +66,14 @@ private theorem emptyHints {h : Hints} (e : relocHints Loc.dummy h = {}) : h = {
   simp [relocHints] at e
   simp [e.1, e.2.1, e.2.2]
 
-private def Tree (F : Frame) (a : Operand) : Prop :=
+private def Tree (F : Frame) (table : List Frame) (a : Operand) : Prop :=
   ∀ t i, a.type = .int t → relocInstr Loc.dummy i = a.wax →
-    ∃ code, Expr F t i code ∧ Back F code a.term.flatten
+    ∃ code, Expr F table t i code ∧ Back F table code a.term.flatten
 
 private theorem args (as : List Operand) (ts : List Wasm.IntType) (is : List (Instr Loc))
     (hp : ts.map (fun t => Ty.num (.int t)) = as.map (fun a => Ty.num a.type))
-    (hi : relocInstrs Loc.dummy is = as.map Operand.wax) (h : ∀ a ∈ as, Tree F a) :
-    ∃ code, Args F ts is code ∧ Back F code (Fold.flattenList (as.map Operand.term)) := by
+    (hi : relocInstrs Loc.dummy is = as.map Operand.wax) (h : ∀ a ∈ as, Tree F table a) :
+    ∃ code, Args F table ts is code ∧ Back F table code (Fold.flattenList (as.map Operand.term)) := by
   induction as generalizing ts is with
   | nil =>
     cases is <;> cases ts <;> simp [relocInstrs] at hp hi
@@ -84,7 +85,7 @@ private theorem args (as : List Operand) (ts : List Wasm.IntType) (is : List (In
     obtain ⟨y, hy, by'⟩ := ih ts is hp.2 hi.2 (fun b hb => h b (by simp [hb]))
     exact ⟨_, .cons hx hy, bx.join by'⟩
 
-private theorem tree {a} (h : Value F.entry a) : Tree F a := by
+private theorem tree {C a} (ag : CallAgreement F table C) (h : Value C a) : Tree F table a := by
   induction h <;> intro t i ht eq
   case float | fbin => cases ht
   case int u b =>
@@ -92,10 +93,10 @@ private theorem tree {a} (h : Value F.entry a) : Tree F a := by
     have r : relocInstr Loc.dummy i = relocInstr Loc.dummy (litWax u b) := by
       rw [← relocInstr_relocInstr Loc.dummy Loc.dummy i, eq]; rfl
     obtain ⟨lo, lop, li, lc, rfl⟩ := ElabSteps.lit_of_reloc _ b i r
-    obtain ⟨bc, h1, h2⟩ := ResolvesBodyC.constInt (nf := 1) (n := F.slots.length) u b
+    obtain ⟨bc, h1, h2⟩ := ResolvesBodyC.constInt (nf := table.length) (n := F.slots.length) u b
     exact ⟨_, .lit b lo lop li lc, ⟨rfl, rfl⟩, _, h1, h2⟩
   case get k u slot =>
-    obtain ⟨w, hk, rfl⟩ := (lookup (agrees F) _ _).mp slot
+    obtain ⟨w, hk, rfl⟩ := (ag.lookup _ _).mp slot
     cases ht
     obtain ⟨d, l, h⟩ := i
     cases d <;> simp [Operand.get, relocInstr, relocDesc, Convert.mk, Instr.noLoc, Instr.ofDesc] at eq
@@ -135,12 +136,12 @@ private theorem tree {a} (h : Value F.entry a) : Tree F a := by
       simpa [Operand.ibin, Fold.Term.flatten, Fold.flattenList, Fold.withBodies] using
         (ba.join bb).join (back_bin u o)
   case call f u as d ps rs hf sig hp hr _ ih =>
-    obtain ⟨j, pars, res⟩ := target (agrees F) hf sig
-    have e : u = .int F.result := by simpa [res] using hr.symm
+    obtain ⟨G, hg, pars, res⟩ := ag.target hf sig
+    have e : u = .int G.result := by simpa [res] using hr.symm
     subst u
     cases ht
     obtain ⟨d, l, h⟩ := i
-    cases d <;> simp [Operand.call, j, relocInstr, relocDesc, Convert.mk, Instr.noLoc, Instr.ofDesc] at eq
+    cases d <;> simp [Operand.call, relocInstr, relocDesc, Convert.mk, Instr.noLoc, Instr.ofDesc] at eq
     rename_i callee is
     obtain ⟨⟨hc, hi⟩, hh⟩ := eq
     obtain ⟨cd, r, g⟩ := callee
@@ -148,24 +149,25 @@ private theorem tree {a} (h : Value F.entry a) : Tree F a := by
     rename_i x
     rw [emptyHints hh, emptyHints hc.2]
     obtain ⟨_, ex, bx⟩ := args as _ is (pars.symm.trans hp) hi ih
-    exact ⟨_, .call x l r (congrArg Located.desc hc.1) ex, bx.join (back_call f j)⟩
+    exact ⟨_, .call x l r (congrArg Located.desc hc.1) hg ex,
+      bx.join (back_call f (List.getElem?_eq_some_iff.mp hg).1)⟩
 
-inductive Stmts (F : Frame) : List (Instr Loc) → Code → Prop
-  | last {i a} (h : Expr F F.result i a) : Stmts F [i] a
+inductive Stmts (F : Frame) (table : List Frame) : List (Instr Loc) → Code → Prop
+  | last {i a} (h : Expr F table F.result i a) : Stmts F table [i] a
   | put {t k i a is b} x l (hx : x.desc = Convert.localName k)
-      (hk : F.slots[k]? = some t) (h : Expr F t i a) (hs : Stmts F is b) :
-      Stmts F (.mk (.set x none i) l {} :: is) (a ++ [.localSet (.id (Convert.localName k))] ++ b)
+      (hk : F.slots[k]? = some t) (h : Expr F table t i a) (hs : Stmts F table is b) :
+      Stmts F table (.mk (.set x none i) l {} :: is) (a ++ [.localSet (.id (Convert.localName k))] ++ b)
 
-private theorem stmts {xs ws} (h : Body F.entry (.int F.result) xs ws)
+private theorem stmts {C xs ws} (ag : CallAgreement F table C) (h : Body C (.int F.result) xs ws)
     (is : List (Instr Loc)) (e : relocInstrs Loc.dummy is = ws) :
-    ∃ body, Stmts F is body ∧ Back F body (Fold.flattenList xs) := by
+    ∃ body, Stmts F table is body ∧ Back F table body (Fold.flattenList xs) := by
   induction h generalizing is with
   | last h ht =>
     rcases is with _ | ⟨i, _ | _⟩ <;> simp [relocInstrs] at e
-    obtain ⟨a, ha, ba⟩ := tree h _ i ht e
+    obtain ⟨a, ha, ba⟩ := tree ag h _ i ht e
     exact ⟨a, .last ha, by simpa [Fold.flattenList] using ba⟩
   | put k hv hs _ ih =>
-    obtain ⟨t, hk, ht⟩ := (lookup (agrees F) _ _).mp hs
+    obtain ⟨t, hk, ht⟩ := (ag.lookup _ _).mp hs
     rcases is with _ | ⟨⟨d, l, g⟩, is⟩ <;> simp [relocInstrs] at e
     obtain ⟨b, hb, bb⟩ := ih is e.2
     have eq := e.1
@@ -173,7 +175,7 @@ private theorem stmts {xs ws} (h : Body F.entry (.int F.result) xs ws)
     rename_i x op v
     cases op <;> simp at eq
     rw [emptyHints eq.2]
-    obtain ⟨a, ha, ba⟩ := tree hv _ v ht eq.1.2
+    obtain ⟨a, ha, ba⟩ := tree ag hv _ v ht eq.1.2
     refine ⟨_, .put x l (congrArg Located.desc eq.1.1) hk ha hb, ?_⟩
     simpa [Fold.Term.flatten, Fold.flattenList, Fold.withBodies] using
       (ba.join (back_set k (List.getElem?_eq_some_iff.mp hk).1)).join bb
@@ -189,13 +191,13 @@ private theorem decls_cons (k) (t : Wasm.IntType) (ts : List Wasm.IntType) :
   refine ⟨rfl, List.ext_getElem (by simp) ?_⟩
   intros; simp [Nat.add_assoc]
 
-theorem grammar {xs ws} (h : Body F.entry (.int F.result) xs ws)
+theorem grammarAt {C xs ws} (ag : CallAgreement F table C) (h : Body C (.int F.result) xs ws)
     (ts : List Wasm.IntType) (k : Nat) (is : List (Instr Loc))
     (eq : relocInstrs Loc.dummy is = declsOf k (ts.map Wasm.NumType.int) ++ ws) :
-    ∃ ds js body, is = ds ++ js ∧ Decls k ts ds ∧ Stmts F js body ∧ Back F body (Fold.flattenList xs) := by
+    ∃ ds js body, is = ds ++ js ∧ Decls k ts ds ∧ Stmts F table js body ∧ Back F table body (Fold.flattenList xs) := by
   induction ts generalizing k is with
   | nil =>
-    obtain ⟨_, hs, hb⟩ := stmts h is eq
+    obtain ⟨_, hs, hb⟩ := stmts ag h is eq
     exact ⟨[], is, _, rfl, .nil _, hs, hb⟩
   | cons t ts ih =>
     rw [decls_cons] at eq
@@ -207,5 +209,11 @@ theorem grammar {xs ws} (h : Body F.entry (.int F.result) xs ws)
         rw [← relocInstr_relocInstr Loc.dummy Loc.dummy i, e])
       obtain ⟨ds, js, body, rfl, ht, hs, hb⟩ := ih (k + 1) is es
       exact ⟨i :: ds, js, body, rfl, .cons hd ht, hs, hb⟩
+
+theorem grammar {xs ws} (h : Body F.entry (.int F.result) xs ws)
+    (ts : List Wasm.IntType) (k : Nat) (is : List (Instr Loc))
+    (eq : relocInstrs Loc.dummy is = declsOf k (ts.map Wasm.NumType.int) ++ ws) :
+    ∃ ds js body, is = ds ++ js ∧ Decls k ts ds ∧ Stmts F [F] js body ∧ Back F [F] body (Fold.flattenList xs) :=
+  grammarAt (agrees F).calls h ts k is eq
 
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame

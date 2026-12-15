@@ -49,8 +49,8 @@ structure FnAt where
 def attr (name : String) (L : FnAt) : Attribute :=
   ⟨"export", some (.mk (.string none name.toUTF8.toList) L.attrVal {}), none, L.attrSpan⟩
 
-def fnAt (t : Wasm.IntType) (name : String) (L : FnAt) : Located (ModuleField Loc) :=
-  ⟨.func ⟨Convert.funcName 0, L.id⟩ (some ⟨Convert.typeName (tyNum t), L.ty⟩)
+def fnAt (t : Wasm.IntType) (name : String) (L : FnAt) (i : Nat := 0) : Located (ModuleField Loc) :=
+  ⟨.func ⟨Convert.funcName i, L.id⟩ (some ⟨Convert.typeName (tyNum t), L.ty⟩)
     (some ⟨L.params, [vt t]⟩) (none, L.body) [attr name L], L.field⟩
 
 def moduleAt (F : Frame) (name : String) (A B : TyAt) (L : FnAt) : Module Loc :=
@@ -92,7 +92,7 @@ private theorem at_inv {n} {ts : List Wasm.IntType} {ps : List ParamAt} {k}
         rw [ident_inv hp.1]
         exact At.cons x.loc l (ih ht)
 
-private theorem ty_inv (F : Frame) (t : Wasm.IntType) (f : Located (ModuleField Loc))
+theorem ty_inv (F : Frame) (t : Wasm.IntType) (f : Located (ModuleField Loc))
     (hf : relocLocatedField Loc.dummy f = sigTypeField (tyNum t) (F.sig t)) :
     ∃ L, f = tyAt t L ∧ At false 0 (F.params t) L.params := by
   obtain ⟨d, floc⟩ := f
@@ -125,12 +125,12 @@ private theorem ty_inv (F : Frame) (t : Wasm.IntType) (f : Located (ModuleField 
     apply List.ext_getElem (by simp)
     intros; simp [paramAt, vt]
 
-private theorem fn_inv (F : Frame) (name : String) (body : List (Instr Loc))
+theorem fn_inv (F : Frame) (i : Nat) (name : String) (body : List (Instr Loc))
     (f : Located (ModuleField Loc))
-    (hf : relocLocatedField Loc.dummy f = Convert.L (.func (Convert.ident (Convert.funcName 0))
+    (hf : relocLocatedField Loc.dummy f = Convert.L (.func (Convert.ident (Convert.funcName i))
       (some (Convert.ident (Convert.typeName (tyNum F.result)))) (some (sigFuncType (F.sig F.result)))
       (none, body) [Convert.stringAttr "export" name])) :
-    ∃ L, f = fnAt F.result name L ∧ At true 0 (F.params F.result) L.params ∧
+    ∃ L, f = fnAt F.result name L i ∧ At true 0 (F.params F.result) L.params ∧
       relocInstrs Loc.dummy L.body = body := by
   obtain ⟨d, floc⟩ := f
   simp only [relocLocatedField, sigFuncType, Frame.sig, Convert.L, Located.noLoc, Located.mk.injEq] at hf
@@ -177,7 +177,7 @@ theorem locate {F : Frame} {name ws p} (h : relocModule Loc.dummy p = F.ast name
     simp [relocModule, relocLocatedFields, Frame.ast] at h
   obtain ⟨A, rfl, ha⟩ := ty_inv F .i32 a h.1
   obtain ⟨B, rfl, hb⟩ := ty_inv F .i64 b h.2.1
-  obtain ⟨L, rfl, hl, he⟩ := fn_inv F name _ c h.2.2
+  obtain ⟨L, rfl, hl, he⟩ := fn_inv F 0 name _ c h.2.2
   exact ⟨A, B, L, rfl, ha, hb, hl, he⟩
 
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame

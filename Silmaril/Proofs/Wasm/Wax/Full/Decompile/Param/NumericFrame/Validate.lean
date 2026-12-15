@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.ValidateBody
+public import Silmaril.Wasm.Wax.Full.Compile.Validate.TypeSection.Defs
 import Silmaril.Wasm.Wax.Full.Compile.Validate.TypeSection.Thms
 import Silmaril.Wasm.Wax.Full.Compile.Validate.Types.Thms
 
@@ -16,10 +17,10 @@ open Silmaril.Wasm.Wax.Full.Decompile.Param.NumericBody (Frame)
 
 variable (F : Frame)
 
-private theorem scalar (u : Wasm.IntType) : valIdx (bval u) = [] ∧ (bval u).proposals = [] := by
+theorem scalar (u : Wasm.IntType) : valIdx (bval u) = [] ∧ (bval u).proposals = [] := by
   cases u <;> exact ⟨rfl, rfl⟩
 
-private theorem group_ok (E : TypeEnv) (k : Nat) (t : Wasm.IntType) (tail : List Target.BRecType)
+theorem group_ok (E : TypeEnv) (k : Nat) (t : Wasm.IntType) (tail : List Target.BRecType)
     (h : GroupsOk E (k + 1) tail) : GroupsOk E k (eraseRec (groupB F t) :: tail) := by
   have size : (eraseRec (groupB F t)).size = 1 := by simp [eraseRec, groupB]
   simp only [GroupsOk, size]
@@ -51,18 +52,21 @@ private theorem declarations (name bb cd) :
   simp only [checkDecls, payload, List.forIn_cons, List.forIn_nil, eq]
   with_unfolding_all rfl
 
-theorem validate (name cd) {is code bb} (h : Stmts F is code) (r : ResolvesBodyC 1 F.slots.length code bb) :
+theorem validate (name cd) {is code bb} (h : Stmts F [F] is code) (r : ResolvesBodyC 1 F.slots.length code bb) :
     checkModule (payload F name bb) cd = .ok := by
   let m := payload F name bb
   let ps := (F.params F.result).map bval
   let rs := [bval F.result]
   let C := { moduleCtx m cd with locals := (ps ++ F.locals.map bval).toArray, returns := rs }
-  have ctx : BSlots F C := by
+  have ctx : BSlots F [F] C := by
     constructor
     · intro k u hk
       simp only [C, ps, ← List.map_append, List.getElem?_toArray, List.getElem?_map]
       exact congrArg (Option.map bval) hk
-    · exact select F name bb cd F.result
+    · intro j G hj
+      cases j <;> simp at hj
+      subst G
+      exact select F name bb cd F.result
   obtain ⟨flat, typed⟩ := body_valid ctx rfl h r ps.length
   have hf : ∀ c ∈ m.code, fragF2T c.body = true := by simp [m, payload, flat.fragment]
   apply (checkModule_ok_iff_bodyB hf).mpr

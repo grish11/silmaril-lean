@@ -104,15 +104,15 @@ theorem emit_rot {ta tb ca cb o} (m : Ident) (am an : Annot)
     (by rw [Lower.Total.lowerAt_lanesWith]; exact ha L st hr)
     (by rw [Lower.Total.lowerAt_lanesWith]; exact hb L st hr)
 
-theorem emit_call {is code} (x : Ident) (l : Loc) (a : Annot)
-    (hx : x.desc = Convert.funcName 0) (h : Emits F T is code) :
-    Emit F T (.mk (.call (.mk (.get x) (annot #[] l) {}) is) a {}) (code ++ [tcall 0]) := by
+theorem emit_call {j is code} (x : Ident) (l : Loc) (a : Annot)
+    (hx : x.desc = Convert.funcName j) (h : Emits F T is code) :
+    Emit F T (.mk (.call (.mk (.get x) (annot #[] l) {}) is) a {}) (code ++ [tcall j]) := by
   intro L st hr
   obtain ⟨cs, he, rfl⟩ := h L st hr
   obtain ⟨x, lx⟩ := x
-  change x = Convert.funcName 0 at hx
+  change x = Convert.funcName j at hx
   subst x
-  rw [← Lower.Total.lowerAt_lanesWith L 2, lowerAt_directCall_tcall L 1 0 _ (annot #[] l) {} is a rfl T hr.2 st,
+  rw [← Lower.Total.lowerAt_lanesWith L 2, lowerAt_directCall_tcall L 1 j _ (annot #[] l) {} is a rfl T hr.2 st,
     funext (Lower.Total.lowerAt_lanesWith L 1), he]
   rfl
 

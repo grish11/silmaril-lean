@@ -17,34 +17,35 @@ open Silmaril.Wasm.Wax.Full.Decompile.Param ElabSteps
 open Silmaril.Wasm.Wax.Full.Decompile.Param.NumericBody (Frame)
 
 mutual
-inductive Expr (F : Frame) : Wasm.IntType → Instr Loc → Code → Prop
+inductive Expr (F : Frame) (table : List Frame) : Wasm.IntType → Instr Loc → Code → Prop
   | get {t k} (x : Ident) l (hx : x.desc = Convert.localName k) (hk : F.slots[k]? = some t) :
-      Expr F t (.mk (.get x) l {}) [.localGet (.id (Convert.localName k))]
+      Expr F table t (.mk (.get x) l {}) [.localGet (.id (Convert.localName k))]
   | lit {t} (b : BitVec t.width) lo lop li lc :
-      Expr F t (kLitAt t b lo lop li lc) [.const (tconst t b)]
+      Expr F table t (kLitAt t b lo lop li lc) [.const (tconst t b)]
   | bin {t a b ca cb o} op l (hop : Convert.intBinOp o = some op.desc)
-      (ha : Expr F t a ca) (hb : Expr F t b cb) :
-      Expr F t (.mk (.binOp op a b) l {}) (ca ++ cb ++ [.binOp (tnum t o)])
+      (ha : Expr F table t a ca) (hb : Expr F table t b cb) :
+      Expr F table t (.mk (.binOp op a b) l {}) (ca ++ cb ++ [.binOp (tnum t o)])
   | rot {t a b ca cb o} m l r (hop : Convert.intBinOp o = none) (hm : m.desc = rotName o)
-      (ha : Expr F t a ca) (hb : Expr F t b cb) :
-      Expr F t (.mk (.call (.mk (.structGet a m) r {}) [b]) l {}) (ca ++ cb ++ [.binOp (tnum t o)])
-  | call {is code} f l r (hf : f.desc = Convert.funcName 0) (hs : Args F (F.params F.result) is code) :
-      Expr F F.result (.mk (.call (.mk (.get f) r {}) is) l {}) (code ++ [tcall 0])
+      (ha : Expr F table t a ca) (hb : Expr F table t b cb) :
+      Expr F table t (.mk (.call (.mk (.structGet a m) r {}) [b]) l {}) (ca ++ cb ++ [.binOp (tnum t o)])
+  | call {j G is code} f l r (hf : f.desc = Convert.funcName j) (hg : table[j]? = some G)
+      (hs : Args F table (G.params G.result) is code) :
+      Expr F table G.result (.mk (.call (.mk (.get f) r {}) is) l {}) (code ++ [tcall j])
 
-inductive Args (F : Frame) : List Wasm.IntType → List (Instr Loc) → Code → Prop
-  | nil : Args F [] [] []
-  | cons {t ts i is a b} (h : Expr F t i a) (hs : Args F ts is b) :
-      Args F (t :: ts) (i :: is) (a ++ b)
+inductive Args (F : Frame) (table : List Frame) : List Wasm.IntType → List (Instr Loc) → Code → Prop
+  | nil : Args F table [] [] []
+  | cons {t ts i is a b} (h : Expr F table t i a) (hs : Args F table ts is b) :
+      Args F table (t :: ts) (i :: is) (a ++ b)
 end
 
-variable {F : Frame}
+variable {F : Frame} {table : List Frame}
 
-theorem Expr.arg {t i code} (h : Expr F t i code) : KCallArg i.desc := by
+theorem Expr.arg {t i code} (h : Expr F table t i code) : KCallArg i.desc := by
   cases h
   case lit => exact shaped_kcallArg (n0 := 0) (.lit _ _ _ _ _)
   all_goals simp [KCallArg, Instr.desc]
 
-theorem Args.length {ts is code} (h : Args F ts is code) : ts.length = is.length := by
+theorem Args.length {ts is code} (h : Args F table ts is code) : ts.length = is.length := by
   induction ts generalizing is code with
   | nil => cases h; rfl
   | cons _ _ ih => cases h with | cons _ hs => exact congrArg Nat.succ (ih hs)
