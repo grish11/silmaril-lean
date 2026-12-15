@@ -3,7 +3,6 @@ module
 public import Silmaril.Wasm.Execution.ForthEngine.Step.Correspondence.Defs
 public import Silmaril.Wasm.Execution.ForthEngine.Step.Execution.Thms
 public import Silmaril.Wasm.Execution.ForthEngine.Machine.Image.Thms
-
 import Silmaril.Proofs.Wasm.Execution.ForthEngine.Step.Correspondence
 
 /-! # Correspondence between ordinary byte-memory effects and the list machine -/

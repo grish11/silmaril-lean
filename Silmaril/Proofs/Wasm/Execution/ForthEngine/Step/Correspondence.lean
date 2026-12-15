@@ -95,7 +95,6 @@ theorem basic_safe (live : Live im mi.pages) (hb : b.valid) (pick : op.action b 
   case enter x => exact ⟨_, rfl, enter_safe im mi.pages x⟩
   case step => exact ⟨_, stepCmd_plan b im, step_safe live hb⟩
 
-
 private theorem instruction_external {o : Op} {id : Cell}
     (h : (instruction b o).plan im [] = .external id) :
     o = .builtin ∧ im (.slot .imm (im (.hdr .pc))) = id := by
