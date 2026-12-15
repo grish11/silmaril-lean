@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Core
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits.Read
-import all Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Inverse
+import Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.CoreThms
 
 public section
 
@@ -10,34 +10,74 @@ namespace Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits
 
 open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile GuardedLoops GuardedLoops.Exits
 
-private theorem flat {c : GuardedLoops.Slots.Cursor} {p : Tree} (s : Scoped 1 p)
-    (f : depth p.layout = 0) : instructions c p = coreArm c 2 p.layout := by
-  induction p generalizing c with
-  | exit i =>
-    have : i = 0 := by unfold Scoped at s; omega
-    subst i; rfl
-  | op a p ih => simp [instructions, Tree.layout, coreArm, ih s f]
-  | nest => simp [Tree.layout, depth] at f
-
-private theorem blocked {c : GuardedLoops.Slots.Cursor} (p : Tree) (h : c.Valid)
-    (g : depth p.layout ≠ 0) : readArm c 2 (numeric c p) = none := by
-  induction p generalizing c with
-  | exit => exact (g rfl).elim
+/-- Replacing a trail by one with the same distance map preserves every continuation. -/
+private theorem transport {t u : Trail} (e : t.distance = u.distance)
+    (c : GuardedLoops.Slots.Cursor) (p : Tree) :
+    numericAt t c p = numericAt u c p ∧ instructionsAt t c p = instructionsAt u c p ∧
+      largestAt t p = largestAt u p := by
+  induction p generalizing t u c with
+  | exit => simp [numericAt, instructionsAt, largestAt, e]
   | op a p ih =>
-    simp [numeric, GuardedLoops.Slots.pair, readArm, identifies a c h, ih (Slots.nextValid c h a).1 g]
-  | nest => simp [numeric, enclose, readArm]
+    obtain ⟨a, b, d⟩ := ih e (GuardedLoops.Slots.advance c a)
+    simp only [numericAt, instructionsAt, largestAt, a, b, d, and_self]
+  | nest q p iq ip | bare q p iq ip =>
+    have w : (Trail.wrapped t).distance = (Trail.wrapped u).distance := by
+      funext i
+      cases i <;> simp [Trail.distance, e]
+    have b : (Trail.bare t).distance = (Trail.bare u).distance := by
+      funext i
+      simp [Trail.distance, e]
+    obtain ⟨x, y, z⟩ := ip e (GuardedLoops.Slots.leave c (finish c q.layout))
+    simp only [numericAt, instructionsAt, largestAt, iq w c, iq b c, x, y, z, and_self]
+
+theorem uniform (c : GuardedLoops.Slots.Cursor) (p : Tree) :
+    numericAt (.wrapped .base) c p = numeric c p ∧
+    instructionsAt (.wrapped .base) c p = instructions c p ∧
+      largestAt (.wrapped .base) p = largest p := by
+  apply transport
+  funext i
+  cases i <;> simp [Trail.distance, jump, Nat.mul_add, Nat.add_assoc]
+
+theorem layoutPlan (q : Plan) : (fromPlan q).layout = q := by
+  induction q <;> simp_all [Tree.layout, fromPlan]
+
+private theorem admittedPlan (q : Plan) : Scoped 1 (fromPlan q) := by
+  induction q <;> simp_all [Scoped, fromPlan]
+
+private theorem bound (q : Plan) (t : Trail) :
+    largestAt t (fromPlan q) = t.distance 0 + 2 * depth q := by
+  induction q generalizing t with
+  | exit => rfl
+  | op a p ih => exact ih t
+  | child q p iq ip =>
+    simp only [fromPlan, largestAt, iq, ip, Trail.distance, depth]
+    omega
+
+private theorem embedPlan (q : Plan) (t : Trail) (c : GuardedLoops.Slots.Cursor) :
+    instructionsAt t c (fromPlan q) = coreArm c (t.distance 0) q := by
+  induction q generalizing t c <;> simp_all [fromPlan, instructionsAt, coreArm, Trail.distance, layoutPlan]
+
+theorem bareAgreement (m : Silmaril.Wasm.Module) (q : Plan) :
+    inverse? m = some q ↔ recover m = some (fromPlan q) := by
+  rw [GuardedLoops.inverse_iff, exactCore]
+  have fits : Limits (fromPlan q) ↔ Fits q := by
+    simp [GuardedLoops.Exits.Limits, Fits, largest, bound, layoutPlan, Trail.distance, jump]
+  have eq : core (fromPlan q) = moduleCore q := by
+    simp [core, moduleCore, instructions, embedPlan, layoutPlan, Trail.distance, jump]
+  simp [admittedPlan, fits, eq]
 
 theorem overlap {m p} (h : recover m = some p) :
-    inverse? m = if depth p.layout = 0 then some p.layout else none := by
-  obtain ⟨s, hf, rfl⟩ := (exactCore ..).mp h
+    inverse? m = if fromPlan p.layout = p then some p.layout else none := by
   split
-  · rename_i f
-    apply (inverse ..).mpr
-    refine ⟨⟨hf.1, by simp [f]⟩, ?_⟩
-    simp [core, moduleCore, flat s f]
-  · rename_i g
-    have eq : Bridge.toTarget (core p) = .ok (payload p) := (Bridge.toCoreModule_eq_ok ..).mp (projection p hf)
-    have reject := blocked p Slots.initial g
-    simp [inverse?, eq, Except.toOption, payload, codeOf, enclose, wrap, reject]
+  · rename_i eq
+    apply (bareAgreement ..).mpr
+    rwa [eq]
+  · rename_i ne
+    cases e : inverse? m with
+    | none => rfl
+    | some q =>
+      have f := (bareAgreement m q).mp e
+      have eq : p = fromPlan q := Option.some.inj (h.symm.trans f)
+      simp [eq, layoutPlan] at ne
 
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits

@@ -83,6 +83,20 @@ theorem emitTree {ns p j b ts} (h : Typed ns p j b ts) (n : Nat) (hi : 3 + b < n
     have wrap := blockEmits st z hr sub
     simp only [List.mapM_cons, bind, ReaderT.bind, StateT.bind, Except.bind, wrap, next rest st info]
     rfl
+  | @bare ns q p j a b is ts l g f iq ip =>
+    let y := chosen (3 + j) a is l s
+    have ha : 3 + a < n := by have := f.grows; omega
+    obtain ⟨ws, v, hv, text, run⟩ := iq ha (enterMatch hs y) hr
+      (fun _ hm => List.mem_cons_of_mem y (he hm)) y
+    let inner := ws.flatten ++ tailText (finish c q.layout).active y
+    have hm := Slots.restores hs hv (validEnd hs.valid q.layout).2
+    obtain ⟨zs, w, hw, more, next⟩ := ip hi hm hr he x
+    refine ⟨[around c.active y inner] :: zs, w, hw, .bare (avoids he _ _ _ _) text more, ?_⟩
+    intro rest st info
+    have sub := emitLoop rest info (3 + j) a n is l hs hr hv ha (run rest st info)
+    rw [← st] at sub
+    simp only [List.mapM_cons, bind, ReaderT.bind, StateT.bind, Except.bind, sub, next rest st info]
+    rfl
 
 theorem outerTree {nm p b ts} (h : Typed [nm] p 0 b ts) (l : LoopSites) :
     ∃ x is, x ∉ [nm] ∧ Printed [nm] start x p is ∧ ∀ rest info, Stable rest →

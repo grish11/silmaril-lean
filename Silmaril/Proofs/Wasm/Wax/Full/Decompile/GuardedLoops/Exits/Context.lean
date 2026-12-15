@@ -14,47 +14,52 @@ open GuardedLoops.Source (Site LoopSites)
 open Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Source (store typedGet)
 
 /-- Number of empty result vectors delivered to each inferred void block. -/
-inductive Counts : List String → Type where
-  | nil : Counts []
-  | push {ns} (x : String) (r : Nat) (u : Counts ns) : Counts (x :: ns)
+inductive Counts : Trail → List String → Type where
+  | nil : Counts .base []
+  | push {t ns} (x : String) (r : Nat) (u : Counts t ns) : Counts (.wrapped t) (x :: ns)
+  | pad {t ns} (u : Counts t ns) : Counts (.bare t) ns
 
 def collectedAt (x : String) (r : Nat) : LabelInfo :=
   ⟨some x, none, List.replicate r #[], r != 0⟩
 
-def Counts.labels : {ns : List String} → Counts ns → List LabelInfo
-  | _, .nil => [anon]
-  | _, .push x r u => anon :: collectedAt x r :: u.labels
+def Counts.labels {t ns} : Counts t ns → List LabelInfo
+  | .nil => [anon]
+  | .push x r u => anon :: collectedAt x r :: u.labels
+  | .pad u => anon :: u.labels
 
-def Counts.record : {ns : List String} → Counts ns → Nat → Counts ns
-  | _, .nil, _ => .nil
-  | _, .push x r u, 0 => .push x (r + 1) u
-  | _, .push x r u, i + 1 => .push x r (u.record i)
+def Counts.record {t ns} : Counts t ns → Nat → Counts t ns
+  | .nil, _ => .nil
+  | .push x r u, 0 => .push x (r + 1) u
+  | .push x r u, i + 1 => .push x r (u.record i)
+  | .pad u, i => .pad (u.record i)
 
 def scopedState (n : Nat) (ll : List LabelInfo) (ls : Slots.Bindings) : State :=
   { store := store n, locals := ls, labels := ll }
 
-private theorem index {x ns i} (h : Visible x ns i) (u : Counts ns) :
-    ∃ r, u.labels.findIdx? (·.name == some x) = some (2 * i + 1) ∧
-      u.labels[2 * i + 1]! = collectedAt x r ∧
-      u.labels.set (2 * i + 1) (collectedAt x (r + 1)) = (u.record i).labels := by
-  induction h with
-  | here =>
-    cases u with
-    | push _ r _ => exact ⟨r, by simp [Counts.labels, anon, collectedAt, List.findIdx?_cons], rfl, rfl⟩
-  | @there ns i y ne g ih =>
-    cases u with
-    | push _ v w =>
-      obtain ⟨r, a, b, c⟩ := ih w
-      rw [show 2 * (i + 1) + 1 = (2 * i + 1) + 2 by omega]
-      refine ⟨r, ?_, b, ?_⟩
+/-- Elaboration has one anonymous frame per while, before the generated if exists. -/
+private theorem index {x ns i t} (h : Visible x ns i) (u : Counts t ns) :
+    ∃ j r, u.labels.findIdx? (·.name == some x) = some j ∧
+      u.labels[j]! = collectedAt x r ∧
+      u.labels.set j (collectedAt x (r + 1)) = (u.record i).labels := by
+  induction u generalizing i with
+  | nil => cases h
+  | pad _ ih =>
+    obtain ⟨j, r, a, b, c⟩ := ih h
+    exact ⟨j + 1, r, by simp [Counts.labels, anon, List.findIdx?_cons, a], b, congrArg (anon :: ·) c⟩
+  | push y v w ih =>
+    cases h with
+    | here => exact ⟨1, v, by simp [Counts.labels, anon, collectedAt, List.findIdx?_cons], rfl, rfl⟩
+    | there ne g =>
+      obtain ⟨j, r, a, b, c⟩ := ih g
+      refine ⟨j + 2, r, ?_, b, ?_⟩
       · simp [Counts.labels, anon, collectedAt, List.findIdx?_cons, ne, a]
       · exact congrArg (fun zs => anon :: collectedAt y v :: zs) c
 
-theorem recordExit {x ns i} (g : Visible x ns i) (u : Counts ns) (z w : Loc)
+theorem recordExit {x ns i t} (g : Visible x ns i) (u : Counts t ns) (z w : Loc)
     (h : Hooks) (e : ModuleEnv) (j : Nat) (ls : Slots.Bindings) :
     deliver h z ⟨x, w⟩ #[] e (scopedState j u.labels ls) =
       .ok ((), scopedState j (u.record i).labels ls) := by
-  obtain ⟨r, pos, val, set⟩ := index g u
+  obtain ⟨_, r, pos, val, set⟩ := index g u
   unfold deliver findLabel
   simp [bind, ReaderT.bind, StateT.bind, Except.bind, get, getThe, MonadStateOf.get,
     liftM, monadLift, MonadLift.monadLift, StateT.get, modify, modifyGet, MonadStateOf.modifyGet,
@@ -74,6 +79,9 @@ inductive Typed : List String → Tree → Nat → Nat → List TypedInstr → P
   | nest {ns q p j a b is ts} (x z l) :
       Typed (x :: ns) q (j + 1) a is → Typed ns p (a + 2) b ts →
       Typed ns (.nest q p) j b (typedBlock x z (typedLoop (3 + j) a is l) :: ts)
+  | bare {ns q p j a b is ts} (l) :
+      Typed ns q (j + 1) a is → Typed ns p (a + 2) b ts →
+      Typed ns (.bare q p) j b (typedLoop (3 + j) a is l :: ts)
 
 theorem Typed.grows {ns p j b ts} (h : Typed ns p j b ts) : j < b := by
   induction h <;> omega

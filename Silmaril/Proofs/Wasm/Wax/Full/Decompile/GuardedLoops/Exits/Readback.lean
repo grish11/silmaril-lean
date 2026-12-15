@@ -17,20 +17,20 @@ open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile GuardedLoops Guarde
 open Silmaril.Wasm.Wax.Full.Binary.Decode
 open GuardedLoops.Slots (pair)
 
-private theorem bodyFit {r c} (p : Tree) (h : Within r c p.layout) (hf : 2 + r ≤ 2 ^ 32)
-    (hd : largest p < 2 ^ 32) : Fits.instrs (numeric c p) := by
-  induction p generalizing c with
+private theorem bodyFit {r c t} (p : Tree) (h : Within r c p.layout) (hf : 2 + r ≤ 2 ^ 32)
+    (hd : largestAt t p < 2 ^ 32) : Fits.instrs (numericAt t c p) := by
+  induction p generalizing t c with
   | exit i =>
     have := h.active
-    simp only [largest] at hd
-    simp [numeric, terminal, Fits.instrs, Fits.instr]; omega
+    simp only [largestAt] at hd
+    simp [numericAt, terminal, Fits.instrs, Fits.instr]; omega
   | op a p ih =>
-    simp only [numeric, pair, id_eq, List.cons_append, List.nil_append, Fits.instrs, Fits.instr]
+    simp only [numericAt, pair, id_eq, List.cons_append, List.nil_append, Fits.instrs, Fits.instr]
     exact ⟨Nat.lt_of_lt_of_le h.pair.1 hf, Nat.lt_of_lt_of_le h.pair.2 hf, ih h.op hd⟩
-  | nest q p iq ip =>
-    simp only [largest, max_lt_iff] at hd
+  | nest q p iq ip | bare q p iq ip =>
+    simp only [largestAt, max_lt_iff] at hd
     have := h.active
-    simp [numeric, enclose, wrap, Fits.instrs, Fits.instr, Fits.blockType, iq h.inner hd.1, ip h.rest hd.2]
+    simp [numericAt, enclose, wrap, Fits.instrs, Fits.instr, Fits.blockType, iq h.inner hd.1, ip h.rest hd.2]
     omega
 
 private theorem readerFits (p : Tree) (hf : Limits p) (lim : count p.layout ≤ 50000) :

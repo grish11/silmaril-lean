@@ -43,7 +43,7 @@ theorem one {u : Mode} (hu : u.enough 0) (m : LocatedOp) (j : Nat) (ll : List La
     repeat' (cbv; first | erw [hn] | erw [hk] | erw [na] | erw [kb] | erw [addCell] | erw [latest])
   all_goals cbv
 
-theorem exitOne {u : Mode} (hu : u.enough 0) (z : Site) (j : Nat) {ns x i} (g : Visible x ns i) (v : Counts ns)
+theorem exitOne {u : Mode} (hu : u.enough 0) (z : Site) (j : Nat) {ns x i t} (g : Visible x ns i) (v : Counts t ns)
     (e : ModuleEnv) {ls : Bindings} (live : Live ls j) :
     u.run (branchTo x z) e (scopedState (3 + j) v.labels ls) = .ok (typedBranch x z j, scopedState (3 + (j + 1)) (v.record i).labels ls) := by
   obtain ⟨b, hk, t⟩ := live.k

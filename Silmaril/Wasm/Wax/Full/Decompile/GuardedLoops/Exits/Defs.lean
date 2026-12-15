@@ -26,6 +26,8 @@ inductive Arm : List String → Tree → List (Instr Loc) → Prop where
   | op {ns p bs} (a z) : Arm ns p bs → Arm ns (.op a p) (Slots.stmt (a, z) :: bs)
   | nest {ns q p is bs} (x z l) : Arm (x :: ns) q is → Arm ns p bs →
       Arm ns (.nest q p) (namedBlock x z l is :: bs)
+  | bare {ns q p is bs} (l) : Arm ns q is → Arm ns p bs →
+      Arm ns (.bare q p) (loop is l :: bs)
 
 def located (x : String) (bs : List (Instr Loc)) (post : Site) (l : Sites) : Module Loc :=
   [⟨.func ⟨"f", l.name⟩ none (some (funcSign l.n l.nParam l.k l.kParam))
@@ -40,9 +42,19 @@ inductive Frames : List String → Resolve.Labels → Prop where
   | push {ns rest} (x y) : y ∉ x :: ns → Frames ns rest →
       Frames (x :: ns) (none :: some y :: some x :: rest)
 
-/-- The same context used by both production stack checkers. -/
-def Voids {α} (n : Nat) (ls : List (List α)) : Prop :=
-  ∀ i < n, ls[jump i]? = some []
+/-- Only a wrapped child extends the stack of source names. -/
+inductive Stack : Trail → List String → Resolve.Labels → Prop where
+  | base {ns ls} : Frames ns ls → Stack .base ns ls
+  | bare {t ns ls} (y) : y ∉ ns → Stack t ns ls →
+      Stack (.bare t) ns (none :: some y :: ls)
+  | wrapped {t ns ls} (x y) : y ∉ x :: ns → Stack t ns ls →
+      Stack (.wrapped t) (x :: ns) (none :: some y :: some x :: ls)
+
+/-- Both production stack checkers require an empty result at each source target. -/
+def Targets {α} (t : Trail) (n : Nat) (ls : List (List α)) : Prop :=
+  ∀ i < n, ls[t.distance i]? = some []
+
+abbrev Voids {α} := @Targets α .base
 
 structure Accepted (text : String) (p : Tree) (m : Module Loc) : Prop where
   member : Member p m

@@ -27,35 +27,40 @@ private theorem blockOK {r ls v ts us}
   erw [h]
   cbv
 
-private theorem checkTarget {r c n ls} (p : Tree) (g : Scoped n p) (h : Within r c p.layout)
-    (e : Voids n ls) (b : ls[1]? = some []) (v : Array Bool) :
-    ∃ u, checkSeq (tctx r ls) { init := v } (numeric c p) = .ok { unr := true, init := u } := by
-  induction p generalizing c n ls v with
+private theorem checkTarget {r c n ls t} (p : Tree) (g : Scoped n p) (h : Within r c p.layout)
+    (e : Targets t n ls) (b : ls[1]? = some []) (v : Array Bool) :
+    ∃ u, checkSeq (tctx r ls) { init := v } (numericAt t c p) = .ok { unr := true, init := u } := by
+  induction p generalizing t c n ls v with
   | exit i => exact ⟨_, tail ls r _ _ (e i g) b h.active v⟩
   | op a p ih =>
     obtain ⟨u, hu⟩ := ih g h.op e b (v.setIfInBounds _ true)
     exact ⟨u, (onePair ls r _ _ h.pair.1 h.pair.2 v _).trans hu⟩
   | nest q p iq ip =>
-    obtain ⟨w, hw⟩ := iq g.1 h.inner (pushVoid e) rfl v
+    obtain ⟨w, hw⟩ := iq g.1 h.inner (wrappedTargets e) rfl v
     obtain ⟨u, hu⟩ := ip g.2 h.rest e b v
     exact ⟨u, (blockOK (child r _ h.active ([] :: ls) v w _ [] hw)).trans hu⟩
+  | bare q p iq ip =>
+    obtain ⟨w, hw⟩ := iq g.1 h.inner (bareTargets e) rfl v
+    obtain ⟨u, hu⟩ := ip g.2 h.rest e b v
+    exact ⟨u, (child r _ h.active ls v w _ _ hw).trans hu⟩
 
 end
 
-private theorem scan (p : Tree) (c : GuardedLoops.Slots.Cursor) :
-    uncovered? (numeric c p) = none ∧ exprProposals (numeric c p) = [] := by
-  induction p generalizing c with
+private theorem scan (t : Trail) (p : Tree) (c : GuardedLoops.Slots.Cursor) :
+    uncovered? (numericAt t c p) = none ∧ exprProposals (numericAt t c p) = [] := by
+  induction p generalizing t c with
   | exit => cbv
   | op a p ih =>
-    simp only [numeric, pair, List.cons_append, List.nil_append, uncovered?, exprProposals,
+    simp only [numericAt, pair, List.cons_append, List.nil_append, uncovered?, exprProposals,
       preorderList, Target.Instr.preorder]
-    exact ih _
-  | nest q p iq ip =>
-    obtain ⟨a, b⟩ := iq c
-    obtain ⟨j, k⟩ := ip (GuardedLoops.Slots.leave c (finish c q.layout))
+    exact ih _ _
+  | nest q p iq ip | bare q p iq ip =>
+    have a (u : Trail) := (iq u c).1
+    have b (u : Trail) := (iq u c).2
+    obtain ⟨j, k⟩ := ip t (GuardedLoops.Slots.leave c (finish c q.layout))
     unfold uncovered? at a j
     unfold exprProposals at b k
-    simp only [numeric, enclose, wrap, uncovered?, exprProposals, preorderList, Target.Instr.preorder,
+    simp only [numericAt, enclose, wrap, uncovered?, exprProposals, preorderList, Target.Instr.preorder,
       List.cons_append, List.nil_append, List.append_nil, List.find?_cons, List.find?_append,
       List.flatMap_cons, List.flatMap_append, a, b, j, k]
     cbv
@@ -65,14 +70,14 @@ private theorem pre (xs : Tree) :
     uncovered? (codeOf xs) = none ∧ exprProposals (codeOf xs) = [] := by
   simp only [codeOf, enclose, wrap, uncovered?, exprProposals, preorderList, Target.Instr.preorder,
     List.cons_append, List.nil_append, List.append_nil]
-  obtain ⟨h, g⟩ := scan xs start
+  obtain ⟨h, g⟩ := scan .base xs start
   unfold uncovered? at h
   unfold exprProposals at g
   simp only [List.find?_cons, List.find?_append, List.flatMap_cons, List.flatMap_append, h, g]
   cbv
   exact ⟨rfl, trivial⟩
 
-attribute [local cbv_opaque] numeric Tree.layout uncovered? exprProposals count Array.ofFn
+attribute [local cbv_opaque] numericAt Tree.layout uncovered? exprProposals count Array.ofFn
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
 

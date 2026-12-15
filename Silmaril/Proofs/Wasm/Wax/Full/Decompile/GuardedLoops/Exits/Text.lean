@@ -22,6 +22,9 @@ inductive Printed : List String → Cursor → String → Tree → List TInstr �
   | nest {ns c x y name q p is ts} : y ∉ name :: ns → Printed (name :: ns) c y q is →
       Printed ns (leave c (finish c q.layout)) x p ts →
       Printed ns c x (.nest q p) (scopedLoop c.active name y is :: ts)
+  | bare {ns c x y q p is ts} : y ∉ ns → Printed ns c y q is →
+      Printed ns (leave c (finish c q.layout)) x p ts →
+      Printed ns c x (.bare q p) (around c.active y is :: ts)
 
 def printedCode (name back : String) (ts : List TInstr) : List TInstr :=
   [scopedLoop 0 name back ts, .localGet (.id "n"), .localSet (.id "k")]
