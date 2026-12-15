@@ -1,6 +1,7 @@
 module
 
 import all Silmaril.Prelude.CLayout.Examples
+import all Silmaril.Prelude.CLayout.Interop.Examples
 meta import Lean.Elab.Command
 meta import Lean.Util.CollectAxioms
 
