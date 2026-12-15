@@ -77,6 +77,36 @@ private def motive (partialApp : Expr) : MetaM Expr := do
   let type ← whnf (← inferType partialApp)
   forallBoundedTelescope type.bindingDomain! (some 1) fun xs body => mkLambdaFVars xs body
 
+-- Use the generated records and table verbatim. The caller supplies every
+-- policy. Elaboration checks the placement equalities for an arbitrary ABI.
+private def frame (name : Name) : Elab.Term.TermElabM Unit := do
+  let t := mkCIdent name
+  let variant := mkCIdent (name ++ `variant)
+  let arms := mkCIdent (name ++ `arms)
+  let payload := mkCIdent (name ++ `payload)
+  let record := mkCIdent (name ++ `record)
+  let kind ← mkAppM ``CLayout.Record.kind #[mkConst (name ++ `record)]
+  let body ← if ← isDefEq kind (mkConst ``CLayout.Kind.union) then
+    `(fun {A : Type} (abi : A) [ABI.Aligned abi ScalarABI.CScalar]
+        (p : Arms.Policies $arms (CLayout.Record.layout $payload abi)) =>
+        (Frame.ofUnion (CLayout.Record.layout $payload abi) rfl $variant (Arms.active $arms p) :
+          Frame $t (layoutIn abi $t)))
+  else
+    let tags := mkCIdent (name ++ `tags)
+    let tagType ← inferType (mkConst (name ++ `tags))
+    unless tagType.isAppOfArity ``Tags 2 do
+      throwError "c_union_bridge expected a checked tag table"
+    let code ← Elab.Term.exprToSyntax tagType.getAppArgs[0]!
+    `(fun {A : Type} (abi : A) [ABI.Aligned abi ScalarABI.CScalar]
+        (p : Arms.Policies $arms (CLayout.Record.layout $payload abi))
+        (tag : LayoutRep.Fixed $code ((CLayout.Record.layout $record abi).member 0)) =>
+        (Frame.ofTagged (CLayout.Record.layout $payload abi) rfl $variant (Arms.active $arms p)
+          (CLayout.Record.layout $record abi) rfl rfl (tag.comap (Tags.value $tags ∘ $variant)) :
+          Frame $t (layoutIn abi $t)))
+  let value ← Elab.Term.withoutErrToSorry <| Elab.Term.elabTerm body none
+  Elab.Term.synthesizeSyntheticMVarsNoPostponing
+  emit (name ++ `unionFrame) (← instantiateMVars value)
+
 private def generate (name : Name) : MetaM Unit := do
   let ind ← getConstInfoInduct name
   let env ← getEnv
@@ -94,12 +124,15 @@ private def generate (name : Name) : MetaM Unit := do
   let mk := mkApp mk (← cases name 1 (← motive mk) (bs.map (·.get)))
   let mk := mkApp mk (mkAppN (mkApp (mkConst choose [1]) (← motive mk)) (bs.map (·.put)))
   let mk := mkApp mk (← cases name 0 (← motive mk) (bs.map (·.putGet)))
+  -- The first inverse reduces on constructors. The second reduces on
+  -- indices, using product eta to reassemble the original argument.
   let proofs ← (List.finRange n).mapM fun i =>
     withLocalDeclD `args (mkApp fields (toExpr i)) fun args => do
       let rhs := mkApp4 (mkConst ``Sigma.mk [0,0]) (fin n) fields (toExpr i) args
       mkLambdaFVars #[args] (← mkEqRefl rhs)
   let law := mkAppN (mkApp (mkConst choose [0]) (← motive mk)) proofs.toArray
   emit (name ++ `arms) (mkApp mk law)
+  Elab.Term.TermElabM.run' (frame name)
 
 initialize registerBuiltinAttribute {
   name := `c_union_bridge

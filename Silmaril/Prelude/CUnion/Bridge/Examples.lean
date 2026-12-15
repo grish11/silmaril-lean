@@ -45,14 +45,13 @@ variable (t : Target)
 def words := wordPolicies t (layoutRepIn t UInt8) (layoutRepIn t UInt16)
 
 def wordFrame : Frame Word (layoutIn t Word) :=
-  Frame.ofUnion (Word.payload.layout t) rfl Word.variant (Word.arms.active (words t))
+  Word.unionFrame t (words t)
 
 def samples := samplePolicies t (wordFrame t).model (layoutRepIn t UInt8) (layoutRepIn t UInt64)
-def code := Sample.tags.value ∘ Sample.variant
+def code := Sample.tagValue ∘ Sample.variant
 
 def frame : Frame Sample (layoutIn t Sample) :=
-  Frame.ofTagged (Sample.payload.layout t) rfl Sample.variant (Sample.arms.active (samples t))
-    (Sample.record.layout t) rfl rfl ((layoutRepIn t Int8).comap code)
+  Sample.unionFrame t (samples t) (layoutRepIn t Int8)
 
 instance : HasLayoutRepIn t Sample := ⟨(frame t).model⟩
 instance : HasLayoutRep Sample := ⟨layoutRepIn Target.i386SysV Sample⟩
