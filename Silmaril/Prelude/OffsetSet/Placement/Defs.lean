@@ -59,6 +59,13 @@ def Placed (index cursor : Nat) : List Row → Nat → Prop
 
 def place (fs : List Field) : List Row := placeFrom 0 0 fs
 
+private theorem placeFrom_length (index cursor : Nat) (fs : List Field) :
+    (placeFrom index cursor fs).length = fs.length := by
+  induction fs generalizing index cursor <;> simp_all [placeFrom]
+
+@[simp] theorem place_length (fs : List Field) : (place fs).length = fs.length :=
+  placeFrom_length 0 0 fs
+
 def place? (ps : List (Nat × Nat)) : Option (List Row) := (fields? ps).map place
 
 /-- Recompute offsets using alignment one. This removes alignment gaps. -/
@@ -83,6 +90,11 @@ def extent (fs : List Field) : Nat := extentFrom 0 fs
 def alignment : List Field → Nat
   | [] => 1
   | f :: fs => f.align.lcm (alignment fs)
+
+theorem alignment_pos (fs : List Field) : 0 < alignment fs := by
+  induction fs with
+  | nil => exact Nat.zero_lt_one
+  | cons f _ ih => exact Nat.lcm_pos f.positive ih
 
 def endOffset (fs : List Field) (tailPad : Bool) : Nat :=
   if tailPad then alignUp (extent fs) (alignment fs) else extent fs
