@@ -1,0 +1,40 @@
+module
+
+import Silmaril.Formats.Sqlite.ABI.Stock.Thms
+
+/-! Queries for complete types, pointer-only handles and versioned callbacks. -/
+
+namespace Silmaril.SqliteABI
+
+example : ABI.layout sysv Handle.stmt.pointer = (8, 8) := rfl
+example : ABI.layout sysv Alias.int64 = (8, 8) := rfl
+example : (Aggregate.header .indexInfo).offset? sysv "estimatedRows" = some 72 := by decide +kernel
+example : (Aggregate.internal .value).offset? sysv "flags" = some 20 := by decide +kernel
+example : (Aggregate.internal .vdbeOp).offset? sysv "p4" = some 16 := by decide +kernel
+example : (Aggregate.union .p4).offset? sysv "pExpr" = none := by decide +kernel
+example : (Aggregate.union .memValue).offset? sysv "nZero" = some 0 := by decide +kernel
+
+-- Compare the full union to a C record constructed independently by rank.
+private def memValueC : CLayout.Record ScalarABI.CScalar 5 where
+  kind := .union
+  members i := .leaf ([.double, .longLong, .int, .pointer, .pointer] : List ScalarABI.CScalar)[i.val]
+
+example : (Aggregate.union .memValue).layout sysv = memValueC.layout sysv.abi := rfl
+
+-- Keep full callback signatures as distinct leaf IDs while preserving storage.
+private def named : Profile (Profile ScalarABI.Target ScalarABI.CScalar) Atom := ⟨sysv, id⟩
+
+example (r : Aggregate) : r.layout named = r.layout sysv :=
+  Aggregate.layout_congr named sysv r (fun _ => rfl)
+
+example : MethodTable.ioMethods.offset? sysv 1 "xShmMap" = none := by decide +kernel
+example : MethodTable.ioMethods.offset? sysv 2 "xShmMap" = some 104 := by decide +kernel
+example : MethodTable.ioMethods.offset? sysv 2 "xFetch" = none := by decide +kernel
+example : MethodTable.ioMethods.offset? sysv 3 "xFetch" = some 136 := by decide +kernel
+example : MethodTable.vfs.offset? sysv 1 "xCurrentTimeInt64" = none := by decide +kernel
+example : MethodTable.vfs.offset? sysv 2 "xCurrentTimeInt64" = some 136 := by decide +kernel
+example : MethodTable.vfs.offset? sysv 3 "zName" = none := by decide +kernel
+example : MethodTable.vtabModule.offset? sysv 3 "xIntegrity" = none := by decide +kernel
+example : MethodTable.vtabModule.offset? sysv 4 "xIntegrity" = some 192 := by decide +kernel
+
+end Silmaril.SqliteABI

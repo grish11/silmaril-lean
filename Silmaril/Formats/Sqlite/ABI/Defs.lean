@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Formats.Sqlite.ABI.Declarations.Defs
-public import Silmaril.Prelude.CLayout.Thms
+public import Silmaril.Prelude.CLayout.Defs
 
 /-! # SQLite C object layouts
 

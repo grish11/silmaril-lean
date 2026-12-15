@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Sqlite.ABI.Defs
+public import Silmaril.Prelude.CLayout.Thms
 
 /-! # Agreement with C aggregates -/
 
@@ -21,16 +22,14 @@ theorem Handle.pointer_sameLayout (h : Handle) :
 
 theorem Aggregate.member_eq (r : Aggregate) (i : Fin r.count) :
     (r.layout p).member i = ((r.member i).2.ty p.idOf).field p.abi := by
-  simp [layout, record, CLayout.Record.layout, CLayout.Layout.member,
-    CLayout.aggregate, CLayout.effective]
+  simp [layout, record, CLayout.Record.layout, CLayout.effective]
 
 theorem InternalUnion.embedded_field (u : InternalUnion) :
     ((Member.embedded u).ty p.idOf).field p.abi = ((Aggregate.union u).layout p).field := rfl
 
 theorem InternalUnion.offset_zero (u : InternalUnion) (i : Fin (Aggregate.union u).count) :
-    ((Aggregate.union u).layout p).offset i = 0 := by
-  simp [CLayout.Layout.offset, CLayout.Layout.row, CLayout.Layout.rows, Aggregate.layout,
-    Aggregate.record, CLayout.Record.layout, CLayout.aggregate, Aggregate.kind]
+    ((Aggregate.union u).layout p).offset i = 0 :=
+  CLayout.Layout.union_offset _ i rfl
 
 variable (q : Profile B κ) [ABI.Aligned q.abi κ]
 
