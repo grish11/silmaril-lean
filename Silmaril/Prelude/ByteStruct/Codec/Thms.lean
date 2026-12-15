@@ -51,6 +51,11 @@ theorem project_of_readBoth {S : Type v} [Blob.Image S] [Blob.Bytes S]
 
 end
 
+@[simp] theorem project_byteArray (s : Span) (b : ByteArray) :
+    project? ByteArray s b = Blob.segment? s b := by
+  change (Blob.segment? s b).bind some = _
+  simp
+
 namespace IntegerLE
 
 variable [Blob.Bytes α] [Blob.Sized α] [IntegerLE α]
@@ -70,6 +75,10 @@ theorem decode_eq_none (b : ByteArray) : decode? α b = none ↔ b.size ≠ Blob
 /-- Accepted byte patterns are reproduced exactly. -/
 theorem decode_eq_some (b : ByteArray) (x : α) : decode? α b = some x ↔ Blob.bytes x = b :=
   ⟨Proofs.Prelude.ByteStruct.Codec.bytes_of_read, fun h => h ▸ decode_bytes x⟩
+
+theorem project_eq_some (s : Span) (b : ByteArray) (x : α) :
+    project? α s b = some x ↔ Blob.segment? s b = some (Blob.bytes x) := by
+  simp [project?, Option.bind_eq_some_iff, decode_eq_some]
 
 end IntegerLE
 
