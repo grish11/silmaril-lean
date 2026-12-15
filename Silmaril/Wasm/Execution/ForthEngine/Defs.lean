@@ -7,6 +7,9 @@ namespace Silmaril.Wasm.Execution.ForthEngine
 
 abbrev Cell := BitVec 32
 
+/-- Raw opcode and immediate, preserving unsupported opcodes for diagnosis. -/
+abbrev InstrPair := Cell × Cell
+
 /-- Memory32 holds 2²⁸ sixteen-byte records. Record zero is the header. -/
 def maxSlots : Cell := 0x0fffffff
 
