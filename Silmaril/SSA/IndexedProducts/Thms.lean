@@ -61,4 +61,13 @@ theorem casesOn_eta {R : Type v} (g : BSum A → R) :
     casesOn (fun i x => g (inject i x)) = g :=
   funext fun x => congrArg g ((sumEquiv A).apply_symm_apply x)
 
+@[simp] theorem project_map (f : ∀ i, A i → B i) (x : BProd A) (i : Fin n) :
+    project i (prodMap f x) = f i (project i x) := by
+  obtain ⟨y, rfl⟩ := (prodEquiv A).surjective x
+  rw [← prodEquiv_natural, project_pack, project_pack]
+
+@[simp] theorem map_inject (f : ∀ i, A i → B i) (i : Fin n) (x : A i) :
+    sumMap f (inject i x) = inject i (f i x) :=
+  (sumEquiv_natural f i x).symm
+
 end Silmaril.SSA.IndexedProducts
