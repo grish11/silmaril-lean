@@ -38,6 +38,9 @@ private meta def wide : UInt128 := 0x0f0e0d0c0b0a09080706050403020100
 #guard decode? Int32 ⟨#[0, 0, 0]⟩ == none
 #guard decode? UInt8 ⟨#[0, 1]⟩ == none
 
+-- Packed layouts may place an integer at an unaligned offset.
+#guard project? UInt32 ⟨1, 4⟩ ⟨#[0xff, 0x78, 0x56, 0x34, 0x12, 0xff]⟩ == some 0x12345678
+
 -- Read from a caller-supplied span. The byte field has no length prefix.
 private meta def packet : ByteArray := ⟨#[0xab, 0, 0xfe, 0xff, 7, 0, 9]⟩
 #guard project? Int16 ⟨2, 2⟩ packet == some (-2)
