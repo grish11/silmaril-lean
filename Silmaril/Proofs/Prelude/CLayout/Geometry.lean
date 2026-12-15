@@ -66,6 +66,37 @@ theorem ordered (h : l.kind = .struct) (j : Fin n) (lt : i < j) :
   rw [← row_field l i]
   exact List.pairwise_iff_getElem.mp pw i.val j.val (by simp) (by simp) lt
 
+private theorem effective_pow2 (packed : Bool) (f : Field) (h : ∃ k : Nat, f.align = 2 ^ k) :
+    ∃ k : Nat, (effective packed f).align = 2 ^ k := by
+  cases packed
+  · exact h
+  · exact ⟨0, rfl⟩
+
+private theorem aggregate_pow2 (k : Kind) (p : Bool) (fs : Fin n → Field)
+    (h : ∀ i, ∃ a : Nat, (fs i).align = 2 ^ a) :
+    ∀ f ∈ (aggregate k p fs).fields, ∃ a : Nat, f.align = 2 ^ a := by
+  intro f hf
+  obtain ⟨i, rfl⟩ := List.mem_ofFn.mp hf
+  exact effective_pow2 p _ (h i)
+
+theorem field_pow2 {ι A : Type} (abi : A) [ABI.Aligned abi ι]
+    (h : ∀ i : ι, ∃ k : Nat, ABI.alignment abi i = 2 ^ k) (t : Ty ι) :
+    ∃ k : Nat, (t.field abi).align = 2 ^ k := by
+  induction t with
+  | leaf i => exact h i
+  | array _ _ ih => exact ih
+  | record k p _ ms ih =>
+    exact Placement.alignment_is_pow2 _ (aggregate_pow2 k p (fun i => (ms i).field abi) ih)
+
+theorem c_alignment_max (r : Record ScalarABI.CScalar n) (abi : ScalarABI.Target) :
+    (r.layout abi).alignment = ((r.layout abi).fields.map Field.align).foldr max 1 := by
+  have storage (s : ScalarABI.Storage) : ∃ k : Nat, s.align = 2 ^ k := by
+    cases s <;> first
+      | exact ⟨0, rfl⟩ | exact ⟨1, rfl⟩ | exact ⟨2, rfl⟩ | exact ⟨3, rfl⟩ | exact ⟨4, rfl⟩
+  apply Placement.alignment_pow2
+  exact aggregate_pow2 r.kind r.packed (fun i => (r.members i).field abi)
+    (fun i => field_pow2 abi (fun id => storage (abi.c id)) (r.members i))
+
 variable {A B ι κ : Type} {a : A} {b : B} [ABI.Aligned a ι] [ABI.Aligned b κ]
 
 theorem field_map (f : ι → κ) (h : ∀ i, ABI.SameLayout a i b (f i)) (t : Ty ι) :

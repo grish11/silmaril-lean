@@ -30,6 +30,10 @@ theorem alignment_dvd_iff (fs : List Field) (n : Nat) :
     alignment fs ∣ n ↔ ∀ f ∈ fs, f.align ∣ n := by
   induction fs <;> simp_all [alignment, Nat.lcm_dvd_iff]
 
+theorem alignment_is_pow2 (fs : List Field) (h : ∀ f ∈ fs, ∃ k : Nat, f.align = 2 ^ k) :
+    ∃ k : Nat, alignment fs = 2 ^ k :=
+  (Proofs.Prelude.OffsetSet.Placement.alignment_pow2 fs h).1
+
 theorem alignment_pow2 (fs : List Field) (h : ∀ f ∈ fs, ∃ k : Nat, f.align = 2 ^ k) :
     alignment fs = (fs.map Field.align).foldr max 1 :=
   (Proofs.Prelude.OffsetSet.Placement.alignment_pow2 fs h).2

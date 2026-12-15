@@ -110,4 +110,14 @@ theorem c_strided (abi : ScalarABI.Target) (t : Ty ScalarABI.CScalar) :
     (t.field abi).align ∣ (t.field abi).size :=
   Ty.strided abi (fun i => by cases abi <;> cases i <;> decide) t
 
+theorem Ty.field_pow2 (abi : A) [ABI.Aligned abi ι]
+    (h : ∀ i : ι, ∃ k : Nat, ABI.alignment abi i = 2 ^ k) (t : Ty ι) :
+    ∃ k : Nat, (t.field abi).align = 2 ^ k :=
+  Proofs.Prelude.CLayout.field_pow2 abi h t
+
+/-- Both C record kinds use the strongest effective alignment at every depth. -/
+theorem Record.c_alignment_max (r : Record ScalarABI.CScalar n) (abi : ScalarABI.Target) :
+    (r.layout abi).alignment = ((r.layout abi).fields.map Placement.Field.align).foldr max 1 :=
+  Proofs.Prelude.CLayout.c_alignment_max r abi
+
 end Silmaril.CLayout
