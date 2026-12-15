@@ -38,6 +38,7 @@ widths of its SSA profile. Projecting away an unused reply retains the effect. -
 inductive Body (d : Dialect) : List Width → List Width → Type
   | yield {Γ Δ} (values : Operands Γ Δ) : Body d Γ Δ
   | arith {Γ Δ w} (rhs : Rhs Γ w) (rest : Body d (w :: Γ) Δ) : Body d Γ Δ
+  | mask {Γ Δ w} (x : Var Γ w) (mask : BitVec w.val) (rest : Body d (w :: Γ) Δ) : Body d Γ Δ
   | isNull {Γ Δ} (p : Var Γ i64) (rest : Body d (i1 :: Γ) Δ) : Body d Γ Δ
   | effect {Γ Δ} (op : d.Op) (values : Operands Γ ((d.sig op).params.map width))
       (rest : Body d (results (d.sig op).result ++ Γ) Δ) : Body d Γ Δ
@@ -47,6 +48,7 @@ variable {d : Dialect}
 def Body.eval : ∀ {Γ Δ}, Body d Γ Δ → Env Γ → Tree d (Env Δ)
   | _, _, .yield values, env => .done (values.eval env)
   | _, _, .arith rhs rest, env => rest.eval (.cons (rhs.denote env) env)
+  | _, _, .mask x bits rest, env => rest.eval (.cons (env.get x &&& bits) env)
   | _, _, .isNull p rest, env => rest.eval (.cons (if env.get p = 0 then 1 else 0) env)
   | _, _, .effect op values rest, env =>
       .ask op (args (d.sig op).params (values.eval env))
@@ -99,5 +101,14 @@ def discard {Γ calls} (site : CallsABI.Site calls)
   straight (d := wrappers calls) (.effect site values (.yield .nil)) .nil
 
 def mutexEnter := discard (Γ := [i64]) CallsABI.lockSite (.cons .here .nil)
+
+/-- The input slots are the two base addresses and the value to write. -/
+def storeReload (t : CallsABI.Ty) (a b : Nat) : Body memory [i64, i64, width t] [width t] :=
+  .effect (.store t a) (.cons .here (.cons (.there (.there .here)) .nil))
+    (.effect (.load t b) (.cons (.there .here) .nil) (.yield (.cons .here .nil)))
+
+def storeForwarded (t : CallsABI.Ty) (a : Nat) : Body memory [i64, i64, width t] [width t] :=
+  .effect (.store t a) (.cons .here (.cons (.there (.there .here)) .nil))
+    (.yield (.cons (.there (.there .here)) .nil))
 
 end Silmaril.MLIR.SQLite
