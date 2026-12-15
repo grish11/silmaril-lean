@@ -22,6 +22,7 @@ def namedBlock (name : String) (z : Site) (l : LoopSites) (bs : List (Instr Loc)
 
 /-- The source derivation mentions no parser, allocator or numeric instruction. -/
 inductive Arm : List String → Tree → List (Instr Loc) → Prop where
+  | step : Arm [] .step []
   | exit {ns i name} (z) : Visible name ns i → Arm ns (.exit i) [branchTo name z]
   | op {ns p bs} (a z) : Arm ns p bs → Arm ns (.op a p) (Slots.stmt (a, z) :: bs)
   | nest {ns q p is bs} (x z l) : Arm (x :: ns) q is → Arm ns p bs →
@@ -29,12 +30,18 @@ inductive Arm : List String → Tree → List (Instr Loc) → Prop where
   | bare {ns q p is bs} (l) : Arm ns q is → Arm ns p bs →
       Arm ns (.bare q p) (loop is l :: bs)
 
-def located (x : String) (bs : List (Instr Loc)) (post : Site) (l : Sites) : Module Loc :=
-  [⟨.func ⟨"f", l.name⟩ none (some (funcSign l.n l.nParam l.k l.kParam))
-    (none, [namedBlock x ⟨l.label, l.blockBody, l.block⟩ l.inner bs, assignment (.k, post)]) [], l.field⟩]
+/-- The name and block sites are unused at a bare root. -/
+def sourceRoot (w : Root) (x : String) (z : Site) (l : LoopSites) (bs : List (Instr Loc)) :=
+  match w with
+  | .wrapped => namedBlock x z l bs
+  | .bare => loop bs l
 
-def Member (p : Tree) (m : Module Loc) : Prop :=
-  ∃ x bs post l, Arm [x] p bs ∧ m = located x bs post l
+def located (x : String) (bs : List (Instr Loc)) (post : Site) (l : Sites) (w : Root := .wrapped) : Module Loc :=
+  [⟨.func ⟨"f", l.name⟩ none (some (funcSign l.n l.nParam l.k l.kParam))
+    (none, [sourceRoot w x ⟨l.label, l.blockBody, l.block⟩ l.inner bs, assignment (.k, post)]) [], l.field⟩]
+
+def Member (p : Tree) (m : Module Loc) (w : Root := .wrapped) : Prop :=
+  ∃ x bs post l, Arm (w.names x) p bs ∧ m = located x bs post l w
 
 /-- The production symbolic stack includes the unnamed conditional and the generated loop. -/
 inductive Frames : List String → Resolve.Labels → Prop where
@@ -56,18 +63,18 @@ def Targets {α} (t : Trail) (n : Nat) (ls : List (List α)) : Prop :=
 
 abbrev Voids {α} := @Targets α .base
 
-structure Accepted (text : String) (p : Tree) (m : Module Loc) : Prop where
-  member : Member p m
+structure Accepted (text : String) (p : Tree) (m : Module Loc) (w : Root := .wrapped) : Prop where
+  member : Member p m w
   string : parseString text = .ok m
   bytes : parseBytes text.toUTF8 = .ok m
 
-structure Certified (p : Tree) (m : Module Loc) : Prop where
+structure Certified (p : Tree) (m : Module Loc) (w : Root := .wrapped) : Prop where
   lowered : ∃ t o, Lower.lowerModule m = .ok t ∧ Resolve.module_ {} t = .ok o ∧
-    Pipeline.toOutput {} m = .ok o ∧ o.payload = payload p
-  project : Bridge.toCoreModule (payload p) = .ok (core p, {})
-  compileCore : RoundTrip.compileCore m = .ok (core p)
-  checked : (Wasm.Validation.validate? (core p)).isSome
-  valid : Wasm.Validation.ModuleValid (core p)
-  inverse : recover (core p) = some p
+    Pipeline.toOutput {} m = .ok o ∧ o.payload = payload p w
+  project : Bridge.toCoreModule (payload p w) = .ok (core p w, {})
+  compileCore : RoundTrip.compileCore m = .ok (core p w)
+  checked : (Wasm.Validation.validate? (core p w)).isSome
+  valid : Wasm.Validation.ModuleValid (core p w)
+  inverse : readRoot w (core p w) = some p
 
 end Silmaril.Wasm.Wax.Full.Decompile.GuardedLoops.Exits

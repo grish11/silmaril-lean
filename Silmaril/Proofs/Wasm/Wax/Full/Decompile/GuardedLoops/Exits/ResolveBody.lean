@@ -24,6 +24,10 @@ theorem resolveArm {t ns c x p ts} (h : Printed ns c x p ts) {r : Nat} (bound : 
     rw [locals]; exact Slots.atSlot _ _ hi
   have k : env.locals.resolve "local" (.id "k") = .ok 1 := get 1 (by omega)
   induction h generalizing t ls with
+  | step =>
+    simp [numericAt, updateOnly, tailText, stepCode, instrs, instr, plain,
+      get _ bound.active, k, label, back, StateT.run_bind, lift, ok_bind]
+    rfl
   | exit _ _ g =>
     have ex := stackDepth ctx g
     simp [numericAt, terminal, tailText, stepCode, instrs, instr, plain,
@@ -43,17 +47,22 @@ theorem resolveArm {t ns c x p ts} (h : Printed ns c x p ts) {r : Nat} (bound : 
     simp [numericAt, around, wrap, instrs, instr, plain, blockType, normBlockType,
       get _ bound.active, iq bound.inner _ e b, ip bound.rest ls ctx back, StateT.run_bind, lift, ok_bind]
 
-theorem slots {nm p x ts} (h : Printed [nm] start x p ts) (hx : x ∉ [nm])
+theorem slots {w : Root} {nm p x ts} (h : Printed (w.names nm) start x p ts) (hx : x ∉ w.names nm)
     (env : Env) (locals : env.locals = space (count p.layout)) (ls : Labels) (u : TypeUses) :
-    (instrs env ls (printedCode nm x ts)).run u = .ok (codeOf p, u) := by
+    (instrs env ls (printedCode nm x ts w)).run u = .ok (codeOf p w, u) := by
   have n : env.locals.resolve "local" (.id "n") = .ok 0 := by
     rw [locals]; exact Slots.atSlot _ 0 (by omega)
   have k : env.locals.resolve "local" (.id "k") = .ok 1 := by
     rw [locals]; exact Slots.atSlot _ 1 (by omega)
-  have e := Frames.push nm x hx (.nil ls)
-  have b : (none :: some x :: some nm :: ls).idxOf? (some x) = some 1 := Lower.Labels.back_edge ..
-  have a := resolveArm h (whole p.layout) env locals _ u (.base e) b
-  simp [codeOf, printedCode, scopedLoop, enclose, around, wrap, instrs, instr, plain, blockType, normBlockType,
-    show ref 0 = .id "n" from rfl, n, k, StateT.run_bind, lift, ok_bind, a]
+  let outer := (w.names nm).map some ++ ls
+  have e : Frames (w.names nm) (none :: some x :: outer) := by
+    cases w
+    · exact Frames.push nm x hx (.nil ls)
+    · exact .nil _
+  have a := resolveArm h (whole p.layout) env locals _ u (.base e) (Lower.Labels.back_edge x outer)
+  cases w <;> simp only [outer, Root.names, List.map_cons, List.map_nil, List.cons_append, List.nil_append] at a
+  all_goals
+    simp [codeOf, printedCode, scopedLoop, enclose, around, wrap, instrs, instr, plain, blockType, normBlockType,
+      show ref 0 = .id "n" from rfl, n, k, StateT.run_bind, lift, ok_bind, a]
 
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.GuardedLoops.Exits
