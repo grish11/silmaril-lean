@@ -1,10 +1,12 @@
 module
 
 public import Silmaril.Wasm.Execution.ForthEngine.Step.Execution.Defs
+public import Silmaril.Wasm.Execution.ForthEngine.Step.Execution.Allocation
 public import Silmaril.Wasm.Execution.ForthEngine.Step.Thms
 public import Silmaril.Wasm.Execution.ForthEngine.Memory.Thms
 import Silmaril.Proofs.Wasm.Execution.ForthEngine.Step.Inspect
 import Silmaril.Proofs.Wasm.Execution.ForthEngine.Step.Memory
+import Silmaril.Proofs.Wasm.Execution.ForthEngine.Step.Allocation
 import Silmaril.Proofs.Wasm.Execution.ForthEngine.Step.Command
 
 /-! # Realization of resident commands in Core -/
@@ -72,6 +74,65 @@ theorem effect_unique {o : GrowKind → Nat → Nat → Nat → Bool} {mem : Mem
   Proofs.effect_unique h k
 
 end MemoryEffects
+
+section Allocation
+
+open Core Numerics
+
+variable {P : Profile} {ma : Nat} {mi out : MemInst} {im next : Image} {permit : Nat → Bool}
+  {cmd : Cmd} {args : List Cell} {need : Option Cell} {ws : List (Loc × Cell)} {st : Status}
+
+/-- The declared maximum and the oracle together determine a valid allocation policy. -/
+theorem allocator_oracle (o : GrowKind → Nat → Nat → Nat → Bool) (ma : Nat)
+    (h32 : mi.type.address = .i32) :
+    Allocator (.deterministic o) ma mi (oraclePermit o ma mi) :=
+  Proofs.allocator_oracle o ma h32
+
+/-- Each allowed outcome extends to a policy for all slot requests at this memory. -/
+theorem allocator_of_grant {i : Cell} {granted : Option MemInst}
+    (h32 : mi.type.address = .i32) (hi : i < maxSlots) (g : Room.Grant P ma mi i granted) :
+    ∃ permit, Allocator P ma mi permit ∧
+      granted.isSome = Machine.space mi.pages permit (i.toNat + 1) :=
+  Proofs.allocator_of_grant h32 hi g
+
+theorem allocator_exists (P : Profile) (ma : Nat) (h32 : mi.type.address = .i32) :
+    ∃ permit, Allocator P ma mi permit :=
+  Proofs.allocator_exists P ma h32
+
+theorem safe_commit (hp : 1 ≤ mi.pages)
+    (safe : cmd.safe im args mi.pages) (e : cmd.plan im args = .commit need ws) :
+    (∀ i, need = some i → i < maxSlots) ∧
+    ∀ w ∈ ws, w.1.fits (max mi.pages ((need.map Room.required).getD 0)) :=
+  Proofs.safe_commit hp safe e
+
+/-- Safe commits have a physical outcome matching the chosen allocation decision. -/
+theorem commit_effect (hr : Memory.Rep mi im) (alloc : Allocator P ma mi permit)
+    (safe : cmd.safe im args mi.pages) (e : cmd.plan im args = .commit need ws) :
+    ∃ out next st, Effect P ma mi im (.commit need ws) out next st ∧
+      (st = .ok ↔ accepted mi.pages permit need = true) :=
+  Proofs.commit_effect hr alloc safe e
+
+theorem effect_exists (hr : Memory.Rep mi im) (alloc : Allocator P ma mi permit)
+    (safe : cmd.safe im args mi.pages) (ordinary : ∀ id, cmd.plan im args ≠ .external id) :
+    ∃ out next st, Effect P ma mi im (cmd.plan im args) out next st ∧
+      Matches mi.pages permit (cmd.plan im args) st :=
+  Proofs.effect_exists hr alloc safe ordinary
+
+/-- Conversely, any ordinary effect can be matched, including under nondeterministic growth. -/
+theorem effect_allocator (hr : Memory.Rep mi im) (safe : cmd.safe im args mi.pages)
+    (h : Effect P ma mi im (cmd.plan im args) out next st) :
+    ∃ permit, Allocator P ma mi permit ∧ Matches mi.pages permit (cmd.plan im args) st :=
+  Proofs.effect_allocator hr safe h
+
+/-- Under deterministic growth, every admissible policy matches every ordinary effect. -/
+theorem effect_matches {o : GrowKind → Nat → Nat → Nat → Bool}
+    (hr : Memory.Rep mi im) (alloc : Allocator (.deterministic o) ma mi permit)
+    (safe : cmd.safe im args mi.pages)
+    (h : Effect (.deterministic o) ma mi im (cmd.plan im args) out next st) :
+    Matches mi.pages permit (cmd.plan im args) st :=
+  Proofs.effect_matches hr alloc safe h
+
+end Allocation
 
 /-! ## Read-only inspection -/
 

@@ -84,35 +84,6 @@ theorem effect_max (hr : Memory.Rep mi im) (h : Effect P ma mi im plan out im' s
   | commit grant written =>
     rw [(writeMem_rep (reserve_rep hr grant) written).2.2, reserve_max grant]
 
-theorem effect_total (P : Profile) (ma : Nat) {cmd : Cmd} {args : List Cell}
-    (hr : Memory.Rep mi im) (safe : cmd.safe im args mi.pages)
-    (ordinary : ∀ id, cmd.plan im args ≠ .external id) :
-    ∃ out next st, Effect P ma mi im (cmd.plan im args) out next st := by
-  induction cmd with
-  | done s => exact ⟨_, _, _, .done s⟩
-  | external => exact (ordinary _ rfl).elim
-  | test op x y yes no hy hn =>
-    simp only [Cmd.safe, Cmd.plan] at safe ordinary ⊢
-    split at safe <;> rename_i test
-    · rw [ite_eq_left test] at ordinary ⊢
-      exact hy safe.2.2 ordinary
-    · rw [ite_eq_right test] at ordinary ⊢
-      exact hn safe.2.2 ordinary
-  | commit need ws =>
-    cases need with
-    | none =>
-      obtain ⟨out, written⟩ := writeMem_exists hr (snapshot_fits hr.positive safe)
-      exact ⟨_, _, _, .commit rfl written⟩
-    | some idx =>
-      obtain ⟨out, grant⟩ := Room.grant_total P ma mi (idx.eval im args)
-      cases out with
-      | none => exact ⟨_, _, _, .fail grant⟩
-      | some mid =>
-        have rep := reserve_rep (need := some _) hr grant
-        have fit : WritesSafe im args mid.pages ws := by rw [grant.pages]; exact safe.2.2
-        obtain ⟨out, written⟩ := writeMem_exists rep (snapshot_fits rep.positive fit)
-        exact ⟨_, _, _, .commit grant written⟩
-
 private theorem reserve_unique {o : GrowKind → Nat → Nat → Nat → Bool}
     {a b : Option MemInst} (h : Reserve (.deterministic o) ma mi need a)
     (k : Reserve (.deterministic o) ma mi need b) : a = b := by
