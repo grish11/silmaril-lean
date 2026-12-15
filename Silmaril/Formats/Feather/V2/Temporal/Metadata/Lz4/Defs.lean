@@ -12,8 +12,11 @@ namespace Silmaril.Formats.Feather.V2.Temporal.Metadata.Lz4
 open Arrow V1.FlatBuffers
 open V1 (FBTable)
 
-/-- Signed descriptor pairs refer to the compressed body. -/
-structure BatchAt (limits : Limits) (s : KBytes) (record : RecordBatch) (length : Nat) where
+/-- Signed descriptor pairs refer to the compressed body. The expected
+codec defaults to LZ4_FRAME. An omitted wire slot always denotes zero,
+so codec 1 (ZSTD) requires a stored byte. -/
+structure BatchAt (limits : Limits) (s : KBytes) (record : RecordBatch) (length : Nat)
+    (codecId : Nat := 0) where
   msg : MessageAt limits s 3 length
   shape : msg.payload.slots ≤ 5
   rows : ScalarField s msg.payload 0 8 record.rowCount
@@ -27,7 +30,7 @@ structure BatchAt (limits : Limits) (s : KBytes) (record : RecordBatch) (length 
   reference : RefField s msg.payload 3 (some compression.start)
   layout : TableAt s compression
   slots : compression.slots ≤ 2
-  codec : ScalarField s compression 0 1 0
+  codec : ScalarField s compression 0 1 codecId
   method : ScalarField s compression 1 1 0
   variadic : EmptyVector s msg.payload 4 8
   nodes : List.Forall₂ (fun i node =>
