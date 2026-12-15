@@ -3,7 +3,9 @@ module
 public import Silmaril.Wasm.Execution.Core.Entry.Invocation.Defs
 public import Silmaril.Wasm.Execution.Core.Entry.Defs
 public import Silmaril.Wasm.Abstract.HostCall.Defs
+public import Silmaril.Wasm.Execution.Core.Inversion.Exits.Thms
 import Silmaril.Proofs.Wasm.Execution.Core.Entry.Invocation.Split
+import Silmaril.Proofs.Wasm.Execution.Core.Entry.Invocation.Body
 
 /-! # Finite calls with an arbitrary Core profile and host -/
 
@@ -117,5 +119,41 @@ theorem continuation_iff (end_ : ∀ c, ¬ Step P host dest c) :
       | .trap => dest = ⟨t, f, [.trap]⟩
       | .throw addr => dest = ⟨t, f, throwing addr⟩ :=
   Proofs.Wasm.Execution.Core.Entry.Invocation.continuation_iff end_
+
+/-! ## Installed Wasm bodies -/
+
+variable {fn : Func}
+
+/-- Follow the real function label and frame. The final run also follows any
+tail transfer. The callee uses its own module and declared locals. -/
+theorem invoke_body_iff (hf : s.funcs[a]? = some fi) (hc : fi.code = .wasm fn)
+    (he : Expand fi.type (.func ps rs)) (hn : args.length = ps.length) :
+    Entry.Finishes P host (invoke s a args) dest r ↔
+      ∃ (c : Config H) (mid out : List Admin),
+        Steps P host ⟨s, Frame.forCall fi.module args fn.locals, expression fn.body⟩ c ∧
+        LabelExit rs.length [] c.code mid ∧ FrameExit c.store c.frame rs.length mid out ∧
+        Entry.Finishes P host ⟨c.store, {}, out⟩ dest r :=
+  Proofs.Wasm.Execution.Core.Entry.Invocation.invoke_body_iff hf hc he hn
+
+/-- Lift a particular body result to entry. Other exits are unrestricted. -/
+theorem invoke_of_body (hf : s.funcs[a]? = some fi) (hc : fi.code = .wasm fn)
+    (he : Expand fi.type (.func ps rs)) (hn : args.length = ps.length)
+    (arity : ∀ vs, r = .values vs → vs.length = rs.length) {g : Frame}
+    (body : Steps P host ⟨s, Frame.forCall fi.module args fn.locals, expression fn.body⟩
+      ⟨t, g, r.toAdmin⟩) :
+    Entry.Finishes P host (invoke s a args) ⟨t, {}, r.toAdmin⟩ r :=
+  Proofs.Wasm.Execution.Core.Entry.Invocation.invoke_of_body hf hc he hn arity body
+
+/-- If all reachable exits through the function label are results, the exact
+invocation outcomes are the right-arity body results. The caller frame is empty. -/
+theorem invoke_result_iff (hf : s.funcs[a]? = some fi) (hc : fi.code = .wasm fn)
+    (he : Expand fi.type (.func ps rs)) (hn : args.length = ps.length)
+    (exits : ResultExits P host rs.length
+      ⟨s, Frame.forCall fi.module args fn.locals, expression fn.body⟩) :
+    Entry.Finishes P host (invoke s a args) dest r ↔
+      dest.frame = {} ∧ dest.code = r.toAdmin ∧ (∀ vs, r = .values vs → vs.length = rs.length) ∧
+      ∃ g, Steps P host ⟨s, Frame.forCall fi.module args fn.locals, expression fn.body⟩
+        ⟨dest.store, g, r.toAdmin⟩ :=
+  Proofs.Wasm.Execution.Core.Entry.Invocation.invoke_result_iff hf hc he hn exits
 
 end Silmaril.Wasm.Execution.Core.Entry.Invocation

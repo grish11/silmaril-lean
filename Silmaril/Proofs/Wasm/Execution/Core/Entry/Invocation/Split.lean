@@ -5,6 +5,7 @@ public import Silmaril.Wasm.Abstract.HostCall.Defs
 public import Silmaril.Wasm.Execution.Core.Entry.Defs
 import Silmaril.Wasm.Abstract.HostCall.Thms
 import Silmaril.Wasm.Execution.Core.InversionHost.Thms
+import Silmaril.Wasm.Execution.Core.Inversion.Exits.Thms
 import Silmaril.Wasm.Execution.Core.Sim.Segments
 import Silmaril.Wasm.Execution.Core.Typing.Store
 import Silmaril.Wasm.Execution.Core.Properties
@@ -35,16 +36,6 @@ private theorem ret_call {c : Admin} (hc : c.IsReturnCallRef) (m : ModuleInst) :
   · simp only [Admin.retToCallIn]
     split <;> trivial
   · trivial
-
-theorem frame_exit_step {s : Store H} {f F : Frame} {n : Nat} {b out : List Admin}
-    (h : FrameExit s F n b out) : Step P host ⟨s, f, [.frame n F b]⟩ ⟨s, f, out⟩ := by
-  cases h with
-  | vals hn => exact .frameVals hn
-  | ret hn => exact .returnFrame hn
-  | trap => exact .trapFrame
-  | throw => exact .throwRefFrame
-  | returnCallNull hc => exact .returnCallRefFrameNull hc
-  | returnCallAddr hc hf he hn => exact .returnCallRefFrameAddr hc hf he hn
 
 private theorem split_args {d : DefType} {ps rs ps' rs' : Ty (.list .val)}
     {ws us ws' us' : List Val} (he : Expand d (.func ps rs))
@@ -107,7 +98,7 @@ private theorem split {c dest : Config H} {N : Nat}
       rcases step.frame_inv with ⟨s', F', b', inner, rfl⟩ | ⟨out, exit, rfl⟩
       · obtain ⟨t, r, k, hk, replay, cont⟩ := frames s' f ws n F' b' rest (by simp)
         exact ⟨t, r, k, by omega, fun g => .head (.ctxtFrame inner) (replay g), cont⟩
-      · have lift := fun g => frame_exit_step (P := P) (host := host) (f := g) exit
+      · have lift := fun g => FrameExit.step (P := P) (host := host) (f := g) exit
         cases exit with
         | vals | ret => exact ⟨s, .values _, N, by omega, fun g => .single (lift g), tail⟩
         | trap | returnCallNull => exact ⟨s, .trap, N, by omega, fun g => .single (lift g), tail⟩
