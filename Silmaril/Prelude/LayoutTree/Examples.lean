@@ -73,6 +73,23 @@ def markers := Tree.ofList .struct false [marker, marker]
 #guard (markers.select? (fun _ => 0)).map (fun s => s.fields.map (·.toPosition.indices)) ==
   some [[0], [1]]
 
+def partialTable : Slot → Layout.Result
+  | .byte => .ok (.packed 1)
+  | .context => .error .opaque
+  | .callback => .error .unknown
+
+#guard (resolve? partialTable (.leaf Slot.byte)).isSome
+#guard (resolve? partialTable batch).isNone
+#guard (resolve? partialTable (.array (.leaf Slot.context) 0)).isNone
+#guard (resolve? Target.i386SysV batch).map (·.layout.size) == some 17
+
+-- Each product checks and reads the same child.
+def deep : Nat → General Nat
+  | 0 => .leaf 42
+  | n + 1 => .all 1 fun _ => deep n
+
+#guard ((deep 40).choose? (fun _ => 0)).map (·.term.flatten) == some [42]
+
 inductive Incomplete where | declaration
 instance : LookupLayoutTree Incomplete Slot := ⟨none⟩
 #guard (LookupLayoutTree.tree? Incomplete).isNone

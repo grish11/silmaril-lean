@@ -1,0 +1,96 @@
+"""Replay the additive bridge modules from the repository root with pinned Lean."""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+API = Path("Silmaril/Machine/Ghidra/Varint/VexGhidra")
+PROOFS = Path("Silmaril/Proofs") / API.relative_to("Silmaril")
+TOPICS = ("Hom", "Calls", "Normalize", "NormalizeCalls", "Graph")
+TOOLS = Path(__file__).resolve().parent
+
+
+def run(*args, **kw):
+    return subprocess.run(args, check=True, text=True, **kw)
+
+
+def module(path):
+    return ".".join(path.with_suffix("").parts)
+
+
+def replay(tmp):
+    roots = sorted(p for base in (API, PROOFS) for topic in TOPICS
+                   for p in (base / topic).glob("*.lean"))
+    built = set()
+
+    def build(path):
+        if path in built:
+            return
+        src = path.read_text()
+        for dep in re.findall(r"^(?:public )?(?:meta )?import (Silmaril\.[\w.]+)", src, re.M):
+            build(Path(dep.replace(".", "/") + ".lean"))
+        obj = tmp / path.with_suffix(".olean")
+        obj.parent.mkdir(parents=True, exist_ok=True)
+        print("Building", path, flush=True)
+        run("lean", "-DautoImplicit=false", "-DwarningAsError=true", "-o", obj, path)
+        built.add(path)
+
+    names = []
+    for path in roots:
+        src = path.read_text()
+        if re.search(r"\b(sorry|admit|axiom|native_decide)\b", src):
+            raise ValueError(f"Forbidden proof token in {path}")
+        build(path)
+        if path.is_relative_to(API):
+            thms = re.findall(r"^(?:public )?theorem (\S+)", src, re.M)
+            if thms:
+                ns, = re.findall(r"^namespace (\S+)", src, re.M)
+                names.extend(ns + "." + t for t in thms)
+
+    # Import the check modules too, so private example proofs enter the replay.
+    audit = tmp / "BridgeAudit.lean"
+    audit.write_text("module\n" + "".join(f"import {module(p)}\n" for p in roots)
+                     + "".join(f"#print axioms {n}\n" for n in names))
+    output = run("lean", "-DautoImplicit=false", "-DwarningAsError=true", f"--root={tmp}", "-o",
+                 audit.with_suffix(".olean"), audit, stdout=subprocess.PIPE).stdout
+    print(output, flush=True)
+    reports = re.findall(r"'([^']+)' (?:does not depend on any axioms|depends on axioms:\s*\[([^\]]*)\])", output)
+    if not names or sorted(n for n, _ in reports) != sorted(names):
+        raise ValueError("Incomplete theorem audit")
+    for name, deps in reports:
+        if set(re.findall(r"[^,\s]+", deps)) - {"propext", "Classical.choice", "Quot.sound"}:
+            raise ValueError((name, deps))
+    print("Fresh kernel replay including packet closure", flush=True)
+    run("leanchecker", "--fresh", "BridgeAudit")
+    print(f"Passed {len(roots)} bridge modules, {len(built)} total, {len(names)} public theorems")
+
+
+def upstream(tmp):
+    run("python3.13", "-m", "venv", tmp / "env")
+    py = tmp / "env/bin/python"
+    run(py, "-m", "pip", "install", "--require-hashes", "-r", TOOLS / "requirements.txt")
+    run(py, "-m", "pip", "install", "networkx==3.2.1")
+    cfg = tmp / "cfg.py"
+    run("curl", "-fsSL", "https://raw.githubusercontent.com/angr/angr/v9.2.179/angr/analyses/cfg/cfg_base.py",
+        "-o", cfg)
+    test = tmp / "Test.lean"
+    with test.open("w") as out:
+        run(py, TOOLS / "graph_differential.py", cfg, stdout=out)
+    run("lean", "-DautoImplicit=false", "-DwarningAsError=true", test)
+    run(py, "-B", TOOLS / "replay_calls.py")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--upstream", action="store_true")
+    args = parser.parse_args()
+    version = Path("lean-toolchain").read_text().strip().split(":")[-1]
+    if version not in run("lean", "--version", stdout=subprocess.PIPE).stdout:
+        raise SystemExit("Use the pinned Lean toolchain")
+    with tempfile.TemporaryDirectory() as directory:
+        os.environ["LEAN_PATH"] = directory
+        replay(Path(directory))
+        if args.upstream:
+            upstream(Path(directory))

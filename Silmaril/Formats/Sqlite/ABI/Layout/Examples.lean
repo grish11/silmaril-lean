@@ -26,8 +26,16 @@ example (v : V35300.Variant) :
 
 example (h : Handle) : partialLayoutOf (Stable.Opaque h) = .error .opaque := rfl
 example (h : Handle) : LookupLayoutTree.tree? (Stable.Opaque h) = none := rfl
-example (s : InternalStruct) :
-    partialLayoutIn abi (Object s) = .ok (layoutIn abi (Object s)) := rfl
+omit [ABI.Aligned abi Atom] in
+example (h : Handle) : ABI.lookupLayout abi h = .error .opaque := rfl
+
+-- The shared partial providers lift every complete declaration, including pointers.
+example {K : Type} [Declaration K] (x : K) :
+    partialLayoutOf (Object x) = .ok (layoutOf (Object x)) := rfl
+example {K : Type} [Declaration K] (x : K) :
+    partialLayoutIn abi (Object x) = .ok (layoutIn abi (Object x)) := rfl
+example (h : Handle) :
+    partialLayoutIn abi (Stable.Pointer h) = ABI.lookupLayout abi h.pointer := rfl
 
 -- Even tags completed in the private source have no total *header* instance.
 example : True := by

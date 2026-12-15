@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Prelude.RustLayout.Thms
+import Silmaril.Prelude.ByteStruct.Defs
 import Silmaril.Prelude.ABI.Placement.Thms
 
 /-! Rust Layout documentation examples and target limits, checked by the kernel. -/
@@ -48,7 +49,24 @@ example : ofPlan? x86_64SysV plan false = some (bytes 33 16) := by decide +kerne
 example : ofPlan? x86_64SysV plan true = some (bytes 48 16) := by decide +kernel
 example : ofField? i386SysV ⟨3, 3, by decide⟩ = none := by decide +kernel
 example (t : Target) (xs : List RustScalar) :
-    (ABI.natural t xs).SameGeometry (ABI.natural t (xs.map (LayoutLike.toLayout t))) :=
-  ABI.natural_map (LayoutLike.toLayout t) xs
+    (ABI.natural t xs).SameGeometry (ABI.natural t (xs.map (RustLayout.BoundedLike.toLayout t))) :=
+  ABI.natural_map (RustLayout.BoundedLike.toLayout t) xs
+
+-- Both imports must coexist. The Rust certificate is profile-specific and
+-- the general descriptor observes the checked layout without rounding its size.
+example {t : Target} (l : RustLayout t) : (l : Silmaril.Layout) = l.toField := rfl
+example {t : Target} (l : RustLayout t) : ofField? t (LayoutLike.layout l) = some l := ofField?_toField l
+example : LayoutLike.size (BoundedLike.toLayout x86_64SysV Scalar.u64) = byteSizeOf UInt64 := rfl
+
+private def packet : List Layout := [layoutOf UInt8, bytes 0 4, bytes 5 2]
+example : (sequence? x86_64SysV packet).map
+    (fun (l, rows) => (l.size, l.align, rows.map (·.span.start))) =
+    some (9, 4, [0, 4, 4]) := by decide +kernel
+example : (sequence? x86_64SysV packet true).map (·.1.size) = some 12 := by decide +kernel
+example : (sequence? i386SysV []).map (·.1.toField.toPair) = some (0, 1) := by decide +kernel
+example : sequence? i386SysV [⟨0, 3, by decide⟩] = none := by decide +kernel
+example : sequence? i386SysV [⟨0, 2 ^ 32, by decide⟩] = none := by decide +kernel
+-- Both fields fit individually. The aggregate exceeds the target's signed limit.
+example : sequence? i386SysV [.packed (2 ^ 31 - 1), .packed 1] = none := by decide +kernel
 
 end Silmaril.RustLayout

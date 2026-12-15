@@ -6,6 +6,9 @@ different choices. The [consumer examples](../../Silmaril/Prelude/ABI/Examples.l
 check repeated and absent names, coincident zero-width fields, internal and
 terminal padding, and two distinct codes with the same layout.
 
+See [object layout](object-layout.md) for validated layout functions, partial lookups
+and default or ABI-specific queries on Lean types.
+
 For typed getters, byte encodings and projection laws, see [typed struct layouts](struct-layout.md).
 
 ## Choose a profile
@@ -97,8 +100,9 @@ The [agreement laws](../../Silmaril/Prelude/ABI/Placement/Thms.lean) lift
 pointwise `List.Forall₂` proofs or a certified translation to
 `Plan.SameGeometry`. This equates the ordered field parameters and hence
 the spans, extent, alignment, gaps and filled spans. It leaves the original
-tags distinct. A layout pun says nothing about endianness, valid bit patterns,
+tags distinct. Geometry alone says nothing about endianness, valid bit patterns,
 value conversion, aliasing or the safety of reinterpreting storage.
+For a relation on values with a common valid byte image, see [Pun](layout-pun.md).
 
 ## Checks
 

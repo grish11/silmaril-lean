@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Prelude.ByteStruct.Thms
-public import Silmaril.Prelude.LayoutTree.Named.Defs
 public meta import Lean.Elab.SyntheticMVars
 public meta import Lean.Meta.Instances
 

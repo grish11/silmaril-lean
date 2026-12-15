@@ -9,6 +9,11 @@ public import Init.Data.String.Defs
 
 namespace Silmaril.Blob
 
+/-- A scalar encoded as UTF-8, as in a plain string. -/
+structure UTF8 where
+  char : Char
+  deriving DecidableEq, Repr
+
 /-- A scalar encoded as UTF-16LE. U+FEFF is data. No BOM is inserted or removed. -/
 structure UTF16 where
   char : Char
@@ -54,8 +59,16 @@ def UTF32BE.encode (x : UTF32BE) : ByteArray :=
   let u := x.char.val
   ⟨#[(u >>> 24).toUInt8, (u >>> 16).toUInt8, (u >>> 8).toUInt8, u.toUInt8]⟩
 
-instance : Image Char := imageOfBytes utf8Bytes
-instance : Bytes Char := Bytes.ofFn utf8Bytes
+/-- The Rust scalar value, stored as a little-endian unsigned 32-bit word. -/
+def charBytes (c : Char) : ByteArray := uint32Bytes c.val
+
+def UTF8.encode (x : UTF8) : ByteArray := utf8Bytes x.char
+
+instance : Image Char := imageOfBytes charBytes
+instance : Bytes Char := Bytes.ofFn charBytes
+instance : Sized Char := Sized.ofBytes 4 (fun _ => rfl)
+instance : Image UTF8 := imageOfBytes UTF8.encode
+instance : Bytes UTF8 := Bytes.ofFn UTF8.encode
 instance : Image String := imageOfBytes String.toUTF8
 instance : Bytes String := Bytes.ofFn String.toUTF8
 instance : DynSized String := DynSized.ofBytes

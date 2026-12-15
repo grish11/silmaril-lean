@@ -36,6 +36,21 @@ theorem ofField?_eq_some (f : Field) (l : RustLayout t) :
   cases f
   simp [ofField?, toField, ABI.field]
 
+@[simp] theorem layout_eq_toField (l : RustLayout t) : LayoutLike.layout l = l.toField := rfl
+
+theorem sequence?_isSome (ls : List Layout) (pad : Bool) :
+    (sequence? t ls pad).isSome ↔ (∀ l ∈ ls, Valid t l.size l.align) ∧
+      Valid t (endOffset ls pad) (alignment ls) := by
+  by_cases h : ∀ l ∈ ls, Valid t l.size l.align
+  · rw [sequence?, ite_eq_left h, and_iff_right h]; simp
+  · rw [sequence?, ite_eq_right h]; simp [h]
+
+/-- On success, the layout and every row agree exactly with ordered placement. -/
+theorem sequence?_eq_some (ls : List Layout) (pad : Bool) (layout : RustLayout t) (rs : List Row) :
+    sequence? t ls pad = some (layout, rs) ↔ (∀ l ∈ ls, Valid t l.size l.align) ∧
+      layout.size = endOffset ls pad ∧ layout.align = alignment ls ∧ place ls = rs := by
+  unfold sequence?; split <;> simp_all [and_assoc]
+
 theorem stride_eq_size (l : RustLayout t) (h : l.align ∣ l.size) : l.stride = l.size :=
   Proofs.Prelude.RustLayout.stride_eq_size l h
 
@@ -92,9 +107,9 @@ theorem repeat?_array? (l : RustLayout t) (n : Nat) (h : l.align ∣ l.size) :
 
 end Silmaril.RustLayout
 
-namespace Silmaril.LayoutLike
+namespace Silmaril.RustLayout.BoundedLike
 
-variable {τ : Type _} (t : ScalarABI.Target) [ABI.Aligned t τ] [LayoutLike t τ]
+variable {τ : Type _} (t : ScalarABI.Target) [ABI.Aligned t τ] [BoundedLike t τ]
 
 @[simp] theorem toField_toLayout (x : τ) : (toLayout t x).toField = ABI.field t x := rfl
 
@@ -104,4 +119,4 @@ variable {τ : Type _} (t : ScalarABI.Target) [ABI.Aligned t τ] [LayoutLike t �
 instance : ABI.PreservesLayout t t (toLayout t : τ → RustLayout t) :=
   ABI.PreservesLayout.of_sameLayout fun _ => rfl
 
-end Silmaril.LayoutLike
+end Silmaril.RustLayout.BoundedLike

@@ -124,3 +124,20 @@ attribute [c_struct] GeometryOnly
 example : GeometryOnly.defaultLayout.size = 8 := rfl
 #check_failure GeometryOnly.instAlignment
 #check_failure GeometryOnly.instImage
+
+-- Neither attribute replaces a preexisting default.
+structure SizedFirst where
+  tag : UInt8
+
+instance : HasLayout SizedFirst := ⟨.packed 7⟩
+
+/-- error: 'SizedFirst' already has a HasLayout -/
+#guard_msgs in
+attribute [c_struct] SizedFirst
+
+/-- error: 'SizedFirst' already has a HasLayout -/
+#guard_msgs in
+attribute [bytestruct] SizedFirst
+
+#check_failure SizedFirst.instHasType
+#check_failure SizedFirst.instImage

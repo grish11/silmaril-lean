@@ -62,13 +62,31 @@ def Choice.term {g : General α} : Choice g → Conj α
 
 def General.dnf (g : General α) : DNF α := ⟨Choice g, Choice.term⟩
 
-/-- Cache each child exactly once. The stored index lets us recover its dependent type. -/
-def Choice.collect? {n : Nat} {β : Fin n → Type} (f : ∀ i, Option (β i)) : Option (∀ i, β i) :=
+namespace Indexed
+
+variable {n : Nat} {β : Fin n → Type}
+
+/-- A cached dependent lookup. The stored index recovers its type. -/
+def read (v : Vector (Sigma β) n) (h : ∀ i : Fin n, v[i.val].1 = i) (i : Fin n) : β i :=
+  h i ▸ v[i.val].2
+
+@[simp] theorem read_ofFn (f : ∀ i, β i) (h) :
+    read (Vector.ofFn fun i => ⟨i, f i⟩) h = f := by
+  funext i
+  have eq (s : Sigma β) (e : s = ⟨i, f i⟩) (p : s.1 = i) : (p ▸ s.2) = f i := by subst s; rfl
+  exact eq _ (by simp) _
+
+/-- Materialize the vector before building the lookup function, so a child
+is evaluated once even when its result is checked and then read. -/
+def collect? (f : ∀ i, Option (β i)) : Option (∀ i, β i) :=
   let v := Vector.ofFn (fun i => (⟨i, f i⟩ : (j : Fin n) × Option (β j)))
-  let get (i : Fin n) : Option (β i) :=
-    have h : (v.get i).1 = i := by simp [v, Vector.get]; rfl
-    h ▸ (v.get i).2
+  let get := read v (by simp [v])
   if h : ∀ i, (get i).isSome then some fun i => (get i).get (h i) else none
+
+@[simp] theorem collect_some (f : ∀ i, β i) : collect? (fun i => some (f i)) = some f := by
+  simp [collect?]
+
+end Indexed
 
 /-- The selector receives the structural path to a union. Invalid choices
 reject the whole selection. Inactive arms are never selected. -/
@@ -76,12 +94,25 @@ def General.choose? (g : General α) (pick : List Nat → Nat) : Option (Choice 
   match g with
   | .leaf _ => some .leaf
   | .all _ cs =>
-    (Choice.collect? fun i => (cs i).choose? (fun path => pick (i.val :: path))).map Choice.all
+    (Indexed.collect? fun i => (cs i).choose? (fun path => pick (i.val :: path))).map Choice.all
   | .any n cs =>
     let i := pick []
     if h : i < n then
       ((cs ⟨i, h⟩).choose? (fun path => pick (i :: path))).map (Choice.any ⟨i, h⟩)
     else none
+
+/-- Recover the arm number at each visited union. Unused paths default to zero. -/
+def Choice.arm {g : General α} (c : Choice g) (path : List Nat) : Nat :=
+  match c with
+  | .leaf => 0
+  | .all (n := n) cs =>
+    match path with
+    | i :: rest => if h : i < n then (cs ⟨i, h⟩).arm rest else 0
+    | [] => 0
+  | .any i sub =>
+    match path with
+    | [] => i
+    | j :: rest => if j = i.val then sub.arm rest else 0
 
 /-- Independent semantics in terms of ordered lists, preserving multiplicity. -/
 def General.Derives : General α → List α → Prop
