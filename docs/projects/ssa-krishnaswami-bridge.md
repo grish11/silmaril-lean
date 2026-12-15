@@ -1,10 +1,12 @@
 # Neel Krishnaswami’s calculi and Silmaril’s SSA languages
 
-[Neel Krishnaswami](https://github.com/neel-krishnaswami) wrote the intrinsic
+**Neel Krishnaswami** wrote the intrinsic
 calculi and their metatheory in
-[ssa-v2 at 80df7eaef18731316a51ccf036a32b6eb662b033](https://github.com/neel-krishnaswami/ssa-v2/tree/80df7eaef18731316a51ccf036a32b6eb662b033).
+`ssa-v2` at `80df7eaef18731316a51ccf036a32b6eb662b033`.
 See the [source notice](../../NOTICES/KrishnaswamiSSA/README.md) for attribution
-and permission. The translations, correspondence proofs and examples here
+and permission. Links to the port follow the source paths. For example,
+`Iter/Syntax/Thms.lean` corresponds to `lean/SSA/Iter/Syntax.lean` at that
+revision. The translations, correspondence proofs and examples here
 are new Silmaril work. They leave the source judgments unchanged and reuse
 [Isotope](../../Silmaril/SSA/Isotope/Thms.lean) for native syntax, typing,
 semantics and compilation.
@@ -15,7 +17,7 @@ is `SSA`, and the native languages live in `Silmaril.Isotope`.
 
 ## Syntax and substitution
 
-The input is [`SSA.Tm S ε Γ A`](https://github.com/neel-krishnaswami/ssa-v2/blob/80df7eaef18731316a51ccf036a32b6eb662b033/lean/SSA/Iter/Syntax.lean).
+The input is [`SSA.Tm S ε Γ A`](../../Silmaril/SSA/Krishnaswami/Iter/Syntax/Thms.lean).
 [`toIter`](../../Silmaril/Calculi/SSABridge/Defs.lean) sends it to
 `LetIter.LocallyNameless.Tm Empty (Op S) Γ.length`. The input variables
 remain in scope even though there are no free *names*.
@@ -64,7 +66,7 @@ intrinsic term.
 
 [The native image of `SSA.Eqv`](../../Silmaril/Calculi/SSABridge/Equations/Thms.lean)
 uses the existing `AbortEquiv` extension. Neel’s
-[`abort_bind`](https://github.com/neel-krishnaswami/ssa-v2/blob/80df7eaef18731316a51ccf036a32b6eb662b033/lean/SSA/Iter/Eqv.lean)
+[`abort_bind`](../../Silmaril/SSA/Krishnaswami/Iter/Eqv/Thms.lean)
 sequences elimination of an effectful term of empty type. `toIter_eqv`
 translates every derivation, including the uniformity square in the extended
 theory. `sequenceAborts_eqv` gives base-theory equality after sequencing
@@ -77,7 +79,7 @@ reflection of syntactic equations.
 cover pure λSSA expressions directly. A simultaneous substitution on natural
 numbers need only agree on typed positions in the source context.
 
-In Neel’s [relational model](https://github.com/neel-krishnaswami/ssa-v2/blob/80df7eaef18731316a51ccf036a32b6eb662b033/lean/SSA/Model/Rel.lean),
+In Neel’s [relational model](../../Silmaril/SSA/Krishnaswami/Model/Rel/Thms.lean),
 a computation denotes a set of finite returns. Choose any interpretation
 `I : SSA.Interp S SSA.TypeModel.rel`. [`Relational.pack`, `environment`
 and `step`](../../Silmaril/Calculi/SSABridge/Relational/Defs.lean) tag base
@@ -98,9 +100,9 @@ machine exactly the instruction graphs of `I`, with unit state.
 
 ## λ_lab and numbered exits
 
-The bridge uses Neel’s [`LTm.D` and `Tm.C`](https://github.com/neel-krishnaswami/ssa-v2/blob/80df7eaef18731316a51ccf036a32b6eb662b033/lean/SSA/Trans/Defs.lean)
-and his [equational](https://github.com/neel-krishnaswami/ssa-v2/blob/80df7eaef18731316a51ccf036a32b6eb662b033/lean/SSA/Trans/DEqv.lean)
-and [denotational](https://github.com/neel-krishnaswami/ssa-v2/blob/80df7eaef18731316a51ccf036a32b6eb662b033/lean/SSA/Trans/Denot.lean)
+The bridge uses Neel’s [`LTm.D` and `Tm.C`](../../Silmaril/SSA/Krishnaswami/Trans/Defs/Thms.lean)
+and his [equational](../../Silmaril/SSA/Krishnaswami/Trans/DEqv/Thms.lean)
+and [denotational](../../Silmaril/SSA/Krishnaswami/Trans/Denot/Thms.lean)
 results. For arbitrary label trees, `labelRegion` returns the entire tag
 at exit zero. A label term takes its argument at variable zero. A region
 uses only the ambient variables.
@@ -112,7 +114,7 @@ the distinguished label variable. `labelCode_eqv`, `labelCode_C` and
 `labelCode_dispatch` carry the source equations and CPS round trip into
 native LetIter.
 
-A [source label record](https://github.com/neel-krishnaswami/ssa-v2/blob/80df7eaef18731316a51ccf036a32b6eb662b033/lean/SSA/Lab/Record.lean)
+A [source label record](../../Silmaril/SSA/Krishnaswami/Lab/Record/Thms.lean)
 `SSA.lty K` erases to a left-nested sum. Native decoding uses a right-nested
 sum. [`repack`](../../Silmaril/Calculi/SSABridge/Labels/Defs.lean)
 converts the tags before dispatch, preserving the numbering.
@@ -134,7 +136,7 @@ substitution. An empty record has no possible return.
 
 ## Parallel regions and action trees
 
-Neel’s [`Ref.RTm`](https://github.com/neel-krishnaswami/ssa-v2/blob/80df7eaef18731316a51ccf036a32b6eb662b033/lean/SSA/Ref/Term.lean)
+Neel’s [`Ref.RTm`](../../Silmaril/SSA/Krishnaswami/Ref/Term/Thms.lean)
 extends λ_lab with parallel regions and ghost instructions.
 [`Parallel.lower`](../../Silmaril/Calculi/SSABridge/Parallel/Defs.lean)
 compiles into LetParIter over the original signature `Op S`. A parallel
@@ -150,7 +152,7 @@ on `inhale`, `exhale`, `observe` or `new` anywhere in the input.
   including the extra argument slot of labels and both binders of a join.
 - [`Parallel.evaluate`](../../Silmaril/Calculi/SSABridge/Trees/Defs.lean)
   supplies native `Derivation.denote` with the source actions,
-  `Tree.dagger` and the model’s [scheduler](https://github.com/neel-krishnaswami/ssa-v2/blob/80df7eaef18731316a51ccf036a32b6eb662b033/lean/SSA/Par/Interleave.lean).
+  `Tree.dagger` and the model’s [scheduler](../../Silmaril/SSA/Krishnaswami/Par/Interleave/Thms.lean).
   This uses an explicit `ParOp`. No commutativity, fairness or termination
   assumption is needed.
 - [`Parallel.lower_den`](../../Silmaril/Calculi/SSABridge/Trees/Thms.lean)
