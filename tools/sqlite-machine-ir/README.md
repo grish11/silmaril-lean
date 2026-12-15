@@ -39,8 +39,15 @@ d=$(mktemp -d)
 )
 cmp "$d/libsqlite3.so" corpus/elf/sqlite/x86_64/libsqlite3.so
 lake build --wfail +Silmaril.Machine.MachineIR.Checks
+make check CHECK_TARGETS=+Silmaril.Machine.MachineIR.Checks
 lake env lean -DwarningAsError=true tools/sqlite-machine-ir/Audit.lean
-lake env leanchecker Silmaril.Machine.MachineIR Silmaril.Proofs.Machine.MachineIR
+# Run a separate process per module, replaying declarations on their imports.
+lake env bash -ec '
+  ulimit -s 65536
+  for f in $(find Silmaril/{,Proofs/}Machine/MachineIR -name "*.lean" | sort); do
+    m=${f%.lean}
+    LEAN_NUM_THREADS=1 leanchecker "${m//\//.}"
+  done'
 python3 tools/sqlite-machine-ir/inventory.py "$d/inventory"
 ```
 
