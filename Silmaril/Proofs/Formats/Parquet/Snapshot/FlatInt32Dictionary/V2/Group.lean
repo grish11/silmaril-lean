@@ -1,7 +1,9 @@
 module
 
 public import Silmaril.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2.Defs
+public import Silmaril.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2.Fallback.Defs
 import Silmaril.Formats.Parquet.DictionaryChunk.V2.Thms
+import Silmaril.Formats.Parquet.DictionaryChunk.V2.Fallback.Thms
 import Silmaril.Formats.Parquet.FlatScan.RoundTrip.Thms
 import Batteries.Data.List.Lemmas
 
@@ -14,7 +16,17 @@ open Silmaril.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2
 variable {l : Limits} {s : Bytes} {start : Nat} {fs : List FlatScan.Field}
   {g : Footer.RowGroup} {rs : Rows fs}
 
-public theorem rowCount (w : GroupWire l s start fs g rs) (pos : 0 < fs.length) :
+namespace Fallback
+
+public theorem of_indexed (w : GroupWire l s start fs g rs) :
+    V2.Fallback.GroupWire l s start fs g rs := by
+  intro i
+  obtain ⟨c, span, d, bs, loc, wire, slots⟩ := w i
+  refine ⟨c, span, d, _, loc, DictionaryChunk.V2.Fallback.of_indexed wire, ?_⟩
+  rw [List.flatMap_map]
+  exact slots
+
+public theorem rowCount (w : V2.Fallback.GroupWire l s start fs g rs) (pos : 0 < fs.length) :
     rs.length = g.numRows.toNat := by
   obtain ⟨_, _, _, _, _, col, eq⟩ := w ⟨0, pos⟩
   simpa using (congrArg List.length eq).trans col.total
@@ -22,12 +34,12 @@ public theorem rowCount (w : GroupWire l s start fs g rs) (pos : 0 < fs.length) 
 private def cells (rs : Rows fs) {n : Nat} (count : rs.length = n) (i : Fin fs.length) :
     FlatScan.ColumnValues n := ⟨(rs.map (· i)).toArray, by simp [count]⟩
 
-private theorem column (w : GroupWire l s start fs g rs) (count : rs.length = g.numRows.toNat)
+private theorem column (w : V2.Fallback.GroupWire l s start fs g rs) (count : rs.length = g.numRows.toNat)
     (i : Fin fs.length) (c : Footer.ColumnChunk) (at_ : g.columns[i.val]? = some c) :
     Internal.readColumn l s start fs[i.val] g.numRows.toNat c = .ok (cells rs count i) := by
   obtain ⟨_, _, _, _, found, wire, eq⟩ := w i
   cases Option.some.inj (found.symm.trans at_)
-  obtain ⟨⟨arr, h⟩, read, slots⟩ := DictionaryChunk.V2.readColumn_wire wire
+  obtain ⟨⟨arr, h⟩, read, slots⟩ := DictionaryChunk.V2.Fallback.readColumn_wire wire
   have same : arr = (rs.map (· i)).toArray := by
     simpa using congrArg List.toArray (slots.trans eq.symm)
   subst arr
@@ -66,7 +78,7 @@ private theorem typed (rs : Rows fs) :
   intro j _ hj
   simp [Internal.typedRow]
 
-public theorem group (w : GroupWire l s start fs g rs) (pos : 0 < fs.length)
+public theorem group (w : V2.Fallback.GroupWire l s start fs g rs) (pos : 0 < fs.length)
     (arity : fs.length = g.columns.length) (nonneg : 0 ≤ g.numRows)
     (size : g.numRows.toNat ≤ l.plain.groups.maxRows)
     (budget : g.numRows.toNat * fs.length ≤ l.plain.groups.maxCells) :
@@ -90,5 +102,21 @@ public theorem group (w : GroupWire l s start fs g rs) (pos : 0 < fs.length)
       Nat.not_lt.mpr budget, ← arity, reads, Bind.bind, Except.bind, pure, Except.pure]
   · simp [cols, List.map_ofFn, Function.comp_def]
   · rw [rows rs count, typed]
+
+end Fallback
+
+public theorem rowCount (w : GroupWire l s start fs g rs) (pos : 0 < fs.length) :
+    rs.length = g.numRows.toNat :=
+  Fallback.rowCount (Fallback.of_indexed w) pos
+
+public theorem group (w : GroupWire l s start fs g rs) (pos : 0 < fs.length)
+    (arity : fs.length = g.columns.length) (nonneg : 0 ≤ g.numRows)
+    (size : g.numRows.toNat ≤ l.plain.groups.maxRows)
+    (budget : g.numRows.toNat * fs.length ≤ l.plain.groups.maxCells) :
+    rs.length = g.numRows.toNat ∧
+      ∃ batch, Internal.scanGroup l s start fs g = .ok batch ∧
+        batch.columns.map Prod.fst = fs ∧ batch.rows = rs.map List.ofFn ∧
+        batch.rows.mapM (Internal.typedRow (ToIpc.schema fs)) = .ok rs :=
+  Fallback.group (Fallback.of_indexed w) pos arity nonneg size budget
 
 end Silmaril.Proofs.Formats.Parquet.Snapshot.FlatInt32Dictionary.V2

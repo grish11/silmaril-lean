@@ -26,13 +26,13 @@ private theorem hybrid_bytes {n : Nat} {bytes : List UInt8} {levels : List Nat}
     simp only [List.length_append]
     omega
 
-private theorem levels {b : Block} {s : Bytes} {layout : FlatPage.Layout} {entries : Array Int32}
-    (w : b.Wire s layout entries) :
-    0 < b.definitions.length ↔ layout = .optional ∧ 0 < b.slots.length := by
+public theorem levels {defs : Bytes} {n : Nat} {mask : List Bool} {layout : FlatPage.Layout}
+    (w : FlatPage.MaskWire layout n defs mask) :
+    0 < defs.length ↔ layout = .optional ∧ 0 < n := by
   cases layout with
-  | required => simp [w.mask.1]
+  | required => simp [w.1]
   | optional =>
-    obtain ⟨_, wire, _⟩ := w.mask
+    obtain ⟨_, wire, _⟩ := w
     simpa using hybrid_bytes wire
 
 variable {l : DictionaryChunk.Limits} {s : Bytes} {start rows : Nat} {field : FlatScan.Field}
@@ -47,7 +47,7 @@ public theorem covers_iff (w : ColumnWire l s start field rows m span d bs) (cod
   have page (b : Block) (mem : b ∈ bs) :
       Advertises codes b.frame ↔
         8 ∈ codes ∧ (field.layout = .optional → 0 < b.slots.length → 3 ∈ codes) := by
-    simp [Advertises, (w.data b mem).header, Block.detail, levels (w.data b mem)]
+    simp [Advertises, (w.data b mem).header, Block.detail, levels (w.data b mem).mask]
   simp only [List.forall_mem_cons, List.forall_mem_map]
   have leading : Advertises codes d.frame ↔ 0 ∈ codes := by simp [Advertises, dict]
   rw [leading]
