@@ -21,12 +21,14 @@ theorem ABIFamily.resolve_injective [IsTarget T] [∀ a : A, HasTarget a T] [ABI
   intro x y h
   simpa only [ABIFamily.target_resolve] using congrArg (fun a : A => target a) h
 
-/-- Delegate to the original table, including its positivity proof. -/
-instance (p : ScalarProfile f) {τ : Type} [ABI.Aligned p.source.scalar τ] : ABI.Aligned p τ where
+/-- Fall back to the scalar table. Composite tags can derive layout from the full profile. -/
+instance (priority := low) (p : ScalarProfile f) {τ : Type} [ABI.Aligned p.source.scalar τ] :
+    ABI.Aligned p τ where
   size := ABI.size p.source.scalar
   alignment := ABI.alignment p.source.scalar
   positive := ABI.alignment_pos p.source.scalar
 
+/-- Layout computed by the fallback agrees with the scalar table. -/
 theorem ScalarProfile.layout_eq (p : ScalarProfile f) {τ : Type}
     [ABI.Aligned p.source.scalar τ] (tag : τ) :
     ABI.layout p tag = ABI.layout p.source.scalar tag := rfl

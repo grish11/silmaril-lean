@@ -37,8 +37,10 @@ and [Rust platform support](https://doc.rust-lang.org/rustc/platform-support.htm
 
 `HasTarget abi T` supplies `target abi`. An `ABIFamily T A` resolves targets
 to profiles of type `A` and proves `target (resolve t) = t`. In particular,
-`ScalarProfile f` keeps the full target while delegating size and alignment
-to `t.scalar`. Both 32-bit architectures select `i386SysV`. The 64-bit
+`ScalarProfile f` keeps the full target. A low-priority `ABI.Aligned`
+instance delegates to `t.scalar`, so aggregate types can use their own
+instances to lay out members with the full profile.
+Both 32-bit architectures select `i386SysV`. The 64-bit
 architecture selects `x86_64SysV`. These [scalar tables](scalar-abis.md)
 describe ordinary field storage. Shared storage gives no guarantee of
 calling convention or link compatibility.
