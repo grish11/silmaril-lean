@@ -15,6 +15,8 @@ guides cover the [tiktoken reader](tokenization/tiktoken-format.md),
 [vocabularies](tokenization/tiktoken-vocabulary.md) and
 [byte pair encoding](tokenization/ordinary-rank-spans.md).
 
+- **[Unicode scalar framing](unicode-framing.md)** — UTF-8 and both byte orders of UTF-16 and UTF-32,
+  scalar boundaries and agreement with whole-string encodings.
 - **[Format languages](format-languages.md)** — Byte languages of UTF-8, JSON (RFC 8259,
   depth-bounded), JSON Lines and NDJSON, JSON event streams, well-formed CBOR, CBOR values and
   the DRISL / ATProto-core profiles, each with a proved decision procedure, named assumptions
