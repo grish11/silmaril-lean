@@ -52,6 +52,13 @@ theorem ww_tso_lt_ww_ra :
   rw [ww_eq_base, ww_eq_base]
   exact tso_lt_ra
 
+/-- WW-only UB under TSO still excludes an outcome of ordinary RA. -/
+theorem ra_not_subset_ww_tso :
+    ¬ results (Runs .ra (program address) start) ⊆
+      results (Checked .tso .writesOnly (program address) start) := by
+  rw [ww_eq_base]
+  exact fun h => split_not_tso (h split_ra)
+
 /-- Even with aliasing, the initial bytes and all published bytes are binary. -/
 theorem two_forbidden (b : Model) (addr : Bool → BitVec 64) :
     twoResult ∉ results (Runs b (program addr) start) :=
@@ -75,10 +82,16 @@ theorem ww_ra_lt_conflict :
 theorem aliased_fault (b : Model) : Fault b .writesOnly (program aliased) start Litmus.zeroMem :=
   Proofs.aliased_fault b
 
+/-- WW-only UB can introduce outcomes absent even from ordinary RA. -/
+theorem ww_not_subset_ra (b : Model) :
+    ¬ results (Checked b .writesOnly (program aliased) start) ⊆
+      results (Runs .ra (program aliased) start) :=
+  fun h => two_forbidden .ra aliased (h (Proofs.two_of_fault (aliased_fault b)))
+
 /-- All three vertical inclusions can be strict on completed register results. -/
 theorem base_lt_ww (b : Model) :
     results (Runs b (program aliased) start) ⊂
       results (Checked b .writesOnly (program aliased) start) :=
-  ⟨outcomes_mono base_to_checked, fun h => two_forbidden b aliased (h (Proofs.two_of_fault (aliased_fault b)))⟩
+  ⟨outcomes_mono base_to_checked, fun h => ww_not_subset_ra b (h.trans (outcomes_mono base_to_ra))⟩
 
 end Silmaril.Machine.MemInterface.V2.Sail.RaceLadder.IRIW

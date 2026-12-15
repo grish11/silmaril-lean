@@ -3,6 +3,7 @@ module
 public import Silmaril.Machine.MemInterface.V2.Sail.RaceLadder.Defs
 public import Silmaril.Machine.MemInterface.V2.Sail.RaceUB.RA.Thms
 import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RaceLadder.Inclusion
+import Silmaril.Proofs.Machine.MemInterface.V2.Sail.RaceLadder.Gate
 
 public section
 
@@ -85,6 +86,12 @@ theorem fault_to_conflict (h : Fault b p P q m) : Fault .sc .conflict P q m :=
 
 theorem fault_conflict_iff : Fault b .conflict P q m ↔ Fault .sc .conflict P q m :=
   Proofs.fault_conflict_iff
+
+/-- In contrast to full conflicts, WW fault reachability depends on the
+memory model governing earlier replies. A stale read enables a second store. -/
+theorem ww_fault_gap : ∃ P : Program x86Interface Bool Nat,
+    Fault .tso .writesOnly P 0 Litmus.zeroMem ∧ ¬ Fault .sc .writesOnly P 0 Litmus.zeroMem :=
+  Proofs.ww_fault_gap
 
 /-- The final arrow applies in particular to RA with WW-only UB. -/
 theorem checked_to_conflict (h : Checked b p P q q' m es u) :
