@@ -62,7 +62,7 @@ const _: () = {
   let u := RustLayout.usizeMax t
   out := out ++ s!"assert!(isize::MAX as usize == {m} && usize::MAX == {u});\n"
   for (ty, tag) in rustTypes do
-    let l := LayoutLike.toLayout t tag
+    let l := RustLayout.BoundedLike.toLayout t tag
     out := out ++ check s!"Ok(Layout::new::<{ty}>())" (some l)
     for n in [0, 3, m / l.size, m / l.size + 1, u] do
       out := out ++ check s!"Layout::array::<{ty}>({n})" (l.array? n)
@@ -70,6 +70,8 @@ const _: () = {
   out := out ++ check "Layout::array::<Empty>(usize::MAX)" (empty.bind (·.array? u))
   let plan := ABI.natural t [RustScalar.number .u8, .number .u128, .bool]
   out := out ++ check "Ok(Layout::new::<Record>())" (RustLayout.ofPlan? t plan true)
+  let sequence := RustLayout.sequence? t plan.fields true
+  out := out ++ check "Ok(Layout::new::<Record>())" (sequence.map Prod.fst)
   for (name, span) in ["a", "b", "c"].zip plan.spans do
     out := out ++ s!"assert!(std::mem::offset_of!(Record, {name}) == {span.start});\n"
   let inputs := [(0, 1), (0, 16), (1, 1), (5, 2), (6, 4), (12, 4), (16, 16), (1, 8),
