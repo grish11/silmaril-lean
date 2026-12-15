@@ -32,8 +32,8 @@ sizes. Ordinary Python, Lean and JVM resource and parser limits apply.
 serializes AutoVP.PCode.program and runs Vex.execute and AutoVP.PCode.execute.
 The CLI writes output only after Ghidra agrees with both on the first fault
 or the entire guest and caller state, including ordered events. This is a
-per-run differential check. The [allocator proof obligation](../../../Silmaril/Machine/Ghidra/Varint/VexGhidra/AutoVP/Step.lean)
-remains open and this external adapter is unproved.
+per-run differential check. The [unconditional allocator proof](../../../Silmaril/Machine/Ghidra/Varint/VexGhidra/AutoVP/Thms.lean)
+covers the Lean p-code executor. The external adapter remains unproved.
 
 ## Raw p-code and host contract
 

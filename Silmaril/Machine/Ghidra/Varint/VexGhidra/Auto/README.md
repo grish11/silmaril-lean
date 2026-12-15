@@ -9,17 +9,18 @@ state. Successful results include caller bytes and ordered memory events.
 | Source | Proved execution | Physical export |
 | --- | --- | --- |
 | Codec.Instr | [AutoPV.IRSB.program](../AutoPV/IRSBThms.lean) equates Codec execution with extended raw IRSBs. Reverse decoding recovers the exact input on the compiler image. | [AutoPV CLI](../../../../../../tools/ghidra-varint/auto-pv/README.md) lowers the proved intermediate profile to flat PyVEX AMD64 objects, checks LibVEX syntax and runs with checked host memory and relocated terminal labels. |
-| Vex.Raw.Block | [AutoVP.program_correct](../AutoVP/Thms.lean) equates VEX execution with linear operations in either mode. | [AutoVP CLI](../../../../../../tools/ghidra-varint/auto-vp/README.md) materializes allocated Ghidra PcodeOp objects and executes with a custom register layout, checked RAM and user operations. |
+| Vex.Raw.Block | [AutoVP.pcode_correct](../AutoVP/Thms.lean) equates VEX execution with allocated flat p-code in either mode. | [AutoVP CLI](../../../../../../tools/ghidra-varint/auto-vp/README.md) materializes allocated Ghidra PcodeOp objects and executes with a custom register layout, checked RAM and user operations. |
 
 The unconditional equalities include faults at every fuel and PC. The
 [extended IRSB ABI](../AutoPV/README.md) requires its own executor.
 AutoPV.Native is a separate partial, tested exporter. The
-[p-code allocation theorem](../AutoVP/README.md) still requires
-PCode.Task.allocation. Both physical adapters compare executions per run.
+[allocation proof](../AutoVP/Thms.lean) discharges PCode.Task.allocation
+for all blocks. Both physical adapters compare executions per run.
 Neither adapter has a universal correctness proof.
 
-[Thms](Thms.lean) connects checked normalization to linear execution and
-compares the two proved profiles for graph-certified Hom pairs. Splits may
+[Thms](Thms.lean) provides `normalizedPCode` for checked normalization and
+`graphPCode` for comparing allocated p-code with extended IRSBs on
+graph-certified Hom pairs. The linear variants remain available. Splits may
 change fuel. Hom admission restricts only this comparison. The two general
 compilers target different dialects and are not mutual syntax inverses.
 [Calls](../Calls/README.md) has separate continuation and linkage semantics.
