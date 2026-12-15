@@ -13,6 +13,14 @@ namespace Silmaril.Formats.Feather.V2.Temporal
 
 open Arrow
 
+/-- Independent column witnesses give one typed slot per row in
+each position, on original or expanded buffers. -/
+theorem columns_shape {body : KBytes} {rows : Nat} {fields : List MixedFlat.Timestamp.Field}
+    {groups : List (MixedFlat.Group rows)} {columns : List MixedFlat.Timestamp.Column}
+    (w : ColumnsWire body fields groups columns) :
+    List.Forall₂ (ColumnShape rows) fields columns :=
+  Proofs.Formats.Feather.V2.Temporal.columns_shape w
+
 /-- Decode one independently assigned, aligned body in field order. -/
 theorem read_parsed {limits : ObservationLimits} {body : KBytes} {record : RecordBatch}
     {fields : List MixedFlat.Timestamp.Field} {columns : List MixedFlat.Timestamp.Column}
