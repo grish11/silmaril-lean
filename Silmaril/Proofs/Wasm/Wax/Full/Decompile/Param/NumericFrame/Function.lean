@@ -13,7 +13,7 @@ open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile Silmaril.Wasm.Wax.F
 open Silmaril.Wasm.Wax.Full.Decompile.Param ElabSteps
 open Silmaril.Wasm.Wax.Full.Decompile.Param.NumericBody (Frame)
 
-variable {F : Frame} {env : ModuleEnv} {ds js : List (Instr Loc)} {body : Code}
+variable {F : Frame} {table : List Frame} {env : ModuleEnv} {ds js : List (Instr Loc)} {body : Code}
 
 private theorem fold_cells {os : List TypedInstr} (h : ∀ i ∈ os, i.info.cells = #[]) (a : Array Cell) :
     os.foldl (fun st j => st ++ j.info.cells) a = a := by
@@ -21,8 +21,8 @@ private theorem fold_cells {os : List TypedInstr} (h : ∀ i ∈ os, i.info.cell
   | nil => rfl
   | cons o os ih => rw [List.forall_mem_cons] at h; simp [h.1, ih h.2]
 
-private theorem sequence (hd : Decls (F.params F.result).length F.locals ds) (h : Stmts F js body)
-    (fr : Refs) (sig : env.functions.lookup (Convert.funcName 0) = some (signature F))
+private theorem sequence (hd : Decls (F.params F.result).length F.locals ds) (h : Stmts F table js body)
+    (fr : Refs) (sig : Signatures table env)
     (s : State) (hs : Slots (F.params F.result) s) (tr) :
     ∃ os ti q c, ((seqWith (elabWith (configWith fr false)) (ds ++ js) tr).run env).run s =
         .ok ((ds.map typedDeclAt ++ (os ++ [ti]), #[c], true), q) ∧
@@ -37,8 +37,8 @@ private theorem sequence (hd : Decls (F.params F.result).length F.locals ds) (h 
     Array.empty_append] at er
   exact ⟨os, ti, _, c, er, hc, hq.trans hl, r.before ex, lo⟩
 
-private theorem finish (hd : Decls (F.params F.result).length F.locals ds) (h : Stmts F js body)
-    (fr : Refs) (sig : env.functions.lookup (Convert.funcName 0) = some (signature F))
+private theorem finish (hd : Decls (F.params F.result).length F.locals ds) (h : Stmts F table js body)
+    (fr : Refs) (sig : Signatures table env)
     (s : State) (hs : Slots (F.params F.result) s) (loc : Loc) (rc : Cell)
     (hrc : s.store.get rc = .valtype (kVal F.result)) :
     ∃ os q, ((elabFuncWithBody (configWith fr false) [vt F.result] (ds ++ js) loc none #[rc]).run env).run s =
@@ -80,8 +80,8 @@ private theorem finish (hd : Decls (F.params F.result).length F.locals ds) (h : 
     simp only [settle, fixed, ↓reduceIte] at low
     exact ⟨_, _, rfl, low⟩
 
-private theorem function (hd : Decls (F.params F.result).length F.locals ds) (h : Stmts F js body)
-    (fr : Refs) (sig : env.functions.lookup (Convert.funcName 0) = some (signature F))
+private theorem function (hd : Decls (F.params F.result).length F.locals ds) (h : Stmts F table js body)
+    (fr : Refs) (sig : Signatures table env)
     {ps} (hp : At true 0 (F.params F.result) ps) (loc : Loc) :
     ∃ os store, Elab.run env (elabFuncWith (configWith fr false) (ps.map (·.desc))
       [vt F.result] (ds ++ js) loc none) = .ok (ds.map typedDeclAt ++ os, store) ∧
@@ -108,23 +108,33 @@ private theorem function (hd : Decls (F.params F.result).length F.locals ds) (h 
   erw [eq]
   rfl
 
-theorem lowers (name : String) (A B : TyAt) (L : FnAt) (hp : At true 0 (F.params F.result) L.params)
-    (eq : L.body = ds ++ js) (hd : Decls (F.params F.result).length F.locals ds)
-    (h : Stmts F js body) : Lowers F A B L (contextAt F name A B L) body := by
-  let C := contextAt F name A B L
-  have sig : (envAt F A B).functions.lookup (Convert.funcName 0) = some (signature F) := by
-    simp [envAt]
-  obtain ⟨os, S, hel, low⟩ := function hd h (Lower.funcRefsOf (moduleAt F name A B L) false)
-    sig hp L.field
+theorem lowersAt (C : Lower.FieldCtx) (L : FnAt) (fr : Refs)
+    (cfg : C.cfg = configWith fr false) (lanes : C.lanes = Lower.lanesWith {})
+    (rem : ∀ x, C.info.remap x = x) (sig : Signatures table C.env0)
+    (hp : At true 0 (F.params F.result) L.params) (eq : L.body = ds ++ js)
+    (hd : Decls (F.params F.result).length F.locals ds) (h : Stmts F table js body) :
+    Lowers F L C body := by
+  unfold Lowers
+  rw [cfg, lanes]
+  obtain ⟨os, S, hel, low⟩ := function hd h fr sig hp L.field
   let T : Typing := ⟨S, { C.info with sideRemap := fun _ _ => none }⟩
   obtain ⟨hs, h0⟩ := hp.entry
   obtain ⟨as, q, he, ha, hn, hq⟩ := hd.lower T {} _ hs
   have ready : Ready F T q :=
-    ⟨fun i => hn.used i.val (by simpa [Frame.slots] using i.isLt), remap F name A B L⟩
+    ⟨fun i => hn.used i.val (by simpa [Frame.slots] using i.isLt), rem⟩
   obtain ⟨bs, ee, hb⟩ := low T.info {} q ready
   refine ⟨_, S, as ++ bs, q, ?_, mapM_append_ok _ _ _ T _ _ _ _ _ he ee, ?_, ?_⟩
   · rw [eq]; exact hel
   · simp [ha, hb]
   · simpa [h0] using hq
+
+theorem lowers (name : String) (A B : TyAt) (L : FnAt) (hp : At true 0 (F.params F.result) L.params)
+    (eq : L.body = ds ++ js) (hd : Decls (F.params F.result).length F.locals ds)
+    (h : Stmts F [F] js body) : Lowers F L (contextAt F name A B L) body := by
+  apply lowersAt _ _ (Lower.funcRefsOf (moduleAt F name A B L) false) rfl rfl
+    (remap F name A B L) _ hp eq hd h
+  intro j G hj
+  cases j <;> simp [contextAt, envAt] at *
+  subst G; rfl
 
 end Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame

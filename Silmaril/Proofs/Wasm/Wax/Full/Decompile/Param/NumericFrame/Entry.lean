@@ -85,7 +85,8 @@ theorem Slots.push {ts s} (h : Slots ts s) (t l) :
     Slots (ts ++ [t]) (push s ts.length t l) := by
   have r := region_make h.desc (kVal t)
   refine ⟨r.desc, h.init, ?_, fun k u hu => ?_⟩
-  · simp [NumericFrame.push, List.lookup_cons, beq_false_of_ne (funcName_ne_localName 0 ts.length), h.noFn]
+  · intro j
+    simp [NumericFrame.push, List.lookup_cons, beq_false_of_ne (funcName_ne_localName j ts.length), h.noFn]
   · by_cases hk : k < ts.length
     · rw [List.getElem?_append_left hk] at hu
       obtain ⟨v, hv, ht⟩ := (h.transfer r.desc r.ext).lookup _ _ hu
@@ -121,7 +122,7 @@ private theorem params_run {k ts ps} (h : At true k ts ps) (env : ModuleEnv)
 
 theorem At.init {ts ps} (h : At true 0 ts ps) (env : ModuleEnv) :
     ∃ s, ((bindParams ps).run env).run {} = .ok ((), s) ∧ Slots ts s := by
-  exact params_run h env [] {} rfl ⟨by simp [StoreDesc], rfl, rfl, by simp⟩
+  exact params_run h env [] {} rfl ⟨by simp [StoreDesc], rfl, fun _ => rfl, by simp⟩
 
 def reset (s : State) : State := { s with reachable := true, holes := [], blockArgs := #[] }
 

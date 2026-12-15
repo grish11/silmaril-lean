@@ -13,9 +13,9 @@ open Silmaril.Wasm.Wax.Full Silmaril.Wasm.Wax.Full.Decompile Silmaril.Wasm.Wax.F
 open Silmaril.Wasm.Wax.Full.Decompile.Param ElabSteps
 open Silmaril.Wasm.Wax.Full.Decompile.Param.NumericBody (Frame)
 
-variable {F : Frame} {env : ModuleEnv} {t : Wasm.IntType}
+variable {F : Frame} {table : List Frame} {env : ModuleEnv} {t : Wasm.IntType}
 
-private theorem Expr.clean {i code} (h : Expr F t i code) :
+private theorem Expr.clean {i code} (h : Expr F table t i code) :
     (holeEvents i).filter (·.1) = [] := by
   refine Expr.rec (motive_1 := fun _ i _ _ => (holeEvents i).filter (·.1) = [])
     (motive_2 := fun _ is _ _ => (is.flatMap holeEvents).filter (·.1) = [])
@@ -29,7 +29,7 @@ private theorem Expr.clean {i code} (h : Expr F t i code) :
       rw [holeEvents_eq]; simp [Instr.desc, Instr.info, holeEvents.prefix, holeEvents.children]
     rw [holeEvents_eq]
     simp [Instr.desc, Instr.info, holeEvents.prefix, holeEvents.children, List.filter_append, hm, ha, hb]
-  · intro is code f l r _ _ hs
+  · intro _ _ is code f l r _ _ _ hs
     have hg : holeEvents (.mk (.get f) r {}) = [(false, r)] := by
       rw [holeEvents_eq]; simp [Instr.desc, Instr.info, holeEvents.prefix, holeEvents.children]
     rw [holeEvents_eq]
@@ -37,7 +37,7 @@ private theorem Expr.clean {i code} (h : Expr F t i code) :
   · rfl
   · intros; simp_all [List.filter_append]
 
-private theorem valueStep {i code} (h : Expr F t i code) {cfg s ti p}
+private theorem valueStep {i code} (h : Expr F table t i code) {cfg s ti p}
     (he : ((elabWith cfg i).run env).run (reset s) = .ok (ti, { reset s with store := p })) :
     Step (elabWith cfg) env i s ti { reset s with store := p } := by
   refine ⟨h.clean, ?_, ?_, ?_, ?_, he, rfl, rfl⟩
@@ -105,8 +105,8 @@ private theorem emitPut {T : Typing} {ti a k} (x : Ident) (info : Loc)
 theorem Region.before {a p q c u} (h : Region p q c u) (e : Ext a p) : Region a q c u :=
   ⟨h.desc, trans e h.ext, h.lt, e.1.trans h.fresh, h.typ⟩
 
-theorem Stmts.run {is body} (h : Stmts F is body) (fr : Refs)
-    (sig : env.functions.lookup (Convert.funcName 0) = some (signature F))
+theorem Stmts.run {is body} (h : Stmts F table is body) (fr : Refs)
+    (sig : Signatures table env)
     (s : State) (hs : Slots F.slots s) :
     ∃ os ti q c, Run (elabWith (configWith fr false)) env is s (os ++ [ti]) q ∧
       (∀ j ∈ os, j.info.cells = #[]) ∧ ti.info.cells = #[c] ∧ q.labels = s.labels ∧

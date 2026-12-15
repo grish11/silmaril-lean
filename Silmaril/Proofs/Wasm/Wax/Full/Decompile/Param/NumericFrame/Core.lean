@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.Defs
+public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.CallThms
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Context
 import Silmaril.Wasm.Wax.Full.Decompile.Param.NumSig.Thms
 import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericBody.Thms
@@ -16,15 +16,16 @@ open Silmaril.Wasm.Wax.Full.Decompile.Param NumericBody
 
 variable {F : Frame} {xs : List Fold.Term} {ws : List (Wasm.Wax.Full.Instr Wasm.Wax.Full.Loc)}
 
-private theorem check (h : Body F.entry (.int F.result) xs ws) :
-    funcCheck tyOkC exprC F.context (F.func (Fold.flattenList xs)) (sigDef (F.sig F.result)) =
+theorem checkFunction {C : Context} (ht : C.type? (tyIdx F.result) = some (sigDef (F.sig F.result)))
+    (h : Body (F.entryAt C) (.int F.result) xs ws) :
+    funcCheck tyOkC exprC C (F.func (Fold.flattenList xs)) (sigDef (F.sig F.result)) =
       true := by
-  have hd : F.context.type? (F.func (Fold.flattenList xs)).type = _ := typeAt F F.result
-  have hl : localsCheck? tyOkC F.context (F.func (Fold.flattenList xs)).locals = _ :=
-    locals F.context F.locals
+  have hd : C.type? (F.func (Fold.flattenList xs)).type = _ := ht
+  have hl : localsCheck? tyOkC C (F.func (Fold.flattenList xs)).locals = _ :=
+    locals C F.locals
   simp only [funcCheck, hd, ↓reduceIte, expanded, hl, toList_nums,
     Frame.sig, List.map_map, List.map_cons, List.map_nil]
-  change exprC F.entry (Fold.flattenList xs) [.num (.int F.result)] = true
+  change exprC (F.entryAt C) (Fold.flattenList xs) [.num (.int F.result)] = true
   have hc := (production h).1 [] (some [.num (.int F.result)]) []
   rw [List.append_nil] at hc
   unfold exprC checkExpr?
@@ -45,7 +46,7 @@ theorem valid (name : String) (h : Body F.entry (.int F.result) xs ws) :
       some [] := by with_unfolding_all rfl
   have hall : allPairs (defaultCheckers.func F.context) m.funcs F.context.funcs = true := by
     change (funcCheck tyOkC exprC F.context (F.func _) (sigDef (F.sig F.result)) && true) = true
-    rw [check h]; rfl
+    rw [checkFunction (typeAt F F.result) h]; rfl
   change (validate? m).isSome
   unfold validate? checkModule?
   simp only [ht, Option.bind_eq_bind, Option.bind_some, show m.imports = [] from rfl,
@@ -70,6 +71,26 @@ private theorem declarations (np : Nat) (ls : List Wasm.IntType) :
     simp only [List.mapM_cons, List.map_cons, ih]
     rfl
 
+theorem convertField {C : Context} (h : Body C (.int F.result) xs ws) (m : Wasm.Module)
+    (name : String) (i : Nat)
+    (ft : Convert.funcTypeOf m (F.func (Fold.flattenList xs)).type =
+      .ok ⟨(F.sig F.result).1.map Wasm.ValType.num, [.num (.int F.result)]⟩)
+    (exports : Convert.exportAttrs m (.func ⟨Convert.idx i⟩) = [Convert.stringAttr "export" name])
+    (start : Convert.startAttrs m i = []) :
+    Convert.funcField m i (F.func (Fold.flattenList xs)) xs = .ok (F.field i name ws) := by
+  have ty : (F.func (Fold.flattenList xs)).type.toNat = tyNum F.result := by
+    cases F with | mk ps t ls => cases t <;> rfl
+  have named := funcType_named (F.sig F.result)
+  have decl := declarations (F.params F.result).length F.locals
+  simp only [bind, Except.bind] at decl
+  simp only [Frame.sig, List.length_map] at named
+  unfold Convert.funcField
+  simp only [ft, bind, Except.bind, List.length_map, Frame.sig, named,
+    show (F.func (Fold.flattenList xs)).locals = F.locals.map (fun t => Wasm.ValType.num (.int t)) from rfl,
+    decl, (production h).2.2, exports, ty,
+    start, List.append_nil]
+  rfl
+
 theorem decompile (name : String) (h : Body F.entry (.int F.result) xs ws) :
     Convert.decompile (F.core name (Fold.flattenList xs)) = .ok (F.ast name ws) := by
   let code := Fold.flattenList xs
@@ -88,19 +109,8 @@ theorem decompile (name : String) (h : Body F.entry (.int F.result) xs ws) :
     cases F with | mk ps t ls => cases t <;> with_unfolding_all rfl
   have exports : Convert.exportAttrs m (.func ⟨Convert.idx 0⟩) =
       [Convert.stringAttr "export" name] := by with_unfolding_all rfl
-  have ty : (F.func code).type.toNat = tyNum F.result := by
-    cases F with | mk ps t ls => cases t <;> rfl
-  have field : Convert.funcField m 0 (F.func code) xs = .ok ((F.ast name ws)[2]'(by simp [Frame.ast])) := by
-    have named := funcType_named (F.sig F.result)
-    have decl := declarations (F.params F.result).length F.locals
-    simp only [bind, Except.bind] at decl
-    simp only [Frame.sig, List.length_map] at named
-    unfold Convert.funcField
-    simp only [ft, bind, Except.bind, List.length_map, Frame.sig, named,
-      show (F.func code).locals = F.locals.map (fun t => Wasm.ValType.num (.int t)) from rfl,
-      decl, (production h).2.2, exports, ty,
-      show Convert.startAttrs m 0 = [] from rfl, List.append_nil]
-    rfl
+  have field : Convert.funcField m 0 (F.func code) xs = .ok (F.field 0 name ws) :=
+    convertField h m name 0 ft exports rfl
   have ex : Convert.loweredExports m 0 0 = m.exports := by with_unfolding_all rfl
   have tys : m.types.zipIdx = [(sigRec (F.sig .i32), 0), (sigRec (F.sig .i64), 1)] := rfl
   have funcs : (m.funcs.zip [xs]).zipIdx = [((F.func code, xs), 0)] := rfl

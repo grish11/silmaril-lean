@@ -16,7 +16,7 @@ open Silmaril.Wasm.Wax.Full.Decompile.Param.NumericBody (Frame)
 structure Slots (ts : List Wasm.IntType) (s : State) : Prop where
   desc : StoreDesc s.store
   init : s.uninit = []
-  noFn : s.locals.lookup (Convert.funcName 0) = none
+  noFn : ∀ j, s.locals.lookup (Convert.funcName j) = none
   lookup : ∀ k t, ts[k]? = some t → ∃ l, s.locals.lookup (Convert.localName k) = some l ∧
     s.store.get l.cell = .valtype (kVal t)
 
@@ -36,9 +36,9 @@ def Result (F : Frame) (env : ModuleEnv) (checked : Bool) (t : Wasm.IntType)
     (checked = true → p.get c = .valtype (kVal t)) ∧
     ∀ T, Models p T.store → T.store.get c = .valtype (kVal t) → Emit F T ti code
 
-variable {F : Frame} {env : ModuleEnv} {t : Wasm.IntType}
+variable {F : Frame} {table : List Frame} {env : ModuleEnv} {t : Wasm.IntType}
 
-private theorem checked {i code} (h : Expr F t i code) (fr ei ec)
+private theorem checked {i code} (h : Expr F table t i code) (fr ei ec)
     (hr : Result F env false t code (ei i)) :
     Result F env true t code (elabCheckedDescWith (configWith fr false) ei ec (kVal t) i) := by
   intro s hs
@@ -47,8 +47,8 @@ private theorem checked {i code} (h : Expr F t i code) (fr ei ec)
   obtain ⟨reg', hv, hm⟩ := reg.settle
   exact ⟨_, _, _, step, hc, reg', fun _ => hv, fun T m v => low T (hm _ m) v⟩
 
-private theorem arg_run {ts is code} (h : Args F ts is code) (hooks : Hooks) (l : Loc)
-    (hr : ∀ i t c, nestDepth i ≤ listDepth is → Expr F t i c →
+private theorem arg_run {ts is code} (h : Args F table ts is code) (hooks : Hooks) (l : Loc)
+    (hr : ∀ i t c, nestDepth i ≤ listDepth is → Expr F table t i c →
       Result F env true t c (hooks.elabChecked (kVal t) i))
     (s : State) (hs : Slots F.slots s) :
     ∃ p tis, ((Calls.elabArgs hooks l (ts.map vt) is).run env).run s =
@@ -70,12 +70,12 @@ private theorem arg_run {ts is code} (h : Args F ts is code) (hooks : Hooks) (l 
       refine ⟨_, _, args_cons hooks env l ht.length e hn ee, hd, trans reg.ext ex, fun T m => ?_⟩
       exact emits_cons (low T (m.back ex) ((m.back ex).keep reg.desc (fixed rfl))) (ls T m)
 
-private theorem step (fr : Refs) (sig : env.functions.lookup (Convert.funcName 0) = some (signature F))
-    {i code} (h : Expr F t i code) (ei : Instr Loc → ElabM TypedInstr)
+private theorem step (fr : Refs) (sig : Signatures table env)
+    {i code} (h : Expr F table t i code) (ei : Instr Loc → ElabM TypedInstr)
     (ec : IValType → Instr Loc → ElabM TypedInstr)
     (hi : ∀ j, nestDepth j < nestDepth i → CoreRun env j (ei j))
-    (plain : ∀ j u a, nestDepth j < nestDepth i → Expr F u j a → Result F env false u a (ei j))
-    (check : ∀ j u a, nestDepth j < nestDepth i → Expr F u j a →
+    (plain : ∀ j u a, nestDepth j < nestDepth i → Expr F table u j a → Result F env false u a (ei j))
+    (check : ∀ j u a, nestDepth j < nestDepth i → Expr F table u j a →
       Result F env true u a (ec (kVal u) j)) :
     Result F env false t code (elabDescWith (configWith fr false) ei ec i) := by
   intro s hs
@@ -102,11 +102,11 @@ private theorem step (fr : Refs) (sig : env.functions.lookup (Convert.funcName 0
     · exact m.keep inv.1 fixed
     · have eq : p.find k = p.find c := List.mem_singleton.mp link
       rw [m.value inv.1 k lk, eq, ← m.value inv.1 c lt, v]
-  | @call is code f l r hf hargs =>
+  | @call j G is code f l r hf hg hargs =>
     obtain ⟨p, tis, e, hd, ex, low⟩ := arg_run hargs (hooksOf (configWith fr false) ei ec) l
       (fun j u c hj => check j u c (by simp only [nestDepth, descDepth]; omega)) s hs
-    have run := direct_step fr ei ec f r is l env s _ F tis (hf ▸ hs.noFn) (hf ▸ sig) e
-    have reg := region_make hd (kVal F.result)
+    have run := direct_step fr ei ec f r is l env s _ G tis (hf ▸ hs.noFn j) (hf ▸ sig j G hg) e
+    have reg := region_make hd (kVal G.result)
     exact ⟨_, _, _, run, rfl, ⟨reg.desc, trans ex reg.ext, reg.lt, ex.1.trans reg.fresh, reg.typ⟩,
       by simp, fun T m _ => emit_call f r _ hf (low T (m.back reg.ext))⟩
   | @bin _ a b ca cb o op l hop ha hb =>
@@ -139,13 +139,13 @@ private theorem step (fr : Refs) (sig : env.functions.lookup (Convert.funcName 0
     obtain ⟨mq, vy⟩ := link.2 _ modl vx
     exact emit_rot m _ _ hop hm (cellType hxa vx) (la T (mq.back rb.ext) vx) (lb T mq vy)
 
-theorem Expr.run {i code} (h : Expr F t i code) (fr : Refs)
-    (sig : env.functions.lookup (Convert.funcName 0) = some (signature F)) (n : Nat) :
+theorem Expr.run {i code} (h : Expr F table t i code) (fr : Refs)
+    (sig : Signatures table env) (n : Nat) :
     Result F env false t code (elabAt (configWith fr false) n i) ∧
       Result F env true t code (elabCheckedAt (configWith fr false) n (kVal t) i) := by
   have e := elabAt_induction (cfg := configWith fr false) (S := fun _ => True) (μ := nestDepth)
-    (R := fun j run => CoreRun env j run ∧ ∀ u a, Expr F u j a → Result F env false u a run)
-    (RC := fun j ty run => ∀ u a, ty = kVal u → Expr F u j a → Result F env true u a run)
+    (R := fun j run => CoreRun env j run ∧ ∀ u a, Expr F table u j a → Result F env false u a run)
+    (RC := fun j ty run => ∀ u a, ty = kVal u → Expr F table u j a → Result F env true u a run)
     (by intro j _; omega)
     (by
       intro j _ ei ec hi hc

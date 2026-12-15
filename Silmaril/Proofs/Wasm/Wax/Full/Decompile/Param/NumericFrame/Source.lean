@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.Defs
+public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.CallThms
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Context
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericSource.Thms
 import Silmaril.Wasm.Wax.Full.Decompile.Param.CExprKTrees.Thms
@@ -23,7 +23,7 @@ open Silmaril.Wasm.Wax.Full.Decompile.Param.FieldSeqParse
 private theorem int_full (t : Wasm.IntType) :
     (intSpelling t).full = Convert.numType (.int t) := by cases t <;> rfl
 
-private theorem type_field (F : Frame) (t : Wasm.IntType) :
+theorem type_field (F : Frame) (t : Wasm.IntType) :
     ∃ seg text, FieldRT seg text ∧ seg.target = sigTypeField (tyNum t) (F.sig t) := by
   let ps : List PItem := (F.params t).map fun u => (none, intSpelling u)
   have hn : NamesOk ps := by simp [NamesOk, ps]
@@ -56,18 +56,24 @@ private theorem decls (np : Nat) (ls : List Wasm.IntType) :
   have h : i < ls.length := by simpa using h₁
   simp [DStmt.wax, h]
 
+theorem function_field {F : Frame} {fs C xs ws} (ag : CallAgreement F fs C)
+    (i : Nat) (name : String) (h : Body C (.int F.result) xs ws) :
+    ∃ seg text, FieldRT seg text ∧ seg.target = F.field i name ws := by
+  obtain ⟨s, ss, he, hs⟩ := declared_source ag.inputs h
+    (F.params F.result).length F.locals.length (fun j => F.locals.getD j .i32)
+  rw [decls] at he
+  obtain ⟨c, z, hc, ec⟩ := named_field name _ _ _ F.result s ss (names (F.params F.result))
+    (identOk_funcName i) (identOk_typeName F.result).1 hs
+  exact ⟨c, z, hc, by rw [ec, namedTarget, he, named_sig]; rfl⟩
+
 theorem parse {F : Frame} (name : String) {xs ws} (h : Body F.entry (.int F.result) xs ws) :
     ∃ text p, Render.render (F.ast name ws) = .ok text ∧ parseString text = .ok p ∧
       parseBytes text.toUTF8 = .ok p ∧ relocModule Loc.dummy p = F.ast name ws := by
   obtain ⟨a, x, ha, ea⟩ := type_field F .i32
   obtain ⟨b, y, hb, eb⟩ := type_field F .i64
-  obtain ⟨s, ss, he, hs⟩ := declared_source (inputs (agrees F)) h
-    (F.params F.result).length F.locals.length (fun j => F.locals.getD j .i32)
-  rw [decls] at he
-  obtain ⟨c, z, hc, ec⟩ := named_field name _ _ _ F.result s ss (names (F.params F.result))
-    (identOk_funcName 0) (identOk_typeName F.result).1 hs
+  obtain ⟨c, z, hc, ec⟩ := function_field (agrees F).calls 0 name h
   have ht : [a.target, b.target, c.target] = F.ast name ws := by
-    rw [ea, eb, ec, namedTarget, he, named_sig]
+    rw [ea, eb, ec]
     rfl
   obtain ⟨text, p, hr, hp, hl⟩ := parseString_render_fields [(a, x), (b, y), (c, z)] (by simp [ha, hb, hc])
   simp only [List.map_cons, List.map_nil, ht] at hr hl

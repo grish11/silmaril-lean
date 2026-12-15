@@ -67,6 +67,9 @@ def typesAt (A B : TyAt) :=
 
 def signature (F : Frame) : Elab.FuncSig := ⟨(F.params F.result).map vt, [vt F.result]⟩
 
+def Signatures (table : List Frame) (env : Elab.ModuleEnv) : Prop :=
+  ∀ (i : Nat) G, table[i]? = some G → env.functions.lookup (Convert.funcName i) = some (signature G)
+
 def envAt (F : Frame) (A B : TyAt) : Elab.ModuleEnv :=
   { types := typesAt A B, recGroups := [[Convert.typeName 0], [Convert.typeName 1], ["<string>"]],
     functions := [(Convert.funcName 0, signature F)] }
@@ -116,17 +119,17 @@ theorem remap (x) : (contextAt F name A B L).info.remap x = x := by
   dsimp only; split <;> rfl
 
 def Lowers (C : Lower.FieldCtx) (body : List Target.TInstr) : Prop :=
-  ∃ ti store cs st, Elab.run (envAt F A B) (Elab.elabFuncWith C.cfg (L.params.map (·.desc))
+  ∃ ti store cs st, Elab.run C.env0 (Elab.elabFuncWith C.cfg (L.params.map (·.desc))
       [vt F.result] L.body L.field none) = .ok (ti, store) ∧
     ((ti.mapM (Lower.lowerWith C.lanes)).run
       ⟨store, { C.info with sideRemap := fun _ _ => none }⟩).run
         (Fragment.lowerEntry none L.params) = .ok (cs, st) ∧
     cs.flatten = body ∧ st.allocated.reverse = bindings F.locals (F.params F.result).length
 
-private theorem ok_bind {ε α β : Type} (x : α) (f : α → Except ε β) :
+theorem ok_bind {ε α β : Type} (x : α) (f : α → Except ε β) :
     (Except.ok x >>= f) = f x := rfl
 
-private theorem lower_type (t) (T : TyAt) (h : At false 0 (F.params t) T.params)
+theorem lower_type (t) (T : TyAt) (h : At false 0 (F.params t) T.params)
     (st : Lower.FieldState) (C : Lower.FieldCtx) :
     Lower.lowerLocatedRec (tyAt t T) st C =
       .ok { st with out := st.out ++ [typeT F t], prov := st.prov ++ [.leaf C.run] } := by
@@ -134,30 +137,31 @@ private theorem lower_type (t) (T : TyAt) (h : At false 0 (F.params t) T.params)
   rw [Lower.lowerField.eq_def]
   simp [Lower.recType, Lower.subType, subAt, h.lower, typeT]; rfl
 
-private theorem lower_fn (body) (h : At true 0 (F.params F.result) L.params)
+theorem lower_fn (i : Nat) (body) (h : At true 0 (F.params F.result) L.params)
     (C : Lower.FieldCtx) (hg : C.globalsOnly = false) (ho : C.opts.owners = none)
     (hc : C.opts.collectForms = false) (ha : C.allGlobals = []) (hm : ∀ x, C.info.remap x = x)
-    (st : Lower.FieldState) (he : st.env = envAt F A B)
-    (hl : Lowers F A B L C body) :
-    Lower.lowerLocatedRec (fnAt F.result name L) st C =
-      .ok { st with out := st.out ++ [funcT F name body],
+    (st : Lower.FieldState) (he : st.env = C.env0) (eg : C.env0.globals = [])
+    (hl : Lowers F L C body) :
+    Lower.lowerLocatedRec (fnAt F.result name L i) st C =
+      .ok { st with out := st.out ++ [funcT F name body i],
                     prov := st.prov ++ [.func C.run (Lower.stmtNodes (fun _ _ => none)
                       (L.body.flatMap Conditions.instrItems))] } := by
   obtain ⟨ti, store, cs, s, hel, hcode, hcs, hs⟩ := hl
   have lo : Lower.lowerFuncWith C.lanes ⟨store, { C.info with sideRemap := fun _ _ => none }⟩
-      ⟨Convert.funcName 0, L.id⟩ (some ⟨Convert.typeName (tyNum F.result), L.ty⟩)
-      (some ⟨L.params, [vt F.result]⟩) ti [attr name L] none = .ok (funcT F name body) := by
+      ⟨Convert.funcName i, L.id⟩ (some ⟨Convert.typeName (tyNum F.result), L.ty⟩)
+      (some ⟨L.params, [vt F.result]⟩) ti [attr name L] none = .ok (funcT F name body i) := by
     unfold Lower.lowerFuncWith
     simp only [Option.map_some, Option.getD_some]
     erw [hcode]
     simp only [bind, Except.bind, pure, Except.pure, Lower.index, hm, h.lower,
       attr, exports_kfnAt, hcs, hs]
     rfl
-  have eg : (envAt F A B).globals = [] := rfl
   simp only [fnAt, Lower.lowerLocatedRec]
   rw [Lower.lowerField.eq_def]
   simp only [hg, ho, hc, ha, he, eg, Bool.false_eq_true, ↓reduceIte, Lower.funcSigOf,
     ok_bind, pure_bind, List.filter_nil, List.append_nil, Lower.liftDiag]
+  have update : { C.env0 with globals := [] } = C.env0 := by rw [← eg]
+  erw [update]
   erw [hel]
   simp only [Except.mapError, ok_bind, lo]
   simp [attr, funcT, Lower.startFields, Lower.guardedExportFields]
@@ -166,7 +170,7 @@ private theorem lower_fn (body) (h : At true 0 (F.params F.result) L.params)
 def Plain (body : List Target.TInstr) : Prop :=
   (Target.preorderList body).flatMap Lower.typeRefs = [] ∧ Lower.refFuncs (Target.preorderList body) = []
 
-private theorem binding_refs (ts : List Wasm.IntType) (k) :
+theorem binding_refs (ts : List Wasm.IntType) (k) :
     (bindings ts k).flatMap (fun p => Lower.valRef p.2) = [] := by
   have h (t : Wasm.IntType) : Lower.valRef (tval t) = [] := by cases t <;> rfl
   simp [bindings]
@@ -190,14 +194,14 @@ private theorem synth (body) (hp : Plain body) (r) :
         false := by cases t <;> simp [tyNum, typeName_zero, typeName_one]
   simp [lowered, typeT, funcT, hp.2, hn, show Lower.HashOrder.foldOrder [] = [] from rfl]
 
-private theorem At.exactFalse {n k ts ps} (h : At n k ts ps) (t) :
+theorem At.exactFalse {n k ts ps} (h : At n k ts ps) (t) :
     Lower.Check.funcUsesExact ⟨ps, [vt t]⟩ = false := by
   have hv (u) : Lower.Check.valUsesExact (vt u) = false := by cases u <;> rfl
   induction h <;> simp_all [Lower.Check.funcUsesExact, paramAt]
 
 theorem lower (ha : At false 0 (F.params .i32) A.params)
     (hb : At false 0 (F.params .i64) B.params) (hl : At true 0 (F.params F.result) L.params)
-    (body) (hp : Plain body) (h : Lowers F A B L (contextAt F name A B L) body) :
+    (body) (hp : Plain body) (h : Lowers F L (contextAt F name A B L) body) :
     Lower.lowerModule (moduleAt F name A B L) = .ok (lowered F name body) := by
   let m := moduleAt F name A B L
   let C := contextAt F name A B L
@@ -223,7 +227,7 @@ theorem lower (ha : At false 0 (F.params .i32) A.params)
           (L.body.flatMap Conditions.instrItems))] } := by
     simp only [m, moduleAt, Lower.lowerFields, Lower.lowerFieldsRec, lower_type F _ _ ha,
       lower_type F _ _ hb, ok_bind]
-    rw [lower_fn F name A B L body hl C rfl rfl rfl rfl (remap F name A B L) _ rfl h]
+    rw [lower_fn F name L 0 body hl C rfl rfl rfl rfl (remap F name A B L) _ rfl rfl h]
     rfl
   change Lower.lowerModule m = _
   unfold Lower.lowerModule Lower.lowerModuleProv Lower.lowerModuleAll

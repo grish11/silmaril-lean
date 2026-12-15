@@ -29,8 +29,8 @@ def typeT (F : Frame) (t : Wasm.IntType) : Target.Text.ModuleField :=
 def useT (F : Frame) : Target.TTypeUse :=
   (some (.id (Convert.typeName (tyNum F.result))), some (sigT F F.result true))
 
-def funcT (F : Frame) (name : String) (body : List Target.TInstr) : Target.Text.ModuleField :=
-  .func (some (Convert.funcName 0)) (useT F) (bindings F.locals (F.params F.result).length)
+def funcT (F : Frame) (name : String) (body : List Target.TInstr) (i : Nat := 0) : Target.Text.ModuleField :=
+  .func (some (Convert.funcName i)) (useT F) (bindings F.locals (F.params F.result).length)
     body [name] none
 
 def lowered (F : Frame) (name : String) (body : List Target.TInstr) : Target.Text.Module :=
@@ -69,18 +69,18 @@ theorem widths (ts : List Wasm.IntType) (k : Nat) :
   apply List.ext_getElem (by simp)
   intros; simp
 
-private theorem resolve_sig (env : Resolve.Env) (F : Frame) (t : Wasm.IntType) (n : Bool) :
+theorem resolve_sig (env : Resolve.Env) (F : Frame) (t : Wasm.IntType) (n : Bool) :
     Resolve.funcType env (sigT F t n) = .ok (sigB F t) := by
   unfold Resolve.funcType sigT
   simp only [List.mapM_toArray]
   rw [params env _ (F.params t) (by cases n <;> simp [widths, Function.comp_def])]
   cases t <;> rfl
 
-private def known (F : Frame) := [(0, sigB F .i32), (1, sigB F .i64)]
+def known (F : Frame) := [(0, sigB F .i32), (1, sigB F .i64)]
 
-private def renv (F : Frame) := { kenv 1 with funcTypes := known F }
+def renv (F : Frame) (nf : Nat := 1) := { kenv nf with funcTypes := known F }
 
-private theorem one {α β : Type} (f : α → Except String β) (x : α) :
+theorem mapM_one {α β : Type} (f : α → Except String β) (x : α) :
     #[x].mapM f = (fun y => #[y]) <$> f x := by
   simp only [List.mapM_toArray, List.mapM_cons, List.mapM_nil]
   cases f x <;> rfl
@@ -89,12 +89,12 @@ private theorem explicit (F : Frame) (name body) :
     Resolve.explicitTypes (kenv 1) (lowered F name body).fields =
       .ok ([groupB F .i32, groupB F .i64], known F, known F) := by
   simp only [Resolve.explicitTypes, lowered, typeT, funcT, List.forIn_cons, List.forIn_nil,
-    one, Resolve.explicitTypes.subType, resolve_sig]
+    mapM_one, Resolve.explicitTypes.subType, resolve_sig]
   rfl
 
-private theorem use_sig (F : Frame) (st : Resolve.TypeUses) :
-    (Resolve.typeUse (renv F) (useT F)).run st = .ok (tyNum F.result, st) := by
-  have hi : (renv F).types.resolve "type" (.id (Convert.typeName (tyNum F.result))) =
+theorem use_sig (F : Frame) (nf : Nat) (st : Resolve.TypeUses) :
+    (Resolve.typeUse (renv F nf) (useT F)).run st = .ok (tyNum F.result, st) := by
+  have hi : (renv F nf).types.resolve "type" (.id (Convert.typeName (tyNum F.result))) =
       .ok (tyNum F.result) := by
     cases F.result <;> simp [renv, kenv, Resolve.Space.resolve, tyNum, Convert.typeName,
       Nat.repr_eq_ofList_toDigits, Nat.toDigits_of_lt_base, show Nat.digitChar 0 = '0' from Nat.digitChar_eq_zero.mpr rfl,
@@ -103,7 +103,7 @@ private theorem use_sig (F : Frame) (st : Resolve.TypeUses) :
     StateT.bind, bind, StateT.lift, Except.bind, pure, Except.pure]
   cases F.result <;> simp [renv, known, tyNum] <;> rfl
 
-private theorem space (F : Frame) :
+theorem space (F : Frame) :
     (bindings (F.params F.result) 0).map Prod.fst ++
       (bindings F.locals (F.params F.result).length).map Prod.fst = dSpace F.slots.length := by
   unfold bindings dSpace Frame.slots
@@ -111,7 +111,7 @@ private theorem space (F : Frame) :
   apply List.ext_getElem (by simp)
   intros; simp
 
-private theorem local_types (env : Resolve.Env) (ts : List Wasm.IntType) (k : Nat) :
+theorem local_types (env : Resolve.Env) (ts : List Wasm.IntType) (k : Nat) :
     ((bindings ts k).mapM fun p => Resolve.valType env p.2) = .ok (ts.map bval) := by
   induction ts generalizing k with
   | nil => rfl
@@ -137,12 +137,12 @@ private theorem spaces (F : Frame) (name body) :
 
 private theorem resolve_decls (F : Frame) (st : Resolve.TypeUses) :
     (Resolve.resolveDecls (renv F) [useT F]).run st = .ok ([tyNum F.result], st) := by
-  have h := use_sig F st
+  have h := use_sig F 1 st
   simp only [StateT.run] at h
   simp only [Resolve.resolveDecls, List.mapM_cons, List.mapM_nil, StateT.run, bind, StateT.bind, h]
   rfl
 
-private theorem erase (F : Frame) (t) : Target.RecType.eraseNames (groupB F t) = groupB F t := by
+theorem erase (F : Frame) (t) : Target.RecType.eraseNames (groupB F t) = groupB F t := by
   simp [Target.RecType.eraseNames, Target.CompType.eraseNames, Target.FuncType.eraseNames,
     groupB, sigB, Function.comp_def]
 
@@ -180,14 +180,14 @@ theorem resolve {F : Frame} (name : String) {body bb} (h : ResolvesBodyC 1 F.slo
 private theorem bval_target (t : Wasm.IntType) : Bridge.toTargetVal (.num (.int t)) = bval t := by
   cases t <;> rfl
 
-private theorem proj_type (F : Frame) (t : Wasm.IntType) :
+theorem proj_type (F : Frame) (t : Wasm.IntType) :
     Bridge.toCoreRec (groupB F t) = .ok (sigRec (F.sig t)) := by
   apply Bridge.toCoreRec_eq_ok.mpr
   simp [Bridge.toTargetRec, Bridge.mapRes, Bridge.toTargetSub, Bridge.toTargetComp,
     Bridge.toTargetFunc, sigRec, sigSub, Frame.sig, Function.comp_def, bval_target, groupB, sigB]
   rfl
 
-private theorem proj_locals (ts : List Wasm.IntType) :
+theorem proj_locals (ts : List Wasm.IntType) :
     Bridge.mapRes Bridge.toCoreVal (ts.map bval) = .ok (ts.map (fun t => .num (.int t))) := by
   induction ts with
   | nil => rfl
