@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.ExampleBytes
-public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Sizes.Thms
+public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Layout.Thms
 import Silmaril.Proofs.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Mixed
 
 public section
@@ -11,6 +11,26 @@ namespace Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Examples
 open Silmaril.Relational
 open Ordered.V2Plain.Binary (row)
 open Arrow.RecursiveSchema.Binary.Stream.Writer (emit Readback)
+
+/-- The original group omits field 6. If present, it must count
+56 stored bytes. Duplicating that group would reuse both chunks. -/
+theorem layout_boundary :
+    ∃ (file : File limits) (g : Footer.RowGroup),
+      file.bytes = source ∧ file.metadata.rowGroups = [g] ∧ file.LocalLayout ∧
+      g.totalByteSize = 54 ∧ g.totalCompressedSize = none ∧
+      Layout.GroupTotals { g with totalCompressedSize := some 56 } ∧
+      ¬ Layout.GroupTotals { g with totalCompressedSize := some 55 } ∧
+      ¬ Layout.GroupTotals { g with totalByteSize := 53 } ∧
+      ¬ Layout.DisjointChunks file.footer.start [g, g] :=
+  Proofs.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Mixed.layout_boundary
+
+/-- Touching endpoints, gaps and reversed order are allowed.
+Sharing even one byte is excluded. -/
+theorem span_boundary :
+    ([⟨33, 60⟩, ⟨91, 120⟩, ⟨64, 91⟩, ⟨4, 33⟩] : List Footer.Span).Pairwise Layout.Separate ∧
+      ¬ Layout.Separate ⟨4, 34⟩ ⟨33, 60⟩ := by
+  unfold Layout.Separate
+  decide
 
 /-- At offset 135, changing Compact field 6 from 54 to 52 declares
 26 bytes for b instead of 27 (21 header, 2 levels, 4 PLAIN).

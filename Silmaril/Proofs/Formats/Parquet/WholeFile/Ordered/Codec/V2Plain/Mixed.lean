@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.ExampleBytes
-public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Sizes.Thms
+public import Silmaril.Formats.Parquet.WholeFile.Ordered.Codec.V2Plain.Layout.Thms
 import Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Binary.Writer.Examples
 import all Silmaril.Formats.Parquet.WholeFile.Ordered.V2Plain.Examples
 import all Silmaril.Formats.Parquet.Int32ByteArrayGroup.V2Plain.ByteArray.Examples
@@ -275,6 +275,37 @@ private theorem mixedSizes : mixed.ExactSizes := by
   · cases List.mem_singleton.mp last
     exact ⟨⟨31, 60⟩, [bFrame], by decide +kernel, bFrames false, by decide +kernel⟩
 
+private theorem mixedLayout : mixed.LocalLayout := by
+  refine ⟨mixedSizes, ?_, ?_⟩
+  · intro g mem
+    cases List.mem_singleton.mp mem
+    unfold Layout.GroupTotals
+    decide +kernel
+  · refine ⟨[⟨4, 31⟩, ⟨31, 60⟩], ?_, ?_⟩
+    · change Layout.spans 60 [group false] = _
+      decide +kernel
+    · unfold Layout.Separate
+      decide
+
+public theorem layout_boundary :
+    ∃ (file : File limits) (g : Footer.RowGroup),
+      file.bytes = source ∧ file.metadata.rowGroups = [g] ∧ file.LocalLayout ∧
+      g.totalByteSize = 54 ∧ g.totalCompressedSize = none ∧
+      Layout.GroupTotals { g with totalCompressedSize := some 56 } ∧
+      ¬ Layout.GroupTotals { g with totalCompressedSize := some 55 } ∧
+      ¬ Layout.GroupTotals { g with totalByteSize := 53 } ∧
+      ¬ Layout.DisjointChunks file.footer.start [g, g] := by
+  refine ⟨mixed, group false, rfl, rfl, mixedLayout, rfl, rfl, ?_, ?_, ?_, ?_⟩
+  · unfold Layout.GroupTotals; decide +kernel
+  · unfold Layout.GroupTotals; decide +kernel
+  · unfold Layout.GroupTotals; decide +kernel
+  · have loc : Layout.spans 60 [group false, group false] =
+        some [⟨4, 31⟩, ⟨31, 60⟩, ⟨4, 31⟩, ⟨31, 60⟩] := by decide +kernel
+    change ¬ Layout.DisjointChunks 60 _
+    rw [Layout.disjoint_iff loc]
+    unfold Layout.Separate
+    decide
+
 private theorem shortSize : ¬ (fixture true).ExactSizes := by
   intro sizes
   have bad := sizes (group true) List.mem_cons_self (chunk true true) (.tail _ List.mem_cons_self)
@@ -325,7 +356,7 @@ public theorem mixed_ipc :
     intro g mem
     cases List.mem_singleton.mp mem
     constructor <;> decide +kernel
-  obtain ⟨_, read, written, recovered⟩ := mixed.accounted_ipc mixedSizes q caps
+  obtain ⟨_, _, read, written, recovered⟩ := mixed.layout_ipc mixedLayout q caps
   refine ⟨mixed.denote.rows, _, read, written, ?_, recovered⟩
   -- Only the length is borrowed from the codec-0 regression.
   obtain ⟨bytes, converted, size, _⟩ := Ordered.V2Plain.Examples.mixed_ipc
