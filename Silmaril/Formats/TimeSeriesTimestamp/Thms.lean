@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Formats.TimeSeriesTimestamp.Defs
+public import Silmaril.Formats.Arrow.TimestampStream.Thms
+public import Silmaril.Formats.Arrow.TimestampStream.Writer.Thms
 import Silmaril.Proofs.Formats.TimeSeriesTimestamp.Contracts
 
 /-! # Checked laws for format-facing time-series timestamp profiles
@@ -302,6 +304,358 @@ theorem decodeLocalCell_zoned {unitCode : Nat} {tz : String}
     (hu : unitCode ≤ 3) (htz : tz ≠ "") (cell : Option Scalar) :
     decodeLocalCell (.timestamp unitCode tz) cell = .error .instantNotWallClock :=
   Proofs.Formats.TimeSeriesTimestamp.featherV1_decodeLocalCell_zoned hu htz cell
+
+/-- Successful nullable timestamp-slot observation is exactly the ordered row-wise
+mapping that keeps nulls and converts each present `INT64` payload using the
+metadata unit. -/
+theorem observeTimestampCells_eq_ok_iff {unit : TickUnit} {start : Nat}
+    {rawCells : List (Option Scalar)} {observed : List (Option Instant)} :
+    observeTimestampCells unit start rawCells = .ok observed ↔
+      rawCells.mapM (fun
+        | none => some none
+        | some (.int64 payload) =>
+            some (some (Ticks.ofInt64 .utcInstant unit payload).denote)
+        | some _ => none) = some observed :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampCells_eq_ok_iff
+
+/-- Successful mixed Feather V1 timestamp-column observation carries exact temporal
+metadata, `INT64` storage, policy acceptance, and the ordered nullable slot
+conversion induced by the metadata unit. -/
+theorem observeTimestampColumn_sound {policy : TimezonePolicy}
+    {column : Formats.Feather.V1.Physical.PhysicalColumn}
+    {observed : TimestampColumnObservation} :
+    observeTimestampColumn policy column = .ok observed →
+      ∃ metadata tz rawCells,
+        column.cells = .temporal observed.metadata rawCells ∧
+        column.type = .int64 ∧
+        observed.name = column.name ∧
+        toArrowMetadata observed.metadata = .ok metadata ∧
+        Arrow.checkInstantMetadata policy metadata = .ok tz ∧
+        rawCells.mapM (fun
+          | none => some none
+          | some (.int64 payload) =>
+              some (some (Ticks.ofInt64 .utcInstant metadata.unit payload).denote)
+          | some _ => none) = some observed.cells :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumn_sound
+
+/-- If a mixed Feather V1 physical column already has exact temporal metadata,
+`INT64` storage, accepted policy metadata, and the required ordered nullable slot
+conversion, then timestamp observation succeeds with that exact result. -/
+theorem observeTimestampColumn_complete {policy : TimezonePolicy}
+    {name : String} {temporal : Temporal}
+    {rawCells : List (Option Scalar)} {metadata : Arrow.Metadata} {tz : String}
+    {cells : List (Option Instant)}
+    (hmd : toArrowMetadata temporal = .ok metadata)
+    (htz : Arrow.checkInstantMetadata policy metadata = .ok tz)
+    (hmap : rawCells.mapM (fun
+      | none => some none
+      | some (.int64 payload) =>
+          some (some (Ticks.ofInt64 .utcInstant metadata.unit payload).denote)
+      | some _ => none) = some cells) :
+    observeTimestampColumn policy ⟨name, .int64, .temporal temporal rawCells⟩ =
+      .ok ⟨name, temporal, cells⟩ :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumn_complete hmd htz hmap
+
+/-- A temporal mixed physical column with a non-`INT64` declared storage type is
+rejected before any slot conversion is attempted. -/
+theorem observeTimestampColumn_notInt64 {policy : TimezonePolicy}
+    {name : String} {type : Formats.Feather.V1.ValueType}
+    {temporal : Temporal} {rawCells : List (Option Scalar)}
+    (htype : type ≠ .int64) :
+    observeTimestampColumn policy ⟨name, type, .temporal temporal rawCells⟩ =
+      .error (.notInt64Column type) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumn_notInt64 htype
+
+/-- If the declared temporal metadata is present and `INT64`-typed but the chosen
+policy rejects it (for example `.utcOnly` on a non-`UTC` zone or any empty zone),
+observation fails with the corresponding metadata error. -/
+theorem observeTimestampColumn_policy_rejects {policy : TimezonePolicy}
+    {name : String} {temporal : Temporal}
+    {rawCells : List (Option Scalar)} {metadata : Arrow.Metadata} {err : DecodeError}
+    (hmd : toArrowMetadata temporal = .ok metadata)
+    (hpolicy : Arrow.checkInstantMetadata policy metadata = .error err) :
+    observeTimestampColumn policy ⟨name, .int64, .temporal temporal rawCells⟩ =
+      .error (.metadata err) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumn_policy_rejects
+    hmd hpolicy
+
+/-- A successful selected-column timestamp observation produced from the executable
+mixed Feather V1 physical reader comes from some independent `Physical.Wire`
+witness with the same chosen column, exact temporal metadata, policy acceptance,
+and ordered nullable slot conversion. -/
+theorem observeTimestampColumnAt_readFile_sound {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {observed : TimestampColumnObservation} :
+    (match Formats.Feather.V1.Physical.readFile framing with
+    | .ok columns => observeTimestampColumnAt policy index columns
+    | .error _ => .error (.missingColumn index)) = .ok observed →
+      ∃ table cells observation metadata tz rawCells,
+        Formats.Feather.V1.Physical.Wire framing table cells observation ∧
+        observation[index]? =
+          some ⟨observed.name, .int64, .temporal observed.metadata rawCells⟩ ∧
+        toArrowMetadata observed.metadata = .ok metadata ∧
+        Arrow.checkInstantMetadata policy metadata = .ok tz ∧
+        rawCells.mapM (fun
+          | none => some none
+          | some (.int64 payload) =>
+              some (some (Ticks.ofInt64 .utcInstant metadata.unit payload).denote)
+          | some _ => none) = some observed.cells :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAt_readFile_sound
+
+/-- Conversely, any independent mixed Feather V1 `Physical.Wire` witness whose
+selected column has the exact temporal metadata, accepted policy, and ordered
+nullable `INT64` slot conversion yields the same successful executable selected-
+column timestamp observation. -/
+theorem observeTimestampColumnAt_readFile_complete {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {observed : TimestampColumnObservation}
+    {table : Formats.Feather.V1.Table} {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {metadata : Arrow.Metadata} {tz : String}
+    {rawCells : List (Option Scalar)}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hindex : observation[index]? =
+      some ⟨observed.name, .int64, .temporal observed.metadata rawCells⟩)
+    (hmd : toArrowMetadata observed.metadata = .ok metadata)
+    (htz : Arrow.checkInstantMetadata policy metadata = .ok tz)
+    (hmap : rawCells.mapM (fun
+      | none => some none
+      | some (.int64 payload) =>
+          some (some (Ticks.ofInt64 .utcInstant metadata.unit payload).denote)
+      | some _ => none) = some observed.cells) :
+    (match Formats.Feather.V1.Physical.readFile framing with
+    | .ok columns => observeTimestampColumnAt policy index columns
+    | .error _ => .error (.missingColumn index)) = .ok observed :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAt_readFile_complete
+    wire hindex hmd htz hmap
+
+/-- Semantic agreement only: this does not claim a Feather V1 ↔ Arrow byte
+transcoder. If an independent Feather V1 `Physical.Wire` witness selects an
+`INT64` timestamp column, and a checked Arrow `TimestampBatch` observation carries
+corresponding lifted metadata plus the same ordered nullable signed ticks, then
+under the same instant policy Feather's executable selected-column observation
+returns exactly the Arrow-observed ordered nullable `Instant`s; otherwise the same
+policy rejection is exposed as the corresponding Feather metadata error. -/
+theorem observeTimestampColumnAt_readFile_agrees_with_arrowSlots {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {name : String} {temporal : Temporal}
+    {rawCells : List (Option Scalar)}
+    {binding : Formats.Arrow.TimestampBatch.Binding}
+    {slots : Formats.Arrow.TimestampBatch.Column binding}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hindex : observation[index]? = some ⟨name, .int64, .temporal temporal rawCells⟩)
+    (hmd : toArrowMetadata temporal = .ok binding.metadata)
+    (hslots : List.Forall₂ (fun raw slot =>
+      match raw, slot with
+      | none, none => True
+      | some (.int64 payload), some ticks => binding.metadata.decode payload = ticks
+      | _, _ => False) rawCells slots) :
+    match Arrow.checkInstantMetadata policy binding.metadata with
+    | .ok _ =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .ok ⟨name, temporal, slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))⟩
+    | .error err =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .error (.column index (.metadata err)) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowSlots
+    wire hindex hmd hslots
+
+/-- Conditional reader agreement only: this does not claim Arrow reader
+completeness or a Feather V1 ↔ Arrow byte transcoder. If the existing Arrow IPC
+TIMESTAMP batch reader succeeds, and an independent Feather V1 `Physical.Wire`
+witness selects an `INT64` timestamp column whose lifted metadata matches the
+checked Arrow binding and whose ordered raw cells match the checked Arrow
+validity bits and signed decoded words, then under the same instant policy
+Feather's executable selected-column observation returns exactly the ordered
+nullable `Instant`s observed by that successful Arrow batch read; otherwise the
+same metadata rejection is exposed on the Feather side. -/
+theorem observeTimestampColumnAt_readFile_agrees_with_arrowReadBatch {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.Limits}
+    {schemaMetadata recordMetadata body : KBytes}
+    {arrowObservation : Formats.Arrow.TimestampBatch.Observation}
+    {temporal : Temporal}
+    {rawCells : List (Option Scalar)}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hread : Formats.Arrow.TimestampBatch.readBatch limits schemaMetadata recordMetadata body =
+      .ok arrowObservation)
+    (hindex : observation[index]? =
+      some ⟨arrowObservation.binding.name, .int64, .temporal temporal rawCells⟩)
+    (hmd : toArrowMetadata temporal = .ok arrowObservation.binding.metadata)
+    (hraw : ∀ {message view ticks},
+      Formats.Arrow.readMessage limits recordMetadata = .ok message →
+      Formats.Arrow.TimestampBatch.batchView limits arrowObservation.binding message body = .ok view →
+      arrowObservation.binding.metadata.decodeBufferLE view.node.length view.values = .ok ticks →
+      List.Forall₂ (fun raw entry =>
+        match raw with
+        | none => Formats.Arrow.Body.validAt view.validity entry.2 = some false
+        | some (.int64 payload) =>
+            Formats.Arrow.Body.validAt view.validity entry.2 = some true ∧
+              arrowObservation.binding.metadata.decode payload = entry.1
+        | some _ => False) rawCells ticks.zipIdx) :
+    match Arrow.checkInstantMetadata policy arrowObservation.binding.metadata with
+    | .ok _ =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .ok ⟨arrowObservation.binding.name, temporal,
+            arrowObservation.slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))⟩
+    | .error err =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .error (.column index (.metadata err)) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowReadBatch
+    wire hread hindex hmd hraw
+
+/-- Construction plus agreement only: this does not claim a verified Feather V1
+↔ Arrow byte transcoder. If the existing Arrow TIMESTAMP stream writer
+successfully emits one batch from checked metadata and ordered nullable signed
+ticks corresponding to an independent Feather V1 `Physical.Wire` witness,
+then the existing Arrow reader recovers exactly that binding and batch, and
+Feather's executable selected-column observation agrees with the emitted Arrow
+slots under the same policy, or exposes the corresponding metadata rejection. -/
+theorem observeTimestampColumnAt_readFile_agrees_with_arrowEmit {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.ObservationLimits}
+    {binding : Formats.Arrow.TimestampBatch.Binding}
+    {slots : Formats.Arrow.TimestampBatch.Column binding}
+    {arrowWire : KBytes}
+    {temporal : Temporal}
+    {rawCells : List (Option Scalar)}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hemit : Formats.Arrow.TimestampStream.Writer.emit limits binding [slots] = .ok arrowWire)
+    (hindex : observation[index]? =
+      some ⟨binding.name, .int64, .temporal temporal rawCells⟩)
+    (hmd : toArrowMetadata temporal = .ok binding.metadata)
+    (hslots : List.Forall₂ (fun raw slot =>
+      match raw, slot with
+      | none, none => True
+      | some (.int64 payload), some ticks => binding.metadata.decode payload = ticks
+      | _, _ => False) rawCells slots) :
+    Formats.Arrow.TimestampStream.read limits.ipc arrowWire = .ok ⟨binding, [slots]⟩ ∧
+      match Arrow.checkInstantMetadata policy binding.metadata with
+      | .ok _ =>
+          (match Formats.Feather.V1.Physical.readFile framing with
+          | .ok columns => observeTimestampColumnAt policy index columns
+          | .error _ => .error (.missingColumn index)) =
+            .ok ⟨binding.name, temporal,
+              slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))⟩
+      | .error err =>
+          (match Formats.Feather.V1.Physical.readFile framing with
+          | .ok columns => observeTimestampColumnAt policy index columns
+          | .error _ => .error (.missingColumn index)) =
+            .error (.column index (.metadata err)) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowEmit
+    wire hemit hindex hmd hslots
+
+/-- Successful adaptation of one executable Feather V1 timestamp observation to
+existing nullable single-batch Arrow TIMESTAMP writer input preserves the exact
+field name, lifted unit/timezone metadata, and ordered nullable instant cells. -/
+theorem toArrowObservation_sound {policy : TimezonePolicy}
+    {observed : TimestampColumnObservation}
+    {arrowObservation : Formats.Arrow.TimestampBatch.Observation}
+    (h : toArrowObservation policy observed = .ok arrowObservation) :
+    ∃ tz,
+      arrowObservation.binding.name = observed.name ∧
+      arrowObservation.binding.nullable = true ∧
+      toArrowMetadata observed.metadata = .ok arrowObservation.binding.metadata ∧
+      Arrow.checkInstantMetadata policy arrowObservation.binding.metadata = .ok tz ∧
+      observed.cells = arrowObservation.slots.map
+        (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant)) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_toArrowObservation_sound h
+
+/-- The thin direct adapter reuses the executable selected-column observation,
+so any selected-column observation error is returned unchanged under `.observe`. -/
+theorem observeTimestampColumnAtToArrowObservation_observe_error
+    {policy : TimezonePolicy} {index : Nat}
+    {columns : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {err : TableTimestampColumnError}
+    (h : observeTimestampColumnAt policy index columns = .error err) :
+    observeTimestampColumnAtToArrowObservation policy index columns = .error (.observe err) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAtToArrowObservation_observe_error h
+
+/-- Narrow nullable-profile construction only: this does not claim a general
+Feather V1 ↔ Arrow byte transcoder. If an independent Feather V1 `Physical.Wire`
+witness yields a selected timestamp-column observation whose thin direct adapter
+successfully produces existing nullable single-batch Arrow TIMESTAMP writer
+input, then successful existing Arrow emission reads back exactly the same
+binding and slots, and the same executable Feather observation is related to
+that readback by exact field name, lifted unit/timezone metadata, ordered signed
+ticks, and null placement. -/
+theorem observeTimestampColumnAtToArrowEmit {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.ObservationLimits}
+    {arrowObservation : Formats.Arrow.TimestampBatch.Observation}
+    {arrowWire : KBytes}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hadapt : observeTimestampColumnAtToArrowObservation policy index observation =
+      .ok arrowObservation)
+    (hemit : Formats.Arrow.TimestampStream.Writer.emit limits
+      arrowObservation.binding [arrowObservation.slots] = .ok arrowWire) :
+    Formats.Arrow.TimestampStream.read limits.ipc arrowWire =
+        .ok ⟨arrowObservation.binding, [arrowObservation.slots]⟩ ∧
+      ∃ observed : TimestampColumnObservation,
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) = .ok observed ∧
+        observed.name = arrowObservation.binding.name ∧
+        arrowObservation.binding.nullable = true ∧
+        toArrowMetadata observed.metadata = .ok arrowObservation.binding.metadata ∧
+        observed.cells = arrowObservation.slots.map
+          (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant)) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_observeTimestampColumnAtToArrowEmit
+    wire hadapt hemit
+
+/-- Success-only composed bytes-to-bytes boundary for the supported single
+selected Feather V1 timestamp → nullable single-batch Arrow IPC profile.
+Given independent Feather V1 `Physical.Wire` evidence, a successful wrapper call
+reads back exactly the emitted binding and ordered nullable ticks, and preserves
+Feather's executable selected timestamp observation under the same policy. This
+remains a narrow construction theorem, not a general Feather V1 ↔ Arrow byte
+transcoder. -/
+theorem emitTimestampColumnAtToArrowIpc_readback {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.ObservationLimits}
+    {arrowWire : KBytes}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (h : emitTimestampColumnAtToArrowIpc limits policy index framing = .ok arrowWire) :
+    ∃ arrowObservation : Formats.Arrow.TimestampBatch.Observation,
+      ∃ tz,
+        Formats.Arrow.TimestampStream.read limits.ipc arrowWire =
+            .ok ⟨arrowObservation.binding, [arrowObservation.slots]⟩ ∧
+          observeTimestampColumnAtToArrowObservation policy index observation = .ok arrowObservation ∧
+          ∃ observed : TimestampColumnObservation,
+            (match Formats.Feather.V1.Physical.readFile framing with
+            | .ok columns => observeTimestampColumnAt policy index columns
+            | .error _ => .error (.missingColumn index)) = .ok observed ∧
+            observed.name = arrowObservation.binding.name ∧
+            arrowObservation.binding.nullable = true ∧
+            toArrowMetadata observed.metadata = .ok arrowObservation.binding.metadata ∧
+            Arrow.checkInstantMetadata policy arrowObservation.binding.metadata = .ok tz ∧
+            observed.cells = arrowObservation.slots.map
+              (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant)) :=
+  Proofs.Formats.TimeSeriesTimestamp.featherV1_emitTimestampColumnAtToArrowIpc_readback
+    wire h
 
 end FeatherV1
 

@@ -9,6 +9,45 @@ namespace Silmaril.Logic.Lem.Elaboration.Proofs.Instances
 open Core Directives.Inline
 variable {F : Fragment} {n m d : Nat}
 
+private theorem used_eq {a : Ty n} {σ τ : Fin n → Ty d} (eq : a.subst σ = a.subst τ)
+    (i : Fin n) (used : i ∉ remaining a) : σ i = τ i := by
+  let lift := fun (ρ : Fin n → Ty d) (x : Nat) => if h : x < n then ρ ⟨x,h⟩ else .bool
+  let p := Inference.instantiate (n := 0) ⟨n,a⟩ 0
+  have inst (ρ : Fin n → Ty d) : Inference.Pattern.decode Fin.elim0 (lift ρ) p = a.subst ρ := by
+    rw [show p = Inference.instantiate _ _ from rfl, Inference.decode_instantiate]
+    simp [lift]
+  have mem : i.val ∈ p.vars := by simpa [remaining,p] using used
+  have h := (Inference.Pattern.decode_eq_iff p Fin.elim0 _ _).mp
+    ((inst σ).trans (eq.trans (inst τ).symm)) i.val mem
+  simpa [lift] using h
+
+theorem forwards {a : Ty n} {u : Ty 0} {args : Fin n → Ty m} (h : Forwards a u args)
+    (σ : Fin n → Ty d) :
+    a.subst σ = u.subst Fin.elim0 ↔
+      ∃ τ : Fin m → Ty d, (∀ i, (args i).subst τ = σ i) ∧
+        ∀ ρ, (∀ i, (args i).subst ρ = σ i) → ρ = τ := by
+  have domain (τ : Fin m → Ty d) : a.subst (fun i => (args i).subst τ) = u.subst Fin.elim0 := by
+    rw [← Ty.subst_comp, h.domain_eq, Ty.subst_comp]
+    exact congrArg u.subst (funext fun i => i.elim0)
+  constructor
+  · intro eq
+    let τ := fun j : Fin m => σ ((remaining a).get (j.cast h.arity.symm))
+    refine ⟨τ, ?_, ?_⟩
+    · intro i
+      by_cases absent : i ∈ remaining a
+      · obtain ⟨j,rfl⟩ := List.get_of_mem absent
+        rw [h.fresh, Ty.subst]
+        rfl
+      · exact used_eq ((domain τ).trans eq.symm) i absent
+    · intro ρ all
+      funext j
+      have e := all ((remaining a).get (j.cast h.arity.symm))
+      rw [h.fresh, Ty.subst] at e
+      exact e
+  · rintro ⟨τ,eq,_⟩
+    rw [← funext eq]
+    exact domain τ
+
 private theorem cast_forget {Γ : Ctx m d} {a b : Ty m} (eq : a = b) (t : Term F Γ a) :
     Inference.forget (eq ▸ t : Term F Γ b).erase = Inference.forget t.erase := by cases eq; rfl
 
@@ -54,6 +93,43 @@ theorem erased_ambiguous (b : Term F (Fin.elim0 : Ctx n 0) .bool)
   exact inst_ne (by intro i e; cases e) hσ hτ b bound (congrArg Term.erase same)
 
 variable {w : World} {ns : Namespace} {e : Surface.ExprNode} {s : Scheme} {b : Body w.frag s}
+
+private theorem erase_instRef {F n m} (σ : Fin n → Ty m) (r : Ref F n) {a : Ty n} (eq : r.type = a) :
+    (instantiate (Γ := Fin.elim0) (Δ := Fin.elim0) σ (fun i => i.elim0) (r.term eq)).erase =
+      .global (instRef σ r) := by
+  cases eq
+  exact Ref.erase_term ..
+
+theorem alias_spec (h : SchemeAlias w ns e s b.erase) :
+    ∃ (p : Surface.Path) (k : Key) (c : w.frag.Const s), e = .ident p ∧
+      ns.Resolves (components p) k ∧ w.lookup k = some ⟨s, c⟩ ∧
+      (∀ {m : Nat} (σ : Fin s.arity → Ty m),
+        (instantiate (Δ := Fin.elim0) σ (fun i => i.elim0) b).erase = .global ⟨s, c, σ⟩) ∧
+      ∀ (D : TypeModel) (M : @Model D w.frag) δ, b.value M δ = M s c δ := by
+  obtain ⟨p, k, c, rfl, res, found, eq⟩ := h
+  let r := Ref.mk s c Ty.param
+  have ht := Term.erase_injective (eq.trans (r.erase_term s.body.subst_id).symm)
+  refine ⟨p, k, c, rfl, res, found, ?_⟩
+  rw [ht]
+  exact ⟨fun σ => erase_instRef σ r s.body.subst_id,
+    fun D M δ => eq_of_heq (r.eval_term s.body.subst_id M δ _)⟩
+
+theorem alias_erased_rejected (h : SchemeAlias w ns e s b.erase)
+    (σ τ : Fin s.arity → Ty m) (same : s.body.subst σ = s.body.subst τ) (diff : σ ≠ τ) :
+    Inference.check Fin.elim0 (Inference.forget b.erase) (s.body.subst τ) = none := by
+  obtain ⟨_, _, c, _, _, _, eq⟩ := h
+  rw [eq]
+  refine Option.eq_none_iff_forall_ne_some.mpr fun v hv => ?_
+  let x := Ref.mk s c σ
+  let y := Ref.mk s c τ
+  have xeq : x.type = s.body.subst τ := same
+  have yeq : y.type = s.body.subst τ := rfl
+  have uniq := ((Inference.check_eq_some_iff v).mp hv).2
+  have hxy := uniq (x.term xeq) (y.term yeq)
+    (by rw [Ref.erase_term]; rfl) (by rw [Ref.erase_term]; rfl)
+  have erase := congrArg Term.erase hxy
+  rw [Ref.erase_term, Ref.erase_term] at erase
+  exact diff (eq_of_heq (Ref.mk.inj (Linked.global.inj erase)).2.2)
 
 theorem check_instance (p : Principal w ns e s b) {u} (r : Resolved w ns [] e u)
     (σ : Fin s.arity → Ty m) :

@@ -2,10 +2,11 @@ module
 
 public import Silmaril.Logic.Lem.Elaboration.Unavailable.Thms
 public import Silmaril.Logic.Lem.Core.Institution.Thms
+import Silmaril.Proofs.Logic.Lem.Elaboration.Formals
+import Silmaril.Proofs.Logic.Lem.Elaboration.FormalInputs
 import Silmaril.Proofs.Logic.Lem.Elaboration.Source
 import Silmaril.Proofs.Logic.Lem.Elaboration.Block
 import Silmaril.Proofs.Logic.Lem.Elaboration.Aliases
-import Silmaril.Logic.Lem.Classes.Resolution.Thms
 
 /-! # Source elaboration, conservative linking and internal HOL proof transfer -/
 
@@ -22,8 +23,7 @@ variable {l : Linked w.frag ps.length ls.length}
 all its parameters, even under nominal type constructors. -/
 theorem Signature.UsesParams.unique_args {sig : Signature} (h : sig.UsesParams) {n : Nat}
     {σ τ : Fin sig.params.length → Ty n} (eq : sig.result.subst σ = sig.result.subst τ) : σ = τ :=
-  Option.some.inj (((Classes.matchArgs_eq_some_iff h.2 σ).mpr eq).symm.trans
-    ((Classes.matchArgs_eq_some_iff h.2 τ).mpr rfl))
+  Proofs.unique_args h eq
 
 /-- A whole hole on a variable admits exactly the same domains as
 that variable with no annotation. -/
@@ -37,9 +37,132 @@ theorem PartialDomain.Forms.unique_args {t : Surface.Ty} {sig : Signature} (h : 
     {n : Nat} {σ τ : Fin sig.params.length → Ty n} (eq : sig.result.subst σ = sig.result.subst τ) : σ = τ :=
   h.1.unique_args eq
 
+/-- Preserve the anonymous-only relation in every enclosing scope. -/
+theorem PartialDomain.fits_closed {t : Surface.Ty} (h : PartialDomain.written t = []) :
+    PartialDomain.FitsIn ns ps t a ↔ PartialDomain.Fits ns t a :=
+  Proofs.fits_closed a h
+
+namespace PartialDomain.Template
+variable {t : Surface.Ty} (u : Template ns ps t)
+
+/-- A rigid slot refers to the same name in the surrounding signature. -/
+theorem rigid_name (i : Fin u.sig.params.length) (h : i.val < (written t).length) :
+    ps.get (u.rigid i h) = u.sig.params.get i :=
+  (List.finIdxOf?_eq_some_iff.mp (Option.some_get (u.bound i h)).symm).1
+
+/-- The constraints admit precisely the instances that respect the
+written parameters. The whole domain determines the substitution. -/
+theorem instances (start : Nat) (a : Ty ps.length) :
+    (∃ ρ, Inference.Pattern.decode Ty.param ρ (u.pattern start) = a) ↔
+      ∃! σ, u.Fixed σ ∧ u.sig.result.subst σ = a :=
+  (Proofs.template_instances u start a).trans
+    ⟨fun ⟨σ, h, eq⟩ => ⟨σ, ⟨h, eq⟩, fun _ h' => u.formed.1.unique_args (h'.2.trans eq.symm)⟩,
+      ExistsUnique.exists⟩
+
+/-- Exactly this fresh block matters. No hole may be hidden even by an alias. -/
+theorem holes_eq (start : Nat) (ρ τ : Nat → Ty ps.length) :
+    Inference.Pattern.decode Ty.param ρ (u.pattern start) = Inference.Pattern.decode Ty.param τ (u.pattern start) ↔
+      ∀ i : Fin u.holes, ρ (start + i.val) = τ (start + i.val) :=
+  Proofs.holes_eq u start ρ τ
+
+end PartialDomain.Template
+
+namespace Annotation
+
+/-- If numbering cannot introduce a hole, the ordinary formation
+judgment is necessary as well as sufficient. -/
+theorem fits_complete {t : Surface.Ty}
+    (h : ∀ u k, PartialDomain.numberWith (PartialDomain.written t) t 0 = some (u, k) → k = 0) :
+    Fits ns ps t a ↔ TypeIn ns ps t.val a := by
+  refine ⟨fun ok => ok.resolve_right ?_, Or.inl⟩
+  rintro ⟨_, _, v, _⟩; obtain ⟨u, k, run, nz, _⟩ := v.formed.2
+  exact nz (h u k run)
+
+theorem slot_context {n} {ts : List (Ty n)} {a : Ty n} {i}
+    (h : ascriptionSlot ts (withAscriptions ls ts).length a = some i) :
+    constraintContext ls ts i = Inference.Pattern.encode Inference.Pattern.rigid (.arr a a) :=
+  Proofs.slot_context h
+
+/-- A site in the partial-annotation proposal constrains the child
+and result to the same pattern from that source position. -/
+theorem inner_context {n} {ts : List (Nat × Inference.Pattern n)} {pos} {i}
+    (h : ascriptionSlot (ts.map Prod.fst) (withAscriptions ls ts).length pos = some i) :
+    ∃ a, (pos, a) ∈ ts ∧ slotContext ls ts Prod.snd i = Inference.Pattern.arrow a a :=
+  Proofs.inner_context h
+
+section
+open Inference.Pattern (decode)
+
+/-- Before unification, the domains retain every fresh binder slot,
+even an ignored component of a nested tuple. No other slot affects them. -/
+theorem formal_block {n m} (δ : Fin n → Ty m) (ρ τ : Nat → Ty m) {fuel : Nat}
+    {args : List Surface.Pattern} {s e : FormalSlots n} {xs : List (Inference.Pattern n)}
+    (run : args.mapM (formalDomain fuel) s = some (xs, e)) :
+    s.names.length ≤ e.names.length ∧
+      (xs.map (decode δ ρ) = xs.map (decode δ τ) ↔ ∀ i, s.names.length ≤ i → i < e.names.length → ρ i = τ i) :=
+  Proofs.formal_block δ ρ τ fuel args run
+
+/-- The exact range of unknowns on which the entire list of site
+instances depends. Every index in the range is observable. -/
+theorem inner_block {ts : List Surface.Ty} {start stop fuel : Nat}
+    {slots : List (Nat × Inference.Pattern ps.length)}
+    (run : innerConstraints ns ps fuel ts start = some (slots, stop)) :
+    start ≤ stop ∧ slots.map Prod.fst = ts.map (·.span.start.offset) ∧
+      ∀ ρ τ : Nat → Ty ps.length,
+        slots.map (fun s => decode Ty.param ρ s.2) = slots.map (fun s => decode Ty.param τ s.2) ↔
+        ∀ i, start ≤ i → i < stop → ρ i = τ i :=
+  Proofs.inner_block run
+
+/-- Before imposing the body constraints, the instances of any
+prefix and suffix of the annotations can be chosen independently.
+The witness uses the two supplied assignments, with no default. -/
+theorem inner_independent {xs ys : List Surface.Ty} {start stop fuel : Nat}
+    {slots : List (Nat × Inference.Pattern ps.length)}
+    (run : innerConstraints ns ps fuel (xs ++ ys) start = some (slots, stop)) :
+    ∃ us vs mid, innerConstraints ns ps fuel xs start = some (us, mid) ∧
+        innerConstraints ns ps fuel ys mid = some (vs, stop) ∧ slots = us ++ vs ∧
+        ∀ ρ τ : Nat → Ty ps.length, ∃ σ, slots.map (fun s => decode Ty.param σ s.2) =
+          us.map (fun s => decode Ty.param ρ s.2) ++ vs.map (fun s => decode Ty.param τ s.2) :=
+  Proofs.inner_independent run
+
+end
+
+theorem slot_push {α : Type} [BEq α] {d} {ts : List α} {a : α} {i : Fin d}
+    (h : ascriptionSlot ts d a = some i) :
+    ascriptionSlot ts (d+1) a = some i.succ :=
+  Proofs.slot_push h
+
+/-- In the temporary scope the application enforces the ascription
+on both the result and its child. No runtime implementation is needed. -/
+theorem ascribed_iff {F : Fragment} {n d} (Γ : Ctx n d) (i : Fin d) (u : Inference.Expr F d)
+    (a b : Ty n) (typed : Γ i = .arr a a) :
+    (∃ l, Inference.forget l = .app (.var i) u ∧ HasType F Γ l b) ↔
+      b = a ∧ ∃ l, Inference.forget l = u ∧ HasType F Γ l a :=
+  Proofs.ascribed_iff Γ i u a b typed
+
+end Annotation
+
 theorem Annotated.unique_args {sig : Signature} (h : Annotated e sig) {n : Nat}
     {σ τ : Fin sig.params.length → Ty n} (eq : sig.result.subst σ = sig.result.subst τ) : σ = τ :=
   h.2.unique_args eq
+
+/-- At any fixed interpretation of the written slots, quantifying the
+residuals gives exactly the types obtained from solutions of the equations.
+This concerns the constraint problem, independent of source hook selection. -/
+theorem Annotation.formal_instances {m} (ps : List String) (p : Inference.Pattern ps.length)
+    (δ : Fin ps.length → Ty m) {eqs : Inference.Equations (@Inference.Head.arity ps.length)} {μ}
+    (h : Inference.solve eqs = some μ) (t : Ty m) :
+    let a := p.subst μ
+    let xs := a.vars.eraseDups
+    (∃ σ, (∀ i, σ (Annotation.writtenSlot ps xs.length i) = δ i) ∧
+      (Annotation.quantifyFormals ps a xs).subst σ = t) ↔
+      ∃ τ ρ, Inference.Solves τ eqs ∧ Inference.Pattern.decode δ ρ (p.subst τ) = t :=
+  Proofs.formal_instances ps p δ h t
+
+/-- Even the implicitly generalized slots are determined by the instance. -/
+theorem InferredFormals.unique_args {sig : Signature} (h : InferredFormals w ns e sig) {n : Nat}
+    {σ τ : Fin sig.params.length → Ty n} (eq : sig.result.subst σ = sig.result.subst τ) : σ = τ :=
+  h.used.unique_args eq
 
 /-- An annotated proposal has a uniquely grouped scheme. Every written
 type forms before introducing the scheme's parameters. -/
@@ -271,6 +394,13 @@ theorem Scope.specAlias_iff {s : Scope} {y} : s.specAlias y ↔
         (s.visible.unavailableAt (s.key x)).isSome) :=
   Proofs.spec_alias_iff
 
+/-- An unselected declaration with resolved reservations can only
+advance its original scope. No installer or expression job can intervene. -/
+theorem Action.inactive_effect {s d xs u js} (a : Action t s d u js)
+    (off : active t d = false) (names : reservations s d = some xs) :
+    u = s.skip d xs ∧ js = [] :=
+  Proofs.inactive_effect off names a
+
 /-- An inactive definition at this alias only advances the source cursor.
 It cannot discharge a promise, shadow the key or supply an implementation. -/
 theorem Action.inactive_specAlias {s u : Scope} {ts b n rhs jobs}
@@ -359,6 +489,18 @@ theorem Development.defined (b : Development t inputs) {k ts binding}
     (h : InSources inputs k (.value (.plain ts binding))) (ht : selected t ts = true) :
     ∃ n e ns spec, bindingRhs binding = some (n, e) ∧ Defines b.world (k ++ [n.val]) ns spec e :=
   Proofs.source_value b h ht
+
+/-- Claim coverage and provenance before choosing the representation of the typed matrix. -/
+theorem Layout.claimed {s ds u jobs k kind ts n e} (block : Layout t s ds u jobs)
+    (h : Occurs (.claim kind ts n e) s.path ds k) (ht : selected t (claimTargets kind ts) = true) :
+    ∃ ns, Job.claim (k ++ [n.val]) ns kind e ∈ jobs :=
+  Proofs.layout_claim block h ht
+
+theorem Layout.claim_origin {s ds u jobs k ns kind e} (block : Layout t s ds u jobs)
+    (h : Job.claim k ns kind e ∈ jobs) :
+    ∃ path ts n, Occurs (.claim kind ts n e) s.path ds path ∧
+      k = path ++ [n.val] ∧ selected t (claimTargets kind ts) = true :=
+  Proofs.layout_origin block h
 
 /-- A selected source claim reaches the final fragment with its body intact. -/
 theorem Build.claimed (b : Build t reg w inputs) {k kind ts n e}

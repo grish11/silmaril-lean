@@ -23,6 +23,37 @@ theorem readFile_sound {input : KBytes} {framing : LegacyFraming input}
     ∃ table cells, Wire framing table cells observation :=
   Proofs.Formats.Feather.V1.Canonical.readFile_sound read
 
+/-- The canonical reader accepts every independently witnessed file with its exact mixed columns. -/
+theorem readFile_complete {input : KBytes} {framing : LegacyFraming input} {table : Table}
+    {cells : List Physical.Cells} {observation : List Physical.PhysicalColumn}
+    (wire : Wire framing table cells observation) :
+    readFile framing = .ok observation :=
+  Proofs.Formats.Feather.V1.Canonical.readFile_complete wire
+
+/-- Whole-file admission and the canonical relation agree for the given framing. -/
+theorem readFile_ok_iff {input : KBytes} {framing : LegacyFraming input}
+    {observation : List Physical.PhysicalColumn} :
+    readFile framing = .ok observation ↔ ∃ table cells, Wire framing table cells observation :=
+  ⟨readFile_sound, fun ⟨_, _, wire⟩ => readFile_complete wire⟩
+
+/-- Given physical membership, the only extra requirement is zero padding
+after the content of every written column buffer, including CATEGORY levels.
+The file and metadata bounds already belong to the physical witness. -/
+theorem readFile_of_physical_iff {input : KBytes} {framing : LegacyFraming input} {table : Table}
+    {cells : List Physical.Cells} {observation : List Physical.PhysicalColumn}
+    (wire : Physical.Wire framing table cells observation) :
+    readFile framing = .ok observation ↔
+      ∀ buffer ∈ fileBuffers input Int32.dataStart table.columns (cells.map Physical.Cells.kind),
+        ZeroPadded input buffer :=
+  Proofs.Formats.Feather.V1.Canonical.readFile_of_physical_iff wire
+
+/-- Certify the refinement by checking only the padding of a physical witness. -/
+theorem wire_of_paddingChecked {input : KBytes} {framing : LegacyFraming input} {table : Table}
+    {cells : List Physical.Cells} {observation : List Physical.PhysicalColumn}
+    (wire : Physical.Wire framing table cells observation) (checked : paddingChecked framing = true) :
+    Wire framing table cells observation :=
+  Proofs.Formats.Feather.V1.Canonical.wire_of_paddingChecked wire checked
+
 /-- Every canonical witness passes `paddingChecked`. So a file that fails it has
 no canonical witness for that framing: this is relation-level exclusion, by
 completeness of the CATEGORY metadata reader. -/

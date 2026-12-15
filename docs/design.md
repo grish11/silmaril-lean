@@ -31,6 +31,20 @@ stages binaries and invokes release checks. Another build system can orchestrate
 Lake later if non-Lean components justify it; the first release has one build
 graph and one dependency lockfile.
 
+## Concrete bytes
+
+Use `UInt8` for concrete byte values. When the name `Byte` helps, import
+[`Silmaril.Prelude.Byte.Defs`](../Silmaril/Prelude/Byte/Defs.lean) and use
+`Silmaril.Prelude.Byte`. This abbreviation shares all of `UInt8`'s operations
+and instances. Qualify the name around other scoped byte types.
+
+Write `(0xff : UInt8)` for a byte and `0xff#8` for a `BitVec 8`. Numerals and
+`UInt8.ofNat` reduce modulo 256. Check `n < 256` before converting a natural
+number if overflow must be rejected. Keep width-indexed bitvectors, symbolic
+values and wider integers in their original domains. At an eight-bit boundary
+use `UInt8.ofBitVec` and `UInt8.toBitVec`, or `UInt8.ofFin` and `UInt8.toFin`
+for `Fin 256`. See the [round-trip checks](../Silmaril/Prelude/Byte/Tests.lean).
+
 ## The square
 
 Each repository has the same three layers. Imports run upward:

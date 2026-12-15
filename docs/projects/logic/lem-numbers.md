@@ -33,6 +33,42 @@ The reference equations are in HOL4's [arithmetic][nat], [integer][int],
 [numposrep][digits] theories. See also Isabelle2026's
 [Euclidean_Rings][idiv] and [Word][iword].
 
+## Checking original installations
+
+Import [Numbers.Installation.Thms](../../../Silmaril/Logic/Lem/Library/Numbers/Installation/Thms.lean).
+For a Standard plan, its inclusion in the linking policy and the resulting
+development, call `Installation.atSite? plan inclusion development site`
+on a member of `CrossTarget.Scheduled.sites development.files`. For a plain
+Standard link use `Component.refl plan.rules`. The [checker](../../../Silmaril/Logic/Lem/Library/Numbers/Installation/Defs.lean)
+checks the written name, scoped scheme, publication and exact definition
+step over the incoming catalogue symbol. The comparison declines ambiguous
+keys without evaluating an operation.
+
+- `Binding.installation` constructs a `Reconstruction.Whole.Installation`.
+  A `val` has no written expression. `Binding.saved` identifies its original
+  saved body and proves its runtime meaning from the preceding inclusion.
+- `complete? plan inclusion development` demands a nonempty table, unique
+  keys and exactly one checked specification per key. `Complete.covered`
+  applies at every selected occurrence. `Complete.realized` gives the final
+  runtime equation for every member of the transported table. Use `atSite?`
+  for batches importing only part of the catalogue.
+- Attach the installation reader to a Whole reader at the prepared carriers
+  with `R.union (Installation.reader plan inclusion)`. Its law covers every
+  restored input for the actual declaration. `Complete.matches` gives a
+  matching installation for each selected site.
+- `restored` proves the local equation for every input table.
+  `linked` carries it through the actual suffix in every admitted model.
+  For any equation compiler and target model satisfying the compiled
+  definitions, `target_iff` reduces agreement with the reference operation
+  to agreement at its one incoming symbol. This includes the existing
+  HOL4 and Isabelle compilers. It leaves native printer equivalence and
+  source claim truth as separate obligations.
+
+The table includes the monomorphic number and string operations selected by
+the plan. It excludes the separate scalar, polymorphic word and sized family
+policies. Run `lake build --wfail +Silmaril.Logic.Lem.Library.Numbers.Installation.Tests`
+for kernel checks with both targets and same-scheme substitution controls.
+
 ## Using the policy
 
 Choose `Profile.isabelle` or `Profile.hol divZero modZero` before linking.
@@ -722,7 +758,8 @@ lake build --wfail +Silmaril.Logic.Lem.Library.Numbers.Emitted.Tests \
   +Silmaril.Logic.Lem.Library.Numbers.Emitted.Reals.Tests \
   +Silmaril.Logic.Lem.Library.Numbers.Emitted.Batch.Tests \
   +Silmaril.Logic.Lem.Library.Numbers.Emitted.Cartesian.Tests \
-  +Silmaril.Logic.Lem.Library.Numbers.Emitted.Joint.Tests
+  +Silmaril.Logic.Lem.Library.Numbers.Emitted.Joint.Tests \
+  +Silmaril.Logic.Lem.Library.Numbers.Emitted.Joint.Transport.Tests
 python3 tests/lem/library/numbers/replay.py /path/to/lem paired --fields hol.fields --certificate HolNum.lean
 python3 tests/lem/library/numbers/replay.py /path/to/lem paired --fields isa.fields --certificate IsaNum.lean
 ```
@@ -791,6 +828,13 @@ validation. The generated `numerical_sources` theorem needs just
 the success of `Joint.check` for these rows. It uses the independent
 kernel proofs of the native values to conclude truth of every named
 source assertion and joint native satisfaction.
+
+`Joint.check_ordered` gives the duplicate-free list of source
+keys and a comparison at every position. In the reverse direction,
+`Joint.check_named` finds the named source job for any closed export
+row and proves equality of values, even for a false assertion.
+The paired regression checks the entire singleton batch for
+`0 = 1` and rejects it at validation.
 
 **From the targets.** [`Row.exact` and `Row.value_eq`](../../../Silmaril/Logic/Lem/Library/Numbers/Emitted/Joint/Values.lean)
 preserve the full body, name, ground type and value as each tree
@@ -864,6 +908,73 @@ This slice omits unrelated declarations, imports and directives.
 It does not prove that the interpreter succeeded on the complete
 link. No single kernel certificate of the entire ten-file source
 run or formal verification of either native exporter is claimed.
+
+#### Deriving the projections and preserving existing models
+
+[Transport.Thms](../../../Silmaril/Logic/Lem/Library/Numbers/Emitted/Joint/Transport/Thms.lean)
+identifies the rational projections from the native laws. HOL4 uses
+[`RATD_NZERO`, `gcd_RATND` and `RATN_DIV_RATD`][rat].
+Isabelle uses the [positive denominator, coprimality and
+`Fract_quotient_of` equations][irat] for `quotient_of`. The proof
+constructs a reduced rational from the proposed coordinates.
+Reconstruction identifies it with the input, so both coordinates
+are unique. HOL4's denominator is natural and is converted to an
+integer by the printed `int_of_num`. This argument holds for **any**
+HOL4 reciprocal at zero.
+
+- `Coordinates.hol_source` and `Coordinates.isabelle_source`
+  characterize equality to the two values obtained by looking up
+  the installed Num primitives at their schemes. `Hol.projections_used`
+  and `Slots.quotient_used` prove that the typed references occur
+  in the decoded claims. `Hol.Raw.projected` applies the open term
+  to the actual model functions and proves agreement with the
+  named source. `Slots.quotient_source` identifies the entire pair
+  function in the common layout.
+- Each full certificate also exports `numerical_installations`.
+  It takes the same single `Joint.check` hypothesis as
+  `numerical_sources`, proves there are exactly 369 selected keys,
+  and obtains both reconstruction jobs in **that link**.
+  `Joint.check_projection` recovers the installation using the
+  fourth field of the decoded header. The certificate proves row
+  membership and the two distinct labels by conversion. Both
+  projection functions agree on all inputs in one model of the
+  entire batch. On HOL4 the theorem also applies the two open
+  terms to those functions and equates the results with their
+  named source values. The model still refutes both universal
+  closures. No independent assumption about the two source jobs
+  or the truth of any assertion is needed.
+- With `--kernel-projections`, `Projection.joint` proves these
+  function equalities for both source jobs on the three-file slice
+  in the model satisfying all **369** closed readings. On HOL4 it
+  also instantiates both open terms in that model and retains both
+  negative universal results. The theorem has no input hypotheses.
+  [The regression](../../../Silmaril/Logic/Lem/Library/Numbers/Emitted/Joint/Transport/Tests.lean)
+  substitutes (8, 4) at the rational 2. Both reconstruction tests
+  still pass, but coprimality fails. Assertion truth alone cannot
+  identify the projections.
+
+The full HOL4 certificate also exposes `numerical_extends`.
+At the same type families, a kernel model can preserve its entire
+reduct to a parent signature and realize all the used instance
+laws exactly when the parent's visible instances already satisfy
+the equations on the overlap. The preserved values include every
+substitution of each visible scheme. The required equations range
+only over the ground instances in the closed claims and both
+open terms. `Hol.SatisfiedOn` expresses this smaller alignment.
+The test rejects a parent that fixes `RATD` to zero.
+
+For a **common visible signature**, shared qualified names must
+also have identical principal schemes. This additional condition
+and the overlap equations are necessary and sufficient by
+[`Hol.extend_visible_iff`](../../../Silmaril/Logic/Lem/Library/Numbers/Emitted/Joint/Transport/Rooms.lean).
+`Hol.SatisfiedOn.map` preserves the positive and negative results
+in any such larger room. `Hol.Resolved.source_map_iff` and
+`Slots.source_map_iff` compare the mapped propositions to
+the mapped named assertions under any embedding of the adapted
+source and any admitted model there. The Isabelle result uses a
+positional extension of the common layout and alignment of its
+reduct. Independently numbered signatures can require a fresh
+[placement](lem-emitted.md#joint-models-and-signature-reducts).
 
 ### Pairing the rational reconstruction claims
 

@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Logic.Lem.Elaboration.Scope.Defs
 public import Silmaril.Logic.Lem.Elaboration.World.Basis
+public import Silmaril.Logic.Lem.Recursion.Iteration.Kernel
 public import Silmaril.Logic.Lem.Recursion.NatMatch.Program
 import Silmaril.Logic.Lem.Core.Thms
 
@@ -318,6 +319,28 @@ def NatProgram.Equation {w : World} {F : Fragment} {k}
   letI := w.types
   names p.key = some ⟨_,p.sym⟩ ∧ ∀ δ, M _ p.sym δ = p.program.value w.runtime δ
 
+/-- Share the two terms of an installed iteration with clients.
+The law fixes the implementation at *every* type and dictionary. -/
+structure IterationProgram (w : World) (F : Fragment) (k : Recursion.Iteration.Kind) where
+  key : Key
+  arity : Nat
+  dict : Ty arity
+  state : Ty arity
+  sym : F.Const ⟨arity, .arr dict (k.type state)⟩
+  kernel : Recursion.Iteration.Kernel w.frag dict state
+
+def IterationProgram.Equation {w F k} (p : IterationProgram w F k)
+    (names : Key → Option (Entry F)) (M : @Model w.types F) : Prop :=
+  letI := w.types
+  names p.key = some ⟨_,p.sym⟩ ∧ ∀ δ, p.kernel.Implements w.runtime δ k (M _ p.sym δ)
+
+abbrev BoundedProgram (w : World) (F : Fragment) := IterationProgram w F .bounded
+
+def BoundedProgram.Equation {w : World} {F : Fragment} (p : BoundedProgram w F)
+    (names : Key → Option (Entry F)) (M : @Model w.types F) : Prop :=
+  letI := w.types
+  names p.key = some ⟨_,p.sym⟩ ∧ ∀ δ, M _ p.sym δ = p.kernel.bounded w.runtime δ
+
 /-- A batch of fresh primitives. Its implementation must equal the
 reference on *all* symbols and type assignments. The adapter rule must
 justify that reference against the source at the selected target. -/
@@ -337,8 +360,25 @@ structure Primitives (w : World) where
   /-- Retain a proved equation without changing lookup, reduction or runtime. -/
   fixedBody? : Option (Σ a, FixedBody w frag a) := none
   fixedLaw : ∀ x ∈ fixedBody?, x.2.Equation reference := by simp
+  iteration? : Option (Σ k, IterationProgram w frag k) := none
+  iterationLaw : ∀ x ∈ iteration?, x.2.Equation names reference := by simp
   natProgram? : Option (Σ k, NatProgram w frag k) := none
   natLaw : ∀ x ∈ natProgram?, x.2.Equation names reference := by simp
+
+def Primitives.iterationAt? {w} (p : Primitives w) (k : Recursion.Iteration.Kind) :
+    Option {z : IterationProgram w p.frag k // z.Equation p.names p.reference} := do
+  let ⟨⟨j, z⟩, seen⟩ ← p.iteration?.attach
+  if h : j = k then
+    return ⟨h ▸ z, by cases h; exact p.iterationLaw ⟨_, z⟩ seen⟩
+  else none
+
+def Primitives.bounded? {w} (p : Primitives w) : Option (BoundedProgram w p.frag) :=
+  (p.iterationAt? .bounded).map Subtype.val
+
+theorem Primitives.boundedLaw {w} (p : Primitives w) (z : BoundedProgram w p.frag)
+    (seen : z ∈ p.bounded?) : BoundedProgram.Equation z p.names p.reference := by
+  obtain ⟨a, _, rfl⟩ := Option.map_eq_some_iff.mp seen
+  exact a.property
 
 def World.batchAt (w : World) {F : Fragment} (names : Key → Option (Entry F)) (M : @Model w.types F)
     (saved : (x : Key) → Option (SavedBody w.runtime w.lookup x)) (x : Key) :

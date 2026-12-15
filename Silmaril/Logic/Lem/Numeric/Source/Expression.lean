@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Logic.Lem.Numeric.Source.Pattern.Defs
+public import Silmaril.Logic.Lem.Numeric.Source.Quantifiers.Defs
 public import Silmaril.Logic.Lem.Numeric.Link.Defs
 public import Silmaril.Logic.Lem.Elaboration.Expression.Defs
 
@@ -35,13 +35,16 @@ structure Resolution (F : Core.Fragment) (s : Signature) where
   inserted : (ls : Locals s) → Surface.Path → (a : s.params.Ty) →
     Expr F s.scheme.ranges (ctx ls) a → Prop := fun _ _ _ _ => False
 
+  /-- Logical primitives are opt-in, independently of lexical names. -/
+  full : Quantifiers.FullMap F → Prop := fun _ => False
+
 def Globals.resolution (gs : Globals F s) : Resolution F s :=
   { ns := initial, valid := fun p g k => gs p = some g ∧ k = g.type }
 
 def DomainIn (ns : Elaboration.Namespace) (ps : Params) (p : Surface.Pattern)
     (x : String) (a : ps.Ty) : Prop :=
   ns.constructorAt [x] = none ∧
-    ∃ n ann, Elaboration.simple p = some (n, ann) ∧ n.val = x ∧ ∀ t ∈ ann, TypeIn ns ps t.val a
+    ∃ n ann, Elaboration.simple p = some (n, ann) ∧ n.val = x ∧ ∀ t ∈ ann, Ascribed ns ps t a
 
 abbrev Domain := DomainIn initial
 
@@ -58,13 +61,17 @@ inductive LowersIn (gs : Resolution F s) :
       gs.valid p g k → LowersIn gs ls (.ident p) g.expr k
   | inserted {ls p a t} : ls.findFinIdx? (fun x => x.1 == p.root.val) = none →
       gs.inserted ls p a t → LowersIn gs ls (.ident p) t
+  | quant {ls all x bs body a u} (q : Quantifiers.FullMap F) :
+      gs.full q → gs.ns.constructorAt [x.val] = none → bs.all (Quantifiers.fresh x.val) →
+      LowersIn gs ((x.val, a) :: ls) (Quantifiers.rest all bs body).val (a := .bool) u →
+      LowersIn gs ls (.quant all (.name x :: bs) body) (Quantifiers.bind q all a u)
   | bool {ls b} : LowersIn gs ls (.lit (.bool b)) (.leaf (a := .bool) fun _ _ => .bool b)
   | bit {ls b} : LowersIn gs ls (.lit (.bit b)) (.bit b)
   | numeral {ls raw k a t} : gs.numeral ls raw k a t → LowersIn gs ls (.lit (.num raw k)) t
   | size {ls x w} : LengthOf s.params.sizes (.var x) w → LowersIn gs ls (.lengthVar x) (.size w)
   | paren {ls x a e k} : LowersIn gs ls x.val (a := a) e k → LowersIn gs ls (.paren x) e k
   | block {ls x a e k} : LowersIn gs ls x.val (a := a) e k → LowersIn gs ls (.block x) e k
-  | typed {ls x t a e} : TypeIn gs.ns s.params t.val a → LowersIn gs ls x.val (a := a) e →
+  | typed {ls x t a e} : Ascribed gs.ns s.params t a → LowersIn gs ls x.val (a := a) e →
       LowersIn gs ls (.typed x t) e
   | convert {ls x a b e same} : LowersIn gs ls x (a := a) e →
       LowersIn gs ls x (a := b) (.convert e same)

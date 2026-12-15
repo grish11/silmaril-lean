@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Logic.Lem.Numeric.Source.Expression
 public import Silmaril.Logic.Lem.Numeric.Source.Pattern.Check
+public import Silmaril.Logic.Lem.Numeric.Source.Quantifiers.Evidence
 
 /-! # Checking symbolic vector expressions before choosing any lengths -/
 
@@ -82,7 +83,7 @@ def domainIn (ns : Elaboration.Namespace) (ps : Params) (fuel : Nat) (p : Surfac
         | none => reject p.span "missing parameter type"
         | some a => .ok ⟨(x.val, a), free, x, none, h, rfl, by simp⟩
       | some t => do
-        let ⟨a, ha⟩ ← lowerTypeIn ns ps fuel t
+        let ⟨a, ha⟩ ← ascribed ns ps fuel t hint
         return ⟨(x.val, a), free, x, some t, h, rfl, by simpa using ha⟩
     else reject p.span "constructor pattern in numeric function"
 
@@ -127,6 +128,16 @@ structure Hints (gs : Resolution F s) where
   numeral : (ls : Locals s) → Surface.Span → (raw : String) → (k : Nat) → (a : s.params.Ty) →
     Check {t // gs.numeral ls raw k a t} := fun _ sp _ _ _ => reject sp "unsupported Num.Numeral instance"
 
+  full? : Option {q // gs.full q} := none
+
+/-- Imports can encode the two singleton vector arguments by list
+lookup. Use constant functions here so a capture and its scope reduce
+in the kernel. See `captureDomain_eq`. -/
+def captureDomain {n k} (a : Ty n k) : Ty n k :=
+  match a.vector? with
+  | some (b, w) => .vector b w
+  | none => a
+
 /-- Hints propagate from signatures and annotations. Synthesis alone never
 asserts that the result has the hinted type. -/
 def synthNode (hints : Hints gs)
@@ -145,13 +156,29 @@ def synthNode (hints : Hints gs)
       let some a := hint | reject sp "numeric literal needs a determined type"
       let ⟨t, h⟩ ← hints.numeral ls sp raw k a
       return ⟨a, t, .numeral h⟩
+    | .quant all (.name x :: bs) body => do
+      let some q := hints.full? | reject sp "missing full quantification in the numeric scope"
+      if h : gs.ns.constructorAt [x.val] = none ∧ bs.all (Quantifiers.fresh x.val) then
+        let table := (Quantifiers.evidence gs.ns s.params fuel body.val (some .bool)).2
+        let some a := table.lookup x.val | reject sp "missing quantified numeric domain"
+        unless TupleShape.Symbolic.allowed false a do reject sp "ambiguous quantified tuple domain"
+        let tail := Quantifiers.rest all bs body
+        let u ← requireType sp .bool (← step ((x.val, a) :: ls) tail {result := some .bool})
+        return ⟨.bool, Quantifiers.bind q.val all a u.term, .quant q.val q.property h.1 h.2 u.lowers⟩
+      else reject sp "duplicate, restricted or constructor binder in a numeric quantifier"
     | .lengthVar x => do
       let ⟨w, hw⟩ ← length s.params.sizes ⟨sp, .var x⟩
       return ⟨.nat, .size w, .size hw⟩
-    | .typed x t => do
-      let ⟨a, ha⟩ ← lowerTypeIn gs.ns s.params fuel t
-      let v ← check a x
-      return ⟨a, v.term, .typed ha v.lowers⟩
+    | .typed x t =>
+      match lowerTypeIn gs.ns s.params fuel t with
+      | .ok ⟨a, ha⟩ => do
+        let v ← check a x
+        return ⟨a, v.term, .typed (.inl ha) v.lowers⟩
+      | .error err => do
+        let some u := Partial.template? gs.ns s.params fuel t | throw err
+        let ⟨a, v⟩ ← recur x ex
+        let inst ← u.check a
+        return ⟨a, v.term, .typed (.inr ⟨inst⟩) v.lowers⟩
     | .lambda (p :: rest) e =>
       if h : Linear gs.ns (p :: rest) then do
         let (dom, cod) := match hint with | some (.arr a b) => (some a, some b) | _ => (none, none)
@@ -165,6 +192,7 @@ def synthNode (hints : Hints gs)
             | some a, _ => pure a
             | none, some t => (lowerTypeIn gs.ns s.params fuel t).map Subtype.val
             | _, _ => reject p.span "missing pattern domain"
+          let a := captureDomain a
           let widths := if inferred.isSome then hints.slot else fun _ => none
           let ⟨c, hc⟩ ← readCaptureWith gs.ns s widths fuel p a
           let ⟨b, t, ht⟩ ← step (c.scope ls) (curry rest e) { result := cod }

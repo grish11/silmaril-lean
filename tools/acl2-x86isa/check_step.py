@@ -2,13 +2,14 @@
 """Bind the pinned translated x86isa step body to its Lean source syntax."""
 
 import argparse
+from functools import lru_cache
 from hashlib import sha256
 import json
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_dependencies import CORPUS, ROOT, STEP, check, require
+from check_dependencies import CORPUS, ROOT, RUN_SOURCE, STEP, check, require
 from check_x86_run import IF, LAMBDA, NIL, QUOTE, formals, is_symbol, symbol
 
 
@@ -70,10 +71,15 @@ def declarations(calls):
 
 
 def generate(manifest_bytes, body_bytes):
+    return _generate(manifest_bytes, body_bytes, RUN_SOURCE.read_bytes())
+
+
+@lru_cache(maxsize=1)
+def _generate(manifest_bytes, body_bytes, run_bytes):
     require(sha256(manifest_bytes).hexdigest() == MANIFEST_SHA256, "step manifest differs from the pin")
     require(sha256(body_bytes).hexdigest() == BODY_SHA256, "step body differs from the pin")
     manifest = json.loads(manifest_bytes)
-    check(manifest, body_bytes)
+    check(manifest, body_bytes, run_bytes=run_bytes)
     step = json.loads(body_bytes)
     require(symbol(step["name"]) == STEP, "unexpected step symbol")
     rows = {symbol(row["id"]): row for row in manifest["declarations"]}

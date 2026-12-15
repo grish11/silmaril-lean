@@ -4,6 +4,15 @@ import Silmaril.Logic.Lem.CrossTarget.Compound.Check
 meta import Silmaril.Logic.Lem.CrossTarget.Compound.Check
 import Silmaril.Logic.Lem.CrossTarget.Private.Thms
 meta import Silmaril.Logic.Lem.CrossTarget.Private.Thms
+import Silmaril.Logic.Lem.CrossTarget.Scheduled.Recursive
+meta import Silmaril.Logic.Lem.CrossTarget.Scheduled.Recursive
+import Silmaril.Logic.Lem.CrossTarget.Scheduled.Iteration
+meta import Silmaril.Logic.Lem.CrossTarget.Scheduled.Iteration
+import Silmaril.Logic.Lem.CrossTarget.Scheduled.Supplied.Thms
+meta import Silmaril.Logic.Lem.CrossTarget.Scheduled.Supplied.Thms
+import Silmaril.Logic.Lem.Library.Word.Configuration.Standard
+import Silmaril.Logic.Lem.Library.Word.Agreement.Selected.Thms
+meta import Silmaril.Logic.Lem.Library.Word.Agreement.Selected.Thms
 import tests.lem.standard.Supplements
 meta import tests.lem.standard.Supplements
 import Lean.Data.Json
@@ -42,12 +51,12 @@ private def link (ss : Sources) (fs : List Surface.File) (t : Surface.Target) : 
     | .error e => .error e
     | .ok d => .ok ⟨p, ready, d, ran⟩
 
-private def sameTypes {ss fs} (a : Run ss fs .hol) (b : Run ss fs .isabelle) :
-    Option (PLift (a.spine.world.types = b.spine.world.types)) :=
+private def commonTypes {ss fs} (a : Run ss fs .hol) (b : Run ss fs .isabelle) :
+    Option (PLift (a.plan.types = b.plan.types ∧ HEq a.plan.results? b.plan.results?)) :=
   if empty : a.plan.layouts.isEmpty ∧ b.plan.layouts.isEmpty then
     have layouts := (List.isEmpty_iff.mp empty.1).trans (List.isEmpty_iff.mp empty.2).symm
     have eq := prepared_same a.ready b.ready layouts (words_eq (ss.map Prod.fst))
-    some ⟨a.types.trans (eq.1.trans b.types.symm)⟩
+    some ⟨eq⟩
   else none
 
 -- Locations refer to the original expression, as in the checkpoint.
@@ -136,9 +145,7 @@ private def classKeys {ss t} (d : Spine t ss) :=
 private def unionMap : Key := ["Set", "bigunionMap"]
 
 private def references {s} (w : World) (b : Body w.frag s) : List Key :=
-  ((ToHOL.refs b).filterMap fun r => match w.observe r.scheme r.sym with
-    | .definition k => some k
-    | _ => none).eraseDups
+  Library.Word.Agreement.Selected.uses w b
 
 private def preservation {ss t} (d : Spine t ss) (k : Key) : Json :=
   match d.replay k with
@@ -164,6 +171,146 @@ private def classReplays {ss} (h : Spine .hol ss) (i : Spine .isabelle ss) (keep
     .mkObj [("key", toJson k), ("hol", if hs.contains k then preservation h k else .null),
       ("isa", if is.contains k then preservation i k else .null)]
 
+-- Each supplement preserves the recursion policy outside its own
+-- source form. This discharges governance for the actual typed cuts.
+private theorem Run.governs {ss fs t} (r : Run ss fs t) {ts b} (ne : Recursion.Source.name b ≠ "unfoldr") :
+    Recursion.Source.Governed r.spine.policy (.value (.recursive ts [b])) := by
+  have base := r.plan.governsRecursion ts [b]
+  change Recursion.Source.Governed (setup _ _ _ _).rules _
+  cases t <;> simp only [setup] <;> split <;> first
+    | exact base
+    | exact Scheduled.governs_unfoldr ne base rfl
+    | split <;> first
+      | exact base
+      | exact Scheduled.governs_unfoldr ne base rfl
+      | exact Scheduled.governs_collections _ base rfl
+      | exact Scheduled.governs_unfoldr ne (Scheduled.governs_collections _ base rfl) rfl
+
+private def Run.recursive? {ss fs t k} (r : Run ss fs t) (a : Scheduled.Origin r.spine k) :
+    Option {b // a.Equations b} :=
+  match h : a.site.decl.val with
+  | .value (.recursive _ [b]) =>
+    if ok : a.site.scope.key (Recursion.Source.name b) = k ∧ Recursion.Source.name b ≠ "unfoldr" then
+      some ⟨b, a.recursive h ok.1 (r.governs ok.2)⟩
+    else none
+  | _ => none
+
+private def scheduled {ss fs t k} (run : Run ss fs t) (a : Scheduled.Origin run.spine k) : Json := Id.run do
+  let d := run.spine
+  let err := fun e : String => Json.mkObj [("error", toJson e)]
+  let label := Json.mkObj [("line", toJson a.site.decl.span.start.line),
+    ("needs", toJson (a.q.needs.map fun p => (p.cls.path, p.param.val)))]
+  if a.site.decl.val matches .spec .. then
+    return label.mergeObj (.mkObj [("kind", toJson "val"), ("saved", toJson (a.site.after.bodyAt k).isSome)])
+  if (run.recursive? a).isSome then
+    let kind := if (a.site.after.bodyAt k).isSome then "fold" else "iteration"
+    return label.mergeObj (.mkObj [("kind", toJson kind)])
+  match a.check with
+  | .error e => return label.mergeObj (err (toString e))
+  | .ok o =>
+    let shape := if TupleShape.clear a.q.plain.body then "clear" else
+      if o.source.group.toOption.join.isSome then "grouped" else "missing"
+    let label := label.mergeObj (.mkObj [("kind", toJson (if o.body.mixed then "mixed" else "class")),
+      ("shape", toJson shape)])
+    match o.update with
+    | .error e => return label.mergeObj (err (toString e))
+    | .ok r =>
+      let direct := (o.compare? r).isSome
+      if direct && k != unionMap then return label.mergeObj (.mkObj [("method", toJson "direct")])
+      let before := references a.site.before o.body.term
+      let after := references d.world r.term
+      let factories := d.finalInventory.context.factories.map Prod.fst
+      let keep := (before ++ after).filter fun y => !factories.contains y
+      let label := label.mergeObj (.mkObj [("stored", toJson before), ("final", toJson after)])
+      if direct then return label.mergeObj (.mkObj [("method", toJson "direct")])
+      if (o.compare? r 1 keep).isSome then return label.mergeObj (.mkObj [("method", toJson "expanded")])
+      return label.mergeObj (err "changed final selection or unchecked comparison")
+
+attribute [local instance] CrossTarget.Private.profileEq
+
+private def installations {ss fs} (h : Run ss fs .hol) (i : Run ss fs .isabelle) (keep : Key → Bool) : List Json :=
+  (((classKeys h.spine ++ classKeys i.spine).eraseDups).filter keep).map fun k => Id.run do
+    let key := Json.mkObj [("key", toJson k)]
+    let some a := Scheduled.origin? h.spine k | return key
+    let some b := Scheduled.origin? i.spine k | return key
+    let grouping := match a.input?, b.input? with
+      | some x, some y => toJson (x.grouping?.isSome && decide (x.grouping? = y.grouping?))
+      | _, _ => Json.null
+    return key.mergeObj (.mkObj [("hol", scheduled h a), ("isa", scheduled i b),
+      ("sameGrouping", grouping),
+      ("sameProfile", toJson (decide (a.q = b.q))),
+      ("sameFactories", toJson (decide (a.site.prior.context.factories = b.site.prior.context.factories)))])
+
+private theorem Run.collections {ss fs t} (r : Run ss fs t) :
+    r.plan.collections? = some (Standard.fullCollections t) := by
+  rw [(Standard.prepare_profile r.ready).1, Tests.Supplements.profile_eq]
+  unfold Tests.Supplements.options
+  split <;> rfl
+
+private theorem Run.policy {ss fs t} (r : Run ss fs t) :
+    Scheduled.SpecPolicy r.plan r.spine.policy := by
+  change Scheduled.SpecPolicy r.plan (setup _ _ _ _).rules
+  cases t <;> simp only [setup] <;> split <;> first
+    | exact Scheduled.SpecPolicy.standard _
+    | exact Scheduled.SpecPolicy.unfoldr (Scheduled.SpecPolicy.standard _) rfl
+    | split <;> first
+      | exact Scheduled.SpecPolicy.standard _
+      | exact Scheduled.SpecPolicy.unfoldr (Scheduled.SpecPolicy.standard _) rfl
+      | exact Scheduled.SpecPolicy.ordered _ _
+      | exact Scheduled.SpecPolicy.unfoldr (Scheduled.SpecPolicy.ordered _ _) rfl
+
+private theorem Run.initialTypes {ss fs t} (r : Run ss fs t) : r.spine.types = r.plan.types :=
+  congrArg Standard.Prepared.types (setup_prepared _ _ _ _)
+
+private theorem Run.hasRules {ss fs t} (r : Run ss fs t) : r.spine.world.rules.isSome := by
+  rw [r.spine.development.files.extension.rules_eq]
+  rfl
+
+-- Equations in the two designated runtimes, distinct from source
+-- replay on either side. No mathematical operation is executed.
+private def agreement {ss fs} (a : Run ss fs .hol) (b : Run ss fs .isabelle) (keep : Key → Bool) :
+    Option Json := do
+  let ⟨eq⟩ ← commonTypes a b
+  have types := a.types.trans (eq.1.trans b.types.symm)
+  let h := a.spine
+  let i := b.spine
+  let collect := Scheduled.collection? h i a.plan b.plan a.policy b.policy
+    a.collections b.collections eq.1 eq.2
+  let keys := (classKeys h ++ classKeys i).eraseDups.filter keep
+  let mut pairs := []
+  let mut supplied := []
+  let ports := [Library.Collections.Op.subset, .union]
+  for o in Library.Collections.catalog do
+    if keys.contains o.slot.key || ports.contains o then
+      if let some pair := collect o then
+        if ports.contains o then pairs := pair.val :: pairs
+        if keys.contains o.slot.key then supplied := o.slot.key :: supplied
+  have widths : a.plan.size = b.plan.size := by
+    rw [Library.Word.Configuration.prepare_selection a.ready, Library.Word.Configuration.prepare_selection b.ready,
+      words_eq (ss.map Prod.fst)]
+  let size := Scheduled.size? h i a.plan b.plan a.policy b.policy a.initialTypes b.initialTypes eq.1 widths
+  let sizes := Library.Word.sizeOps.filterMap fun o =>
+    if keys.contains o.key && (size o).isSome then some o.key else none
+  let mut recursive := []
+  let jobs := [(Recursion.Iteration.Kind.bounded, ["Set", "leastFixedPoint"]),
+               (.unbounded, ["Set_extra", "leastFixedPointUnbounded"])]
+  for (kind, k) in jobs do
+    if keys.contains k then
+      let result := Scheduled.iteration? h.development.files.extension i.development.files.extension
+        pairs types kind k .bool (Library.Collections.set (.param (0 : Fin 1))) 1
+        (ports.map (·.slot.key))
+      if result.isSome then recursive := k :: recursive
+  let lists := [["List","allDistinct"],["List","isPrefixOf"]].filter keys.contains
+  if !lists.isEmpty then
+    let structural := Scheduled.structural? h i a.plan b.plan a.policy b.policy
+    let basis : Library.Word.Agreement.Selected.Table h.world i.world :=
+      ⟨[Library.Basic.Op.structural.key], (structural.map Subtype.val).toList ++
+        Compound.intrinsic types a.hasRules b.hasRules⟩
+    let loaded := basis.load types lists
+    for k in lists do
+      if (Compound.savedPair? loaded.pairs types k).isSome then recursive := k :: recursive
+  return .mkObj [("collections", toJson supplied), ("sizes", toJson sizes), ("recursions", toJson recursive)]
+
 private def inspect (ss : Sources) (whole : Bool) : Json := Id.run do
   let base := Json.mkObj [("sources", toJson (ss.map Prod.fst))]
   let .ok fs := parseSources ss | return base
@@ -181,8 +328,10 @@ private def inspect (ss : Sources) (whole : Bool) : Json := Id.run do
   match h.checkStrict i true with
   | .error e => return row.mergeObj (.mkObj [("comparisonError", toJson (toString e))])
   | .ok _ =>
-    return row.mergeObj (.mkObj [("strict", toJson true), ("sameBinders", toJson true), ("sameTypes", toJson (sameTypes a b).isSome),
-      ("classReplays", toJson (classReplays h i keep)),
+    let agreed := agreement a b keep
+    return row.mergeObj (.mkObj [("strict", toJson true), ("sameBinders", toJson true),
+      ("sameTypes", toJson agreed.isSome), ("agreement", toJson agreed),
+      ("classReplays", toJson (classReplays h i keep)), ("scheduled", toJson (installations a b keep)),
       ("excludedInlines", toJson (excludedInlines fs keep)), ("skippedReps", toJson (skippedReps fs keep)),
       ("alternatives", toJson (alternatives h i keep)), ("finalChecks", toJson (finalChecks h i))])
 

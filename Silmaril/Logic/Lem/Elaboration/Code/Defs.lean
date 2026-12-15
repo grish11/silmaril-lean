@@ -1,5 +1,7 @@
 module
 
+public import Silmaril.Logic.Lem.Elaboration.Code.Application
+public import Silmaril.Logic.Lem.Elaboration.Code.Formals
 public import Silmaril.Logic.Lem.Elaboration.Layout.Defs
 public import Silmaril.Logic.Lem.Elaboration.Shape.Expression
 
@@ -48,14 +50,22 @@ theorem QuantifiedProjection.ambiguous {e sig} (h : QuantifiedProjection e sig) 
   rw [h.scheme_eq]
   exact ⟨fun _ => .bool, fun _ => .nat, rfl, fun eq => by cases congrFun eq 0⟩
 
-/-- Only unsigned jobs admit generalization. The hidden domain of a
-quantified projection has its own rule. Ordinary proposals still require
-every parameter to occur in the result. -/
+/-- An unsigned bare name forwards the entire registered scheme. The
+identity substitution retains even parameters absent from its result. -/
+def SchemeAlias (w : World) (ns : Namespace) (e : Surface.ExprNode)
+    (s : Scheme) (b : Linked w.frag s.arity 0) : Prop :=
+  ∃ (p : Surface.Path) (k : Key) (c : w.frag.Const s), e = .ident p ∧
+    ns.Resolves (components p) k ∧ w.lookup k = some ⟨s, c⟩ ∧ b = .global ⟨s, c, Ty.param⟩
+
+/-- Only unsigned jobs admit generalization. Quantified projections and
+forwarded scheme parameters have separate rules. Ordinary proposals still
+require every parameter to occur in the result. -/
 def Admitted (w : World) (ns : Namespace) (e : Surface.ExprNode)
     (spec : Option Signature) (sig : Signature) (b : Body w.frag sig.scheme) : Prop :=
   Agrees spec sig ∨ (spec = none ∧
-    (Principal w ns e sig.scheme b ∨ Annotated e sig ∨ Proposed w ns e sig b ∨
-      (QuantifiedProjection e sig ∧ QuantifiedProjection.binds b.erase)))
+    (Principal w ns e sig.scheme b ∨ (Annotated e sig ∨ InferredFormals w ns e sig) ∨ Proposed w ns e sig b ∨
+      (QuantifiedProjection e sig ∧ QuantifiedProjection.binds b.erase) ∨ SchemeAlias w ns e sig.scheme b.erase ∨
+      AppliedScheme w ns e sig b.erase ∨ Phantom.Forwarded w ns e sig.params b.erase))
 
 /-- Every recorded key in the incoming world describes a bound symbol. -/
 def World.inferredBound (w : World) : Prop :=

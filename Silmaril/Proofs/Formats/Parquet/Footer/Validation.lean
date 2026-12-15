@@ -35,7 +35,7 @@ private theorem counts_loop (step : RowGroup → Int → Except ValidationError 
       · exact positive
       · exact nonnegative other later
 
-private theorem validated_signed_sum {start depth : Nat} {metadata : Metadata}
+theorem validated_signed_sum {start depth : Nat} {metadata : Metadata}
     (success : validate start depth metadata = .ok ()) :
     metadata.numRows = (metadata.rowGroups.map (·.numRows)).sum ∧
     ∀ group ∈ metadata.rowGroups, 0 ≤ group.numRows := by

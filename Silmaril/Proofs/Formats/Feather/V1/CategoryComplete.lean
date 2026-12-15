@@ -213,4 +213,145 @@ theorem readMetadata_complete {input : KBytes} {framing : LegacyFraming input} {
   rw [fsts, snds]
   exact ⟨rfl, rfl⟩
 
+private theorem mapOk {ε α β : Type} (f : α → β) (a : α) :
+    f <$> (Except.ok a : Except ε α) = .ok (f a) := by
+  rfl
+
+private theorem mapErrorOk {ε ε' α : Type} (f : ε → ε') (a : α) :
+    Except.mapError f (Except.ok a : Except ε α) = .ok a := by
+  rfl
+
+private theorem plain_checkUtf8_complete {input : KBytes} {array : PrimitiveArray}
+    {start index : Nat} (wire : Plain.Utf8Wire input array start) :
+    Plain.checkUtf8 input array start index = .ok () := by
+  have hFirst : Plain.offsetAt input array start 0 = 0 := wire.first
+  have hSigned :
+      ((List.range (array.length + 1)).all fun i => Plain.offsetAt input array start i < 2 ^ 31) = true := by
+    apply List.all_eq_true.mpr
+    intro i hi
+    have hi' : i < array.length + 1 := by simpa [List.mem_range] using hi
+    simpa using decide_eq_true (wire.signed i (by omega))
+  have hMonotone :
+      ((List.range array.length).all fun i =>
+        Plain.offsetAt input array start i ≤ Plain.offsetAt input array start (i + 1)) = true := by
+    apply List.all_eq_true.mpr
+    intro i hi
+    have hi' : i < array.length := by simpa [List.mem_range] using hi
+    simpa using decide_eq_true (wire.monotone i hi')
+  have hText :
+      ((List.range array.length).all fun i =>
+        !Plain.validAt input array start i || (Plain.utf8Text input array start i).isSome) = true := by
+    apply List.all_eq_true.mpr
+    intro i hi
+    have hi' : i < array.length := by simpa [List.mem_range] using hi
+    cases valid : Plain.validAt input array start i <;> simp
+    exact wire.text i hi' valid
+  simp [Plain.checkUtf8, Plain.ensure, Proofs.Formats.Feather.V1.Category.bindOk,
+    hFirst, hSigned, hMonotone, hText]
+
+private theorem plain_checkText_complete {input : KBytes} {numRows start index : Nat}
+    {column : Silmaril.Formats.Feather.V1.Column} {cells : List (Option Value)}
+    (wire : Plain.ColumnWire input numRows start column cells) :
+    Plain.checkText input column.values start index = .ok () := by
+  by_cases utf8 : column.values.type = .utf8
+  · have checked : Plain.checkUtf8 input column.values start index = .ok () :=
+      plain_checkUtf8_complete (index := index) (wire.utf8 utf8)
+    simp [Plain.checkText, utf8, checked]
+  · simp [Plain.checkText, utf8]
+
+private theorem plain_checkColumn_complete {input : KBytes} {numRows index cursor : Nat}
+    {column : Silmaril.Formats.Feather.V1.Column} {cells : List (Option Value)}
+    (wire : Plain.ColumnWire input numRows cursor column cells) :
+    Plain.checkColumn input numRows index cursor column = .ok cells := by
+  have text : Plain.checkText input column.values cursor index = .ok () :=
+    plain_checkText_complete (index := index) wire
+  simp [Plain.checkColumn, Plain.ensure, Proofs.Formats.Feather.V1.Category.bindOk, mapOk,
+    wire.admittedType, wire.encoding, wire.length, wire.offset, wire.aligned, wire.totalBytes,
+    text, wire.nullCount, wire.cells]
+
+private theorem checkCategoryColumn_complete {input : KBytes}
+    {numRows index cursor : Nat} {column : Silmaril.Formats.Feather.V1.Column}
+    {metadata : Levels} {cells : List (Option Value)}
+    (wire : Category.CategoryColumnWire input numRows cursor column metadata cells) :
+    Category.checkCategoryColumn input numRows index cursor column metadata = .ok cells := by
+  have hIndex :
+      Category.indexType column.values.type = true ∧ column.values.encoding = .plain ∧
+        column.values.length = numRows ∧ column.values.offset = cursor ∧ cursor % 8 = 0 ∧
+        column.values.totalBytes = Plain.totalBytesOf input column.values cursor ∧
+        column.values.nullCount =
+          ((List.range numRows).filter fun i => !Plain.validAt input column.values cursor i).length :=
+    ⟨wire.indexType, wire.encoding, wire.length, wire.offset, wire.aligned, wire.totalBytes,
+      wire.nullCount⟩
+  have hBounds :
+      ((List.range numRows).all fun i => !Plain.validAt input column.values cursor i ||
+        (decide (Category.indexAt input column.values cursor i <
+            2 ^ (8 * Category.indexWidth column.values - 1)) &&
+          decide (Category.indexAt input column.values cursor i < metadata.levels.length))) = true := by
+    apply List.all_eq_true.mpr
+    intro i hi
+    have hi' : i < numRows := by simpa [List.mem_range] using hi
+    cases valid : Plain.validAt input column.values cursor i <;> simp [Bool.and_eq_true, decide_eq_true_eq]
+    simpa [Bool.and_eq_true, decide_eq_true_eq] using wire.indices i hi' valid
+  have hLevels :
+      metadata.levels.type = .utf8 ∧ metadata.levels.encoding = .plain ∧
+        metadata.levels.nullCount = 0 ∧
+        metadata.levels.offset = Category.levelsStart column.values cursor ∧
+        metadata.levels.totalBytes =
+          Plain.totalBytesOf input metadata.levels (Category.levelsStart column.values cursor) :=
+    ⟨wire.levelsType, wire.levelsEncoding, wire.levelsNullFree, wire.levelsOffset, wire.levelsTotal⟩
+  have utf8 :
+      Plain.checkUtf8 input metadata.levels (Category.levelsStart column.values cursor) index = .ok () :=
+    plain_checkUtf8_complete (index := index) wire.levelsUtf8
+  simp [Category.checkCategoryColumn, Category.ensure, Proofs.Formats.Feather.V1.Category.bindOk,
+    mapOk, mapErrorOk, hIndex, hBounds, hLevels, utf8, wire.cells]
+
+private theorem checkColumnKind_complete {input : KBytes} {numRows index cursor : Nat}
+    {column : Silmaril.Formats.Feather.V1.Column} {kind : Kind} {cells : List (Option Value)}
+    (wire : Category.ColumnWire input numRows cursor column kind cells) :
+    Category.checkColumnKind input numRows index cursor column kind = .ok cells := by
+  cases kind with
+  | plain =>
+      have checked := plain_checkColumn_complete (index := index) wire
+      simp [Category.checkColumnKind, mapErrorOk, checked]
+  | category metadata =>
+      exact checkCategoryColumn_complete (index := index) wire
+  | temporal metadata =>
+      cases wire
+
+private theorem checkColumns_complete {input : KBytes} {numRows : Nat}
+    {cursor stop index : Nat} {columns : List Silmaril.Formats.Feather.V1.Column}
+    {kinds : List Kind} {cells : List (List (Option Value))}
+    (wire : Category.ColumnsWire input numRows cursor columns kinds cells stop) :
+    Category.checkColumns input stop numRows index cursor columns kinds = .ok cells := by
+  induction wire generalizing index with
+  | nil cursor =>
+      simp [Category.checkColumns]
+  | @cons cursor stop column columns kind kinds cells rest head tail ih =>
+      have checkedHead := checkColumnKind_complete (index := index) head
+      have checkedTail := ih (index := index + 1)
+      simp [Category.checkColumns, Proofs.Formats.Feather.V1.Category.bindOk, mapOk,
+        checkedHead, checkedTail]
+
+/-- Every CATEGORY-profile witness is accepted by `readFile`, with exactly its
+metadata table, per-column kinds and ordered flat-table observation. Together
+with `readFile_sound`, this gives the reader / relation correspondence for the
+supported V1 table profile. Temporal metadata stay excluded because
+`Category.Wire` has no temporal column case. -/
+theorem readFile_complete {input : KBytes} {framing : LegacyFraming input} {table : Table}
+    {kinds : List Kind} {columns : List (List (Option Value))}
+    {observation : Silmaril.Formats.Feather.V2.FlatTable}
+    (wire : Category.Wire framing table kinds columns observation) :
+    Category.readFile framing = .ok (table, kinds, observation) := by
+  have metadata := readMetadata_complete wire.metadata
+  have cells := checkColumns_complete (index := 0) wire.layout
+  have obsEq :
+      { fields := (table.columns.zip kinds).map fun pair => Category.fieldOf pair.1 pair.2
+        rows := Body.rowsOfColumns table.numRows columns } = observation := by
+    cases observation with
+    | mk fields rows =>
+        simp
+        exact ⟨wire.fields.symm, wire.rows.symm⟩
+  simp [Category.readFile, Category.ensure, Proofs.Formats.Feather.V1.Category.bindOk,
+    mapOk, mapErrorOk, metadata, wire.headerPadding, cells, obsEq]
+
 end Silmaril.Proofs.Formats.Feather.V1.CategoryComplete

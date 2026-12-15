@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Process.LPS.Isa
+public import Silmaril.Process.LPS.Adapter.Defs
 public import Silmaril.Process.LPS.StackLayout
 public import Silmaril.RiscV.LPS.Machine
 
@@ -29,8 +29,7 @@ calls:
 So the compressed (16-bit parcel) fetch, IALIGN = 16, the w+x fetch through the overlay,
 misaligned plain loads and stores performed, misaligned LR/SC/AMO faulting before the
 reservation check, the defined-illegal split (all-zero parcel, writes to read-only CSRs) and
-the `fault`/`unmodeled` classification of failed fetches are LPS's own; the checks of
-`RiscVLPSChecks` pin them.
+the `fault`/`unmodeled` classification of failed fetches are LPS's own.
 
 The only representation change is the segment: the process layer's `Segment`
 (`MemImageType.v:16`, `"rwx"` letters and decoded bytes) is converted by `lpsSegment` to the
@@ -41,8 +40,7 @@ LPS stores segment bytes as hex chunks. The process layer's segment holds a hole
 `List Byte` (see `MemImage.lean`); the ISA port's holds an `Option Byte` per byte, so that
 `RiscV.LPS.Segment.ofHex` keeps a bad hex digit pair as a hole at exactly that byte, as
 upstream (`segmentByteAt_ofHex`). `lpsSegment` maps every byte to `some`
-(`segmentByteAt_bytesData`). The chunk checks of `RiscvSegmentChunks.v` are ported in
-`RiscVLPSChecks`.
+(`segmentByteAt_bytesData`).
 -/
 
 @[expose] public section
@@ -126,19 +124,35 @@ def lpsEntryFetchable (segs : List Segment) (pc : Nat) : Bool :=
       | some _ => true
       | none => false
 
-/-- LPS's own RV64GC machine (`RiscvSemantics.v`) as an LPS user machine. -/
-def riscvLps : UserIsa where
-  State := RiscV.LPS.MachineState
-  step := lpsStep
-  svcPending st := st.svcPending
-  syscallArgs := lpsSyscallArgs
+/-- The writable overlay and read-only backing used by the literal step. -/
+def riscvLpsMemory : UserIsa.Memory RiscV.LPS.MachineState where
   readByte _ st := st.readByte
   writableByte segs st := RiscV.LPS.MachineState.writableByte (lpsSegments segs) st
-  applyEffect := lpsApplyEffect
-  advancePastSvc := lpsAdvancePastSvc
-  init := lpsInit
-  reportsAccesses := true
-  entryFetchable := lpsEntryFetchable
+  applyMemory st eff := { st with mem := Overlay.applyEffect st.mem eff }
+
+def riscvLpsParts : UserIsa.Parts RiscV.LPS.MachineState where
+  execution := ⟨lpsStep, true⟩
+  memory := riscvLpsMemory
+  abi := ⟨RiscV.LPS.MachineState.svcPending, lpsSyscallArgs,
+    RiscV.LPS.MachineState.setGpr0, lpsAdvancePastSvc⟩
+  launch := ⟨lpsInit, lpsEntryFetchable, fun _ => legacySv48AddressSpace⟩
+
+/-- LPS's own RV64GC machine (`RiscvSemantics.v`) as an LPS user machine. -/
+def riscvLps : UserIsa := riscvLpsParts.toUserIsa
+
+/-- Equality with the literal adapter, including its original combined effect. -/
+theorem riscvLps_recompose : riscvLps =
+    { State := RiscV.LPS.MachineState
+      step := lpsStep
+      svcPending := RiscV.LPS.MachineState.svcPending
+      syscallArgs := lpsSyscallArgs
+      readByte := fun _ st => st.readByte
+      writableByte := fun segs st => RiscV.LPS.MachineState.writableByte (lpsSegments segs) st
+      applyEffect := lpsApplyEffect
+      advancePastSvc := lpsAdvancePastSvc
+      init := lpsInit
+      reportsAccesses := true
+      entryFetchable := lpsEntryFetchable } := rfl
 
 /-! ## The step, unfolded
 

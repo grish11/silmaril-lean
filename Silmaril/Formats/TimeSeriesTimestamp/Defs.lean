@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Arrow.TimestampBatch.Defs
+public import Silmaril.Formats.Arrow.TimestampStream.Writer.Defs
 public import Silmaril.Formats.ColumnarTimestamp.Defs
 public import Silmaril.Formats.DatetimeInterop.Defs
 public import Silmaril.Formats.Feather.V1.Physical.Defs
@@ -433,6 +434,141 @@ def decodePhysicalColumn (policy : TimezonePolicy) (column : Physical.PhysicalCo
     else
       .error (.notInt64Column column.type)
   | .fixed _ | .variable _ | .category _ _ _ => .error .notTemporalColumn
+
+/-- A typed timestamp observation over one mixed Feather V1 physical column.
+It retains the exact raw Feather V1 timestamp metadata (`unit`, `timezone`) and
+its ordered nullable decoded instants. This is a side observation for the mixed
+`Physical` / `Canonical` path: the shared lattice table carrier still uses
+`Arrow.FieldType` / `Arrow.Value`, which today admit only `int32` and `utf8`
+cells. -/
+structure TimestampColumnObservation where
+  name : String
+  metadata : Temporal
+  cells : List (Option Instant)
+  deriving DecidableEq, Repr
+
+inductive TimestampColumnError where
+  | notTemporalColumn
+  | notInt64Column (actual : Formats.Feather.V1.ValueType)
+  /-- Metadata or timezone-policy rejection before any present row is decoded. -/
+  | metadata (cause : DecodeError)
+  | row (index : Nat) (cause : DecodeError)
+  deriving DecidableEq, Repr
+
+def observeTimestampCells (unit : TickUnit) :
+    Nat → List (Option Scalar) → Except TimestampColumnError (List (Option Instant))
+  | _, [] => .ok []
+  | index, none :: rest =>
+    (List.cons none) <$> observeTimestampCells unit (index + 1) rest
+  | index, some (.int64 payload) :: rest =>
+    (List.cons (some (Ticks.ofInt64 .utcInstant unit payload).denote)) <$>
+      observeTimestampCells unit (index + 1) rest
+  | index, some other :: _ => .error (.row index (.unexpectedFeatherScalar other))
+
+/-- Observe one checked mixed Feather V1 timestamp column as ordered nullable
+canonical `Instant` values, preserving the raw timestamp metadata exactly.
+Date and time columns stay outside this instant observation. -/
+def observeTimestampColumn (policy : TimezonePolicy) (column : Physical.PhysicalColumn) :
+    Except TimestampColumnError TimestampColumnObservation :=
+  match column.cells with
+  | .temporal temporal rawCells =>
+    if column.type = .int64 then do
+      let metadata ← (toArrowMetadata temporal).mapError .metadata
+      let _ ← (Arrow.checkInstantMetadata policy metadata).mapError .metadata
+      let cells ← observeTimestampCells metadata.unit 0 rawCells
+      return ⟨column.name, temporal, cells⟩
+    else
+      .error (.notInt64Column column.type)
+  | .fixed _ => .error .notTemporalColumn
+  | .variable _ => .error .notTemporalColumn
+  | .category _ _ _ => .error .notTemporalColumn
+
+inductive TableTimestampColumnError where
+  | missingColumn (index : Nat)
+  | column (index : Nat) (cause : TimestampColumnError)
+  deriving DecidableEq, Repr
+
+/-- Observe one timestamp column by position from a mixed Feather V1 physical
+or canonical table observation. The input list keeps metadata order exactly. -/
+def observeTimestampColumnAt (policy : TimezonePolicy) (index : Nat)
+    (columns : List Physical.PhysicalColumn) :
+    Except TableTimestampColumnError TimestampColumnObservation := do
+  let some column := columns[index]? | throw (.missingColumn index)
+  (observeTimestampColumn policy column).mapError (.column index ·)
+
+/-- Checked failures while adapting a selected Feather V1 timestamp observation to
+existing nullable Arrow TIMESTAMP writer input. -/
+inductive ArrowObservationError where
+  | observe (cause : TableTimestampColumnError)
+  | metadata (cause : EncodeError)
+  | row (index : Nat) (cause : EncodeError)
+  deriving DecidableEq, Repr
+
+/-- Encode the observed nullable instants to the checked Arrow TIMESTAMP slot type
+for one existing binding, preserving row order and null placement. -/
+def toArrowSlots (policy : TimezonePolicy) (binding : Formats.Arrow.TimestampBatch.Binding) :
+    Nat → List (Option Instant) →
+      Except ArrowObservationError (Formats.Arrow.TimestampBatch.Column binding)
+  | _, [] => .ok []
+  | index, none :: rest => do
+      let tail ← toArrowSlots policy binding (index + 1) rest
+      return none :: tail
+  | index, some instant :: rest => do
+      let payload ← (Arrow.encodeInt64 policy binding.metadata instant).mapError (.row index ·)
+      let tail ← toArrowSlots policy binding (index + 1) rest
+      return some (binding.metadata.decode payload) :: tail
+
+/-- Adapt one executable Feather V1 timestamp observation to the existing nullable
+single-batch Arrow TIMESTAMP writer input. This precise profile always emits
+`binding.nullable = true`: the selected Feather V1 timestamp observation retains
+name, temporal metadata, ordered instants, and null placement, but not whether
+nulls were forbidden at the source. -/
+def toArrowObservation (policy : TimezonePolicy) (observed : TimestampColumnObservation) :
+    Except ArrowObservationError Formats.Arrow.TimestampBatch.Observation := do
+  let metadata ← (toEncodeArrowMetadata observed.metadata).mapError .metadata
+  let _ ← (Arrow.checkEncodeMetadata policy metadata).mapError .metadata
+  let binding : Formats.Arrow.TimestampBatch.Binding := ⟨observed.name, true, metadata⟩
+  let slots ← toArrowSlots policy binding 0 observed.cells
+  return ⟨binding, slots⟩
+
+/-- Run the executable selected Feather V1 timestamp-column observation and adapt
+that success to the existing nullable single-batch Arrow TIMESTAMP writer input. -/
+def observeTimestampColumnAtToArrowObservation (policy : TimezonePolicy) (index : Nat)
+    (columns : List Physical.PhysicalColumn) :
+    Except ArrowObservationError Formats.Arrow.TimestampBatch.Observation := do
+  let observed ← (observeTimestampColumnAt policy index columns).mapError .observe
+  toArrowObservation policy observed
+
+/-- Staged failures for the supported single selected Feather V1 timestamp →
+nullable single-batch Arrow IPC construction. -/
+inductive ArrowIpcError where
+  | read (cause : Formats.Feather.V1.Physical.ProfileError)
+  | observe (cause : TableTimestampColumnError)
+  | metadata (cause : EncodeError)
+  | row (index : Nat) (cause : EncodeError)
+  | writer (cause : Formats.Arrow.TimestampStream.Writer.Error)
+  deriving DecidableEq, Repr
+
+/-- Re-stage the existing direct-adapter errors without widening the supported
+nullable single-batch Arrow TIMESTAMP profile. -/
+def ArrowIpcError.ofObservation : ArrowObservationError → ArrowIpcError
+  | .observe cause => .observe cause
+  | .metadata cause => .metadata cause
+  | .row index cause => .row index cause
+
+/-- Read one Feather V1 file observation, select one timestamp column by index,
+adapt it to the existing nullable single-batch Arrow TIMESTAMP writer input,
+and emit modern Arrow IPC bytes. This is a narrow executable wrapper for the
+already-supported profile only; it is not a general Feather V1 ↔ Arrow
+transcoder. -/
+def emitTimestampColumnAtToArrowIpc {input : KBytes}
+    (limits : Formats.Arrow.ObservationLimits) (policy : TimezonePolicy) (index : Nat)
+    (framing : Formats.Feather.V1.LegacyFraming input) : Except ArrowIpcError KBytes := do
+  let columns ← (Formats.Feather.V1.Physical.readFile framing).mapError .read
+  let arrowObservation ←
+    (observeTimestampColumnAtToArrowObservation policy index columns).mapError ArrowIpcError.ofObservation
+  ((Formats.Arrow.TimestampStream.Writer.emit limits arrowObservation.binding
+      [arrowObservation.slots]).mapError .writer)
 
 end FeatherV1
 

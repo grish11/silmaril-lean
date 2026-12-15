@@ -50,9 +50,14 @@ Start with the [SQLite layer map](sqlite.md), then use the
 
 ## SQLite storage and file operations
 
+- **[Value images and reads](../formats/value-images.md)** — Tagged SQL values, fixed storage
+  kinds and NaN-free binary64 arithmetic.
+
 Follow a read across layers with the [interaction map](track-a-reading-map.md) and the
 [read bridge](sqlite-track-b/read-bridge.md).
 
+- **[SQLAR archives](sqlar.md)** — Checked archive edits, a Linux extraction contract, and a
+  native Lean command with standalone and SQLite shell argument grammars.
 - **[SQLite tables over numbered pages](sqlite-page-database.md)** — Typed table and database
   representations over fixed-size page arrays, ordered replay and trace projection laws.
 - **[Abstract SQLite VFS](sqlite-vfs.md)** — Dependent read-only and bounded read-write file

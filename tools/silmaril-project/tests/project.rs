@@ -44,7 +44,7 @@ fn golden_cases() {
         let tmp = tempfile::tempdir().unwrap();
         let sql = tmp.path().join("project.sql");
         let out = Command::new(env!("CARGO_BIN_EXE_silmaril-project"))
-            .args(["sqlite", "--dump", "dump.json", "--sql"])
+            .args(["sqlite", "--no-source-tree", "--dump", "dump.json", "--sql"])
             .arg(&sql)
             .arg("--db")
             .arg(tmp.path().join("project.sqlite"))

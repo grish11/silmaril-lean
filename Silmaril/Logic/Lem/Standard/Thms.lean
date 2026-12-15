@@ -196,6 +196,19 @@ theorem Linked.structural (d : Linked t ss) {s l x ascii ty}
       Library.Basic.Op.structural.Realized d.development.world.frame :=
   (Library.Basic.installed d.development (d.prepared.governsStructural scope) job).2
 
+/-- A supplemented policy may delegate just this numeric site to Standard. -/
+theorem Prepared.numberIn (a : Prepared t) {r fs s l x ty e}
+    (b : Elaboration.DevelopmentWith r a.types fs)
+    (job : Elaboration.Job.install s ⟨l, .spec x none ty⟩ e.publication ∈ b.files.jobs)
+    (found : a.numbers.lookup (s.key x.val) = some e)
+    (only : ∀ w v,
+      (r.declaration w s ⟨l, .spec x none ty⟩ e.publication v ∨
+        ∃ cs, r.declarationStep w s ⟨l, .spec x none ty⟩ e.publication v cs) →
+      (a.rules.declaration w s ⟨l, .spec x none ty⟩ e.publication v ∨
+        ∃ cs, a.rules.declarationStep w s ⟨l, .spec x none ty⟩ e.publication v cs)) :
+    Library.Numbers.Specifies a.numbers s e (.spec x none ty) ∧ e.Realized b.world.frame :=
+  Proofs.numberIn a b job found only
+
 /-- A published number operation denotes its selected catalogue value even
 after other imports. The catalogue keys exclude all competing installations. -/
 theorem Linked.number (d : Linked t ss) {s l x ty e}
@@ -203,7 +216,16 @@ theorem Linked.number (d : Linked t ss) {s l x ty e}
     (found : d.prepared.numbers.lookup (s.key x.val) = some e) :
     Library.Numbers.Specifies d.prepared.numbers s e (.spec x none ty) ∧
       e.Realized d.development.world.frame :=
-  Proofs.number d job found
+  d.prepared.numberIn d.development job found (fun _ _ h => h)
+
+/-- At a word catalogue key, any specification publishing the symbol
+must be governed by the selected word rules, even on a disabled target. -/
+theorem Prepared.wordSpec (a : Prepared t) {w v s l x ty} {e : Library.Word.Symbol}
+    (key : s.key x.val = e.key)
+    (h : a.rules.declaration w s ⟨l, .spec x none ty⟩ e.publication v ∨
+      ∃ cs, a.rules.declarationStep w s ⟨l, .spec x none ty⟩ e.publication v cs) :
+    Library.Word.Declaration a.backend (wordProfile a.size) a.types w s ⟨l, .spec x none ty⟩ e.publication v :=
+  Proofs.wordSpec a key h
 
 /-- Recover an enabled word binding in a combined development when
 the additional rules delegate this particular site to Standard. -/
@@ -265,6 +287,24 @@ theorem Linked.datatypes (d : Linked t ss) {k ds}
     (localWord : k = ["Machine_word"] → ∀ x, ds = [x] → Library.Word.opaque? (wordProfile d.prepared.size) x = none) :
     Datatype.Adapter.Declared d.prepared.groups d.development.world k ds :=
   Proofs.types d src localType localWord
+
+/-- Retain the precise promise and frame transition of a numeric specification. -/
+theorem Prepared.familySpec (a : Prepared t) {w s l x ascii ty p v}
+    (h : a.rules.declaration w s ⟨l, .spec x ascii ty⟩ p v ∨
+      ∃ cs, a.rules.declarationStep w s ⟨l, .spec x ascii ty⟩ p v cs)
+    (site : p.pendingFamily.isSome) :
+    Numeric.Adapter.Declaration t a.types w s (.spec x ascii ty) p v ∨
+      Numeric.Adapter.Constrained.Declaration t a.types w s (.spec x ascii ty) p v :=
+  Proofs.familySpec a h site
+
+/-- Project the numeric body rule at the actual preceding and succeeding frames. -/
+theorem Prepared.familyBinding (a : Prepared t) {w s l ts b p v}
+    (h : a.rules.declaration w s ⟨l, .value (.plain ts b)⟩ p v ∨
+      ∃ cs, a.rules.declarationStep w s ⟨l, .value (.plain ts b)⟩ p v cs)
+    (site : p.families ≠ []) :
+    Numeric.Adapter.Declaration t a.types w s (.value (.plain ts b)) p v ∨
+      Numeric.Adapter.Constrained.Declaration t a.types w s (.value (.plain ts b)) p v :=
+  Proofs.familyBinding a h site
 
 /-- The defining namespace, ordered parameters, written ranges and symbolic
 body determine the family profile, even after shadowing or re-export. -/
@@ -344,15 +384,73 @@ theorem Linked.printer (d : Linked t ss) {s l dst kind path xs rep pub}
       d.prepared.Printer w.frame s ⟨l, .directive (.termRep dst kind path xs rep)⟩ pub :=
   Proofs.printer d job
 
-/-- Every defined term representation outside the reported foreign sites
+open Elaboration Directives.Linker in
+/-- Every field transition uses the dedicated step and exactly its premises. -/
+theorem Prepared.fieldPolicy (a : Prepared t) {w v : Frame} {s : Scope} {d : Surface.Decl} {pub}
+    (form : Field.IsDirective d.val) :
+    ¬ a.rules.declaration w s d pub v ∧
+    ∀ cs, a.rules.declarationStep w s d pub v cs → Field.Step a.groups t w s d.val pub v cs :=
+  Proofs.fieldPolicy a form
+
+open Elaboration Directives.Linker in
+/-- Invert a field spelling at its actual lexical scope. Publication
+adds no value alias, even when a value has the same spelling. -/
+theorem Linked.fieldAscii (d : Linked t ss) {s l ts path name pub}
+    (job : Job.install s ⟨l, .directive (.asciiRep ts .field path name)⟩ pub ∈ d.development.files.jobs) :
+    ∃ k, s.visible.fieldAt (components path) = some k ∧ Directives.simpleAscii name ∧ pub = annotateKey k :=
+  Proofs.fieldAscii d job
+
+open Elaboration Directives.Linker in
+/-- At an external field job, recover the exact allocated slot, selector
+scheme and operands. A Lem body still lowers under the original scope
+in the final linked world. This gives no equation with the projection. -/
+theorem Linked.fieldRepresentation (d : Linked t ss) {s l dst path xs rep pub}
+    (job : Job.install s ⟨l, .directive (.termRep dst .field path xs rep)⟩ pub ∈ d.development.files.jobs) :
+    ∃ q : Field.Subject d.prepared.groups t s path xs rep, pub = annotateKey q.key ∧
+      (Field.tokenOnly rep ∨ ∃ (e : Surface.Expr) (b : Body d.development.world.frag q.sig.scheme),
+        rep = .replacement e ∧ Lowers d.development.world s.visible q.sig.params [] Fin.elim0
+          (Field.template xs e).val q.sig.result b.erase) :=
+  Proofs.fieldRepresentation d job
+
+/-- Exhaustive split for defined, internal representations. The second
+case identifies precisely the job consumed by `Directives.Linker.Sized.linked`. -/
+theorem Linked.replacement_cases (d : Linked t ss) {s l dst kind path xs rep pub}
+    (job : Elaboration.Job.install s ⟨l, .directive (.termRep dst kind path xs rep)⟩ pub ∈ d.development.files.jobs)
+    (defined : rep ≠ .undefined)
+    (internal : Elaboration.Job.install s ⟨l, .directive (.termRep dst kind path xs rep)⟩ pub ∉ d.foreignSites) :
+    (pub.families = [] ∧ Directives.Linker.Realized t s (.directive (.termRep dst kind path xs rep)) pub d.development.world) ∨
+      ∃ e x, kind = .function ∧ rep = .replacement e ∧ pub = {families := [x]} := by
+  apply Proofs.replacement_cases d job defined
+  simpa [Linked.foreignSites, job, foreignSite] using internal
+
+/-- Every ordinary defined term representation outside the reported foreign sites
 has a lowering of the original replacement and an equation at every assignment. -/
 theorem Linked.replacement (d : Linked t ss) {s l dst kind path xs rep pub}
     (job : Elaboration.Job.install s ⟨l, .directive (.termRep dst kind path xs rep)⟩ pub ∈ d.development.files.jobs)
     (defined : rep ≠ .undefined)
-    (internal : Elaboration.Job.install s ⟨l, .directive (.termRep dst kind path xs rep)⟩ pub ∉ d.foreignSites) :
+    (internal : Elaboration.Job.install s ⟨l, .directive (.termRep dst kind path xs rep)⟩ pub ∉ d.foreignSites)
+    (ordinary : pub.families = []) :
     Directives.Linker.Realized t s (.directive (.termRep dst kind path xs rep)) pub d.development.world := by
-  apply Proofs.replacement d job defined
-  simpa [Linked.foreignSites, job, foreignSite] using internal
+  rcases d.replacement_cases job defined internal with ⟨_, value⟩ | ⟨_, _, _, _, rfl⟩
+  · exact value
+  · cases ordinary
+
+/-- Size-polymorphic replacements have one equation for each admitted
+assignment. They do not allocate an ordinary rank-one symbol. -/
+theorem Prepared.familyRepresentation (a : Prepared t) {w s l dst id xs e p v}
+    (h : a.rules.declaration w s ⟨l, .directive (.termRep dst .function id xs (.replacement e))⟩ p v ∨
+      ∃ cs, a.rules.declarationStep w s ⟨l, .directive (.termRep dst .function id xs (.replacement e))⟩ p v cs)
+    (internal : p.metadata = []) (sized : p.families ≠ []) :
+    Numeric.Adapter.Declaration t a.types w s (.directive (.termRep dst .function id xs (.replacement e))) p v :=
+  Proofs.familyRepresentation a h internal sized
+
+/-- An actual single-value publication by a function representation
+recovers the local promise, source checks and final symbol equation. -/
+theorem Linked.definesPromise (d : Linked t ss) {s l dst id xs e x}
+    (job : Elaboration.Job.install s ⟨l, .directive (.termRep dst .function id xs (.replacement e))⟩
+      {values := [x]} ∈ d.development.files.jobs) :
+    Directives.Linker.DefinesPromise t dst s x id xs e d.development.world :=
+  Proofs.definesPromise d job
 
 open Elaboration Directives.Linker in
 /-- An ordinary inline binding other than an unrestricted bare default has a

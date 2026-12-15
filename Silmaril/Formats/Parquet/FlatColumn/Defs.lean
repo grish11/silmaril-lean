@@ -154,7 +154,8 @@ callback may obtain the levels from the matched flat leaf. -/
       (.v2 h.numNulls h.numRows h.repetitionBytes h.definitionBytes (some h.isCompressed)))
   | .dictionary _ | .skipped _ => none
 
-private def admitPage {ε : Type} (codec : CodecProfile) (limits : Limits) (policy : Policy) (layout : Layout)
+/-- Check the header against the column policy before running any page callback. -/
+def admitPage {ε : Type} (codec : CodecProfile) (limits : Limits) (policy : Policy) (layout : Layout)
     (header : Page.Header) : Except (PageError ε) Unit := do
   if codec != .snappy && header.crc.isSome then throw .crcUnsupported
   if limits.maxPageBytes < header.compressedSize || limits.maxPageBytes < header.uncompressedSize then
@@ -203,7 +204,9 @@ The other profiles still reject a checksum during page admission. -/
     Except Page.Checksum.Error Page.Checksum.Status :=
   if codec == .snappy then Page.Checksum.verify limits.maxPageBytes source frame else .ok .absent
 
-private def runPage {α ε : Type} (codec : CodecProfile) (limits : Limits)
+/-- Check the checksum and callback output for one frame. The column reader
+checks header admission separately with `admitPage`. -/
+def runPage {α ε : Type} (codec : CodecProfile) (limits : Limits)
     (decode : DecodePage α ε) (leaf : Footer.SchemaElement)
     (metadata : Footer.ColumnMetadata) (source : Bytes) (frame : Page.Frame) :
     Except (PageError ε) (List (Option α)) := do

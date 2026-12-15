@@ -43,6 +43,7 @@ Slice 1 renders what `Decompile.Convert` produces:
 - branches and `return`;
 - `do`, `loop` and `if`;
 - type, import, global and function fields with attributes;
+- the converter’s named mutual struct pair in one explicit recursion group;
 - plain memory fields: an address type and explicit limits, with attributes but no page size,
   `shared` flag or data.
 
@@ -297,8 +298,26 @@ def importDecl (d : ImportDecl) : R String := do
   | .memory aty (some (lo, hi)) none false => pure (attrs ++ memoryDecl d.id aty lo hi)
   | _ => unsupported "this import"
 
+/-- The one struct shape emitted by the types-only converter. -/
+def isPairMember (target : String) : SubType → Bool
+  | ⟨.struct [⟨(x, ⟨false, .value (.ref ⟨true, .type_ y⟩)⟩), _⟩], none, true, none, none⟩ =>
+    x.desc == "next" && y.desc == target
+  | _ => false
+
+/-- Check both declarations and references against consecutive generated names.
+Only reconstructed decimal identifiers reach the output. -/
+def structPair (a b : Ident × SubType) : R String :=
+  let n := Nat.ofDigitChars 10 (a.1.desc.toList.drop 2) 0
+  let x := s!"t_{n}"
+  let y := s!"t_{n + 1}"
+  if a.1.desc == x && b.1.desc == y && isPairMember y a.2 && isPairMember x b.2 then
+    let line := fun name target => "    type " ++ name ++ " = { next: &?" ++ target ++ " };\n"
+    pure ("rec {\n" ++ line x y ++ line y x ++ "}\n")
+  else unsupported "recursion groups"
+
 def field : ModuleField Loc → R String
   | .type_ [⟨(x, s), _⟩] => do pure s!"type {x.desc} = {← subType s};\n"
+  | .type_ [a, b] => structPair a.desc b.desc
   | .type_ _ => unsupported "recursion groups"
   | .import_ m d => do pure s!"import {stringLit m.desc} {← importDecl d.desc}\n"
   | .global x isMut t init attrs => do

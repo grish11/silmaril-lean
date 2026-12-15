@@ -11,6 +11,21 @@ variable {P : Profile} {r : Rules} {D : TypeModel} {v : World}
   {ns : Namespace} {ps ls : List String} {Γ : Ctx ps.length ls.length}
   {e : Surface.ExprNode} {a : Ty ps.length} {code : Linked v.frag ps.length ls.length}
 
+theorem annotation_fits {f : Frame} (lib : Imports f) (obs : @Observations f.types)
+    {t : Surface.Ty} (h : letI := f.types; letI := obs; (lib.resolver ns ps obs).annotationAt? t a = some a) :
+    Annotation.Fits ns ps t a := by
+  let depth := t.span.stop.offset + 1
+  change ((lowerTypeIn ns ps depth t).toOption.map Subtype.val <|>
+    if (Annotation.check ns ps depth t a).isSome then some a else none) = some a at h
+  cases g : (lowerTypeIn ns ps depth t).toOption with
+  | some v =>
+    rw [g] at h
+    exact .inl (Option.some.inj h ▸ v.property)
+  | none =>
+    cases j : Annotation.check ns ps depth t a with
+    | none => simp [g, j] at h
+    | some ok => exact ok.down
+
 theorem origin_in (h : Lowers v ns ps ls Γ e a code) (hr : v.rules = some r) (only : GovernedExpr P r e)
     (he : needsStep e) : Origin P v ns ps ls Γ e a code := by
   cases h with
@@ -86,7 +101,7 @@ theorem definition_origin {k spec rhs} (h : Defines v k ns spec rhs) (hr : v.rul
   · cases no
 
 theorem declaration_after {w z : World} {s : Scope} {d : Surface.Decl} {p : Publication}
-    {c : Premise w.frag []} (h : declaration P w.frame s d p v.frame c) (f : Extension v z) :
+    {c : Premise w.frag ps} (h : declaration P w.frame s d p v.frame c) (f : Extension v z) :
     declaration P w.frame s d p z.frame c := by
   obtain ⟨lib, ev, src, rhs, hl, hd, a, pat, hp, u, hr, hg, ht, pub, hc, binds⟩ := h
   exact ⟨lib, ev, src, rhs, hl, f.types_eq.trans hd, a, pat, hp, u, hr, hg, ht, pub, hc, binds.map f⟩
@@ -105,7 +120,7 @@ theorem source_bindings_in {inputs : List Surface.File} (b : DevelopmentWith r D
   rcases rule with bad | ⟨cs, checked, children⟩
   · exact (only.direct bad).elim
   obtain ⟨c, rfl, spec⟩ := only.children checked
-  have rhs : Justified w s.visible c := children _ (.head _)
+  have rhs : Justified w s.visible c.child := children _ (.head _)
   refine ⟨w, i.extension.comp f, s, span, p, c, path, ok, fun x hx => (fresh x hx).1,
     rhs, ?_, declaration_after spec f⟩
   rw [Term.erase_map]

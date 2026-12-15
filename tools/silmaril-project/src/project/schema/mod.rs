@@ -298,6 +298,7 @@ macro_rules! table {
 
 // Each layer declares its record structs and tables; [`tables`] fixes the DDL order.
 pub mod artifacts;
+pub mod class_index;
 pub mod consequence;
 pub mod dag;
 pub mod formal;
@@ -310,6 +311,7 @@ pub mod models;
 pub mod records;
 pub mod relational;
 pub mod rooms;
+pub mod source_tree;
 pub mod values;
 
 pub use artifacts::*;

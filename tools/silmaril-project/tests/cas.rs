@@ -135,6 +135,7 @@ fn dump_projection_car_and_materialization() {
         "pack",
         "--dir",
         fixture.to_str().unwrap(),
+        "--no-source-tree",
         "--dump",
         "dump.json",
         "--store",
@@ -1746,6 +1747,7 @@ fn site_record_golden_vectors() {
         "pack",
         "--dir",
         root.to_str().unwrap(),
+        "--no-source-tree",
         "--dump",
         "dump.json",
     ];

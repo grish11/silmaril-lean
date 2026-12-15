@@ -4,9 +4,12 @@
 from copy import deepcopy
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/acl2-x86isa"))
 from check_closure_dependencies import FIXTURE, analyse, check, context, encode, read_graph
+from check_dependencies import CORPUS, RUN_SOURCE
+from check_frontier_dependencies import AUDIT, SOURCE
 
 
 def reject(action, diagnostic):
@@ -18,9 +21,31 @@ def reject(action, diagnostic):
         raise AssertionError(f"mutation accepted, expected {diagnostic}")
 
 
+def check_repeated_reads(data):
+    read_graph(data)["declarations"].clear()
+    assert encode(read_graph(data)) == data
+
+    # Keep the graph and paths unchanged while replacing each supporting input.
+    read_bytes = Path.read_bytes
+    for target, diagnostic in [
+        (CORPUS / "manifest.json", "step manifest differs"),
+        (CORPUS / "step-body.json", "step body differs"),
+        (RUN_SOURCE, "X86-RUN evidence changed"),
+        (AUDIT, "frontier audit differs"),
+    ]:
+        def changed(path):
+            return read_bytes(path) + (b" " if path == target else b"")
+
+        with patch.object(Path, "read_bytes", changed):
+            reject(lambda: read_graph(data), diagnostic)
+    with patch.object(Path, "read_text", return_value=SOURCE.read_text(encoding="utf-8") + " "):
+        reject(lambda: read_graph(data), "canonical step source differs")
+
+
 def main():
     evidence = context()
     data = FIXTURE.read_bytes()
+    check_repeated_reads(data)
     original = read_graph(data)
     assert encode(original) == data
     indices = {tuple(row["id"][1:]): i for i, row in enumerate(original["declarations"])}

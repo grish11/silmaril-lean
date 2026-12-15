@@ -3,6 +3,7 @@ module
 public import Silmaril.Logic.Lem.Elaboration.Thms
 public import Silmaril.Logic.Lem.Indreln.Source.Adapter.Defs
 public import Silmaril.Logic.Lem.Indreln.Source.Adapter.Generated.Thms
+public import Silmaril.Logic.Lem.Indreln.Source.Adapter.Result.Keys.Thms
 public import Silmaril.Logic.Lem.Indreln.Source.Adapter.Witness.Prepare
 public import Silmaril.Logic.Lem.Indreln.Source.Check
 public import Silmaril.Logic.Lem.Indreln.Generation.Predicate.Thms
@@ -21,6 +22,31 @@ open Elaboration (Scope World Key Entry Frame Publication Rules Primitives)
 
 variable {w : World} {s : Scope} {rs : List Surface.Relation} {rules : List Surface.Rule}
   (b : Linked (environment s) w s rs rules)
+
+/-- Additional groupings come from original checker or function
+requests on a typed relation header. -/
+theorem publication_schemeKey {item} (h : item ∈ (publication s rs rules).schemeKeys) :
+    (∃ r ∈ rs, ∃ k : CheckerKey s r, k.binding = item) ∨
+    (∃ r ∈ rs, ∃ j, ∃ k : FunctionKey s r j, k.binding = item) :=
+  Proofs.publication_schemeKey h
+
+/-- Specialization to groups that request no functions. -/
+theorem publication_checkerKey {item} (h : item ∈ (publication s rs rules).schemeKeys)
+    (no : ∀ r ∈ rs, r.functions = []) :
+    ∃ r ∈ rs, ∃ k : CheckerKey s r, k.binding = item := by
+  rcases publication_schemeKey h with hc | ⟨r, hr, j, _⟩
+  · exact hc
+  · exact (j.cast (congrArg List.length (no r hr))).elim0
+
+/-- At an installed name both scopes retain the original promise, if
+present, and otherwise select exactly the published grouping. -/
+theorem installed_slot {x : String} (d : Surface.DeclNode)
+    (hx : x ∈ (publication s rs rules).values) :
+    let p := publication s rs rules
+    let out := s.install p d
+    out.visible.schemeSlot (s.key x) = some (s.promisedKey x <|> p.schemeKeys.lookup x) ∧
+      out.exports.schemeSlot (s.key x) = some (s.promisedKey x <|> p.schemeKeys.lookup x) :=
+  Proofs.installed_slot d hx
 
 theorem fresh (ha : Advertised b) (k c) (h : lookup b k = some c) : w.lookup k = none :=
   Proofs.fresh b ha k c h
@@ -49,12 +75,26 @@ theorem symbolEq_iff (ha : Advertised b) (ty : Scheme) (x y : (fragment b).Const
     (symbolEq b ha ty x y).isSome ↔ x = y :=
   Fragment.SymbolEq.ofDecidable_iff _ ty x y
 
+/-- The previous frame fixes the interpretation of guards and operands,
+including the data and list primitives used before installation. -/
+theorem represents_of_justified {t span ts pub v u}
+    (h : Justified t w.frame s ⟨span, .relations ts rs rules⟩ pub v.frame)
+    (ext : Elaboration.Extension v u) :
+    ∃ (prev : World) (l : Linked (environment s) prev s rs rules),
+      w.frame = prev.frame ∧ Advertised l ∧ Represents l u.frame :=
+  Proofs.represents_of_justified h ext
+
 theorem policy_owns (t : Surface.Target) : OwnsRelations (policy t) :=
   fun _ _ _ _ _ _ _ _ h => h.resolve_right fun ⟨_, bad⟩ => bad
 
 theorem OwnsRelations.union {l r : Rules} (hl : OwnsRelations l) (hr : OwnsRelations r)
     (eq : l.target = r.target) : OwnsRelations (l.union r eq) :=
   Proofs.owns_union hl hr eq
+
+theorem realized_of_justified {t span ts pub v u}
+    (h : Justified t w.frame s ⟨span, .relations ts rs rules⟩ pub v.frame)
+    (ext : Elaboration.Extension v u) : Realized u s.path rs rules :=
+  Proofs.realized_of_justified h ext
 
 /-- Every active source occurrence reaches the final designated model
 with the full set of typed symbols and their rule semantics. -/
@@ -73,6 +113,18 @@ theorem Represents.sentences {v : Frame} (h : Represents b v) :
       ∀ p : Sentence (w.frag.sum (fragment b)),
         (p.map f).holds ⟨v.types, v.runtime⟩ ↔ p.holds ⟨w.types, @Model.sum w.types _ _ w.runtime Y⟩ :=
   Proofs.sentences b h
+
+variable {b} in
+/-- Read the installed predicate directly from the source-indexed clauses. -/
+theorem Interprets.guards_iff {Y : @Model w.types (fragment b)} (h : Interprets b Y)
+    (only : GuardsOnly rs rules) (δ : TyEnv b.ps.length) (i : Fin rs.length) (xs : Args w.types b.sig δ i) :
+    letI := w.types
+    Binders.applyPred (b.sig i).types (Y _ (.rel i) δ) xs = true ↔ ∃ k ρ,
+      Generation.guards w.runtime δ ρ (b.clauses k).premise = true ∧
+        (b.clauses k).head.fact w.runtime δ ρ = ⟨i, xs⟩ := by
+  let _ := w.types
+  rw [h.1 i δ, ← Compile.value_eq, Compile.eval_declaration]
+  exact b.guards_iff w.runtime δ only i xs
 
 variable {b} in
 /-- The expanded internal HOL declaration denotes the installed predicate. -/
@@ -190,6 +242,19 @@ theorem preserved (ha : Advertised b) {v : World} (ext : Elaboration.Extension (
     Interprets b (@Model.reduct w.types _ _ (Hom.right.comp ext.hom) (v.runtimeAt ext.types_eq)) := by
   exact (congrArg (Interprets b) ((p.package ha).agreement ext)).mpr p.interprets
 
+/-- A later world uses the very same result and witness encodings at
+every type assignment. Each name comes from the linked request or rule. -/
+theorem generated_at (ha : Advertised b) {v : World} (ext : Elaboration.Extension (w.install (p.package ha)) v)
+    (hg : generates rs) (x : Item b) :
+    let ty : Scheme := ⟨b.ps.length, x.type⟩
+    let c := (Hom.right.comp ext.hom) ty (.extra hg x)
+    v.lookup (s.key x.name) = some ⟨ty, c⟩ ∧
+      ∀ δ, Meaning b (p.carriers hg) w.runtime δ x (v.runtimeAt ext.types_eq ty c δ) := by
+  refine ⟨ext.lookup (p.installed_lookup ha ⟨_, .extra hg x⟩), ?_⟩
+  exact fun δ => (congrArg (fun Y : @Model w.types (fragment b) =>
+    Meaning b (p.carriers hg) w.runtime δ x (Y _ (.extra hg x) δ)) ((p.package ha).agreement ext)).mpr
+    (p.generated_value hg x δ)
+
 end Program
 
 variable {r : Rules} {t : Surface.Target} {d : Surface.Decl} {pub : Publication}
@@ -258,15 +323,45 @@ structure Batch (t : Surface.Target) (w : World) (s : Scope) (d : Surface.Decl) 
   advertised : Advertised group.linked
   compatible : w.compatibleNames (lookup group.linked)
 
-def checkBatch (t : Surface.Target) (w : World) (s : Scope) (d : Surface.Decl) (pub : Publication) :
+def checkBatchCore (t : Surface.Target) (w : World) (s : Scope) (d : Surface.Decl) (pub : Publication)
+    (go? : Option (Reader w s.visible)) (generatedSchemes := false) :
     Elaboration.Check (Batch t w s d pub) := do
-  let a ← linkDecl (environment s) w s t d
+  let a ← linkDecl (environment s) w s t d (go? := go?)
+  if !generatedSchemes && generates a.members && !a.linked.ps.isEmpty then
+    Elaboration.reject d.span "polymorphic generation requires a scheme implementation"
   if he : pub = publication s a.members a.rules then
     if ha : Advertised a.linked then
       if hc : w.compatibleNames (lookup a.linked) then return ⟨a, he, ha, hc⟩
       else Elaboration.reject d.span "inductive symbols conflict with numeric families"
     else Elaboration.reject d.span "missing or conflicting generated symbols"
   else Elaboration.reject d.span "incorrect inductive publication"
+
+/-- A successful direct check is independent of the surrounding adapters.
+Groups requesting search also keep their original checks and diagnostics. -/
+def checkBatch (t : Surface.Target) (w : World) (s : Scope) (d : Surface.Decl) (pub : Publication)
+    (go? : Option (Reader w s.visible) := none) (generatedSchemes := false) :
+    Elaboration.Check (Batch t w s d pub) :=
+  let direct := checkBatchCore t w s d pub none generatedSchemes
+  match go? with
+  | none => direct
+  | some go =>
+    match direct with
+    | .ok g => .ok g
+    | .error e =>
+      match d.val with
+      | .relations _ rs _ =>
+        if NoModes rs then checkBatchCore t w s d pub (some go) generatedSchemes else .error e
+      | _ => .error e
+
+theorem checkBatch_preserved {g : Batch t w s d pub} (checked : checkBatch t w s d pub = .ok g)
+    (go : Reader w s.visible) : checkBatch t w s d pub (some go) = .ok g := by
+  change checkBatchCore t w s d pub none = .ok g at checked
+  simp only [checkBatch, checked]
+
+theorem checkBatch_modes {ts} (hd : d.val = .relations ts rs rules) (hg : ¬ NoModes rs)
+    (go : Reader w s.visible) : checkBatch t w s d pub (some go) = checkBatch t w s d pub := by
+  simp only [checkBatch, hd, hg, ↓reduceIte]
+  cases checkBatchCore t w s d pub none <;> rfl
 
 def Batch.executable (g : Batch t w s d pub) (hp : (policy t).Included r) (hr : w.rules = some r)
     (realize : Realizer w.types) : Elaboration.Check (Elaboration.Installation w s d pub) := do
@@ -275,16 +370,17 @@ def Batch.executable (g : Batch t w s d pub) (hp : (policy t).Included r) (hr : 
   return installation hp hr g.group g.advertised g.published p
 
 def install (hp : (policy t).Included r) (hr : w.rules = some r)
-    (realize : Realizer w.types) (s : Scope) (d : Surface.Decl) (pub : Publication) :
+    (realize : Realizer w.types) (s : Scope) (d : Surface.Decl) (pub : Publication)
+    (go? : Option (Reader w s.visible) := none) :
     Elaboration.Check (Elaboration.Installation w s d pub) := do
-  let ⟨g⟩ ← (checkBatch t w s d pub).map ULift.up
+  let ⟨g⟩ ← (checkBatch t w s d pub go?).map ULift.up
   g.executable hp hr realize
 
 def hooksIn (hp : (policy t).Included r) (D : TypeModel)
     (realize : Realizer D := fun _ => none) : Elaboration.Hooks (some r) D where
   plan := plan
-  install w hr hd s d pub _ :=
-    if d.val matches .relations .. then some (install (w := w) hp hr (hd.symm ▸ realize) s d pub) else none
+  install w hr hd s d pub go :=
+    if d.val matches .relations .. then some (install (w := w) hp hr (hd.symm ▸ realize) s d pub (some go)) else none
 
 def adapter (t : Surface.Target) (D : TypeModel) (realize : Realizer D := fun _ => none) :
     Elaboration.Adapter (policy t) D :=

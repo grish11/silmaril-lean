@@ -380,6 +380,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "covalence-cas-vfs"
+version = "0.1.0-dev.12"
+source = "git+https://github.com/hiloopai/covalence.git?rev=050232b6f64c9e209cfa759955ecc5231692435e#050232b6f64c9e209cfa759955ecc5231692435e"
+dependencies = [
+ "blake3",
+ "covalence-cas-memory",
+ "covalence-cas-prolly",
+ "covalence-cas-trait",
+ "covalence-lib-cid",
+ "covalence-lib-dasl",
+ "covalence-lib-data",
+ "covalence-lib-error",
+ "rustix",
+]
+
+[[package]]
 name = "covalence-cas-xorb"
 version = "0.1.0-dev.12"
 source = "git+https://github.com/hiloopai/covalence.git?rev=050232b6f64c9e209cfa759955ecc5231692435e#050232b6f64c9e209cfa759955ecc5231692435e"
@@ -392,6 +408,21 @@ dependencies = [
  "covalence-lib-error",
  "fastcdc",
  "lz4_flex",
+]
+
+[[package]]
+name = "covalence-git-object"
+version = "0.1.0-dev.12"
+source = "git+https://github.com/hiloopai/covalence.git?rev=050232b6f64c9e209cfa759955ecc5231692435e#050232b6f64c9e209cfa759955ecc5231692435e"
+dependencies = [
+ "covalence-lib-cid",
+ "covalence-lib-data",
+ "covalence-lib-error",
+ "covalence-lib-git",
+ "hex",
+ "sha1",
+ "sha1dc",
+ "sha2",
 ]
 
 [[package]]
@@ -441,6 +472,16 @@ source = "git+https://github.com/hiloopai/covalence.git?rev=050232b6f64c9e209cfa
 dependencies = [
  "miette",
  "snafu",
+]
+
+[[package]]
+name = "covalence-lib-git"
+version = "0.1.0-dev.12"
+source = "git+https://github.com/hiloopai/covalence.git?rev=050232b6f64c9e209cfa759955ecc5231692435e#050232b6f64c9e209cfa759955ecc5231692435e"
+dependencies = [
+ "covalence-lib-cid",
+ "covalence-lib-error",
+ "hex",
 ]
 
 [[package]]
@@ -760,6 +801,12 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+
+[[package]]
+name = "hex"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "http"
@@ -1397,6 +1444,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha1dc"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c5b0ebf6537e3e8db8bb7d21ecb6d7399738c953c757945c6b95e46c4e95df7b"
+
+[[package]]
 name = "sha2"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1436,7 +1489,9 @@ dependencies = [
  "covalence-cas-prolly",
  "covalence-cas-redb",
  "covalence-cas-trait",
+ "covalence-cas-vfs",
  "covalence-cas-xorb",
+ "covalence-git-object",
  "covalence-lib-cid",
  "covalence-lib-dasl",
  "covalence-lib-data",
@@ -1444,6 +1499,7 @@ dependencies = [
  "data-encoding",
  "miette",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "sha1",

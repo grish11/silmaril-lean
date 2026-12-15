@@ -45,7 +45,7 @@ inductive PlainHead (w : World) (ns : Namespace) (ps ls : List String) {Γ : Ctx
       (τ : Fin f.arity → Core.Ty ps.length) :
       ls.finIdxOf? p.root.val = none → ns.Resolves (components p) x → w.familyAt x = some f →
       (TupleShape.clear ((f.scheme.body.erase ν).subst τ) ∨
-        Nonempty (InstanceKeys w ns ps ls δ xs ⟨f.arity, f.scheme.body.erase ν⟩ τ)) →
+        Nonempty (InstanceKeys w ns ps ls δ xs ⟨f.arity, f.scheme.body.erase ν⟩ τ (some p))) →
       PlainHead w ns ps ls δ p xs _ (.global ⟨_, f.symbol ν ok, τ⟩)
 
 def Calls.referenceAt (c : Calls w r) (δ : Shape.Locals Γ) (p : Surface.Path) (xs : List Surface.Expr)
@@ -56,6 +56,7 @@ def Calls.referenceAt (c : Calls w r) (δ : Shape.Locals Γ) (p : Surface.Path) 
     match h : w.familyAt x with
     | none => reject p.root.span "unknown numeric family"
     | some f =>
+      if Constrained.marked ns x then reject p.root.span "qualified family requires dictionary selection"
       let m ← select f.scheme [] (observe f.scheme.body ex) p.root.span
       let ν := fun i => (m.sizes i).eval Fin.elim0
       have ok := m.admitted Fin.elim0 (by simp [Satisfies])
@@ -64,7 +65,7 @@ def Calls.referenceAt (c : Calls w r) (δ : Shape.Locals Γ) (p : Surface.Path) 
       let u := c.checked p f ν ok τ free hx h
       if clear : TupleShape.clear (s.body.subst τ) then
         return ⟨u, .mk ν ok τ free hx h (.inl clear)⟩
-      let keys ← instanceKeys w ns ps ls δ xs s τ p.root.span 512
+      let keys ← instanceKeys w ns ps ls δ xs s τ p.root.span 512 (some p)
       return ⟨u, .mk ν ok τ free hx h (.inr ⟨keys⟩)⟩
   else reject p.root.span "shadowed numeric family"
 

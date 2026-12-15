@@ -46,6 +46,14 @@ theorem decode_specified_iff {bounds : Payload.Bounds} {codec : Payload.Codec}
         bounds.expectedSize ≤ bounds.outputLimit :=
   Proofs.Formats.Parquet.PageBody.decode_specified_iff complete
 
+/-- Exact raw Snappy expansion in the Parquet payload dispatcher, with both size checks. -/
+theorem decode_snappy_iff {bounds : Payload.Bounds} {input out : List UInt8} :
+    Payload.decode bounds 1 input = .ok out ↔
+      Compression.Snappy.Wire.Decodes input out ∧ input.length = bounds.compressedSize ∧
+        bounds.compressedSize ≤ bounds.compressedLimit ∧ out.length = bounds.expectedSize ∧
+        bounds.expectedSize ≤ bounds.outputLimit :=
+  Proofs.Formats.Parquet.PageBody.decode_snappy_iff
+
 /-- A prepared V1 page's whole body is the specified expansion of the stored body. -/
 theorem prepared_v1_holds {params : ScalarPage.Parameters} {limits : ScalarPage.Limits}
     {layout : FlatPage.Layout} {source : Silmaril.Formats.Bytes} {page : ScalarPage.Prepared}

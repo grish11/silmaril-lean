@@ -1,8 +1,12 @@
 module
 
 public import Silmaril.Formats.TimeSeriesTimestamp.Defs
+public import Silmaril.Formats.Arrow.TimestampStream.Thms
+public import Silmaril.Formats.Arrow.TimestampStream.Writer.Thms
+import Silmaril.Formats.Arrow.TimestampBatch.Thms
 import Silmaril.Formats.ColumnarTimestamp.Thms
 import Silmaril.Formats.DatetimeInterop.Thms
+import Silmaril.Formats.Feather.V1.Physical.Thms
 import Silmaril.Formats.ISO8601.UTCText.Thms
 import Silmaril.Numeric.Timestamp.Thms
 
@@ -581,6 +585,887 @@ theorem featherV1_decodeLocalCell_zoned {unitCode : Nat} {tz : String}
   obtain ⟨u, htu⟩ := hunit
   have hne : (tz != "") = true := bne_iff_ne.mpr htz
   simp [FeatherV1.decodeLocalCell, htu, hne]
+
+private theorem featherV1_observeTimestampCells_toOption {unit : TickUnit} :
+    ∀ (start : Nat) (rawCells : List (Option FeatherV1.Scalar)),
+      (FeatherV1.observeTimestampCells unit start rawCells).toOption =
+        rawCells.mapM (fun
+          | none => some none
+          | some (.int64 payload) =>
+              some (some (Ticks.ofInt64 .utcInstant unit payload).denote)
+          | some _ => none)
+  | start, [] => by
+      simp [FeatherV1.observeTimestampCells, Except.toOption]
+  | start, none :: rest => by
+      cases hrest : FeatherV1.observeTimestampCells unit (start + 1) rest with
+      | error err =>
+          have hto := featherV1_observeTimestampCells_toOption (unit := unit) (start + 1) rest
+          rw [hrest] at hto
+          simp [Except.toOption] at hto
+          simp [FeatherV1.observeTimestampCells, Except.toOption, hrest]
+          rw [← hto]
+          simp
+      | ok tail =>
+          have hto := featherV1_observeTimestampCells_toOption (unit := unit) (start + 1) rest
+          rw [hrest] at hto
+          simp [Except.toOption] at hto
+          simp [FeatherV1.observeTimestampCells, Except.toOption, hrest]
+          rw [← hto]
+          simp
+  | start, some scalar :: rest => by
+      cases scalar with
+      | int64 payload =>
+          cases hrest : FeatherV1.observeTimestampCells unit (start + 1) rest with
+          | error err =>
+              have hto := featherV1_observeTimestampCells_toOption (unit := unit) (start + 1) rest
+              rw [hrest] at hto
+              simp [Except.toOption] at hto
+              simp [FeatherV1.observeTimestampCells, Except.toOption, hrest]
+              rw [← hto]
+              simp
+          | ok tail =>
+              have hto := featherV1_observeTimestampCells_toOption (unit := unit) (start + 1) rest
+              rw [hrest] at hto
+              simp [Except.toOption] at hto
+              simp [FeatherV1.observeTimestampCells, Except.toOption, hrest]
+              rw [← hto]
+              simp
+      | int8 payload => simp [FeatherV1.observeTimestampCells, Except.toOption]
+      | int16 payload => simp [FeatherV1.observeTimestampCells, Except.toOption]
+      | int32 payload => simp [FeatherV1.observeTimestampCells, Except.toOption]
+      | uint8 payload => simp [FeatherV1.observeTimestampCells, Except.toOption]
+      | uint16 payload => simp [FeatherV1.observeTimestampCells, Except.toOption]
+      | uint32 payload => simp [FeatherV1.observeTimestampCells, Except.toOption]
+      | uint64 payload => simp [FeatherV1.observeTimestampCells, Except.toOption]
+      | bool payload => simp [FeatherV1.observeTimestampCells, Except.toOption]
+      | float32 payload => simp [FeatherV1.observeTimestampCells, Except.toOption]
+      | float64 payload => simp [FeatherV1.observeTimestampCells, Except.toOption]
+
+theorem featherV1_observeTimestampCells_eq_ok_iff {unit : TickUnit} {start : Nat}
+    {rawCells : List (Option FeatherV1.Scalar)} {observed : List (Option Instant)} :
+    FeatherV1.observeTimestampCells unit start rawCells = .ok observed ↔
+      rawCells.mapM (fun
+        | none => some none
+        | some (.int64 payload) =>
+            some (some (Ticks.ofInt64 .utcInstant unit payload).denote)
+        | some _ => none) = some observed := by
+  have hto := featherV1_observeTimestampCells_toOption (unit := unit) start rawCells
+  constructor
+  · intro h
+    rw [h] at hto
+    exact hto.symm
+  · intro h
+    have hsome : (FeatherV1.observeTimestampCells unit start rawCells).toOption = some observed :=
+      hto.trans h
+    cases hobs : FeatherV1.observeTimestampCells unit start rawCells with
+    | error err =>
+        simp [Except.toOption, hobs] at hsome
+    | ok observed' =>
+        simp [Except.toOption, hobs] at hsome
+        cases hsome
+        simp
+
+theorem featherV1_observeTimestampColumn_sound {policy : TimezonePolicy}
+    {column : Formats.Feather.V1.Physical.PhysicalColumn}
+    {observed : FeatherV1.TimestampColumnObservation} :
+    FeatherV1.observeTimestampColumn policy column = .ok observed →
+      ∃ metadata tz rawCells,
+        column.cells = .temporal observed.metadata rawCells ∧
+        column.type = .int64 ∧
+        observed.name = column.name ∧
+        FeatherV1.toArrowMetadata observed.metadata = .ok metadata ∧
+        Arrow.checkInstantMetadata policy metadata = .ok tz ∧
+        rawCells.mapM (fun
+          | none => some none
+          | some (.int64 payload) =>
+              some (some (Ticks.ofInt64 .utcInstant metadata.unit payload).denote)
+          | some _ => none) = some observed.cells := by
+  intro h
+  cases observed with
+  | mk name temporal cells =>
+      cases hcells : column.cells with
+      | fixed fixedCells =>
+          simp [FeatherV1.observeTimestampColumn, hcells] at h
+      | «variable» byteCells =>
+          simp [FeatherV1.observeTimestampColumn, hcells] at h
+      | category levels indices labels =>
+          simp [FeatherV1.observeTimestampColumn, hcells] at h
+      | temporal temporal' rawCells =>
+          by_cases htype : column.type = .int64
+          · cases hmd : FeatherV1.toArrowMetadata temporal' with
+            | error err =>
+                have herr : FeatherV1.observeTimestampColumn policy column = .error (.metadata err) := by
+                  unfold FeatherV1.observeTimestampColumn
+                  simp [hcells, htype, hmd]
+                  rfl
+                rw [herr] at h
+                simp at h
+            | ok metadata =>
+                cases htz : Arrow.checkInstantMetadata policy metadata with
+                | error err =>
+                    have herr : FeatherV1.observeTimestampColumn policy column = .error (.metadata err) := by
+                      simp [FeatherV1.observeTimestampColumn, hcells, htype, hmd, htz,
+                        bind, Except.bind, Except.mapError]
+                    rw [herr] at h
+                    simp at h
+                | ok tz =>
+                    cases hcellsOk : FeatherV1.observeTimestampCells metadata.unit 0 rawCells with
+                    | error err =>
+                        have herr : FeatherV1.observeTimestampColumn policy column = .error err := by
+                          simp [FeatherV1.observeTimestampColumn, hcells, htype, hmd, htz, hcellsOk,
+                            bind, Except.bind, Except.mapError]
+                        rw [herr] at h
+                        simp at h
+                    | ok cells' =>
+                        have hEq :
+                            (Except.ok (ε := FeatherV1.TimestampColumnError)
+                              ({ name := column.name, metadata := temporal', cells := cells' } :
+                                FeatherV1.TimestampColumnObservation)) =
+                            (Except.ok (ε := FeatherV1.TimestampColumnError)
+                              ({ name := name, metadata := temporal, cells := cells } :
+                                FeatherV1.TimestampColumnObservation)) := by
+                          simpa [FeatherV1.observeTimestampColumn, hcells, htype, hmd, htz, hcellsOk,
+                            bind, Except.bind, Except.mapError, pure, Except.pure] using h
+                        have hObs :
+                            ({ name := column.name, metadata := temporal', cells := cells' } :
+                              FeatherV1.TimestampColumnObservation) =
+                            ({ name := name, metadata := temporal, cells := cells } :
+                              FeatherV1.TimestampColumnObservation) := by
+                          injection hEq
+                        injection hObs with hname htemporal hEqCells
+                        subst htemporal
+                        have hmap' := (featherV1_observeTimestampCells_eq_ok_iff
+                          (unit := metadata.unit) (start := 0) (rawCells := rawCells) (observed := cells')).mp
+                          hcellsOk
+                        cases hEqCells
+                        refine ⟨metadata, tz, rawCells, rfl, htype, hname.symm, hmd, htz, ?_⟩
+                        exact hmap'
+          · have herr : FeatherV1.observeTimestampColumn policy column =
+                .error (.notInt64Column column.type) := by
+                simp [FeatherV1.observeTimestampColumn, hcells, htype]
+            rw [herr] at h
+            simp at h
+
+
+theorem featherV1_observeTimestampColumn_complete {policy : TimezonePolicy}
+    {name : String} {temporal : FeatherV1.Temporal}
+    {rawCells : List (Option FeatherV1.Scalar)} {metadata : Arrow.Metadata} {tz : String}
+    {cells : List (Option Instant)}
+    (hmd : FeatherV1.toArrowMetadata temporal = .ok metadata)
+    (htz : Arrow.checkInstantMetadata policy metadata = .ok tz)
+    (hmap : rawCells.mapM (fun
+      | none => some none
+      | some (.int64 payload) =>
+          some (some (Ticks.ofInt64 .utcInstant metadata.unit payload).denote)
+      | some _ => none) = some cells) :
+    FeatherV1.observeTimestampColumn policy ⟨name, .int64, .temporal temporal rawCells⟩ =
+      .ok ⟨name, temporal, cells⟩ := by
+  have hcellsOk := (featherV1_observeTimestampCells_eq_ok_iff
+    (unit := metadata.unit) (start := 0) (rawCells := rawCells) (observed := cells)).mpr hmap
+  simp [FeatherV1.observeTimestampColumn, hmd, htz, hcellsOk,
+    bind, Except.bind, Except.mapError]
+  rfl
+
+theorem featherV1_observeTimestampColumn_notInt64 {policy : TimezonePolicy}
+    {name : String} {type : Formats.Feather.V1.ValueType}
+    {temporal : FeatherV1.Temporal} {rawCells : List (Option FeatherV1.Scalar)}
+    (htype : type ≠ .int64) :
+    FeatherV1.observeTimestampColumn policy ⟨name, type, .temporal temporal rawCells⟩ =
+      .error (.notInt64Column type) := by
+  simp [FeatherV1.observeTimestampColumn, htype]
+
+theorem featherV1_observeTimestampColumn_policy_rejects {policy : TimezonePolicy}
+    {name : String} {temporal : FeatherV1.Temporal}
+    {rawCells : List (Option FeatherV1.Scalar)} {metadata : Arrow.Metadata} {err : DecodeError}
+    (hmd : FeatherV1.toArrowMetadata temporal = .ok metadata)
+    (hpolicy : Arrow.checkInstantMetadata policy metadata = .error err) :
+    FeatherV1.observeTimestampColumn policy ⟨name, .int64, .temporal temporal rawCells⟩ =
+      .error (.metadata err) := by
+  simp [FeatherV1.observeTimestampColumn, hmd, hpolicy,
+    bind, Except.bind, Except.mapError]
+
+theorem featherV1_observeTimestampColumnAt_readFile_sound {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {observed : FeatherV1.TimestampColumnObservation} :
+    (match Formats.Feather.V1.Physical.readFile framing with
+    | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+    | .error _ => .error (.missingColumn index)) = .ok observed →
+      ∃ table cells observation metadata tz rawCells,
+        Formats.Feather.V1.Physical.Wire framing table cells observation ∧
+        observation[index]? =
+          some ⟨observed.name, .int64, .temporal observed.metadata rawCells⟩ ∧
+        FeatherV1.toArrowMetadata observed.metadata = .ok metadata ∧
+        Arrow.checkInstantMetadata policy metadata = .ok tz ∧
+        rawCells.mapM (fun
+          | none => some none
+          | some (.int64 payload) =>
+              some (some (Ticks.ofInt64 .utcInstant metadata.unit payload).denote)
+          | some _ => none) = some observed.cells := by
+  intro h
+  cases hread : Formats.Feather.V1.Physical.readFile framing with
+  | error err =>
+      simp [hread] at h
+  | ok observation =>
+      rw [hread] at h
+      rcases Formats.Feather.V1.Physical.readFile_sound hread with ⟨table, cells, wire⟩
+      have hobs : FeatherV1.observeTimestampColumnAt policy index observation = .ok observed := by
+        simpa using h
+      unfold FeatherV1.observeTimestampColumnAt at hobs
+      cases hcol : observation[index]? with
+      | none =>
+          simp [hcol] at hobs
+      | some column =>
+          rw [hcol] at hobs
+          cases hcolres : FeatherV1.observeTimestampColumn policy column with
+          | error err =>
+              simp [Except.mapError, hcolres] at hobs
+          | ok observed' =>
+              have hobserved : observed' = observed := by
+                simpa [Except.mapError, hcolres] using hobs
+              subst observed'
+              rcases featherV1_observeTimestampColumn_sound hcolres with
+                ⟨metadata, tz, rawCells, hcells, htype, hname, hmd, htz, hmap⟩
+              have hcolumn : column = ⟨observed.name, .int64, .temporal observed.metadata rawCells⟩ := by
+                cases column
+                simp at hcells htype hname ⊢
+                subst hcells
+                subst htype
+                symm at hname
+                subst hname
+                simp
+              refine ⟨table, cells, observation, metadata, tz, rawCells, wire, ?_, hmd, htz, hmap⟩
+              simpa [hcolumn] using hcol
+
+
+theorem featherV1_observeTimestampColumnAt_readFile_complete {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {observed : FeatherV1.TimestampColumnObservation}
+    {table : Formats.Feather.V1.Table} {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {metadata : Arrow.Metadata} {tz : String}
+    {rawCells : List (Option FeatherV1.Scalar)}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hindex : observation[index]? =
+      some ⟨observed.name, .int64, .temporal observed.metadata rawCells⟩)
+    (hmd : FeatherV1.toArrowMetadata observed.metadata = .ok metadata)
+    (htz : Arrow.checkInstantMetadata policy metadata = .ok tz)
+    (hmap : rawCells.mapM (fun
+      | none => some none
+      | some (.int64 payload) =>
+          some (some (Ticks.ofInt64 .utcInstant metadata.unit payload).denote)
+      | some _ => none) = some observed.cells) :
+    (match Formats.Feather.V1.Physical.readFile framing with
+    | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+    | .error _ => .error (.missingColumn index)) = .ok observed := by
+  have hcomplete := Formats.Feather.V1.Physical.readFile_complete wire
+  have hcolumn : FeatherV1.observeTimestampColumn policy
+      ⟨observed.name, .int64, .temporal observed.metadata rawCells⟩ = .ok observed :=
+    featherV1_observeTimestampColumn_complete hmd htz hmap
+  simp [hcomplete, FeatherV1.observeTimestampColumnAt, hindex, Except.mapError, hcolumn]
+
+private theorem arrow_kind_eq_utcInstant_of_checkInstant {policy : TimezonePolicy}
+    {metadata : Arrow.Metadata} {tz : String}
+    (htz : Arrow.checkInstantMetadata policy metadata = .ok tz) :
+    metadata.kind = .utcInstant := by
+  apply (Silmaril.Formats.ColumnarTimestamp.Arrow.Metadata.kind_eq_utcInstant_iff metadata).2
+  cases htime : metadata.timezone with
+  | none =>
+      have hnone : metadata.timezoneAnnotation = none := by
+        simp [Silmaril.Formats.ColumnarTimestamp.Arrow.Metadata.timezoneAnnotation, htime]
+      unfold Arrow.checkInstantMetadata at htz
+      rw [hnone] at htz
+      cases htz
+  | some name =>
+      by_cases hname : name = ""
+      · subst name
+        have hnone : metadata.timezoneAnnotation = none := by
+          simp [Silmaril.Formats.ColumnarTimestamp.Arrow.Metadata.timezoneAnnotation, htime]
+        unfold Arrow.checkInstantMetadata at htz
+        rw [hnone] at htz
+        cases htz
+      · exact ⟨name, rfl, hname⟩
+
+private theorem featherV1_present_instant_eq_arrow_slot {policy : TimezonePolicy}
+    {binding : Formats.Arrow.TimestampBatch.Binding} {payload : Int64}
+    {ticks : Formats.Arrow.TimestampBatch.Value binding} {tz : String}
+    (htz : Arrow.checkInstantMetadata policy binding.metadata = .ok tz)
+    (hdecode : binding.metadata.decode payload = ticks) :
+    (Ticks.ofInt64 .utcInstant binding.metadata.unit payload).denote =
+      (⟨ticks.denote.ticks⟩ : Instant) := by
+  subst ticks
+  have hkind : binding.metadata.kind = .utcInstant :=
+    arrow_kind_eq_utcInstant_of_checkInstant htz
+  apply congrArg Ticks.mk
+  rw [Silmaril.Formats.ColumnarTimestamp.Arrow.Metadata.decode, hkind]
+  simp [Ticks.denote]
+
+private theorem featherV1_arrowSlots_mapM {policy : TimezonePolicy}
+    {binding : Formats.Arrow.TimestampBatch.Binding}
+    {rawCells : List (Option FeatherV1.Scalar)}
+    {slots : Formats.Arrow.TimestampBatch.Column binding} {tz : String}
+    (htz : Arrow.checkInstantMetadata policy binding.metadata = .ok tz)
+    (hslots : List.Forall₂ (fun raw slot =>
+      match raw, slot with
+      | none, none => True
+      | some (.int64 payload), some ticks => binding.metadata.decode payload = ticks
+      | _, _ => False) rawCells slots) :
+    rawCells.mapM (fun
+      | none => some none
+      | some (.int64 payload) =>
+          some (some (Ticks.ofInt64 .utcInstant binding.metadata.unit payload).denote)
+      | some _ => none) =
+      some (slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))) := by
+  induction hslots with
+  | nil => rfl
+  | @cons raw slot raws slots hhead htail ih =>
+      cases raw with
+      | none =>
+          cases slot with
+          | none => simp [ih]
+          | some ticks => simp at hhead
+      | some scalar =>
+          cases scalar with
+          | int64 payload =>
+              cases slot with
+              | none => simp at hhead
+              | some ticks =>
+                  have hpresent :
+                      (Ticks.ofInt64 .utcInstant binding.metadata.unit payload).denote =
+                        (⟨ticks.denote.ticks⟩ : Instant) :=
+                    featherV1_present_instant_eq_arrow_slot
+                      (policy := policy) (binding := binding) htz hhead
+                  simp [ih, hpresent]
+          | int8 payload =>
+              cases slot <;> simp at hhead
+          | int16 payload =>
+              cases slot <;> simp at hhead
+          | int32 payload =>
+              cases slot <;> simp at hhead
+          | uint8 payload =>
+              cases slot <;> simp at hhead
+          | uint16 payload =>
+              cases slot <;> simp at hhead
+          | uint32 payload =>
+              cases slot <;> simp at hhead
+          | uint64 payload =>
+              cases slot <;> simp at hhead
+          | bool payload =>
+              cases slot <;> simp at hhead
+          | float32 payload =>
+              cases slot <;> simp at hhead
+          | float64 payload =>
+              cases slot <;> simp at hhead
+
+theorem featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowSlots {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {name : String} {temporal : FeatherV1.Temporal}
+    {rawCells : List (Option FeatherV1.Scalar)}
+    {binding : Formats.Arrow.TimestampBatch.Binding}
+    {slots : Formats.Arrow.TimestampBatch.Column binding}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hindex : observation[index]? = some ⟨name, .int64, .temporal temporal rawCells⟩)
+    (hmd : FeatherV1.toArrowMetadata temporal = .ok binding.metadata)
+    (hslots : List.Forall₂ (fun raw slot =>
+      match raw, slot with
+      | none, none => True
+      | some (.int64 payload), some ticks => binding.metadata.decode payload = ticks
+      | _, _ => False) rawCells slots) :
+    match Arrow.checkInstantMetadata policy binding.metadata with
+    | .ok _ =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .ok ⟨name, temporal, slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))⟩
+    | .error err =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .error (.column index (.metadata err)) := by
+  cases htz : Arrow.checkInstantMetadata policy binding.metadata with
+  | ok tz =>
+      have hmap := featherV1_arrowSlots_mapM (policy := policy) (binding := binding) htz hslots
+      let observed : FeatherV1.TimestampColumnObservation :=
+        ⟨name, temporal, slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))⟩
+      have hmap' : rawCells.mapM (fun
+          | none => some none
+          | some (.int64 payload) =>
+              some (some (Ticks.ofInt64 .utcInstant binding.metadata.unit payload).denote)
+          | some _ => none) = some observed.cells := by
+        simpa [observed] using hmap
+      simpa [observed] using featherV1_observeTimestampColumnAt_readFile_complete
+        (framing := framing) (policy := policy) (index := index)
+        (observed := observed)
+        (table := table) (cells := cells) (observation := observation)
+        (metadata := binding.metadata) (tz := tz) (rawCells := rawCells)
+        wire hindex hmd htz hmap'
+  | error err =>
+      have hcomplete := Formats.Feather.V1.Physical.readFile_complete wire
+      have hcolumn :
+          FeatherV1.observeTimestampColumn policy
+            ⟨name, .int64, .temporal temporal rawCells⟩ = .error (.metadata err) :=
+        featherV1_observeTimestampColumn_policy_rejects hmd htz
+      simp [hcomplete, FeatherV1.observeTimestampColumnAt, hindex, Except.mapError, hcolumn]
+
+private theorem featherV1_arrowEntries_agree_with_slots
+    {binding : Formats.Arrow.TimestampBatch.Binding} {validity : KBytes}
+    {rawCells : List (Option FeatherV1.Scalar)}
+    {entries : List (Formats.Arrow.TimestampBatch.Value binding × Nat)}
+    {slots : Formats.Arrow.TimestampBatch.Column binding}
+    (hraw : List.Forall₂ (fun raw entry =>
+      match raw with
+      | none => Formats.Arrow.Body.validAt validity entry.2 = some false
+      | some (.int64 payload) =>
+          Formats.Arrow.Body.validAt validity entry.2 = some true ∧
+            binding.metadata.decode payload = entry.1
+      | some _ => False) rawCells entries)
+    (hplaced : List.Forall₂ (Formats.Arrow.TimestampBatch.SlotWire validity) entries slots) :
+    List.Forall₂ (fun raw slot =>
+      match raw, slot with
+      | none, none => True
+      | some (.int64 payload), some ticks => binding.metadata.decode payload = ticks
+      | _, _ => False) rawCells slots := by
+  induction hraw generalizing slots with
+  | nil =>
+      cases hplaced
+      exact .nil
+  | @cons raw entry raws entries hhead htail ih =>
+      cases hplaced with
+      | @cons entry' slot entries' slots' hslot hplaced' =>
+          constructor
+          · cases raw with
+            | none =>
+                rcases hslot with ⟨valid, hvalid, hvalue⟩
+                have : valid = false := by
+                  have hsome : some valid = some false := by simpa [hvalid] using hhead.symm
+                  injection hsome
+                subst valid
+                have hslotnone : slot = none := by simpa using hvalue
+                simp [hslotnone]
+            | some scalar =>
+                cases scalar with
+                | int64 payload =>
+                    rcases hslot with ⟨valid, hvalid, hvalue⟩
+                    have hbit : Formats.Arrow.Body.validAt validity entry.2 = some true := hhead.1
+                    have : valid = true := by
+                      have hsome : some valid = some true := by simpa [hvalid] using hbit.symm
+                      injection hsome
+                    subst valid
+                    have hslotsome : slot = some entry.1 := by simpa using hvalue
+                    simpa [hslotsome] using hhead.2
+                | int8 payload => cases hhead
+                | int16 payload => cases hhead
+                | int32 payload => cases hhead
+                | uint8 payload => cases hhead
+                | uint16 payload => cases hhead
+                | uint32 payload => cases hhead
+                | uint64 payload => cases hhead
+                | bool payload => cases hhead
+                | float32 payload => cases hhead
+                | float64 payload => cases hhead
+          · exact ih hplaced'
+
+theorem featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowReadBatch {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.Limits}
+    {schemaMetadata recordMetadata body : KBytes}
+    {arrowObservation : Formats.Arrow.TimestampBatch.Observation}
+    {temporal : FeatherV1.Temporal}
+    {rawCells : List (Option FeatherV1.Scalar)}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hread : Formats.Arrow.TimestampBatch.readBatch limits schemaMetadata recordMetadata body =
+      .ok arrowObservation)
+    (hindex : observation[index]? =
+      some ⟨arrowObservation.binding.name, .int64, .temporal temporal rawCells⟩)
+    (hmd : FeatherV1.toArrowMetadata temporal = .ok arrowObservation.binding.metadata)
+    (hraw : ∀ {message view ticks},
+      Formats.Arrow.readMessage limits recordMetadata = .ok message →
+      Formats.Arrow.TimestampBatch.batchView limits arrowObservation.binding message body = .ok view →
+      arrowObservation.binding.metadata.decodeBufferLE view.node.length view.values = .ok ticks →
+      List.Forall₂ (fun raw entry =>
+        match raw with
+        | none => Formats.Arrow.Body.validAt view.validity entry.2 = some false
+        | some (.int64 payload) =>
+            Formats.Arrow.Body.validAt view.validity entry.2 = some true ∧
+              arrowObservation.binding.metadata.decode payload = entry.1
+        | some _ => False) rawCells ticks.zipIdx) :
+    match Arrow.checkInstantMetadata policy arrowObservation.binding.metadata with
+    | .ok _ =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .ok ⟨arrowObservation.binding.name, temporal,
+            arrowObservation.slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))⟩
+    | .error err =>
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) =
+          .error (.column index (.metadata err)) := by
+  obtain ⟨_, _, _, _, message, view, ticks,
+      _, _, hmessage, hview, hticks, hplaced, _, _⟩ :=
+    Formats.Arrow.TimestampBatch.readBatch_sound hread
+  have hslots := featherV1_arrowEntries_agree_with_slots
+    (binding := arrowObservation.binding) (validity := view.validity)
+    (rawCells := rawCells) (entries := ticks.zipIdx) (slots := arrowObservation.slots)
+    (hraw hmessage hview hticks) hplaced
+  exact
+    featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowSlots
+      (framing := framing) (policy := policy) (index := index)
+      (table := table) (cells := cells) (observation := observation)
+      (name := arrowObservation.binding.name) (temporal := temporal) (rawCells := rawCells)
+      (binding := arrowObservation.binding) (slots := arrowObservation.slots)
+      wire hindex hmd hslots
+
+theorem featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowEmit {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.ObservationLimits}
+    {binding : Formats.Arrow.TimestampBatch.Binding}
+    {slots : Formats.Arrow.TimestampBatch.Column binding}
+    {arrowWire : KBytes}
+    {temporal : FeatherV1.Temporal}
+    {rawCells : List (Option FeatherV1.Scalar)}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hemit : Formats.Arrow.TimestampStream.Writer.emit limits binding [slots] = .ok arrowWire)
+    (hindex : observation[index]? =
+      some ⟨binding.name, .int64, .temporal temporal rawCells⟩)
+    (hmd : FeatherV1.toArrowMetadata temporal = .ok binding.metadata)
+    (hslots : List.Forall₂ (fun raw slot =>
+      match raw, slot with
+      | none, none => True
+      | some (.int64 payload), some ticks => binding.metadata.decode payload = ticks
+      | _, _ => False) rawCells slots) :
+    Formats.Arrow.TimestampStream.read limits.ipc arrowWire = .ok ⟨binding, [slots]⟩ ∧
+      match Arrow.checkInstantMetadata policy binding.metadata with
+      | .ok _ =>
+          (match Formats.Feather.V1.Physical.readFile framing with
+          | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+          | .error _ => .error (.missingColumn index)) =
+            .ok ⟨binding.name, temporal,
+              slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant))⟩
+      | .error err =>
+          (match Formats.Feather.V1.Physical.readFile framing with
+          | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+          | .error _ => .error (.missingColumn index)) =
+            .error (.column index (.metadata err)) := by
+  refine ⟨?_, ?_⟩
+  · exact Formats.Arrow.TimestampStream.Writer.emit_roundtrip hemit
+  · exact
+      featherV1_observeTimestampColumnAt_readFile_agrees_with_arrowSlots
+        (framing := framing) (policy := policy) (index := index)
+        (table := table) (cells := cells) (observation := observation)
+        (name := binding.name) (temporal := temporal) (rawCells := rawCells)
+        (binding := binding) (slots := slots)
+        wire hindex hmd hslots
+
+private theorem arrow_encoded_slot_eq_instant {policy : TimezonePolicy}
+    {metadata : Arrow.Metadata} {instant : Instant} {payload : Int64} {tz : String}
+    (htz : Arrow.checkInstantMetadata policy metadata = .ok tz)
+    (henc : Arrow.encodeInt64 policy metadata instant = .ok payload) :
+    (⟨(metadata.decode payload).denote.ticks⟩ : Instant) = instant := by
+  have hcell : Arrow.encodeCell policy metadata instant = .ok (some payload) := by
+    simp [Arrow.encodeCell, henc, Except.map]
+  have hdec := arrow_decodeCell_encodeCell hcell
+  unfold Arrow.decodeCell at hdec
+  simp [htz, Bind.bind, Except.bind] at hdec
+  exact hdec
+
+private theorem featherV1_toArrowSlots_sound {policy : TimezonePolicy}
+    {binding : Formats.Arrow.TimestampBatch.Binding} {tz : String}
+    {start : Nat} {cells : List (Option Instant)}
+    {slots : Formats.Arrow.TimestampBatch.Column binding}
+    (htz : Arrow.checkInstantMetadata policy binding.metadata = .ok tz)
+    (hslots : FeatherV1.toArrowSlots policy binding start cells = .ok slots) :
+    cells = slots.map (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant)) := by
+  induction cells generalizing start slots with
+  | nil =>
+      simp [FeatherV1.toArrowSlots] at hslots
+      subst hslots
+      rfl
+  | cons cell rest ih =>
+      cases cell with
+      | none =>
+          cases htail : FeatherV1.toArrowSlots policy binding (start + 1) rest with
+          | error err =>
+              simp [FeatherV1.toArrowSlots, htail] at hslots
+          | ok tail =>
+              simp [FeatherV1.toArrowSlots, htail] at hslots
+              cases hslots
+              simpa using ih (start := start + 1) (slots := tail) htail
+      | some instant =>
+          cases henc : Arrow.encodeInt64 policy binding.metadata instant with
+          | error err =>
+              simp [FeatherV1.toArrowSlots, henc, Except.mapError] at hslots
+              cases hslots
+          | ok payload =>
+              cases htail : FeatherV1.toArrowSlots policy binding (start + 1) rest with
+              | error err =>
+                  simp [FeatherV1.toArrowSlots, henc, htail, Except.mapError] at hslots
+                  cases hslots
+              | ok tail =>
+                  simp [FeatherV1.toArrowSlots, henc, htail] at hslots
+                  cases hslots
+                  have hhead : (⟨(binding.metadata.decode payload).denote.ticks⟩ : Instant) = instant :=
+                    arrow_encoded_slot_eq_instant htz henc
+                  simp [hhead]
+                  simpa using ih (start := start + 1) (slots := tail) htail
+
+theorem featherV1_toArrowObservation_sound {policy : TimezonePolicy}
+    {observed : FeatherV1.TimestampColumnObservation}
+    {arrowObservation : Formats.Arrow.TimestampBatch.Observation}
+    (h : FeatherV1.toArrowObservation policy observed = .ok arrowObservation) :
+    ∃ tz,
+      arrowObservation.binding.name = observed.name ∧
+      arrowObservation.binding.nullable = true ∧
+      FeatherV1.toArrowMetadata observed.metadata = .ok arrowObservation.binding.metadata ∧
+      Arrow.checkInstantMetadata policy arrowObservation.binding.metadata = .ok tz ∧
+      observed.cells = arrowObservation.slots.map
+        (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant)) := by
+  cases hmdEnc : FeatherV1.toEncodeArrowMetadata observed.metadata with
+  | error err =>
+      have hobs : FeatherV1.toArrowObservation policy observed =
+          Except.error (FeatherV1.ArrowObservationError.metadata err) := by
+        unfold FeatherV1.toArrowObservation
+        rw [hmdEnc]
+        rfl
+      rw [hobs] at h
+      cases h
+  | ok metadata =>
+      let binding : Formats.Arrow.TimestampBatch.Binding := ⟨observed.name, true, metadata⟩
+      cases hcheckEnc : Arrow.checkEncodeMetadata policy metadata with
+      | error err =>
+          have hobs : FeatherV1.toArrowObservation policy observed =
+              Except.error (FeatherV1.ArrowObservationError.metadata err) := by
+            have hmd : Except.mapError FeatherV1.ArrowObservationError.metadata
+                (FeatherV1.toEncodeArrowMetadata observed.metadata) = Except.ok metadata := by
+              exact congrArg (Except.mapError FeatherV1.ArrowObservationError.metadata) hmdEnc
+            have hcheck : Except.mapError FeatherV1.ArrowObservationError.metadata
+                (Arrow.checkEncodeMetadata policy metadata) =
+                Except.error (FeatherV1.ArrowObservationError.metadata err) := by
+              exact congrArg (Except.mapError FeatherV1.ArrowObservationError.metadata) hcheckEnc
+            unfold FeatherV1.toArrowObservation
+            rw [hmd]
+            change
+              (do
+                let _ ← Except.mapError FeatherV1.ArrowObservationError.metadata
+                  (Arrow.checkEncodeMetadata policy metadata)
+                Formats.Arrow.TimestampBatch.Observation.mk
+                    { name := observed.name, nullable := true, metadata := metadata } <$>
+                  FeatherV1.toArrowSlots policy
+                    { name := observed.name, nullable := true, metadata := metadata } 0
+                    observed.cells) =
+                Except.error (FeatherV1.ArrowObservationError.metadata err)
+            rw [hcheck]
+            rfl
+          rw [hobs] at h
+          cases h
+      | ok tz =>
+          cases hslots : FeatherV1.toArrowSlots policy binding 0 observed.cells with
+          | error err =>
+              have hslots' : FeatherV1.toArrowSlots policy
+                  { name := observed.name, nullable := true, metadata := metadata } 0
+                  observed.cells = Except.error err := by
+                simpa [binding] using hslots
+              have hobs : FeatherV1.toArrowObservation policy observed = Except.error err := by
+                have hmd : Except.mapError FeatherV1.ArrowObservationError.metadata
+                    (FeatherV1.toEncodeArrowMetadata observed.metadata) = Except.ok metadata := by
+                  exact congrArg (Except.mapError FeatherV1.ArrowObservationError.metadata) hmdEnc
+                have hcheck : Except.mapError FeatherV1.ArrowObservationError.metadata
+                    (Arrow.checkEncodeMetadata policy metadata) = Except.ok tz := by
+                  exact congrArg (Except.mapError FeatherV1.ArrowObservationError.metadata) hcheckEnc
+                unfold FeatherV1.toArrowObservation
+                rw [hmd]
+                change
+                  (do
+                    let _ ← Except.mapError FeatherV1.ArrowObservationError.metadata
+                      (Arrow.checkEncodeMetadata policy metadata)
+                    Formats.Arrow.TimestampBatch.Observation.mk
+                        { name := observed.name, nullable := true, metadata := metadata } <$>
+                      FeatherV1.toArrowSlots policy
+                        { name := observed.name, nullable := true, metadata := metadata } 0
+                        observed.cells) =
+                    Except.error err
+                rw [hcheck, hslots']
+                rfl
+              rw [hobs] at h
+              cases h
+          | ok slots =>
+              have hslots' : FeatherV1.toArrowSlots policy
+                  { name := observed.name, nullable := true, metadata := metadata } 0
+                  observed.cells = Except.ok slots := by
+                simpa [binding] using hslots
+              have hobs : FeatherV1.toArrowObservation policy observed =
+                  Except.ok (⟨binding, slots⟩ : Formats.Arrow.TimestampBatch.Observation) := by
+                have hmd : Except.mapError FeatherV1.ArrowObservationError.metadata
+                    (FeatherV1.toEncodeArrowMetadata observed.metadata) = Except.ok metadata := by
+                  exact congrArg (Except.mapError FeatherV1.ArrowObservationError.metadata) hmdEnc
+                have hcheck : Except.mapError FeatherV1.ArrowObservationError.metadata
+                    (Arrow.checkEncodeMetadata policy metadata) = Except.ok tz := by
+                  exact congrArg (Except.mapError FeatherV1.ArrowObservationError.metadata) hcheckEnc
+                unfold FeatherV1.toArrowObservation
+                rw [hmd]
+                change
+                  (do
+                    let _ ← Except.mapError FeatherV1.ArrowObservationError.metadata
+                      (Arrow.checkEncodeMetadata policy metadata)
+                    Formats.Arrow.TimestampBatch.Observation.mk
+                        { name := observed.name, nullable := true, metadata := metadata } <$>
+                      FeatherV1.toArrowSlots policy
+                        { name := observed.name, nullable := true, metadata := metadata } 0
+                        observed.cells) =
+                    Except.ok (⟨binding, slots⟩ : Formats.Arrow.TimestampBatch.Observation)
+                rw [hcheck, hslots']
+                rfl
+              rw [hobs] at h
+              injection h with harrow
+              cases harrow
+              have hmd : FeatherV1.toArrowMetadata observed.metadata = .ok metadata :=
+                (featherV1_toArrow_iff_toEncode observed.metadata metadata).mpr hmdEnc
+              have htz : Arrow.checkInstantMetadata policy metadata = .ok tz :=
+                (arrow_checkInstant_iff_checkEncode policy metadata tz).mpr hcheckEnc
+              refine ⟨tz, rfl, rfl, hmd, htz, ?_⟩
+              exact featherV1_toArrowSlots_sound (binding := binding) htz hslots
+
+theorem featherV1_observeTimestampColumnAtToArrowObservation_observe_error
+    {policy : TimezonePolicy} {index : Nat}
+    {columns : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {err : FeatherV1.TableTimestampColumnError}
+    (h : FeatherV1.observeTimestampColumnAt policy index columns = .error err) :
+    FeatherV1.observeTimestampColumnAtToArrowObservation policy index columns =
+      .error (.observe err) := by
+  unfold FeatherV1.observeTimestampColumnAtToArrowObservation
+  rw [h]
+  rfl
+
+theorem featherV1_observeTimestampColumnAtToArrowEmit {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.ObservationLimits}
+    {arrowObservation : Formats.Arrow.TimestampBatch.Observation}
+    {arrowWire : KBytes}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (hadapt : FeatherV1.observeTimestampColumnAtToArrowObservation policy index observation =
+      .ok arrowObservation)
+    (hemit : Formats.Arrow.TimestampStream.Writer.emit limits
+      arrowObservation.binding [arrowObservation.slots] = .ok arrowWire) :
+    Formats.Arrow.TimestampStream.read limits.ipc arrowWire =
+        .ok ⟨arrowObservation.binding, [arrowObservation.slots]⟩ ∧
+      ∃ observed : FeatherV1.TimestampColumnObservation,
+        (match Formats.Feather.V1.Physical.readFile framing with
+        | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+        | .error _ => .error (.missingColumn index)) = .ok observed ∧
+        observed.name = arrowObservation.binding.name ∧
+        arrowObservation.binding.nullable = true ∧
+        FeatherV1.toArrowMetadata observed.metadata = .ok arrowObservation.binding.metadata ∧
+        observed.cells = arrowObservation.slots.map
+          (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant)) := by
+  have hcomplete := Formats.Feather.V1.Physical.readFile_complete wire
+  unfold FeatherV1.observeTimestampColumnAtToArrowObservation at hadapt
+  cases hobs : FeatherV1.observeTimestampColumnAt policy index observation with
+  | error err =>
+      simp [hobs, Except.mapError] at hadapt
+      cases hadapt
+  | ok observed =>
+      rw [hobs] at hadapt
+      obtain ⟨tz, hname, hnullable, hmd, _, hcells⟩ :=
+        featherV1_toArrowObservation_sound hadapt
+      refine ⟨Formats.Arrow.TimestampStream.Writer.emit_roundtrip hemit, ?_⟩
+      refine ⟨observed, ?_, hname.symm, hnullable, hmd, hcells⟩
+      simp [hcomplete, hobs]
+
+theorem featherV1_emitTimestampColumnAtToArrowIpc_readback {input : KBytes}
+    {framing : Formats.Feather.V1.LegacyFraming input} {policy : TimezonePolicy}
+    {index : Nat} {table : Formats.Feather.V1.Table}
+    {cells : List Formats.Feather.V1.Physical.Cells}
+    {observation : List Formats.Feather.V1.Physical.PhysicalColumn}
+    {limits : Formats.Arrow.ObservationLimits}
+    {arrowWire : KBytes}
+    (wire : Formats.Feather.V1.Physical.Wire framing table cells observation)
+    (h : FeatherV1.emitTimestampColumnAtToArrowIpc limits policy index framing = .ok arrowWire) :
+    ∃ arrowObservation : Formats.Arrow.TimestampBatch.Observation,
+      ∃ tz,
+        Formats.Arrow.TimestampStream.read limits.ipc arrowWire =
+            .ok ⟨arrowObservation.binding, [arrowObservation.slots]⟩ ∧
+          FeatherV1.observeTimestampColumnAtToArrowObservation policy index observation =
+            .ok arrowObservation ∧
+          ∃ observed : FeatherV1.TimestampColumnObservation,
+            (match Formats.Feather.V1.Physical.readFile framing with
+            | .ok columns => FeatherV1.observeTimestampColumnAt policy index columns
+            | .error _ => .error (.missingColumn index)) = .ok observed ∧
+            observed.name = arrowObservation.binding.name ∧
+            arrowObservation.binding.nullable = true ∧
+            FeatherV1.toArrowMetadata observed.metadata = .ok arrowObservation.binding.metadata ∧
+            Arrow.checkInstantMetadata policy arrowObservation.binding.metadata = .ok tz ∧
+            observed.cells = arrowObservation.slots.map
+              (Option.map fun ticks => (⟨ticks.denote.ticks⟩ : Instant)) := by
+  have hcomplete := Formats.Feather.V1.Physical.readFile_complete wire
+  have h' :
+      (do
+        let columns ← Except.ok observation
+        let arrowObservation ←
+          Except.mapError FeatherV1.ArrowIpcError.ofObservation
+            (FeatherV1.observeTimestampColumnAtToArrowObservation policy index columns)
+        Except.mapError FeatherV1.ArrowIpcError.writer
+          (Formats.Arrow.TimestampStream.Writer.emit limits arrowObservation.binding
+            [arrowObservation.slots])) = Except.ok arrowWire := by
+    simpa [FeatherV1.emitTimestampColumnAtToArrowIpc, hcomplete, Except.mapError] using h
+  cases hadapt : FeatherV1.observeTimestampColumnAtToArrowObservation policy index observation with
+  | error err =>
+      change (do
+          let arrowObservation ←
+            Except.mapError FeatherV1.ArrowIpcError.ofObservation
+              (FeatherV1.observeTimestampColumnAtToArrowObservation policy index observation)
+          Except.mapError FeatherV1.ArrowIpcError.writer
+            (Formats.Arrow.TimestampStream.Writer.emit limits arrowObservation.binding
+              [arrowObservation.slots])) = Except.ok arrowWire at h'
+      rw [hadapt] at h'
+      change Except.error (FeatherV1.ArrowIpcError.ofObservation err) = Except.ok arrowWire at h'
+      cases h'
+  | ok arrowObservation =>
+      change (do
+          let arrowObservation ←
+            Except.mapError FeatherV1.ArrowIpcError.ofObservation
+              (FeatherV1.observeTimestampColumnAtToArrowObservation policy index observation)
+          Except.mapError FeatherV1.ArrowIpcError.writer
+            (Formats.Arrow.TimestampStream.Writer.emit limits arrowObservation.binding
+              [arrowObservation.slots])) = Except.ok arrowWire at h'
+      rw [hadapt] at h'
+      change Except.mapError FeatherV1.ArrowIpcError.writer
+          (Formats.Arrow.TimestampStream.Writer.emit limits arrowObservation.binding
+            [arrowObservation.slots]) = Except.ok arrowWire at h'
+      cases hemit : Formats.Arrow.TimestampStream.Writer.emit limits
+          arrowObservation.binding [arrowObservation.slots] with
+      | error err =>
+          rw [hemit] at h'
+          change Except.error (FeatherV1.ArrowIpcError.writer err) = Except.ok arrowWire at h'
+          cases h'
+      | ok emitted =>
+          rw [hemit] at h'
+          change Except.ok emitted = Except.ok arrowWire at h'
+          cases h'
+          obtain ⟨hreadback, observed, hobs, hname, hnullable, hmd, hcells⟩ :=
+            featherV1_observeTimestampColumnAtToArrowEmit
+              (framing := framing) (policy := policy) (index := index)
+              (table := table) (cells := cells) (observation := observation)
+              (limits := limits) (arrowObservation := arrowObservation) (arrowWire := arrowWire)
+              wire hadapt hemit
+          have hobserve : FeatherV1.observeTimestampColumnAt policy index observation = .ok observed := by
+            simpa [hcomplete] using hobs
+          have hadaptObserved := hadapt
+          unfold FeatherV1.observeTimestampColumnAtToArrowObservation at hadaptObserved
+          rw [hobserve] at hadaptObserved
+          obtain ⟨tz, _, _, _, htz, _⟩ := featherV1_toArrowObservation_sound hadaptObserved
+          exact ⟨arrowObservation, tz, hreadback, rfl,
+            observed, hobs, hname, hnullable, hmd, htz, hcells⟩
 
 /-! ## SQLite laws -/
 

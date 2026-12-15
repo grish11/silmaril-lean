@@ -68,6 +68,50 @@ def quantifiedProjection? : (e : Surface.ExprNode) → Option {sig // Quantified
     else none
   | _ => none
 
+section
+open Core
+variable {w : World} {ns : Namespace} {e : Surface.ExprNode} {s : Scheme}
+
+theorem SchemeAlias.of_resolved {p : Surface.Path} {c : w.frag.Const s}
+    (r : Resolved w ns [] (.ident p) (.global c)) :
+    SchemeAlias w ns (.ident p) s (.global ⟨s, c, Ty.param⟩) := by
+  cases r with | global _ _ key sym => exact ⟨p, _, c, rfl, key, sym, rfl⟩
+
+theorem SchemeAlias.lowers {sig : Signature} {t : Body w.frag sig.scheme}
+    (h : SchemeAlias w ns e sig.scheme t.erase) :
+    Lowers w ns sig.params [] Fin.elim0 e sig.result t.erase := by
+  obtain ⟨p, k, c, rfl, res, found, eq⟩ := h
+  exact (Resolved.global c rfl res found).lowers t.erase_typed (by rw [eq]; rfl)
+
+/-- Called only after ordinary resolution, hook dispatch and failed
+principal inference. Decline ambiguous tuple groupings. The argument
+vector is fixed by the declaration, never inferred from the result. -/
+def schemeAlias? : (src : Surface.Expr) → {u // Resolved w ns [] src.val u} →
+    Option {d : Definition w ns src none // SchemeAlias w ns src.val d.sig.scheme d.body.term.erase}
+  | ⟨_, .ident p⟩, ⟨.global (s := sig) c, ok⟩ => do
+    guard (TupleShape.clear sig.body)
+    let a := asSignature (inferredNames sig.arity) sig (by simp [inferredNames])
+    guard (decide (a.val.params.Nodup ∧ ¬ a.val.UsesParams))
+    let r := Ref.mk sig c Ty.param
+    have hr : r.type = sig.body := sig.body.subst_id
+    let val : {b : Body w.frag sig // SchemeAlias w ns (.ident p) sig b.erase} :=
+      ⟨r.term hr, (r.erase_term hr).symm ▸ SchemeAlias.of_resolved ok⟩
+    let u : {b : Body w.frag a.val.scheme // SchemeAlias w ns (.ident p) a.val.scheme b.erase} :=
+      a.property.symm ▸ val
+    return ⟨⟨a.val, ⟨u.val, u.property.lowers⟩, .inr ⟨rfl, .inr (.inr (.inr (.inr (.inl u.property))))⟩⟩, u.property⟩
+  | _, _ => none
+
+end
+
+/-- Recheck the complete source under the original hooks. This route
+requires visible parameters but makes no principality claim. -/
+def checkFormals (fuel : Nat) (w : World) (hook : GroupExpressionHook w) (ns : Namespace)
+    (e : Surface.Expr) (err : Surface.Diagnostic) :
+    Check {d : Definition w ns e none // InferredFormals w ns e.val d.sig} := do
+  let ⟨sig, h⟩ ← Annotation.inferFormals fuel w ns e err
+  let b ← checkBodyGroup fuel w hook ns sig e (Shape.exportKey w ns none e sig)
+  return ⟨⟨sig, b, .inr ⟨rfl, .inr (.inl (.inr h))⟩⟩, h⟩
+
 def checkDefinitionKeys (k : Option Key) (fuel : Nat) (w : World) (hook : GroupExpressionHook w)
     (propose : Namespace → Surface.Expr → Option Core.Scheme) (ns : Namespace) (e : Surface.Expr) :
     (spec : Option Signature) → Check (Definition w ns e spec)
@@ -80,46 +124,62 @@ def checkDefinitionKeys (k : Option Key) (fuel : Nat) (w : World) (hook : GroupE
     let mono := fun (t : Synth w ns [] [] Fin.elim0 e.val) =>
       (⟨⟨[], t.1⟩, t.2, .inl rfl⟩ : Definition w ns e none)
     if fuel == 0 then reject e.span "expression depth exhausted"
+    if let some ⟨sig,t,h⟩ := appliedScheme? fuel w hook ns e then
+      return ⟨sig,t,.inr ⟨rfl,.inr (.inr (.inr (.inr (.inr (.inl h)))))⟩⟩
     -- Resolved trees have no annotations. A root hook still has priority.
     if let some u := resolveExpr w ns fuel [] e then
       if let some result := hook ns [] (synthGroup w hook ns [] (fuel - 1)) [] Fin.elim0 (.empty _) e none none then
         return mono (← result.bind (checkListKeys fuel (.empty _) e))
-      let g ← generalizeResolved e.span u
-      -- Keep the principal Core witness. The additional pass can only
-      -- reject a use which fails at that rigid scheme in the source scope.
-      if groupedGlobal u.val || needsCompoundKeys e.val then
-        let _ ← checkBodyGroup fuel w hook ns g.sig e (Shape.exportKey w ns none e g.sig)
-      return ⟨g.sig, g.body, .inr ⟨rfl, .inl g.principal⟩⟩
+      match generalizeResolved e.span u with
+      | .error err =>
+        if let some d := schemeAlias? e u then return d.val
+        if let some ⟨sig,t,h⟩ := Phantom.application? fuel w hook ns e then
+          return ⟨sig,t,.inr ⟨rfl,.inr (.inr (.inr (.inr (.inr (.inr h)))))⟩⟩
+        throw err
+      | .ok g =>
+        -- Keep the principal Core witness. The additional pass can only
+        -- reject a use which fails at that rigid scheme in the source scope.
+        if groupedGlobal u.val || needsCompoundKeys e.val then
+          let _ ← checkBodyGroup fuel w hook ns g.sig e (Shape.exportKey w ns none e g.sig)
+        return ⟨g.sig, g.body, .inr ⟨rfl, .inl g.principal⟩⟩
     let annotations := Annotation.Source.node e.val
     if bare : annotations = [] then
       if let some ⟨sig, h⟩ := quantifiedProjection? e.val then
         let b ← checkBodyGroup fuel w hook ns sig e
         if retained : QuantifiedProjection.binds b.term.erase then
-          return ⟨sig, b, .inr ⟨rfl, .inr (.inr (.inr ⟨h, retained⟩))⟩⟩
+          return ⟨sig, b, .inr ⟨rfl, .inr (.inr (.inr (.inl ⟨h, retained⟩)))⟩⟩
         reject e.span "quantified domain parameter absent from lowering"
       if let some scheme := propose ns e then
         return (← checkProposalKeys fuel w hook ns e bare scheme).val
       if let some checked := registeredDefinition fuel w hook ns e bare then
         return (← checked).val
+    -- A partial pattern may leave even an unused component polymorphic.
+    -- Check the joint arrow before attempting a monomorphic specialization.
+    if !annotations.isEmpty && (Annotation.formals e.val).1.any Annotation.partialPattern then
+      if let .ok d := checkFormals fuel w hook ns e ⟨e.span, "undetermined pattern domain"⟩ then
+        return d.val
     let ps := (Annotation.types annotations).eraseDups
     if ps.isEmpty then
       match synthUsing w hook ns [] fuel [] Fin.elim0 e none with
       | .ok t => return mono t
       | .error err =>
         if annotations.isEmpty then throw err
-        let some h := groundBinding? ns fuel e.val | throw err
-        let some scheme := propose ns e | throw err
-        if unique : TupleShape.clear scheme.body then
-          return (← checkEligible fuel w hook ns e scheme (.inr ⟨h.down, unique⟩)).val
-        else reject e.span "unknown tuple grouping in binding proposal"
-    let ⟨a, body⟩ ← synthUsing w hook ns ps fuel [] Fin.elim0 e none
-    let sig : Signature := ⟨ps, a⟩
-    if ok : sig.UsesParams then
-      return ⟨sig, body, .inr ⟨rfl, .inr (.inl ⟨rfl, ok⟩)⟩⟩
-    else
-      let used := (Inference.instantiate (n := 0) sig.scheme 0).vars
-      let unused := ps.zipIdx.filterMap fun (x, i) => if used.contains i then none else some x
-      reject e.span s!"ambiguous annotation variables absent from the definition type: {repr unused}"
+        if let some h := groundBinding? ns fuel e.val then
+          if let some scheme := propose ns e then
+            if unique : TupleShape.clear scheme.body then
+              return (← checkEligible fuel w hook ns e scheme (.inr ⟨h.down, unique⟩)).val
+            else reject e.span "unknown tuple grouping in binding proposal"
+        return (← checkFormals fuel w hook ns e err).val
+    match synthUsing w hook ns ps fuel [] Fin.elim0 e none with
+    | .error err => return (← checkFormals fuel w hook ns e err).val
+    | .ok ⟨a, body⟩ =>
+      let sig : Signature := ⟨ps, a⟩
+      if ok : sig.UsesParams then
+        return ⟨sig, body, .inr ⟨rfl, .inr (.inl (.inl ⟨rfl, ok⟩))⟩⟩
+      else
+        let used := (Inference.instantiate (n := 0) sig.scheme 0).vars
+        let unused := ps.zipIdx.filterMap fun (x, i) => if used.contains i then none else some x
+        reject e.span s!"ambiguous annotation variables absent from the definition type: {repr unused}"
 
 def checkDefinitionUsing (fuel : Nat) (w : World) (hook : ExpressionHook w) :=
   checkDefinitionKeys none fuel w hook.withoutKeys.withoutGroup
@@ -344,7 +404,11 @@ def closeClaimKeys (fuel : Nat) (w : World) (hook : GroupExpressionHook w)
         else reject e.span "invalid claim dictionary inputs"
       else reject e.span "overlapping polymorphic claim scopes"
     if let some result := comparisonClaim? fuel w hook ns e then return ← result
-  return .concrete (← checkBodyGroup fuel w hook ns ⟨[], .bool⟩ e)
+  match checkBodyGroup fuel w hook ns ⟨[], .bool⟩ e with
+  | .ok t => return .concrete t
+  | .error err =>
+    let some schema := Phantom.claim? fuel w hook ns e | throw err
+    return schema
 
 /-- A proposed private binder must occur in the actual checked term.
 Untrusted signature hints cannot add unused premises to an obligation. -/

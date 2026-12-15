@@ -42,6 +42,254 @@ resulting declarations can use ordinary imports. Expose definitions if
 subsequent modules need to reduce them. Prove equations once and use
 `rw` or `simp` on those equations in larger proofs.
 
+## Read an imported definition and prove the whole link
+
+[ReadingExamples](../../../Silmaril/Logic/Lem/Shallow/ReadingExamples.lean)
+is a runnable two-file tutorial. Build it with
+`lake build --wfail +Silmaril.Logic.Lem.Shallow.ReadingExamples`.
+Use `import all Silmaril.Logic.Lem.Shallow.Reading` in the file that
+checks the literals and `open scoped Silmaril.Logic.Lem.Shallow`.
+The client imports a polymorphic conditional and proves a theorem about
+an arbitrary predicate on its arguments.
+
+```lean
+def sig : Elaboration.Signature := ⟨["a"], .arr .bool (.arr (.param 0) (.arr (.param 0) (.param 0)))⟩
+def imported := lem_read% linked.development ["Choice", "pick"] sig
+def pickNat : Bool → Nat → Nat → Nat := lem_at% imported.value [⟨Nat, 0⟩]
+example : pickNat false 3 5 = 5 := by lem_rfl
+
+def goal := lem_goal% linked.development ["Client", "prefer"]
+theorem proved : goal.Holds := by lem_apply_curried prefer
+theorem transferred : Shallow.TargetsHold linked.development := by lem_targets [proved]
+```
+
+Here `linked` comes from `lem_standard%` and `prefer` is a handwritten
+Lean theorem using the imported function equations. The tutorial certifies
+the exact `Standard.linkSources` result. `Reconstruction.sources_eraseBuild`
+recovers every input file in dependency order, including the text and spans.
+In this example the scheduler reverses the two files.
+
+The [reading](../../../Silmaril/Logic/Lem/Shallow/Reading.lean) retains
+the canonical public value, the located `.rhs`, the defining namespace
+and job, and the intrinsic `.result.tree`. Its `.result.emits` certifies
+equality with the saved Core term. Rewrite with `imported.meaning_eq δ`
+to use native function equations on the source tree at any type assignment.
+This requires an enabled policy, as supplied by Standard. The ordinary
+[reader](lem-expression-reader.md) checks parameter names on signed jobs.
+The default depth is 64. Supply `depth n` to change it. An exhausted
+search, unsupported form, absent saved body or wrong signature can prevent
+reading even when the link succeeds. Inspect `Read.ordinaryDefinition?`
+for an optional result. Custom forms use `Read.definition?` with their
+own handlers and realization laws.
+
+For cases and vector positions, `lem_import% linked ["Flag", "flip"] flipSig`
+uses `Read.Mixed.public?` with the profiles from `Read.Mixed.standard linked`.
+The tutorial shows the ordinary reader declining a Boolean match and the
+mixed reader certifying its first matching arm on the Isabelle selection.
+`Read.Mixed.denotes` identifies the native function with this source
+meaning. `Read.Mixed.hol4` and `Read.Mixed.isabelle` identify the induced
+target values. Use `Read.Mixed.public?` directly to vary the depth or inputs.
+
+`lem_targets [h₁, h₂]` checks the full ordered list of obligations against
+the claims proved by the supplied `.Holds` theorems. A name collision
+cannot hide a different body. For larger proofs use `Shallow.targets_iff`
+with coverage by membership. The [whole-link laws](../../../Silmaril/Logic/Lem/Development/Targets/Equations/Instances.lean)
+give all equations and goals in internal standard HOL, every supplied HOL4
+vocabulary and the induced Isabelle/HOL model. All three interpret **one**
+selected link in its designated runtime. This does not run external provers
+or change source target selection. The tutorial refutes a well-typed
+assertion in a continuation and proves that the extended transfer is false.
+
+For a different model, `imported.admitted` identifies the exported symbol
+with the interpretation of the same tree in that model. It requires
+membership in the linked contract, a key absent from the starting world,
+and standard data and list operations. The model may interpret other
+imports differently. [Admission by source clauses](../../../Silmaril/Logic/Lem/Standard/Denotation/Source/Thms.lean)
+requires permitted primitive inputs, realization laws for the chosen clauses,
+their source equations and every uncovered history equation. For goal
+transfer to another realization of the runtime,
+`EquationCompiler.runtime_goals_at` requires all compiled equations and
+agreement on the entire primitive input table, including carriers.
+
+## Match the whole source and reuse a Lean proof
+
+The [packet tutorial](../../../Silmaril/Logic/Lem/Shallow/WholeExamples.lean)
+checks two complete named files. One declares a polymorphic datatype and
+a function that matches a pair. The other imports it, introduces a module
+alias and states a theorem. Run
+`lake build --wfail +Silmaril.Logic.Lem.Shallow.WholeExamples`.
+Use `import all Silmaril.Logic.Lem.Shallow.Whole` and `open scoped Shallow`
+inside the Lem namespace. These are the main steps after `lem_files%`.
+
+```lean
+def linked := lem_standard% files .hol
+theorem exactLink : Standard.linkSources .hol _ = .ok linked := files.standard_ok _
+attribute [local irreducible] linked
+noncomputable def checked := lem_whole% linked
+def route := lem_public% linked ["Client", "W", "route"]
+def q := lem_goal% linked.development ["Client", "delivered"]
+def matrix := lem_matrix% linked q
+```
+
+`lem_native% route.value δ` instantiates the function at a type assignment
+and the expected Lean type. Both type conversions require kernel equality.
+Keeping the link locally irreducible avoids expensive elaborator unfolding.
+The tutorial proves the function equation once, then rewrites it in the
+handwritten theorem `delivery`. The same proof works on both selections.
+
+```lean
+theorem proved : q.Holds := by lem_apply_curried delivery
+theorem source : checked.SourceHolds q := (checked.source_iff q).mpr proved
+theorem targets : Shallow.TargetsHold linked.development := by lem_targets [proved]
+```
+
+The [client](../../../Silmaril/Logic/Lem/Shallow/Whole.lean) offers three
+ways to inspect this proof.
+
+* `checked.tree` and `checked.agrees` give a whole typed batch matching the
+  issued jobs. `checked.ready` supplies the positional premises for
+  installation proofs. `checked.goal q` selects its first matching claim.
+  `checked.lookup` proves agreement with the link's lookup, including
+  absence. `checked.targets_iff` quantifies over **all** goal trees, even
+  when keys repeat. It uses the three designated interpretations above.
+* `matrix` is a computable [Combined reading](lem-expression-reader.md)
+  of the original claim in its preceding world. `checked.matrix_iff q matrix`
+  equates its universally quantified truth with that of the selected batch
+  tree. The two derivations need not be identical.
+* `route` retains the public spelling, canonical key and located job.
+  `checked.public_site route` places it in the batch schedule.
+  `Read.Combined.denotes`, `.hol4` and `.isabelle` relate the exact
+  saved function to source evaluation at every type assignment.
+
+`lem_public% linked path` delegates signature recovery to
+`Read.Combined.job?`. Supply `lem_public% linked path sig` to check an
+explicit signature. For a class-installed value, `lem_qualified% linked path`
+recovers the written or inferred header and ordered requirements. Use
+`lem_public% linked path sig with needs` to specify them instead.
+These last two forms use the [lexical class reader](../../../Silmaril/Logic/Lem/Classes/Reconstruction/Linked/Read.lean).
+Its `.denotes` also quantifies over dictionary arguments.
+
+The tutorial's `Gate` file declares a class, defines `valid` before a
+Boolean instance is registered and states a polymorphic lemma using
+that instance. A single equation about `valid` for every predicate
+supplies the Lean proof. The default bundle checks all four jobs
+and `lem_targets` transfers the result. The example uses an inferred
+header. The default also checks pending class signatures for a written
+qualified `val`. A public value reading by itself does not certify that
+additional installation.
+
+The default uses [`Reconstruction.Whole.readLinked?`](../../../Silmaril/Logic/Lem/Reconstruction/Whole/Standard.lean)
+with the shared Standard bundle. To reuse the executable certificate,
+split `lem_whole% linked` into two steps.
+
+```lean
+def certificate := lem_certificate% linked
+noncomputable def checked := Shallow.Matched.ofCertificate linked certificate
+```
+
+Each ordinary definition and claim in `certificate.readings` keeps the
+lexical reader's actual `.result` and the equality `.read`. The batch
+projects these trees directly. Only declaration blocks and installation
+witnesses use classical choice from proved existence. `checked.goal q`
+needs no separate matrix check. Use `lem_matrix%` when you also need the
+computable Combined expression result for that particular obligation.
+
+To add contracts, compose `(Whole.Bundle.standard linked.prepared 64).union extra`
+and supply the resulting `.install` with `lem_whole% linked with installs`.
+This argument replaces the default installation callback. Both
+`lem_certificate%` and `lem_whole%` accept `using reader` for a complete
+`Whole.ReaderAt` at the same policy and carriers.
+`goal_iff` takes a realization proof for a custom expression alignment.
+The guarded profile supplies this proof for the designated runtime.
+For other admitted models, [`Standard.Denotation.Whole.aligned`](../../../Silmaril/Logic/Lem/Standard/Denotation/Whole/Thms.lean)
+takes `checked.ready` and a proof that the alignment implies the chosen
+input law for every accepted installation. Alternatively, `matched`
+requires that law on the chosen trees via `withInputLaw`. A bundle union
+justifies the branch selected for each job. It does not give both input
+laws on overlapping contracts. Expression meanings in other models
+still need their local realization laws. A successful read establishes
+no claim's truth.
+
+The convenience readers use depth 64. `Whole.reportLinked linked 64`
+identifies declined jobs by position, and `Whole.reportLinked_all` relates
+the report to certificate availability. Executable acceptance can still
+leave a kernel check stuck. A polymorphic vector projection in the packet
+function succeeded in executable reading but did not reduce in the
+Standard kernel check. The tutorial tests the pair pattern, a missing
+contract, an invented spelling and a forged constant at the claim site.
+
+## Extend a checked import under a larger policy
+
+[PolicyExamples](../../../Silmaril/Logic/Lem/Shallow/PolicyExamples.lean)
+links the unchanged [negation section of Bool](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/bool.lem#L15-L29)
+as `bool.lem`, including the target directives and two assertions. The
+locations are relative to this excerpt. A client defines a polymorphic
+choice function and proves a claim by rewriting its equation. A second
+client has a readable but false claim. Run
+`lake build --wfail +Silmaril.Logic.Lem.Shallow.PolicyExamples`.
+
+For `lib` and `more` produced by `lem_files%`, prepare the carriers for
+`(lib.append more).val`. The example uses the Isabelle selection and
+the library's Unfoldr supplement. The policy is active during linking
+and reading. These files do not define an unfoldr. Given this `setup`,
+the essential steps in a `noncomputable section` are
+
+```lean
+def imports := lem_link% lib with setup.rules setup.prepared.types setup.hooks
+theorem first : linkSourcesWith _ _ setup.hooks _ = .ok imports := lib.link_ok _
+def reader := (Whole.Bundle.component setup.prepared setup.incl 64 setup.hooks).readerWith
+  setup.prepared setup.incl 64 setup.hooks
+def checked := lem_whole% imports using reader
+
+def tail := lem_suffix% imports more setup.hooks
+def allFiles := more.appendBuild imports tail
+theorem exactLink : linkSourcesWith _ _ setup.hooks _ = .ok allFiles :=
+  more.appendBuild_ok imports tail first
+def next := lem_certificate% tail.val after imports using reader
+def both := checked.append (MatchedBuild.ofCertificate next)
+```
+
+Use the same syntax with the full reader for a library setup or a
+[specialized bundle](../../../Silmaril/Logic/Lem/Reconstruction/Whole/Supplement/Thms.lean).
+A component includes the original operations. It does not establish
+priority over overrides. Installation checks must accept the actual
+publications. Where required, supply separate proofs about allocations
+and primitive specifications. For an existing `Whole.Certificate R b`
+of a bare build, use `MatchedBuild.ofCertificate` directly. The
+`lem_public%`, `lem_qualified%` and `lem_matrix%` shortcuts still
+take Standard links. On an extended build use `lem_read%` for ordinary
+definitions, `lem_export%` for a symbol at an explicit scheme, and
+`both.goal q` for the original matched claim. In the tutorial the
+ordinary reader alone could not certify `choose`. Its symbol projects
+with `lem_export%`, and the containing reader checks the whole suffix.
+
+`tail.property` proves the actual `linkAfter` equation. `appendBuild_ok`
+requires the prefix's source equation with the same rules, carriers and
+hooks. `checked.append` uses both matched trees at the same alignment
+and the exact intermediate registry and world. Only the suffix reader
+runs. Linking new declarations may still inspect imported data. For a
+Standard prefix `d`, pass `d.prepared.hooks` to `lem_suffix%` and use
+`more.cachedAfter d ⟨_, tail.property⟩` to retain a Standard link.
+
+* Given `pre : TargetsHold imports.development` and
+  `post : TargetsHold tail.val`, use
+  `(TargetsHold.append_iff _ _).mpr ⟨pre, post⟩` on the combined build.
+  The reverse implication detects a false claim in either batch.
+* For one named import `q`, `q.append_eq tail.val` certifies the same
+  proposition at the first matching name. Feed the equation to
+  `NamedObligation.ofEquation` and `.holds_eq` to reuse the original
+  proof even if other obligations remain open.
+
+The laws use the saved lexical bodies, including their chosen dictionaries.
+The [Gate continuation](../../../Silmaril/Logic/Lem/Shallow/WholeExamples.lean)
+checks a second instance that changes the answer to `valid true`. The
+old theorem still holds in the joined tree without reselecting its
+instance. First-hit lookup gives
+no proof of later occurrences. The guarded `.source_iff` and
+`.targets_iff` require an enabled initial policy, automatic for a
+`DevelopmentWith`. A suffix starting in an abstract world can supply
+this fact using the prefix extension's `.rules_eq`.
+
 ## Standard imports
 
 [Shallow.Standard][standard-client] uses the [standard linker][standard].
@@ -132,6 +380,266 @@ supplies a carrier and a point. Lean checks arity and the function type.
 For already constructed Core terms, [`lem_value%` and `lem_app%`][core]
 remain available.
 
+## Claims quantified over vector lengths
+
+Use [Sized.Check](../../../Silmaril/Logic/Lem/Shallow/Sized/Check.lean)
+for a final file of size-polymorphic lemmas or theorems over a Standard
+link. Each source claim denotes a family of Core sentences. Each member
+has its own context and matrix on the same imported signature. The
+ordinary `lem_standard%` and `lem_goal%` keep their fixed-context API.
+
+The [kernel tests](../../../Silmaril/Logic/Lem/Shallow/Sized/Tests.lean)
+prove the following claim under both HOL4 and Isabelle/HOL selection.
+Import `all Silmaril.Logic.Lem.Shallow.Sized.Check` and
+`Silmaril.Logic.Lem.Shallow.Sized.Thms`. Inside
+`Silmaril.Logic.Lem.Shallow`, in a `noncomputable section`, write
+
+```lean
+def input := lem_files% ["sizes.lem" =>
+  "lemma p : forall f v. if (f : vector bool ''n -> bool) v then f v else true"]
+def lib := lem_standard% (lem_files% []) .hol with Standard.fullPredicates
+def file := lem_sizes% lib input
+def q := lem_size_goal% file ["Sizes", "p"]
+
+theorem repeated (n : Nat) (_ : Core.TyEnv 0) (f : (Fin n → Bool) → Bool) (v : Fin n → Bool) :
+    (if f v then f v else true) = true := by cases f v <;> rfl
+
+theorem proved : q.SourceHolds lib ∧ q.Targets lib := by
+  have hp := q.viaCurried lib repeated (by lem_rfl)
+  exact ⟨(q.source_iff lib).mpr hp, (q.targets_iff lib).mpr hp⟩
+```
+
+The Lean theorem takes one natural per distinct written length in
+first-occurrence order, then a pointed type assignment, then one
+argument per leading universal binder in source order. Zero is included.
+The tests also prove a two-length, one-type claim by using the equation
+of a named import, and refute a different well-typed claim.
+
+[File](../../../Silmaril/Logic/Lem/Shallow/Sized/Defs.lean) retains the
+exact parse, Standard planner equation and ordered jobs. The
+[correspondence theorems](../../../Silmaril/Logic/Lem/Shallow/Sized/Thms.lean)
+relate selected occurrences and checked claims in both directions.
+`Claim.reads` supplies an intrinsic tree of the original matrix at each
+size. `SourceHolds` uses that selected reading. `targets_iff` concerns
+the same imported runtime in internal HOL, every generated HOL4
+vocabulary and the induced Isabelle/HOL table. In varying models,
+`ground_iff` requires the standard data and vector interpretations.
+`models_iff` identifies satisfaction of the entire sentence range.
+`entails_iff` reflects consequences when the target covers the admitted
+models of the development contract. Checking a claim adds no premise.
+
+Keep definitions and installations in the imports. The terminal file
+requires a written size in an ascription. The matrix may be closed
+or start with an unrestricted `forall`. Each binder needs domain
+information from ascriptions or their function arguments. The numeric
+checker rechecks the Boolean matrix
+and proves bounds and callee constraints for **all** sizes. There is
+no inference of a positive lower bound, class dictionary or unknown
+binder type. Name restrictions and other selected jobs are declined.
+A numeric import can check even when kernel conversion alone cannot
+simplify its implementation. The `keep` regression checks such a call
+without claiming a proof of its equation. Run
+`lake build --wfail +Silmaril.Logic.Lem.Shallow.Sized.Tests`.
+
+### Quantifiers inside a sized matrix
+
+```lem
+lemma p : exists f v. (f : vector bool ''n -> bool) v
+```
+
+Use `Standard.fullPredicates` with `including_sizes` or in the imports
+of `lem_sizes%`. The [kernel example](../../../Silmaril/Logic/Lem/Shallow/Sized/QuantifierTests.lean)
+proves this complete file under both selections. At each natural
+length `n` its matrix means
+`∃ (f : (Fin n → Bool) → Bool) (v : Fin n → Bool), f v = true`.
+The constant true predicate and constant false vector suffice.
+Requiring every predicate to accept some vector gives a false claim.
+Requiring one predicate to distinguish two vectors gives a claim true
+exactly when `n ≠ 0` in each target.
+
+[Closes.retained](../../../Silmaril/Logic/Lem/Shallow/Sized/Thms.lean)
+proves that a claim with no leading universal keeps its entire matrix
+and introduces no outer locals. [LowersIn.quant](../../../Silmaril/Logic/Lem/Numeric/Source/Expression.lean)
+takes one unrestricted name at a time. The [source tree](../../../Silmaril/Logic/Lem/Numeric/Source/Meaning/Scope.lean)
+keeps the polarity, binder list and original body, extending the local
+environment at the current size. The child uses the same expression
+rules recursively. [eval_bind](../../../Silmaril/Logic/Lem/Numeric/Source/Quantifiers/Thms.lean)
+proves the universal and its Boolean dual over the whole instantiated
+carrier. Checking uses a typed symbol and its law without searching for
+witnesses or enumerating functions.
+
+The plain sized reader obtains the certified universal symbol from
+the primitive inclusion at the claim's lexical position.
+[In varying models](logic-hol4.md#lexical-claims-and-definitions-at-arbitrary-lengths),
+`payloads_bind` requires agreement on that polymorphic symbol and the
+child's primitive inputs. Written globals can vary. Missing logical
+support, duplicate names in one binder list, restricted binders and
+undetermined domains are declined. Nested binders hide outer names
+when proposing domains. The separate conditional class and range
+reader does not enable this operator.
+
+For a native comparison, save the lemma above in `chosen.lem` and
+use the built [Lem](https://github.com/rems-project/lem/tree/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd)
+and [HOL4](https://github.com/HOL-Theorem-Prover/HOL/tree/b92a6db59ff2b41870fb3481adec0323bdb8803f)
+checkouts.
+
+```sh
+"$LEM/bin/lem" -lib "$LEM/library" -hol -isa -auxiliary_level all chosen.lem
+"$HOL/bin/Holmake" -I "$LEM/hol-lib" chosenAuxiliaryTheory.uo
+```
+
+Lem accepts both selections. HOL4 rejects `(bool,(* 'n *)) vector`
+in `parse_type` before reaching the generated `ALL_TAC`. Isabelle's
+auxiliary file retains `''n`. It was not replayed. Lem also accepts the
+unused outer binder in the shadowing regression, which the sized
+reader cannot type from the inner ascription. Both reject the duplicate
+binder and inconsistent width. The Lean theorems concern families of
+interpreted sentences. They establish no printer or native proof claim.
+
+### Interleaved claims in a complete source batch
+
+Add `including_sizes` to `lem_standard%` to check claims anywhere
+in the original files, including an imported file. Use `lem_size_goal%`
+for either kind of obligation in this history. For example, with
+`import all Silmaril.Logic.Lem.Shallow.Sized.History.Link` and
+`import Silmaril.Logic.Lem.Shallow.Sized.History.Thms`, in a
+`noncomputable section` inside `Silmaril.Logic.Lem.Shallow`, write
+
+```lean
+set_option maxRecDepth 16000
+def files := lem_files% ["client.lem" => "open import Lib
+lemma early : forall f v. if (f : vector bool ''n -> bool) v then true else flip (f v)
+let flip b = if b then true else false
+assert local_test : flip true",
+  "lib.lem" => "let flip b = if b then false else true"]
+def b := lem_standard% files .hol with Standard.fullPredicates including_sizes
+def q := lem_size_goal% b ["Client", "early"]
+theorem imported (n : Nat) (_ : Core.TyEnv 0) (f : (Fin n → Bool) → Bool) (v : Fin n → Bool) :
+    (if f v then true else if f v then false else true) = true := by cases f v <;> rfl
+theorem early : q.Targets b := (q.targets_iff b).mpr (q.viaCurried b imported (by lem_rfl))
+```
+
+The [regression](../../../Silmaril/Logic/Lem/Shallow/Sized/History/Tests.lean)
+also proves a nested claim in the imported file and the fixed assertion. It
+checks the complete ordered list for both selections. On Isabelle/HOL
+the same matrix occurs again after the local definition. That later
+claim is false at length zero. A reference to a future declaration or
+to an unimported file fails checking.
+
+* [History.link](../../../Silmaril/Logic/Lem/Shallow/Sized/History/Link.lean)
+  returns a `History.Linked` for the complete parse. It uses the
+  common preparation, dependency picker, registry, planner and
+  forwarded hooks. The per-file `planned`, `compiled` and `checked`
+  equations identify the actual runs. Ordinary code runs once on the
+  ordered projection. Each family is checked in the world at its
+  original position in that code.
+* [History.Chain.placed](../../../Silmaril/Logic/Lem/Shallow/Sized/History/Thms.lean)
+  identifies the origin and remaining extension of each goal.
+  `schedule` gives the common linker's unique dependency order.
+  `goals_eq` preserves the order, multiplicity, namespace and body of
+  all selected claims. `original_iff` relates them to occurrences in
+  the input files. `Route.fixed` preserves the compiler's obligations.
+* [Goal.sentences](../../../Silmaril/Logic/Lem/Shallow/Sized/History/Meaning.lean)
+  uses the final Core signature. A fixed job contributes one sentence.
+  A family contributes the range over all natural assignments after
+  mapping its selected symbols through the remaining extension.
+  `family_models_iff` uses the final model's reduct at the original
+  site. `Linked.targets_iff` concerns all selected **goals** in the
+  designated runtime and its induced target models. For fixed jobs
+  `Holds` uses the checked lexical body. `fixed_source_iff` additionally
+  accepts a matching Whole tree with its lexical realization laws.
+
+The mixed history is separate from `Standard.Linked`. It does not
+assert that a fixed-context source link succeeded or that a single
+finite target layout contains infinitely many sizes. The default family
+checker has the same domain and syntax limits as the terminal checker.
+Files with name restrictions must use ordinary jobs throughout so
+the existing name inspector can check the complete code. No failed
+family falls back to an ordinary claim. Run
+`lake build --wfail +Silmaril.Logic.Lem.Shallow.Sized.History.Tests`.
+
+### Length classes and callee ranges
+
+Use `including_sizes using policy` to select the rules for the whole
+batch. [Policy.component](../../../Silmaril/Logic/Lem/Shallow/Sized/History/Link.lean)
+takes a Standard inclusion, the actual hooks and an optional numeric
+class component. `Policy.lengthClasses` uses `Numeric.Class.standard`.
+`Policy.vectorClasses` installs only the class and numeric adapters,
+on definitionally aligned vector carriers. The generic `Policy`
+requires a numeric inclusion and proof of carrier alignment.
+`History.link` also accepts explicit predicates, reals and a Standard
+profile. `Linked.executed` identifies the scheduled run of the chosen
+policy and reader on the original parse.
+
+Both presets default to every natural assignment. To use the ranges
+required by the source, opt in explicitly. With the same imports as
+above, inside `Silmaril.Logic.Lem.Shallow.Sized.History`, write
+
+```lean
+set_option maxRecDepth 24000
+def vectors {t} (p : Standard.Prepared t) := {Policy.vectorClasses p with ranges := true}
+def files := lem_files% ["mix.lem" =>
+"class (C ''n) val run : vector bool ''n -> bool end
+val first : forall ''w. ''w >= 1 => vector bool ''w -> bool
+let first xs = xs.[0]
+instance (C 2) let run v = v.[1] end
+lemma p : forall v. if first (v : vector bool ''n) then v.[0] else run [|false;true|]"]
+def b := lem_standard% files .isabelle including_sizes using vectors
+attribute [local irreducible] b
+def q := lem_size_goal% b ["Mix", "p"]
+
+theorem first (n : Nat) (h : 1 ≤ n) (_ : Core.TyEnv 0) (v : Fin n → Bool) :
+    (if v ⟨0,h⟩ then v ⟨0,h⟩ else true) = true := by cases v ⟨0,h⟩ <;> rfl
+theorem proved : q.Targets b := (q.targets_iff b).mpr (q.viaCurried b first (by lem_rfl))
+```
+
+The first call requires a nonempty vector. The method call needs an
+instance only at width two. No dictionary is a theorem hypothesis.
+A closed lemma can omit the leading `forall`. Its Lean statement
+still quantifies over every admitted length and pointed type.
+
+* [Demand](../../../Silmaril/Logic/Lem/Shallow/Sized/Conditional/Defs.lean)
+  records a free reference, its preceding numeric family and a written
+  first-argument ascription. The collector descends through applications,
+  conditionals, ascriptions, parentheses, blocks and accesses. It stops
+  at binders. The argument must determine every callee parameter before
+  assuming any range. Only unqualified callees can contribute bounds.
+  An unchecked index cannot introduce a bound.
+* [Body.admits_iff](../../../Silmaril/Logic/Lem/Shallow/Sized/Conditional/Thms.lean)
+  identifies the domain exactly with the existence of a compatible
+  admitted instantiation at each recorded call. A witness is required.
+  The checker rechecks the entire Boolean matrix on this domain.
+  Other calls and indexing must be valid throughout it. The curried
+  statement exposes one premise per substituted range.
+* `Body.factory` identifies the lexical factory and its checked layout
+  for each length predicate. The [mixed input law](lem-numeric.md#mixed-type-and-length-predicates)
+  excludes unbound type dictionaries too. This claim checker supplies
+  only the length inventory. It requires a provably constant
+  instance width throughout the domain. It never restricts the domain
+  to widths with available instances. `Goal.conditional_models_iff`
+  uses the final model's reduct for every admitted grounding.
+  `Linked.targets_iff` still uses the designated runtime.
+
+The [kernel test](../../../Silmaril/Logic/Lem/Shallow/Sized/History/PolicyTests.lean)
+adds a qualified definition, a fixed assertion and an unrestricted
+family. Both selections check with the full class supplement. The
+compact policy proves the entire batch for both selections. Kernel
+conversion of the full supplement's method implementation encounters
+carrier transports. The proof for the compact policy does not
+identify those two runs.
+
+Pinned Lem [adds substituted callee ranges](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L995-L1011)
+during type checking and [drops the resulting ranges at the lemma boundary](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L2612-L2632).
+Its `-ident` and `-isa` accept the mixed fixture. Its HOL printer
+reports an unimplemented numeric-variable transformation. All three
+accept the closed lemma and reject a sized assertion, a premature
+instance use and contradictory ranges. The Isabelle printer also
+accepts a varying method call with an unresolved dictionary and emits
+the ranged lemma without a bound. The embedding rejects the former
+and proves the latter only on the displayed domain. These checks do
+not certify external printer output. Run
+`lake build --wfail +Silmaril.Logic.Lem.Shallow.Sized.History.PolicyTests`.
+
 ## Polymorphic claims
 
 Use `lem_goal%` for a claim with type parameters or when its form is
@@ -218,6 +726,9 @@ and refutes it with the Boolean identity function.
   links of the same texts. Transport between propositionally equal
   scalar models obstructs direct kernel conversion of the Standard
   exports. The Standard certificates here establish linkage and scope.
+* An [assertion with hidden global type arguments](lem-patterns.md#hidden-type-arguments-in-assertions)
+  can retain them as independent parameters. Its linked sentence
+  quantifies over every assignment. Retrieve it with `lem_goal%`.
 * Outside these forms inference requires an annotation-free resolvable
   matrix and rejects ambiguous hidden instances. Monomorphic quantifiers,
   existentials, restricted binders and expressions requiring adapters
@@ -530,6 +1041,255 @@ carriers, prepare the entire batch before starting the prefix.
   cached result to an existing `Parsed.start` under the same plan.
   Claim truth still needs a proof.
 
+#### Sharing imports between whole-source links
+
+[FocusedExamples.Shared][focused-examples] links two roots on the same
+mathematical profile. An import precedes its prerequisite in the input.
+A later file declares a new nominal type. Both roots reuse the typed
+prefix. The example proves one assertion, refutes another, and rejects
+a duplicate module and a preparation missing the later type.
+
+For closed inputs, add `import all Silmaril.Logic.Lem.Standard.Carriers`
+to the imports above. Given separately parsed batches `common` and `a`,
+prepare for **all** declarations before compiling the prefix.
+
+```lean
+def profile := Standard.mathematical .hol
+lem_plan plan for .hol from (common.append a).val with profile
+attribute [local irreducible] plan Standard.Prepared.rules
+def start := Checkpoint.start 32 plan common.val
+lem_cache saved from start
+def shared : Checkpoint.Cache plan common.val := saved
+
+def imports := common.cached plan shared
+def cursor := Checkpoint.continueFrom 32 imports a.val
+def complete := shared.append (cursor.finish (by lem_rfl))
+def linked := (common.append a).cached plan complete
+theorem replay : Standard.linkSources .hol _ (profile := profile) = .ok linked :=
+  (common.append a).cached_ok plan complete plan.checked
+```
+
+`lem_allocation%` retains file metadata, source text, type and witness
+declarations, and module declarations. It reduces this smaller input
+once to propose a plan. `lem_plan` emits `plan.checked`, an equality with
+`Standard.prepare` on the **original** batch. If conversion cannot
+certify the proposal, use an explicit plan and preparation proof. For
+another root, import the shared cache and prove preparation on that
+root. Different nominal allocations may require a new cache. No jobs,
+scopes or foreign sites are filtered in the link.
+
+* `Checkpoint.append_ok` needs success of `linkFilesWith` on the prefix
+  and `Elaboration.linkAfter` on the suffix with the same rules, types
+  and hooks. A successful priority pick persists under appending files.
+  The proof derives whole-batch validation, forwards the original hooks
+  along the checked files and uses final separation on the extended
+  registry and world. Neither input list needs to be in dependency order.
+* `Cache.scheduled` recovers the actual priority schedule.
+  `shared.reindex other` requires a schedule for the new inputs with
+  exactly the same output order. A permutation alone is insufficient.
+* For existing `Standard.Linked` clients, `Checkpoint.extend_ok` composes
+  a successful `d.prepared.start` with a successful `Standard.linkAfter`.
+  It yields another start certificate and can be iterated.
+  `start_iff` and `source_iff` convert these certificates to and from
+  exact file equations. In particular, `source_iff` also requires the
+  original preparation equation, including any predicate or real override.
+
+#### Optional mathematical Tuple and Function benchmark
+
+```sh
+(ulimit -v 35000000
+ LEAN_NUM_THREADS=3 timeout 3600 python3 -B tests/lem/shallow/maybe.py --root shared --out /tmp/shared)
+```
+
+The [driver][shared-driver] uses the [original library][whole-pin].
+It retains `AST.inputs` and the existing `cert_*` declarations.
+`MathHol` and `MathIsabelle` each export a Bool and Basic_classes
+cache. Import, for example, `MathHolTuple` for `MathHolTuple.linked`
+and `MathHolTuple.exact_link`. Each leaf checks its original preparation
+and continuation. The driver audits the axioms of all four
+`Standard.linkSources` equations. The mathematical profile selects
+full predicates, exact reals, unique description and mathematical
+collections. The proofs use Standard's own views and ordering policy.
+They establish successful links and leave claim truth and foreign
+implementations to separate proofs.
+
+Sample checks at base `20ba1c44cd`, wall seconds / peak resident GiB
+per Lean process. These exclude the singleton parse proofs. Setup
+saves four batches of up to 32 jobs and finishes the prefix in a
+separate module. Each client imports the same prefix on its target.
+
+| Stage | HOL4 | Isabelle/HOL |
+| --- | ---: | ---: |
+| Plan and four cuts | 209 / 6.3 | 213 / 6.6 |
+| Finish prefix | 84 / 18.1 | 80 / 17.6 |
+| Tuple | 112 / 20.0 | 103 / 19.6 |
+| Function | 92 / 18.7 | 103 / 18.3 |
+
+An unsegmented Isabelle Tuple link on the same compact plan took
+117 s / 22.7 GiB. Saving a fifth batch in its own module added
+238 s / 11.0 GiB, then finishing took 59 s / 12.6 GiB and Tuple
+77 s / 14.5 GiB. More cuts can lower the cost per client while
+increasing setup time. Use `--checkpoints SIZE COUNT` to choose how
+many batches to save before finishing. The default driver puts all
+requested cuts together. The reusable prefix avoids proving the
+old link again, but reduction of its exported world can still be
+expensive. These measurements used unsegmented declaration layout.
+
+For the unchanged [Num source][num-pin], preparing both mathematical
+plans on the quoted AST and certifying them against the full AST took
+69 s / 7.2 GiB at base `89a0df6d55`. Directly linking Bool and
+Basic_classes on those plans took 105 s / 23.9 GiB for HOL and
+103 s / 23.6 GiB for Isabelle. In the earlier HOL probe, Num layout
+alone hit the memory limit at 26.4 GiB resident, before job compilation.
+
+### Check and reuse declaration layout
+
+Pass `(layoutSize := 32)` to `Checkpoint.start` or `continueFrom` to
+suspend layout at intervals of 32 top-level declarations. Zero (the
+default) skips these cuts. The positional batch size still controls
+compilation. `lem_cache` handles both kinds of requests. For a large
+link, check segments in separate Lean modules and supply their
+certificates to `lem_checkpoint`. The [Isabelle client][focused-examples]
+imports a polymorphic function, cuts between a signature and its
+definition, then proves the assertion that uses it through a nested module.
+
+```lean
+def pending := Declarations.take plan.hooks.plan plan.rules.target 2 fuel s main.ast.decls
+lem_scope names from pending leaving (fuel - 2) and (main.ast.decls.drop 2)
+def checked := Declarations.rescope (first.fileScope_eq registry_ok main.ast "Main") names
+def rest := success (traceLayout plan.hooks.plan plan.rules.target (origin main.ast)
+  (fuel - 2) names.scope (main.ast.decls.drop 2)) (by lem_rfl)
+def full := Declarations.prepend checked rest
+def c := continueFrom 1 (lib.cached plan first) main.val (layoutSize := main.ast.decls.length)
+lem_checkpoint tail from c using (Declarations.lifted full)
+lem_cache result from tail
+```
+
+* `Declarations.take_ok` proves equality with `traceLayout` for **any**
+  planner, target, scope, fuel, declarations and cut size. It includes
+  errors. A nested module uses the original inner layout and counts as
+  one declaration. The terminal call checks outstanding signatures,
+  families and unavailable defaults even on an empty suffix.
+* `lem_scope` proposes a scope and checks its equality together with the
+  residual fuel and exact suffix. `names.property` certifies the whole
+  segment. Jobs and pre-declaration sites are kept in order.
+  `remaining` identifies the outstanding computation. `prepend` needs a
+  successful check of that remainder. `take_jobs` identifies any prefix
+  of the combined jobs up to the length of the checked segment.
+* `Declarations.registry` runs layout only. `Cache.registry_eq` relates
+  its result to a **successful typed import cache** on the same plan and
+  a priority `Scheduling.Schedule` for those inputs. `fileScope_eq`
+  needs equality with the checked exports. `rescope` uses that scope
+  equality to transport proof fields. This lets a layout module avoid
+  reducing the imported runtime. A registry alone proves no link.
+* Use the segment directly at a matching cut, or `lifted` for a terminal
+  layout request. `lem_checkpoint ... using` checks the entire request
+  by conversion. Compilation still uses the forwarded hooks. Name
+  restrictions, scheduling, separation and the original preparation
+  equation remain required for a `Standard.linkSources` certificate.
+
+#### Pinned Num and List inputs
+
+```sh
+(ulimit -v 32000000
+ LEAN_NUM_THREADS=3 timeout 3600 python3 -B tests/lem/shallow/maybe.py --root inputs --out /tmp/inputs)
+```
+
+Import [LibraryInputs][large-inputs] from the output directory.
+`numbers` and `lists` certify parsing the original three- and
+seven-file batches. `num_schedule` and `list_schedule` certify that
+they are already in priority order. These facts are target independent.
+The driver checks the source hashes, retains `AST.inputs` and the
+singleton `cert_*` declarations, and audits the assembled proofs.
+`cert_num.parse` checks the independently quoted `fnum`.
+
+Sample wall seconds / peak resident GiB per Lean process at base
+`9329cb9492`, with asynchronous elaboration disabled and concurrent
+local checks. The second Tuple row uses character chunks and grouped
+token reads.
+
+| Check | Seconds | GiB |
+| --- | ---: | ---: |
+| Tuple parse, previous replay | 17.4 | 3.09 |
+| Tuple parse, grouped reads | 8.7 | 1.87 |
+| Basic_classes parse | 117 | 4.48 |
+| List parse, 44,239 bytes | 488 | 5.27 |
+| Num parse, 90,751 bytes | 1,534 | 8.73 |
+| Compose both batches, check schedules and audit | 2 | 2.95 |
+
+A separate HOL4 mathematical-profile run prepared the full Num input,
+linked Bool and Basic_classes and checked layout of all 1,428 Num
+declarations. Five independently saved scopes at intervals of 192
+took 121–229 s each, up to 12.70 GiB. The final 468 declarations
+took 86 s / 16.56 GiB. Joining the segments and applying the scope
+equation took 74 s over two modules. Use `import all` for
+`Init.Data.String.Termination` and `Init.Data.String.Modify` when
+reducing these scopes.
+
+Compiling the first 16 Num jobs exceeded the address-space cap with
+four saved import batches. Saving a fifth 32-job batch reduced the
+peak for finishing the imports from 21.28 to 16.43 GiB. The 16 jobs
+then passed in 96 s / 18.79 GiB. The complete `compileWith` success
+test failed kernel conversion at 122 s / 21.08 GiB. The Isabelle
+mathematical plan passed preparation. Neither a whole Num or List
+link nor the truth of their claims follows from these checks.
+
+#### Resume a scalar halving check
+
+A later HOL run certified the first 73 Num jobs and located the next
+at [`gen_pow_aux`](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/num.lem#L366-L375).
+The [small power fixture](../../../Silmaril/Logic/Lem/Recursion/NatMatch/Examples.lean)
+uses that declaration unchanged after a local nine-declaration prelude.
+On this fixture, reduction of the Standard link stops when
+`Recursion.NatMatch.halve` compares the divisor to two. The kernel
+finds the symbol for `natFromNumeral` but cannot reduce its value
+through the equality of type models. The numeral payload also depends
+on a transported inclusion.
+
+The [checked client](../../../Silmaril/Logic/Lem/Shallow/HalvingExample.lean)
+imports `Silmaril.Logic.Lem.Shallow.Halving` and opens the
+`Shallow.Halving` scope. With the certified `files` from the fixture,
+it uses the following steps.
+
+```lean
+lem_halve cut := Standard.linkFiles .hol files.val
+noncomputable def batch := Shallow.success cut.val (by lem_rfl)
+noncomputable def linked := Standard.Linked.mk batch.val.1 ⟨_, files.property, batch.val.2⟩
+theorem exactLink : Standard.linkSources .hol _ = .ok linked :=
+  Standard.linkSources_of_files files.property (cut.property.trans batch.property)
+```
+
+[`Halving.halve_iff`](../../../Silmaril/Logic/Lem/Shallow/Halving.lean)
+retains rigidity, recovery of the call and verification of the division
+operator. `Halving.primitive_eq` reads a symbol through a proved
+inclusion at its actual type assignment. If the conversion symbol
+has reduced, `Halving.twoOn` uses its scalar model and carrier
+equality. If both inclusions are still blocked, `Halving.two` uses
+them directly. The kernel checks the exact scalar application and
+that plugging the original test back in gives the requested
+computation. `cut.property` certifies `request = cut.val`. The remaining
+computation must still succeed. A closed compiler batch can be used in
+place of the file link.
+
+This command handles one blocked check in a closed expression. Search
+follows at most 128 recursor arguments and recognizes the combined
+scalar model's natural conversion and numeral payload. A different
+reduction shape can defeat the search. The general `Halving.resume`
+theorem accepts another proof of the same observation. Use ordinary
+reduction when the carriers already agree definitionally.
+
+Build the HOL smoke test with
+`lake build --wfail +Silmaril.Logic.Lem.Shallow.HalvingExample`.
+For the optional Isabelle run, change the two `.hol` selections in a
+copy to `.isabelle`. Both selections certified the source link and the
+polymorphic exponent-one equation on the small fixture. This leaves
+the full Num closure, its other recursive jobs and its claims open.
+
+[large-inputs]: ../../../tests/lem/shallow/LibraryInputs.lean
+
+[num-pin]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/num.lem
+[shared-driver]: ../../../tests/lem/shallow/maybe.py
+
 [checkpoint]: ../../../Silmaril/Logic/Lem/Shallow/Checkpoint.lean
 [checkpoint-thms]: ../../../Silmaril/Logic/Lem/Shallow/Checkpoint/Thms.lean
 
@@ -773,6 +1533,18 @@ let id x = x"
 ```
 
 The optional suffix `using candidate` checks a previously quoted AST.
+To share the scanner with a [numbered grammar][grammar-replay] client,
+use `lem_scan ts "file.lem" => "…"` in a public section with
+`public import` and `import all` of `Shallow.Replay`. It exports the
+located tokens and `ts.checked`. Append `scanned_by ts` to `lem_file`
+with the same filename and literal. These two equations can be used
+with `Certificate.parse_of_items`, which additionally needs a checked
+series of grammar items. In ordinary replay, named character suffixes
+are checked against the original text. The grouped array lookup identity
+holds for every index, including reads beyond the last token.
+
+[grammar-replay]: ../../../Silmaril/Logic/Lem/Surface/Parser/Certificate/Thms.lean
+
 Compose singleton batches with `Parsed.append`. The command calls the
 shared scanner and parser to propose boundaries. Each block is a kernel
 conversion between states of their actual loops, with arbitrary residual

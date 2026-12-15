@@ -10,7 +10,7 @@ public import Silmaril.Logic.Lem.Elaboration.Shape.Family
 public import Silmaril.Logic.Lem.Numeric.Adapter.Position
 public import Silmaril.Logic.Lem.Elaboration.Resolve.Check
 public import Silmaril.Logic.Lem.Sugar.Sets.Head
-public import Silmaril.Logic.Lem.Sugar.Source.Names
+public import Silmaril.Logic.Lem.Sugar.Adapter.Constraints
 
 /-! # Evidence of source grouping at a checked expression type -/
 
@@ -19,10 +19,6 @@ namespace Silmaril.Logic.Lem.Elaboration.Shape
 open Core (Ctx Ty)
 open Numeric.Adapter (vectorParts closedSize ClosedSize)
 open Numeric.Vector (vec)
-
-/-- A module's unary action type, read in that module's own scope. -/
-def unaryT : Surface.Ty :=
-  ⟨default, .app ⟨⟨default, "t"⟩, []⟩ [⟨default, .var "a"⟩]⟩
 
 /-- The payload must occur in the action type. All occurrences must
 agree before lowering, even under a transparent alias. -/
@@ -189,7 +185,7 @@ inductive Grouping (w : World) (ns : Namespace) (ps : List String) :
       Grouping w ns ps ls Γ δ (.field e p) b
   | paren {ls Γ δ e a} : Grouping w ns ps ls Γ δ e.val a → Grouping w ns ps ls Γ δ (.paren e) a
   | block {ls Γ δ e a} : Grouping w ns ps ls Γ δ e.val a → Grouping w ns ps ls Γ δ (.block e) a
-  | typed {ls Γ δ e t a} : TypeOf ns ps t.val a → Grouping w ns ps ls Γ δ e.val a →
+  | typed {ls Γ δ e t a} : AscribedType ns ps t a → Grouping w ns ps ls Γ δ e.val a →
       Grouping w ns ps ls Γ δ (.typed e t) a
   | record {ls Γ δ a} {base : Option Surface.Expr} {fs : List (Surface.Path × Surface.Expr)}
       (ks : Fin fs.length → Ty ps.length) :
@@ -280,6 +276,14 @@ theorem Grouping.cons_iff {δ h t a} :
   intro v
   cases v with | clear c => exact .clear c | cons k => exact k
 
+/-- Even an unselected branch has the grouping of the whole conditional. -/
+theorem Grouping.ite_iff {δ c t f k} :
+    Grouping w ns ps ls Γ δ (.ite c t f) k ↔
+      Grouping w ns ps ls Γ δ t.val k ∧ Grouping w ns ps ls Γ δ f.val k := by
+  refine ⟨?_, fun h => .ite h.1 h.2⟩
+  intro h
+  cases h with | clear v => exact ⟨.clear v, .clear v⟩ | ite x y => exact ⟨x, y⟩
+
 /-- Ambiguous result grouping comes from the original element in the
 scope of all preceding restrictions, including implicit set binders. -/
 theorem Grouping.comprehension_element {δ isList elem bs pred k} (ambiguous : ¬TupleShape.clear k)
@@ -312,13 +316,6 @@ theorem Grouping.do_cons {δ m p e bs r a} (ambiguous : ¬TupleShape.clear a)
 
 def Of (w : World) (ns : Namespace) (ps ls : List String) (Γ : Ctx ps.length ls.length) :
     Judgment Γ := fun δ e _ x => Grouping w ns ps ls Γ δ e x.val
-
-/-- Split only as many products as the original source arity requires.
-The last component may itself be a tuple. -/
-def split {n} : Nat → Ty n → Option (List (Ty n))
-  | 1, a => some [a]
-  | k+2, .prod a b => (split (k+1) b).map (a :: ·)
-  | _, _ => none
 
 def reference (w : World) (ns : Namespace) (ps ls : List String) (Γ : Ctx ps.length ls.length)
     (δ : Locals Γ) (p : Surface.Path) (a : Ty ps.length) (hint : Option (TupleShape.Key a) := none) :
@@ -527,6 +524,7 @@ def domainType (w : World) (ns : Namespace) (ps : List String) (s : DoScope ps.l
     | .list xs => (xs.findSome? go).map Ty.list
     | .set xs => (xs.findSome? go).map Sugar.Sets.ty
     | .ite _ t f => go t <|> go f
+    | .comprehension .. | .doBlock .. => Sugar.Adapter.carrierHint w ns ps s.names s.ctx (fuel+1) e
     | _ => headType w ns ps s.names s.ctx fuel e.val <|> parameterHint w ns fuel s.names s.ctx e
 
 def readDomains (w : World) (ns : Namespace) (ps : List String) (fuel : Nat)
@@ -565,10 +563,10 @@ def doValue (w : World) (ns : Namespace) (ps ls : List String) (Γ : Ctx ps.leng
     | .paren t => (go t.val).map fun x => ⟨x.val, .paren x.property⟩
     | .block t => (go t.val).map fun x => ⟨x.val, .block x.property⟩
     | .typed t ty => child (.typed t ty) a <|> do
-      let ⟨k, hk⟩ ← annotation ns ps fuel ty a
+      let ⟨k, hk⟩ ← ascribedKey? ns ps fuel ty a
       let ⟨x, hx⟩ ← go t.val
       if eq : x = k then return ⟨k, .typed hk (eq ▸ hx)⟩ else none
-    | .ite _ t f => do
+    | .ite c t f => child (.ite c t f) a <|> do
       let ⟨x, h⟩ ← go t.val
       let ⟨y, g⟩ ← go f.val
       if eq : y = x then return ⟨x, .ite h (eq ▸ g)⟩ else none
@@ -588,7 +586,7 @@ def armDomain (ns : Namespace) (ps : List String) :
   | 0, _, _ => none
   | fuel+1, a, p =>
     recover a <|> match p.val with
-    | .typed _ t => (annotation ns ps fuel t a).map Subtype.val
+    | .typed _ t => (ascribedKey? ns ps fuel t a).map Subtype.val
     | .paren q | .alias q _ => armDomain ns ps fuel a q
     | .tuple qs => do
       let ts ← split qs.length a
@@ -766,7 +764,7 @@ def readExpected (w : World) (ns : Namespace) (ps ls : List String) (Γ : Ctx ps
     | .paren t => (recur t.val a hint).map fun x => ⟨x.val, .paren x.property⟩
     | .block t => (recur t.val a hint).map fun x => ⟨x.val, .block x.property⟩
     | .typed e t => do
-      let ⟨k, hk⟩ ← annotation ns ps fuel t a
+      let ⟨k, hk⟩ ← ascribedKey? ns ps fuel t a
       let ⟨x, hx⟩ ← recur e.val a (some k)
       if eq : x = k then return ⟨k, .typed hk (eq ▸ hx)⟩ else none
     | .record base fs => do
@@ -837,10 +835,13 @@ def readExpected (w : World) (ns : Namespace) (ps ls : List String) (Γ : Ctx ps
     | .tuple es =>
       if width : 2 ≤ es.length then do
         let ts ← split es.length a
+        let slots := hint.bind fun k => parts k.val
         let xs ← (gather (α := fun i : Fin es.length => {y // Grouping w ns ps ls Γ δ (es.get i).val y})
           fun i => do
             let some b := ts[i.val]? | reject default "tuple arity mismatch"
-            let some x := go (es.get i).val b | reject default "unknown tuple grouping"
+            let item := slots.bind fun ks =>
+              if ks.length == es.length then ks[i.val]?.bind (keyAt b) else none
+            let some x := recur (es.get i).val b item | reject default "unknown tuple grouping"
             return ⟨x.val.val, x.property⟩).toOption
         let ks := fun i => (xs i).val
         pack a _ (Grouping.tuple ks width fun i => (xs i).property)
@@ -875,9 +876,15 @@ def readExpected (w : World) (ns : Namespace) (ps ls : List String) (Γ : Ctx ps
       return ⟨k.val, .cons k.property⟩
     | .binop l op r => (go (operatorApp l op r) a).map fun x => ⟨x.val, .binop x.property⟩
     | .ite _ t f => do
-      let ⟨x, h⟩ ← go t.val a
-      let ⟨y, g⟩ ← go f.val a
-      if eq : y = x then return ⟨x, .ite h (eq ▸ g)⟩ else none
+      -- Either branch can specialize an empty collection in the other.
+      -- Each result still needs a derivation at the same key.
+      let (x, y) ← match recur t.val a hint with
+        | some x => do pure (x, ← recur f.val a (some x.val))
+        | none => do
+          guard hint.isNone
+          let y ← go f.val a
+          pure (← recur t.val a (some y.val), y)
+      if eq : y.val = x.val then return ⟨x.val, .ite x.property (eq ▸ y.property)⟩ else none
     | .cases (some src) rows => do
       let b ← armCarrier w ns ps fuel ls Γ src
       let item ← go src.val b
@@ -912,7 +919,7 @@ def readExpected (w : World) (ns : Namespace) (ps ls : List String) (Γ : Ctx ps
     | .doBlock m ((p,e) :: bs) r =>
       let action : Option {z : Ty ps.length × Ty ps.length //
           Grouping w ns ps ls Γ δ e.val z.1 ∧ Payload ns m z.1 z.2} := do
-        let b ← headType w ns ps ls Γ fuel e.val <|> parameterHint w ns fuel ls Γ e <|> do
+        let b ← domainType w ns ps ⟨ls, Γ, δ⟩ fuel e <|> parameterHint w ns fuel ls Γ e <|> do
           let .app f arg := e.val | none
           let x ← headType w ns ps ls Γ fuel arg.val
           let u ← resolveExpr w.signatures ns fuel ls f
@@ -970,7 +977,7 @@ enclosing arrow. Conflicting written groupings are an error. -/
 def domainKey (ns : Namespace) (ps : List String) (fuel : Nat) (p : Surface.Pattern)
     (a : Ty ps.length) (expected : Option (Ty ps.length)) : Check (Option (TupleShape.Key a)) := do
   let ann := (simple p).bind Prod.snd
-  let written := ann.bind fun t => (annotation ns ps fuel t a).map Subtype.val
+  let written := ann.bind fun t => (ascribedKey? ns ps fuel t a).map Subtype.val
   let given := expected.bind (keyAt a)
   if !TupleShape.clear a && ann.isSome && written.isNone then
     reject p.span "unknown tuple grouping on parameter"

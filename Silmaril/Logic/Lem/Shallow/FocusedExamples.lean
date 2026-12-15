@@ -2,8 +2,10 @@ module
 
 public import Silmaril.Logic.Lem.Shallow.Focused
 public import Silmaril.Logic.Lem.Shallow.Manual
+public import Silmaril.Logic.Lem.Shallow.Replay
 import all Silmaril.Logic.Lem.Shallow.Replay
 import all Silmaril.Logic.Lem.Shallow.Checkpoint
+import all Silmaril.Logic.Lem.Standard.Carriers
 
 /-! # Reusing the imported list equations and a handwritten proof -/
 
@@ -82,7 +84,8 @@ theorem identity (δ : TyEnv 1) : v.apply δ = id := by
   exact v.apply_saved a term eq δ
 
 def expected := lem_ast% "tiny.lem" "(* Unicode λ *) let x = true"
-lem_file sample "tiny.lem" => "(* Unicode λ *) let x = true" using expected
+lem_scan tokens "tiny.lem" => "(* Unicode λ *) let x = true"
+lem_file sample "tiny.lem" => "(* Unicode λ *) let x = true" using expected scanned_by tokens
 
 example : Surface.parseFileNamed "tiny.lem" "(* Unicode λ *) let x = true" ≠
     .ok (lem_ast% "tiny.lem" "let x = true") := by
@@ -137,3 +140,115 @@ example : (Elaboration.linkFilesWith prep.val.rules prep.val.types prep.val.hook
 
 end
 end Silmaril.Logic.Lem.Shallow.FocusedExamples.Batches
+
+namespace Silmaril.Logic.Lem.Shallow.FocusedExamples.Shared
+set_option maxRecDepth 8192
+noncomputable section
+
+-- Use depends on the second file. Color is allocated before either root is linked.
+def common := lem_files% ["use.lem" => "open import Lib
+let yes = id true", "lib.lem" => "let id x = x"]
+def colors := lem_files% ["color.lem" => "type color = Red | Blue
+val observeColor : color -> bool
+let observeColor c = true"]
+def a := (lem_files% ["a.lem" => "open import Use Color
+assert pass : observeColor Red"]).append colors
+def b := colors.append (lem_files% ["b.lem" => "open import Use Color
+assert fail : false"])
+def profile := Standard.mathematical .hol
+lem_plan plan for .hol from (common.append a).val with profile
+attribute [local irreducible] plan Standard.Prepared.rules
+def start := Checkpoint.start 0 plan common.val
+lem_cache saved from start
+def shared : Checkpoint.Cache plan common.val := saved
+def imports := common.cached plan shared
+def aCursor := Checkpoint.continueFrom 0 imports a.val
+def aCache := shared.append (aCursor.finish (by lem_rfl))
+def aLink := (common.append a).cached plan aCache
+example : Standard.linkSources .hol _ (profile := profile) = .ok aLink :=
+  (common.append a).cached_ok plan aCache plan.checked
+
+def bCursor := Checkpoint.continueFrom 0 imports b.val
+-- Compose existing Prepared.start and Standard.linkAfter certificates directly.
+def tailB := bCursor.finish (by lem_rfl)
+def bLink := b.cachedAfter imports tailB
+theorem started : imports.prepared.start _ = .ok imports := Checkpoint.start_iff.mpr shared.property
+theorem both : bLink.prepared.start _ = .ok bLink :=
+  Checkpoint.extend_ok started (b.cachedAfter_ok imports tailB)
+example : Standard.linkSources .hol _ (profile := profile) = .ok bLink :=
+  Checkpoint.source_iff.mpr ⟨by lem_rfl, Checkpoint.start_iff.mp both⟩
+
+def sorted := shared.reindex (.of_ordered shared.scheduled.ordered)
+example : sorted.val.world = shared.val.world := rfl
+
+example : aLink.development.order.map Surface.File.filename =
+    ["lib.lem", "use.lem", "color.lem", "a.lem"] := by lem_rfl
+example : (lem_claim% aLink.development ["A", "pass"]).Holds := by lem_rfl
+example : ¬(lem_claim% bLink.development ["B", "fail"]).Holds := by
+  lem_show ¬ (false = true)
+  decide
+example : (Elaboration.linkAfter plan.hooks shared.val common.val).isOk = false := by lem_rfl
+
+example : Standard.prepare .hol common.val (profile := profile) ≠ .ok plan := by
+  intro same
+  have wrong := congrArg (fun r => r.toOption.map (fun p => p.groups.families.length)) same
+  exact (by lem_show some 0 ≠ some 1; decide : _ ≠ _) wrong
+end
+end Silmaril.Logic.Lem.Shallow.FocusedExamples.Shared
+
+namespace Silmaril.Logic.Lem.Shallow.FocusedExamples.Layout
+open Elaboration Checkpoint
+set_option maxRecDepth 8192
+noncomputable section
+
+lem_file lib "lib.lem" => "let keep x = x"
+lem_file main "main.lem" => "open import Lib
+val f : bool -> bool
+let f x = keep x
+module Inner = struct let pass = f true end
+assert test : Inner.pass"
+def inputs := lib.append main
+lem_plan plan for .isabelle from inputs.val with (Standard.mathematical .isabelle)
+attribute [local irreducible] plan Standard.Prepared.rules
+def first : Cache plan lib.val := (start 0 plan lib.val).finish (by lem_rfl)
+def w := World.start plan.rules plan.types
+def registry := (Declarations.registry plan.hooks.plan plan.rules.target w [] lib.val).getD []
+theorem order : Scheduling.Schedule [] lib.val lib.val :=
+  .of_ordered (.cons (name := "Lib") (by lem_rfl) (by simp)
+    (by rw [show dependencies lib.ast = [] by lem_rfl]; simp) .nil)
+theorem registry_ok : registry = first.val.exports :=
+  congrArg (fun r => r.getD []) (first.registry_eq order)
+
+def s := fileScope registry w main.ast "Main"
+def fuel := 4 * main.ast.source.utf8ByteSize + 1
+-- The cut falls between a signature and its body. Keep the pending signature.
+def pending := Declarations.take plan.hooks.plan plan.rules.target 2 fuel s main.ast.decls
+lem_scope names from pending leaving (fuel - 2) and (main.ast.decls.drop 2)
+example : Declarations.boundary? pending ≠ some (fuel, names.scope, main.ast.decls.drop 2) := by
+  intro h; have bad := congrArg (fun r => r.map Prod.fst) h
+  exact absurd bad (by decide +kernel)
+
+def checked := Declarations.rescope (first.fileScope_eq registry_ok main.ast "Main") names
+def rest := success (traceLayout plan.hooks.plan plan.rules.target (origin main.ast)
+  (fuel - 2) names.scope (main.ast.decls.drop 2)) (by lem_rfl)
+def full := Declarations.prepend checked rest
+-- Send the whole checked layout to one request, then compile each job.
+def c := continueFrom 1 (lib.cached plan first) main.val (layoutSize := main.ast.decls.length)
+lem_checkpoint tail from c using (Declarations.lifted full)
+lem_cache result from tail
+def batch := first.append result
+def linked := inputs.cached plan batch
+example : Standard.linkSources .isabelle _ (profile := Standard.mathematical .isabelle) = .ok linked :=
+  inputs.cached_ok plan batch plan.checked
+example : (lem_claim% linked.development ["Main", "test"]).Holds := by lem_rfl
+
+-- The module opened before the cut prevents a second definition after it.
+def duplicate := lem_files% ["test.lem" => "module M = struct let a = true end
+module M = struct let b = false end"]
+def invalid := start 0 plan duplicate.val (layoutSize := 1)
+lem_checkpoint nested from invalid
+example : (linkFilesWith plan.rules plan.types plan.hooks duplicate.val).isOk = false := by
+  rw [nested.same]; lem_rfl
+
+end
+end Silmaril.Logic.Lem.Shallow.FocusedExamples.Layout

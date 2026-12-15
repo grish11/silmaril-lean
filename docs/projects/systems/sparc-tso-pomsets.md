@@ -5,6 +5,9 @@ TSO*, [arXiv:1711.00931v4](https://arxiv.org/abs/1711.00931v4) (LMCS 15(2), 2019
 This page tracks which parts of that paper are formalized, in dependency order,
 and which reusable APIs each part adds. Statements follow the v4 TeX source.
 
+See the [while language](sparc-tso-while.md) for source hashes, the grammar,
+Lean quotation and executable expression witnesses.
+
 Import `Silmaril.Semantics.Pomset.Thms` for the pomset API,
 `Silmaril.Semantics.SparcTso.Axioms.Thms` for the axiomatic account,
 `Silmaril.Semantics.SparcTso.Extension.Thms` for Prop. 2.4 and Cor. 2.5,
@@ -101,7 +104,7 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 17 | §3.4 buffered states `Σ`, `≈`, footprints of actions, `◁`, `⟦Λ⟧*`, `ζ`, Prop. 3.8 `∥`, Prop. 3.9 ([footprint page](sparc-tso-footprints.md)) | 7 | `BState`, `BEntry`, `Act.footprint`, `seqFp`, `envFp`, `BState.Zeta`, `parFp`, `seqFp_assoc`, `mem_envFp_iff` | done |
 | 18 | Def. 3.4 footprint `⟦P⟧_Λ` (Act/Seq/Par), `Γ(P)` ([footprint page](sparc-tso-footprints.md)) | 6, 17 | `Gamma`, `FP`, `pomsetFp`, `pomsetFp_single` | done |
 | 19 | Props. 3.5, 3.6, 3.10, 3.11, 3.15, Cors. 3.7, 3.12, 3.14, 3.16, Lemma 3.13 (SP shape, decomposition, characteristic, differential, read-off values) ([footprint page](sparc-tso-footprints.md)) | 18 | `SP.of_pomsetFp_nonempty` (Prop. 3.5), `FP.iso_iff`, `pomsetFp_env`, `pomsetFp_cut`, `pomsetFp_concat_env` (Prop. 3.6), `pomsetFp_lin` (Cor. 3.7), `pomsetFp_par_par`, `pomsetFp_parBlocks` (Prop. 3.8), `pomsetFp_blocks` (Prop. 3.6, `n`-ary), `FP.buf_count` (Prop. 3.11), `FP.final_glob` (Cor. 3.16) | partial (Props. 3.5, 3.6, 3.8, 3.11, Cors. 3.7, 3.16 done; characteristic, Cor. 3.12, Lemma 3.13, Cor. 3.14, Prop. 3.15 open) |
-| 20 | TSO executions `Exec(P)`, `Exec(p)`; IRIW, Dekker, Peterson ([execution page](sparc-tso-executions.md)) | 15, 18 | `zeroFp`, `Lin`, `Exec`, `Cmd.exec`, `Exec.buf_eq_zero`, `ExecutionExamples.dekker_exec` | done (defs, Dekker pomset); IRIW, Peterson blocked on row 19 |
+| 20 | TSO executions `Exec(P)`, `Exec(p)`; IRIW, Dekker, Peterson ([execution page](sparc-tso-executions.md)) | 15, 18 | `zeroFp`, `Lin`, `Exec`, `Cmd.exec`, `Exec.buf_eq_zero`, `ExecutionExamples.dekker_exec` | done for the displayed pomsets. See [Litmus](../../../Silmaril/Semantics/SparcTso/Litmus/Thms.lean) for the Dekker program discrepancy. |
 | 21 | §3.5 fences as a command | 15 | `FCmd`, `FCmd.ofCmd`, `FCmd.pb/pt/ptso`, `FCmd.ofCmd_pt`, `FCmd.pt_fence`, `FCmd.pt_seq_fence_buf`, `FCmd.assign_skip_buffered` | done |
 | 22 | §3.6 phased executions `P_E(σ)` (literal coinductive and sequence readings) over an abstract finite `Exec`; termination axiom; `π₂`; correction: the literal reading admits `ω·2` pomsets without finite height | 3, 5a | `TerminationAxiom`, `Phased.PhasedFrom`, `Phased.PhasedSeq`, `Phased.proj`, `Pomset.flatten`, `Pomset.ofStream`, `phasedFrom_of_phasedSeq`, `phasedFrom_omegaTwo`, `not_finiteHeight_omegaTwo` | done |
 | 22a | §3.6, sequence reading only (not all of §3.6), with the TSO `Exec`: items 1–3 of the proposition; `π₂(E)` satisfies the termination axiom | 20, 22 | `PhasedSeq.terminationAxiom/finite_iff_proj/isLinear/finiteHeight/validPhase/single`, `Exec.nonempty`, `tso_terminationAxiom`, `tso_finite_of_proj`, `tso_proj_finite`, `tso_single` | done |

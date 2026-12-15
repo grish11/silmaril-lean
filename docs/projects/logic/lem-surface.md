@@ -27,7 +27,9 @@ in the name value.
 
 The optional [file theorem header](../../../Silmaril/Logic/Lem/Surface/Parser/Source/Thms.lean)
 characterizes success and rejection for the [whole grammar](#mixed-files-and-whole-source-equivalence).
-It covers every declaration constructor at every module depth.
+It covers every declaration constructor at every module depth. The
+[numbered certificate](#c1-status-of-numbered-file-derivations) connects
+that parser to the source productions and checks all fields of its tree.
 
 ## Reference
 
@@ -75,6 +77,52 @@ for semicolon-separated backend names have no callers. Rules 0 and 377 are
 generated entry machinery. The unused declaration record in manual §7.12 has
 no production here.
 
+**No active lexical form or reachable numbered production is currently
+known to be missing from Surface.** The [lexical audit](#longest-match-and-terminal-priority)
+and the reduction counts below support this inventory. Unproved agreement
+on combinations of rules, ambiguous input and the external lexical and
+semantic actions remains a separate [C1 question](#c1-status-of-numbered-file-derivations).
+See [language and proof coverage](lem-coverage.md) for limitations in
+elaboration and execution after parsing.
+
+### Following a parsed declaration
+
+Use the [whole-file checkpoint](lem.md#whole-file-checkpoint) for original
+import closures and the [declaration inventory](lem-coverage.md#declaration-inventory)
+for per-form obligations. Four checks matter when applying the manual.
+
+- **Files (§§6.1, 7.10, 7.17).** [`SourceDevelopmentWith.numbered`](../../../Silmaril/Logic/Lem/Elaboration/Grammar/Thms.lean)
+  covers the input order. [`sources_eraseBuild`](../../../Silmaril/Logic/Lem/Reconstruction/Expression/Files.lean)
+  recovers complete files in dependency order from the saved scopes, even
+  skipped definitions inside modules. A single prover selection can skip
+  `let {ocaml} x : bool = []` even though the pinned checker rejects its
+  body. Use [paired checking](lem-cross-target.md#bodies-excluded-by-both-selections)
+  for additional typing evidence. A bare erased Core term carries no such file history.
+- **Implicit types (§§7.3–5, 7.8, 9).** [Ordinary inference](lem-elaboration.md#joint-inference-with-written-types)
+  shares rigid annotations across a definition, instantiates global schemes
+  freshly and keeps local lets monomorphic. An ascription checks a type.
+  It cannot coerce `bool` to `list bool`. Overloaded numerals, dictionary
+  selection and length entailments have [separate rules](lem-coverage.md#obligations-by-construct).
+  Independent holes in formal and expression types work together.
+  The [example](../../../Silmaril/Logic/Lem/Elaboration/Examples/Formals.lean)
+  proves the equation for `let f x = ((x,x) : _ * _)`.
+  [Structured annotations](lem-elaboration.md#tuple-boundaries-and-symbolic-lengths-in-partial-annotations)
+  preserve the arity of `_ * _ * _` and the bound length in `vector _ ''n`.
+  Ordinary inference still declines `let f x y = (fun z -> (x : 'a)) y`.
+- **Backend operations (§§7.9, 7.13–14, 8).** Renames and printer fixities leave
+  the source tree intact. [Typed expansion](lem-directives.md#typed-expansion)
+  requires agreement to replace a live body. The pin accepts `val f : bool -> bool`,
+  `let f x = x`, `let lem_transform f x = false` in sequence. There is no
+  such agreement at `true`. Foreign code, opaque carriers and termination
+  requests need their own interpretations or proofs.
+- **Claims (§§6.4, 7.11).** [Shallow obligations](lem-shallow.md#polymorphic-claims)
+  retain selected assertions, lemmas and theorems. A closed Boolean can
+  compute to false. An open matrix needs proof at every allowed input.
+  The [pinned assertion check](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L2589-L2642)
+  rejects `assert p : (fun (g : 'a -> 'a) -> true) (fun x -> x)` but accepts
+  the corresponding lemma. Silmaril keeps both as schemas outside the
+  concrete claim list. Linking either proves no claim and runs no external prover.
+
 ### Decisions that affect the tree
 
 - Long identifiers remain unresolved. `x.y` is one path, whereas `(x).y` is
@@ -101,7 +149,9 @@ no production here.
 
 ```sh
 make check CHECK_TARGETS="+Silmaril.Logic.Lem.Surface.Thms +Silmaril.Logic.Lem.Surface.Tests \
-  +Silmaril.Logic.Lem.Surface.Parser.Precedence.Thms +Silmaril.Logic.Lem.Surface.Parser.Literals.Thms \
+  +Silmaril.Logic.Lem.Surface.Parser.Certificate.Mly.Tests +Silmaril.Logic.Lem.Surface.Parser.Certificate.Tests \
+  +Silmaril.Logic.Lem.Surface.Parser.Certificate.Lexicon.Tests \
+  +Silmaril.Logic.Lem.Surface.Parser.Literals.Thms \
   +Silmaril.Proofs.Logic.Lem.Surface.Parser.Examples"
 python3 tests/lem/check.py
 ```
@@ -143,8 +193,8 @@ upstream. The input is a Lean UTF-8 string. Fixity and line directive numbers
 use the nonnegative range of a 64-bit OCaml int. The implementation uses
 structural recursion with input-derived bounds.
 
-A separate token replay checks 146 streams and 146 rejections. It
-includes all 256 hexadecimal character codes, all single-byte string
+A separate token replay checks 160 streams and 160 rejections. It
+includes all 256 hexadecimal and 1,000 decimal character escapes, all single-byte string
 escapes, Unicode boundary cases, nested comments, gaps, directives,
 escaped identifiers and quoted backend names. It checks payloads,
 byte offsets, logical positions and EOF. For string tokens, OCaml's
@@ -154,6 +204,64 @@ Lean includes both quotes and counts the indentation in the new line's
 byte column. The replay checks Lean's opening quote and accounts for
 these two differences explicitly. It compares lexical rejection without
 equating OCaml exception text or positions to Lean diagnostics.
+
+### Longest match and terminal priority
+
+The [token forms](../../../Silmaril/Logic/Lem/Surface/Lexer/Priority/Defs.lean)
+describe complete spellings and payloads **without a right-hand boundary test**.
+For example, both `0` and `0x2` are forms at the start of `0x2g`. Only the
+latter is longest. [`lexical_iff_longest`](../../../Silmaril/Logic/Lem/Surface/Lexer/Priority/Thms.lean)
+proves for **any** logical position, spelling, suffix and kind that
+
+```lean
+Lexical p xs rest k ↔ TokenForm xs k ∧ Longest xs rest
+```
+
+`Longest` compares all token forms, the comment opener and complete
+line directives starting at this character. Each competing prefix of
+`xs ++ rest` must be a prefix of `xs`. `longest_iff_bytes` gives the
+equivalent comparison of UTF-8 byte widths. It does not require the suffix
+to tokenize. The proof recovers each local boundary test by constructing
+a longer match if that test fails. In the other direction, prefix lengths
+are bounded by the input. Any greatest match must agree with the unique
+local lexical result.
+
+| Competing forms | Selection |
+| --- | --- |
+| Identifier, reserved word, type or length variable | `word_eq_identifierKind` identifies the exact reserved spellings on valid identifier text. `letx` is a name. `let` is a symbol. Two backslashes followed by `let` give a name. One or two primes followed by identifier text give variables. |
+| Numeral, bit, directive | `radix_exact` restricts markers to `b B o O x X`. At a hash, `directive_iff_start` requires zero or more spaces or tabs, a decimal digit, any characters except CR and LF, then LF. `#1` at EOF is a bit. `#1 anything` followed by LF is a directive. The maximal decimal run supplies the line. Overflow fails after selection. |
+| Punctuation, operator, comment | Dot and colon can continue an operator but cannot start a variable-length run. `SkipStart.wins` proves every token competing with a comment opener or directive is strictly shorter. An unterminated comment cannot fall back to `(`. |
+| Character, string, backend name | The quoted forms use `CharCode`, `StringBody` and `backendChar`. The escapes are backslash, the two quotes, `n t b r`, three decimal digits or lowercase `x` and two hex digits, each introduced by a backslash. A string splice requires backslash, LF and nonempty horizontal indentation. Backticks allow an empty name and raw CR but exclude tab, LF, double quote and embedded backtick. |
+
+[`Lexicon.operator_tag`](../../../Silmaril/Logic/Lem/Surface/Parser/Certificate/Lexicon/Thms.lean)
+proves that on every operator run with a legal initial character, the
+[numbered terminal][cert-tags] agrees with the **first rule matching the
+whole run** in the [ordered tables](../../../Silmaril/Logic/Lem/Surface/Parser/Certificate/Lexicon/Defs.lean).
+For example, `**+` matches two families and gives `StarstarX`.
+`>=` gives `GtEq`, while `>=+` gives `GtEqX`. A run starting with
+`!`, `?` or `~` gives `X`. `tokenize_tag` guarantees a terminal for
+every emitted token, including EOF, even if parsing fails.
+
+`tokenize_ok_iff` characterizes the entire successful stream by
+`Partition`, which combines these maximal forms with the existing
+comment, whitespace and directive rules. `Partition.unique` gives
+determinism. `Partition.lexeme` recovers the physical spelling and
+suffix of any non-EOF token. `TokenForm.tokenize` proves that reading
+that spelling alone gives the same kind and payload followed by EOF,
+with fresh locations and gap. This is a single-token round trip.
+Concatenating spellings without their original trivia can merge tokens.
+
+The [examples](../../../Silmaril/Logic/Lem/Surface/Parser/Certificate/Lexicon/Tests.lean)
+apply the partition to the same token array as a numbered file derivation
+and exclude shorter or misclassified tokens. The [source check](../../../tests/lem/lexicon.py)
+extracts 75 reserved words including Booleans, 17 punctuation forms,
+2 bits, 15 fixed operators, 8 ordered operator families and the plain
+character and operator alphabets from the hash-checked [lexer][lex].
+Lean checks the proposed tables, character classes and terminal choices.
+The extraction is a Python procedure specific to the pin. The Lean
+theorems concern the stated forms on Unicode scalar input. They do not
+verify that procedure, ocamllex, the OCaml actions or the external UTF-8
+validator.
 
 ### Character grammar
 
@@ -931,6 +1039,168 @@ tables and stopping rules. The [infix correspondence](#comparing-the-grammar-to-
 covers both families of precedence productions. Formal equivalence with the
 OCaml lexer, parser conflict decisions and UTF-8 validator remains open.
 The differential suite measures agreement on the inputs above.
+
+## C1 status of numbered file derivations
+
+**Every successful ordinary parse has a numbered derivation of its
+exact located tree.** The theorem applies to arbitrary strings, mixed
+declarations and nested modules. There is no fragment, supplied trace
+or additional fuel hypothesis.
+
+Use [`parseCertified`][cert-thms] for a proof-carrying result.
+It calls `parseFileNamed` once. The proof is erased in compiled code.
+`parseCertified_erase` preserves the original tree on success and
+the original diagnostic on failure. To certify an existing result, apply
+`parseFileNamed_selected_iff` or `parseFileNamed_builds` directly.
+
+```lean
+module
+import Silmaril.Logic.Lem.Surface.Parser.Certificate.Thms
+meta import Silmaril.Logic.Lem.Surface.Parser.Certificate.Thms
+
+open Silmaril.Logic.Lem.Surface Parser.Certificate
+
+#guard (parseCertified "mix.lem"
+  "module M = struct val f : forall 'a. 'a -> 'a let f x = x end").toOption.isSome
+
+example {name text f} (h : parseFileNamed name text = .ok f) :
+    ∃ ts : Array Lexer.Token, Lexer.ScanSyntax {file := name} .adjacent text.toList (.ok ts.toList) ∧
+      Builds grammar ts ["file"] 0 [.decls f.decls] ts.size ∧ Generates grammar ts ["file"] 0 ts.size :=
+  parseFileNamed_builds h
+```
+
+For linked files, import [`Elaboration.Grammar.Thms`][cert-linked].
+`SourceDevelopment.numbered` and `SourceDevelopmentWith.numbered`
+recover the syntax evidence in **input order** from the stored parse
+equation. `parseSources_recorded_iff` also takes a checked grammar
+partition. The [linked example][cert-linked-test] obtains numbered
+syntax, shallow computation and internal HOL transfer for the same
+development, with the importing file supplied first.
+
+Clients with explicit traces can use [Certificate.Defs][certificate].
+The decoder takes postorder shifts (0) and numbered reductions (1–376).
+It builds a forest recording only shifts, production numbers and child
+boundaries. Neither the decoder nor the trace producer is a proof premise.
+`replay` follows the forest by structural recursion. It checks the expected
+symbol, consumes the next original token on a shift and interprets each
+reduction on the values of its exact RHS. The [table][cert-table] reuses the
+infix grammar above. It also checks prefix spacing, module capitalization,
+instance constraints, target names and the precedence bound. The final rule
+consumes EOF. The original tree is never printed back into tokens.
+
+| Boundary | Proved | Remaining gap |
+| --- | --- | --- |
+| Text to tokens | `Lexer.tokenize_iff` gives a unique `ScanSyntax` outcome including gaps and locations. [`tokenize_ok_iff`](#longest-match-and-terminal-priority) gives longest matches across forms, with a payload round trip and ordered terminal priority. | The grammar is over Lean strings. The external lexer generator, byte validator and diagnostic positions are outside this theorem. |
+| Numbered grammar to tree | `replay_exists_iff` characterizes every `Builds` forest. `Builds.generates` erases actions to leftmost context-free rewriting. `Generates.bounds` rules out consuming past the array. `check_decls_iff` excludes every unequal tree for fixed text, filename and successful witness. | The Lean actions describe the **Surface** tree. The raw OCaml AST also retains trivia, separators and additional locations. Agreement of all OCaml actions with this interpretation is open. |
+| Ordinary parser to numbered grammar | `parse_certificate_iff` proves that a witness certifying the **selected** tree exists exactly when ordinary parsing succeeds with that tree. `parseFileNamed_builds` derives both `Builds` and its context-free erasure. | This proves existence in `Prop`. It does not emit a shift/reduce trace or predict the LR automaton's choice of witness. |
+| Mixed files | `parseFileNamed_selected_iff` characterizes selection independently by `ScanSyntax`, `ProgramItem` and `Builds` over the **same** token array and tree. `selected_iff` excludes every unequal candidate for any witness. | Removing the selection constraints would admit inputs rejected by the parser. Equivalence with ocamlyacc conflict resolution remains open. |
+
+The proof translates syntax on contiguous token intervals.
+`type_builds`, `scheme_builds` and `typeDef_builds` cover every type,
+quantification and type definition. For arbitrary arrays, `expr_builds`,
+`field_builds`, `pattern_builds` and `Item.ofProgram` require the
+absence of a unit literal token. `no_unit_token` discharges this
+condition for every `ScanSyntax` success. Unit uses two shifts. The
+expression proof embeds the precedence productions with justified operands
+and distinguishes a dotted identifier from an atomic expression followed by
+field selection. `program_builds` translates every declaration, including
+classes, instances, inductive relations and target directives. Module
+bodies use the same induction. `file_builds` accounts for separators
+and the final EOF shift.
+
+There is no additional replay fuel. The ordinary parser's input-derived
+bounds are accounted for by `parseFileNamed_source_iff`. The
+[regressions][cert-tests] separate grammar derivability from parser selection.
+For `declare hol target_rep function f = let x = true`, an empty reduction
+at rule 286 permits two declarations. The reference shifts `Let_` and
+expects `in`. `Certificate.parse` rejects this input because the ordinary
+parser rejects it. A [kernel proof](../../../tests/lem/Conflict.lean)
+exhibits a located file accepted by `check` on these bytes and proves
+that **every** witness fails with `Certificate.parse` on the same input.
+To end the directive before `let`, insert `;;`.
+
+The [source partition][cert-mly] checks the ordered table **directly
+against the grammar file**. The [generator][mly-script] checks the SHA-256
+above and proposes 127 groups. Lean reads the original 32,833 bytes with
+`include_str`. It checks the `%start file` line, the first `%%`, each
+heading, RHS, action boundary and whitespace field, and equality with the
+entire original string. The pinned production section uses one space
+between symbols and no nested braces, escapes or comments in actions.
+Other header content is retained verbatim. This format is specific to the
+pin. The [controls][mly-tests] include moving a symbol to a whitespace
+field while leaving the text identical.
+
+[`Mly.Records.checked`][mly-thms] takes this partition proof and a
+successful file check. It gives the same located tree under the rows of
+the source document. For each number used by the witness it also gives
+the source production and its OCaml action text, plus an instance of the
+Surface action on grammatical children from a bounded interval of the
+original tokens. Finding the same action text does not verify what the
+OCaml code computes. File I/O, the hash check and the interpretation of
+the header by ocamlyacc remain external.
+
+`Mly.Records.parsed` derives the same guarantee from **ordinary parser
+success alone** given the partition. `Mly.Records.selected_iff`
+specializes both grammars to the source rows. Run the following without
+OCaml or any reduction trace. Omit the argument to fetch the pin online.
+
+```sh
+python3 -B tests/lem/mly.py /path/to/lem
+lake build --wfail +Silmaril.Logic.Lem.Elaboration.Grammar.Tests
+```
+
+The kernel checks complete originals [`types.lem`][cert-types] and
+[`do_notation.lem`][cert-do] directly against these rows. In each, a
+candidate changing `open import` to `import` with all source bytes,
+paths and spans unchanged fails the selection judgment.
+
+`file_rule` proves the 369-rule **upper bound** for any successfully
+reconstructed file. The two disabled literal actions always fail.
+A kernel check of the table shows that expanding a symbol outside the two
+disconnected backend-list nonterminals never introduces either of them.
+Successful traces supply the positive coverage evidence.
+
+Independently, the [replay script][cert-script] extracts ordered LHS/RHS pairs from the
+pinned `ocamlyacc -v` output. Lean checks the entire table by definitional
+equality and transports the tree and erasure theorems to the extracted
+array. This second comparison uses the external OCaml tools.
+Executable checks consumed **879,190** shifts and reductions for **858**
+accepted inputs, including all 73 accepted original files. They match every
+field and span of the original **Lean** tree and exercise all 369 reachable
+rules. Rejected inputs have no successful reference trace.
+
+Separately, the script uses [`lem_file`][cert-replay] and kernel conversion
+on five complete pinned originals (`coq_backend_skips`, `let_rec`,
+`classes3`, `indreln2` and `pervasives`) and one nested module example.
+Each proof checks the literal source, scanned tokens, selected AST and
+numbered reconstruction. The remaining executable checks do not generate
+individual kernel proofs. The [axiom audit and mutation tests][cert-tests]
+also exercise incorrect numbers, delimiters, inner method fields, type
+order, aliases, locations, literals and trailing input.
+
+These are syntax guarantees. For example, the name-section string of a
+type is preserved even when it uses an unsupported OCaml Str expression.
+An opaque type still requires an interpretation. The syntax proof permits
+recursive type positions beyond those justified by the datatype adapter
+and imposes no class-instance or exhaustiveness checks. [Elaboration
+coverage](lem-coverage.md) tracks these boundaries and the separate
+obligations for tuple grouping and target-dependent meanings.
+
+[certificate]: ../../../Silmaril/Logic/Lem/Surface/Parser/Certificate/Defs.lean
+[cert-linked]: ../../../Silmaril/Logic/Lem/Elaboration/Grammar/Thms.lean
+[cert-linked-test]: ../../../Silmaril/Logic/Lem/Elaboration/Grammar/Tests.lean
+[cert-types]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/tests/backends/types.lem
+[cert-do]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/tests/ident_backend/do_notation.lem
+[cert-mly]: ../../../Silmaril/Logic/Lem/Surface/Parser/Certificate/Mly/Defs.lean
+[mly-thms]: ../../../Silmaril/Logic/Lem/Surface/Parser/Certificate/Mly/Thms.lean
+[mly-script]: ../../../tests/lem/mly.py
+[mly-tests]: ../../../Silmaril/Logic/Lem/Surface/Parser/Certificate/Mly/Tests.lean
+[cert-thms]: ../../../Silmaril/Logic/Lem/Surface/Parser/Certificate/Thms.lean
+[cert-table]: ../../../Silmaril/Logic/Lem/Surface/Parser/Certificate/Table.lean
+[cert-tags]: ../../../Silmaril/Logic/Lem/Surface/Parser/Certificate/Terminals.lean
+[cert-tests]: ../../../Silmaril/Logic/Lem/Surface/Parser/Certificate/Tests.lean
+[cert-script]: ../../../tests/lem/certificates.py
+[cert-replay]: ../../../Silmaril/Logic/Lem/Shallow/Replay.lean
 
 ## Handoff to linking and elaboration
 

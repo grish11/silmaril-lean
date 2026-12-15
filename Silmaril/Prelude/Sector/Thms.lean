@@ -185,3 +185,8 @@ theorem le_total (s t : Sector) : s ≤ t ∨ t ≤ s := Nat.le_total s.val t.va
 theorem zero_le (s : Sector) : zero ≤ s := Nat.zero_le s.val
 
 end Silmaril.Sector
+
+/-- For strings of the same length, lexicographic order compares big-endian values. -/
+theorem Silmaril.Base256.lt_iff_leVal_reverse_lt (xs ys : List UInt8)
+    (h : xs.length = ys.length) : xs < ys ↔ KBytes.leVal xs.reverse < KBytes.leVal ys.reverse :=
+  Proofs.Prelude.Sector.lt_iff_leVal_reverse_lt xs ys h

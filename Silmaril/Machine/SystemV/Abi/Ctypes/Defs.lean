@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Machine.SystemV.Abi.Defs
+public import Silmaril.Prelude.CLayout.Defs
 public import Silmaril.Cerberus.Mem.Layout.Defs
 
 /-! Native layouts of the imported Cerberus type vocabulary. Floating fields use
@@ -73,6 +74,25 @@ structure CtypeLayout where
   object : Object
   members : List (Identifier × Ctype × Nat) := []
 
+/-- The classifier keeps the natural object. Placement uses the declared
+alignment. A flexible array has zero width and no eightbyte classes. -/
+structure ResolvedMember where
+  name : Identifier
+  type : Ctype
+  storage : OffsetSet.Placement.Field
+  object : Option Object
+
+def recordGeometry (kind : CLayout.Kind) (members : List ResolvedMember) :
+    CLayout.Layout members.length :=
+  ⟨kind, members.map (·.storage), List.length_map ..⟩
+
+def recordLayout (kind : CLayout.Kind) (members : List ResolvedMember) : CtypeLayout :=
+  let l := recordGeometry kind members
+  let placed := members.zip l.rows
+  let fields := placed.filterMap fun (m, r) =>
+    m.object.map fun o => (⟨8 * r.span.start, o, none⟩ : Field)
+  ⟨aggregate l.size l.alignment fields, placed.map fun (m, r) => (m.name, m.type, r.span.start)⟩
+
 /-- Native complete-object layout with explicit fuel for recursive tag lookup.
 Unsupported attributes must be preserved and handled by the native frontend;
 this adapter accepts ordinary fields and explicit alignments only. -/
@@ -94,65 +114,39 @@ def layoutOfCtypeWithFuel : Nat → Tags → Ctype → Except String CtypeLayout
           return ⟨aggregate size element.align ((List.range count).map fun index =>
             ⟨8 * index * element.size, element, none⟩), []⟩
       | .array _ none => throw "incomplete array has no by-value native object size"
-      | .struct tag =>
-          let some (_, .struct members flexible) := tags.lookup tag
-            | throw "missing native struct definition"
-          let mut offset := 0
-          let mut alignment := 1
-          let mut fields := []
-          let mut nativeMembers := []
+      | .struct tag | .union tag =>
+          let (kind, members, flexible) ← match node, tags.lookup tag with
+            | .struct _, some (_, .struct ms flex) => pure (CLayout.Kind.struct, ms, flex)
+            | .union _, some (_, .union ms) => pure (CLayout.Kind.union, ms, none)
+            | .struct _, _ => throw "missing native struct definition"
+            | _, _ => throw "missing native union definition"
+          let role := if kind = .union then "union" else "field"
+          let mut resolved : List ResolvedMember := []
           for (name, (attributes, declared, _, fieldType)) in members do
             let .mk attrs := attributes
-            unless attrs.isEmpty do throw "native field attributes require resolved layout metadata"
+            unless attrs.isEmpty do throw s!"native {role} attributes require resolved layout metadata"
             let field := (← layoutOfCtypeWithFuel fuel tags fieldType).object
             let declared ← match declared with
               | none => pure field.align
               | some (.integer requestedAlignment) =>
-                  if requestedAlignment < 0 then throw "negative native field alignment"
+                  if requestedAlignment < 0 then throw s!"negative native {role} alignment"
                   else if requestedAlignment != 0 && !validAlignment requestedAlignment.toNat then
-                    throw "declared native field alignment is not a power of two"
+                    throw s!"declared native {role} alignment is not a power of two"
                   else pure (max field.align requestedAlignment.toNat)
               | some (.ctype alignmentType) =>
                   pure (max field.align (← layoutOfCtypeWithFuel fuel tags alignmentType).object.align)
-            unless validAlignment declared do throw "invalid native field alignment"
-            offset := alignUp offset declared
-            fields := fields ++ [⟨8 * offset, field, none⟩]
-            nativeMembers := nativeMembers ++ [(name, fieldType, offset)]
-            offset := offset + field.size
-            alignment := max alignment declared
+            unless validAlignment declared do throw s!"invalid native {role} alignment"
+            let some storage := OffsetSet.Placement.Field.ofPair? (field.size, declared)
+              | throw s!"invalid native {role} alignment"
+            resolved := ⟨name, fieldType, storage, some field⟩ :: resolved
           if let some (.mk attributes name _ element) := flexible then
             let .mk attrs := attributes
             unless attrs.isEmpty do throw "native flexible member attributes need layout metadata"
-            let flexible := (← layoutOfCtypeWithFuel fuel tags element).object
-            alignment := max alignment flexible.align
-            nativeMembers := nativeMembers ++ [(name, element, alignUp offset flexible.align)]
-          return ⟨aggregate (alignUp offset alignment) alignment fields, nativeMembers⟩
-      | .union tag =>
-          let some (_, .union members) := tags.lookup tag
-            | throw "missing native union definition"
-          let mut size := 0
-          let mut alignment := 1
-          let mut fields := []
-          let mut nativeMembers := []
-          for (name, (attributes, declared, _, fieldType)) in members do
-            let .mk attrs := attributes
-            unless attrs.isEmpty do throw "native union attributes require resolved layout metadata"
-            let field := (← layoutOfCtypeWithFuel fuel tags fieldType).object
-            let declared ← match declared with
-              | none => pure field.align
-              | some (.integer requestedAlignment) =>
-                  if requestedAlignment < 0 then throw "negative native union alignment"
-                  else if requestedAlignment != 0 && !validAlignment requestedAlignment.toNat then
-                    throw "declared native union alignment is not a power of two"
-                  else pure (max field.align requestedAlignment.toNat)
-              | some (.ctype alignmentType) =>
-                  pure (max field.align (← layoutOfCtypeWithFuel fuel tags alignmentType).object.align)
-            unless validAlignment declared do throw "invalid native union alignment"
-            fields := fields ++ [⟨0, field, none⟩]
-            nativeMembers := nativeMembers ++ [(name, fieldType, 0)]
-            size := max size field.size
-            alignment := max alignment declared
-          return ⟨aggregate (alignUp size alignment) alignment fields, nativeMembers⟩
+            let elementObject := (← layoutOfCtypeWithFuel fuel tags element).object
+            let some storage := OffsetSet.Placement.Field.ofPair? (0, elementObject.align)
+              | throw "invalid native flexible member alignment"
+            resolved := ⟨name, element, storage, none⟩ :: resolved
+          return recordLayout kind resolved.reverse
 
 def objectOfCtypeWithFuel (fuel : Nat) (tags : Tags) (type : Ctype) : Except String Object :=
   (layoutOfCtypeWithFuel fuel tags type).map (·.object)

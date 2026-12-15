@@ -103,6 +103,7 @@ fn record_tree(cas: Arc<dyn Cas>, path: &Path) -> Result<Link> {
 pub struct ProjectionInputs<'a> {
     pub dump: Option<&'a Path>,
     pub sqlite: Option<&'a Path>,
+    pub tree: crate::project::tree_export::Options,
     pub explorer_dir: Option<&'a Path>,
     pub site_csp: Option<&'a str>,
 }

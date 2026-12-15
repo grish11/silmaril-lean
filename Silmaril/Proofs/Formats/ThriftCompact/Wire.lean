@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.ThriftCompact.Wire.Defs
+import all Silmaril.Formats.ThriftCompact.Wire.Defs
 import all Silmaril.Formats.ThriftCompact.Traversal.Defs
 import Silmaril.Formats.ThriftCompact.Thms
 import Init.Omega
@@ -45,18 +46,21 @@ private theorem tag_type (value : Value) :
   rcases value with (_ | _) | ⟨(_ | _ | _), _⟩ | _ | _ <;>
     simp [Value.tag, Value.fieldType, ValueType.ofTag?]
 
-public theorem readFieldHeader_wire {mode : VarintMode} {previous id : Int}
-    {header suffix : List UInt8} {value : Value}
-    (wire : FieldHeaderWire mode previous header id value.tag) {source : Bytes} {offset : Nat}
+private theorem readFieldHeader_tag {mode : VarintMode} {previous id : Int}
+    {header suffix : List UInt8} {tag : Nat} {field : FieldType}
+    (valid : tag ≠ 0 ∧ tag < 16 ∧ ∃ type, ValueType.ofTag? tag = some type ∧
+      (if tag = 1 then FieldType.bool true else if tag = 2 then FieldType.bool false
+        else FieldType.payload type) = field)
+    (wire : FieldHeaderWire mode previous header id tag) {source : Bytes} {offset : Nat}
     (at_ : source.toList.drop offset = header ++ suffix) :
     readFieldHeader mode previous source offset =
-      .ok (.field id value.fieldType, offset + header.length) := by
-  obtain ⟨nonzero, small, type, ofTag, typed⟩ := tag_type value
+      .ok (.field id field, offset + header.length) := by
+  obtain ⟨nonzero, small, type, ofTag, typed⟩ := valid
   cases wire with
   | short code positive nibble range =>
     rename_i byte delta
     have hb := (head_of_drop at_).1
-    have mod : byte.toNat % 16 = value.tag := by omega
+    have mod : byte.toNat % 16 = tag := by omega
     have div : byte.toNat / 16 = delta := by omega
     have ne : byte.toNat ≠ 0 := by omega
     simp only [readFieldHeader, readOctet, hb, bind, Except.bind, pure, Except.pure, ne,
@@ -66,7 +70,7 @@ public theorem readFieldHeader_wire {mode : VarintMode} {previous id : Int}
   | long code nibble varint short range =>
     rename_i byte idBytes
     obtain ⟨hb, rest⟩ := head_of_drop at_
-    have mod : byte.toNat % 16 = value.tag := by omega
+    have mod : byte.toNat % 16 = tag := by omega
     have div : byte.toNat / 16 = 0 := by omega
     have ne : byte.toNat ≠ 0 := by omega
     have signed : readSigned .i16 mode source (offset + 1) = .ok (id, offset + 1 + idBytes.length) :=
@@ -76,6 +80,22 @@ public theorem readFieldHeader_wire {mode : VarintMode} {previous id : Int}
       ite_false, mod, ofTag, typed, div, ite_true, signed]
     simp [Int.not_lt.mpr range.1, Int.not_le.mpr range.2]
     omega
+
+public theorem readFieldHeader_wire {mode : VarintMode} {previous id : Int}
+    {header suffix : List UInt8} {value : Value}
+    (wire : FieldHeaderWire mode previous header id value.tag) {source : Bytes} {offset : Nat}
+    (at_ : source.toList.drop offset = header ++ suffix) :
+    readFieldHeader mode previous source offset =
+      .ok (.field id value.fieldType, offset + header.length) :=
+  readFieldHeader_tag (tag_type value) wire at_
+
+public theorem readFieldHeader_list {mode : VarintMode} {previous id : Int}
+    {header suffix : List UInt8}
+    (wire : FieldHeaderWire mode previous header id 9) {source : Bytes} {offset : Nat}
+    (at_ : source.toList.drop offset = header ++ suffix) :
+    readFieldHeader mode previous source offset =
+      .ok (.field id (.payload .list), offset + header.length) :=
+  readFieldHeader_tag ⟨by decide, by decide, .list, rfl, rfl⟩ wire at_
 
 public theorem readFieldHeader_stop {mode : VarintMode} {previous : Int} {suffix : List UInt8}
     {source : Bytes} {offset : Nat} (at_ : source.toList.drop offset = [0] ++ suffix) :
@@ -164,6 +184,14 @@ mutual
         simp [Nat.add_assoc]
 end
 
+
+open Traversal in
+public theorem skipField_wire {reader : Reader} {depth offset : Nat} {value : Value}
+    {payload suffix : List UInt8} (wire : PayloadWire reader.mode payload value)
+    (fits : Value.Fits reader.limits depth value)
+    (at_ : reader.source.toList.drop offset = payload ++ suffix) :
+    skipField reader depth value.fieldType offset = .ok ((), offset + payload.length) :=
+  skip_payload rfl wire fits at_
 
 open Traversal in
 private theorem index_fields {mode : VarintMode} {reader : Reader} (hmode : reader.mode = mode)

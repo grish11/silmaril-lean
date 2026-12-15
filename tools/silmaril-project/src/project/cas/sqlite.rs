@@ -26,7 +26,7 @@ use super::{
 use crate::project::{
     checked,
     hash::{Digests, hex},
-    read_dump, sql,
+    read_dump, sql, tree_export,
 };
 
 pub fn project(
@@ -39,7 +39,7 @@ pub fn project(
     let dump_path = inputs
         .dump
         .ok_or_else(|| miette!("projection requires --dump"))?;
-    let outcome = checked(root, dump_path)?;
+    let mut outcome = checked(root, dump_path)?;
     if !outcome.errors.is_empty() {
         bail!(
             "project check failed: {}",
@@ -59,7 +59,7 @@ pub fn project(
             ("storage", storage(cas.as_ref(), dump_bytes, &d, threshold)?),
         ]),
     );
-    let sql = sql::text(&outcome.db)?;
+    let sql;
     let temp = tempfile::tempdir().into_diagnostic()?;
     let database = temp.path().join("project.sqlite");
     let page_size = if let Some(input) = inputs.sqlite {
@@ -83,12 +83,17 @@ pub fn project(
         let page_size: u32 = conn
             .query_row("PRAGMA page_size", [], |row| row.get(0))
             .into_diagnostic()?;
+        let tree = inputs.tree.supplied(tree_export::present(&conn)?)?;
+        tree.append(&mut outcome.db, root, &[dump_path, input])?;
+        sql = sql::text(&outcome.db)?;
         if sql::logical_dump(&conn)? != sql {
             bail!("--sqlite canonical project rows differ from the checked dump");
         }
         page_size
     } else {
         let page_size = 4096;
+        inputs.tree.append(&mut outcome.db, root, &[dump_path])?;
+        sql = sql::text(&outcome.db)?;
         sql::write_db(&sql, &database, Some(page_size))?;
         page_size
     };

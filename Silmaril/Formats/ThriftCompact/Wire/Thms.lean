@@ -20,6 +20,29 @@ theorem readFieldHeader_wire {mode : VarintMode} {previous id : Int}
       .ok (.field id value.fieldType, offset + header.length) :=
   Proofs.Formats.ThriftCompact.Wire.readFieldHeader_wire wire at_
 
+/-- Tag 9 declares a list field in either field-ID encoding. -/
+theorem readFieldHeader_list {mode : VarintMode} {previous id : Int}
+    {header suffix : List UInt8}
+    (wire : FieldHeaderWire mode previous header id 9) {source : Bytes} {offset : Nat}
+    (at_ : source.toList.drop offset = header ++ suffix) :
+    readFieldHeader mode previous source offset =
+      .ok (.field id (.payload .list), offset + header.length) :=
+  Proofs.Formats.ThriftCompact.Wire.readFieldHeader_list wire at_
+
+/-- STOP consumes one octet regardless of the previous field ID. -/
+theorem readFieldHeader_stop {mode : VarintMode} {previous : Int} {suffix : List UInt8}
+    {source : Bytes} {offset : Nat} (at_ : source.toList.drop offset = [0] ++ suffix) :
+    readFieldHeader mode previous source offset = .ok (.stop, offset + 1) :=
+  Proofs.Formats.ThriftCompact.Wire.readFieldHeader_stop at_
+
+/-- The structural pass advances over exactly one witnessed field payload. -/
+theorem skipField_wire {reader : Reader} {depth offset : Nat} {value : Value}
+    {payload suffix : List UInt8} (wire : PayloadWire reader.mode payload value)
+    (fits : Value.Fits reader.limits depth value)
+    (at_ : reader.source.toList.drop offset = payload ++ suffix) :
+    skipField reader depth value.fieldType offset = .ok ((), offset + payload.length) :=
+  Proofs.Formats.ThriftCompact.Wire.skipField_wire wire fits at_
+
 /-- Within the traversal limits, `readStruct` consumes exactly the declared
 struct bytes and indexes one span per declared field, in wire order. Each span
 holds its field's payload octets and ends inside the consumed bytes. -/

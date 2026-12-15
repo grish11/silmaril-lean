@@ -1,16 +1,13 @@
 module
 
 public import Silmaril.Logic.Lem.Indreln.Compile.Defs
+public import Silmaril.Logic.Lem.Recursion.Iteration.Kernel
 public import Silmaril.Semantics.Domain.Parameterized.Indexed.Defs
 
 /-! # A stopping test and a tail call with an updated state -/
 
 @[expose] public section
 namespace Silmaril.Logic.Lem.Recursion.Iteration
-
-structure Loop (α : Type) where
-  stop : α → Bool
-  next : α → α
 
 /-- A mathematical supply. There is no general finite implementation. -/
 structure ForallNat where
@@ -24,21 +21,7 @@ def ForallNat.ofModel {D : Core.TypeModel} (M : @Core.Model D ⟨Indreln.Compile
 namespace Loop
 variable {α : Type} (L : Loop α)
 
-/-- Budget exhaustion returns the current state. It gives no evidence of stopping. -/
-def bounded : Nat → α → α
-  | 0, x => x
-  | n+1, x => if L.stop x then x else bounded n (L.next x)
-
-/-- Only a successful test justifies a return. -/
-inductive Trace : α → α → Prop where
-  | done {x} : L.stop x = true → Trace x x
-  | more {x y} : L.stop x = false → Trace (L.next x) y → Trace x y
-
-def Domain (x : α) := ∃ y, L.Trace x y
-
 def Follows (y x : α) := L.stop x = false ∧ L.next x = y
-
-def Completes (g : α → α) := ∀ x y, L.Trace x y → g x = y
 
 def Step (g : α → α) (x : α) := g x = if L.stop x then x else g (L.next x)
 

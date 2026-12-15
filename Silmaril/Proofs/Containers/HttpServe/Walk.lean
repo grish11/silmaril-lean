@@ -82,7 +82,7 @@ macro "seval" : tactic =>
             Silmaril.X86.Reg.ofBitVec, Silmaril.X86.Ext.Sz.write, Silmaril.X86.Ext.Sz.read,
             Silmaril.X86.Ext.Sz.ofW, Silmaril.X86.Ext.mkReg, Silmaril.X86.Ext.ModRM.ofByte,
             Silmaril.X86.Ext.AluOp.resultN, Silmaril.X86.Ext.Rex.zero, Probe.core0, Probe.initial,
-            X86Launch.init, initConfigWithStack, x86ExtNative, x86Ext,
+            X86Launch.init, initConfigWithStack, x86ExtNative_init, x86Init,
             Silmaril.X86.Ext.exec, condLits, Silmaril.X86.Ext.Cond.eval, Silmaril.X86.Ext.logicFlagsN,
             BitVec.msb_eq_decide]; try rfl))
 

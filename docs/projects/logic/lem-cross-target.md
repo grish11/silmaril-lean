@@ -87,6 +87,47 @@ pair came from the two Standard runs, the combined run returns that
 pair unchanged. These are equivalences for the stated policy. Lem and
 Standard can still differ in what they accept.
 
+### Simultaneous pattern bindings
+
+For `let Wrap first second = Wrap right left`, the parser reads a
+function head. If the imported `Wrap` is a constructor, the original
+installation instead binds `second` and `first` in nearest-first order.
+[Spine.jointInventory][pattern-sites] uses the two frozen namespaces
+and publications. Every binder enters the existing overlap, preceding
+specification, signature and alias checks. A wildcard with no binders
+still requires both installations. A missing job, mismatched name list
+or ambiguous location fails.
+
+[Spine.SelectionChecks.destructured][pattern-pair] applies at an
+original plain declaration with a non-simple lhs or a pattern job
+on either selection. It recovers jobs for the **same original AST**
+on both sides, their `Installed` laws, exactly the scoped binder names,
+and the canonical rows. `BinderTypes` requires equal installed profiles
+and, for ambiguous products, equal inferred keys at the actual scheme.
+`Spine.Named` identifies the remaining sites for `Linked.covered`
+and `Linked.aligned`. The single-key `Linked.publication` similarly
+requires a non-pattern lhs.
+
+Standard still checks linearity, totality and the original initializer.
+For the source value of each projection, use the
+[whole-file pattern reader](lem-patterns.md#simultaneous-pattern-declarations-in-a-whole-file).
+Use the [field reader](lem-field-directives.md) for the distinct
+obligations on field replacements. Joint naming and typing alone
+do not compare the values of different initializers or interpret
+backend quotations.
+
+Run `python3 -B tests/lem/paired_source.py` for the
+[original examples][pattern-tests]. Stock Lem checks the same files
+with no target, HOL4, Isabelle and both together. Input-only mode
+(`-i` per file) avoids printer restrictions. Stock accepts the partial
+constructor pattern with warnings suppressed. Standard requires a
+total match and declines it. Both reject the swapped flat and nested
+products, repeated binder and unavailable initializer names.
+
+[pattern-sites]: ../../../Silmaril/Logic/Lem/CrossTarget/Patterns/Defs.lean
+[pattern-pair]: ../../../Silmaril/Logic/Lem/CrossTarget/Patterns/Thms.lean
+[pattern-tests]: ../../../Silmaril/Logic/Lem/CrossTarget/Patterns/Tests.lean
+
 ### When both selections link but comparison fails
 
 For a combined adapter, construct a [`Spine.ofCombined`][spine]
@@ -150,7 +191,7 @@ It checks all the selection requirements, including the preceding
 specification rule by default, plus equality of the ordered final
 factory keys and profiles. Both tables must load at the declared
 schemes. `Spine.Strict.excluded` recovers the
-original RHS and evidence from one of two checks.
+original RHS and evidence from one of three checks.
 
 1. The adjacent plain check above uses the world before the `val`.
 2. For an OCaml-only ordinary binding, the [private checker][private-check]
@@ -159,6 +200,9 @@ original RHS and evidence from one of two checks.
    siblings. `Private.Body.atSource` recovers the exact declaration
    and a continuation of its layout. `preceded` locates the installed
    `val` in the preceding part of that block. Ambiguous spans fail.
+3. If **neither** prover installs the name, the
+   [unused definition check](#unused-ocaml-only-names) works in both
+   original scopes without adding any symbols.
 
 In the second case the checker reads the ordered constraints in the
 specification's own class environment. The qualified type must agree
@@ -258,7 +302,7 @@ The [proof API][thms] separates four questions.
 | Question | Evidence |
 | --- | --- |
 | Which source was checked? | `runs` recovers the two Standard successes on the unchanged batch. `inputs_eq` identifies their parses. `declarations_iff` identifies the lexical walk with `InSources`. Both chains retain their own typed jobs and dependency orders. |
-| Which definition has this name? | `specAlias`, `jobAlias` and `publication` identify canonical owners from source specifications and actual publications. `Audit.exclusive` gives unique active ordinary keys for **every** target. A recursive group counts once per function. `covered` gives a selected target or two typed rechecks for each plain let. |
+| Which definition has this name? | `specAlias`, `jobAlias` and `publication` identify canonical owners from source specifications and actual publications. `Audit.exclusive` gives unique active ordinary keys for **every** target. A recursive group counts once per function. `covered` gives a selected target or two typed rechecks for each named plain let. `SelectionChecks.destructured` recovers each simultaneous publication. |
 | What does a shared spelling resolve to? | `resolves_iff` and `symbols_eq` apply to the public scopes and pairs of jobs at the same file and offsets. `claimed` recovers both occurrences of a selected claim with its body, label, kind and matching frozen scopes. `installed_iff` characterizes adapter-only installations by source occurrence and activity. `inactive_iff` characterizes the declarations inactive on both targets. |
 | Do the types agree? | `aligned` gives the same installed profile for selected plain alternatives of one owner. `definitions` recovers both lowerings and denotations for ordinary definition jobs. `require_iff` characterizes successful joint lookup exactly. `shallow` returns existing typed shallow values. `Shared.family` retains both arities, the full symbolic body and all ranges. |
 
@@ -270,7 +314,7 @@ provers use target representations. Standard installs a primitive at
 the specification and does not need the OCaml body to implement it.
 The joint check still requires that body to be well typed.
 
-For an ordinary let selected by neither prover, the [paired check][other]
+For an ordinary let with a live adjacent specification, the [paired check][other]
 examines the actual specification jobs in both links. The name must be
 fresh, the specification must publish the primary and both final
 implementations must have its plain scheme. The check lowers the RHS,
@@ -282,9 +326,10 @@ preceding world. A call at a concrete type can depend on an
 instance even if the specification has no class constraint.
 Neither development installs the excluded alternative.
 
-For any such member of the original declarations, `Linked.rechecked`
-proves that `otherPair?` returns the two terms with their lowering
-derivations. `OtherBody.next` recovers the exact next declaration in
+For an excluded named binding, `Linked.rechecked` gives a successful
+`otherPair?` or a successful `Unused.checkPair`. Only the first is
+possible when the name has an implementation. It returns the two
+terms with their lowering derivations. `OtherBody.next` recovers the exact next declaration in
 the same lexical block from the original installation and a unique
 source span. `OtherBody.stable` proves that mapping the term to the
 final world preserves its interpretation at every type assignment.
@@ -309,6 +354,63 @@ with either foreign implementation.
 [intPow]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/num.lem#L712-L716
 [other]: ../../../Silmaril/Logic/Lem/CrossTarget/Alternatives/Check.lean
 [powers]: ../../../Silmaril/Logic/Lem/CrossTarget/Alternatives/Thms.lean
+
+### Unused OCaml-only names
+
+```lem
+let (left,right) = (true,false)
+val spare [`hidden`] : bool -> bool
+let {ocaml} spare x = if x then left else right
+assert selected : left
+```
+
+Neither prover installs `spare`. The two names in the initializer
+already have definitions when the body is checked. Both selections
+observe `selected` as true, and joint lookup of `hidden` fails.
+An active use through either spelling would fail to link. With no
+requested target, stock Lem can typecheck that use. With either
+prover requested, it requires the corresponding implementation.
+
+[Unused.checkPair][unused] checks an ordinary `let {ocaml}` with a
+vacant canonical key in both selections. It locates the declaration
+using the [original job sequence][locate]. A preceding local plain
+type-only `val` supplies its scheme and grouping from the declaration
+scope. At a fresh name with no signature, the checker uses the same
+ordinary inference and admission rules as a selected definition.
+The two terms must have the same scheme and source grouping. Their
+lexical scopes and ordered, loadable instance tables must agree.
+No foreign symbol, model or default value is supplied.
+
+[SelectionChecks.unused][unused-api] ensures that even the signature
+inspection of a body with two absent profiles needs a successful
+`Unused.atRow?`. The witness includes the exact occurrence and canonical
+key. `Pair.atSource` recovers the written binding at both cursors from
+source membership. `Body.unavailable` rules out final ordinary and
+numeric lookup. `Body.stable` transports each term separately along
+its own link. These are typing and within-selection guarantees.
+
+Both `compare` and `Spine.checkStrict` use this check. To admit a fresh
+unsigned tagged definition, pass `manual := false`. This is the default
+for `compare` only. The [regression][unused-tests] includes the original
+`let {ocaml} x : bool = []` from the [surface guide](lem-surface.md#following-a-parsed-declaration).
+Standard skips it on both selections. Both paired checks and stock Lem
+reject it. The [runner][source-replay] also covers a later reference,
+overlapping definitions, a nested module, grouping conflicts and a
+use active on Isabelle alone.
+
+The new path handles plain schemes and terms checkable with preceding
+selected symbols. Stock with an empty effective target set can also
+accept a reference to a type-only subject or another unavailable
+definition. This path declines both. It does not infer new dictionary
+or length parameters, link OCaml, or compare runtime results across
+provers. The locator may decline a walk that has to return from a
+nested module.
+
+[unused]: ../../../Silmaril/Logic/Lem/CrossTarget/Unused/Defs.lean
+[unused-api]: ../../../Silmaril/Logic/Lem/CrossTarget/Unused/Thms.lean
+[unused-tests]: ../../../Silmaril/Logic/Lem/CrossTarget/Unused/Tests.lean
+[locate]: ../../../Silmaril/Logic/Lem/Directives/Inactive/Site.lean
+[source-replay]: ../../../tests/lem/paired_source.py
 
 ### Class requirements
 
@@ -751,8 +853,8 @@ These equations hold in the designated linked runtime.
 ## Limits and checks
 
 - The [inventory][inventory] covers named ordinary, recursive and inline
-  lets in files and nested modules. Destructuring top-level bindings are
-  outside this profile. The linker handles transformations, class members,
+  lets in files and nested modules. [Simultaneous pattern bindings](#simultaneous-pattern-bindings)
+  require matching scoped installations. The linker handles transformations, class members,
   relation groups and directives. The joint checker compares advertised
   canonical values and families from their jobs. It does not recheck every
   unselected declaration or every backend representation. The overlap
@@ -760,9 +862,10 @@ These equations hold in the designated linked runtime.
   aliases. It cannot follow a qualified path or an open to an imported
   constant on an inactive backend. Inspect
   `d.inactive` and each selection's `foreignSites` separately.
-- Standard joint coverage uses the adjacent paired check. It declines
-  recursive groups, intervening declarations, qualified signatures,
-  length parameters and ambiguous tuples. An unselected inline may remain
+- For excluded ordinary definitions, Standard joint coverage uses the
+  adjacent live check or the unused OCaml-only check. The live check
+  declines recursive groups, intervening declarations, qualified
+  signatures, length parameters and ambiguous tuples. An unselected inline may remain
   when the name has an installed profile, as with [`Bool.imp`][bool]. Use [`Spine.checkStrict`](lem-directives.md#inlines-excluded-from-a-link)
   for a paired lowering certificate of each inline skipped by both links.
   It also [checks excluded quotation-free function representations](lem-directives.md#function-representations-excluded-from-a-link).
@@ -816,8 +919,10 @@ line 77 of [Basic_classes][basic]. Neither prover runs here.
 Pass `--kernel-bool` to additionally prove the joint link and the 22
 true observations per selection from the exact pinned [Bool file][bool].
 The runner quotes the UTF-8 source in a temporary Lean module, certifies
-the parse and both links, checks the observations by kernel conversion
-and audits the theorem's axioms. This step needs substantially more
+the parse and both links, matches a Whole tree on each side, checks
+all six [Boolean installation
+contracts](lem.md#library-contracts) and the observations by kernel
+conversion, and audits the theorem's axioms. This step needs substantially more
 memory than the ordinary replay. It leaves the repository unchanged.
 
 ### Strict comparison with the checkpoint supplements
@@ -954,6 +1059,235 @@ original check directly.
 [set-default]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/basic_classes.lem#L263-L269
 [set-instance]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/set_extra.lem#L137-L139
 
+### Inferred type and dictionary argument order
+
+A name from inference need not correspond to the same slot in two
+implementations. Lem [prepends fresh variables][fresh-vars], follows
+their substitutions in that order and [names the remaining variables][leftover].
+An unsigned definition receives [the enumerated parameter set][unsigned]
+and [constraints ordered by path and type][ptset]. The emitter
+[filters inlined classes][class-pats] before creating formal arguments
+and [specializes the same list at calls][class-args]. Reversing every
+inferred interface would give the wrong answer, for example on
+`Basic_classes.tripleLess`.
+
+At [`Map.map_setElemCompare`][mapcmp] the pin uses
+`('d,'c)` for the first map, `('b,'a)` for the second and
+`'e` for the result. The installed Lean interface numbers these
+roles from zero in order of occurrence. Pinned constraints are
+`SetType a,b,c,d` then `MapKeyType b,d`. The installed constraints
+use indices `0,1,2,3` then `0,2`. The two permutations from
+installed to external indices are therefore `[3,2,1,0,4]` and
+`[3,2,1,0,5,4]`. All six dictionary carriers on HOL4 and Isabelle
+are Boolean tails with no methods. Both printers omit the six
+parameters. OCaml retains them and reads comparisons `d,c` for
+the left map and `b,a` for the right.
+
+Use [`Order.export?`][order-export] with the final class context,
+public namespace, canonical key, external qualification and tuple key.
+It returns the original installed symbol and an `Export.body` typed
+at the external curried scheme. Already elaborated consumers keep
+their original calling convention. This check is separate from the
+strict comparison of two source selections. It never changes a
+declared `val`, instance precedence or an inline override.
+
+[`Order.infer?`][order-defs] uses rigid matching to propose a
+parameter renaming. `check` verifies both inverse laws, substitution
+through the entire type and a second bijection on class constraints.
+The test includes the class path, methods and parameter, even at
+empty dictionaries. `grouped?` also checks that the same renaming
+preserves the source tuple key. The automatic matcher can decline
+phantom parameters. An explicit candidate can use `check` and
+must still justify the tuple key for a grouped interface.
+
+[`Alignment.eval_wrapper`][order-thms] proves that for every model,
+type assignment and vector of dictionaries the external body returns
+the installed value at the permuted arguments. `eval_call` covers
+open typed applications at arbitrary substitutions. `arguments` is
+invertible even if the substitution identifies two parameter types.
+`denotes` characterizes the original global by successful selected
+evidence for precisely the external goals at the same instance table
+and local assignments. None of these results assumes that two
+dictionaries of the same type agree. The comparison concerns the
+calling convention of one symbol. The meaning of a foreign method
+on a different backend requires separate evidence.
+
+The [regression][order-run] reads the pin's three printed environments
+separately and parses each external profile **after** the original
+sources are linked. It checks every selected unsigned ordinary,
+recursive or inline value in its own import closure and in the union.
+Explicit specifications and class methods, including later inline
+replacements, already have declared interfaces. All 50 inferred keys
+agree on the two supplemented selections after alignment.
+
+| Change from installed to external order | Keys |
+| --- | --- |
+| None | 36 |
+| Type parameters only | `Either.either_setElemCompare`, `List.mapiAux`, `Maybe.maybeCompare` |
+| Type and dictionary arguments | `Map.map_setElemCompare`, `pairLess` and `pairLessEq`, and both greater comparisons on triples through sextuples |
+
+The driver checks 23 non-inline qualified prefixes per printer,
+the reversed tuple consumers and the Map instance. Three additional
+qualified Set aliases are inline. The [kernel fixture][order-test]
+also runs as emitted OCaml and distinguishes two dictionaries at the
+same carrier. The large inventory is an executable observation.
+`Transform` fails at `find_non_pure` on all three targets. Printed
+profiles do not certify the backend kernels or OCaml implementations
+of library primitives.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.CrossTarget.Order.Tests
+python3 -B tests/lem/inferred_order.py --output /tmp/order.json
+```
+
+[fresh-vars]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/types.ml#L1404-L1417
+[leftover]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/types.ml#L1869-L1900
+[unsigned]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/typecheck.ml#L2483-L2501
+[ptset]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/types.ml#L270-L281
+[class-pats]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/def_trans.ml#L463-L502
+[class-args]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/src/trans.ml#L875-L920
+[mapcmp]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/map.lem#L319-L324
+[order-export]: ../../../Silmaril/Logic/Lem/CrossTarget/Order/Export.lean
+[order-defs]: ../../../Silmaril/Logic/Lem/CrossTarget/Order/Defs.lean
+[order-thms]: ../../../Silmaril/Logic/Lem/CrossTarget/Order/Thms.lean
+[order-test]: ../../../Silmaril/Logic/Lem/CrossTarget/Order/Tests.lean
+[order-run]: ../../../tests/lem/inferred_order.py
+
+### Preservation from the scheduled installation
+
+Use [`Scheduled.origin?`][scheduled] on a spine and canonical key.
+It walks the actual typed file chain. The result keeps the selected
+job, preceding world and scope, checked installation and extension
+from there to the final world. The job must publish a fresh value
+and introduce the exact qualification retained in the final log.
+It checks the full ordered constraint list and any inferred grouping.
+[`Origin.value`][survival] proves that the final registered symbol
+still implements the value at this cut, including for a supplied
+primitive. `Site.policy` recovers the actual policy rule and any
+lowered premises using the final runtime restricted to the two frames.
+
+The [ordinary body check][scheduled-check] has two separate stages.
+
+1. `Origin.check` checks the original RHS with the class adapter or
+   the combined expression hooks **in the preceding world**. The
+   installation retains the lowering judgments in propositions. To
+   recover executable evidence of the class route, the check requires
+   exact typed equality to the canonical saved expansion immediately
+   after this job. It preserves the signed or inferred interface, local
+   dictionary slots, and tuple grouping. `Original.survives` proves
+   the final saved syntax is exactly the transport of this term.
+   `Original.denotes` gives its meaning for all type and dictionary
+   assignments. The direct case uses independent dictionary evaluation.
+   The mixed case uses the lowered child under the original combined
+   policy and yields `Classes.Adapter.Realizes` by `Original.realizes`.
+2. `Original.update` repeats the check in a [restricted world][view].
+   Earlier symbols, preferred bodies and numeric families keep their
+   original identities. Only later registered factories can introduce
+   keys. `Site.latest_eq` proves that the inventory changes only in
+   its factory list, which becomes exactly the full final list.
+   `Original.identical?` compares typed terms before beta reduction.
+   `Original.compare?` also requires the same checking route and can
+   optionally expand certified bodies. Success gives `Original.confirmed`
+   at the updated table. Failure can be inconclusive.
+
+[`Site.resolve_iff`][survival] explains exactly when a completed
+search retains a previously selected tree. Before the first occurrence
+of its supplier there must be no viable candidate in the extended
+table, recursively at every prerequisite. A previously unusable older
+candidate may now be viable. A local parameter cannot be displaced.
+`Site.rebuild` proves that a previously selected goal still resolves
+when the new search finishes. Dictionary construction succeeds exactly
+when the environment supplies every parameter required by the *new*
+tree. Missing slots do not trigger backtracking.
+`selected_iff` needs no search budget, and `grouped` applies the
+criterion before restoring the original factory arguments at the
+written tuple arities. A changed tree alone says nothing about whether
+the two implementations have different values.
+
+`Site.retains_iff` extends the criterion to an entire typed body.
+It inspects the specialized constraints of the global references
+in that body. `Original.typedDenotes` recovers an admitted class
+term and proves that, if no such use is shadowed, its transport
+denotes exactly the installed value under the loaded final table.
+This proof uses `Classes.Denotes.transport` and requires neither
+a second name lookup nor a search depth. For a mixed body use
+`Original.realizes` and the separate `Original.confirmed` check.
+
+For paired ordinary bodies, `Original.aligned` derives a common
+[`Factories.Table`][final-proof] from equal preceding factory keys
+and profiles in order. Its `selected_iff` identifies the same
+supplier and prerequisite tree for any common goal. Each completed
+update also gives `Original.finalInstalled`, a load of the full
+final table.
+
+The supplemented driver records each key in `scheduled` twice,
+in its defining module's closure and in the union of all 29 files.
+All 184 qualifications and preceding ordered factory tables match
+across targets.
+
+| Kind of installation | HOL4 | Isabelle/HOL |
+| --- | ---: | ---: |
+| Ordinary, class adapter | 40 | 39 |
+| Ordinary, combined expression hooks | 106 | 106 |
+| Supplied at a `val` | 34 | 35 |
+| Recursive ordered list fold | 2 | 2 |
+| Recursive Set iteration | 2 | 2 |
+
+All **144** keys with two ordinary bodies have matching plain groupings
+and confirmed final-instance interpretations on both sides. Of the
+107 additions to the narrower replay, 103 use combined hooks on both
+sides. Four use them on just one side. `Basic_classes.defaultMin`,
+`defaultMax` and `ordCompare` share their defining lines, while
+[`Set_extra.toOrderedList`][toorderedlist] selects different source
+bodies. There are 22 ambiguous product interfaces per target with an
+explicit grouping.
+
+The union requires one factory expansion for `Set.bigunionMap`. The
+other paired bodies pass the exact syntax check within each target.
+[Kernel examples][scheduled-tests] retain a
+three-parameter grouped interface in dictionary order `[2,1,0]` and
+observe a Boolean changing from true to false after an unimported
+instance. The [Set example][set-test] applies `Site.shadowed_iff` to
+the two loaded tables and proves value preservation with both Set
+operations opaque. The new instance requires the local `SetType 'b`
+dictionary. The old default has no prerequisites. The example
+abbreviates imports and uses a constant auxiliary comparison in the
+omitted method. The driver uses the original files intact.
+
+Of the other 40 keys, 33 are supplied on both sides. HOL4 supplies
+`Machine_word.wordFromNatural`, while Isabelle supplies `Map.delete`
+and `Relation.relId`. The opposite selection passes the ordinary
+check at each of those three keys. The 33 HOL4 and 37 Isabelle
+protected unavailable keys are disjoint from all 184 installations.
+`origin_unavailable` proves that a protected key yields no origin
+on any separated development. A successful source link gives
+separation by `Elaboration.linkSourcesWith_separated`.
+
+[`Origin.recursive`][recursive-cut] recovers the original recursive
+equations at the final reduct. It requires a singleton recursive job
+under a policy governed by the recursion adapter. Standard and both
+supplements preserve this governance for these jobs. A new class note
+excludes the unrelated rules. A saved body selects the ordered fold
+(`List.allDistinct`, `List.isPrefixOf`), and a primitive batch selects
+iteration (`Set.leastFixedPoint`, `Set_extra.leastFixedPointUnbounded`).
+This result includes the checked source arms and the existing target
+equations. It does not assert termination of the unbounded iteration
+or a fresh elaboration of recursive calls at the final table.
+
+The corpus totals are executable observations. These tests distinguish
+within-target preservation from cross-target semantic agreement. They
+do not assume that independently supplied operations agree, run foreign
+code, or validate the statements printed by the external prover backends.
+
+[scheduled]: ../../../Silmaril/Logic/Lem/CrossTarget/Scheduled/Defs.lean
+[survival]: ../../../Silmaril/Logic/Lem/CrossTarget/Scheduled/Thms.lean
+[scheduled-check]: ../../../Silmaril/Logic/Lem/CrossTarget/Scheduled/Check.lean
+[view]: ../../../Silmaril/Logic/Lem/CrossTarget/Scheduled/View.lean
+[recursive-cut]: ../../../Silmaril/Logic/Lem/CrossTarget/Scheduled/Recursive.lean
+[scheduled-tests]: ../../../Silmaril/Logic/Lem/CrossTarget/Scheduled/Tests.lean
+[set-test]: ../../../Silmaril/Logic/Lem/CrossTarget/Scheduled/SetTests.lean
+[toorderedlist]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/set_extra.lem#L106-L113
+
 Examples where the mathematical functions can differ include
 [conflicting Map.union inputs][map-client],
 [negative integerSqrt](lem-numbers.md#integer-square-roots-on-all-inputs),
@@ -973,6 +1307,101 @@ and [collection](lem-collections.md) proofs for their exact source batches.
 [supplied-setup]: ../../../tests/lem/standard/Supplements.lean
 [univ-only]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/set_extra.lem#L74-L76
 [hex]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/machine_word.lem#L1363-L1367
+
+### Agreement of supplied and recursive class definitions
+
+The [supplemented runner][supplied-driver] records `agreement`
+separately from `scheduled`. Each positive key comes from a
+`Compound.Registered` pair with both lookups and equality at the
+whole lowered scheme. This is agreement across the two designated
+Core interpretations, for all type and dictionary arguments. The
+runner compares the keys obtained in each defining module with
+those in the union. It runs no mathematical or foreign operation.
+
+| Installation on both targets | Agreed keys | Basis |
+| --- | ---: | --- |
+| Collection specification | 27 | Common mathematical defaults and compatible result codecs |
+| Machine word specification | 4 | Same selected widths for injections and casts |
+| Ordered List fold | 2 | Saved terms and their reachable dependencies |
+| Set iteration | 2 | Installed stopping tests and updates |
+
+The [specification policy][spec-policy] allows Standard's rules
+and collection rules that preserve every entry except ordered
+enumeration. The HOL4 ordered import and the guarded `unfoldr`
+supplement satisfy it. [The recovery theorems][supplied-agreement]
+use actual publications at the selected keys and transport their
+interpretations through subsequent jobs. The collection proof
+compares both mathematical supplies at the whole dictionary prefix.
+The word proof uses `Standard.Prepared.wordIn` for the two casts,
+`wordFromBitlist` and `wordFromNumeral`. The List check uses
+`Compound.savedPair?` with intrinsic symbols, recovered structural
+equality and the existing [dependency traversal][pair-load]. No
+assumption that arbitrary dictionaries implement structural equality
+is needed.
+
+Of the 40 keys without two ordinary bodies, this accounts for 35.
+Two uniform comparisons are deliberately excluded. `Map.union`
+has opposite precedence on conflicting entries. The HOL4 supplement
+for `Set_extra.toOrderedListBy` returns an arbitrary list, which
+need not agree with Isabelle. Three keys with a supplied operation
+on only one side require a different comparison. These are
+`Map.delete`, `Relation.relId` and `Machine_word.wordFromNatural`.
+For independent Standard links the [natural injection proof][injection]
+already relates the HOL4 external to the Isabelle body. Exclusion
+from this check does not demonstrate a difference of values.
+
+[spec-policy]: ../../../Silmaril/Logic/Lem/CrossTarget/Scheduled/Supplied/Defs.lean
+[supplied-agreement]: ../../../Silmaril/Logic/Lem/CrossTarget/Scheduled/Supplied/Thms.lean
+[pair-load]: ../../../Silmaril/Logic/Lem/Library/Word/Agreement/Selected/Thms.lean
+[injection]: ../../../Silmaril/Logic/Lem/Library/Word/Agreement/Selected/Injection/Thms.lean
+
+### Comparing installed iterations
+
+The iteration installer records a single optional typed kernel in
+`Elaboration.Primitives.iteration?`. No second copy of the two
+terms is saved in the world. `bounded?`, `boundedLaw`, and
+[`Iteration.Installed` and `retained?`][retained-iterations]
+retain their bounded interfaces. `retainedFor?` takes the kind,
+canonical key, dictionary and state types. It checks the arity and
+types, then transports the symbol, terms and law along the actual
+extension. It never resolves a later name or elaborates an arm again.
+
+For a bounded call `Kernel.Implements` specifies the value after
+at most the supplied number of steps. For an unbounded call it
+requires every terminating trace to give the returned value. Where
+no such trace exists the designated runtime returns the state
+carrier's point. [`Scheduled.implements_iff`][iteration-pairs]
+shows that this description determines precisely the existing
+`Kernel.solution` for any valid supply. It leaves the computational
+policy and the original certified arm obligations unchanged. The
+domain and off-domain requirements go beyond the bare recursive
+equation, which can have multiple solutions.
+
+`Scheduled.iteration?` retrieves two installations and uses
+`Compound.term?` on both open terms. With equal carrier
+interpretations, `iteration_eq` yields agreement of the registered
+symbols on **all** type assignments, dictionaries, transformations
+and seeds. This uses the linked completion on both sides. It makes
+no termination assertion and does not identify arbitrary solutions
+of the equations. In particular, the pinned Isabelle
+[`unbounded_lfp` replacement][seed] returns the seed even on
+terminating inputs where the source grows the set. Doubling modulo
+five from `{1}` returns `{1,2,3,4}` in the [source example][seed-test].
+See the [recursion guide](lem-recursion.md) for the domain and
+the exact condition for agreement with the replacement.
+
+The [kernel regression][iteration-check] compares the
+[bounded][set-bound] and [unbounded][set-tail] Set excerpts.
+Omitting the union pair or asking for a different dictionary type
+fails the check.
+
+[retained-iterations]: ../../../Silmaril/Logic/Lem/Recursion/Iteration/Retained.lean
+[iteration-pairs]: ../../../Silmaril/Logic/Lem/CrossTarget/Scheduled/Iteration.lean
+[seed]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/isabelle-lib/LemExtraDefs.thy#L436-L438
+[seed-test]: ../../../Silmaril/Logic/Lem/Recursion/Iteration/Sets/Mathematical/Examples.lean
+[iteration-check]: ../../../Silmaril/Logic/Lem/CrossTarget/Scheduled/IterationTests.lean
+[set-bound]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/set.lem
+[set-tail]: https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/set_extra.lem
 
 ### Whole mathematical library replay
 

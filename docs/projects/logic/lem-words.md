@@ -6,6 +6,97 @@ counterexamples. The equations below are Lean proofs about the specified
 interpretations of the foreign operations. There is no import of proof objects
 from an external prover.
 
+## Original word headers in Whole reconstruction
+
+Import [`Library.Word.Installation.Thms`](../../../Silmaril/Logic/Lem/Library/Word/Installation/Thms.lean)
+and [`Reconstruction.Whole.Standard`](../../../Silmaril/Logic/Lem/Reconstruction/Whole/Standard.lean).
+For a prepared Standard policy `p`, its component inclusion `inc` in
+the active policy and that policy's `hooks`, extend the installation
+bundle while retaining the expression reader.
+
+```lean
+let B := Reconstruction.Whole.Bundle.component p inc fuel hooks
+let W := Reconstruction.Whole.Bundle.ofInstall (Library.Word.Installation.reader p inc)
+(B.union W).readerWith p inc fuel hooks
+```
+
+The [reader](../../../Silmaril/Logic/Lem/Library/Word/Installation/Read.lean)
+uses the original declaration, preceding scope, publication and issued
+extension. These headers have no expression operands.
+
+* A singleton opaque type in `Machine_word` must have a configured width,
+  a valid publication of exactly the recognized head and an identity
+  extension. `Carrier.realized` gives the prepared bit-vector operator
+  for `mword`, the singleton for `itself`, or the index for an admitted
+  `tyN`. In another model the incoming carrier assignment is unchanged.
+* A catalogue `val` needs the original typed signature, target eligibility
+  and a fresh definition at its exact key. The stored term must refer to
+  the same imported operation with every type argument in order.
+  `Binding.recorded` additionally recovers the preceding class derivation
+  and exactly one new class definition note for a Size operation. For
+  [`zeroExtend`](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/machine_word.lem#L1568)
+  the requirement is on the result width. Moving it to the input width
+  leaves the lowered Core type unchanged and fails the note check.
+
+`Binding.saved` gives the mathematical interpretation in the designated
+runtime. `valid` and `linked` equate the exported function with the
+incoming slot in every admitted model, including every dictionary
+argument. Its mathematical value in another model depends on the
+assignment to that slot. `assignment` gives a unique permitted input
+table for every preceding model under any primitive policy because
+neither header installs a primitive batch. These results require no
+priority assumption about other adapters and imply no equality between
+different backends' interpretations.
+
+[`Basis.includeAt`](../../../Silmaril/Logic/Lem/Elaboration/World/Carriers.lean)
+keeps carrier equality in the proof attached to each input symbol.
+`Word.adapterOn_eq` and `Word.sizeHooksOn_eq` justify this transport.
+The word comparator can then inspect the operation during kernel replay.
+
+With the [library supplements](../../../tests/lem/standard/Supplements.lean),
+the combined 29-file input at `3802cb04` gives the following successful
+word callbacks. The counts are executable observations. The
+[kernel regression](../../../Silmaril/Logic/Lem/Library/Word/Installation/Tests.lean)
+uses small parsed files and altered transitions.
+
+| Original installation | HOL4 | Isabelle |
+| --- | ---: | ---: |
+| Machine_word opaque types | 314 | 314 |
+| Machine_word plain external specifications | 36 | 35 |
+| Machine_word Size external specifications | 5 | 4 |
+| Word fixed-width specifications | 14 | 14 |
+
+Isabelle selects source bodies for `wordToHex` and `wordFromNatural`.
+Ordinary bodies, pending class specifications, type-only reservations,
+datatypes and backend printers require their own readers.
+Run `lake build --wfail +Silmaril.Logic.Lem.Library.Word.Installation.Tests`.
+
+### The OCaml-only injection
+
+The adjacent OCaml printer for
+[`Machine_word.ocaml_inject`](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/machine_word.lem#L30-L31)
+names `Lem.machine_word_inject`. The ordinary inactive reader accepts
+only bare foreign names. Add
+[`Library.Word.Installation.Unavailable.reader p inc`](../../../Silmaril/Logic/Lem/Library/Word/Installation/Unavailable.lean)
+using `Bundle.ofInstall` to cover this reservation on either prover.
+The callback requires the exact qualified OCaml token and checks for
+later competing declarations in the same block using the existing
+inactive policy. It leaves that policy unchanged.
+
+`Unavailable.typed` recovers the source derivation of
+`forall 'a. nat * natural -> mword 'a` and its unavailable publication
+from the word policy. The key must be vacant and the extension must be
+the identity. `preserves` gives unchanged assignments for every model.
+For a job in the build, `recorded` puts the signature in the final
+unavailable registry. With `Build.separated`, `absent` rules out both
+ordinary and indexed implementations even in earlier worlds.
+This adds one type-only specification on each target, separate from the
+55 and 53 executable specifications above. It gives no interpretation
+of the OCaml implementation.
+
+Run `lake build --wfail +Silmaril.Logic.Lem.Library.Word.Installation.UnavailableTests`
+for parsed imports and rejection controls on both targets.
+
 ## PPC bitwise compatibility
 
 [BitwiseCompatibility](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/ppcmem-model/bitwiseCompatibility.lem)
@@ -17,6 +108,33 @@ the signatures as unavailable and rejects calls. The pinned compiler
 rejects `lxor` in
 [MachineDefValue](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/examples/ppcmem-model/machineDefValue.lem#L117)
 for the same reason.
+
+For Whole reconstruction import
+[`Library.Word.Installation.Bitwise`](../../../Silmaril/Logic/Lem/Library/Word/Installation/Bitwise.lean).
+Given the active policy's inclusion `inc` of Standard `p`, use
+`Bundle.ofInstall (Library.Word.Installation.reader p inc)` for Isabelle.
+Its `Binding.origin.compatibility` identifies the next selected printer
+even across OCaml directives. The exact installed definition must
+reference that operation in the preceding word basis.
+
+For the default HOL4 selection add
+`Bundle.ofInstall (Library.Word.Installation.Bitwise.unavailable p inc)`.
+This callback requires the same source signature and Isabelle printer,
+the compatibility block restriction excluding HOL4 implementations,
+a valid unavailable publication, a vacant key and an identity extension.
+`Reservation.typed` gives the original signature derivation.
+`Reservation.recorded` retains it in the registry of a build containing
+the job. `Reservation.absent` excludes ordinary and indexed values in
+each preceding world and the final world if the build is separated.
+`preserves` gives unchanged assignments for all models.
+
+This covers the seven original specifications for the [default PPC
+policy](../../../tests/lem/examples/Recovery.lean). It leaves opt-in
+HOL4 recovery to `Compatibility.Recovery.certify?`. A signature
+reservation never authorizes such a definition. Printer operands have
+their own directive jobs. Run
+`lake build --wfail +Silmaril.Logic.Lem.Library.Word.Installation.BitwiseTests`
+for parsed import checks with altered printers, publications and effects.
 
 [Batch.source_word](../../../Silmaril/Logic/Lem/Reconstruction/Meaning/Thms.lean)
 takes grammatical source/file pairs, an independently typed batch from
@@ -835,8 +953,21 @@ The [term comparison](../../../Silmaril/Logic/Lem/Library/Word/Schemas/Linked/Re
 uses the existing verified unfolding, beta reduction and symbol
 comparison. Additional reductions of projections and conditionals
 preserve evaluation under every binder. Retained dependencies have
-their own proofs. The [list inductions](../../../Silmaril/Proofs/Logic/Lem/Library/Word/Schemas/Linked/Lists.lean)
-include the switch to tail recursion at depth 5000 in `List.map`.
+their own proofs.
+
+For `integerFromBoolList` and `boolListFromInteger`, the complete link
+uses [`Lists.Mapping.map?`](../../../Silmaril/Logic/Lem/Library/Lists/Mapping/Thms.lean)
+in the final world. It checks the saved polymorphic bodies of
+[`map_tr`, `count_map` and `map`](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/list.lem#L262-L278).
+Both branches of `count_map` compute the same list, so the proof
+needs no assumption about the counter or the switch at 5000.
+[`mapBool_ref`](../../../Silmaril/Logic/Lem/Library/Word/Schemas/Linked/Lists.lean)
+identifies the resulting term with lookup of `List.map` at Boolean
+input and output types. Its value is Lean's `List.map` for every
+Boolean function and list. The
+[isolated Word fixture](#certified-sequence-definitions) compiles
+monomorphic list bindings and keeps its own spine inductions.
+
 The digit proof checks the installed functional against division and
 remainder by **two** and uses uniqueness for all natural arguments
 and accumulators. It makes no choice at divisor zero.
@@ -844,6 +975,53 @@ The [resize proof](../../../Silmaril/Proofs/Logic/Lem/Library/Word/Schemas/Linke
 uses the published constructors, both optional tags and the final
 element of a truncated prefix in the shortening branch. No observation
 of a finite sample stands in for an equation of functions.
+
+#### Agreement of original source trees
+
+Import [`Word.Schemas.Linked.Trees`](../../../Silmaril/Logic/Lem/Library/Word/Schemas/Linked/Trees.lean).
+The [eleven-file comparison](../../../tests/lem/library/words/Selected.lean)
+also checks the original expressions through the
+[combined reader](lem-expression-reader.md#comparing-two-links).
+
+* `readable d 96` checks each Word or Machine_word claim matrix in
+  its lexical world. Given this check and the three checks of
+  `Certificate.allSources`, `Certificate.trueTrees` identifies the
+  parsed occurrence, the obligation and the exact returned tree.
+  Its direct value is true at every assignment of types and locals.
+* `pairedTrees` takes a typed `Agreement.Selected.Match` and successful
+  readers. It gives equality of both open tree functions. The pair
+  already includes equal carriers and alignment of the typed matrices.
+  `Match.source` identifies a shared parsed occurrence under both
+  selections and unique keys. No truth premise is needed for this
+  agreement. The field pairs use the separate closed operand checks.
+* `definitions h i types table` returns a proof of `SameDefinition`
+  at every common ordinary definition key on success. It checks the
+  whole function using the shared symbol table and reads both
+  definitions. The result retains the signature, located original
+  right-hand side, public symbol and tree on each side.
+  `Combined.registered_iff_targets` transports this agreement to
+  the induced HOL4 and Isabelle/HOL readings.
+
+The release has **72** such keys, all in Word. They include the
+three inferred bitwise aliases, signed integer conversions, resizing,
+power, quotient and remainder. Both links use the
+[specified Standard choices](#linked-sequence-arithmetic) for
+division by zero. Isabelle also selects
+[`Machine_word.wordToHex`](https://github.com/rems-project/lem/blob/3802cb04b53d5f1096a464e51ecbfb2a750a7ccd/library/machine_word.lem#L1367),
+whose body returns a placeholder string. It has no paired ordinary job.
+Installations, recursive equations, class instances and printer
+directives are outside this count.
+
+The [kernel test](../../../Silmaril/Logic/Lem/Library/Word/Schemas/Linked/TreeTests.lean)
+accepts a shared definition. It rejects two target-specific
+definitions at distinct locations even though their function values
+agree. Acceptance of the complete files is an executable regression.
+
+```sh
+lake build --wfail +Silmaril.Logic.Lem.Library.Word.Schemas.Linked.TreeTests
+lake env leanchecker Silmaril.Logic.Lem.Library.Word.Schemas.Linked.TreeTests
+python3 -B tests/lem/library/words/verify.py /path/to/lem lean-selected
+```
 
 #### Reading the ten stored native propositions
 
@@ -959,8 +1137,79 @@ Lean certificates additionally check the literal fields of the five
 quantified lemmas per target. The prover readers and the compiler
 remain outside the Lean proof. The target theorems concern the given
 symbol interpretations and do not identify arbitrary foreign theories.
-Machine_word has the separate paired source and native truth checks
-above.
+
+#### Comparing the stored Machine_word assertions
+
+The [Machine_word checker](../../../Silmaril/Logic/Lem/Library/Word/Schemas/Printed/Machine/Check.lean)
+compares **each operand value and the entire outer relation**. It
+allows different expressions inside a closed operand if they have
+the same typed value. The [Word checker](#comparing-the-stored-word-assertions)
+also compares the application structure outside numerical subterms.
+To compare both files in one eleven-source replay, run
+
+```sh
+python3 -B tests/lem/library/words/verify.py /path/to/lem hol \
+  --readback /tmp/hol.txt --machine-readback /tmp/m-hol.txt
+python3 -B tests/lem/library/words/verify.py /path/to/lem isa \
+  --word-lib /path/to/Word_Lib.tar.gz --readback /tmp/isa.txt --machine-readback /tmp/m-isa.txt
+python3 -B tests/lem/library/words/verify.py /path/to/lem lean-selected \
+  --compare /tmp/hol.txt /tmp/isa.txt --machine-compare /tmp/m-hol.txt /tmp/m-isa.txt
+```
+
+| Machine_word export | Assertions | SHA-256 including final newlines |
+|---|---:|---|
+| HOL4 | 50 | `726614fe4eeec7971b2b5f4b6a3941115d8270563b0e0bc9cbdb1b12aabe87b0` |
+| Isabelle2026 | 51 | `0ef5e52239793afaac84cd0efc77141e127827ae86729db6c970bdb86e290874` |
+
+Both kernels prove `machine_sizes` for `size_itself` and `size_test_fn`
+at every native word dimension. Only Isabelle selects `size_test`.
+The [reader](../../../Silmaril/Logic/Lem/Library/Word/Schemas/Printed/Machine/Read.lean)
+checks qualified names, monomorphic types, bound variables and exact
+re-rendering of each row. The native files use widths 4, 5, 7, 8,
+11, 13 and 16. Each width needs a matching nominal type entry in
+the linked configuration. `Width.comparison` uses that entry and
+the [uniformity theorem](../../../Silmaril/Logic/Lem/Library/Word/Observations/Machine.lean)
+to evaluate order without computing the cardinality of a type.
+
+The [catalogue](../../../Silmaril/Logic/Lem/Library/Word/Schemas/Printed/Machine/Catalogue.lean)
+uses the existing Num and word operations. HOL4 applies `LET f x`
+and Isabelle applies `Let x f`. `reduced_eq` proves that expanding
+these bindings and beta-reducing preserves the value. The
+[operand check](../../../Silmaril/Logic/Lem/Library/Word/Schemas/Printed/Machine/Pairs.lean)
+compares the installed order or equality method as a function, checking
+all four inputs for Boolean equality. It handles outer negation by
+checking the full conditional in the linked term. Two regression
+tests decode the edited rows and verify that they are still true.
+The comparison rejects unsigned order in `signedLess_test_3` and
+the extraction equation relabelled as `update_test`.
+
+| Field operation | Lem arguments | HOL4 arguments | Isabelle arguments |
+|---|---|---|---|
+| Extract | `word_extract lo hi x` | `word_extract hi lo x` | `slice lo x` at the result width |
+| Update | `word_update x lo hi y` | `bit_field_insert hi lo y x` | `word_update x lo hi y` |
+
+In the [public theorems](../../../Silmaril/Logic/Lem/Library/Word/Schemas/Printed/Machine/Thms.lean),
+`fieldOperands` identifies both operands of the reduced printed
+equality with the source certificate. `reassembled` gives 1234
+from the 5-, 7- and 4-bit pieces. `inserted` gives 1106 after
+writing 41 into bits 1 through 8 of 1234. These results hold for
+every choice of HOL4's out-of-range index. Unrestricted extraction
+and update can disagree across targets.
+
+* `selected` takes success of the ordered check, a parsed source
+  occurrence and target selection. It returns a matching row with
+  the exact source expression and proves truth. `Match.origin`
+  relates truth to evaluation in the original declaration's world.
+* `cross_target` takes two row matches, unique obligation keys and
+  a linked claim pair. The replay pairs 48 common matrices by their
+  methods and the two field matrices by closed evaluation.
+* `Match.hol4` requires standard type families and agreement on
+  used globals. `Match.isabelle` requires a representation in
+  the indicated Isabelle/HOL frame. Each equates satisfaction of
+  the translated row with truth of the selected linked claim.
+
+Full-file acceptance is an execution of the proved checker.
+The native compiler and the ML readers lie outside its proof.
 
 ### Unchanged Machine_word and all its imports
 

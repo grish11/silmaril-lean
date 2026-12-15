@@ -6,8 +6,9 @@ Each architecture fixes one register schema (a `Finmap` from typed cell names to
 instruction has a typed id, a minimal footprint (a `RegisterLayout.Footprint` of the schema)
 and a step on the storage of exactly that footprint. The step is framed into the schema by
 `Footprint.frame` and into the whole architectural state by a lens. The fragments have no
-memory or decoder. A separate [FCHS bridge](#fetched-fchs) connects one fragment to fetch,
-decode and retirement.
+memory or decoder. Optional proofs connect [RV64I blocks](#fetched-rv64i-blocks),
+[FCHS](#fetched-fchs), [FXCH](#fetched-fxch) and [FADD](#fetched-fadd) to fetch, decode
+and retirement.
 
 Every module builds with `--wfail`. Nothing uses `sorry` or adds an axiom. The pinned audits
 at the end of [`Examples.lean`](../../../../Silmaril/Machine/ArchFragment/Examples.lean) list at
@@ -21,8 +22,10 @@ most `propext`, `Classical.choice` and `Quot.sound`. Concrete runs are checked b
 | [`Machine/ArchFragment/Schema`](../../../../Silmaril/Machine/ArchFragment/Schema/Defs.lean) | `schemaOf`, `Schema` (typed keys and kinds, complete key list), `layout`, `fp`, `Storage`, `fileEquiv`, `localEquiv`; the footprint as a layout of its own `sub` with `incl : Rename (sub p) layout` (`Rename.ofNames`) and `subEquiv`; aliases `viewAt` (`RegisterLayout.view`). Laws: `frame_comp_localEquiv`, `frame_incl`, `incl_liftM` |
 | [`Machine/ArchFragment/Arch`](../../../../Silmaril/Machine/ArchFragment/Arch/Defs.lean) | `Arch M`: `fp`, `regs`, `localStep`, `toLayoutFrag`, `sem`, `toFrag`, `schemaHom`, `single`/`point`/`singleHom`, `familyMap`/`family`, `restrict`, `onCarrier`/`carrierHom`; `writeKey` |
 | [`Machine/ArchFragment/RiscV`](../../../../Silmaril/Machine/ArchFragment/RiscV/Defs.lean) | RV64I `ADD`, `ADDI`, `ADDW` |
-| [`Machine/ArchFragment/X86`](../../../../Silmaril/Machine/ArchFragment/X86/Defs.lean) | x86-64 `ADD`, `ADDSS`, `VPXOR` (VEX.256), `VPXORD` (EVEX.512, unmasked), `FCHS`; the aliases `xmmAlias`, `ymmAlias` |
+| [`Machine/ArchFragment/X86`](../../../../Silmaril/Machine/ArchFragment/X86/Defs.lean) | x86-64 `ADD`, `ADDSS`, `VPXOR` (VEX.256), `VPXORD` (EVEX.512, unmasked), `FCHS`, `FXCH ST(i)` and the aliases `xmmAlias`, `ymmAlias` |
 | [`Machine/ArchFragment/X86/Fchs`][bridge] | `step_eq` and `step_neg` for executable `D9 E0`, `fields_flip` and `decode_flip` for 80-bit images |
+| [`Machine/ArchFragment/X86/Fxch`][fxch] | `step_eq` and `step_swap` for executable `D9 C8+i` |
+| [`Machine/ArchFragment/X86/Fadd`][fadd] | `step_sum` for executable `D8 C0+i`, with full image and inexact agreement with `Std.Isa.x87.add` on `Domain` |
 | [`Machine/ArchFragment/Examples`](../../../../Silmaril/Machine/ArchFragment/Examples.lean) | Concrete checked runs, families, common carriers, promotion along renamings, aliases, axiom pins |
 
 Proofs longer than a few lines are in `Silmaril/Proofs/Machine/ArchFragment/`. The x86 and
@@ -88,12 +91,42 @@ The laws are in `Arch/Thms.lean`:
 `ADD rd, rs1, rs2`, `ADDI rd, rs1, imm`, `ADDW rd, rs1, rs2` on the 32 integer registers; the
 PC is outside the schema. Values come from `RegOp.eval .add`, `ImmOp.eval .add` and
 `Ext.RegWOp.eval .add`. `x0` is never in a footprint (`footprint_zero`): as an operand it reads
-zero without storage, as a destination it is not written. `sem_eq` and `compute_step_eq` show
-the framed step is exactly `Ext.Compute.step` with the PC left alone.
+zero without storage, as a destination it is not written. `sem_eq` removes the PC advance
+from `Ext.Compute.step`. `compute_step_eq` restores it after the framed step.
+
+### Fetched RV64I blocks
+
+Import [`Silmaril.Machine.ArchFragment.RiscV.Block.Thms`][rv-block] for straight-line
+lists of these three instructions. `compute_block_eq` threads the registers through
+`Machine.Block.run arch.sem code` and sets the final PC to the incoming PC plus
+`4 * code.length` modulo 2⁶⁴. This gives the complete result of the decoded compute
+block. All three instructions are independent of the incoming PC.
+
+`run_fetched_block` needs a four-byte-aligned PC and a successful `fetchBytes`
+of the entire encoded block there. The [proof][rv-proof] uses `Ext.run_compute_block`
+to show that `code.length` machine steps retire with that core and unchanged memory.
+The fetch span must fit in the address space. The final PC can wrap. The theorem
+covers the local RV64 model and makes no claim about the next fetch, branches,
+region routing or processor conformance.
+
+For any arrow `f : Frag.Hom X arch.toFrag`, `run_fetched_block_hom` runs
+`code.map f.reindex` on the state read by `f.frame`, writes it back once, then
+sets the final PC. Use `arch.schemaHom` for execution on the register schema.
+The underlying [`Frag.Hom.run_eq`][frag-block] applies to any two total
+register fragments (`Frag Id`) and imports no ISA.
+
+The [kernel examples and axiom checks][rv-checks] use twelve executable bytes
+ending at address 2⁶⁴ − 1. ADDI feeds ADDW, which sign-extends its result.
+ADD discards its write to x0. The backing slot for x0 retains a nonzero marker.
+
+```sh
+lake build --wfail +Silmaril.Machine.ArchFragment.RiscV.Block.Checks
+lake env leanchecker --fresh Silmaril.Machine.ArchFragment.RiscV.Block.Checks
+```
 
 ## x86-64
 
-All five instructions are on one carrier, `X86.Features.State`, with keys `gpr r`, `flags`,
+All six instructions are on one carrier, `X86.Features.State`, with keys `gpr r`, `flags`,
 `zmm i` (512 bits, i < 32), `k i`, `mxcsr` and `x87`; RIP and the FS base are outside the
 schema. Outcomes are in `Except Features.Fault`: `#XM` for unmasked SIMD floating-point
 exceptions, `#MF` for a pending unmasked x87 exception. Nothing is undefined behaviour or
@@ -106,6 +139,7 @@ exceptions, `#MF` for a pending unmasked x87 exception. Nothing is undefined beh
 | `VPXOR ymm, ymm, ymm` (VEX.256) | three `zmm` keys | `vpxor256_exec`: `Features.Avx.exec`; `vpxor256_zmm_high`: bits 511:256 of the destination are zero |
 | `VPXORD zmm, zmm, zmm` (EVEX.512, unmasked) | three `zmm` keys, no `k` key | written from the Intel SDM (Vol. 2C, PXOR); the model has no EVEX semantics to compare with. `vpxordZ_sem`, `vpxordZ_lane`, `footprint_vpxordZ_k` |
 | `FCHS` | `x87` | `fchs_exec`: `Features.Fpu.exec`, never `unmodeled`; `fchsX87_regs`: only the physical slot of ST(0) under TOP can change |
+| `FXCH ST(i)` | `x87` | `fxch_exec` agrees with `Features.Fpu.exec` for every `i : Fin 8` |
 
 The `Examples` check:
 
@@ -138,7 +172,7 @@ On `.error f` it reports `.fault f` without a successor.
 
 | x87 concern | Checked scope and remaining limits |
 | --- | --- |
-| Opcodes | The [canonical codec][codec] and [executor][exec] also cover `FXCH ST(i)` (`D9 C8+i`). Only FCHS has a fragment and a fetched-step proof here. No claim for alternative encodings or other x86 machines. |
+| Opcodes | The [canonical codec][codec] and [executor][exec] also cover `FXCH ST(i)` (`D9 C8+i`). See [fetched FXCH](#fetched-fxch). No claim for alternative encodings or other x86 machines. |
 | Stack and tags | With x87 enabled, ES clear and ST(0) occupied, `step_neg` gives the exact `writeSt`, `raise`, `setC1` update. TOP and the control word are preserved. `fchsX87_regs` preserves every other physical register. The written tag is recomputed, so an inconsistent input tag need not survive. [FIP, FDP and FOP are absent][state]. |
 | Status and exceptions | With x87 enabled, ES set gives `#MF` with the original status. With ES clear and ST(0) empty, masked invalid delivers the indefinite. Unmasked invalid holds the destination and sets ES for a later waiting instruction. Both retire with IE and SF set. `raise` also checks pre-existing exception flags against the masks. |
 | Extended format and NaNs | In `step_neg`, bit 79 flips. `fields_flip` preserves the exponent and full significand, including J, the quiet bit and payload. `decode_flip` gives [`Datum.neg`][datum] under [`Std.X87.decode .hardware`][encoding] for every image. The datum forgets NaN sign and payload and uses a signaling-NaN marker for unsupported encodings. |
@@ -168,10 +202,120 @@ executable region. Run them with
 lake build --wfail +Silmaril.Machine.ArchFragment.X86.Fchs.Examples
 ```
 
-A next register-only slice can reuse the `x87` key and `Fpu.step_ext` for
-`FXCH`. It needs a fragment law for both TOP-relative destinations, including
-`i = 0` and empty operands. Rounded operations separately need a comparison of
-`Fpu.Arith.eval` and `finishReg` with the standard value and exception rules.
+## Fetched FXCH
+
+Import [`Silmaril.Machine.ArchFragment.X86.Fxch.Thms`][fxch] for `FXCH ST(i)`,
+where `i : Fin 8`. `Fxch.step_eq` requires a successful fetch of `D9 C8+i` at RIP and
+pairwise-disjoint extension decoders including `Fpu.ext`. The [proof][fxch-proof] checks
+the canonical encoding for all eight indices and uses `Fpu.decode_encode_append` and
+`Fpu.step_ext`. No further executable bytes are required.
+
+An absent x87 feature gives `featureUD .x87`. Otherwise [`fxch_exec`][x86-laws]
+identifies the machine outcome with retirement of `arch.sem (.fxch i)`. Pending ES
+gives a fault carrying the incoming status. With ES clear and an empty operand,
+the [local executor][exec] signals stack underflow. Masked invalid substitutes
+the indefinite for each empty source. Unmasked invalid holds the registers and tags.
+Both underflow responses retire in this model.
+
+`Fxch.step_swap` requires x87 enabled, ES clear and both operand tags nonempty.
+It needs no restriction on the images, tag consistency, masks, rounding or precision.
+
+* The machine retires once. RIP advances by two modulo 2⁶⁴. Memory, integer flags
+  and the rest of the non-x87 state apart from RIP are unchanged.
+* ST(0) and ST(i) exchange all 80 bits. Their physical slots are TOP and
+  (TOP + i) mod 8. Each destination receives `Fpu.tagOf` of its new image.
+  Every other physical image and tag is preserved. For i = 0 the image survives,
+  but its tag can change.
+* TOP and control are preserved. C1 clears. If an incoming exception flag
+  in bits 0–5 is unmasked, ES and B are set. Otherwise both keep their old values.
+  All remaining status bits, including C0, C2, C3 and the exception flags, are unchanged.
+
+These are properties of the local feature machine. They establish neither processor
+conformance nor arithmetic or exception behavior outside that model.
+The [kernel checks][fxch-checks] fetch literal `D9 CF` at TOP = 3 and `D9 C8`
+with aliased operands. They check retagging, status, both modeled underflow
+responses, feature precedence and the axioms of all four correspondence theorems.
+
+```sh
+lake build --wfail +Silmaril.Machine.ArchFragment.X86.Fxch.Checks
+lake env leanchecker --fresh Silmaril.Machine.ArchFragment.X86.Fxch.Checks
+```
+
+## Fetched FADD
+
+Import [`Silmaril.Machine.ArchFragment.X86.Fadd.Thms`][fadd] for the non-pop
+`FADD ST(0), ST(i)`. [`Fadd.fragment`][fadd-defs] uses the x86 schema and the
+single x87 cell. Its source index is a `Fin 8`. Its outcomes use
+[`X87State.Stop`](x87-state.md#state-local-instructions) so faults and
+unmodeled cases remain distinct. `sem_eq` relates the framed step to
+`PureOp.arithSt0 .add i` on the projected bank.
+
+`Fadd.step_sum` requires executable `D8 C0+i` at RIP, disjoint decoders
+including `Fpu.ext`, and x87 enabled. The incoming state must satisfy `Domain`.
+
+* ES is clear and both tags are nonempty. The tags need not match the images.
+* Precision control selects 64 significant bits. All four rounding controls are allowed.
+* The operands have the same sign, the same biased exponent E in 1–32765,
+  and both explicit integer bits set.
+
+The [decoder][codec] selects `.arithSt0 .add i`. The [executor][exec] calls
+`arithRegs`, `Arith.eval`, [`addVals`][arith] and `finishReg`. These use the
+ISA rounder and exception disposition. The [step proof][fadd-step] reuses
+`X87State.pure_exec` to connect this path to the state-local operation.
+The [root words](x87-extended80.md) have no addition instance.
+
+Let N be the natural-number sum of the two unsigned significands, so
+2⁶⁴ ≤ N ≤ 2⁶⁵ − 2. The result keeps the sign and has biased exponent E + 1.
+Write D = ⌊N/2⌋. When N is even the significand is D in every mode,
+new PE is zero and C1 clears. When N is odd the exact magnitude is halfway
+between D and D + 1 in the new binade. New PE is one. The table gives
+the delivered significand for each sign.
+
+| RC bits 11–10 | Rounding direction | Positive, N odd | Negative, N odd |
+| --- | --- | --- | --- |
+| 00 | Nearest, ties to even | Even neighbor | Even neighbor |
+| 01 | Toward −∞ | D | D + 1 |
+| 10 | Toward +∞ | D + 1 | D |
+| 11 | Toward zero | D | D |
+
+The even neighbor is D + 1 exactly when N mod 4 = 3. In every row C1
+is one exactly for D + 1. [`sum_flags`][fadd] compares twice the delivered
+significand to N. A difference sets new PE and a strict increase sets C1.
+Even the largest odd N, 2⁶⁵ − 3, rounds to at most 2⁶⁴ − 1.
+
+[`addVals_eq`][fadd-arith] derives this formula from the ISA's one-bit shift.
+[`sum_std`][fadd-std] derives it independently from [`Std.Isa.x87.add`][isa]
+on the hardware reading of the root fields. It uses rational addition, the
+bounded and unbounded rounding grids, and standard encoding. Both lemmas
+and `sum` take a final mode argument that defaults to nearest-even.
+[`stdMode_ofBits`][fadd] proves that mapping the local RC to a standard
+direction agrees with `Numeric.Float.x86RoundingControl` on the same bits.
+The fetched theorem identifies all fields of the retired image and all IEEE flags.
+Only inexact can be raised, equal to **new** PE. C1 comes from the ISA.
+
+The machine retires once with RIP advanced by two modulo 2⁶⁴. Memory and
+all other non-x87 state, including integer flags, survive. ST(0) receives
+the 80-bit result and tag 0. Every other physical image and tag, TOP and
+control survive. This covers i = 0. The status update ORs in PE and sets ES
+and B if any sticky exception in bits 0–5 is unmasked. Otherwise ES and B
+retain their incoming values. C1 is overwritten. All remaining bits survive.
+Unmasked precision still delivers in this model. Even an exact addition
+can set ES and B if an old sticky flag is unmasked.
+
+The agreement excludes other precision settings, opposite signs,
+unequal exponents, E = 32766, zeros, denormals, pseudo-denormals, infinities,
+NaNs and unsupported encodings. It excludes empty stacks, pending faults,
+overflow, underflow, other new exceptions, subsequent traps and other
+instruction forms. It makes no hardware conformance claim.
+
+The [kernel checks][fadd-checks] exercise literal `D8 C7` and `D8 C0`,
+both tie parities, all directed modes with both signs, sticky and unmasked
+flags, retagging, exponent bounds and axiom guards.
+
+```sh
+lake build --wfail +Silmaril.Machine.ArchFragment.X86.Fadd.Checks
+lake env leanchecker --fresh Silmaril.Machine.ArchFragment.X86.Fadd.Checks
+```
 
 ## Limitations
 
@@ -184,12 +328,26 @@ A next register-only slice can reuse the `x87` key and `Fpu.step_ext` for
   views of the `gpr` key, not modelled as separate steps.
 * AVX-512: one unmasked EVEX.512 register form only. No EVEX decoding, no merge- or
   zero-masking, no EVEX.128/256 forms, no broadcast or memory forms, no feature or `#UD` checks.
-* x87 coverage is limited to [FCHS and its sign-change law](#fetched-fchs).
+* The base x86 fragment covers [FCHS](#fetched-fchs) and [FXCH](#fetched-fxch).
+  [FADD](#fetched-fadd) uses a separate fragment on the same cell.
 * RISC-V: no memory, branches, M, F or D extensions, CSRs or traps.
 * No memory operands anywhere; RIP and PC advance belong to retirement
   (`ArchFragment.X86.retire`) or `Ext.Compute.step`, outside the footprints.
 
 [bridge]: ../../../../Silmaril/Machine/ArchFragment/X86/Fchs/Thms.lean
+[fadd]: ../../../../Silmaril/Machine/ArchFragment/X86/Fadd/Thms.lean
+[fadd-defs]: ../../../../Silmaril/Machine/ArchFragment/X86/Fadd/Defs.lean
+[fadd-arith]: ../../../../Silmaril/Proofs/Machine/ArchFragment/X86/Fadd/Arithmetic.lean
+[fadd-std]: ../../../../Silmaril/Proofs/Machine/ArchFragment/X86/Fadd/Standard.lean
+[fadd-step]: ../../../../Silmaril/Proofs/Machine/ArchFragment/X86/Fadd/Step.lean
+[fadd-checks]: ../../../../Silmaril/Machine/ArchFragment/X86/Fadd/Checks.lean
+[fxch]: ../../../../Silmaril/Machine/ArchFragment/X86/Fxch/Thms.lean
+[fxch-proof]: ../../../../Silmaril/Proofs/Machine/ArchFragment/X86/Fxch.lean
+[fxch-checks]: ../../../../Silmaril/Machine/ArchFragment/X86/Fxch/Checks.lean
+[rv-block]: ../../../../Silmaril/Machine/ArchFragment/RiscV/Block/Thms.lean
+[rv-proof]: ../../../../Silmaril/Proofs/Machine/ArchFragment/RiscV/Block.lean
+[rv-checks]: ../../../../Silmaril/Machine/ArchFragment/RiscV/Block/Checks.lean
+[frag-block]: ../../../../Silmaril/Machine/RegisterFragment/Block/Thms.lean
 [typed]: ../../../../Silmaril/Machine/ArchFragment/X86/Fchs/Extended80/Thms.lean
 [proof]: ../../../../Silmaril/Proofs/Machine/ArchFragment/X86/Fchs.lean
 [checks]: ../../../../Silmaril/Machine/ArchFragment/X86/Fchs/Examples.lean

@@ -98,6 +98,88 @@ private def annotated : Sources := [
     let consume xs = true
     end")]
 
+-- Rigid names are local to the definition. Fresh slots are shared
+-- across its entire type and instantiated anew at each imported use.
+private def mixedFormals : Sources := [
+  ("client.lem", "import Base module P = Base.Mixed
+    let k = false
+    assert lists : P.k true [false]
+    assert higher : P.apply P.id true
+    assert result : P.constant [true]
+    assert grouped : P.take (P.pack true false)
+    assert body : P.keep true [false]
+    assert shadow : P.k k true"),
+  ("base.lem", "module Mixed = struct
+    let k (x : 'a) y = x
+    let apply f (x : 'a) = f x
+    let id x : 'a = x
+    let constant x : bool = true
+    let pack (x : 'a) y = (x,y,y)
+    val take : bool * bool * bool -> bool
+    let take p = true
+    let keep x y = (x : 'z)
+    end")]
+
+#guard [Surface.Target.hol, .isabelle].all fun target =>
+  (values mixedFormals target).toOption.map (List.map Prod.snd) == some [true,true,true,true,true,false]
+
+-- Vary each written domain and result independently. The result
+-- annotation can determine a hole independently of the named input.
+private def innerSources : List String := Id.run do
+  let mut sources := []
+  for x in ["x", "(x : 'a)"] do
+    for y in ["y", "(y : 'b)"] do
+      let head := "let f " ++ x ++ " " ++ y
+      for t in ["", " : 'a * 'b"] do
+        sources := (head ++ t ++ " = (x,(y : 'b))") :: sources
+      for t in ["", " : 'a"] do
+        sources := (head ++ t ++ " = let z = (x : 'a) in z") :: sources
+  for x in ["x", "(x : 'a)"] do
+    for t in ["", " : bool"] do
+      sources := ("let f (g : 'a -> _) " ++ x ++ t ++ " = g x") :: sources
+  return sources
+
+#guard [Surface.Target.hol, .isabelle].all fun t =>
+  innerSources.all fun src => (linkSources t (one src)).isOk
+
+private def holes : Sources := [
+  ("client.lem", "import Base
+    let id x = x
+    let wrap x = [x]
+    let pick (x : bool) (y : list bool) = x
+    assert fresh : Base.both id wrap true pick
+    assert signed : Base.forward id true
+    assert keep : Base.inner true [false]
+    assert negative : Base.inner false true"),
+  ("base.lem", "let both (g : 'a -> _) (h : 'a -> _) x k = k (g x) (h x)
+    val forward : forall 'b 'a. ('a -> 'b) -> 'a -> 'b
+    let forward (g : 'a -> _) x = g x
+    let inner x y = let y = (x : 'a) in (y : 'a)")]
+
+#guard [Surface.Target.hol, .isabelle].all fun t =>
+  (values holes t).toOption.map (List.map Prod.snd) == some [true,true,true,false]
+
+-- The same partial type can have distinct instances within one body.
+-- Clients supply no type arguments for either imported function.
+private def ascriptions : Sources := [
+  ("probe.lem", "let f x = ((x,x) : _ * _)
+    let apply k x y = let z = (y : _) in k (x : _) z
+    let keep x y = let z = ((x,y) : _ * 'b) in (z : 'a * _)
+    let empty = ([] : list _)
+    let ident = ((fun x -> x) : _ -> _)"),
+  ("client.lem", "import Probe
+    let pair (p : bool * bool) = true
+    let mixed (p : bool * list bool) = true
+    let pick (x : bool) (y : list bool) = x
+    assert same : pair (Probe.f true)
+    assert independent : Probe.apply pick true [false]
+    assert named : mixed (Probe.keep true [false])
+    assert empty : pick (Probe.ident true) Probe.empty
+    assert negative : Probe.apply pick false [true]")]
+
+#guard [Surface.Target.hol, .isabelle].all fun t =>
+  (values ascriptions t).toOption.map (List.map Prod.snd) == some [true,true,true,true,false]
+
 -- The unsigned export now carries the same result key through a module alias.
 private def unsigned := annotated.map fun (file, text) => (file, text.replace
   "val triple : bool -> list bool -> bool -> bool * list bool * bool" "")
@@ -118,6 +200,12 @@ private def grouped (client : String) : Sources := [
 /-- The OCaml replay compares these cases with the pinned compiler.
 There is at most one false assertion per case and it comes last. -/
 public def accepted : List (Sources × List (Key × Bool)) := [
+  (ascriptions, [(["Client","same"], true), (["Client","independent"], true),
+    (["Client","named"], true), (["Client","empty"], true), (["Client","negative"], false)]),
+  (holes, [(["Client","fresh"], true), (["Client","signed"], true), (["Client","keep"], true),
+    (["Client","negative"], false)]),
+  (mixedFormals, [(["Client","lists"], true), (["Client","higher"], true), (["Client","result"], true),
+    (["Client","grouped"], true), (["Client","body"], true), (["Client","shadow"], false)]),
   (grouped "val keep : bool * bool * bool -> bool * bool * bool
     let keep p = let z = p in if true then z else P.copy
     let id a = a
@@ -261,6 +349,23 @@ private def products : Bool := Id.run do
 
 /-- Rejections shared with the pinned typechecker and dependency resolver. -/
 public def rejected : List (Sources × String) := [
+  (one "let f x = ((x x : _),x)", "inconsistent type constraints"),
+  (one "let f (x : 'a) = ((x,x) : 'b * _)", "partial ascription"),
+  (one "let f x = ((x : bool), (x : list _))", "inconsistent type constraints"),
+  (one "let ignore x = true let f y = (ignore ([] : list _),y)", "ambiguous hidden"),
+  (one "val f : _ -> bool let f x = true", "unsupported type"),
+  (one "let bad x y = ((x : 'a), (x : 'b))", "inconsistent type constraints"),
+  (one "let bad (x : 'a) y = let x = false in (x : 'a)", "inconsistent type constraints"),
+  (one "let bad (g : 'a -> _) (x : bool) = g x", "inconsistent type constraints"),
+  (one "let bad (g : 'a -> _) x = (g x) (g x)", "inconsistent type constraints"),
+  (one "val bad : forall 'a 'b. ('b -> bool) -> 'a -> bool let bad (g : 'a -> _) x = true", "partial parameter"),
+  (one "let ignore x = true let bad (g : 'a -> _) x = ignore []", "ambiguous hidden"),
+  (mixedFormals.map fun (file, text) => (file, text.replace "(x,y,y)" "(x,(y,y))"), "grouping"),
+  (one "let k (x : 'a) x = x", "duplicate parameter"),
+  (one "let k (x : 'a) y = if x then y else y", "inconsistent type constraints"),
+  (one "let k (x : 'a) y = y y", "inconsistent type constraints"),
+  (one "let ignore x = true let k (x : 'a) y = ignore []", "ambiguous hidden"),
+  (one "val k : forall 'a 'b. 'a -> 'b -> 'b let k (x : 'a) y = x", "type mismatch"),
   (grouped "let id x = x val bad : bool * bool * bool -> bool * (bool * bool) let bad = id", "tuple grouping"),
   (grouped "let first x y = if true then x else y
     val bad : bool * bool * bool let bad = first P.copy P.y", "tuple grouping"),
@@ -348,7 +453,10 @@ public def rejected : List (Sources × String) := [
 #guard fails (one "let id x = x let bad = (id : bool -> nat)") "inconsistent type instance"
 #guard fails (one "let id x = x assert bad : id (true : nat)") "type mismatch"
 #guard fails (one "let bad = let id = fun x -> x in (id true, id [true])") "inconsistent"
-#guard fails (one "val phantom : forall 'a. bool let phantom = true let bad = phantom") "ambiguous"
+-- A bare alias retains the registered scheme. A compound use still
+-- cannot infer its hidden argument from the result alone.
+#guard (values (one "val phantom : forall 'a. bool let phantom = true let alias = phantom")).isOk
+#guard fails (one "val phantom : forall 'a. bool let phantom = true let bad = (phantom, true)") "ambiguous"
 #guard fails (one "let f x x = x") "duplicate parameter"
 #guard fails (one "let id x = x assert bad : let id = false in id true") "non-function"
 
@@ -409,5 +517,17 @@ private def refusesMatrix : Bool :=
   | .ok _ => false
 
 #guard refusesMatrix
+
+-- A successful constraint solution cannot replace the final source check.
+private def refusesFormals : Bool :=
+  let r : Rules := {target := .hol}
+  let hooks : Hooks (some r) .unit := {
+    expression := fun _ _ _ _ ps _ _ _ e _ =>
+      if ps == ["a", "#0"] then some (reject e.span "formal refused") else none}
+  match linkSourcesWith r .unit hooks (one "let k (x : 'a) y = x") with
+  | .error e => e.message == "formal refused"
+  | .ok _ => false
+
+#guard refusesFormals
 
 end Silmaril.Logic.Lem.Elaboration.Tests

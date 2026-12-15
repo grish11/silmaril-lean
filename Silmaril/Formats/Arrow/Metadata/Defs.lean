@@ -1579,6 +1579,125 @@ public def SchemaReader.readMessage (limits : Limits) (bytes : KBytes) :
   if bodyLength ≠ 0 then throw (.malformed .bodyLength)
   normalizedSchema limits bytes payload
 
+namespace SchemaReader
+
+private def canonicalUtcNanosecondAtSchema : KBytes :=
+  KBytes.ofChunks 1 136
+    [24, 0, 0, 0, 12, 0, 24, 0, 4, 0, 6, 0, 8, 0, 16, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 4, 0, 1, 0,
+      24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      8, 0, 8, 0, 0, 0, 4, 0, 8, 0, 0, 0, 4, 0, 0, 0,
+      1, 0, 0, 0, 16, 0, 0, 0, 12, 0, 16, 0, 4, 0, 8, 0,
+      9, 0, 12, 0, 12, 0, 0, 0, 32, 0, 0, 0, 1, 10, 0, 0,
+      12, 0, 0, 0, 8, 0, 12, 0, 4, 0, 8, 0, 8, 0, 0, 0,
+      3, 0, 0, 0, 12, 0, 0, 0, 2, 0, 0, 0, 97, 116, 0, 0,
+      3, 0, 0, 0, 85, 84, 67, 0]
+
+private theorem canonicalUtcNanosecondAtSchema_rootFields :
+    RecursiveSchema.Wire.rootFields {} canonicalUtcNanosecondAtSchema = .ok (68, 1) := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+private theorem canonicalUtcNanosecondAtSchema_fieldOffset :
+    RecursiveSchema.Wire.fieldOffset canonicalUtcNanosecondAtSchema 68 = .ok 84 := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+private theorem canonicalUtcNanosecondAtSchema_field :
+    fieldWith canonicalUtcNanosecondAtSchema 84 (readSchemaFieldType canonicalUtcNanosecondAtSchema)
+        SchemaReader.Field.mk =
+      .ok ⟨"at", true, .timestamp .nanosecond (some "UTC")⟩ := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+private theorem canonicalUtcNanosecondAtSchema_readMessage :
+    SchemaReader.readMessage {} canonicalUtcNanosecondAtSchema =
+      .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+private def flatWriterUtcNanosecondAtSchema : KBytes :=
+  KBytes.ofChunks 4 40 [24, 1572876, 393220, 1048584, 0, 0, 20, 65540, 24, 0] ++
+    KBytes.ofChunks 8 8 [0] ++
+      (KBytes.ofChunks 4 24 [524296, 262144, 8, 4, 1, 16] ++
+        (KBytes.leaf 0 0 ++
+          (KBytes.ofChunks 4 28 [1048588, 524292, 786441, 12, 32, 2561, 12] ++
+            (KBytes.ofChunks 4 20 [786440, 524292, 8, 3, 12] ++
+              (KBytes.ofChunks 4 4 [2] ++
+                (KBytes.ofChunks 1 2 [97, 116] ++ KBytes.leaf 1 0))) ++
+            KBytes.leaf 1 0 ++ KBytes.ofChunks 4 8 [3, 4412501] ++ KBytes.empty)))
+
+private theorem flatWriterUtcNanosecondAtSchema_readMessage :
+    SchemaReader.readMessage {} flatWriterUtcNanosecondAtSchema =
+      .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+private theorem flatWriterUtcNanosecondAtSchema_fullSlice_readMessage :
+    SchemaReader.readMessage {}
+      (flatWriterUtcNanosecondAtSchema.slice 0 flatWriterUtcNanosecondAtSchema.len) =
+      .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+/-- The canonical one-field UTC nanosecond TIMESTAMP metadata message is
+accepted by the normalized Schema reader with the exact field name,
+nullability, unit and timezone. -/
+public theorem readMessage_canonicalUtcNanosecondAt :
+    let bytes := KBytes.ofChunks 1 136
+      [24, 0, 0, 0, 12, 0, 24, 0, 4, 0, 6, 0, 8, 0, 16, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 4, 0, 1, 0,
+        24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        8, 0, 8, 0, 0, 0, 4, 0, 8, 0, 0, 0, 4, 0, 0, 0,
+        1, 0, 0, 0, 16, 0, 0, 0, 12, 0, 16, 0, 4, 0, 8, 0,
+        9, 0, 12, 0, 12, 0, 0, 0, 32, 0, 0, 0, 1, 10, 0, 0,
+        12, 0, 0, 0, 8, 0, 12, 0, 4, 0, 8, 0, 8, 0, 0, 0,
+        3, 0, 0, 0, 12, 0, 0, 0, 2, 0, 0, 0, 97, 116, 0, 0,
+        3, 0, 0, 0, 85, 84, 67, 0]
+    SchemaReader.readMessage {} bytes =
+      .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
+  simpa [canonicalUtcNanosecondAtSchema] using canonicalUtcNanosecondAtSchema_readMessage
+
+/-- The low-level FlatBuffer writer-fragment construction of the one-field UTC
+nanosecond TIMESTAMP schema is accepted by the normalized Schema reader with
+that exact descriptor. This states the reader fact on the same raw shape that
+the shared metadata writers assemble, without importing the writer layer here. -/
+public theorem readMessage_flatWriterUtcNanosecondAt :
+    let bytes :=
+      KBytes.ofChunks 4 40 [24, 1572876, 393220, 1048584, 0, 0, 20, 65540, 24, 0] ++
+        KBytes.ofChunks 8 8 [0] ++
+          (KBytes.ofChunks 4 24 [524296, 262144, 8, 4, 1, 16] ++
+            (KBytes.leaf 0 0 ++
+              (KBytes.ofChunks 4 28 [1048588, 524292, 786441, 12, 32, 2561, 12] ++
+                (KBytes.ofChunks 4 20 [786440, 524292, 8, 3, 12] ++
+                  (KBytes.ofChunks 4 4 [2] ++
+                    (KBytes.ofChunks 1 2 [97, 116] ++ KBytes.leaf 1 0))) ++
+                KBytes.leaf 1 0 ++ KBytes.ofChunks 4 8 [3, 4412501] ++ KBytes.empty)))
+    SchemaReader.readMessage {} bytes =
+      .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
+  simpa [flatWriterUtcNanosecondAtSchema] using flatWriterUtcNanosecondAtSchema_readMessage
+
+/-- The same low-level FlatBuffer writer-fragment construction is accepted by
+`SchemaReader.readMessage {}` even after taking its full metadata self-slice.
+This is the exact metadata shape seen when a framed schema reader strips the
+8-byte IPC envelope and keeps the whole metadata payload. -/
+public theorem readMessage_flatWriterUtcNanosecondAt_fullSlice :
+    let bytes :=
+      KBytes.ofChunks 4 40 [24, 1572876, 393220, 1048584, 0, 0, 20, 65540, 24, 0] ++
+        KBytes.ofChunks 8 8 [0] ++
+          (KBytes.ofChunks 4 24 [524296, 262144, 8, 4, 1, 16] ++
+            (KBytes.leaf 0 0 ++
+              (KBytes.ofChunks 4 28 [1048588, 524292, 786441, 12, 32, 2561, 12] ++
+                (KBytes.ofChunks 4 20 [786440, 524292, 8, 3, 12] ++
+                  (KBytes.ofChunks 4 4 [2] ++
+                    (KBytes.ofChunks 1 2 [97, 116] ++ KBytes.leaf 1 0))) ++
+                KBytes.leaf 1 0 ++ KBytes.ofChunks 4 8 [3, 4412501] ++ KBytes.empty)))
+    SchemaReader.readMessage {} (bytes.slice 0 bytes.len) =
+      .ok ⟨.little, [⟨"at", true, .timestamp .nanosecond (some "UTC")⟩]⟩ := by
+  simpa [flatWriterUtcNanosecondAtSchema] using flatWriterUtcNanosecondAtSchema_fullSlice_readMessage
+
+end SchemaReader
+
 /-- Decode only the metadata slice of a V5 Message. The stream reader checks
 the envelope, message order and batch layout against the schema and body. -/
 public def readMessage (limits : Limits) (bytes : KBytes) : Except Error Message := do
@@ -1588,6 +1707,132 @@ public def readMessage (limits : Limits) (bytes : KBytes) : Except Error Message
     | 3 => MessageHeader.recordBatch <$> batch limits bytes payload
     | _ => throw (.unsupported (.messageKind tag))
   return ⟨header, bodyLength⟩
+
+private def flatWriterThreeRowOneNullInt64RecordMetadata : KBytes :=
+  (KBytes.ofChunks 4 40 [24, 1572876, 393220, 1048584, 0, 0, 20, 196612, 32, 0] ++
+      KBytes.ofChunks 8 8 [32]) ++
+    (KBytes.ofChunks 4 24 [1572874, 1048584, 20, 0, 16, 0] ++
+      (KBytes.ofChunks 8 8 [3] ++
+        (KBytes.ofChunks 4 16 [12, 32, 0, 1] ++
+          (KBytes.ofChunks 8 16 [3, 1] ++
+            (KBytes.ofChunks 4 8 [0, 2] ++ KBytes.ofChunks 8 32 [0, 1, 8, 24])))))
+
+private theorem flatWriterThreeRowOneNullInt64RecordMetadata_readMessage :
+    readMessage {} flatWriterThreeRowOneNullInt64RecordMetadata =
+      .ok ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+private theorem flatWriterThreeRowOneNullInt64RecordMetadata_fullSlice_readMessage :
+    readMessage {}
+      (flatWriterThreeRowOneNullInt64RecordMetadata.slice 0
+        flatWriterThreeRowOneNullInt64RecordMetadata.len) =
+      .ok ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+private def threeRowOneNullInt64RecordMetadata : KBytes :=
+  KBytes.ofChunks 1 152
+    [24, 0, 0, 0, 12, 0, 24, 0, 4, 0, 6, 0, 8, 0, 16, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 4, 0, 3, 0,
+      32, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0,
+      10, 0, 24, 0, 8, 0, 16, 0, 20, 0, 0, 0, 0, 0, 0, 0,
+      16, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0,
+      12, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
+      3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      1, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0,
+      24, 0, 0, 0, 0, 0, 0, 0]
+
+private theorem threeRowOneNullInt64RecordMetadata_readMessage :
+    readMessage {} threeRowOneNullInt64RecordMetadata =
+      .ok ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+private theorem threeRowOneNullInt64RecordMetadata_fullSlice_readMessage :
+    readMessage {} (threeRowOneNullInt64RecordMetadata.slice 0 threeRowOneNullInt64RecordMetadata.len) =
+      .ok ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ := by
+  set_option maxRecDepth 8192 in
+  rfl
+
+/-- The low-level FlatBuffer writer-fragment construction for the one-field
+nullable three-row Int64 RecordBatch metadata used by the UTC nanosecond
+fixture is accepted by `readMessage {}` with the exact row count, null count,
+buffer offsets, buffer lengths and body size. This states the reader fact on
+the same raw fragment shape assembled by the metadata writer, without importing
+the writer layer here. -/
+public theorem readMessage_flatWriterThreeRowOneNullInt64Record :
+    let bytes :=
+      (KBytes.ofChunks 4 40 [24, 1572876, 393220, 1048584, 0, 0, 20, 196612, 32, 0] ++
+          KBytes.ofChunks 8 8 [32]) ++
+        (KBytes.ofChunks 4 24 [1572874, 1048584, 20, 0, 16, 0] ++
+          (KBytes.ofChunks 8 8 [3] ++
+            (KBytes.ofChunks 4 16 [12, 32, 0, 1] ++
+              (KBytes.ofChunks 8 16 [3, 1] ++
+                (KBytes.ofChunks 4 8 [0, 2] ++ KBytes.ofChunks 8 32 [0, 1, 8, 24])))))
+    readMessage {} bytes =
+      .ok ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ := by
+  simpa [flatWriterThreeRowOneNullInt64RecordMetadata] using
+    flatWriterThreeRowOneNullInt64RecordMetadata_readMessage
+
+/-- The same low-level FlatBuffer writer-fragment construction is accepted by
+`readMessage {}` after taking its full metadata self-slice, matching the exact
+reader boundary used by framed Arrow IPC record consumers. -/
+public theorem readMessage_flatWriterThreeRowOneNullInt64Record_fullSlice :
+    let bytes :=
+      (KBytes.ofChunks 4 40 [24, 1572876, 393220, 1048584, 0, 0, 20, 196612, 32, 0] ++
+          KBytes.ofChunks 8 8 [32]) ++
+        (KBytes.ofChunks 4 24 [1572874, 1048584, 20, 0, 16, 0] ++
+          (KBytes.ofChunks 8 8 [3] ++
+            (KBytes.ofChunks 4 16 [12, 32, 0, 1] ++
+              (KBytes.ofChunks 8 16 [3, 1] ++
+                (KBytes.ofChunks 4 8 [0, 2] ++ KBytes.ofChunks 8 32 [0, 1, 8, 24])))))
+    readMessage {} (bytes.slice 0 bytes.len) =
+      .ok ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ := by
+  simpa [flatWriterThreeRowOneNullInt64RecordMetadata] using
+    flatWriterThreeRowOneNullInt64RecordMetadata_fullSlice_readMessage
+
+/-- The one-field nullable three-row RecordBatch metadata used by the UTC
+nanosecond fixture's first Arrow batch is accepted by `readMessage {}` with
+its exact row count, null count, buffer offsets, buffer lengths and body size.
+The checked payload is the original writer-compatible metadata slice. -/
+public theorem readMessage_threeRowOneNullInt64Record :
+    let bytes :=
+      KBytes.ofChunks 1 152
+        [24, 0, 0, 0, 12, 0, 24, 0, 4, 0, 6, 0, 8, 0, 16, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 4, 0, 3, 0,
+          32, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0,
+          10, 0, 24, 0, 8, 0, 16, 0, 20, 0, 0, 0, 0, 0, 0, 0,
+          16, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0,
+          12, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
+          3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          1, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0,
+          24, 0, 0, 0, 0, 0, 0, 0]
+    readMessage {} bytes =
+      .ok ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ := by
+  simpa [threeRowOneNullInt64RecordMetadata] using threeRowOneNullInt64RecordMetadata_readMessage
+
+/-- The same exact three-row nullable Int64 RecordBatch metadata is accepted
+after taking its full metadata self-slice, which matches the reader boundary
+used by framed Arrow IPC record consumers. -/
+public theorem readMessage_threeRowOneNullInt64Record_fullSlice :
+    let bytes :=
+      KBytes.ofChunks 1 152
+        [24, 0, 0, 0, 12, 0, 24, 0, 4, 0, 6, 0, 8, 0, 16, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 4, 0, 3, 0,
+          32, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0,
+          10, 0, 24, 0, 8, 0, 16, 0, 20, 0, 0, 0, 0, 0, 0, 0,
+          16, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0,
+          12, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
+          3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          1, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0,
+          24, 0, 0, 0, 0, 0, 0, 0]
+    readMessage {} (bytes.slice 0 bytes.len) =
+      .ok ⟨.recordBatch ⟨3, [⟨3, 1⟩], [⟨0, 1⟩, ⟨8, 24⟩]⟩, 32⟩ := by
+  simpa [threeRowOneNullInt64RecordMetadata] using threeRowOneNullInt64RecordMetadata_fullSlice_readMessage
 
 private def fileFooterTable (limits : Limits) (bytes : KBytes) : Except Error Table := do
   if !bytes.wf then throw (.malformed .source)

@@ -142,6 +142,29 @@ public theorem decode_ok_iff {limits : Limits} {count : Nat} {source : Bytes} {v
     rw [decode, ite_eq_right (Nat.not_lt_of_ge cap), ← Bytes.length_toList, bytes]
     simpa using decodeLoop_wire fits []
 
+public theorem decode_trailing {limits : Limits} {values : List Bytes} {extra : List UInt8}
+    (nonempty : extra ≠ []) (total : (wire values ++ extra).length ≤ limits.totalBytes)
+    (fits : ∀ v ∈ values, v.length < lengthLimit ∧ v.length ≤ limits.valueBytes) :
+    decode limits values.length (.ofList (wire values ++ extra)) = .error .trailingBytes := by
+  have loop (xs : List Bytes) (rev : List Bytes)
+      (cap : ∀ v ∈ xs, v.length < lengthLimit ∧ v.length ≤ limits.valueBytes) :
+      Internal.decodeLoop limits.valueBytes xs.length (wire xs ++ extra).length (wire xs ++ extra) rev =
+        .error .trailingBytes := by
+    induction xs generalizing rev with
+    | nil => simp [Internal.decodeLoop, wire, nonempty]
+    | cons v xs ih =>
+      have step : Internal.readOne limits.valueBytes (wire (v :: xs) ++ extra).length
+          (wire (v :: xs) ++ extra) = .ok (v, wire xs ++ extra) :=
+        (readOne_ok_iff rfl).mpr ⟨by simp, cap v (by simp)⟩
+      have extent : (wire (v :: xs) ++ extra).length - (4 + v.length) = (wire xs ++ extra).length := by
+        simp [valueWire_length]
+      rw [List.length_cons, Internal.decodeLoop, step]
+      change Internal.decodeLoop _ xs.length _ _ _ = _
+      rw [extent]
+      exact ih _ (fun x h => cap x (List.mem_cons_of_mem v h))
+  rw [decode, Bytes.length_ofList, Bytes.toList_ofList, ite_eq_right (Nat.not_lt.mpr total)]
+  exact loop values [] fits
+
 public theorem encode_ok_iff {limits : Limits} {values : List Bytes} {source : Bytes} :
     encode limits values = .ok source ↔
       encodedSize values ≤ limits.totalBytes ∧ source.toList = wire values ∧

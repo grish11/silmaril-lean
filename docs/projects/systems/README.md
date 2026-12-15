@@ -68,6 +68,10 @@ See also [SQLELF row shapes](../sqlelf.md) and [SHA-256 process demonstrations](
 See [SPARC TSO](sparc-tso-pomsets.md) for a memory model and
 [multithreaded validation](../../mt-validation.md) for experiments.
 
+- **[Labelled pomsets](../pomset-core.md)** — Finite prefixes, order embeddings
+  and [finite and infinite machine executions](../pomset-runs.md).
+- **[The Leaky Semicolon](pwt.md)** — Predicate transformers, statement semantics,
+  sequencing laws and [finite observations with a bounded RC11 comparison](pwt-observations.md).
 - **[Finite concurrent traces](concurrent-traces.md)** — Swap congruence, trace monoid,
   saturated word languages, renamings and synchronization observations.
 - **[Multicore VM](multicore-vm.md)** — Current-thread transitions, exact finite schedule

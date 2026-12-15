@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Logic.Lem.Surface.Syntax.Defs
-public import Silmaril.Logic.Lem.Pattern.Primitives.Thms
+public import Silmaril.Logic.Lem.Pattern.Number.Defs
 public import Silmaril.Logic.Lem.Pattern.Vector.Defs
 
 /-! # Checking parsed patterns at a resolved Core type -/
@@ -27,8 +27,7 @@ structure Member (M : Model F) (t : Ty n) where
   type : Ty n
   field : Field M t type
 
-/-- An offset at another carrier needs an introduction term and a
-certified inverse. The binder keeps the type of the input. -/
+/-- An introduction term with a certified inverse, for carriers such as Num.natural. -/
 abbrev Shift (M : Model F) (a : Ty n) := Σ make : Closed F (.arr a a), View M (.ctor make)
 
 /-- The caller supplies the name table and specializes overloaded operations. -/
@@ -38,14 +37,22 @@ structure Resolver (M : Model F) (n : Nat) where
   head? : Surface.Path → Option (Head M n) := fun _ => none
   member? : Surface.Path → (t : Ty n) → Option (Member M t) := fun _ _ => none
   annotation? : Surface.Ty → Option (Ty n) := fun _ => none
+  /-- Check a partial annotation only when the caller has determined the input type. -/
+  partialAnnotation : Surface.Ty → Ty n → Bool := fun _ _ => false
   constant? : Surface.Literal → (t : Ty n) → Option (Constant M t) := fun _ _ => none
   offset? : Nat → (t : Ty n) → Option (Shift M t) := fun _ _ => none
   vector? : (t : Ty n) → Option (VectorInfo M t) := fun _ => none
   width? : Surface.Pattern → Option Nat := fun _ => none
+  /-- Consulted only if neither the builtin nat nor a supplied inverse applies. -/
+  number? : Nat → (t : Ty n) → Option (Number.Offset M t) := fun _ _ => none
 
 namespace Resolver
 
 variable (R : Resolver M n)
+
+/-- A partial annotation cannot override a fully formed type. -/
+@[expose] def annotationAt? (ty : Surface.Ty) (a : Ty n) : Option (Ty n) :=
+  R.annotation? ty <|> if R.partialAnnotation ty a then some a else none
 
 private abbrev Check (M : Model F) (n : Nat) := (t : Ty n) → Result (Pat M t)
 
@@ -150,14 +157,16 @@ private def check (l : Locals n) (src : Surface.Pattern) (t : Ty n) : Result (Pa
   | ⟨_, .paren p⟩ => check l p t
   | ⟨_, .typed p ty⟩ =>
     if !agreesOnTuples p ty then fail ty.span "pattern tuple arity mismatch"
-    else if R.annotation? ty = some t then check l p t else fail ty.span "pattern annotation mismatch"
+    else if R.annotationAt? ty t = some t then check l p t else fail ty.span "pattern annotation mismatch"
   | ⟨_, .alias p name⟩ => do return (← check l p t).alias name.val
   | ⟨s, .lit v⟩ => R.literal s v t
   | ⟨s, .add name k⟩ => match t with
     | .nat => .ok (.via (View.offset R.primitives k) (.bind name.val))
     | a => match R.offset? k a with
       | some ⟨_, v⟩ => .ok (.via v (.bind name.val))
-      | none => fail s "unresolved numeric offset"
+      | none => match R.number? k a with
+        | some o => .ok (if k = 0 then .bind name.val else o.pat R.primitives name.val)
+        | none => fail s "unresolved numeric offset"
   | ⟨_, .app id args⟩ => R.application l id (args.map fun p => check l p) t
   | ⟨s, .tuple ps⟩ => R.tuple s (ps.map fun p => check l p) t
   | ⟨_, .record fields⟩ => R.record t [] (fields.map fun f => (f.1, check l f.2))
