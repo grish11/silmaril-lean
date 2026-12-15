@@ -69,19 +69,32 @@ theorem constant (c : Constant P g) (k : Nat) (env : C1.Env) :
     init ret (by simp [c.returns.ret, C2.aggOf]) (by simp)
     (by simpa [c.returns.ret, C2.Val.int, Constant.lower, Tree.value] using convSigned c.bits)
 
-theorem evalPointer (arg : PointerArg fd x t) (h : PointerRead x t e)
-    (k : Nat) (env : C1.Env) (p : BitVec 64) :
-    C2.evalE P (k+2) fd e (active env x p) = .ok (p.toNat, active env x p) := by
+theorem readSlot (h : PointerRead x t e) (k : Nat) (env : C1.Env) (p : BitVec 64)
+    (reg : fd.locals.contains x.number && !fd.inMem.contains x.number)
+    (found : env.regs[x.number]? = some (p.toNat : Int)) :
+    C2.evalE P (k+2) fd e env = .ok (p.toNat, env) := by
   obtain ⟨l, hr, hi⟩ := h.node
-  simp [C2.evalE, hr, C2.evalL, hi, arg.register, C1.readPlace, active, Bind.bind, Except.bind, pure, Except.pure]
+  simp [C2.evalE, hr, C2.evalL, hi, reg, C1.readPlace, found, Bind.bind, Except.bind, pure, Except.pure]
+
+theorem slotMember {off : Nat} {ty : Ctype} (h : Member P x t e off ty)
+    (k : Nat) (env : C1.Env) (p : BitVec 64)
+    (reg : fd.locals.contains x.number && !fd.inMem.contains x.number)
+    (found : env.regs[x.number]? = some (p.toNat : Int)) :
+    C2.evalL P (k+3) fd e env = .ok (.mem (p.toNat + off), env) := by
+  obtain ⟨base, m, hm, hbase, layout⟩ := h.node
+  rw [C2.evalL, hm]
+  simp only [readSlot hbase k env p reg found, hbase.ty, layout, Bind.bind, Except.bind,
+    pure, Except.pure, Int.toNat_natCast]
+
+private theorem evalPointer (arg : PointerArg fd x t) (h : PointerRead x t e)
+    (k : Nat) (env : C1.Env) (p : BitVec 64) :
+    C2.evalE P (k+2) fd e (active env x p) = .ok (p.toNat, active env x p) :=
+  readSlot h k _ p arg.register (by simp [active])
 
 theorem memberPlace {off : Nat} {ty : Ctype} (arg : PointerArg fd x t)
     (field : Member P x t e off ty) (k : Nat) (env : C1.Env) (p : BitVec 64) :
-    C2.evalL P (k+3) fd e (active env x p) = .ok (.mem (p.toNat + off), active env x p) := by
-  obtain ⟨base, m, hm, hbase, layout⟩ := field.node
-  rw [C2.evalL, hm]
-  simp only [evalPointer arg hbase, hbase.ty, layout, Bind.bind, Except.bind, pure, Except.pure,
-    Int.toNat_natCast]
+    C2.evalL P (k+3) fd e (active env x p) = .ok (.mem (p.toNat + off), active env x p) :=
+  slotMember field k _ p arg.register (by simp [active])
 
 private theorem evalGetter (c : Getter P g) (k : Nat) (env : C1.Env) (p : BitVec 64)
     (v : BitVec 32) (null : p = 0#64 → v = 0#32)
@@ -115,7 +128,7 @@ theorem getter (c : Getter P g) (k : Nat) (env : C1.Env) (p : BitVec 64)
     init ret (by simp [c.returns.ret, C2.aggOf]) (by simp)
     (by simpa [c.returns.ret, C2.Val.int] using convSigned v)
 
-private theorem littleEndian (bs : List UInt8) :
+theorem littleEndian (bs : List UInt8) :
     C1.Memory.ofLE bs.toArray = Silmaril.KBytes.leVal bs := by
   simp only [C1.Memory.ofLE, List.foldr_toArray]
   induction bs with

@@ -1,6 +1,9 @@
 module
 
 public import Silmaril.Compiler.C.CLifting.Source
+public import Silmaril.Compiler.C.CLifting.Copy
+import Silmaril.Proofs.Compiler.C.CLifting.Copy
+import Silmaril.Proofs.Compiler.C.CLifting.Journal
 public import Silmaril.Compiler.C.CLifting.Wrapper
 public import Silmaril.SSA.SimpleProfiles.Thms
 import Silmaril.Proofs.Compiler.C.CLifting.Leaves
@@ -87,5 +90,27 @@ theorem enterUnsupported (k : Nat) (env : C1.Env) (p : BitVec 64) :
     C2.callFn mutexProg (k+14) enterSym [.scalar p.toNat] env =
       .error (.unsupported "call of the external function pthread_mutex_lock") :=
   Proofs.Compiler.C.CLifting.enterUnsupported k env p
+
+theorem sizeCertificate : sizeSym.description = .id "memjrnlFileSize" ∧
+    Nonempty (Copy sizeProg sizeSym) :=
+  Proofs.Compiler.C.CLifting.sizeCertificate
+
+theorem Copy.sound (c : Copy P g) (k : Nat) (env : C1.Env) (G : Grants)
+    (h : Heap) (p out : BitVec 64) (ok : CopyReady env.mem G h p out) :
+    let v := load h .i64 (p.toNat + 24)
+    (fileSizeBody.tree (p, out, ())).runMem G h = some (0#32, store h .i64 out.toNat v) ∧
+      C2.callFn P (k+15) g [.scalar p.toNat, .scalar out.toNat] env =
+        .ok (.scalar 0, copyResult env out v) := by
+  rw [fileSize_tree]
+  exact Proofs.Compiler.C.CLifting.copySound c k env G h p out ok
+
+theorem sizeCall (k : Nat) (env : C1.Env) (G : Grants)
+    (h : Heap) (p out : BitVec 64) (ok : CopyReady env.mem G h p out) :
+    let v := load h .i64 (p.toNat + 24)
+    (fileSizeBody.tree (p, out, ())).runMem G h = some (0#32, store h .i64 out.toNat v) ∧
+      C2.callFn sizeProg (k+15) sizeSym [.scalar p.toNat, .scalar out.toNat] env =
+        .ok (.scalar 0, copyResult env out v) := by
+  obtain ⟨c⟩ := sizeCertificate.2
+  exact c.sound k env G h p out ok
 
 end Silmaril.Compiler.C.CLifting
