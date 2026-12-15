@@ -882,6 +882,45 @@ class PluginTests(unittest.TestCase):
                     self.assertEqual(run_file(binary), email_document())
                 self.assertEqual(launch.call_args.args[0], [str(parser), "--format", "auto", "--json", str(binary)])
 
+    def test_eml_replaces_only_owned_structure(self):
+        raw = self.raw_email(EMAIL_BYTES, "message.eml")
+        active = self.eml.EmlView(raw)
+        raw.file._views["EML"] = active
+        initial = email_document()
+        initial["cst_nodes"][1]["kind"] = "header_block"
+        with patch.object(self.eml, "run_view", return_value=initial):
+            self.assertTrue(active.init())
+        self.assertIn("header_block_subject", active.sections)
+        self.assertEqual([sym.raw_name for sym in active.auto_symbols].count("hdr_subject"), 1)
+        self.assertEqual(active.data_vars[0].width, len(EMAIL_BYTES))
+        unrelated = Symbol(SymbolType.DataSymbol, 1, "other_analysis")
+        active.define_auto_symbol(unrelated)
+        active.add_auto_section("other_analysis", 0, 1, SectionSemantics.ReadOnlyDataSectionSemantics)
+
+        raw._bytes = EMAIL_BYTES.replace(b"Subject", b"Comment")
+        document = email_document()
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            self.eml.install_document(active, document)
+        self.assertIn("hdr_subject", active.symbols)
+        self.assertEqual(active.data_vars[0].width, len(EMAIL_BYTES))
+
+        document["file"]["sha256"] = sha256(raw._bytes).hexdigest()
+        document["views"][0]["name"] = "Comment"
+        token = document["tokens"][0]
+        document["tokens"] = [dict(token, length=7), dict(token, node=2, offset=7, length=len(EMAIL_BYTES) - 7)]
+        root, child = document["cst_nodes"]
+        root["token_count"] = 2
+        child["length"] = 7
+        document["cst_nodes"].append(dict(child, id=2, offset=7, length=len(EMAIL_BYTES) - 7, first_token=1))
+        self.eml.install_document(active, document)
+        self.assertNotIn("hdr_subject", active.symbols)
+        self.assertIn("hdr_comment", active.symbols)
+        self.assertNotIn("header_block_subject", active.sections)
+        self.assertIn(unrelated, active.auto_symbols)
+        self.assertIn("other_analysis", active.sections)
+        self.assertEqual({addr: typ.width for addr, typ in active.data_vars.items()},
+                         {0: 7, 7: len(EMAIL_BYTES) - 7})
+
     def test_eml_disambiguates_received_and_rejects_stale_sidecar(self):
         executable = ROOT / ".lake/build/bin/silmaril-parse"
         if not executable.is_file():

@@ -2,6 +2,7 @@
 
 from contextvars import ContextVar
 from dataclasses import replace
+import json
 from pathlib import Path
 import re
 
@@ -27,6 +28,7 @@ _TEXT_TOKENS = {
     "field_name", "pre_colon_whitespace", "colon", "field_value", "crlf",
     "header_body_separator", "boundary", "preamble", "epilogue",
 }
+_STRUCTURES = "silmaril.eml.structures"
 _initial_document = ContextVar("silmaril_initial_email_document", default=None)
 
 
@@ -67,6 +69,27 @@ def _text_token(token, raw):
     return all(b in (9, 10, 13) or (32 <= b and b != 127) for b in content)
 
 
+def _clear_structures(bv):
+    try:
+        stored = bv.query_metadata(_STRUCTURES)
+    except KeyError:
+        return
+    if not stored:
+        return
+    owned = json.loads(stored)
+    for name in owned["sections"]:
+        bv.remove_auto_section(name)
+    for address, name in owned["symbols"]:
+        for symbol in bv.get_symbols_by_raw_name(name):
+            if symbol.auto and symbol.address == address and symbol.type == bn.SymbolType.DataSymbol:
+                bv.undefine_auto_symbol(symbol)
+    for address in owned["data_vars"]:
+        try:
+            bv.undefine_data_var(address, blacklist=False)
+        except TypeError:  # Binary Ninja 4.x has no blacklist argument.
+            bv.undefine_data_var(address)
+
+
 def install_document(bv, data):
     """Apply a verified email document to the EML view and its Raw backing."""
     artifact = normalize(data)
@@ -83,9 +106,16 @@ def install_document(bv, data):
             return annotate_views(bv, data)
         return artifact
 
-    sections, symbols = set(), {"eml_message"}
+    _clear_structures(bv)
+    sections, symbols = set(bv.sections), {"eml_message"}
+    owned = {"sections": [], "symbols": [], "data_vars": []}
     semantics = bn.SectionSemantics
-    bv.define_auto_symbol(bn.Symbol(bn.SymbolType.DataSymbol, 0, "eml_message"))
+
+    def define_symbol(address, name):
+        bv.define_auto_symbol(bn.Symbol(bn.SymbolType.DataSymbol, address, name))
+        owned["symbols"].append((address, name))
+
+    define_symbol(0, "eml_message")
     attachments = [row.span for row in artifact.overlays if row.kind == "attachment"]
     for row in email_structure(artifact):
         media = row.meta.get("content_type") or ""
@@ -101,13 +131,14 @@ def install_document(bv, data):
         section_kind = (semantics.ReadWriteDataSectionSemantics if writable
                         else semantics.ReadOnlyDataSectionSemantics)
         bv.add_auto_section(section_name, row.span.offset, row.span.length, section_kind)
+        owned["sections"].append(section_name)
         label = "eml_body" if row.kind == "body" else section_name
-        bv.define_auto_symbol(bn.Symbol(bn.SymbolType.DataSymbol, row.span.offset, _unique(label, symbols)))
+        define_symbol(row.span.offset, _unique(label, symbols))
 
     for header in artifact.overlays:
         if header.kind == "header" and header.span.length:
             name = _unique(f"hdr_{header.name}", symbols)
-            bv.define_auto_symbol(bn.Symbol(bn.SymbolType.DataSymbol, header.span.offset, name))
+            define_symbol(header.span.offset, name)
 
     # Binary Ninja 6 calls the non-user data variable API define_data_var.
     define = getattr(bv, "define_auto_data_var", None) or bv.define_data_var
@@ -115,7 +146,9 @@ def install_document(bv, data):
     for token in artifact.tokens:
         element = char if _text_token(token, raw) else octet
         define(token.span.offset, bn.Type.array(element, token.span.length))
+        owned["data_vars"].append(token.span.offset)
 
+    bv.store_metadata(_STRUCTURES, json.dumps(owned))
     return annotate_views(bv, data)
 
 

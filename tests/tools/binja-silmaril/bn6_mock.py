@@ -171,6 +171,14 @@ class CoreSymbol:
     def raw_name(self):
         return self.raw_bytes.decode("utf-8")
 
+    @property
+    def auto(self):
+        return True
+
+    @property
+    def type(self):
+        return SymbolType.DataSymbol
+
 
 class SymbolType(IntEnum):
     DataSymbol = 1
@@ -319,6 +327,9 @@ class BinaryView:
         assert name not in self.sections and length > 0 and isinstance(semantics, SectionSemantics)
         self.sections[name] = (start, length, semantics)
 
+    def remove_auto_section(self, name):
+        self.sections.pop(name, None)
+
     def define_data_var(self, address, type):
         assert address >= 0 and type.width > 0
         assert not any(address < off + t.width and off < address + type.width
@@ -327,10 +338,24 @@ class BinaryView:
 
     define_auto_data_var = define_data_var
 
+    def undefine_data_var(self, address, *, blacklist=True):
+        assert not blacklist
+        self.data_vars.pop(address, None)
+
     def define_auto_symbol(self, symbol):
         assert isinstance(symbol, CoreSymbol)
         self.auto_symbols.append(symbol)
         self._symbols.setdefault(symbol.raw_name, []).append(symbol)
+
+    def get_symbols_by_raw_name(self, name):
+        return self._symbols.get(name, []).copy()
+
+    def undefine_auto_symbol(self, symbol):
+        self.auto_symbols.remove(symbol)
+        symbols = self._symbols[symbol.raw_name]
+        symbols.remove(symbol)
+        if not symbols:
+            del self._symbols[symbol.raw_name]
 
     @property
     def handle(self):
