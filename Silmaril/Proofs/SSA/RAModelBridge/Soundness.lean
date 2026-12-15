@@ -77,7 +77,7 @@ theorem safeD_certified {tree : (Std.thr A).Tr X} {Q : Finset A → Set (X × Pa
       FMap.supports_single hd (Pool.supports_pair hs.supports (Pool.supports_iff_supp.mpr hp)),
       FMap.supports_empty, fun π _ => NomSepAlg.smul_emp π, FMap.supports_empty⟩
 
-private theorem correct_of_triple {P : Set (Heap A)} {Q : Set (X × Heap A)}
+theorem correct_of_triple {P : Set (Heap A)} {Q : Set (X × Heap A)}
     (hc : Certified root c) (hh : h ∈ P) (hj : Join h g c.mem.heap)
     (ht : (Std.model A).Mt.withSched.Triple (SSA.run c.pool) P Q) : Correct root c g Q := by
   obtain ⟨hn, hpost⟩ := ht h hh g c.mem.heap hj
@@ -105,7 +105,7 @@ private theorem reaches_diverges {s u : Scheduler A X} {w w' : Heap A}
     · exact .inr ⟨B, s, w, hs, s, w, .refl _ _, hi⟩
   | step hs hr => exact .inr ⟨_, _, _, hs, _, _, hr, hh⟩
 
-private theorem total_of_triple {P : Set (Heap A)} {Q : Set (X × Heap A)}
+theorem total_of_triple {P : Set (Heap A)} {Q : Set (X × Heap A)}
     (hc : Certified root c) (hh : h ∈ P) (hj : Join h g c.mem.heap)
     (ht : (Std.model A).Mt.withSched.TripleTotal (SSA.run c.pool) P Q) : Total root c g Q := by
   have hf := (ht.1 h hh g _ hj).1

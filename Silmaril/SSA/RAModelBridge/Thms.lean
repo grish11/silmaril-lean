@@ -229,6 +229,20 @@ theorem safeD_certified {tree : (Std.thr A).Tr X} {Q : Finset A → Set (X × Pa
       (insert root (supp m.heap)) tree (h, emp)) : Certified root (startAt root tree m) :=
   Proofs.safeD_certified hw hj hv hs
 
+variable {c : Config A X}
+
+/-- Transfer a standard partial triple on any certified pool at the given heap split. -/
+theorem correct_of_triple {P : Set (Heap A)} {Q : Set (X × Heap A)}
+    (hc : Certified root c) (hh : h ∈ P) (hj : Join h g c.mem.heap)
+    (ht : (Std.model A).Mt.withSched.Triple (SSA.run c.pool) P Q) : Correct root c g Q :=
+  Proofs.correct_of_triple hc hh hj ht
+
+/-- Transfer a standard total triple, including completion from every reachable prefix. -/
+theorem total_of_triple {P : Set (Heap A)} {Q : Set (X × Heap A)}
+    (hc : Certified root c) (hh : h ∈ P) (hj : Join h g c.mem.heap)
+    (ht : (Std.model A).Mt.withSched.TripleTotal (SSA.run c.pool) P Q) : Total root c g Q :=
+  Proofs.total_of_triple hc hh hj ht
+
 variable {T : Std.sig.Ty} {Q : CAssn (Std.thr A) [T]} {P : CAssn (Std.thr A) []} {φ : Fx}
   {r : CTm (Std.thr A) [] (.arr T) .reg}
 
