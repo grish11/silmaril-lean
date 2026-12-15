@@ -1,57 +1,64 @@
 module
 
-import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Source
-
-public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.Defs
-public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericSource.Thms
-public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumSig.Thms
-import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Context
-import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Core
+public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.SourceThms
+public import Silmaril.Wasm.Wax.Full.Decompile.RoundTrip.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Bridge.Validate.Thms
+import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Compile
 
 public section
 
+/-! # Exact certified Core reconstruction of one integer function
+
+Type slots zero and one return i32 and i64 respectively. Each has its own
+finite integer parameter list. Either slot can be selected. The selected
+parameters precede the declared locals in absolute index order.
+
+The grammar admits integer constants, local reads, binary operations, direct
+self-calls, and ordered writes followed by one result. Every referenced index
+is a Core index and must have a slot. No additional bound on the number of
+slots, arguments, writes, or nesting depth is assumed. The generated names,
+literal spellings and escaped export come from the ordinary decompiler.
+
+Import `NumericFrame.SourceThms` for recognition, validation, decompilation
+and parsing independently of the compile-back proof. These results concern
+Core module equality. They make no assertion about encoding or execution.
+-/
+
 namespace Silmaril.Wasm.Wax.Full.Decompile.Param.NumericBody.Frame
 
-open Wasm.Validation
+variable {F : Frame} {xs : List Fold.Term} {ws : List (Instr Loc)}
 
-variable {F : Frame} {C : Context} {xs : List Fold.Term} {ws : List (Instr Loc)}
+/-- Compile any located AST that erases to the generated module. -/
+theorem compile (name : String) (h : Body F.entry (.int F.result) xs ws) {p : Module Loc}
+    (hl : relocModule Loc.dummy p = F.ast name ws) :
+    let m := F.core name (Fold.flattenList xs)
+    ∃ lowered out, Lower.lowerModule p = .ok lowered ∧ Resolve.module_ {} lowered = .ok out ∧
+      Bridge.toCoreModule out.payload = .ok (m, { tableInit := [] }) ∧
+      (Bridge.validateCore? out.payload).isSome ∧ RoundTrip.compileCore p = .ok m :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.compile name h hl
 
-theorem agrees (F : Frame) : F.Agrees F.entry :=
-  Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.agrees F
+/-- Both parser entries produce the same located AST and the resolved payload certifies the original Core module. -/
+theorem roundTrip (name : String) (h : Body F.entry (.int F.result) xs ws) :
+    let m := F.core name (Fold.flattenList xs)
+    let ast := F.ast name ws
+    Wasm.Validation.ModuleValid m ∧ Convert.decompile m = .ok ast ∧
+      ∃ text p lowered out, Render.render ast = .ok text ∧ parseString text = .ok p ∧
+        parseBytes text.toUTF8 = .ok p ∧ relocModule Loc.dummy p = ast ∧
+        Lower.lowerModule p = .ok lowered ∧ Resolve.module_ {} lowered = .ok out ∧
+        Bridge.toCoreModule out.payload = .ok (m, { tableInit := [] }) ∧
+        (Bridge.validateCore? out.payload).isSome ∧ RoundTrip.compileCore p = .ok m :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.roundTrip name h
 
-/-- Parameters precede declared locals. Out-of-range indices have no witness. -/
-theorem Agrees.lookup (h : F.Agrees C) (k : Nat) (u : Wasm.NumType) :
-    C.locals[k]? = some ⟨.set, Ty.num u⟩ ↔ ∃ t, F.slots[k]? = some t ∧ u = .int t :=
-  Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.lookup h k u
+/-- The composed production round trip, on the independent body grammar. -/
+theorem pipeline (name : String) (h : Body F.entry (.int F.result) xs ws) :
+    let m := F.core name (Fold.flattenList xs)
+    RoundTrip.pipeline m = .ok m :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.pipeline name h
 
-theorem Agrees.target (h : F.Agrees C) {j : Nat} {d ps rs}
-    (hf : C.funcs[j]? = some d) (hs : funcOfDef? d = some (ps, rs)) :
-    j = 0 ∧ ps.toList = (F.params F.result).map (fun t => Ty.num (.int t)) ∧
-      rs.toList = [Ty.num (.int F.result)] :=
-  Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.target h hf hs
-
-theorem Agrees.inputs (h : F.Agrees C) : IntegerInputs C :=
-  Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.inputs h
-
-/-- Recognition uses exactly the independent grammar in this frame. -/
-theorem readFunc_iff (F : Frame) (name code xs ws) :
-    readFunc (F.core name code) 0 = some (xs, ws) ↔
-      Body F.entry (.int F.result) xs ws ∧ Fold.flattenList xs = code :=
-  Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.readFunc_iff F name code xs ws
-
-theorem valid (name : String) (h : Body F.entry (.int F.result) xs ws) :
-    ModuleValid (F.core name (Fold.flattenList xs)) :=
-  Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.valid name h
-
-/-- Both declared signatures survive, including the unused one. -/
-theorem decompile (name : String) (h : Body F.entry (.int F.result) xs ws) :
-    Convert.decompile (F.core name (Fold.flattenList xs)) = .ok (F.ast name ws) :=
-  Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.decompile name h
-
-/-- The ordinary renderer and both parser entries recover the entire frame up to locations. -/
-theorem parse (name : String) (h : Body F.entry (.int F.result) xs ws) :
-    ∃ text p, Render.render (F.ast name ws) = .ok text ∧ parseString text = .ok p ∧
-      parseBytes text.toUTF8 = .ok p ∧ relocModule Loc.dummy p = F.ast name ws :=
-  Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.parse name h
+/-- Recognition via the production typed fold recovers the grammar and the exact code. -/
+theorem read_pipeline {name code} (h : readFunc (F.core name code) 0 = some (xs, ws)) :
+    RoundTrip.pipeline (F.core name code) = .ok (F.core name code) := by
+  obtain ⟨body, rfl⟩ := (F.readFunc_iff name code xs ws).mp h
+  exact pipeline name body
 
 end Silmaril.Wasm.Wax.Full.Decompile.Param.NumericBody.Frame

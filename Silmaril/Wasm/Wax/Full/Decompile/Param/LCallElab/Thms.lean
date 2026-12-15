@@ -215,6 +215,25 @@ theorem shaped_kcallArg {c : LCTree t n0} {i : Instr Loc} (h : c.Shaped i) :
     KCallArg i.desc :=
   Proofs.Wasm.Wax.Full.Decompile.Param.LCallElab.shaped_kcallArg h
 
+theorem run_append {recur : Instr Loc → ElabM TypedInstr} {env : ModuleEnv} :
+    ∀ (a b : List (Instr Loc)) (σ : State) (oa : List TypedInstr) (σ1 : State)
+      (ob : List TypedInstr) (σ2 : State),
+      Run recur env a σ oa σ1 → Run recur env b σ1 ob σ2 →
+      Run recur env (a ++ b) σ (oa ++ ob) σ2 :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElabKit.run_append
+
+theorem mapM_append_ok (f : TypedInstr → Lower.LowerM (List Target.TInstr))
+    (xs ys : List TypedInstr) (T : Typing) (st st1 st2 : Lower.LState)
+    (rs1 rs2 : List (List Target.TInstr))
+    (h1 : ((xs.mapM f).run T).run st = .ok (rs1, st1))
+    (h2 : ((ys.mapM f).run T).run st1 = .ok (rs2, st2)) :
+    (((xs ++ ys).mapM f).run T).run st = .ok (rs1 ++ rs2, st2) :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElabKit.mapM_append_ok f xs ys T st st1 st2 rs1 rs2 h1 h2
+
+theorem foldl_decls (ds : List (Instr Loc)) (st : Array Cell) :
+    (ds.map typedDeclAt).foldl (fun st j' => st ++ j'.info.cells) st = st :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElabKit.foldl_decls ds st
+
 end ElabSteps
 
 end Silmaril.Wasm.Wax.Full.Decompile.Param
