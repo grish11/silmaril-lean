@@ -95,6 +95,9 @@ def Body.Permitted (env : Env) : Body → Prop
   | .discard c => Admits env c.decl
   | _ => True
 
+instance (env : Env) (b : Body) : Decidable (b.Permitted env) := by
+  cases b <;> unfold Body.Permitted <;> infer_instance
+
 inductive Kind where
   | pure | mem | helper
 
@@ -145,9 +148,16 @@ def Body.Safe (src dst : Span) : (b : Body) → b.sig.Args → Prop
   | .constant .., _ | .discard .., _ => True
   | .roundup, a => BitVec.saddOverflow a.1 7#32 = false
   | .read _ f, a => Ready src .i32 a.1 f.offset f.align
-  | .readOrZero f, a => a.1 ≠ 0#64 → Ready src .i32 a.1 f.offset f.align
+  | .readOrZero f, a =>
+    let p : BitVec 64 := a.1
+    p ≠ 0#64 → Ready src .i32 p f.offset f.align
   | .clear out, a => Ready dst .i32 (out.ptr a) 0 .four
   | .copySize, a => Ready src .i64 a.1 24 .eight ∧ Ready dst .i64 a.2.1 0 .eight
+
+instance (src dst : Span) (b : Body) (a : b.sig.Args) : Decidable (b.Safe src dst a) := by
+  cases b <;>
+    dsimp only [Body.Safe, Body.sig, Sig.Args, Vals, CallsABI.Ty.Val, CallsABI.Ty.width] at * <;>
+    infer_instance
 
 /-- A call cannot be constructed without the matching site in this body's
 environment. Pure and memory bodies have no call instructions. -/
@@ -164,5 +174,24 @@ def Body.lower (env : Env) :
   | .clear out, _, a => (writeField .i32 (out.ptr a) 0 0#32).bind fun _ => .done 0#32
   | .copySize, _, a => memjrnlFileSize a.1 a.2.1
   | .discard c, ok, a => (invoke ⟨c.decl, ok⟩ a).bind fun _ => .done ()
+
+/-- A certificate for one invocation. The common permissions on bytes and the
+handler precondition remain checked by the target, even after erasure. -/
+structure Rewrite (f : Fixture) (text : String) (env : Env) (src dst : Span)
+    (a : f.body.sig.Args) : Type where
+  spelling : f.body.render f.name = text
+  permitted : f.body.Permitted env
+  safe : f.body.Safe src dst a
+
+def Fixture.validate? (f : Fixture) (text : String) (env : Env) (src dst : Span)
+    (a : f.body.sig.Args) : Option (Rewrite f text env src dst a) :=
+  if ok : f.emitted = text ∧ f.body.Permitted env ∧ f.body.Safe src dst a then
+    some ⟨f.checked.trans ok.1, ok.2.1, ok.2.2⟩
+  else none
+
+def Rewrite.tree {f : Fixture} {text : String} {env : Env} {src dst : Span}
+    {a : f.body.sig.Args} (r : Rewrite f text env src dst a) :
+    Tree (f.body.kind.dialect env) f.body.sig.Ret :=
+  f.body.lower env r.permitted a
 
 end Silmaril.SSA.SQLite.LLVMLifting
