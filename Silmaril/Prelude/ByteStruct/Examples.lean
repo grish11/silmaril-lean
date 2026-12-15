@@ -2,6 +2,8 @@ module
 
 public import Silmaril.Prelude.ByteStruct.Derive
 import Silmaril.Prelude.StructLayout.Morphisms.Thms
+import Silmaril.Prelude.LayoutTree.Traversal.Defs
+meta import Silmaril.Prelude.LayoutTree.Traversal.Defs
 meta import Silmaril.Prelude.ByteStruct.Derive
 
 /-! Executable declarations and field projection laws. -/
@@ -240,5 +242,23 @@ def toWin64? (s : SysVOuter) : Option WinOuter :=
 #guard ((toWin64? ⟨⟨⟨0⟩, 42, 0, 0⟩⟩).bind fun x =>
   (WinOuter.byteLayout.encode x).data[4]?) == some 42
 #guard (toWin64? ⟨⟨⟨2147483648⟩, 42, 0, 0⟩⟩).isNone
+
+-- Fixed byte schemas provide geometry. Dynamic widths cannot be type constants.
+#guard (layoutOf Header).toPair == (12, 4)
+#guard (layoutOf Custom).toPair == (6, 2)
+#guard (layoutOf (Box UInt128)).toPair == (16, 1)
+example : True := by
+  fail_if_success have _ : HasLayout Packet := inferInstance
+  trivial
+
+-- The selected profile changes the default only. No codec is needed for Measure.
+#guard (treeOf Measure).layout == Measure.defaultLayout.field
+#guard (treeOf (CBox Float)).layout.toPair == (9, 1)
+#guard (treeOf WinLong).layout.toPair == (4, 4)
+#guard (treeIn Target.x86_64SysV WinLong).layout.toPair == (8, 8)
+#guard (treeIn oneAlign CHeader).layout == (CHeader.layout oneAlign).field
+#guard ((treeOf (CBox CHeader)).leafAt? [1, 1]).map (·.path) ==
+  some [.member .struct true 1, .name "payload", .member .struct false 1, .name "stamp"]
+#guard ((treeIn Target.i386SysV (CBox CHeader)).leafAt? [1, 1]).map (·.offset) == some 5
 
 end Silmaril.ByteStruct.Examples

@@ -38,7 +38,7 @@ singleton bytes and a decoder. A field read checks its own slice only.
 Dynamic reads take a state determining the boundaries in place of `()`.
 Whole-record reconstruction needs a separate `StructLayout.Reader`.
 
-A fixed record gets `StaticStruct` and `Blob.Sized`. A variable record gets
+A fixed record gets `HasLayout`, `StaticStruct` and `Blob.Sized`. A variable record gets
 `DynamicStruct` and `Blob.DynSized`. Padding is unconstrained in the full
 image. Encoding chooses zeroes for outer gaps and each field's representative.
 Singleton fields with provably gapless placement get `Blob.Bytes`, and fixed
@@ -65,7 +65,9 @@ For another vocabulary of IDs, use `(Stamp.record.map code).layout abi`.
 `CLayout.Record.layout_map` proves layout equality if the translation
 preserves each leaf's size and alignment.
 `CLayout.Ranked .long Int64` makes a C rank explicit. A concrete field
-without a fixed codec yields geometry only.
+without a fixed codec yields geometry only. Use [C layout trees](layout-trees.md)
+for named traversal via `treeOf Stamp` or `treeIn abi Stamp`. Both
+attributes reject an existing default when deriving fixed geometry.
 
 `Stamp.byteLayout` uses the default. `byteLayoutAt abi widths` requires
 equality of the ordered codec and ABI width lists. Use `rfl` when they

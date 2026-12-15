@@ -17,6 +17,14 @@ variable {ι A : Type} {n : Nat}
 def Tree.ofList (k : CLayout.Kind) (packed : Bool) (ms : List (Tree ι)) : Tree ι :=
   .record k packed ms.length ms.get
 
+/-- Reject a declaration with any unresolved leaf, even an array of length zero.
+The leaf-level reason is available from `ABI.lookupLayout`. -/
+def resolve? (abi : A) [ABI.PartialLayout abi ι] : CLayout.Ty ι → Option (Tree ι)
+  | .leaf id => (ABI.lookupLayout abi id).toOption.map (.leaf id)
+  | .array t n => (resolve? abi t).map fun e => .array e n
+  | .record k p n ms =>
+    (Indexed.collect? fun i => resolve? abi (ms i)).map (.record k p n)
+
 /-- Resolve an indexed family without enumerating its IDs. -/
 def resolveFamily {I : Type} (abi : A) [ABI.Aligned abi ι] (types : I → CLayout.Ty ι) :
     I → Tree ι := fun i => resolve abi (types i)

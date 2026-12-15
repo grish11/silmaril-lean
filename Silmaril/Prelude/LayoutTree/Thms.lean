@@ -21,6 +21,11 @@ variable {ι α : Type} {A : Type v}
 
 namespace LayoutTree
 
+@[simp] theorem resolve?_total {B : Type} (abi : B) [ABI.Aligned abi ι] (t : CLayout.Ty ι) :
+    resolve? abi t = some (resolve abi t) := by
+  induction t <;> simp [resolve?, resolve, *]
+  rfl
+
 @[simp] theorem resolve_ty {B : Type} (abi : B) [ABI.Aligned abi ι] (t : CLayout.Ty ι) :
     (resolve abi t).ty = t := by
   induction t <;> simp [resolve, Tree.ty, *]
@@ -33,6 +38,11 @@ namespace LayoutTree
     (f : CLayout.Family ι n) (i : Fin n) :
     (ofRecords abi f i).layout = (f.layouts abi i).field :=
   resolve_layout abi (f.record i).ty
+
+/-- Every typed choice can be requested with the path-based selector. -/
+@[simp] theorem Choice.choose?_arm {g : General α} (c : Choice g) :
+    g.choose? c.arm = some c := by
+  induction c <;> simp [General.choose?, Choice.arm, *]
 
 theorem Choice.sound {g : General α} (c : Choice g) : g.Derives c.term.flatten :=
   Proofs.Prelude.LayoutTree.sound c
@@ -51,6 +61,11 @@ theorem Conj.singleton_exact (t : Conj α) (xs : List α) :
 
 @[simp] theorem Tree.select_layout (t : Tree ι) (c : Choice t.general) :
     (t.flatten.select c).layout = t.layout := rfl
+
+@[simp] theorem Tree.select?_arm (t : Tree ι) (c : Choice t.general) :
+    t.select? c.arm = some (t.flatten.select c) := by
+  rw [Tree.select?, Choice.choose?_arm]
+  rfl
 
 theorem Tree.select?_sound (t : Tree ι) (pick : List Nat → Nat) (s : FlatStruct ι)
     (h : t.select? pick = some s) : ∃ c : Choice t.general, t.flatten.select c = s := by
