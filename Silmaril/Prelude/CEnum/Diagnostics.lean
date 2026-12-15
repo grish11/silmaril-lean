@@ -136,3 +136,53 @@ end
 
 #check_failure Legacy.Tag
 #check_failure Legacy.instCEnum
+
+namespace NestedNames
+
+inductive T where | a.b | c.b | «a.b»
+/-- error: unknown constructor 'b' -/
+#guard_msgs in
+attribute [c_enum UInt8 (b = 31, «a.b» = 2)] T
+
+attribute [c_enum UInt8 (c.b = 7, «a.b» = 2, a.b = 31)] T
+example : CEnum.flatten T.a.b = (31 : UInt8) := rfl
+example : CEnum.decode (T := T) (7 : UInt8) = some T.c.b := rfl
+example : CEnum.decode (T := T) (2 : UInt8) = some T.«a.b» := rfl
+
+inductive Payload where | a.b (x : Nat) | c.b | «a.b»
+/-- error: unknown constructor 'b' -/
+#guard_msgs in
+attribute [c_enum UInt8 (b = 31, «a.b» = 2)] Payload
+#check_failure Payload.Tag
+
+attribute [c_enum UInt8 («a.b» = 2, c.b = 7, a.b = 31)] Payload
+example (x : Nat) : (Payload.a.b x : Payload.Tag) = Payload.Tag.a.b := rfl
+example : CEnum.decode (T := Payload) (7 : UInt8) = some Payload.Tag.c.b := by decide
+example : (Payload.Tag.«a.b» : UInt8) = 2 := rfl
+
+inductive Solo where | a.b
+/-- error: unknown constructor 'b' -/
+#guard_msgs in
+attribute [c_enum UInt8 (b = 31)] Solo
+
+attribute [c_enum UInt8 (a.b = 31)] Solo
+example : (Solo.a.b : UInt8) = 31 := rfl
+
+inductive Quoted where | «a.b»
+/-- error: unknown constructor 'a.b' -/
+#guard_msgs in
+attribute [c_enum UInt8 (a.b = 2)] Quoted
+
+attribute [c_enum UInt8 («a.b» = 2)] Quoted
+example : (Quoted.«a.b» : UInt8) = 2 := rfl
+
+-- A real short name must not also supply the code of a nested constructor.
+inductive Shadow where | b | a.b | «a.b»
+/-- error: missing code for 'a.b' -/
+#guard_msgs in
+attribute [c_enum UInt8 (b = 31, «a.b» = 2)] Shadow
+
+attribute [c_enum UInt8 (b = 31, «a.b» = 2, a.b = 5)] Shadow
+example : (Shadow.b : UInt8) = 31 ∧ (Shadow.a.b : UInt8) = 5 := ⟨rfl, rfl⟩
+
+end NestedNames

@@ -159,7 +159,11 @@ contrast a singleton image with a model that checks only byte count.
 
 ## Derivation and verification
 
-Supply one literal for each constructor by its short name, in any order.
+Supply one literal for each constructor, in any order, using its full
+name relative to the inductive. For `T.a.b`, use `a.b` even if it is
+the only constructor ending in `b`. The quoted name `«a.b»` is a
+single component, distinct from `a.b`. Generated payload tags retain
+these names as `T.Tag.a.b` and `T.Tag.«a.b»`.
 Signed and unsigned 8-, 16-, 32- and 64-bit kinds are supported. The
 generator checks bounds before integer conversion and rejects aliases,
 missing or repeated names, unknown constructors, and conflicting instances.

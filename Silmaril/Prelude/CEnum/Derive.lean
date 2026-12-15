@@ -152,7 +152,12 @@ private def generate (name : Name) (stx : Syntax) : MetaM Unit := do
     throwError "expected a nonempty, non-indexed, single inductive type"
   unless ind.type.getForallBody.isSort && ind.type.getForallBody.sortLevel!.isSucc do
     throwError "expected an inductive in Type"
-  let ctors := ind.ctors.map fun c => Name.mkSimple c.getString!
+  -- Keep the complete relative Name for both table keys and tag constructors.
+  -- In particular, a.b and «a.b» have different component structures.
+  let ctors ← ind.ctors.mapM fun c => do
+    unless name.isPrefixOf c do
+      throwError "constructor '{c}' is outside the namespace of '{name}'"
+    return c.replacePrefix name .anonymous
   let (kind, width, values) ← codes stx ctors
   checkCasts ind kind
   let payload := ind.numParams != 0 || ind.type != mkSort 1 ||
