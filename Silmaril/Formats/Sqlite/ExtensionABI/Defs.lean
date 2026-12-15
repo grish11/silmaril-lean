@@ -14,6 +14,13 @@ namespace Silmaril.SqliteABI.ExtensionABI
 
 def Signature.atom (s : Signature) : Atom := .callback s.cType
 
+/-- A named callback can also be queried independently of its enclosing table. -/
+def Slot.tree (s : Slot) (storage : Atom → Layout) : LayoutTree.Tree Atom :=
+  .named s.name (s.signature.atom.tree storage)
+
+instance : Declaration Slot := ⟨Slot.tree⟩
+instance : LayoutLike Slot := Declaration.layoutLike _
+
 /-- Identifies the complete declaration, including its release-specific tail. -/
 inductive Table where
   | v35304 | v35401
@@ -22,7 +29,7 @@ inductive Table where
 namespace Stable
 
 /-- The function pointer typedef in both extension headers. -/
-abbrev sqlite3_loadext_entry := Object loadext.atom
+abbrev sqlite3_loadext_entry := Object (Slot.mk "sqlite3_loadext_entry" loadext)
 
 end Stable
 
@@ -66,9 +73,8 @@ def cdecl : Table → List String
 def slot (t : Table) (i : Fin t.slots.length) : Slot := t.slots.get i
 
 def tree (t : Table) (storage : Atom → Layout) : LayoutTree.Tree Atom :=
-  namedRecord Handle.apiRoutines.cName .struct
-    (fun i => ((t.slot i).name, (t.slot i).signature.atom))
-    (fun a => a.tree storage)
+  .named Handle.apiRoutines.cName
+    (.record .struct false t.slots.length fun i => (t.slot i).tree storage)
 
 instance : Declaration Table := ⟨tree⟩
 instance : LayoutLike Table := Declaration.layoutLike _
