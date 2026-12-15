@@ -129,27 +129,33 @@ def Lowers (C : Lower.FieldCtx) (body : List Target.TInstr) : Prop :=
 theorem ok_bind {ε α β : Type} (x : α) (f : α → Except ε β) :
     (Except.ok x >>= f) = f x := rfl
 
-theorem lower_type (t) (T : TyAt) (h : At false 0 (F.params t) T.params)
+theorem lower_typeSlot (t) (j : Nat) (T : TyAt) (h : At false 0 (F.params t) T.params)
     (st : Lower.FieldState) (C : Lower.FieldCtx) :
-    Lower.lowerLocatedRec (tyAt t T) st C =
-      .ok { st with out := st.out ++ [typeT F t], prov := st.prov ++ [.leaf C.run] } := by
+    Lower.lowerLocatedRec (tyAt t T j) st C =
+      .ok { st with out := st.out ++ [typeT F t j], prov := st.prov ++ [.leaf C.run] } := by
   simp only [tyAt, Lower.lowerLocatedRec]
   rw [Lower.lowerField.eq_def]
   simp [Lower.recType, Lower.subType, subAt, h.lower, typeT]; rfl
 
-theorem lower_fn (i : Nat) (body) (h : At true 0 (F.params F.result) L.params)
+theorem lower_type (t) (T : TyAt) (h : At false 0 (F.params t) T.params)
+    (st : Lower.FieldState) (C : Lower.FieldCtx) :
+    Lower.lowerLocatedRec (tyAt t T) st C =
+      .ok { st with out := st.out ++ [typeT F t], prov := st.prov ++ [.leaf C.run] } :=
+  lower_typeSlot F t _ T h st C
+
+theorem lower_fnSlot (i j : Nat) (body) (h : At true 0 (F.params F.result) L.params)
     (C : Lower.FieldCtx) (hg : C.globalsOnly = false) (ho : C.opts.owners = none)
     (hc : C.opts.collectForms = false) (ha : C.allGlobals = []) (hm : ∀ x, C.info.remap x = x)
     (st : Lower.FieldState) (he : st.env = C.env0) (eg : C.env0.globals = [])
     (hl : Lowers F L C body) :
-    Lower.lowerLocatedRec (fnAt F.result name L i) st C =
-      .ok { st with out := st.out ++ [funcT F name body i],
+    Lower.lowerLocatedRec (fnAt F.result name L i j) st C =
+      .ok { st with out := st.out ++ [funcT F name body i j],
                     prov := st.prov ++ [.func C.run (Lower.stmtNodes (fun _ _ => none)
                       (L.body.flatMap Conditions.instrItems))] } := by
   obtain ⟨ti, store, cs, s, hel, hcode, hcs, hs⟩ := hl
   have lo : Lower.lowerFuncWith C.lanes ⟨store, { C.info with sideRemap := fun _ _ => none }⟩
-      ⟨Convert.funcName i, L.id⟩ (some ⟨Convert.typeName (tyNum F.result), L.ty⟩)
-      (some ⟨L.params, [vt F.result]⟩) ti [attr name L] none = .ok (funcT F name body i) := by
+      ⟨Convert.funcName i, L.id⟩ (some ⟨Convert.typeName j, L.ty⟩)
+      (some ⟨L.params, [vt F.result]⟩) ti [attr name L] none = .ok (funcT F name body i j) := by
     unfold Lower.lowerFuncWith
     simp only [Option.map_some, Option.getD_some]
     erw [hcode]
@@ -166,6 +172,17 @@ theorem lower_fn (i : Nat) (body) (h : At true 0 (F.params F.result) L.params)
   simp only [Except.mapError, ok_bind, lo]
   simp [attr, funcT, Lower.startFields, Lower.guardedExportFields]
   rfl
+
+theorem lower_fn (i : Nat) (body) (h : At true 0 (F.params F.result) L.params)
+    (C : Lower.FieldCtx) (hg : C.globalsOnly = false) (ho : C.opts.owners = none)
+    (hc : C.opts.collectForms = false) (ha : C.allGlobals = []) (hm : ∀ x, C.info.remap x = x)
+    (st : Lower.FieldState) (he : st.env = C.env0) (eg : C.env0.globals = [])
+    (hl : Lowers F L C body) :
+    Lower.lowerLocatedRec (fnAt F.result name L i) st C =
+      .ok { st with out := st.out ++ [funcT F name body i],
+                    prov := st.prov ++ [.func C.run (Lower.stmtNodes (fun _ _ => none)
+                      (L.body.flatMap Conditions.instrItems))] } :=
+  lower_fnSlot F name L i _ body h C hg ho hc ha hm st he eg hl
 
 def Plain (body : List Target.TInstr) : Prop :=
   (Target.preorderList body).flatMap Lower.typeRefs = [] ∧ Lower.refFuncs (Target.preorderList body) = []

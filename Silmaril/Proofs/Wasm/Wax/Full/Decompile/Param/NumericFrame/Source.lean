@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.CallThms
+public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericFrame.FamilyDefs
 import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Param.NumericFrame.Context
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.NumericSource.Thms
 import Silmaril.Wasm.Wax.Full.Decompile.Param.CExprKTrees.Thms
@@ -23,13 +24,18 @@ open Silmaril.Wasm.Wax.Full.Decompile.Param.FieldSeqParse
 private theorem int_full (t : Wasm.IntType) :
     (intSpelling t).full = Convert.numType (.int t) := by cases t <;> rfl
 
-theorem type_field (F : Frame) (t : Wasm.IntType) :
-    ∃ seg text, FieldRT seg text ∧ seg.target = sigTypeField (tyNum t) (F.sig t) := by
+theorem type_fieldSlot (F : Frame) (t : Wasm.IntType) (j : Nat)
+    (hj : IdentOk (Convert.typeName j) ' ' = true) :
+    ∃ seg text, FieldRT seg text ∧ seg.target = sigTypeField j (F.sig t) := by
   let ps : List PItem := (F.params t).map fun u => (none, intSpelling u)
   have hn : NamesOk ps := by simp [NamesOk, ps]
-  refine ⟨_, _, fieldRT_typeDeclP _ ps [intSpelling t] (identOk_typeName t).2 hn, ?_⟩
+  refine ⟨_, _, fieldRT_typeDeclP _ ps [intSpelling t] hj hn, ?_⟩
   simp [typeDeclPSeg, typeDeclPTarget, funcTypeP, sigTypeField, Frame.sig, ps, pItemLoc,
     Function.comp_def, int_full, Convert.ident, Convert.L, Located.noLoc]
+
+theorem type_field (F : Frame) (t : Wasm.IntType) :
+    ∃ seg text, FieldRT seg text ∧ seg.target = sigTypeField (tyNum t) (F.sig t) :=
+  type_fieldSlot F t _ (identOk_typeName t).2
 
 private def named (ts : List Wasm.IntType) : List SParam :=
   ts.zipIdx.map fun (t, k) => ⟨Convert.localName k, intSpelling t⟩
@@ -56,15 +62,20 @@ private theorem decls (np : Nat) (ls : List Wasm.IntType) :
   have h : i < ls.length := by simpa using h₁
   simp [DStmt.wax, h]
 
-theorem function_field {F : Frame} {fs C xs ws} (ag : CallAgreement F fs C)
-    (i : Nat) (name : String) (h : Body C (.int F.result) xs ws) :
-    ∃ seg text, FieldRT seg text ∧ seg.target = F.field i name ws := by
+theorem function_fieldSlot {F : Frame} {fs C xs ws} (ag : CallAgreement F fs C)
+    (j i : Nat) (hj : IdentOk (Convert.typeName j) '(' = true) (name : String) (h : Body C (.int F.result) xs ws) :
+    ∃ seg text, FieldRT seg text ∧ seg.target = F.fieldAt j i name ws := by
   obtain ⟨s, ss, he, hs⟩ := declared_source ag.inputs h
     (F.params F.result).length F.locals.length (fun j => F.locals.getD j .i32)
   rw [decls] at he
   obtain ⟨c, z, hc, ec⟩ := named_field name _ _ _ F.result s ss (names (F.params F.result))
-    (identOk_funcName i) (identOk_typeName F.result).1 hs
+    (identOk_funcName i) hj hs
   exact ⟨c, z, hc, by rw [ec, namedTarget, he, named_sig]; rfl⟩
+
+theorem function_field {F : Frame} {fs C xs ws} (ag : CallAgreement F fs C)
+    (i : Nat) (name : String) (h : Body C (.int F.result) xs ws) :
+    ∃ seg text, FieldRT seg text ∧ seg.target = F.field i name ws :=
+  function_fieldSlot ag _ i (identOk_typeName F.result).1 name h
 
 theorem parse {F : Frame} (name : String) {xs ws} (h : Body F.entry (.int F.result) xs ws) :
     ∃ text p, Render.render (F.ast name ws) = .ok text ∧ parseString text = .ok p ∧

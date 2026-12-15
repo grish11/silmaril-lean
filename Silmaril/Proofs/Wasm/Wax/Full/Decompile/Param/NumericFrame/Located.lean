@@ -34,8 +34,8 @@ structure TyAt where
 def subAt (t : Wasm.IntType) (L : TyAt) : SubType :=
   ⟨.func ⟨L.params, [vt t]⟩, none, true, none, none⟩
 
-def tyAt (t : Wasm.IntType) (L : TyAt) : Located (ModuleField Loc) :=
-  ⟨.type_ [⟨(⟨Convert.typeName (tyNum t), L.id⟩, subAt t L), L.entry⟩], L.field⟩
+def tyAt (t : Wasm.IntType) (L : TyAt) (j := tyNum t) : Located (ModuleField Loc) :=
+  ⟨.type_ [⟨(⟨Convert.typeName j, L.id⟩, subAt t L), L.entry⟩], L.field⟩
 
 structure FnAt where
   field : Loc
@@ -49,8 +49,8 @@ structure FnAt where
 def attr (name : String) (L : FnAt) : Attribute :=
   ⟨"export", some (.mk (.string none name.toUTF8.toList) L.attrVal {}), none, L.attrSpan⟩
 
-def fnAt (t : Wasm.IntType) (name : String) (L : FnAt) (i : Nat := 0) : Located (ModuleField Loc) :=
-  ⟨.func ⟨Convert.funcName i, L.id⟩ (some ⟨Convert.typeName (tyNum t), L.ty⟩)
+def fnAt (t : Wasm.IntType) (name : String) (L : FnAt) (i : Nat := 0) (j := tyNum t) : Located (ModuleField Loc) :=
+  ⟨.func ⟨Convert.funcName i, L.id⟩ (some ⟨Convert.typeName j, L.ty⟩)
     (some ⟨L.params, [vt t]⟩) (none, L.body) [attr name L], L.field⟩
 
 def moduleAt (F : Frame) (name : String) (A B : TyAt) (L : FnAt) : Module Loc :=
@@ -92,9 +92,9 @@ private theorem at_inv {n} {ts : List Wasm.IntType} {ps : List ParamAt} {k}
         rw [ident_inv hp.1]
         exact At.cons x.loc l (ih ht)
 
-theorem ty_inv (F : Frame) (t : Wasm.IntType) (f : Located (ModuleField Loc))
-    (hf : relocLocatedField Loc.dummy f = sigTypeField (tyNum t) (F.sig t)) :
-    ∃ L, f = tyAt t L ∧ At false 0 (F.params t) L.params := by
+theorem ty_invSlot (F : Frame) (j : Nat) (t : Wasm.IntType) (f : Located (ModuleField Loc))
+    (hf : relocLocatedField Loc.dummy f = sigTypeField j (F.sig t)) :
+    ∃ L, f = tyAt t L j ∧ At false 0 (F.params t) L.params := by
   obtain ⟨d, floc⟩ := f
   simp only [relocLocatedField, sigTypeField, Frame.sig, Convert.L, Located.noLoc, Located.mk.injEq] at hf
   obtain ⟨hd, -⟩ := hf
@@ -103,7 +103,7 @@ theorem ty_inv (F : Frame) (t : Wasm.IntType) (f : Located (ModuleField Loc))
   rcases r with _ | ⟨⟨⟨x, ⟨ty, sup, fin, desc, descr⟩⟩, le⟩, _ | _⟩ <;>
     simp [relocRecType] at hd
   obtain ⟨hx, hs⟩ := hd
-  have hx' := ident_inv (s := Convert.typeName (tyNum t)) (by simpa [Convert.ident, Convert.L,
+  have hx' := ident_inv (s := Convert.typeName j) (by simpa [Convert.ident, Convert.L,
     Located.noLoc] using hx)
   simp only [relocSubType, SubType.mk.injEq] at hs
   obtain ⟨hty, hsup, hfin, hdesc, hdescr⟩ := hs
@@ -125,12 +125,17 @@ theorem ty_inv (F : Frame) (t : Wasm.IntType) (f : Located (ModuleField Loc))
     apply List.ext_getElem (by simp)
     intros; simp [paramAt, vt]
 
-theorem fn_inv (F : Frame) (i : Nat) (name : String) (body : List (Instr Loc))
+theorem ty_inv (F : Frame) (t : Wasm.IntType) (f : Located (ModuleField Loc))
+    (hf : relocLocatedField Loc.dummy f = sigTypeField (tyNum t) (F.sig t)) :
+    ∃ L, f = tyAt t L ∧ At false 0 (F.params t) L.params :=
+  ty_invSlot F _ t f hf
+
+theorem fn_invSlot (F : Frame) (i j : Nat) (name : String) (body : List (Instr Loc))
     (f : Located (ModuleField Loc))
     (hf : relocLocatedField Loc.dummy f = Convert.L (.func (Convert.ident (Convert.funcName i))
-      (some (Convert.ident (Convert.typeName (tyNum F.result)))) (some (sigFuncType (F.sig F.result)))
+      (some (Convert.ident (Convert.typeName j))) (some (sigFuncType (F.sig F.result)))
       (none, body) [Convert.stringAttr "export" name])) :
-    ∃ L, f = fnAt F.result name L i ∧ At true 0 (F.params F.result) L.params ∧
+    ∃ L, f = fnAt F.result name L i j ∧ At true 0 (F.params F.result) L.params ∧
       relocInstrs Loc.dummy L.body = body := by
   obtain ⟨d, floc⟩ := f
   simp only [relocLocatedField, sigFuncType, Frame.sig, Convert.L, Located.noLoc, Located.mk.injEq] at hf
@@ -167,6 +172,15 @@ theorem fn_inv (F : Frame) (i : Nat) (name : String) (body : List (Instr Loc))
     unfold canonical
     apply List.ext_getElem (by simp)
     intros; simp [paramAt, vt, Convert.L, Convert.ident, Located.noLoc]
+
+theorem fn_inv (F : Frame) (i : Nat) (name : String) (body : List (Instr Loc))
+    (f : Located (ModuleField Loc))
+    (hf : relocLocatedField Loc.dummy f = Convert.L (.func (Convert.ident (Convert.funcName i))
+      (some (Convert.ident (Convert.typeName (tyNum F.result)))) (some (sigFuncType (F.sig F.result)))
+      (none, body) [Convert.stringAttr "export" name])) :
+    ∃ L, f = fnAt F.result name L i ∧ At true 0 (F.params F.result) L.params ∧
+      relocInstrs Loc.dummy L.body = body :=
+  fn_invSlot F i _ name body f hf
 
 theorem locate {F : Frame} {name ws p} (h : relocModule Loc.dummy p = F.ast name ws) :
     ∃ A B L, p = moduleAt F name A B L ∧ At false 0 (F.params .i32) A.params ∧
