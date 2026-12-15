@@ -124,4 +124,97 @@ theorem LCTree.typedAt_cells {t : Silmaril.Wasm.IntType} {n0 : Nat} {c : LCTree 
     {i : Instr Loc} (h : c.Shaped i) (k : Nat) : (c.typedAt i k).info.cells = #[c.cell k] :=
   Proofs.Wasm.Wax.Full.Decompile.Param.LCallElab.typedAt_cells h k
 
+namespace ElabSteps
+
+variable {t : Silmaril.Wasm.IntType} {n0 : Nat}
+
+theorem go_desc (st : Store) (hd : StoreDesc st) :
+    ∀ c, c < st.nodes.size → ∀ n, c < n →
+      (∃ w, st.nodes[Store.find.go st n c]? = some (.root w)) ∧ Store.find.go st n c ≤ c :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElabKit.go_desc st hd
+
+theorem find_boundsS (st : Store) (base : Nat) (T : IValType) (rs : List Cell)
+    (hi : StoreInvS st base T rs) (c : Nat) (hb : base ≤ c) (hc : c < st.nodes.size) :
+    base ≤ st.find c ∧ st.find c ≤ c ∧
+      st.nodes[st.find c]? = some (Node.root (st.get c)) ∧
+      (st.get c = .valtype T ∨ (st.find c ∈ rs ∧ FlexInt (st.get c))) :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElabKit.find_boundsS st base T rs hi c hb hc
+
+theorem find_root (st : Store) (r : Nat) (w : InferredType)
+    (h : st.nodes[r]? = some (Node.root w)) : st.find r = r :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElabKit.find_root st r w h
+
+theorem find_link (st : Store) (hd : StoreDesc st) (c d : Nat)
+    (h : st.nodes[c]? = some (Node.link d)) : st.find c = st.find d :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElabKit.find_link st hd c d h
+
+theorem merge_nodes (st : Store) (a b : Cell) (v : InferredType) (hd : StoreDesc st)
+    (ha : a < st.nodes.size) (hb : b < st.nodes.size) (hne : st.find a ≠ st.find b) :
+    (st.merge a b v).nodes =
+      (st.nodes.setIfInBounds (st.find b) (.link (st.find a))).setIfInBounds (st.find a)
+        (.root v) :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElabKit.merge_nodes st a b v hd ha hb hne
+
+theorem find_eq_of_agree (st st' : Store) (hd : StoreDesc st) (c : Nat) (hc : c < st.nodes.size)
+    (hc' : c < st'.nodes.size) (hag : ∀ i, i ≤ c → st.nodes[i]? = st'.nodes[i]?) :
+    st.find c = st'.find c :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElabKit.find_eq_of_agree st st' hd c hc hc' hag
+
+theorem seqWith_run (recur : Instr Loc → ElabM TypedInstr)
+    (tr : Option (IValType × (IValType → Instr Loc → ElabM TypedInstr))) (env : ModuleEnv)
+    (body : List (Instr Loc)) (s : State) (outs : List TypedInstr) (σ' : State)
+    (hrun : Run recur env body { s with reachable := true } outs σ') :
+    ((seqWith recur body tr).run env).run s =
+      .ok ((outs, outs.foldl (fun st j' => st ++ j'.info.cells) #[], true),
+        { σ' with holes := s.holes, blockArgs := #[], locals := s.locals,
+                  seqUninit := σ'.uninit,
+                  uninit := s.uninit ++ σ'.uninit.filter (· ∉ s.uninit) }) :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElabKit.seqWith_run recur tr env body s outs σ' hrun
+
+theorem checkWith_num (h : Hooks) (loc : Loc) (v : Cell) (env : ModuleEnv) (s : State)
+    (vt : ValType) (al : Option String) (hnum : vt = .i32 ∨ vt = .i64)
+    (hv : s.store.get v = .valtype ⟨vt, al⟩) :
+    ((checkWith h loc v ⟨vt, none⟩).run env).run s = .ok ((), s) :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElabKit.checkWith_num h loc v env s vt al hnum hv
+
+theorem checkValues_num (h : Hooks) (loc : Loc) (v r : Cell) (env : ModuleEnv) (s : State)
+    (vt : ValType) (al al' : Option String) (hnum : vt = .i32 ∨ vt = .i64)
+    (hr : s.store.get r = .valtype ⟨vt, al⟩) (hv : s.store.get v = .valtype ⟨vt, al'⟩) :
+    ((checkValues h loc #[v] #[r]).run env).run s = .ok ((), s) :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElabKit.checkValues_num h loc v r env s vt al al' hnum hr hv
+
+theorem resolveValType_int (loc : Loc) (t : Silmaril.Wasm.IntType) (env : ModuleEnv) (s : State) :
+    ((resolveValType loc (Convert.numType (.int t))).run env).run s =
+      .ok (⟨Convert.numType (.int t), none⟩, s) :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElabKit.resolveValType_int loc t env s
+
+theorem litTyped_cells (t : Silmaril.Wasm.IntType) (b : BitVec t.width) (lo lop li lc : Loc)
+    (k : Nat) : (litTypedOf (kLitAt t b lo lop li lc) k).info.cells = #[k + litCells t - 1] :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElabKit.litTyped_cells t b lo lop li lc k
+
+theorem core_step (cfg : Config) (env : ModuleEnv) (i : Instr Loc)
+    (ei : Instr Loc → ElabM TypedInstr) (ec : IValType → Instr Loc → ElabM TypedInstr)
+    (hi : ∀ z l, nestDepth (.mk (.int z) l {}) < nestDepth i →
+      CoreRun env (.mk (.int z) l {}) (ei (.mk (.int z) l {}))) :
+    CoreRun env i (elabDescWith cfg ei ec i) :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElab.core_step cfg env i ei ec hi
+
+theorem lit_step_eq (fr : List (String × String × Bool)) (env : ModuleEnv)
+    (ei : Instr Loc → ElabM TypedInstr) (ec : IValType → Instr Loc → ElabM TypedInstr)
+    (b : BitVec t.width) (lo lop li lc : Loc) (s : State)
+    (hi : ∀ j, nestDepth j < nestDepth (kLitAt t b lo lop li lc) → CoreRun env j (ei j)) :
+    ((elabDescWith (configWith fr false) ei ec (kLitAt t b lo lop li lc)).run env).run s =
+      ((elabAt (configWith fr false) 3 (kLitAt t b lo lop li lc)).run env).run s :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElab.lit_step_eq fr env ei ec b lo lop li lc s hi
+
+theorem holeEvents_shaped {c : LCTree t n0} {i : Instr Loc} (hsh : c.Shaped i) :
+    (holeEvents i).filter (·.1) = [] :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElab.holeEvents_shaped hsh
+
+theorem shaped_kcallArg {c : LCTree t n0} {i : Instr Loc} (h : c.Shaped i) :
+    KCallArg i.desc :=
+  Proofs.Wasm.Wax.Full.Decompile.Param.LCallElab.shaped_kcallArg h
+
+end ElabSteps
+
 end Silmaril.Wasm.Wax.Full.Decompile.Param

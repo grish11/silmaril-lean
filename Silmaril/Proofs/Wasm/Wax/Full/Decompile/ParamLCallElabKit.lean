@@ -1,5 +1,7 @@
 module
 
+public import Silmaril.Wasm.Wax.Full.Decompile.Param.LCallElab.Defs
+
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.LTreeElab.Thms
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.KTreesLitElab.Thms
 public import Silmaril.Wasm.Wax.Full.Decompile.Param.KTreesBodyElab.Thms
@@ -446,24 +448,7 @@ theorem KCallArg.not_labelled {d : InstrDesc Loc} (h : KCallArg d) :
   rcases h with ⟨_, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;>
     simp
 
-/-- One iteration's statement: no holes, no block arguments, not trailing-classified, not
-stack-polymorphic, not inline, and `recur` elaborates it from the iteration's state, leaving no
-holes or block arguments. -/
-def Step (recur : Instr Loc → ElabM TypedInstr) (env : ModuleEnv) (j : Instr Loc) (σ : State)
-    (j' : TypedInstr) (σ' : State) : Prop :=
-  (holeEvents j).filter (·.1) = [] ∧ (∀ n, statementArgs n j.desc = 0) ∧
-    classifyTrailing j.desc = false ∧ stackPolymorphic j.desc = false ∧
-    inlineStatement j.desc = false ∧
-    ((recur j).run env).run { σ with reachable := true, holes := [], blockArgs := #[] } =
-      .ok (j', σ') ∧ σ'.holes = [] ∧ σ'.blockArgs = #[]
-
-/-- A run of statements, each a `Step` from the state the previous one left. -/
-def Run (recur : Instr Loc → ElabM TypedInstr) (env : ModuleEnv) :
-    List (Instr Loc) → State → List TypedInstr → State → Prop
-  | [], σ, outs, σ' => outs = [] ∧ σ' = σ
-  | j :: js, σ, outs, σ' =>
-    ∃ j' σ1 outs', outs = j' :: outs' ∧ Step recur env j σ j' σ1 ∧
-      Run recur env js σ1 outs' σ'
+open ElabSteps
 
 theorem forIn_run {f : Instr Loc × Nat → (Array TypedInstr × Array Cell × Bool) →
       ElabM (ForInStep (Array TypedInstr × Array Cell × Bool))}
