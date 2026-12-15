@@ -118,7 +118,7 @@ export class Compiler {
   }
 
   close() {
-    this.#process.stdin.end();
+    if (!this.#process.stdin.writableEnded) this.#process.stdin.end();
     return this.#exited;
   }
 }

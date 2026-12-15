@@ -44,19 +44,27 @@ function execute(vm, action, fuel) {
   }
 }
 
-const commands = 'enter [NAME], at PC, push CELL, step, run [FUEL], drive, init, stack [N], words, quit';
+const commands = 'enter [NAME], at PC, push CELL, step, run [FUEL], drive, init, stack [N], words, quit\n' +
+  'load FILE or text FORTH replaces the program and clears both stacks.';
 
-async function consoleSession(vm, fuel) {
+async function consoleSession(vm, build, fuel) {
   const lines = createInterface({ input: process.stdin, output: process.stdout, prompt: 'engine> ' });
   console.error(commands);
   if (process.stdin.isTTY) lines.prompt();
   for await (const line of lines) {
-    const [cmd, arg, ...tail] = line.trim().split(/\s+/);
+    const [cmd] = line.trim().split(/\s+/, 1);
+    const arg = line.trim().slice(cmd.length).trim() || undefined;
     try {
-      if (tail.length || (arg && !['enter', 'at', 'push', 'run', 'stack'].includes(cmd))) {
+      if (arg && !['enter', 'at', 'push', 'run', 'stack', 'text', 'load'].includes(cmd)) {
         throw new Error(commands);
       }
       switch (cmd) {
+        case 'text': case 'load': {
+          if (arg === undefined) throw new Error(commands);
+          const text = cmd === 'text' ? arg : readFileSync(arg, 'utf8');
+          report(vm, vm.load(await build.compile(text)));
+          break;
+        }
         case 'enter': report(vm, vm.enter(arg)); break;
         case 'at': report(vm, vm.enter(integer(arg))); break;
         case 'push': report(vm, vm.push(integer(arg))); break;
@@ -105,7 +113,7 @@ async function prepare(compiler, values, text) {
   if (vm.registered) check(vm.initialize(), 'initialize');
   if (values.entry !== undefined) check(vm.enter(values.entry), 'enter');
   for (const input of values.push ?? []) check(vm.push(integer(input)), 'push');
-  return vm;
+  return { vm, build };
 }
 
 async function main() {
@@ -122,16 +130,16 @@ async function main() {
   const text = values.text ?? readFileSync(positionals[0] === '-' ? 0 : positionals[0], 'utf8');
   const fuel = integer(values.fuel ?? '1000000');
   const compiler = new Compiler();
-  let vm;
   try {
-    vm = await prepare(compiler, values, text);
+    const { vm, build } = await prepare(compiler, values, text);
+    if (!values.interactive) await compiler.close();
+    const result = execute(vm, values.drive ? 'drive' : 'run', fuel);
+    if (!values.interactive) return result;
+    await consoleSession(vm, build, fuel);
+    return 0;
   } finally {
     await compiler.close();
   }
-  const result = execute(vm, values.drive ? 'drive' : 'run', fuel);
-  if (!values.interactive) return result;
-  await consoleSession(vm, fuel);
-  return 0;
 }
 
 main().then(code => { process.exitCode = code; }).catch(err => {
