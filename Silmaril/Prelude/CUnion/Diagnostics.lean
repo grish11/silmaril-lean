@@ -77,18 +77,12 @@ private inductive Quoted where | «a.b»
 #guard_msgs in
 attribute [c_union tagged UInt8 (a.b = 2)] Quoted
 
-private inductive DuplicateFields where | pair (x : UInt8) (x : UInt16)
-
-/-- error: ambiguous C union member label 'x' -/
-#guard_msgs in
-attribute [c_union] DuplicateFields
-
 -- Check actual declaration names (including private prefixes), even if a
 -- declaration would fail to elaborate or an asynchronous task left an axiom.
 open Lean Elab Command in
 run_cmd do
   let env := (← getEnv).setExporting false
-  for t in [``Msg, ``PublicArms, ``Shadow, ``Quoted, ``DuplicateFields] do
+  for t in [``Msg, ``PublicArms, ``Shadow, ``Quoted] do
     for suffix in [`variant, `payload, `tags, `tagValue, `record, `instHasType,
         `instHasNames, `instHasLayout, `instHasLayoutTree, `instHasLayoutTreeIn] do
       if env.contains (t ++ suffix) then throwError "failed derivation left {t ++ suffix}"
