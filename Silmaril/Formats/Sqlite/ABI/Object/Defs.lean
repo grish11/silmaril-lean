@@ -64,11 +64,8 @@ def p4Fields : List (String × Atom) :=
   let fs := InternalUnion.p4.fields
   fs.take 3 ++ [("pI64", .ptr "i64 *"), ("pReal", .ptr "double *")] ++ fs.drop 3
 
-/-- Embedded p4 refers to this release's union. -/
-def Variant.fields : Variant → List (String × Member)
-  | .backup => InternalStruct.backup.fields.filter (fun f => f.1 != "zDestDb")
-  | .p4 => p4Fields.map (fun (name, a) => (name, .atom a))
-  | .vdbeOp => InternalStruct.vdbeOp.fields
+def backupFields : List (String × Member) :=
+  InternalStruct.backup.fields.filter (fun f => f.1 != "zDestDb")
 
 end V35300
 end Silmaril.SqliteABI
