@@ -246,6 +246,34 @@ async function providers(c) {
   console.log('Real providers passed in both linking modes, including mixed arities, traps and retry');
 }
 
+// Link the run export of one emitted Core interpreter as a word of another.
+// A callback in the inner instance attempts reentry and raises a tagged exception.
+async function nested(c) {
+  const words = [{ name: 'child', moduleName: 'child', exportName: 'run',
+    sig: { inputs: 1, outputs: 1 } }];
+  const build = await c.build({ words });
+  const tag = new WebAssembly.Tag({ parameters: ['i32'] });
+  const exception = new WebAssembly.Exception(tag, [42]);
+  let fail = true;
+  const child = new WebAssembly.Instance(build.module, { child: { run: x => {
+    assert.throws(() => vm.reset(), /reenter/);
+    if (fail) throw exception;
+    return x + 1;
+  } } });
+  const vm = new Engine(build, { child });
+  for (const pair of (await build.compile('6 child')).code) ok(child.exports.append(...pair));
+  ok(vm.load(await build.compile('10 child')));
+  assert.throws(() => vm.run(100), e => e === exception && e.getArg(tag, 0) === 42);
+  assert.equal(vm.pc, 1);
+  assert.deepEqual(vm.stack(), [10]);
+  assert.equal(child.exports.pc(), 1);
+  assert.equal(child.exports.peek(0), 6n);
+  fail = false;
+  halt(vm, [S.halt]);
+  assert.equal(child.exports.peek(0), 7n);
+  console.log('Interpreters linked as words passed reentry rejection, tagged exception and retry');
+}
+
 function cli(args, code, input) {
   const run = spawnSync(process.execPath, ['tools/forth-engine/run.mjs', ...args],
     { encoding: 'utf8', input });
@@ -259,6 +287,7 @@ try {
   await resident(compiler);
   await limits(compiler);
   await providers(compiler);
+  await nested(compiler);
 } finally {
   await compiler.close();
 }

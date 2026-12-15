@@ -157,8 +157,12 @@ are also available for callers with raw instructions.
 It compares status, PC and data after each fuel slice with an
 [independent list machine](Reference.lean). It also exercises large programs,
 deep recursion, page refusal, signed division, repeated calls, real providers,
-traps and retries. These are finite runtime checks. The JS host, the Lean I/O
-adapter and Node's Wasm implementation have no correctness proof here.
+traps and retries. In the nested example one interpreter calls the other's
+`run` export as a word. A callback in the inner instance raises a tagged
+exception that reaches the outer caller.
+
+These are finite runtime checks. The JS host, the Lean I/O adapter and Node's
+Wasm implementation have no correctness proof here.
 
 Only load trusted modules and compiled programs. The layout comparison
 catches accidental table mismatches. Wasm checks import types, but that
