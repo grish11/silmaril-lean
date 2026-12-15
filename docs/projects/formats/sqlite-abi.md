@@ -42,12 +42,14 @@ a declaration. No object, codec, pointer dereference or live database is needed.
 module
 import Silmaril.Formats.Sqlite.ABI.Layout.Thms
 meta import Silmaril.Formats.Sqlite.ABI.Layout.Defs
+meta import Silmaril.Prelude.LayoutTree.Traversal.Defs
 open Silmaril SqliteABI
 
 #eval (layoutOf (Stable.Struct .indexInfo)).toPair         -- (96, 8)
 #eval (layoutIn ScalarABI.Target.i386SysV (Stable.Pointer .stmt)).size -- 4
 #check treeOf (Stable.Typedef .callback)                   -- LayoutTree.Tree Atom
 #check treeIn (forTarget Target.gcc64) (V35401.Struct .value)
+#eval ((treeOf V35401.VdbeOp).leafAt? [6, 3]).map (·.offset) -- some 16
 #eval partialLayoutOf (Stable.Opaque .value)               -- .error .opaque
 #eval (layoutOf (Object (Member.flex Handle.value.pointer))).toPair -- (0, 8)
 ```
@@ -71,7 +73,10 @@ scalar profile or any ABI aligned on `Atom` to `treeIn` and `layoutIn`.
 The [examples](../../../Silmaril/Formats/Sqlite/ABI/Layout/Examples.lean)
 override callback storage and widen a pointer inside a nested union.
 `Aggregate.placement_eq` equates the placement of inferred children with
-the entire C layout. `Aggregate.embedded_bound` and
+the entire C layout. `Aggregate.treeIn_id` recovers the original C declaration
+with its SQLite leaf identities. `Aggregate.leafAt?_bound` proves that any
+successful indexed lookup preserves the path and fits inside the C object.
+`Aggregate.embedded_bound` and
 `InternalUnion.arm_offset` show that all arms fit at their common offset.
 
 ## Release boundaries
@@ -92,7 +97,8 @@ original codes.
 | `VdbeOp` | Embeds 3.53.0 `P4` by value | Embeds 3.54.1 `P4` by value |
 
 Both unions occupy 8 bytes and both instructions occupy 24 bytes on the
-stock target. Select the release before choosing the ABI.
+stock target. For example, instruction path `[6, 3]` follows `p4` to
+`pI64` in 3.53.0 and to `pFunc` in 3.54.1. Select the release before choosing the ABI.
 
 ## Reuse and verification
 

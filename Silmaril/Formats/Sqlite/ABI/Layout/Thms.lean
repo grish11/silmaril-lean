@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Formats.Sqlite.ABI.Layout.Defs
+public import Silmaril.Prelude.LayoutTree.Thms
 public import Silmaril.Formats.Sqlite.ABI.Stock.Thms
 public import Silmaril.Formats.Sqlite.ABI.Target.Thms
 
@@ -68,6 +69,19 @@ theorem Member.embedded_tree (u : InternalUnion) :
 theorem Aggregate.treeIn_eq (r : Aggregate) :
     treeIn abi (Object r) = .named r.cName (.record r.kind false r.count fun i =>
       .named (r.member i).1 (treeIn abi (Object (r.member i).2))) := rfl
+
+theorem Member.treeIn_ty (m : Member) (f : Atom → ι) :
+    (treeIn abi (Object m)).ty.map f = m.ty f := by cases m <;> rfl
+
+/-- Erasing labels and remapping leaves recovers the original C declaration at every depth. -/
+theorem Aggregate.treeIn_ty (r : Aggregate) (f : Atom → ι) :
+    (treeIn abi (Object r)).ty.map f = (r.record f).ty :=
+  congrArg (CLayout.Ty.record r.kind false r.count) (funext fun i =>
+    Member.treeIn_ty abi (r.member i).2 f)
+
+theorem Aggregate.treeIn_id (r : Aggregate) :
+    (treeIn abi (Object r)).ty = (r.record id).ty := by
+  simpa only [CLayout.Ty.map_id] using r.treeIn_ty abi id
 
 theorem Stable.struct_tree (s : PublicStruct) :
     treeIn abi (Stable.Struct s) = treeIn abi (Object (Aggregate.header s)) := rfl
@@ -143,6 +157,14 @@ theorem Aggregate.placement_eq (r : Aggregate) : r.placement p = r.layout p :=
 theorem Aggregate.layoutIn_eq (r : Aggregate) :
     layoutIn p (Object r) = (r.layout p).field :=
   congrArg CLayout.Layout.field (r.placement_eq p)
+
+/-- A successful indexed path retains its identity and fits in the C object. -/
+theorem Aggregate.leafAt?_bound (r : Aggregate) {path : List Nat} {x : LayoutTree.Placed Atom}
+    (h : (treeIn p (Object r)).leafAt? path = some x) :
+    x.toPosition.indices = path ∧ x.offset + x.storage.size ≤ (r.layout p).size := by
+  have bound := (treeIn p (Object r)).leafAt?_spec h
+  rw [treeIn_layout, layoutIn_eq] at bound
+  exact bound
 
 theorem Aggregate.stock_tree (r : Aggregate) :
     let l := r.placement sysv

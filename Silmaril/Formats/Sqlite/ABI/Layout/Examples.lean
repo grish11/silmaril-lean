@@ -59,6 +59,19 @@ private def wide (a : Atom) : Layout :=
 example : (layoutIn wide V35300.VdbeOp).toPair = (64, 32) := by decide +kernel
 example : (layoutIn wide V35401.VdbeOp).toPair = (24, 8) := by decide +kernel
 
+-- Identical structural indices refer to different pointer types across releases.
+example : ((treeOf V35300.VdbeOp).leafAt? [6, 3]).map (fun x => (x.id, x.offset)) =
+    some (.ptr "i64 *", 16) := by decide +kernel
+example : ((treeOf V35401.VdbeOp).leafAt? [6, 3]).map (fun x => (x.id, x.offset)) =
+    some (.ptr "FuncDef *", 16) := by decide +kernel
+example : ((treeIn wide V35300.VdbeOp).leafAt? [6, 3]).map (·.offset) = some 32 := by
+  decide +kernel
+
+-- Array stride and the empty flexible tail of the base object.
+example : ((treeOf (V35401.Struct .walIndexHdr)).leafAt? [8, 1]).map (·.offset) = some 28 := by
+  decide +kernel
+example : (treeOf (V35401.Struct .context)).leafAt? [9, 0] = none := by decide +kernel
+
 -- A Profile can keep distinct storage IDs for callbacks and object pointers.
 private def split : Profile (Atom → Layout) Atom :=
   ⟨fun a => match a with

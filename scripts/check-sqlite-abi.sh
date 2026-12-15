@@ -15,6 +15,10 @@ if [[ ${1:-} == --previous ]]; then
   previous=true
   shift
 fi
+if [[ $# -gt 1 || ( $previous == true && ${1:-} == --demo ) ]]; then
+  echo "usage: $0 [--previous] [--pinned] | --demo" >&2
+  exit 2
+fi
 case "${1:-}" in
   --demo)
     lake build --wfail +Silmaril.Formats.Sqlite.ABI.Checks
@@ -45,14 +49,15 @@ fi
 lake build --wfail +Silmaril.Formats.Sqlite.ABI.Axioms
 for unit in header internal; do
   ext=h
-  if [[ $unit == internal ]]; then ext=c; fi
+  internal=false
+  if [[ $unit == internal ]]; then ext=c; internal=true; fi
   {
     echo "#include \"sqlite3.$ext\""
     echo '#include <stddef.h>'
     echo '#if !defined(__linux__) || !defined(__x86_64__) || !defined(__LP64__)'
     echo '#error expected x86-64 Linux LP64'
     echo '#endif'
-    emit "releaseChecks $previous $( [[ $unit == internal ]] && echo true || echo false )"
+    emit "releaseChecks $previous $internal"
   } > "$tmp/$unit.c"
 done
 
