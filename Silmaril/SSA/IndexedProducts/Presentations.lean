@@ -96,5 +96,28 @@ theorem compare_trans (p q r : Profile) :
   ext1
   simp [compare]
 
+/-- With discrete generators the free algebra separates syntax, even if another
+algebra equates, for instance, two differently associated products. -/
+def freeAlgebra (α : Type u) : Ty.Algebra (Discrete (Ty (Discrete α))) where
+  product a b := ⟨.product a.as b.as⟩
+  unit := ⟨.unit⟩
+  coprod a b := ⟨.coprod a.as b.as⟩
+  empty := ⟨.empty⟩
+
+def freeModel (α : Type u) : Discrete α ⥤ Discrete (Ty (Discrete α)) :=
+  Discrete.functor fun x => ⟨.base ⟨x⟩⟩
+
+theorem free_eval {α : Type u} (t : Ty (Discrete α)) :
+    t.fold (freeAlgebra α) (freeModel α).obj = ⟨t⟩ := by
+  induction t <;> simp only [Ty.fold, *] <;> rfl
+
+theorem separates {α : Type u} (p : Profile) (a b : Shape p (Discrete α)) :
+    ((institution (freeAlgebra α) p).obj (Cat.of (Discrete α))).Sat (freeModel α)
+      ⟨_, 𝟙 _, ⟨(), (Shape.split _ _).classOf a, (Shape.split _ _).classOf b⟩⟩ ↔
+      a.expand = b.expand := by
+  change Ty.fold (freeAlgebra α) (freeModel α).obj a.expand =
+    Ty.fold (freeAlgebra α) (freeModel α).obj b.expand ↔ _
+  rw [free_eval, free_eval, Discrete.mk.injEq]
+
 end TypeEquation
 end Silmaril.SSA.IndexedProducts
