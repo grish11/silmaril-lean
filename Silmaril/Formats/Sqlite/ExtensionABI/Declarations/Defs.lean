@@ -9,10 +9,10 @@ namespace Silmaril.SqliteABI.ExtensionABI
 
 namespace Stable
 
-/-- Stock entry-point prototype shared by the four pinned releases. -/
+/-- Stock entry-point prototype shared by the five pinned releases. -/
 def loadext : Signature := ⟨"int", ["sqlite3 *", "char **", "const sqlite3_api_routines *"], false⟩
 
-/-- Ordered stock prefix shared by the four pinned releases. -/
+/-- Ordered stock prefix shared by the five pinned releases. -/
 def slots : List Slot :=
   [⟨"aggregate_context", ⟨"void *", ["sqlite3_context *", "int"], false⟩⟩,
    ⟨"aggregate_count", ⟨"int", ["sqlite3_context *"], false⟩⟩,
@@ -284,11 +284,18 @@ def slots : List Slot :=
    ⟨"stmt_explain", ⟨"int", ["sqlite3_stmt *", "int"], false⟩⟩,
    ⟨"get_clientdata", ⟨"void *", ["sqlite3 *", "const char *"], false⟩⟩,
    ⟨"set_clientdata", ⟨"int", ["sqlite3 *", "const char *", "void *", "void (*)(void *)"], false⟩⟩,
-   ⟨"setlk_timeout", ⟨"int", ["sqlite3 *", "int", "int"], false⟩⟩,
-   ⟨"set_errmsg", ⟨"int", ["sqlite3 *", "int", "const char *"], false⟩⟩,
-   ⟨"db_status64", ⟨"int", ["sqlite3 *", "int", "sqlite3_int64 *", "sqlite3_int64 *", "int"], false⟩⟩]
+   ⟨"setlk_timeout", ⟨"int", ["sqlite3 *", "int", "int"], false⟩⟩]
 
 end Stable
+
+namespace V35103
+
+/-- The header marks these slots as version 3.51.0 and later. -/
+def additions : List Slot :=
+  [⟨"set_errmsg", ⟨"int", ["sqlite3 *", "int", "const char *"], false⟩⟩,
+   ⟨"db_status64", ⟨"int", ["sqlite3 *", "int", "sqlite3_int64 *", "sqlite3_int64 *", "int"], false⟩⟩]
+
+end V35103
 
 namespace V35304
 

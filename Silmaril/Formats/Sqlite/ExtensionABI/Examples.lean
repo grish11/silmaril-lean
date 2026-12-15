@@ -14,6 +14,11 @@ example : LookupLayoutTree.tree? (Object Handle.apiRoutines) = none := rfl
 example : (layoutOf V35401.sqlite3_loadext_entry).toPair = (8, 8) := rfl
 example : (layoutIn ScalarABI.Target.i386SysV Stable.sqlite3_loadext_entry).size = 4 := rfl
 
+-- The 3.50.4 table ends before the 64-bit database status callback.
+#guard V35004.table.offset? sysv "setlk_timeout" == some 2160
+#guard V35004.table.offset? sysv "db_status64" == none
+#guard (layoutOf V35004.sqlite3_api_routines).toPair == (2168, 8)
+
 -- The 3.51.3 table ends at db_status64.
 #guard V35103.table.offset? sysv "db_status64" == some 2176
 #guard V35103.table.offset? sysv "str_truncate" == none

@@ -39,7 +39,8 @@ private theorem sysvFields (t : Table) :
 
 set_option maxRecDepth 4096 in
 theorem slotCount (t : Table) :
-    t.slots.length = if t = .v35103 then 273 else if t = .v35304 then 277 else 279 := by
+    t.slots.length = (match t with
+      | .v35004 => 271 | .v35103 => 273 | .v35304 => 277 | .v35401 => 279) := by
   cases t <;> decide +kernel
 
 set_option maxRecDepth 8192 in
