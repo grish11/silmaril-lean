@@ -41,6 +41,16 @@ private def memValueC : CLayout.Record ScalarABI.CScalar 5 where
 
 example : (Aggregate.union .memValue).layout sysv = memValueC.layout sysv.abi := rfl
 
+-- Mem embeds the full union by value before its pointer and flag fields.
+private def memC : CLayout.Record ScalarABI.CScalar 11 where
+  members i :=
+    ([memValueC.ty, .leaf .pointer, .leaf .int, .leaf .unsignedShort,
+      .leaf .unsignedChar, .leaf .unsignedChar, .leaf .pointer, .leaf .int,
+      .leaf .unsignedInt, .leaf .pointer, .leaf .pointer] : List (CLayout.Ty _))[i.val]
+
+example : (Aggregate.internal .value).layout sysv = memC.layout sysv.abi := rfl
+example : (memC.layout sysv.abi).member 0 = (memValueC.layout sysv.abi).field := rfl
+
 -- Keep full callback signatures as distinct leaf IDs while preserving storage.
 private def named : Profile (Profile ScalarABI.Target ScalarABI.CScalar) Atom := ⟨sysv, id⟩
 
