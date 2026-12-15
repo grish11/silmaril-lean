@@ -68,45 +68,55 @@ end Blob
 
 namespace ByteStruct
 
-/-- Default placement alignment, also available for variable-length fields. -/
-class FieldLayout (α : Type) where
-  alignment : Nat
-  positive : 0 < alignment
+universe u v
+variable {P : Type v}
+
+/-- Placement alignment under a profile, also available for variable-length fields. -/
+class Alignment (profile : P) (α : Type u) where
+  align : Nat
+  positive : 0 < align
 
 /-- Geometry for a fixed-width field. Its image may include unspecified bytes. -/
-def field (α : Type) [Blob.Image α] [Blob.Sized α] [l : FieldLayout α] :
+def fieldAt (profile : P) (α : Type u) [Blob.Image α] [Blob.Sized α] [l : Alignment profile α] :
     OffsetSet.Placement.Field :=
-  ⟨Blob.width α, l.alignment, l.positive⟩
+  ⟨Blob.width α, l.align, l.positive⟩
 
-/-- Adopt the default scalar alignment only after checking the encoded width. -/
-@[instance_reducible] def FieldLayout.ofRust (α : Type) [Blob.Image α] [Blob.Sized α]
-    (tag : ScalarABI.RustScalar) (_ : Blob.width α = ABI.size ScalarABI.Target.x86_64SysV tag) :
-    FieldLayout α :=
-  ⟨ABI.alignment ScalarABI.Target.x86_64SysV tag, ABI.alignment_pos _ tag⟩
+def field (α : Type u) [Blob.Image α] [Blob.Sized α] [Alignment ScalarABI.Target.x86_64SysV α] :
+    OffsetSet.Placement.Field :=
+  fieldAt ScalarABI.Target.x86_64SysV α
 
-instance : FieldLayout UInt8 := .ofRust UInt8 (.number .u8) rfl
-instance : FieldLayout Int8 := .ofRust Int8 (.number .i8) rfl
-instance : FieldLayout UInt16 := .ofRust UInt16 (.number .u16) rfl
-instance : FieldLayout Int16 := .ofRust Int16 (.number .i16) rfl
-instance : FieldLayout UInt32 := .ofRust UInt32 (.number .u32) rfl
-instance : FieldLayout Int32 := .ofRust Int32 (.number .i32) rfl
-instance : FieldLayout UInt64 := .ofRust UInt64 (.number .u64) rfl
-instance : FieldLayout Int64 := .ofRust Int64 (.number .i64) rfl
-instance : FieldLayout UInt128 := .ofRust UInt128 (.number .u128) rfl
-instance : FieldLayout Int128 := .ofRust Int128 (.number .i128) rfl
+/-- Adopt a scalar alignment only after checking the image width. -/
+@[instance_reducible] def Alignment.ofRust (profile : P) [ABI.Aligned profile ScalarABI.RustScalar]
+    (α : Type u) [Blob.Image α] [Blob.Sized α]
+    (tag : ScalarABI.RustScalar) (_ : Blob.width α = ABI.size profile tag) :
+    Alignment profile α :=
+  ⟨ABI.alignment profile tag, ABI.alignment_pos profile tag⟩
 
-instance : FieldLayout ByteArray := ⟨1, by decide⟩
-instance {n : Nat} : FieldLayout (Blob.FixedBytes n) := ⟨1, by decide⟩
+variable (t : ScalarABI.Target)
+
+instance : Alignment t UInt8 := .ofRust t UInt8 (.number .u8) rfl
+instance : Alignment t Int8 := .ofRust t Int8 (.number .i8) rfl
+instance : Alignment t UInt16 := .ofRust t UInt16 (.number .u16) rfl
+instance : Alignment t Int16 := .ofRust t Int16 (.number .i16) rfl
+instance : Alignment t UInt32 := .ofRust t UInt32 (.number .u32) rfl
+instance : Alignment t Int32 := .ofRust t Int32 (.number .i32) rfl
+instance : Alignment t UInt64 := .ofRust t UInt64 (.number .u64) (by cases t <;> rfl)
+instance : Alignment t Int64 := .ofRust t Int64 (.number .i64) (by cases t <;> rfl)
+instance : Alignment t UInt128 := .ofRust t UInt128 (.number .u128) rfl
+instance : Alignment t Int128 := .ofRust t Int128 (.number .i128) rfl
+
+instance (profile : P) : Alignment profile ByteArray := ⟨1, by decide⟩
+instance (profile : P) {n : Nat} : Alignment profile (Blob.FixedBytes n) := ⟨1, by decide⟩
 
 /-- Use the carrier's certified executable bytes, independently of any layout. -/
-def codec (α : Type) [Blob.Image α] [Blob.Bytes α] : Blob.Codec α := ⟨Blob.bytes⟩
+def codec (α : Type u) [Blob.Image α] [Blob.Bytes α] : Blob.Codec α := ⟨Blob.bytes⟩
 
-def decode? (α : Type) [Blob.Image α] [Blob.Bytes α] [Blob.Decoder (codec α)]
+def decode? (α : Type u) [Blob.Image α] [Blob.Bytes α] [Blob.Decoder (codec α)]
     (b : ByteArray) : Option α :=
   Blob.Decoder.decode? (codec α) b
 
 /-- Read a checked span, then decode exactly those bytes. -/
-def project? (α : Type) [Blob.Image α] [Blob.Bytes α] [Blob.Decoder (codec α)]
+def project? (α : Type u) [Blob.Image α] [Blob.Bytes α] [Blob.Decoder (codec α)]
     (span : Span) (b : ByteArray) : Option α :=
   (Blob.segment? span b).bind (decode? α)
 

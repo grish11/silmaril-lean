@@ -8,12 +8,13 @@ public import Silmaril.Prelude.ByteStruct.Codec.Defs
 
 namespace Silmaril.ByteStruct
 
-variable {α : Type} [Blob.Image α]
+universe u v
+variable {α : Type u} [Blob.Image α]
 
-theorem field_ofRust [Blob.Sized α] (tag : ScalarABI.RustScalar)
-    (h : Blob.width α = ABI.size ScalarABI.Target.x86_64SysV tag) :
-    @field α _ _ (.ofRust α tag h) = ABI.field ScalarABI.Target.x86_64SysV tag := by
-  unfold field ABI.field
+theorem fieldAt_ofRust {P : Type v} (profile : P) [ABI.Aligned profile ScalarABI.RustScalar]
+    [Blob.Sized α] (tag : ScalarABI.RustScalar) (h : Blob.width α = ABI.size profile tag) :
+    @fieldAt _ profile α _ _ (.ofRust profile α tag h) = ABI.field profile tag := by
+  unfold fieldAt ABI.field
   congr 1
 
 variable [Blob.Bytes α] [Blob.Decoder (codec α)]
