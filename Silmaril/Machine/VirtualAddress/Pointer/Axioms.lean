@@ -1,6 +1,7 @@
 module
 
 import all Silmaril.Machine.VirtualAddress.Pointer.Examples
+import all Silmaril.Machine.VirtualAddress.Pointer.Generic
 meta import Lean.Elab.Command
 meta import Lean.Util.CollectAxioms
 

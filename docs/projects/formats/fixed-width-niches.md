@@ -12,6 +12,7 @@ but its length disqualifies it as a niche.
 | Scalar restrictions and C storage types, without codecs | [Niche.Types](../../../Silmaril/Prelude/Niche/Types.lean) |
 | Default or explicit ABI geometry, including parent overrides | [Niche.Layout](../../../Silmaril/Prelude/Niche/Layout.lean) |
 | Blob images, checked decoders and exclusions | [Niche.Thms](../../../Silmaril/Prelude/Niche/Thms.lean) |
+| Width certificates for generic C fields | [Niche.CWidth](../../../Silmaril/Prelude/Niche/CWidth.lean) |
 | Fixed models, selectors and agreement with Blob | [Niche.Representation](../../../Silmaril/Prelude/Niche/Representation.lean) |
 | Virtual pointer domain, checks and conversions | [Pointer.Defs](../../../Silmaril/Machine/VirtualAddress/Pointer/Defs.lean) |
 | Pointer niches or layout isomorphism | [Pointer.Thms](../../../Silmaril/Machine/VirtualAddress/Pointer/Thms.lean) or [Pointer.Representation](../../../Silmaril/Machine/VirtualAddress/Pointer/Representation.lean) |
@@ -45,6 +46,14 @@ for scalars and integer restrictions. `isNiche_iff_none` then characterizes
 all excluded byte arrays by width and decoder rejection. See
 [Unicode scalar framing](unicode-framing.md) for migration from the old
 UTF-8 scalar default. C plain `char` remains a distinct one-byte leaf.
+
+For a polymorphic `@[c_struct]` field, `Niche.Representation` also imports
+the width certificates. On any profile `abi`, `ByteStruct.CWidth abi Char`
+uses the certificate for `UInt32`. A restriction uses its parent's certificate,
+including through nested wrappers. A profile whose C leaf has a different
+size can still describe geometry, but cannot supply that certificate.
+The [generic examples](../../../Silmaril/Machine/VirtualAddress/Pointer/Generic.lean)
+exercise packed and i386 records and reject a mismatched profile.
 
 ## Virtual pointers
 

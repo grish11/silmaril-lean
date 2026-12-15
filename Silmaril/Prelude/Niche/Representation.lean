@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Prelude.Niche.CWidth
 public import Silmaril.Prelude.Niche.Layout
 public import Silmaril.Prelude.Niche.Thms
 public import Silmaril.Prelude.LayoutRep.Scalar
