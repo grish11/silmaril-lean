@@ -73,3 +73,11 @@ structs and 3 unions are specific to this release and configuration. The
 flexible tails of `sqlite3_context` and `HiddenIndexInfo` contribute alignment
 and zero elements to the base layout. Allocation lengths, active union arms,
 bitfields, calling conventions and other build variants are outside this model.
+
+The probe also checks two changes to the default flags, one at a time.
+`SQLITE_DEBUG` grows [`Mem`](../../../corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.c#L24788)
+from 56 to 72 bytes. `SQLITE_ENABLE_CURSOR_HINTS` adds the `Expr *pExpr` arm
+to [`VdbeOp.p4`](../../../corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.c#L17727)
+while the union stays 8 bytes. Matching sizes alone cannot establish that the
+member list matches the stock build. Neither option is enabled in the pinned
+compiler pair or covered by the stock layout theorem.

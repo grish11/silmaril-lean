@@ -62,6 +62,26 @@ for cc in gcc "$1"; do
   fi
   grep -q 'sizeof VdbeOp' wrong.log
   echo 'rejected non-stock VdbeOp'
+
+  "$cc" "${flags[@]}" -DSQLITE_DEBUG -Werror -fsyntax-only -x c - <<'DEBUG'
+#include "sqlite3.c"
+_Static_assert(sizeof(Mem) == 72, "debug Mem");
+DEBUG
+
+  # Cursor hints change the set of union arms without changing its size.
+  cat > hints.c <<'HINTS'
+#include "sqlite3.c"
+_Static_assert(sizeof(union p4union) == 8, "p4 size");
+_Static_assert(__builtin_types_compatible_p(__typeof__(((VdbeOp *)0)->p4.pExpr), Expr *),
+               "p4.pExpr type");
+HINTS
+  "$cc" "${flags[@]}" -DSQLITE_ENABLE_CURSOR_HINTS -Werror -fsyntax-only hints.c
+  if "$cc" "${flags[@]}" -fsyntax-only hints.c 2>wrong.log; then
+    echo 'unexpected pExpr arm in stock p4union' >&2
+    exit 1
+  fi
+  grep -q 'pExpr' wrong.log
+  echo 'verified debug Mem size and cursor-hint-only pExpr arm'
 done
 COMPILE
 
