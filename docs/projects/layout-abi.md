@@ -6,6 +6,9 @@ different choices. The [consumer examples](../../Silmaril/Prelude/ABI/Examples.l
 check repeated and absent names, coincident zero-width fields, internal and
 terminal padding, and two distinct codes with the same layout.
 
+See [object layout](object-layout.md) for validated layout functions, partial lookups
+and default or ABI-specific queries on Lean types.
+
 For typed getters, byte encodings and projection laws, see [typed struct layouts](struct-layout.md).
 
 ## Choose a profile
