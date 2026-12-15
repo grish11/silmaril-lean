@@ -91,7 +91,6 @@ theorem interp {ε : Eff} {Γ : Ctx S} {A : S.Ty} (a : Tm S ε Γ A) :
     HEq ((Freyd.restrict f I).interp a) (I.interp (f.tm a)) := by
   induction a <;> simp only [SigMap.tm, Interp.interp, popAt, eopAt] <;> repeat' inline_step
 
-
 theorem interpP {Γ : Ctx S} {A : S.Ty} (a : Tm S .pure Γ A) :
     HEq ((Freyd.restrict f I).interpP a) (I.interpP (f.tm a)) := by
   induction Γ, A, a using Interp.interpP.induct <;>

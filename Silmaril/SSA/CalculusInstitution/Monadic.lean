@@ -42,7 +42,7 @@ theorem entails_monadic {S : Sig} {Γ : Set (Sentence L S)} {p : Sentence L S}
 
 end Freyd.Fragment
 
-/-- The monadic test really evaluates the loop using the parameterized dagger
+/-- The monadic interpretation evaluates a loop using the parameterized dagger
 of Krishnaswami's strong Elgot monad. -/
 theorem monadic_loop (W : MonadWorld.{v, u}) {S : Sig} (I : Interp S W.T.toIndexedElgotFreyd)
     {Γ : Ctx S} {A B : S.Ty} (a : Tm S .imp Γ A) (b : Tm S .imp (A :: Γ) (.sum B A)) :

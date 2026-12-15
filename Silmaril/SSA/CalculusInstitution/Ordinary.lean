@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.SSA.CalculusInstitution.Lexical
-public import Silmaril.SSA.Krishnaswami.Ord.Strict.Thms
+public import Silmaril.SSA.Krishnaswami.Ord.Reorder.Thms
 public import Silmaril.SSA.Krishnaswami.Ord.R3.Thms
 public import Silmaril.SSA.Krishnaswami.Lab.Sound.Thms
 
@@ -15,20 +15,11 @@ open CategoryTheory _root_.SSA Silmaril.Logic.Institution
 
 universe w v u i
 
-/-- The two sides of an ordinary SSA equation may have different internal
-interfaces. They share inputs and exits. Each side supplies its own checked
-dominance derivation on the indicated blocks. -/
-structure Program (S : Sig) (Γ L : Ctx S) where
-  iface : Ord.Iface S Γ L
-  prog : Ord.Prog iface
-  keep : Ord.Lab iface.N → Prop
-  parent : iface.KLab keep → Option (iface.KLab keep)
-  rooted : Ord.Flow.Rooted parent
-  der : iface.Der keep parent Γ iface.inpName L iface.exitName none
-
+/-- Krishnaswami's ordinary programs carry their own checked dominance
+derivations. The two programs in an equation share only inputs and exits. -/
 abbrev ordinary : Language Sig where
   Judgment := regions.Judgment
-  Term {S} j := Program S j.1 j.2
+  Term {S} j := Ord.WfProg S j.1 j.2
 
 abbrev strict : Language Sig where
   Judgment := regions.Judgment
@@ -56,6 +47,28 @@ def normalize : Inst.CoHom (lexical.inFamily b).inst (strictRegion.inFamily b).i
     (fun _ M e => iff_of_eq (congrArg₂ Eq (M.as.2.sound_lab e.lhs.strict_eqv)
       (M.as.2.sound_lab e.rhs.strict_eqv)))
 
+/-- Form a strict region with the program's supplied dominance derivation. -/
+def nest : Inst.CoHom (program.inFamily b).inst (strictRegion.inFamily b).inst :=
+  Semantics.comorphism _ _
+    (fun _ e => ⟨e.judgment, e.lhs.der.sreg e.lhs.prog, e.rhs.der.sreg e.rhs.prog⟩) (𝟙 _)
+    (fun S M e => iff_of_eq (congrArg₂
+      (fun r s : Rgn S e.judgment.1 e.judgment.2 => M.as.2.interpL r.tr = M.as.2.interpL s.tr)
+      (Ord.Iface.Der.rgn_sreg e.lhs.prog e.lhs.der) (Ord.Iface.Der.rgn_sreg e.rhs.prog e.rhs.der)))
+
+/-- Erase strict regions to ordinary programs. The derivation is chosen by
+Krishnaswami's R4. The choice makes the translation noncomputable. -/
+noncomputable def eraseStrict : Inst.CoHom (strictRegion.inFamily b).inst (program.inFamily b).inst :=
+  Semantics.comorphism _ _ (fun _ e => ⟨e.judgment, e.lhs.erase, e.rhs.erase⟩) (𝟙 _)
+    (fun S M e => iff_of_eq (congrArg₂
+      (fun r s : Rgn S e.judgment.1 e.judgment.2 => M.as.2.interpL r.tr = M.as.2.interpL s.tr)
+      e.lhs.reg_erase e.rhs.reg_erase))
+
+/-- Reordering the exact blocks preserves the denotation under signature change. -/
+theorem reorder {S T : Sig} (f : S ⟶ T) {Γ L : Ctx S} (r s : Ord.SRgn S Γ L)
+    (h : r.blocks.Reorder s.blocks) (M : ((strictRegion.inFamily b).room T).Mod) :
+    ((strictRegion.inFamily b).room T).Sat M ⟨S, f, ⟨(Γ, L), r, s⟩⟩ :=
+  (restrict f M.as.2).sound_lab (r.eqv_of_reorder s h)
+
 /-- Krishnaswami's R3 in any target signature. No reachability of deleted
 blocks is required. The selected blocks and the program are the same. -/
 theorem dominance {S T : Sig} (f : S ⟶ T) {Γ L : Ctx S} {P : Ord.Iface S Γ L}
@@ -65,9 +78,8 @@ theorem dominance {S T : Sig} (f : S ⟶ T) {Γ L : Ctx S} {P : Ord.Iface S Γ L
     (h : Ord.Flow.Rooted D) (h' : Ord.Flow.Rooted D')
     (d : P.Der keep D Γ P.inpName L P.exitName none)
     (d' : P.Der keep D' Γ P.inpName L P.exitName none)
-    (M : ((program.inFamily b).room T).Mod) :
-    ((program.inFamily b).room T).Sat M
-      ⟨S, f, ⟨(Γ, L), ⟨P, G, keep, D, h, d⟩, ⟨P, G, keep, D', h', d'⟩⟩⟩ :=
+    (M : ((lexical.inFamily b).room T).Mod) :
+    ((lexical.inFamily b).room T).Sat M ⟨S, f, ⟨(Γ, L), d.reg G, d'.reg G⟩⟩ :=
   (restrict f M.as.2).sound_lab (Ord.Iface.Der.reg_eqv reach h h' d d')
 
 end Freyd

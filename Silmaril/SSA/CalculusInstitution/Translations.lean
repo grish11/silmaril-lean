@@ -60,6 +60,25 @@ theorem entails_D (S : Sig) (Γ : Set (Sentence labels S)) (p : Sentence labels 
         (Sentence.translate toDirect '' Γ) (p.translate toDirect) :=
   Corridor.entails_map_iff ((D b).ρ.app S) (fun M => ⟨M, rfl⟩) Γ p
 
+/-- Subsumption changes the effect index but retains the computation denotation. -/
+def up (S : Sig) (e : Equation (direct .pure) S) : Equation (direct .imp) S :=
+  ⟨e.judgment, e.lhs.up, e.rhs.up⟩
+
+def subsumption : Inst.CoHom ((iter .pure).inFamily b).inst ((iter .imp).inFamily b).inst :=
+  Semantics.comorphism _ _ up (𝟙 _) fun _ M e =>
+    iff_of_eq (congrArg₂ Eq
+      ((M.as.2.interp_up e.lhs).trans (M.as.2.interp_pure e.lhs).symm)
+      ((M.as.2.interp_up e.rhs).trans (M.as.2.interp_pure e.rhs).symm))
+
+/-- Equality in the value category implies equality of the pure computations.
+The converse can require a faithful pure embedding. -/
+theorem pure_implies_iter {S : Sig} (M : ((pure.inFamily b).room S).Mod)
+    (p : Sentence (direct .pure) S) (h : ((pure.inFamily b).room S).Sat M p) :
+    (((iter .pure).inFamily b).room S).Sat M p := by
+  let I := restrict p.link M.as.2
+  exact (I.interp_pure p.equation.lhs).trans
+    ((congrArg (b M.as.1).K.pure h).trans (I.interp_pure p.equation.rhs).symm)
+
 end Freyd
 
 end Silmaril.SSA.CalculusInstitution
