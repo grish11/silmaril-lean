@@ -13,6 +13,11 @@ open SQLite.CallsABI renaming Ty → Scalar
 
 variable {α : Type}
 
+theorem allowed_buffer (t : Scalar) (p : BitVec 64) (n off : Nat) :
+    Allowed [⟨p.toNat, n⟩] t p off ↔
+      p ≠ 0#64 ∧ p.toNat + off + byteCount t ≤ 2^64 ∧ off + byteCount t ≤ n :=
+  Proofs.SSA.SimpleProfiles.allowed_buffer t p n off
+
 theorem load_congr (h k : Heap) (t : Scalar) (a : Nat)
     (agree : ∀ i, (Span.mk a (byteCount t)).contains i → h i = k i) :
     load h t a = load k t a :=
@@ -21,6 +26,10 @@ theorem load_congr (h k : Heap) (t : Scalar) (a : Nat)
 theorem store_frame (h : Heap) (t : Scalar) (a : Nat) (v : t.Val) (i : Nat)
     (outside : ¬(Span.mk a (byteCount t)).contains i) : store h t a v i = h i :=
   Proofs.SSA.SimpleProfiles.store_frame h t a v i outside
+
+theorem store_load_self (h : Heap) (t : Scalar) (a : Nat) :
+    store h t a (load h t a) = h :=
+  Proofs.SSA.SimpleProfiles.store_load_self h t a
 
 theorem load_store_self (h : Heap) (t : Scalar) (a : Nat) (v : t.Val) :
     load (store h t a v) t a = v :=
@@ -100,8 +109,8 @@ def forward? (g : Grants) (t : Scalar) (p q : BitVec 64) (a b : Nat)
       fun h => forward g h t p q a b v k ok.1 ok.2⟩
   else none
 
-/-- Try moving a load before a store. The guard checks intervals, not
-pointer inequality. No certificate is returned for partial overlap. -/
+/-- Try moving a load before a store. The guard checks complete byte
+intervals. No certificate is returned for partial overlap. -/
 def hoist? (g : Grants) (t u : Scalar) (p q : BitVec 64) (a b : Nat)
     (v : t.Val) (k : u.Val → Tree memory α) :
     Option { dst : Tree memory α // ∀ h,
