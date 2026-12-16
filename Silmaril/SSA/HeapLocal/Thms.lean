@@ -7,6 +7,7 @@ public import Silmaril.SSA.HeapLocal.Comparison.Thms
 public import Silmaril.SSA.HeapLocal.Kleisli.Thms
 public import Silmaril.SSA.HeapLocal.Realisation.Thms
 public import Silmaril.SSA.HeapLocal.PER.Thms
+public import Silmaril.SSA.HeapLocal.Values.Thms
 public import Silmaril.SSA.Krishnaswami.Cat.ElgotMonad.Thms
 
 /-!

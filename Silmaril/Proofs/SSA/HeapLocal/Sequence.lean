@@ -45,7 +45,8 @@ private theorem shuffle {u v : H} (h : Disjoint (domain A u) (domain A v)) (w : 
 private theorem seq_local {t : X → Y → W} (ht : ∀ (π : FinPerm A) x y, π • t x y = t (π • x) (π • y))
     {c : Global A X H} {d : Global A Y H} {a : T b X} {r : T b Y} (hc : Realises c a) (hd : Realises d r)
     {B D : Finset A} {x : X} {y : Y} (ex : a.run = Out.ok B x) (ey : r.run = Out.ok D y)
-    {g : H} (h : Disjoint (domain A a.heap) (domain A r.heap)) (hg : Disjoint ((domain A a.heap) ∪ (domain A r.heap)) (domain A g))
+    {g : H} (h : Disjoint (domain A a.heap) (domain A r.heap))
+    (hg : Disjoint (domain A a.heap ∪ domain A r.heap) (domain A g))
     (hb : Disjoint B (supp r.heap)) (hb' : Disjoint B (supp g)) (hs : Disjoint B d.property.choose)
     (hx : Disjoint D (supp x)) (hy : Disjoint D (supp g)) :
     (seq c d t ht).val (Store.union A (Store.union A a.heap r.heap) g) =
@@ -63,7 +64,8 @@ private theorem seq_local {t : X → Y → W} (ht : ∀ (π : FinPerm A) x y, π
 
 private theorem seq_bottom {t : X → Y → W} (ht : ∀ (π : FinPerm A) x y, π • t x y = t (π • x) (π • y))
     {c : Global A X H} {d : Global A Y H} {a : T b X} {r : T b Y} (hc : Realises c a) (hd : Realises d r)
-    {g : H} (h : Disjoint (domain A a.heap) (domain A r.heap)) (hg : Disjoint ((domain A a.heap) ∪ (domain A r.heap)) (domain A g))
+    {g : H} (h : Disjoint (domain A a.heap) (domain A r.heap))
+    (hg : Disjoint (domain A a.heap ∪ domain A r.heap) (domain A g))
     (e : a.run = Out.fail ∨ r.run = Out.fail) :
     (seq c d t ht).val (Store.union A (Store.union A a.heap r.heap) g) = Out.fail := by
   obtain ⟨ha, hr⟩ := Finset.disjoint_union_left.mp hg
@@ -87,10 +89,11 @@ theorem separate (p : tensor (T b X) (T b Y)) {c : Global A X H} {d : Global A Y
   have hp : p.fp = Store.union A p.fst.heap p.snd.heap := (Store.join_iff.mp p.join).2
   rw [hp] at hg ⊢
   rw [show domain A _ = _ from Store.union_dom _ _] at hg
-  have hg' : Disjoint ((domain A p.snd.heap) ∪ (domain A p.fst.heap)) (domain A g) := by rw [Finset.union_comm]; exact hg
+  have hg' : Disjoint (domain A p.snd.heap ∪ domain A p.fst.heap) (domain A g) := by rw [Finset.union_comm]; exact hg
   have fail (e : p.fst.run = Out.fail ∨ p.snd.run = Out.fail) :
       (leftFirst c d).val (Store.union A (Store.union A p.fst.heap p.snd.heap) g) = framePair (parallel b X Y p).run g ∧
-      (rightFirst c d).val (Store.union A (Store.union A p.fst.heap p.snd.heap) g) = framePair (parallel b X Y p).run g := by
+      (rightFirst c d).val (Store.union A (Store.union A p.fst.heap p.snd.heap) g) =
+        framePair (parallel b X Y p).run g := by
     rw [(parallel_fail p e).1, framePair, frame_fail, Out.fail_bind]
     refine ⟨seq_bottom _ hc hd h hg e, ?_⟩
     rw [Store.union_comm h]

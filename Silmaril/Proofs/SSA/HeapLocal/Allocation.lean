@@ -9,12 +9,12 @@ namespace Silmaril.SSA.HeapLocal.Proofs
 open _root_.SSA _root_.SSA.Nom HeapSlice
 variable {A : Type} [DecidableEq A] [Infinite A] {b : Bool}
 
-theorem cell_eq (v : Val A) {l m : A} (hl : l ∉ supp v) (hm : m ∉ supp v) :
-    cell A b v l = cell A b v m := by
+theorem private_cell {V : Type} [Nominal A V] (v : V) {l m : A}
+    (hl : l ∉ supp v) (hm : m ∉ supp v) : Out.ok {l} (l, v) = Out.ok {m} (m, v) := by
   let π := FinPerm.swap l m
   have fix : ∀ a ∈ supp (𝔸 := A) v, π a = a := fun a ha =>
     FinPerm.swap_apply_of_ne_of_ne (fun h => hl (h ▸ ha)) (fun h => hm (h ▸ ha))
-  refine Local.ext rfl (congrArg Sum.inl (Res.mk_eq_mk.mpr ⟨π, ?_, ?_⟩))
+  refine congrArg Sum.inl (Res.mk_eq_mk.mpr ⟨π, ?_, ?_⟩)
   · exact Prod.ext (FinPerm.swap_apply_left l m) (supp_supports v π fix)
   · intro a ha
     change a ∈ supp (𝔸 := A) (l, v) at ha
@@ -26,6 +26,10 @@ theorem cell_eq (v : Val A) {l m : A} (hl : l ∉ supp v) (hm : m ∉ supp v) :
       simp only [Finset.mem_singleton]
       exact ⟨fun e => e ▸ FinPerm.swap_apply_left _ _, fun e =>
         π.toPerm.injective (e.trans (FinPerm.swap_apply_left _ _).symm)⟩
+
+theorem cell_eq (v : Val A) {l m : A} (hl : l ∉ supp v) (hm : m ∉ supp v) :
+    cell A b v l = cell A b v m :=
+  Local.ext rfl (private_cell v hl hm)
 
 theorem newCell_eq (v : Val A) {l : A} (h : l ∉ supp v) : newCell A b v = cell A b v l := by
   exact cell_eq v (Infinite.exists_notMem_finset (supp (𝔸 := A) v)).choose_spec h

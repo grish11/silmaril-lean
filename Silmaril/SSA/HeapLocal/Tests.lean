@@ -1,0 +1,65 @@
+module
+
+import Silmaril.SSA.HeapLocal.Thms
+
+/-! Public clients of both heap representations. -/
+
+open Silmaril.SSA.HeapSlice Silmaril.SSA.HeapLocal
+variable {A : Type} [DecidableEq A] [Infinite A] {X Y : Obj A} (b : Bool)
+
+noncomputable example : _root_.SSA.StrongMonad (Obj A) := strongMonad A b
+
+example : parallel b X Y = reverse b X Y := commutative b X Y
+
+example (f : Hom X (T b Y)) (a : T b X) :
+    (realise a).bind (realiseK f) = realise (extend f a) :=
+  realise_bind a fun x => realises_realise (f x)
+
+example (p : tensor (T false X) (T false Y)) (g : SSA.Heap A) (h : Disjoint p.fp.dom g.dom) :
+    (leftFirst (realise p.fst) (realise p.snd)).val (p.fp.union g) ≠ Out.fail :=
+  (separate_total p (realises_realise p.fst) (realises_realise p.snd) g h).2
+
+example : (completeElgot A).IsElgot := completeElgot_total A
+
+example (f : K X (plus Y X)) (D : Obj A) :
+    ctx D (iter f) = iter (loopCtx D f) := iter_strength D f
+
+example : iter (ret true (injR Y X)) = zero X Y := iter_forever X Y
+
+example (w : SSA.Heap A) (l : A) (hw : l ∉ SSA.Nom.supp w) :
+    (allocGlobal (.num 0)).val w = Out.ok {l} (w.set l (.num 0), l) :=
+  allocGlobal_at _ w l hw (by simp [SSA.Val.supp_num])
+
+noncomputable example : @CategoryTheory.SymmetricCategory (KleisliObj A b) _ (KleisliTensor.monoidal A b) :=
+  KleisliTensor.symmetric A b
+
+noncomputable example : CategoryTheory.Monad (NomSet A) := globalMonad A
+
+example : (Realisation.functor A b).Faithful := inferInstance
+
+example (l : A) :
+    Predicate.leftOrder (Predicate.probeObj A) (Predicate.allocObj A) ≠
+    Predicate.rightOrder (Predicate.probeObj A) (Predicate.allocObj A) :=
+  (Predicate.noncommutative l).2
+
+section
+variable {V : Type} [SSA.Nom.Nominal A V]
+variable (P Q : Family A (ValueHeap A V))
+
+noncomputable example : SSA.StrongMonad (Family A (ValueHeap A V)) := strongMonad A b (ValueHeap A V)
+
+example : parallel b P Q = reverse b P Q := commutative b P Q
+
+example : (completeElgot A (ValueHeap A V)).IsElgot := completeElgot_total A (ValueHeap A V)
+
+example : (Realisation.functor A b (ValueHeap A V)).Faithful := inferInstance
+
+example (t : tensor (T false P) (T false Q)) (g : ValueHeap A V) (h : Disjoint t.fp.dom g.dom) :
+    (leftFirst (realise t.fst) (realise t.snd)).val (t.fp.union g) ≠ Out.fail :=
+  (separate_total t (realises_realise t.fst) (realises_realise t.snd) g h).2
+
+example (w : ValueHeap A V) (v : V) (l : A) (hw : l ∉ SSA.Nom.supp w) (hv : l ∉ SSA.Nom.supp v) :
+    (Value.allocGlobal A v).val w = Out.ok {l} (w.union (ValueHeap.single l v), l) :=
+  Value.allocGlobal_at v w l hw hv
+
+end

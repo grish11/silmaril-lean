@@ -25,7 +25,8 @@ theorem Out.fs_bind {f : U → Out A V} {k : V → Out A W} (hf : FsFun A f) (hk
     FsFun A (fun x => Out.bind (f x) k) :=
   ⟨_, Out.supports_bind hf.choose_spec hk.choose_spec⟩
 
-def StateK.ret (A U : Type) [DecidableEq A] [Infinite A] (H : Type := Heap A) [Nominal A H] [Nominal A U] : StateK A U U H :=
+def StateK.ret (A U : Type) [DecidableEq A] [Infinite A] (H : Type := Heap A) [Nominal A H] [Nominal A U] :
+    StateK A U U H :=
   ⟨Out.ok ∅, FsFun.of_equivariant (by simp)⟩
 
 noncomputable def StateK.comp (f : StateK A U V H) (k : StateK A V W H) : StateK A U W H :=

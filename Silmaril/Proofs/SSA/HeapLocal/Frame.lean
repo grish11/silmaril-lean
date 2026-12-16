@@ -20,7 +20,8 @@ theorem realises_unique {c : Global A X H} {a d : T b X}
     (h : a.heap = d.heap) (ha : Realises c a) (hd : Realises c d) : a = d := by
   refine Local.ext h ?_
   rw [← unframe X a.run emp, ← unframe X d.run emp,
-      ← ha emp ((Store.join_iff (A := A)).mp (join_emp a.heap)).1, ← hd emp ((Store.join_iff (A := A)).mp (join_emp d.heap)).1, h]
+      ← ha emp ((Store.join_iff (A := A)).mp (join_emp a.heap)).1,
+      ← hd emp ((Store.join_iff (A := A)).mp (join_emp d.heap)).1, h]
 
 theorem onExtensions_join (a : T b X) {g w : H} (h : Join a.heap g w) :
     onExtensions a w = frame X a.run g := by

@@ -51,10 +51,6 @@ instance [Nominal A V] : Store A (ValueHeap A V) where
 
 variable {H : Type} [NomSepAlg A H] [Store A H] {X Y : Family A H}
 
-def joint (x : X) (y : Y) (h : Disjoint (Store.dom (A := A) (X.fp x)) (Store.dom (Y.fp y))) :
-    tensor X Y :=
-  ⟨x, y, Store.union A (X.fp x) (Y.fp y), Store.join_iff.mpr ⟨h, rfl⟩⟩
-
 /-- The atom argument also selects the nominal action on the heap. -/
 abbrev domain (A : Type) {H : Type} [DecidableEq A] [NomSepAlg A H] [Store A H] (h : H) :=
   Store.dom (A := A) h
@@ -74,6 +70,14 @@ theorem Store.join_dom {h g w : H} (e : SepAlg.Join h g w) : domain A w = domain
 theorem Store.union_comm {h g : H} (e : Disjoint (domain A h) (domain A g)) :
     Store.union A h g = Store.union A g h :=
   ((Store.join_iff (A := A)).mp (SepAlg.join_comm (Store.join_iff.mpr ⟨e, rfl⟩))).2
+
+/-- Construct a separating tensor pair by taking the union of its disjoint heaps. -/
+def joint (x : X) (y : Y) (h : Disjoint (domain A (X.fp x)) (domain A (Y.fp y))) :
+    tensor X Y :=
+  ⟨x, y, Store.union A (X.fp x) (Y.fp y), Store.join_iff.mpr ⟨h, rfl⟩⟩
+
+theorem joint_pinned {U V : Obj A} (x : U) (y : V) (h : Disjoint (U.fp x).dom (V.fp y).dom) :
+    joint x y h = HeapSlice.pair x y h := rfl
 
 theorem separate_inputs (p : tensor X Y) : Disjoint (domain A (X.fp p.fst)) (domain A (Y.fp p.snd)) :=
   (Store.join_iff.mp p.join).1
