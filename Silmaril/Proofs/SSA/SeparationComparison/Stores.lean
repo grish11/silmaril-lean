@@ -102,4 +102,54 @@ theorem initialized_w2 (p w : WStore 𝔸 𝕍) (π : FinPerm 𝔸) (C C' : Fins
         exact zw _ _ ex
   exact ⟨⟨v', wf⟩, j'⟩
 
+theorem not_wstore_w2 (τ x : 𝔸) (hn : τ ≠ x) (v : 𝕍) :
+    ¬ NomSepAlg.W2 𝔸 (WStore 𝔸 𝕍) := by
+  let V := View.zero.set x 1
+  let H := Hist.empty.add 1 (v, V)
+  let p : Store 𝔸 𝕍 := Store.empty.put τ (some (.view V))
+  let w : Store 𝔸 𝕍 := Store.empty.put x (some (.hist H))
+  have j : Join w p (w.union p) := by
+    refine Store.join_iff.mpr ⟨fun a => ?_, rfl⟩
+    by_cases ha : a = x
+    · exact .inr (by simp [p, Store.put_val, ha, hn.symm])
+    · exact .inl (by simp [w, Store.put_val, ha])
+  have wf : WF (w.union p) := by
+    intro a c U ec ev y K ek
+    have eq : U = V := by
+      rcases cases_join j ec with e | e
+      · simp [w, Store.put_val] at e
+        obtain ⟨_, rfl⟩ := e
+        obtain ⟨t, u, et⟩ := ev
+        simp [H, Hist.add, Hist.empty] at et
+        exact et.2.2.symm
+      · simp [p, Store.put_val] at e
+        obtain ⟨_, rfl⟩ := e
+        exact ev
+    rcases cases_join j ek with e | e
+    · simp [w, Store.put_val] at e
+      obtain ⟨rfl, rfl⟩ := e
+      simp [eq, V, H]
+    · simp [p, Store.put_val] at e
+  let P : WStore 𝔸 𝕍 := ⟨p, wf.down (join_comm j)⟩
+  let W : WStore 𝔸 𝕍 := ⟨w, wf.down j⟩
+  obtain ⟨l, hl⟩ := Infinite.exists_notMem_finset (supp (𝔸 := 𝔸) P ∪ supp W)
+  let π := FinPerm.swap x l
+  intro h
+  obtain ⟨u, hu⟩ := h P W π {x} {l} ⟨⟨_, wf⟩, j⟩ (Finset.disjoint_singleton_left.mpr hl)
+    (by simp [π]) (by simp [π])
+    (fun a hx hl' => FinPerm.swap_apply_of_ne_of_ne (by simpa using hx) (by simpa using hl'))
+  change Join w (π • p) u.1 at hu
+  have ew : w.val x = some (.hist H) := Store.put_val_self _ _ _
+  have ep : (π • p).val (π τ) = some (.view (π • V)) := by
+    rw [Store.smul_val, FinPerm.inv_apply_self, show p.val τ = _ from Store.put_val_self _ _ _]
+    rfl
+  have ev := u.wf _ _ _ (Store.join_val (join_comm hu) ep) rfl _ _ (Store.join_val hu ew)
+  have ne : l ≠ x := fun he => hl (Finset.mem_union_right _ (by
+    rw [StInv.supp_val, he]
+    exact Store.mem_supp_of_val ew))
+  have ts : (π • V).ts x = 0 := by
+    change V.ts (π⁻¹ x) = 0
+    simp [π, V, View.set, ne]
+  exact ev (by simp [ts, H, Hist.add, Hist.empty])
+
 end SSA.SeparationComparison.Proofs

@@ -51,4 +51,9 @@ theorem initialized_w2 (p w : WStore 𝔸 𝕍) (π : FinPerm 𝔸) (C C' : Fins
     ∃ v, Join w (π • p) v :=
   Proofs.initialized_w2 p w π C C' zp zw fit hd hc hc' fix
 
+/-- A history starting at one can invalidate (W2) in the well-formed subalgebra. -/
+theorem not_wstore_w2 (τ x : 𝔸) (hn : τ ≠ x) (v : 𝕍) :
+    ¬ NomSepAlg.W2 𝔸 (WStore 𝔸 𝕍) :=
+  Proofs.not_wstore_w2 τ x hn v
+
 end SSA.SeparationComparison
