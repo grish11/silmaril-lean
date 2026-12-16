@@ -5,6 +5,7 @@ import Mathlib.CategoryTheory.Monoidal.Closed.Types
 import Silmaril.SSA.StrongIndexed.Families.Thms
 import Silmaril.SSA.StrongIndexed.Realization.Fragments
 import Silmaril.SSA.StrongIndexed.SetAlgebras.Thms
+import Silmaril.SSA.StrongIndexed.SetAlgebras.Strength
 import Silmaril.SSA.Krishnaswami.Model.RelMonad.Thms
 
 namespace Silmaril.SSA.StrongIndexed
@@ -57,6 +58,9 @@ example (D : Discrete ℕ ⥤ TypeModel.powerset.{0}.toMonad.Algebra) : Limits.H
 -- monad. The comparison is an isomorphism of algebras on infinitely
 -- many generators.
 private abbrev PSet := TypeModel.powerset.{0}
+
+example : PSet.toStrongMonad = SetAlgebras.strong PSet.toMonad :=
+  SetAlgebras.strong_unique _
 
 private theorem powersetCoequalizers : Limits.HasCoequalizers PSet.toMonad.Algebra :=
   letI := SetAlgebras.em_cocomplete PSet.toMonad
