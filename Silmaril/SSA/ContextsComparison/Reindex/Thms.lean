@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.ContextsComparison.Reindex.Defs
 import Silmaril.Proofs.SSA.ContextsComparison.Reindex.Inline
 import Silmaril.Proofs.SSA.ContextsComparison.Reindex.Cells
+import Silmaril.Proofs.SSA.ContextsComparison.Reindex.Test
 
 /-!
 # Translating safe contexts at the original SSA hole types
@@ -142,5 +143,17 @@ theorem represents_iff {H : Ctx sig} {l : sig.LTy} (C : CCtx T Δ (.arr .unit) H
     (∃ Φ, Represents (L Δ) pre C J δ o D u Φ) ↔
       (∃ Ψ, Represents (L Δ) cells C J δ o D u Ψ) :=
   Proofs.represents_iff C J δ o hu
+
+/-- The two substitutions from the exact-tree test have different scheduler outcomes. -/
+theorem observations (γ : (model ℤ).env Δ) (w : Heap ℤ) :
+    (model ℤ).Mt.withSched.out (run (St.init (Tree.forget (finish.den γ)))) w =
+        some {some (Res.mk ∅ ((), w))} ∧
+      ∃ O, (model ℤ).Mt.withSched.out (run (St.init (Tree.forget (repeatForever.den γ)))) w = some O ∧ none ∈ O :=
+  Proofs.observations γ w
+
+/-- With a zero cell, a safe bare hole distinguishes the two typed substitutions. -/
+theorem distinguishes :
+    ¬ Pool.Fill.CtxEq (model ℤ).Mt T.sem (regTy (L Δ) pre) ∅ (regFill finish) (regFill repeatForever) :=
+  Proofs.distinguishes
 
 end SSA.ContextsComparison.Reindex
