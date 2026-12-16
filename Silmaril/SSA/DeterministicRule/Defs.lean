@@ -39,10 +39,10 @@ def Inner {𝓔 : CEffAlg T} : CJudg T 𝓔 → Prop
   | .eqReg b _ _ _ _ | .eqLab b _ _ _ _ => b = false
   | .reg .. | .lab .. => True
 
-/-- A denotation is sequential when it is the embedding of a model tree supported by
-the names of the input. The tree may contain actions, ghost operations and loops. -/
+/-- A denotation is sequential when it is the embedding of a model tree.
+The tree may contain actions, ghost operations and loops. -/
 def Sequential {Γ : Ctx S} {l : S.LTy} (r : CTm T Γ l .reg) : Prop :=
-  ∀ γ : I.env Γ, ∃ a : I.T (I.lab l), Supports (↑(supp (𝔸 := 𝔸) γ) : Set 𝔸) a ∧ r.den γ = Tree.thrF a
+  ∀ γ : I.env Γ, ∃ a : I.T (I.lab l), r.den γ = Tree.thrF a
 
 /-- The example jumps to the unit exit with no constraint on the exit part. -/
 noncomputable def unitExit (T : ThrModel I) (Γ : Ctx S) : LTyR T.parts Γ (.arr .unit) :=

@@ -84,4 +84,11 @@ theorem exhaleEffect (P : CAssn (thr 𝔸) Γ) :
     (.eqEffectReg .part (ofOn (exhales P).toOn) (exhaleEq P) (ofOn (returns .part P).toOn))
     (fun _ h => h)
 
+/-- Effect weakening can forget nonblocking without losing determinism. -/
+theorem detWithoutNb (P : CAssn (thr 𝔸) Γ) :
+    ∃ ε : (eff 𝔸).E Γ, (eff 𝔸).pred .det ε ∧ ¬ (eff 𝔸).pred .nb ε ∧
+      CDer (specs 𝔸) (eff 𝔸) (ax 𝔸)
+        (.reg .tot (unitExit (thr 𝔸) Γ) (CTm.retUnit (thr 𝔸) Γ) P ε) :=
+  ⟨⟨False, True, False⟩, trivial, id, .subEffectReg .tot (returns .tot P) (Fx.one_le _)⟩
+
 end SSA.DeterministicRule.Proofs
