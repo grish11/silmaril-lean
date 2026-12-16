@@ -4,6 +4,7 @@ public import Silmaril.SSA.Krishnaswami.Std.MetaAx.Thms
 public import Silmaril.SSA.Krishnaswami.Conc.Eq.Thms
 public import Silmaril.SSA.Krishnaswami.Std.Fml.Thms
 public import Silmaril.SSA.ContextsComparison.UpTo.Thms
+import Silmaril.Proofs.SSA.ContextsComparison.Stores.Dead
 import Silmaril.Proofs.SSA.ContextsComparison.Stores.Rules
 
 /-! # Derived heap equations in Neel Krishnaswami’s concurrent §4.11 -/
@@ -73,5 +74,20 @@ theorem write_back (v : Tm sig .pure Γ ValT)
     Der (.eqReg b L (.op SEOp.read l (.op SEOp.write (.pair l.wk (.var .z)) r.wk))
       (.op SEOp.read l r) ((liftA T (pt l v)).star F)) :=
   Proofs.write_back v hr hs
+
+/-- A read with unused result can be deleted even for unknown contents.
+Open the existential value and use the heap law at that value. -/
+theorem dead_read {r : CTm T Γ k .reg} {ε : (eff 𝔸).E Γ}
+    (h : Der (.reg .part L r ((liftA T (ptAny l)).star F) ε)) :
+    Der (.eqReg b L (.op SEOp.read l r.wk) r ((liftA T (ptAny l)).star F)) :=
+  Proofs.dead_read h
+
+/-- Eliminate a dead store when the continuation ignores the cell for
+every content. No local, deterministic or total continuation is required. -/
+theorem dead_store {r : CTm T Γ k .reg} {ε : (eff 𝔸).E Γ} (w : Tm sig .pure Γ ValT)
+    (h : Der (.reg .part L r ((liftA T (ptAny l)).star F) ε))
+    (ig : Der (.eqReg b L r (CTm.havoc (ptAny l) r) ((liftA T (ptAny l)).star F))) :
+    Der (.eqReg b L (.op SEOp.write (.pair l w) r.wk) r ((liftA T (ptAny l)).star F)) :=
+  Proofs.dead_store w h ig
 
 end SSA.ContextsComparison.Stores
