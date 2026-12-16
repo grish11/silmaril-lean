@@ -4,25 +4,27 @@ Use [object layout](object-layout.md) for sizes, alignments and storage trees.
 Reflection adds typed indices for source declarations. Start with the smallest
 provider that answers your question. Imports below are relative to `Silmaril.`.
 
-## From a member name to storage
+## Choose a provider
 
-| Query | Import | Evidence |
-| --- | --- | --- |
-| `CReflect.StructLike.fields T`, `CReflect.shapeOf T` | `Prelude.CReflect.Defs` | Ordered variants and fields with names and Lean types |
-| `CReflect.bindingOf T`, `CReflect.bindingIn abi T` | `Prelude.CReflect.Projection` | Positions in the selected tree, paths, offsets and effective alignment |
-| `CReflect.CTypeLike T ι`, `CReflect.CTypeLikeIn abi T ι` | `Prelude.CReflect.Typed` | Agreement with the captured child providers, including leaf IDs and nested geometry |
-| `PointerMeta.Full T ι`, `PointerMeta.FullIn abi T ι` | `Prelude.PointerMeta.Full` | Agreement of storage policy, root and field classifications with those providers |
+| Declaration | Import |
+| --- | --- |
+| [SQLite internals and public types](formats/sqlite-abi.md) · [extension tables](formats/sqlite-extension-abi.md) | `Formats.Sqlite.ABI.Reflection.Thms` · `Formats.Sqlite.ExtensionABI.Reflection.Thms` |
+| [ELF and SQLite file headers](formats/header-reflection.md) | `Elf.CAbi.Header.Reflect.Pointers` · `Formats.Sqlite.File.Header.Reflect.Pointers` |
+| [glibc and Linux](formats/libc-reflection.md) | `Prelude.LibC.Reflection.Thms` |
+| [Native zlib](zlib-native.md) | `Formats.Compression.Zlib.Native.Defs` |
+| [gzip and ZIP](formats/archive-wire.md) · [tar](formats/tar.md) | `Formats.Compression.Gzip.Wire.Defs` · `Formats.Zip.Defs` · `Formats.Tar.Wire.Defs` |
 
-Each `Slots` has an `Index`, a `count` and inverse `toFin` and `fromFin`
-maps. Names can repeat. A record has one semantic variant, even if a nested
-union gives its storage tree several alternatives. Use `dnfOf` or `dnfIn`
-for those choices and `conjOf` or `conjIn` when the tree contains only products.
+The [typed geometry guide](c-reflection.md) explains `CReflect` and its
+[projection laws](../../Silmaril/Prelude/CReflect/Thms.lean). Use `shapeOf T`
+for variants and fields. Each has a count and inverse maps between its index
+and `Fin count`. Names can repeat. A record has one semantic variant even
+when a nested union gives its storage several [DNF alternatives](layout-families.md).
 
-The ordinary C default is Linux x86-64 System V. A declaration can select
-another default. An explicit ABI resolves nested fields in that profile.
-Packing weakens alignment along the path. Neither equal size nor positional
-binding proves agreement with a child type. Typed agreement compares trees
-without their display labels.
+`bindingOf T` uses the declaration's default, ordinarily Linux x86-64 System V.
+`bindingIn abi T` resolves nested fields under that ABI. Packing weakens
+alignment along the path. `CTypeLike T ι` and `CTypeLikeIn abi T ι` also
+certify agreement with the captured child providers, including leaf IDs and
+nested geometry. These comparisons ignore display labels.
 
 ## SQLite in memory and on disk
 
@@ -50,7 +52,8 @@ example : PointerFree Raw := pointerFree Raw
 
 The complete [extension table](formats/sqlite-extension-abi.md) has its own
 `Formats.Sqlite.ExtensionABI.Reflection.Defs` import. It leaves the header's
-opaque handle incomplete.
+opaque handle incomplete. A flexible C array has zero elements in the base
+object. Pointer freedom there says nothing about an allocated tail.
 
 ## Deriving and inspecting declarations
 
@@ -75,7 +78,15 @@ lists pointer slots. `indirect` lists fields containing pointers by value.
 `either` combines both in declaration order. `unknown` lists unresolved
 fields. A known pointer can coexist with unknown fields. An empty `either`
 list alone cannot establish freedom. Use `pointerFree? T` for optional evidence
-or `pointerFree T` to prove a closed `PointerFree T` goal by kernel reduction.
+or require `[PointerFree T]` and extract `PointerFree.free T`.
+
+Import `Prelude.PointerMeta.Full` for `PointerMeta.Full T ι` and
+`FullIn abi T ι`. These check storage policy and root and child classifications
+against the selected geometry. Lean can infer reducible checks automatically.
+A consistent classification can still be unknown. The
+[format consumer](../../tests/formats/c-reflection/ReflectFormats.lean) contrasts
+the pointer-free 10-byte gzip prefix with native zlib's 80-byte `gz_header`,
+which stores pointers to optional data on Linux x86-64.
 
 [Typed pointers](typed-pointers.md) separate declaration metadata from numeric
 addresses. `PointerDecl.target? P` and `PointerDecl.nullable? P` can be unknown.

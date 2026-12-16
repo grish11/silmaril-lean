@@ -6,10 +6,10 @@ if (( $# != 1 )) || [[ $1 != --lean && $1 != --pinned ]]; then
   exit 2
 fi
 
-lake build --wfail +Silmaril.Prelude.{ByteStruct,CUnion,CEnum}.Axioms \
-  +Silmaril.Prelude.{ByteStruct.Array.Defs,LayoutTree.Normal.Family,CReflect.Typed,Pointer.Representation} \
-  +Silmaril.Prelude.{PointerMeta.Full,CReflect.Projection} \
-  +Silmaril.Formats.Sqlite.{ABI.Reflection.Defs,ExtensionABI.Reflection.Defs,File.Header.Reflect.Pointers} \
+lake build --wfail +Silmaril.Prelude.{ByteStruct,CUnion,CEnum,LibC}.Axioms \
+  +Silmaril.Prelude.{ByteStruct.Array.Defs,LayoutTree.Normal.Family,CReflect.Axioms,Pointer.Representation} \
+  +Silmaril.Prelude.PointerMeta.{Full,Bytes} \
+  +Silmaril.Formats.Sqlite.{ABI.Reflection.Thms,ExtensionABI.Reflection.Thms,File.Header.Reflect.Pointers} \
   +Silmaril.Elf.CAbi.Header.Reflect.Pointers \
   +Silmaril.Formats.{Compression.Gzip.Wire.Defs,Compression.Zlib.Native.Defs,Tar.Wire.Defs,Zip.Defs}
 
@@ -29,5 +29,6 @@ src=tests/formats/c-reflection
 
 if [[ $1 == --pinned ]]; then
   tests/formats/object-layout/check.sh --pinned
+  scripts/libc-layout/check-reflection.sh
   tests/formats/header-reflection/check.sh "$(gcc -print-file-name=libsqlite3.so)"
 fi

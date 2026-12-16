@@ -1,13 +1,14 @@
 module
 
 import ReflectFixture
-import Silmaril.Prelude.PointerMeta.Shape
-import Silmaril.Prelude.CReflect.Typed
+import Silmaril.Prelude.PointerMeta.Full
+import Silmaril.Prelude.CReflect.Thms
 import Silmaril.Prelude.Pointer.Representation
 import Silmaril.Prelude.LayoutTree.Normal.Family
 
 open Silmaril ReflectFixture
-open ScalarABI (Target)
+open ScalarABI (Target CScalar)
+open CReflect (shapeOf bindingOf bindingIn CTypeLikeIn)
 namespace ReflectImports
 
 theorem item {T : Type} (x : Slot T) :
@@ -18,9 +19,25 @@ theorem arms (x : Payload) :
     Payload.reflectedArms.put (Payload.variant x) (Payload.reflectedArms.get x) = x :=
   ⟨rfl, Payload.reflectedArms.put_get x⟩
 
+theorem source :
+    (shapeOf Packet).variants.count = 1 ∧
+    (shapeOf Payload).variants.count = 2 ∧
+    ((shapeOf Payload).fields (1 : Fin 2)).name (1 : Fin 2) = "data" ∧
+    ((shapeOf Payload).fields (1 : Fin 2)).type (1 : Fin 2) = Ref :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+theorem layoutAgreement {A : Type} (abi : A) [ABI.Aligned abi CScalar]
+    (v : (shapeOf Payload).variants.Index) (i : ((shapeOf Payload).fields v).Index) :
+    let b := bindingIn abi Payload
+    (b.field v i).node.layout = (b.fieldProvider (CTypeLikeIn.providers (abi := abi) (T := Payload)) v i).layout :=
+  (bindingIn abi Payload).field_layout _ CTypeLikeIn.agrees v i
+
 theorem profiles :
     (layoutOf Packet).toPair = (24, 8) ∧
-    (layoutIn Target.i386SysV Packet).toPair = (12, 4) := by decide +kernel
+    (layoutIn Target.i386SysV Packet).toPair = (12, 4) ∧
+    ((bindingOf Payload).field (1 : Fin 2) (1 : Fin 2)).offset = 8 ∧
+    ((bindingIn Target.i386SysV Payload).field (1 : Fin 2) (1 : Fin 2)).offset = 4 :=
+  by decide +kernel
 
 theorem alternatives (i : (dnfOf Packet).alternatives.Index) :
     (UnionLike.arm (dnfOf Packet) i).layout = layoutOf Packet := by
@@ -60,13 +77,37 @@ theorem arrays :
     PointerFree (Vector Ref 0) ∧
     pointerInfo (Vector Handle 1) = .unknown ∧
     pointerInfo (Handle × Ref) = .indirect :=
-  ⟨rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, inferInstance, rfl, rfl⟩
+
+theorem occurrences :
+    PointerMeta.direct Payload (1 : Fin 2) = [(1 : Fin 2)] ∧
+    PointerMeta.indirect Packet (0 : Fin 1) = [Packet.field.payload] ∧
+    PointerMeta.either (Slot Handle) (0 : Fin 1) = [] ∧
+    PointerMeta.unknown (Slot Handle) (0 : Fin 1) = [Slot.field.item] :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+theorem selected :
+    CReflect.CTypeLike.profile (T := Slot Payload) = .explicit Target.i386SysV ∧
+    PointerMeta.Full (Slot Payload) CScalar := ⟨rfl, inferInstance⟩
+
+theorem agreement {A : Type} (abi : A) [ABI.Aligned abi CScalar] :
+    PointerMeta.FullIn abi (Slot Payload) CScalar := inferInstance
+
+section
+local instance : HasPointerInfo Payload := ⟨.free⟩
+
+theorem incompatible : ¬ PointerMeta.Full (Slot Payload) CScalar := by
+  fail_if_success have := (inferInstance : PointerMeta.Full (Slot Payload) CScalar)
+  decide +kernel
+
+end
 
 theorem unknown :
-    @pointerInfo Handle PointerMeta.Child.evidence = .unknown ∧
+    ¬ PointerFree (Slot Handle) ∧
     ¬ PointerMeta.Info.direct.Refines .free := by
   fail_if_success have := pointerInfo Handle
-  exact ⟨rfl, by simp [PointerMeta.Info.Refines]⟩
+  fail_if_success have := (inferInstance : PointerFree (Slot Handle))
+  exact ⟨by decide +kernel, by simp [PointerMeta.Info.Refines]⟩
 
 theorem erased (p : Ref) :
     (CEnum.variant (Status.ready p)).val = 0 ∧

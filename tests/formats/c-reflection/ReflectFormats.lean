@@ -1,8 +1,9 @@
 module
 
-import Silmaril.Prelude.CReflect.Projection
-import Silmaril.Formats.Sqlite.ABI.Reflection.Defs
-import Silmaril.Formats.Sqlite.ExtensionABI.Reflection.Defs
+import Silmaril.Prelude.LibC.Reflection.Thms
+import Silmaril.Prelude.PointerMeta.Bytes
+import Silmaril.Formats.Sqlite.ABI.Reflection.Thms
+import Silmaril.Formats.Sqlite.ExtensionABI.Reflection.Thms
 import Silmaril.Formats.Sqlite.File.Header.Reflect.Pointers
 import Silmaril.Elf.CAbi.Header.Reflect.Pointers
 import Silmaril.Formats.Compression.Gzip.Wire.Defs
@@ -12,7 +13,7 @@ import Silmaril.Formats.Zip.Defs
 
 open Silmaril SqliteABI CReflect
 open Formats.Sqlite.File.Header (Raw)
-open ScalarABI (Target)
+open ScalarABI (CScalar Target)
 namespace ReflectFormats
 
 theorem headers (f : Raw.Field) :
@@ -36,15 +37,33 @@ theorem release :
     (shapeOf V35401.P4).variants.type ⟨3, by decide⟩ = Object (Atom.ptr "FuncDef *") :=
   ⟨rfl, rfl, rfl, rfl⟩
 
-example {A : Type} (abi : A) [ABI.Aligned abi Atom] (t : ExtensionABI.Table) :
-    CTypeLikeIn abi (Object t) Atom := inferInstance
+theorem inventory {A : Type} (abi : A) [ABI.Aligned abi Atom] (t : ExtensionABI.Table) :
+    PointerMeta.FullIn abi (Object t) Atom ∧ PointerMeta.Full V35401.VdbeOp Atom :=
+  ⟨inferInstance, inferInstance⟩
 
 theorem sqlitePointers :
     PointerMeta.indirect V35401.VdbeOp (0 : Fin 1) = [⟨6, by decide⟩] ∧
-    pointerInfo (Object (Member.flex Handle.value.pointer)) = .indirect :=
-  ⟨rfl, rfl⟩
+    PointerFree (Object (Member.flex Handle.value.pointer)) ∧
+    pointerInfo (Object (Member.array .pointer 2)) = .indirect :=
+  ⟨rfl, inferInstance, rfl⟩
 
-open Formats.Compression in
+theorem linux (abi : Target) :
+    PointerMeta.FullIn abi Raw CScalar ∧
+    PointerFree LibC.Linux.FutexWaitv ∧
+    PointerMeta.FullIn abi LibC.Mmsghdr CScalar ∧
+    PointerMeta.indirect LibC.Mmsghdr (0 : Fin 1) = [LibC.Mmsghdr.field.msg_hdr] :=
+  ⟨inferInstance, inferInstance, inferInstance, rfl⟩
+
+open Formats.Compression
+
+theorem compression :
+    PointerFree Gzip.Wire.FixedHeader ∧
+    PointerMeta.Full Zlib.Native.gz_header CScalar ∧
+    PointerMeta.direct Zlib.Native.gz_header (0 : Fin 1) =
+      [Zlib.Native.gz_header.field.extra, Zlib.Native.gz_header.field.name, Zlib.Native.gz_header.field.comment] ∧
+    PointerFree Formats.Zip.LocalHeader ∧ PointerFree Formats.Tar.Wire.Ustar :=
+  ⟨inferInstance, inferInstance, rfl, inferInstance, inferInstance⟩
+
 theorem records :
     (layoutOf Gzip.Wire.FixedHeader).toPair = (10, 1) ∧
     (layoutOf Zlib.Native.gz_header).toPair = (80, 8) ∧

@@ -18,7 +18,7 @@ open Silmaril
 inductive Handle : Type
 abbrev Ref := TypedPtr Handle
 
-@[c_struct]
+@[c_struct layout=ScalarABI.Target.i386SysV]
 structure Slot (T : Type) where
   item : T
 
