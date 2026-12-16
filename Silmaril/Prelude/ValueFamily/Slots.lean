@@ -8,7 +8,7 @@ public import Silmaril.Prelude.CReflect.Defs
 @[expose] public section
 namespace Silmaril.ValueFamily
 
-variable (F : Type) [Family.{0,0,0} F] [Labels F] [Ordered F]
+variable {Fam : Type _} (F : Fam) [Family.{_,0,0} F] [Labels F] [Ordered F]
 
 /-- A present label must agree. An absent label makes no claim about the display name. -/
 class SlotMap (s : CReflect.Slots) : Prop where

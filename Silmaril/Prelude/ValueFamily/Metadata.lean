@@ -9,10 +9,10 @@ namespace Silmaril.ValueFamily
 
 /-- External indices can be sparse or partial. Dense declaration indices
 come from Ordered, without any comparison or sorting of tags or names. -/
-class Positions (F : Type _) [Family F] where
+class Positions {Fam : Type _} (F : Fam) [Family F] where
   position? : Tag F → Option Nat
 
-variable (F : Type _) [Family F]
+variable {Fam : Type _} (F : Fam) [Family F]
 
 abbrev position? [Positions F] (t : Tag F) := Positions.position? (F := F) t
 
@@ -44,7 +44,7 @@ def ExactlyOne [Labels F] [Positions F] : Prop :=
   ∀ t, (label? F t).isSome ≠ (position? F t).isSome
 
 /-- Each projected field can be addressed unambiguously in at least one way. -/
-class Struct (T F : Type _) [Family F] [Intersection T F] [Labels F] [Positions F] : Prop where
+class Struct (T : Type _) (F : Fam) [Family F] [Intersection T F] [Labels F] [Positions F] : Prop where
   addressable : ∀ t, UniqueAt (label? F) t ∨ UniqueAt (position? F) t
 
 theorem Ordered.toFin_injective [Ordered F] {s t : Tag F} (h : ValueFamily.toFin F s = ValueFamily.toFin F t) : s = t :=

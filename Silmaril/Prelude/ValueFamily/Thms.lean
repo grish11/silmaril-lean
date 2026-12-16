@@ -7,7 +7,7 @@ public import Silmaril.Prelude.ValueFamily.Defs
 @[expose] public section
 namespace Silmaril.ValueFamily
 
-variable {T F : Type _} [Family F]
+variable {Fam FamG : Type _} {T : Type _} {F : Fam} [Family F]
 
 /-- These two constructors are explicit to avoid circular instance search. -/
 abbrev Intersection.ofFields (ops : ∀ t, ProjectField T F t) : Intersection T F :=
@@ -18,11 +18,11 @@ abbrev Union.ofVariants (ops : ∀ t, InjectVariant T F t) : Union T F :=
 
 /-- A weak view can select, repeat or forget tags. Only one direction
 of the representation change is needed. -/
-abbrev Intersection.reindex [Intersection T F] (G : Type _) [Family G]
+abbrev Intersection.reindex [Intersection T F] (G : FamG) [Family G]
     (pick : Tag G → Tag F) (convert : ∀ t, El F (pick t) → El G t) : Intersection T G :=
   ⟨fun t x => convert t (ValueFamily.project F (pick t) x)⟩
 
-abbrev Union.reindex [Union T F] (G : Type _) [Family G]
+abbrev Union.reindex [Union T F] (G : FamG) [Family G]
     (pick : Tag G → Tag F) (convert : ∀ t, El G t → El F (pick t)) : Union T G :=
   ⟨fun t x => ValueFamily.inject F (pick t) (convert t x)⟩
 
@@ -45,7 +45,7 @@ theorem PartialProduct.fields_injective [p : PartialProduct T F] {x y : T}
 end
 
 /-- A single test can exist even when the tags cannot be enumerated or discovered. -/
-class CheckTag (T F : Type _) [Family F] (t : Tag F) where
+class CheckTag (T : Type _) (F : Fam) [Family F] (t : Tag F) where
   check : T → Bool
 
 instance (priority := low) CheckTag.ofGetTag [GetTag T F] [DecidableEq (Tag F)] (t : Tag F) : CheckTag T F t :=
@@ -68,7 +68,7 @@ theorem LawfulTag.disjoint [Union T F] [GetTag T F] [l : LawfulTag T F]
   fun h => ne ((l.getTag_inject s a).symm.trans ((congrArg (getTag F) h).trans (l.getTag_inject t b)))
 
 /-- Injected values can be discovered and recovered. Other values may still exist. -/
-class LawfulVariant (T F : Type _) [Family F] [Union T F] [GetTag T F] [Variant T F] : Prop where
+class LawfulVariant (T : Type _) (F : Fam) [Family F] [Union T F] [GetTag T F] [Variant T F] : Prop where
   unpack_inject : ∀ t a, unpack F (inject F t a : T) = ⟨t, a⟩
 
 def Payload.at? [DecidableEq (Tag F)] (s : Payload F) (t : Tag F) : Option (El F t) :=

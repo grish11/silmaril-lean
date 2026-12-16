@@ -10,7 +10,7 @@ import Silmaril.Prelude.CReflect.Thms
 namespace Silmaril.ValueFamily.SlotMap
 
 open CReflect (Binding Projection Provider)
-variable (F : Type) [Family.{0,0,0} F] [Labels F] [Ordered F]
+variable {Fam : Type _} (F : Fam) [Family.{_,0,0} F] [Labels F] [Ordered F]
   {ι T : Type} {sh : CReflect.Shape} {tree : LayoutTree.Tree ι} {p : CReflect.Profile}
   (b : Binding sh tree)
 
