@@ -15,11 +15,8 @@ abbrev SaFamilyT := UInt16
 abbrev InPortT := UInt16
 abbrev InAddrT := UInt32
 
-/-- Fixed inline array. Keep plain char distinct from unsigned char. -/
-inductive CharArray (unsigned : Bool) (length : Nat)
-
-instance (u : Bool) (n : Nat) : CLayout.HasType (CharArray u n) :=
-  ⟨.array (.leaf (if u then .unsignedChar else .char)) n⟩
+/-- Plain C char keeps its own rank even when its carrier is a byte. -/
+abbrev CChar := CLayout.Ranked .char UInt8
 
 @[c_struct]
 structure InAddr where
@@ -28,14 +25,14 @@ structure InAddr where
 @[c_struct]
 structure Sockaddr where
   sa_family : SaFamilyT
-  sa_data : CharArray false 14
+  sa_data : Vector CChar 14
 
 @[c_struct]
 structure SockaddrIn where
   sin_family : SaFamilyT
   sin_port : InPortT
   sin_addr : InAddr
-  sin_zero : CharArray true 8
+  sin_zero : Vector UInt8 8
 
 namespace Linux
 

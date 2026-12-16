@@ -1,0 +1,70 @@
+module
+
+import Silmaril.Prelude.LibC.Reflection.Thms
+
+namespace Silmaril.LibC
+
+open ScalarABI (CScalar Target)
+open Linux CReflect
+
+example : (shapeOf Timespec).variants.count = 1 := rfl
+example : (StructLike.fields Timespec).type (0 : Fin 2) = TimeT := rfl
+example : (StructLike.fields Itimerspec).type (1 : Fin 2) = Timespec := rfl
+example : (shapeOf Sigval).variants.count = 2 := rfl
+example : (shapeOf Sigval).variants.type (1 : Fin 2) = VoidPtr := rfl
+example : ((bindingOf Sigval).field (1 : Fin 2) (0 : Fin 1)).offset = 0 := by decide +kernel
+example : (bindingOf Sigval).flatten.layout = layoutOf Sigval := by decide +kernel
+example : pointerInfo Sigval = .indirect := by decide +kernel
+example : PointerFree Pollfd := by decide +kernel
+example : PointerFree IntptrT := inferInstance
+example : pointerInfo FilePtr = .direct := rfl
+example : PointerDecl.nullable? FilePtr = none := rfl
+example : PointerDecl.target? (TypedPtr Iovec) = some Iovec := rfl
+example : PointerDecl.nullable? (TypedPtr Iovec) = some true := rfl
+example : PointerDefault (TypedPtr Iovec) := inferInstance
+example : PointerIn Target.i386SysV (TypedPtr Iovec UInt32) := inferInstance
+example : ¬ PointerIn Target.i386SysV (TypedPtr Iovec) := by
+  intro h
+  have : 8 = 4 := h.width_eq
+  contradiction
+
+example : (PointerMeta.Child.evidence (U := FILE)).info = .unknown := rfl
+example : True := by
+  fail_if_success have := (inferInstance : HasShape FILE)
+  fail_if_success have := (inferInstance : HasLayout Void)
+  fail_if_success have := (inferInstance : PointerDecl SocketFD)
+  fail_if_success have := (inferInstance : PointerDecl UInt64)
+  fail_if_success have := (inferInstance : PointerIn Target.i386SysV (TypedPtr Iovec))
+  trivial
+
+example : (layoutOf FutexWaitv).toPair = (24, 8) := by decide +kernel
+example : (layoutIn Target.i386SysV FutexWaitv).toPair = (24, 4) := by decide +kernel
+example : (layoutOf Msghdr).toPair = (56, 8) := by decide +kernel
+example : (layoutOf Mmsghdr).toPair = (64, 8) := by decide +kernel
+example : (layoutIn Target.i386SysV Msghdr).toPair = (28, 4) := by decide +kernel
+example : ((treeOf KernelItimerspec).leafAt? [1, 1]).map (·.offset) = some 24 := by decide +kernel
+example : ((treeOf SockaddrIn).leafAt? [2, 0]).map (·.offset) = some 4 := by decide +kernel
+example : ((treeOf SockaddrIn).leafAt? [3, 8]).isNone := by decide +kernel
+
+example (f : FutexWaitv) : (FutexWaitv.reflectedFields FutexWaitv.field.uaddr).get f = f.uaddr := rfl
+example : (StructLike.fields FutexWaitv).type FutexWaitv.field.uaddr = UInt64 := rfl
+example : (StructLike.fields Mmsghdr).type Mmsghdr.field.msg_hdr = Msghdr := rfl
+example : ((bindingIn Target.i386SysV Msghdr).field (0 : Fin 1) Msghdr.field.msg_iov).offset =
+    8 := by decide +kernel
+
+@[c_struct packed]
+structure Batch where
+  tag : UInt8
+  messages : Vector Mmsghdr 2
+  notify : Sigval
+
+example : (layoutOf Batch).toPair = (137, 1) := by decide +kernel
+example : ((treeOf Batch).leafAt? [1, 1, 0, 2]).map (·.offset) = some 81 := by decide +kernel
+example : (PointerMeta.fields Batch (0 : Fin 1)).either.map Fin.val = [1, 2] := by decide +kernel
+example : CTypeLike Batch CScalar := inferInstance
+example {A : Type} (abi : A) [ABI.Aligned abi CScalar] : PointerMeta.FullIn abi Iovec CScalar :=
+  inferInstance
+example {A : Type} (abi : A) [ABI.Aligned abi CScalar] : PointerMeta.FullIn abi Mmsghdr CScalar :=
+  inferInstance
+
+end Silmaril.LibC
