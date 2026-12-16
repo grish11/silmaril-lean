@@ -57,4 +57,20 @@ theorem fork_total_required {A B : FmlIn T Γ} {child : CTm T Γ (.arr .unit) .r
     (hp : (P.sat γ).Nonempty) : R .forkTotal :=
   Proofs.fork_total_required h hp
 
+/-- Inhabitation at one environment forces precision at *all* environments,
+even under disjunction, existential rules, invariants and effect transfer. -/
+theorem fork_transfer {A B : FmlIn T Γ} {child : CTm T Γ (.arr .unit) .reg}
+    {parent : CTm T (.base T.tid :: Γ) k .reg}
+    (h : CDerOn Sg E Ax R (.reg μ L (.fork A B child parent) P ε)) {γ : I.env Γ}
+    (hp : (P.sat γ).Nonempty) :
+    (∀ δ, Precise T.sem (A.at δ)) ∧ (μ = .tot → ∀ δ, ∀ a ∈ T.sem (A.at δ), NoHeld a) :=
+  Proofs.fork_transfer h hp
+
+/-- Creation has the same global requirements as transfer to a child. -/
+theorem newlock_transfer {A : FmlIn T Γ} {body : CTm T (.base T.lck :: Γ) k .reg}
+    (h : CDerOn Sg E Ax R (.reg μ L (.newlock A body) P ε)) {γ : I.env Γ}
+    (hp : (P.sat γ).Nonempty) :
+    (∀ δ, Precise T.sem (A.at δ)) ∧ (μ = .tot → ∀ δ, ∀ a ∈ T.sem (A.at δ), NoHeld a) :=
+  Proofs.newlock_transfer h hp
+
 end SSA.RuleCorrespondence
