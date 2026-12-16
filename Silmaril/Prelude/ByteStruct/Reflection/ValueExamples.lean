@@ -27,6 +27,9 @@ example (T : Type) (x : Box T) :
     projectField (Box.FieldFamily T) Box.FieldTag.item x = x.item := rfl
 example (T : Type) : PartialProduct (Box T) (Box.FieldFamily T) := inferInstance
 example (T : Type) : Named (Box.FieldFamily T) := Box.fieldsNamed
+example (T : Type) [Inhabited T] :
+    cNameOf (PreNamed.FieldFamily T) = .struct (.named "original") none := rfl
+#check_failure (inferInstance : HasCName (PreNamed UInt16))
 example : Intersection Sealed Sealed.FieldFamily := inferInstance
 #check_failure (inferInstance : Product Sealed Sealed.FieldFamily)
 

@@ -156,8 +156,10 @@ C source names are optional. For example,
 `@[c_struct c_tag="box" c_typedef="Box"]` associates the C tag and typedef
 with both the carrier and its descriptor. `CName.Agrees` proves the two
 declarations equal. Use `c_anonymous` for an explicitly anonymous record.
-A typedef alone leaves the tag unknown. Omitting all three options leaves
-`HasCName` open for later declarations.
+A typedef alone leaves the tag unknown. Explicit names are rejected if an
+existing `HasCName` instance can apply to the carrier or its field descriptor,
+including a conditional instance or one for a particular specialization.
+Omitting all three options preserves existing names and allows later declarations.
 
 `Intersection` projects any field. `ProjectFieldTo` also resolves when the
 caller supplies the concrete result type. For nested projections, supply

@@ -323,9 +323,23 @@ private def uniformFields (r : Record) (tag : Name) (family inst : Expr) : MetaM
     return (← mkLambdaFVars #[t] body, ← mkForallFVars #[t] eq)
   discard <| emit r `fieldTypes_eq proof (bodyType? := some statement)
 
+private def fieldDescriptor (owner : Expr) : MetaM Expr :=
+  mkAppOptM ``ValueFamily.Descriptor.mk #[some owner, some (mkStrLit "field")]
+
+/-- A generic name applies at every specialization. Compare instance heads
+with fresh parameters so even a conditional or specialized name is preserved. -/
+private def checkCNames (r : Record) : MetaM Unit := withExporting (isExporting := false) do
+  let key ← fieldDescriptor r.type
+  for (name, x) in [(r.name, r.type), (r.name ++ `FieldFamily, key)] do
+    withNewMCtxDepth do
+      let goal ← mkForallFVars r.params (← mkAppM ``HasCName #[x])
+      let (_, _, target) ← forallMetaTelescope goal
+      for inst in ← SynthInstance.getInstances target do
+        let (_, _, head) ← forallMetaTelescopeReducing (← inferType inst.val)
+        if ← withTransparency .instances (isDefEq target head) then
+          throwError "'{privateToUserName name}' already has a HasCName"
+
 private def emitCName (r : Record) (family : Expr) (decl : CName.Decl) : MetaM Unit := do
-  if (← synthInstance? (← mkAppM ``HasCName #[r.type])).isSome then
-    throwError "'{privateToUserName r.name}' already has a HasCName"
   let name := toExpr decl
   let valueName ← mkAppOptM ``HasCName.mk #[none, some r.type, some name]
   let keyName ← mkAppOptM ``HasCName.mk #[none, some family, some name]
@@ -350,7 +364,7 @@ private def fieldTags (r : Record) (ms : Expr) (opts : Options) : MetaM Unit := 
   let ctors := r.fields.toList.map fun f => { name := tag ++ f.name, type := ty : Constructor }
   forallBoundedTelescope keyType ind.numParams fun params _ => do
     let owner := mkAppN r.type.getAppFn params
-    let desc ← mkAppOptM ``ValueFamily.Descriptor.mk #[some owner, some (mkStrLit "field")]
+    let desc ← fieldDescriptor owner
     discard <| emit { r with params } `FieldFamily desc
   setReducibilityStatus key .reducible
   addDecl (.inductDecl [] 0 [{ name := tag, type := mkSort 1, ctors }] false)
@@ -655,6 +669,7 @@ private def generate (c : Bool) (name : Name) (stx : Syntax) (kind : AttributeKi
   if !c && opts.tags?.isSome then throwError "tags requires c_struct"
   if c && opts.dynamic then throwError "C records require fixed-width fields"
   MetaM.run' <| Term.TermElabM.run' <| withRecord name c fun r => do
+    if opts.cName?.isSome then checkCNames r
     let profile ← match opts.layout? with
       | none => pure (mkConst ``ScalarABI.Target.x86_64SysV)
       | some layout => do

@@ -214,3 +214,41 @@ structure TwoAliases where
   key : UInt8
 
 #check_failure TwoAliases.FieldTag
+
+private structure ExistingNames where
+  x : UInt16
+
+private abbrev key : ValueFamily.Descriptor ExistingNames "field" := ⟨⟩
+instance (priority := high) : HasCName key := ⟨.struct (.named "old") none⟩
+
+/-- error: 'ExistingNames.FieldFamily' already has a HasCName -/
+#guard_msgs in
+attribute [c_struct c_tag="new"] ExistingNames
+
+#check_failure ExistingNames.field.x
+#check_failure ExistingNames.FieldFamily
+#check_failure (inferInstance : HasCName ExistingNames)
+example : cNameOf key = .struct (.named "old") none := rfl
+
+instance : HasCName ExistingNames := ⟨.struct .anonymous (some "Existing")⟩
+
+/-- error: 'ExistingNames' already has a HasCName -/
+#guard_msgs in
+attribute [c_struct c_anonymous] ExistingNames
+
+attribute [c_struct] ExistingNames
+
+example : cNameOf ExistingNames = .struct .anonymous (some "Existing") := rfl
+example : cNameOf ExistingNames.FieldFamily = .struct (.named "old") none := rfl
+#check_failure (inferInstance : CName.Agrees ExistingNames ExistingNames.FieldFamily)
+
+structure Specialized (T : Type) where
+  item : T
+
+instance : HasCName (Specialized UInt16) := ⟨.struct .anonymous none⟩
+
+/-- error: 'Specialized' already has a HasCName -/
+#guard_msgs in
+attribute [c_struct c_typedef="Alias"] Specialized
+
+#check_failure Specialized.FieldTag
