@@ -1,7 +1,8 @@
 module
 
-public import Silmaril.SSA.LocalDivergence.Orbits.Thms
+public import Silmaril.SSA.LocalDivergence.Outcomes.Defs
 import Silmaril.Proofs.SSA.LocalDivergence.Structural
+import Silmaril.Proofs.SSA.LocalDivergence.Choices
 
 /-! Branching of Neel Krishnaswami's concurrent pool at a machine instruction. -/
 
@@ -30,5 +31,23 @@ theorem structural_orbit (hm : M.Equivariant)
     ∃ π : FinPerm A, (∀ x ∈ D, π x = x) ∧ B.map π.toEmbedding = B' ∧
       N.map π.toEmbedding = N' ∧ π • σ' = σ'' :=
   Proofs.structural_orbit hm hs hg hk hf ht hn h k hd kd
+
+/-- Finiteness at the active unframed instructions suffices to cover all
+successors of this pool up to fresh renaming. -/
+theorem choices_at (hw : NomSepAlg.W1 A W) (hp : ∀ a, M.PersAct a)
+    (hm : M.Equivariant) (hs : ∀ (π : FinPerm A) φ p, p ∈ sem φ → π • p ∈ sem (π • φ))
+    (hg : Good M sem D σ g) (hk : Supports (↑D : Set A) σ) (hf : supp g ⊆ D)
+    (hc : FiniteChoices M σ) :
+    ∃ s : Finset (Finset A × Cfg A S W F X), ∀ t B N σ', Step M sem σ g t B N σ' →
+      Disjoint B D → ∃ π : FinPerm A, (∀ x ∈ D, π x = x) ∧
+        ((D ∪ N).map π.toEmbedding, π • σ') ∈ s :=
+  Proofs.choices_at hw hp hm hs hg hk hf hc
+
+/-- Finiteness of the nominal outcome sets of the machine implies the
+branching hypothesis for divergence transfer, for every pool result type. -/
+theorem finiteBranching (hw : NomSepAlg.W1 A W) (hp : ∀ a, M.PersAct a)
+    (hm : M.Equivariant) (hs : ∀ (π : FinPerm A) φ p, p ∈ sem φ → π • p ∈ sem (π • φ))
+    (hf : ∀ a w O, M.step a w = some O → O.Finite) : FiniteBranching M sem X :=
+  Proofs.finiteBranching hw hp hm hs hf
 
 end SSA.LocalDivergence
