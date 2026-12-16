@@ -137,4 +137,66 @@ theorem plan_thread (plan : Plan g τ r K out c d)
     have incl : P ⊆ {h | (x, h) ∈ I} := fun h hh _ e => Set.mem_singleton_iff.mp e ▸ tr h hh
     exact ⟨run.acts, fun w hw => run.triple w (carry_mono incl hw), run.sup, run.supQ⟩
 
+/-- A pure branch can choose a successor from a reply. Its held
+locks must agree with those offered by its predecessor. -/
+theorem plan_map {next : Y → Finset L} (plan : Plan g τ r K out c d)
+    (f : X → Y) (hf : FunSupports (↑s : Set A) f)
+    (hm : FunSupports (↑t : Set A) (fun x => reserves g (out x)))
+    (edge : ∀ x, next (f x) = out x) :
+    Plan g τ r K next (c.bind fun x => Tree.ret (f x)) (d.bind fun x => Tree.ret (f x)) := by
+  refine Plan.bind (s := s) (t := s) ?_ ?_ hm plan ?_
+  · intro π hπ x
+    dsimp only
+    rw [Tree.smul_ret, hf π hπ]
+  · intro π hπ x
+    dsimp only
+    rw [Tree.smul_ret, hf π hπ]
+  intro x
+  rw [← edge]
+  exact Plan.ret _ _
+
+/-- From two local heap triples to a triple on the pinned named RA
+scheduler. Neither heap precondition needs finite support. -/
+theorem plan_parallel {B u v : Finset A} {ρ : A} {retire : Bool}
+    {next : Y → Finset L} {b : Tree (sourceSig A).R Y} {e : Tree (raLockSig A (Val A) El).R Y}
+    {R : Set (Heap A)} {T : Set (Y × Heap A)}
+    (hB : ∀ i, supp (g.family i) ⊆ B) (he : ∀ i, determinesReply (g.family i) (g.index i))
+    (p₁ : Plan g τ r K out c d) (p₂ : Plan g ρ retire H next b e)
+    (h₁ : FunSupports (↑s : Set A) (fun x => reserves g (out x)))
+    (h₂ : FunSupports (↑u : Set A) (fun y => reserves g (next y)))
+    (hq₁ : Supports (↑t : Set A) Q) (hq₂ : Supports (↑v : Set A) T)
+    (tr₁ : (heapThreads A).Triple c P Q) (tr₂ : (heapThreads A).Triple b R T) :
+    (lockMachine g.locks).Triple (g.sched.inter d e)
+      (star (up L (star (carry g τ r P K) (carry g ρ retire R H))) (LockInv g.locks))
+      (starPost (upPost L (parPost A (carried g τ r Q out) (carried g ρ retire T next))) (LockInv g.locks)) := by
+  exact parallel_registered g hB he (plan_thread p₁ h₁ hq₁ tr₁) (plan_thread p₂ h₂ hq₂ tr₂)
+
+/-- Any fixed set of exit reservations meets the uniform support
+premise. In particular no keys occur when the set is empty. -/
+theorem fixed_reserves (g : Registry A L El) (H : Finset L) :
+    FunSupports (↑(H.image g.key) : Set A) (fun _ : X => reserves g H) := by
+  exact fun π hf _ => supports_reserves g H π hf
+
+/-- Action discipline and code support do not depend on the
+postcondition or even on support of the final reservation map. -/
+theorem plan_target (plan : Plan g τ r K out c d) :
+    Acts (Registered g) d ∧ ∃ u : Finset A, Supports (↑u : Set A) d := by
+  induction plan with
+  | ret _ x =>
+    exact ⟨Acts.ret _ _, supp x, fun π hπ => by rw [Tree.smul_ret, supp_supports x π hπ]⟩
+  | @block X _ is js K H b _ ni nj di dj eq hs ha =>
+    let R := {h | ((), h) ∈ needed (fun _ => sourceBlock g is js b) Set.univ}
+    have tr : (heapThreads A).Triple (sourceBlock g is js b) R Set.univ := fun h hh => hh h rfl
+    have hq : Supports (↑(∅ : Finset A) : Set A) (Set.univ : Set (X × Heap A)) :=
+      supports_set fun _ _ _ _ => Set.mem_univ _
+    have h := block_plan (τ := τ) is js K H ni nj di dj eq hs ha hq tr
+    exact ⟨h.acts, h.sup⟩
+  | bind _ hk _ _ _ ih ih' =>
+    obtain ⟨act, _, hu⟩ := ih
+    have hs := Tree.supports_bind hu hk
+    rw [← Finset.coe_union] at hs
+    exact ⟨act.bind (fun x => (ih' x).1), _, hs⟩
+  | loop _ hb _ _ x ih =>
+    exact ⟨Acts.dagger (fun z => (ih z).1) x, _, hb.dagger.apply x⟩
+
 end SSA.RALockTranslation.Proofs
