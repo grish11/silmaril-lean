@@ -6,6 +6,7 @@ public import Silmaril.SSA.Krishnaswami.Thread.TEqRefl.Thms
 public import Silmaril.SSA.Krishnaswami.Thread.PoolHolesAdequacy.Thms
 import Silmaril.Proofs.SSA.PoolBisim.Refine
 import Silmaril.Proofs.SSA.PoolBisim.Trans
+import Silmaril.Proofs.SSA.PoolBisim.Inversion
 import Silmaril.Proofs.SSA.PoolBisim.All
 
 /-!
@@ -115,6 +116,26 @@ theorem TRef.thrF (hE : M.Equivariant) (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸
     (hs : M.SafeD sem Q Sp D (Tree.thrF c) p) (hs' : M.SafeD sem Q Sp D (Tree.thrF c') p)
     (href : M.RefNom D c c' p.1) : M.TRef sem Q Sp D (Tree.thrF c) (Tree.thrF c') p :=
   PoolBisim.Proofs.ref_thrF hE hI hW hp hc hc' hs hs' href
+
+/-- On two safe machine trees with known names the order is exactly
+Krishnaswami's original refinement along frames. -/
+theorem TRef.thrF_iff (hE : M.Equivariant) (hI : M.NoInvent) (hW : NomSepAlg.W1 𝔸 W)
+    {c c' : Tree S.R X} (hp : supp p ⊆ D) (hc : Supports (↑D : Set 𝔸) c)
+    (hc' : Supports (↑D : Set 𝔸) c')
+    (hs : M.SafeD sem Q Sp D (Tree.thrF c) p) (hs' : M.SafeD sem Q Sp D (Tree.thrF c') p) :
+    M.TRef sem Q Sp D (Tree.thrF c) (Tree.thrF c') p ↔ M.RefNom D c c' p.1 :=
+  ⟨PoolBisim.Proofs.ref_nom hE hI hW, TRef.thrF hE hI hW hp hc hc' hs hs'⟩
+
+/-- At a common thread action the sufficient continuation test of `thr`
+is also necessary. Test the immediate exit in an idle environment. -/
+theorem TRef.thr_iff {k : ThrKind.{u}} {v : ThrKind.ArgF 𝔸 Fml k}
+    {κ κ' : ThrKind.Ret 𝔸 k → Tree (thrSigF 𝔸 Fml S).R X} (hp : supp p ⊆ D)
+    (hs : M.SafeD sem Q Sp D (Tree.node (⟨.inr k, v⟩ : (thrSigF 𝔸 Fml S).Act) κ) p)
+    (hs' : M.SafeD sem Q Sp D (Tree.node (⟨.inr k, v⟩ : (thrSigF 𝔸 Fml S).Act) κ') p) :
+    M.TRef sem Q Sp D (Tree.node (⟨.inr k, v⟩ : (thrSigF 𝔸 Fml S).Act) κ)
+      (Tree.node (⟨.inr k, v⟩ : (thrSigF 𝔸 Fml S).Act) κ') p ↔
+      ∀ G, D ⊆ G → NodeRel sem (M.TRef sem) Q Sp G k v κ κ' p :=
+  ⟨fun hr _ hG => PoolBisim.Proofs.ref_node_inv hr hG, TRef.thr hp hs hs'⟩
 
 variable {Q₁ Q₂ : Finset 𝔸 → Set (X × Part 𝔸 W Fml)} {Sp₁ Sp₂ : Finset 𝔸 → Set (Part 𝔸 W Fml)}
   {D₁ D₂ : Finset 𝔸} {c'' : Tree (thrSigF 𝔸 Fml S).R X}
