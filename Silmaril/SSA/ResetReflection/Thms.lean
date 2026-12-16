@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.FixIgnores.Thms
+public import Silmaril.SSA.Krishnaswami.Ref.Sound.Thms
 import Silmaril.Proofs.SSA.ResetReflection.Entry
 import Silmaril.Proofs.SSA.ResetReflection.Round
 
@@ -45,7 +46,7 @@ theorem reflect_triple {c : I.T (I.lab k ⊕ I.ty A)} {U : Set W}
     I.M.Triple c U ((LTyR.prod K (inv P Q)).post γ) :=
   Proofs.reflect_triple he hi h1 h2 hq hc
 
-/-- Typing the raw and modified round are equivalent in the original nominal model. -/
+/-- Partial typings of the raw and modified rounds are equivalent in the original nominal model. -/
 theorem round_iff :
     TypLab (.prod K (inv P Q)) (onBack Q t) (inv P Q) ↔ TypLab (.prod K (inv P Q)) t (inv P Q) :=
   Proofs.round_iff he hi h1 h2 hq
@@ -66,5 +67,19 @@ theorem defined_iff : EqLab L (.fix s t) (hv Q (.fix s t)) (inv P Q) ↔
 theorem endpoint_iff : TypLab L (.fix s t) (inv P Q) ↔
     TypLab L (hv Q (.fix s t)) (inv P Q) :=
   Proofs.endpoint_iff he hi h1 h2 hq premise
+
+omit premise
+
+/-- No admissible nominal interpretation of the original premises can separate
+the endpoints. Only one §4.1 partial typing is needed for semantic validity. -/
+theorem of_der {sg : Specs I} {E : EffAlg I}
+    (actions : ∀ f, (sg.sp f).Valid (sg.fresh f))
+    (laws : ∀ {Δ : Ctx S} {j : S.LTy} (U : LTyR I Δ j) (r r' : RTm I Δ j .reg) (R : Assn I Δ),
+      sg.ax U r r' R → EqReg U r r' R)
+    (round : Der sg E (.eqLab (.prod K (inv P Q)) (onBack Q t) (hv Q (onBack Q t)) (inv P Q)))
+    (loop : Der sg E (.lab .part L (.fix s t) (inv P Q))) :
+    EqLab L (.fix s t) (hv Q (.fix s t)) (inv P Q) :=
+  (defined_iff he hi h1 h2 hq (round.sound he hi h1 h2 actions laws)).mpr
+    (ValidLab.typ (loop.sound he hi h1 h2 actions laws))
 
 end SSA.ResetReflection
