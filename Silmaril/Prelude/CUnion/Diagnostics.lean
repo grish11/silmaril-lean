@@ -84,6 +84,26 @@ public def Clash.reflectedFields := 19
 #guard_msgs in
 attribute [c_union tagged UInt8 [7]] Clash
 
+/-- error: choose only one c_tag or c_anonymous -/
+#guard_msgs in
+attribute [c_union c_anonymous c_tag = "X"] PublicArms
+
+/-- error: duplicate c_typedef -/
+#guard_msgs in
+attribute [c_union c_typedef = "X" c_typedef = "Y"] PublicArms
+
+/-- error: empty c_tag -/
+#guard_msgs in
+attribute [c_union c_tag = ""] PublicArms
+
+/-- error: duplicate tags option -/
+#guard_msgs in
+attribute [c_union tags = X tags = Y] PublicArms
+
+/-- error: duplicate layout option -/
+#guard_msgs in
+attribute [c_union layout = ScalarABI.Target.i386SysV layout = ScalarABI.Target.win64] PublicArms
+
 private inductive Late where | first | second
 private def Late.VariantTag.second := 3
 
@@ -100,14 +120,15 @@ run_cmd do
     for suffix in [`variant, `reflectedArms, `payload, `tags, `tagValue, `record, `instHasType,
         `instHasNames, `instHasLayout, `instHasLayoutTree, `instHasLayoutTreeIn, `reflectedFields, `instHasShape,
         `instArmInfo, `instChildren, `instHasBinding, `instHasBindingIn, `instCTypeLike,
-        `instCTypeLikeIn, `VariantFamily, `VariantFamily.rec, `VariantTag, `VariantTag.first,
+        `instCTypeLikeIn, `VariantFamily, `variantLabels, `VariantTag, `VariantTag.first,
         `VariantTag.rec, `variantIndex, `variantAt, `instVariantTagEq, `instVariantFamily,
         `instVariantOrder, `instVariantSlots, `instVariantLabels, `instUnion, `instGetTag,
-        `instVariant, `instCoproduct, `instStoredTags] do
+        `instVariant, `instCoproduct, `instStoredTags, `instCName, `instVariantCName, `instCNameAgrees] do
       if t == ``Clash && suffix == `reflectedFields then continue
       if env.contains (t ++ suffix) then throwError "failed derivation left {t ++ suffix}"
 
-attribute [c_union tagged UInt8 (a.b = 3, b = 1, «a.b» = 2)] Shadow
+attribute [c_union tagged UInt8 (a.b = 3, b = 1, «a.b» = 2) c_typedef = "Shadow"] Shadow
+example : cNameOf Shadow = .struct .unknown (some "Shadow") := rfl
 example : Shadow.tagValue (Shadow.variant Shadow.b) = 1 := rfl
 example : Shadow.tagValue (Shadow.variant Shadow.a.b) = 3 := rfl
 

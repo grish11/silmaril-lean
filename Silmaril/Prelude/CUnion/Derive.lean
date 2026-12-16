@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Prelude.CUnion.Derive.Binding
 public import Silmaril.Prelude.CUnion.Derive.Value
+public import Silmaril.Prelude.CName.Derive
 public meta import Lean.Meta.Constructions
 public meta import Lean.Meta.Instances
 public meta import Lean.Elab.SyntheticMVars
@@ -15,8 +16,12 @@ open Lean Meta
 syntax cUnionCode := num <|> ("-" num)
 syntax cUnionEntry := ident "=" cUnionCode
 syntax cUnionTable := ("[" cUnionCode,* "]") <|> ("(" cUnionEntry,+ ")")
+declare_syntax_cat cUnionOption (behavior := both)
+syntax &"tags" "=" ident : cUnionOption
+syntax &"layout" "=" term:max : cUnionOption
+syntax cNameOption : cUnionOption
 syntax (name := c_union) "c_union" (ppSpace &"tagged" ident cUnionTable)?
-  (ppSpace &"tags" "=" ident)? (ppSpace &"layout" "=" term:max)? : attr
+  (ppSpace cUnionOption)* : attr
 
 private def emit (name : Name) (value : Expr) (type? : Option Expr := none) : MetaM Expr := do
   if (← getEnv).contains name then throwError "name '{privateToUserName name}' already exists"
@@ -198,11 +203,12 @@ private def variantTag (name tag : Name) (keys : Array Name) : MetaM Unit :=
       if (← getEnv).contains decl then throwError "name '{privateToUserName decl}' already exists"
     if [key, atName, indexName].contains tag then
       throwError "reserved C union tag type name '{privateToUserName tag}'"
-    addDecl (.inductDecl [] 0 [{name := key, type := mkSort 1, ctors := []}] false)
+    discard <| emit key (← mkAppOptM ``ValueFamily.Descriptor.mk
+      #[some (mkConst name), some (mkStrLit "variant")])
     let wrap : Constructor := {name := atName, type := ← mkArrow (fin keys.size) ty}
     addDecl (.inductDecl [] 0 [{name := tag, type := mkSort 1, ctors := [wrap]}] false)
     mkCasesOn tag
-    compileDecls #[key, tag]
+    compileDecls #[tag]
     discard <| emit indexName (mkLambda `t .default ty (mkProj tag 0 (mkBVar 0)))
     for i in List.finRange keys.size do
       discard <| emit (tag ++ keys[i]) (mkApp (mkConst atName) (toExpr i))
@@ -212,8 +218,10 @@ private def variantTag (name tag : Name) (keys : Array Name) : MetaM Unit :=
         Elab.Term.synthesizeSyntheticMVarsNoPostponing
         instantiateMVars value
       install (name ++ suffix) e
+    discard <| emit (name ++ `variantLabels) (← variantLabels name tag keys)
 
-private def generate (name : Name) (stx : Syntax) (profile : Expr) : MetaM Unit := do
+private def generate (name : Name) (stx : Syntax) (profile : Expr) (tagName : Name)
+    (cName? : Option CName.Decl) : MetaM Unit := do
   let ind ← getConstInfoInduct name
   if ind.isRec || ind.all.length != 1 || ind.ctors.isEmpty || !ind.levelParams.isEmpty ||
       ind.numParams != 0 || ind.numIndices != 0 || !(← isDefEq ind.type (mkSort 1)) then
@@ -283,10 +291,16 @@ private def generate (name : Name) (stx : Syntax) (profile : Expr) : MetaM Unit 
   install (name ++ `instHasBinding)
     (← mkAppOptM ``CReflect.HasBinding.mk #[some t, some ids, none, none, none, some binding])
   certify name profile #[] code? fieldTypes
-  let label := if stx[2].isNone then `VariantTag else stx[2][2].getId
-  variantTag name (name ++ label) keys
+  variantTag name (name ++ tagName) keys
+  let k := mkConst (name ++ `VariantFamily)
+  if let some decl := cName? then
+    for (key, suffix) in [(t, `instCName), (k, `instVariantCName)] do
+      let goal ← mkAppM ``HasCName #[key]
+      if (← synthInstance? goal).isSome then throwError "already has an instance of {goal}"
+      install (name ++ suffix) (← mkAppOptM ``HasCName.mk #[none, some key, some (toExpr decl)])
+    install (name ++ `instCNameAgrees) (← mkAppOptM ``CName.Agrees.mk
+      #[some t, none, some k, none, none, some (← mkEqRefl (toExpr decl))])
   if let some code := code? then
-    let k := mkConst (name ++ `VariantFamily)
     let table := mkConst (name ++ `tags)
     install (name ++ `instStoredTags) (← mkAppOptM ``ValueFamily.StoredTags.mk
       #[none, some k, none, none, some code, some table])
@@ -299,13 +313,26 @@ initialize registerBuiltinAttribute {
     unless kind == .global do throwError "c_union must be global"
     let saved ← Core.saveState
     try withOptions (Elab.async.set · false) <| MetaM.run' <| Elab.Term.TermElabM.run' do
-      let profile ← if stx[3].isNone then pure (mkConst ``ScalarABI.Target.x86_64SysV) else do
-        let p ← Elab.Term.withoutErrToSorry <| Elab.Term.elabTerm stx[3][2] none
-        Elab.Term.synthesizeSyntheticMVarsNoPostponing
-        let p ← instantiateMVars p
-        if p.hasMVar then throwErrorAt stx[3] "layout profile must be fully determined"
-        pure p
-      generate name stx profile
+      let mut profile? := none
+      let mut tagName? := none
+      let mut options := #[]
+      for opt in stx[2].getArgs do
+        match opt with
+        | `(cUnionOption| tags = $n:ident) =>
+          if tagName?.isSome then throwErrorAt opt "duplicate tags option"
+          tagName? := some n.getId
+        | `(cUnionOption| layout = $l:term) =>
+          if profile?.isSome then throwErrorAt opt "duplicate layout option"
+          let p ← Elab.Term.withoutErrToSorry <| Elab.Term.elabTerm l none
+          Elab.Term.synthesizeSyntheticMVarsNoPostponing
+          let p ← instantiateMVars p
+          if p.hasMVar then throwErrorAt opt "layout profile must be fully determined"
+          profile? := some p
+        | `(cUnionOption| $o:cNameOption) => options := options.push o.raw
+        | _ => throwErrorAt opt "unknown c_union option"
+      let decl? ← CName.Derive.parse options stx[1].isNone
+      generate name stx (profile?.getD (mkConst ``ScalarABI.Target.x86_64SysV))
+        (tagName?.getD `VariantTag) decl?
     catch e =>
       saved.restore
       throw e

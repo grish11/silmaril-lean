@@ -25,11 +25,20 @@ example : True := by
 
 abbrev F := Cell.VariantFamily
 
+def labelAt {Fam : Type} [FamilyClass Fam] [OrderedFamilyClass Fam] [LabelsFamilyClass Fam]
+    (f : Fam) (i : Fin (Ordered.count f)) := label? f (fromFin f i)
+
+example : labelAt F (1 : Fin 2) = some "bytes" := rfl
+example : Named F := Cell.variantLabels.1
+example : UniqueLabels Qualified.Message.VariantFamily := Qualified.Message.variantLabels.2
+
 example : StoredTags.tags (F := F) (Code := UInt16) = Cell.tags := rfl
 example (x : Cell) :
     (StoredTags.tags (F := F) (Code := UInt16)).value (toFin F (getTag F x)) =
       Cell.tagValue (Cell.variant x) := rfl
 example : True := by
+  fail_if_success have : HasCName Cell := inferInstance
+  fail_if_success have : HasCName F := inferInstance
   fail_if_success have : StoredTags F UInt8 := inferInstance
   fail_if_success have : StoredTags Number.VariantFamily UInt16 := inferInstance
   trivial
@@ -70,12 +79,14 @@ example : El Event.VariantFamily Event.VariantTag.endOfStream = Unit := rfl
 example : (inject Event.VariantFamily Event.VariantTag.endOfStream () : Event) = .endOfStream := rfl
 example : El Binders.VariantFamily Binders.VariantTag.repeated = (UInt8 × UInt16 × UInt8 × UInt32) := rfl
 
-@[c_union tags = Arm layout = ScalarABI.Target.i386SysV]
+@[c_union c_tag = "answer" layout = ScalarABI.Target.i386SysV tags = Arm c_typedef = "Answer"]
 private inductive Result where
   | mk (n : UInt32)
   | VariantTag (n : UInt32)
   | done
 
+example : cNameOf Result.VariantFamily = .union (.named "answer") (some "Answer") := rfl
+example : CName.Agrees Result Result.VariantFamily := inferInstance
 example : Result.variantIndex Result.Arm.mk = 0 := rfl
 example : Result.variantIndex .VariantTag = 1 := rfl
 
@@ -84,12 +95,16 @@ example (n : UInt32) :
 
 abbrev Callback := CLayout.Ranked .pointer (UInt32 → UInt32)
 
-@[c_union]
+@[c_union tagged UInt8 (after = 9, before = 4) c_typedef = "Handler" c_anonymous]
 inductive Handler where
   | before (f : Callback)
   | after (f : Callback)
 
+example : cNameOf Handler = .struct .anonymous (some "Handler") := rfl
+example : CName.Agrees Handler Handler.VariantFamily := inferInstance
 example : True := by
+  fail_if_success have : HasCName Handler.VariantTag := inferInstance
+  fail_if_success have : HasCName Handler.payload := inferInstance
   fail_if_success have : DecidableEq Callback := inferInstance
   trivial
 
