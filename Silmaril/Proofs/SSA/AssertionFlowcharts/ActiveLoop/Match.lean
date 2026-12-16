@@ -65,13 +65,13 @@ theorem Matches.stopped (h : Matches p c d rel) (hr : rel x i z j)
     obtain ⟨a, k, hr', r'⟩ := h.symm.reach hr r
     exact upper _ _ _ _ hr' (bound _ _ r')
 
-variable {P : X → Prop}
-    (inv : ∀ x i x' j, P x → Path p (c x) i (some (.inr x')) j → P x')
+variable {P : X → ℕ → Prop}
+    (inv : ∀ x i x' j, P x i → Path p (c x) i (some (.inr x')) j → P x' j)
 
 include inv in
-theorem loop_congr {e : X → Tree R (Y ⊕ X)} (eq : ∀ x i, P x → Same p (c x) (e x) i)
-    (hp : P x) : Same p (Tree.dagger c x) (Tree.dagger e x) i := by
-  let link := fun x (i : ℕ) z j => P x ∧ x = z ∧ i = j
+theorem loop_congr {e : X → Tree R (Y ⊕ X)} (eq : ∀ x i, P x i → Same p (c x) (e x) i)
+    (hp : P x i) : Same p (Tree.dagger c x) (Tree.dagger e x) i := by
+  let link := fun x (i : ℕ) z j => P x i ∧ x = z ∧ i = j
   have h : Matches p c e link := by
     constructor
     · rintro _ _ _ _ ⟨h, rfl, rfl⟩ y k; exact (eq _ _ h).exits (.inl y) k
@@ -87,10 +87,10 @@ theorem loop_congr {e : X → Tree R (Y ⊕ X)} (eq : ∀ x i, P x → Same p (c
   exact ⟨fun _ _ => ⟨h.returned hr, h.symm.returned hr⟩, h.stopped hr, h.symm.stopped hr⟩
 
 include inv in
-theorem loop_post {Q : Y → Prop} (out : ∀ x i y j, P x → Path p (c x) i (some (.inl y)) j → Q y)
-    (hp : P x) {y : Y} (q : Path p (Tree.dagger c x) i (some y) k) : Q y := by
+theorem loop_post {Q : Y → ℕ → Prop} (out : ∀ x i y j, P x i → Path p (c x) i (some (.inl y)) j → Q y j)
+    (hp : P x i) {y : Y} (q : Path p (Tree.dagger c x) i (some y) k) : Q y k := by
   obtain ⟨b, l, r, tail⟩ := loop_exits.mp q
-  have closed {a i b j} (r : Reach p c a i b j) : P a → P b := by
+  have closed {a i b j} (r : Reach p c a i b j) : P a i → P b j := by
     induction r with
     | refl => exact id
     | step q _ ih => exact fun h => ih (inv _ _ _ _ h q)

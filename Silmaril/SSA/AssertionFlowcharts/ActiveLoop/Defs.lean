@@ -108,7 +108,7 @@ instance : NomSepAlg ℕ Cell where
     cases g <;> simp_all
   join_smul := fun _ _ _ _ h => h
 
-abbrev base : sig.Base → Type := fun _ => PUnit
+abbrev base : sig.Base → Type := fun _ => ℕ
 
 /-- Both seed values of the bit give a changing transition. -/
 noncomputable def machine : Machine ℕ (actSigOf sig base) Cell where
@@ -116,7 +116,7 @@ noncomputable def machine : Machine ℕ (actSigOf sig base) Cell where
     | ⟨.tick, _⟩, w => some {Res.mk ∅ (PUnit.unit, w.flip)}
     | ⟨.choose, _⟩, w => some {Res.mk ∅ (.inl .unit, w), Res.mk ∅ (.inr .unit, w)}
 
-/-- The pinned model permits a trivial representation of names. No
+/-- Base values are names and locations denote names identically. No
 names are used by these programs. -/
 noncomputable abbrev model : Model ℕ sig Cell where
   base := base
@@ -132,7 +132,7 @@ noncomputable abbrev model : Model ℕ sig Cell where
       fix_res := fun _ b => by cases b <;> rfl
       step_eq := fun _ => rfl }
   loc := .loc
-  ofName := fun _ => .unit
+  ofName := id
   ofName_smul := fun _ _ => rfl
 
 noncomputable def changing : World where

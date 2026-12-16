@@ -1,8 +1,6 @@
 module
 
 public import Silmaril.SSA.AssertionFlowcharts.ActiveLoop.Defs
-import Mathlib.Basic.Finite.Sum
-import Mathlib.Basic.Finite.Prod
 
 public section
 
@@ -17,33 +15,6 @@ theorem frame (h w : Cell) : ∃ g, Join h g w := by
   change xor h.bit (xor h.bit w.bit) = w.bit
   cases h.bit <;> cases w.bit <;> rfl
 
-theorem finite_ty (A : sig.Ty) : Finite (model.ty A) := by
-  induction A with
-  | unit | base => exact inferInstanceAs (Finite PUnit)
-  | zero => exact inferInstanceAs (Finite PEmpty)
-  | prod A B ha hb => exact inferInstanceAs (Finite (model.ty A × model.ty B))
-  | sum A B ha hb => exact inferInstanceAs (Finite (model.ty A ⊕ model.ty B))
-
-theorem fixed (π : FinPerm ℕ) (A : sig.Ty) (x : model.ty A) : π • x = x := by
-  induction A with
-  | base | unit => rfl
-  | zero => exact x.elim
-  | prod A B ha hb => exact Prod.ext (ha x.1) (hb x.2)
-  | sum A B ha hb =>
-    cases x with
-    | inl a => exact congrArg Sum.inl (ha a)
-    | inr b => exact congrArg Sum.inr (hb b)
-
-theorem supp_ty (A : sig.Ty) (x : model.ty A) : supp (𝔸 := ℕ) x = ∅ :=
-  Finset.subset_empty.mp (supp_subset (fun π _ => fixed π A x))
-
-theorem supp_env {Γ : Ctx sig} (γ : model.env Γ) : supp (𝔸 := ℕ) γ = ∅ := by
-  induction Γ with
-  | nil => exact Std.supp_punit γ
-  | cons A Γ ih =>
-    obtain ⟨γ, x⟩ := γ
-    rw [supp_cons, ih, supp_ty, Finset.empty_union]
-
 theorem supp_cell (w : Cell) : supp (𝔸 := ℕ) w = ∅ :=
   Finset.subset_empty.mp (supp_subset (fun _ _ => rfl))
 
@@ -53,17 +24,21 @@ theorem w1 : NomSepAlg.W1 ℕ Cell := by
 
 theorem w2 : NomSepAlg.W2 ℕ Cell := fun _ _ _ _ _ h _ _ _ _ => h
 
-private theorem pair_empty (A : sig.Ty) (x : model.ty A) (q : Cell) :
-    supp (𝔸 := ℕ) (x, q) = ∅ := by rw [supp_prod, supp_ty, supp_cell, Finset.empty_union]
+private theorem pair_empty (f : sig.EOp) (x : model.ty (sig.etrg f)) (q : Cell) :
+    supp (𝔸 := ℕ) (x, q) = ∅ := by
+  rw [supp_prod, supp_cell, Finset.union_empty]
+  cases f
+  · exact Std.supp_punit x
+  · exact Std.supp_choice x
 
-private theorem res_empty (A : sig.Ty) (o : Res ℕ (model.ty A × Cell)) :
+private theorem res_empty (f : sig.EOp) (o : Res ℕ (model.ty (sig.etrg f) × Cell)) :
     supp (𝔸 := ℕ) o = ∅ := by
   obtain ⟨B, ⟨y, h⟩, rfl, _⟩ := Res.exists_rep_disjoint o ∅
   rw [Res.supp_mk, pair_empty, Finset.empty_sdiff]
 
 theorem noInvent : machine.NoInvent := by
   rintro ⟨f, _⟩ w O _ o _
-  exact (res_empty (sig.etrg f) o).subset.trans (Finset.empty_subset _)
+  exact (res_empty f o).subset.trans (Finset.empty_subset _)
 
 theorem equivariant : machine.Equivariant := by
   rintro π ⟨f, x⟩ w
@@ -75,7 +50,7 @@ theorem equivariant : machine.Equivariant := by
     have hh (o : Res ℕ ((actSigOf sig base).Ret f × Cell)) : π • o = o := by
       apply smul_eq_of_fixes_supp
       intro a ha
-      exact (Finset.notMem_empty a ((res_empty (sig.etrg f) o).subset ha)).elim
+      exact (Finset.notMem_empty a ((res_empty f o).subset ha)).elim
     exact congrArg some ((Set.image_id O).symm.trans (congrArg (· '' O) (funext hh).symm))
 
 theorem valid (f) : ((specs model).sp f).Valid False := by
@@ -90,6 +65,6 @@ theorem valid (f) : ((specs model).sp f).Valid False := by
   obtain ⟨B, ⟨y, u⟩, rfl, hd⟩ := Res.exists_rep_disjoint o (supp a ∪ supp b ∪ supp h ∪ supp g)
   obtain ⟨q, hq⟩ := frame g u
   refine ⟨B, y, q, u, rfl, hd, join_comm hq, trivial, ?_, False.elim⟩
-  exact (pair_empty (sig.etrg f) y q).subset.trans (Finset.empty_subset _)
+  exact (pair_empty f y q).subset.trans (Finset.empty_subset _)
 
 end Silmaril.SSA.AssertionFlowcharts.ActiveLoop.Proofs

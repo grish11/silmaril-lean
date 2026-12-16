@@ -46,28 +46,31 @@ private theorem no_stop {t : Tree S.R X} (r : Path p t i (some x) j) : ¬ Stops 
 /-- A mediator can shift the clock. At a bounded clock it has only
 finitely many inputs. Determinism of the selected path bounds its
 output clock, without bounding the number of loop rounds. -/
-private theorem bounded [Finite X] (n : ℕ) :
-    ∃ l, ∀ x i z j, Path p (m x) i (some z) j → i ≤ n → j ≤ l := by
+private theorem bounded {P : X → ℕ → Prop}
+    (fin : ∀ n, ∃ s : Finset X, ∀ a i, P a i → i ≤ n → a ∈ s) (n : ℕ) :
+    ∃ l, ∀ x i z j, P x i → Path p (m x) i (some z) j → i ≤ n → j ≤ l := by
   classical
-  let _ := Fintype.ofFinite X
-  let cost (a : X × Fin (n + 1)) :=
+  obtain ⟨s, hs⟩ := fin n
+  let cost (a : X × ℕ) :=
     if h : ∃ k z, Path p (m a.1) a.2 (some z) k then h.choose else 0
-  refine ⟨Finset.univ.sup cost, fun x i z j q h => ?_⟩
-  let a : X × Fin (n + 1) := (x, ⟨i, by omega⟩)
+  refine ⟨(s ×ˢ (Finset.range (n + 1))).sup cost, fun x i z j hx q h => ?_⟩
+  let a : X × ℕ := (x, i)
   have ex : ∃ k z, Path p (m a.1) a.2 (some z) k := ⟨j, z, q⟩
   have hcost : cost a = j := by
     rw [show cost a = ex.choose by simp only [cost, dite_eq_left ex]]
     exact (det ex.choose_spec.choose_spec q).2
-  rw [← hcost]; exact Finset.le_sup (Finset.mem_univ a)
+  rw [← hcost]
+  exact Finset.le_sup (Finset.mem_product.mpr ⟨hs _ _ hx h, Finset.mem_range.mpr (Nat.lt_succ_of_le h)⟩)
 
-variable {c : X → Tree S.R (Y ⊕ X)} {d : Z → Tree S.R (Y ⊕ Z)} {P : X → Prop}
+variable {c : X → Tree S.R (Y ⊕ X)} {d : Z → Tree S.R (Y ⊕ Z)} {P : X → ℕ → Prop}
 
-theorem loop_sim [Finite X]
-    (inv : ∀ x i a j, P x → Path p (c x) i (some (.inr a)) j → P a)
-    (total : ∀ x i, P x → ∃ z j, Path p (m x) i (some z) j)
-    (eq : ∀ x i, P x → Same p ((c x).bind (Machine.hat m)) ((m x).bind d) i)
-    (hx : P x) : Same p (Tree.dagger c x) ((m x).bind (Tree.dagger d)) i := by
-  let link := fun x i z j => P x ∧ Path p (m x) i (some z) j
+theorem loop_sim
+    (fin : ∀ n, ∃ s : Finset X, ∀ a i, P a i → i ≤ n → a ∈ s)
+    (inv : ∀ x i a j, P x i → Path p (c x) i (some (.inr a)) j → P a j)
+    (total : ∀ x i, P x i → ∃ z j, Path p (m x) i (some z) j)
+    (eq : ∀ x i, P x i → Same p ((c x).bind (Machine.hat m)) ((m x).bind d) i)
+    (hx : P x i) : Same p (Tree.dagger c x) ((m x).bind (Tree.dagger d)) i := by
+  let link := fun x i z j => P x i ∧ Path p (m x) i (some z) j
   have h : Matches p c d link := by
     constructor
     · rintro x i z j ⟨hx, q⟩ y k
@@ -90,8 +93,8 @@ theorem loop_sim [Finite X]
       obtain ⟨a, k, r', q'⟩ := hat_step.mp (((eq x i hx).exits ..).mpr ((after q).mpr r))
       exact ⟨a, k, ⟨inv _ _ _ _ hx r', q'⟩, r'⟩
     · intro n
-      obtain ⟨l, hl⟩ := bounded (p := p) (m := m) n
-      exact ⟨l, fun _ _ _ _ h => hl _ _ _ _ h.2⟩
+      obtain ⟨l, hl⟩ := bounded (p := p) (m := m) fin n
+      exact ⟨l, fun _ _ _ _ h => hl _ _ _ _ h.1 h.2⟩
     · exact fun n => ⟨n, fun _ _ _ _ r => le_trans (mono r.2)⟩
   obtain ⟨z, j, q⟩ := total x i hx
   have r : link x i z j := ⟨hx, q⟩

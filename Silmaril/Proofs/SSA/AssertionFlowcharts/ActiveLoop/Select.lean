@@ -63,12 +63,13 @@ variable [∀ k, Nominal ℕ (S.Arg k)]
 
 theorem chosen_step (hc : Supports (↑(Finset.range n) : Set ℕ) (Tree.node a κ))
     (h : select M a n = some (b, k)) :
-    ∃ B, M.Step (.node a κ) (cell n) B (κ b) (cell (n + k + 1)) ∧
+    ∃ B, Disjoint B (Finset.range n) ∧ B ⊆ Finset.range (n + k + 1) ∧
+      M.Step (.node a κ) (cell n) B (κ b) (cell (n + k + 1)) ∧
       Supports (↑(Finset.range (n + k + 1)) : Set ℕ) (κ b) := by
   obtain ⟨O, B, he, hb, hs, hd, hk⟩ := chosen h
   have q : M.StepN (.node a κ) (cell n) B (supp (b, cell (n + k + 1))) (κ b) (cell (n + k + 1)) :=
     ⟨a, κ, O, b, rfl, he, hb, hs, ⟨_, hc, hd⟩, by simp [supp_cell], rfl, rfl⟩
-  refine ⟨B, q.step, fun π hh => q.supports hc π (fun x hx => hh x ?_)⟩
+  refine ⟨B, hd, hs.trans hk, q.step, fun π hh => q.supports hc π (fun x hx => hh x ?_)⟩
   rcases Finset.mem_union.mp hx with hx | hx
   · exact Finset.range_mono (by omega) hx
   · exact hk hx
@@ -76,15 +77,17 @@ theorem chosen_step (hc : Supports (↑(Finset.range n) : Set ℕ) (Tree.node a 
 variable {c : Tree S.R X} {j : ℕ} {x : X}
 
 theorem exits (hc : Supports (↑(Finset.range n) : Set ℕ) c) (h : Path (select M) c n (some x) j) :
-    ∃ B, M.Exits c (cell n) B x (cell j) := by
+    ∃ B, Disjoint B (Finset.range n) ∧ B ⊆ Finset.range j ∧ M.Exits c (cell n) B x (cell j) := by
   generalize he : some x = z at h
   induction h with
-  | ret => obtain rfl := Option.some.inj he; exact ⟨∅, .ret ..⟩
+  | ret => obtain rfl := Option.some.inj he; exact ⟨∅, by simp, by simp, .ret ..⟩
   | bot => cases he
-  | node sel _ ih =>
-    obtain ⟨_, s, hs⟩ := chosen_step hc sel
-    obtain ⟨_, r⟩ := ih hs he
-    exact ⟨_, .step s r⟩
+  | node sel h ih =>
+    obtain ⟨B, hd, hb, s, hs⟩ := chosen_step hc sel
+    obtain ⟨A, ha, hj, r⟩ := ih hs he
+    refine ⟨B ∪ A, Finset.disjoint_union_left.mpr ⟨hd, ?_⟩, ?_, .step s r⟩
+    · exact ha.mono_right (Finset.range_mono (by omega))
+    · exact Finset.union_subset (hb.trans (Finset.range_mono (mono h))) hj
 
 private theorem last {c d e : Tree S.R X} {u v w B}
     (h : M.Reaches c u d v) (q : M.Step d v B e w) : M.Reaches c u e w := by
@@ -112,7 +115,7 @@ theorem total (hc : Supports (↑(Finset.range n) : Set ℕ) c)
     | some O =>
       have ne : O ≠ ∅ := fun h => nb ⟨_, _, _, _, r, rfl, he.trans (congrArg some h)⟩
       obtain ⟨⟨b, k⟩, sel⟩ := selected he (Set.nonempty_iff_ne_empty.mpr ne)
-      obtain ⟨B, s, hs⟩ := chosen_step ht sel
+      obtain ⟨B, _, _, s, hs⟩ := chosen_step ht sel
       exact .inr ⟨B, _, _, s, i + k + 1, rfl, hs, last r s,
         fun ⟨x, j, q⟩ => no ⟨x, j, .node sel q⟩⟩
 
