@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.ConcurrentCompleteness.Holed.Defs
 import Silmaril.Proofs.SSA.ConcurrentCompleteness.Holed.Contexts
 import Silmaril.Proofs.SSA.ConcurrentCompleteness.Holed.Map
+import Silmaril.Proofs.SSA.ConcurrentCompleteness.Regions
 
 /-! A common marker in Neel Krishnaswami's standard model. Neither the
 signature nor the class of tests is extended by the proof. -/

@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.ConcurrentCompleteness.Thms
+public import Silmaril.SSA.ConcurrentCompleteness.Defs
 
 /-!
 # Replacing new-lock annotations in Neel Krishnaswami's thread trees
