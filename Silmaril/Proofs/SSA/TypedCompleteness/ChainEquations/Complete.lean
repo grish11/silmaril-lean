@@ -57,4 +57,11 @@ theorem equation_iff (hr : Chain r) (hs : Chain s) :
   cases L
   exact derive hr hs ((Chains.typing_iff hr).mpr ht) ((Chains.typing_iff hs).mpr hu) hm
 
+theorem support_iff (hr : Chain r) (hs : Chain s) {k : ℕ}
+    (hk : ∀ γ w, w ∈ P.sat γ → ((supp γ ∪ supp w) \ w.dom).card ≤ k) :
+    EqReg L r s P ↔ Der (specs N) (effects N) (.eqReg L r s P) := by
+  refine ⟨fun h => (equation_iff hr hs).mpr ⟨?_, ?_, of_valid hr hs h⟩, fun h => Existing.Proofs.sound h⟩
+  · exact ⟨k, fun γ w hw => Chains.of_support hr h.1.typ hw (hk γ w hw)⟩
+  · exact ⟨k, fun γ w hw => Chains.of_support hs h.2.1.typ hw (hk γ w hw)⟩
+
 end SSA.TypedCompleteness.ChainEquations.Proofs
