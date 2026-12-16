@@ -43,4 +43,45 @@ inductive Tracked : Site.J N → Prop
       Tracked s.equation
   | certified (s : Site N) : Producer s.Q s.c s.P → Tracked s.left → Tracked s.right → Tracked s.equation
 
+/-! ## A collision on a disabled input -/
+
+namespace Test
+noncomputable section
+
+abbrev flag : sig.Ty := .sum .unit .unit
+abbrev params : Ctx sig := [flag, Addr]
+
+/-- Keep the address for a left flag. Return the new witness for a right flag. -/
+def choose : Tm sig .pure (Addr :: params) Addr :=
+  .case (.var (.s .z)) (.var (.s (.s (.s .z)))) (.var (.s .z))
+
+variable (N)
+
+def input : Assn (model N) params := (Assn.eqTop (.inl .unit)).and .emp
+def post : Assn (model N) (Addr :: Addr :: params) := (Assn.eqTop choose).and .emp
+
+def keep : RTm (model N) params (.arr Addr) .reg := .app .stoup (.var (.s .z))
+
+/-- The producer inhales a location on the empty heap and ignores it. -/
+def site : Site N where
+  Γ := params
+  A := Addr
+  l := .arr Addr
+  L := .arr Addr .top .one
+  P := input N
+  F := .emp
+  Q := post N
+  c := .inhale Addr .emp (keep N).wk
+  r := .app .stoup (.var .z)
+  ε₀ := .one
+  ε₁ := .one
+  ε₂ := .none
+  nb := trivial
+  exactPre := fun _ _ h _ k => h.2.trans k.2.symm
+  uniquePost := ⟨fun _ _ _ _ _ h k => h.2.trans k.2.symm,
+    fun _ _ _ _ _ _ _ _ _ _ h k => h.1.trans k.1.symm⟩
+
+end
+end Test
+
 end SSA.BasePreservation.Live
