@@ -133,6 +133,100 @@ inequality for every raw choice of spelling. With b known, the
 guard can lend b as a free name. Thus `empty_known_insufficient`
 refutes transfer to §8.7 from K empty alone.
 
+### Agreement for whole threads
+
+[`plain`](Aware/Defs.lean) changes the signature of a §8.8 tree.
+It maps takes to §8.7 takes, gives to exhales and ordinary
+actions to the same heap actions. It preserves all replies.
+`plain_section` identifies the two section trees under this map.
+
+Suppose the original tree and the final reply/heap post Q have
+finite supports s and t. P can be arbitrary. The §8.8 pre
+`kn P` admits **all initial finite known sets K**. The post
+`knPost Q` forgets the final K.
+
+- [`plain_implies_tracked`](Forget/Thms.lean) transfers the §8.7
+  triple to §8.8 whenever the mapped actions satisfy the pinned
+  `TAct` discipline. In particular, ordinary allocation and
+  guards with unbounded hidden names can both occur.
+- `covered_iff` gives **both directions** when gives are
+  determinate and `Acts (coveredAct alloc D) c` holds. Choose
+  one row for the entire tree. `covered_section`, `Acts.bind`
+  and `Acts.dagger` construct action proofs.
+- [`covered_elim`](Aware/Thms.lean) needs just one successful
+  choice of K per initial heap p in P. The last column states
+  the requirement for this weaker premise.
+
+| Mode | Ordinary actions | Heaps k on every take of F | Sufficient K |
+| --- | --- | --- | --- |
+| `false`, D empty | All except allocation | Arbitrary | Contains s ∪ t ∪ supp p |
+| `true`, finite D | All | supp k ⊆ D ∪ supp F | Contains D |
+
+Heap support includes names stored **as values**. A bound on
+locations alone need not satisfy the second row. These are
+sufficient conditions. For a single bracketed heap body,
+`readings_iff` allows both allocation and unbounded hidden names.
+
+In the [proof of elimination](../../Proofs/SSA/RALockTranslation/Aware.lean)
+each framed §8.7 step moves to the private heap. Its reply and
+resulting heap must be reproducible in §8.8. In the first row,
+knowledge keeps up with the names used by the thread, and fresh
+take binders enter K. In the second row, D already covers hidden
+names. Allocation binders are chosen fresh for K and remain
+outside K. In the [other direction](../../Proofs/SSA/RALockTranslation/Forget.lean)
+a take projects to a take with no binder. An ordinary action
+projects with its original binder. Both proofs use stepwise safety
+and allow loops and transfers without a matching give or take.
+
+`covered_plan` transfers the all-K triple to an RA thread when
+`plain c` has a [plan](#branches-and-loops-across-transfers) and
+the exit reservation predicate has uniform finite support.
+For two clients apply `covered_all` to each and use `plan_parallel`.
+The balance requirements of the RA plan still apply.
+
+### Allocation before acquisition
+
+Can the all-K premise replace the §8.7 premise for *every* balanced
+RA plan? **No, even for a single lock with a fixed one-cell domain.**
+This is a new counterexample to extending `readings_iff` past its
+section boundary. It uses Krishnaswami's original `RA.cellInv x`.
+
+The [program](Collision/Defs.lean) allocates a private cell b with
+value 1, takes the lock, reads x and releases the lock. The post
+`privateFresh` says the final private heap has just that cell and
+the returned value differs from the pointer b. The code is supported
+by {x}, and the post by the empty set. `allocation_plan` checks
+the two blocks, with no lock held between them or on exit.
+
+| Machine | What the client can conclude |
+| --- | --- |
+| [§8.8 heap](Collision/Thms.lean) | `allocation_known` proves the post from the empty heap for every initial K. Allocation avoids K and **leaves K unchanged**. If x stores b, the take would have to bind b, which already belongs to the private heap's support. |
+| [§8.7 heap](Collision/Thms.lean) | `allocation_plain` refutes the post. A fitting loan can be x ↦ b. `cell_hidden` shows why no finite D covers the hidden names of this invariant. |
+| [Local RA](PrivateAlias/Thms.lean) | For distinct τ, l and x, `allocation_alias_exit` constructs an exit returning b from the private zero view at τ. The allocated b and both temporary view keys are distinct and can avoid any finite set. `allocation_ra` refutes the translated triple both with and without retirement. |
+| [Named RA](GlobalAlias/Thms.lean) | If x already has a history when the **same tree** starts, `named_allocation_read` proves that every uninterrupted exit returns a message payload from that history. Its names avoid **all** the binders. Visibility at the lock view forces the latest value. |
+
+The local witness selects the loan **after** allocating. Its payload
+may refer to the new key because the history domains are disjoint.
+Renaming the private cell and reply together preserves their equality.
+The named machine allocates in the whole store. Every old message,
+including its published view, contributes names to that store's
+support. More generally, `binders_avoid_message` protects those
+names through any completed registered run, including interleavings.
+A peer could add a message, so the conclusion about which payload
+is read needs the separate execution premise.
+
+For other clients, [`borrow_local`, `return_local` and
+`reserved_read_exit`](ReservedRead/Thms.lean) work with any registered
+guard, its designated reply and any **given** compatible owners.
+The read can address either heap. The chosen return restores the
+private heap at τ and the two temporary binders can avoid any
+finite set. In the named machine, `allocation_borrow_read` gives
+the exact set of possible read replies after an allocation and
+successful adjacent borrow, for a cell initially visible at the
+lock key. It needs no currency at other cells. See the
+[exact named outcomes](#exact-outcomes-of-a-named-critical-read)
+for the converse and the stale-view case.
+
 ## Recovering heap triples for guarded reads
 
 [Read](Read/Thms.lean) proves a converse for the critical section
@@ -449,6 +543,50 @@ certify that a thread owns the invariant.
   at **the same key ρ** gives just the new value. The example below
   constructs such a frame.
 
+### Exact outcomes of a named critical read
+
+[`named_read_iff`](NamedRead/Thms.lean) describes a whole
+`reservedBlock g τ [i] [i] (headRead x)` running without peer
+steps on the pinned `lockMachine g.locks`. Start with a
+well-formed store, a known set of free locks F, views U and T
+at the distinct caller and lock keys, and a history H at x.
+There is **no premise that either view is current**.
+
+1. Lock i must be free. Acquisition advances the caller to U ⊔ T.
+2. Choose any occupied timestamp t of H at or after
+   max(U.ts x, T.ts x). If that message contains payload v and
+   published view V, the read returns v and imports V.
+3. Release leaves **both** keys at U ⊔ T ⊔ V. All other cells,
+   every history and the initial free bits are unchanged.
+
+These conditions are necessary and sufficient for the given reply
+**and final store**, up to the names of the temporary copies.
+`named_read_store` extracts the message from any exit.
+`named_read_message` realizes each choice with two distinct
+binders fresh for any prescribed finite set. If either input
+view already sees the last message, only that timestamp qualifies.
+If both are stale, taking the lock alone need not force the newest
+message. The test works even without an ownership split. A valid
+split in which the lock owns x gives currency via `visible_in_frame`.
+
+For a concrete failure of currency, [`stale_lock`](NamedRead/Thms.lean)
+uses the [unlocked write](../SeparationComparison/History/Thms.lean)
+from `compare_delivery`. Here the raw writer bypasses the lock
+while its bit is free. The lock and reader both still see timestamp
+zero at x. From the same successor of that write, a complete named
+critical section can return either payload. The bit alone does not
+maintain the ownership invariant. In `compare_delivery` the writer
+holds the lock and publishes its view before the next acquisition.
+
+Well-formedness supplies a message at the larger input timestamp
+(`merged_message`). Thus [`named_read_completes`](NamedRead/Thms.lean)
+reduces **existence of an uninterrupted exit** to membership in F.
+For the one-cell [allocation example](#allocation-before-acquisition),
+[`named_allocation_iff` and `named_allocation_completes`](NamedAllocation/Thms.lean)
+give exactly the same payload and completion tests. The additional
+private history remains in this second program. Neither test
+asserts lock fairness or bounds the time to a scheduled exit.
+
 ## Histories and the limits of heap assertions
 
 - [`history_prefix`, `scheduled_prefix`](Growth/Thms.lean) work even
@@ -478,9 +616,10 @@ certify that a thread owns the invariant.
 - A plan can choose among registered transfers at run time.
   It cannot create new lock families, return a lock without
   a reservation or use arbitrary ghost actions in a heap block.
-  It transfers §8.7 contracts. The all-K bridge to §8.8 is for
-  a single section. It does not cover knowledge-dependent posts
-  or equate known-name states.
+  It transfers §8.7 contracts. For §8.8 use the section rule or
+  the [whole-thread criteria](#agreement-for-whole-threads).
+  Knowledge-dependent posts and equality of known-name states
+  are outside these results.
 - The global state must split in the well-formed RA algebra. Disjoint
   keys alone do not make all views fit. A private view cannot share its
   key with a represented location. A held lock can block.
@@ -579,6 +718,72 @@ example (F : Fam ℕ Unit (Heap ℕ)) (hf : F.Determinate)
     (raLockM ℕ (Val ℕ) One).Triple (locked (El := One) (i := ()) (resource 0 F) 0 c 1)
       (pre 1 (SepAlg.star P (zeros ℕ))) (result (SepAlg.starPost Q (zeros ℕ))) :=
   (translate_retired 0 1 hf hs ht (untrack_section hf hs ht h)).triple
+
+#print axioms plain_implies_tracked
+#print axioms covered_iff
+#print axioms covered_plan
+
+-- The list can lend an arbitrary hidden name, even on the second take.
+example (Q : Set (Val ℕ × Heap ℕ)) (t : Finset ℕ) (ht : Nom.Supports (↑t : Set ℕ) Q) :
+    let c := trackedSection (LockNames.listFam (2 : ℕ)) (headRead 2)
+    let d := c.bind fun _ => c
+    (tracked ℕ).Triple d (Machine.kn {Heap.empty}) (Machine.knPost Q) ↔
+      (heapThreads ℕ).Triple (plain d) {Heap.empty} Q := by
+  let c := trackedSection (LockNames.listFam (2 : ℕ)) (headRead 2)
+  have hc : Machine.Acts (coveredAct false ∅) c :=
+    covered_section (LockNames.listFam_determinate 2)
+      (fun _ => Machine.Acts.op (by intro e; cases e)) (by simp)
+  have hs := supports_trackedSection (LockNames.listFam (2 : ℕ)) (supports_headRead 2)
+  have hd := Tree.supports_bind (d := fun _ => c) hs (fun π h _ => hs π h)
+  rw [Set.union_self] at hd
+  exact covered_iff (hc.bind (fun _ => hc)) hd ht
+
+#print axioms allocation_alias_exit
+#print axioms named_allocation_read
+
+-- The post ignores knowledge. It compares the pointer read from cell 2
+-- with the address of the sole private cell. Both blocks relinquish all locks.
+example (r : Bool) :
+    let g := cellRegistry (0 : ℕ) 2
+    let c := allocateThenTake (2 : ℕ)
+    let d := reservedAllocateThenTake 0 1 (2 : ℕ)
+    Plan g 1 r ∅ (fun _ => ∅) (plain c) d ∧
+      (tracked ℕ).Triple c (Machine.kn {Heap.empty}) (Machine.knPost (privateFresh ℕ)) ∧
+      ¬ (heapThreads ℕ).Triple (plain c) {Heap.empty} (privateFresh ℕ) ∧
+      ¬ (raLockM ℕ (Val ℕ) One).Triple d (carry g 1 r {Heap.empty} ∅)
+        (carried g 1 r (privateFresh ℕ) (fun _ => ∅)) :=
+  ⟨allocation_plan 0 1 2 r, allocation_known 2, allocation_plain 2,
+    allocation_ra (by decide) (by decide) (by decide) r⟩
+
+-- Every bound name, including the allocation result, is excluded
+-- if the initial global store already has a history at 2.
+example {w : RA.WStore ℕ (Val ℕ)} {y : RA.WStore ℕ (Val ℕ) × Free Unit}
+    {H : RA.Hist ℕ (Val ℕ)} {B : Finset ℕ} {a : ℕ}
+    (hx : w.val.val 2 = some (.hist H))
+    (e : (Machine.lockMachine (cellRegistry (0 : ℕ) 2).locks).Exits
+      (reservedAllocateThenTake 0 1 2) (w, Free.some {()}) B (.name a) y) : a ∉ B := by
+  have h := (named_allocation_read hx e).2.1
+  simpa [Val.supp_name] using h
+
+#print axioms named_read_iff
+#print axioms named_allocation_completes
+
+-- Cell 2 already points at 3 in the named store. The lock and
+-- caller have zero views at 0 and 1. A complete execution exists.
+example (D : Finset ℕ) :
+    let h := Heap.single (2 : ℕ) (.name 3)
+    let w : RA.WStore ℕ (Val ℕ) := ⟨initial {0, 1} h, initial_wf _ _⟩
+    ∃ B y, Disjoint B (insert 3 D) ∧
+      (Machine.lockMachine (cellRegistry 0 2).locks).Exits
+        (reservedAllocateThenTake 0 1 2) (w, Free.some {()}) B (.name 3) y := by
+  let h := Heap.single (2 : ℕ) (.name 3)
+  let w : RA.WStore ℕ (Val ℕ) := ⟨initial {0, 1} h, initial_wf _ _⟩
+  let H := RA.Hist.empty.add 0 (Val.name (3 : ℕ), RA.View.zero (𝔸 := ℕ))
+  have hu : w.val.val 1 = some (.view RA.View.zero) := by simp [w, initial]
+  have ht : w.val.val 0 = some (.view RA.View.zero) := by simp [w, initial]
+  have hx : w.val.val 2 = some (.hist H) := by simp [w, initial, h, H, Heap.single_val]
+  apply (named_allocation_iff (by decide) hu ht hx (insert 3 D)).mpr
+  exact ⟨by simp, 0, RA.View.zero, by simp, by simp [H]⟩
 
 #print axioms guarded_read_exit
 #print axioms guarded_read_fault
@@ -734,4 +939,25 @@ example :
   obtain ⟨s, _, raw, ⟨C, B, z, hand⟩, sync⟩ :=
     compare_delivery (by decide) (by decide) (by decide) 7 9 hj key
   exact ⟨s, C, B, z, hand, raw _ (.inl rfl), fun b => (sync C B z hand ∅ b).trans (and_iff_right rfl)⟩
+
+#print axioms stale_lock
+
+-- An unsynchronized writer at 1 leaves *both* the lock at 0
+-- and the reader at 2 stale. The free bit by itself gives no
+-- currency. No ownership split is asserted after the write.
+example (D : Finset ℕ) :
+    let g := cellRegistry (0 : ℕ) 3
+    ∃ w : RA.WStore ℕ (Val ℕ), ∀ v, v = Val.num 7 ∨ v = Val.num 9 →
+      ∃ B z, Disjoint B D ∧ (lockMachine g.locks).Exits
+        (reservedBlock g 2 [()] [()] (headRead 3)) (w, Free.some {()}) B v z := by
+  let h := Heap.single (3 : ℕ) (.num 7)
+  let f : RA.WStore ℕ (Val ℕ) := ⟨initial {0} Heap.empty, initial_wf _ _⟩
+  let w : RA.WStore ℕ (Val ℕ) := ⟨initial ({1, 2} ∪ {0}) (h.union Heap.empty), initial_wf _ _⟩
+  have hj : Join (SeparationComparison.History.initial 1 2 3 7) f w :=
+    initial_join {1, 2} {0} h Heap.empty (by simp [h, Heap.single, Heap.set, Heap.empty])
+  have key : f.val.val 0 = some (.view RA.View.zero) := by simp [f, initial]
+  obtain ⟨s, _, choices⟩ := stale_lock (by decide) (by decide) (by decide) 7 9 hj key rfl D
+  refine ⟨s, fun v hv => ?_⟩
+  obtain ⟨B, z, hd, ex⟩ := choices v hv
+  exact ⟨B, _, hd, ex⟩
 ```

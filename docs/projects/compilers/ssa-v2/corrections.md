@@ -475,13 +475,28 @@ followed by remapping its back edges with the second body at
   feedback type. No uniform bound on successors, branching
   restriction on environment moves, locality or name retention
   is required.
-  See also the [results published after the replay](README.md#results-published-after-the-replay).
-- [ ] **Conjecture** Under locality and the round equation,
-  does forward divergence transfer with infinitely many
-  successor classes? The first counterexample violates
-  locality. The second separates only infinite interaction.
-  To apply the finite result to a concrete machine, check
-  the actual successor classes, including ghost replies.
+  [`choices_at` and `critical_choices`](../../ssa-local-divergence.md)
+  narrow a potential failure to infinitely many relevant
+  nominal outcomes of one active instruction. Reachability
+  starts at the switched pool in a source context.
+- [x] **Negative** [Autonomous divergence with local actions](https://github.com/hiloopai/silmaril-lean/blob/0951e1770744817bb0a09d73e06d593abca6b0ac/docs/projects/ssa-local-divergence.md#counterexample-with-a-shared-lock).
+  `SSA.LocalDivergence.Relay.counterexample` satisfies
+  `UnifHyp` and full two-way projected round equivalence.
+  A shared lock links workers using a key that the projection
+  drops. `source_growth` gives one infinite run with no
+  environment moves. `target_not_divAt` excludes every
+  target schedule there. `reverse_loop` still holds.
+  The local pick instruction offers infinitely many nominal
+  alternatives. This witness is a pool tree. The earlier
+  valid closed labels separate infinite marks only.
+- [ ] **Comparison** Test divergence transfer at directly
+  typed labels in the standard machine. The pool-tree witness
+  uses a new instruction and supplies no such typing.
+  To instantiate `transfer_divAt`, check finite alternatives
+  at live instructions, including ghost replies. The
+  [standard signature](../../../../Silmaril/SSA/Krishnaswami/Std/Sig/Thms.lean)
+  itself has only the four heap operations and binary choice.
+
 Subsequently `3da96ed` imports the uniformity topics.
 `0d57e4e` gives Krishnaswami’s proof of
 `SSA.Ref.poolLaw_forkFork` with the revised safety rules via
@@ -726,9 +741,34 @@ also distinguishes the new Silmaril consequences.
 | RA-Q | The six action-tree laws in `RA/LawsTree` compare **erased** ends at current views with a fixed frame and the specified ownership and name bounds. `commute_alloc_names` refutes dropping the name condition. `rSafeD_write_write_iff` uses lifted assertions and posts to delete or insert a preceding write even in the safety test with changing frames. |
 
 The [six negative tests](comparisons/ra.md#the-six-heap-equations-at-exact-stores)
-use exact outcomes of a different machine. General equivalence
-beside changing frames (RA-G), the iGPS comparison (RA-F),
-whole-lock views (RA-V) and a pool comparison retaining
-history data (RA-O) remain separate questions.
+use exact outcomes of a different machine. New Silmaril results
+for the **later** history machine answer the following questions.
+
+| Question | Evidence and limit |
+| --- | --- |
+| [Whole-lock views (RA-V)](../../../../Silmaril/SSA/RAVLock/README.md) | `Lock.rinv_insufficient` refutes the snapshot assertion for arbitrary annotations. `Tracked.reaches` gives a backed annotation, up to names, along finite prefixes from a closed return-safe start with current owned memory and compatible frame. A whole owner already dominates the free lock’s publication. Its acquire leaves its view unchanged. Release can publish a larger view. |
+| [Open pools (RA-O)](../../../../Silmaril/SSA/RAVPool/README.md) | `OpenPool.Calibrated.shows_iff` compares full public ends, coverage, divergence and infinite marked moves by simulations of the history states. `refines_iff` and `related_iff` need currency, known support, monotone stop posts and safety. Environments cannot distinguish realizations by hidden histories. See the [later raw-publication counterexample](README.md#results-published-after-the-replay). |
+| [History compression (RA-F)](comparisons/ra-f.md) | `SSA.RAF.trace_iff` and `reachesFault_iff` compare finite non-atomic action and fork schedules with globally fresh allocation, hidden initialization and translated clocks. The comparison preserves the possibility of a first fault after the same prefix. Splitting allocation from initialization can change fork behavior. |
+
+For [closed programs (RA-F)](https://github.com/hiloopai/silmaril-lean/blob/a5729ba7b7bf7594369861f6b41c05b30d21d247/docs/projects/compilers/ssa-v2/comparisons/ra-programs.md),
+`SSA.RAF.Program.region_agrees` compares every closed standard
+region from empty memory and one main thread. Compact RAV and
+a non-atomic archive agree on reachable faults, possible divergence
+and returns tested by equivariant predicates on the value and erased
+heap. A fault on any run collapses `outR`. No CSL derivation is
+required. Freshening matches compact runs against the archive's
+globally reserved names. Each allocation hides the marker and first
+data write together.
+
+**Negative** `Initialization.exposure_distinguishes` moves a fork
+between the marker and the first write. Neither program reads early.
+Only the delayed program can fault **after** initialization. The
+child inherited the marker clock and its write conflicts with
+the parent's first data write. The private translation is intact.
+[Guarded Sail programs](integration.md#memory-and-races) use
+a different observation and fixed names.
+
+General changing-frame equivalence (RA-G), history-sensitive observers,
+atomics and unrestricted λRN programs remain separate questions.
 The pinned import stays `Silmaril.SSA.Krishnaswami.Thms`.
 The original source replays in this guide end at `eedafd0`.

@@ -1,5 +1,8 @@
 # Concurrent λ_lab
 
+For later proofs and changes to the open items below, see
+[**current coverage**](current.md).
+
 Neel Krishnaswami designates the concurrent notes (`concurrent/README.md`) as the current
 specification. Use the numbered statements in §6 (`concurrent/theorems.md`) and the actual
 hypotheses in Lean when the overview tables in the notes disagree.
@@ -174,10 +177,26 @@ a separate interpretation of that relation.
   either typing still needs `roInv`. The example leaves
   [standard sequential lifting](assertions.md#refinement)
   and the standard threaded `BasicEq` theorem above intact.
-- [ ] **Conjecture** Does full lifting including pure
-  uniformity hold at the original standard threaded heap
-  specifications and axioms? Test countable carriers with
-  weaker contracts separately.
+- [x] (S8) [Standard heap and full equality](../ssa-uniform-exits.md).
+  `Uniform.heap_reg` recovers a partial typing from either
+  endpoint typing. `heap_lab` resets entry promises.
+  `heap_iff` reduces the two-sided region equation at either
+  flag to one label loop rule. `heap_measured` derives it
+  with a decreasing variant and a basic commuting square.
+  `Stages.joined` uses the rewrite under join.
+  `Scheduler.no_variant` excludes the variant for an
+  inhabited scheduler cycle even after a body rewrite.
+- [x] (S8) **Negative** [The actual standard threaded heap](https://github.com/hiloopai/silmaril-lean/blob/a5729ba7b7bf7594369861f6b41c05b30d21d247/docs/projects/compilers/ssa-heap-cycles.md).
+  Adding one unused block to a scheduler cycle preserves
+  λ_lab equality and common-grade partial typings, even at
+  emp. `Cycles.equation_iff_empty` admits the inner equation
+  exactly at an unsatisfiable input. `not_regionS8` and
+  `not_loopS8` refute both principles at flag `false`.
+  The proof covers all inner detours, including effect transfer.
+- [ ] **Conjecture** Test the standard outer flag separately.
+  `cancel_lock_iff` breaks the separating invariant using a
+  derivable outer lock equation. `padded_no_total` also
+  leaves the case of two standard total typings separate.
 - [x] (S9) **Negative** `Choice.nonconservative` uses two
   interpretations of a pure choice symbol. No custom region axiom
   is required. `reflect_region` and `reflect_label` exclude
@@ -458,11 +477,28 @@ but does not compare their observations.
   `standard_commute` excludes free. `standard_past`
   covers all five standard actions. Both give `TEqAt`
   and `PoolEqAt` for valid endpoints with threaded tails.
-- [ ] **Conjecture** Are these §4.8 equations derivable
-  using the original threaded rules? Neither general
-  schema is a constructor of `CLaw` or `Std.ax`.
-  The [moving-frame proof](comparisons/parallel.md)
-  alone supplies no syntactic derivation.
+- [x] (L1) [Derivations under two additional rules](comparisons/contexts.md#laws).
+  `ActionRules.exchange` and `absorb` build the endpoint
+  typings from a typed suffix. `of_pinned` includes the
+  pinned proofs. `sound`, `mixed` and `ctxEq` validate
+  the extended signature, including effect transfer.
+- [x] **Negative** Removing `NoFree` from exchange fails
+  even with precise havoc at an independent cell.
+  `FreeGuard.sequential` gives agreement at every fixed
+  frame, but an intermediate frame can fit in only one
+  order. `separated`, `not_pinned` and `not_derivable`
+  exclude open refinement in that direction and equations
+  at either flag in both tables. `repeated` still derives
+  absorption on this input in the extension.
+- [x] (L1) [Original concurrent table](https://github.com/hiloopai/silmaril-lean/blob/a5729ba7b7bf7594369861f6b41c05b30d21d247/docs/projects/compilers/ssa-v2/comparisons/havoc-derivations.md).
+  `read_commute` and `read_past` derive both laws with
+  a precise reset part, independent read contract and
+  suffix typed at the separated post. `free_past`
+  derives absorption when the reset predicate entails one
+  named cell. Both flags and arbitrary remainders work.
+- [x] **Additional pinned derivations.** See the
+  [table by action and flag](#havoc-in-the-original-concurrent-table)
+  for later proofs and the remaining cases.
 - [x] (L3a,b,c,e) `PiSafe` checks generators, segments and
   continuations. Read-only preserves the part and obligation.
   Duplication and commutation need unit exit effect. Discard
@@ -502,6 +538,51 @@ but does not compare their observations.
   `dead_up_to` replaces the receiver on **both** sides.
   The original receiver need not ignore the cell. These
   syntactic rules use substitution-closed laws.
+
+### Havoc in the original concurrent table
+
+This L1 addendum includes the [derivations](comparisons/havoc-derivations.md)
+through [#12655](https://github.com/hiloopai/silmaril-lean/pull/12655).
+Import `Silmaril.SSA.HavocDerivations.Thms`. Names below are in
+`SSA.HavocDerivations`. Use `CDer` with `Std.specs`, `Std.eff`
+and `Std.ax`, a precise reset predicate `Q` separate from the primitive's
+input and any concurrent remainder. The suffix needs a partial typing at
+the split postcondition. It may use the response or perform thread operations.
+
+Write `H` for havoc of `Q`, `A` for the action and `r` for the suffix.
+**Exchange** compares `H A r` with `A H r`. **Absorption** compares
+`H A H r` with `A H r`. Weaken `Q` under the action result.
+Both flags work unless indicated. The outer flag (`true`) admits
+the thread and lock laws. The inner flag (`false`) excludes them.
+
+| Input and action | Exchange | Absorption |
+| --- | --- | --- |
+| Any precise part, read | `read_commute`. Unknown contents by `read_any`. | `read_past` or `read_any`. |
+| Write the value already present | `write_same` | `write_same` |
+| Reset part entails emp, any primitive including free | `empty_placement` | `empty_placement` |
+| Reset part entails one named cell, any primitive | `cell_commute_of_ignores` with a suffix equation. Unrestricted free exchange is false. | `cell_past`, including a changing write, choice and free. `repeated` covers the two-cell free counterexample. |
+| Allocate, incoming reset part of size at most one | `alloc_small` | `alloc_small` |
+| Allocate, any uniform finite bound on the incoming part | `alloc_bounded` at the outer flag | `alloc_bounded` at the outer flag |
+
+The allocation bounds leave **refills unrestricted in size**.
+For either placement, `response_iff` reduces derivability for all
+frames and typed suffixes to returning the response in the empty frame.
+
+**Unbounded allocation.** `cover_iff` characterizes covers by one
+existential witness over a standard value type and predicates
+represented by thread formulas. Exactly the uniformly bounded inputs
+admit such a cover. `chains_no_cover` excludes that proof method for
+precise chains of arbitrary length. `alloc_cover` gives one outer
+derivation per size bound. `covers_input` and `pools_of_cover`
+yield validity of both endpoints and open-pool equality on the full
+input. They give neither a single unrestricted proof nor a refutation
+of derivability.
+
+- [ ] **Conjecture** Single allocation derivations for larger inner
+  inputs or unbounded outer inputs. For general precise predicates,
+  decide both placements across changing writes and choice and
+  absorption across free. For a named cell the changing-write and
+  choice exchange tests still need a result for arbitrary suffixes.
 
 ### Thread laws
 
@@ -676,8 +757,30 @@ before composing them.
   entry. An inhale returns the same unit but demands different
   obligation handling at the hole. `covered` gives the repair
   on equivariant, obligation-independent fillings.
-- [ ] **Conjecture** Is representation possible up to the
-  specified observations instead of literal tree equality?
+- [x] (P4/T3) [Observational repair](https://github.com/hiloopai/silmaril-lean/blob/0951e1770744817bb0a09d73e06d593abca6b0ac/docs/projects/compilers/ssa-v2/comparisons/contexts.md#exact-trees-and-scheduler-outcomes).
+  `Observed.represents` covers the counterexample. Read
+  the known owned cell after the choice and select the
+  token at the call. This extra read changes the tree.
+  Scheduler outcomes agree for every valid equivariant
+  region filling and known compatible frame.
+- [x] (P4/T3) [Changing the hole contract](https://github.com/hiloopai/silmaril-lean/blob/a5729ba7b7bf7594369861f6b41c05b30d21d247/docs/projects/compilers/ssa-v2/comparisons/contexts.md#changing-the-hole-contract-throughout-a-safe-program).
+  For the hidden choice, `Reindex.exact_cells` keeps
+  the token with the caller in both branches.
+  `ctxEq_iff` and `represents_iff` compare this and the
+  branch-dependent contract across safe programs, including
+  forks and loops. Exact representability changes. Closed
+  equality and existence of observational representatives
+  coincide. `distinguishes` separates return from divergence.
+  `tail_represents` uses a supported selector on the prefix
+  result and a framed contract check.
+- [x] **Negative** [Three closed tests](https://github.com/hiloopai/silmaril-lean/blob/a5729ba7b7bf7594369861f6b41c05b30d21d247/docs/projects/compilers/ssa-v2/comparisons/contexts.md#which-context-comparison).
+  The same pair agrees in the pinned `Pool.Fill.CtxEq`, in
+  recursive hole trees (`treeCtxEq`) and in all syntactic
+  contexts (`out_context`). The open end sees a different
+  lock formula. Even their conjunction cannot reverse P6.
+- [ ] **Conjecture** Can every typed context be represented
+  up to these observations? The read construction needs
+  a selector and a readiness invariant for its prefix.
 - [x] (T4) [Effect transfer](../ssa-outer-soundness.md).
   Inner equality preserves all three predicates. `region_iff`
   and `label_iff` reflect pool equality into typed equality for

@@ -1,6 +1,7 @@
 module
 
 import Silmaril.SSA.HavocDerivations.Thms
+import Silmaril.SSA.SpawnLaws.Havoc.Thms
 
 /-! Public client of the pinned §4.8 derivations in Neel Krishnaswami's SSA. -/
 
@@ -81,5 +82,92 @@ example (p : Placement) (b : Bool) :
     D (.eqReg b L (p.region Q SEOp.read l r) (.op SEOp.read l (CTm.havoc Q.wk r))
       (input Q (ptAny l) .top)) :=
   read_any p hd (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z) (Fx.le_refl _) (fun _ _ _ => trivial))
+
+-- Return the allocated name. The reset can choose new contents at l.
+example (b : Bool) :
+    let r := response (𝔸 := ℕ) (Γ := Γ) (.base .loc)
+    let L : LTyR (thr ℕ).parts Γ (.arr (.base .loc)) := .arr _ .top Fx.one
+    let part := ptAny (𝔸 := ℕ) l
+    let pre := (liftA T part).star .top
+    let s := CTm.op SEOp.alloc w (CTm.havoc part.wk r)
+    D (.eqReg b L (CTm.havoc part (.op SEOp.alloc w r)) s pre) ∧
+      D (.eqReg b L (CTm.havoc part s) s pre) := by
+  constructor
+  · exact alloc_commute (entails_refl _) (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z)
+      (Fx.le_refl _) (fun _ _ _ => trivial))
+  · exact alloc_past (entails_refl _) (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z)
+      (Fx.le_refl _) (fun _ _ _ => trivial))
+
+-- A write may change the *other* cell. The second reset absorbs the first.
+example (x : Tm sig .pure Γ (.base .loc)) (b : Bool) :
+    let r := response (𝔸 := ℕ) (Γ := Γ) .unit
+    let L : LTyR (thr ℕ).parts Γ (.arr .unit) := .arr .unit .top Fx.one
+    let part := ptAny (𝔸 := ℕ) l
+    let s := CTm.op SEOp.write (.pair x w) (CTm.havoc part.wk r)
+    D (.eqReg b L (CTm.havoc part s) s (input part (ptAny x) .top)) := by
+  have h := cell_past (L := .arr .unit .top Fx.one) (Q := ptAny (𝔸 := ℕ) l)
+    (f := SEOp.write) (v := .pair x w) (e := .unit) (F := .top) (b := b) (entails_refl _)
+    (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z) (Fx.le_refl _) (fun _ _ _ => trivial))
+  rwa [write_preAt] at h
+
+-- The choice result is still returned.
+example (b : Bool) :
+    let t := sig.etrg SEOp.ch
+    let L : LTyR (thr ℕ).parts Γ (.arr t) := .arr t .top Fx.one
+    let part := ptAny (𝔸 := ℕ) l
+    let s := CTm.op SEOp.ch .unit (CTm.havoc part.wk (response t))
+    D (.eqReg b L (CTm.havoc part s) s (input part (((specs ℕ).sp SEOp.ch).preAt .unit .unit) .top)) :=
+  cell_past (entails_refl _) (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z)
+    (Fx.le_refl _) (fun _ _ _ => trivial))
+
+-- The same predicate used in the standard free/havoc example can
+-- grow on refill. Only the smaller incoming part is bounded here.
+open Silmaril.SSA.SpawnLaws.Havoc in
+example (b : Bool) (p : Placement) (w' : Tm sig .pure context (.base .val)) :
+    let Q' := alternatives ℕ
+    let r := response (𝔸 := ℕ) (Γ := context) (.base .loc)
+    let L : LTyR (thr ℕ).parts context (.arr (.base .loc)) := .arr _ .top Fx.one
+    D (.eqReg b L (p.region Q' SEOp.alloc w' r)
+      (.op SEOp.alloc w' (CTm.havoc Q'.wk r)) ((liftA T (first ℕ)).star .top)) := by
+  have size : ∀ γ u, u ∈ (first ℕ).sat γ → u.dom.card ≤ 1 := by
+    rintro γ u rfl
+    simp
+  exact alloc_small p determinate (fun _ _ h => Or.inl h) size
+    (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z) (Fx.le_refl _) (fun _ _ _ => trivial))
+
+-- With thread laws both alternatives are also allowed *at entry*.
+open Silmaril.SSA.SpawnLaws.Havoc in
+example (p : Placement) (w' : Tm sig .pure context (.base .val)) :
+    let Q' := alternatives ℕ
+    let r := response (𝔸 := ℕ) (Γ := context) (.base .loc)
+    let L : LTyR (thr ℕ).parts context (.arr (.base .loc)) := .arr _ .top Fx.one
+    D (.eqReg true L (p.region Q' SEOp.alloc w' r)
+      (.op SEOp.alloc w' (CTm.havoc Q'.wk r)) ((liftA T Q').star .top)) := by
+  have size : ∀ γ u, u ∈ (alternatives ℕ).sat γ → u.dom.card ≤ 2 := by
+    rintro γ u (rfl | ⟨a, c, rfl, rfl, j⟩)
+    · simp
+    · rw [Heap.join_dom j, Finset.card_union_of_disjoint j.1]
+      simp
+  exact alloc_bounded p 2 determinate (entails_refl _) size
+    (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z) (Fx.le_refl _) (fun _ _ _ => trivial))
+
+-- No single value type can list the required keys for every chain.
+example :
+    ¬ ∃ (A : sig.Ty) (φ : FmlIn (thr ℕ) [A, .base .loc]) (U : Assn (model ℕ) [A, .base .loc]),
+      φ.assn = liftA T U ∧ (chains (𝔸 := ℕ)).Entails U.ex :=
+  chains_no_cover
+
+-- Use the increasing cover of derivations on the unbounded predicate.
+-- The judgement on the whole input is semantic and includes both validities.
+example (p : Placement) (v : Tm sig .pure [.base .loc] (.base .val)) :
+    let Q' := chains (𝔸 := ℕ)
+    let r := response (𝔸 := ℕ) (Γ := [.base .loc]) (.base .loc)
+    let L : LTyR (thr ℕ).parts [.base .loc] (.arr (.base .loc)) := .arr _ .top Fx.one
+    let s := p.region Q' SEOp.alloc v r
+    let t := CTm.op SEOp.alloc v (CTm.havoc Q'.wk r)
+    let entry := (liftA T Q').star .top
+    CValidReg L s entry ∧ CValidReg L t entry ∧ PoolEqAt s t entry :=
+  pools_of_cover (fun n => alloc_cover p n chains_determinate
+    (SSA.Std.CDer.exit (ε := Fx.one) .part (.var .z) (Fx.le_refl _) (fun _ _ _ => trivial)))
 
 end SSA.HavocDerivations.Client

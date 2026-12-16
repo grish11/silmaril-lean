@@ -21,8 +21,8 @@ proofs under moving frames. With both endpoint validities,
 standard primitive except free. `Motion.standard_past` includes free.
 `ActionRules.Laws` adds the two schemata as signature rules.
 The derivations below use `CDer (specs 𝔸) (eff 𝔸) (ax 𝔸)` instead.
-They work at both equation flags, including `false`, which disallows
-the laws of threads and locks.
+Unless indicated otherwise, they work at both equation flags,
+including `false`, which disallows the laws of threads and locks.
 
 ## Pinned derivations
 
@@ -64,12 +64,107 @@ Use `Placement.before` versus `.after` for exchange and `.both` versus
 | [`empty_placement`](../../../../../Silmaril/SSA/HavocDerivations/Empty/Thms.lean) | Any primitive, even free, when `Q` entails emp. `erase_empty` generalizes the unused fresh name argument behind `DeterministicRule.exhale_choice` to arbitrary typed suffixes. |
 | `available_iff_emp` | A precise unit refill available next to **every** heap is exactly emp. Apply availability next to a member of `Q`. Precision identifies the two parts of the resulting split. Disjointness forces their domain to be empty. |
 
-No general derivability or independence conclusion for allocation,
-changing writes, scheduler choice or arbitrary multi-cell predicates
-at free follows from these proofs. The read proof uses the specified
-postcondition, which includes equality with the witness. The free
-proof needs no separate precision premise because the named-cell
-predicate determines the split.
+## One named cell
+
+Suppose `Q` entails `ptAny l`. It may restrict the contents, and
+the reset need not restore the old value. The named location makes
+the split precise. [`cell_exhale`](../../../../../Silmaril/SSA/HavocDerivations/Removal/Thms.lean)
+identifies the removal with free and applies `Std.ax.commute` to
+move it across **any** primitive on the separate part. This gives
+two original-signature results.
+
+| Claim | Derivation |
+| --- | --- |
+| §4.8 `cell_past` | Move just the removal of the second reset to the left of the primitive. The first reset is now immediately followed by removal. Cancel it by `havocFree` and move removal back. The suffix can use the primitive response and the restored cell. |
+| §4.11 `cell_commute_of_ignores` | If the suffix satisfies the ignores equation at the split postcondition, insert the second reset by congruence and use `cell_past`. This includes free. The suffix premise matters on the separating example above. |
+
+## Allocation and changes of footprint
+
+[`alloc_commute` and `alloc_past`](../../../../../Silmaril/SSA/HavocDerivations/Allocation/Thms.lean)
+work when `Q` entails `ptAny l`. The suffix can use the returned
+name and both cells. The proof moves the two halves of the reset
+separately.
+
+1. `inhale_alloc` expands allocation into a fresh name and an
+   inhale, then exchanges the two inhales. This works for an
+   **arbitrary** heap predicate, even when it can block.
+2. `exhale_alloc` identifies removal of the restricted cell with
+   free, then commutes free with allocation. The original
+   `Std.ax.commute` supplies the latter step.
+3. Idempotence yields absorption. No step erases the fresh address
+   from the result or requires the release window to be invisible.
+
+There is a stronger result. Suppose the input is `liftA P ∗ F`,
+`P` entails a precise `Q`, and each heap in `P` has domain of
+size at most one. **`alloc_small` derives both laws for havoc of
+`Q`**, even when a refill can have many cells. There is no bound
+on `F` and no requirement to give a location term.
+
+* [`small_exhale`](../../../../../Silmaril/SSA/HavocDerivations/Entry/Thms.lean)
+  moves the removal past any separate primitive. Split off the
+  empty case, open an existential for the address in the one-cell
+  case, then use exhale weakening on each side. Neither program
+  mentions the auxiliary witness.
+* For allocation, combine this with `inhale_alloc`. To derive
+  absorption, exchange at the suffix **including the second
+  reset**, then collapse the adjacent resets after allocation.
+  This applies the size bound only to the incoming part.
+* The client uses [the one-cell and two-cell alternatives](../../../../../Silmaril/SSA/SpawnLaws/Havoc/Defs.lean)
+  from the free example. It starts in the one-cell alternative,
+  allows either on refill and returns the allocated address.
+
+### Using the laws of threads
+
+At flag `true`, **`alloc_bounded` derives both laws for any uniform
+finite bound on the incoming part**. The client takes the bound
+two and admits both alternatives of the example at entry.
+
+| Step | Evidence |
+| --- | --- |
+| Describe the removed heap by a logical witness | [`bounded_cover`](../../../../../Silmaril/SSA/HavocDerivations/Cover/Thms.lean) uses a nested sum and product of units and locations to list up to `n` keys. For each list the separating product of its cell predicates is a standard thread formula. Existential closure describes exactly the heaps of size at most `n`. No equivariant choice of an order on names is required. |
+| Exchange the two local prefixes | [`formula_exhale`](../../../../../Silmaril/SSA/HavocDerivations/Local/Thms.lean) uses [§4.12 commute-local](../../../../../Silmaril/SSA/ThreadLaws/Commute/Thms.lean). Removal is the child, the primitive returns its result in the parent and the join returns emp. Both prefixes are local and totally typed. Stoup and application β give the equation on the original syntax. |
+| Close the witness | `bounded_exhale` narrows both removals to the intersection of the entry predicate and the witnessed formula. Exhale weakening and existential elimination give exchange for the original precise removal with any independent primitive. |
+
+The inhale is outside the two local prefixes. For allocation,
+`inhale_alloc` moves it separately. This argument does not
+classify an inhale as local or assume that it always succeeds.
+
+### Unbounded precise parts
+
+[`cover_iff`](../../../../../Silmaril/SSA/HavocDerivations/Boundary/Thms.lean)
+characterizes the use of **one existential over a standard value
+type** to cover the input by heap predicates represented by thread
+formulas. Such a cover exists exactly when the input parts have a
+uniform size bound. Every key owned by a formula belongs to the
+support of the environment producing it (`keys_in_support`).
+Every standard value context, including the witness, has a uniform
+bound on the size of that support (`context_bound`).
+
+[A chain of pointers](../../../../../Silmaril/SSA/HavocDerivations/Boundary/Defs.lean)
+ending in the number zero determines the split by following its
+root in the whole heap (`chains_determinate`). Even at a fixed
+root it can have every positive length (`chains_size`). Thus
+`chains_no_cover` rules out this particular formula argument.
+
+An **increasing family of original derivations** still suffices
+for a semantic conclusion. `alloc_cover` restricts only the input
+to `upToSize Q n`. Every split input occurs for some `n`
+(`covers_input`). Apply [standard soundness](../../../../../Silmaril/SSA/OuterSoundness/Sound.lean)
+at that bound. `pools_of_cover` gives both validities and open
+pool equality on the unrestricted input. The client performs this
+construction for the chain. It uses no extended signature and
+does not infer a single derivation by an infinitary rule.
+
+## Limits
+
+For a named cell, exchange across changing writes and choice with
+an arbitrary suffix remains open here. For general precise
+predicates these proofs do not settle either placement across
+changing writes or choice, or absorption across free. For allocation
+the remaining cases concern larger incoming parts at flag `false`
+and inputs with no uniform size bound at flag `true`. Finiteness of
+each individual heap does not supply a bound for an entire predicate.
+The semantic results above need no such bound.
 
 ## Check the API
 
@@ -85,11 +180,27 @@ import Silmaril.SSA.HavocDerivations.Thms
 #check SSA.HavocDerivations.read_any
 #check SSA.HavocDerivations.write_same
 #check SSA.HavocDerivations.empty_placement
+#check SSA.HavocDerivations.alloc_commute
+#check SSA.HavocDerivations.alloc_past
+#check SSA.HavocDerivations.alloc_small
+#check SSA.HavocDerivations.small_exhale
+#check SSA.HavocDerivations.bounded_cover
+#check SSA.HavocDerivations.formula_exhale
+#check SSA.HavocDerivations.bounded_exhale
+#check SSA.HavocDerivations.alloc_bounded
+#check SSA.HavocDerivations.cover_iff
+#check SSA.HavocDerivations.chains_no_cover
+#check SSA.HavocDerivations.alloc_cover
+#check SSA.HavocDerivations.pools_of_cover
+#check SSA.HavocDerivations.cell_exhale
+#check SSA.HavocDerivations.cell_past
+#check SSA.HavocDerivations.cell_commute_of_ignores
 ```
 
 The [client](../../../../../Silmaril/SSA/HavocDerivations/Tests.lean)
-returns the actual value read and compares both laws on the two-cell
-input. Run from the repository root.
+returns the actual read, allocation and choice results, instantiates
+absorption with a changing write and compares both laws on the
+two-cell input. Run from the repository root.
 
 ```sh
 lake build --wfail +Silmaril.SSA.HavocDerivations.Tests

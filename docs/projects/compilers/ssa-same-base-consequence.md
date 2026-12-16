@@ -80,8 +80,10 @@ the discrete family of interpretations.
 * `Orbit.monadic_subset_iff` says that among subsets of these premises
   **only the whole set** entails the conclusion monadically.
   `premises_countable`, `premises_infinite` and `no_finite_subset`
-  establish noncompactness. The example leaves agreement for finite
-  premise sets and premise-free validity on Set open.
+  establish noncompactness. A [different rewrite](ssa-finite-consequence.md)
+  separates consequence with one premise at this signature.
+  [Rescan elimination](ssa-unconditional-consequence.md) separates
+  premise-free validity at the original factorial signature.
 * `Orbit.map_separation` works through signature maps with a retraction.
   An arbitrary new vocabulary need not admit a lift of the countermodel.
 * `Orbit.label_separation`, `lexical_separation`, `anf_separation`,
