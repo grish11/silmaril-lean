@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.FiniteExchange.Defs
 public import Silmaril.SSA.Krishnaswami.Ref.Sound.Thms
+import Silmaril.Proofs.SSA.FiniteExchange.Primitive
 import Silmaril.Proofs.SSA.FiniteExchange.Regions
 
 /-! New results on Neel Krishnaswami's sequential M8 (ssa-v2, theory §8.2).
@@ -12,7 +13,6 @@ namespace SSA.FiniteExchange
 
 section Trees
 
-
 open Nom Machine SepAlg
 variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : ActSig} {W : Type}
   [∀ k, Nominal 𝔸 (S.Arg k)] [∀ k, Nominal 𝔸 (S.Ret k)] [NomSepAlg 𝔸 W]
@@ -22,6 +22,13 @@ open scoped Pointwise
 variable {R : Tree S.R X → Tree S.R Y → W → Prop} {u : Tree S.R X} {v : Tree S.R Y}
   {D U V : Finset 𝔸} {c : Tree S.R X} {d : Tree S.R Y} {k : X × Y → Tree S.R Z}
   {w : W} {P Q : Set W} {T : Set (X × W)} {H : Set (Y × W)}
+
+/-- A result-retaining square suffices before any finitely supported continuation. -/
+theorem square_follow {a b : S.Act} (e : M.Equivariant) (i : M.NoInvent) (j : Square M a b w)
+    {k : S.R a × S.R b → Tree S.R Z} (h : FunSupports (↑D : Set 𝔸) k) :
+    M.out (Tree.node a (fun x => Tree.node b (fun y => k (x,y)))) w =
+      M.out (Tree.node b (fun y => Tree.node a (fun x => k (x,y)))) w :=
+  Proofs.square_follow e i j h
 
 /-- Primitive squares suffice at a single input if both result-retaining orders
 exclude divergence or both branch finitely there. The continuation is unrestricted apart from support. -/
@@ -51,6 +58,17 @@ open scoped Pointwise
 
 variable {𝔸 : Type} [DecidableEq 𝔸] [Infinite 𝔸] {S : Sig} {W : Type} [NomSepAlg 𝔸 W]
   {I : Model 𝔸 S W} {Sg : Specs I} {𝓔 : EffAlg I} {Γ : Ctx S} {l k k' : S.LTy}
+
+/-- Evaluate the agreement clause of §4.7 with a continuation returning the two
+results in their original order. The precondition may be extended by any frame. -/
+theorem square_of_commute {f g : S.EOp}
+    (v : Tm S .pure Γ (S.esrc f)) (u : Tm S .pure Γ (S.esrc g)) (P : Assn I Γ)
+    (hc : AgreeReg
+      (.op f v (.op g (u.ren Ren.wk) (.exit (.pair (.var (.s .z)) (.var .z)))))
+      (.op g u (.op f (v.ren Ren.wk) (.exit (.pair (.var .z) (.var (.s .z)))))) P)
+    (γ : I.env Γ) {p t w : W} (hp : p ∈ P.sat γ) (j : Join p t w) :
+    Square I.M ⟨.inl f,I.val v γ⟩ ⟨.inl g,I.val u γ⟩ w :=
+  Proofs.square_of_commute v u P hc γ hp j
 
 /-- Semantic rewrite with separate triples. The branch of the disjunction may
 depend on the environment. Both orders have the required triple. -/

@@ -34,7 +34,7 @@ theorem node_support (p : Supports (↑D : Set 𝔸) a) (q : FunSupports (↑D :
   rw [Tree.node_eq_bind]
   simpa only [Set.union_self] using Tree.supports_bind (Tree.supports_op p) q
 
-theorem square_follow (e : M.Equivariant) (i : M.NoInvent) (j : Square M a b w)
+theorem Proofs.square_follow (e : M.Equivariant) (i : M.NoInvent) (j : Square M a b w)
     {k : S.R a × S.R b → Tree S.R Z} (h : FunSupports (↑D : Set 𝔸) k) :
     M.out (Tree.node a (fun x => Tree.node b (fun y => k (x,y)))) w =
       M.out (Tree.node b (fun y => Tree.node a (fun x => k (x,y)))) w := by

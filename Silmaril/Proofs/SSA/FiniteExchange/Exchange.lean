@@ -63,7 +63,7 @@ private theorem both_heads (e : M.Equivariant) (i : M.NoInvent) (h : Equi 𝔸 f
     rw [cut_smul,order_smul h,node_fun s π j,node_fun t π j]
   rw [right_head e h g p ik]
   simp only [order_node,cut_node]
-  refine Eq.trans ?_ (square_follow e i (g.square _ _ _ _ _ p) sk)
+  refine Eq.trans ?_ (Proofs.square_follow e i (g.square _ _ _ _ _ p) sk)
   have q := cut_support (support h s t) (n+2)
   rw [order_node,cut_node] at q
   have z := Tree.supports_bind (supports_two (a := a) (b := b) (f := Prod.mk) (𝔸 := 𝔸)

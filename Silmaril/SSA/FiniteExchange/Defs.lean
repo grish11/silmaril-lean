@@ -56,7 +56,7 @@ structure Cover (M : Machine 𝔸 S W) (pre : S.Act → W → Prop)
   next : ∀ c p g w, A c p → Join p g w → ∃ D : Finset 𝔸, Supports (↑D : Set 𝔸) c ∧
     ∀ B u v, M.Step c w B u v → Disjoint B D → ∃ p', Join p' g v ∧ A u p'
 
-/-- Separated authorization of two real-action sets. The owned parts may
+/-- Separated authorization of two action sets. The owned parts may
 contain additional local frames, and the square must hold in every ambient frame. -/
 def Separated (M : Machine 𝔸 S W) (c : Tree S.R X) (d : Tree S.R Y) (P Q : Set W) : Prop :=
   ∃ pre₁ pre₂ A B, Cover M pre₁ A ∧ Cover M pre₂ B ∧
