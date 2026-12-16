@@ -51,3 +51,99 @@ read, never written, so data is limited to `8 ^ 11 - 1` bytes.
 ```sh
 lake build --wfail Silmaril.Formats.Tar.Thms
 ```
+
+## Opt-in C and wire views
+
+[Wire.Records](../../../Silmaril/Formats/Tar/Wire/Records.lean) mirrors the
+file-facing declarations in GNU tar 1.35, `src/tar.h`. Importing it does
+not import the archive or compression codecs. The separate
+[Wire.Defs](../../../Silmaril/Formats/Tar/Wire/Defs.lean) reader uses the
+existing tar checksum, numeric reader, magic constants and flag definitions.
+Neither import changes the entry codec above.
+
+| Lean type | C member size in bytes | Interpretation |
+| --- | ---: | --- |
+| `V7` | 257 | Common fields through `linkname`, ending before ustar magic |
+| `Ustar` | 500 | POSIX header, also used for pax `x` and `g` |
+| `OldGNU` | 495 | Common first 345 bytes, times, volume offset, four descriptors, extension flag and real size |
+| `Sparse` | 24 | Two 12-byte numeric fields for offset and byte count |
+| `SparseHeader`, `StarExt` | 505 | 21 descriptors and a continuation flag at byte 504 |
+| `Star` | 500 | 131-byte prefix followed by access and change times |
+| `StarIn` | 512 | Four descriptors starting at 356, real size, times and trailer |
+| `Block` | 512 | GNU's seven overlapping alternatives, including `RawBlock` |
+
+The C declaration has no stored union tag. `StarExt` shares
+`SparseHeader`'s type and occupies its own union alternative. V7 uses the
+first nine fields of the POSIX member. Arrays of C characters are modeled as
+unsigned octets to preserve all bit patterns. The sparse arrays contain
+inline records. Every member has alignment one on x86-64 SysV (default),
+i386 SysV and Win64. Packing introduces no gaps or changes in these profiles.
+The C member sizes exclude the remaining bytes of the file block. The whole
+512-byte `RawBlock` retains them, including nonzero bytes. No host address,
+Lean constructor tag or machine-endian integer appears in the file model.
+
+### Reader contracts
+
+- `block?` accepts exactly 512 bytes. `member?` projects a checked span by
+  layout and declaration index. It does not select an active union member.
+- `header?` also checks the unsigned checksum over all 512 bytes, treating
+  positions 148–155 as spaces. The stored checksum must be octal. It
+  recognizes POSIX magic/version, GNU magic, a POSIX header with a
+  `tar\0` trailer, and a V7 header with a zero tail. POSIX flags `x` and
+  `g` identify pax metadata. A zero end block fails the header check.
+  These signatures are hints. Ordinary pax members look like ustar, and
+  unmarked star headers may also look like ustar.
+- The result certifies the signature and checksum only. `Header.mode?`
+  separately reads the full number without masking special bits. Numeric
+  projections accept octal or a leading `0x80` followed by big-endian bytes.
+  Negative base-256 values, historic signed checksums and semantic validation
+  of names, permissions and sizes are outside this reader.
+- Offset 345 is a pathname prefix in ustar and an access time in old GNU.
+  The wire reader never combines GNU time bytes with the name. The older
+  `parseHeader` above uses ustar prefix semantics even with GNU magic.
+- `SparseSlot.read?` projects one descriptor using an inline `Fin 4` or
+  continuation `Fin 21` index. `Sparse.extent?` decodes the two numbers.
+  All-NUL unused slots fail numeric decoding. The caller selects a layout
+  and follows continuation flags. There is no extent ordering, overlap,
+  file-size or continuation-chain validation.
+- [Wire.Pax](../../../Silmaril/Formats/Tar/Wire/Pax.lean) also works alone.
+  Pass the declared payload to `pax?` without block padding. Each decimal
+  length counts the digits, space, nonempty keyword, equals sign, value
+  and final LF in bytes. Keys exclude NUL and LF. Values may contain an
+  equals sign or LF. `PaxRecord.bytes` retains the original length spelling,
+  order and duplicate keys. The reader does not apply overrides, interpret
+  GNU sparse maps or long-name payloads, reconstruct files or extract paths.
+
+[Wire.Thms](../../../Silmaril/Formats/Tar/Wire/Thms.lean) proves exact raw
+block recovery, preservation of the input and checksum on successful header
+reads, union geometry, the overlap at 345, sparse slot bounds and mode
+projection after encoding a C member.
+
+### Verification
+
+Run from the repository root with the pinned Lean toolchain, Bash, GNU tar,
+GCC and Lean's Clang. The probes consume external files by path and check
+their SHA-256 digests. The GNU source and Go archive stay outside the tree.
+
+```sh
+lake build --wfail Silmaril.Formats.Tar.Wire.Examples Silmaril.Formats.Tar.Thms
+lake env lean -DwarningAsError=true tests/formats/tar/Axioms.lean
+lake env leanchecker --fresh Silmaril.Formats.Tar.Wire.Examples
+
+dir=$(mktemp -d)
+curl -fsSL https://ftp.gnu.org/gnu/tar/tar-1.35.tar.xz -o "$dir/tar.tar.xz"
+echo "4d62ff37342ec7aed748535323930c7cf94acf71c3591882b26a7ea50f3edc16  $dir/tar.tar.xz" | sha256sum -c -
+tar -xJOf "$dir/tar.tar.xz" tar-1.35/src/tar.h > "$dir/tar.h"
+curl -fsSL https://raw.githubusercontent.com/golang/go/go1.23.0/src/archive/tar/testdata/sparse-formats.tar -o "$dir/sparse-formats.tar"
+bash tests/formats/tar/layout.sh "$dir/tar.h"
+bash tests/formats/tar/archives.sh "$dir/sparse-formats.tar"
+```
+
+The compiler probe checks aggregate sizes, alignments, member offsets and
+widths against the file-facing parts of [GNU tar 1.35](https://ftp.gnu.org/gnu/tar/tar-1.35.tar.xz).
+It uses 172 static assertions per compiler and target, including the V7
+boundary at `magic`. The archive probe reads newly generated V7, ustar, GNU
+and pax files and the [Go 1.23 sparse fixture](https://github.com/golang/go/blob/go1.23.0/src/archive/tar/testdata/sparse-formats.tar).
+The latter covers 95 extents in the old GNU representation and the bytes of
+pax sparse versions 0.0, 0.1 and 1.0. Star coverage consists of C geometry
+and a synthetic marker. See the [GNU sparse format descriptions](https://www.gnu.org/software/tar/manual/html_node/Sparse-Formats.html).
