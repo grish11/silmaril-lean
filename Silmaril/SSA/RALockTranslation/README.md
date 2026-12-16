@@ -223,7 +223,9 @@ private heap at τ and the two temporary binders can avoid any
 finite set. In the named machine, `allocation_borrow_read` gives
 the exact set of possible read replies after an allocation and
 successful adjacent borrow, for a cell initially visible at the
-lock key. It needs no currency at other cells.
+lock key. It needs no currency at other cells. See the
+[exact named outcomes](#exact-outcomes-of-a-named-critical-read)
+for the converse and the stale-view case.
 
 ## Recovering heap triples for guarded reads
 
@@ -541,6 +543,41 @@ certify that a thread owns the invariant.
   at **the same key ρ** gives just the new value. The example below
   constructs such a frame.
 
+### Exact outcomes of a named critical read
+
+[`named_read_iff`](NamedRead/Thms.lean) describes a whole
+`reservedBlock g τ [i] [i] (headRead x)` running without peer
+steps on the pinned `lockMachine g.locks`. Start with a
+well-formed store, a known set of free locks F, views U and T
+at the distinct caller and lock keys, and a history H at x.
+There is **no premise that either view is current**.
+
+1. Lock i must be free. Acquisition advances the caller to U ⊔ T.
+2. Choose any occupied timestamp t of H at or after
+   max(U.ts x, T.ts x). If that message contains payload v and
+   published view V, the read returns v and imports V.
+3. Release leaves **both** keys at U ⊔ T ⊔ V. All other cells,
+   every history and the initial free bits are unchanged.
+
+These conditions are necessary and sufficient for the given reply
+**and final store**, up to the names of the temporary copies.
+`named_read_store` extracts the message from any exit.
+`named_read_message` realizes each choice with two distinct
+binders fresh for any prescribed finite set. If either input
+view already sees the last message, only that timestamp qualifies.
+If both are stale, taking the lock alone need not force the newest
+message. The test works even without an ownership split. A valid
+split in which the lock owns x gives currency via `visible_in_frame`.
+
+Well-formedness supplies a message at the larger input timestamp
+(`merged_message`). Thus [`named_read_completes`](NamedRead/Thms.lean)
+reduces **existence of an uninterrupted exit** to membership in F.
+For the one-cell [allocation example](#allocation-before-acquisition),
+[`named_allocation_iff` and `named_allocation_completes`](NamedAllocation/Thms.lean)
+give exactly the same payload and completion tests. The additional
+private history remains in this second program. Neither test
+asserts lock fairness or bounds the time to a scheduled exit.
+
 ## Histories and the limits of heap assertions
 
 - [`history_prefix`, `scheduled_prefix`](Growth/Thms.lean) work even
@@ -718,6 +755,26 @@ example {w : RA.WStore ℕ (Val ℕ)} {y : RA.WStore ℕ (Val ℕ) × Free Unit}
       (reservedAllocateThenTake 0 1 2) (w, Free.some {()}) B (.name a) y) : a ∉ B := by
   have h := (named_allocation_read hx e).2.1
   simpa [Val.supp_name] using h
+
+#print axioms named_read_iff
+#print axioms named_allocation_completes
+
+-- Cell 2 already points at 3 in the named store. The lock and
+-- caller have zero views at 0 and 1. A complete execution exists.
+example (D : Finset ℕ) :
+    let h := Heap.single (2 : ℕ) (.name 3)
+    let w : RA.WStore ℕ (Val ℕ) := ⟨initial {0, 1} h, initial_wf _ _⟩
+    ∃ B y, Disjoint B (insert 3 D) ∧
+      (Machine.lockMachine (cellRegistry 0 2).locks).Exits
+        (reservedAllocateThenTake 0 1 2) (w, Free.some {()}) B (.name 3) y := by
+  let h := Heap.single (2 : ℕ) (.name 3)
+  let w : RA.WStore ℕ (Val ℕ) := ⟨initial {0, 1} h, initial_wf _ _⟩
+  let H := RA.Hist.empty.add 0 (Val.name (3 : ℕ), RA.View.zero (𝔸 := ℕ))
+  have hu : w.val.val 1 = some (.view RA.View.zero) := by simp [w, initial]
+  have ht : w.val.val 0 = some (.view RA.View.zero) := by simp [w, initial]
+  have hx : w.val.val 2 = some (.hist H) := by simp [w, initial, h, H, Heap.single_val]
+  apply (named_allocation_iff (by decide) hu ht hx (insert 3 D)).mpr
+  exact ⟨by simp, 0, RA.View.zero, by simp, by simp [H]⟩
 
 #print axioms guarded_read_exit
 #print axioms guarded_read_fault
