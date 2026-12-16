@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.FairPools.CSL.Defs
 import Silmaril.Proofs.SSA.FairPools.CSL.Soundness
+import Silmaril.Proofs.SSA.FairPools.CSL.Fork
 import Silmaril.Proofs.SSA.FairPools.CSL.Waiting
 import Silmaril.Proofs.SSA.FairPools.CSL.Rules
 
@@ -86,5 +87,18 @@ theorem Execution.acquire_weak (hf : e.fair .weak)
       Published sem ℓ (e.pool j) → e.pick j ≠ t → Published sem ℓ (e.pool (j+1))) :
     ∃ j, k ≤ j ∧ e.acquired t ℓ κ p j :=
   Proofs.acquire_weak hf ht backed reserved
+
+/-- The child of a fork releases the lock. Track the name chosen at fork,
+the precise part it receives and both scheduling decisions. -/
+theorem Execution.fork_release {P Q : F}
+    {f : (thrSigF A F S).R ⟨.inr .fork, (P,Q)⟩ → Tree (thrSigF A F S).R X}
+    {r : (thrSigF A F S).R ⟨.inr .release, ℓ⟩ → Tree (thrSigF A F S).R X}
+    (hf : e.fair .weak) (ht : (e.pool k).pool.val t = some (Tree.node ⟨.inr .fork, (P,Q)⟩ f,p))
+    (child : f (.inr PUnit.unit) = Tree.node ⟨.inr .release, ℓ⟩ r) :
+    ∃ i j a pc pp, k ≤ i ∧ i < j ∧ a ≠ t ∧ a ∉ e.known i ∧ Precise sem P ∧ pc ∈ sem P ∧
+      Join pc pp p ∧ e.pick i = t ∧ (e.pool (i+1)).pool.val a = some (f (.inr PUnit.unit),pc) ∧
+      e.pick j = a ∧ (e.pool j).pool.val a = some (f (.inr PUnit.unit),pc) ∧
+      Published sem ℓ (e.pool (j+1)) :=
+  Proofs.fork_release hf ht child
 
 end SSA.FairPools.CSL
