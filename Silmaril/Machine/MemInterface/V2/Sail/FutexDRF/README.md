@@ -30,6 +30,11 @@ in a single thread. `mixed_fault` shows why reserving words does
 not by itself protect data. The existing `WithFutex.fragment_iff`
 needs no data protection because its control makes no plain offers.
 
+The [limits and counterexamples](Limits/README.md) show why plain
+**loads** of reserved words also matter. They prove a general
+prior-store condition for absent bytes and give two clients with
+identical clean executions but different reachable program faults.
+
 ## A local check for programs with payload accesses
 
 Use [`Discipline a pc P`](Defs.lean) for a single-thread graph `P`.
