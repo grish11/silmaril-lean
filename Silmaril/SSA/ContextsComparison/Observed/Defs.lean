@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.ContextHoles.Thms
+public import Silmaril.SSA.ContextsComparison.Defs
 public import Silmaril.SSA.Krishnaswami.Std.HeapAlong.Thms
 
 /-!
@@ -67,5 +67,19 @@ noncomputable def dispatch {Z : Type} (c : (thr A).Tr Z)
     (a : A) (γ : (model A).env G) (tag : Val A → Obs) (r : RegionFill A G k) :
     (thr A).Tr ((model A).lab k) :=
   Tree.bind c fun _ => readCall a γ tag r
+
+/-- The prefix of `ContextsComparison.context`, at any argument. -/
+noncomputable def choose (γ : (model ℤ).env Γ) : T.Tr Unit :=
+  Tree.thrF ((model ℤ).inhale .unit (((cell 0).or (cell 1)).fam γ))
+
+/-- Cell 1 passes the obligation to the hole. Cell 0 retains it. -/
+def obligation : Val ℤ → Obs
+  | .num 1 => Obs.obs ⊤ ∅
+  | _ => Obs.none
+
+/-- One pinned program for the two possible heaps, independent of the
+filling, frame and known names. -/
+noncomputable def representative (γ : (model ℤ).env Γ) : Fill → T.Tr Unit :=
+  dispatch (choose γ) γ.2 (γ, ()) obligation
 
 end SSA.ContextsComparison.Observed
