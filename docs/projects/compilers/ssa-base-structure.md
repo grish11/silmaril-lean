@@ -47,3 +47,57 @@ original types. In `ax` the two frames combine. In `fixSim` framing commutes
 with setting the label effects. `der_iff_noFrame` and
 `der_iff_noThen_noFrame` give the unrestricted equivalences.
 `heap_frame` proves the order property for the standard heap.
+
+## Value contexts (§§1.3–1.4, S2–S3)
+
+`EffectSubst.map` sends each effect over Γ to one over the target context.
+Its laws include identity, composition, binder lifting, invariance of
+`fx`, the action generators, sequencing, join, and transport of the
+precondition-indexed sub-effect relation. `heapSubst` instantiates the
+interface. `subst` acts on the actual terms, assertions, label types
+and the region effect. Logical parameters represented by pure values
+occurring only in assertions are included.
+
+`der_single` substitutes for the newest variable in **all 123 rules**.
+`on_subst` and `der_subst` give simultaneous substitution.
+Freshness after substitution implies freshness for the old environment,
+which suffices at `new`, `opFresh`, `congNew` and `newInhaleTotal` by
+consequence. The total premise of `replace` instead promises freshness
+at an exit. `Admissible` therefore requires equality of environment
+supports when `replace` is enabled. `admissible_single` and
+`admissible_lift` prove this condition for value elimination and its
+lifts. The axiom schema absorbs substitution by composition.
+
+`on_wk` adds any variable when the derivation omits `replace`.
+The rule set must contain consequence and allow its equational form
+when it allows `congNew`. This proof does not establish arbitrary
+support-increasing weakening through `replace` or refute it.
+
+`weaken` expresses `on_wk` with the native weakening operations.
+`weaken_nameFree` allows all rules when the new variable carries no
+names. `fresh₂_not_preserved` isolates the obstruction to the direct
+induction. A supported value fresh for the old environment can itself
+be the new variable, invalidating the exit's freshness promise.
+
+## Substitution for the stoup (§1.6, S4)
+
+`Scoped Sg E True` forbids `roInv` on the active stoup. The body of
+a stoup binding, the recursive body of either fix rule, the threads
+of a parallel composition and the equations in the effect rules
+remain ordinary `Ref.Der` premises. `scoped_der` recovers the base
+derivation and `on_scoped` admits globally restricted ones.
+`scopedThen` removes both sequencing rules locally.
+
+`ssubst_reg` and `ssubst_lab` substitute in either mode. The result
+can be total when both premises are total. The region effect already
+includes its exits, so it is unchanged (§6.6). `stoupOK` gives the
+framed version after sequencing elimination. In partial mode the
+compound total rules decompose into their individual ghost operations.
+`ssubst_eqReg` and `ssubst_eqLab` use both equations and all four
+typings. They pass through stoup-let congruence and two stoup β steps.
+
+The inserted label's typing must omit `replace` to move under arbitrary
+binders. `typing_noReplace` discharges this restriction for typings
+without equality-based effect changes. The inserted label may use
+`roInv`. We make no claim about cutting through `roInv` on the active
+stoup.
