@@ -47,3 +47,28 @@ original types. In `ax` the two frames combine. In `fixSim` framing commutes
 with setting the label effects. `der_iff_noFrame` and
 `der_iff_noThen_noFrame` give the unrestricted equivalences.
 `heap_frame` proves the order property for the standard heap.
+
+## Value contexts (§§1.3–1.4, S2–S3)
+
+`EffectSubst.map` sends each effect over Γ to one over the target context.
+Its laws include identity, composition, binder lifting, invariance of
+`fx`, the action generators, sequencing, join, and transport of the
+precondition-indexed sub-effect relation. `heapSubst` instantiates the
+interface. `subst` acts on the actual terms, assertions, label types
+and the region effect. Logical parameters represented by pure values
+occurring only in assertions are included.
+
+`der_single` substitutes for the newest variable in **all 123 rules**.
+`on_subst` and `der_subst` give simultaneous substitution.
+Freshness after substitution implies freshness for the old environment,
+which suffices at `new`, `opFresh`, `congNew` and `newInhaleTotal` by
+consequence. The total premise of `replace` instead promises freshness
+at an exit. `Admissible` therefore requires equality of environment
+supports when `replace` is enabled. `admissible_single` and
+`admissible_lift` prove this condition for value elimination and its
+lifts. The axiom schema absorbs substitution by composition.
+
+`on_wk` adds any variable when the derivation omits `replace`.
+The rule set must contain consequence and allow its equational form
+when it allows `congNew`. This proof does not establish arbitrary
+support-increasing weakening through `replace` or refute it.

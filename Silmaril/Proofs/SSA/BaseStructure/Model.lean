@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.SSA.BaseStructure.Defs
-public import Silmaril.SSA.HeapTypicality.Blocks.Thms
 
 /-!
 # The heap effect table
