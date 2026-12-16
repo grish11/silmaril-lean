@@ -125,7 +125,7 @@ theorem nestProd_subst (σ : Subst Γ Ξ) (v : Tm S .pure Γ (Indexed.product.fo
 
 theorem flattenProd_subst (σ : Subst Γ Ξ) (v : Tm S .pure Γ (Indexed.product.fold (productRows A e))) :
     (flattenProd A e v).subst σ = flattenProd A e (v.subst σ) := by
-  simp only [flattenProd, tuple_subst]
+  simp only [flattenProd, Connective.flatten, tuple_subst]
   apply congrArg _ (funext fun a => ?_)
   obtain ⟨p, rfl⟩ := e.surjective a
   simp only [Equiv.piCongrLeft_apply_apply, get_subst]

@@ -14,6 +14,11 @@ namespace SSA.Indexed
 
 variable {n m : Nat} {w : Fin m → Nat}
 
+/-- Treat a bijection as a regrouping with one alternative per row. For two
+enumerations of the same names, use their composite through the name type. -/
+def singletonRows (e : Fin m ≃ Fin n) : (Σ _ : Fin m, Fin 1) ≃ Fin n :=
+  (Equiv.sigmaUnique (Fin m) (fun _ => Fin 1)).trans e
+
 namespace Connective
 
 variable {α : Type} {P : α → Type} (c : Connective α)
@@ -21,6 +26,9 @@ variable {α : Type} {P : α → Type} (c : Connective α)
 /-- The type of each row, with the empty row interpreted by the chosen connective. -/
 abbrev rows (A : Fin n → α) (e : (Σ i, Fin (w i)) ≃ Fin n) (i : Fin m) :=
   c.fold (fun j => A (e ⟨i, j⟩))
+
+theorem rows_singleton (A : Fin n → α) (e : Fin m ≃ Fin n) :
+    c.rows (w := fun _ => 1) A (singletonRows e) = A ∘ e := rfl
 
 variable (make : ∀ {l} (B : Fin l → α), (∀ j, P (B j)) → P (c.fold B))
   (take : ∀ {l} (B : Fin l → α) (i : Fin l), P (c.fold B) → P (B i))
@@ -52,8 +60,7 @@ def nestProd (v : Tm S .pure Γ (product.fold A)) : Tm S .pure Γ (product.fold 
   group A w (fun i j => e ⟨i, j⟩) v
 
 def flattenProd (v : Tm S .pure Γ (product.fold (productRows A e))) : Tm S .pure Γ (product.fold A) :=
-  tuple A (Equiv.piCongrLeft (fun a => Tm S .pure Γ (A a)) e
-    (fun p => get (row A e p.1) p.2 (get (productRows A e) p.1 v)))
+  product.flatten (P := Tm S .pure Γ) tuple get A e v
 
 def nestArm : (a : Fin n) → Tm S .pure (A a :: Γ) (sum.fold (sumRows A e)) :=
   Equiv.piCongrLeft (fun a => Tm S .pure (A a :: Γ) (sum.fold (sumRows A e))) e
