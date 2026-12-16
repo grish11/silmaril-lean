@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.LocalDivergence.Defs
 import Silmaril.Proofs.SSA.LocalDivergence.Frame
 import Silmaril.Proofs.SSA.LocalDivergence.Suffix
+import Silmaril.Proofs.SSA.LocalDivergence.Support
 
 /-! # Divergence of Neel Krishnaswami's pools with local actions -/
 
@@ -52,5 +53,14 @@ theorem divAt [MulAction (FinPerm A) E.Q] (hw : NomSepAlg.W1 A W) (hl : ∀ a, M
     DivAt M sem E D σ q q' ↔ ∃ K u, (sys M sem E).Reach (D, σ, q) (K, u, q') ∧
       (autonomous M sem).Div (K, u) :=
   Proofs.divAt hw hl hs hk
+
+/-- Only the names made by a step need to be added to a support of the
+pool. The frame may contain other names, including names in `D` outside
+`K`. Persistence and no invention suffice. -/
+theorem step_support (hw : NomSepAlg.W1 A W) (hm : ∀ a, M.PersAct a) (hi : M.NoInvent)
+    (hs : Good M sem D σ g) {K : Finset A} (hσ : Supports (↑K : Set A) σ)
+    (h : Step M sem σ g t B N σ') (hd : Disjoint B D) :
+    Supports (↑(K ∪ B) : Set A) σ' :=
+  Proofs.step_support hw hm hi hs hσ h hd
 
 end SSA.LocalDivergence
