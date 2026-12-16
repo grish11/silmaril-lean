@@ -55,4 +55,17 @@ theorem unique {A : sig.Ty} {r : Reg sig Γ (.arr A)} {a b : (model N).ty A}
   · exact (hn _ ho).elim
   · exact concrete ((he _ ho).trans (he _ hy).symm)
 
+private theorem original_exits (L : LTyR (model N) Γ l) : SubD L ((L.set .one).seq .none) := by
+  induction L with
+  | top => exact .top
+  | arr => exact .arr (fun _ _ h => h) ((Fx.le_none _).trans (Fx.both_le_right _ _))
+  | prod _ _ ih jh => exact .prod ih jh
+
+theorem typing_iff (hr : existing r) :
+    TypReg L (realize (model N) r) P ↔
+      Der (specs N) (effects N) (.reg .tot L (realize (model N) r) P Fx.none) := by
+  refine ⟨fun ht => ?_, fun d => (sound d).typ⟩
+  have d := Der.thenReg (𝓔 := effects N) (total_of_typ hr ht) Fx.none
+  exact .subEffectReg (d.narrowReg (original_exits L)) (Fx.le_none _)
+
 end SSA.TypedCompleteness.Existing.Proofs
