@@ -11,7 +11,7 @@ open Nom RAModelBridge RAModelBridge.Spin FairPools.Spin
 noncomputable section
 variable {A : Type} [DecidableEq A] [Infinite A] {root a x : A}
 
-private abbrev publish (x : A) : Tree (thrSig A (RAModelBridge.Sig A)).R PUnit :=
+abbrev publish (x : A) : Tree (thrSig A (RAModelBridge.Sig A)).R PUnit :=
   Tree.node ⟨.inl (.inl Std.SEOp.write), (x, Val.num 1)⟩ fun _ => background x
 
 theorem unfold_background (x : A) :
@@ -35,7 +35,7 @@ theorem background_supported (x : A) : HasSupp (background x) := by
   erw [he, Tree.smul_ret]
   rfl
 
-private theorem publish_supported (x : A) : HasSupp (publish x) := by
+theorem publish_supported (x : A) : HasSupp (publish x) := by
   obtain ⟨s, hs⟩ := background_supported x
   refine ⟨insert x s, fun π hπ => ?_⟩
   have he : π • x = x := hπ x (Finset.mem_insert_self _ _)
@@ -45,7 +45,7 @@ private theorem publish_supported (x : A) : HasSupp (publish x) := by
     ⟨.inl (.inl Std.SEOp.write), (π • x, Val.num 1)⟩ (fun _ => π • background x) = _
   erw [he, hs π (fun y hy => hπ y (Finset.mem_insert_of_mem hy))]
 
-private theorem flag_supported (x : A) : HasSupp (flag x) := by
+theorem flag_supported (x : A) : HasSupp (flag x) := by
   obtain ⟨s, hs⟩ := supported x
   obtain ⟨t, ht⟩ := publish_supported x
   refine ⟨s ∪ t, fun π hπ => ?_⟩
@@ -73,6 +73,23 @@ theorem replace_child (s : Scheduler A PUnit) (a : A)
   funext b
   by_cases he : b = a <;> simp [he]
 
+abbrev queued (root a x : A) : State A PUnit :=
+  snap ((St.init (loop x)).addThr a (publish x)) FMap.empty
+    (Memory.initial (Heap.single x (.num 0))) ({root, x} ∪ {a})
+
+theorem writer_ready (h : root ≠ a) :
+    Takes root (queued root a x) (.inl a) ∅ (afterWrite root a x) := by
+  let s := St.init (loop x)
+  have hu : (queued root a x).pool.tree (.inl a) = some (publish x) :=
+    St.tree_addThr_self s a (publish_supported x)
+  have hw := (stale_read a root x h).1
+  refine ⟨_, _, _, _, .base hu hw (Finset.disjoint_empty_left _), Finset.disjoint_empty_left _, ?_⟩
+  rw [Finset.union_empty]
+  change afterWrite root a x = snap ((s.addThr a (publish x)).setTree (.inl a) (background x))
+    FMap.empty _ _
+  rw [replace_child]
+  rfl
+
 theorem fork_write (root x : A) :
     ∃ a d, root ≠ a ∧ x ≠ a ∧ Takes root (startFlag root x) Thr.main {a} d ∧
       Takes root d (.inl a) ∅ (afterWrite root a x) := by
@@ -88,16 +105,7 @@ theorem fork_write (root x : A) :
     have he : c.mem.publish root (.inl a) = c.mem := reinstall c.mem (.inl a)
     change d = snap (s.addThr a (publish x)) c.words (c.mem.publish root (.inl a)) (c.known ∪ {a})
     rw [he]
-  have hu : d.pool.tree (.inl a) = some (publish x) :=
-    St.tree_addThr_self s a (publish_supported x)
-  have hw := (stale_read a root x (Ne.symm hk.1)).1
-  refine ⟨a, d, Ne.symm hk.1, Ne.symm hk.2, hf,
-    _, _, _, _, .base hu hw (Finset.disjoint_empty_left _), Finset.disjoint_empty_left _, ?_⟩
-  rw [Finset.union_empty]
-  change afterWrite root a x = snap ((s.addThr a (publish x)).setTree (.inl a) (background x))
-    c.words (c.mem.write a x (.num 1) 1) (c.known ∪ {a})
-  rw [replace_child]
-  rfl
+  exact ⟨a, d, Ne.symm hk.1, Ne.symm hk.2, hf, writer_ready (Ne.symm hk.1)⟩
 
 end
 end SSA.FairPools.Polling.Proofs

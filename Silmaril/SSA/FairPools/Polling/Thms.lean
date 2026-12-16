@@ -14,13 +14,13 @@ namespace SSA.FairPools.Polling
 open Nom RAModelBridge RAModelBridge.Spin FairPools.Spin
 noncomputable section
 variable {A X : Type} [DecidableEq A] [Infinite A] [Nominal A X] {root a x : A}
-  {c d : State A X} {i j : Thr A} {B : Finset A} {o : Option (A × ℕ)}
+  {c d : State A X} {i : Thr A} {B : Finset A} {o : Option (A × ℕ)}
   {p : Trace root PUnit} {obs : ℕ → Option ℕ}
 
 /-- These observations neither add nor remove possible data reads. -/
 theorem read_iff {κ} (ht : c.pool.tree i = some (Tree.node (load x) κ)) :
     FairPools.Spin.Tick root c i B d o ↔ B = ∅ ∧ o = none ∧ ∃ r, Sample root c i x r d :=
-  ⟨Proofs.observes ht, by rintro ⟨rfl,rfl,_,h⟩; exact Proofs.takes h⟩
+  ⟨Proofs.observes ht, by rintro ⟨rfl, rfl, _, h⟩; exact Proofs.takes h⟩
 
 theorem samples_exist (p : Trace root X) (i : Thr A) (x : A) : ∃ f, Samples p i x f :=
   Proofs.samples p i x
@@ -41,7 +41,7 @@ theorem returns {n : ℕ} (ht : (p.state n).pool.tree i = some (loop x))
     (hw : (p.state 0).mem.WF) (hf : p.fair .weak) (hs : Samples p i x obs)
     (hm : Propagates p x obs) (ho : Signalled p x) :
     ∃ k r U, n ≤ k ∧ p.pick k = i ∧ obs k = some r ∧
-      ((p.state k).mem.log x).msg r = some (.num 1,U) ∧
+      ((p.state k).mem.log x).msg r = some (.num 1, U) ∧
       (p.state (k+1)).pool.tree i = some (Tree.ret PUnit.unit) :=
   Proofs.returns ht hw hf hs hm ho
 
@@ -51,7 +51,8 @@ theorem fork_write (root x : A) :
       Takes root d (.inl a) ∅ (afterWrite root a x) :=
   Proofs.fork_write root x
 
-/-- The stale read and the child read repeat the exact state. A current parent read returns and advances its view. -/
+/-- The stale read and the child read repeat the exact state.
+A current parent read returns and advances its view. -/
 theorem alternatives (h : root ≠ a) :
     let c := afterWrite root a x
     c.mem.WF ∧ c.pool.tree Thr.main = some (loop x) ∧

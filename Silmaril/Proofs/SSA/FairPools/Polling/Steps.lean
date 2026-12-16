@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.FairPools.Polling.Defs
+import Silmaril.Proofs.SSA.FairPools.Polling.Samples
 import Silmaril.Proofs.SSA.FairPools.Polling.Loop
 import Silmaril.Proofs.SSA.FairPools.Polling.Flag
 
@@ -100,12 +101,7 @@ theorem post_signal (h : root ≠ a) (b : Bool) {r : ℕ} {v : Val A} {U}
 
 theorem eligible {b : Bool} {i : Thr A} (h : Eligible root (post root a x b) i) :
     i = .inl a ∨ (i = Thr.main ∧ b = false) := by
-  let c := post root a x b
-  have ht : ∃ l κ, c.pool.tree i = some (Tree.node l κ) := by
-    rcases h with ⟨_, _, _, _, _, _, h, _⟩ | ⟨_, _, _, _, _, ht, _⟩
-    · cases h <;> exact ⟨_, _, by assumption⟩
-    · exact ⟨_, _, ht⟩
-  obtain ⟨l, κ, ht⟩ := ht
+  obtain ⟨l, κ, ht⟩ := actor h
   cases i with
   | inl y =>
     have hs := St.inl_mem_threads.mp (St.mem_threads.mpr ⟨_, ht⟩)

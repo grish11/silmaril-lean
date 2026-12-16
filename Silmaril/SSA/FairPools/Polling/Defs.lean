@@ -31,7 +31,7 @@ resulting memory and continuation. -/
 def Sample (root : A) (c : State A X) (i : Thr A) (x : A) (r : ℕ) (d : State A X) : Prop :=
   ∃ κ b U, c.pool.tree i = some (Tree.node (load x) κ) ∧
     x ∈ c.mem.heap.dom ∧ (c.mem.view (.inl (Pool.tid root i))).ts x ≤ r ∧
-    (c.mem.log x).msg r = some (b,U) ∧
+    (c.mem.log x).msg r = some (b, U) ∧
     d = snap (c.pool.setTree i (κ b)) c.words
       (c.mem.install (.inl (Pool.tid root i)) (c.mem.view (.inl (Pool.tid root i)) ⊔ U)) c.known
 
@@ -55,7 +55,7 @@ def Propagates (p : Trace root X) (x : A) (obs : ℕ → Option ℕ) : Prop :=
 every message at or above b signals one. -/
 def Signalled (p : Trace root X) (x : A) : Prop :=
   ∃ b t, ∀ k, t ≤ k → x ∈ (p.state k).mem.heap.dom ∧ b ≤ (p.state k).mem.clock.ts x ∧
-    ∀ r v U, b ≤ r → ((p.state k).mem.log x).msg r = some (v,U) → v = .num 1
+    ∀ r v U, b ≤ r → ((p.state k).mem.log x).msg r = some (v, U) → v = .num 1
 
 /-- Keep the child active by repeatedly reading the flag and ignoring its value. -/
 def background (x : A) : Tree (thrSig A (RAModelBridge.Sig A)).R PUnit :=
