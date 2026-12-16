@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Calculi.SSABridge.EEC.Defs
+import Silmaril.SSA.Krishnaswami.Model.KleisliFragments.Thms
 
 public section
 
@@ -66,5 +67,47 @@ theorem records_iff (r t : SSA.Reg S Γ (SSA.lty K)) :
     I.interpC r.toCmp = I.interpC t.toCmp ↔ ∀ γ : (labels I).ctx Γ, ∀ l v,
       jumps (labels I) (recordRegion r) γ l v ↔ jumps (labels I) (recordRegion t) γ l v :=
   (label_eq I r t).trans (record_interp_eq_iff (labels I) r t)
+
+private theorem graph_eq (J : SSA.Interp S rel.{u}) (a : SSA.Tm S ε Γ A) :
+    graph J Γ A (toRegion a) = J.interp a := by
+  funext γ
+  exact Set.ext (packed_region_iff J a γ)
+
+theorem direct_graph (a : SSA.Tm S ε Γ A) :
+    HEq (graph (direct I) Γ A (toRegion a)) (relEquivD.fwd (I.interpC a.E)) := by
+  rw [graph_eq]
+  exact (I.toD.map_interp relEquivD (fun _ => relEquivD.fwd_inv _) a).trans
+    (relEquivD.fwd_heq (I.ctx_toD Γ) (I.vt_toD A) (I.interpC_E a)).symm
+
+theorem region_graph (r : SSA.Reg S Γ L) :
+    HEq (graph (labels I) Γ L.erase (labelRegion r)) (relEquivL.fwd (I.kr (SSA.EEC.ofLTy L) r.toCmp)) := by
+  rw [labelRegion, graph_eq, SSA.Interp.interp_D_reg]
+  exact (I.toL.map_interpL relEquivL (fun _ => relEquivL.fwd_inv _) r).trans
+    (relEquivL.fwd_heq (I.ctx_toL Γ) (I.car_toL L) (I.kr_toCmp r)).symm
+
+theorem label_graph {M : S.LTy} (t : SSA.Lbl S Γ L M) :
+    HEq (graph (labels I) (M.erase :: Γ) L.erase (labelRegion t))
+      (relEquivL.fwd (I.kl (SSA.EEC.ofLTy L) (SSA.EEC.ofLTy M) t.toCmp)) := by
+  rw [labelRegion, graph_eq, SSA.Interp.interp_D_lbl]
+  exact (I.toL.map_interpL relEquivL (fun _ => relEquivL.fwd_inv _) t).trans
+    (relEquivL.fwd_heq (SSA.HEqC.tensor_eq (I.ctx_toL Γ) (I.car_toL M)) (I.car_toL L) (I.kl_toCmp t)).symm
+
+theorem values_iff (a b : SSA.Tm S .pure Γ A) :
+    I.interpV a.toVal = I.interpV b.toVal ↔ ∀ γ : (direct I).ctx Γ, ∀ v,
+      LambdaSSA.Semantics.Tm.Eval (step (direct I)) (envOfBound (environment (direct I) Γ γ))
+        (toExpr a) () v () ↔
+      LambdaSSA.Semantics.Tm.Eval (step (direct I)) (envOfBound (environment (direct I) Γ γ))
+        (toExpr b) () v () := by
+  have transfer (v : SSA.Tm S .pure Γ A) : HEq (I.interpV v.toVal) ((direct I).interpP v) :=
+    (I.interpV_toD v).trans (I.toD.map_interpP relEquivD v).symm
+  rw [heq_iff (transfer a) (transfer b)]
+  simp only [expr_iff]
+  constructor
+  · intro h; rw [h]
+    exact fun _ _ => Iff.rfl
+  · intro h
+    apply hom_ext'
+    intro γ
+    exact pack_injective (direct I) A ((h γ _).2 rfl)
 
 end Silmaril.Calculi.SSABridge.Relational.EEC.Proofs

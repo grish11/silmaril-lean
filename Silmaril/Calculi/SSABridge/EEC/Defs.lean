@@ -29,4 +29,9 @@ def jumps (J : SSA.Interp S rel.{u}) (r : LambdaSSA.Region (Op S))
     (γ : J.ctx Γ) (l : Nat) (v : Value (Atom J)) : Prop :=
   LambdaSSA.Semantics.Region.Eval (step J) (envOfBound (environment J Γ γ)) r () l v ()
 
+/-- Read the return relation at exit zero by matching packed typed values. -/
+def graph (J : SSA.Interp S rel.{u}) (Γ : SSA.Ctx S) (A : S.Ty) (r : LambdaSSA.Region (Op S)) :
+    J.ctx Γ → Set (J.ty A) :=
+  fun γ => {y | jumps J r γ 0 (pack J A y)}
+
 end Silmaril.Calculi.SSABridge.Relational.EEC
