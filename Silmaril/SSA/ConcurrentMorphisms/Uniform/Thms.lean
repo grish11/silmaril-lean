@@ -29,6 +29,12 @@ theorem Updates.unique (e : Updates M a h y u) {B : Finset 𝔸} {z : S.R a}
     (st : Framed M a h g B z v) : B = ∅ ∧ z = y ∧ v = u :=
   Proofs.unique e st
 
+/-- Uniform success from every nonfaulting part implies the full
+frame and step movement laws. -/
+theorem Updates.localAct (H : ∀ h, M.step a h ≠ none → ∃ x u, Updates M a h x u) :
+    M.LocalAct a :=
+  Proofs.localAct H
+
 /-- Use a primitive directly as a one-step path. -/
 theorem Updates.path (e : Updates M a h y u) (known : supp h ⊆ s) :
     Path M s (Tree.op a) h y u := by

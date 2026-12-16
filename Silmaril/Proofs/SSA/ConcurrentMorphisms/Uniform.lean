@@ -38,6 +38,28 @@ theorem unique (e : Updates M a h y u) {B : Finset 𝔸} {z : S.R a}
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
   exact ⟨empty, Tree.ret_inj ret, join_cancel j' vj⟩
 
+theorem localAct (H : ∀ h, M.step a h ≠ none → ∃ x u, Updates M a h x u) : M.LocalAct a where
+  safe hs j := by
+    obtain ⟨_, _, e⟩ := H _ hs
+    obtain ⟨_, _, raw⟩ := e _ _ j
+    rw [raw]
+    exact Option.some_ne_none _
+  frame hs j st mem sub _ _ := by
+    obtain ⟨_, _, e⟩ := H _ hs
+    obtain ⟨_, j', raw⟩ := e _ _ j
+    rw [← Option.some.inj (raw.symm.trans st)] at mem
+    obtain ⟨_, rfl⟩ := Prod.mk.inj (res_eq_empty mem sub).1
+    exact ⟨_, j'⟩
+  move hs j st mem sub _ _ endJoin other _ := by
+    obtain ⟨_, _, e⟩ := H _ hs
+    obtain ⟨_, j', raw⟩ := e _ _ j
+    rw [← Option.some.inj (raw.symm.trans st)] at mem
+    obtain ⟨eq, rfl⟩ := res_eq_empty mem sub
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    obtain rfl := join_cancel endJoin j'
+    obtain ⟨_, j'', next⟩ := e _ _ other
+    exact ⟨_, _, j'', next, rfl⟩
+
 private theorem fits {B : Finset 𝔸} (m : Framed M a h g B y u) : ∃ w, Join h g w :=
   let ⟨w, _, j, _⟩ := m
   ⟨w, j⟩
@@ -161,21 +183,28 @@ theorem unblocked_path {c : Tree S.R X} {x : X} (p : Path M s c h x u) (j : Join
 
 open scoped Pointwise
 
-theorem tripleTotal {c : Tree S.R X} {P : Set W} {Q : Set (X × W)}
+theorem total_of_singletons {c : Tree S.R X} {P : Set W} {Q : Set (X × W)}
     (post : Supports (↑s : Set 𝔸) Q)
-    (run : ∀ h ∈ P, ∃ t x u, Path M t c h x u ∧ (x, u) ∈ Q) : M.TripleTotal c P Q := by
+    (run : ∀ h ∈ P, ∀ g w, Join h g w → ∃ x u v, Join u g v ∧
+      collapse M c w = some {Res.mk ∅ (x, v)} ∧ ¬ M.Blocked c w ∧ (x, u) ∈ Q) : M.TripleTotal c P Q := by
   constructor
   · intro h pre g w j
-    obtain ⟨_, x, u, path, ok⟩ := run h pre
-    obtain ⟨v, j', col⟩ := collapse_path path j
+    obtain ⟨x, u, v, j', col, _, ok⟩ := run h pre g w j
     obtain ⟨⟨nf, _⟩, results⟩ := collapse_some.mp col
     refine ⟨nf, fun B z v' exit => ?_⟩
     have mem : Res.mk B (z, v') ∈ {o | M.ExitsTo c w o} := ⟨_, _, _, exit, rfl⟩
     rw [← results] at mem
     exact ⟨∅, x, u, v, mem, Finset.disjoint_empty_left _, ⟨s, post, Finset.disjoint_empty_left _⟩, j', ok⟩
   · intro h pre g w j
-    obtain ⟨_, _, _, path, _⟩ := run h pre
-    obtain ⟨_, _, col⟩ := collapse_path path j
-    exact ⟨(collapse_some.mp col).1.2.1, unblocked_path path j⟩
+    obtain ⟨_, _, _, _, col, nb, _⟩ := run h pre g w j
+    exact ⟨(collapse_some.mp col).1.2.1, nb⟩
+
+theorem tripleTotal {c : Tree S.R X} {P : Set W} {Q : Set (X × W)}
+    (post : Supports (↑s : Set 𝔸) Q)
+    (run : ∀ h ∈ P, ∃ t x u, Path M t c h x u ∧ (x, u) ∈ Q) : M.TripleTotal c P Q := by
+  refine total_of_singletons post (fun h pre g w j => ?_)
+  obtain ⟨_, x, u, path, ok⟩ := run h pre
+  obtain ⟨v, j', col⟩ := collapse_path path j
+  exact ⟨x, u, v, j', col, unblocked_path path j, ok⟩
 
 end SSA.ConcurrentMorphisms.Proofs
