@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Prelude.CUnion.Derive.Binding
+public meta import Lean.Meta.Constructions
 public meta import Lean.Meta.Instances
 public meta import Lean.Elab.SyntheticMVars
 
@@ -14,7 +15,7 @@ syntax cUnionCode := num <|> ("-" num)
 syntax cUnionEntry := ident "=" cUnionCode
 syntax cUnionTable := ("[" cUnionCode,* "]") <|> ("(" cUnionEntry,+ ")")
 syntax (name := c_union) "c_union" (ppSpace &"tagged" ident cUnionTable)?
-  (ppSpace &"layout" "=" term:max)? : attr
+  (ppSpace &"tags" "=" ident)? (ppSpace &"layout" "=" term:max)? : attr
 
 private def emit (name : Name) (value : Expr) (type? : Option Expr := none) : MetaM Expr := do
   if (← getEnv).contains name then throwError "name '{privateToUserName name}' already exists"
@@ -184,6 +185,27 @@ private def certify (name : Name) (abi : Expr) (params : Array Expr) (tag? : Opt
   if let some value := value? then
     install (name ++ kind.appendBefore "inst") (← mkLambdaFVars params value)
 
+/-- The constructor lives beside the tag type so even an arm named `mk`
+can have its full relative name inside the tag namespace. -/
+private def variantTag (name tag : Name) (keys : Array Name) : MetaM Unit :=
+  withExporting (isExporting := !isPrivateName name) do
+    let atName := name ++ `variantAt
+    let indexName := name ++ `variantIndex
+    let key := name ++ `VariantFamily
+    let ty := mkConst tag
+    for decl in [key, tag, atName, indexName] do
+      if (← getEnv).contains decl then throwError "name '{privateToUserName decl}' already exists"
+    if [key, atName, indexName].contains tag then
+      throwError "reserved C union tag type name '{privateToUserName tag}'"
+    addDecl (.inductDecl [] 0 [{name := key, type := mkSort 1, ctors := []}] false)
+    let wrap : Constructor := {name := atName, type := ← mkArrow (fin keys.size) ty}
+    addDecl (.inductDecl [] 0 [{name := tag, type := mkSort 1, ctors := [wrap]}] false)
+    mkCasesOn tag
+    compileDecls #[tag]
+    discard <| emit indexName (mkLambda `t .default ty (mkProj tag 0 (mkBVar 0)))
+    for i in List.finRange keys.size do
+      discard <| emit (tag ++ keys[i]) (mkApp (mkConst atName) (toExpr i))
+
 private def generate (name : Name) (stx : Syntax) (profile : Expr) : MetaM Unit := do
   let ind ← getConstInfoInduct name
   if ind.isRec || ind.all.length != 1 || ind.ctors.isEmpty || !ind.levelParams.isEmpty ||
@@ -254,6 +276,8 @@ private def generate (name : Name) (stx : Syntax) (profile : Expr) : MetaM Unit 
   install (name ++ `instHasBinding)
     (← mkAppOptM ``CReflect.HasBinding.mk #[some t, some ids, none, none, none, some binding])
   certify name profile #[] code? fieldTypes
+  let label := if stx[2].isNone then `VariantTag else stx[2][2].getId
+  variantTag name (name ++ label) keys
 
 initialize registerBuiltinAttribute {
   name := `c_union
@@ -262,12 +286,12 @@ initialize registerBuiltinAttribute {
   add := fun name stx kind => do
     unless kind == .global do throwError "c_union must be global"
     let saved ← Core.saveState
-    try MetaM.run' <| Elab.Term.TermElabM.run' do
-      let profile ← if stx[2].isNone then pure (mkConst ``ScalarABI.Target.x86_64SysV) else do
-        let p ← Elab.Term.withoutErrToSorry <| Elab.Term.elabTerm stx[2][2] none
+    try withOptions (Elab.async.set · false) <| MetaM.run' <| Elab.Term.TermElabM.run' do
+      let profile ← if stx[3].isNone then pure (mkConst ``ScalarABI.Target.x86_64SysV) else do
+        let p ← Elab.Term.withoutErrToSorry <| Elab.Term.elabTerm stx[3][2] none
         Elab.Term.synthesizeSyntheticMVarsNoPostponing
         let p ← instantiateMVars p
-        if p.hasMVar then throwErrorAt stx[2] "layout profile must be fully determined"
+        if p.hasMVar then throwErrorAt stx[3] "layout profile must be fully determined"
         pure p
       generate name stx profile
     catch e =>

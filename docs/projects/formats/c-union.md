@@ -71,6 +71,19 @@ typedef struct {
 
 ## Typed payloads and fields
 
+`T.VariantFamily` identifies the family of constructor payloads.
+`T.VariantTag` is a fresh Lean type with a named value for each
+constructor. `T.variantAt` and `T.variantIndex` convert between this
+type and the existing declaration indices. Both round trips reduce by
+`rfl`. The optional `tags = Arm` before `layout =` uses `T.Arm` as
+the tag type. It leaves the family key, labels and numeric codes intact.
+For qualified names, write `T.VariantTag.a.b` in full.
+
+```lean
+example : Cell.variantIndex Cell.VariantTag.bytes = 1 := rfl
+example : Cell.tagValue (Cell.variantIndex .bytes) = 7 := rfl
+```
+
 `T.reflectedArms` decomposes a value into its constructor index and
 payload. The payload type is `Unit` for zero fields, the field type
 itself for one, and a right-associated product for two or more.

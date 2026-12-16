@@ -84,16 +84,24 @@ public def Clash.reflectedFields := 19
 #guard_msgs in
 attribute [c_union tagged UInt8 [7]] Clash
 
+private inductive Late where | first | second
+private def Late.VariantTag.second := 3
+
+/-- error: name 'Silmaril.CUnion.Diagnostics.Late.VariantTag.second' already exists -/
+#guard_msgs in
+attribute [c_union] Late
+
 -- Check actual declaration names (including private prefixes), even if a
 -- declaration would fail to elaborate or an asynchronous task left an axiom.
 open Lean Elab Command in
 run_cmd do
   let env := (← getEnv).setExporting false
-  for t in [``Msg, ``PublicArms, ``Shadow, ``Quoted, ``Clash] do
+  for t in [``Msg, ``PublicArms, ``Shadow, ``Quoted, ``Clash, ``Late] do
     for suffix in [`variant, `reflectedArms, `payload, `tags, `tagValue, `record, `instHasType,
         `instHasNames, `instHasLayout, `instHasLayoutTree, `instHasLayoutTreeIn, `reflectedFields, `instHasShape,
         `instArmInfo, `instChildren, `instHasBinding, `instHasBindingIn, `instCTypeLike,
-        `instCTypeLikeIn] do
+        `instCTypeLikeIn, `VariantFamily, `VariantFamily.rec, `VariantTag, `VariantTag.first,
+        `VariantTag.rec, `variantIndex, `variantAt] do
       if t == ``Clash && suffix == `reflectedFields then continue
       if env.contains (t ++ suffix) then throwError "failed derivation left {t ++ suffix}"
 
