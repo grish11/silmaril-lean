@@ -34,7 +34,8 @@ theorem of_noReplace (h : On (Std.specs 𝔸) (HeapTypicality.effects 𝔸) NoRe
 theorem producer_der (h : WithProducers j) : Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸) j := by
   induction h with
   | infer _ hs _ ih => exact toDer (stepOn trivial (step_mono (fun _ h => toOn (ih _ h)) hs))
-  | replace r _ h hn hp hq _ _ hl hr =>
+  | replace r hb hp hq _ _ hl hr =>
+    obtain ⟨_, h, hn⟩ := hb
     exact .replace r h hn hp hq (fun x => ⟨x, rfl⟩) hl hr
 
 -- The auxiliary region schema contains only equations for which we already
@@ -82,13 +83,13 @@ private theorem encode (h : WithProducers j) :
     On (instances 𝔸) (HeapTypicality.effects 𝔸) NoReplace j := by
   induction h with
   | infer hn hs _ ih => exact ordinary hn (step_mono ih hs)
-  | replace r hb h _ hp hq _ _ il ir =>
+  | replace r hb hp hq _ _ il ir =>
     apply use_instances
     intro Δ σ
     have hl := apply_subst il σ
     have hr := apply_subst ir σ
     cases hb with
-    | block b =>
+    | block b h _ =>
       have hc := block_producer σ b hp h
       simp only [subst, ctx, statement, RTm.subst, csubst, subst_skip, subst_ren_wk_lift] at hl hr ⊢
       exact .replace (r.subst σ.lift) hc trivial (fun _ => hp _) (subst_noChoice hq σ)

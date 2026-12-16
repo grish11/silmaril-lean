@@ -6,6 +6,7 @@ import Silmaril.Proofs.SSA.BaseStructure.Standard.Beta
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Cut
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Fresh
 import Silmaril.Proofs.SSA.BaseStructure.Standard.Replace
+import Silmaril.Proofs.SSA.BaseStructure.Standard.Allocation
 
 /-!
 # Structural rules for the standard heap
@@ -197,6 +198,22 @@ theorem producer_subst {Δ : Ctx Std.sig} (h : WithProducers j) (σ : Subst (ctx
 theorem producer_wk (h : WithProducers j) (A : Std.sig.Ty) :
     Der (Std.specs 𝔸) (HeapTypicality.effects 𝔸) (wk A j) :=
   Proofs.producer_wk h A
+
+end
+
+/-! ## Returning the freshly allocated cell -/
+
+section
+
+/-- An inhabited certificate under the unchanged allocation contract, for any argument. -/
+theorem allocate_producer (v : Tm Std.sig .pure Γ (.base .val)) :
+    Producer (allocationPost v) (allocate v) (Assn.emp (I := Std.model 𝔸)) :=
+  Proofs.allocate_producer v
+
+/-- One application of replacement, with the resulting cell live at the exit. -/
+theorem allocation_equation (v : Tm Std.sig .pure Γ (.base .val)) :
+    WithProducers (allocationEquation (𝔸 := 𝔸) v) :=
+  Proofs.allocation_equation v
 
 end
 
