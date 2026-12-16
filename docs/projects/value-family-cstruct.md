@@ -8,6 +8,7 @@ values. The optional final argument `packed` defaults to `false`.
 | Import under `Silmaril.Prelude.ValueFamily` | Additional operations |
 | --- | --- |
 | [CStruct.Defs](../../Silmaril/Prelude/ValueFamily/CStruct/Defs.lean) | Project, assemble and convert values |
+| [CStruct.Index](../../Silmaril/Prelude/ValueFamily/CStruct/Index.lean) | Index by a typed key or a bounded ordinal |
 | [CStruct.Layout](../../Silmaril/Prelude/ValueFamily/CStruct/Layout.lean) | Compute ordered placement and offsets |
 | [CStruct.Reflect](../../Silmaril/Prelude/ValueFamily/CStruct/Reflect.lean) | Select typed C trees, slots and providers |
 | [CStruct.Thms](../../Silmaril/Prelude/ValueFamily/CStruct/Thms.lean) | Compare placement with an existing record |
@@ -26,6 +27,28 @@ The wrapper itself always supports `GetField` (`Intersection`), `ProjectField`
 and `Product`. It needs no ABI geometry, labels, order or byte codec
 for these operations. A family pullback can therefore use `Pull.lift`
 on the wrapper, even when the two layouts differ.
+
+## Index a record
+
+Import `CStruct.Index` for `x[fieldKey F t]` with result type `El F t`.
+If `[Ordered F]` and `[Uniform F α]` hold, `x[i]` also works for a
+numeric ordinal. It selects the tag `fromFin F i` in declaration
+order. The wrapper fixes the family, so no local `GetElem` instance
+is needed. This import works without field layouts or labels.
+
+```lean
+module
+import Silmaril.Prelude.ValueFamily.CStruct.Index
+
+open Silmaril.ValueFamily
+
+example {Fam : Type _} {A α : Type} {abi : A} (F : Fam) [Family.{_,0,0} F]
+    [Ordered F] [Uniform F α] (x : CStruct abi F) (i : Fin (Ordered.count F)) :
+    HEq x[i] (x.get (fromFin F i)) := CStruct.getElem_eq_get x i.val i.isLt
+```
+
+For a natural number use `x[i]'h` with `h : i < Ordered.count F` if
+Lean cannot infer the bound, or `x[i]?` for a runtime check.
 
 ## Use a descriptor value
 

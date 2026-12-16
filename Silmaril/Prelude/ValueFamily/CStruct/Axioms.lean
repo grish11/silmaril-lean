@@ -2,6 +2,8 @@ module
 
 import all Silmaril.Prelude.ValueFamily.CStruct.Examples
 import all Silmaril.Prelude.ValueFamily.CStruct.Descriptors
+import all Silmaril.Prelude.ValueFamily.CStruct.Index
+import all Silmaril.Prelude.ValueFamily.CStruct.IndexExamples
 meta import Lean.Elab.Command
 meta import Lean.Util.CollectAxioms
 
