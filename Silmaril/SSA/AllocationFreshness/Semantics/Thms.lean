@@ -37,6 +37,12 @@ theorem uniform_of_dangling {k : ℕ}
     (h : ∀ γ w, w ∈ P.sat γ → (w.rng \ w.dom).card ≤ k) : EveryFresh P U → Uniform P U :=
   Proofs.uniform_of_dangling h
 
+/-- A sound allocation contract even for unbounded sets of dangling
+targets. The semantic typing is total, deterministic and nonblocking. -/
+theorem total_of_fresh (hf : EveryFresh P U) :
+    ValidReg .tot (.arr _ U .one) (realize (model N) direct) P Fx.detNb :=
+  Proofs.total_of_fresh hf
+
 /-- Semantic validity at any exit post checks exactly the fresh addresses.
 It includes both safety typings and agreement in every standard frame. -/
 theorem valid_iff :

@@ -57,6 +57,26 @@ private noncomputable def slice (P : Assn (model N) Γ) (k : ℕ) : Assn (model 
   sat γ := {w | w ∈ P.sat γ ∧ (supp (𝔸 := N) w).card ≤ k}
   smul_mem π γ w h := ⟨P.smul_mem π γ w h.1, by rw [supp_smul, Finset.card_map]; exact h.2⟩
 
+/-- A sound allocation contract even for unbounded sets of dangling
+targets. The semantic typing is total, deterministic and nonblocking. -/
+theorem Proofs.total_of_fresh (hf : EveryFresh P U) :
+    ValidReg .tot (.arr _ U .one) (realize (model N) direct) P Fx.detNb := by
+  have hs (k : ℕ) : Uniform (slice P k) U := by
+    refine Proofs.uniform_of_dangling (k := k) ?_ (fun γ w h => hf γ w h.1)
+    intro γ w h
+    refine (Finset.card_le_card ?_).trans h.2
+    rw [Heap.supp_eq]
+    exact Finset.sdiff_subset.trans Finset.subset_union_right
+  intro γ
+  have ok (w : Heap N) :=
+    ((Der.sound equivariant noInvent Heap.w1 w2 specs_valid (fun _ _ _ _ e => e.elim)
+      (typed (hs (supp (𝔸 := N) w).card))) γ).holds
+  refine Machine.holdsL_one_iff.mpr ⟨⟨?_, ?_⟩, fun hr => hr.elim, ?_, ?_⟩
+  · exact fun w hw => (ok w).1.1 w ⟨hw, le_rfl⟩
+  · exact fun w hw => (ok w).1.2 w ⟨hw, le_rfl⟩
+  · exact fun hd w hw => (ok w).2.2.1 hd w ⟨hw, le_rfl⟩
+  · exact fun hn w hw => (ok w).2.2.2 hn w ⟨hw, le_rfl⟩
+
 /-- Semantic validity at any exit post checks exactly the fresh addresses.
 It includes both safety typings and agreement in every standard frame. -/
 theorem Proofs.valid_iff :
@@ -70,17 +90,7 @@ theorem Proofs.valid_iff :
     rw [join_func hj (join_emp q)]
     exact hq
   · intro hf
-    have hs (k : ℕ) : Uniform (slice P k) U := by
-      refine Proofs.uniform_of_dangling (k := k) ?_ (fun γ w h => hf γ w h.1)
-      intro γ w h
-      refine (Finset.card_le_card ?_).trans h.2
-      rw [Heap.supp_eq]
-      exact Finset.sdiff_subset.trans Finset.subset_union_right
-    have ht : TypReg (.arr _ U φ) (realize (model N) direct) P := by
-      intro γ w hw
-      have d := typed (hs (supp (𝔸 := N) w).card)
-      have h := Der.sound equivariant noInvent Heap.w1 w2 specs_valid (fun _ _ _ _ e => e.elim) d
-      exact h.typ γ w ⟨hw, le_rfl⟩
+    have ht : TypReg (.arr _ U φ) (realize (model N) direct) P := (Proofs.total_of_fresh hf).typ
     refine ⟨validReg_none_iff.mpr ht, validReg_none_iff.mpr ?_, ?_⟩
     · intro γ; rw [Proofs.same_tree]; exact ht γ
     · intro γ w hw g p hj; rw [Proofs.same_tree]

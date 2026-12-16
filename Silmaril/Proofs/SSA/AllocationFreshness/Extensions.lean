@@ -87,4 +87,24 @@ theorem Proofs.not_fixed_C1 (E : EffAlg (model N)) :
   intro h
   exact (counterexample E).2 (h _ _ _ _ Proofs.class_valid)
 
+/-- The unrestricted input has a basis of size zero. The obstruction
+to the earlier frame theorem is the lack of upward closure of the post. -/
+theorem Proofs.basis_and_post :
+    FootprintCompleteness.Based 0 (.top : Assn (model N) []) ∧
+      ¬ FootprintCompleteness.Upward (unreferenced (Γ := []) (N := N)) := by
+  refine ⟨fun _ w _ => ⟨emp, w, ⟨trivial, le_rfl⟩, trivial, join_comm (join_emp w)⟩, ?_⟩
+  intro hu
+  obtain ⟨x⟩ := Infinite.nonempty N
+  obtain ⟨y, hy⟩ := Infinite.exists_notMem_finset ({x} : Finset N)
+  let w := Heap.single x (.num 0)
+  have he : w ∈ (unreferenced (N := N) (Γ := [])).sat (.unit, x) := by
+    apply (unreferenced_iff (Γ := []) .unit x w).mpr
+    rw [Heap.mem_rng]
+    rintro ⟨a, ha⟩
+    simp only [w, Heap.single_val] at ha
+    split at ha <;> cases ha
+  have hj := Heap.join_single (h := w) (l := y) (by simpa [w] using hy) (.name x)
+  have h := hu (.unit, x) (show w.set y (.name x) ∈ _ from ⟨w, _, he, trivial, hj⟩)
+  exact (unreferenced_iff (Γ := []) .unit x _).mp h (Heap.mem_rng.mpr ⟨y, by simp [Heap.set_val]⟩)
+
 end SSA.AllocationFreshness

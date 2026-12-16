@@ -75,4 +75,11 @@ theorem not_fixed_C1 (E : EffAlg (model N)) :
     ¬ (HeapTypicality.language N).C1 (HeapTypicality.distinguished N) (specs N) E :=
   Proofs.not_fixed_C1 E
 
+/-- The unrestricted input has a basis of size zero. The obstruction
+to the earlier frame theorem is the lack of upward closure of the post. -/
+theorem basis_and_post :
+    FootprintCompleteness.Based 0 (.top : Assn (model N) []) ∧
+      ¬ FootprintCompleteness.Upward (unreferenced (Γ := []) (N := N)) :=
+  Proofs.basis_and_post
+
 end SSA.AllocationFreshness
