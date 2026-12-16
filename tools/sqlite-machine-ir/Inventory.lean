@@ -35,9 +35,9 @@ def laneOf (bs : List Silmaril.X86.Byte) (op : Op) : IO String := do
     | none => "concrete"
   let candidates := [
     ("bir", classify op == "bir"),
-    ("integer", (Silmaril.Machine.SQLiteInt.summarize op).isSome),
-    ("simd", (Silmaril.Machine.SQLiteSIMD.summarize op).isSome),
-    ("scalar", (Silmaril.Machine.SQLiteFP.summarize? op).isSome)]
+    ("integer", (Plan.Integer.summarize op).isSome),
+    ("simd", (Plan.Vector.summarize op).isSome),
+    ("scalar", (Plan.Scalar.summarize? op).isSome)]
   let names := (candidates.filter (·.2)).map (·.1)
   if names != (if lane == "concrete" then [] else [lane]) then
     throw (IO.userError s!"dispatcher or lane overlap mismatch for {repr bs}")

@@ -1,12 +1,12 @@
 module
 
-public import Silmaril.Machine.SQLiteSIMD.Defs
-import Silmaril.Proofs.Machine.SQLiteSIMD.Legacy
-import Silmaril.Proofs.Machine.SQLiteSIMD.Wide
+public import Silmaril.Machine.MachineIR.Plan.Vector.Defs
+import Silmaril.Proofs.Machine.MachineIR.Plan.Vector.Legacy
+import Silmaril.Proofs.Machine.MachineIR.Plan.Vector.Wide
 
 public section
-namespace Silmaril.Proofs.Machine.SQLiteSIMD
-open Silmaril.Machine.MachineIR Silmaril.Machine.SQLiteSIMD
+namespace Silmaril.Proofs.Machine.MachineIR.Plan.Vector
+open Silmaril.Machine.MachineIR Silmaril.Machine.MachineIR.Plan.Vector
 open Silmaril.X86 (Byte)
 
 theorem summarize_sound {op : Op} {q : Summary} (h : summarize op = some q) (s : State) :
@@ -71,4 +71,4 @@ theorem retirement_frame {op : Op} {q : Summary} {s t : State}
     cases retired
     cases w <;> exact ⟨rfl, rfl, rfl, rfl⟩
 
-end Silmaril.Proofs.Machine.SQLiteSIMD
+end Silmaril.Proofs.Machine.MachineIR.Plan.Vector

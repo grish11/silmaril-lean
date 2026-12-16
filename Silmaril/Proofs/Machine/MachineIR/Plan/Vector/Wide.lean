@@ -1,13 +1,13 @@
 module
 
-public import Silmaril.Machine.SQLiteSIMD.Defs
+public import Silmaril.Machine.MachineIR.Plan.Vector.Defs
 
 /-! Project extended-state retirement onto MachineIR's sixteen XMM registers.
 In particular, writes must leave every *other* projected register unchanged. -/
 
 public section
-namespace Silmaril.Proofs.Machine.SQLiteSIMD
-open Silmaril.Machine.MachineIR Silmaril.Machine.SQLiteSIMD
+namespace Silmaril.Proofs.Machine.MachineIR.Plan.Vector
+open Silmaril.Machine.MachineIR Silmaril.Machine.MachineIR.Plan.Vector
 open Silmaril.X86 hiding State
 open Silmaril.X86.Features hiding State Result
 
@@ -118,4 +118,4 @@ theorem packed_sound {i : SsePacked.Instr} {e : Effect} (h : packed i = some e) 
     | none => rfl
     | some => exact retireX s n d _
 
-end Silmaril.Proofs.Machine.SQLiteSIMD
+end Silmaril.Proofs.Machine.MachineIR.Plan.Vector

@@ -1,13 +1,13 @@
 module
 
-public import Silmaril.Machine.SQLiteFP.Defs
+public import Silmaril.Machine.MachineIR.Plan.Scalar.Defs
 
 /-! Agreement with the scalar ISA and the RIP-relative MachineIR operand adapter. -/
 
 public section
-namespace Silmaril.Proofs.Machine.SQLiteFP
+namespace Silmaril.Proofs.Machine.MachineIR.Plan.Scalar
 open Silmaril.Machine.MachineIR
-open Silmaril.Machine.SQLiteFP
+open Silmaril.Machine.MachineIR.Plan.Scalar
 open Silmaril.X86.Float hiding State Result
 
 private theorem signal_eq (m : MXCSR) (d : Detected) :
@@ -105,4 +105,4 @@ theorem read_after_store {s : State} {d : Delta} {p : Precision} {a : X86.Mem} {
         unfold Process.Memory.readBytes Process.Memory.readWith
         exact ite_eq_right noRead)
 
-end Silmaril.Proofs.Machine.SQLiteFP
+end Silmaril.Proofs.Machine.MachineIR.Plan.Scalar

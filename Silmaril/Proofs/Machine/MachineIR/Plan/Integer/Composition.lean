@@ -1,29 +1,29 @@
 module
 
-public import Silmaril.Machine.SQLiteInt.Defs
+public import Silmaril.Machine.MachineIR.Plan.Integer.Defs
 
 public section
-namespace Silmaril.Proofs.Machine.SQLiteInt
-open Silmaril.Machine.SQLiteInt
+namespace Silmaril.Proofs.Machine.MachineIR.Plan.Integer
+open Silmaril.Machine.MachineIR.Plan.Integer
 open Silmaril.Machine.MachineIR (State)
 open Silmaril.Process (Memory)
 
-theorem run_bind (p : Plan) (g : Summary) (m : Memory) :
+theorem run_bind (p : Effect) (g : Summary) (m : Memory) :
     (p.bind g).run m = (p.run m).bind fun (c, t) => (g c).run t := by
   induction p generalizing m with
   | done | stop => rfl
   | load a b k ih =>
-    simp only [Plan.bind, Plan.run]
+    simp only [Effect.bind, Effect.run]
     cases X86.Ext.loadN m a b with
     | none => rfl
     | some x => exact ih x m
   | store a b x k ih =>
-    simp only [Plan.bind, Plan.run]
+    simp only [Effect.bind, Effect.run]
     cases X86.Ext.storeN m a b x with
     | none => rfl
     | some t => exact ih t
   | locked a b u k ih =>
-    simp only [Plan.bind, Plan.run]
+    simp only [Effect.bind, Effect.run]
     cases X86.Ext.loadN m a b with
     | none => rfl
     | some x =>
@@ -56,7 +56,7 @@ theorem rep_progress {i : X86.Str9D.Str} {n : Nat} {s t : State}
     Memory.WritesOnly s.memory t.memory (s.cpu.core.read .rdi).toNat i.width := by
   simp only [Summary.eval, Builder.withLength, string, rep, true_and, nz, ↓reduceIte] at h
   split at h
-  · simp only [Plan.run] at h
+  · simp only [Effect.run] at h
     split at h
     · cases h
     · split at h
@@ -66,7 +66,7 @@ theorem rep_progress {i : X86.Str9D.Str} {n : Nat} {s t : State}
         refine ⟨?_, ?_, X86.Ext.storeN_writesOnly hw⟩ <;>
           simp [advance, rep, X86.State.read, X86.State.write, ite_not]
         rfl
-  · simp only [Plan.run] at h
+  · simp only [Effect.run] at h
     split at h
     · cases h
     · rename_i m hw
@@ -85,4 +85,4 @@ theorem stackOr_summary : summarize stackOr.op = some stackPlan := by
   · exact BitVec.or_zero
   · exact congrArg (fun v : X86.Word => finish c (c.rip + 6) (X86.Ext.logicFlagsN v)) BitVec.or_zero
 
-end Silmaril.Proofs.Machine.SQLiteInt
+end Silmaril.Proofs.Machine.MachineIR.Plan.Integer

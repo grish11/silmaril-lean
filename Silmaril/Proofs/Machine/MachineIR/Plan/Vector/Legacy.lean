@@ -1,10 +1,10 @@
 module
 
-public import Silmaril.Machine.SQLiteSIMD.Defs
+public import Silmaril.Machine.MachineIR.Plan.Vector.Defs
 
 public section
-namespace Silmaril.Proofs.Machine.SQLiteSIMD
-open Silmaril.Machine.MachineIR Silmaril.Machine.SQLiteSIMD
+namespace Silmaril.Proofs.Machine.MachineIR.Plan.Vector
+open Silmaril.Machine.MachineIR Silmaril.Machine.MachineIR.Plan.Vector
 open Silmaril.X86 hiding State
 
 private def wrap (s : State) : Sse9.XResult → Result
@@ -88,4 +88,4 @@ theorem simd_sound (i : Sse9.Instr) (n : Nat) (s : State) :
         Ext.Sz.bits, BitVec.setWidth_eq]
       cases Ext.storeN s.memory (m.addr s.cpu.core (next s n)) 8 ((s.cpu.xmm r).setWidth 64) <;> rfl
 
-end Silmaril.Proofs.Machine.SQLiteSIMD
+end Silmaril.Proofs.Machine.MachineIR.Plan.Vector
