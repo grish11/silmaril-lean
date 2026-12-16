@@ -42,11 +42,11 @@ theorem swaps_of_closed {P : PosX → Prop}
   | head hs _ ih =>
     rintro ⟨D, hk⟩ hf
     refine closed _ _ _ _ ⟨D, hk⟩ hf hs ?_
-    obtain ⟨t, c, d, p, ht, htwin, rfl⟩ := hs
+    obtain ⟨t, c, d, p, ht, hrepl, rfl⟩ := hs
     obtain ⟨R, hd⟩ : ∃ R : Finset 𝔸, Supports (↑R : Set 𝔸) d := by
-      rcases htwin with ⟨R, he⟩ | ⟨_, hb⟩
-      · exact ⟨R, he.unfold.safe'.supports⟩
-      · exact hb.unfold.fs'
+      rcases hrepl with ⟨R, he⟩ | ⟨_, hb⟩
+      · exact ⟨R, he.unfold.safe.supports⟩
+      · exact hb.unfold.fs
     obtain ⟨_, _, _, hfit⟩ := replace_start ht hf
     exact ih ⟨D ∪ R, (hk.mono Finset.subset_union_left).setThr ht
       (hd.mono (Finset.coe_subset.2 Finset.subset_union_right))⟩ (hfit d).2

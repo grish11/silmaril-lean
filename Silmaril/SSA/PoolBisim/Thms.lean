@@ -120,10 +120,19 @@ end Machine
 
 include hW hM hE hI hsem
 
+/-- Ordered P7 (P8). Every open-pool observation on the left is possible
+on the right, even with unbounded thread depth. -/
+theorem Machine.TRef.leS (h : M.TRef sem Q Sp D c d p) : Pool.LeS M sem Sp D c d p :=
+  PoolBisim.Proofs.ref_le hW hM hE hI hsem h
+
+/-- Both silent divergence and infinitely many marked moves are preserved. -/
+theorem Machine.TRef.showsInf (h : M.TRef sem Q Sp D c d p) : ShowsInfS M sem Sp D c d p :=
+  (h.leS hW hM hE hI hsem).shows.inf
+
 /-- P7. Typed equality implies pool equivalence on arbitrary thread trees,
 including infinite runs. Neither postcondition has to be monotone. -/
 theorem Machine.TEq.equivS (h : M.TEq sem Q Sp D c d p) : Pool.EquivS M sem Sp D c d p :=
-  ⟨PoolBisim.Proofs.teq_le hW hM hE hI hsem h, PoolBisim.Proofs.teq_le hW hM hE hI hsem h.symm⟩
+  ⟨h.tRef.leS hW hM hE hI hsem, h.symm.tRef.leS hW hM hE hI hsem⟩
 
 /-- The two infinite-run clauses left open in P7. -/
 theorem Machine.TEq.showsInf (h : M.TEq sem Q Sp D c d p) : ShowsInfS M sem Sp D c d p :=
@@ -157,6 +166,16 @@ theorem observations_all_safe (hσ : Known E D σ q) (hτ : Known E D τ q)
     (hg : Good M sem D σ (E.part q)) (hg' : Good M sem D τ (E.part q)) (hr : PRel M.Bisim Eq σ τ) :
     observations M sem E D σ q = observations M sem E D τ q :=
   Proofs.observations_all hW hM hE hI hsem (Or.inr ⟨hg, hg'⟩) hσ hτ hg.fits hr
+
+/-- Simultaneous forward refinement of the changed threads of a good pool.
+All four observations are included, with the same table, outbox, tokens and parts. -/
+theorem observations_all_tRef
+    (hσ : Known E D σ q) (hτ : Known E D τ q) (hg : Good M sem D σ (E.part q))
+    (hr : PRel (fun _ _ => True) Eq σ τ)
+    (ht : ∀ t c d p, σ.pool.val t = some (c, p) → τ.pool.val t = some (d, p) →
+      c = d ∨ M.TRef sem (fun _ => Set.univ) (σ.stopPost sem t) D c d p) :
+    observations M sem E D σ q ⊆ observations M sem E D τ q :=
+  observations_subset_iff.2 (Proofs.poolLe_all_tRef hW hM hE hI hsem hσ hτ hg hr ht)
 
 /-- Simultaneous typed replacement in any good, known pool. Only changed
 threads need an equality proof, at their own part and stop postcondition. -/
