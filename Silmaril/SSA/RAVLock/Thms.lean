@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.RAVLock.Defs
 import Silmaril.Proofs.SSA.RAVLock.Owner
+import Silmaril.Proofs.SSA.RAVLock.Forward
 
 /-! Results on Neel Krishnaswami's whole-lock view conjecture (RA-V). -/
 
@@ -30,5 +31,39 @@ theorem Backed.acquire_view (h : Backed root v s) (hf : Fits sem s g)
     (hw : Sub (SSA.cell W l (LCell.full false R)) p) :
     v.view (untid root t) ⊔ v.lock l = v.view (untid root t) :=
   le_antisymm (RA.View.sup_le le_rfl (h.whole hf hl ht hw)) (RA.View.le_sup_left _ _)
+
+variable [∀ k, Nominal A (S.Arg k)] [∀ k, Nominal A (S.Ret k)] [Nominal A X]
+  {Mem : Type} [NomSepAlg A Mem] {M : Machine A S W} {H : Over M Mem}
+  {D B : Finset A} {u u' : St A S X × Views A} {m m' : Mem}
+
+/-- A closed return-safe start has no lock debt. -/
+theorem tracked_init {p₀ g₀ : Mem} {V : RA.View A}
+    (hs : SafeRetRev M sem D c ((H.erase p₀, emp) : Part A W F))
+    (hj : Join p₀ g₀ m) (hc : H.Cur V p₀) (root : A) :
+    Tracked H sem root ((H.erase g₀, emp) : Part A W F) (insert root D)
+      (St.init (Tree.forget c), Views.init V) m
+      (Cfg.closed root c ((H.erase p₀, emp) : Part A W F)) :=
+  ⟨safeRet_rinv hs hj hc root, fun _ _ _ h => by cases h⟩
+
+/-- Every scheduler step with names fresh for the annotations keeps a
+carrier. The join case accounts for a child's unobservable stop. -/
+theorem Tracked.forward (hi : Tracked H sem root g D u m s)
+    (hs : RPoolStep H.MR u m B u' m') (hd : Disjoint B D) :
+    ∃ D' s', Tracked H sem root g D' u' m' s' :=
+  Proofs.forward hi hs hd
+
+/-- Every finite prefix has such an annotation, up to renaming at the
+destination. No freshness condition on the given execution is required. -/
+theorem Tracked.reaches (hi : Tracked H sem root g D u m s)
+    (hr : RPoolReaches H.MR u m u' m') :
+    ∃ π : FinPerm A, ∃ D' s', Tracked H sem root g D' (π • u') (π • m') s' :=
+  Proofs.reach hr 1 (by rwa [one_smul, one_smul])
+
+/-- RA-V for a tracked configuration. -/
+theorem Tracked.whole (hi : Tracked H sem root g D u m s)
+    (hl : s.lk.val l = some (Q, .free r)) (ht : s.pool.val t = some (c, p))
+    (hw : Sub (SSA.cell W l (LCell.full false R)) p) :
+    u.2.lock l ≤ u.2.view (untid root t) :=
+  hi.2.whole ⟨_, hi.1.rel.whole.choose_spec⟩ hl ht hw
 
 end SSA.RAV.Lock
