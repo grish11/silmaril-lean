@@ -29,6 +29,16 @@ theorem not_refNom (l : 𝔸) (p : Option ℕ) (h : Heap 𝔸) (k c : Code 𝔸)
     ¬ (model 𝔸).Mt.RefNom {l} (giveUp l p k) c h :=
   Proofs.not_refNom l p h k c hh hk hc
 
+/-- The releasing pool shows an observation the retaining pool cannot match. -/
+theorem not_showsLe (l : 𝔸) (p : Option ℕ) (h : Heap 𝔸) (k c : Code 𝔸)
+    (hf : h ∈ (family l p).sat .unit) (hh : supp h ⊆ {l})
+    (hk : Supports (↑({l} : Finset 𝔸) : Set 𝔸) k)
+    (hc : Supports (↑({l} : Finset 𝔸) : Set 𝔸) c)
+    (no : ¬ (model 𝔸).Mt.ACovers (opponent 𝔸) {l} c h (waiting l) (holding l)) :
+    ¬ Pool.ShowsLe (model 𝔸).Mt (thr 𝔸).sem {l}
+      (Tree.thrF (giveUp l p k)) (Tree.thrF c) (h, emp) :=
+  Proofs.not_showsLe l p h k c hf hh hk hc no
+
 /-- A concrete heap with neither tokens nor obligations inhabits the input assertion. -/
 theorem input_mem (l : 𝔸) (p : Option ℕ) :
     ((Heap.single l (.num (p.getD 0)), emp), Obs.none) ∈

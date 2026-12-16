@@ -36,23 +36,36 @@ theorem interference (l : 𝔸) (p : Option ℕ) (h : Heap 𝔸) (k : Code 𝔸)
   simpa only [Finset.union_empty] using
     Machine.ARuns.step (join_emp h) hb (join_emp _) (Finset.disjoint_empty_left D) hm
 
-theorem inhale_blocked (l : 𝔸) (q : Option ℕ) (k : Code 𝔸) (w : Heap 𝔸) (hl : l ∈ w.dom)
-    (B : Finset 𝔸) (c : Code 𝔸) (w' : Heap 𝔸) :
-    ¬ (model 𝔸).Mt.Step (takeBack l q k) w B c w' := by
-  intro hs
-  obtain ⟨_, _, hs⟩ := hs.of_op_bind
-  obtain ⟨O, b, hstep, hmem, hsub, hda, hdw, _⟩ := Machine.step_op_iff.1 hs
-  rw [Machine.withGhostT_step_inhale] at hstep
-  obtain rfl := Option.some.inj hstep
-  rw [ActSig.supp_act] at hda
-  obtain ⟨p, hp, hj, _⟩ := inhaleSet_mk (A := (model 𝔸).ty .unit) Heap.w1 hmem hsub
-    (Finset.disjoint_union_right.2 ⟨hdw, hda⟩)
+theorem inhale_empty (l : 𝔸) (q : Option ℕ) (w : Heap 𝔸) (hl : l ∈ w.dom) :
+    (model 𝔸).Mt.step (inhaleA .unit (family l q)) w = some ∅ := by
+  rw [Machine.withGhostT_step_inhale]
+  congr 1
+  apply Set.eq_empty_iff_forall_notMem.mpr
+  rintro o ⟨_, p, _, hp, hj, _⟩
   have : ∃ v, p = Heap.single l v := by
     cases q with
     | none => exact hp
     | some n => exact ⟨.num n, hp⟩
   obtain ⟨v, rfl⟩ := this
   exact (of_join_single hj).2.1 hl
+
+theorem inhale_blocked (l : 𝔸) (q : Option ℕ) (k : Code 𝔸) (w : Heap 𝔸) (hl : l ∈ w.dom) :
+    (model 𝔸).Mt.Blocked (takeBack l q k) w := by
+  exact ⟨_, _, _, _, .refl _ _, (Tree.node_eq_bind _ _).symm, inhale_empty l q w hl⟩
+
+theorem inhale_no_step (l : 𝔸) (q : Option ℕ) (k : Code 𝔸) (w : Heap 𝔸) (hl : l ∈ w.dom)
+    (B : Finset 𝔸) (c : Code 𝔸) (w' : Heap 𝔸) :
+    ¬ (model 𝔸).Mt.Step (takeBack l q k) w B c w' := by
+  intro hs
+  obtain ⟨_, _, hs⟩ := hs.of_op_bind
+  obtain ⟨O, b, hstep, hmem, _⟩ := Machine.step_op_iff.1 hs
+  rw [inhale_empty l q w hl] at hstep
+  obtain rfl := Option.some.inj hstep
+  exact hmem
+
+theorem holding_final (l : 𝔸) (N : Finset 𝔸) (a : Bool) (q : (opponent 𝔸).Q) :
+    ¬ (opponent 𝔸).move (holding l) N a q := by
+  exact fun m => Machine.not_step_ret _ m.1
 
 theorem return_excludes (l : 𝔸) (h : Heap 𝔸) (hl : l ∈ h.dom) (D : Finset 𝔸) :
     ¬ (model 𝔸).Mt.ACovers (opponent 𝔸) D (Tree.ret PUnit.unit) h (waiting l) (holding l) := by

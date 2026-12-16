@@ -30,11 +30,26 @@ theorem interference (l : 𝔸) (p : Option ℕ) (h : Heap 𝔸) (k : Code 𝔸)
     (model 𝔸).Mt.ARuns (opponent 𝔸) D (giveUp l p k) h (waiting l) ∅ ∅ k emp (holding l) :=
   Proofs.interference l p h k D hh hk
 
+/-- The inhale has an empty set of outcomes, distinct from an action fault. -/
+theorem inhale_empty (l : 𝔸) (q : Option ℕ) (w : Heap 𝔸) (hl : l ∈ w.dom) :
+    (model 𝔸).Mt.step (inhaleA .unit (family l q)) w = some ∅ :=
+  Proofs.inhale_empty l q w hl
+
+/-- The pending refill satisfies the machine’s blocking predicate. -/
+theorem inhale_blocked (l : 𝔸) (q : Option ℕ) (k : Code 𝔸) (w : Heap 𝔸) (hl : l ∈ w.dom) :
+    (model 𝔸).Mt.Blocked (takeBack l q k) w :=
+  Proofs.inhale_blocked l q k w hl
+
+/-- The competitor has returned and can make no further move. -/
+theorem holding_final (l : 𝔸) (N : Finset 𝔸) (a : Bool) (q : (opponent 𝔸).Q) :
+    ¬ (opponent 𝔸).move (holding l) N a q :=
+  Proofs.holding_final l N a q
+
 /-- An occupied address prevents every refill step, even with an unspecified value. -/
-theorem inhale_blocked (l : 𝔸) (q : Option ℕ) (k : Code 𝔸) (w : Heap 𝔸) (hl : l ∈ w.dom)
+theorem inhale_no_step (l : 𝔸) (q : Option ℕ) (k : Code 𝔸) (w : Heap 𝔸) (hl : l ∈ w.dom)
     (B : Finset 𝔸) (c : Code 𝔸) (w' : Heap 𝔸) :
     ¬ (model 𝔸).Mt.Step (takeBack l q k) w B c w' :=
-  Proofs.inhale_blocked l q k w hl B c w'
+  Proofs.inhale_no_step l q k w hl B c w'
 
 /-- Returning without releasing the cell cannot expose the holding state. -/
 theorem return_excludes (l : 𝔸) (h : Heap 𝔸) (hl : l ∈ h.dom) (D : Finset 𝔸) :

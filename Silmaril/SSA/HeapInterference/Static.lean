@@ -1,8 +1,6 @@
 module
 
 public import Silmaril.SSA.HeapInterference.Pool
-public import Silmaril.SSA.Krishnaswami.Model.GhostHeap.Thms
-public import Silmaril.SSA.Krishnaswami.Thread.DetCounterDiv.Thms
 
 import Silmaril.Proofs.SSA.HeapInterference.Static
 

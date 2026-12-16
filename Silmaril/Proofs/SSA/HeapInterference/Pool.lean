@@ -31,6 +31,18 @@ theorem not_refNom (l : 𝔸) (p : Option ℕ) (h : Heap 𝔸) (k c : Code 𝔸)
     (waiting_support l) ⟨_, join_emp h⟩
   exact Machine.aCovers_iff.mpr ⟨_, _, _, _, interference l p h k {l} hh hk⟩
 
+theorem not_showsLe (l : 𝔸) (p : Option ℕ) (h : Heap 𝔸) (k c : Code 𝔸)
+    (hf : h ∈ (family l p).sat .unit) (hh : supp h ⊆ {l})
+    (hk : Supports (↑({l} : Finset 𝔸) : Set 𝔸) k)
+    (hc : Supports (↑({l} : Finset 𝔸) : Set 𝔸) c)
+    (no : ¬ (model 𝔸).Mt.ACovers (opponent 𝔸) {l} c h (waiting l) (holding l)) :
+    ¬ Pool.ShowsLe (model 𝔸).Mt (thr 𝔸).sem {l}
+      (Tree.thrF (giveUp l p k)) (Tree.thrF c) (h, emp) := by
+  intro showLe
+  apply not_refNom l p h k c hf hk no
+  exact showLe.refNom Heap.w1 mt_equivariant mt_noInvent (thr 𝔸).sem_smul none
+    (Pool.stopOk_empty none) (fun _ e => nomatch e) (giveUp_support l p hk) hc hh
+
 theorem input_mem (l : 𝔸) (p : Option ℕ) :
     ((Heap.single l (.num (p.getD 0)), emp), Obs.none) ∈
       (liftA (thr 𝔸) (cell 𝔸 p)).sat (PUnit.unit, l) := by
@@ -60,8 +72,6 @@ theorem release_not_poolEq (l : 𝔸) (p : Option ℕ) {r s : Region 𝔸} {k c 
   have hf : h ∈ (family l p).sat .unit := by
     rw [← family_eq (𝔸 := 𝔸) (PUnit.unit, l) p]
     exact (input_mem l p).1
-  apply not_refNom l p h k c hf hk no
-  exact showLe.refNom Heap.w1 mt_equivariant mt_noInvent (thr 𝔸).sem_smul none
-    (Pool.stopOk_empty none) (fun _ e => nomatch e) (giveUp_support l p hk) hc hh
+  exact not_showsLe l p h k c hf hh hk hc no showLe
 
 end SSA.HeapInterference.Proofs
