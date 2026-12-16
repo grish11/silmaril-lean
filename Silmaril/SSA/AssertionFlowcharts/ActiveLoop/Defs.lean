@@ -30,9 +30,14 @@ def active {Γ : Ctx sig} : Reg sig Γ Exit := .app (.fix .stoup round) .unit
 
 def silent {Γ : Ctx sig} : Reg sig Γ Exit := Flow.repeat.term
 
+/-- The test may depend on the ambient environment. -/
+def branch {Γ : Ctx sig} (v : Tm sig .pure Γ (.sum .unit .unit)) (loop : Reg sig (.unit :: Γ) Exit) :
+    Reg sig Γ Exit :=
+  .case v (.app .stoup .unit) loop
+
 /-- Left exits, right enters the indicated loop. -/
 def tested {Γ : Ctx sig} (loop : Reg sig (.unit :: Γ) Exit) : Reg sig Γ Exit :=
-  .case (.pop () .unit) (.app .stoup .unit) loop
+  branch (.pop () .unit) loop
 
 variable {N W : Type} [DecidableEq N] [Infinite N] [NomSepAlg N W] (I : Model N sig W)
 
