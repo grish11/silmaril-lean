@@ -71,12 +71,21 @@ def probe (a : Input D) : Contract D.State Bit where
     | some f => D.spec.contract f
     | none => probe D
 
+/-- Interpret a syntactic point while allowing the extra action to vary. -/
+noncomputable abbrev under {c : Call D} (d : Call D) {L : (sig D).LTy}
+    (p : (spec D c).Point L) : Beh D.State ((spec D c).Exit L) :=
+  (point (C := spec D c) (spec D d).impl.eop p).eval.1
+
 /-- An upper bound on §4.7 schema leaves. Allow *every* equation of the
 fixed heap operations, even with arbitrary continuations, that survives
 every replacement of the new action, regardless of its contract. -/
 def uniform (c : Call D) : (spec D c).Schemas :=
-  fun p q U => ∀ d : Call D, Agree U
-    (point (C := spec D c) (spec D d).impl.eop p).eval.1
-    (point (C := spec D c) (spec D d).impl.eop q).eval.1
+  fun p q U => ∀ d : Call D, Agree U (under D d p) (under D d q)
+
+/-- Uniform head factorization. The heap laws need no assumption about
+the implementation of a symbol nested in the continuation. -/
+def Head {c : Call D} {L : (sig D).LTy} (p : (spec D c).Point L) (f : Kind)
+    (a : D.Input f) (k : D.Output f → (spec D c).Point L) : Prop :=
+  ∀ d : Call D, under D d p = seq (D.spec.impl.eop f a) (fun x => under D d (k x))
 
 end Silmaril.SSA.PowersetC1
